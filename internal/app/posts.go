@@ -183,9 +183,9 @@ type FeedPost struct {
 	Area string `json:"area,omitempty"`
 	Km   *int   `json:"km,omitempty"`
 	// in a city's plaza, a post read there from past the city's circle
-	// because it is hot (docs/PLAZA_HEAT_DESIGN.md §7): Far; Hot says how it
-	// got there, "hot" by its heat or "pick" by the platform's hand ("平台
-	// 推荐"), and marks every post of the tab "热门"
+	// because it is hot, or the platform pushed it (docs/PLAZA_HEAT_DESIGN.md
+	// §7): Far. Hot ("hot") marks the posts of the tab "热门" and no other:
+	// in "推荐" the reader is not told how a post got there (brian 2026-12-27)
 	Far bool   `json:"far,omitempty"`
 	Hot string `json:"hot,omitempty"`
 	// Mix: it is in "推荐" because the reader follows who wrote it, not
@@ -199,6 +199,9 @@ type FeedPost struct {
 	// its heat or because the reader follows its writer
 	Ring string `json:"ring,omitempty"`
 	Why  string `json:"why,omitempty"`
+	// NearOnly: its writer keeps it to those near (docs/PLAZA_RECO_DESIGN.md
+	// RC6): told to the writer alone
+	NearOnly bool `json:"near_only,omitempty"`
 	// Src: where a post of an account of the platform is from, shown under
 	// its words (docs/OPS_API_DESIGN.md YY36, YY46)
 	Src *OpsSrc `json:"src,omitempty"`
@@ -907,6 +910,8 @@ type postRow struct {
 	// mix: in "推荐" because the reader follows who wrote it (FOLLOW_DESIGN
 	// GS39), wherever it was written
 	mix bool
+	// nearOnly: its writer keeps it to those near (RC6)
+	nearOnly bool
 }
 
 // tagItem is a product of a customer's post ("同款"): its name as it was, to search by.
@@ -918,7 +923,13 @@ type tagItem struct {
 const postCols = `p.id, p.author, coalesce(p.branch_id, 0), coalesce(p.brand_id, 0), coalesce(p.customer_id, 0), p.body, p.lang, p.media, p.cards,
 	p.status, p.pinned_at IS NOT NULL, p.comments_on, p.publish_at, p.edited_at IS NOT NULL, p.likes, p.comments, p.template, p.held,
 	coalesce(p.plaza_id, 0), p.plaza, p.topic, coalesce(p.tag_brand_id, 0), p.tag_items, p.created_at, p.lat, p.lng, p.area, p.audience,
-	p.heat, p.heat_tier, p.reach_km, p.reach_mode, p.ops_src, p.heat_prev`
+	p.heat, p.heat_tier, p.reach_km, p.reach_mode, p.ops_src, p.heat_prev, ` + postNearOnlySQL
+
+// postNearOnlySQL: a post (p) its writer keeps to those near: "只给附近的人
+// 看" on the page it is written on (docs/PLAZA_RECO_DESIGN.md RC6, RC72).
+// Such a post never leaves its city, whatever its heat and whatever the
+// platform would do with it.
+const postNearOnlySQL = `(p.travel = 'local_only' AND p.travel_by = 'author')`
 
 func scanPost(row pgx.CollectableRow) (*postRow, error) {
 	var p postRow
@@ -926,7 +937,7 @@ func scanPost(row pgx.CollectableRow) (*postRow, error) {
 	if err := row.Scan(&p.ID, &p.Author.Kind, &p.branchID, &p.brandID, &p.customerID, &p.Body, &p.Lang, &media, &cards,
 		&p.Status, &p.Pinned, &p.CommentsOn, &p.At, &p.Edited, &p.Likes, &p.Comments, &p.Template, &p.held,
 		&p.PlazaID, &p.Plaza, &p.Topic, &p.tagBrandID, &items, &p.createdAt, &p.lat, &p.lng, &p.area, &p.Audience,
-		&p.heatNow, &p.heatTier, &p.reachKm, &p.reachMode, &src, &p.heatPrev); err != nil {
+		&p.heatNow, &p.heatTier, &p.reachKm, &p.reachMode, &src, &p.heatPrev, &p.nearOnly); err != nil {
 		return nil, err
 	}
 	if src != nil {
@@ -1139,6 +1150,7 @@ func (a *App) dressPosts(ctx context.Context, v PostViewer, ps []*postRow, allCo
 		}
 		p.Folded = folded[p.ID]
 		p.Mine = v.CustomerID != 0 && p.customerID == v.CustomerID || v.BranchID != 0 && p.branchID == v.BranchID && p.brandID != 0
+		p.NearOnly = p.Mine && p.nearOnly
 		// a store's post: its brand, which a customer may hide from the plaza (§8.5)
 		if p.customerID == 0 {
 			p.BrandID = p.brandID

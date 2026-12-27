@@ -31,11 +31,13 @@ async function load() {
   try { page.value = await recoTags() } catch (e) { error.value = recoError(e) }
 }
 onMounted(load)
-// the posts not worked out yet are, within the minute; the platform need not wait
+// the posts not worked out yet are, within the minute; the platform need not
+// wait. "✓ 处理了 N 条" comes with the numbers read again, not before them:
+// said first, the table under it still showed the old counts for a moment.
 const ran = ref(-1)
 async function runNow() {
   busy.value = true; error.value = ''
-  try { ran.value = (await runRecoTags()).tagged; await load() } catch (e) { error.value = recoError(e) } finally { busy.value = false }
+  try { const n = (await runRecoTags()).tagged; await load(); ran.value = n } catch (e) { error.value = recoError(e) } finally { busy.value = false }
 }
 const groups = computed(() => (page.value?.groups ?? []).map(g => ({ key: g, tags: (page.value?.tags ?? []).filter(x => x.group === g) })))
 const live = computed(() => (page.value?.tags ?? []).filter(x => !x.off))

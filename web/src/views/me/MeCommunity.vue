@@ -11,7 +11,7 @@
 import { nextTick, onMounted, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { intlTag, t } from '../../i18n'
-import { appealMine, communityError, HEAT_ACTIONS, heatParts, myActions, myHeat, reachWords, type ModAction, type MyHeat, type MyHeatPost } from '../../posts'
+import { appealMine, communityError, HEAT_ACTIONS, heatParts, myActions, myHeat, reachWords, seenWords, type ModAction, type MyHeat, type MyHeatPost } from '../../posts'
 import { clock } from '../../video/plan'
 import MeIntro from './MeIntro.vue'
 import PlazaPage from '../plaza/PlazaPage.vue'
@@ -65,6 +65,8 @@ async function send(a: ModAction) {
         <span class="tx"><span class="bd">{{ p.body }}</span><small class="muted">{{ day(p.at) }} · {{ t('fd.ht.nums', { likes: p.likes, comments: p.comments }) }}</small>
           <small class="rc" :class="{ far: (p.city_n ?? 0) > 0 || p.all || p.world }" data-testid="my-heat-reach" :data-tier="p.tier ?? 0" :data-cities="p.city_n ?? 0">{{ reachWords(p).where }}</small>
           <small v-if="reachWords(p).note" class="rn" :class="{ stay: !!p.stay || !!p.back }" data-testid="my-heat-note" :data-stay="p.stay || undefined" :data-back="p.back ? '1' : undefined">{{ reachWords(p).note }}</small>
+          <small v-if="seenWords(p, heat).trial" class="tr" data-testid="my-heat-trial" :data-seen="p.seen ?? 0">{{ seenWords(p, heat).trial }}</small>
+          <small v-if="seenWords(p, heat).seen" class="sn muted" data-testid="my-heat-seen" :data-seen="p.seen ?? 0" :data-far="p.seen_far ?? 0" :data-cities="p.seen_city_n ?? 0">{{ seenWords(p, heat).seen }}</small>
           <small v-if="p.vs || p.people" class="vs" :class="p.vs" data-testid="my-heat-vs" :data-vs="p.vs || undefined"><template v-if="p.vs">{{ t('fd.ht.vs.' + p.vs) }}</template><template v-if="p.vs && p.people"> · </template><template v-if="p.people">{{ t('fd.ht.people', { n: p.people }) }}</template></small>
           <small v-if="madeOf(p)" class="mo muted" data-testid="my-heat-lines">{{ madeOf(p) }}</small></span>
         <b class="n">{{ t('fd.ht.heat', { n: p.heat }) }}</b>
@@ -115,6 +117,8 @@ async function send(a: ModAction) {
 .hp .rc.far { color: #b3401f; font-weight: 600; }
 .hp .rn { color: var(--muted); }
 .hp .rn.stay { color: #b7791f; }
+.hp .tr { color: #8a5a00; }
+.hp .sn { overflow-wrap: anywhere; }
 .hp .vs { color: #6f5a4b; }
 .hp .vs.more { color: #2f7d4f; }
 .hp .mo { overflow-wrap: anywhere; }

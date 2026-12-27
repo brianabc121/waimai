@@ -38,7 +38,7 @@ import { runTitle } from '../../runs'
 const props = defineProps<{ id?: string }>()
 const route = useRoute(), router = useRouter()
 const editing = computed(() => !!props.id)
-const form = reactive({ body: '', topic: 'show', photos: [] as (PostPhoto & { busy?: boolean; key: number })[], order: '', items: [] as number[] })
+const form = reactive({ body: '', topic: 'show', photos: [] as (PostPhoto & { busy?: boolean; key: number })[], order: '', items: [] as number[], near: false })
 const state = reactive({ busy: false, error: '', ready: false, kind: false })
 // "去广场问问" from the directory when nothing was found (docs/YELLOW_PAGES_DESIGN.md HY8): what was searched, under 求推荐
 if (!editing.value && typeof route.query.ask === 'string') { form.body = route.query.ask.slice(0, 300); form.topic = 'ask' }
@@ -138,6 +138,7 @@ onMounted(async () => {
       if (!canEdit(p)) { state.error = plazaError(new ApiError(409, 'EDIT_LATE', '')) }
       form.body = p.body
       form.topic = p.topic || 'show'
+      form.near = !!p.near_only
       waits.value = p.status === 'preparing'
       had.value = p.media.find(m => !!m.video) ?? null
       carries.value = p.cards.length > 0
@@ -195,6 +196,7 @@ async function publish(anyway = false) {
   const body = {
     body: form.body.trim(), photos: own.value ? [] : form.photos.map(p => ({ url: p.url, w: p.w, h: p.h })), video: own.value ? mediaOf(job) : had.value ? { ...had.value, way: undefined } : undefined, topic: news.value || goCode ? '' : form.topic, news_id: news.value?.id,
     go_code: goCode || undefined, order_no: goCode ? '' : form.order, items: form.items, at: spot.value, plaza_id: Number(route.query.city) || 0, anyway, lang: document.documentElement.lang || '',
+    near_only: form.near,
   }
   try {
     const r = editing.value ? await editMyPost(Number(props.id), body) : await createPost(body, key)
@@ -286,6 +288,11 @@ const day = (iso: string) => new Date(iso).toLocaleDateString(intlTag(), { month
           <button v-if="!chosen" type="button" class="chg" data-testid="compose-move" @click="openMove">{{ t('pz.w_change') }} ›</button></div>
         <div v-if="where && where.by !== 'store'" class="w3" data-testid="compose-by">{{ t('pz.w_by.' + where.by) }}</div>
       </div>
+      <!-- how far it goes is the platform's to work out; its writer may keep it near (RC6, RC72) -->
+      <label v-if="!goCode && !news" class="near" data-testid="compose-near">
+        <span><b>{{ t('pz.near_t') }}</b><small data-testid="compose-near-note">{{ t(form.near ? 'pz.near_on' : 'pz.near_s') }}</small></span>
+        <input v-model="form.near" type="checkbox" role="switch" data-testid="compose-near-only" />
+      </label>
       <p class="note">🔒 {{ t('pz.write_note') }}</p>
     </template>
 
@@ -392,6 +399,14 @@ const day = (iso: string) => new Date(iso).toLocaleDateString(intlTag(), { month
 .where .w2 { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 13px; color: var(--ink); }
 .where .chg { flex: none; border: 0; background: none; color: var(--red); font-weight: 600; cursor: pointer; padding: 2px 0; font-size: 13px; white-space: nowrap; }
 .where .w3 { font-size: 11.5px; color: var(--muted); line-height: 1.5; }
+.near { display: flex; align-items: center; justify-content: space-between; gap: 12px; background: #fff; border-radius: 12px; padding: 11px 12px; box-shadow: 0 2px 10px rgba(90, 40, 15, .07); cursor: pointer; }
+.near span { display: grid; gap: 3px; min-width: 0; }
+.near b { font-size: 14px; color: var(--ink); font-weight: 600; }
+.near small { font-size: 12px; color: var(--muted); line-height: 1.5; }
+.near input { appearance: none; -webkit-appearance: none; width: 46px; height: 28px; border-radius: 14px; background: #e3d6c4; position: relative; cursor: pointer; flex: none; border: 0; margin: 0; transition: background .15s; }
+.near input::after { content: ""; position: absolute; top: 3px; inset-inline-start: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .25); transition: inset-inline-start .15s; }
+.near input:checked { background: var(--red); }
+.near input:checked::after { inset-inline-start: 21px; }
 .opt { display: flex; align-items: center; gap: 10px; }
 .opt span { display: grid; min-width: 0; }
 .opt small { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -98,6 +98,12 @@ func TestQueryCosts(t *testing.T) {
 	owner.want(200, "", "POST", fmt.Sprintf("/merchant/orders/%d/accept", orderID), map[string]any{})
 	manyRows(t, pool, f.branchID, orderID)
 
+	// one of the city's posts, for what is read under it
+	var postID int64
+	if err := pool.QueryRow(ctx, `SELECT id FROM posts WHERE plaza_id = 100001 ORDER BY publish_at DESC OFFSET 20 LIMIT 1`).Scan(&postID); err != nil {
+		t.Fatal(err)
+	}
+
 	base := fmt.Sprintf("/merchant/branches/%d", f.branchID)
 	day := time.Now().AddDate(0, 0, -30).Format(time.DateOnly)
 	for _, page := range []struct {
@@ -130,6 +136,8 @@ func TestQueryCosts(t *testing.T) {
 		{cust, "/plaza/100001/feed"},
 		{cust, "/plaza/100001/feed?q=lunch"},
 		{cust, "/plaza/100001/feed?tab=new"},
+		{cust, fmt.Sprintf("/posts/%d/more", postID)},
+		{cust, fmt.Sprintf("/posts/%d/more?offset=10&plaza=100001&lat=14.55&lng=121.02", postID)},
 		{cust, "/plaza/following"},
 		{cust, "/plaza/following/strip"},
 		{cust, "/customer/follows"},
@@ -190,7 +198,7 @@ func guessedCost(t *testing.T, pool *pgxpool.Pool, q pgx.TraceQueryStartData) fl
 // manyRows makes the store a busy one: 10,000 delivered orders of 2,000
 // customers at 500 addresses, a conversation with each of them, 3,000 things
 // on its menu, 500 in its stock, and 10,000 posts of those customers in its
-// city, 500 of whom the first customer follows.
+// city, each about two things, 500 of whom the first customer follows.
 func manyRows(t *testing.T, pool *pgxpool.Pool, branchID, orderID int64) {
 	t.Helper()
 	ctx := context.Background()
@@ -244,6 +252,9 @@ func manyRows(t *testing.T, pool *pgxpool.Pool, branchID, orderID int64) {
 	run(`INSERT INTO posts (author, customer_id, plaza_id, plaza, body, status, lat, lng, publish_at, created_at)
 		SELECT 'customer', 100001 + i % 2000, 100001, 'in', 'Lunch number ' || i || ', the best in town', 'published', 14.55, 121.02,
 			now() - i * interval '3 minutes', now() - i * interval '3 minutes' FROM generate_series(1, 10000) i`)
+	// each about two of the things posts are about (docs/PLAZA_RECO_DESIGN.md §8.1)
+	run(`INSERT INTO post_tags (post_id, tag_id, w) SELECT p.id, g.id, 0.8 FROM posts p,
+		LATERAL (SELECT id FROM reco_tags ORDER BY id OFFSET p.id % 20 LIMIT 2) g WHERE p.plaza_id = 100001`)
 	run(`INSERT INTO chat_threads (branch_id, customer_id, last_at) SELECT $1, 100000 + i, now() - i * interval '1 hour' FROM generate_series(1, 2000) i`, branchID)
 	run(`UPDATE branches SET lat = 14.55, lng = 121.02, opened_at = coalesce(opened_at, now()), country_code = 'PH', city = 'Makati' WHERE id = $1`, branchID)
 	copies("menu_items", itemID, 3000, map[string]string{"id": `100000 + i`, "name": `'Rice bowl ' || i`, "sort": `i`})

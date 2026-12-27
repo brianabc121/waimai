@@ -303,7 +303,7 @@ func TestReachBorders(t *testing.T) {
 	if m := my(); !m.World || !m.All || m.CityN < 3 {
 		t.Fatalf("社区记录 of a post read everywhere: %+v", m)
 	}
-	if d, err := testApp.PostDetailIn(ctx, anyone, id, abroad, nil); err != nil || !d.Far || d.Hot != "hot" {
+	if d, err := testApp.PostDetailIn(ctx, anyone, id, abroad, nil); err != nil || !d.Far || d.Hot != "" {
 		t.Fatalf("opened abroad: %+v %v", d, err)
 	}
 	d, err := testApp.HeatPostOf(ctx, id)

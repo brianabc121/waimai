@@ -149,6 +149,9 @@ var workerTasks = []struct {
 	// where the heat's tiers start and the average of each kind of post,
 	// once a day (docs/PLAZA_RECO_DESIGN.md RC21)
 	{"heat_night", heatNightInterval},
+	// what the day before brought each writer, a line a day at most
+	// (docs/PLAZA_RECO_DESIGN.md RC74)
+	{"post_digest", postDigestInterval},
 	// 用户等级: once a day everyone something changed for is worked out, on
 	// the 1st the month's review (docs/USER_LEVEL_DESIGN.md §7.2, DJ30)
 	{"level_daily", levelDailyInterval},
@@ -219,6 +222,7 @@ type Worker struct {
 	lastHeat        time.Time
 	lastPostTags    time.Time
 	lastHeatNight   time.Time
+	lastPostDigest  time.Time
 	lastFollows     time.Time
 	lastLevels      time.Time
 }
@@ -513,6 +517,10 @@ func (w *Worker) tickSlow(ctx context.Context) {
 	if time.Since(w.lastHeatNight) > heatNightInterval {
 		w.runTask(ctx, "heat_night", a.RunHeatNight)
 		w.lastHeatNight = time.Now()
+	}
+	if time.Since(w.lastPostDigest) > postDigestInterval {
+		w.runTask(ctx, "post_digest", a.RunPostDigest)
+		w.lastPostDigest = time.Now()
 	}
 	if time.Since(w.lastFollows) > followSweepInterval {
 		w.runTask(ctx, "follow_sweep", a.FollowSweep)

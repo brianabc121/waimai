@@ -32,7 +32,7 @@ export interface HeatCity { id: number; name: string; home?: boolean; now?: bool
 // country; world: abroad too; pick: by the platform's hand), why it stays in
 // its city when it does, and whether the readers further away sent it back a tier
 export interface PostReach { tier: number; next?: number; next_people?: number; city_n: number; all?: boolean; world?: boolean; pick?: boolean; stay?: HeatStay; back?: boolean; cities: HeatCity[] }
-export type HeatStay = '' | 'off' | 'topic' | 'wait' | 'reports' | 'held' | 'local' | 'gamed'
+export type HeatStay = '' | 'off' | 'near' | 'topic' | 'wait' | 'reports' | 'held' | 'local' | 'gamed'
 export const HEAT_ACTIONS = ['reach_hold', 'reach_local', 'heat_gamed']
 // how far a post of one's own is read, in words: its tier and the cities, or
 // its own city and what is missing; second, why it stays (社区记录 and the store's list)
@@ -79,14 +79,17 @@ export interface FeedPost {
   // the store's own list: what it brought (§5.3), and its heat in the plaza (PLAZA_HEAT_DESIGN §8)
   stats?: PostStats; heat?: number; reach?: PostReach; heat_action?: PostAction
   // in a city's plaza, one read there from past the city's circle because it
-  // is hot (PLAZA_HEAT_DESIGN §7): hot says how, by its heat or by the
-  // platform's hand ("平台推荐"), and marks every post of the tab "热门"
-  far?: boolean; hot?: 'hot' | 'pick'
+  // is hot or the platform pushed it (PLAZA_HEAT_DESIGN §7): far. hot marks
+  // the posts of the tab "热门" and no other: in "推荐" the reader is not told
+  // how a post got there (brian 2026-12-27)
+  far?: boolean; hot?: 'hot'
   // in "推荐", one from past the city's circle: ring says from where (near by,
   // the rest of the country, another country), and why says it is there by
   // what it is ("travel": of use anywhere), not by its heat
   // (docs/PLAZA_RECO_DESIGN.md RC3, §6.2)
   ring?: 'near' | 'country' | 'world'; why?: 'travel'
+  // near_only: its writer keeps it to people nearby (RC6): told to the writer alone
+  near_only?: boolean
   // rising: its heat is half as much again as some hours ago (the card's small arrow, RC32)
   rising?: boolean
   // in the plaza's list: the city of the address where it is, and how far in whole km, 0 within one (PLAZA_RADIUS_DESIGN §6.3)
@@ -148,13 +151,19 @@ export const TEMPLATES = ['new', 'special', 'event', 'closed', 'soldout', ''] as
 // ---- customers ----
 export const storeFeed = (slug: string, offset = 0, brand = 0) =>
   get<FeedPage>(`/stores/${encodeURIComponent(slug)}/posts?offset=${offset}${brand ? '&brand=' + brand : ''}&lang=${encodeURIComponent(document.documentElement.lang || '')}`)
+// where the reader reads from, for what is told by how far it is: the city of their plaza and, when known, where they are
+const readingAt = () => reading.city ? `plaza=${reading.city}${reading.at ? `&lat=${reading.at[0]}&lng=${reading.at[1]}` : ''}` : ''
 // opened from a city's plaza, it says when it is there from afar
 // (PLAZA_HEAT_DESIGN §7.3); from a store's page, a person's or a link it is
 // not in any plaza (review d70f746 F12-6)
 export const postDetail = (id: number, plaza = false) =>
-  get<FeedPost>(`/posts/${id}${plaza && reading.city ? `?plaza=${reading.city}${reading.at ? `&lat=${reading.at[0]}&lng=${reading.at[1]}` : ''}` : ''}`)
+  get<FeedPost>(`/posts/${id}${plaza && readingAt() ? '?' + readingAt() : ''}`)
 // "TA 的其他动态" under a post (docs/FOLLOW_DESIGN.md GS45)
 export const postOthers = (id: number) => get<{ posts: FeedPost[] }>(`/posts/${id}/others`)
+// "更多推荐" under a post (docs/PLAZA_RECO_DESIGN.md RC70): ten at a time; sign_in: the rest is for those signed in (RC71).
+// A card more than 100 km from the reader does not say where it is.
+export const postMore = (id: number, offset = 0) =>
+  get<{ posts: FeedPost[]; more: boolean; sign_in?: boolean }>(`/posts/${id}/more?offset=${offset}${readingAt() && '&' + readingAt()}`)
 export const likePost = (id: number, on: boolean) => post<{ likes: number; liked: boolean }>(`/posts/${id}/like`, { on })
 // 收藏: kept to find again; the list is the keeper's alone (views/me/MeSaves.vue)
 export const savePost = (id: number, on: boolean) =>
@@ -180,8 +189,24 @@ export const myActions = () => get<{ actions: ModAction[] }>('/customer/communit
 // heat is made of and how many people did more than look
 export interface MyHeatPost { id: number; body: string; thumb?: string; at: string; heat: number; likes: number; comments: number
   tier?: number; next?: number; next_people?: number; home?: string; cities?: string[]; city_n?: number; all?: boolean; world?: boolean; pick?: boolean; stay?: HeatStay
-  back?: boolean; vs?: '' | 'more' | 'same' | 'less'; lines?: { kind: string; people: number }[]; people?: number }
-export interface MyHeat { posts: MyHeatPost[]; points: Record<string, number>; days: number; half_hours: number; far_ok: boolean }
+  back?: boolean; vs?: '' | 'more' | 'same' | 'less'; lines?: { kind: string; people: number }[]; people?: number
+  // the signed-in people who met it, those of them outside its city and the
+  // cities they were in; trial: it is shown to its first readers (RC73)
+  seen?: number; seen_far?: number; seen_cities?: string[]; seen_city_n?: number; trial?: boolean }
+export interface MyHeat { posts: MyHeatPost[]; points: Record<string, number>; days: number; half_hours: number; far_ok: boolean; trial_views?: number; trial_hours?: number }
+// Who met a post of one's own, in words (RC73): first, while it is shown to
+// its first readers, how many it has of those it is to have; second, the
+// people who met it, its city's and the others apart, with the cities.
+export function seenWords(p: MyHeatPost, h: { trial_views?: number; trial_hours?: number }): { trial: string; seen: string } {
+  const n = p.seen ?? 0, far = Math.min(p.seen_far ?? 0, n), cities = p.seen_cities ?? [], c = p.seen_city_n ?? 0
+  const trial = p.trial && h.trial_views ? t('fd.ht.trial', { n, need: h.trial_views, h: h.trial_hours ?? 24 }) : ''
+  const of = { n, home: n - far, far, list: cities.join(t('fd.ht.sep')), c }
+  const seen = n <= 0 || (trial && far <= 0) ? ''
+    : far <= 0 ? t('fd.ht.seen', of)
+    : !cities.length ? t('fd.ht.seen_split', of)
+    : c > cities.length ? t('fd.ht.seen_far_n', of) : t('fd.ht.seen_far', of)
+  return { trial, seen }
+}
 export const myHeat = () => get<MyHeat>('/customer/community/heat')
 export const appealMine = (id: number, text: string) => post(`/customer/community/actions/${id}/appeal`, { text })
 export const avatarOf = (f: PostFace) => f.kind === 'brand' ? f.logo ?? '' : f.avatar && f.handle ? `/api/v1/people/${f.handle}/avatar` : ''
@@ -285,6 +310,11 @@ extend({
   'fd.video': ['视频', 'Video'], 'fd.close': ['关闭', 'Close'],
   'fd.enter_store': ['进店', 'Open the store'],
   'fd.detail': ['动态详情', 'Post'],
+  // "更多推荐" under a post (docs/PLAZA_RECO_DESIGN.md RC70, RC71)
+  'fd.more_title': ['更多推荐', 'More like this'],
+  'fd.more_next': ['再看一些', 'Show more'],
+  'fd.more_login': ['登录看更多', 'Sign in to see more'],
+  'fd.more_login_hint': ['登录以后可以一直往下看', 'Sign in and the list goes on'],
   'fd.store_tag': ['商家', 'Store'],
   'fd.comments_n': ['评论 {n}', 'Comments {n}'],
   'fd.no_comments': ['还没有评论，来说两句吧', 'No comments yet. Say something!'],
@@ -364,16 +394,23 @@ extend({
   'fd.ht.vs.same': ['和同类动态差不多', 'About the same as similar posts'],
   'fd.ht.vs.less': ['看到的人不少，互动的不多', 'Seen by many, but few did anything with it'],
   'fd.ht.people': ['{n} 人互动', '{n} people engaged'],
+  // who met it (docs/PLAZA_RECO_DESIGN.md RC73): the people signed in, its city's and the others apart
+  'fd.ht.seen': ['{n} 人看到', 'Seen by {n} people'],
+  'fd.ht.seen_split': ['{n} 人看到：本城 {home} 人，外地 {far} 人', 'Seen by {n} people: {home} in its city, {far} elsewhere'],
+  'fd.ht.seen_far': ['{n} 人看到：本城 {home} 人，外地 {far} 人（{list}）', 'Seen by {n} people: {home} in its city, {far} elsewhere ({list})'],
+  'fd.ht.seen_far_n': ['{n} 人看到：本城 {home} 人，外地 {far} 人（{list}等 {c} 个城市）', 'Seen by {n} people: {home} in its city, {far} elsewhere ({list} and more, {c} cities in all)'],
+  'fd.ht.trial': ['正在给第一批读者看：已经有 {n} 人看到，目标是发出 {h} 小时内 {need} 人', 'Being shown to its first readers: {n} have seen it so far; the aim is {need} within {h} hours of posting'],
   'fd.ht.k.open': ['点开', 'Opened'], 'fd.ht.k.read': ['认真看', 'Read'], 'fd.ht.k.like': ['点赞', 'Liked'], 'fd.ht.k.save': ['收藏', 'Saved'],
   'fd.ht.k.comment': ['评论', 'Commented'], 'fd.ht.k.share': ['分享', 'Shared'], 'fd.ht.k.follow': ['关注', 'Followed'],
-  'fd.ht.stay.off': ['你关了“热门时让更远的城市看到”', 'You switched off "Let cities further away see my hot posts"'],
+  'fd.ht.stay.off': ['你关了“让更远的地方看到我的动态”', 'You switched off "Let people farther away see my posts"'],
+  'fd.ht.stay.near': ['这条你选了“只给附近的人看”', 'You chose "Only for people nearby" for this post'],
   'fd.ht.stay.topic': ['这个话题只在本城显示', 'Posts of this topic stay in their own city'],
   'fd.ht.stay.wait': ['热度够了，平台看过以后再放到更远的城市', 'Hot enough; it goes further once the platform has looked at it'],
   'fd.ht.stay.reports': ['有举报还没处理完，暂时不再往外扩', 'Reports on it are not settled yet, so it goes no further for now'],
   'fd.ht.stay.held': ['平台决定先不往更远的城市放，原因见下面的记录', 'The platform holds it where it is; see the record below for why'],
   'fd.ht.stay.local': ['平台限定只在本城显示，原因见下面的记录', 'The platform keeps it in its own city; see the record below for why'],
   'fd.ht.stay.gamed': ['平台认定有刷热度的情况，暂时只在本城显示，原因见下面的记录', 'The platform found heat pushed up, so it stays in its own city for now; see the record below for why'],
-  'fd.ht.off_hint': ['你关了“热门时让更远的城市看到”，动态只在所在城市附近显示。', 'You switched off "Let cities further away see my hot posts": your posts show around your own city only.'],
+  'fd.ht.off_hint': ['你关了“让更远的地方看到我的动态”，动态只在所在城市附近显示。', 'You switched off "Let people farther away see my posts": your posts show around your own city only.'],
   'fd.ht.off_go': ['去隐私设置打开', 'Switch it on in Privacy'],
   'fd.ht.sep': ['、', ', '],
   'fd.a.reach_hold': ['热门动态先不往更远的城市放', 'Hot post held where it is'],

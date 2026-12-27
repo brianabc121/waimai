@@ -22,6 +22,8 @@ func (s *Server) postRoutes(api, auth, admin *gin.RouterGroup) {
 	api.GET("/posts/:id/translation", s.postTranslation("post"))
 	// "TA 的其他动态" under a post (docs/FOLLOW_DESIGN.md GS45)
 	api.GET("/posts/:id/others", s.postOthers)
+	// "更多推荐" under a post (docs/PLAZA_RECO_DESIGN.md RC70, RC71)
+	api.GET("/posts/:id/more", s.postMore)
 	api.GET("/post-comments/:id/translation", s.postTranslation("comment"))
 	api.POST("/posts/:id/like", w, s.likePost)
 	// 收藏 (docs/PLAZA_RECO_DESIGN.md Q14, §16.4)
@@ -141,6 +143,19 @@ func (s *Server) postDetail(c *gin.Context) {
 	// ?plaza=: the city whose plaza it is opened from, for a hot post read
 	// there from afar (docs/PLAZA_HEAT_DESIGN.md §7.3)
 	out, err := s.App.PostDetailIn(c, s.viewer(c), id, queryInt(c, "plaza"), position(c))
+	reply(c, out, err)
+}
+
+// "更多推荐" under a post (docs/PLAZA_RECO_DESIGN.md RC70): ?offset=, ten at
+// a time; without signing in the first ten (RC71). ?plaza= and ?lat=&lng=:
+// the city the reader reads and where they are, as for the post itself: a
+// place more than 100 km from them is not written.
+func (s *Server) postMore(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	out, err := s.App.PostMore(c, s.viewer(c), id, int(min(queryInt(c, "offset"), 100000)), queryInt(c, "plaza"), position(c))
 	reply(c, out, err)
 }
 

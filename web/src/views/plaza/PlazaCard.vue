@@ -5,10 +5,11 @@
 // store's cards puts "券" in the corner, a store a customer ordered from
 // "已下单 · 店名". In the plaza a line says where it is and how far: "Makati ·
 // 3 公里" (docs/PLAZA_RADIUS_DESIGN.md §6.3), grey past the city's circle.
-// A hot post read here from a city further away says "热门" (with its heat
-// when the platform shows it) or "平台推荐" in the corner, and "来自大马尼拉 ·
-// 572 公里" (docs/PLAZA_HEAT_DESIGN.md §7.1); in the tab "热门" every card
-// has the mark. Whatever "推荐" shows from past the city says where it is
+// In the tab "热门" every card says "热门" in the corner (with its heat when
+// the platform shows it); in "推荐" none does, though it be hot elsewhere or
+// pushed here by the platform: the reader is not to notice how the list is
+// made (brian 2026-12-27). One from a city further away, within 100 km,
+// says "来自大马尼拉 · 83 公里" (docs/PLAZA_HEAT_DESIGN.md §7.1). Whatever "推荐" shows from past the city says where it is
 // from (docs/PLAZA_RECO_DESIGN.md RC3): with how far inside the country,
 // the city alone from abroad ("来自新加坡").
 import { computed } from 'vue'
@@ -82,7 +83,7 @@ const where = computed(() => {
   return [outside.value ? (place ? t('pz.from', { city: place }) : '') : p.value.area,
     p.value.km != null && p.value.ring !== 'world' ? kmName(p.value.km) : ''].filter(Boolean).join(' · ')
 })
-const hot = computed(() => p.value.hot === 'pick' ? t('pz.pick') : p.value.hot ? (p.value.heat ? t('pz.hot_n', { n: p.value.heat }) : t('pz.hot')) : '')
+const hot = computed(() => p.value.hot ? (p.value.heat ? t('pz.hot_n', { n: p.value.heat }) : t('pz.hot')) : '')
 const checking = computed(() => p.value.status !== 'published' && !!p.value.mine)
 // on a computer it opens over the list (docs/PLAZA_PC_DESIGN.md §7)
 const route = useRoute()
@@ -190,11 +191,10 @@ const to = computed(() => meetup.value ? meetupPath(meetup.value) : yp.value?.co
 .loc.far svg { color: #8b95a5; }
 .loc.from { color: #b3401f; }
 .loc.from svg { color: #d9603a; }
-/* "热门" and "平台推荐", in the corner where a video's mark is: that one goes under it */
+/* "热门", in the corner where a video's mark is: that one goes under it */
 .hotb { position: absolute; top: 8px; inset-inline-start: 8px; display: inline-flex; align-items: center; gap: 3px; max-width: calc(100% - 56px); background: linear-gradient(90deg, #ee6a2f, #cf3a1f); color: #fff; font-size: 11px; font-weight: 700; line-height: 20px; padding: 0 7px 0 5px; border-radius: 999px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-shadow: 0 1px 4px rgba(120, 40, 10, .3); }
 .hotb svg { flex: none; }
 .hotb .up { font-weight: 800; }
-.hotb.pick { background: var(--gold); color: var(--red-deep); padding: 0 8px; }
 .hotb.fo { background: rgba(38, 30, 24, .72); padding: 0 8px; box-shadow: none; font-weight: 600; }
 .secs { position: absolute; bottom: 8px; inset-inline-end: 8px; color: #fff; font-size: 12px; font-weight: 600; background: rgba(0, 0, 0, .6); border-radius: 5px; padding: 1px 6px; font-variant-numeric: tabular-nums; }
 .pc.marked .play { top: 34px; }

@@ -88,6 +88,9 @@ async function runNow() {
   if (await admin.locator(tid('rt-run')).count() === 0) return
   await admin.click(tid('rt-run'))
   await admin.waitForSelector(tid('rt-ran'))
+  // the counts under it are read again after the run: wait for those, not
+  // for the tick alone (read at once they were now and then the old ones)
+  await admin.waitForSelector(`${tid('rt-sum')}[data-waiting="0"]`)
 }
 
 // ---- a post: what it is about, by the rules ----

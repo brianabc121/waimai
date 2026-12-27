@@ -122,9 +122,8 @@ const card = (id) => `${tid('plaza-card')}[data-id="${id}"]`
 // The city's own list. Once "附近" is read through, what is past the city's
 // circle follows under a line of its own ("更远的", PLAZA_RADIUS_DESIGN): in a
 // city with few posts that is on the first screen, Bob's among it, and it is
-// there for anyone, followed or not. In "推荐" what follows the city's own
-// comes after the card "本城的看完了". What a follow brings is in the list above.
-const farLists = `${tid('plaza-far-cards')}, ${tid('plaza-beyond-cards')}`
+// there for anyone, followed or not. What a follow brings is in the list above.
+const farLists = tid('plaza-far-cards')
 const inOwn = (p, sel) => p.locator(sel).evaluateAll((els, far) => els.filter(e => !e.closest(far)).length, farLists)
 async function makatiFeed(p) {
   await p.goto(BASE + herePath)

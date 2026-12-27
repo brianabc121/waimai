@@ -507,8 +507,8 @@ func (a *App) tagPost(ctx context.Context, tx pgx.Tx, postID int64, said *aiTagg
 		score = ruleScore(f)
 	}
 
-	if _, err := tx.Exec(ctx, `UPDATE posts SET travel = CASE WHEN travel_by = 'admin' THEN travel ELSE $2 END,
-			travel_by = CASE WHEN travel_by = 'admin' THEN travel_by ELSE $3 END,
+	if _, err := tx.Exec(ctx, `UPDATE posts SET travel = CASE WHEN travel_by IN ('admin', 'author') THEN travel ELSE $2 END,
+			travel_by = CASE WHEN travel_by IN ('admin', 'author') THEN travel_by ELSE $3 END,
 			life=$4, content_score=$5, tagged_at=now(), tagged_by=$6 WHERE id=$1`, postID, travel, tby, life, score, by); err != nil {
 		return err
 	}
@@ -618,8 +618,8 @@ func (a *App) keepKeywords(ctx context.Context, tx pgx.Tx, postID int64, text st
 // change, after it.
 func recoEdited(ctx context.Context, tx pgx.Tx, postID int64) error {
 	_, err := tx.Exec(ctx, `UPDATE posts SET tagged_at = NULL,
-			travel = CASE WHEN travel_by = 'admin' THEN travel WHEN author = 'customer' AND topic = 'ask' THEN 'local_only' ELSE 'local' END,
-			travel_by = CASE WHEN travel_by = 'admin' THEN travel_by ELSE 'rule' END
+			travel = CASE WHEN travel_by IN ('admin', 'author') THEN travel WHEN author = 'customer' AND topic = 'ask' THEN 'local_only' ELSE 'local' END,
+			travel_by = CASE WHEN travel_by IN ('admin', 'author') THEN travel_by ELSE 'rule' END
 		WHERE id=$1`, postID)
 	return err
 }

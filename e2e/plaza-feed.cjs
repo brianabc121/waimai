@@ -2,10 +2,10 @@
 // 推荐 · 附近 · 热门. Quezon City, 150 km north of Makati, has two posts of its
 // own; in Makati somebody writes two, and the platform pushes one of them to
 // the whole country. A reader of Quezon City's 推荐 gets the city's own two
-// first, then the card "Quezon City附近的新动态都看过了，下面是全国和各地的精选" with
-// "发一条动态" and "邀请朋友", and under it the post from Makati, "平台推荐" (more
-// than 100 km away, its card does not say where it is: brian 2026-12-27);
-// the other post of Makati is not there at all.
+// and the post from Makati in one list with nothing between them: no card
+// says the city's own are all read, and the post the platform pushed has no
+// mark that says so (brian 2026-12-27: the reader is not to notice). More than 100 km away, the card from Makati does not say
+// where it is (brian 2026-12-27); the other post of Makati is not there at all.
 // "附近" is the city's own alone, the newest or the nearest first, and "更远的
 // 动态" is under it and nowhere else. "热门" has three lists, 本城 · 全国 · 各地:
 // the post from Makati is in the first two. Opened once, it is not in 推荐 again
@@ -122,9 +122,11 @@ step(`two posts in Quezon City (#${own1.id}, #${own2.id}), two in Makati; #${hot
 // ---- a reader of Quezon City: 推荐 ----
 const reader = await customer(phoneSize, `读者${stamp}`)
 const card = (id) => `${tid('plaza-card')}[data-id="${id}"]`
-const beyondList = tid('plaza-beyond-cards'), farList = tid('plaza-far-cards')
-// in the city's own part of the list: over the card "本城的看完了", and not under "更远的动态"
-const inOwn = (p, id) => p.locator(card(id)).evaluateAll((els, out) => els.filter(e => !e.closest(out)).length, `${beyondList}, ${farList}`)
+const farList = tid('plaza-far-cards')
+// in the list itself: not under "更远的动态"
+const inOwn = (p, id) => p.locator(card(id)).evaluateAll((els, out) => els.filter(e => !e.closest(out)).length, farList)
+// nothing tells the reader that the city's own are all read: no card, no such words
+const noEndCard = async (p) => await p.locator(tid('plaza-local-end')).count() === 0 && !/都看过了|发一条动态|邀请朋友/.test(await p.locator(tid('plaza')).innerText())
 async function qcFeed(p) {
   await p.goto(BASE + qcPath)
   await p.waitForSelector(`${tid('plaza')}[data-city="${qc}"]`)
@@ -134,49 +136,37 @@ await qcFeed(reader)
 const tabs = await reader.locator('[data-tab]').allInnerTexts()
 expect(tabs.join(' · ') === '推荐 · 附近 · 热门', `the tabs: ${tabs.join(' · ')}`)
 expect(await reader.locator('[data-tab=rec]').getAttribute('aria-selected') === 'true', '推荐 is the first')
-const endCard = reader.locator(tid('plaza-local-end'))
-await endCard.waitFor()
-expect(await inOwn(reader, own1.id) === 1 && await inOwn(reader, own2.id) === 1, 'the city\'s own two are first')
-expect(await endCard.getAttribute('data-how') === 'mid' && (await endCard.innerText()).includes('Quezon City附近的新动态都看过了，下面是全国和各地的精选'),
-  `the card after the city's own: ${await endCard.innerText()}`)
-// (where earlier posts of this place are left, it may stand among the city's own, which keep half of any six)
 const fromAfar = reader.locator(card(hot.id))
 await fromAfar.waitFor()
+expect(await inOwn(reader, own1.id) === 1 && await inOwn(reader, own2.id) === 1 && await inOwn(reader, hot.id) === 1, 'the city\'s own two and the post from Makati are in the list')
+// the city's own and what is from afar are one list, and nothing between them says where the one ends
+const lists = await reader.locator(tid('plaza-cards')).count()
+expect(lists === 1 && await noEndCard(reader), `one list of cards (${lists}), and no card that the city's own are all read`)
 // 150 km away: no place, no city and no distance on the card
 expect(await fromAfar.getAttribute('data-far') === '1' && await fromAfar.getAttribute('data-ring') === 'near' && await fromAfar.locator(tid('card-where')).count() === 0,
   `the post from Makati is from past the city, and more than 100 km away does not say where it is: "${(await fromAfar.innerText()).replace(/\s+/g, ' ').trim()}"`)
 expect(await reader.locator(`${card(own1.id)} ${tid('card-where')}`).count() === 1, 'a post of the city itself says where it is')
-const mark = (await fromAfar.locator(tid('card-hot')).innerText()).trim()
-expect(mark === '平台推荐', `and why it is here, pushed by the platform: "${mark}"`)
+expect(await fromAfar.locator(tid('card-hot')).count() === 0 && !(await reader.locator(tid('plaza')).innerText()).includes('平台推荐'), 'nothing on its card says the platform pushed it')
 expect(await reader.locator(card(plain.id)).count() === 0, 'the other post of Makati is not in 推荐: nothing takes it out of its city')
-// the card stands where the city's own end: its two over it, and under it nothing of the city
-const yOf = async (loc) => (await loc.boundingBox()).y
-const cityUnder = await reader.locator(`${beyondList} ${tid('plaza-card')}`).evaluateAll(els => els.filter(e => !e.dataset.far && !e.dataset.ring).length)
-expect(await yOf(reader.locator(card(own1.id))) < await yOf(endCard) && await yOf(reader.locator(card(own2.id))) < await yOf(endCard) && cityUnder === 0,
-  `the card is under the city's own and over what is from afar alone: ${cityUnder} of the city under it`)
+// the server gives the city's own first (where earlier posts of this place are left, the one from afar may stand among them: they keep half of any six)
+const rec = await api(reader, 'GET', `/plaza/${qc}/feed?tab=rec`)
+const place = (id) => rec.posts.findIndex(x => x.id === id)
+expect(place(own1.id) >= 0 && place(own2.id) >= 0 && place(hot.id) > Math.min(place(own1.id), place(own2.id)) && rec.local_end === undefined,
+  `the city's own lead (${place(own1.id)}, ${place(own2.id)}), the one from afar follows (${place(hot.id)}), and the page is not told where they end`)
 expect(await reader.locator(tid('plaza-far')).count() === 0, '"更远的动态" is not under 推荐')
-await endCard.scrollIntoViewIfNeeded()
 await shot(reader, 'feed-01-rec')
-step(`推荐 of Quezon City: its own two, the card "${(await endCard.locator('p').innerText()).trim()}", then #${hot.id} from Makati marked "${mark}", with no place on it (150 km away)`)
-
-// "邀请朋友": where a phone has no sharing of its own, the link is copied
-await reader.click(tid('plaza-le-invite'))
-await reader.waitForSelector(tid('feed-note'))
-const copied = await reader.evaluate(() => navigator.clipboard.readText())
-expect((await reader.locator(tid('feed-note')).innerText()).includes('链接已复制') && copied.includes('来Quezon City广场看看大家在聊什么') && copied.endsWith(qcPath),
-  `"邀请朋友" copies the city's link: ${copied}`)
-// "发一条动态" opens the page to write on, for this city
-await reader.click(tid('plaza-le-write'))
-await reader.waitForURL(u => u.pathname === '/plaza/write' && u.searchParams.get('city') === String(qc))
-step('"邀请朋友" copies the city\'s link with a line to send; "发一条动态" opens the page to write on')
+step(`推荐 of Quezon City: its own two and #${hot.id} from Makati, with no mark and no place on it (150 km away), in one list with nothing between them`)
 
 // ---- 附近: the city's own alone, the newest or the nearest first; "更远的动态" under it ----
 await qcFeed(reader)
 await reader.click('[data-tab=new]')
 await reader.waitForSelector(tid('plaza-sort'))
+// the list of 推荐 stays on the page until 附近's own has come, and it has
+// the post from afar: "更远的动态" comes after 附近's own, so wait for that
+await reader.waitForSelector(tid('plaza-far'))
 await reader.locator(card(own2.id)).first().waitFor()
 expect(await reader.locator(`${tid('plaza-sort')} [data-sort=new]`).getAttribute('aria-selected') === 'true', '最新 is how 附近 starts')
-expect(await inOwn(reader, own1.id) === 1 && await inOwn(reader, own2.id) === 1 && await inOwn(reader, hot.id) === 0 && await reader.locator(tid('plaza-local-end')).count() === 0,
+expect(await inOwn(reader, own1.id) === 1 && await inOwn(reader, own2.id) === 1 && await inOwn(reader, hot.id) === 0 && await noEndCard(reader),
   '附近 has the city\'s own two, nothing pushed from afar, and no card')
 const ids = (p) => p.locator(tid('plaza-card')).evaluateAll((els, out) => els.filter(e => !e.closest(out)).map(e => Number(e.dataset.id)), farList)
 const newest = await ids(reader)
@@ -198,6 +188,8 @@ await reader.waitForSelector(tid('plaza-hot-scopes'))
 const scopes = await reader.locator(`${tid('plaza-hot-scopes')} [data-scope]`).allInnerTexts()
 expect(scopes.join(' · ') === '本城 · 全国 · 各地', `the lists of 热门: ${scopes.join(' · ')}`)
 // 本城: what is hot in the city's circle and what is hot enough to reach it, as the tab always had
+// (the list of 附近 stays until 热门's has come: the city's quiet posts go with it)
+await reader.locator(card(own1.id)).first().waitFor({ state: 'detached' })
 await reader.locator(card(hot.id)).waitFor()
 expect(await reader.locator(`${tid('plaza-hot-scopes')} [data-scope=city]`).getAttribute('aria-selected') === 'true' && await reader.locator(card(own1.id)).count() === 0,
   '本城 first: the post that reaches the city is in it, the city\'s quiet posts are not')
@@ -224,8 +216,8 @@ await reader.waitForURL(u => u.pathname === `/p/${hot.id}`)
 await reader.waitForSelector(`${tid('post')}[data-id="${hot.id}"]`)
 await opened
 await qcFeed(reader)
-await reader.waitForSelector(tid('plaza-local-end'))
-expect(await inOwn(reader, own1.id) === 1 && await inOwn(reader, own2.id) === 1 && await reader.locator(card(hot.id)).count() === 0,
+await reader.locator(card(own1.id)).first().waitFor()
+expect(await inOwn(reader, own1.id) === 1 && await inOwn(reader, own2.id) === 1 && await reader.locator(card(hot.id)).count() === 0 && await noEndCard(reader),
   'read once, the post from Makati is not in 推荐 again; the city\'s own, seen once, still are')
 const again = await api(reader, 'GET', `/plaza/${qc}/feed?tab=hot&scope=country`)
 expect(again.posts.some(p => p.id === hot.id), '热门 → 全国 keeps it')
@@ -234,13 +226,11 @@ step('opened once, the post from Makati is not in 推荐 again, and 热门 → �
 // ---- on a computer ----
 const desk = await customer({ width: 1440, height: 900 }, `桌面${stamp}`)
 await qcFeed(desk)
-await desk.locator(tid('plaza-local-end')).waitFor()
 await desk.locator(card(hot.id)).waitFor()
-const wide = await desk.locator(tid('plaza-local-end')).boundingBox(), page = desk.viewportSize()
-expect(wide && wide.x >= 0 && wide.x + wide.width <= page.width && await desk.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
-  `on a computer the card is within the page: ${JSON.stringify(wide)}`)
+expect(await desk.locator(tid('plaza-cards')).count() === 1 && await noEndCard(desk) && await desk.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+  'on a computer too: one list within the page, and no card between the city\'s own and what is from afar')
 await shot(desk, 'feed-04-rec-pc')
-step('on a computer 推荐 has the same card between the city\'s own and what is from afar')
+step('on a computer 推荐 has the city\'s own and what is from afar in one list as well')
 
 // ---- put things back ----
 await api(admin, 'POST', `/admin/community/heat/posts/${hot.id}/reach`, { do: 'auto' })
