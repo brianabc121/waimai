@@ -3,8 +3,8 @@
 // with who listed it, how many looked and reported, and the way to its case
 // in the queue (or to send it there); the numbers and words of the rules; each
 // country's switch, its caps on months ahead and of deposit, and its note on
-// homes for sale.
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+// homes for sale; the buildings, renamed and merged (FY76, CommunityHomeBuildings.vue).
+import { computed, defineAsyncComponent, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { t } from '../../../i18n'
 import { money } from '../../../moneyFmt'
@@ -14,16 +14,17 @@ import {
   houseOffStore, houseOnStore, saveHouseCountry, saveHouseRules, type AdminHouse, type HouseCountry, type HouseRules,
 } from './homesAdmin'
 import { MUTE_DAYS, RULES } from './community'
+const CommunityHomeBuildings = defineAsyncComponent(() => import('./CommunityHomeBuildings.vue'))
 
-type Tab = typeof ADMIN_HOUSE_TABS[number] | 'rules' | 'countries'
-const TABS: Tab[] = [...ADMIN_HOUSE_TABS, 'rules', 'countries']
+type Tab = typeof ADMIN_HOUSE_TABS[number] | 'buildings' | 'rules' | 'countries'
+const TABS: Tab[] = [...ADMIN_HOUSE_TABS, 'buildings', 'rules', 'countries']
 const router = useRouter()
 // one store's homes (?store=): all of them, and stopping it listing them (FY68)
 const store = reactive({ id: Number(useRoute().query.store) || 0, name: '', days: 7, rule: 0, note: '' })
 const tab = ref<Tab>(store.id ? '' : 'pending')
 const list = ref<AdminHouse[]>([]), more = ref(false), error = ref(''), note = ref(''), busy = ref(false)
 const f = reactive({ q: '', country: '' })
-const listTab = computed(() => tab.value !== 'rules' && tab.value !== 'countries')
+const listTab = computed(() => tab.value !== 'rules' && tab.value !== 'countries' && tab.value !== 'buildings')
 const say = (s: string) => { note.value = s; error.value = '' }
 const fail = (e: unknown) => { error.value = e instanceof ApiError ? e.message : String(e) }
 
@@ -159,6 +160,8 @@ async function saveCountry(c: CountryRow) {
         <button v-if="more" type="button" class="btn link small more" @click="load(true)">{{ t('ad.fy.more') }}</button>
       </div>
     </template>
+
+    <CommunityHomeBuildings v-else-if="tab === 'buildings'" />
 
     <form v-else-if="tab === 'rules' && rules" class="card cyh-rules" data-testid="cyh-rules" @submit.prevent="saveRules">
       <label v-for="k in HOUSE_RULE_KEYS" :key="k" class="num"><span>{{ t('ad.fy.r.' + k) }}</span><input v-model.number="rules[k]" type="number" min="0" :data-rule="k" /></label>

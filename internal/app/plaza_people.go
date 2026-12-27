@@ -697,6 +697,11 @@ func (a *App) CloseAccount(ctx context.Context, customerID int64, confirm string
 			`DELETE FROM house_favs WHERE customer_id=$1`,
 			`DELETE FROM house_views WHERE customer_id=$1`,
 			`DELETE FROM house_reveals WHERE customer_id=$1`,
+			// what they looked for, the searches they kept, the places they
+			// often go (§23.6, FY78); their visits went with the conversations
+			`DELETE FROM house_wants WHERE customer_id=$1`,
+			`DELETE FROM house_alerts WHERE customer_id=$1`,
+			`DELETE FROM house_places WHERE customer_id=$1`,
 			`DELETE FROM house_listings WHERE customer_id=$1`,
 			`DELETE FROM hire_applications WHERE customer_id=$1 OR poster_id=$1`,
 			`DELETE FROM seeker_cards WHERE customer_id=$1`,
