@@ -11,7 +11,14 @@ export type PostEventKind = 'view' | 'open' | 'enter' | 'share' | 'read'
 // where it happened: the store's page, the plaza, a person's page, a post opened by itself
 // mix: in the plaza's "推荐" because the reader follows who wrote it (docs/FOLLOW_DESIGN.md GS84)
 export type PostSrc = '' | 'store' | 'plaza' | 'person' | 'detail' | 'group' | 'follow' | 'mix'
-interface Mark { id: number; k: PostEventKind; src: PostSrc }
+interface Mark { id: number; k: PostEventKind; src: PostSrc; via?: string }
+
+// Where in the plaza each card was shown, as its list said (FeedPost.via:
+// in "推荐" by how it came there, "near", "hot", "more"): sent with what the
+// reader does with the post from the plaza, for the platform's board and for
+// what a store reads source by source (docs/PLAZA_RECO_DESIGN.md §11, §12.1).
+const vias = new Map<number, string>()
+export function postVia(id: number, via?: string) { if (id && via) vias.set(id, via) }
 
 const deviceKey = 'post-device'
 let device = ''
@@ -57,7 +64,7 @@ export function postEvent(id: number, k: PostEventKind, src: PostSrc = '') {
   const key = `${id}:${k}:${src}`
   if (sent.has(key)) return
   sent.add(key)
-  queue.push({ id, k, src })
+  queue.push({ id, k, src, via: src === 'plaza' || src === 'mix' ? vias.get(id) : undefined })
   if (queue.length >= 40) flush()
   else if (!timer) timer = setTimeout(flush, 3000)
 }

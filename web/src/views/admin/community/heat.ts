@@ -186,7 +186,7 @@ export function flagNote(note: string): { kind: HeatFlag | ''; a: number; b: num
 
 extend({
   'cy.heat': ['推荐和热度', 'Recommendations & heat'],
-  'cy.ht.tab_rules': ['规则', 'Rules'], 'cy.ht.tab_try': ['试算', 'Try'], 'cy.ht.tab_posts': ['热门动态', 'Hot posts'], 'cy.ht.tab_tags': ['兴趣标签', 'Interest tags'],
+  'cy.ht.tab_board': ['总览', 'Overview'], 'cy.ht.tab_rules': ['规则', 'Rules'], 'cy.ht.tab_try': ['试算', 'Try'], 'cy.ht.tab_posts': ['热门动态', 'Hot posts'], 'cy.ht.tab_tags': ['兴趣标签', 'Interest tags'],
   'cy.ht.intro': ['广场里每条动态都有一个热度值：互动分（点开、认真看、点赞、收藏、评论、分享、关注，越新越值钱）乘质量系数（看到的人里愿意互动的多不多，和同类动态比），每 5 分钟算一次。热度到了下面的档位，这条动态就给更远的人看：周边、全国、各地。', 'Every post in the plaza has a heat: the points of what people did with it (opened, read, liked, saved, commented, shared, followed; the newer the more) times a quality factor (how many of those who met it did something, against posts of its kind), worked out every 5 minutes. Past a tier below, a post is read further away: nearby, the whole country, everywhere.'],
   'cy.ht.always': ['热度一直在算，到了档位的动态自动给更远的城市看', 'The heat is always worked out, and a post that reaches a tier is read further away'],
   'cy.ht.always_hint': ['这里没有总开关。想让某条动态留在本城，在“热门动态”里点开它选“只在本城”；想让一个城市不收外面的内容，在“广场城市”里去掉“接收外面的内容”；最高档按档位表先等平台放行。',

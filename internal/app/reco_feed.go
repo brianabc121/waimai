@@ -247,6 +247,16 @@ func (a *App) recoFeed(ctx context.Context, v PostViewer, p *plazaInfo, stores [
 		if !picked {
 			continue
 		}
+		// how it came here, for the platform's board: in the place kept for
+		// a new post, else where it was found (a new post that won its place
+		// by its score is its city's like any other)
+		if r.Via = "rec:" + c.Src; c.Kept || c.Src == "trial" {
+			r.Via = "rec:trial"
+		}
+		// what a search found is not what "推荐" chose to show
+		if q.Q != "" {
+			r.Via = ""
+		}
 		if outside {
 			r.Ring = c.Ring
 			if c.Src == "country" || c.Src == "world" || c.Src == "trial" {

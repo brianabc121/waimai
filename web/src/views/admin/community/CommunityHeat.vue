@@ -13,6 +13,7 @@
 // posts cross its border, §6.5), and the posts the platform should look at
 // before they go further ("可疑", §10).
 import { computed, defineAsyncComponent, onMounted, reactive, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { ApiError } from '../../../api'
 import { countryName } from '../../../coupons'
 import { t } from '../../../i18n'
@@ -29,7 +30,13 @@ import HeatTiers from './HeatTiers.vue'
 
 // "兴趣标签" is its own part, loaded when opened (docs/PLAZA_RECO_DESIGN.md §12.6)
 const RecoTags = defineAsyncComponent(() => import('./RecoTags.vue'))
-const tab = ref<'rules' | 'try' | 'posts' | 'tags'>('rules')
+// "总览" too (§12.1): the page opens on it; ?tab= opens another
+const RecoBoard = defineAsyncComponent(() => import('./RecoBoard.vue'))
+const tabs = ['board', 'rules', 'try', 'posts', 'tags'] as const
+const asked = String(useRoute().query.tab ?? '')
+const tab = ref<typeof tabs[number]>(tabs.find(x => x === asked) ?? 'board')
+// the two with numbers to save
+const editing = computed(() => tab.value === 'rules' || tab.value === 'try')
 const page = ref<HeatRulesPage | null>(null), r = ref<HeatRules | null>(null)
 const error = ref(''), saved = ref(false), busy = ref(false)
 const savedJSON = ref('')
@@ -279,6 +286,7 @@ const who = (p: HeatPostRow | { store: boolean }) => p.store ? t('cy.ht.store') 
   <div class="page cyh" data-testid="community-heat">
     <div class="head">
       <div class="seg light tabs">
+        <button type="button" :class="{ on: tab === 'board' }" data-testid="cyh-tab-board" @click="tab = 'board'">{{ t('cy.ht.tab_board') }}</button>
         <button type="button" :class="{ on: tab === 'rules' }" data-testid="cyh-tab-rules" @click="tab = 'rules'">{{ t('cy.ht.tab_rules') }}</button>
         <button type="button" :class="{ on: tab === 'try' }" data-testid="cyh-tab-try" @click="tab = 'try'">{{ t('cy.ht.tab_try') }}</button>
         <button type="button" :class="{ on: tab === 'posts' }" data-testid="cyh-tab-posts" @click="tab = 'posts'">{{ t('cy.ht.tab_posts') }}</button>
@@ -286,14 +294,17 @@ const who = (p: HeatPostRow | { store: boolean }) => p.store ? t('cy.ht.store') 
       </div>
       <span v-if="dirty" class="tag warn" data-testid="cyh-dirty">{{ t('cy.ht.dirty') }}</span>
       <span class="grow"></span>
-      <template v-if="tab !== 'posts' && tab !== 'tags' && r">
+      <template v-if="editing && r">
         <span v-if="saved && !dirty" class="small ok" data-testid="cyh-saved">✓ {{ t('cy.ht.saved') }}</span>
         <button v-if="tab === 'rules'" type="button" class="btn" :disabled="trying || missing > 0" data-testid="cyh-try" @click="goTry">{{ t('cy.ht.try_btn') }}</button>
         <button type="button" class="btn primary" :disabled="busy || !dirty || missing > 0" data-testid="cyh-save" @click="save">{{ tab === 'try' ? t('cy.ht.try_save') : t('cy.ht.save') }}</button>
       </template>
     </div>
     <div v-if="error" class="banner bad" data-testid="cyh-error">{{ error }}</div>
-    <div v-if="missing && tab !== 'posts' && tab !== 'tags'" class="banner warn" data-testid="cyh-missing">{{ t('cy.ht.missing', { n: missing }) }}</div>
+    <div v-if="missing && editing" class="banner warn" data-testid="cyh-missing">{{ t('cy.ht.missing', { n: missing }) }}</div>
+
+    <!-- 总览 -->
+    <RecoBoard v-if="tab === 'board'" />
 
     <!-- 兴趣标签 -->
     <RecoTags v-if="tab === 'tags'" />

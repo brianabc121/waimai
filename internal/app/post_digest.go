@@ -54,8 +54,56 @@ const postDigestSQL = `WITH mine AS (
 	FROM met LEFT JOIN city USING (customer_id) LEFT JOIN lk USING (customer_id) LEFT JOIN cm USING (customer_id)
 	WHERE met.people > 0 ORDER BY 1`
 
+// storeDigest is a store's day.
+type storeDigest struct {
+	branchID                               int64
+	posts, people, cities, likes, comments int
+}
+
+// storeDigestSQL is postDigestSQL for the stores: their own posts, wherever
+// they were met (the plaza, the page "关注", the store's page), and the
+// comments customers left.
+const storeDigestSQL = `WITH mine AS (
+		SELECT p.id, p.branch_id FROM posts p
+		WHERE p.author = 'brand' AND p.branch_id IS NOT NULL AND p.status IN ('published', 'folded')
+	), met AS (
+		SELECT m.branch_id, count(DISTINCT m.id)::int AS posts, count(DISTINCT s.who)::int AS people
+		FROM post_seen s JOIN mine m ON m.id = s.post_id
+			JOIN customers c ON s.who = 'c:' || c.id AND c.ops_at IS NULL
+		WHERE s.kind = 'view' AND s.day = $1::date AND s.who ~ '^c:[0-9]+$'
+		GROUP BY 1
+	), city AS (
+		SELECT m.branch_id, count(DISTINCT d.plaza_id)::int AS cities
+		FROM post_city_daily d JOIN mine m ON m.id = d.post_id WHERE d.day = $1::date AND d.views > 0 GROUP BY 1
+	), lk AS (
+		SELECT m.branch_id, count(*)::int AS likes
+		FROM post_likes l JOIN mine m ON m.id = l.post_id
+		WHERE l.created_at >= $1::date AND l.created_at < $1::date + 1 GROUP BY 1
+	), cm AS (
+		SELECT m.branch_id, count(*)::int AS comments
+		FROM post_comments k JOIN mine m ON m.id = k.post_id
+		WHERE k.created_at >= $1::date AND k.created_at < $1::date + 1 AND k.status = 'published' AND k.author = 'customer' GROUP BY 1
+	)
+	SELECT met.branch_id, met.posts, met.people, coalesce(city.cities, 0), coalesce(lk.likes, 0), coalesce(cm.comments, 0)
+	FROM met LEFT JOIN city USING (branch_id) LEFT JOIN lk USING (branch_id) LEFT JOIN cm USING (branch_id)
+	WHERE met.people > 0 ORDER BY 1`
+
+// text is the line of a store's day, in the platform's notes to the store
+// (as the note of a post that rose is, tellHeatUp).
+func (d storeDigest) text() string {
+	s := fmt.Sprintf("昨天店铺的 %d 条动态被 %d 人看到", d.posts, d.people)
+	if d.cities > 1 {
+		s = fmt.Sprintf("昨天店铺的 %d 条动态被 %d 个城市的 %d 人看到", d.posts, d.cities, d.people)
+	}
+	if d.likes+d.comments > 0 {
+		s += fmt.Sprintf("，收到 %d 个赞、%d 条评论", d.likes, d.comments)
+	}
+	return s + "。在“店铺动态”里能看到每条动态是从哪里被看到的。"
+}
+
 // RunPostDigest tells the writers what the day before brought, once: the
-// number told. Whoever was met by nobody is told nothing.
+// number of customers told. Whoever was met by nobody is told nothing. The
+// stores are told of their own posts the same way, in the platform's notes.
 func (a *App) RunPostDigest(ctx context.Context) (int, error) {
 	var done bool
 	if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM post_digest_days WHERE day = current_date - 1)`).Scan(&done); err != nil || done {
@@ -90,7 +138,23 @@ func (a *App) RunPostDigest(ctx context.Context) (int, error) {
 			}
 		}
 		told = len(list)
-		_, err = tx.Exec(ctx, `UPDATE post_digest_days SET told = $2 WHERE day = $1`, day, told)
+		var stores []storeDigest
+		if err := rowsEach(ctx, tx, storeDigestSQL, []any{day}, func(rows pgx.Rows) error {
+			var d storeDigest
+			if err := rows.Scan(&d.branchID, &d.posts, &d.people, &d.cities, &d.likes, &d.comments); err != nil {
+				return err
+			}
+			stores = append(stores, d)
+			return nil
+		}); err != nil {
+			return err
+		}
+		for _, d := range stores {
+			if err := enqueue(ctx, tx, "community_store_note", &storeNoteJob{BranchID: d.branchID, Text: d.text()}); err != nil {
+				return err
+			}
+		}
+		_, err = tx.Exec(ctx, `UPDATE post_digest_days SET told = $2, stores = $3 WHERE day = $1`, day, told, len(stores))
 		return err
 	})
 	return told, err
