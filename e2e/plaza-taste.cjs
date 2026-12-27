@@ -1,10 +1,10 @@
 // 广场推荐 第三批上 (docs/PLAZA_RECO_DESIGN.md §8, §10.2–§10.5, §10.8): "推荐"
 // goes by what each reader likes, and the reader has it in their own hands.
-// Writers of Makati write of hot pot and of cooking. 阿杰, new here, is
-// offered in a line to pick what he likes; the sheet has twelve kinds; he
-// picks 火锅烧烤 and 周末去哪, and the hot pots now lead, there for what he
-// picked (the cards do not say why: the reader is not to notice how the
-// list is made, brian 2026-12-27; what the server found is read off their
+// Writers of Makati write of hot pot and of cooking. 阿杰, new here, is not
+// asked anything (no line over the list, no sheet: the reader is not to
+// notice how the list is made, brian 2026-12-27); in 推荐设置 he adds
+// 火锅烧烤 and 周末去哪 himself, and the hot pots now lead, there for what he
+// added (the cards do not say why; what the server found is read off their
 // data-reason), the cooking for nothing of his. A card's "…" opens the menu:
 // 为什么推荐这条 says why in plain words; "这条" folds the card to one line
 // with 撤销, which brings it back; "不看这位作者" takes the writer's other
@@ -12,9 +12,9 @@
 // the icon beside the tab, and under 隐私设置) lists all of it: the kinds he
 // likes, the kind he asked to see less of and the writer, each to restore;
 // he adds a kind, takes one out, asks for more of his city, clears it all
-// and switches it off, and then "为什么推荐" says so. 小林 turns the offer
-// down, opens a post of cooking and likes it: the cooking is there for
-// 家常做法 to her. One not signed in is not offered to pick, gets the menu, and
+// and switches it off, and then "为什么推荐" says so. 小林 adds nothing,
+// opens a post of cooking and likes it: the cooking is there for
+// 家常做法 to her. One not signed in is not asked either, gets the menu, and
 // is sent to sign in by "不感兴趣". On a computer the menu opens by the
 // card, and 关注 has "你的兴趣" beside the list.
 // Usage: BASE_URL=http://localhost:8080 node e2e/plaza-taste.cjs   (needs seed data and OTP_DEV_ECHO=true)
@@ -144,28 +144,31 @@ async function menuOf(page, id) {
   await page.waitForSelector(`${tid('reco-menu')}[data-id="${id}"]`)
 }
 
-// ---- 阿杰: offered to pick what he likes, once ----
+// ---- 阿杰: asked nothing; what he likes he adds himself in 推荐设置 ----
 const jie = await customer(phoneSize, `阿杰${stamp}`)
-await jie.goto(BASE + PLAZA)
-await jie.waitForSelector(tid('plaza-card'))
-await jie.waitForSelector(tid('reco-ask'))
-expect((await jie.locator(tid('reco-ask')).innerText()).includes('选几个你感兴趣的，推荐会更合你口味'), 'the line offers to pick')
-expect(await known(jie) === 0, 'nothing is known of him: no card is there for what he likes')
-await shot(jie, 'taste-01-ask')
-await jie.click(tid('reco-ask-go'))
-await jie.waitForSelector(tid('reco-pick-sheet'))
-const offered = await jie.locator(`${tid('reco-pick-sheet')} .chips button`).allInnerTexts()
-expect(offered.length === 12 && offered.includes('火锅烧烤') && offered.includes('家常做法') && offered.includes('周末去哪'), `twelve kinds to pick from: ${offered.join(' ')}`)
-expect(await jie.isDisabled(tid('reco-pick-ok')), '"选好了" waits for a pick')
-await jie.click(`${tid('reco-pick-sheet')} .chips button:has-text("火锅烧烤")`)
-await jie.click(`${tid('reco-pick-sheet')} .chips button:has-text("周末去哪")`)
-expect((await jie.locator(tid('reco-pick-ok')).innerText()) === '选好了（2）', `two picked: ${await jie.locator(tid('reco-pick-ok')).innerText()}`)
-await shot(jie, 'taste-02-pick')
-await jie.click(tid('reco-pick-ok'))
-await jie.waitForSelector(tid('reco-pick-sheet'), { state: 'detached' })
-await jie.waitForSelector(tid('reco-ask'), { state: 'detached' })
 await rec(jie, [...hotpots, ...cookings])
-expect(await jie.locator(tid('reco-ask')).count() === 0, 'asked once: not offered again')
+expect(await jie.locator(tid('reco-ask')).count() === 0 && await jie.locator(tid('reco-pick-sheet')).count() === 0, 'a new reader is not asked to pick: no line over the list, no sheet')
+expect(!/选几个你感兴趣的/.test(await jie.locator(tid('plaza')).innerText()), 'nothing on the page offers to pick')
+expect(await known(jie) === 0, 'nothing is known of him: no card is there for what he likes')
+await shot(jie, 'taste-01-new')
+await jie.click(tid('plaza-reco-settings'))
+await jie.waitForURL(u => u.pathname === '/me/reco')
+await jie.waitForSelector(tid('reco-mine'))
+await jie.click(tid('reco-add'))
+await jie.waitForSelector(tid('reco-add-sheet'))
+const offered = await jie.locator(`${tid('reco-add-sheet')} .chips button`).allInnerTexts()
+expect(offered.includes('火锅烧烤') && offered.includes('家常做法') && offered.includes('周末去哪'), `the kinds to add: ${offered.join(' ')}`)
+expect(await jie.isDisabled(tid('reco-add-ok')), '"加上" waits for a pick')
+await jie.click(`${tid('reco-add-sheet')} .chips button:has-text("火锅烧烤")`)
+await jie.click(`${tid('reco-add-sheet')} .chips button:has-text("周末去哪")`)
+expect((await jie.locator(tid('reco-add-ok')).innerText()) === '加上（2）', `two picked: ${await jie.locator(tid('reco-add-ok')).innerText()}`)
+await shot(jie, 'taste-02-add')
+await jie.click(tid('reco-add-ok'))
+await jie.waitForSelector(tid('reco-add-sheet'), { state: 'detached' })
+await jie.waitForSelector(`${tid('reco-tag')}:has-text("火锅烧烤")`)
+await jie.waitForSelector(`${tid('reco-tag')}:has-text("周末去哪")`)
+await rec(jie, [...hotpots, ...cookings])
+expect(await jie.locator(tid('reco-ask')).count() === 0, 'and not asked after it either')
 for (const id of hotpots) expect((await reasonOf(jie, id)) === 'tag:火锅烧烤', `hot pot ${id} is there for 火锅烧烤: ${await reasonOf(jie, id)}`)
 for (const id of cookings) expect((await reasonOf(jie, id)) === '', `cooking ${id} is there for nothing of his: ${await reasonOf(jie, id)}`)
 expect(await noWords(jie), 'no card says why it is there')
@@ -177,7 +180,7 @@ const lead = first.filter(id => hotpots.includes(id) || cookings.includes(id))
 expect(hotpots.includes(lead[0]), `his first of the six is a hot pot: ${lead.join(', ')} (hot pots ${hotpots.join(', ')})`)
 await card(jie, hotpots[0]).scrollIntoViewIfNeeded()
 await shot(jie, 'taste-03-reasons')
-step(`阿杰 picks 火锅烧烤 and 周末去哪: the hot pots are there for it and lead (${order.length} cards read); no card says why`)
+step(`阿杰 is asked nothing; he adds 火锅烧烤 and 周末去哪 in 推荐设置: the hot pots are there for it and lead (${order.length} cards read); no card says why`)
 
 // ---- the menu of a card, and 为什么推荐这条 ----
 await menuOf(jie, hotpots[0])
@@ -293,21 +296,17 @@ await jie.waitForSelector(tid('reco-mine'), { state: 'detached' })
 mine = await api(jie, 'GET', '/customer/reco?lang=zh')
 expect(mine.on === false, 'switched off')
 await rec(jie, [hotpots[0]])
-expect(await known(jie) === 0 && await jie.locator(tid('reco-ask')).count() === 0, 'switched off: no card is there for what he likes, and he is not offered to pick')
+expect(await known(jie) === 0 && await jie.locator(tid('reco-ask')).count() === 0, 'switched off: no card is there for what he likes, and he is not asked to pick')
 await menuOf(jie, hotpots[0])
 await jie.click(tid('reco-why'))
 await jie.waitForSelector(tid('reco-why-off'))
 expect((await jie.locator(tid('reco-why-off')).innerText()) === '你关掉了“按我的兴趣推荐”，现在人人看到的一样。', 'why says it is off')
 step('cleared and switched off: 推荐 is the same for him as for everyone, and says so')
 
-// ---- 小林: turns the offer down; what she opens and likes counts at once ----
+// ---- 小林: adds nothing; what she opens and likes counts at once ----
 const lin = await customer(phoneSize, `小林${stamp}`)
-await lin.goto(BASE + PLAZA)
-await lin.waitForSelector(tid('reco-ask'))
-await lin.click(tid('reco-ask-no'))
-await lin.waitForSelector(tid('reco-ask'), { state: 'detached' })
 await rec(lin, [cookings[1]])
-expect(await lin.locator(tid('reco-ask')).count() === 0 && await known(lin) === 0, 'turned down: not offered again, and nothing is known of her')
+expect(await lin.locator(tid('reco-ask')).count() === 0 && await known(lin) === 0, 'not asked to pick, and nothing is known of her')
 const seen = lin.waitForResponse(r => r.url().includes('/posts/events') && (r.request().postData() ?? '').includes('"open"'), { timeout: 30000 })
 await card(lin, cookings[1]).click()
 await lin.waitForURL(u => u.pathname === `/p/${cookings[1]}`)
@@ -326,7 +325,7 @@ step('小林 liked a post of cooking: the others are there for 家常做法, and
 // ---- one not signed in ----
 const guest = await open(phoneSize)
 await rec(guest, [hotpots[0]])
-expect(await guest.locator(tid('reco-ask')).count() === 0 && await known(guest) === 0, 'not signed in: not offered to pick, and nothing is known of them')
+expect(await guest.locator(tid('reco-ask')).count() === 0 && await known(guest) === 0, 'not signed in: not asked to pick, and nothing is known of them')
 await menuOf(guest, hotpots[0])
 expect(await guest.locator(tid('reco-no-tag')).count() === 0, 'no kind to see less of for one not signed in')
 await guest.click(tid('reco-why'))

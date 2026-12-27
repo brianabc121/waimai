@@ -35,7 +35,7 @@ import PlazaFrame from './PlazaFrame.vue'
 import PlazaCards from './PlazaCards.vue'
 import PlazaCities from './PlazaCities.vue'
 import RecoDialogs from './RecoDialogs.vue'
-import { recoPick, rx } from '../../recoMine'
+import { ASK_TO_PICK, recoPick, rx } from '../../recoMine'
 
 const props = defineProps<{ cc?: string; city?: string }>()
 const router = useRouter(), route = useRoute()
@@ -96,8 +96,9 @@ async function load(reset: boolean) {
     if (ask.tab === 'hot' && !hotScopes.value.includes(ask.scope)) { state.busy = false; ask.scope = 'city'; return }
     cursor = p.cursor ?? ''
     if (reset) loadedAt = Date.now()
-    // never asked what they like: a line over the list offers it (RC48)
-    if (reset && rec) { rx.ask = !!p.pick; rx.city = c.id; rx.said = {} }
+    // never asked what they like: a line over the list would offer it
+    // (RC48), where the page asks at all (ASK_TO_PICK: it does not)
+    if (reset && rec) { rx.ask = ASK_TO_PICK && !!p.pick; rx.city = c.id; rx.said = {} }
     // read before the last one was blocked, a page may still have their posts
     const got = keptOf(p.posts, gonePost)
     given = (reset ? 0 : given) + got.length
@@ -306,7 +307,7 @@ async function write() {
         <div class="acts"><router-link to="/" class="btn primary">{{ t('pz.go_mall') }}</router-link><button type="button" class="btn" @click="choosing = true">{{ t('pz.cities') }}</button></div>
       </template>
     </div>
-    <!-- never asked what they like: offered in a line, which blocks nothing (RC48) -->
+    <!-- never asked what they like: offered in a line, which blocks nothing (RC48); off, see ASK_TO_PICK -->
     <div v-if="plainRec && rx.ask && state.posts.length" class="rask" data-testid="reco-ask">
       <span>{{ t('rcm.p.bar') }}</span>
       <button type="button" class="go" data-testid="reco-ask-go" @click="rx.pick = true">{{ t('rcm.p.go') }}</button>

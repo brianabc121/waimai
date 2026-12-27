@@ -43,6 +43,13 @@ export function postWhy(id: number, plaza: number) {
 // who wrote a post, as the lists know them apart
 export const writerOf = (p: FeedPost) => p.author.kind === 'brand' ? `b${p.brand_id ?? p.author.slug}` : `c${p.author.handle ?? ''}`
 
+// "推荐" does not ask a new reader to pick what they like (2026-12-27, after
+// brian's "用户无感知": nothing on the page is to tell readers that they are
+// being recommended to). What they like is learnt from what they do, and
+// 推荐设置 → 添加 is there for those who look for it. true brings back the
+// one line over the list that offers the sheet of twelve (RC48 as built).
+export const ASK_TO_PICK = false
+
 // What the cards of "推荐" share with the sheets over them (RecoDialogs.vue):
 // menu, the "…" of a card that is open, with where its button is; why, the
 // post "为什么推荐这条" is asked of; ask, the reader was never asked what they
