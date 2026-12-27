@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -77,8 +78,8 @@ type TgItemRow struct {
 	id     int64
 }
 
-// tgChannelOK says a channel of the plaza merchants have plans of (the
-// first batch: homes and the directory).
+// tgChannelOK says a channel of the plaza merchants have plans of (homes,
+// the directory, jobs; 二手 is the people's only).
 func tgChannelOK(channel string) bool {
 	_, ok := tgChannelKinds[channel]
 	return ok
@@ -201,9 +202,10 @@ func tgChannelPlans(ctx context.Context, q Querier, branchID int64, channel stri
 	if err != nil {
 		return nil, err
 	}
-	err = rowsEach(ctx, q, `SELECT i.plan_id, COALESCE(h.code, y.code, '') FROM tg_plan_items i
+	err = rowsEach(ctx, q, `SELECT i.plan_id, COALESCE(h.code, y.code, j.id::text, '') FROM tg_plan_items i
 			LEFT JOIN house_listings h ON i.target_kind = 'house' AND h.id = i.target_id
 			LEFT JOIN yp_entries y ON i.target_kind = 'yp' AND y.id = i.target_id
+			LEFT JOIN hire_posts j ON i.target_kind = 'job' AND j.id = i.target_id
 		WHERE i.plan_id = ANY($1) ORDER BY 2`, []any{ids}, func(r pgx.Rows) error {
 		var id int64
 		var code string
@@ -343,6 +345,48 @@ func (a *App) tgItemRows(ctx context.Context, b *Branch, channel string, plans [
 			}
 			out = append(out, x)
 		}
+	case tgChJobs:
+		// the store's own jobs (a job with no brand is its main brand's)
+		target = "job"
+		var ids []int64
+		err := rowsEach(ctx, a.DB, `SELECT j.id, j.title, COALESCE(j.brand_id, (SELECT x.id FROM brands x WHERE x.branch_id = j.branch_id AND x.is_main), 0),
+				j.status, j.held, COALESCE(b.hire_off_until > now(), false),
+				EXISTS (SELECT 1 FROM moderation_cases c WHERE c.target_kind = 'job' AND c.target_id = j.id AND c.status = 'open'
+					AND 'report' = ANY(c.sources))
+			FROM hire_posts j JOIN branches b ON b.id = j.branch_id WHERE j.branch_id = $1 AND j.poster = 'store'
+				AND j.status IN ('pending', 'published') AND j.phase = 'open' AND j.expires_at > now() ORDER BY j.id DESC LIMIT 200`, []any{b.ID},
+			func(r pgx.Rows) error {
+				var x TgItemRow
+				var status string
+				var held, off, reported bool
+				if err := r.Scan(&x.id, &x.Title, &x.BrandID, &status, &held, &off, &reported); err != nil {
+					return err
+				}
+				x.Code, x.Kind = strconv.FormatInt(x.id, 10), "jobs"
+				switch {
+				case status == "pending" || held:
+					x.Why = "pending"
+				case off:
+					x.Why = "hire_off"
+				case reported:
+					x.Why = "report"
+				}
+				out = append(out, x)
+				ids = append(ids, x.id)
+				return nil
+			})
+		if err != nil {
+			return nil, err
+		}
+		scores, err := jobComplete(ctx, a.DB, ids)
+		if err != nil {
+			return nil, err
+		}
+		for i := range out {
+			if c := scores[out[i].id]; c != nil {
+				out[i].Complete = *c
+			}
+		}
 	}
 	ids := make([]int64, len(out))
 	for i := range out {
@@ -438,8 +482,11 @@ func tgSuggestOf(ctx context.Context, q Querier, b *Branch, channel, kind string
 	if channel == tgChYp {
 		sql = `SELECT COALESCE((SELECT plaza_id FROM yp_entries WHERE branch_id = $1 AND plaza_id IS NOT NULL GROUP BY 1 ORDER BY count(*) DESC, 1 LIMIT 1), 0)`
 	}
-	if err := q.QueryRow(ctx, sql, b.ID).Scan(&plaza); err != nil {
-		return 0, err
+	// a job has no city of its own (it is where the store is): the country's
+	if channel != tgChJobs {
+		if err := q.QueryRow(ctx, sql, b.ID).Scan(&plaza); err != nil {
+			return 0, err
+		}
 	}
 	// the stores' clicks and the people's (推一推): the same auction (TG81)
 	return tgcSuggestOf(ctx, q, kind, b.Currency, b.CountryCode, plaza, floor)
@@ -543,7 +590,7 @@ func (a *App) SaveTgChannelPlan(ctx context.Context, user *User, branchID int64,
 		return nil, ErrD(http.StatusUnprocessableEntity, "TG_BUDGET_LOW", "the day's budget is below the least", map[string]any{"least": floor.MinDaily})
 	}
 	hours, _ := json.Marshal(in.Hours)
-	target := map[string]string{tgChHomes: "house", tgChYp: "yp"}[channel]
+	target := map[string]string{tgChHomes: "house", tgChYp: "yp", tgChJobs: "job"}[channel]
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		var ok bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM brands WHERE id = $1 AND branch_id = $2 AND status = 'active')`, brandID, b.ID).
@@ -557,8 +604,13 @@ func (a *App) SaveTgChannelPlan(ctx context.Context, user *User, branchID int64,
 		var items []int64
 		if len(codes) > 0 {
 			sql := `SELECT id FROM house_listings WHERE code = ANY($1) AND branch_id = $2 AND brand_id = $3 AND status NOT IN ('removed', 'deleted')`
-			if channel == tgChYp {
+			switch channel {
+			case tgChYp:
 				sql = `SELECT id FROM yp_entries WHERE code = ANY($1) AND branch_id = $2 AND brand_id = $3 AND status <> 'deleted'`
+			case tgChJobs:
+				// a job is told by its number; one with no brand is the store's main brand's
+				sql = `SELECT j.id FROM hire_posts j WHERE j.id::text = ANY($1) AND j.branch_id = $2 AND j.poster = 'store'
+					AND COALESCE(j.brand_id, (SELECT x.id FROM brands x WHERE x.branch_id = j.branch_id AND x.is_main)) = $3 AND j.status <> 'deleted'`
 			}
 			if err := rowsEach(ctx, tx, sql, []any{codes, b.ID, brandID}, func(r pgx.Rows) error {
 				var id int64

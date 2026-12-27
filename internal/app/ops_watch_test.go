@@ -261,3 +261,64 @@ func TestOpsTakedowns(t *testing.T) {
 		}
 	}
 }
+
+// The overview: a city's real posts beside the accounts', what real people
+// answered them, who follows them (YY98).
+func TestOpsOverview(t *testing.T) {
+	a := need(t)
+	ctx := context.Background()
+	opsRules(t, opsNoChecks)
+	s, plaza := opsPlace(t)
+	k, _ := opsKey(t, app.OpsKeyInput{})
+	o := opsAccount(t, k, plaza, app.OpsAccountIn{})
+	own := ownSource(t)
+	var first int64
+	for i := range 2 {
+		p, err := a.OpsCreatePost(ctx, k, app.OpsPostIn{As: o.ID, Body: fresh(fmt.Sprintf("本周信息 %d", i)), Source: app.OpsSourceRef{ID: own}})
+		noErr(t, err)
+		if first == 0 {
+			first = p.ID
+		}
+	}
+	ann := eater(t, s)
+	_, err := a.AddComment(ctx, ann, first, app.CommentIn{Body: fresh("谢谢分享")})
+	noErr(t, err)
+	_, err = a.FollowPerson(ctx, ann, o.Handle, "page", true)
+	noErr(t, err)
+
+	ov, err := a.AdminOpsOverview(ctx, plaza)
+	noErr(t, err)
+	var c *app.OpsCityOverview
+	for i := range ov.Cities {
+		if ov.Cities[i].PlazaID == plaza {
+			c = &ov.Cities[i]
+		}
+	}
+	if c == nil {
+		t.Fatalf("the city is there: %+v", ov.Cities)
+	}
+	if c.Accounts != 1 || c.Today != 2 || c.Ops7 != 2 || c.Replies7 != 1 || c.Followers != 1 || c.Cap != 20 {
+		t.Fatalf("the city: %+v", c)
+	}
+	if c.Real7 != 0 || c.Share != 100 {
+		t.Fatalf("no real posts yet: %+v", c)
+	}
+	if len(ov.Days) != 56 || ov.Days[55].Ops != 2 || ov.Days[55].Real != 0 {
+		t.Fatalf("the days: %d, last %+v", len(ov.Days), ov.Days[len(ov.Days)-1])
+	}
+	// a customer's post in the city: real
+	saved, err := a.CreateCustomerPost(ctx, ann, app.CustomerPostIn{Body: fresh("今天天气真好"), Topic: "ask"}, uniq("k"))
+	noErr(t, err)
+	_, err = a.DB.Exec(ctx, `UPDATE posts SET plaza_id = $2, plaza = 'in', status = 'published' WHERE id = $1`, saved.ID, plaza)
+	noErr(t, err)
+	ov, err = a.AdminOpsOverview(ctx, plaza)
+	noErr(t, err)
+	for _, x := range ov.Cities {
+		if x.PlazaID == plaza && (x.Real7 != 1 || x.Share != 66.6) {
+			t.Fatalf("one real post of three: %+v", x)
+		}
+	}
+	if ov.Days[55].Real != 1 {
+		t.Fatalf("the real one today: %+v", ov.Days[55])
+	}
+}

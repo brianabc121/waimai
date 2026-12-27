@@ -23,6 +23,7 @@ import { FILTER_PERKS, catName, hireTree, indIcon, indName, jobError, jobs, lang
 import { mall, regionName, shortPlace, start } from '../../mall'
 import { channelCity, type PlazaCity } from '../../plaza'
 import { overFrom, overTo } from '../../plazaOverlay'
+import { adMoreBy, adSeenBy } from '../../tgAd'
 import { wide } from '../../wide'
 import CityLinks from '../mall/CityLinks.vue'
 import MallLocation from '../mall/MallLocation.vue'
@@ -77,7 +78,12 @@ const asked = (offset: number, isFar = false) => ({
   lat: spot.value?.lat, lng: spot.value?.lng, ind: ask.ind, cat: ask.cat, q: ask.q, sort: ask.sort, kind: ask.kind, poster: ask.poster, perks: ask.perks, lang: ask.lang,
   min_pay: Number(ask.minPay) > 0 ? Math.round(Number(ask.minPay) * 100) : undefined, min_unit: Number(ask.minPay) > 0 ? ask.minUnit : undefined,
   km: ranged.value ? ask.km : undefined, plaza: city.value?.id, far: isFar ? 1 as const : undefined, offset,
+  // ads by 附近 in the city's circle, and in a search there (docs/LISTING_ADS_DESIGN.md TG63, §20.7); the ads of the pages before (TG67)
+  ads: !isFar && ask.sort === 'near' && city.value ? 1 as const : undefined,
+  seen: !isFar && offset ? adSeenBy(list.value, j => j.id) : undefined,
 })
+// where the next page starts: an ad from further down makes a page longer (TG66)
+let next = 0
 // what the filter asks, and what the list on the page was read for
 function filterKey() { return [ask.kind, ask.poster, ask.perks.join(','), ask.lang, ask.minPay, ask.minUnit].join('|') }
 let listedFilter = ''
@@ -86,9 +92,10 @@ async function load(reset = true) {
   busy.value = true; error.value = ''
   if (reset) { far.value = []; farMore.value = false; listedFilter = filterKey() }
   try {
-    const p = await jobs(asked(reset ? 0 : list.value?.length ?? 0))
+    const p = await jobs(asked(reset ? 0 : next))
     if (n !== seq) return
-    list.value = reset ? p.jobs : [...(list.value ?? []), ...p.jobs]
+    list.value = reset ? p.jobs : adMoreBy(list.value ?? [], p.jobs, j => j.id)
+    next = p.next ?? list.value.length
     more.value = p.more; on.value = p.on; cats.value = p.cats; inds.value = p.inds ?? []
     if (!p.more && !ask.km && city.value) {
       const f = await jobs(asked(0, true))

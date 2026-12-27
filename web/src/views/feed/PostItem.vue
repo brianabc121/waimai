@@ -22,6 +22,7 @@ import CardMessage from '../chat/CardMessage.vue'
 import MerchantBadge from '../im/MerchantBadge.vue'
 import LevelBadge from '../../level/LevelBadge.vue'
 import OpsBadge from '../ops/OpsBadge.vue'
+import { opsSrcLine, opsTakedownPath } from '../../ops'
 import { lvRing } from '../../level/look'
 import { blocked, dropped, fresh, fx, hidBrand, jump, note, reportIt, signedIn, toggleLike, toggleSave, writeComment } from './feed'
 import { toClipboard } from '../../cardClip'
@@ -185,6 +186,10 @@ const followOf = computed(() => {
 })
 // the writer of a customer's post may take comments under it away (§8.4)
 const ownsPost = computed(() => !!p.value.mine && isCustomer.value)
+// a post of an account of the platform: where it is from (YY36), and asking
+// it be taken down, by its "⋯" or a comment's (YY92)
+const opsLine = computed(() => p.value.src ? opsSrcLine(p.value.src) : '')
+function takedown(kind: 'post' | 'comment', id: number) { menu.value = false; void router.push({ path: opsTakedownPath, query: { kind, id: String(id) } }) }
 async function removeUnderMine(c: PostComment) {
   if (!confirm(t('pz.cm_delete_confirm'))) return
   try { await deleteCommentOnMine(p.value.id, c.id); await fresh(p.value) } catch (e) { note(plazaError(e)) }
@@ -301,6 +306,8 @@ async function remove() {
         @go="v => { entered(); emit('card', v) }" @claim="claim" />
       </template>
 
+      <div v-if="p.src && part !== 'says'" class="ops-src" data-testid="post-ops-src">{{ opsLine }}<template v-if="p.src.url"> · <a :href="p.src.url" target="_blank" rel="noopener nofollow">{{ t('ops.src.open') }}</a></template>
+        <span v-if="p.src.ai" class="ops-ai" data-testid="post-ops-ai">{{ t('ops.src.ai') }}</span></div>
       <div v-if="part !== 'says'" class="meta">
         <i v-if="p.pinned" class="pin">{{ t('fd.pinned') }}</i>
         <time v-if="!detail">{{ when(p.at) }}<template v-if="src === 'follow' && p.area"> · {{ p.area }}</template><template v-if="p.edited"> · {{ t('fd.edited') }}</template></time>
@@ -322,6 +329,7 @@ async function remove() {
             <button type="button" data-testid="post-share" @click="share">{{ t('pz.copy_link') }}</button>
             <template v-if="!p.mine">
               <button type="button" data-testid="post-report" @click="reportPost">{{ t('fd.report') }}</button>
+              <button v-if="p.author.ops" type="button" data-testid="post-takedown" @click="takedown('post', p.id)">{{ t('ops.td.menu') }}</button>
               <button v-if="isCustomer && p.author.handle" type="button" data-testid="post-block" @click="block">{{ t('pz.block') }}</button>
               <button v-if="!isCustomer && p.brand_id && detail" type="button" data-testid="post-hide-store" @click="hide">{{ t('pz.hide_store') }}</button>
             </template>
@@ -361,6 +369,7 @@ async function remove() {
             <button v-if="c.mine" type="button" class="link" data-testid="cm-delete" @click="removeMine(c)">{{ t('fd.delete') }}</button>
             <template v-else>
               <button type="button" class="link" data-testid="cm-report" @click="reportIt(router, 'comment', c.id, slug, c.author.handle)">{{ t('fd.report') }}</button>
+              <button v-if="c.author.ops" type="button" class="link" data-testid="cm-takedown" @click="takedown('comment', c.id)">{{ t('ops.td.short') }}</button>
               <button v-if="ownsPost" type="button" class="link" data-testid="cm-remove" @click="removeUnderMine(c)">{{ t('pz.cm_delete') }}</button>
             </template>
           </div>
@@ -375,6 +384,7 @@ async function remove() {
               <button v-if="a.mine" type="button" class="link" @click="removeMine(a)">{{ t('fd.delete') }}</button>
               <template v-else>
                 <button type="button" class="link" @click="reportIt(router, 'comment', a.id, slug, a.author.handle)">{{ t('fd.report') }}</button>
+                <button v-if="a.author.ops" type="button" class="link" @click="takedown('comment', a.id)">{{ t('ops.td.short') }}</button>
                 <button v-if="ownsPost" type="button" class="link" @click="removeUnderMine(a)">{{ t('pz.cm_delete') }}</button>
               </template>
             </span>
@@ -468,6 +478,9 @@ async function remove() {
 .fp-cards:not(.many) :deep(.cm-news .pic) { width: 112px; height: 63px; }
 .fp-cards:not(.many) :deep(.cm-item .body) { flex: 1; padding: 8px 10px 8px 2px; }
 .meta { display: flex; align-items: center; gap: 10px; margin-top: 10px; font-size: 13px; color: var(--muted); }
+.ops-src { margin-top: 8px; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.ops-src a { color: inherit; text-decoration: underline; }
+.ops-ai { display: block; margin-top: 2px; }
 .pin { font-style: normal; color: var(--red, #9b1c1c); }
 .act { display: inline-flex; align-items: center; gap: 4px; border: 0; background: none; color: var(--muted); cursor: pointer; padding: 2px 4px; font-size: 13px; }
 .act.on { color: var(--red, #9b1c1c); }

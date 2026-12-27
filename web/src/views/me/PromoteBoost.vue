@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// 推一推, /me/promote/boost?kind=market|house|yp&ref=… (docs/LISTING_ADS_DESIGN.md
+// 推一推, /me/promote/boost?kind=market|house|yp|job&ref=… (docs/LISTING_ADS_DESIGN.md
 // TG80, TG81, 效果图 04 ②): one listing of the person's. What people see
 // (the usual card with “广告 ⓘ”), how complete it is and what would add
 // points; if it cannot be promoted, why and where to fix it. Else the most
@@ -18,10 +18,10 @@ import '../../tgAd' // “广告 ⓘ”
 import MePage from './MePage.vue'
 
 const route = useRoute()
-const kind = (['market', 'house', 'yp'].includes(String(route.query.kind)) ? route.query.kind : 'market') as BoostKind
+const kind = (['market', 'house', 'yp', 'job'].includes(String(route.query.kind)) ? route.query.kind : 'market') as BoostKind
 const ref_ = String(route.query.ref ?? '')
-const back = { market: '/me/listings', house: '/me/homes', yp: '/me/directory' }[kind]
-const fixTo = { market: `/market/${ref_}/edit`, house: `/homes/${ref_}/edit`, yp: `/directory/${ref_}/edit` }[kind]
+const back = { market: '/me/listings', house: '/me/homes', yp: '/me/directory', job: '/me/hiring' }[kind]
+const fixTo = { market: `/market/${ref_}/edit`, house: `/homes/${ref_}/edit`, yp: `/directory/${ref_}/edit`, job: `/me/hiring/${ref_}/edit` }[kind]
 const offer = ref<BoostOffer | null>(null)
 const error = ref(''), note = ref(''), busy = ref(false)
 const f = reactive({ daily: 0, dailyOwn: false, dailyText: '', days: 3, bidOwn: false, bidText: '' })

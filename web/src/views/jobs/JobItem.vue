@@ -2,20 +2,26 @@
 // A job in a list (docs/SECONDHAND_JOBS_DESIGN.md §7.3): the title and the
 // pay first, the tags, then the store with its trust, distance and when.
 // to: where it goes (on a computer, beside the list: JobsHome); on: it is
-// the one shown beside the list.
+// the one shown beside the list. An ad is the same card with “广告 ⓘ”
+// after the title (docs/LISTING_ADS_DESIGN.md TG69); opening it sends its
+// token back.
 import type { RouteLocationRaw } from 'vue-router'
 import { t } from '../../i18n'
 import { brandName, catIcon, dayAgo, distText, payText, tagsOf, type JobCard } from '../../jobs'
+import { adOpened, vAdSeen } from '../../tgAd'
+import AdMark from '../mall/AdMark.vue'
 
 // the title has its kind of job's picture; the poster's line says what it
 // is: a verified store, a new store, or a business that only hires
 // (docs/OPEN_HIRING_DESIGN.md §5.3)
-defineProps<{ job: JobCard; applied?: boolean; to?: RouteLocationRaw; on?: boolean }>()
+const props = defineProps<{ job: JobCard; applied?: boolean; to?: RouteLocationRaw; on?: boolean }>()
+function opened() { if (props.job.ad) adOpened(props.job.ad.token) }
 </script>
 
 <template>
-  <router-link :to="to ?? `/jobs/${job.id}`" class="jitem" :class="{ dim: job.phase !== 'open', on }" :aria-current="on ? 'true' : undefined" data-testid="job-item" :data-id="job.id">
-    <div class="jt"><b class="ttl"><svg class="ci" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path :d="catIcon(job.category)" /></svg>{{ job.title }}</b><b class="pay">{{ payText(job) }}</b></div>
+  <router-link v-ad-seen="job.ad?.token" :to="to ?? `/jobs/${job.id}`" class="jitem" :class="{ dim: job.phase !== 'open', on }" :aria-current="on ? 'true' : undefined" data-testid="job-item" :data-id="job.id"
+    :data-ad="job.ad ? '1' : undefined" @click="opened">
+    <div class="jt"><b class="ttl"><svg class="ci" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path :d="catIcon(job.category)" /></svg>{{ job.title }}</b><AdMark v-if="job.ad" :ad="job.ad" /><b class="pay">{{ payText(job) }}</b></div>
     <div class="jtags"><span v-for="(x, i) in tagsOf(job)" :key="i" :class="{ hot: x.hot, gig: x.gig }">{{ x.text }}</span></div>
     <div class="js">
       <span v-if="job.store.person" class="logo person" aria-hidden="true"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="3.5" /><path d="M5 20a7 7 0 0 1 14 0" /></svg></span>
@@ -46,7 +52,8 @@ defineProps<{ job: JobCard; applied?: boolean; to?: RouteLocationRaw; on?: boole
 }
 .jt { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
 .ttl { font-size: 16px; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pay { color: var(--red, #9b1c1c); font-size: 16px; font-weight: 800; white-space: nowrap; }
+.pay { color: var(--red, #9b1c1c); font-size: 16px; font-weight: 800; white-space: nowrap; margin-inline-start: auto; }
+.jt :deep(.admark) { align-self: center; margin-inline-start: -4px; }
 .jtags { display: flex; flex-wrap: wrap; gap: 6px; }
 .jtags span { font-size: 12px; padding: 1px 8px; border-radius: 6px; background: #f2ebe0; color: #6b5a48; }
 .jtags span.hot { background: #fbe9c8; color: #9a5b00; }

@@ -19,7 +19,7 @@ import { over, overList, overTo } from '../../plazaOverlay'
 import { wide } from '../../wide'
 import { avatarOf } from '../../posts'
 import { storePath } from '../../site'
-import { opsAboutPath } from '../../ops'
+import { opsAboutPath, opsTakedownPath } from '../../ops'
 import FeedDialogs from '../feed/FeedDialogs.vue'
 import { blocked, fx, gonePost, note, reportIt, signedIn, unblocked } from '../feed/feed'
 import CustomerNav from '../me/CustomerNav.vue'
@@ -176,7 +176,8 @@ const blockWord = computed(() => page.value?.ops ? t(page.value.blocked ? 'ops.s
           <p>{{ t('ops.page_note') }}</p>
           <p v-if="page.ops.intro" data-testid="person-ops-intro">{{ page.ops.intro }}</p>
           <small>{{ t('ops.page_team', { team: t('ops.team') }) }}<template v-if="page.ops.topic"> · {{ t('ops.topic', { topic: page.ops.topic }) }}</template><template v-if="page.ops.old_name"> · {{ t('ops.old_name', { name: page.ops.old_name }) }}</template></small>
-          <router-link :to="opsAboutPath" data-testid="person-ops-about">{{ t('ops.about_link') }} ›</router-link>
+          <span class="ops-go"><router-link :to="opsAboutPath" data-testid="person-ops-about">{{ t('ops.about_link') }} ›</router-link>
+            <router-link :to="{ path: opsTakedownPath, query: { kind: 'account', handle: page.handle } }" data-testid="person-ops-takedown">{{ t('ops.td.short') }} ›</router-link></span>
         </div>
         <p v-if="page.bio || page.city" class="bio"><span v-if="page.bio" data-testid="person-bio">{{ page.bio }}</span><template v-if="page.bio && page.city"> · </template><span v-if="page.city" data-testid="person-city">📍 {{ page.city }}</span></p>
       </div>
@@ -339,4 +340,5 @@ const blockWord = computed(() => page.value?.ops ? t(page.value.blocked ? 'ops.s
 .ops-note p { margin: 0; }
 .ops-note small { color: #6d5a93; font-size: 12px; }
 .ops-note a { color: #5b2fa6; font-weight: 600; font-size: 12.5px; }
+.ops-go { display: flex; gap: 14px; flex-wrap: wrap; }
 </style>

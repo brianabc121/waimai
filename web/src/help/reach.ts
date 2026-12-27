@@ -10,10 +10,11 @@ import { pagePerms } from '../perms'
 const under = (list: string[], path: string) => list.some(x => path === x || path.startsWith(x + '/'))
 
 // A business that only hires (docs/OPEN_HIRING_DESIGN.md §4.3) has a slim
-// back office: its guide, hiring, staff, messages, its profile and settings.
+// back office: its guide, hiring, staff, messages, its profile and settings,
+// and promoting its jobs (竞价推广, docs/LISTING_ADS_DESIGN.md §20.8).
 export const hireOnly = () => !!currentRole()?.hire_only
 const HIRE_ONLY_PAGES = ['/merchant/start', '/merchant/hiring', '/merchant/staff', '/merchant/messages', '/merchant/support',
-  '/merchant/media', '/merchant/settings', '/merchant/delivery-map', '/merchant/membership']
+  '/merchant/media', '/merchant/settings', '/merchant/delivery-map', '/merchant/membership', '/merchant/tg']
 export const hireOnlyPage = (path: string) => under(HIRE_ONLY_PAGES, path)
 // A real estate agent (docs/HOMES_DESIGN.md FY55) has one too: its guide,
 // 房源, staff, messages, its profile and settings, and promoting its homes

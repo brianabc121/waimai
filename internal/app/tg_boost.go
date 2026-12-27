@@ -40,7 +40,7 @@ const (
 var tgBoostDays = []int{1, 3, 7, 14}
 
 // tgcChannelOf is the channel of a kind of listing a person promotes.
-var tgcChannelOf = map[string]string{"house": tgChHomes, "yp": tgChYp, "market": tgChMarket}
+var tgcChannelOf = map[string]string{"house": tgChHomes, "yp": tgChYp, "market": tgChMarket, "job": tgChJobs}
 
 // TgBoost is a 推一推 as its person (and the platform) reads it: what it
 // promotes, its most a day and days, its bid, and what it did.
@@ -87,12 +87,13 @@ const tgBoostCols = `b.id, b.customer_id, b.channel, b.target_kind, b.target_id,
 	COALESCE((SELECT sum(d.spent) FROM tgc_day_spend d WHERE d.boost_id = b.id), 0)::bigint,
 	COALESCE((SELECT sum(d.clicks) FROM tgc_day_spend d WHERE d.boost_id = b.id), 0)::int,
 	COALESCE((SELECT sum(s.shows) FROM tgc_shows s WHERE s.boost_id = b.id), 0)::int,
-	COALESCE(h.code, y.code, b.target_id::text), COALESCE(h.title, y.name, m.title, ''), c.nickname, c.phone`
+	COALESCE(h.code, y.code, b.target_id::text), COALESCE(h.title, y.name, m.title, j.title, ''), c.nickname, c.phone`
 
 const tgBoostFrom = ` FROM tg_boosts b JOIN customers c ON c.id = b.customer_id
 	LEFT JOIN house_listings h ON b.target_kind = 'house' AND h.id = b.target_id
 	LEFT JOIN yp_entries y ON b.target_kind = 'yp' AND y.id = b.target_id
-	LEFT JOIN market_listings m ON b.target_kind = 'market' AND m.id = b.target_id`
+	LEFT JOIN market_listings m ON b.target_kind = 'market' AND m.id = b.target_id
+	LEFT JOIN hire_posts j ON b.target_kind = 'job' AND j.id = b.target_id`
 
 func scanTgBoost(r pgx.Row, platform bool) (*TgBoost, error) {
 	b := &TgBoost{}
@@ -175,7 +176,7 @@ type tgcTarget struct {
 func tgcTargetOf(ctx context.Context, q Querier, customerID int64, kind, ref string) (*tgcTarget, error) {
 	t := &tgcTarget{Kind: kind, Ref: strings.TrimSpace(ref), Channel: tgcChannelOf[kind], Why: []string{}}
 	if t.Channel == "" || t.Ref == "" {
-		return nil, ErrValidation("say which listing (target_kind house, yp or market, and ref)")
+		return nil, ErrValidation("say which listing (target_kind house, yp, market or job, and ref)")
 	}
 	why := func(w string) {
 		if !slices.Contains(t.Why, w) {
@@ -309,6 +310,51 @@ func tgcTargetOf(ctx context.Context, q Querier, customerID int64, kind, ref str
 			return nil, err
 		}
 		t.Complete = scores[t.ID]
+	case "job":
+		// a job the person posted (家政、育儿、家教、司机……, OPEN_HIRING §13);
+		// the point it shows (never the real one, §10)
+		id, err := strconv.ParseInt(t.Ref, 10, 64)
+		if err != nil || id <= 0 {
+			return nil, ErrNotFound
+		}
+		var status, phase string
+		var held, ended, reported, off bool
+		var plat, plng *float64
+		err = q.QueryRow(ctx, `SELECT j.id, j.title, upper(coalesce(nullif(j.country_code, ''), 'PH')), j.currency, j.pub_lat, j.pub_lng,
+				j.status, j.phase, j.held, j.expires_at <= now(), COALESCE(pc.hire_off_until > now(), false),
+				EXISTS (SELECT 1 FROM moderation_cases c WHERE c.target_kind = 'job' AND c.target_id = j.id AND c.status = 'open'
+					AND 'report' = ANY(c.sources))
+			FROM hire_posts j JOIN customers pc ON pc.id = j.customer_id
+			WHERE j.id = $1 AND j.customer_id = $2 AND j.poster = 'person' AND j.status <> 'deleted'`, id, customerID).
+			Scan(&t.ID, &t.Title, &t.Country, &t.Currency, &plat, &plng, &status, &phase, &held, &ended, &off, &reported)
+		if isNoRows(err) {
+			return nil, ErrNotFound
+		} else if err != nil {
+			return nil, err
+		}
+		if plat != nil && plng != nil {
+			lat, lng = *plat, *plng
+		}
+		t.BidKind = "jobs"
+		switch {
+		case status == "pending" || held:
+			why("review")
+		case status != "published" || ended:
+			why("not_live")
+		case phase != "open":
+			why("filled") // 招满了 or no longer taking people
+		}
+		if off {
+			why("hire_off") // the platform stopped them posting jobs
+		}
+		if reported {
+			why("reported")
+		}
+		scores, err := jobComplete(ctx, q, []int64{t.ID})
+		if err != nil {
+			return nil, err
+		}
+		t.Complete = scores[t.ID]
 	}
 	if t.Complete == nil {
 		t.Complete = &TgComplete{Missing: []TgMiss{}}
@@ -411,8 +457,10 @@ func tgcSuggestOf(ctx context.Context, q Querier, kind, currency, country string
 			LEFT JOIN house_listings h ON c.target_kind = 'house' AND h.id = c.target_id
 			LEFT JOIN yp_entries y ON c.target_kind = 'yp' AND y.id = c.target_id
 			LEFT JOIN market_listings m ON c.target_kind = 'market' AND m.id = c.target_id
+			LEFT JOIN hire_posts j ON c.target_kind = 'job' AND j.id = c.target_id
 		WHERE c.kind = $1 AND c.currency = $2 AND c.charged AND c.backed_at IS NULL AND c.created_at > now() - interval '7 days'
-			AND (($3::bigint = 0 AND COALESCE(h.country_code, y.country_code, m.country_code) = $4) OR COALESCE(h.plaza_id, y.plaza_id, m.plaza_id) = $3)`,
+			AND (($3::bigint = 0 AND COALESCE(h.country_code, y.country_code, m.country_code, upper(nullif(j.country_code, ''))) = $4)
+				OR COALESCE(h.plaza_id, y.plaza_id, m.plaza_id) = $3)`,
 		[]any{kind, currency, plaza, country}, func(r pgx.Rows) error {
 			var p int64
 			if err := r.Scan(&p); err != nil {
