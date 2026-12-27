@@ -24,7 +24,9 @@ export interface PlazaCityList { countries: PlazaCountry[]; current: PlazaCity |
 // goes on with what is from further away, nothing between them (brian 2026-12-27)
 export type HotScope = 'city' | 'country' | 'world'
 export interface PlazaPage { posts: FeedPost[]; more: boolean; city: PlazaCity; paused?: boolean; hot_tab?: boolean; hot_scopes?: HotScope[]
-  cursor?: string }
+  cursor?: string
+  // pick: the reader is to be asked what they like, once (recoMine.ts)
+  pick?: boolean }
 export interface PostPhoto { url: string; w: number; h: number }
 export interface TagOrderItem { id: number; name: string; name_en?: string }
 // open: its city's plaza takes posts now, for "晒一晒" on the order (§15)

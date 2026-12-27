@@ -82,6 +82,10 @@ const heatCountSQL = `WITH t AS (
 		SELECT t.id, t.n, f.customer_id, 'follow', f.created_at
 		FROM t JOIN customer_favorites f ON f.src_post_id = t.id AND NOT f.by_ops
 			AND f.created_at <= t.at AND f.created_at > t.at - make_interval(days => $3)
+		UNION ALL
+		SELECT t.id, t.n, d.customer_id, 'dislike', d.created_at
+		FROM t JOIN post_feedback d ON d.post_id = t.id AND d.kind = 'post'
+			AND d.created_at <= t.at AND d.created_at > t.at - make_interval(days => $3)
 	), who AS (
 		SELECT e.id, e.n, e.who, bool_or(e.kind IN ('like', 'save', 'comment', 'comment_short', 'share', 'follow')) AS acts
 		FROM ev e GROUP BY 1, 2, 3

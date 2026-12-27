@@ -27,6 +27,7 @@ import PostItem from '../feed/PostItem.vue'
 import { fx, gonePost, signedIn } from '../feed/feed'
 import FollowStrip from './FollowStrip.vue'
 import FollowSuggest from './FollowSuggest.vue'
+import RecoSide from './RecoSide.vue'
 import PlazaCities from './PlazaCities.vue'
 import PlazaFrame from './PlazaFrame.vue'
 
@@ -270,6 +271,7 @@ const login = () => signedIn(router)
             <router-link to="/plaza/following/list?tab=fans"><b>{{ count(strip.fans) }}</b><small>{{ t('fo.n_fans') }}</small></router-link>
           </div>
         </div>
+        <RecoSide />
         <FollowSuggest v-if="state.following" :city="city?.id" compact />
       </aside>
     </div>

@@ -199,6 +199,12 @@ type FeedPost struct {
 	// its heat or because the reader follows its writer
 	Ring string `json:"ring,omitempty"`
 	Why  string `json:"why,omitempty"`
+	// Reason: the one thing the card says of why it is in "推荐" for this
+	// reader (RC67), after what the marks above say: fresh ("换换口味"),
+	// store (a store they ordered from), tag (a kind they read much of,
+	// named in ReasonTag in their language)
+	Reason    string `json:"reason,omitempty"`
+	ReasonTag string `json:"reason_tag,omitempty"`
 	// Via: where in the plaza the list has it, for the page to say with
 	// what the reader does with it (postEventVias): in "推荐" by how it came
 	// there, "near", "hot", "more"
@@ -1748,6 +1754,10 @@ func (a *App) LikePost(ctx context.Context, customerID, postID int64, on bool) (
 				if _, err := tx.Exec(ctx, `UPDATE posts SET likes = likes + 1 WHERE id=$1`, postID); err != nil {
 					return err
 				}
+				// what they like, written with the like itself (PLAZA_RECO_DESIGN RC78)
+				if err := a.taste(ctx, tx, customerID, postID, "like"); err != nil {
+					return err
+				}
 			}
 		} else {
 			tag, err := tx.Exec(ctx, `DELETE FROM post_likes WHERE post_id=$1 AND customer_id=$2`, postID, customerID)
@@ -1756,6 +1766,9 @@ func (a *App) LikePost(ctx context.Context, customerID, postID int64, on bool) (
 			}
 			if tag.RowsAffected() > 0 {
 				if _, err := tx.Exec(ctx, `UPDATE posts SET likes = greatest(likes - 1, 0) WHERE id=$1`, postID); err != nil {
+					return err
+				}
+				if err := a.tasteBack(ctx, tx, customerID, postID, "like"); err != nil {
 					return err
 				}
 			}
@@ -2019,6 +2032,12 @@ func (a *App) commentNotices(ctx context.Context, tx pgx.Tx, id int64) error {
 			coalesce(p.customer_id, 0)
 		FROM post_comments c JOIN posts p ON p.id = c.post_id WHERE c.id=$1`, id).Scan(&postID, &writer, &brandID, &replyTo, &postAuthor); err != nil {
 		return err
+	}
+	// a comment that is out says what its writer likes (PLAZA_RECO_DESIGN RC42): once, as it is told once
+	if brandID == 0 && writer != 0 {
+		if err := a.taste(ctx, tx, writer, postID, "comment"); err != nil {
+			return err
+		}
 	}
 	var name string
 	if brandID != 0 {

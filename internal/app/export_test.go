@@ -1032,3 +1032,8 @@ func (a *App) HouseAlertRoundAt(ctx context.Context, now time.Time) (int, error)
 func HouseQuietAt(now time.Time, cc string, lat, lng float64) bool {
 	return houseQuietNow(now, cc, lat, lng)
 }
+
+// TasteOrdersAt is TasteOrders as it would run at that time.
+func (a *App) TasteOrdersAt(ctx context.Context, now time.Time) (int, error) {
+	return a.tasteOrdersAt(ctx, now)
+}
