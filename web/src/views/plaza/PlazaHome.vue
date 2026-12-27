@@ -11,8 +11,8 @@
 // The three tabs (docs/PLAZA_RECO_DESIGN.md §10.1): "推荐" is put together
 // for the reader, ten at a time: the city's own for half of it at the
 // least, with what is hot from afar and what is of use anywhere; where the
-// city's own run out a card says so and what follows is from further away
-// (RC11). "附近" is what is 100 km around the city's middle, the newest or
+// city's own run out what is from further away follows with nothing said
+// (brian 2026-12-27: no card for it). "附近" is what is 100 km around the city's middle, the newest or
 // the nearest first; once that is all, what is farther in its country
 // follows under a line (docs/PLAZA_RADIUS_DESIGN.md §6.2, §6.4). "热门" has
 // the hottest the city reads, the country's and everywhere's (RC33).
@@ -26,7 +26,7 @@ import type { FeedPost } from '../../posts'
 import FeedDialogs from '../feed/FeedDialogs.vue'
 import { fx, gonePost, note, signedIn } from '../feed/feed'
 import { loadProfile } from '../me/me'
-import { endAfter, endOf, goneOf, keptOf } from './listKeep'
+import { goneOf, keptOf } from './listKeep'
 import { customer } from '../../customer'
 import { followingStrip, type StripEntry } from '../../follows'
 import FollowFresh from './FollowFresh.vue'
@@ -55,17 +55,6 @@ const hotScopes = ref<HotScope[]>([])
 const tabs = computed(() => hotTab.value ? ['rec', 'new', 'hot'] : ['rec', 'new'])
 // "推荐" as it is for everyone in the city: no topic, no words looked for
 const plainRec = computed(() => ask.tab === 'rec' && !ask.topic && !ask.q)
-// endId: the first post after the city's own ran out; the card "本城的看完了"
-// stands over it (RC11). endDue: it was in a batch all of whose posts from
-// there on are gone: the next batch's first carries it
-const endId = ref(0)
-let endDue = false
-const endAt = computed(() => endId.value ? state.posts.findIndex(p => p.id === endId.value) : -1)
-const own = computed(() => endAt.value < 0 ? state.posts : state.posts.slice(0, endAt.value))
-const beyond = computed(() => endAt.value < 0 ? [] : state.posts.slice(endAt.value))
-// the card: between the two, or at the list's end when nothing follows
-const endCard = computed(() => !plainRec.value || !city.value || !state.done || state.error ? ''
-  : endAt.value >= 0 ? 'mid' : !state.more && !state.busy && state.posts.length ? 'end' : '')
 const banner = computed(() => {
   const c = city.value
   if (!c) return ''
@@ -104,11 +93,7 @@ async function load(reset: boolean) {
     // nor has every city every list of it
     if (ask.tab === 'hot' && !hotScopes.value.includes(ask.scope)) { state.busy = false; ask.scope = 'city'; return }
     cursor = p.cursor ?? ''
-    if (reset) { endId.value = 0; endDue = false; loadedAt = Date.now() }
-    if (!endId.value && (endDue || p.local_end != null)) {
-      endId.value = endOf(p.posts, endDue ? 0 : p.local_end ?? 0, gonePost)
-      endDue = !endId.value
-    }
+    if (reset) loadedAt = Date.now()
     // read before the last one was blocked, a page may still have their posts
     const got = keptOf(p.posts, gonePost)
     given = (reset ? 0 : given) + got.length
@@ -251,22 +236,11 @@ function showFresh() { fresh.value = 0; window.scrollTo({ top: 0 }); void load(t
 // post deleted and a store hidden from the window over the list (F11a-8)
 watch(() => [fx.blocked, fx.dropped.length, fx.hiddenBrands.length], () => {
   given = Math.max(0, given - goneOf(nearAll, gonePost)); nearAll = nearAll.filter(p => !gonePost(p))
-  if (endId.value) endId.value = endAfter(state.posts, endId.value, gonePost)
   farGiven = Math.max(0, farGiven - goneOf(farAll, gonePost)); farAll = farAll.filter(p => !gonePost(p))
   state.posts = keptOf(state.posts, gonePost)
   far.posts = keptOf(far.posts, gonePost)
 })
 
-// "邀请朋友" on the card: the city's plaza, through the phone's own sharing or as a link to paste
-async function invite() {
-  const c = city.value
-  if (!c) return
-  const url = location.origin + plazaPath(c), text = t('pz.le.share', { city: c.name })
-  if (typeof navigator.share === 'function') {
-    try { await navigator.share({ text, url }); return } catch (e) { if ((e as DOMException)?.name === 'AbortError') return }
-  }
-  try { await navigator.clipboard.writeText(`${text} ${url}`); note(t('pz.le.copied')) } catch { note(url) }
-}
 function search() { ask.q = typed.value.trim() }
 function clearSearch() { typed.value = ''; ask.q = '' }
 async function write() {
@@ -317,26 +291,16 @@ async function write() {
         <div class="acts"><router-link to="/" class="btn primary">{{ t('pz.go_mall') }}</router-link><button type="button" class="btn" @click="choosing = true">{{ t('pz.cities') }}</button></div>
       </template>
     </div>
-    <FollowFresh v-if="plainRec && own.length" :accounts="freshFaces" />
-    <PlazaCards :posts="own" />
-    <!-- the city's own are all read: what follows is from further away (RC11) -->
-    <section v-if="endCard && city" class="lend" data-testid="plaza-local-end" :data-how="endCard">
-      <p>{{ t(endCard === 'mid' ? 'pz.le.t' : 'pz.le.end', { city: city.name }) }}</p>
-      <div class="lend-acts">
-        <button type="button" class="btn primary" data-testid="plaza-le-write" @click="write">
-          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z" /><path d="m13.5 6.5 4 4" /></svg>{{ t('pz.le.write') }}</button>
-        <button type="button" class="btn" data-testid="plaza-le-invite" @click="invite">
-          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4M8 8l4-4 4 4M5 13v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5" /></svg>{{ t('pz.le.invite') }}</button>
-      </div>
-    </section>
-    <PlazaCards v-if="beyond.length" :posts="beyond" data-testid="plaza-beyond-cards" />
+    <FollowFresh v-if="plainRec && state.posts.length" :accounts="freshFaces" />
+    <!-- "推荐": the city's own and what is from further away in one list, nothing between them -->
+    <PlazaCards :posts="state.posts" />
     <template v-if="far.on && far.posts.length && city">
       <div class="farline" data-testid="plaza-far">{{ t('pz.far_line', { km: city.radius_km }) }}</div>
       <PlazaCards :posts="far.posts" far data-testid="plaza-far-cards" />
     </template>
     <div ref="end" class="end">
       <button v-if="state.more || far.more" type="button" class="btn" :disabled="state.busy || far.busy" data-testid="plaza-more" @click="next()">{{ t('fd.more') }}</button>
-      <span v-else-if="state.posts.length + far.posts.length > 6 && endCard !== 'end'" class="muted small">{{ t('pz.end') }}</span>
+      <span v-else-if="state.posts.length + far.posts.length > 6" class="muted small">{{ t('pz.end') }}</span>
     </div>
 
     <template #act>
@@ -356,16 +320,6 @@ async function write() {
 .sub { display: flex; gap: 6px; flex-wrap: wrap; }
 .sub button { border: 1px solid #e3d2b8; background: #fffaf2; min-height: 0; font-size: 12.5px; line-height: 1.4; padding: 3px 12px; border-radius: 999px; color: #6f5a4b; cursor: pointer; }
 .sub button.on { border-color: var(--red); background: #fff; color: var(--red); font-weight: 700; }
-.lend { display: grid; gap: 12px; background: #fffaf2; border: 1px solid #ecdcc4; border-radius: 14px; padding: 14px 16px; }
-.lend p { margin: 0; color: #5a4636; font-size: 13.5px; line-height: 1.6; }
-.lend-acts { display: flex; gap: 10px; flex-wrap: wrap; }
-.lend-acts .btn { flex: 1 1 140px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; border-radius: 999px; }
-/* on a computer: the words on the left, the two buttons beside them at their own width */
-@media (min-width: 900px) {
-  .lend { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
-  .lend-acts { flex-wrap: nowrap; }
-  .lend-acts .btn { flex: none; padding-inline: 18px; }
-}
 .end { display: grid; place-items: center; padding: 18px 0 8px; min-height: 20px; }
 .quiet { padding: 34px 0; }
 .fresh { justify-self: center; border: 0; border-radius: 999px; background: var(--red); color: #fff; font-size: 13px; font-weight: 600; padding: 6px 16px; cursor: pointer; box-shadow: 0 3px 10px rgba(143, 37, 27, .25); }

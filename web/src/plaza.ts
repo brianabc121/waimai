@@ -20,11 +20,11 @@ export interface PlazaCityList { countries: PlazaCountry[]; current: PlazaCity |
 // hot_tab: the city has the tab "热门" (docs/PLAZA_HEAT_DESIGN.md §7.2), and
 // hot_scopes its lists: the city's, the country's, everywhere's
 // (docs/PLAZA_RECO_DESIGN.md RC33). Of "推荐": cursor, what the next ten are
-// asked for with (RC65); local_end, before the post at this place the city's
-// own ran out and what follows is from further away (RC11)
+// asked for with (RC65). Where the city's own ran out is not told: the list
+// goes on with what is from further away, nothing between them (brian 2026-12-27)
 export type HotScope = 'city' | 'country' | 'world'
 export interface PlazaPage { posts: FeedPost[]; more: boolean; city: PlazaCity; paused?: boolean; hot_tab?: boolean; hot_scopes?: HotScope[]
-  cursor?: string; local_end?: number }
+  cursor?: string }
 export interface PostPhoto { url: string; w: number; h: number }
 export interface TagOrderItem { id: number; name: string; name_en?: string }
 // open: its city's plaza takes posts now, for "晒一晒" on the order (§15)
@@ -255,11 +255,6 @@ extend({
   'pz.t.rec': ['推荐', 'For you'], 'pz.t.new': ['附近', 'Nearby'],
   'pz.sort.new': ['最新', 'Newest'], 'pz.sort.near': ['离我最近', 'Nearest'],
   'pz.hs.city': ['本城', 'This city'], 'pz.hs.country': ['全国', 'Nationwide'], 'pz.hs.world': ['各地', 'Everywhere'],
-  'pz.le.t': ['{city}附近的新动态都看过了，下面是全国和各地的精选', 'You have seen what is new around {city}. Below: picks from the rest of the country and beyond'],
-  'pz.le.end': ['{city}附近的新动态都看过了', 'You have seen what is new around {city}'],
-  'pz.le.write': ['发一条动态', 'Write a post'], 'pz.le.invite': ['邀请朋友', 'Invite friends'],
-  'pz.le.share': ['来{city}广场看看大家在聊什么', 'See what people around {city} are talking about'],
-  'pz.le.copied': ['链接已复制，发给朋友吧', 'Link copied. Send it to a friend'],
   // hot posts read in cities further away (docs/PLAZA_HEAT_DESIGN.md §7)
   'pz.t.hot': ['热门', 'Hot'],
   'pz.hot': ['热门', 'Hot'], 'pz.hot_n': ['热门 {n}', 'Hot {n}'], 'pz.pick': ['平台推荐', 'Featured'],

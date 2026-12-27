@@ -533,9 +533,11 @@ type PlazaPage struct {
 	HotScopes []string `json:"hot_scopes,omitempty"`
 	// of 推荐 (reco_feed.go): Cursor, to ask for the next ten with; LocalEnd:
 	// before the post at this place the city's own ran out, and what follows
-	// is from further away (the card between them, RC11)
+	// is from further away. The mixing goes by it; the page is not told, and
+	// shows nothing between the two (brian 2026-12-27: the reader is not to
+	// notice; the card RC11 had there is gone)
 	Cursor   string `json:"cursor,omitempty"`
-	LocalEnd *int   `json:"local_end,omitempty"`
+	LocalEnd *int   `json:"-"`
 }
 
 // PlazaFeed is a page of a city's plaza (§7.2, §7.5, §18.5;
