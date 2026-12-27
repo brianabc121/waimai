@@ -25,7 +25,8 @@ export const opsTakedownPath = '/about/ops-accounts/takedown'
 // where a post of an account is from (YY36): the source's credit (own: the
 // platform's own; licensed: told it may), its date, the original's address
 // and author, and whether a model helped (YY46)
-export interface OpsSrc { name: string; kind: string; date?: string; url?: string; by?: string; ai?: boolean }
+// not_ad: it carries a store's or an entry's card, and says it is no advertisement (YY35)
+export interface OpsSrc { name: string; kind: string; date?: string; url?: string; by?: string; ai?: boolean; not_ad?: boolean }
 export function opsSrcLine(s: OpsSrc): string {
   const head = s.kind === 'own' ? t('ops.src.own') : s.kind === 'licensed' ? t('ops.src.licensed', { name: s.name }) : t('ops.src.from', { name: s.name })
   const by = s.by ? ' · ' + t('ops.src.by', { by: s.by }) : ''
@@ -54,6 +55,7 @@ extend({
   'ops.src.by': ['作者 {by}', 'by {by}'],
   'ops.src.open': ['原文', 'Original'],
   'ops.src.ai': ['AI 辅助生成，平台已核对', 'Written with AI help, checked by the platform'],
+  'ops.src.not_ad': ['平台整理的信息，不是广告', 'Gathered by the platform; not an advertisement'],
   'ops.src.ai_s': ['AI 辅助生成', 'Written with AI help'],
   'ops.td.menu': ['这是我的信息或作品，请删除', 'This is mine, take it down'],
   'ops.td.short': ['请求删除', 'Take down'],

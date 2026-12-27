@@ -22,18 +22,21 @@ import (
 
 // FxStatus is the top of the page.
 type FxStatus struct {
-	Source       string       `json:"source"`
-	SourceURL    string       `json:"source_url,omitempty"`
-	LastOK       *time.Time   `json:"last_ok_at"`
-	LastTry      *time.Time   `json:"last_try_at"`
-	Next         time.Time    `json:"next_at"`
-	FailSince    *time.Time   `json:"fail_since"`
-	Tries        int          `json:"tries"`
-	Pending      int          `json:"pending"`
-	Day          string       `json:"day"`
-	Currencies   int          `json:"currencies"`
-	Stale        []string     `json:"stale"`
-	StaleMajors  []string     `json:"stale_majors"`
+	Source      string     `json:"source"`
+	SourceURL   string     `json:"source_url,omitempty"`
+	LastOK      *time.Time `json:"last_ok_at"`
+	LastTry     *time.Time `json:"last_try_at"`
+	Next        time.Time  `json:"next_at"`
+	FailSince   *time.Time `json:"fail_since"`
+	Tries       int        `json:"tries"`
+	Pending     int        `json:"pending"`
+	Day         string     `json:"day"`
+	Currencies  int        `json:"currencies"`
+	Stale       []string   `json:"stale"`
+	StaleMajors []string   `json:"stale_majors"`
+	// StalePushed are the currencies set to 接口推送 that went over four
+	// trading days without a price (YY85)
+	StalePushed  []string     `json:"stale_pushed"`
 	BackfillDone bool         `json:"backfill_done"`
 	BackfillFrom string       `json:"backfill_from,omitempty"`
 	Mismatch     []FxOfficial `json:"mismatch"`
@@ -54,6 +57,12 @@ type FxHeld struct {
 	DecidedAt  *time.Time    `json:"decided_at,omitempty"`
 	DecidedBy  string        `json:"decided_by,omitempty"`
 	Providers  []fx.Provider `json:"providers,omitempty"`
+	// Kind: jump (the source's read jumped too far), push (a key's price
+	// that did), fix (a key's report of a wrong price, YY84); Key the key's
+	// name, Reason why it is wrong
+	Kind   string `json:"kind"`
+	Key    string `json:"key,omitempty"`
+	Reason string `json:"reason,omitempty"`
 }
 
 // FxFetch is one read.
@@ -68,6 +77,8 @@ type FxFetch struct {
 	Note   string    `json:"note"`
 	Error  string    `json:"error"`
 	TookMS int       `json:"took_ms"`
+	// Key is the key's name of a push (YY86)
+	Key string `json:"key,omitempty"`
 }
 
 // FxCurrencySet is a currency's row of the back office.
@@ -83,6 +94,11 @@ type FxCurrencySet struct {
 	Day     string            `json:"day,omitempty"`
 	PerUSD  float64           `json:"per_usd,omitempty"`
 	Stale   bool              `json:"stale,omitempty"`
+	// Feed is where its prices come from (YY81): auto (the hourly read) or
+	// push (the operations API); saved "" leaves it. PushNote is the page's
+	// line of where pushed prices are from; saved nil leaves it.
+	Feed     string            `json:"feed"`
+	PushNote map[string]string `json:"push_note"`
 }
 
 // FxCountryRow is a country's row of the back office.
@@ -174,6 +190,9 @@ func (a *App) FxAdminStatus(ctx context.Context) (*FxStatus, error) {
 	if s.StaleMajors == nil {
 		s.StaleMajors = []string{}
 	}
+	if s.StalePushed, err = a.fxStalePushed(ctx); err != nil {
+		return nil, err
+	}
 	// a bank's own price far off the blend (§11.4): marked, never stopped
 	banks, err := a.fxBanksInUse(ctx)
 	if err != nil {
@@ -231,8 +250,10 @@ func (a *App) FxFetches(ctx context.Context, limit, offset int) ([]FxFetch, erro
 	if limit <= 0 || limit > 200 {
 		limit = 50
 	}
-	rows, err := a.DB.Query(ctx, `SELECT id, at, kind, source, ok, rows, held, note, error, took_ms FROM fx_fetches
-		ORDER BY at DESC, id DESC LIMIT $1 OFFSET $2`, limit, max(offset, 0))
+	rows, err := a.DB.Query(ctx, `SELECT f.id, f.at, f.kind, f.source, f.ok, f.rows, f.held, f.note, f.error, f.took_ms,
+			COALESCE(k.name, '')
+		FROM fx_fetches f LEFT JOIN ops_keys k ON k.id = f.ops_key_id
+		ORDER BY f.at DESC, f.id DESC LIMIT $1 OFFSET $2`, limit, max(offset, 0))
 	if err != nil {
 		return nil, err
 	}
@@ -240,7 +261,7 @@ func (a *App) FxFetches(ctx context.Context, limit, offset int) ([]FxFetch, erro
 	out := []FxFetch{}
 	for rows.Next() {
 		var f FxFetch
-		if err := rows.Scan(&f.ID, &f.At, &f.Kind, &f.Source, &f.OK, &f.Rows, &f.Held, &f.Note, &f.Error, &f.TookMS); err != nil {
+		if err := rows.Scan(&f.ID, &f.At, &f.Kind, &f.Source, &f.OK, &f.Rows, &f.Held, &f.Note, &f.Error, &f.TookMS, &f.Key); err != nil {
 			return nil, err
 		}
 		out = append(out, f)
@@ -251,12 +272,10 @@ func (a *App) FxFetches(ctx context.Context, limit, offset int) ([]FxFetch, erro
 // FxHeldList is the prices held back: pending first, then the last 50
 // decided.
 func (a *App) FxHeldList(ctx context.Context) ([]FxHeld, error) {
-	rows, err := a.DB.Query(ctx, `(SELECT h.id, h.ccy, h.day::text, h.per_usd, h.prev_day::text, h.prev_per_usd, h.jump, h.status,
-			h.created_at, h.decided_at, COALESCE(u.username, '') FROM fx_held h LEFT JOIN users u ON u.id = h.decided_by
+	rows, err := a.DB.Query(ctx, `(SELECT `+fxHeldCols+` FROM `+fxHeldFrom+`
 			WHERE h.status = 'pending' ORDER BY h.day DESC, h.ccy)
 		UNION ALL
-		(SELECT h.id, h.ccy, h.day::text, h.per_usd, h.prev_day::text, h.prev_per_usd, h.jump, h.status,
-			h.created_at, h.decided_at, COALESCE(u.username, '') FROM fx_held h LEFT JOIN users u ON u.id = h.decided_by
+		(SELECT `+fxHeldCols+` FROM `+fxHeldFrom+`
 			WHERE h.status <> 'pending' ORDER BY h.updated_at DESC LIMIT 50)`)
 	if err != nil {
 		return nil, err
@@ -264,14 +283,28 @@ func (a *App) FxHeldList(ctx context.Context) ([]FxHeld, error) {
 	defer rows.Close()
 	out := []FxHeld{}
 	for rows.Next() {
-		var h FxHeld
-		if err := rows.Scan(&h.ID, &h.Ccy, &h.Day, &h.PerUSD, &h.PrevDay, &h.PrevPerUSD, &h.Jump, &h.Status,
-			&h.CreatedAt, &h.DecidedAt, &h.DecidedBy); err != nil {
+		h, err := fxScanHeld(rows)
+		if err != nil {
 			return nil, err
 		}
-		out = append(out, h)
+		out = append(out, *h)
 	}
 	return out, rows.Err()
+}
+
+// fxHeldCols are a held price's columns, from fxHeldFrom, as fxScanHeld
+// reads them.
+const (
+	fxHeldCols = `h.id, h.ccy, h.day::text, h.per_usd, COALESCE(h.prev_day::text, ''), COALESCE(h.prev_per_usd, 0), h.jump, h.status,
+		h.created_at, h.decided_at, COALESCE(u.username, ''), h.kind, COALESCE(k.name, ''), h.reason`
+	fxHeldFrom = `fx_held h LEFT JOIN users u ON u.id = h.decided_by LEFT JOIN ops_keys k ON k.id = h.ops_key_id`
+)
+
+func fxScanHeld(row pgx.Row) (*FxHeld, error) {
+	var h FxHeld
+	err := row.Scan(&h.ID, &h.Ccy, &h.Day, &h.PerUSD, &h.PrevDay, &h.PrevPerUSD, &h.Jump, &h.Status,
+		&h.CreatedAt, &h.DecidedAt, &h.DecidedBy, &h.Kind, &h.Key, &h.Reason)
+	return &h, err
 }
 
 // FxHeldProviders is each bank's price of a held one, when the source tells.
@@ -339,7 +372,7 @@ func (a *App) FxDecideHeld(ctx context.Context, actor AdminActor, id int64, conf
 // FxCurrencySettings is every currency with its last price.
 func (a *App) FxCurrencySettings(ctx context.Context) ([]FxCurrencySet, error) {
 	rows, err := a.DB.Query(ctx, `SELECT c.code, c.name, c.shown, c.major, c.unit, c.short, c.note, c.amounts,
-			COALESCE(l.day::text, ''), COALESCE(l.per_usd, 0)
+			COALESCE(l.day::text, ''), COALESCE(l.per_usd, 0), c.feed, c.push_note
 		FROM fx_currencies c LEFT JOIN LATERAL (SELECT day, per_usd FROM fx_rates r
 			WHERE r.src='blend' AND r.ccy=c.code ORDER BY day DESC LIMIT 1) l ON true
 		ORDER BY c.major DESC, c.code`)
@@ -350,12 +383,14 @@ func (a *App) FxCurrencySettings(ctx context.Context) ([]FxCurrencySet, error) {
 	out := []FxCurrencySet{}
 	for rows.Next() {
 		var c FxCurrencySet
-		var short, note, amounts []byte
-		if err := rows.Scan(&c.Code, &c.Name, &c.Shown, &c.Major, &c.Unit, &short, &note, &amounts, &c.Day, &c.PerUSD); err != nil {
+		var short, note, amounts, pushNote []byte
+		if err := rows.Scan(&c.Code, &c.Name, &c.Shown, &c.Major, &c.Unit, &short, &note, &amounts, &c.Day, &c.PerUSD,
+			&c.Feed, &pushNote); err != nil {
 			return nil, err
 		}
 		_ = json.Unmarshal(short, &c.Short)
 		_ = json.Unmarshal(note, &c.Note)
+		_ = json.Unmarshal(pushNote, &c.PushNote)
 		if len(amounts) > 0 {
 			_ = json.Unmarshal(amounts, &c.Amounts)
 		}
@@ -421,11 +456,29 @@ func (a *App) FxSaveCurrency(ctx context.Context, actor AdminActor, code string,
 	if code == "CNY" && !in.Shown {
 		return ErrValidation("the yuan cannot be turned off")
 	}
+	switch in.Feed {
+	case "", "auto":
+	case "push":
+		if code == "USD" {
+			return OpenFieldError("feed", "the US dollar is what the prices are of: it is not pushed")
+		}
+	default:
+		return OpenFieldError("feed", "auto or push")
+	}
+	var pushNote any
+	if in.PushNote != nil {
+		pn, err := fxCleanTexts(in.PushNote, 120, "push_note")
+		if err != nil {
+			return err
+		}
+		pushNote, _ = json.Marshal(pn)
+	}
 	sb, _ := json.Marshal(short)
 	nb, _ := json.Marshal(note)
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `UPDATE fx_currencies SET shown=$2, unit=$3, short=$4, note=$5, amounts=$6, updated_at=now(), updated_by=$7
-			WHERE code=$1`, code, in.Shown, in.Unit, sb, nb, amounts, actor.ID)
+		tag, err := tx.Exec(ctx, `UPDATE fx_currencies SET shown=$2, unit=$3, short=$4, note=$5, amounts=$6, updated_at=now(), updated_by=$7,
+			feed = COALESCE(nullif($8, ''), feed), push_note = COALESCE($9::jsonb, push_note)
+			WHERE code=$1`, code, in.Shown, in.Unit, sb, nb, amounts, actor.ID, in.Feed, pushNote)
 		if err != nil {
 			return err
 		}
@@ -436,7 +489,7 @@ func (a *App) FxSaveCurrency(ctx context.Context, actor AdminActor, code string,
 			return err
 		}
 		return adminAudit(ctx, tx, actor, "fx.currency", "fx_currency", 0, map[string]any{"code": code, "shown": in.Shown,
-			"unit": in.Unit, "short": short, "note": note, "amounts": in.Amounts})
+			"unit": in.Unit, "short": short, "note": note, "amounts": in.Amounts, "feed": in.Feed, "push_note": in.PushNote})
 	})
 	if err == nil {
 		fxForget()

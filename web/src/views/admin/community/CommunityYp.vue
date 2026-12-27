@@ -9,11 +9,15 @@
 // 号码投诉 and 认领申请 are CommunityYpAsks (HY34, HY56, HY58). 平台登的 lists
 // the platform's own entries, the longest not checked first; "+ 平台登记"
 // lists one (CommunityYpForm, HY61), and its editors change, check again
-// or delete theirs; 常用电话 is CommunityYpHotlines (HY60).
+// or delete theirs; 常用电话 is CommunityYpHotlines (HY60). 待核实 lists
+// what the platform's keys put in, not checked yet or not for 180 days,
+// checked here (平台核实, YY63, YY67); 导入 is CommunityYpImports, the ones
+// that may be there already (YY65).
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError } from '../../../api'
 import { has, intlTag, t } from '../../../i18n'
+import { opsSrcLine } from '../../../ops'
 import { latest } from '../../../retry'
 import { YP_KINDS, catName, hoursLines, whereText, type YpCategory } from '../../../yp'
 import { fmtDate } from '../util'
@@ -21,6 +25,7 @@ import './community'
 import CommunityYpAsks from './CommunityYpAsks.vue'
 import CommunityYpForm from './CommunityYpForm.vue'
 import CommunityYpHotlines from './CommunityYpHotlines.vue'
+import CommunityYpImports from './CommunityYpImports.vue'
 import {
   ADMIN_YP_TABS, YP_CAT_MODES, YP_COUNTRY_MODES, YP_RULE_KEYS, YP_WORD_KEYS, adminYp, adminYpCategories, adminYps, blockYpKeeper, confirmAdminYp,
   deleteAdminYp, deleteYpCategory,
@@ -29,9 +34,10 @@ import {
 } from './ypAdmin'
 
 const route = useRoute(), router = useRouter()
-type Tab = AdminYpTab | 'numbers' | 'claims' | 'cats' | 'hotlines' | 'rules' | 'countries'
-// HY56's order: 待审核、举报、报错多的、号码投诉、认领申请、收起来的、全部、平台登的、分类、常用电话、设置、各国开关
-const TABS: Tab[] = ['review', 'reported', 'flagged', 'numbers', 'claims', 'folded', 'all', 'platform', 'cats', 'hotlines', 'rules', 'countries']
+type Tab = AdminYpTab | 'imports' | 'numbers' | 'claims' | 'cats' | 'hotlines' | 'rules' | 'countries'
+// HY56's order: 待审核、举报、报错多的、号码投诉、认领申请、收起来的、全部、平台登的、分类、常用电话、设置、各国开关;
+// what the keys put in, 待核实 and 导入, right after 待审核 (mockup 07)
+const TABS: Tab[] = ['review', 'imported', 'imports', 'reported', 'flagged', 'numbers', 'claims', 'folded', 'all', 'platform', 'cats', 'hotlines', 'rules', 'countries']
 const tabOf = (q: unknown): Tab => TABS.includes(q as Tab) ? q as Tab : 'review'
 const tab = ref<Tab>(tabOf(route.query.tab))
 watch(tab, v => void router.replace({ query: { ...route.query, tab: v === 'review' ? undefined : v, id: undefined, form: undefined } }))
@@ -43,10 +49,10 @@ const say = (e: unknown) => e instanceof ApiError ? e.message : String(e)
 // ---- the list ----
 const f = reactive({ q: '', country: '' })
 const list = ref<AdminYp[]>([]), more = ref(false)
-const counts = reactive({ review: 0, reported: 0, folded: 0, flagged: 0, numbers: 0, claims: 0, platform: 0, hotlines: 0 })
+const counts = reactive({ review: 0, reported: 0, folded: 0, flagged: 0, numbers: 0, claims: 0, platform: 0, hotlines: 0, imported: 0, imports: 0 })
 const turn = latest()
 async function load(next = false) {
-  const lt = listTab.value ?? (['numbers', 'claims', 'hotlines'].includes(tab.value) ? 'flagged' : null)
+  const lt = listTab.value ?? (['numbers', 'claims', 'hotlines', 'imports'].includes(tab.value) ? 'flagged' : null)
   if (!lt) return
   const mine = turn.next()
   error.value = ''
@@ -54,7 +60,7 @@ async function load(next = false) {
     const r = await adminYps({ tab: lt, q: f.q.trim(), country: f.country.trim(), offset: next ? list.value.length : 0 })
     if (!mine()) return
     Object.assign(counts, { review: r.review, reported: r.reported, folded: r.folded, flagged: r.flagged, numbers: r.numbers, claims: r.claims,
-      platform: r.platform, hotlines: r.hotlines })
+      platform: r.platform, hotlines: r.hotlines, imported: r.imported, imports: r.imports })
     if (!listTab.value) return // the numbers of the tabs only
     list.value = next ? [...list.value, ...r.entries] : r.entries
     more.value = r.more
@@ -69,7 +75,7 @@ onMounted(() => void load())
 const whyLine = (e: AdminYp) => [e.held ? t('ad.yp.held') : '', e.reports ? t('ad.yp.reports', { n: Math.round(e.reports * 10) / 10 }) : '',
   ...e.sources.map(s => t('cy.src.' + s)), e.flag_until ? t('ad.yp.bar_until', { d: fmtDate(e.flag_until) }) : '',
   ...Object.entries(e.flag_counts ?? {}).map(([k, n]) => `${t('yp.fr.' + k)} ×${n}`)].filter(Boolean).join(' · ')
-const whoName = (e: AdminYp) => e.by_platform ? t('ad.yp.by_platform') : e.keeper ? `${e.keeper.nickname} @${e.keeper.handle}` : e.adder ? `${e.adder.nickname} @${e.adder.handle}` : '—'
+const whoName = (e: AdminYp) => e.imported ? t('ad.yp.im.by') : e.by_platform ? t('ad.yp.by_platform') : e.keeper ? `${e.keeper.nickname} @${e.keeper.handle}` : e.adder ? `${e.adder.nickname} @${e.adder.handle}` : '—'
 const stBad = (s: string) => ['folded', 'removed', 'deleted'].includes(s)
 
 // ---- one entry ----
@@ -99,6 +105,14 @@ async function confirmCur() {
   if (!e || busy.value) return
   busy.value = true; note.value = ''
   try { await confirmAdminYp(e.id); note.value = t('ad.yp.pf.confirmed'); await Promise.all([read(), load()]) } catch (err) { note.value = say(err) } finally { busy.value = false }
+}
+// one the keys put in (YY63, YY67): not checked yet, checked over 180 days ago, or checked on a day
+const importLine = (e: AdminYp) => !e.verified ? t('ad.yp.im.unchecked') : e.due ? t('ad.yp.im.due') : t('ad.yp.im.checked', { d: fmtDate(e.confirmed_at) })
+async function confirmImported() {
+  const e = cur.value
+  if (!e || busy.value) return
+  busy.value = true; note.value = ''
+  try { await confirmAdminYp(e.id); note.value = t('ad.yp.im.confirmed'); await Promise.all([read(), load()]) } catch (err) { note.value = say(err) } finally { busy.value = false }
 }
 async function deleteCur() {
   const e = cur.value
@@ -251,6 +265,8 @@ watch(() => route.query.form, async v => { if (v && !cats.value.length) await lo
         <i v-if="k === 'folded' && counts.folded" class="n">{{ counts.folded }}</i><i v-if="k === 'flagged' && counts.flagged" class="n">{{ counts.flagged }}</i>
         <i v-if="k === 'numbers' && counts.numbers" class="n hot">{{ counts.numbers }}</i><i v-if="k === 'claims' && counts.claims" class="n">{{ counts.claims }}</i>
         <i v-if="k === 'platform' && counts.platform" class="n hot" :title="t('ad.yp.due_h')">{{ counts.platform }}</i>
+        <i v-if="k === 'imported' && counts.imported" class="n hot" data-testid="cyy-imported-n">{{ counts.imported }}</i>
+        <i v-if="k === 'imports' && counts.imports" class="n" data-testid="cyy-imports-n">{{ counts.imports }}</i>
         <i v-if="k === 'hotlines' && counts.hotlines" class="n hot" :title="t('ad.yp.due_h')" data-testid="cyy-hot-due">{{ counts.hotlines }}</i></button>
     </div>
     <div v-if="error" class="banner bad">{{ error }}</div>
@@ -263,6 +279,7 @@ watch(() => route.query.form, async v => { if (v && !cats.value.length) await lo
         <button type="button" class="btn small primary" data-testid="cyy-new" @click="openForm('new')">+ {{ t('ad.yp.pf.new') }}</button>
       </div>
       <p v-if="tab === 'platform'" class="small muted" style="margin:0">{{ t('ad.yp.pf.tab_note') }}</p>
+      <p v-if="tab === 'imported'" class="small muted" style="margin:0">{{ t('ad.yp.im.tab_note') }}</p>
       <div class="cyy-cols">
         <div class="card cyy-list">
           <div v-if="!list.length" class="muted small none">{{ t('ad.yp.none') }}</div>
@@ -274,7 +291,8 @@ watch(() => route.query.form, async v => { if (v && !cats.value.length) await lo
                 <td><small :class="{ hot: e.reports > 0 }">{{ whyLine(e) || '—' }}</small></td>
                 <td><small>{{ whoName(e) }}</small><small>{{ fmtDate(e.created_at) }}</small></td>
                 <td><span class="tag" :class="{ bad: stBad(e.state), warn: e.state === 'review' }">{{ t('ad.yp.st.' + e.state) }}</span>
-                  <small v-if="e.by_platform" :class="{ hot: e.due }">{{ e.due ? t('ad.yp.pf.due') : t('ad.yp.pf.checked', { d: fmtDate(e.confirmed_at) }) }}</small></td>
+                  <small v-if="e.by_platform" :class="{ hot: e.due }">{{ e.due ? t('ad.yp.pf.due') : t('ad.yp.pf.checked', { d: fmtDate(e.confirmed_at) }) }}</small>
+                  <small v-else-if="e.imported" :class="{ hot: e.due }" data-testid="cyy-imported-state">{{ importLine(e) }}</small></td>
               </tr>
             </tbody>
           </table>
@@ -307,6 +325,17 @@ watch(() => route.query.form, async v => { if (v && !cats.value.length) await lo
               <dt>{{ t('ad.yp.d.made') }}</dt><dd>{{ fmtDate(cur.created_at) }}<template v-if="cur.changed_at"> · {{ t('ad.yp.d.changed') }} {{ fmtDate(cur.changed_at) }}</template></dd>
             </dl>
             <p v-if="cur.post" class="small muted">{{ t('ad.yp.talk', { n: cur.post.comment_count }) }} · 👍 {{ cur.post.likes }}</p>
+          </div>
+
+          <div v-if="cur.imported" class="card" data-testid="cyy-imported">
+            <h3>{{ t('ad.yp.im.h') }}</h3>
+            <p class="small" :class="{ 'warn-text': cur.due }">{{ importLine(cur) }}</p>
+            <p v-if="cur.ops" class="small" data-testid="cyy-imported-src">{{ opsSrcLine(cur.ops) }}<template v-if="cur.ops.url"> ·
+              <a :href="cur.ops.url" target="_blank" rel="noopener nofollow">{{ t('ops.src.open') }}</a></template></p>
+            <div class="cyy-acts">
+              <button type="button" class="btn small primary" :disabled="busy" data-testid="cyy-im-confirm" @click="confirmImported">{{ cur.verified ? t('ad.yp.im.again') : t('ad.yp.im.confirm') }}</button>
+            </div>
+            <small class="muted">{{ t('ad.yp.im.note') }}</small>
           </div>
 
           <div v-if="cur.by_platform" class="card" data-testid="cyy-platform">
@@ -354,6 +383,8 @@ watch(() => route.query.form, async v => { if (v && !cats.value.length) await lo
     <CommunityYpAsks v-else-if="tab === 'numbers' || tab === 'claims'" :key="tab" :kind="tab" @changed="load()" />
 
     <CommunityYpHotlines v-else-if="tab === 'hotlines'" @changed="load()" />
+
+    <CommunityYpImports v-else-if="tab === 'imports'" @changed="load()" />
 
     <div v-else-if="tab === 'cats'" class="card" data-testid="cyy-cats">
       <p class="small muted">{{ t('ad.yp.cat_h') }}</p>

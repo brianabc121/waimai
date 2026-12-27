@@ -48,9 +48,10 @@ defineExpose({ load })
     <p class="muted small">{{ t('ad.nw.d.nt.hint') }}</p>
     <p v-if="!notes.length" class="muted">{{ t('ad.nw.d.nt.none') }}</p>
     <div v-for="n in notes" :key="n.id" class="note" :class="[n.kind, { unread: n.unread }]" data-testid="nf-note" :data-kind="n.kind">
-      <small class="muted"><b>{{ n.by || '—' }}</b> · {{ fmtDateTime(n.at) }}<span v-if="n.kind !== 'note'" class="k">{{ t('ad.nw.d.nt.k.' + n.kind) }}</span></small>
+      <small class="muted"><b>{{ n.kind.startsWith('ops_') ? t('ad.nw.d.nt.ops_by', { key: n.body }) : n.by || '—' }}</b> · {{ fmtDateTime(n.at) }}<span v-if="n.kind !== 'note'" class="k">{{ t('ad.nw.d.nt.k.' + n.kind) }}</span></small>
       <button v-if="n.quote" type="button" class="q" data-testid="nf-note-quote" @click="emit('quote', n.quote)">“{{ n.quote }}”</button>
-      <p v-if="n.body && n.kind !== 'takeover'">{{ n.body }}</p>
+      <p v-if="n.kind.startsWith('ops_')">{{ t('ad.nw.d.nt.ops.' + n.kind) }}</p>
+      <p v-else-if="n.body && n.kind !== 'takeover'">{{ n.body }}</p>
       <p v-else-if="n.kind === 'takeover'">{{ t('ad.nw.d.nt.took', { name: n.body }) }}</p>
       <small v-if="n.mentions.length" class="at">{{ n.mentions.map(m => '@' + m.name).join(' ') }}</small>
     </div>

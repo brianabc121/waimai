@@ -342,6 +342,13 @@ func (a *App) AddNewsComment(ctx context.Context, customerID, articleID int64, i
 		if err != nil {
 			return err
 		}
+		// an account of the platform: whom it may answer and how often
+		// (docs/OPS_API_DESIGN.md YY27–YY30), under the news's lock
+		if w.ops {
+			if err := opsNewsCommentRoom(ctx, tx, customerID, articleID, in.ReplyTo); err != nil {
+				return err
+			}
+		}
 		switch {
 		case chk.Contact != "":
 			return errContact(chk.Contact)

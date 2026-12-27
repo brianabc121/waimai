@@ -662,40 +662,50 @@ func (a *App) readNewsSource(ctx context.Context, c *http.Client, s *newsSourceD
 func (a *App) keepFeedItem(ctx context.Context, s *newsSourceDue, it FeedItem, pool *newsLeadPool) (bool, error) {
 	added := false
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
-		var id int64
-		err := tx.QueryRow(ctx, `INSERT INTO news_feed_items (source_id, url, title, summary, lang, published_at) VALUES ($1,$2,$3,$4,$5,$6)
-			ON CONFLICT (url) DO NOTHING RETURNING id`, s.ID, it.URL, it.Title, it.Summary, s.Lang, it.Published).Scan(&id)
-		if isNoRows(err) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		added = true
-		lead := pool.best(it.Title, 0)
-		if lead == 0 {
-			first := time.Now()
-			if it.Published != nil && it.Published.Before(first) {
-				first = *it.Published
-			}
-			if err := tx.QueryRow(ctx, `INSERT INTO news_leads (title, country, plaza_id, first_at) VALUES ($1,$2,nullif($3,0),$4) RETURNING id`,
-				it.Title, s.Country, s.PlazaID, first).Scan(&lead); err != nil {
-				return err
-			}
-		} else if _, err := tx.Exec(ctx, `UPDATE news_leads SET updated_at = now(),
-				first_at = least(first_at, coalesce($2, first_at)),
-				country = CASE WHEN country = '' THEN $3 ELSE country END,
-				-- one that folded away by itself is back with the new report;
-				-- one an editor ignored stays so (review 5b80f72 B26-20)
-				status = CASE WHEN status = 'ignored' AND handled_by IS NULL THEN 'new' ELSE status END
-			WHERE id = $1`, lead, it.Published, s.Country); err != nil {
-			return err
-		}
-		pool.add(lead, it.Title)
-		_, err = tx.Exec(ctx, `UPDATE news_feed_items SET lead_id = $2 WHERE id = $1`, id, lead)
+		id, _, _, err := keepFeedItemTx(ctx, tx, s, it, s.Lang, 0, pool)
+		added = id != 0
 		return err
 	})
 	return added, err
+}
+
+// keepFeedItemTx is keepFeedItem in the caller's transaction, of a source's
+// feed or pushed by an ops key (keyID, docs/OPS_API_DESIGN.md YY71). It
+// answers the item and its lead, and whether the lead was there before
+// (the same event); 0 when the address was kept already.
+func keepFeedItemTx(ctx context.Context, tx pgx.Tx, s *newsSourceDue, it FeedItem, lang string, keyID int64, pool *newsLeadPool) (int64, int64, bool, error) {
+	var id int64
+	err := tx.QueryRow(ctx, `INSERT INTO news_feed_items (source_id, url, title, summary, lang, published_at, ops_key_id) VALUES ($1,$2,$3,$4,$5,$6,nullif($7,0))
+		ON CONFLICT (url) DO NOTHING RETURNING id`, s.ID, it.URL, it.Title, it.Summary, lang, it.Published, keyID).Scan(&id)
+	if isNoRows(err) {
+		return 0, 0, false, nil
+	}
+	if err != nil {
+		return 0, 0, false, err
+	}
+	lead := pool.best(it.Title, 0)
+	joined := lead != 0
+	if lead == 0 {
+		first := time.Now()
+		if it.Published != nil && it.Published.Before(first) {
+			first = *it.Published
+		}
+		if err := tx.QueryRow(ctx, `INSERT INTO news_leads (title, country, plaza_id, first_at) VALUES ($1,$2,nullif($3,0),$4) RETURNING id`,
+			it.Title, s.Country, s.PlazaID, first).Scan(&lead); err != nil {
+			return 0, 0, false, err
+		}
+	} else if _, err := tx.Exec(ctx, `UPDATE news_leads SET updated_at = now(),
+			first_at = least(first_at, coalesce($2, first_at)),
+			country = CASE WHEN country = '' THEN $3 ELSE country END,
+			-- one that folded away by itself is back with the new report;
+			-- one an editor ignored stays so (review 5b80f72 B26-20)
+			status = CASE WHEN status = 'ignored' AND handled_by IS NULL THEN 'new' ELSE status END
+		WHERE id = $1`, lead, it.Published, s.Country); err != nil {
+		return 0, 0, false, err
+	}
+	pool.add(lead, it.Title)
+	_, err = tx.Exec(ctx, `UPDATE news_feed_items SET lead_id = $2 WHERE id = $1`, id, lead)
+	return id, lead, joined, err
 }
 
 // NewsFetch is the worker's task: the sources due are read (each marked

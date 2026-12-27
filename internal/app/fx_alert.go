@@ -53,8 +53,12 @@ func (a *App) fxAlert(ctx context.Context, kind, text string) {
 }
 
 // fxAlertStale tells when a major money has not moved for more than four
-// trading days, once the history is in.
+// trading days, once the history is in, and when a pushed one has not.
 func (a *App) fxAlertStale(ctx context.Context) {
+	// a currency the platform pushes that it stopped pushing (YY85)
+	if pushed, err := a.fxStalePushed(ctx); err == nil && len(pushed) > 0 {
+		a.fxAlert(ctx, "stale_push", "汇率页：这些接口推送的货币超过 4 个交易日没有新价："+strings.Join(pushed, "、"))
+	}
 	var done bool
 	if err := a.DB.QueryRow(ctx, `SELECT backfill_done FROM fx_meta`).Scan(&done); err != nil || !done {
 		return

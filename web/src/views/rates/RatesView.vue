@@ -50,17 +50,19 @@ const detail = computed(() => !!parsed.value || wide.value)
 const row = ref<RateRow | null>(null)
 const noRow = ref(false)
 const pairNotes = ref<Record<string, string>>({})
+const pairPushed = ref<Record<string, string>>({})
 watch([sel, board], async () => {
   const s = sel.value, b = board.value
   noRow.value = false
   pairNotes.value = {}
+  pairPushed.value = {}
   if (!s) { row.value = null; return }
   const mine = [b?.hero, ...(b?.rows ?? [])].find(r => r && r.base === s[0] && r.quote === s[1])
   if (mine) { row.value = mine; return }
   row.value = null
   try {
     const h = await loadHistory(s[0], s[1], '1w')
-    if (sel.value === s) { row.value = h.row; noRow.value = !h.row; pairNotes.value = h.notes ?? {} }
+    if (sel.value === s) { row.value = h.row; noRow.value = !h.row; pairNotes.value = h.notes ?? {}; pairPushed.value = h.pushed ?? {} }
   } catch { if (sel.value === s) noRow.value = true }
 }, { immediate: true })
 
@@ -85,6 +87,14 @@ const notes = computed(() => {
   const b = board.value, s = sel.value
   if (!b || !s) return []
   return [...new Set([...new Set(s)].map(c => b.notes?.[c] || pairNotes.value[c]))].filter((n): n is string => !!n)
+})
+// the currencies on view whose prices the platform pushes (OPS_API_DESIGN.md YY81)
+const footPushed = computed(() => {
+  const b = board.value, s = sel.value
+  if (!b) return {}
+  if (!s) return b.pushed ?? {}
+  const all = { ...pairPushed.value, ...(b.pushed ?? {}) }
+  return Object.fromEntries([...new Set(s)].filter(c => c in all).map(c => [c, all[c]]))
 })
 // the codes the converter offers
 const codes = computed(() => {
@@ -180,7 +190,7 @@ async function share() {
           <div v-for="n in notes" :key="n" class="xr-note">{{ n }}</div>
           <RateList :board="board" @edit="editing = true" />
           <RateConvert v-if="board.hero" :base="board.hero.base" :quote="board.hero.quote" :v="board.hero.v" :unit="1" :day="board.hero.day" :codes="codes" />
-          <RateFoot :board="board" :line="footLine" :day="footDay" />
+          <RateFoot :board="board" :line="footLine" :day="footDay" :pushed="footPushed" />
         </template>
 
         <!-- one pair -->
@@ -217,7 +227,7 @@ async function share() {
           </div>
           <!-- a phone ends the pair with its foot and a way to the others -->
           <template v-if="!wide">
-            <RateFoot :board="board" :line="footLine" :day="footDay" />
+            <RateFoot :board="board" :line="footLine" :day="footDay" :pushed="footPushed" />
             <div class="xr-sech">{{ t('xr.others') }} <router-link to="/rates" class="xr-link r" data-testid="rate-all">{{ t('xr.all_rates') }} ›</router-link></div>
           </template>
         </template>
@@ -231,7 +241,7 @@ async function share() {
             <span>{{ o.bank_name }} · <b>{{ o.text }}</b></span><span class="r">{{ o.blend ? t('xr.blend', { v: o.blend }) + ' · ' : '' }}{{ dayText(o.day) }}</span>
           </div>
         </section>
-        <RateFoot :board="board" :line="footLine" :day="footDay" />
+        <RateFoot :board="board" :line="footLine" :day="footDay" :pushed="footPushed" />
       </aside>
     </div>
     <CustomerTabs active="home" />
