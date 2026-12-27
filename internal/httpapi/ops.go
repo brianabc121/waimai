@@ -99,6 +99,8 @@ func (s *Server) opsRoutes(r *gin.Engine) {
 	s.opsHandle(g, "GET", "/jobs/:id", classRead, "post", "A batch and how far it is", s.opsJob)
 	s.opsHandle(g, "GET", "/jobs/:id/items", classRead, "post", "A batch's items and what came of each; status= only one result", s.opsJobItems)
 	s.opsHandle(g, "POST", "/jobs/:id/cancel", classWrite, "post", "Stop a batch: what is not written is not, what is stays", s.opsCancelJob)
+	// private chats (YY51–YY60)
+	s.opsChatRoutes(g)
 }
 
 func opsKeyOf(c *gin.Context) *app.OpsKey {
@@ -757,6 +759,7 @@ func (s *Server) opsAdminRoutes(admin *gin.RouterGroup) {
 	admin.PUT("/ops/keys/:kid/webhook", s.adminSetOpsWebhook)
 	admin.GET("/ops/keys/:kid/callbacks", s.adminOpsCallbacks)
 	s.opsWatchAdminRoutes(admin)
+	s.opsChatAdminRoutes(admin)
 }
 
 // The back office sees every key's batches, and stops any.

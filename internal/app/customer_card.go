@@ -77,6 +77,9 @@ type CustomerCard struct {
 	Bio        string    `json:"bio,omitempty"`
 	Cover      string    `json:"cover,omitempty"`
 	Hidden     bool      `json:"hidden,omitempty"`
+	// Ops: an account of the platform (its private chats with stores, YY51):
+	// shown to the store always, whatever its page shows
+	Ops *OpsTag `json:"ops,omitempty"`
 	// Visibility is "month" when only the last 30 days show
 	Visibility string        `json:"visibility,omitempty"`
 	Posts      int           `json:"posts"`
@@ -255,6 +258,11 @@ func (a *App) CustomerCardOf(ctx context.Context, branchID, customerID int64, in
 		return nil, err
 	}
 	out := &CustomerCard{CustomerID: customerID, Store: *knows, Thumbs: []MomentThumb{}}
+	faces, err := customerFaces(ctx, a.DB, []int64{customerID})
+	if err != nil {
+		return nil, err
+	}
+	out.Ops = faces[customerID].Ops
 	sp, err := a.seeAsShop(ctx, branchID, customerID, brands, true)
 	if err != nil {
 		return nil, err

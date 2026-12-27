@@ -64,3 +64,6 @@
 .cc-tap:hover, .cc-tap:focus-visible { box-shadow: 0 0 0 3px rgba(160, 44, 32, .22); outline: none; }
 .cc-tap-name { cursor: pointer; }
 .cc-tap-name:hover { text-decoration: underline; text-decoration-color: rgba(160, 44, 32, .4); text-underline-offset: 3px; }
+/* an account of the platform (docs/OPS_API_DESIGN.md YY51) */
+.cc-ops { display: inline-flex; align-items: center; height: 17px; padding: 0 5px; margin-inline-start: 6px; border-radius: 5px; background: #efe8fb; color: #5b2fa6;
+  border: 1px solid #c9b5ee; font-size: 11px; font-weight: 700; font-style: normal; line-height: 1; white-space: nowrap; vertical-align: 2px; }

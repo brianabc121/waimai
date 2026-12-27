@@ -84,13 +84,14 @@ function moments(o: boolean) { if (card.value) emit('moments', o, card.value) }
         <div class="cc-who">
           <span class="dk-ava" :class="{ dg: !pic && ava.digits }" :style="{ background: avaColour(card?.customer_id || cid) }"><img v-if="pic" :src="pic" alt="" /><template v-else>{{ ava.text }}</template></span>
           <div class="cc-nm">
-            <b data-testid="cc-name">{{ name }}<small v-if="tail">{{ t('ccd.tail', { n: tail }) }}</small></b>
+            <b data-testid="cc-name">{{ name }}<small v-if="tail">{{ t('ccd.tail', { n: tail }) }}</small><i v-if="card?.ops" class="cc-ops" data-testid="cc-ops">{{ t('ccd.ops') }}</i></b>
             <small v-if="sub" data-testid="cc-sub">{{ sub }}</small>
           </div>
         </div>
         <div v-if="error" class="banner bad small" data-testid="cc-error">{{ error }}</div>
         <template v-if="card">
           <p v-if="facts.length" class="cc-facts" data-testid="cc-facts"><span v-for="(f, i) in facts" :key="i">{{ f }}</span></p>
+          <p v-if="card.ops" class="cc-why" data-testid="cc-ops-line">{{ t('ccd.ops_line') }}</p>
           <p v-if="card.bio" class="pf-bio" data-testid="cc-bio">“{{ card.bio }}”</p>
           <p v-if="why" class="cc-why" data-testid="cc-why" :data-why="card.why">{{ why }}</p>
           <p v-else-if="card.hidden" class="cc-why" data-testid="cc-hidden">{{ t('ccd.hidden') }}</p>

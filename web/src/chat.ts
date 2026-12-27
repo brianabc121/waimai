@@ -43,6 +43,8 @@ export interface ChatThread {
   promo?: boolean // the last message is one of the store's offers (docs/CARD_MESSAGE_DESIGN.md §8.4)
   presence?: Presence // the customer, on the store's desk (docs/IM_UX_DESIGN.md §6.18)
   seen?: DeskSeen // the store's list and pane (§6.1, §6.2)
+  // the store's: the customer is an account of the platform (docs/OPS_API_DESIGN.md YY51), labelled whatever its label
+  ops?: boolean
 }
 // id: the store's and the platform's pages only; a customer's knows the order by order_no (docs/ORDER_NO_DESIGN.md §5.2)
 export interface ChatOrder { id?: number; order_no: string; public_no: string; status: string; service_type: string; total: number; currency: string; created_at: string; open: boolean; done_at?: string; token?: string; store_name?: string
@@ -101,6 +103,9 @@ export interface ChatMsg {
   size?: number; w?: number; h?: number // a video: its bytes and its picture (docs/CHAT_VIDEO_DESIGN.md §7)
   tr?: string // the other side's words in the reader's language (§6.13)
   auto?: boolean   // the answer a closed store gives by itself
+  // a program answered for the platform's support through /ops/v1, or an account of the platform wrote to a
+  // store (docs/OPS_API_DESIGN.md YY50, YY51): a model wrote it (ai), the first a model wrote here (aiFirst)
+  api?: boolean; ai?: boolean; aiFirst?: boolean
   brand?: number   // the brand a customer wrote to (docs/MULTI_BRAND_DESIGN.md §9)
   // the message assistant wrote it: its name, the buttons under it, whether
   // the customer is asked to pick an order, and the inquiry's state after it
@@ -161,6 +166,9 @@ export interface SupportRow {
   assist?: ThreadAssist
   presence?: Presence // the customer, or the store's "平台消息" desk (§6.18)
   seen?: DeskSeen // which administrator saw it, 已读未回 (§6.1, §6.2)
+  // a program answers the platform's support (docs/OPS_API_DESIGN.md YY49, YY50) and a person of the platform has
+  // this one now: asked (转人工), script (the program handed it over), admin (someone answered here)
+  api_human?: '' | 'asked' | 'script' | 'admin'
 }
 export interface SupportDetail extends SupportRow { started_at: string | null; orders: ChatOrder[]; slug?: string; merchant_id?: number; muted: boolean; since: string; chat_enabled: boolean
   brands: BrandRef[]; cases?: AssistCase[] }
@@ -219,6 +227,9 @@ function toMsg(m: any, self: string): ChatMsg {
     id: m.clientMsgID, seq: Number(m.seq) || undefined, mine: m.sendID === self, kind: 'other', text: '',
     at: m.sendTime || m.createTime || Date.now(), state: m.status === 3 ? 'failed' : 'sent', staff, auto, brand: brand || undefined,
   }
+  // a program's answer for the platform is no closed store's (docs/OPS_API_DESIGN.md YY50); what a model wrote says so
+  if (ex.api === true) { out.api = true; out.auto = false }
+  if (ex.ai === true) { out.ai = true; out.aiFirst = ex.ai_first === true }
   // the assistant's messages are signed by the server, which refuses a
   // forged one; its name is the assistant's, not a member of staff's
   if (ex.bot === true && m.contentType === 101) {
@@ -647,6 +658,10 @@ extend({
   'ch.nav': ['消息', 'Messages'], 'ch.search': ['搜索顾客、手机尾号、订单号', 'Search name, phone ending, order no.'],
   'ch.f_all': ['全部', 'All'], 'ch.f_unread': ['未读', 'Unread'], 'ch.f_active': ['进行中订单', 'Open orders'],
   'ch.pick': ['点左边的聊天查看内容', 'Choose a chat on the left'], 'ch.none_desk': ['还没有顾客发来消息', 'No messages from customers yet'],
+  // a program answering for the platform's support, or an account of the platform writing to a store (docs/OPS_API_DESIGN.md YY50, YY51)
+  'ch.ai': ['AI 回复', 'AI reply'],
+  'ch.ai_first': ['我是河马的 AI 助手，回答不对可以随时说“转人工”。', 'I am Hippo’s AI assistant. If my answer is not right, say “talk to a person” any time.'],
+  'ch.ops': ['平台运营号', 'Platform account'],
   'ch.guest': ['顾客', 'Customer'], 'ch.tail': ['尾号 {n}', 'ending {n}'], 'ch.orders_here': ['在本店下过 {n} 单', '{n} orders here'],
   'ch.customer': ['顾客', 'Customer'], 'ch.current_order': ['当前订单', 'Current order'], 'ch.recent_orders': ['最近订单', 'Recent orders'],
   'ch.open_order': ['打开订单 ›', 'Open order ›'], 'ch.no_orders': ['还没有订单', 'No orders yet'], 'ch.shared': ['全店共用一个收件箱，顾客只看到店名。', 'The whole store shares this inbox; customers see the store name only.'],

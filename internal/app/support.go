@@ -355,6 +355,10 @@ func (a *App) supportKeep(ctx context.Context, h ChatIn) (read int64, err error)
 		if err != nil {
 			return err
 		}
+		// a program answering for the platform (ops_support.go)
+		if err := supportAPIHeard(ctx, tx, m, threadID, msgID); err != nil {
+			return err
+		}
 		unread := `platform_unread = platform_unread + 1,
 			party_unread = 0, party_read_id = $7, resolved_at = NULL, resolved_by = NULL`
 		if gate.Quiet {
@@ -712,6 +716,10 @@ type SupportRow struct {
 	// Seen: which administrator saw the customer's or the store's last
 	// message, and whether it waits for an answer (§6.1, §6.2)
 	Seen *DeskSeen `json:"seen,omitempty"`
+	// APIHuman: a program answers the platform's support (ops_support.go)
+	// and a person of the platform has this one now: asked (转人工),
+	// script (the program handed it over), admin (someone answered here)
+	APIHuman string `json:"api_human,omitempty"`
 }
 
 // supportPresence fills in the rows' customers and stores, as the platform sees them.
@@ -751,6 +759,9 @@ type SupportList struct {
 	Needs  int          `json:"needs"`  // needs the assistant gathered, waiting
 	// Waiting: conversations seen and not answered (已读未回, §6.2)
 	Waiting int `json:"waiting"`
+	// API: a working ops key may answer support conversations (YY49):
+	// the rows say which a person of the platform has now
+	API bool `json:"api"`
 }
 
 // SupportFilter narrows the platform's inbox.
@@ -772,7 +783,7 @@ const supportCols = `t.id, t.party, COALESCE(t.customer_id,0), COALESCE(t.branch
 	t.platform_unread, t.msg_count, t.party_read_id, COALESCE((SELECT max(lm.id) FROM support_messages lm WHERE lm.thread_id = t.id), 0), t.resolved_at, COALESCE(NULLIF(ru.display_name,''), ru.username, ''),
 	COALESCE(tb.id,0), COALESCE(tb.name,''), COALESCE(tb.color,''), COALESCE(tbb.name,''), t.last_sealed,
 	t.platform_marked_at, (SELECT COALESCE(NULLIF(mu.display_name,''), mu.username, '') FROM users mu WHERE mu.id = t.platform_marked_by),
-	CASE WHEN t.customer_id IS NULL THEN 0 ELSE customer_level(t.customer_id) END`
+	CASE WHEN t.customer_id IS NULL THEN 0 ELSE customer_level(t.customer_id) END, t.api_human_why`
 
 const supportFrom = ` FROM support_threads t LEFT JOIN customers c ON c.id=t.customer_id LEFT JOIN branches b ON b.id=t.branch_id
 	LEFT JOIN merchants m ON m.id=b.merchant_id LEFT JOIN users ru ON ru.id=t.resolved_by
@@ -784,7 +795,7 @@ func (a *App) scanSupport(ctx context.Context, row interface{ Scan(...any) error
 	var mark markRow
 	err := row.Scan(&r.ID, &r.Party, &r.CustomerID, &r.BranchID, &r.Name, &r.Phone, &r.Merchant, &r.LastKind, &r.LastText,
 		&r.LastSender, &r.LastAt, &r.Unread, &r.Count, &r.PeerReadID, &r.LastID, &r.ResolvedAt, &r.Resolver,
-		&r.BrandID, &r.BrandName, &r.BrandColor, &r.StoreName, &sealed, &mark.at, &mark.by, &r.Lv)
+		&r.BrandID, &r.BrandName, &r.BrandColor, &r.StoreName, &sealed, &mark.at, &mark.by, &r.Lv, &r.APIHuman)
 	r.Marked = mark.mark()
 	r.LastText = a.lastWords(ctx, "support_threads", r.ID, r.LastText, sealed)
 	r.Kind = "customer"
@@ -838,8 +849,8 @@ func (a *App) AdminSupport(ctx context.Context, f SupportFilter) (*SupportList, 
 		return nil, err
 	}
 	if err := a.DB.QueryRow(ctx, `SELECT count(*) FILTER (WHERE platform_unread > 0 OR platform_marked_at IS NOT NULL), count(*) FILTER (WHERE resolved_at IS NULL),
-			(SELECT count(*) FROM assist_cases WHERE kind='support' AND status='pending')
-		FROM support_threads`).Scan(&out.Unread, &out.Open, &out.Needs); err != nil {
+			(SELECT count(*) FROM assist_cases WHERE kind='support' AND status='pending'), `+opsSupportOn+`
+		FROM support_threads`).Scan(&out.Unread, &out.Open, &out.Needs, &out.API); err != nil {
 		return nil, err
 	}
 	// among the unread, the customers whose level is answered first come
@@ -886,6 +897,9 @@ func (a *App) AdminSupport(ctx context.Context, f SupportFilter) (*SupportList, 
 	rs := make([]*SupportRow, len(out.Chats))
 	for i := range out.Chats {
 		out.Chats[i].Assist, out.Chats[i].Seen = as[out.Chats[i].ID], seen[out.Chats[i].ID]
+		if !out.API {
+			out.Chats[i].APIHuman = "" // no program answers: nothing to hand back
+		}
 		rs[i] = &out.Chats[i]
 	}
 	return out, a.supportPresence(ctx, rs)
@@ -924,6 +938,15 @@ func (a *App) AdminSupportChat(ctx context.Context, party string) (*SupportDetai
 	}
 	out := &SupportDetail{}
 	row, err := a.scanSupport(ctx, a.DB.QueryRow(ctx, `SELECT `+supportCols+supportFrom+` WHERE t.party=$1`, party))
+	if err == nil && row.APIHuman != "" {
+		var on bool
+		if err := a.DB.QueryRow(ctx, `SELECT `+opsSupportOn).Scan(&on); err != nil {
+			return nil, err
+		}
+		if !on {
+			row.APIHuman = "" // no program answers: nothing to hand back
+		}
+	}
 	switch {
 	case err == nil:
 		out.SupportRow = row
@@ -975,7 +998,7 @@ func (a *App) AdminResolveSupport(ctx context.Context, actor AdminActor, party s
 	return a.inTx(ctx, func(tx pgx.Tx) error {
 		var id int64
 		err := tx.QueryRow(ctx, `UPDATE support_threads SET resolved_at = CASE WHEN $2 THEN now() END,
-			resolved_by = CASE WHEN $2 THEN $3::bigint END WHERE party=$1 RETURNING id`, party, resolved, actor.ID).Scan(&id)
+			resolved_by = CASE WHEN $2 THEN $3::bigint END`+supportResolvedBack+` WHERE party=$1 RETURNING id`, party, resolved, actor.ID).Scan(&id)
 		if isNoRows(err) {
 			return ErrNotFound
 		}

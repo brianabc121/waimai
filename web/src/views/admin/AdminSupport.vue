@@ -4,6 +4,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { orderNoText } from '../../orderNo'
+import { post } from '../../api'
 import { extend, money, t } from '../../i18n'
 import { session } from '../../session'
 import { adminSupport, adminSupportChat, adminSupportMark, adminSupportRead, adminSupportReadAll, adminSupportReads, adminSupportResolve, adminSupportSkip, connect, day, describeChat, lastTick, listen,
@@ -37,6 +38,13 @@ extend({
   'as.customers': ['顾客', 'Customers'], 'as.stores': ['商家', 'Stores'],
   'as.none': ['还没有人联系平台客服', 'Nobody has contacted support yet'], 'as.pick': ['点左边的会话开始回复', 'Choose a conversation on the left to answer'],
   'as.customer': ['顾客', 'Customer'], 'as.store': ['商家', 'Store'], 'as.guest': ['顾客', 'Customer'],
+  // a program answering support through /ops/v1 (docs/OPS_API_DESIGN.md YY49, YY50)
+  'as.api_human': ['人工接管', 'With a person'],
+  'as.api_human.asked': ['对方要求转人工，程序不再回复', 'They asked for a person: the program no longer answers'],
+  'as.api_human.script': ['程序交给了人工', 'The program handed it over'],
+  'as.api_human.admin': ['有人回复过，程序不再回复', 'Someone answered here: the program no longer answers'],
+  'as.handback': ['交回给程序', 'Back to the program'],
+  'as.handback_hint': ['程序接着回这个会话；标记为已解决也会交回去', 'The program answers this one again; marking it resolved hands it back too'],
   'as.resolved': ['已解决', 'Resolved'], 'as.resolve': ['标记为已解决', 'Mark as resolved'], 'as.reopen': ['重新打开', 'Reopen'],
   'as.resolved_by': ['{who} 于 {d} 标记已解决', 'Resolved by {who} on {d}'], 'as.resolve_hint': ['对方再发消息会自动回到“待处理”。', 'A new message from them opens it again.'],
   'as.you': ['客服：', 'Support: '], 'as.image': ['[图片]', '[Picture]'], 'as.order': ['[订单]', '[Order]'],
@@ -53,7 +61,8 @@ extend({
 const SIZE = 30
 const route = useRoute(), router = useRouter()
 const ask = reactive({ q: '', who: '', unread: false, open: false, need: false, bot: false, waiting: false, page: 1 })
-const list = ref<{ chats: SupportRow[]; total: number; unread: number; open: number; needs?: number; waiting?: number } | null>(null)
+// api: a program answers support conversations through /ops/v1 (docs/OPS_API_DESIGN.md YY49)
+const list = ref<{ chats: SupportRow[]; total: number; unread: number; open: number; needs?: number; waiting?: number; api?: boolean } | null>(null)
 const error = ref(''), loaded = ref<SupportDetail | null>(null)
 const party = computed(() => /^[cbs]_\d+$/.test(String(route.query.party ?? '')) ? String(route.query.party) : '')
 // What is on screen is the conversation picked in the list, or nothing: a
@@ -214,6 +223,12 @@ async function readAll() {
   try { await adminSupportReadAll(); monitor.supportUnread = 0 } catch (e) { error.value = (e as Error).message }
   void load()
 }
+// 交回给程序 (docs/OPS_API_DESIGN.md YY50): the program answers it again
+async function handback() {
+  const d = detail.value
+  if (!d?.id) return
+  await post(`/admin/ops/support/${d.id}/handback`).then(() => (party.value === d.party ? open(d.party) : Promise.resolve()).then(load), e => { error.value = e.message })
+}
 async function resolve() {
   const d = detail.value
   if (!d) return
@@ -273,6 +288,7 @@ const last = (r: SupportRow) => (r.last_sender === 'platform' ? t('as.you') : ''
             <span v-if="r.kind === 'customer' && r.store_name && r.store_name !== r.brand_name" class="small muted">{{ r.store_name }}</span>
             <span v-if="r.merchant" class="small muted">{{ r.merchant }}</span>
             <span v-if="r.resolved_at" class="tag ok">{{ t('as.resolved') }}</span>
+            <span v-if="r.api_human" class="tag warn" :title="t('as.api_human.' + r.api_human)" data-testid="as-row-api-human">{{ t('as.api_human') }}</span>
             <i v-if="assistTag(r.assist, supportIntent)" class="ast-tag" :class="assistTag(r.assist, supportIntent)!.cls" data-testid="as-row-assist">{{ assistTag(r.assist, supportIntent)!.text }}</i>
           </span>
           <span v-if="r.seen?.waiting" class="row asp-wait" style="gap:6px">
@@ -305,6 +321,8 @@ const last = (r: SupportRow) => (r.last_sender === 'platform' ? t('as.you') : ''
           <span v-if="theyType" class="small ix-typing" data-testid="as-typing">{{ typingText(theyType, true) }}</span>
           <span v-else-if="detail.presence" class="small"><PresenceText :p="detail.presence" :who="detail.kind === 'store' ? 'store' : ''" /></span>
           <button v-if="detail.id" class="btn small" data-testid="as-mark" @click="mark(openRow ?? detail)">{{ t(isUnread(openRow ?? detail) ? 'rcp.mark_read' : 'rcp.mark_unread') }}</button>
+          <span v-if="detail.api_human" class="tag warn" data-testid="as-api-human" :data-why="detail.api_human">{{ t('as.api_human.' + detail.api_human) }}</span>
+          <button v-if="detail.api_human" class="btn small" data-testid="as-handback" :title="t('as.handback_hint')" @click="handback">{{ t('as.handback') }}</button>
           <button class="btn small asp-resolve" data-testid="as-resolve" :disabled="!detail.id" @click="resolve">{{ t(detail.resolved_at ? 'as.reopen' : 'as.resolve') }}</button>
         </header>
         <AssistCard :cases="detail.cases ?? []" :act="actCase" :drafting="drafting" :intent="supportIntent" no-order :remembered="topFacts(memories)"

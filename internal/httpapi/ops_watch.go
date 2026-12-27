@@ -18,6 +18,7 @@ import (
 // wrote to come down (the 关于运营号 page, an account's post's "…").
 func (s *Server) opsPublicRoutes(api *gin.RouterGroup) {
 	api.POST("/ops-takedowns", s.limit(s.publicWrites), s.addOpsTakedown)
+	s.opsChatPersonRoutes(api)
 }
 
 func (s *Server) addOpsTakedown(c *gin.Context) {

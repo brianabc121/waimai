@@ -21,7 +21,8 @@ export interface OpsRules {
   max: number; city_max: number; comment_day: number; comment_city_day: number; comment_gap: number; comment_post: number
   follow_day: number; follow_max: number; read: number; write: number; running: number; daily: number
   post_day: number; city_post_day: number; cap_from: number; cap_share: number; cap_info: number
-  check_first: number; check_share: number; check_day: number; video_day: number; video_mins: number; render_mins: number; off: boolean
+  check_first: number; check_share: number; check_day: number; video_day: number; video_mins: number; render_mins: number
+  chat_day: number; chat_key_day: number; chat_all_day: number; chat_first: number; off: boolean
 }
 // what the second batch's tabs read (docs/OPS_API_DESIGN.md §8, §13, §14, YY24, YY92)
 export interface OpsWatchRow {
@@ -53,6 +54,15 @@ export interface OpsTakedown {
   body: string; email: string; case_id: number; status: 'open' | 'rejected' | 'removed'; result: string; overdue: boolean
   handled_at: string | null; created_at: string
 }
+// the third batch's 私聊 tab (docs/OPS_API_DESIGN.md YY55, YY57)
+export interface OpsChatItem {
+  id: number; account_id: number; account: string; person: { handle: string; name: string }; first_by: 'ops' | 'person'
+  human: boolean; human_why?: '' | 'asked' | 'script' | 'admin'; last_text: string; last_by: 'person' | 'account' | ''; last_at: string
+  unread: number; answered: boolean; blocked: boolean; created_at: string; human_at?: string
+}
+export interface OpsChatMessage {
+  id: number; sender: 'customer' | 'other' | 'system'; mine: boolean; kind: string; body: string; data: Record<string, any>; at: string; recalled?: boolean; by?: string
+}
 export interface OpsCallback { id: number; type: string; status: string; attempts: number; last_code: number; last_error: string; created_at: string; done_at: string | null }
 export const JOB_ITEM_STATUSES = ['ok', 'checking', 'scheduled', 'rolled', 'duplicate', 'refused', 'valid', 'cancelled', 'queued'] as const
 export const SOURCE_KINDS = ['own', 'licensed', 'gov', 'open', 'ugc'] as const
@@ -71,6 +81,7 @@ export const opsRuleRows: { k: Exclude<keyof OpsRules, 'off'>; min: number; max:
   { k: 'post_day', min: 0, max: 50 }, { k: 'city_post_day', min: 0, max: 500 }, { k: 'cap_from', min: 1, max: 10000 }, { k: 'cap_share', min: 0, max: 100 },
   { k: 'cap_info', min: 1, max: 10000 }, { k: 'check_first', min: 0, max: 100 }, { k: 'check_share', min: 0, max: 100 }, { k: 'check_day', min: 0, max: 50 },
   { k: 'video_day', min: 0, max: 20 }, { k: 'video_mins', min: 0, max: 6000 }, { k: 'render_mins', min: 0, max: 1440 },
+  { k: 'chat_day', min: 0, max: 500 }, { k: 'chat_key_day', min: 0, max: 5000 }, { k: 'chat_all_day', min: 0, max: 20000 }, { k: 'chat_first', min: 1, max: 5 },
 ]
 
 extend({
@@ -88,7 +99,7 @@ extend({
   'ad.ops.st.soon': ['快到期', 'Ends soon'],
   'ad.ops.p.accounts': ['建和管运营号', 'Make and manage accounts'], 'ad.ops.p.feed': ['看动态和评论', 'Read posts and comments'],
   'ad.ops.p.comment': ['以运营号评论和关注', 'Comment and follow as an account'], 'ad.ops.p.post': ['以运营号发动态和视频、批量任务', 'Post and send videos as an account, batch jobs'],
-  'ad.ops.p.chat': ['运营号私聊（第三批）', 'Messages as an account (batch 3)'], 'ad.ops.p.support': ['平台客服会话（第三批）', 'Support chats (batch 3)'],
+  'ad.ops.p.chat': ['运营号私聊顾客和商家', 'Message customers and stores as an account'], 'ad.ops.p.support': ['以平台客服回复', 'Answer support chats as the platform'],
   'ad.ops.p.directory': ['黄页（第四批）', 'Directory (batch 4)'], 'ad.ops.p.news': ['新闻线索和草稿（第四批）', 'News leads and drafts (batch 4)'],
   'ad.ops.p.fx': ['汇率推送（第四批）', 'Exchange rates (batch 4)'],
   'ad.ops.f.perms_hint': ['至少一项', 'At least one'],
@@ -119,9 +130,24 @@ extend({
   // ---- 冷启动 ----
   'ad.ops.cold_sub': ['平台运营号和它们做的事 · 运营号 {n} 个（全平台最多 {max}，每城最多 {city}）', 'The platform’s accounts and what they did · {n} accounts (at most {max}, {city} a city)'],
   'ad.ops.tab.accounts': ['运营号', 'Accounts'], 'ad.ops.tab.log': ['记录', 'Log'], 'ad.ops.tab.rules': ['设置', 'Settings'],
-  'ad.ops.later': ['私聊在第三批加上。', 'Messages come in the third batch.'],
   'ad.ops.tab.overview': ['总览', 'Overview'], 'ad.ops.tab.jobs': ['批量任务', 'Batch jobs'], 'ad.ops.tab.posts': ['运营内容', 'Posts'],
-  'ad.ops.tab.sources': ['来源', 'Sources'], 'ad.ops.tab.takedowns': ['删除请求', 'Takedowns'],
+  'ad.ops.tab.sources': ['来源', 'Sources'], 'ad.ops.tab.takedowns': ['删除请求', 'Takedowns'], 'ad.ops.tab.chats': ['私聊', 'Messages'],
+  // ---- 私聊 (YY55, YY57) ----
+  'ad.ops.m.hint': ['运营号和顾客的私聊。程序通过接口回；顾客说了“转人工”或者程序交出来的，在这里由平台的人回。你回了以后程序只能看不能写，点“交回给程序”再交回去。', 'The accounts’ conversations with customers. The scripts answer through the API; one the customer asked a person for, or the script handed over, is answered here. Once you answer the script only reads it; “Back to the script” hands it back.'],
+  'ad.ops.m.h.yes': ['要人工回的', 'For a person'], 'ad.ops.m.h.no': ['程序在回的', 'With the script'], 'ad.ops.m.h.all': ['全部', 'All'],
+  'ad.ops.m.unread': ['只看有未读的', 'Unread only'],
+  'ad.ops.m.person': ['顾客', 'Customer'], 'ad.ops.m.last': ['最后一条', 'Last message'], 'ad.ops.m.state': ['状态', 'State'],
+  'ad.ops.m.by_ops': ['运营号先找的', 'The account wrote first'], 'ad.ops.m.by_person': ['顾客先找的', 'The customer wrote first'],
+  'ad.ops.m.script': ['程序在回', 'Script'], 'ad.ops.m.blocked': ['已拉黑', 'Blocked'],
+  'ad.ops.m.why.asked': ['顾客要求转人工', 'Asked for a person'], 'ad.ops.m.why.script': ['程序交给了人工', 'Handed over by the script'],
+  'ad.ops.m.why.admin': ['后台在回', 'Answered here'],
+  'ad.ops.m.none': ['没有会话。', 'No conversations.'], 'ad.ops.m.recalled': ['[撤回了一条消息]', '[A message was taken back]'], 'ad.ops.m.photo': ['图片', 'Photo'],
+  'ad.ops.m.ev.ops_ai': ['（顾客看到：我是河马的 AI 助手，回答不对可以随时说“转人工”）', '(The customer sees: I am Hippo’s AI assistant, ask for a person any time)'],
+  'ad.ops.m.ev.ops_human': ['（顾客看到：已经转给平台的工作人员）', '(The customer sees: passed on to someone from the platform)'],
+  'ad.ops.m.reply_ph': ['以这个运营号回复', 'Answer as this account'],
+  'ad.ops.m.take_ph': ['以这个运营号回复（发出后由人工接管，程序只能看）', 'Answer as this account (then it is yours: the script only reads it)'],
+  'ad.ops.m.take_q': ['这个会话现在由程序在回。你回复以后由人工接管，程序只能看不能写，确定吗？', 'The script answers this one now. Once you answer it is yours and the script only reads it. Go on?'],
+  'ad.ops.m.send': ['发送', 'Send'], 'ad.ops.m.handback': ['交回给程序', 'Back to the script'],
   // the accounts' week (YY24)
   'ad.ops.a.week': ['7 天 动态 / 评论', '7 days: posts / comments'], 'ad.ops.a.watch': ['7 天 举报 / 拉黑', '7 days: reported / blocked'],
   'ad.ops.a.watch_tip': ['{r} 个人举报 · {b} 人拉黑 · 看过的 {v} 人（每千人 {rate}）', '{r} people reported · {b} blocked · {v} saw it ({rate} a thousand)'],
@@ -263,6 +289,11 @@ extend({
   'ad.ops.r.cap_info': ['真实动态每天达到几条后，只发信息类', 'Real posts a day from which accounts write information only'],
   'ad.ops.r.check_first': ['每个批量任务前几条先审', 'First items of a batch checked'], 'ad.ops.r.check_share': ['之后随机抽查百分之几', 'Then per cent checked at random'],
   'ad.ops.r.check_day': ['单条发的每把密钥每天前几条先审', 'First single posts of a key a day checked'],
+  'ad.ops.r.g_chats': ['私聊', 'Messages'],
+  'ad.ops.r.chat_day': ['每个运营号每天最多先找几个人', 'People an account may write to first a day'],
+  'ad.ops.r.chat_key_day': ['每把密钥每天合计', 'A key’s, all its accounts, a day'],
+  'ad.ops.r.chat_all_day': ['全平台每天合计', 'The whole platform’s a day'],
+  'ad.ops.r.chat_first': ['对方回复前最多发几条', 'Messages before they answer, at most'],
   'ad.ops.r.g_videos': ['视频', 'Videos'], 'ad.ops.r.video_day': ['每个运营号每天最多几条视频', 'Videos an account a day'],
   'ad.ops.r.video_mins': ['所有运营号每天合计最多几分钟', 'Minutes of video a day (all accounts)'],
   'ad.ops.r.render_mins': ['其中要服务器重新压缩的最多几分钟', 'Of those, minutes the server converts'],

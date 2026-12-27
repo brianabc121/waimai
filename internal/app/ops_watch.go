@@ -82,11 +82,16 @@ func opsWatchRows(ctx context.Context, q Querier, accountID int64) ([]OpsWatchRo
 			(SELECT count(DISTINCT coalesce(r.customer_id, -r.branch_id)) FROM content_reports r WHERE r.created_at > a.since AND (
 				(r.target_kind = 'person' AND r.target_id = a.id)
 				OR (r.target_kind = 'post' AND r.target_id IN (SELECT id FROM posts WHERE customer_id = a.id))
-				OR (r.target_kind = 'comment' AND r.target_id IN (SELECT id FROM post_comments WHERE customer_id = a.id)))),
+				OR (r.target_kind = 'comment' AND r.target_id IN (SELECT id FROM post_comments WHERE customer_id = a.id))
+				-- its messages in private chats (ops_chat.go, YY59)
+				OR (r.target_kind = 'deal' AND r.target_id IN (SELECT m.id FROM deal_messages m JOIN ops_chats o ON o.thread_id = m.thread_id
+					WHERE o.account_id = a.id AND m.sender = 'other')))),
 			(SELECT count(*) FROM customer_blocks b WHERE b.blocked_id = a.id AND b.created_at > a.since),
-			-- the people who saw what it wrote: post_seen keeps them a week, once a person a day
+			-- the people who saw what it wrote: post_seen keeps them a week, once a person a day;
+			-- and the people it wrote to first in private (YY56)
 			(SELECT count(DISTINCT s.who) FROM post_seen s JOIN posts p ON p.id = s.post_id
-				WHERE p.customer_id = a.id AND s.kind = 'view' AND s.day >= (a.since AT TIME ZONE '`+opsZone+`')::date),
+				WHERE p.customer_id = a.id AND s.kind = 'view' AND s.day >= (a.since AT TIME ZONE '`+opsZone+`')::date)
+			+ (SELECT count(*) FROM ops_chats o WHERE o.account_id = a.id AND o.first_by = 'ops' AND o.created_at > a.since),
 			(SELECT count(*) FROM posts WHERE customer_id = a.id AND created_at > now() - make_interval(days => $1) AND status <> 'deleted'),
 			(SELECT count(*) FROM post_comments WHERE customer_id = a.id AND created_at > now() - make_interval(days => $1))
 		FROM acc a ORDER BY a.id`, []any{opsWatchDays, accountID}, func(r pgx.Rows) error {
