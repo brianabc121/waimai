@@ -37,7 +37,15 @@ export interface TgBoost {
   daily: number; days: number; bid: number; suggested: number; starts_at: string; ends_at: string; status: 'on' | 'stopped' | 'ended'
   stopped_at?: string; stopped_by?: string; stop_note?: string; created_at: string
   today: number; spent: number; clicks: number; shows: number
+  // the asks its clicks brought (TG99) and spent ÷ them, the server's
+  asks?: number; per_ask?: number | null
 }
+// a person's month of 个人推广金 (§9.2): the book (before + every line = after) and the clicks, a row a day and 推一推
+export interface TgcBillBook {
+  before: number; paid: number; pay_revoked: number; charged: number; back: number; refunded: number; refund_revoked: number; after: number; journals: number
+}
+export interface TgcBillRow { day: string; boost_id: number; channel: string; title: string; shows: number; clicks: number; paid: number; taken: number; back: number; spent: number }
+export interface TgcBill { month: string; currency: string; timezone: string; open: boolean; book: TgcBillBook; rows: TgcBillRow[]; total: TgcBillRow }
 export interface BoostOffer {
   target: BoostTarget; floor: number; suggested: number; min_daily: number; days: number[]; available: number
   on?: TgBoost; count: number; most: number
@@ -65,6 +73,7 @@ export const changeBoost = (id: number, daily: number, bid: number) => put<{ boo
 export const stopBoost = (id: number) => post<{ boost: TgBoost }>(`${C}/boosts/${id}/stop`, undefined, { 'Idempotency-Key': newKey() })
 export const myClicks = (boost = 0, before = 0) =>
   get<{ clicks: TgcClick[]; more: boolean }>(`${C}/clicks?` + new URLSearchParams({ ...(boost ? { boost_id: String(boost) } : {}), ...(before ? { before: String(before) } : {}) }))
+export const myBill = (currency: string, month: string) => get<TgcBill>(`${C}/bill?` + new URLSearchParams({ currency, ...(month ? { month } : {}) }))
 export const appealClick = (id: number, note: string) => post<{ click: TgcClick }>(`${C}/clicks/${id}/appeal`, { note }, { 'Idempotency-Key': newKey() })
 
 // the page of 推一推 for a listing, from 我的闲置 / 我的房源 / 我的黄页 / 我的招聘
@@ -117,6 +126,22 @@ extend({
   'tb.st.on': ['推广中', 'On'], 'tb.st.stopped': ['已停', 'Stopped'], 'tb.st.ended': ['推完了', 'Ended'],
   'tb.on_line': ['推广中 · 还剩 {n} 天 · 今天 {v} / {d}', 'On · {n} days left · today {v} / {d}'],
   'tb.stats': ['曝光 {s} · 点击 {c} · 花了 {v}', '{s} views · {c} clicks · {v} spent'],
+  'tb.asks': ['带来的咨询 {n} · 每个咨询花了 {v}', '{n} asks brought · {v} an ask'],
+  'tb.asks_job': ['带来的投递 {n} · 每个投递花了 {v}', '{n} applications brought · {v} an application'],
+  'tb.asks_none': ['还没有带来咨询', 'No asks brought yet'],
+  'tb.t.bill': ['月账单', 'Monthly bill'],
+  'tb.bl.month': ['月份', 'Month'],
+  'tb.bl.before': ['月初', 'At the start'], 'tb.bl.after': ['月末', 'At the end'], 'tb.bl.after_now': ['现在', 'Now'],
+  'tb.bl.paid': ['充值到账', 'Top-ups confirmed'], 'tb.bl.pay_revoked': ['撤销的充值', 'Top-ups revoked'],
+  'tb.bl.charged': ['点击费（整点记账）', 'Click fees (booked on the hour)'], 'tb.bl.back': ['退回的点击', 'Clicks given back'],
+  'tb.bl.refunded': ['退回给你', 'Paid back to you'], 'tb.bl.refund_revoked': ['退回没成功、回到推广金', 'Payments back that bounced'],
+  'tb.bl.journals': ['这个月 {n} 笔记录', '{n} records this month'],
+  'tb.bl.row': ['点击 {c} · 收费 {p}', '{c} clicks · {p} charged'],
+  'tb.bl.taken_back': ['收了 {a} · 退回 {b}', 'taken {a} · back {b}'],
+  'tb.bl.total': ['合计', 'Total'], 'tb.bl.none': ['这个月没有点击。', 'No clicks this month.'],
+  'tb.bl.open': ['这个月还没结束，数字还会变。', 'The month is not over yet: the numbers may still change.'],
+  'tb.bl.how': ['上半是个人推广金的账：月初 + 充值 − 撤销的充值 − 点击费 + 退回的点击 − 退回给你 + 退回没成功的 = 月末。下半是每天的点击；收费点击在下一个小时整点记账，所以月底最后一小时的点击算在下个月的账上。日子按推一推所在地的时间（{z}）。',
+    'Above, the book of your credit: start + top-ups − revoked − click fees + clicks given back − paid back + bounced = end. Below, each day’s clicks; a charged click is booked on the next hour, so the month’s last hour of clicks is in next month’s book. Days are by the place of your promotion ({z}).'],
   'tb.per': ['每天最多 {d} × {n} 天 · 出价 {b}', 'Up to {d} a day × {n} days · bid {b}'],
   'tb.stopped_by': ['平台暂停：{s}', 'Paused by the platform: {s}'],
   'tb.ch.homes': ['房屋', 'Homes'], 'tb.ch.yp': ['黄页', 'Directory'], 'tb.ch.market': ['二手', 'Second-hand'], 'tb.ch.jobs': ['招聘', 'Jobs'],

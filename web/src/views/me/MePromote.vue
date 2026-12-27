@@ -8,19 +8,20 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { intlTag, money, t } from '../../i18n'
 import {
-  appealClick, askRefund, boostLine, boostTo, myBoosts, myClicks, myTgc, tbError, withdrawRefund, withdrawTopup,
-  type TgBoost, type TgcClick, type TgcPage, type TgcWallet,
+  appealClick, askRefund, boostLine, boostTo, myBill, myBoosts, myClicks, myTgc, tbError, withdrawRefund, withdrawTopup,
+  type TgBoost, type TgcBill, type TgcClick, type TgcPage, type TgcWallet,
 } from '../../tgBoost'
 import MeIntro from './MeIntro.vue'
 import MePage from './MePage.vue'
 import PromoteTopup from './PromoteTopup.vue'
 
-const TABS = ['boosts', 'lines', 'clicks', 'rules'] as const
+const TABS = ['boosts', 'lines', 'bill', 'clicks', 'rules'] as const
 type Tab = typeof TABS[number]
 const route = useRoute(), router = useRouter()
 const tab = ref<Tab>(TABS.includes(route.query.tab as Tab) ? route.query.tab as Tab : 'boosts')
 const page = ref<TgcPage | null>(null), boosts = ref<TgBoost[] | null>(null), clicks = ref<TgcClick[] | null>(null)
 const clicksMore = ref(false)
+const bill = ref<TgcBill | null>(null), month = ref('')
 const error = ref(''), note = ref(''), busy = ref(false), paying = ref(false)
 
 const cur = computed(() => page.value?.currency || 'PHP')
@@ -38,7 +39,18 @@ async function load() {
     await loadWallet()
     if (tab.value === 'boosts') boosts.value = (await myBoosts()).boosts
     if (tab.value === 'clicks') { const r = await myClicks(); clicks.value = r.clicks; clicksMore.value = r.more }
+    if (tab.value === 'bill') await loadBill()
   } catch (e) { error.value = tbError(e) }
+}
+async function loadBill() {
+  const b = await myBill(cur.value, month.value)
+  bill.value = b
+  month.value = b.month
+}
+// 带来的咨询 3 · 每个咨询花了 ₱6.68; of a job, 投递
+function asks(b: TgBoost): string {
+  if (!b.asks) return t('tb.asks_none')
+  return t(b.target_kind === 'job' ? 'tb.asks_job' : 'tb.asks', { n: b.asks, v: b.per_ask == null ? '—' : money(b.per_ask, b.currency) })
 }
 onMounted(load)
 watch(tab, v => { void router.replace({ query: v === 'boosts' ? {} : { tab: v } }); void load() })
@@ -69,6 +81,11 @@ const when = (iso: string) => new Date(iso).toLocaleString(intlTag(), { month: '
 // a word joiner keeps the sign on the amount's line
 const signed = (v: number, c: string) => (v > 0 ? '+' : v < 0 ? '−' : '') + '⁠' + money(Math.abs(v), c)
 const chName = (ch: string) => t('tb.ch.' + ch)
+// the lines of the month's book, in the order they add up: before + these = after
+const BOOK: { key: Exclude<keyof TgcBill['book'], 'before' | 'after' | 'journals'>; sign: 1 | -1 }[] = [
+  { key: 'paid', sign: 1 }, { key: 'pay_revoked', sign: -1 }, { key: 'charged', sign: -1 }, { key: 'back', sign: 1 },
+  { key: 'refunded', sign: -1 }, { key: 'refund_revoked', sign: 1 },
+]
 </script>
 
 <template>
@@ -110,6 +127,7 @@ const chName = (ch: string) => t('tb.ch.' + ch)
           <small v-if="b.status === 'on'" class="on">{{ boostLine(b) }}</small>
           <small v-else-if="b.stopped_by === 'platform' && b.stop_note" class="bad">{{ t('tb.stopped_by', { s: b.stop_note }) }}</small>
           <small class="muted" data-testid="tb-boost-stats">{{ t('tb.stats', { s: b.shows, c: b.clicks, v: money(b.spent, b.currency) }) }}</small>
+          <small class="muted" data-testid="tb-boost-asks">{{ asks(b) }}</small>
           <small class="muted">{{ t('tb.per', { d: money(b.daily, b.currency), n: b.days, b: money(b.bid, b.currency) }) }}</small>
         </router-link>
       </template>
@@ -132,6 +150,35 @@ const chName = (ch: string) => t('tb.ch.' + ch)
               <small>{{ when(x.created_at) }} · {{ t('tb.rf.st.' + x.status) }}<template v-if="x.decide_note"> · {{ x.decide_note }}</template></small></span>
           </div>
         </div>
+      </template>
+
+      <template v-else-if="tab === 'bill'">
+        <label class="month">{{ t('tb.bl.month') }} <input v-model="month" type="month" data-testid="tb-bill-month" @change="act(loadBill)" /></label>
+        <div v-if="!bill" class="muted">{{ t('loading') }}</div>
+        <template v-else>
+          <div v-if="bill.open" class="small muted">{{ t('tb.bl.open') }}</div>
+          <div class="card lines" data-testid="tb-bill-book">
+            <div class="ln"><span><b>{{ t('tb.bl.before') }}</b></span><span class="amt"><b data-testid="tb-bill-before">{{ money(bill.book.before, bill.currency) }}</b></span></div>
+            <div v-for="k in BOOK" v-show="bill.book[k.key]" :key="k.key" class="ln" :data-line="k.key">
+              <span><b>{{ t('tb.bl.' + k.key) }}</b></span><span class="amt"><b :class="{ plus: k.sign > 0 }">{{ signed(k.sign * bill.book[k.key], bill.currency) }}</b></span>
+            </div>
+            <div class="ln"><span><b>{{ bill.open ? t('tb.bl.after_now') : t('tb.bl.after') }}</b><small>{{ t('tb.bl.journals', { n: bill.book.journals }) }}</small></span>
+              <span class="amt"><b data-testid="tb-bill-after">{{ money(bill.book.after, bill.currency) }}</b></span></div>
+          </div>
+          <div class="card lines" data-testid="tb-bill-rows">
+            <div v-for="r in bill.rows" :key="r.day + ':' + r.boost_id" class="ln" data-testid="tb-bill-row">
+              <span><b>{{ r.title }}</b><small>{{ r.day.slice(5) }} · {{ chName(r.channel) }} · {{ t('tb.bl.row', { c: r.clicks, p: r.paid }) }}</small></span>
+              <span class="amt"><b>{{ money(r.spent, bill.currency) }}</b><small>{{ t('tb.bl.taken_back', { a: money(r.taken, bill.currency), b: money(r.back, bill.currency) }) }}</small></span>
+            </div>
+            <div v-if="!bill.rows.length" class="ln muted">{{ t('tb.bl.none') }}</div>
+            <div class="ln total" data-testid="tb-bill-total">
+              <span><b>{{ t('tb.bl.total') }}</b><small>{{ t('tb.bl.row', { c: bill.total.clicks, p: bill.total.paid }) }}</small></span>
+              <span class="amt"><b data-testid="tb-bill-spent">{{ money(bill.total.spent, bill.currency) }}</b>
+                <small>{{ t('tb.bl.taken_back', { a: money(bill.total.taken, bill.currency), b: money(bill.total.back, bill.currency) }) }}</small></span>
+            </div>
+          </div>
+          <p class="small muted fine">{{ t('tb.bl.how', { z: bill.timezone }) }}</p>
+        </template>
       </template>
 
       <template v-else-if="tab === 'clicks'">
@@ -186,6 +233,9 @@ small.ok { color: #23784b; }
 .amt { display: grid; justify-items: end; gap: 2px; flex: none; }
 .amt b { font-variant-numeric: tabular-nums; }
 .amt b.plus { color: #23784b; }
+.month { display: flex; gap: 8px; align-items: center; font-size: 13.5px; color: var(--muted); white-space: nowrap; }
+.month input { height: 34px; flex: 1; min-width: 0; max-width: 220px; }
+.ln.total b { font-weight: 700; }
 .rules { margin: 0; padding: 12px 14px 12px 30px; display: grid; gap: 8px; font-size: 13.5px; line-height: 1.6; }
 .fine { margin: 4px 2px 0; background: #fff8e8; border-radius: 8px; padding: 8px 10px; color: #8a6116; }
 </style>

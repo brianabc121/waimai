@@ -13,6 +13,7 @@ import { extend, money, t } from '../../i18n'
 import { stableKey } from '../../retry'
 import { type TgAppeal, type TgAppealList, type TgBlock, type TgClick, type TgOverviewDay, type TgReport, type TgReportList } from '../../tg'
 import { clock, dayOf } from '../staff/time'
+import { tgChannelName, tgChannelPlace } from '../../tgChannel'
 
 // The back office is Chinese and English only.
 extend({
@@ -47,6 +48,12 @@ extend({
   'ad.tgc.rp.note': ['做了什么（必填）', 'What was done (needed)'], 'ad.tgc.rp.mark': ['记下', 'Record'], 'ad.tgc.rp.pause': ['暂停计划并记下', 'Pause the campaign and record'],
   'ad.tgc.rp.handle': ['处理', 'Handle'], 'ad.tgc.rp.answered': ['{b} · {d}：{s}', '{b} · {d}: {s}'],
   'ad.tgc.rp.none': ['没有这样的举报。', 'No such reports.'],
+  'ad.tgc.at_ch': ['{p} · 第 {n} 位', '{p} · {n}'],
+  'ad.tgc.ch.title': ['按频道（今天）', 'By channel (today)'],
+  'ad.tgc.ch.c.channel': ['频道', 'Channel'], 'ad.tgc.ch.c.person': ['其中个人推一推', 'Of it, people’s 推一推'],
+  'ad.tgc.ch.c.boosts': ['在推的推一推', '推一推 on'], 'ad.tgc.ch.person': ['{n} 次 · {v}', '{n} · {v}'],
+  'ad.tgc.ch.none': ['今天还没有频道的数据。', 'No channel numbers today yet.'],
+  'ad.tgc.gone': ['（已删除）', '(deleted)'],
   'ad.tgc.at': ['附近的店 · 第 {n} 位', 'Nearby · {n}'], 'ad.tgc.at_search': ['搜“{w}” · 第 {n} 位', 'Search “{w}” · {n}'], 'ad.tgc.at_services': ['到店服务 · 第 {n} 位', 'Services · {n}'],
   'ad.tgc.k.nearby': ['附近的店', 'Stores nearby'], 'ad.tgc.k.search': ['搜“{w}”', 'Search “{w}”'], 'ad.tgc.k.services': ['到店服务', 'In-store services'],
   'ad.tgc.bk.hint': ['禁投整个商户：计划照店主设的留着、不进竞价，之前展示的卡再点也不收钱，推广金不动；商家看得到原因和到哪天，看不到是谁。到期自动恢复，也可以提前解除（写原因）。',
@@ -80,9 +87,16 @@ function said(e: unknown): string {
   return (e as Error).message
 }
 const has = (code?: string) => !!code && ['TG_DECIDED', 'TG_DONE', 'TG_BLOCKED', 'TG_LIFTED', 'TG_NOT_PAID'].includes(code)
-const at = (c: Pick<TgClick, 'kind' | 'term' | 'slot'>) => c.kind === 'search' ? t('ad.tgc.at_search', { w: c.term, n: c.slot })
+// a channel's place of the plaza: 房屋 · 租房 (· 搜“两房”)
+const chPlace = (kind: string, term: string) => tgChannelPlace(kind) + (term ? ' · ' + t('ad.tgc.k.search', { w: term }) : '')
+const MALL = ['nearby', 'search', 'services']
+const at = (c: Pick<TgClick, 'kind' | 'term' | 'slot'>) => !MALL.includes(c.kind) ? t('ad.tgc.at_ch', { p: chPlace(c.kind, c.term), n: c.slot })
+  : c.kind === 'search' ? t('ad.tgc.at_search', { w: c.term, n: c.slot })
   : c.kind === 'services' ? t('ad.tgc.at_services', { n: c.slot }) : t('ad.tgc.at', { n: c.slot })
-const kind = (r: TgReport) => r.kind === 'search' ? t('ad.tgc.k.search', { w: r.term }) : t('ad.tgc.k.' + r.kind)
+const kind = (r: TgReport) => !MALL.includes(r.kind) ? chPlace(r.kind, r.term)
+  : r.kind === 'search' ? t('ad.tgc.k.search', { w: r.term }) : t('ad.tgc.k.' + r.kind)
+// the listing an ad was of: its number and title
+const item = (x: { ref?: string; item?: string }) => `${x.ref ?? ''} ${x.item || t('ad.tgc.gone')}`
 
 // ---- today ----
 const day = ref<TgOverviewDay | null>(null)
@@ -239,6 +253,23 @@ const countries = computed(() => day.value?.countries ?? [])
           </tbody>
         </table>
       </div>
+      <h3 class="sub">{{ t('ad.tgc.ch.title') }}</h3>
+      <div class="card" style="padding:0;overflow:auto">
+        <table class="data" data-testid="atgc-channels">
+          <thead><tr><th>{{ t('ad.tgc.ch.c.channel') }}</th><th>{{ t('ad.tgc.c.cur') }}</th><th class="r">{{ t('ad.tgc.c.clicks') }}</th>
+            <th class="r">{{ t('ad.tgc.c.paid') }}</th><th class="r">{{ t('ad.tgc.c.spent') }}</th><th class="r">{{ t('ad.tgc.ch.c.person') }}</th>
+            <th class="r">{{ t('ad.tgc.c.plans') }}</th><th class="r">{{ t('ad.tgc.ch.c.boosts') }}</th><th class="r">{{ t('ad.tgc.c.free') }}</th></tr></thead>
+          <tbody>
+            <tr v-for="c in day.channels ?? []" :key="c.channel + c.currency" data-testid="atgc-channel" :data-channel="c.channel">
+              <td><b>{{ tgChannelName(c.channel) }}</b></td><td>{{ c.currency }}</td>
+              <td class="r">{{ c.clicks }}</td><td class="r">{{ c.paid }}</td><td class="r">{{ money(c.spent, c.currency) }}</td>
+              <td class="r">{{ c.person_clicks ? t('ad.tgc.ch.person', { n: c.person_clicks, v: money(c.person_spent, c.currency) }) : '—' }}</td>
+              <td class="r">{{ c.plans }}</td><td class="r">{{ c.boosts }}</td><td class="r">{{ permille(c.free) }}</td>
+            </tr>
+            <tr v-if="!(day.channels ?? []).length"><td colspan="9" class="muted">{{ t('ad.tgc.ch.none') }}</td></tr>
+          </tbody>
+        </table>
+      </div>
     </template>
 
     <template v-else-if="part === 'appeals'">
@@ -260,7 +291,8 @@ const countries = computed(() => day.value?.countries ?? [])
               <tr data-testid="atgc-appeal" :data-appeal="a.id">
                 <td class="nowrap">{{ when(a.at) }}<div class="small muted">{{ t('ad.tgc.ap.by', { b: a.asked_by || '—' }) }}</div></td>
                 <td><b>{{ a.click.merchant_name }}</b><div class="small muted">{{ a.click.brand_name }}</div></td>
-                <td class="nowrap">{{ t('ad.tgc.ap.click', { p: money(a.click.price, a.click.currency), d: when(a.click.at) }) }}<div class="small muted">{{ at(a.click) }}</div></td>
+                <td class="nowrap">{{ t('ad.tgc.ap.click', { p: money(a.click.price, a.click.currency), d: when(a.click.at) }) }}<div class="small muted">{{ at(a.click) }}</div>
+                  <div v-if="a.click.target_kind" class="small muted wrap-item" data-testid="atgc-ap-item">{{ item(a.click) }}</div></td>
                 <td>{{ a.note }}<div v-if="a.status !== 'asked'" class="small muted">{{ t('ad.tgc.ap.answered', { s: a.answer || '—', b: a.decided_by || '—', d: a.decided_at ? when(a.decided_at) : '' }) }}</div></td>
                 <td class="small">{{ a.click.viewer ? t('ad.tgc.ap.others', { n: a.others, h: a.others_here }) : t('ad.tgc.ap.anon') }}
                   <div v-if="a.click.viewer"><a href="#" @click.prevent="theirClicks(a.click)">{{ t('ad.tgc.ap.see') }}</a></div></td>
@@ -297,7 +329,8 @@ const countries = computed(() => day.value?.countries ?? [])
               <tr data-testid="atgc-report" :data-report="r.id">
                 <td class="nowrap">{{ when(r.at) }}</td>
                 <td><b>{{ r.merchant_name }}</b><div class="small muted">{{ r.branch_name }} · {{ r.brand_name }}</div></td>
-                <td class="nowrap">{{ kind(r) }}<div v-if="r.paused" class="small bad">{{ t('ad.tgc.rp.paused') }}</div></td>
+                <td class="nowrap">{{ kind(r) }}<div v-if="r.target_kind" class="small muted wrap-item" data-testid="atgc-rp-item">{{ item(r) }}</div>
+                  <div v-if="r.paused" class="small bad">{{ t('ad.tgc.rp.paused') }}</div></td>
                 <td>{{ t('ad.tgc.rp.r.' + r.reason) }}<div v-if="r.detail" class="small muted">{{ r.detail }}</div>
                   <div v-if="r.done_at" class="small muted">{{ t('ad.tgc.rp.answered', { b: r.done_by || '—', d: when(r.done_at), s: r.answer }) }}</div></td>
                 <td class="r">{{ r.reports }}</td>
@@ -358,6 +391,8 @@ const countries = computed(() => day.value?.countries ?? [])
 
 <style scoped>
 .r { text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.wrap-item { white-space: normal; max-width: 260px; }
+.sub { margin: 8px 0 0; font-size: 15px; }
 .nowrap { white-space: nowrap; }
 .field { display: grid; gap: 4px; font-size: 13px; color: var(--muted); margin: 0; }
 .grow { flex: 1; min-width: 200px; }

@@ -11,8 +11,10 @@
 // its page; opens it, charged the floor (nobody next). On 我的推广 the owner
 // sees the click and the plan on, and appeals the click; the platform finds
 // the plan under 推一推 and the click under 点击, accepts the appeal, and the
-// ₱0.50 is back. At the end the plan stops and the platform's switches are
-// as they were.
+// ₱0.50 is back. Its 月账单 (第三批下) began at nothing, has the top-up and
+// ₱100.00 now, and today's row of the pram: the click taken and given back,
+// nothing spent; the platform reads the same bill. At the end the plan stops
+// and the platform's switches are as they were.
 // Usage: BASE_URL=http://localhost:8080 DATABASE_URL=... node e2e/tg_boost.cjs   (needs seed data)
 const { chromium } = require('playwright')
 const { execFileSync } = require('node:child_process')
@@ -332,6 +334,24 @@ try {
   expect((await text(seller, tid('tb-click'))).includes('核实了'), true, 'the answer, on the click')
   expect(/^₱100(\.00)?$/.test(await text(seller, tid('tb-available'))), true, 'the ₱0.50 is back')
   step('the click is appealed; the platform finds the plan and the click, accepts it and the ₱0.50 is back')
+
+  // ---- 月账单 (第三批下): the book adds up, the click taken and given back ----
+  await seller.click(`${tid('tb-tabs')} [data-tab=bill]`)
+  await seller.waitForSelector(tid('tb-bill-book'))
+  expect(/^₱0(\.00)?$/.test(await text(seller, tid('tb-bill-before'))), true, 'the month began with nothing')
+  expect(/\+\u2060?₱100(\.00)?$/.test(await text(seller, `${tid('tb-bill-book')} [data-line=paid]`)), true, 'the top-up in the book')
+  expect(/^₱100(\.00)?$/.test(await text(seller, tid('tb-bill-after'))), true, 'and ₱100.00 now')
+  await seller.waitForSelector(tid('tb-bill-row'))
+  expect(await seller.locator(tid('tb-bill-row')).count(), 1, 'a row: today, the pram')
+  expect((await text(seller, tid('tb-bill-row'))).includes(title), true, 'the row is the pram\'s')
+  expect(/点击 1 · 收费 1 ₱0(\.00)? 收了 ₱0\.50 · 退回 ₱0\.50$/.test(await text(seller, tid('tb-bill-row'))), true, 'one click charged ₱0.50, given back: nothing spent')
+  expect(/^₱0(\.00)?$/.test(await text(seller, tid('tb-bill-spent'))), true, 'nothing spent this month')
+  await shot(seller, 'tg-boost-08-bill')
+  await admin.click(`${wrow} ${tid('atgc-bill-open')}`)
+  await admin.waitForSelector(tid('atgc-bill-row'))
+  expect((await text(admin, tid('atgc-bill-book'))).includes('充值 +₱100'), true, 'the platform reads the same book')
+  expect(/^₱0(\.00)?$/.test(await text(admin, tid('atgc-bill-spent'))), true, 'and nothing spent')
+  step('月账单: began at ₱0.00, the ₱100.00 top-up, ₱100.00 now; the click taken and given back, nothing spent; the platform reads the same')
 
   // ---- it stops ----
   await seller.goto(BASE + `/me/promote/boost?kind=market&ref=${id}`)

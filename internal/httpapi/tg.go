@@ -552,14 +552,14 @@ func (s *Server) appealTgClick(c *gin.Context) {
 	reply(c, gin.H{"click": out}, err)
 }
 
-// tgData is a store's numbers of its ads (?from=&to=&brand=&by=day|place),
+// tgData is a store's numbers of its ads (?from=&to=&brand=&channel=&by=day|place|channel|item),
 // or the same as a file (&format=xlsx).
 func (s *Server) tgData(c *gin.Context) {
 	bid, ok := branchScope(c, pBills)
 	if !ok {
 		return
 	}
-	out, err := s.App.MerchantTgData(c, bid, queryInt(c, "brand"), c.Query("from"), c.Query("to"), c.Query("by"))
+	out, err := s.App.MerchantTgData(c, bid, queryInt(c, "brand"), c.Query("from"), c.Query("to"), c.Query("by"), c.Query("channel"))
 	if err != nil || c.Query("format") != "xlsx" {
 		reply(c, out, err)
 		return

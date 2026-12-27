@@ -13,7 +13,9 @@
 // 已经租出了 ("还在租" for the lister, with a code), and for the lister the
 // wants nearby the home fits (FY44).
 // 第二批③ (§23.7): 分享 (link, QR, poster, its card) and 发到动态 once (FY18, FY29).
-import { computed, onMounted, ref, watch } from 'vue'
+// 第三批① (§23.8): its building's page, what the same kind asks there (FY77),
+// how far it is from the places the reader often goes (FY78).
+import { computed, defineAsyncComponent, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { customer, loadCustomer, loginRoute } from '../../customer'
 import { prettyPhone, telHref, waHref } from '../../dial'
@@ -34,6 +36,8 @@ import HouseViewingSheet from './HouseViewingSheet.vue'
 import HomeShare from './HomeShare.vue'
 import VideoPlayer from '../../video/VideoPlayer.vue'
 import PlazaPage from '../plaza/PlazaPage.vue'
+import { fromText, rangeText } from '../../homesMap'
+const HousePlaces = defineAsyncComponent(() => import('./HousePlaces.vue'))
 
 const props = defineProps<{ code: string }>()
 const route = useRoute(), router = useRouter()
@@ -76,6 +80,11 @@ const yn = (b?: boolean) => b == null ? '' : t(b ? 'fy.yn.yes' : 'fy.yn.no')
 const pic = computed(() => face.value ? avatarOf(face.value) : '')
 const cur = computed(() => h.value?.currency ?? '')
 const m$ = (n: number) => houseMoney(n, cur.value)
+const showPlaces = ref(false)
+async function openPlaces() {
+  if (!customer.verified && !(await loadCustomer())) { void router.push(loginRoute(route.fullPath)); return }
+  showPlaces.value = true
+}
 const months = (n?: number) => n == null ? '' : t('fy.months', { n })
 // what to know before signing (FY12, FY16): [label, value or '' for 没写, test id]
 const needs = computed<[string, string, string][]>(() => {
@@ -323,6 +332,10 @@ const canRenew = computed(() => {
               <small>{{ t('fy.upfront_note') }}</small>
             </div>
             <p v-if="h.sale_note" class="sale-note" data-testid="home-sale-note">{{ h.sale_note }}</p>
+            <div v-if="h.same" class="same" data-testid="home-same">
+              <span>{{ t(monthly(h) ? 'fy.same.rent' : 'fy.same.sale', { n: h.same.n, range: rangeText(h.same.min, h.same.max, h.currency), median: m$(h.same.median) }) }}</span>
+              <small>{{ t('fy.b.ask_note') }}<template v-if="h.building_code"> · <router-link :to="`/homes/b/${h.building_code}`" class="lnk">{{ t('fy.b.see') }} ›</router-link></template></small>
+            </div>
           </section>
 
           <section class="card" data-testid="home-needs">
@@ -364,6 +377,12 @@ const canRenew = computed(() => {
             <h3>{{ t('fy.where_h') }}</h3>
             <p>{{ where }}<template v-if="h.distance_km != null"> · {{ houseWhere({ distance_km: h.distance_km }) }}</template></p>
             <p class="small muted">{{ h.point.circle_m ? t('fy.where_circle') : t('fy.where_building') }}</p>
+            <p v-if="h.building_code"><router-link :to="`/homes/b/${h.building_code}`" class="lnk" data-testid="home-building">🏢 {{ t('fy.b.see') }}：{{ h.building }} ›</router-link></p>
+            <p v-if="h.places?.length" class="places" data-testid="home-places">
+              <span v-for="p in h.places" :key="p.slot" :data-slot="p.slot">{{ fromText(p) }}</span>
+              <small class="muted">{{ t('fy.pl.straight') }} · <button type="button" class="lnk" @click="openPlaces">{{ t('fy.pl.change') }}</button></small>
+            </p>
+            <p v-else-if="!ended"><button type="button" class="lnk" data-testid="home-places-set" @click="openPlaces">📍 {{ t('fy.pl.set_long') }}</button></p>
           </section>
 
           <section v-if="h.prices.length > 1" class="card">
@@ -466,6 +485,7 @@ const canRenew = computed(() => {
         <div class="sheet-foot"><button class="btn primary block" :disabled="!keepOtp.trim()" data-testid="home-keep-ok">{{ t('fy.g.ok') }}</button></div>
       </form>
     </div>
+    <HousePlaces v-if="showPlaces" @close="showPlaces = false" @saved="void load()" />
     <div v-if="note" class="hp-note" role="status" data-testid="home-note">{{ note }}</div>
   </PlazaPage>
 </template>
@@ -474,6 +494,7 @@ const canRenew = computed(() => {
 .hp { display: grid; gap: 12px; }
 .hp-ended { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: #f3ebe0; color: #6b5444; font-weight: 600; }
 .lnk { color: var(--red); font-weight: 400; }
+button.lnk { border: 0; background: none; padding: 0; font: inherit; cursor: pointer; min-height: 0; color: var(--red); }
 .hp-mine { display: grid; gap: 6px; border: 1.5px dashed #e3c9a3; }
 .hp-mine .feed-b { width: fit-content; }
 .hp-mine .feed-row { display: flex; gap: 8px; align-items: center; }
@@ -510,6 +531,10 @@ const canRenew = computed(() => {
 .up b { width: 100%; font-size: 15px; }
 .up small { width: 100%; color: #a07a4a; font-size: 12px; }
 .sale-note { margin: 10px 0 0; font-size: 13px; color: #6b5444; background: #f3ebe0; border-radius: 8px; padding: 6px 10px; }
+.same { margin: 10px 0 0; display: grid; gap: 2px; font-size: 13.5px; background: #f6f0e6; border-radius: 8px; padding: 8px 10px; }
+.same small { font-size: 12px; color: var(--muted); }
+.places { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
+.places span { font-weight: 600; }
 .needs { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 14px; margin: 0; font-size: 14px; }
 .needs dt { color: var(--muted); }
 .needs dd { margin: 0; }

@@ -164,4 +164,30 @@ async function checkSheet(page, orders) {
   await sheet.waitFor({ state: 'detached' })
 }
 
-module.exports = { customerLogin, addAddress, pinAddress, openExtra, pickZone, openAddressMap, toPlaza, deskOrderId, checkTicket, customerOrderNo, checkSheet }
+// The pages people browse allow about 120 reads a minute from one address
+// (internal/httpapi, mallLimit), and in CI every script of a group reads from
+// the same one, one after another: the scripts before can use the minute up,
+// and a list or a map turned away with 429 stays as it was. A read of the
+// homes or the mall turned away waits a little and goes again, as a person
+// would try again; nothing else is touched (sign-ins: patient-login.cjs).
+const READS = u => /^\/api\/v1\/(homes|mall)\//.test(u.pathname)
+
+async function patientReads(ctx) {
+  await ctx.route(READS, async route => {
+    // a read still on its way when the page or the browser closes is dropped;
+    // one the server never answered fails as it would have
+    try {
+      if (route.request().method() !== 'GET') return await route.fallback()
+      for (let i = 0; ; i++) {
+        const res = await route.fetch()
+        if (res.status() !== 429 || i >= 20) return await route.fulfill({ response: res })
+        await new Promise(r => setTimeout(r, 3000))
+      }
+    } catch {
+      await route.abort().catch(() => null)
+    }
+  })
+  return ctx
+}
+
+module.exports = { customerLogin, addAddress, pinAddress, openExtra, pickZone, openAddressMap, toPlaza, deskOrderId, checkTicket, customerOrderNo, checkSheet, patientReads }

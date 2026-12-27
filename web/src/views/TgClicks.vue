@@ -13,10 +13,18 @@ import { money, t } from '../i18n'
 import { latest } from '../retry'
 import { type TgBrandPlan, type TgClick, type TgClickList, type TgPlansPage, hundredths, tgError, tgScore, tgSum } from '../tg'
 import { clock, dayOf } from './staff/time'
+import { tgChannelPlace } from '../tgChannel'
 import { useTgWhere } from '../tgWhere'
 
-const where = useTgWhere()
-const base = where.base
+const tgWhere = useTgWhere()
+const base = tgWhere.base
+// where the card was: the mall's places, or a channel's of the plaza (房屋 · 租房 · 第 2 位, with the listing below)
+function where(c: TgClick): string {
+  if (c.kind === 'search') return t('tg.cl.at_search', { w: c.term, n: c.slot })
+  if (c.kind === 'services') return t('tg.cl.at_services', { n: c.slot })
+  if (c.kind === 'nearby') return t('tg.cl.at', { n: c.slot })
+  return t('tg.cl.at_ch', { p: tgChannelPlace(c.kind) + (c.term ? ' · ' + t('tg.d.search', { w: c.term }) : ''), n: c.slot })
+}
 const brands = ref<TgBrandPlan[]>([])
 const tz = ref('Asia/Manila')
 const brand = ref(0), day = ref(''), show = ref<'all' | 'paid' | 'free'>('all')
@@ -105,8 +113,8 @@ function how(c: TgClick): string {
             <tr data-testid="tg-cl-row" :data-reason="c.reason || undefined" :data-charged="c.charged && !c.backed_at ? '1' : undefined"
               :data-appeal="c.appeal?.status" :class="{ free: !c.charged || c.backed_at }">
               <td class="nowrap">{{ when(c.at) }}<div v-if="!brand && brands.length > 1" class="small muted">{{ c.brand_name }}</div>
-                <div v-if="where.hq" class="small muted" data-testid="tg-cl-store">{{ c.store }}</div></td>
-              <td class="nowrap">{{ c.kind === 'search' ? t('tg.cl.at_search', { w: c.term, n: c.slot }) : c.kind === 'services' ? t('tg.cl.at_services', { n: c.slot }) : t('tg.cl.at', { n: c.slot }) }}</td>
+                <div v-if="tgWhere.hq" class="small muted" data-testid="tg-cl-store">{{ c.store }}</div></td>
+              <td class="nowrap">{{ where(c) }}<div v-if="c.target_kind" class="small muted item" data-testid="tg-cl-item">{{ c.ref }} {{ c.item || t('tg.d.gone') }}</div></td>
               <td class="r">{{ m(c.bid, c) }}</td>
               <td class="nowrap mono">{{ hundredths(c.quality) }} = {{ hundredths(c.e) }} × {{ hundredths(c.c) }} × {{ hundredths(c.r) }}</td>
               <td class="r">{{ c.next_score ? tgScore(c.next_score) : t('tg.cl.nobody') }}</td>
@@ -140,6 +148,7 @@ function how(c: TgClick): string {
 </template>
 
 <style scoped>
+.item { white-space: normal; max-width: 240px; }
 .filters { gap: 8px; flex-wrap: wrap; align-items: center; }
 .filters select, .filters input { height: 34px; }
 .filters select { width: auto; min-width: 160px; }

@@ -14,6 +14,7 @@
 // Times and votes are moved in the database, so it needs DATABASE_URL and psql.
 // Usage: BASE_URL=http://localhost:8080 DATABASE_URL=... node e2e/homes-more.cjs   (needs seed data and OTP_DEV_ECHO=true)
 const { chromium } = require('playwright')
+const { patientReads } = require('./lib.cjs')
 const { mkdirSync } = require('node:fs')
 const { execFileSync } = require('node:child_process')
 
@@ -29,6 +30,7 @@ const errors = []
 const MAKATI = { latitude: 14.5547, longitude: 121.0244 }
 async function open(viewport = { width: 390, height: 844 }) {
   const ctx = await browser.newContext({ viewport, locale: 'zh-CN', timezoneId: 'Asia/Manila', deviceScaleFactor: 2, geolocation: MAKATI, permissions: ['geolocation'] })
+  await patientReads(ctx)
   const page = await ctx.newPage()
   page.on('pageerror', e => errors.push(`pageerror: ${e.message}`))
   page.on('console', m => { if (m.type() === 'error' && !/favicon|Failed to load resource/.test(m.text())) errors.push(`console: ${m.text()}`) })
