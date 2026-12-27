@@ -16,6 +16,7 @@ import { exactMinor } from '../../amountText'
 import { extend, has, money, t } from '../../i18n'
 import { stableKey } from '../../retry'
 import { tgSigned } from '../../tg'
+import type { TgcBill } from '../../tgBoost'
 import { type TgcBoard, type TgcLimits, type TgcLineRow, type TgcRefundPage, type TgcRefundRow, type TgcTopupPage, type TgcTopupRow, type TgcWalletRow, tgcQuery } from '../../tgcAdmin'
 import { clock, dayOf } from '../staff/time'
 import { loadTgWaiting, monitor } from './monitor'
@@ -74,6 +75,14 @@ extend({
   'ad.tgc.lm.c.cap': ['最多存', 'Most held'], 'ad.tgc.lm.c.daily': ['推一推每天最少', 'Least a day'],
   'ad.tgc.lm.add': ['加一种币种', 'Add a currency'], 'ad.tgc.lm.save': ['保存', 'Save'],
   'ad.tgc.lm.e': ['要：一次最少 > 0、一次最多 ≥ 一次最少、最多存 ≥ 一次最多、每天最少 > 0 且不超过最多存', 'Needed: least > 0, most ≥ least, held ≥ most, a day > 0 and no more than held'],
+  'ad.tgc.bill': ['月账单', 'Monthly bill'], 'ad.tgc.b.month': ['月份', 'Month'],
+  'ad.tgc.b.book': ['月初 {a} · 充值 +{p} · 撤销充值 −{r} · 点击费 −{c} · 退回点击 +{b} · 退回给他 −{f} · 退回没成功 +{x} · {now} {z}（{n} 笔）',
+    'Start {a} · top-ups +{p} · revoked −{r} · click fees −{c} · clicks back +{b} · paid back −{f} · bounced +{x} · {now} {z} ({n} records)'],
+  'ad.tgc.b.end': ['月末', 'end'], 'ad.tgc.b.now': ['现在', 'now'],
+  'ad.tgc.b.c.day': ['日期', 'Day'], 'ad.tgc.b.c.what': ['推一推', 'Promotion'], 'ad.tgc.b.c.shows': ['曝光', 'Views'], 'ad.tgc.b.c.clicks': ['点击 / 收费', 'Clicks / charged'],
+  'ad.tgc.b.c.taken': ['收的', 'Taken'], 'ad.tgc.b.c.back': ['退回', 'Back'], 'ad.tgc.b.c.spent': ['实际花的', 'Spent'],
+  'ad.tgc.b.total': ['合计', 'Total'], 'ad.tgc.b.none': ['这个月没有点击', 'No clicks this month'],
+  'ad.tgc.b.how': ['账按记账时间分月；点击按推一推所在地（{z}）的日子，最后一小时的点击在下个月整点记账。', 'The book is by when a line was booked; the clicks by the day where the 推一推 is ({z}); the last hour’s clicks are booked on the hour, in the next month.'],
   'ad.tgc.done': ['已记下', 'Recorded'], 'ad.tgc.more': ['加载更多', 'More'],
   'ad.tgc.e.amount': ['金额要大于 0，最多两位小数', 'Enter an amount above 0 with at most two decimals'],
   'ad.tgc.e.note': ['写一下原因（至少 2 个字）', 'Say why (2 characters or more)'],
@@ -110,6 +119,16 @@ async function loadWallets() {
   try {
     board.value = await get<TgcBoard>(tgcQuery('/admin/tgc/wallets', { q: q.value.trim() }))
     if (open.value) await showLines(open.value.w, true)
+  } catch (e) { error.value = (e as Error).message }
+}
+// a person's month: the book and the clicks, the same the person sees (MePromote)
+const billOf = ref<{ w: TgcWalletRow; month: string; bill: TgcBill | null } | null>(null)
+async function showBill(w: TgcWalletRow, month = '') {
+  if (!month && billOf.value?.w.customer_id === w.customer_id && billOf.value.w.currency === w.currency) { billOf.value = null; return }
+  billOf.value = { w, month, bill: billOf.value?.w === w ? billOf.value.bill : null }
+  try {
+    const b = await get<TgcBill>(tgcQuery('/admin/tgc/bill', { customer_id: w.customer_id, currency: w.currency, month }))
+    billOf.value = { w, month: b.month, bill: b }
   } catch (e) { error.value = (e as Error).message }
 }
 async function showLines(w: TgcWalletRow, again = false) {
@@ -289,7 +308,8 @@ const tagOf = (s: string) => ({ ok: s === 'confirmed' || s === 'paid', warn: s =
                 <td class="r"><b data-testid="atgc-available">{{ money(w.available, w.currency) }}</b></td>
                 <td class="r">{{ money(w.pending, w.currency) }}</td><td class="r">{{ money(w.paid_in, w.currency) }}</td>
                 <td class="r">{{ money(w.spent, w.currency) }}</td><td class="r">{{ money(w.paid_back, w.currency) }}</td>
-                <td class="r nowrap"><button class="btn small" data-testid="atgc-lines-open" @click="showLines(w)">{{ t('ad.tgc.lines') }}</button></td>
+                <td class="r nowrap"><button class="btn small" data-testid="atgc-lines-open" @click="showLines(w)">{{ t('ad.tgc.lines') }}</button>
+                  <button class="btn small" data-testid="atgc-bill-open" @click="showBill(w)">{{ t('ad.tgc.bill') }}</button></td>
               </tr>
               <tr v-if="open && open.w.customer_id === w.customer_id && open.w.currency === w.currency"><td colspan="7">
                 <table class="data inner" data-testid="atgc-lines">
@@ -302,6 +322,32 @@ const tagOf = (s: string) => ({ ok: s === 'confirmed' || s === 'paid', warn: s =
                     <tr v-if="!open.lines.length"><td colspan="5" class="muted">{{ t('ad.tgc.l.none') }}</td></tr>
                   </tbody>
                 </table></td></tr>
+              <tr v-if="billOf && billOf.w.customer_id === w.customer_id && billOf.w.currency === w.currency"><td colspan="7" data-testid="atgc-bill">
+                <label class="field" style="display:inline-grid">{{ t('ad.tgc.b.month') }}
+                  <input :value="billOf.month" type="month" data-testid="atgc-bill-month" @change="showBill(w, ($event.target as HTMLInputElement).value)" /></label>
+                <template v-if="billOf.bill">
+                  <p class="small" style="margin:8px 0" data-testid="atgc-bill-book">{{ t('ad.tgc.b.book', {
+                    a: money(billOf.bill.book.before, w.currency), p: money(billOf.bill.book.paid, w.currency), r: money(billOf.bill.book.pay_revoked, w.currency),
+                    c: money(billOf.bill.book.charged, w.currency), b: money(billOf.bill.book.back, w.currency), f: money(billOf.bill.book.refunded, w.currency),
+                    x: money(billOf.bill.book.refund_revoked, w.currency), now: t(billOf.bill.open ? 'ad.tgc.b.now' : 'ad.tgc.b.end'),
+                    z: money(billOf.bill.book.after, w.currency), n: billOf.bill.book.journals }) }}</p>
+                  <table class="data inner">
+                    <thead><tr><th>{{ t('ad.tgc.b.c.day') }}</th><th>{{ t('ad.tgc.b.c.what') }}</th><th class="r">{{ t('ad.tgc.b.c.shows') }}</th><th class="r">{{ t('ad.tgc.b.c.clicks') }}</th>
+                      <th class="r">{{ t('ad.tgc.b.c.taken') }}</th><th class="r">{{ t('ad.tgc.b.c.back') }}</th><th class="r">{{ t('ad.tgc.b.c.spent') }}</th></tr></thead>
+                    <tbody>
+                      <tr v-for="r in billOf.bill.rows" :key="r.day + ':' + r.boost_id" data-testid="atgc-bill-row">
+                        <td class="nowrap">{{ r.day }}</td><td>#{{ r.boost_id }} {{ r.title }}</td><td class="r">{{ r.shows }}</td><td class="r">{{ r.clicks }} / {{ r.paid }}</td>
+                        <td class="r">{{ money(r.taken, w.currency) }}</td><td class="r">{{ money(r.back, w.currency) }}</td><td class="r">{{ money(r.spent, w.currency) }}</td>
+                      </tr>
+                      <tr v-if="!billOf.bill.rows.length"><td colspan="7" class="muted">{{ t('ad.tgc.b.none') }}</td></tr>
+                      <tr><td colspan="2"><b>{{ t('ad.tgc.b.total') }}</b></td><td class="r">{{ billOf.bill.total.shows }}</td><td class="r">{{ billOf.bill.total.clicks }} / {{ billOf.bill.total.paid }}</td>
+                        <td class="r">{{ money(billOf.bill.total.taken, w.currency) }}</td><td class="r">{{ money(billOf.bill.total.back, w.currency) }}</td>
+                        <td class="r"><b data-testid="atgc-bill-spent">{{ money(billOf.bill.total.spent, w.currency) }}</b></td></tr>
+                    </tbody>
+                  </table>
+                  <p class="small muted" style="margin:6px 0 0">{{ t('ad.tgc.b.how', { z: billOf.bill.timezone }) }}</p>
+                </template>
+              </td></tr>
             </template>
             <tr v-if="board && !board.wallets.length"><td colspan="7" class="muted">{{ t('ad.tgc.none') }}</td></tr>
           </tbody>

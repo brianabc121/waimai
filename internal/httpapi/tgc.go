@@ -22,6 +22,9 @@ func (s *Server) tgcRoutes(api, admin *gin.RouterGroup) {
 	api.GET("/customer/tg/accounts/:id/qr", s.tgcAccountQR)
 	api.POST("/customer/tg/refunds", w, s.askTgcRefund)
 	api.POST("/customer/tg/refunds/:id/withdraw", w, s.withdrawTgcRefund)
+	// 个人的月账单 (§9.2, the third batch)
+	api.GET("/customer/tg/bill", s.myTgcBill)
+	admin.GET("/tgc/bill", s.adminTgcBill)
 	admin.GET("/tgc/wallets", s.adminTgcWallets)
 	admin.PUT("/tgc/limits", s.adminSetTgcLimits)
 	admin.GET("/tgc/topups", s.adminTgcTopups)
@@ -310,6 +313,20 @@ func (s *Server) withdrawTgcRefund(c *gin.Context) {
 	}
 	out, err := s.App.WithdrawTgcRefund(c, cu.ID, id)
 	reply(c, gin.H{"refund": out}, err)
+}
+
+// myTgcBill is a person's month of 个人推广金 (?currency=&month=2026-12).
+func (s *Server) myTgcBill(c *gin.Context) {
+	if cu, ok := s.me(c); ok {
+		out, err := s.App.MyTgcBill(c, cu.ID, c.Query("currency"), c.Query("month"))
+		reply(c, out, err)
+	}
+}
+
+// adminTgcBill is the same of a person (?customer_id=&currency=&month=).
+func (s *Server) adminTgcBill(c *gin.Context) {
+	out, err := s.App.AdminTgcBill(c, queryInt(c, "customer_id"), c.Query("currency"), c.Query("month"))
+	reply(c, out, err)
 }
 
 func (s *Server) adminTgcWallets(c *gin.Context) {

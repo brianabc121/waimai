@@ -235,11 +235,19 @@ func TestTgAdsOverHTTP(t *testing.T) {
 		t.Fatalf("the numbers: %v", d)
 	}
 	owner.want(422, "VALIDATION", "GET", base+"/data?by=hour", nil)
+	// by channel: the mall's only, the clicks say so (docs/LISTING_ADS_DESIGN.md §9.3)
+	if rows := owner.want(200, "", "GET", base+"/data?by=channel", nil)["rows"].([]any); len(rows) != 1 || rows[0].(map[string]any)["channel"] != "mall" {
+		t.Fatalf("the numbers by channel: %v", rows)
+	}
+	if d := owner.want(200, "", "GET", base+"/data?channel=homes", nil); d["total"].(map[string]any)["clicks"].(float64) != 0 || d["channel"] != "homes" {
+		t.Fatalf("the numbers of homes: %v", d)
+	}
+	owner.want(404, "TG_CHANNEL", "GET", base+"/data?channel=market", nil)
 	b := owner.want(200, "", "GET", base+"/bill", nil)
 	if t0 := b["total"].(map[string]any); t0["clicks"].(float64) != 3 || t0["taken"].(float64) != 200 || t0["back"].(float64) != 200 {
 		t.Fatalf("the bill: %v", b)
 	}
-	for _, path := range []string{base + "/data?by=place&format=xlsx&lang=zh", base + "/bill?format=xlsx&lang=zh"} {
+	for _, path := range []string{base + "/data?by=place&format=xlsx&lang=zh", base + "/data?by=item&format=xlsx&lang=zh", base + "/bill?format=xlsx&lang=zh"} {
 		if st, hdr, body := owner.raw(path); st != 200 || !strings.Contains(hdr.Get("Content-Type"), "spreadsheet") || len(body) < 100 {
 			t.Fatalf("%s: %d %v", path, st, hdr)
 		}

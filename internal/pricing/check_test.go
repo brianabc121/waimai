@@ -2715,4 +2715,16 @@ func TestPricingCheckSamplesTg(t *testing.T) {
 		t.Fatalf("TG-S25 scores %d %d, prices %d %d; hand-worked 3.96 2.75, ₱2.10 and the floor ₱1.00", sa, sb, TgPrice(sb, qa, 300, 100),
 			TgPrice(0, qb, 250, 100))
 	}
+	// TG-S26 带来的咨询 (TG99; the asks themselves are counted on the real
+	// database, TestTgListingAsks): ten homes to rent, the 2nd and 6th
+	// places, the floor ₱2.00; 嘉华 (₱6.00) and 王府 (₱5.00), both complete
+	// 100 → E 1.2 and C 1.00: q 1.20 each; 7.20 and 6.00. 嘉华 2nd: 6.00 ÷
+	// 1.20 = 5.00 + 0.01 = ₱5.01; 王府 6th, nobody after: ₱2.00
+	e26, ok26 := TgListingE(100)
+	q26 := TgQuality(e26, 100, 100)
+	sj, sw := TgScore(600, q26), TgScore(500, q26)
+	if !ok26 || q26 != 120 || sj != 72000 || sw != 60000 || TgPrice(sw, q26, 600, 200) != 501 || TgPrice(0, q26, 500, 200) != 200 {
+		t.Fatalf("TG-S26 q %d, scores %d %d, prices %d %d; hand-worked 1.20, 7.20 6.00, ₱5.01 and the floor ₱2.00", q26, sj, sw,
+			TgPrice(sw, q26, 600, 200), TgPrice(0, q26, 500, 200))
+	}
 }

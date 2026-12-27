@@ -6,8 +6,10 @@
 // A customer by 卤味一家 reads 餐饮美食 by 离我近, where the entry is
 // fifth of nine, and sees it second, marked 广告 ⓘ, whose why names the
 // store and is not the entry's page; opens it, charged the floor (nobody
-// next). By 推荐多 there are no ads. At the end the plan stops and the
-// channel is off again.
+// next). By 推荐多 there are no ads. 第三批下: the customer is signed in, so
+// 看电话 on the entry is an ask its ad brought (TG99): 数据 by channel and by
+// listing says 1 ask, ₱1.00 an ask, and the plan's listing counts it this
+// week. At the end the plan stops and the channel is off again.
 // Usage: BASE_URL=http://localhost:8080 DATABASE_URL=... node e2e/tg_listing.cjs   (needs seed data)
 const { chromium } = require('playwright')
 const { execFileSync } = require('node:child_process')
@@ -123,9 +125,14 @@ try {
   await shot(owner, 'tg-listing-plan')
   step(`马卡蒂小馆's own entry ${own} may be promoted in ${cat}; ₱3.00 a click, ₱50.00 a day, paid from the ads credit`)
 
-  // ---- a customer at the Makati spot ----
+  // ---- a customer at the Makati spot, signed in: what they ask after the ad counts ----
   const customer = await open({ width: 390, height: 844 })
-  await customer.goto(BASE + `/directory/ph/${makati.slug}/${cat}`)
+  const list = `/directory/ph/${makati.slug}/${cat}`
+  await customer.goto(BASE + '/account/login?next=' + encodeURIComponent(list))
+  await customer.fill(tid('login-phone'), '9' + String(Math.floor(Math.random() * 1e9)).padStart(9, '0'))
+  await customer.check(tid('login-agree'))
+  await customer.click(tid('login-send'))
+  await customer.waitForURL(u => u.pathname === list)
   const ad = `${tid('yp-item')}[data-code="${own}"]`
   await customer.waitForSelector(`${ad}[data-ad="1"]`)
   expect(await customer.locator(`${tid('yp-item')}[data-ad="1"]`).count(), 1, 'one ad on the page')
@@ -149,6 +156,31 @@ try {
   expect(booked, '1 100 true', 'one click, charged the floor: nobody next')
   step('a customer by 卤味一家 sees it second by 离我近, marked 广告 ⓘ with why; the open is charged the floor')
 
+  // ---- 看电话 on the entry: an ask the ad brought ----
+  const revealed = customer.waitForResponse(r => /\/api\/v1\/yp\/entries\/[^/]+\/reveal/.test(r.url()))
+  await customer.click(tid('yp-entry-reveal'))
+  expect((await revealed).status(), 200, 'the numbers are shown')
+  expect(sql(`SELECT count(*) FROM yp_reveals r JOIN yp_entries e ON e.id = r.entry_id WHERE e.code = '${own}'`), '1', 'one look at the numbers')
+  await owner.goto(BASE + '/merchant/tg?tab=data')
+  await owner.waitForSelector(tid('tg-d-list'))
+  await owner.click(tid('tg-d-by-channel'))
+  const chRow = `${tid('tg-d-row')}[data-channel=yp]`
+  await owner.waitForSelector(chRow)
+  expect(await text(owner, `${chRow} ${tid('tg-d-asks')}`), '1 看电话 1', 'by channel: one ask, a look at the numbers')
+  expect(/^₱1(\.00)?$/.test(await text(owner, `${chRow} ${tid('tg-d-per-ask')}`)), true, 'by channel: ₱1.00 an ask')
+  await owner.selectOption(tid('tg-d-channel'), 'yp')
+  await owner.click(tid('tg-d-by-item'))
+  const itRow = `${tid('tg-d-row')}[data-ref="${own}"]`
+  await owner.waitForSelector(itRow)
+  expect(await owner.locator(tid('tg-d-row')).count(), 1, 'by listing, the directory: the entry alone')
+  expect(await text(owner, `${itRow} ${tid('tg-d-asks')}`), '1 看电话 1', 'by listing: the entry\'s ask')
+  expect(/^₱1(\.00)?$/.test(await text(owner, tid('tg-d-total-per-ask'))), true, 'in all ₱1.00 an ask')
+  await shot(owner, 'tg-listing-asks')
+  await owner.goto(BASE + '/merchant/tg?tab=plan&ch=yp')
+  await owner.waitForSelector(`${item} ${tid('tg-channel-week')}`)
+  expect(/\/ 1$/.test(await text(owner, `${item} ${tid('tg-channel-week')}`)), true, 'the plan\'s listing: one ask this week')
+  step('看电话 on the entry is an ask: 数据 by channel and by listing says 1 ask, ₱1.00 an ask; the plan\'s listing counts it')
+
   // by 推荐多: no ads
   await customer.goto(BASE + `/directory/ph/${makati.slug}/${cat}?sort=rec`)
   await customer.waitForSelector(tid('yp-item'))
@@ -157,7 +189,6 @@ try {
   step('by 推荐多 no ads')
 
   // ---- the plan stops, the channel off ----
-  await owner.reload()
   await owner.waitForSelector(tid('tg-channel-stop'))
   await owner.click(tid('tg-channel-stop'))
   await owner.waitForSelector(`${tid('tg-channel-notice')}:has-text("停了")`)

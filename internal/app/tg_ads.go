@@ -1670,27 +1670,34 @@ type TgClick struct {
 	BrandName string `json:"brand_name"`
 	BranchID  int64  `json:"branch_id"`
 	// Store: the card's store (an outlet's, on the head office's page)
-	Store     string     `json:"store"`
-	Merchant  string     `json:"merchant_name,omitempty"`
-	Currency  string     `json:"currency"`
-	Kind      string     `json:"kind"`
-	Term      string     `json:"term"`
-	Slot      int        `json:"slot"`
-	Bid       int64      `json:"bid"`
-	E         int        `json:"e"`
-	C         int        `json:"c"`
-	R         int        `json:"r"`
-	Quality   int        `json:"quality"`
-	NextScore *int64     `json:"next_score"`
-	Floor     int64      `json:"floor"`
-	Price     int64      `json:"price"`
-	Charged   bool       `json:"charged"`
-	Reason    string     `json:"reason"`
-	Booked    bool       `json:"booked"`
-	BackedAt  *time.Time `json:"backed_at,omitempty"`
-	BackNote  string     `json:"back_note"`
-	Day       string     `json:"day"`
-	At        time.Time  `json:"at"`
+	Store    string `json:"store"`
+	Merchant string `json:"merchant_name,omitempty"`
+	Currency string `json:"currency"`
+	Kind     string `json:"kind"`
+	Term     string `json:"term"`
+	// Channel: mall, homes, yp or jobs; a listing's ad (TG90), which
+	// listing, its number to open it by and title (none when gone)
+	Channel    string     `json:"channel"`
+	TargetKind string     `json:"target_kind,omitempty"`
+	TargetID   int64      `json:"target_id,omitempty"`
+	Ref        string     `json:"ref,omitempty"`
+	Item       string     `json:"item,omitempty"`
+	Slot       int        `json:"slot"`
+	Bid        int64      `json:"bid"`
+	E          int        `json:"e"`
+	C          int        `json:"c"`
+	R          int        `json:"r"`
+	Quality    int        `json:"quality"`
+	NextScore  *int64     `json:"next_score"`
+	Floor      int64      `json:"floor"`
+	Price      int64      `json:"price"`
+	Charged    bool       `json:"charged"`
+	Reason     string     `json:"reason"`
+	Booked     bool       `json:"booked"`
+	BackedAt   *time.Time `json:"backed_at,omitempty"`
+	BackNote   string     `json:"back_note"`
+	Day        string     `json:"day"`
+	At         time.Time  `json:"at"`
 	// the platform's: the person's and the network's hashes, to look for
 	// their other clicks (gone after 13 months, TG59)
 	Viewer string `json:"viewer,omitempty"`
@@ -1721,7 +1728,7 @@ func (a *App) tgClicks(ctx context.Context, platform bool, where string, args []
 	out := &TgClickList{Clicks: []TgClick{}}
 	err := rowsEach(ctx, a.DB, `SELECT c.id, c.plan_id, c.brand_id, br.name, c.branch_id, bb.name, m.name, c.currency, c.kind, c.term, c.slot, c.bid,
 			c.q_e, c.q_c, c.q_r, c.quality, c.next_score, c.floor, c.price, c.charged, c.reason, c.journal_id IS NOT NULL, c.backed_at,
-			c.back_note, c.day::text, c.created_at, c.viewer, c.net,
+			c.back_note, c.day::text, c.created_at, c.viewer, c.net, c.channel, c.target_kind, COALESCE(c.target_id, 0),
 			ap.id, COALESCE(ap.status, ''), COALESCE(ap.note, ''), COALESCE(ap.answer, ''), ap.created_at, ap.decided_at,
 			c.charged AND c.backed_at IS NULL AND ap.id IS NULL AND c.created_at > now() - $`+fmt.Sprint(len(args)+1)+`::interval
 		FROM tg_clicks c JOIN tg_plans p ON p.id = c.plan_id JOIN brands br ON br.id = c.brand_id JOIN branches bb ON bb.id = c.branch_id
@@ -1733,7 +1740,7 @@ func (a *App) tgClicks(ctx context.Context, platform bool, where string, args []
 		var apAt *time.Time
 		if err := r.Scan(&x.ID, &x.PlanID, &x.BrandID, &x.BrandName, &x.BranchID, &x.Store, &x.Merchant, &x.Currency, &x.Kind, &x.Term, &x.Slot, &x.Bid,
 			&x.E, &x.C, &x.R, &x.Quality, &x.NextScore, &x.Floor, &x.Price, &x.Charged, &x.Reason, &x.Booked, &x.BackedAt, &x.BackNote,
-			&x.Day, &x.At, &x.Viewer, &x.Net, &apID, &ap.Status, &ap.Note, &ap.Answer, &apAt, &ap.DecidedAt, &x.CanAppeal); err != nil {
+			&x.Day, &x.At, &x.Viewer, &x.Net, &x.Channel, &x.TargetKind, &x.TargetID, &apID, &ap.Status, &ap.Note, &ap.Answer, &apAt, &ap.DecidedAt, &x.CanAppeal); err != nil {
 			return err
 		}
 		if apID != nil {
@@ -1746,10 +1753,34 @@ func (a *App) tgClicks(ctx context.Context, platform bool, where string, args []
 		out.Clicks = append(out.Clicks, x)
 		return nil
 	})
+	if err != nil {
+		return nil, err
+	}
 	if len(out.Clicks) > 100 {
 		out.Clicks, out.More = out.Clicks[:100], true
 	}
-	return out, err
+	return out, tgClickItems(ctx, a.DB, out.Clicks)
+}
+
+// tgClickItems puts the listings' numbers and titles on the clicks.
+func tgClickItems(ctx context.Context, q Querier, clicks []TgClick) error {
+	var items []tgItemRef
+	for _, c := range clicks {
+		if c.TargetKind != "" {
+			items = append(items, tgItemRef{c.TargetKind, c.TargetID})
+		}
+	}
+	if len(items) == 0 {
+		return nil
+	}
+	names, err := tgItemNames(ctx, q, items)
+	for i := range clicks {
+		c := &clicks[i]
+		if n, ok := names[tgItemRef{c.TargetKind, c.TargetID}]; ok {
+			c.Ref, c.Item = n.ref, n.title
+		}
+	}
+	return err
 }
 
 // MerchantTgClicks is the store's clicks, the newest first: of a brand, of
