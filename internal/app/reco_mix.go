@@ -1,0 +1,278 @@
+package app
+
+import (
+	"slices"
+	"sort"
+	"time"
+)
+
+// The scoring and the mixing of "推荐" (docs/PLAZA_RECO_DESIGN.md §8.3,
+// §9.3): what is done with the candidates once they are found, with no
+// database in it, so that it can be worked out by hand and tested.
+
+// recoCand is one candidate of a reader's "推荐": what the scoring and the
+// mixing look at, kept in the reader's pool (reco_pools.cands) under short
+// names.
+type recoCand struct {
+	ID int64 `json:"i"`
+	// Src: how it was found: city (the city's own), follow (the reader
+	// follows who wrote it), hot (hot enough to be read here from afar),
+	// country, world (it may travel by what it is, RC4), trial (a new post
+	// that may travel, tried in its country: RC29)
+	Src string `json:"s"`
+	// Ring: where it is from, seen from the reader's city: city, near,
+	// country, world
+	Ring string `json:"r"`
+	// Who wrote it: c<customer> or b<brand>
+	Who   string `json:"w"`
+	Store bool   `json:"b,omitempty"`
+	Ops   bool   `json:"o,omitempty"`
+	Video bool   `json:"v,omitempty"`
+	// Tag: its first tag, 0 none
+	Tag int64 `json:"t,omitempty"`
+	// Trial: it is still short of its first readers (RC28); Views: how many met it
+	Trial bool `json:"n,omitempty"`
+	Views int  `json:"e,omitempty"`
+	// Q: its quality (§8.3); At: when it went out (unix seconds); Life: how
+	// long it stays useful; Km: from the reader, -1 not known; Soon: a group
+	// order or a meetup of the city about to end
+	Q    float64 `json:"q"`
+	At   int64   `json:"a"`
+	Life string  `json:"l,omitempty"`
+	Km   float64 `json:"k"`
+	Soon bool    `json:"x,omitempty"`
+}
+
+func (c recoCand) local() bool { return c.Ring == "city" }
+
+// score is the candidate's place among the others (§8.3): quality × liking
+// × freshness × distance. Liking is 1 for everyone until the reader's
+// interests are kept (the third batch).
+func (r RecoRules) score(c recoCand, now time.Time) float64 {
+	s := c.Q * r.fresh(c.Life, time.Unix(c.At, 0), now) * r.dist(c.Ring, c.Km)
+	if c.Soon {
+		s *= r.SoonBy
+	}
+	return s
+}
+
+// recoMixOpt is what the mixing is told besides the rules.
+type recoMixOpt struct {
+	// FarMax: of any six in a row, so many are hot from afar (RC60);
+	// FollowMax: so many are there because the reader follows their writer (RC59)
+	FarMax, FollowMax int
+	// TrialSlots: places of every batch that are a new post's (RC62)
+	TrialSlots int
+	// Plain: under a topic or words looked for: no place for new posts (RC66)
+	Plain bool
+	// LocalEnded: the reader was told before that the city's own ran out
+	LocalEnded bool
+}
+
+// recoMix picks the next n of a reader's "推荐" from the candidates not shown
+// yet, after those shown before (in order), by the rules of §9.3:
+//
+//	RC55 of any six in a row LocalOf6 are the city's own, while it has any left
+//	RC56 of one account AuthorOf20 in any twenty, never two in a row
+//	RC57 of one tag TagRun in a row, VideoRun videos in a row
+//	RC58 of any six three are stores'
+//	RC59 the followed's at fixed places, one of an account a batch
+//	RC60 of any six FarMax are hot from afar
+//	RC61 of any five one is of the platform's accounts
+//	RC62 a place (TrialSlots places) of every batch is a new post's: the one fewest have met
+//	RC64 among the first four one of the city's own, FirstStores stores'
+//
+// Each place takes the candidate with the highest score that the rules let
+// stand there. Where none may, the rules give way in this order: the runs
+// of a tag and of videos, then the count of an account and of stores; the
+// city's share, the platform's accounts, those hot from afar and "never two
+// of one account in a row" hold until nothing else is left.
+//
+// localEnd is the place before which the city's own ran out, so that the
+// page can say so there (RC11); -1 when they did not, or the reader was told.
+func recoMix(r RecoRules, cands, shown []recoCand, n int, now time.Time, opt recoMixOpt) (picks []recoCand, localEnd int) {
+	localEnd = -1
+	seq := append([]recoCand{}, shown...)
+	used := map[int64]bool{}
+	for _, c := range shown {
+		used[c.ID] = true
+	}
+	type scored struct {
+		recoCand
+		s float64
+	}
+	var normal []scored
+	var follows, trials []recoCand
+	localLeft := 0
+	for _, c := range cands {
+		if used[c.ID] {
+			continue
+		}
+		s := r.score(c, now)
+		switch {
+		case c.Src == "follow":
+			follows = append(follows, c)
+			// one of the city itself has its place among the city's own as
+			// well: whichever comes first (GS41)
+			if c.local() && s > 0 {
+				normal = append(normal, scored{c, s})
+			}
+		case c.Src == "trial":
+			// tried past its city in a new post's place only (RC29)
+			if opt.Plain {
+				continue
+			}
+		case s > 0:
+			normal = append(normal, scored{c, s})
+		default:
+			continue
+		}
+		if c.local() {
+			localLeft++
+		}
+		if c.Trial && !opt.Plain {
+			trials = append(trials, c)
+		}
+	}
+	sort.SliceStable(normal, func(i, j int) bool {
+		if normal[i].s != normal[j].s {
+			return normal[i].s > normal[j].s
+		}
+		return normal[i].ID > normal[j].ID
+	})
+	sort.SliceStable(trials, func(i, j int) bool {
+		if trials[i].Views != trials[j].Views {
+			return trials[i].Views < trials[j].Views
+		}
+		return trials[i].ID > trials[j].ID
+	})
+	// how many of the last k are such
+	last := func(k int, is func(recoCand) bool) int {
+		c := 0
+		for _, x := range seq[max(0, len(seq)-k):] {
+			if is(x) {
+				c++
+			}
+		}
+		return c
+	}
+	// the last k are all such (and there are k)
+	run := func(k int, is func(recoCand) bool) bool {
+		return k > 0 && len(seq) >= k && last(k, is) == k
+	}
+	notLocal := func(x recoCand) bool { return !x.local() }
+	isStore := func(x recoCand) bool { return x.Store }
+	isOps := func(x recoCand) bool { return x.Ops }
+	isHot := func(x recoCand) bool { return x.Src == "hot" }
+	isVideo := func(x recoCand) bool { return x.Video }
+	batch := max(r.Batch, 1)
+	take := func(c recoCand) {
+		used[c.ID] = true
+		seq = append(seq, c)
+		picks = append(picks, c)
+		if c.local() {
+			localLeft--
+		}
+	}
+	for len(picks) < n {
+		pos := len(seq)
+		// the city's own are due (RC55, RC64)
+		needLocal := false
+		if localLeft > 0 {
+			needLocal = last(5, notLocal) >= 6-r.LocalOf6 && r.LocalOf6 > 0 ||
+				pos == 3 && last(3, notLocal) == 3
+		} else if localEnd < 0 && !opt.LocalEnded {
+			localEnd = pos
+		}
+		// what holds until nothing else is left
+		hard := func(c recoCand) bool {
+			if needLocal && !c.local() {
+				return false
+			}
+			if c.Ops && last(opsRecEvery-1, isOps) > 0 {
+				return false
+			}
+			if c.Src == "hot" && last(5, isHot) >= opt.FarMax {
+				return false
+			}
+			return len(seq) == 0 || seq[len(seq)-1].Who != c.Who
+		}
+		// a new post's place (RC62): the eighth of a batch and, with two, the third as well
+		at := pos % batch
+		if slot := at == batch-3 || opt.TrialSlots >= 2 && at == 2; slot && opt.TrialSlots > 0 {
+			i := slices.IndexFunc(trials, func(c recoCand) bool { return !used[c.ID] && hard(c) })
+			if i >= 0 {
+				take(trials[i])
+				continue
+			}
+		}
+		// the followed's places (RC59): the third of any six, and the sixth with two
+		if opt.FollowMax > 0 && (pos%6 == 2 || opt.FollowMax >= 2 && pos%6 == 5) {
+			page := pos / batch
+			i := slices.IndexFunc(follows, func(c recoCand) bool {
+				if used[c.ID] || !hard(c) {
+					return false
+				}
+				// one of an account a batch
+				for j := page * batch; j < len(seq); j++ {
+					if seq[j].Src == "follow" && seq[j].Who == c.Who {
+						return false
+					}
+				}
+				return true
+			})
+			if i >= 0 {
+				take(follows[i])
+				continue
+			}
+		}
+		picked := false
+		for level := 0; level <= 3 && !picked; level++ {
+			for _, c := range normal {
+				if used[c.ID] {
+					continue
+				}
+				if level < 3 && !hard(c.recoCand) {
+					continue
+				}
+				if level == 3 && needLocal && !c.local() {
+					continue
+				}
+				if level < 2 {
+					who := c.Who
+					if last(19, func(x recoCand) bool { return x.Who == who }) >= r.AuthorOf20 {
+						continue
+					}
+					if c.Store && (last(plazaStoreRun-1, isStore) >= plazaStoreMax || pos < 4 && last(4, isStore) >= r.FirstStores) {
+						continue
+					}
+				}
+				if level < 1 {
+					tag := c.Tag
+					if tag != 0 && run(r.TagRun, func(x recoCand) bool { return x.Tag == tag }) {
+						continue
+					}
+					if c.Video && run(r.VideoRun, isVideo) {
+						continue
+					}
+				}
+				take(c.recoCand)
+				picked = true
+				break
+			}
+		}
+		if !picked {
+			// what is left is the followed's alone: they follow, the newest first
+			i := slices.IndexFunc(follows, func(c recoCand) bool { return !used[c.ID] })
+			if i < 0 {
+				break
+			}
+			take(follows[i])
+		}
+	}
+	// the city's own ran out with the last one picked: said with the next batch
+	if localEnd >= len(shown)+len(picks) {
+		localEnd = -1
+	}
+	return picks, localEnd
+}

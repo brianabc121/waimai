@@ -354,7 +354,7 @@ const pushTitle = computed(() => t(chatPush.on ? 'ch.push_is_on' : chatPush.deni
         @click="pick(c)" @contextmenu="openRowMenu($event, c)">
         <span class="dk-ava" :class="{ dg: ava(c).digits }" :style="{ background: avaColour(c.customer_id) }">{{ ava(c).text }}<i v-if="c.presence?.online" class="ix-on" data-testid="chat-row-online" aria-hidden="true"></i></span>
         <span class="grow">
-          <span class="dk-r1"><span class="nm"><BrandTag :name="c.brand_name" :color="c.brand_color" /> {{ who(c) }}<small v-if="c.customer">{{ t('ch.tail', { n: c.phone_tail ?? '' }) }}</small></span><time>{{ day(c.last_at) }}</time></span>
+          <span class="dk-r1"><span class="nm"><BrandTag :name="c.brand_name" :color="c.brand_color" /> {{ who(c) }}<small v-if="c.customer && c.phone_tail">{{ t('ch.tail', { n: c.phone_tail }) }}</small><i v-if="c.ops" class="ms-ops" data-testid="chat-row-ops">{{ t('ch.ops') }}</i></span><time>{{ day(c.last_at) }}</time></span>
           <span class="dk-r2"><span v-if="typingIn(`store:${c.customer_id}`)" class="last ix-typing" data-testid="chat-row-typing">{{ typingText(typingIn(`store:${c.customer_id}`), true) }}</span><span v-else class="last"><RowTick :tick="lastTick(c, 'store')" />{{ lastLine(c, 'store') }}</span><i v-if="c.unread" class="num" data-testid="chat-row-unread">{{ c.unread > 99 ? '99+' : c.unread }}</i><i v-else-if="c.marked" class="num dot" :title="markTitle(c.marked)" data-testid="chat-row-marked"></i></span>
           <span v-if="c.order || assistTag(c.assist) || c.seen?.waiting" class="dk-r3">
             <template v-if="c.seen?.waiting">
@@ -408,7 +408,7 @@ const pushTitle = computed(() => t(chatPush.on ? 'ch.push_is_on' : chatPush.deni
           <span class="dk-ava cc-tap" role="button" tabindex="0" :class="{ dg: ava(current).digits }" :style="{ background: avaColour(current.customer_id) }" :title="t('ccd.label')"
             data-testid="chat-ava" @click="openCard" @keydown.enter="openCard">{{ ava(current).text }}<i v-if="presence?.online" class="ix-on" aria-hidden="true"></i></span>
           <div class="dk-ttl">
-            <b class="cc-tap-name" data-testid="chat-with" @click="openCard"><BrandTag :name="current.brand_name" :color="current.brand_color" /> {{ who(current) }}<small v-if="current.customer">{{ t('ch.tail', { n: current.phone_tail ?? '' }) }}</small> <ShopLevel :lv="current.lv" /></b>
+            <b class="cc-tap-name" data-testid="chat-with" @click="openCard"><BrandTag :name="current.brand_name" :color="current.brand_color" /> {{ who(current) }}<small v-if="current.customer && current.phone_tail">{{ t('ch.tail', { n: current.phone_tail }) }}</small><i v-if="current.ops" class="ms-ops" data-testid="chat-with-ops">{{ t('ch.ops') }}</i> <ShopLevel :lv="current.lv" /></b>
             <span v-if="theyType" class="dk-l2"><span class="ix-typing" data-testid="chat-typing">{{ typingText(theyType, true) }}</span></span>
             <span v-else class="dk-l2"><PresenceText v-if="presence" :p="presence" /><span>{{ t('ch.orders_here', { n: current.order_count }) }}</span><span v-if="current.phone_masked" class="dk-phone">{{ current.phone_masked }}</span></span>
           </div>
@@ -544,6 +544,9 @@ const pushTitle = computed(() => t(chatPush.on ? 'ch.push_is_on' : chatPush.deni
 </template>
 
 <style>
+/* an account of the platform writing to the store (docs/OPS_API_DESIGN.md YY51) */
+.ms-ops { display: inline-flex; align-items: center; height: 17px; padding: 0 5px; margin-inline-start: 5px; border-radius: 5px; background: #efe8fb; color: #5b2fa6;
+  border: 1px solid #c9b5ee; font-size: 11px; font-weight: 700; font-style: normal; line-height: 1; white-space: nowrap; vertical-align: 2px; }
 .ms-setup-body { padding: 14px 16px 18px; display: grid; gap: 8px; overflow-y: auto; }
 .ms-setup-body h4 { margin: 10px 0 0; } .ms-setup-body h4.ms-setup-h { margin-top: 0; }
 .ms-setup-body textarea, .ms-q input { font: inherit; padding: 8px 10px; border: 1px solid #d6dae0; border-radius: 8px; width: 100%; }

@@ -5,7 +5,7 @@
 // closing one; what was done as them (YY7); and the limits with the
 // emergency switch (YY102). The accounts are made by the scripts through
 // /ops/v1. The second batch's tabs (overview, batch jobs, posts, sources,
-// takedowns) are their own files, loaded when opened; messages come later.
+// takedowns) and the third's messages are their own files, loaded when opened.
 import '../opsAdmin'
 import { computed, defineAsyncComponent, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -22,9 +22,10 @@ const JobsTab = defineAsyncComponent(() => import('./coldstart/OpsJobsTab.vue'))
 const PostsTab = defineAsyncComponent(() => import('./coldstart/OpsPostsTab.vue'))
 const SourcesTab = defineAsyncComponent(() => import('./coldstart/OpsSourcesTab.vue'))
 const TakedownsTab = defineAsyncComponent(() => import('./coldstart/OpsTakedownsTab.vue'))
+const ChatsTab = defineAsyncComponent(() => import('./coldstart/OpsChatsTab.vue'))
 
 const route = useRoute(), router = useRouter()
-const TABS = ['overview', 'accounts', 'jobs', 'posts', 'sources', 'takedowns', 'log', 'rules'] as const
+const TABS = ['overview', 'accounts', 'jobs', 'posts', 'chats', 'sources', 'takedowns', 'log', 'rules'] as const
 type Tab = typeof TABS[number]
 const tab = ref<Tab>(TABS.includes(route.query.tab as Tab) ? route.query.tab as Tab : 'overview')
 // the accounts and the record are read again each time they are opened
@@ -146,6 +147,7 @@ const groups: { g: string; keys: string[] }[] = [
   { g: 'posts', keys: ['post_day', 'city_post_day', 'cap_from', 'cap_share', 'cap_info'] },
   { g: 'checks', keys: ['check_first', 'check_share', 'check_day'] },
   { g: 'videos', keys: ['video_day', 'video_mins', 'render_mins'] },
+  { g: 'chats', keys: ['chat_day', 'chat_key_day', 'chat_all_day', 'chat_first'] },
   { g: 'calls', keys: ['read', 'write', 'running', 'daily'] },
 ]
 const rowOf = (k: string) => opsRuleRows.find(r => r.k === k)!
@@ -259,7 +261,6 @@ onMounted(async () => {
           </div>
         </div>
       </div>
-      <p class="small muted">{{ t('ad.ops.later') }}</p>
     </template>
 
     <OverviewTab v-else-if="tab === 'overview'" />
@@ -267,6 +268,7 @@ onMounted(async () => {
     <PostsTab v-else-if="tab === 'posts'" :plazas="plazas" />
     <SourcesTab v-else-if="tab === 'sources'" />
     <TakedownsTab v-else-if="tab === 'takedowns'" />
+    <ChatsTab v-else-if="tab === 'chats'" />
 
     <template v-else-if="tab === 'log'">
       <div class="row wrap ocs-filter">

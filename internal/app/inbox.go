@@ -34,6 +34,7 @@ const (
 	InboxHiring  = "hiring"  // hire_applications.id, the person who posted the job's side
 	InboxDM      = "dm"      // deal_threads.id (two group mates in private, dm.go)
 	InboxYp      = "yp"      // deal_threads.id (a 黄页 entry's conversation, yp_ask.go)
+	InboxOps     = "ops"     // deal_threads.id (an account of the platform's private chat, ops_chat.go)
 	InboxNotices = "notices" // 0: order updates, answers and wallet changes
 )
 
@@ -81,6 +82,7 @@ type InboxRow struct {
 	Hiring *HiringConv    `json:"hiring,omitempty"`
 	DM     *DMRow         `json:"dm,omitempty"`
 	Yp     *YpAskRow      `json:"yp,omitempty"`
+	Ops    *OpsChatRow    `json:"ops,omitempty"`
 	Notice *Message       `json:"notice,omitempty"`
 
 	pinnedAt time.Time
@@ -173,6 +175,7 @@ func (a *App) CustomerInbox(ctx context.Context, customerID int64, scope *InboxS
 	var hiring []*HiringConv
 	var dms []*DMRow
 	var yps []*YpAskRow
+	var opsChats []*OpsChatRow
 	var notice *Message
 	var notices int
 	if scope == nil { // the mall's own: never on a store's page
@@ -183,6 +186,9 @@ func (a *App) CustomerInbox(ctx context.Context, customerID int64, scope *InboxS
 			return nil, err
 		}
 		if yps, err = a.MyYpAsks(ctx, customerID); err != nil {
+			return nil, err
+		}
+		if opsChats, err = a.MyOpsChats(ctx, customerID); err != nil {
 			return nil, err
 		}
 		if jobs, err = a.MyJobApplications(ctx, customerID); err != nil {
@@ -301,6 +307,11 @@ func (a *App) CustomerInbox(ctx context.Context, customerID int64, scope *InboxS
 			archiveAt = &d.LastAt
 		}
 		in.add(r, prefs[inboxKey(r.Kind, r.ID)], now, archiveAt, false)
+	}
+	for _, d := range opsChats {
+		// the platform's account: never shown as online (it is no person at a phone)
+		r := &InboxRow{Kind: InboxOps, ID: d.ID, At: d.LastAt, Unread: d.Unread, red: d.Unread, Ops: d, Closed: !d.Open}
+		in.add(r, prefs[inboxKey(r.Kind, r.ID)], now, nil, false)
 	}
 	if notice != nil {
 		r := &InboxRow{Kind: InboxNotices, At: notice.CreatedAt, Unread: notices, red: notices, Notice: notice}
@@ -491,7 +502,7 @@ func (a *App) inboxUnread(ctx context.Context, customerID int64) (*Unread, error
 		return nil, err
 	}
 	u := &Unread{Support: in.parts[InboxSupport], Riders: in.parts[InboxRider], Groups: in.parts[InboxGroup],
-		Deals: in.parts[InboxDeal] + in.parts[InboxJob] + in.parts[InboxHiring] + in.parts[InboxYp], DMs: in.parts[InboxDM], Notices: in.parts[InboxNotices], Total: in.Unread}
+		Deals: in.parts[InboxDeal] + in.parts[InboxJob] + in.parts[InboxHiring] + in.parts[InboxYp], DMs: in.parts[InboxDM] + in.parts[InboxOps], Notices: in.parts[InboxNotices], Total: in.Unread}
 	u.Chats = u.Total - u.Notices
 	return u, nil
 }
@@ -648,6 +659,8 @@ func (a *App) inboxOwns(ctx context.Context, customerID int64, kind string, conv
 		sql = `SELECT EXISTS (SELECT 1 FROM deal_threads WHERE kind='member' AND id=$2 AND (customer_id=$1 OR seller_id=$1))`
 	case InboxYp:
 		sql = `SELECT EXISTS (SELECT 1 FROM deal_threads WHERE kind='yp' AND id=$2 AND (customer_id=$1 OR seller_id=$1))`
+	case InboxOps:
+		sql = `SELECT EXISTS (SELECT 1 FROM deal_threads WHERE kind='ops' AND id=$2 AND customer_id=$1)`
 	case InboxJob:
 		sql = `SELECT EXISTS (SELECT 1 FROM hire_applications WHERE customer_id=$1 AND id=$2)`
 	case InboxHiring:
@@ -713,7 +726,7 @@ func (a *App) ReadAllInbox(ctx context.Context, customerID int64, scope *InboxSc
 			case InboxGroup:
 				// the group's seq is kept to its last message
 				err = a.ReadGroup(ctx, customerID, r.ID, math.MaxInt64)
-			case InboxDeal, InboxDM, InboxYp:
+			case InboxDeal, InboxDM, InboxYp, InboxOps:
 				_, err = a.ReadDeal(ctx, DealParty{CustomerID: customerID}, r.ID, 0)
 			case InboxJob:
 				_, err = a.ReadDeal(ctx, DealParty{CustomerID: customerID}, r.Job.ThreadID, 0)

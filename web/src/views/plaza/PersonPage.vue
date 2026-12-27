@@ -20,6 +20,7 @@ import { wide } from '../../wide'
 import { avatarOf } from '../../posts'
 import { storePath } from '../../site'
 import { opsAboutPath, opsTakedownPath } from '../../ops'
+import { opsChatError, opsChatPath, startOpsChat } from '../../opsChat'
 import FeedDialogs from '../feed/FeedDialogs.vue'
 import { blocked, fx, gonePost, note, reportIt, signedIn, unblocked } from '../feed/feed'
 import CustomerNav from '../me/CustomerNav.vue'
@@ -120,6 +121,12 @@ async function chat() {
 function back() { if (window.history.state?.back) router.back(); else void router.replace('/plaza') }
 const postTo = (id: number) => overTo(route, `/p/${id}`, { from: 'person' })
 function report() { menu.value = false; void reportIt(router, 'person', 0, '', props.handle) }
+// 私聊 an account of the platform (docs/OPS_API_DESIGN.md YY52): the chat, begun if there is none; nothing is sent yet
+async function opsChat() {
+  if (chatting.value || !(await signedIn(router))) return
+  chatting.value = true
+  try { void router.push(opsChatPath((await startOpsChat(props.handle)).id)) } catch (e) { note(opsChatError(e)) } finally { chatting.value = false }
+}
 async function block(on: boolean) {
   menu.value = false
   if (!(await signedIn(router))) return
@@ -187,6 +194,9 @@ const blockWord = computed(() => page.value?.ops ? t(page.value.blocked ? 'ops.s
           <component :is="listTo('fans') ? 'router-link' : 'span'" :to="listTo('fans')" data-testid="person-fans"><b>{{ count(page.follow.followers) }}</b><small>{{ t('fo.n_fans') }}</small></component>
         </template>
         <span><b>{{ count(page.likes) }}</b><small>{{ t('pf.likes') }}</small></span>
+      </div>
+      <div v-if="page && !page.mine && page.ops && !page.blocked" class="mine fo oc">
+        <button type="button" class="btn small" :disabled="chatting" data-testid="person-ops-chat" @click="opsChat">{{ t('oc.go') }}</button>
       </div>
       <div v-if="page && !page.mine && page.follow?.can" class="mine fo">
         <FollowButton kind="person" :id="page.handle" :name="page.name" :followed="page.follow.followed" :follows-me="page.follow.follows_me" :starred="page.follow.starred"
@@ -283,6 +293,7 @@ const blockWord = computed(() => page.value?.ops ? t(page.value.blocked ? 'ops.s
 .stats { display: flex; justify-content: flex-end; gap: 22px; padding: 8px 18px 0; max-width: 960px; margin: 0 auto; }
 .stats > * { display: flex; align-items: baseline; gap: 4px; color: var(--ink); text-decoration: none; }
 .mine.fo { padding-top: 12px; }
+.mine.oc .btn { min-width: 96px; }
 .mine.fo :deep(.fb-wrap) { max-width: 260px; }
 .mine.fo .dm { flex: none; align-self: stretch; border-radius: 999px; padding: 0 18px; }
 .stats b { font-size: 17px; }

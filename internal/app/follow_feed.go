@@ -271,6 +271,7 @@ func (a *App) markMixPost(ctx context.Context, r *postRow, plazaID int64, at *La
 	}
 	r.far, r.mix, r.Area = true, true, r.area
 	r.Far, r.Mix = true, true
+	r.placeOff(true)
 	return nil
 }
 
@@ -440,6 +441,34 @@ func (a *App) Following(ctx context.Context, v PostViewer, q FollowingQuery) (*F
 	if q.At != nil && validLatLng(*q.At) {
 		if err := a.followReach(ctx, *q.At, ps); err != nil {
 			return nil, err
+		}
+	}
+	// a post far from the reader does not say where it is (postPlaceKm):
+	// from where they are, else from the middle of the city they read
+	var from *LatLng
+	if q.At != nil && validLatLng(*q.At) {
+		g := plazaGrid(*q.At)
+		from = &g
+	} else {
+		var city int64
+		if err := a.DB.QueryRow(ctx, `SELECT coalesce(plaza_id, 0) FROM community_profiles WHERE customer_id=$1`, v.CustomerID).Scan(&city); err != nil && !isNoRows(err) {
+			return nil, err
+		}
+		if city != 0 {
+			z, err := loadPlaza(ctx, a.DB, city)
+			if err != nil && err != errPlazaNotFound {
+				return nil, err
+			}
+			if err == nil {
+				from = z.Center
+			}
+		}
+	}
+	if from != nil {
+		for _, r := range ps {
+			if r.lat != nil && r.lng != nil && plazaKm(*from, LatLng{*r.lat, *r.lng}) > postPlaceKm {
+				r.Area, r.City = "", ""
+			}
 		}
 	}
 	out.Posts = postsOf(ps)

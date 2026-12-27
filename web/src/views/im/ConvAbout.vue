@@ -92,6 +92,7 @@ const lines = computed<string[]>(() => {
     case 'hiring': return r.hiring ? [r.hiring.job_title] : []
     case 'dm': return [t('dm.tag')]
     case 'yp': return r.yp ? [r.yp.name, t('yp.chat.tag')] : []
+    case 'ops': return [t('oc.note')]
     default: return []
   }
 })
@@ -106,6 +107,7 @@ const about = computed(() => {
   if (r.kind === 'hiring' && r.hiring) return { to: `/jobs/${r.hiring.job_id}`, label: t('ix.ab_job'), icon: 'bag' }
   if (r.kind === 'dm' && r.dm?.other.handle) return { to: `/u/${encodeURIComponent(r.dm.other.handle)}`, label: t('dm.page'), icon: 'info' }
   if (r.kind === 'yp' && r.yp) return { to: `/directory/${r.yp.code}`, label: t('yp.page'), icon: 'info' }
+  if (r.kind === 'ops' && r.ops?.other.handle) return { to: `/u/${encodeURIComponent(r.ops.other.handle)}`, label: t('dm.page'), icon: 'info' }
   if (r.kind === 'group') return { to: `${link.value}?info=1`, label: t('grp.info'), icon: 'info' }
   if (r.kind === 'rider' && r.rider?.token) return { to: `/o/${r.rider.token}`, label: t('ix.ab_the_order'), icon: 'bag' }
   return null
@@ -197,7 +199,7 @@ const go = (to: string) => { void router.push(to) }
         <button v-if="canDelete(row)" type="button" class="ab-row bad" data-testid="about-delete" @click="remove">
           <span>{{ t('ix.ab_delete') }}</span><span class="muted">{{ t('ix.ab_only_me') }}</span></button>
       </section>
-      <p v-if="row.kind === 'rider' || row.kind === 'deal' || row.kind === 'job' || row.kind === 'hiring' || row.kind === 'dm' || row.kind === 'yp'" class="muted small ab-foot">{{ t('ix.ab_block_there') }}</p>
+      <p v-if="row.kind === 'rider' || row.kind === 'deal' || row.kind === 'job' || row.kind === 'hiring' || row.kind === 'dm' || row.kind === 'yp' || row.kind === 'ops'" class="muted small ab-foot">{{ t('ix.ab_block_there') }}</p>
     </template>
     <p v-else-if="!error" class="muted ab-gone">{{ t('loading') }}</p>
     <ChatReport v-if="reporting && row?.store?.slug" :path="`/customer/chats/${row.store.slug}/report`" :title="t('ch.report_store')" optout

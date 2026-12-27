@@ -232,25 +232,15 @@ func TestReachBorders(t *testing.T) {
 	if r := reachOf(t, id); r.heat != 120 || r.km != 100 {
 		t.Fatalf("the first tier: %+v", r)
 	}
-	// reads: a city's list, every page, as someone whose pages are in a language
+	// reads: a city's "推荐", all of it, as someone whose pages are in a language
 	reads := func(plazaID, postID int64, v app.PostViewer, lang string) bool {
 		t.Helper()
-		for off := 0; ; {
-			page, err := testApp.PlazaFeed(ctx, v, plazaID, app.PlazaQuery{Tab: "new", Lang: lang, Offset: off})
-			noErr(t, err)
-			for _, f := range page.Posts {
-				if f.ID == postID {
-					if !f.Far {
-						t.Fatalf("read in city %d, not marked as from afar: %+v", plazaID, f)
-					}
-					return true
-				}
-			}
-			off += len(page.Posts)
-			if !page.More || len(page.Posts) == 0 {
-				return false
-			}
+		_, byID := plazaPostsAs(t, v, plazaID, app.PlazaQuery{Tab: "rec", Lang: lang})
+		f, ok := byID[postID]
+		if ok && !f.Far {
+			t.Fatalf("read in city %d, not marked as from afar: %+v", plazaID, f)
 		}
+		return ok
 	}
 	anyone := app.PostViewer{}
 	my := func() app.MyHeatPost {

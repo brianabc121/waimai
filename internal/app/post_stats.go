@@ -184,6 +184,13 @@ func (a *App) RecordPostEvents(ctx context.Context, customerID int64, in PostEve
 			if err != nil {
 				return err
 			}
+			if e.K == "view" && tag.RowsAffected() == 0 {
+				// seen again that day, on another page: one seen twice is not
+				// recommended again for a while (PLAZA_RECO_DESIGN RC52)
+				if _, err := tx.Exec(ctx, `UPDATE post_seen SET n = n + 1 WHERE post_id = $1 AND kind = 'view' AND who = $2 AND day = current_date AND n < 1000`, e.ID, who); err != nil {
+					return err
+				}
+			}
 			if e.K == "share" || e.K == "read" {
 				continue
 			}

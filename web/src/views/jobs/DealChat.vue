@@ -395,6 +395,8 @@ function key(e: KeyboardEvent) {
               <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6" /></svg></button>
           </span>
         </div>
+        <!-- a model wrote it, for an account of the platform (docs/OPS_API_DESIGN.md YY50, YY55) -->
+        <div v-if="m.data?.ai && !m.removed" class="ai-tag" :class="{ mine: m.mine }" data-testid="deal-ai"><i>{{ t('dl.ai') }}</i></div>
         <MsgReacts v-if="m.reacts?.length" :reacts="reactsOf(m.reacts, me)" :mine="m.mine" @toggle="e => acts.react(m, e)" />
         </template>
       </template>
@@ -445,6 +447,9 @@ function key(e: KeyboardEvent) {
 .tip p { margin: 4px 0 0; }
 .row { display: flex; }
 .row.mine { justify-content: flex-end; }
+.ai-tag { display: flex; margin: -2px 4px 0; }
+.ai-tag.mine { justify-content: flex-end; }
+.ai-tag i { font-style: normal; font-size: 11px; line-height: 1.5; color: #6b5a48; background: #efe7dc; border-radius: 4px; padding: 0 5px; }
 .bub { max-width: 78%; padding: 8px 12px; border-radius: 14px; background: #fffdf8; border: 1px solid #efe3d1; white-space: pre-wrap; word-break: break-word; font-size: 14px; }
 .bub.tail { border-end-start-radius: 4px; }
 .mine .bub { background: var(--red, #a02c20); border-color: var(--red, #a02c20); color: #fff6e3; }

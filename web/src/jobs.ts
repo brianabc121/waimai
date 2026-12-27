@@ -542,6 +542,10 @@ extend({
   'dl.block': ['屏蔽', 'Block'], 'dl.unblock': ['取消屏蔽', 'Unblock'], 'dl.block_confirm': ['屏蔽后对方不能再给你发消息。确定？', 'They will not be able to write to you. Block?'],
   'dl.report': ['举报这条', 'Report this'], 'dl.removed': ['这条消息违反规范，已被平台删除', 'This message broke the rules and was taken down'],
   'dl.read': ['已读', 'Read'], 'dl.store': ['店家', 'Store'], 'dl.you': ['你', 'You'],
+  // a chat with an account of the platform (opsChat.ts, docs/OPS_API_DESIGN.md YY50, YY55): a model's first words, someone asked for
+  'dl.ev.ops_ai': ['我是河马的 AI 助手，回答不对可以随时说“转人工”。', 'I am Hippo’s AI assistant. If my answer is not right, say “talk to a person” any time.'],
+  'dl.ev.ops_human': ['已经转给平台的工作人员，请稍等。', 'Passed on to someone from the platform. They will answer shortly.'],
+  'dl.ai': ['AI 回复', 'AI reply'],
   'dl.ev.applied': ['投递了“{title}”', 'Applied to "{title}"'], 'dl.ev.withdrawn': ['已撤回投递', 'The application was withdrawn'],
   'dl.ev.seen': ['店家已查看你的名片', 'The store read your card'], 'dl.ev.closed': ['职位已关闭', 'The job closed'],
   'dl.ev.interview_ok': ['确认参加面试', 'Will come to the interview'], 'dl.ev.interview_change': ['想改面试时间', 'Asked for another time'],
