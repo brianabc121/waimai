@@ -245,7 +245,9 @@ for (let i = 0; (await api(ann, 'GET', '/customer/level?brief=1')).shown; i++) {
 }
 await bob.goto(BASE + `/p/${postId}`)
 await bob.waitForSelector(`${tid('post')}[data-id="${postId}"]`)
-expect(await bob.locator(tid('lv-badge')).count() === 0 && !(await api(bob, 'GET', `/posts/${postId}`)).author.lv, 'no badge on her post')
+// on her post only: "更多推荐" under it has other people's posts, whose levels
+// are shown now (whether that list had come yet decided this, 2026-12-27)
+expect(await bob.locator(`${tid('post')}[data-id="${postId}"] ${tid('lv-badge')}`).count() === 0 && !(await api(bob, 'GET', `/posts/${postId}`)).author.lv, 'no badge on her post')
 await owner.reload()
 await owner.waitForSelector(`${tid('chat-msg')}:has-text("${hello}")`)
 expect(await owner.locator(tid('shop-lv')).count() === 0, 'the store sees no level either')
