@@ -121,7 +121,9 @@ type RecoBoard struct {
 }
 
 // recoBoardSources: the order the places are listed in
-var recoBoardSources = []string{"city", "follow", "country", "hot", "world", "trial", "fresh"}
+// (alike: found by who liked the reader's last few posts, and what is
+// like a post they just did something with: rec:alike and rec:like)
+var recoBoardSources = []string{"city", "follow", "country", "hot", "world", "trial", "fresh", "alike"}
 
 // RecoBoardOf reads the board of a country ("": the platform), worked out
 // again when fresh says so or what is kept is old.
@@ -239,6 +241,7 @@ func (a *App) recoBoard(ctx context.Context, country string) (*RecoBoard, error)
 		}); err != nil {
 		return nil, err
 	}
+	by["alike"] += by["like"]
 	for _, via := range recoBoardSources {
 		b.Sources = append(b.Sources, RecoBoardSrc{Via: via, Views: by[via]})
 	}

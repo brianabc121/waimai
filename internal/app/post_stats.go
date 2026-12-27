@@ -65,7 +65,8 @@ var postEventSources = []string{"", "store", "plaza", "person", "detail", "group
 // (FeedPost.Via): in "推荐" by how it came there, in "附近", in "热门", under a
 // post as "更多推荐". For the platform's board (reco_board.go) and for what
 // a store reads source by source.
-var postEventVias = []string{"", "rec:city", "rec:follow", "rec:hot", "rec:country", "rec:world", "rec:trial", "rec:fresh", "near", "hot", "more"}
+var postEventVias = []string{"", "rec:city", "rec:follow", "rec:hot", "rec:country", "rec:world", "rec:trial", "rec:fresh", "rec:like", "rec:alike",
+	"near", "hot", "more"}
 
 // postSrcOf is the source a store is told a mark came from: "推荐", "附近",
 // the followed's (the page "关注", or mixed into "推荐"), "热门", the store's
@@ -219,7 +220,13 @@ func (a *App) RecordPostEvents(ctx context.Context, customerID int64, in PostEve
 		}
 	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
-		var passed []int64
+		// passed: met in "推荐" and not opened; of them chased, those there
+		// for being like a post the reader just did something with; opened:
+		// what they did more with than meet it
+		var passed, chased, opened []int64
+		for id := range took {
+			opened = append(opened, id)
+		}
 		for _, e := range evs {
 			p, ok := posts[e.ID]
 			if !ok {
@@ -242,6 +249,9 @@ func (a *App) RecordPostEvents(ctx context.Context, customerID int64, in PostEve
 				case strings.HasPrefix(e.Via, "rec:") && !took[e.ID]:
 					// met in "推荐" and passed over (RC42, RC80)
 					passed = append(passed, e.ID)
+					if e.Via == "rec:like" {
+						chased = append(chased, e.ID)
+					}
 				}
 			}
 			if e.K == "view" && tag.RowsAffected() == 0 {
@@ -307,6 +317,9 @@ func (a *App) RecordPostEvents(ctx context.Context, customerID int64, in PostEve
 					return err
 				}
 			}
+		}
+		if err := tasteChased(ctx, tx, customerID, chased, opened); err != nil {
+			return err
 		}
 		return tasteSkips(ctx, tx, rr, customerID, passed)
 	})

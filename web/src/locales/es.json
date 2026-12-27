@@ -24952,5 +24952,13 @@
  "fy.sm.export":"Exportar a Excel",
  "fy.sm.import":"Importar",
  "fy.lts_checked":"Comprobado por nosotros · {d}",
- "fy.lts_note":"No hemos comprobado este número: compruébalo con la autoridad antes de firmar"
+ "fy.lts_note":"No hemos comprobado este número: compruébalo con la autoridad antes de firmar",
+ "rcm.w.like_like":"Parecido a la publicación que te acaba de gustar",
+ "rcm.w.like_save":"Parecido a la publicación que acabas de guardar",
+ "rcm.w.like_read":"Parecido a la publicación que acabas de leer",
+ "rcm.w.like_of":"“{body}”",
+ "rcm.w.like_s":"Una publicación con la que interactúas trae algunas parecidas",
+ "rcm.w.alike":"A quienes les gusta {word} también leen esto",
+ "rcm.w.alike0":"Lo leen personas con gustos parecidos a los tuyos",
+ "rcm.w.alike_s":"A quienes les gustó lo que leíste hace poco también les gustó esta"
 }

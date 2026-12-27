@@ -24952,5 +24952,13 @@
  "fy.sm.export":"Exporter vers Excel",
  "fy.sm.import":"Importer",
  "fy.lts_checked":"Vérifié par nous · {d}",
- "fy.lts_note":"Nous n’avons pas vérifié ce numéro : vérifiez-le auprès de l’autorité avant de signer"
+ "fy.lts_note":"Nous n’avons pas vérifié ce numéro : vérifiez-le auprès de l’autorité avant de signer",
+ "rcm.w.like_like":"Proche du post que vous venez d’aimer",
+ "rcm.w.like_save":"Proche du post que vous venez d’enregistrer",
+ "rcm.w.like_read":"Proche du post que vous venez de lire",
+ "rcm.w.like_of":"“{body}”",
+ "rcm.w.like_s":"Un post auquel vous réagissez en amène quelques-uns du même genre",
+ "rcm.w.alike":"Ceux qui aiment {word} lisent aussi ceci",
+ "rcm.w.alike0":"Lu par des personnes aux goûts proches des vôtres",
+ "rcm.w.alike_s":"Ceux qui ont aimé ce que vous avez lu récemment ont aussi aimé celui-ci"
 }

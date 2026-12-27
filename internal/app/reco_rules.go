@@ -124,6 +124,27 @@ type RecoRules struct {
 	// TopTags: so many of a reader's strongest tags have one of any twenty
 	// in a row each (RC82)
 	TopTags int `json:"top_tags"`
+	// what is like a post the reader just did something with (相关追推,
+	// RC79, RC80): ChaseSlots places of every batch, ChaseMax posts brought
+	// by one post, ChaseFind found for one at most; ChasePass of them in a
+	// row passed over and it brings no more
+	ChaseSlots int `json:"chase_slots"`
+	ChaseMax   int `json:"chase_max"`
+	ChaseFind  int `json:"chase_find"`
+	ChasePass  int `json:"chase_pass"`
+	// "喜欢这条的人还喜欢" (RC81): two posts of the last AlikeDays are alike
+	// by the people who liked both, AlikeCommon of them at least; a new
+	// customer and one of a circle among them count AlikeHalf; AlikeTop are
+	// kept of a post; the reader's last AlikeRecent posts are what the
+	// others are held against; AlikeFind found for a reading at most; a
+	// card says so of one this alike at least (AlikeSay)
+	AlikeDays   int     `json:"alike_days"`
+	AlikeCommon float64 `json:"alike_common"`
+	AlikeHalf   float64 `json:"alike_half"`
+	AlikeTop    int     `json:"alike_top"`
+	AlikeRecent int     `json:"alike_recent"`
+	AlikeFind   int     `json:"alike_find"`
+	AlikeSay    float64 `json:"alike_say"`
 }
 
 func defaultRecoRules() RecoRules {
@@ -149,6 +170,8 @@ func defaultRecoRules() RecoRules {
 		DistLocal:  map[string]float64{"city": 2.0, "near": 1.2, "country": 0.8, "world": 0.5},
 		DistWide:   map[string]float64{"city": 1.2, "near": 1.1, "country": 1.0, "world": 1.0},
 		FreshSlots: 1, FreshQ: 1.3, FreshRun: 3, FreshDays: 14, TopTags: 3,
+		ChaseSlots: 2, ChaseMax: 6, ChaseFind: 30, ChasePass: 2,
+		AlikeDays: 30, AlikeCommon: 3, AlikeHalf: 0.5, AlikeTop: 20, AlikeRecent: 20, AlikeFind: 60, AlikeSay: 0.2,
 	}
 }
 
@@ -212,6 +235,21 @@ func readRecoRules(ctx context.Context, q Querier) (RecoRules, error) {
 	}
 	if r.LocalOf6 < 0 || r.LocalOf6 > 6 {
 		r.LocalOf6 = d.LocalOf6
+	}
+	if r.AlikeDays < 1 {
+		r.AlikeDays = d.AlikeDays
+	}
+	if r.AlikeCommon < 1 {
+		r.AlikeCommon = d.AlikeCommon
+	}
+	if r.AlikeHalf <= 0 || r.AlikeHalf > 1 {
+		r.AlikeHalf = d.AlikeHalf
+	}
+	if r.AlikeTop < 1 || r.AlikeTop > 100 {
+		r.AlikeTop = d.AlikeTop
+	}
+	if r.AlikeRecent < 1 || r.AlikeRecent > 100 {
+		r.AlikeRecent = d.AlikeRecent
 	}
 	return r, nil
 }

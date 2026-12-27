@@ -24953,5 +24953,13 @@
 "fy.sm.export":"匯出 Excel",
 "fy.sm.import":"批次匯入",
 "fy.lts_checked":"平台查過 · {d}",
-"fy.lts_note":"平台沒有替你查過這個號，簽之前自己去官方查一下"
+"fy.lts_note":"平台沒有替你查過這個號，簽之前自己去官方查一下",
+"rcm.w.like_like":"和你剛贊的那條相似",
+"rcm.w.like_save":"和你剛收藏的那條相似",
+"rcm.w.like_read":"和你剛看的那條相似",
+"rcm.w.like_of":"“{body}”",
+"rcm.w.like_s":"剛互動過的動態會帶出幾條相似的",
+"rcm.w.alike":"喜歡「{word}」的人也在看",
+"rcm.w.alike0":"和你口味相近的人也在看",
+"rcm.w.alike_s":"喜歡你最近看的動態的人，也喜歡這一條"
 }

@@ -58,6 +58,7 @@ func TestRecoOverHTTP(t *testing.T) {
 	}
 	anon.want(401, "UNAUTHENTICATED", "POST", "/admin/community/reco/tags", map[string]any{})
 	ann.want(401, "UNAUTHENTICATED", "POST", "/admin/community/reco/tags/run", map[string]any{})
+	ann.want(401, "UNAUTHENTICATED", "POST", "/admin/community/reco/similar/run", map[string]any{})
 	ann.want(401, "UNAUTHENTICATED", "PUT", "/admin/community/reco/tags/1", map[string]any{})
 	ann.want(401, "UNAUTHENTICATED", "POST", "/admin/community/reco/tags/1/merge", map[string]any{"into": 2})
 	ann.want(401, "UNAUTHENTICATED", "PUT", "/admin/community/reco/keywords/1", map[string]any{"off": true})
@@ -71,6 +72,10 @@ func TestRecoOverHTTP(t *testing.T) {
 	// other tests' posts may still wait after it)
 	if out := admin.want(200, "", "POST", "/admin/community/reco/tags/run", map[string]any{}); out["tagged"] == nil {
 		t.Fatalf("worked out now: %v", out)
+	}
+	// which posts are alike, counted now rather than within the hour (RC81)
+	if out := admin.want(200, "", "POST", "/admin/community/reco/similar/run", map[string]any{}); out["counted"] == nil {
+		t.Fatalf("counted now: %v", out)
 	}
 	if after := admin.want(200, "", "GET", "/admin/community/reco/tags", nil); after["tagged"].(float64) < 1 {
 		t.Fatalf("after working them out: tagged %v of %v", after["tagged"], after["posts"])

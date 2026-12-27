@@ -234,6 +234,21 @@ func TestPostMore(t *testing.T) {
 			len(all), all[0], n[1], n[2], t3, slices.Contains(all, n[2]), slices.Contains(all, t3))
 	}
 
+	// what is about the same things, or was liked by the same people, is
+	// found whatever its age (第三批中, RC81). N2 shares a keyword with the
+	// post: 0.5. T3 shares a tag with it (0.3), and those who liked the
+	// post liked T3 as well (0.6 alike): 0.9. They lead, then the hot one
+	var kw int64
+	noErr(t, testApp.DB.QueryRow(ctx, `INSERT INTO reco_keywords (word, shown) VALUES ($1, $1) RETURNING id`, word("kw")).Scan(&kw))
+	tamper(t, `INSERT INTO post_keywords (post_id, kw_id) VALUES ($1, $3), ($2, $3)`, base, n[2], kw)
+	tamper(t, `INSERT INTO post_similar (post_id, other_id, sim, common) VALUES ($1, $2, 0.6, 5)`, base, t3)
+	t.Cleanup(func() { tamper(t, `DELETE FROM post_similar WHERE post_id=$1`, base) })
+	page, err = testApp.PostMore(ctx, reader, base, 0, 0, nil)
+	noErr(t, err)
+	if got := ids(page); got[0] != t3 || got[1] != n[2] || got[2] != n[1] {
+		t.Fatalf("found by what they are about and by who liked them: %v, want %d, %d, %d first", got, t3, n[2], n[1])
+	}
+
 	// a post nobody may see has no list; nor is there one past the end
 	_, err = testApp.PostMore(ctx, reader, s1, 0, 0, nil)
 	wantCode(t, err, "POST_NOT_FOUND")

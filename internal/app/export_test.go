@@ -1038,6 +1038,21 @@ func (a *App) TasteOrdersAt(ctx context.Context, now time.Time) (int, error) {
 	return a.tasteOrdersAt(ctx, now)
 }
 
+// PostSimilarAt is RunPostSimilar as it would run at that time: for all the
+// posts (mode 1), or for those with something new alone (-1).
+func (a *App) PostSimilarAt(ctx context.Context, now time.Time, mode int) (int, error) {
+	return a.postSimilarAt(ctx, now, mode)
+}
+
+// SetRecoCity sets how many of a city's own posts a pool of "推荐" takes
+// (its newest, and the best of two weeks beside), and answers what puts
+// the numbers back.
+func SetRecoCity(newest, good int) func() {
+	n, g := recoCityNew, recoCityGood
+	recoCityNew, recoCityGood = newest, good
+	return func() { recoCityNew, recoCityGood = n, g }
+}
+
 // the words of a sheet of homes (homes_import.go)
 var (
 	HouseAmountForTest   = houseAmount

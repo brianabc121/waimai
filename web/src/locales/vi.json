@@ -24952,5 +24952,13 @@
  "fy.sm.export":"Xuất Excel",
  "fy.sm.import":"Nhập hàng loạt",
  "fy.lts_checked":"Nền tảng đã tra · {d}",
- "fy.lts_note":"Nền tảng chưa tra số này giúp bạn, hãy tự tra ở cơ quan chức năng trước khi ký"
+ "fy.lts_note":"Nền tảng chưa tra số này giúp bạn, hãy tự tra ở cơ quan chức năng trước khi ký",
+ "rcm.w.like_like":"Giống bài bạn vừa thích",
+ "rcm.w.like_save":"Giống bài bạn vừa lưu",
+ "rcm.w.like_read":"Giống bài bạn vừa đọc",
+ "rcm.w.like_of":"“{body}”",
+ "rcm.w.like_s":"Bài bạn vừa tương tác sẽ kéo theo vài bài tương tự",
+ "rcm.w.alike":"Người thích {word} cũng xem bài này",
+ "rcm.w.alike0":"Những người có sở thích giống bạn cũng xem",
+ "rcm.w.alike_s":"Người thích những bài bạn xem gần đây cũng thích bài này"
 }

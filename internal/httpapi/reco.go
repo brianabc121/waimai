@@ -30,6 +30,7 @@ func (s *Server) recoRoutes(api, admin *gin.RouterGroup) {
 	admin.PUT("/community/reco/tags/:id", s.saveRecoTag)
 	admin.POST("/community/reco/tags/:id/merge", s.mergeRecoTag)
 	admin.POST("/community/reco/tags/run", s.runRecoTags)
+	admin.POST("/community/reco/similar/run", s.runRecoSimilar)
 	admin.GET("/community/reco/keywords", s.recoKeywords)
 	admin.PUT("/community/reco/keywords/:id", s.setRecoKeyword)
 	admin.POST("/community/reco/keywords/:id/merge", s.mergeRecoKeyword)
@@ -45,6 +46,13 @@ func (s *Server) recoTags(c *gin.Context) {
 func (s *Server) runRecoTags(c *gin.Context) {
 	n, err := s.App.RunPostTags(c)
 	reply(c, gin.H{"tagged": n}, err)
+}
+
+// runRecoSimilar counts which posts are alike now rather than within the
+// hour (the task post_similar; docs/PLAZA_RECO_DESIGN.md RC81).
+func (s *Server) runRecoSimilar(c *gin.Context) {
+	n, err := s.App.RunPostSimilar(c)
+	reply(c, gin.H{"counted": n}, err)
 }
 
 func (s *Server) saveRecoTag(c *gin.Context) {

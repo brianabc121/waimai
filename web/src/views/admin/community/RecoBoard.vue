@@ -62,7 +62,7 @@ const tiles = computed<Tile[]>(() => {
 // where it comes from: each place's share, the longest bar filling the row
 const srcTotal = computed(() => (b.value?.sources ?? []).reduce((s, x) => s + x.views, 0))
 const srcMax = computed(() => Math.max(1, ...(b.value?.sources ?? []).map(x => x.views)))
-const srcSub: Record<string, string> = { city: 'cy.rb.s.city_sub', trial: 'cy.rb.s.trial_sub', fresh: 'cy.rb.s.fresh_sub' }
+const srcSub: Record<string, string> = { city: 'cy.rb.s.city_sub', trial: 'cy.rb.s.trial_sub', fresh: 'cy.rb.s.fresh_sub', alike: 'cy.rb.s.alike_sub' }
 const share = (n: number, of: number) => of > 0 ? Math.round(n / of * 100) : 0
 
 // a city's "推荐": its own and what came from outside, in a hundred

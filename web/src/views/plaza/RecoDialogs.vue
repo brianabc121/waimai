@@ -98,6 +98,9 @@ function line(l: WhyLine): [string, string] {
     case 'hot': return [l.city ? t('rcm.w.hot', { city: l.city }) : t('rcm.w.hot0'), t('rcm.w.hot_s', { n: l.n ?? 0 })]
     case 'near': return [l.city ? t('rcm.w.near', { city: l.city }) : t('rcm.w.near0'), l.km != null ? t('rcm.w.near_km', { km: kmName(l.km) }) : t('rcm.w.near_s')]
     case 'fresh': return [t('rcm.w.fresh', { tag: l.tag ?? '' }), t('rcm.w.fresh_s')]
+    // like a post they just did something with: which one, in its first words (RC79)
+    case 'like': return [t('rcm.w.like_' + (l.tag === 'like' || l.tag === 'save' ? l.tag : 'read')), l.word ? t('rcm.w.like_of', { body: l.word }) : t('rcm.w.like_s')]
+    case 'alike': return [l.word ? t('rcm.w.alike', { word: l.word }) : t('rcm.w.alike0'), t('rcm.w.alike_s')]
     case 'follow': case 'store': case 'travel': case 'new': return [t(`rcm.w.${l.k}`), t(`rcm.w.${l.k}_s`)]
   }
   return [t('rcm.w.plain'), t('rcm.w.plain_s')]
