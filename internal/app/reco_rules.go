@@ -64,6 +64,66 @@ type RecoRules struct {
 	TagRun      int `json:"tag_run"`
 	VideoRun    int `json:"video_run"`
 	FirstStores int `json:"first_stores"`
+
+	// what a reader likes (§8.2). Acts: what each thing done with a post
+	// adds to its tags and keywords in the reader's interests (RC42): open,
+	// read, like, save, comment, share, enter (the store, from the post),
+	// follow (its writer), search (the tags the words say), order (the kind
+	// of the store), pick (a tag the reader picked themselves), skip (so
+	// many posts of a tag met in a row and none opened), dislike ("不感兴趣")
+	Acts map[string]float64 `json:"acts"`
+	// AuthorBy: what following a writer adds to how close they are
+	AuthorBy float64 `json:"author_by"`
+	// the three ledgers (RC43): the long one loses half in LongDays, the
+	// recent one in RecentDays, "now" is the NowMinutes before; Books: what
+	// each counts in a strength (long, recent, now); NowBy: the strength of
+	// "now" by the heaviest thing done (open, read, act)
+	LongDays   float64            `json:"long_days"`
+	RecentDays float64            `json:"recent_days"`
+	NowMinutes int                `json:"now_minutes"`
+	Books      [3]float64         `json:"books"`
+	NowBy      map[string]float64 `json:"now_by"`
+	// Layers: what the tags, the keywords and "people alike" count in how
+	// well a post fits a reader (§8.2); a layer a post has nothing for
+	// leaves its share to the others
+	Layers [3]float64 `json:"layers"`
+	// TagCap: the most one tag is of a reader's interests (RC44)
+	TagCap float64 `json:"tag_cap"`
+	// liking, the second factor (§8.3) = LikeBase + LikeBy × fit; FollowAdd
+	// for a writer the reader follows, else KnownAdd for one they answered
+	// to or a store they ordered from; FormAdd for the form they like;
+	// times MutedBy for a kind they asked to see less of, for MuteDays
+	LikeBase  float64 `json:"like_base"`
+	LikeBy    float64 `json:"like_by"`
+	FollowAdd float64 `json:"follow_add"`
+	KnownAdd  float64 `json:"known_add"`
+	FormAdd   float64 `json:"form_add"`
+	MutedBy   float64 `json:"muted_by"`
+	MuteDays  int     `json:"mute_days"`
+	// SkipRun, SkipBy: so many posts of a tag in a row not opened in this
+	// sitting, and the rest of the tag counts this much for it (RC80)
+	SkipRun int     `json:"skip_run"`
+	SkipBy  float64 `json:"skip_by"`
+	// OrderWeek: the most a kind of store adds by orders in a week; KwMax:
+	// the keywords kept of one reader
+	OrderWeek int `json:"order_week"`
+	KwMax     int `json:"kw_max"`
+	// by what the reader chose (RC12): the city's share of any six, and the
+	// distance factor, for "多看本地" and "多看各地" (the default is LocalOf6, Dist)
+	LocalOf6Local int                `json:"local_of6_local"`
+	LocalOf6Wide  int                `json:"local_of6_wide"`
+	DistLocal     map[string]float64 `json:"dist_local"`
+	DistWide      map[string]float64 `json:"dist_wide"`
+	// "换换口味" (RC63, RC83): FreshSlots places of every batch are of a kind
+	// the reader has no interest in, of quality FreshQ at least; a tag shown
+	// there FreshRun times in a row and never opened rests FreshDays
+	FreshSlots int     `json:"fresh_slots"`
+	FreshQ     float64 `json:"fresh_q"`
+	FreshRun   int     `json:"fresh_run"`
+	FreshDays  int     `json:"fresh_days"`
+	// TopTags: so many of a reader's strongest tags have one of any twenty
+	// in a row each (RC82)
+	TopTags int `json:"top_tags"`
 }
 
 func defaultRecoRules() RecoRules {
@@ -77,6 +137,18 @@ func defaultRecoRules() RecoRules {
 		Dist:      map[string]float64{"city": 1.5, "near": 1.2, "country": 1.0, "world": 0.8},
 		CloseKm:   5, CloseBy: 1.1, SoonBy: 1.3,
 		AuthorOf20: 2, TagRun: 2, VideoRun: 3, FirstStores: 1,
+
+		Acts: map[string]float64{"open": 1, "read": 2, "like": 3, "save": 4, "comment": 4, "share": 5, "enter": 3, "follow": 3,
+			"search": 2, "order": 1, "pick": 10, "skip": -0.5, "dislike": -3},
+		AuthorBy: 6, LongDays: 30, RecentDays: 3, NowMinutes: 30,
+		Books: [3]float64{0.4, 0.4, 0.2}, NowBy: map[string]float64{"open": 0.3, "read": 0.6, "act": 1},
+		Layers: [3]float64{0.5, 0.3, 0.2}, TagCap: 0.4,
+		LikeBase: 0.6, LikeBy: 1.6, FollowAdd: 0.5, KnownAdd: 0.3, FormAdd: 0.2, MutedBy: 0.3, MuteDays: 30,
+		SkipRun: 3, SkipBy: 0.7, OrderWeek: 3, KwMax: 200,
+		LocalOf6Local: 5, LocalOf6Wide: 1,
+		DistLocal:  map[string]float64{"city": 2.0, "near": 1.2, "country": 0.8, "world": 0.5},
+		DistWide:   map[string]float64{"city": 1.2, "near": 1.1, "country": 1.0, "world": 1.0},
+		FreshSlots: 1, FreshQ: 1.3, FreshRun: 3, FreshDays: 14, TopTags: 3,
 	}
 }
 
@@ -103,10 +175,34 @@ func readRecoRules(ctx context.Context, q Querier) (RecoRules, error) {
 			r.MaxDays[k] = v
 		}
 	}
-	for k, v := range d.Dist {
-		if _, ok := r.Dist[k]; !ok {
-			r.Dist[k] = v
+	for _, m := range []struct{ have, def map[string]float64 }{{r.Dist, d.Dist}, {r.DistLocal, d.DistLocal}, {r.DistWide, d.DistWide},
+		{r.Acts, d.Acts}, {r.NowBy, d.NowBy}} {
+		for k, v := range m.def {
+			if _, ok := m.have[k]; !ok {
+				m.have[k] = v
+			}
 		}
+	}
+	if r.LongDays <= 0 {
+		r.LongDays = d.LongDays
+	}
+	if r.RecentDays <= 0 {
+		r.RecentDays = d.RecentDays
+	}
+	if r.NowMinutes < 1 {
+		r.NowMinutes = d.NowMinutes
+	}
+	if r.Books[0]+r.Books[1]+r.Books[2] <= 0 {
+		r.Books = d.Books
+	}
+	if r.Layers[0]+r.Layers[1]+r.Layers[2] <= 0 {
+		r.Layers = d.Layers
+	}
+	if r.TagCap <= 0 || r.TagCap > 1 {
+		r.TagCap = d.TagCap
+	}
+	if r.KwMax < 10 {
+		r.KwMax = d.KwMax
 	}
 	if len(r.TierBy) == 0 {
 		r.TierBy = d.TierBy

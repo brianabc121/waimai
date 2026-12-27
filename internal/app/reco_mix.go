@@ -44,15 +44,36 @@ type recoCand struct {
 	Life string  `json:"l,omitempty"`
 	Km   float64 `json:"k"`
 	Soon bool    `json:"x,omitempty"`
+
+	// what the reader's liking is measured on and what came of it, worked
+	// out anew for every batch (RC65) and not kept with the pool: the post's
+	// tags (the heaviest first) and keywords; Like, the second factor of its
+	// score (0: not worked out, which counts as 1); Out, it is of a kind the
+	// reader has shown no interest in (RC63); Less, of a kind they asked to
+	// see less of, which a new post's place is not given to
+	Tags []recoTagW `json:"-"`
+	Kws  []int64    `json:"-"`
+	Like float64    `json:"-"`
+	Out  bool       `json:"-"`
+	Less bool       `json:"-"`
+	// Fresh: in what recoMix answers, it has the place kept for "换换口味"
+	Fresh bool `json:"-"`
 }
 
 func (c recoCand) local() bool { return c.Ring == "city" }
 
+func (c recoCand) hasTag(id int64) bool {
+	return slices.ContainsFunc(c.Tags, func(x recoTagW) bool { return x.ID == id })
+}
+
 // score is the candidate's place among the others (§8.3): quality × liking
-// × freshness × distance. Liking is 1 for everyone until the reader's
-// interests are kept (the third batch).
+// × freshness × distance. Liking is 1 where nothing is known of the reader
+// (taste.liking).
 func (r RecoRules) score(c recoCand, now time.Time) float64 {
 	s := c.Q * r.fresh(c.Life, time.Unix(c.At, 0), now) * r.dist(c.Ring, c.Km)
+	if c.Like > 0 {
+		s *= c.Like
+	}
 	if c.Soon {
 		s *= r.SoonBy
 	}
@@ -70,6 +91,13 @@ type recoMixOpt struct {
 	Plain bool
 	// LocalEnded: the reader was told before that the city's own ran out
 	LocalEnded bool
+	// FreshSlots: places of every batch that are of a kind the reader has
+	// shown no interest in ("换换口味", RC63); FreshQ: of this quality at least
+	FreshSlots int
+	FreshQ     float64
+	// TopTags: the reader's strongest tags, each of which has one of any
+	// twenty in a row where there is one to show (RC82)
+	TopTags []int64
 }
 
 // recoMix picks the next n of a reader's "推荐" from the candidates not shown
@@ -83,7 +111,9 @@ type recoMixOpt struct {
 //	RC60 of any six FarMax are hot from afar
 //	RC61 of any five one is of the platform's accounts
 //	RC62 a place (TrialSlots places) of every batch is a new post's: the one fewest have met
+//	RC63 a place of every batch (from its fifth on) is of a kind the reader has shown no interest in
 //	RC64 among the first four one of the city's own, FirstStores stores'
+//	RC82 each of the reader's strongest tags has one of any twenty in a row
 //
 // Each place takes the candidate with the highest score that the rules let
 // stand there. Where none may, the rules give way in this order: the runs
@@ -203,7 +233,7 @@ func recoMix(r RecoRules, cands, shown []recoCand, n int, now time.Time, opt rec
 		// a new post's place (RC62): the eighth of a batch and, with two, the third as well
 		at := pos % batch
 		if slot := at == batch-3 || opt.TrialSlots >= 2 && at == 2; slot && opt.TrialSlots > 0 {
-			i := slices.IndexFunc(trials, func(c recoCand) bool { return !used[c.ID] && hard(c) })
+			i := slices.IndexFunc(trials, func(c recoCand) bool { return !used[c.ID] && !c.Less && hard(c) })
 			if i >= 0 {
 				c := trials[i]
 				c.Kept = true
@@ -228,6 +258,47 @@ func recoMix(r RecoRules, cands, shown []recoCand, n int, now time.Time, opt rec
 			})
 			if i >= 0 {
 				take(follows[i])
+				continue
+			}
+		}
+		// "换换口味" (RC63): the first place from the fifth of a batch on that
+		// is no one else's, once a batch
+		if opt.FreshSlots > 0 && !opt.Plain && at >= 4 {
+			page := pos - at
+			had := 0
+			for _, x := range seq[page:] {
+				if x.Fresh {
+					had++
+				}
+			}
+			if had < opt.FreshSlots {
+				i := slices.IndexFunc(normal, func(c scored) bool {
+					return !used[c.ID] && c.Out && c.Q >= opt.FreshQ && c.Src != "follow" && hard(c.recoCand) &&
+						(len(seq) == 0 || c.Tag == 0 || seq[len(seq)-1].Tag != c.Tag)
+				})
+				if i >= 0 {
+					c := normal[i].recoCand
+					c.Fresh = true
+					take(c)
+					continue
+				}
+			}
+		}
+		// a tag the reader likes most that none of the last nineteen is of (RC82)
+		if len(seq) >= 19 {
+			due := false
+			for _, tag := range opt.TopTags {
+				if last(19, func(x recoCand) bool { return x.hasTag(tag) }) > 0 {
+					continue
+				}
+				i := slices.IndexFunc(normal, func(c scored) bool { return !used[c.ID] && c.hasTag(tag) && hard(c.recoCand) })
+				if i >= 0 {
+					take(normal[i].recoCand)
+					due = true
+					break
+				}
+			}
+			if due {
 				continue
 			}
 		}

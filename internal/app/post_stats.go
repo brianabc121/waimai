@@ -65,7 +65,7 @@ var postEventSources = []string{"", "store", "plaza", "person", "detail", "group
 // (FeedPost.Via): in "推荐" by how it came there, in "附近", in "热门", under a
 // post as "更多推荐". For the platform's board (reco_board.go) and for what
 // a store reads source by source.
-var postEventVias = []string{"", "rec:city", "rec:follow", "rec:hot", "rec:country", "rec:world", "rec:trial", "near", "hot", "more"}
+var postEventVias = []string{"", "rec:city", "rec:follow", "rec:hot", "rec:country", "rec:world", "rec:trial", "rec:fresh", "near", "hot", "more"}
 
 // postSrcOf is the source a store is told a mark came from: "推荐", "附近",
 // the followed's (the page "关注", or mixed into "推荐"), "热门", the store's
@@ -203,7 +203,23 @@ func (a *App) RecordPostEvents(ctx context.Context, customerID int64, in PostEve
 			reader = z
 		}
 	}
+	// what a signed-in reader did says what they like, in this very request
+	// (PLAZA_RECO_DESIGN RC78): each thing once a day for a post, as it is counted
+	var rr RecoRules
+	if customerID > 0 {
+		if rr, err = readRecoRules(ctx, a.DB); err != nil {
+			return err
+		}
+	}
+	// took: the posts of this batch the reader did more with than meet them
+	took := map[int64]bool{}
+	for _, e := range evs {
+		if e.K != "view" {
+			took[e.ID] = true
+		}
+	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
+		var passed []int64
 		for _, e := range evs {
 			p, ok := posts[e.ID]
 			if !ok {
@@ -216,6 +232,17 @@ func (a *App) RecordPostEvents(ctx context.Context, customerID int64, in PostEve
 				e.ID, e.K, who, seenScope(reader, p.plaza, p.country, p.at, nearKm), e.Via, city)
 			if err != nil {
 				return err
+			}
+			if customerID > 0 && tag.RowsAffected() == 1 {
+				switch {
+				case e.K != "view":
+					if err := tasteWrite(ctx, tx, rr, customerID, e.ID, e.K, rr.Acts[e.K]); err != nil {
+						return err
+					}
+				case strings.HasPrefix(e.Via, "rec:") && !took[e.ID]:
+					// met in "推荐" and passed over (RC42, RC80)
+					passed = append(passed, e.ID)
+				}
 			}
 			if e.K == "view" && tag.RowsAffected() == 0 {
 				// seen again that day, on another page: one seen twice is not
@@ -281,7 +308,7 @@ func (a *App) RecordPostEvents(ctx context.Context, customerID int64, in PostEve
 				}
 			}
 		}
-		return nil
+		return tasteSkips(ctx, tx, rr, customerID, passed)
 	})
 }
 

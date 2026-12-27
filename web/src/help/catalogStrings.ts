@@ -46,6 +46,8 @@ extend({
   'fh.k.c.hide_city.1': ['把{b}关掉。', 'Turn off {b}.'],
   'fh.k.c.no_dm': ['不让群友私聊我', 'Stop group mates messaging me'],
   'fh.k.c.no_dm.1': ['把{b}关掉。', 'Turn off {b}.'],
+  'fh.k.c.reco_off': ['关掉按兴趣推荐', 'Turn off recommendations by interest'],
+  'fh.k.c.reco_off.1': ['把{b}关掉，已经记下的兴趣会马上清掉。', 'Turn off {b}. The interests we kept are deleted at once.'],
   'fh.k.c.block': ['拉黑一个人', 'Block someone'],
   'fh.k.c.block.1': ['在对方的主页上点{b}（手机上在右上角的「⋯」里）。', 'On their page choose {b} (under “⋯” at the top right on a phone).'],
   'fh.k.c.block.n': ['拉黑的人在 {@me.me>me.privacy>pz.blocklist} 里能移出来。', 'You can unblock them under {@me.me>me.privacy>pz.blocklist}.'],

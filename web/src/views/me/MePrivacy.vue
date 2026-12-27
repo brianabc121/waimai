@@ -19,6 +19,7 @@ import '../profile/pfStrings'
 import '../../dm' // 允许群友私聊我
 import '../../follows' // 关注
 import '../../ops' // 平台运营号
+import '../../recoMine' // 推荐设置
 import { myLevel, setLevelShown } from '../../level/level'
 
 const p = reactive<Privacy>({ visibility: 'all', show_city: true, show_stores: false, search: true, shops_see: true, dm: true, far: true })
@@ -138,6 +139,10 @@ const tiers = ['all', 'month', 'self'] as const
       <div v-if="customerMemory" class="card me-rows">
         <label class="sw"><span>{{ t('nm.c.keep') }}<small>{{ t('nm.c.keep_sub') }}</small></span><input :checked="keepNotes" type="checkbox" role="switch" data-testid="privacy-notes" @change="saveNotes" /></label>
       </div>
+      <!-- 推荐设置 (docs/PLAZA_RECO_DESIGN.md RC69) -->
+      <div class="card me-rows">
+        <router-link to="/me/reco" data-testid="privacy-reco" data-help="pv-reco"><span>{{ t('rcm.set') }}<small>{{ t('rcm.set_sub') }}</small></span><span class="v">›</span></router-link>
+      </div>
       <div class="card me-rows">
         <router-link to="/me/blocks" data-testid="privacy-blocks">{{ t('pz.blocklist') }}<span class="v">{{ blocked == null ? '' : t('pz.people_n', { n: blocked }) }} ›</span></router-link>
         <router-link to="/me/community">{{ t('pz.my_record') }}<span class="v">›</span></router-link>
@@ -155,7 +160,7 @@ const tiers = ['all', 'month', 'self'] as const
 .tier:last-child { border-bottom: 0; }
 .tier input { margin-top: 3px; accent-color: var(--red); }
 .tier span { display: grid; gap: 2px; }
-.tier small, .sw small { color: var(--muted); font-size: 12px; display: block; }
+.tier small, .sw small, .me-rows a small { color: var(--muted); font-size: 12px; display: block; }
 .sw { justify-content: space-between; }
 .rows-h { display: block; min-height: 0; padding: 12px 0 2px; border-bottom: 0; cursor: default; }
 .sw input { appearance: none; -webkit-appearance: none; width: 46px; height: 28px; border-radius: 14px; background: #e3d6c4; position: relative; cursor: pointer; flex: none; border: 0; transition: background .2s; }

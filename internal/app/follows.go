@@ -306,10 +306,16 @@ func (a *App) FollowPerson(ctx context.Context, customerID int64, handle, source
 			return err
 		}
 		// the post it was pressed on is kept when it is one of the person followed
-		if _, err := tx.Exec(ctx, `INSERT INTO customer_follows (follower_id, target_id, source, src_post_id) VALUES ($1,$2,$3,
+		kept, err := tx.Exec(ctx, `INSERT INTO customer_follows (follower_id, target_id, source, src_post_id) VALUES ($1,$2,$3,
 				(SELECT p.id FROM posts p WHERE p.id = $4 AND p.author = 'customer' AND p.customer_id = $2)) ON CONFLICT DO NOTHING`,
-			customerID, id, followSource(source), followPost(source)); err != nil {
+			customerID, id, followSource(source), followPost(source))
+		if err != nil {
 			return err
+		}
+		if kept.RowsAffected() > 0 {
+			if err := a.tasteFollowed(ctx, tx, customerID, "c", id); err != nil {
+				return err
+			}
 		}
 		if err := logFollow(ctx, tx, customerID, id, 0, true, followSource(source)); err != nil {
 			return err
@@ -399,6 +405,11 @@ func (a *App) FollowStore(ctx context.Context, customerID int64, slug, source st
 			ON CONFLICT DO NOTHING`, customerID, b.ID, br.ID, followSource(source), followPost(source))
 		if err != nil {
 			return err
+		}
+		if kept.RowsAffected() > 0 {
+			if err := a.tasteFollowed(ctx, tx, customerID, "b", br.ID); err != nil {
+				return err
+			}
 		}
 		if err := logFollow(ctx, tx, customerID, 0, br.ID, true, followSource(source)); err != nil {
 			return err

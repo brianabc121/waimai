@@ -459,7 +459,15 @@ func (w *Worker) tickSlow(ctx context.Context) {
 		w.lastChecklists = time.Now()
 	}
 	if time.Since(w.lastAttribution) > attributionInterval {
-		w.runTask(ctx, "post_orders", a.AttributePostOrders)
+		w.runTask(ctx, "post_orders", func(ctx context.Context) (int, error) {
+			n, err := a.AttributePostOrders(ctx)
+			if err != nil {
+				return n, err
+			}
+			// and what the orders say of what their customers like (PLAZA_RECO_DESIGN RC42)
+			_, err = a.TasteOrders(ctx)
+			return n, err
+		})
 		w.lastAttribution = time.Now()
 	}
 	// customer groups: rush reminders and starts, polls ending, scheduled sends (docs/CUSTOMER_GROUP_DESIGN.md §17.5)

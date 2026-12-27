@@ -930,7 +930,7 @@ func (s *Server) Router() *gin.Engine {
 	s.plazaRoutes(api, admin)
 	s.followRoutes(api, auth, admin)
 	s.heatRoutes(api, admin)
-	s.recoRoutes(admin)
+	s.recoRoutes(api, admin)
 	s.videoRoutes(api, auth, admin)
 	s.chatVideoRoutes(api, auth, admin)
 	s.levelRoutes(api)

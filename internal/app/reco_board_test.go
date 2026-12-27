@@ -181,7 +181,7 @@ func TestRecoBoard(t *testing.T) {
 		t.Fatalf("the board: %d days, %d readers for a new post, small under %d, %s of %v", got.Days, got.TrialViews, got.SmallCity, got.Country, got.Countries)
 	}
 	if want := []app.RecoBoardSrc{{Via: "city", Views: 6}, {Via: "follow", Views: 1}, {Via: "country", Views: 2}, {Via: "hot", Views: 1},
-		{Via: "world", Views: 0}, {Via: "trial", Views: 2}}; !slices.Equal(got.Sources, want) {
+		{Via: "world", Views: 0}, {Via: "trial", Views: 2}, {Via: "fresh", Views: 0}}; !slices.Equal(got.Sources, want) {
 		t.Fatalf("where it comes from: %+v, want %+v", got.Sources, want)
 	}
 	cities := []app.RecoBoardCity{

@@ -61,6 +61,9 @@ func (a *App) SavePost(ctx context.Context, customerID, postID int64, on bool) (
 				if _, err := tx.Exec(ctx, `UPDATE posts SET saves = greatest(saves - 1, 0) WHERE id=$1`, postID); err != nil {
 					return err
 				}
+				if err := a.tasteBack(ctx, tx, customerID, postID, "save"); err != nil {
+					return err
+				}
 			}
 			return tx.QueryRow(ctx, `SELECT saves FROM posts WHERE id=$1`, postID).Scan(&n)
 		}
@@ -88,6 +91,10 @@ func (a *App) SavePost(ctx context.Context, customerID, postID int64, on bool) (
 		}
 		if tag.RowsAffected() > 0 {
 			if _, err := tx.Exec(ctx, `UPDATE posts SET saves = saves + 1 WHERE id=$1`, postID); err != nil {
+				return err
+			}
+			// what they like, written with the keeping itself (RC78)
+			if err := a.taste(ctx, tx, customerID, postID, "save"); err != nil {
 				return err
 			}
 		}

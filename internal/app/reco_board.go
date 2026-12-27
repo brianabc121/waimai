@@ -51,7 +51,7 @@ type RecoBoardNums struct {
 
 // RecoBoardSrc is one of the places what "推荐" shows comes from.
 type RecoBoardSrc struct {
-	// Via: city, follow, hot, country, world, trial
+	// Via: city, follow, hot, country, world, trial, fresh ("换换口味")
 	Via   string `json:"via"`
 	Views int    `json:"views"`
 }
@@ -121,7 +121,7 @@ type RecoBoard struct {
 }
 
 // recoBoardSources: the order the places are listed in
-var recoBoardSources = []string{"city", "follow", "country", "hot", "world", "trial"}
+var recoBoardSources = []string{"city", "follow", "country", "hot", "world", "trial", "fresh"}
 
 // RecoBoardOf reads the board of a country ("": the platform), worked out
 // again when fresh says so or what is kept is old.

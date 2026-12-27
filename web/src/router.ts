@@ -214,6 +214,7 @@ export const router = createRouter({
     { path: '/me/level/perks', component: () => import('./views/me/MyLevelPerks.vue') },
     { path: '/me/level/rules', component: () => import('./views/me/MyLevelRules.vue') },
     { path: '/me/privacy', component: () => import('./views/me/MePrivacy.vue') },
+    { path: '/me/reco', component: () => import('./views/me/MeReco.vue') },
     { path: '/me/blocks', component: () => import('./views/me/MeBlocks.vue') },
     { path: '/me/rules', component: () => import('./views/me/MeRules.vue') },
     { path: '/me/close', component: () => import('./views/me/MeClose.vue') },

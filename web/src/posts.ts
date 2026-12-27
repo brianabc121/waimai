@@ -88,6 +88,9 @@ export interface FeedPost {
   // what it is ("travel": of use anywhere), not by its heat
   // (docs/PLAZA_RECO_DESIGN.md RC3, §6.2)
   ring?: 'near' | 'country' | 'world'; why?: 'travel'
+  // reason: in "推荐", the line that says why this reader has it (RC67): a kind
+  // they read (named in reason_tag), a store they ordered from, or something else for a change
+  reason?: 'tag' | 'store' | 'fresh'; reason_tag?: string
   // where in the plaza the list has it, sent back with what the reader does with it (postStats.ts)
   via?: string
   // near_only: its writer keeps it to people nearby (RC6): told to the writer alone

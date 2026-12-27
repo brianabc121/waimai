@@ -257,6 +257,10 @@ func (a *App) MergeRecoTag(ctx context.Context, actor AdminActor, id, into int) 
 		if _, err := tx.Exec(ctx, `UPDATE reco_tags SET off=true, merged_into=$2, updated_at=now() WHERE id=$1 OR merged_into=$1`, id, into); err != nil {
 			return err
 		}
+		// and what readers like of it is what they like of the other now
+		if err := tasteMerge(ctx, tx, "tag", int64(id), int64(into)); err != nil {
+			return err
+		}
 		return adminAudit(ctx, tx, actor, "community.reco_tag_merge", "reco_tags", int64(id), map[string]any{"into": into})
 	})
 }
@@ -340,6 +344,10 @@ func (a *App) SetRecoKeyword(ctx context.Context, actor AdminActor, id int64, of
 			if _, err := tx.Exec(ctx, `DELETE FROM post_keywords WHERE kw_id=$1`, id); err != nil {
 				return err
 			}
+			// nor is it among what readers like any more
+			if _, err := tx.Exec(ctx, `DELETE FROM customer_interests WHERE kind = 'kw' AND ref_id = $1`, id); err != nil {
+				return err
+			}
 		}
 		return adminAudit(ctx, tx, actor, "community.reco_keyword", "reco_keywords", id, map[string]any{"word": word, "off": off})
 	})
@@ -380,6 +388,9 @@ func (a *App) MergeRecoKeyword(ctx context.Context, actor AdminActor, id, into i
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE reco_keywords SET off=true, merged_into=$2, posts=0, updated_at=now() WHERE id=$1 OR merged_into=$1`, id, into); err != nil {
+			return err
+		}
+		if err := tasteMerge(ctx, tx, "kw", id, into); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE reco_keywords k SET posts = (SELECT count(*) FROM post_keywords pk WHERE pk.kw_id = k.id), updated_at=now() WHERE k.id=$1`, into); err != nil {
