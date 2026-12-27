@@ -14,7 +14,9 @@
 // notice opens them again. The map (FY8, HomesMap.vue): on a computer on the
 // right, on a phone 地图 instead of the list; "搜这一片" lists what that part
 // of the map shows. 离公司近 orders by a place one often goes (FY78,
-// HousePlaces.vue), and the cards say how far from it.
+// HousePlaces.vue), and the cards say how far from it. A city's address
+// (/homes/rent/ph/makati, /homes/sale/ph/makati/2br, §23.9; what search
+// engines are given) opens this with that city, tab and bedrooms chosen.
 import { computed, defineAsyncComponent, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { customer, loadCustomer, loginRoute } from '../../customer'
@@ -24,7 +26,8 @@ import { mapsKey } from '../../maps'
 import { channelCity, type PlazaCity } from '../../plaza'
 import { wide } from '../../wide'
 import {
-  HOUSE_BEDS, HOUSE_BIZ_DEALS, HOUSE_BIZ_KINDS, HOUSE_FURNISH, HOUSE_RENT_KINDS, HOUSE_SALE_KINDS, HOUSE_SORTS, HOUSE_TABS, favHouse, homesError, houseList, housesHome,
+  HOUSE_BEDS, HOUSE_BIZ_DEALS, HOUSE_BIZ_KINDS, HOUSE_FURNISH, HOUSE_RENT_KINDS, HOUSE_SALE_KINDS, HOUSE_SORTS, HOUSE_TABS, favHouse, homesCityPath, homesError,
+  houseBedsOfSlug, houseList, housesHome,
   type HouseAsk, type HouseCard, type HouseDeal, type HousesHome,
 } from '../../homes'
 import { adMore, adSeenCodes } from '../../tgAd'
@@ -37,13 +40,14 @@ import HomesMap from './HomesMap.vue'
 import { boxParam, houseMap, housePlaces, placeName, type HouseBox, type HouseMapOut, type HousePlace } from '../../homesMap'
 const HousePlaces = defineAsyncComponent(() => import('./HousePlaces.vue'))
 
-const props = defineProps<{ tab?: string }>()
+const props = defineProps<{ tab?: string; deal?: string; cc?: string; city?: string; beds?: string }>()
 const router = useRouter(), route = useRoute()
 const TAB_KEY = 'homes-tab'
 const kept = (() => { try { return localStorage.getItem(TAB_KEY) } catch { return null } })()
 // a third tab, 商铺写字楼 (/homes/biz), for what stores list (FY17)
 const tabOf = (s?: string | null): HouseDeal | '' => s === 'sale' || s === 'biz' ? s : ''
-const tab = ref<HouseDeal>(tabOf(props.tab) || (props.tab === undefined && tabOf(kept)) || 'rent')
+const given = props.deal ?? props.tab
+const tab = ref<HouseDeal>(tabOf(given) || (given === undefined && tabOf(kept)) || 'rent')
 const home = ref<HousesHome | null>(null)
 const list = ref<HouseCard[] | null>(null), more = ref(false), total = ref(0), mode = ref('open'), currency = ref('')
 const far = ref<HouseCard[]>([]), farMore = ref(false)
@@ -53,6 +57,7 @@ const { list: cityList, city, choosing, init: initCity, pick } = channelCity()
 const place = computed(() => city.value?.name ?? (mall.loc ? shortPlace(mall.loc.name || regionName(mall.loc.region)) : t('jb.choose_loc')))
 const blank = () => ({ sort: 'new', kind: '', biz: '', min: '', max: '', beds: [] as number[], furnish: '', pets: false, cook: false, short: false, move: '', video: false, foreign: false })
 const f = reactive(blank())
+if (houseBedsOfSlug(props.beds) >= 0 && tab.value !== 'biz') f.beds = [houseBedsOfSlug(props.beds)]
 const cur = computed(() => currency.value || home.value?.currency || '')
 // the map: its key ('' none), shown (always on a computer), its pins, the part of it asked for
 const key = ref(''), showMap = ref(false), pins = ref<HouseMapOut | null>(null), box = ref<HouseBox | null>(null)
@@ -150,7 +155,7 @@ watch(() => [filterKey(), showFilter.value] as const, ([k, open]) => { if (!open
 watch(() => [city.value?.id, mall.loc?.lat, mall.loc?.lng].join('|'), () => { listed = filterKey(); box.value = null; void loadHome(); void load() })
 watch(tab, d => {
   try { localStorage.setItem(TAB_KEY, d) } catch { /* not allowed */ }
-  void router.replace(d === 'rent' ? '/homes' : '/homes/' + d)
+  void router.replace(homesCityPath(d, props.cc && city.value ? city.value : { country: '' }, f.beds.length === 1 ? f.beds[0] : -1))
 })
 function search() { q.value = typed.value.trim(); listed = filterKey(); void load() }
 function clear() { typed.value = ''; q.value = ''; void load() }
@@ -168,7 +173,18 @@ async function create() {
   const to = '/homes/new'
   void router.push((await loadCustomer()) ? to : loginRoute(to))
 }
-function pickCity(c: PlazaCity) { pick(c) }
+// a city's address keeps the city chosen: another one leads to its own
+function pickCity(c: PlazaCity) {
+  pick(c)
+  if (props.cc && c.slug) void router.replace({ path: homesCityPath(tab.value, c, f.beds.length === 1 ? f.beds[0] : -1), query: route.query })
+}
+// the city the address names, when customers see it
+function named(): PlazaCity | null {
+  const l = cityList.value
+  if (!l || !props.cc || !props.city) return null
+  return l.countries.flatMap(c => c.cities).find(x => x.open && x.country.toLowerCase() === props.cc && x.slug === props.city) ?? null
+}
+watch(() => [props.cc, props.city].join('/'), () => { const c = named(); if (c && c.id !== city.value?.id) pick(c) })
 // 有新房源提醒我 (FY9): these filters in this city (homesMore.ts, read when tapped)
 async function keepSearch() {
   if (!customer.verified && !(await loadCustomer())) { void router.push(loginRoute('/homes' + (tab.value === 'rent' ? '' : '/' + tab.value))); return }
@@ -210,8 +226,9 @@ onMounted(async () => {
   void loadCustomer().then(() => loadPlaces())
   if (typeof route.query.q === 'string') typed.value = q.value = route.query.q
   listed = filterKey()
-  const c = await initCity()
-  if (!c) { void loadHome(); void load() }
+  const c = await initCity(), at = named()
+  if (at && at.id !== c?.id) pick(at)
+  else if (!c) { void loadHome(); void load() }
   const aid = Number(route.query.alert)
   if (aid && (customer.verified || await loadCustomer())) void openAlert(aid)
 })
