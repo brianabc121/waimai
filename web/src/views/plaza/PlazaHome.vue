@@ -1,29 +1,32 @@
 <script setup lang="ts">
 // The plaza (docs/FEED_PLAZA_DESIGN.md §7): a city's posts of stores and
 // customers in two columns (three on an iPad, four on a computer). The top
-// says the city (tap to change it), the tabs 推荐 · 最新 (· 热门) and a
+// says the city (tap to change it), the tabs 推荐 · 附近 (· 热门) and a
 // search; under it the topics. What the accounts one follows wrote is a
 // channel of its own, 关注 (FollowingHome, docs/FOLLOW_DESIGN.md GS38). "发言" writes in this city. A city has its
 // own address too, /plaza/<country>/<city> (docs/SEO_DESIGN.md §8.7): it
 // opens that city, and changing the city there changes the address.
 // Since 2026-12-01 the plaza has three channels in one bar (PlazaFrame):
-// this is 动态; 二手闲置 and 求职招聘 are /market and /jobs. A city is read
-// 100 km around its middle; once that is all, what is farther in its country
-// follows under a line (docs/PLAZA_RADIUS_DESIGN.md §6.2, §6.4).
-// Hot posts of cities further away are among the city's own, marked "热门";
-// those left over follow under a line "外地热门", before what is farther; a
-// tab "热门" lists the hottest the city reads (docs/PLAZA_HEAT_DESIGN.md §7).
+// this is 动态; 二手闲置 and 求职招聘 are /market and /jobs.
+// The three tabs (docs/PLAZA_RECO_DESIGN.md §10.1): "推荐" is put together
+// for the reader, ten at a time: the city's own for half of it at the
+// least, with what is hot from afar and what is of use anywhere; where the
+// city's own run out a card says so and what follows is from further away
+// (RC11). "附近" is what is 100 km around the city's middle, the newest or
+// the nearest first; once that is all, what is farther in its country
+// follows under a line (docs/PLAZA_RADIUS_DESIGN.md §6.2, §6.4). "热门" has
+// the hottest the city reads, the country's and everywhere's (RC33).
 import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref, watch } from 'vue'
 import { addPage } from '../../im/pageMerge'
 import { useRoute, useRouter } from 'vue-router'
 import { t } from '../../i18n'
-import { chooseCity, plaza, plazaCities, plazaError, plazaFeed, plazaPath, PLAZA_TOPICS, topicName, type PlazaCity, type PlazaCityList } from '../../plaza'
+import { chooseCity, plaza, plazaCities, plazaError, plazaFeed, plazaPath, PLAZA_TOPICS, topicName, type HotScope, type PlazaCity, type PlazaCityList } from '../../plaza'
 import { over, overList } from '../../plazaOverlay'
 import type { FeedPost } from '../../posts'
 import FeedDialogs from '../feed/FeedDialogs.vue'
 import { fx, gonePost, note, signedIn } from '../feed/feed'
 import { loadProfile } from '../me/me'
-import { goneOf, keptOf } from './listKeep'
+import { endAfter, endOf, goneOf, keptOf } from './listKeep'
 import { customer } from '../../customer'
 import { followingStrip, type StripEntry } from '../../follows'
 import FollowFresh from './FollowFresh.vue'
@@ -38,19 +41,31 @@ const cities = ref<PlazaCityList | null>(null)
 const city = ref<PlazaCity | null>(null)
 const choosing = ref(false)
 // q: a search sent here from another channel's bar (关注)
-const ask = reactive({ tab: String(route.query.tab || 'rec'), topic: String(route.query.topic || ''), q: String(route.query.q || '').trim().slice(0, 40) })
+// scope: which list of 热门; sort: 附近 the newest ('') or the nearest first
+const ask = reactive({ tab: String(route.query.tab || 'rec'), topic: String(route.query.topic || ''), q: String(route.query.q || '').trim().slice(0, 40),
+  scope: 'city' as HotScope, sort: '' as '' | 'near' })
 const typed = ref(ask.q)
 const state = reactive({ posts: [] as FeedPost[], more: false, busy: false, error: '', paused: false, done: false })
 // "更远的动态": past the city's circle, once what is in it is all shown
 const far = reactive({ posts: [] as FeedPost[], more: false, busy: false, on: false })
 
-// "热门" when the platform has hot posts read further away and keeps the tab
+// "热门" when the platform has hot posts read further away and keeps the tab; its lists
 const hotTab = ref(false)
+const hotScopes = ref<HotScope[]>([])
 const tabs = computed(() => hotTab.value ? ['rec', 'new', 'hot'] : ['rec', 'new'])
-// the city's list ends with the hot posts from afar that found no place among its own
-const headAt = computed(() => state.posts.findIndex(p => p.far_head))
-const own = computed(() => headAt.value < 0 ? state.posts : state.posts.slice(0, headAt.value))
-const hotFar = computed(() => headAt.value < 0 ? [] : state.posts.slice(headAt.value))
+// "推荐" as it is for everyone in the city: no topic, no words looked for
+const plainRec = computed(() => ask.tab === 'rec' && !ask.topic && !ask.q)
+// endId: the first post after the city's own ran out; the card "本城的看完了"
+// stands over it (RC11). endDue: it was in a batch all of whose posts from
+// there on are gone: the next batch's first carries it
+const endId = ref(0)
+let endDue = false
+const endAt = computed(() => endId.value ? state.posts.findIndex(p => p.id === endId.value) : -1)
+const own = computed(() => endAt.value < 0 ? state.posts : state.posts.slice(0, endAt.value))
+const beyond = computed(() => endAt.value < 0 ? [] : state.posts.slice(endAt.value))
+// the card: between the two, or at the list's end when nothing follows
+const endCard = computed(() => !plainRec.value || !city.value || !state.done || state.error ? ''
+  : endAt.value >= 0 ? 'mid' : !state.more && !state.busy && state.posts.length ? 'end' : '')
 const banner = computed(() => {
   const c = city.value
   if (!c) return ''
@@ -70,7 +85,9 @@ const banner = computed(() => {
 // at all ends the list.
 // Posts gone from the lists meanwhile no longer count (listKeep.ts); nearAll
 // and farAll are all the server gave of each.
-let seq = 0, given = 0, farGiven = 0, nearAll: FeedPost[] = [], farAll: FeedPost[] = []
+// "推荐" is not read by how many were given: the server keeps what it found
+// for the reading and gives the next ten of it for its cursor (RC65).
+let seq = 0, given = 0, farGiven = 0, nearAll: FeedPost[] = [], farAll: FeedPost[] = [], cursor = '', loadedAt = 0
 async function load(reset: boolean) {
   const c = city.value
   if (!c) return
@@ -78,11 +95,20 @@ async function load(reset: boolean) {
   state.busy = true; state.error = ''
   if (reset) { Object.assign(far, { posts: [], more: false, busy: false, on: false }); farGiven = 0; farAll = [] }
   try {
-    const p = await plazaFeed(c.id, { ...ask, offset: reset ? 0 : given })
+    const rec = ask.tab === 'rec'
+    const p = await plazaFeed(c.id, { ...ask, offset: reset || rec ? 0 : given, cursor: reset ? '' : cursor })
     if (n !== seq) return
-    hotTab.value = !!p.hot_tab
+    hotTab.value = !!p.hot_tab; hotScopes.value = p.hot_scopes ?? []
     // the tab was taken away, or a link names it where there is none
     if (ask.tab === 'hot' && !p.hot_tab) { state.busy = false; ask.tab = 'rec'; return }
+    // nor has every city every list of it
+    if (ask.tab === 'hot' && !hotScopes.value.includes(ask.scope)) { state.busy = false; ask.scope = 'city'; return }
+    cursor = p.cursor ?? ''
+    if (reset) { endId.value = 0; endDue = false; loadedAt = Date.now() }
+    if (!endId.value && (endDue || p.local_end != null)) {
+      endId.value = endOf(p.posts, endDue ? 0 : p.local_end ?? 0, gonePost)
+      endDue = !endId.value
+    }
     // read before the last one was blocked, a page may still have their posts
     const got = keptOf(p.posts, gonePost)
     given = (reset ? 0 : given) + got.length
@@ -93,7 +119,8 @@ async function load(reset: boolean) {
   } catch (e) { if (n === seq) state.error = plazaError(e) }
   if (n !== seq) return
   state.busy = false
-  if (!state.more && !state.error && ask.tab !== 'hot' && !far.on) void loadFar()
+  // "更远的动态" follow under "附近" alone (RC11)
+  if (!state.more && !state.error && ask.tab === 'new' && !far.on) void loadFar()
   else if (!state.error) void stillNear()
 }
 async function loadFar() {
@@ -125,7 +152,7 @@ const cityNote = computed(() => {
   if (c.places && c.places.length > 1) parts.unshift(t('pz.places', { list: c.places.slice(0, 3).join(t('pz.sep')), n: c.places.length }))
   return parts.join(' · ')
 })
-watch(() => [ask.tab, ask.topic, ask.q].join('|'), () => { window.scrollTo({ top: 0 }); void load(true) })
+watch(() => [ask.tab, ask.topic, ask.q, ask.scope, ask.sort].join('|'), () => { window.scrollTo({ top: 0 }); void load(true) })
 
 function pickCity(c: PlazaCity) {
   choosing.value = false
@@ -202,7 +229,8 @@ onActivated(async () => {
   left = 0
   try {
     const p = await plazaFeed(c.id, { ...ask, offset: 0 })
-    fresh.value = p.posts.filter(x => !state.posts.some(y => y.id === x.id)).length
+    // (a new reading of 推荐 starts with other posts anyway: what is new is what went out since)
+    fresh.value = p.posts.filter(x => !state.posts.some(y => y.id === x.id) && (ask.tab !== 'rec' || new Date(x.at).getTime() > loadedAt)).length
   } catch { /* the list stands */ }
 })
 // "关注的人有新动态" over the plain 推荐 (docs/FOLLOW_DESIGN.md GS43): asked
@@ -223,11 +251,22 @@ function showFresh() { fresh.value = 0; window.scrollTo({ top: 0 }); void load(t
 // post deleted and a store hidden from the window over the list (F11a-8)
 watch(() => [fx.blocked, fx.dropped.length, fx.hiddenBrands.length], () => {
   given = Math.max(0, given - goneOf(nearAll, gonePost)); nearAll = nearAll.filter(p => !gonePost(p))
+  if (endId.value) endId.value = endAfter(state.posts, endId.value, gonePost)
   farGiven = Math.max(0, farGiven - goneOf(farAll, gonePost)); farAll = farAll.filter(p => !gonePost(p))
   state.posts = keptOf(state.posts, gonePost)
   far.posts = keptOf(far.posts, gonePost)
 })
 
+// "邀请朋友" on the card: the city's plaza, through the phone's own sharing or as a link to paste
+async function invite() {
+  const c = city.value
+  if (!c) return
+  const url = location.origin + plazaPath(c), text = t('pz.le.share', { city: c.name })
+  if (typeof navigator.share === 'function') {
+    try { await navigator.share({ text, url }); return } catch (e) { if ((e as DOMException)?.name === 'AbortError') return }
+  }
+  try { await navigator.clipboard.writeText(`${text} ${url}`); note(t('pz.le.copied')) } catch { note(url) }
+}
 function search() { ask.q = typed.value.trim() }
 function clearSearch() { typed.value = ''; ask.q = '' }
 async function write() {
@@ -258,6 +297,13 @@ async function write() {
     <div v-if="banner" class="pz-note" data-testid="plaza-banner">
       <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 8h.01" /></svg>{{ banner }}</div>
     <div v-if="state.error" class="banner bad" data-testid="plaza-error">{{ state.error }}</div>
+    <!-- 附近: the newest or the nearest first; 热门: the city's, the country's, everywhere's -->
+    <div v-if="ask.tab === 'new' && city" class="sub" role="tablist" data-testid="plaza-sort">
+      <button v-for="k in (['', 'near'] as const)" :key="k" type="button" role="tab" :aria-selected="ask.sort === k" :class="{ on: ask.sort === k }" :data-sort="k || 'new'" @click="ask.sort = k">{{ t('pz.sort.' + (k || 'new')) }}</button>
+    </div>
+    <div v-else-if="ask.tab === 'hot' && hotScopes.length > 1" class="sub" role="tablist" data-testid="plaza-hot-scopes">
+      <button v-for="k in hotScopes" :key="k" type="button" role="tab" :aria-selected="ask.scope === k" :class="{ on: ask.scope === k }" :data-scope="k" @click="ask.scope = k">{{ t('pz.hs.' + k) }}</button>
+    </div>
     <!-- the people and the stores a search finds, over the posts it finds (GS47) -->
     <FollowFound v-if="ask.q && city" :q="ask.q" @found="accounts = $event" />
     <div v-if="!city && !choosing && !state.error" class="pz-empty">{{ t('pz.pick_hint') }}
@@ -271,19 +317,26 @@ async function write() {
         <div class="acts"><router-link to="/" class="btn primary">{{ t('pz.go_mall') }}</router-link><button type="button" class="btn" @click="choosing = true">{{ t('pz.cities') }}</button></div>
       </template>
     </div>
-    <FollowFresh v-if="ask.tab === 'rec' && !ask.topic && !ask.q && own.length" :accounts="freshFaces" />
+    <FollowFresh v-if="plainRec && own.length" :accounts="freshFaces" />
     <PlazaCards :posts="own" />
-    <template v-if="hotFar.length">
-      <div class="farline hot" data-testid="plaza-far-hot">{{ t('pz.far_hot') }}</div>
-      <PlazaCards :posts="hotFar" data-testid="plaza-far-hot-cards" />
-    </template>
+    <!-- the city's own are all read: what follows is from further away (RC11) -->
+    <section v-if="endCard && city" class="lend" data-testid="plaza-local-end" :data-how="endCard">
+      <p>{{ t(endCard === 'mid' ? 'pz.le.t' : 'pz.le.end', { city: city.name }) }}</p>
+      <div class="lend-acts">
+        <button type="button" class="btn primary" data-testid="plaza-le-write" @click="write">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z" /><path d="m13.5 6.5 4 4" /></svg>{{ t('pz.le.write') }}</button>
+        <button type="button" class="btn" data-testid="plaza-le-invite" @click="invite">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4M8 8l4-4 4 4M5 13v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5" /></svg>{{ t('pz.le.invite') }}</button>
+      </div>
+    </section>
+    <PlazaCards v-if="beyond.length" :posts="beyond" data-testid="plaza-beyond-cards" />
     <template v-if="far.on && far.posts.length && city">
       <div class="farline" data-testid="plaza-far">{{ t('pz.far_line', { km: city.radius_km }) }}</div>
       <PlazaCards :posts="far.posts" far data-testid="plaza-far-cards" />
     </template>
     <div ref="end" class="end">
       <button v-if="state.more || far.more" type="button" class="btn" :disabled="state.busy || far.busy" data-testid="plaza-more" @click="next()">{{ t('fd.more') }}</button>
-      <span v-else-if="state.posts.length + far.posts.length > 6" class="muted small">{{ t('pz.end') }}</span>
+      <span v-else-if="state.posts.length + far.posts.length > 6 && endCard !== 'end'" class="muted small">{{ t('pz.end') }}</span>
     </div>
 
     <template #act>
@@ -300,7 +353,19 @@ async function write() {
 <style scoped>
 .farline { display: flex; align-items: center; gap: 10px; color: #6f5a4b; font-size: 12.5px; font-weight: 600; padding: 4px 2px; }
 .farline::before, .farline::after { content: ""; flex: 1; height: 1px; background: #dccbb4; }
-.farline.hot { color: #b3401f; }
+.sub { display: flex; gap: 6px; flex-wrap: wrap; }
+.sub button { border: 1px solid #e3d2b8; background: #fffaf2; min-height: 0; font-size: 12.5px; line-height: 1.4; padding: 3px 12px; border-radius: 999px; color: #6f5a4b; cursor: pointer; }
+.sub button.on { border-color: var(--red); background: #fff; color: var(--red); font-weight: 700; }
+.lend { display: grid; gap: 12px; background: #fffaf2; border: 1px solid #ecdcc4; border-radius: 14px; padding: 14px 16px; }
+.lend p { margin: 0; color: #5a4636; font-size: 13.5px; line-height: 1.6; }
+.lend-acts { display: flex; gap: 10px; flex-wrap: wrap; }
+.lend-acts .btn { flex: 1 1 140px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; border-radius: 999px; }
+/* on a computer: the words on the left, the two buttons beside them at their own width */
+@media (min-width: 900px) {
+  .lend { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+  .lend-acts { flex-wrap: nowrap; }
+  .lend-acts .btn { flex: none; padding-inline: 18px; }
+}
 .end { display: grid; place-items: center; padding: 18px 0 8px; min-height: 20px; }
 .quiet { padding: 34px 0; }
 .fresh { justify-self: center; border: 0; border-radius: 999px; background: var(--red); color: #fff; font-size: 13px; font-weight: 600; padding: 6px 16px; cursor: pointer; box-shadow: 0 3px 10px rgba(143, 37, 27, .25); }

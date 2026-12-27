@@ -41,12 +41,13 @@ func TestReviewR12B6ReachAppealLeavesRemoved(t *testing.T) {
 }
 
 // B24-2: a city whose newest posts are nearly all hot ones from afar still
-// shows its own under them.
+// shows its own: "附近" has them alone, and in "推荐" half of the first ten
+// are the city's own, though every one from afar scores higher (RC10).
 func TestReviewR12B6OwnPostsUnderManyFromAfar(t *testing.T) {
 	ctx, a := context.Background(), need(t)
 	p, s, writer := heatCity(t)
 	reachOn(t, nil)
-	away, there := reachCity(t, p, p.cc, 1.35)
+	_, there := reachCity(t, p, p.cc, 1.35)
 	mine := map[int64]bool{}
 	for range 5 {
 		post, err := customerPost(t, writer, s, "本城的早茶 "+word("h"))
@@ -59,25 +60,32 @@ func TestReviewR12B6OwnPostsUnderManyFromAfar(t *testing.T) {
 	tamper(t, `INSERT INTO posts (author, customer_id, body, lang, media, status, plaza_id, plaza, topic, tag_items, lat, lng, area, heat, heat_tier, reach_km, reach_mode)
 		SELECT author, customer_id, body || n, lang, media, status, plaza_id, plaza, topic, tag_items, lat, lng, area, 300, 1, 100, 'manual'
 		FROM posts, generate_series(1, 90) n WHERE id=$1`, hot.ID)
-	for _, tab := range []string{"new", "rec"} {
-		page, err := a.PlazaFeed(ctx, app.PostViewer{}, plazaOf(t, s), app.PlazaQuery{Tab: tab})
-		noErr(t, err)
-		own := 0
-		for _, f := range page.Posts {
-			if mine[f.ID] {
-				own++
-			}
-		}
-		if own != 5 || !page.More {
-			t.Fatalf("%s: %d of the city's own 5 posts on the first page of %d, more %v", tab, own, len(page.Posts), page.More)
-		}
-		// page after page, each once
-		all, by := plazaPosts(t, plazaOf(t, s), tab)
-		if len(all) != 95 || len(by) != 95 {
-			t.Fatalf("%s: %d posts, %d different; want 95", tab, len(all), len(by))
+	city := plazaOf(t, s)
+	all, by := plazaPosts(t, city, "new")
+	if len(all) != 5 || len(by) != 5 {
+		t.Fatalf("附近: %d posts; want the city's own 5", len(all))
+	}
+	for _, f := range all {
+		if !mine[f.ID] || f.Far {
+			t.Fatalf("附近: post %d is not the city's own", f.ID)
 		}
 	}
-	_ = away
+	page, err := a.PlazaFeed(ctx, app.PostViewer{}, city, app.PlazaQuery{Tab: "rec"})
+	noErr(t, err)
+	own := 0
+	for _, f := range page.Posts {
+		if mine[f.ID] {
+			own++
+		}
+	}
+	if own != 5 || len(page.Posts) != 10 || !page.More {
+		t.Fatalf("推荐: %d of the city's own 5 posts among the first %d, more %v", own, len(page.Posts), page.More)
+	}
+	// ten after ten, each once; the card "本城的看完了" after the city's last
+	list, end := recoRead(t, app.PostViewer{}, city, app.PlazaQuery{})
+	if len(list) != 95 || end != 10 {
+		t.Fatalf("推荐: %d posts, the city's own end at %d; want 95 and 10", len(list), end)
+	}
 }
 
 // B24-3: a customer's post of a group order at a store that is not on the
@@ -235,16 +243,16 @@ func TestReviewR12B6HotFromAcrossTheBorder(t *testing.T) {
 	post, err := customerPost(t, writer, s, "隔着边境也能看到 "+word("b"))
 	noErr(t, err)
 	tamper(t, `UPDATE posts SET lang = 'zh' WHERE id=$1`, post.ID)
-	if _, by := plazaPostsIn(t, abroad, "new", "zh"); by[post.ID].ID != 0 {
+	if _, by := plazaPostsIn(t, abroad, "rec", "zh"); by[post.ID].ID != 0 {
 		t.Fatalf("not hot, it is read across the border: %v", by[post.ID])
 	}
 	// pushed by kilometres it stays in its country, though the city is 56 km off
 	noErr(t, a.SetPostReach(ctx, admin, post.ID, app.ReachIn{Do: "manual", Km: 100, Days: 1}))
-	if _, by := plazaPostsIn(t, abroad, "new", "zh"); by[post.ID].ID != 0 {
+	if _, by := plazaPostsIn(t, abroad, "rec", "zh"); by[post.ID].ID != 0 {
 		t.Fatalf("pushed 100 km, it is read across the border: %v", by[post.ID])
 	}
 	noErr(t, a.SetPostReach(ctx, admin, post.ID, app.ReachIn{Do: "manual", Scope: "world", Days: 1}))
-	_, by := plazaPostsIn(t, abroad, "new", "zh")
+	_, by := plazaPostsIn(t, abroad, "rec", "zh")
 	if f, ok := by[post.ID]; !ok || !f.Far || f.Hot != "pick" {
 		t.Fatalf("across the border: there %v, far %v, marked %q", ok, f.Far, f.Hot)
 	}
@@ -262,7 +270,7 @@ func TestReviewR12B6HotFromAcrossTheBorder(t *testing.T) {
 	if !there || d.Cities < 1 || !d.ReachWorld {
 		t.Fatalf("read in %d cities from afar, the one across the border among them: %v", d.Cities, there)
 	}
-	if _, by := plazaPosts(t, plazaOf(t, s), "new"); by[post.ID].Far {
+	if _, by := plazaPosts(t, plazaOf(t, s), "rec"); by[post.ID].ID == 0 || by[post.ID].Far {
 		t.Fatal("at home it is not from afar")
 	}
 }
