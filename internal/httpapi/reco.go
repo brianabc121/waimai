@@ -8,7 +8,22 @@ import (
 
 // The plaza's recommendations (docs/PLAZA_RECO_DESIGN.md): the platform's
 // interest tags and keywords (§12.6).
-func (s *Server) recoRoutes(admin *gin.RouterGroup) {
+func (s *Server) recoRoutes(api, admin *gin.RouterGroup) {
+	// the reader's own (§10.3–§10.5, §16.4): "不感兴趣" and taking it back,
+	// "为什么推荐这条", the page "推荐设置"
+	w := s.limit(s.publicWrites)
+	api.POST("/customer/posts/:id/feedback", w, s.postFeedback(true))
+	api.DELETE("/customer/posts/:id/feedback", w, s.postFeedback(false))
+	api.GET("/posts/:id/why", s.postWhy)
+	api.GET("/customer/reco", s.recoMine)
+	api.PUT("/customer/reco", w, s.saveRecoMine)
+	api.POST("/customer/reco/tags", w, s.recoPick)
+	api.DELETE("/customer/reco/tags/:id", w, s.recoDrop("tag"))
+	api.DELETE("/customer/reco/words/:id", w, s.recoDrop("kw"))
+	api.DELETE("/customer/reco/muted/:id", w, s.recoUnmute)
+	api.DELETE("/customer/reco/quiet/:id", w, s.recoUnquiet)
+	api.POST("/customer/reco/clear", w, s.recoClear)
+
 	admin.GET("/community/reco/board", s.recoBoard)
 	admin.GET("/community/reco/tags", s.recoTags)
 	admin.POST("/community/reco/tags", s.saveRecoTag)
@@ -90,5 +105,128 @@ func (s *Server) mergeRecoKeyword(c *gin.Context) {
 // country; ?fresh=1 works it out again now.
 func (s *Server) recoBoard(c *gin.Context) {
 	out, err := s.App.RecoBoardOf(c, c.Query("country"), c.Query("fresh") == "1")
+	reply(c, out, err)
+}
+
+// ---- the reader's own ----
+
+func (s *Server) postFeedback(on bool) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		cu, ok := s.me(c)
+		if !ok {
+			return
+		}
+		id, ok := idParam(c, "id")
+		if !ok {
+			return
+		}
+		// tag: the kind "少看这类内容" is said of (one of the post's; none: its heaviest)
+		var in struct {
+			Kind string `json:"kind"`
+			Tag  int64  `json:"tag"`
+		}
+		if on && !bind(c, &in) {
+			return
+		}
+		reply(c, gin.H{"ok": true}, s.App.PostFeedback(c, cu.ID, id, in.Kind, in.Tag, on))
+	}
+}
+
+// postWhy: ?plaza= the city whose "推荐" it is read in; lat, lng where the
+// reader is.
+func (s *Server) postWhy(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	out, err := s.App.PostWhyOf(c, s.viewer(c), id, queryInt(c, "plaza"), position(c))
+	reply(c, out, err)
+}
+
+func (s *Server) recoMine(c *gin.Context) {
+	cu, ok := s.me(c)
+	if !ok {
+		return
+	}
+	out, err := s.App.RecoMineOf(c, cu.ID, reqLang(c))
+	reply(c, out, err)
+}
+
+func (s *Server) saveRecoMine(c *gin.Context) {
+	cu, ok := s.me(c)
+	if !ok {
+		return
+	}
+	var in app.RecoMineIn
+	if !bind(c, &in) {
+		return
+	}
+	out, err := s.App.SaveRecoMine(c, cu.ID, in, reqLang(c))
+	reply(c, out, err)
+}
+
+// recoPick: the tags picked; none is "跳过".
+func (s *Server) recoPick(c *gin.Context) {
+	cu, ok := s.me(c)
+	if !ok {
+		return
+	}
+	var in struct {
+		IDs []int `json:"ids"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	out, err := s.App.RecoPick(c, cu.ID, in.IDs, reqLang(c))
+	reply(c, out, err)
+}
+
+func (s *Server) recoDrop(kind string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		cu, ok := s.me(c)
+		if !ok {
+			return
+		}
+		id, ok := idParam(c, "id")
+		if !ok {
+			return
+		}
+		out, err := s.App.RecoDrop(c, cu.ID, kind, id, reqLang(c))
+		reply(c, out, err)
+	}
+}
+
+func (s *Server) recoUnmute(c *gin.Context) {
+	cu, ok := s.me(c)
+	if !ok {
+		return
+	}
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	out, err := s.App.RecoUnmute(c, cu.ID, id, reqLang(c))
+	reply(c, out, err)
+}
+
+func (s *Server) recoUnquiet(c *gin.Context) {
+	cu, ok := s.me(c)
+	if !ok {
+		return
+	}
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	out, err := s.App.RecoUnquiet(c, cu.ID, id, reqLang(c))
+	reply(c, out, err)
+}
+
+func (s *Server) recoClear(c *gin.Context) {
+	cu, ok := s.me(c)
+	if !ok {
+		return
+	}
+	out, err := s.App.RecoClear(c, cu.ID, reqLang(c))
 	reply(c, out, err)
 }

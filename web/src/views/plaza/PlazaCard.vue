@@ -11,7 +11,13 @@
 // made (brian 2026-12-27). One from a city further away, within 100 km,
 // says "来自大马尼拉 · 83 公里" (docs/PLAZA_HEAT_DESIGN.md §7.1). Whatever "推荐" shows from past the city says where it is
 // from (docs/PLAZA_RECO_DESIGN.md RC3): with how far inside the country,
-// the city alone from abroad ("来自新加坡").
+// the city alone from abroad ("来自新加坡"). In "推荐" (reco) a card's "…" (a
+// long press on a phone) opens what the reader can say of it: 不感兴趣,
+// 为什么推荐这条 (RC68; the sheets are RecoDialogs.vue). The card itself
+// does not say why this reader has it (RC67 had a line, "你常看 火锅烧烤":
+// the reader is not to notice how the list is made, brian 2026-12-27); what
+// the server found is in data-reason, for the tests. A card
+// they said 不感兴趣 of folds to one line with "撤销".
 import { computed, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import '../../follows'
@@ -31,9 +37,12 @@ import { lvRing } from '../../level/look'
 import { runLeft, runOpen, runTitle } from '../../runs'
 import '../../plazaRuns'
 import { houseCardPrice, houseCardShape, houseCardTag } from '../../homesNav'
+import { plazaError } from '../../plaza'
+import { hushed, postFeedbackOff, rx, saidText } from '../../recoMine'
+import { note } from '../feed/feed'
 
-// src: the plaza, or a person's page (§5.3)
-const props = defineProps<{ post: FeedPost; src?: 'plaza' | 'person'; far?: boolean }>()
+// src: the plaza, or a person's page (§5.3); reco: a card of "推荐"
+const props = defineProps<{ post: FeedPost; src?: 'plaza' | 'person'; far?: boolean; reco?: boolean }>()
 const p = computed(() => props.post)
 // where the list has it, for what the reader does with it (postStats.ts)
 watch(() => [p.value.id, p.value.via] as const, ([id, via]) => postVia(id, via), { immediate: true })
@@ -92,10 +101,40 @@ const route = useRoute()
 // a post "推荐" shows because the reader follows its writer is counted apart (GS84)
 const from = computed(() => p.value.mix && (props.src ?? 'plaza') === 'plaza' ? 'mix' as const : props.src ?? 'plaza')
 const to = computed(() => meetup.value ? meetupPath(meetup.value) : yp.value?.code ? `/directory/${yp.value.code}` : overTo(route, `/p/${p.value.id}`, { from: from.value }))
+
+// what the reader said of it here, and whether it is another card of a
+// writer they asked not to be shown
+const said = computed(() => props.reco ? rx.said[p.value.id] : undefined)
+const hush = computed(() => !!props.reco && hushed(p.value))
+const canSay = computed(() => !!props.reco && !p.value.mine && !checking.value)
+// the "…" lies on a picture, or on the cream of a card of text
+const onText = computed(() => !cover.value && !meetup.value && !yp.value && !(news.value?.pic && news.value.state === 'ok') && !(goCard.value && goPic.value))
+function menu(e: MouseEvent) {
+  const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
+  rx.menu = { post: p.value, x: r.right, y: r.bottom }
+}
+// a long press on a phone; a mouse keeps the browser's own menu of the link
+function held(e: MouseEvent) {
+  if (!canSay.value || (e as PointerEvent).pointerType !== 'touch') return
+  e.preventDefault()
+  rx.menu = { post: p.value, x: e.clientX, y: e.clientY }
+}
+async function undo() {
+  try {
+    await postFeedbackOff(p.value.id)
+    delete rx.said[p.value.id]
+    note(t('rcm.undone'))
+  } catch (e) { note(plazaError(e)) }
+}
 </script>
 
 <template>
-  <router-link v-post-seen="[p.id, from]" :to="to" class="pc" :class="{ marked: (hot || p.followed) && !checking }" data-testid="plaza-card" :data-id="p.id" :data-kind="p.author.kind" :data-far="p.far ? '1' : undefined" :data-ring="p.ring">
+  <div v-if="said" class="pc said" data-testid="plaza-card-said" :data-id="p.id" :data-said="said.kind">
+    <p>{{ saidText(said) }}</p>
+    <button type="button" data-testid="card-undo" @click="undo">{{ t('rcm.undo') }}</button>
+  </div>
+  <div v-else-if="!hush" class="pcw" :class="{ say: canSay }">
+  <router-link v-post-seen="[p.id, from]" :to="to" class="pc" :class="{ marked: (hot || p.followed) && !checking }" data-testid="plaza-card" :data-id="p.id" :data-kind="p.author.kind" :data-far="p.far ? '1' : undefined" :data-ring="p.ring" :data-reason="reco && !checking ? p.reason : undefined" :data-reason-tag="reco && !checking ? p.reason_tag : undefined" @contextmenu="held">
     <div v-if="meetup && look" class="mtp" data-testid="card-meetup" :data-code="meetup.code">
       <span class="mcv" :style="meetup.cover ? {} : { background: look.bg }"><img v-small="190" v-if="meetup.cover" :src="meetup.cover" alt="" loading="lazy" decoding="async" /><i v-else aria-hidden="true">{{ look.icon }}</i>
         <em>{{ t('hz.nav') }}</em></span>
@@ -151,6 +190,10 @@ const to = computed(() => meetup.value ? meetupPath(meetup.value) : yp.value?.co
     <span v-if="checking" class="wait" data-testid="card-checking">{{ t(p.status !== 'preparing' ? 'ps.st.checking' : p.media[0]?.way?.state === 'failed' ? 'vdo.s.failed' : 'ps.st.preparing') }}</span>
     <span class="hint" aria-hidden="true">{{ t('pz.open_hint') }}</span>
   </router-link>
+    <button v-if="canSay" type="button" class="dots" :class="{ plain: onText }" :aria-label="t('rcm.more')" aria-haspopup="menu" data-testid="card-more" @click="menu">
+      <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="5.5" cy="12" r="1.8" fill="currentColor" /><circle cx="12" cy="12" r="1.8" fill="currentColor" /><circle cx="18.5" cy="12" r="1.8" fill="currentColor" /></svg>
+    </button>
+  </div>
 </template>
 
 <style scoped>
@@ -211,6 +254,15 @@ const to = computed(() => meetup.value ? meetupPath(meetup.value) : yp.value?.co
 .lk { display: inline-flex; align-items: center; gap: 2px; flex: none; }
 .lk.on { color: var(--red); }
 .wait { position: absolute; top: 8px; inset-inline-start: 8px; background: rgba(183, 121, 31, .92); color: #fff; font-size: 11px; line-height: 18px; padding: 0 6px; border-radius: 4px; }
+/* "推荐": the "…", and a card folded after 不感兴趣 */
+.pcw { position: relative; break-inside: avoid; }
+.dots { position: absolute; top: 6px; inset-inline-end: 6px; z-index: 1; width: 26px; height: 26px; min-height: 0; padding: 0; border: 0; border-radius: 50%; display: grid; place-items: center; background: rgba(38, 30, 24, .5); color: #fff; cursor: pointer; }
+.dots.plain { background: none; color: #a8957f; }
+.pcw.say .coupon { inset-inline-end: 38px; }
+.pcw.say .txt p { padding-inline-end: 18px; }
+.pc.said { display: grid; gap: 6px; justify-items: start; padding: 14px 12px; background: #fbf4e8; border: 1px dashed #dcc7a6; box-shadow: none; }
+.pc.said p { margin: 0; font-size: 13px; line-height: 1.55; color: #6f5a4b; }
+.pc.said button { border: 0; background: none; padding: 2px 0; min-height: 0; color: var(--red); font-size: 13px; font-weight: 700; cursor: pointer; }
 /* a mouse: the card lifts and says it opens (docs/PLAZA_PC_DESIGN.md §6) */
 .hint { display: none; }
 @media (hover: hover) and (min-width: 1024px) {

@@ -34,6 +34,8 @@ import FollowFound from './FollowFound.vue'
 import PlazaFrame from './PlazaFrame.vue'
 import PlazaCards from './PlazaCards.vue'
 import PlazaCities from './PlazaCities.vue'
+import RecoDialogs from './RecoDialogs.vue'
+import { ASK_TO_PICK, recoPick, rx } from '../../recoMine'
 
 const props = defineProps<{ cc?: string; city?: string }>()
 const router = useRouter(), route = useRoute()
@@ -94,6 +96,9 @@ async function load(reset: boolean) {
     if (ask.tab === 'hot' && !hotScopes.value.includes(ask.scope)) { state.busy = false; ask.scope = 'city'; return }
     cursor = p.cursor ?? ''
     if (reset) loadedAt = Date.now()
+    // never asked what they like: a line over the list would offer it
+    // (RC48), where the page asks at all (ASK_TO_PICK: it does not)
+    if (reset && rec) { rx.ask = ASK_TO_PICK && !!p.pick; rx.city = c.id; rx.said = {} }
     // read before the last one was blocked, a page may still have their posts
     const got = keptOf(p.posts, gonePost)
     given = (reset ? 0 : given) + got.length
@@ -241,6 +246,14 @@ watch(() => [fx.blocked, fx.dropped.length, fx.hiddenBrands.length], () => {
   far.posts = keptOf(far.posts, gonePost)
 })
 
+// "推荐" in the reader's own hands (recoMine.ts): the page of settings, the
+// line that offers to pick what they like, and what they picked read in
+async function toReco() { if (await signedIn(router)) void router.push('/me/reco') }
+async function noPick() {
+  rx.ask = false
+  try { await recoPick([]) } catch { /* offered again the next time */ }
+}
+watch(() => rx.again, () => { window.scrollTo({ top: 0 }); void load(true) })
 function search() { ask.q = typed.value.trim() }
 function clearSearch() { typed.value = ''; ask.q = '' }
 async function write() {
@@ -260,6 +273,9 @@ async function write() {
       <div class="pz-seg" role="tablist">
         <button v-for="k in tabs" :key="k" type="button" role="tab" :aria-selected="ask.tab === k" :class="{ on: ask.tab === k }" :data-tab="k" @click="ask.tab = k">{{ t('pz.t.' + k) }}</button>
       </div>
+      <button v-if="ask.tab === 'rec'" type="button" class="rset" :title="t('rcm.set')" :aria-label="t('rcm.set')" data-testid="plaza-reco-settings" data-help="pz-reco-set" @click="toReco">
+        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 8h9M17 8h3M4 16h3M11 16h9" /><circle cx="15" cy="8" r="2" /><circle cx="9" cy="16" r="2" /></svg>
+      </button>
     </template>
     <template #tools>
       <nav class="pz-chips">
@@ -291,9 +307,15 @@ async function write() {
         <div class="acts"><router-link to="/" class="btn primary">{{ t('pz.go_mall') }}</router-link><button type="button" class="btn" @click="choosing = true">{{ t('pz.cities') }}</button></div>
       </template>
     </div>
+    <!-- never asked what they like: offered in a line, which blocks nothing (RC48); off, see ASK_TO_PICK -->
+    <div v-if="plainRec && rx.ask && state.posts.length" class="rask" data-testid="reco-ask">
+      <span>{{ t('rcm.p.bar') }}</span>
+      <button type="button" class="go" data-testid="reco-ask-go" @click="rx.pick = true">{{ t('rcm.p.go') }}</button>
+      <button type="button" class="no" :aria-label="t('rcm.p.later')" :title="t('rcm.p.later')" data-testid="reco-ask-no" @click="noPick">✕</button>
+    </div>
     <FollowFresh v-if="plainRec && state.posts.length" :accounts="freshFaces" />
     <!-- "推荐": the city's own and what is from further away in one list, nothing between them -->
-    <PlazaCards :posts="state.posts" />
+    <PlazaCards :posts="state.posts" :reco="ask.tab === 'rec'" />
     <template v-if="far.on && far.posts.length && city">
       <div class="farline" data-testid="plaza-far">{{ t('pz.far_line', { km: city.radius_km }) }}</div>
       <PlazaCards :posts="far.posts" far data-testid="plaza-far-cards" />
@@ -309,6 +331,7 @@ async function write() {
     </template>
     <template #after>
       <PlazaCities v-if="choosing && cities" :list="cities" :chosen="city?.id ?? 0" @pick="pickCity" @close="choosing = false" />
+      <RecoDialogs />
       <FeedDialogs v-if="!over.open" />
     </template>
   </PlazaFrame>
@@ -320,6 +343,11 @@ async function write() {
 .sub { display: flex; gap: 6px; flex-wrap: wrap; }
 .sub button { border: 1px solid #e3d2b8; background: #fffaf2; min-height: 0; font-size: 12.5px; line-height: 1.4; padding: 3px 12px; border-radius: 999px; color: #6f5a4b; cursor: pointer; }
 .sub button.on { border-color: var(--red); background: #fff; color: var(--red); font-weight: 700; }
+.rset { flex: none; width: 32px; height: 32px; min-height: 0; padding: 0; margin-inline-start: auto; border: 1px solid #e3d2b8; border-radius: 50%; background: #fffaf2; color: #6f5a4b; display: grid; place-items: center; cursor: pointer; }
+.rask { display: flex; align-items: center; gap: 8px; background: #fffaf2; border: 1px solid #ecdcc4; border-radius: 12px; padding: 8px 8px 8px 12px; font-size: 13px; color: #5a4636; }
+.rask span { flex: 1; min-width: 0; line-height: 1.45; }
+.rask .go { flex: none; border: 0; border-radius: 999px; background: var(--red); color: #fff; min-height: 0; padding: 5px 14px; font-size: 13px; font-weight: 600; cursor: pointer; }
+.rask .no { flex: none; border: 0; background: none; min-height: 0; width: 28px; height: 28px; padding: 0; color: #a8957f; font-size: 13px; cursor: pointer; }
 .end { display: grid; place-items: center; padding: 18px 0 8px; min-height: 20px; }
 .quiet { padding: 34px 0; }
 .fresh { justify-self: center; border: 0; border-radius: 999px; background: var(--red); color: #fff; font-size: 13px; font-weight: 600; padding: 6px 16px; cursor: pointer; box-shadow: 0 3px 10px rgba(143, 37, 27, .25); }

@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"time"
 
@@ -20,8 +21,9 @@ import (
 // ten at a time. What was found is kept for the reader half an hour (the
 // pool), so the next ten do not move under them when new posts come in.
 //
-// Who the reader is does not change the score yet: liking is 1 for
-// everyone until the third batch (§8).
+// Who the reader is changes the score (§8): what is kept of their liking
+// (reco_taste.go) is read anew for every batch, so that what they did with
+// the last ten already counts for the next (RC65, RC78).
 
 // the most candidates a pool takes of each kind
 const (
@@ -97,10 +99,48 @@ func (a *App) recoFeed(ctx context.Context, v PostViewer, p *plazaInfo, stores [
 	}
 	plain := q.Topic != "" || q.Q != ""
 	var picks []recoCand
-	pick := func() int {
+	var tst *taste
+	pick := func() (int, error) {
+		// the reader as they are now: what each post of the pool is to them
+		ids := make([]int64, len(pool.C))
+		var authors []string
+		for i, c := range pool.C {
+			ids[i] = c.ID
+			if !slices.Contains(authors, c.Who) {
+				authors = append(authors, c.Who)
+			}
+		}
+		tags, kws, err := postFacets(ctx, a.DB, ids)
+		if err != nil {
+			return 0, err
+		}
+		if tst, err = a.tasteOf(ctx, a.DB, rr, v.CustomerID, authors); err != nil {
+			return 0, err
+		}
+		no, err := a.recoTurnedDown(ctx, v.CustomerID, ids)
+		if err != nil {
+			return 0, err
+		}
+		rm := rr.forReader(tst)
+		opt := recoMixOpt{FarMax: hr.FarMax, FollowMax: pool.FollowMax, TrialSlots: pool.TrialSlots, Plain: plain, LocalEnded: localEnd >= 0}
+		if tst != nil && tst.Has {
+			opt.FreshSlots, opt.FreshQ = rr.FreshSlots, rr.FreshQ
+			opt.TopTags = tst.Top[:min(len(tst.Top), max(rr.TopTags, 0))]
+		}
 		byID := make(map[int64]recoCand, len(pool.C))
+		cands := make([]recoCand, 0, len(pool.C))
 		for _, c := range pool.C {
+			c.Tags, c.Kws = tags[c.ID], kws[c.ID]
+			c.Like = tst.liking(rr, c)
+			c.Out = tst.outside(c)
+			c.Less = tst.less(c)
 			byID[c.ID] = c
+			// what they turned down since the pool was made, and whose posts
+			// they do not want to be shown (RC54)
+			if no[c.ID] || tst != nil && tst.Quiet[c.Who] {
+				continue
+			}
+			cands = append(cands, c)
 		}
 		was := make([]recoCand, 0, len(shown))
 		for _, id := range shown {
@@ -109,17 +149,18 @@ func (a *App) recoFeed(ctx context.Context, v PostViewer, p *plazaInfo, stores [
 			}
 		}
 		var end int
-		picks, end = recoMix(rr, pool.C, was, rr.Batch, now, recoMixOpt{FarMax: hr.FarMax, FollowMax: pool.FollowMax,
-			TrialSlots: pool.TrialSlots, Plain: plain, LocalEnded: localEnd >= 0})
+		picks, end = recoMix(rm, cands, was, rr.Batch, now, opt)
 		// the place in this batch
 		if end >= 0 {
 			end -= len(was)
 		}
-		return end
+		return end, nil
 	}
 	end := -1
 	if pool != nil {
-		end = pick()
+		if end, err = pick(); err != nil {
+			return nil, err
+		}
 		if len(picks) == 0 && pool.Capped {
 			// dry, and there was more to find: found again without what was shown
 			before, shown, pool = append(before, shown...), nil, nil
@@ -148,7 +189,9 @@ func (a *App) recoFeed(ctx context.Context, v PostViewer, p *plazaInfo, stores [
 			return nil, err
 		}
 		shown = nil
-		end = pick()
+		if end, err = pick(); err != nil {
+			return nil, err
+		}
 	}
 	ids := make([]int64, len(picks))
 	for i, c := range picks {
@@ -227,9 +270,11 @@ func (a *App) recoFeed(ctx context.Context, v PostViewer, p *plazaInfo, stores [
 	left := len(pool.C) - len(shown) - len(picks)
 	out.More = len(picks) == rr.Batch && left > 0 || pool.Capped && len(picks) > 0
 	out.Cursor = token
+	out.Pick = q.Cursor == "" && !plain && tst != nil && tst.Ask
 	if err := a.dressPosts(ctx, v, ps, false); err != nil {
 		return nil, err
 	}
+	var fresh []recoCand
 	for _, r := range ps {
 		r.Area = r.area
 		c, picked := cand[r.ID]
@@ -248,10 +293,24 @@ func (a *App) recoFeed(ctx context.Context, v PostViewer, p *plazaInfo, stores [
 			continue
 		}
 		// how it came here, for the platform's board: in the place kept for
-		// a new post, else where it was found (a new post that won its place
-		// by its score is its city's like any other)
-		if r.Via = "rec:" + c.Src; c.Kept || c.Src == "trial" {
+		// a new post or for "换换口味", else where it was found (a new post
+		// that won its place by its score is its city's like any other)
+		switch r.Via = "rec:" + c.Src; {
+		case c.Kept || c.Src == "trial":
 			r.Via = "rec:trial"
+		case c.Fresh:
+			r.Via = "rec:fresh"
+		}
+		// the one thing its card says of why (RC67)
+		switch _, best, strength := tst.fitOf(rr, c); {
+		case c.Fresh:
+			r.Reason = "fresh"
+			fresh = append(fresh, c)
+		case tst == nil || !tst.Has:
+		case c.Store && tst.Ordered[c.Who]:
+			r.Reason = "store"
+		case best != 0 && strength >= recoReasonMin:
+			r.Reason, r.ReasonTag = "tag", strconv.FormatInt(best, 10)
 		}
 		// what a search found is not what "推荐" chose to show
 		if q.Q != "" {
@@ -265,8 +324,56 @@ func (a *App) recoFeed(ctx context.Context, v PostViewer, p *plazaInfo, stores [
 			}
 		}
 	}
+	// the tags the cards name, in the reader's language
+	if slices.ContainsFunc(ps, func(r *postRow) bool { return r.ReasonTag != "" }) {
+		tags, err := recoTags(ctx, a.DB, true)
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range ps {
+			if r.ReasonTag == "" {
+				continue
+			}
+			id, _ := strconv.Atoi(r.ReasonTag)
+			r.Reason, r.ReasonTag = "", ""
+			if i := slices.IndexFunc(tags, func(t *RecoTag) bool { return t.ID == id }); i >= 0 {
+				r.Reason, r.ReasonTag = "tag", tags[i].name(q.Lang)
+			}
+		}
+	}
+	// what "换换口味" showed: a kind shown there time after time and never
+	// opened rests a while (RC83)
+	for _, c := range fresh {
+		if err := tasteFreshShown(ctx, a.DB, rr, v.CustomerID, c.Tag); err != nil {
+			return nil, err
+		}
+	}
 	out.Posts = postsOf(ps)
 	return out, nil
+}
+
+// recoReasonMin: a card says "你常看 …" of a tag this strong in the reader's
+// interests at least
+const recoReasonMin = 0.5
+
+// recoTurnedDown: those of the posts the reader said "不感兴趣" of.
+func (a *App) recoTurnedDown(ctx context.Context, customerID int64, ids []int64) (map[int64]bool, error) {
+	no := map[int64]bool{}
+	if customerID <= 0 || len(ids) == 0 {
+		return no, nil
+	}
+	rows, err := a.DB.Query(ctx, `SELECT post_id FROM post_feedback WHERE customer_id = $1 AND post_id = ANY($2::bigint[])`, customerID, ids)
+	if err != nil {
+		return nil, err
+	}
+	got, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		return nil, err
+	}
+	for _, id := range got {
+		no[id] = true
+	}
+	return no, nil
 }
 
 func indexOfPost(ps []*postRow, id int64) int {
@@ -306,8 +413,17 @@ func (a *App) recoFind(ctx context.Context, v PostViewer, p *plazaInfo, stores [
 		before = []int64{}
 	}
 	who := ""
+	// seenFrom: what they saw up to that day is forgotten
+	seenFrom := time.Unix(0, 0)
 	if v.CustomerID != 0 {
 		who = "c:" + strconv.FormatInt(v.CustomerID, 10)
+		var reset *time.Time
+		if err := a.DB.QueryRow(ctx, `SELECT (SELECT cp.reco_reset_at FROM community_profiles cp WHERE cp.customer_id = $1)`, v.CustomerID).Scan(&reset); err != nil {
+			return nil, err
+		}
+		if reset != nil {
+			seenFrom = *reset
+		}
 	}
 	// what every place leaves out: what is too old to be recommended at all,
 	// what is over, what the reader saw (twice, or opened) and what this
@@ -316,8 +432,11 @@ func (a *App) recoFind(ctx context.Context, v PostViewer, p *plazaInfo, stores [
 	common := func(arg func(any) string) string {
 		s := `p.publish_at > now() - interval '90 days' AND NOT ` + postClosedSQL + ` AND NOT p.id = ANY(` + arg(before) + `::bigint[])`
 		if who != "" {
+			// what they saw since they last cleared what "推荐" remembers of them (RC69)
 			s += ` AND p.id NOT IN (SELECT s.post_id FROM post_seen s WHERE s.who = ` + arg(who) + ` AND s.day > current_date - ` + arg(rr.SeenDays) + `::int
-				AND s.kind IN ('view', 'open') GROUP BY s.post_id HAVING bool_or(s.kind = 'open') OR sum(s.n) >= ` + arg(rr.SeenViews) + `)`
+				AND s.day > ` + arg(seenFrom) + `::date
+				AND s.kind IN ('view', 'open') GROUP BY s.post_id HAVING bool_or(s.kind = 'open') OR sum(s.n) >= ` + arg(rr.SeenViews) + `)
+				AND p.id NOT IN (SELECT fb.post_id FROM post_feedback fb WHERE fb.customer_id = ` + arg(v.CustomerID) + `)`
 		}
 		return s
 	}

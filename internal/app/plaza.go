@@ -538,6 +538,8 @@ type PlazaPage struct {
 	// notice; the card RC11 had there is gone)
 	Cursor   string `json:"cursor,omitempty"`
 	LocalEnd *int   `json:"-"`
+	// Pick: the reader is to be asked what they like, once (RC48, reco_mine.go)
+	Pick bool `json:"pick,omitempty"`
 }
 
 // PlazaFeed is a page of a city's plaza (§7.2, §7.5, §18.5;
@@ -639,6 +641,20 @@ func (a *App) PlazaFeed(ctx context.Context, v PostViewer, plazaID int64, q Plaz
 	}
 	// 推荐 is put together by itself (reco_feed.go)
 	if q.Tab == "rec" && !far {
+		// what they look for says what they like (PLAZA_RECO_DESIGN RC42):
+		// once for the words, not for every time the list is read again
+		if q.Q != "" && q.Cursor == "" && v.CustomerID != 0 {
+			var again bool
+			if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM reco_pools WHERE made_at > now() - interval '30 minutes' AND customer_id = $1 AND q = $2)`,
+				v.CustomerID, q.Q).Scan(&again); err != nil {
+				return nil, err
+			}
+			if !again {
+				if err := a.tasteSearch(ctx, v.CustomerID, q.Q, q.Lang); err != nil {
+					return nil, err
+				}
+			}
+		}
 		return a.recoFeed(ctx, v, p, stores, rules, hr, q, out)
 	}
 	args := []any{plazaID, stores, p.Mode == "open", v.CustomerID, q.Topic, q.Q}
