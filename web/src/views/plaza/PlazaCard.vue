@@ -5,10 +5,11 @@
 // store's cards puts "券" in the corner, a store a customer ordered from
 // "已下单 · 店名". In the plaza a line says where it is and how far: "Makati ·
 // 3 公里" (docs/PLAZA_RADIUS_DESIGN.md §6.3), grey past the city's circle.
-// A hot post read here from a city further away says "热门" (with its heat
-// when the platform shows it) in the corner, and "来自大马尼拉 · 83 公里"
-// (docs/PLAZA_HEAT_DESIGN.md §7.1); in the tab "热门" every card has the
-// mark. One the platform pushed here by hand has none (brian 2026-12-27). Whatever "推荐" shows from past the city says where it is
+// In the tab "热门" every card says "热门" in the corner (with its heat when
+// the platform shows it); in "推荐" none does, though it be hot elsewhere or
+// pushed here by the platform: the reader is not to notice how the list is
+// made (brian 2026-12-27). One from a city further away, within 100 km,
+// says "来自大马尼拉 · 83 公里" (docs/PLAZA_HEAT_DESIGN.md §7.1). Whatever "推荐" shows from past the city says where it is
 // from (docs/PLAZA_RECO_DESIGN.md RC3): with how far inside the country,
 // the city alone from abroad ("来自新加坡").
 import { computed } from 'vue'

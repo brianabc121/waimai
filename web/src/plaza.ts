@@ -260,10 +260,6 @@ extend({
   'pz.hot': ['热门', 'Hot'], 'pz.hot_n': ['热门 {n}', 'Hot {n}'],
   'pz.from': ['来自{city}', 'From {city}'],
   'pz.none_hot': ['这里最近还没有热门动态', 'No hot posts here lately'],
-  'pz.far_t': ['外地热门 · 来自{city}', 'Hot from elsewhere · {city}'], 'pz.far_t0': ['外地热门', 'Hot from elsewhere'],
-  'pz.far_s': ['离这里约 {km} 公里。很多人点赞和评论，所以{here}也能看到', 'About {km} km from here. Many people liked and commented, so {here} sees it too'],
-  'pz.far_s0': ['很多人点赞和评论，所以{here}也能看到', 'Many people liked and commented, so {here} sees it too'],
-  'pz.far_here': ['这里', 'this city'],
   'pz.topic.all': ['全部', 'All'], 'pz.topic.video': ['视频', 'Videos'], 'pz.topic.show': ['晒单', 'Show & tell'], 'pz.topic.ask': ['求推荐', 'Ask'],
   'pz.topic.new': ['新店', 'New places'], 'pz.topic.deal': ['优惠', 'Deals'], 'pz.topic.store': ['商家动态', 'From stores'],
   // a meetup's post (docs/MEETUP_DESIGN.md HZ13)

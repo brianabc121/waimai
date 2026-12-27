@@ -79,9 +79,9 @@ export interface FeedPost {
   // the store's own list: what it brought (§5.3), and its heat in the plaza (PLAZA_HEAT_DESIGN §8)
   stats?: PostStats; heat?: number; reach?: PostReach; heat_action?: PostAction
   // in a city's plaza, one read there from past the city's circle because it
-  // is hot (PLAZA_HEAT_DESIGN §7): hot says so, and marks every post of the
-  // tab "热门". One the platform pushed there by hand has no mark: the reader
-  // is not to know (brian 2026-12-27)
+  // is hot or the platform pushed it (PLAZA_HEAT_DESIGN §7): far. hot marks
+  // the posts of the tab "热门" and no other: in "推荐" the reader is not told
+  // how a post got there (brian 2026-12-27)
   far?: boolean; hot?: 'hot'
   // in "推荐", one from past the city's circle: ring says from where (near by,
   // the rest of the country, another country), and why says it is there by

@@ -183,10 +183,9 @@ type FeedPost struct {
 	Area string `json:"area,omitempty"`
 	Km   *int   `json:"km,omitempty"`
 	// in a city's plaza, a post read there from past the city's circle
-	// because it is hot (docs/PLAZA_HEAT_DESIGN.md §7): Far; Hot ("hot")
-	// says it got there by its heat, and marks every post of the tab "热门".
-	// One the platform pushed there by hand is Far with no Hot: the reader
-	// is not told (brian 2026-12-27)
+	// because it is hot, or the platform pushed it (docs/PLAZA_HEAT_DESIGN.md
+	// §7): Far. Hot ("hot") marks the posts of the tab "热门" and no other:
+	// in "推荐" the reader is not told how a post got there (brian 2026-12-27)
 	Far bool   `json:"far,omitempty"`
 	Hot string `json:"hot,omitempty"`
 	// Mix: it is in "推荐" because the reader follows who wrote it, not

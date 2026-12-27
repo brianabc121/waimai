@@ -21,9 +21,10 @@
 // middle moved), and the platform saves the first tier 200 km further and a
 // comment worth 20: the post is 1 + 20 + 2 + 0.2 = 23.2, heat 23. Both
 // who stand behind it are new customers, so it waits ("等放行"); the platform
-// lets it through, and a reader in the other city sees it marked "热门 23"
-// (150 km away, so without where it is: brian 2026-12-27), in the tab "热门"
-// too, with a line on the post's page saying why it is there; what that reader opened is counted for their city
+// lets it through, and a reader in the other city sees it in "推荐" as any
+// other card: no "热门" on it, and no line on its page saying why it is
+// there (the reader is not to notice: brian 2026-12-27), nor where it is
+// (150 km away). In the tab "热门" it says "热门 23". What that reader opened is counted for their city
 // (and for the heat: a new reader from another city, 0.2 × 0.5 × 1.2 = 0.12,
 // still 23). The writer reads the city in "社区记录" and gets a notice; their
 // switch "让更远的地方看到我的动态" takes it back and gives it out again. The
@@ -308,25 +309,29 @@ step(`the first tier 200 km further: the post is 23, waits because both behind i
 await reader.reload()
 const card = reader.locator(`${tid('plaza-card')}[data-id="${post.id}"][data-far="1"]`)
 await card.waitFor()
-expect((await card.locator(tid('card-hot')).innerText()).includes('热门 23'), `the card says ${await card.locator(tid('card-hot')).innerText()}`)
+// in "推荐" nothing on the card says it is hot elsewhere: the reader is not to notice how the list is made
+expect(await card.locator(tid('card-hot')).count() === 0 && !(await reader.locator(tid('plaza')).innerText()).includes('热门 23'), `in 推荐 the card has no mark: ${(await card.innerText()).replace(/\s+/g, ' ')}`)
 expect(await card.locator(tid('card-where')).count() === 0, `more than 100 km away the card does not say where it is: ${(await card.innerText()).replace(/\s+/g, ' ')}`)
 await shot(reader, 'heat-07-far-city')
+// the tab "热门" marks its cards, this one with its heat (the mark comes with that tab's list)
 await reader.click('[data-tab=hot]')
-await reader.locator(`${tid('plaza-card')}[data-id="${post.id}"]`).waitFor()
+const hotMark = reader.locator(`${tid('plaza-card')}[data-id="${post.id}"] ${tid('card-hot')}`)
+await hotMark.waitFor()
+expect((await hotMark.innerText()).includes('热门 23'), `in the tab 热门 the card says ${await hotMark.innerText()}`)
 await shot(reader, 'heat-08-hot-tab')
-// opened from there: a line says why it is here, and the mark is counted for this city
+// opened from there: no line says why it is here, and the opening is counted for this city
 const counted = reader.waitForRequest(r => r.url().endsWith('/posts/events') && (r.postData() ?? '').includes(`"city":${qc}`) && (r.postData() ?? '').includes('"open"'), { timeout: 20000 })
 // "更多推荐" under it is asked for with the city it is read from: its cards, more than 100 km away, do not say where they are
 const moreRead = reader.waitForResponse(r => r.url().includes(`/posts/${post.id}/more`) && r.url().includes(`plaza=${qc}`), { timeout: 20000 })
 await reader.locator(`${tid('plaza-card')}[data-id="${post.id}"]`).click()
-await reader.waitForSelector(tid('post-far'))
-const farNote = await reader.locator(tid('post-far')).innerText()
+await reader.waitForSelector(`${tid('post')}[data-id="${post.id}"]`)
 await moreRead
 await reader.locator(`${tid('more-posts')} ${tid('plaza-card')}[data-id="${beside.id}"]`).waitFor()
 expect(await reader.locator(`${tid('more-posts')} ${tid('card-where')}`).count() === 0,
   `the cards of "更多推荐", of a city 150 km away, do not say where they are: ${(await reader.locator(tid('more-posts')).innerText()).replace(/\s+/g, ' ').slice(0, 200)}`)
-expect(farNote.includes('外地热门') && farNote.includes('Quezon City也能看到') && !farNote.includes('公里') && !farNote.includes('来自'),
-  `the line on the post says why this city reads it, not where it is from nor how far: ${farNote}`)
+const pageSays = await reader.locator(`${tid('post')}[data-id="${post.id}"]`).innerText()
+expect(await reader.locator(tid('post-far')).count() === 0 && !/外地热门|也能看到|平台推荐/.test(pageSays),
+  `the post's page has no line saying why this city reads it: ${pageSays.replace(/\s+/g, ' ').slice(0, 200)}`)
 await shot(reader, 'heat-09-far-post')
 await counted
 // the request is on its way by now, not counted yet: the numbers are read until it is
@@ -344,7 +349,7 @@ await reader.goto(BASE + farPath)
 await api(admin, 'POST', '/admin/community/heat/run', {})
 detail = await api(admin, 'GET', `/admin/community/heat/posts/${post.id}`)
 expect(detail.heat === 23 && detail.far_views === 1 && detail.lines.find(l => l.kind === 'open').heat === 0.3, `the reader from afar in the heat: ${detail.heat} ${detail.far_views} ${JSON.stringify(detail.lines.find(l => l.kind === 'open'))}`)
-step(`a reader in the other city sees it "热门 23" with no place on it (150 km away), in the tab "热门" too; the post's page says "${farNote.split('\n')[0]}"; their opening it is counted for that city`)
+step(`a reader in the other city sees it in 推荐 as any other card, with no mark and no place on it (150 km away), and "热门 23" in the tab "热门"; the post's page does not say why it is there; their opening it is counted for that city`)
 
 // ---- the writer: the city in "社区记录", a notice, and the switch ----
 await writer.goto(BASE + '/me/community')

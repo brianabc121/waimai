@@ -12,7 +12,7 @@ import { money } from '../../moneyFmt'
 import { blockPerson, canEdit, coverOf, deleteCommentOnMine, deleteMyPost, hideBrand, itemName, personPath, plazaError, topicName } from '../../plaza'
 import { avatarOf, communityError, deleteMyComment, postOthers, translatePost, when, type FeedPost, type PostComment, type PostFace } from '../../posts'
 import { overFrom } from '../../plazaOverlay'
-import { postEvent, reading, vPostSeen, type PostSrc } from '../../postStats'
+import { postEvent, vPostSeen, type PostSrc } from '../../postStats'
 import { storePath } from '../../site'
 import { clock } from '../../video/plan'
 import TimedText from '../../video/TimedText.vue'
@@ -42,26 +42,17 @@ const router = useRouter()
 const p = computed(() => props.post)
 
 const nameOf = (f: PostFace) => f.kind === 'brand' ? pick(f.name, f.name_en || f.name) : f.name
-// opened from a city's plaza where it is read from afar (docs/PLAZA_HEAT_DESIGN.md
-// §7.3): where it is from, how far, and why this city sees it
+// opened from a city's plaza where it is read from afar because the reader
+// follows who wrote it (docs/FOLLOW_DESIGN.md GS45): a line says so. One
+// there because it is hot elsewhere, or pushed by the platform, has no line
+// ("外地热门 · 来自…" before): the reader is not told how it got there
+// (brian 2026-12-27).
 const farNote = computed(() => {
-  if (!props.detail || !p.value.far) return null
-  // there because the reader follows who wrote it (docs/FOLLOW_DESIGN.md GS45)
-  if (p.value.mix) {
-    const city = p.value.city || p.value.area || '', km = p.value.km
-    return {
-      mix: true, title: t('fo.mix_t', { name: nameOf(p.value.author) }),
-      text: city && km != null && km >= 1 ? t('fo.mix_s', { city, km }) : city ? t('fo.mix_s1', { city }) : t('fo.mix_s0'),
-    }
-  }
-  // pushed there by the platform: nothing says so (brian 2026-12-27)
-  if (!p.value.hot) return null
-  const km = p.value.km, here = reading.name || t('pz.far_here')
-  // more than 100 km away it comes without its city and how far
-  const city = p.value.city || p.value.area || ''
+  if (!props.detail || !p.value.far || !p.value.mix) return null
+  const city = p.value.city || p.value.area || '', km = p.value.km
   return {
-    mix: false, title: city ? t('pz.far_t', { city }) : t('pz.far_t0'),
-    text: km != null && km >= 1 ? t('pz.far_s', { km, here }) : t('pz.far_s0', { here }),
+    title: t('fo.mix_t', { name: nameOf(p.value.author) }),
+    text: city && km != null && km >= 1 ? t('fo.mix_s', { city, km }) : city ? t('fo.mix_s1', { city }) : t('fo.mix_s0'),
   }
 })
 const initial = (f: PostFace) => [...nameOf(f)][0] ?? ''
@@ -242,7 +233,7 @@ async function remove() {
 
 <template>
   <article v-post-seen="[p.id, src ?? '']" class="fp" :class="{ detail, says: part === 'says' }" :data-testid="part === 'says' ? 'post-says' : 'post'" :data-id="p.id">
-    <div v-if="farNote && part !== 'says'" class="farnote" :class="{ mix: farNote.mix }" :data-testid="farNote.mix ? 'post-mix' : 'post-far'">
+    <div v-if="farNote && part !== 'says'" class="farnote mix" data-testid="post-mix">
       <b>{{ farNote.title }}</b><span>{{ farNote.text }}</span></div>
     <span v-if="part !== 'says'" class="av" :style="[p.author.color && !avatarOf(p.author) ? { background: p.author.color } : {}, lvRing(p.author.lv)]">
       <img v-if="avatarOf(p.author)" :src="avatarOf(p.author)" alt="" loading="lazy" /><i v-else>{{ initial(p.author) }}</i></span>

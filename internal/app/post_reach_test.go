@@ -232,8 +232,9 @@ func TestReachTiers(t *testing.T) {
 	}
 	wantReads("the first tier", map[int64]bool{home: true, near: true, mid: false, farAway: false, abroad: false})
 	f, _ := reads(near)
-	// hot from afar, and at 150 km not where from (postPlaceKm)
-	if !f.Far || f.Hot != "hot" || f.Heat != 120 || f.Km != nil || f.City != "" || f.Area != "" {
+	// from afar with nothing that says it is hot (the reader is not to
+	// notice: brian 2026-12-27), and at 150 km not where from (postPlaceKm)
+	if !f.Far || f.Hot != "" || f.Heat != 0 || f.Km != nil || f.City != "" || f.Area != "" {
 		t.Fatalf("its card 150 km away: far %v hot %q heat %d km %v city %q area %q", f.Far, f.Hot, f.Heat, f.Km, f.City, f.Area)
 	}
 	if f, _ := reads(home); f.Far || f.Hot != "" || f.Heat != 0 {
@@ -261,11 +262,11 @@ func TestReachTiers(t *testing.T) {
 	if in(near) || !in(mid) {
 		t.Fatalf("更远的动态: near %v, mid %v", in(near), in(mid))
 	}
-	// opened from that city it says it is hot from afar (at 150 km not
-	// where from, postPlaceKm); opened by itself it does not
+	// opened from that city it is from afar, with nothing saying it is hot
+	// (at 150 km not where from, postPlaceKm); opened by itself it is not
 	d, err := testApp.PostDetailIn(ctx, app.PostViewer{}, id, near, nil)
 	noErr(t, err)
-	if !d.Far || d.Hot != "hot" || d.Km != nil || d.City != "" || d.Area != "" || d.Heat != 120 {
+	if !d.Far || d.Hot != "" || d.Km != nil || d.City != "" || d.Area != "" || d.Heat != 0 {
 		t.Fatalf("opened 150 km away: far %v hot %q km %v city %q area %q heat %d", d.Far, d.Hot, d.Km, d.City, d.Area, d.Heat)
 	}
 	// opened by a reader 67 km south of that city's middle, 83 km from the
@@ -887,7 +888,7 @@ func TestReachMix(t *testing.T) {
 		}
 	}
 	for _, id := range hot {
-		if f := list[at[id]]; !f.Far || f.Hot != "hot" || f.Ring != "near" {
+		if f := list[at[id]]; !f.Far || f.Hot != "" || f.Ring != "near" {
 			t.Fatalf("推荐: the hot post from 150 km away: far %v hot %q ring %q", f.Far, f.Hot, f.Ring)
 		}
 	}
@@ -902,7 +903,8 @@ func TestReachMix(t *testing.T) {
 			if x.Ring != "" {
 				away++
 			}
-			if x.Far && x.Hot == "hot" {
+			// (there by its heat: from afar, and not for whom the reader follows)
+			if x.Far && !x.Mix {
 				hots++
 			}
 		}
