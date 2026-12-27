@@ -47,15 +47,18 @@ type recoCand struct {
 
 	// what the reader's liking is measured on and what came of it, worked
 	// out anew for every batch (RC65) and not kept with the pool: the post's
-	// tags (the heaviest first) and keywords; Like, the second factor of its
-	// score (0: not worked out, which counts as 1); Out, it is of a kind the
-	// reader has shown no interest in (RC63); Less, of a kind they asked to
-	// see less of, which a new post's place is not given to
-	Tags []recoTagW `json:"-"`
-	Kws  []int64    `json:"-"`
-	Like float64    `json:"-"`
-	Out  bool       `json:"-"`
-	Less bool       `json:"-"`
+	// tags (the heaviest first) and keywords, and KwPlus where the keywords
+	// are what the rules found, which add to the liking and never take from
+	// it (§25.9); Like, the second factor of its score (0: not worked out,
+	// which counts as 1); Out, it is of a kind the reader has shown no
+	// interest in (RC63); Less, of a kind they asked to see less of, which a
+	// new post's place is not given to
+	Tags   []recoTagW `json:"-"`
+	Kws    []int64    `json:"-"`
+	KwPlus bool       `json:"-"`
+	Like   float64    `json:"-"`
+	Out    bool       `json:"-"`
+	Less   bool       `json:"-"`
 	// Fresh: in what recoMix answers, it has the place kept for "换换口味"
 	Fresh bool `json:"-"`
 

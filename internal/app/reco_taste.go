@@ -5,7 +5,6 @@ import (
 	"math"
 	"sort"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -281,10 +280,11 @@ func (a *App) tasteSearch(ctx context.Context, customerID int64, q, lang string)
 		return err
 	}
 	var ids []int64
+	asked := newRecoText(q)
 	for _, t := range tags {
 		hit := recoNorm(t.name(lang)) == text || recoNorm(t.Names["zh"]) == text
-		for _, w := range t.norm {
-			hit = hit || w == text || len([]rune(w)) >= 2 && strings.Contains(text, w)
+		for _, w := range t.find {
+			hit = hit || asked.has(w)
 		}
 		if hit {
 			ids = append(ids, int64(t.ID))
@@ -525,8 +525,14 @@ type recoTagW struct {
 // strengths, by the tags' shares of the post), by its keywords (the one
 // that fits best), and by the people alike (alike, -1 where it is not
 // known). A layer the post has nothing for leaves its share to the others.
+// Keywords the rules found (plus, §25.9) add to the fit and never take from
+// it: they count where they say more for the post than the other layers
+// do. The rules know a short list of words, so they find keywords in some
+// posts and none in others, and a post about 毛肚 would else fall behind
+// one that names nothing, for a reader fond of 火锅 who has not met the
+// word yet. Keywords the model gave are counted as they always were.
 // best is the tag that says most for it (0: none), with its strength.
-func (t *taste) fit(r RecoRules, tags []recoTagW, kws []int64, alike float64) (fit float64, best int64, strength float64) {
+func (t *taste) fit(r RecoRules, tags []recoTagW, kws []int64, plus bool, alike float64) (fit float64, best int64, strength float64) {
 	var got, of float64
 	if len(tags) > 0 {
 		var s, w float64
@@ -546,17 +552,19 @@ func (t *taste) fit(r RecoRules, tags []recoTagW, kws []int64, alike float64) (f
 			of += r.Layers[0]
 		}
 	}
+	if alike >= 0 {
+		got += r.Layers[2] * min(alike, 1)
+		of += r.Layers[2]
+	}
 	if len(kws) > 0 {
 		m := 0.0
 		for _, k := range kws {
 			m = max(m, t.Kws[k])
 		}
-		got += r.Layers[1] * m
-		of += r.Layers[1]
-	}
-	if alike >= 0 {
-		got += r.Layers[2] * min(alike, 1)
-		of += r.Layers[2]
+		if !plus || of <= 0 || m > got/of {
+			got += r.Layers[1] * m
+			of += r.Layers[1]
+		}
 	}
 	if of <= 0 {
 		return 0, best, strength
@@ -588,7 +596,7 @@ func (t *taste) liking(r RecoRules, c recoCand) float64 {
 	}
 	l := 1.0
 	if t.Has {
-		fit, _, _ := t.fit(r, c.Tags, c.Kws, c.alike())
+		fit, _, _ := t.fit(r, c.Tags, c.Kws, c.KwPlus, c.alike())
 		l = r.LikeBase + r.LikeBy*fit
 		switch {
 		case c.Src == "follow" || t.Follows[c.Who]:
@@ -617,7 +625,7 @@ func (t *taste) fitOf(r RecoRules, c recoCand) (fit float64, best int64, strengt
 	if t == nil || !t.Has {
 		return 0, 0, 0
 	}
-	return t.fit(r, c.Tags, c.Kws, c.alike())
+	return t.fit(r, c.Tags, c.Kws, c.KwPlus, c.alike())
 }
 
 // forReader are the rules as a reader's own choice has them (RC12): the
@@ -807,42 +815,54 @@ func (a *App) tasteOf(ctx context.Context, q Querier, rr RecoRules, customerID i
 // postFacets reads the tags (the heaviest first) and the keywords of some
 // posts: what a reader's liking is measured on.
 func postFacets(ctx context.Context, q Querier, ids []int64) (map[int64][]recoTagW, map[int64][]int64, error) {
-	tags, kws := map[int64][]recoTagW{}, map[int64][]int64{}
+	tags, kws, _, err := postFacetsBy(ctx, q, ids)
+	return tags, kws, err
+}
+
+// postFacetsBy is postFacets, and which of the posts have their keywords
+// from the rules and not from the model (plus, taste.fit).
+func postFacetsBy(ctx context.Context, q Querier, ids []int64) (map[int64][]recoTagW, map[int64][]int64, map[int64]bool, error) {
+	tags, kws, plus := map[int64][]recoTagW{}, map[int64][]int64{}, map[int64]bool{}
 	if len(ids) == 0 {
-		return tags, kws, nil
+		return tags, kws, plus, nil
 	}
 	rows, err := q.Query(ctx, `SELECT pt.post_id, pt.tag_id, pt.w FROM post_tags pt WHERE pt.post_id = ANY($1::bigint[])
 		AND pt.tag_id IN (SELECT rt.id FROM reco_tags rt WHERE NOT rt.off) ORDER BY pt.post_id, pt.w DESC, pt.tag_id`, ids)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	for rows.Next() {
 		var id int64
 		var x recoTagW
 		if err := rows.Scan(&id, &x.ID, &x.W); err != nil {
 			rows.Close()
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		tags[id] = append(tags[id], x)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
-	rows, err = q.Query(ctx, `SELECT pk.post_id, pk.kw_id FROM post_keywords pk WHERE pk.post_id = ANY($1::bigint[]) ORDER BY pk.post_id, pk.kw_id`, ids)
+	rows, err = q.Query(ctx, `SELECT pk.post_id, pk.kw_id, p.tagged_by <> 'ai' FROM post_keywords pk JOIN posts p ON p.id = pk.post_id
+		WHERE pk.post_id = ANY($1::bigint[]) ORDER BY pk.post_id, pk.kw_id`, ids)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	for rows.Next() {
 		var id, kw int64
-		if err := rows.Scan(&id, &kw); err != nil {
+		var byRule bool
+		if err := rows.Scan(&id, &kw, &byRule); err != nil {
 			rows.Close()
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		kws[id] = append(kws[id], kw)
+		if byRule {
+			plus[id] = true
+		}
 	}
 	rows.Close()
-	return tags, kws, rows.Err()
+	return tags, kws, plus, rows.Err()
 }
 
 // round3 is a number to three places, for what is shown.

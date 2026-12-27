@@ -10,10 +10,19 @@ export interface RecoTag {
   names: Record<string, string>; words: string[]; off: boolean; merged_into?: number; posts: number
   // readers whose long ledger still holds a point of it (§12.6 "多少人感兴趣")
   fans: number
+  // posts of the last 30 days the model said are about it first, and of them
+  // those the rules too found it in (§25.9)
+  by_model: number; by_rule: number
+}
+// how well the rules alone say what a post is about, beside the model (§25.9)
+export interface RecoAgree {
+  days: number; posts: number; same_first: number; share: number; none: number
+  by_lang: { lang: string; posts: number; share: number }[]
 }
 export interface RecoTagsPage {
   groups: string[]; tags: RecoTag[]
   posts: number; tagged: number; by_model: number; waiting: number; keywords: number
+  agree: RecoAgree
 }
 export interface RecoTagIn { code?: string; group: string; life: string; sort: number; names: Record<string, string>; words: string[]; off: boolean }
 export interface RecoKeyword { id: number; word: string; shown: string; off: boolean; into?: string; posts: number; posts_30: number; fans: number }
@@ -100,6 +109,18 @@ extend({
   'cy.rt.ai_off_hint': ['AI 审核没开的时候按规则打：话题、店铺的大类，和下面每个标签的关键词。', 'While AI review is off, tags come from the rules: the topic, the kind of store, and each tag\'s words below.'],
   'cy.rt.run': ['现在补算', 'Work them out now'], 'cy.rt.ran': ['补算了 {n} 条', '{n} worked out'],
   'cy.rt.add': ['新增标签', 'Add a tag'], 'cy.rt.edit': ['编辑', 'Edit'], 'cy.rt.merge': ['合并到…', 'Merge into…'],
+  'cy.rt.ag_title': ['规则和 AI 对得上吗', 'The rules beside the model'],
+  'cy.rt.ag_none': ['最近 {days} 天还没有 AI 读过并给了标签的动态，暂时比不了。', 'No post was tagged by the model in the last {days} days: nothing to compare yet.'],
+  'cy.rt.ag_sum': ['最近 {days} 天 AI 给了标签的 {posts} 条动态里，只按规则算：第一个标签和 AI 一样的占 {first}%，至少有一个标签相同的占 {share}%，一个标签都认不出的占 {none}%。',
+    'Of the {posts} posts the model tagged in the last {days} days, by the rules alone: the first tag is the model\'s in {first}%, at least one tag is shared in {share}%, and no tag is found in {none}%.'],
+  'cy.rt.ag_lang': ['按动态的语言（至少一个标签相同）', 'By the language of the post (at least one tag shared)'],
+  'cy.rt.ag_lang_row': ['{lang} {posts} 条 · {pct}%', '{lang}: {posts} posts · {pct}%'],
+  'cy.rt.ag_lang_none': ['没标语言', 'No language'],
+  'cy.rt.ag_hint': ['对得上的比例够高，可以到“社区 → 设置”打开“分类按规则来”，AI 就只判能走多远和内容好坏，每条动态少用约 750 个 token。哪个标签认得出的少，就给它补关键词。AI 能看图片和视频，规则只看文字，没有字的动态规则认不出，所以这个比例到不了 100%。',
+    'When they agree often enough, turn on “Tags by the rules” under Community → Settings: the model then only says how far a post may travel and how good it is, some 750 tokens less a post. Add words to the tags the rules find least. The model sees pictures and video, the rules read only the words, so a post without words is never found by them: the share does not reach 100%.'],
+  'cy.rt.h_rule': ['规则认得出', 'Found by the rules'],
+  'cy.rt.h_rule_tip': ['最近 30 天 AI 判成这个标签（排第一）的动态里，规则也认出这个标签的比例', 'Of the posts the model put under this tag first in the last 30 days, the share in which the rules found it too'],
+  'cy.rt.words_more': ['… 共 {n} 个', '… {n} in all'],
   'cy.rt.h_tag': ['标签', 'Tag'], 'cy.rt.h_life': ['时效', 'Stays useful'], 'cy.rt.h_words': ['关键词（规则用）', 'Words (for the rules)'],
   'cy.rt.h_posts': ['最近 30 天动态', 'Posts, 30 days'], 'cy.rt.h_fans': ['多少人感兴趣', 'Readers into it'],
   'cy.rt.h_fans_tip': ['长期兴趣里还记着它的读者（没有选“少看这类”的）', 'Readers whose long-term interests still hold it (and who did not ask to see less of it)'], 'cy.rt.h_state': ['状态', 'State'],
@@ -113,8 +134,8 @@ extend({
   'cy.rt.f_group': ['分组', 'Group'], 'cy.rt.f_life': ['这类内容多久过期', 'How long such posts stay useful'],
   'cy.rt.f_life_hint': ['很快过期：优惠、求助，几天后不再推荐；一直有用：做法、攻略，能推荐几个月。', 'Days: offers and requests, not recommended after a few days. Months: recipes and guides.'],
   'cy.rt.f_sort': ['排序', 'Order'], 'cy.rt.f_names': ['名字', 'Names'], 'cy.rt.f_names_hint': ['中文必填，其他语言不填就显示中文。', 'Chinese is required; a language left empty shows the Chinese name.'],
-  'cy.rt.f_words': ['关键词', 'Words'], 'cy.rt.f_words_hint': ['一行一个或用逗号隔开，每个 2–20 个字，最多 40 个。AI 审核没开时，正文里出现这些词就打这个标签。',
-    'One a line or parted by commas, 2 to 20 characters each, 40 at most. While AI review is off, a post whose text has one of them gets this tag.'],
+  'cy.rt.f_words': ['关键词', 'Words'], 'cy.rt.f_words_hint': ['一行一个或用逗号隔开，每个 2–20 个字，最多 200 个，哪种语言都可以写。规则靠它们认：中文、日文、泰文、高棉文、缅文、阿拉伯文在正文里出现就算；英文、越南文、法文、西班牙文、俄文要是完整的词（“visa” 不会在 “visage” 里被认出来），不带声调符号写的也认。',
+    'One a line or parted by commas, 2–20 characters each, 200 at most, in any language. The rules go by them: Chinese, Japanese, Thai, Khmer, Burmese and Arabic words are found anywhere in the text; English, Vietnamese, French, Spanish and Russian ones only as whole words (“visa” is not found in “visage”), written with or without their marks.'],
   'cy.rt.f_off': ['停用（已经打上的动态不变，新动态不再打这个标签）', 'Off (posts that have it keep it; new posts do not get it)'],
   'cy.rt.save': ['保存', 'Save'], 'cy.rt.cancel': ['取消', 'Cancel'], 'cy.rt.saved': ['已保存', 'Saved'],
   'cy.rt.m_title': ['把“{name}”合并到', 'Merge "{name}" into'],

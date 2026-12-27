@@ -110,6 +110,12 @@ const row = (code) => admin.locator(`${tid('rt-row')}[data-code="${code}"]`)
 expect(Number(await row('hotpot').getAttribute('data-posts')) === before.hotpot.posts + 1, `火锅 has one more post: ${await row('hotpot').getAttribute('data-posts')} after ${before.hotpot.posts}`)
 expect(Number(await row('eatout').getAttribute('data-posts')) === before.eatout.posts + 1, `探店 has one more post: ${await row('eatout').getAttribute('data-posts')} after ${before.eatout.posts}`)
 expect(await admin.locator(tid('rt-row')).count() >= 31 && await admin.locator(tid('rt-sum')).getAttribute('data-waiting') === '0', 'every tag is listed and no post waits')
+// the rules beside the model (§25.9): the card is on the page, every tag says
+// how often the rules find it, and a long list of words shows its first ten
+expect((await admin.locator(tid('rt-agree')).innerText()).includes('规则和 AI 对得上吗'), 'the card 规则和 AI 对得上吗')
+expect(await admin.locator(tid('rt-rule')).count() === await admin.locator(tid('rt-row')).count(), 'every tag says how often the rules find it')
+const eatWords = row('eatout').locator(tid('rt-words'))
+expect(Number(await eatWords.getAttribute('data-n')) > 10 && /共 \d+ 个/.test(await eatWords.innerText()), `a long list of words shows its first ten: ${await eatWords.innerText()}`)
 await shot(admin, 'reco-01-tags')
 step(`a customer writes #${post.id} about hotpot; "推荐和热度 → 兴趣标签" works it out by the rules: 火锅 and 探店 have one more post each`)
 
@@ -205,10 +211,14 @@ step(`the platform adds the tag ${code} with one word; a post with the word gets
 // ---- the model reads posts: keywords ----
 await api(admin, 'PUT', '/admin/community/settings', { ...quiet, ai_on: true, ai_model: 'stub', sample_pct: 0 })
 const kw1 = `红烧肉${stamp}`, kw2 = `东坡肉${stamp}`
+const agreeBefore = (await api(admin, 'GET', '/admin/community/reco/tags')).agree
 const third = await api(writer, 'POST', '/customer/posts', { body: `在家做了一锅 #${kw1} #${kw2}`, topic: 'show', plaza_id: makati.id, anyway: true })
 const find = async (q, state = '') => (await api(admin, 'GET', `/admin/community/reco/keywords?state=${state}&q=${encodeURIComponent(q)}`)).items
 for (let i = 0; i < 40 && (await find(String(stamp))).length < 2; i++) await sleep(500)
 expect((await find(String(stamp))).length === 2, `the post's keywords: ${JSON.stringify(await find(String(stamp)))}`)
+// what the rules would have said of it is kept beside what the model said: one more post to compare, with a tag in common
+const agreeAfter = (await api(admin, 'GET', '/admin/community/reco/tags')).agree
+expect(agreeAfter.posts >= agreeBefore.posts + 1 && agreeAfter.share >= agreeBefore.share + 1, `the rules beside the model: ${JSON.stringify(agreeAfter)} after ${JSON.stringify(agreeBefore)}`)
 await admin.click(tid('rt-sub-kw'))
 await admin.waitForSelector(tid('rk-table'))
 await admin.fill(tid('rk-q'), String(stamp))
@@ -244,8 +254,30 @@ expect((await find(String(stamp))).length === 1 && (await find(String(stamp)))[0
 await shot(admin, 'reco-08-keywords-off')
 step('with the model reading, the post\'s two keywords are on the "关键词" tab; one is merged into the other, which is switched off (it comes off the post) and on again')
 
+// ---- "分类按规则来": the model says how far and how good, the rules the rest ----
+await admin.goto(BASE + '/admin/community/settings')
+const tagsOff = admin.locator(tid('cys-ai-tags-off'))
+await tagsOff.waitFor()
+expect(!(await tagsOff.isChecked()), 'the model says what posts are about until the platform says otherwise')
+await tagsOff.check()
+await admin.click(tid('cys-save'))
+await admin.waitForSelector(tid('cys-saved'))
+expect((await api(admin, 'GET', '/admin/community/settings')).ai_tags_off === true, 'the switch is saved')
+const kw3 = `卤肉饭${stamp}`
+const fourth = await api(writer, 'POST', '/customer/posts', { body: `周末又做了一锅红烧肉 stubany #${kw3}`, topic: 'show', plaza_id: makati.id, anyway: true })
+let look = null
+for (let i = 0; i < 40; i++) {
+  look = await api(admin, 'GET', `/admin/community/reco/posts/${fourth.id}`)
+  if (look.travel_by === 'ai') break
+  await sleep(500)
+}
+expect(look.tags_by === 'rule' && look.travel === 'any' && look.travel_by === 'ai' && look.score_by === 'ai',
+  `the rules' tags, the model's reach and score: ${JSON.stringify({ tags_by: look.tags_by, travel: look.travel, travel_by: look.travel_by, score_by: look.score_by })}`)
+expect(look.words.includes('红烧肉') && (await find(kw3)).length === 0, `its keywords are words of the table, the stand-in's own is not taken: ${JSON.stringify(look.words)}`)
+step('"分类按规则来" is switched on in 社区设置: the next post has the rules\' tags and a keyword of the table, the model\'s reach and score')
+
 // clean up: the posts go; the rules, the country and the city as they were
-for (const id of [second.id, third.id]) await api(writer, 'DELETE', `/customer/posts/${id}`)
+for (const id of [second.id, third.id, fourth.id]) await api(writer, 'DELETE', `/customer/posts/${id}`)
 await api(admin, 'PUT', '/admin/community/countries/PH', { mode: phBefore.mode, age_min: phBefore.age_min, phone_prefix: phBefore.phone_prefix })
 await api(admin, 'PUT', `/admin/community/plazas/${makati.id}`, { name: makati.name, open: makati.open, names: makati.names ?? {} })
 await api(admin, 'PUT', '/admin/community/settings', { ...rulesBefore, paused: false })

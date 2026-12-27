@@ -39,6 +39,11 @@ type CommunityRules struct {
 	// longer edge, in pixels (§22.4: what a picture costs grows with its
 	// size; one of 1600 is some 2,500 tokens, one of 800 some 640)
 	AIPicSide int `json:"ai_pic_side"`
+	// AITagsOff: what a post is about (its tags, keywords and how long it
+	// stays useful) is worked out by the rules, and the model is asked only
+	// how far it may travel and how good it is (docs/PLAZA_RECO_DESIGN.md
+	// §25.9): some 750 tokens less to read and 120 less to write for a post
+	AITagsOff bool `json:"ai_tags_off"`
 	// AIWriteModel writes stores' posts for them ("帮我写", Q20), at most
 	// AIWriteDay times a store a day; 0 turns it off.
 	AIWriteModel string `json:"ai_write_model"`

@@ -197,7 +197,7 @@ func (r *recoRun) pick(ctx context.Context) (int, error) {
 			authors = append(authors, c.Who)
 		}
 	}
-	tags, kws, err := postFacets(ctx, a.DB, ids)
+	tags, kws, kwPlus, err := postFacetsBy(ctx, a.DB, ids)
 	if err != nil {
 		return 0, err
 	}
@@ -237,7 +237,7 @@ func (r *recoRun) pick(ctx context.Context) (int, error) {
 	byID := make(map[int64]recoCand, len(pool.C))
 	cands := make([]recoCand, 0, len(pool.C))
 	for _, c := range pool.C {
-		c.Tags, c.Kws = tags[c.ID], kws[c.ID]
+		c.Tags, c.Kws, c.KwPlus = tags[c.ID], kws[c.ID], kwPlus[c.ID]
 		c.Alike, c.Known = alike[c.ID]
 		c.Like = tst.liking(rr, c)
 		c.Out = tst.outside(c)

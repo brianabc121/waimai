@@ -727,18 +727,18 @@ func (a *App) RecoPostOf(ctx context.Context, id int64, lang string) (*RecoPost,
 	}
 	out := &RecoPost{ID: id, Tags: []RecoLookTag{}, Words: []string{}, Rings: []RecoLookRing{}, Fans: []RecoLookFan{}, Via: map[string]int{}, TrialViews: rr.TrialViews}
 	var taggedBy, form, plaza string
-	var tagsAdmin, lifeAdmin bool
+	var tagsAdmin, lifeAdmin, scoreAI bool
 	var offAt *time.Time
 	var views, q100, tier int
 	args := []any{id}
 	arg := func(x any) string { args = append(args, x); return "$" + strconv.Itoa(len(args)) }
 	err = a.DB.QueryRow(ctx, `SELECT p.status, p.plaza, p.publish_at, coalesce(z.country_code, ''), (`+heatInSQL+`),
-			p.travel, p.travel_by, p.life, p.life_by_admin, p.content_score, p.tagged_by, p.tags_by_admin, p.tagged_at, p.reco_off_at,
+			p.travel, p.travel_by, p.life, p.life_by_admin, p.content_score, p.score_by_ai, p.tagged_by, p.tags_by_admin, p.tagged_at, p.reco_off_at,
 			p.heat, p.heat_tier, p.heat_q, p.heat_views, p.heat_people, p.reach_km, p.reach_mode, p.trial_seen,
 			`+heatFormSQL+`, p.author = 'brand',
 			`+recoTrialSQL(rr, arg)+`
 		FROM posts p LEFT JOIN plazas z ON z.id = p.plaza_id WHERE p.id=$1 AND p.status <> 'deleted'`, args...).
-		Scan(&out.Status, &plaza, &out.At, &out.Country, &out.In, &out.Travel, &out.TravelBy, &out.Life, &lifeAdmin, &out.Score, &taggedBy, &tagsAdmin,
+		Scan(&out.Status, &plaza, &out.At, &out.Country, &out.In, &out.Travel, &out.TravelBy, &out.Life, &lifeAdmin, &out.Score, &scoreAI, &taggedBy, &tagsAdmin,
 			&out.TaggedAt, &offAt, &out.Heat, &tier, &q100, &views, &out.People, &out.ReachKm, &out.Mode, &out.TrialSeen, &form, &out.Store, &out.Trial)
 	if isNoRows(err) {
 		return nil, ErrNotFound
@@ -755,7 +755,12 @@ func (a *App) RecoPostOf(ctx context.Context, id int64, lang string) (*RecoPost,
 	if taggedBy == "" {
 		taggedBy = "rule"
 	}
-	out.TagsBy, out.LifeBy, out.ScoreBy = taggedBy, taggedBy, taggedBy
+	out.TagsBy, out.LifeBy, out.ScoreBy = taggedBy, taggedBy, "rule"
+	// the model gives the score also where the rules say what the post is
+	// about (社区规则 ai_tags_off, §25.9)
+	if scoreAI {
+		out.ScoreBy = "ai"
+	}
 	if tagsAdmin {
 		out.TagsBy = "admin"
 	}

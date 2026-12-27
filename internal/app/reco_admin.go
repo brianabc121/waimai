@@ -25,9 +25,9 @@ var (
 )
 
 const (
-	// recoTagWordsMax, recoTagsLiveMax: the words of one tag; the tags in use
-	// (the model is told all of them with every post)
-	recoTagWordsMax = 40
+	// recoTagWordsMax, recoTagsLiveMax: the words of one tag, in all the
+	// languages; the tags in use (the model is told all of them with every post)
+	recoTagWordsMax = 200
 	recoTagsLiveMax = 60
 	recoKwPage      = 50
 )
@@ -44,6 +44,35 @@ type RecoTagsPage struct {
 	Waiting int `json:"waiting"`
 	// Keywords: the words in use
 	Keywords int `json:"keywords"`
+	// Agree: how well the rules do beside the model (§25.9)
+	Agree RecoAgree `json:"agree"`
+}
+
+// recoAgreeDays: the days of posts the rules are held against the model over
+const recoAgreeDays = 30
+
+// RecoAgree says how well the rules alone say what a post is about: of the
+// posts the model read and gave a tag in the last days, how often the rules
+// would have given the same.
+type RecoAgree struct {
+	Days int `json:"days"`
+	// Posts: the posts the model gave a tag
+	Posts int `json:"posts"`
+	// SameFirst: the rules' first tag is the model's; Share: the rules and
+	// the model have a tag in common; None: the rules found no tag
+	SameFirst int `json:"same_first"`
+	Share     int `json:"share"`
+	None      int `json:"none"`
+	// ByLang: the same by the language the post was written in, the most
+	// posts first
+	ByLang []RecoAgreeLang `json:"by_lang"`
+}
+
+// RecoAgreeLang is the posts of one language.
+type RecoAgreeLang struct {
+	Lang  string `json:"lang"`
+	Posts int    `json:"posts"`
+	Share int    `json:"share"`
 }
 
 // recoFanSQL: a line of customer_interests (ci) that says its reader likes
@@ -100,11 +129,44 @@ func (a *App) RecoTagsOf(ctx context.Context) (*RecoTagsPage, error) {
 		}); err != nil {
 		return nil, err
 	}
-	err = a.DB.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE EXISTS (SELECT 1 FROM post_tags pt WHERE pt.post_id = p.id)),
+	if err := a.DB.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE EXISTS (SELECT 1 FROM post_tags pt WHERE pt.post_id = p.id)),
 			count(*) FILTER (WHERE p.tagged_by = 'ai'), count(*) FILTER (WHERE p.tagged_at IS NULL),
 			(SELECT count(*) FROM reco_keywords WHERE NOT off)
 		FROM posts p WHERE p.status = 'published' AND p.publish_at > now() - interval '30 days'`).
-		Scan(&out.Posts, &out.Tagged, &out.ByModel, &out.Waiting, &out.Keywords)
+		Scan(&out.Posts, &out.Tagged, &out.ByModel, &out.Waiting, &out.Keywords); err != nil {
+		return nil, err
+	}
+	// the rules beside the model (§25.9), of the posts the model gave a tag
+	out.Agree = RecoAgree{Days: recoAgreeDays, ByLang: []RecoAgreeLang{}}
+	const checked = ` FROM post_tag_checks c JOIN posts p ON p.id = c.post_id
+		WHERE c.at > now() - make_interval(days => $1) AND cardinality(c.ai_tags) > 0 `
+	if err := a.DB.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE c.rule_tags[1] = c.ai_tags[1]),
+			count(*) FILTER (WHERE c.rule_tags && c.ai_tags), count(*) FILTER (WHERE cardinality(c.rule_tags) = 0)`+checked, recoAgreeDays).
+		Scan(&out.Agree.Posts, &out.Agree.SameFirst, &out.Agree.Share, &out.Agree.None); err != nil {
+		return nil, err
+	}
+	if err := rowsEach(ctx, a.DB, `SELECT c.ai_tags[1], count(*), count(*) FILTER (WHERE c.ai_tags[1] = ANY(c.rule_tags))`+checked+` GROUP BY 1`,
+		[]any{recoAgreeDays}, func(r pgx.Rows) error {
+			var id, n, found int
+			if err := r.Scan(&id, &n, &found); err != nil {
+				return err
+			}
+			if t := byID[id]; t != nil {
+				t.ByModel, t.ByRule = n, found
+			}
+			return nil
+		}); err != nil {
+		return nil, err
+	}
+	err = rowsEach(ctx, a.DB, `SELECT p.lang, count(*), count(*) FILTER (WHERE c.rule_tags && c.ai_tags)`+checked+` GROUP BY 1 ORDER BY 2 DESC, 1`,
+		[]any{recoAgreeDays}, func(r pgx.Rows) error {
+			var l RecoAgreeLang
+			if err := r.Scan(&l.Lang, &l.Posts, &l.Share); err != nil {
+				return err
+			}
+			out.Agree.ByLang = append(out.Agree.ByLang, l)
+			return nil
+		})
 	return out, err
 }
 

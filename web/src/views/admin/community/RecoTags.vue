@@ -44,6 +44,10 @@ const live = computed(() => (page.value?.tags ?? []).filter(x => !x.off))
 const nameOf = (id?: number) => page.value?.tags.find(x => x.id === id)?.names.zh ?? ''
 
 // ---- a tag's form ----
+// the words of a tag shown in the table: it has them in all the languages now
+const WORDS_SHOWN = 10
+const pct = (n: number, of: number) => of ? Math.round(n * 100 / of) : 0
+const langName = (l: string) => RECO_LANGS.find(x => x[0] === l)?.[1] ?? (l || t('cy.rt.ag_lang_none'))
 const form = reactive({ open: false, id: 0, code: '', group: 'food', life: 'normal', sort: 0, names: {} as Record<string, string>, words: '', off: false, merged: false, error: '' })
 function edit(tag?: RecoTag) {
   saved.value = false
@@ -126,18 +130,29 @@ async function doKm(into: RecoKeyword) {
           <span v-if="ran >= 0" class="small ok" data-testid="rt-ran" :data-n="ran">✓ {{ t('cy.rt.ran', { n: ran }) }}</span>
         </div>
       </div>
+      <div class="card agree" data-testid="rt-agree" :data-posts="page.agree.posts" :data-first="page.agree.same_first" :data-share="page.agree.share" :data-none="page.agree.none">
+        <b>{{ t('cy.rt.ag_title') }}</b>
+        <p v-if="!page.agree.posts" class="muted small">{{ t('cy.rt.ag_none', { days: page.agree.days }) }}</p>
+        <template v-else>
+          <p>{{ t('cy.rt.ag_sum', { days: page.agree.days, posts: page.agree.posts, first: pct(page.agree.same_first, page.agree.posts), share: pct(page.agree.share, page.agree.posts), none: pct(page.agree.none, page.agree.posts) }) }}</p>
+          <p v-if="page.agree.by_lang.length > 1" class="small langs"><span class="muted">{{ t('cy.rt.ag_lang') }}</span>
+            <span v-for="l in page.agree.by_lang" :key="l.lang" class="tag" data-testid="rt-agree-lang" :data-lang="l.lang" :data-posts="l.posts" :data-share="l.share">{{ t('cy.rt.ag_lang_row', { lang: langName(l.lang), posts: l.posts, pct: pct(l.share, l.posts) }) }}</span></p>
+        </template>
+        <small class="muted">{{ t('cy.rt.ag_hint') }}</small>
+      </div>
       <div class="card">
         <div class="scroll">
           <table class="tbl" data-testid="rt-table">
-            <thead><tr><th>{{ t('cy.rt.h_tag') }}</th><th>{{ t('cy.rt.h_life') }}</th><th>{{ t('cy.rt.h_words') }}</th><th class="num">{{ t('cy.rt.h_posts') }}</th><th class="num" :title="t('cy.rt.h_fans_tip')">{{ t('cy.rt.h_fans') }}</th><th>{{ t('cy.rt.h_state') }}</th><th></th></tr></thead>
+            <thead><tr><th>{{ t('cy.rt.h_tag') }}</th><th>{{ t('cy.rt.h_life') }}</th><th>{{ t('cy.rt.h_words') }}</th><th class="num">{{ t('cy.rt.h_posts') }}</th><th class="num" :title="t('cy.rt.h_fans_tip')">{{ t('cy.rt.h_fans') }}</th><th class="num" :title="t('cy.rt.h_rule_tip')">{{ t('cy.rt.h_rule') }}</th><th>{{ t('cy.rt.h_state') }}</th><th></th></tr></thead>
             <tbody v-for="g in groups" :key="g.key">
-              <tr class="grp"><td colspan="7">{{ t('cy.rt.g.' + g.key) }} <small class="muted">{{ g.tags.filter(x => !x.off).length }}</small></td></tr>
+              <tr class="grp"><td colspan="8">{{ t('cy.rt.g.' + g.key) }} <small class="muted">{{ g.tags.filter(x => !x.off).length }}</small></td></tr>
               <tr v-for="tag in g.tags" :key="tag.id" :class="{ dim: tag.off }" data-testid="rt-row" :data-code="tag.code" :data-off="tag.off || undefined" :data-posts="tag.posts" :data-fans="tag.fans">
                 <td><b>{{ tag.names.zh }}</b><small class="muted code">{{ tag.code }}<template v-if="tag.names.en"> · {{ tag.names.en }}</template></small></td>
                 <td>{{ t('cy.rt.life.' + tag.life) }}</td>
-                <td class="words">{{ tag.words.join('、') }}</td>
+                <td class="words" :title="tag.words.join('、')" data-testid="rt-words" :data-n="tag.words.length">{{ tag.words.slice(0, WORDS_SHOWN).join('、') }}<small v-if="tag.words.length > WORDS_SHOWN" class="muted"> {{ t('cy.rt.words_more', { n: tag.words.length }) }}</small></td>
                 <td class="num">{{ tag.posts }}</td>
                 <td class="num">{{ tag.fans }}</td>
+                <td class="num" data-testid="rt-rule" :data-by-model="tag.by_model" :data-by-rule="tag.by_rule">{{ tag.by_model ? pct(tag.by_rule, tag.by_model) + '%' : '—' }}<small v-if="tag.by_model" class="muted"> {{ tag.by_rule }}/{{ tag.by_model }}</small></td>
                 <td><span v-if="tag.merged_into" class="tag">{{ t('cy.rt.merged', { name: nameOf(tag.merged_into) }) }}</span>
                   <span v-else class="tag" :class="tag.off ? '' : 'ok'">{{ t(tag.off ? 'cy.rt.off' : 'cy.rt.on') }}</span></td>
                 <td class="ops"><template v-if="!tag.merged_into">
@@ -251,7 +266,8 @@ async function doKm(into: RecoKeyword) {
 </template>
 
 <style scoped>
-.rt { display: grid; gap: 12px; }
+/* one column no wider than the page: on a phone the table scrolls inside its card */
+.rt { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .row { display: flex; gap: 8px; align-items: center; }
 .row.wrap { flex-wrap: wrap; }
 .row.between { justify-content: space-between; }
@@ -267,6 +283,8 @@ async function doKm(into: RecoKeyword) {
 .tbl .grp td { background: #faf7f2; font-weight: 600; font-size: 13px; padding: 6px 10px; }
 .tbl tr.dim td { color: var(--muted); }
 .code { display: block; font-size: 12px; }
+.agree p { margin: 6px 0; }
+.agree .langs { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .words { max-width: 360px; color: #5d4a3c; font-size: 13px; overflow-wrap: anywhere; }
 .ops { white-space: nowrap; text-align: end; }
 .ops .btn + .btn { margin-inline-start: 6px; }
