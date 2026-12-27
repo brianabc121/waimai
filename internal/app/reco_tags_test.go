@@ -94,7 +94,9 @@ func TestRecoTagsByRule(t *testing.T) {
 	// a tea shop's post: its kind; a parcel agent's is of its country
 	_, err = a.DB.Exec(ctx, `UPDATE branches SET business_type='tea' WHERE id=$1`, s.branchID)
 	noErr(t, err)
-	tea := storePost(t, s, "新品上架 "+word("r"))
+	// ten letters or more whatever the made-up word is (it can be as short as
+	// two letters, and under ten the words earn nothing)
+	tea := storePost(t, s, "新品上架，欢迎来尝一尝 "+word("r"))
 	parcel := newStore(t, false)
 	_, err = a.DB.Exec(ctx, `UPDATE branches SET business_type='parcel', service_modes='{parcel}' WHERE id=$1`, parcel.branchID)
 	noErr(t, err)

@@ -24737,5 +24737,15 @@
  "fd.more_title":"おすすめをもっと見る",
  "fd.more_next":"もっと見る",
  "fd.more_login":"ログインしてもっと見る",
- "fd.more_login_hint":"ログインすると続きが見られます"
+ "fd.more_login_hint":"ログインすると続きが見られます",
+ "ps.sr_open":"流入元別に見る",
+ "ps.sr_src":"流入元",
+ "ps.sr_orders":"注文",
+ "ps.sr.rec":"おすすめ",
+ "ps.sr.near":"近く",
+ "ps.sr.follow":"フォロー",
+ "ps.sr.hot":"人気",
+ "ps.sr.store":"店舗ページ",
+ "ps.sr.other":"その他",
+ "ps.sr_hint":"1人につき1日1回、その投稿を最初に見た場所で数えます。注文は、お客様がその日最初に投稿を見た場所に計上されます。「その他」にはプロフィール、共有リンク、ファングループ、検索が含まれます。"
 }

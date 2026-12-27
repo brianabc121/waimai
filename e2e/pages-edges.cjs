@@ -276,7 +276,7 @@ await part('a post opened next does not read "done", and with a table of no dist
 await part('an emptied box is not 0; the numbers are tried once, and a failed try says so (F06…-8, -12, -13)', async () => {
   const tries = []
   await admin.route('**/heat/try', async r => { tries.push(1); await wait(300); await json(r, { error: { code: 'INTERNAL', message: 'down' } }, 500) })
-  await admin.goto(BASE + '/admin/community/heat')
+  await admin.goto(BASE + '/admin/community/heat?tab=rules')
   await admin.fill(tid('cyh-pt-like'), '')
   await admin.waitForSelector(tid('cyh-missing'))
   expect(await admin.isDisabled(tid('cyh-save')) && await admin.isDisabled(tid('cyh-try')), 'neither saved nor tried')

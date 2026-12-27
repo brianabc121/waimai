@@ -24737,5 +24737,15 @@
  "fd.more_title":"Más recomendaciones",
  "fd.more_next":"Ver más",
  "fd.more_login":"Inicia sesión para ver más",
- "fd.more_login_hint":"Al iniciar sesión la lista continúa"
+ "fd.more_login_hint":"Al iniciar sesión la lista continúa",
+ "ps.sr_open":"Por origen",
+ "ps.sr_src":"Origen",
+ "ps.sr_orders":"Pedidos",
+ "ps.sr.rec":"Para ti",
+ "ps.sr.near":"Cerca",
+ "ps.sr.follow":"Siguiendo",
+ "ps.sr.hot":"Popular",
+ "ps.sr.store":"Página de la tienda",
+ "ps.sr.other":"Otros",
+ "ps.sr_hint":"Cada persona cuenta una vez al día, donde vio la publicación por primera vez; un pedido se asigna a donde el cliente la vio por primera vez ese día. «Otros» incluye perfiles, enlaces compartidos, grupos de fans y búsquedas."
 }

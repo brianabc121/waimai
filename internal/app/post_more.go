@@ -239,6 +239,7 @@ func (a *App) PostMore(ctx context.Context, v PostViewer, id int64, offset int, 
 	}
 	for _, r := range ps {
 		// more than 100 km from the reader, a post does not say where it is (postPlaceKm)
+		r.Via = "more"
 		if r.Area = r.area; reader != nil && r.lat != nil && r.lng != nil && plazaKm(*reader, LatLng{*r.lat, *r.lng}) > postPlaceKm {
 			r.Area, r.City = "", ""
 		}

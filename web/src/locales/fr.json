@@ -24737,5 +24737,15 @@
  "fd.more_title":"Plus de recommandations",
  "fd.more_next":"Voir plus",
  "fd.more_login":"Connectez-vous pour en voir plus",
- "fd.more_login_hint":"Une fois connecté, la liste continue"
+ "fd.more_login_hint":"Une fois connecté, la liste continue",
+ "ps.sr_open":"Par source",
+ "ps.sr_src":"Source",
+ "ps.sr_orders":"Commandes",
+ "ps.sr.rec":"Pour vous",
+ "ps.sr.near":"À proximité",
+ "ps.sr.follow":"Abonnements",
+ "ps.sr.hot":"Populaire",
+ "ps.sr.store":"Page de la boutique",
+ "ps.sr.other":"Autres",
+ "ps.sr_hint":"Chaque personne compte une fois par jour, là où elle a vu la publication pour la première fois ; une commande est attribuée à l’endroit où le client l’a vue en premier ce jour-là. « Autres » regroupe les profils, les liens partagés, les groupes de fans et la recherche."
 }

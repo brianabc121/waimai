@@ -32,6 +32,9 @@ type recoCand struct {
 	Tag int64 `json:"t,omitempty"`
 	// Trial: it is still short of its first readers (RC28); Views: how many met it
 	Trial bool `json:"n,omitempty"`
+	// Kept: in what recoMix answers, it has the place kept for a new post
+	// (RC62), not one it won by its score
+	Kept  bool `json:"-"`
 	Views int  `json:"e,omitempty"`
 	// Q: its quality (§8.3); At: when it went out (unix seconds); Life: how
 	// long it stays useful; Km: from the reader, -1 not known; Soon: a group
@@ -202,7 +205,9 @@ func recoMix(r RecoRules, cands, shown []recoCand, n int, now time.Time, opt rec
 		if slot := at == batch-3 || opt.TrialSlots >= 2 && at == 2; slot && opt.TrialSlots > 0 {
 			i := slices.IndexFunc(trials, func(c recoCand) bool { return !used[c.ID] && hard(c) })
 			if i >= 0 {
-				take(trials[i])
+				c := trials[i]
+				c.Kept = true
+				take(c)
 				continue
 			}
 		}

@@ -199,6 +199,10 @@ type FeedPost struct {
 	// its heat or because the reader follows its writer
 	Ring string `json:"ring,omitempty"`
 	Why  string `json:"why,omitempty"`
+	// Via: where in the plaza the list has it, for the page to say with
+	// what the reader does with it (postEventVias): in "推荐" by how it came
+	// there, "near", "hot", "more"
+	Via string `json:"via,omitempty"`
 	// NearOnly: its writer keeps it to those near (docs/PLAZA_RECO_DESIGN.md
 	// RC6): told to the writer alone
 	NearOnly bool `json:"near_only,omitempty"`

@@ -368,9 +368,12 @@ func (a *App) RunPostHeat(ctx context.Context) (int, error) {
 	// what the heat was some hours ago, for the arrow of one that rises
 	// fast (RC32): two marks three hours apart, the older one is what a
 	// heat is held against
-	_, err = a.DB.Exec(ctx, `UPDATE posts SET heat_prev = heat_mid, heat_mid = heat, heat_prev_at = now()
-		WHERE (heat > 0 OR heat_mid > 0 OR heat_prev > 0) AND (heat_prev_at IS NULL OR heat_prev_at <= now() - interval '3 hours')`)
-	return n, err
+	if _, err = a.DB.Exec(ctx, `UPDATE posts SET heat_prev = heat_mid, heat_mid = heat, heat_prev_at = now()
+		WHERE (heat > 0 OR heat_mid > 0 OR heat_prev > 0) AND (heat_prev_at IS NULL OR heat_prev_at <= now() - interval '3 hours')`); err != nil {
+		return n, err
+	}
+	// the new posts whose first day of readers is over: how many had seen them (reco_board.go)
+	return n, a.closeTrials(ctx)
 }
 
 // runHeat is RunPostHeat for every post, or for only some (after the
