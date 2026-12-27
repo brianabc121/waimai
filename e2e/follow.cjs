@@ -285,9 +285,21 @@ await bob.p.reload()
 await bob.p.locator(`${tid('follow-btn')}[data-look=closed]`).waitFor()
 expect(await look(bob.p).isDisabled(), 'the button is shut')
 expect(await bob.p.locator(`a${tid('person-fans')}`).count() === 0, 'her numbers lead nowhere while the lists are hers alone')
+// the two taps close together: the first held a little on its way, so it
+// would land last and turn the lists back to hers alone were the saves not
+// one after the other (PR #822)
+await ann.p.route('**/api/v1/customer/community/privacy', async r => {
+  if (r.request().method() === 'PUT' && /"lists_public":false/.test(r.request().postData() || '')) await new Promise(z => setTimeout(z, 600))
+  await r.fallback()
+})
 await ann.p.check(tid('privacy-follow-ok'))
 await ann.p.check(tid('privacy-lists'))
 await ann.p.waitForFunction(async () => { const p = await (await fetch('/api/v1/customer/community/privacy')).json(); return p.follow_ok && p.lists_public })
+// past the hold: the earlier tap has landed and turned nothing back
+await ann.p.waitForTimeout(800)
+await ann.p.unroute('**/api/v1/customer/community/privacy')
+expect(await ann.p.evaluate(async () => { const p = await (await fetch('/api/v1/customer/community/privacy')).json(); return p.follow_ok && p.lists_public }), 'both taps kept, though the first landed last')
+expect(await ann.p.isChecked(tid('privacy-lists')), 'and the switch stays on')
 await bob.p.reload()
 await bob.p.locator(`a${tid('person-following')}`).click()
 await bob.p.waitForURL(u => u.pathname === `/u/${ann.handle}/follows`)

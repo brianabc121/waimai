@@ -72,17 +72,30 @@ async function saveNotes(e: Event) {
   clearTimeout(timer); timer = window.setTimeout(() => { saved.value = false }, 1600)
 }
 let timer = 0
-async function save() {
+// One save at a time: each tap sends all the settings, so two taps close
+// together could land out of order and the earlier turn back what the later
+// one set (two switches tapped one after the other, the second undone:
+// follow.cjs on PR #822). A tap while one is on its way waits for it and
+// sends the settings as they are then; what the server answers is put back
+// on the page only when no other tap waits behind it.
+let saving: Promise<void> = Promise.resolve(), waiting = 0
+function save() {
   if (!got.value) return
+  waiting++
+  saving = saving.then(saveNow)
+}
+async function saveNow() {
   error.value = ''
   try {
     last = await savePrivacy({ ...p })
-    Object.assign(p, last)
+    if (waiting === 1) Object.assign(p, last)
     saved.value = true
     clearTimeout(timer); timer = window.setTimeout(() => { saved.value = false }, 1600)
   } catch (e) {
     error.value = plazaError(e)
-    if (last) Object.assign(p, last)
+    if (last && waiting === 1) Object.assign(p, last)
+  } finally {
+    waiting--
   }
 }
 const tiers = ['all', 'month', 'self'] as const
