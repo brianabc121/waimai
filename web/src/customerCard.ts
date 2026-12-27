@@ -6,6 +6,7 @@
 import { get } from './api'
 import { locale } from './i18n'
 import type { FeedPost } from './posts'
+import type { OpsTag } from './ops'
 import type { MomentThumb } from './profile'
 
 // fan: from the store's list of followers (docs/FOLLOW_DESIGN.md GS70)
@@ -22,6 +23,8 @@ export interface CustomerCardData {
   customer_id: number; store: ShopKnows; why?: 'none' | 'off' | 'limit'
   handle?: string; nickname?: string; avatar?: boolean; city?: string; bio?: string; cover?: string
   hidden?: boolean; visibility?: 'month'; posts: number; thumbs: MomentThumb[]; ours: ShopOurs
+  // an account of the platform (docs/OPS_API_DESIGN.md YY51): the store is always told, whatever its label
+  ops?: OpsTag
 }
 export interface ShopComment { id: number; post_id: number; post: string; body: string; at: string }
 export interface ShopReview { id: number; rating: number; comment: string; order_no: string; at: string }

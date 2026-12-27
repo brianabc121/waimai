@@ -194,6 +194,9 @@ type ChatThread struct {
 	// it waits for an answer (docs/READ_RECEIPT_DESIGN.md §6.1, §6.2); the
 	// store's list and pane only
 	Seen *DeskSeen `json:"seen,omitempty"`
+	// Ops: the customer is an account of the platform, shown with its tag
+	// always on the store's side (docs/OPS_API_DESIGN.md YY51)
+	Ops bool `json:"ops,omitempty"`
 }
 
 // threadBrand joins a conversation's brand (the main brand when it has none).
@@ -317,7 +320,10 @@ func (a *App) scanStoreThread(ctx context.Context, rows pgx.Rows) (ChatThread, e
 	var sealed []byte
 	var mark markRow
 	err := rows.Scan(&t.ID, &t.BranchID, &t.CustomerID, &t.Customer, &t.PhoneTail, &t.LastKind, &t.LastText, &t.LastSender, &t.LastAt,
-		&t.Unread, &t.Count, &t.PeerReadID, &t.LastID, &oid, &no, &acc, &ful, &t.BrandID, &t.BrandName, &t.BrandColor, &sealed, &mark.at, &mark.by, &t.Lv)
+		&t.Unread, &t.Count, &t.PeerReadID, &t.LastID, &oid, &no, &acc, &ful, &t.BrandID, &t.BrandName, &t.BrandColor, &sealed, &mark.at, &mark.by, &t.Lv, &t.Ops)
+	if t.Ops {
+		t.PhoneTail = "" // ops:N, no number
+	}
 	t.Marked = mark.mark()
 	t.LastText = a.lastWords(ctx, "chat_threads", t.ID, t.LastText, sealed)
 	t.Peer, t.Order = customerIM(t.CustomerID), orderTag(oid, no, acc, ful)
@@ -328,7 +334,7 @@ const storeThreadCols = `t.id, t.branch_id, t.customer_id, ` + customerName + `,
 	t.last_sender, t.last_at, t.store_unread, t.msg_count, t.customer_read_id, COALESCE((SELECT max(lm.id) FROM chat_messages lm WHERE lm.thread_id = t.id), 0), ao.id, ao.public_no, ao.acceptance_status, ao.fulfillment_status,
 	COALESCE(tb.id, 0), COALESCE(tb.name, ''), COALESCE(tb.color, ''), t.last_sealed,
 	t.store_marked_at, (SELECT COALESCE(NULLIF(mu.display_name,''), mu.username, '') FROM users mu WHERE mu.id = t.store_marked_by),
-	customer_lv(t.customer_id)`
+	customer_lv(t.customer_id), c.ops_at IS NOT NULL`
 
 // StoreChats lists a store's conversations: the ones with an open order
 // first, then the latest.
@@ -593,8 +599,8 @@ func (a *App) StoreChatWith(ctx context.Context, branchID, customerID int64, bra
 			WHERE o.branch_id=$1 AND o.customer_id=c.id ORDER BY o.id DESC LIMIT 1), ''),
 			(SELECT count(*) FROM orders o WHERE o.branch_id=$1 AND o.customer_id=c.id AND o.channel <> 'dine_in'
 				AND ($3::bigint[] IS NULL OR o.brand_id = ANY($3))),
-			EXISTS (SELECT 1 FROM chat_blocks k WHERE k.branch_id=$1 AND k.customer_id=c.id), customer_lv(c.id)
-		FROM customers c WHERE c.id=$2`, branchID, customerID, brands).Scan(&phone, &out.Customer, &out.Total, &out.Blocked, &out.Lv)
+			EXISTS (SELECT 1 FROM chat_blocks k WHERE k.branch_id=$1 AND k.customer_id=c.id), customer_lv(c.id), c.ops_at IS NOT NULL
+		FROM customers c WHERE c.id=$2`, branchID, customerID, brands).Scan(&phone, &out.Customer, &out.Total, &out.Blocked, &out.Lv, &out.Ops)
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	}
@@ -603,6 +609,9 @@ func (a *App) StoreChatWith(ctx context.Context, branchID, customerID int64, bra
 	}
 	out.BranchID, out.CustomerID, out.Peer = branchID, customerID, customerIM(customerID)
 	out.Phone, out.PhoneTail = "•••• "+last4(phone), last4(phone)
+	if out.Ops {
+		out.Phone, out.PhoneTail = "", "" // ops:N, no number
+	}
 	var lastSealed []byte
 	var mark markRow
 	err = a.DB.QueryRow(ctx, `SELECT t.id, t.last_kind, t.last_text, t.last_sender, t.last_at, t.store_unread, t.msg_count, t.customer_read_id,
@@ -1128,7 +1137,13 @@ func (a *App) chatKeep(ctx context.Context, h ChatIn) (read int64, err error) {
 	}
 	var fresh bool // false: a callback that was repeated
 	var gate assistGate
+	// an account of the platform (ops_store_chat.go): none of the store's
+	// assistant, memory, closed answer, reminders; the key hears instead
+	var opsAcc bool
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `SELECT ops_at IS NOT NULL FROM customers WHERE id=$1`, m.customerID).Scan(&opsAcc); err != nil {
+			return err
+		}
 		// the brand: what the customer's page said, or the brand of the order
 		// sent as a card; else the conversation's own
 		brand := m.brandID
@@ -1218,8 +1233,14 @@ func (a *App) chatKeep(ctx context.Context, h ChatIn) (read int64, err error) {
 			}
 		}
 		// the message assistant may take the customer's message (assist.go)
-		if gate, err = a.assistStoreMessage(ctx, tx, m, threadID, msgID, at); err != nil {
-			return err
+		if !opsAcc {
+			if gate, err = a.assistStoreMessage(ctx, tx, m, threadID, msgID, at); err != nil {
+				return err
+			}
+		} else if m.sender == "store" && !m.auto && m.send == nil {
+			if err := opsStoreHeard(ctx, tx, threadID, m.customerID, msgID, m.kind); err != nil {
+				return err
+			}
 		}
 		// The sender has, by writing, read what came before, and this
 		// message (docs/READ_RECEIPT_DESIGN.md §12.1): someone at the store
@@ -1281,14 +1302,14 @@ func (a *App) chatKeep(ctx context.Context, h ChatIn) (read int64, err error) {
 				return err
 			}
 		}
-		if first && !m.auto && !m.promo {
+		if first && !m.auto && !m.promo && !(opsAcc && m.sender == "store") {
 			if err := chatAlerts(ctx, tx, threadID, m.sender); err != nil {
 				return err
 			}
 		}
 		return notify(ctx, tx, Event{BranchID: m.branchID})
 	})
-	if err == nil && fresh && m.sender == "customer" && !gate.Took {
+	if err == nil && fresh && m.sender == "customer" && !gate.Took && !opsAcc {
 		a.chatAutoReply(ctx, m.branchID, m.customerID)
 	}
 	return read, err

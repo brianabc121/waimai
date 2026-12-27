@@ -72,6 +72,13 @@ type OpsRules struct {
 	VideoDay   int `json:"video_day"`
 	VideoMins  int `json:"video_mins"`
 	RenderMins int `json:"render_mins"`
+	// private chats begun by the accounts (YY52): an account's, a key's,
+	// the platform's a day; and the messages an account writes before the
+	// person answers
+	ChatDay    int `json:"chat_day"`
+	ChatKeyDay int `json:"chat_key_day"`
+	ChatAllDay int `json:"chat_all_day"`
+	ChatFirst  int `json:"chat_first"`
 	// Off: every write of every key is refused for now (YY102 紧急开关)
 	Off bool `json:"off"`
 }
@@ -79,7 +86,8 @@ type OpsRules struct {
 func defaultOpsRules() OpsRules {
 	return OpsRules{Max: 200, CityMax: 10, CommentDay: 30, CommentCityDay: 100, CommentGap: 10, CommentPost: 3, FollowDay: 50,
 		FollowMax: 2000, Read: 10, Write: 2, Running: 3, Daily: 50000, PostDay: 5, CityPostDay: 20, CapFrom: 20, CapShare: 30, CapInfo: 100,
-		CheckFirst: 10, CheckShare: 5, CheckDay: 5, VideoDay: 3, VideoMins: 600, RenderMins: 120}
+		CheckFirst: 10, CheckShare: 5, CheckDay: 5, VideoDay: 3, VideoMins: 600, RenderMins: 120,
+		ChatDay: 50, ChatKeyDay: 300, ChatAllDay: 1000, ChatFirst: 2}
 }
 
 func readOpsRules(ctx context.Context, q Querier) (OpsRules, error) {
@@ -112,7 +120,8 @@ func (a *App) AdminSaveOpsRules(ctx context.Context, actor AdminActor, r OpsRule
 		{r.CityPostDay, "city_post_day", 0, 500}, {r.CapFrom, "cap_from", 1, 10000}, {r.CapShare, "cap_share", 0, 100},
 		{r.CapInfo, "cap_info", 1, 10000}, {r.CheckFirst, "check_first", 0, 100}, {r.CheckShare, "check_share", 0, 100},
 		{r.CheckDay, "check_day", 0, 50}, {r.VideoDay, "video_day", 0, 20}, {r.VideoMins, "video_mins", 0, 6000},
-		{r.RenderMins, "render_mins", 0, 1440}} {
+		{r.RenderMins, "render_mins", 0, 1440}, {r.ChatDay, "chat_day", 0, 500}, {r.ChatKeyDay, "chat_key_day", 0, 5000},
+		{r.ChatAllDay, "chat_all_day", 0, 20000}, {r.ChatFirst, "chat_first", 1, 5}} {
 		if n.v < n.min || n.v > n.max {
 			return r, OpenFieldError(n.name, fmt.Sprintf("between %d and %d", n.min, n.max))
 		}
