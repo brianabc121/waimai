@@ -199,8 +199,14 @@ expect(await reader.locator(tid('more-posts-login')).count() === 0, 'nobody sign
 const cards = reader.locator(`${tid('more-posts')} ${tid('plaza-card')}`)
 const ids = await cards.evaluateAll(els => els.map(e => Number(e.getAttribute('data-id'))))
 expect(new Set(ids).size === ids.length && !ids.includes(postId), `no card twice, nor the post itself: ${ids}`)
-const next = ids[0]
-await cards.first().click()
+// a card whose post carries a directory entry or a meetup opens that page
+// instead (another script of this run leaves such a post in the city): the
+// first that opens its own post is taken
+const hrefs = await cards.evaluateAll(els => els.map(e => (e.getAttribute('href') || '').split('?')[0]))
+const at = ids.findIndex((id, i) => hrefs[i] === `/p/${id}`)
+expect(at >= 0, `a card of the list opens its post: ${hrefs}`)
+const next = ids[at]
+await cards.nth(at).click()
 await reader.waitForURL(u => u.pathname === `/p/${next}`)
 await reader.waitForSelector(`${tid('more-posts')}:not([data-n="0"])`)
 const nextIds = await reader.locator(`${tid('more-posts')} ${tid('plaza-card')}`).evaluateAll(els => els.map(e => Number(e.getAttribute('data-id'))))
