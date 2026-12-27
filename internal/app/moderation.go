@@ -256,6 +256,22 @@ type communityReviewJob struct {
 	ID   int64  `json:"id"`
 }
 
+// aiPic is a picture as the model is given it: no longer than the rules say
+// (AIPicSide), since what it costs grows with its size and what breaks a
+// rule shows at a smaller one (docs/FEED_PLAZA_DESIGN.md §22.4). One that
+// is small already, or cannot be drawn again, goes as it is. The sheets of
+// a video's frames are small as they are made and are not touched.
+func aiPic(ctx context.Context, r CommunityRules, b []byte) []byte {
+	side := r.AIPicSide
+	if side == 0 {
+		side = aiPicSide
+	}
+	if fit, err := media.Fit(ctx, b, side); err == nil && len(fit) > 0 {
+		return fit
+	}
+	return b
+}
+
 // aiReviewOn says the model reads what is written: switched on, and a model
 // service set up (or the stand-in of the tests).
 func (a *App) aiReviewOn(r CommunityRules) bool {
@@ -387,7 +403,7 @@ func (a *App) aiReview(ctx context.Context, r CommunityRules, t *modTarget) aiVe
 			// (runVideoCheck): here only its cover, the store's own picture too
 			if m.Video != 0 {
 				if b := a.postVideoCover(ctx, m); len(b) > 0 {
-					parts = append(parts, aiPart{Data: b, MediaType: jpegOnly})
+					parts = append(parts, aiPart{Data: aiPic(ctx, r, b), MediaType: jpegOnly})
 					pics++
 				}
 				continue
@@ -409,13 +425,13 @@ func (a *App) aiReview(ctx context.Context, r CommunityRules, t *modTarget) aiVe
 				data = a.uploadBytes(ctx, *object)
 			}
 			if len(data) > 0 {
-				parts = append(parts, aiPart{Data: data, MediaType: "image/jpeg"})
+				parts = append(parts, aiPart{Data: aiPic(ctx, r, data), MediaType: "image/jpeg"})
 				pics++
 			}
 			continue
 		}
 		if b := a.postImageBytes(ctx, url); len(b) > 0 {
-			parts = append(parts, aiPart{Data: b, MediaType: "image/jpeg"})
+			parts = append(parts, aiPart{Data: aiPic(ctx, r, b), MediaType: "image/jpeg"})
 			pics++
 		}
 	}
@@ -2655,6 +2671,10 @@ func (a *App) CommunityRulesOf(ctx context.Context) (CommunityRules, error) {
 // SaveCommunityRules changes the community's numbers (§12, Q16–Q18).
 func (a *App) SaveCommunityRules(ctx context.Context, actor AdminActor, r CommunityRules) (CommunityRules, error) {
 	r.AIModel = strings.TrimSpace(r.AIModel)
+	// a page or a script from before the number was there does not say it
+	if r.AIPicSide == 0 {
+		r.AIPicSide = aiPicSide
+	}
 	if err := r.check(); err != nil {
 		return r, err
 	}

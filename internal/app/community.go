@@ -35,6 +35,10 @@ type CommunityRules struct {
 	// model ("stub" stands in for one in tests).
 	AIOn    bool   `json:"ai_on"`
 	AIModel string `json:"ai_model"`
+	// AIPicSide: a picture is given to the model no longer than this on its
+	// longer edge, in pixels (§22.4: what a picture costs grows with its
+	// size; one of 1600 is some 2,500 tokens, one of 800 some 640)
+	AIPicSide int `json:"ai_pic_side"`
 	// AIWriteModel writes stores' posts for them ("帮我写", Q20), at most
 	// AIWriteDay times a store a day; 0 turns it off.
 	AIWriteModel string `json:"ai_write_model"`
@@ -88,9 +92,14 @@ type CommunityRules struct {
 	StoreHeldDays int `json:"store_held_days"`
 }
 
+// aiPicSide is how long a picture given to the model is at most, where the
+// platform set no other; aiPicSideMin and aiPicSideMax are what it may set:
+// the longest is the pictures as they are kept.
+const aiPicSide, aiPicSideMin, aiPicSideMax = 800, 320, 1600
+
 func defaultCommunityRules() CommunityRules {
 	return CommunityRules{
-		AIOn: true, AIModel: assistModelHaiku, AIWriteModel: assistModelHaiku, AIWriteDay: 30, SamplePct: 10, FoldScore: 3, NewHeld: 3, AgeMin: 16,
+		AIOn: true, AIModel: assistModelHaiku, AIPicSide: aiPicSide, AIWriteModel: assistModelHaiku, AIWriteDay: 30, SamplePct: 10, FoldScore: 3, NewHeld: 3, AgeMin: 16,
 		New: CommunityLevel{2, 10, 100}, Normal: CommunityLevel{5, 50, 300}, Limited: CommunityLevel{1, 5, 100},
 		NewDays: 7, NewWrites: 3, LimitedDays: 30,
 		PostGapMinutes: 5, CommentGapSecs: 10, CommentsPerPost: 10, LikesPerMinute: 30,
@@ -113,7 +122,8 @@ func (r CommunityRules) check() error {
 		!in(r.BrandPostsDay, 1, 100), !in(r.BrandRepliesMinute, 1, 1000),
 		!in(r.ReportAbuseCount, 1, 1000), !in(r.ReportAbusePct, 1, 100), r.ReportLowWeight < 0.1 || r.ReportLowWeight > 1,
 		!in(r.AppealDays, 1, 90), !in(r.PlazaOpenStores, 1, 1000), !in(r.SlowPostMinutes, 1, 1440), !in(r.SlowCommentSecs, 1, 3600),
-		!in(r.SameCount, 2, 100), !in(r.PlazaDayHour, 0, 23), !in(r.StoreHeldDays, 0, 365), !in(r.AIWriteDay, 0, 500):
+		!in(r.SameCount, 2, 100), !in(r.PlazaDayHour, 0, 23), !in(r.StoreHeldDays, 0, 365), !in(r.AIWriteDay, 0, 500),
+		!in(r.AIPicSide, aiPicSideMin, aiPicSideMax):
 		return ErrValidation("a number of the community rules is out of range")
 	}
 	for _, m := range []string{r.AIModel, r.AIWriteModel} {
