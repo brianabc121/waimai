@@ -21,6 +21,7 @@ import PlazaPage from '../plaza/PlazaPage.vue'
 import FeedDialogs from './FeedDialogs.vue'
 import { fx, toggleLike, toggleSave, writeComment } from './feed'
 import PostItem from './PostItem.vue'
+import PostMore from './PostMore.vue'
 import PostPanes from './PostPanes.vue'
 
 const props = defineProps<{ id: string }>()
@@ -67,10 +68,14 @@ function card(v: CardView) {
   <PlazaPage channel="feed" :title="t('fd.detail')" :back="back">
     <div v-if="error" class="banner bad" data-testid="post-error">{{ error }}</div>
     <div v-else-if="!post" class="muted">{{ t('loading') }}</div>
-    <div v-else-if="tablet" class="pd-two card" :class="{ solo: !post.media.length, film: wideVideo(post.media) }"><PostPanes :post="post" :slug="slug" :src="src" @card="card" @gone="gone" /></div>
+    <template v-else-if="tablet">
+      <div class="pd-two card" :class="{ solo: !post.media.length, film: wideVideo(post.media) }"><PostPanes :post="post" :slug="slug" :src="src" @card="card" @gone="gone" /></div>
+      <div class="pd-more wide"><PostMore :id="post.id" /></div>
+    </template>
     <template v-else>
       <div v-if="video" class="pd-video" :style="{ aspectRatio: String(shape) }"><VideoPlayer :key="video.url" :m="video" :autoplay="src !== 'detail'" :seek="seek" @half="postEvent(post.id, 'read', src)" /></div>
       <div class="pd card" :class="{ under: video }"><PostItem :post="post" :slug="slug" detail :split="!!video" :src="src" @card="card" @gone="gone" /></div>
+      <div class="pd-more"><PostMore :id="post.id" /></div>
       <div class="pd-bar">
         <button type="button" class="ph" data-testid="detail-write" @click="writeComment(router, post, slug)">{{ post.comments_on ? t('fd.comment_ph') : t('fd.comments_off') }}</button>
         <button type="button" class="lk" :class="{ on: post.liked }" data-testid="detail-like" @click="toggleLike(router, post, slug)">
@@ -87,7 +92,10 @@ function card(v: CardView) {
 </template>
 
 <style scoped>
-.pd.card { padding: 0; overflow: hidden; margin-bottom: 64px; }
+.pd.card { padding: 0; overflow: hidden; }
+/* room for the bar at the bottom, under the last of "更多推荐" */
+.pd-more { margin-bottom: 64px; min-width: 0; }
+.pd-more.wide { margin-bottom: 0; width: 100%; max-width: 1120px; justify-self: center; }
 .pd-video { position: sticky; top: 52px; z-index: 9; width: 100%; max-height: 56vh; background: #000; overflow: hidden; border-radius: 12px; }
 .pd-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: flex; gap: 12px; align-items: center; padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); background: var(--paper, #fff); border-top: 1px solid #efe3d1; }
 .ph { flex: 1; text-align: start; border: 0; background: #f4ede3; color: var(--muted); border-radius: 999px; padding: 10px 16px; font-size: 14px; cursor: text; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -97,7 +105,7 @@ function card(v: CardView) {
 .order { flex: none; border: 0; border-radius: 999px; background: var(--red, #9b1c1c); color: #fff; font-weight: 700; padding: 10px 18px; cursor: pointer; font-size: 14px; }
 @media (min-width: 768px) {
   .pd-bar { position: sticky; border-radius: 12px; border: 1px solid #efe3d1; }
-  .pd.card { margin-bottom: 0; }
+  .pd-more { margin-bottom: 0; }
 }
 /* the plaza's page is the whole width now (docs/PLAZA_PC_DESIGN.md §21): the post in the middle */
 .pd-two.card { padding: 0; overflow: hidden; height: min(780px, calc(100vh - 120px)); min-height: 520px; display: grid; width: 100%; max-width: 1120px; justify-self: center; }

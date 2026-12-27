@@ -268,6 +268,16 @@ func indexOfPost(ps []*postRow, id int64) int {
 	return -1
 }
 
+// recoTrialSQL says a post p is new and still short of its first readers
+// (RC28, RC30): of a customer's, the first few of its day. The one place
+// that says it, for "推荐" and for what its writer is told (RC73).
+func recoTrialSQL(rr RecoRules, arg func(any) string) string {
+	return `(p.publish_at > now() - make_interval(hours => ` + arg(rr.TrialHours) + `::int) AND p.heat_views < ` + arg(rr.TrialViews) + `::int
+		AND p.ops_src IS NULL AND p.heat_gamed_at IS NULL AND p.reach_mode <> 'held'
+		AND (p.customer_id IS NULL OR (SELECT count(*) FROM posts o WHERE o.customer_id = p.customer_id AND o.plaza <> '' AND o.id < p.id
+			AND o.created_at >= date_trunc('day', p.created_at)) < ` + arg(rr.TrialADay) + `::int))`
+}
+
 // recoFind finds the candidates of a reader's "推荐" of a city (§9.1), leaves
 // out what they have seen (RC52), what is over (RC26) and what the reading
 // showed before, and says how the mixing is to treat them.
@@ -301,14 +311,7 @@ func (a *App) recoFind(ctx context.Context, v PostViewer, p *plazaInfo, stores [
 		}
 		return s
 	}
-	// a new post still short of its first readers (RC28, RC30): of a
-	// customer's, the first few of its day
-	trial := func(arg func(any) string) string {
-		return `(p.publish_at > now() - make_interval(hours => ` + arg(rr.TrialHours) + `::int) AND p.heat_views < ` + arg(rr.TrialViews) + `::int
-			AND p.ops_src IS NULL AND p.heat_gamed_at IS NULL AND p.reach_mode <> 'held'
-			AND (p.customer_id IS NULL OR (SELECT count(*) FROM posts o WHERE o.customer_id = p.customer_id AND o.plaza <> '' AND o.id < p.id
-				AND o.created_at >= date_trunc('day', p.created_at)) < ` + arg(rr.TrialADay) + `::int))`
-	}
+	trial := func(arg func(any) string) string { return recoTrialSQL(rr, arg) }
 	cols := func(arg func(any) string) string {
 		return `p.id, coalesce(p.brand_id, 0), coalesce(p.customer_id, 0), p.ops_src IS NOT NULL, coalesce(p.media->0->>'t' = 'video', false),
 			coalesce((SELECT pt.tag_id FROM post_tags pt WHERE pt.post_id = p.id ORDER BY pt.w DESC, pt.tag_id LIMIT 1), 0),

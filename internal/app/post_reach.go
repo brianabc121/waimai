@@ -163,7 +163,8 @@ type reachFacts struct {
 	// reader of a post of its country and form brings on average
 	cuts []int
 	base float64
-	// farOK: its writer lets it (我的 → 隐私设置; a store always does)
+	// farOK: its writer lets it (我的 → 隐私设置, and "只给附近的人看" on the
+	// post itself, RC6; a store always does)
 	farOK bool
 	// void: its own heat was found made up: it has none
 	void bool
@@ -325,7 +326,7 @@ type heatPost struct {
 // whose heat was found made up stays in their city.
 const heatStateSQL = `SELECT p.id, p.heat, p.heat_tier, p.reach_km, p.reach_tier, p.reach_mode, p.reach_set_km, p.reach_until, p.reach_ok_km,
 		p.reach_wait, p.heat_low_at, p.reach_told_km, (` + heatLiveSQL + `), p.travel <> 'local_only',
-		coalesce(cp.far_ok, true), p.heat_gamed_at IS NOT NULL,
+		coalesce(cp.far_ok, true) AND NOT ` + postNearOnlySQL + `, p.heat_gamed_at IS NOT NULL,
 		EXISTS (SELECT 1 FROM posts g WHERE g.heat_gamed_at > now() - make_interval(days => $1)
 			AND ((p.customer_id IS NOT NULL AND g.customer_id = p.customer_id) OR (p.author = 'brand' AND g.author = 'brand' AND g.brand_id = p.brand_id))),
 		coalesce(p.customer_id, 0), coalesce(p.branch_id, 0), coalesce(p.plaza_id, 0), p.lat, p.lng,
@@ -392,6 +393,10 @@ func (a *App) runHeat(ctx context.Context, only []int64) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	rr, err := readRecoRules(ctx, a.DB)
+	if err != nil {
+		return 0, err
+	}
 	var posts []*heatPost
 	var live []int64
 	err = rowsEach(ctx, a.DB, heatStateSQL+where, args, func(rows pgx.Rows) error {
@@ -423,7 +428,12 @@ func (a *App) runHeat(ctx context.Context, only []int64) (int, error) {
 		p.facts.flag = flags[p.id].kind
 		// by the table of its country where it has one (§6.5)
 		next, expired, back := rules.in(p.country).reach(p.was, p.facts, counts[heatKey{p.id, 0}], now)
-		if next.same(p.was) {
+		// a new post short of its first readers is given places by how many
+		// met it (RC28): that number is written as it moves, not only along
+		// with something else
+		trial := next.Views != p.was.Views && min(next.Views, p.was.Views) < rr.TrialViews &&
+			now.Sub(p.publishAt) < time.Duration(rr.TrialHours)*time.Hour
+		if next.same(p.was) && !trial {
 			continue
 		}
 		// told: a post read further than its writer was told of, by its heat

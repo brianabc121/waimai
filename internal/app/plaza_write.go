@@ -301,6 +301,9 @@ type CustomerPostIn struct {
 	// Anyway: they saw the reminder (§8.4) and send it as it is
 	Anyway bool   `json:"anyway"`
 	Lang   string `json:"lang"`
+	// NearOnly: "只给附近的人看" (docs/PLAZA_RECO_DESIGN.md RC6, RC72): it
+	// never leaves its city, however hot it gets
+	NearOnly bool `json:"near_only"`
 	// NewsID passes a news on to the plaza (docs/NEWS_DESIGN.md §5.5): its
 	// card is the post, the words are the customer's and may be none
 	NewsID int64 `json:"news_id"`
@@ -587,11 +590,12 @@ func (a *App) CreateCustomerPost(ctx context.Context, customerID int64, in Custo
 		// (one that asks for a recommendation never leaves its city, from the
 		// first minute: docs/PLAZA_RECO_DESIGN.md RC5; the rest of what it is
 		// about is worked out once it is out, reco_tags.go)
+		// its writer may keep it to those near, whatever it is about (RC6)
 		if err := tx.QueryRow(ctx, `INSERT INTO posts (author, customer_id, body, lang, media, status, held, plaza_id, plaza, topic,
-				tag_brand_id, tag_order_id, tag_items, same_key, lat, lng, area, travel)
+				tag_brand_id, tag_order_id, tag_items, same_key, lat, lng, area, travel, travel_by)
 			VALUES ('customer',$1,$2,$3,$4,$5,$6,$7,'in',$8,nullif($9,0),nullif($10,0),$11,$12,$13,$14,left($15, 80),
-				CASE WHEN $8 = 'ask' THEN 'local_only' ELSE 'local' END) RETURNING id`,
-			customerID, in.Body, in.Lang, mediaJSON, status, src != "", plazaID, in.Topic, brandID, in.OrderID, tagJSON, key, lat, lng, area).Scan(&out.ID); err != nil {
+				CASE WHEN $16 OR $8 = 'ask' THEN 'local_only' ELSE 'local' END, CASE WHEN $16 THEN 'author' ELSE 'rule' END) RETURNING id`,
+			customerID, in.Body, in.Lang, mediaJSON, status, src != "", plazaID, in.Topic, brandID, in.OrderID, tagJSON, key, lat, lng, area, in.NearOnly).Scan(&out.ID); err != nil {
 			return err
 		}
 		out.Status = status
@@ -760,6 +764,9 @@ func (a *App) EditCustomerPost(ctx context.Context, customerID, postID int64, in
 				postID, in.Body, mediaJSON, in.Topic, key, in.Lang); err != nil {
 				return err
 			}
+			if err := setNearOnly(ctx, tx, postID, in.NearOnly); err != nil {
+				return err
+			}
 			out.Status, err = a.customerPostOut(ctx, tx, rules, postID)
 			return err
 		}
@@ -802,6 +809,9 @@ func (a *App) EditCustomerPost(ctx context.Context, customerID, postID int64, in
 				return err
 			}
 		}
+		if err := setNearOnly(ctx, tx, postID, in.NearOnly); err != nil {
+			return err
+		}
 		out.Status = next
 		if next == "folded" {
 			return nil
@@ -812,6 +822,28 @@ func (a *App) EditCustomerPost(ctx context.Context, customerID, postID int64, in
 		return nil, err
 	}
 	return out, nil
+}
+
+// setNearOnly keeps a post to those near or lets it go as far as what it is
+// about and its heat take it, as its writer says on the page it is written
+// on (docs/PLAZA_RECO_DESIGN.md RC6: they may narrow it, never widen it past
+// what the rules say). Kept near while cities further away read it, it comes
+// back at once and its record says why.
+func setNearOnly(ctx context.Context, tx pgx.Tx, postID int64, on bool) error {
+	if !on {
+		// theirs to undo: what it is about says again how far it may go
+		_, err := tx.Exec(ctx, `UPDATE posts SET tagged_at = NULL, travel_by = 'rule',
+				travel = CASE WHEN author = 'customer' AND topic = 'ask' THEN 'local_only' ELSE 'local' END
+			WHERE id=$1 AND travel_by = 'author'`, postID)
+		return err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO post_heat_log (post_id, heat, tier, reach_km, what)
+		SELECT id, heat, heat_tier, 0, 'far_off' FROM posts WHERE id=$1 AND reach_km > 0 AND NOT (travel = 'local_only' AND travel_by = 'author')`, postID); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `UPDATE posts SET travel = 'local_only', travel_by = 'author', reach_km = 0, reach_wait = ''
+		WHERE id=$1 AND NOT (travel = 'local_only' AND travel_by = 'author')`, postID)
+	return err
 }
 
 // DeleteMyPost takes down a customer's own post (§8.4: at any time); the

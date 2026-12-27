@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"math"
 	"slices"
 	"sort"
@@ -239,7 +240,7 @@ func (a *App) HeatPostOf(ctx context.Context, id int64) (*HeatPostDetail, error)
 	if err != nil {
 		return nil, err
 	}
-	if err := a.DB.QueryRow(ctx, `SELECT p.reach_ok_km, p.reach_set_km, coalesce(cp.far_ok, true)
+	if err := a.DB.QueryRow(ctx, `SELECT p.reach_ok_km, p.reach_set_km, coalesce(cp.far_ok, true) AND NOT `+postNearOnlySQL+`
 		FROM posts p LEFT JOIN community_profiles cp ON cp.customer_id = p.customer_id WHERE p.id=$1`, id).Scan(&out.OkKm, &out.SetKm, &out.FarOK); err != nil {
 		return nil, err
 	}
@@ -670,7 +671,8 @@ type MyHeatPost struct {
 	World      bool     `json:"world,omitempty"`
 	Pick       bool     `json:"pick,omitempty"`
 	// Stay: why it stays in its city whatever its heat: off (the writer's
-	// own switch), topic (what it is about does not go further), wait (the
+	// own switch), near (the writer keeps this one to those near, RC6),
+	// topic (what it is about does not go further), wait (the
 	// platform looks first), reports (reports not decided), held, local,
 	// gamed (the platform decided; see the record below)
 	Stay string `json:"stay,omitempty"`
@@ -685,6 +687,17 @@ type MyHeatPost struct {
 	Lines []HeatLine `json:"lines,omitempty"`
 	// People: those who did more than look
 	People int `json:"people,omitempty"`
+	// Seen: the signed-in people who met it (as the heat counts them: not
+	// its writer, not the platform's own accounts), SeenFar of them outside
+	// its city; SeenCities: the first of the cities other than its own it
+	// was met in, SeenCityN of them (RC73)
+	Seen       int      `json:"seen,omitempty"`
+	SeenFar    int      `json:"seen_far,omitempty"`
+	SeenCities []string `json:"seen_cities,omitempty"`
+	SeenCityN  int      `json:"seen_city_n,omitempty"`
+	// Trial: it is new and shown to its first readers (RC28, RC31): Seen of
+	// the list's TrialViews, within TrialHours of its going out
+	Trial bool `json:"trial,omitempty"`
 }
 
 // MyHeat is the heat of the customer's posts in the plaza.
@@ -697,6 +710,9 @@ type MyHeat struct {
 	HalfHours int                `json:"half_hours"`
 	// FarOK: the customer lets cities further away read their hot posts
 	FarOK bool `json:"far_ok"`
+	// a new post is shown to TrialViews people within TrialHours (RC28)
+	TrialViews int `json:"trial_views"`
+	TrialHours int `json:"trial_hours"`
 }
 
 // heatVs says how a quality factor reads to a writer (RC73).
@@ -720,7 +736,12 @@ func (a *App) MyHeatOf(ctx context.Context, customerID int64) (*MyHeat, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := &MyHeat{Posts: []MyHeatPost{}, Points: rules.Points, Days: rules.WindowDays, HalfHours: rules.HalfHours, FarOK: true}
+	rr, err := readRecoRules(ctx, a.DB)
+	if err != nil {
+		return nil, err
+	}
+	out := &MyHeat{Posts: []MyHeatPost{}, Points: rules.Points, Days: rules.WindowDays, HalfHours: rules.HalfHours, FarOK: true,
+		TrialViews: rr.TrialViews, TrialHours: rr.TrialHours}
 	if err := a.DB.QueryRow(ctx, `SELECT far_ok FROM community_profiles WHERE customer_id=$1`, customerID).Scan(&out.FarOK); err != nil && !isNoRows(err) {
 		return nil, err
 	}
@@ -741,27 +762,42 @@ func (a *App) MyHeatOf(ctx context.Context, customerID int64) (*MyHeat, error) {
 		return nil, err
 	}
 	var ids []int64
+	// where each is: to tell the cities it was met in from its own
+	type place struct {
+		plaza   int64
+		country string
+		at      *LatLng
+	}
+	places := map[int64]place{}
+	args := []any{customerID, rules.GamedDays}
+	arg := func(x any) string { args = append(args, x); return fmt.Sprintf("$%d", len(args)) }
 	err = rowsEach(ctx, a.DB, `SELECT p.id, left(p.body, 80), coalesce(CASE WHEN p.media->0->>'t' = 'image' THEN p.media->0->>'url' ELSE p.media->0->>'poster' END, ''), p.publish_at, p.heat, p.likes, p.comments,
-			p.heat_tier, p.reach_km, p.reach_mode, p.reach_wait, p.travel = 'local_only',
+			p.heat_tier, p.reach_km, p.reach_mode, p.reach_wait, p.travel = 'local_only', `+postNearOnlySQL+`,
 			p.heat_gamed_at IS NOT NULL OR EXISTS (SELECT 1 FROM posts g WHERE g.customer_id = p.customer_id AND g.heat_gamed_at > now() - make_interval(days => $2)),
-			coalesce(p.plaza_id, 0), p.lat, p.lng, p.heat_q, p.heat_people, p.heat_views, p.reach_back
+			coalesce(p.plaza_id, 0), p.lat, p.lng, p.heat_q, p.heat_people, p.heat_views, p.reach_back, `+recoTrialSQL(rr, arg)+`
 		FROM posts p WHERE p.customer_id=$1 AND p.author = 'customer' AND `+heatLiveSQL+` ORDER BY p.publish_at DESC, p.id DESC LIMIT 30`,
-		[]any{customerID, rules.GamedDays}, func(rows pgx.Rows) error {
+		args, func(rows pgx.Rows) error {
 			var p MyHeatPost
 			var tier, km, q100, views, back int
 			var mode, wait string
-			var gamed, stays bool
+			var gamed, stays, near bool
 			var plazaID int64
 			var lat, lng *float64
-			if err := rows.Scan(&p.ID, &p.Body, &p.Thumb, &p.At, &p.Heat, &p.Likes, &p.Comments, &tier, &km, &mode, &wait, &stays, &gamed, &plazaID, &lat, &lng,
-				&q100, &p.People, &views, &back); err != nil {
+			if err := rows.Scan(&p.ID, &p.Body, &p.Thumb, &p.At, &p.Heat, &p.Likes, &p.Comments, &tier, &km, &mode, &wait, &stays, &near, &gamed, &plazaID, &lat, &lng,
+				&q100, &p.People, &views, &back, &p.Trial); err != nil {
 				return err
 			}
-			p.Tier, p.Back = tier, back > 0
+			// as the worker last counted them; counted again below
+			p.Tier, p.Back, p.Seen = tier, back > 0, views
 			country := ""
 			if z := book.byID[plazaID]; z != nil {
 				p.Home, country = z.nameIn(lang), z.Country
 			}
+			pl := place{plaza: plazaID, country: country}
+			if lat != nil && lng != nil {
+				pl.at = &LatLng{*lat, *lng}
+			}
+			places[p.ID] = pl
 			// by the table of its country where it has one
 			p.Next, p.NextPeople = env.nextTier(country, tier, p.Heat, p.People, back)
 			if !gamed {
@@ -778,6 +814,8 @@ func (a *App) MyHeatOf(ctx context.Context, customerID int64) (*MyHeat, error) {
 				p.Stay = mode
 			case !out.FarOK:
 				p.Stay = "off"
+			case near:
+				p.Stay = "near"
 			case mode != "manual" && stays:
 				p.Stay = "topic"
 			case wait == "review" || wait == "new" || wait == "suspect":
@@ -799,15 +837,46 @@ func (a *App) MyHeatOf(ctx context.Context, customerID int64) (*MyHeat, error) {
 	if err != nil {
 		return nil, err
 	}
+	at := map[int64]int{}
+	var all []int64
 	for i := range out.Posts {
-		c := counts[heatKey{out.Posts[i].ID, 0}]
-		if c == nil {
-			continue
-		}
-		for _, l := range rules.lines(c) {
-			if l.People > 0 {
-				out.Posts[i].Lines = append(out.Posts[i].Lines, l)
+		p := &out.Posts[i]
+		at[p.ID], all = i, append(all, p.ID)
+		if c := counts[heatKey{p.ID, 0}]; c != nil {
+			// the people who met it, as they are now (RC73)
+			p.Seen, p.SeenFar = c.met(0), c.met(1)
+			for _, l := range rules.lines(c) {
+				if l.People > 0 {
+					p.Lines = append(p.Lines, l)
+				}
 			}
+		}
+		// its first readers are all there: said no more (RC31)
+		p.Trial = p.Trial && p.Seen < rr.TrialViews
+	}
+	// the cities other than its own it was met in, the one that saw most first
+	if err := rowsEach(ctx, a.DB, `SELECT post_id, plaza_id FROM post_city_daily WHERE post_id = ANY($1) GROUP BY 1, 2 HAVING sum(views) > 0
+		ORDER BY 1, sum(views) DESC, 2`, []any{all}, func(rows pgx.Rows) error {
+		var id, city int64
+		if err := rows.Scan(&id, &city); err != nil {
+			return err
+		}
+		p, pl, z := &out.Posts[at[id]], places[id], book.byID[city]
+		if z == nil || seenScope(z, pl.plaza, pl.country, pl.at, rules.NearKm) == "city" {
+			return nil
+		}
+		if p.SeenCityN++; len(p.SeenCities) < 3 {
+			p.SeenCities = append(p.SeenCities, z.nameIn(lang))
+		}
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	for i := range out.Posts {
+		// a city's numbers count the readers not signed in too: no city
+		// named where none of the people counted is from
+		if out.Posts[i].SeenFar == 0 {
+			out.Posts[i].SeenCities, out.Posts[i].SeenCityN = nil, 0
 		}
 	}
 	// what is read further away comes first, the furthest on top

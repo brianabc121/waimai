@@ -33,6 +33,8 @@ export interface CustomerPostIn {
   // photos, or a video of theirs (docs/PLAZA_VIDEO_DESIGN.md)
   body: string; photos: PostPhoto[]; video?: PostMedia; topic: string; order_no: string; items: number[]
   at?: [number, number] | null; plaza_id: number; anyway?: boolean; lang?: string
+  // "只给附近的人看": it never leaves its city (docs/PLAZA_RECO_DESIGN.md RC6)
+  near_only?: boolean
   // a news passed on (docs/NEWS_DESIGN.md §5.5)
   news_id?: number
   // a group order passed on, by its link's code (docs/MERCHANT_GROUP_ORDER_DESIGN.md GC3, GC4)
@@ -390,9 +392,13 @@ extend({
   'pz.show_stores': ['主页显示“吃过的店”', 'Show the stores I ordered from'],
   'pz.show_stores_sub': ['只显示店名，不显示订单', 'Their names only, never the orders'],
   // docs/SEO_DESIGN.md §8.5 point 3 (Q11)
-  'pz.far_ok': ['热门时让更远的城市看到', 'Let cities further away see my hot posts'],
-  'pz.far_ok_sub': ['你的动态点赞和评论的人多了，附近城市的广场也能看到。关掉后只在你所在的城市附近显示，已经传到外地的马上收回；热度照样算，照样能进本城的“热门”',
-    'When many people like and comment on a post of yours, the plazas of cities nearby show it too. Once off, it shows around your own city only, and what went further comes back at once; its heat is still counted and it can still be in your city\'s "Hot"'],
+  'pz.far_ok': ['让更远的地方看到我的动态', 'Let people farther away see my posts'],
+  'pz.far_ok_sub': ['你的动态大家喜欢，或者内容在别处也用得上，附近的城市、全国甚至别的国家的广场也能看到。关掉后你所有的动态只在所在的城市附近显示，已经传到外地的马上收回；热度照样算，照样能进本城的“热门”',
+    'When people like a post of yours, or it is useful elsewhere too, the plazas of cities nearby, of the whole country and even of other countries show it. Once off, all your posts show around your own city only, and what went further comes back at once; heat is still counted and a post can still be in your city\'s "Hot"'],
+  // "只给附近的人看" on the page a post is written on (docs/PLAZA_RECO_DESIGN.md RC6, RC72)
+  'pz.near_t': ['只给附近的人看', 'Only for people nearby'],
+  'pz.near_s': ['先给附近的人看；大家喜欢的话，会给更远的人看', 'People nearby see it first; if they like it, people farther away will too'],
+  'pz.near_on': ['这条动态只在所在城市附近显示', 'This post shows around its own city only'],
   'pz.search_ok': ['让搜索引擎（如 Google）显示我发的内容', 'Let search engines (such as Google) show what I post'],
   'pz.search_ok_sub': ['包括广场动态、二手闲置和个人主页。关掉后不再给搜索引擎，已被收录的要等它们重新抓取才消失，通常几天到几周', 'Your plaza posts, second-hand listings and page. Once off, they are no longer given to search engines; what they already have goes when they look again, usually in days to weeks'],
   'pz.blocklist': ['黑名单', 'Blocked'], 'pz.people_n': ['{n} 人', '{n}'],

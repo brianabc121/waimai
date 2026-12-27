@@ -170,3 +170,43 @@ func TestRecoFeedOverHTTP(t *testing.T) {
 	anon.want(422, "VALIDATION", "GET", feed+"?tab=hot&scope=town", nil)
 	anon.want(422, "VALIDATION", "GET", feed+"?scope=country", nil)
 }
+
+// "更多推荐" under a post is read without signing in, ten at a time, by its
+// own address; what its offset may be is checked.
+func TestPostMoreOverHTTP(t *testing.T) {
+	newFixture(t)
+	anon, admin := newClient(t), adminClient(t)
+	// a post of a city anyone may read
+	var id int64
+	for _, x := range admin.want(200, "", "GET", "/admin/community/plazas", nil)["plazas"].([]any) {
+		path := fmt.Sprintf("/plaza/%d/feed?tab=new", int64(x.(map[string]any)["id"].(float64)))
+		status, page := anon.do("GET", path, nil)
+		if status != 200 {
+			continue
+		}
+		if posts, _ := page["posts"].([]any); len(posts) > 0 {
+			id = int64(posts[0].(map[string]any)["id"].(float64))
+			break
+		}
+	}
+	if id == 0 {
+		t.Skip("no city of the plaza has a post")
+	}
+	more := fmt.Sprintf("/posts/%d/more", id)
+	page := anon.want(200, "", "GET", more, nil)
+	posts, ok := page["posts"].([]any)
+	if !ok || len(posts) > 10 {
+		t.Fatalf("更多推荐: %v", page)
+	}
+	for _, x := range posts {
+		if int64(x.(map[string]any)["id"].(float64)) == id {
+			t.Fatalf("更多推荐 has the post itself: %v", posts)
+		}
+	}
+	// further down is for those who sign in
+	if next := anon.want(200, "", "GET", more+"?offset=10", nil); len(next["posts"].([]any)) != 0 || next["sign_in"] != true {
+		t.Fatalf("further down, not signed in: %v", next)
+	}
+	anon.want(422, "VALIDATION", "GET", more+"?offset=201", nil)
+	anon.want(404, "POST_NOT_FOUND", "GET", "/posts/999999999/more", nil)
+}

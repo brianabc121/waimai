@@ -341,6 +341,16 @@ extend({
   'msg.community.heat_up.body': ['热度 {heat}，{cities}的广场也能看到。', 'Heat {heat}: people in {cities} can see it in their plaza too.'],
   'msg.community.heat_up_n': ['你的动态上热门了', 'Your post is trending'],
   'msg.community.heat_up_n.body': ['热度 {heat}，{cities}等 {n} 个城市的广场也能看到。', 'Heat {heat}: people in {cities} and {more} more cities can see it in their plaza too.'],
+  // what the day before brought (docs/PLAZA_RECO_DESIGN.md RC74): a line a day at most; _c: read in more than one city;
+  // _v, _cv: nobody did more than look
+  'msg.community.digest_v': ['昨天你的动态', 'Your posts yesterday'],
+  'msg.community.digest_v.body': ['昨天你的 {posts} 条动态被 {people} 人看到。', 'Yesterday {people} people saw your posts ({posts}).'],
+  'msg.community.digest_cv': ['昨天你的动态', 'Your posts yesterday'],
+  'msg.community.digest_cv.body': ['昨天你的 {posts} 条动态被 {cities} 个城市的 {people} 人看到。', 'Yesterday {people} people in {cities} cities saw your posts ({posts}).'],
+  'msg.community.digest': ['昨天你的动态', 'Your posts yesterday'],
+  'msg.community.digest.body': ['昨天你的 {posts} 条动态被 {people} 人看到，收到 {likes} 个赞、{comments} 条评论。', 'Yesterday {people} people saw your posts ({posts}): {likes} likes, {comments} comments.'],
+  'msg.community.digest_c': ['昨天你的动态', 'Your posts yesterday'],
+  'msg.community.digest_c.body': ['昨天你的 {posts} 条动态被 {cities} 个城市的 {people} 人看到，收到 {likes} 个赞、{comments} 条评论。', 'Yesterday {people} people in {cities} cities saw your posts ({posts}): {likes} likes, {comments} comments.'],
   'msg.community.reach_hold': ['你的一条热门动态暂时不再往更远的城市展示', 'A trending post of yours is not shown to cities further away for now'],
   'msg.community.reach_hold.body': ['“{excerpt}”。原因：{why}。可以在 {appeal_days} 天内申诉。', '“{excerpt}”. Why: {why}. You can appeal within {appeal_days} days.'],
   'msg.community.reach_local': ['你的一条动态现在只在本城展示', 'A post of yours is now shown in its own city only'],
