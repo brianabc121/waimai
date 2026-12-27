@@ -39,6 +39,8 @@ export interface TgPage {
 }
 // ---- the ads (the second batch, §18.2) ----
 export type TgKind = 'nearby' | 'search' | 'services'
+// a click's or a day's place: the mall's, or a channel's of the plaza (docs/LISTING_ADS_DESIGN.md §5.1)
+export type TgPlace = TgKind | 'homes_rent' | 'homes_sale' | 'homes_biz' | 'yp' | 'jobs' | 'market'
 export interface TgFloor {
   id: number; country_code: string; kind: TgKind | 'homes' | 'yp' | 'jobs' | 'market'; currency: string; floor: number; min_daily: number; starts_at: string; note: string; by?: string; created_at: string
 }
@@ -103,9 +105,11 @@ export const TG_REASONS = ['again', 'staff', 'fast', 'net', 'day_cap', 'budget',
 // a click as the merchant reads it, never who clicked; the platform sees the viewer's and the network's hashes
 export interface TgClick {
   id: number; plan_id: number; brand_id: number; brand_name: string; branch_id: number; store: string; merchant_name?: string; currency: string
-  kind: TgKind; term: string; slot: number; bid: number; e: number; c: number; r: number; quality: number; next_score: number | null
+  kind: TgPlace; term: string; slot: number; bid: number; e: number; c: number; r: number; quality: number; next_score: number | null
   floor: number; price: number; charged: boolean; reason: string; booked: boolean; backed_at?: string; back_note: string; day: string; at: string
   viewer?: string; net?: string
+  // the channel (mall, homes, yp, jobs) and, of a listing's ad, which listing: its number and title (none when gone)
+  channel?: string; target_kind?: string; target_id?: number; ref?: string; item?: string
   // the merchant's appeal of it (TG38); can_appeal: charged, not given back, not appealed, within 30 days
   appeal?: TgAppealOf; can_appeal?: boolean
 }
@@ -118,13 +122,21 @@ export interface TgBlock {
   lifted_at?: string; lifted_by?: string; lift_note?: string; standing: boolean
 }
 // a day or a place of the numbers (TG51): spent is paid and not given back; avg and return are the server's, rounded
+// asks brought (TG99): by kind; per_ask is spent ÷ asks, the server's, rounded
+export type TgAskKind = 'chat' | 'phone' | 'viewing' | 'ask' | 'apply'
+export const TG_ASK_KINDS: TgAskKind[] = ['chat', 'phone', 'viewing', 'ask', 'apply']
 export interface TgDataRow {
-  day?: string; kind?: TgKind; term?: string; shows: number; clicks: number; paid: number; spent: number; avg: number | null
+  day?: string; kind?: TgPlace; term?: string; channel?: string; target?: string; target_id?: number; ref?: string; item?: string
+  shows: number; clicks: number; paid: number; spent: number; avg: number | null
   orders: number; amount: number; return: number | null
+  asks: number; ask_kinds?: Partial<Record<TgAskKind, number>>; per_ask: number | null
 }
-export interface TgData { currency: string; from: string; to: string; by: 'day' | 'place'; brand_id: number; rows: TgDataRow[]; total: TgDataRow }
+export type TgDataBy = 'day' | 'place' | 'channel' | 'item'
+export interface TgData { currency: string; from: string; to: string; by: TgDataBy; channel?: string; brand_id: number; rows: TgDataRow[]; total: TgDataRow }
 // the month's bill (TG49): taken is all the charged clicks, back what was given back of them (on the click's day)
-export interface TgBillRow { day: string; brand_id: number; brand_name: string; shows: number; clicks: number; paid: number; taken: number; back: number; spent: number }
+export interface TgBillRow {
+  day: string; brand_id: number; brand_name: string; channel?: string; shows: number; clicks: number; paid: number; taken: number; back: number; spent: number
+}
 export interface TgBill { month: string; currency: string; rows: TgBillRow[]; total: TgBillRow; open: boolean }
 // the platform's: an appeal with its click, a report of an ad, the day by country
 export interface TgAppeal {
@@ -135,7 +147,8 @@ export interface TgAppealList { appeals: TgAppeal[]; more: boolean }
 // the reasons a customer reports an ad for, with the ad's card (tgAd)
 export { TG_REPORT_REASONS } from './tgAd'
 export interface TgReport {
-  id: number; plan_id: number; merchant_id: number; merchant_name: string; branch_name: string; brand_name: string; kind: TgKind; term: string
+  id: number; plan_id: number; merchant_id: number; merchant_name: string; branch_name: string; brand_name: string; kind: TgPlace; term: string
+  channel?: string; target_kind?: string; target_id?: number; ref?: string; item?: string
   reason: string; detail: string; at: string; done_at?: string; done_by: string; answer: string; reports: number; paused: boolean
 }
 export interface TgReportList { reports: TgReport[]; more: boolean }
@@ -143,7 +156,14 @@ export interface TgCountryDay {
   country: string; currency: string; on: boolean; plans: number; funded: number; credit: number; clicks: number; paid: number; spent: number
   free: number | null // clicks not charged, in tenths of a percent
 }
-export interface TgOverviewDay { enabled: boolean; countries: TgCountryDay[]; appeals: number; reports: number; words: number; blocks: number }
+// a channel's day in a currency (docs/LISTING_ADS_DESIGN.md §9.4): the people's part of it, the stores' plans, the 推一推 on
+export interface TgChannelDay {
+  channel: string; currency: string; clicks: number; paid: number; spent: number; person_clicks: number; person_paid: number; person_spent: number
+  plans: number; boosts: number; free: number | null
+}
+export interface TgOverviewDay {
+  enabled: boolean; countries: TgCountryDay[]; channels?: TgChannelDay[]; appeals: number; reports: number; words: number; blocks: number
+}
 // a ratio the server sends in hundredths (the return 10059 is 100.59)
 export const tgTimes = (v: number | null) => v == null ? '—' : (v / 100).toFixed(2)
 export interface TgCountry { country_code: string; currency: string; enabled: boolean; floors: TgFloor[]; coming: TgFloor[]; channels?: Record<string, boolean> }
@@ -313,6 +333,7 @@ extend({
   'tg.cl.c.where': ['位置', 'Where'], 'tg.cl.c.bid': ['出价', 'Bid'], 'tg.cl.c.q': ['质量分（体验 × 爱点 × 相关）', 'Quality (experience × appeal × relevance)'],
   'tg.cl.c.next': ['下一名排名分', 'Next rank'], 'tg.cl.c.floor': ['底价', 'Floor'], 'tg.cl.c.price': ['扣了', 'Charged'], 'tg.cl.c.how': ['怎么算的 / 为什么不收', 'How / why not'],
   'tg.cl.at': ['附近的店 · 第 {n} 位', 'Nearby · place {n}'],
+  'tg.cl.at_ch': ['{p} · 第 {n} 位', '{p} · place {n}'],
   'tg.cl.nobody': ['后面没人', 'Nobody next'], 'tg.cl.floor_only': ['后面没有别的计划，扣底价', 'Nobody next: the floor'],
   'tg.cl.free_word': ['不收', 'Not charged'], 'tg.cl.capped': ['最多是出价', 'capped at the bid'], 'tg.cl.at_floor': ['不低于底价', 'not below the floor'],
   'tg.cl.r.again': ['同一位顾客 24 小时内第二次点你的广告', 'The same customer clicked your ad again within 24 hours'],
@@ -425,6 +446,14 @@ extend({
   'tg.t.data': ['数据', 'Numbers'],
   'tg.d.days': ['最近 {n} 天', 'Last {n} days'], 'tg.d.from': ['从', 'From'], 'tg.d.to': ['到', 'To'],
   'tg.d.by_day': ['按天', 'By day'], 'tg.d.by_place': ['按位置', 'By place'],
+  'tg.d.by_channel': ['按频道', 'By channel'], 'tg.d.by_item': ['按条目', 'By listing'], 'tg.d.ch_all': ['全部频道', 'All channels'],
+  'tg.d.c.channel': ['频道', 'Channel'], 'tg.d.c.item': ['条目', 'Listing'], 'tg.d.c.asks': ['带来的咨询', 'Asks brought'],
+  'tg.d.c.per_ask': ['每个咨询花了', 'Per ask'],
+  'tg.d.ask.chat': ['聊一聊 {n}', 'Chats {n}'], 'tg.d.ask.phone': ['看电话 {n}', 'Numbers seen {n}'], 'tg.d.ask.viewing': ['约看房 {n}', 'Visits asked {n}'],
+  'tg.d.ask.ask': ['站内咨询 {n}', 'Questions {n}'], 'tg.d.ask.apply': ['投递 {n}', 'Applications {n}'],
+  'tg.d.mall_row': ['商城（不分条目）', 'Mall (no listings)'], 'tg.d.gone': ['（已删除）', '(deleted)'],
+  'tg.d.how_asks': ['“带来的咨询”：登录的人点了你的房源、黄页、职位的广告（收不收钱都算）以后 24 小时内在这一条上第一次聊一聊、看电话、约看房、站内咨询或投递，算一个；同一个人同一条只算一次，种类按第一次。每个咨询花了多少 = 花费 ÷ 咨询数。看不到是谁，也不按它收钱。',
+    'Asks brought: a signed-in person who clicked the ad of your home, directory entry or job (charged or not) and, within 24 hours, first chats about it, looks at its number, asks to see it, asks a question or applies on it counts once; one person and one listing count once, by their first ask. Per ask = spent ÷ asks. Who it was is never shown, and nothing is charged by it.'],
   'tg.d.export': ['导出 Excel', 'Export to Excel'],
   'tg.d.c.day': ['日期', 'Day'], 'tg.d.c.place': ['位置', 'Place'], 'tg.d.c.shows': ['曝光', 'Views'], 'tg.d.c.clicks': ['点击', 'Clicks'],
   'tg.d.c.paid': ['收费点击', 'Paid clicks'], 'tg.d.c.spent': ['花费', 'Spent'], 'tg.d.c.avg': ['平均每次', 'Per click'],
@@ -438,6 +467,7 @@ extend({
   'tg.bl.title': ['月账单', 'Monthly bill'],
   'tg.bl.month': ['月份', 'Month'],
   'tg.bl.c.taken': ['扣的', 'Taken'], 'tg.bl.c.back': ['退回的', 'Given back'], 'tg.bl.c.spent': ['实际花费', 'Spent'], 'tg.bl.c.brand': ['品牌', 'Brand'],
+  'tg.bl.c.channel': ['频道', 'Channel'],
   'tg.bl.open': ['本月还没结束，数字还会变。', 'The month is not over yet: the numbers may still change.'],
   'tg.bl.none': ['这个月没有广告。', 'No ads this month.'],
   'tg.bl.how': ['扣的 = 当天收费点击的价格合计；后来退回的算在点击那天。实际花费 = 扣的 − 退回的，就是推广金里这个月的点击费。税和正式发票等平台公司主体定了再加。',

@@ -90,12 +90,12 @@ func (a *App) AppealHQTgClick(ctx context.Context, user *User, sc *HQScope, clic
 
 // HQTgData is the head office brands' data, in the days of the store the
 // page is served through.
-func (a *App) HQTgData(ctx context.Context, sc *HQScope, office, chainID int64, from, to, by string) (*TgData, error) {
+func (a *App) HQTgData(ctx context.Context, sc *HQScope, office, chainID int64, from, to, by, channel string) (*TgData, error) {
 	b, err := a.hqTgStore(ctx, sc, office)
 	if err != nil {
 		return nil, err
 	}
-	return a.tgData(ctx, tgScope{merchant: sc.MerchantID}, b, chainID, from, to, by)
+	return a.tgData(ctx, tgScope{merchant: sc.MerchantID}, b, chainID, from, to, by, channel)
 }
 
 // HQTgBill is the head office brands' bill of a month.

@@ -78,7 +78,7 @@ func (s *Server) hqTgRoutes(auth *gin.RouterGroup) {
 		reply(c, gin.H{"click": out}, err)
 	}))
 	auth.GET("/hq/:mid/tg/data", read(func(c *gin.Context, sc *app.HQScope, bid int64) {
-		out, err := s.App.HQTgData(c, sc, bid, queryInt(c, "brand"), c.Query("from"), c.Query("to"), c.Query("by"))
+		out, err := s.App.HQTgData(c, sc, bid, queryInt(c, "brand"), c.Query("from"), c.Query("to"), c.Query("by"), c.Query("channel"))
 		if err != nil || c.Query("format") != "xlsx" {
 			reply(c, out, err)
 			return
