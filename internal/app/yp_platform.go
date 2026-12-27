@@ -496,10 +496,26 @@ func (a *App) AdminEditYp(ctx context.Context, actor AdminActor, id int64, raw A
 	return out, nil
 }
 
-// AdminConfirmYp: an editor checked the platform's entry today (还在, HY35).
+// AdminConfirmYp: an editor checked the platform's entry today (还在, HY35);
+// one the platform's key put in is 平台核实 from then (YY63), still to be
+// claimed by its owner.
 func (a *App) AdminConfirmYp(ctx context.Context, actor AdminActor, id int64) error {
 	return a.inTx(ctx, func(tx pgx.Tx) error {
-		e, err := platformYp(ctx, tx, id)
+		e, err := loadYp(ctx, tx, `e.id = $1`, id, true)
+		if err != nil {
+			return err
+		}
+		if e.Status != "deleted" && e.opsKept() {
+			if _, err := tx.Exec(ctx, `UPDATE yp_entries SET verified=true, confirmed_at=now(), updated_at=now() WHERE id=$1`, e.ID); err != nil {
+				return err
+			}
+			if err := opsLog(ctx, tx, opsAct{AdminID: actor.ID, Action: "yp.verify", Kind: "yp", ObjectID: e.ID, PlazaID: e.PlazaID,
+				Detail: map[string]any{"code": e.Code, "name": e.Name}}); err != nil {
+				return err
+			}
+			return adminAudit(ctx, tx, actor, "yp.verify_import", "yp_entry", e.ID, map[string]any{"code": e.Code})
+		}
+		e, err = platformYp(ctx, tx, id)
 		if err != nil {
 			return err
 		}

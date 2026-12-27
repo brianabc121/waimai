@@ -960,6 +960,14 @@ const lastP = computed(() => paper.value?.lastText ?? -1)
 
 // ---- the review tab (§10.2), the notes (§10.1), the versions (§11.2) ----
 const me = computed(() => session.user?.id ?? 0)
+// written through the operations API (docs/OPS_API_DESIGN.md YY72–YY75): a draft in my name, taken (mine now), out, a 修改稿 of the key's waiting
+const opsLine = computed(() => {
+  const o = a.value?.ops
+  if (!o) return ''
+  if (a.value!.status === 'published') return o.pending_key && a.value!.pending ? t('ad.nw.d.ops.pending', { key: o.pending_key }) : t('ad.nw.d.ops.out', { key: o.key })
+  if (a.value!.status === 'removed') return ''
+  return o.taken ? t('ad.nw.d.ops.taken', { key: o.key }) : t('ad.nw.d.ops.draft', { key: o.key })
+})
 const reviewing = computed(() => !!a.value?.may_approve && (a.value.status === 'review' || a.value.pending_review))
 const tabs = computed<Side[]>(() => [...(reviewing.value ? ['review' as const] : []), 'check', 'settings', 'ai', ...(a.value ? ['notes' as const, 'versions' as const] : [])])
 // the reviewer opens on the review tab; one @-ed in the notes on them, when
@@ -1157,6 +1165,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKey))
         <div v-if="a?.pending && a.status === 'published'" class="banner info pendb" data-testid="nf-pending">
           {{ a.pending_review ? t('ad.nw.d.pd.waits') : t('ad.nw.d.pd.line') }}
           <button v-if="editable && !a.pending_review" type="button" class="btn sm" :disabled="state.busy" data-testid="nf-discard" @click="discard">{{ t('ad.nw.d.vs.discard') }}</button></div>
+        <div v-if="opsLine" class="banner info" data-testid="nf-ops">{{ opsLine }}</div>
         <div v-if="a?.review_note && (a.status === 'draft' || a.pending && !a.pending_review)" class="banner warn">{{ t('ad.nw.returned', { note: a.review_note }) }}</div>
         <div v-if="a?.status === 'removed'" class="banner bad">{{ t('ad.nw.removed_why', { why: a.removed_reason }) }}</div>
 

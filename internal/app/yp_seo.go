@@ -34,7 +34,8 @@ var (
 
 // ypSEO: an entry (e, its post p) search engines are given (HY64): out
 // and passed; kept by the one it is of (登我自己的, claimed, a store's, the
-// platform's), never one someone else recommended and nobody claimed;
+// platform's, one the platform put in once a person checked it, YY68),
+// never one someone else recommended and nobody claimed;
 // without the yellow bar; a customer's who lets search engines show what
 // they post, a store's whose page is listed (as meetupSEOSQL); not in a city
 // whose plaza the platform keeps out (SEO §13.2), nor a country with the
@@ -44,7 +45,8 @@ func ypSEO(many bool) string {
 			JOIN merchants ym ON ym.id = yb.merchant_id AND ym.deleted_at IS NULL
 		WHERE ybr.status = 'active' AND ym.status <> 'suspended' AND (yb.opened_at IS NOT NULL OR 'hire' = ANY (yb.service_modes))`
 	return `e.status = 'live' AND p.status = 'published' AND NOT p.held
-	AND (e.customer_id IS NOT NULL AND e.added_by IS NULL OR e.claimed_at IS NOT NULL OR e.branch_id IS NOT NULL OR e.by_admin IS NOT NULL)
+	AND (e.customer_id IS NOT NULL AND e.added_by IS NULL OR e.claimed_at IS NOT NULL OR e.branch_id IS NOT NULL OR e.by_admin IS NOT NULL
+		OR e.ops_src IS NOT NULL AND e.verified)
 	AND (e.flag_until IS NULL OR e.flag_until <= now() OR e.flag_reason = '')
 	AND (e.customer_id IS NULL OR ` + writerOKSQL(many, "e.customer_id") + `)
 	AND (e.branch_id IS NULL OR ` + inSet(many, `e.brand_id`, `ybr.id`, brandOK) + `)

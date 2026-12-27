@@ -3,14 +3,17 @@
 // from (HL33), "for reference only" in small grey type (HL34), a way to say
 // a number is wrong (HL48), and the warning about private money changers
 // with the consular lines (HL38) — not in China, where it does not apply.
+// A currency whose prices the platform pushes (docs/OPS_API_DESIGN.md YY81)
+// says so under the source, in the platform's words or ours.
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 import { t } from '../../i18n'
 import { shareUrl } from '../../share'
-import { dayText, timeText, yearDay, type RateBoard } from '../../rates'
+import { ccyName, colon, dayText, timeText, yearDay, type RateBoard } from '../../rates'
 
 // line: the number the page is about ("1 人民币 = 9.5886 比索"), for the message
-const props = defineProps<{ board: RateBoard; line?: string; day?: string }>()
+const props = defineProps<{ board: RateBoard; line?: string; day?: string; pushed?: Record<string, string> }>()
+const pushedLines = computed(() => Object.entries(props.pushed ?? props.board.pushed ?? {}).map(([c, note]) => ({ c, text: ccyName(c) + colon() + (note || t('xr.pushed')) })))
 const route = useRoute()
 // "数字不对？" opens the platform's support with the words written, not sent (HL48)
 const wrong = computed(() => {
@@ -27,6 +30,7 @@ const tel = (s: string) => 'tel:' + s.replace(/[^+\d]/g, '')
     <div class="xr-src">
       <p><b>{{ t('xr.source_day', { day: dayText(board.day) }) }}</b><template v-if="board.updated_at"> · {{ t('xr.updated', { time: timeText(board.updated_at) }) }}</template></p>
       <p>{{ t('xr.source') }} · <router-link to="/rates/about" data-testid="rate-about-link">{{ t('xr.about') }}</router-link></p>
+      <p v-for="p in pushedLines" :key="p.c" class="xr-pushed" :data-testid="'rate-pushed-' + p.c">{{ p.text }}</p>
       <p>{{ t('xr.disclaimer') }}</p>
       <p><router-link :to="wrong" data-testid="rate-wrong">{{ t('xr.wrong') }}</router-link></p>
     </div>

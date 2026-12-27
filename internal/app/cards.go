@@ -109,6 +109,44 @@ var cardKinds = map[string]bool{
 	// a question of the helper taken to the platform's support
 	// (docs/HELPER_DESIGN.md ZS31): the person's own, there only
 	"helper": true,
+	// a pair of the rates page on a post of an account of the platform
+	// (docs/OPS_API_DESIGN.md YY35): its two currencies in its number
+	// (ratePairID), never a price (HL45); never sent in a chat
+	"fx": true,
+}
+
+// ratePairID is a pair of currencies as a card's number: each one's three
+// letters a number below 26³.
+func ratePairID(base, quote string) int64 {
+	code := func(s string) int64 {
+		n := int64(0)
+		for _, r := range s {
+			n = n*26 + int64(r-'A')
+		}
+		return n
+	}
+	return code(base)*17576 + code(quote) + 1
+}
+
+// ratePairOf is the pair of a card's number, "" when it is none.
+func ratePairOf(id int64) (string, string) {
+	if id <= 0 || id > 17576*17576 {
+		return "", ""
+	}
+	id--
+	letters := func(n int64) string {
+		b := []byte{0, 0, 0}
+		for i := 2; i >= 0; i-- {
+			b[i] = byte('A' + n%26)
+			n /= 26
+		}
+		return string(b)
+	}
+	base, quote := letters(id/17576), letters(id%17576)
+	if base == quote {
+		return "", ""
+	}
+	return base, quote
 }
 
 // cardsFor says which cards each side may send (§5.1): a customer their
@@ -489,6 +527,7 @@ func (a *App) cardViewsAll(ctx context.Context, v CardViewer, refs []CardRef, la
 		{"group", a.viewGroupCards}, {"listing", a.viewListings}, {"job", a.viewJobs}, {"news", a.viewNews},
 		{"svc", a.viewServiceCards}, {"meetup", a.viewMeetups}, {"yp", a.viewYps}, {"house", a.viewHouses}, {"run", a.viewRunCards}, {"gorder", a.viewGOrderCards},
 		{"helper", a.viewHelperCards},
+		{"fx", viewRatePairs},
 	}
 	for _, s := range steps {
 		if cs := byKind[s.k]; len(cs) > 0 {
@@ -1004,4 +1043,15 @@ func cardsPreviewOf(vs []CardView) string {
 		}
 	}
 	return cutText(strings.Join(names, "、"), chatPreview)
+}
+
+// viewRatePairs names a rates card's two currencies, "CNY-PHP" in N: the
+// page draws it with its own names of them and links to /rates/cny-php.
+func viewRatePairs(_ context.Context, _ CardViewer, cs []*CardView, _ string) error {
+	for _, c := range cs {
+		if base, quote := ratePairOf(c.ID); base != "" {
+			c.N, c.Name, c.State = base+"-"+quote, base+" / "+quote, "ok"
+		}
+	}
+	return nil
 }

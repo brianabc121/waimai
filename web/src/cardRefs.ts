@@ -11,8 +11,10 @@
 // house: a home to rent or sell, n the code of its page (docs/HOMES_DESIGN.md FY18)
 // yp: an entry of the directory (docs/YELLOW_PAGES_DESIGN.md HY16)
 // helper: a question of the helper taken to the platform's support (docs/HELPER_DESIGN.md ZS31)
-export type CardKind = 'item' | 'promo' | 'coupon' | 'tier' | 'store' | 'order' | 'mycoupon' | 'pcoupon' | 'loc' | 'group' | 'listing' | 'job' | 'news' | 'svc' | 'meetup' | 'run' | 'gorder' | 'yp' | 'helper' | 'house'
-export const cardKinds: CardKind[] = ['item', 'promo', 'coupon', 'tier', 'store', 'order', 'mycoupon', 'pcoupon', 'loc', 'group', 'listing', 'job', 'news', 'svc', 'meetup', 'run', 'gorder', 'yp', 'helper', 'house']
+// fx: a pair of the rates page on a post of the platform's accounts, its
+// two currencies in n ("CNY-PHP"), never a price (docs/OPS_API_DESIGN.md YY35)
+export type CardKind = 'item' | 'promo' | 'coupon' | 'tier' | 'store' | 'order' | 'mycoupon' | 'pcoupon' | 'loc' | 'group' | 'listing' | 'job' | 'news' | 'svc' | 'meetup' | 'run' | 'gorder' | 'yp' | 'helper' | 'house' | 'fx'
+export const cardKinds: CardKind[] = ['item', 'promo', 'coupon', 'tier', 'store', 'order', 'mycoupon', 'pcoupon', 'loc', 'group', 'listing', 'job', 'news', 'svc', 'meetup', 'run', 'gorder', 'yp', 'helper', 'house', 'fx']
 // One card of a message. b is the brand a product or a store is shown as
 // (0: the store's main one), or for a booking card the person (0: anyone);
 // p, kept by the server, the price it was sent with; d the day a booking
@@ -70,6 +72,7 @@ export function clipLinkFor(origin: string, card: CardRef, at: { store: string; 
     case 'meetup': return card.n ? `${origin}/events/${card.n}` : `${origin}/events`
     case 'yp': return `${origin}/directory`
     case 'house': return card.n ? `${origin}/homes/${card.n}` : `${origin}/homes`
+    case 'fx': return `${origin}/rates`
     case 'svc': return `${origin}${at.store}?book=${card.id}${card.b ? '&staff=' + card.b : ''}`
     default: return `${origin}${at.store}`
   }

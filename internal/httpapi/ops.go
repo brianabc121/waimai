@@ -78,7 +78,7 @@ func (s *Server) opsRoutes(r *gin.Engine) {
 	s.opsHandle(g, "POST", "/posts/:id/comments", classWrite, "comment", "Write a comment as an account", s.opsComment)
 	s.opsHandle(g, "DELETE", "/comments/:id", classWrite, "comment", "Take down a comment of an account", s.opsDeleteComment)
 	// posting (YY34–YY48, §13)
-	s.opsHandle(g, "GET", "/sources", classRead, "post", "The sources a post may name now", s.opsSources)
+	s.opsHandle(g, "GET", "/sources", classRead, "", "The sources a post or an entry may name now", s.opsSources)
 	s.opsHandle(g, "GET", "/plazas/:id/today", classRead, "post", "How many posts the accounts wrote in a city today, and may", s.opsCityToday)
 	s.opsHandle(g, "POST", "/posts", classWrite, "post", "Write a post as an account; publish_at puts it off", s.opsCreatePost)
 	s.opsHandle(g, "PATCH", "/posts/:id", classWrite, "post", "Change the words of a post of an account", s.opsEditPost)
@@ -94,13 +94,19 @@ func (s *Server) opsRoutes(r *gin.Engine) {
 	s.opsHandle(g, "POST", "/videos/:id/parts/:n/done", classWrite, "post", "A piece sent to the object store", s.videoPartDone(s.opsVideoActor))
 	s.opsHandle(g, "POST", "/videos/:id/finish", classWrite, "post", "Every piece is sent: make the video", s.finishVideo(s.opsVideoActor))
 	// batches (YY34, YY40)
-	s.opsHandle(g, "POST", "/jobs", classWrite, "post", "Start a batch: up to 100 items, or a JSONL file of 2,000 (Content-Type application/x-ndjson)", s.opsCreateJob)
-	s.opsHandle(g, "GET", "/jobs", classRead, "post", "The key's batches, newest first", s.opsJobs)
-	s.opsHandle(g, "GET", "/jobs/:id", classRead, "post", "A batch and how far it is", s.opsJob)
-	s.opsHandle(g, "GET", "/jobs/:id/items", classRead, "post", "A batch's items and what came of each; status= only one result", s.opsJobItems)
-	s.opsHandle(g, "POST", "/jobs/:id/cancel", classWrite, "post", "Stop a batch: what is not written is not, what is stays", s.opsCancelJob)
+	s.opsHandle(g, "POST", "/jobs", classWrite, "", "Start a batch (kind posts: post; directory: directory; news_leads: news): up to 100 items, or a JSONL file of 2,000 (Content-Type application/x-ndjson)", s.opsCreateJob)
+	s.opsHandle(g, "GET", "/jobs", classRead, "", "The key's batches, newest first", s.opsJobs)
+	s.opsHandle(g, "GET", "/jobs/:id", classRead, "", "A batch and how far it is", s.opsJob)
+	s.opsHandle(g, "GET", "/jobs/:id/items", classRead, "", "A batch's items and what came of each; status= only one result", s.opsJobItems)
+	s.opsHandle(g, "POST", "/jobs/:id/cancel", classWrite, "", "Stop a batch: what is not written is not, what is stays", s.opsCancelJob)
 	// private chats (YY51–YY60)
 	s.opsChatRoutes(g)
+	// the directory (YY61–YY70)
+	s.opsDirectoryRoutes(g)
+	// the news (YY71–YY79)
+	s.opsNewsRoutes(g)
+	// the rates (YY80–YY88)
+	s.fxOpsRoutes(g)
 }
 
 func opsKeyOf(c *gin.Context) *app.OpsKey {
@@ -246,7 +252,7 @@ func opsBigOf(method, route string) opsBig {
 	switch method + " " + route {
 	case "POST /ops/v1/jobs":
 		return opsBig{bytes: app.OpsJobFileBytes, wait: 30 * time.Second}
-	case "POST /ops/v1/photos", "PUT /ops/v1/accounts/:id/avatar":
+	case "POST /ops/v1/photos", "PUT /ops/v1/accounts/:id/avatar", "POST /ops/v1/news/images":
 		return opsBig{bytes: media.PictureInMax, wait: time.Minute}
 	case "POST /ops/v1/posts":
 		return opsBig{bytes: 1 << 20, wait: 2 * time.Minute}
@@ -642,12 +648,20 @@ func (s *Server) opsCreateJob(c *gin.Context) {
 	var in app.OpsJobIn
 	file := strings.HasPrefix(c.ContentType(), "application/x-ndjson") || strings.HasPrefix(c.ContentType(), "application/jsonl")
 	if file {
-		items, err := app.ParseOpsJobFile(c.Request.Body)
+		in = app.OpsJobIn{Kind: c.Query("kind"), ValidateOnly: c.Query("validate_only") == "true", Note: c.Query("note")}
+		var err error
+		switch in.Kind {
+		case "directory":
+			in.Entries, err = app.ParseOpsYpFile(c.Request.Body)
+		case "news_leads":
+			in.Leads, err = app.ParseOpsLeadFile(c.Request.Body)
+		default:
+			in.Items, err = app.ParseOpsJobFile(c.Request.Body)
+		}
 		if err != nil {
 			fail(c, err)
 			return
 		}
-		in = app.OpsJobIn{Kind: c.Query("kind"), Items: items, ValidateOnly: c.Query("validate_only") == "true", Note: c.Query("note")}
 		at := func(name string) (*time.Time, bool) {
 			v := c.Query(name)
 			if v == "" {
@@ -760,6 +774,8 @@ func (s *Server) opsAdminRoutes(admin *gin.RouterGroup) {
 	admin.GET("/ops/keys/:kid/callbacks", s.adminOpsCallbacks)
 	s.opsWatchAdminRoutes(admin)
 	s.opsChatAdminRoutes(admin)
+	s.opsDirectoryAdminRoutes(admin)
+	admin.GET("/ops/news", s.adminOpsNews)
 }
 
 // The back office sees every key's batches, and stops any.

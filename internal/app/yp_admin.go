@@ -51,6 +51,9 @@ type AdminYp struct {
 	ByPlatform  bool      `json:"by_platform,omitempty"`
 	Due         bool      `json:"due,omitempty"`
 	ConfirmedAt time.Time `json:"confirmed_at"`
+	// Imported: put in by the platform's key and nobody claimed it (YY63);
+	// Due then when not checked yet, or not for 180 days (YY67)
+	Imported bool `json:"imported,omitempty"`
 }
 
 // AdminYpWho is a customer as the tab names them.
@@ -78,6 +81,16 @@ type AdminYpList struct {
 	// the platform's own entries and 常用电话 due to be checked again (HY60, HY61)
 	Platform int `json:"platform"`
 	Hotlines int `json:"hotlines"`
+	// 待核实: the ones put in not checked yet or not for 180 days (YY63,
+	// YY67); 导入: the ones that may be there already, waiting (YY65)
+	Imported int `json:"imported"`
+	Imports  int `json:"imports"`
+}
+
+// ypImportDueSQL: one the platform put in to be checked (e, YY63, YY67; $n the days).
+func ypImportDueSQL(arg string) string {
+	return `(e.ops_src IS NOT NULL AND e.customer_id IS NULL AND e.branch_id IS NULL
+		AND (NOT e.verified OR e.confirmed_at < now() - make_interval(days => ` + arg + `)))`
 }
 
 const ypFlaggedSQL = `(e.flag_until IS NOT NULL OR EXISTS (SELECT 1 FROM yp_flags f WHERE f.entry_id = e.id AND f.status = 'open'))`
@@ -106,9 +119,11 @@ func (a *App) AdminYps(ctx context.Context, tab, q, country string, offset int) 
 		where += ` AND ` + ypFlaggedSQL
 	case "platform":
 		where += ` AND e.by_admin IS NOT NULL`
+	case "imported":
+		where += ` AND ` + ypImportDueSQL(arg(opsYpCheckDays))
 	case "all":
 	default:
-		return nil, ErrValidation("review, reported, folded, flagged, platform or all")
+		return nil, ErrValidation("review, reported, folded, flagged, platform, imported or all")
 	}
 	if cc := strings.ToUpper(strings.TrimSpace(country)); cc != "" {
 		where += ` AND e.country_code = ` + arg(cc)
@@ -130,7 +145,7 @@ func (a *App) AdminYps(ctx context.Context, tab, q, country string, offset int) 
 		where += `)`
 	}
 	order := `e.created_at DESC, e.id DESC`
-	if tab == "platform" {
+	if tab == "platform" || tab == "imported" {
 		// the longest not checked first
 		order = `e.confirmed_at, e.id`
 	}
@@ -171,9 +186,11 @@ func (a *App) AdminYps(ctx context.Context, tab, q, country string, offset int) 
 			(SELECT count(*) FROM yp_number_complaints WHERE status = 'open'),
 			(SELECT count(*) FROM yp_claims WHERE status = 'pending'),
 			count(*) FILTER (WHERE e.by_admin IS NOT NULL AND e.confirmed_at < now() - make_interval(days => $1)),
-			(SELECT count(*) FROM yp_hotlines WHERE checked_at < current_date - $1::int)
-		`+ypFrom+` WHERE e.status <> 'deleted'`, ypCheckDays).Scan(&out.Review, &out.Reported, &out.Folded, &out.Flagged, &out.Numbers, &out.Claims,
-		&out.Platform, &out.Hotlines); err != nil {
+			(SELECT count(*) FROM yp_hotlines WHERE checked_at < current_date - $1::int),
+			count(*) FILTER (WHERE `+ypImportDueSQL("$2")+`),
+			(SELECT count(*) FROM ops_yp_held WHERE status = 'pending')
+		`+ypFrom+` WHERE e.status <> 'deleted'`, ypCheckDays, opsYpCheckDays).Scan(&out.Review, &out.Reported, &out.Folded, &out.Flagged, &out.Numbers,
+		&out.Claims, &out.Platform, &out.Hotlines, &out.Imported, &out.Imports); err != nil {
 		return nil, err
 	}
 	return out, nil
@@ -191,7 +208,10 @@ func (a *App) adminYp(ctx context.Context, e *ypRow, held bool) (*AdminYp, error
 	r := &AdminYp{YpCard: *e.card(yr, cats, nil, time.Now()), ID: e.ID, State: e.state(), FoldWhy: e.FoldWhy, Intro: e.Intro, Price: e.PriceNote,
 		Address: e.Address, Phones: e.Phones, Messengers: e.Messengers, Website: e.Website, Country: e.Country, Verified: e.Verified,
 		PostID: e.PostID, PostStatus: e.PostStatus, Held: held, CreatedAt: e.CreatedAt, ChangedAt: e.ChangedAt, Sources: []string{},
-		ByPlatform: e.ByAdmin != 0, Due: e.due(), ConfirmedAt: e.ConfirmedAt}
+		ByPlatform: e.ByAdmin != 0, Due: e.due(), ConfirmedAt: e.ConfirmedAt, Imported: e.opsKept()}
+	if r.Imported {
+		r.Due = !e.Verified || time.Since(e.ConfirmedAt) > opsYpCheckDays*24*time.Hour
+	}
 	if r.Phones == nil {
 		r.Phones = []ypPhone{}
 	}

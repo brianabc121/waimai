@@ -14,11 +14,17 @@ import { dealLast, type ListingPhoto } from './market'
 import { isPhoneCheck, phoneApiText } from './phoneMsg'
 import { deviceID } from './postStats'
 import type { ListingAd } from './tgAd'
+import type { OpsSrc } from './ops'
 
 export type YpKind = 'business' | 'person' | 'org'
 export type YpPlace = 'shop' | 'visit' | 'online'
 export type YpMark = 'store' | 'phone' | 'claimed' | 'platform'
 export type YpMode = 'open' | 'view' | 'off'
+// where one the platform put in is from (YY63): its own visit, or the source's name, and the month
+export function ypOpsFrom(s: OpsSrc): string {
+  const name = s.kind === 'own' ? t('yp.ops_own') : s.name
+  return s.date ? t('yp.ops_from_d', { name, date: s.date }) : t('yp.ops_from', { name })
+}
 export type YpState = 'live' | 'review' | 'paused' | 'folded' | 'removed'
 export interface YpCatRef { slug: string; names: Record<string, string>; icon?: string; top?: string }
 // state: open, closed, rest (休息到 until), ask (要预约), none (not said); h24 round the clock
@@ -39,6 +45,8 @@ export interface YpCard {
   pin?: YpPin; ask?: boolean
   // a store pays for it to be here (docs/LISTING_ADS_DESIGN.md TG69)
   ad?: ListingAd
+  // ops: put in by the platform, where it is from (平台整理 · 待商家确认 until the platform checks it, then 平台核实), until its owner claims it (YY63, YY66)
+  ops?: OpsSrc
 }
 export interface YpPin { lat: number; lng: number; area_m?: number }
 // its post in the plaza's feed (同时发到动态, HY26): '' never sent, in, held (the platform looks first), out
@@ -408,6 +416,14 @@ extend({
   'yp.marks_h': ['标记验证了什么', 'What the marks mean'],
   'yp.mark_note': ['标记不代表平台担保服务质量', 'A mark does not vouch for the service'],
   'yp.unclaimed': ['网友登记 · 未认领', 'Added by a neighbour · unclaimed'],
+  // put in by the platform (docs/OPS_API_DESIGN.md YY63, YY66)
+  'yp.ops': ['平台整理 · 待商家确认', 'Put together by us · owner to confirm'],
+  'yp.ops_from': ['资料来源：{name}', 'Source: {name}'], 'yp.ops_from_d': ['资料来源：{name}（{date}）', 'Source: {name} ({date})'],
+  'yp.ops_own': ['平台实地采集', 'Gathered on the spot by us'],
+  'yp.ops_link': ['看来源', 'See the source'],
+  'yp.ops_unchecked': ['还没有人核实过，电话和营业时间可能有变化。', 'Nobody has checked it yet; the number and hours may have changed.'],
+  'yp.ops_checked': ['平台的人核实过名称、地址和电话。', 'Our team checked the name, address and number.'],
+  'yp.ops_claim_d': ['这一条是平台整理的，还没人认领。认领以后由你来管资料，“平台整理”的标就去掉了。', 'We put this together and nobody has claimed it. Claim it to look after the details yourself; the “Put together by us” label then goes.'],
   'yp.stale': ['半年多没确认', 'Not confirmed in six months'],
   'yp.reveal': ['看电话', 'Show number'], 'yp.reveal_login': ['登录后看电话', 'Sign in to see the number'],
   'yp.call': ['拨打', 'Call'], 'yp.copy': ['复制', 'Copy'], 'yp.copied': ['已复制', 'Copied'],

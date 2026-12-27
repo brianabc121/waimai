@@ -56,6 +56,8 @@ const noByline = computed(() => info.value && info.value.admin && !info.value.ed
 // a quick pick and a state are one choice. What waits for me to review is
 // by others: 只看我的 with it was always an empty list (review d70f746 F24-34)
 function pick(view: string, status: string) { f.view = view; f.status = status; if (view === 'review_me') f.mine = false }
+// the quick picks; 待我复核 · 来自接口 when the operations API wrote for me (docs/OPS_API_DESIGN.md YY74)
+const quick = computed(() => ['mine', 'review_me', ...(page.value?.counts.ops_me || f.view === 'ops_me' ? ['ops_me'] : [])])
 const lack = (r: NewsDeskRow) => (r.missing ?? []).map(missingWord).join('、')
 const waitedMin = (r: NewsDeskRow) => r.submitted_at ? Math.max(0, Math.round((Date.now() - new Date(r.submitted_at).getTime()) / 60000)) : 0
 function waited(r: NewsDeskRow) {
@@ -75,8 +77,8 @@ function waited(r: NewsDeskRow) {
     </div>
     <div v-if="noByline" class="banner info small" data-testid="news-no-byline">{{ t('ad.nw.no_byline') }} <router-link to="/admin/news/editors">{{ t('ad.nw.editors') }} ›</router-link></div>
     <div class="seg light tabs">
-      <button v-for="v in ['mine', 'review_me']" :key="v" type="button" class="quick" :class="{ on: f.view === v }" :data-view="v" @click="pick(v, '')">
-        {{ t('ad.nw.v.' + v) }}<b v-if="page?.counts[v]" class="n" :class="{ hot: v === 'review_me' }">{{ page.counts[v] }}</b></button>
+      <button v-for="v in quick" :key="v" type="button" class="quick" :class="{ on: f.view === v }" :data-view="v" @click="pick(v, '')">
+        {{ t('ad.nw.v.' + v) }}<b v-if="page?.counts[v]" class="n" :class="{ hot: v !== 'mine' }">{{ page.counts[v] }}</b></button>
       <span class="sep"></span>
       <button type="button" :class="{ on: !f.status && !f.view }" data-status="" @click="pick('', '')">{{ t('ad.nw.st.all') }}</button>
       <button v-for="s in STATUSES" :key="s" type="button" :class="{ on: f.status === s && !f.view }" :data-status="s" @click="pick('', s)">
@@ -104,7 +106,8 @@ function waited(r: NewsDeskRow) {
               <i v-if="r.weight !== 'normal'" class="tag" :class="r.weight === 'top' ? 'bad' : 'warn'">{{ t('ad.nw.w.' + r.weight) }}</i>{{ r.title || '—' }}</router-link>
               <i v-if="r.expired" class="tag" data-testid="news-row-expired">{{ t('ad.nw.expired') }}</i>
               <i v-if="r.mentioned" class="tag bad" data-testid="news-row-at">{{ t('ad.nw.at_you') }}</i>
-              <i v-if="r.pending" class="tag warn" data-testid="news-row-pending">{{ r.pending_review ? t('ad.nw.pending_review') : t('ad.nw.pending') }}</i>
+              <i v-if="r.ops" class="tag info" :title="t('ad.nw.ops_tip', { key: r.ops })" data-testid="news-row-ops">{{ t('ad.nw.ops_tag') }}</i>
+              <i v-if="r.pending" class="tag warn" data-testid="news-row-pending">{{ r.pending_review ? t('ad.nw.pending_review') : r.ops_pending ? t('ad.nw.pending_ops') : t('ad.nw.pending') }}</i>
               <small v-if="r.editing" class="editing" data-testid="news-row-editing">✎ {{ t('ad.nw.editing', { name: r.editing }) }}</small>
               <small v-if="r.status === 'draft' && r.missing" class="lack" :class="{ ok: !r.missing.length }" data-testid="news-row-lack">
                 {{ r.missing.length ? t('ad.nw.lack', { what: lack(r) }) : '✓ ' + t('ad.nw.lack_none') }}</small>

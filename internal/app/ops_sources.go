@@ -277,7 +277,8 @@ func (a *App) AdminOpsSourceOff(ctx context.Context, actor AdminActor, id int64,
 
 // RollOpsSources puts away what came from a source whose licence ended
 // (YY94); the platform heard of it 14 days before (open alerts,
-// AlertOpsSourceEnding). It answers how many posts were put away.
+// AlertOpsSourceEnding), and the directory's entries put in from it
+// (rollOpsYp). It answers how many posts and entries were put away.
 func (a *App) RollOpsSources(ctx context.Context) (int, error) {
 	tag, err := a.DB.Exec(ctx, `UPDATE posts p SET status = 'removed', held = false
 		FROM ops_posts o JOIN ops_sources s ON s.id = o.source_id
@@ -286,7 +287,11 @@ func (a *App) RollOpsSources(ctx context.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	return int(tag.RowsAffected()), nil
+	n, err := rollOpsYp(ctx, a.DB)
+	if err != nil {
+		return 0, err
+	}
+	return int(tag.RowsAffected()) + n, nil
 }
 
 // opsSourcesEnding names the sources whose licence ends within 14 days, with the day.

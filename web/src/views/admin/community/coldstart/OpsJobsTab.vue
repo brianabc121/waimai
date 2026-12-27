@@ -1,8 +1,9 @@
 <script setup lang="ts">
 // 冷启动 › 批量任务 (docs/OPS_API_DESIGN.md YY34, YY40, mockup 05): every
-// key's batches, how far each is and what came of each item (posted, being
-// checked, scheduled, moved to a later day, duplicate, refused and why);
-// the back office stops any.
+// key's batches (posts, the directory's entries, the news's leads), how far
+// each is and what came of each item (posted, being checked, scheduled,
+// moved to a later day, duplicate, refused and why, and what it made); the
+// back office stops any.
 import '../../opsAdmin'
 import { onMounted, ref, watch } from 'vue'
 import { get, post } from '../../../../api'
@@ -72,7 +73,7 @@ const why = (x: OpsJobItem) => {
             <th>{{ t('ad.ops.j.made') }}</th><th>{{ t('ad.ops.j.status') }}</th></tr></thead>
           <tbody>
             <tr v-for="j in jobs" :key="j.id" class="click" :class="{ on: sel?.id === j.id }" :data-job="j.id" @click="pick(j)">
-              <td class="mono">#{{ j.id }}<span v-if="j.validate_only" class="tag">{{ t('ad.ops.j.validate') }}</span><div v-if="j.note" class="muted small">{{ j.note }}</div></td>
+              <td class="mono">#{{ j.id }} <span class="tag" :data-kind="j.kind">{{ t('ad.ops.j.kind.' + j.kind) }}</span><span v-if="j.validate_only" class="tag">{{ t('ad.ops.j.validate') }}</span><div v-if="j.note" class="muted small">{{ j.note }}</div></td>
               <td class="small">{{ keyName(j.key_id) }}</td>
               <td class="num"><div class="prog"><i :style="{ width: (j.done * 100 / j.total) + '%' }"></i></div><span class="small">{{ j.done }} / {{ j.total }}</span></td>
               <td><span v-for="c in countsOf(j)" :key="c.s" class="tag" :class="itemTone(c.s)">{{ t('ad.ops.ji.' + c.s) }} {{ c.n }}</span></td>
@@ -97,14 +98,16 @@ const why = (x: OpsJobItem) => {
           <span class="grow"></span>
           <button v-if="sel.status === 'queued' || sel.status === 'running'" class="btn bad small" :disabled="busy" data-testid="ocs-job-cancel" @click="cancel">{{ t('ad.ops.j.cancel') }}</button></div>
         <table class="data small" data-testid="ocs-job-items">
-          <thead><tr><th>{{ t('ad.ops.j.seq') }}</th><th>{{ t('ad.ops.j.ref') }}</th><th>{{ t('ad.ops.j.status') }}</th><th>{{ t('ad.ops.j.post') }}</th><th>{{ t('ad.ops.j.why') }}</th></tr></thead>
+          <thead><tr><th>{{ t('ad.ops.j.seq') }}</th><th>{{ t('ad.ops.j.ref') }}</th><th>{{ t('ad.ops.j.status') }}</th><th>{{ t('ad.ops.j.made_it') }}</th><th>{{ t('ad.ops.j.why') }}</th></tr></thead>
           <tbody>
             <tr v-for="x in items" :key="x.seq" :data-item="x.status">
               <td class="num">{{ x.seq + 1 }}</td>
               <td class="mono">{{ x.ref }}</td>
               <td><span class="tag" :class="itemTone(x.status)">{{ t('ad.ops.ji.' + x.status) }}</span>
                 <div v-if="x.publish_at" class="muted">{{ fmtDateTime(x.publish_at) }}</div></td>
-              <td><a v-if="x.post_id" :href="'/p/' + x.post_id" target="_blank" rel="noopener">#{{ x.post_id }}</a></td>
+              <td><a v-if="x.post_id" :href="'/p/' + x.post_id" target="_blank" rel="noopener">#{{ x.post_id }}</a>
+                <a v-else-if="x.entry_id && x.code" :href="'/directory/' + x.code" target="_blank" rel="noopener" class="mono">{{ x.code }}</a>
+                <router-link v-else-if="x.lead_id" to="/admin/news/inbox">{{ t(x.code === 'joined' ? 'ad.ops.j.lead_joined' : 'ad.ops.j.lead', { id: x.lead_id }) }}</router-link></td>
               <td class="why">{{ why(x) }}</td>
             </tr>
           </tbody>

@@ -261,6 +261,10 @@ type NewsPending struct {
 	// AskedBy: who sent it to a reviewer: they are not the one who looks at
 	// it, whoever saves a word of it after (review d70f746 B25…-4)
 	AskedBy int64 `json:"asked_by,omitempty"`
+	// OpsKey: the platform's operations API sent it, with this key
+	// (docs/OPS_API_DESIGN.md YY73); it stays so when an editor changes it
+	// before 更新
+	OpsKey int64 `json:"ops_key,omitempty"`
 	// By: who changed it last, for the desk's page (not kept)
 	By string `json:"by,omitempty"`
 }
@@ -293,7 +297,7 @@ func pendingOf(in *NewsIn, was *NewsPending) *NewsPending {
 	p := &NewsPending{Title: in.Title, Dek: in.Dek, Body: in.Body, Impact: in.Impact, Cover: in.Cover, Sources: in.Sources, Facts: in.Facts,
 		LinkURL: in.LinkURL, StyleSkip: in.StyleSkip, UsedAI: in.UsedAI, Checks: in.Checks}
 	if was != nil {
-		p.FactChanged, p.Correction, p.Note, p.AskedBy = was.FactChanged, was.Correction, was.Note, was.AskedBy
+		p.FactChanged, p.Correction, p.Note, p.AskedBy, p.OpsKey = was.FactChanged, was.Correction, was.Note, was.AskedBy, was.OpsKey
 	}
 	p.fill()
 	return p

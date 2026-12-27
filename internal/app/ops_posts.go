@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"math/rand/v2"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -69,6 +71,9 @@ type OpsSrc struct {
 	URL  string `json:"url,omitempty"`
 	By   string `json:"by,omitempty"`
 	AI   bool   `json:"ai,omitempty"`
+	// NotAd: it carries a store's or an entry's card, and its page says
+	// 平台整理的信息，不是广告 (YY38)
+	NotAd bool `json:"not_ad,omitempty"`
 }
 
 // OpsSourceRef is a post's source (YY90): one registered, the address of
@@ -80,11 +85,36 @@ type OpsSourceRef struct {
 	Date string `json:"date"`
 }
 
-// OpsCard is a card a post carries (YY38): a news of the platform's for
-// now; the directory's, the rates', a store's follow with those parts.
+// OpsCard is the card a post carries (YY35, YY38): a news of the
+// platform's (news, id), an entry of the directory (yp, id), a store
+// (store, id the store, brand one of its brands, 0 its main one) or a pair
+// of the rates page (fx, pair "CNY-PHP").
 type OpsCard struct {
-	Kind string `json:"kind"`
-	ID   int64  `json:"id"`
+	Kind  string `json:"kind"`
+	ID    int64  `json:"id"`
+	Brand int64  `json:"brand,omitempty"`
+	Pair  string `json:"pair,omitempty"`
+}
+
+// opsCardKinds are the cards a post of an account carries.
+var opsCardKinds = []string{"news", "yp", "store", "fx"}
+
+// opsCardDays: a store or an entry is in one post of the accounts in so
+// many days (YY38)
+const opsCardDays = 30
+
+// opsPairRe is a pair of the rates page.
+var opsPairRe = regexp.MustCompile(`^([A-Z]{3})-([A-Z]{3})$`)
+
+func (c OpsCard) ref() CardRef {
+	switch c.Kind {
+	case "store":
+		return CardRef{K: "store", ID: c.ID, B: c.Brand}
+	case "fx":
+		m := opsPairRe.FindStringSubmatch(c.Pair)
+		return CardRef{K: "fx", ID: ratePairID(m[1], m[2])}
+	}
+	return CardRef{K: c.Kind, ID: c.ID}
 }
 
 // OpsPostIn is a post written as an account (YY35).
@@ -137,10 +167,25 @@ func (in *OpsPostIn) clean(now time.Time) error {
 	if len(in.Cards) > 1 {
 		return OpenFieldError("cards", "one card a post")
 	}
-	for _, c := range in.Cards {
-		if c.Kind != "news" || c.ID <= 0 {
-			return OpenFieldError("cards", `{"kind": "news", "id": …}; the directory's, the rates' and the stores' cards come later`)
+	for i := range in.Cards {
+		c := &in.Cards[i]
+		c.Kind = strings.TrimSpace(c.Kind)
+		c.Pair = strings.ToUpper(strings.TrimSpace(c.Pair))
+		switch c.Kind {
+		case "news", "yp", "store":
+			if c.ID <= 0 || c.Brand < 0 || c.Kind != "store" && c.Brand != 0 {
+				return OpenFieldError("cards[0].id", "the number of the news, the entry or the store")
+			}
+			c.Pair = ""
+		case "fx":
+			if m := opsPairRe.FindStringSubmatch(c.Pair); m == nil || m[1] == m[2] {
+				return OpenFieldError("cards[0].pair", `two currencies of the rates page, like "CNY-PHP"`)
+			}
+			c.ID, c.Brand = 0, 0
+		default:
+			return OpenFieldError("cards[0].kind", "news, yp, store or fx")
 		}
+		// a card is information (YY99)
 		if in.Kind == "" {
 			in.Kind = opsKindInfo
 		}
@@ -285,6 +330,11 @@ func (h *opsPostHook) room(ctx context.Context, tx pgx.Tx, body string) error {
 	if err := opsSamePhoto(ctx, tx, h.photos); err != nil {
 		return err
 	}
+	for _, c := range h.in.Cards {
+		if err := opsCardOK(ctx, tx, c, h.plazaID); err != nil {
+			return err
+		}
+	}
 	// a batch's first ones and one in so many after; a key's first single ones of the day
 	switch {
 	case h.jobID != 0 && ofJob < h.rules.CheckFirst:
@@ -313,6 +363,24 @@ func opsSeen(ctx context.Context, q Querier, link, key string, except int64) err
 			return err
 		}
 	}
+	if link != "" {
+		// a news out within the year that took it, an entry put in from it (YY42)
+		var kind string
+		var id int64
+		err := q.QueryRow(ctx, `SELECT 'news', n.id FROM news_articles n WHERE n.status = 'published'
+				AND n.published_at > now() - make_interval(days => $2)
+				AND (`+opsURLSQL("n.link_url")+` = $1
+					OR EXISTS (SELECT 1 FROM jsonb_array_elements(n.sources) s WHERE `+opsURLSQL("s->>'url'")+` = $1))
+			UNION ALL
+			SELECT 'yp', e.id FROM yp_entries e WHERE e.ops_src IS NOT NULL AND e.status <> 'deleted' AND `+opsURLSQL("e.ops_src->>'url'")+` = $1
+			LIMIT 1`, strings.ToLower(link), opsSeenDays).Scan(&kind, &id)
+		if err == nil {
+			return errOpsDuplicate("url", kind, id)
+		}
+		if !isNoRows(err) {
+			return err
+		}
+	}
 	if key != "" {
 		var id int64
 		err := q.QueryRow(ctx, `SELECT id FROM posts WHERE same_key = $1 AND created_at > now() - make_interval(days => $2)
@@ -327,11 +395,68 @@ func opsSeen(ctx context.Context, q Querier, link, key string, except int64) err
 	return nil
 }
 
+// opsURLSQL is an address kept as written, told as opsNormURL tells one
+// (lower case): without http(s)://, www., what follows #, the / before the
+// query or at the end. An address whose query is written another way, or
+// carries utm_, is not found: a miss, never a wrong match.
+func opsURLSQL(col string) string {
+	return `regexp_replace(regexp_replace(regexp_replace(lower(btrim(coalesce(` + col + `, ''))), '^https?://(www\.)?', ''), '#.*$', ''), '/+(\?|$)', '\1')`
+}
+
+// opsCardOK is the card of a post of an account: an entry that is out, a
+// store the mall lists, a pair of currencies the rates page shows; a store
+// or an entry in no other post of the accounts within 30 days (YY38).
+// A news's card is checked as a customer's.
+func opsCardOK(ctx context.Context, q Querier, c OpsCard, plazaID int64) error {
+	var ok bool
+	var err error
+	switch c.Kind {
+	case "news":
+		return nil
+	case "yp":
+		err = q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM yp_entries WHERE id = $1 AND status = 'live')`, c.ID).Scan(&ok)
+	case "store":
+		err = q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM branches b JOIN merchants m ON m.id = b.merchant_id
+			JOIN brands br ON br.branch_id = b.id AND (br.id = $2 OR $2 = 0 AND br.is_main)
+			WHERE b.id = $1 AND `+mallListedSQL+`)`, c.ID, c.Brand).Scan(&ok)
+	case "fx":
+		m := opsPairRe.FindStringSubmatch(c.Pair)
+		var n int
+		err = q.QueryRow(ctx, `SELECT count(*) FROM fx_currencies WHERE code IN ($1, $2) AND shown`, m[1], m[2]).Scan(&n)
+		ok = n == 2
+		if err == nil && !ok {
+			return OpenFieldError("cards[0].pair", "two currencies the rates page shows")
+		}
+		return err
+	}
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return OpenFieldError("cards[0].id", "an entry of the directory that is out, or a store the mall lists")
+	}
+	var post int64
+	err = q.QueryRow(ctx, `SELECT p.id FROM ops_posts o JOIN posts p ON p.id = o.post_id
+		WHERE p.cards @> $1::jsonb AND p.created_at > now() - make_interval(days => $2) AND p.status NOT IN ('deleted', 'removed')
+		ORDER BY p.id DESC LIMIT 1`, fmt.Sprintf(`[{"k": %q, "id": %d}]`, c.Kind, c.ID), opsCardDays).Scan(&post)
+	if err == nil {
+		return ErrD(http.StatusConflict, "CARD_SEEN", fmt.Sprintf("this %s was in a post of the accounts within %d days", c.Kind, opsCardDays),
+			map[string]any{"kind": c.Kind, "id": c.ID, "post_id": post})
+	}
+	if !isNoRows(err) {
+		return err
+	}
+	return nil
+}
+
 // snap is the post's source as its page says it.
 func (h *opsPostHook) snap() OpsSrc {
 	s := OpsSrc{Name: h.src.shown(), Kind: h.src.Kind, Date: h.in.Source.Date, By: h.in.Source.By, AI: h.in.AI}
 	if h.src.Kind != "own" {
 		s.URL = h.in.Source.URL
+	}
+	for _, c := range h.in.Cards {
+		s.NotAd = s.NotAd || c.Kind == "store" || c.Kind == "yp"
 	}
 	return s
 }
@@ -343,6 +468,14 @@ func (h *opsPostHook) saved(ctx context.Context, tx pgx.Tx, postID int64, status
 	if _, err := tx.Exec(ctx, `UPDATE posts SET ops_src = $2, publish_at = coalesce($3, publish_at) WHERE id = $1`,
 		postID, snap, h.in.PublishAt); err != nil {
 		return err
+	}
+	// a news's card is the customer's writing's; the others the account's
+	for _, c := range h.in.Cards {
+		if c.Kind != "news" {
+			if _, err := tx.Exec(ctx, `UPDATE posts SET cards = $2 WHERE id = $1`, postID, cardsBody([]CardRef{c.ref()})); err != nil {
+				return err
+			}
+		}
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO ops_posts (post_id, key_id, account_id, plaza_id, source_id, source_url, ai, kind, ref, day, check_why, job_id)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::date, $11, nullif($12, 0))`, postID, h.key.ID, h.account.ID, h.plazaID, h.src.ID, h.in.Source.URL,
@@ -447,7 +580,9 @@ func (a *App) opsCreatePost(ctx context.Context, key *OpsKey, in OpsPostIn, jobI
 	}
 	cin := CustomerPostIn{Body: in.Body, Topic: in.Topic, PlazaID: in.Plaza, Lang: in.Lang, Anyway: in.Anyway, ops: h}
 	for _, c := range in.Cards {
-		cin.NewsID = c.ID
+		if c.Kind == "news" {
+			cin.NewsID = c.ID
+		}
 	}
 	if cin.Photos, cin.Video, h.photos, err = a.opsMedia(ctx, h, in.Media, true); err != nil {
 		return nil, err
@@ -471,7 +606,9 @@ func (a *App) opsCheckPost(ctx context.Context, key *OpsKey, in OpsPostIn) error
 	}
 	cin := CustomerPostIn{Body: in.Body, Topic: in.Topic, Lang: in.Lang, opsEdit: true}
 	for _, c := range in.Cards {
-		cin.NewsID = c.ID
+		if c.Kind == "news" {
+			cin.NewsID = c.ID
+		}
 	}
 	if cin.Photos, cin.Video, h.photos, err = a.opsMedia(ctx, h, in.Media, false); err != nil {
 		return err

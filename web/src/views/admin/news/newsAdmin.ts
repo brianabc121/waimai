@@ -20,6 +20,8 @@ export interface NewsDeskInfo {
   inbox: number; urgent: number; licenses_ending: number; complaints: number; complaints_late: number; topics: NewsTopic[]; ai_draft: boolean; translate: boolean
   // the third batch (docs/NEWS_DESK_DESIGN.md §10.1): the stories whose notes @-ed me unread, who is on the desk to @
   mentions: number; people: NewsPerson[]
+  // what the operations API wrote for me, waiting (docs/OPS_API_DESIGN.md YY74, 待我复核 · 来自接口)
+  ops?: number
 }
 export interface NewsPerson { id: number; name: string }
 // a fact to check (docs/NEWS_DESK_DESIGN.md §6.2): how it was checked — as the source says (ok), written
@@ -33,7 +35,8 @@ export interface NewsLicense {
   id: number; source_id: number; source: string; scope: 'full' | 'summary' | 'image'; starts_on: string; ends_on: string; may_retitle: boolean
   may_index: boolean; contact: string; note: string; has_file: boolean; usable: boolean; ending: boolean; ended: boolean; reposts: number; created_at?: string
 }
-export interface NewsLeadItem { id: number; source_id: number; source: string; trust: string; url: string; title: string; summary?: string; lang?: string; published_at?: string }
+// ops: pushed through the platform's operations API with this key (docs/OPS_API_DESIGN.md YY71): the inbox says 接口
+export interface NewsLeadItem { id: number; source_id: number; source: string; trust: string; url: string; title: string; summary?: string; lang?: string; published_at?: string; ops?: string }
 export interface NewsLead {
   id: number; title: string; note?: string; section_id: number; section?: string; country?: string; plaza_id: number; city?: string
   weight: 'normal' | 'important' | 'urgent'; status: 'new' | 'written' | 'ignored' | 'merged'; merged_into?: number; article_id?: number
@@ -56,6 +59,8 @@ export interface NewsDeskRow {
   missing?: string[]; submitted_at?: string; expires_at?: string; expired?: boolean
   // the third batch (§10, §11): sent to review how many times, another editor writing it, a note @-ed me unread, a 修改稿 (waiting for review)
   submits: number; editing?: string; mentioned?: boolean; pending?: boolean; pending_review?: boolean
+  // written through the operations API by this key (YY74, 来自接口); ops_pending: its 修改稿 is the key's
+  ops?: string; ops_pending?: boolean
 }
 export interface NewsDeskPage { items: NewsDeskRow[]; total: number; counts: Record<string, number> }
 export interface NewsIn {
@@ -112,7 +117,8 @@ export interface NewsPending {
 // who writes a story (§10.4): me, or another, who last saved it at
 export interface NewsEditing { mine: boolean; by?: string; by_id?: number; at?: string }
 export interface NewsNote {
-  id: number; kind: 'note' | 'return' | 'approve' | 'submit' | 'takeover'; by: string; by_id: number; body: string; quote?: string
+  // ops_create, ops_edit, ops_update: the operations API wrote, changed or sent a 修改稿 (YY72–YY74); body is the key's name
+  id: number; kind: 'note' | 'return' | 'approve' | 'submit' | 'takeover' | 'ops_create' | 'ops_edit' | 'ops_update'; by: string; by_id: number; body: string; quote?: string
   mentions: NewsPerson[]; at: string; unread?: boolean
 }
 export interface NewsDeskArticle extends Omit<NewsIn, 'comment_days'> {
@@ -126,6 +132,8 @@ export interface NewsDeskArticle extends Omit<NewsIn, 'comment_days'> {
   pending?: NewsPending; pending_at?: string; pending_review: boolean; submits: number; editing?: NewsEditing
   // the notes that @ me, not read yet
   unread_notes?: number
+  // written through the operations API (YY72–YY75): the key, whether an editor saved it since (then it is theirs), the key of a 修改稿 waiting
+  ops?: { key: string; taken: boolean; pending_key?: string }
 }
 export interface NewsDeskComment extends NewsComment { held: boolean; sources?: string[]; case_id?: number; reports?: number; editor?: string }
 export interface NewsSourceRow {
@@ -455,6 +463,7 @@ extend({
   'ad.nw.sk.chinese': ['华文媒体', 'Chinese media'], 'ad.nw.sk.group': ['社团', 'Association'], 'ad.nw.sk.other': ['其他', 'Other'],
   'ad.nw.su.link': ['只能链接', 'Link only'], 'ad.nw.su.quote': ['可以引用', 'May quote'], 'ad.nw.su.licensed': ['已授权', 'Licensed'], 'ad.nw.su.public': ['政府公开', 'Public'],
   'ad.nw.tr.official': ['官方', 'Official'], 'ad.nw.tr.major': ['主流', 'Major'], 'ad.nw.tr.normal': ['一般', 'Normal'], 'ad.nw.tr.watch': ['要小心', 'Careful'],
+  'ad.nw.ib.ops': ['接口', 'API'], 'ad.nw.ib.ops_tip': ['运营接口推来的（密钥：{key}）', 'Pushed through the operations API (key: {key})'],
   // the inbox (§6.4)
   'ad.nw.inbox': ['采集箱', 'Inbox'],
   'ad.nw.i.intro': ['来源 RSS 拉来的标题，同一件事的多条报道合成一条线索；AI 翻成中文、分好栏目、标出紧急的。挑一条“写成新闻”或“设成外链”，不用的“忽略”，48 小时内没人处理的自动收起。', 'Titles read from the sources’ feeds; reports of the same event are one lead. AI puts them in Chinese, picks a section and marks the urgent. Write a lead up, make it a link, or ignore it; leads nobody touched in 48 hours fold away.'],

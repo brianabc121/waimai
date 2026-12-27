@@ -30,10 +30,12 @@ export interface RateBoard {
   country: string; local: string; from: 'asked' | 'ip' | 'default'; day: string; updated_at: string | null
   hero: RateRow | null; rows: RateRow[]; hidden?: string[]; official: RateOfficial[]; notes: Record<string, string>
   short: Record<string, string>; consular?: string; consular_checked?: string; entry_on: boolean; source: string
+  // the currencies whose prices the platform pushes, with the line of where from ("" = xr.pushed)
+  pushed?: Record<string, string>
 }
 export interface RatePoint { day: string; v: number; gap?: boolean }
 export interface RateStats { hi: number; hi_day: string; lo: number; lo_day: string; avg: number; first: number; last: number; from: string; to: string; change: number; count: number }
-export interface RateHistory { row: RateRow | null; range: RateRange; points: RatePoint[]; stats: RateStats; weekly: boolean; no_data?: boolean; notes: Record<string, string> }
+export interface RateHistory { row: RateRow | null; range: RateRange; points: RatePoint[]; stats: RateStats; weekly: boolean; no_data?: boolean; notes: Record<string, string>; pushed?: Record<string, string> }
 export interface RateCurrency { code: string; short?: string; note?: string; unit: number; major: boolean; day: string; stale?: boolean; out: number[]; in: number[]; digits: number }
 export interface RateCountry { country: string; local: string; mall?: boolean }
 export const RANGES = ['1w', '1m', '3m', '1y', '5y'] as const
