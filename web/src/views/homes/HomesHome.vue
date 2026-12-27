@@ -55,7 +55,7 @@ const error = ref(''), busy = ref(false), typed = ref(''), q = ref(''), note = r
 const showLoc = ref(false), showFilter = ref(false)
 const { list: cityList, city, choosing, init: initCity, pick } = channelCity()
 const place = computed(() => city.value?.name ?? (mall.loc ? shortPlace(mall.loc.name || regionName(mall.loc.region)) : t('jb.choose_loc')))
-const blank = () => ({ sort: 'new', kind: '', biz: '', min: '', max: '', beds: [] as number[], furnish: '', pets: false, cook: false, short: false, move: '', video: false, foreign: false })
+const blank = () => ({ sort: 'new', kind: '', biz: '', min: '', max: '', beds: [] as number[], furnish: '', pets: false, cook: false, short: false, move: '', video: false, foreign: false, checked: false })
 const f = reactive(blank())
 if (houseBedsOfSlug(props.beds) >= 0 && tab.value !== 'biz') f.beds = [houseBedsOfSlug(props.beds)]
 const cur = computed(() => currency.value || home.value?.currency || '')
@@ -78,7 +78,7 @@ const kindLabel = computed(() => t(tab.value === 'rent' ? 'fy.fl.kind' : tab.val
 const priceLabel = computed(() => t(tab.value === 'rent' || tab.value === 'biz' && f.biz !== 'sale' ? 'fy.fl.price_rent' : 'fy.fl.price_sale'))
 watch(tab, () => { f.kind = ''; f.biz = '' })
 // those only the sheet holds on a computer
-const extra = computed(() => [f.furnish, f.cook, f.short, f.move, f.foreign].filter(Boolean).length)
+const extra = computed(() => [f.furnish, f.cook, f.short, f.move, f.foreign, f.checked].filter(Boolean).length)
 const minor = (s: string) => { const n = Number(s); return s !== '' && n > 0 ? Math.round(n * 100) : undefined }
 const ask = (offset: number, isFar = false): HouseAsk => ({
   plaza: city.value?.id, far: isFar, tab: tab.value, sort: f.sort === 'new' ? undefined : fromSlot.value ? 'near' : f.sort, q: q.value || undefined,
@@ -86,7 +86,7 @@ const ask = (offset: number, isFar = false): HouseAsk => ({
   kind: f.kind || undefined, biz_deal: tab.value === 'biz' ? f.biz || undefined : undefined, min_price: minor(f.min), max_price: minor(f.max),
   beds: f.beds.length && tab.value !== 'biz' ? f.beds.join(',') : undefined, furnish: tab.value === 'rent' ? f.furnish || undefined : undefined,
   pets: tab.value === 'rent' && f.pets, cook: tab.value === 'rent' && f.cook, short: tab.value === 'rent' && f.short,
-  move: tab.value === 'rent' ? f.move || undefined : undefined, video: f.video, foreign: tab.value === 'sale' && f.foreign, offset,
+  move: tab.value === 'rent' ? f.move || undefined : undefined, video: f.video, foreign: tab.value === 'sale' && f.foreign, checked: f.checked, offset,
   // ads by the default order in the circle (docs/LISTING_ADS_DESIGN.md TG63, TG64); the ads of the pages before (TG67)
   ads: !isFar && f.sort === 'new', seen: !isFar && offset ? adSeenCodes(list.value) : undefined,
 })
@@ -197,7 +197,7 @@ async function keepSearch() {
       furnish: tab.value === 'rent' ? f.furnish || undefined : undefined, pets: tab.value === 'rent' && f.pets || undefined,
       cook: tab.value === 'rent' && f.cook || undefined, short: tab.value === 'rent' && f.short || undefined,
       move_by: tab.value === 'rent' ? f.move || undefined : undefined, video: f.video || undefined, foreign_ok: tab.value === 'sale' && f.foreign || undefined,
-      q: q.value || undefined,
+      checked: f.checked || undefined, q: q.value || undefined,
     })
     note.value = t('fy.al.kept')
   } catch (e) { note.value = m.moreError(e) }
@@ -216,6 +216,7 @@ async function openAlert(id: number) {
   Object.assign(f, blank(), {
     kind: s.kinds?.[0] ?? '', biz: s.biz_deal ?? '', min: s.min_price ? String(s.min_price / 100) : '', max: s.max_price ? String(s.max_price / 100) : '',
     beds: s.beds ?? [], furnish: s.furnish ?? '', pets: !!s.pets, cook: !!s.cook, short: !!s.short, move: s.move_by ?? '', video: !!s.video, foreign: !!s.foreign_ok,
+    checked: !!s.checked,
   })
   typed.value = q.value = s.q ?? ''
   note.value = t('fy.al.from', { name: a.name })
@@ -376,6 +377,7 @@ const wanted = () => router.push('/homes/wanted')
             </template>
             <label v-else-if="tab === 'sale'" class="tg"><span>{{ t('fy.fl.foreign') }}</span><input v-model="f.foreign" type="checkbox" data-testid="homes-sf-foreign" /></label>
             <label class="tg"><span>{{ t('fy.fl.video') }}</span><input v-model="f.video" type="checkbox" /></label>
+            <label class="tg"><span>{{ t('fy.fl.checked') }}<small>{{ t('fy.fl.checked_d') }}</small></span><input v-model="f.checked" type="checkbox" data-testid="homes-sf-checked" /></label>
           </div>
           <div class="sheet-foot"><button class="btn primary block" data-testid="homes-sf-done">{{ t('fy.fl.done') }}</button></div>
         </form>

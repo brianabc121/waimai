@@ -168,9 +168,11 @@ async function checkSheet(page, orders) {
 // (internal/httpapi, mallLimit), and in CI every script of a group reads from
 // the same one, one after another: the scripts before can use the minute up,
 // and a list or a map turned away with 429 stays as it was. A read of the
-// homes or the mall turned away waits a little and goes again, as a person
-// would try again; nothing else is touched (sign-ins: patient-login.cjs).
-const READS = u => /^\/api\/v1\/(homes|mall)\//.test(u.pathname)
+// homes, the mall or the directory turned away waits a little and goes
+// again, as a person would try again; nothing else is touched (sign-ins:
+// patient-login.cjs). The directory's too: homes-feed.cjs lists an entry,
+// and its categories turned away left the form's first select empty (#822).
+const READS = u => /^\/api\/v1\/(homes|mall|yp)\//.test(u.pathname)
 
 async function patientReads(ctx) {
   await ctx.route(READS, async route => {

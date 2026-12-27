@@ -7,7 +7,10 @@
 // month of agent fee) and the platform lets its first one out from its case.
 // A customer finds it in 商铺写字楼, sees the store and its numbers on it, asks
 // 还在吗; the store sees the conversation on 房源会话, answers, and the
-// customer reads the answer. The store's page lists its homes. The platform
+// customer reads the answer. The store's page lists its homes. The store
+// sends the owner's mandate for it and the platform lets it through; the
+// platform finds the store's number in PRC's list (§23.10): the home says
+// 委托已核验 and 执照已核对. The platform
 // stops the store's homes for 7 days from its 房屋 page: the home is gone for
 // the customer, the store sees why and lists none; the platform lets it list
 // again, what was taken off staying off.
@@ -260,6 +263,49 @@ expect((await cu.innerText(tid('homes-only-no'))).includes(brandNo), 'its PRC RE
 await shot(cu, 'hstore-11-store-page')
 step('the store\'s page is its homes, with its number')
 
+// ---- 委托已核验: the store sends the owner's mandate (docs §23.10) ----
+await ag.goto(BASE + '/merchant/homes')
+await ag.click(`${tid('store-homes-tab')}[data-tab=live]`)
+const checkOp = ag.locator(`${tid('store-home')}[data-code="${code}"] ${tid('store-home-check')}`)
+await checkOp.waitFor()
+expect(await checkOp.getAttribute('data-check') === 'none', 'nothing sent yet')
+await checkOp.click()
+await ag.waitForURL(u => u.pathname === `/merchant/homes/${code}/check`)
+await ag.waitForSelector(tid('hc-form'))
+const kinds = await ag.locator(`${tid('hc-form')} .hk-kind`).evaluateAll(es => es.map(e => e.getAttribute('data-kind')))
+expect(kinds.join() === 'title,mandate', 'a store sends a title or a mandate: ' + kinds)
+await ag.check(`${tid('hc-form')} .hk-kind[data-kind=mandate] input`)
+await ag.setInputFiles(tid('hc-file'), [await picture(ag, 31, 'mandate.png')])
+await ag.waitForFunction(() => document.querySelectorAll('[data-testid=hc-photo] img').length === 1)
+await ag.fill(tid('hc-note'), '业主签的独家委托书')
+await ag.click(tid('hc-send'))
+await ag.waitForSelector(`${tid('hc-state')}[data-status=pending]`)
+await shot(ag, 'hstore-12-check')
+const asked = (await api(admin, 'GET', '/admin/community/homes-checks?status=pending')).checks.find(c => c.code === code)
+expect(asked && asked.kind === 'mandate' && asked.branch_id === bid && asked.files.length === 1, 'the platform has the mandate, the store\'s')
+await api(admin, 'POST', `/admin/community/homes-checks/${asked.id}/decide`, { ok: true })
+step('the store sends the owner\'s mandate from 房源; the platform lets it through')
+
+// ---- 执照已核对: the platform finds the store's number in PRC's list ----
+await admin.goto(BASE + '/admin/community/homes?tab=licenses')
+await admin.waitForSelector(tid('cyh-licenses'))
+await Promise.all([admin.waitForResponse(r => r.url().includes('/homes-licenses?') && r.url().includes(encodeURIComponent(brandNo))), admin.fill(tid('cyl-q'), brandNo)])
+const licRow = admin.locator(`${tid('cyl-row')}[data-of=brand]`, { hasText: brandNo })
+await licRow.waitFor()
+expect((await licRow.innerText()).includes(storeName), 'the number and its store')
+await shot(admin, 'hstore-13-licenses')
+await Promise.all([admin.waitForResponse(r => /\/homes-licenses\/\d+\/check$/.test(r.url()) && r.ok()), licRow.locator(tid('cyl-check')).click()])
+await admin.uncheck(tid('cyl-todo'))
+await admin.locator(`${tid('cyl-row')}[data-of=brand][data-fresh=true]`, { hasText: brandNo }).waitFor()
+await cu.goto(BASE + `/homes/${code}`)
+await cu.waitForSelector(`${tid('home-page')}[data-phase=open]`)
+const hm = await cu.innerText(tid('home-marks'))
+expect(hm.includes('委托已核验') && hm.includes('执照已核对'), 'the home\'s marks: ' + hm)
+const nos2 = cu.locator(`${tid('home-license')} p`, { hasText: brandNo })
+expect((await nos2.innerText()).includes('平台核对过'), 'the store\'s number says it was checked')
+await shot(cu, 'hstore-14-marks')
+step('the platform finds the store\'s number in PRC\'s list from 执照核对; the home says 委托已核验 and 执照已核对')
+
 // ---- the platform stops the store's homes for 7 days ----
 await admin.goto(BASE + `/admin/community/homes?store=${bid}`)
 await admin.waitForSelector(tid('cyh-store'))
@@ -268,13 +314,13 @@ await admin.selectOption(tid('cyh-store-days'), '7')
 await admin.selectOption(tid('cyh-store-rule'), { index: 1 })
 await admin.click(tid('cyh-store-off'))
 await admin.waitForFunction(() => /已停用/.test(document.body.innerText))
-await shot(admin, 'hstore-12-admin-off')
+await shot(admin, 'hstore-15-admin-off')
 await cu.goto(BASE + `/homes/${code}`)
 await cu.waitForSelector(tid('home-error'))
 await ag.goto(BASE + '/merchant/homes')
 await ag.waitForSelector(tid('store-homes-off'))
 expect(!(await ag.locator(tid('store-home-new')).count()), 'no new homes while stopped')
-await shot(ag, 'hstore-13-stopped')
+await shot(ag, 'hstore-16-stopped')
 step('the platform stops the store\'s homes for 7 days: gone for the customer, the store sees why and lists none')
 
 await admin.click(tid('cyh-store-on'))

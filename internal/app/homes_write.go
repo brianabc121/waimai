@@ -902,6 +902,11 @@ func (a *App) writeHouse(ctx context.Context, by houseBy, code string, in HouseI
 				return err
 			}
 		} else {
+			// the papers were of where it was (FY59): a home moved loses its mark
+			if _, err := tx.Exec(ctx, `UPDATE house_listings SET papers_ok_at = NULL, papers_kind = ''
+				WHERE id=$1 AND papers_ok_at IS NOT NULL AND house_key IS DISTINCT FROM $2`, old.id, key); err != nil {
+				return err
+			}
 			sets := strings.Split(strings.Join(strings.Fields(cols), " "), ", ")
 			for i, s := range sets {
 				sets[i] = fmt.Sprintf("%s=$%d", s, i+3)

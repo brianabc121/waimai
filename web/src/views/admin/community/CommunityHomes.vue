@@ -10,21 +10,27 @@ import { t } from '../../../i18n'
 import { money } from '../../../moneyFmt'
 import { ApiError } from '../../../api'
 import {
-  ADMIN_HOUSE_TABS, HOUSE_COUNTRY_MODES, HOUSE_RULE_KEYS, HOUSE_WORD_KEYS, adminHouses, houseCountries, houseRules, houseToQueue,
+  ADMIN_HOUSE_TABS, HOUSE_COUNTRY_MODES, HOUSE_RULE_KEYS, HOUSE_WORD_KEYS, adminHouses, houseChecks, houseCountries, houseRules, houseToQueue,
   houseOffStore, houseOnStore, saveHouseCountry, saveHouseRules, type AdminHouse, type HouseCountry, type HouseRules,
 } from './homesAdmin'
 import { MUTE_DAYS, RULES } from './community'
 const CommunityHomeBuildings = defineAsyncComponent(() => import('./CommunityHomeBuildings.vue'))
+const CommunityHomeChecks = defineAsyncComponent(() => import('./CommunityHomeChecks.vue'))
 
-type Tab = typeof ADMIN_HOUSE_TABS[number] | 'buildings' | 'rules' | 'countries'
-const TABS: Tab[] = [...ADMIN_HOUSE_TABS, 'buildings', 'rules', 'countries']
-const router = useRouter()
+type Tab = typeof ADMIN_HOUSE_TABS[number] | 'checks' | 'licenses' | 'buildings' | 'rules' | 'countries'
+const TABS: Tab[] = [...ADMIN_HOUSE_TABS, 'checks', 'licenses', 'buildings', 'rules', 'countries']
+const router = useRouter(), route = useRoute()
 // one store's homes (?store=): all of them, and stopping it listing them (FY68)
-const store = reactive({ id: Number(useRoute().query.store) || 0, name: '', days: 7, rule: 0, note: '' })
-const tab = ref<Tab>(store.id ? '' : 'pending')
+const store = reactive({ id: Number(route.query.store) || 0, name: '', days: 7, rule: 0, note: '' })
+// ?tab=checks or licenses: from the community's overview
+const asked = String(route.query.tab ?? '') as Tab
+const tab = ref<Tab>(store.id ? '' : asked === 'checks' || asked === 'licenses' ? asked : 'pending')
+// the papers waiting to be checked (FY59): the tab's red number
+const waiting = ref(0)
+void houseChecks('pending').then(r => { waiting.value = r.waiting }).catch(() => null)
 const list = ref<AdminHouse[]>([]), more = ref(false), error = ref(''), note = ref(''), busy = ref(false)
 const f = reactive({ q: '', country: '' })
-const listTab = computed(() => tab.value !== 'rules' && tab.value !== 'countries' && tab.value !== 'buildings')
+const listTab = computed(() => tab.value !== 'rules' && tab.value !== 'countries' && tab.value !== 'buildings' && tab.value !== 'checks' && tab.value !== 'licenses')
 const say = (s: string) => { note.value = s; error.value = '' }
 const fail = (e: unknown) => { error.value = e instanceof ApiError ? e.message : String(e) }
 
@@ -52,8 +58,8 @@ async function storeOn() {
   busy.value = false
 }
 watch(() => [f.q, f.country], () => { window.clearTimeout(tm); tm = window.setTimeout(() => void load(), 300) })
-watch(tab, v => { error.value = ''; if (v === 'rules') void loadRules(); else if (v === 'countries') void loadCountries(); else void load() })
-onMounted(() => load())
+watch(tab, v => { error.value = ''; if (v === 'rules') void loadRules(); else if (v === 'countries') void loadCountries(); else if (listTab.value) void load() })
+onMounted(() => { if (listTab.value) void load() })
 const fmt = (iso?: string) => iso ? new Date(iso).toLocaleDateString() : ''
 const price = (h: AdminHouse) => money(h.price, h.currency) + (h.deal === 'rent' ? t('ad.fy.per_month') : '')
 async function toQueue(h: AdminHouse) {
@@ -109,7 +115,8 @@ async function saveCountry(c: CountryRow) {
   <div class="page cyh" data-testid="community-homes">
     <p class="muted small" style="margin:0">{{ t('ad.fy.intro') }}</p>
     <div class="seg">
-      <button v-for="k in TABS" :key="k" type="button" :class="{ on: tab === k }" :data-testid="'cyh-t-' + (k || 'all')" @click="tab = k">{{ t('ad.fy.t.' + k) }}</button>
+      <button v-for="k in TABS" :key="k" type="button" :class="{ on: tab === k }" :data-testid="'cyh-t-' + (k || 'all')" @click="tab = k">{{ t('ad.fy.t.' + k) }}<i
+        v-if="k === 'checks' && waiting" class="red-n" data-testid="cyh-checks-n">{{ waiting }}</i></button>
     </div>
     <div v-if="error" class="banner bad">{{ error }}</div>
     <div v-if="note" class="banner ok" data-testid="cyh-note" @click="note = ''">{{ note }}</div>
@@ -162,6 +169,7 @@ async function saveCountry(c: CountryRow) {
     </template>
 
     <CommunityHomeBuildings v-else-if="tab === 'buildings'" />
+    <CommunityHomeChecks v-else-if="tab === 'checks' || tab === 'licenses'" :key="tab" :what="tab" @waiting="n => waiting = n" />
 
     <form v-else-if="tab === 'rules' && rules" class="card cyh-rules" data-testid="cyh-rules" @submit.prevent="saveRules">
       <label v-for="k in HOUSE_RULE_KEYS" :key="k" class="num"><span>{{ t('ad.fy.r.' + k) }}</span><input v-model.number="rules[k]" type="number" min="0" :data-rule="k" /></label>
@@ -223,4 +231,5 @@ async function saveCountry(c: CountryRow) {
 .cyh-country label { display: grid; gap: 4px; }
 .pair { display: flex; align-items: center; gap: 6px; }
 .pair input { width: 64px; padding: 4px 6px; }
+.red-n { display: inline-block; margin-left: 4px; min-width: 16px; padding: 0 5px; border-radius: 999px; background: #c62828; color: #fff; font-size: 11px; font-style: normal; line-height: 16px; text-align: center; }
 </style>

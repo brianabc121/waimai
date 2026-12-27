@@ -114,6 +114,10 @@ type HouseCard struct {
 	// BuildingCode: the page of its building, /homes/b/<code> (FY75)
 	BuildingCode string `json:"building_code,omitempty"`
 	buildingID   int64
+	// Papers: the platform looked at its papers (产权已核验, FY59)
+	Papers     *HousePapers `json:"papers,omitempty"`
+	papersAt   *time.Time
+	papersKind string
 }
 
 const houseCardCols = `h.id, h.code, h.deal, h.kind, h.title, h.price, h.currency, h.was_price, h.advance_months, h.deposit_months, h.beds, h.baths,
@@ -121,7 +125,7 @@ const houseCardCols = `h.id, h.code, h.deal, h.kind, h.title, h.price, h.currenc
 	coalesce(h.first_published_at, h.created_at), h.updated_at, h.shown_lat, h.shown_lng, h.customer_id, h.role, h.langs, h.furnish, h.pets,
 	h.cook, h.fees, coalesce(h.branch_id, 0), coalesce(h.brand_id, 0), coalesce(h.agent_user_id, 0), h.biz_deal, h.transfer_fee,
 	h.frontage, h.food_ok, h.seen_same, h.seen_bad, h.said_gone_at IS NOT NULL, coalesce(h.building_id, 0),
-	coalesce((SELECT hbd.code FROM house_buildings hbd WHERE hbd.id = h.building_id), '')`
+	coalesce((SELECT hbd.code FROM house_buildings hbd WHERE hbd.id = h.building_id), ''), h.papers_ok_at, h.papers_kind`
 
 func scanHouseCard(r pgx.CollectableRow) (*HouseCard, error) { return scanHouseCardWith(r) }
 
@@ -134,7 +138,7 @@ func scanHouseCardWith(r pgx.CollectableRow, more ...any) (*HouseCard, error) {
 		&c.SizeSqm, &c.FloorBand, &c.Building, &c.Tower, &c.Area, &photos, &c.Plans, &videos, &c.Phase, &c.MoveIn, &c.FirstAt, &c.UpdatedAt,
 		&c.shown[0], &c.shown[1], &customer, &c.Lister.Role, &c.langs, &c.furnish, &c.pets, &c.cook, &fees,
 		&c.Lister.branch, &c.Lister.brand, &c.Lister.agent, &c.BizDeal, &c.TransferFee, &c.frontage, &c.foodOK,
-		&c.seenSame, &c.seenBad, &c.SaidGone, &c.buildingID, &c.BuildingCode}
+		&c.seenSame, &c.seenBad, &c.SaidGone, &c.buildingID, &c.BuildingCode, &c.papersAt, &c.papersKind}
 	if err := r.Scan(append(dest, more...)...); err != nil {
 		return nil, err
 	}
@@ -146,6 +150,7 @@ func scanHouseCardWith(r pgx.CollectableRow, more ...any) (*HouseCard, error) {
 	}
 	_ = json.Unmarshal(videos, &c.videos)
 	_ = json.Unmarshal(fees, &c.fees)
+	c.Papers = papersOf(c.papersAt, c.papersKind)
 	if customer != nil {
 		c.Lister.Kind, c.Lister.id = "customer", *customer
 	} else if c.Lister.branch != 0 {
@@ -352,9 +357,12 @@ type HouseQuery struct {
 	Video  bool
 	// ForeignOK: a foreigner may buy (买房)
 	ForeignOK bool
-	Q         string
-	Sort      string // new (default), near, price_asc, price_desc
-	Offset    int
+	// Checked: it carries a mark (已核验, FY5): its papers, its licence
+	// checked, or visitors who said it is as listed
+	Checked bool
+	Q       string
+	Sort    string // new (default), near, price_asc, price_desc
+	Offset  int
 	// Box: only what this part of the map shows (搜这一片, FY8): south,
 	// west, north, east
 	Box *[4]float64
@@ -598,6 +606,9 @@ func houseFilterSQL(q *HouseQuery, arg func(any) string) string {
 	}
 	if q.ForeignOK {
 		where += ` AND h.foreign_ok = 'yes'`
+	}
+	if q.Checked {
+		where += ` AND ` + houseCheckedSQL
 	}
 	if s := strings.TrimSpace(q.Q); s != "" {
 		like := "%" + strings.ReplaceAll(strings.ReplaceAll(s, "%", ""), "_", "") + "%"
@@ -1089,6 +1100,8 @@ type MyHouse struct {
 	Chats     int       `json:"chats"`
 	Reveals   int       `json:"reveals"`
 	Unread    int       `json:"unread"`
+	// Check: where its papers are (homes_verify.go): draft, pending, ok, refused
+	Check string `json:"check,omitempty"`
 }
 
 // MyHouses are a customer's homes: up (live), waiting, ended, or all.
@@ -1102,7 +1115,7 @@ func (a *App) MyHouses(ctx context.Context, customerID int64, tab string) ([]*My
 		where = "true"
 	}
 	rows, err := a.DB.Query(ctx, `SELECT `+houseCardCols+`, h.status, h.flags, h.expires_at, h.views, h.favs, h.chats, h.reveals,
-			(SELECT coalesce(sum(t.other_unread), 0) FROM deal_threads t WHERE t.house_id = h.id)
+			(SELECT coalesce(sum(t.other_unread), 0) FROM deal_threads t WHERE t.house_id = h.id), coalesce((SELECT c.status FROM house_checks c WHERE c.house_id = h.id ORDER BY c.id DESC LIMIT 1), '')
 		FROM house_listings h WHERE h.customer_id=$1 AND h.status <> 'deleted' AND `+where+` ORDER BY h.id DESC LIMIT 200`, customerID)
 	if err != nil {
 		return nil, err
@@ -1110,7 +1123,7 @@ func (a *App) MyHouses(ctx context.Context, customerID int64, tab string) ([]*My
 	var cards []*HouseCard
 	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (*MyHouse, error) {
 		m := &MyHouse{}
-		c, err := scanHouseCardWith(r, &m.Status, &m.Flags, &m.ExpiresAt, &m.Views, &m.Favs, &m.Chats, &m.Reveals, &m.Unread)
+		c, err := scanHouseCardWith(r, &m.Status, &m.Flags, &m.ExpiresAt, &m.Views, &m.Favs, &m.Chats, &m.Reveals, &m.Unread, &m.Check)
 		if err != nil {
 			return nil, err
 		}

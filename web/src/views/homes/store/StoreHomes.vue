@@ -9,7 +9,7 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { t } from '../../../i18n'
-import { houseDay, housePrice, houseShape, phaseName } from '../../../homes'
+import { checkLabel, houseDay, housePrice, houseShape, phaseName } from '../../../homes'
 import type { ModAction } from '../../../posts'
 import { latest } from '../../../retry'
 import { session } from '../../../session'
@@ -224,6 +224,8 @@ async function sendFit(w: HouseWant) {
                 <td class="right"><span class="ox-ops">
                   <router-link v-if="h.status !== 'removed' && h.phase !== 'off'" :to="`/merchant/homes/${h.code}/edit`" class="op red" data-testid="store-home-edit">{{ t('fy.sm.edit') }}</router-link>
                   <router-link v-if="h.status === 'published' && live(h)" :to="`/homes/${h.code}`" class="op" target="_blank">{{ t('fy.sm.view') }}</router-link>
+                  <router-link v-if="h.status !== 'removed' && (live(h) || h.status === 'pending' || h.check)" :to="`/merchant/homes/${h.code}/check`" class="op"
+                    data-testid="store-home-check" :data-check="h.check || 'none'">{{ checkLabel(h.check, h.papers) }}</router-link>
                   <button v-if="h.said_gone" type="button" class="op red" :disabled="busy === h.code" data-testid="store-home-keep" @click="keep(h)">{{ t(dealOf(h) === 'rent' ? 'fy.g.keep_rent' : 'fy.g.keep_sale') }}</button>
                   <button v-if="h.status === 'published' && live(h) && h.deal !== 'biz'" type="button" class="op" data-testid="store-home-fits" @click="openFit(h)">{{ t('fy.sm.fits') }}</button>
                   <a v-if="h.post_id" :href="`/p/${h.post_id}`" class="op" target="_blank" data-testid="store-home-fed">{{ t('fy.feed.done') }}</a>

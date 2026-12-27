@@ -7,7 +7,7 @@
 // shown (§17.7).
 import { ApiError, del, get, post, put } from './api'
 import { extend, intlTag, t } from './i18n'
-import { homesError, type HouseCard, type HouseForm, type HouseIn, type HouseLicense, type SavedHouse } from './homes'
+import { homesError, type HouseCard, type HouseCheckStatus, type HouseForm, type HouseIn, type HouseLicense, type SavedHouse } from './homes'
 import type { DealView } from './jobs'
 import type { HousePin } from './market'
 import type { ModAction, PostFace } from './posts'
@@ -30,6 +30,7 @@ export interface HouseStats { views: number; favs: number; chats: number; reveal
 export interface StoreHouse extends HouseCard {
   status: string; flags: string[]; expires_at: string; agent_id: number; agent_name: string; week: HouseStats; unread: number; missing: string[]
   post_id?: number // its post in the feed, once sent there (FY29)
+  check?: HouseCheckStatus // where its papers are (homesCheck.ts)
 }
 export interface StoreHouseList {
   homes: StoreHouse[]; more: boolean; tabs: Record<string, number>; agents: HouseAgentRow[]; brands: HouseBrandRow[]

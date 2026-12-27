@@ -3,7 +3,7 @@
 // reported, taken down) is decided in the community's queue; here are the
 // list by state, sending one to the queue, the numbers and each country's
 // switch and caps on months ahead and of deposit.
-import { get, post, put } from '../../../api'
+import { blob, get, post, put } from '../../../api'
 import { extend } from '../../../i18n'
 import type { PostPhoto } from '../../../plaza'
 
@@ -58,13 +58,60 @@ export const houseBuildings = (q: string, country: string, merged: boolean, offs
 export const saveHouseBuilding = (id: number, name: string, alias: string) => put(`${A}/homes-buildings/${id}`, { name, alias })
 export const mergeHouseBuilding = (id: number, into: number) => post(`${A}/homes-buildings/${id}/merge`, { into })
 
+// 产权核验 (FY59, §23.10): the papers listers sent, beside the home as listed
+export interface AdminHouseCheck {
+  id: number; kind: string; note: string; status: string; reason?: string; files: number[]; files_gone?: boolean
+  sent_at?: string; decided_at?: string; decider?: string
+  house_id: number; code: string; deal: string; house_kind: string; title: string; role: string
+  building: string; tower: string; street: string; area: string; country: string; house_status: string
+  customer_id?: number; nickname?: string; branch_id?: number; store?: string; staff?: string; refused_before: number
+}
+export const HOUSE_CHECK_TABS = ['pending', 'ok', 'refused'] as const
+export const houseChecks = (status: string, offset = 0) =>
+  get<{ checks: AdminHouseCheck[]; waiting: number }>(`${A}/homes-checks?status=${status}&offset=${offset}`)
+// a photo of the papers: each look is written down
+export const houseCheckFile = (id: number, n: number) => blob(`${A}/homes-checks/${id}/files/${n}`)
+export const decideHouseCheck = (id: number, ok: boolean, reason = '') => post(`${A}/homes-checks/${id}/decide`, { ok, reason })
+// 执照核对 (FY56, FY60): the numbers the stores wrote, looked up in the official list
+export interface AdminHouseLicense {
+  id: number; of: 'brand' | 'staff'; number: string; checked_at?: string; fresh: boolean; checked_by?: string; updated_at: string
+  branch_id: number; store: string; brand?: string; person?: string; country: string; no_name: string; check_url?: string; homes: number
+}
+export const houseLicenses = (f: { todo: boolean; country: string; q: string; offset?: number }) =>
+  get<{ licenses: AdminHouseLicense[] }>(`${A}/homes-licenses?todo=${f.todo ? 1 : 0}&country=${encodeURIComponent(f.country)}&q=${encodeURIComponent(f.q)}&offset=${f.offset ?? 0}`)
+    .then(r => r.licenses)
+export const checkHouseLicense = (id: number, on: boolean) => post(`${A}/homes-licenses/${id}/check`, { on })
+
 extend({
   'ad.fy.nav': ['房屋', 'Homes'],
   'ad.fy.intro': ['大家发的出租和出售的房子。先审、举报和拿掉都在审核队列里处理；这里按状态看列表、把一套送进队列，管数字、话术词和各国开关（押金预付上限）。',
     'Homes people list to rent and to sell. Checking first, reports and taking down are handled in the queue; here are the list by state, sending one to the queue, the numbers, the words and each country\'s switch with its caps on deposits.'],
   'ad.fy.t.pending': ['待审核', 'To look at'], 'ad.fy.t.published': ['在架', 'Up'], 'ad.fy.t.folded': ['收起来的', 'Put away'],
   'ad.fy.t.removed': ['已拿掉', 'Taken down'], 'ad.fy.t.': ['全部', 'All'], 'ad.fy.t.rules': ['设置', 'Numbers'], 'ad.fy.t.countries': ['各国开关', 'Countries'],
-  'ad.fy.t.buildings': ['楼盘', 'Buildings'],
+  'ad.fy.t.buildings': ['楼盘', 'Buildings'], 'ad.fy.t.checks': ['核验申请', 'Papers'], 'ad.fy.t.licenses': ['执照核对', 'Licences'],
+  // 产权核验 (FY59)
+  'ad.fy.ck.intro': ['发布人自愿交的产权证、租约或委托书。对照房源核对人名和地址；每看一张都会记录，核完 30 天自动删掉。',
+    'Papers listers chose to send: match the names and the address with the home. Each photo you open is written down; they are deleted 30 days after.'],
+  'ad.fy.ck.t.pending': ['待核对', 'To check'], 'ad.fy.ck.t.ok': ['已通过', 'Passed'], 'ad.fy.ck.t.refused': ['没通过', 'Refused'],
+  'ad.fy.ck.none': ['没有', 'None'], 'ad.fy.ck.waiting': ['待核对 {n}', '{n} to check'],
+  'ad.fy.ck.kind.title': ['产权证和房东证件', 'Title and owner\'s ID'], 'ad.fy.ck.kind.lease': ['租约和房东同意书', 'Lease and owner\'s yes'],
+  'ad.fy.ck.kind.mandate': ['独家委托书', 'Exclusive mandate'],
+  'ad.fy.ck.home': ['房源', 'Home'], 'ad.fy.ck.where': ['位置', 'Where'], 'ad.fy.ck.who': ['谁交的', 'Sent by'], 'ad.fy.ck.note': ['说明', 'Note'],
+  'ad.fy.ck.before': ['之前没通过 {n} 次', 'Refused {n} times before'], 'ad.fy.ck.sent': ['{d} 交', 'Sent {d}'],
+  'ad.fy.ck.decided': ['{who} · {d}', '{who} · {d}'], 'ad.fy.ck.gone': ['资料已删', 'Papers deleted'],
+  'ad.fy.ck.look': ['看资料（{n} 张）', 'Open the papers ({n})'], 'ad.fy.ck.ok': ['核对通过', 'Pass'], 'ad.fy.ck.no': ['不通过', 'Refuse'],
+  'ad.fy.ck.reason': ['不通过的原因（发布人会看到）', 'Why not (the lister sees it)'], 'ad.fy.ck.reason_ph': ['比如：产权证上的地址是 12 楼，房源写的是 20 楼', 'e.g. the title says the 12th floor, the home the 20th'],
+  'ad.fy.ck.ok_q': ['确认通过？房源会挂“已核验”标记 180 天。', 'Pass? The home shows the mark for 180 days.'], 'ad.fy.ck.done': ['已处理', 'Done'],
+  'ad.fy.ck.st.house': ['房源状态：{s}', 'Home: {s}'], 'ad.fy.ck.page': ['房源页', 'Page'],
+  // 执照核对 (FY56)
+  'ad.fy.lc.intro': ['商家填的中介执照号和经纪人号。到官方名单（菲律宾是 PRC）查到了就点“核对过”，一年后要重新核对；号码改了自动变回没核对。',
+    'Numbers stores wrote for the agency and its agents. Found in the official list (PRC in the Philippines): mark it; it lasts a year, and a changed number is not checked.'],
+  'ad.fy.lc.todo': ['只看没核对的', 'Only to check'], 'ad.fy.lc.q': ['号码、店名、经纪人', 'Number, store, agent'],
+  'ad.fy.lc.of.brand': ['门店', 'Agency'], 'ad.fy.lc.of.staff': ['经纪人', 'Agent'],
+  'ad.fy.lc.c_no': ['号码', 'Number'], 'ad.fy.lc.c_who': ['门店 / 经纪人', 'Agency / agent'], 'ad.fy.lc.c_homes': ['在架房源', 'Homes up'], 'ad.fy.lc.c_state': ['核对', 'Checked'],
+  'ad.fy.lc.lookup': ['去官方查', 'Look it up'], 'ad.fy.lc.check': ['核对过', 'Mark checked'], 'ad.fy.lc.uncheck': ['撤销', 'Undo'],
+  'ad.fy.lc.fresh': ['{d} 核对 · {who}', 'Checked {d} · {who}'], 'ad.fy.lc.stale': ['{d} 核对过，已过一年', 'Checked {d}, over a year ago'], 'ad.fy.lc.never': ['没核对', 'Not checked'],
+  'ad.fy.lc.none': ['没有要核对的号码', 'No numbers to check'],
   'ad.fy.bd.intro': ['房源填的楼盘名会自动建一个楼盘页（/homes/b/<码>）。同一栋楼有两种写法（Palm Grove、棕榈园）就合并：房源都挪过去，旧名字和旧网址都会找到合并后的那栋。改名后旧名字也照样认得。',
     'A building page (/homes/b/<code>) is made from the names listers give. Two names of one building (Palm Grove, 棕榈园) are merged: its homes move, and the old names and address lead to the one it is now. A renamed building still answers to its old names.'],
   'ad.fy.bd.q': ['楼名、别名或楼盘码', 'Name, other name or code'],

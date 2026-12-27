@@ -34,6 +34,7 @@ type HouseAlertQuery struct {
 	MoveBy    string   `json:"move_by,omitempty"`
 	Video     bool     `json:"video,omitempty"`
 	ForeignOK bool     `json:"foreign_ok,omitempty"`
+	Checked   bool     `json:"checked,omitempty"`
 	Q         string   `json:"q,omitempty"`
 }
 
@@ -65,7 +66,8 @@ func (q *HouseAlertQuery) clean() error {
 
 func (q HouseAlertQuery) houseQuery(plazaID int64) HouseQuery {
 	return HouseQuery{PlazaID: plazaID, Tab: q.Tab, BizDeal: q.BizDeal, Kinds: q.Kinds, MinPrice: q.MinPrice, MaxPrice: q.MaxPrice, Beds: q.Beds,
-		Furnish: q.Furnish, Pets: q.Pets, Cook: q.Cook, Short: q.Short, MoveBy: q.MoveBy, Video: q.Video, ForeignOK: q.ForeignOK, Q: q.Q}
+		Furnish: q.Furnish, Pets: q.Pets, Cook: q.Cook, Short: q.Short, MoveBy: q.MoveBy, Video: q.Video, ForeignOK: q.ForeignOK,
+		Checked: q.Checked, Q: q.Q}
 }
 
 // HouseAlert is a search kept.

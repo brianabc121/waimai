@@ -75,6 +75,9 @@ var uploadKinds = map[string]uploadKind{
 	// the photo of a store's licence (SERVICE_DESIGN §9): the store's alone
 	"svc_photo": {storage.Private, ProofMaxBytes, []string{jpegOnly}, photoTTL, []string{"staff"}, true},
 	"licence":   {storage.Private, ProofMaxBytes, []string{jpegOnly}, photoTTL, []string{"staff"}, true},
+	// the papers of a home sent to the platform (docs/HOMES_DESIGN.md FY59):
+	// sealed by this server, never through a ticket
+	"house_doc": {storage.Private, ProofMaxBytes, []string{jpegOnly}, photoTTL, nil, false},
 	// the photos of parcels and boxes the warehouse takes (docs/PARCEL_DESIGN.md
 	// §5.3), and the photo of an order a customer claims a parcel with (§4.9)
 	"parcel_photo": {storage.Private, ProofMaxBytes, []string{jpegOnly}, photoTTL, []string{"staff"}, true},
@@ -724,6 +727,7 @@ var objectRefs = [][2]string{
 	{"rider_media", "poster_object"},
 	{"delivery_proofs", "object"},
 	{"customer_address_photos", "object"},
+	{"house_check_files", "object"},
 	{"customer_avatars", "object"},
 	{"post_photos", "object"},
 	{"sticker_files", "object"},
