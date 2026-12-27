@@ -499,7 +499,7 @@ func TestReachFalls(t *testing.T) {
 
 // The platform's hand on a post (§9.3): held it goes no further; kept in
 // its city it is read nowhere else until the time is over; pushed it is
-// read as far as the platform said, as "平台推荐"; found made up, its heat is
+// read as far as the platform said, with no mark that says so; found made up, its heat is
 // gone and its writer's posts stay in their city. The writer is told why
 // and can appeal; an appeal upheld undoes it.
 func TestReachHands(t *testing.T) {
@@ -601,7 +601,8 @@ func TestReachHands(t *testing.T) {
 		t.Fatalf("given back to its heat: %+v", r)
 	}
 
-	// 推远: a post with no heat, 300 km for a day, marked 平台推荐 without a number
+	// 推远: a post with no heat, 300 km for a day: there with no mark and no
+	// number, as any post is (the reader is not told the platform pushed it)
 	cold, err := customerPost(t, writer, s, "社区义卖周六开始 "+word("m"))
 	noErr(t, err)
 	wantCode(t, testApp.SetPostReach(ctx, admin, cold.ID, app.ReachIn{Do: "manual", Km: 300}), "VALIDATION")
@@ -611,7 +612,7 @@ func TestReachHands(t *testing.T) {
 	if r := reachNow(t, cold.ID); r.km != 300 || r.mode != "manual" || r.heat != 0 {
 		t.Fatalf("pushed: %+v", r)
 	}
-	if f, ok := reads(mid, cold.ID); !ok || !f.Far || f.Hot != "pick" || f.Heat != 0 {
+	if f, ok := reads(mid, cold.ID); !ok || !f.Far || f.Hot != "" || f.Heat != 0 {
 		t.Fatalf("pushed, its card 350 km away: %v %+v", ok, f)
 	}
 	if n := heatTold(t, writer, "community.heat_up%"); n != 2 {

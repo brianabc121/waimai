@@ -253,7 +253,7 @@ func TestReviewR12B6HotFromAcrossTheBorder(t *testing.T) {
 	}
 	noErr(t, a.SetPostReach(ctx, admin, post.ID, app.ReachIn{Do: "manual", Scope: "world", Days: 1}))
 	_, by := plazaPostsIn(t, abroad, "rec", "zh")
-	if f, ok := by[post.ID]; !ok || !f.Far || f.Hot != "pick" {
+	if f, ok := by[post.ID]; !ok || !f.Far || f.Hot != "" {
 		t.Fatalf("across the border: there %v, far %v, marked %q", ok, f.Far, f.Hot)
 	}
 	one, err := a.PostDetailIn(ctx, app.PostViewer{}, post.ID, abroad, nil)

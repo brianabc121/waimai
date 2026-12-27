@@ -951,25 +951,24 @@ func markFar(ctx context.Context, q Querier, p *plazaInfo, ps []*postRow) error 
 }
 
 // mark says on a post read in a city what its heat brought it (PLAZA_HEAT_DESIGN
-// §7.1): one from past the city's circle is there as "热门", or as "平台推荐"
-// when the platform pushed it by hand; in the tab "热门" every post is
-// marked. The number shows when the platform lets it, on one past the first
-// tier and on every post of the tab, with an arrow when it is half as much
-// again as some hours ago (PLAZA_RECO_DESIGN RC32).
+// §7.1): one from past the city's circle is there as "热门"; in the tab
+// "热门" every post is marked. One the platform pushed there by hand has
+// no mark of its own: the reader is not to know (brian 2026-12-27; it said
+// "平台推荐" before). Among the others it is a card like any, and in the
+// tab "热门", where it stands by its heat, it is marked as every card
+// there is. The number shows when the platform lets it, on one past the
+// first tier and on every post of the tab, with an arrow when it is half
+// as much again as some hours ago (PLAZA_RECO_DESIGN RC32).
 func (hr HeatRules) mark(r *postRow, hotTab bool) {
 	r.Far = r.far
 	// there for whom the reader follows, not for its heat (FOLLOW_DESIGN GS39)
 	if r.Mix = r.mix; r.mix {
 		return
 	}
-	switch {
-	case r.far && r.reachMode == "manual":
-		r.Hot = "pick"
-	case r.far || hotTab:
-		r.Hot = "hot"
-	default:
+	if !hotTab && (!r.far || r.reachMode == "manual") {
 		return
 	}
+	r.Hot = "hot"
 	if hr.ShowHeat && r.Hot == "hot" && (hotTab || r.heatTier >= 1) {
 		r.Heat = r.heatNow
 		r.Rising = r.heatNow > 0 && r.heatNow*2 >= max(r.heatPrev, 1)*3

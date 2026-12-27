@@ -28,8 +28,8 @@
 // still 23). The writer reads the city in "社区记录" and gets a notice; their
 // switch "让更远的地方看到我的动态" takes it back and gives it out again. The
 // platform pushes the store's post by hand, to 周边 as offered or a distance
-// of the table: "平台推荐" to the reader, the city's numbers in the store's
-// list. "只在本城" with a reason takes the customer's post back, and the
+// of the table: no mark to the reader (who is not told the platform pushed
+// it), the city's numbers in the store's list. "只在本城" with a reason takes the customer's post back, and the
 // writer reads the reason with an appeal to make.
 // The third part: a word that asks for likes is added in "词库"; a post with
 // it, liked and commented on by three new customers, one of whom opened it
@@ -388,7 +388,8 @@ if (inPlaza === 'in') {
   await reader.goto(BASE + farPath)
   const picked = reader.locator(`${tid('plaza-card')}[data-id="${storePost}"][data-far="1"]`)
   await picked.waitFor()
-  expect((await picked.locator(tid('card-hot')).innerText()).trim() === '平台推荐', `pushed by hand it says ${await picked.locator(tid('card-hot')).innerText()}`)
+  // the reader is not told the platform pushed it: no mark on the card, and none of those words on the page
+  expect(await picked.locator(tid('card-hot')).count() === 0 && !(await reader.locator(tid('plaza')).innerText()).includes('平台推荐'), `pushed by hand, its card has no mark: "${(await picked.innerText()).replace(/\s+/g, ' ').trim()}"`)
   await api(reader, 'POST', '/posts/events', { city: qc, events: [{ id: storePost, k: 'view', src: 'plaza' }, { id: storePost, k: 'open', src: 'plaza' }] })
   await owner.reload()
   const sreach = owner.locator(`${tid('store-post')}[data-id="${storePost}"] ${tid('post-reach')}`)
@@ -399,7 +400,7 @@ if (inPlaza === 'in') {
   await byCity.waitFor()
   expect((await byCity.innerText()).includes('Quezon City') && (await byCity.locator('td').nth(2).innerText()).trim() === '1', `the city's numbers in the store's list: ${await byCity.innerText()}`)
   await shot(owner, 'heat-12-store-cities')
-  step(`"手动推远" on the store's post: the reader sees it as "平台推荐"; the store's list says where it is read and what that city saw`)
+  step(`"手动推远" on the store's post: the reader sees it with no mark, as any post; the store's list says where it is read and what that city saw`)
 }
 await admin.fill(tid('cyh-find'), String(post.id))
 await admin.click(tid('cyh-find-go'))

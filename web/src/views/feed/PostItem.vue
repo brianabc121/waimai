@@ -50,16 +50,18 @@ const farNote = computed(() => {
   if (p.value.mix) {
     const city = p.value.city || p.value.area || '', km = p.value.km
     return {
-      pick: false, mix: true, title: t('fo.mix_t', { name: nameOf(p.value.author) }),
+      mix: true, title: t('fo.mix_t', { name: nameOf(p.value.author) }),
       text: city && km != null && km >= 1 ? t('fo.mix_s', { city, km }) : city ? t('fo.mix_s1', { city }) : t('fo.mix_s0'),
     }
   }
-  const pick = p.value.hot === 'pick', km = p.value.km, here = reading.name || t('pz.far_here')
+  // pushed there by the platform: nothing says so (brian 2026-12-27)
+  if (!p.value.hot) return null
+  const km = p.value.km, here = reading.name || t('pz.far_here')
   // more than 100 km away it comes without its city and how far
   const city = p.value.city || p.value.area || ''
   return {
-    pick, mix: false, title: city ? t(pick ? 'pz.far_pick_t' : 'pz.far_t', { city }) : t(pick ? 'pz.pick' : 'pz.far_t0'),
-    text: km != null && km >= 1 ? t(pick ? 'pz.far_pick_s' : 'pz.far_s', { km, here }) : t(pick ? 'pz.far_pick_s0' : 'pz.far_s0', { here }),
+    mix: false, title: city ? t('pz.far_t', { city }) : t('pz.far_t0'),
+    text: km != null && km >= 1 ? t('pz.far_s', { km, here }) : t('pz.far_s0', { here }),
   }
 })
 const initial = (f: PostFace) => [...nameOf(f)][0] ?? ''
@@ -240,7 +242,7 @@ async function remove() {
 
 <template>
   <article v-post-seen="[p.id, src ?? '']" class="fp" :class="{ detail, says: part === 'says' }" :data-testid="part === 'says' ? 'post-says' : 'post'" :data-id="p.id">
-    <div v-if="farNote && part !== 'says'" class="farnote" :class="{ pick: farNote.pick, mix: farNote.mix }" :data-testid="farNote.mix ? 'post-mix' : 'post-far'">
+    <div v-if="farNote && part !== 'says'" class="farnote" :class="{ mix: farNote.mix }" :data-testid="farNote.mix ? 'post-mix' : 'post-far'">
       <b>{{ farNote.title }}</b><span>{{ farNote.text }}</span></div>
     <span v-if="part !== 'says'" class="av" :style="[p.author.color && !avatarOf(p.author) ? { background: p.author.color } : {}, lvRing(p.author.lv)]">
       <img v-if="avatarOf(p.author)" :src="avatarOf(p.author)" alt="" loading="lazy" /><i v-else>{{ initial(p.author) }}</i></span>
@@ -410,8 +412,6 @@ async function remove() {
 .fp.says { grid-template-columns: minmax(0, 1fr); border-bottom: 0; }
 .farnote { grid-column: 1 / -1; display: grid; gap: 2px; background: #fff1e6; border: 1px solid #f6cfae; border-radius: 10px; padding: 8px 12px; font-size: 12.5px; line-height: 1.5; color: #7a4a2b; }
 .farnote b { color: #b3401f; font-size: 13px; }
-.farnote.pick { background: #fdf4dc; border-color: #ecd596; }
-.farnote.pick b { color: var(--red-deep, #7a1f17); }
 .farnote.mix { background: #f3f6fb; border-color: #d5deec; color: #4b5668; }
 .farnote.mix b { color: #2f4a78; }
 .others { grid-column: 1 / -1; margin: 12px -16px 0; border-top: 8px solid #f4ede3; padding: 12px 16px 4px; display: grid; gap: 10px; }

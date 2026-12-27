@@ -315,7 +315,7 @@ extend({
   'cy.ht.x_always': ['一直，到平台改回来', 'Until the platform changes it'],
   'cy.ht.x_note': ['原因（会告诉作者，作者可以申诉）', 'Why (the writer is told and may appeal)'], 'cy.ht.x_note_ph': ['比如：评论里大多是今天注册的账号', 'For example: most who commented signed up today'],
   'cy.ht.x_do': ['确定', 'Do it'], 'cy.ht.x_cancel': ['取消', 'Cancel'],
-  'cy.ht.x_push_hint': ['手动推远的在顾客端标“平台推荐”，不标“热门”；到期回到“跟着热度走”。', 'A post pushed by hand says "Featured", not "Hot", to readers; when the time is over it goes by its heat again.'],
+  'cy.ht.x_push_hint': ['手动推远的在顾客端不带任何标记，和普通动态一样（读者不知道是平台推的）；到期回到“跟着热度走”。', 'A post pushed by hand carries no mark for readers, who are not told the platform pushed it; when the time is over it goes by its heat again.'],
   'cy.ht.x_gamed_hint': ['这条动态的热度清零；{n} 天内这个账号的动态只在本城显示。会通知作者，可以申诉。', 'This post\'s heat is set to zero; for {n} days the account\'s posts stay in their city. The writer is told and may appeal.'],
   'cy.ht.x_hold_hint': ['留在现在的范围，热度再涨也不再往外扩。会通知作者，可以申诉。', 'It stays as far as it is, whatever its heat. The writer is told and may appeal.'],
   'cy.ht.x_local_hint': ['马上从别的城市收回。会通知作者，可以申诉。', 'It comes back from the other cities at once. The writer is told and may appeal.'],
