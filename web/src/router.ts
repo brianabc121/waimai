@@ -196,6 +196,8 @@ export const router = createRouter({
     { path: '/me/directory', component: () => import('./views/yp/YpMine.vue') },
     // 房屋 (docs/HOMES_DESIGN.md §5–§8): the plaza's channel (租房, 买房), listing one, a home by its code, 我的房源
     { path: '/homes/:tab(sale|biz)?', component: () => import('./views/homes/HomesHome.vue'), props: true },
+    // a city's homes, as search engines are given them (docs/HOMES_DESIGN.md §23.9)
+    { path: '/homes/:deal(rent|sale|biz)/:cc([a-z]{2})/:city/:beds(studio|1br|2br|3br)?', component: () => import('./views/homes/HomesHome.vue'), props: true },
     { path: '/homes/new', component: () => import('./views/homes/HomeEdit.vue') },
     // 求租求购 (docs/HOMES_DESIGN.md FY41–FY45) and 我的看房 (FY35)
     { path: '/homes/wanted', component: () => import('./views/homes/HomesWanted.vue') },

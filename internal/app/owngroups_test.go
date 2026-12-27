@@ -672,7 +672,9 @@ func TestOwnGroupKeeping(t *testing.T) {
 		}
 	}
 	// the settings: the first lot an admin's too, the second the owner's alone
-	ownPatch(t, bob, gid, app.OwnGroupPatch{Name: ptr("新名字 " + word("n")), Intro: ptr("新的介绍"), Notice: ptr("周六聚餐，微信 abc12345")})
+	// Anyway: word() spells with a–j, and a store of the test database
+	// (BGC) can sit inside it, asking LIKE_BRAND; that is tested elsewhere
+	ownPatch(t, bob, gid, app.OwnGroupPatch{Name: ptr("新名字 " + word("n")), Intro: ptr("新的介绍"), Notice: ptr("周六聚餐，微信 abc12345"), Anyway: true})
 	wantCode(t, a.UpdateOwnGroup(ctx, cat, gid, app.OwnGroupPatch{Notice: ptr("我来写")}), "ADMIN_ONLY")
 	wantCode(t, a.UpdateOwnGroup(ctx, bob, gid, app.OwnGroupPatch{NewSeeDays: ptr(3)}), "OWNER_ONLY")
 	wantCode(t, a.UpdateOwnGroup(ctx, ann, gid, app.OwnGroupPatch{NewSeeDays: ptr(5)}), "VALIDATION")

@@ -190,8 +190,9 @@ func (a *App) MerchantSEOOf(ctx context.Context, branchID, brandID int64, reqOri
 		{Key: "payment", OK: pay.Cash || pay.Card || len(pay.Channels) > 0},
 		{Key: "item_desc", OK: items > 0 && descs >= 50, N: descs},
 	}
-	if pb.HireOnly {
-		// a merchant who only hires sells nothing and never opens (docs/OPEN_HIRING_DESIGN.md §10)
+	if !pb.sells() {
+		// a merchant who only hires sells nothing and never opens (docs/OPEN_HIRING_DESIGN.md §10),
+		// nor does a real estate agent (docs/HOMES_DESIGN.md §23.9)
 		out.Checks = slices.DeleteFunc(out.Checks, func(c SEOCheck) bool {
 			return slices.Contains([]string{"hours_phone", "items", "item_pics", "open"}, c.Key)
 		})

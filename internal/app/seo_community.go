@@ -67,7 +67,7 @@ var listingSEOSQL = listingLiveSQL + ` AND NOT l.held AND jsonb_array_length(l.p
 func postSEO(many bool) string {
 	const brandOK = `brands pbr JOIN branches pb ON pb.id = pbr.branch_id AND pb.deleted_at IS NULL
 			JOIN merchants pm ON pm.id = pb.merchant_id AND pm.deleted_at IS NULL
-		WHERE pbr.status = 'active' AND pm.status <> 'suspended' AND (pb.opened_at IS NOT NULL OR 'hire' = ANY (pb.service_modes))`
+		WHERE pbr.status = 'active' AND pm.status <> 'suspended' AND (pb.opened_at IS NOT NULL OR 'hire' = ANY (pb.service_modes) OR 'homes' = ANY (pb.service_modes))`
 	return `p.status = 'published' AND p.audience = 'public' AND NOT p.held AND p.publish_at <= now() AND p.news_id IS NULL AND ` + meetupOutSQL + `
 	AND p.meetup_id IS NULL AND p.yp_id IS NULL
 	AND ((p.author = 'brand' AND (` + inSet(many, `p.brand_id`, `pbr.id`, brandOK) + `

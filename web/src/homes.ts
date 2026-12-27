@@ -111,6 +111,13 @@ export const HOUSE_BIZ_DEALS = ['rent', 'sale', 'transfer'] as const
 export const HOUSE_STORE_ROLES = ['agent', 'developer', 'property', 'own'] as const
 export const HOUSE_SORTS = ['new', 'near', 'price_asc', 'price_desc'] as const
 export const HOUSE_BEDS = [0, 1, 2, 3] as const
+// a city's homes for search engines and those who come from them (§23.9):
+// /homes/rent/ph/makati, /homes/sale/ph/makati/2br; the bedrooms a slug names (3: three and more)
+export const HOUSE_BED_SLUGS = ['studio', '1br', '2br', '3br'] as const
+export const houseBedsOfSlug = (s?: string) => (HOUSE_BED_SLUGS as readonly string[]).indexOf(s ?? '')
+export const homesCityPath = (deal: HouseDeal, c: { country: string; slug?: string }, beds = -1) =>
+  !c.slug ? (deal === 'rent' ? '/homes' : '/homes/' + deal)
+    : `/homes/${deal}/${c.country.toLowerCase()}/${c.slug}` + (beds >= 0 && beds <= 3 && deal !== 'biz' ? '/' + HOUSE_BED_SLUGS[beds] : '')
 export const HOUSE_FURNISH = ['full', 'half', 'none'] as const
 export const HOUSE_MESSENGERS = ['whatsapp', 'viber', 'wechat', 'line', 'telegram'] as const
 export const HOUSE_VIDEO_NAMES = ['tour', 'estate', 'area'] as const

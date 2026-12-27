@@ -67,7 +67,7 @@ func (a *App) hostOrigin(site *Site, host, reqOrigin string) string {
 // (§5.1, §9.2): ordering, orders, sign-in, the back offices, anything with
 // a token in its address; and whom one follows: 关注, its lists and a
 // person's lists (docs/FOLLOW_DESIGN.md GS87). deploy/nginx.conf has the same list.
-var privatePage = regexp.MustCompile(`^/(merchant|admin|kitchen|work|rider|login|signup|account|me|messages|orders|checkout|o|t|q|screen|ipad|chat|g|j|groups|ticket|go|group-orders)(/|$)|^/(mall/)?s/[^/]+/checkout|^/market/(new|[0-9]+/edit)(/|$)|^/plaza/(write|edit|following)(/|$)|^/events/(new|[A-Za-z0-9]{8}/(edit|manage))(/|$)|^/u/[^/]+/follows(/|$)|^/news/preview/|^/directory/(new|search|[A-Za-z0-9]{8}/edit)(/|$)`)
+var privatePage = regexp.MustCompile(`^/(merchant|admin|kitchen|work|rider|login|signup|account|me|messages|orders|checkout|o|t|q|screen|ipad|chat|g|j|groups|ticket|go|group-orders)(/|$)|^/(mall/)?s/[^/]+/checkout|^/market/(new|[0-9]+/edit)(/|$)|^/plaza/(write|edit|following)(/|$)|^/events/(new|[A-Za-z0-9]{8}/(edit|manage))(/|$)|^/homes/(new|wanted|[A-Za-z0-9]{8}/edit)(/|$)|^/u/[^/]+/follows(/|$)|^/news/preview/|^/directory/(new|search|[A-Za-z0-9]{8}/edit)(/|$)`)
 
 func PrivatePage(path string) bool {
 	_, rest := splitLang(path)
@@ -124,6 +124,7 @@ var robotsPrivate = []string{"/merchant", "/admin", "/kitchen", "/work", "/rider
 	"/g$", "/g/", "/j$", "/j/", "/groups$", "/groups/", "/ticket$", "/ticket/", "/go$", "/go/", "/group-orders", "/market/new", "/market/*/edit", "/plaza/write", "/plaza/edit$", "/plaza/edit/",
 	"/events/new", "/events/*/edit", "/events/*/manage",
 	"/plaza/following$", "/plaza/following/", "/u/*/follows$", "/u/*/follows/",
+	"/homes/new", "/homes/*/edit", "/homes/wanted",
 	"/news/preview/", "/directory/new", "/directory/search", "/directory/*/edit"}
 
 // ---- a store's address ----
@@ -141,12 +142,15 @@ type pageBrand struct {
 	// HireOnly: a merchant who only hires (docs/OPEN_HIRING_DESIGN.md §10):
 	// it never opens, and its small page is listed all the same
 	HireOnly bool
+	// HomesOnly: a real estate agent (docs/HOMES_DESIGN.md FY55, §23.9): it
+	// never opens either, and its page of homes is listed
+	HomesOnly bool
 }
 
 const (
 	pageBrandSel = `br.id, br.slug, br.store_no, br.is_main, br.status = 'active', b.opened_at IS NULL, m.status = 'suspended',
 	COALESCE((SELECT d.domain FROM branch_domains d WHERE d.branch_id = b.id AND d.status = 'active' AND d.domain <> ''
-		ORDER BY d.verified_at NULLS LAST, d.id LIMIT 1), ''), 'hire' = ANY (b.service_modes)`
+		ORDER BY d.verified_at NULLS LAST, d.id LIMIT 1), ''), 'hire' = ANY (b.service_modes), 'homes' = ANY (b.service_modes)`
 	pageBrandFrom = `FROM brands br JOIN branches b ON b.id = br.branch_id AND b.deleted_at IS NULL
 	JOIN merchants m ON m.id = b.merchant_id AND m.deleted_at IS NULL`
 	pageBrandCols = pageBrandSel + "\n\t" + pageBrandFrom
@@ -154,7 +158,7 @@ const (
 
 // dest is where pageBrandSel's columns are read into, then the more.
 func (p *pageBrand) dest(more ...any) []any {
-	return append([]any{&p.ID, &p.Slug, &p.StoreNo, &p.Main, &p.Active, &p.Preparing, &p.Suspended, &p.Domain, &p.HireOnly}, more...)
+	return append([]any{&p.ID, &p.Slug, &p.StoreNo, &p.Main, &p.Active, &p.Preparing, &p.Suspended, &p.Domain, &p.HireOnly, &p.HomesOnly}, more...)
 }
 
 func scanPageBrand(r interface{ Scan(...any) error }) (*pageBrand, error) {
@@ -174,8 +178,15 @@ func scanPageBrand(r interface{ Scan(...any) error }) (*pageBrand, error) {
 // indexable says search engines may list the page: not a store getting
 // ready, not a merchant the platform stopped (§5.4). A paused store is
 // listed: it is found again when it opens. A merchant who only hires is
-// listed (docs/OPEN_HIRING_DESIGN.md §10).
-func (p *pageBrand) indexable() bool { return p.Active && (!p.Preparing || p.HireOnly) && !p.Suspended }
+// listed (docs/OPEN_HIRING_DESIGN.md §10), and so is a real estate agent
+// (docs/HOMES_DESIGN.md §23.9).
+func (p *pageBrand) indexable() bool {
+	return p.Active && (!p.Preparing || p.HireOnly || p.HomesOnly) && !p.Suspended
+}
+
+// sells says the brand sells or books something: it is in the lists of
+// stores (a city's, a brand's outlets); one only hiring or listing homes is not.
+func (p *pageBrand) sells() bool { return !p.HireOnly && !p.HomesOnly }
 
 // home is the address search engines should know the brand's page by
 // (§5.2): its own domain, else its number page, else its page in the mall.
@@ -303,7 +314,7 @@ func (a *App) Sitemap(ctx context.Context, host, reqOrigin, path string) (doc st
 }
 
 // mallSitemaps are the mall's sitemaps but the news's.
-var mallSitemaps = []string{"/sitemap-mall.xml", "/sitemap-stores.xml", "/sitemap-jobs.xml", "/sitemap-market.xml", "/sitemap-plaza.xml", "/sitemap-events.xml", fxSitemapPath, "/sitemap-directory.xml"}
+var mallSitemaps = []string{"/sitemap-mall.xml", "/sitemap-stores.xml", "/sitemap-jobs.xml", "/sitemap-market.xml", "/sitemap-plaza.xml", "/sitemap-events.xml", "/sitemap-homes.xml", fxSitemapPath, "/sitemap-directory.xml"}
 
 // mallSitemap is what a sitemap of the mall lists; ok is false for another path.
 func (a *App) mallSitemap(ctx context.Context, path, origin, reqOrigin string) ([]smURL, bool, error) {
@@ -334,6 +345,9 @@ func (a *App) mallSitemap(ctx context.Context, path, origin, reqOrigin string) (
 	case "/sitemap-events.xml":
 		// 活动召集 (docs/MEETUP_DESIGN.md HZ68)
 		urls, err = a.eventURLs(ctx, origin)
+	case "/sitemap-homes.xml":
+		// 房屋 (docs/HOMES_DESIGN.md FY73)
+		urls, err = a.houseURLs(ctx, origin)
 	case fxSitemapPath:
 		// 汇率 (docs/EXCHANGE_RATE_DESIGN.md §14)
 		urls, err = a.fxSitemapURLs(ctx, origin)
