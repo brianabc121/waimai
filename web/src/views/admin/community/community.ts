@@ -54,7 +54,7 @@ export interface PeopleRow { customer_id: number; handle: string; ops?: boolean;
 export interface CommunityWord { id: number; word: string; kind: 'block' | 'watch' | 'rude' | 'heat'; rule: number; hits: number; by: string; created_at: string }
 export interface Level { posts: number; comments: number; likes: number }
 export interface CommunityRules {
-  ai_on: boolean; ai_model: string; sample_pct: number; fold_score: number; new_held: number; age_min: number
+  ai_on: boolean; ai_model: string; ai_pic_side: number; sample_pct: number; fold_score: number; new_held: number; age_min: number
   new: Level; normal: Level; limited: Level; new_days: number; new_writes: number; limited_days: number
   post_gap_minutes: number; comment_gap_secs: number; comments_per_post: number; likes_per_minute: number
   brand_posts_day: number; brand_replies_minute: number
@@ -303,6 +303,7 @@ extend({
   // settings
   'cy.s.ai': ['AI 审核', 'AI review'], 'cy.s.ai_on': ['发出前用模型看一遍文字和图片', 'A model reads words and pictures before they go out'],
   'cy.s.ai_model': ['模型', 'Model'],
+  'cy.s.ai_pic_side': ['给 AI 看的图片最长边（像素，越小越省 token）', 'Longest edge of a picture given to the model (pixels; smaller costs fewer tokens)'],
   'cy.s.ai_write': ['商家“帮我写”', 'Writing help for stores'], 'cy.s.ai_write_model': ['模型', 'Model'],
   'cy.s.ai_write_day': ['每家门店每天最多次数（0 是关闭）', 'Times a day per branch (0 is off)'], 'cy.s.sample': ['直接发出的抽检比例 %', 'Of what goes out, looked at afterwards (%)'],
   'cy.s.fold': ['举报满多少分自动折叠', 'Report points that hide it'], 'cy.s.new_held': ['新用户前几条先审后发', 'A new writer\'s first ones held'],

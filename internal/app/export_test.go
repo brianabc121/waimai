@@ -1059,3 +1059,8 @@ var (
 	HouseAgentFeeForTest = houseAgentFeeOf
 	HouseDayForTest      = houseDayOf
 )
+
+// RunCommunityReviewOf has the model read one post or comment, as its job does.
+func (a *App) RunCommunityReviewOf(ctx context.Context, kind string, id int64) error {
+	return a.runCommunityReview(ctx, communityReviewJob{Kind: kind, ID: id})
+}
