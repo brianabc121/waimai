@@ -55,8 +55,10 @@ const farNote = computed(() => {
     }
   }
   const pick = p.value.hot === 'pick', km = p.value.km, here = reading.name || t('pz.far_here')
+  // more than 100 km away it comes without its city and how far
+  const city = p.value.city || p.value.area || ''
   return {
-    pick, mix: false, title: t(pick ? 'pz.far_pick_t' : 'pz.far_t', { city: p.value.city || p.value.area || '' }),
+    pick, mix: false, title: city ? t(pick ? 'pz.far_pick_t' : 'pz.far_t', { city }) : t(pick ? 'pz.pick' : 'pz.far_t0'),
     text: km != null && km >= 1 ? t(pick ? 'pz.far_pick_s' : 'pz.far_s', { km, here }) : t(pick ? 'pz.far_pick_s0' : 'pz.far_s0', { here }),
   }
 })

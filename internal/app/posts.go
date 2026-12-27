@@ -185,15 +185,20 @@ type FeedPost struct {
 	// in a city's plaza, a post read there from past the city's circle
 	// because it is hot (docs/PLAZA_HEAT_DESIGN.md §7): Far; Hot says how it
 	// got there, "hot" by its heat or "pick" by the platform's hand ("平台
-	// 推荐"), and marks every post of the tab "热门"; FarHead: the first of
-	// those that follow the city's own posts under a line ("外地热门")
-	Far     bool   `json:"far,omitempty"`
-	Hot     string `json:"hot,omitempty"`
-	FarHead bool   `json:"far_head,omitempty"`
+	// 推荐"), and marks every post of the tab "热门"
+	Far bool   `json:"far,omitempty"`
+	Hot string `json:"hot,omitempty"`
 	// Mix: it is in "推荐" because the reader follows who wrote it, not
 	// because of where it is (docs/FOLLOW_DESIGN.md GS39); with Far it is
 	// from past the city's circle, and the page says why it is there (GS45)
 	Mix bool `json:"mix,omitempty"`
+	// in "推荐" (reco_feed.go), of a post from outside the reader's city: Ring
+	// says how far (near: past the city's circle; country; world: another
+	// country), so that the card says where it is from (RC3); Why: travel
+	// when it is there by what it is (of use past its city, RC4) and not by
+	// its heat or because the reader follows its writer
+	Ring string `json:"ring,omitempty"`
+	Why  string `json:"why,omitempty"`
 	// Src: where a post of an account of the platform is from, shown under
 	// its words (docs/OPS_API_DESIGN.md YY36, YY46)
 	Src *OpsSrc `json:"src,omitempty"`

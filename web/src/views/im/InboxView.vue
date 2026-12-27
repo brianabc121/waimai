@@ -16,6 +16,7 @@ import CustomerFrame from '../me/CustomerFrame.vue'
 import CustomerTabs from '../me/CustomerTabs.vue'
 import CardMessage from '../chat/CardMessage.vue'
 import OfficialBadge from './OfficialBadge.vue'
+import OpsBadge from '../ops/OpsBadge.vue'
 import MerchantBadge from './MerchantBadge.vue'
 import InstallBar from './InstallBar.vue'
 import GroupAva from '../groups/GroupAva.vue'
@@ -188,8 +189,8 @@ const snip = (h: ConvHit) => snippet(h.text ?? '', needle.value)
 const keyOf = (r: InboxRow) => `${r.kind}-${convId(r)}`
 const num = (n: number) => n > 99 ? '99+' : String(n)
 // the test ids the list had before, kept for each kind
-const TID: Record<InboxRow['kind'], string> = { store: 'chat-row', support: 'chat-row-support', rider: 'rider-chat-row', group: 'group-row', deal: 'listing-chat-row', job: 'job-chat-row', hiring: 'hiring-chat-row', dm: 'dm-row', yp: 'yp-chat-row', notices: 'notices-row' }
-const UNREAD_TID: Record<InboxRow['kind'], string> = { store: 'chat-row-unread', support: 'chat-row-unread', rider: 'rider-chat-row-unread', group: 'group-row-unread', deal: 'listing-chat-unread', job: 'job-chat-unread', hiring: 'hiring-chat-unread', dm: 'dm-row-unread', yp: 'yp-chat-unread', notices: 'notices-unread' }
+const TID: Record<InboxRow['kind'], string> = { store: 'chat-row', support: 'chat-row-support', rider: 'rider-chat-row', group: 'group-row', deal: 'listing-chat-row', job: 'job-chat-row', hiring: 'hiring-chat-row', dm: 'dm-row', yp: 'yp-chat-row', ops: 'ops-chat-row', notices: 'notices-row' }
+const UNREAD_TID: Record<InboxRow['kind'], string> = { store: 'chat-row-unread', support: 'chat-row-unread', rider: 'rider-chat-row-unread', group: 'group-row-unread', deal: 'listing-chat-unread', job: 'job-chat-unread', hiring: 'hiring-chat-unread', dm: 'dm-row-unread', yp: 'yp-chat-unread', ops: 'ops-chat-unread', notices: 'notices-unread' }
 function initial(s: string) { return [...(s || '·')][0] }
 
 // ---- opening, the swipe, the long press ----
@@ -394,12 +395,13 @@ function back() { void router.replace('/messages') }
             <template v-else-if="r.kind === 'deal'"><img v-small="60" v-if="(r.deal?.house ?? r.deal?.listing)?.cover" :src="(r.deal!.house ?? r.deal!.listing).cover!.url" alt="" /><template v-else>{{ initial(rowName(r)) }}</template></template>
             <template v-else-if="r.kind === 'dm'"><img v-if="r.dm && avatarOf(r.dm.other)" :src="avatarOf(r.dm.other)" alt="" /><template v-else>{{ initial(rowName(r)) }}</template></template>
             <template v-else-if="r.kind === 'yp'"><img v-if="r.yp && avatarOf(r.yp.other)" :src="avatarOf(r.yp.other)" alt="" /><template v-else>{{ initial(rowName(r)) }}</template></template>
+            <template v-else-if="r.kind === 'ops'"><img v-if="r.ops && avatarOf(r.ops.other)" :src="avatarOf(r.ops.other)" alt="" /><template v-else>{{ initial(rowName(r)) }}</template></template>
             <svg v-else-if="r.kind === 'notices'" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z" /><path d="M10 20a2 2 0 0 0 4 0" /></svg>
             <template v-else>{{ initial(rowName(r)) }}</template>
             <i v-if="r.presence?.online" class="ix-on" data-testid="inbox-online" aria-hidden="true"></i>
           </span>
           <span class="mid">
-            <span class="nm"><b>{{ rowName(r) }}</b><OfficialBadge v-if="r.official" /><MerchantBadge v-else-if="merchantRow(r)" /></span>
+            <span class="nm"><b>{{ rowName(r) }}</b><OfficialBadge v-if="r.official" /><MerchantBadge v-else-if="merchantRow(r)" /><OpsBadge v-else-if="r.ops" :tag="r.ops.other.ops" /></span>
             <span v-if="typingIn(convKey(r))" class="last ix-typing" data-testid="inbox-typing">{{ typingText(typingIn(convKey(r))) }}</span>
             <span v-else-if="draftOf(convKey(r))" class="last" data-testid="inbox-draft"><em class="at">{{ t('ix.draft') }}</em> {{ draftOf(convKey(r)) }}</span>
             <span v-else class="last"><span v-if="rowMine(r)" class="tick" :class="rowMine(r)" :aria-label="rowMine(r)">

@@ -3,7 +3,7 @@
 // （不需要考虑地区限制）"): Bob writes in another city, 150 km away. Ann reads
 // Makati's 推荐 and does not see it; she searches his name, finds him under
 // 用户 and follows him there. Now his newest post is among Makati's own,
-// marked "关注" and "来自 Quezon City"; "最新" has none of it; over the list a
+// marked "关注" (150 km away, so without where it is); "附近" has none of it; over the list a
 // row says the people she follows have something new. Opened, the post says
 // "你关注了 阿波，所以在这里看到" and lists his other post under "TA 的其他动态".
 // The page 关注 suggests whom to follow, who follows her first, each with
@@ -95,26 +95,36 @@ expect(here && here.slug, `Makati has an address in the plaza: ${JSON.stringify(
 const herePath = `/plaza/ph/${here.slug}`
 step(`customers may write in Makati (#${makati.id}) and in a second city 150 km north (#${qc})`)
 
-// ---- who writes: Bob twice in the other city, Dan twice in Makati ----
+// ---- who writes: Bob twice in the other city; Dan, Wei and Fang three times each in Makati ----
+// (nine of the city's own by three people: a batch of ten is then the city's
+// own and one of Bob's, whatever else the city has. On a new database the
+// city had four posts and the batch was those and both of Bob's.)
 let wrote = 0
-const write = (who, body, plaza) => api(who.p, 'POST', '/customer/posts', { body: `${body} e2e${stamp}-${++wrote}`, photos: [], topic: 'show', order_no: '', items: [], plaza_id: plaza, anyway: true })
+const write = (who, body, plaza) => api(who.p, 'POST', '/customer/posts', { body: `${body} e2e${stamp}第${++wrote}条`, photos: [], topic: 'show', order_no: '', items: [], plaza_id: plaza, anyway: true })
 const bob = await customer(phoneSize, `阿波${stamp}`)
 const dan = await customer(phoneSize, `阿丹${stamp}`)
+const wei = await customer(phoneSize, `阿伟${stamp}`)
+const fang = await customer(phoneSize, `阿芳${stamp}`)
 const bobOld = await write(bob, '阿波在奎松写的第一条', qc)
-await write(dan, '阿丹在马卡蒂写的第一条', makati.id)
-await write(dan, '阿丹在马卡蒂写的第二条', makati.id)
+for (const nth of ['一', '二', '三']) {
+  for (const [who, name] of [[dan, '阿丹'], [wei, '阿伟'], [fang, '阿芳']]) {
+    const own = await write(who, `${name}在马卡蒂写的第${nth}条`, makati.id)
+    expect(own.status === 'published', `${name}'s post is out: ${own.status}`)
+  }
+}
 const bobNew = await write(bob, '阿波在奎松写的第二条', qc)
 expect(bobOld.status === 'published' && bobNew.status === 'published', `Bob's posts are out: ${bobOld.status}, ${bobNew.status}`)
-step('Bob writes two posts in the other city, Dan two in Makati')
+step('Bob writes two posts in the other city; Dan, Wei and Fang three each in Makati')
 
 // ---- Ann reads Makati: nothing of Bob's ----
 const ann = await customer(phoneSize, `安安${stamp}`)
 const card = (id) => `${tid('plaza-card')}[data-id="${id}"]`
-// The city's own list. Once a city's posts are read through, what is past its
+// The city's own list. Once "附近" is read through, what is past the city's
 // circle follows under a line of its own ("更远的", PLAZA_RADIUS_DESIGN): in a
 // city with few posts that is on the first screen, Bob's among it, and it is
-// there for anyone, followed or not. What a follow brings is in the list above.
-const farLists = `${tid('plaza-far-cards')}, ${tid('plaza-far-hot-cards')}`
+// there for anyone, followed or not. In "推荐" what follows the city's own
+// comes after the card "本城的看完了". What a follow brings is in the list above.
+const farLists = `${tid('plaza-far-cards')}, ${tid('plaza-beyond-cards')}`
 const inOwn = (p, sel) => p.locator(sel).evaluateAll((els, far) => els.filter(e => !e.closest(far)).length, farLists)
 async function makatiFeed(p) {
   await p.goto(BASE + herePath)
@@ -138,21 +148,25 @@ await ann.p.waitForFunction(([sel]) => /已关注/.test(document.querySelector(s
 step(`a search for "${bob.name}" finds Bob under 用户; Ann follows him there`)
 
 // ---- now his newest is in Makati's 推荐, marked ----
+// The order is asked of the server (the cards are put in columns), ten at a
+// time, and before the page is read again: what a reader saw twice is not
+// recommended for a while, and the page is about to show these a second time.
+const firstTen = (await api(ann.p, 'GET', `/plaza/${makati.id}/feed?tab=rec`)).posts.map(x => x.id)
 await makatiFeed(ann.p)
 const mixed = ann.p.locator(card(bobNew.id))
 await mixed.waitFor()
 expect(await mixed.locator(tid('card-followed')).innerText() === '关注', 'Bob\'s post is marked "关注"')
-expect(await mixed.getAttribute('data-far') === '1' && /Quezon City/.test(await mixed.locator(tid('card-where')).innerText()), `it says where it is from: ${await mixed.locator(tid('card-where')).innerText()}`)
-expect(await inOwn(ann.p, card(bobOld.id)) === 0, 'of one account one a page: his older post is not mixed in')
-const ids = await ann.p.locator(tid('plaza-card')).evaluateAll(els => els.map(e => Number(e.getAttribute('data-id'))))
-expect(ids[0] !== bobNew.id, 'the first of the list is the city\'s own')
+expect(await mixed.getAttribute('data-far') === '1' && await mixed.locator(tid('card-where')).count() === 0, 'it is from past the city, and more than 100 km away does not say where it is')
+expect(firstTen.length === 10 && firstTen.includes(bobNew.id) && !firstTen.includes(bobOld.id), `of one account one in ten: his newest is among the first ten and his older post is not: ${firstTen}`)
+expect([2, 5].includes(firstTen.indexOf(bobNew.id)), `a followed account's post from afar is the third or the sixth: ${firstTen.indexOf(bobNew.id) + 1}`)
 await ann.p.waitForSelector(tid('plaza-follow-fresh'))
 expect(/关注的人有新动态/.test(await ann.p.locator(tid('plaza-follow-fresh')).innerText()), 'the row over the list says the followed have something new')
 await shot(ann.p, 'fm-02-rec')
 await ann.p.click('[data-tab=new]')
 await ann.p.waitForFunction(([a, b, far]) => ![...document.querySelectorAll(a)].some(e => !e.closest(far)) && !!document.querySelector(b), [card(bobNew.id), tid('plaza-card'), farLists])
-expect(await ann.p.locator(tid('plaza-follow-fresh')).count() === 0, '"最新" has no row of faces')
-step('Bob\'s newest is in Makati\'s 推荐 for Ann, marked "关注 · 来自 Quezon City", never first; "最新" has none of it')
+expect(await ann.p.locator('[data-tab=new]').innerText() === '附近', 'the second tab is "附近"')
+expect(await ann.p.locator(tid('plaza-follow-fresh')).count() === 0, '"附近" has no row of faces')
+step('Bob\'s newest is in Makati\'s 推荐 for Ann, marked "关注" and without a place (150 km away), the third or the sixth; "附近" has none of it')
 
 // ---- opened: why it is here, and his other post ----
 await ann.p.click('[data-tab=rec]')

@@ -403,3 +403,122 @@ func TestOpsDocAndTakedownAPI(t *testing.T) {
 	anon.want(200, "", "POST", "/ops-takedowns", map[string]any{"kind": "account", "handle": "nobody", "reason": "mine",
 		"body": "用了我的名字", "email": "me@example.com", "website": "http://spam.example"})
 }
+
+// The third batch's private chats over the wire (docs/OPS_API_DESIGN.md
+// YY57): a key with "chat" lists and writes, the person's routes and the
+// back office's are there; the rules are in internal/app/ops_chat_test.go.
+func TestOpsChatAPI(t *testing.T) {
+	admin := opsAdminClient(t)
+	me := newClient(t)
+	out := admin.want(201, "", "POST", "/admin/ops/keys", map[string]any{"name": uniq("私聊"), "perms": []string{"chat"},
+		"allowed_ips": []string{me.ip}, "password": "password1"})
+	kid := int64(out["key"].(map[string]any)["id"].(float64))
+	t.Cleanup(func() {
+		_, _ = a.DB.Exec(context.Background(), `UPDATE ops_keys SET revoked_at = coalesce(revoked_at, now()) WHERE id=$1`, kid)
+	})
+	oc := &opsCall{t: t, ip: me.ip, token: out["token"].(string)}
+	_, got := oc.want(200, "", "GET", "/chats?unread=1", nil)
+	if _, ok := got["chats"].([]any); !ok {
+		t.Fatalf("the key's chats: %v", got)
+	}
+	oc.want(422, "VALIDATION", "POST", "/chats", map[string]any{"as": 1, "body": "你好"}, "Idempotency-Key", uniq("i"))
+	oc.want(404, "ACCOUNT_NOT_FOUND", "POST", "/chats", map[string]any{"as": -1, "handle": "someone", "body": "你好"}, "Idempotency-Key", uniq("i"))
+	oc.want(404, "CHAT_NOT_FOUND", "GET", "/chats/999999999999/messages", nil)
+	oc.want(404, "CHAT_NOT_FOUND", "POST", "/chats/999999999999/messages", map[string]any{"body": "你好"}, "Idempotency-Key", uniq("i"))
+	oc.want(404, "CHAT_NOT_FOUND", "POST", "/chats/999999999999/handoff", nil, "Idempotency-Key", uniq("i"))
+	oc.want(403, "KEY_NOT_ALLOWED", "GET", "/feed?plaza_id=1", nil)
+
+	admin.want(200, "", "GET", "/admin/ops/chats?human=yes", nil)
+	admin.want(404, "CHAT_NOT_FOUND", "GET", "/admin/ops/chats/999999999999", nil)
+	if r := admin.want(200, "", "GET", "/admin/ops/rules", nil)["rules"].(map[string]any); r["chat_first"] != float64(2) || r["chat_day"] != float64(50) {
+		t.Fatalf("the chat's numbers: %v", r)
+	}
+
+	cu := verifiedCustomer(t)
+	cu.want(200, "", "POST", "/customer/community/join", map[string]any{"age_ok": true, "rules_ok": true})
+	cu.want(404, "PERSON_NOT_FOUND", "POST", "/customer/ops-chats", map[string]any{"handle": "nobody-here"})
+	cu.want(404, "DEAL_NOT_FOUND", "GET", "/customer/ops-chats/999999999999", nil)
+	cu.want(404, "DEAL_NOT_FOUND", "POST", "/customer/ops-chats/999999999999/messages", map[string]any{"body": "你好"})
+	newClient(t).want(403, "PHONE_NOT_VERIFIED", "GET", "/customer/ops-chats/1", nil)
+}
+
+// Chats with stores over the wire (YY51): the routes are there and the key
+// with "chat" reaches them; the rules are in internal/app/ops_store_chat_test.go.
+func TestOpsStoreChatAPI(t *testing.T) {
+	admin := opsAdminClient(t)
+	me := newClient(t)
+	out := admin.want(201, "", "POST", "/admin/ops/keys", map[string]any{"name": uniq("找店"), "perms": []string{"chat"},
+		"allowed_ips": []string{me.ip}, "password": "password1"})
+	kid := int64(out["key"].(map[string]any)["id"].(float64))
+	t.Cleanup(func() {
+		_, _ = a.DB.Exec(context.Background(), `UPDATE ops_keys SET revoked_at = coalesce(revoked_at, now()) WHERE id=$1`, kid)
+	})
+	oc := &opsCall{t: t, ip: me.ip, token: out["token"].(string)}
+	_, got := oc.want(200, "", "GET", "/store-chats", nil)
+	if _, ok := got["chats"].([]any); !ok {
+		t.Fatalf("the key's chats with stores: %v", got)
+	}
+	oc.want(422, "VALIDATION", "POST", "/store-chats", map[string]any{"as": 1, "body": "你好"}, "Idempotency-Key", uniq("i"))
+	oc.want(404, "ACCOUNT_NOT_FOUND", "POST", "/store-chats", map[string]any{"as": -1, "store": "x", "body": "你好"}, "Idempotency-Key", uniq("i"))
+	oc.want(404, "CHAT_NOT_FOUND", "GET", "/store-chats/999999999999/messages", nil)
+	oc.want(404, "CHAT_NOT_FOUND", "POST", "/store-chats/999999999999/messages", map[string]any{"body": "你好"}, "Idempotency-Key", uniq("i"))
+}
+
+// 平台客服由程序接着回 (YY49, YY50): a key with "support" reads and answers
+// as the platform; the customer's page shows the answer as the platform's,
+// the AI one marked; an administrator answering takes the conversation.
+func TestOpsSupportAPI(t *testing.T) {
+	opsFastWrites(t)
+	admin := opsAdminClient(t)
+	me := newClient(t)
+	out := admin.want(201, "", "POST", "/admin/ops/keys", map[string]any{"name": uniq("客服"), "perms": []string{"support"},
+		"allowed_ips": []string{me.ip}, "password": "password1"})
+	kid := int64(out["key"].(map[string]any)["id"].(float64))
+	t.Cleanup(func() {
+		_, _ = a.DB.Exec(context.Background(), `UPDATE ops_keys SET revoked_at = coalesce(revoked_at, now()) WHERE id=$1`, kid)
+	})
+	oc := &opsCall{t: t, ip: me.ip, token: out["token"].(string)}
+	cust := verifiedCustomer(t)
+	cid := int64(cust.want(200, "", "GET", "/customer/me", nil)["id"].(float64))
+	cIM := fmt.Sprintf("c_%d", cid)
+	if why := say(t, cIM, "p_1", uniq("退款"), 0); why != "" {
+		t.Fatalf("the customer writes: %q", why)
+	}
+	var tid int64
+	if err := a.DB.QueryRow(context.Background(), `SELECT id FROM support_threads WHERE party=$1`, cIM).Scan(&tid); err != nil {
+		t.Fatal(err)
+	}
+	path := fmt.Sprintf("/support/threads/%d", tid)
+	_, got := oc.want(200, "", "GET", "/support/threads?unread=1", nil)
+	found := false
+	for _, x := range got["threads"].([]any) {
+		found = found || int64(x.(map[string]any)["id"].(float64)) == tid
+	}
+	if !found {
+		t.Fatalf("the key's list: %v", got)
+	}
+	oc.want(422, "VALIDATION", "GET", "/support/threads?status=x", nil)
+	if _, v := oc.want(200, "", "GET", path+"/messages", nil); v["can_write"] != true || len(v["messages"].([]any)) != 1 {
+		t.Fatalf("the key reads it: %v", v)
+	}
+	oc.want(201, "", "POST", path+"/messages", map[string]any{"body": uniq("三个工作日到账"), "ai": true}, "Idempotency-Key", uniq("i"))
+	s := cust.want(200, "", "GET", "/customer/support", nil)
+	if s["unread"].(float64) != 1 {
+		t.Fatalf("the customer has the answer: %v", s)
+	}
+	oc.want(404, "THREAD_NOT_FOUND", "POST", "/support/threads/999999999999/messages", map[string]any{"body": "你好"}, "Idempotency-Key", uniq("i"))
+
+	// an administrator answers: the key only reads it; handed back, it writes
+	adminID := int64(admin.want(200, "", "GET", "/auth/me", nil)["id"].(float64))
+	if why := say(t, "p_1", cIM, uniq("我是客服"), adminID); why != "" {
+		t.Fatalf("the administrator answers: %q", why)
+	}
+	if _, v := oc.want(200, "", "GET", path+"/messages", nil); v["can_write"] != false {
+		t.Fatalf("the people's now: %v", v)
+	}
+	oc.want(409, "SUPPORT_HUMAN", "POST", path+"/messages", map[string]any{"body": uniq("你好")}, "Idempotency-Key", uniq("i"))
+	admin.want(200, "", "POST", fmt.Sprintf("/admin/ops/support/%d/handback", tid), nil)
+	oc.want(201, "", "POST", path+"/messages", map[string]any{"body": uniq("你好")}, "Idempotency-Key", uniq("i"))
+	oc.want(200, "", "POST", path+"/handoff", nil, "Idempotency-Key", uniq("i"))
+	oc.want(409, "SUPPORT_HUMAN", "POST", path+"/messages", map[string]any{"body": uniq("你好")}, "Idempotency-Key", uniq("i"))
+}

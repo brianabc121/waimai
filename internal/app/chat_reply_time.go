@@ -95,6 +95,8 @@ func (a *App) replyInNow(ctx context.Context, b *Branch) (string, error) {
 			AND r.sender='store' AND r.staff_user_id IS NOT NULL AND NOT r.bot)
 		FROM (SELECT m.id, m.thread_id, m.sent_at, m.sender, lag(m.sender) OVER (PARTITION BY m.thread_id ORDER BY m.id) AS prev
 			FROM chat_messages m JOIN chat_threads t ON t.id=m.thread_id
+				-- the platform's accounts never count in it (docs/OPS_API_DESIGN.md YY51)
+				JOIN customers rc ON rc.id = t.customer_id AND rc.ops_at IS NULL
 			WHERE t.branch_id=$1 AND m.sent_at > now() - make_interval(days => $2)) x
 		WHERE x.sender='customer' AND x.prev IS DISTINCT FROM 'customer'
 		ORDER BY x.id DESC LIMIT $3`, b.ID, replyTimeDays, replyTimeRows)

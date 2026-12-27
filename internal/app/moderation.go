@@ -80,6 +80,8 @@ type modTarget struct {
 	DM bool
 	// Yp: a message of a 黄页 entry's conversation (yp_ask.go; PostID is the conversation)
 	Yp bool
+	// Ops: a message of an account of the platform's private chat (ops_chat.go; PostID is the chat)
+	Ops bool
 	// Own: a group customers made, or a message in one (owngroups_guard.go);
 	// a group's CustomerID is then its owner
 	Own   bool
@@ -2008,6 +2010,8 @@ func (a *App) noticeRestored(ctx context.Context, tx pgx.Tx, t *modTarget) error
 		link = fmt.Sprintf("/me/deals/%d", t.PostID)
 	case t.Kind == "deal" && t.Yp:
 		link = fmt.Sprintf("/me/yp-chats/%d", t.PostID)
+	case t.Kind == "deal" && t.Ops:
+		link = fmt.Sprintf("/me/ops-chats/%d", t.PostID)
 	case t.Kind == "deal":
 		// a message of a conversation: PostID is its conversation
 		var app int64

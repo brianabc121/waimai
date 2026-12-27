@@ -839,6 +839,20 @@
   "my": "အဖွဲ့ဝင်တစ်ဦးက သီးသန့်မက်ဆေ့ချ် ပို့ထားသည်",
   "km": "សមាជិកក្រុមម្នាក់បានផ្ញើសារឯកជនមកអ្នក"
  },
+ "sys.push.ops.wrote": {
+  "zh": "河马平台的运营号给你发了消息",
+  "en": "An account run by the Hippo platform sent you a message",
+  "zh-Hant": "河馬平台的營運帳號給你發了訊息",
+  "th": "บัญชีที่แพลตฟอร์ม Hippo ดูแลส่งข้อความถึงคุณ",
+  "vi": "Một tài khoản do nền tảng Hippo vận hành đã nhắn cho bạn",
+  "fr": "Un compte géré par la plateforme Hippo vous a écrit",
+  "ar": "أرسل لك حساب تديره منصة Hippo رسالة",
+  "es": "Una cuenta gestionada por la plataforma Hippo te envió un mensaje",
+  "ru": "Аккаунт платформы Hippo написал вам",
+  "ja": "河馬プラットフォームの運営アカウントからメッセージが届きました",
+  "my": "Hippo ပလက်ဖောင်းက လည်ပတ်သော အကောင့်တစ်ခုက မက်ဆေ့ချ် ပို့ထားသည်",
+  "km": "គណនីដែលវេទិកា Hippo ដំណើរការបានផ្ញើសារមកអ្នក"
+ },
  "sys.push.yp.asked": {
   "zh": "有人在黄页上咨询你",
   "en": "Someone asked you about your listing",

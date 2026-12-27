@@ -5,6 +5,9 @@ import { extend } from '../../i18n'
 import '../profile/pfStrings'
 
 extend({
+  // an account of the platform writing to the store (docs/OPS_API_DESIGN.md YY51)
+  'ccd.ops': ['平台运营号', 'Platform account'],
+  'ccd.ops_line': ['这是河马平台的运营账号，不是普通顾客。它的消息不算进回复时间，消息助手也不接待。', 'This is an account run by the Hippo platform, not a regular customer. Its messages do not count in your reply time and the message assistant does not answer them.'],
   'ccd.label': ['顾客资料', 'Customer'],
   'ccd.tail': ['尾号 {n}', 'ends {n}'],
   'ccd.nick': ['社区昵称 {name}', 'Community name {name}'],
