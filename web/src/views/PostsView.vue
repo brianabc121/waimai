@@ -138,6 +138,8 @@ const canAppeal = (a?: PostAction) => !!a && !a.appeal && !!a.appeal_until && ne
 
 // ---- how far a post is read, and what each city saw of it ----
 const cityOpen = ref(0)
+// "按来源看": the post whose table is open
+const srcOpen = ref(0)
 function reachOf(p: FeedPost) {
   const r = p.reach!
   const far = r.cities.filter(c => c.now)
@@ -267,7 +269,17 @@ const cur = computed(() => currentRole()?.currency || 'PHP')
               <span>{{ t('ps.stats', { views: p.stats.views, opens: p.stats.opens, enters: p.stats.enters }) }}</span>
               <span v-if="p.stats.follow_views" data-testid="post-follow-views" :data-n="p.stats.follow_views">{{ t('fo.sm.p_views', { n: p.stats.follow_views }) }}</span>
               <b v-if="p.stats.orders" class="got">{{ t('ps.stats_orders', { n: p.stats.orders, amount: money(p.stats.amount, cur) }) }}</b>
+              <button v-if="p.stats.by_src?.length" type="button" class="link" data-testid="post-sources-open" @click="srcOpen = srcOpen === p.id ? 0 : p.id">{{ t('ps.sr_open') }} {{ srcOpen === p.id ? '▴' : '▾' }}</button>
             </div>
+            <table v-if="p.stats?.by_src?.length && srcOpen === p.id" class="cities" data-testid="post-sources">
+              <thead><tr><th>{{ t('ps.sr_src') }}</th><th>{{ t('ps.rc_views') }}</th><th>{{ t('ps.rc_opens') }}</th><th>{{ t('ps.rc_enters') }}</th><th>{{ t('ps.sr_orders') }}</th></tr></thead>
+              <tbody>
+                <tr v-for="x in p.stats.by_src" :key="x.src" :data-src="x.src" :data-views="x.views" :data-opens="x.opens" :data-enters="x.enters" :data-orders="x.orders">
+                  <td>{{ t('ps.sr.' + x.src) }}</td><td>{{ x.views }}</td><td>{{ x.opens }}</td><td>{{ x.enters }}</td><td>{{ x.orders }}</td>
+                </tr>
+              </tbody>
+              <tfoot><tr><td colspan="5" class="muted">{{ t('ps.sr_hint') }}</td></tr></tfoot>
+            </table>
             <div v-if="p.reach && p.status === 'published'" class="reach" data-testid="post-reach" :data-tier="p.reach.tier" :data-cities="p.reach.city_n" :data-stay="p.reach.stay || undefined">
               <span :class="{ far: p.reach.city_n > 0 || p.reach.all }">{{ reachOf(p).where }}</span>
               <span v-if="reachOf(p).note" class="rn" :class="{ stay: !!p.reach.stay }">{{ reachOf(p).note }}</span>
@@ -397,11 +409,11 @@ const cur = computed(() => currentRole()?.currency || 'PHP')
 .reach .far { color: #b3401f; font-weight: 600; }
 .reach .rn { color: var(--muted); }
 .reach .rn.stay { color: #b7791f; }
-.reach .link { color: var(--brand); }
+.reach .link, .nums .link { color: var(--brand); }
 .way { color: #7a5b1d; } .way.stay { color: var(--bad); }
 .cities { border-collapse: collapse; font-size: 13px; width: 100%; max-width: 520px; background: #fbf6ee; border-radius: 8px; overflow: hidden; }
 .cities th, .cities td { padding: 5px 10px; text-align: start; border-bottom: 1px solid var(--line); font-weight: 400; }
-.cities th { color: #6f5a4b; font-size: 12px; }
+.cities th { color: #6f5a4b; font-size: 12px; white-space: nowrap; }
 .cities th:not(:first-child), .cities td:not(:first-child) { text-align: end; font-variant-numeric: tabular-nums; width: 64px; }
 .cities tr.past td { color: var(--muted); }
 .cities tfoot td { border-bottom: 0; font-size: 12px; text-align: start !important; width: auto !important; }

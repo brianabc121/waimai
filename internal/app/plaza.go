@@ -774,6 +774,15 @@ func (a *App) PlazaFeed(ctx context.Context, v PostViewer, plazaID int64, q Plaz
 		}
 		r.placeOff(far || r.far)
 		hr.mark(r, hot)
+		// where the reader has it: the list "附近" or "热门" (under a topic
+		// too); what a search found is neither's
+		switch {
+		case q.Q != "":
+		case hot:
+			r.Via = "hot"
+		default:
+			r.Via = "near"
+		}
 	}
 	out.Posts = postsOf(ps)
 	return out, nil

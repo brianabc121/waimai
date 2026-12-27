@@ -192,6 +192,13 @@ func rowsOf(t *testing.T, q string, args []any, f func(scan func(...any) error) 
 // The second writer's post was met by 1 reader in its city, who did nothing
 // more: 1 post, 1 person, no word of likes. The third writer's post was met
 // by nobody yesterday (one reader today): nothing is said.
+//
+// The store is told of its own posts the same way (§25.5), in the
+// platform's notes to it. Its post was met yesterday by readers 1 and 2 in
+// its city and reader 7 in the other: 1 post, 3 people, 2 cities (an account
+// of the platform looked too: not counted). Readers 1 and 2 liked it and
+// reader 1 commented; the store answered him, which is not a comment it
+// received: 2 likes, 1 comment.
 func TestPostDigest(t *testing.T) {
 	need(t)
 	ctx := context.Background()
@@ -226,7 +233,18 @@ func TestPostDigest(t *testing.T) {
 	did(t, "comment", a, []int64{writer})
 	_, err := testApp.DB.Exec(ctx, `UPDATE post_comments SET status = 'removed' WHERE post_id=$1 AND customer_id=$2`, a, r[2])
 	noErr(t, err)
-	yesterday(t, a, b, one)
+	shop := storePost(t, s, "店里昨天的动态 "+uniq("d"))
+	for _, who := range r[:2] {
+		met(t, who, "", home, shop)
+	}
+	met(t, r[6], "", near, shop)
+	met(t, opsReader(t), "", home, shop)
+	did(t, "like", shop, r[:2])
+	did(t, "comment", shop, r[:1])
+	_, err = testApp.DB.Exec(ctx, `INSERT INTO post_comments (post_id, author, brand_id, body, status, chars)
+		SELECT id, 'brand', brand_id, '谢谢喜欢，欢迎再来', 'published', 9 FROM posts WHERE id = $1`, shop)
+	noErr(t, err)
+	yesterday(t, a, b, one, shop)
 	// today's: a like, and the one reader of the third writer
 	did(t, "like", a, r[3:4])
 	met(t, r[1], "", home, none)
@@ -265,9 +283,13 @@ func TestPostDigest(t *testing.T) {
 	if keys, _, _ = digests(t, writer); len(keys) != 1 {
 		t.Fatalf("the first writer was told %d times", len(keys))
 	}
-	var told int
-	noErr(t, testApp.DB.QueryRow(ctx, `SELECT told FROM post_digest_days WHERE day = current_date - 1`).Scan(&told))
-	if told < 2 {
-		t.Fatalf("the day says %d were told", told)
+	var told, stores int
+	noErr(t, testApp.DB.QueryRow(ctx, `SELECT told, stores FROM post_digest_days WHERE day = current_date - 1`).Scan(&told, &stores))
+	if told < 2 || stores < 1 {
+		t.Fatalf("the day says %d writers and %d stores were told", told, stores)
+	}
+	// the store's line, once
+	if notes := storeNotes(t, s); !slices.Equal(notes, []string{"昨天店铺的 1 条动态被 2 个城市的 3 人看到，收到 2 个赞、1 条评论。在“店铺动态”里能看到每条动态是从哪里被看到的。"}) {
+		t.Fatalf("the store was told: %v", notes)
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -60,6 +61,32 @@ func seenScope(z *plazaInfo, postPlaza int64, postCountry string, at *LatLng, ne
 // "推荐" showing a post because the reader follows its writer (GS39).
 var postEventSources = []string{"", "store", "plaza", "person", "detail", "group", "follow", "mix"}
 
+// postEventVias: where in the plaza it was seen, as the list said of the card
+// (FeedPost.Via): in "推荐" by how it came there, in "附近", in "热门", under a
+// post as "更多推荐". For the platform's board (reco_board.go) and for what
+// a store reads source by source.
+var postEventVias = []string{"", "rec:city", "rec:follow", "rec:hot", "rec:country", "rec:world", "rec:trial", "near", "hot", "more"}
+
+// postSrcOf is the source a store is told a mark came from: "推荐", "附近",
+// the followed's (the page "关注", or mixed into "推荐"), "热门", the store's
+// own page, or anything else (a person's page, a link, a group, "更多推荐", a
+// search of the plaza).
+func postSrcOf(src, via string) string {
+	switch {
+	case src == "store":
+		return "store"
+	case src == "follow", src == "mix", via == "rec:follow":
+		return "follow"
+	case via == "near":
+		return "near"
+	case via == "hot", via == "rec:hot":
+		return "hot"
+	case strings.HasPrefix(via, "rec:"):
+		return "rec"
+	}
+	return "other"
+}
+
 var deviceRe = regexp.MustCompile(`^[A-Za-z0-9_-]{8,64}$`)
 
 // PostEvent is one thing a person did with a post: saw it on the screen for
@@ -69,6 +96,8 @@ type PostEvent struct {
 	ID  int64  `json:"id"`
 	K   string `json:"k"`
 	Src string `json:"src"`
+	// Via: where in the plaza (postEventVias); "" anywhere else
+	Via string `json:"via"`
 }
 
 // PostEventsIn is a batch of them, from a customer or, signed out, a device.
@@ -109,6 +138,10 @@ func (a *App) RecordPostEvents(ctx context.Context, customerID int64, in PostEve
 			continue
 		}
 		seen[key{e.ID, e.K}] = true
+		// a place of the plaza is said of what was seen in the plaza
+		if (e.Src != "plaza" && e.Src != "mix") || !slices.Contains(postEventVias, e.Via) {
+			e.Via = ""
+		}
 		evs = append(evs, e)
 		if !slices.Contains(ids, e.ID) {
 			ids = append(ids, e.ID)
@@ -179,8 +212,8 @@ func (a *App) RecordPostEvents(ctx context.Context, customerID int64, in PostEve
 			// mix: in the plaza's "推荐" because the reader follows who wrote it
 			// (GS39): the plaza's own, and counted for the platform besides (GS84)
 			plaza := e.Src == "plaza" || e.Src == "person" || e.Src == "mix"
-			tag, err := tx.Exec(ctx, `INSERT INTO post_seen (post_id, kind, who, day, scope) VALUES ($1, $2, $3, current_date, $4) ON CONFLICT DO NOTHING`,
-				e.ID, e.K, who, seenScope(reader, p.plaza, p.country, p.at, nearKm))
+			tag, err := tx.Exec(ctx, `INSERT INTO post_seen (post_id, kind, who, day, scope, via, city) VALUES ($1, $2, $3, current_date, $4, $5, $6) ON CONFLICT DO NOTHING`,
+				e.ID, e.K, who, seenScope(reader, p.plaza, p.country, p.at, nearKm), e.Via, city)
 			if err != nil {
 				return err
 			}
@@ -215,6 +248,13 @@ func (a *App) RecordPostEvents(ctx context.Context, customerID int64, in PostEve
 					e.ID, one("view", false), one("open", false), one("enter", false), one("view", true), one("open", true), one("enter", true), fo); err != nil {
 					return err
 				}
+				// and source by source, for the store (PLAZA_RECO_DESIGN §11)
+				if _, err := tx.Exec(ctx, `INSERT INTO post_src_daily (post_id, day, src, views, opens, enters) VALUES ($1, current_date, $2, $3, $4, $5)
+					ON CONFLICT (post_id, day, src) DO UPDATE SET views = post_src_daily.views + EXCLUDED.views,
+						opens = post_src_daily.opens + EXCLUDED.opens, enters = post_src_daily.enters + EXCLUDED.enters`,
+					e.ID, postSrcOf(e.Src, e.Via), one("view", false), one("open", false), one("enter", false)); err != nil {
+					return err
+				}
 				if e.Src == "mix" && (e.K == "view" || e.K == "open") {
 					if err := followMixSeen(ctx, tx, e.K); err != nil {
 						return err
@@ -233,9 +273,10 @@ func (a *App) RecordPostEvents(ctx context.Context, customerID int64, in PostEve
 			}
 			if customerID > 0 && p.brand > 0 {
 				// the first touch of the day; a later one through the plaza says so
-				if _, err := tx.Exec(ctx, `INSERT INTO post_touches (customer_id, post_id, day, brand_id, plaza) VALUES ($1, $2, current_date, $3, $4)
+				// where from: as the first touch of the day was
+				if _, err := tx.Exec(ctx, `INSERT INTO post_touches (customer_id, post_id, day, brand_id, plaza, src) VALUES ($1, $2, current_date, $3, $4, $5)
 					ON CONFLICT (customer_id, post_id, day) DO UPDATE SET plaza = post_touches.plaza OR EXCLUDED.plaza`,
-					customerID, e.ID, p.brand, plaza); err != nil {
+					customerID, e.ID, p.brand, plaza, postSrcOf(e.Src, e.Via)); err != nil {
 					return err
 				}
 			}
@@ -263,11 +304,11 @@ func (a *App) AttributePostOrders(ctx context.Context) (int, error) {
 		// the customers of every touch still kept (a week, communityCleanup):
 		// an order booked days ahead finishes long after its touch (review
 		// 5b80f72 B24-24)
-		tag, err := tx.Exec(ctx, `INSERT INTO post_orders (order_id, post_id, plaza, completed_at)
-			SELECT o.id, t.post_id, t.plaza, o.completed_at
+		tag, err := tx.Exec(ctx, `INSERT INTO post_orders (order_id, post_id, plaza, completed_at, src)
+			SELECT o.id, t.post_id, t.plaza, o.completed_at, t.src
 			FROM (SELECT DISTINCT customer_id FROM post_touches WHERE at > $1::timestamptz - interval '8 days') c
 			JOIN orders o ON o.customer_id = c.customer_id
-			CROSS JOIN LATERAL (SELECT x.post_id, x.plaza FROM post_touches x
+			CROSS JOIN LATERAL (SELECT x.post_id, x.plaza, x.src FROM post_touches x
 				WHERE x.customer_id = o.customer_id AND x.brand_id = o.brand_id
 				  AND x.at <= o.created_at AND x.at > o.created_at - make_interval(hours => $3)
 				ORDER BY x.at DESC, x.post_id DESC LIMIT 1) t
@@ -294,7 +335,23 @@ type PostStats struct {
 	FollowViews int   `json:"follow_views"`
 	Orders      int   `json:"orders"`
 	Amount      int64 `json:"amount"`
+	// BySrc: the same people and orders, by where they met the post
+	// (PLAZA_RECO_DESIGN §11); none for what was counted before sources were
+	BySrc []PostSrcStats `json:"by_src,omitempty"`
 }
+
+// PostSrcStats is what one source brought a post: rec ("推荐"), near ("附近"),
+// follow, hot ("热门"), store (the store's page), other.
+type PostSrcStats struct {
+	Src    string `json:"src"`
+	Views  int    `json:"views"`
+	Opens  int    `json:"opens"`
+	Enters int    `json:"enters"`
+	Orders int    `json:"orders"`
+}
+
+// postSrcOrder: the order the sources are listed in
+var postSrcOrder = []string{"rec", "near", "follow", "hot", "store", "other"}
 
 // postStatsOf reads the numbers of some posts of a store. Order totals in
 // another currency than the store's now (a store that moved country) are
@@ -341,7 +398,59 @@ func (a *App) postStatsOf(ctx context.Context, branchID int64, ids []int64) (map
 		}
 		out[id].Orders, out[id].Amount = n, amt
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	// source by source: who met it where, and the orders that followed
+	by := map[int64]map[string]*PostSrcStats{}
+	of := func(id int64, src string) *PostSrcStats {
+		if by[id] == nil {
+			by[id] = map[string]*PostSrcStats{}
+		}
+		if by[id][src] == nil {
+			by[id][src] = &PostSrcStats{Src: src}
+		}
+		return by[id][src]
+	}
+	if err := rowsEach(ctx, a.DB, `SELECT post_id, src, sum(views)::int, sum(opens)::int, sum(enters)::int FROM post_src_daily
+		WHERE post_id = ANY($1) GROUP BY post_id, src`, []any{ids}, func(rows pgx.Rows) error {
+		var id int64
+		var src string
+		var v, o, e int
+		if err := rows.Scan(&id, &src, &v, &o, &e); err != nil {
+			return err
+		}
+		s := of(id, src)
+		s.Views, s.Opens, s.Enters = v, o, e
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	if err := rowsEach(ctx, a.DB, `SELECT post_id, src, count(*)::int FROM post_orders WHERE post_id = ANY($1) AND src <> '' GROUP BY post_id, src`,
+		[]any{ids}, func(rows pgx.Rows) error {
+			var id int64
+			var src string
+			var n int
+			if err := rows.Scan(&id, &src, &n); err != nil {
+				return err
+			}
+			of(id, src).Orders = n
+			return nil
+		}); err != nil {
+		return nil, err
+	}
+	for id, m := range by {
+		if out[id] == nil {
+			continue
+		}
+		for _, src := range postSrcOrder {
+			if s := m[src]; s != nil {
+				out[id].BySrc = append(out[id].BySrc, *s)
+			}
+		}
+	}
+	return out, nil
 }
 
 // storePostWeek fills in a week of a store's posts: the posts written, their

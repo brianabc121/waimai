@@ -256,6 +256,17 @@ func TestRecoMix(t *testing.T) {
 	if shape(got) != "LLNLLLLTLL"+"LLmLLLLnLL" {
 		t.Fatalf("two places: %s", shape(got))
 	}
+	// the four that have a place kept say so, and no other (what the
+	// platform's board counts as "新动态的保底位")
+	for i, c := range got {
+		if want := i%10 == 2 || i%10 == 7; c.Kept != want {
+			t.Fatalf("the card at %d: kept %v, want %v", i, c.Kept, want)
+		}
+	}
+	// a new post that wins a place by its score has no place kept
+	if got, _ = recoMix(r, fresh[:1], nil, 5, now, recoMixOpt{FarMax: 2, TrialSlots: 1}); len(got) != 1 || got[0].Kept {
+		t.Fatalf("a new post alone: %+v", got)
+	}
 	// under a topic there is no such place, and what is only tried is left out
 	got, _ = recoMix(r, all, nil, 40, now, recoMixOpt{FarMax: 2, TrialSlots: 1, Plain: true})
 	if s := shape(got); s != strings.Repeat("L", 30)+"nNm" && s != strings.Repeat("L", 30)+"nmN" && len(got) != 33 {

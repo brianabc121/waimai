@@ -12,7 +12,7 @@
 // says "来自大马尼拉 · 83 公里" (docs/PLAZA_HEAT_DESIGN.md §7.1). Whatever "推荐" shows from past the city says where it is
 // from (docs/PLAZA_RECO_DESIGN.md RC3): with how far inside the country,
 // the city alone from abroad ("来自新加坡").
-import { computed } from 'vue'
+import { computed, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import '../../follows'
 import { pick, t } from '../../i18n'
@@ -21,7 +21,7 @@ import { overTo } from '../../plazaOverlay'
 import { avatarOf, type FeedPost } from '../../posts'
 import { catLook, meetupPath, progressText, whenText } from '../../meetups'
 import { catName, ypIcon, ypTone } from '../../yp'
-import { vPostSeen } from '../../postStats'
+import { postVia, vPostSeen } from '../../postStats'
 import { clock } from '../../video/plan'
 import '../../video/strings'
 import MerchantBadge from '../im/MerchantBadge.vue'
@@ -35,6 +35,8 @@ import { houseCardPrice, houseCardShape, houseCardTag } from '../../homesNav'
 // src: the plaza, or a person's page (§5.3)
 const props = defineProps<{ post: FeedPost; src?: 'plaza' | 'person'; far?: boolean }>()
 const p = computed(() => props.post)
+// where the list has it, for what the reader does with it (postStats.ts)
+watch(() => [p.value.id, p.value.via] as const, ([id, via]) => postVia(id, via), { immediate: true })
 const cover = computed(() => coverOf(p.value))
 const name = computed(() => p.value.author.kind === 'brand' ? pick(p.value.author.name, p.value.author.name_en || p.value.author.name) : p.value.author.name)
 const tagName = computed(() => p.value.tag?.store.name ?? '')

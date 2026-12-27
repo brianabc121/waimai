@@ -26,7 +26,19 @@ export const RECO_LANGS: [string, string][] = [
 // the words of a tag as typed: one a line, or parted by commas
 export const wordsOf = (s: string) => [...new Set(s.split(/[\n,，、;；]+/).map(x => x.trim()).filter(Boolean))]
 
+// "总览" (docs/PLAZA_RECO_DESIGN.md §12.1): a period's numbers, where what
+// "推荐" shows comes from, the cities, how evenly, today's thresholds
+export interface RecoBoardNums { readers: number; views: number; opens: number; acts: number; writers: number; trials: number; trials_done: number }
+export interface RecoBoardCity { id: number; name: string; country: string; readers: number; posts: number; views: number; local: number; state: '' | 'ok' | 'short' | 'few' }
+export interface RecoBoard {
+  country: string; days: number; at: string; now: RecoBoardNums; was: RecoBoardNums; trial_views: number
+  sources: { via: string; views: number }[]; cities: RecoBoardCity[]; city_count: number; small_city: number
+  even: { writers: number; seen: number; posts: number; views: number; top_posts: number; top_views: number }
+  cuts: { country: string; cuts: number[]; posts: number; src: string }[]; cuts_day?: string | null; countries: string[]
+}
+
 const A = '/admin/community/reco'
+export const recoBoard = (country: string, fresh = false) => get<RecoBoard>(`${A}/board${qs({ country, fresh: fresh ? 1 : 0 })}`)
 export const recoTags = () => get<RecoTagsPage>(`${A}/tags`)
 export const saveRecoTag = (id: number, t: RecoTagIn) => id ? put<RecoTag>(`${A}/tags/${id}`, t) : post<RecoTag>(`${A}/tags`, t)
 export const mergeRecoTag = (id: number, into: number) => post(`${A}/tags/${id}/merge`, { into })
@@ -36,6 +48,44 @@ export const setRecoKeyword = (id: number, off: boolean) => put(`${A}/keywords/$
 export const mergeRecoKeyword = (id: number, into: number) => post(`${A}/keywords/${id}/merge`, { into })
 
 extend({
+  'cy.rb.all': ['全部国家', 'All countries'],
+  'cy.rb.period': ['最近 {n} 天，和上一个 {n} 天比', 'The last {n} days, against the {n} before'],
+  'cy.rb.at': ['{when} 算的', 'Worked out {when}'], 'cy.rb.fresh': ['重新算', 'Work out again'],
+  'cy.rb.how': ['数的是“一个人某天在‘推荐’里第一次看到一条动态”，不是卡片出了多少次。同一个人同一天先在“附近”或“热门”看到、后来又在“推荐”里看到的，算前一个地方的。',
+    'Counted: a person seeing a post in “For you” for the first time that day, not cards served. Seen first under “Nearby” or “Hot” and then in “For you” the same day, it counts for the first.'],
+  'cy.rb.t.readers': ['看“推荐”的人', 'People reading “For you”'], 'cy.rb.t.avg': ['每人平均看几条', 'Posts seen per person'],
+  'cy.rb.t.open': ['点开的比例', 'Opened'], 'cy.rb.t.act': ['互动的比例', 'Answered'],
+  'cy.rb.t.writers': ['发动态的人', 'People posting'], 'cy.rb.t.trial': ['新动态保底完成', 'New posts that got their readers'],
+  'cy.rb.t.act_tip': ['看到以后点赞、收藏、评论或转发了的', 'Liked, kept, commented on or passed on after seeing it'],
+  'cy.rb.t.trial_tip': ['第一天结束的新动态里，被 {n} 个人看到过的占多少（{done} / {all} 条）', 'Of the new posts whose first day is over, those seen by {n} people ({done} of {all})'],
+  'cy.rb.d.pct': ['{n}%', '{n}%'], 'cy.rb.d.avg': ['{n} 条', '{n}'], 'cy.rb.d.pt': ['{n} 个点', '{n} pts'],
+  'cy.rb.d.same': ['和上一个 {n} 天一样', 'Same as the {n} days before'], 'cy.rb.d.none': ['上一个 {n} 天没有数', 'Nothing in the {n} days before'],
+  'cy.rb.src': ['内容从哪来', 'Where it comes from'], 'cy.rb.src_sub': ['“推荐”里看到的每 100 条', 'Of every 100 posts seen in “For you”'],
+  'cy.rb.src_none': ['这几天还没有人在“推荐”里看到动态。', 'Nobody has seen a post in “For you” these days.'],
+  'cy.rb.s.city': ['本城', 'The city’s own'], 'cy.rb.s.city_sub': ['新的和好的', 'new and good'],
+  'cy.rb.s.follow': ['关注的人和店', 'People and stores followed'],
+  'cy.rb.s.country': ['本国 · 能走远的', 'The country · of use anywhere'], 'cy.rb.s.hot': ['外地热门', 'Hot from elsewhere'],
+  'cy.rb.s.world': ['各地 · 能走远的', 'Everywhere · of use anywhere'],
+  'cy.rb.s.trial': ['新动态的保底位', 'Places kept for new posts'], 'cy.rb.s.trial_sub': ['大多也是本城的', 'mostly the city’s own too'],
+  'cy.rb.src_tip': ['{n} 次，占 {pct}%', '{n} times, {pct}%'],
+  'cy.rb.city': ['每个城市内容够不够', 'Has each city enough of its own'], 'cy.rb.own': ['本城的', 'Its own'], 'cy.rb.out': ['外面补的', 'From outside'],
+  'cy.rb.c.city': ['城市', 'City'], 'cy.rb.c.readers': ['看“推荐”的人', 'Readers'], 'cy.rb.c.posts': ['新动态', 'New posts'],
+  'cy.rb.c.mix': ['“推荐”里本城的和外面补的', 'Its own and from outside, in “For you”'], 'cy.rb.c.state': ['状态', 'State'],
+  'cy.rb.c.unread': ['没人看', 'nobody read it'],
+  'cy.rb.st.ok': ['充足', 'Enough'], 'cy.rb.st.short': ['偏少', 'Short'], 'cy.rb.st.few': ['很少', 'Few'],
+  'cy.rb.city_note': ['充足：“推荐”里本城的占一半以上。偏少：不到一半。很少：{days} 天不到 {n} 条新动态，这些城市每 10 条留 2 条新动态位。',
+    'Enough: half or more of “For you” is the city’s own. Short: less than half. Few: under {n} new posts in {days} days; these cities keep 2 places in 10 for new posts.'],
+  'cy.rb.city_none': ['这几天没有城市有人看“推荐”，也没有新动态。', 'No city had readers of “For you” or new posts these days.'],
+  'cy.rb.city_more': ['只列了看的人最多的 {n} 个城市，一共 {all} 个。', 'The {n} cities most read, of {all}.'],
+  'cy.rb.even': ['曝光分得匀不匀', 'How evenly readers are shared'],
+  'cy.rb.even_seen': ['发过动态的 {all} 人里，{n} 人的动态有人看到', 'Of {all} who posted, {n} had a post seen'],
+  'cy.rb.even_top': ['看得最多的前 10% 的动态（{n} 条）拿走的曝光', 'Taken by the tenth of the posts most seen ({n})'],
+  'cy.rb.even_note': ['只有少数人拿到曝光，其他人就不发了。第二个数越低越匀，超过 60% 会标黄。', 'When few get the readers, the others stop posting. The lower the second number the better; over 60% it turns yellow.'],
+  'cy.rb.cuts': ['今天的档位门槛', 'Today’s thresholds'], 'cy.rb.cuts_sub': ['每天夜里自动算', 'worked out every night'],
+  'cy.rb.cuts_day': ['{day} 的', 'of {day}'],
+  'cy.rb.k.country': ['国家', 'Country'], 'cy.rb.k.cuts': ['各档从多少热度起', 'Each tier starts at'], 'cy.rb.k.src': ['按什么算的', 'From'],
+  'cy.rb.k.posts': ['{n} 条动态', '{n} posts'],
+  'cy.rb.cuts_none': ['还没算过，今晚算过以后才有。', 'Not worked out yet: after tonight.'],
   'cy.rt.tab_tags': ['标签', 'Tags'], 'cy.rt.tab_kw': ['关键词', 'Keywords'],
   'cy.rt.intro': ['每条动态发布时自动打 1–3 个兴趣标签，“推荐”按它们找喜欢这类内容的人。作者和读者都看不到标签。不设健康、宗教、政治、性取向、收入债务这些敏感的标签。',
     'Each post gets one to three interest tags when it is published; "For you" uses them to find the readers who like such content. Neither writers nor readers see the tags. There are no tags for health, religion, politics, orientation, income or debt.'],

@@ -146,6 +146,8 @@ step(`a customer writes #${post.id}; two new customers like it, comment, open it
 await admin.goto(BASE + '/admin/community')
 await admin.click(tid('nav-community-heat'))
 await admin.waitForSelector(tid('community-heat'))
+// the page opens on 总览 (e2e/plaza-board.cjs); the rules are the next tab
+await admin.click(tid('cyh-tab-rules'))
 await admin.waitForSelector(tid('cyh-tiers'))
 expect((await admin.locator(tid('cyh-always')).innerText()).includes('没有总开关') && await admin.locator('[data-testid^="cyh-mode-"]').count() === 0,
   'the page says there is no switch, and has none')
@@ -504,7 +506,7 @@ await reader.locator(`${tid('plaza-card')}[data-id="${bait.id}"][data-far="1"]`)
 step('"接收外面的内容" off for the other city: its plaza has nothing from afar; on again, the post is back')
 
 // a country's own tiers: the Philippines 250 km further where the platform's table says 200
-await admin.goto(BASE + '/admin/community/heat')
+await admin.goto(BASE + '/admin/community/heat?tab=rules')
 await admin.waitForSelector(tid('cyh-countries'))
 expect(await admin.inputValue(tid('cyh-surge-people')) === '20' && await admin.inputValue(tid('cyh-surge-cold')) === '70' &&
   await admin.inputValue(tid('cyh-mutual-people')) === '5' && await admin.inputValue(tid('cyh-mutual-share')) === '50', 'what makes the platform look: the defaults are on the page')

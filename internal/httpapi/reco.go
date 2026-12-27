@@ -9,6 +9,7 @@ import (
 // The plaza's recommendations (docs/PLAZA_RECO_DESIGN.md): the platform's
 // interest tags and keywords (§12.6).
 func (s *Server) recoRoutes(admin *gin.RouterGroup) {
+	admin.GET("/community/reco/board", s.recoBoard)
 	admin.GET("/community/reco/tags", s.recoTags)
 	admin.POST("/community/reco/tags", s.saveRecoTag)
 	admin.PUT("/community/reco/tags/:id", s.saveRecoTag)
@@ -83,4 +84,11 @@ func (s *Server) mergeRecoKeyword(c *gin.Context) {
 		return
 	}
 	reply(c, gin.H{"ok": true}, s.App.MergeRecoKeyword(c, adminActor(c), id, in.Into))
+}
+
+// "总览" of "推荐和热度" (docs/PLAZA_RECO_DESIGN.md §12.1): ?country= for one
+// country; ?fresh=1 works it out again now.
+func (s *Server) recoBoard(c *gin.Context) {
+	out, err := s.App.RecoBoardOf(c, c.Query("country"), c.Query("fresh") == "1")
+	reply(c, out, err)
 }

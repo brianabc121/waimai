@@ -88,6 +88,8 @@ export interface FeedPost {
   // what it is ("travel": of use anywhere), not by its heat
   // (docs/PLAZA_RECO_DESIGN.md RC3, §6.2)
   ring?: 'near' | 'country' | 'world'; why?: 'travel'
+  // where in the plaza the list has it, sent back with what the reader does with it (postStats.ts)
+  via?: string
   // near_only: its writer keeps it to people nearby (RC6): told to the writer alone
   near_only?: boolean
   // rising: its heat is half as much again as some hours ago (the card's small arrow, RC32)
@@ -105,7 +107,11 @@ export interface FeedPost {
 }
 // people who saw, opened, went to the store; finished orders within 24 hours and their total
 // follow_views of views: who saw it on the page “关注” (docs/FOLLOW_DESIGN.md GS76)
-export interface PostStats { views: number; opens: number; enters: number; orders: number; amount: number; follow_views?: number }
+export interface PostStats {
+  views: number; opens: number; enters: number; orders: number; amount: number; follow_views?: number
+  // the same, by where people met the post (docs/PLAZA_RECO_DESIGN.md §11)
+  by_src?: { src: 'rec' | 'near' | 'follow' | 'hot' | 'store' | 'other'; views: number; opens: number; enters: number; orders: number }[]
+}
 // meetups: the store page's first page, the brand's own meetups to come (docs/MEETUP_DESIGN.md §9, at most 6)
 // numbers: the line over the store page's posts, 粉丝 · 动态 · 获赞 (docs/FOLLOW_DESIGN.md GS50), on its first page
 export interface FeedPage { posts: FeedPost[]; more: boolean; brand?: PostFace; meetups?: MeetupCard[]; numbers?: { followers: number; posts: number; likes: number } }
@@ -513,6 +519,11 @@ extend({
   'ps.rc_cities': ['按城市看', 'By city'], 'ps.rc_city': ['城市', 'City'], 'ps.rc_home': ['本城', 'own city'],
   'ps.rc_km': ['{km} 公里外', '{km} km away'], 'ps.rc_past': ['现在不再展示', 'no longer shown'],
   'ps.rc_views': ['看过', 'Seen'], 'ps.rc_opens': ['点开', 'Opened'], 'ps.rc_enters': ['进店', 'To the store'],
+  'ps.sr_open': ['按来源看', 'By source'], 'ps.sr_src': ['来源', 'Source'], 'ps.sr_orders': ['带来订单', 'Orders'],
+  'ps.sr.rec': ['推荐', 'For you'], 'ps.sr.near': ['附近', 'Nearby'], 'ps.sr.follow': ['关注', 'Following'], 'ps.sr.hot': ['热门', 'Hot'],
+  'ps.sr.store': ['店铺页', 'Store page'], 'ps.sr.other': ['其他', 'Other'],
+  'ps.sr_hint': ['每个人每天按第一次看到这条动态的地方算，订单算在顾客当天第一次看到它的地方。“其他”包括个人主页、分享的链接、粉丝群和搜索。',
+    'Each person counts once a day, where they first saw the post; an order goes to where the customer first saw it that day. “Other” covers profiles, shared links, fan groups and search.'],
   'ps.rc_hint': ['热度高的动态，附近城市的广场也能看到。热度不能花钱买，商家也不能自己把动态推远。', 'Hot posts show in the plazas of cities nearby too. Heat cannot be bought, and a store cannot push a post further itself.'],
   'ps.ha': ['平台处理：{what}', 'The platform: {what}'],
   'ps.heat': ['热度 {n}', 'Heat {n}'],

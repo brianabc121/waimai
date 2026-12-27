@@ -24738,5 +24738,15 @@
 "fd.more_title":"更多推薦",
 "fd.more_next":"再看一些",
 "fd.more_login":"登入看更多",
-"fd.more_login_hint":"登入以後可以一直往下看"
+"fd.more_login_hint":"登入以後可以一直往下看",
+"ps.sr_open":"按來源看",
+"ps.sr_src":"來源",
+"ps.sr_orders":"帶來訂單",
+"ps.sr.rec":"推薦",
+"ps.sr.near":"附近",
+"ps.sr.follow":"關注",
+"ps.sr.hot":"熱門",
+"ps.sr.store":"店鋪頁",
+"ps.sr.other":"其他",
+"ps.sr_hint":"每個人每天按第一次看到這條動態的地方算，訂單算在顧客當天第一次看到它的地方。「其他」包括個人主頁、分享的連結、粉絲群和搜尋。"
 }

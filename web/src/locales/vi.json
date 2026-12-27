@@ -24737,5 +24737,15 @@
  "fd.more_title":"Gợi ý thêm",
  "fd.more_next":"Xem thêm",
  "fd.more_login":"Đăng nhập để xem thêm",
- "fd.more_login_hint":"Đăng nhập để xem tiếp không giới hạn"
+ "fd.more_login_hint":"Đăng nhập để xem tiếp không giới hạn",
+ "ps.sr_open":"Xem theo nguồn",
+ "ps.sr_src":"Nguồn",
+ "ps.sr_orders":"Đơn hàng",
+ "ps.sr.rec":"Đề xuất",
+ "ps.sr.near":"Gần đây",
+ "ps.sr.follow":"Theo dõi",
+ "ps.sr.hot":"Hot",
+ "ps.sr.store":"Trang cửa hàng",
+ "ps.sr.other":"Khác",
+ "ps.sr_hint":"Mỗi người được tính một lần mỗi ngày, tại nơi họ thấy bài đăng lần đầu; đơn hàng được tính cho nơi khách thấy bài đăng lần đầu trong ngày đó. “Khác” gồm trang cá nhân, liên kết được chia sẻ, nhóm người hâm mộ và tìm kiếm."
 }
