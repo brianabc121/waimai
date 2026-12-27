@@ -230,6 +230,11 @@ var keyNeverRoutes = map[string]bool{
 	"POST /api/v1/merchant/branches/:bid/homes/viewings/:id/reply":  true,
 	"POST /api/v1/merchant/branches/:bid/homes/viewings/:id/came":   true,
 	"POST /api/v1/merchant/branches/:bid/homes/wanted/:code/answer": true,
+	// the papers of a home, a person's to send to the platform (FY59)
+	"POST /api/v1/merchant/branches/:bid/homes/one/:code/check/files":      true,
+	"DELETE /api/v1/merchant/branches/:bid/homes/one/:code/check/files/:n": true,
+	"POST /api/v1/merchant/branches/:bid/homes/one/:code/check":            true,
+	"DELETE /api/v1/merchant/branches/:bid/homes/one/:code/check":          true,
 	// a person's own stickers (the ones they keep and used last), like the
 	// notes they write often
 	"POST /api/v1/merchant/branches/:bid/stickers/picked":    true,

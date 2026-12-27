@@ -551,6 +551,8 @@ func (a *App) HouseSweep(ctx context.Context) (int, error) {
 			func() (int, error) { return houseWantRound(ctx, tx) },
 			// homes not in their building yet (FY75)
 			func() (int, error) { return houseBuildingSweep(ctx, tx) },
+			// the papers sent to the platform (FY59, homes_verify.go)
+			func() (int, error) { return houseCheckRound(ctx, tx) },
 		} {
 			m, err := round()
 			if err != nil {

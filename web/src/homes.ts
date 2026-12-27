@@ -41,7 +41,11 @@ export interface HouseCard {
   ad?: ListingAd
   // its building's page, /homes/b/<code> (FY75)
   building_code?: string
+  // the platform looked at its papers (产权已核验, FY59)
+  papers?: HousePapers
 }
+// a home's mark (FY59): the title (title), a sublet's lease (lease), a store's mandate (mandate)
+export interface HousePapers { kind: 'title' | 'lease' | 'mandate'; at: string; until: string }
 // from: the place the distances are from (离公司, FY78)
 export interface HousePage { homes: HouseCard[]; more: boolean; next?: number; total: number; mode: HouseMode; currency?: string; from?: HousePlace }
 export interface HousesHome { mode: HouseMode; country?: string; currency?: string; rent: number; sale: number; biz: number }
@@ -71,7 +75,9 @@ export interface HouseDetail extends HouseCard {
   same?: HouseSame; places?: HousePlaceKm[]
 }
 export interface HouseNumber { phone: string; messengers: Record<string, string>; left?: number }
-export interface MyHouse extends HouseCard { status: string; flags: string[]; expires_at: string; views: number; favs: number; chats: number; reveals: number; unread: number }
+export interface MyHouse extends HouseCard { status: string; flags: string[]; expires_at: string; views: number; favs: number; chats: number; reveals: number; unread: number; check?: HouseCheckStatus }
+// where a home's papers are (homesCheck.ts)
+export type HouseCheckStatus = 'draft' | 'pending' | 'ok' | 'refused'
 export interface HouseVideo { id: number; name: 'tour' | 'estate' | 'area' }
 export interface HouseIn {
   deal: HouseDeal; kind: string; role: string
@@ -93,7 +99,7 @@ export interface HouseForm {
 export interface SavedHouse { id: number; code: string; status: 'pending' | 'published'; flags: string[] }
 export interface HouseAsk {
   plaza?: number; far?: boolean; tab?: HouseDeal; kind?: string; min_price?: number; max_price?: number; beds?: string
-  furnish?: string; pets?: boolean; cook?: boolean; short?: boolean; move?: string; video?: boolean; foreign?: boolean
+  furnish?: string; pets?: boolean; cook?: boolean; short?: boolean; move?: string; video?: boolean; foreign?: boolean; checked?: boolean
   q?: string; sort?: string; offset?: number; biz_deal?: string
   // ads by the default order (TG63); seen: the ads' codes of the pages before (TG67)
   ads?: boolean; seen?: string
@@ -206,6 +212,10 @@ export const phaseName = (h: Pick<HouseCard, 'phase' | 'deal' | 'biz_deal'>) =>
 // "PRC REB No. 0012345"
 export const licenseText = (l: HouseLicense) => t('fy.no', { name: l.name, n: l.number })
 // the platform found it in the official list within a year (FY56)
+export const papersText = (p: HousePapers) => t('fy.pp.on', { k: t('fy.pp.' + p.kind), d: houseDay(p.at) })
+// the label of a lister's way to the papers of a home, by where they are
+export const checkLabel = (s?: HouseCheckStatus, p?: HousePapers) =>
+  s === 'ok' && p ? t('fy.pp.' + p.kind) : t('fy.ck.btn' + (s && s !== 'ok' ? '.' + s : ''))
 export const licenseChecked = (l: HouseLicense) => !!l.checked_at && Date.now() - new Date(l.checked_at).getTime() < 365 * 86400000
 const days = (iso: string) => Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 86400000))
 // "3 天前更新", "今天更新"
@@ -281,7 +291,7 @@ extend({
   'fy.fl.more': ['要求', 'Needs'], 'fy.fl.move': ['什么时候能住', 'Move in'],
   'fy.fl.move.now': ['现在', 'Now'], 'fy.fl.move.month': ['这个月', 'This month'], 'fy.fl.move.next': ['下个月以前', 'By next month'],
   'fy.fl.pets': ['能养宠物', 'Pets allowed'], 'fy.fl.cook': ['能做饭', 'Cooking allowed'], 'fy.fl.short': ['半年以内也能租', 'Six months or less'],
-  'fy.fl.video': ['有视频', 'With video'], 'fy.fl.foreign': ['外国人能买', 'Foreigners may buy'],
+  'fy.fl.video': ['有视频', 'With video'], 'fy.fl.checked': ['已核验', 'Verified'], 'fy.fl.checked_d': ['产权、执照或看过的人', 'Title, licence or visitors'], 'fy.fl.foreign': ['外国人能买', 'Foreigners may buy'],
   'fy.beds.0': ['单间', 'Studio'], 'fy.beds.1': ['1 房', '1 bed'], 'fy.beds.2': ['2 房', '2 beds'], 'fy.beds.3': ['3 房以上', '3+ beds'],
   'fy.total': ['{n} 套', '{n} homes'],
   'fy.more': ['加载更多', 'Load more'], 'fy.far': ['再看远一点的', 'Further away'], 'fy.far_h': ['更远的', 'Further away'],
@@ -307,6 +317,18 @@ extend({
   'fy.role.agent': ['中介', 'Agent'], 'fy.role.developer': ['开发商', 'Developer'], 'fy.role.property': ['物业', 'Property manager'], 'fy.role.own': ['商家自有', 'The business\'s own'],
   'fy.role.owner': ['个人房东', 'Owner'], 'fy.role.family': ['家人代发', 'For family'], 'fy.role.sublet': ['转租 · 房东同意', 'Sublet · owner agrees'], 'fy.role.roommate': ['找室友', 'Roommate wanted'],
   'fy.unchecked': ['未核验', 'Not verified'],
+  // the marks (FY59–FY61): what each says was checked, and what not
+  'fy.pp.title': ['产权已核验', 'Title checked'], 'fy.pp.lease': ['转租已核验', 'Sublet checked'], 'fy.pp.mandate': ['委托已核验', 'Mandate checked'],
+  'fy.pp.on': ['{k} · {d}', '{k} · {d}'], 'fy.pp.h': ['核验', 'Checks'], 'fy.pp.license': ['执照已核对', 'Licence checked'],
+  'fy.pp.title_d': ['平台看过产权证和房东证件，人名、地址和这套房对得上', 'We saw the title and the owner\'s ID: the name and the address match this home'],
+  'fy.pp.lease_d': ['平台看过租约和房东同意转租的书面同意', 'We saw the lease and the owner\'s written yes to the sublet'],
+  'fy.pp.mandate_d': ['平台看过业主签给这家中介的独家委托书', 'We saw the owner\'s exclusive mandate to this agency'],
+  'fy.pp.license_d': ['平台在官方名单上查到了这个执照号', 'We found this licence number in the official list'],
+  'fy.pp.seen_d': ['约看过的人说和房源一样', 'People who came to see it said it is as listed'],
+  'fy.pp.none_d': ['平台没有看过这套房的产权证或租约，也没有核对执照', 'We have not seen this home\'s title or lease, nor checked a licence'],
+  'fy.pp.not': ['标记不代表平台担保，签约前请自己看房、看产权证、见房东本人', 'A mark is no guarantee: before you sign, see the home, the title and the owner yourself'],
+  'fy.ck.btn': ['交资料核验', 'Get it verified'], 'fy.ck.btn.draft': ['核验资料没交完', 'Papers not sent'], 'fy.ck.btn.pending': ['核验中', 'Being verified'],
+  'fy.ck.btn.refused': ['核验没通过', 'Not verified'],
   'fy.updated_n': ['{n} 天前更新', 'Updated {n}d ago'], 'fy.updated_today': ['今天更新', 'Updated today'],
   'fy.move_now': ['现在能住', 'Ready now'], 'fy.move_on': ['{d} 可住', 'From {d}'],
   'fy.biz.rent': ['出租', 'For rent'], 'fy.biz.sale': ['出售', 'For sale'], 'fy.biz.transfer': ['转让', 'Lease handover'],

@@ -78,6 +78,9 @@ var vaultPurposes = map[string]vaultPurpose{
 	// the account a person paid their 推广金 from (tgc_wallet.go), the only
 	// one it is paid back to: kept while the top-up is
 	"payer": {},
+	// the papers of homes sent to the platform (homes_verify.go), deleted 30
+	// days after it decided
+	"house_doc": {},
 	// what was sent to the assistant's models and what came back
 	// (assist_call_logs), and the placeholders of a batch's requests: a
 	// month's key goes once that month's are all past keeping (7 days)

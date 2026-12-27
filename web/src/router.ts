@@ -210,6 +210,8 @@ export const router = createRouter({
     { path: '/homes/b/:code([A-Za-z0-9]{8})', component: () => import('./views/homes/HomeBuilding.vue'), props: true },
     { path: '/homes/:code([A-Za-z0-9]{8})/edit', component: () => import('./views/homes/HomeEdit.vue'), props: true },
     { path: '/me/homes', component: () => import('./views/homes/HomeMine.vue') },
+    // 交资料核验 (docs/HOMES_DESIGN.md FY59, §23.10)
+    { path: '/me/homes/:code([A-Za-z0-9]{8})/check', component: () => import('./views/homes/HomeCheck.vue'), props: true },
     { path: '/me/level', component: () => import('./views/me/MyLevel.vue') },
     { path: '/me/level/perks', component: () => import('./views/me/MyLevelPerks.vue') },
     { path: '/me/level/rules', component: () => import('./views/me/MyLevelRules.vue') },
@@ -306,6 +308,7 @@ export const router = createRouter({
         { path: 'homes', component: () => import('./views/homes/store/StoreHomes.vue') },
         { path: 'homes/new', component: () => import('./views/homes/HomeEdit.vue'), props: () => ({ bid: session.branchId ?? 0 }) },
         { path: 'homes/:code([A-Za-z0-9]{8})/edit', component: () => import('./views/homes/HomeEdit.vue'), props: r => ({ code: r.params.code, bid: session.branchId ?? 0 }) },
+        { path: 'homes/:code([A-Za-z0-9]{8})/check', component: () => import('./views/homes/HomeCheck.vue'), props: r => ({ code: r.params.code, bid: session.branchId ?? 0 }) },
         { path: 'homes/talks', component: () => import('./views/homes/store/StoreHomeTalks.vue') },
         { path: 'homes/viewings', component: () => import('./views/homes/store/StoreHomeViewings.vue') },
         { path: 'homes/stats', component: () => import('./views/homes/store/StoreHomeStats.vue') },

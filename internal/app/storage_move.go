@@ -58,6 +58,8 @@ var moveSources = []moveSource{
 	{"support", "support_images", "token", "content", "object", "support", "'" + sealedMime + "'", "0", ""},
 	{"proof", "delivery_proofs", "task_id", "image", "object", "proof", "'image/jpeg'", "branch_id", ""},
 	{"door", "customer_address_photos", "address_id", "image", "object", "door", "'" + sealedMime + "'", "0", ""},
+	{"house_doc", "house_check_files", "token", "image", "object", "house_doc", "'" + sealedMime + "'",
+		"coalesce((SELECT c.branch_id FROM house_checks c WHERE c.id = t.check_id), 0)", ""},
 	{"avatar", "customer_avatars", "customer_id", "image", "object", "avatar", "'image/jpeg'", "0", ""},
 	{"post_photo", "post_photos", "token", "image", "object", "post_photo", "'image/jpeg'", "0", ""},
 	{"sticker", "sticker_files", "id", "data", "object", "sticker", "mime", "0", ""},

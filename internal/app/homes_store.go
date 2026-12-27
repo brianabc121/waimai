@@ -501,6 +501,8 @@ type StoreHouse struct {
 	ExpiresAt time.Time `json:"expires_at"`
 	AgentID   int64     `json:"agent_id"`
 	AgentName string    `json:"agent_name"`
+	// Check: where its papers are (homes_verify.go): draft, pending, ok, refused
+	Check string `json:"check,omitempty"`
 	// Week: the last 7 days' views, keeps, conversations and numbers looked at
 	Week   HouseStats `json:"week"`
 	Unread int        `json:"unread"`
@@ -603,7 +605,7 @@ func (a *App) StoreHouses(ctx context.Context, branchID int64, q StoreHouseQuery
 			(SELECT count(DISTINCT x.customer_id) FROM house_reveals x WHERE x.house_id = h.id AND x.at > now() - interval '7 days'),
 			(SELECT coalesce(sum(t.other_unread), 0) FROM deal_threads t WHERE t.house_id = h.id),
 			jsonb_array_length(h.photos), jsonb_array_length(h.videos), h.fees->'assoc'->>'how', h.move_in IS NULL AND h.deal = 'rent',
-			coalesce((SELECT p.id FROM posts p WHERE p.house_id = h.id), 0)
+			coalesce((SELECT p.id FROM posts p WHERE p.house_id = h.id), 0), coalesce((SELECT c.status FROM house_checks c WHERE c.house_id = h.id ORDER BY c.id DESC LIMIT 1), '')
 		FROM house_listings h LEFT JOIN users u ON u.id = h.agent_user_id
 		WHERE h.branch_id=$1 AND h.status <> 'deleted'`+where+` ORDER BY h.id DESC LIMIT `+arg(storeHousePage+1)+` OFFSET `+arg(q.Offset), args...)
 	if err != nil {
@@ -616,7 +618,7 @@ func (a *App) StoreHouses(ctx context.Context, branchID int64, q StoreHouseQuery
 		var assoc *string
 		var noMove bool
 		c, err := scanHouseCardWith(row, &s.Status, &s.Flags, &s.ExpiresAt, &s.AgentID, &s.AgentName, &s.Week.Views, &s.Week.Favs, &s.Week.Chats,
-			&s.Week.Reveals, &s.Unread, &photos, &videos, &assoc, &noMove, &s.PostID)
+			&s.Week.Reveals, &s.Unread, &photos, &videos, &assoc, &noMove, &s.PostID, &s.Check)
 		if err != nil {
 			return nil, err
 		}
