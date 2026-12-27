@@ -174,7 +174,7 @@ func TestTgChainPlan(t *testing.T) {
 	for _, b := range []int64{T, S} {
 		l, err := a.MerchantTgClicks(ctx, b, 0, "", 0)
 		noErr(t, err)
-		d, err := a.MerchantTgData(ctx, b, 0, "", "", "day")
+		d, err := a.MerchantTgData(ctx, b, 0, "", "", "day", "")
 		noErr(t, err)
 		bill, err := a.MerchantTgBill(ctx, b, "")
 		noErr(t, err)
@@ -194,7 +194,7 @@ func TestTgChainPlan(t *testing.T) {
 	if !slices.Equal(stores, []int64{T, T, S}) {
 		t.Fatalf("the head office's clicks: %v", stores)
 	}
-	d, err := a.HQTgData(ctx, boss, office, ypx, "", "", "day")
+	d, err := a.HQTgData(ctx, boss, office, ypx, "", "", "day", "")
 	noErr(t, err)
 	bill, err := a.HQTgBill(ctx, boss, office, "")
 	noErr(t, err)

@@ -202,7 +202,7 @@ const barTone = (s: number) => s >= 75 ? 'good' : s >= 40 ? 'mid' : 'low'
                       <button v-if="it.why === 'review' && it.review?.status !== 'asked' && owner" type="button" class="btn small" data-testid="tg-channel-review-open" @click="openAsk(it)">{{ t('tg.ch.rv.ask') }}</button>
                       <span v-if="it.complete.missing?.length" class="s why">{{ t('tg.ch.missing', { s: tgMissing(it.complete.missing, t) }) }}</span>
                     </td>
-                    <td class="r nowrap">{{ it.shows }} / {{ it.clicks }} / {{ m(it.spent) }}</td>
+                    <td class="r nowrap" data-testid="tg-channel-week">{{ it.shows }} / {{ it.clicks }} / {{ m(it.spent) }} / {{ it.asks ?? 0 }}</td>
                     <td v-if="f.mode === 'picked'"><input type="checkbox" :checked="picked(it.code)" :disabled="!it.can && !picked(it.code)" data-testid="tg-channel-item-pick" @change="togglePick(it.code)" /></td>
                   </tr>
                   <tr v-if="!items.length"><td :colspan="f.mode === 'picked' ? 6 : 5" class="ox-empty">{{ t('tg.ch.none') }}</td></tr>

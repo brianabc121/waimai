@@ -70,11 +70,13 @@ type TgItemRow struct {
 	// Review: its last 推广先审, where its category is looked at first
 	Review *TgItemReview `json:"review,omitempty"`
 	Picked bool          `json:"picked"`
-	// the last 7 days at the places for ads
+	// the last 7 days at the places for ads, and the asks its clicks
+	// brought (TG99)
 	Shows  int   `json:"shows"`
 	Clicks int   `json:"clicks"`
 	Paid   int   `json:"paid"`
 	Spent  int64 `json:"spent"`
+	Asks   int   `json:"asks"`
 	id     int64
 }
 
@@ -446,8 +448,32 @@ func (a *App) tgItemRows(ctx context.Context, b *Branch, channel string, plans [
 	if err != nil {
 		return nil, err
 	}
+	// the asks of the week's clicks signed in
+	var listed []tgAskClick
+	err = rowsEach(ctx, a.DB, `SELECT viewer, target_id, created_at FROM tg_clicks WHERE target_kind = $1 AND target_id = ANY($2) AND merchant_id = $3
+		AND created_at > now() - interval '7 days' AND viewer <> ''`, []any{target, ids, b.MerchantID}, func(r pgx.Rows) error {
+		c := tgAskClick{target: target}
+		if err := r.Scan(&c.viewer, &c.id, &c.at); err != nil {
+			return err
+		}
+		c.row = len(listed)
+		listed = append(listed, c)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	asked := map[int64]int{}
+	hits, err := a.tgAsks(ctx, a.DB, listed)
+	if err != nil {
+		return nil, err
+	}
+	for _, h := range hits {
+		asked[listed[h.row].id]++
+	}
 	for i := range out {
 		x := &out[i]
+		x.Asks = asked[x.id]
 		if x.Why == "" && x.Complete.Score < 40 {
 			x.Why = "complete"
 		}

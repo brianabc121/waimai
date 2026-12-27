@@ -325,7 +325,7 @@ func TestTgDataAndBill(t *testing.T) {
 			t.Fatalf("TG-S16 %s: %+v (avg %d, return %d)", what, r, money(r.Avg), money(r.Return))
 		}
 	}
-	d, err := a.MerchantTgData(ctx, s.branchID, 0, "", "", "")
+	d, err := a.MerchantTgData(ctx, s.branchID, 0, "", "", "", "")
 	noErr(t, err)
 	if d.Currency != "PHP" || len(d.Rows) != 7 || d.To != d.Rows[0].Day {
 		t.Fatalf("TG-S16 the days: %+v", d)
@@ -335,7 +335,7 @@ func TestTgDataAndBill(t *testing.T) {
 		want("another day", r, 0, 0, 0, 0, -1, 0, 0, -1)
 	}
 	want("the total", d.Total, 50, 7, 5, 851, 170, 4, 85600, 10059)
-	d, err = a.MerchantTgData(ctx, s.branchID, s.brand, "", "", "place")
+	d, err = a.MerchantTgData(ctx, s.branchID, s.brand, "", "", "place", "")
 	noErr(t, err)
 	if len(d.Rows) != 2 || d.Rows[0].Kind != "nearby" || d.Rows[1].Kind != "search" || d.Rows[1].Term != "鸡饭" {
 		t.Fatalf("TG-S16 the places: %+v", d.Rows)
@@ -343,7 +343,7 @@ func TestTgDataAndBill(t *testing.T) {
 	want("nearby", d.Rows[0], 40, 6, 4, 731, 183, 3, 66700, 9124)
 	want("search", d.Rows[1], 10, 1, 1, 120, 120, 1, 18900, 15750)
 	want("the total by place", d.Total, 50, 7, 5, 851, 170, 4, 85600, 10059)
-	_, err = a.MerchantTgData(ctx, s.branchID, 0, "2026-01-01", "2026-06-01", "")
+	_, err = a.MerchantTgData(ctx, s.branchID, 0, "2026-01-01", "2026-06-01", "", "")
 	wantCode(t, err, "VALIDATION")
 
 	b, err := a.MerchantTgBill(ctx, s.branchID, "")

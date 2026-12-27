@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"time"
 
@@ -26,14 +27,21 @@ const tgForgetAfter = "13 months"
 // (TG51).
 const tgBrought = 24 * time.Hour
 
-// TgDataRow is the numbers of a day, or of a place (a kind and, in a
-// search, a word), or all of them.
+// TgDataRow is the numbers of a day, of a place (a kind and, in a search,
+// a word), of a channel, or of a listing (and the mall's, of no listing);
+// or all of them.
 type TgDataRow struct {
-	Day    string `json:"day,omitempty"`
-	Kind   string `json:"kind,omitempty"`
-	Term   string `json:"term,omitempty"`
-	Shows  int    `json:"shows"`
-	Clicks int    `json:"clicks"`
+	Day     string `json:"day,omitempty"`
+	Kind    string `json:"kind,omitempty"`
+	Term    string `json:"term,omitempty"`
+	Channel string `json:"channel,omitempty"`
+	// a listing's: which, its number to open it by and its title
+	Target   string `json:"target,omitempty"`
+	TargetID int64  `json:"target_id,omitempty"`
+	Ref      string `json:"ref,omitempty"`
+	Item     string `json:"item,omitempty"`
+	Shows    int    `json:"shows"`
+	Clicks   int    `json:"clicks"`
 	// Paid: the clicks paid for and not given back; Spent what they took
 	Paid  int   `json:"paid"`
 	Spent int64 `json:"spent"`
@@ -45,17 +53,25 @@ type TgDataRow struct {
 	// Return: Amount ÷ Spent in hundredths, half up (投入产出比); none
 	// without spending
 	Return *int64 `json:"return"`
+	// Asks brought (带来的咨询, TG99), by kind (chat, phone, viewing, ask,
+	// apply); PerAsk: Spent ÷ Asks, half up (每个咨询花了多少); none
+	// without an ask
+	Asks     int            `json:"asks"`
+	AskKinds map[string]int `json:"ask_kinds,omitempty"`
+	PerAsk   *int64         `json:"per_ask"`
 }
 
 // TgData is a store's numbers over days, by day or by place.
 type TgData struct {
-	Currency string      `json:"currency"`
-	From     string      `json:"from"`
-	To       string      `json:"to"`
-	By       string      `json:"by"`
-	BrandID  int64       `json:"brand_id"`
-	Rows     []TgDataRow `json:"rows"`
-	Total    TgDataRow   `json:"total"`
+	Currency string `json:"currency"`
+	From     string `json:"from"`
+	To       string `json:"to"`
+	By       string `json:"by"`
+	// Channel: the one channel read (mall, homes, yp, jobs), none for all
+	Channel string      `json:"channel,omitempty"`
+	BrandID int64       `json:"brand_id"`
+	Rows    []TgDataRow `json:"rows"`
+	Total   TgDataRow   `json:"total"`
 }
 
 // halfUp is a ÷ b rounded half up, for b > 0.
@@ -70,6 +86,19 @@ func (r *TgDataRow) finish() {
 		v := halfUp(r.Amount*100, r.Spent)
 		r.Return = &v
 	}
+	if r.Asks > 0 {
+		v := halfUp(r.Spent, int64(r.Asks))
+		r.PerAsk = &v
+	}
+}
+
+// ask adds an ask of the kind.
+func (r *TgDataRow) ask(kind string) {
+	r.Asks++
+	if r.AskKinds == nil {
+		r.AskKinds = map[string]int{}
+	}
+	r.AskKinds[kind]++
 }
 
 // tgDays reads a stretch of the store's days: to is today when none, from
@@ -99,29 +128,37 @@ func tgDays(from, to string, today time.Time) (time.Time, time.Time, error) {
 }
 
 // MerchantTgData is a store's ads over days (§10 数据), of a brand or all
-// its brands, a row a day or a row a place: shown, clicked, paid for (not
-// given back) and spent, and the orders they brought (TG51): a mall order
-// of the brand, not refused or cancelled, by a customer who clicked its ad
-// signed in (paid for or not) within the 24 hours before; the last such
-// click brings it. Clicks of people not signed in bring none (who placed
-// an order is an account).
-func (a *App) MerchantTgData(ctx context.Context, branchID, brandID int64, from, to, by string) (*TgData, error) {
+// its brands, of a channel or all of them, a row a day, a place, a channel
+// or a listing: shown, clicked, paid for (not given back) and spent; the
+// orders they brought (TG51): a mall order of the brand, not refused or
+// cancelled, by a customer who clicked its ad signed in (paid for or not)
+// within the 24 hours before, the last such click bringing it; and the
+// asks the ads of listings brought (TG99, tgAsks). Clicks of people not
+// signed in bring none (who placed an order or asked is an account).
+func (a *App) MerchantTgData(ctx context.Context, branchID, brandID int64, from, to, by, channel string) (*TgData, error) {
 	b, err := a.BranchByID(ctx, branchID)
 	if err != nil {
 		return nil, err
 	}
-	return a.tgData(ctx, tgScope{branch: branchID}, b, brandID, from, to, by)
+	return a.tgData(ctx, tgScope{branch: branchID}, b, brandID, from, to, by, channel)
 }
+
+// tgDataBy is how the data page's rows go: a day, a place, a channel, a
+// listing.
+var tgDataBy = []string{"day", "place", "channel", "item"}
 
 // tgData is a store's data, or its head office's (its head office brands
 // at all their outlets, brandID one of them; an order brought is one of
 // the brand at any outlet, §18.7), in the days and currency of the store b.
-func (a *App) tgData(ctx context.Context, sc tgScope, b *Branch, brandID int64, from, to, by string) (*TgData, error) {
+func (a *App) tgData(ctx context.Context, sc tgScope, b *Branch, brandID int64, from, to, by, channel string) (*TgData, error) {
 	if by == "" {
 		by = "day"
 	}
-	if by != "day" && by != "place" {
-		return nil, ErrValidation("by is day or place")
+	if !slices.Contains(tgDataBy, by) {
+		return nil, ErrValidation("by is day, place, channel or item")
+	}
+	if channel != "" && channel != "mall" && !tgChannelOK(channel) {
+		return nil, errTgChannel
 	}
 	loc := zoneOf(b.Timezone)
 	today, _ := time.Parse("2006-01-02", time.Now().In(loc).Format("2006-01-02"))
@@ -129,63 +166,91 @@ func (a *App) tgData(ctx context.Context, sc tgScope, b *Branch, brandID int64, 
 	if err != nil {
 		return nil, err
 	}
-	out := &TgData{Currency: b.Currency, From: f.Format("2006-01-02"), To: t.Format("2006-01-02"), By: by, BrandID: brandID, Rows: []TgDataRow{}}
-	keyOf := func(day, kind, term string) string {
-		if by == "day" {
-			return day
-		}
-		return kind + "\x00" + term
+	out := &TgData{Currency: b.Currency, From: f.Format("2006-01-02"), To: t.Format("2006-01-02"), By: by, Channel: channel, BrandID: brandID,
+		Rows: []TgDataRow{}}
+	// a row's key: its day, place, channel, or channel and listing
+	type key struct {
+		day, kind, term, channel, target string
+		id                               int64
 	}
-	rows := map[string]*TgDataRow{}
-	row := func(day, kind, term string) *TgDataRow {
-		k := keyOf(day, kind, term)
+	keyOf := func(k key) key {
+		switch by {
+		case "day":
+			return key{day: k.day}
+		case "place":
+			return key{kind: k.kind, term: k.term}
+		case "channel":
+			return key{channel: k.channel}
+		}
+		return key{channel: k.channel, target: k.target, id: k.id}
+	}
+	rows := map[key]*TgDataRow{}
+	row := func(k key) *TgDataRow {
+		k = keyOf(k)
 		r := rows[k]
 		if r == nil {
-			r = &TgDataRow{}
-			if by == "day" {
-				r.Day = day
-			} else {
-				r.Kind, r.Term = kind, term
-			}
+			r = &TgDataRow{Day: k.day, Kind: k.kind, Term: k.term, Channel: k.channel, Target: k.target, TargetID: k.id}
 			rows[k] = r
 		}
 		return r
 	}
 	if by == "day" { // every day of the stretch, even an empty one
 		for d := f; !d.After(t); d = d.AddDate(0, 0, 1) {
-			row(d.Format("2006-01-02"), "", "")
+			row(key{day: d.Format("2006-01-02")})
 		}
 	}
 	brand := "true"
-	args := []any{sc.id(), out.From, out.To, b.Currency}
+	args := []any{sc.id(), out.From, out.To, b.Currency, channel}
 	if brandID > 0 {
-		brand = sc.brand(5)
+		brand = sc.brand(6)
 		args = append(args, brandID)
 	}
-	err = rowsEach(ctx, a.DB, `SELECT s.day::text, s.kind, s.term, sum(s.shows)::int FROM tg_shows s JOIN tg_plans p ON p.id = s.plan_id
-		WHERE `+sc.plans(1)+` AND s.day BETWEEN $2::date AND $3::date AND p.currency = $4 AND `+brand+` GROUP BY 1, 2, 3`, args, func(r pgx.Rows) error {
-		var day, kind, term string
+	// a listing's shows are its own (tg_item_shows: a store's listing is
+	// shown by its own plan only); the mall's, its plans'
+	shows := `SELECT s.day::text, s.kind, s.term, p.channel, '', 0::bigint, sum(s.shows)::int FROM tg_shows s JOIN tg_plans p ON p.id = s.plan_id
+		WHERE ` + sc.plans(1) + ` AND s.day BETWEEN $2::date AND $3::date AND p.currency = $4 AND ($5 = '' OR p.channel = $5) AND ` + brand + `
+		GROUP BY 1, 2, 3, 4`
+	if by == "item" {
+		shows = `SELECT s.day::text, s.kind, s.term, p.channel, '', 0::bigint, sum(s.shows)::int FROM tg_shows s JOIN tg_plans p ON p.id = s.plan_id
+			WHERE ` + sc.plans(1) + ` AND s.day BETWEEN $2::date AND $3::date AND p.currency = $4 AND p.channel = 'mall' AND ($5 = '' OR $5 = 'mall')
+				AND ` + brand + ` GROUP BY 1, 2, 3, 4`
+		if sc.branch != 0 { // a head office has no plans of listings
+			lbrand := "true"
+			if brandID > 0 {
+				lbrand = "l.brand_id = $6"
+			}
+			shows += `
+			UNION ALL SELECT s.day::text, '', '', l.channel, s.target_kind, s.target_id, sum(s.shows)::int FROM tg_item_shows s
+				JOIN (SELECT 'house' AS kind, 'homes' AS channel, id, brand_id FROM house_listings WHERE branch_id = $1
+					UNION ALL SELECT 'yp', 'yp', id, brand_id FROM yp_entries WHERE branch_id = $1
+					UNION ALL SELECT 'job', 'jobs', id, brand_id FROM hire_posts WHERE branch_id = $1) l ON l.kind = s.target_kind AND l.id = s.target_id
+				WHERE s.day BETWEEN $2::date AND $3::date AND ($5 = '' OR l.channel = $5) AND ` + lbrand + ` GROUP BY 1, 2, 3, 4, 5, 6`
+		}
+	}
+	err = rowsEach(ctx, a.DB, shows, args, func(r pgx.Rows) error {
+		var k key
 		var n int
-		if err := r.Scan(&day, &kind, &term, &n); err != nil {
+		if err := r.Scan(&k.day, &k.kind, &k.term, &k.channel, &k.target, &k.id, &n); err != nil {
 			return err
 		}
-		row(day, kind, term).Shows += n
+		row(k).Shows += n
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
-	err = rowsEach(ctx, a.DB, `SELECT c.day::text, c.kind, c.term, count(*)::int, (count(*) FILTER (WHERE c.charged AND c.backed_at IS NULL))::int,
-			COALESCE(sum(c.price) FILTER (WHERE c.charged AND c.backed_at IS NULL), 0)::bigint
+	err = rowsEach(ctx, a.DB, `SELECT c.day::text, c.kind, c.term, c.channel, c.target_kind, COALESCE(c.target_id, 0), count(*)::int,
+			(count(*) FILTER (WHERE c.charged AND c.backed_at IS NULL))::int, COALESCE(sum(c.price) FILTER (WHERE c.charged AND c.backed_at IS NULL), 0)::bigint
 		FROM tg_clicks c JOIN tg_plans p ON p.id = c.plan_id
-		WHERE `+sc.clicks(1)+` AND c.day BETWEEN $2::date AND $3::date AND c.currency = $4 AND `+brand+` GROUP BY 1, 2, 3`, args, func(r pgx.Rows) error {
-		var day, kind, term string
+		WHERE `+sc.clicks(1)+` AND c.day BETWEEN $2::date AND $3::date AND c.currency = $4 AND ($5 = '' OR c.channel = $5) AND `+brand+`
+		GROUP BY 1, 2, 3, 4, 5, 6`, args, func(r pgx.Rows) error {
+		var k key
 		var n, paid int
 		var spent int64
-		if err := r.Scan(&day, &kind, &term, &n, &paid, &spent); err != nil {
+		if err := r.Scan(&k.day, &k.kind, &k.term, &k.channel, &k.target, &k.id, &n, &paid, &spent); err != nil {
 			return err
 		}
-		x := row(day, kind, term)
+		x := row(k)
 		x.Clicks += n
 		x.Paid += paid
 		x.Spent += spent
@@ -194,24 +259,33 @@ func (a *App) tgData(ctx context.Context, sc tgScope, b *Branch, brandID int64, 
 	if err != nil {
 		return nil, err
 	}
-	// the orders brought: the clicks signed in of the stretch, and the
-	// orders of their brands up to a day after it
+	// the orders and asks brought: the clicks signed in of the stretch, and
+	// the orders of their brands, the asks about their listings, up to a
+	// day after it
 	start := time.Date(f.Year(), f.Month(), f.Day(), 0, 0, 0, 0, loc)
 	end := time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, loc).AddDate(0, 0, 1)
 	type click struct {
-		at              time.Time
-		day, kind, term string
+		at time.Time
+		k  key
 	}
 	clicks := map[string][]click{} // brand (a head office brand) and person → clicks, the oldest first
-	err = rowsEach(ctx, a.DB, `SELECT COALESCE(p.chain_brand_id, c.brand_id), c.viewer, c.created_at, c.day::text, c.kind, c.term
+	var listed []tgAskClick
+	var at []key // listed[i]'s row
+	err = rowsEach(ctx, a.DB, `SELECT COALESCE(p.chain_brand_id, c.brand_id), c.viewer, c.created_at, c.day::text, c.kind, c.term, c.channel,
+			c.target_kind, COALESCE(c.target_id, 0)
 		FROM tg_clicks c JOIN tg_plans p ON p.id = c.plan_id
-		WHERE `+sc.clicks(1)+` AND c.day BETWEEN $2::date AND $3::date AND c.currency = $4 AND c.viewer <> '' AND `+brand+` ORDER BY c.created_at, c.id`, args,
+		WHERE `+sc.clicks(1)+` AND c.day BETWEEN $2::date AND $3::date AND c.currency = $4 AND ($5 = '' OR c.channel = $5) AND c.viewer <> ''
+			AND `+brand+` ORDER BY c.created_at, c.id`, args,
 		func(r pgx.Rows) error {
 			var brand int64
 			var viewer string
 			var x click
-			if err := r.Scan(&brand, &viewer, &x.at, &x.day, &x.kind, &x.term); err != nil {
+			if err := r.Scan(&brand, &viewer, &x.at, &x.k.day, &x.k.kind, &x.k.term, &x.k.channel, &x.k.target, &x.k.id); err != nil {
 				return err
+			}
+			if x.k.target != "" {
+				listed = append(listed, tgAskClick{viewer: viewer, target: x.k.target, id: x.k.id, at: x.at, row: len(at)})
+				at = append(at, x.k)
 			}
 			k := fmt.Sprintf("%d:%s", brand, viewer)
 			clicks[k] = append(clicks[k], x)
@@ -219,6 +293,13 @@ func (a *App) tgData(ctx context.Context, sc tgScope, b *Branch, brandID int64, 
 		})
 	if err != nil {
 		return nil, err
+	}
+	hits, err := a.tgAsks(ctx, a.DB, listed)
+	if err != nil {
+		return nil, err
+	}
+	for _, h := range hits {
+		row(at[h.row]).ask(h.kind)
 	}
 	if len(clicks) > 0 {
 		oargs := []any{sc.id(), start, end.Add(tgBrought), b.Currency}
@@ -254,13 +335,30 @@ func (a *App) tgData(ctx context.Context, sc tgScope, b *Branch, brandID int64, 
 			if i < 0 || at.Sub(cs[i].at) > tgBrought {
 				return nil
 			}
-			x := row(cs[i].day, cs[i].kind, cs[i].term)
+			x := row(cs[i].k)
 			x.Orders++
 			x.Amount += total
 			return nil
 		})
 		if err != nil {
 			return nil, err
+		}
+	}
+	if by == "item" {
+		var items []tgItemRef
+		for _, r := range rows {
+			if r.Target != "" {
+				items = append(items, tgItemRef{r.Target, r.TargetID})
+			}
+		}
+		names, err := tgItemNames(ctx, a.DB, items)
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range rows {
+			if n, ok := names[tgItemRef{r.Target, r.TargetID}]; ok {
+				r.Ref, r.Item = n.ref, n.title
+			}
 		}
 	}
 	for _, r := range rows {
@@ -270,14 +368,30 @@ func (a *App) tgData(ctx context.Context, sc tgScope, b *Branch, brandID int64, 
 		out.Total.Spent += r.Spent
 		out.Total.Orders += r.Orders
 		out.Total.Amount += r.Amount
+		for k, n := range r.AskKinds {
+			for range n {
+				out.Total.ask(k)
+			}
+		}
 		r.finish()
 		out.Rows = append(out.Rows, *r)
 	}
 	out.Total.finish()
 	sort.Slice(out.Rows, func(i, j int) bool {
 		x, y := out.Rows[i], out.Rows[j]
-		if by == "day" {
+		switch by {
+		case "day":
 			return x.Day > y.Day
+		case "channel":
+			return tgChannelOrder[x.Channel] < tgChannelOrder[y.Channel]
+		case "item":
+			if tgChannelOrder[x.Channel] != tgChannelOrder[y.Channel] {
+				return tgChannelOrder[x.Channel] < tgChannelOrder[y.Channel]
+			}
+			if x.Spent != y.Spent {
+				return x.Spent > y.Spent
+			}
+			return x.TargetID > y.TargetID
 		}
 		if tgKindOrder[x.Kind] != tgKindOrder[y.Kind] {
 			return tgKindOrder[x.Kind] < tgKindOrder[y.Kind]
@@ -290,7 +404,50 @@ func (a *App) tgData(ctx context.Context, sc tgScope, b *Branch, brandID int64, 
 	return out, nil
 }
 
-var tgKindOrder = map[string]int{"nearby": 0, "search": 1, "services": 2}
+// tgItemRef is a listing an ad was of: its kind (house, yp, market, job)
+// and id.
+type tgItemRef struct {
+	kind string
+	id   int64
+}
+
+// tgItemName is a listing's number to open it by (a home's and a directory
+// entry's code, the others' id) and its title; gone ones have none.
+type tgItemName struct{ ref, title string }
+
+// tgItemNames reads the listings' numbers and titles.
+func tgItemNames(ctx context.Context, q Querier, items []tgItemRef) (map[tgItemRef]tgItemName, error) {
+	out := map[tgItemRef]tgItemName{}
+	ids := map[string][]int64{"house": {}, "yp": {}, "market": {}, "job": {}}
+	for _, x := range items {
+		if _, ok := ids[x.kind]; ok && x.id > 0 {
+			ids[x.kind] = append(ids[x.kind], x.id)
+		}
+	}
+	if len(items) == 0 {
+		return out, nil
+	}
+	err := rowsEach(ctx, q, `SELECT 'house', id, code, title FROM house_listings WHERE id = ANY($1)
+		UNION ALL SELECT 'yp', id, code, name FROM yp_entries WHERE id = ANY($2)
+		UNION ALL SELECT 'market', id, id::text, title FROM market_listings WHERE id = ANY($3)
+		UNION ALL SELECT 'job', id, id::text, title FROM hire_posts WHERE id = ANY($4)`,
+		[]any{ids["house"], ids["yp"], ids["market"], ids["job"]}, func(r pgx.Rows) error {
+			var k tgItemRef
+			var n tgItemName
+			if err := r.Scan(&k.kind, &k.id, &n.ref, &n.title); err != nil {
+				return err
+			}
+			out[k] = n
+			return nil
+		})
+	return out, err
+}
+
+var tgKindOrder = map[string]int{"nearby": 0, "search": 1, "services": 2, "homes_rent": 3, "homes_sale": 4, "homes_biz": 5, "yp": 6, "jobs": 7}
+
+// tgChannelOrder is the channels' order on a page: the mall, then the
+// plaza's as its tabs are.
+var tgChannelOrder = map[string]int{"mall": 0, tgChHomes: 1, tgChYp: 2, tgChJobs: 3, tgChMarket: 4}
 
 // zoneOf is the store's time zone, UTC when it cannot be read.
 func zoneOf(tz string) *time.Location {
@@ -302,22 +459,24 @@ func zoneOf(tz string) *time.Location {
 
 // ---- the month's bill (TG49) ----
 
-// TgBillRow is a day and a brand of the month: clicks, paid for, what was
-// taken, what was given back of it, and what that leaves.
+// TgBillRow is a day, a brand and a channel of the month: clicks, paid
+// for, what was taken, what was given back of it, and what that leaves.
 type TgBillRow struct {
 	Day       string `json:"day"`
 	BrandID   int64  `json:"brand_id"`
 	BrandName string `json:"brand_name"`
-	Shows     int    `json:"shows"`
-	Clicks    int    `json:"clicks"`
-	Paid      int    `json:"paid"`
-	Taken     int64  `json:"taken"`
-	Back      int64  `json:"back"`
-	Spent     int64  `json:"spent"`
+	// Channel: mall, homes, yp or jobs (docs/LISTING_ADS_DESIGN.md §9.3)
+	Channel string `json:"channel,omitempty"`
+	Shows   int    `json:"shows"`
+	Clicks  int    `json:"clicks"`
+	Paid    int    `json:"paid"`
+	Taken   int64  `json:"taken"`
+	Back    int64  `json:"back"`
+	Spent   int64  `json:"spent"`
 }
 
-// TgBill is a store's month of ads (TG49): a row a day and brand that had
-// any, and the month's sums. Tax and invoices wait for the platform's
+// TgBill is a store's month of ads (TG49): a row a day, brand and channel
+// that had any, and the month's sums. Tax and invoices wait for the platform's
 // company (§19).
 type TgBill struct {
 	Month    string      `json:"month"`
@@ -352,42 +511,42 @@ func (a *App) tgBill(ctx context.Context, sc tgScope, b *Branch, month string) (
 	first, last := m.Format("2006-01-02"), m.AddDate(0, 1, -1).Format("2006-01-02")
 	out := &TgBill{Month: month, Currency: b.Currency, Rows: []TgBillRow{}, Open: now.Format("2006-01") <= month}
 	rows := map[string]*TgBillRow{}
-	row := func(day string, brand int64, name string) *TgBillRow {
-		k := fmt.Sprintf("%s:%d", day, brand)
+	row := func(day string, brand int64, name, channel string) *TgBillRow {
+		k := fmt.Sprintf("%s:%d:%s", day, brand, channel)
 		if rows[k] == nil {
-			rows[k] = &TgBillRow{Day: day, BrandID: brand, BrandName: name}
+			rows[k] = &TgBillRow{Day: day, BrandID: brand, BrandName: name, Channel: channel}
 		}
 		return rows[k]
 	}
-	err = rowsEach(ctx, a.DB, `SELECT s.day::text, COALESCE(p.chain_brand_id, p.brand_id), COALESCE(cb.name, br.name), sum(s.shows)::int
+	err = rowsEach(ctx, a.DB, `SELECT s.day::text, COALESCE(p.chain_brand_id, p.brand_id), COALESCE(cb.name, br.name), p.channel, sum(s.shows)::int
 		FROM tg_shows s JOIN tg_plans p ON p.id = s.plan_id LEFT JOIN brands br ON br.id = p.brand_id LEFT JOIN chain_brands cb ON cb.id = p.chain_brand_id
-		WHERE `+sc.plans(1)+` AND s.day BETWEEN $2::date AND $3::date AND p.currency = $4 GROUP BY 1, 2, 3`,
+		WHERE `+sc.plans(1)+` AND s.day BETWEEN $2::date AND $3::date AND p.currency = $4 GROUP BY 1, 2, 3, 4`,
 		[]any{sc.id(), first, last, b.Currency}, func(r pgx.Rows) error {
-			var day, name string
+			var day, name, channel string
 			var brand int64
 			var n int
-			if err := r.Scan(&day, &brand, &name, &n); err != nil {
+			if err := r.Scan(&day, &brand, &name, &channel, &n); err != nil {
 				return err
 			}
-			row(day, brand, name).Shows += n
+			row(day, brand, name, channel).Shows += n
 			return nil
 		})
 	if err != nil {
 		return nil, err
 	}
-	err = rowsEach(ctx, a.DB, `SELECT c.day::text, COALESCE(p.chain_brand_id, c.brand_id), COALESCE(cb.name, br.name), count(*)::int,
+	err = rowsEach(ctx, a.DB, `SELECT c.day::text, COALESCE(p.chain_brand_id, c.brand_id), COALESCE(cb.name, br.name), c.channel, count(*)::int,
 			(count(*) FILTER (WHERE c.charged))::int,
 			COALESCE(sum(c.price) FILTER (WHERE c.charged), 0)::bigint, COALESCE(sum(c.price) FILTER (WHERE c.backed_at IS NOT NULL), 0)::bigint
 		FROM tg_clicks c JOIN tg_plans p ON p.id = c.plan_id JOIN brands br ON br.id = c.brand_id LEFT JOIN chain_brands cb ON cb.id = p.chain_brand_id
-		WHERE `+sc.clicks(1)+` AND c.day BETWEEN $2::date AND $3::date AND c.currency = $4 GROUP BY 1, 2, 3`,
+		WHERE `+sc.clicks(1)+` AND c.day BETWEEN $2::date AND $3::date AND c.currency = $4 GROUP BY 1, 2, 3, 4`,
 		[]any{sc.id(), first, last, b.Currency}, func(r pgx.Rows) error {
-			var day, name string
+			var day, name, channel string
 			var brand, taken, back int64
 			var n, paid int
-			if err := r.Scan(&day, &brand, &name, &n, &paid, &taken, &back); err != nil {
+			if err := r.Scan(&day, &brand, &name, &channel, &n, &paid, &taken, &back); err != nil {
 				return err
 			}
-			x := row(day, brand, name)
+			x := row(day, brand, name, channel)
 			x.Clicks += n
 			x.Paid += paid
 			x.Taken += taken
@@ -408,10 +567,14 @@ func (a *App) tgBill(ctx context.Context, sc tgScope, b *Branch, month string) (
 		out.Rows = append(out.Rows, *r)
 	}
 	sort.Slice(out.Rows, func(i, j int) bool {
-		if out.Rows[i].Day != out.Rows[j].Day {
-			return out.Rows[i].Day < out.Rows[j].Day
+		x, y := out.Rows[i], out.Rows[j]
+		if x.Day != y.Day {
+			return x.Day < y.Day
 		}
-		return out.Rows[i].BrandID < out.Rows[j].BrandID
+		if x.BrandID != y.BrandID {
+			return x.BrandID < y.BrandID
+		}
+		return tgChannelOrder[x.Channel] < tgChannelOrder[y.Channel]
 	})
 	return out, nil
 }
@@ -435,10 +598,31 @@ type TgCountryDay struct {
 	Free *int64 `json:"free"`
 }
 
+// TgChannelDay is a channel's ads today in a currency (each store's day,
+// each 推一推's): the clicks, those paid for and what they took, the
+// people's part of them (个人推广金, the rest is the stores' 推广金), the
+// plans of stores that can show and the people's 推一推 on
+// (docs/LISTING_ADS_DESIGN.md §9.4 总览按频道).
+type TgChannelDay struct {
+	Channel      string `json:"channel"`
+	Currency     string `json:"currency"`
+	Clicks       int    `json:"clicks"`
+	Paid         int    `json:"paid"`
+	Spent        int64  `json:"spent"`
+	PersonClicks int    `json:"person_clicks"`
+	PersonPaid   int    `json:"person_paid"`
+	PersonSpent  int64  `json:"person_spent"`
+	Plans        int    `json:"plans"`
+	Boosts       int    `json:"boosts"`
+	// Free: clicks not paid for, in tenths of a percent of all (无效点击占比)
+	Free *int64 `json:"free"`
+}
+
 // TgOverview is the platform's 竞价推广 总览.
 type TgOverview struct {
 	Enabled   bool           `json:"enabled"`
 	Countries []TgCountryDay `json:"countries"`
+	Channels  []TgChannelDay `json:"channels"`
 	Appeals   int            `json:"appeals"`
 	Reports   int            `json:"reports"`
 	Words     int            `json:"words"`
@@ -447,7 +631,7 @@ type TgOverview struct {
 
 // AdminTgOverview is the platform's day of ads, by country.
 func (a *App) AdminTgOverview(ctx context.Context) (*TgOverview, error) {
-	out := &TgOverview{Countries: []TgCountryDay{}}
+	out := &TgOverview{Countries: []TgCountryDay{}, Channels: []TgChannelDay{}}
 	err := a.DB.QueryRow(ctx, `SELECT COALESCE((SELECT enabled FROM tg_setup), false),
 			(SELECT count(*) FROM tg_appeals WHERE status = 'asked')::int, (SELECT count(*) FROM tg_reports WHERE done_at IS NULL)::int,
 			(SELECT count(*) FROM tg_bids WHERE status = 'review')::int,
@@ -485,6 +669,48 @@ func (a *App) AdminTgOverview(ctx context.Context) (*TgOverview, error) {
 		}
 		out.Countries = append(out.Countries, x)
 		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	// by channel: the stores' clicks and plans, the people's clicks and
+	// 推一推 (the people's are given back only when booked, so not taken
+	// back here is the same as tg_clicks')
+	err = rowsEach(ctx, a.DB, `WITH s AS (SELECT x.channel AS ch, x.currency AS cur, count(*) AS n,
+				count(*) FILTER (WHERE x.charged AND x.backed_at IS NULL) AS paid,
+				COALESCE(sum(x.price) FILTER (WHERE x.charged AND x.backed_at IS NULL), 0) AS spent
+			FROM tg_clicks x JOIN branches b ON b.id = x.branch_id WHERE x.day = (now() AT TIME ZONE b.timezone)::date GROUP BY 1, 2),
+		pe AS (SELECT x.channel AS ch, x.currency AS cur, count(*) AS n,
+				count(*) FILTER (WHERE x.charged AND x.backed_at IS NULL) AS paid,
+				COALESCE(sum(x.price) FILTER (WHERE x.charged AND x.backed_at IS NULL), 0) AS spent
+			FROM tgc_clicks x JOIN tg_boosts bo ON bo.id = x.boost_id WHERE x.day = (now() AT TIME ZONE bo.tz)::date GROUP BY 1, 2),
+		p AS (SELECT p.channel AS ch, p.currency AS cur, count(*) AS plans FROM tg_plans p
+			WHERE p.active AND p.paused_at IS NULL AND NOT tg_blocked(p.merchant_id) GROUP BY 1, 2),
+		bo AS (SELECT channel AS ch, currency AS cur, count(*) AS boosts FROM tg_boosts WHERE status = 'on' AND ends_at > now() GROUP BY 1, 2),
+		k AS (SELECT ch, cur FROM s UNION SELECT ch, cur FROM pe UNION SELECT ch, cur FROM p UNION SELECT ch, cur FROM bo)
+		SELECT k.ch, k.cur, (COALESCE(s.n, 0) + COALESCE(pe.n, 0))::int, (COALESCE(s.paid, 0) + COALESCE(pe.paid, 0))::int,
+			(COALESCE(s.spent, 0) + COALESCE(pe.spent, 0))::bigint, COALESCE(pe.n, 0)::int, COALESCE(pe.paid, 0)::int, COALESCE(pe.spent, 0)::bigint,
+			COALESCE(p.plans, 0)::int, COALESCE(bo.boosts, 0)::int
+		FROM k LEFT JOIN s ON s.ch = k.ch AND s.cur = k.cur LEFT JOIN pe ON pe.ch = k.ch AND pe.cur = k.cur
+			LEFT JOIN p ON p.ch = k.ch AND p.cur = k.cur LEFT JOIN bo ON bo.ch = k.ch AND bo.cur = k.cur`, nil, func(r pgx.Rows) error {
+		var x TgChannelDay
+		if err := r.Scan(&x.Channel, &x.Currency, &x.Clicks, &x.Paid, &x.Spent, &x.PersonClicks, &x.PersonPaid, &x.PersonSpent, &x.Plans,
+			&x.Boosts); err != nil {
+			return err
+		}
+		if x.Clicks > 0 {
+			v := halfUp(int64(x.Clicks-x.Paid)*1000, int64(x.Clicks))
+			x.Free = &v
+		}
+		out.Channels = append(out.Channels, x)
+		return nil
+	})
+	sort.SliceStable(out.Channels, func(i, j int) bool {
+		x, y := out.Channels[i], out.Channels[j]
+		if tgChannelOrder[x.Channel] != tgChannelOrder[y.Channel] {
+			return tgChannelOrder[x.Channel] < tgChannelOrder[y.Channel]
+		}
+		return x.Currency < y.Currency
 	})
 	return out, err
 }

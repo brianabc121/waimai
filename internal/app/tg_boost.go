@@ -72,6 +72,10 @@ type TgBoost struct {
 	Spent  int64 `json:"spent"`
 	Clicks int   `json:"clicks"`
 	Shows  int   `json:"shows"`
+	// Asks: the asks its clicks brought (TG99, tgAsks); PerAsk: Spent ÷
+	// Asks, half up (每个咨询花了多少), none without one
+	Asks   int    `json:"asks"`
+	PerAsk *int64 `json:"per_ask"`
 	// the platform's
 	Name  string `json:"name,omitempty"`
 	Phone string `json:"phone,omitempty"`
@@ -133,10 +137,57 @@ func (a *App) listTgBoosts(ctx context.Context, platform bool, where string, arg
 			out.Boosts = append(out.Boosts, b)
 			return nil
 		})
+	if err != nil {
+		return nil, err
+	}
 	if len(out.Boosts) > tgBoostPage {
 		out.Boosts, out.More = out.Boosts[:tgBoostPage], true
 	}
-	return out, err
+	return out, a.tgBoostAsks(ctx, out.Boosts)
+}
+
+// tgBoostAsks counts the asks each 推一推's clicks brought (TG99): of the
+// people signed in who clicked, within 24 hours, once a person.
+func (a *App) tgBoostAsks(ctx context.Context, list []*TgBoost) error {
+	if len(list) == 0 {
+		return nil
+	}
+	ids := make([]int64, len(list))
+	at := map[int64]*TgBoost{}
+	for i, b := range list {
+		ids[i], at[b.ID] = b.ID, b
+	}
+	var clicks []tgAskClick
+	var of []int64 // clicks[i]'s 推一推
+	err := rowsEach(ctx, a.DB, `SELECT boost_id, viewer, target_kind, target_id, created_at FROM tgc_clicks WHERE boost_id = ANY($1) AND viewer IS NOT NULL`,
+		[]any{ids}, func(r pgx.Rows) error {
+			var c tgAskClick
+			var boost int64
+			if err := r.Scan(&boost, &c.viewer, &c.target, &c.id, &c.at); err != nil {
+				return err
+			}
+			c.row = len(of)
+			clicks = append(clicks, c)
+			of = append(of, boost)
+			return nil
+		})
+	if err != nil {
+		return err
+	}
+	hits, err := a.tgAsks(ctx, a.DB, clicks)
+	if err != nil {
+		return err
+	}
+	for _, h := range hits {
+		at[of[h.row]].Asks++
+	}
+	for _, b := range list {
+		if b.Asks > 0 {
+			v := halfUp(b.Spent, int64(b.Asks))
+			b.PerAsk = &v
+		}
+	}
+	return nil
 }
 
 func (a *App) tgBoost(ctx context.Context, id int64, platform bool) (*TgBoost, error) {

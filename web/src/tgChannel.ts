@@ -3,11 +3,15 @@
 // for its directory entry and for its jobs (§20.8), each listing's score of how complete it is,
 // whether it may be promoted and why not. Every number is the server's: the
 // page sends what the owner typed and shows what comes back.
-import { extend } from './i18n'
+import { extend, t } from './i18n'
 import type { TgBlock, TgFloor, TgPlan } from './tg'
 
 export type TgChannel = 'homes' | 'yp' | 'jobs'
 export const TG_CHANNELS: TgChannel[] = ['homes', 'yp', 'jobs']
+// a place of a listing's ad as the pages write it: 房屋 · 租房, 黄页, 招聘
+export const tgChannelPlace = (kind: string) => kind.startsWith('homes_') ? `${t('tg.ch.homes')} · ${t('tg.ch.k.' + kind)}` : t('tg.ch.k.' + kind)
+// a channel's name: 商城, 房屋, 黄页, 招聘, 二手闲置
+export const tgChannelName = (ch?: string) => t('tg.ch.' + (ch || 'mall'))
 
 export interface TgMiss { item: string; points: number }
 export interface TgItemReview {
@@ -18,7 +22,7 @@ export interface TgItemReview {
 export interface TgItemRow {
   code: string; title: string; kind: string; brand_id: number; complete: { score: number; missing: TgMiss[] | null }
   e: number; c: number; points: number; can: boolean; why?: string; review?: TgItemReview; picked: boolean
-  shows: number; clicks: number; paid: number; spent: number
+  shows: number; clicks: number; paid: number; spent: number; asks?: number
 }
 export interface TgChannelBrand { brand_id: number; brand_name: string; items: number; plan: TgPlan | null }
 export interface TgChannelPage {
@@ -36,6 +40,7 @@ extend({
   'tg.ch.homes': ['房屋', 'Homes'],
   'tg.ch.yp': ['黄页', 'Directory'],
   'tg.ch.jobs': ['招聘', 'Jobs'],
+  'tg.ch.market': ['二手闲置', 'Second-hand'],
   'tg.ch.hint': ['一个品牌每个频道一个计划，各自的出价和每日预算；钱都从这一本推广金扣。', 'One plan per brand in each channel, each with its own bids and daily budget; all of it is paid from the same ads credit.'],
   'tg.ch.k.homes_rent': ['租房', 'To rent'],
   'tg.ch.k.homes_sale': ['买房', 'For sale'],
@@ -56,7 +61,7 @@ extend({
   'tg.ch.picked': ['只推选中的', 'Only the ones I tick'],
   'tg.ch.one_hint': ['同一页最多出你一条：系统每次挑这次结果里质量分最高的那条。', 'At most one of yours on a page: each time the one with the best quality among the results is picked.'],
   'tg.ch.c.item': ['条目', 'Listing'], 'tg.ch.c.complete': ['信息完整度', 'How complete'], 'tg.ch.c.points': ['质量分', 'Quality'],
-  'tg.ch.c.can': ['能不能推', 'May it be promoted'], 'tg.ch.c.week': ['这周 曝光 / 点击 / 花费', 'This week: seen / clicks / spent'], 'tg.ch.c.pick': ['推', 'On'],
+  'tg.ch.c.can': ['能不能推', 'May it be promoted'], 'tg.ch.c.week': ['这周 曝光 / 点击 / 花费 / 咨询', 'This week: seen / clicks / spent / asks'], 'tg.ch.c.pick': ['推', 'On'],
   'tg.ch.none': ['这家店在这个频道还没有条目。', 'This store has nothing in this channel yet.'],
   'tg.ch.can': ['能推', 'Yes'],
   'tg.ch.cannot': ['不能推', 'No'],
