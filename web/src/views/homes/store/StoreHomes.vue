@@ -6,9 +6,9 @@
 // once. Beside them the newest conversations, the license numbers the country
 // asks for and the last 7 or 30 days. ?saved=<码> comes from the form, ?lic=1
 // from the form's word that a number is missing.
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { t } from '../../../i18n'
+import { locale, t } from '../../../i18n'
 import { checkLabel, houseDay, housePrice, houseShape, phaseName } from '../../../homes'
 import type { ModAction } from '../../../posts'
 import { latest } from '../../../retry'
@@ -24,6 +24,10 @@ import { answerWant, keepHouse, moreError, wantBudget, wantShape, wantsForHome, 
 import '../../../officeStrings'
 
 const bid = session.branchId!
+// Excel 批量导入 and the sheet out (§23.11): the import's page loads when opened
+const HomesImport = defineAsyncComponent(() => import('./StoreHomesImport.vue'))
+const importing = ref(false)
+const exportURL = computed(() => `/api/v1/merchant/branches/${bid}/homes/export?lang=${encodeURIComponent(locale.value)}`)
 const route = useRoute(), router = useRouter()
 type Tab = typeof STORE_HOUSE_TABS[number]
 // a home just saved that waits for the platform is shown where it waits
@@ -166,6 +170,8 @@ async function sendFit(w: HouseWant) {
       <div class="ox-acts">
         <router-link to="/merchant/homes/talks" class="btn" data-testid="store-homes-talks">💬 {{ t('fy.sm.t.title') }}<span v-if="homesBadge.unread" class="nn">{{ homesBadge.unread }}</span></router-link>
         <router-link to="/merchant/homes/viewings" class="btn" data-testid="store-homes-viewings" data-help="store-home-viewings">🏠 {{ t('fy.sm.v.title') }}</router-link>
+        <button v-if="!storeOff" type="button" class="btn" data-testid="store-homes-import" data-help="store-homes-import" @click="importing = true">📥 {{ t('fy.sm.import') }}</button>
+        <a v-if="list?.tabs.all" class="btn" :href="exportURL" download data-testid="store-homes-export" data-help="store-homes-export">📤 {{ t('fy.sm.export') }}</a>
         <router-link v-if="!storeOff" to="/merchant/homes/new" class="btn primary" data-testid="store-home-new" data-help="store-home-new">＋ {{ t('fy.sm.new') }}</router-link>
       </div>
     </div>
@@ -224,6 +230,7 @@ async function sendFit(w: HouseWant) {
                 <td class="right"><span class="ox-ops">
                   <router-link v-if="h.status !== 'removed' && h.phase !== 'off'" :to="`/merchant/homes/${h.code}/edit`" class="op red" data-testid="store-home-edit">{{ t('fy.sm.edit') }}</router-link>
                   <router-link v-if="h.status === 'published' && live(h)" :to="`/homes/${h.code}`" class="op" target="_blank">{{ t('fy.sm.view') }}</router-link>
+                  <router-link v-if="h.status !== 'removed' && !storeOff" :to="`/merchant/homes/new?copy=${h.code}`" class="op" data-testid="store-home-copy" data-help="store-home-copy">{{ t('fy.sm.copy') }}</router-link>
                   <router-link v-if="h.status !== 'removed' && (live(h) || h.status === 'pending' || h.check)" :to="`/merchant/homes/${h.code}/check`" class="op"
                     data-testid="store-home-check" :data-check="h.check || 'none'">{{ checkLabel(h.check, h.papers) }}</router-link>
                   <button v-if="h.said_gone" type="button" class="op red" :disabled="busy === h.code" data-testid="store-home-keep" @click="keep(h)">{{ t(dealOf(h) === 'rent' ? 'fy.g.keep_rent' : 'fy.g.keep_sale') }}</button>
@@ -312,6 +319,7 @@ async function sendFit(w: HouseWant) {
       </aside>
     </div>
   </div>
+  <HomesImport v-if="importing" :bid="bid" @close="importing = false" @done="load(); loadLic()" />
   </div>
 </template>
 

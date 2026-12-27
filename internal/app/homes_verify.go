@@ -590,7 +590,8 @@ func houseCheckRound(ctx context.Context, tx pgx.Tx) (int, error) {
 // platform to look up in the official list (PRC's in the Philippines).
 type AdminHouseLicense struct {
 	ID int64 `json:"id"`
-	// Of: brand (the store's, under one of its brands), or staff (a person's)
+	// Of: brand (the store's, under one of its brands), staff (a person's),
+	// or presale (a home's license to sell, FY58: ID is the home's)
 	Of        string     `json:"of"`
 	Number    string     `json:"number"`
 	CheckedAt *time.Time `json:"checked_at,omitempty"`
@@ -607,11 +608,18 @@ type AdminHouseLicense struct {
 	NoName   string `json:"no_name"`
 	CheckURL string `json:"check_url,omitempty"`
 	Homes    int    `json:"homes"`
+	// a presale's: the home and its state
+	Code   string `json:"code,omitempty"`
+	Title  string `json:"title,omitempty"`
+	Status string `json:"status,omitempty"`
 }
 
-// AdminHouseLicenseQuery: Todo, only those not checked within the year.
+// AdminHouseLicenseQuery: Todo, only those not checked within the year (a
+// presale's: not checked); Presale, the licenses to sell of the homes not
+// built yet instead of the stores' numbers.
 type AdminHouseLicenseQuery struct {
 	Todo    bool
+	Presale bool
 	Country string
 	Q       string
 	Offset  int
@@ -619,6 +627,9 @@ type AdminHouseLicenseQuery struct {
 
 // AdminHouseLicenses lists the numbers of the stores that list homes.
 func (a *App) AdminHouseLicenses(ctx context.Context, f AdminHouseLicenseQuery) ([]*AdminHouseLicense, error) {
+	if f.Presale {
+		return a.adminHousePresales(ctx, f)
+	}
 	where := []string{"b.deleted_at IS NULL", "'homes' = ANY (b.service_modes) OR EXISTS (SELECT 1 FROM house_listings h WHERE h.branch_id = b.id)"}
 	args := []any{}
 	arg := func(v any) string { args = append(args, v); return fmt.Sprintf("$%d", len(args)) }
@@ -663,6 +674,69 @@ func (a *App) AdminHouseLicenses(ctx context.Context, f AdminHouseLicenseQuery) 
 		list = []*AdminHouseLicense{}
 	}
 	return list, err
+}
+
+// adminHousePresales lists the licenses to sell of the presales up or
+// waiting (FY58), those not looked up first. A presale is a store's.
+func (a *App) adminHousePresales(ctx context.Context, f AdminHouseLicenseQuery) ([]*AdminHouseLicense, error) {
+	where := []string{"h.kind = 'presale'", "h.license_no <> ''", "h.status IN ('pending', 'published', 'folded')",
+		"h.phase NOT IN ('off', 'expired')", "b.deleted_at IS NULL"}
+	args := []any{}
+	arg := func(v any) string { args = append(args, v); return fmt.Sprintf("$%d", len(args)) }
+	if f.Todo {
+		where = append(where, "h.license_checked_at IS NULL")
+	}
+	if f.Country != "" {
+		where = append(where, "h.country_code = "+arg(strings.ToUpper(f.Country)))
+	}
+	if q := strings.TrimSpace(f.Q); q != "" {
+		like := arg("%" + likeEscape(q) + "%")
+		where = append(where, "(h.license_no ILIKE "+like+" OR h.title ILIKE "+like+" OR h.building ILIKE "+like+" OR b.name ILIKE "+like+
+			" OR coalesce(br.name, '') ILIKE "+like+" OR h.code = upper("+arg(q)+"))")
+	}
+	rows, err := a.DB.Query(ctx, `SELECT h.id, h.license_no, h.license_checked_at, h.license_checked_at IS NOT NULL,
+			coalesce(nullif(cb.display_name, ''), cb.username, ''), h.updated_at, b.id, b.name, coalesce(CASE WHEN br.is_main THEN '' ELSE br.name END, ''),
+			coalesce(nullif(u.display_name, ''), u.username, ''), h.country_code, coalesce(hc.presale_no_name, ''), coalesce(hc.presale_check_url, ''),
+			h.code, h.title, h.status
+		FROM house_listings h
+			JOIN branches b ON b.id = h.branch_id
+			LEFT JOIN brands br ON br.id = h.brand_id
+			LEFT JOIN users u ON u.id = h.agent_user_id
+			LEFT JOIN house_countries hc ON hc.country_code = h.country_code
+			LEFT JOIN users cb ON cb.id = h.license_checked_by
+		WHERE `+strings.Join(where, " AND ")+`
+		ORDER BY h.license_checked_at IS NOT NULL, h.license_checked_at DESC, h.created_at DESC, h.id LIMIT 50 OFFSET `+arg(max(f.Offset, 0)), args...)
+	if err != nil {
+		return nil, err
+	}
+	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (*AdminHouseLicense, error) {
+		x := &AdminHouseLicense{Of: "presale", Homes: 1}
+		return x, r.Scan(&x.ID, &x.Number, &x.CheckedAt, &x.Fresh, &x.CheckedBy, &x.UpdatedAt, &x.BranchID, &x.Store, &x.Brand, &x.Person,
+			&x.Country, &x.NoName, &x.CheckURL, &x.Code, &x.Title, &x.Status)
+	})
+	if list == nil {
+		list = []*AdminHouseLicense{}
+	}
+	return list, err
+}
+
+// CheckHousePresale says the platform found a presale's license to sell in
+// the official list (on), or takes that back (FY58). The number changed, it
+// is not checked any more (homes_write.go).
+func (a *App) CheckHousePresale(ctx context.Context, actor AdminActor, id int64, on bool) error {
+	return a.inTx(ctx, func(tx pgx.Tx) error {
+		var number, code string
+		err := tx.QueryRow(ctx, `UPDATE house_listings SET license_checked_at = CASE WHEN $2 THEN now() END,
+				license_checked_by = CASE WHEN $2 THEN nullif($3, 0) END
+			WHERE id=$1 AND kind = 'presale' AND license_no <> '' AND status <> 'deleted' RETURNING license_no, code`, id, on, actor.ID).Scan(&number, &code)
+		if isNoRows(err) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		return adminAudit(ctx, tx, actor, "house.presale_checked", "house", id, map[string]any{"code": code, "number": number, "on": on})
+	})
 }
 
 // CheckHouseLicense says the platform found the number in the official

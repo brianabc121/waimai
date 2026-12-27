@@ -306,7 +306,7 @@ export const router = createRouter({
         { path: 'yp', component: () => import('./views/yp/StoreYpView.vue') },
         // 房源 (docs/HOMES_DESIGN.md §11): the same form as a customer's, with the store's
         { path: 'homes', component: () => import('./views/homes/store/StoreHomes.vue') },
-        { path: 'homes/new', component: () => import('./views/homes/HomeEdit.vue'), props: () => ({ bid: session.branchId ?? 0 }) },
+        { path: 'homes/new', component: () => import('./views/homes/HomeEdit.vue'), props: r => ({ bid: session.branchId ?? 0, copy: typeof r.query.copy === 'string' ? r.query.copy : undefined }) },
         { path: 'homes/:code([A-Za-z0-9]{8})/edit', component: () => import('./views/homes/HomeEdit.vue'), props: r => ({ code: r.params.code, bid: session.branchId ?? 0 }) },
         { path: 'homes/:code([A-Za-z0-9]{8})/check', component: () => import('./views/homes/HomeCheck.vue'), props: r => ({ code: r.params.code, bid: session.branchId ?? 0 }) },
         { path: 'homes/talks', component: () => import('./views/homes/store/StoreHomeTalks.vue') },

@@ -803,6 +803,7 @@ func (a *App) houseOf(ctx context.Context, code string, viewer, store int64, at 
 	}
 	d := &HouseDetail{HouseCard: card, CardID: card.id, Role: card.Lister.Role, Furnish: card.furnish, Cook: card.cook, Pets: card.pets, Fees: card.fees, Langs: card.langs}
 	var status, country, licenseNo string
+	var licenseChecked *time.Time
 	var items, amenities []string
 	var mates, photos, plans, msgrs, renders []byte
 	var phone string
@@ -812,11 +813,11 @@ func (a *App) houseOf(ctx context.Context, code string, viewer, store int64, at 
 	var mine HouseMine
 	err = a.DB.QueryRow(ctx, `SELECT status, flags, country_code, intro, lang, floor, street, items, amenities, roommates, title_type, foreign_ok, loan,
 			finish, built_year, tax_note, min_months, view_times, photos, plans, phone, messengers, show_phone, exact, published_at, expires_at,
-			talking_until, views, favs, chats, reveals, handover, license_no, renders, frontage, food_ok, said_gone_at
+			talking_until, views, favs, chats, reveals, handover, license_no, renders, frontage, food_ok, said_gone_at, license_checked_at
 		FROM house_listings WHERE id=$1`, card.id).
 		Scan(&status, &mine.Flags, &country, &d.Intro, &d.Lang, &d.Floor, &d.Street, &items, &amenities, &mates, &d.TitleType, &d.ForeignOK, &d.Loan,
 			&d.Finish, &d.BuiltYear, &d.TaxNote, &d.MinMonths, &d.ViewTimes, &photos, &plans, &phone, &msgrs, &showPhone, &exact, &d.Published,
-			&expires, &talking, &mine.Views, &mine.Favs, &mine.Chats, &mine.Reveals, &d.Handover, &licenseNo, &renders, &d.Frontage, &d.FoodOK, &d.SaidGone)
+			&expires, &talking, &mine.Views, &mine.Favs, &mine.Chats, &mine.Reveals, &d.Handover, &licenseNo, &renders, &d.Frontage, &d.FoodOK, &d.SaidGone, &licenseChecked)
 	if err != nil {
 		return nil, err
 	}
@@ -870,8 +871,9 @@ func (a *App) houseOf(ctx context.Context, code string, viewer, store int64, at 
 		d.Renders = []PostPhoto{}
 	}
 	if card.Kind == "presale" && licenseNo != "" {
-		// the platform does not vouch for it: the page says so (FY58)
-		d.Presale = &HouseLicense{Name: c.PresaleNoName, Number: licenseNo, URL: c.PresaleCheckURL}
+		// the platform does not vouch for it: the page says so (FY58), and
+		// says 平台查过 when it found it in the official list
+		d.Presale = &HouseLicense{Name: c.PresaleNoName, Number: licenseNo, URL: c.PresaleCheckURL, Checked: licenseChecked}
 	}
 	if card.Deal == "rent" || card.Deal == "biz" && card.BizDeal != "sale" {
 		u := houseUpfront(card.Price, card.Advance, card.Deposit, card.fees.AgentFee)

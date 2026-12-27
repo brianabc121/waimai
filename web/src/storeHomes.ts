@@ -114,6 +114,8 @@ export const licenseOf = (name: string, n: string): HouseLicense => ({ name, num
 extend({
   'fy.sm.title': ['房源', 'Homes'],
   'fy.sm.new': ['发布房源', 'List a home'],
+  'fy.sm.import': ['批量导入', 'Import'], 'fy.sm.export': ['导出 Excel', 'Export to Excel'], 'fy.sm.copy': ['复制一套', 'Copy'],
+  'fy.sm.copied': ['复制了“{t}”：照片和户型图留着，视频没带过来。改成另一套的楼层、面积、价钱再发布。', 'Copied “{t}”: the photos and plans are kept, not the videos. Make it the other home (floor, size, price), then list it.'],
   'fy.sm.list_h': ['房源列表', 'Homes'], 'fy.sm.list_hint': ['一行一套，“缺什么”提醒补全', 'One a row; “Missing” says what to add'],
   'fy.sm.tab.live': ['在租在售', 'Up'], 'fy.sm.tab.talking': ['有人在谈', 'Under offer'], 'fy.sm.tab.done': ['已租出已卖', 'Rented or sold'],
   'fy.sm.tab.pending': ['审核中', 'In review'], 'fy.sm.tab.ended': ['已过期下架', 'Ended'], 'fy.sm.tab.all': ['全部', 'All'],

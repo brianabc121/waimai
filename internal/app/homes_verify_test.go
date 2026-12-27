@@ -337,3 +337,97 @@ func TestStoreHouseChecks(t *testing.T) {
 	}
 	wantCode(t, testApp.CheckHouseLicense(ctx, admin, 0, true), "NOT_FOUND")
 }
+
+// A presale's license to sell the platform found in the official list: the
+// page says 平台查过 beside the number; the number changed, it is not (FY58).
+func TestHousePresaleChecked(t *testing.T) {
+	need(t)
+	ctx := context.Background()
+	h := newHomesCity(t)
+	houseRules(t, func(r *app.HouseRules) { r.StoreNewHeld = 0 })
+	h.agentCountry(t)
+	bid, owner, brand := h.s.branchID, storeOwner(t, h.s), mainBrand(t, h.s.branchID)
+	noErr(t, testApp.SetStoreHouseLicense(ctx, bid, owner, app.HouseLicenseIn{BrandID: brand, Number: word("REB ")}))
+	pre := h.storeHomeIn(t)
+	pre.Deal, pre.Kind, pre.Role, pre.Price, pre.Advance, pre.Deposit = "sale", "presale", "developer", 1250000000, nil, nil
+	pre.Handover, pre.TitleType, pre.ForeignOK, pre.LicenseNo = "2028-06", "contract", "yes", word("LTS No. ")
+	home, err := testApp.CreateStoreHouse(ctx, bid, owner, pre, uniq("k"))
+	noErr(t, err)
+	id, _, _ := houseRow(t, home.Code)
+	decideLast(t, "house", id, app.DecideIn{Decision: "keep"})
+	admin := adminActor(t)
+
+	// on 执照核对 with the presales, not with the stores' numbers
+	todo := func() []*app.AdminHouseLicense {
+		t.Helper()
+		l, err := testApp.AdminHouseLicenses(ctx, app.AdminHouseLicenseQuery{Todo: true, Presale: true, Country: h.p.cc, Q: home.Code})
+		noErr(t, err)
+		return l
+	}
+	l := todo()
+	if len(l) != 1 || l[0].ID != id || l[0].Of != "presale" || l[0].Number != pre.LicenseNo || l[0].Code != home.Code || l[0].Fresh || l[0].Store == "" {
+		t.Fatalf("the presale to look up %+v", l)
+	}
+	stores, err := testApp.AdminHouseLicenses(ctx, app.AdminHouseLicenseQuery{Country: h.p.cc})
+	noErr(t, err)
+	for _, x := range stores {
+		if x.Of == "presale" {
+			t.Fatal("a presale among the stores' numbers")
+		}
+	}
+	page, err := testApp.HouseOf(ctx, home.Code, 0, nil, "zh")
+	noErr(t, err)
+	if page.Presale == nil || page.Presale.Number != pre.LicenseNo || page.Presale.Checked != nil {
+		t.Fatalf("not looked up yet %+v", page.Presale)
+	}
+
+	noErr(t, testApp.CheckHousePresale(ctx, admin, id, true))
+	if len(todo()) != 0 {
+		t.Fatal("a presale looked up is still to do")
+	}
+	page, err = testApp.HouseOf(ctx, home.Code, 0, nil, "zh")
+	noErr(t, err)
+	if page.Presale == nil || page.Presale.Checked == nil {
+		t.Fatalf("平台查过 %+v", page.Presale)
+	}
+	var audits int
+	noErr(t, testApp.DB.QueryRow(ctx, `SELECT count(*) FROM admin_audit_logs WHERE action='house.presale_checked' AND target_id=$1`, id).Scan(&audits))
+	if audits != 1 {
+		t.Fatalf("%d written down", audits)
+	}
+
+	// the store writes it again as it was: still looked up; another number:
+	// not (an edited presale waits for the platform again: read the row)
+	looked := func() bool {
+		t.Helper()
+		var on bool
+		noErr(t, testApp.DB.QueryRow(ctx, `SELECT license_checked_at IS NOT NULL FROM house_listings WHERE id=$1`, id).Scan(&on))
+		return on
+	}
+	again, err := testApp.StoreHouseOf(ctx, bid, home.Code)
+	noErr(t, err)
+	again.Intro += " 样板间可以看。"
+	_, err = testApp.EditStoreHouse(ctx, bid, owner, home.Code, *again)
+	noErr(t, err)
+	if !looked() {
+		t.Fatal("the same number written again is no longer looked up")
+	}
+	again.LicenseNo = word("LTS No. ")
+	_, err = testApp.EditStoreHouse(ctx, bid, owner, home.Code, *again)
+	noErr(t, err)
+	if looked() {
+		t.Fatal("a new number is looked up")
+	}
+
+	// taken back; not a presale's
+	noErr(t, testApp.CheckHousePresale(ctx, admin, id, true))
+	noErr(t, testApp.CheckHousePresale(ctx, admin, id, false))
+	if len(todo()) != 1 {
+		t.Fatal("taken back, it is to do again")
+	}
+	noErr(t, testApp.SetStoreHouseLicense(ctx, bid, owner, app.HouseLicenseIn{UserID: owner, Number: word("PRC ")}))
+	rent, err := testApp.CreateStoreHouse(ctx, bid, owner, h.storeHomeIn(t), uniq("k"))
+	noErr(t, err)
+	rid, _, _ := houseRow(t, rent.Code)
+	wantCode(t, testApp.CheckHousePresale(ctx, admin, rid, true), "NOT_FOUND")
+}

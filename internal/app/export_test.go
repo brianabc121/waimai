@@ -1052,3 +1052,10 @@ func SetRecoCity(newest, good int) func() {
 	recoCityNew, recoCityGood = newest, good
 	return func() { recoCityNew, recoCityGood = n, g }
 }
+
+// the words of a sheet of homes (homes_import.go)
+var (
+	HouseAmountForTest   = houseAmount
+	HouseAgentFeeForTest = houseAgentFeeOf
+	HouseDayForTest      = houseDayOf
+)
