@@ -14,6 +14,7 @@ import { communityError, type PostFace, type PostMedia } from './posts'
 import type { PostPhoto } from './plaza'
 import type { HouseMode } from './homesNav'
 import type { HouseSeen, HouseViewing } from './homesMore'
+import type { HousePlace, HousePlaceKm, HouseSame } from './homesMap'
 import './homesNav'
 import type { ListingAd } from './tgAd'
 
@@ -38,8 +39,11 @@ export interface HouseCard {
   said_gone?: boolean
   // a store pays for it to be here (docs/LISTING_ADS_DESIGN.md TG69)
   ad?: ListingAd
+  // its building's page, /homes/b/<code> (FY75)
+  building_code?: string
 }
-export interface HousePage { homes: HouseCard[]; more: boolean; next?: number; total: number; mode: HouseMode; currency?: string }
+// from: the place the distances are from (离公司, FY78)
+export interface HousePage { homes: HouseCard[]; more: boolean; next?: number; total: number; mode: HouseMode; currency?: string; from?: HousePlace }
 export interface HousesHome { mode: HouseMode; country?: string; currency?: string; rent: number; sale: number; biz: number }
 export interface HouseFee { how: string; amount?: number }
 export interface HouseAgentFee { how: string; tenths?: number; amount?: number; note?: string }
@@ -63,6 +67,8 @@ export interface HouseDetail extends HouseCard {
   // 看过的人说 (FY40), the lister missed visits of late (FY38), when people said it is gone (FY50),
   // what the reader said of it, the reader's visit (homesMore.ts)
   seen?: HouseSeen | null; lister_missed?: boolean; said_gone_at?: string; my_gone?: string; my_viewing?: HouseViewing
+  // what the same kind asks in its building (FY77), how far from the reader's places (FY78; homesMap.ts)
+  same?: HouseSame; places?: HousePlaceKm[]
 }
 export interface HouseNumber { phone: string; messengers: Record<string, string>; left?: number }
 export interface MyHouse extends HouseCard { status: string; flags: string[]; expires_at: string; views: number; favs: number; chats: number; reveals: number; unread: number }
@@ -91,6 +97,8 @@ export interface HouseAsk {
   q?: string; sort?: string; offset?: number; biz_deal?: string
   // ads by the default order (TG63); seen: the ads' codes of the pages before (TG67)
   ads?: boolean; seen?: string
+  // a part of the map, "s,w,n,e" (搜这一片, FY8); the place distances are from, 1 or 2 (FY78)
+  box?: string; from?: number
 }
 
 export const HOUSE_TABS: HouseDeal[] = ['rent', 'sale', 'biz']
@@ -170,10 +178,12 @@ export function houseShape(h: Pick<HouseCard, 'kind' | 'beds' | 'baths' | 'size_
     : h.beds ? t('fy.beds_baths', { b: h.beds, w: h.baths }) : t('fy.studio')
   return [rooms, t('fy.sqm', { n: +h.size_sqm.toFixed(1) }), h.floor_band ? t('fy.band.' + h.floor_band) : ''].filter(Boolean).join(' · ')
 }
-// where: "Palm Grove Tower · Makati · 0.8 公里"
-export function houseWhere(h: Pick<HouseCard, 'building' | 'tower' | 'area' | 'distance_km'>): string {
+// where: "Palm Grove Tower · Makati · 0.8 公里"; from a place one often
+// goes, "离公司 2.3 公里" (FY78)
+export function houseWhere(h: Pick<HouseCard, 'building' | 'tower' | 'area' | 'distance_km'>, from = ''): string {
   const d = h.distance_km
-  const km = d == null ? '' : d < 1 ? t('fy.m', { n: Math.max(100, Math.round(d * 10) * 100) }) : t('fy.km', { n: d < 10 ? d.toFixed(1) : Math.round(d) })
+  let km = d == null ? '' : d < 1 ? t('fy.m', { n: Math.max(100, Math.round(d * 10) * 100) }) : t('fy.km', { n: d < 10 ? d.toFixed(1) : Math.round(d) })
+  if (km && from) km = t('fy.pl.km', { name: from, km })
   return [[h.building, h.tower].filter(Boolean).join(' '), h.area, km].filter(Boolean).join(' · ')
 }
 // 入住先付 on a card: "入住先付 ₱114,000（预付 1 + 押金 2）"

@@ -930,6 +930,10 @@ func (a *App) writeHouse(ctx context.Context, by houseBy, code string, in HouseI
 			}
 		}
 		out.ID, out.Code, out.Status, out.Flags = old.id, code, status, chk.flags
+		// the building it is in (FY75)
+		if err := houseBuildingSet(ctx, tx, old.id); err != nil {
+			return err
+		}
 		if err := a.afterHouseWrite(ctx, tx, cr, old.id, by, status, chk); err != nil {
 			return err
 		}
