@@ -118,7 +118,8 @@ const len = (s: string) => [...s].length
         <template v-if="!l.ai_read && page?.ai"> · {{ t('ad.nw.i.ai_waiting') }}</template></p>
       <p v-if="l.note" class="note">{{ l.note }}</p>
       <ul class="items">
-        <li v-for="it in l.items" :key="it.id"><b>{{ it.source }}</b><small v-if="it.trust" class="muted"> · {{ t('ad.nw.tr.' + it.trust) }}</small>：
+        <li v-for="it in l.items" :key="it.id"><i v-if="it.ops" class="tag info" :title="t('ad.nw.ib.ops_tip', { key: it.ops })" data-testid="ni-ops">{{ t('ad.nw.ib.ops') }}</i>
+          <b>{{ it.source }}</b><small v-if="it.trust" class="muted"> · {{ t('ad.nw.tr.' + it.trust) }}</small>：
           <a :href="it.url" target="_blank" rel="noopener noreferrer">{{ it.title }}</a>
           <small v-if="it.published_at" class="muted"> · {{ fmtDateTime(it.published_at) }}</small>
           <p v-if="it.summary" class="sum small muted">{{ it.summary }}</p></li>

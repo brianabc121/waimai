@@ -5,7 +5,8 @@
 // closing one; what was done as them (YY7); and the limits with the
 // emergency switch (YY102). The accounts are made by the scripts through
 // /ops/v1. The second batch's tabs (overview, batch jobs, posts, sources,
-// takedowns) and the third's messages are their own files, loaded when opened.
+// takedowns), the third's messages and the fourth's directory and news are
+// their own files, loaded when opened.
 import '../opsAdmin'
 import { computed, defineAsyncComponent, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -23,9 +24,11 @@ const PostsTab = defineAsyncComponent(() => import('./coldstart/OpsPostsTab.vue'
 const SourcesTab = defineAsyncComponent(() => import('./coldstart/OpsSourcesTab.vue'))
 const TakedownsTab = defineAsyncComponent(() => import('./coldstart/OpsTakedownsTab.vue'))
 const ChatsTab = defineAsyncComponent(() => import('./coldstart/OpsChatsTab.vue'))
+const DirectoryTab = defineAsyncComponent(() => import('./coldstart/OpsDirectoryTab.vue'))
+const NewsTab = defineAsyncComponent(() => import('./coldstart/OpsNewsTab.vue'))
 
 const route = useRoute(), router = useRouter()
-const TABS = ['overview', 'accounts', 'jobs', 'posts', 'chats', 'sources', 'takedowns', 'log', 'rules'] as const
+const TABS = ['overview', 'accounts', 'jobs', 'posts', 'directory', 'news', 'chats', 'sources', 'takedowns', 'log', 'rules'] as const
 type Tab = typeof TABS[number]
 const tab = ref<Tab>(TABS.includes(route.query.tab as Tab) ? route.query.tab as Tab : 'overview')
 // the accounts and the record are read again each time they are opened
@@ -148,6 +151,8 @@ const groups: { g: string; keys: string[] }[] = [
   { g: 'checks', keys: ['check_first', 'check_share', 'check_day'] },
   { g: 'videos', keys: ['video_day', 'video_mins', 'render_mins'] },
   { g: 'chats', keys: ['chat_day', 'chat_key_day', 'chat_all_day', 'chat_first'] },
+  { g: 'directory', keys: ['yp_day', 'yp_trial', 'yp_trial_days', 'yp_trial_flags'] },
+  { g: 'news', keys: ['news_lead_day', 'news_draft_day'] },
   { g: 'calls', keys: ['read', 'write', 'running', 'daily'] },
 ]
 const rowOf = (k: string) => opsRuleRows.find(r => r.k === k)!
@@ -269,11 +274,13 @@ onMounted(async () => {
     <SourcesTab v-else-if="tab === 'sources'" />
     <TakedownsTab v-else-if="tab === 'takedowns'" />
     <ChatsTab v-else-if="tab === 'chats'" />
+    <DirectoryTab v-else-if="tab === 'directory'" />
+    <NewsTab v-else-if="tab === 'news'" />
 
     <template v-else-if="tab === 'log'">
       <div class="row wrap ocs-filter">
         <div class="tabs">
-          <button v-for="a in ['', 'account', 'comment', 'follow', 'post', 'job', 'takedown']" :key="a" type="button" :class="{ on: lf.action === a }" :data-action="a" @click="lf.action = a">
+          <button v-for="a in ['', 'account', 'comment', 'follow', 'post', 'job', 'chat', 'yp', 'news', 'fx', 'takedown']" :key="a" type="button" :class="{ on: lf.action === a }" :data-action="a" @click="lf.action = a">
             {{ a ? t('ad.ops.act.' + a) : t('ad.ops.l.all') }}</button></div>
         <template v-if="lf.account_id"><span class="tag">{{ t('ad.ops.l.filter_account', { name: lf.account }) }}</span>
           <button class="btn small" @click="lf.account_id = 0; lf.account = ''">{{ t('ad.ops.l.clear') }}</button></template>

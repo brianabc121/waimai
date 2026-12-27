@@ -309,7 +309,8 @@ async function remove() {
       </template>
 
       <div v-if="p.src && part !== 'says'" class="ops-src" data-testid="post-ops-src">{{ opsLine }}<template v-if="p.src.url"> · <a :href="p.src.url" target="_blank" rel="noopener nofollow">{{ t('ops.src.open') }}</a></template>
-        <span v-if="p.src.ai" class="ops-ai" data-testid="post-ops-ai">{{ t('ops.src.ai') }}</span></div>
+        <span v-if="p.src.ai" class="ops-ai" data-testid="post-ops-ai">{{ t('ops.src.ai') }}</span>
+        <span v-if="p.src.not_ad" class="ops-not-ad" data-testid="post-ops-not-ad">{{ t('ops.src.not_ad') }}</span></div>
       <div v-if="part !== 'says'" class="meta">
         <i v-if="p.pinned" class="pin">{{ t('fd.pinned') }}</i>
         <time v-if="!detail">{{ when(p.at) }}<template v-if="src === 'follow' && p.area"> · {{ p.area }}</template><template v-if="p.edited"> · {{ t('fd.edited') }}</template></time>
@@ -482,7 +483,7 @@ async function remove() {
 .meta { display: flex; align-items: center; gap: 10px; margin-top: 10px; font-size: 13px; color: var(--muted); }
 .ops-src { margin-top: 8px; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
 .ops-src a { color: inherit; text-decoration: underline; }
-.ops-ai { display: block; margin-top: 2px; }
+.ops-ai, .ops-not-ad { display: block; margin-top: 2px; }
 .pin { font-style: normal; color: var(--red, #9b1c1c); }
 .act { display: inline-flex; align-items: center; gap: 4px; border: 0; background: none; color: var(--muted); cursor: pointer; padding: 2px 4px; font-size: 13px; }
 .act.on { color: var(--red, #9b1c1c); }

@@ -154,7 +154,7 @@ extend({
   'ad.nw.d.mk.skip': ['这处不改', 'Leave it'], 'ad.nw.d.mk.report': ['这条规则不对？', 'Rule wrong?'],
   'ad.nw.d.mk.reported': ['已发给平台管理员看', 'Sent to the administrators'],
   // the desk's list (§12.1)
-  'ad.nw.v.mine': ['我的草稿', 'My drafts'], 'ad.nw.v.review_me': ['待我复核', 'For me to review'], 'ad.nw.write_brief': ['写快讯', 'Write a brief'],
+  'ad.nw.v.mine': ['我的草稿', 'My drafts'], 'ad.nw.v.review_me': ['待我复核', 'For me to review'], 'ad.nw.v.ops_me': ['待我复核 · 来自接口', 'From the API, for me'], 'ad.nw.write_brief': ['写快讯', 'Write a brief'],
   'ad.nw.lack': ['还差：{what}', 'Lacks: {what}'], 'ad.nw.lack_none': ['可以发了', 'Ready to go'], 'ad.nw.waited': ['等了 {t}', 'waiting {t}'],
   'ad.nw.expired': ['已过期', 'Out of date'], 'ad.nw.min': ['{n} 分钟', '{n} min'], 'ad.nw.hours': ['{n} 小时', '{n} h'], 'ad.nw.days': ['{n} 天', '{n} d'],
   // 写法词表 (§6.3)
@@ -212,6 +212,18 @@ extend({
   // the list (§12.1)
   'ad.nw.at_you': ['@你', '@you'], 'ad.nw.editing': ['{name} 正在改', '{name} is writing'], 'ad.nw.submits': ['第 {n} 次提交', 'sent {n} times'],
   'ad.nw.pending': ['有修改稿', 'Draft change'], 'ad.nw.pending_review': ['修改稿等复核', 'Change in review'],
+  // written through the platform's operations API (docs/OPS_API_DESIGN.md YY72–YY75)
+  'ad.nw.ops_tag': ['接口', 'API'], 'ad.nw.ops_tip': ['运营接口写的（密钥：{key}）', 'Written through the operations API (key: {key})'],
+  'ad.nw.pending_ops': ['接口修改稿', 'Change from the API'],
+  'ad.nw.d.ops.draft': ['这篇是运营接口按你的名字写的草稿（密钥：{key}）。核对事实、勾选发布前的检查后由你发布；你保存过以后就归你，接口不能再改。', 'The operations API wrote this draft in your name (key: {key}). Check the facts and the boxes, then put it out yourself; once you save it, it is yours and the API may not change it.'],
+  'ad.nw.d.ops.taken': ['这篇是运营接口写的（密钥：{key}），你改过以后已经归你，接口不能再改。', 'The operations API wrote this (key: {key}); you changed it since, so it is yours and the API may not change it.'],
+  'ad.nw.d.ops.out': ['这篇是运营接口写的（密钥：{key}）。接口还能交修改稿，交来的在这里等你核对后点“更新”。', 'The operations API wrote this (key: {key}). It may send changes; they wait here for you to check and update.'],
+  'ad.nw.d.ops.pending': ['运营接口交了一份修改稿（密钥：{key}），已经填在下面。看“改了什么”，核对后点“更新”才会发出去。', 'The operations API sent a change (key: {key}), filled in below. See what changed, check it, and only “Update” puts it out.'],
+  'ad.nw.d.nt.k.ops_create': ['接口建稿', 'written by the API'], 'ad.nw.d.nt.k.ops_edit': ['接口改稿', 'changed by the API'], 'ad.nw.d.nt.k.ops_update': ['接口修改稿', 'change from the API'],
+  'ad.nw.d.nt.ops_by': ['运营接口 · {key}', 'Operations API · {key}'],
+  'ad.nw.d.nt.ops.ops_create': ['按你的名字建了这篇草稿，等你核对后发布。', 'Wrote this draft in your name, for you to check and put out.'],
+  'ad.nw.d.nt.ops.ops_edit': ['改了这篇草稿。', 'Changed this draft.'],
+  'ad.nw.d.nt.ops.ops_update': ['交了一份修改稿，等你核对后更新。', 'Sent a change, for you to check and update.'],
   // review d70f746, batch 7 (docs/reviews/R12-d70f746.md §7.7)
   'ad.nw.miss.expires': ['有效期已经过了，或者早于发布时间', 'its “holds until” is past, or before it goes out'],
   'ad.nw.d.r.expires_past': ['“有效到”已经过了，或者早于发布时间', '“Holds until” is past, or before it goes out'], 'ad.nw.d.r.expires_sub': ['改到以后，或者清空', 'Set it later, or clear it'],

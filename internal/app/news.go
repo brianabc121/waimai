@@ -791,6 +791,9 @@ type NewsDeskInfo struct {
 	// @-ed me unread, and who is on the desk to @
 	Mentions int          `json:"mentions"`
 	People   []NewsPerson `json:"people"`
+	// Ops: what the operations API wrote for me that waits for me
+	// (docs/OPS_API_DESIGN.md YY74, 待我复核 · 来自接口)
+	Ops int `json:"ops"`
 }
 
 // NewsDeskInfoOf answers the desk's frame.
@@ -839,6 +842,9 @@ func (a *App) NewsDeskInfoOf(ctx context.Context, d NewsDesk) (*NewsDeskInfo, er
 		return nil, err
 	}
 	if out.People, err = a.newsPeople(ctx); err != nil {
+		return nil, err
+	}
+	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM news_articles n WHERE `+newsOpsMineSQL, d.UserID).Scan(&out.Ops); err != nil {
 		return nil, err
 	}
 	return out, nil

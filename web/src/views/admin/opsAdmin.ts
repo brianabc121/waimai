@@ -22,7 +22,9 @@ export interface OpsRules {
   follow_day: number; follow_max: number; read: number; write: number; running: number; daily: number
   post_day: number; city_post_day: number; cap_from: number; cap_share: number; cap_info: number
   check_first: number; check_share: number; check_day: number; video_day: number; video_mins: number; render_mins: number
-  chat_day: number; chat_key_day: number; chat_all_day: number; chat_first: number; off: boolean
+  chat_day: number; chat_key_day: number; chat_all_day: number; chat_first: number
+  // the directory (YY70) and the news (YY77), the fourth batch's
+  yp_day: number; yp_trial: number; yp_trial_days: number; yp_trial_flags: number; news_lead_day: number; news_draft_day: number; off: boolean
 }
 // what the second batch's tabs read (docs/OPS_API_DESIGN.md §8, §13, §14, YY24, YY92)
 export interface OpsWatchRow {
@@ -39,11 +41,26 @@ export interface OpsJob {
   id: number; kind: string; status: 'queued' | 'running' | 'done' | 'cancelled'; validate_only: boolean; spread?: { from: string; to: string } | null
   total: number; done: number; counts: Record<string, number>; note?: string; key_id: number; created_at: string; started_at?: string | null; finished_at?: string | null
 }
-export interface OpsJobItem { seq: number; ref?: string; status: string; post_id?: number; publish_at?: string | null; error?: Record<string, unknown>; at?: string | null }
+// post_id: a post's; entry_id and code: the directory's entry (kind directory); lead_id and code (new, joined): the news's lead (kind news_leads)
+export interface OpsJobItem {
+  seq: number; ref?: string; status: string; post_id?: number; entry_id?: number; lead_id?: number; code?: string; publish_at?: string | null
+  error?: Record<string, unknown>; at?: string | null
+}
 export interface OpsSrcLine { name: string; kind: string; date?: string; url?: string; by?: string; ai?: boolean }
 export interface OpsPostRow {
   id: number; account_id: number; account: string; key_id: number; key: string; plaza_id: number; plaza: string; body: string; status: string
   src: OpsSrcLine; kind: string; check?: string; ref?: string; day: string; publish_at: string; created_at: string; likes: number; comments: number
+}
+// 冷启动 › 黄页 (YY61–YY70): what the keys put in, its state as the directory has it
+export interface OpsYpRow {
+  id: number; code: string; name: string; category: string; plaza_id: number; state: string; verified: boolean; ref?: string; job_id?: number
+  flags: number; source: OpsSrcLine; created_at: string
+}
+// 冷启动 › 新闻 (YY71–YY77): the news the keys wrote; taken: an editor saved it since, it is theirs
+export interface OpsNewsRow {
+  id: number; kind: string; status: string; title: string; editor: string; editor_name: string; rev: number; taken: boolean; missing: string[]; ai: boolean
+  pending: boolean; pending_ops?: boolean; pending_review?: boolean; link?: string; lead_id?: number; ref?: string; created_at: string; updated_at: string
+  published_at?: string | null; key_id?: number; key?: string
 }
 export interface OpsSource {
   id: number; name: string; url: string; kind: string; uses: string; domains: string[]; credit: string; license_note?: string
@@ -82,6 +99,8 @@ export const opsRuleRows: { k: Exclude<keyof OpsRules, 'off'>; min: number; max:
   { k: 'cap_info', min: 1, max: 10000 }, { k: 'check_first', min: 0, max: 100 }, { k: 'check_share', min: 0, max: 100 }, { k: 'check_day', min: 0, max: 50 },
   { k: 'video_day', min: 0, max: 20 }, { k: 'video_mins', min: 0, max: 6000 }, { k: 'render_mins', min: 0, max: 1440 },
   { k: 'chat_day', min: 0, max: 500 }, { k: 'chat_key_day', min: 0, max: 5000 }, { k: 'chat_all_day', min: 0, max: 20000 }, { k: 'chat_first', min: 1, max: 5 },
+  { k: 'yp_day', min: 0, max: 20000 }, { k: 'yp_trial', min: 0, max: 2000 }, { k: 'yp_trial_days', min: 0, max: 60 }, { k: 'yp_trial_flags', min: 1, max: 100 },
+  { k: 'news_lead_day', min: 0, max: 20000 }, { k: 'news_draft_day', min: 0, max: 2000 },
 ]
 
 extend({
@@ -100,8 +119,8 @@ extend({
   'ad.ops.p.accounts': ['建和管运营号', 'Make and manage accounts'], 'ad.ops.p.feed': ['看动态和评论', 'Read posts and comments'],
   'ad.ops.p.comment': ['以运营号评论和关注', 'Comment and follow as an account'], 'ad.ops.p.post': ['以运营号发动态和视频、批量任务', 'Post and send videos as an account, batch jobs'],
   'ad.ops.p.chat': ['运营号私聊顾客和商家', 'Message customers and stores as an account'], 'ad.ops.p.support': ['以平台客服回复', 'Answer support chats as the platform'],
-  'ad.ops.p.directory': ['黄页（第四批）', 'Directory (batch 4)'], 'ad.ops.p.news': ['新闻线索和草稿（第四批）', 'News leads and drafts (batch 4)'],
-  'ad.ops.p.fx': ['汇率推送（第四批）', 'Exchange rates (batch 4)'],
+  'ad.ops.p.directory': ['导入黄页条目', 'Put entries in the directory'], 'ad.ops.p.news': ['新闻线索、草稿和修改稿，以运营号评论新闻', 'News leads, drafts and changes; comment on news as an account'],
+  'ad.ops.p.fx': ['汇率推送和改错', 'Push and correct exchange rates'],
   'ad.ops.f.perms_hint': ['至少一项', 'At least one'],
   'ad.ops.f.scope_all': ['全部', 'All'], 'ad.ops.f.scope_some': ['选几个', 'Some accounts'], 'ad.ops.f.scope_city': ['某几个城市的', 'Those of some cities'],
   'ad.ops.f.scope_city_hint': ['用这把密钥建的运营号也只能在这几个城市', 'Accounts this key makes may only be in these cities too'],
@@ -132,6 +151,7 @@ extend({
   'ad.ops.tab.accounts': ['运营号', 'Accounts'], 'ad.ops.tab.log': ['记录', 'Log'], 'ad.ops.tab.rules': ['设置', 'Settings'],
   'ad.ops.tab.overview': ['总览', 'Overview'], 'ad.ops.tab.jobs': ['批量任务', 'Batch jobs'], 'ad.ops.tab.posts': ['运营内容', 'Posts'],
   'ad.ops.tab.sources': ['来源', 'Sources'], 'ad.ops.tab.takedowns': ['删除请求', 'Takedowns'], 'ad.ops.tab.chats': ['私聊', 'Messages'],
+  'ad.ops.tab.directory': ['黄页', 'Directory'], 'ad.ops.tab.news': ['新闻', 'News'],
   // ---- 私聊 (YY55, YY57) ----
   'ad.ops.m.hint': ['运营号和顾客的私聊。程序通过接口回；顾客说了“转人工”或者程序交出来的，在这里由平台的人回。你回了以后程序只能看不能写，点“交回给程序”再交回去。', 'The accounts’ conversations with customers. The scripts answer through the API; one the customer asked a person for, or the script handed over, is answered here. Once you answer the script only reads it; “Back to the script” hands it back.'],
   'ad.ops.m.h.yes': ['要人工回的', 'For a person'], 'ad.ops.m.h.no': ['程序在回的', 'With the script'], 'ad.ops.m.h.all': ['全部', 'All'],
@@ -298,4 +318,59 @@ extend({
   'ad.ops.r.video_mins': ['所有运营号每天合计最多几分钟', 'Minutes of video a day (all accounts)'],
   'ad.ops.r.render_mins': ['其中要服务器重新压缩的最多几分钟', 'Of those, minutes the server converts'],
   'ad.ops.r.foot': ['服务器忙时运营密钥第一个让路（p95 超过 500 毫秒先拒运营密钥）。', 'When the server is busy ops keys are the first refused (p95 over 500 ms).'],
+  // the fourth batch: the directory (YY70) and the news (YY77)
+  'ad.ops.r.g_directory': ['黄页导入', 'Directory entries'],
+  'ad.ops.r.yp_day': ['所有密钥每天最多导入几条', 'Entries all keys put in a day'],
+  'ad.ops.r.yp_trial': ['同一个城市的同一个分类先导几条', 'Entries of one kind in one city at first'],
+  'ad.ops.r.yp_trial_days': ['最早那条上了几天才能接着导', 'Days the first must be out before more'],
+  'ad.ops.r.yp_trial_flags': ['而且被报错的不到百分之几', 'And per cent said to be wrong, under'],
+  'ad.ops.r.g_news': ['新闻', 'News'],
+  'ad.ops.r.news_lead_day': ['所有密钥每天最多推几条线索', 'Leads all keys push a day'],
+  'ad.ops.r.news_draft_day': ['所有密钥每天最多建几篇草稿', 'Drafts all keys write a day'],
+  // the record: the fourth batch's and the third's
+  'ad.ops.act.yp': ['黄页', 'Directory'], 'ad.ops.act.news': ['新闻', 'News'], 'ad.ops.act.fx': ['汇率', 'Rates'], 'ad.ops.act.chat': ['私聊', 'Messages'],
+  'ad.ops.act.yp.create': ['导入黄页条目', 'Put an entry in'], 'ad.ops.act.yp.delete': ['撤回黄页条目', 'Took an entry back'],
+  'ad.ops.act.yp.held': ['可能重复，进“黄页 › 导入”', 'May be there already: waits in 黄页 › 导入'],
+  'ad.ops.act.yp.merge': ['合并进已有条目', 'Merged into an entry'], 'ad.ops.act.yp.drop': ['丢掉导入的一条', 'Dropped an entry put in'],
+  'ad.ops.act.yp.verify': ['核实导入的条目', 'Checked an entry put in'],
+  'ad.ops.act.news.leads': ['推线索', 'Pushed leads'], 'ad.ops.act.news.create': ['建草稿', 'Wrote a draft'], 'ad.ops.act.news.edit': ['改草稿', 'Changed a draft'],
+  'ad.ops.act.news.update': ['交修改稿', 'Sent a change'], 'ad.ops.act.news.image': ['传新闻图片', 'Sent a news picture'],
+  'ad.ops.act.news_comment.create': ['评论新闻', 'Commented on news'], 'ad.ops.act.news_comment.delete': ['删新闻评论', 'Deleted a news comment'],
+  'ad.ops.act.fx.push': ['推汇率', 'Pushed rates'], 'ad.ops.act.fx.fix': ['改一天的汇率（等确认）', 'Corrected a day’s rate (to be confirmed)'],
+  'ad.ops.act.chat.start': ['先找顾客私聊', 'Wrote to a customer first'], 'ad.ops.act.chat.store': ['找商家私聊', 'Wrote to a store'],
+  'ad.ops.act.chat.admin_send': ['后台以运营号回复', 'Answered as the account in the back office'],
+  'ad.ops.act.chat.handoff': ['私聊转人工', 'A chat passed to a person'], 'ad.ops.act.chat.handback': ['私聊交回程序', 'A chat handed back to the script'],
+  'ad.ops.act.support.handoff': ['客服转人工', 'Support passed to a person'], 'ad.ops.act.support.handback': ['客服交回程序', 'Support handed back to the script'],
+  'ad.ops.obj.yp': ['黄页条目 #{id}', 'Entry #{id}'], 'ad.ops.obj.yp_held': ['导入待定 #{id}', 'Waiting entry #{id}'],
+  'ad.ops.obj.news': ['新闻 #{id}', 'News #{id}'], 'ad.ops.obj.news_lead': ['线索 #{id}', 'Lead #{id}'], 'ad.ops.obj.news_comment': ['新闻评论 #{id}', 'News comment #{id}'],
+  'ad.ops.obj.news_image': ['新闻图片', 'News picture'], 'ad.ops.obj.fx': ['汇率', 'Rates'], 'ad.ops.obj.fx_held': ['待确认的汇率 #{id}', 'Rate to confirm #{id}'],
+  // batch jobs of the three kinds
+  'ad.ops.j.kind.posts': ['动态', 'Posts'], 'ad.ops.j.kind.directory': ['黄页', 'Directory'], 'ad.ops.j.kind.news_leads': ['新闻线索', 'News leads'],
+  'ad.ops.j.made_it': ['结果', 'Made'],
+  'ad.ops.j.lead': ['线索 #{id}', 'Lead #{id}'], 'ad.ops.j.lead_joined': ['并进线索 #{id}', 'Joined lead #{id}'],
+  // 冷启动 › 黄页 (YY61–YY70)
+  'ad.ops.y.hint': ['接口导入的条目标“平台整理 · 待商家确认”，后台“黄页 › 待核实”核实后挂“平台核实”，老板认领后归老板。可能重复的进“黄页 › 导入”。', 'Entries put in by the keys say “Put together by us · owner to confirm”; once checked in 黄页 › 待核实 they say “Verified by us”, and once claimed they are the owner’s. Ones that may be there already wait in 黄页 › 导入.'],
+  'ad.ops.y.to_check': ['去核实', 'Check them'], 'ad.ops.y.to_imports': ['可能重复的', 'May be there already'],
+  'ad.ops.y.key_all': ['全部密钥', 'Every key'], 'ad.ops.y.state_all': ['全部状态', 'Every state'],
+  'ad.ops.y.name': ['条目', 'Entry'], 'ad.ops.y.source': ['资料来源', 'Source'], 'ad.ops.y.state': ['状态', 'State'], 'ad.ops.y.flags': ['报错', 'Said wrong'],
+  'ad.ops.y.made': ['导入', 'Put in'], 'ad.ops.y.checked': ['平台核实', 'Verified'], 'ad.ops.y.unchecked': ['待核实', 'To check'],
+  'ad.ops.y.st.review': ['待审核', 'In review'], 'ad.ops.y.st.live': ['在列', 'Listed'], 'ad.ops.y.st.folded': ['收起来了', 'Folded'],
+  'ad.ops.y.st.paused': ['暂停', 'Paused'], 'ad.ops.y.st.claimed': ['已认领', 'Claimed'], 'ad.ops.y.st.store': ['并进门店', 'Now a store’s'],
+  'ad.ops.y.st.deleted': ['已删除', 'Deleted'], 'ad.ops.y.st.removed': ['被拿掉', 'Taken down'],
+  'ad.ops.y.none': ['还没有接口导入的条目。用有 directory 权限的运营密钥调 POST /ops/v1/directory/entries。', 'No entries put in yet. Use POST /ops/v1/directory/entries with a key that has “directory”.'],
+  'ad.ops.y.more': ['再看后面的', 'More'], 'ad.ops.y.job': ['任务 #{id}', 'Job #{id}'],
+  // 冷启动 › 新闻 (YY71–YY77)
+  'ad.ops.n.hint': ['接口建的草稿和交的修改稿，责任编辑在写稿页“待我复核 · 来自接口”里核对后发布；编辑保存过的就归编辑，接口不能再改。', 'Drafts and changes the keys wrote: their editor checks them under 待我复核 · 来自接口 and puts them out; once the editor saves one it is theirs and the key may not change it.'],
+  'ad.ops.n.to_desk': ['去写稿页', 'Open the desk'], 'ad.ops.n.to_inbox': ['采集箱', 'Inbox'],
+  'ad.ops.n.status_all': ['全部状态', 'Every state'],
+  'ad.ops.n.title': ['标题', 'Title'], 'ad.ops.n.kind': ['种类', 'Kind'], 'ad.ops.n.editor': ['责任编辑', 'Editor'], 'ad.ops.n.state': ['状态', 'State'],
+  'ad.ops.n.made': ['建的', 'Written'],
+  'ad.ops.n.st.draft': ['草稿', 'Draft'], 'ad.ops.n.st.review': ['待复核', 'To review'], 'ad.ops.n.st.scheduled': ['定时', 'Scheduled'],
+  'ad.ops.n.st.published': ['已发布', 'Published'], 'ad.ops.n.st.removed': ['已下架', 'Taken down'],
+  'ad.ops.n.k.report': ['报道', 'Report'], 'ad.ops.n.k.brief': ['快讯', 'Brief'], 'ad.ops.n.k.repost': ['转载', 'Repost'], 'ad.ops.n.k.link': ['链接', 'Link'],
+  'ad.ops.n.taken': ['编辑改过，归编辑了', 'The editor’s now'], 'ad.ops.n.pending': ['有修改稿在等', 'A change waits'],
+  'ad.ops.n.pending_ops': ['接口交的修改稿在等', 'A change from the key waits'], 'ad.ops.n.ai': ['AI 初稿', 'AI draft'],
+  'ad.ops.n.missing': ['还差 {n} 项', '{n} things missing'], 'ad.ops.n.ready': ['可以发布', 'Ready'],
+  'ad.ops.n.none': ['还没有接口写的新闻。用有 news 权限的运营密钥调 POST /ops/v1/news/articles。', 'No news from the keys yet. Use POST /ops/v1/news/articles with a key that has “news”.'],
+  'ad.ops.n.more': ['再看后面的', 'More'], 'ad.ops.n.open': ['打开', 'Open'],
 })

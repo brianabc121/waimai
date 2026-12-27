@@ -26,6 +26,9 @@ type NewsLeadItem struct {
 	Summary   string     `json:"summary,omitempty"`
 	Lang      string     `json:"lang,omitempty"`
 	Published *time.Time `json:"published_at,omitempty"`
+	// Ops: pushed through the platform's operations API by this key
+	// (docs/OPS_API_DESIGN.md YY71): the inbox says "接口"
+	Ops string `json:"ops,omitempty"`
 }
 
 // NewsLead is a lead of the inbox.
@@ -151,8 +154,9 @@ func (a *App) fillLeadItems(ctx context.Context, leads []NewsLead) error {
 	for i, l := range leads {
 		ids[i], at[l.ID] = l.ID, i
 	}
-	rows, err := a.DB.Query(ctx, `SELECT i.lead_id, i.id, i.source_id, s.name, s.trust, i.url, i.title, i.summary, i.lang, i.published_at
-		FROM news_feed_items i JOIN news_sources s ON s.id = i.source_id WHERE i.lead_id = ANY($1) ORDER BY i.lead_id, coalesce(i.published_at, i.fetched_at), i.id`, ids)
+	rows, err := a.DB.Query(ctx, `SELECT i.lead_id, i.id, i.source_id, s.name, s.trust, i.url, i.title, i.summary, i.lang, i.published_at, coalesce(k.name, '')
+		FROM news_feed_items i JOIN news_sources s ON s.id = i.source_id LEFT JOIN ops_keys k ON k.id = i.ops_key_id
+		WHERE i.lead_id = ANY($1) ORDER BY i.lead_id, coalesce(i.published_at, i.fetched_at), i.id`, ids)
 	if err != nil {
 		return err
 	}
@@ -160,7 +164,7 @@ func (a *App) fillLeadItems(ctx context.Context, leads []NewsLead) error {
 	for rows.Next() {
 		var lead int64
 		var it NewsLeadItem
-		if err := rows.Scan(&lead, &it.ID, &it.SourceID, &it.Source, &it.Trust, &it.URL, &it.Title, &it.Summary, &it.Lang, &it.Published); err != nil {
+		if err := rows.Scan(&lead, &it.ID, &it.SourceID, &it.Source, &it.Trust, &it.URL, &it.Title, &it.Summary, &it.Lang, &it.Published, &it.Ops); err != nil {
 			return err
 		}
 		if i, ok := at[lead]; ok && len(leads[i].Items) < 20 {

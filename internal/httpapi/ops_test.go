@@ -377,8 +377,12 @@ func TestOpsDocAndTakedownAPI(t *testing.T) {
 		t.Fatalf("the routes: %v", doc["servers"])
 	}
 	post := job["post"].(map[string]any)
-	if post["x-hippo-permission"] != "post" || !strings.Contains(fmt.Sprint(post["parameters"]), "Idempotency-Key") {
+	if !strings.Contains(fmt.Sprint(post["parameters"]), "Idempotency-Key") {
 		t.Fatalf("a write: %v", post)
+	}
+	// a batch's permission goes by its kind; a post's is post
+	if p := paths["/posts"].(map[string]any)["post"].(map[string]any); p["x-hippo-permission"] != "post" {
+		t.Fatalf("its permission: %v", p)
 	}
 	piece := paths["/videos/{id}/parts/{n}"].(map[string]any)["put"].(map[string]any)
 	if strings.Contains(fmt.Sprint(piece["parameters"]), "Idempotency-Key") {

@@ -107,6 +107,7 @@ export function cardLink(v: CardView): string {
     case 'meetup': return v.meetup ? `/events/${v.meetup.code}` : v.n ? `/events/${v.n}` : ''
     case 'yp': return v.code ? `/directory/${v.code}` : ''
     case 'house': return v.code ? `/homes/${v.code}` : ''
+    case 'fx': return v.n ? `/rates/${v.n.toLowerCase()}` : ''
     // its page, as the fan groups' card opens it (GC8)
     case 'run': return v.run?.code ? `/go/${v.run.code}` : ''
     case 'gorder': return v.code ? `/go/${v.code}` : v.gorder?.starter || v.gorder?.mine ? `/group-orders/${v.id}` : ''
@@ -162,6 +163,7 @@ extend({
   'cm.state_groups': ['这是群里的活动，你看不到', 'For some groups only'],
   'cm.kind_yp': ['[黄页]', '[Directory]'], 'cm.see_yp': ['看看', 'Have a look'],
   'cm.kind_house': ['[房源]', '[Home]'], 'cm.see_house': ['看房源', 'See the home'], 'cm.state_house_ended': ['已租出或卖出', 'Rented or sold'],
+  'cm.kind_fx': ['[汇率]', '[Rates]'], 'cm.see_fx': ['看汇率', 'See the rate'], 'cm.fx_sub': ['今天的参考价和走势', 'Today’s reference rate and the chart'],
   'cm.kind_run': ['[拼单]', '[Group order]'], 'cm.kind_gorder': ['[拼单]', '[Group order]'],
   'cm.kind_helper': ['[功能助手]', '[Feature helper]'], 'cm.helper_from': ['来自功能助手', 'From the feature helper'],
   'cm.helper_where': ['在「{p}」问的', 'Asked on “{p}”'], 'cm.helper_gave': ['助手给了：{e}', 'The helper gave: {e}'],

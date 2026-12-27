@@ -27,7 +27,7 @@ import { copyText } from '../../voids'
 import { clientId } from '../../riderChat'
 import {
   YP_MARKS, YP_REPORTS, catName, deleteYp, foldYpComment, hoursLines, langNameYp, openText, pauseYp, startYpChat, whereText, ypChatError, ypChatPath, ypDate, ypError, ypHit,
-  ypIcon, ypPage, ypReveal, ypTone, type YpNumbers, type YpPage,
+  ypIcon, ypOpsFrom, ypPage, ypReveal, ypTone, type YpNumbers, type YpPage,
 } from '../../yp'
 import MeetupGate from '../meetups/MeetupGate.vue'
 import PlazaPage from '../plaza/PlazaPage.vue'
@@ -224,7 +224,7 @@ async function remove() {
       <div v-if="e.asked" class="card ye-asked" data-testid="yp-asked">⏳ {{ t('yp.asked.' + e.asked) }}</div>
       <section v-else-if="e.claim && !mine" class="card ye-claim" data-testid="yp-claim-card">
         <p><b>ⓘ {{ t('yp.claim_h') }}</b></p>
-        <p class="muted small">{{ t('yp.claim_d') }}</p>
+        <p class="muted small">{{ e.ops ? t('yp.ops_claim_d') : t('yp.claim_d') }}</p>
         <button type="button" class="btn primary small" data-testid="yp-claim" @click="open('claim')">{{ t('yp.claim_go') }}</button>
       </section>
 
@@ -241,6 +241,7 @@ async function remove() {
         <div class="marks">
           <button v-for="m in e.marks" :key="m" type="button" class="ymk" :class="'m-' + m" :data-mark="m" @click="showMarks = !showMarks">{{ m === 'phone' ? '✓ ' : '' }}{{ t('yp.mark.' + m) }}</button>
           <span class="ymk kind">{{ t('yp.kind.' + e.kind) }}</span>
+          <span v-if="e.ops && !e.marks.includes('platform')" class="ymk m-ops" data-testid="yp-entry-ops">{{ t('yp.ops') }}</span>
           <span v-if="e.unclaimed" class="ymk dim">{{ t('yp.unclaimed') }}</span>
         </div>
         <div v-if="showMarks" class="marks-d">
@@ -264,6 +265,9 @@ async function remove() {
         <p v-if="!e.phones_shown" class="muted small">{{ t('yp.no_phones') }}</p>
         <p v-if="!mine && e.numbers_held" class="muted small">{{ t('yp.held_d') }}</p>
         <p v-if="e.open.state === 'paused'" class="warn small" data-testid="yp-store-paused">{{ t('yp.store_paused') }}</p>
+        <div v-if="e.ops" class="ye-ops" data-testid="yp-entry-src">{{ ypOpsFrom(e.ops) }}<template v-if="e.ops.url"> ·
+          <a :href="e.ops.url" target="_blank" rel="noopener nofollow">{{ t('yp.ops_link') }}</a></template>
+          <small>{{ e.marks.includes('platform') ? t('yp.ops_checked') : t('yp.ops_unchecked') }}</small></div>
         <p class="safe">🛡 {{ t('yp.safe') }}<template v-if="cert">；{{ t('yp.safe_cert') }}</template></p>
       </section>
 
@@ -387,6 +391,9 @@ async function remove() {
 .ymk { border: 0; font: inherit; font-size: 12px; line-height: 1.6; padding: 0 7px; border-radius: 4px; background: #eef0f4; color: #4b5563; cursor: pointer; min-height: 0; }
 .ymk.m-phone { background: #e6f4ec; color: #23784b; } .ymk.m-claimed { background: #e8eefc; color: #3554a5; }
 .ymk.m-store { background: var(--gold-soft, #fbe7b3); color: var(--red-deep, #7a1d14); } .ymk.m-platform { background: var(--red); color: #fff; }
+.ymk.m-ops { background: #f3eefa; color: #5b3a8c; cursor: default; }
+.ye-ops { background: #f6f2ec; border-radius: 8px; padding: 6px 10px; font-size: 12.5px; color: #6b5a4a; overflow-wrap: anywhere; }
+.ye-ops small { display: block; color: #8a7765; }
 .ymk.kind, .ymk.dim { cursor: default; background: #f3eee6; color: #8a7765; }
 .marks-d { background: #faf6ef; border-radius: 10px; padding: 8px 10px; font-size: 13px; }
 .marks-d p { margin: 0 0 4px; }

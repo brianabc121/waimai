@@ -71,6 +71,10 @@ type FxBoard struct {
 	Checked   string            `json:"consular_checked,omitempty"`
 	EntryOn   bool              `json:"entry_on"`
 	Source    string            `json:"source"`
+	// Pushed are the currencies on the board whose prices the platform
+	// pushes (YY81), each with the line of where they are from ("" = the
+	// page's own words)
+	Pushed map[string]string `json:"pushed,omitempty"`
 }
 
 // FxBoardIn is what the page asks with.
@@ -91,6 +95,7 @@ type FxHistory struct {
 	Weekly bool              `json:"weekly"`
 	NoData bool              `json:"no_data,omitempty"`
 	Notes  map[string]string `json:"notes"`
+	Pushed map[string]string `json:"pushed,omitempty"`
 }
 
 // FxCurrency is one money the customer can pick (HL14, §7).
@@ -131,6 +136,10 @@ type fxCur struct {
 	short   map[string]string
 	note    map[string]string
 	amounts []float64
+	// pushed: its prices come from the operations API (YY81), pushNote
+	// the page's line of where they are from
+	pushed   bool
+	pushNote map[string]string
 }
 
 // fxCountrySet is a country's settings (§12).
@@ -173,7 +182,7 @@ func fxCached[T any](a *App, ctx context.Context, key string, work func(context.
 
 // fxCurrencies reads every money's settings.
 func (a *App) fxCurrencies(ctx context.Context) (map[string]*fxCur, error) {
-	rows, err := a.DB.Query(ctx, `SELECT code, shown, major, unit, short, note, amounts FROM fx_currencies`)
+	rows, err := a.DB.Query(ctx, `SELECT code, shown, major, unit, short, note, amounts, feed = 'push', push_note FROM fx_currencies`)
 	if err != nil {
 		return nil, err
 	}
@@ -181,12 +190,13 @@ func (a *App) fxCurrencies(ctx context.Context) (map[string]*fxCur, error) {
 	out := map[string]*fxCur{}
 	for rows.Next() {
 		c := &fxCur{}
-		var short, note, amounts []byte
-		if err := rows.Scan(&c.code, &c.shown, &c.major, &c.unit, &short, &note, &amounts); err != nil {
+		var short, note, amounts, pushNote []byte
+		if err := rows.Scan(&c.code, &c.shown, &c.major, &c.unit, &short, &note, &amounts, &c.pushed, &pushNote); err != nil {
 			return nil, err
 		}
 		_ = json.Unmarshal(short, &c.short)
 		_ = json.Unmarshal(note, &c.note)
+		_ = json.Unmarshal(pushNote, &c.pushNote)
 		if len(amounts) > 0 {
 			_ = json.Unmarshal(amounts, &c.amounts)
 		}
@@ -490,6 +500,12 @@ func (a *App) fxBoard(ctx context.Context, country, from, list, lang string) (*F
 			if t := fxLangText(cur.note, lang); t != "" && (c == local || c == hero) {
 				b.Notes[c] = t
 			}
+			if cur.pushed {
+				if b.Pushed == nil {
+					b.Pushed = map[string]string{}
+				}
+				b.Pushed[c] = fxLangText(cur.pushNote, lang)
+			}
 			if t := fxLangText(cur.short, lang); t != "" {
 				b.Short[c] = t
 			}
@@ -580,6 +596,12 @@ func (a *App) fxHistory(ctx context.Context, base, quote, rng, lang string) (*Fx
 	for _, c := range []string{base, quote} {
 		if t := fxLangText(curs[c].note, lang); t != "" {
 			h.Notes[c] = t
+		}
+		if curs[c].pushed {
+			if h.Pushed == nil {
+				h.Pushed = map[string]string{}
+			}
+			h.Pushed[c] = fxLangText(curs[c].pushNote, lang)
 		}
 	}
 	h.Row = fxRowOf(all, base, quote, curs)

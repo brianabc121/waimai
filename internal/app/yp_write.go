@@ -179,6 +179,8 @@ type YpIn struct {
 	Lang    string `json:"lang"`
 	// ToFeed: 同时发到动态 (HY26), only as it is listed; it is the day's post
 	ToFeed bool `json:"to_feed"`
+	// noPhoneOK: one the platform's key puts in may have no number (YY64)
+	noPhoneOK bool
 }
 
 func (in *YpIn) clean() error {
@@ -237,7 +239,7 @@ func (in *YpIn) clean() error {
 			phones = append(phones, p)
 		}
 	}
-	if len(phones) == 0 || len(phones) > ypPhonesMax {
+	if len(phones) == 0 && !in.noPhoneOK || len(phones) > ypPhonesMax {
 		return ErrValidation(fmt.Sprintf("one or %d phone numbers", ypPhonesMax))
 	}
 	in.Phones = phones
@@ -1011,6 +1013,8 @@ type ypRow struct {
 	Comments   int
 	PostPlaza  string
 	PostBy     int64
+	// OpsSrc: put in by the platform's key, where it is from (YY63)
+	OpsSrc *OpsSrc
 }
 
 const ypCols = `e.id, e.code, e.kind, coalesce(e.customer_id, 0), coalesce(e.branch_id, 0), coalesce(e.brand_id, 0), coalesce(e.added_by, 0),
@@ -1019,7 +1023,7 @@ const ypCols = `e.id, e.code, e.kind, coalesce(e.customer_id, 0), coalesce(e.bra
 	e.rest_until, e.langs, e.price_note, e.status, e.fold_why, e.verified, e.confirmed_at, coalesce(e.post_id, 0), e.reveals, e.views,
 	e.changed_at, e.created_at, e.updated_at, e.logo, e.cover, e.store_slug, e.store_paused, e.store_hire, coalesce(e.merged_into, 0),
 	e.flag_until, e.flag_reason, e.asked_at, e.held_at, coalesce(p.status, 'deleted'), ` + ypLikesSQL + `, coalesce(p.comments, 0),
-	coalesce(p.plaza, ''), coalesce(p.customer_id, 0)`
+	coalesce(p.plaza, ''), coalesce(p.customer_id, 0), e.ops_src`
 
 const ypFrom = ` FROM yp_entries e LEFT JOIN posts p ON p.id = e.post_id`
 
@@ -1028,15 +1032,19 @@ func scanYp(r pgx.CollectableRow) (*ypRow, error) { return scanYpWith(r) }
 // scanYpWith reads ypCols and, after them, more.
 func scanYpWith(r pgx.CollectableRow, more ...any) (*ypRow, error) {
 	e := &ypRow{}
-	var photos, phones, msgs, hours []byte
+	var photos, phones, msgs, hours, opsSrc []byte
 	if err := r.Scan(append([]any{&e.ID, &e.Code, &e.Kind, &e.CustomerID, &e.BranchID, &e.BrandID, &e.AddedBy, &e.ByAdmin, &e.Auto, &e.ClaimedAt,
 		&e.CategoryID, &e.ExtraCats, &e.Name, &e.Tagline, &e.Intro, &photos, &phones, &e.PhonesShown, &msgs, &e.Website, &e.PlaceMode,
 		&e.Address, &e.Lat, &e.Lng, &e.VisitKm, &e.Area, &e.PlazaID, &e.Country, &e.TZ, &hours, &e.RestUntil, &e.Langs, &e.PriceNote,
 		&e.Status, &e.FoldWhy, &e.Verified, &e.ConfirmedAt, &e.PostID, &e.Reveals, &e.Views, &e.ChangedAt, &e.CreatedAt, &e.UpdatedAt,
 		&e.Logo, &e.Cover, &e.StoreSlug, &e.StorePaused, &e.StoreHire, &e.MergedInto,
 		&e.FlagUntil, &e.FlagReason, &e.AskedAt, &e.HeldAt, &e.PostStatus, &e.Likes, &e.Comments,
-		&e.PostPlaza, &e.PostBy}, more...)...); err != nil {
+		&e.PostPlaza, &e.PostBy, &opsSrc}, more...)...); err != nil {
 		return nil, err
+	}
+	if len(opsSrc) > 0 {
+		e.OpsSrc = &OpsSrc{}
+		_ = json.Unmarshal(opsSrc, e.OpsSrc)
 	}
 	_ = json.Unmarshal(photos, &e.Photos)
 	_ = json.Unmarshal(phones, &e.Phones)

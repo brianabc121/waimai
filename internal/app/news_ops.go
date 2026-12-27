@@ -694,7 +694,10 @@ func (a *App) NewsStats(ctx context.Context, d NewsDesk, q NewsStatsQuery) (*New
 			SELECT sh.article_id, sum(d.signups) signups FROM news_share_daily d JOIN news_shares sh ON sh.code = d.code
 			WHERE d.day BETWEEN $1 AND $2 GROUP BY sh.article_id)
 		SELECT n.id, n.title, n.kind, coalesce(s.name, ''), n.published_at, n.status, coalesce(st.reads, 0), coalesce(st.done, 0),
-			coalesce(st.fs, 0), coalesce(st.fsh, 0), coalesce(st.fp, 0), n.likes, n.comments, n.saves, n.shares, coalesce(su.signups, 0)
+			coalesce(st.fs, 0), coalesce(st.fsh, 0), coalesce(st.fp, 0), n.likes,
+			-- the readers' comments: the platform's accounts' are not counted (docs/OPS_API_DESIGN.md YY16)
+			(SELECT count(*) FROM news_comments c WHERE c.article_id = n.id AND c.status = 'published' AND `+opsOut("c.customer_id")+`),
+			n.saves, n.shares, coalesce(su.signups, 0)
 		FROM news_articles n LEFT JOIN news_sections s ON s.id = n.section_id LEFT JOIN st ON st.article_id = n.id LEFT JOIN su ON su.article_id = n.id
 		WHERE st.article_id IS NOT NULL OR (n.published_at >= $1 AND n.status IN ('published', 'removed'))
 		ORDER BY coalesce(st.reads, 0) DESC, n.published_at DESC NULLS LAST LIMIT 200`, from, to)
