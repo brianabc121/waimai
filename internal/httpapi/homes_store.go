@@ -47,6 +47,7 @@ func (s *Server) homesStoreRoutes(api, auth, admin *gin.RouterGroup) {
 
 	s.homesMoreRoutes(api, auth)          // homes_more.go
 	s.homesVerifyRoutes(api, auth, admin) // homes_verify.go
+	s.homesImportRoutes(auth)             // homes_import.go
 
 	admin.POST("/community/homes-stores/:bid/house-off", s.houseOffStore)
 	admin.POST("/community/homes-stores/:bid/house-on", s.houseOnStore)

@@ -39,7 +39,8 @@ import HomeCard from './HomeCard.vue'
 import StoreFrame from './store/StoreFrame.vue'
 
 type FeeName = 'assoc' | 'utilities' | 'internet' | 'parking'
-const props = defineProps<{ code?: string; bid?: number }>()
+// copy: a store's home to start from (复制一套, FY53): all but its videos
+const props = defineProps<{ code?: string; bid?: number; copy?: string }>()
 const router = useRouter()
 const editing = computed(() => !!props.code)
 // a store's (FY54)
@@ -88,9 +89,11 @@ const minor = (s: string | number) => Math.round(Number(s || 0) * 100)
 const major = (n?: number | null) => n ? String(n / 100) : ''
 const yn = (b?: boolean | null) => b == null ? '' : b ? 'yes' : 'no'
 const bool = (s: string) => s === '' ? null : s === 'yes'
+const copied = ref('')
 async function loadHome() {
-  if (!props.code) return
-  const h: HouseIn & Partial<StoreHouseIn> = store ? await storeHome(props.bid!, props.code) : await myHouse(props.code)
+  const code = props.code ?? (store ? props.copy : undefined)
+  if (!code) return
+  const h: HouseIn & Partial<StoreHouseIn> = store ? await storeHome(props.bid!, code) : await myHouse(code)
   const fees = Object.fromEntries((['assoc', 'utilities', 'internet', 'parking'] as FeeName[]).map(k => [k, { how: h.fees[k].how, amount: major(h.fees[k].amount) }]))
   Object.assign(f, {
     deal: h.deal, kind: h.kind, role: h.role, photos: h.photos, plans: h.plans, videos: h.videos,
@@ -108,6 +111,11 @@ async function loadHome() {
       frontage: yn(h.frontage), food_ok: yn(h.food_ok), handover: h.handover ?? '', license_no: h.license_no ?? '', renders: h.renders ?? [],
       agent_fee: { how: a.how, tenths: a.tenths ? String(a.tenths / 10) : '', amount: major(a.amount), note: a.note ?? '' },
     })
+  }
+  // a copy is another home: the same pictures, its own videos and floor
+  if (!props.code && props.copy) {
+    Object.assign(f, { videos: [], floor: '' })
+    copied.value = h.title
   }
 }
 onMounted(async () => {
@@ -339,6 +347,7 @@ async function pickAvatar(e: Event) {
 
       <form v-else class="hf" data-testid="home-form" :data-step="step" @submit.prevent="next">
         <div class="steps"><span v-for="i in 4" :key="i" :class="{ on: step >= i, now: step === i }">{{ i }} {{ t('fy.f.step' + i) }}</span></div>
+        <p v-if="copied" class="banner ok small" data-testid="home-copied">{{ t('fy.sm.copied', { t: copied }) }}</p>
 
         <template v-if="step === 1">
           <div v-if="sf" class="fld" data-testid="home-f-who"><span>{{ t('fy.sm.f.section_who') }}</span>

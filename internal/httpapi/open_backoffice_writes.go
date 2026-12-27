@@ -150,6 +150,7 @@ var keyWrites = map[string]bool{
 	// conversation are under /messages, never a key's
 	"POST /api/v1/merchant/branches/:bid/homes":                                    true,
 	"POST /api/v1/merchant/branches/:bid/homes/bulk":                               true,
+	"POST /api/v1/merchant/branches/:bid/homes/import":                             true,
 	"PUT /api/v1/merchant/branches/:bid/homes/licenses":                            true,
 	"PUT /api/v1/merchant/branches/:bid/homes/one/:code":                           true,
 	"DELETE /api/v1/merchant/branches/:bid/homes/one/:code":                        true,
