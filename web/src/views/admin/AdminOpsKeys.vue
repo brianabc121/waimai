@@ -4,14 +4,16 @@
 // with two-step sign-in makes one, typing the password again; a key names
 // what it may do, which accounts it may write as (all, some, those of some
 // cities), where it may be called from and until when (90 days at most). The
-// key is shown once; renewing keeps the old one 24 hours.
+// key is shown once; renewing keeps the old one 24 hours. Each key may have
+// an address told of its batches done and its posts decided (the webhook,
+// §9), and the page ends with what /ops/v1 offers, read from openapi.json.
 import './opsAdmin'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { get, post, put } from '../../api'
 import { t } from '../../i18n'
 import type { AdminPlaza } from './community/community'
-import type { OpsAccount, OpsKey } from './opsAdmin'
+import type { OpsAccount, OpsCallback, OpsKey } from './opsAdmin'
 import { fmtDate, fmtDateTime } from './util'
 
 const route = useRoute(), router = useRouter()
@@ -57,6 +59,38 @@ async function pick(id: number) {
   creating.value = false; shown.value = null
   try { sel.value = (await get<{ key: OpsKey }>(`/admin/ops/keys/${id}`)).key; fill(sel.value) } catch (e) { error.value = (e as Error).message; return }
   if (route.query.id !== String(id)) void router.replace({ query: { id: String(id) } })
+  hook.url = sel.value.webhook_url ?? ''; hookSecret.value = ''; void loadCallbacks()
+}
+
+// ---- the key's webhook ----
+const hook = reactive({ url: '' }), hookSecret = ref(''), hookErr = ref(''), callbacks = ref<OpsCallback[]>([])
+async function loadCallbacks() {
+  if (!sel.value) return
+  try { callbacks.value = (await get<{ callbacks: OpsCallback[] }>(`/admin/ops/keys/${sel.value.id}/callbacks`)).callbacks } catch { callbacks.value = [] }
+}
+async function saveHook(url: string, renew: boolean) {
+  if (!sel.value) return
+  busy.value = true; hookErr.value = ''
+  try {
+    const r = await put<{ key: OpsKey; secret: string }>(`/admin/ops/keys/${sel.value.id}/webhook`, { url, renew })
+    sel.value = { ...sel.value, webhook_url: r.key.webhook_url, webhook_hint: r.key.webhook_hint }; hook.url = r.key.webhook_url ?? ''
+    hookSecret.value = r.secret ?? ''
+  } catch (e) { hookErr.value = (e as Error).message }
+  busy.value = false
+}
+const cbTone = (s: string) => ({ ok: 'ok', failed: 'bad', pending: 'warn' }[s] ?? '')
+
+// ---- what /ops/v1 offers ----
+interface DocRow { method: string; path: string; perm: string; summary: string }
+const doc = ref<DocRow[] | null>(null), docOpen = ref(false)
+async function openDoc() {
+  docOpen.value = !docOpen.value
+  if (!docOpen.value || doc.value) return
+  try {
+    const d = await get<{ paths: Record<string, Record<string, { summary: string; 'x-hippo-permission'?: string }>> }>('/admin/ops/openapi.json')
+    doc.value = Object.entries(d.paths).flatMap(([path, ops]) => Object.entries(ops).map(([m, op]) =>
+      ({ method: m.toUpperCase(), path: '/ops/v1' + path, perm: op['x-hippo-permission'] ?? '', summary: op.summary })))
+  } catch (e) { error.value = (e as Error).message; docOpen.value = false }
 }
 function startNew() { sel.value = null; creating.value = true; shown.value = null; fill(null); void router.replace({ query: {} }) }
 function close() { sel.value = null; creating.value = false; void router.replace({ query: {} }) }
@@ -191,6 +225,41 @@ const toggle = (l: number[], id: number) => { const i = l.indexOf(id); if (i < 0
         <button v-else class="btn" :disabled="busy" data-testid="ops-key-resume" @click="act('resume')">{{ t('ad.ops.resume') }}</button>
         <button class="btn bad" :disabled="busy || reason.trim().length < 2 || !f.password" data-testid="ops-key-revoke" @click="act('revoke')">{{ t('ad.ops.revoke') }}</button>
       </div>
+      <div v-if="sel && !gone" class="ok-hook" data-testid="ops-key-webhook">
+        <h3>{{ t('ad.ops.w.title') }}</h3>
+        <p class="small muted">{{ t('ad.ops.w.hint') }}</p>
+        <div class="row"><input v-model="hook.url" class="grow mono" maxlength="300" placeholder="https://" data-testid="ops-hook-url" />
+          <button class="btn" :disabled="busy || !hook.url.trim() || hook.url === sel.webhook_url" data-testid="ops-hook-save" @click="saveHook(hook.url.trim(), false)">{{ t('ad.ops.w.save') }}</button>
+          <button v-if="sel.webhook_url" class="btn" :disabled="busy" data-testid="ops-hook-renew" @click="saveHook(sel.webhook_url, true)">{{ t('ad.ops.w.renew') }}</button>
+          <button v-if="sel.webhook_url" class="btn" :disabled="busy" data-testid="ops-hook-clear" @click="saveHook('', false)">{{ t('ad.ops.w.clear') }}</button></div>
+        <div v-if="sel.webhook_hint && !hookSecret" class="small muted">{{ t('ad.ops.w.hint_secret', { hint: sel.webhook_hint }) }}</div>
+        <div v-if="hookSecret" class="banner warn small" data-testid="ops-hook-secret"><b>{{ t('ad.ops.w.secret') }}</b>
+          <div class="row"><code class="mono grow">{{ hookSecret }}</code><button class="btn small" @click="copy(hookSecret)">{{ t('ad.ops.copy') }}</button></div></div>
+        <div v-if="hookErr" class="banner bad small" data-testid="ops-hook-error">{{ hookErr }}</div>
+        <template v-if="sel.webhook_url || callbacks.length">
+          <div class="small"><b>{{ t('ad.ops.w.recent') }}</b></div>
+          <table class="data small" data-testid="ops-hook-callbacks">
+            <tbody>
+              <tr v-for="c in callbacks.slice(0, 10)" :key="c.id"><td class="mono">{{ c.type }}</td><td>{{ fmtDateTime(c.created_at) }}</td>
+                <td><span class="tag" :class="cbTone(c.status)">{{ t('ad.ops.w.st.' + c.status) }}</span></td>
+                <td class="muted">{{ t('ad.ops.w.attempts', { n: c.attempts }) }}<template v-if="c.last_code"> · HTTP {{ c.last_code }}</template>
+                  <template v-if="c.last_error"> · {{ c.last_error }}</template></td></tr>
+              <tr v-if="!callbacks.length"><td class="muted">{{ t('ad.ops.w.none') }}</td></tr>
+            </tbody>
+          </table>
+        </template>
+      </div>
+    </div>
+
+    <div class="card flush ok-doc" data-testid="ops-doc">
+      <div class="head click" @click="openDoc"><h2>{{ t('ad.ops.doc') }}</h2>
+        <span v-if="doc" class="muted small">{{ t('ad.ops.doc_hint', { n: doc.length }) }}</span><span class="grow"></span>
+        <span class="muted">{{ docOpen ? '▾' : '▸' }}</span></div>
+      <table v-if="docOpen && doc" class="data" data-testid="ops-doc-routes">
+        <thead><tr><th>{{ t('ad.ops.doc_route') }}</th><th>{{ t('ad.ops.doc_perm') }}</th><th>{{ t('ad.ops.doc_what') }}</th></tr></thead>
+        <tbody><tr v-for="r in doc" :key="r.method + r.path"><td class="mono small"><b>{{ r.method }}</b> {{ r.path }}</td>
+          <td class="mono small">{{ r.perm }}</td><td class="small">{{ r.summary }}</td></tr></tbody>
+      </table>
     </div>
   </div>
 </template>
@@ -216,4 +285,11 @@ const toggle = (l: number[], id: number) => { const i = l.indexOf(id); if (i < 0
 .ok-pw { display: grid; gap: 6px; background: #f3f0fb; border: 1px solid #ddd3f3; border-radius: 8px; padding: 10px 12px; }
 .ok-acts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; border-top: 1px dashed var(--line); padding-top: 12px; }
 .ok-acts input { flex: 1 1 200px; }
+.ok-hook { display: grid; gap: 8px; margin-top: 14px; border-top: 1px dashed var(--line); padding-top: 12px; }
+.ok-hook h3 { margin: 0; font-size: 14px; }
+.ok-hook p { margin: 0; }
+.ok-hook .row { display: flex; gap: 8px; align-items: center; }
+.ok-hook code { word-break: break-all; }
+.ok-doc { margin-top: 12px; }
+.ok-doc .head { display: flex; gap: 8px; align-items: center; cursor: pointer; }
 </style>

@@ -20,6 +20,17 @@ export const opsText = (text: string) => presets[text] ? t(presets[text]) : text
 export const opsShown = (tag: OpsTag | undefined, page = false) => !!tag && (page || tag.label === 'everywhere')
 
 export const opsAboutPath = '/about/ops-accounts'
+export const opsTakedownPath = '/about/ops-accounts/takedown'
+
+// where a post of an account is from (YY36): the source's credit (own: the
+// platform's own; licensed: told it may), its date, the original's address
+// and author, and whether a model helped (YY46)
+export interface OpsSrc { name: string; kind: string; date?: string; url?: string; by?: string; ai?: boolean }
+export function opsSrcLine(s: OpsSrc): string {
+  const head = s.kind === 'own' ? t('ops.src.own') : s.kind === 'licensed' ? t('ops.src.licensed', { name: s.name }) : t('ops.src.from', { name: s.name })
+  const by = s.by ? ' · ' + t('ops.src.by', { by: s.by }) : ''
+  return (s.date ? t('ops.src.dated', { line: head, date: s.date }) : head) + by
+}
 
 extend({
   'ops.t.platform': ['平台运营', 'Hippo team'],
@@ -35,6 +46,17 @@ extend({
   'ops.old_name': ['曾用名：{name}', 'Formerly: {name}'],
   'ops.card_line': ['河马平台的运营账号', 'An account run by the Hippo platform'],
   'ops.no_see': ['不看这个运营号', 'Hide this account'],
+  // under a post of one (YY36, YY46), and its "⋯" (YY92)
+  'ops.src.own': ['平台自己拍摄', 'Taken by the platform'],
+  'ops.src.licensed': ['经 {name} 授权', 'Used with leave of {name}'],
+  'ops.src.from': ['来源：{name}', 'Source: {name}'],
+  'ops.src.dated': ['{line}（{date}）', '{line} ({date})'],
+  'ops.src.by': ['作者 {by}', 'by {by}'],
+  'ops.src.open': ['原文', 'Original'],
+  'ops.src.ai': ['AI 辅助生成，平台已核对', 'Written with AI help, checked by the platform'],
+  'ops.src.ai_s': ['AI 辅助生成', 'Written with AI help'],
+  'ops.td.menu': ['这是我的信息或作品，请删除', 'This is mine, take it down'],
+  'ops.td.short': ['请求删除', 'Take down'],
   'ops.see_again': ['重新看这个运营号', 'Show this account again'],
   // the customer's switch (YY18)
   'ops.pv.ok': ['平台运营号可以评论、关注和私聊我', 'Platform accounts may comment, follow and message me'],
@@ -52,4 +74,7 @@ extend({
   'ops.ab.report_t': ['怎么投诉', 'How to complain'],
   'ops.ab.report': ['觉得运营号的内容不对，在那条内容上点“举报”，或者联系平台客服，平台的人会看。', 'If something a platform account wrote is wrong, tap Report on it or write to the platform’s support; a person on the platform will look at it.'],
   'ops.ab.support': ['联系平台客服', 'Write to support'],
+  'ops.ab.td_t': ['我的信息或作品被用了', 'If it uses your information or work'],
+  'ops.ab.td': ['运营号的内容里有你的个人信息，或者没经你同意用了你的作品，可以请求删除，不用登录，平台 2 个工作日内处理。', 'If a platform account’s post has your personal information in it or uses your work without your leave, you may ask for it to be taken down, without signing in; the platform deals with it within 2 working days.'],
+  'ops.ab.td_go': ['请求删除', 'Ask to take it down'],
 })
