@@ -24842,5 +24842,13 @@
 "rcs.cleared":"已清空",
 "rcs.saved":"已儲存",
 "fh.k.c.reco_off":"關掉按興趣推薦",
-"fh.k.c.reco_off.1":"把{b}關掉，已經記下的興趣會馬上清掉。"
+"fh.k.c.reco_off.1":"把{b}關掉，已經記下的興趣會馬上清掉。",
+"rcm.w.like_like":"和你剛贊的那條相似",
+"rcm.w.like_save":"和你剛收藏的那條相似",
+"rcm.w.like_read":"和你剛看的那條相似",
+"rcm.w.like_of":"“{body}”",
+"rcm.w.like_s":"剛互動過的動態會帶出幾條相似的",
+"rcm.w.alike":"喜歡「{word}」的人也在看",
+"rcm.w.alike0":"和你口味相近的人也在看",
+"rcm.w.alike_s":"喜歡你最近看的動態的人，也喜歡這一條"
 }

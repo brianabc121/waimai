@@ -24841,5 +24841,13 @@
  "rcs.cleared":"Effacé",
  "rcs.saved":"Enregistré",
  "fh.k.c.reco_off":"Désactiver les recommandations par centres d’intérêt",
- "fh.k.c.reco_off.1":"Désactivez {b}. Les centres d’intérêt enregistrés sont supprimés aussitôt."
+ "fh.k.c.reco_off.1":"Désactivez {b}. Les centres d’intérêt enregistrés sont supprimés aussitôt.",
+ "rcm.w.like_like":"Proche du post que vous venez d’aimer",
+ "rcm.w.like_save":"Proche du post que vous venez d’enregistrer",
+ "rcm.w.like_read":"Proche du post que vous venez de lire",
+ "rcm.w.like_of":"“{body}”",
+ "rcm.w.like_s":"Un post auquel vous réagissez en amène quelques-uns du même genre",
+ "rcm.w.alike":"Ceux qui aiment {word} lisent aussi ceci",
+ "rcm.w.alike0":"Lu par des personnes aux goûts proches des vôtres",
+ "rcm.w.alike_s":"Ceux qui ont aimé ce que vous avez lu récemment ont aussi aimé celui-ci"
 }

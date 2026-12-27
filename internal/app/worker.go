@@ -146,6 +146,8 @@ var workerTasks = []struct {
 	{"post_heat", heatInterval},
 	// what new and changed posts are about, worked out (docs/PLAZA_RECO_DESIGN.md §16.2)
 	{"post_tag", postTagInterval},
+	// which posts are alike by who liked both (docs/PLAZA_RECO_DESIGN.md RC81)
+	{"post_similar", postSimilarInterval},
 	// where the heat's tiers start and the average of each kind of post,
 	// once a day (docs/PLAZA_RECO_DESIGN.md RC21)
 	{"heat_night", heatNightInterval},
@@ -221,6 +223,7 @@ type Worker struct {
 	lastThemeWatch  time.Time
 	lastHeat        time.Time
 	lastPostTags    time.Time
+	lastPostSimilar time.Time
 	lastHeatNight   time.Time
 	lastPostDigest  time.Time
 	lastFollows     time.Time
@@ -521,6 +524,10 @@ func (w *Worker) tickSlow(ctx context.Context) {
 	if time.Since(w.lastPostTags) > postTagInterval {
 		w.runTask(ctx, "post_tag", a.RunPostTags)
 		w.lastPostTags = time.Now()
+	}
+	if time.Since(w.lastPostSimilar) > postSimilarInterval {
+		w.runTask(ctx, "post_similar", a.RunPostSimilar)
+		w.lastPostSimilar = time.Now()
 	}
 	if time.Since(w.lastHeatNight) > heatNightInterval {
 		w.runTask(ctx, "heat_night", a.RunHeatNight)

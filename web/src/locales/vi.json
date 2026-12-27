@@ -24841,5 +24841,13 @@
  "rcs.cleared":"Đã xóa",
  "rcs.saved":"Đã lưu",
  "fh.k.c.reco_off":"Tắt đề xuất theo sở thích",
- "fh.k.c.reco_off.1":"Tắt {b}. Sở thích đã ghi sẽ bị xóa ngay."
+ "fh.k.c.reco_off.1":"Tắt {b}. Sở thích đã ghi sẽ bị xóa ngay.",
+ "rcm.w.like_like":"Giống bài bạn vừa thích",
+ "rcm.w.like_save":"Giống bài bạn vừa lưu",
+ "rcm.w.like_read":"Giống bài bạn vừa đọc",
+ "rcm.w.like_of":"“{body}”",
+ "rcm.w.like_s":"Bài bạn vừa tương tác sẽ kéo theo vài bài tương tự",
+ "rcm.w.alike":"Người thích {word} cũng xem bài này",
+ "rcm.w.alike0":"Những người có sở thích giống bạn cũng xem",
+ "rcm.w.alike_s":"Người thích những bài bạn xem gần đây cũng thích bài này"
 }

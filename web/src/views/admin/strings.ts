@@ -441,6 +441,7 @@ extend({
   'ad.task.plaza_merge': ['相近的城市自动合并', 'Merging cities that are one place'], 'ad.count.plaza_merge': ['合并 {n} 个', '{n} merged'],
   'ad.task.post_heat': ['广场动态的热度重算', 'The heat of posts in the plaza worked out'], 'ad.count.post_heat': ['有变化 {n} 条', '{n} changed'],
   'ad.task.post_tag': ['广场动态补打兴趣标签', 'Interest tags for posts in the plaza'], 'ad.count.post_tag': ['打了 {n} 条', '{n} tagged'],
+  'ad.task.post_similar': ['广场动态算哪些相似（喜欢这条的人还喜欢）', 'Which posts in the plaza are alike (liked by the same people)'], 'ad.count.post_similar': ['算了 {n} 条', '{n} counted'],
   'ad.task.heat_night': ['每天算热度的档位门槛和同类基准', 'Daily heat tier thresholds and averages'], 'ad.count.heat_night': ['算了 {n} 个国家', '{n} countries worked out'],
   'ad.task.post_digest': ['每天告诉发动态的人昨天多少人看到', 'Daily line to writers: who saw their posts yesterday'], 'ad.count.post_digest': ['告诉了 {n} 人', '{n} writers told'],
   'ad.task.level_daily': ['用户等级每天计算（每月 1 号接着复核）', 'Customer levels worked out once a day (reviewed on the 1st)'], 'ad.count.level_daily': ['算了 {n} 人', '{n} worked out'],

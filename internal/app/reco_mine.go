@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -295,8 +296,20 @@ func tasteForget(ctx context.Context, tx pgx.Tx, customerID int64) error {
 	if _, err := tx.Exec(ctx, `DELETE FROM customer_interests WHERE customer_id = $1`, customerID); err != nil {
 		return err
 	}
-	_, err := tx.Exec(ctx, `DELETE FROM customer_affinity WHERE customer_id = $1`, customerID)
+	if _, err := tx.Exec(ctx, `DELETE FROM customer_affinity WHERE customer_id = $1`, customerID); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `DELETE FROM customer_recent_acts WHERE customer_id = $1`, customerID)
 	return err
+}
+
+// recoSayBody is how a post begins, for a line that names it ("你刚赞了「…」").
+func recoSayBody(body string) string {
+	s := strings.Join(strings.Fields(body), " ")
+	if r := []rune(s); len(r) > 16 {
+		return string(r[:16]) + "…"
+	}
+	return s
 }
 
 // RecoPick adds tags the reader picked themselves to their interests (the
@@ -561,10 +574,12 @@ func (a *App) PostFeedback(ctx context.Context, customerID, postID int64, kind s
 // WhyLine is one reason a post is recommended to a reader, for the page to
 // put in plain words (RC68): K says which, the rest what its words name.
 //
+//	like     like a post they just did something with (Word: how that one begins; Tag: what they did, like, save or read)
 //	follow   the reader follows who wrote it
 //	store    a store they ordered from
 //	tag      of a kind they read much of (Tag; N of its posts opened in 30 days)
 //	word     about something they read much of (Word)
+//	alike    those who liked a post of the reader's last few read it as well (Word: what that one is about)
 //	liked    those who met it did more with it than with others of its kind (Pct more; City where it is from)
 //	hot      hot enough to be read in the reader's city (N its heat; City)
 //	pick     the platform's own choice
@@ -716,6 +731,21 @@ func (a *App) PostWhyOf(ctx context.Context, v PostViewer, postID, plazaID int64
 			out.Reasons = append(out.Reasons, l)
 		}
 	}
+	// brought by a post they just did something with (RC79): said first
+	if has {
+		var act, body string
+		err := a.DB.QueryRow(ctx, `SELECT ra.act, p.body FROM customer_recent_acts ra JOIN posts p ON p.id = ra.post_id
+			WHERE ra.customer_id = $1 AND $2::bigint = ANY(ra.brought) ORDER BY ra.at DESC LIMIT 1`, v.CustomerID, postID).Scan(&act, &body)
+		if err != nil && !isNoRows(err) {
+			return nil, err
+		}
+		if err == nil {
+			if act != "like" && act != "save" {
+				act = "read"
+			}
+			add(WhyLine{K: "like", Tag: act, Word: recoSayBody(body)})
+		}
+	}
 	if tst != nil && tst.Follows[who] {
 		add(WhyLine{K: "follow"})
 	}
@@ -745,6 +775,36 @@ func (a *App) PostWhyOf(ctx context.Context, v PostViewer, postID, plazaID int64
 			}
 			if shown != "" {
 				add(WhyLine{K: "word", Word: shown})
+			}
+		}
+	}
+	// those who liked one of their last few posts read this one as well (RC81)
+	if has {
+		recent, err := recoRecent(ctx, a.DB, rr, v.CustomerID)
+		if err != nil {
+			return nil, err
+		}
+		sim, of, err := recoAlike(ctx, a.DB, recent, []int64{postID})
+		if err != nil {
+			return nil, err
+		}
+		if other := of[postID]; other != 0 && sim[postID] >= rr.AlikeSay {
+			words, err := recoSayOf(ctx, a.DB, []int64{other})
+			if err != nil {
+				return nil, err
+			}
+			name := words[other]
+			if name == "" {
+				kinds, _, err := postFacets(ctx, a.DB, []int64{other})
+				if err != nil {
+					return nil, err
+				}
+				if len(kinds[other]) > 0 {
+					name = nameOf(kinds[other][0].ID)
+				}
+			}
+			if name != "" {
+				add(WhyLine{K: "alike", Word: name})
 			}
 		}
 	}

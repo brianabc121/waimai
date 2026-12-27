@@ -133,6 +133,10 @@ func tasteWrite(ctx context.Context, tx pgx.Tx, rr RecoRules, customerID, postID
 			return err
 		}
 	}
+	// one of the reader's last few posts, by which others are found (RC79, RC81)
+	if err := tasteRecent(ctx, tx, rr, customerID, postID, act); err != nil {
+		return err
+	}
 	// who wrote it, and its form. A like or a keeping undone takes back
 	// what it added; following from a post says nothing of its form
 	close, form := 0.0, 0.0
@@ -584,7 +588,7 @@ func (t *taste) liking(r RecoRules, c recoCand) float64 {
 	}
 	l := 1.0
 	if t.Has {
-		fit, _, _ := t.fit(r, c.Tags, c.Kws, -1)
+		fit, _, _ := t.fit(r, c.Tags, c.Kws, c.alike())
 		l = r.LikeBase + r.LikeBy*fit
 		switch {
 		case c.Src == "follow" || t.Follows[c.Who]:
@@ -613,7 +617,7 @@ func (t *taste) fitOf(r RecoRules, c recoCand) (fit float64, best int64, strengt
 	if t == nil || !t.Has {
 		return 0, 0, 0
 	}
-	return t.fit(r, c.Tags, c.Kws, -1)
+	return t.fit(r, c.Tags, c.Kws, c.alike())
 }
 
 // forReader are the rules as a reader's own choice has them (RC12): the

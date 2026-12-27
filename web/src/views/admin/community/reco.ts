@@ -68,6 +68,7 @@ extend({
   'cy.rb.s.world': ['各地 · 能走远的', 'Everywhere · of use anywhere'],
   'cy.rb.s.trial': ['新动态的保底位', 'Places kept for new posts'], 'cy.rb.s.trial_sub': ['大多也是本城的', 'mostly the city’s own too'],
   'cy.rb.s.fresh': ['换换口味', 'Something different'], 'cy.rb.s.fresh_sub': ['读者没看过的类别里质量好的', 'good posts of a kind the reader never read'],
+  'cy.rb.s.alike': ['相似的内容', 'Posts alike'], 'cy.rb.s.alike_sub': ['和刚互动的相似、喜欢这条的人还喜欢', 'like one just liked, and what the same people liked'],
   'cy.rb.src_tip': ['{n} 次，占 {pct}%', '{n} times, {pct}%'],
   'cy.rb.city': ['每个城市内容够不够', 'Has each city enough of its own'], 'cy.rb.own': ['本城的', 'Its own'], 'cy.rb.out': ['外面补的', 'From outside'],
   'cy.rb.c.city': ['城市', 'City'], 'cy.rb.c.readers': ['看“推荐”的人', 'Readers'], 'cy.rb.c.posts': ['新动态', 'New posts'],

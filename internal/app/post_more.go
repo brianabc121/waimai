@@ -9,14 +9,16 @@ import (
 
 // "更多推荐" under a post's comments (docs/PLAZA_RECO_DESIGN.md §10.7, RC70,
 // RC71): what is like it. Of the plaza of the post's own city: first what
-// is about the same things (its tags), of the same store, or by who wrote
-// it; then the rest of the city, the hottest first. Read ten at a time for
+// is about the same things (its tags and its keywords), what those who
+// liked it liked as well (RC81), of the same store, or by who wrote it;
+// then the rest of the city, the hottest first. Read ten at a time for
 // as long as there is more; one not signed in reads the first ten and is
 // asked to sign in for the rest.
 //
 // It is chosen among a few hundred of the city's posts and no more: its
-// newest, its hottest, and the newest few of the same store and of the same
-// writer. A city has ten thousand posts, and to tell of each how like this
+// newest, its hottest, the newest few of the same store and of the same
+// writer, and the few that share its keywords or were liked by the same
+// people (found by those, whatever their age). A city has ten thousand posts, and to tell of each how like this
 // one it is would be to read them all for a page of ten (PERFORMANCE_DESIGN
 // P18, TestQueryCosts).
 //
@@ -40,6 +42,13 @@ const (
 	// postMoreNew, postMoreHot: so many of the city's newest and of its
 	// hottest are what it is chosen among
 	postMoreNew, postMoreHot = 300, 100
+	// postMoreLike: so many that share its keywords, and so many liked by
+	// the same people, are found besides; postMoreWord: what each keyword
+	// they share counts for, postMoreWords of them at most; being liked by
+	// the same people counts for how alike that makes them (0–1)
+	postMoreLike  = 30
+	postMoreWord  = 0.5
+	postMoreWords = 2
 )
 
 // PostMorePage is a page of "更多推荐".
@@ -168,9 +177,31 @@ func (a *App) PostMore(ctx context.Context, v PostViewer, id int64, offset int, 
 	if err != nil {
 		return nil, err
 	}
+	// what shares its keywords, and what those who liked it liked as well:
+	// found by that, then asked whether the reader may be shown them here
+	var ofWords, ofAlike []int64
+	for _, x := range []struct {
+		into *[]int64
+		sql  string
+	}{{&ofWords, recoWordsSQL}, {&ofAlike, `SELECT s.other_id FROM post_similar s WHERE s.post_id = $1 ORDER BY s.sim DESC, s.other_id DESC LIMIT $2`}} {
+		rows, err := a.DB.Query(ctx, x.sql, id, postMoreLike)
+		if err != nil {
+			return nil, err
+		}
+		ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+		if err != nil {
+			return nil, err
+		}
+		if len(ids) == 0 {
+			continue
+		}
+		if *x.into, err = found(newest, len(ids), `p.id = ANY($%d::bigint[])`, ids); err != nil {
+			return nil, err
+		}
+	}
 	among := []int64{}
 	have := map[int64]bool{}
-	for _, ids := range [][]int64{ofStore, ofWriter, ofNew, ofHot} {
+	for _, ids := range [][]int64{ofStore, ofWriter, ofWords, ofAlike, ofNew, ofHot} {
 		for _, x := range ids {
 			if !have[x] {
 				have[x] = true
@@ -179,14 +210,19 @@ func (a *App) PostMore(ctx context.Context, v PostViewer, id int64, offset int, 
 		}
 	}
 	// like it: the tags they share, each for the smaller of its two weights;
+	// the keywords they share; how alike those who liked them make them;
 	// of the coupons none of which is left (RC26) the rows found are told
 	var order []int64
 	if err := rowsEach(ctx, a.DB, `SELECT p.id, `+postSpentSQL+` FROM posts p WHERE p.id = ANY($1::bigint[])
 		ORDER BY coalesce((SELECT sum(least(pt.w, bt.w)) FROM post_tags pt JOIN post_tags bt ON bt.tag_id = pt.tag_id AND bt.post_id = $2
 				WHERE pt.post_id = p.id), 0)
 			+ CASE WHEN p.id = ANY($3::bigint[]) THEN $4::float8 ELSE 0 END
-			+ CASE WHEN p.id = ANY($5::bigint[]) THEN $6::float8 ELSE 0 END DESC, p.heat DESC, p.publish_at DESC, p.id DESC`,
-		[]any{among, id, ofStore, postMoreStore, ofWriter, postMoreWriter}, func(rows pgx.Rows) error {
+			+ CASE WHEN p.id = ANY($5::bigint[]) THEN $6::float8 ELSE 0 END
+			+ CASE WHEN p.id = ANY($7::bigint[]) THEN least((SELECT count(*) FROM post_keywords pk JOIN post_keywords bk ON bk.kw_id = pk.kw_id AND bk.post_id = $2
+				JOIN reco_keywords k ON k.id = pk.kw_id AND NOT k.off WHERE pk.post_id = p.id), $8::int) * $9::float8 ELSE 0 END
+			+ CASE WHEN p.id = ANY($10::bigint[]) THEN coalesce((SELECT s.sim FROM post_similar s WHERE s.post_id = $2 AND s.other_id = p.id), 0) ELSE 0 END
+			DESC, p.heat DESC, p.publish_at DESC, p.id DESC`,
+		[]any{among, id, ofStore, postMoreStore, ofWriter, postMoreWriter, ofWords, postMoreWords, postMoreWord, ofAlike}, func(rows pgx.Rows) error {
 			var x int64
 			var spent bool
 			if err := rows.Scan(&x, &spent); err != nil {

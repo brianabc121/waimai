@@ -159,7 +159,7 @@ expect(b1.now.readers - b0.now.readers === readersMore, `readers of 推荐: ${b0
 expect(b1.now.views - b0.now.views === seenInRec + benRec, `seen in 推荐: ${b0.now.views} → ${b1.now.views}, want ${seenInRec + benRec} more`)
 expect(b1.now.opens - b0.now.opens === 1, `opened: ${b0.now.opens} → ${b1.now.opens}, want 1 more`)
 expect(b1.sources.reduce((s, x) => s + x.views, 0) === b1.now.views, `where they come from adds up to what was seen: ${JSON.stringify(b1.sources)} of ${b1.now.views}`)
-expect(b1.sources.map(x => x.via).join() === 'city,follow,country,hot,world,trial,fresh', `the places: ${b1.sources.map(x => x.via)}`)
+expect(b1.sources.map(x => x.via).join() === 'city,follow,country,hot,world,trial,fresh,alike', `the places: ${b1.sources.map(x => x.via)}`)
 expect(b1.now.writers - b0.now.writers === 0 && b1.now.writers >= 3, `who wrote: ${b1.now.writers} (the three of this script among them)`)
 const line = b1.cities.find(c => c.id === makati.id)
 expect(line && line.readers >= readersMore && line.posts >= 3 && line.views >= seenInRec && line.local <= line.views, `Makati's line: ${JSON.stringify(line)}`)

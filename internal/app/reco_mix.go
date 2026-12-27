@@ -58,6 +58,30 @@ type recoCand struct {
 	Less bool       `json:"-"`
 	// Fresh: in what recoMix answers, it has the place kept for "换换口味"
 	Fresh bool `json:"-"`
+
+	// Seed: the post the reader did something with that it is like (RC79),
+	// 0 none. By: it is in the pool for that alone ("like": shown in the
+	// places kept for such and nowhere else), or for being alike to the
+	// reader's last few posts ("alike", RC81); "" where it was found as any
+	// other is
+	Seed int64  `json:"d,omitempty"`
+	By   string `json:"y,omitempty"`
+	// Alike: how alike it is to the most alike of the reader's last few
+	// posts, 0–1, where Known says that anything is known of who likes it;
+	// worked out anew for every batch
+	Alike float64 `json:"-"`
+	Known bool    `json:"-"`
+	// Chased: in what recoMix answers, it is there as one like a post the
+	// reader just did something with
+	Chased bool `json:"-"`
+}
+
+// alike is Alike where it is known, -1 where it is not (taste.fit).
+func (c recoCand) alike() float64 {
+	if !c.Known {
+		return -1
+	}
+	return c.Alike
 }
 
 func (c recoCand) local() bool { return c.Ring == "city" }
@@ -98,6 +122,11 @@ type recoMixOpt struct {
 	// TopTags: the reader's strongest tags, each of which has one of any
 	// twenty in a row where there is one to show (RC82)
 	TopTags []int64
+	// ChaseSlots: of every batch so many at most are like a post the reader
+	// just did something with (RC79); Chase: how many more each such post
+	// may bring (one that is not in it brings none)
+	ChaseSlots int
+	Chase      map[int64]int
 }
 
 // recoMix picks the next n of a reader's "推荐" from the candidates not shown
@@ -113,6 +142,8 @@ type recoMixOpt struct {
 //	RC62 a place (TrialSlots places) of every batch is a new post's: the one fewest have met
 //	RC63 a place of every batch (from its fifth on) is of a kind the reader has shown no interest in
 //	RC64 among the first four one of the city's own, FirstStores stores'
+//	RC79 of every batch ChaseSlots at most are like a post the reader just did something with:
+//	     the first from its second place on, the next from its sixth; of one post so many as it may still bring
 //	RC82 each of the reader's strongest tags has one of any twenty in a row
 //
 // Each place takes the candidate with the highest score that the rules let
@@ -155,6 +186,14 @@ func recoMix(r RecoRules, cands, shown []recoCand, n int, now time.Time, opt rec
 			if opt.Plain {
 				continue
 			}
+		case c.By == "like":
+			// there for being like a post alone: in the places kept for
+			// such, while that post may bring more (RC79). Not counted with
+			// the city's own, which do not wait for it
+			if s > 0 && !opt.Plain && opt.Chase[c.Seed] > 0 {
+				normal = append(normal, scored{c, s})
+			}
+			continue
 		case s > 0:
 			normal = append(normal, scored{c, s})
 		default:
@@ -199,11 +238,33 @@ func recoMix(r RecoRules, cands, shown []recoCand, n int, now time.Time, opt rec
 	isHot := func(x recoCand) bool { return x.Src == "hot" }
 	isVideo := func(x recoCand) bool { return x.Video }
 	batch := max(r.Batch, 1)
+	// what each post the reader just did something with may still bring,
+	// and how many of this batch are there for being like one
+	chase := map[int64]int{}
+	for k, v := range opt.Chase {
+		chase[k] = v
+	}
+	chased := func() int {
+		n := 0
+		for _, x := range seq[len(seq)-len(seq)%batch:] {
+			if x.Chased {
+				n++
+			}
+		}
+		return n
+	}
+	// may stand as one like a post just liked
+	chaseOK := func(c recoCand) bool {
+		return c.Seed != 0 && !opt.Plain && chase[c.Seed] > 0 && c.Src != "follow" && chased() < opt.ChaseSlots
+	}
 	take := func(c recoCand) {
+		if c.Chased {
+			chase[c.Seed]--
+		}
 		used[c.ID] = true
 		seq = append(seq, c)
 		picks = append(picks, c)
-		if c.local() {
+		if c.local() && c.By != "like" {
 			localLeft--
 		}
 	}
@@ -261,6 +322,24 @@ func recoMix(r RecoRules, cands, shown []recoCand, n int, now time.Time, opt rec
 				continue
 			}
 		}
+		// like a post the reader just did something with (RC79): the first
+		// place from the second of a batch on that is no one else's, the next
+		// from its sixth on; the best of them by their score
+		if opt.ChaseSlots > 0 && !opt.Plain && len(chase) > 0 {
+			if had := chased(); had < opt.ChaseSlots && at >= 1+4*had {
+				i := slices.IndexFunc(normal, func(c scored) bool {
+					tag := c.Tag
+					return !used[c.ID] && chaseOK(c.recoCand) && !c.Less && hard(c.recoCand) &&
+						!(tag != 0 && run(r.TagRun, func(x recoCand) bool { return x.Tag == tag }))
+				})
+				if i >= 0 {
+					c := normal[i].recoCand
+					c.Chased = true
+					take(c)
+					continue
+				}
+			}
+		}
 		// "换换口味" (RC63): the first place from the fifth of a batch on that
 		// is no one else's, once a batch
 		if opt.FreshSlots > 0 && !opt.Plain && at >= 4 {
@@ -273,7 +352,7 @@ func recoMix(r RecoRules, cands, shown []recoCand, n int, now time.Time, opt rec
 			}
 			if had < opt.FreshSlots {
 				i := slices.IndexFunc(normal, func(c scored) bool {
-					return !used[c.ID] && c.Out && c.Q >= opt.FreshQ && c.Src != "follow" && hard(c.recoCand) &&
+					return !used[c.ID] && c.Out && c.By != "like" && c.Q >= opt.FreshQ && c.Src != "follow" && hard(c.recoCand) &&
 						(len(seq) == 0 || c.Tag == 0 || seq[len(seq)-1].Tag != c.Tag)
 				})
 				if i >= 0 {
@@ -291,7 +370,7 @@ func recoMix(r RecoRules, cands, shown []recoCand, n int, now time.Time, opt rec
 				if last(19, func(x recoCand) bool { return x.hasTag(tag) }) > 0 {
 					continue
 				}
-				i := slices.IndexFunc(normal, func(c scored) bool { return !used[c.ID] && c.hasTag(tag) && hard(c.recoCand) })
+				i := slices.IndexFunc(normal, func(c scored) bool { return !used[c.ID] && c.By != "like" && c.hasTag(tag) && hard(c.recoCand) })
 				if i >= 0 {
 					take(normal[i].recoCand)
 					due = true
@@ -306,6 +385,13 @@ func recoMix(r RecoRules, cands, shown []recoCand, n int, now time.Time, opt rec
 		for level := 0; level <= 3 && !picked; level++ {
 			for _, c := range normal {
 				if used[c.ID] {
+					continue
+				}
+				// one there for being like a post alone has the places kept
+				// for such and no other; another that is like one says so
+				// where it wins its place, while the batch may say so
+				like := chaseOK(c.recoCand)
+				if c.By == "like" && !like {
 					continue
 				}
 				if level < 3 && !hard(c.recoCand) {
@@ -332,7 +418,9 @@ func recoMix(r RecoRules, cands, shown []recoCand, n int, now time.Time, opt rec
 						continue
 					}
 				}
-				take(c.recoCand)
+				x := c.recoCand
+				x.Chased = like
+				take(x)
 				picked = true
 				break
 			}
