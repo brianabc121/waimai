@@ -87,7 +87,7 @@ const state = (r: { muted_until?: string; muted_forever?: boolean }) => r.muted_
           <thead><tr><th>{{ t('cy.c_name') }}</th><th class="num">{{ t('cy.c_strikes') }}</th><th class="num">{{ t('cy.c_writes') }}</th><th>{{ t('cy.c_state') }}</th></tr></thead>
           <tbody>
             <tr v-for="r in list" :key="r.customer_id" :class="{ on: id === r.customer_id }" data-testid="cyp-row" :data-id="r.customer_id" style="cursor:pointer" @click="open(r)">
-              <td><b>{{ r.nickname || '—' }}</b><div class="small muted">{{ r.handle }} · {{ r.phone }}</div></td>
+              <td><b>{{ r.nickname || '—' }}</b> <router-link v-if="r.ops" class="tag ops" data-testid="cy-ops-tag" :to="{ path: '/admin/community/cold-start', query: { tab: 'accounts' } }" @click.stop>{{ t('cy.ops') }}</router-link><div class="small muted">{{ r.handle }} · {{ r.phone }}</div></td>
               <td class="num">{{ r.strikes }}</td><td class="num">{{ r.writes }}</td>
               <td><span class="tag" :class="r.muted_forever || r.muted_until ? 'bad' : 'ok'">{{ state(r) }}</span></td>
             </tr>
@@ -97,7 +97,7 @@ const state = (r: { muted_until?: string; muted_forever?: boolean }) => r.muted_
 
       <div v-if="cur" class="detail" data-testid="cyp-person">
         <div class="card">
-          <h3>{{ cur.nickname || '—' }} <span class="tag">{{ t('cy.level.' + cur.level) }}</span>
+          <h3>{{ cur.nickname || '—' }} <span class="tag">{{ t('cy.level.' + cur.level) }}</span> <router-link v-if="cur.ops" class="tag ops" :to="{ path: '/admin/community/cold-start', query: { tab: 'accounts' } }">{{ t('cy.ops') }}</router-link>
             <span class="tag" :class="cur.muted_forever || cur.muted_until ? 'bad' : 'ok'" data-testid="cyp-state">{{ state(cur) }}</span></h3>
           <div class="small muted">{{ cur.handle }} · {{ cur.phone }} · {{ t('cy.joined', { day: fmtDate(cur.joined) }) }}</div>
           <div class="small">{{ t('cy.counts', { p: cur.posts, c: cur.comments, r: cur.reported, x: cur.reports }) }} · {{ t('cy.listings_n', { n: cur.listings }) }} · {{ t('cy.houses_n', { n: cur.houses ?? 0 }) }} · {{ t('cy.c_strikes') }} {{ cur.strikes }}</div>
@@ -175,6 +175,7 @@ const state = (r: { muted_until?: string; muted_forever?: boolean }) => r.muted_
 </template>
 
 <style scoped>
+.tag.ops { background: #efe9fb; color: #5a3fa6; text-decoration: none; }
 .cyp { display: grid; gap: 12px; }
 .bar { display: flex; gap: 8px; flex-wrap: wrap; }
 .bar input { flex: 1; min-width: 200px; }

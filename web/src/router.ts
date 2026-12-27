@@ -75,6 +75,7 @@ export const router = createRouter({
     { path: '/rates/about', component: () => import('./views/rates/RatesAbout.vue') },
     // 关于运营号 (docs/OPS_API_DESIGN.md YY13)
     { path: '/about/ops-accounts', component: () => import('./views/ops/OpsAbout.vue') },
+    { path: '/about/ops-accounts/takedown', component: () => import('./views/ops/OpsTakedown.vue') },
     { path: '/rates/:pair([a-zA-Z]{3}-[a-zA-Z]{3})', component: () => import('./views/rates/RatesView.vue'), props: true },
     { path: '/o/:token/append', component: () => import('./views/AddonCheckout.vue'), props: true },
     // the owner's preview of a look for the table's QR menu or tablet (docs/STORE_THEME_DESIGN.md §7.2)

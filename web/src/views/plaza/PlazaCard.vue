@@ -125,6 +125,7 @@ const to = computed(() => meetup.value ? meetupPath(meetup.value) : yp.value?.co
     <div v-if="where" class="loc" :class="{ far, from: p.far }" data-testid="card-where">
       <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M12 21.5s7-6.2 7-11.5a7 7 0 1 0-14 0c0 5.3 7 11.5 7 11.5z" /><circle cx="12" cy="10" r="2.6" /></svg>
       <span>{{ where }}</span></div>
+    <div v-if="p.src?.ai" class="aim" data-testid="card-ai">{{ t('ops.src.ai_s') }}</div>
     <div class="by">
       <span class="av" :style="[p.author.color && !avatarOf(p.author) ? { background: p.author.color } : {}, lvRing(p.author.lv)]">
         <img v-if="avatarOf(p.author)" :src="avatarOf(p.author)" alt="" loading="lazy" /><template v-else>{{ initial }}</template></span>
@@ -141,6 +142,7 @@ const to = computed(() => meetup.value ? meetupPath(meetup.value) : yp.value?.co
 </template>
 
 <style scoped>
+.aim { margin: 4px 10px 0; font-size: 11px; color: var(--muted); }
 .pc { position: relative; display: block; background: var(--paper); border-radius: 12px; overflow: hidden; color: var(--ink); box-shadow: 0 2px 10px rgba(90, 40, 15, .07); break-inside: avoid; }
 .cv { position: relative; background: #f1e3cf; max-height: 420px; overflow: hidden; }
 .cv img { width: 100%; height: 100%; object-fit: cover; display: block; }

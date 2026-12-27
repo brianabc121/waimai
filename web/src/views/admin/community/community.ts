@@ -37,7 +37,7 @@ export interface ModVideo {
 }
 export interface ModReport { id: number; reason: string; note: string; weight: number; by: string; at: string }
 export interface CommunityPerson {
-  customer_id: number; handle: string; nickname: string; phone: string; avatar: boolean; joined: string; level: string; strikes: number
+  customer_id: number; handle: string; ops?: boolean; nickname: string; phone: string; avatar: boolean; joined: string; level: string; strikes: number
   muted_until?: string; muted_forever?: boolean; off: boolean; posts: number; comments: number; reported: number; reports: number
   actions: ModAction[]; recent: { kind: string; id: number; post_id: number; body: string; status: string; at: string }[]
   // the second-hand channel (docs/SECONDHAND_JOBS_DESIGN.md §8.6)
@@ -48,7 +48,7 @@ export interface CommunityPerson {
   follow_stop_until?: string; no_suggest?: boolean; no_suggest_until?: string
 }
 export interface ModCaseDetail extends ModCase { report_list: ModReport[]; person?: CommunityPerson; actions: ModAction[]; video?: ModVideo }
-export interface PeopleRow { customer_id: number; handle: string; nickname: string; phone: string; strikes: number; muted_until?: string; muted_forever?: boolean; writes: number; last?: string }
+export interface PeopleRow { customer_id: number; handle: string; ops?: boolean; nickname: string; phone: string; strikes: number; muted_until?: string; muted_forever?: boolean; writes: number; last?: string }
 // kind heat: words that ask for likes; they break no rule (rule 0) and only
 // mark a hot post doubtful (docs/PLAZA_HEAT_DESIGN.md §10)
 export interface CommunityWord { id: number; word: string; kind: 'block' | 'watch' | 'rude' | 'heat'; rule: number; hits: number; by: string; created_at: string }
@@ -261,6 +261,7 @@ extend({
   'cy.muted_until': ['禁言到 {day}', 'Muted until {day}'], 'cy.muted_forever': ['永久禁言', 'Muted for good'], 'cy.ok': ['正常', 'Fine'],
   'cy.level.new': ['新用户', 'New'], 'cy.level.normal': ['普通', 'Normal'], 'cy.level.limited': ['受限', 'Limited'],
   'cy.joined': ['加入社区 {day}', 'Joined {day}'],
+  'cy.ops': ['平台运营号', 'Platform account'],
   'cy.counts': ['动态 {p} · 评论 {c} · 被举报 {r} · 举报别人 {x}', 'Posts {p} · comments {c} · reported {r} · reports {x}'],
   'cy.do_mute': ['禁言', 'Mute'], 'cy.do_unmute': ['解除禁言', 'Lift the mute'], 'cy.do_cleanup': ['清理发言', 'Clean up'],
   'cy.cleanup_days': ['最近', 'The last'], 'cy.cleanup_hint': ['删除这段时间里的全部动态和评论，合并成一条通知', 'Takes down every post and comment of that time, with one notice'],

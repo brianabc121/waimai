@@ -4,23 +4,34 @@
 // page and card only, YY12) and its words, its name and about, pausing and
 // closing one; what was done as them (YY7); and the limits with the
 // emergency switch (YY102). The accounts are made by the scripts through
-// /ops/v1; batch jobs, their posts, messages and the overview come later.
+// /ops/v1. The second batch's tabs (overview, batch jobs, posts, sources,
+// takedowns) are their own files, loaded when opened; messages come later.
 import '../opsAdmin'
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { get, patch, post, put } from '../../../api'
 import { t } from '../../../i18n'
 import { opsText } from '../../../ops'
 import OpsBadge from '../../ops/OpsBadge.vue'
 import type { AdminPlaza } from './community'
-import { opsRuleRows, type OpsAccount, type OpsAction, type OpsRules } from '../opsAdmin'
+import { opsRuleRows, type OpsAccount, type OpsAction, type OpsRules, type OpsWatchRow } from '../opsAdmin'
 import { fmtDate, fmtDateTime } from '../util'
 
+const OverviewTab = defineAsyncComponent(() => import('./coldstart/OpsOverviewTab.vue'))
+const JobsTab = defineAsyncComponent(() => import('./coldstart/OpsJobsTab.vue'))
+const PostsTab = defineAsyncComponent(() => import('./coldstart/OpsPostsTab.vue'))
+const SourcesTab = defineAsyncComponent(() => import('./coldstart/OpsSourcesTab.vue'))
+const TakedownsTab = defineAsyncComponent(() => import('./coldstart/OpsTakedownsTab.vue'))
+
 const route = useRoute(), router = useRouter()
-const TABS = ['accounts', 'log', 'rules'] as const
+const TABS = ['overview', 'accounts', 'jobs', 'posts', 'sources', 'takedowns', 'log', 'rules'] as const
 type Tab = typeof TABS[number]
-const tab = ref<Tab>(TABS.includes(route.query.tab as Tab) ? route.query.tab as Tab : 'accounts')
-watch(tab, v => { void router.replace({ query: { ...route.query, tab: v } }) })
+const tab = ref<Tab>(TABS.includes(route.query.tab as Tab) ? route.query.tab as Tab : 'overview')
+// the accounts and the record are read again each time they are opened
+watch(tab, v => {
+  void router.replace({ query: { ...route.query, tab: v } })
+  if (v === 'accounts') { void loadAccounts(); void loadWeek() } else if (v === 'log') void loadLog()
+})
 const error = ref(''), note = ref('')
 const plazas = ref<AdminPlaza[]>([])
 
@@ -40,6 +51,13 @@ async function loadAccounts(next = false) {
   } catch (e) { if (n === asked) error.value = (e as Error).message }
 }
 watch(() => [af.plaza_id, af.state], () => { void loadAccounts() })
+// each account's week: reported, blocked, what it wrote (YY24)
+const week = ref<Record<number, OpsWatchRow>>({})
+async function loadWeek() {
+  try { week.value = Object.fromEntries((await get<{ accounts: OpsWatchRow[] }>('/admin/ops/watch')).accounts.map(w => [w.account_id, w])) }
+  catch { /* the columns stay empty */ }
+}
+const perMille = (w: OpsWatchRow) => w.views ? (w.blocks * 1000 / w.views).toFixed(1) : '0'
 const tone = (s: string) => ({ active: 'ok', paused: 'warn', closed: 'bad' }[s] ?? '')
 
 const sel = ref<OpsAccount | null>(null)
@@ -79,7 +97,7 @@ async function setState(action: 'pause' | 'resume' | 'close') {
   busy.value = true; dErr.value = ''
   try {
     const a = (await post<{ account: OpsAccount }>(`/admin/ops/accounts/${sel.value.id}/${action}`, { reason: reason.value })).account
-    replace(a); pick(a)
+    replace(a); pick(a); void loadWeek()
   } catch (e) { dErr.value = (e as Error).message }
   busy.value = false
 }
@@ -133,7 +151,7 @@ const groups: { g: string; keys: string[] }[] = [
 const rowOf = (k: string) => opsRuleRows.find(r => r.k === k)!
 
 onMounted(async () => {
-  void loadAccounts(); void loadLog(); void loadRules()
+  void loadAccounts(); void loadLog(); void loadRules(); void loadWeek()
   try { plazas.value = (await get<{ plazas: AdminPlaza[] }>('/admin/community/plazas')).plazas } catch { /* the city filter just stays empty */ }
 })
 </script>
@@ -165,7 +183,8 @@ onMounted(async () => {
         <div class="card flush">
           <table class="data" data-testid="ocs-accounts">
             <thead><tr><th>{{ t('ad.ops.a.account') }}</th><th>{{ t('ad.ops.a.city') }}</th><th>{{ t('ad.ops.a.topic') }}</th><th>{{ t('ad.ops.a.owner') }}</th>
-              <th>{{ t('ad.ops.a.label') }}</th><th class="right">{{ t('ad.ops.a.fans') }}</th><th>{{ t('ad.ops.a.state') }}</th></tr></thead>
+              <th>{{ t('ad.ops.a.label') }}</th><th class="right">{{ t('ad.ops.a.fans') }}</th><th class="right">{{ t('ad.ops.a.week') }}</th>
+              <th class="right">{{ t('ad.ops.a.watch') }}</th><th>{{ t('ad.ops.a.state') }}</th></tr></thead>
             <tbody>
               <tr v-for="a in accounts" :key="a.id" class="click" :class="{ on: sel?.id === a.id }" :data-account="a.handle" @click="pick(a)">
                 <td><b>{{ a.name }}</b> <OpsBadge :tag="{ label: a.label, text: a.label_text }" page /><div class="muted small">@{{ a.handle }}</div></td>
@@ -174,10 +193,14 @@ onMounted(async () => {
                 <td class="small">{{ a.owner }}</td>
                 <td><span class="tag" :class="a.label === 'everywhere' ? 'info' : ''" data-testid="ocs-label">{{ t('ad.ops.a.lb.' + a.label) }}</span></td>
                 <td class="right num">{{ a.followers }} / {{ a.following }}</td>
+                <td class="right num">{{ week[a.id]?.posts ?? 0 }} / {{ week[a.id]?.comments ?? 0 }}</td>
+                <td class="right num" data-testid="ocs-account-watch" :title="week[a.id] ? t('ad.ops.a.watch_tip', { r: week[a.id].reporters, b: week[a.id].blocks, v: week[a.id].views, rate: perMille(week[a.id]) }) : ''">
+                  {{ week[a.id]?.reporters ?? 0 }} / {{ week[a.id]?.blocks ?? 0 }}</td>
                 <td><span class="tag" :class="tone(a.state)" data-testid="ocs-account-state">{{ t('ad.ops.a.st.' + a.state) }}</span>
+                  <span v-if="a.watched" class="tag bad" data-testid="ocs-account-watched">{{ t('ad.ops.a.watched') }}</span>
                   <div v-if="a.pause_reason" class="muted small">{{ a.pause_reason }}</div></td>
               </tr>
-              <tr v-if="!accounts.length"><td colspan="7" class="muted">{{ t('ad.ops.a.none') }}</td></tr>
+              <tr v-if="!accounts.length"><td colspan="9" class="muted">{{ t('ad.ops.a.none') }}</td></tr>
             </tbody>
           </table>
           <div v-if="more" class="row center"><button class="btn small" data-testid="ocs-more" @click="loadAccounts(true)">{{ t('ad.ops.a.more') }}</button></div>
@@ -188,6 +211,7 @@ onMounted(async () => {
             <div class="head"><h2>{{ sel.name }} <span class="muted small">@{{ sel.handle }}</span></h2>
               <span class="tag" :class="tone(sel.state)">{{ t('ad.ops.a.st.' + sel.state) }}</span></div>
             <div v-if="sel.pause_reason" class="banner warn small">{{ t('ad.ops.a.paused_why', { why: sel.pause_reason }) }}</div>
+            <div v-if="sel.watched" class="banner bad small" data-testid="ocs-watched-hint">{{ t('ad.ops.a.watched_hint') }}</div>
             <form class="ocf" @submit.prevent="saveAccount">
               <div class="lab">{{ t('ad.ops.a.label') }}
                 <div class="row wrap"><div class="tabs">
@@ -238,10 +262,16 @@ onMounted(async () => {
       <p class="small muted">{{ t('ad.ops.later') }}</p>
     </template>
 
+    <OverviewTab v-else-if="tab === 'overview'" />
+    <JobsTab v-else-if="tab === 'jobs'" />
+    <PostsTab v-else-if="tab === 'posts'" :plazas="plazas" />
+    <SourcesTab v-else-if="tab === 'sources'" />
+    <TakedownsTab v-else-if="tab === 'takedowns'" />
+
     <template v-else-if="tab === 'log'">
       <div class="row wrap ocs-filter">
         <div class="tabs">
-          <button v-for="a in ['', 'account', 'comment', 'follow']" :key="a" type="button" :class="{ on: lf.action === a }" :data-action="a" @click="lf.action = a">
+          <button v-for="a in ['', 'account', 'comment', 'follow', 'post', 'job', 'takedown']" :key="a" type="button" :class="{ on: lf.action === a }" :data-action="a" @click="lf.action = a">
             {{ a ? t('ad.ops.act.' + a) : t('ad.ops.l.all') }}</button></div>
         <template v-if="lf.account_id"><span class="tag">{{ t('ad.ops.l.filter_account', { name: lf.account }) }}</span>
           <button class="btn small" @click="lf.account_id = 0; lf.account = ''">{{ t('ad.ops.l.clear') }}</button></template>
@@ -282,6 +312,8 @@ onMounted(async () => {
 </template>
 
 <style scoped>
+/* table.data td says start, which a td.right loses to */
+.data td.right { text-align: end; }
 .ocs { display: grid; gap: 12px; }
 .ocs-tabs { justify-self: start; }
 .ocs-head { display: flex; gap: 10px; align-items: baseline; }
