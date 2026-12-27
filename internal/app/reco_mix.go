@@ -74,6 +74,15 @@ type recoCand struct {
 	// Chased: in what recoMix answers, it is there as one like a post the
 	// reader just did something with
 	Chased bool `json:"-"`
+	// Rule: in what recoMix answers, what gave it its place, for the
+	// platform's eyes (§12.5): "" its score with every rule kept; new (a
+	// new post's place, RC62), follow (the followed's, RC59), like (like a
+	// post just liked, RC79), fresh ("换换口味", RC63), top (a tag the
+	// reader likes most that was due, RC82); gave1–gave3 its score once
+	// rules gave way (1: the runs of a tag and of videos, 2: the count of
+	// an account and of stores as well, 3: all but the city's share); left
+	// (nothing but the followed's was left)
+	Rule string `json:"-"`
 }
 
 // alike is Alike where it is known, -1 where it is not (taste.fit).
@@ -85,6 +94,26 @@ func (c recoCand) alike() float64 {
 }
 
 func (c recoCand) local() bool { return c.Ring == "city" }
+
+// via is how a candidate of a batch came to be there, as the platform's
+// numbers have it: in the place kept for a new post (trial) or for "换换口
+// 味" (fresh), as one like a post the reader just did something with
+// (like), found by who liked the reader's last few posts (alike), else
+// where it was found (a new post that won its place by its score is its
+// city's like any other).
+func (c recoCand) via() string {
+	switch {
+	case c.Kept || c.Src == "trial":
+		return "trial"
+	case c.Fresh:
+		return "fresh"
+	case c.Chased:
+		return "like"
+	case c.By == "alike":
+		return "alike"
+	}
+	return c.Src
+}
 
 func (c recoCand) hasTag(id int64) bool {
 	return slices.ContainsFunc(c.Tags, func(x recoTagW) bool { return x.ID == id })
@@ -297,7 +326,7 @@ func recoMix(r RecoRules, cands, shown []recoCand, n int, now time.Time, opt rec
 			i := slices.IndexFunc(trials, func(c recoCand) bool { return !used[c.ID] && !c.Less && hard(c) })
 			if i >= 0 {
 				c := trials[i]
-				c.Kept = true
+				c.Kept, c.Rule = true, "new"
 				take(c)
 				continue
 			}
@@ -318,7 +347,9 @@ func recoMix(r RecoRules, cands, shown []recoCand, n int, now time.Time, opt rec
 				return true
 			})
 			if i >= 0 {
-				take(follows[i])
+				c := follows[i]
+				c.Rule = "follow"
+				take(c)
 				continue
 			}
 		}
@@ -334,7 +365,7 @@ func recoMix(r RecoRules, cands, shown []recoCand, n int, now time.Time, opt rec
 				})
 				if i >= 0 {
 					c := normal[i].recoCand
-					c.Chased = true
+					c.Chased, c.Rule = true, "like"
 					take(c)
 					continue
 				}
@@ -357,7 +388,7 @@ func recoMix(r RecoRules, cands, shown []recoCand, n int, now time.Time, opt rec
 				})
 				if i >= 0 {
 					c := normal[i].recoCand
-					c.Fresh = true
+					c.Fresh, c.Rule = true, "fresh"
 					take(c)
 					continue
 				}
@@ -372,7 +403,9 @@ func recoMix(r RecoRules, cands, shown []recoCand, n int, now time.Time, opt rec
 				}
 				i := slices.IndexFunc(normal, func(c scored) bool { return !used[c.ID] && c.By != "like" && c.hasTag(tag) && hard(c.recoCand) })
 				if i >= 0 {
-					take(normal[i].recoCand)
+					c := normal[i].recoCand
+					c.Rule = "top"
+					take(c)
 					due = true
 					break
 				}
@@ -420,6 +453,9 @@ func recoMix(r RecoRules, cands, shown []recoCand, n int, now time.Time, opt rec
 				}
 				x := c.recoCand
 				x.Chased = like
+				if level > 0 {
+					x.Rule = "gave" + string(rune('0'+level))
+				}
 				take(x)
 				picked = true
 				break
@@ -431,7 +467,9 @@ func recoMix(r RecoRules, cands, shown []recoCand, n int, now time.Time, opt rec
 			if i < 0 {
 				break
 			}
-			take(follows[i])
+			c := follows[i]
+			c.Rule = "left"
+			take(c)
 		}
 	}
 	// the city's own ran out with the last one picked: said with the next batch

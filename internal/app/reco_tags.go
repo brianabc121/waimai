@@ -55,8 +55,10 @@ type RecoTag struct {
 	Off   bool     `json:"off"`
 	// MergedInto: the tag that took its posts (it is off then)
 	MergedInto int `json:"merged_into,omitempty"`
-	// Posts: the posts of the last 30 days that carry it (the platform's page)
+	// Posts: the posts of the last 30 days that carry it (the platform's page);
+	// Fans: the readers who like it now (recoFanSQL)
 	Posts int `json:"posts"`
+	Fans  int `json:"fans"`
 	// the words as a text is searched for them
 	norm []string
 }
@@ -442,14 +444,16 @@ func (a *App) tagPost(ctx context.Context, tx pgx.Tx, postID int64, said *aiTagg
 	var media, cards []byte
 	var travelBy, body, meetup string
 	var modes []string
+	// tagsKept: the platform set its tags by hand (§12.5): they stay
+	var tagsKept bool
 	err := tx.QueryRow(ctx, `SELECT p.author, p.topic, p.body, p.media, p.cards, p.meetup_id IS NOT NULL,
-			coalesce(p.tag_brand_id, 0) <> 0 OR jsonb_array_length(p.tag_items) > 0, p.travel_by,
+			coalesce(p.tag_brand_id, 0) <> 0 OR jsonb_array_length(p.tag_items) > 0, p.travel_by, p.tags_by_admin,
 			coalesce(b.business_type, tb.business_type, ''), coalesce(b.service_modes, '{}'),
 			coalesce((SELECT concat_ws(E'\n', m.title, nullif(m.intro, '')) FROM meetups m WHERE m.id = p.meetup_id), '')
 		FROM posts p LEFT JOIN branches b ON b.id = p.branch_id AND p.author = 'brand'
 			LEFT JOIN brands tbr ON tbr.id = p.tag_brand_id LEFT JOIN branches tb ON tb.id = tbr.branch_id
 		WHERE p.id=$1 FOR UPDATE OF p`, postID).
-		Scan(&f.author, &f.topic, &body, &media, &cards, &f.meetup, &f.named, &travelBy, &f.storeType, &modes, &meetup)
+		Scan(&f.author, &f.topic, &body, &media, &cards, &f.meetup, &f.named, &travelBy, &tagsKept, &f.storeType, &modes, &meetup)
 	if isNoRows(err) {
 		return nil
 	}
@@ -509,14 +513,17 @@ func (a *App) tagPost(ctx context.Context, tx pgx.Tx, postID int64, said *aiTagg
 
 	if _, err := tx.Exec(ctx, `UPDATE posts SET travel = CASE WHEN travel_by IN ('admin', 'author') THEN travel ELSE $2 END,
 			travel_by = CASE WHEN travel_by IN ('admin', 'author') THEN travel_by ELSE $3 END,
-			life=$4, content_score=$5, tagged_at=now(), tagged_by=$6 WHERE id=$1`, postID, travel, tby, life, score, by); err != nil {
+			life = CASE WHEN life_by_admin THEN life ELSE $4 END, content_score=$5, tagged_at=now(), tagged_by=$6 WHERE id=$1`,
+		postID, travel, tby, life, score, by); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `DELETE FROM post_tags WHERE post_id=$1`, postID); err != nil {
-		return err
+	if !tagsKept {
+		if _, err := tx.Exec(ctx, `DELETE FROM post_tags WHERE post_id=$1`, postID); err != nil {
+			return err
+		}
 	}
 	for i, s := range shares {
-		if ids[i] == 0 {
+		if ids[i] == 0 || tagsKept {
 			continue
 		}
 		w := math.Round(float64(s.W)/float64(total)*1000) / 1000

@@ -46,6 +46,19 @@ type RecoTagsPage struct {
 	Keywords int `json:"keywords"`
 }
 
+// recoFanSQL: a line of customer_interests (ci) that says its reader likes
+// the tag or the word now ("多少人感兴趣", §12.6): what is left of it in the
+// long ledger, which halves every days, is half a point at least (a post of
+// it opened counts for those days, one liked for some three times as long),
+// and they did not ask to see less of it.
+func recoFanSQL(days string) string {
+	return `(` + fadeSQL("ci.w_long", days) + ` >= ` + recoFanLeast + ` AND (ci.muted_until IS NULL OR ci.muted_until <= now()))`
+}
+
+// recoFanLeast: what is left of an interest for its reader to count as one
+// who likes it
+const recoFanLeast = `0.5`
+
 // RecoTagsOf is the page of the tags.
 func (a *App) RecoTagsOf(ctx context.Context) (*RecoTagsPage, error) {
 	tags, err := recoTags(ctx, a.DB, false)
@@ -68,6 +81,23 @@ func (a *App) RecoTagsOf(ctx context.Context) (*RecoTagsPage, error) {
 		}
 		return nil
 	}); err != nil {
+		return nil, err
+	}
+	rr, err := readRecoRules(ctx, a.DB)
+	if err != nil {
+		return nil, err
+	}
+	if err := rowsEach(ctx, a.DB, `SELECT ci.ref_id, count(*) FROM customer_interests ci WHERE ci.kind = 'tag' AND `+recoFanSQL("$1")+` GROUP BY 1`,
+		[]any{rr.LongDays}, func(r pgx.Rows) error {
+			var id, n int
+			if err := r.Scan(&id, &n); err != nil {
+				return err
+			}
+			if t := byID[id]; t != nil {
+				t.Fans = n
+			}
+			return nil
+		}); err != nil {
 		return nil, err
 	}
 	err = a.DB.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE EXISTS (SELECT 1 FROM post_tags pt WHERE pt.post_id = p.id)),
@@ -273,9 +303,11 @@ type RecoKeyword struct {
 	Off   bool   `json:"off"`
 	// Into: the word it was merged into, as shown
 	Into string `json:"into,omitempty"`
-	// Posts: the posts that carry it; Posts30: of the last 30 days
+	// Posts: the posts that carry it; Posts30: of the last 30 days; Fans:
+	// the readers who like it now (recoFanSQL)
 	Posts   int `json:"posts"`
 	Posts30 int `json:"posts_30"`
+	Fans    int `json:"fans"`
 }
 
 // RecoKeywordList is a page of the keywords, the most used first.
@@ -307,17 +339,22 @@ func (a *App) RecoKeywords(ctx context.Context, q, state string, page int) (*Rec
 	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM reco_keywords k WHERE `+where, key).Scan(&out.Total); err != nil {
 		return nil, err
 	}
+	rr, err := readRecoRules(ctx, a.DB)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := a.DB.Query(ctx, `SELECT k.id, k.word, k.shown, k.off, coalesce(m.shown, ''), k.posts,
 			(SELECT count(*) FROM post_keywords pk JOIN posts p ON p.id = pk.post_id
-				WHERE pk.kw_id = k.id AND p.status = 'published' AND p.publish_at > now() - interval '30 days')
+				WHERE pk.kw_id = k.id AND p.status = 'published' AND p.publish_at > now() - interval '30 days'),
+			(SELECT count(*) FROM customer_interests ci WHERE ci.kind = 'kw' AND ci.ref_id = k.id AND `+recoFanSQL("$4")+`)
 		FROM reco_keywords k LEFT JOIN reco_keywords m ON m.id = k.merged_into
-		WHERE `+where+` ORDER BY k.posts DESC, k.id LIMIT $2 OFFSET $3`, key, recoKwPage, (page-1)*recoKwPage)
+		WHERE `+where+` ORDER BY k.posts DESC, k.id LIMIT $2 OFFSET $3`, key, recoKwPage, (page-1)*recoKwPage, rr.LongDays)
 	if err != nil {
 		return nil, err
 	}
 	out.Items, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (RecoKeyword, error) {
 		var k RecoKeyword
-		return k, r.Scan(&k.ID, &k.Word, &k.Shown, &k.Off, &k.Into, &k.Posts, &k.Posts30)
+		return k, r.Scan(&k.ID, &k.Word, &k.Shown, &k.Off, &k.Into, &k.Posts, &k.Posts30, &k.Fans)
 	})
 	return out, err
 }

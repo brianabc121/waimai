@@ -174,7 +174,7 @@ expect(Number(await tile('readers').getAttribute('data-value')) === b1.now.reade
 expect((await tile('readers').innerText()).includes('看“推荐”的人'), `the first number: ${await tile('readers').innerText()}`)
 expect(Math.abs(Number(await tile('avg').getAttribute('data-value')) - b1.now.views / b1.now.readers) < 1e-9, `posts seen a reader: ${await tile('avg').innerText()}`)
 expect(Math.abs(Number(await tile('open').getAttribute('data-value')) - b1.now.opens / b1.now.views * 100) < 1e-9, `opened in a hundred: ${await tile('open').innerText()}`)
-expect(await admin.locator(tid('rb-tile')).count() === 6, 'six numbers')
+expect(await admin.locator(tid('rb-tile')).count() === 7, 'seven numbers')
 const cityRow = admin.locator(`${tid('rb-city')}[data-id="${makati.id}"]`)
 expect(Number(await cityRow.getAttribute('data-readers')) === line.readers && Number(await cityRow.getAttribute('data-posts')) === line.posts &&
   (await cityRow.getAttribute('data-state')) === line.state, `Makati on the page: ${await cityRow.innerText()}`)

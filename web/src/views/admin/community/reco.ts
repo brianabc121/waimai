@@ -8,13 +8,15 @@ import { qs } from '../util'
 export interface RecoTag {
   id: number; code: string; group: string; life: 'fast' | 'normal' | 'ever'; sort: number
   names: Record<string, string>; words: string[]; off: boolean; merged_into?: number; posts: number
+  // readers whose long ledger still holds a point of it (§12.6 "多少人感兴趣")
+  fans: number
 }
 export interface RecoTagsPage {
   groups: string[]; tags: RecoTag[]
   posts: number; tagged: number; by_model: number; waiting: number; keywords: number
 }
 export interface RecoTagIn { code?: string; group: string; life: string; sort: number; names: Record<string, string>; words: string[]; off: boolean }
-export interface RecoKeyword { id: number; word: string; shown: string; off: boolean; into?: string; posts: number; posts_30: number }
+export interface RecoKeyword { id: number; word: string; shown: string; off: boolean; into?: string; posts: number; posts_30: number; fans: number }
 export interface RecoKeywordList { items: RecoKeyword[]; total: number; page: number; size: number }
 
 export const RECO_LIVES = ['fast', 'normal', 'ever'] as const
@@ -28,7 +30,7 @@ export const wordsOf = (s: string) => [...new Set(s.split(/[\n,，、;；]+/).ma
 
 // "总览" (docs/PLAZA_RECO_DESIGN.md §12.1): a period's numbers, where what
 // "推荐" shows comes from, the cities, how evenly, today's thresholds
-export interface RecoBoardNums { readers: number; views: number; opens: number; acts: number; writers: number; trials: number; trials_done: number }
+export interface RecoBoardNums { readers: number; views: number; opens: number; acts: number; writers: number; trials: number; trials_done: number; no: number }
 export interface RecoBoardCity { id: number; name: string; country: string; readers: number; posts: number; views: number; local: number; state: '' | 'ok' | 'short' | 'few' }
 export interface RecoBoard {
   country: string; days: number; at: string; now: RecoBoardNums; was: RecoBoardNums; trial_views: number
@@ -56,6 +58,8 @@ extend({
   'cy.rb.t.readers': ['看“推荐”的人', 'People reading “For you”'], 'cy.rb.t.avg': ['每人平均看几条', 'Posts seen per person'],
   'cy.rb.t.open': ['点开的比例', 'Opened'], 'cy.rb.t.act': ['互动的比例', 'Answered'],
   'cy.rb.t.writers': ['发动态的人', 'People posting'], 'cy.rb.t.trial': ['新动态保底完成', 'New posts that got their readers'],
+  'cy.rb.t.no': ['被“不感兴趣”的比例', 'Marked “not interested”'],
+  'cy.rb.t.no_tip': ['读者说了“不感兴趣”的次数 ÷ “推荐”里看到的条数（{n} 次）', 'Times a reader said “not interested”, against posts seen in “For you” ({n} times)'],
   'cy.rb.t.act_tip': ['看到以后点赞、收藏、评论或转发了的', 'Liked, kept, commented on or passed on after seeing it'],
   'cy.rb.t.trial_tip': ['第一天结束的新动态里，被 {n} 个人看到过的占多少（{done} / {all} 条）', 'Of the new posts whose first day is over, those seen by {n} people ({done} of {all})'],
   'cy.rb.d.pct': ['{n}%', '{n}%'], 'cy.rb.d.avg': ['{n} 条', '{n}'], 'cy.rb.d.pt': ['{n} 个点', '{n} pts'],
@@ -97,7 +101,8 @@ extend({
   'cy.rt.run': ['现在补算', 'Work them out now'], 'cy.rt.ran': ['补算了 {n} 条', '{n} worked out'],
   'cy.rt.add': ['新增标签', 'Add a tag'], 'cy.rt.edit': ['编辑', 'Edit'], 'cy.rt.merge': ['合并到…', 'Merge into…'],
   'cy.rt.h_tag': ['标签', 'Tag'], 'cy.rt.h_life': ['时效', 'Stays useful'], 'cy.rt.h_words': ['关键词（规则用）', 'Words (for the rules)'],
-  'cy.rt.h_posts': ['最近 30 天动态', 'Posts, 30 days'], 'cy.rt.h_state': ['状态', 'State'],
+  'cy.rt.h_posts': ['最近 30 天动态', 'Posts, 30 days'], 'cy.rt.h_fans': ['多少人感兴趣', 'Readers into it'],
+  'cy.rt.h_fans_tip': ['长期兴趣里还记着它的读者（没有选“少看这类”的）', 'Readers whose long-term interests still hold it (and who did not ask to see less of it)'], 'cy.rt.h_state': ['状态', 'State'],
   'cy.rt.on': ['在用', 'In use'], 'cy.rt.off': ['已停用', 'Off'], 'cy.rt.merged': ['已合并到 {name}', 'Merged into {name}'],
   'cy.rt.g.food': ['吃喝', 'Food & drink'], 'cy.rt.g.shop': ['买东西', 'Shopping'], 'cy.rt.g.life': ['海外生活', 'Life abroad'],
   'cy.rt.g.work': ['工作和生意', 'Work & business'], 'cy.rt.g.family': ['家庭', 'Family'], 'cy.rt.g.fun': ['玩', 'Fun'],

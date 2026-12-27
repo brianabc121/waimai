@@ -129,7 +129,8 @@ func (a *App) PostMore(ctx context.Context, v PostViewer, id int64, offset int, 
 		}
 		in = `(` + cs.inCircle() + ` AND ` + cs.home() + ` AND ` + cs.who() + `)`
 	}
-	in = `(` + in + ` AND p.id <> ALL(` + arg(skip) + `::bigint[]) AND NOT ` + postClosedSQL
+	// not one the platform keeps out of what is recommended (§12.5)
+	in = `(` + in + ` AND p.reco_off_at IS NULL AND p.id <> ALL(` + arg(skip) + `::bigint[]) AND NOT ` + postClosedSQL
 	if v.CustomerID != 0 {
 		in += ` AND p.id NOT IN (SELECT s.post_id FROM post_seen s WHERE s.who = ` + arg(fmt.Sprintf("c:%d", v.CustomerID)) + ` AND s.kind = 'open'
 			AND s.day > current_date - ` + arg(rr.SeenDays) + `::int)`

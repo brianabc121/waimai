@@ -1,6 +1,7 @@
 package httpapi_test
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"testing"
@@ -214,4 +215,115 @@ func TestPostMoreOverHTTP(t *testing.T) {
 	}
 	anon.want(422, "VALIDATION", "GET", more+"?offset=201", nil)
 	anon.want(404, "POST_NOT_FOUND", "GET", "/posts/999999999/more", nil)
+}
+
+// The platform's "推荐规则", "推荐试算" and "查一查" over HTTP
+// (docs/PLAZA_RECO_DESIGN.md §12.2, §12.3, §12.5): all of it needs the
+// platform's sign-in; the rules are saved whole or not at all, and a look at
+// a reader or a post that is not there says so.
+func TestRecoLookOverHTTP(t *testing.T) {
+	newFixture(t)
+	anon, ann, admin := newClient(t), verifiedCustomer(t), adminClient(t)
+	const base = "/admin/community/reco"
+	for _, r := range [][2]string{{"GET", "/rules"}, {"PUT", "/rules"}, {"POST", "/try"}, {"GET", "/readers?q=1"}, {"GET", "/readers/1"},
+		{"GET", "/posts/1"}, {"PUT", "/posts/1"}} {
+		var body any
+		if r[0] != "GET" {
+			body = map[string]any{}
+		}
+		anon.want(401, "UNAUTHENTICATED", r[0], base+r[1], body)
+		ann.want(401, "UNAUTHENTICATED", r[0], base+r[1], body)
+	}
+
+	// ---- 推荐规则 ----
+	// what is saved here is put back: saved rules stand over the code's own,
+	// which later tests of "推荐" change for themselves
+	var was []byte
+	if err := a.DB.QueryRow(context.Background(), `SELECT reco_rules FROM community_settings`).Scan(&was); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if _, err := a.DB.Exec(context.Background(), `UPDATE community_settings SET reco_rules = $1`, was); err != nil {
+			t.Error(err)
+		}
+	})
+	page := admin.want(200, "", "GET", base+"/rules", nil)
+	rules := page["rules"].(map[string]any)
+	defaults := page["defaults"].(map[string]any)
+	ranges := page["ranges"].(map[string]any)
+	if defaults["batch"].(float64) != 10 || len(ranges["batch"].([]any)) != 2 || ranges["batch"].([]any)[1].(float64) != 50 || page["log"] == nil ||
+		page["follow_max"] == nil || rules["take"].(map[string]any)["city"] == nil {
+		t.Fatalf("the page of the rules: %v", page)
+	}
+	with := func(k string, v any) map[string]any {
+		out := map[string]any{}
+		for kk, vv := range rules {
+			out[kk] = vv
+		}
+		if v == nil {
+			delete(out, k)
+		} else {
+			out[k] = v
+		}
+		return out
+	}
+	// a number left out, one out of its range, one the rules do not have
+	admin.want(422, "VALIDATION", "PUT", base+"/rules", with("like_by", nil))
+	admin.want(422, "VALIDATION", "PUT", base+"/rules", with("batch", 0))
+	admin.want(422, "VALIDATION", "PUT", base+"/rules", with("master_switch", 1))
+	admin.want(422, "VALIDATION", "PUT", base+"/rules", map[string]any{})
+	if again := admin.want(200, "", "GET", base+"/rules", nil)["rules"].(map[string]any); again["batch"] != rules["batch"] {
+		t.Fatalf("after savings refused: a batch of %v, was %v", again["batch"], rules["batch"])
+	}
+	t.Cleanup(func() { admin.want(200, "", "PUT", base+"/rules", rules) })
+	next := with("batch", rules["batch"].(float64)-1)
+	if saved := admin.want(200, "", "PUT", base+"/rules", next); saved["batch"] != next["batch"] {
+		t.Fatalf("saved: %v", saved["batch"])
+	}
+	log := admin.want(200, "", "GET", base+"/rules", nil)["log"].([]any)
+	if len(log) == 0 {
+		t.Fatal("the saving is not in the log")
+	}
+	last := log[0].(map[string]any)["changes"].([]any)
+	if c := last[0].(map[string]any); len(last) != 1 || c["k"] != "batch" || c["from"] != rules["batch"] || c["to"] != next["batch"] {
+		t.Fatalf("the log: %v", last)
+	}
+
+	// ---- 推荐试算 ----
+	var plaza int64
+	for _, x := range admin.want(200, "", "GET", "/admin/community/plazas", nil)["plazas"].([]any) {
+		id := int64(x.(map[string]any)["id"].(float64))
+		if status, _ := anon.do("GET", fmt.Sprintf("/plaza/%d/feed", id), nil); status == 200 {
+			plaza = id
+			break
+		}
+	}
+	admin.want(404, "PLAZA_NOT_FOUND", "POST", base+"/try", map[string]any{"rules": next, "plaza_id": 999999999, "reader": "new"})
+	admin.want(422, "VALIDATION", "POST", base+"/try", map[string]any{"rules": with("like_by", nil), "plaza_id": plaza, "reader": "new"})
+	if plaza != 0 {
+		out := admin.want(200, "", "POST", base+"/try", map[string]any{"rules": next, "plaza_id": plaza, "reader": "new"})
+		if out["same"] != true || out["city"] == "" || out["now"].(map[string]any)["rows"] == nil || out["then"].(map[string]any)["sources"] == nil {
+			t.Fatalf("tried with the rules as saved: %v", out)
+		}
+		// a larger batch on the page, not saved
+		out = admin.want(200, "", "POST", base+"/try", map[string]any{"rules": with("batch", 20), "plaza_id": plaza, "reader": "new"})
+		if out["same"] != false {
+			t.Fatalf("tried with another batch: same %v", out["same"])
+		}
+		admin.want(422, "VALIDATION", "POST", base+"/try", map[string]any{"rules": next, "plaza_id": plaza, "reader": "tags"})
+		admin.want(404, "NOT_FOUND", "POST", base+"/try", map[string]any{"rules": next, "plaza_id": plaza, "reader": "customer", "customer_id": 999999999})
+	}
+
+	// ---- 查一查 ----
+	if out := admin.want(200, "", "GET", base+"/readers?q=", nil); len(out["items"].([]any)) != 0 {
+		t.Fatalf("looked for nobody: %v", out)
+	}
+	if out := admin.want(200, "", "GET", base+"/readers?q="+uniq("nobody"), nil); len(out["items"].([]any)) != 0 {
+		t.Fatalf("a name nobody has: %v", out)
+	}
+	admin.want(404, "NOT_FOUND", "GET", base+"/readers/999999999", nil)
+	admin.want(404, "NOT_FOUND", "GET", base+"/posts/999999999", nil)
+	admin.want(404, "NOT_FOUND", "PUT", base+"/posts/999999999", map[string]any{"off": true})
+	admin.want(422, "VALIDATION", "PUT", base+"/posts/1", map[string]any{"travel": "moon"})
+	admin.want(422, "VALIDATION", "PUT", base+"/posts/1", map[string]any{"tags": []int64{}})
 }

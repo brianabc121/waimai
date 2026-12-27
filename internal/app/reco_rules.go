@@ -18,6 +18,15 @@ type RecoRules struct {
 	// what was found for a reader is kept
 	Batch       int `json:"batch"`
 	PoolMinutes int `json:"pool_minutes"`
+	// Take: the most candidates found for a reading in each place (§9.1):
+	// city (the city's newest), good (the best of its two weeks, where it
+	// has more than those), hot (hot enough to be read here from afar),
+	// country, world (what may travel by what it is), trial (new posts
+	// tried past their city). None: nothing is taken from that place
+	// (RC76). What is like a post just liked is ChaseFind, what those who
+	// liked the reader's last posts liked AlikeFind; the followed's are the
+	// follow rules' (FOLLOW_DESIGN GS39)
+	Take map[string]int `json:"take"`
 	// LocalOf6: of any six in a row, so many are the city's own while it has
 	// any the reader has not seen (RC10, RC13)
 	LocalOf6 int `json:"local_of6"`
@@ -150,6 +159,7 @@ type RecoRules struct {
 func defaultRecoRules() RecoRules {
 	return RecoRules{
 		Batch: 10, PoolMinutes: 30, LocalOf6: 3, SeenViews: 2, SeenDays: 14,
+		Take:       map[string]int{"city": recoCityNew, "good": recoCityGood, "hot": recoHotMax, "country": recoTravelMax, "world": recoTravelMax, "trial": recoTrialMax},
 		TrialViews: 50, TrialHours: 24, TrialWiden: 6, TrialADay: 3, SmallCity: 50,
 		PassViews: 30, PassQ: 1.0,
 		QNew: 0.6, QContent: 0.8, TierBy: []float64{1.1, 1.2, 1.3},
@@ -196,6 +206,11 @@ func readRecoRules(ctx context.Context, q Querier) (RecoRules, error) {
 	for k, v := range d.MaxDays {
 		if _, ok := r.MaxDays[k]; !ok {
 			r.MaxDays[k] = v
+		}
+	}
+	for k, v := range d.Take {
+		if n, ok := r.Take[k]; !ok || n < 0 {
+			r.Take[k] = v
 		}
 	}
 	for _, m := range []struct{ have, def map[string]float64 }{{r.Dist, d.Dist}, {r.DistLocal, d.DistLocal}, {r.DistWide, d.DistWide},

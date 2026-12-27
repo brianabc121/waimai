@@ -25,6 +25,14 @@ func (s *Server) recoRoutes(api, admin *gin.RouterGroup) {
 	api.POST("/customer/reco/clear", w, s.recoClear)
 
 	admin.GET("/community/reco/board", s.recoBoard)
+	// "推荐规则", "推荐试算", "查一查" (§12.2, §12.3, §12.5)
+	admin.GET("/community/reco/rules", s.recoRules)
+	admin.PUT("/community/reco/rules", s.saveRecoRules)
+	admin.POST("/community/reco/try", s.tryRecoRules)
+	admin.GET("/community/reco/readers", s.recoReaders)
+	admin.GET("/community/reco/readers/:id", s.recoReader)
+	admin.GET("/community/reco/posts/:id", s.recoPost)
+	admin.PUT("/community/reco/posts/:id", s.saveRecoPost)
 	admin.GET("/community/reco/tags", s.recoTags)
 	admin.POST("/community/reco/tags", s.saveRecoTag)
 	admin.PUT("/community/reco/tags/:id", s.saveRecoTag)
@@ -113,6 +121,66 @@ func (s *Server) mergeRecoKeyword(c *gin.Context) {
 // country; ?fresh=1 works it out again now.
 func (s *Server) recoBoard(c *gin.Context) {
 	out, err := s.App.RecoBoardOf(c, c.Query("country"), c.Query("fresh") == "1")
+	reply(c, out, err)
+}
+
+func (s *Server) recoRules(c *gin.Context) {
+	out, err := s.App.RecoRulesOf(c)
+	reply(c, out, err)
+}
+
+func (s *Server) saveRecoRules(c *gin.Context) {
+	var in app.RecoRulesIn
+	if !bind(c, &in) {
+		return
+	}
+	r, err := s.App.SaveRecoRules(c, adminActor(c), in)
+	reply(c, r, err)
+}
+
+// tryRecoRules: a first page of "推荐" by the numbers sent, beside the same
+// by the rules as saved; nothing is kept of either.
+func (s *Server) tryRecoRules(c *gin.Context) {
+	var in app.RecoTryIn
+	if !bind(c, &in) {
+		return
+	}
+	out, err := s.App.TryRecoRules(c, adminActor(c), in, reqLang(c))
+	reply(c, out, err)
+}
+
+func (s *Server) recoReaders(c *gin.Context) {
+	out, err := s.App.RecoReaders(c, c.Query("q"))
+	reply(c, gin.H{"items": out}, err)
+}
+
+// recoReader: ?plaza= the city whose "推荐" to read as them (none: the one
+// they read last).
+func (s *Server) recoReader(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	out, err := s.App.RecoReaderOf(c, adminActor(c), id, queryInt(c, "plaza"), reqLang(c))
+	reply(c, out, err)
+}
+
+func (s *Server) recoPost(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	out, err := s.App.RecoPostOf(c, id, reqLang(c))
+	reply(c, out, err)
+}
+
+func (s *Server) saveRecoPost(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	var in app.RecoPostIn
+	if !ok || !bind(c, &in) {
+		return
+	}
+	out, err := s.App.SaveRecoPost(c, adminActor(c), id, in, reqLang(c))
 	reply(c, out, err)
 }
 

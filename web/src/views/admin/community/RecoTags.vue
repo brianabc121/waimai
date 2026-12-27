@@ -129,14 +129,15 @@ async function doKm(into: RecoKeyword) {
       <div class="card">
         <div class="scroll">
           <table class="tbl" data-testid="rt-table">
-            <thead><tr><th>{{ t('cy.rt.h_tag') }}</th><th>{{ t('cy.rt.h_life') }}</th><th>{{ t('cy.rt.h_words') }}</th><th class="num">{{ t('cy.rt.h_posts') }}</th><th>{{ t('cy.rt.h_state') }}</th><th></th></tr></thead>
+            <thead><tr><th>{{ t('cy.rt.h_tag') }}</th><th>{{ t('cy.rt.h_life') }}</th><th>{{ t('cy.rt.h_words') }}</th><th class="num">{{ t('cy.rt.h_posts') }}</th><th class="num" :title="t('cy.rt.h_fans_tip')">{{ t('cy.rt.h_fans') }}</th><th>{{ t('cy.rt.h_state') }}</th><th></th></tr></thead>
             <tbody v-for="g in groups" :key="g.key">
-              <tr class="grp"><td colspan="6">{{ t('cy.rt.g.' + g.key) }} <small class="muted">{{ g.tags.filter(x => !x.off).length }}</small></td></tr>
-              <tr v-for="tag in g.tags" :key="tag.id" :class="{ dim: tag.off }" data-testid="rt-row" :data-code="tag.code" :data-off="tag.off || undefined" :data-posts="tag.posts">
+              <tr class="grp"><td colspan="7">{{ t('cy.rt.g.' + g.key) }} <small class="muted">{{ g.tags.filter(x => !x.off).length }}</small></td></tr>
+              <tr v-for="tag in g.tags" :key="tag.id" :class="{ dim: tag.off }" data-testid="rt-row" :data-code="tag.code" :data-off="tag.off || undefined" :data-posts="tag.posts" :data-fans="tag.fans">
                 <td><b>{{ tag.names.zh }}</b><small class="muted code">{{ tag.code }}<template v-if="tag.names.en"> · {{ tag.names.en }}</template></small></td>
                 <td>{{ t('cy.rt.life.' + tag.life) }}</td>
                 <td class="words">{{ tag.words.join('、') }}</td>
                 <td class="num">{{ tag.posts }}</td>
+                <td class="num">{{ tag.fans }}</td>
                 <td><span v-if="tag.merged_into" class="tag">{{ t('cy.rt.merged', { name: nameOf(tag.merged_into) }) }}</span>
                   <span v-else class="tag" :class="tag.off ? '' : 'ok'">{{ t(tag.off ? 'cy.rt.off' : 'cy.rt.on') }}</span></td>
                 <td class="ops"><template v-if="!tag.merged_into">
@@ -167,10 +168,10 @@ async function doKm(into: RecoKeyword) {
         <p v-if="kw && !kw.items.length" class="muted small none" data-testid="rk-none">{{ t(q.trim() || state ? 'cy.rk.none_q' : 'cy.rk.none') }}</p>
         <div v-else-if="kw" class="scroll">
           <table class="tbl" data-testid="rk-table">
-            <thead><tr><th>{{ t('cy.rk.h_word') }}</th><th>{{ t('cy.rk.h_key') }}</th><th class="num">{{ t('cy.rk.h_posts') }}</th><th class="num">{{ t('cy.rk.h_30') }}</th><th>{{ t('cy.rt.h_state') }}</th><th></th></tr></thead>
+            <thead><tr><th>{{ t('cy.rk.h_word') }}</th><th>{{ t('cy.rk.h_key') }}</th><th class="num">{{ t('cy.rk.h_posts') }}</th><th class="num">{{ t('cy.rk.h_30') }}</th><th class="num" :title="t('cy.rt.h_fans_tip')">{{ t('cy.rt.h_fans') }}</th><th>{{ t('cy.rt.h_state') }}</th><th></th></tr></thead>
             <tbody>
-              <tr v-for="k in kw.items" :key="k.id" :class="{ dim: k.off }" data-testid="rk-row" :data-word="k.word" :data-off="k.off || undefined" :data-posts="k.posts">
-                <td><b>{{ k.shown }}</b></td><td class="muted">{{ k.word }}</td><td class="num">{{ k.posts }}</td><td class="num">{{ k.posts_30 }}</td>
+              <tr v-for="k in kw.items" :key="k.id" :class="{ dim: k.off }" data-testid="rk-row" :data-word="k.word" :data-off="k.off || undefined" :data-posts="k.posts" :data-fans="k.fans">
+                <td><b>{{ k.shown }}</b></td><td class="muted">{{ k.word }}</td><td class="num">{{ k.posts }}</td><td class="num">{{ k.posts_30 }}</td><td class="num">{{ k.fans }}</td>
                 <td><span v-if="k.into" class="tag">{{ t('cy.rk.into', { word: k.into }) }}</span>
                   <span v-else class="tag" :class="k.off ? '' : 'ok'">{{ t(k.off ? 'cy.rt.off' : 'cy.rt.on') }}</span></td>
                 <td class="ops"><template v-if="!k.into">

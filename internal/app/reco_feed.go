@@ -26,12 +26,13 @@ import (
 // (reco_taste.go) is read anew for every batch, so that what they did with
 // the last ten already counts for the next (RC65, RC78).
 
-// the most candidates a pool takes of the city's own: its newest, and the
-// best of two weeks where there are more than those
+// the most candidates a pool takes of the city's own, as the rules begin
+// (RecoRules.Take): its newest, and the best of two weeks where there are
+// more than those. Variables, for the tests of a city with more than these
 var recoCityNew, recoCityGood = 200, 100
 
-// the most candidates a pool takes of each other kind
 const (
+	// the most a pool takes of each other place, as the rules begin
 	recoHotMax    = 60
 	recoTravelMax = 100
 	recoTrialMax  = 20
@@ -80,6 +81,190 @@ const recoSoonSQL = `((p.run_id IS NOT NULL AND EXISTS (SELECT 1 FROM group_runs
 // recoFeed is a batch of "推荐" (PlazaFeed with the tab rec): the first of a
 // reading when the page has no cursor, the next of its pool otherwise. A
 // pool grown old or run dry is made again, without what the reading showed.
+// recoRun is a reading of "推荐" being worked on: who reads, in which city,
+// by which rules, and what was found for them. What a reader is given
+// (recoFeed) and what the platform is shown of it without anything being
+// kept ("推荐试算", "查一查": recoDry) are worked out by the same steps.
+type recoRun struct {
+	a      *App
+	v      PostViewer
+	p      *plazaInfo
+	stores []int64
+	hr     HeatRules
+	rr     RecoRules
+	q      PlazaQuery
+	now    time.Time
+	// plain: under a topic or words looked for
+	plain bool
+	pool  *recoPool
+	// shown: what the reading showed of this pool; before: of those before it
+	shown, before []int64
+	// localEnd: the place the city's own ran out at, -1 not yet
+	localEnd int
+	// seeds: the posts the reader just did something with (RC79), read once
+	seeds     []recoSeed
+	seedsRead bool
+	// made: a reader the platform made up to try the rules on: their
+	// liking is this, not what is kept of anyone
+	made *taste
+
+	// what pick answers besides the place the city's own ran out at:
+	// the batch, the reader as they are now, and of the candidates which of
+	// the reader's last few posts each is most alike to
+	picks   []recoCand
+	tst     *taste
+	alikeTo map[int64]int64
+	// rm: the rules as the reader's own choice has them (RC12), which the
+	// batch was put in order by
+	rm RecoRules
+}
+
+// chaseInto: what is like the posts the reader just did something with
+// joins the pool (相关追推, RC79): what shares their keywords, what those
+// who liked them liked as well, the newest of who wrote them, and the good
+// ones of their tag the pool has. Looked for once for a post and a pool.
+// It says whether the pool grew.
+func (r *recoRun) chaseInto(ctx context.Context) (bool, error) {
+	a, rr, pool := r.a, r.rr, r.pool
+	if r.v.CustomerID == 0 || r.plain {
+		return false, nil
+	}
+	if !r.seedsRead {
+		var err error
+		if r.seeds, err = recoSeeds(ctx, a.DB, rr, r.v.CustomerID); err != nil {
+			return false, err
+		}
+		r.seedsRead = true
+	}
+	var jobs []recoAmong
+	for _, sd := range r.seeds {
+		if slices.Contains(pool.Seeds, sd.Post) {
+			continue
+		}
+		ids, err := recoLike(ctx, a.DB, sd.Post, rr.ChaseFind)
+		if err != nil {
+			return false, err
+		}
+		jobs = append(jobs, recoAmong{IDs: ids, By: "like", Seed: sd.Post})
+		pool.Seeds = append(pool.Seeds, sd.Post)
+	}
+	if len(jobs) == 0 {
+		return false, nil
+	}
+	not := append(append([]int64{}, r.before...), r.shown...)
+	if _, err := a.recoFind(ctx, r.v, r.p, r.stores, r.hr, rr, r.q, not, r.now, pool, jobs); err != nil {
+		return false, err
+	}
+	for _, job := range jobs {
+		// the best of its tag, of those the pool has: up to what a post may find
+		var tag int64
+		if err := a.DB.QueryRow(ctx, `SELECT coalesce((SELECT pt.tag_id FROM post_tags pt JOIN reco_tags rt ON rt.id = pt.tag_id AND NOT rt.off
+			WHERE pt.post_id = $1 ORDER BY pt.w DESC, pt.tag_id LIMIT 1), 0)`, job.Seed).Scan(&tag); err != nil {
+			return false, err
+		}
+		n := 0
+		var same []int
+		for i, c := range pool.C {
+			switch {
+			case c.Seed == job.Seed:
+				n++
+			case tag != 0 && c.Seed == 0 && c.Tag == tag && c.ID != job.Seed && c.Q >= recoChaseQ:
+				same = append(same, i)
+			}
+		}
+		sort.SliceStable(same, func(i, j int) bool { return pool.C[same[i]].Q > pool.C[same[j]].Q })
+		for _, i := range same {
+			if n >= rr.ChaseFind {
+				break
+			}
+			pool.C[i].Seed = job.Seed
+			n++
+		}
+	}
+	return true, nil
+}
+
+// pick takes the next batch of the pool for the reader as they are now:
+// what each post of the pool is to them is worked out anew (RC65). It
+// answers the place in this batch the city's own ran out at, -1 not here.
+func (r *recoRun) pick(ctx context.Context) (int, error) {
+	a, rr, pool, v := r.a, r.rr, r.pool, r.v
+	ids := make([]int64, len(pool.C))
+	var authors []string
+	for i, c := range pool.C {
+		ids[i] = c.ID
+		if !slices.Contains(authors, c.Who) {
+			authors = append(authors, c.Who)
+		}
+	}
+	tags, kws, err := postFacets(ctx, a.DB, ids)
+	if err != nil {
+		return 0, err
+	}
+	if r.tst = r.made; r.made == nil {
+		if r.tst, err = a.tasteOf(ctx, a.DB, rr, v.CustomerID, authors); err != nil {
+			return 0, err
+		}
+	}
+	tst := r.tst
+	no, err := a.recoTurnedDown(ctx, v.CustomerID, ids)
+	if err != nil {
+		return 0, err
+	}
+	rm := rr.forReader(tst)
+	r.rm = rm
+	opt := recoMixOpt{FarMax: r.hr.FarMax, FollowMax: pool.FollowMax, TrialSlots: pool.TrialSlots, Plain: r.plain, LocalEnded: r.localEnd >= 0}
+	// how alike each is to the reader's last few posts (§8.2, RC81)
+	alike := map[int64]float64{}
+	r.alikeTo = nil
+	if tst != nil && tst.Has {
+		opt.FreshSlots, opt.FreshQ = rr.FreshSlots, rr.FreshQ
+		opt.TopTags = tst.Top[:min(len(tst.Top), max(rr.TopTags, 0))]
+		recent, err := recoRecent(ctx, a.DB, rr, v.CustomerID)
+		if err != nil {
+			return 0, err
+		}
+		if alike, r.alikeTo, err = recoAlike(ctx, a.DB, recent, ids); err != nil {
+			return 0, err
+		}
+	}
+	if len(r.seeds) > 0 && !r.plain {
+		opt.ChaseSlots, opt.Chase = rr.ChaseSlots, map[int64]int{}
+		for _, sd := range r.seeds {
+			opt.Chase[sd.Post] = sd.Left
+		}
+	}
+	byID := make(map[int64]recoCand, len(pool.C))
+	cands := make([]recoCand, 0, len(pool.C))
+	for _, c := range pool.C {
+		c.Tags, c.Kws = tags[c.ID], kws[c.ID]
+		c.Alike, c.Known = alike[c.ID]
+		c.Like = tst.liking(rr, c)
+		c.Out = tst.outside(c)
+		c.Less = tst.less(c)
+		byID[c.ID] = c
+		// what they turned down since the pool was made, and whose posts
+		// they do not want to be shown (RC54)
+		if no[c.ID] || tst != nil && tst.Quiet[c.Who] {
+			continue
+		}
+		cands = append(cands, c)
+	}
+	was := make([]recoCand, 0, len(r.shown))
+	for _, id := range r.shown {
+		if c, ok := byID[id]; ok {
+			was = append(was, c)
+		}
+	}
+	var end int
+	r.picks, end = recoMix(rm, cands, was, rr.Batch, r.now, opt)
+	// the place in this batch
+	if end >= 0 {
+		end -= len(was)
+	}
+	return end, nil
+}
+
 func (a *App) recoFeed(ctx context.Context, v PostViewer, p *plazaInfo, stores []int64, rules CommunityRules, hr HeatRules, q PlazaQuery, out *PlazaPage) (*PlazaPage, error) {
 	rr, err := readRecoRules(ctx, a.DB)
 	if err != nil {
@@ -115,157 +300,17 @@ func (a *App) recoFeed(ctx context.Context, v PostViewer, p *plazaInfo, stores [
 			token = q.Cursor
 		}
 	}
-	plain := q.Topic != "" || q.Q != ""
-	// what is like the posts the reader just did something with joins the
-	// pool (相关追推, RC79): what shares their keywords, what those who liked
-	// them liked as well, the newest of who wrote them, and the good ones
-	// of their tag the pool has. Looked for once for a post and a pool.
-	var seeds []recoSeed
-	seedsRead := false
-	chaseInto := func() (bool, error) {
-		if v.CustomerID == 0 || plain {
-			return false, nil
-		}
-		if !seedsRead {
-			var err error
-			if seeds, err = recoSeeds(ctx, a.DB, rr, v.CustomerID); err != nil {
-				return false, err
-			}
-			seedsRead = true
-		}
-		var jobs []recoAmong
-		for _, sd := range seeds {
-			if slices.Contains(pool.Seeds, sd.Post) {
-				continue
-			}
-			ids, err := recoLike(ctx, a.DB, sd.Post, rr.ChaseFind)
-			if err != nil {
-				return false, err
-			}
-			jobs = append(jobs, recoAmong{IDs: ids, By: "like", Seed: sd.Post})
-			pool.Seeds = append(pool.Seeds, sd.Post)
-		}
-		if len(jobs) == 0 {
-			return false, nil
-		}
-		not := append(append([]int64{}, before...), shown...)
-		if _, err := a.recoFind(ctx, v, p, stores, hr, rr, q, not, now, pool, jobs); err != nil {
-			return false, err
-		}
-		for _, job := range jobs {
-			// the best of its tag, of those the pool has: up to what a post may find
-			var tag int64
-			if err := a.DB.QueryRow(ctx, `SELECT coalesce((SELECT pt.tag_id FROM post_tags pt JOIN reco_tags rt ON rt.id = pt.tag_id AND NOT rt.off
-				WHERE pt.post_id = $1 ORDER BY pt.w DESC, pt.tag_id LIMIT 1), 0)`, job.Seed).Scan(&tag); err != nil {
-				return false, err
-			}
-			n := 0
-			var same []int
-			for i, c := range pool.C {
-				switch {
-				case c.Seed == job.Seed:
-					n++
-				case tag != 0 && c.Seed == 0 && c.Tag == tag && c.ID != job.Seed && c.Q >= recoChaseQ:
-					same = append(same, i)
-				}
-			}
-			sort.SliceStable(same, func(i, j int) bool { return pool.C[same[i]].Q > pool.C[same[j]].Q })
-			for _, i := range same {
-				if n >= rr.ChaseFind {
-					break
-				}
-				pool.C[i].Seed = job.Seed
-				n++
-			}
-		}
-		return true, nil
-	}
-	var picks []recoCand
-	var tst *taste
-	// alikeTo: of the candidates, which of the reader's last few posts each
-	// is most alike to
-	var alikeTo map[int64]int64
-	pick := func() (int, error) {
-		// the reader as they are now: what each post of the pool is to them
-		ids := make([]int64, len(pool.C))
-		var authors []string
-		for i, c := range pool.C {
-			ids[i] = c.ID
-			if !slices.Contains(authors, c.Who) {
-				authors = append(authors, c.Who)
-			}
-		}
-		tags, kws, err := postFacets(ctx, a.DB, ids)
-		if err != nil {
-			return 0, err
-		}
-		if tst, err = a.tasteOf(ctx, a.DB, rr, v.CustomerID, authors); err != nil {
-			return 0, err
-		}
-		no, err := a.recoTurnedDown(ctx, v.CustomerID, ids)
-		if err != nil {
-			return 0, err
-		}
-		rm := rr.forReader(tst)
-		opt := recoMixOpt{FarMax: hr.FarMax, FollowMax: pool.FollowMax, TrialSlots: pool.TrialSlots, Plain: plain, LocalEnded: localEnd >= 0}
-		// how alike each is to the reader's last few posts (§8.2, RC81)
-		alike := map[int64]float64{}
-		alikeTo = nil
-		if tst != nil && tst.Has {
-			opt.FreshSlots, opt.FreshQ = rr.FreshSlots, rr.FreshQ
-			opt.TopTags = tst.Top[:min(len(tst.Top), max(rr.TopTags, 0))]
-			recent, err := recoRecent(ctx, a.DB, rr, v.CustomerID)
-			if err != nil {
-				return 0, err
-			}
-			if alike, alikeTo, err = recoAlike(ctx, a.DB, recent, ids); err != nil {
-				return 0, err
-			}
-		}
-		if len(seeds) > 0 && !plain {
-			opt.ChaseSlots, opt.Chase = rr.ChaseSlots, map[int64]int{}
-			for _, sd := range seeds {
-				opt.Chase[sd.Post] = sd.Left
-			}
-		}
-		byID := make(map[int64]recoCand, len(pool.C))
-		cands := make([]recoCand, 0, len(pool.C))
-		for _, c := range pool.C {
-			c.Tags, c.Kws = tags[c.ID], kws[c.ID]
-			c.Alike, c.Known = alike[c.ID]
-			c.Like = tst.liking(rr, c)
-			c.Out = tst.outside(c)
-			c.Less = tst.less(c)
-			byID[c.ID] = c
-			// what they turned down since the pool was made, and whose posts
-			// they do not want to be shown (RC54)
-			if no[c.ID] || tst != nil && tst.Quiet[c.Who] {
-				continue
-			}
-			cands = append(cands, c)
-		}
-		was := make([]recoCand, 0, len(shown))
-		for _, id := range shown {
-			if c, ok := byID[id]; ok {
-				was = append(was, c)
-			}
-		}
-		var end int
-		picks, end = recoMix(rm, cands, was, rr.Batch, now, opt)
-		// the place in this batch
-		if end >= 0 {
-			end -= len(was)
-		}
-		return end, nil
-	}
+	run := &recoRun{a: a, v: v, p: p, stores: stores, hr: hr, rr: rr, q: q, now: now, plain: q.Topic != "" || q.Q != "",
+		pool: pool, shown: shown, before: before, localEnd: localEnd}
+	plain := run.plain
 	end := -1
-	if pool != nil {
-		grew, err := chaseInto()
+	if run.pool != nil {
+		grew, err := run.chaseInto(ctx)
 		if err != nil {
 			return nil, err
 		}
 		if grew {
-			raw, err := json.Marshal(pool)
+			raw, err := json.Marshal(run.pool)
 			if err != nil {
 				return nil, err
 			}
@@ -273,23 +318,23 @@ func (a *App) recoFeed(ctx context.Context, v PostViewer, p *plazaInfo, stores [
 				return nil, err
 			}
 		}
-		if end, err = pick(); err != nil {
+		if end, err = run.pick(ctx); err != nil {
 			return nil, err
 		}
-		if len(picks) == 0 && pool.Capped {
+		if len(run.picks) == 0 && run.pool.Capped {
 			// dry, and there was more to find: found again without what was shown
-			before, shown, pool = append(before, shown...), nil, nil
+			run.before, run.shown, run.pool = append(run.before, run.shown...), nil, nil
 		}
 	}
-	if pool == nil {
-		if pool, err = a.recoFind(ctx, v, p, stores, hr, rr, q, before, now, nil, nil); err != nil {
+	if run.pool == nil {
+		if run.pool, err = a.recoFind(ctx, v, p, stores, hr, rr, q, run.before, now, nil, nil); err != nil {
 			return nil, err
 		}
-		shown = nil
-		if _, err := chaseInto(); err != nil {
+		run.shown = nil
+		if _, err := run.chaseInto(ctx); err != nil {
 			return nil, err
 		}
-		raw, err := json.Marshal(pool)
+		raw, err := json.Marshal(run.pool)
 		if err != nil {
 			return nil, err
 		}
@@ -298,22 +343,22 @@ func (a *App) recoFeed(ctx context.Context, v PostViewer, p *plazaInfo, stores [
 			return nil, err
 		}
 		token = hex.EncodeToString(b)
-		if before == nil {
-			before = []int64{}
+		if run.before == nil {
+			run.before = []int64{}
 		}
 		// the pools of hours ago go as new ones come
 		if _, err := a.DB.Exec(ctx, `WITH old AS (DELETE FROM reco_pools WHERE made_at < now() - interval '6 hours')
 			INSERT INTO reco_pools (token, customer_id, plaza_id, topic, q, cands, before, local_end) VALUES ($1, NULLIF($2::bigint, 0), $3, $4, $5, $6, $7, $8)`,
-			token, v.CustomerID, p.ID, q.Topic, q.Q, raw, before, localEnd); err != nil {
+			token, v.CustomerID, p.ID, q.Topic, q.Q, raw, run.before, run.localEnd); err != nil {
 			return nil, err
 		}
-		shown = nil
-		if end, err = pick(); err != nil {
+		run.shown = nil
+		if end, err = run.pick(ctx); err != nil {
 			return nil, err
 		}
 	}
-	ids := make([]int64, len(picks))
-	for i, c := range picks {
+	ids := make([]int64, len(run.picks))
+	for i, c := range run.picks {
 		ids[i] = c.ID
 	}
 	if len(ids) > 0 {
@@ -322,7 +367,7 @@ func (a *App) recoFeed(ctx context.Context, v PostViewer, p *plazaInfo, stores [
 				if end < 0 {
 					return -1
 				}
-				return len(shown) + end
+				return len(run.shown) + end
 			}()); err != nil {
 			return nil, err
 		}
@@ -330,7 +375,7 @@ func (a *App) recoFeed(ctx context.Context, v PostViewer, p *plazaInfo, stores [
 	// what the posts the reader just did something with brought: each may
 	// bring so many and no more (RC79), and what comes of these is counted
 	// against it (RC80)
-	for _, c := range picks {
+	for _, c := range run.picks {
 		if !c.Chased {
 			continue
 		}
@@ -367,7 +412,7 @@ func (a *App) recoFeed(ctx context.Context, v PostViewer, p *plazaInfo, stores [
 	}
 	lead := len(ps)
 	cand := map[int64]recoCand{}
-	for i, c := range picks {
+	for i, c := range run.picks {
 		r, ok := rowOf[c.ID]
 		if !ok {
 			continue
@@ -386,7 +431,7 @@ func (a *App) recoFeed(ctx context.Context, v PostViewer, p *plazaInfo, stores [
 	// the city's own ran out before a post that is gone since: before the next
 	if end >= 0 && out.LocalEnd == nil && len(ps) > lead {
 		at := len(ps)
-		for i, c := range picks {
+		for i, c := range run.picks {
 			if i >= end {
 				if j := indexOfPost(ps, c.ID); j >= 0 {
 					at = j
@@ -398,10 +443,10 @@ func (a *App) recoFeed(ctx context.Context, v PostViewer, p *plazaInfo, stores [
 			out.LocalEnd = &at
 		}
 	}
-	left := len(pool.C) - len(shown) - len(picks)
-	out.More = len(picks) == rr.Batch && left > 0 || pool.Capped && len(picks) > 0
+	left := len(run.pool.C) - len(run.shown) - len(run.picks)
+	out.More = len(run.picks) == rr.Batch && left > 0 || run.pool.Capped && len(run.picks) > 0
 	out.Cursor = token
-	out.Pick = q.Cursor == "" && !plain && tst != nil && tst.Ask
+	out.Pick = q.Cursor == "" && !plain && run.tst != nil && run.tst.Ask
 	if err := a.dressPosts(ctx, v, ps, false); err != nil {
 		return nil, err
 	}
@@ -428,22 +473,13 @@ func (a *App) recoFeed(ctx context.Context, v PostViewer, p *plazaInfo, stores [
 		// that won its place by its score is its city's like any other)
 		// like a post the reader just did something with; found by who
 		// liked the reader's last few posts
-		switch r.Via = "rec:" + c.Src; {
-		case c.Kept || c.Src == "trial":
-			r.Via = "rec:trial"
-		case c.Fresh:
-			r.Via = "rec:fresh"
-		case c.Chased:
-			r.Via = "rec:like"
-		case c.By == "alike":
-			r.Via = "rec:alike"
-		}
+		r.Via = "rec:" + c.via()
 		// the one thing its card says of why (RC67)
-		switch _, best, strength := tst.fitOf(rr, c); {
+		switch _, best, strength := run.tst.fitOf(rr, c); {
 		case c.Chased:
 			// "和你刚赞的相似": or kept, or read
 			r.Reason, r.ReasonTag = "like", "read"
-			for _, sd := range seeds {
+			for _, sd := range run.seeds {
 				if sd.Post == c.Seed && (sd.Act == "like" || sd.Act == "save") {
 					r.ReasonTag = sd.Act
 				}
@@ -451,14 +487,14 @@ func (a *App) recoFeed(ctx context.Context, v PostViewer, p *plazaInfo, stores [
 		case c.Fresh:
 			r.Reason = "fresh"
 			fresh = append(fresh, c)
-		case tst == nil || !tst.Has:
-		case c.Store && tst.Ordered[c.Who]:
+		case run.tst == nil || !run.tst.Has:
+		case c.Store && run.tst.Ordered[c.Who]:
 			r.Reason = "store"
 		case best != 0 && strength >= recoReasonMin:
 			r.Reason, r.ReasonTag = "tag", strconv.FormatInt(best, 10)
-		case c.Known && c.Alike >= rr.AlikeSay && alikeTo[c.ID] != 0:
+		case c.Known && c.Alike >= rr.AlikeSay && run.alikeTo[c.ID] != 0:
 			// "喜欢「…」的人也在看": named below
-			r.Reason, r.ReasonTag = "alike", strconv.FormatInt(alikeTo[c.ID], 10)
+			r.Reason, r.ReasonTag = "alike", strconv.FormatInt(run.alikeTo[c.ID], 10)
 		}
 		// what a search found is not what "推荐" chose to show
 		if q.Q != "" {
@@ -630,7 +666,8 @@ func (a *App) recoFind(ctx context.Context, v PostViewer, p *plazaInfo, stores [
 	// reading showed. Of what is over, the coupons none of which is left
 	// are told of the rows found (postSpentSQL) and left out in scan.
 	common := func(arg func(any) string) string {
-		s := `p.publish_at > now() - interval '90 days' AND NOT ` + postClosedSQL + ` AND NOT p.id = ANY(` + arg(before) + `::bigint[])`
+		// nor what the platform keeps out of "推荐" (§12.5)
+		s := `p.publish_at > now() - interval '90 days' AND p.reco_off_at IS NULL AND NOT ` + postClosedSQL + ` AND NOT p.id = ANY(` + arg(before) + `::bigint[])`
 		if who != "" {
 			// what they saw since they last cleared what "推荐" remembers of them (RC69)
 			s += ` AND p.id NOT IN (SELECT s.post_id FROM post_seen s WHERE s.who = ` + arg(who) + ` AND s.day > current_date - ` + arg(rr.SeenDays) + `::int
@@ -727,6 +764,10 @@ func (a *App) recoFind(ctx context.Context, v PostViewer, p *plazaInfo, stores [
 		return full, kept, rows.Err()
 	}
 	find := func(src string, limit int, in func(cs *plazaParts, arg func(any) string) string, order string) error {
+		// a place the platform takes nothing from (RC76)
+		if limit <= 0 {
+			return nil
+		}
 		args := []any{p.ID, stores, p.Mode == "open", v.CustomerID, q.Topic, q.Q}
 		arg := func(x any) string { args = append(args, x); return fmt.Sprintf("$%d", len(args)) }
 		var c *plazaParts
@@ -775,21 +816,21 @@ func (a *App) recoFind(ctx context.Context, v PostViewer, p *plazaInfo, stores [
 			return nil
 		}
 		// hot enough to be read here (§7.4)
-		if err := find("hot", limitOf(recoHotMax), func(c *plazaParts, arg func(any) string) string {
+		if err := find("hot", limitOf(rr.Take["hot"]), func(c *plazaParts, arg func(any) string) string {
 			return `(` + c.reached() + ` AND NOT (` + c.inCircle() + ` AND ` + c.home() + `) AND ` + c.who() + `)`
 		}, `p.heat DESC, p.id DESC`); err != nil {
 			return err
 		}
 		// of the country, of use anywhere in it, and no worse than its kind
 		// where it was tried (RC4, RC8)
-		if err := find("country", limitOf(recoTravelMax), func(c *plazaParts, arg func(any) string) string {
+		if err := find("country", limitOf(rr.Take["country"]), func(c *plazaParts, arg func(any) string) string {
 			return `(p.travel IN ('country', 'any') AND ` + passed(arg) + ` AND ` + recoTravelOutSQL + ` AND p.lat IS NOT NULL AND NOT ` + c.inCircle() + ` AND ` + c.home() + ` AND ` + c.who() + `)`
 		}, `p.heat_q DESC, p.heat DESC, p.id DESC`); err != nil {
 			return err
 		}
 		// of other countries, of use anywhere, in a language the reader reads
 		if cs.abroadOK {
-			if err := find("world", limitOf(recoTravelMax), func(c *plazaParts, arg func(any) string) string {
+			if err := find("world", limitOf(rr.Take["world"]), func(c *plazaParts, arg func(any) string) string {
 				return `(p.travel = 'any' AND ` + passed(arg) + ` AND ` + recoTravelOutSQL + ` AND ` + c.abroad() + ` AND ` + c.who() + `)`
 			}, `p.heat_q DESC, p.heat DESC, p.id DESC`); err != nil {
 				return err
@@ -805,8 +846,14 @@ func (a *App) recoFind(ctx context.Context, v PostViewer, p *plazaInfo, stores [
 		}
 		among = &job
 		defer func() { among = nil }()
-		all := func(int) int { return len(job.IDs) }
-		if err := find("city", all(0), own, `p.publish_at DESC, p.id DESC`); err != nil {
+		// all of them, of a place anything is taken from
+		all := func(n int) int {
+			if n <= 0 {
+				return 0
+			}
+			return len(job.IDs)
+		}
+		if err := find("city", all(rr.Take["city"]), own, `p.publish_at DESC, p.id DESC`); err != nil {
 			return err
 		}
 		return outside(all)
@@ -821,11 +868,11 @@ func (a *App) recoFind(ctx context.Context, v PostViewer, p *plazaInfo, stores [
 		pool.Capped = capped
 		return pool, nil
 	}
-	if err := find("city", recoCityNew, own, `p.publish_at DESC, p.id DESC`); err != nil {
+	if err := find("city", rr.Take["city"], own, `p.publish_at DESC, p.id DESC`); err != nil {
 		return nil, err
 	}
 	if pool.Capped {
-		if err := find("city", recoCityGood, func(c *plazaParts, arg func(any) string) string {
+		if err := find("city", rr.Take["good"], func(c *plazaParts, arg func(any) string) string {
 			return `(` + own(c, arg) + ` AND p.publish_at > now() - interval '14 days')`
 		}, `(CASE WHEN p.heat_views >= `+strconv.Itoa(rr.PassViews)+` THEN p.heat_q ELSE 100 END) DESC, p.heat DESC, p.id DESC`); err != nil {
 			return nil, err
@@ -877,7 +924,7 @@ func (a *App) recoFind(ctx context.Context, v PostViewer, p *plazaInfo, stores [
 		// their first hours: tried in the whole country, in the places kept
 		// for new posts (RC29)
 		if !plain {
-			if err := find("trial", recoTrialMax, func(c *plazaParts, arg func(any) string) string {
+			if err := find("trial", rr.Take["trial"], func(c *plazaParts, arg func(any) string) string {
 				return `(p.travel IN ('country', 'any') AND ` + trial(arg) + ` AND p.publish_at < now() - make_interval(hours => ` + arg(rr.TrialWiden) + `::int)
 					AND ` + recoTravelOutSQL + ` AND p.lat IS NOT NULL AND NOT ` + c.inCircle() + ` AND ` + c.home() + ` AND ` + c.who() + `)`
 			}, `p.heat_views, p.id DESC`); err != nil {
