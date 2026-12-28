@@ -6,6 +6,7 @@
 import { onMounted, reactive, ref, watch } from 'vue'
 import { t } from '../../../i18n'
 import { ApiError } from '../../../api'
+import { latest } from '../../../retry'
 import { houseBuildings, mergeHouseBuilding, saveHouseBuilding, type AdminHouseBuilding } from './homesAdmin'
 
 const list = ref<AdminHouseBuilding[]>([]), more = ref(false), error = ref(''), note = ref(''), busy = ref(false)
@@ -14,12 +15,15 @@ const f = reactive({ q: '', country: '', merged: false })
 const edit = reactive({ id: 0, what: '' as '' | 'name' | 'merge', name: '', alias: '', into: '' })
 const fail = (e: unknown) => { error.value = e instanceof ApiError ? e.message : String(e); note.value = '' }
 
+const turn = latest()
 async function load(next = false) {
+  const mine = turn.next()
   try {
     const r = await houseBuildings(f.q.trim(), f.country.trim().toUpperCase(), f.merged, next ? list.value.length : 0)
+    if (!mine()) return
     list.value = next ? [...list.value, ...r.list] : r.list
     more.value = r.more
-  } catch (e) { fail(e) }
+  } catch (e) { if (mine()) fail(e) }
 }
 let tm = 0
 watch(() => [f.q, f.country, f.merged], () => { window.clearTimeout(tm); tm = window.setTimeout(() => void load(), 300) })

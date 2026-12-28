@@ -17,18 +17,29 @@ export interface AdminHouse {
   created_at: string; published_at?: string; expires_at: string
   // a store's: the store, who handles it
   branch_id?: number; store?: string; agent?: string
+  // a shop's: rent, transfer (both by the month) or sale
+  biz_deal?: string
 }
 export interface HouseRules {
   live_max: number; newbie_live: number; newbie_days: number; new_day: number; new_held: number; low_pct: number; low_min: number; same_bits: number
   rent_days: number; sale_days: number; talking_days: number; done_days: number; relist_days: number; price_up_days: number
   reveals_day: number; reveals_hour: number; reveal_stop_hours: number; chats_day: number; chats_new: number; fold_reports: number; age_min: number
   photos_min: number; photos_max: number; plans_max: number; videos_max: number
+  // a store's, 求租求购, 约看房, 已经租出了 and the alerts
+  store_live: number; store_day: number; store_new_held: number
+  want_days: number; want_answers_day: number; want_person_day: number; want_brand_day: number
+  viewings_open: number; viewing_no_shows: number; viewing_stop_days: number
+  gone_votes: number; gone_days: number; alerts_max: number; alerts_day: number
   held_words: string[]; banned_words: string[]; discrim_words: string[]; gender_words: string[]
 }
 export type HouseRuleNumber = Exclude<keyof HouseRules, 'held_words' | 'banned_words' | 'discrim_words' | 'gender_words'>
 export const HOUSE_RULE_KEYS: HouseRuleNumber[] = ['live_max', 'newbie_live', 'newbie_days', 'new_day', 'new_held', 'low_pct', 'low_min', 'same_bits',
   'rent_days', 'sale_days', 'talking_days', 'done_days', 'relist_days', 'price_up_days', 'reveals_day', 'reveals_hour', 'reveal_stop_hours',
-  'chats_day', 'chats_new', 'fold_reports', 'age_min', 'photos_min', 'photos_max', 'plans_max', 'videos_max']
+  'chats_day', 'chats_new', 'fold_reports', 'age_min', 'photos_min', 'photos_max', 'plans_max', 'videos_max',
+  'store_live', 'store_day', 'store_new_held', 'want_days', 'want_answers_day', 'want_person_day', 'want_brand_day',
+  'viewings_open', 'viewing_no_shows', 'viewing_stop_days', 'gone_votes', 'gone_days', 'alerts_max', 'alerts_day']
+// ADMIN_HOUSE_PAGE is what the server gives at a time, of each list here
+export const ADMIN_HOUSE_PAGE = 50
 export const HOUSE_WORD_KEYS = ['held_words', 'banned_words', 'discrim_words', 'gender_words'] as const
 export const HOUSE_COUNTRY_MODES = ['open', 'view', 'off'] as const
 export interface HouseCountry {
@@ -102,6 +113,7 @@ extend({
   'ad.fy.ck.before': ['之前没通过 {n} 次', 'Refused {n} times before'], 'ad.fy.ck.sent': ['{d} 交', 'Sent {d}'],
   'ad.fy.ck.decided': ['{who} · {d}', '{who} · {d}'], 'ad.fy.ck.gone': ['资料已删', 'Papers deleted'],
   'ad.fy.ck.look': ['看资料（{n} 张）', 'Open the papers ({n})'], 'ad.fy.ck.ok': ['核对通过', 'Pass'], 'ad.fy.ck.no': ['不通过', 'Refuse'],
+  'ad.fy.ck.partly': ['只打开了 {n}/{all} 张，全部看到才能通过', '{n} of {all} opened: pass it only when all are seen'], 'ad.fy.ck.again': ['重新打开', 'Open them again'],
   'ad.fy.ck.reason': ['不通过的原因（发布人会看到）', 'Why not (the lister sees it)'], 'ad.fy.ck.reason_ph': ['比如：产权证上的地址是 12 楼，房源写的是 20 楼', 'e.g. the title says the 12th floor, the home the 20th'],
   'ad.fy.ck.ok_q': ['确认通过？房源会挂“已核验”标记 180 天。', 'Pass? The home shows the mark for 180 days.'], 'ad.fy.ck.done': ['已处理', 'Done'],
   'ad.fy.ck.st.house': ['房源状态：{s}', 'Home: {s}'], 'ad.fy.ck.page': ['房源页', 'Page'],
@@ -131,9 +143,10 @@ extend({
   'ad.fy.bd.merged': ['已并到 {code}', 'Merged into {code}'], 'ad.fy.bd.done': ['已合并', 'Merged'], 'ad.fy.bd.saved': ['已保存', 'Saved'],
   'ad.fy.bd.none': ['没有楼盘', 'No buildings'], 'ad.fy.bd.open': ['打开', 'Open'], 'ad.fy.bd.save': ['保存', 'Save'], 'ad.fy.bd.cancel': ['取消', 'Cancel'],
   'ad.fy.q': ['搜标题、楼盘、区或房源码', 'Title, building, area or code'], 'ad.fy.country': ['国家代码（空 = 全部）', 'Country code (empty: all)'],
-  'ad.fy.none': ['这里没有房子', 'No homes here'], 'ad.fy.more': ['再看 20 套', 'Next 20'],
+  'ad.fy.none': ['这里没有房子', 'No homes here'], 'ad.fy.more': ['加载更多', 'Load more'],
   'ad.fy.c_home': ['房子', 'Home'], 'ad.fy.c_who': ['发布人', 'Lister'], 'ad.fy.c_nums': ['看过 · 聊 · 看电话 · 举报', 'Views · chats · numbers · reports'], 'ad.fy.c_state': ['状态', 'State'],
-  'ad.fy.held': ['先审', 'Checked first'], 'ad.fy.per_month': [' /月', ' a month'], 'ad.fy.rent': ['出租', 'Rent'], 'ad.fy.sale': ['出售', 'Sale'],
+  'ad.fy.held': ['先审', 'Checked first'], 'ad.fy.per_month': [' /月', ' a month'], 'ad.fy.rent': ['出租', 'Rent'], 'ad.fy.sale': ['出售', 'Sale'], 'ad.fy.biz': ['商铺写字楼', 'Shop or office'],
+  'ad.fy.biz.rent': ['商铺写字楼出租', 'Shop or office to rent'], 'ad.fy.biz.transfer': ['商铺写字楼转让', 'Shop or office, lease transfer'], 'ad.fy.biz.sale': ['商铺写字楼出售', 'Shop or office for sale'],
   'ad.fy.st.pending': ['待审核', 'To look at'], 'ad.fy.st.published': ['在架', 'Up'], 'ad.fy.st.folded': ['收起来了', 'Put away'],
   'ad.fy.st.removed': ['已拿掉', 'Taken down'], 'ad.fy.st.deleted': ['已删除', 'Deleted'],
   'ad.fy.ph.open': ['开放', 'Open'], 'ad.fy.ph.talking': ['有人在谈', 'Talking'], 'ad.fy.ph.done': ['已租出/已卖出', 'Let or sold'], 'ad.fy.ph.off': ['下架', 'Taken off'], 'ad.fy.ph.expired': ['到期', 'Expired'],
@@ -141,6 +154,7 @@ extend({
   'ad.fy.queued': ['已送进审核队列', 'Sent to the queue'], 'ad.fy.expires': ['{d} 到期', 'Ends {d}'],
   'ad.fy.flag.low_price': ['价钱偏低', 'Low price'], 'ad.fy.flag.same_photo': ['同图', 'Same photos'], 'ad.fy.flag.words': ['话术', 'Scam words'],
   'ad.fy.flag.new_seller': ['新号', 'New account'], 'ad.fy.flag.struck': ['以前被拿掉过', 'Taken down before'], 'ad.fy.flag.strict': ['受限账号', 'Limited account'],
+  'ad.fy.flag.presale': ['期房', 'Presale'], 'ad.fy.flag.transfer': ['转让', 'Lease transfer'],
   'ad.fy.flag.gone': ['有人说已租出或卖了，没回“还在”', 'Said to be gone, not kept'],
   'ad.fy.saved': ['已保存', 'Saved'], 'ad.fy.save': ['保存', 'Save'],
   'ad.fy.r.live_max': ['一个人最多同时在架几套', 'Homes up at once a person'], 'ad.fy.r.newbie_live': ['新号最多在架几套', 'Up at once, new accounts'],
@@ -155,6 +169,14 @@ extend({
   'ad.fy.r.chats_new': ['新号每天开几个聊一聊', 'Conversations a day, new accounts'], 'ad.fy.r.fold_reports': ['30 天几个人报“假房/先收钱/中介”就收起来', 'People reporting fake, fees or agent in 30 days that fold it'],
   'ad.fy.r.age_min': ['发布人至少几岁', 'Lister\'s age at least'], 'ad.fy.r.photos_min': ['至少几张照片', 'Photos at least'],
   'ad.fy.r.photos_max': ['最多几张照片', 'Photos at most'], 'ad.fy.r.plans_max': ['最多几张户型图', 'Floor plans at most'], 'ad.fy.r.videos_max': ['最多几段视频', 'Videos at most'],
+  'ad.fy.r.store_live': ['一家店最多同时在架几套', 'Homes up at once a store'], 'ad.fy.r.store_day': ['一家店每天最多发几套', 'Homes a store lists a day'],
+  'ad.fy.r.store_new_held': ['新店前几套先审', 'A new store\'s first homes checked'],
+  'ad.fy.r.want_days': ['求租求购留几天', 'Days a want stays up'], 'ad.fy.r.want_answers_day': ['一条求租求购每天最多几个人回', 'People answering one want a day'],
+  'ad.fy.r.want_person_day': ['一个人每天最多回几条求租求购', 'Wants a person answers a day'], 'ad.fy.r.want_brand_day': ['一个品牌每天最多回几条求租求购', 'Wants a brand answers a day'],
+  'ad.fy.r.viewings_open': ['一个人最多同时约几个看房', 'Visits asked at once a person'], 'ad.fy.r.viewing_no_shows': ['30 天内约了没来几次就停约', 'Missed visits in 30 days that stop one asking'],
+  'ad.fy.r.viewing_stop_days': ['停约几天', 'Days one may not ask'],
+  'ad.fy.r.gone_votes': ['30 天几个人说“已经没了”就挂黄条', 'People saying it is gone in 30 days that put the yellow bar up'], 'ad.fy.r.gone_days': ['发布人几天内要回“还在”', 'Days the lister has to say it is still there'],
+  'ad.fy.r.alerts_max': ['一个人最多存几个找房提醒', 'Home alerts kept a person'], 'ad.fy.r.alerts_day': ['一个找房提醒每天最多提醒几套', 'Homes one alert tells of a day'],
   'ad.fy.w.held_words': ['先审的话术词（定金、看房费、人在国外…）', 'Words held first (deposit first, viewing fee, abroad…)'],
   'ad.fy.w.banned_words': ['不能发的（短租日租、换汇…）', 'Never listed (daily rentals, money exchange…)'],
   'ad.fy.w.discrim_words': ['不能写的限制（限某国籍、民族、宗教）', 'Limits never written (nationality, people, faith)'],

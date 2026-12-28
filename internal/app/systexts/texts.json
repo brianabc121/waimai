@@ -1119,6 +1119,20 @@
   "my": "အိမ်ကြည့်ချိန်းဆိုမှုအကြောင်း သတင်းအသစ် ရှိသည်",
   "km": "មានព័ត៌មានថ្មីអំពីការណាត់មើលផ្ទះ"
  },
+ "sys.push.homes.viewing_soon": {
+  "zh": "看房快到时间了",
+  "en": "Your viewing is soon",
+  "zh-Hant": "看房快到時間了",
+  "th": "ใกล้ถึงเวลานัดดูบ้านแล้ว",
+  "vi": "Sắp đến giờ xem nhà",
+  "fr": "Votre visite approche",
+  "ar": "اقترب موعد المعاينة",
+  "es": "Tu visita es pronto",
+  "ru": "Скоро просмотр",
+  "ja": "内見の時間が近づいています",
+  "my": "အိမ်ကြည့်ချိန် နီးပါပြီ",
+  "km": "ជិតដល់ម៉ោងមើលផ្ទះហើយ"
+ },
  "sys.push.homes.want_answer": {
   "zh": "有人回应了你的求租求购",
   "en": "Someone answered what you are looking for",

@@ -4,8 +4,9 @@
 // first, and one open with the home on top. The store answers in its brand's
 // name; 标为未读 and 全部标为已读 are the whole store's (docs/READ_RECEIPT_DESIGN.md
 // §6.3). ?t=<id> opens one, ?code=<码> keeps one home's.
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { ApiError } from '../../../api'
 import { t } from '../../../i18n'
 import { housePrice } from '../../../homes'
 import { readDeal } from '../../../jobs'
@@ -31,19 +32,28 @@ const openId = ref(Number(route.query.t) || 0)
 const list = ref<StoreHouseTalk[] | null>(null), open = ref<StoreHouseTalkView | null>(null)
 const agents = ref<HouseAgentRow[]>([])
 const error = ref(''), note = ref('')
+// what a reading of the list or of the one open said: gone when both are read
+// again (what was done here and failed is said above, until something else is)
+const failed = reactive({ list: '', one: '' })
 
 const listTurn = latest(), oneTurn = latest()
 async function loadList() {
   const mine = listTurn.next()
-  try { const r = await storeHomeTalks(bid, { code: code.value || undefined, agent: agent.value || undefined }); if (mine()) list.value = r }
-  catch (e) { if (mine()) error.value = storeHomesError(e) }
+  try { const r = await storeHomeTalks(bid, { code: code.value || undefined, agent: agent.value || undefined }); if (mine()) { list.value = r; failed.list = '' } }
+  catch (e) { if (mine()) failed.list = storeHomesError(e) }
 }
 async function loadOne() {
   const mine = oneTurn.next(), id = openId.value
-  if (!id) { open.value = null; return }
+  if (!id) { open.value = null; failed.one = ''; return }
   if (open.value && open.value.id !== id) open.value = null
-  try { const v = await storeHomeTalk(bid, id); if (mine() && id === openId.value) open.value = v }
-  catch (e) { if (mine()) { error.value = storeHomesError(e); open.value = null } }
+  try { const v = await storeHomeTalk(bid, id); if (mine() && id === openId.value) { open.value = v; failed.one = '' } }
+  catch (e) {
+    if (!mine()) return
+    failed.one = storeHomesError(e)
+    // shut only when the server says it is not to be read: a line cut for a
+    // moment leaves it open, with what was being written (review bea0966 F26b-5)
+    if (e instanceof ApiError && (e.status === 404 || e.status === 403)) open.value = null
+  }
 }
 async function load() { await Promise.all([loadList(), loadOne()]) }
 onMounted(() => {
@@ -64,12 +74,13 @@ async function mark(x: StoreHouseTalk) {
       if (openId.value === x.id) { leaveUnread(); openId.value = 0 }
       await markStoreHomeTalk(bid, x.id, true)
     }
+    error.value = ''
     await loadList()
   } catch (e) { error.value = storeHomesError(e) }
 }
 async function readAll() {
   if (!confirm(t('fy.sm.t.read_all_q'))) return
-  try { const r = await readAllStoreHomeTalks(bid); note.value = t('fy.sm.t.read_n', { n: r.read }); await loadList() }
+  try { const r = await readAllStoreHomeTalks(bid); note.value = t('fy.sm.t.read_n', { n: r.read }); error.value = ''; await loadList() }
   catch (e) { error.value = storeHomesError(e) }
 }
 let noteTimer = 0
@@ -94,8 +105,9 @@ const ago = (iso: string) => new Date(iso).toLocaleString(undefined, { month: 'n
           <span v-if="note" class="muted" data-testid="store-talks-read-all-done">{{ note }}</span>
           <button v-if="anyUnread" type="button" class="btn link small" data-testid="store-talks-read-all" @click="readAll">{{ t('fy.sm.t.read_all') }}</button>
         </div>
-        <div v-if="error" class="banner bad">{{ error }}</div>
-        <div v-if="!list && !error" class="muted pad">{{ t('loading') }}</div>
+        <div v-if="error" class="banner bad" @click="error = ''">{{ error }}</div>
+        <div v-if="failed.list || failed.one" class="banner bad" data-testid="store-talks-failed">{{ failed.list || failed.one }}</div>
+        <div v-if="!list && !failed.list" class="muted pad">{{ t('loading') }}</div>
         <div v-else-if="list && !list.length" class="ox-empty" data-testid="store-talks-none">{{ t('fy.sm.t.none') }}</div>
         <div v-for="x in list ?? []" :key="x.id" class="trow" :class="{ on: openId === x.id }" data-testid="store-talk" :data-id="x.id" :data-unread="x.unread || null">
           <button type="button" class="hit" @click="openId = x.id">

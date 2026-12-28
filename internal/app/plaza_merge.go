@@ -97,6 +97,8 @@ type nearRule struct {
 	km   int
 	far  bool
 	from LatLng
+	// byDist: within km too, the nearest to from first
+	byDist bool
 }
 
 func nearOf(at *LatLng, km int) *nearRule {
@@ -106,13 +108,22 @@ func nearOf(at *LatLng, km int) *nearRule {
 	return &nearRule{at: *at, km: km}
 }
 
+// nearest has what is within km read the nearest to from first: past the most
+// read, the farthest is left out and not the oldest (review bea0966 B51a-15).
+func (n *nearRule) nearest(on bool, from *LatLng) *nearRule {
+	if n != nil && on && from != nil {
+		n.byDist, n.from = true, *from
+	}
+	return n
+}
+
 // sql is the rule for a point's lat and lng columns, and what to order by first.
 func (n *nearRule) sql(lat, lng string, arg func(any) string) (where, order string) {
 	if n == nil {
 		return "", ""
 	}
 	where = n.whereSQL(lat, lng, arg)
-	if !n.far {
+	if !n.far && !n.byDist {
 		return where, ""
 	}
 	return where, circleDistSQL(lat, lng, n.from, arg) + `, `
@@ -263,6 +274,20 @@ func mergePlazasTx(ctx context.Context, tx pgx.Tx, into int64, from []int64, aut
 		`UPDATE news_push_log SET plaza_id=$1 WHERE plaza_id = ANY($2)`,
 		`UPDATE news_leads SET plaza_id=$1 WHERE plaza_id = ANY($2)`,
 		`UPDATE geo_check_answers SET plaza_id=$1 WHERE plaza_id = ANY($2)`,
+		// the searches kept and the city's own numbers would go with the city;
+		// homes, buildings, wants, the directory's entries, meetups and the
+		// platform's keys would be left without one, and nobody told of new
+		// homes any more (review bea0966 M3-5)
+		`UPDATE house_alerts SET plaza_id=$1 WHERE plaza_id = ANY($2)`,
+		`UPDATE house_wants SET plaza_id=$1 WHERE plaza_id = ANY($2)`,
+		`UPDATE house_listings SET plaza_id=$1 WHERE plaza_id = ANY($2)`,
+		`UPDATE house_buildings SET plaza_id=$1 WHERE plaza_id = ANY($2)`,
+		`UPDATE yp_hotlines SET plaza_id=$1 WHERE plaza_id = ANY($2)`,
+		`UPDATE yp_entries SET plaza_id=$1 WHERE plaza_id = ANY($2)`,
+		`UPDATE meetups SET plaza_id=$1 WHERE plaza_id = ANY($2)`,
+		`UPDATE ops_posts SET plaza_id=$1 WHERE plaza_id = ANY($2)`,
+		`UPDATE ops_yp SET plaza_id=$1 WHERE plaza_id = ANY($2)`,
+		`UPDATE ops_keys SET plaza_ids = (SELECT array_agg(DISTINCT CASE WHEN x = ANY($2) THEN $1 ELSE x END) FROM unnest(plaza_ids) x) WHERE plaza_ids && $2`,
 	} {
 		if _, err := tx.Exec(ctx, q, into, from); err != nil {
 			return err

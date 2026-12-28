@@ -313,6 +313,9 @@ type CustomerPostIn struct {
 	// goKept: an edit of such a post, which keeps it
 	GoCode string `json:"go_code"`
 	goKept bool
+	// house: an edit of a home sent to the feed (homes_feed.go): its words
+	// may be left out, and it has no topic
+	house bool
 	// ops: a post of an account of the platform (ops_posts.go): in the
 	// middle of its city, where it is from, so many a day; opsEdit: an edit
 	// of one, which may have no topic
@@ -326,7 +329,10 @@ func (in *CustomerPostIn) clean() error {
 		return ErrValidation(fmt.Sprintf("a post is at most %d characters", postBodyMax))
 	}
 	in.GoCode = strings.TrimSpace(in.GoCode)
-	passed := in.NewsID != 0 || in.GoCode != "" || in.goKept
+	passed := in.NewsID != 0 || in.GoCode != "" || in.goKept || in.house
+	if in.house {
+		in.Topic = ""
+	}
 	if in.Body == "" && len(in.Photos) == 0 && in.Video == nil && !passed {
 		return ErrValidation("write something or add a picture")
 	}
@@ -672,9 +678,9 @@ func (a *App) EditCustomerPost(ctx context.Context, customerID, postID int64, in
 	// a news passed on stays what it was, and so does a group order (GC6):
 	// an edit neither links one nor lets a plain post be emptied as if it
 	// passed one on (review 5b80f72 B24-14)
-	in.NewsID, in.GoCode, in.goKept = 0, "", false
-	if err := a.DB.QueryRow(ctx, `SELECT coalesce(news_id, 0), run_id IS NOT NULL OR gorder_id IS NOT NULL FROM posts WHERE id=$1 AND customer_id=$2`,
-		postID, customerID).Scan(&in.NewsID, &in.goKept); err != nil && !isNoRows(err) {
+	in.NewsID, in.GoCode, in.goKept, in.house = 0, "", false, false
+	if err := a.DB.QueryRow(ctx, `SELECT coalesce(news_id, 0), run_id IS NOT NULL OR gorder_id IS NOT NULL, house_id IS NOT NULL FROM posts WHERE id=$1 AND customer_id=$2`,
+		postID, customerID).Scan(&in.NewsID, &in.goKept, &in.house); err != nil && !isNoRows(err) {
 		return nil, err
 	}
 	if err := notMeetupPost(ctx, a.DB, postID); err != nil {

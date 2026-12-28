@@ -8,9 +8,10 @@ import { extend, intlTag, t } from './i18n'
 import { money } from './moneyFmt'
 
 export type HouseMode = 'open' | 'view' | 'off'
-// a home pinned on its conversation: "₱38,000/月"
-export const pinPrice = (p: { deal: string; price: number; currency: string }) =>
-  p.deal === 'rent' ? t('fy.pin.month', { p: money(p.price, p.currency) }) : money(p.price, p.currency)
+// a home pinned on its conversation: "₱38,000/月"; a shop's rented or handed
+// over is by the month too, as monthly() of homes.ts
+export const pinPrice = (p: { deal: string; biz_deal?: string; price: number; currency: string }) =>
+  p.deal === 'rent' || p.deal === 'biz' && p.biz_deal !== 'sale' ? t('fy.pin.month', { p: money(p.price, p.currency) }) : money(p.price, p.currency)
 // a home's visit in its conversation (docs/HOMES_DESIGN.md FY35): what a
 // side does to its card, and the line of what was done
 export type ViewingDo = 'confirm' | 'offer' | 'decline' | 'accept' | 'cancel'
@@ -53,7 +54,7 @@ extend({
   'fy.vc.title': ['约看房', 'Viewing'], 'fy.vc.at': ['时间', 'When'], 'fy.vc.people': ['人数', 'People'], 'fy.vc.n': ['{n} 人', '{n}'],
   'fy.vc.note': ['留言', 'Note'], 'fy.vc.st.asked': ['等房东确认', 'Waiting for the lister'], 'fy.vc.st.offered': ['房东提议了这个时间', 'The lister offered this time'],
   'fy.vc.st.confirmed': ['✓ 约好了', '✓ Confirmed'], 'fy.vc.st.declined': ['房东婉拒了', 'Declined'], 'fy.vc.st.cancelled': ['已取消', 'Called off'],
-  'fy.vc.st.lapsed': ['没有答复，已过期', 'Not answered in time'], 'fy.vc.confirm': ['确认', 'Confirm'], 'fy.vc.offer': ['换个时间', 'Another time'],
+  'fy.vc.st.lapsed': ['没有答复，已过期', 'Not answered in time'], 'fy.vc.st.ended': ['房源已下架或租出，看房取消了', 'The home is gone: called off'], 'fy.vc.confirm': ['确认', 'Confirm'], 'fy.vc.offer': ['换个时间', 'Another time'],
   'fy.vc.decline': ['婉拒', 'Decline'], 'fy.vc.accept': ['就这个时间', 'Take this time'], 'fy.vc.cancel': ['取消', 'Call off'], 'fy.vc.back': ['返回', 'Back'],
   'fy.vc.offer_send': ['提议这个时间', 'Offer this time'], 'fy.vc.cancel_send': ['取消看房', 'Call it off'],
   'fy.vc.why': ['说一下为什么取消（必填）', 'Why (needed)'], 'fy.vc.why_opt': ['说一下为什么（可以不写）', 'Why (optional)'],

@@ -68,23 +68,25 @@ type HouseCard struct {
 	Price    int64  `json:"price"`
 	Currency string `json:"currency"`
 	// a shop's or an office's (FY17): rent, sale or transfer, and what is paid for what is handed over
-	BizDeal     string     `json:"biz_deal,omitempty"`
-	TransferFee *int64     `json:"transfer_fee,omitempty"`
-	WasPrice    *int64     `json:"was_price,omitempty"`
-	PerSqm      int64      `json:"per_sqm,omitempty"`
-	Upfront     *int64     `json:"upfront,omitempty"`
-	Advance     *int       `json:"advance_months,omitempty"`
-	Deposit     *int       `json:"deposit_months,omitempty"`
-	Beds        int        `json:"beds"`
-	Baths       int        `json:"baths"`
-	SizeSqm     float64    `json:"size_sqm"`
-	FloorBand   string     `json:"floor_band,omitempty"`
-	Building    string     `json:"building,omitempty"`
-	Tower       string     `json:"tower,omitempty"`
-	Area        string     `json:"area,omitempty"`
-	Cover       *PostPhoto `json:"cover,omitempty"`
-	Photos      int        `json:"photos"`
-	Plans       bool       `json:"plans,omitempty"`
+	BizDeal     string  `json:"biz_deal,omitempty"`
+	TransferFee *int64  `json:"transfer_fee,omitempty"`
+	WasPrice    *int64  `json:"was_price,omitempty"`
+	PerSqm      int64   `json:"per_sqm,omitempty"`
+	Upfront     *int64  `json:"upfront,omitempty"`
+	Advance     *int    `json:"advance_months,omitempty"`
+	Deposit     *int    `json:"deposit_months,omitempty"`
+	Beds        int     `json:"beds"`
+	Baths       int     `json:"baths"`
+	SizeSqm     float64 `json:"size_sqm"`
+	// AreaUnit: sqft where its country shows square feet (FY72), else none
+	AreaUnit  string     `json:"area_unit,omitempty"`
+	FloorBand string     `json:"floor_band,omitempty"`
+	Building  string     `json:"building,omitempty"`
+	Tower     string     `json:"tower,omitempty"`
+	Area      string     `json:"area,omitempty"`
+	Cover     *PostPhoto `json:"cover,omitempty"`
+	Photos    int        `json:"photos"`
+	Plans     bool       `json:"plans,omitempty"`
 	// VideoSecs: how long its first video is, 0 none shown
 	VideoSecs int `json:"video_secs,omitempty"`
 	// Tags: at most four of furnished, pets, cooking, move in now, speaks Chinese
@@ -97,6 +99,7 @@ type HouseCard struct {
 	DistanceKm *float64    `json:"distance_km,omitempty"`
 	Fav        bool        `json:"fav,omitempty"`
 	id         int64
+	country    string
 	shown      [2]float64
 	videos     []HouseVideo
 	langs      []string
@@ -120,12 +123,14 @@ type HouseCard struct {
 	papersKind string
 }
 
+// The pictures of what a home not built yet will look like come after its
+// real ones: it may have none of those (review bea0966 B51b-14).
 const houseCardCols = `h.id, h.code, h.deal, h.kind, h.title, h.price, h.currency, h.was_price, h.advance_months, h.deposit_months, h.beds, h.baths,
-	h.size_sqm, h.floor_band, h.building, h.tower, h.area, h.photos, jsonb_array_length(h.plans) > 0, h.videos, h.phase, h.move_in,
+	h.size_sqm, h.floor_band, h.building, h.tower, h.area, h.photos || h.renders, jsonb_array_length(h.plans) > 0, h.videos, h.phase, h.move_in,
 	coalesce(h.first_published_at, h.created_at), h.updated_at, h.shown_lat, h.shown_lng, h.customer_id, h.role, h.langs, h.furnish, h.pets,
 	h.cook, h.fees, coalesce(h.branch_id, 0), coalesce(h.brand_id, 0), coalesce(h.agent_user_id, 0), h.biz_deal, h.transfer_fee,
 	h.frontage, h.food_ok, h.seen_same, h.seen_bad, h.said_gone_at IS NOT NULL, coalesce(h.building_id, 0),
-	coalesce((SELECT hbd.code FROM house_buildings hbd WHERE hbd.id = h.building_id), ''), h.papers_ok_at, h.papers_kind`
+	coalesce((SELECT hbd.code FROM house_buildings hbd WHERE hbd.id = h.building_id), ''), h.papers_ok_at, h.papers_kind, h.country_code`
 
 func scanHouseCard(r pgx.CollectableRow) (*HouseCard, error) { return scanHouseCardWith(r) }
 
@@ -138,7 +143,7 @@ func scanHouseCardWith(r pgx.CollectableRow, more ...any) (*HouseCard, error) {
 		&c.SizeSqm, &c.FloorBand, &c.Building, &c.Tower, &c.Area, &photos, &c.Plans, &videos, &c.Phase, &c.MoveIn, &c.FirstAt, &c.UpdatedAt,
 		&c.shown[0], &c.shown[1], &customer, &c.Lister.Role, &c.langs, &c.furnish, &c.pets, &c.cook, &fees,
 		&c.Lister.branch, &c.Lister.brand, &c.Lister.agent, &c.BizDeal, &c.TransferFee, &c.frontage, &c.foodOK,
-		&c.seenSame, &c.seenBad, &c.SaidGone, &c.buildingID, &c.BuildingCode, &c.papersAt, &c.papersKind}
+		&c.seenSame, &c.seenBad, &c.SaidGone, &c.buildingID, &c.BuildingCode, &c.papersAt, &c.papersKind, &c.country}
 	if err := r.Scan(append(dest, more...)...); err != nil {
 		return nil, err
 	}
@@ -206,7 +211,11 @@ func dressHouses(ctx context.Context, q Querier, viewer int64, list []*HouseCard
 		return nil
 	}
 	var people, homes, vids, brands, agents []int64
+	var countries []string
 	for _, c := range list {
+		if !slices.Contains(countries, c.country) {
+			countries = append(countries, c.country)
+		}
 		if c.Lister.id != 0 {
 			people = append(people, c.Lister.id)
 		}
@@ -220,6 +229,14 @@ func dressHouses(ctx context.Context, q Querier, viewer int64, list []*HouseCard
 		if len(c.videos) > 0 {
 			vids = append(vids, c.videos[0].ID)
 		}
+	}
+	rows, err := q.Query(ctx, `SELECT country_code FROM house_countries WHERE area_unit = 'sqft' AND country_code = ANY($1)`, countries)
+	if err != nil {
+		return err
+	}
+	feet, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
 	}
 	faces, err := customerFaces(ctx, q, people)
 	if err != nil {
@@ -252,6 +269,9 @@ func dressHouses(ctx context.Context, q Querier, viewer int64, list []*HouseCard
 		}
 	}
 	for _, c := range list {
+		if slices.Contains(feet, c.country) {
+			c.AreaUnit = "sqft"
+		}
 		c.Lister.Face = faces[c.Lister.id]
 		if c.Lister.Kind == "store" {
 			// a store's: always its brand and who handles it (FY64)
@@ -351,8 +371,10 @@ type HouseQuery struct {
 	// the price (a month, or in all), minor units
 	MinPrice int64
 	MaxPrice int64
-	// Beds: 0 a studio, 1, 2, 3 three or more
+	// Beds: 0 a studio, 1, 2, 3 three or more; BedsMin: at least so many (a
+	// want's, which may be more than three)
 	Beds    []int
+	BedsMin int
 	Furnish string
 	Pets    bool
 	Cook    bool
@@ -379,6 +401,8 @@ type HouseQuery struct {
 	// the pages before showed (TG67)
 	Ads  bool
 	Seen []string
+	// since: only those out now that first went out after it (homes_alerts.go)
+	since time.Time
 }
 
 // HousePage is a page of the channel.
@@ -531,6 +555,19 @@ func (a *App) houseSearch(ctx context.Context, q *HouseQuery, onMap bool) (*hous
 	default:
 		box, order = (&nearRule{at: *city.Center, km: city.RadiusKm}).sql("h.shown_lat", "h.shown_lng", arg)
 	}
+	if !onMap {
+		// the order asked for is the one the homes are read in: past the most
+		// read, what is left out is the last of it, not the cheapest home for
+		// being an old one (review bea0966 B51a-15). As in Houses, those
+		// rented or sold lately come after the rest.
+		by := map[string]string{"price_asc": "h.price, ", "price_desc": "h.price DESC, "}[q.Sort]
+		if q.Sort == "near" {
+			by = circleDistSQL("h.shown_lat", "h.shown_lng", *from, arg) + ", "
+		}
+		if by != "" {
+			order = "(h.phase = 'done'), " + by
+		}
+	}
 	limit := candidateCap
 	if onMap {
 		limit = houseMapCap + 1
@@ -586,6 +623,12 @@ func houseFilterSQL(q *HouseQuery, arg func(any) string) string {
 			}
 		}
 		where += ` AND (h.beds = ANY(` + arg(beds) + `::int[])` + map[bool]string{true: ` OR h.beds >= 3`, false: ``}[three] + `)`
+	}
+	if q.BedsMin > 0 {
+		where += ` AND h.beds >= ` + arg(q.BedsMin)
+	}
+	if !q.since.IsZero() {
+		where += ` AND h.phase IN ('open', 'talking') AND h.first_published_at > ` + arg(q.since)
 	}
 	if slices.Contains([]string{"full", "half", "none"}, q.Furnish) {
 		where += ` AND h.furnish = ` + arg(q.Furnish)
@@ -927,7 +970,12 @@ func (a *App) houseOf(ctx context.Context, code string, viewer, store int64, at 
 		if len(d.AllPhotos) > 1 {
 			d.AllPhotos = d.AllPhotos[:1]
 		}
-		d.PlansList, d.Renders, d.Phone, d.Messenger = []PostPhoto{}, []PostPhoto{}, false, []string{}
+		// a home not built yet may have nothing but what it will look like
+		keep := []PostPhoto{}
+		if len(d.AllPhotos) == 0 && len(d.Renders) > 0 {
+			keep = d.Renders[:1]
+		}
+		d.PlansList, d.Renders, d.Phone, d.Messenger = []PostPhoto{}, keep, false, []string{}
 	}
 	if d.AllPhotos == nil {
 		d.AllPhotos = []PostPhoto{}

@@ -22,8 +22,10 @@ const list = ref<HouseViewing[] | null>(null), error = ref(''), note = ref(''), 
 const tab = ref<'mine' | 'theirs'>('mine')
 async function load() {
   try {
+    const first = !list.value
     list.value = await myViewings(); error.value = ''
-    const v = list.value.find(x => x.id === (saidId || cameId))
+    // the one its notice is of says which tab, once: not after each answer
+    const v = first ? list.value.find(x => x.id === (saidId || cameId)) : undefined
     if (v) tab.value = v.mine ? 'mine' : 'theirs'
   } catch (e) { error.value = moreError(e) }
 }
@@ -53,7 +55,7 @@ async function came(v: HouseViewing, yes: boolean) {
   try { await viewingCame(v.id, yes); say(t('fy.c.done')); await load() } catch (e) { say(moreError(e)) } finally { busy.value = 0 }
 }
 const replies = reactive<Record<number, string>>({})
-const canReply = (v: HouseViewing) => !v.mine && !!v.feedback && !v.feedback.reply && (v.feedback.answer === 'same' || v.feedback.answer === 'differs')
+const canReply = (v: HouseViewing) => !v.mine && !!v.feedback && !v.feedback.reply && v.feedback.answer === 'differs'
 async function reply(v: HouseViewing) {
   const r = (replies[v.id] ?? '').trim()
   if (!r) return

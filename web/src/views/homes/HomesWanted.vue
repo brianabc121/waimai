@@ -37,7 +37,7 @@ async function load(reset = true) {
     if (n !== seq) return
     list.value = reset ? r.wants : [...(list.value ?? []), ...r.wants]
     more.value = r.more; mode.value = r.mode
-    if (!r.more && reset) {
+    if (!r.more) {
       const fr = await houseWants(id, deal.value, 0, true)
       if (n === seq) { far.value = fr.wants; farMore.value = fr.more }
     }
@@ -56,8 +56,10 @@ async function loadFar() {
 watch(() => city.value?.id, () => { void load() })
 watch(deal, () => { void load() })
 // the search is the homes': it goes to the channel's first tab with the words
-function search() { const q = typed.value.trim(); void router.push(q ? { path: '/homes', query: { q } } : '/homes') }
-const tabTo = (d: string) => router.push(d === 'rent' ? '/homes' : '/homes/' + d)
+// (/homes with no tab opens the last one read: here it is 租房 that is meant)
+function toRent() { try { localStorage.setItem('homes-tab', 'rent') } catch { /* not allowed */ } }
+function search() { const q = typed.value.trim(); toRent(); void router.push(q ? { path: '/homes', query: { q } } : '/homes') }
+function tabTo(d: string) { if (d === 'rent') toRent(); void router.push(d === 'rent' ? '/homes' : '/homes/' + d) }
 async function create() {
   const to = '/homes/wanted/new'
   void router.push(customer.verified || (await loadCustomer()) ? to : loginRoute(to))

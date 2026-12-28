@@ -27,7 +27,7 @@ import { copyText } from '../../voids'
 import { wide } from '../../wide'
 import {
   HOUSE_MESSENGERS, HOUSE_REPORTS, chatHouse, deleteHouse, favHouse, fedText, feeText, homesError, houseDate, houseDay, houseMoney,
-  houseToFeed, housePage, housePrice, houseShape, houseWhere, langLabel, licenseChecked, licenseText, monthly, moveText, papersText, phaseName, renewHouse, reportHouse, revealHouse,
+  houseToFeed, housePage, housePerUnit, housePrice, houseShape, houseWhere, langLabel, licenseChecked, licenseText, monthly, moveText, papersText, phaseName, renewHouse, reportHouse, revealHouse,
   roleName, setHousePhase, type HouseDetail, type HouseLicense, type HouseNumber,
 } from '../../homes'
 import { storePath } from '../../site'
@@ -90,7 +90,7 @@ const months = (n?: number) => n == null ? '' : t('fy.months', { n })
 const needs = computed<[string, string, string][]>(() => {
   const d = h.value
   if (!d) return []
-  const fee = (k: 'assoc' | 'utilities' | 'internet' | 'parking') => feeText(k, d.fees[k], cur.value)
+  const fee = (k: 'assoc' | 'utilities' | 'internet' | 'parking') => feeText(k, d.fees[k], cur.value, !monthly(d))
   const a = d.fees.agent_fee
   const agent = a.how === 'none' ? t(store.value ? 'fy.agent_free' : 'fy.agent_none') : a.how === 'months' ? t('fy.agent_months', { n: (a.tenths ?? 0) / 10 })
     : a.how === 'amount' ? m$(a.amount ?? 0) : a.how === 'other' ? a.note ?? '' : ''
@@ -101,7 +101,7 @@ const needs = computed<[string, string, string][]>(() => {
   const presale: [string, string, string][] = d.kind !== 'presale' ? [] : [['fy.n.handover', d.handover ?? '', 'handover'],
     ['fy.n.presale_no', d.presale_no ? licenseText(d.presale_no) : '', 'presale_no']]
   if (!monthly(d)) return [...biz, ...presale,
-    ['fy.n.price', m$(d.price), 'price'], ['fy.n.per_sqm', d.per_sqm ? t('fy.per_sqm', { p: m$(d.per_sqm) }) : '', 'per_sqm'],
+    ['fy.n.price', m$(d.price), 'price'], [d.area_unit === 'sqft' ? 'fy.n.per_sqft' : 'fy.n.per_sqm', housePerUnit(d), 'per_sqm'],
     ['fy.n.title', d.title_type ? t('fy.title.' + d.title_type) : '', 'title'], ['fy.n.foreign', d.foreign_ok ? t('fy.foreign.' + d.foreign_ok) : '', 'foreign'],
     ['fy.n.loan', d.loan ? t('fy.loan.' + d.loan) : '', 'loan'], ['fy.n.finish', d.finish ? t('fy.finish.' + d.finish) : '', 'finish'],
     ['fy.n.built', d.built_year ? String(d.built_year) : '', 'built'], ['fy.n.assoc', fee('assoc'), 'assoc'], ['fy.n.parking', fee('parking'), 'parking'],
@@ -244,8 +244,12 @@ watch(() => [h.value?.code, !!mine.value, h.value?.phase] as const, ([c, own, p]
   if (!c || !own || h.value?.deal === 'biz' || (p !== 'open' && p !== 'talking') || mine.value?.status !== 'published') { fits.value = []; return }
   wantsForHome(c).then(l => { fits.value = l }).catch(() => { fits.value = [] })
 })
+const fitting = ref('')
 async function sendFit(w: HouseWant) {
+  if (fitting.value) return
+  fitting.value = w.code
   try { await answerWant(w.code, props.code, fitBody.value.trim()); w.answered = [...(w.answered ?? []), props.code]; say(t('fy.w.sent')) } catch (e) { say(moreError(e)) }
+  fitting.value = ''
 }
 const canRenew = computed(() => {
   const d = h.value, m = mine.value
@@ -275,13 +279,16 @@ const canRenew = computed(() => {
           <span v-if="h.phase === 'talking' && mine.talking_until" class="muted">{{ t('fy.talking_until', { d: houseDay(mine.talking_until) }) }}</span>
           <span v-else-if="!ended" class="muted">{{ t('fy.ends_on', { d: houseDay(mine.expires_at) }) }}</span></div>
         <small class="muted" data-testid="home-mine-stats">{{ t('fy.mine_stats', { v: mine.views, f: mine.favs, c: mine.chats, r: mine.reveals }) }}</small>
+        <!-- one the platform took down has nothing left to do but delete it; one put away waits for it -->
         <div class="ops">
-          <router-link v-if="h.phase === 'open' || h.phase === 'talking' || h.phase === 'expired'" :to="`/homes/${h.code}/edit`" class="btn small" data-testid="home-edit">{{ t('fy.edit') }}</router-link>
+          <template v-if="mine.status !== 'removed'">
+          <router-link v-if="(h.phase === 'open' || h.phase === 'talking') && mine.status !== 'folded'" :to="`/homes/${h.code}/edit`" class="btn small" data-testid="home-edit">{{ t('fy.edit') }}</router-link>
           <button v-if="h.phase === 'open' && mine.status === 'published'" type="button" class="btn small" :disabled="busy" data-testid="home-talking" @click="phase('talking')">{{ t('fy.talking') }}</button>
-          <button v-if="h.phase === 'talking'" type="button" class="btn small" :disabled="busy" data-testid="home-reopen" @click="phase('open')">{{ t('fy.reopen_' + h.deal) }}</button>
+          <button v-if="h.phase === 'talking' && mine.status !== 'folded'" type="button" class="btn small" :disabled="busy" data-testid="home-reopen" @click="phase('open')">{{ t('fy.reopen_' + h.deal) }}</button>
           <button v-if="h.phase === 'open' || h.phase === 'talking'" type="button" class="btn small" :disabled="busy" data-testid="home-done" @click="phase('done')">{{ t('fy.done_' + h.deal) }}</button>
           <button v-if="canRenew" type="button" class="btn small primary" :disabled="busy" data-testid="home-renew" @click="renew">{{ h.phase === 'expired' ? t('fy.relist') : t('fy.renew') }}</button>
           <button v-if="h.phase === 'open' || h.phase === 'talking'" type="button" class="btn small" :disabled="busy" data-testid="home-off" @click="phase('off')">{{ t('fy.take_off') }}</button>
+          </template>
           <button type="button" class="btn small link bad" data-testid="home-delete" @click="remove">{{ t('fy.delete') }}</button>
         </div>
         <div v-if="mine.post_id" class="feed-row"><router-link :to="`/p/${mine.post_id}`" class="lnk" data-testid="home-fed">📣 {{ t('fy.feed.see') }}</router-link></div>
@@ -299,7 +306,7 @@ const canRenew = computed(() => {
               <router-link :to="`/homes/wanted/${w.code}`" class="grow"><b>{{ wantBudget(w) }}</b><small>{{ wantShape(w) }}</small>
                 <small v-if="w.note" class="muted">“{{ w.note }}”</small></router-link>
               <small v-if="w.answered?.includes(h.code)" class="muted">{{ t('fy.w.sent') }}</small>
-              <button v-else type="button" class="btn small primary" data-testid="home-fit-send" @click="sendFit(w)">{{ t('fy.fit.send') }}</button>
+              <button v-else type="button" class="btn small primary" :disabled="!!fitting" data-testid="home-fit-send" @click="sendFit(w)">{{ t('fy.fit.send') }}</button>
             </div>
           </div>
         </template>
@@ -329,7 +336,7 @@ const canRenew = computed(() => {
           <section class="card hp-head">
             <h1 data-testid="home-title">{{ h.title }}</h1>
             <p class="price"><b data-testid="home-price">{{ housePrice(h) }}</b>
-              <small v-if="!monthly(h) && h.per_sqm">{{ t('fy.per_sqm', { p: m$(h.per_sqm) }) }}</small>
+              <small v-if="!monthly(h) && h.per_sqm">{{ housePerUnit(h) }}</small>
               <span v-if="h.was_price && h.was_price > h.price" class="cut">{{ t('fy.cut', { p: m$(h.was_price - h.price) }) }}</span></p>
             <p class="shape"><span v-if="h.deal === 'biz' && h.biz_deal" class="bizd" data-testid="home-biz">{{ t('fy.biz.' + h.biz_deal) }}</span>{{ houseShape(h) }}<template v-if="h.deal === 'rent'"> · {{ moveText(h.move_in) }}</template>
               <template v-if="h.kind === 'presale' && h.handover"> · {{ t('fy.handover_on', { d: h.handover }) }}</template></p>
@@ -420,7 +427,7 @@ const canRenew = computed(() => {
             <div class="who-row">
               <router-link v-if="faceTo" :to="faceTo"><img v-if="pic" :src="pic" alt="" class="ava" /><span v-else class="ava ph">{{ [...(face?.name || '?')][0] }}</span></router-link>
               <span class="grow"><b>{{ face?.name }}</b>
-                <small><span class="role">{{ roleName(h.role) }}</span> <template v-if="!store">{{ t('fy.unchecked') }}</template></small>
+                <small><span class="role">{{ roleName(h.role) }}</span> <template v-if="!store && !marks.length">{{ t('fy.unchecked') }}</template></small>
                 <small v-if="h.lister.agent" data-testid="home-agent">{{ t('fy.agent_h') }}：{{ h.lister.agent.name }}</small>
                 <small v-if="h.lister.joined" class="muted">{{ t('fy.joined', { d: houseDate(h.lister.joined) }) }}<template v-if="h.lister.listed"> · {{ t('fy.listed_n', { n: h.lister.listed }) }}</template></small></span>
             </div>

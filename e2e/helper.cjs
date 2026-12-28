@@ -229,8 +229,12 @@ try {
   await owner.keyboard.press('Control+k')
   await owner.waitForSelector(tid('helper-panel'))
   await owner.keyboard.press('Escape')
+  // the button is back at once, the setting is on its way: the next page reads
+  // what the server has, so it is waited for before going there
+  const on = owner.waitForResponse(r => r.request().method() === 'PUT' && new URL(r.url()).pathname.endsWith('/help/me'))
   await owner.click(tid('helper-reopen'))
   await owner.waitForSelector(tid('helper-fab'))
+  expect((await on).ok(), 'turned on, kept on the server')
   step('closed for good stays closed, Ctrl K still opens it, the row at the bottom turns it on')
 
   // ---- asking the model (§10), the tests' stand-in answering ----

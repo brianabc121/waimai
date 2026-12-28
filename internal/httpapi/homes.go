@@ -238,6 +238,9 @@ func (s *Server) homeToFeed(c *gin.Context) {
 	if !ok || !bind(c, &in) {
 		return
 	}
+	if in.Lang == "" {
+		in.Lang = reqLang(c)
+	}
 	out, err := s.App.HouseToFeed(c, app.HouseByCustomer(cu.ID), homeCode(c), in)
 	reply(c, out, err)
 }

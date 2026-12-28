@@ -24,29 +24,34 @@ const f = reactive({
   deal: 'rent' as WantDeal, kinds: [] as string[], places: [''], budget: '', beds: '', move_in: '', months: '', people: '', pets: false,
   furnish: '', foreign_name: false, pay: '', note: '', agents_ok: true,
 })
-const plaza = ref(0), currency = ref(''), ready = ref(false), error = ref(''), busy = ref(false)
+const plaza = ref(0), currency = ref(''), ready = ref(false), error = ref(''), busy = ref(false), past = ref(false)
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
 // the community's first words (age, rules, a name) once, asked when it is
 // first written; then it is sent again
 const gate = ref(0)
-onMounted(async () => {
+async function begin() {
+  error.value = ''
   if (!customer.verified && !(await loadCustomer())) { void router.replace(loginRoute(props.code ? `/homes/wanted/${props.code}/edit` : '/homes/wanted/new')); return }
   const c = await initCity()
   plaza.value = c?.id ?? 0
   if (props.code) {
     try {
       const w = await houseWant(props.code)
+      // the day one meant to move in has gone by: it is asked again, not sent back as it was
+      past.value = !!w.move_in && w.move_in.slice(0, 10) < today()
       Object.assign(f, {
         deal: w.deal, kinds: [...w.kinds], places: w.places.length ? [...w.places] : [''], budget: String(w.budget / 100),
-        beds: w.beds != null ? String(w.beds) : '', move_in: w.move_in ? w.move_in.slice(0, 10) : '', months: w.months ? String(w.months) : '',
+        beds: w.beds != null ? String(w.beds) : '', move_in: w.move_in && !past.value ? w.move_in.slice(0, 10) : '', months: w.months ? String(w.months) : '',
         people: w.people ? String(w.people) : '', pets: w.pets === 'yes', furnish: w.furnish ?? '', foreign_name: !!w.foreign_name, pay: w.pay ?? '',
         note: w.note ?? '', agents_ok: w.agents_ok,
       })
       currency.value = w.currency
       if (w.plaza_id) plaza.value = w.plaza_id
-    } catch (e) { error.value = moreError(e) }
+    } catch (e) { error.value = moreError(e); return } // not read: no form, which would be saved over it empty
   }
   ready.value = true
-})
+}
+onMounted(begin)
 const toggleKind = (k: string) => { f.kinds = f.kinds.includes(k) ? f.kinds.filter(x => x !== k) : [...f.kinds, k] }
 const setDeal = (d: WantDeal) => { if (f.deal !== d) { f.deal = d; f.kinds = [] } }
 const places = computed(() => f.places.map(p => p.trim()).filter(Boolean))
@@ -76,7 +81,8 @@ function joined() { gate.value = 0; void save() }
 
 <template>
   <PlazaPage channel="homes" :title="t(code ? 'fy.wf.h_edit' : 'fy.wf.h_new')" :back="code ? `/homes/wanted/${code}` : '/homes/wanted'" narrow :open="false">
-    <div v-if="!ready" class="muted">{{ error || t('loading') }}</div>
+    <div v-if="!ready && error" class="banner bad" data-testid="wf-failed">{{ error }} <button type="button" class="btn small" data-testid="wf-retry" @click="begin">{{ t('retry') }}</button></div>
+    <div v-else-if="!ready" class="muted">{{ t('loading') }}</div>
     <div v-else-if="gate" class="card"><MeetupGate :age-min="gate" @done="joined" /></div>
     <form v-else class="card wf" data-testid="want-form" @submit.prevent="save">
       <p v-if="!plaza" class="banner bad small">{{ t('fy.wf.no_city') }}</p>
@@ -94,6 +100,7 @@ function joined() { gate.value = 0; void save() }
         <label><span>{{ t('fy.wf.beds') }}</span><input v-model="f.beds" type="number" min="0" max="20" data-testid="wf-beds" /></label>
         <label><span>{{ t('fy.wf.move') }}</span><input v-model="f.move_in" type="date" data-testid="wf-move" /></label>
       </div>
+      <small v-if="past && !f.move_in" class="muted" data-testid="wf-move-past">{{ t('fy.wf.move_past') }}</small>
       <template v-if="f.deal === 'rent'">
         <div class="two">
           <label><span>{{ t('fy.wf.months') }}</span><input v-model="f.months" type="number" min="1" max="120" data-testid="wf-months" /></label>

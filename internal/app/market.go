@@ -1232,7 +1232,7 @@ func (a *App) Listings(ctx context.Context, q ListingQuery) (*ListingPage, error
 	case city == nil && q.Far:
 		list = []*ListingCard{}
 	case city == nil:
-		list, err = a.candidateListings(ctx, q.Viewer, nearOf(q.At, km), where, args...)
+		list, err = a.candidateListings(ctx, q.Viewer, nearOf(q.At, km).nearest(q.Tab != "new", q.At), where, args...)
 	default:
 		// in the city's country (§6.6); "附近" from the reader in its circle, else from its middle
 		where += ` AND l.country_code = ` + arg(city.Country)
@@ -1242,9 +1242,9 @@ func (a *App) Listings(ctx context.Context, q ListingQuery) (*ListingPage, error
 			// past the circle, the nearest first: what is in it does not crowd it out (review 2e50bcc M09)
 			list, err = a.candidateListings(ctx, q.Viewer, &nearRule{at: *city.Center, km: city.RadiusKm, far: true, from: *from}, where, args...)
 		case q.DistKm > 0:
-			list, err = a.candidateListings(ctx, q.Viewer, nearOf(from, km), where, args...)
+			list, err = a.candidateListings(ctx, q.Viewer, nearOf(from, km).nearest(q.Tab != "new", from), where, args...)
 		default:
-			list, err = a.candidateListings(ctx, q.Viewer, nearOf(city.Center, city.RadiusKm), where, args...)
+			list, err = a.candidateListings(ctx, q.Viewer, nearOf(city.Center, city.RadiusKm).nearest(q.Tab != "new", from), where, args...)
 		}
 		for _, c := range list {
 			d := shownKm(*from, c.shown[0], c.shown[1])

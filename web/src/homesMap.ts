@@ -19,6 +19,8 @@ export interface HouseBuildingNear { code: string; name: string; km: number; n: 
 export interface HouseBuildingPage {
   code: string; name: string; alias?: string; area?: string; lat: number; lng: number; country: string; plaza_id?: number; city?: string
   rent: number; sale: number; biz: number; ranges: HouseRange[]; homes: HouseCard[]; near: HouseBuildingNear[]
+  // the deals with more homes than these (houseBuildingMore)
+  more: HouseDeal[]
   moved?: string; currency?: string; mode: HouseMode
 }
 // the same kind in the building (FY77)
@@ -47,6 +49,8 @@ const at = () => {
 export const boxParam = (b?: HouseBox | null) => b ? b.map(x => x.toFixed(5)).join(',') : undefined
 export const houseMap = (a: HouseAsk) => get<HouseMapOut>('/homes/map' + query({ ...at(), ...a, offset: undefined }))
 export const houseBuilding = (code: string) => get<HouseBuildingPage>('/homes/buildings/' + encodeURIComponent(code))
+export const houseBuildingMore = (code: string, deal: HouseDeal, offset: number) =>
+  get<{ homes: HouseCard[]; more: boolean }>(`/homes/buildings/${encodeURIComponent(code)}/homes?deal=${deal}&offset=${offset}`)
 export const housePlaces = () => get<{ places: HousePlace[] | null }>('/customer/homes/places').then(r => r.places ?? [])
 export const saveHousePlace = (slot: number, p: { label: HousePlaceLabel; name: string; lat: number; lng: number }) =>
   put<HousePlace>(`/customer/homes/places/${slot}`, p)
@@ -65,7 +69,8 @@ export function shortMoney(n: number, currency: string): string {
   const whole = n / 100
   const sign = money(0, currency).replace(/[\d.,\s]/g, '') || ''
   const f = (v: number, s: string) => sign + (v >= 100 ? Math.round(v) : +v.toFixed(1)) + s
-  if (whole >= 1e6) return f(whole / 1e6, 'M')
+  // (999,999 rounds to 1000k, which is 1M)
+  if (whole >= 999500) return f(whole / 1e6, 'M')
   if (whole >= 1e3) return f(whole / 1e3, 'k')
   return money(n, currency)
 }
@@ -87,7 +92,7 @@ export function mapError(e: unknown): string {
   if (e instanceof ApiError) {
     if (e.code === 'HOUSE_BUILDING_NOT_FOUND') return t('fy.b.not_found')
     if (e.code === 'HOUSE_PLACE_NOT_FOUND') return t('fy.pl.gone')
-    if (e.code === 'VALIDATION') return t('fy.map.too_big')
+    if (e.code === 'VALIDATION') return t('fy.pl.bad')
   }
   return (e as Error)?.message ?? String(e)
 }
@@ -140,6 +145,7 @@ extend({
   'fy.pl.sort': ['离{name}近', 'Nearest to {name}'],
   'fy.pl.straight': ['直线距离', 'in a straight line'],
   'fy.pl.gone': ['这个地方已经删掉了', 'That place is gone'],
+  'fy.pl.bad': ['没存上：名字最多 20 个字，地方在地图上选', 'Not saved: a name of up to 20 characters, and a place on the map'],
   'fy.pl.need_point': ['先在地图上选好地方', 'Pick the place on the map first'],
   'fy.pl.need_name': ['写一下叫什么', 'Give it a name'],
 })

@@ -39,7 +39,8 @@ export interface StoreHouseList {
 export interface StoreHouseStats {
   days: number; total: HouseStats
   by_agent: (HouseStats & { id: number; name: string; homes: number })[]
-  by_home: (HouseStats & { code: string; title: string; agent: string })[]
+  // status, phase: how it stands now (one that ran out: expired)
+  by_home: (HouseStats & { code: string; title: string; agent: string; status: string; phase: string })[]
 }
 export interface StoreHouseLicenses { brands: HouseBrandRow[]; agents: HouseAgentRow[]; agent_no_name: string; staff_no_name: string; required: boolean; check_url: string }
 export interface StoreHouseTalk {
@@ -126,7 +127,8 @@ extend({
   'fy.sm.miss.video': ['没视频', 'No video'], 'fy.sm.miss.photos': ['照片少于 8 张', 'Under 8 photos'], 'fy.sm.miss.assoc': ['没写物业费', 'No dues given'],
   'fy.sm.miss.move_in': ['没写入住日期', 'No move-in date'], 'fy.sm.miss.plans': ['没户型图', 'No floor plan'], 'fy.sm.miss.none': ['齐了', 'Complete'],
   'fy.sm.bulk_renew': ['批量续期', 'Renew'], 'fy.sm.bulk_off': ['批量下架', 'Take off'], 'fy.sm.picked': ['选了 {n} 套', '{n} picked'],
-  'fy.sm.bulk_done': ['{n} 套已处理', '{n} done'], 'fy.sm.bulk_failed': ['{n} 套没成：{why}', '{n} failed: {why}'],
+  'fy.sm.bulk_some': ['{done} 套已处理，{n} 套没成：{why}', '{done} done, {n} not: {why}'],
+  'fy.sm.bulk_done': ['{n} 套已处理', '{n} done'],
   'fy.sm.off_q': ['下架后不能再上架，确定吗？', 'Taken off, they cannot be put back up. Sure?'],
   'fy.sm.feed_q': ['发到广场动态？算店铺今天的一条广场动态，只能发一次。', 'Post it in the plaza feed? It counts as the store’s plaza post of the day, once a home.'],
   'fy.sm.unfed': ['房源存好了，但这次没发到动态，可以在列表里点“发到动态”再试', 'The home is saved but did not go to the feed; tap “Post in the feed” in the list to try again'],
@@ -140,7 +142,7 @@ extend({
   'fy.sm.lic_note': ['平台对照官方公开名单核对，旁边有“怎么核对”的链接；国家要求中介填号时，没填的发不了房源。', 'We check them against the official public list, with a “How to check” link beside them; where the country asks agents for numbers, a home cannot be listed without them.'],
   'fy.sm.lic_edit': ['改', 'Edit'], 'fy.sm.lic_save': ['保存', 'Save'], 'fy.sm.lic_saved': ['已保存', 'Saved'], 'fy.sm.lic_ph': ['例如 0012345', 'e.g. 0012345'],
   'fy.sm.lic_check': ['去官方查询页', 'Official lookup'],
-  'fy.sm.stats_h': ['这 {n} 天', 'The last {n} days'], 'fy.sm.stats_hint': ['全部免费，不置顶、不卖排名', 'All free: no paid placement'],
+  'fy.sm.stats_h': ['这 {n} 天', 'The last {n} days'], 'fy.sm.stats_hint': ['发布免费；推广自愿，推广的位置都标着“广告”', 'Listing is free. Promotion is your choice, and every promoted spot says “Ad”'],
   'fy.sm.st.views': ['看过', 'Views'], 'fy.sm.st.favs': ['收藏', 'Saves'], 'fy.sm.st.chats': ['聊一聊', 'Chats'], 'fy.sm.st.reveals': ['看电话', 'Numbers'],
   'fy.sm.st.homes': ['房源', 'Homes'], 'fy.sm.st.by_agent': ['按经纪人', 'By agent'], 'fy.sm.st.by_home': ['按房源', 'By home'],
   'fy.sm.st.d7': ['7 天', '7 days'], 'fy.sm.st.d30': ['30 天', '30 days'], 'fy.sm.st.none': ['还没有数据', 'No numbers yet'],

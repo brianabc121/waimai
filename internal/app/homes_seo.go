@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -514,7 +515,7 @@ func (p *page) house(code string) (*PageHead, error) {
 	}
 
 	var pics []string
-	for _, ph := range d.AllPhotos {
+	for _, ph := range slices.Concat(d.AllPhotos, d.Renders) {
 		if len(pics) == 6 {
 			break
 		}
@@ -773,8 +774,10 @@ func (p *page) houseBuilding(code string) (*PageHead, error) {
 // ---- the channel and a city's homes ----
 
 // houseSeen counts the homes search engines are given in each city of the
-// plaza: of each deal, and of each bedrooms (3: three and more) to rent and
-// for sale; and when one last changed.
+// plaza, those in its circle as its own page lists them (review bea0966
+// B51b-19: counted by the city each was listed in, the sitemap gave pages
+// that say they are not to be indexed): of each deal, and of each bedrooms
+// (3: three and more) to rent and for sale; and when one last changed.
 type houseSeen struct {
 	deal map[int64]map[string]int
 	beds map[int64]map[string]int // deal|slug
@@ -782,8 +785,11 @@ type houseSeen struct {
 }
 
 func (a *App) houseSeenByCity(ctx context.Context) (*houseSeen, error) {
-	rows, err := a.DB.Query(ctx, `SELECT h.plaza_id, h.deal, h.kind, h.beds, count(*), max(h.updated_at) FROM house_listings h
-		WHERE `+housesSEOSQL+` AND h.plaza_id IS NOT NULL GROUP BY 1, 2, 3, 4`)
+	rows, err := a.DB.Query(ctx, `WITH z AS (`+plazaCircleSQL+`), at AS (
+			SELECT z.id AS city, h.id FROM z JOIN house_listings h ON h.country_code = z.country_code AND `+circleHasSQL("h.shown_lat", "h.shown_lng")+` WHERE `+housesSEOSQL+`
+			UNION ALL
+			SELECT z.id, h.id FROM z JOIN house_listings h ON h.plaza_id = z.id WHERE z.lat IS NULL AND `+housesSEOSQL+`)
+		SELECT at.city, h.deal, h.kind, h.beds, count(*), max(h.updated_at) FROM at JOIN house_listings h ON h.id = at.id GROUP BY 1, 2, 3, 4`)
 	if err != nil {
 		return nil, err
 	}
@@ -830,8 +836,6 @@ func (a *App) houseCitiesListed(ctx context.Context, seen *houseSeen) ([]*seoCit
 	}
 	return out, nil
 }
-
-var houseDealsSEO = []string{"rent", "sale", "biz"}
 
 // homes is the channel's page for search engines (FY73): with no city, the
 // cities with homes and the newest; a city's, its homes of a deal (and of
@@ -881,7 +885,7 @@ func (p *page) homes(deal, cc, slug, beds string) (*PageHead, error) {
 		h.SiteName, h.OGTitle, h.OGDescription, h.OGURL = brand, h.Title, h.Description, h.Canonical
 		v := fsPlace{Crumbs: crumbs[:1], H1: h1, Intro: h.Description, CitiesLabel: p.t("sys.seo.by_city")}
 		for _, c := range listed {
-			for _, d := range houseDealsSEO {
+			for _, d := range houseDealKinds {
 				if n := seen.deal[c.ID][d]; n >= houseSEOCityMin {
 					v.Cities = append(v.Cities, fsLink{Text: p.t("sys.seo.fy.city_h1."+d, "city", c.nameIn(p.lang)) + " " + strconv.Itoa(n),
 						Href: p.local(cityPath("homes/"+d, c.Country, c.Slug, ""))})
@@ -950,7 +954,7 @@ func (p *page) homes(deal, cc, slug, beds string) (*PageHead, error) {
 			}
 		}
 	}
-	for _, d := range houseDealsSEO {
+	for _, d := range houseDealKinds {
 		if n := seen.deal[city.ID][d]; d != deal && n >= houseSEOCityMin {
 			v.Cats = append(v.Cats, fsLink{Text: p.t("sys.seo.fy.deal."+d) + " " + strconv.Itoa(n), Href: p.local(cityPath("homes/"+d, cc, city.Slug, ""))})
 		}
@@ -1136,7 +1140,7 @@ func (a *App) houseURLs(ctx context.Context, origin string) ([]smURL, error) {
 		for _, c := range listed {
 			alts := indexLangs([]string{c.Country}, nil)
 			last := seen.last[c.ID]
-			for _, d := range houseDealsSEO {
+			for _, d := range houseDealKinds {
 				if seen.deal[c.ID][d] >= houseSEOCityMin {
 					u := origin + cityPath("homes/"+d, c.Country, c.Slug, "")
 					urls = append(urls, smURL{Loc: u, Alts: alternates(u, alts), LastMod: &last})

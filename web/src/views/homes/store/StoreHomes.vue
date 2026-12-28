@@ -10,6 +10,7 @@ import { computed, defineAsyncComponent, onMounted, reactive, ref, watch } from 
 import { useRoute, useRouter } from 'vue-router'
 import { locale, t } from '../../../i18n'
 import { checkLabel, fedText, houseDay, housePrice, houseShape, phaseName } from '../../../homes'
+import { ApiError } from '../../../api'
 import type { ModAction } from '../../../posts'
 import { latest } from '../../../retry'
 import { session } from '../../../session'
@@ -26,7 +27,13 @@ import '../../../officeStrings'
 const bid = session.branchId!
 // Excel 批量导入 and the sheet out (§23.11): the import's page loads when opened
 const HomesImport = defineAsyncComponent(() => import('./StoreHomesImport.vue'))
-const importing = ref(false)
+const importing = ref(false), imported = ref(false)
+// shut while the homes go in, it says nothing more: what is out by now is read
+function shutImport(going: boolean) {
+  importing.value = false
+  if (going || imported.value) void load()
+  imported.value = false
+}
 const exportURL = computed(() => `/api/v1/merchant/branches/${bid}/homes/export?lang=${encodeURIComponent(locale.value)}`)
 const route = useRoute(), router = useRouter()
 type Tab = typeof STORE_HOUSE_TABS[number]
@@ -62,6 +69,8 @@ const storeOff = computed(() => actions.value.find(a => a.kind === 'house_off' &
 // a home or a message taken down, within the days one may appeal
 const decisions = computed(() => actions.value.filter(a => a.kind !== 'house_off' && !a.lifted).slice(0, 5))
 const actName = (a: ModAction) => t(a.target_kind === 'house' ? 'fy.sm.act.house' : 'fy.sm.act.deal')
+// (once each, and within its days)
+const canAppeal = (a: ModAction) => !a.appeal && !!a.appeal_until && new Date(a.appeal_until).getTime() > Date.now()
 const appeal = reactive({ id: 0, text: '' })
 async function sendAppeal(a: ModAction) {
   try { await storeHomeAppeal(bid, a.id, appeal.text.trim()); appeal.id = 0; say(t('ps.appeal_sent')); actions.value = (await storeHomeActions(bid)).actions }
@@ -83,7 +92,12 @@ async function saveLic() {
 }
 const talks = ref<StoreHouseTalk[]>([])
 const days = ref(30), stats = ref<StoreHouseStats | null>(null)
-async function loadStats() { try { stats.value = await storeHomeStats(bid, days.value) } catch { stats.value = null } }
+const statsTurn = latest()
+async function loadStats() {
+  const mine = statsTurn.next()
+  const r = await storeHomeStats(bid, days.value).catch(() => null)
+  if (mine()) stats.value = r
+}
 watch(days, () => void loadStats())
 
 onMounted(async () => {
@@ -106,7 +120,8 @@ const age = (h: StoreHouse) => { const n = Math.floor((Date.now() - new Date(h.f
 const live = (h: StoreHouse) => h.status !== 'removed' && (h.phase === 'open' || h.phase === 'talking')
 const soon = (h: StoreHouse) => h.phase === 'expired' || live(h) && new Date(h.expires_at).getTime() - Date.now() < 3 * 86400000
 function statusOf(h: StoreHouse): { text: string; tone: string } {
-  if (h.status === 'pending' || h.status === 'removed') return { text: t('fy.st.' + h.status), tone: h.status === 'pending' ? 'info' : 'bad' }
+  // folded: reported by several, and shown to nobody until the platform looks
+  if (h.status === 'pending' || h.status === 'removed' || h.status === 'folded') return { text: t('fy.st.' + h.status), tone: h.status === 'pending' ? 'info' : h.status === 'folded' ? 'warn' : 'bad' }
   const tone = h.phase === 'open' ? 'ok' : h.phase === 'talking' ? 'warn' : ''
   return { text: phaseName(h), tone }
 }
@@ -130,9 +145,19 @@ async function bulk(action: 'renew' | 'off') {
   if (!picked.value.length || (action === 'off' && !confirm(t('fy.sm.off_q')))) return
   busy.value = 'bulk'
   try {
-    const r = await bulkStoreHomes(bid, picked.value, action)
-    const failed = Object.entries(r.failed)
-    say(failed.length ? t('fy.sm.bulk_failed', { n: failed.length, why: [...new Set(failed.map(([, w]) => w))].join(', ') }) : t('fy.sm.bulk_done', { n: r.done.length }), failed.length > 0)
+    // the server takes 100 at a time
+    let done = 0
+    const failed: string[] = []
+    let cut: unknown = null
+    for (let i = 0, codes = [...picked.value]; i < codes.length && !cut; i += 100) {
+      try {
+        const r = await bulkStoreHomes(bid, codes.slice(i, i + 100), action)
+        done += r.done.length; failed.push(...Object.values(r.failed))
+      } catch (e) { if (!done && !failed.length) throw e; cut = e }
+    }
+    const why = [...new Set(failed.map(c => storeHomesError(new ApiError(422, c, c))))]
+    if (cut) why.push(storeHomesError(cut))
+    say(!why.length ? t('fy.sm.bulk_done', { n: done }) : t('fy.sm.bulk_some', { done, n: picked.value.length - done, why: why.join(' ') }), why.length > 0)
     await load()
   } catch (e) { say(storeHomesError(e), true) }
   busy.value = ''
@@ -155,9 +180,11 @@ async function openFit(h: StoreHouse) {
 }
 async function sendFit(w: HouseWant) {
   const h = fit.value?.home
-  if (!h) return
+  if (!h || busy.value === 'fit') return
+  busy.value = 'fit'
   try { await answerWant(w.code, h.code, fitBody.value.trim() || t('fy.w.default_body'), bid); w.answered = [...(w.answered ?? []), h.code]; say(t('fy.w.sent')) }
   catch (e) { say(moreError(e), true) }
+  busy.value = ''
 }
 </script>
 
@@ -178,7 +205,7 @@ async function sendFit(w: HouseWant) {
     <div v-if="note" class="banner" :class="bad ? 'bad' : 'ok'" data-testid="store-homes-note">{{ note }}</div>
     <div v-if="error" class="banner bad">{{ error }}</div>
     <div v-if="storeOff" class="banner warn" data-testid="store-homes-off">{{ t('fy.sm.stopped') }} · {{ offUntil(storeOff.forever ? '9999-01-01' : storeOff.until) }}
-      <template v-if="storeOff.appeal === '' && appeal.id !== storeOff.id"> <button class="btn small" data-testid="store-homes-appeal" @click="appeal.id = storeOff.id; appeal.text = ''">{{ t('ps.appeal') }}</button></template>
+      <template v-if="canAppeal(storeOff) && appeal.id !== storeOff.id"> <button class="btn small" data-testid="store-homes-appeal" @click="appeal.id = storeOff.id; appeal.text = ''">{{ t('ps.appeal') }}</button></template>
       <template v-else-if="storeOff.appeal"> <span class="ox-tag">{{ t('fd.ap.' + storeOff.appeal) }}</span></template>
       <div v-if="appeal.id === storeOff.id" class="apl">
         <textarea v-model="appeal.text" rows="2" maxlength="500" :placeholder="t('ps.appeal_ph')" data-testid="store-homes-appeal-text"></textarea>
@@ -228,7 +255,7 @@ async function sendFit(w: HouseWant) {
                 <td><span v-for="m in h.missing" :key="m" class="ox-tag gold" :data-miss="m" data-testid="store-home-miss">{{ t('fy.sm.miss.' + m) }}</span>
                   <span v-if="!h.missing.length" class="ox-tag">{{ t('fy.sm.miss.none') }}</span></td>
                 <td class="right"><span class="ox-ops">
-                  <router-link v-if="h.status !== 'removed' && h.phase !== 'off'" :to="`/merchant/homes/${h.code}/edit`" class="op red" data-testid="store-home-edit">{{ t('fy.sm.edit') }}</router-link>
+                  <router-link v-if="live(h) && h.status !== 'folded'" :to="`/merchant/homes/${h.code}/edit`" class="op red" data-testid="store-home-edit">{{ t('fy.sm.edit') }}</router-link>
                   <router-link v-if="h.status === 'published' && live(h)" :to="`/homes/${h.code}`" class="op" target="_blank">{{ t('fy.sm.view') }}</router-link>
                   <router-link v-if="h.status !== 'removed' && !storeOff" :to="`/merchant/homes/new?copy=${h.code}`" class="op" data-testid="store-home-copy" data-help="store-home-copy">{{ t('fy.sm.copy') }}</router-link>
                   <router-link v-if="h.status !== 'removed' && (live(h) || h.status === 'pending' || h.check)" :to="`/merchant/homes/${h.code}/check`" class="op"
@@ -256,7 +283,7 @@ async function sendFit(w: HouseWant) {
             <div v-for="w in fit.wants" :key="w.code" class="fw" data-testid="store-fit" :data-code="w.code">
               <span class="grow"><b>{{ wantBudget(w) }}</b> · {{ w.places.join('、') }}<small class="muted">{{ wantShape(w) }}<template v-if="w.note"> · “{{ w.note }}”</template></small></span>
               <small v-if="w.answered?.includes(fit.home.code)" class="muted">{{ t('fy.w.sent') }}</small>
-              <button v-else type="button" class="btn small primary" data-testid="store-fit-send" @click="sendFit(w)">{{ t('fy.fit.send') }}</button>
+              <button v-else type="button" class="btn small primary" :disabled="busy === 'fit'" data-testid="store-fit-send" @click="sendFit(w)">{{ t('fy.fit.send') }}</button>
             </div>
           </template>
         </div>
@@ -276,7 +303,7 @@ async function sendFit(w: HouseWant) {
             <b>{{ actName(a) }}</b><small class="muted">{{ t('fd.rule_' + a.rule) }}</small>
             <small v-if="a.excerpt" class="muted ex">“{{ a.excerpt }}”</small>
             <span v-if="a.appeal" class="ox-tag">{{ t('fd.ap.' + a.appeal) }}</span>
-            <button v-else-if="appeal.id !== a.id" type="button" class="btn small" data-testid="store-homes-act-appeal" @click="appeal.id = a.id; appeal.text = ''">{{ t('ps.appeal') }}</button>
+            <button v-else-if="canAppeal(a) && appeal.id !== a.id" type="button" class="btn small" data-testid="store-homes-act-appeal" @click="appeal.id = a.id; appeal.text = ''">{{ t('ps.appeal') }}</button>
             <div v-if="appeal.id === a.id" class="apl">
               <textarea v-model="appeal.text" rows="2" maxlength="500" :placeholder="t('ps.appeal_ph')"></textarea>
               <button type="button" class="btn primary small" :disabled="!appeal.text.trim()" @click="sendAppeal(a)">{{ t('fd.appeal_send') }}</button></div>
@@ -319,7 +346,7 @@ async function sendFit(w: HouseWant) {
       </aside>
     </div>
   </div>
-  <HomesImport v-if="importing" :bid="bid" @close="importing = false" @done="load(); loadLic()" />
+  <HomesImport v-if="importing" :bid="bid" @close="shutImport" @done="imported = true; load(); loadLic()" />
   </div>
 </template>
 

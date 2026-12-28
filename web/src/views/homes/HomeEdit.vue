@@ -26,7 +26,7 @@ import { job, oncemore, PERSON } from '../../video/send'
 import VideoCard from '../../video/VideoCard.vue'
 import {
   HOUSE_BIZ_DEALS, HOUSE_BIZ_KINDS, HOUSE_FEE_HOWS, HOUSE_FURNISH, HOUSE_INTRO_MAX, HOUSE_LANGS, HOUSE_MESSENGERS, HOUSE_RENT_KINDS, HOUSE_ROLES,
-  HOUSE_SALE_KINDS, HOUSE_STORE_ROLES, HOUSE_TITLE_MAX, HOUSE_VIDEO_NAMES,
+  HOUSE_SALE_KINDS, HOUSE_STORE_ROLES, HOUSE_TITLE_MAX, HOUSE_VIDEO_NAMES, SQFT,
   createHouse, editHouse, homesError, houseToFeed, houseForm, houseMoney, langLabel, monthly, myHouse,
   type HouseCard, type HouseDeal, type HouseForm, type HouseIn, type HouseVideo,
 } from '../../homes'
@@ -48,8 +48,13 @@ const store = !!props.bid
 const form = ref<HouseForm | StoreHouseForm | null>(null)
 const sf = computed(() => store ? form.value as StoreHouseForm | null : null)
 const oops = (e: unknown) => store ? storeHomesError(e) : homesError(e)
-const step = ref(1), error = ref(''), busy = ref(false), uploading = ref(0), picking = ref(false), notesOK = ref(false), avatarBusy = ref(false)
-const status = ref('')
+const step = ref(1), error = ref(''), busy = ref(false), picking = ref(false), notesOK = ref(false), avatarBusy = ref(false)
+// the pictures on their way, of each kind apart
+const sending = reactive({ photos: 0, plans: 0, renders: 0 })
+const uploading = computed(() => sending.photos + sending.plans + sending.renders)
+// changing or copying a home that was not read: no form, so its words are not
+// written over with none
+const unread = ref(false)
 // 同时发到动态 (FY29): left off unless ticked
 const toFeed = ref(false)
 let key = newKey()
@@ -74,22 +79,47 @@ const need = computed(() => form.value?.need ?? [])
 const gate = computed(() => ['age', 'rules', 'name'].some(n => need.value.includes(n)))
 const stopped = computed(() => need.value.includes('stopped'))
 const full = computed(() => !editing.value && !!form.value && (form.value.live >= form.value.live_max || form.value.today >= form.value.today_max))
-async function loadForm() {
+const fullWhy = computed(() => {
+  const c = form.value
+  if (!c) return ''
+  if (c.live >= c.live_max) return t(store ? 'fy.sm.e.too_many' : c.new ? 'fy.e.too_many_new' : 'fy.e.too_many', { n: c.live_max })
+  return t(store ? 'fy.sm.e.daily' : 'fy.e.daily', { n: c.today_max })
+})
+// the settings of the home's own country once it has a point: a home in
+// another country than the lister's is priced in its currency, by its caps
+// (F26a-2). keep: the word on the page stays (why it was not saved, F26a-6)
+const curNote = ref('')
+async function loadForm(keep = false): Promise<boolean> {
   try {
-    form.value = store ? await storeHomeForm(props.bid!) : await houseForm(); error.value = ''
+    const was = form.value
+    form.value = store ? await storeHomeForm(props.bid!) : await houseForm(f.at)
+    if (!keep) error.value = ''
+    if (was && was.currency !== form.value.currency && Number(f.price) > 0) curNote.value = t('fy.f.cur_changed', { cur: form.value.currency })
+    sizeIn()
     const s = sf.value
     if (s && !editing.value) {
-      if (!f.agent_id) f.agent_id = s.agents.some(a => a.id === s.me) ? s.me : s.agents[0]?.id ?? 0
+      if (!s.agents.some(a => a.id === f.agent_id)) f.agent_id = s.agents.some(a => a.id === s.me) ? s.me : s.agents[0]?.id ?? 0
       if (!f.brand_id) f.brand_id = s.brands[0]?.id ?? 0
       if (f.role === 'owner') f.role = s.homes_only ? 'agent' : 'own'
     }
-  } catch (e) { error.value = oops(e) }
+    return true
+  } catch (e) { error.value = oops(e); return false }
 }
+// a size is typed in the country's unit and kept in square metres; one read
+// and not typed again goes back as it was
+const feet = computed(() => form.value?.area_unit === 'sqft')
+let sqm = 0, sizeWas = ''
+function sizeIn() {
+  if (!sqm || String(f.size) !== sizeWas) return
+  f.size = sizeWas = String(feet.value ? Math.round(sqm * SQFT) : sqm)
+}
+const sizeOut = () => sqm && String(f.size) === sizeWas ? sqm : feet.value ? Math.round(Number(f.size) / SQFT * 10) / 10 : Number(f.size)
 const minor = (s: string | number) => Math.round(Number(s || 0) * 100)
 const major = (n?: number | null) => n ? String(n / 100) : ''
 const yn = (b?: boolean | null) => b == null ? '' : b ? 'yes' : 'no'
 const bool = (s: string) => s === '' ? null : s === 'yes'
 const copied = ref('')
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
 async function loadHome() {
   const code = props.code ?? (store ? props.copy : undefined)
   if (!code) return
@@ -98,10 +128,10 @@ async function loadHome() {
   Object.assign(f, {
     deal: h.deal, kind: h.kind, role: h.role, photos: h.photos, plans: h.plans, videos: h.videos,
     building: h.building, tower: h.tower, street: h.street, area: h.area, floor_band: h.floor_band, floor: h.floor == null ? '' : String(h.floor),
-    at: [h.lat, h.lng], beds: h.beds, baths: h.baths, size: String(h.size_sqm), furnish: h.furnish, items: h.items, amenities: h.amenities,
+    at: [h.lat, h.lng], beds: h.beds, baths: h.baths, size: sizeWas = String(sqm = h.size_sqm), furnish: h.furnish, items: h.items, amenities: h.amenities,
     cook: h.cook, pets: h.pets, mates: h.roommates ?? f.mates, price: major(h.price), advance: h.advance_months ?? 0, deposit: h.deposit_months ?? 0, fees,
     title_type: h.title_type, foreign_ok: h.foreign_ok, loan: h.loan, finish: h.finish, built_year: h.built_year ? String(h.built_year) : '', tax_note: h.tax_note,
-    min_months: h.min_months ? String(h.min_months) : '', move_in: h.move_in, view_times: h.view_times, langs: h.langs, title: h.title, intro: h.intro,
+    min_months: h.min_months ? String(h.min_months) : '', move_in: h.move_in && h.move_in.slice(0, 10) >= today() ? h.move_in.slice(0, 10) : '', view_times: h.view_times, langs: h.langs, title: h.title, intro: h.intro,
     show_phone: h.show_phone, phone: h.phone, messengers: { ...f.messengers, ...h.messengers },
   })
   if (store) {
@@ -112,17 +142,22 @@ async function loadHome() {
       agent_fee: { how: a.how, tenths: a.tenths ? String(a.tenths / 10) : '', amount: major(a.amount), note: a.note ?? '' },
     })
   }
+  // what it has is what was said of it: not a new flat's to rent (F26a-8)
+  furnishPicked = true
+  settled.value = String(f.price)
   // a copy is another home: the same pictures, its own videos and floor
   if (!props.code && props.copy) {
     Object.assign(f, { videos: [], floor: '' })
     copied.value = h.title
   }
 }
-onMounted(async () => {
+async function begin() {
+  error.value = ''; unread.value = false
+  try { await loadHome() } catch (e) { error.value = oops(e); unread.value = true; return }
   await loadForm()
-  if (!f.phone && !store) f.phone = customer.phone
-  try { await loadHome() } catch (e) { error.value = oops(e) }
-})
+  if (!f.phone && !store && !editing.value) f.phone = customer.phone
+}
+onMounted(begin)
 
 // ---- 1 ----
 const roles = computed<string[]>(() => store ? [...HOUSE_STORE_ROLES]
@@ -165,19 +200,20 @@ const upload = async (file: File): Promise<PostPhoto> => {
 async function addPhotos(e: Event, which: 'photos' | 'plans' | 'renders') {
   const el = e.target as HTMLInputElement
   const max = which === 'photos' ? form.value?.photos_max ?? 30 : which === 'plans' ? form.value?.plans_max ?? 5 : sf.value?.renders_max ?? 10
-  const files = [...(el.files ?? [])].slice(0, Math.max(0, max - f[which].length - uploading.value))
+  const all = [...(el.files ?? [])], files = all.slice(0, Math.max(0, max - f[which].length - sending[which]))
   el.value = ''
-  uploading.value += files.length
+  error.value = files.length < all.length ? t('fy.f.photo_over', { n: max }) : ''
+  sending[which] += files.length
   for (const file of files) {
     try { f[which].push(await upload(file)) } catch { error.value = t('fy.f.photo_err') }
-    uploading.value--
+    sending[which]--
   }
 }
 const drop = (which: 'photos' | 'plans' | 'renders', i: number) => f[which].splice(i, 1)
 const first = (i: number) => { const [p] = f.photos.splice(i, 1); f.photos.unshift(p) }
 // one video on its way at a time, as with the plaza's (docs/PLAZA_VIDEO_DESIGN.md §6)
 const { room, own, input: videoInput, ask: askVideo, picked, dropped, ok: videoOk, posted } = useOwnVideo({
-  base: store ? `/merchant/branches/${props.bid}` : PERSON, draft: store ? 'house-store-draft' : 'house-draft', editing: false, words: () => ({}), put: () => {}, say: e => { error.value = e },
+  base: store ? `/merchant/branches/${props.bid}` : PERSON, draft: (store ? 'house-store-draft' : 'house-draft') + (props.code ? '-' + props.code : ''), editing: false, only: true, words: () => ({}), put: () => {}, say: e => { error.value = e },
 })
 const vmax = computed(() => form.value?.videos_max ?? 3)
 const canVideo = computed(() => !!room.value?.on && room.value.why !== 'country' && f.videos.length + (own.value ? 1 : 0) < vmax.value)
@@ -195,29 +231,60 @@ const allVideos = computed<HouseVideo[]>(() => [...f.videos, ...(own.value && jo
 const ok2 = computed(() => f.photos.length + (presale.value ? f.renders.length : 0) >= (form.value?.photos_min ?? 3) && !uploading.value && videoOk.value)
 
 // ---- 3: where and the home ----
-function pickedPlace(p: Picked) {
+async function pickedPlace(p: Picked) {
+  const was = f.at, before = form.value
   f.at = [p.lat, p.lng]
-  if (!f.area) f.area = shortPlace(p.name || '').slice(0, 80)
   picking.value = false
+  // a place whose country takes no homes, or whose settings did not come, is not taken
+  if (!store && !(await loadForm(true))) { f.at = was; return }
+  if (!store && form.value?.mode !== 'open') {
+    error.value = t(form.value?.mode === 'view' ? 'fy.view_only' : 'fy.off')
+    f.at = was; form.value = before
+    return
+  }
+  error.value = ''
+  if (!f.area) f.area = shortPlace(p.name || '').slice(0, 80)
 }
 const toggle = (l: string[], x: string) => { const i = l.indexOf(x); if (i >= 0) l.splice(i, 1); else l.push(x) }
 const roomish = computed(() => f.kind === 'room' || f.kind === 'bed')
-const ok3 = computed(() => !!f.at && (!!f.building.trim() || !!f.street.trim()) && Number(f.size) > 0 && (f.deal !== 'rent' || !!f.furnish))
+// a number box cleared is '', not 0
+const whole = (v: unknown, lo: number, hi: number) => v !== '' && Number.isInteger(Number(v)) && Number(v) >= lo && Number(v) <= hi
+const none = (v: unknown) => String(v ?? '').trim() === ''
+const roomsOK = computed(() => (biz.value || whole(f.beds, 0, 20)) && whole(f.baths, 0, 20) && (none(f.floor) || whole(f.floor, -5, 200)) &&
+  (!roomish.value || whole(f.mates.people, 0, 20)))
+const ok3 = computed(() => roomsOK.value && !!f.at && (!!f.building.trim() || !!f.street.trim()) && Number(f.size) > 0 && (f.deal !== 'rent' || !!f.furnish))
 
 // ---- 4: the price, the costs, the words ----
 const cur = computed(() => form.value?.currency ?? '')
 const m$ = (n: number) => houseMoney(n, cur.value)
+// the price once it is typed: the caps go by it, not by its first figures (F26a-3)
+const settled = ref(''), capNote = ref('')
 const caps = computed(() => {
   const c = form.value
   if (!c) return { a: 24, d: 24 }
   // the country's caps are for homes (FY23); a shop's is the parties'
   if (f.deal === 'biz') return { a: 12, d: 12 }
-  return c.rent_line > 0 && minor(f.price) <= c.rent_line ? { a: Math.min(c.line_advance, c.advance_max), d: Math.min(c.line_deposit, c.deposit_max) } : { a: c.advance_max, d: c.deposit_max }
+  const p = minor(settled.value)
+  return c.rent_line > 0 && p > 0 && p <= c.rent_line ? { a: Math.min(c.line_advance, c.advance_max), d: Math.min(c.line_deposit, c.deposit_max) } : { a: c.advance_max, d: c.deposit_max }
 })
-watch(caps, c => { f.advance = Math.min(f.advance, c.a); f.deposit = Math.min(f.deposit, c.d) })
-const upfront = computed(() => f.deal === 'rent' && Number(f.price) > 0 ? minor(f.price) * (f.advance + f.deposit) : 0)
+function cap(): boolean {
+  const c = caps.value
+  if (sale.value || !form.value || f.advance <= c.a && f.deposit <= c.d) return false
+  f.advance = Math.min(f.advance, c.a); f.deposit = Math.min(f.deposit, c.d)
+  capNote.value = t('fy.f.capped', { a: c.a, d: c.d })
+  return true
+}
+watch(caps, () => { capNote.value = ''; cap() })
+function priced() { settled.value = String(f.price); curNote.value = '' }
+// 入住先付 as the server sums it (houseUpfront): the months, and what the
+// tenant pays the agent
+const upfront = computed(() => {
+  if (sale.value || !(Number(f.price) > 0)) return 0
+  const p = minor(f.price), a = agentFee()
+  return p * (f.advance + f.deposit) + (a.how === 'months' ? Math.floor(p * (a.tenths ?? 0) / 10) : a.how === 'amount' ? a.amount ?? 0 : 0)
+})
 const feeNames = computed<FeeName[]>(() => !sale.value ? ['assoc', 'utilities', 'internet', 'parking'] : ['assoc', 'parking'])
-const feeHow = (k: FeeName, how: string) => how ? t(`fy.fee.${k}.${how}`, { p: '…' }) : t('fy.f.unsaid')
+const feeHow = (k: FeeName, how: string) => how === 'in' && sale.value ? t('fy.fee.in_price') : how ? t(`fy.fee.${k}.${how}`, { p: '…' }) : t('fy.f.unsaid')
 const titleLen = computed(() => [...f.title.trim()].length)
 const phoneOK = computed(() => !f.show_phone || /^\+[1-9]\d{6,14}$/.test(f.phone.replace(/[\s()-]/g, '')))
 const notesNeeded = computed(() => !editing.value && need.value.includes('notes'))
@@ -229,9 +296,11 @@ const agentFeeOK = computed(() => {
 })
 const storeOK = computed(() => !store || agentFeeOK.value && (!biz.value || f.biz_deal !== 'transfer' || Number(f.transfer_fee) > 0) &&
   (!presale.value || /^\d{4}-\d{2}$/.test(f.handover) && (!sf.value?.presale_no_required || !!f.license_no.trim())))
-const ok4 = computed(() => Number(f.price) > 0 && titleLen.value >= 6 && titleLen.value <= HOUSE_TITLE_MAX && phoneOK.value &&
+const yearsOK = computed(() => sale.value ? none(f.built_year) || whole(f.built_year, 1800, new Date().getFullYear() + 1) : none(f.min_months) || whole(f.min_months, 1, 120))
+const ok4 = computed(() => yearsOK.value && Number(f.price) > 0 && titleLen.value >= 6 && titleLen.value <= HOUSE_TITLE_MAX && phoneOK.value &&
   (!sale.value || (!!f.title_type && !!f.foreign_ok)) && (!notesNeeded.value || notesOK.value) && storeOK.value)
-const n = (s: string) => s.trim() === '' ? null : Number(s)
+// (a number box gives a number, not its text)
+const n = (s: string | number) => none(s) ? null : Number(s)
 function agentFee(): HouseIn['fees']['agent_fee'] {
   const a = f.agent_fee
   if (!store) return { how: 'none' }
@@ -251,12 +320,12 @@ function body(): StoreHouseIn {
     transfer_fee: biz.value && f.biz_deal === 'transfer' ? minor(f.transfer_fee) : null,
     frontage: biz.value ? bool(f.frontage) : null, food_ok: biz.value ? bool(f.food_ok) : null,
     handover: presale.value ? f.handover : '', license_no: presale.value ? f.license_no.trim() : '', renders: presale.value ? f.renders : [], building: f.building.trim(), tower: f.tower.trim(), floor_band: f.floor_band, floor: n(f.floor),
-    street: f.street.trim(), area: f.area.trim(), lat: f.at?.[0] ?? 0, lng: f.at?.[1] ?? 0, beds: f.beds, baths: f.baths, size_sqm: Number(f.size),
+    street: f.street.trim(), area: f.area.trim(), lat: f.at?.[0] ?? 0, lng: f.at?.[1] ?? 0, beds: biz.value ? Number(f.beds) || 0 : f.beds, baths: f.baths, size_sqm: sizeOut(),
     furnish: f.furnish, items: f.items, amenities: f.amenities, cook: biz.value ? '' : f.cook, pets: biz.value ? '' : f.pets, roommates: roomish.value ? { ...f.mates } : null,
-    price: minor(f.price), advance_months: rent ? f.advance : null, deposit_months: rent ? f.deposit : null, fees,
+    price: minor(f.price), currency: cur.value || undefined, advance_months: rent ? f.advance : null, deposit_months: rent ? f.deposit : null, fees,
     title_type: rent ? '' : f.title_type, foreign_ok: rent ? '' : f.foreign_ok, loan: rent ? '' : f.loan, finish: rent ? '' : f.finish,
     built_year: rent ? null : n(f.built_year), tax_note: rent ? '' : f.tax_note.trim(), min_months: rent ? n(f.min_months) : null,
-    move_in: f.move_in, view_times: f.view_times.trim(), langs: f.langs, title: f.title.trim(), intro: f.intro.trim(), lang: locale.value,
+    move_in: rent ? f.move_in : '', view_times: f.view_times.trim(), langs: f.langs, title: f.title.trim(), intro: f.intro.trim(), lang: locale.value,
     photos: f.photos, plans: f.plans, videos: allVideos.value, phone: f.show_phone ? f.phone.replace(/[\s()-]/g, '') : '',
     messengers: Object.fromEntries(Object.entries(f.messengers).filter(([, v]) => v.trim())), show_phone: f.show_phone,
     notes_ok: notesOK.value || editing.value || store,
@@ -265,18 +334,21 @@ function body(): StoreHouseIn {
 // what the list will show
 const preview = computed<HouseCard>(() => ({
   code: props.code ?? 'XXXXXXXX', deal: f.deal, kind: f.kind, title: f.title.trim() || t('fy.f.title_t'), price: minor(f.price), currency: cur.value,
-  upfront: upfront.value || undefined, advance_months: f.deal === 'rent' ? f.advance : undefined, deposit_months: f.deal === 'rent' ? f.deposit : undefined,
-  per_sqm: f.deal !== 'rent' && Number(f.size) > 0 ? Math.round(minor(f.price) / Number(f.size)) : undefined,
+  upfront: upfront.value || undefined, advance_months: !sale.value ? f.advance : undefined, deposit_months: !sale.value ? f.deposit : undefined,
+  per_sqm: sale.value && sizeOut() > 0 ? Math.round(minor(f.price) / sizeOut()) : undefined, area_unit: form.value?.area_unit,
   biz_deal: biz.value ? f.biz_deal : undefined, transfer_fee: biz.value && f.biz_deal === 'transfer' ? minor(f.transfer_fee) : undefined,
-  beds: f.beds, baths: f.baths, size_sqm: Number(f.size) || 0, floor_band: f.floor_band, building: f.building.trim(), tower: f.tower.trim(), area: f.area.trim(),
+  beds: Number(f.beds) || 0, baths: Number(f.baths) || 0, size_sqm: sizeOut() || 0, floor_band: f.floor_band, building: f.building.trim(), tower: f.tower.trim(), area: f.area.trim(),
   cover: f.photos[0], photos: f.photos.length, plans: f.plans.length > 0, tags: [], phase: 'open', move_in: f.move_in || undefined,
   first_at: new Date().toISOString(), updated_at: new Date().toISOString(),
-  lister: store && brand.value ? { kind: 'brand', role: f.role, face: brand.value.face, agent: agent.value ? { name: agent.value.name } : undefined }
+  lister: store && brand.value ? { kind: 'store', role: f.role, face: brand.value.face, agent: agent.value ? { name: agent.value.name } : undefined }
     : { kind: 'customer', role: f.role, face: { kind: 'customer', name: t('fy.f.preview') } },
 }))
 
 async function publish() {
   if (!ok1.value || !ok2.value || !ok3.value || !ok4.value || busy.value) return
+  // the months are cut to the price as it stands now: seen before it goes out
+  settled.value = String(f.price)
+  if (cap()) { error.value = capNote.value; return }
   busy.value = true; error.value = ''
   try {
     const b = props.bid
@@ -284,7 +356,6 @@ async function publish() {
       : editing.value && props.code ? await editHouse(props.code, body()) : await createHouse(body(), key)
     if (!editing.value) key = newKey()
     posted()
-    status.value = out.status
     // the home is saved whatever the feed says; its page offers 发到动态 again
     let unfed = false
     if (toFeed.value && !editing.value) {
@@ -298,8 +369,8 @@ async function publish() {
     const c = e instanceof ApiError ? e.code : ''
     if (c === 'HOUSE_PHOTOS' || c === 'VIDEO_FAILED') step.value = 2
     else if (c === 'HOUSE_NO_PLACE') step.value = 3
-    else if (c === 'HOUSE_AGENT' || c === 'HOUSE_AGENT_NO' || c === 'HOUSE_STAFF_NO' || c === 'BRAND_UNKNOWN') { step.value = 1; void loadForm() }
-    else if (c === 'COMMUNITY_GATE' || c === 'HOUSE_NOTES') void loadForm()
+    else if (c === 'HOUSE_AGENT' || c === 'HOUSE_AGENT_NO' || c === 'HOUSE_STAFF_NO' || c === 'BRAND_UNKNOWN') { step.value = 1; void loadForm(true) }
+    else if (c === 'COMMUNITY_GATE' || c === 'HOUSE_NOTES' || c === 'HOUSE_CAPS' || c === 'HOUSE_CURRENCY') void loadForm(true)
   }
   busy.value = false
 }
@@ -331,13 +402,15 @@ async function pickAvatar(e: Event) {
 <template>
   <component :is="store ? StoreFrame : PlazaPage" v-bind="frame">
     <div v-if="!form && !error" class="muted">{{ t('loading') }}</div>
-    <div v-if="error && !form" class="banner bad">{{ error }}</div>
+    <div v-if="error && !form" class="banner bad" data-testid="home-form-failed">{{ error }}
+      <button type="button" class="btn small" data-testid="home-form-retry" @click="unread ? begin() : loadForm()">{{ t('retry') }}</button></div>
     <template v-if="form">
       <div v-if="form.mode !== 'open'" class="card empty" data-testid="home-form-closed">{{ form.mode === 'view' ? t('fy.view_only') : t('fy.off') }}</div>
       <div v-else-if="stopped" class="card empty" data-testid="home-form-stopped">{{ store ? t('fy.sm.stopped') : t('fy.f.stopped') }}<br />
         <small>{{ form.stopped_until ? t('fy.e.stopped', { day: new Date(form.stopped_until).toLocaleDateString() }) : t('fy.e.stopped_forever') }}</small></div>
-      <div v-else-if="full" class="card empty" data-testid="home-form-full">{{ form.live >= form.live_max ? t('fy.e.too_many_new', { n: form.live_max }) : t('fy.e.daily', { n: form.today_max }) }}</div>
-      <div v-else-if="gate && !editing" class="card"><MeetupGate :age-min="form.age_min" @done="loadForm" /></div>
+      <div v-else-if="full" class="card empty" data-testid="home-form-full">{{ fullWhy }}
+        <router-link v-if="!store && !form.new && form.live >= form.live_max" to="/signup?from=homes" class="btn small">{{ t('fy.f.agent_go') }} ›</router-link></div>
+      <div v-else-if="gate && !editing" class="card"><MeetupGate :age-min="form.age_min" @done="loadForm()" /></div>
       <div v-else-if="need.includes('avatar') && !editing" class="card hf-avatar" data-testid="home-form-avatar">
         <h3>{{ t('fy.f.need_h') }}</h3>
         <p>{{ t('fy.f.need_avatar') }}</p>
@@ -383,22 +456,22 @@ async function pickAvatar(e: Event) {
                 <b v-if="i === 0" class="first">{{ t('fy.f.cover') }}</b>
                 <button v-else type="button" class="up" :aria-label="t('fy.f.cover')" @click="first(i)">↖</button>
                 <button type="button" class="x" :aria-label="t('fy.delete')" @click="drop('photos', i)">✕</button></div>
-              <label v-if="f.photos.length + uploading < form.photos_max" class="ph add"><input type="file" accept="image/*" multiple hidden data-testid="home-f-photo" @change="addPhotos($event, 'photos')" />
-                <span>📷</span><small>{{ uploading ? t('fy.f.uploading') : t('fy.f.add_photo') }}</small></label>
+              <label v-if="f.photos.length + sending.photos < form.photos_max" class="ph add"><input type="file" accept="image/*" multiple hidden data-testid="home-f-photo" @change="addPhotos($event, 'photos')" />
+                <span>📷</span><small>{{ sending.photos ? t('fy.f.uploading') : t('fy.f.add_photo') }}</small></label>
             </div>
           </div>
           <div class="fld"><span>{{ t('fy.f.plans', { n: form.plans_max }) }}</span>
             <div class="photos">
               <div v-for="(p, i) in f.plans" :key="p.url" class="ph"><img :src="p.url" alt="" /><button type="button" class="x" :aria-label="t('fy.delete')" @click="drop('plans', i)">✕</button></div>
-              <label v-if="f.plans.length < form.plans_max" class="ph add"><input type="file" accept="image/*" multiple hidden data-testid="home-f-plan" @change="addPhotos($event, 'plans')" />
-                <span>📐</span><small>{{ t('fy.f.add_plan') }}</small></label>
+              <label v-if="f.plans.length + sending.plans < form.plans_max" class="ph add"><input type="file" accept="image/*" multiple hidden data-testid="home-f-plan" @change="addPhotos($event, 'plans')" />
+                <span>📐</span><small>{{ sending.plans ? t('fy.f.uploading') : t('fy.f.add_plan') }}</small></label>
             </div>
           </div>
           <div v-if="presale" class="fld"><span>{{ t('fy.sm.f.renders', { n: sf?.renders_max ?? 10 }) }}</span>
             <div class="photos" data-testid="home-f-renders">
               <div v-for="(p, i) in f.renders" :key="p.url" class="ph"><img :src="p.url" alt="" /><button type="button" class="x" :aria-label="t('fy.delete')" @click="drop('renders', i)">✕</button></div>
-              <label v-if="f.renders.length < (sf?.renders_max ?? 10)" class="ph add"><input type="file" accept="image/*" multiple hidden data-testid="home-f-render" @change="addPhotos($event, 'renders')" />
-                <span>🏗</span><small>{{ t('fy.sm.f.add_render') }}</small></label>
+              <label v-if="f.renders.length + sending.renders < (sf?.renders_max ?? 10)" class="ph add"><input type="file" accept="image/*" multiple hidden data-testid="home-f-render" @change="addPhotos($event, 'renders')" />
+                <span>🏗</span><small>{{ sending.renders ? t('fy.f.uploading') : t('fy.sm.f.add_render') }}</small></label>
             </div>
           </div>
           <div class="fld" data-testid="home-f-videos"><span>{{ t('fy.f.videos', { n: vmax }) }}</span>
@@ -436,7 +509,7 @@ async function pickAvatar(e: Event) {
             <div class="three">
               <label v-if="!biz" class="sub"><span>{{ t('fy.f.beds') }}</span><input v-model.number="f.beds" type="number" min="0" max="20" inputmode="numeric" data-testid="home-f-beds" /></label>
               <label class="sub"><span>{{ t('fy.f.baths') }}</span><input v-model.number="f.baths" type="number" min="0" max="20" inputmode="numeric" data-testid="home-f-baths" /></label>
-              <label class="sub"><span>{{ t('fy.f.size') }}</span><input v-model="f.size" type="number" min="1" step="0.1" inputmode="decimal" data-testid="home-f-size" /></label>
+              <label class="sub"><span>{{ t(feet ? 'fy.f.size_ft' : 'fy.f.size') }}</span><input v-model="f.size" type="number" min="1" step="0.1" inputmode="decimal" data-testid="home-f-size" /></label>
             </div>
             <div class="sub"><span>{{ t('fy.f.furnish') }}</span>
               <div class="chips"><button v-if="f.deal !== 'rent'" type="button" :class="{ on: !f.furnish }" @click="pickFurnish('')">{{ t('fy.f.unsaid') }}</button>
@@ -469,7 +542,8 @@ async function pickAvatar(e: Event) {
 
         <template v-else>
           <div class="fld"><span>{{ !sale ? t('fy.f.price_rent') : t('fy.f.price_sale') }} <small class="muted">{{ cur }}</small></span>
-            <input v-model="f.price" type="number" min="1" step="any" inputmode="decimal" data-testid="home-f-price" />
+            <input v-model="f.price" type="number" min="1" step="any" inputmode="decimal" data-testid="home-f-price" @change="priced" />
+            <small v-if="curNote" class="note" data-testid="home-f-cur">⚠ {{ curNote }}</small>
             <small class="muted">{{ t('fy.f.price_note') }}</small>
             <label v-if="biz && f.biz_deal === 'transfer'" class="sub"><span>{{ t('fy.sm.f.transfer_fee') }} <small class="muted">{{ cur }}</small></span>
               <input v-model="f.transfer_fee" type="number" min="1" step="any" inputmode="decimal" data-testid="home-f-transfer" /></label>
@@ -478,6 +552,7 @@ async function pickAvatar(e: Event) {
                 <label class="sub"><span>{{ t('fy.f.advance') }}</span><select v-model.number="f.advance" data-testid="home-f-advance"><option v-for="i in caps.a + 1" :key="i" :value="i - 1">{{ t('fy.months', { n: i - 1 }) }}</option></select></label>
                 <label class="sub"><span>{{ t('fy.f.deposit') }}</span><select v-model.number="f.deposit" data-testid="home-f-deposit"><option v-for="i in caps.d + 1" :key="i" :value="i - 1">{{ t('fy.months', { n: i - 1 }) }}</option></select></label>
               </div>
+              <small v-if="capNote" class="note" data-testid="home-f-capped">⚠ {{ capNote }}</small>
               <small v-if="f.deal === 'rent'" class="note" data-testid="home-f-caps">ⓘ <template v-if="form.rent_line > 0">{{ t('fy.f.caps_line', { line: m$(form.rent_line), a: Math.min(form.line_advance, form.advance_max), d: Math.min(form.line_deposit, form.deposit_max) }) }}；</template>{{ t('fy.f.caps', { a: form.advance_max, d: form.deposit_max }) }}</small>
               <b v-if="upfront" class="upf" data-testid="home-f-upfront">{{ t('fy.f.upfront', { p: m$(upfront) }) }}</b>
             </template>
@@ -537,7 +612,7 @@ async function pickAvatar(e: Event) {
             <template v-if="f.show_phone">
               <label class="sub"><span>{{ t('fy.f.phone') }}</span><input v-model="f.phone" type="tel" maxlength="20" :placeholder="t('fy.f.phone_ph')" data-testid="home-f-phone" /></label>
               <div class="sub"><span>{{ t('fy.f.messengers') }}</span>
-                <label v-for="k in HOUSE_MESSENGERS" :key="k" class="msg"><small>{{ t('fy.msg.' + k) }}</small><input v-model="f.messengers[k]" maxlength="60" :placeholder="t('fy.f.msg_ph')" /></label></div>
+                <label v-for="k in HOUSE_MESSENGERS" :key="k" class="msg"><small>{{ t('fy.msg.' + k) }}</small><input v-model="f.messengers[k]" maxlength="40" :placeholder="t('fy.f.msg_ph')" /></label></div>
             </template>
           </div>
           <div class="fld"><span>{{ t('fy.f.preview') }}</span><HomeCard :h="preview" still /></div>
