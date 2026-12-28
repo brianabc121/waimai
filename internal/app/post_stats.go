@@ -240,7 +240,18 @@ func (a *App) RecordPostEvents(ctx context.Context, customerID int64, in PostEve
 			if err != nil {
 				return err
 			}
-			if customerID > 0 && tag.RowsAffected() == 1 {
+			fresh := tag.RowsAffected() == 1
+			if customerID > 0 && !fresh && e.K == "open" {
+				// opened again that day: once is all that counts, but for a
+				// reader who had what "推荐" remembers of them cleared in
+				// between, to whom it is the first time (RecoClear)
+				again, err := tx.Exec(ctx, `UPDATE post_seen SET n = n + 1 WHERE post_id = $1 AND kind = 'open' AND who = $2 AND day = current_date AND forgot >= n`, e.ID, who)
+				if err != nil {
+					return err
+				}
+				fresh = again.RowsAffected() == 1
+			}
+			if customerID > 0 && fresh {
 				switch {
 				case e.K != "view":
 					if err := tasteWrite(ctx, tx, rr, customerID, e.ID, e.K, rr.Acts[e.K]); err != nil {

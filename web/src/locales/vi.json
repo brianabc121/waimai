@@ -24872,6 +24872,7 @@
  "rcs.add_title":"Thêm sở thích",
  "rcs.add_ok":"Thêm ({n})",
  "rcs.add_none":"Bạn đã thêm hết rồi",
+ "rcs.add_most":"Mỗi lần chọn tối đa {n} mục: thêm những mục này trước rồi chọn tiếp",
  "rcs.less":"Xem ít hơn:",
  "rcs.less_days":"{name} · còn {n} ngày",
  "rcs.back":"Khôi phục",

@@ -2,7 +2,9 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"sort"
 	"strconv"
 	"time"
 
@@ -45,17 +47,16 @@ const (
 func (a *App) FollowSweep(ctx context.Context) (int, error) { return a.followSweepAt(ctx, time.Now()) }
 
 func (a *App) followSweepAt(ctx context.Context, now time.Time) (int, error) {
-	told, err := a.tellNewFans(ctx, now)
-	if err != nil {
-		return told, err
-	}
-	pushed, err := a.pushStarred(ctx, now)
-	if err != nil {
-		return told + pushed, err
-	}
-	// and who gained followers that look made up, for the platform to see (GS81)
-	_, err = a.FollowScan(ctx)
-	return told + pushed, err
+	// three things apart: one that fails does not keep the others from
+	// their turn (review bea0966 B56-16)
+	return taskSteps(
+		func(ctx context.Context) (int, error) { return a.tellNewFans(ctx, now) },
+		func(ctx context.Context) (int, error) { return a.pushStarred(ctx, now) },
+		// and who gained followers that look made up, for the platform to see (GS81)
+		func(ctx context.Context) (int, error) {
+			_, err := a.FollowScan(ctx)
+			return 0, err
+		})(ctx)
 }
 
 // fansNotice is the notice of new followers: the two newest by name, and
@@ -94,7 +95,8 @@ func fansPush(m Message) PushMessage {
 var shownNameSQL = `(CASE WHEN c.ops_at IS NOT NULL AND c.ops_label = '` + OpsLabelEverywhere + `'
 	THEN coalesce(nullif(c.ops_label_text, ''), '` + OpsLabelTexts[0] + `') || ' · ' ELSE '' END || coalesce(nullif(c.nickname, ''), '食客'))`
 
-// tellNewFans writes the notices of new followers.
+// tellNewFans writes the notices of new followers. An account it fails for
+// waits for the next turn; the others are told in this one.
 func (a *App) tellNewFans(ctx context.Context, now time.Time) (int, error) {
 	rows, err := a.DB.Query(ctx, `SELECT DISTINCT target_id FROM customer_follows WHERE told_at IS NULL ORDER BY target_id LIMIT $1`, followSweepMax)
 	if err != nil {
@@ -105,10 +107,14 @@ func (a *App) tellNewFans(ctx context.Context, now time.Time) (int, error) {
 		return 0, err
 	}
 	told := 0
+	var failed []error
 	for _, id := range targets {
 		var push *PushMessage
+		// said: this account was told, once the transaction stands (it may
+		// be run again; review bea0966 B56-15)
+		var said bool
 		err := a.inTx(ctx, func(tx pgx.Tx) error {
-			push = nil
+			push, said = nil, false
 			// the account's own row first: one sweep at a time for it, and
 			// in step with a follow that makes two mutual (tellMutual)
 			var notify, wantPush, gone bool
@@ -161,7 +167,7 @@ func (a *App) tellNewFans(ctx context.Context, now time.Time) (int, error) {
 			if err := tell(ctx, tx, id, m); err != nil {
 				return err
 			}
-			told++
+			said = true
 			if !wantPush || (pushedAt != nil && now.Sub(*pushedAt) < 24*time.Hour) {
 				return nil
 			}
@@ -171,14 +177,21 @@ func (a *App) tellNewFans(ctx context.Context, now time.Time) (int, error) {
 			return err
 		})
 		if err != nil {
-			return told, err
+			if ctx.Err() != nil {
+				return told, err
+			}
+			failed = append(failed, fmt.Errorf("new followers of customer %d: %w", id, err))
+			continue
+		}
+		if said {
+			told++
 		}
 		if push != nil {
 			// a push that fails is not tried again: the notice is there
 			_ = a.pushCustomer(ctx, id, *push)
 		}
 	}
-	return told, nil
+	return told, errors.Join(failed...)
 }
 
 // tellMutual tells two who now follow each other, each once (GS64), in the
@@ -223,7 +236,10 @@ type starNews struct {
 	at            time.Time
 }
 
-// pushStarred pushes the new posts of the accounts marked "特别关注" (GS62).
+// pushStarred pushes the new posts of the accounts marked "特别关注" (GS62):
+// so many customers looked at a time, until all were, or until enough went
+// out for one turn. Those who had their day's, and those asleep, do not
+// stand in the way of the others (review bea0966 B56-12).
 func (a *App) pushStarred(ctx context.Context, now time.Time) (int, error) {
 	if a.pushSender("web") == nil {
 		return 0, nil
@@ -232,34 +248,92 @@ func (a *App) pushStarred(ctx context.Context, now time.Time) (int, error) {
 	if err != nil || rules.PushDay <= 0 {
 		return 0, err
 	}
+	// how many pushes of "特别关注" a customer (r) had since $2: a head office
+	// brand kept at several outlets is one, and was pushed once. They are
+	// counted by whom they were of, not by when: those of one turn are
+	// written down at one time (review bea0966 B56-1)
+	const had = `((SELECT count(*) FROM customer_follows f WHERE f.follower_id = r.id AND f.pushed_at > $2)
+		+ (SELECT count(DISTINCT coalesce(-b.chain_brand_id, b.id)) FROM customer_favorites f JOIN brands b ON b.id = f.brand_id
+			WHERE f.customer_id = r.id AND f.pushed_at > $2))`
+	pushed := 0
+	var failed []error
+	zones := map[int64]*time.Location{}
+	for after := int64(0); pushed < followSweepMax; {
+		// who may be pushed to at all, and how many they had
+		var ids []int64
+		today := map[int64]int{}
+		last := after
+		if err := rowsEach(ctx, a.DB, `SELECT r.id, `+had+` FROM customers r
+			WHERE r.id > $1 AND r.star_push AND r.closed_at IS NULL AND EXISTS (SELECT 1 FROM customer_devices d WHERE d.customer_id = r.id)
+				AND (r.id IN (SELECT f.follower_id FROM customer_follows f WHERE f.starred)
+					OR r.id IN (SELECT f.customer_id FROM customer_favorites f WHERE f.starred))
+			ORDER BY r.id LIMIT $3`, []any{after, now.Add(-24 * time.Hour), followSweepMax}, func(r pgx.Rows) error {
+			var n int
+			if err := r.Scan(&last, &n); err != nil {
+				return err
+			}
+			if n < rules.PushDay {
+				ids, today[last] = append(ids, last), n
+			}
+			return nil
+		}); err != nil {
+			return pushed, errors.Join(append(failed, err)...)
+		}
+		if last == after {
+			break
+		}
+		after = last
+		by, err := a.starNewsOf(ctx, ids, now)
+		if err != nil {
+			return pushed, errors.Join(append(failed, err)...)
+		}
+		for _, id := range ids {
+			if len(by[id]) == 0 {
+				continue
+			}
+			n, err := a.pushStarredTo(ctx, id, by[id], rules.PushDay-today[id], now, zones)
+			pushed += n
+			if err != nil {
+				if ctx.Err() != nil {
+					return pushed, err
+				}
+				failed = append(failed, fmt.Errorf("starred posts of customer %d: %w", id, err))
+			}
+		}
+	}
+	return pushed, errors.Join(failed...)
+}
+
+// starNewsOf reads the newest post of each account some customers marked
+// "特别关注" that is fresh, not pushed yet, of one that pushed nothing to
+// them for a day, and theirs to read: each customer's, the newest first.
+func (a *App) starNewsOf(ctx context.Context, ids []int64, now time.Time) (map[int64][]starNews, error) {
+	by := map[int64][]starNews{}
+	if len(ids) == 0 {
+		return by, nil
+	}
 	fresh, day := now.Add(-followPushFresh), now.Add(-24*time.Hour)
-	var news []starNews
 	// what a reader may open of each: as their page "关注" has it (followedOf)
-	err = rowsEach(ctx, a.DB, `SELECT f.follower_id, f.target_id, p.id, p.publish_at, coalesce(nullif(tc.nickname, ''), '食客')
+	if err := rowsEach(ctx, a.DB, `SELECT f.follower_id, f.target_id, p.id, p.publish_at, coalesce(nullif(tc.nickname, ''), '食客')
 		FROM customer_follows f
-			JOIN customers fc ON fc.id = f.follower_id AND fc.closed_at IS NULL AND fc.star_push
 			JOIN community_profiles tp ON tp.customer_id = f.target_id AND tp.off_at IS NULL AND tp.visibility <> 'self'
 			JOIN customers tc ON tc.id = f.target_id AND tc.closed_at IS NULL
 			JOIN LATERAL (SELECT p.id, p.publish_at FROM posts p WHERE p.customer_id = f.target_id AND `+followPersonPostSQL+`
 				AND p.publish_at > $1 AND p.publish_at <= $3 AND p.publish_at > coalesce(f.starred_at, f.created_at)
 				AND (f.pushed_at IS NULL OR p.publish_at > f.pushed_at)
 				ORDER BY p.publish_at DESC, p.id DESC LIMIT 1) p ON true
-		WHERE f.starred AND (f.pushed_at IS NULL OR f.pushed_at <= $2)
-			AND EXISTS (SELECT 1 FROM customer_devices d WHERE d.customer_id = f.follower_id)
+		WHERE f.follower_id = ANY($4) AND f.starred AND (f.pushed_at IS NULL OR f.pushed_at <= $2)
 			AND NOT EXISTS (SELECT 1 FROM customer_blocks k WHERE (k.customer_id = f.follower_id AND k.blocked_id = f.target_id)
-				OR (k.customer_id = f.target_id AND k.blocked_id = f.follower_id))
-		ORDER BY p.publish_at DESC, p.id DESC LIMIT $4`, []any{fresh, day, now, followSweepMax}, func(r pgx.Rows) error {
+				OR (k.customer_id = f.target_id AND k.blocked_id = f.follower_id))`, []any{fresh, day, now, ids}, func(r pgx.Rows) error {
 		var n starNews
-		news = append(news, n)
-		x := &news[len(news)-1]
-		return r.Scan(&x.reader, &x.person, &x.post, &x.at, &x.name)
-	})
-	if err != nil {
-		return 0, err
+		err := r.Scan(&n.reader, &n.person, &n.post, &n.at, &n.name)
+		by[n.reader] = append(by[n.reader], n)
+		return err
+	}); err != nil {
+		return nil, err
 	}
-	err = rowsEach(ctx, a.DB, `SELECT f.customer_id, f.brand_id, p.id, p.publish_at, p.name
+	if err := rowsEach(ctx, a.DB, `SELECT f.customer_id, f.brand_id, p.id, p.publish_at, p.name
 		FROM customer_favorites f
-			JOIN customers fc ON fc.id = f.customer_id AND fc.closed_at IS NULL AND fc.star_push
 			JOIN brands fb ON fb.id = f.brand_id
 			JOIN LATERAL (SELECT p.id, p.publish_at, CASE WHEN ob.is_main AND ob.chain_brand_id IS NULL THEN b.name ELSE ob.name END AS name
 				FROM posts p JOIN brands ob ON ob.id = p.brand_id JOIN branches b ON b.id = ob.branch_id
@@ -271,81 +345,61 @@ func (a *App) pushStarred(ctx context.Context, now time.Time) (int, error) {
 					AND NOT EXISTS (SELECT 1 FROM moderation_actions ma WHERE ma.kind = 'plaza_pause' AND ma.branch_id = ob.branch_id
 						AND ma.until > now() AND ma.lifted_at IS NULL AND ma.appeal <> 'overturned')
 				ORDER BY p.publish_at DESC, p.id DESC LIMIT 1) p ON true
-		WHERE f.starred AND (f.pushed_at IS NULL OR f.pushed_at <= $2)
-			AND EXISTS (SELECT 1 FROM customer_devices d WHERE d.customer_id = f.customer_id)
-		ORDER BY p.publish_at DESC, p.id DESC LIMIT $4`, []any{fresh, day, now, followSweepMax}, func(r pgx.Rows) error {
+		WHERE f.customer_id = ANY($4) AND f.starred AND (f.pushed_at IS NULL OR f.pushed_at <= $2)`, []any{fresh, day, now, ids}, func(r pgx.Rows) error {
 		var n starNews
-		news = append(news, n)
-		x := &news[len(news)-1]
-		return r.Scan(&x.reader, &x.brand, &x.post, &x.at, &x.name)
-	})
-	if err != nil {
+		err := r.Scan(&n.reader, &n.brand, &n.post, &n.at, &n.name)
+		by[n.reader] = append(by[n.reader], n)
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	for _, list := range by {
+		sort.SliceStable(list, func(i, j int) bool {
+			return list[i].at.After(list[j].at) || list[i].at.Equal(list[j].at) && list[i].post > list[j].post
+		})
+	}
+	return by, nil
+}
+
+// pushStarredTo pushes a customer what is new, so many (left) at most, unless
+// it is night where they are.
+func (a *App) pushStarredTo(ctx context.Context, reader int64, list []starNews, left int, now time.Time, zones map[int64]*time.Location) (int, error) {
+	loc, err := a.customerZone(ctx, reader, zones)
+	if err != nil || quietLeft(now, loc, followQuietFrom, followQuietTo) > 0 {
 		return 0, err
 	}
-	// each reader's, the newest first
-	by := map[int64][]starNews{}
-	var readers []int64
-	for _, n := range news {
-		if _, ok := by[n.reader]; !ok {
-			readers = append(readers, n.reader)
-		}
-		by[n.reader] = append(by[n.reader], n)
-	}
+	day := now.Add(-24 * time.Hour)
 	pushed := 0
-	zones := map[int64]*time.Location{}
-	for _, reader := range readers {
-		loc, err := a.customerZone(ctx, reader, zones)
+	posts := map[int64]bool{}
+	for _, n := range list {
+		if pushed >= left {
+			break
+		}
+		if posts[n.post] {
+			continue
+		}
+		// the follow takes the push: nothing else does for a day
+		var tag pgconn.CommandTag
+		if n.person != 0 {
+			tag, err = a.DB.Exec(ctx, `UPDATE customer_follows SET pushed_at = $3 WHERE follower_id=$1 AND target_id=$2 AND starred
+				AND (pushed_at IS NULL OR pushed_at <= $4)`, reader, n.person, now, day)
+		} else {
+			// a head office brand kept at more than one outlet is one account
+			tag, err = a.DB.Exec(ctx, `UPDATE customer_favorites f SET pushed_at = $3 WHERE f.customer_id=$1 AND f.starred
+				AND (f.pushed_at IS NULL OR f.pushed_at <= $4)
+				AND f.brand_id IN (SELECT ob.id FROM brands ob, brands me WHERE me.id = $2
+					AND (ob.id = me.id OR (me.chain_brand_id IS NOT NULL AND ob.chain_brand_id = me.chain_brand_id)))`, reader, n.brand, now, day)
+		}
 		if err != nil {
 			return pushed, err
 		}
-		if quietLeft(now, loc, followQuietFrom, followQuietTo) > 0 {
+		if tag.RowsAffected() == 0 {
 			continue
 		}
-		list := by[reader]
-		for i := range list {
-			for j := i + 1; j < len(list); j++ {
-				if list[j].at.After(list[i].at) {
-					list[i], list[j] = list[j], list[i]
-				}
-			}
-		}
-		var today int
-		if err := a.DB.QueryRow(ctx, `SELECT (SELECT count(*) FROM customer_follows WHERE follower_id=$1 AND pushed_at > $2)
-			+ (SELECT count(DISTINCT pushed_at) FROM customer_favorites WHERE customer_id=$1 AND pushed_at > $2)`, reader, day).Scan(&today); err != nil {
-			return pushed, err
-		}
-		posts := map[int64]bool{}
-		for _, n := range list {
-			if today >= rules.PushDay {
-				break
-			}
-			if posts[n.post] {
-				continue
-			}
-			// the follow takes the push: nothing else does for a day
-			var tag pgconn.CommandTag
-			if n.person != 0 {
-				tag, err = a.DB.Exec(ctx, `UPDATE customer_follows SET pushed_at = $3 WHERE follower_id=$1 AND target_id=$2 AND starred
-					AND (pushed_at IS NULL OR pushed_at <= $4)`, reader, n.person, now, day)
-			} else {
-				// a head office brand kept at more than one outlet is one account
-				tag, err = a.DB.Exec(ctx, `UPDATE customer_favorites f SET pushed_at = $3 WHERE f.customer_id=$1 AND f.starred
-					AND (f.pushed_at IS NULL OR f.pushed_at <= $4)
-					AND f.brand_id IN (SELECT ob.id FROM brands ob, brands me WHERE me.id = $2
-						AND (ob.id = me.id OR (me.chain_brand_id IS NOT NULL AND ob.chain_brand_id = me.chain_brand_id)))`, reader, n.brand, now, day)
-			}
-			if err != nil {
-				return pushed, err
-			}
-			if tag.RowsAffected() == 0 {
-				continue
-			}
-			posts[n.post] = true
-			today++
-			pushed++
-			_ = a.pushCustomer(ctx, reader, PushMessage{TitleKey: "sys.push.follow.star", Args: []string{"name", n.name},
-				Tag: "follow-post-" + strconv.FormatInt(n.post, 10), URL: "/p/" + strconv.FormatInt(n.post, 10)})
-		}
+		posts[n.post] = true
+		pushed++
+		_ = a.pushCustomer(ctx, reader, PushMessage{TitleKey: "sys.push.follow.star", Args: []string{"name", n.name},
+			Tag: "follow-post-" + strconv.FormatInt(n.post, 10), URL: "/p/" + strconv.FormatInt(n.post, 10)})
 	}
 	return pushed, nil
 }

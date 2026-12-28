@@ -175,7 +175,7 @@ func (a *App) StoreMeetupGroupAsks(ctx context.Context, branchID, id int64) ([]O
 	}
 	rows, err := a.DB.Query(ctx, `SELECT r.id, r.customer_id, r.note, r.created_at,
 			c.created_at > now() - make_interval(days => $3) AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.customer_id = c.id
-				AND o.fulfillment_status IN ('delivered', 'picked_up'))
+				AND `+levelDoneSQL+`)
 		FROM group_join_requests r JOIN customers c ON c.id = r.customer_id
 		WHERE r.group_id=$1 AND r.status='pending' AND r.created_at > now() - make_interval(hours => $2)
 		ORDER BY r.id LIMIT 200`, g.ID, rules.RequestHours, rules.NewbieDays)
@@ -217,22 +217,28 @@ func (a *App) StoreDecideMeetupGroupAsk(ctx context.Context, branchID, userID, i
 	if err != nil {
 		return err
 	}
-	return a.inTx(ctx, func(tx pgx.Tx) error {
+	over := false
+	err = a.inTx(ctx, func(tx pgx.Tx) error {
+		over = false
 		_, g, err := storeMeetupGroup(ctx, tx, branchID, id, true)
 		if err != nil {
 			return err
 		}
 		var who int64
 		var at time.Time
-		err = tx.QueryRow(ctx, `SELECT customer_id, created_at FROM group_join_requests WHERE id=$1 AND group_id=$2 AND status='pending' FOR UPDATE`,
-			requestID, g.ID).Scan(&who, &at)
+		var closed bool
+		err = tx.QueryRow(ctx, `SELECT r.customer_id, r.created_at, c.closed_at IS NOT NULL
+			FROM group_join_requests r JOIN customers c ON c.id = r.customer_id
+			WHERE r.id=$1 AND r.group_id=$2 AND r.status='pending' FOR UPDATE OF r`, requestID, g.ID).Scan(&who, &at, &closed)
 		if isNoRows(err) {
 			return ErrNotFound
 		}
 		if err != nil {
 			return err
 		}
-		if time.Since(at) > time.Duration(rules.RequestHours)*time.Hour {
+		// gone before it was answered, and said so (review bea0966 B46…B48-9)
+		if closed || time.Since(at) > time.Duration(rules.RequestHours)*time.Hour {
+			over = true
 			_, err := tx.Exec(ctx, `UPDATE group_join_requests SET status='expired', decided_at=now() WHERE id=$1`, requestID)
 			return err
 		}
@@ -257,4 +263,8 @@ func (a *App) StoreDecideMeetupGroupAsk(ctx context.Context, branchID, userID, i
 		}
 		return groupNotify(ctx, tx, g)
 	})
+	if err == nil && over && approve {
+		return errRequestOver
+	}
+	return err
 }

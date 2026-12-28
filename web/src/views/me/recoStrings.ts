@@ -21,6 +21,7 @@ extend({
   'rcs.add_title': ['添加感兴趣的', 'Add interests'],
   'rcs.add_ok': ['加上（{n}）', 'Add ({n})'],
   'rcs.add_none': ['全部都加过了', 'You have added them all'],
+  'rcs.add_most': ['一次最多选 {n} 个，先加上这些，再接着选', 'Up to {n} at a time: add these, then pick more'],
   'rcs.less': ['少看：', 'Less of:'],
   'rcs.less_days': ['{name} · 还有 {n} 天', '{name} · {n} more days'],
   'rcs.back': ['恢复', 'Restore'],

@@ -68,7 +68,9 @@ func joins(t *testing.T, id int64, want string, who ...int64) {
 }
 
 // B47a-12: a store goes with the two who came ("就这些人，去！"): the fewest
-// a meetup asks for is three, and the table refused two. B47a-27: the
+// a meetup asks for is three, and the table refused two. With two it then asks
+// for no number at all: kept as three, the page said both that it is on and
+// that one more is needed (review bea0966 B46…B48-5). B47a-27: the
 // number its host asked for is kept for the weeks after, and none is made
 // up where none was asked.
 func TestReviewR12B5GoAnyway(t *testing.T) {
@@ -81,7 +83,7 @@ func TestReviewR12B5GoAnyway(t *testing.T) {
 	noErr(t, err)
 	joins(t, m.ID, "going", old(t), old(t))
 	noErr(t, testApp.StoreGoAnyway(ctx, c.s.branchID, 0, m.ID))
-	if p := meetupPage(t, old(t), m.Code); !p.On || p.MinPeople == nil || *p.MinPeople != 3 {
+	if p := meetupPage(t, old(t), m.Code); !p.On || p.MinPeople != nil {
 		t.Fatalf("on with the two who came: %+v", p.MeetupCard)
 	}
 

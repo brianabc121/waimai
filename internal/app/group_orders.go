@@ -1381,6 +1381,7 @@ func (a *App) gorderCardsWhere(ctx context.Context, q Querier, where string, arg
 	}
 	var out []gorderCardOf
 	var brands []CardRef
+	var named []string
 	for rows.Next() {
 		c := &groupCart{}
 		v := &GOrderCard{}
@@ -1389,25 +1390,31 @@ func (a *App) gorderCardsWhere(ctx context.Context, q Querier, where string, arg
 			rows.Close()
 			return nil, err
 		}
-		k := &gorderKept{S: c.storeName, N: c.note}
-		if c.origin == "group" {
-			k = &gorderKept{}
-			if c.msgID != 0 {
-				k = readGOrder(words(c.msgID))
-			}
-			if k.S == "" {
-				// its message is gone with the group's old words
-				k.S = brand
-			}
-		}
-		v.ID, v.Store, v.Note, v.ServiceType, v.State, v.ClosesAt = c.id, k.S, k.N, c.service, c.state(), c.closesAt
+		v.ID, v.Store, v.Note, v.ServiceType, v.State, v.ClosesAt = c.id, c.storeName, c.note, c.service, c.state(), c.closesAt
 		v.Starter = r.CustomerID != 0 && c.starter == r.CustomerID
 		v.Treat = c.treat
-		out, brands = append(out, gorderCardOf{c, v}), append(brands, CardRef{K: "store", ID: c.brandID})
+		out, brands, named = append(out, gorderCardOf{c, v}), append(brands, CardRef{K: "store", ID: c.brandID}), append(named, brand)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return nil, err
+	}
+	// the store and the note a group's order was started with are in its
+	// message, which words may read by a query of its own: after the rows,
+	// not while they hold a connection
+	for i, x := range out {
+		if x.c.origin != "group" {
+			continue
+		}
+		k := &gorderKept{}
+		if x.c.msgID != 0 {
+			k = readGOrder(words(x.c.msgID))
+		}
+		if k.S == "" {
+			// its message is gone with the group's old words
+			k.S = named[i]
+		}
+		x.v.Store, x.v.Note = k.S, k.N
 	}
 	if len(out) == 0 {
 		return out, nil

@@ -24872,6 +24872,7 @@
  "rcs.add_title":"興味を追加",
  "rcs.add_ok":"追加（{n}）",
  "rcs.add_none":"すべて追加済みです",
+ "rcs.add_most":"一度に選べるのは {n} 件までです。先に追加してから、続けて選んでください",
  "rcs.less":"減らす：",
  "rcs.less_days":"{name} · あと {n} 日",
  "rcs.back":"元に戻す",

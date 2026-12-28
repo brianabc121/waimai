@@ -24872,6 +24872,7 @@
  "rcs.add_title":"Añadir intereses",
  "rcs.add_ok":"Añadir ({n})",
  "rcs.add_none":"Ya los añadiste todos",
+ "rcs.add_most":"Puedes elegir {n} como máximo a la vez: añade estos y luego elige más",
  "rcs.less":"Menos de:",
  "rcs.less_days":"{name} · {n} días más",
  "rcs.back":"Restaurar",

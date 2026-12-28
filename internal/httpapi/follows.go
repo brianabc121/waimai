@@ -56,7 +56,7 @@ func (s *Server) storeFans(c *gin.Context) {
 
 func (s *Server) storeFansSeen(c *gin.Context) {
 	if bid, ok := branchScope(c, pPost); ok {
-		reply(c, gin.H{"ok": true}, s.App.StoreFansSeen(c, bid))
+		reply(c, gin.H{"ok": true}, s.App.StoreFansSeen(c, bid, queryInt(c, "brand"), myBrands(c, bid)))
 	}
 }
 
@@ -159,7 +159,8 @@ func (s *Server) starStore(c *gin.Context) {
 }
 
 func followListQuery(c *gin.Context) app.FollowListQuery {
-	return app.FollowListQuery{Tab: c.DefaultQuery("tab", "people"), Q: c.Query("q"), Sort: c.Query("sort"), After: c.Query("after")}
+	return app.FollowListQuery{Tab: c.DefaultQuery("tab", "people"), Q: c.Query("q"), Sort: c.Query("sort"), After: c.Query("after"),
+		Gone: int(min(queryInt(c, "gone"), 10000))}
 }
 
 func (s *Server) myFollows(c *gin.Context) {

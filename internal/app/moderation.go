@@ -2965,11 +2965,10 @@ var communityCleanup = []string{
 	`DELETE FROM content_reports WHERE created_at < now() - interval '400 days'`,
 	// the raw marks behind the posts' numbers (post_stats.go); who opened
 	// and shared a post is kept for its heat and the heat's "试算" (post_heat.go)
-	// who saw a post is kept 30 days: what a reader saw is not recommended
-	// again, and a post's quality is counted by the people who saw it
-	// (docs/PLAZA_RECO_DESIGN.md §16.1)
+	// who saw it is kept as long: a post's quality is counted by the people
+	// who saw it, and "试算" and a post's curve look 30 days back at a window
+	// of up to 30 (review bea0966 B24-3; docs/PLAZA_RECO_DESIGN.md §16.1)
 	`DELETE FROM post_seen WHERE kind = 'enter' AND day < current_date - 7`,
-	`DELETE FROM post_seen WHERE kind = 'view' AND day < current_date - 30`,
 	// a keyword's count of posts, after posts went (reco_tags.go)
 	`UPDATE reco_keywords k SET posts = n.n FROM (SELECT k2.id, (SELECT count(*) FROM post_keywords pk WHERE pk.kw_id = k2.id) n FROM reco_keywords k2) n
 		WHERE n.id = k.id AND k.posts <> n.n`,

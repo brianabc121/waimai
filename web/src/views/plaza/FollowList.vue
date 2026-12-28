@@ -12,6 +12,7 @@ import { ApiError } from '../../api'
 import { loadCustomer, loginRoute } from '../../customer'
 import { count, followError, myFollows, personFollows, removeFan, starPerson, starStore, type FollowRow, type FollowState, type FollowTab } from '../../follows'
 import { pick, t } from '../../i18n'
+import { addPage } from '../../im/pageMerge'
 import { blockPerson, personPath, plazaError } from '../../plaza'
 import { avatarOf, type PostFace } from '../../posts'
 import { storePath } from '../../site'
@@ -39,16 +40,24 @@ function say(text: string) {
   clearTimeout(toastTimer); toastTimer = window.setTimeout(() => { toast.value = '' }, 2600)
 }
 
+// how many of the lines shown left the list since its last page was read
+// (removed, let go): the next page starts that much sooner, and nobody is
+// passed over (review bea0966 F30a-11)
+let gone = 0
+const keyOf = (r: FollowRow) => r.face.kind + (r.brand_id ?? idOf(r.face))
 let seq = 0
 async function load(reset: boolean) {
   const n = ++seq
+  if (reset) gone = 0
+  const less = gone
   list.busy = true; list.error = ''
   try {
     if (!props.handle && !(await loadCustomer())) { if (n === seq) { list.needLogin = true; list.busy = false; list.done = true } return }
-    const a = { tab: tab.value, q: ask.q, sort: tab.value === 'fans' ? '' : ask.sort, after: reset ? '' : list.next }
+    const a = { tab: tab.value, q: ask.q, sort: tab.value === 'fans' ? '' : ask.sort, after: reset ? '' : list.next, gone: less }
     const l = props.handle ? await personFollows(props.handle, a) : await myFollows(a)
     if (n !== seq) return
-    list.rows = reset ? l.rows : [...list.rows, ...l.rows]
+    list.rows = reset ? l.rows : addPage(list.rows, l.rows, keyOf)
+    gone -= less
     list.next = l.rows.length ? l.next ?? '' : ''
     Object.assign(list, { people: l.people, stores: l.stores, fans: l.fans, mine: !!l.mine, open: !!l.public, needLogin: false, done: true })
   } catch (e) {
@@ -61,6 +70,12 @@ async function load(reset: boolean) {
 }
 onMounted(() => load(true))
 watch(() => [tab.value, ask.q, ask.sort, props.handle].join('|'), () => load(true))
+// another list, or another person's: nobody of the one before stands under
+// its buttons while it is read (review bea0966 F30a-12)
+watch(() => [tab.value, props.handle], (_, [, whose]) => {
+  list.rows = []; list.next = ''; removing.value = null
+  if (whose !== props.handle) list.done = false
+}, { flush: 'sync' })
 // the tab is in the address, so a link can name it and the way back finds it
 watch(tab, v => { void router.replace({ path: route.path, query: v === 'people' ? {} : { tab: v } }) })
 function search() { ask.q = typed.value.trim() }
@@ -87,6 +102,7 @@ function changed(r: FollowRow, st: FollowState) {
   if (list.mine && was !== st.followed) {
     const k = r.face.kind === 'brand' ? 'stores' : 'people'
     list[k] = Math.max(0, list[k] + (st.followed ? 1 : -1))
+    if (tab.value === k) gone += st.followed ? -1 : 1
   }
 }
 const starring = ref('')
@@ -111,6 +127,7 @@ async function remove(block: boolean) {
   try {
     if (block) await blockPerson(h, true); else await removeFan(h)
     list.rows = list.rows.filter(x => x !== r)
+    gone++
     list.fans = Math.max(0, list.fans - 1)
     // blocking lets go of them on both sides (GS5)
     if (block && r.followed) list.people = Math.max(0, list.people - 1)
@@ -142,7 +159,7 @@ const login = () => router.push(loginRoute(route.fullPath))
         <!-- whom to follow, over one's own list of people (GS57) -->
         <FollowSuggest v-if="list.mine && tab === 'people' && !ask.q && list.done" class="lsg" />
         <div v-if="list.error" class="banner bad" data-testid="follow-list-error">{{ list.error }}</div>
-        <div v-else-if="list.done && !list.rows.length" class="card empty" data-testid="follow-list-empty">{{ none }}</div>
+        <div v-else-if="list.done && !list.busy && !list.rows.length" class="card empty" data-testid="follow-list-empty">{{ none }}</div>
         <div v-else-if="list.rows.length" class="card rows">
           <div v-for="r in list.rows" :key="r.face.kind + idOf(r.face)" class="row" :class="{ dim: r.hidden }" data-testid="follow-row" :data-id="idOf(r.face)">
             <component :is="to(r.face) && !r.hidden ? 'router-link' : 'span'" :to="to(r.face)" class="who">

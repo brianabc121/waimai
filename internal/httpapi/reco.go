@@ -142,6 +142,7 @@ func (s *Server) saveRecoRules(c *gin.Context) {
 	if !bind(c, &in) {
 		return
 	}
+	in.Was = c.Query("was")
 	r, err := s.App.SaveRecoRules(c, adminActor(c), in)
 	reply(c, r, err)
 }

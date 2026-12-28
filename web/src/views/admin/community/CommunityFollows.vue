@@ -14,6 +14,7 @@ import { latest } from '../../../retry'
 import TrendLines from '../../feed/TrendLines.vue'
 import { loadCommunity } from '../monitor'
 import { ago, fmtDateTime } from '../util'
+import { fullDays, lastPart, typedSince } from './heatForm'
 import {
   FOLLOW_STOP_DAYS, RULE_FIELDS, decideFollowReport, decideSuspect, followData, followReports, followRules, followScan, followSuspect, followSuspects, followSweep,
   saveFollowRules, setUnsuggested, undoSuspect, unsuggested,
@@ -23,6 +24,12 @@ import {
 const tab = ref<'suspect' | 'rules' | 'data'>('suspect')
 const error = ref(''), note = ref(''), busy = ref(false)
 const fail = (e: unknown) => { error.value = communityError(e) }
+// what went wrong reading a part of the page: said until that part is read (review bea0966 F30b-22)
+const unread = reactive({ sus: '', rest: '', rules: '', data: '' })
+const shownError = computed(() => error.value || unread.sus || unread.rest || unread.rules || unread.data)
+async function reading(part: keyof typeof unread, f: () => Promise<void>) {
+  try { await f(); unread[part] = '' } catch (e) { unread[part] = communityError(e) }
+}
 async function run(f: () => Promise<string | void>) {
   busy.value = true; error.value = ''; note.value = ''
   try { const msg = await f(); if (msg) note.value = msg } catch (e) { fail(e) } finally { busy.value = false }
@@ -35,8 +42,8 @@ const pct = (a: number, b: number) => b > 0 ? (Math.round(a * 1000 / b) / 10) + 
 
 // ---- 数据: read once for the line under the title, again when the tab opens ----
 const data = ref<FollowData | null>(null)
-async function loadData() { try { data.value = await followData() } catch (e) { fail(e) } }
-const week = computed(() => (data.value?.days ?? []).slice(-7))
+const loadData = () => reading('data', async () => { data.value = await followData() })
+const week = computed(() => fullDays(data.value?.days ?? [], 7))
 const avg = (k: 'new' | 'gone' | 'opens') => { const w = week.value; return w.length ? Math.round(w.reduce((s, d) => s + d[k], 0) / w.length) : 0 }
 const trend = computed(() => (data.value?.days ?? []).map(d => ({ day: d.day, a: d.new, b: d.gone })))
 const byDay = ref(false)
@@ -52,12 +59,10 @@ async function loadSus() {
   try {
     const l = await followSuspects(view.value)
     if (!mine()) return
-    sus.value = l.rows ?? []; waiting.value = l.open
-  } catch (e) { if (mine()) fail(e) }
+    sus.value = l.rows ?? []; waiting.value = l.open; unread.sus = ''
+  } catch (e) { if (mine()) unread.sus = communityError(e) }
 }
-async function loadRest() {
-  try { [reports.value, out.value] = await Promise.all([followReports(), unsuggested()]) } catch (e) { fail(e) }
-}
+const loadRest = () => reading('rest', async () => { [reports.value, out.value] = await Promise.all([followReports(), unsuggested()]) })
 // what the menu's number counts changed
 const recount = () => { void loadCommunity().catch(() => {}) }
 watch(view, () => { shown.value = 0; void loadSus() })
@@ -81,7 +86,8 @@ const decide = (s: FollowSuspect, verdict: 'ok' | 'fake') => {
 }
 const undo = (s: FollowSuspect) => {
   if (!confirm(t('ad.fo.undo_confirm', { name: face(s.face) }))) return
-  void run(async () => { await undoSuspect(s.id); await loadSus(); await loadRest() })
+  // an appeal that waited is over with it: the menu's number too
+  void run(async () => { await undoSuspect(s.id); await loadSus(); await loadRest(); recount() })
 }
 const scan = () => run(async () => { const r = await followScan(); await loadSus(); recount(); return t('ad.fo.scan_done', { n: r.found }) })
 const decideReport = (r: FollowReport, days: number) => {
@@ -89,8 +95,8 @@ const decideReport = (r: FollowReport, days: number) => {
   void run(async () => { await decideFollowReport(r.case_id, days, ''); await loadRest(); recount() })
 }
 const add = reactive({ kind: 'person' as 'person' | 'store', key: '' })
-const keepOut = () => run(async () => { await setUnsuggested(add.kind, add.key.trim().replace(/^.*\//, ''), true); add.key = ''; await loadRest() })
-const letBack = (u: Unsuggested) => run(async () => { await setUnsuggested(u.kind, (u.kind === 'store' ? u.face.slug : u.face.handle) ?? '', false); await loadRest() })
+const keepOut = () => run(async () => { await setUnsuggested(add.kind, lastPart(add.key), true); add.key = ''; await loadRest() })
+const letBack = (u: Unsuggested) => run(async () => { await setUnsuggested(u.kind, (u.kind === 'store' ? u.face.slug : u.face.handle) ?? '', false, u.brand_id || u.customer_id); await loadRest() })
 
 // ---- 设置 ----
 const page = ref<FollowRulesPage | null>(null), r = ref<FollowRules | null>(null)
@@ -101,7 +107,7 @@ function take(p: FollowRulesPage) {
   r.value = JSON.parse(JSON.stringify(p.rules))
   savedJSON.value = JSON.stringify(p.rules)
 }
-async function loadRules() { try { take(await followRules()) } catch (e) { fail(e) } }
+const loadRules = () => reading('rules', async () => { take(await followRules()) })
 const fields = (part: 'limit' | 'feed' | 'guard') => RULE_FIELDS.filter(f => f.part === part)
 // what the server would refuse is said here first, by the field's own name
 function wrong(x: FollowRules): string {
@@ -119,16 +125,26 @@ async function save() {
   // nobody follows anyone new from the moment it is saved: asked first
   if (r.value.paused && !page.value?.rules.paused && !confirm(t('ad.fo.paused_confirm'))) return
   busy.value = true; error.value = ''
+  const sent: FollowRules = JSON.parse(JSON.stringify(r.value))
   try {
-    await saveFollowRules(r.value)
-    take(await followRules())
+    await saveFollowRules(sent)
+    const p = await followRules(), now: FollowRules = JSON.parse(JSON.stringify(r.value))
+    take(p)
+    // what was typed while it was saving stays, and is to be saved yet (review bea0966 F30b-25)
+    r.value = typedSince(now, sent, r.value)
     saved.value = true
   } catch (e) { fail(e) } finally { busy.value = false }
 }
 const reset = () => { if (r.value && page.value) r.value = { ...JSON.parse(JSON.stringify(page.value.defaults)), paused: r.value.paused } }
 const val = (d: FollowDiff, v: unknown) => d.k === 'paused' ? (v ? t('ad.fo.on') : t('ad.fo.off')) : String(v)
 const logLine = (c: FollowChange) => c.changes.map(d => t('ad.fo.log_line', { name: d.k === 'paused' ? t('ad.fo.paused') : t('ad.fo.f.' + d.k), from: val(d, d.from), to: val(d, d.to) })).join('；')
-const sweep = () => run(async () => { const n = (await followSweep()).sent; take(await followRules()); return t('ad.fo.sweep_done', { n }) })
+// only when it last went out is read again: what is on the form and not saved
+// was thrown away (review bea0966 F30b-1)
+const sweep = () => run(async () => {
+  const n = (await followSweep()).sent, p = await followRules()
+  if (page.value) page.value.swept_at = p.swept_at
+  return t('ad.fo.sweep_done', { n })
+})
 
 watch(tab, v => {
   error.value = ''; note.value = ''; saved.value = false
@@ -155,7 +171,7 @@ onMounted(() => { void loadSus(); void loadRest(); void loadRules(); void loadDa
         <button type="button" class="btn primary" :disabled="busy || !dirty" data-testid="cyf-save" @click="save">{{ t('ad.fo.save') }}</button>
       </template>
     </div>
-    <div v-if="error" class="banner bad" data-testid="cyf-error">{{ error }}</div>
+    <div v-if="shownError" class="banner bad" data-testid="cyf-error">{{ shownError }}</div>
     <div v-if="note" class="banner ok" data-testid="cyf-note">{{ note }}</div>
 
     <!-- 可疑 -->
@@ -184,7 +200,8 @@ onMounted(() => { void loadSus(); void loadRest(); void loadRules(); void loadDa
                       <span v-if="s.kind === 'store'" class="tag">{{ t('ad.fo.store') }}</span></span>
                     <small class="muted">{{ joined(s.joined, s.kind === 'store') }} · {{ t('ad.fo.now', { n: s.followers }) }}</small>
                   </td>
-                  <td><b data-testid="cyf-sus-fresh">{{ t('ad.fo.fresh', { n: s.fresh }) }}</b><small class="muted">{{ usual(s) }}</small></td>
+                  <td><b data-testid="cyf-sus-fresh">{{ t('ad.fo.fresh', { n: s.fresh }) }}</b><!-- what a day brings before was not counted of one listed for following each other (review bea0966 F30b-4) -->
+                    <small v-if="s.why === 'surge'" class="muted" data-testid="cyf-sus-usual">{{ usual(s) }}</small></td>
                   <td class="wrap"><span data-testid="cyf-sus-why">{{ whyText(s) }}</span>
                     <small><button type="button" class="lk" data-testid="cyf-sus-sample" @click="toggle(s)">{{ shown === s.id ? t('ad.fo.sample_hide') : t('ad.fo.sample') }}</button></small></td>
                   <td v-if="s.status === 'open'">
@@ -208,7 +225,7 @@ onMounted(() => { void loadSus(); void loadRest(); void loadRules(); void loadDa
                     <div class="fans">
                       <span v-for="(f, i) in sample" :key="i" class="fan" data-testid="cyf-fan" :data-hollow="f.hollow">
                         <a v-if="link(f.face)" :href="link(f.face)" target="_blank" rel="noopener">{{ face(f.face) }}</a><template v-else>{{ face(f.face) }}</template>
-                        <small class="muted">{{ joined(f.joined) }} · {{ f.hollow ? t('ad.fo.fan_hollow') : t('ad.fo.fan_real') }} · {{ t('ad.fo.fan_at', { t: ago(f.at) }) }}</small>
+                        <small class="muted">{{ joined(f.joined) }} · {{ f.hollow ? t('ad.fo.fan_hollow') : t('ad.fo.fan_real') }} · {{ f.at ? t('ad.fo.fan_at', { t: ago(f.at) }) : t('ad.fo.fan_gone') }}</small>
                       </span>
                     </div>
                   </td>

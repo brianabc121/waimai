@@ -12,7 +12,7 @@ import { chainPlace, couponName, couponStub } from '../coupons'
 import { money, t } from '../i18n'
 import { loadCustomer, loginRoute } from '../customer'
 import { copyCard } from '../cardClip'
-import { followStore } from '../followStore'
+import { followStore, openedByLink } from '../followStore'
 import type { ClaimableCoupon } from '../types'
 
 const props = defineProps<{ slug: string; currency: string; store?: string }>()
@@ -39,7 +39,7 @@ async function followForGift() {
   if (!(await loadCustomer())) { router.push(loginRoute(storePath(props.slug), props.slug)); return }
   busy.value = -1; note.value = ''
   try {
-    const st = await followStore(props.slug, true, 'store')
+    const st = await followStore(props.slug, true, openedByLink(props.slug) ? 'link' : 'store')
     note.value = t(st.gift ? 'cb.fg.got' : 'cb.fg.none')
     window.dispatchEvent(new CustomEvent(FOLLOWED, { detail: { slug: props.slug, by: 'strip', followed: st.followed, followers: st.followers } }))
   } catch (e) { note.value = (await import('../follows')).followError(e) }

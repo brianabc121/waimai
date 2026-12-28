@@ -367,9 +367,10 @@ func (a *App) meetupMark(ctx context.Context, h meetupHost, id int64, handle, wh
 			return errNotGoing
 		}
 		// the platform read what they said and answered (HZ35): the mark is
-		// not the host's to take back and make again
+		// not the host's to take back and make again, whether they were
+		// ticked as arrived since or not (review bea0966 B46…B48-6)
 		now := time.Now()
-		if decided && (what == "noshow" || what == "clear" && !arrived) && m.noShowOpen(now) {
+		if decided && (what == "noshow" || what == "clear") && m.noShowOpen(now) {
 			return errNoShowDone
 		}
 		switch what {

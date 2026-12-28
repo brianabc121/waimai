@@ -197,16 +197,19 @@ func (a *App) recoBoard(ctx context.Context, country string) (*RecoBoard, error)
 	// back to $2 days back; $3 the country ("": all)
 	nums := func(from, to int) (RecoBoardNums, error) {
 		var n RecoBoardNums
-		// the marks of "推荐", of those who read a city of the country
+		// the marks of "推荐", of those who read a city of the country; what
+		// they did with what they met, done in the period as well: the period
+		// before does not grow by what is done today
 		// w.cid: the customer of a mark, when it is a customer's
 		if err := a.DB.QueryRow(ctx, `SELECT count(DISTINCT s.who) FILTER (WHERE s.kind = 'view'), count(*) FILTER (WHERE s.kind = 'view'),
 				count(*) FILTER (WHERE s.kind = 'open'),
 				count(*) FILTER (WHERE s.kind = 'view' AND w.cid IS NOT NULL AND (
-					(s.post_id, w.cid) IN (SELECT l.post_id, l.customer_id FROM post_likes l WHERE l.created_at >= current_date - $1::int)
-					OR (s.post_id, w.cid) IN (SELECT k.post_id, k.customer_id FROM post_saves k WHERE k.created_at >= current_date - $1::int)
+					(s.post_id, w.cid) IN (SELECT l.post_id, l.customer_id FROM post_likes l WHERE l.created_at >= (current_date - $1::int + 1)::timestamptz AND l.created_at < (current_date - $2::int + 1)::timestamptz)
+					OR (s.post_id, w.cid) IN (SELECT k.post_id, k.customer_id FROM post_saves k WHERE k.created_at >= (current_date - $1::int + 1)::timestamptz AND k.created_at < (current_date - $2::int + 1)::timestamptz)
 					OR (s.post_id, w.cid) IN (SELECT c.post_id, c.customer_id FROM post_comments c
-						WHERE c.created_at >= current_date - $1::int AND c.customer_id IS NOT NULL AND c.status = 'published')
-					OR (s.post_id, s.who) IN (SELECT h.post_id, h.who FROM post_seen h WHERE h.kind = 'share' AND h.day > current_date - $1::int)))
+						WHERE c.created_at >= (current_date - $1::int + 1)::timestamptz AND c.created_at < (current_date - $2::int + 1)::timestamptz
+							AND c.customer_id IS NOT NULL AND c.status = 'published')
+					OR (s.post_id, s.who) IN (SELECT h.post_id, h.who FROM post_seen h WHERE h.kind = 'share' AND h.day > current_date - $1::int AND h.day <= current_date - $2::int)))
 			FROM post_seen s LEFT JOIN plazas z ON z.id = s.city
 				CROSS JOIN LATERAL (SELECT CASE WHEN s.who ~ '^c:[0-9]+$' THEN substr(s.who, 3)::bigint END AS cid) w
 			WHERE s.day > current_date - $1::int AND s.day <= current_date - $2::int AND s.via LIKE 'rec:%' AND s.kind IN ('view', 'open')
@@ -387,14 +390,15 @@ func (a *App) recoBoard(ctx context.Context, country string) (*RecoBoard, error)
 // closeTrials notes, of the new posts whose first day of readers is over
 // (RC28: they had their readers, or the day ran out), how many had seen
 // them by then: what "新动态保底完成" on the board is counted from. A post
-// that never had a place kept for it (recoTrialSQL) is left as it is.
+// that never had a place kept for it (recoTrialSQL) is left as it is. Looked
+// at for a day past TrialHours, however long the rules have that.
 func (a *App) closeTrials(ctx context.Context) error {
 	rr, err := readRecoRules(ctx, a.DB)
 	if err != nil {
 		return err
 	}
 	_, err = a.DB.Exec(ctx, `UPDATE posts p SET trial_seen = p.heat_views
-		WHERE p.trial_seen IS NULL AND p.status = 'published' AND p.plaza = 'in' AND p.publish_at > now() - interval '3 days'
+		WHERE p.trial_seen IS NULL AND p.status = 'published' AND p.plaza = 'in' AND p.publish_at > now() - make_interval(hours => greatest(72, $2::int + 24))
 			AND (p.heat_views >= $1::int OR p.publish_at <= now() - make_interval(hours => $2::int))
 			AND p.ops_src IS NULL AND p.heat_gamed_at IS NULL AND p.reach_mode <> 'held'
 			AND (p.customer_id IS NULL OR (SELECT count(*) FROM posts o WHERE o.customer_id = p.customer_id AND o.plaza <> '' AND o.id < p.id

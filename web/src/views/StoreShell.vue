@@ -30,7 +30,7 @@ import './storeStrings'
 import './signup/signupStrings'
 import { withTry } from '../tryMode'
 import { loadProfile, rememberStore } from './me/me'
-import { followStore, storeFollow } from '../followStore'
+import { followStore, openedByLink, shareLink, storeFollow } from '../followStore'
 import '../orders'
 import '../media'
 import { shareUrl } from '../share'
@@ -306,6 +306,7 @@ async function load() {
     if (s.canonical) canonical(s.canonical)
     // "Home" in the bottom navigation comes back to the store last looked at.
     rememberStore({ slug: props.slug, name: sn(s.branch), currency: s.branch.currency, country: s.branch.country_code })
+    openedByLink(props.slug) // kept for the visit: signing in comes back by the plain address
     void storeFollow(props.slug).then(f => { favorite.value = !!f.followed; followers.value = f.followers }).catch(() => null)
     void loadProfile()
     // Fall back to a service the store actually offers (a run's is the run's).
@@ -412,13 +413,15 @@ onUnmounted(() => window.removeEventListener(FOLLOWED, onFollowed))
 async function toggleFavorite() {
   if (!(await loadCustomer())) { router.push(loginRoute(storePath(props.slug), props.slug)); return }
   try {
-    const st = await followStore(props.slug, !favorite.value, 'store')
+    const st = await followStore(props.slug, !favorite.value, openedByLink(props.slug) ? 'link' : 'store')
     favorite.value = st.followed; followers.value = st.followers
     window.dispatchEvent(new CustomEvent(FOLLOWED, { detail: { slug: props.slug, by: 'shell', followed: st.followed, followers: st.followers } }))
     // an outlet keeps its head office brand, every outlet of it (§8.3)
     const brand = store.value?.chain ? pick(store.value.chain.name, store.value.chain.name_en) : ''
     // the store's coupon for this follow is said first: it is what is new
-    if (st.gift) toast(t('cb.fg.toast', { c: (await import('../coupons')).couponTitle(st.gift, st.gift.currency) }), 4000)
+    // (the part that names it may not come: the follow is made, and the coupon theirs, all the same)
+    const gift = st.gift
+    if (gift) toast(await import('../coupons').then(m => t('cb.fg.toast', { c: m.couponTitle(gift, gift.currency) }), () => t('cb.fg.got')), 4000)
     else toast(brand ? t(favorite.value ? 'ls.fv.on' : 'ls.fv.off', { brand }) : t(favorite.value ? 'mf.fav_on' : 'mf.fav_off'))
   } catch (e) {
     // why not, in words: with the rest of following, fetched when it is wanted
@@ -435,7 +438,7 @@ const shareCard = computed(() => store.value ? {
   // on its own page the store shares that page, never the mall
   // The page's own address without its query: ?append= carries the link to
   // an order, which must never leave with a shared store (docs/CODE_REVIEW_FIX_PLAN.md H04).
-  link: ownSite() ? location.origin + '/' : shareUrl(location.origin, location.pathname),
+  link: shareLink(ownSite() ? location.origin + '/' : shareUrl(location.origin, location.pathname)),
 } : null)
 function share() { sharing.value = true }
 

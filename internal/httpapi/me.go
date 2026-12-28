@@ -160,6 +160,9 @@ func (s *Server) setMyFavorite(c *gin.Context) {
 			return
 		}
 		out := gin.H{"favorite": st.Followed, "followed": st.Followed, "starred": st.Starred, "followers": st.Followers}
+		if st.First { // the first account they ever follow: the button says what "特别关注" is for (GS46)
+			out["first"] = true
+		}
 		if st.Gift != nil { // the store's coupon for this follow (关注礼)
 			out["gift"] = st.Gift
 		}

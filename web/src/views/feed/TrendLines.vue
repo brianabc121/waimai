@@ -118,7 +118,8 @@ const table = ref(false)
 .tl-key i { width: 14px; height: 2px; border-radius: 1px; }
 .tl-sw { margin-inline-start: auto; border: 0; background: none; font: inherit; font-size: 13px; color: var(--brand); cursor: pointer; padding: 2px 0; }
 .tl-plot { position: relative; min-width: 0; }
-.tl-plot svg { display: block; max-width: 100%; touch-action: pan-y; outline: none; }
+/* left to right whatever the page's language: the text's start and end go by it (review bea0966 F30a-23) */
+.tl-plot svg { direction: ltr; display: block; max-width: 100%; touch-action: pan-y; outline: none; }
 .tl-plot svg:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; border-radius: 6px; }
 .grid line { stroke: #eee3d2; stroke-width: 1; }
 .grid text { font-size: 11px; fill: #8a7464; font-variant-numeric: tabular-nums; }

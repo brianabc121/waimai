@@ -262,12 +262,13 @@ func (a *App) TryRecoRules(ctx context.Context, actor AdminActor, in RecoTryIn, 
 			return rr.tasteFrom(lines)
 		}
 	case "customer":
-		var ok bool
-		if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM customers WHERE id=$1 AND closed_at IS NULL)`, in.CustomerID).Scan(&ok); err != nil {
+		// in the language of their own pages: what is from another country is
+		// picked by it
+		if err := a.DB.QueryRow(ctx, `SELECT lang FROM customers WHERE id=$1 AND closed_at IS NULL`, in.CustomerID).Scan(&v.Lang); err != nil {
+			if isNoRows(err) {
+				return nil, ErrNotFound
+			}
 			return nil, err
-		}
-		if !ok {
-			return nil, ErrNotFound
 		}
 		v.CustomerID = in.CustomerID
 		if err := adminAudit(ctx, a.DB, actor, "community.reco_reader", "customer", in.CustomerID, map[string]any{"for": "try", "plaza": p.ID}); err != nil {
@@ -415,10 +416,13 @@ const (
 func (a *App) RecoReaderOf(ctx context.Context, actor AdminActor, customerID, plazaID int64, lang string) (*RecoReader, error) {
 	out := &RecoReader{Tags: []RecoLookLine{}, Words: []RecoLookLine{}, Close: []RecoLookWho{}, Quiet: []RecoLookWho{}, No: []RecoLookNo{}}
 	var home int64
+	// theirs: the language of their own pages, by which what they can read is
+	// picked; lang is the platform's page's
+	var theirs string
 	err := a.DB.QueryRow(ctx, `SELECT c.id, coalesce(c.nickname, ''), coalesce(p.handle, ''), c.phone, coalesce(p.reco_on, true), coalesce(p.reco_orders, true),
-			coalesce(p.reco_mix, 'even'), p.reco_asked_at, p.reco_reset_at, coalesce(p.plaza_id, 0)
+			coalesce(p.reco_mix, 'even'), p.reco_asked_at, p.reco_reset_at, coalesce(p.plaza_id, 0), c.lang
 		FROM customers c LEFT JOIN community_profiles p ON p.customer_id = c.id WHERE c.id=$1 AND c.closed_at IS NULL`, customerID).
-		Scan(&out.ID, &out.Nickname, &out.Handle, &out.Phone, &out.On, &out.Orders, &out.Mix, &out.AskedAt, &out.ResetAt, &home)
+		Scan(&out.ID, &out.Nickname, &out.Handle, &out.Phone, &out.On, &out.Orders, &out.Mix, &out.AskedAt, &out.ResetAt, &home, &theirs)
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	}
@@ -471,12 +475,9 @@ func (a *App) RecoReaderOf(ctx context.Context, actor AdminActor, customerID, pl
 	if err != nil {
 		return nil, err
 	}
-	// one who switched it off has nothing read of what is kept (tasteOf);
-	// what is kept is still listed, at no strength
-	t := rr.tasteFrom(nil)
-	if out.On {
-		t = rr.tasteFrom(lines)
-	}
+	// one who switched it off has nothing kept but what they asked to see
+	// less of (tasteForget)
+	t := rr.tasteFrom(lines)
 	for _, k := range looks {
 		if k.Kind == "tag" {
 			k.Strength = round3(t.Tags[k.ID])
@@ -598,7 +599,7 @@ func (a *App) RecoReaderOf(ctx context.Context, actor AdminActor, customerID, pl
 		}
 		if p != nil {
 			out.PlazaID, out.City = p.ID, p.nameIn(lang)
-			if out.Page, err = a.recoDry(ctx, rr, PostViewer{CustomerID: customerID, Platform: true, Lang: lang}, p, nil, lang); err != nil {
+			if out.Page, err = a.recoDry(ctx, rr, PostViewer{CustomerID: customerID, Platform: true, Lang: theirs}, p, nil, lang); err != nil {
 				return nil, err
 			}
 		}
@@ -973,7 +974,10 @@ func (a *App) SaveRecoPost(ctx context.Context, actor AdminActor, id int64, in R
 			}
 			changes["travel"] = map[string]any{"from": travel, "to": in.Travel}
 		case in.TravelAuto && travelBy == "admin":
-			if _, err := tx.Exec(ctx, `UPDATE posts SET travel='local', travel_by='rule' WHERE id=$1`, id); err != nil {
+			// one that asks for a recommendation is of its city meanwhile as
+			// well (recoEdited)
+			if _, err := tx.Exec(ctx, `UPDATE posts SET travel = CASE WHEN author = 'customer' AND topic = 'ask' THEN 'local_only' ELSE 'local' END,
+				travel_by='rule' WHERE id=$1`, id); err != nil {
 				return err
 			}
 			changes["travel"], again = "auto", true
@@ -999,7 +1003,8 @@ func (a *App) SaveRecoPost(ctx context.Context, actor AdminActor, id int64, in R
 		if len(changes) == 0 {
 			return nil
 		}
-		// what was given back is worked out again within the minute
+		// what was given back is worked out again within the minute, by what
+		// the model said of the post where it read it (posts.tag_said)
 		if again {
 			if _, err := tx.Exec(ctx, `UPDATE posts SET tagged_at = NULL WHERE id=$1`, id); err != nil {
 				return err

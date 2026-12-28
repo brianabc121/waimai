@@ -115,7 +115,8 @@ export interface HeatTry {
   // cuts: where the tiers would start, worked out from these posts as a night
   // does; up, down: the posts that would reach a higher and a lower tier than
   // by the saved rules, and the first of them
-  cuts: number[]; up: number; down: number; moves: HeatTryPost[]
+  // tiers: of far, how many reach each tier of the platform's table
+  cuts: number[]; tiers: number[]; up: number; down: number; moves: HeatTryPost[]
 }
 
 // what people do, in the order of the page; dislike and report take off
@@ -272,6 +273,9 @@ extend({
   'cy.ht.try_intro': ['拿最近 {days} 天进广场的 {n} 条动态，按“规则”页上现在的数字（保存没保存都算）重算一遍。试算和正式计算是同一段程序。',
     'The {n} posts of the last {days} days counted again by the numbers on "Rules" as they stand, saved or not. The same code as the real count.'],
   'cy.ht.try_capped': ['动态太多，只算了最新的 {n} 条。', 'Too many posts: only the newest {n} were counted.'],
+  'cy.ht.wide': ['有 {n} 个数字超出了能填的范围（标红的，点进去能看到最小和最大）。改好才能保存和试算。', '{n} number(s) are past what they may be (marked red; the box says the least and the most). Put them right to save or try.'],
+  'cy.ht.order': ['第 {n} 档要比上一档推得更远、热度更高、人数不能更少（自动算的：占比更小，保底不能更低）。改好才能保存和试算。', 'Tier {n} must reach further and ask for more heat than the one before it, and no fewer people (worked out by itself: a smaller share, no lower floor). Put it right to save or try.'],
+  'cy.ht.order_cc': ['{name} 的第 {n} 档要比上一档推得更远、热度更高、人数不能更少（自动算的：占比更小，保底不能更低）。改好才能保存和试算。', '{name}: tier {n} must reach further and ask for more heat than the one before it, and no fewer people (worked out by itself: a smaller share, no lower floor). Put it right to save or try.'],
   'cy.ht.missing': ['有 {n} 个数字框是空的（标红的）。填上数字才能保存和试算；不想用的那一条填 0。', '{n} box(es) of numbers are empty (marked red). Fill them in to save or try; put 0 where a rule is not to be used.'],
   'cy.ht.try_nothing': ['还没有算出来。改好数字再点“重新试算”。', 'Nothing worked out yet. Put the numbers right and press "Try again".'],
   'cy.ht.try_run': ['重新试算', 'Try again'], 'cy.ht.try_running': ['正在算…', 'Counting…'], 'cy.ht.try_save': ['用这套参数保存', 'Save these numbers'],

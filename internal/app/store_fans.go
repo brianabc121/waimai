@@ -135,8 +135,8 @@ func fanNumbers(ctx context.Context, q Querier, branchID int64, brands []int64) 
 		(SELECT coalesce(sum(ob.followers), 0)::int FROM brands ob WHERE ob.id = ANY($2)
 			OR ob.chain_brand_id IN (SELECT chain_brand_id FROM brands WHERE id = ANY($2) AND chain_brand_id IS NOT NULL)),
 		(SELECT coalesce(sum(ob.followers), 0)::int FROM brands ob WHERE ob.id = ANY($2)),
-		(SELECT count(*)::int FROM customer_favorites f WHERE f.brand_id = ANY($2) AND NOT f.by_ops AND `+notFakeBrandSQL+`
-			AND f.created_at > coalesce(b.fans_seen_at, now() - make_interval(days => $3))),
+		(SELECT count(*)::int FROM customer_favorites f JOIN brands fb ON fb.id = f.brand_id WHERE f.brand_id = ANY($2) AND NOT f.by_ops AND `+notFakeBrandSQL+`
+			AND `+fansNewSQL("$3")+`),
 		EXISTS (SELECT 1 FROM brands WHERE id = ANY($2) AND chain_brand_id IS NOT NULL)
 		FROM branches b WHERE b.id = $1`, branchID, brands, storeFansFreshDay).Scan(&whole, &here, &fresh, &chain)
 	return
@@ -170,27 +170,22 @@ func (a *App) StoreFans(ctx context.Context, branchID, brandID int64, mine []int
 	if out.Followers, out.Here, out.NewFans, out.Chain, err = fanNumbers(ctx, a.DB, branchID, brands); err != nil {
 		return nil, err
 	}
-	var seen *time.Time
-	if err := a.DB.QueryRow(ctx, `SELECT coalesce(fans_seen_at, now() - make_interval(days => $2)) FROM branches WHERE id=$1`,
-		branchID, storeFansFreshDay).Scan(&seen); err != nil {
-		return nil, err
-	}
 	type line struct {
 		id  int64
 		row StoreFan
 	}
 	var lines []line
 	var ids []int64
-	if err := rowsEach(ctx, a.DB, `SELECT f.customer_id, f.created_at, `+fanSourceSQL("f.source")+`
-		FROM customer_favorites f JOIN customers c ON c.id = f.customer_id
+	if err := rowsEach(ctx, a.DB, `SELECT f.customer_id, f.created_at, `+fanSourceSQL("f.source")+`, `+fansNewSQL("$5")+`
+		FROM customer_favorites f JOIN customers c ON c.id = f.customer_id JOIN brands fb ON fb.id = f.brand_id
 		WHERE f.brand_id = ANY($1) AND c.closed_at IS NULL AND `+notFakeBrandSQL+`
 			AND ($2 = '' OR strpos(lower(coalesce(nullif(c.nickname, ''), '食客')), lower($2)) > 0)
-		ORDER BY f.created_at DESC, f.customer_id DESC LIMIT $3 OFFSET $4`, []any{brands, q, storeFansPage + 1, offset}, func(r pgx.Rows) error {
+		ORDER BY f.created_at DESC, f.customer_id DESC LIMIT $3 OFFSET $4`, []any{brands, q, storeFansPage + 1, offset, storeFansFreshDay}, func(r pgx.Rows) error {
 		var l line
-		if err := r.Scan(&l.id, &l.row.At, &l.row.Source); err != nil {
+		if err := r.Scan(&l.id, &l.row.At, &l.row.Source, &l.row.New); err != nil {
 			return err
 		}
-		l.row.CustomerID, l.row.New = l.id, seen != nil && l.row.At.After(*seen)
+		l.row.CustomerID = l.id
 		lines = append(lines, l)
 		ids = append(ids, l.id)
 		return nil
@@ -285,8 +280,20 @@ func (a *App) StoreFans(ctx context.Context, branchID, brandID int64, mine []int
 	return out, nil
 }
 
-// StoreFansSeen notes that the store read its list: the dot goes.
-func (a *App) StoreFansSeen(ctx context.Context, branchID int64) error {
-	_, err := a.DB.Exec(ctx, `UPDATE branches SET fans_seen_at = now() WHERE id=$1`, branchID)
+// StoreFansSeen notes that the store read its list, of the brands it
+// showed: their dot goes, and another brand's new followers stay new
+// (review bea0966 F30a-18).
+func (a *App) StoreFansSeen(ctx context.Context, branchID, brandID int64, mine []int64) error {
+	brands, err := a.fanBrands(ctx, branchID, brandID, mine)
+	if err != nil {
+		return err
+	}
+	_, err = a.DB.Exec(ctx, `UPDATE brands SET fans_seen_at = now() WHERE id = ANY($1)`, brands)
 	return err
+}
+
+// fansNewSQL says a follow (f) of a brand (fb) came since the store last
+// read that brand's followers, or, never read, in the last days (days: an argument).
+func fansNewSQL(days string) string {
+	return `f.created_at > coalesce(fb.fans_seen_at, now() - make_interval(days => ` + days + `))`
 }
