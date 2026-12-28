@@ -8,7 +8,7 @@
 // back cannot be taken back (TG_REVOKE_SHORT). Moving money in out of a
 // merchant balance is on the bills page, beside the balance. Every amount
 // is the server's.
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError, blob, get, post } from '../../api'
 import { exactMinor } from '../../amountText'
@@ -33,6 +33,8 @@ extend({
   'ad.tg.k.tg_pay': ['充值到账', 'Top-up'], 'ad.tg.k.tg_pay_revoke': ['撤销充值', 'Top-up taken back'], 'ad.tg.k.tg_from_mb': ['商家余额转入', 'From merchant balance'],
   'ad.tg.k.tg_from_mb_revoke': ['撤销商家余额转入', 'Move from balance taken back'], 'ad.tg.k.tg_refund': ['退回给商户', 'Paid back'], 'ad.tg.k.tg_refund_revoke': ['撤销退回', 'Payback taken back'],
   'ad.tg.k.tg_charge': ['点击费', 'Click fees'], 'ad.tg.k.tg_click_back': ['无效点击退回', 'Click given back'],
+  'ad.tg.new': ['还没有推广金的商户：', 'A merchant with no credit yet:'], 'ad.tg.new_cur': ['币种', 'Currency'],
+  'ad.tg.e.new': ['填商户号（数字）和三个字母的币种，像 PHP', 'Enter the merchant’s number and the currency’s three letters, like PHP'],
   'ad.tg.r.title': ['给 {m} 记一笔推广金收款', 'Write ads credit {m} paid the platform'],
   'ad.tg.r.hint': ['商户没在系统里提交、平台自己收到的（业务员收的现金、账户里找到的转账）。记了马上进推广金，记错了在“确认充值”里撤销。',
     'Money the platform got without the merchant sending it in here (cash to a salesperson, a transfer found in the account). It is in the credit at once; one written by mistake is taken back under Top-ups.'],
@@ -51,6 +53,7 @@ extend({
   'ad.tg.p.said': ['商户说转了 {v}', 'The merchant says it sent {v}'], 'ad.tg.p.amount': ['实际到账', 'What arrived'],
   'ad.tg.p.note_diff': ['备注（到账金额和商户说的不一样时必填）', 'Note (needed when what arrived is not what the merchant said)'],
   'ad.tg.p.note': ['原因（必填，商户看得到）', 'Why (needed; the merchant sees it)'],
+  'ad.tg.p.back': ['将从推广金减掉 {v}', '{v} goes out of the credit'], 'ad.tg.f.back': ['将加回推广金 {v}', '{v} goes back into the credit'],
   'ad.tg.p.revoke_warn': ['撤销会记一张反向凭证，推广金减掉这么多；已经花掉、退掉的撤不回，可用的不够就不能撤。',
     'Taking it back writes a reversing entry and the credit goes down by this much; what was spent or paid back cannot come back, so it is refused when the credit does not hold it.'],
   'ad.tg.f.st.asked': ['待转账', 'Waiting'], 'ad.tg.f.st.paid': ['已转回', 'Sent'], 'ad.tg.f.st.rejected': ['没同意', 'Declined'],
@@ -63,7 +66,8 @@ extend({
   'ad.tg.f.asked_for': ['申请退回 {v}，转到：{to}', 'Asked for {v}, to: {to}'],
   'ad.tg.f.pay_hint': ['先线下转账，再在这里记下：推广金减少这么多。可以比申请的少，不能多。', 'Send the money first, then record it here: the credit goes down by this much. It may be less than asked, never more.'],
   'ad.tg.f.amount': ['转了多少', 'Amount sent'], 'ad.tg.f.paid_on': ['付款日期', 'Date sent'], 'ad.tg.f.ref': ['转账单号', 'Transfer reference'],
-  'ad.tg.f.note_opt': ['备注（可不填）', 'Note (optional)'],
+  'ad.tg.f.note_opt': ['备注（转的比申请的少时必填，商户看得到）', 'Note (needed when less than asked was sent; the merchant sees it)'],
+  'ad.tg.f.e_less': ['转的比申请的少，写一下原因（至少 2 个字）', 'Less than was asked: say why (2 characters or more)'],
   'ad.tg.f.revoke_warn': ['转账被银行退回之类，钱没出去：撤销以后钱回到推广金。', 'For a transfer that bounced and never left: the money goes back into the credit.'],
   'ad.tg.done': ['已记下', 'Recorded'], 'ad.tg.more': ['加载更多', 'More'],
   'ad.tg.e.amount': ['金额要大于 0，最多两位小数', 'Enter an amount above 0 with at most two decimals'],
@@ -112,7 +116,25 @@ async function showLines(w: TgWallet, again = false) {
 // the platform writes what it got itself
 const rc = reactive({ w: null as TgWallet | null, amount: '', method: '', paid_at: '', note: '', error: '' })
 const rcKeys = stableKey()
-function openReceipt(w: TgWallet) { Object.assign(rc, { w, amount: '', method: t('ad.tg.r.method_default'), paid_at: '', note: '', error: '' }) }
+const rcForm = ref<HTMLElement | null>(null)
+function openReceipt(w: TgWallet) {
+  Object.assign(rc, { w, amount: '', method: t('ad.tg.r.method_default'), paid_at: '', note: '', error: '' })
+  void nextTick(() => rcForm.value?.scrollIntoView({ block: 'nearest' }))
+}
+// a merchant with no 推广金 yet is in no row of the list: by its number, and
+// its name is read first to be seen on the form (review bea0966 F25a-4)
+const nw = reactive({ merchant: '', currency: 'PHP' })
+async function newReceipt() {
+  const id = Number(nw.merchant), currency = nw.currency.trim().toUpperCase()
+  if (busy.value) return
+  error.value = ''
+  if (!Number.isInteger(id) || id <= 0 || !/^[A-Z]{3}$/.test(currency)) { error.value = t('ad.tg.e.new'); return }
+  busy.value = true
+  try {
+    const m = await get<{ id: number; name: string }>(`/admin/merchants/${id}`)
+    openReceipt({ merchant_id: m.id, merchant_name: m.name, currency, available: 0, paid_in: 0, from_balance: 0, spent: 0, paid_back: 0 } as TgWallet)
+  } catch (e) { error.value = (e as Error).message } finally { busy.value = false }
+}
 async function saveReceipt() {
   const w = rc.w
   if (!w || busy.value) return
@@ -217,6 +239,7 @@ async function decideF() {
     const amount = exactMinor(fa.amount)
     if (!amount) { fa.error = t('ad.tg.e.amount'); return }
     if (!fa.paid_on || !fa.ref.trim()) { fa.error = t('ad.tg.e.ref'); return }
+    if (amount < r.amount && note.length < 2) { fa.error = t('ad.tg.f.e_less'); return }
     body = { amount, paid_on: fa.paid_on, transfer_ref: fa.ref.trim(), note }
   } else if (note.length < 2) { fa.error = t('ad.tg.e.note'); return }
   busy.value = true
@@ -259,6 +282,23 @@ const tagOf = (s: string) => ({ ok: s === 'confirmed' || s === 'paid', warn: s =
         <input v-model="q" maxlength="60" :placeholder="t('ad.tg.search')" style="width:220px" data-testid="atg-q" />
         <button class="btn small" data-testid="atg-go">{{ t('ad.tg.go') }}</button>
       </form>
+      <form class="row wrap" style="gap:6px;align-items:center" data-testid="atg-new" @submit.prevent="newReceipt">
+        <span class="small muted">{{ t('ad.tg.new') }}</span>
+        <input v-model="nw.merchant" inputmode="numeric" :placeholder="t('ad.tg.merchant_id')" style="width:110px" data-testid="atg-new-merchant" />
+        <input v-model="nw.currency" maxlength="3" :placeholder="t('ad.tg.new_cur')" style="width:80px;text-transform:uppercase" data-testid="atg-new-currency" />
+        <button class="btn small" :disabled="busy" data-testid="atg-new-go">{{ t('ad.tg.receipt') }}</button>
+      </form>
+      <form v-if="rc.w" ref="rcForm" class="card stack" style="gap:8px" data-testid="atg-receipt" @submit.prevent="saveReceipt">
+        <div><b>{{ t('ad.tg.r.title', { m: `${rc.w.merchant_name ?? ''} #${rc.w.merchant_id}` }) }}</b><div class="small muted">{{ t('ad.tg.r.hint') }}</div></div>
+        <div class="row wrap pay" style="gap:8px">
+          <label class="field"><span>{{ t('ad.tg.l.amount') }} ({{ rc.w.currency }})</span><input v-model="rc.amount" inputmode="decimal" data-testid="atg-r-amount" /></label>
+          <label class="field"><span>{{ t('ad.tg.r.method') }}</span><input v-model="rc.method" maxlength="60" data-testid="atg-r-method" /></label>
+          <label class="field"><span>{{ t('ad.tg.r.paid_at') }}</span><input v-model="rc.paid_at" type="datetime-local" data-testid="atg-r-paid-at" /></label>
+          <label class="field grow"><span>{{ t('ad.tg.r.note') }}</span><input v-model="rc.note" maxlength="200" data-testid="atg-r-note" /></label>
+          <button class="btn primary" :disabled="busy" data-testid="atg-r-save">{{ t('ad.tg.receipt') }}</button><button type="button" class="btn" @click="rc.w = null">{{ t('cancel') }}</button>
+        </div>
+        <div v-if="rc.error" class="banner bad" data-testid="atg-r-error">{{ rc.error }}</div>
+      </form>
       <div class="card" style="padding:0;overflow:auto">
         <table class="data" data-testid="atg-wallets">
           <thead><tr><th>{{ t('ad.tg.c.merchant') }}</th><th class="r">{{ t('ad.tg.c.available') }}</th><th class="r">{{ t('ad.tg.c.paid_in') }}</th><th class="r">{{ t('ad.tg.c.from_mb') }}</th>
@@ -273,18 +313,6 @@ const tagOf = (s: string) => ({ ok: s === 'confirmed' || s === 'paid', warn: s =
                 <td class="r nowrap"><button class="btn small" data-testid="atg-lines-open" @click="showLines(w)">{{ t('ad.tg.lines') }}</button>
                   <button class="btn small" data-testid="atg-receipt-open" @click="openReceipt(w)">{{ t('ad.tg.receipt') }}</button></td>
               </tr>
-              <tr v-if="rc.w?.merchant_id === w.merchant_id && rc.w?.currency === w.currency"><td colspan="7">
-                <form class="stack" style="gap:8px" data-testid="atg-receipt" @submit.prevent="saveReceipt">
-                  <div><b>{{ t('ad.tg.r.title', { m: w.merchant_name ?? '' }) }}</b><div class="small muted">{{ t('ad.tg.r.hint') }}</div></div>
-                  <div class="row wrap pay" style="gap:8px">
-                    <label class="field"><span>{{ t('ad.tg.l.amount') }} ({{ w.currency }})</span><input v-model="rc.amount" inputmode="decimal" data-testid="atg-r-amount" /></label>
-                    <label class="field"><span>{{ t('ad.tg.r.method') }}</span><input v-model="rc.method" maxlength="60" data-testid="atg-r-method" /></label>
-                    <label class="field"><span>{{ t('ad.tg.r.paid_at') }}</span><input v-model="rc.paid_at" type="datetime-local" data-testid="atg-r-paid-at" /></label>
-                    <label class="field grow"><span>{{ t('ad.tg.r.note') }}</span><input v-model="rc.note" maxlength="200" data-testid="atg-r-note" /></label>
-                    <button class="btn primary" :disabled="busy" data-testid="atg-r-save">{{ t('ad.tg.receipt') }}</button><button type="button" class="btn" @click="rc.w = null">{{ t('cancel') }}</button>
-                  </div>
-                  <div v-if="rc.error" class="banner bad" data-testid="atg-r-error">{{ rc.error }}</div>
-                </form></td></tr>
               <tr v-if="open && open.w.merchant_id === w.merchant_id && open.w.currency === w.currency"><td colspan="7">
                 <table class="data inner" data-testid="atg-lines">
                   <thead><tr><th>{{ t('ad.tg.l.time') }}</th><th>{{ t('ad.tg.l.what') }}</th><th class="r">{{ t('ad.tg.l.amount') }}</th><th class="r">{{ t('ad.tg.l.after') }}</th><th>{{ t('ad.tg.l.by') }}</th></tr></thead>
@@ -388,6 +416,7 @@ const tagOf = (s: string) => ({ ok: s === 'confirmed' || s === 'paid', warn: s =
       <div class="sheet center">
         <div class="sheet-head"><h2>{{ t(`ad.tg.p.${pa.what}_h`, { m: pa.p.merchant_name }) }}</h2></div>
         <div class="sheet-body stack">
+          <p v-if="pa.what === 'revoke'" style="margin:0" data-testid="atg-p-back"><b>{{ t('ad.tg.p.back', { v: money(pa.p.confirmed ?? pa.p.amount, pa.p.currency) }) }}</b></p>
           <p style="margin:0">{{ t('ad.tg.p.said', { v: money(pa.p.amount, pa.p.currency) }) }}
             <span v-if="pa.p.ref_tail" class="muted small"> · {{ t('ad.tg.p.ref', { s: pa.p.ref_tail }) }}</span></p>
           <p v-if="pa.what === 'revoke'" class="banner warn" style="margin:0">{{ t('ad.tg.p.revoke_warn') }}</p>
@@ -406,6 +435,7 @@ const tagOf = (s: string) => ({ ok: s === 'confirmed' || s === 'paid', warn: s =
       <div class="sheet center">
         <div class="sheet-head"><h2>{{ t(`ad.tg.f.${fa.what}_h`, { m: fa.r.merchant_name }) }}</h2></div>
         <div class="sheet-body stack">
+          <p v-if="fa.what === 'revoke'" style="margin:0" data-testid="atg-f-back"><b>{{ t('ad.tg.f.back', { v: money(fa.r.paid ?? fa.r.amount, fa.r.currency) }) }}</b></p>
           <p style="margin:0">{{ t('ad.tg.f.asked_for', { v: money(fa.r.amount, fa.r.currency), to: fa.r.send_to }) }}</p>
           <p v-if="fa.what === 'pay'" class="muted small" style="margin:0">{{ t('ad.tg.f.pay_hint') }}</p>
           <p v-if="fa.what === 'revoke'" class="banner warn" style="margin:0">{{ t('ad.tg.f.revoke_warn') }}</p>

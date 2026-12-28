@@ -100,9 +100,12 @@ func checkTgBooks(ctx context.Context, q Querier) ([]string, error) {
 		return nil, err
 	}
 	// ... a photo is the merchant's own, and of one transfer: no two
-	// top-ups, no top-up and payment of the fees have it
+	// top-ups, no top-up and payment of the fees have it (those taken back
+	// or turned down apart: shotCounts)
 	err = rowsEach(ctx, q, `SELECT t.id, t.proof_file, 'fee payment ' || p.id FROM tg_topups t JOIN fee_payments p ON p.proof_file = t.proof_file
+			WHERE t.`+shotCounts+` AND p.`+shotCounts+`
 		UNION ALL SELECT t.id, t.proof_file, 'top-up ' || o.id FROM tg_topups t JOIN tg_topups o ON o.proof_file = t.proof_file AND o.id < t.id
+			WHERE t.`+shotCounts+` AND o.`+shotCounts+`
 		UNION ALL SELECT t.id, t.proof_file, 'merchant ' || COALESCE(f.merchant_id, 0) FROM tg_topups t JOIN fee_files f ON f.id = t.proof_file
 			WHERE f.kind <> 'proof' OR f.merchant_id IS DISTINCT FROM t.merchant_id
 		ORDER BY 1`, nil, func(r pgx.Rows) error {
@@ -351,13 +354,14 @@ func checkTgClicks(ctx context.Context, q Querier) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	// ... a tg_charge is of one merchant, currency and hour (its key), the
+	// ... a tg_charge is of one merchant, currency and hour (its key; a
+	// second of the hour, for clicks that came in late, ends in :2), the
 	// sum of the clicks it books; every click on it is of them
 	err = rowsEach(ctx, q, `SELECT j.id, j.idem_key, -COALESCE((SELECT sum(g.amount) FROM wallet_postings g JOIN wallet_accounts w ON w.id = g.account_id
 				WHERE g.journal_id = j.id AND w.kind = 'tg_balance'), 0),
 			COALESCE(x.n, 0), COALESCE(x.sum, 0), COALESCE(x.odd, 0)
 		FROM wallet_journals j LEFT JOIN LATERAL (SELECT count(*) AS n, sum(c.price) AS sum,
-				count(*) FILTER (WHERE NOT c.charged OR j.idem_key <> 'tg_charge:' || c.merchant_id || ':' || c.currency || ':'
+				count(*) FILTER (WHERE NOT c.charged OR `+tgChargeBase+` <> 'tg_charge:' || c.merchant_id || ':' || c.currency || ':'
 					|| to_char(date_trunc('hour', c.created_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24')) AS odd
 			FROM tg_clicks c WHERE c.journal_id = j.id) x ON true
 		WHERE j.kind = 'tg_charge' AND (COALESCE(x.n, 0) = 0 OR COALESCE(x.odd, 0) > 0 OR COALESCE(x.sum, 0) <> -COALESCE((SELECT sum(g.amount)
@@ -378,7 +382,7 @@ func checkTgClicks(ctx context.Context, q Querier) ([]string, error) {
 	// full, by a tg_click_back of the platform with why; one given back
 	// before has none; no tg_click_back without its click
 	err = rowsEach(ctx, q, `SELECT c.id, c.price, c.journal_id IS NOT NULL, c.back_journal_id, x.n, x.back
-		FROM tg_clicks c CROSS JOIN LATERAL (SELECT count(*) AS n, COALESCE(sum(g.amount) FILTER (WHERE w.kind = 'tg_balance'), 0) AS back
+		FROM tg_clicks c CROSS JOIN LATERAL (SELECT count(DISTINCT j.id) AS n, COALESCE(sum(g.amount) FILTER (WHERE w.kind = 'tg_balance'), 0) AS back
 			FROM wallet_journals j LEFT JOIN wallet_postings g ON g.journal_id = j.id LEFT JOIN wallet_accounts w ON w.id = g.account_id
 			WHERE j.kind = 'tg_click_back' AND j.idem_key = 'tg_click_back:' || c.id) x
 		WHERE c.backed_at IS NOT NULL OR x.n > 0
@@ -394,7 +398,7 @@ func checkTgClicks(ctx context.Context, q Querier) ([]string, error) {
 		if err := r.Scan(&id, &price, &booked, &bj, &n, &back); err != nil {
 			return err
 		}
-		fail("W74 click %d of %d (booked %v) given back: its journal %v, %d tg_click_back of %d", id, price, booked, bj, n, back)
+		fail("W74 click %d of %d (booked %v) given back: its journal %v, %d tg_click_back of %d", id, price, booked, ptrOr(bj), n, back)
 		return nil
 	})
 	if err != nil {

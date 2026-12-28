@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -275,6 +276,7 @@ func (a *App) tgcChargeUntil(ctx context.Context, until time.Time) (int, error) 
 		return 0, err
 	}
 	n := 0
+	var errs []error
 	for _, h := range todo {
 		err := a.inTx(ctx, func(tx pgx.Tx) error {
 			// the 推广金 held first, as a click holds it
@@ -297,9 +299,11 @@ func (a *App) tgcChargeUntil(ctx context.Context, until time.Time) (int, error) 
 			if err != nil || sum == 0 {
 				return err
 			}
-			jid, fresh, err := postJournal(ctx, tx, journal{Kind: "tgc_charge",
-				Idem:     fmt.Sprintf("tgc_charge:%d:%s:%s", h.customer, h.currency, h.at.UTC().Format("2006-01-02T15")),
-				Currency: h.currency, Actor: Actor{Type: "system"}, Note: fmt.Sprintf("%d 次点击", len(ids))},
+			key, err := tgChargeKey(ctx, tx, fmt.Sprintf("tgc_charge:%d:%s:%s", h.customer, h.currency, h.at.UTC().Format("2006-01-02T15")))
+			if err != nil {
+				return err
+			}
+			jid, fresh, err := postJournal(ctx, tx, journal{Kind: "tgc_charge", Idem: key, Currency: h.currency, Actor: Actor{Type: "system"}, Note: fmt.Sprintf("%d 次点击", len(ids))},
 				posting{bal.ID, -sum}, posting{spent.ID, sum})
 			if err != nil {
 				return err
@@ -315,15 +319,13 @@ func (a *App) tgcChargeUntil(ctx context.Context, until time.Time) (int, error) 
 			return nil
 		})
 		if err != nil {
-			return n, err
+			errs = append(errs, fmt.Errorf("tgc_charge: customer %d's hour %s (%s): %w", h.customer, h.at.UTC().Format(time.RFC3339), h.currency, err))
 		}
 	}
 	// the 推一推 whose days are over end; the people whose 推广金 cannot pay
 	// a click are told (TG-S24)
-	if err := tgEndBoosts(ctx, a.DB, 0); err != nil {
-		return n, err
-	}
-	return n, a.tgcTells(ctx)
+	errs = append(errs, tgEndBoosts(ctx, a.DB, 0), a.tgcTells(ctx))
+	return n, errors.Join(errs...)
 }
 
 // tgcTells tells a person once (TG-S24): their 推广金 cannot pay one more
@@ -420,6 +422,10 @@ func backTgcClick(ctx context.Context, tx pgx.Tx, actor AdminActor, id int64, no
 			return Err(http.StatusConflict, "WALLET_DUPLICATE", "this click was given back already: look again")
 		}
 		back = &jid
+		// an account closed since: asked back for them (TG95)
+		if err := tgcClosedBack(ctx, tx, customer, cur); err != nil {
+			return err
+		}
 	}
 	if _, err := tx.Exec(ctx, `UPDATE tgc_clicks SET backed_at = now(), backed_by = $2, back_note = $3, back_journal_id = $4 WHERE id = $1`,
 		id, actor.ID, note, back); err != nil {
@@ -436,6 +442,13 @@ func backTgcClick(ctx context.Context, tx pgx.Tx, actor AdminActor, id int64, no
 // BackTgcClick is the platform giving a person's click back (TG38), with
 // why, once a key.
 func (a *App) BackTgcClick(ctx context.Context, actor AdminActor, id int64, note, idemKey string) (*TgcClick, error) {
+	return a.backTgcClickFor(ctx, actor, id, 0, note, idemKey)
+}
+
+// backTgcClickFor gives a click back once a key: for an appeal, which must
+// wait still (one refused by another administrator meanwhile moves nothing,
+// TG38; review bea0966 F25a-18), or by the platform's own hand (0).
+func (a *App) backTgcClickFor(ctx context.Context, actor AdminActor, id, appeal int64, note, idemKey string) (*TgcClick, error) {
 	note = strings.TrimSpace(note)
 	if n := len([]rune(note)); n < 2 || n > 200 {
 		return nil, ErrValidation("write why (2 to 200 characters)")
@@ -448,6 +461,15 @@ func (a *App) BackTgcClick(ctx context.Context, actor AdminActor, id int64, note
 		var done bool
 		if replayed, err := idemBegin(ctx, tx, scope, idemKey, hashJSON([]any{note}), &done); err != nil || replayed {
 			return err
+		}
+		if appeal != 0 {
+			var status string
+			if err := tx.QueryRow(ctx, `SELECT status FROM tgc_appeals WHERE id = $1 FOR UPDATE`, appeal).Scan(&status); err != nil {
+				return err
+			}
+			if status != "asked" {
+				return errTgcAppealDecided
+			}
 		}
 		if err := backTgcClick(ctx, tx, actor, id, note); err != nil {
 			return err
@@ -665,6 +687,10 @@ func (a *App) AdminTgcAppeals(ctx context.Context, status string) ([]TgcAppeal, 
 	return out, nil
 }
 
+// errTgcAppealDecided: another administrator answered it, or the click was
+// given back meanwhile.
+var errTgcAppealDecided = Err(http.StatusConflict, "TG_APPEAL_DECIDED", "this appeal was answered already")
+
 // DecideTgcAppeal lets a person's appeal through (the click given back, as
 // the platform gives one back, the same key) or refuses it with why.
 func (a *App) DecideTgcAppeal(ctx context.Context, actor AdminActor, id int64, ok bool, answer, idemKey string) (*TgcClick, error) {
@@ -680,7 +706,7 @@ func (a *App) DecideTgcAppeal(ctx context.Context, actor AdminActor, id int64, o
 		return nil, err
 	}
 	if ok {
-		return a.BackTgcClick(ctx, actor, click, cmpOrNote(answer, "申诉通过 / appeal let through: "+note), idemKey)
+		return a.backTgcClickFor(ctx, actor, click, id, cmpOrNote(answer, "申诉通过 / appeal let through: "+note), idemKey)
 	}
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `UPDATE tgc_appeals SET status = 'refused', answer = $2, decided_by = $3, decided_at = now() WHERE id = $1
@@ -689,7 +715,7 @@ func (a *App) DecideTgcAppeal(ctx context.Context, actor AdminActor, id int64, o
 			return err
 		}
 		if tag.RowsAffected() == 0 {
-			return Err(http.StatusConflict, "TG_APPEAL_DECIDED", "this appeal was answered already")
+			return errTgcAppealDecided
 		}
 		return adminAudit(ctx, tx, actor, "tgc.appeal_refused", "tgc_click", click, map[string]any{"appeal": id, "answer": answer})
 	})

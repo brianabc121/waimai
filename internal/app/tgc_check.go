@@ -102,15 +102,18 @@ func checkTgcBooks(ctx context.Context, q Querier) ([]string, error) {
 	}
 	// ... a photo is the person's own, and of one transfer in the three
 	// books: no other top-up or payment of the fees has the upload or the
-	// same picture
+	// same picture (those taken back or turned down apart: shotCounts)
 	err = rowsEach(ctx, q, `SELECT t.id, t.proof_file, 'person ' || COALESCE(f.customer_id, 0) FROM tgc_topups t JOIN fee_files f ON f.id = t.proof_file
 			WHERE f.kind <> 'proof' OR f.customer_id IS DISTINCT FROM t.customer_id
 		UNION ALL SELECT t.id, t.proof_file, 'fee payment ' || p.id FROM tgc_topups t JOIN fee_files f ON f.id = t.proof_file
 			JOIN fee_files g ON g.id <> f.id AND g.sha256 = f.sha256 OR g.id = f.id JOIN fee_payments p ON p.proof_file = g.id
+			WHERE t.`+shotCounts+` AND p.`+shotCounts+`
 		UNION ALL SELECT t.id, t.proof_file, 'merchant top-up ' || o.id FROM tgc_topups t JOIN fee_files f ON f.id = t.proof_file
 			JOIN fee_files g ON g.id <> f.id AND g.sha256 = f.sha256 OR g.id = f.id JOIN tg_topups o ON o.proof_file = g.id
+			WHERE t.`+shotCounts+` AND o.`+shotCounts+`
 		UNION ALL SELECT t.id, t.proof_file, 'top-up ' || o.id FROM tgc_topups t JOIN fee_files f ON f.id = t.proof_file
 			JOIN fee_files g ON g.sha256 = f.sha256 JOIN tgc_topups o ON o.proof_file = g.id AND o.id < t.id
+			WHERE t.`+shotCounts+` AND o.`+shotCounts+`
 		ORDER BY 1`, nil, func(r pgx.Rows) error {
 		var id, file int64
 		var other string
@@ -184,6 +187,39 @@ func checkTgcBooks(ctx context.Context, q Querier) ([]string, error) {
 		}
 		fail("W83 payment back %d goes to top-up %d's account (…%s, the top-up's …%s); the top-up confirmed last when asked was %v",
 			id, topup, tail, was, ptrOr(last))
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	// ... whose transfer still stood when it was paid; none waits to go to
+	// one taken back
+	err = rowsEach(ctx, q, `SELECT r.id, r.status, t.id FROM tgc_refunds r JOIN tgc_topups t ON t.id = r.topup_id
+		WHERE t.status = 'revoked' AND (r.status = 'asked' OR r.status IN ('paid', 'revoked') AND r.decided_at > t.revoked_at) ORDER BY r.id`, nil,
+		func(r pgx.Rows) error {
+			var id, topup int64
+			var status string
+			if err := r.Scan(&id, &status, &topup); err != nil {
+				return err
+			}
+			fail("W83 payment back %d (%s) goes to top-up %d's account, which was taken back before", id, status, topup)
+			return nil
+		})
+	if err != nil {
+		return nil, err
+	}
+	// ... a closed account holds nothing but what is asked back for it
+	// (TG95): its person can ask for nothing any more
+	err = rowsEach(ctx, q, `SELECT w.customer_id, w.currency, w.balance, x.asked FROM wallet_accounts w JOIN customers c ON c.id = w.customer_id
+		CROSS JOIN LATERAL (SELECT COALESCE(sum(r.amount), 0)::bigint AS asked FROM tgc_refunds r
+			WHERE r.customer_id = w.customer_id AND r.currency = w.currency AND r.status = 'asked') x
+		WHERE w.kind = 'tgc_balance' AND c.closed_at IS NOT NULL AND w.balance <> x.asked ORDER BY 1, 2`, nil, func(r pgx.Rows) error {
+		var c, holds, asked int64
+		var cur string
+		if err := r.Scan(&c, &cur, &holds, &asked); err != nil {
+			return err
+		}
+		fail("W83 the closed account %d's 推广金 (%s) holds %d, %d of it asked back", c, cur, holds, asked)
 		return nil
 	})
 	if err != nil {
@@ -324,7 +360,7 @@ func checkTgcClicks(ctx context.Context, q Querier) ([]string, error) {
 				WHERE g.journal_id = j.id AND w.kind = 'tgc_balance'), 0),
 			COALESCE(x.n, 0), COALESCE(x.sum, 0), COALESCE(x.odd, 0)
 		FROM wallet_journals j LEFT JOIN LATERAL (SELECT count(*) AS n, sum(c.price) AS sum,
-				count(*) FILTER (WHERE NOT c.charged OR j.idem_key <> 'tgc_charge:' || c.customer_id || ':' || c.currency || ':'
+				count(*) FILTER (WHERE NOT c.charged OR `+tgChargeBase+` <> 'tgc_charge:' || c.customer_id || ':' || c.currency || ':'
 					|| to_char(date_trunc('hour', c.created_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24')) AS odd
 			FROM tgc_clicks c WHERE c.journal_id = j.id) x ON true
 		WHERE j.kind = 'tgc_charge' AND (COALESCE(x.n, 0) = 0 OR COALESCE(x.odd, 0) > 0 OR COALESCE(x.sum, 0) <> -COALESCE((SELECT sum(g.amount)

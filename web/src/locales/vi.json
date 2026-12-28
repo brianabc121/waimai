@@ -22557,7 +22557,7 @@
  "tg.n.short":"Tín dụng quảng cáo chỉ còn {v}, không đủ cho một lượt nhấp: quảng cáo đã dừng và tự chạy lại khi bạn nạp tiền.",
  "tg.n.low":"Tín dụng quảng cáo còn {v}, chưa đủ ngân sách ba ngày (tổng {b} mỗi ngày).",
  "tg.n.paused":"Nền tảng đã tạm dừng quảng cáo của “{b}”: {s}",
- "tg.n.stopped":"“{b}” đã tiêu hết ngân sách hôm nay và sẽ chạy tiếp ngày mai; tăng ngân sách để chạy tiếp hôm nay.",
+ "tg.n.stopped":"“{b}” đã tiêu hết ngân sách hôm nay và sẽ chạy tiếp ngày mai; muốn chạy tiếp hôm nay, hãy tăng ngân sách sao cho phần còn lại đủ trả ít nhất một lượt nhấp ở giá thầu cao nhất.",
  "tg.n.low_rating":"“{b}” có điểm dưới 3,5 nên quảng cáo không hiển thị; sẽ tự chạy lại khi đạt 3,5 trở lên.",
  "tg.n.country_off":"Nền tảng chưa mở quảng cáo tài trợ ở nước bạn: bạn có thể đặt chiến dịch và nạp tiền trước, quảng cáo sẽ chạy khi mở.",
  "tg.n.not_here":"Nền tảng chưa đặt giá sàn cho nước bạn nên chưa thể bắt đầu chiến dịch.",

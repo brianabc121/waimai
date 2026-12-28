@@ -6,6 +6,7 @@
 // characters, and a screenshot; it counts once the platform confirms it
 // arrived. A screenshot is for one transfer, here or anywhere (W83).
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { exactMinor } from '../../amountText'
 import { blob } from '../../api'
 import { money, t, toMinor } from '../../i18n'
 import { shrink } from '../../photo'
@@ -56,8 +57,8 @@ async function addShot(ev: Event) {
 async function submit() {
   if (busy.value) return
   error.value = ''
-  const amount = toMinor(f.amount)
-  if (!(amount > 0)) { error.value = t('tb.e.money'); return }
+  const amount = exactMinor(f.amount)
+  if (!amount) { error.value = t('tb.e.money'); return }
   if (f.payer.trim().length < 4) { error.value = t('tb.p.e_payer'); return }
   if (!f.time) { error.value = t('tb.p.e_time'); return }
   if (!/^[0-9A-Za-z]{4,8}$/.test(f.ref.trim())) { error.value = t('tb.p.e_ref'); return }

@@ -14,7 +14,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ApiError, blob, get, post, put } from '../../api'
 import { exactMinor } from '../../amountText'
 import { extend, has, money, t } from '../../i18n'
-import { stableKey } from '../../retry'
+import { latest, stableKey } from '../../retry'
 import { tgSigned } from '../../tg'
 import type { TgcBill } from '../../tgBoost'
 import { type TgcBoard, type TgcLimits, type TgcLineRow, type TgcRefundPage, type TgcRefundRow, type TgcTopupPage, type TgcTopupRow, type TgcWalletRow, tgcQuery } from '../../tgcAdmin'
@@ -51,8 +51,12 @@ extend({
   'ad.tgc.p.confirm_h': ['确认 {m} 的充值', 'Confirm the top-up of {m}'], 'ad.tgc.p.reject_h': ['退回 {m} 的充值', 'Send back the top-up of {m}'],
   'ad.tgc.p.revoke_h': ['撤销 {m} 的充值', 'Take back the top-up of {m}'],
   'ad.tgc.p.said': ['本人说转了 {v}', 'They say they sent {v}'], 'ad.tgc.p.amount': ['实际到账', 'What arrived'],
+  'ad.tgc.p.more': ['再核对一次：要记 {a}，本人说的是 {s}，记完可用的会到 {z}（一次最多 {m}，最多存 {c}）。没错就再点一次。',
+    'Check once more: {a} to book, they said {s}, and the credit would be {z} (at most {m} a top-up, {c} held). Press again if it is right.'],
+  'ad.tgc.p.sure': ['没错，记这么多', 'It is right, book it'],
   'ad.tgc.p.note_diff': ['备注（到账金额和本人说的不一样时必填）', 'Note (needed when what arrived is not what they said)'],
   'ad.tgc.p.note': ['原因（必填，本人看得到）', 'Why (needed; they see it)'],
+  'ad.tgc.p.back': ['将从个人推广金减掉 {v}', '{v} goes out of the credit'], 'ad.tgc.f.back': ['将加回个人推广金 {v}', '{v} goes back into the credit'],
   'ad.tgc.p.revoke_warn': ['撤销会记一张反向凭证，个人推广金减掉这么多；已经花掉、退掉的撤不回，可用的不够就不能撤。',
     'Taking it back writes a reversing entry and the credit goes down by this much; what was spent or paid back cannot come back, so it is refused when the credit does not hold it.'],
   'ad.tgc.f.st.asked': ['待转账', 'Waiting'], 'ad.tgc.f.st.paid': ['已转回', 'Sent'], 'ad.tgc.f.st.rejected': ['没同意', 'Declined'],
@@ -67,7 +71,8 @@ extend({
   'ad.tgc.f.pay_hint': ['只转到原来付款的那个账户，先线下转账，再在这里记下：个人推广金减少这么多。可以比申请的少，不能多。',
     'Send it only to the account the money came from, then record it here: the credit goes down by this much. It may be less than asked, never more.'],
   'ad.tgc.f.amount': ['转了多少', 'Amount sent'], 'ad.tgc.f.paid_on': ['付款日期', 'Date sent'], 'ad.tgc.f.ref': ['转账单号', 'Transfer reference'],
-  'ad.tgc.f.note_opt': ['备注（可不填）', 'Note (optional)'],
+  'ad.tgc.f.note_opt': ['备注（转的比申请的少时必填，本人看得到）', 'Note (needed when less than asked was sent; they see it)'],
+  'ad.tgc.f.e_less': ['转的比申请的少，写一下原因（至少 2 个字）', 'Less than was asked: say why (2 characters or more)'],
   'ad.tgc.f.revoke_warn': ['转账被退回之类，钱没出去：撤销以后钱回到个人推广金。', 'For a transfer that bounced and never left: the money goes back into the credit.'],
   'ad.tgc.lm.hint': ['每种币种一行：一次最少、最多充多少，账上最多存多少（连等着确认的一起算），推一推每天最少花多少。没有这一行的币种不能充。',
     'A row a currency: the least and the most one top-up may be, the most the credit may hold (with the top-ups waiting), and the least a 推一推 spends a day. A currency with no row cannot be topped up.'],
@@ -92,6 +97,9 @@ extend({
   'ad.tgc.e.TG_REFUND_OVER': ['不能比申请的多：最多 {v}', 'No more than was asked: at most {v}'],
   'ad.tgc.e.TG_TOPUP_DECIDED': ['这笔充值已经处理过了，列表已刷新', 'This top-up was dealt with already: the list is fresh now'],
   'ad.tgc.e.TG_REFUND_DECIDED': ['这笔申请已经处理过了，列表已刷新', 'This request was dealt with already: the list is fresh now'],
+  'ad.tgc.e.TGC_PAYER_GONE': ['要转回去的那笔充值已经撤销了：选“不同意”，请本人重新申请', 'The top-up this was to go back to was taken back: decline it, and they ask again'],
+  'ad.tgc.e.TGC_CLOSED': ['这个人的账号已经注销，剩下的钱只能转回给本人，不能不同意', 'The account is closed: what is left goes back to them, this cannot be declined'],
+  'ad.tgc.e.TGC_NO_PAYER': ['这个人没有一笔确认着的充值，没有账户可以转回去', 'No top-up of theirs stands: there is no account to send this back to'],
 })
 
 const TZ = 'Asia/Manila'
@@ -119,17 +127,23 @@ async function loadWallets() {
   try {
     board.value = await get<TgcBoard>(tgcQuery('/admin/tgc/wallets', { q: q.value.trim() }))
     if (open.value) await showLines(open.value.w, true)
+    // the open bill too: a top-up confirmed on the other tab is in it
+    if (billOf.value) await showBill(billOf.value.w, billOf.value.month, true)
   } catch (e) { error.value = (e as Error).message }
 }
 // a person's month: the book and the clicks, the same the person sees (MePromote)
+const billTurn = latest()
 const billOf = ref<{ w: TgcWalletRow; month: string; bill: TgcBill | null } | null>(null)
-async function showBill(w: TgcWalletRow, month = '') {
-  if (!month && billOf.value?.w.customer_id === w.customer_id && billOf.value.w.currency === w.currency) { billOf.value = null; return }
-  billOf.value = { w, month, bill: billOf.value?.w === w ? billOf.value.bill : null }
+async function showBill(w: TgcWalletRow, month = '', again = false) {
+  if (!month && !again && billOf.value?.w.customer_id === w.customer_id && billOf.value.w.currency === w.currency) { billOf.value = null; return }
+  // nothing under a month but its own numbers: empty until they are here,
+  // and the answer of a month left since is dropped (review bea0966 F25a-13)
+  const mine = billTurn.next()
+  billOf.value = { w, month, bill: null }
   try {
     const b = await get<TgcBill>(tgcQuery('/admin/tgc/bill', { customer_id: w.customer_id, currency: w.currency, month }))
-    billOf.value = { w, month: b.month, bill: b }
-  } catch (e) { error.value = (e as Error).message }
+    if (mine() && billOf.value) billOf.value = { w, month: b.month, bill: b }
+  } catch (e) { if (mine()) error.value = (e as Error).message }
 }
 async function showLines(w: TgcWalletRow, again = false) {
   if (!again && open.value?.w.customer_id === w.customer_id && open.value.w.currency === w.currency) { open.value = null; return }
@@ -167,9 +181,9 @@ async function payer(topupID: number) {
   try { payers[topupID] = (await get<{ payer: string }>(`/admin/tgc/topups/${topupID}/payer`)).payer } catch (e) { error.value = (e as Error).message }
 }
 type PAct = 'confirm' | 'reject' | 'revoke'
-const pa = reactive({ open: false, what: 'confirm' as PAct, p: null as TgcTopupRow | null, amount: '', note: '', error: '' })
+const pa = reactive({ open: false, what: 'confirm' as PAct, p: null as TgcTopupRow | null, amount: '', note: '', error: '', sure: false })
 const paKeys = stableKey()
-function openP(what: PAct, p: TgcTopupRow) { Object.assign(pa, { open: true, what, p, amount: String((p.confirmed ?? p.amount) / 100), note: '', error: '' }) }
+function openP(what: PAct, p: TgcTopupRow) { Object.assign(pa, { open: true, what, p, amount: String((p.confirmed ?? p.amount) / 100), note: '', error: '', sure: false }) }
 async function decideP() {
   const p = pa.p
   if (!p || busy.value) return
@@ -180,7 +194,7 @@ async function decideP() {
     const amount = exactMinor(pa.amount)
     if (!amount) { pa.error = t('ad.tgc.e.amount'); return }
     if (amount !== p.amount && note.length < 2) { pa.error = t('ad.tgc.e.note'); return }
-    body = { amount, note }
+    body = pa.sure ? { amount, note, sure: true } : { amount, note }
   } else if (note.length < 2) { pa.error = t('ad.tgc.e.note'); return }
   busy.value = true
   try {
@@ -188,6 +202,13 @@ async function decideP() {
     await post(`/admin/tgc/topups/${p.id}/${pa.what}`, body, pa.what === 'reject' ? undefined : { 'Idempotency-Key': paKeys.for({ id: p.id, what: pa.what, ...body }) })
     paKeys.done(); pa.open = false; notice.value = t('ad.tgc.done'); await loadTopups()
   } catch (e) {
+    // likely a digit too many: read once more, and the button says so
+    if (e instanceof ApiError && e.code === 'TGC_CONFIRM_MORE') {
+      const d = (e.details ?? {}) as { said: number; amount: number; after: number; max?: number; cap?: number }
+      const v = (n?: number) => n == null ? '—' : money(n, p.currency)
+      pa.error = t('ad.tgc.p.more', { a: v(d.amount), s: v(d.said), z: v(d.after), m: v(d.max), c: v(d.cap) }); pa.sure = true
+      return
+    }
     pa.error = said(e, p.currency)
     if (e instanceof ApiError && e.code === 'TG_TOPUP_DECIDED') loadTopups()
   } finally { busy.value = false }
@@ -209,6 +230,7 @@ async function loadRefunds(more = false) {
 type FAct = 'pay' | 'reject' | 'revoke'
 const fa = reactive({ open: false, what: 'pay' as FAct, r: null as TgcRefundRow | null, amount: '', paid_on: today, ref: '', note: '', error: '' })
 watch(() => [pa.amount, pa.note], () => { pa.error = '' })
+watch(() => pa.amount, () => { pa.sure = false }) // another amount is looked at anew
 watch(() => [fa.amount, fa.paid_on, fa.ref, fa.note], () => { fa.error = '' })
 const faKeys = stableKey()
 function openF(what: FAct, r: TgcRefundRow) {
@@ -225,6 +247,7 @@ async function decideF() {
     const amount = exactMinor(fa.amount)
     if (!amount) { fa.error = t('ad.tgc.e.amount'); return }
     if (!fa.paid_on || !fa.ref.trim()) { fa.error = t('ad.tgc.e.ref'); return }
+    if (amount < r.amount && note.length < 2) { fa.error = t('ad.tgc.f.e_less'); return }
     body = { amount, paid_on: fa.paid_on, transfer_ref: fa.ref.trim(), note }
   } else if (note.length < 2) { fa.error = t('ad.tgc.e.note'); return }
   busy.value = true
@@ -468,6 +491,7 @@ const tagOf = (s: string) => ({ ok: s === 'confirmed' || s === 'paid', warn: s =
       <div class="sheet center">
         <div class="sheet-head"><h2>{{ t(`ad.tgc.p.${pa.what}_h`, { m: who(pa.p) }) }}</h2></div>
         <div class="sheet-body stack">
+          <p v-if="pa.what === 'revoke'" style="margin:0" data-testid="atgc-p-back"><b>{{ t('ad.tgc.p.back', { v: money(pa.p.confirmed ?? pa.p.amount, pa.p.currency) }) }}</b></p>
           <p style="margin:0">{{ t('ad.tgc.p.said', { v: money(pa.p.amount, pa.p.currency) }) }}
             <span class="muted small"> · {{ t('ad.tgc.p.from', { p: pa.p.payer_tail }) }} · {{ t('ad.tgc.p.ref', { s: pa.p.ref_tail }) }}</span></p>
           <p v-if="pa.what === 'revoke'" class="banner warn" style="margin:0">{{ t('ad.tgc.p.revoke_warn') }}</p>
@@ -477,7 +501,7 @@ const tagOf = (s: string) => ({ ok: s === 'confirmed' || s === 'paid', warn: s =
         </div>
         <div class="sheet-foot row" style="gap:8px">
           <button class="btn grow" @click="pa.open = false">{{ t('cancel') }}</button>
-          <button class="btn primary grow" :disabled="busy" data-testid="atgc-p-do" @click="decideP">{{ t('ad.tgc.p.' + pa.what) }}</button>
+          <button class="btn primary grow" :disabled="busy" data-testid="atgc-p-do" @click="decideP">{{ t(pa.sure ? 'ad.tgc.p.sure' : 'ad.tgc.p.' + pa.what) }}</button>
         </div>
       </div>
     </div>
@@ -486,6 +510,7 @@ const tagOf = (s: string) => ({ ok: s === 'confirmed' || s === 'paid', warn: s =
       <div class="sheet center">
         <div class="sheet-head"><h2>{{ t(`ad.tgc.f.${fa.what}_h`, { m: who(fa.r) }) }}</h2></div>
         <div class="sheet-body stack">
+          <p v-if="fa.what === 'revoke'" style="margin:0" data-testid="atgc-f-back"><b>{{ t('ad.tgc.f.back', { v: money(fa.r.paid ?? fa.r.amount, fa.r.currency) }) }}</b></p>
           <p style="margin:0">{{ t('ad.tgc.f.asked_for', { v: money(fa.r.amount, fa.r.currency) }) }} · {{ t('ad.tgc.f.to', { p: fa.r.payer_tail, n: fa.r.topup_id }) }}</p>
           <p v-if="fa.what === 'pay' && payers[fa.r.topup_id]" style="margin:0" data-testid="atgc-f-sheet-payer"><b>{{ t('ad.tgc.p.payer_is', { s: payers[fa.r.topup_id] }) }}</b></p>
           <p v-if="fa.what === 'pay'" class="muted small" style="margin:0">{{ t('ad.tgc.f.pay_hint') }}</p>

@@ -62,6 +62,10 @@ export interface TgBrandPlan { brand_id: number; brand_name: string; rating: num
 export interface TgPlansPage {
   currency: string; timezone: string; country: string; on: boolean; available: number
   floor: TgFloor | null; coming: TgFloor | null; brands: TgBrandPlan[]
+  // the store's plans of the plaza's channels, which spend the same credit
+  channels: TgPlan[]
+  // the daily budgets and the least bid of every plan of the merchant that spends this credit
+  budgets: number; least: number
   // the platform keeps the merchant off the ads now (TG52)
   blocked?: TgBlock | null
   // the floor in force at each kind of place, null where the platform set none
@@ -291,7 +295,7 @@ extend({
   'tg.n.short': ['推广金只剩 {v}，不够付一次点击，推广已经停了；充值以后自动接着投。', 'Ads credit is down to {v}, not enough for one click: the ads stopped, and go on by themselves once you top up.'],
   'tg.n.low': ['推广金还剩 {v}，不到三天的预算（每天合计 {b}）。', 'Ads credit is down to {v}, less than three days of your budgets ({b} a day together).'],
   'tg.n.paused': ['平台暂停了“{b}”的推广：{s}', 'The platform paused the ads of “{b}”: {s}'],
-  'tg.n.stopped': ['“{b}”今天的预算花完了，明天接着投；想今天接着投就调高预算。', '“{b}” spent its budget for today and goes on tomorrow; raise the budget to go on today.'],
+  'tg.n.stopped': ['“{b}”今天的预算花完了，明天接着投；想今天接着投就调高预算（调高以后剩下的至少够付一次最高出价）。', '“{b}” spent its budget for today and goes on tomorrow; to go on today, raise the budget so that what is left of it pays at least one click at your highest bid.'],
   'tg.n.low_rating': ['“{b}”的评分低于 3.5，广告不出；评分回到 3.5 以上自动接着投。', '“{b}” is rated below 3.5, so its ads are not shown; they come back by themselves at 3.5 or more.'],
   'tg.n.country_off': ['平台还没在你所在的国家开放竞价推广：可以先设好计划、充好推广金，开放以后自动投。', 'The platform has not opened sponsored listings in your country yet: you can set your campaign and top up now, and the ads start once it opens.'],
   'tg.n.not_here': ['平台还没给你所在的国家定底价，暂时开不了推广计划。', 'The platform has not set a floor for your country yet, so a campaign cannot be started.'],

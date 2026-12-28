@@ -9,7 +9,7 @@
 // Chinese and English, as the back office.
 import { onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { get, newKey, post } from '../../api'
+import { ApiError, get, newKey, post } from '../../api'
 import { extend, money, t } from '../../i18n'
 import { type TgcAppealRow, type TgcBlockRow, type TgcBoostRow, type TgcClickRow, tgcQuery } from '../../tgcAdmin'
 import { clock, dayOf } from '../staff/time'
@@ -50,6 +50,7 @@ extend({
   'ad.tgcb.b.forever': ['一直', 'For good'], 'ad.tgcb.b.until_d': ['到 {d}', 'Until {d}'], 'ad.tgcb.b.lifted': ['已解除：{s}', 'Lifted: {s}'],
   'ad.tgcb.b.lift': ['解除', 'Lift'], 'ad.tgcb.b.lift_ask': ['解除的原因（必填）', 'Why it is lifted (needed)'], 'ad.tgcb.b.none': ['没有人被禁投。', 'Nobody is barred.'],
   'ad.tgcb.e.note': ['写一下原因（至少 2 个字）', 'Say why (2 characters or more)'], 'ad.tgcb.e.who': ['填顾客号', 'Enter the customer number'],
+  'ad.tgcb.e.decided': ['这条申诉已经处理过了，列表已刷新', 'This appeal was answered already: the list is fresh now'],
   'ad.tgcb.done': ['已记下', 'Recorded'],
 })
 
@@ -71,7 +72,10 @@ function ask(what: string, need = true): string | null {
 async function act(f: () => Promise<unknown>, again: () => Promise<void>) {
   if (busy.value) return
   busy.value = true; error.value = ''; notice.value = ''
-  try { await f(); notice.value = t('ad.tgcb.done'); await again() } catch (e) { error.value = (e as Error).message } finally { busy.value = false }
+  try { await f(); notice.value = t('ad.tgcb.done'); await again() } catch (e) {
+    // answered by somebody else meanwhile: the list as it is now
+    if (e instanceof ApiError && e.code === 'TG_APPEAL_DECIDED') { await again(); error.value = t('ad.tgcb.e.decided') } else error.value = (e as Error).message
+  } finally { busy.value = false }
 }
 
 // ---- the 推一推 ----

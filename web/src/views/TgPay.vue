@@ -6,10 +6,11 @@
 // the 推广金 (W76). The accounts and the screenshot are the fees' own, and a
 // screenshot is of one transfer, here or there.
 import { onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { exactMinor } from '../amountText'
 import { blob, get, post } from '../api'
 import { sendFile } from '../directUpload'
 import type { FeePayAccount } from '../fees'
-import { money, t, toMinor } from '../i18n'
+import { money, t } from '../i18n'
 import { shrink } from '../photo'
 import { refused, stableKey } from '../retry'
 import { currentRole } from '../session'
@@ -70,9 +71,9 @@ async function addShot(ev: Event) {
 async function submit() {
   if (busy.value) return
   error.value = ''
-  const amount = toMinor(f.amount)
+  const amount = exactMinor(f.amount)
   const at = f.time ? fromInput(f.time, props.tz) : null
-  if (!(amount > 0)) { error.value = t('fw.p.bad_amount'); return }
+  if (!amount) { error.value = t('fw.p.bad_amount'); return }
   if (!at) { error.value = t('fw.p.bad_time'); return }
   if (!/^[0-9A-Za-z]{4,8}$/.test(f.ref.trim())) { error.value = t('fw.p.bad_ref'); return }
   if (!f.proof) { error.value = t('fw.p.bad_photo'); return }

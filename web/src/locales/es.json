@@ -22557,7 +22557,7 @@
  "tg.n.short":"Al crédito publicitario le quedan {v}, no alcanza para un clic: los anuncios se detuvieron y siguen solos cuando recargue.",
  "tg.n.low":"Al crédito publicitario le quedan {v}, menos de tres días de sus presupuestos ({b} al día en total).",
  "tg.n.paused":"La plataforma pausó los anuncios de «{b}»: {s}",
- "tg.n.stopped":"«{b}» agotó su presupuesto de hoy y sigue mañana; suba el presupuesto para seguir hoy.",
+ "tg.n.stopped":"«{b}» agotó su presupuesto de hoy y sigue mañana; para seguir hoy, suba el presupuesto de modo que lo que quede alcance al menos para un clic a su puja máxima.",
  "tg.n.low_rating":"«{b}» tiene una valoración menor de 3,5, así que sus anuncios no se muestran; vuelven solos al llegar a 3,5 o más.",
  "tg.n.country_off":"La plataforma aún no abrió los anuncios patrocinados en su país: puede preparar su campaña y recargar ahora, y los anuncios empiezan cuando abra.",
  "tg.n.not_here":"La plataforma aún no fijó un precio mínimo para su país, así que no se puede iniciar una campaña.",

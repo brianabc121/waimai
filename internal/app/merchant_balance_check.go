@@ -393,6 +393,21 @@ func checkMerchantBalances(ctx context.Context, q Querier) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	// ... one transfer to a merchant is one payout that stands (MB_REF_USED)
+	err = rowsEach(ctx, q, `SELECT d.merchant_id, d.currency, upper(btrim(d.transfer_ref)), array_agg(d.id ORDER BY d.id)::text
+		FROM merchant_withdrawals d WHERE d.kind = 'payout' AND d.status = 'done' AND NOT d.carried AND d.transfer_ref <> ''
+		GROUP BY 1, 2, 3 HAVING count(*) > 1 ORDER BY 1, 2, 3`, nil, func(r pgx.Rows) error {
+		var m int64
+		var cur, ref, ids string
+		if err := r.Scan(&m, &cur, &ref, &ids); err != nil {
+			return err
+		}
+		fail("W71 merchant %d's payouts %s (%s) are of one transfer, %s", m, ids, cur, ref)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
 	err = rowsEach(ctx, q, `SELECT j.id, j.kind, j.idem_key FROM wallet_journals j
 		WHERE j.kind IN ('mb_payout', 'mb_payout_revoke', 'mb_to_fee', 'mb_to_fee_revoke', 'mb_to_tg', 'mb_to_tg_revoke') AND NOT EXISTS (
 			SELECT 1 FROM merchant_withdrawals d WHERE j.idem_key = j.kind || ':' || d.id

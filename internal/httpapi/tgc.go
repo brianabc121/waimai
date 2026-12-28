@@ -356,11 +356,12 @@ func (s *Server) adminConfirmTgcTopup(c *gin.Context) {
 	var in struct {
 		Amount int64  `json:"amount"` // 0: what the person said
 		Note   string `json:"note"`
+		Sure   bool   `json:"sure"` // TGC_CONFIRM_MORE was looked at
 	}
 	if !bind(c, &in) {
 		return
 	}
-	out, err := s.App.ConfirmTgcTopup(c, adminActor(c), id, in.Amount, in.Note, c.GetHeader("Idempotency-Key"))
+	out, err := s.App.ConfirmTgcTopup(c, adminActor(c), id, in.Amount, in.Note, in.Sure, c.GetHeader("Idempotency-Key"))
 	reply(c, gin.H{"topup": out}, err)
 }
 

@@ -9,7 +9,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { money, t, toMinor } from '../../i18n'
-import { newKey } from '../../api'
+import { refused, stableKey } from '../../retry'
 import {
   boostLine, boostOffer, changeBoost, missText, startBoost, stopBoost, tbError, whyText,
   type BoostKind, type BoostOffer,
@@ -25,7 +25,7 @@ const fixTo = { market: `/market/${ref_}/edit`, house: `/homes/${ref_}/edit`, yp
 const offer = ref<BoostOffer | null>(null)
 const error = ref(''), note = ref(''), busy = ref(false)
 const f = reactive({ daily: 0, dailyOwn: false, dailyText: '', days: 3, bidOwn: false, bidText: '' })
-let key = newKey()
+const keys = stableKey()
 
 const cur = computed(() => offer.value?.target.currency || 'PHP')
 const m = (v: number) => money(v, cur.value)
@@ -71,9 +71,11 @@ async function act(f: () => Promise<unknown>, done: string) {
 }
 function start() {
   if (!check()) return
+  // the bid that is on the page, the suggested one too: "at most {b} a
+  // click" is what they agreed to (TG81)
+  const body = { target_kind: kind, ref: offer.value!.target.ref, daily: daily.value, days: f.days, bid: bid.value }
   void act(async () => {
-    await startBoost({ target_kind: kind, ref: offer.value!.target.ref, daily: daily.value, days: f.days, bid: f.bidOwn ? bid.value : 0 }, key)
-    key = newKey()
+    try { await startBoost(body, keys.for(body)); keys.done() } catch (e) { if (refused(e)) keys.done(); throw e }
   }, t('tb.b.started'))
 }
 function save() { if (on.value && check()) void act(() => changeBoost(on.value!.id, daily.value, bid.value), t('tb.b.saved')) }
@@ -134,7 +136,7 @@ function stop() { if (on.value && confirm(t('tb.b.stop_ask'))) void act(() => st
         <p class="total" data-testid="tb-b-total">{{ t('tb.b.total', { t: m(total), d: m(daily), n: on ? on.days : f.days, b: m(bid) }) }}</p>
         <div class="avail">
           <span>{{ t('tb.b.avail') }} <b data-testid="tb-b-available">{{ m(offer.available) }}</b></span>
-          <router-link to="/me/promote" class="btn small">{{ t('tb.topup') }}</router-link>
+          <router-link :to="{ path: '/me/promote', query: { currency: cur } }" class="btn small" data-testid="tb-b-topup">{{ t('tb.topup') }}</router-link>
         </div>
         <small v-if="offer.available < daily" class="muted">{{ t('tb.b.short') }}</small>
         <small class="muted">{{ t('tb.b.count', { n: offer.count, m: offer.most }) }}</small>

@@ -41,15 +41,20 @@ const office = computed(() => {
   return h?.perms.includes('hq.finance') ? h : null
 })
 const available = computed(() => page.value?.available ?? 0)
-const plans = computed(() => (page.value?.brands ?? []).flatMap(b => b.plan ? [b.plan] : []))
+// the store's plans, those of the plaza's channels too, for they spend the
+// same credit; not one from before its brand went up to the head office,
+// which shows no more (review bea0966 F25b-1, F25b-3)
+const plans = computed(() => [...(page.value?.brands ?? []).flatMap(b => b.plan && !b.chain ? [b.plan] : []), ...(page.value?.channels ?? [])])
 const running = computed(() => plans.value.filter(p => p.active && !p.paused))
 const budgets = computed(() => running.value.reduce((s, p) => s + p.daily_budget, 0))
 const spent = computed(() => plans.value.reduce((s, p) => s + p.spent, 0))
 const paid = computed(() => plans.value.reduce((s, p) => s + p.paid, 0))
 const clicks = computed(() => plans.value.reduce((s, p) => s + p.clicks, 0))
 const shows = computed(() => plans.value.reduce((s, p) => s + p.shows, 0))
-const least = computed(() => { const v = running.value.map(tgLeast).filter(x => x > 0); return v.length ? Math.min(...v) : 0 })
-const days = computed(() => budgets.value > 0 ? Math.floor(Math.max(available.value, 0) / budgets.value) : null)
+// how long the credit lasts, and whether it pays one more click: by every
+// plan of the merchant that spends it, as the platform's message says it
+const daily = computed(() => page.value?.budgets ?? 0)
+const days = computed(() => daily.value > 0 ? Math.floor(Math.max(available.value, 0) / daily.value) : null)
 const pct = (a: number, b: number) => b > 0 ? Math.min(100, Math.round(a / b * 100)) : 0
 const rate = (c: number, s: number) => s > 0 ? `${(c / s * 100).toFixed(1)}%` : '—'
 
@@ -79,14 +84,20 @@ const notes = computed(() => {
   if (p.blocked) out.push({ text: p.blocked.until ? t('tg.n.blocked_until', { d: dayOf(p.blocked.until, p.timezone), s: p.blocked.note }) : t('tg.n.blocked', { s: p.blocked.note }), kind: 'bad' })
   if (!p.floor) out.push({ text: t('tg.n.not_here'), kind: 'warn' })
   else if (!p.on) out.push({ text: t('tg.n.country_off'), kind: 'warn' })
-  if (running.value.length && available.value < least.value) out.push({ text: t('tg.n.short', { v: m(Math.max(available.value, 0)) }), kind: 'bad' })
-  else if (running.value.length && available.value < 3 * budgets.value) out.push({ text: t('tg.n.low', { v: m(available.value), b: m(budgets.value) }), kind: 'warn' })
+  if (daily.value > 0 && available.value < p.least) out.push({ text: t('tg.n.short', { v: m(Math.max(available.value, 0)) }), kind: 'bad' })
+  else if (daily.value > 0 && available.value < 3 * daily.value) out.push({ text: t('tg.n.low', { v: m(available.value), b: m(daily.value) }), kind: 'warn' })
   for (const b of p.brands) {
     const x = b.plan
-    if (!x || !x.active) continue
+    if (!x || !x.active || b.chain) continue
     if (x.paused) out.push({ text: t('tg.n.paused', { b: b.brand_name, s: x.pause_note }), kind: 'bad' })
     else if (b.e === 0) out.push({ text: t('tg.n.low_rating', { b: b.brand_name }), kind: 'warn' })
     else if (x.stopped) out.push({ text: t('tg.n.stopped', { b: b.brand_name }), kind: 'info' })
+  }
+  for (const x of p.channels ?? []) {
+    if (!x.active) continue
+    const b = `${x.brand_name} · ${t('tg.ch.' + x.channel)}`
+    if (x.paused) out.push({ text: t('tg.n.paused', { b, s: x.pause_note }), kind: 'bad' })
+    else if (x.stopped) out.push({ text: t('tg.n.stopped', { b }), kind: 'info' })
   }
   if (p.coming) out.push({ text: t('tg.n.coming', { d: dayOf(p.coming.starts_at, p.timezone), f: m(p.coming.floor), m: m(p.coming.min_daily) }), kind: 'info' })
   return out
@@ -107,7 +118,7 @@ async function stop(b: TgBrandPlan) {
         <div class="ox-panel card cash">
           <span class="l">{{ t('tg.available') }}</span>
           <b class="v" data-testid="tg-o-available">{{ m(available) }}</b>
-          <div class="row between s"><span v-if="days != null">{{ t('tg.o.days', { v: m(budgets), n: days }) }}</span><span v-else></span>
+          <div class="row between s"><span v-if="days != null">{{ t('tg.o.days', { v: m(daily), n: days }) }}</span><span v-else></span>
             <button class="btn small" data-testid="tg-o-topup" @click="emit('go', 'wallet')">{{ t('tg.o.top_up') }}</button></div>
         </div>
         <div class="ox-panel card">
