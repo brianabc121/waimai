@@ -167,7 +167,14 @@ expect(line && line.readers >= readersMore && line.posts >= 3 && line.views >= s
 await admin.goto(BASE + '/admin/community/heat')
 await admin.waitForSelector(tid('rb'))
 expect(await admin.locator(`${tid('cyh-tab-board')}.on`).count() === 1, '推荐和热度 opens on 总览')
+// Every country's list has Makati's line too, so its being there says nothing:
+// the country's own numbers are waited for ("重新计算" is greyed while they are
+// on their way). Read at once, the tiles were now and then still every
+// country's, worked out up to an hour before (a run of main failed so).
+const ofCountry = admin.waitForResponse(r => r.url().includes('/admin/community/reco/board') && r.url().includes('country=PH') && r.ok())
 await admin.selectOption(tid('rb-country'), 'PH')
+await ofCountry
+await admin.waitForSelector(`${tid('rb-fresh')}:not([disabled])`)
 await admin.waitForSelector(`${tid('rb-city')}[data-id="${makati.id}"]`)
 const tile = (key) => admin.locator(`${tid('rb-tile')}[data-key=${key}]`)
 expect(Number(await tile('readers').getAttribute('data-value')) === b1.now.readers, `the page's readers: ${await tile('readers').innerText()}`)
