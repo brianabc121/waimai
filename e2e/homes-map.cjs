@@ -4,7 +4,9 @@
 // computer sees the building as one point on the map, "5 套 · ₱30k–60k", and
 // the house as a 500 m circle; the building's page gives the asking prices of
 // each kind (中间价 from three on), the flat's page says how many like it are
-// asked for in the building. Zoomed in on the building, 搜这一片 lists only
+// asked for in the building. On a computer too the map is a tap away
+// (2026-12-29, docs/HOMES_DESIGN.md §24): the homes are tiles until 地图 puts
+// the map on their right. Zoomed in on the building, 搜这一片 lists only
 // its homes. The reader keeps 公司 among the places they often go: the order
 // 离公司近 and the cards say how far. On a phone the map is a tap away. The
 // platform renames the building with an alias and merges a second one into
@@ -173,12 +175,18 @@ const lone = clone({
 })
 step(`three more one-bedroom flats (₱32,000, ₱34,000, ₱38,000) and a two-bedroom (₱60,000) in the building, a house with none 1.3 km north (${lone})`)
 
-// ---- a reader on a computer: the building is one point, the house a circle ----
+// ---- a reader on a computer: tiles and no map; 地图: the building is one point, the house a circle ----
 const pc = await open({ width: 1440, height: 900 })
 await pc.goto(BASE + '/homes')
 await toMakati(pc, makati.id)
-await pc.waitForSelector(tid('homes-map-box'))
 await search(pc, word)
+await pc.locator(`${tid('homes-list')} ${tid('home-card')}[data-code="${lone}"]`).waitFor()
+expect(!(await pc.locator(tid('homes-map-box')).count()), 'no map on a computer until it is asked for')
+const tiles = await pc.locator(`${tid('homes-list')} ${tid('home-card')}`).evaluateAll(es => es.slice(0, 3).map(e => Math.round(e.getBoundingClientRect().top)))
+expect(tiles.length === 3 && new Set(tiles).size === 1, `three homes a row: ${tiles}`)
+await shot(pc, 'homes-map-00-tiles')
+await pc.click(tid('homes-map-toggle'))
+await pc.waitForSelector(tid('homes-map-box'))
 const pin = pc.locator(`${tid('homes-map-pin')}[data-building="${bcode}"]`)
 await pin.waitFor()
 const pinText = (await pin.textContent()).trim()
@@ -194,7 +202,7 @@ await mc.waitFor()
 const mcText = await mc.innerText()
 expect(mcText.includes(building) && mcText.includes('5 套') && mcText.includes('₱30,000') && mcText.includes('₱60,000') && mcText.includes('/月'), `the building's card: ${mcText}`)
 await shot(pc, 'homes-map-02-card')
-step(`the map: ${bcode} one point "${pinText}", ${lone} a 500 m circle "₱20k"; its card says 5 套 and their rents`)
+step(`a computer: three tiles a row and no map; 地图: ${bcode} one point "${pinText}", ${lone} a 500 m circle "₱20k"; its card says 5 套 and their rents`)
 
 // ---- 搜这一片: zoomed in on the building, only its homes ----
 const pb = await pin.boundingBox()

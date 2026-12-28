@@ -67,7 +67,8 @@ function opened() { if (props.h.ad && !props.still) adOpened(props.h.ad.token) }
 
 <style scoped>
 .hc-ad { position: absolute; top: 8px; inset-inline-start: 8px; z-index: 2; }
-.hc { position: relative; display: grid; background: var(--paper); border-radius: 14px; overflow: hidden; box-shadow: 0 2px 10px rgba(90, 40, 15, .08); min-width: 0; }
+/* align-content: start: in a row of taller cards (tiles on a computer, two a row on a tablet) the words stay at the top */
+.hc { position: relative; display: grid; align-content: start; background: var(--paper); border-radius: 14px; overflow: hidden; box-shadow: 0 2px 10px rgba(90, 40, 15, .08); min-width: 0; }
 .hc.done { opacity: .62; filter: grayscale(.4); }
 .hc-pic { position: relative; display: block; aspect-ratio: 16 / 10; background: #efe4d3; overflow: hidden; }
 .hc-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -75,7 +76,7 @@ function opened() { if (props.h.ad && !props.still) adOpened(props.h.ad.token) }
 .hc-chip { position: absolute; bottom: 8px; font-size: 12px; color: #fff; background: rgba(30, 20, 14, .62); border-radius: 6px; padding: 2px 7px; }
 .hc-chip.l { left: 8px; } .hc-chip.r { right: 8px; }
 .hc-fav { position: absolute; top: 8px; right: 8px; width: 34px; height: 34px; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: rgba(255, 255, 255, .92); color: var(--red); display: grid; place-items: center; cursor: pointer; box-shadow: 0 1px 4px rgba(0, 0, 0, .15); }
-.hc-bd { display: grid; gap: 4px; padding: 10px 14px 12px; min-width: 0; }
+.hc-bd { display: grid; gap: 4px; align-content: start; padding: 10px 14px 12px; min-width: 0; }
 .hc-price { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; }
 .hc-price b { font-size: 20px; color: var(--red); font-weight: 700; }
 .hc-price small { font-size: 12.5px; color: var(--muted); }
