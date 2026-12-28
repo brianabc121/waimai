@@ -20,7 +20,12 @@ func checked(t *testing.T, step string, orderID int64) {
 
 // docs/PRICING_CHECK.md §3 scenario 12: one order through everything that
 // changes its money, checked after every step.
-func TestPricingCheckChain(t *testing.T) {
+func TestPricingCheckChain(t *testing.T) { moneyChain(t) }
+
+// moneyChain is that order; the ledger's check (zz_ledger_test.go) makes one
+// of its own, whichever tests its part of CI runs.
+func moneyChain(t *testing.T) {
+	t.Helper()
 	s := newStore(t, false)
 	ctx, a := context.Background(), testApp
 	s.promo(t, app.PromotionInput{Name: "half", Kind: "dish_second", Value: 5000, ItemIDs: []int64{s.tea}})

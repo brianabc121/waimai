@@ -322,7 +322,7 @@ func TestOpsNewsDrafts(t *testing.T) {
 		t.Fatalf("limit %+v", f)
 	}
 	opsRules(t, nil)
-	mineList, _, err := testApp.OpsNewsList(ctx, k, "", 0)
+	mineList, _, err := testApp.OpsNewsList(ctx, k, "", 0, 0)
 	noErr(t, err)
 	if len(mineList) != 2 || mineList[0].ID != ln.ID || mineList[1].ID != n.ID {
 		t.Fatalf("the key's news %+v", mineList)

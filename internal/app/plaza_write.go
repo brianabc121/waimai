@@ -729,7 +729,12 @@ func (a *App) EditCustomerPost(ctx context.Context, customerID, postID int64, in
 		if err != nil {
 			return err
 		}
-		waits := status == "preparing"
+		// one of an account's put off to a time (docs/OPS_API_DESIGN.md YY35)
+		// has its words changed and keeps its time (review bea0966 B54a-1: it
+		// went out at once, past the look it was picked for, or was "too late"
+		// to change a quarter of an hour after it was written)
+		later := status == "scheduled"
+		waits := status == "preparing" || later
 		if !waits && time.Since(since) > postEditWindow {
 			return errEditLate
 		}
@@ -790,6 +795,10 @@ func (a *App) EditCustomerPost(ctx context.Context, customerID, postID int64, in
 			}
 			if err := setNearOnly(ctx, tx, postID, in.NearOnly); err != nil {
 				return err
+			}
+			if later {
+				out.Status = status
+				return nil
 			}
 			out.Status, err = a.customerPostOut(ctx, tx, rules, postID)
 			return err

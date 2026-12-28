@@ -322,6 +322,8 @@ type SentDeal struct {
 	ID int64 `json:"id"`
 	// Tips: the warnings the other side got about it
 	Tips []string `json:"tips"`
+	// again: it was sent before, and only answered (its client id)
+	again bool
 }
 
 // dealText checks a message before anything is written: its length, links
@@ -463,6 +465,7 @@ func (a *App) sendDealIn(ctx context.Context, tx pgx.Tx, rules ChannelRules, p D
 	if m.Client != "" {
 		err := tx.QueryRow(ctx, `SELECT id FROM deal_messages WHERE thread_id=$1 AND sender=$2 AND client_id=$3`, t.ID, side, m.Client).Scan(&out.ID)
 		if err == nil {
+			out.again = true
 			return nil
 		}
 		if !isNoRows(err) {
@@ -479,6 +482,7 @@ func (a *App) sendDealIn(ctx context.Context, tx pgx.Tx, rules ChannelRules, p D
 		return err
 	}
 	if id == 0 { // sent before
+		out.again = true
 		return tx.QueryRow(ctx, `SELECT id FROM deal_messages WHERE thread_id=$1 AND sender=$2 AND client_id=$3`, t.ID, side, m.Client).Scan(&out.ID)
 	}
 	out.ID = id

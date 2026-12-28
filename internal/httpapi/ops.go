@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -74,7 +75,7 @@ func (s *Server) opsRoutes(r *gin.Engine) {
 	// reading (YY25, YY26)
 	s.opsHandle(g, "GET", "/feed", classRead, "feed", "A page of a city's plaza, as a customer signed in reads it", s.opsFeed)
 	s.opsHandle(g, "GET", "/posts/:id", classRead, "feed", "One post with its comments", s.opsPost)
-	s.opsHandle(g, "GET", "/inbox", classRead, "feed", "Comments under the accounts' posts and answers to their comments", s.opsInbox)
+	s.opsHandle(g, "GET", "/inbox", classRead, "feed", "Comments under the accounts' posts and answers to their comments; since= the next the last read answered", s.opsInbox)
 	// commenting (YY27–YY33)
 	s.opsHandle(g, "POST", "/posts/:id/comments", classWrite, "comment", "Write a comment as an account", s.opsComment)
 	s.opsHandle(g, "DELETE", "/comments/:id", classWrite, "comment", "Take down a comment of an account", s.opsDeleteComment)
@@ -96,7 +97,7 @@ func (s *Server) opsRoutes(r *gin.Engine) {
 	s.opsHandle(g, "POST", "/videos/:id/finish", classWrite, "post", "Every piece is sent: make the video", s.finishVideo(s.opsVideoActor))
 	// batches (YY34, YY40)
 	s.opsHandle(g, "POST", "/jobs", classWrite, "", "Start a batch (kind posts: post; directory: directory; news_leads: news): up to 100 items, or a JSONL file of 2,000 (Content-Type application/x-ndjson)", s.opsCreateJob)
-	s.opsHandle(g, "GET", "/jobs", classRead, "", "The key's batches, newest first", s.opsJobs)
+	s.opsHandle(g, "GET", "/jobs", classRead, "", "The key's batches, newest first; before= the last one read", s.opsJobs)
 	s.opsHandle(g, "GET", "/jobs/:id", classRead, "", "A batch and how far it is", s.opsJob)
 	s.opsHandle(g, "GET", "/jobs/:id/items", classRead, "", "A batch's items and what came of each; status= only one result", s.opsJobItems)
 	s.opsHandle(g, "POST", "/jobs/:id/cancel", classWrite, "", "Stop a batch: what is not written is not, what is stays", s.opsCancelJob)
@@ -229,6 +230,10 @@ func (s *Server) opsDoor(c *gin.Context) {
 	}
 	defer release()
 	big := opsBigOf(c.Request.Method, route)
+	// slow by what it is: it says nothing of how busy the site is (review
+	// bea0966 B54a-11: a video sent in pieces had the stores' calls told to
+	// wait)
+	oc.heavy = big.wait > 0
 	ctx, cancel := context.WithTimeout(c.Request.Context(), max(openTimeout, big.wait))
 	defer cancel()
 	c.Request = c.Request.WithContext(ctx)
@@ -443,8 +448,20 @@ func (s *Server) opsAccountState(action string) gin.HandlerFunc {
 		var in struct {
 			Reason string `json:"reason"`
 		}
-		if c.Request.ContentLength > 0 && !bind(c, &in) {
-			return
+		// -1: sent without its length (chunked); it was taken for none, and
+		// the reason lost (review bea0966 B54a-24)
+		if c.Request.ContentLength != 0 {
+			raw, err := io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, 1<<20))
+			if err != nil {
+				fail(c, app.Err(http.StatusUnprocessableEntity, "VALIDATION", "invalid JSON body"))
+				return
+			}
+			if len(bytes.TrimSpace(raw)) > 0 {
+				c.Request.Body = io.NopCloser(bytes.NewReader(raw))
+				if !bind(c, &in) {
+					return
+				}
+			}
 		}
 		o, err := s.App.OpsAccountState(c, opsKeyOf(c), nil, id, action, in.Reason)
 		reply(c, gin.H{"account": o}, err)
@@ -502,8 +519,8 @@ func (s *Server) opsPost(c *gin.Context) {
 }
 
 func (s *Server) opsInbox(c *gin.Context) {
-	l, more, err := s.App.OpsInbox(c, opsKeyOf(c), queryInt(c, "since"))
-	reply(c, gin.H{"items": l, "more": more}, err)
+	l, next, more, err := s.App.OpsInbox(c, opsKeyOf(c), queryInt(c, "since"))
+	reply(c, gin.H{"items": l, "next": next, "more": more}, err)
 }
 
 func (s *Server) opsComment(c *gin.Context) {
@@ -653,8 +670,15 @@ func (s *Server) opsCreateJob(c *gin.Context) {
 	var in app.OpsJobIn
 	file := strings.HasPrefix(c.ContentType(), "application/x-ndjson") || strings.HasPrefix(c.ContentType(), "application/jsonl")
 	if file {
-		in = app.OpsJobIn{Kind: c.Query("kind"), ValidateOnly: c.Query("validate_only") == "true", Note: c.Query("note")}
+		in = app.OpsJobIn{Kind: c.Query("kind"), Note: c.Query("note")}
 		var err error
+		if v := c.Query("validate_only"); v != "" {
+			// 1, True: a check too, never taken for a batch to write (review bea0966 B54a-7)
+			if in.ValidateOnly, err = strconv.ParseBool(v); err != nil {
+				fail(c, app.OpenFieldError("validate_only", "true or false"))
+				return
+			}
+		}
 		switch in.Kind {
 		case "directory":
 			in.Entries, err = app.ParseOpsYpFile(c.Request.Body)
@@ -710,7 +734,7 @@ func (s *Server) opsCreateJob(c *gin.Context) {
 }
 
 func (s *Server) opsJobs(c *gin.Context) {
-	l, more, err := s.App.OpsJobs(c, opsKeyOf(c), int(queryInt(c, "offset")))
+	l, more, err := s.App.OpsJobs(c, opsKeyOf(c), queryInt(c, "before"), int(queryInt(c, "offset")))
 	reply(c, gin.H{"jobs": l, "more": more}, err)
 }
 
@@ -785,7 +809,7 @@ func (s *Server) opsAdminRoutes(admin *gin.RouterGroup) {
 
 // The back office sees every key's batches, and stops any.
 func (s *Server) adminOpsJobs(c *gin.Context) {
-	l, more, err := s.App.OpsJobs(c, nil, int(queryInt(c, "offset")))
+	l, more, err := s.App.OpsJobs(c, nil, queryInt(c, "before"), 0)
 	reply(c, gin.H{"jobs": l, "more": more}, err)
 }
 
@@ -883,7 +907,7 @@ func (s *Server) adminOpsSourceOff(c *gin.Context) {
 
 func (s *Server) adminOpsPosts(c *gin.Context) {
 	l, more, err := s.App.AdminOpsPosts(c, app.OpsPostFilter{AccountID: queryInt(c, "account_id"), KeyID: queryInt(c, "key_id"),
-		PlazaID: queryInt(c, "plaza_id"), SourceID: queryInt(c, "source_id"), Status: c.Query("status"), Offset: int(queryInt(c, "offset"))})
+		PlazaID: queryInt(c, "plaza_id"), SourceID: queryInt(c, "source_id"), Status: c.Query("status"), Before: queryInt(c, "before")})
 	reply(c, gin.H{"posts": l, "more": more}, err)
 }
 
@@ -982,8 +1006,13 @@ func (s *Server) adminOpsAccounts(c *gin.Context) {
 		fail(c, err)
 		return
 	}
+	total, err := s.App.OpsAccountTotal(c)
+	if err != nil {
+		fail(c, err)
+		return
+	}
 	rules, err := s.App.OpsRulesOf(c)
-	reply(c, gin.H{"accounts": l, "more": more, "rules": rules, "label_texts": app.OpsLabelTexts, "team": app.OpsTeam}, err)
+	reply(c, gin.H{"accounts": l, "more": more, "total": total, "rules": rules, "label_texts": app.OpsLabelTexts, "team": app.OpsTeam}, err)
 }
 
 func (s *Server) adminOpsAccount(c *gin.Context) {

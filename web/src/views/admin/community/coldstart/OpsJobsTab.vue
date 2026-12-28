@@ -3,20 +3,34 @@
 // key's batches (posts, the directory's entries, the news's leads), how far
 // each is and what came of each item (posted, being checked, scheduled,
 // moved to a later day, duplicate, refused and why, and what it made); the
-// back office stops any.
+// back office stops any. While one waits or runs, the numbers are read again
+// every few seconds.
 import '../../opsAdmin'
 import { onMounted, ref, watch } from 'vue'
 import { get, post } from '../../../../api'
 import { t } from '../../../../i18n'
+import { useEvery } from '../../../../live'
+import { addPage } from '../../../../im/pageMerge'
+import { before, firstAgain } from '../../../../opsLists'
 import { JOB_ITEM_STATUSES, type OpsJob, type OpsJobItem, type OpsKey } from '../../opsAdmin'
 import { fmtDateTime } from '../../util'
 
-const jobs = ref<OpsJob[]>([]), more = ref(false), keys = ref<OpsKey[]>([]), error = ref('')
+const jobs = ref<OpsJob[]>([]), more = ref(false), keys = ref<OpsKey[]>([]), error = ref(''), reading = ref(false)
+let askedList = 0
 async function load(next = false) {
+  const n = ++askedList
+  reading.value = next // reading the newest again in the background holds no button
   try {
-    const r = await get<{ jobs: OpsJob[]; more: boolean }>('/admin/ops/jobs?offset=' + (next ? jobs.value.length : 0))
-    jobs.value = next ? [...jobs.value, ...r.jobs] : r.jobs; more.value = r.more; error.value = ''
-  } catch (e) { error.value = (e as Error).message }
+    const r = await get<{ jobs: OpsJob[]; more: boolean }>('/admin/ops/jobs?before=' + (next ? before(jobs.value) : 0))
+    if (n !== askedList) return
+    if (next) { jobs.value = addPage(jobs.value, r.jobs, x => x.id); more.value = r.more } else {
+      const l = firstAgain(jobs.value, r.jobs, r.more)
+      if (l.length === r.jobs.length) more.value = r.more // else more says what is after the last one kept
+      jobs.value = l
+    }
+    error.value = ''
+  } catch (e) { if (n === askedList) error.value = (e as Error).message }
+  if (n === askedList) reading.value = false
 }
 onMounted(async () => {
   void load()
@@ -36,27 +50,54 @@ async function loadItems(next = false) {
     const qs = new URLSearchParams({ status: status.value, offset: String(next ? items.value.length : 0) })
     const r = await get<{ items: OpsJobItem[]; more: boolean }>(`/admin/ops/jobs/${sel.value.id}/items?` + qs)
     if (n !== asked) return
-    items.value = next ? [...items.value, ...r.items] : r.items; itemsMore.value = r.more
+    const seen = new Set(next ? items.value.map(x => x.seq) : [])
+    items.value = next ? [...items.value, ...r.items.filter(x => !seen.has(x.seq))] : r.items; itemsMore.value = r.more
   } catch (e) { if (n === asked) error.value = (e as Error).message }
 }
+// newer puts a batch read just now in its line of the list too
+function newer(j: OpsJob) {
+  const i = jobs.value.findIndex(x => x.id === j.id)
+  if (i >= 0) jobs.value[i] = j
+}
+let picking = 0
 async function pick(j: OpsJob) {
-  status.value = ''
-  try { sel.value = (await get<{ job: OpsJob }>(`/admin/ops/jobs/${j.id}`)).job } catch (e) { error.value = (e as Error).message; return }
-  void loadItems()
+  const n = ++picking
+  try {
+    const got = (await get<{ job: OpsJob }>(`/admin/ops/jobs/${j.id}`)).job
+    if (n !== picking) return // another was picked meanwhile: the panel and its button are that one's
+    if (sel.value?.id !== got.id) items.value = []
+    sel.value = got; newer(got)
+  } catch (e) { if (n === picking) error.value = (e as Error).message; return }
+  if (status.value) status.value = ''; else void loadItems()
 }
 watch(status, () => { void loadItems() })
 async function cancel() {
-  if (!sel.value || !confirm(t('ad.ops.j.cancel_q', { id: sel.value.id }))) return
+  const s = sel.value
+  if (!s || !confirm(t('ad.ops.j.cancel_q', { id: s.id }))) return
   busy.value = true
   try {
-    const j = (await post<{ job: OpsJob }>(`/admin/ops/jobs/${sel.value.id}/cancel`, {})).job
-    sel.value = j
-    const i = jobs.value.findIndex(x => x.id === j.id)
-    if (i >= 0) jobs.value[i] = j
-    void loadItems()
+    const j = (await post<{ job: OpsJob }>(`/admin/ops/jobs/${s.id}/cancel`, {})).job
+    newer(j)
+    if (sel.value?.id === j.id) { sel.value = j; void loadItems() }
   } catch (e) { error.value = (e as Error).message }
   busy.value = false
 }
+// a batch at work goes on while it is looked at (review bea0966 F29-14)
+const atWork = (j: OpsJob | null) => j?.status === 'queued' || j?.status === 'running'
+useEvery(5000, async () => {
+  if (busy.value || reading.value) return
+  if (jobs.value.some(atWork)) void load()
+  const s = sel.value, n = picking
+  if (!s || !atWork(s)) return
+  try {
+    const got = (await get<{ job: OpsJob }>(`/admin/ops/jobs/${s.id}`)).job
+    if (n !== picking || sel.value?.id !== got.id) return
+    const on = got.done !== s.done || got.status !== s.status
+    sel.value = got; newer(got)
+    // the items again, unless a further page of them is being read
+    if (on && (items.value.length <= 200 || !atWork(got))) void loadItems()
+  } catch { /* the next turn tries again */ }
+})
 const why = (x: OpsJobItem) => {
   const e = x.error ?? {}
   return [e.code, e.message, (e.details as Record<string, unknown> | undefined)?.field].filter(Boolean).join(' · ')
@@ -83,7 +124,7 @@ const why = (x: OpsJobItem) => {
             <tr v-if="!jobs.length"><td colspan="6" class="muted">{{ t('ad.ops.j.none') }}</td></tr>
           </tbody>
         </table>
-        <div v-if="more" class="row center"><button class="btn small" @click="load(true)">{{ t('ad.ops.j.more') }}</button></div>
+        <div v-if="more" class="row center"><button class="btn small" :disabled="reading" data-testid="ocs-job-more" @click="load(true)">{{ t('ad.ops.j.more') }}</button></div>
       </div>
 
       <div v-if="sel" class="card" data-testid="ocs-job">
@@ -105,7 +146,9 @@ const why = (x: OpsJobItem) => {
               <td class="mono">{{ x.ref }}</td>
               <td><span class="tag" :class="itemTone(x.status)">{{ t('ad.ops.ji.' + x.status) }}</span>
                 <div v-if="x.publish_at" class="muted">{{ fmtDateTime(x.publish_at) }}</div></td>
-              <td><a v-if="x.post_id" :href="'/p/' + x.post_id" target="_blank" rel="noopener">#{{ x.post_id }}</a>
+              <td><a v-if="x.post_id && x.status === 'ok'" :href="'/p/' + x.post_id" target="_blank" rel="noopener">#{{ x.post_id }}</a>
+                <template v-else-if="x.post_id">#{{ x.post_id }}</template>
+                <span v-else-if="x.entry_id && x.code && x.status !== 'ok'" class="mono">{{ x.code }}</span>
                 <a v-else-if="x.entry_id && x.code" :href="'/directory/' + x.code" target="_blank" rel="noopener" class="mono">{{ x.code }}</a>
                 <router-link v-else-if="x.lead_id" to="/admin/news/inbox">{{ t(x.code === 'joined' ? 'ad.ops.j.lead_joined' : 'ad.ops.j.lead', { id: x.lead_id }) }}</router-link></td>
               <td class="why">{{ why(x) }}</td>

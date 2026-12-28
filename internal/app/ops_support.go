@@ -263,7 +263,8 @@ func (a *App) OpsSupportHandoff(ctx context.Context, key *OpsKey, id int64) erro
 	if err := notify(ctx, a.DB, Event{Platform: true}); err != nil {
 		return err
 	}
-	return opsLog(ctx, a.DB, opsAct{KeyID: key.ID, Action: "support.handoff", Kind: "support", ObjectID: id})
+	a.opsDone(ctx, opsAct{KeyID: key.ID, Action: "support.handoff", Kind: "support", ObjectID: id}, nil)
+	return nil
 }
 
 // AdminSupportHandback gives a support conversation back to the script.
@@ -275,7 +276,8 @@ func (a *App) AdminSupportHandback(ctx context.Context, actor AdminActor, id int
 	if tag.RowsAffected() == 0 {
 		return errSupportThread
 	}
-	return opsLog(ctx, a.DB, opsAct{AdminID: actor.ID, Action: "support.handback", Kind: "support", ObjectID: id})
+	a.opsDone(ctx, opsAct{AdminID: actor.ID, Action: "support.handback", Kind: "support", ObjectID: id}, nil)
+	return nil
 }
 
 // supportAPIHeard is supportKeep's part for the API, in its transaction: a

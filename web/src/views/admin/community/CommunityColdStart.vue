@@ -13,9 +13,10 @@ import { useRoute, useRouter } from 'vue-router'
 import { get, patch, post, put } from '../../../api'
 import { t } from '../../../i18n'
 import { opsText } from '../../../ops'
+import { addPage } from '../../../im/pageMerge'
 import OpsBadge from '../../ops/OpsBadge.vue'
 import type { AdminPlaza } from './community'
-import { opsRuleRows, type OpsAccount, type OpsAction, type OpsRules, type OpsWatchRow } from '../opsAdmin'
+import { opsAccountName, opsRuleRows, type OpsAccount, type OpsAction, type OpsRules, type OpsWatchRow } from '../opsAdmin'
 import { fmtDate, fmtDateTime } from '../util'
 
 const OverviewTab = defineAsyncComponent(() => import('./coldstart/OpsOverviewTab.vue'))
@@ -41,16 +42,19 @@ const plazas = ref<AdminPlaza[]>([])
 
 // ---- the accounts ----
 const accounts = ref<OpsAccount[]>([]), more = ref(false), rules = ref<OpsRules | null>(null), labelTexts = ref<string[]>([])
-const af = reactive({ plaza_id: 0, state: '', q: '' })
+// how many the platform has, whatever the list is narrowed to (review bea0966 F29-18)
+const total = ref(0)
+// 'all': the closed too; the empty state is every account not closed (F29-19)
+const af = reactive({ plaza_id: 0, state: 'all', q: '' })
 let asked = 0
 async function loadAccounts(next = false) {
   const n = ++asked
   try {
     const qs = new URLSearchParams({ state: af.state, q: af.q.trim(), offset: String(next ? accounts.value.length : 0) })
     if (af.plaza_id) qs.set('plaza_id', String(af.plaza_id))
-    const r = await get<{ accounts: OpsAccount[]; more: boolean; rules: OpsRules; label_texts: string[] }>('/admin/ops/accounts?' + qs)
+    const r = await get<{ accounts: OpsAccount[]; more: boolean; total: number; rules: OpsRules; label_texts: string[] }>('/admin/ops/accounts?' + qs)
     if (n !== asked) return
-    accounts.value = next ? [...accounts.value, ...r.accounts] : r.accounts
+    accounts.value = next ? addPage(accounts.value, r.accounts, x => x.id) : r.accounts; total.value = r.total
     more.value = r.more; rules.value = r.rules; labelTexts.value = r.label_texts; error.value = ''
   } catch (e) { if (n === asked) error.value = (e as Error).message }
 }
@@ -78,8 +82,11 @@ function replace(a: OpsAccount) {
   const i = accounts.value.findIndex(x => x.id === a.id)
   if (i >= 0) accounts.value[i] = a
 }
+// a label of one's own is words, not left empty: empty is the platform's usual
+// one, and that is picked as such (review bea0966 F29-20)
+const ownShort = computed(() => { const n = [...ef.own.trim()].length; return !ef.text && (n < 2 || n > 6) })
 async function saveAccount() {
-  if (!sel.value) return
+  if (!sel.value || ownShort.value) return
   busy.value = true; dErr.value = ''
   const s = sel.value
   const text = ef.text || ef.own.trim()
@@ -102,6 +109,7 @@ async function setState(action: 'pause' | 'resume' | 'close') {
   try {
     const a = (await post<{ account: OpsAccount }>(`/admin/ops/accounts/${sel.value.id}/${action}`, { reason: reason.value })).account
     replace(a); pick(a); void loadWeek()
+    if (action === 'close') void loadAccounts() // one fewer
   } catch (e) { dErr.value = (e as Error).message }
   busy.value = false
 }
@@ -124,7 +132,7 @@ async function loadLog(next = false) {
   } catch (e) { if (n === askedLog) error.value = (e as Error).message }
 }
 watch(() => [lf.action, lf.account_id], () => { void loadLog() })
-function logOf(a: OpsAccount) { lf.account_id = a.id; lf.account = a.name; tab.value = 'log' }
+function logOf(a: OpsAccount) { lf.account_id = a.id; lf.account = opsAccountName(a.id, a.name); tab.value = 'log' }
 const actText = (a: string) => { const k = 'ad.ops.act.' + a; const s = t(k); return s === k ? a : s }
 const objText = (x: OpsAction) => { const k = 'ad.ops.obj.' + x.object_kind; const s = t(k, { id: x.object_id }); return s === k ? `${x.object_kind} #${x.object_id}` : s }
 const detailText = (x: OpsAction) => Object.entries(x.detail ?? {}).filter(([, v]) => v !== '' && v != null)
@@ -172,7 +180,7 @@ onMounted(async () => {
   <div class="page ocs" data-testid="cold-start">
     <div class="ocs-head">
       <h2>{{ t('ad.ops.cold_nav') }}</h2>
-      <span v-if="rules" class="muted small">{{ t('ad.ops.cold_sub', { n: accounts.length + (more ? '+' : ''), max: rules.max, city: rules.city_max }) }}</span>
+      <span v-if="rules" class="muted small">{{ t('ad.ops.cold_sub', { n: total, max: rules.max, city: rules.city_max }) }}</span>
       <span class="grow"></span>
       <router-link to="/admin/ops-keys" class="btn small" data-testid="ocs-keys">{{ t('ad.ops.keys_nav') }}</router-link>
     </div>
@@ -187,7 +195,7 @@ onMounted(async () => {
       <div class="row wrap ocs-filter">
         <select v-model.number="af.plaza_id" data-testid="ocs-city"><option :value="0">{{ t('ad.ops.a.all_cities') }}</option>
           <option v-for="p in plazas" :key="p.id" :value="p.id">{{ p.name }}</option></select>
-        <select v-model="af.state" data-testid="ocs-state"><option value="">{{ t('ad.ops.a.all_states') }}</option>
+        <select v-model="af.state" data-testid="ocs-state"><option value="all">{{ t('ad.ops.a.all_states') }}</option>
           <option v-for="s in ['active', 'paused', 'closed']" :key="s" :value="s">{{ t('ad.ops.a.st.' + s) }}</option></select>
         <input v-model="af.q" :placeholder="t('ad.ops.a.q')" data-testid="ocs-q" @keyup.enter="loadAccounts()" />
       </div>
@@ -199,7 +207,7 @@ onMounted(async () => {
               <th class="right">{{ t('ad.ops.a.watch') }}</th><th>{{ t('ad.ops.a.state') }}</th></tr></thead>
             <tbody>
               <tr v-for="a in accounts" :key="a.id" class="click" :class="{ on: sel?.id === a.id }" :data-account="a.handle" @click="pick(a)">
-                <td><b>{{ a.name }}</b> <OpsBadge :tag="{ label: a.label, text: a.label_text }" page /><div class="muted small">@{{ a.handle }}</div></td>
+                <td><b>{{ opsAccountName(a.id, a.name) }}</b> <OpsBadge v-if="a.state !== 'closed'" :tag="{ label: a.label, text: a.label_text }" page /><div v-if="a.handle" class="muted small">@{{ a.handle }}</div></td>
                 <td class="small">{{ a.plaza_name }}</td>
                 <td class="small">{{ a.topic }}</td>
                 <td class="small">{{ a.owner }}</td>
@@ -220,7 +228,7 @@ onMounted(async () => {
 
         <div class="stack">
           <div v-if="sel" class="card" data-testid="ocs-account">
-            <div class="head"><h2>{{ sel.name }} <span class="muted small">@{{ sel.handle }}</span></h2>
+            <div class="head"><h2>{{ opsAccountName(sel.id, sel.name) }} <span v-if="sel.handle" class="muted small">@{{ sel.handle }}</span></h2>
               <span class="tag" :class="tone(sel.state)">{{ t('ad.ops.a.st.' + sel.state) }}</span></div>
             <div v-if="sel.pause_reason" class="banner warn small">{{ t('ad.ops.a.paused_why', { why: sel.pause_reason }) }}</div>
             <div v-if="sel.watched" class="banner bad small" data-testid="ocs-watched-hint">{{ t('ad.ops.a.watched_hint') }}</div>
@@ -236,13 +244,13 @@ onMounted(async () => {
                   <label v-for="x in labelTexts" :key="x" class="radio"><input v-model="ef.text" type="radio" :value="x" :disabled="sel.state === 'closed'" />{{ opsText(x) }}</label>
                   <label class="radio"><input v-model="ef.text" type="radio" value="" :disabled="sel.state === 'closed'" />{{ t('ad.ops.a.lb_own') }}</label>
                   <input v-if="!ef.text" v-model="ef.own" maxlength="6" class="own" data-testid="ocs-label-own" /></div>
-                <span v-if="!ef.text" class="muted small">{{ t('ad.ops.a.lb_own_hint') }}</span></div>
+                <span v-if="!ef.text" class="small" :class="ownShort ? 'warnc' : 'muted'" data-testid="ocs-label-own-hint">{{ t('ad.ops.a.lb_own_hint') }}</span></div>
               <label>{{ t('ad.ops.a.name') }}<input v-model="ef.name" maxlength="20" :disabled="sel.state === 'closed'" data-testid="ocs-name" />
                 <span class="muted small">{{ t('ad.ops.a.name_hint') }}</span></label>
               <label>{{ t('ad.ops.a.city') }}<select v-model.number="ef.plaza_id" :disabled="sel.state === 'closed'" data-testid="ocs-plaza">
                 <option v-for="p in plazas" :key="p.id" :value="p.id">{{ p.name }}</option></select></label>
-              <label>{{ t('ad.ops.a.topic') }}<input v-model="ef.topic" maxlength="20" :disabled="sel.state === 'closed'" /></label>
-              <label>{{ t('ad.ops.a.intro') }}<textarea v-model="ef.intro" rows="2" maxlength="200" :disabled="sel.state === 'closed'"></textarea></label>
+              <label>{{ t('ad.ops.a.topic') }}<input v-model="ef.topic" maxlength="40" data-testid="ocs-topic" :disabled="sel.state === 'closed'" /></label>
+              <label>{{ t('ad.ops.a.intro') }}<textarea v-model="ef.intro" rows="2" maxlength="120" data-testid="ocs-intro" :disabled="sel.state === 'closed'"></textarea></label>
               <label>{{ t('ad.ops.a.note') }}<input v-model="ef.note" maxlength="200" :disabled="sel.state === 'closed'" /></label>
               <dl class="ocs-dl small">
                 <dt>{{ t('ad.ops.a.owner') }}</dt><dd>{{ sel.owner }}</dd>
@@ -252,10 +260,10 @@ onMounted(async () => {
               </dl>
               <div v-if="dErr" class="banner bad small" data-testid="ocs-error">{{ dErr }}</div>
               <div class="row wrap">
-                <a class="btn small" :href="'/u/' + sel.handle" target="_blank" rel="noopener">{{ t('ad.ops.a.see') }}</a>
+                <a v-if="sel.handle" class="btn small" :href="'/u/' + sel.handle" data-testid="ocs-see" target="_blank" rel="noopener">{{ t('ad.ops.a.see') }}</a>
                 <button type="button" class="btn small" data-testid="ocs-log-of" @click="logOf(sel)">{{ t('ad.ops.a.log') }}</button>
                 <span class="grow"></span>
-                <button v-if="sel.state !== 'closed'" class="btn primary" :disabled="busy" data-testid="ocs-save">{{ t('ad.ops.save') }}</button></div>
+                <button v-if="sel.state !== 'closed'" class="btn primary" :disabled="busy || ownShort" data-testid="ocs-save">{{ t('ad.ops.save') }}</button></div>
             </form>
             <div v-if="sel.state !== 'closed'" class="ocs-acts">
               <input v-model="reason" maxlength="200" :placeholder="t('ad.ops.a.reason_ph')" data-testid="ocs-reason" />
@@ -285,7 +293,7 @@ onMounted(async () => {
     <template v-else-if="tab === 'log'">
       <div class="row wrap ocs-filter">
         <div class="tabs">
-          <button v-for="a in ['', 'account', 'comment', 'follow', 'post', 'job', 'chat', 'yp', 'news', 'fx', 'takedown']" :key="a" type="button" :class="{ on: lf.action === a }" :data-action="a" @click="lf.action = a">
+          <button v-for="a in ['', 'account', 'comment', 'follow', 'post', 'job', 'chat', 'support', 'yp', 'news', 'fx', 'takedown']" :key="a" type="button" :class="{ on: lf.action === a }" :data-action="a" @click="lf.action = a">
             {{ a ? t('ad.ops.act.' + a) : t('ad.ops.l.all') }}</button></div>
         <template v-if="lf.account_id"><span class="tag">{{ t('ad.ops.l.filter_account', { name: lf.account }) }}</span>
           <button class="btn small" @click="lf.account_id = 0; lf.account = ''">{{ t('ad.ops.l.clear') }}</button></template>
@@ -344,6 +352,7 @@ onMounted(async () => {
 .ocf .row { gap: 8px; align-items: center; }
 .ocf .radio { display: inline-flex; gap: 4px; align-items: center; font-weight: 400; }
 .ocf .own { width: 110px; }
+.warnc { color: var(--warn, #b26a00); }
 .ocs-dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; }
 .ocs-dl dt { color: var(--muted); }
 .ocs-dl dd { margin: 0; }

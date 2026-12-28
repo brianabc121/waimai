@@ -79,7 +79,7 @@ func opsWatchRows(ctx context.Context, q Querier, accountID int64) ([]OpsWatchRo
 			SELECT c.id, c.nickname, coalesce(p.plaza_id, 0) AS plaza_id, c.ops_watch_at IS NOT NULL AS watched,
 				greatest(now() - make_interval(days => $1), coalesce(c.ops_watch_from, '-infinity')) AS since
 			FROM customers c LEFT JOIN community_profiles p ON p.customer_id = c.id
-			WHERE c.ops_at IS NOT NULL AND c.closed_at IS NULL AND ($2 = 0 OR c.id = $2))
+			WHERE c.ops_at IS NOT NULL AND c.closed_at IS NULL AND ($2::bigint = 0 OR c.id = $2))
 		SELECT a.id, a.nickname, a.plaza_id, a.watched,
 			(SELECT count(DISTINCT coalesce(r.customer_id, -r.branch_id)) FROM content_reports r WHERE r.created_at > a.since AND (
 				(r.target_kind = 'person' AND r.target_id = a.id)
@@ -366,13 +366,29 @@ func (a *App) AdminOpsTakedowns(ctx context.Context, status string) ([]OpsTakedo
 // opsTakedownsDecided answers the requests of a case a person closed: by
 // email, what came of it.
 func opsTakedownsDecided(ctx context.Context, tx pgx.Tx, actor AdminActor, caseID int64, outcome string) error {
-	status, result := "rejected", "核实后没有删除：内容不是你的信息或作品，或者已经得到授权。\nNot taken down: it is not your information or work, or it was used with permission."
 	if outcome == "removed" {
-		status, result = "removed", "已经删除。\nIt was taken down."
+		return opsTakedownsAnswer(ctx, tx, actor.ID, "removed", opsTakenDown, `case_id = $4`, caseID)
 	}
+	return opsTakedownsAnswer(ctx, tx, actor.ID, "rejected",
+		"核实后没有删除：内容不是你的信息或作品，或者已经得到授权。\nNot taken down: it is not your information or work, or it was used with permission.",
+		`case_id = $4`, caseID)
+}
+
+const opsTakenDown = "已经删除。\nIt was taken down."
+
+// opsTakedownsGone answers the requests about what is gone without anyone
+// deciding: the key or the platform took it down, or closed its account.
+// where numbers its arguments from $4.
+func opsTakedownsGone(ctx context.Context, tx pgx.Tx, where string, args ...any) error {
+	return opsTakedownsAnswer(ctx, tx, 0, "removed", opsTakenDown, where, args...)
+}
+
+// opsTakedownsAnswer closes the open requests where says (its arguments
+// from $4) and answers each by email.
+func opsTakedownsAnswer(ctx context.Context, tx pgx.Tx, by int64, status, result, where string, args ...any) error {
 	var emails []string
-	if err := rowsEach(ctx, tx, `UPDATE ops_takedowns SET status = $2, result = $3, handled_by = $4, handled_at = now()
-		WHERE case_id = $1 AND status = 'open' RETURNING email`, []any{caseID, status, result, actor.ID}, func(r pgx.Rows) error {
+	if err := rowsEach(ctx, tx, `UPDATE ops_takedowns SET status = $1, result = $2, handled_by = nullif($3::bigint, 0), handled_at = now()
+		WHERE status = 'open' AND `+where+` RETURNING email`, append([]any{status, result, by}, args...), func(r pgx.Rows) error {
 		var e string
 		err := r.Scan(&e)
 		emails = append(emails, e)

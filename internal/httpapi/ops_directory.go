@@ -15,7 +15,7 @@ func (s *Server) opsDirectoryRoutes(g *gin.RouterGroup) {
 	s.opsHandle(g, "GET", "/directory/categories", classRead, "directory", "The categories an entry may be put in", s.opsYpCategories)
 	s.opsHandle(g, "POST", "/directory/entries", classWrite, "directory",
 		"Put a shop or an institution in the directory; one that may be there already waits in the back office (DUPLICATE)", s.opsCreateYp)
-	s.opsHandle(g, "GET", "/directory/entries", classRead, "directory", "The entries this key put in, newest first; state= one kind", s.opsYps)
+	s.opsHandle(g, "GET", "/directory/entries", classRead, "directory", "The entries this key put in, newest first; state= one kind; before= the last one read", s.opsYps)
 	s.opsHandle(g, "GET", "/directory/entries/:code", classRead, "directory", "One entry this key put in, and where it stands", s.opsYp)
 	s.opsHandle(g, "DELETE", "/directory/entries/:code", classWrite, "directory", "Take back an entry this key put in, while nobody claimed it", s.opsDeleteYp)
 }
@@ -43,7 +43,7 @@ func (s *Server) opsCreateYp(c *gin.Context) {
 }
 
 func (s *Server) opsYps(c *gin.Context) {
-	l, more, err := s.App.OpsYps(c, opsKeyOf(c), c.Query("state"), int(queryInt(c, "offset")))
+	l, more, err := s.App.OpsYps(c, opsKeyOf(c), c.Query("state"), queryInt(c, "before"), int(queryInt(c, "offset")))
 	reply(c, gin.H{"entries": l, "more": more}, err)
 }
 
@@ -67,7 +67,7 @@ func (s *Server) opsDirectoryAdminRoutes(admin *gin.RouterGroup) {
 }
 
 func (s *Server) adminOpsYps(c *gin.Context) {
-	l, more, err := s.App.AdminOpsYps(c, queryInt(c, "key_id"), c.Query("state"), int(queryInt(c, "offset")))
+	l, more, err := s.App.AdminOpsYps(c, queryInt(c, "key_id"), c.Query("state"), queryInt(c, "before"))
 	reply(c, gin.H{"entries": l, "more": more}, err)
 }
 

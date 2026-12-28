@@ -9,23 +9,27 @@ import { onMounted, reactive, ref, watch } from 'vue'
 import { get } from '../../../../api'
 import { t } from '../../../../i18n'
 import { opsSrcLine } from '../../../../ops'
+import { addPage } from '../../../../im/pageMerge'
+import { before } from '../../../../opsLists'
 import type { OpsKey, OpsYpRow } from '../../opsAdmin'
 import { fmtDateTime } from '../../util'
 
 const STATES = ['review', 'live', 'claimed', 'store', 'folded', 'paused', 'removed', 'deleted']
-const rows = ref<OpsYpRow[]>([]), more = ref(false), error = ref(''), keys = ref<OpsKey[]>([])
+const rows = ref<OpsYpRow[]>([]), more = ref(false), error = ref(''), keys = ref<OpsKey[]>([]), reading = ref(false)
 const counts = reactive({ imported: 0, imports: 0 })
 const f = reactive({ key_id: 0, state: '' })
 let asked = 0
 async function load(next = false) {
   const n = ++asked
+  reading.value = true
   try {
-    const qs = new URLSearchParams({ state: f.state, offset: String(next ? rows.value.length : 0) })
+    const qs = new URLSearchParams({ state: f.state, before: next ? before(rows.value) : '0' })
     if (f.key_id) qs.set('key_id', String(f.key_id))
     const r = await get<{ entries: OpsYpRow[]; more: boolean }>('/admin/ops/directory?' + qs)
     if (n !== asked) return
-    rows.value = next ? [...rows.value, ...r.entries] : r.entries; more.value = r.more; error.value = ''
+    rows.value = next ? addPage(rows.value, r.entries, x => x.id) : r.entries; more.value = r.more; error.value = ''
   } catch (e) { if (n === asked) error.value = (e as Error).message }
+  if (n === asked) reading.value = false
 }
 watch(f, () => { void load() })
 onMounted(async () => {
@@ -38,6 +42,8 @@ onMounted(async () => {
 const tone = (s: string) => ({ live: 'ok', claimed: 'info', store: 'info', review: 'warn', folded: 'warn', paused: 'warn', removed: 'bad', deleted: '' }[s] ?? '')
 const stText = (s: string) => { const k = 'ad.ops.y.st.' + s; const v = t(k); return v === k ? s : v }
 const gone = (s: string) => s === 'deleted' || s === 'removed'
+// customers have no page of one being checked (review bea0966 F29-27)
+const out = (s: string) => !gone(s) && s !== 'review'
 </script>
 
 <template>
@@ -61,8 +67,9 @@ const gone = (s: string) => s === 'deleted' || s === 'removed'
           <th class="right">{{ t('ad.ops.y.flags') }}</th><th>{{ t('ad.ops.y.made') }}</th></tr></thead>
         <tbody>
           <tr v-for="e in rows" :key="e.id" :data-code="e.code" :data-state="e.state">
-            <td><a v-if="!gone(e.state)" :href="'/directory/' + e.code" target="_blank" rel="noopener"><b>{{ e.name }}</b></a><b v-else>{{ e.name }}</b>
-              <div class="muted small">{{ e.category }} · {{ e.code }}<template v-if="e.ref"> · {{ e.ref }}</template></div></td>
+            <td><a v-if="out(e.state)" :href="'/directory/' + e.code" target="_blank" rel="noopener"><b>{{ e.name }}</b></a><b v-else>{{ e.name }}</b>
+              <div class="muted small">{{ e.category }} · {{ e.code }}<template v-if="e.ref"> · {{ e.ref }}</template>
+                <template v-if="e.case_id"> · <router-link :to="{ path: '/admin/community', query: { case: String(e.case_id) } }" data-testid="ocs-y-case">{{ t('ad.ops.y.case') }} ›</router-link></template></div></td>
             <td class="small">{{ opsSrcLine(e.source) }}<template v-if="e.source.url"> · <a :href="e.source.url" target="_blank" rel="noopener nofollow">{{ t('ops.src.open') }}</a></template></td>
             <td><span class="tag" :class="tone(e.state)" data-testid="ocs-y-state-tag">{{ stText(e.state) }}</span>
               <span v-if="!gone(e.state) && e.state !== 'claimed' && e.state !== 'store'" class="tag" :class="e.verified ? 'ok' : 'warn'" data-testid="ocs-y-verified">
@@ -73,7 +80,7 @@ const gone = (s: string) => s === 'deleted' || s === 'removed'
           <tr v-if="!rows.length"><td colspan="5" class="muted">{{ t('ad.ops.y.none') }}</td></tr>
         </tbody>
       </table>
-      <div v-if="more" class="row center"><button class="btn small" data-testid="ocs-y-more" @click="load(true)">{{ t('ad.ops.y.more') }}</button></div>
+      <div v-if="more" class="row center"><button class="btn small" :disabled="reading" data-testid="ocs-y-more" @click="load(true)">{{ t('ad.ops.y.more') }}</button></div>
     </div>
   </div>
 </template>

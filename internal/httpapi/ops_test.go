@@ -262,7 +262,9 @@ func TestOpsPostAPI(t *testing.T) {
 // opsFastWrites lets a test's writes come one after another: more than two a second.
 func opsFastWrites(t *testing.T) {
 	t.Helper()
-	if _, err := a.DB.Exec(context.Background(), `UPDATE community_settings SET ops_rules = '{"write": 50}'`); err != nil {
+	// a new database has no row yet
+	if _, err := a.DB.Exec(context.Background(), `INSERT INTO community_settings (id, ops_rules) VALUES (true, '{"write": 50}')
+		ON CONFLICT (id) DO UPDATE SET ops_rules = excluded.ops_rules`); err != nil {
 		t.Fatal(err)
 	}
 	httpSrv.ForgetOpsRules()

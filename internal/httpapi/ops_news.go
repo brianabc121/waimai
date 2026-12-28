@@ -21,7 +21,7 @@ func (s *Server) opsNewsRoutes(g *gin.RouterGroup) {
 	s.opsHandle(g, "POST", "/news/images", classWrite, "news", "Send a picture for a draft: a cover or one of the text (the body: a picture, 10 MB at most)", s.opsNewsImage)
 	s.opsHandle(g, "POST", "/news/articles", classWrite, "news",
 		"Write a draft for an editor: it waits in their 待我复核 · 来自接口 and goes out only when they put it out", s.opsCreateNews)
-	s.opsHandle(g, "GET", "/news/articles", classRead, "news", "The news this key wrote, newest first; status= one state", s.opsNewsList)
+	s.opsHandle(g, "GET", "/news/articles", classRead, "news", "The news this key wrote, newest first; status= one state; before= the last one read", s.opsNewsList)
 	s.opsHandle(g, "GET", "/news/articles/:id", classRead, "news", "One news this key wrote, and what it lacks to go out", s.opsNews)
 	s.opsHandle(g, "PUT", "/news/articles/:id", classWrite, "news", "Change a draft of this key, while no editor saved it since (NEWS_TAKEN)", s.opsSaveNews)
 	s.opsHandle(g, "POST", "/news/articles/:id/update", classWrite, "news",
@@ -115,7 +115,7 @@ func (s *Server) opsCreateNews(c *gin.Context) {
 }
 
 func (s *Server) opsNewsList(c *gin.Context) {
-	l, more, err := s.App.OpsNewsList(c, opsKeyOf(c), c.Query("status"), int(queryInt(c, "offset")))
+	l, more, err := s.App.OpsNewsList(c, opsKeyOf(c), c.Query("status"), queryInt(c, "before"), int(queryInt(c, "offset")))
 	reply(c, gin.H{"articles": l, "more": more}, err)
 }
 
@@ -156,6 +156,6 @@ func (s *Server) opsUpdateNews(c *gin.Context) {
 
 // adminOpsNews is 冷启动's list of the news the keys wrote.
 func (s *Server) adminOpsNews(c *gin.Context) {
-	l, more, err := s.App.AdminOpsNews(c, queryInt(c, "key_id"), c.Query("status"), int(queryInt(c, "offset")))
+	l, more, err := s.App.AdminOpsNews(c, queryInt(c, "key_id"), c.Query("status"), queryInt(c, "before"))
 	reply(c, gin.H{"articles": l, "more": more}, err)
 }

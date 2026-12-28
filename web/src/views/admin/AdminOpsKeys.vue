@@ -13,7 +13,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { get, post, put } from '../../api'
 import { t } from '../../i18n'
 import type { AdminPlaza } from './community/community'
-import type { OpsAccount, OpsCallback, OpsKey } from './opsAdmin'
+import { allOpsAccounts, opsAccountName, type OpsAccount, type OpsCallback, type OpsKey } from './opsAdmin'
 import { fmtDate, fmtDateTime } from './util'
 
 const route = useRoute(), router = useRouter()
@@ -27,11 +27,11 @@ async function load() {
 }
 onMounted(async () => {
   await load()
-  try {
-    const [p, a] = await Promise.all([get<{ plazas: AdminPlaza[] }>('/admin/community/plazas'), get<{ accounts: OpsAccount[] }>('/admin/ops/accounts?state=active')])
-    plazas.value = p.plazas; accounts.value = a.accounts
-  } catch { /* the form still works with "all" */ }
   if (route.query.id) void pick(Number(route.query.id))
+  const [p, a] = await Promise.allSettled([get<{ plazas: AdminPlaza[] }>('/admin/community/plazas'), allOpsAccounts()])
+  if (p.status === 'fulfilled') plazas.value = p.value.plazas
+  if (a.status === 'fulfilled') accounts.value = a.value
+  /* without them the form still works with "all" */
 })
 const working = computed(() => list.value.filter(k => k.state === 'active' || k.state === 'paused').length)
 const tone = (k: OpsKey) => k.state === 'active' ? (k.expires_soon ? 'warn' : 'ok') : k.state === 'paused' ? 'warn' : 'bad'
@@ -47,6 +47,16 @@ type Scope = 'all' | 'some' | 'city'
 const f = reactive({ name: '', perms: [] as string[], scope: 'all' as Scope, account_ids: [] as number[], plaza_ids: [] as number[],
   allowed_ips: '', days: 90, note: '', password: '' })
 const busy = ref(false), dErr = ref(''), saved = ref(''), reason = ref('')
+// the accounts to pick from: those that are not closed, and the key's own
+// whatever became of them, so that one closed or not read can be taken off it
+// (review bea0966 F29-4)
+const pickable = computed(() => {
+  const own = new Set([...(creating.value ? [] : sel.value?.account_ids ?? []), ...f.account_ids])
+  const l = accounts.value.filter(a => a.state !== 'closed' || own.has(a.id))
+  const known = new Set(l.map(a => a.id))
+  return [...l.map(a => ({ id: a.id, handle: a.handle, name: opsAccountName(a.id, a.name), state: a.state })),
+    ...[...own].filter(id => !known.has(id)).map(id => ({ id, handle: '', name: '#' + id, state: '' }))]
+})
 // the key made or renewed, shown this once
 const shown = ref<{ token: string; renewed: boolean } | null>(null)
 function fill(k: OpsKey | null) {
@@ -78,6 +88,7 @@ async function loadCallbacks() {
 }
 async function saveHook(url: string, renew: boolean) {
   if (!sel.value) return
+  if ((renew || !url) && !confirm(t(renew ? 'ad.ops.w.renew_q' : 'ad.ops.w.clear_q'))) return
   busy.value = true; hookErr.value = ''
   try {
     const r = await put<{ key: OpsKey; secret: string }>(`/admin/ops/keys/${sel.value.id}/webhook`, { url, renew, password: f.password })
@@ -127,7 +138,11 @@ async function save() {
   busy.value = false
 }
 async function renew() {
-  if (!sel.value || !confirm(t('ad.ops.renew_q'))) return
+  if (!sel.value) return
+  // renewed within the day: the first key keeps its day, the one just made does not
+  const { old_until, hint } = sel.value
+  const twice = !!old_until && Date.parse(old_until) > Date.now()
+  if (!confirm(twice ? t('ad.ops.renew2_q', { at: fmtDateTime(old_until!), hint }) : t('ad.ops.renew_q'))) return
   busy.value = true; dErr.value = ''
   try {
     const r = await post<{ key: OpsKey; token: string }>(`/admin/ops/keys/${sel.value.id}/renew`, { password: f.password })
@@ -204,9 +219,10 @@ const toggle = (l: number[], id: number) => { const i = l.indexOf(id); if (i < 0
               @click="f.scope = s">{{ t('ad.ops.f.scope_' + s) }}</button></div>
             <span v-if="f.scope === 'city'" class="muted small">{{ t('ad.ops.f.scope_city_hint') }}</span></div>
           <div v-if="f.scope === 'some'" class="chips" data-testid="ops-key-accounts">
-            <label v-for="a in accounts" :key="a.id" class="chip" :class="{ on: f.account_ids.includes(a.id) }" :data-account="a.handle">
-              <input type="checkbox" :checked="f.account_ids.includes(a.id)" @change="toggle(f.account_ids, a.id)" />{{ a.name }} <span class="muted">@{{ a.handle }}</span></label>
-            <span v-if="!accounts.length" class="muted small">{{ t('ad.ops.f.no_accounts') }}</span></div>
+            <label v-for="a in pickable" :key="a.id" class="chip" :class="{ on: f.account_ids.includes(a.id) }" :data-account="a.handle || a.id">
+              <input type="checkbox" :checked="f.account_ids.includes(a.id)" :disabled="gone" @change="toggle(f.account_ids, a.id)" />{{ a.name }}
+              <span v-if="a.handle" class="muted">@{{ a.handle }}</span><span v-if="a.state === 'paused' || a.state === 'closed'" class="muted" data-testid="ops-key-account-state">{{ t('ad.ops.a.st.' + a.state) }}</span></label>
+            <span v-if="!pickable.length" class="muted small">{{ t('ad.ops.f.no_accounts') }}</span></div>
           <div v-if="f.scope === 'city'" class="chips" data-testid="ops-key-plazas">
             <label v-for="p in plazas" :key="p.id" class="chip" :class="{ on: f.plaza_ids.includes(p.id) }" :data-plaza="p.name">
               <input type="checkbox" :checked="f.plaza_ids.includes(p.id)" @change="toggle(f.plaza_ids, p.id)" />{{ p.name }} <span class="muted">{{ p.country }}</span></label></div></div>

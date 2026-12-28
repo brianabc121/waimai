@@ -2111,6 +2111,12 @@ func (a *App) contentGone(ctx context.Context, tx pgx.Tx, kind string, id int64,
 		WHERE target_kind=$1 AND target_id=$2 AND status='open'`, kind, id, note); err != nil {
 		return err
 	}
+	// who asked for it to come down is answered: it is down (review bea0966 B54a-12)
+	if kind == "post" || kind == "comment" {
+		if err := opsTakedownsGone(ctx, tx, `target_kind = $4 AND target_id = $5`, kind, id); err != nil {
+			return err
+		}
+	}
 	return a.tellReporters(ctx, tx, kind, id, "removed")
 }
 
@@ -2989,12 +2995,16 @@ func (a *App) PublishDuePosts(ctx context.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	ops, err := readOpsRules(ctx, a.DB)
+	if err != nil {
+		return 0, err
+	}
 	// one that fails is left for the next run and the rest go on; counted
 	// once its transaction is in (review 5b80f72 B24-13)
 	n, failed := 0, []int64{}
 	var firstErr error
 	for range 50 {
-		done := false
+		done, put := false, false
 		var id int64
 		err := a.inTx(ctx, func(tx pgx.Tx) error {
 			p, err := scanDuePost(tx.QueryRow(ctx, `SELECT `+duePostCols+` FROM posts
@@ -3003,10 +3013,15 @@ func (a *App) PublishDuePosts(ctx context.Context) (int, error) {
 						OR status='preparing' AND EXISTS (SELECT 1 FROM videos v WHERE v.id = (posts.media->0->>'video')::bigint AND v.state='ready')
 							AND (author='brand' OR NOT $2))
 					AND NOT (id = ANY($1))
+					-- an account of the platform that is paused, or every one while
+					-- the platform's switch is off, writes nothing: what it put off
+					-- waits until it may (docs/OPS_API_DESIGN.md YY24, YY102; review
+					-- bea0966 B54a-10)
+					AND (ops_src IS NULL OR NOT $3 AND NOT EXISTS (SELECT 1 FROM customers c WHERE c.id = posts.customer_id AND c.ops_paused_at IS NOT NULL))
 					-- a merchant that can only look for what it owes the platform
 					-- publishes when it works again (docs/PLATFORM_FEE_DESIGN.md §4.9)
 					AND fee_locked((SELECT b.merchant_id FROM branches b WHERE b.id = posts.branch_id)) IS NULL
-				ORDER BY publish_at LIMIT 1 FOR UPDATE SKIP LOCKED`, failed, rules.Paused))
+				ORDER BY publish_at LIMIT 1 FOR UPDATE SKIP LOCKED`, failed, rules.Paused, ops.Off))
 			if isNoRows(err) {
 				done = true
 				return nil
@@ -3016,6 +3031,10 @@ func (a *App) PublishDuePosts(ctx context.Context) (int, error) {
 			}
 			id = p.id
 			if p.customers {
+				// one that waited past its day counts on the day it goes out
+				if put, err = opsPutOff(ctx, tx, ops, p.id); err != nil || put {
+					return err
+				}
 				_, err = a.customerPostOut(ctx, tx, rules, p.id)
 				return err
 			}
@@ -3032,6 +3051,7 @@ func (a *App) PublishDuePosts(ctx context.Context) (int, error) {
 			if firstErr == nil {
 				firstErr = fmt.Errorf("post %d: %w", id, err)
 			}
+		case put: // to a later day: not out
 		default:
 			n++
 		}

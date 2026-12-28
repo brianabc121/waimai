@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"regexp"
 	"slices"
@@ -287,6 +288,13 @@ var (
 	ErrOpsNotAllowed = Err(http.StatusForbidden, "OPS_NOT_ALLOWED", "an account of the platform may not do this")
 )
 
+// OpsAccountTotal is how many accounts the platform has, of the most it may
+// (OpsRules.Max), whatever the list beside it is narrowed to.
+func (a *App) OpsAccountTotal(ctx context.Context) (n int, err error) {
+	err = a.DB.QueryRow(ctx, `SELECT count(*) FROM customers WHERE ops_at IS NOT NULL AND closed_at IS NULL`).Scan(&n)
+	return n, err
+}
+
 // OpsAccountFilter is what a list of the accounts asks for.
 type OpsAccountFilter struct {
 	PlazaID int64
@@ -444,6 +452,8 @@ func opsCleanName(name string) (string, error) {
 	return name, nil
 }
 
+var errOpsNameTaken = ErrD(http.StatusConflict, "NAME_TAKEN", "another account of the platform goes by this name", map[string]any{"field": "name"})
+
 // opsNameTaken says the name is another account's of the platform, or so
 // like a store's or a directory entry's that it would pass for theirs.
 func opsNameTaken(ctx context.Context, q Querier, name string, self int64) error {
@@ -457,7 +467,7 @@ func opsNameTaken(ctx context.Context, q Querier, name string, self int64) error
 	}
 	switch {
 	case ops:
-		return ErrD(http.StatusConflict, "NAME_TAKEN", "another account of the platform goes by this name", map[string]any{"field": "name"})
+		return errOpsNameTaken
 	case store:
 		return ErrD(http.StatusConflict, "NAME_LIKE_STORE", "a store or a directory entry goes by a name like it", map[string]any{"field": "name"})
 	}
@@ -558,11 +568,19 @@ func (a *App) OpsCreateAccounts(ctx context.Context, key *OpsKey, items []OpsAcc
 		seen[it.Ref] = true
 	}
 	out := make([]OpsBatchResult, len(items))
-	// what this batch takes of the numbers, when nothing is made
-	planned, plannedCity := 0, map[int64]int{}
+	// what this batch takes of the numbers and the names, when nothing is made
+	planned, plannedCity, names := 0, map[int64]int{}, map[string]bool{}
 	for i, it := range items {
 		r := OpsBatchResult{Ref: it.Ref}
 		acc, existing, err := a.opsCreateAccount(ctx, key, it, validateOnly, planned, plannedCity[it.PlazaID])
+		if err == nil && validateOnly && !existing {
+			// an earlier one of the batch has the name (review bea0966 B54a-23)
+			if n := strings.ToLower(acc.Name); names[n] {
+				acc, err = nil, errOpsNameTaken
+			} else {
+				names[n] = true
+			}
+		}
 		switch {
 		case err == nil:
 			r.OK, r.Existing, r.Account = true, existing, acc
@@ -896,7 +914,10 @@ func (a *App) OpsAccountState(ctx context.Context, key *OpsKey, actor *AdminActo
 			break // it is already, for the reason first given
 		}
 		err = a.inTx(ctx, func(tx pgx.Tx) error {
-			q, args := `UPDATE customers SET ops_paused_at = coalesce(ops_paused_at, now()), ops_pause_why = $2,
+			// paused already, the reason first given stays unless the back
+			// office gives another (review bea0966 B54a-14)
+			q, args := `UPDATE customers SET ops_paused_at = coalesce(ops_paused_at, now()),
+				ops_pause_why = CASE WHEN ops_paused_at IS NULL OR $2 <> '' THEN $2 ELSE ops_pause_why END,
 				ops_paused_admin = ops_paused_admin OR $3 WHERE id=$1`, []any{id, reason, key == nil}
 			if action == "resume" {
 				// the watch counts again from now (YY24)
@@ -917,13 +938,16 @@ func (a *App) OpsAccountState(ctx context.Context, key *OpsKey, actor *AdminActo
 		if err = a.CloseAccount(ctx, id, "ops"); err != nil {
 			return nil, err
 		}
-		err = a.inTx(ctx, func(tx pgx.Tx) error {
+		a.opsDone(ctx, act, func(ctx context.Context, tx pgx.Tx) error {
 			if actor != nil {
 				if err := adminAudit(ctx, tx, *actor, "ops.account.close", "customer", id, act.Detail); err != nil {
 					return err
 				}
 			}
-			return opsLog(ctx, tx, act)
+			// what it took may be put in again, by another account (as
+			// OpsDeletePost; review bea0966 B54a-26)
+			_, err := tx.Exec(ctx, `DELETE FROM ops_prints WHERE object_kind = 'post' AND object_id IN (SELECT post_id FROM ops_posts WHERE account_id = $1)`, id)
+			return err
 		})
 	default:
 		return nil, ErrNotFound
@@ -957,6 +981,26 @@ func opsLog(ctx context.Context, q Querier, x opsAct) error {
 		VALUES (nullif($1::bigint, 0), nullif($2::bigint, 0), nullif($3::bigint, 0), $4, $5, $6, $7, nullif($8::bigint, 0), $9)`,
 		x.KeyID, x.AdminID, x.AccountID, x.Action, x.Kind, x.ObjectID, x.Ref, x.PlazaID, b)
 	return err
+}
+
+// opsDone writes down something done and committed, with what goes with it
+// (more), in a transaction of its own. The thing is done: the request's time
+// running out does not lose the record, and a record that cannot be written
+// is our trouble, not a refusal the script would try again (review bea0966
+// B54a-9).
+func (a *App) opsDone(ctx context.Context, x opsAct, more func(context.Context, pgx.Tx) error) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	if err := a.inTx(ctx, func(tx pgx.Tx) error {
+		if more != nil {
+			if err := more(ctx, tx); err != nil {
+				return err
+			}
+		}
+		return opsLog(ctx, tx, x)
+	}); err != nil {
+		log.Printf("ops: %s %s %d done, not written down: %v", x.Action, x.Kind, x.ObjectID, err)
+	}
 }
 
 // OpsAction is one thing done, for the back office's "运营内容".
@@ -1017,7 +1061,9 @@ func (a *App) AdminOpsActions(ctx context.Context, f OpsActionFilter) ([]OpsActi
 }
 
 // RollOpsActions drops the record past two years (YY7), the refs past 90
-// days, the batches and the callbacks past 30.
+// days, the batches and the callbacks past 30; the fingerprints past the
+// year they are looked up for, and the cities' numbers of days long gone
+// (review bea0966 B54a-27).
 func (a *App) RollOpsActions(ctx context.Context) (int, error) {
 	n := 0
 	for _, q := range []string{
@@ -1026,6 +1072,8 @@ func (a *App) RollOpsActions(ctx context.Context) (int, error) {
 		`DELETE FROM ops_jobs WHERE created_at < now() - interval '30 days' AND status IN ('done', 'cancelled')`,
 		`DELETE FROM ops_callbacks WHERE created_at < now() - interval '30 days' AND status <> 'pending'`,
 		`DELETE FROM ops_takedowns WHERE status <> 'open' AND handled_at < now() - interval '1 year'`,
+		fmt.Sprintf(`DELETE FROM ops_prints WHERE at < now() - interval '%d days'`, opsSeenDays),
+		`DELETE FROM ops_caps WHERE day < (now() - interval '90 days')::date`,
 	} {
 		tag, err := a.DB.Exec(ctx, q)
 		if err != nil {

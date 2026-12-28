@@ -730,6 +730,11 @@ func (a *App) CloseAccount(ctx context.Context, customerID int64, confirm string
 				return err
 			}
 		}
+		// who asked for what an account of the platform wrote to come down is
+		// answered (review bea0966 B54a-12)
+		if err := opsTakedownsGone(ctx, tx, `account_id = $4`, customerID); err != nil {
+			return err
+		}
 		// what "推荐" had learnt of them (docs/PLAZA_RECO_DESIGN.md RC47): the
 		// customer's row stays, so nothing went by itself (review bea0966 B55b-2)
 		if err := recoForget(ctx, tx, customerID); err != nil {

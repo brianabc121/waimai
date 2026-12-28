@@ -546,7 +546,8 @@ func (a *App) OpsSaveNewsImage(ctx context.Context, key *OpsKey, body []byte) (*
 	}
 	a.makeSmallNow(ctx, token, f.Data)
 	img := &NewsImage{URL: imagePath + token, W: pic.W, H: pic.H}
-	return img, opsLog(ctx, a.DB, opsAct{KeyID: key.ID, Action: "news.image", Kind: "news_image", Detail: map[string]any{"url": img.URL, "w": img.W, "h": img.H}})
+	a.opsDone(ctx, opsAct{KeyID: key.ID, Action: "news.image", Kind: "news_image", Detail: map[string]any{"url": img.URL, "w": img.W, "h": img.H}}, nil)
+	return img, nil
 }
 
 // ---- drafts (YY72–YY75) ----
@@ -767,7 +768,7 @@ func (a *App) opsNewsOf(ctx context.Context, q Querier, key *OpsKey, id int64) (
 		keyID = key.ID
 	}
 	x, err := a.scanOpsNews(ctx, q.QueryRow(ctx, `SELECT `+opsNewsCols+opsNewsFrom+` WHERE n.id = $1 AND n.ops_key_id IS NOT NULL
-		AND ($2 = 0 OR n.ops_key_id = $2)`, id, keyID))
+		AND ($2::bigint = 0 OR n.ops_key_id = $2)`, id, keyID))
 	if isNoRows(err) {
 		return nil, errOpsNewsNotFound
 	}
@@ -790,23 +791,25 @@ func (a *App) OpsNewsOf(ctx context.Context, key *OpsKey, id int64) (*OpsNewsOut
 	return a.opsNewsOf(ctx, a.DB, key, id)
 }
 
-// OpsNewsList lists the news the key wrote, newest first; status= one state.
-func (a *App) OpsNewsList(ctx context.Context, key *OpsKey, status string, offset int) ([]*OpsNewsOut, bool, error) {
-	return a.opsNewsList(ctx, key.ID, status, offset)
+// OpsNewsList lists the news the key wrote, newest first; status= one
+// state; before: the last one read, for the next page.
+func (a *App) OpsNewsList(ctx context.Context, key *OpsKey, status string, before int64, offset int) ([]*OpsNewsOut, bool, error) {
+	return a.opsNewsList(ctx, key.ID, status, before, offset)
 }
 
 // AdminOpsNews lists the news every key wrote (冷启动 › 运营内容), or one key's.
-func (a *App) AdminOpsNews(ctx context.Context, keyID int64, status string, offset int) ([]*OpsNewsOut, bool, error) {
-	return a.opsNewsList(ctx, keyID, status, offset)
+func (a *App) AdminOpsNews(ctx context.Context, keyID int64, status string, before int64) ([]*OpsNewsOut, bool, error) {
+	return a.opsNewsList(ctx, keyID, status, before, 0)
 }
 
-func (a *App) opsNewsList(ctx context.Context, keyID int64, status string, offset int) ([]*OpsNewsOut, bool, error) {
+func (a *App) opsNewsList(ctx context.Context, keyID int64, status string, before int64, offset int) ([]*OpsNewsOut, bool, error) {
 	if status != "" && !slices.Contains([]string{"draft", "review", "scheduled", "published", "removed"}, status) {
 		return nil, false, OpenFieldError("status", "draft, review, scheduled, published or removed")
 	}
 	out := []*OpsNewsOut{}
-	err := rowsEach(ctx, a.DB, `SELECT `+opsNewsCols+opsNewsFrom+` WHERE n.ops_key_id IS NOT NULL AND ($1 = 0 OR n.ops_key_id = $1)
-		AND ($2 = '' OR n.status = $2) ORDER BY n.id DESC LIMIT $3 OFFSET $4`, []any{keyID, status, opsNewsPage + 1, max(offset, 0)},
+	err := rowsEach(ctx, a.DB, `SELECT `+opsNewsCols+opsNewsFrom+` WHERE n.ops_key_id IS NOT NULL AND ($1::bigint = 0 OR n.ops_key_id = $1)
+		AND ($2 = '' OR n.status = $2) AND ($5::bigint = 0 OR n.id < $5) ORDER BY n.id DESC LIMIT $3 OFFSET $4`,
+		[]any{keyID, status, opsNewsPage + 1, max(offset, 0), before},
 		func(r pgx.Rows) error {
 			x, err := a.scanOpsNews(ctx, r)
 			if err == nil {
@@ -820,6 +823,17 @@ func (a *App) opsNewsList(ctx context.Context, keyID int64, status string, offse
 	more := len(out) > opsNewsPage
 	if more {
 		out = out[:opsNewsPage]
+	}
+	// what each draft lacks, as reading one says (review bea0966 F29-6: every
+	// one of the list was "ready")
+	for _, x := range out {
+		if x.Status == "draft" {
+			if x.Missing, err = a.newsMissingOfTx(ctx, a.DB, x.ID); isNoRows(err) || err == ErrNotFound {
+				x.Missing = []string{} // gone meanwhile
+			} else if err != nil {
+				return nil, false, err
+			}
+		}
 	}
 	return out, more, nil
 }
@@ -836,6 +850,31 @@ func opsNewsNote(ctx context.Context, tx pgx.Tx, id int64, kind string, key *Ops
 	return err
 }
 
+// opsNewsRef is the news its ref was written as before (YY8), nil when
+// none, or when an editor deleted that draft since: it is written anew then
+// (review bea0966 B54b-20).
+func (a *App) opsNewsRef(ctx context.Context, q Querier, key *OpsKey, ref string) (*OpsNewsOut, error) {
+	if ref == "" {
+		return nil, nil
+	}
+	var id int64
+	err := q.QueryRow(ctx, `SELECT object_id FROM ops_refs WHERE key_id = $1 AND kind = 'news' AND ref = $2`, key.ID, ref).Scan(&id)
+	if isNoRows(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	x, err := a.opsNewsOf(ctx, q, key, id)
+	if err == errOpsNewsNotFound {
+		return nil, nil
+	}
+	if err == nil {
+		x.Existing = true
+	}
+	return x, err
+}
+
 // OpsCreateNews writes a draft for its editor (YY72, YY74): it waits in
 // their 待我复核 · 来自接口; nothing goes out until they put it out. The
 // same ref again answers the draft it wrote (Existing).
@@ -844,19 +883,8 @@ func (a *App) OpsCreateNews(ctx context.Context, key *OpsKey, in OpsNewsIn) (*Op
 	if runes(in.Ref) > 100 {
 		return nil, OpenFieldError("ref", "at most 100 characters")
 	}
-	if in.Ref != "" {
-		var id int64
-		err := a.DB.QueryRow(ctx, `SELECT object_id FROM ops_refs WHERE key_id = $1 AND kind = 'news' AND ref = $2`, key.ID, in.Ref).Scan(&id)
-		if err == nil {
-			x, err := a.OpsNewsOf(ctx, key, id)
-			if err == nil {
-				x.Existing = true
-			}
-			return x, err
-		}
-		if !isNoRows(err) {
-			return nil, err
-		}
+	if x, err := a.opsNewsRef(ctx, a.DB, key, in.Ref); err != nil || x != nil {
+		return x, err
 	}
 	rules, err := readOpsRules(ctx, a.DB)
 	if err != nil {
@@ -868,6 +896,11 @@ func (a *App) OpsCreateNews(ctx context.Context, key *OpsKey, in OpsNewsIn) (*Op
 	var out *OpsNewsOut
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('ops_news'), 0)`); err != nil {
+			return err
+		}
+		// the same ref sent twice at once: the other went in first (B54b-13)
+		if x, err := a.opsNewsRef(ctx, tx, key, in.Ref); err != nil || x != nil {
+			out = x
 			return err
 		}
 		var today int
@@ -911,7 +944,8 @@ func (a *App) OpsCreateNews(ctx context.Context, key *OpsKey, in OpsNewsIn) (*Op
 			}
 		}
 		if in.Ref != "" {
-			if _, err := tx.Exec(ctx, `INSERT INTO ops_refs (key_id, kind, ref, object_id) VALUES ($1, 'news', $2, $3)`, key.ID, in.Ref, id); err != nil {
+			if _, err := tx.Exec(ctx, `INSERT INTO ops_refs (key_id, kind, ref, object_id) VALUES ($1, 'news', $2, $3)
+				ON CONFLICT (key_id, kind, ref) DO UPDATE SET object_id = EXCLUDED.object_id, created_at = now()`, key.ID, in.Ref, id); err != nil {
 				return err
 			}
 		}
@@ -931,8 +965,10 @@ func (a *App) OpsCreateNews(ctx context.Context, key *OpsKey, in OpsNewsIn) (*Op
 // opsNewsMine is a news of the key, locked: one an editor is writing in
 // now is theirs for the while.
 func (a *App) opsNewsMine(ctx context.Context, tx pgx.Tx, key *OpsKey, id int64) (*newsRow, *int, error) {
+	// the save it was read at, with the row held: two of the key's at once
+	// read the one before and the other's (review bea0966 B54b-16)
 	var opsRev *int
-	err := tx.QueryRow(ctx, `SELECT ops_rev FROM news_articles WHERE id = $1 AND ops_key_id = $2`, id, key.ID).Scan(&opsRev)
+	err := tx.QueryRow(ctx, `SELECT ops_rev FROM news_articles WHERE id = $1 AND ops_key_id = $2 FOR UPDATE`, id, key.ID).Scan(&opsRev)
 	if isNoRows(err) {
 		return nil, nil, errOpsNewsNotFound
 	}
@@ -1040,7 +1076,9 @@ func (a *App) OpsUpdateNews(ctx context.Context, key *OpsKey, id int64, in OpsNe
 			return errOpsNewsWithDesk
 		case n.PendingReview:
 			return errNewsPendingWait
-		case n.Pending != nil && n.Pending.OpsKey == 0:
+		case n.Pending != nil && (n.Pending.OpsKey == 0 || n.PendingByID != 0):
+			// an editor's, or the key's one saved since: what they wrote and
+			// ticked is theirs (review bea0966 B54b-3)
 			return errOpsNewsPending
 		}
 		w := n.in()
@@ -1146,9 +1184,9 @@ func (a *App) OpsNewsComment(ctx context.Context, key *OpsKey, in OpsNewsComment
 	if err != nil {
 		return nil, err
 	}
-	err = opsLog(ctx, a.DB, opsAct{KeyID: key.ID, AccountID: o.ID, Action: "news_comment.create", Kind: "news_comment", ObjectID: saved.ID,
-		PlazaID: o.PlazaID, Detail: map[string]any{"news_id": in.NewsID, "reply_to": in.ReplyTo, "status": saved.Status}})
-	return saved, err
+	a.opsDone(ctx, opsAct{KeyID: key.ID, AccountID: o.ID, Action: "news_comment.create", Kind: "news_comment", ObjectID: saved.ID,
+		PlazaID: o.PlazaID, Detail: map[string]any{"news_id": in.NewsID, "reply_to": in.ReplyTo, "status": saved.Status}}, nil)
+	return saved, nil
 }
 
 // OpsDeleteNewsComment takes down a comment under a news one of the key's
@@ -1169,7 +1207,8 @@ func (a *App) OpsDeleteNewsComment(ctx context.Context, key *OpsKey, id int64) e
 	if err := a.DeleteMyNewsComment(ctx, o.ID, id); err != nil {
 		return err
 	}
-	return opsLog(ctx, a.DB, opsAct{KeyID: key.ID, AccountID: o.ID, Action: "news_comment.delete", Kind: "news_comment", ObjectID: id, PlazaID: o.PlazaID})
+	a.opsDone(ctx, opsAct{KeyID: key.ID, AccountID: o.ID, Action: "news_comment.delete", Kind: "news_comment", ObjectID: id, PlazaID: o.PlazaID}, nil)
+	return nil
 }
 
 // OpsNewsComments reads a news's comments as a customer signed in reads

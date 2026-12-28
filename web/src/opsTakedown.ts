@@ -3,22 +3,7 @@
 // anyone, signed in or not. The texts come with the page only.
 import { extend } from './i18n'
 
-export type TakedownKind = 'post' | 'comment' | 'account'
-
-// what was typed or pasted, as the platform reads it: a post's address
-// (…/p/123) or number, a comment's number, an account's page (…/u/name) or name
-export function takedownTarget(kind: TakedownKind, raw: string): { id?: number; handle?: string } | null {
-  const v = raw.trim()
-  if (!v) return null
-  if (kind === 'account') {
-    const m = v.match(/\/u\/([^/?#\s]+)/)
-    const h = decodeURIComponent(m ? m[1] : v.replace(/^@/, ''))
-    return /^[^\s/?#]{1,60}$/.test(h) ? { handle: h } : null
-  }
-  const m = kind === 'post' ? v.match(/\/p\/(\d+)/) ?? v.match(/^#?(\d+)$/) : v.match(/(\d+)\D*$/)
-  const id = m ? Number(m[1]) : 0
-  return id > 0 && Number.isSafeInteger(id) ? { id } : null
-}
+export { takedownTarget, type TakedownKind } from './takedownTarget'
 
 extend({
   'ops.td.title': ['请求删除运营号的内容', 'Ask to take down a platform account’s post'],

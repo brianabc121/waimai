@@ -3,7 +3,8 @@
 // what was done as them and the limits. The menu names are here (the menu
 // shows them before a page is opened); the pages' words too, admin pages
 // being in Chinese and English only.
-import { extend } from '../../i18n'
+import { get } from '../../api'
+import { extend, t } from '../../i18n'
 
 export interface OpsKey {
   id: number; name: string; mode: string; hint: string; webhook_url?: string; webhook_hint?: string; ends_by: string; old_hint?: string; old_until?: string | null; perms: string[]
@@ -17,6 +18,18 @@ export interface OpsAccount {
   state: 'active' | 'paused' | 'closed'; pause_reason?: string; followers: number; following: number; created_at: string; key_id?: number
   avatar?: boolean; watched?: boolean
 }
+// allOpsAccounts reads every account, the paused and the closed too, for what
+// one is picked from: the list comes a hundred at a time (review bea0966 F29-4, F29-12)
+export async function allOpsAccounts(): Promise<OpsAccount[]> {
+  const out: OpsAccount[] = []
+  for (;;) {
+    const r = await get<{ accounts: OpsAccount[]; more: boolean }>('/admin/ops/accounts?state=all&offset=' + out.length)
+    out.push(...r.accounts)
+    if (!r.more || !r.accounts.length) return out
+  }
+}
+// an account closed has no name any more: its number says which it was
+export const opsAccountName = (id: number, name?: string) => name || t('ad.ops.l.closed', { id })
 export interface OpsRules {
   max: number; city_max: number; comment_day: number; comment_city_day: number; comment_gap: number; comment_post: number
   follow_day: number; follow_max: number; read: number; write: number; running: number; daily: number
@@ -50,11 +63,12 @@ export interface OpsSrcLine { name: string; kind: string; date?: string; url?: s
 export interface OpsPostRow {
   id: number; account_id: number; account: string; key_id: number; key: string; plaza_id: number; plaza: string; body: string; status: string
   src: OpsSrcLine; kind: string; check?: string; ref?: string; day: string; publish_at: string; created_at: string; likes: number; comments: number
+  case_id?: number
 }
 // 冷启动 › 黄页 (YY61–YY70): what the keys put in, its state as the directory has it
 export interface OpsYpRow {
   id: number; code: string; name: string; category: string; plaza_id: number; state: string; verified: boolean; ref?: string; job_id?: number
-  flags: number; source: OpsSrcLine; created_at: string
+  flags: number; source: OpsSrcLine; created_at: string; case_id?: number
 }
 // 冷启动 › 新闻 (YY71–YY77): the news the keys wrote; taken: an editor saved it since, it is theirs
 export interface OpsNewsRow {
@@ -78,7 +92,7 @@ export interface OpsChatItem {
   unread: number; answered: boolean; blocked: boolean; created_at: string; human_at?: string
 }
 export interface OpsChatMessage {
-  id: number; sender: 'customer' | 'other' | 'system'; mine: boolean; kind: string; body: string; data: Record<string, any>; at: string; recalled?: boolean; by?: string
+  id: number; sender: 'customer' | 'other' | 'system'; mine: boolean; kind: string; body: string; data: Record<string, any>; at: string; recalled?: boolean; removed?: boolean; by?: string
 }
 export interface OpsCallback { id: number; type: string; status: string; attempts: number; last_code: number; last_error: string; created_at: string; done_at: string | null }
 export const JOB_ITEM_STATUSES = ['ok', 'checking', 'scheduled', 'rolled', 'duplicate', 'refused', 'valid', 'cancelled', 'queued'] as const
@@ -146,6 +160,9 @@ extend({
   'ad.ops.reason_ph': ['原因（暂停和作废要写）', 'Why (needed to pause or revoke)'],
   'ad.ops.revoke_q': ['作废“{name}”？用它的程序马上就不能再调了，不能撤销。', 'Revoke “{name}”? Scripts using it stop at once. This cannot be undone.'],
   'ad.ops.renew_q': ['换一把新的？旧的 24 小时后失效。', 'Renew it? The old key stops in 24 hours.'],
+  'ad.ops.renew2_q': ['这把密钥 24 小时内换过。再换一把：最早那把照旧用到 {at}，刚才换的那把（{hint}）马上失效。', 'This key was renewed within the last 24 hours. Renew it again: the first one works until {at} as before, and the one just made ({hint}) stops at once.'],
+  'ad.ops.w.renew_q': ['换签名密钥？旧的马上失效：程序装上新的之前，收到的每个通知签名都对不上。', 'Replace the signing secret? The old one stops at once: until your script has the new one, no notice it gets will match its signature.'],
+  'ad.ops.w.clear_q': ['不再往这个地址发？还在等着重试的通知也不发了。', 'Stop sending to this address? Notices still waiting to be tried again are not sent either.'],
   'ad.ops.why_paused': ['{at} 暂停：{why}', 'Paused {at}: {why}'], 'ad.ops.why_revoked': ['{at} 作废：{why}', 'Revoked {at}: {why}'],
   'ad.ops.made_by': ['{who} 建于 {at}', 'Made by {who} on {at}'],
   'ad.ops.last_at': ['最后一次 {at} · {ip}', 'Last used {at} from {ip}'],
@@ -165,7 +182,8 @@ extend({
   'ad.ops.m.script': ['程序在回', 'Script'], 'ad.ops.m.blocked': ['已拉黑', 'Blocked'],
   'ad.ops.m.why.asked': ['顾客要求转人工', 'Asked for a person'], 'ad.ops.m.why.script': ['程序交给了人工', 'Handed over by the script'],
   'ad.ops.m.why.admin': ['后台在回', 'Answered here'],
-  'ad.ops.m.none': ['没有会话。', 'No conversations.'], 'ad.ops.m.recalled': ['[撤回了一条消息]', '[A message was taken back]'], 'ad.ops.m.photo': ['图片', 'Photo'],
+  'ad.ops.m.none': ['没有会话。', 'No conversations.'], 'ad.ops.m.recalled': ['[撤回了一条消息]', '[A message was taken back]'], 'ad.ops.m.photo': ['图片', 'Photo'], 'ad.ops.m.video': ['视频', 'Video'],
+  'ad.ops.m.removed': ['[平台拿掉了这条消息]', '[The platform took this message down]'],
   'ad.ops.m.ev.ops_ai': ['（顾客看到：我是河马的 AI 助手，回答不对可以随时说“转人工”）', '(The customer sees: I am Hippo’s AI assistant, ask for a person any time)'],
   'ad.ops.m.ev.ops_human': ['（顾客看到：已经转给平台的工作人员）', '(The customer sees: passed on to someone from the platform)'],
   'ad.ops.m.reply_ph': ['以这个运营号回复', 'Answer as this account'],
@@ -214,14 +232,16 @@ extend({
   'ad.ops.c.st.published': ['已发', 'Out'], 'ad.ops.c.st.pending': ['待审', 'Waiting'], 'ad.ops.c.st.checking': ['检查中', 'Being checked'],
   'ad.ops.c.st.scheduled': ['定时', 'Scheduled'], 'ad.ops.c.st.folded': ['已折叠', 'Folded'], 'ad.ops.c.st.removed': ['已删除', 'Taken down'],
   'ad.ops.c.st.deleted': ['已撤回', 'Deleted'],
-  'ad.ops.c.see': ['看动态', 'See it'],
+  'ad.ops.c.st.preparing': ['视频处理中', 'Video being made'],
+  'ad.ops.c.see': ['看动态', 'See it'], 'ad.ops.c.case': ['去审核', 'Check it'],
+  'ad.ops.c.all': ['全文', 'All of it'], 'ad.ops.c.less': ['收起', 'Less'],
   // 来源 (YY89–YY94)
   'ad.ops.s.new': ['登记一个来源', 'Register a source'], 'ad.ops.s.name': ['名称', 'Name'], 'ad.ops.s.url': ['网址', 'Address'],
   'ad.ops.s.kind': ['是什么', 'Kind'], 'ad.ops.s.uses': ['能怎么用', 'May be used for'], 'ad.ops.s.domains': ['可以拉图片的域名', 'Domains pictures may be taken from'],
   'ad.ops.s.domains_hint': ['一行一个；只有“能怎么用”是“可以拉取”的才用得上', 'One a line; only for a source that may be pulled'],
   'ad.ops.s.credit': ['动态底部怎么写', 'What a post says under it'], 'ad.ops.s.credit_hint': ['不填就写名称，比如“经 菲华商报 授权”“平台自己拍摄”', 'Left empty, the name; like “经 菲华商报 授权” or “平台自己拍摄”'],
   'ad.ops.s.license': ['授权说明', 'Licence'], 'ad.ops.s.license_hint': ['有授权的要写：授权是什么、合同放在哪里', 'For a licence: what it is and where it is kept'], 'ad.ops.s.expires': ['授权到期', 'Licence ends'],
-  'ad.ops.s.expires_hint': ['到期前 14 天提醒；到期后用它的动态自动收起来（YY94）', 'Told 14 days before; the posts naming it are put away when it ends (YY94)'],
+  'ad.ops.s.expires_hint': ['到期前 14 天提醒；到期后用它的动态自动收起来，续期以后也不会自己回来（YY94）', 'Told 14 days before; the posts naming it are put away when it ends, and do not come back when it is extended (YY94)'],
   'ad.ops.s.posts': ['用过的动态', 'Posts'], 'ad.ops.s.off': ['停用', 'Take away'], 'ad.ops.s.on': ['重新启用', 'Bring back'],
   'ad.ops.s.off_q': ['停用“{name}”？以后的动态不能再写这个来源，已经发的留着。', 'Take “{name}” away? No new post may name it; those out stay.'],
   'ad.ops.s.st.off': ['停用了', 'Taken away'], 'ad.ops.s.st.ended': ['授权到期', 'Licence ended'], 'ad.ops.s.st.ok': ['能用', 'In use'],
@@ -295,6 +315,8 @@ extend({
   'ad.ops.act.account.watch_pause': ['被自动暂停', 'Paused by the watch'], 'ad.ops.act.takedown.asked': ['有人请求删除', 'Asked to be taken down'],
   'ad.ops.obj.post': ['动态 #{id}', 'Post #{id}'], 'ad.ops.obj.job': ['任务 #{id}', 'Job #{id}'], 'ad.ops.obj.photo': ['图片', 'Picture'], 'ad.ops.obj.video': ['视频 #{id}', 'Video #{id}'],
   'ad.ops.obj.account': ['运营号 #{id}', 'Account #{id}'], 'ad.ops.obj.comment': ['评论 #{id}', 'Comment #{id}'],
+  'ad.ops.act.support': ['平台客服', 'Support'],
+  'ad.ops.obj.chat': ['私聊 #{id}', 'Chat #{id}'], 'ad.ops.obj.support': ['客服会话 #{id}', 'Support chat #{id}'],
   'ad.ops.obj.customer': ['顾客 #{id}', 'Customer #{id}'], 'ad.ops.obj.brand': ['店铺品牌 #{id}', 'Store brand #{id}'],
   // the rules
   'ad.ops.r.off': ['紧急开关：暂停所有运营密钥的写操作', 'Emergency switch: refuse every write of every ops key'],
@@ -362,6 +384,7 @@ extend({
   'ad.ops.y.st.paused': ['暂停', 'Paused'], 'ad.ops.y.st.claimed': ['已认领', 'Claimed'], 'ad.ops.y.st.store': ['并进门店', 'Now a store’s'],
   'ad.ops.y.st.deleted': ['已删除', 'Deleted'], 'ad.ops.y.st.removed': ['被拿掉', 'Taken down'],
   'ad.ops.y.none': ['还没有接口导入的条目。用有 directory 权限的运营密钥调 POST /ops/v1/directory/entries。', 'No entries put in yet. Use POST /ops/v1/directory/entries with a key that has “directory”.'],
+  'ad.ops.y.case': ['去审核', 'Check it'],
   'ad.ops.y.more': ['再看后面的', 'More'], 'ad.ops.y.job': ['任务 #{id}', 'Job #{id}'],
   // 冷启动 › 新闻 (YY71–YY77)
   'ad.ops.n.hint': ['接口建的草稿和交的修改稿，责任编辑在写稿页“待我复核 · 来自接口”里核对后发布；编辑保存过的就归编辑，接口不能再改。', 'Drafts and changes the keys wrote: their editor checks them under 待我复核 · 来自接口 and puts them out; once the editor saves one it is theirs and the key may not change it.'],

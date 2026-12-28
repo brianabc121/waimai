@@ -4,7 +4,36 @@ import (
 	"context"
 	"slices"
 	"testing"
+
+	"github.com/brianabc121/waimai/internal/app"
 )
+
+// tableChain is a table served and paid: one tea 69.00, 5% service 3.45,
+// 12% tax on top of both 8.69, 81.14 in all; a tenth off when it pays.
+func tableChain(t *testing.T) {
+	t.Helper()
+	s := newStore(t, false)
+	ctx, a := context.Background(), testApp
+	tableID, _ := s.table(t, "Z1")
+	bill, err := a.OpenTable(ctx, tableID, 1, nil, s.staff)
+	noErr(t, err)
+	bill, err = a.AddBatch(ctx, bill.SessionID, "qr", uniq("k"), batch(app.QuoteLineInput{ItemID: s.tea, Qty: 1}), app.Actor{Type: "guest"})
+	noErr(t, err)
+	if bill.Order.Totals.Total != 8114 {
+		t.Fatalf("a tea at a table: %d, by hand 69.00 + 3.45 + 8.69 = 81.14", bill.Order.Totals.Total)
+	}
+	checked(t, "ordered at the table", bill.Order.ID)
+	for _, it := range bill.Order.Items {
+		_, err = a.SetItemStatus(ctx, bill.Order.ID, it.ID, "ready", s.staff)
+		noErr(t, err)
+	}
+	bill, err = a.GetBill(ctx, bill.SessionID)
+	noErr(t, err)
+	bill, err = a.CloseTable(ctx, bill.SessionID, app.CloseInput{ExpectedManifest: bill.Order.ManifestVersion,
+		AmountReceived: 10000, PayType: "cash", Adjust: &app.Adjust{PercentBP: 9000, Reason: "熟客"}}, s.staff)
+	noErr(t, err)
+	checked(t, "the table paid", bill.Order.ID)
+}
 
 // Runs after the other tests of the package (files go in name order), over
 // the orders they made: the money ledger and the dish lines' shares must
@@ -12,6 +41,11 @@ import (
 func TestMoneyLedgerOverAllOrders(t *testing.T) {
 	need(t)
 	ctx := context.Background()
+	// CI cuts the package in three by how many tests there are, and each
+	// part runs this one: the rare kinds of change (a discount given at the
+	// counter) are made here, not left to whichever tests fall in its part
+	moneyChain(t)
+	tableChain(t)
 	rows, err := testApp.DB.Query(ctx, `SELECT o.id, o.total,
 		(SELECT COALESCE(sum(e.delta_total), 0) FROM order_money_events e WHERE e.order_id = o.id),
 		o.service_charge, o.tax_amount, o.packaging_fee, o.staff_discount,
