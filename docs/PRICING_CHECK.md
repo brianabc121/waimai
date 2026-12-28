@@ -46,7 +46,7 @@ make pricing-check
 | 真库上的订单 | `internal/app/money_check.go`、`pricecheck_chain_test.go`、`zz_pricecheck_test.go`（以及已有的 `pricing_fix_test.go`、`zz_ledger_test.go`） | app 包所有测试建出来的每一张订单（下单、代客下单、堂食、加单、退菜、退款、结账优惠、券、菜品活动）都满足第 2.2 节，并且**重放**结果和库里存的一分不差；一张订单从下单到全部退款每一步都验 |
 | 前端预估 | `web/tests/dishpromo.test.mjs`、`web/tests/hqprice.test.mjs`、`web/tests/changesplit.test.mjs` | 购物车用的 `web/src/dishPromo.ts` 和后端算法给出一样的数；总部商品编辑页、门店“改价”用的 `web/src/hqPrice.ts` 和 `internal/pricing/chain.go` 给出一样的方案价和范围（LS-S1 的数，选项的本店价范围用 LS-S1b 的数）；带门槛的商品活动，购物车里的商品合计（打折前）不到门槛就不预估，和后端 `dishOnly` 一样（S69）；结算页、订单页、骑手送达页算“找零怎么分”的 `web/src/changeSplit.ts` 和 `pricing.ChangeSplit` 给出一样的数（LQ14） |
 
-CI（`.github/workflows/ci.yml` 的 backend）每个 PR 都会跑 `go test ./...`，上面的 Go 部分都在里面，失败就不能合并。
+CI（`.github/workflows/ci.yml` 的 backend 1–3）每个 PR 都会跑 `go test ./...`，上面的 Go 部分都在里面，失败就不能合并。2026-12-28 起 app 包的测试按文件分成三份、在三台机器上各用一个新库跑（`tools/goshard`）；`zz_*_test.go` 里的整库检查（每张订单、整本账）在**每一份的最后**都跑一遍，查这一份的测试建的订单和账，所以每张订单仍在建它的那一份里被验到。`make pricing-check` 照旧整包一次跑完。
 
 查线上或本地真实数据（只读，不改任何数据）：
 

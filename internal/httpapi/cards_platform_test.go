@@ -1,6 +1,7 @@
 package httpapi_test
 
 import (
+	"context"
 	"fmt"
 	"testing"
 )
@@ -10,6 +11,11 @@ import (
 // platform coupon before the card says it is in their account.
 func TestPlatformCardRoutes(t *testing.T) {
 	f := newFixture(t)
+	// the coupon below is for the Philippines, which needs a store there:
+	// this one, not one another test happened to leave in the database
+	if _, err := a.DB.Exec(context.Background(), `UPDATE branches SET country_code='PH', currency='PHP' WHERE id=$1`, f.branchID); err != nil {
+		t.Fatal(err)
+	}
 	cust, admin, owner := verifiedCustomer(t), adminClient(t), login(t, f.owner)
 	custID := int64(cust.want(200, "", "GET", "/customer/me", nil)["id"].(float64))
 	bid := fmt.Sprint(f.branchID)

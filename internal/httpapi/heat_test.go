@@ -109,6 +109,7 @@ func TestHeatOverHTTP(t *testing.T) {
 	// the third part (§6.5, §10): what a country sets apart, the numbers
 	// that make the platform look, the posts it should look at, a city that
 	// reads none from afar, the words that ask for likes
+	newFixture(t).plazaCity(t, "TH") // a country with a city, also on a new database
 	page = admin.want(200, "", "GET", "/admin/community/heat/rules", nil)
 	if cs, ok := page["countries"].([]any); !ok || len(cs) == 0 {
 		t.Fatalf("the countries with a city: %v", page["countries"])

@@ -119,6 +119,15 @@ func TestStoreCreditRoutes(t *testing.T) {
 			t.Fatalf("no other side: %v", row)
 		}
 	}
+	// the platform's ledger shows the last hourly check: run one if there has
+	// been none (a new database)
+	if last, err := a.LastWalletCheck(ctx); err != nil {
+		t.Fatal(err)
+	} else if last == nil {
+		if _, err := a.WalletCheckDue(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
 	al := admin.want(200, "", "GET", fmt.Sprintf("/admin/wallet-ledger?branch=%d&kind=revoke", f.branchID), nil)
 	if len(al["rows"].([]any)) != 2 || al["check"] == nil {
 		t.Fatalf("platform ledger: %v", al)

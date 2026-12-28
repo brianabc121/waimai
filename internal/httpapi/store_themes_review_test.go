@@ -1,6 +1,7 @@
 package httpapi_test
 
 import (
+	"context"
 	"fmt"
 	"testing"
 
@@ -12,6 +13,11 @@ import (
 // upload, classic not blocked; none of it for a store's owner.
 func TestStoreThemeReviewOverHTTP(t *testing.T) {
 	f := newFixture(t)
+	// what the server does when it starts (app.Setup): this build's templates
+	// recorded, so classic's version is this build's on a new database too
+	if err := a.SyncThemes(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 	admin := adminClient(t)
 	out := admin.want(200, "", "GET", "/admin/themes", nil)
 	themes := list(out, "themes")

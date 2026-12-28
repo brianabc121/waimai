@@ -12,41 +12,35 @@ on:
     - cron: "48 13 * * *" # 21:48 in Manila, across the 22:00 closing
     - cron: "50 15 * * *" # 23:50 in Manila, across its midnight
 
-# A new push to a pull request stops the run of the push before it; main and
-# the scheduled runs always run to the end.
+# A new push to a pull request stops the run of the push before it. On main
+# one run goes at a time: a merge waits for the run before it to end, and when
+# a third comes while one waits, the waiting one is dropped (the newest has
+# its changes too). On 2026-12-25 runs of main were 31% of CI's machine time,
+# 52 runs of an hour each, mostly at the same time as each other. The
+# scheduled runs always run, each on its own.
 concurrency:
-  group: ${{ github.event_name == 'pull_request' && format('ci-pr-{0}', github.event.pull_request.number) || format('ci-run-{0}', github.run_id) }}
+  group: ${{ github.event_name == 'pull_request' && format('ci-pr-{0}', github.event.pull_request.number) || github.event_name == 'push' && 'ci-main' || format('ci-run-{0}', github.run_id) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Whether a pull request changes anything besides documents (docs/ and .md
-  # files, which no build or test reads): one that only writes a design or a
-  # plan skips the Go tests and the e2e (they report as skipped, which counts
-  # as passed). Everything else always runs them.
-  changes:
-    runs-on: ubuntu-latest
-    outputs:
-      code: ${{ steps.what.outputs.code }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 2
-      - id: what
-        run: |
-          if [ "${{ github.event_name }}" != pull_request ]; then
-            echo code=true >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          # the pull request's merge commit against the base it would merge into
-          git diff --name-only HEAD^1 HEAD | tee files.txt
-          if grep -qvE '^docs/|\.md$' files.txt; then code=true; else code=false; fi
-          echo "code=$code"
-          echo "code=$code" >> "$GITHUB_OUTPUT"
-
+  # The Go tests in three jobs side by side, each with its own new database
+  # (tools/goshard/shard.sh): the app package's tests cut in three runs of
+  # whole files, one each; job 2 also runs the small packages, job 3 httpapi,
+  # job 1 gofmt, go vet and the address sets. As one job the tests took 47–72
+  # minutes (2026-12-26 to 28: the app package alone 35–52) and the slowest
+  # part of every run.
+  #
+  # A pull request that only changes documents (docs/ and .md files, which no
+  # build or test reads) skips the steps and passes: the first step says
+  # which, in the job itself, so there is no job to wait for before this one.
   backend:
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
+    name: backend ${{ matrix.shard }}
     runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     services:
       postgres:
         image: postgres:16-alpine
@@ -63,47 +57,64 @@ jobs:
       TEST_S3_KEY: minioadmin
       TEST_S3_SECRET: minioadmin
       MINIO_VERSION: v0.0.0-20260212201848-7aac2a2c5b7c
+      # each job's share of the app package's tests (by how many there are):
+      # job 2's small packages and job 3's httpapi take the rest of their time
+      GOSHARD_SHARES: "1,1,1"
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+        with:
+          fetch-depth: 2
+      - name: Code or only documents
+        run: bash e2e/ci-changed.sh
+      - if: env.CODE == 'true'
+        uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
       # voice messages and videos of the rider chat are converted with ffmpeg;
       # the pages of a training PDF are drawn with poppler (docs/TRAINING_DESIGN.md §12)
       # (e2e/ci-apt.sh: a slow mirror is given up on and tried again, not waited for)
-      - run: bash e2e/ci-apt.sh ffmpeg poppler-utils
+      - if: env.CODE == 'true'
+        run: bash e2e/ci-apt.sh ffmpeg poppler-utils
       # MinIO publishes no ready-made server any more; it is built once and kept.
-      - uses: actions/cache@v4
+      - if: env.CODE == 'true'
+        uses: actions/cache@v4
         id: minio
         with:
           path: ~/minio-bin
           key: minio-${{ runner.os }}-${{ env.MINIO_VERSION }}
-      - if: steps.minio.outputs.cache-hit != 'true'
+      - if: env.CODE == 'true' && steps.minio.outputs.cache-hit != 'true'
         run: GOBIN=$HOME/minio-bin GOTOOLCHAIN=auto GOFLAGS=-mod=mod go install github.com/minio/minio@$MINIO_VERSION
         working-directory: /tmp
       - name: Start MinIO
+        if: env.CODE == 'true'
         run: |
           MINIO_ROOT_USER=$TEST_S3_KEY MINIO_ROOT_PASSWORD=$TEST_S3_SECRET nohup $HOME/minio-bin/minio server /tmp/minio-data --address :9000 > /tmp/minio.log 2>&1 &
           for i in $(seq 1 30); do curl -sf http://127.0.0.1:9000/minio/health/live && exit 0; sleep 1; done
           cat /tmp/minio.log; exit 1
-      - run: test -z "$(gofmt -l .)"
-      - run: go vet ./...
-      # -p 1: the test packages share one database and one job queue.
-      # Under -race the app package took 5–7 minutes and httpapi about one on
-      # 2026-12-11 (once the tests made their accounts with a light password
-      # hash, app.PasswordCost; before, they took 45–66 and 11–17). With the
-      # tests added since, the app package takes 13–22 minutes, as fast as the
-      # machine the run gets (770–1330 s over eight runs of main, 2026-12-23),
-      # and on a slow one it was cut off at 25 minutes with nothing hanging
-      # (pull request 640). Three days on the app package took 39 of its 40
-      # minutes with nothing hanging (2344 s and 2350 s, main and a pull
-      # request, 2026-12-26). So a package has 60 minutes: a test that hangs
-      # still fails well before the job's own limit.
-      - run: go test -count=1 -race -p 1 -timeout 60m ./...
+      - if: env.CODE == 'true' && matrix.shard == 1
+        run: test -z "$(gofmt -l .)"
+      - if: env.CODE == 'true' && matrix.shard == 1
+        run: go vet ./...
+      # -race, one package at a time (they share the job's database and job
+      # queue). Each package has 40 minutes: as one job the app package took
+      # 39 of its 40 (2344 s, 2026-12-26) and then up to 52, a third of it
+      # takes 12–17; a test that hangs fails well before the job's 60.
+      - name: Go tests, part ${{ matrix.shard }} of 3
+        if: env.CODE == 'true'
+        run: tools/goshard/shard.sh ${{ matrix.shard }}
+      # every test's seconds, to cut the parts by time (goshard run -times)
+      - if: always() && env.CODE == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: go-test-times-${{ matrix.shard }}
+          path: times-${{ matrix.shard }}.tsv
+          if-no-files-found: ignore
+          retention-days: 14
       # the address rules against brian's whole test sets (36400 addresses, the
       # pasted messages; docs/ADDRESS_PASTE_DESIGN.md section 10): minutes under
       # -race, which skips them, seconds without it
       - name: Address rules, whole test sets
+        if: env.CODE == 'true' && matrix.shard == 1
         run: go test -count=1 -run 'TestSameAsBrowser|TestRound4Buildings|TestPasteAddressesAlone|TestPasteSet|TestPasteCases' ./internal/addrtext ./internal/app
 
   web:
@@ -190,23 +201,22 @@ jobs:
       - run: npm run build
         working-directory: site
 
-  # Tests in a real browser: the scripts listed in e2e/ci.txt, in three groups
-  # that run side by side, each with its own new database and server (one
-  # after another they took 25–28 minutes, 2026-12-11). The other e2e scripts
-  # stay manual (make e2e).
+  # Tests in a real browser: the scripts listed in e2e/ci.txt, in six groups
+  # that run side by side, each with its own new database and server (three
+  # groups took 30–37 minutes a job, 2026-12-28). The other e2e scripts stay
+  # manual (make e2e). Like the backend jobs, a pull request of documents
+  # alone skips the steps.
   e2e-group:
     name: e2e ${{ matrix.group }}
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     # 60, not 40: a pull request that changes the templates' SDK has
     # e2e/theme_check.cjs draw every template and score it (12 minutes more),
-    # which with one slow package download took group 3 past 40 (2026-12-22)
+    # which with one slow package download took its group past 40 (2026-12-22)
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        group: [1, 2, 3]
+        group: [1, 2, 3, 4, 5, 6]
     services:
       postgres:
         image: postgres:16-alpine
@@ -224,46 +234,59 @@ jobs:
       MINIO_VERSION: v0.0.0-20260212201848-7aac2a2c5b7c
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+        with:
+          fetch-depth: 2
+      - name: Code or only documents
+        run: bash e2e/ci-changed.sh
+      - if: env.CODE == 'true'
+        uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - uses: actions/setup-node@v4
+      - if: env.CODE == 'true'
+        uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: web/package-lock.json
       # pages only: the web job checks the types, which takes over 4 GB of memory
       - name: Build the pages
+        if: env.CODE == 'true'
         working-directory: web
         run: npm ci --no-audit --no-fund && npm run build:pages
         env:
           NODE_OPTIONS: --max-old-space-size=6144
       - name: ffmpeg and poppler (voice messages, videos, the pages of training PDFs)
+        if: env.CODE == 'true'
         # not plain apt-get: on 2026-12-22 it sat on a mirror for 58 minutes and the
         # group was cancelled at its time limit; ci-apt.sh gives up and tries again
         run: bash e2e/ci-apt.sh ffmpeg poppler-utils
       - name: Build, migrate, demo data
+        if: env.CODE == 'true'
         run: |
           go build -o bin/ ./cmd/...
           ./bin/migrate
           ./bin/seed
       - name: Browser
+        if: env.CODE == 'true'
         run: |
           npm install --no-save --no-package-lock --no-audit --no-fund playwright@1.63.0
           bash e2e/ci-browser.sh
-      # an object store for e2e/plaza-video.cjs: long videos go to one in pieces
-      # (docs/PLAZA_VIDEO_DESIGN.md §7); the backend job keeps the built one
+      # an object store for the video scripts (e2e/plaza-video.cjs and the
+      # others that skip a part without E2E_S3_ENDPOINT): long videos go to one
+      # in pieces (docs/PLAZA_VIDEO_DESIGN.md §7). Groups 1 and 2, the old
+      # group 1 those scripts were in (e2e/ci.txt); the backend jobs keep the
+      # built one
       - uses: actions/cache@v4
         id: minio
-        if: matrix.group == 1
+        if: env.CODE == 'true' && matrix.group <= 2
         with:
           path: ~/minio-bin
           key: minio-${{ runner.os }}-${{ env.MINIO_VERSION }}
-      - if: matrix.group == 1 && steps.minio.outputs.cache-hit != 'true'
+      - if: env.CODE == 'true' && matrix.group <= 2 && steps.minio.outputs.cache-hit != 'true'
         run: GOBIN=$HOME/minio-bin GOTOOLCHAIN=auto GOFLAGS=-mod=mod go install github.com/minio/minio@$MINIO_VERSION
         working-directory: /tmp
       - name: Start MinIO
-        if: matrix.group == 1
+        if: env.CODE == 'true' && matrix.group <= 2
         run: |
           MINIO_ROOT_USER=$E2E_S3_KEY MINIO_ROOT_PASSWORD=$E2E_S3_SECRET nohup $HOME/minio-bin/minio server /tmp/minio-data --address :9000 > /tmp/minio.log 2>&1 &
           up=; for i in $(seq 1 30); do curl -sf http://127.0.0.1:9000/minio/health/live && up=1 && break; sleep 1; done
@@ -272,6 +295,7 @@ jobs:
             S3_BUCKET_PUBLIC=e2e-public S3_BUCKET_PRIVATE=e2e-private CDN_BASE_URL=http://127.0.0.1:9000/e2e-public ./bin/admin buckets
           echo "E2E_S3_ENDPOINT=http://127.0.0.1:9000" >> "$GITHUB_ENV"
       - name: Start the server
+        if: env.CODE == 'true'
         run: |
           # ffmpeg and the .xlsx reader run in the media process, as in production
           # (docs/SECURITY_DESIGN.md Q18): with no key in its environment
@@ -283,6 +307,7 @@ jobs:
           for i in $(seq 1 30); do curl -sf "$BASE_URL/api/v1/config" > /dev/null && exit 0; sleep 1; done
           cat api.log; exit 1
       - name: The scripts of group ${{ matrix.group }} (e2e/ci.txt)
+        if: env.CODE == 'true'
         run: e2e/ci-run.sh ${{ matrix.group }}
       - if: failure()
         uses: actions/upload-artifact@v4
@@ -301,14 +326,3 @@ jobs:
           name: theme-report
           path: e2e/shots/theme-report
           retention-days: 30
-
-  # The check named e2e: passes when every group did, or when a pull request
-  # of documents alone skipped them
-  e2e:
-    needs: e2e-group
-    if: always()
-    runs-on: ubuntu-latest
-    steps:
-      - run: |
-          echo "e2e groups: ${{ needs.e2e-group.result }}"
-          case "${{ needs.e2e-group.result }}" in success | skipped) ;; *) exit 1 ;; esac
