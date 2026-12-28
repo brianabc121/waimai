@@ -10,7 +10,7 @@ import { extend, money, t } from './i18n'
 
 export type BoostKind = 'house' | 'yp' | 'market' | 'job'
 export interface TgcWallet { currency: string; available: number; balance: number; pending: number; paid_in: number; spent: number; paid_back: number }
-export interface TgcLine { journal_id: number; kind: string; amount: number; after: number; note: string; at: string; of: number }
+export interface TgcLine { id: number; journal_id: number; kind: string; amount: number; after: number; note: string; at: string; of: number }
 export interface TgcTopup {
   id: number; currency: string; amount: number; account_id: number; method: string; paid_at: string; ref_tail: string; payer_tail: string
   note: string; status: 'submitted' | 'confirmed' | 'rejected' | 'withdrawn' | 'revoked'; confirmed?: number; decided_at?: string
@@ -23,8 +23,8 @@ export interface TgcRefund {
 export interface TgcLimits { currency: string; topup_min: number; topup_max: number; cap: number; min_daily: number }
 export interface PayAccount { id: number; currency: string; title: string; holder: string; account_no: string; note: string; qr: boolean }
 export interface TgcPage {
-  currency: string; wallets: TgcWallet[]; lines: TgcLine[]; currencies: string[]
-  topups: { topups: TgcTopup[]; waiting: number }; refunds: { refunds: TgcRefund[]; waiting: number }
+  currency: string; wallets: TgcWallet[]; lines: TgcLine[]; lines_more: boolean; currencies: string[]
+  topups: { topups: TgcTopup[]; more: boolean; waiting: number }; refunds: { refunds: TgcRefund[]; more: boolean; waiting: number }
   limits: TgcLimits | null; accounts: PayAccount[]; payer_tail: string
 }
 export interface TgMiss { item: string; points: number }
@@ -59,6 +59,9 @@ export interface TgcClick {
 
 const C = '/customer/tg'
 export const myTgc = (currency = '') => get<TgcPage>(`${C}/wallet${currency ? '?currency=' + currency : ''}`)
+// the next page of the book, the top-ups or the pay-backs, after the row with that id
+export const moreTgc = (currency: string, before: { lines?: number; topups?: number; refunds?: number }) =>
+  get<TgcPage>(`${C}/wallet?` + new URLSearchParams({ currency, ...Object.fromEntries(Object.entries(before).filter(([, v]) => v).map(([k, v]) => [k + '_before', String(v)])) }))
 export const addTgcProof = (photo: Blob) => sendFile<{ id: number }>(`${C}/files`, 'tgc_proof', photo)
 export interface TopupIn { amount: number; account_id: number; paid_at: string; ref_tail: string; payer: string; proof_id: number; note: string }
 export const sendTopup = (body: TopupIn, key: string) => post<{ topup: TgcTopup }>(`${C}/topups`, body, { 'Idempotency-Key': key })
@@ -107,7 +110,7 @@ export function tbError(e: unknown): string {
     case 'TGC_CAP': return t('tb.e.cap', { v: money(Number(d.cap ?? 0), cur || 'PHP') })
     case 'PHONE_NOT_VERIFIED': case 'TG_BOOST_ON': case 'TG_BOOST_MOST': case 'TG_BOOST_OFF': case 'TG_REFUND_WAITING': case 'TGC_NO_PAYER':
     case 'TG_SHOT_USED': case 'TG_TOPUP_DECIDED': case 'TG_REFUND_DECIDED': case 'TG_APPEALED': case 'TG_APPEAL_LATE': case 'TG_APPEAL_DECIDED':
-    case 'TG_NOT_PAID': case 'NOT_FOUND':
+    case 'TG_NOT_PAID': case 'NOT_FOUND': case 'FEE_PAY_ACCOUNT':
       return t('tb.e.' + e.code)
   }
   return e.message
@@ -143,6 +146,7 @@ extend({
   'tb.bl.how': ['上半是个人推广金的账：月初 + 充值 − 撤销的充值 − 点击费 + 退回的点击 − 退回给你 + 退回没成功的 = 月末。下半是每天的点击；收费点击在下一个小时整点记账，所以月底最后一小时的点击算在下个月的账上。日子按推一推所在地的时间（{z}）。',
     'Above, the book of your credit: start + top-ups − revoked − click fees + clicks given back − paid back + bounced = end. Below, each day’s clicks; a charged click is booked on the next hour, so the month’s last hour of clicks is in next month’s book. Days are by the place of your promotion ({z}).'],
   'tb.per': ['每天最多 {d} × {n} 天 · 出价 {b}', 'Up to {d} a day × {n} days · bid {b}'],
+  'tb.stopped_gone': ['这一条已经不在了（删除、下架、成交或招满），推一推停了；没花的还在个人推广金里', 'It is not up any more (deleted, taken down, sold or filled), so its promotion stopped; what was not spent is still in your credit'],
   'tb.stopped_by': ['平台暂停：{s}', 'Paused by the platform: {s}'],
   'tb.ch.homes': ['房屋', 'Homes'], 'tb.ch.yp': ['黄页', 'Directory'], 'tb.ch.market': ['二手', 'Second-hand'], 'tb.ch.jobs': ['招聘', 'Jobs'],
   'tb.l.tgc_pay': ['充值', 'Top-up'], 'tb.l.tgc_pay_revoke': ['平台撤销充值', 'Top-up revoked by the platform'], 'tb.l.tgc_refund': ['退回', 'Paid back'],
@@ -226,6 +230,7 @@ extend({
   'tb.e.TG_APPEAL_LATE': ['超过 30 天不能申诉', 'More than 30 days ago: it cannot be appealed'],
   'tb.e.TG_APPEAL_DECIDED': ['申诉已经处理了', 'The appeal was decided already'],
   'tb.e.TG_NOT_PAID': ['这次点击没收钱，不用申诉', 'This click was not charged'],
+  'tb.e.FEE_PAY_ACCOUNT': ['这个收款账户平台停用了，不要往这个账户转；关掉重新打开，换一个再提交', 'The platform no longer takes money at this account: do not send to it; close this, open it again and pick another'],
   'tb.e.NOT_FOUND': ['找不到了，刷新看看', 'Not found: reload'],
   // why a listing cannot be promoted (TG75)
   'tb.why.review': ['还在审核', 'still being checked'], 'tb.why.not_live': ['不在架上', 'not up now'], 'tb.why.gone': ['已经租出、卖出或下架', 'rented, sold or taken down'],

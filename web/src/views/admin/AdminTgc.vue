@@ -14,7 +14,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { ApiError, blob, get, post, put } from '../../api'
 import { exactMinor } from '../../amountText'
 import { extend, has, money, t } from '../../i18n'
-import { latest, stableKey } from '../../retry'
+import { numberIn, pager } from '../../pager'
+import { latest, openTurns, stableKey } from '../../retry'
 import { tgSigned } from '../../tg'
 import type { TgcBill } from '../../tgBoost'
 import { type TgcBoard, type TgcLimits, type TgcLineRow, type TgcRefundPage, type TgcRefundRow, type TgcTopupPage, type TgcTopupRow, type TgcWalletRow, tgcQuery } from '../../tgcAdmin'
@@ -78,7 +79,8 @@ extend({
     'A row a currency: the least and the most one top-up may be, the most the credit may hold (with the top-ups waiting), and the least a 推一推 spends a day. A currency with no row cannot be topped up.'],
   'ad.tgc.lm.c.cur': ['币种', 'Currency'], 'ad.tgc.lm.c.min': ['一次最少', 'Least a top-up'], 'ad.tgc.lm.c.max': ['一次最多', 'Most a top-up'],
   'ad.tgc.lm.c.cap': ['最多存', 'Most held'], 'ad.tgc.lm.c.daily': ['推一推每天最少', 'Least a day'],
-  'ad.tgc.lm.add': ['加一种币种', 'Add a currency'], 'ad.tgc.lm.save': ['保存', 'Save'],
+  'ad.tgc.lm.add': ['加一种币种', 'Add a currency'], 'ad.tgc.lm.pick': ['选币种', 'Pick a currency'],
+  'ad.tgc.lm.all': ['有收款账户、门店或者底价的币种都有这一行了。', 'Every currency with a receiving account, a store or a floor has its row.'], 'ad.tgc.lm.save': ['保存', 'Save'],
   'ad.tgc.lm.e': ['要：一次最少 > 0、一次最多 ≥ 一次最少、最多存 ≥ 一次最多、每天最少 > 0 且不超过最多存', 'Needed: least > 0, most ≥ least, held ≥ most, a day > 0 and no more than held'],
   'ad.tgc.bill': ['月账单', 'Monthly bill'], 'ad.tgc.b.month': ['月份', 'Month'],
   'ad.tgc.b.book': ['月初 {a} · 充值 +{p} · 撤销充值 −{r} · 点击费 −{c} · 退回点击 +{b} · 退回给他 −{f} · 退回没成功 +{x} · {now} {z}（{n} 笔）',
@@ -91,6 +93,10 @@ extend({
   'ad.tgc.done': ['已记下', 'Recorded'], 'ad.tgc.more': ['加载更多', 'More'],
   'ad.tgc.e.amount': ['金额要大于 0，最多两位小数', 'Enter an amount above 0 with at most two decimals'],
   'ad.tgc.e.note': ['写一下原因（至少 2 个字）', 'Say why (2 characters or more)'],
+  'ad.tgc.e.id': ['顾客号是数字，像 12 或者 #12', 'A customer’s number is digits, like 12 or #12'],
+  'ad.tgc.e.MB_PAID_ON': ['付款日期要在最近 90 天里，最晚今天', 'The date sent is one of the last 90 days, today at the latest'],
+  'ad.tgc.e.TGC_CURRENCY': ['没有这种币种：先有这种币种的收款账户、门店或者底价', 'No such currency here: a receiving account, a store or a floor in it comes first'],
+  'ad.tgc.p.payer_no': ['付款账户没读出来：{s}', 'The account could not be read: {s}'], 'ad.tgc.p.payer_again': ['再读一次', 'Read it again'],
   'ad.tgc.e.ref': ['付款日期和转账单号都要填', 'The date sent and the transfer reference are needed'],
   'ad.tgc.e.TG_REVOKE_SHORT': ['个人推广金可用的不够撤：最多 {v}（花掉、退掉的撤不回）', 'The credit does not hold this much: at most {v} (what was spent or paid back cannot come back)'],
   'ad.tgc.e.TG_SHORT': ['不能超过可用的：最多 {v}', 'No more than the credit holds: at most {v}'],
@@ -104,7 +110,8 @@ extend({
 
 const TZ = 'Asia/Manila'
 const when = (iso: string) => `${dayOf(iso, TZ)} ${clock(iso, TZ)}`
-const today = dayOf(new Date().toISOString(), TZ)
+// as it is now: the page may have been open since yesterday
+const today = () => dayOf(new Date().toISOString(), TZ)
 const route = useRoute(), router = useRouter()
 const TABS = ['wallets', 'topups', 'refunds', 'boosts', 'clicks', 'appeals', 'blocks', 'limits'] as const
 type Tab = typeof TABS[number]
@@ -116,20 +123,25 @@ function said(e: unknown, cur: string): string {
   if (e instanceof ApiError && has('ad.tgc.e.' + e.code)) return t('ad.tgc.e.' + e.code, { v: money(Number(e.details?.most ?? 0), cur) })
   return (e as Error).message
 }
+const failed = (e: unknown) => { error.value = (e as Error).message }
 const who = (x: { name?: string; customer_id: number }) => x.name || `#${x.customer_id}`
 
 // ---- everyone's credit ----
 const q = ref('')
 const board = ref<TgcBoard | null>(null)
-const open = ref<{ w: TgcWalletRow; lines: TgcLineRow[] } | null>(null)
+const open = ref<{ w: TgcWalletRow; lines: TgcLineRow[]; more: boolean } | null>(null)
+const boards = latest(), opens = openTurns()
 async function loadWallets() {
+  const fresh = boards.next()
   error.value = ''
   try {
-    board.value = await get<TgcBoard>(tgcQuery('/admin/tgc/wallets', { q: q.value.trim() }))
+    const b = await get<TgcBoard>(tgcQuery('/admin/tgc/wallets', { q: q.value.trim() }))
+    if (!fresh()) return
+    board.value = b
     if (open.value) await showLines(open.value.w, true)
     // the open bill too: a top-up confirmed on the other tab is in it
     if (billOf.value) await showBill(billOf.value.w, billOf.value.month, true)
-  } catch (e) { error.value = (e as Error).message }
+  } catch (e) { if (fresh()) failed(e) }
 }
 // a person's month: the book and the clicks, the same the person sees (MePromote)
 const billTurn = latest()
@@ -146,26 +158,43 @@ async function showBill(w: TgcWalletRow, month = '', again = false) {
   } catch (e) { if (mine()) error.value = (e as Error).message }
 }
 async function showLines(w: TgcWalletRow, again = false) {
-  if (!again && open.value?.w.customer_id === w.customer_id && open.value.w.currency === w.currency) { open.value = null; return }
+  if (!again && open.value?.w.customer_id === w.customer_id && open.value.w.currency === w.currency) { opens.close(); open.value = null; return }
+  const fresh = again ? opens.refresh() : opens.open()
+  if (!again) error.value = ''
   try {
     const b = await get<TgcBoard>(tgcQuery('/admin/tgc/wallets', { customer_id: w.customer_id, currency: w.currency }))
-    open.value = { w: b.wallets[0] ?? w, lines: b.lines ?? [] }
-  } catch (e) { error.value = (e as Error).message }
+    if (fresh()) open.value = { w: b.wallets[0] ?? w, lines: b.lines ?? [], more: !!b.lines_more }
+  } catch (e) { if (fresh()) failed(e) }
+}
+// the book goes on past its first page
+const lining = ref(false)
+async function moreLines() {
+  const o = open.value, last = o?.lines.slice(-1)[0]
+  if (!o || !last || lining.value) return
+  lining.value = true; error.value = ''
+  try {
+    const b = await get<TgcBoard>(tgcQuery('/admin/tgc/wallets', { customer_id: o.w.customer_id, currency: o.w.currency, before: last.id }))
+    if (open.value === o) open.value = { ...o, lines: [...o.lines, ...(b.lines ?? [])], more: !!b.lines_more }
+  } catch (e) { failed(e) } finally { lining.value = false }
 }
 
 // ---- the top-ups ----
 const TOPUP_STATES = ['submitted', 'confirmed', 'rejected', 'withdrawn', 'revoked'] as const
 const pStatus = ref<string>('submitted'), pWho = ref('')
-const topups = ref<TgcTopupPage | null>(null)
 const payers = reactive<Record<number, string>>({})
+// what the filters ask for; a number that is none is said, not read as "everybody's" (review bea0966 F25a-28)
+interface Asked { status: string; customer_id: number }
+function filters(status: string, whose: string): Asked | null {
+  const id = numberIn(whose)
+  if (id === null) error.value = t('ad.tgc.e.id')
+  return id === null ? null : { status, customer_id: id }
+}
+const { list: topups, busy: topupsBusy, load: readTopups } = pager<Asked, TgcTopupPage>({
+  ask: () => filters(pStatus.value, pWho.value), read: (q, before) => get(tgcQuery('/admin/tgc/topups', { ...q, before })),
+  last: l => l.topups.slice(-1)[0]?.id, join: (a, b) => ({ ...b, topups: [...a.topups, ...b.topups] }), failed })
 async function loadTopups(more = false) {
   error.value = ''
-  try {
-    const last = more ? topups.value?.topups[topups.value.topups.length - 1]?.id ?? 0 : 0
-    const l = await get<TgcTopupPage>(tgcQuery('/admin/tgc/topups', { status: pStatus.value, customer_id: Number(pWho.value) || 0, before: last }))
-    topups.value = more && topups.value ? { ...l, topups: [...topups.value.topups, ...l.topups] } : l
-    loadTgWaiting().catch(() => {})
-  } catch (e) { error.value = (e as Error).message }
+  if (await readTopups(more)) loadTgWaiting().catch(() => {})
 }
 async function photo(p: TgcTopupRow) {
   error.value = ''
@@ -176,9 +205,14 @@ async function photo(p: TgcTopupRow) {
   } catch (e) { w?.close(); error.value = (e as Error).message }
 }
 // the whole account a top-up came from: each look is in the platform's log
-async function payer(topupID: number) {
+async function payer(topupID: number, tell = failed) {
   if (payers[topupID]) return
-  try { payers[topupID] = (await get<{ payer: string }>(`/admin/tgc/topups/${topupID}/payer`)).payer } catch (e) { error.value = (e as Error).message }
+  try { payers[topupID] = (await get<{ payer: string }>(`/admin/tgc/topups/${topupID}/payer`)).payer } catch (e) { tell(e) }
+}
+// in the sheet: said there, with the button to read it again (review bea0966 F25a-29)
+function payerFor(r: TgcRefundRow) {
+  fa.payer_no = ''
+  void payer(r.topup_id, e => { if (fa.r === r) fa.payer_no = (e as Error).message })
 }
 type PAct = 'confirm' | 'reject' | 'revoke'
 const pa = reactive({ open: false, what: 'confirm' as PAct, p: null as TgcTopupRow | null, amount: '', note: '', error: '', sure: false })
@@ -210,32 +244,29 @@ async function decideP() {
       return
     }
     pa.error = said(e, p.currency)
-    if (e instanceof ApiError && e.code === 'TG_TOPUP_DECIDED') loadTopups()
+    if (e instanceof ApiError && e.code === 'TG_TOPUP_DECIDED') void loadTopups()
   } finally { busy.value = false }
 }
 
 // ---- the requests to be paid back ----
 const REFUND_STATES = ['asked', 'paid', 'rejected', 'withdrawn', 'revoked'] as const
 const fStatus = ref<string>('asked'), fWho = ref('')
-const refunds = ref<TgcRefundPage | null>(null)
+const { list: refunds, busy: refundsBusy, load: readRefunds } = pager<Asked, TgcRefundPage>({
+  ask: () => filters(fStatus.value, fWho.value), read: (q, before) => get(tgcQuery('/admin/tgc/refunds', { ...q, before })),
+  last: l => l.refunds.slice(-1)[0]?.id, join: (a, b) => ({ ...b, refunds: [...a.refunds, ...b.refunds] }), failed })
 async function loadRefunds(more = false) {
   error.value = ''
-  try {
-    const last = more ? refunds.value?.refunds[refunds.value.refunds.length - 1]?.id ?? 0 : 0
-    const l = await get<TgcRefundPage>(tgcQuery('/admin/tgc/refunds', { status: fStatus.value, customer_id: Number(fWho.value) || 0, before: last }))
-    refunds.value = more && refunds.value ? { ...l, refunds: [...refunds.value.refunds, ...l.refunds] } : l
-    loadTgWaiting().catch(() => {})
-  } catch (e) { error.value = (e as Error).message }
+  if (await readRefunds(more)) loadTgWaiting().catch(() => {})
 }
 type FAct = 'pay' | 'reject' | 'revoke'
-const fa = reactive({ open: false, what: 'pay' as FAct, r: null as TgcRefundRow | null, amount: '', paid_on: today, ref: '', note: '', error: '' })
+const fa = reactive({ open: false, what: 'pay' as FAct, r: null as TgcRefundRow | null, amount: '', paid_on: today(), ref: '', note: '', error: '', payer_no: '' })
 watch(() => [pa.amount, pa.note], () => { pa.error = '' })
 watch(() => pa.amount, () => { pa.sure = false }) // another amount is looked at anew
 watch(() => [fa.amount, fa.paid_on, fa.ref, fa.note], () => { fa.error = '' })
 const faKeys = stableKey()
 function openF(what: FAct, r: TgcRefundRow) {
-  Object.assign(fa, { open: true, what, r, amount: String(r.amount / 100), paid_on: today, ref: '', note: '', error: '' })
-  if (what === 'pay' && r.topup_id) void payer(r.topup_id)
+  Object.assign(fa, { open: true, what, r, amount: String(r.amount / 100), paid_on: today(), ref: '', note: '', error: '', payer_no: '' })
+  if (what === 'pay' && r.topup_id) payerFor(r)
 }
 async function decideF() {
   const r = fa.r
@@ -256,7 +287,7 @@ async function decideF() {
     faKeys.done(); fa.open = false; notice.value = t('ad.tgc.done'); await loadRefunds()
   } catch (e) {
     fa.error = said(e, r.currency)
-    if (e instanceof ApiError && e.code === 'TG_REFUND_DECIDED') loadRefunds()
+    if (e instanceof ApiError && e.code === 'TG_REFUND_DECIDED') void loadRefunds()
   } finally { busy.value = false }
 }
 
@@ -264,19 +295,33 @@ async function decideF() {
 const limits = ref<TgcLimits[]>([])
 const lim = reactive<Record<string, { min: string; max: string; cap: string; daily: string }>>({})
 const newCur = ref('')
+// the currencies the platform has to do with, those with a row yet left out
+const currencies = ref<string[]>([])
+const canAdd = computed(() => currencies.value.filter(c => !limits.value.some(l => l.currency === c)))
 async function loadLimits() {
   error.value = ''
-  try { setLimits((await get<TgcBoard>('/admin/tgc/wallets')).limits) } catch (e) { error.value = (e as Error).message }
+  try {
+    const b = await get<TgcBoard>('/admin/tgc/wallets')
+    currencies.value = b.currencies ?? []
+    setLimits(b.limits)
+  } catch (e) { failed(e) }
 }
-function setLimits(ls: TgcLimits[]) {
-  limits.value = ls
-  for (const l of ls) lim[l.currency] = { min: String(l.topup_min / 100), max: String(l.topup_max / 100), cap: String(l.cap / 100), daily: String(l.min_daily / 100) }
+const written = (l: TgcLimits) => l.topup_min ? { min: String(l.topup_min / 100), max: String(l.topup_max / 100), cap: String(l.cap / 100), daily: String(l.min_daily / 100) } : { min: '', max: '', cap: '', daily: '' }
+// saved: the row saved goes by the answer; what the others were changed to, and
+// a row added and not saved yet, stay (review bea0966 F25a-12)
+function setLimits(ls: TgcLimits[], saved = '') {
+  const was = saved ? limits.value.filter(l => l.currency !== saved) : []
+  const open = new Set(was.filter(l => lim[l.currency] && JSON.stringify(lim[l.currency]) !== JSON.stringify(written(l))).map(l => l.currency))
+  const added = was.filter(l => !l.topup_min && !ls.some(x => x.currency === l.currency))
+  for (const l of ls) if (!open.has(l.currency)) lim[l.currency] = written(l)
+  limits.value = [...ls, ...added]
 }
 function addCur() {
-  const c = newCur.value.trim().toUpperCase()
-  if (!/^[A-Z]{3}$/.test(c) || lim[c]) return
-  lim[c] = { min: '', max: '', cap: '', daily: '' }
-  limits.value = [...limits.value, { currency: c, topup_min: 0, topup_max: 0, cap: 0, min_daily: 0 }]
+  const c = newCur.value
+  if (!canAdd.value.includes(c)) return
+  const l: TgcLimits = { currency: c, topup_min: 0, topup_max: 0, cap: 0, min_daily: 0 }
+  lim[c] = written(l)
+  limits.value = [...limits.value, l]
   newCur.value = ''
 }
 async function saveLimit(cur: string) {
@@ -286,11 +331,11 @@ async function saveLimit(cur: string) {
   const body = { currency: cur, topup_min: n(x.min), topup_max: n(x.max), cap: n(x.cap), min_daily: n(x.daily) }
   if (!body.topup_min || body.topup_max < body.topup_min || body.cap < body.topup_max || !body.min_daily || body.min_daily > body.cap) { error.value = t('ad.tgc.lm.e'); return }
   busy.value = true; error.value = ''
-  try { setLimits((await put<{ limits: TgcLimits[] }>('/admin/tgc/limits', body)).limits); notice.value = t('ad.tgc.done') } catch (e) { error.value = (e as Error).message } finally { busy.value = false }
+  try { setLimits((await put<{ limits: TgcLimits[] }>('/admin/tgc/limits', body)).limits, cur); notice.value = t('ad.tgc.done') } catch (e) { error.value = said(e, cur) } finally { busy.value = false }
 }
 
 function load() {
-  notice.value = ''
+  notice.value = ''; error.value = ''
   if (tab.value === 'wallets') return loadWallets()
   if (tab.value === 'topups') return loadTopups()
   if (tab.value === 'refunds') return loadRefunds()
@@ -344,7 +389,8 @@ const tagOf = (s: string) => ({ ok: s === 'confirmed' || s === 'paid', warn: s =
                     </tr>
                     <tr v-if="!open.lines.length"><td colspan="5" class="muted">{{ t('ad.tgc.l.none') }}</td></tr>
                   </tbody>
-                </table></td></tr>
+                </table>
+                <button v-if="open.more" class="btn small" :disabled="lining" data-testid="atgc-lines-more" @click="moreLines">{{ t('ad.tgc.more') }}</button></td></tr>
               <tr v-if="billOf && billOf.w.customer_id === w.customer_id && billOf.w.currency === w.currency"><td colspan="7" data-testid="atgc-bill">
                 <label class="field" style="display:inline-grid">{{ t('ad.tgc.b.month') }}
                   <input :value="billOf.month" type="month" data-testid="atgc-bill-month" @change="showBill(w, ($event.target as HTMLInputElement).value)" /></label>
@@ -418,7 +464,7 @@ const tagOf = (s: string) => ({ ok: s === 'confirmed' || s === 'paid', warn: s =
           </tbody>
         </table>
       </div>
-      <div v-if="topups?.more" class="row" style="justify-content:center"><button class="btn" @click="loadTopups(true)">{{ t('ad.tgc.more') }}</button></div>
+      <div v-if="topups?.more" class="row" style="justify-content:center"><button class="btn" :disabled="topupsBusy" data-testid="atgc-p-more" @click="loadTopups(true)">{{ t('ad.tgc.more') }}</button></div>
     </template>
 
     <template v-else-if="tab === 'refunds'">
@@ -459,7 +505,7 @@ const tagOf = (s: string) => ({ ok: s === 'confirmed' || s === 'paid', warn: s =
           </tbody>
         </table>
       </div>
-      <div v-if="refunds?.more" class="row" style="justify-content:center"><button class="btn" @click="loadRefunds(true)">{{ t('ad.tgc.more') }}</button></div>
+      <div v-if="refunds?.more" class="row" style="justify-content:center"><button class="btn" :disabled="refundsBusy" data-testid="atgc-f-more" @click="loadRefunds(true)">{{ t('ad.tgc.more') }}</button></div>
     </template>
 
     <template v-else-if="tab === 'limits'">
@@ -479,15 +525,16 @@ const tagOf = (s: string) => ({ ok: s === 'confirmed' || s === 'paid', warn: s =
           </tbody>
         </table>
       </div>
-      <form class="row" style="gap:6px" @submit.prevent="addCur">
-        <input v-model="newCur" maxlength="3" placeholder="USD" style="width:90px;text-transform:uppercase" data-testid="atgc-lm-new" />
-        <button class="btn small">{{ t('ad.tgc.lm.add') }}</button>
+      <form v-if="canAdd.length" class="row" style="gap:6px" @submit.prevent="addCur">
+        <select v-model="newCur" data-testid="atgc-lm-new"><option value="">{{ t('ad.tgc.lm.pick') }}</option><option v-for="c in canAdd" :key="c" :value="c">{{ c }}</option></select>
+        <button class="btn small" :disabled="!newCur" data-testid="atgc-lm-add">{{ t('ad.tgc.lm.add') }}</button>
       </form>
+      <p v-else class="small muted" style="margin:0">{{ t('ad.tgc.lm.all') }}</p>
     </template>
 
     <AdminTgcBoosts v-else-if="boostPart" :part="boostPart" />
 
-    <div v-if="pa.open && pa.p" class="sheet-mask" data-testid="atgc-p-sheet" @click.self="pa.open = false">
+    <div v-if="pa.open && pa.p" class="sheet-mask" data-testid="atgc-p-sheet" @click.self="busy || (pa.open = false)">
       <div class="sheet center">
         <div class="sheet-head"><h2>{{ t(`ad.tgc.p.${pa.what}_h`, { m: who(pa.p) }) }}</h2></div>
         <div class="sheet-body stack">
@@ -500,19 +547,21 @@ const tagOf = (s: string) => ({ ok: s === 'confirmed' || s === 'paid', warn: s =
           <div v-if="pa.error" class="banner bad" data-testid="atgc-p-error">{{ pa.error }}</div>
         </div>
         <div class="sheet-foot row" style="gap:8px">
-          <button class="btn grow" @click="pa.open = false">{{ t('cancel') }}</button>
+          <button class="btn grow" :disabled="busy" @click="pa.open = false">{{ t('cancel') }}</button>
           <button class="btn primary grow" :disabled="busy" data-testid="atgc-p-do" @click="decideP">{{ t(pa.sure ? 'ad.tgc.p.sure' : 'ad.tgc.p.' + pa.what) }}</button>
         </div>
       </div>
     </div>
 
-    <div v-if="fa.open && fa.r" class="sheet-mask" data-testid="atgc-f-sheet" @click.self="fa.open = false">
+    <div v-if="fa.open && fa.r" class="sheet-mask" data-testid="atgc-f-sheet" @click.self="busy || (fa.open = false)">
       <div class="sheet center">
         <div class="sheet-head"><h2>{{ t(`ad.tgc.f.${fa.what}_h`, { m: who(fa.r) }) }}</h2></div>
         <div class="sheet-body stack">
           <p v-if="fa.what === 'revoke'" style="margin:0" data-testid="atgc-f-back"><b>{{ t('ad.tgc.f.back', { v: money(fa.r.paid ?? fa.r.amount, fa.r.currency) }) }}</b></p>
           <p style="margin:0">{{ t('ad.tgc.f.asked_for', { v: money(fa.r.amount, fa.r.currency) }) }} · {{ t('ad.tgc.f.to', { p: fa.r.payer_tail, n: fa.r.topup_id }) }}</p>
           <p v-if="fa.what === 'pay' && payers[fa.r.topup_id]" style="margin:0" data-testid="atgc-f-sheet-payer"><b>{{ t('ad.tgc.p.payer_is', { s: payers[fa.r.topup_id] }) }}</b></p>
+          <p v-else-if="fa.what === 'pay' && fa.payer_no" class="bad" style="margin:0" data-testid="atgc-f-payer-no">{{ t('ad.tgc.p.payer_no', { s: fa.payer_no }) }}
+            <button type="button" class="btn small" data-testid="atgc-f-payer-again" @click="payerFor(fa.r)">{{ t('ad.tgc.p.payer_again') }}</button></p>
           <p v-if="fa.what === 'pay'" class="muted small" style="margin:0">{{ t('ad.tgc.f.pay_hint') }}</p>
           <p v-if="fa.what === 'revoke'" class="banner warn" style="margin:0">{{ t('ad.tgc.f.revoke_warn') }}</p>
           <template v-if="fa.what === 'pay'">
@@ -524,7 +573,7 @@ const tagOf = (s: string) => ({ ok: s === 'confirmed' || s === 'paid', warn: s =
           <div v-if="fa.error" class="banner bad" data-testid="atgc-f-error">{{ fa.error }}</div>
         </div>
         <div class="sheet-foot row" style="gap:8px">
-          <button class="btn grow" @click="fa.open = false">{{ t('cancel') }}</button>
+          <button class="btn grow" :disabled="busy" @click="fa.open = false">{{ t('cancel') }}</button>
           <button class="btn primary grow" :disabled="busy" data-testid="atgc-f-do" @click="decideF">{{ t('ad.tgc.f.' + fa.what) }}</button>
         </div>
       </div>

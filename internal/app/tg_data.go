@@ -261,36 +261,57 @@ func (a *App) tgData(ctx context.Context, sc tgScope, b *Branch, brandID int64, 
 	if err != nil {
 		return nil, err
 	}
-	// the orders and asks brought: the clicks signed in of the stretch, and
-	// the orders of their brands, the asks about their listings, up to a
-	// day after it
+	// the orders and asks brought (TG51, TG99): each is given to the last
+	// click before it, of every channel and up to a day after the stretch,
+	// and only then are the rows of the stretch and the channel asked for
+	// kept: else an order would be given to an older click, and counted in
+	// two stretches (review bea0966 B50b-3)
 	start := time.Date(f.Year(), f.Month(), f.Day(), 0, 0, 0, 0, loc)
 	end := time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, loc).AddDate(0, 0, 1)
 	type click struct {
 		at time.Time
 		k  key
+		in bool // of the stretch, the channel, the brand asked for
 	}
+	in := `c.day BETWEEN $2::date AND $3::date AND c.currency = $4 AND ($5 = '' OR c.channel = $5) AND ` + brand
 	clicks := map[string][]click{} // brand (a head office brand) and person → clicks, the oldest first
-	var listed []tgAskClick
-	var at []key // listed[i]'s row
 	err = rowsEach(ctx, a.DB, `SELECT COALESCE(p.chain_brand_id, c.brand_id), c.viewer, c.created_at, c.day::text, c.kind, c.term, c.channel,
-			c.target_kind, COALESCE(c.target_id, 0)
+			c.target_kind, COALESCE(c.target_id, 0), `+in+`
 		FROM tg_clicks c JOIN tg_plans p ON p.id = c.plan_id
-		WHERE `+sc.clicks(1)+` AND c.day BETWEEN $2::date AND $3::date AND c.currency = $4 AND ($5 = '' OR c.channel = $5) AND c.viewer <> ''
-			AND `+brand+` ORDER BY c.created_at, c.id`, args,
+		WHERE `+sc.clicks(1)+` AND c.day BETWEEN $2::date AND $3::date + 1 AND c.viewer <> '' ORDER BY c.created_at, c.id`, args,
 		func(r pgx.Rows) error {
 			var brand int64
 			var viewer string
 			var x click
-			if err := r.Scan(&brand, &viewer, &x.at, &x.k.day, &x.k.kind, &x.k.term, &x.k.channel, &x.k.target, &x.k.id); err != nil {
+			if err := r.Scan(&brand, &viewer, &x.at, &x.k.day, &x.k.kind, &x.k.term, &x.k.channel, &x.k.target, &x.k.id, &x.in); err != nil {
 				return err
-			}
-			if x.k.target != "" {
-				listed = append(listed, tgAskClick{viewer: viewer, target: x.k.target, id: x.k.id, at: x.at, row: len(at)})
-				at = append(at, x.k)
 			}
 			k := fmt.Sprintf("%d:%s", brand, viewer)
 			clicks[k] = append(clicks[k], x)
+			return nil
+		})
+	if err != nil {
+		return nil, err
+	}
+	// a person's asks about a listing count once, the first after a click:
+	// with their clicks of it before the stretch too
+	var listed []tgAskClick
+	var at []click // listed[i]'s
+	err = rowsEach(ctx, a.DB, `SELECT c.viewer, c.created_at, c.day::text, c.kind, c.term, c.channel, c.target_kind, c.target_id, `+in+`
+		FROM tg_clicks c JOIN tg_plans p ON p.id = c.plan_id
+			JOIN (SELECT DISTINCT n.viewer, n.target_kind, n.target_id FROM (SELECT c.viewer, c.target_kind, c.target_id
+				FROM tg_clicks c JOIN tg_plans p ON p.id = c.plan_id
+				WHERE `+sc.clicks(1)+` AND `+in+` AND c.viewer <> '' AND c.target_id IS NOT NULL) n) w
+				ON w.viewer = c.viewer AND w.target_kind = c.target_kind AND w.target_id = c.target_id
+		WHERE `+sc.clicks(1)+` AND c.day <= $3::date + 1 ORDER BY c.created_at, c.id`, args,
+		func(r pgx.Rows) error {
+			var viewer string
+			var x click
+			if err := r.Scan(&viewer, &x.at, &x.k.day, &x.k.kind, &x.k.term, &x.k.channel, &x.k.target, &x.k.id, &x.in); err != nil {
+				return err
+			}
+			listed = append(listed, tgAskClick{viewer: viewer, target: x.k.target, id: x.k.id, at: x.at, row: len(at)})
+			at = append(at, x)
 			return nil
 		})
 	if err != nil {
@@ -301,7 +322,9 @@ func (a *App) tgData(ctx context.Context, sc tgScope, b *Branch, brandID int64, 
 		return nil, err
 	}
 	for _, h := range hits {
-		row(at[h.row]).ask(h.kind)
+		if x := at[h.row]; x.in {
+			row(x.k).ask(h.kind)
+		}
 	}
 	if len(clicks) > 0 {
 		oargs := []any{sc.id(), start, end.Add(tgBrought), b.Currency}
@@ -334,7 +357,7 @@ func (a *App) tgData(ctx context.Context, sc tgScope, b *Branch, brandID int64, 
 			cs := clicks[fmt.Sprintf("%d:%s", brand, h)]
 			// the last click before the order, within 24 hours
 			i := sort.Search(len(cs), func(i int) bool { return cs[i].at.After(at) }) - 1
-			if i < 0 || at.Sub(cs[i].at) > tgBrought {
+			if i < 0 || !cs[i].in || at.Sub(cs[i].at) > tgBrought {
 				return nil
 			}
 			x := row(cs[i].k)
@@ -647,7 +670,7 @@ func (a *App) AdminTgOverview(ctx context.Context) (*TgOverview, error) {
 	err = rowsEach(ctx, a.DB, `WITH c AS (SELECT b.country_code AS cc, p.currency AS cur, count(*) AS n,
 				count(*) FILTER (WHERE x.charged AND x.backed_at IS NULL) AS paid,
 				COALESCE(sum(x.price) FILTER (WHERE x.charged AND x.backed_at IS NULL), 0) AS spent
-			FROM tg_clicks x JOIN tg_plans p ON p.id = x.plan_id JOIN branches b ON b.id = x.branch_id
+			FROM tg_clicks x JOIN tg_plans p ON p.id = x.plan_id JOIN branches b ON b.id = p.branch_id -- the plan's day, as ClickTgAd writes it
 			WHERE x.day = (now() AT TIME ZONE b.timezone)::date GROUP BY 1, 2),
 		p AS (SELECT b.country_code AS cc, p.currency AS cur, count(*) FILTER (WHERE p.active AND p.paused_at IS NULL AND NOT tg_blocked(p.merchant_id)) AS plans
 			FROM tg_plans p JOIN branches b ON b.id = p.branch_id GROUP BY 1, 2),
@@ -683,7 +706,8 @@ func (a *App) AdminTgOverview(ctx context.Context) (*TgOverview, error) {
 	err = rowsEach(ctx, a.DB, `WITH s AS (SELECT x.channel AS ch, x.currency AS cur, count(*) AS n,
 				count(*) FILTER (WHERE x.charged AND x.backed_at IS NULL) AS paid,
 				COALESCE(sum(x.price) FILTER (WHERE x.charged AND x.backed_at IS NULL), 0) AS spent
-			FROM tg_clicks x JOIN branches b ON b.id = x.branch_id WHERE x.day = (now() AT TIME ZONE b.timezone)::date GROUP BY 1, 2),
+			FROM tg_clicks x JOIN tg_plans p ON p.id = x.plan_id JOIN branches b ON b.id = p.branch_id
+			WHERE x.day = (now() AT TIME ZONE b.timezone)::date GROUP BY 1, 2),
 		pe AS (SELECT x.channel AS ch, x.currency AS cur, count(*) AS n,
 				count(*) FILTER (WHERE x.charged AND x.backed_at IS NULL) AS paid,
 				COALESCE(sum(x.price) FILTER (WHERE x.charged AND x.backed_at IS NULL), 0) AS spent

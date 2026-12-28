@@ -395,7 +395,7 @@ func TestBalanceSampleTgcPayerGone(t *testing.T) {
 	_, err = a.RevokeTgcTopup(ctx, admin, p2.ID, "截图是假的，没有到账", uniq("v"))
 	noErr(t, err)
 	tgc(t, "B-S107 P2 taken back", me, tgcAccts{Balance: 20000, Paid: -20000})
-	page, err := a.MyTgc(ctx, me, "PHP")
+	page, err := a.MyTgc(ctx, me, "PHP", app.TgBefore{})
 	noErr(t, err)
 	if len(page.Refunds.Refunds) != 1 || page.Refunds.Refunds[0].Status != "rejected" || !strings.Contains(page.Refunds.Refunds[0].DecideNote, "请重新申请") {
 		t.Fatalf("B-S107 the request to a payer gone: %+v", page.Refunds.Refunds)

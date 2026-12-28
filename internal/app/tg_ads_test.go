@@ -94,7 +94,7 @@ func (s *tgShop) token(price, bid int64, age time.Duration) string {
 // clicks are the brand's clicks as the merchant reads them, newest first.
 func (s *tgShop) clicks(t *testing.T) []app.TgClick {
 	t.Helper()
-	l, err := testApp.MerchantTgClicks(context.Background(), s.branchID, s.brand, "", 0)
+	l, err := testApp.MerchantTgClicks(context.Background(), s.branchID, s.brand, "", "", 0)
 	noErr(t, err)
 	return l.Clicks
 }
@@ -102,7 +102,7 @@ func (s *tgShop) clicks(t *testing.T) []app.TgClick {
 // wallet is the merchant's 推广金 in pesos as its page reads it.
 func (s *tgShop) wallet(t *testing.T) app.TgWallet {
 	t.Helper()
-	p, err := testApp.MerchantTg(context.Background(), s.branchID, "PHP")
+	p, err := testApp.MerchantTg(context.Background(), s.branchID, "PHP", app.TgBefore{})
 	noErr(t, err)
 	for _, w := range p.Wallets {
 		if w.Currency == "PHP" {

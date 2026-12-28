@@ -11,7 +11,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { get, post } from '../api'
 import { money, t } from '../i18n'
 import { latest } from '../retry'
-import { type TgBrandPlan, type TgClick, type TgClickList, type TgPlansPage, hundredths, tgError, tgScore, tgSum } from '../tg'
+import { type TgClick, type TgClickList, type TgPlansPage, hundredths, tgError, tgScore, tgSum } from '../tg'
 import { clock, dayOf } from './staff/time'
 import { tgChannelPlace } from '../tgChannel'
 import { useTgWhere } from '../tgWhere'
@@ -25,38 +25,43 @@ function where(c: TgClick): string {
   if (c.kind === 'nearby') return t('tg.cl.at', { n: c.slot })
   return t('tg.cl.at_ch', { p: tgChannelPlace(c.kind) + (c.term ? ' · ' + t('tg.d.search', { w: c.term }) : ''), n: c.slot })
 }
-const brands = ref<TgBrandPlan[]>([])
+const brands = ref<TgPlansPage['advertised']>([])
 const tz = ref('Asia/Manila')
 const brand = ref(0), day = ref(''), show = ref<'all' | 'paid' | 'free'>('all')
 const list = ref<TgClickList | null>(null)
-const error = ref('')
+const error = ref(''), turning = ref(false)
 const reads = latest()
 async function load(more = false) {
+  if (more && turning.value) return
   const fresh = reads.next()
   error.value = ''
+  turning.value = more
   const p = new URLSearchParams()
   if (brand.value) p.set('brand', String(brand.value))
   if (day.value) p.set('day', day.value)
+  if (show.value !== 'all') p.set('paid', show.value === 'paid' ? '1' : '0')
   const last = more ? list.value?.clicks[list.value.clicks.length - 1]?.id ?? 0 : 0
   if (last) p.set('before', String(last))
   try {
     const l = await get<TgClickList>(`${base}/clicks?${p}`)
     if (fresh()) list.value = more && list.value ? { ...l, clicks: [...list.value.clicks, ...l.clicks] } : l
-  } catch (e) { if (fresh()) error.value = (e as Error).message }
+  } catch (e) { if (fresh()) error.value = (e as Error).message } finally { if (fresh()) turning.value = false }
 }
 onMounted(async () => {
   try {
     const p = await get<TgPlansPage>(`${base}/plans`)
-    brands.value = p.brands.filter(b => b.plan); tz.value = p.timezone
+    brands.value = p.advertised; tz.value = p.timezone
     day.value = dayOf(new Date().toISOString(), p.timezone)
   } catch { /* the list still loads, for every brand and day */ }
   await load()
 })
 
-const clicks = computed(() => list.value?.clicks ?? [])
-const paid = computed(() => clicks.value.filter(c => c.charged && !c.backed_at))
-const free = computed(() => clicks.value.filter(c => !c.charged || c.backed_at))
-const rows = computed(() => show.value === 'paid' ? paid.value : show.value === 'free' ? free.value : clicks.value)
+// how many there are of the brand and day, charged or not, is the server's
+// count: the list has only a page of them (review bea0966 F25b-11)
+const rows = computed(() => list.value?.clicks ?? [])
+const all = computed(() => list.value?.all ?? 0)
+const paid = computed(() => list.value?.paid ?? 0)
+function pickShow(k: 'all' | 'paid' | 'free') { show.value = k; void load() }
 const m = (v: number, c: TgClick) => money(v, c.currency)
 const when = (iso: string) => day.value ? clock(iso, tz.value) : `${dayOf(iso, tz.value)} ${clock(iso, tz.value)}`
 // appealing a click: the form opens under its row
@@ -72,7 +77,10 @@ async function appeal(c: TgClick) {
     const r = await post<{ click: TgClick }>(`${base}/clicks/${c.id}/appeal`, { note })
     if (list.value) list.value = { ...list.value, clicks: list.value.clicks.map(x => x.id === c.id ? r.click : x) }
     ap.id = 0; notice.value = t('tg.ap.sent')
-  } catch (e) { ap.error = tgError(e); await load() } finally { ap.busy = false }
+  } catch (e) {
+    // the form stays under its row with what was written and why it was refused: the list is not read again under it
+    ap.error = tgError(e)
+  } finally { ap.busy = false }
 }
 function appealSays(c: TgClick): string {
   const a = c.appeal
@@ -97,9 +105,9 @@ function how(c: TgClick): string {
         <option v-for="b in brands" :key="b.brand_id" :value="b.brand_id">{{ b.brand_name }}</option>
       </select>
       <label class="day">{{ t('tg.cl.day') }} <input v-model="day" type="date" data-testid="tg-cl-day" @change="load()" /></label>
-      <button class="chip" :class="{ on: show === 'all' }" @click="show = 'all'">{{ t('tg.cl.all', { n: clicks.length }) }}</button>
-      <button class="chip" :class="{ on: show === 'paid' }" data-testid="tg-cl-paid" @click="show = 'paid'">{{ t('tg.cl.paid', { n: paid.length }) }}</button>
-      <button class="chip" :class="{ on: show === 'free' }" data-testid="tg-cl-free" @click="show = 'free'">{{ t('tg.cl.free', { n: free.length }) }}</button>
+      <button class="chip" :class="{ on: show === 'all' }" data-testid="tg-cl-all" @click="pickShow('all')">{{ t('tg.cl.all', { n: all }) }}</button>
+      <button class="chip" :class="{ on: show === 'paid' }" data-testid="tg-cl-paid" @click="pickShow('paid')">{{ t('tg.cl.paid', { n: paid }) }}</button>
+      <button class="chip" :class="{ on: show === 'free' }" data-testid="tg-cl-free" @click="pickShow('free')">{{ t('tg.cl.free', { n: all - paid }) }}</button>
     </div>
     <div v-if="error" class="banner bad">{{ error }}</div>
     <div v-if="notice" class="banner ok" data-testid="tg-ap-notice" @click="notice = ''">{{ notice }}</div>
@@ -139,7 +147,7 @@ function how(c: TgClick): string {
         </table>
       </div>
       <div class="row between foot">
-        <button v-if="list?.more" class="btn small" data-testid="tg-cl-more" @click="load(true)">{{ t('tg.cl.more') }}</button><span v-else></span>
+        <button v-if="list?.more" class="btn small" :disabled="turning" data-testid="tg-cl-more" @click="load(true)">{{ t('tg.cl.more') }}</button><span v-else></span>
         <span class="s">{{ t('tg.cl.foot') }}</span>
       </div>
     </div>

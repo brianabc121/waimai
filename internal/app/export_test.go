@@ -933,6 +933,9 @@ func TgPlaceForTest(bs []TgBidderForTest, n int, slots []int) [][3]int {
 // TgSearchSlots are the places for ads in a search of n results (TG4).
 var TgSearchSlots = tgSearchSlots
 
+// TgSeenForTest is what a list keeps of the ads the pages before showed (TG67).
+func TgSeenForTest(codes []string) map[string]bool { return tgSeenCodes(codes) }
+
 // TgRates works C out as the day's first hourly run does (TG22).
 func (a *App) TgRates(ctx context.Context) error { return a.tgRates(ctx) }
 

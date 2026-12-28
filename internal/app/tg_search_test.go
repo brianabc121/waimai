@@ -126,7 +126,7 @@ func TestTgWords(t *testing.T) {
 
 	// the platform looks: 火锅 waits; no without why is refused
 	waiting := func() int64 {
-		l, err := a.AdminTgWords(ctx, "review", "PH", 0)
+		l, err := a.AdminTgWords(ctx, "review", "PH", "")
 		noErr(t, err)
 		for _, w := range l.Words {
 			if w.PlanID == s.plan && w.Term == "火锅" {
@@ -139,11 +139,11 @@ func TestTgWords(t *testing.T) {
 	if hot == 0 {
 		t.Fatal("火锅 is not waiting for the platform")
 	}
-	_, err = a.LookAtTgWord(ctx, admin, hot, false, " ")
+	_, err = a.LookAtTgWord(ctx, admin, hot, false, " ", "")
 	wantCode(t, err, "VALIDATION")
-	_, err = a.LookAtTgWord(ctx, admin, tgWordOf(ws, other+" 外卖").ID, true, "")
+	_, err = a.LookAtTgWord(ctx, admin, tgWordOf(ws, other+" 外卖").ID, true, "", "")
 	wantCode(t, err, "TG_WORD_KEPT_OFF")
-	w, err := a.LookAtTgWord(ctx, admin, hot, true, "")
+	w, err := a.LookAtTgWord(ctx, admin, hot, true, "", "")
 	noErr(t, err)
 	if w.Status != "ok" || w.ReviewedBy == "" || waiting() != 0 {
 		t.Fatalf("火锅 let through: %+v", w)
@@ -176,7 +176,7 @@ func TestTgWords(t *testing.T) {
 		t.Fatalf("火锅 let go: %+v", w)
 	}
 	hot = waiting()
-	_, err = a.LookAtTgWord(ctx, admin, hot, false, "店里没有火锅")
+	_, err = a.LookAtTgWord(ctx, admin, hot, false, "店里没有火锅", "")
 	noErr(t, err)
 	ws = s.words(t, 5000, app.TgWordInput{Term: "奶茶", Bid: 300}, app.TgWordInput{Term: "火锅", Bid: 350})
 	if w := tgWordOf(ws, "火锅"); w.Status != "refused" || w.Why != "platform" || w.Note != "店里没有火锅" {
@@ -225,7 +225,7 @@ func TestTgSearchAds(t *testing.T) {
 	if hw[0].Status != "review" {
 		t.Fatalf("H's word: %+v", hw)
 	}
-	_, err := testApp.LookAtTgWord(ctx, adminActor(t), hw[0].ID, true, "")
+	_, err := testApp.LookAtTgWord(ctx, adminActor(t), hw[0].ID, true, "", "")
 	noErr(t, err)
 
 	search := func(q *app.MallQuery) { q.Q = "冰咖啡" }

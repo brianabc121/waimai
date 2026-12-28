@@ -208,7 +208,20 @@ func (a *App) tgListingAuction(ctx context.Context, in tgListingIn) ([]tgListing
 			return nil, err
 		}
 	}
-	// of each merchant one item: the best quality, the earlier when even (TG88)
+	// the 推广金 pays one click at the bid at least (TG42); a person's was
+	// looked at with their 推一推 (tgcBidders)
+	var bids []tgBidder
+	for _, p := range plans {
+		bids = append(bids, p.tgBidder)
+	}
+	avail, err := tgAvailableOf(ctx, a.DB, bids, floor.Currency)
+	if err != nil {
+		return nil, err
+	}
+	plans = slices.DeleteFunc(plans, func(p plan) bool { return avail[p.merchant] < p.bid })
+	// of each merchant one item of those that may show: the best quality, the
+	// earlier when even (TG88). One whose score is below the floor's (TG25)
+	// leaves the place to another of its merchant's
 	best := map[int64]tgBidder{}
 	by := map[int64]string{}
 	for _, p := range plans {
@@ -228,6 +241,9 @@ func (a *App) tgListingAuction(ctx context.Context, in tgListingIn) ([]tgListing
 			t.spot, t.card, t.e, t.c, t.r = k, it.card, e, c, it.r
 			t.q = pricing.TgQuality(t.e, t.c, t.r)
 			t.score = pricing.TgScore(t.bid, t.q)
+			if t.score < floor.Floor*100 {
+				continue
+			}
 			was, ok := best[t.merchant]
 			if !ok || t.q > was.q || t.q == was.q && t.card < was.card {
 				best[t.merchant], by[t.merchant] = t, p.by
@@ -251,6 +267,9 @@ func (a *App) tgListingAuction(ctx context.Context, in tgListingIn) ([]tgListing
 		t.spot, t.card, t.e, t.c, t.r = k, it.card, e, c, it.r
 		t.q = pricing.TgQuality(t.e, t.c, t.r)
 		t.score = pricing.TgScore(t.bid, t.q)
+		if t.score < floor.Floor*100 {
+			continue
+		}
 		was, ok := best[t.merchant]
 		if !ok || t.q > was.q || t.q == was.q && t.card < was.card {
 			best[t.merchant] = t
@@ -258,20 +277,11 @@ func (a *App) tgListingAuction(ctx context.Context, in tgListingIn) ([]tgListing
 	}
 	var bidders []tgBidder
 	for _, t := range best {
-		if t.score >= floor.Floor*100 { // TG25
-			bidders = append(bidders, t)
-		}
+		bidders = append(bidders, t)
 	}
 	if len(bidders) == 0 {
 		return nil, nil
 	}
-	// the 推广金 pays one click at the bid at least (TG42)
-	avail, err := tgAvailableOf(ctx, a.DB, bidders, floor.Currency)
-	if err != nil {
-		return nil, err
-	}
-	// (a person's was looked at with their 推一推, tgcBidders)
-	bidders = slices.DeleteFunc(bidders, func(t tgBidder) bool { return t.boost == 0 && avail[t.merchant] < t.bid })
 	// by score; the same score: the earlier in the list, then the plan opened first
 	sort.SliceStable(bidders, func(i, j int) bool {
 		x, y := bidders[i], bidders[j]
@@ -358,8 +368,9 @@ func tgListingMerge[T any](cards []T, page int, won []tgListingWon, items []tgIt
 // most so many.
 func tgSeenCodes(codes []string) map[string]bool {
 	out := map[string]bool{}
-	for _, c := range codes {
-		if c = strings.TrimSpace(c); c != "" && len(out) < tgSeenMax && len(c) <= 20 {
+	// they come the first shown first: the last ones are kept
+	for i := len(codes) - 1; i >= 0 && len(out) < tgSeenMax; i-- {
+		if c := strings.TrimSpace(codes[i]); c != "" && len(c) <= 20 {
 			out[c] = true
 		}
 	}
@@ -481,7 +492,8 @@ type ypAdsIn struct {
 	card  func(*ypRow) *YpCard
 }
 
-// ypAdsFar is how far down the list the promoted entries are looked for.
+// ypAdsFar is how far down the list, past the page, the promoted entries
+// are looked for (docs/LISTING_ADS_DESIGN.md §17.1).
 const ypAdsFar = 200
 
 // ypAds holds the auction of a page of the directory (a category's list by
@@ -489,17 +501,18 @@ const ypAdsFar = 200
 func (a *App) ypAds(ctx context.Context, x ypAdsIn) ([]*YpCard, error) {
 	seen := tgSeenCodes(x.q.Seen)
 	page := len(x.cards)
-	rows := x.pool
-	if rows == nil {
+	rows := x.pool[:min(len(x.pool), len(x.rows)+ypAdsFar)]
+	if x.pool == nil {
 		rows = slices.Clone(x.rows)
 		// the promoted ones further down: their places in the list
 		at := map[int64]int{}
 		var ids []int64
 		err := rowsEach(ctx, a.DB, `SELECT x.id, x.pos FROM (SELECT e.id, e.brand_id, row_number() OVER (ORDER BY `+x.order+`) AS pos`+ypFrom+
-			` WHERE `+x.where+`) x WHERE x.pos > `+strconv.Itoa(x.q.Offset+len(x.rows))+` AND (x.brand_id IN (SELECT pl.brand_id FROM tg_plans pl
+			` WHERE `+x.where+`) x WHERE x.pos > `+strconv.Itoa(x.q.Offset+len(x.rows))+` AND x.pos <= `+strconv.Itoa(x.q.Offset+len(x.rows)+ypAdsFar)+`
+				AND (x.brand_id IN (SELECT pl.brand_id FROM tg_plans pl
 				WHERE pl.channel = 'yp' AND pl.active AND pl.paused_at IS NULL)
 				OR x.id IN (SELECT b.target_id FROM tg_boosts b WHERE b.target_kind = 'yp' AND b.status = 'on' AND b.ends_at > now()))
-			ORDER BY x.pos LIMIT `+strconv.Itoa(ypAdsFar), x.args,
+			ORDER BY x.pos`, x.args,
 			func(r pgx.Rows) error {
 				var id int64
 				var pos int

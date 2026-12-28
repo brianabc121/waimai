@@ -208,14 +208,14 @@ func TestTgcRefusals(t *testing.T) {
 	if most := mostOf(t, err, "TGC_CAP"); most != 0 {
 		t.Fatalf("at most %d more, hand-worked 0", most)
 	}
-	page, err := a.MyTgc(ctx, me, "")
+	page, err := a.MyTgc(ctx, me, "", app.TgBefore{})
 	noErr(t, err)
 	if page.Currency != "PHP" || len(page.Wallets) != 1 || page.Wallets[0].Available != 2000000 || page.Limits == nil ||
 		page.Limits.Cap != 2000000 || page.PayerTail != "2468" || len(page.Topups.Topups) != 6 || len(page.Accounts) == 0 {
 		t.Fatalf("the person's page: %+v", page)
 	}
 	// another person sees none of it
-	theirs, err := a.MyTgc(ctx, other, "PHP")
+	theirs, err := a.MyTgc(ctx, other, "PHP", app.TgBefore{})
 	noErr(t, err)
 	if len(theirs.Wallets) != 0 || len(theirs.Topups.Topups) != 0 {
 		t.Fatalf("another person's page: %+v", theirs)

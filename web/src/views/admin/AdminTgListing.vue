@@ -12,6 +12,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { blob, get, post, put } from '../../api'
 import { extend, locale, t } from '../../i18n'
 import { catName as marketCat } from '../../market'
+import { pager } from '../../pager'
 import type { TgItemReview } from '../../tgChannel'
 import { clock, dayOf } from '../staff/time'
 
@@ -61,9 +62,13 @@ const changed = (r: CatRule) => edits[r.category_id] && (edits[r.category_id].ru
 async function saveRule(r: CatRule) {
   if (busy.value) return
   busy.value = true; error.value = ''; notice.value = ''
+  const sent = { ...edits[r.category_id] }
   try {
-    rules.value = (await put<{ rules: CatRule[] }>('/admin/tg/cat-rules', { channel: 'yp', category_id: r.category_id, ...edits[r.category_id] })).rules
-    for (const x of rules.value) edits[x.category_id] = { rule: x.rule, note: x.note }
+    const rows = (await put<{ rules: CatRule[] }>('/admin/tg/cat-rules', { channel: 'yp', category_id: r.category_id, ...sent })).rules
+    // what the other rows were changed to and not saved yet stays (review bea0966 F25a-12)
+    const open = new Set(rules.value.filter(x => x.category_id !== r.category_id && changed(x)).map(x => x.category_id))
+    rules.value = rows
+    for (const x of rows) if (!open.has(x.category_id)) edits[x.category_id] = { rule: x.rule, note: x.note }
     notice.value = t('ad.tgl.saved')
   } catch (e) { error.value = (e as Error).message } finally { busy.value = false }
 }
@@ -72,9 +77,11 @@ async function saveRule(r: CatRule) {
 interface MarketCat { category: string; rule: string; note: string }
 const mcats = ref<MarketCat[]>([])
 const medits = reactive<Record<string, { rule: string; note: string }>>({})
-function setMcats(cs: MarketCat[]) {
+// saved: the one saved goes by the answer, the others keep what was changed and not saved yet
+function setMcats(cs: MarketCat[], saved = '') {
+  const open = new Set(saved ? mcats.value.filter(c => c.category !== saved && mChanged(c)).map(c => c.category) : [])
   mcats.value = cs
-  for (const c of cs) medits[c.category] = { rule: c.rule, note: c.note }
+  for (const c of cs) if (!open.has(c.category)) medits[c.category] = { rule: c.rule, note: c.note }
 }
 async function loadMcats() {
   try { setMcats((await get<{ cats: MarketCat[] }>('/admin/tg/market-cats')).cats) } catch (e) { error.value = (e as Error).message }
@@ -84,7 +91,7 @@ async function saveMcat(c: MarketCat) {
   if (busy.value) return
   busy.value = true; error.value = ''; notice.value = ''
   try {
-    setMcats((await put<{ cats: MarketCat[] }>('/admin/tg/market-cats', { category: c.category, ...medits[c.category] })).cats)
+    setMcats((await put<{ cats: MarketCat[] }>('/admin/tg/market-cats', { category: c.category, ...medits[c.category] })).cats, c.category)
     notice.value = t('ad.tgl.saved')
   } catch (e) { error.value = (e as Error).message } finally { busy.value = false }
 }
@@ -92,16 +99,10 @@ async function saveMcat(c: MarketCat) {
 // ---- 推广先审 ----
 type St = 'asked' | 'ok' | 'refused'
 const status = ref<St>('asked')
-const reviews = ref<TgItemReview[]>([]), more = ref(false)
-async function loadReviews(next = false) {
-  error.value = ''
-  try {
-    const before = next && reviews.value.length ? reviews.value[reviews.value.length - 1].id : 0
-    const r = await get<{ reviews: TgItemReview[]; more: boolean }>(`/admin/tg/reviews?status=${status.value}${before ? '&before=' + before : ''}`)
-    reviews.value = next ? [...reviews.value, ...r.reviews] : r.reviews
-    more.value = r.more
-  } catch (e) { error.value = (e as Error).message }
-}
+const { list: reviews, busy: reviewsBusy, load: readReviews } = pager<St, { reviews: TgItemReview[]; more: boolean }>({
+  ask: () => status.value, read: (st, before) => get(`/admin/tg/reviews?status=${st}${before ? '&before=' + before : ''}`),
+  last: l => l.reviews.slice(-1)[0]?.id, join: (a, b) => ({ ...b, reviews: [...a.reviews, ...b.reviews] }), failed: e => { error.value = (e as Error).message } })
+function loadReviews(next = false) { error.value = ''; return readReviews(next) }
 async function file(id: number) {
   error.value = ''
   const tab = window.open('', '_blank')
@@ -173,7 +174,7 @@ watch(status, () => void loadReviews())
         <table class="data" data-testid="atgl-reviews">
           <thead><tr><th>{{ t('ad.tgl.v.c.when') }}</th><th>{{ t('ad.tgl.v.c.who') }}</th><th>{{ t('ad.tgl.v.c.entry') }}</th><th>{{ t('ad.tgl.v.c.files') }}</th><th>{{ t('ad.tgl.v.c.state') }}</th></tr></thead>
           <tbody>
-            <tr v-for="r in reviews" :key="r.id" data-testid="atgl-review" :data-code="r.code" :data-status="r.status">
+            <tr v-for="r in reviews?.reviews ?? []" :key="r.id" data-testid="atgl-review" :data-code="r.code" :data-status="r.status">
               <td class="nowrap">{{ when(r.created_at) }}</td>
               <td>{{ r.merchant_name }}<div class="small muted">{{ r.store }}</div></td>
               <td><b>{{ r.title }}</b><div class="small muted">{{ r.code }}<template v-if="r.category"> · {{ r.category }}</template></div>
@@ -191,11 +192,11 @@ watch(status, () => void loadReviews())
                 </template>
               </td>
             </tr>
-            <tr v-if="!reviews.length"><td colspan="5" class="muted">{{ t('ad.tgl.v.none') }}</td></tr>
+            <tr v-if="reviews && !reviews.reviews.length"><td colspan="5" class="muted">{{ t('ad.tgl.v.none') }}</td></tr>
           </tbody>
         </table>
       </div>
-      <button v-if="more" class="btn small" @click="loadReviews(true)">{{ t('ad.tga.more') }}</button>
+      <button v-if="reviews?.more" class="btn small" :disabled="reviewsBusy" data-testid="atgl-more" @click="loadReviews(true)">{{ t('ad.tga.more') }}</button>
     </template>
   </div>
 </template>

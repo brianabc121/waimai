@@ -9,7 +9,7 @@ import { computed, onMounted, ref } from 'vue'
 import { get } from '../api'
 import { locale, money, t } from '../i18n'
 import { latest } from '../retry'
-import { TG_ASK_KINDS, type TgBill, type TgBrandPlan, type TgData, type TgDataBy, type TgDataRow, type TgPlansPage, tgTimes } from '../tg'
+import { TG_ASK_KINDS, type TgBill, type TgData, type TgDataBy, type TgDataRow, type TgPlansPage, tgTimes } from '../tg'
 import { TG_CHANNELS, tgChannelName, tgChannelPlace } from '../tgChannel'
 import { dayOf } from './staff/time'
 import { useTgWhere } from '../tgWhere'
@@ -17,7 +17,7 @@ import { useTgWhere } from '../tgWhere'
 const where = useTgWhere()
 const base = where.base
 const MOST = 92
-const brands = ref<TgBrandPlan[]>([])
+const brands = ref<TgPlansPage['advertised']>([])
 const brand = ref(0), by = ref<TgDataBy>('day'), channel = ref(''), from = ref(''), to = ref('')
 const BYS: TgDataBy[] = ['day', 'place', 'channel', 'item']
 const CHANNELS = ['mall', ...TG_CHANNELS]
@@ -73,7 +73,7 @@ onMounted(async () => {
   let tz = 'Asia/Manila'
   try {
     const p = await get<TgPlansPage>(`${base}/plans`)
-    brands.value = p.brands.filter(b => b.plan); tz = p.timezone
+    brands.value = p.advertised; tz = p.timezone
   } catch { /* the numbers still load, for every brand */ }
   today.value = dayOf(new Date().toISOString(), tz)
   month.value = today.value.slice(0, 7)
@@ -97,7 +97,8 @@ function name(r: TgDataRow): string {
   }
   return r.day ?? ''
 }
-const head = computed(() => t('tg.d.c.' + ({ day: 'day', place: 'place', channel: 'channel', item: 'item' } as const)[by.value]))
+// the rows' own column, not the button just pressed: the last numbers stay when the next could not be read
+const head = computed(() => t('tg.d.c.' + (data.value?.by ?? by.value)))
 // 看电话 2 · 约看房 1
 const kinds = (r: TgDataRow) => TG_ASK_KINDS.filter(k => r.ask_kinds?.[k]).map(k => t('tg.d.ask.' + k, { n: r.ask_kinds?.[k] ?? 0 })).join(' · ')
 </script>

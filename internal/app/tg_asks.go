@@ -46,7 +46,9 @@ type tgAskHit struct {
 }
 
 // tgAsks finds the asks the clicks brought. The clicks of people not
-// signed in, or forgotten (TG59), may be in: no account is theirs.
+// signed in, or forgotten (TG59), may be in: no account is theirs. The
+// caller gives every click a person made on a listing, those before what it
+// counts too: which one an ask is given to depends on them all.
 func (a *App) tgAsks(ctx context.Context, q Querier, clicks []tgAskClick) ([]tgAskHit, error) {
 	if len(clicks) == 0 {
 		return nil, nil

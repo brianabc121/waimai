@@ -72,7 +72,7 @@ func TestR13TgHeadOfficeOfSomeStores(t *testing.T) {
 		shows int
 		total int64
 	}{{"every store", x.scope, []int64{210, 150}, 1, 360}, {"T alone", &some, []int64{150}, 0, 150}, {"no store", &none, nil, 0, 0}} {
-		l, err := a.HQTgClicks(ctx, c.sc, x.brand, "", 0)
+		l, err := a.HQTgClicks(ctx, c.sc, x.brand, "", "", 0)
 		noErr(t, err)
 		var got []int64
 		for _, k := range l.Clicks {
@@ -92,11 +92,11 @@ func TestR13TgHeadOfficeOfSomeStores(t *testing.T) {
 			t.Fatalf("%s: the bill %+v", c.name, b.Total)
 		}
 	}
-	all, err := a.HQTgClicks(ctx, x.scope, x.brand, "", 0)
+	all, err := a.HQTgClicks(ctx, x.scope, x.brand, "", "", 0)
 	noErr(t, err)
-	_, err = a.AppealHQTgClick(ctx, x.owner, &some, all.Clicks[0].ID, "不是真人点的")
+	_, err = a.AppealHQTgClick(ctx, x.owner, &some, all.Clicks[0].ID, "不是真人点的", "")
 	wantCode(t, err, "NOT_FOUND")
-	_, err = a.AppealHQTgClick(ctx, x.owner, &some, all.Clicks[1].ID, "不是真人点的")
+	_, err = a.AppealHQTgClick(ctx, x.owner, &some, all.Clicks[1].ID, "不是真人点的", "")
 	noErr(t, err)
 	_, err = a.StopHQTgPlan(ctx, x.owner, &some, x.office, x.brand)
 	wantCode(t, err, "FORBIDDEN")

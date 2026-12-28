@@ -94,6 +94,16 @@ func TestTgAdsOverHTTP(t *testing.T) {
 		t.Fatalf("the plan: %v", p)
 	}
 	planID := p["id"].(float64)
+	// the brands with a plan of any channel, the channels' floors too, and
+	// no pay-back waiting (review bea0966 F25b-2, -4, -5)
+	if ad := page["advertised"].([]any); len(ad) != 1 || ad[0].(map[string]any)["brand_id"].(float64) != float64(brand) || page["refunding"] != false {
+		t.Fatalf("advertised: %v, refunding %v", page["advertised"], page["refunding"])
+	}
+	for _, k := range []string{"nearby", "search", "services", "homes", "yp", "jobs"} {
+		if _, ok := page["floors"].(map[string]any)[k]; !ok {
+			t.Fatalf("the floors: no %s in %v", k, page["floors"])
+		}
+	}
 
 	// no 推广金 yet: no ad; ₱100.00 received, the ad at the 2nd place
 	list := func() []any {
@@ -155,6 +165,16 @@ func TestTgAdsOverHTTP(t *testing.T) {
 			t.Fatalf("the merchant reads who clicked: %v", c)
 		}
 	}
+	// those paid for, and those not; how many there are of each whatever is
+	// asked for (review bea0966 F25b-11)
+	for paid, reason := range map[string]string{"1": "", "0": "staff"} {
+		l := owner.want(200, "", "GET", base+"/clicks?paid="+paid, nil)
+		if x := l["clicks"].([]any); len(x) != 1 || x[0].(map[string]any)["reason"] != any(reason) && x[0].(map[string]any)["reason"] != nil ||
+			l["all"].(float64) != 2 || l["paid"].(float64) != 1 {
+			t.Fatalf("the clicks, paid %s: %v", paid, l)
+		}
+	}
+	owner.want(422, "VALIDATION", "GET", base+"/clicks?paid=yes", nil)
 	pcs := admin.want(200, "", "GET", fmt.Sprintf("/admin/tg/clicks?merchant_id=%d", mid), nil)["clicks"].([]any)
 	if len(pcs) != 2 || pcs[1].(map[string]any)["viewer"] == "" {
 		t.Fatalf("the platform's clicks: %v", pcs)

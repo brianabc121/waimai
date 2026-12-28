@@ -144,7 +144,7 @@ func TestTgChainPlan(t *testing.T) {
 	if r := tgClick(t, ad.Ad.Token, app.TgClickInput{Device: first}); !r.Charged {
 		t.Fatalf("the brand's ad clicked: %+v", r)
 	}
-	hc, err := a.HQTgClicks(ctx, boss, 0, "", 0)
+	hc, err := a.HQTgClicks(ctx, boss, 0, "", "", 0)
 	noErr(t, err)
 	if len(hc.Clicks) != 1 || hc.Clicks[0].Price != 276 || hc.Clicks[0].NextScore == nil || *hc.Clicks[0].NextScore != 27500 ||
 		hc.Clicks[0].Quality != 100 || hc.Clicks[0].R != 100 || hc.Clicks[0].BranchID != S || hc.Clicks[0].BrandID != sMain ||
@@ -172,7 +172,7 @@ func TestTgChainPlan(t *testing.T) {
 	// the stores' pages leave the head office's clicks out; the head
 	// office's has them, each with its store
 	for _, b := range []int64{T, S} {
-		l, err := a.MerchantTgClicks(ctx, b, 0, "", 0)
+		l, err := a.MerchantTgClicks(ctx, b, 0, "", "", 0)
 		noErr(t, err)
 		d, err := a.MerchantTgData(ctx, b, 0, "", "", "day", "")
 		noErr(t, err)
@@ -182,7 +182,7 @@ func TestTgChainPlan(t *testing.T) {
 			t.Fatalf("store %d reads the head office's clicks: %d %+v %+v", b, len(l.Clicks), d.Total, bill.Total)
 		}
 	}
-	hc, err = a.HQTgClicks(ctx, boss, ypx, "", 0)
+	hc, err = a.HQTgClicks(ctx, boss, ypx, "", "", 0)
 	noErr(t, err)
 	stores := []int64{}
 	for _, x := range hc.Clicks {
@@ -207,7 +207,7 @@ func TestTgChainPlan(t *testing.T) {
 	tgBookHour(t, c.mid)
 	var journals int
 	noErr(t, a.DB.QueryRow(ctx, `SELECT count(DISTINCT journal_id) FROM tg_clicks WHERE plan_id = $1 AND charged`, plan.ID).Scan(&journals))
-	w, err := a.MerchantTg(ctx, office, "PHP")
+	w, err := a.MerchantTg(ctx, office, "PHP", app.TgBefore{})
 	noErr(t, err)
 	var left int64 = -1
 	for _, x := range w.Wallets {
@@ -221,9 +221,9 @@ func TestTgChainPlan(t *testing.T) {
 	}
 
 	// the head office appeals S's click; the store cannot
-	_, err = a.AppealTgClick(ctx, c.boss, S, hc.Clicks[2].ID, "同一个人连点")
+	_, err = a.AppealTgClick(ctx, c.boss, S, hc.Clicks[2].ID, "同一个人连点", "")
 	wantCode(t, err, "NOT_FOUND")
-	ac, err := a.AppealHQTgClick(ctx, c.boss, boss, hc.Clicks[2].ID, "同一个人连点")
+	ac, err := a.AppealHQTgClick(ctx, c.boss, boss, hc.Clicks[2].ID, "同一个人连点", "")
 	noErr(t, err)
 	if ac.Appeal == nil || ac.Appeal.Status != "asked" {
 		t.Fatalf("the head office's appeal: %+v", ac)
