@@ -28,6 +28,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
@@ -464,7 +465,8 @@ func (a *App) DeleteYpCategory(ctx context.Context, actor AdminActor, id int64) 
 		var used bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM yp_entries e JOIN yp_categories c ON c.id = e.category_id
 				WHERE c.id = $1 OR c.parent_id = $1)
-			OR EXISTS (SELECT 1 FROM yp_entries e WHERE $1 = ANY(e.extra_cats))`, id).Scan(&used); err != nil {
+			OR EXISTS (SELECT 1 FROM yp_entries e WHERE e.extra_cats && ARRAY(SELECT c.id FROM yp_categories c WHERE c.id = $1 OR c.parent_id = $1))`,
+			id).Scan(&used); err != nil {
 			return err
 		}
 		if used {
@@ -522,13 +524,76 @@ var (
 
 // ypWordsHit is the first of words in text, "" for none.
 func ypWordsHit(text string, words []string) string {
-	t := normText(text)
+	t := newYpText(text)
 	for _, w := range words {
-		if nw := normText(w); nw != "" && strings.Contains(t, nw) {
+		if t.has(w) {
 			return w
 		}
 	}
 	return ""
+}
+
+// ypText is a text as ypWordsHit reads it: normText's characters, and where
+// a word of it begins (one more at the end).
+type ypText struct {
+	runes []rune
+	head  []bool
+}
+
+func newYpText(s string) *ypText {
+	t := &ypText{}
+	last, apart := 0, true
+	for _, r := range s {
+		n := normText(string(r))
+		if n == "" {
+			apart = apart || !invisible(r)
+			continue
+		}
+		for _, r := range n {
+			class := 3
+			switch {
+			case unicode.Is(unicode.Latin, r):
+				class = 1
+			case unicode.IsDigit(r):
+				class = 2
+			}
+			t.runes = append(t.runes, r)
+			t.head = append(t.head, apart || class != last)
+			last, apart = class, false
+		}
+	}
+	t.head = append(t.head, true)
+	return t
+}
+
+// ypLongWord: a word so long is found stuck to another too (onlinecasino).
+const ypLongWord = 6
+
+// has says w is in the text: a word of Latin letters and digits as a word
+// (or its plural), not the end of one and the start of the next ("Club
+// Dorado" has no BDO in it, "Courtyard" no court; review bea0966 B52a-26),
+// a long one stuck to the front or the back of one too; any other wherever
+// it stands.
+func (t *ypText) has(w string) bool {
+	word := []rune(normText(w))
+	if len(word) == 0 {
+		return false
+	}
+	latin := !slices.ContainsFunc(word, func(r rune) bool { return !unicode.Is(unicode.Latin, r) && !unicode.IsDigit(r) })
+	for i := 0; i+len(word) <= len(t.runes); i++ {
+		end := i + len(word)
+		if !slices.Equal(t.runes[i:end], word) {
+			continue
+		}
+		if !latin {
+			return true
+		}
+		front, back := t.head[i], t.head[end] || t.runes[end] == 's' && t.head[end+1]
+		if front && back || (front || back) && len(word) >= ypLongWord && !slices.Contains(t.head[i+1:end], true) {
+			return true
+		}
+	}
+	return false
 }
 
 // ypPostState is a post's entry as the two below read it: "off" while the

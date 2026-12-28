@@ -103,16 +103,18 @@ type FxCurrencySet struct {
 
 // FxCountryRow is a country's row of the back office.
 type FxCountryRow struct {
-	Country  string   `json:"country"`
-	Local    string   `json:"local"`
-	Mall     bool     `json:"mall"`
-	EntryOn  bool     `json:"entry_on"`
-	Codes    []string `json:"codes"`
-	Custom   bool     `json:"custom"`
-	Bank     string   `json:"bank"`
-	BankSet  bool     `json:"bank_set"`
-	Consular string   `json:"consular"`
-	Checked  string   `json:"consular_checked"`
+	Country string   `json:"country"`
+	Local   string   `json:"local"`
+	Mall    bool     `json:"mall"`
+	EntryOn bool     `json:"entry_on"`
+	Codes   []string `json:"codes"`
+	Custom  bool     `json:"custom"`
+	Bank    string   `json:"bank"`
+	BankSet bool     `json:"bank_set"`
+	// BankDefault is the country's own, what an unset one goes back to
+	BankDefault string `json:"bank_default"`
+	Consular    string `json:"consular"`
+	Checked     string `json:"consular_checked"`
 }
 
 // FxCountryIn is a country saved; Codes nil = the default list, Bank nil =
@@ -514,7 +516,7 @@ func (a *App) FxCountries(ctx context.Context) ([]FxCountryRow, error) {
 	out := []FxCountryRow{}
 	for cc := range currencyByCountry {
 		local := fxLocalOf(cc)
-		r := FxCountryRow{Country: cc, Local: local, Mall: inMall[cc], EntryOn: true, Bank: fxBanks[cc]}
+		r := FxCountryRow{Country: cc, Local: local, Mall: inMall[cc], EntryOn: true, Bank: fxBanks[cc], BankDefault: fxBanks[cc]}
 		if s, ok := sets[cc]; ok {
 			r.EntryOn, r.Consular, r.Checked = s.EntryOn, s.Consular, s.Checked
 			if s.Codes != nil {
@@ -525,7 +527,8 @@ func (a *App) FxCountries(ctx context.Context) ([]FxCountryRow, error) {
 			}
 		}
 		if !r.Custom {
-			majors, near := fxDefaultList(cc, local, nil)
+			// as the page works it out (review bea0966 B53-10)
+			majors, near := fxDefaultList(cc, local, fxMoneysOf(mall))
 			r.Codes = append(majors, near...)
 		}
 		out = append(out, r)

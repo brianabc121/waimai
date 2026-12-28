@@ -12,6 +12,7 @@ package fx
 
 import (
 	"context"
+	"errors"
 	"sort"
 	"strings"
 	"time"
@@ -132,6 +133,11 @@ func Weekdays(from, to string) int {
 	}
 	return n
 }
+
+// ErrNoTrading is a source of only the latest prices read on a Saturday or a
+// Sunday: it answered, and has nothing to keep until Monday (review bea0966
+// B53-1).
+var ErrNoTrading = errors.New("no prices on a Saturday or a Sunday")
 
 // Clean keeps the prices worth keeping: a code of three letters, a
 // positive price, a weekday; the last of two for the same day and code.

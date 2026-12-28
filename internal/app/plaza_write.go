@@ -397,6 +397,24 @@ func readPhotos(ctx context.Context, q Querier, customerID int64, in []PostPhoto
 	return out, tokens, nil
 }
 
+// readPhotosOr is readPhotos of what is changed: a picture it has already
+// (have) stays, whoever uploaded it.
+func readPhotosOr(ctx context.Context, q Querier, customerID int64, in []PostPhoto, have []PostMedia) ([]PostMedia, error) {
+	out := []PostMedia{}
+	for _, p := range in {
+		if i := slices.IndexFunc(have, func(m PostMedia) bool { return m.T == "image" && m.URL == p.URL }); i >= 0 {
+			out = append(out, have[i])
+			continue
+		}
+		m, _, err := readPhotos(ctx, q, customerID, []PostPhoto{p})
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, m...)
+	}
+	return out, nil
+}
+
 var errTagNotYours = Err(http.StatusUnprocessableEntity, "TAG_NOT_YOURS", "tag a store you had an order from in the last 90 days")
 
 // postTag reads the store and products a post is tagged with: an order of

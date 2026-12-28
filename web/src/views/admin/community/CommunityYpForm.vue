@@ -31,7 +31,7 @@ const f = reactive({
   messengers: { ...Object.fromEntries(YP_MESSENGERS.map(k => [k, ''])), ...(e?.messengers ?? {}) } as Record<string, string>,
   place_mode: (e?.place_mode ?? 'shop') as AdminYpEntryIn['place_mode'], address: e?.address ?? '',
   at: e ? `${e.lat.toFixed(6)}, ${e.lng.toFixed(6)}` : '', visit_km: e?.visit_km ?? 0,
-  hours: (e ? (e.hours.mode === 'week' ? { mode: 'week', days: e.hours.days ?? week() } : { mode: e.hours.mode, days: week() }) : { mode: 'week', days: week() }) as YpHours,
+  hours: (e ? (e.hours.mode === 'week' ? { mode: 'week', days: e.hours.days?.map(d => d.map(s => [s[0], s[1]] as [string, string])) ?? week() } : { mode: e.hours.mode, days: week() }) : { mode: 'week', days: week() }) as YpHours,
   langs: [...(e?.langs ?? ['zh', 'en'])], price_note: e?.price_note ?? '', note: '',
 })
 const busy = ref(false), error = ref(''), picking = ref(false)
@@ -113,7 +113,11 @@ async function save() {
         <template v-if="f.hours.mode === 'week' && f.hours.days">
           <div v-for="(d, i) in f.hours.days" :key="i" class="hrow">
             <label class="ck"><input type="checkbox" :checked="d.length > 0" @change="dayOpen(i, ($event.target as HTMLInputElement).checked)" />{{ t('yp.day.' + i) }}</label>
-            <template v-if="d.length"><input v-model="d[0][0]" type="time" /><span>–</span><input v-model="d[0][1]" type="time" /></template>
+            <div v-if="d.length" class="spans">
+              <div v-for="(s, j) in d" :key="j" class="span" data-testid="cyf-span"><input v-model="s[0]" type="time" /><span>–</span><input v-model="s[1]" type="time" />
+                <button v-if="d.length > 1" type="button" class="btn link small" :aria-label="t('yp.f.span_del')" @click="d.splice(j, 1)">×</button></div>
+              <button v-if="d.length < 3" type="button" class="btn link small" data-testid="cyf-span-add" @click="d.push(['18:00', '21:00'])">＋ {{ t('yp.f.span_add') }}</button>
+            </div>
           </div>
           <button type="button" class="btn small" @click="sameEvery">{{ t('ad.yp.pf.same_week') }}</button>
         </template></div>
@@ -148,7 +152,9 @@ async function save() {
 .seg3 button.on, .chips button.on { background: var(--brand); border-color: var(--brand); color: #fff; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .cyf-at { display: flex; gap: 6px; align-items: center; }
-.hrow { display: flex; align-items: center; gap: 6px; }
+.hrow { display: flex; align-items: flex-start; gap: 6px; }
+.spans { display: grid; gap: 4px; justify-items: start; }
+.span { display: flex; align-items: center; gap: 6px; }
 .hrow input[type=time] { width: auto; }
 .ck { display: inline-flex; align-items: center; gap: 4px; min-width: 64px; }
 .ck input { width: auto; }

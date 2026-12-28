@@ -65,7 +65,7 @@ export interface YpHotlineIn {
 // for an appeal, who keeps it now and how they came to
 export interface AdminYpClaim {
   id: number; kind: 'photos' | 'appeal'; role: 'owner' | 'manager'; phone?: string; note?: string; status: string; why?: string; created_at: string
-  entry: YpCard; phones: string[]; address?: string; who: AdminYpWho | null
+  entry: YpCard; state: string; phones: string[]; address?: string; who: AdminYpWho | null
   keeper?: AdminYpWho; kept_from?: string; kept_by?: { kind: string; role: string; phone?: string; at: string }
 }
 // 号码投诉 (HY34): one proved with our code that a number on an entry is theirs; verified: its keeper had checked it too

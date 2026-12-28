@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/brianabc121/waimai/internal/config"
+	"github.com/brianabc121/waimai/internal/fx"
 	"github.com/brianabc121/waimai/internal/media"
 )
 
@@ -985,6 +986,24 @@ func (a *App) TgTokenForTest(c TgCardForTest) string {
 
 // FxForgetForTest drops the rates page's cached answers and version.
 func FxForgetForTest() { fxForget() }
+
+// FxPublicForTest has a test's server answer for Open Exchange Rates
+// (/latest.json) and the public Frankfurter (/v2/…), until back is called.
+func FxPublicForTest(addr string) (back func()) {
+	fxClientsMu.Lock()
+	defer fxClientsMu.Unlock()
+	was, had := fxClients[""]
+	fxOXRBase, fxClients[""] = addr, fx.NewFrankfurter(addr+"/v2")
+	return func() {
+		fxClientsMu.Lock()
+		defer fxClientsMu.Unlock()
+		if fxOXRBase = ""; had {
+			fxClients[""] = was
+		} else {
+			delete(fxClients, "")
+		}
+	}
+}
 
 // CheckWalletSince is the hourly check: what was written after a journal
 // and a posting.

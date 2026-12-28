@@ -252,6 +252,17 @@ func (a *App) fxMallCountries(ctx context.Context) ([]string, error) {
 	return out, rows.Err()
 }
 
+// fxMoneysOf is the moneys of the countries, in their order.
+func fxMoneysOf(countries []string) []string {
+	var out []string
+	for _, c := range countries {
+		if m := CurrencyOf(c); m != "" {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
 // fxSeries reads the prices of the moneys from a day on: by money, sorted
 // by day. USD is never kept (it is 1).
 func (a *App) fxSeries(ctx context.Context, src string, codes []string, from time.Time) (map[string][]fx.Rate, error) {
@@ -472,11 +483,7 @@ func (a *App) fxBoard(ctx context.Context, country, from, list, lang string) (*F
 			if err != nil {
 				return nil, err
 			}
-			for _, c := range cs {
-				if m := CurrencyOf(c); m != "" {
-					mall = append(mall, m)
-				}
-			}
+			mall = fxMoneysOf(cs)
 		}
 		majors, near := fxDefaultList(country, local, mall)
 		for _, c := range majors {
@@ -495,6 +502,11 @@ func (a *App) fxBoard(ctx context.Context, country, from, list, lang string) (*F
 		return nil, err
 	}
 	b.Hero = fxRowOf(fxPoints(series, hero, local), hero, local, curs)
+	if b.Hero != nil && fxHidden(b.Hero.Day) {
+		// HL31 is the big card's too: no price for over 15 days is no price
+		// (review bea0966 F28-1)
+		b.Hero = nil
+	}
 	if b.Hero != nil {
 		b.Day = b.Hero.Day
 	}

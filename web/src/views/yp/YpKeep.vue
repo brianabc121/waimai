@@ -11,6 +11,7 @@ import { ApiError } from '../../api'
 import { prettyPhone } from '../../dial'
 import { t } from '../../i18n'
 import { confirmYp, deleteYp, hoursText, settleYpFlag, ypBarDays, ypDate, ypError, ypPhoneCheck, ypPhoneCode, type YpPage } from '../../yp'
+import { useCodeWait } from './codeWait'
 
 const props = defineProps<{ e: YpPage }>()
 const emit = defineEmits<{ changed: [note: string] }>()
@@ -24,7 +25,9 @@ const askOn = computed(() => !barOn.value && (!!flags.value?.ask || stale.value)
 // a person's, or one a number of which took our code, says it with a code again
 const needsCode = computed(() => props.e.kind === 'person' || props.e.marks.includes('phone'))
 const until = computed(() => flags.value?.bar_until ? ypDate(flags.value.bar_until) : '')
-const code = reactive({ open: false, phones: [] as string[], phone: '', sent: false, code: '', busy: false, error: '' })
+// ok: the number took our code; what is left is to say it is still open
+const code = reactive({ open: false, phones: [] as string[], phone: '', sent: false, ok: false, code: '', busy: false, error: '' })
+const wait = useCodeWait()
 
 async function still() {
   if (busy.value) return
@@ -33,7 +36,7 @@ async function still() {
     // its number takes our code first: pick one, then again
     if (err instanceof ApiError && err.code === 'YP_PHONE_UNCHECKED') {
       const ps = ((err.details as { phones?: string[] } | undefined)?.phones ?? [])
-      Object.assign(code, { open: true, phones: ps, phone: ps[0] ?? '', sent: false, code: '', error: '' })
+      Object.assign(code, { open: true, phones: ps, phone: ps[0] ?? '', sent: false, ok: false, code: '', error: '' })
     } else error.value = ypError(err)
   }
   busy.value = false
@@ -43,16 +46,18 @@ async function sendCode() {
   code.busy = true; code.error = ''
   try {
     const r = await ypPhoneCode(code.phone, props.e.country)
-    code.sent = true
-    if (r.dev_code) code.code = r.dev_code
+    code.sent = true; code.code = r.dev_code ?? ''
+    wait.sent(code.phone)
   } catch (err) { code.error = ypError(err) }
   code.busy = false
 }
+function otherPhone() { code.sent = false; code.code = ''; code.error = '' }
 async function checkCode() {
-  if (!code.code.trim() || code.busy) return
+  if ((!code.ok && !code.code.trim()) || code.busy) return
   code.busy = true; code.error = ''
   try {
-    await ypPhoneCheck(code.phone, props.e.country, code.code.trim())
+    // a code is taken once: tried again after that, only the rest is sent again
+    if (!code.ok) { await ypPhoneCheck(code.phone, props.e.country, code.code.trim()); code.ok = true }
     await confirmYp(props.e.code)
     code.open = false
     emit('changed', t('yp.still_done'))
@@ -103,11 +108,17 @@ async function settle(id: number, adopt: boolean) {
         <div class="sheet-body yk-code">
           <p class="muted small">{{ t('yp.claim_pick') }}</p>
           <label v-for="p in code.phones" :key="p" class="yk-pick"><input v-model="code.phone" type="radio" :value="p" :disabled="code.sent" /> {{ prettyPhone(p) }}</label>
-          <input v-if="code.sent" v-model="code.code" inputmode="numeric" maxlength="8" :placeholder="t('yp.code_ph')" data-testid="yp-code-input" />
+          <p v-if="code.ok" class="yk-fix" data-testid="yp-code-ok">✓ {{ t('yp.f.verified') }}</p>
+          <template v-else-if="code.sent">
+            <input v-model="code.code" inputmode="numeric" maxlength="8" :placeholder="t('yp.code_ph')" data-testid="yp-code-input" />
+            <p class="yk-again small">
+              <button type="button" class="lnk" :disabled="code.busy || wait.left(code.phone) > 0" data-testid="yp-code-again" @click="sendCode">{{ wait.left(code.phone) ? t('yp.code_again_in', { n: wait.left(code.phone) }) : t('yp.code_again') }}</button>
+              <button v-if="code.phones.length > 1" type="button" class="lnk" data-testid="yp-code-other" @click="otherPhone">{{ t('yp.code_other') }}</button></p>
+          </template>
           <p v-if="code.error" class="bad small">{{ code.error }}</p>
         </div>
-        <div class="sheet-foot"><button class="btn primary block" :disabled="code.busy || !code.phone || (code.sent && !code.code.trim())" data-testid="yp-code-go">
-          {{ code.sent ? t('yp.code_go') : t('yp.send_code') }}</button></div>
+        <div class="sheet-foot"><button class="btn primary block" :disabled="code.busy || !code.phone || (code.ok ? false : code.sent ? !code.code.trim() : wait.left(code.phone) > 0)" data-testid="yp-code-go">
+          {{ code.ok ? t('yp.still') : code.sent ? t('yp.code_go') : wait.left(code.phone) ? t('yp.code_again_in', { n: wait.left(code.phone) }) : t('yp.send_code') }}</button></div>
       </form>
     </div>
   </div>
@@ -132,6 +143,9 @@ async function settle(id: number, adopt: boolean) {
 .ysheet { z-index: 90; }
 .yk-code { display: grid; gap: 8px; }
 .yk-code p { margin: 0; }
+.yk-again { display: flex; gap: 14px; }
+.lnk { border: 0; background: none; padding: 0; color: var(--red); font: inherit; cursor: pointer; min-height: 0; text-decoration: underline; }
+.lnk:disabled { color: var(--muted); cursor: default; text-decoration: none; }
 .yk-pick { display: flex; gap: 8px; align-items: center; font-size: 15px; }
 .yk-code input[inputmode] { font: inherit; font-size: 18px; letter-spacing: .2em; border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; }
 </style>

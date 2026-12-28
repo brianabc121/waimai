@@ -4,16 +4,25 @@
 // home and on top of the news on a phone; card: the news' right column on a
 // computer, 人民币, 美元 and 港币 with "更多汇率". Nothing where the platform
 // turned the country's entry off (HL47); the page itself still opens.
-import { computed, onMounted, ref, watch } from 'vue'
-import { locale, t } from '../../i18n'
-import { mallCountry } from '../../mall'
-import { ccyName, changeClass, changeText, loadBoard, pairPath, sig, unitText, type RateBoard, type RateRow } from '../../rates'
+import { computed, onActivated, ref, watch } from 'vue'
+import { t } from '../../i18n'
+import { boardQuery, ccyName, changeClass, changeText, loadBoard, pairPath, sig, unitText, type RateBoard, type RateRow } from '../../rates'
 
 const props = defineProps<{ card?: boolean }>()
 const board = ref<RateBoard | null>(null)
-async function load() { try { board.value = await loadBoard() } catch { board.value = null } }
-onMounted(load)
-watch([locale, mallCountry], load)
+let asked = 0
+async function load() {
+  const n = ++asked
+  let b: RateBoard | null = null
+  try { b = await loadBoard() } catch { /* no line */ }
+  if (n === asked) board.value = b
+}
+// all that the board goes by: the language, the place, the country picked on
+// the rates page, the plaza city; and again when the page kept alive (the
+// news) is come back to
+watch(boardQuery.bind(null, undefined), load, { immediate: true })
+let first = true
+onActivated(() => { if (!first) void load(); first = false })
 const on = computed(() => !!board.value?.entry_on && !!board.value.hero)
 const rows = computed<RateRow[]>(() => {
   const b = board.value

@@ -350,6 +350,24 @@ func (a *App) readPostMedia(ctx context.Context, q Querier, branchID int64, in [
 	return out, nil
 }
 
+// readPostMediaOr is readPostMedia of pictures being changed: one it has
+// already (have) stays, whoever uploaded it.
+func (a *App) readPostMediaOr(ctx context.Context, q Querier, branchID int64, in, have []PostMedia) ([]PostMedia, error) {
+	out := []PostMedia{}
+	for _, p := range in {
+		if i := slices.IndexFunc(have, func(m PostMedia) bool { return m.T == "image" && m.URL == p.URL }); i >= 0 {
+			out = append(out, have[i])
+			continue
+		}
+		m, err := a.readPostMedia(ctx, q, branchID, []PostMedia{p})
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, m...)
+	}
+	return out, nil
+}
+
 // readPostVideo checks a long video of a post is the store's own, on its way
 // or made, and its cover, when it is a picture the store chose, too.
 func (a *App) readPostVideo(ctx context.Context, q Querier, branchID int64, m PostMedia) (*PostMedia, error) {

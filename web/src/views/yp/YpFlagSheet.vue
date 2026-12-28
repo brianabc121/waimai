@@ -12,6 +12,8 @@ const emit = defineEmits<{ close: []; done: [note: string] }>()
 const f = reactive({ reason: '' as YpFlagReason | '', note: '', address: '', days: [true, true, true, true, true, true, true], from: '', to: '', busy: false, error: '' })
 const reasons = computed(() => YP_FLAG_REASONS.filter(r => r !== 'wrong_address' || props.e.place_mode === 'shop'))
 const ok = computed(() => !!f.reason && (f.reason !== 'other' || !!f.note.trim()))
+// days taken off, or one time only: without both times none of it could be sent, and nobody would be told
+const halfHours = computed(() => f.reason === 'wrong_hours' && (!f.from || !f.to) && (!!f.from || !!f.to || f.days.includes(false)))
 
 // the right hours, the days it opens and from when to when, all the same
 function hours(): YpHours | undefined {
@@ -20,6 +22,7 @@ function hours(): YpHours | undefined {
 }
 async function send() {
   if (!ok.value || f.busy || !f.reason) return
+  if (halfHours.value) { f.error = t('yp.flag_hours_need'); return }
   f.busy = true; f.error = ''
   try {
     await flagYp(props.e.code, { reason: f.reason, note: f.note.trim(), address: f.reason === 'wrong_address' ? f.address.trim() : undefined, hours: hours() })
