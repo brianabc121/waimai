@@ -1005,6 +1005,11 @@ type GroupRunOrder struct {
 	Due   int64     `json:"due"`
 	Paid  bool      `json:"paid"`
 	Claim *PayClaim `json:"claim,omitempty"`
+	// OwedBack: of an order that is off, what was paid for it and is still to
+	// go back to the customer (P6). The list went by the transfer alone, and
+	// asked for all of it again once it had gone back (review bea0966
+	// F18+F19-2).
+	OwedBack int64 `json:"owed_back,omitempty"`
 	// Goods: what it holds now, for the list and the kitchen's sum
 	Goods []RunGood `json:"goods"`
 }
@@ -1028,7 +1033,8 @@ func (a *App) GroupRunOrders(ctx context.Context, branchID, id int64, u *User) (
 	// where to find each one: what they wrote for the place (SJ19), or their own address's unit and note
 	rows, err := a.DB.Query(ctx, `SELECT o.id, o.public_no, o.order_no, o.run_no, o.customer_name, o.acceptance_status, o.total,
 			CASE WHEN r.mode = 'drop' THEN o.address_note ELSE concat_ws(' · ', NULLIF(o.address_unit, ''), NULLIF(o.address_note, '')) END,
-			`+runDueSQL+`, `+runPaidSQL+`, r.pay = 'first'
+			`+runDueSQL+`, `+runPaidSQL+`, r.pay = 'first',
+			CASE WHEN o.acceptance_status IN ('cancelled', 'rejected') THEN GREATEST(0, `+overpaidSQL+` - `+overpaidBackSQL+`) ELSE 0 END
 		FROM orders o JOIN group_runs r ON r.id = o.group_run_id WHERE o.group_run_id=$1 AND r.branch_id=$2 ORDER BY o.run_no`, id, branchID)
 	if err != nil {
 		return nil, err
@@ -1036,7 +1042,7 @@ func (a *App) GroupRunOrders(ctx context.Context, branchID, id int64, u *User) (
 	first := false
 	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (GroupRunOrder, error) {
 		var x GroupRunOrder
-		err := row.Scan(&x.OrderID, &x.PublicNo, &x.OrderNo, &x.RunNo, &x.Name, &x.Status, &x.Total, &x.Unit, &x.Due, &x.Paid, &first)
+		err := row.Scan(&x.OrderID, &x.PublicNo, &x.OrderNo, &x.RunNo, &x.Name, &x.Status, &x.Total, &x.Unit, &x.Due, &x.Paid, &first, &x.OwedBack)
 		return x, err
 	})
 	if err != nil {

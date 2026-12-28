@@ -211,6 +211,9 @@ const reads = latest()
 const adding = ref(false), reading = ref(false)
 // how often the lists were read: the months under the book are read again with them
 const read = ref(0)
+// what the lines shown were asked by: when others could not be read, "more"
+// put them under these (review bea0966 F18+F19-5)
+let linesOf = ''
 // The lines and the book are of one merchant and arrive together. The book
 // of the one looked at before goes first: it stayed when the new number was
 // nobody's, with its buttons still working (review d70f746 F18-4).
@@ -218,11 +221,18 @@ async function loadLines() {
   const mine = reads.next(), m = Number(asked.merchant) > 0 ? Number(asked.merchant) : 0
   if (book.value && book.value.merchant_id !== m) { book.value = null; lines.value = []; more.value = false; months.value = '' }
   reading.value = true
+  const by = lineQuery()
   let l: FeeLineList, b: FeeSummary | null
   try {
-    [l, b] = await Promise.all([get<FeeLineList>(lineQuery()), m ? get<FeeSummary>(`/admin/fees/merchants/${m}`) : null])
-  } catch (e) { if (!mine()) return; reading.value = false; throw e }
+    [l, b] = await Promise.all([get<FeeLineList>(by), m ? get<FeeSummary>(`/admin/fees/merchants/${m}`) : null])
+  } catch (e) {
+    if (!mine()) return
+    reading.value = false
+    if (linesOf !== by) { lines.value = []; more.value = false }
+    throw e
+  }
   if (!mine()) return
+  linesOf = by
   reading.value = false
   lines.value = l.lines; more.value = l.more; book.value = b; read.value++
   // the months open were of a currency this merchant has no book in: they read

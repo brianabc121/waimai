@@ -36,6 +36,8 @@ export interface RunGood { name: string; opts?: string; qty: number; note?: stri
 export interface RunOrder {
   order_id: number; public_no: string; order_no: string; run_no: number; name: string; status: string; total: number; unit: string
   due: number; paid: boolean; claim?: PayClaim; goods: RunGood[]
+  // of an order that is off: what is still to go back to the customer
+  owed_back?: number
 }
 export interface PayCode { channel_id: number; name: string; names?: Record<string, string>; icon_url?: string; file_id: number; holder: string; account: string; updated_at?: string }
 
@@ -165,7 +167,7 @@ extend({
   'gr.p.balance': ['余额已付', 'Paid by balance'], 'gr.p.cash': ['到了付 {s}', 'Pays {s} on arrival'], 'gr.p.paid': ['已付清', 'Paid'],
   'gr.p.due': ['要转 {s}', '{s} to transfer'], 'gr.p.waiting': ['有截图，等你看', 'Screenshot to check'], 'gr.p.refused': ['没收到（可重传）', 'Not received (may resend)'],
   'gr.p.look': ['看截图', 'Check'],
-  'gr.p.back': ['收到了 {s}，要退给顾客', '{s} came: give it back'],
+  'gr.p.back': ['要退给顾客 {s}', '{s} to give back'],
   'gr.o.cancelled': ['已取消', 'Cancelled'], 'gr.o.rejected': ['已拒单', 'Rejected'],
   'gr.list_none': ['还没有人下单。把链接和海报发出去吧。', 'No orders yet. Share the link and the poster.'],
   'gr.list_foot': ['取消了的号不补、不重排', 'Numbers of cancelled orders are not reused'],

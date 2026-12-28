@@ -105,6 +105,46 @@ func activeCourier(ctx context.Context, q Querier, orderID int64) (*CourierJob, 
 	return j, err
 }
 
+// errCourierEnded: the courier the tap was about does not have the order any
+// more. Another desk said what came of it, and may have booked the next one.
+func errCourierEnded(j *CourierJob) error {
+	return ErrD(http.StatusConflict, "COURIER_ENDED", "that courier does not have the order any more",
+		map[string]any{"service": j.Service, "status": j.Status})
+}
+
+// courierSaid is the courier a tap is about: the one with the order now
+// (nil: none), which must be the one the page showed when the tap says which
+// (said, 0: it does not). A sheet left open while another desk wrote the
+// first courier down as failed and booked a second one ended the second
+// one's delivery, still on the road, and gave its money back out of the
+// drawer (review bea0966 F14-5). again: the courier said ended that very way
+// (as) already and no other has the order.
+func courierSaid(ctx context.Context, tx pgx.Tx, orderID, said int64, as string) (j *CourierJob, again bool, err error) {
+	j, err = activeCourier(ctx, tx, orderID)
+	if err != nil || said == 0 || (j != nil && j.ID == said) {
+		return j, false, err
+	}
+	was, err := scanCourier(tx.QueryRow(ctx, `SELECT `+courierCols+` FROM courier_jobs WHERE order_id=$1 AND id=$2`, orderID, said))
+	if isNoRows(err) {
+		return nil, false, ErrValidation("job_id is not a courier of this order")
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	if j != nil || was.Status != as {
+		return nil, false, errCourierEnded(was)
+	}
+	return was, true, nil
+}
+
+// saidJob is the courier's job a command was given: at most one.
+func saidJob(job []int64) int64 {
+	if len(job) == 0 {
+		return 0
+	}
+	return job[0]
+}
+
 // HandToCourier sends a packed order with an outside courier (PS5): any
 // packed delivery of the store's own with none of its riders on it, whether
 // or not there is money to collect at the door (brian 2026-12-21: the
@@ -270,14 +310,15 @@ func (a *App) offFailedRider(ctx context.Context, tx pgx.Tx, o *lockedOrder) (in
 // CourierDone records the order delivered by its courier (PS6): what a
 // rider's delivery does (deliverTx), with no drop-off spot. The courier
 // handed the store the money when it left with it: nothing is taken now.
-func (a *App) CourierDone(ctx context.Context, orderID int64, actor Actor) (*Order, error) {
+// job is the courier the page showed (courierSaid).
+func (a *App) CourierDone(ctx context.Context, orderID int64, actor Actor, job ...int64) (*Order, error) {
 	return a.command(ctx, orderID, func(tx pgx.Tx, o *lockedOrder) error {
 		if o.Acceptance != "accepted" {
 			// a closed order is no courier's to deliver (review 4985cb9 C-5)
 			return ErrInvalidState("the order is closed")
 		}
-		j, err := activeCourier(ctx, tx, o.ID)
-		if err != nil {
+		j, again, err := courierSaid(ctx, tx, o.ID, saidJob(job), "done")
+		if err != nil || again {
 			return err
 		}
 		if j == nil {
@@ -313,8 +354,9 @@ func (a *App) CourierDone(ctx context.Context, orderID int64, actor Actor) (*Ord
 // (0 when they charge nothing), or stays as it was. What the courier handed
 // over as it left goes back to it: the order is unpaid again. The customer,
 // told it was on the way, is told another is found
-// (docs/DELIVERY_FAIL_DESIGN.md §4.5).
-func (a *App) CourierCancel(ctx context.Context, orderID int64, fee *int64, note string, actor Actor) (*Order, error) {
+// (docs/DELIVERY_FAIL_DESIGN.md §4.5). job is the courier the page showed
+// (courierSaid).
+func (a *App) CourierCancel(ctx context.Context, orderID int64, fee *int64, note string, actor Actor, job ...int64) (*Order, error) {
 	note = strings.TrimSpace(note)
 	if utf8.RuneCountInString(note) > 200 {
 		return nil, ErrValidation("the note is at most 200 characters")
@@ -327,9 +369,16 @@ func (a *App) CourierCancel(ctx context.Context, orderID int64, fee *int64, note
 			// a closed order never waits at the counter again (C-5)
 			return ErrInvalidState("the order is closed")
 		}
-		j, err := activeCourier(ctx, tx, o.ID)
+		j, again, err := courierSaid(ctx, tx, o.ID, saidJob(job), "cancelled")
 		if err != nil {
 			return err
+		}
+		if again {
+			// the same tap again; another fee would be lost
+			if j.Note == note && (fee == nil || *fee == j.Fee) {
+				return nil
+			}
+			return errCourierEnded(j)
 		}
 		if j == nil {
 			if o.Fulfillment == "awaiting_handoff" {
@@ -379,8 +428,10 @@ var CourierFailCodes = []string{"unreachable", "refused", "address", "other"}
 
 // CourierFailInput is what the staff say of a courier that came back with
 // the order: why, in words besides (needed for "other"), and what the
-// courier charged (nil: as typed when it left).
+// courier charged (nil: as typed when it left). JobID is the courier the
+// sheet was opened for (courierSaid; 0: whoever has the order).
 type CourierFailInput struct {
+	JobID  int64  `json:"job_id"`
 	Code   string `json:"code"`
 	Reason string `json:"reason"`
 	Fee    *int64 `json:"fee"`
@@ -416,9 +467,16 @@ func (a *App) CourierFail(ctx context.Context, orderID int64, in CourierFailInpu
 		if o.Acceptance != "accepted" {
 			return ErrInvalidState("the order is closed")
 		}
-		j, err := activeCourier(ctx, tx, o.ID)
+		j, again, err := courierSaid(ctx, tx, o.ID, in.JobID, "failed")
 		if err != nil {
 			return err
+		}
+		if again {
+			// the same tap again; anything else said of it would be lost
+			if j.FailCode == in.Code && j.Note == in.Reason && (in.Fee == nil || *in.Fee == j.Fee) {
+				return nil
+			}
+			return errCourierEnded(j)
 		}
 		if j == nil {
 			// the same tap again: it is back already

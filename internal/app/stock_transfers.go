@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"slices"
@@ -290,7 +291,10 @@ func stockKey(branchID int64, kind, idemKey string) *string {
 // The error says whether the goods are the same (same_goods): a form opened
 // again from its draft has no photos, no payment and no template, and was
 // told that "what is on the page is not what was sent" of the same lines
-// (review d70f746 F05a+F05b-11).
+// (review d70f746 F05a+F05b-11). And whether all the books go by is
+// (same_books, sentGoods.books): the same goods at another price, given
+// for nothing or refused at the door are in at what was sent then, and
+// "nothing more to send" lost the change (review bea0966 B01…B08-1).
 func stockDocSent(ctx context.Context, tx pgx.Tx, key *string, hash []byte, now sentGoods) (int64, error) {
 	if key == nil {
 		return 0, nil
@@ -298,21 +302,26 @@ func stockDocSent(ctx context.Context, tx pgx.Tx, key *string, hash []byte, now 
 	var id int64
 	var kind string
 	var seq int
-	var was []byte
+	var was, books []byte
 	var at time.Time
-	err := tx.QueryRow(ctx, `SELECT id, kind, seq, idem_hash, created_at FROM stock_docs WHERE idem=$1`, *key).Scan(&id, &kind, &seq, &was, &at)
+	err := tx.QueryRow(ctx, `SELECT id, kind, seq, idem_hash, idem_books, created_at FROM stock_docs WHERE idem=$1`, *key).
+		Scan(&id, &kind, &seq, &was, &books, &at)
 	if isNoRows(err) {
 		return 0, nil
 	} else if err != nil {
 		return 0, err
 	}
 	if was != nil && !bytes.Equal(was, hash) {
-		same, err := now.of(ctx, tx, id)
-		if err != nil {
-			return 0, err
+		// (a document of before idem_books was kept: not known, and not said)
+		sameBooks := books == nil || bytes.Equal(books, now.books)
+		same := books != nil && sameBooks // (a product wasted has no lines to compare)
+		if !same {
+			if same, err = now.of(ctx, tx, id); err != nil {
+				return 0, err
+			}
 		}
 		return 0, ErrD(http.StatusConflict, "STOCK_DOC_SENT", "this was sent before, with other lines: it is in the books as it was sent then",
-			map[string]any{"doc_id": id, "no": docNo(kind, seq), "at": at, "same_goods": same})
+			map[string]any{"doc_id": id, "no": docNo(kind, seq), "at": at, "same_goods": same, "same_books": sameBooks})
 	}
 	return id, nil
 }
@@ -324,6 +333,21 @@ type sentGoods struct {
 	supplier, to int64
 	supplierName string
 	lines        [][3]int64
+	// books is the hash of all the books go by (sentBooks)
+	books []byte
+}
+
+// sentBooks hashes what a stock document sent does to the books: head,
+// without its photos, note, payment and template, and its lines in any
+// order, without theirs.
+func sentBooks[L any](head any, lines []L) []byte {
+	ls := make([]string, len(lines))
+	for i, l := range lines {
+		b, _ := json.Marshal(l) //nolint:errchkjson // plain numbers and words
+		ls[i] = string(b)
+	}
+	slices.Sort(ls)
+	return hashJSON([]any{head, ls})
 }
 
 func (g *sentGoods) add(item int64, unit *int64, qty int64) {
@@ -364,7 +388,7 @@ func (g *sentGoods) of(ctx context.Context, q Querier, docID int64) (bool, error
 // held at this store (待扣减), its book as it was, on the way until taken
 // in. The same idempotency key gives back the same transfer.
 func (a *App) SendTransfer(ctx context.Context, u *User, branchID int64, in TransferInput, idemKey string, actor Actor) (*TransferDoc, error) {
-	sent, goods := hashJSON(in), sentGoods{to: in.ToBranch}
+	sent, goods := hashJSON(in), sentGoods{to: in.ToBranch, books: sentBooks(in.ToBranch, in.Lines)}
 	for _, l := range in.Lines {
 		goods.add(l.StockItemID, l.UnitID, l.UnitQty)
 	}
@@ -434,8 +458,8 @@ func (a *App) SendTransfer(ctx context.Context, u *User, branchID int64, in Tran
 		no := docNo("transfer", seq)
 		user := moveUser(actor)
 		if err := tx.QueryRow(ctx, `INSERT INTO stock_docs (branch_id, kind, seq, status, note, total, idem, created_by, posted_at,
-			posted_by, other_branch, idem_hash) VALUES ($1, 'transfer', $2, 'sent', $3, 0, $4, $5, now(), $6, $7, $8) RETURNING id`,
-			branchID, seq, note, key, nullID(actor.ID), user, in.ToBranch, sent).Scan(&docID); err != nil {
+			posted_by, other_branch, idem_hash, idem_books) VALUES ($1, 'transfer', $2, 'sent', $3, 0, $4, $5, now(), $6, $7, $8, $9) RETURNING id`,
+			branchID, seq, note, key, nullID(actor.ID), user, in.ToBranch, sent, goods.books).Scan(&docID); err != nil {
 			return err
 		}
 		if err := useTemplate(ctx, tx, branchID, docID, "transfer", in.TemplateID, actor); err != nil {

@@ -131,7 +131,11 @@ func (a *App) ordersToCheck(ctx context.Context, since time.Time, part int) ([]i
 // wrong and is right now is closed. It changes nothing of any order.
 func (a *App) RecheckOrders(ctx context.Context, ids []int64) (int, error) {
 	bad := map[int64]string{}
-	look := func(ids []int64) error {
+	// Only the first look stops at so many in a row: the ones that could not
+	// be read are looked at again side by side, and twenty that had been
+	// among thousands stopped the whole run then, every night (review
+	// bea0966 B58-1). They are written down as they are.
+	look := func(ids []int64, giveUp bool) error {
 		failed := 0
 		for _, id := range ids {
 			lines, err := a.CheckOrderMoney(ctx, id)
@@ -147,7 +151,7 @@ func (a *App) RecheckOrders(ctx context.Context, ids []int64) (int, error) {
 					delete(bad, id)
 					continue
 				}
-				if failed++; failed >= orderCheckGiveUp {
+				if failed++; giveUp && failed >= orderCheckGiveUp {
 					return fmt.Errorf("order %d: %w", id, err)
 				}
 				// one order that cannot be read is something to look at, and
@@ -164,7 +168,7 @@ func (a *App) RecheckOrders(ctx context.Context, ids []int64) (int, error) {
 		}
 		return nil
 	}
-	if err := look(ids); err != nil {
+	if err := look(ids, true); err != nil {
 		return 0, wrap("check orders", err)
 	}
 	for i := 0; i < orderCheckPauses && len(bad) > 0; i++ {
@@ -178,7 +182,7 @@ func (a *App) RecheckOrders(ctx context.Context, ids []int64) (int, error) {
 			again = append(again, id)
 		}
 		slices.Sort(again)
-		if err := look(again); err != nil {
+		if err := look(again, false); err != nil {
 			return 0, wrap("check orders again", err)
 		}
 	}

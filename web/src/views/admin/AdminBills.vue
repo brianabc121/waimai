@@ -98,9 +98,13 @@ const orders = ref<Record<number, BillOrder[]>>({})
 // the days or the tab chosen last win: last month's answer, late, stood
 // under "today" (review d70f746 F06…F09b-7)
 const reads = latest()
+// while the list is read again there is nothing to go on from: "earlier"
+// pressed then took the search's turn, its answer was thrown away and older
+// rows of the last name came under them (review bea0966 F06…F11a-6)
+const reading = ref(false)
 async function load() {
   const mine = reads.next()
-  error.value = ''
+  error.value = ''; reading.value = true
   try {
     if (tab.value === 'stores') {
       const r = await get<{ stores: StoreBill[] }>(`/admin/bills?from=${from.value}&to=${to.value}`)
@@ -117,7 +121,7 @@ async function load() {
     balances.value = board.balances; moreBalances.value = board.balances_more
     withdrawals.value = board.withdrawals; more.value = board.more; found.value = name
     settlements.value = list.settlements; moreStatements.value = list.more
-  } catch (e) { if (mine()) error.value = (e as Error).message }
+  } catch (e) { if (mine()) error.value = (e as Error).message } finally { if (mine()) reading.value = false }
 }
 onMounted(load)
 watch([from, to, tab], load)
@@ -127,7 +131,7 @@ interface Board { balances: MerchantBalance[]; balances_more: boolean; withdrawa
 const adding = ref(false), found = ref('')
 async function earlier() {
   const last = withdrawals.value[withdrawals.value.length - 1]
-  if (!last || adding.value) return
+  if (!last || adding.value || reading.value) return
   const mine = reads.next()
   adding.value = true; error.value = ''
   try {
@@ -334,7 +338,7 @@ async function showOrders(s: Settlement) {
           </tbody>
         </table>
       </div>
-      <div v-if="more" class="row" style="justify-content:center;margin-top:8px"><button type="button" class="btn small" :disabled="adding" data-testid="amb-earlier" @click="earlier">{{ t('ad.mb.log_more') }}</button></div>
+      <div v-if="more" class="row" style="justify-content:center;margin-top:8px"><button type="button" class="btn small" :disabled="adding || reading" data-testid="amb-earlier" @click="earlier">{{ t('ad.mb.log_more') }}</button></div>
 
       <h3 style="margin:18px 0 8px">{{ t('ad.mb.statements') }}</h3>
       <p class="muted small">{{ t('ad.mb.statements_hint') }}</p>

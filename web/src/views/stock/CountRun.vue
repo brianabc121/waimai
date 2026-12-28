@@ -81,6 +81,8 @@ onMounted(() => { void load(); window.addEventListener('online', flush) })
 onBeforeUnmount(() => {
   window.removeEventListener('online', flush); clearTimeout(again)
   for (const k of waiting.keys()) keepOnPhone(k)
+  // the box in hand is sent when it is left (send), and this leaves it
+  if (act.value) keepOnPhone(act.value.key)
   closed = true
 })
 
@@ -242,12 +244,17 @@ async function goOn(): Promise<boolean> {
 // not into the one being sent (2026-12-24)
 type Press = PadKey | 'next'
 const moves = (k: Press) => k === 'next' || k === 'none'
-const moving = ref(false)
-const tap = inOrder<Press>(k => k === 'next' ? goOn() : key(k), moves, on => { moving.value = on })
+const moving = ref<Press | null>(null)
+const tap = inOrder<Press>(k => k === 'next' ? goOn() : key(k), moves, (on, k) => { moving.value = on ? k : null },
+  (last, k) => last === 'next' && k === 'none')
 // presses that waited for a move the person did not wait for: into the row
-// it leads to, and on from there, as they would have gone
+// it leads to, and on from there, as they would have gone. Never into the
+// rows left on the way: until their answers are here they still count as not
+// written, and with no other row to go to 12, 下一个 and 5 made 125 of the
+// row being left (review bea0966 F05a+F05b-1); then the presses go nowhere.
 function land(held: Press[], from: string) {
-  let l = nextOf(from), typed = false
+  const left = new Set([from])
+  let l = nextOf(from, left), typed = false
   for (const k of held) {
     if (!l) return
     if (k === 'none') none(l)
@@ -258,9 +265,12 @@ function land(held: Press[], from: string) {
       continue
     }
     void save(l)
-    l = nextOf(l.key); typed = false
+    left.add(l.key)
+    l = nextOf(l.key, left); typed = false
   }
-  if (l && typed) void save(l)
+  // the box tapped is being written in: it goes when it is left, not half a
+  // sum of it (F05a+F05b-2 there: 5, and then + 3 0, was 80 and not 35)
+  if (l && typed && l.key !== act.value?.key) void save(l)
 }
 const keyText = (k: PadKey) => k === 'none' ? t('kc.cr.none') : k === 'back' ? '⌫' : k
 
@@ -269,15 +279,23 @@ const offline = lostNet
 // was written (with no network, its book is of then)
 async function send(key: string, w: Kept) {
   const { item, part } = parseKey(key)
-  const v = await put<StockCount>(`${url.value}/lines/${item}`, { qty: w.qty, typed: w.typed, place_id: part, ago: agoOf(w.at, Date.now()) })
+  onWay.set(key, w)
+  let v: StockCount
+  try {
+    v = await put<StockCount>(`${url.value}/lines/${item}`, { qty: w.qty, typed: w.typed, place_id: part, ago: agoOf(w.at, Date.now()) })
+  } finally { onWay.delete(key) }
   unkeep(key, w)
   // what was typed into the row while this was on its way (the rest in ml
-  // after the boxes) stays in the boxes, and goes next
+  // after the boxes) stays in the boxes, and goes next: at once, or when the
+  // box is left while it is the one in hand (a sum half typed in it was
+  // worked out under the finger, review bea0966 F05a+F05b-2)
   const l = countRows(v.lines).find(x => x.key === key)
   const now = l && boxes[key] ? joinCount(l, boxes[key]) : null
-  if (l && now && (now.qty !== w.qty || now.typed !== w.typed)) {
+  // a sum not worked out yet ("50+") is left out by joinCount
+  const sum = act.value?.key === key && Object.values(boxes[key] ?? {}).some(x => x && !(Number(x) >= 0))
+  if (l && now && (sum || now.qty !== w.qty || now.typed !== w.typed)) {
     c.value = v
-    void save(l)
+    if (act.value?.key !== key) void save(l)
     return v
   }
   take(v, key)
@@ -285,6 +303,8 @@ async function send(key: string, w: Kept) {
 }
 // the lines on their way: handing in waits for them
 const sending = new Set<Promise<unknown>>()
+// what each row's write on its way says
+const onWay = new Map<string, Kept>()
 function track<T>(p: Promise<T>): Promise<T> {
   sending.add(p)
   p.then(() => sending.delete(p), () => sending.delete(p))
@@ -363,14 +383,19 @@ async function inHand(): Promise<boolean> {
   return keepOnPhone(key)
 }
 // a row whose write is still on its way after HAND_WAIT: what is in its boxes
-// kept on the phone (the write on its way takes it off when it gets there)
+// kept on the phone (the write on its way takes it off when it gets there).
+// It is also kept when it is what the server had before that write: put back
+// to 10 while a 12 was on its way, nothing was kept and the 12 stayed
+// (review bea0966 F05a+F05b-3).
 function keepOnPhone(key: string): boolean {
   const l = lineOf(key)
   if (l && editable(l)) {
     if (!workOut(l)) return false
     const w: Kept = { ...joinCount(l, boxes[key] ?? {}), at: Date.now() }
     const was = queue.value[key] ?? { qty: l.qty, typed: l.typed }
-    if (w.qty !== was.qty || w.typed !== was.typed) keep(key, w)
+    const other = (x: Pick<Kept, 'qty' | 'typed'>) => w.qty !== x.qty || w.typed !== x.typed
+    const way = onWay.get(key)
+    if (other(was) || way && other(way)) keep(key, w)
   }
   note.value = t('kc.ct.r.offline')
   return true
@@ -412,10 +437,11 @@ async function sendKept() {
 // 下一个: the next line not written yet, after the one in hand (in the place
 // open, when the places are given to people: done there, back to them)
 const inPlace = (id: number | null | undefined) => split.value ? mine.value.filter(l => l.place_id === id) : mine.value
-function nextOf(at: string | null): Row | undefined {
+// left: rows written just now whose answers are not here yet
+function nextOf(at: string | null, left?: Set<string>): Row | undefined {
   const lines = inPlace(at != null ? lineOf(at)?.place_id : view.value)
   const from = lines.findIndex(l => l.key === at)
-  return [...lines.slice(from + 1), ...lines.slice(0, from + 1)].find(x => !written(x))
+  return [...lines.slice(from + 1), ...lines.slice(0, from + 1)].find(x => !written(x) && !left?.has(x.key))
 }
 // whether there was one, and it is in hand
 async function next(at?: string): Promise<boolean> {
@@ -689,14 +715,14 @@ const alsoText = (l: Row) => t('kc.lv.also', { list: otherPlaces(l).map(p => p.q
       </div>
       <!-- the keypad (Q9): a key keeps the box in hand -->
       <div v-if="pad && !(split && view === null)" class="pad" data-testid="count-pad">
-        <button v-for="k in PAD" :key="k" type="button" class="pk" :class="{ op: '+×−'.includes(k) && k.length === 1, none: k === 'none', wait: moving && k === 'none' }" :data-key="k"
-          :aria-busy="moving && k === 'none' || undefined"
+        <button v-for="k in PAD" :key="k" type="button" class="pk" :class="{ op: '+×−'.includes(k) && k.length === 1, none: k === 'none', wait: moving === 'none' && k === 'none' }" :data-key="k"
+          :aria-busy="moving === 'none' && k === 'none' || undefined"
           :aria-label="k === 'back' ? t('kc.cr.back') : undefined" @mousedown.prevent @click="tap(k)">{{ keyText(k) }}</button>
       </div>
       <div v-if="counting" class="sheet-foot row foot">
         <input v-model="code" class="scan" :placeholder="'⌗ ' + t('kc.rc.scan')" :aria-label="t('kc.rc.scan')" data-testid="count-scan"
           @keydown.enter.prevent="scan" />
-        <button v-if="done < mine.length && !(split && view === null)" class="btn" :class="{ primary: pad, grow: pad, wait: moving }" :aria-busy="moving || undefined" data-testid="count-next"
+        <button v-if="done < mine.length && !(split && view === null)" class="btn" :class="{ primary: pad, grow: pad, wait: !!moving }" :aria-busy="!!moving || undefined" data-testid="count-next"
           @mousedown.prevent @click="pad ? tap('next') : next()">{{ t('kc.ct.r.next') }}</button>
         <button class="btn" :class="{ primary: !pad }" :disabled="busy || !done" data-testid="count-submit" @click="submit">
           {{ split && placesLeft ? t('kc.cr.submit_left', { n: placesLeft }) : t('kc.ct.r.submit') }}</button>

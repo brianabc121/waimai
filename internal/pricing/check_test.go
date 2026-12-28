@@ -2142,6 +2142,12 @@ func TestPricingCheckChange(t *testing.T) {
 		{50_000_005, []int64{7, 50_000_000}, 50_000_000},
 		// every note past what is tried one by one: the biggest that fit
 		{9_000_010, []int64{2_000_003, 5_000_002}, 9_000_008}, // 5,000,002 + 2 × 2,000,003
+		// and not only them one after another (review bea0966 B01…B08-2): one
+		// of 3,000,001 leaves 1,000,001 over, two of 2,000,001 are 4,000,002
+		{4_000_002, []int64{2_000_001, 3_000_001}, 4_000_002},
+		// 7,000,005 = 3 × 2,000,001 = 6,000,003, 1,000,002 over; 2 × 2,000,001
+		// + 3,000,001 = 7,000,003, 2 over; 2 × 3,000,001 leaves 1,000,003
+		{7_000_005, []int64{2_000_001, 3_000_001}, 7_000_003},
 	}
 	for _, n := range notes {
 		if got := NotesUpTo(n.amount, n.ns); got != n.want {

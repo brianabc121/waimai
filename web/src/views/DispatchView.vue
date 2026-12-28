@@ -466,7 +466,7 @@ function courierDone(o: Order) {
   const over = o.courier_over_owed ?? 0
   const q = [t('dsp.cr.delivered_q', { s: c.service, no: o.public_no }), over > 0 ? t('dsp.cr.over_q', { s: money(over, o.currency) }) : '']
   if (!confirm(q.filter(Boolean).join('\n'))) return
-  void courierAct(o, 'done', {}).then(ok => { if (ok && over > 0) say(t('dsp.cr.over_done', { no: o.public_no, s: money(over, o.currency) })) })
+  void courierAct(o, 'done', { job_id: c.id }).then(ok => { if (ok && over > 0) say(t('dsp.cr.over_done', { no: o.public_no, s: money(over, o.currency) })) })
 }
 function courierCancel(o: Order) {
   const c = courierOf(o)
@@ -475,14 +475,14 @@ function courierCancel(o: Order) {
   const back = c.paid_in ? t('dsp.cr.cancel_back', { m: money(c.cash, o.currency) }) : ''
   // no fee written down: nothing to ask, the fee stays 0
   if (!c.fee) {
-    if (confirm([t('dsp.cr.cancel_q2', { s: c.service, no: o.public_no }), back].filter(Boolean).join('\n'))) void courierAct(o, 'cancel', {})
+    if (confirm([t('dsp.cr.cancel_q2', { s: c.service, no: o.public_no }), back].filter(Boolean).join('\n'))) void courierAct(o, 'cancel', { job_id: c.id })
     return
   }
   const s = prompt([back, t('dsp.cr.cancel_q', { s: c.service, no: o.public_no })].filter(Boolean).join('\n'), (c.fee / 100).toFixed(2))
   if (s === null) return
   const fee = toMinor(s)
   if (!Number.isFinite(fee) || fee < 0) { error.value = t('dsp.cr.bad_fee'); return }
-  void courierAct(o, 'cancel', { fee })
+  void courierAct(o, 'cancel', { job_id: c.id, fee })
 }
 async function courierAct(o: Order, what: 'done' | 'cancel', body: Record<string, unknown>): Promise<boolean> {
   error.value = ''
@@ -1047,7 +1047,7 @@ const when = (iso: string) => whenText(iso, tz.value)
       :check="!!board?.handoff_check && !courierFor" :names="board?.courier_names ?? []" @close="couriering = false; courierForId = 0" @done="courierSent"
       @refresh="refreshNow()" />
     <CourierFailSheet v-if="courierBack" :key="'cf' + courierBack.o.id" :order="courierBack.o" :job="courierBack.job"
-      @close="courierBack = null" @done="courierBackDone" />
+      :gone="!!board && courierOf(courierBack.o)?.id !== courierBack.job.id" @close="courierBack = null" @done="courierBackDone" />
     <HandoffCheckSheet v-if="hc.sheet.value" :sheet="hc.sheet.value" @go="hc.go" @close="hc.close" />
     <DeliveredSheet v-if="deliveredOpen" :branch-id="bid" :timezone="tz" @close="deliveredOpen = false" />
     <SwapSheet v-if="swapFor" :key="'sw' + swapFor" :branch-id="bid" :rider-id="swapFor" :currency="cur" :timezone="tz" :now="now" @close="swapFor = 0" @done="swapDone" />
