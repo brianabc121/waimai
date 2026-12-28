@@ -26,9 +26,11 @@ var (
 
 const (
 	// recoTagWordsMax, recoTagsLiveMax: the words of one tag, in all the
-	// languages; the tags in use (the model is told all of them with every post)
+	// languages; the tags in use (the model is told all of them with every
+	// post). The tags stop growing by themselves at recoGrowLiveMax, which
+	// leaves the platform room to add its own.
 	recoTagWordsMax = 200
-	recoTagsLiveMax = 60
+	recoTagsLiveMax = 80
 	recoKwPage      = 50
 )
 
@@ -46,6 +48,8 @@ type RecoTagsPage struct {
 	Keywords int `json:"keywords"`
 	// Agree: how well the rules do beside the model (§25.9)
 	Agree RecoAgree `json:"agree"`
+	// Grow: the tags growing by themselves (§25.11)
+	Grow *RecoGrowView `json:"grow"`
 }
 
 // recoAgreeDays: the days of posts the rules are held against the model over
@@ -167,6 +171,10 @@ func (a *App) RecoTagsOf(ctx context.Context) (*RecoTagsPage, error) {
 			out.Agree.ByLang = append(out.Agree.ByLang, l)
 			return nil
 		})
+	if err != nil {
+		return nil, err
+	}
+	out.Grow, err = a.recoGrowOf(ctx, tags)
 	return out, err
 }
 
@@ -280,7 +288,11 @@ func (a *App) SaveRecoTag(ctx context.Context, actor AdminActor, id int, in Reco
 		if merged && !in.Off {
 			return ErrValidation("this tag was merged into another")
 		}
-		if _, err := tx.Exec(ctx, `UPDATE reco_tags SET grp=$2, life=$3, sort=$4, names=$5, words=$6, off=$7, updated_at=now() WHERE id=$1`,
+		// one that grew by itself and the platform saves in use is the
+		// platform's from then on: it is not switched off by itself (§25.11)
+		if _, err := tx.Exec(ctx, `UPDATE reco_tags SET grp=$2, life=$3, sort=$4, names=$5, words=$6, off=$7, updated_at=now(),
+				kept_at = CASE WHEN made_by = 'auto' AND NOT $7 THEN now() ELSE kept_at END,
+				retired_at = CASE WHEN $7 THEN retired_at END WHERE id=$1`,
 			id, in.Group, in.Life, in.Sort, names, in.Words, in.Off); err != nil {
 			return err
 		}

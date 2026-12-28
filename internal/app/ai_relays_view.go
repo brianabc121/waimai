@@ -661,7 +661,7 @@ var aiRouteUses = []AIUse{{Feature: "chat_assistant"}, {Feature: "support_assist
 	{Feature: "translate_menu"}, {Feature: "translate_platform"}, {Feature: "translate_ui"}, {Feature: "assistant_debug"},
 	{Feature: "relay_check"}, {Feature: "community_review"}, {Feature: "translate_post"}, {Feature: "sticker_suggest"}, {Feature: "post_write"},
 	{Feature: "news_tag"}, {Feature: "news_draft"}, {Feature: "translate_news"}, {Feature: "parcel_label"}, {Feature: "address_parse"},
-	{Feature: "training_write"}, {Feature: "stock_invoice"}}
+	{Feature: "training_write"}, {Feature: "stock_invoice"}, {Feature: "reco_grow"}}
 
 func (a *App) AIRoute(ctx context.Context) (*AIRouteView, error) {
 	g := a.aiGateway()

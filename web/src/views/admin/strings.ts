@@ -443,6 +443,7 @@ extend({
   'ad.task.post_tag': ['广场动态补打兴趣标签', 'Interest tags for posts in the plaza'], 'ad.count.post_tag': ['打了 {n} 条', '{n} tagged'],
   'ad.task.post_similar': ['广场动态算哪些相似（喜欢这条的人还喜欢）', 'Which posts in the plaza are alike (liked by the same people)'], 'ad.count.post_similar': ['算了 {n} 条', '{n} counted'],
   'ad.task.heat_night': ['每天算热度的档位门槛和同类基准', 'Daily heat tier thresholds and averages'], 'ad.count.heat_night': ['算了 {n} 个国家', '{n} countries worked out'],
+  'ad.task.tag_grow': ['每天看一遍要不要加新的兴趣分类', 'Daily look at whether new interest tags are due'], 'ad.count.tag_grow': ['加了 {n} 个分类', '{n} tags added'],
   'ad.task.post_digest': ['每天告诉发动态的人昨天多少人看到', 'Daily line to writers: who saw their posts yesterday'], 'ad.count.post_digest': ['告诉了 {n} 人', '{n} writers told'],
   'ad.task.level_daily': ['用户等级每天计算（每月 1 号接着复核）', 'Customer levels worked out once a day (reviewed on the 1st)'], 'ad.count.level_daily': ['算了 {n} 人', '{n} worked out'],
   'ad.task.yp_sweep': ['黄页：门店那一条跟着店铺更新、问还在营业、到期收起来、过期的记录清掉', 'Directory: store entries kept up with their shops, keepers asked whether still open, unanswered ones folded, old marks dropped'], 'ad.count.yp_sweep': ['动了 {n} 条', '{n} changed'],
