@@ -61,6 +61,7 @@ async function decide(id: number, yes: boolean) {
       <p v-if="!claims.length" class="muted small">{{ t('ad.yp.claims_none') }}</p>
       <div v-for="c in claims" :key="c.id" class="cyq-row" data-testid="cyy-claim" :data-id="c.id" :data-code="c.entry.code" :data-kind="c.kind">
         <div class="cyq-h"><b>{{ t('ad.yp.ck.' + c.kind) }}</b> · {{ c.entry.name }} <small class="muted">{{ catName(c.entry.category) }} · {{ whereText(c.entry) }} · {{ c.entry.code }}</small>
+          <span v-if="c.state === 'deleted' || c.state === 'removed'" class="tag bad" data-testid="cyy-claim-state">{{ t('ad.yp.st.' + c.state) }}</span>
           <span class="grow" /><small class="muted">{{ fmtDate(c.created_at) }}</small></div>
         <div class="cyq-cols">
           <dl>

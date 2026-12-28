@@ -691,7 +691,7 @@ func (s *Server) ypAskStart(c *gin.Context) {
 	if in.Lang == "" {
 		in.Lang = reqLang(c)
 	}
-	out, err := s.App.StartYpAsk(c, cu.ID, c.Param("code"), in)
+	out, err := s.App.StartYpAsk(c, cu.ID, strings.ToUpper(c.Param("code")), in)
 	reply(c, out, err)
 }
 

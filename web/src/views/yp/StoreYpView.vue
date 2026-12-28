@@ -23,7 +23,7 @@ import {
   YP_INTRO_MAX, YP_LANGS_MAX, YP_NAME_MAX, YP_PHOTOS_MAX, YP_PRICE_MAX, YP_TAGLINE_MAX, catName, hoursText as fixHours, langNameYp, ypBarDays, ypCategories, ypDate, ypError,
   type YpCard, type YpCatRef, type YpCategory,
 } from '../../yp'
-import { newKey } from '../../api'
+import { ApiError, newKey } from '../../api'
 import { uploadPostImage } from '../feed/postUpload'
 import { brandsHere } from '../../brands'
 import type { BrandRef } from '../../types'
@@ -72,9 +72,21 @@ function fill(e: StoreYp | null) {
     intro: e?.intro ?? '', website: e?.website ?? '', photos: (e?.photos ?? []).filter(p => p.t === 'image'), messengers: { ...(e?.messengers ?? {}) },
   })
   held.value = false
+  filled = draft()
 }
-watch([own, editing], () => fill(inForm.value), { immediate: true })
-watch(brand, () => { editing.value = ''; claiming.value = false; void loadTalk() })
+// what the form held as it was last filled in; which entry it is of
+let filled = '', formOf = ''
+const draft = () => JSON.stringify(f)
+const formNow = () => [brand.value, editing.value, inForm.value?.code ?? ''].join('|')
+watch([own, editing], () => {
+  // the same one read again (a flag set aside, another paused, sent to the
+  // feed) keeps what is being written; another one is filled in
+  const now = formNow()
+  if (now !== formOf || draft() === filled) fill(inForm.value)
+  formOf = now
+}, { immediate: true })
+// its comments follow its post (below)
+watch(brand, () => { editing.value = ''; claiming.value = false })
 function toggleLang(l: string) {
   f.langs = f.langs.includes(l) ? f.langs.filter(x => x !== l) : f.langs.length < YP_LANGS_MAX ? [...f.langs, l] : f.langs
 }
@@ -83,9 +95,12 @@ async function addPics(ev: Event) {
   const input = ev.target as HTMLInputElement
   const files = [...(input.files ?? [])].slice(0, Math.max(0, YP_PHOTOS_MAX - f.photos.length - uploading.value))
   input.value = ''
+  // the form may be another entry's by the time a photo is up: it is not its
+  const of = formNow()
   for (const file of files) {
+    if (formNow() !== of) return
     uploading.value++
-    try { const m = await uploadPostImage(bid, file); if (f.photos.length < YP_PHOTOS_MAX) f.photos.push(m) } catch (e) { say((e as Error).message, true) } finally { uploading.value-- }
+    try { const m = await uploadPostImage(bid, file); if (formNow() === of && f.photos.length < YP_PHOTOS_MAX) f.photos.push(m) } catch (e) { say((e as Error).message, true) } finally { uploading.value-- }
   }
 }
 const body = (): StoreYpIn => ({
@@ -107,11 +122,21 @@ async function save() {
       if (!e) return
       await setStoreYp(bid, e.code, body())
       say(t('yp.sm.saved'))
+      filled = draft() // saved as it is: filled in again as the server has it
       if (e.code !== own.value?.code) editing.value = ''
     }
     await load()
     held.value = inForm.value?.state === 'review'
-  } catch (e) { oops(e) } finally { busy.value = false }
+  } catch (e) {
+    // the same key with other words: the try before was listed, its answer lost
+    if (editing.value === 'new' && e instanceof ApiError && e.code === 'IDEMPOTENCY_CONFLICT') { newKeyOf = newKey(); await load(); say(t('yp.sm.saved_before'), true) } else oops(e)
+  } finally { busy.value = false }
+}
+// the box follows what is shown, not the tap: said no to, or refused, it goes back
+async function showOwn(ev: Event) {
+  const box = ev.target as HTMLInputElement, e = own.value
+  if (e) await pause(e, !box.checked)
+  box.checked = own.value?.state !== 'paused'
 }
 async function pause(e: StoreYp, off: boolean) {
   if (off && !window.confirm(t('yp.sm.off_confirm'))) return
@@ -183,9 +208,12 @@ async function loadTalk() {
   const id = own.value?.post_id
   talk.value = []
   if (!id) return
-  try { talk.value = (await storeComments(bid, id)).comments.slice(0, 20) } catch { talk.value = [] }
+  let l: PostComment[] = []
+  try { l = (await storeComments(bid, id)).comments.slice(0, 20) } catch { /* none shown */ }
+  // another brand's entry is on the page by now
+  if (own.value?.post_id === id) talk.value = l
 }
-watch(() => own.value?.post_id, loadTalk)
+watch(() => own.value?.post_id, () => { reply.id = 0; reporting.id = 0; void loadTalk() })
 async function sendReply(c: PostComment) {
   const b = reply.body.trim()
   if (!b || !own.value) return
@@ -244,7 +272,7 @@ const hoursText = (e: StoreYp) => {
               <small v-if="!editing" class="muted">{{ t('yp.sm.own_sub', { brand: own.name }) }}</small>
               <span class="grow" />
               <label v-if="!editing" class="sy-show"><input type="checkbox" :checked="own.state !== 'paused'" :disabled="own.state !== 'live' && own.state !== 'paused'" data-testid="store-yp-show"
-                @change="pause(own, !($event.target as HTMLInputElement).checked)" /> {{ t('yp.sm.show') }}</label>
+                @change="showOwn" /> {{ t('yp.sm.show') }}</label>
               <button v-else type="button" class="btn small" data-testid="store-yp-back" @click="editing = ''">{{ t('yp.sm.cancel') }}</button>
             </div>
             <div v-if="inForm && inForm.state !== 'live'" class="banner" data-testid="store-yp-state">{{ t('yp.sm.st.' + inForm.state) }}<template v-if="inForm.state === 'folded'"> · {{ t('yp.sm.folded_store') }}</template></div>

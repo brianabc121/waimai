@@ -27,7 +27,7 @@ import { copyText } from '../../voids'
 import { clientId } from '../../riderChat'
 import {
   YP_MARKS, YP_REPORTS, catName, deleteYp, foldYpComment, hoursLines, langNameYp, openText, pauseYp, startYpChat, whereText, ypChatError, ypChatPath, ypDate, ypError, ypHit,
-  ypIcon, ypOpsFrom, ypPage, ypReveal, ypTone, type YpNumbers, type YpPage,
+  hasNumbers, ypIcon, ypOpsFrom, ypPage, ypReveal, ypTone, type YpNumbers, type YpPage,
 } from '../../yp'
 import MeetupGate from '../meetups/MeetupGate.vue'
 import PlazaPage from '../plaza/PlazaPage.vue'
@@ -57,14 +57,23 @@ const CERT = ['visa', 'lawyer', 'translation', 'accounting', 'insurance', 'remit
 const cert = computed(() => !!e.value?.category && (e.value.category.top === 'health' || CERT.includes(e.value.category.slug)))
 const hours = computed(() => e.value ? hoursLines(e.value.hours) : [])
 const comments = computed(() => (e.value?.post?.comments ?? []).slice(0, 5))
+// 看电话: only when there is a number or an account behind it
+const showable = computed(() => {
+  const v = e.value
+  return !!v && v.phones_shown && (nums.value ? hasNumbers(nums.value) : v.phones || !!v.accounts)
+})
 
 // one opened: its post's numbers count it (what a store's brought, HY47)
 let opened = ''
 async function load() {
+  const code = props.code
   error.value = ''
   try {
-    e.value = await ypPage(props.code)
-    nums.value = e.value.numbers ?? null
+    const v = await ypPage(code)
+    // another was opened meanwhile: this answer is not its
+    if (props.code !== code) return
+    e.value = v
+    nums.value = v.numbers ?? null
     if (opened !== e.value.code && !e.value.mine && e.value.post_id) { opened = e.value.code; postEvent(e.value.post_id, 'open', 'detail') }
     // 咨询 on a list's line (HY5): the first message's sheet, or the conversation there is
     if (route.query.ask === '1') {
@@ -74,6 +83,7 @@ async function load() {
       if (e.value.ask && !e.value.mine) void chat()
     }
   } catch (err) {
+    if (props.code !== code) return
     // made one with a store's own (HY41): its link leads there
     const to = err instanceof ApiError && err.code === 'YP_MERGED' ? String((err.details as { code?: string } | undefined)?.code ?? '') : ''
     if (to) { void router.replace({ path: `/directory/${to}`, query: route.query }); return }
@@ -89,16 +99,31 @@ function order() {
 }
 // the link a store hands its regulars ends in ?rec=1: "推荐这家" at the bottom (HY46)
 const recAsk = computed(() => route.query.rec === '1' && !!e.value && !mine.value && e.value.state === 'live')
-watch(() => props.code, () => { photo.value = 0; nums.value = null; void load() })
+// another entry in the same page: nothing of the one before stays, what was
+// being written and the sheets open for it either
+watch(() => props.code, () => {
+  e.value = null; nums.value = null; photo.value = 0; note.value = ''; error.value = ''
+  showNums.value = menu.value = reporting.value = showMarks.value = gate.value = sharing.value = revealing.value = false
+  sheet.value = ''
+  Object.assign(rp, { why: '', note: '', busy: false })
+  Object.assign(talk, { body: '', busy: false, error: '' })
+  Object.assign(ask, { open: false, body: '', busy: false, error: '' })
+  void load()
+})
 onMounted(load)
 
 async function reveal() {
   if (!e.value || revealing.value) return
   if (nums.value) { showNums.value = true; return }
   if (!customer.verified && !(await loadCustomer())) { void router.push(loginRoute(route.fullPath)); return }
+  const code = e.value.code
   revealing.value = true; note.value = ''
-  try { nums.value = await ypReveal(e.value.code); showNums.value = true } catch (err) { note.value = ypError(err) }
-  revealing.value = false
+  try {
+    const n = await ypReveal(code)
+    if (e.value?.code !== code) return
+    nums.value = n; showNums.value = true
+  } catch (err) { if (e.value?.code === code) note.value = ypError(err) }
+  if (e.value?.code === code) revealing.value = false
 }
 async function copy(n: string) { await copyText(n); copied.value = n; setTimeout(() => { if (copied.value === n) copied.value = '' }, 1500) }
 async function share() { menu.value = false; await copyText(location.origin + `/directory/${props.code}`); note.value = t('yp.copied') }
@@ -251,10 +276,10 @@ async function remove() {
         <p class="line1">{{ [catName(e.category), whereText(e)].filter(Boolean).join(' · ') }} · <b :class="'op-' + e.open.state">{{ openText(e.open) }}</b></p>
         <p v-if="e.tagline" class="ye-tagline">{{ e.tagline }}</p>
         <div class="acts">
-          <a v-if="e.store && !mine" class="act main" :href="storePath(e.store)" data-testid="yp-order" @click.prevent="order"><span>{{ e.hire ? '💼' : '🛒' }}</span>{{ e.hire ? t('yp.jobs') : t('yp.order') }}</a>
+          <a v-if="e.store && !mine" class="act main" :href="storePath(e.store)" data-testid="yp-order" @click.prevent="order"><span>{{ e.hire ? '💼' : e.homes ? '🏠' : '🛒' }}</span>{{ t(e.hire ? 'yp.jobs' : e.homes ? 'yp.homes' : 'yp.order') }}</a>
           <span v-if="!mine && e.numbers_held" class="act held" data-testid="yp-numbers-held"><span>📵</span>{{ t('yp.held') }}</span>
-          <button v-else-if="!mine && e.phones_shown && (e.phones || nums)" type="button" class="act" :class="{ main: !e.store }" :disabled="revealing" data-testid="yp-entry-reveal" @click="reveal">
-            <span>📞</span>{{ customer.verified || e.kind === 'org' || nums ? t('yp.reveal') : t('yp.reveal_login') }}</button>
+          <button v-else-if="!mine && showable" type="button" class="act" :class="{ main: !e.store }" :disabled="revealing" data-testid="yp-entry-reveal" @click="reveal">
+            <span>📞</span>{{ !e.phones ? t('yp.reveal_acct') : customer.verified || e.kind === 'org' || nums ? t('yp.reveal') : t('yp.reveal_login') }}</button>
           <a v-if="e.lat != null && e.lng != null" class="act" :href="mapsTo(e.lat, e.lng)" target="_blank" rel="noopener" data-testid="yp-navigate" @click="!mine && ypHit(e.code, 'nav')"><span>🧭</span>{{ t('yp.navigate') }}</a>
           <router-link v-if="e.store && !e.hire && !mine" class="act" :to="`/chat/${e.store}`" data-testid="yp-ask" @click="ypHit(e.code, 'ask')"><span>💬</span>{{ t('yp.ask_store') }}</router-link>
           <button v-else-if="e.ask && !mine" type="button" class="act" :class="{ main: !e.phones_shown || !e.phones }" data-testid="yp-chat" @click="chat">
@@ -282,7 +307,7 @@ async function remove() {
         <div v-if="e.langs.length" class="row"><span>💬</span><p class="yls">{{ t('yp.langs') }}：<i v-for="l in e.langs" :key="l" class="yl">{{ langNameYp(l) }}</i></p></div>
         <div v-if="e.price_note" class="row"><span>ⓘ</span><div><b>{{ e.price_note }}</b><small>{{ t('yp.price_note') }}</small></div></div>
         <div v-if="e.extra.length" class="row"><span>🗂</span><div>{{ t('yp.also_in') }}：{{ e.extra.map(c => catName(c)).join('、') }}</div></div>
-        <div v-if="nums && (mine || e.kind === 'org' || e.by_platform)" class="row nums" data-testid="yp-entry-numbers"><span>📞</span><div>
+        <div v-if="hasNumbers(nums) && nums && (mine || e.kind === 'org' || e.by_platform)" class="row nums" data-testid="yp-entry-numbers"><span>📞</span><div>
           <p v-for="n in nums.phones" :key="n"><a :href="telHref(n)"><b>{{ prettyPhone(n) }}</b></a></p>
           <p v-for="(v, k) in nums.messengers" :key="k"><small>{{ t('yp.msg.' + k) }}</small> {{ v }}</p></div></div>
       </section>
@@ -327,7 +352,7 @@ async function remove() {
           </div>
           <p v-for="(v, k) in nums.messengers" :key="k" class="msg"><small>{{ t('yp.msg.' + k) }}</small> <b>{{ v }}</b>
             <a v-if="k === 'whatsapp'" :href="waHref(v)" target="_blank" rel="noopener">↗</a></p>
-          <p class="muted small">{{ t('yp.reveal_note', { n: 30 }) }}<template v-if="nums.left != null"> {{ t('yp.left', { n: nums.left }) }}</template></p>
+          <p v-if="nums.day" class="muted small" data-testid="yp-reveal-note">{{ t('yp.reveal_note', { n: nums.day }) }}<template v-if="nums.left != null"> {{ t('yp.left', { n: nums.left }) }}</template></p>
           <p class="warn small">⚠ {{ t('yp.no_pay_ahead') }}</p>
         </div>
       </div>

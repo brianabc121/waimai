@@ -2,6 +2,8 @@ package fx
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -205,6 +207,73 @@ func TestOXR(t *testing.T) {
 	o.AppID = "bad"
 	if _, err := o.Recent(context.Background(), time.Time{}); err == nil || strings.Contains(err.Error(), "bad") {
 		t.Fatalf("want an error without the key: %v", err)
+	}
+}
+
+// Review bea0966 B53-1: read on a Saturday, the prices are the market's of
+// before: nothing to keep, and not a failure.
+func TestOXRWeekend(t *testing.T) {
+	at := time.Date(2026, 12, 25, 23, 0, 0, 0, time.UTC) // a Friday
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, `{"timestamp":%d,"base":"USD","rates":{"PHP":64.17,"USD":1}}`, at.Unix())
+	}))
+	defer srv.Close()
+	o := NewOXR("k1")
+	o.Base = srv.URL
+	for i, want := range []error{nil, ErrNoTrading, ErrNoTrading, nil} { // Friday … Monday
+		rows, err := o.Recent(context.Background(), time.Time{})
+		if !errors.Is(err, want) || (want == nil) != (len(rows) == 1) {
+			t.Fatalf("day %d: %+v %v", i, rows, err)
+		}
+		at = at.Add(24 * time.Hour)
+	}
+}
+
+// Review bea0966 B53-8: the list of currencies cannot be read again: the
+// one it has stays in use for the prices, the list itself is not said to be
+// read, and it is not asked for each time.
+func TestFrankfurterKeepsItsList(t *testing.T) {
+	broken, lists := false, 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v2/currencies":
+			if lists++; broken {
+				w.WriteHeader(500)
+				return
+			}
+			w.Write([]byte(`[{"iso_code":"PHP","name":"Philippine Peso","type":"currency","start_date":"1999-01-04"}]`))
+		default:
+			w.Write([]byte(`[{"date":"2026-12-24","base":"USD","quote":"PHP","rate":64.168},{"date":"2026-12-24","base":"USD","quote":"BTC","rate":0.00001}]`))
+		}
+	}))
+	defer srv.Close()
+	ctx := context.Background()
+	f := NewFrankfurter(srv.URL + "/v2")
+	read := func() {
+		t.Helper()
+		if rows, err := f.Recent(ctx, time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)); err != nil || len(rows) != 1 {
+			t.Fatalf("%+v %v", rows, err)
+		}
+	}
+	read()
+	broken, f.fiatAt = true, time.Now().Add(-13*time.Hour)
+	read()
+	read()
+	if lists != 2 {
+		t.Fatalf("the list asked for %d times", lists)
+	}
+	if _, err := f.Currencies(ctx); err == nil {
+		t.Fatal("a list 13 hours old given as today's")
+	}
+	broken, f.fiatTry = false, time.Now().Add(-11*time.Minute)
+	read()
+	if cs, err := f.Currencies(ctx); err != nil || len(cs) != 1 || time.Since(f.fiatAt) > time.Minute {
+		t.Fatalf("read again: %+v %v", cs, err)
+	}
+	// none yet: the prices cannot be told from the crypto's
+	broken = true
+	if _, err := NewFrankfurter(srv.URL+"/v2").Recent(ctx, time.Now()); err == nil {
+		t.Fatal("prices without a list")
 	}
 }
 

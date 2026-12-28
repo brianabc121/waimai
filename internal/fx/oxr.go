@@ -32,8 +32,9 @@ func NewOXR(appID string) *OXR {
 // Kind is oxr.
 func (o *OXR) Kind() string { return "oxr" }
 
-// Recent is the latest prices, on the day (UTC) of their time stamp. from
-// is not used: one request an hour, about 720 a month.
+// Recent is the latest prices, on the day (UTC) of their time stamp;
+// ErrNoTrading when that is a Saturday or a Sunday. from is not used: one
+// request an hour, about 720 a month.
 func (o *OXR) Recent(ctx context.Context, _ time.Time) ([]Rate, error) {
 	if o.AppID == "" {
 		return nil, errors.New("open exchange rates: no app id (FX_OXR_APP_ID)")
@@ -74,6 +75,9 @@ func (o *OXR) Recent(ctx context.Context, _ time.Time) ([]Rate, error) {
 		return nil, errors.New("open exchange rates: not in US dollars")
 	}
 	day := Day(time.Unix(v.Timestamp, 0).UTC())
+	if Weekend(day) {
+		return nil, ErrNoTrading
+	}
 	out := make([]Rate, 0, len(v.Rates))
 	for code, r := range v.Rates {
 		if code == "USD" {

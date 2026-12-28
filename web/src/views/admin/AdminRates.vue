@@ -18,13 +18,13 @@ interface FxStatus {
   pending: number; day: string; currencies: number; stale: string[]; stale_majors: string[]; backfill_done: boolean; backfill_from?: string; mismatch: FxOfficial[]; webhook: boolean
   stale_pushed: string[] | null
 }
-interface Provider { key: string; date: string; rate: number }
+interface Provider { key: string; day: string; per_usd: number }
 interface FxHeld { id: number; ccy: string; day: string; per_usd: number; prev_day: string; prev_per_usd: number; jump: number; status: string; created_at: string; decided_at?: string; decided_by?: string; providers?: Provider[]
   kind: 'jump' | 'push' | 'fix'; key?: string; reason?: string }
 interface FxFetch { id: number; at: string; kind: string; source: string; ok: boolean; rows: number; held: number; note: string; error: string; took_ms: number; key?: string }
 interface FxCurrencySet { code: string; name: string; shown: boolean; major: boolean; unit: number; short: Record<string, string>; note: Record<string, string>; amounts: number[] | null; day?: string; per_usd?: number; stale?: boolean
   feed: 'auto' | 'push'; push_note: Record<string, string> | null }
-interface FxCountryRow { country: string; local: string; mall: boolean; entry_on: boolean; codes: string[]; custom: boolean; bank: string; bank_set: boolean; consular: string; consular_checked: string }
+interface FxCountryRow { country: string; local: string; mall: boolean; entry_on: boolean; codes: string[]; custom: boolean; bank: string; bank_set: boolean; bank_default: string; consular: string; consular_checked: string }
 interface Bank { key: string; name: string }
 
 type Tab = 'status' | 'held' | 'fetches' | 'currencies' | 'countries'
@@ -40,7 +40,7 @@ const banks = ref<Bank[]>([])
 const busy = ref(false)
 
 // a currency's flag from its first two letters, a country's name in the page's language
-const flag = (c: string) => /^[A-W][A-Z]/.test(c) ? String.fromCodePoint(...[...c.slice(0, 2)].map(x => 0x1F1E6 + x.charCodeAt(0) - 65)) : ''
+const flag = (c: string) => /^[A-WYZ][A-Z]/.test(c) ? String.fromCodePoint(...[...c.slice(0, 2)].map(x => 0x1F1E6 + x.charCodeAt(0) - 65)) : ''
 const regionName = (cc: string) => { try { return new Intl.DisplayNames([intlTag()], { type: 'region' }).of(cc) ?? cc } catch { return cc } }
 const kindText = (k: string) => has('ad.fx.kind.' + k) ? t('ad.fx.kind.' + k) : k
 const fail = (e: unknown) => { error.value = (e as Error).message }
@@ -48,8 +48,16 @@ async function loadStatus() { status.value = await get<FxStatus>('/admin/fx/stat
 async function loadHeld() { held.value = (await get<{ held: FxHeld[] }>('/admin/fx/held')).held }
 async function loadFetches(more = false) {
   const r = (await get<{ fetches: FxFetch[] }>(`/admin/fx/fetches?limit=50&offset=${more ? fetches.value.length : 0}`)).fetches
-  fetches.value = more ? [...fetches.value, ...r] : r
+  // a read since the last page moves the rest down one: not twice
+  const had = new Set(fetches.value.map(f => f.id))
+  fetches.value = more ? [...fetches.value, ...r.filter(f => !had.has(f.id))] : r
   fetchMore.value = r.length === 50
+}
+const moreBusy = ref(false)
+async function moreFetches() {
+  if (moreBusy.value) return
+  moreBusy.value = true
+  try { await loadFetches(true) } catch (e) { fail(e) } finally { moreBusy.value = false }
 }
 async function loadCurrencies() { currencies.value = (await get<{ currencies: FxCurrencySet[] }>('/admin/fx/currencies')).currencies }
 async function loadCountries() {
@@ -59,8 +67,8 @@ async function loadCountries() {
 onMounted(() => { Promise.all([loadStatus(), loadHeld(), loadFetches()]).catch(fail) })
 function open(t0: Tab) {
   tab.value = t0; error.value = ''; notice.value = ''
-  if (t0 === 'currencies' && !currencies.value.length) loadCurrencies().catch(fail)
-  if (t0 === 'countries' && !countries.value.length) loadCountries().catch(fail)
+  if (t0 === 'currencies') loadCurrencies().catch(fail)
+  if (t0 === 'countries') loadCountries().catch(fail)
   // what the API pushed or reported shows up without a reload (OPS_API_DESIGN.md YY83, YY86)
   if (t0 === 'status') Promise.all([loadStatus(), loadFetches()]).catch(fail)
   if (t0 === 'held') loadHeld().catch(fail)
@@ -72,7 +80,8 @@ async function fetchNow() {
   busy.value = true; error.value = ''; notice.value = ''
   try {
     const f = await post<FxFetch>('/admin/fx/fetch')
-    notice.value = f.ok ? t('ad.fx.fetched', { n: f.rows }) : f.error
+    if (f.ok) notice.value = t('ad.fx.fetched', { n: f.rows })
+    else error.value = f.error
     await Promise.all([loadStatus(), loadHeld(), loadFetches()])
   } catch (e) { fail(e) } finally { busy.value = false }
 }
@@ -82,9 +91,12 @@ const pending = computed(() => held.value.filter(h => h.status === 'pending'))
 async function banksOf(h: FxHeld) {
   try { h.providers = (await get<{ providers: Provider[] }>(`/admin/fx/held/${h.id}/providers`)).providers } catch (e) { fail(e) }
 }
+const deciding = ref(0)
 async function decide(h: FxHeld, confirm: boolean) {
-  error.value = ''
-  try { await post(`/admin/fx/held/${h.id}/${confirm ? 'confirm' : 'discard'}`); await Promise.all([loadHeld(), loadStatus()]) } catch (e) { fail(e) }
+  if (deciding.value) return
+  deciding.value = h.id; error.value = ''
+  try { await post(`/admin/fx/held/${h.id}/${confirm ? 'confirm' : 'discard'}`); await Promise.all([loadHeld(), loadStatus()]) }
+  catch (e) { fail(e) } finally { deciding.value = 0 }
 }
 // who put a held one there: the hourly read, or a key's push or fix (YY83, YY84)
 const heldBy = (h: FxHeld) => h.kind === 'jump' ? t('ad.fx.h.jump') : t('ad.fx.h.' + h.kind, { key: h.key || '—' })
@@ -128,7 +140,6 @@ function editCountry(r: FxCountryRow) {
   Object.assign(nForm, { entry_on: r.entry_on, codes: r.custom ? r.codes.join(', ') : '', custom: r.custom,
     bank: !r.bank_set ? '__default' : r.bank, consular: r.consular, checked: r.consular_checked })
 }
-const defaultBank = (cc: string) => countries.value.find(r => r.country === cc && !r.bank_set)?.bank ?? ''
 async function saveCountry(r: FxCountryRow) {
   error.value = ''
   const codes = nForm.codes.split(/[,，\s]+/).filter(Boolean).map(s => s.toUpperCase())
@@ -190,12 +201,12 @@ const bankName = (k: string) => banks.value.find(b => b.key === k)?.name ?? k
               <td class="right"><template v-if="h.prev_day">{{ num(h.prev_per_usd) }} <span class="small muted">{{ h.prev_day }}</span></template><span v-else class="muted">—</span></td>
               <td class="right"><span v-if="h.prev_day" class="tag" :class="h.kind === 'fix' ? 'warn' : 'bad'">{{ (h.jump * 100).toFixed(1) }}%</span></td>
               <td class="small" :data-testid="'fx-held-by-' + h.ccy"><span class="tag" :class="{ brand: h.kind !== 'jump' }">{{ heldBy(h) }}</span><div v-if="h.reason" class="muted fx-why">{{ t('ad.fx.h.reason', { why: h.reason }) }}</div></td>
-              <td class="small"><template v-if="h.providers">{{ h.providers.map(p => `${p.key} ${num(p.rate)} (${p.date})`).join(' · ') || '—' }}</template>
+              <td class="small"><template v-if="h.providers">{{ h.providers.map(p => `${p.key} ${num(p.per_usd)} (${p.day})`).join(' · ') || '—' }}</template>
                 <button v-else-if="h.status === 'pending'" class="btn small" @click="banksOf(h)">{{ t('ad.fx.see_banks') }}</button></td>
               <td><span class="tag" :class="{ warn: h.status === 'pending' }">{{ t('ad.fx.st.' + h.status) }}</span><div v-if="h.decided_by" class="small muted">{{ h.decided_by }} {{ fmtDateTime(h.decided_at ?? null) }}</div></td>
               <td><span v-if="h.status === 'pending'" class="row" style="gap:6px">
-                <button class="btn small primary" :data-testid="'fx-confirm-' + h.ccy" @click="decide(h, true)">{{ h.kind === 'fix' ? t('ad.fx.confirm_fix') : t('ad.fx.confirm') }}</button>
-                <button class="btn small" :data-testid="'fx-discard-' + h.ccy" @click="decide(h, false)">{{ t('ad.fx.discard') }}</button></span></td>
+                <button class="btn small primary" :disabled="!!deciding" :data-testid="'fx-confirm-' + h.ccy" @click="decide(h, true)">{{ h.kind === 'fix' ? t('ad.fx.confirm_fix') : t('ad.fx.confirm') }}</button>
+                <button class="btn small" :disabled="!!deciding" :data-testid="'fx-discard-' + h.ccy" @click="decide(h, false)">{{ t('ad.fx.discard') }}</button></span></td>
             </tr>
             <tr v-if="!held.length"><td colspan="9" class="muted">{{ t('ad.fx.no_held') }}</td></tr>
           </tbody>
@@ -211,7 +222,7 @@ const bankName = (k: string) => banks.value.find(b => b.key === k)?.name ?? k
             <td><span class="tag" :class="f.ok ? 'ok' : 'bad'">{{ f.ok ? t('ad.fx.f.ok') : t('ad.fx.f.fail') }}</span></td><td class="small">{{ f.error || f.note }}</td></tr></tbody>
         </table>
       </div>
-      <button v-if="fetchMore" class="btn" style="justify-self:start" @click="loadFetches(true).catch(fail)">{{ t('ad.fx.more') }}</button>
+      <button v-if="fetchMore" class="btn" style="justify-self:start" :disabled="moreBusy" @click="moreFetches">{{ t('ad.fx.more') }}</button>
     </template>
 
     <template v-else-if="tab === 'currencies'">
@@ -280,7 +291,7 @@ const bankName = (k: string) => banks.value.find(b => b.key === k)?.name ?? k
                   <label class="check"><input v-model="nForm.entry_on" type="checkbox" data-testid="fx-n-entry" /> {{ t('ad.fx.n.entry') }}</label>
                   <label class="wide"><b>{{ t('ad.fx.n.codes') }}</b><input v-model="nForm.codes" :placeholder="r.custom ? '' : r.codes.join(', ')" data-testid="fx-n-codes" /><small>{{ t('ad.fx.n.codes_hint') }}</small></label>
                   <label><b>{{ t('ad.fx.n.bank') }}</b><select v-model="nForm.bank" data-testid="fx-n-bank">
-                    <option value="__default">{{ t('ad.fx.n.bank_default', { name: defaultBank(r.country) ? bankName(defaultBank(r.country)) : t('ad.fx.n.bank_none') }) }}</option>
+                    <option value="__default">{{ t('ad.fx.n.bank_default', { name: r.bank_default ? bankName(r.bank_default) : t('ad.fx.n.bank_none') }) }}</option>
                     <option value="">{{ t('ad.fx.n.bank_none') }}</option>
                     <option v-for="b in banks" :key="b.key" :value="b.key">{{ b.key }} · {{ b.name }}</option></select></label>
                   <label><b>{{ t('ad.fx.n.consular') }}</b><input v-model="nForm.consular" maxlength="40" placeholder="+63 2 8231 1033" data-testid="fx-n-consular" /></label>

@@ -11,6 +11,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -149,7 +150,8 @@ func (a *App) AdminYps(ctx context.Context, tab, q, country string, offset int) 
 		// the longest not checked first
 		order = `e.confirmed_at, e.id`
 	}
-	rows, err := a.DB.Query(ctx, `SELECT `+ypCols+`, p.held`+ypFrom+` WHERE `+where+` ORDER BY `+order+
+	// its post is no longer kept 90 days after it was taken down
+	rows, err := a.DB.Query(ctx, `SELECT `+ypCols+`, coalesce(p.held, false)`+ypFrom+` WHERE `+where+` ORDER BY `+order+
 		fmt.Sprintf(` LIMIT %d OFFSET %d`, ypPageSize+1, offset), args...)
 	if err != nil {
 		return nil, err
@@ -344,18 +346,29 @@ func (a *App) AdminSetYp(ctx context.Context, actor AdminActor, id int64, in Adm
 			detail["verified"] = *in.Verified
 		}
 		if in.Fold != nil {
+			// one folded for another reason too: its keeper brought it back with
+			// a tap (review bea0966 B52a-20)
+			folds := *in.Fold && (e.Status != "folded" || e.FoldWhy != "platform")
 			switch {
-			case *in.Fold && e.Status != "folded":
-				_, err = tx.Exec(ctx, `UPDATE yp_entries SET status='folded', fold_why='platform', updated_at=now() WHERE id=$1`, id)
+			case folds:
+				from := map[bool]string{true: e.FoldWhy}[e.Status == "folded"]
+				if e.Status == "paused" {
+					from = "paused"
+				}
+				_, err = tx.Exec(ctx, `UPDATE yp_entries SET status='folded', fold_why='platform', fold_from=$2, updated_at=now() WHERE id=$1`, id, from)
+			case !*in.Fold && e.Status == "folded" && slices.Contains([]string{"stale", "flags", "unkept"}, e.FoldWhy):
+				// the platform says it is there: the yellow bar comes down with it
+				err = ypConfirm(ctx, tx, e)
 			case !*in.Fold && e.Status == "folded":
-				_, err = tx.Exec(ctx, `UPDATE yp_entries SET status='live', fold_why='', confirmed_at = CASE WHEN fold_why IN ('stale', 'unkept')
-					THEN now() ELSE confirmed_at END, updated_at=now() WHERE id=$1`, id)
+				// as it was before the platform folded it: paused, or waiting on its keeper
+				_, err = tx.Exec(ctx, `UPDATE yp_entries SET status = CASE fold_from WHEN '' THEN 'live' WHEN 'paused' THEN 'paused' ELSE 'folded' END,
+					fold_why = CASE WHEN fold_from IN ('', 'paused') THEN '' ELSE fold_from END, fold_from='', updated_at=now() WHERE id=$1`, id)
 			}
 			if err != nil {
 				return err
 			}
 			detail["fold"] = *in.Fold
-			if *in.Fold && e.Status != "folded" && e.CustomerID != 0 {
+			if folds && e.CustomerID != 0 {
 				if err := tell(ctx, tx, e.CustomerID, Message{Kind: "community", Title: "你的黄页暂时收起来了", TitleEn: "Your directory entry is folded for now",
 					Body: fmt.Sprintf("「%s」暂时收起来了：%s", e.Name, cutText(in.Note, 200)), BodyEn: fmt.Sprintf("“%s” is folded for now: %s", e.Name, cutText(in.Note, 200)),
 					Link: "/me/directory"}); err != nil {

@@ -76,6 +76,8 @@ extend({
   'yp.sm.uploading': ['上传中…', 'Uploading…'],
   'yp.sm.preview': ['预览', 'Preview'], 'yp.sm.save': ['保存', 'Save'],
   'yp.sm.saved': ['保存好了', 'Saved'],
+  'yp.sm.saved_before': ['刚才那一次已经登记上了，在下面“另登的”里；要改就点它的“编辑”，不用再登一条。', 'The last try was listed after all: it is among the others below. Change it with its Edit, no need to list it again.'],
+ 
   'yp.sm.held': ['审核中：改的内容审核通过后大家才看得到', 'Being checked: your changes show once approved'],
   // ② the others
   'yp.sm.extras_h': ['另登的', 'More listings'],

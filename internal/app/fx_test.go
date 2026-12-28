@@ -30,7 +30,10 @@ func fxReset(t *testing.T) *app.App {
 	_, err := a.DB.Exec(ctx, `TRUNCATE fx_rates, fx_fetches, fx_held, fx_countries`)
 	noErr(t, err)
 	_, err = a.DB.Exec(ctx, `UPDATE fx_meta SET version = version + 1, next_at = now(), tries = 0, last_try_at = NULL,
-		last_ok_at = NULL, fail_since = NULL, backfill_done = false, backfill_floor = NULL, currencies_at = NULL, alerted = '{}'`)
+		last_ok_at = NULL, fail_since = NULL, backfill_done = false, backfill_floor = NULL, currencies_at = NULL, alerted = '{}',
+		backfill_tries = 0, backfill_next = '-infinity'`)
+	noErr(t, err)
+	_, err = a.DB.Exec(ctx, `UPDATE fx_currencies SET history_due = false WHERE history_due`)
 	noErr(t, err)
 	app.FxForgetForTest()
 	t.Cleanup(func() { fx.SetStubTweak(nil); app.FxForgetForTest() })

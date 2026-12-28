@@ -14,7 +14,7 @@ watch(() => props.quote, async q => {
   if (!/^[A-Z]{3}$/.test(q) || q === 'CNY') return
   try {
     const h = await loadHistory('CNY', q, '1w')
-    if (h.row && props.quote === q) line.value = t('xr.hint', { v: sig(h.row.v, 4), name: ccyName(q), day: shortDay(h.row.day) })
+    if (h.row && !h.no_data && props.quote === q) line.value = t('xr.hint', { v: sig(h.row.v, 4), name: ccyName(q), day: shortDay(h.row.day) })
   } catch { /* no line */ }
 }, { immediate: true })
 </script>

@@ -32,9 +32,14 @@ const props = defineProps<{ pair?: string }>()
 const route = useRoute(), router = useRouter()
 const board = ref<RateBoard | null>(null)
 const failed = ref(false)
+let asked = 0
 async function load() {
+  const n = ++asked
   failed.value = false
-  try { board.value = await loadBoard() } catch { failed.value = true }
+  try {
+    const b = await loadBoard()
+    if (n === asked) board.value = b // Japan's, asked before Thailand's, may come after it
+  } catch { if (n === asked) failed.value = true }
 }
 onMounted(load)
 watch(locale, load)
@@ -49,22 +54,33 @@ const detail = computed(() => !!parsed.value || wide.value)
 // other pair comes with its week (HL42)
 const row = ref<RateRow | null>(null)
 const noRow = ref(false)
+const rowFailed = ref(false)
 const pairNotes = ref<Record<string, string>>({})
 const pairPushed = ref<Record<string, string>>({})
-watch([sel, board], async () => {
+let rowAsked = 0
+async function loadRow() {
+  const n = ++rowAsked
   const s = sel.value, b = board.value
-  noRow.value = false
+  noRow.value = rowFailed.value = false
   pairNotes.value = {}
   pairPushed.value = {}
   if (!s) { row.value = null; return }
   const mine = [b?.hero, ...(b?.rows ?? [])].find(r => r && r.base === s[0] && r.quote === s[1])
-  if (mine) { row.value = mine; return }
-  row.value = null
+  row.value = mine ?? null
+  // the board has the notes of the big card's two moneys, not the list's
+  if (mine && !parsed.value) return
   try {
     const h = await loadHistory(s[0], s[1], '1w')
-    if (sel.value === s) { row.value = h.row; noRow.value = !h.row; pairNotes.value = h.notes ?? {}; pairPushed.value = h.pushed ?? {} }
-  } catch { if (sel.value === s) noRow.value = true }
-}, { immediate: true })
+    if (n !== rowAsked) return
+    pairNotes.value = h.notes ?? {}
+    pairPushed.value = h.pushed ?? {}
+    if (mine) return
+    // over 15 days without a price is none (HL31): it still comes with the last
+    noRow.value = !h.row || !!h.no_data
+    row.value = noRow.value ? null : h.row
+  } catch { if (n === rowAsked && !mine) rowFailed.value = true }
+}
+watch([sel, board], loadRow, { immediate: true })
 
 const title = computed(() => sel.value && parsed.value ? `${ccyName(sel.value[0])} → ${ccyName(sel.value[1])}` : t('xr.title'))
 // the server's title stays on the first page (seo.ts)
@@ -96,6 +112,11 @@ const footPushed = computed(() => {
   const all = { ...pairPushed.value, ...(b.pushed ?? {}) }
   return Object.fromEntries([...new Set(s)].filter(c => c in all).map(c => [c, all[c]]))
 })
+// no price of the pair is the central banks': the platform gives them all
+const footOwn = computed(() => {
+  const s = sel.value
+  return !!s && Object.keys(footPushed.value).length > 0 && s.every(c => c === 'USD' || c in footPushed.value)
+})
 // the codes the converter offers
 const codes = computed(() => {
   const b = board.value
@@ -118,7 +139,12 @@ function back() { if (window.history.state?.back) router.back(); else void route
 function swap() { if (sel.value) void router.push(pairPath(sel.value[1], sel.value[0])) }
 // a computer gets the QR code and the link (RateShare); a phone its own share sheet
 const sharing = ref(false)
-const shareLink = computed(() => shareUrl(location.origin, route.path))
+// the page the number is on: /rates is another country's to who opens it there
+const footPath = computed(() => {
+  const r = detail.value ? row.value : board.value?.hero
+  return r ? pairPath(r.base, r.quote) : route.path
+})
+const shareLink = computed(() => shareUrl(location.origin, footPath.value))
 async function share() {
   const url = shareLink.value
   if (wide.value || typeof navigator.share !== 'function') { sharing.value = true; return }
@@ -170,7 +196,10 @@ async function share() {
 
     <div v-if="failed && !board" class="xr-body"><div class="xr-card xr-empty" data-testid="rates-failed">{{ t('xr.load_failed') }} <button class="xr-b" @click="load">{{ t('retry') }}</button></div></div>
     <div v-else-if="!board" class="xr-body"><div class="xr-empty">{{ t('loading') }}</div></div>
-    <div v-else class="xr-cols">
+    <template v-else>
+    <!-- another country or list that did not load: what is on view is the old one -->
+    <div v-if="failed" class="xr-body"><div class="xr-card xr-empty" data-testid="rates-failed">{{ t('xr.load_failed') }} <button class="xr-b" @click="load">{{ t('retry') }}</button></div></div>
+    <div class="xr-cols">
       <div class="xr-body">
         <!-- the phone's /rates: the big card, opening its pair -->
         <template v-if="!detail">
@@ -187,10 +216,11 @@ async function share() {
             <span v-if="humanText(board.hero)" class="xr-say"><b v-if="riseText(board.hero)">{{ riseText(board.hero) }}{{ colon() }}</b>{{ humanText(board.hero) }}</span>
             <span :class="changeClass(board.hero.change)"><RateSpark :values="board.hero.spark" :w="300" :h="44" :dot="false" /></span>
           </router-link>
+          <div v-else class="xr-card xr-empty" data-testid="rate-no-hero">{{ t('xr.no_data') }}</div>
           <div v-for="n in notes" :key="n" class="xr-note">{{ n }}</div>
           <RateList :board="board" @edit="editing = true" />
           <RateConvert v-if="board.hero" :base="board.hero.base" :quote="board.hero.quote" :v="board.hero.v" :unit="1" :day="board.hero.day" :codes="codes" />
-          <RateFoot :board="board" :line="footLine" :day="footDay" :pushed="footPushed" />
+          <RateFoot :board="board" :line="footLine" :day="footDay" :path="footPath" :pushed="footPushed" :own="footOwn" />
         </template>
 
         <!-- one pair -->
@@ -212,6 +242,7 @@ async function share() {
               </span>
               <span v-if="humanText(row)" class="xr-say"><b v-if="riseText(row)">{{ riseText(row) }}{{ colon() }}</b>{{ humanText(row) }}</span>
             </template>
+            <span v-else-if="rowFailed" class="xr-empty" data-testid="rate-row-failed">{{ t('xr.load_failed') }} <button class="xr-b" @click="loadRow">{{ t('retry') }}</button></span>
             <span v-else-if="noRow" class="xr-empty" data-testid="rate-no-data">{{ t('xr.no_data') }}</span>
             <span v-else class="xr-empty">{{ t('loading') }}</span>
           </section>
@@ -227,10 +258,11 @@ async function share() {
           </div>
           <!-- a phone ends the pair with its foot and a way to the others -->
           <template v-if="!wide">
-            <RateFoot :board="board" :line="footLine" :day="footDay" :pushed="footPushed" />
+            <RateFoot :board="board" :line="footLine" :day="footDay" :path="footPath" :pushed="footPushed" :own="footOwn" />
             <div class="xr-sech">{{ t('xr.others') }} <router-link to="/rates" class="xr-link r" data-testid="rate-all">{{ t('xr.all_rates') }} ›</router-link></div>
           </template>
         </template>
+        <div v-else class="xr-card xr-empty" data-testid="rate-no-hero">{{ t('xr.no_data') }}</div>
       </div>
       <!-- the right column of a computer -->
       <aside v-if="wide" class="xr-body">
@@ -241,9 +273,10 @@ async function share() {
             <span>{{ o.bank_name }} · <b>{{ o.text }}</b></span><span class="r">{{ o.blend ? t('xr.blend', { v: o.blend }) + ' · ' : '' }}{{ dayText(o.day) }}</span>
           </div>
         </section>
-        <RateFoot :board="board" :line="footLine" :day="footDay" :pushed="footPushed" />
+        <RateFoot :board="board" :line="footLine" :day="footDay" :path="footPath" :pushed="footPushed" :own="footOwn" />
       </aside>
     </div>
+    </template>
     <CustomerTabs active="home" />
     <RateCountry v-if="picking && board" :country="board.country" @close="picking = false" @picked="picked" />
     <RateEdit v-if="editing && board" :board="board" @close="editing = false" @saved="saved" />

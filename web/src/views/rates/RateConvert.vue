@@ -5,6 +5,7 @@
 import { computed, ref, watch } from 'vue'
 import { intlTag, t } from '../../i18n'
 import { ccyName, dayText, fixed, loadCurrencies, loadHistory, type RateCurrency } from '../../rates'
+import { readNumber } from '../../rateNumber'
 
 const props = defineProps<{ base: string; quote: string; v: number; unit: number; day: string; codes: string[] }>()
 const a = ref(props.base), b = ref(props.quote)
@@ -24,7 +25,7 @@ watch(pairKey, async k => {
   if (a.value === b.value || (a.value === props.base && b.value === props.quote) || (a.value === props.quote && b.value === props.base)) return
   try {
     const h = await loadHistory(a.value, b.value, '1w')
-    if (pairKey.value === k && h.row) other.value = { k, v: h.row.v, day: h.row.day }
+    if (pairKey.value === k && h.row && !h.no_data) other.value = { k, v: h.row.v, day: h.row.day }
   } catch { /* the line under the boxes says nothing then */ }
 }, { immediate: true })
 const rate = computed<{ v: number; day: string } | null>(() => {
@@ -36,17 +37,11 @@ const rate = computed<{ v: number; day: string } | null>(() => {
 
 // what was typed, read the way the reader writes numbers (1,000.5 or 1 000,5)
 const dec = computed(() => new Intl.NumberFormat(intlTag()).format(1.5).includes(',') ? ',' : '.')
-function parse(s: string): number {
-  let x = s.replace(/[\s\u00a0\u202f']/g, '')
-  if (dec.value === ',') x = x.replace(/\./g, '').replace(',', '.')
-  else x = x.replace(/,/g, '')
-  const n = Number(x)
-  return isFinite(n) && n >= 0 ? n : NaN
-}
+const parse = (s: string) => readNumber(s, dec.value)
 const textA = computed(() => side.value === 'a' ? typed.value : out(parse(typed.value) / (rate.value?.v ?? NaN), a.value))
 const textB = computed(() => side.value === 'b' ? typed.value : out(parse(typed.value) * (rate.value?.v ?? NaN), b.value))
 function out(n: number, c: string) { return isFinite(n) ? fixed(n, dg(c)) : '' }
-function onInput(s: 'a' | 'b', e: Event) { side.value = s; typed.value = (e.target as HTMLInputElement).value.slice(0, 18) }
+function onInput(s: 'a' | 'b', e: Event) { side.value = s; typed.value = (e.target as HTMLInputElement).value }
 function swap() {
   const t0 = a.value
   a.value = b.value; b.value = t0
@@ -60,14 +55,14 @@ function swap() {
     <div class="xr-conv">
       <label class="xr-in">
         <select v-model="a" :aria-label="t('xr.convert')" data-testid="conv-a-ccy"><option v-for="c in options" :key="c" :value="c">{{ ccyName(c) }} {{ c }}</option></select>
-        <input :value="textA" inputmode="decimal" autocomplete="off" data-testid="conv-a" @input="onInput('a', $event)" />
+        <input :value="textA" inputmode="decimal" maxlength="18" autocomplete="off" data-testid="conv-a" @input="onInput('a', $event)" />
       </label>
       <button class="xr-swp" :aria-label="t('xr.swap')" :title="t('xr.swap')" data-testid="conv-swap" @click="swap">
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h15l-4-4M20 15H5l4 4" /></svg>
       </button>
       <label class="xr-in">
         <select v-model="b" :aria-label="t('xr.convert')" data-testid="conv-b-ccy"><option v-for="c in options" :key="c" :value="c">{{ ccyName(c) }} {{ c }}</option></select>
-        <input :value="textB" inputmode="decimal" autocomplete="off" data-testid="conv-b" @input="onInput('b', $event)" />
+        <input :value="textB" inputmode="decimal" maxlength="18" autocomplete="off" data-testid="conv-b" @input="onInput('b', $event)" />
       </label>
     </div>
     <p v-if="rate" class="xr-fine">{{ t('xr.convert_by', { day: dayText(rate.day) }) }}</p>

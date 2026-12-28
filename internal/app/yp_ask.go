@@ -83,9 +83,14 @@ func ypAskEntry(ctx context.Context, q Querier, threadID int64) (*ypRow, bool, e
 	if err != nil {
 		return nil, false, err
 	}
-	st := e.state()
-	return e, st == "deleted" || st == "removed", nil
+	return e, !e.there(), nil
 }
+
+// ypAskMoved: another keeps the entry now than the one asked (claimed, or
+// given back to its owner, HY43): what was said stays theirs to read, no
+// more is written there, and who asks again asks the one who keeps it now
+// (review bea0966 B52a-12, M3-8, as brian chose).
+func ypAskMoved(e *ypRow, t *dealThread) bool { return e.CustomerID != t.SellerID }
 
 // StartYpAsk opens the conversation of an entry with the asker's first
 // message, or writes in the one they have.
@@ -124,9 +129,13 @@ func (a *App) StartYpAsk(ctx context.Context, customerID int64, code string, in 
 		} else if shut {
 			return errYpNotFound
 		}
-		var threadID int64
-		if err := tx.QueryRow(ctx, `SELECT coalesce((SELECT id FROM deal_threads WHERE kind='yp' AND yp_entry_id=$1 AND customer_id=$2), 0)`,
-			e.ID, customerID).Scan(&threadID); err != nil {
+		// one at a time: sent twice at once, the second found none open and
+		// could not open another (review bea0966 B52a-17)
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('ypask:' || $1::bigint::text))`, customerID); err != nil {
+			return err
+		}
+		threadID, err := ypAskOf(ctx, tx, e, customerID)
+		if err != nil {
 			return err
 		}
 		if threadID == 0 {
@@ -159,7 +168,8 @@ func (a *App) StartYpAsk(ctx context.Context, customerID int64, code string, in 
 
 // mayStartYpAsk checks an asker may open a conversation now: the
 // community's switch and gate, blocked neither way, the keeper's account
-// there, not waiting on the platform, so many a day.
+// there, not waiting on the platform, so many a day (counted under the
+// asker's lock, StartYpAsk).
 func (a *App) mayStartYpAsk(ctx context.Context, tx pgx.Tx, cr CommunityRules, customerID, keeper int64) error {
 	if cr.Paused {
 		return errCommunityPaused
@@ -201,9 +211,6 @@ func (a *App) mayStartYpAsk(ctx context.Context, tx pgx.Tx, cr CommunityRules, c
 	}
 	if paused {
 		return errDealPaused
-	}
-	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('ypask:' || $1::bigint::text))`, customerID); err != nil {
-		return err
 	}
 	limit := ypAsksDay
 	if time.Since(w.joined) < 7*24*time.Hour && !w.hasOrder {
@@ -309,8 +316,10 @@ type YpAskView struct {
 	Side  string   `json:"side"`
 	Entry *YpCard  `json:"entry"`
 	Other PostFace `json:"other"`
-	// Gone: the entry was deleted or taken down: the conversation is only read
-	Gone bool `json:"gone,omitempty"`
+	// Gone: the entry was deleted or taken down; Moved: another keeps it now:
+	// the conversation is only read
+	Gone  bool `json:"gone,omitempty"`
+	Moved bool `json:"moved,omitempty"`
 }
 
 // YpAskOf is a conversation of an entry as one of its sides reads it.
@@ -340,8 +349,8 @@ func (a *App) YpAskOf(ctx context.Context, customerID, threadID, before int64) (
 	if err != nil {
 		return nil, err
 	}
-	out.Entry, out.Gone = e.card(yr, cats, nil, time.Now()), gone
-	if gone {
+	out.Entry, out.Gone, out.Moved = e.card(yr, cats, nil, time.Now()), gone, !gone && ypAskMoved(e, t)
+	if out.Gone || out.Moved {
 		out.Open = false
 	}
 	faces, err := customerFaces(ctx, a.DB, []int64{other})
@@ -373,7 +382,7 @@ type YpAskRow struct {
 // ago are left out.
 func (a *App) MyYpAsks(ctx context.Context, customerID int64) ([]*YpAskRow, error) {
 	rows, err := a.DB.Query(ctx, `SELECT t.id, t.customer_id, t.seller_id, e.code, e.name, t.last_text, t.last_sender, t.last_at, t.customer_unread, t.other_unread,
-			(t.closes_at IS NULL OR t.closes_at > now()) AND e.status <> 'deleted' AND p.status <> 'removed',
+			(t.closes_at IS NULL OR t.closes_at > now()) AND e.status <> 'deleted' AND p.status <> 'removed' AND e.customer_id IS NOT DISTINCT FROM t.seller_id,
 			EXISTS (SELECT 1 FROM customer_blocks k WHERE k.customer_id = t.customer_id AND k.blocked_id = t.seller_id),
 			EXISTS (SELECT 1 FROM customer_blocks k WHERE k.customer_id = t.seller_id AND k.blocked_id = t.customer_id), t.last_sealed
 		FROM deal_threads t JOIN yp_entries e ON e.id = t.yp_entry_id JOIN posts p ON p.id = e.post_id
@@ -419,11 +428,12 @@ func (a *App) MyYpAsks(ctx context.Context, customerID int64) ([]*YpAskRow, erro
 	return list, nil
 }
 
-// ypAskOf is the reader's conversation of an entry, 0 for none (the entry's
-// page opens it again instead of a new one).
-func ypAskOf(ctx context.Context, q Querier, entryID, customerID int64) (int64, error) {
+// ypAskOf is the reader's conversation of an entry with the one who keeps
+// it now, 0 for none (the entry's page opens it again instead of a new one).
+func ypAskOf(ctx context.Context, q Querier, e *ypRow, customerID int64) (int64, error) {
 	var id int64
-	err := q.QueryRow(ctx, `SELECT coalesce((SELECT id FROM deal_threads WHERE kind='yp' AND yp_entry_id=$1 AND customer_id=$2), 0)`, entryID, customerID).Scan(&id)
+	err := q.QueryRow(ctx, `SELECT coalesce((SELECT id FROM deal_threads WHERE kind='yp' AND yp_entry_id=$1 AND customer_id=$2 AND seller_id=$3), 0)`,
+		e.ID, customerID, e.CustomerID).Scan(&id)
 	return id, err
 }
 

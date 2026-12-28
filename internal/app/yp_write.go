@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -185,6 +186,9 @@ type YpIn struct {
 	// catHeld: any of its categories is looked at first (HY23), as ypCats
 	// read them
 	catHeld bool
+	// was: the name it has, looked: claimed and checked by the platform (reserved)
+	was    string
+	looked bool
 }
 
 func (in *YpIn) clean() error {
@@ -275,6 +279,9 @@ func (in *YpIn) clean() error {
 		return err
 	}
 	in.Langs = langs
+	if !IsLang(in.Lang) {
+		in.Lang = ""
+	}
 	return nil
 }
 
@@ -391,6 +398,22 @@ func ypCatOK(c *YpCategory, kind string) error {
 	return nil
 }
 
+// reserved is the word of the name only the platform gives (HY51), "" for
+// none. The name an entry has may stay: a word reserved since stopped its
+// keeper from changing its hours (review bea0966 B52a-22); one claimed that
+// the platform checked may keep that word in another name.
+func (in *YpIn) reserved(yr YpRules) string {
+	if in.Name == in.was {
+		return ""
+	}
+	words := yr.ReservedWords
+	if in.looked {
+		had := newYpText(in.was)
+		words = slices.DeleteFunc(slices.Clone(words), had.has)
+	}
+	return ypWordsHit(in.Name, words)
+}
+
 // ypChecks reads what an entry says against the lists: a name only the
 // platform gives (HY51), what is never listed (HY50), a link outside its
 // field (HY52), the community's words; held says why it is looked at
@@ -398,7 +421,7 @@ func ypCatOK(c *YpCategory, kind string) error {
 // is never said is refused there as well, a word of ours or an account in
 // an address (which may stand beside a casino) is looked at first.
 func (a *App) ypChecks(ctx context.Context, yr YpRules, in *YpIn, cat *YpCategory) (*TextCheck, string, error) {
-	if w := ypWordsHit(in.Name, yr.ReservedWords); w != "" {
+	if w := in.reserved(yr); w != "" {
 		return nil, "", ErrD(http.StatusForbidden, "YP_RESERVED_NAME", "only the platform lists a name with this word", map[string]any{"word": w})
 	}
 	text := in.text()
@@ -635,7 +658,14 @@ type YpSame struct {
 	// Hidden: one that is not out (looked at, folded, taken down): said to be
 	// there, not which
 	Hidden bool `json:"hidden,omitempty"`
+	// Deleted: one they took down themselves within ypSameDeletedDays (HY55)
+	Deleted bool `json:"deleted,omitempty"`
 }
+
+// ypSameDeletedDays: an entry its keeper deleted is the same shop still for
+// so long (HY55): deleted and listed again the next day, what people said
+// of it and its yellow bar were gone (review bea0966 B52a-25).
+const ypSameDeletedDays = 30
 
 // YpSameIn is what the page asks about once a name and a number are in.
 type YpSameIn struct {
@@ -650,7 +680,7 @@ type YpSameIn struct {
 // ypSame is what may be the same shop. To a customer (0: the platform, who
 // reads them all) never a person's services: whose a private number is, is
 // not told (HY8); one that is not out is said to be there, no more (review
-// bea0966 B52a-7).
+// bea0966 B52a-7). Their own they deleted these days are among them (HY55).
 func ypSame(ctx context.Context, q Querier, customerID int64, name string, phones []string, at *LatLng, except int64) ([]YpSame, error) {
 	args := []any{name, phones, except, customerID}
 	near := `$1::text IS NULL`
@@ -662,9 +692,11 @@ func ypSame(ctx context.Context, q Querier, customerID int64, name string, phone
 	rows, err := q.Query(ctx, `SELECT e.code, e.name, e.kind, e.area,
 			e.claimed_at IS NOT NULL OR (e.customer_id IS NOT NULL AND e.added_by IS NULL) OR e.branch_id IS NOT NULL,
 			coalesce(e.customer_id = $4 OR e.added_by = $4, false), CASE WHEN e.phone_keys && $2::text[] THEN 'phone' ELSE 'name' END,
-			e.status <> 'live' OR coalesce(p.status, '') <> 'published' OR EXISTS (SELECT 1 FROM yp_countries y WHERE y.country_code = e.country_code AND y.mode = 'off')
+			e.status <> 'live' OR coalesce(p.status, '') <> 'published' OR EXISTS (SELECT 1 FROM yp_countries y WHERE y.country_code = e.country_code AND y.mode = 'off'),
+			e.status = 'deleted'
 		FROM yp_entries e LEFT JOIN posts p ON p.id = e.post_id
-		WHERE e.status <> 'deleted' AND e.id <> $3 AND (e.phone_keys && $2::text[] OR (`+near+`))
+		WHERE (e.status <> 'deleted' OR e.merged_into IS NULL AND e.updated_at > now() - interval '`+strconv.Itoa(ypSameDeletedDays)+` days'
+			AND (e.customer_id = $4 OR e.added_by = $4)) AND e.id <> $3 AND (e.phone_keys && $2::text[] OR (`+near+`))
 			AND ($4 = 0 OR e.kind <> 'person' OR e.customer_id = $4)
 		ORDER BY e.phone_keys && $2::text[] DESC, e.id LIMIT 5`, args...)
 	if err != nil {
@@ -672,7 +704,7 @@ func ypSame(ctx context.Context, q Querier, customerID int64, name string, phone
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (YpSame, error) {
 		var s YpSame
-		err := r.Scan(&s.Code, &s.Name, &s.Kind, &s.Area, &s.Claimed, &s.Mine, &s.Why, &s.Hidden)
+		err := r.Scan(&s.Code, &s.Name, &s.Kind, &s.Area, &s.Claimed, &s.Mine, &s.Why, &s.Hidden, &s.Deleted)
 		if s.Hidden = s.Hidden && !s.Mine && customerID != 0; s.Hidden {
 			s = YpSame{Why: s.Why, Hidden: true}
 		}
@@ -732,6 +764,8 @@ type YpQuota struct {
 	AddsMax   int  `json:"adds_max"`
 	Today     int  `json:"today"`
 	NewDay    int  `json:"new_day"`
+	// PhoneMax entries one number is on (HY20)
+	PhoneMax  int  `json:"phone_max"`
 	NeedNotes bool `json:"need_notes"`
 	// Mode of the directory in the country: open, view, off
 	Mode string `json:"mode"`
@@ -754,7 +788,7 @@ func (a *App) ypQuota(ctx context.Context, q Querier, customerID int64, country 
 	if err != nil {
 		return nil, nil, yr, err
 	}
-	out := &YpQuota{AddsDay: yr.AddsDay, AddsMax: yr.AddsMax, NewDay: yr.NewDay}
+	out := &YpQuota{AddsDay: yr.AddsDay, AddsMax: yr.AddsMax, NewDay: yr.NewDay, PhoneMax: yr.PhoneMax}
 	if !w.ageOK || w.ageMin < yr.AgeMin {
 		out.Gate = append(out.Gate, "age")
 	}
@@ -904,19 +938,19 @@ func (a *App) CreateYp(ctx context.Context, customerID int64, in YpIn, idemKey s
 		if err != nil {
 			return err
 		}
-		if !in.NotSame {
-			at := &where.at
-			if in.PlaceMode != "shop" {
-				at = nil
-			}
-			same, err := ypSame(ctx, tx, customerID, in.Name, phoneKeys(phones), at, 0)
-			if err != nil {
-				return err
-			}
-			if len(same) > 0 {
-				return errYpSame(same)
-			}
+		at := &where.at
+		if in.PlaceMode != "shop" {
+			at = nil
 		}
+		same, err := ypSame(ctx, tx, customerID, in.Name, phoneKeys(phones), at, 0)
+		if err != nil {
+			return err
+		}
+		if len(same) > 0 && !in.NotSame {
+			return errYpSame(same)
+		}
+		// one deleted and listed again: the platform looks at it first (HY55)
+		relisted := slices.ContainsFunc(same, func(s YpSame) bool { return s.Deleted })
 		// to the feed too: a post of the day, in a city customers see (HY26);
 		// a strict city's waits for the platform (held), the entry out meanwhile
 		feed := ""
@@ -930,7 +964,7 @@ func (a *App) CreateYp(ctx context.Context, customerID int64, in YpIn, idemKey s
 				feed = "held"
 			}
 		}
-		if held == "" && (quota.Newbie || w.level(rules) == "limited") {
+		if held == "" && (quota.Newbie || relisted || w.level(rules) == "limited") {
 			held = "prereview"
 		}
 		media, _, err := readPhotos(ctx, tx, customerID, in.Photos)
@@ -1057,12 +1091,13 @@ type ypRow struct {
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
 	// a store's (HY45): its logo and cover, its brand's page, paused,
-	// only hiring; one made one with another (HY41)
+	// only hiring, only listing homes; one made one with another (HY41)
 	Logo        string
 	Cover       string
 	StoreSlug   string
 	StorePaused bool
 	StoreHire   bool
+	StoreHomes  bool
 	MergedInto  int64
 	// the yellow bar and why (HY33), last asked whether it is still there
 	// (HY35), its numbers hidden for a complaint (HY34)
@@ -1086,7 +1121,7 @@ const ypCols = `e.id, e.code, e.kind, coalesce(e.customer_id, 0), coalesce(e.bra
 	coalesce(e.by_admin, 0), e.auto, e.claimed_at, e.category_id, e.extra_cats, e.name, e.tagline, e.intro, e.photos, e.phones, e.phones_shown,
 	e.messengers, e.website, e.place_mode, e.address, e.lat, e.lng, e.visit_km, e.area, coalesce(e.plaza_id, 0), e.country_code, e.tz, e.hours,
 	e.rest_until, e.langs, e.price_note, e.status, e.fold_why, e.verified, e.confirmed_at, coalesce(e.post_id, 0), e.reveals, e.views,
-	e.changed_at, e.created_at, e.updated_at, e.logo, e.cover, e.store_slug, e.store_paused, e.store_hire, coalesce(e.merged_into, 0),
+	e.changed_at, e.created_at, e.updated_at, e.logo, e.cover, e.store_slug, e.store_paused, e.store_hire, e.store_homes, coalesce(e.merged_into, 0),
 	e.flag_until, e.flag_reason, e.asked_at, e.held_at, coalesce(p.status, 'deleted'), ` + ypLikesSQL + `, coalesce(p.comments, 0),
 	coalesce(p.plaza, ''), coalesce(p.customer_id, 0), e.ops_src`
 
@@ -1102,7 +1137,7 @@ func scanYpWith(r pgx.CollectableRow, more ...any) (*ypRow, error) {
 		&e.CategoryID, &e.ExtraCats, &e.Name, &e.Tagline, &e.Intro, &photos, &phones, &e.PhonesShown, &msgs, &e.Website, &e.PlaceMode,
 		&e.Address, &e.Lat, &e.Lng, &e.VisitKm, &e.Area, &e.PlazaID, &e.Country, &e.TZ, &hours, &e.RestUntil, &e.Langs, &e.PriceNote,
 		&e.Status, &e.FoldWhy, &e.Verified, &e.ConfirmedAt, &e.PostID, &e.Reveals, &e.Views, &e.ChangedAt, &e.CreatedAt, &e.UpdatedAt,
-		&e.Logo, &e.Cover, &e.StoreSlug, &e.StorePaused, &e.StoreHire, &e.MergedInto,
+		&e.Logo, &e.Cover, &e.StoreSlug, &e.StorePaused, &e.StoreHire, &e.StoreHomes, &e.MergedInto,
 		&e.FlagUntil, &e.FlagReason, &e.AskedAt, &e.HeldAt, &e.PostStatus, &e.Likes, &e.Comments,
 		&e.PostPlaza, &e.PostBy, &opsSrc}, more...)...); err != nil {
 		return nil, err
@@ -1195,6 +1230,12 @@ func (a *App) EditYp(ctx context.Context, customerID int64, code string, in YpIn
 		if err := in.clean(); err != nil {
 			return err
 		}
+		if in.At == nil {
+			// not said: where it was, not where they are now (review bea0966
+			// B52a-16: a word changed moved it to the city of their new address)
+			in.At = &LatLng{e.Lat, e.Lng}
+		}
+		in.was, in.looked = e.Name, e.ClaimedAt != nil && e.Verified
 		cat, extra, err := ypCats(ctx, tx, &in)
 		if err != nil {
 			return err
@@ -1267,10 +1308,13 @@ func (a *App) EditYp(ctx context.Context, customerID int64, code string, in YpIn
 		// folded after reports, or taken down, it stays so (as a post does): a
 		// word changed put it back among those waiting, as if it were new
 		// (review bea0966 B52a-9); its way back is the appeal (HY53)
-		if e.PostStatus == "folded" || e.PostStatus == "removed" {
-			held = ""
+		stays := ""
+		if st := e.state(); st == "removed" || e.PostStatus == "folded" {
+			held, stays = "", st
 		}
-		media, _, err := readPhotos(ctx, tx, customerID, in.Photos)
+		// the pictures it has are the one's who listed it, when it was claimed
+		// (review bea0966 B52a-11)
+		media, err := readPhotosOr(ctx, tx, customerID, in.Photos, e.Photos)
 		if err != nil {
 			return err
 		}
@@ -1298,9 +1342,15 @@ func (a *App) EditYp(ctx context.Context, customerID int64, code string, in YpIn
 			nameMoved || numbersMoved); err != nil {
 			return err
 		}
+		out.ID, out.PostID, out.Status = e.ID, e.PostID, "live"
+		if e.PostID == 0 {
+			// taken down so long ago that its post is no longer kept
+			out.Status = stays
+			return nil
+		}
 		next := "published"
 		switch {
-		case e.PostStatus == "folded" || e.PostStatus == "removed":
+		case stays != "":
 			next = e.PostStatus
 		case held != "":
 			next = "pending"
@@ -1317,13 +1367,12 @@ func (a *App) EditYp(ctx context.Context, customerID int64, code string, in YpIn
 			where.area, in.Lang); err != nil {
 			return err
 		}
-		out.ID, out.PostID, out.Status = e.ID, e.PostID, "live"
-		switch next {
-		case "pending":
-			out.Status = "review"
-		case "folded", "removed":
-			out.Status = next
+		if stays != "" {
+			out.Status = stays
 			return nil
+		}
+		if next == "pending" {
+			out.Status = "review"
 		}
 		return a.afterCustomerPost(ctx, tx, rules, e.PostID, customerID, next, held, chk)
 	})
@@ -1346,8 +1395,11 @@ func (a *App) PauseYp(ctx context.Context, customerID int64, code string, on boo
 		case !on && e.Status == "paused":
 			_, err = tx.Exec(ctx, `UPDATE yp_entries SET status='live', updated_at=now() WHERE id=$1`, e.ID)
 		case !on && e.Status == "folded" && (e.FoldWhy == "stale" || e.FoldWhy == "flags" || e.FoldWhy == "unkept"):
-			// folded for want of an answer: back once its keeper says it is still there (HY36)
-			_, err = tx.Exec(ctx, `UPDATE yp_entries SET status='live', fold_why='', confirmed_at=now(), updated_at=now() WHERE id=$1`, e.ID)
+			// folded for want of an answer: back once its keeper says it is still
+			// there (HY36), as 还在营业 does: a code again where that takes one, its
+			// yellow bar down (it folded it again ten minutes later; review
+			// bea0966 B52b-5)
+			err = ypStillThere(ctx, tx, customerID, e)
 		}
 		return err
 	})

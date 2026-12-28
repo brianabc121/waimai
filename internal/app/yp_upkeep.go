@@ -271,24 +271,29 @@ func (a *App) ConfirmYp(ctx context.Context, customerID int64, code string) erro
 		if err != nil {
 			return err
 		}
-		if e.state() == "removed" {
-			return errYpNotFound
-		}
-		if e.own() && ypNeedsCode(e) {
-			var ok bool
-			// one of its numbers is the one they sign in with, or took our code today
-			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM customers WHERE id=$1 AND phone = ANY($2))
-				OR EXISTS (SELECT 1 FROM yp_phone_checks WHERE customer_id=$1 AND phone = ANY($2) AND checked_at > now() - interval '1 day')`,
-				customerID, phoneKeys(e.Phones)).Scan(&ok); err != nil {
-				return err
-			}
-			if !ok {
-				return ErrD(http.StatusForbidden, "YP_PHONE_UNCHECKED", "take a code to its number first",
-					map[string]any{"phones": phoneKeys(e.Phones)})
-			}
-		}
-		return ypConfirm(ctx, tx, e)
+		return ypStillThere(ctx, tx, customerID, e)
 	})
+}
+
+// ypStillThere is ConfirmYp of an entry loaded and locked.
+func ypStillThere(ctx context.Context, tx pgx.Tx, customerID int64, e *ypRow) error {
+	if e.state() == "removed" {
+		return errYpNotFound
+	}
+	if e.own() && ypNeedsCode(e) {
+		var ok bool
+		// one of its numbers is the one they sign in with, or took our code today
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM customers WHERE id=$1 AND phone = ANY($2))
+			OR EXISTS (SELECT 1 FROM yp_phone_checks WHERE customer_id=$1 AND phone = ANY($2) AND checked_at > now() - interval '1 day')`,
+			customerID, phoneKeys(e.Phones)).Scan(&ok); err != nil {
+			return err
+		}
+		if !ok {
+			return ErrD(http.StatusForbidden, "YP_PHONE_UNCHECKED", "take a code to its number first",
+				map[string]any{"phones": phoneKeys(e.Phones)})
+		}
+	}
+	return ypConfirm(ctx, tx, e)
 }
 
 // ypNeedsCode: a person's entry, or one a number of which was checked by
@@ -303,16 +308,32 @@ func ypNeedsCode(e *ypRow) bool {
 	return slices.ContainsFunc(e.Phones, func(p ypPhone) bool { return p.OK != nil })
 }
 
+// ypConfirm: the entry is still there: its yellow bar comes down, the flags
+// of it are answered, and one folded for want of an answer is out again
+// (one the platform folded meanwhile, once it lets it go: fold_from).
 func ypConfirm(ctx context.Context, tx pgx.Tx, e *ypRow) error {
 	if _, err := tx.Exec(ctx, `UPDATE yp_entries SET confirmed_at=now(), asked_at=NULL, flag_until=NULL, flag_reason='',
 			status = CASE WHEN status = 'folded' AND fold_why IN ('stale', 'flags', 'unkept') THEN 'live' ELSE status END,
 			fold_why = CASE WHEN status = 'folded' AND fold_why IN ('stale', 'flags', 'unkept') THEN '' ELSE fold_why END,
+			fold_from = CASE WHEN fold_from IN ('stale', 'flags', 'unkept') THEN '' ELSE fold_from END,
 			updated_at=now()
 		WHERE id=$1`, e.ID); err != nil {
 		return err
 	}
 	_, err := tx.Exec(ctx, `UPDATE yp_flags SET status='done', closed_at=now() WHERE entry_id=$1 AND status='open' AND reason = ANY($2)`,
 		e.ID, ypBarReasons)
+	return err
+}
+
+// ypLookedAt: an editor of the platform's looked at an entry it keeps: it is
+// still there, and all that people said is wrong with it is answered. Nobody
+// else could: the bar stayed up, then folded it for good (review bea0966
+// B52b-4).
+func ypLookedAt(ctx context.Context, tx pgx.Tx, e *ypRow) error {
+	if err := ypConfirm(ctx, tx, e); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `UPDATE yp_flags SET status='done', closed_at=now() WHERE entry_id=$1 AND status='open'`, e.ID)
 	return err
 }
 
@@ -451,8 +472,19 @@ type YpClaimIn struct {
 // ypClaimable: a shop or an institution someone else listed, not claimed,
 // not a store's, not the platform's, not taken down.
 func ypClaimable(e *ypRow) bool {
-	return e.CustomerID == 0 && e.BranchID == 0 && e.ByAdmin == 0 && e.Kind != "person" && e.MergedInto == 0 &&
-		e.Status != "deleted" && e.PostStatus != "removed"
+	return e.CustomerID == 0 && e.BranchID == 0 && e.ByAdmin == 0 && e.Kind != "person" && e.there()
+}
+
+// there: not deleted, made one with another or taken down.
+func (e *ypRow) there() bool {
+	st := e.state()
+	return st != "deleted" && st != "removed" && e.MergedInto == 0
+}
+
+// ypAppealable: a shop or an institution someone claimed, whom another says
+// it is not of (HY43).
+func ypAppealable(e *ypRow) bool {
+	return e.CustomerID != 0 && e.BranchID == 0 && e.ByAdmin == 0 && e.Kind != "person" && e.there()
 }
 
 var errYpNotClaimable = Err(http.StatusConflict, "YP_NOT_CLAIMABLE", "this entry is not one to claim")
@@ -534,7 +566,8 @@ func (a *App) YpClaimCode(ctx context.Context, customerID int64, code string, i 
 // ClaimYp makes the customer the keeper of a shop someone else listed, by
 // the code texted to its number (HY39): marked claimed, that number
 // checked, theirs to change (what changes its name or number in 30 days is
-// looked at first, HY43); their own recommendation of it goes (HY28); the
+// looked at first, HY43); 平台核实 as it was, for the platform looked at
+// nothing (HY9); their own recommendation of it goes (HY28); the
 // one who listed it is thanked; others waiting on the platform for it are
 // told it was claimed (they may appeal).
 func (a *App) ClaimYp(ctx context.Context, customerID int64, code string, in YpClaimIn) (*SavedYp, error) {
@@ -576,7 +609,7 @@ func (a *App) ClaimYp(ctx context.Context, customerID int64, code string, in YpC
 		phones := slices.Clone(e.Phones)
 		phones[in.Phone].OK = &now
 		pj, _ := json.Marshal(phones)
-		if _, err := tx.Exec(ctx, `UPDATE yp_entries SET customer_id=$2, claimed_at=now(), phones=$3, verified=true, updated_at=now() WHERE id=$1`,
+		if _, err := tx.Exec(ctx, `UPDATE yp_entries SET customer_id=$2, claimed_at=now(), phones=$3, updated_at=now() WHERE id=$1`,
 			e.ID, customerID, pj); err != nil {
 			return err
 		}
@@ -615,7 +648,11 @@ func (a *App) ClaimYp(ctx context.Context, customerID int64, code string, in YpC
 			Link:    "/directory/" + e.Code, Key: "yp.claimed", Args: map[string]string{"name": e.Name}})
 	}
 	for _, c := range others {
-		_ = tell(ctx, a.DB, c, ypClaimGone(e))
+		// not of their own claim: they asked with photos, then took the code
+		// (review bea0966 B52b-19)
+		if c != customerID {
+			_ = tell(ctx, a.DB, c, ypClaimGone(e))
+		}
 	}
 	return out, nil
 }
@@ -698,8 +735,7 @@ func (a *App) AskYpClaim(ctx context.Context, customerID int64, code string, in 
 				return errYpNotClaimable
 			}
 		case "appeal":
-			if e.CustomerID == 0 || e.CustomerID == customerID || e.BranchID != 0 || e.ByAdmin != 0 || e.Kind == "person" ||
-				e.Status == "deleted" || e.PostStatus == "removed" {
+			if !ypAppealable(e) || e.CustomerID == customerID {
 				return errYpNotClaimable
 			}
 		}
@@ -748,18 +784,20 @@ func (a *App) myYpClaim(ctx context.Context, q Querier, customerID, entryID int6
 // AdminYpClaim is a claim as the platform's tab shows it: the entry, who
 // asks, and, for an appeal, who keeps it now and how they came to.
 type AdminYpClaim struct {
-	ID        int64       `json:"id"`
-	Kind      string      `json:"kind"`
-	Role      string      `json:"role"`
-	Phone     string      `json:"phone,omitempty"`
-	Note      string      `json:"note,omitempty"`
-	Status    string      `json:"status"`
-	Why       string      `json:"why,omitempty"`
-	CreatedAt time.Time   `json:"created_at"`
-	Entry     YpCard      `json:"entry"`
-	Phones    []string    `json:"phones"`
-	Address   string      `json:"address,omitempty"`
-	Who       *AdminYpWho `json:"who"`
+	ID        int64     `json:"id"`
+	Kind      string    `json:"kind"`
+	Role      string    `json:"role"`
+	Phone     string    `json:"phone,omitempty"`
+	Note      string    `json:"note,omitempty"`
+	Status    string    `json:"status"`
+	Why       string    `json:"why,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+	Entry     YpCard    `json:"entry"`
+	// State of the entry: deleted or removed, there is nothing to give (B52b-9)
+	State   string      `json:"state"`
+	Phones  []string    `json:"phones"`
+	Address string      `json:"address,omitempty"`
+	Who     *AdminYpWho `json:"who"`
 	// an appeal's other side: who keeps it, since when, and the claim that made them
 	Keeper   *AdminYpWho  `json:"keeper,omitempty"`
 	KeptFrom *time.Time   `json:"kept_from,omitempty"`
@@ -813,7 +851,7 @@ func (a *App) AdminYpClaims(ctx context.Context, status string) ([]AdminYpClaim,
 			return nil, err
 		}
 		c := x.c
-		c.Entry, c.Phones, c.Address = *e.card(yr, cats, nil, time.Now()), phoneKeys(e.Phones), e.Address
+		c.Entry, c.State, c.Phones, c.Address = *e.card(yr, cats, nil, time.Now()), e.state(), phoneKeys(e.Phones), e.Address
 		if c.Who, err = a.adminYpWho(ctx, x.who); err != nil {
 			return nil, err
 		}
@@ -898,7 +936,9 @@ func (a *App) DecideYpClaim(ctx context.Context, actor AdminActor, id int64, app
 				return err
 			}
 		case "appeal":
-			if e.CustomerID == 0 || e.BranchID != 0 || e.ByAdmin != 0 {
+			// deleted, or taken down, since it was asked: it was moved, and the
+			// one who asked had nothing (review bea0966 B52b-9)
+			if !ypAppealable(e) {
 				return errYpNotClaimable
 			}
 			set := `customer_id=$2, claimed_at=now(), updated_at=now()`
@@ -947,7 +987,9 @@ func (a *App) DecideYpClaim(ctx context.Context, actor AdminActor, id int64, app
 			return err
 		}
 		for _, c := range gone {
-			notes = append(notes, note{c, ypClaimGone(e)})
+			if c != customerID {
+				notes = append(notes, note{c, ypClaimGone(e)})
+			}
 		}
 		return adminAudit(ctx, tx, actor, "yp.claim_ok", "yp_claims", id, map[string]any{"code": e.Code, "kind": kind, "from": before})
 	})

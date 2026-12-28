@@ -141,7 +141,9 @@ func fxSig(v float64, n int, lang string) string {
 	if v == 0 || math.IsNaN(v) || math.IsInf(v, 0) {
 		return fxNum(0, 0, lang)
 	}
-	whole := int(math.Floor(math.Log10(math.Abs(v)))) + 1
+	// rounded first: 9.99996 is 10.000, not 10.0000 (rates.ts sig)
+	r, _ := strconv.ParseFloat(strconv.FormatFloat(math.Abs(v), 'e', n-1, 64), 64)
+	whole := int(math.Floor(math.Log10(r))) + 1
 	return fxNum(v, min(10, max(0, n-whole)), lang)
 }
 
@@ -200,6 +202,7 @@ type fxFsView struct {
 	Parts      []fxFsPart
 	SourceT    string
 	Source     string
+	Pushed     []string // where a money's price is from when the platform gives it (YY81)
 	Disclaimer string
 	Foot       []fsLink
 }
@@ -213,7 +216,7 @@ var fxFsTpl = fsTemplate("rates", fsCrumbs+`
 {{range .Tables}}<table class="fs-table"><caption>{{.Caption}}</caption><thead><tr>{{range .Head}}<th>{{.}}</th>{{end}}</tr></thead><tbody>{{range .Rows}}<tr>{{range .}}<td>{{.}}</td>{{end}}</tr>{{end}}</tbody></table>{{end}}
 {{range .Parts}}<section><h2>{{.Title}}</h2><p class="fs-text">{{.Text}}</p></section>{{end}}
 {{range .Groups}}<section><h2>{{.Title}}</h2><ul class="fs-links">{{range .Links}}<li><a href="{{.Href}}">{{.Text}}</a></li>{{end}}</ul></section>{{end}}
-<section><h2>{{.SourceT}}</h2><p class="fs-sub">{{.Source}} · <a href="https://frankfurter.dev" target="_blank" rel="noopener">frankfurter.dev</a></p><p class="fs-sub">{{.Disclaimer}}</p></section>
+<section><h2>{{.SourceT}}</h2>{{if .Source}}<p class="fs-sub">{{.Source}} · <a href="https://frankfurter.dev" target="_blank" rel="noopener">frankfurter.dev</a></p>{{end}}{{range .Pushed}}<p class="fs-sub">{{.}}</p>{{end}}<p class="fs-sub">{{.Disclaimer}}</p></section>
 <p class="fs-sub">{{range $i, $l := .Foot}}{{if $i}} · {{end}}<a href="{{$l.Href}}">{{$l.Text}}</a>{{end}}</p>
 </main>`)
 
@@ -260,7 +263,32 @@ func (p *page) fxFoot() []fsLink {
 }
 
 func (p *page) fxView(h1 string) fxFsView {
-	return fxFsView{H1: h1, SourceT: p.fxText("source_t"), Source: p.fxText("source"), Disclaimer: p.fxText("disclaimer"), Foot: p.fxFoot()}
+	source := p.fxText("source")
+	if p.a.fxSourceKind() == "oxr" {
+		source = p.fxText("source_oxr")
+	}
+	return fxFsView{H1: h1, SourceT: p.fxText("source_t"), Source: source, Disclaimer: p.fxText("disclaimer"), Foot: p.fxFoot()}
+}
+
+// fxPushed says where the prices the platform gives are from, as the page's
+// foot does; the central banks' line goes when every money but the dollar is
+// one of them (review bea0966 B53-12).
+func (p *page) fxPushed(v *fxFsView, pushed map[string]string, codes ...string) {
+	others := false
+	for _, c := range codes {
+		note, ok := pushed[c]
+		if !ok {
+			others = others || c != "USD"
+			continue
+		}
+		if note == "" {
+			note = p.fxText("pushed")
+		}
+		v.Pushed = append(v.Pushed, fxName(c, p.lang)+fxColon(p.lang)+note)
+	}
+	if len(v.Pushed) > 0 && !others {
+		v.Source = ""
+	}
 }
 
 // fxLD is the page's structured data with its crumbs (BreadcrumbList).
@@ -306,6 +334,20 @@ func (p *page) fxHome() (*PageHead, error) {
 	if len(rates.Links) > 0 {
 		v.Groups = append(v.Groups, rates)
 	}
+	on := []string{b.Local}
+	if b.Hero != nil {
+		on = append(on, b.Hero.Base)
+		if n := b.Notes[b.Hero.Base]; n != "" {
+			v.Lines = append(v.Lines, n)
+		}
+	}
+	if n := b.Notes[b.Local]; n != "" {
+		v.Lines = append(v.Lines, n)
+	}
+	for i := range b.Rows {
+		on = append(on, b.Rows[i].Base)
+	}
+	p.fxPushed(&v, b.Pushed, on...)
 	mall, err := a.fxMallCountries(ctx)
 	if err != nil {
 		return nil, err
@@ -375,6 +417,7 @@ func (p *page) fxPair(b, q string) (*PageHead, error) {
 	crumbs := []fsLink{{Text: p.fxText("title"), Href: p.local("/rates")}, {Text: h1, Href: p.local(path)}}
 	v := p.fxView(h1)
 	v.Crumbs = crumbs[:1]
+	p.fxPushed(&v, month.Pushed, base, quote)
 	brand := p.t("sys.seo.brand")
 	code := base + "/" + quote
 	if month.NoData || month.Row == nil {
@@ -392,6 +435,12 @@ func (p *page) fxPair(b, q string) (*PageHead, error) {
 	v.Lines = append(v.Lines, p.fxText("source_day", "day", r.Day))
 	if r.Stale {
 		v.Lines = append(v.Lines, p.fxText("stale", "day", r.Day))
+	}
+	for _, c := range []string{base, quote} {
+		// what one really gets may be far off it (HL37)
+		if n := month.Notes[c]; n != "" {
+			v.Lines = append(v.Lines, n)
+		}
 	}
 	st := month.Stats
 	num := func(x float64) string { return fxSig(x*float64(u), 5, p.lang) }
@@ -430,7 +479,8 @@ func (p *page) fxPair(b, q string) (*PageHead, error) {
 			digits = c.Digits
 		}
 		for _, x := range xs {
-			t.Rows = append(t.Rows, []string{fxNum(x, 0, p.lang), fxNum(x*rate, digits, p.lang)})
+			_, frac, _ := strings.Cut(strconv.FormatFloat(x, 'f', -1, 64), ".")
+			t.Rows = append(t.Rows, []string{fxNum(x, min(len(frac), 6), p.lang), fxNum(x*rate, digits, p.lang)})
 		}
 		if len(t.Rows) > 0 {
 			v.Tables = append(v.Tables, t)
@@ -456,7 +506,11 @@ func (p *page) fxPair(b, q string) (*PageHead, error) {
 	}
 	v.Groups = append(v.Groups, more)
 	h.Title = p.fxText("pair_t", append(names, "pair", code, "v", fxSig(r.V*float64(u), 5, p.lang))...) + " - " + brand
-	desc := p.fxText("pair_d", "line", line, "hi", num(st.Hi), "lo", num(st.Lo), "day", r.Day)
+	pairD := "pair_d"
+	if len(month.Pushed) > 0 {
+		pairD = "pair_d_pushed"
+	}
+	desc := p.fxText(pairD, "line", line, "hi", num(st.Hi), "lo", num(st.Lo), "day", r.Day)
 	h.Description = seoClip(desc, p.lang)
 	h.OGTitle, h.OGDescription, h.OGURL = h.Title, h.Description, h.Canonical
 	h.Body = render(fxFsTpl, v)
@@ -522,8 +576,21 @@ func (a *App) fxSitemapURLs(ctx context.Context, origin string) ([]smURL, error)
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
+	// a money without a price for 15 days: its pairs' pages say noindex, and
+	// are not given either (review bea0966 B53-13)
+	priced := map[string]bool{}
+	curs, err := a.FxCurrencyList(ctx, "en")
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range curs {
+		priced[c.Code] = true
+	}
 	for _, k := range keys {
 		base, quote, _ := strings.Cut(k, "-")
+		if !priced[base] || !priced[quote] {
+			continue
+		}
 		u := origin + fxPairPath(base, quote)
 		urls = append(urls, smURL{Loc: u, LastMod: last, Alts: alternates(u, indexLangs(indexed[k], nil))})
 	}
