@@ -22,7 +22,8 @@ export interface Overview {
 export interface Ref { id: string; title: string }
 export interface Miss {
   side: Side; lang: string; text: string; n: number; people: number; why: Record<string, number>
-  pages: string[]; gave: Ref[]; notes: string[]; also: string[]; asks: number[]; last: string
+  // gave: what it was given; related: what an answer to it may point to
+  pages: string[]; gave: Ref[]; related: Ref[]; notes: string[]; also: string[]; asks: number[]; last: string
 }
 export interface Hard {
   side: Side; entry: string; title: string; where: string; kind: string
@@ -114,6 +115,7 @@ extend({
     'The questions not found that became a word or an answer (in the last 30 days, not in the test set yet) can be copied as test questions: paste them into the questions of internal/help/testdata/questions.json and run make help-check; a miss is mended in the catalog’s words, never in the question. The platform’s own answers are not in the files: only the entries they point to are kept.'],
   'ad.fh.e.real_n': ['有 {n} 句可以补', '{n} to add'], 'ad.fh.e.real_none': ['现在没有可以补的。', 'None to add now.'],
   'ad.fh.e.copy': ['复制成测试句', 'Copy as test questions'], 'ad.fh.e.copied': ['已复制 {n} 句', '{n} copied'],
+  'ad.fh.e.not_copied': ['浏览器不让复制，{n} 句都在下面的框里，请自己选中复制', 'The browser would not copy them: all {n} are in the box below, to copy by hand'],
   'ad.fh.e.err.HELPER_EVAL_RUNNING': ['已经有一次在跑，等它跑完。', 'One is running: wait for it to end.'],
   'ad.fh.e.err.HELPER_NO_MODEL': ['现在不问模型，跑不了评测。', 'No model is asked now: nothing to evaluate.'],
   'ad.fh.tab.overview': ['概况', 'Overview'], 'ad.fh.tab.misses': ['没找到的问题', 'Not found'], 'ad.fh.tab.hard': ['最难找的地方', 'Hardest to find'],
@@ -178,6 +180,7 @@ extend({
   'ad.fh.s.limits_hint': ['到了上限只用本地搜索。访客按设备算，同一个网络地址最多 4 台设备的量', 'Past the limit only the local search. Visitors by device, at most 4 devices’ worth from one address'],
   'ad.fh.s.l.visitor': ['访客', 'Visitor'], 'ad.fh.s.l.customer': ['顾客', 'Customer'], 'ad.fh.s.l.staff': ['员工', 'Staff member'], 'ad.fh.s.l.store': ['每家门店合计', 'Each store, all its staff'],
   'ad.fh.s.budget': ['平台每天预算（美元）', 'Platform’s budget a day (USD)'], 'ad.fh.s.budget_hint': ['用完了今天只用本地搜索；到八成提醒一次', 'Used up: only the local search today; a note at 80%'],
+  'ad.fh.s.none': ['设置没读出来，先不能改', 'The settings did not come, so they cannot be changed yet'],
   'ad.fh.s.saved': ['已保存，各人的浏览器半小时内拿到', 'Saved; browsers get it within half an hour'],
   // 提示
   'ad.fh.t.on': ['小河马的提示', 'The hippo’s tips'], 'ad.fh.t.on_hint': ['页面上停下来时偶尔说一句有用的（不推销、不报金额）；每个人还能自己设成安静', 'A useful line now and then when someone stops (no selling, no amounts); each person may set it quiet'],

@@ -413,7 +413,9 @@ func (a *App) chatVideoKey(ctx context.Context, tx pgx.Tx, to ChatVideoTo) (stri
 		if err != nil {
 			return "", err
 		}
-		if t.Kind != to.Kind || !t.belongs(to.Deal) {
+		// a home's conversation is of kind house, and its videos go by a
+		// listing's rules (review bea0966 B49-6)
+		if dealVideoFamily(t.Kind) != to.Kind || !t.belongs(to.Deal) {
 			return "", errDealNotFound
 		}
 		return dealVideoKey(t, to.Deal), nil
@@ -802,6 +804,14 @@ func (a *App) chatVideoMade(ctx context.Context, v *video, state string, out *me
 // through the chat's own sending, which says no as it would to them (the
 // conversation closed, blocked, muted). Sent again, the message is found
 // by its id rather than sent twice.
+//
+// While it goes, "不发了" pressed now waits, and is told that it is in the
+// chat already; it was told "done" and the other side got the video all the
+// same (review d70f746 B49-11). The two wait for each other by a lock of
+// their own (videoGoing), not by the video's row: the message goes through
+// another connection, and closing the account, which holds the customer the
+// message waits for, wants that row (review bea0966 B49-9: the three of them
+// waited for good, where the database sees no deadlock).
 func (a *App) runVideoSend(ctx context.Context, id int64) error {
 	v, err := a.videoIn(ctx, id, "sending")
 	if err != nil || v == nil || v.chatFile == nil {
@@ -810,17 +820,17 @@ func (a *App) runVideoSend(ctx context.Context, id int64) error {
 	var sendErr error
 	if err := a.inTx(ctx, func(tx pgx.Tx) error {
 		sendErr = nil
-		// held while it goes: "不发了" pressed now waits, and is told that it
-		// is in the chat already; it was told "done" and the other side got
-		// the video all the same (review d70f746 B49-11)
+		if err := videoGoing(ctx, tx, id); err != nil {
+			return err
+		}
 		var here bool
-		if err := tx.QueryRow(ctx, `SELECT state='sending' FROM videos WHERE id=$1 FOR UPDATE`, id).Scan(&here); err != nil || !here {
+		if err := tx.QueryRow(ctx, `SELECT state='sending' FROM videos WHERE id=$1`, id).Scan(&here); err != nil || !here {
 			return err // called off meanwhile
 		}
 		msg, err := a.sendChatVideo(ctx, v)
 		// what the conversation says no to does not go; asked too fast, it waits
 		var e *Error
-		if errors.As(err, &e) && e.Status < http.StatusInternalServerError && e.Status != http.StatusTooManyRequests {
+		if errors.As(err, &e) && e.Status < http.StatusInternalServerError && !videoWaits[e.Code] {
 			return failVideo(ctx, tx, id, "refused", e.Code)
 		}
 		if err != nil {
@@ -836,6 +846,19 @@ func (a *App) runVideoSend(ctx context.Context, id int64) error {
 		return a.videoJobError(ctx, id, sendErr)
 	}
 	return nil
+}
+
+// videoWaits are the refusals that pass by themselves in a moment: the job
+// tries again. Any other is the conversation's answer, a day's messages used
+// up or an answer to be waited for among them (review bea0966 B49-5: those
+// were tried five times over, and then said to be the server's fault).
+var videoWaits = map[string]bool{"TOO_SOON": true, "TOO_FAST": true, "CHAT_TOO_FAST": true}
+
+// videoGoing holds a chat's video while it goes into its conversation, or is
+// called off: the first statement of its transaction.
+func videoGoing(ctx context.Context, tx pgx.Tx, id int64) error {
+	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('video_going:' || $1::bigint::text, 0))`, id)
+	return err
 }
 
 // sendChatVideo sends the message of a chat's video, and answers its id.
@@ -869,17 +892,23 @@ func (a *App) sendChatVideo(ctx context.Context, v *video) (string, error) {
 }
 
 // cleanChatVideos is part of the clean-up: a chat's video is kept as long as
-// the rules say (Q6); a rider chat's and a group's reported are kept as their
+// the rules say (Q6); one that was reported is kept as the conversation's
 // other files are.
 func (a *App) cleanChatVideos(ctx context.Context) error {
 	r, err := readVideoRules(ctx, a.DB)
 	if err != nil {
 		return err
 	}
-	// a group's that was reported or held stays while the platform deals with it, and a while after (as its voice messages do)
+	// a group's that was reported or held stays while the platform deals with
+	// it, and a while after (as its voice messages do); so does one of a
+	// conversation of two people (review bea0966 B49-8: the platform opened
+	// the report and the video was gone)
 	if _, err := a.DB.Exec(ctx, `DELETE FROM chat_media f WHERE f.kind='video' AND f.created_at < now() - make_interval(days => $1)
 		AND NOT EXISTS (SELECT 1 FROM chat_group_messages m JOIN moderation_cases c ON c.target_kind = 'gmsg' AND c.target_id = m.id
-			WHERE m.video = f.token AND (c.status = 'open' OR c.closed_at > now() - make_interval(days => $2)))`, r.Chat.KeepDays, chatReportKeepDays); err != nil {
+			WHERE m.video = f.token AND m.video <> '' AND (c.status = 'open' OR c.closed_at > now() - make_interval(days => $2)))
+		AND NOT (f.peer ~ '^d_[0-9]+$' AND EXISTS (SELECT 1 FROM deal_messages m JOIN moderation_cases c ON c.target_kind = 'deal' AND c.target_id = m.id
+			WHERE m.thread_id = CASE WHEN f.peer ~ '^d_[0-9]+$' THEN substring(f.peer FROM 3)::bigint END AND m.kind = 'video' AND m.data->>'token' = f.token
+				AND (c.status = 'open' OR c.closed_at > now() - make_interval(days => $2))))`, r.Chat.KeepDays, chatReportKeepDays); err != nil {
 		return err
 	}
 	// a conversation of two people that was deleted takes its videos along

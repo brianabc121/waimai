@@ -3,7 +3,8 @@
 // and the helper answers by the same ones, so that what it says one can
 // open is what the menu shows. The head office's menu (views/hq/HqLayout.vue)
 // goes by hqCan and is here too.
-import { can, currentRole, hqCan, isOwner, sellsGoods, sellsHome, sellsParcel, sellsServices, session } from '../session'
+import { can, currentHQ, currentRole, hqCan, isOwner, sellsGoods, sellsHome, sellsParcel, sellsServices, session } from '../session'
+import type { BranchRole } from '../types'
 import { customer } from '../customer'
 import { pagePerms } from '../perms'
 
@@ -98,10 +99,20 @@ export interface Reachable {
 }
 
 // what a store is, for an entry's "for" (internal/help/help.go storeKinds)
-const IS: Record<string, () => boolean> = {
-  goods: sellsGoods, services: sellsServices, parcel: sellsParcel, home: sellsHome,
-  classes: () => !!currentRole()?.classes, tables: () => !!currentRole()?.tables,
-  hire: hireOnly, nohire: () => !hireOnly(),
+// ("goods" and "services" as sellsGoods and sellsServices of session.ts say)
+const IS: Record<string, (r: BranchRole | null) => boolean> = {
+  goods: r => r?.goods ?? true, services: r => r?.services ?? r?.goods === undefined, parcel: r => !!r?.parcel, home: r => !!r?.home,
+  classes: r => !!r?.classes, tables: r => !!r?.tables,
+  hire: r => !!r?.hire_only, nohire: r => !r?.hire_only,
+}
+const isKind = (kinds: string[], r: BranchRole | null) => kinds.some(k => IS[k]?.(r))
+// chainKind: at the head office, one of the chain's stores is of these kinds;
+// someone who has none of the stores (its finance) is told all
+// (review bea0966 F31-17)
+function chainKind(kinds: string[]): boolean {
+  const mid = currentHQ()?.merchant_id
+  const stores = (session.user?.roles ?? []).filter(r => r.merchant_id === mid)
+  return !stores.length || stores.some(r => isKind(kinds, r))
 }
 
 // The platform's back office (views/admin/AdminLayout.vue): a platform admin
@@ -117,7 +128,9 @@ export function reach(side: string, e: Reachable): Reach {
   const extra = e.who?.perm ?? []
   if (side === 'customer') return e.who?.login && !customer.verified ? { why: 'login', perms: [] } : { why: '', perms: [] }
   if (side === 'admin') return path && !adminShows(path) ? { why: 'perm', perms: ['platform'] } : { why: '', perms: [] }
+  const kinds = e.for?.kinds ?? []
   if (side === 'hq') {
+    if (kinds.length && !chainKind(kinds)) return { why: 'kind', perms: [] }
     const need = hqNeeds(path)
     return need && !hqCan(need) ? { why: 'perm', perms: [need] } : { why: '', perms: [] }
   }
@@ -128,8 +141,7 @@ export function reach(side: string, e: Reachable): Reach {
     const more = PERM[path]
     if (more && !can(...more)) return { why: 'perm', perms: more }
   }
-  const kinds = e.for?.kinds ?? []
-  if (kinds.length && !kinds.some(k => IS[k]?.())) return { why: 'kind', perms: [] }
+  if (kinds.length && !isKind(kinds, currentRole())) return { why: 'kind', perms: [] }
   if (e.who?.owner && !isOwner()) return { why: 'perm', perms: ['owner'] }
   if (extra.length && !can(...extra)) return { why: 'perm', perms: extra }
   return { why: '', perms: [] }

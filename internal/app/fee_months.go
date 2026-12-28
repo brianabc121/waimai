@@ -14,7 +14,7 @@ import (
 // over does not change; a refund of last month's order is an entry of this
 // month. The statements read the kept months and add up what came after
 // them. The nightly check adds every month up again from the book's first
-// posting (rule CF-W1, docs/BALANCE_CHECK.md): a book with a month that is
+// posting (rule W79, docs/BALANCE_CHECK.md): a book with a month that is
 // not the same is read live until the platform looked.
 
 const faultFeeMonth = "fee_month"

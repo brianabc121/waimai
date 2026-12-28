@@ -2,6 +2,9 @@ package app
 
 import (
 	"context"
+	"fmt"
+	"log"
+	"runtime/debug"
 	"slices"
 	"strconv"
 	"sync"
@@ -56,8 +59,18 @@ func (a *App) UserToRead(ctx context.Context, token string) (*User, error) {
 	c.mu.Unlock()
 	// The requests of one page come together and wait for one reading. One
 	// that comes after a change does not join a reading from before it.
-	ch := c.reading.DoChan(key+strconv.FormatUint(gen, 10), func() (any, error) {
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	ch := c.reading.DoChan(key+strconv.FormatUint(gen, 10), func() (_ any, err error) {
+		// as in keep.Fresh: it runs apart from the request, where nothing else
+		// catches a panic (the whole process went down with it), and with
+		// nothing of the request, whose context gin uses again once it
+		// answered (review bea0966 B58-6, B58-7)
+		defer func() {
+			if p := recover(); p != nil {
+				log.Printf("read a sign-in: panic: %v\n%s", p, debug.Stack())
+				err = fmt.Errorf("panic: %v", p)
+			}
+		}()
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		at := time.Now()
 		u, err := a.UserBySession(ctx, token)

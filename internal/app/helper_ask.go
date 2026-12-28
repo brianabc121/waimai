@@ -6,12 +6,15 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
@@ -69,6 +72,21 @@ func parseHelperLimits(v string) (HelperLimits, error) {
 	}
 	return l, nil
 }
+
+// helperLimitsFor are the limits in use: a setting that does not read (the
+// environment's: the settings page checks what is saved there) keeps the
+// defaults, all of them (review bea0966 B57a-11: it took what came before
+// the fault).
+func helperLimitsFor(v string) HelperLimits {
+	l, err := parseHelperLimits(v)
+	if err != nil {
+		badHelperLimits.Do(func() { log.Printf("helper: %v; the defaults are used", err) })
+		return defaultHelperLimits
+	}
+	return l
+}
+
+var badHelperLimits sync.Once // said once, not with every question
 
 // helperCfg is the settings in use.
 func (a *App) helperCfg() *config.Config {
@@ -156,6 +174,9 @@ const (
 	helperMaxQ     = 200
 	helperMaxCands = 12
 	helperWait     = 10 * time.Second
+	// helperHumanAgain: the same words taken to a person again so soon are
+	// the same question
+	helperHumanAgain = 10 * time.Minute
 )
 
 var (
@@ -181,6 +202,21 @@ func helperPage(page string) string {
 	return "/" + strings.Join(parts, "/")
 }
 
+// noControls is a text people wrote without what cannot be kept (a NUL: the
+// database takes none, and answered with an error of its own; review bea0966
+// B57a-18) or seen: the other controls become spaces.
+func noControls(s string) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r == 0:
+			return -1
+		case unicode.IsControl(r):
+			return ' '
+		}
+		return r
+	}, strings.ToValidUTF8(s, ""))
+}
+
 // HelperAsk answers a question.
 func (a *App) HelperAsk(ctx context.Context, w HelperAsker, in HelperAskIn) (*HelperAnswer, error) {
 	ov := a.helperOverlay(ctx)
@@ -188,7 +224,7 @@ func (a *App) HelperAsk(ctx context.Context, w HelperAsker, in HelperAskIn) (*He
 	if err != nil {
 		return nil, ErrValidation("side is one of customer, merchant, hq, work, admin")
 	}
-	q := strings.TrimSpace(strings.ToValidUTF8(in.Q, ""))
+	q := strings.TrimSpace(noControls(in.Q))
 	if q == "" {
 		return nil, ErrValidation("say what you are looking for")
 	}
@@ -229,9 +265,29 @@ func (a *App) HelperAsk(ctx context.Context, w HelperAsker, in HelperAskIn) (*He
 	if local == nil {
 		local = []string{}
 	}
-	err = a.DB.QueryRow(ctx, `INSERT INTO helper_asks (side, account_kind, account_id, device, merchant_id, branch_id, lang, page, text_veiled, follows, via, local_why, local)
+	keep := func(q Querier) error {
+		return q.QueryRow(ctx, `INSERT INTO helper_asks (side, account_kind, account_id, device, merchant_id, branch_id, lang, page, text_veiled, follows, via, local_why, local)
 		VALUES ($1, $2, $3, $4, COALESCE($5, (SELECT merchant_id FROM branches WHERE id = $6)), $6, $7, $8, $9, $10, 'local', $11, $12) RETURNING id`,
-		in.Side, who, account, w.device(), nullID(w.MerchantID), nullID(w.BranchID), lang, page, veiled, nullID(follows), map[bool]string{true: "sure"}[in.Sure], local).Scan(&id)
+			in.Side, who, account, w.device(), nullID(w.MerchantID), nullID(w.BranchID), lang, page, veiled, nullID(follows), map[bool]string{true: "sure"}[in.Sure], local).Scan(&id)
+	}
+	if !in.human {
+		err = keep(a.DB)
+	} else {
+		err = a.inTx(ctx, func(tx pgx.Tx) error {
+			// taken to a person twice (pressed again, sent again after no
+			// answer came): one question, and so one card (review bea0966 B57a-10)
+			if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('helper_human:' || $1::text || ':' || $2::bigint::text, 0))`, w.Kind, w.ID); err != nil {
+				return err
+			}
+			err := tx.QueryRow(ctx, `SELECT id FROM helper_asks WHERE account_kind=$1 AND account_id=$2 AND side=$3 AND branch_id IS NOT DISTINCT FROM $4
+					AND text_veiled=$5 AND via='local' AND local_why='' AND created_at > now() - $6::interval ORDER BY id DESC LIMIT 1`,
+				w.Kind, w.ID, in.Side, nullID(w.BranchID), veiled, helperHumanAgain.String()).Scan(&id)
+			if !isNoRows(err) {
+				return err
+			}
+			return keep(tx)
+		})
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -283,7 +339,7 @@ func (a *App) HelperAsk(ctx context.Context, w HelperAsker, in HelperAskIn) (*He
 	} else if spent >= 0.8*budget {
 		a.helperBudgetAlert(ctx, spent, budget)
 	}
-	lim, _ := parseHelperLimits(cfg.HelperLimits)
+	lim := helperLimitsFor(cfg.HelperLimits)
 	left, ok, err := a.helperQuota(ctx, w, lim)
 	if err != nil {
 		return nil, err
@@ -296,6 +352,15 @@ func (a *App) HelperAsk(ctx context.Context, w HelperAsker, in HelperAskIn) (*He
 	}
 
 	got, why := a.askHelperModel(ctx, w, id, model, step, helperAskOf(in.Side, lang, page, veiled, history, cands, in.Blocked))
+	if why == "failed" {
+		// no answer came: not one of their calls of today (review bea0966 B57a-17)
+		if err := a.helperQuotaBack(ctx, w); err != nil {
+			return nil, err
+		}
+		if out.Left != nil {
+			*out.Left++
+		}
+	}
 	if why != "" {
 		return local1(why)
 	}
@@ -365,33 +430,51 @@ func (a *App) helperBudgetAlert(ctx context.Context, spent, budget float64) {
 	}()
 }
 
+// helperCap is a count a model call of the day is taken from.
+type helperCap struct {
+	kind, who string
+	limit     int
+}
+
+// caps are the counts of an asker.
+func (w HelperAsker) caps(l HelperLimits) []helperCap {
+	switch w.Kind {
+	case "customer":
+		return []helperCap{{"c", strconv.FormatInt(w.ID, 10), l.Customer}}
+	case "staff", "admin":
+		caps := []helperCap{{"s", w.Kind + ":" + strconv.FormatInt(w.ID, 10), l.Staff}}
+		if w.BranchID != 0 {
+			caps = append(caps, helperCap{"b", strconv.FormatInt(w.BranchID, 10), l.Store})
+		}
+		return caps
+	}
+	// a visitor: their device, and their network address (four devices
+	// a home or an office); no device, the address alone
+	ip := hashOf("helper-ip:" + w.IP)
+	if d := w.device(); d != "" {
+		return []helperCap{{"v", d, l.Visitor}, {"i", ip, 4 * l.Visitor}}
+	}
+	return []helperCap{{"i", ip, l.Visitor}}
+}
+
+// helperQuotaBack gives a call back that no answer came of.
+func (a *App) helperQuotaBack(ctx context.Context, w HelperAsker) error {
+	ctx = context.WithoutCancel(ctx) // they may have left meanwhile
+	return a.inTx(ctx, func(tx pgx.Tx) error {
+		for _, c := range w.caps(HelperLimits{}) {
+			if _, err := tx.Exec(ctx, `UPDATE helper_ask_quota SET n = n - 1 WHERE kind=$1 AND who=$2 AND day=current_date AND n > 0`, c.kind, c.who); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
 // helperQuota takes one model call of today for the person (and their
 // store); left is what remains of the smallest of their limits, -1 when
 // they have none; ok is false when one was used up.
 func (a *App) helperQuota(ctx context.Context, w HelperAsker, l HelperLimits) (left int, ok bool, err error) {
-	type cap struct {
-		kind, who string
-		limit     int
-	}
-	var caps []cap
-	switch w.Kind {
-	case "customer":
-		caps = append(caps, cap{"c", strconv.FormatInt(w.ID, 10), l.Customer})
-	case "staff", "admin":
-		caps = append(caps, cap{"s", w.Kind + ":" + strconv.FormatInt(w.ID, 10), l.Staff})
-		if w.BranchID != 0 {
-			caps = append(caps, cap{"b", strconv.FormatInt(w.BranchID, 10), l.Store})
-		}
-	default:
-		// a visitor: their device, and their network address (four devices
-		// a home or an office); no device, the address alone
-		if d := w.device(); d != "" {
-			caps = append(caps, cap{"v", d, l.Visitor})
-			caps = append(caps, cap{"i", hashOf("helper-ip:" + w.IP), 4 * l.Visitor})
-		} else {
-			caps = append(caps, cap{"i", hashOf("helper-ip:" + w.IP), l.Visitor})
-		}
-	}
+	caps := w.caps(l)
 	left = -1
 	ok = true
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
@@ -531,7 +614,9 @@ type helperSaid struct {
 
 // askHelperModel asks; why is failed when no answer came back.
 func (a *App) askHelperModel(ctx context.Context, w HelperAsker, askID int64, model string, step AssistStep, ask helperAsk) (helperSaid, string) {
-	use := AIUse{Feature: "helper", MerchantID: w.MerchantID, BranchID: w.BranchID, RefKind: "helper_ask", RefID: askID, Step: "helper"}
+	// realtime: they wait at the panel, ten seconds at most, and a busy pool
+	// lets a normal call wait for thirty (review bea0966 B57a-6)
+	use := AIUse{Feature: "helper", MerchantID: w.MerchantID, BranchID: w.BranchID, RefKind: "helper_ask", RefID: askID, Step: "helper", Priority: "realtime"}
 	switch w.Kind {
 	case "staff", "admin":
 		use.ActorKind, use.ActorID, use.ActorName = w.Kind, w.ID, w.Name
@@ -601,8 +686,12 @@ var (
 	helperMoneyRe  = regexp.MustCompile(`[₱¥$€£₩₫฿]|(?i)\b(?:peso|pesos|baht|dollars?|usd|php|rmb)\b|元|块钱|ペソ|บาท`)
 	// what an answer may not promise
 	helperPromiseRe = regexp.MustCompile(`(?i)保证|一定|马上退|立即退|立刻退|免费|赔偿|免单|包退|guarantee|promise|for free|free of charge|compensat|right away|instantly refund|保證|賠償|無料|gratuit|gratis|бесплатно|miễn phí|ฟรี|مجان|အခမဲ့|ឥតគិតថ្លៃ`)
-	helperMarkRe    = regexp.MustCompile(`\{(\d+)\}`)
-	helperQuoteRe   = regexp.MustCompile(`「([^」]*)」|『([^』]*)』|“([^”]*)”|"([^"]*)"|«\s*([^»]*?)\s*»`)
+	// what a detail of the person's was hidden as ([PHONE_1], ai_veil.go):
+	// the question was hidden before it got to the pool, which cannot put it
+	// back
+	helperVeilRe  = regexp.MustCompile(`\[[A-Z]+(?:_[A-Z]+)*_\d+\]`)
+	helperMarkRe  = regexp.MustCompile(`\{(\d+)\}`)
+	helperQuoteRe = regexp.MustCompile(`「([^」]*)」|『([^』]*)』|“([^”]*)”|"([^"]*)"|«\s*([^»]*?)\s*»`)
 )
 
 // checkHelperSaid says why an answer is dropped, "" when it holds: every
@@ -658,6 +747,8 @@ func checkHelperSaid(s helperSaid, n int, lang string, cands []*help.Entry) stri
 		return "long"
 	}
 	switch {
+	case helperVeilRe.MatchString(bare):
+		return "veil"
 	case helperLinkRe.MatchString(bare):
 		return "link"
 	case helperDigitsRe.MatchString(bare):
@@ -714,7 +805,7 @@ func (a *App) HelperAskResult(ctx context.Context, w HelperAsker, id int64, in H
 	if in.Feedback != "" && in.Feedback != "up" && in.Feedback != "down" && in.Feedback != "none" {
 		return ErrValidation("feedback is up, down or none")
 	}
-	note := strings.TrimSpace(strings.ToValidUTF8(in.Note, ""))
+	note := strings.TrimSpace(noControls(in.Note))
 	if in.Feedback != "down" {
 		note = ""
 	} else if note != "" {

@@ -14,7 +14,9 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"maps"
 	"runtime/debug"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -126,10 +128,20 @@ func (s *Store[T]) put(key string, k kept[T], gen uint64) {
 			}
 		}
 		if len(s.m) >= s.max {
-			clear(s.m)
+			s.dropOldest()
 		}
 	}
 	s.m[key] = k
+}
+
+// dropOldest makes room by a tenth: everything went, and with addresses made
+// up of what people type and crawlers ask, one more emptied it for all
+// (review bea0966 B58-12). The lock is held.
+func (s *Store[T]) dropOldest() {
+	keys := slices.SortedFunc(maps.Keys(s.m), func(a, b string) int { return s.m[a].at.Compare(s.m[b].at) })
+	for _, key := range keys[:min(len(keys), len(keys)-s.max+max(1, s.max/10))] {
+		delete(s.m, key)
+	}
 }
 
 // Forget drops the answers whose keys which picks out (nil: all), as

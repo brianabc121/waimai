@@ -25,6 +25,11 @@ test('the tips: seconds still, minutes between, a day at most', () => {
   const l = tipLimits('')
   l.gap[1] = 7
   assert.equal(tipLimitsText(l), 'idle:20,30,45 gap:3,7,10 day:3,5,2')
+  // minutes between may have a fraction, as the server reads them; seconds
+  // and times a day not (review bea0966 F31-31)
+  assert.deepEqual(tipLimits('gap:1.5,5,0.25').gap, [1.5, 5, 0.25])
+  assert.equal(tipLimitsText(tipLimits('gap:1.5,5,10')), 'idle:20,30,45 gap:1.5,5,10 day:3,5,2')
+  assert.deepEqual(tipLimits('idle:10.5,20,30').idle, TIP_DEFAULT.idle)
   // the default is not changed by it
   assert.deepEqual(TIP_DEFAULT.gap, [3, 5, 10])
 })

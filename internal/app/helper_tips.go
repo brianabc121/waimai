@@ -55,7 +55,7 @@ func parseTipLimits(v string) ([3]TipLimits, error) {
 				}
 				out[i].Idle = int(f)
 			case "gap":
-				if f < 0 || f > 24*60 {
+				if !(f >= 0 && f <= 24*60) { // NaN is neither (review bea0966 B57a-7)
 					return out, bad
 				}
 				out[i].Gap = f
@@ -109,8 +109,8 @@ type HelperTipSeen struct {
 	Outcome string     `json:"outcome"` // '', clicked, ok, ignored, never
 }
 
-func (a *App) helperSeen(ctx context.Context, kind string, id int64, into map[string]HelperTipSeen) error {
-	rows, err := a.DB.Query(ctx, `SELECT tip_id, shown, ignored, last_shown_at, outcome FROM helper_tip_seen WHERE account_kind=$1 AND account_id=$2`, kind, id)
+func helperSeen(ctx context.Context, q Querier, kind string, id int64, into map[string]HelperTipSeen) error {
+	rows, err := q.Query(ctx, `SELECT tip_id, shown, ignored, last_shown_at, outcome FROM helper_tip_seen WHERE account_kind=$1 AND account_id=$2`, kind, id)
 	if err != nil {
 		return err
 	}
@@ -190,6 +190,11 @@ func (a *App) HelperTipSeen(ctx context.Context, kind string, id int64, in TipSe
 		if counts, err = tipCounts(ctx, tx, kind, id, in.Tip, true); err == nil && counts {
 			_, err = a.countTip(ctx, tx, in.Tip, in.Outcome, false)
 		}
+	} else if off, err := tipNever(ctx, tx, kind, id, in.Tip); err != nil {
+		return nil, err
+	} else if off {
+		// "这条别再说" stays: another device of theirs, that still shows it,
+		// tells of it later (review bea0966 B57a-5)
 	} else {
 		ignored := 0
 		if in.Outcome == "ignored" {
@@ -225,6 +230,16 @@ func (a *App) HelperTipSeen(ctx context.Context, kind string, id int64, in TipSe
 		a.helperStale()
 	}
 	return a.HelperPrefsOf(ctx, kind, id)
+}
+
+// tipNever: the person said never again of a tip; the row is held.
+func tipNever(ctx context.Context, tx pgx.Tx, kind string, id int64, tip string) (bool, error) {
+	var outcome string
+	err := tx.QueryRow(ctx, `SELECT outcome FROM helper_tip_seen WHERE account_kind=$1 AND account_id=$2 AND tip_id=$3 FOR UPDATE`, kind, id, tip).Scan(&outcome)
+	if isNoRows(err) {
+		return false, nil
+	}
+	return outcome == "never", err
 }
 
 // tipCounts says whether this telling counts for the tip (countTip): the

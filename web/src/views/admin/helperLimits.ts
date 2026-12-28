@@ -40,7 +40,8 @@ export function tipLimits(v: string): TipLimits {
     const [k, ns] = part.split(':')
     if (!(TIP_KEYS as readonly string[]).includes(k)) continue
     const xs = (ns ?? '').split(',')
-    if (xs.length === 3 && xs.every(x => /^\d+$/.test(x))) out[k as keyof TipLimits] = xs.map(Number) as [number, number, number]
+    // the minutes between two may have a part (1.5), as the server reads them
+    if (xs.length === 3 && xs.every(x => (k === 'gap' ? /^(\d+\.?\d*|\.\d+)$/ : /^\d+$/).test(x))) out[k as keyof TipLimits] = xs.map(Number) as [number, number, number]
   }
   return out
 }

@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -145,6 +146,21 @@ func (a *App) groupVideoConv(ctx context.Context, tx pgx.Tx, to ChatVideoTo, c *
 		if len(need) > 0 {
 			return errGate(need...)
 		}
+		// a day's messages used up: said now, not once twenty minutes of
+		// video are sent and made (review bea0966 B49-5)
+		if !g.own() {
+			rules, err := readGroupRules(ctx, tx)
+			if err != nil {
+				return err
+			}
+			crules, err := readCommunityRules(ctx, tx)
+			if err != nil {
+				return err
+			}
+			if err := groupDayLeft(ctx, tx, rules, crules, g.ID, to.By.ID, w); err != nil {
+				return err
+			}
+		}
 		c.Customer, c.Self, c.Key = to.By.ID, customerIM(to.By.ID), groupVideoKey(to)
 	case "staff":
 		if g.own() || g.BranchID != to.By.Branch || to.User == nil || !to.User.MayUseBrand(g.BranchID, g.BrandID) {
@@ -244,8 +260,12 @@ func (a *App) holdGroupVideo(ctx context.Context, customerID, groupID int64, in 
 	if err := in.clean(); err != nil {
 		return "", err
 	}
+	rules, err := a.groupRules(ctx)
+	if err != nil {
+		return "", err
+	}
 	var id int64
-	err := a.inTx(ctx, func(tx pgx.Tx) error {
+	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('community:' || $1::bigint::text))`, customerID); err != nil {
 			return err
 		}
@@ -284,7 +304,19 @@ func (a *App) holdGroupVideo(ctx context.Context, customerID, groupID int64, in 
 		if err := groupVideoSent(ctx, tx, in.video, customerIM(customerID), groupID); err != nil {
 			return err
 		}
-		if id, _, err = a.putGroupMsg(ctx, tx, groupMsgRow{GroupID: groupID, Author: "customer", CustomerID: customerID, In: &in, Status: "pending"}); err != nil {
+		// what it answers goes with it, for when it is let out (review
+		// bea0966 B49-13); answered to something gone since, it is held all
+		// the same
+		sees := customerSees(rules.HistoryDays)
+		if g.own() {
+			sees = ownSees(g.NewSeeDays)
+		}
+		replyID, _, err := groupReplyTo(ctx, tx, groupID, customerID, in.ReplyTo, sees)
+		var gone *Error
+		if err != nil && !errors.As(err, &gone) {
+			return err
+		}
+		if id, _, err = a.putGroupMsg(ctx, tx, groupMsgRow{GroupID: groupID, Author: "customer", CustomerID: customerID, In: &in, ReplyID: replyID, Status: "pending"}); err != nil {
 			return err
 		}
 		return notify(ctx, tx, Event{GroupID: groupID, GroupFor: []int64{customerID}})

@@ -1104,6 +1104,9 @@ func (a *App) Video(ctx context.Context, actor UploadActor, id int64) (*VideoVie
 func (a *App) CancelVideo(ctx context.Context, actor UploadActor, id int64) error {
 	var v *video
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		if err := videoGoing(ctx, tx, id); err != nil {
+			return err
+		}
 		var err error
 		if v, err = a.sendingVideo(ctx, tx, actor, id, " FOR UPDATE"); err != nil && err != errVideoState {
 			return err

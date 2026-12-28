@@ -12,7 +12,7 @@ import { covered, free, lift } from '../dock'
 import { closePanel, helper, hidden, isDesk, look, openPanel, platformOn, said, setSide, sideOf, wantCat } from './helper'
 import { closeAs, hello, place, undoClose } from './acts'
 import { catalog, stepWords, txt } from './catalog'
-import { endWalk, firstHere, goOn, next, takeMe, walk, walkHere } from './walk'
+import { endWalk, firstHere, goOn, movedTo, next, takeMe, walk, walkHere } from './walk'
 import { localDay } from './idle'
 import { acted, bubble, button, end, hatOn, justWoke, newPage, placard, pressed, seen, tick, tipEntry, toPanel, words } from './tips'
 import HelperPanel from './HelperPanel.vue'
@@ -26,7 +26,7 @@ watch(() => route.path, p => setSide(sideOf(p)), { immediate: true })
 // another page: its own stop and its own tip (ZS44)
 watch(() => route.fullPath, () => newPage())
 // leaving the page ends a walk that is not going there (ZS17)
-watch(() => route.path, (p, old) => { if (walk.entry && old && walk.entry.page !== p && walk.on !== 'step') endWalk() })
+watch(() => route.path, (p, old) => { if (old) movedTo(p) })
 
 const root = ref<HTMLElement | null>(null)
 const rtl = ref(document.documentElement.dir === 'rtl')
@@ -80,11 +80,18 @@ function move(e: PointerEvent) {
   const d = dropAt()
   drag.over = drag.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 48
 }
+// upAt: when a finger or the mouse was let go of it: the click after that is
+// the same press. One that comes alone is a screen reader's, a switch's or a
+// voice's (review bea0966 F31-9).
+let upAt = 0
+function press1() { if (walk.entry) endWalk(); openPanel() }
+function clicked() { if (Date.now() - upAt > 700) press1() }
 function up() {
   if (!drag.on) return
   drag.on = false
+  upAt = Date.now()
   wake()
-  if (!drag.moved) { if (walk.entry) { endWalk(); openPanel() } else openPanel(); return }
+  if (!drag.moved) { press1(); return }
   if (drag.over) { drag.over = false; helper.asking = true; return }
   const side = drag.x < window.innerWidth / 2 ? 'left' : 'right'
   const y = Math.min(0.85, Math.max(0.02, (window.innerHeight - drag.y - 26) / window.innerHeight))
@@ -215,7 +222,7 @@ watch(() => helper.panel, o => {
   <div v-if="helper.side" ref="root" class="fh-root no-print">
     <button v-if="showButton" type="button" class="fh-fab" :class="[at, { pet: look() === 'pet', half: half && !drag.on && !talking, drag: drag.on && drag.moved }]"
       :style="fabStyle" :aria-label="t('fh.name')" :title="narrow ? undefined : t('fh.name') + ' (Ctrl K)'" data-testid="helper-fab"
-      @pointerdown="down" @pointermove="move" @pointerup="up" @pointercancel="drag.on = false" @keydown.enter.prevent="openPanel()" @keydown.space.prevent="openPanel()">
+      @pointerdown="down" @pointermove="move" @pointerup="up" @pointercancel="drag.on = false" @click="clicked" @keydown.enter.prevent="openPanel()" @keydown.space.prevent="openPanel()">
       <HippoPet v-if="look() === 'pet'" :eyes="happy ? 'happy' : bubble.doze ? 'sleep' : blink ? 'blink' : 'open'" :mouth="happy || talking ? 'talk' : bubble.doze ? 'o' : 'smile'"
         :flag="!!walk.entry" :spark="happy" :hat="hat" :sign="sign" :z="bubble.doze" />
       <svg v-else viewBox="0 0 24 24" class="fh-icon" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 )
 
 // The checks of the catalog against the app's own files (§11.3, `make
@@ -241,7 +242,22 @@ func Short(path string) string {
 	return partRe.ReplaceAllString(path, ":$1$4")
 }
 
+// routeRe is a route as a pattern of the paths it is.
+//
+// Kept once made: a question for the model matches the page against every
+// route its entries name (review bea0966 B57a-15).
 func routeRe(path string) *regexp.Regexp {
+	if re, ok := routeRes.Load(path); ok {
+		return re.(*regexp.Regexp)
+	}
+	re := makeRouteRe(path)
+	routeRes.Store(path, re)
+	return re
+}
+
+var routeRes sync.Map // by the route; the catalog's and the router's, never a request's
+
+func makeRouteRe(path string) *regexp.Regexp {
 	var b strings.Builder
 	b.WriteString("^")
 	last := 0
@@ -332,6 +348,16 @@ func Routes(src string) []Route {
 		case strings.HasPrefix(src[i:], "path: '"):
 			j := i + len("path: '")
 			k := strings.IndexByte(src[j:], '\'')
+			if k < 0 {
+				return out // cut off in the middle of it: the router does not build
+			}
+			// a route's path is what its object begins with, in the list of
+			// the routes or of a route's children; any other is where a
+			// redirect or a guard goes (review bea0966 B57a-13)
+			if !firstOfRoute(src[:i]) {
+				i = j + k + 1
+				continue
+			}
 			p := strings.ReplaceAll(src[j:j+k], `\\`, `\`)
 			full := p
 			if !strings.HasPrefix(p, "/") {
@@ -353,6 +379,32 @@ func Routes(src string) []Route {
 		i++
 	}
 	return out
+}
+
+// firstOfRoute: what comes before is a list's "[" or the route before it in
+// the list, and then the "{" of an object: `[ {`, `}, {`.
+func firstOfRoute(before string) bool {
+	s := noRouteNotes(before)
+	s, ok := strings.CutSuffix(s, "{")
+	if !ok {
+		return false
+	}
+	s = noRouteNotes(s)
+	return strings.HasSuffix(s, "[") || strings.HasSuffix(s, ",")
+}
+
+// noRouteNotes takes the spaces and the // notes off the end.
+func noRouteNotes(s string) string {
+	for {
+		s = strings.TrimRight(s, " \t\r\n")
+		at := strings.LastIndexByte(s, '\n') + 1
+		line := strings.ReplaceAll(s[at:], "\t", " ")
+		note := strings.Index(" "+line, " //") // not the // of an address in quotes
+		if note < 0 {
+			return s
+		}
+		s = s[:at+note]
+	}
 }
 
 // objectRest is the text of a route object after its path, up to its

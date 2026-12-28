@@ -14,18 +14,21 @@ const page = ref<Evals | null>(null)
 const open = ref<EvalRun | null>(null)
 const onlyBad = ref(true)
 const error = ref(''), note = ref(''), busy = ref(false)
-let timer = 0
+let timer = 0, gone = false, missed = false
 
 const say = (e: unknown) => e instanceof ApiError && t('ad.fh.e.err.' + e.code) !== 'ad.fh.e.err.' + e.code ? t('ad.fh.e.err.' + e.code) : (e as Error).message
 async function load() {
+  // asked again after an answer that did not come too: the run goes on, and
+  // the page stood still at it (review bea0966 F31-32)
+  const again = () => { clearTimeout(timer); if (!gone && running.value) timer = window.setTimeout(load, 2000) }
   try {
     page.value = await get<Evals>('/admin/helper/evals')
+    if (missed) { missed = false; error.value = '' }
     // a run going on: look again until it ends, and the one open with it
     const going = page.value.runs.find(r => r.status === 'running')
     if (open.value && (open.value.status === 'running' || going?.id === open.value.id)) open.value = await get<EvalRun>(`/admin/helper/evals/${open.value.id}`)
-    clearTimeout(timer)
-    if (going) timer = window.setTimeout(load, 2000)
-  } catch (e) { error.value = say(e) }
+  } catch (e) { missed = true; error.value = say(e) }
+  again()
 }
 async function start() {
   busy.value = true; error.value = ''; note.value = ''
@@ -44,15 +47,15 @@ async function copyReal() {
   try {
     const { questions } = await get<{ questions: RealQuestion[] }>('/admin/helper/questions')
     if (!questions.length) { note.value = t('ad.fh.e.real_none'); return }
-    await navigator.clipboard.writeText(asTestLines(questions)).catch(() => {})
     lines.value = asTestLines(questions)
-    note.value = t('ad.fh.e.copied', { n: questions.length })
+    const copied = await navigator.clipboard.writeText(lines.value).then(() => true, () => false)
+    note.value = t(copied ? 'ad.fh.e.copied' : 'ad.fh.e.not_copied', { n: questions.length })
   } catch (e) { error.value = say(e) }
 }
 const lines = ref('')
 
 onMounted(load)
-onBeforeUnmount(() => clearTimeout(timer))
+onBeforeUnmount(() => { gone = true; clearTimeout(timer) })
 </script>
 
 <template>

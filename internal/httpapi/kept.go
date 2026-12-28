@@ -101,14 +101,54 @@ func keptBy(c *gin.Context, u *app.User) []string {
 
 // forgetKept drops what was worked out before a person's change: theirs, so
 // that they see what they just did, and everybody's of that store; all there
-// is after a change by the platform, here and in the other processes.
+// is after a change by the platform. Here and in the other processes, where
+// their next page may come from (review bea0966 B58-5).
 func (s *Server) forgetKept(c *gin.Context, u *app.User) {
-	if u.IsPlatformAdmin {
-		s.forgetAllKept()
-		s.App.TellForget(context.WithoutCancel(c))
+	if s.keepsNothing {
 		return
 	}
-	by := keptBy(c, u)[1:]
+	var by []string
+	if !u.IsPlatformAdmin {
+		by = keptBy(c, u)[1:]
+		if len(by) == 1 {
+			if !changesStore(c.FullPath()) {
+				s.forgetKeptOf(by)
+				return
+			}
+			// an order's address does not say whose store it is: one of theirs
+			for _, r := range u.Roles {
+				if of := "bid" + strconv.FormatInt(r.BranchID, 10); !slices.Contains(by, of) {
+					by = append(by, of)
+				}
+			}
+		}
+		if len(by) > forgetMost {
+			by = nil
+		}
+	}
+	s.forgetKeptOf(by)
+	s.App.TellForget(context.WithoutCancel(c), by...)
+}
+
+// changesStore: whether a write whose address names no store (an order's, a
+// bill's, a delivery's) may change what a store's kept pages show. The rest
+// is the person's own: where a rider is comes every few seconds, and would
+// have left their store's pages never kept.
+func changesStore(route string) bool {
+	route = strings.TrimPrefix(route, "/api/v1")
+	return slices.ContainsFunc([]string{"/merchant/", "/kitchen/", "/rider/tasks/"}, func(p string) bool { return strings.HasPrefix(route, p) })
+}
+
+// forgetMost is of how many people and stores it is said at once; more, and
+// all is forgotten.
+const forgetMost = 200
+
+// forgetKeptOf drops the answers of these people and stores (nil: all).
+func (s *Server) forgetKeptOf(by []string) {
+	if by == nil {
+		s.forgetAllKept()
+		return
+	}
 	old := func(key string) bool {
 		return slices.ContainsFunc(by, func(x string) bool { return strings.Contains(key, "|"+x+"|") })
 	}
@@ -126,5 +166,7 @@ func (s *Server) heard(ev app.Event, missed bool) {
 	s.App.HeardUsers(ev, missed)
 	if ev.Forget || missed {
 		s.forgetAllKept()
+	} else if len(ev.ForgetOf) > 0 {
+		s.forgetKeptOf(ev.ForgetOf)
 	}
 }

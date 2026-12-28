@@ -64,7 +64,11 @@ func (t Text) Key() string { return t["key"] }
 func (t *Text) UnmarshalJSON(b []byte) error {
 	var k string
 	if json.Unmarshal(b, &k) == nil {
-		*t = Text{"key": k}
+		// null or "": no text, not a text without a key
+		*t = nil
+		if k != "" {
+			*t = Text{"key": k}
+		}
 		return nil
 	}
 	var m map[string]string

@@ -56,6 +56,13 @@ function menuLink(e: Entry): HTMLElement | null {
 }
 
 let frame = 0, timer = 0, since = 0, clickOff: (() => void) | null = null
+// run: which walk this is. What waited for a page to load finds it changed
+// once the walk was ended meanwhile, and does nothing (review bea0966 F31-5).
+let run = 0
+// lit: a step of this walk was lit up; none, and nothing was found (F31-20)
+let lit = false
+// pressed: the place lit up was pressed, which may lead to another page (F31-21)
+let pressed = false
 
 function stop() {
   cancelAnimationFrame(frame); clearTimeout(timer)
@@ -63,6 +70,8 @@ function stop() {
 }
 export function endWalk() {
   stop()
+  run++
+  lit = pressed = false
   walk.entry = null; walk.box = null; walk.on = ''; walk.waiting = false; walk.i = 0
 }
 
@@ -77,14 +86,28 @@ function follow(find: () => HTMLElement[] | null) {
   tick()
 }
 
-// showWhere lights up the side menu's item for the entry (看看在哪).
+// under: path is the entry's page or a page of it (an order of the orders)
+const under = (e: Entry, path: string) => !!e.page && (path === e.page || path.startsWith(e.page + '/'))
+// movedTo: the page changed: a walk that is not going there ends (ZS17), but
+// for a step whose place was pressed and led there
+export function movedTo(path: string) {
+  const e = walk.entry
+  if (!e || under(e, path)) return
+  if (walk.on === 'step' && pressed) { pressed = false; return }
+  endWalk()
+}
+
+// showWhere lights up the side menu's item for the entry (看看在哪); false
+// when the menu has none to see: it ends, and the caller says where
 export async function showWhere(e: Entry): Promise<boolean> {
-  stop()
-  walk.entry = e; walk.i = 0; walk.waiting = false
+  endWalk()
+  const mine = run
+  walk.entry = e
   if (e.page) reveal(e.page, true)
   await new Promise(r => setTimeout(r, 260)) // the group and the drawer open
+  if (mine !== run) return true
   const a = menuLink(e)
-  if (!a) { walk.on = ''; walk.box = null; return false }
+  if (!a) { endWalk(); return false }
   a.scrollIntoView({ block: 'nearest' })
   walk.on = 'menu'
   follow(() => { const x = menuLink(e); return x ? [x] : null })
@@ -96,13 +119,16 @@ const steps = () => walk.entry?.steps ?? []
 
 // takeMe goes to the entry's page and walks its steps (带我去).
 export async function takeMe(e: Entry, router: Router) {
-  stop()
-  walk.entry = e; walk.i = 0; walk.waiting = false; walk.box = null; walk.on = ''
+  endWalk()
+  const mine = run
+  walk.entry = e
   if (e.page) {
     const here = location.pathname === e.page && Object.entries(e.query ?? {}).every(([k, v]) => new URLSearchParams(location.search).get(k) === v)
     if (!here || e.hash && location.hash !== e.hash) await router.push({ path: e.page, query: e.query, hash: e.hash }).catch(() => null)
+    if (mine !== run) return
     reveal(e.page, false)
     await new Promise(r => setTimeout(r, 300))
+    if (mine !== run) return
     const a = menuLink(e)
     if (a && a.getBoundingClientRect().width && !steps().length) {
       a.scrollIntoView({ block: 'nearest' })
@@ -122,8 +148,8 @@ export const firstHere = (e: Entry) => (e.steps ?? []).findIndex(st => anchorsOf
 // walkHere walks the entry's steps from the first one on this page, without
 // going anywhere (the hippo's 看看在哪 on the page a tip is about, ZS48)
 export function walkHere(e: Entry, from: number) {
-  stop()
-  walk.entry = e; walk.waiting = false; walk.box = null; walk.on = ''
+  endWalk()
+  walk.entry = e
   look(Math.max(0, from))
 }
 
@@ -131,7 +157,7 @@ export function walkHere(e: Entry, from: number) {
 function look(i: number) {
   stop()
   const st = steps()[i]
-  if (!st) { found(); return }
+  if (!st) { done(); return }
   walk.i = i; walk.on = 'step'; walk.box = null
   since = Date.now()
   const limit = st.wait ? 3 * 60 * 1000 : 6000
@@ -139,13 +165,19 @@ function look(i: number) {
     const els = anchorsOf(st.anchor)
     if (els.length) {
       walk.waiting = false
+      lit = true; pressed = false
       els[0].scrollIntoView({ block: 'center', behavior: 'smooth' })
       els[0].focus?.({ preventScroll: true })
       // a place marked on every row (each item's 售罄) is lit on the first
       follow(() => anchorsOf(st.anchor).slice(0, 1))
       // pressing the place lit up goes on to the next
+      const mine = run
       const onClick = (ev: Event) => {
-        if (anchorsOf(st.anchor).some(x => x.contains(ev.target as Node))) setTimeout(() => next(), 120)
+        if (!anchorsOf(st.anchor).some(x => x.contains(ev.target as Node))) return
+        // once: a press on a label comes a second time from its box (F31-6)
+        clickOff?.(); clickOff = null
+        pressed = true
+        setTimeout(() => { if (mine === run && walk.i === i) next() }, 120)
       }
       document.addEventListener('click', onClick, true)
       clickOff = () => document.removeEventListener('click', onClick, true)
@@ -168,12 +200,16 @@ function look(i: number) {
 
 export function next() {
   if (!walk.entry) return
-  if (walk.i + 1 >= steps().length) { found(); return }
+  if (walk.i + 1 >= steps().length) { done(); return }
   look(walk.i + 1)
 }
 // goOn: 继续, after waiting ran out
 export const goOn = () => look(walk.i)
 
+// done: past the last step
+function done() {
+  if (lit) found(); else endWalk()
+}
 function found() {
   endWalk()
   walk.found = Date.now()

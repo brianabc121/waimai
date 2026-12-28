@@ -17,9 +17,11 @@ const on = computed(() => platformOn() && !!helper.side)
 const show = computed(() => on.value && (props.part === 'search' || props.part === 'switch' || hidden()))
 const tipsOn = computed(() => !!helper.cat?.tip_limits?.on && !!helper.cat?.tips?.length)
 const quiet = computed(() => helper.prefs.tips === 'quiet')
-function toggle() {
+function toggle(e: Event) {
   if (hidden()) reopen()
   else helper.asking = true
+  // the browser turned the switch already; it is off once 要不要关 says so (review bea0966 F31-12)
+  ;(e.target as HTMLInputElement).checked = !hidden()
 }
 </script>
 

@@ -643,7 +643,9 @@ func videoJobOver(ctx context.Context, tx pgx.Tx, j *claimedJob, runErr error) e
 // given up, one no post uses goes after a week (its files follow, through
 // the uploads), one that failed after a month. A chat's goes so too: what
 // it became is kept with its conversation's files, for as long as the
-// rules say (cleanChatVideos).
+// rules say (cleanChatVideos). One the model held in a group stays as long
+// as its message: why, and the appeal, are read from it (review bea0966
+// B49-4).
 func (a *App) cleanVideos(ctx context.Context) error {
 	if err := a.cleanChatVideos(ctx); err != nil {
 		return err
@@ -688,6 +690,7 @@ func (a *App) cleanVideos(ctx context.Context) error {
 	_, err = a.DB.Exec(ctx, `DELETE FROM videos v WHERE v.created_at < now() - CASE WHEN v.state='failed' THEN interval '30 days' ELSE interval '7 days' END
 		AND v.state IN ('ready', 'failed')
 		AND NOT EXISTS (SELECT 1 FROM posts WHERE `+postVideoID+` = v.id)
+		AND NOT EXISTS (SELECT 1 FROM chat_group_messages m WHERE m.video = v.chat_file AND m.video <> '' AND m.status = 'pending')
 		AND NOT EXISTS (SELECT 1 FROM house_listings h WHERE `+houseVideoIn+`)`)
 	return err
 }
