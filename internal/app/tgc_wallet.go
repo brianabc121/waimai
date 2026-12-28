@@ -130,6 +130,16 @@ func (a *App) SetTgcLimits(ctx context.Context, actor AdminActor, in TgcLimits) 
 
 // ---- the photo of a transfer (TG94, W83) ----
 
+// tgcProofsLeft is how many photos a person may have sent with no top-up.
+const tgcProofsLeft = 10
+
+const tgcProofLoose = `NOT EXISTS (SELECT 1 FROM tgc_topups t WHERE t.proof_file = f.id)`
+
+// tgcProofCleanup drops the photos no top-up was sent with: the page was
+// closed, or another one was picked. They show a bank's account.
+var tgcProofCleanup = []string{`DELETE FROM fee_files f WHERE f.kind = 'proof' AND f.customer_id IS NOT NULL
+	AND f.created_at < now() - interval '1 day' AND ` + tgcProofLoose}
+
 // AddTgcProof keeps a person's photo of a transfer before the top-up is
 // sent: its bytes' fingerprint with it, so that the same picture uploaded
 // again is found used (shotUsed).
@@ -138,6 +148,15 @@ func (a *App) AddTgcProof(ctx context.Context, customerID int64, up Upload) (int
 		return 0, ErrValidation("the picture must be a JPEG of at most 600 KB")
 	}
 	up.By = UploadActor{Type: "customer", ID: customerID}
+	// a person has so many not sent with a top-up yet; those left over go
+	// after a day (tgcProofCleanup; review bea0966 B50d-16)
+	var left int
+	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM fee_files f WHERE f.customer_id = $1 AND f.kind = 'proof' AND `+tgcProofLoose, customerID).Scan(&left); err != nil {
+		return 0, err
+	}
+	if left >= tgcProofsLeft {
+		return 0, Err(http.StatusTooManyRequests, "TOO_MANY_REQUESTS", "too many photos not used yet: send the top-up with one, or try again tomorrow")
+	}
 	f, err := a.place(ctx, "tgc_proof", 0, up, jpegOnly)
 	if err != nil {
 		return 0, err

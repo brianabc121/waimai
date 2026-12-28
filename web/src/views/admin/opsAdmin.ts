@@ -6,7 +6,7 @@
 import { extend } from '../../i18n'
 
 export interface OpsKey {
-  id: number; name: string; mode: string; hint: string; webhook_url?: string; webhook_hint?: string; old_hint?: string; old_until?: string | null; perms: string[]
+  id: number; name: string; mode: string; hint: string; webhook_url?: string; webhook_hint?: string; ends_by: string; old_hint?: string; old_until?: string | null; perms: string[]
   account_ids: number[]; plaza_ids: number[]; allowed_ips: string[]; expires_at: string; note: string; created_by: string; created_at: string
   revoked_at?: string | null; revoke_reason?: string; paused_at?: string | null; pause_reason?: string; last_used_at: string | null; last_used_ip: string
   state: 'active' | 'paused' | 'revoked' | 'expired'; expires_soon?: boolean; unused?: boolean
@@ -123,13 +123,17 @@ extend({
   'ad.ops.p.fx': ['汇率推送和改错', 'Push and correct exchange rates'],
   'ad.ops.f.perms_hint': ['至少一项', 'At least one'],
   'ad.ops.f.scope_all': ['全部', 'All'], 'ad.ops.f.scope_some': ['选几个', 'Some accounts'], 'ad.ops.f.scope_city': ['某几个城市的', 'Those of some cities'],
+  'ad.ops.f.none_some': ['还没勾运营号：至少勾一个，要全部能用就选“全部”。', 'No account is ticked: tick one at least, or pick All.'],
+  'ad.ops.f.none_city': ['还没勾城市：至少勾一个，要全部能用就选“全部”。', 'No city is ticked: tick one at least, or pick All.'],
   'ad.ops.f.scope_city_hint': ['用这把密钥建的运营号也只能在这几个城市', 'Accounts this key makes may only be in these cities too'],
   'ad.ops.f.no_accounts': ['还没有运营号；先用“全部”或“某几个城市的”建好密钥，再用接口建运营号。', 'No accounts yet; make the key with “All” or “Those of some cities”, then make accounts through the API.'],
   'ad.ops.f.ips_hint': ['必填，至少一个地址或网段，一行一个（YY4）', 'Required: at least one address or range, one a line (YY4)'],
   'ad.ops.f.days': ['{n} 天', '{n} days'], 'ad.ops.f.days_max': ['90 天（最长）', '90 days (longest)'],
   'ad.ops.f.note': ['备注', 'Note'],
   'ad.ops.f.password': ['再输一次你的密码', 'Your password again'],
-  'ad.ops.f.password_hint': ['建、改、换、作废运营密钥都要你开着两步验证并再输一次密码（YY2）。', 'Making, changing, renewing or revoking an ops key needs two-step sign-in on and your password again (YY2).'],
+  'ad.ops.f.password_hint': ['建、改、换、恢复、作废运营密钥，改它的 Webhook，都要你开着两步验证并再输一次密码（YY2）。', 'Making, changing, renewing, resuming or revoking an ops key, or changing its webhook, needs two-step sign-in on and your password again (YY2).'],
+  'ad.ops.f.ends_by': ['最晚到 {d}，要更久先换新密钥', '{d} at the latest; renew the key for longer'],
+  'ad.ops.w.password': ['改地址、换签名密钥前，先在上面输一次密码。', 'Type your password above before changing the address or the secret.'],
   'ad.ops.create': ['建好', 'Create'], 'ad.ops.save': ['保存', 'Save'], 'ad.ops.cancel': ['取消', 'Cancel'],
   'ad.ops.shown': ['建好了 · 只显示这一次', 'Made · shown this once'],
   'ad.ops.shown_renew': ['换好了 · 新密钥只显示这一次', 'Renewed · the new key is shown this once'],

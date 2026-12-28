@@ -12,7 +12,8 @@ import (
 )
 
 // The helper (internal/app/helper.go, docs/HELPER_DESIGN.md §16.3): the
-// catalog of a side, open to everybody, and a person's own switch, place and
+// catalog of a side, open to everybody (but the platform's back office's, to
+// those signed in to it), and a person's own switch, place and
 // look. Customers keep theirs by their customer account; the back office,
 // head office and workbench by the staff account, one row for all three.
 // Visitors keep theirs in the browser.
@@ -45,6 +46,15 @@ func (s *Server) helperRoutes(api, auth *gin.RouterGroup) {
 // has and mostly gets 304.
 func (s *Server) helperCatalog(c *gin.Context) {
 	side := c.Query("side")
+	// the platform's own pages, and what it wrote for its people, are for
+	// those signed in to it (review bea0966 B57a-16)
+	if side == "admin" {
+		token, _ := readCookie(c, adminCookie)
+		if u, err := s.App.UserToRead(c, token); token == "" || err != nil || u.Entry != app.EntryAdmin {
+			fail(c, app.Err(http.StatusUnauthorized, "UNAUTHENTICATED", "please sign in"))
+			return
+		}
+	}
 	b, version, err := s.App.HelperCatalog(c, side)
 	if err != nil {
 		fail(c, err)
@@ -198,7 +208,13 @@ func (s *Server) staffHelperAsk(c *gin.Context) {
 		fail(c, app.ErrValidation("the back office asks on its own side"))
 		return
 	}
-	out, err := s.App.HelperAsk(c, staffAsker(c, in.BranchID), in)
+	w := staffAsker(c, in.BranchID)
+	// a store's people ask as of a store they work at, said or not: its
+	// limit of the day went by what the page said (review bea0966 B57a-9)
+	if u := currentUser(c); w.Kind == "staff" && w.BranchID == 0 && len(u.Roles) > 0 && (in.Side == "merchant" || in.Side == "work") {
+		w.BranchID = u.Roles[0].BranchID
+	}
+	out, err := s.App.HelperAsk(c, w, in)
 	reply(c, out, err)
 }
 

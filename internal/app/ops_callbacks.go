@@ -46,13 +46,18 @@ func opsTell(ctx context.Context, q Querier, keyID int64, typ string, data map[s
 
 // AdminSetOpsWebhook sets the key's address, or takes it away (url ""). A
 // new address, or "换一个" (renew), makes a new secret, returned this once.
-func (a *App) AdminSetOpsWebhook(ctx context.Context, actor AdminActor, id int64, rawURL string, renew bool) (*OpsKey, string, error) {
+// The administrator's password again, as for the rest of a key (YY2; review
+// bea0966 B54a-5).
+func (a *App) AdminSetOpsWebhook(ctx context.Context, actor AdminActor, id int64, rawURL string, renew bool, password string) (*OpsKey, string, error) {
 	u := ""
 	if rawURL != "" {
 		var err error
 		if u, err = a.checkWebhookURL(rawURL); err != nil {
 			return nil, "", err
 		}
+	}
+	if err := a.opsAdminCheck(ctx, actor, password); err != nil {
+		return nil, "", err
 	}
 	secret := ""
 	err := a.inTx(ctx, func(tx pgx.Tx) error {

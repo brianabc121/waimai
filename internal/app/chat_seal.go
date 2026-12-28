@@ -53,6 +53,48 @@ func trWhat(table string, id int64, lang string) string {
 	return table + ".tr:" + strconv.FormatInt(id, 10) + ":" + lang
 }
 
+// privateWhat is what the private part of a card is bound to: a row of the
+// table, and the column that keeps it.
+func privateWhat(table, col string, id int64) string {
+	return table + "." + col + ":" + strconv.FormatInt(id, 10)
+}
+
+// sealPrivate seals the part of a card people wrote, or that says where someone
+// will be: a place to meet, who to ask for, the door of a home (review
+// bea0966 B51c-12: they stood in the clear in the card's data). nil for none.
+func (a *App) sealPrivate(ctx context.Context, what string, private map[string]any) ([]byte, error) {
+	if len(private) == 0 {
+		return nil, nil
+	}
+	b, err := json.Marshal(private)
+	if err != nil {
+		return nil, err
+	}
+	return a.sealString(ctx, "chat", what, string(b))
+}
+
+// withPrivate is a card's data with its private part put back in; what no
+// longer opens is left out.
+func (a *App) withPrivate(ctx context.Context, what string, data, sealed []byte) json.RawMessage {
+	if len(sealed) == 0 {
+		return data
+	}
+	all := map[string]json.RawMessage{}
+	_ = json.Unmarshal(data, &all)
+	private := map[string]json.RawMessage{}
+	if s := a.openedOr(ctx, what, sealed); s != "" {
+		_ = json.Unmarshal([]byte(s), &private)
+	}
+	for k, v := range private {
+		all[k] = v
+	}
+	out, err := json.Marshal(all)
+	if err != nil {
+		return data
+	}
+	return out
+}
+
 // nextID takes the number a new row of the table will have, so that its
 // words can be sealed to it before it is written.
 func nextID(ctx context.Context, q Querier, table string) (int64, error) {
@@ -172,13 +214,14 @@ type sealedPlace struct {
 	tr bool
 	// preview: the conversation lists' line, cleared rather than kept
 	preview bool
+	// beside: kept beside the words of a message, or not a message at all:
+	// taking one back has its own rule (clearRecalled)
+	beside bool
 }
 
+// what is what the words are bound to: msgWhat, lastWhat or privateWhat.
 func (p sealedPlace) what(id int64) string {
-	if p.preview {
-		return lastWhat(p.table, id)
-	}
-	return msgWhat(p.table, id)
+	return p.table + "." + p.col + ":" + strconv.FormatInt(id, 10)
 }
 
 var chatSealedPlaces = []sealedPlace{
@@ -187,6 +230,8 @@ var chatSealedPlaces = []sealedPlace{
 	{table: "rider_messages", col: "sealed", idCol: "id", tr: true},
 	{table: "chat_group_messages", col: "sealed", idCol: "id"},
 	{table: "deal_messages", col: "sealed", idCol: "id"},
+	{table: "deal_messages", col: "data_sealed", idCol: "id", beside: true},
+	{table: "hire_applications", col: "interview_sealed", idCol: "id", beside: true},
 	{table: "chat_threads", col: "last_sealed", idCol: "id", preview: true},
 	{table: "support_threads", col: "last_sealed", idCol: "id", preview: true},
 	{table: "rider_threads", col: "last_sealed", idCol: "order_id", preview: true},
@@ -259,7 +304,7 @@ const recallKeepDays = 30
 // recallKeepDays ago (run daily with the other clean-ups); "recalled" stays.
 func (a *App) clearRecalled(ctx context.Context) error {
 	for _, p := range chatSealedPlaces {
-		if p.preview {
+		if p.preview || p.beside {
 			continue
 		}
 		set := `sealed=NULL, body=''`
@@ -267,7 +312,7 @@ func (a *App) clearRecalled(ctx context.Context) error {
 			set += `, tr='{}'`
 		}
 		if p.table == "deal_messages" {
-			set += `, data='{}'`
+			set += `, data='{}', data_sealed=NULL`
 		}
 		if _, err := a.DB.Exec(ctx, `UPDATE `+p.table+` SET `+set+`
 			WHERE recalled_at < now() - make_interval(days => $1) AND (sealed IS NOT NULL OR body <> '')`, recallKeepDays); err != nil {

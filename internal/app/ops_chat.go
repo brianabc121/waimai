@@ -245,7 +245,7 @@ func (a *App) OpsStartChat(ctx context.Context, key *OpsKey, in OpsChatIn) (*Ops
 			return err
 		}
 		out.ChatID = threadID
-		return a.opsChatSend(ctx, tx, cr, rules, c, t, di, tags, in.AI, false, out)
+		return a.opsChatSend(ctx, tx, cr, rules, key.ID, c, t, di, tags, in.AI, false, out)
 	})
 	if err != nil {
 		return nil, err
@@ -256,10 +256,10 @@ func (a *App) OpsStartChat(ctx context.Context, key *OpsKey, in OpsChatIn) (*Ops
 	return out, err
 }
 
-// opsChatSend writes the account's message: not while a person of the
-// platform has the conversation (but for them, admin), at most ChatFirst
-// before the person answers.
-func (a *App) opsChatSend(ctx context.Context, tx pgx.Tx, cr ChannelRules, rules OpsRules, c *opsChat, t *dealThread, in DealIn, tags []string,
+// opsChatSend writes the account's message, for the key (0: the back
+// office): not while a person of the platform has the conversation (but for
+// them, admin), at most ChatFirst before the person answers.
+func (a *App) opsChatSend(ctx context.Context, tx pgx.Tx, cr ChannelRules, rules OpsRules, keyID int64, c *opsChat, t *dealThread, in DealIn, tags []string,
 	ai, admin bool, out *OpsChatSent) error {
 	if c.HumanAt != nil && !admin {
 		return errOpsChatHuman
@@ -278,6 +278,17 @@ func (a *App) opsChatSend(ctx context.Context, tx pgx.Tx, cr ChannelRules, rules
 	person, account, err := opsChatCounts(ctx, tx, t.ID)
 	if err != nil {
 		return err
+	}
+	if c.FirstBy == "person" && person == 0 && account == 0 && !admin {
+		// they opened the conversation and wrote nothing: it is the account
+		// that writes first, with all that asks for (review bea0966 B54b-9)
+		if err := mayOpsFirst(ctx, tx, rules, keyID, c.AccountID, c.PersonID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE ops_chats SET first_by='ops', key_id=$2, created_at=now() WHERE thread_id=$1`, c.ThreadID, keyID); err != nil {
+			return err
+		}
+		c.FirstBy, c.KeyID = "ops", keyID
 	}
 	if person == 0 && account >= rules.ChatFirst {
 		return errOpsChatWait(rules.ChatFirst)
@@ -546,7 +557,7 @@ func (a *App) OpsSendChat(ctx context.Context, key *OpsKey, id int64, in OpsChat
 		if err != nil {
 			return err
 		}
-		return a.opsChatSend(ctx, tx, cr, rules, c, t, di, tags, in.AI, false, out)
+		return a.opsChatSend(ctx, tx, cr, rules, key.ID, c, t, di, tags, in.AI, false, out)
 	})
 	if err != nil {
 		return nil, err
@@ -633,7 +644,7 @@ func (a *App) AdminOpsChatSend(ctx context.Context, actor AdminActor, id int64, 
 			now := time.Now()
 			c.HumanAt, c.HumanWhy = &now, "admin"
 		}
-		return a.opsChatSend(ctx, tx, cr, rules, c, t, di, tags, false, true, out)
+		return a.opsChatSend(ctx, tx, cr, rules, 0, c, t, di, tags, false, true, out)
 	})
 	if err != nil {
 		return nil, err

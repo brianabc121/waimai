@@ -133,14 +133,19 @@ const detailText = (x: OpsAction) => Object.entries(x.detail ?? {}).filter(([, v
 // ---- the limits ----
 const rf = reactive<Partial<OpsRules>>({})
 const rBusy = ref(false), rErr = ref('')
+// the numbers as they were read: only those changed here are sent, so that
+// what someone else changed meanwhile stands, the switch above all (YY102)
+let read: Partial<OpsRules> = {}
+const gotRules = (r: OpsRules) => { read = { ...r }; Object.assign(rf, r); rules.value = r }
 async function loadRules() {
-  try { Object.assign(rf, (await get<{ rules: OpsRules }>('/admin/ops/rules')).rules) } catch (e) { rErr.value = (e as Error).message }
+  try { gotRules((await get<{ rules: OpsRules }>('/admin/ops/rules')).rules); rErr.value = '' } catch (e) { rErr.value = (e as Error).message }
 }
+watch(tab, v => { if (v === 'rules') void loadRules() })
 async function saveRules() {
   rBusy.value = true; rErr.value = ''
   try {
-    const r = (await put<{ rules: OpsRules }>('/admin/ops/rules', rf)).rules
-    Object.assign(rf, r); rules.value = r; note.value = t('ad.ops.saved')
+    const changed = Object.fromEntries(Object.entries(rf).filter(([k, v]) => v !== read[k as keyof OpsRules]))
+    gotRules((await put<{ rules: OpsRules }>('/admin/ops/rules', changed)).rules); note.value = t('ad.ops.saved')
   } catch (e) { rErr.value = (e as Error).message }
   rBusy.value = false
 }

@@ -102,7 +102,8 @@ export interface YpQuota {
   own: number; max: number; newbie: boolean; adds_today: number; adds_day: number; adds: number; adds_max: number
   today: number; new_day: number; need_notes: boolean; mode: YpMode
 }
-export interface YpSame { code: string; name: string; kind: YpKind; area: string; claimed: boolean; mine?: boolean; why: 'phone' | 'name' }
+// hidden: one that is not out: only that it is there
+export interface YpSame { code: string; name: string; kind: YpKind; area: string; claimed: boolean; mine?: boolean; why: 'phone' | 'name'; hidden?: boolean }
 export interface YpIn {
   kind: YpKind; own: boolean; category: string; extra: string[]; name: string; tagline: string; intro: string; photos: PostPhoto[]
   phones: string[]; phones_shown: boolean; messengers: Record<string, string>; website: string
@@ -111,7 +112,7 @@ export interface YpIn {
   to_feed?: boolean
 }
 // feed: where its post went in the feed when sent there too (full: a store's post of the day is out already)
-export interface YpSaved { id: number; code: string; status: 'review' | 'live'; post_id: number; feed?: 'in' | 'held' | 'full' | 'out' }
+export interface YpSaved { id: number; code: string; status: 'review' | 'live' | 'folded' | 'removed'; post_id: number; feed?: 'in' | 'held' | 'full' | 'out' }
 export interface YpAsk {
   plaza?: number; lat?: number; lng?: number; cat?: string; sort?: string; q?: string
   zh?: boolean; open?: boolean; visit?: boolean; online?: boolean; marked?: boolean; kind?: string; offset?: number
@@ -307,6 +308,7 @@ export function ypError(e: unknown): string {
     case 'YP_OFF': return t('yp.e.off')
     case 'YP_SAME': return t('yp.e.same')
     case 'YP_PERSONAL_NUMBER': return t('yp.e.personal_number')
+    case 'YP_NUMBER_TRIES': return t('yp.e.number_tries')
     case 'YP_PHONE_UNCHECKED': return t('yp.e.phone_unchecked')
     case 'YP_PHONE_FULL': return t('yp.e.phone_full', { n: d.max ?? 3 })
     case 'YP_LIMIT': return t(d.newbie ? 'yp.e.limit_new' : 'yp.e.limit', { n: d.max ?? 0 })
@@ -348,6 +350,7 @@ export function ypError(e: unknown): string {
     case 'OTP_INVALID': return t('yp.e.code')
     case 'OTP_WAIT': return t('yp.e.code_wait')
     case 'OTP_DAILY_LIMIT': return t('yp.e.code_limit')
+    case 'YP_CODES_DAY': return t('yp.e.codes_day')
     case 'DAILY_LIMIT':
       if (d.what === 'yp') return t('yp.e.daily', { n: d.limit ?? 0 })
       if (d.what === 'yp_flag') return t('yp.e.flag_daily', { n: d.limit ?? 0 })
@@ -502,6 +505,7 @@ extend({
   'yp.f.phone': ['电话', 'Phone'], 'yp.f.phone2': ['第二个电话（选填）', 'Second number (optional)'],
   'yp.f.phone_ph': ['本国号码，比如 0917 555 0142', 'A local number, like 0917 555 0142'],
   'yp.f.same_h': ['这家可能已经登过了', 'This may be listed already'],
+  'yp.f.same_hidden': ['已经有人登过一条，现在没有公开', 'Someone listed one already; it is not public now'],
   'yp.f.same_phone': ['同一个电话', 'Same number'], 'yp.f.same_name': ['名称相近、离得很近', 'Similar name, very close by'],
   'yp.f.same_yes': ['就是这家，去看看', 'That\'s it, take a look'], 'yp.f.same_no': ['不是，继续登', 'No, go on'],
   'yp.f.same_note': ['同一个电话最多出现在 {n} 条。', 'A number can be on {n} listings at most.'],
@@ -561,6 +565,7 @@ extend({
   'yp.e.off': ['这里暂时不能登记黄页', 'Listing is not open here yet'],
   'yp.e.same': ['这家可能已经登过了，先看看下面这几条', 'This may be listed already; look at these first'],
   'yp.e.personal_number': ['这个号码像是个人号码，要本人来登', 'This looks like a personal number; its owner lists it'],
+  'yp.e.number_tries': ['今天填了好几个别人的个人号码，明天再来登', 'You entered several other people’s personal numbers today; try again tomorrow'],
   'yp.e.phone_unchecked': ['个人服务的电话要先收验证码验证', 'Check a personal service\'s number with the code first'],
   'yp.e.phone_full': ['这个电话已经在 {n} 条黄页上了', 'This number is on {n} listings already'],
   'yp.e.limit': ['自己的黄页同时最多 {n} 条', 'Up to {n} of your own at once'],
@@ -596,6 +601,7 @@ extend({
   'yp.e.code': ['验证码不对或过期了', 'Wrong or expired code'],
   'yp.e.code_wait': ['验证码刚发过，等一分钟再发', 'A code was just sent; wait a minute'],
   'yp.e.code_limit': ['这个号码今天收的验证码太多了，明天再试', 'Too many codes to this number today; try tomorrow'],
+  'yp.e.codes_day': ['你今天要的验证码太多了，明天再试', 'You asked for too many codes today; try tomorrow'],
   'yp.e.daily': ['每天最多新登 {n} 条', 'Up to {n} new listings a day'],
   // the platform's categories (HY4); one the platform adds says its own name
   'yp.cat.food': ['餐饮美食', 'Food & drink'], 'yp.cat.chinese-restaurant': ['中餐馆', 'Chinese restaurants'], 'yp.cat.hotpot-bbq': ['火锅烧烤', 'Hotpot & BBQ'],

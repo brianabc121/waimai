@@ -538,7 +538,7 @@ func (in *StoreYpIn) clean() error {
 // when it is the brand's entry
 func (a *App) storeYpChecks(ctx context.Context, q Querier, yr YpRules, name string, in *StoreYpIn) (*YpCategory, []int64, *TextCheck, string, error) {
 	yin := &YpIn{Kind: "business", Own: true, Category: in.Category, Extra: in.Extra, Name: name, Tagline: in.Tagline,
-		Intro: in.Intro, PriceNote: in.PriceNote}
+		Intro: in.Intro, PriceNote: in.PriceNote, Website: in.Website}
 	cat, extra, err := ypCats(ctx, q, yin)
 	if err != nil {
 		return nil, nil, nil, "", err
@@ -1156,6 +1156,7 @@ func (a *App) ypForget(ctx context.Context) (int, error) {
 		`DELETE FROM yp_reveals WHERE at < now() - interval '30 days'`,
 		`DELETE FROM yp_hits WHERE day < current_date - 31`,
 		`DELETE FROM yp_phone_checks WHERE checked_at < now() - interval '2 days'`,
+		`DELETE FROM yp_tries WHERE at < now() - interval '2 days'`,
 	} {
 		tag, err := a.DB.Exec(ctx, sql)
 		if err != nil {

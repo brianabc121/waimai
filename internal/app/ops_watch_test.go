@@ -161,15 +161,23 @@ func TestOpsAlerts(t *testing.T) {
 		t.Fatalf("over the cap: %q", txt)
 	}
 
-	// a revoked key still tried
+	// a revoked key still tried; a good one used from an address not its own
+	// (review bea0966 B54a-15)
 	k2, _ := opsKey(t, app.OpsKeyInput{})
 	_, err := a.AdminOpsKeyAction(ctx, opsAdmin(t), k2.ID, "revoke", "不用了", "password1")
 	noErr(t, err)
 	_, err = a.DB.Exec(ctx, `INSERT INTO open_api_requests (at, request_id, ops_key_id, method, route, status, code, ip, duration_ms)
 		VALUES (now(), $1, $2, 'GET', '/ops/v1/me', 401, 'KEY_REVOKED', '198.51.100.20', 1)`, word("rq"), k2.ID)
 	noErr(t, err)
-	if txt := openAlertText(t, app.AlertOpsKeyTried); !strings.Contains(txt, "「"+k2.Name+"」1 次，最近一次来自 198.51.100.20") {
+	if txt := openAlertText(t, app.AlertOpsKeyTried); !strings.Contains(txt, "「"+k2.Name+"」作废以后还在用 1 次，最近一次来自 198.51.100.20") {
 		t.Fatalf("a revoked key tried: %q", txt)
+	}
+	k3, _ := opsKey(t, app.OpsKeyInput{})
+	_, err = a.DB.Exec(ctx, `INSERT INTO open_api_requests (at, request_id, ops_key_id, method, route, status, code, ip, duration_ms)
+		VALUES (now(), $1, $2, 'GET', '/ops/v1/me', 403, 'IP_NOT_ALLOWED', '198.51.100.21', 1)`, word("rq"), k3.ID)
+	noErr(t, err)
+	if txt := openAlertText(t, app.AlertOpsKeyTried); !strings.Contains(txt, "「"+k3.Name+"」从没登记的地址用 1 次，最近一次来自 198.51.100.21") {
+		t.Fatalf("a key used from elsewhere: %q", txt)
 	}
 }
 

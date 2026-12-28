@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -18,9 +20,20 @@ import (
 
 const fxAlertEvery = 6 * time.Hour
 
+// fxAlertErr is what went wrong without the address: it carries the hook's
+// key, and the log is read by more than those who set it (review bea0966
+// B53-6).
+func fxAlertErr(err error) error {
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		return ue.Err
+	}
+	return err
+}
+
 func (a *App) fxAlert(ctx context.Context, kind, text string) {
-	url := a.fxSetting("FX_ALERT_WEBHOOK")
-	if url == "" {
+	hook := a.fxSetting("FX_ALERT_WEBHOOK")
+	if hook == "" {
 		return
 	}
 	// claim the kind first: of two workers one sends
@@ -35,15 +48,15 @@ func (a *App) fxAlert(ctx context.Context, kind, text string) {
 		return
 	}
 	body, _ := json.Marshal(map[string]any{"text": text, "content": text, "kind": "fx_" + kind})
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, hook, bytes.NewReader(body))
 	if err != nil {
-		log.Printf("fx alert: %v", err)
+		log.Printf("fx alert: %v", fxAlertErr(err))
 		return
 	}
 	req.Header.Set("Content-Type", "application/json")
 	res, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
 	if err != nil {
-		log.Printf("fx alert: %v", err)
+		log.Printf("fx alert: %v", fxAlertErr(err))
 		return
 	}
 	res.Body.Close()

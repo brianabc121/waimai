@@ -9,7 +9,7 @@
 import { computed, defineAsyncComponent, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { locale, t } from '../../../i18n'
-import { checkLabel, houseDay, housePrice, houseShape, phaseName } from '../../../homes'
+import { checkLabel, fedText, houseDay, housePrice, houseShape, phaseName } from '../../../homes'
 import type { ModAction } from '../../../posts'
 import { latest } from '../../../retry'
 import { session } from '../../../session'
@@ -120,7 +120,7 @@ async function phase(h: StoreHouse, p: 'open' | 'talking' | 'done' | 'off' | 're
 async function toFeed(h: StoreHouse) {
   if (!confirm(t('fy.sm.feed_q'))) return
   busy.value = h.code
-  try { const r = await storeHomeToFeed(bid, h.code); h.post_id = r.post_id; say(t(r.status === 'published' ? 'fy.feed.done' : 'fy.feed.waiting')) } catch (e) { say(storeHomesError(e), true) }
+  try { const r = await storeHomeToFeed(bid, h.code); h.post_id = r.post_id; say(fedText(r.status)) } catch (e) { say(storeHomesError(e), true) }
   busy.value = ''
 }
 const pick = (code: string) => { const i = picked.value.indexOf(code); if (i >= 0) picked.value.splice(i, 1); else picked.value.push(code) }

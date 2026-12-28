@@ -59,22 +59,30 @@ async function pick(id: number) {
   creating.value = false; shown.value = null
   try { sel.value = (await get<{ key: OpsKey }>(`/admin/ops/keys/${id}`)).key; fill(sel.value) } catch (e) { error.value = (e as Error).message; return }
   if (route.query.id !== String(id)) void router.replace({ query: { id: String(id) } })
-  hook.url = sel.value.webhook_url ?? ''; hookSecret.value = ''; void loadCallbacks()
+  resetHook()
 }
 
 // ---- the key's webhook ----
 const hook = reactive({ url: '' }), hookSecret = ref(''), hookErr = ref(''), callbacks = ref<OpsCallback[]>([])
+// resetHook has the webhook's part show the key now open: another key's
+// address, its secret or its deliveries never stay
+function resetHook() {
+  hook.url = sel.value?.webhook_url ?? ''; hookSecret.value = ''; hookErr.value = ''; callbacks.value = []
+  void loadCallbacks()
+}
 async function loadCallbacks() {
-  if (!sel.value) return
-  try { callbacks.value = (await get<{ callbacks: OpsCallback[] }>(`/admin/ops/keys/${sel.value.id}/callbacks`)).callbacks } catch { callbacks.value = [] }
+  const id = sel.value?.id
+  if (!id) return
+  const list = await get<{ callbacks: OpsCallback[] }>(`/admin/ops/keys/${id}/callbacks`).then(r => r.callbacks, () => [])
+  if (sel.value?.id === id) callbacks.value = list
 }
 async function saveHook(url: string, renew: boolean) {
   if (!sel.value) return
   busy.value = true; hookErr.value = ''
   try {
-    const r = await put<{ key: OpsKey; secret: string }>(`/admin/ops/keys/${sel.value.id}/webhook`, { url, renew })
+    const r = await put<{ key: OpsKey; secret: string }>(`/admin/ops/keys/${sel.value.id}/webhook`, { url, renew, password: f.password })
     sel.value = { ...sel.value, webhook_url: r.key.webhook_url, webhook_hint: r.key.webhook_hint }; hook.url = r.key.webhook_url ?? ''
-    hookSecret.value = r.secret ?? ''
+    hookSecret.value = r.secret ?? ''; f.password = ''
   } catch (e) { hookErr.value = (e as Error).message }
   busy.value = false
 }
@@ -92,21 +100,23 @@ async function openDoc() {
       ({ method: m.toUpperCase(), path: '/ops/v1' + path, perm: op['x-hippo-permission'] ?? '', summary: op.summary })))
   } catch (e) { error.value = (e as Error).message; docOpen.value = false }
 }
-function startNew() { sel.value = null; creating.value = true; shown.value = null; fill(null); void router.replace({ query: {} }) }
+function startNew() { sel.value = null; creating.value = true; shown.value = null; fill(null); resetHook(); void router.replace({ query: {} }) }
 function close() { sel.value = null; creating.value = false; void router.replace({ query: {} }) }
+const endsBy = computed(() => !creating.value && sel.value?.ends_by ? Date.parse(sel.value.ends_by) : Infinity)
 const body = () => ({
-  name: f.name, perms: f.perms, note: f.note, password: f.password,
+  name: f.name, perms: f.perms, note: f.note, password: f.password, scope: f.scope,
   account_ids: f.scope === 'some' ? f.account_ids : [], plaza_ids: f.scope === 'city' ? f.plaza_ids : [],
   allowed_ips: f.allowed_ips.split(/[\s,]+/).map(x => x.trim()).filter(Boolean),
-  // a change keeps the day it ends unless another length is picked
-  expires_at: f.days ? new Date(Date.now() + f.days * 86400000 - 60000).toISOString() : sel.value?.expires_at,
+  // a change keeps the day it ends unless another length is picked; never
+  // past 90 days from when it was made or renewed
+  expires_at: f.days ? new Date(Math.min(Date.now() + f.days * 86400000 - 60000, endsBy.value)).toISOString() : sel.value?.expires_at,
 })
 async function save() {
   busy.value = true; dErr.value = ''; saved.value = ''
   try {
     if (creating.value) {
       const r = await post<{ key: OpsKey; token: string }>('/admin/ops/keys', body())
-      creating.value = false; sel.value = r.key; shown.value = { token: r.token, renewed: false }
+      creating.value = false; sel.value = r.key; shown.value = { token: r.token, renewed: false }; resetHook()
       void router.replace({ query: { id: String(r.key.id) } })
     } else if (sel.value) {
       sel.value = (await put<{ key: OpsKey }>(`/admin/ops/keys/${sel.value.id}`, body())).key
@@ -137,6 +147,8 @@ async function act(action: 'pause' | 'resume' | 'revoke') {
 }
 async function copy(v: string) { try { await navigator.clipboard.writeText(v) } catch { /* the text is on the page */ } }
 const gone = computed(() => !!sel.value && (sel.value.state === 'revoked' || sel.value.state === 'expired'))
+// "some" or "of some cities" with none ticked is no scope: not taken for all
+const unscoped = computed(() => f.scope === 'some' && !f.account_ids.length || f.scope === 'city' && !f.plaza_ids.length)
 const toggle = (l: number[], id: number) => { const i = l.indexOf(id); if (i < 0) l.push(id); else l.splice(i, 1) }
 </script>
 
@@ -204,7 +216,7 @@ const toggle = (l: number[], id: number) => { const i = l.indexOf(id); if (i < 0
           <div class="row wrap"><div class="tabs">
             <button v-for="d in [30, 60, 90]" :key="d" type="button" :class="{ on: f.days === d }" :data-days="d" :disabled="gone" @click="f.days = d">
               {{ d === 90 ? t('ad.ops.f.days_max') : t('ad.ops.f.days', { n: d }) }}</button></div>
-            <span v-if="sel" class="muted small">{{ fmtDate(sel.expires_at) }}</span></div></div>
+            <span v-if="sel" class="muted small">{{ fmtDate(sel.expires_at) }}<template v-if="!gone"> · {{ t('ad.ops.f.ends_by', { d: fmtDate(sel.ends_by) }) }}</template></span></div></div>
         <label>{{ t('ad.ops.f.note') }}<input v-model="f.note" maxlength="200" :disabled="gone" data-testid="ops-key-note" /></label>
         <div v-if="sel" class="small muted">{{ t('ad.ops.made_by', { who: sel.created_by, at: fmtDateTime(sel.created_at) }) }}
           <template v-if="sel.last_used_at"> · {{ t('ad.ops.last_at', { at: fmtDateTime(sel.last_used_at), ip: sel.last_used_ip }) }}</template>
@@ -214,24 +226,26 @@ const toggle = (l: number[], id: number) => { const i = l.indexOf(id); if (i < 0
           <span class="small">🔒 {{ t('ad.ops.f.password_hint') }}</span></div>
         <div v-if="dErr" class="banner bad small" data-testid="ops-key-error">{{ dErr }}</div>
         <div v-if="saved" class="banner ok small" data-testid="ops-key-saved">{{ saved }}</div>
+        <div v-if="unscoped && !gone" class="banner warn small" data-testid="ops-key-unscoped">{{ t(f.scope === 'some' ? 'ad.ops.f.none_some' : 'ad.ops.f.none_city') }}</div>
         <div v-if="!gone" class="row"><span class="grow"></span>
           <button type="button" class="btn" @click="close">{{ t('ad.ops.cancel') }}</button>
-          <button class="btn primary" :disabled="busy || !f.password" data-testid="ops-key-save">{{ creating ? t('ad.ops.create') : t('ad.ops.save') }}</button></div>
+          <button class="btn primary" :disabled="busy || !f.password || unscoped" data-testid="ops-key-save">{{ creating ? t('ad.ops.create') : t('ad.ops.save') }}</button></div>
       </form>
       <div v-if="sel && !gone" class="ok-acts">
         <button class="btn" :disabled="busy || !f.password" data-testid="ops-key-renew" @click="renew">{{ t('ad.ops.renew') }}</button>
         <input v-model="reason" maxlength="200" :placeholder="t('ad.ops.reason_ph')" data-testid="ops-key-reason" />
         <button v-if="sel.state === 'active'" class="btn" :disabled="busy || reason.trim().length < 2" data-testid="ops-key-pause" @click="act('pause')">{{ t('ad.ops.pause') }}</button>
-        <button v-else class="btn" :disabled="busy" data-testid="ops-key-resume" @click="act('resume')">{{ t('ad.ops.resume') }}</button>
+        <button v-else class="btn" :disabled="busy || !f.password" data-testid="ops-key-resume" @click="act('resume')">{{ t('ad.ops.resume') }}</button>
         <button class="btn bad" :disabled="busy || reason.trim().length < 2 || !f.password" data-testid="ops-key-revoke" @click="act('revoke')">{{ t('ad.ops.revoke') }}</button>
       </div>
       <div v-if="sel && !gone" class="ok-hook" data-testid="ops-key-webhook">
         <h3>{{ t('ad.ops.w.title') }}</h3>
         <p class="small muted">{{ t('ad.ops.w.hint') }}</p>
+        <p v-if="!f.password" class="small muted" data-testid="ops-hook-pw">🔒 {{ t('ad.ops.w.password') }}</p>
         <div class="row"><input v-model="hook.url" class="grow mono" maxlength="300" placeholder="https://" data-testid="ops-hook-url" />
-          <button class="btn" :disabled="busy || !hook.url.trim() || hook.url === sel.webhook_url" data-testid="ops-hook-save" @click="saveHook(hook.url.trim(), false)">{{ t('ad.ops.w.save') }}</button>
-          <button v-if="sel.webhook_url" class="btn" :disabled="busy" data-testid="ops-hook-renew" @click="saveHook(sel.webhook_url, true)">{{ t('ad.ops.w.renew') }}</button>
-          <button v-if="sel.webhook_url" class="btn" :disabled="busy" data-testid="ops-hook-clear" @click="saveHook('', false)">{{ t('ad.ops.w.clear') }}</button></div>
+          <button class="btn" :disabled="busy || !f.password || !hook.url.trim() || hook.url === sel.webhook_url" data-testid="ops-hook-save" @click="saveHook(hook.url.trim(), false)">{{ t('ad.ops.w.save') }}</button>
+          <button v-if="sel.webhook_url" class="btn" :disabled="busy || !f.password" data-testid="ops-hook-renew" @click="saveHook(sel.webhook_url, true)">{{ t('ad.ops.w.renew') }}</button>
+          <button v-if="sel.webhook_url" class="btn" :disabled="busy || !f.password" data-testid="ops-hook-clear" @click="saveHook('', false)">{{ t('ad.ops.w.clear') }}</button></div>
         <div v-if="sel.webhook_hint && !hookSecret" class="small muted">{{ t('ad.ops.w.hint_secret', { hint: sel.webhook_hint }) }}</div>
         <div v-if="hookSecret" class="banner warn small" data-testid="ops-hook-secret"><b>{{ t('ad.ops.w.secret') }}</b>
           <div class="row"><code class="mono grow">{{ hookSecret }}</code><button class="btn small" @click="copy(hookSecret)">{{ t('ad.ops.copy') }}</button></div></div>

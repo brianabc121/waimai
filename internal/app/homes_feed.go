@@ -17,9 +17,11 @@ import (
 
 // houseOutSQL: a post of a home (p) is seen while its home is out and can be
 // asked about (FY29): gone with it when it is rented or sold, taken off,
-// expired, held or taken down.
-const houseOutSQL = `(p.house_id IS NULL OR EXISTS (SELECT 1 FROM house_listings hp WHERE hp.id = p.house_id
-	AND hp.status = 'published' AND hp.phase IN ('open', 'talking') AND hp.expires_at > now()))`
+// expired, held or taken down, or 房屋 is off in its country. The countries
+// switched off are read once for the whole question, not once for each post.
+const houseOutSQL = `(p.house_id IS NULL OR coalesce((SELECT hp.country_code FROM house_listings hp WHERE hp.id = p.house_id
+	AND hp.status = 'published' AND hp.phase IN ('open', 'talking') AND hp.expires_at > now()), '-')
+	NOT IN (SELECT '-' UNION ALL SELECT hpk.country_code FROM house_countries hpk WHERE hpk.mode = 'off'))`
 
 // houseSendableSQL ($1 the home, $2 the store sending it, 0 any): a home
 // anyone can find now. A store sends its own only.
@@ -134,7 +136,9 @@ type HouseFeedIn struct {
 
 // HouseFed is the post a home went to the feed as.
 type HouseFed struct {
-	PostID int64  `json:"post_id"`
+	PostID int64 `json:"post_id"`
+	// Status: published; pending or checking (the platform looks first);
+	// waiting (the home itself is not out yet)
 	Status string `json:"status"`
 }
 
@@ -152,7 +156,7 @@ func (a *App) HouseToFeed(ctx context.Context, by houseBy, code string, in House
 	if !houseCodeOK(code) {
 		return nil, errHouseNotFound
 	}
-	var chk *TextCheck
+	chk := &TextCheck{}
 	if in.Words != "" {
 		var err error
 		if chk, err = a.checkText(ctx, in.Words, false); err != nil {
@@ -202,12 +206,15 @@ func (a *App) HouseToFeed(ctx context.Context, by houseBy, code string, in House
 		if lang == "" {
 			lang = "zh"
 		}
+		// published; pending: looked at first; checking: the model reads it
+		post := "published"
 		if by.CustomerID != 0 {
 			rules, err := a.communityRules(ctx)
 			if err != nil {
 				return err
 			}
-			if _, _, err := a.mayWrite(ctx, tx, by.CustomerID, "post", 0); err != nil {
+			w, _, err := a.mayWrite(ctx, tx, by.CustomerID, "post", 0)
+			if err != nil {
 				return err
 			}
 			place, err := loadPlaza(ctx, tx, plaza)
@@ -217,14 +224,36 @@ func (a *App) HouseToFeed(ctx context.Context, by houseBy, code string, in House
 			if !place.shown(rules) {
 				return errPlazaClosedOut
 			}
-			if err := tx.QueryRow(ctx, `INSERT INTO posts (author, customer_id, body, lang, media, status, held, plaza_id, plaza, topic,
-					tag_items, same_key, lat, lng, area, cards, house_id)
-				VALUES ('customer',$1,$2,$3,'[]','published',false,$4,'in','','[]','',$5,$6,left($7, 80),$8,$9) RETURNING id`,
-				by.CustomerID, in.Words, lang, plaza, lat, lng, area, cards, id).Scan(&out.PostID); err != nil {
+			// a post like any other of theirs (CreateCustomerPost): the city's
+			// own rule, and what a person looks at first (review bea0966 B51b-6)
+			pc, err := a.checkPlace(ctx, tx, rules, w, by.CustomerID, place, "post", true)
+			if err != nil {
 				return err
 			}
-			if in.Words != "" {
-				if err := a.afterCustomerPost(ctx, tx, rules, out.PostID, by.CustomerID, "published", "", chk); err != nil {
+			key := sameKey(in.Words, postSameLeast)
+			src, err := heldBy(ctx, tx, rules, w, chk, key, nil, pc.held, 0, 0)
+			if err != nil {
+				return err
+			}
+			if in.Words == "" && status == "pending" {
+				// the home is looked at first itself, and is all the post
+				// shows: one look lets both out
+				src = ""
+			}
+			switch {
+			case src != "":
+				post = "pending"
+			case in.Words != "" && a.aiReviewOn(rules):
+				post = "checking"
+			}
+			if err := tx.QueryRow(ctx, `INSERT INTO posts (author, customer_id, body, lang, media, status, held, plaza_id, plaza, topic,
+					tag_items, same_key, lat, lng, area, cards, house_id)
+				VALUES ('customer',$1,$2,$3,'[]',$10,$11,$4,'in','','[]',$12,$5,$6,left($7, 80),$8,$9) RETURNING id`,
+				by.CustomerID, in.Words, lang, plaza, lat, lng, area, cards, id, post, src != "", key).Scan(&out.PostID); err != nil {
+				return err
+			}
+			if in.Words != "" || src != "" {
+				if err := a.afterCustomerPost(ctx, tx, rules, out.PostID, by.CustomerID, post, src, chk); err != nil {
 					return err
 				}
 			}
@@ -242,14 +271,37 @@ func (a *App) HouseToFeed(ctx context.Context, by houseBy, code string, in House
 			if today >= rules.BrandPostsDay {
 				return errDailyLimit("brand_posts", rules.BrandPostsDay)
 			}
+			// what the plaza asks of a store's posts (Q7: a new one's, or of
+			// one decided against lately, looked at first), and what follows
+			// any of them (watched words, the model); how many a day is
+			// the brand's own rule above (review bea0966 B51b-5)
+			paused, held, err := storePlazaRule(ctx, tx, rules, by.BranchID)
+			if err != nil {
+				return err
+			}
+			state := "in"
+			switch {
+			case paused:
+				state = "out"
+			case held:
+				state, post = "held", "pending"
+			}
 			if err := tx.QueryRow(ctx, `INSERT INTO posts (author, branch_id, brand_id, by_user_id, body, lang, template, media, cards, status,
 					comments_on, publish_at, audience, plaza_id, plaza, lat, lng, area, house_id)
-				VALUES ('brand',$1,$2,nullif($3,0),$4,$5,'','[]',$6,'published',true,now(),'public',$7,'in',$8,$9,left($10, 80),$11) RETURNING id`,
-				by.BranchID, brand, by.UserID, in.Words, lang, cards, plaza, lat, lng, area, id).Scan(&out.PostID); err != nil {
+				VALUES ('brand',$1,$2,nullif($3,0),$4,$5,'','[]',$6,'published',true,now(),'public',$7,$12,$8,$9,left($10, 80),$11) RETURNING id`,
+				by.BranchID, brand, by.UserID, in.Words, lang, cards, plaza, lat, lng, area, id, state).Scan(&out.PostID); err != nil {
+				return err
+			}
+			if held && !paused {
+				if _, err := openCase(ctx, tx, caseIn{Kind: "post", ID: out.PostID, BranchID: by.BranchID, Source: "plaza", Priority: 2}); err != nil {
+					return err
+				}
+			}
+			if err := a.afterStorePost(ctx, tx, rules, out.PostID, by.BranchID, chk); err != nil {
 				return err
 			}
 		}
-		out.Status = "published"
+		out.Status = post
 		if status == "pending" {
 			// seen once the platform lets the home out
 			out.Status = "waiting"

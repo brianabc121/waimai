@@ -299,10 +299,8 @@ func tgcTargetOf(ctx context.Context, q Querier, customerID int64, kind, ref str
 		}
 		var rule string
 		var passed, reported bool
-		err = q.QueryRow(ctx, `SELECT COALESCE((SELECT r.rule FROM tg_cat_rules r JOIN yp_categories c ON r.category_id IN (c.id, c.parent_id)
-				WHERE r.channel = 'yp' AND c.id = $2 ORDER BY CASE r.rule WHEN 'no' THEN 0 WHEN 'none' THEN 1 WHEN 'review' THEN 2 ELSE 3 END LIMIT 1), 'ok'),
-			EXISTS (SELECT 1 FROM tg_item_reviews v WHERE v.target_kind = 'yp' AND v.target_id = $1 AND v.status = 'ok' AND v.ok_until > now()),
-			EXISTS (SELECT 1 FROM yp_entries e WHERE e.id = $1 AND `+ypReportedSQL+`)`, e.ID, e.CategoryID).Scan(&rule, &passed, &reported)
+		err = q.QueryRow(ctx, `SELECT CASE WHEN `+ypCatsRuled(`'no', 'none'`)+` THEN 'no' WHEN `+ypCatsRuled(`'review'`)+` THEN 'review' ELSE 'ok' END,
+			`+ypLookedOK+`, `+ypReportedSQL+` FROM yp_entries e WHERE e.id = $1`, e.ID).Scan(&rule, &passed, &reported)
 		if err != nil {
 			return nil, err
 		}

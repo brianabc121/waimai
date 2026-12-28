@@ -150,36 +150,49 @@ func tgNameLong(t string) bool {
 	return utf8.RuneCountInString(t) >= 2
 }
 
+// tgTold: the translation x is the platform's, or the merchant's own ($2).
+const tgTold = `(x.status IN ('machine', 'converted') OR EXISTS (SELECT 1 FROM branches o WHERE o.id = x.branch_id AND o.merchant_id = $2))`
+
 // tgWordState says whether a word may be bought, before the platform looks
 // (TG19): one holding a word the platform keeps off, or another store's
 // name, is refused; one the store's own goods, categories or names hold
 // may be; any other waits for the platform. alias is the same word in the
 // platform's translations: of goods and categories named the word, and the
-// names of those translated as it (TG18).
+// names of those translated as it (TG18); what a merchant typed is the
+// word's for that merchant alone, or it would be every plan's that buys
+// the word. One that may not be bought itself, or is so short that it is
+// in nearly every search, is no alias (review bea0966 B50b-1).
 func tgWordState(ctx context.Context, q Querier, b *Branch, term string, others []string) (status, why string, alias []string, err error) {
-	var banned bool
-	if err = q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM tg_banned_words WHERE country_code IN ('', $1) AND strpos($2, word) > 0)`,
-		b.CountryCode, term).Scan(&banned); err != nil {
+	var off []string
+	if err = q.QueryRow(ctx, `SELECT COALESCE(array_agg(word), '{}') FROM tg_banned_words WHERE country_code IN ('', $1)`, b.CountryCode).Scan(&off); err != nil {
 		return
 	}
+	holds := func(s string, words []string) bool {
+		return slices.ContainsFunc(words, func(w string) bool { return strings.Contains(s, w) })
+	}
+	banned := holds(term, off)
 	alias = []string{}
 	err = rowsEach(ctx, q, `SELECT DISTINCT a FROM (
 			SELECT lower(x.text) AS a FROM content_translations x JOIN menu_items i ON x.entity = 'item' AND x.field = 'name' AND x.entity_id = i.id
-				WHERE lower(i.name) = $1 AND i.published AND NOT i.archived
-			UNION SELECT lower(i.name_en) FROM menu_items i WHERE lower(i.name) = $1 AND i.published AND NOT i.archived
-			UNION SELECT lower(i.name) FROM menu_items i WHERE lower(i.name_en) = $1 AND i.published AND NOT i.archived
+				WHERE lower(i.name) = $1 AND i.published AND NOT i.archived AND `+tgTold+`
+			UNION SELECT lower(i.name_en) FROM menu_items i JOIN branches o ON o.id = i.branch_id
+				WHERE lower(i.name) = $1 AND i.published AND NOT i.archived AND o.merchant_id = $2
+			UNION SELECT lower(i.name) FROM menu_items i JOIN branches o ON o.id = i.branch_id
+				WHERE lower(i.name_en) = $1 AND i.published AND NOT i.archived AND o.merchant_id = $2
 			UNION SELECT lower(i.name) FROM content_translations x JOIN menu_items i ON x.entity = 'item' AND x.field = 'name' AND x.entity_id = i.id
-				WHERE lower(x.text) = $1 AND i.published AND NOT i.archived
+				WHERE lower(x.text) = $1 AND i.published AND NOT i.archived AND `+tgTold+`
 			UNION SELECT lower(x.text) FROM content_translations x JOIN menu_categories c ON x.entity = 'category' AND x.field = 'name' AND x.entity_id = c.id
-				WHERE lower(c.name) = $1 AND NOT c.archived
-			UNION SELECT lower(c.name_en) FROM menu_categories c WHERE lower(c.name) = $1 AND NOT c.archived
-			UNION SELECT lower(c.name) FROM menu_categories c WHERE lower(c.name_en) = $1 AND NOT c.archived) x
-		LIMIT 40`, []any{term}, func(r pgx.Rows) error {
+				WHERE lower(c.name) = $1 AND NOT c.archived AND `+tgTold+`
+			UNION SELECT lower(c.name_en) FROM menu_categories c JOIN branches o ON o.id = c.branch_id
+				WHERE lower(c.name) = $1 AND NOT c.archived AND o.merchant_id = $2
+			UNION SELECT lower(c.name) FROM menu_categories c JOIN branches o ON o.id = c.branch_id
+				WHERE lower(c.name_en) = $1 AND NOT c.archived AND o.merchant_id = $2) x
+		ORDER BY a LIMIT 40`, []any{term, b.MerchantID}, func(r pgx.Rows) error {
 		var a string
 		if err := r.Scan(&a); err != nil {
 			return err
 		}
-		if t, ok := tgTerm(a); ok && t != term && len(alias) < 10 && !slices.Contains(alias, t) {
+		if t, ok := tgTerm(a); ok && t != term && len(alias) < 10 && !slices.Contains(alias, t) && tgNameLong(t) && !holds(t, off) && !holds(t, others) {
 			alias = append(alias, t)
 		}
 		return nil
@@ -191,10 +204,8 @@ func tgWordState(ctx context.Context, q Querier, b *Branch, term string, others 
 	if banned {
 		return "refused", "banned", alias, nil
 	}
-	for _, o := range others {
-		if strings.Contains(term, o) {
-			return "refused", "brand", alias, nil
-		}
+	if holds(term, others) {
+		return "refused", "brand", alias, nil
 	}
 	var own bool
 	err = q.QueryRow(ctx, `SELECT strpos(lower($2), $3) > 0 OR strpos(lower($4), $3) > 0
@@ -430,6 +441,13 @@ func (a *App) BanTgWord(ctx context.Context, actor AdminActor, country, word, no
 		}
 		if _, err := tx.Exec(ctx, `UPDATE tg_bids x SET status = 'refused', why = 'banned' FROM tg_plans p JOIN branches b ON b.id = p.branch_id
 			WHERE x.plan_id = p.id AND x.kind = 'search' AND strpos(x.term, $2) > 0 AND ($1 = '' OR b.country_code = $1)`, country, term); err != nil {
+			return err
+		}
+		// nor is it another word's alias (review bea0966 B50b-1)
+		if _, err := tx.Exec(ctx, `UPDATE tg_bids x SET alias = ARRAY(SELECT al FROM unnest(x.alias) al WHERE strpos(al, $2) = 0) FROM tg_plans p
+				JOIN branches b ON b.id = p.branch_id
+			WHERE x.plan_id = p.id AND x.kind = 'search' AND ($1 = '' OR b.country_code = $1)
+				AND EXISTS (SELECT 1 FROM unnest(x.alias) al WHERE strpos(al, $2) > 0)`, country, term); err != nil {
 			return err
 		}
 		return adminAudit(ctx, tx, actor, "tg.word_banned", "tg_banned_word", id, map[string]any{"country": country, "word": term, "note": note})

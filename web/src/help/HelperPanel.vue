@@ -31,6 +31,9 @@ const copied = ref(false)
 const cat = computed(() => helper.cat)
 const side = computed(() => helper.side || 'customer')
 const path = () => router.currentRoute.value.path
+// the page as it is told to the server: its route, never the address (an
+// order's link opens the order)
+const route = () => router.currentRoute.value.matched.slice(-1)[0]?.path ?? ''
 
 const reachOf = (e: Entry): Reach => reach(side.value, e)
 const usable = (e: Entry) => !reachOf(e).why
@@ -87,7 +90,7 @@ async function askNow() {
   const text = q.value.trim()
   if (!text || !cat.value || asking.value) return
   const hs = raw.value
-  const o = { q: text, page: path(), lang: shown.value, hits: hs, follows: before }
+  const o = { q: text, page: route(), lang: shown.value, hits: hs, follows: before }
   asked.value = text
   voted.value = ''
   noted.value = false
@@ -204,7 +207,7 @@ async function toHuman() {
   if (side.value === 'customer' && visitor()) { void router.push(way); return }
   let to = way
   if (askID || text) {
-    try { to = await toSupport({ askID, q: text, page: path(), lang: shown.value, hits: raw.value }) || way } catch { to = way }
+    try { to = await toSupport({ askID, q: text, page: route(), lang: shown.value, hits: raw.value }) || way } catch { to = way }
   }
   void router.push(to)
 }

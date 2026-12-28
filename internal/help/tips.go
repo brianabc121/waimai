@@ -181,6 +181,27 @@ func IsTipIn(o *Overlay, id string) bool {
 	return TipIn(o, id) != nil
 }
 
+// TipSide is the side a tip is said on, "" for the one said on all.
+func TipSide(o *Overlay, id string) string {
+	for _, s := range tipFiles {
+		for _, t := range s.Tips {
+			if t.ID == id {
+				return s.Side
+			}
+		}
+	}
+	if o != nil {
+		for side, ts := range o.Tips {
+			for i := range ts {
+				if ts[i].ID == id {
+					return side
+				}
+			}
+		}
+	}
+	return ""
+}
+
 // TipIn is a platform's own tip by its id, nil when it is none.
 func TipIn(o *Overlay, id string) *Tip {
 	if o == nil {

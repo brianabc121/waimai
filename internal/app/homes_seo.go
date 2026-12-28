@@ -644,7 +644,9 @@ func (p *page) houseBuilding(code string) (*PageHead, error) {
 	if up := strings.ToUpper(code); up != code {
 		return redirect(p.local("/homes/b/"+up) + p.query()), nil
 	}
-	b, err := a.HouseBuildingOf(ctx, code, 0, p.lang)
+	// how many and what they cost, as the list below: not of a home whose
+	// lister keeps out of search engines (review bea0966 B51b-16)
+	b, err := a.houseBuildingOf(ctx, code, 0, p.lang, " AND "+housesSEOSQL)
 	if err == errHouseBuildingNotFound {
 		return gonePage(http.StatusNotFound), nil
 	}

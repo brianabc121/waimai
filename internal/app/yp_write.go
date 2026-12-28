@@ -9,6 +9,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -181,6 +182,9 @@ type YpIn struct {
 	ToFeed bool `json:"to_feed"`
 	// noPhoneOK: one the platform's key puts in may have no number (YY64)
 	noPhoneOK bool
+	// catHeld: any of its categories is looked at first (HY23), as ypCats
+	// read them
+	catHeld bool
 }
 
 func (in *YpIn) clean() error {
@@ -280,7 +284,9 @@ func ypWebsiteOK(w string) error {
 		return nil
 	}
 	u, err := url.Parse(w)
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || !strings.Contains(u.Host, ".") || len(w) > ypWebsiteMax {
+	// https://a-bank.com@evil.example goes to evil.example (review bea0966 B52a-14)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil || !strings.Contains(u.Hostname(), ".") ||
+		len(w) > ypWebsiteMax {
 		return ErrValidation("a website is an address that starts with https://")
 	}
 	return nil
@@ -350,6 +356,7 @@ func ypCats(ctx context.Context, q Querier, in *YpIn) (*YpCategory, []int64, err
 	if err := ypCatOK(cat, in.Kind); err != nil {
 		return nil, nil, err
 	}
+	in.catHeld = cat.Mode == "held"
 	extra := []int64{}
 	for _, s := range in.Extra {
 		if s == in.Category {
@@ -362,6 +369,9 @@ func ypCats(ctx context.Context, q Querier, in *YpIn) (*YpCategory, []int64, err
 		if err := ypCatOK(c, in.Kind); err != nil {
 			return nil, nil, err
 		}
+		// it is listed there as well: looked at first as in its own (review
+		// bea0966 B52a-6)
+		in.catHeld = in.catHeld || c.Mode == "held"
 		if !slices.Contains(extra, c.ID) {
 			extra = append(extra, c.ID)
 		}
@@ -384,7 +394,9 @@ func ypCatOK(c *YpCategory, kind string) error {
 // ypChecks reads what an entry says against the lists: a name only the
 // platform gives (HY51), what is never listed (HY50), a link outside its
 // field (HY52), the community's words; held says why it is looked at
-// first, "" when it is not.
+// first, "" when it is not. The address and the website are read too: what
+// is never said is refused there as well, a word of ours or an account in
+// an address (which may stand beside a casino) is looked at first.
 func (a *App) ypChecks(ctx context.Context, yr YpRules, in *YpIn, cat *YpCategory) (*TextCheck, string, error) {
 	if w := ypWordsHit(in.Name, yr.ReservedWords); w != "" {
 		return nil, "", ErrD(http.StatusForbidden, "YP_RESERVED_NAME", "only the platform lists a name with this word", map[string]any{"word": w})
@@ -399,10 +411,11 @@ func (a *App) ypChecks(ctx context.Context, yr YpRules, in *YpIn, cat *YpCategor
 			return nil, "", ErrD(http.StatusUnprocessableEntity, "YP_GO_HOMES", "a home to rent or sell is listed in Homes", map[string]any{"word": w, "to": "/homes/new"})
 		}
 	}
-	if m := postLinkRe.FindString(halfWidth(text)); m != "" {
+	if m := postLinkRe.FindString(halfWidth(text + "\n" + in.Address)); m != "" {
 		return nil, "", ErrD(http.StatusUnprocessableEntity, "YP_LINK", "a link goes in the website's field", map[string]any{"found": m})
 	}
-	chk, err := a.checkText(ctx, text, true)
+	where := strings.TrimSpace(in.Address + "\n" + in.Website)
+	chk, err := a.checkText(ctx, text+"\n"+where, true)
 	if err != nil {
 		return nil, "", err
 	}
@@ -411,11 +424,14 @@ func (a *App) ypChecks(ctx context.Context, yr YpRules, in *YpIn, cat *YpCategor
 	}
 	held := ""
 	switch {
-	case cat.Mode == "held":
+	case in.catHeld:
 		held = "category"
-	case ypWordsHit(text, yr.HeldWords) != "":
+	case ypWordsHit(text, yr.HeldWords) != "", ypWordsHit(where, yr.BannedWords) != "", ypWordsHit(where, yr.HeldWords) != "",
+		contactIn(in.Address, true) != "":
 		held = "words"
-	case chk.Held:
+	case chk.Held || chk.Rude:
+		// no "send it anyway" on this page: looked at first, as a home and a
+		// second-hand thing are (review bea0966 B52a-15)
 		held = "words"
 	}
 	return chk, held, nil
@@ -497,6 +513,19 @@ func (a *App) ypNumbers(ctx context.Context, q Querier, yr YpRules, customerID, 
 			continue
 		}
 		if n != mine {
+			had := slices.ContainsFunc(was, func(p ypPhone) bool { return p.N == n })
+			if !had {
+				// asked over and over, the answer below says whose number has an
+				// account here (review bea0966 B52a-23)
+				var tried int
+				if err := q.QueryRow(ctx, `SELECT count(*) FROM yp_tries WHERE customer_id=$1 AND kind='number' AND at > now() - interval '1 day'`,
+					customerID).Scan(&tried); err != nil {
+					return nil, err
+				}
+				if tried >= ypNumberTries {
+					return nil, Err(http.StatusTooManyRequests, "YP_NUMBER_TRIES", "too many numbers of other people today; try again tomorrow")
+				}
+			}
 			var someone bool
 			if err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM customers WHERE phone=$1 AND id <> $2)`, n, customerID).Scan(&someone); err != nil {
 				return nil, err
@@ -550,6 +579,22 @@ func (a *App) ypNumbers(ctx context.Context, q Querier, yr YpRules, customerID, 
 	return out, nil
 }
 
+// ypNumberTries: so many times a day a number is refused as someone's own
+// (YP_PERSONAL_NUMBER) before no other number is answered for (B52a-23)
+const ypNumberTries = 5
+
+// ypTried counts a number refused as another customer's own: kept outside
+// the refused transaction.
+func (a *App) ypTried(ctx context.Context, customerID int64, err error) error {
+	var e *Error
+	if errors.As(err, &e) && e.Code == "YP_PERSONAL_NUMBER" {
+		if _, xerr := a.DB.Exec(ctx, `INSERT INTO yp_tries (customer_id, kind) VALUES ($1, 'number')`, customerID); xerr != nil {
+			return xerr
+		}
+	}
+	return err
+}
+
 // ypMessengersOf keeps an entry's accounts, the numbers as E.164.
 func ypMessengersOf(m map[string]string, country string) (map[string]string, error) {
 	out := map[string]string{}
@@ -587,6 +632,9 @@ type YpSame struct {
 	// Mine: the one asking keeps it, or listed it; Why: phone, name
 	Mine bool   `json:"mine,omitempty"`
 	Why  string `json:"why"`
+	// Hidden: one that is not out (looked at, folded, taken down): said to be
+	// there, not which
+	Hidden bool `json:"hidden,omitempty"`
 }
 
 // YpSameIn is what the page asks about once a name and a number are in.
@@ -599,6 +647,10 @@ type YpSameIn struct {
 	Except string `json:"except"`
 }
 
+// ypSame is what may be the same shop. To a customer (0: the platform, who
+// reads them all) never a person's services: whose a private number is, is
+// not told (HY8); one that is not out is said to be there, no more (review
+// bea0966 B52a-7).
 func ypSame(ctx context.Context, q Querier, customerID int64, name string, phones []string, at *LatLng, except int64) ([]YpSame, error) {
 	args := []any{name, phones, except, customerID}
 	near := `$1::text IS NULL`
@@ -609,16 +661,22 @@ func ypSame(ctx context.Context, q Querier, customerID int64, name string, phone
 	}
 	rows, err := q.Query(ctx, `SELECT e.code, e.name, e.kind, e.area,
 			e.claimed_at IS NOT NULL OR (e.customer_id IS NOT NULL AND e.added_by IS NULL) OR e.branch_id IS NOT NULL,
-			coalesce(e.customer_id = $4 OR e.added_by = $4, false), CASE WHEN e.phone_keys && $2::text[] THEN 'phone' ELSE 'name' END
-		FROM yp_entries e
+			coalesce(e.customer_id = $4 OR e.added_by = $4, false), CASE WHEN e.phone_keys && $2::text[] THEN 'phone' ELSE 'name' END,
+			e.status <> 'live' OR coalesce(p.status, '') <> 'published' OR EXISTS (SELECT 1 FROM yp_countries y WHERE y.country_code = e.country_code AND y.mode = 'off')
+		FROM yp_entries e LEFT JOIN posts p ON p.id = e.post_id
 		WHERE e.status <> 'deleted' AND e.id <> $3 AND (e.phone_keys && $2::text[] OR (`+near+`))
+			AND ($4 = 0 OR e.kind <> 'person' OR e.customer_id = $4)
 		ORDER BY e.phone_keys && $2::text[] DESC, e.id LIMIT 5`, args...)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (YpSame, error) {
 		var s YpSame
-		return s, r.Scan(&s.Code, &s.Name, &s.Kind, &s.Area, &s.Claimed, &s.Mine, &s.Why)
+		err := r.Scan(&s.Code, &s.Name, &s.Kind, &s.Area, &s.Claimed, &s.Mine, &s.Why, &s.Hidden)
+		if s.Hidden = s.Hidden && !s.Mine && customerID != 0; s.Hidden {
+			s = YpSame{Why: s.Why, Hidden: true}
+		}
+		return s, err
 	})
 }
 
@@ -626,7 +684,8 @@ func ypSame(ctx context.Context, q Querier, customerID int64, name string, phone
 func (a *App) YpSameOf(ctx context.Context, customerID int64, in YpSameIn) ([]YpSame, error) {
 	name := strings.Join(strings.Fields(in.Name), " ")
 	var phones []string
-	for _, p := range in.Phones {
+	// an entry's two numbers, not a list of them
+	for _, p := range in.Phones[:min(len(in.Phones), ypPhonesMax)] {
 		if n, err := phoneOf(p, in.Country, phone.Business); err == nil {
 			phones = append(phones, n)
 		}
@@ -644,6 +703,11 @@ func (a *App) YpSameOf(ctx context.Context, customerID int64, in YpSameIn) ([]Yp
 		phones = []string{}
 	}
 	return ypSame(ctx, a.DB, customerID, name, phones, in.At, except)
+}
+
+// errYpBlocked: the platform stopped them in the directory until then (HY53).
+func errYpBlocked(until *time.Time) *Error {
+	return ErrD(http.StatusForbidden, "YP_BLOCKED", "you cannot list in the directory for now", map[string]any{"until": until})
 }
 
 func errYpSame(list []YpSame) *Error {
@@ -748,7 +812,8 @@ func (a *App) YpQuotaOf(ctx context.Context, customerID int64, country string) (
 }
 
 // SavedYp is an entry just listed or changed: Status review while the
-// platform looks at it, live once out.
+// platform looks at it, live once out; folded or removed one changed while
+// it is.
 type SavedYp struct {
 	ID     int64  `json:"id"`
 	Code   string `json:"code"`
@@ -804,7 +869,7 @@ func (a *App) CreateYp(ctx context.Context, customerID int64, in YpIn, idemKey s
 		case "closed":
 			return errYpOff
 		case "blocked":
-			return ErrD(http.StatusForbidden, "YP_BLOCKED", "you cannot list in the directory for now", map[string]any{"until": quota.BlockedUntil})
+			return errYpBlocked(quota.BlockedUntil)
 		case "off":
 			return errCommunityOff
 		case "paused":
@@ -942,7 +1007,7 @@ func (a *App) CreateYp(ctx context.Context, customerID int64, in YpIn, idemKey s
 		return idemSave(ctx, tx, scope, idemKey, out)
 	})
 	if err != nil {
-		return nil, err
+		return nil, a.ypTried(ctx, customerID, err)
 	}
 	return out, nil
 }
@@ -1108,8 +1173,9 @@ func myYp(ctx context.Context, tx pgx.Tx, customerID int64, code string) (*ypRow
 }
 
 // EditYp changes an entry (HY27): checked again as a new one is; a big
-// change of the name of one many recommended, and a change of its name or
-// numbers early on, is looked at first. Changing it never moves it up (HY38).
+// change of the name of one many recommended, and a change of its name,
+// numbers or website early on, is looked at first. One folded or taken down
+// stays so. Changing it never moves it up (HY38).
 func (a *App) EditYp(ctx context.Context, customerID int64, code string, in YpIn) (*SavedYp, error) {
 	yr, err := a.ypRules(ctx, a.DB)
 	if err != nil {
@@ -1149,7 +1215,7 @@ func (a *App) EditYp(ctx context.Context, customerID int64, code string, in YpIn
 			return err
 		}
 		if blocked != nil && blocked.After(time.Now()) {
-			return ErrD(http.StatusForbidden, "YP_BLOCKED", "you cannot list in the directory for now", map[string]any{"until": blocked})
+			return errYpBlocked(blocked)
 		}
 		where, err := a.ypPlace(ctx, tx, rules, customerID, &in)
 		if err != nil {
@@ -1191,11 +1257,18 @@ func (a *App) EditYp(ctx context.Context, customerID int64, code string, in YpIn
 		if e.ClaimedAt != nil {
 			early = *e.ClaimedAt
 		}
-		if held == "" && (nameMoved || numbersMoved) && time.Since(early) < ypEarlyDays*24*time.Hour {
+		siteMoved := in.Website != "" && in.Website != e.Website
+		if held == "" && (nameMoved || numbersMoved || siteMoved) && time.Since(early) < ypEarlyDays*24*time.Hour {
 			held = "early"
 		}
 		if held == "" && e.PostStatus == "pending" {
 			held = "prereview"
+		}
+		// folded after reports, or taken down, it stays so (as a post does): a
+		// word changed put it back among those waiting, as if it were new
+		// (review bea0966 B52a-9); its way back is the appeal (HY53)
+		if e.PostStatus == "folded" || e.PostStatus == "removed" {
+			held = ""
 		}
 		media, _, err := readPhotos(ctx, tx, customerID, in.Photos)
 		if err != nil {
@@ -1205,7 +1278,11 @@ func (a *App) EditYp(ctx context.Context, customerID int64, code string, in YpIn
 		phonesJSON, _ := json.Marshal(phones)
 		msgJSON, _ := json.Marshal(msgs)
 		hours, _ := json.Marshal(in.Hours)
-		shown := in.PhonesShown == nil || *in.PhonesShown
+		// not said: as it was, never shown for that (review bea0966 B52a-10)
+		shown := e.PhonesShown
+		if in.PhonesShown != nil {
+			shown = *in.PhonesShown
+		}
 		var visit any
 		if in.PlaceMode == "visit" && in.VisitKm > 0 {
 			visit = in.VisitKm
@@ -1223,13 +1300,10 @@ func (a *App) EditYp(ctx context.Context, customerID int64, code string, in YpIn
 		}
 		next := "published"
 		switch {
+		case e.PostStatus == "folded" || e.PostStatus == "removed":
+			next = e.PostStatus
 		case held != "":
 			next = "pending"
-		case e.PostStatus == "folded":
-			// folded after reports it stays folded (as a post does)
-			next = "folded"
-		case e.PostStatus == "removed":
-			next = "removed"
 		case a.aiReviewOn(rules):
 			next = "checking"
 		}
@@ -1244,16 +1318,17 @@ func (a *App) EditYp(ctx context.Context, customerID int64, code string, in YpIn
 			return err
 		}
 		out.ID, out.PostID, out.Status = e.ID, e.PostID, "live"
-		if next == "pending" {
+		switch next {
+		case "pending":
 			out.Status = "review"
-		}
-		if next == "folded" || next == "removed" {
+		case "folded", "removed":
+			out.Status = next
 			return nil
 		}
 		return a.afterCustomerPost(ctx, tx, rules, e.PostID, customerID, next, held, chk)
 	})
 	if err != nil {
-		return nil, err
+		return nil, a.ypTried(ctx, customerID, err)
 	}
 	return out, nil
 }
@@ -1302,13 +1377,21 @@ func (a *App) DeleteYp(ctx context.Context, customerID int64, code string) error
 // ---- the numbers checked by our code (HY21) ----
 
 // YpPhoneCode texts a code to a number the customer puts on an entry: a
-// mobile number; CodesDay a day for the number, beside the limits of every code.
+// mobile number; CodesDay a day for the number, beside the limits of every
+// code. One stopped in the directory (HY53) has none to list.
 func (a *App) YpPhoneCode(ctx context.Context, customerID int64, raw, country, ip string) (string, error) {
 	n, err := phoneOf(raw, strings.ToUpper(strings.TrimSpace(country)), phone.SMS)
 	if err != nil {
 		return "", err
 	}
-	return a.ypSendCode(ctx, n, ip)
+	var until *time.Time
+	if err := a.DB.QueryRow(ctx, `SELECT (SELECT yp_blocked_until FROM community_profiles WHERE customer_id=$1)`, customerID).Scan(&until); err != nil {
+		return "", err
+	}
+	if until != nil && until.After(time.Now()) {
+		return "", errYpBlocked(until)
+	}
+	return a.ypSendCode(ctx, customerID, n, ip)
 }
 
 // YpPhoneCheck takes the code texted to a number: it is checked for the

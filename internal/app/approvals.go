@@ -171,6 +171,17 @@ func (a *App) Approve(ctx context.Context, requester *User, branchID, approverID
 // only find its earlier result, it may not do anything new.
 const ApprovalReplayOnly = "approval_replay_only"
 
+// StaffContactsOff is set on the request's context when a key makes it: the
+// phone numbers of the store's own people are never a key's, whatever it
+// reads them with (a rider's on an order, on the dispatch board, on a
+// breakdown; docs/OPEN_API_DESIGN.md §6.2, review bea0966 B34…-4).
+const StaffContactsOff = "staff_contacts_off"
+
+func staffContactsOff(ctx context.Context) bool {
+	off, _ := ctx.Value(StaffContactsOff).(bool)
+	return off
+}
+
 // ApprovalUse is an approval spent on a request.
 type ApprovalUse struct {
 	By     int64

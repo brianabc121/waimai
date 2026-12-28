@@ -398,7 +398,8 @@ func (p *page) ypEntryPage(code string) (*PageHead, error) {
 	if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1`+ypFrom+` WHERE e.id = $1 AND `+ypSEOSQL+`),
 			coalesce((SELECT p.lang FROM posts p WHERE p.id = $2), ''),
 			EXISTS (SELECT 1 FROM community_profiles cp WHERE cp.customer_id = $3 AND cp.off_at IS NOT NULL)
-			OR EXISTS (SELECT 1 FROM customers c WHERE c.id = $3 AND c.closed_at IS NOT NULL)`, e.ID, e.PostID, e.CustomerID).Scan(&listed, &lang, &off); err != nil {
+			OR EXISTS (SELECT 1 FROM customers c WHERE c.id = $3 AND c.closed_at IS NOT NULL)
+			OR EXISTS (SELECT 1 FROM yp_countries y WHERE y.country_code = $4 AND y.mode = 'off')`, e.ID, e.PostID, e.CustomerID, e.Country).Scan(&listed, &lang, &off); err != nil {
 		return nil, err
 	}
 	switch st := e.state(); {

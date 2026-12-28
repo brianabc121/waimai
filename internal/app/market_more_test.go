@@ -2,7 +2,9 @@ package app_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -57,10 +59,23 @@ func TestMarketMeetSpots(t *testing.T) {
 	// the card names the store; its name is the place
 	meet, err := testApp.ProposeMeet(ctx, bob, st.ID, app.MeetIn{At: time.Now().Add(3 * time.Hour), Spot: m.s.branchID})
 	noErr(t, err)
-	var place, spot string
-	noErr(t, testApp.DB.QueryRow(ctx, `SELECT data->>'place', data->'spot'->>'slug' FROM deal_messages WHERE id=$1`, meet.ID).Scan(&place, &spot))
-	if place != b.Name || spot != b.Slug {
-		t.Fatalf("card: %q %q", place, spot)
+	talk, err := testApp.ListingDealOf(ctx, bob, st.ID, 0)
+	noErr(t, err)
+	var card struct {
+		Place string `json:"place"`
+		Spot  struct {
+			Slug string `json:"slug"`
+		} `json:"spot"`
+	}
+	noErr(t, json.Unmarshal(talk.Messages[slices.IndexFunc(talk.Messages, func(x app.DealMessage) bool { return x.ID == meet.ID })].Data, &card))
+	if card.Place != b.Name || card.Spot.Slug != b.Slug {
+		t.Fatalf("card: %+v", card)
+	}
+	// where two people meet is kept sealed (docs/SECURITY_DESIGN.md §6.2.3)
+	var kept string
+	noErr(t, testApp.DB.QueryRow(ctx, `SELECT data::text FROM deal_messages WHERE id=$1`, meet.ID).Scan(&kept))
+	if strings.Contains(kept, "place") || strings.Contains(kept, b.Slug) {
+		t.Fatalf("the place is kept as it is: %s", kept)
 	}
 	// a store that is not a place to meet is not named
 	_, err = testApp.ProposeMeet(ctx, bob, st.ID, app.MeetIn{At: time.Now().Add(3 * time.Hour), Spot: far.branchID})

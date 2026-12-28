@@ -9,14 +9,20 @@ import (
 	"time"
 )
 
-// TestHelperCatalog: every side's catalog is open to all, says whether the
+// TestHelperCatalog: every side's catalog is open to all, the platform's own
+// to its administrators alone (review bea0966 B57a-16), says whether the
 // platform switched the helper on there and what it looks like, and is asked
 // again with its ETag (docs/HELPER_DESIGN.md §16.3, §16.4).
 func TestHelperCatalog(t *testing.T) {
 	anon, admin := newClient(t), adminClient(t)
 	keepIntegrations(t)
 	for _, side := range []string{"customer", "merchant", "hq", "work", "admin"} {
-		out := anon.want(200, "", "GET", "/help/catalog?side="+side, nil)
+		who := anon
+		if side == "admin" {
+			anon.want(401, "UNAUTHENTICATED", "GET", "/help/catalog?side="+side, nil)
+			who = admin
+		}
+		out := who.want(200, "", "GET", "/help/catalog?side="+side, nil)
 		es, _ := out["entries"].([]any)
 		if out["side"] != side || out["on"] != true || out["look"] != "pet" || len(es) < 8 || len(out["version"].(string)) != 12 {
 			t.Fatalf("%s: %v %v %v %d entries, version %v", side, out["side"], out["on"], out["look"], len(es), out["version"])

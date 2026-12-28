@@ -80,7 +80,7 @@ const HQ: [string, string][] = [
   ['/hq/brands', 'hq.brands'], ['/hq/members', 'hq.brands'],
   ['/hq/promos', 'hq.promos'], ['/hq/coupons', 'hq.promos'], ['/hq/stored', 'hq.promos'],
   ['/hq/people', 'hq.staff'], ['/hq/perms', 'hq.perms'],
-  ['/hq/sales', 'hq.finance'], ['/hq/interstore', 'hq.finance'], ['/hq/finance', 'hq.finance'], ['/hq/fees', 'hq.finance'],
+  ['/hq/sales', 'hq.finance'], ['/hq/interstore', 'hq.finance'], ['/hq/finance', 'hq.finance'], ['/hq/fees', 'hq.finance'], ['/hq/tg', 'hq.finance'],
   ['/hq/settings', 'hq.settings'], ['/hq/wallet', 'hq.wallet'],
 ]
 export const hqNeeds = (path: string) => HQ.find(([p]) => path === p || path.startsWith(p + '/'))?.[1] ?? ''

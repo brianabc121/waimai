@@ -99,6 +99,14 @@ type YpPin struct {
 // where they start, to about two kilometres
 const ypAreaCell = 0.02
 
+// ypCellSQL is col to ypAreaCell, the point YpCard.Pin shows. Who one that
+// goes to people reaches is asked of this point, never of where they start:
+// asking the list from here and there told their door to 0.1 m (review
+// bea0966 B52a-1).
+func ypCellSQL(col string) string {
+	return fmt.Sprintf(`(round((%s / %g)::numeric) * %g)::float8`, col, ypAreaCell, ypAreaCell)
+}
+
 // ypCity is where a list is read: a city's circle in its country, from a point.
 type ypCity struct {
 	plaza  *plazaInfo
@@ -142,15 +150,15 @@ const ypLiveSQL = `e.status = 'live' AND p.status = 'published'
 
 // ypReachSQL: an entry is seen in the city (HY2): a shop, and one who goes
 // to the whole city, in its circle; one who goes so far, when the reader is
-// that near; one online in all the country; an institution in all the
-// country when searched for.
+// that near the round shown on the map; one online in all the country; an
+// institution in all the country when searched for.
 func ypReachSQL(c *ypCity, search bool, arg func(any) string) string {
 	p := c.plaza
 	o := *c.origin
 	cos := fmt.Sprintf("%s::float8", arg(ypCos(o[0])))
 	sql := `e.country_code = ` + arg(p.Country) + ` AND (
 		(e.place_mode <> 'online' AND e.visit_km IS NULL AND ` + circleSQL("e.lat", "e.lng", *p.Center, float64(p.RadiusKm), arg) + `)
-		OR (e.visit_km IS NOT NULL AND ` + circleKmSQL("e.lat", "e.lng", arg(o[0])+"::float8", arg(o[1])+"::float8", cos) + ` <= e.visit_km)
+		OR (e.visit_km IS NOT NULL AND ` + circleKmSQL(ypCellSQL("e.lat"), ypCellSQL("e.lng"), arg(o[0])+"::float8", arg(o[1])+"::float8", cos) + ` <= e.visit_km)
 		OR e.place_mode = 'online'`
 	if search {
 		sql += ` OR e.kind = 'org'`
@@ -511,7 +519,7 @@ func (a *App) YpEntries(ctx context.Context, q YpQuery) (*YpList, error) {
 		// a number: the shop or institution it is of, never a person's (HY8)
 		if ypDigitsRe.MatchString(s) {
 			if n, err := phoneOf(s, city.plaza.Country, phone.Business); err == nil {
-				where += ` AND e.kind <> 'person' AND e.phone_keys @> ARRAY[` + arg(n) + `]::text[]`
+				where += ` AND e.kind <> 'person' AND e.held_at IS NULL AND e.phone_keys @> ARRAY[` + arg(n) + `]::text[]`
 			} else {
 				return out, nil
 			}
@@ -695,7 +703,9 @@ func (e *ypRow) numbers() *YpNumbers {
 		n.Phones, n.Messengers = []string{}, map[string]string{}
 	}
 	if e.HeldAt != nil {
-		n.Phones, n.Held = []string{}, true
+		// its accounts too: the private number may be its WhatsApp (review
+		// bea0966 B52a-3, B52b-6)
+		n.Phones, n.Messengers, n.Held = []string{}, map[string]string{}, true
 	}
 	return n
 }
@@ -725,6 +735,17 @@ func (e *ypRow) state() string {
 	return "live"
 }
 
+// ypShut: nobody but its keeper opens the entry, sees its numbers, asks or
+// recommends it: its keeper's community is switched off, or the directory
+// is off in its country (HY62: the lists were empty, an old link still
+// opened; review bea0966 B52a-8, B52a-13).
+func ypShut(ctx context.Context, q Querier, e *ypRow) (bool, error) {
+	var shut bool
+	err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM community_profiles WHERE customer_id=$1 AND off_at IS NOT NULL)
+		OR EXISTS (SELECT 1 FROM yp_countries WHERE country_code=$2 AND mode='off')`, e.CustomerID, e.Country).Scan(&shut)
+	return shut, err
+}
+
 // YpByCode opens an entry's page: what is out for all; the keeper's own
 // in any state but deleted; one folded says so and no more (HY36).
 func (a *App) YpByCode(ctx context.Context, viewer int64, code, lang string, at *LatLng) (*YpPage, error) {
@@ -746,6 +767,13 @@ func (a *App) YpByCode(ctx context.Context, viewer int64, code, lang string, at 
 	}
 	mine := e.keeps(viewer)
 	st := e.state()
+	if !mine {
+		if shut, err := ypShut(ctx, a.DB, e); err != nil {
+			return nil, err
+		} else if shut {
+			return nil, errYpNotFound
+		}
+	}
 	switch {
 	case st == "deleted":
 		return nil, errYpNotFound
@@ -757,13 +785,12 @@ func (a *App) YpByCode(ctx context.Context, viewer int64, code, lang string, at 
 		return nil, errYpNotFound
 	}
 	if !mine && viewer != 0 && e.CustomerID != 0 {
-		var blocked, off bool
-		if err := a.DB.QueryRow(ctx, `SELECT
-				EXISTS (SELECT 1 FROM customer_blocks WHERE (customer_id=$1 AND blocked_id=$2) OR (customer_id=$2 AND blocked_id=$1)),
-				EXISTS (SELECT 1 FROM community_profiles WHERE customer_id=$2 AND off_at IS NOT NULL)`, viewer, e.CustomerID).Scan(&blocked, &off); err != nil {
+		var blocked bool
+		if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM customer_blocks WHERE (customer_id=$1 AND blocked_id=$2) OR (customer_id=$2 AND blocked_id=$1))`,
+			viewer, e.CustomerID).Scan(&blocked); err != nil {
 			return nil, err
 		}
-		if blocked || off {
+		if blocked {
 			return nil, errYpNotFound
 		}
 	}
@@ -794,7 +821,7 @@ func (a *App) YpByCode(ctx context.Context, viewer int64, code, lang string, at 
 		out.Extra = append(out.Extra, ypCatRef(cats, id))
 	}
 	for _, k := range ypMessengers {
-		if e.Messengers[k] != "" {
+		if e.Messengers[k] != "" && (mine || e.HeldAt == nil) {
 			out.Messengers = append(out.Messengers, k)
 		}
 	}
@@ -896,6 +923,11 @@ func (a *App) RevealYp(ctx context.Context, customerID int64, code string) (*YpN
 		if e.state() != "live" {
 			return errYpNotFound
 		}
+		if shut, err := ypShut(ctx, tx, e); err != nil {
+			return err
+		} else if shut {
+			return errYpNotFound
+		}
 		if e.CustomerID != 0 {
 			var blocked bool
 			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM customer_blocks WHERE (customer_id=$1 AND blocked_id=$2) OR (customer_id=$2 AND blocked_id=$1))`,
@@ -915,6 +947,12 @@ func (a *App) RevealYp(ctx context.Context, customerID int64, code string) (*YpN
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('yp_reveal:' || $1::bigint::text))`, customerID); err != nil {
 			return err
 		}
+		// the counts and the stop are read and kept with their profile: one
+		// who never opened the community had none, and no limit (review
+		// bea0966 B52a-2)
+		if _, err := communityProfile(ctx, tx, customerID); err != nil {
+			return err
+		}
 		var stop *time.Time
 		var seen bool
 		var today, hour int
@@ -923,11 +961,7 @@ func (a *App) RevealYp(ctx context.Context, customerID int64, code string) (*YpN
 				(SELECT count(*) FROM yp_reveals WHERE customer_id=$1 AND day = current_date),
 				(SELECT count(*) FROM yp_reveals WHERE customer_id=$1 AND at > now() - interval '1 hour')
 			FROM community_profiles p WHERE p.customer_id=$1`, customerID, e.ID).Scan(&stop, &seen, &today, &hour); err != nil {
-			if isNoRows(err) {
-				stop, seen, today, hour = nil, false, 0, 0
-			} else {
-				return err
-			}
+			return err
 		}
 		if seen {
 			left := max(0, yr.RevealsDay-today)
@@ -959,7 +993,11 @@ func (a *App) RevealYp(ctx context.Context, customerID int64, code string) (*YpN
 	if err != nil {
 		var stopped *ypStopErr
 		if errors.As(err, &stopped) {
-			// the stop is kept: done outside the refused transaction
+			// the stop is kept: done outside the refused transaction, their
+			// profile with it
+			if _, xerr := communityProfile(ctx, a.DB, customerID); xerr != nil {
+				return nil, xerr
+			}
 			if _, xerr := a.DB.Exec(ctx, `UPDATE community_profiles SET yp_reveal_stop=$2 WHERE customer_id=$1`, customerID, stopped.until); xerr != nil {
 				return nil, xerr
 			}

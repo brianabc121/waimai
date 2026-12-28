@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"regexp"
 	"slices"
 	"strings"
@@ -101,6 +102,9 @@ func (in *YpHotlineIn) clean() error {
 	}
 	if utf8.RuneCountInString(in.Source) > 300 {
 		return ErrValidation("the source is 300 characters at most")
+	}
+	if u, err := url.Parse(in.Source); in.Source != "" && (err != nil || u.Scheme != "http" && u.Scheme != "https" || u.Host == "") {
+		return ErrValidation("the source is a page's address: https://…")
 	}
 	if in.Sort < -10000 || in.Sort > 10000 {
 		return ErrValidation("sort out of range")

@@ -37,6 +37,8 @@ const (
 var (
 	errOpsAccountWatched = Err(http.StatusConflict, "ACCOUNT_WATCHED",
 		"the platform paused this account because people reported or blocked it; the back office lets it write again")
+	errOpsAccountStopped = Err(http.StatusConflict, "ACCOUNT_STOPPED",
+		"the back office paused this account; only the back office lets it write again")
 	errOpsTakedownLimit = Err(http.StatusTooManyRequests, "TOO_MANY", "too many requests from here; try again in an hour")
 )
 
@@ -209,18 +211,24 @@ func (a *App) opsAlertHits(ctx context.Context) ([]alertHit, error) {
 	if len(over) > 0 {
 		hits = append(hits, alertHit{kind: AlertOpsCityOver, facts: map[string]any{"cities": over}})
 	}
-	// a revoked key of the platform still tried
+	// a revoked key of the platform still tried, or a working one from an
+	// address it may not be used from
 	var tried []string
-	if err := rowsEach(ctx, a.DB, `SELECT k.name, count(*), (array_agg(r.ip ORDER BY r.at DESC))[1]
+	if err := rowsEach(ctx, a.DB, `SELECT k.name, r.code = 'IP_NOT_ALLOWED', count(*), (array_agg(r.ip ORDER BY r.at DESC))[1]
 		FROM open_api_requests r JOIN ops_keys k ON k.id = r.ops_key_id
-		WHERE r.at > $1 AND r.ops_key_id <> 0 AND r.code = 'KEY_REVOKED' GROUP BY k.id, k.name ORDER BY k.name`,
+		WHERE r.at > $1 AND r.ops_key_id <> 0 AND r.code IN ('KEY_REVOKED', 'IP_NOT_ALLOWED') GROUP BY k.id, k.name, 2 ORDER BY k.name, 2`,
 		[]any{time.Now().Add(-alertKeyWindow)}, func(r pgx.Rows) error {
 			var name, ip string
+			var from bool
 			var n int
-			if err := r.Scan(&name, &n, &ip); err != nil {
+			if err := r.Scan(&name, &from, &n, &ip); err != nil {
 				return err
 			}
-			tried = append(tried, fmt.Sprintf("「%s」%d 次，最近一次来自 %s", name, n, ip))
+			how := "作废以后还在用"
+			if from {
+				how = "从没登记的地址用"
+			}
+			tried = append(tried, fmt.Sprintf("「%s」%s %d 次，最近一次来自 %s", name, how, n, ip))
 			return nil
 		}); err != nil {
 		return nil, err

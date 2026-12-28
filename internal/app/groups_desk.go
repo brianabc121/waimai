@@ -646,7 +646,7 @@ func (a *App) StoreGroupMessages(ctx context.Context, branchID int64, u *User, i
 	if err := groupMayUse(u, branchID, g.BrandID); err != nil {
 		return nil, false, err
 	}
-	cond := `m.group_id=$1 AND m.status <> 'pending'`
+	cond := `m.group_id=$1 AND m.status <> 'pending' AND NOT m.never_out`
 	var ms []*GroupMsg
 	more := false
 	if after > 0 {

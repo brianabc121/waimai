@@ -296,7 +296,7 @@ func TestStoreHouseChecks(t *testing.T) {
 		person.Person != "Ana Cruz" || store.Homes != 1 || person.Homes != 1 || store.Fresh {
 		t.Fatalf("the numbers %+v %+v", store, person)
 	}
-	noErr(t, testApp.CheckHouseLicense(ctx, admin, store.ID, true))
+	noErr(t, testApp.CheckHouseLicense(ctx, admin, store.ID, store.Number, true))
 	lic, err = testApp.AdminHouseLicenses(ctx, app.AdminHouseLicenseQuery{Todo: true, Country: h.p.cc})
 	noErr(t, err)
 	for _, l := range lic {
@@ -329,13 +329,21 @@ func TestStoreHouseChecks(t *testing.T) {
 	if slices.Contains(checkedHomes(t, h, "rent"), home.Code) {
 		t.Fatal("a changed number is still checked")
 	}
+	// the number the platform looked up is no longer the store's: not marked
+	// (review bea0966 F26b-14)
+	wantCode(t, testApp.CheckHouseLicense(ctx, admin, store.ID, store.Number, true), "LICENSE_CHANGED")
+	if slices.Contains(checkedHomes(t, h, "rent"), home.Code) {
+		t.Fatal("a number nobody looked up is checked")
+	}
+	var number string
+	noErr(t, testApp.DB.QueryRow(ctx, `SELECT number FROM house_licenses WHERE id=$1`, store.ID).Scan(&number))
 	// taken back
-	noErr(t, testApp.CheckHouseLicense(ctx, admin, store.ID, true))
-	noErr(t, testApp.CheckHouseLicense(ctx, admin, store.ID, false))
+	noErr(t, testApp.CheckHouseLicense(ctx, admin, store.ID, number, true))
+	noErr(t, testApp.CheckHouseLicense(ctx, admin, store.ID, "", false))
 	if slices.Contains(checkedHomes(t, h, "rent"), home.Code) {
 		t.Fatal("a number no longer checked is a mark")
 	}
-	wantCode(t, testApp.CheckHouseLicense(ctx, admin, 0, true), "NOT_FOUND")
+	wantCode(t, testApp.CheckHouseLicense(ctx, admin, 0, "", true), "NOT_FOUND")
 }
 
 // A presale's license to sell the platform found in the official list: the
@@ -381,7 +389,7 @@ func TestHousePresaleChecked(t *testing.T) {
 		t.Fatalf("not looked up yet %+v", page.Presale)
 	}
 
-	noErr(t, testApp.CheckHousePresale(ctx, admin, id, true))
+	noErr(t, testApp.CheckHousePresale(ctx, admin, id, pre.LicenseNo, true))
 	if len(todo()) != 0 {
 		t.Fatal("a presale looked up is still to do")
 	}
@@ -420,8 +428,9 @@ func TestHousePresaleChecked(t *testing.T) {
 	}
 
 	// taken back; not a presale's
-	noErr(t, testApp.CheckHousePresale(ctx, admin, id, true))
-	noErr(t, testApp.CheckHousePresale(ctx, admin, id, false))
+	wantCode(t, testApp.CheckHousePresale(ctx, admin, id, pre.LicenseNo, true), "LICENSE_CHANGED")
+	noErr(t, testApp.CheckHousePresale(ctx, admin, id, again.LicenseNo, true))
+	noErr(t, testApp.CheckHousePresale(ctx, admin, id, "", false))
 	if len(todo()) != 1 {
 		t.Fatal("taken back, it is to do again")
 	}
@@ -429,5 +438,5 @@ func TestHousePresaleChecked(t *testing.T) {
 	rent, err := testApp.CreateStoreHouse(ctx, bid, owner, h.storeHomeIn(t), uniq("k"))
 	noErr(t, err)
 	rid, _, _ := houseRow(t, rent.Code)
-	wantCode(t, testApp.CheckHousePresale(ctx, admin, rid, true), "NOT_FOUND")
+	wantCode(t, testApp.CheckHousePresale(ctx, admin, rid, "", true), "NOT_FOUND")
 }

@@ -11,7 +11,9 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -316,7 +318,10 @@ func ypConfirm(ctx context.Context, tx pgx.Tx, e *ypRow) error {
 
 // SettleYpFlag is its keeper taking in the better address or hours a flag
 // brought (adopt), or setting it aside. A store's address and hours are
-// its shop's: changed in its settings, never here.
+// its shop's: changed in its settings, never here. A number that does not
+// answer, a shop closed or moved, is never set aside here: only saying it
+// is still there (ConfirmYp, with its code) ends those (HY33; review
+// bea0966 B52b-18).
 func (a *App) SettleYpFlag(ctx context.Context, customerID int64, code string, flagID int64, adopt bool) error {
 	return a.inTx(ctx, func(tx pgx.Tx) error {
 		e, err := myYp(ctx, tx, customerID, code)
@@ -330,7 +335,8 @@ func (a *App) SettleYpFlag(ctx context.Context, customerID int64, code string, f
 func ypSettleFlag(ctx context.Context, tx pgx.Tx, e *ypRow, flagID int64, adopt bool) error {
 	var reason string
 	var fixRaw []byte
-	err := tx.QueryRow(ctx, `SELECT reason, fix FROM yp_flags WHERE id=$1 AND entry_id=$2 AND status='open' FOR UPDATE`, flagID, e.ID).Scan(&reason, &fixRaw)
+	err := tx.QueryRow(ctx, `SELECT reason, fix FROM yp_flags WHERE id=$1 AND entry_id=$2 AND status='open' AND NOT (reason = ANY($3)) FOR UPDATE`,
+		flagID, e.ID, ypBarReasons).Scan(&reason, &fixRaw)
 	if isNoRows(err) {
 		return Err(http.StatusNotFound, "YP_FLAG_NOT_FOUND", "no such flag")
 	}
@@ -463,8 +469,14 @@ func ypClaimNumber(e *ypRow, i int) (string, error) {
 	return n, nil
 }
 
-// ypSendCode texts a code to a number for the directory, CodesDay a day.
-func (a *App) ypSendCode(ctx context.Context, n, ip string) (string, error) {
+// ypCodesEach: so many codes of the directory one customer has sent a day,
+// to whatever numbers: three to each of every shop kept its owner from the
+// claim (review bea0966 B52b-15).
+const ypCodesEach = 10
+
+// ypSendCode texts a code to a number for the directory, CodesDay a day to
+// the number, ypCodesEach a day by the customer.
+func (a *App) ypSendCode(ctx context.Context, customerID int64, n, ip string) (string, error) {
 	yr, err := a.ypRules(ctx, a.DB)
 	if err != nil {
 		return "", err
@@ -478,11 +490,26 @@ func (a *App) ypSendCode(ctx context.Context, n, ip string) (string, error) {
 		if today >= yr.CodesDay {
 			return Err(http.StatusTooManyRequests, "OTP_DAILY_LIMIT", "too many codes today, please try again tomorrow")
 		}
-		return nil
+		// after the locks of the address and the number (sendCode), always
+		// last: nobody waits for one another
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('yp_code:' || $1::bigint::text))`, customerID); err != nil {
+			return err
+		}
+		var asked int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM yp_tries WHERE customer_id=$1 AND kind='code' AND at > now() - interval '1 day'`,
+			customerID).Scan(&asked); err != nil {
+			return err
+		}
+		if asked >= ypCodesEach {
+			return Err(http.StatusTooManyRequests, "YP_CODES_DAY", "you asked for too many codes today, please try again tomorrow")
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO yp_tries (customer_id, kind) VALUES ($1, 'code')`, customerID)
+		return err
 	})
 }
 
-// YpClaimCode texts a code to the entry's number for its claim (HY39).
+// YpClaimCode texts a code to the entry's number for its claim (HY39), to
+// one who may keep it.
 func (a *App) YpClaimCode(ctx context.Context, customerID int64, code string, i int, ip string) (string, error) {
 	if !ypCodeOK(code) {
 		return "", errYpNotFound
@@ -498,7 +525,10 @@ func (a *App) YpClaimCode(ctx context.Context, customerID int64, code string, i 
 	if err != nil {
 		return "", err
 	}
-	return a.ypSendCode(ctx, n, ip)
+	if err := a.inTx(ctx, func(tx pgx.Tx) error { return a.ypMayKeep(ctx, tx, customerID, e.Country) }); err != nil {
+		return "", err
+	}
+	return a.ypSendCode(ctx, customerID, n, ip)
 }
 
 // ClaimYp makes the customer the keeper of a shop someone else listed, by
@@ -614,7 +644,7 @@ func (a *App) ypMayKeep(ctx context.Context, tx pgx.Tx, customerID int64, countr
 	case "closed":
 		return errYpOff
 	case "blocked":
-		return ErrD(http.StatusForbidden, "YP_BLOCKED", "you cannot list in the directory for now", map[string]any{"until": quota.BlockedUntil})
+		return errYpBlocked(quota.BlockedUntil)
 	case "off":
 		return errCommunityOff
 	case "paused":
@@ -809,7 +839,9 @@ func (a *App) AdminYpClaims(ctx context.Context, status string) ([]AdminYpClaim,
 // DecideYpClaim is the platform's answer (HY40, HY43): agreed, a photo
 // claim makes the customer its keeper with the number they gave (not
 // checked until they take a code to it), an appeal moves it to them from
-// whoever kept it; refused, with why. Each is told.
+// whoever kept it; refused, with why. Each is told. One who may not keep
+// it by now (stopped, or keeping enough already) is not agreed to:
+// YP_CLAIMER_CANT says why.
 func (a *App) DecideYpClaim(ctx context.Context, actor AdminActor, id int64, approve bool, why string) error {
 	why = clipRunes(strings.TrimSpace(why), 200)
 	if !approve && why == "" {
@@ -843,6 +875,15 @@ func (a *App) DecideYpClaim(ctx context.Context, actor AdminActor, id int64, app
 				TitleEn: fmt.Sprintf("Your claim of %s was not agreed: %s", e.Name, why), Link: "/directory/" + e.Code,
 				Key: "yp.claim_no", Args: map[string]string{"name": e.Name, "why": why}}})
 			return adminAudit(ctx, tx, actor, "yp.claim_no", "yp_claims", id, map[string]string{"code": e.Code, "why": why})
+		}
+		if err := a.ypMayKeep(ctx, tx, customerID, e.Country); err != nil {
+			// asked for three shops at once, each was fine alone (review
+			// bea0966 B52b-25)
+			var no *Error
+			if !errors.As(err, &no) {
+				return err
+			}
+			return ErrD(http.StatusConflict, "YP_CLAIMER_CANT", "the one who asks cannot keep it now: "+no.Message, map[string]any{"why": no.Code, "more": no.Details})
 		}
 		before := e.CustomerID
 		switch kind {
@@ -928,7 +969,8 @@ func (a *App) YpNumberCode(ctx context.Context, customerID int64, code string, i
 	if err != nil {
 		return "", err
 	}
-	return a.ypSendCode(ctx, n, ip)
+	// whoever they are, stopped in the directory too: the number is theirs
+	return a.ypSendCode(ctx, customerID, n, ip)
 }
 
 func (a *App) ypComplainable(ctx context.Context, q Querier, customerID int64, code string, i int, lock bool) (*ypRow, string, error) {
@@ -1107,11 +1149,15 @@ func (a *App) DecideYpNumber(ctx context.Context, actor AdminActor, id int64, up
 			status = "upheld"
 			phones := slices.DeleteFunc(slices.Clone(e.Phones), func(p ypPhone) bool { return p.N == ph })
 			pj, _ := json.Marshal(phones)
+			// off its WhatsApp and Viber too (review bea0966 B52b-6)
+			msgs := maps.Clone(e.Messengers)
+			maps.DeleteFunc(msgs, func(_, v string) bool { return v == ph })
+			mj, _ := json.Marshal(msgs)
 			fold := e.Kind == "person" && len(phones) == 0
-			if _, err := tx.Exec(ctx, `UPDATE yp_entries SET phones=$2, phone_keys=$3,
+			if _, err := tx.Exec(ctx, `UPDATE yp_entries SET phones=$2, phone_keys=$3, messengers=$5,
 					status = CASE WHEN $4 AND status = 'live' THEN 'folded' ELSE status END,
 					fold_why = CASE WHEN $4 AND status = 'live' THEN 'platform' ELSE fold_why END, updated_at=now()
-				WHERE id=$1`, e.ID, pj, phoneKeys(phones), fold); err != nil {
+				WHERE id=$1`, e.ID, pj, phoneKeys(phones), fold, mj); err != nil {
 				return err
 			}
 		}

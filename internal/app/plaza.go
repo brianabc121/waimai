@@ -1307,6 +1307,20 @@ func seenBefore(ctx context.Context, q Querier, key string, exceptPost int64) (i
 // hour the rules say (§7.5: from 10:00).
 const plazaDaySQL = `(now() AT TIME ZONE coalesce(nullif(b.timezone, ''), 'UTC') - make_interval(hours => $2))::date`
 
+// storePlazaRule is what the plaza asks of a store's posts (Q7): paused, none
+// goes there for now; held, a person looks first: a new store's, one's that
+// was decided against in the last StoreHeldDays.
+func storePlazaRule(ctx context.Context, q Querier, rules CommunityRules, branchID int64) (paused, held bool, err error) {
+	if err = q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM moderation_actions ma WHERE ma.kind = 'plaza_pause' AND ma.branch_id = $1 AND ma.until > now()
+				AND ma.lifted_at IS NULL AND ma.appeal <> 'overturned'),
+			EXISTS (SELECT 1 FROM moderation_actions ma WHERE ma.branch_id = $1 AND ma.kind IN ('remove', 'severe', 'plaza_out', 'plaza_pause')
+				AND ma.appeal <> 'overturned' AND ma.created_at > now() - make_interval(days => $2))`, branchID, rules.StoreHeldDays).Scan(&paused, &held); err != nil || held {
+		return paused, held, err
+	}
+	ns, err := newStoreOf(ctx, q, branchID)
+	return paused, ns != nil, err
+}
+
 // storeToPlaza decides whether a store's post that went out goes to the
 // plaza (§7.5, Q6, Q7): one a store a day, all its brands together; held
 // for the platform first for a new store or one decided against lately;
@@ -1329,31 +1343,25 @@ func (a *App) storeToPlaza(ctx context.Context, tx pgx.Tx, rules CommunityRules,
 		return err
 	}
 	var day time.Time
-	var taken, paused, decided bool
+	var taken bool
 	var lat, lng *float64
 	var city string
 	if err := tx.QueryRow(ctx, `SELECT b.lat, b.lng, b.city, `+plazaDaySQL+`,
 			(SELECT count(*) FROM posts x WHERE x.branch_id = b.id AND x.id <> $3 AND x.plaza IN ('in', 'held') AND x.status NOT IN ('deleted', 'removed')
-				AND x.meetup_id IS NULL AND x.plaza_day = `+plazaDaySQL+` AND (x.run_id IS NOT NULL) = $5) >= $6,
-			EXISTS (SELECT 1 FROM moderation_actions ma WHERE ma.kind = 'plaza_pause' AND ma.branch_id = b.id AND ma.until > now()
-				AND ma.lifted_at IS NULL AND ma.appeal <> 'overturned'),
-			EXISTS (SELECT 1 FROM moderation_actions ma WHERE ma.branch_id = b.id AND ma.kind IN ('remove', 'severe', 'plaza_out', 'plaza_pause')
-				AND ma.appeal <> 'overturned' AND ma.created_at > now() - make_interval(days => $4))
-		FROM branches b WHERE b.id = $1`, branchID, rules.PlazaDayHour, postID, rules.StoreHeldDays, run, room).Scan(&lat, &lng, &city, &day, &taken, &paused, &decided); err != nil {
+				AND x.meetup_id IS NULL AND x.plaza_day = `+plazaDaySQL+` AND (x.run_id IS NOT NULL) = $4) >= $5
+		FROM branches b WHERE b.id = $1`, branchID, rules.PlazaDayHour, postID, run, room).Scan(&lat, &lng, &city, &day, &taken); err != nil {
+		return err
+	}
+	paused, held, err := storePlazaRule(ctx, tx, rules, branchID)
+	if err != nil {
 		return err
 	}
 	state := "in"
 	switch {
 	case plazaID == 0 || taken || paused || lat == nil || lng == nil:
 		state = "out"
-	default:
-		ns, err := newStoreOf(ctx, tx, branchID)
-		if err != nil {
-			return err
-		}
-		if ns != nil || decided {
-			state = "held"
-		}
+	case held:
+		state = "held"
 	}
 	if _, err := tx.Exec(ctx, `UPDATE posts SET plaza=$2, plaza_day=$3, plaza_id=nullif($4, 0), lat=$5, lng=$6, area=left($7, 80) WHERE id=$1`,
 		postID, state, day, plazaID, lat, lng, city); err != nil {

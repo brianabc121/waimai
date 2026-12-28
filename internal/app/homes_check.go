@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"slices"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -52,8 +53,12 @@ func errHouseWords(code, msg string, words []string) *Error {
 // checkHouse runs the checks; place and c are the home's city and country.
 func (a *App) checkHouse(ctx context.Context, tx pgx.Tx, r HouseRules, cr CommunityRules, l *houseLister, place *plazaInfo, c *HouseCountry,
 	id int64, in *HouseIn) (*houseCheck, error) {
-	text := in.Title + "\n" + in.Intro + "\n" + in.Building + "\n" + in.Street + "\n" + in.Area + "\n" + in.ViewTimes + "\n" + in.TaxNote
-	list := readList(text)
+	// every line a person writes and a reader sees (the tower and the note of
+	// the agent's fee were left out: review bea0966 B51a-2)
+	text := strings.Join([]string{in.Title, in.Intro, in.Building, in.Tower, in.Street, in.Area, in.ViewTimes, in.TaxNote, in.Fees.AgentFee.Note}, "\n")
+	// the number of a license to sell reads as a phone number would: its words
+	// are checked, and a person at the platform looks at every presale
+	list := readList(text + "\n" + in.LicenseNo)
 	// what is never listed here (FY66): short stays, gambling, a name lent, a visa sold
 	if words := wordsIn(list, r.BannedWords); len(words) > 0 {
 		return nil, errHouseWords("HOUSE_BANNED", "this cannot be listed in homes", words)

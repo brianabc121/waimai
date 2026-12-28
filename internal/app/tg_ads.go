@@ -3,6 +3,8 @@ package app
 import (
 	"cmp"
 	"context"
+	"crypto/aes"
+	"crypto/cipher"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -15,6 +17,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -997,7 +1000,9 @@ type MallAd struct {
 }
 
 // tgCard is what the token of an ad's card says: what the auction knew
-// when it was shown, signed, so that a click pays what was set then.
+// when it was shown, sealed, so that a click pays what was set then and
+// nobody who opens the mall reads what a store bids (brian 2026-12-28,
+// review bea0966 B50a-5).
 type tgCard struct {
 	Plan     int64  `json:"p"`
 	Merchant int64  `json:"m"`
@@ -1030,25 +1035,42 @@ type tgCard struct {
 
 func (a *App) tgSign(c tgCard) string {
 	body, _ := json.Marshal(c)
-	b := base64.RawURLEncoding.EncodeToString(body)
-	m := hmac.New(sha256.New, a.Secret)
-	m.Write([]byte("tg-card:" + b))
-	return b + "." + base64.RawURLEncoding.EncodeToString(m.Sum(nil)[:18])
+	seal := a.tgSeal()
+	n := make([]byte, seal.NonceSize())
+	_, _ = rand.Read(n)
+	return base64.RawURLEncoding.EncodeToString(seal.Seal(n, n, body, nil))
 }
 
-// tgRead checks a card's token: signed here, not changed.
-func (a *App) tgRead(token string) (*tgCard, bool) {
-	b, sig, ok := strings.Cut(token, ".")
-	if !ok || len(token) > 2000 {
-		return nil, false
-	}
+// tgSeal seals the cards' tokens (AES-256-GCM), with a key of their own
+// made of the server's secret.
+func (a *App) tgSeal() cipher.AEAD {
 	m := hmac.New(sha256.New, a.Secret)
-	m.Write([]byte("tg-card:" + b))
-	want := base64.RawURLEncoding.EncodeToString(m.Sum(nil)[:18])
-	if !hmac.Equal([]byte(sig), []byte(want)) {
+	m.Write([]byte("tg-card-key"))
+	block, err := aes.NewCipher(m.Sum(nil))
+	if err != nil {
+		panic(err) // the key is 32 bytes
+	}
+	seal, err := cipher.NewGCM(block)
+	if err != nil {
+		panic(err)
+	}
+	return seal
+}
+
+// tgRead opens a card's token: sealed here, not changed.
+func (a *App) tgRead(token string) (*tgCard, bool) {
+	if len(token) > 2000 {
 		return nil, false
 	}
-	body, err := base64.RawURLEncoding.DecodeString(b)
+	b, err := base64.RawURLEncoding.DecodeString(token)
+	if err != nil {
+		return nil, false
+	}
+	seal := a.tgSeal()
+	if len(b) < seal.NonceSize() {
+		return nil, false
+	}
+	body, err := seal.Open(nil, b[:seal.NonceSize()], b[seal.NonceSize():], nil)
 	if err != nil {
 		return nil, false
 	}
@@ -1483,6 +1505,16 @@ func (a *App) tgHash(kind, v string) string {
 	return hex.EncodeToString(m.Sum(nil)[:12])
 }
 
+// tgNet is the network a click, a show or a report came from, as it is
+// kept: an IPv6 one by its line (/64), or each address its holder picks
+// would be another network (review bea0966 B50a-20).
+func (a *App) tgNet(ip string) string {
+	if ip == "" {
+		return ""
+	}
+	return a.tgHash("net", addrLine(ip))
+}
+
 var errTgAgain = errors.New("this card's click was counted already")
 
 // ClickTgAd counts a click on an ad's card when the store's page opened
@@ -1509,10 +1541,7 @@ func (a *App) ClickTgAd(ctx context.Context, in TgClickInput) (*TgClickResult, e
 	default:
 		return nil, ErrValidation("which browser it is (device) is needed")
 	}
-	net := ""
-	if in.IP != "" {
-		net = a.tgHash("net", in.IP)
-	}
+	net := a.tgNet(in.IP)
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		var seen bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM tg_clicks WHERE nonce = $1) OR EXISTS (SELECT 1 FROM tgc_clicks WHERE nonce = $1)`,
@@ -1696,11 +1725,22 @@ func (a *App) ClickTgAd(ctx context.Context, in TgClickInput) (*TgClickResult, e
 // screen for a second, once a card).
 type TgShowsInput struct {
 	Tokens []string `json:"tokens"`
+	IP     string   `json:"-"`
 }
 
+// Anyone may ask for the list again and again and say they saw what it
+// shows: of one network, a plan's (a 推一推's) cards seen count this often
+// in ten minutes and in a day, or a rival makes its click rate C as low as
+// they like (review bea0966 B50a-15).
+const (
+	tgShowsNetTen = 20
+	tgShowsNetDay = 200
+)
+
 // SeeTgAds counts the cards seen, once a card (its nonce), for the day of
-// the store.
+// the store, up to so many a network.
 func (a *App) SeeTgAds(ctx context.Context, in TgShowsInput) (int, error) {
+	net := a.tgNet(in.IP)
 	if len(in.Tokens) > tgShowsMax {
 		in.Tokens = in.Tokens[:tgShowsMax]
 	}
@@ -1711,9 +1751,20 @@ func (a *App) SeeTgAds(ctx context.Context, in TgShowsInput) (int, error) {
 			continue
 		}
 		err := a.inTx(ctx, func(tx pgx.Tx) error {
-			tag, err := tx.Exec(ctx, `INSERT INTO tg_seen (nonce) VALUES ($1) ON CONFLICT DO NOTHING`, c.Nonce)
+			ad := cmp.Or(c.Plan, -c.Boost)
+			tag, err := tx.Exec(ctx, `INSERT INTO tg_seen (nonce, ad, net) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`, c.Nonce, ad, net)
 			if err != nil || tag.RowsAffected() == 0 {
 				return err
+			}
+			if net != "" {
+				var ten, day int
+				if err := tx.QueryRow(ctx, `SELECT count(*) FILTER (WHERE seen_at > now() - interval '10 minutes'), count(*) FROM tg_seen
+					WHERE net = $1 AND ad = $2 AND seen_at > now() - interval '24 hours'`, net, ad).Scan(&ten, &day); err != nil {
+					return err
+				}
+				if ten > tgShowsNetTen || day > tgShowsNetDay {
+					return nil
+				}
 			}
 			if c.Boost > 0 {
 				// a person's 推一推
@@ -1877,7 +1928,15 @@ func (a *App) MerchantTgClicks(ctx context.Context, branchID, brandID int64, day
 
 // tgScope is whose ads a page reads: a store's, its brands of its own, or
 // a head office's, its head office brands' at all their outlets (§18.7).
-type tgScope struct{ branch, merchant int64 }
+//
+// some: a head office person who looks after some of the stores sees their
+// clicks, not the others' (B50a-14); a plan's shows are not told apart by
+// store, so they see none.
+type tgScope struct {
+	branch, merchant int64
+	some             bool
+	only             []int64
+}
 
 func (s tgScope) id() int64 {
 	if s.branch != 0 {
@@ -1892,15 +1951,27 @@ func (s tgScope) clicks(n int) string {
 	if s.branch != 0 {
 		return fmt.Sprintf("c.branch_id = $%d AND p.chain_brand_id IS NULL", n)
 	}
-	return fmt.Sprintf("c.merchant_id = $%d AND p.chain_brand_id IS NOT NULL", n)
+	return fmt.Sprintf("c.merchant_id = $%d AND p.chain_brand_id IS NOT NULL", n) + s.stores()
 }
 
-// plans says a plan p is the scope's.
+// stores keeps a head office person to the clicks of their stores.
+func (s tgScope) stores() string {
+	if !s.some {
+		return ""
+	}
+	ids := make([]string, len(s.only))
+	for i, id := range s.only {
+		ids[i] = strconv.FormatInt(id, 10)
+	}
+	return " AND c.branch_id = ANY('{" + strings.Join(ids, ",") + "}'::bigint[])"
+}
+
+// plans says a plan p, whose shows are read, is the scope's.
 func (s tgScope) plans(n int) string {
 	if s.branch != 0 {
 		return fmt.Sprintf("p.branch_id = $%d AND p.chain_brand_id IS NULL", n)
 	}
-	return fmt.Sprintf("p.merchant_id = $%d AND p.chain_brand_id IS NOT NULL", n)
+	return fmt.Sprintf("p.merchant_id = $%d AND p.chain_brand_id IS NOT NULL AND %t", n, !s.some)
 }
 
 // brand says the plan p is the brand's ($n): a store's brand, a head

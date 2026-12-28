@@ -134,7 +134,7 @@ const kinds = (r: TgDataRow) => TG_ASK_KINDS.filter(k => r.ask_kinds?.[k]).map(k
             <tr v-for="(r, i) in data.rows" :key="i" data-testid="tg-d-row" :data-day="r.day" :data-kind="r.kind" :data-channel="r.channel" :data-ref="r.ref"
               :class="{ empty: !r.shows && !r.clicks && !r.orders }">
               <td :class="{ nowrap: data.by !== 'item' }" class="name">{{ name(r) }}</td>
-              <td class="r">{{ r.shows }}</td><td class="r">{{ r.clicks }}</td><td class="r">{{ r.paid }}</td>
+              <td class="r">{{ data.some ? '—' : r.shows }}</td><td class="r">{{ r.clicks }}</td><td class="r">{{ r.paid }}</td>
               <td class="r">{{ m(r.spent) }}</td><td class="r">{{ r.avg == null ? '—' : m(r.avg) }}</td>
               <td class="r">{{ r.orders }}</td><td class="r">{{ m(r.amount) }}</td><td class="r">{{ tgTimes(r.return) }}</td>
               <td class="r" data-testid="tg-d-asks">{{ r.asks }}<div v-if="r.asks" class="kinds">{{ kinds(r) }}</div></td>
@@ -143,7 +143,7 @@ const kinds = (r: TgDataRow) => TG_ASK_KINDS.filter(k => r.ask_kinds?.[k]).map(k
             <tr v-if="!data.rows.length"><td colspan="11" class="ox-empty">{{ t('tg.d.none') }}</td></tr>
             <tr class="total" data-testid="tg-d-total">
               <td>{{ t('tg.d.total') }}</td>
-              <td class="r">{{ data.total.shows }}</td><td class="r">{{ data.total.clicks }}</td><td class="r">{{ data.total.paid }}</td>
+              <td class="r">{{ data.some ? '—' : data.total.shows }}</td><td class="r">{{ data.total.clicks }}</td><td class="r">{{ data.total.paid }}</td>
               <td class="r" data-testid="tg-d-spent">{{ m(data.total.spent) }}</td><td class="r">{{ data.total.avg == null ? '—' : m(data.total.avg) }}</td>
               <td class="r" data-testid="tg-d-orders">{{ data.total.orders }}</td><td class="r" data-testid="tg-d-amount">{{ m(data.total.amount) }}</td>
               <td class="r" data-testid="tg-d-return">{{ tgTimes(data.total.return) }}</td>
@@ -173,12 +173,12 @@ const kinds = (r: TgDataRow) => TG_ASK_KINDS.filter(k => r.ask_kinds?.[k]).map(k
             <th class="r">{{ t('tg.d.c.paid') }}</th><th class="r">{{ t('tg.bl.c.taken') }}</th><th class="r">{{ t('tg.bl.c.back') }}</th><th class="r">{{ t('tg.bl.c.spent') }}</th></tr></thead>
           <tbody v-if="bill">
             <tr v-for="r in bill.rows" :key="r.day + ':' + r.brand_id + ':' + r.channel" data-testid="tg-bl-row" :data-channel="r.channel">
-              <td class="nowrap">{{ r.day }}</td><td>{{ r.brand_name }}</td><td class="nowrap">{{ tgChannelName(r.channel) }}</td><td class="r">{{ r.shows }}</td><td class="r">{{ r.clicks }}</td><td class="r">{{ r.paid }}</td>
+              <td class="nowrap">{{ r.day }}</td><td>{{ r.brand_name }}</td><td class="nowrap">{{ tgChannelName(r.channel) }}</td><td class="r">{{ bill.some ? '—' : r.shows }}</td><td class="r">{{ r.clicks }}</td><td class="r">{{ r.paid }}</td>
               <td class="r">{{ mb(r.taken) }}</td><td class="r">{{ r.back ? mb(r.back) : '—' }}</td><td class="r"><b>{{ mb(r.spent) }}</b></td>
             </tr>
             <tr v-if="!bill.rows.length"><td colspan="9" class="ox-empty">{{ t('tg.bl.none') }}</td></tr>
             <tr class="total" data-testid="tg-bl-total">
-              <td colspan="3">{{ t('tg.d.total') }}</td><td class="r">{{ bill.total.shows }}</td><td class="r">{{ bill.total.clicks }}</td><td class="r">{{ bill.total.paid }}</td>
+              <td colspan="3">{{ t('tg.d.total') }}</td><td class="r">{{ bill.some ? '—' : bill.total.shows }}</td><td class="r">{{ bill.total.clicks }}</td><td class="r">{{ bill.total.paid }}</td>
               <td class="r">{{ mb(bill.total.taken) }}</td><td class="r">{{ mb(bill.total.back) }}</td><td class="r" data-testid="tg-bl-spent"><b>{{ mb(bill.total.spent) }}</b></td>
             </tr>
           </tbody>

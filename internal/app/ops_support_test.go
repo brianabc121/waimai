@@ -19,7 +19,7 @@ func TestOpsSupport(t *testing.T) {
 	ctx := context.Background()
 	admin := opsAdmin(t)
 	k, _ := opsKey(t, app.OpsKeyInput{Perms: []string{"support"}})
-	_, _, err := a.AdminSetOpsWebhook(ctx, admin, k.ID, "https://hooks.example.com/support", false)
+	_, _, err := a.AdminSetOpsWebhook(ctx, admin, k.ID, "https://hooks.example.com/support", false, "password1")
 	noErr(t, err)
 	ann, _ := customer(t)
 	party := fmt.Sprintf("c_%d", ann)

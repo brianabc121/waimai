@@ -236,7 +236,7 @@ func (s *Server) houseKeepCode(c *gin.Context) {
 	if !ok {
 		return
 	}
-	code, err := s.App.HouseKeepCode(c, cu.ID, c.ClientIP())
+	code, err := s.App.HouseKeepCode(c, cu.ID, homeCode(c), c.ClientIP())
 	if err != nil {
 		fail(c, err)
 		return

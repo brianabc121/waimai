@@ -28,28 +28,43 @@ watch(() => [f.human, f.unread], () => { void load() })
 onMounted(load)
 
 const sel = ref<{ chat: OpsChatItem; messages: OpsChatMessage[]; can_write: boolean } | null>(null)
-const body = ref(''), busy = ref(false), dErr = ref('')
+const busy = ref(false), dErr = ref('')
+// what is being written is of its conversation: opening another, it stays there
+const drafts = reactive<Record<number, string>>({})
+const body = computed({
+  get: () => sel.value ? drafts[sel.value.chat.id] ?? '' : '',
+  set: v => { if (sel.value) drafts[sel.value.chat.id] = v },
+})
+let opening = 0
 async function open(c: OpsChatItem) {
+  const n = ++opening
   dErr.value = ''
   try {
-    sel.value = await get(`/admin/ops/chats/${c.id}`)
+    const r = await get<NonNullable<typeof sel.value>>(`/admin/ops/chats/${c.id}`)
+    if (n !== opening) return // another was opened meanwhile
+    sel.value = r
     const i = chats.value.findIndex(x => x.id === c.id)
-    if (i >= 0 && sel.value) chats.value[i] = { ...sel.value.chat, unread: 0 }
-  } catch (e) { dErr.value = (e as Error).message }
+    if (i >= 0) chats.value[i] = { ...r.chat, unread: 0 }
+  } catch (e) { if (n === opening) dErr.value = (e as Error).message }
 }
+// again reads the conversation again after something was done in it, when it
+// is still the one open
+const again = (c: OpsChatItem, was: number) => was === opening ? open(c) : undefined
 async function send() {
   const s = sel.value, text = body.value.trim()
   if (!s || !text || busy.value) return
   if (!s.chat.human && !confirm(t('ad.ops.m.take_q'))) return
   busy.value = true; dErr.value = ''
-  try { await post(`/admin/ops/chats/${s.chat.id}/messages`, { body: text }); body.value = ''; await open(s.chat) } catch (e) { dErr.value = (e as Error).message }
+  const was = opening
+  try { await post(`/admin/ops/chats/${s.chat.id}/messages`, { body: text }); drafts[s.chat.id] = ''; await again(s.chat, was) } catch (e) { dErr.value = (e as Error).message }
   busy.value = false
 }
 async function handback() {
   const s = sel.value
   if (!s || busy.value) return
   busy.value = true; dErr.value = ''
-  try { await post(`/admin/ops/chats/${s.chat.id}/handback`); await open(s.chat); void load() } catch (e) { dErr.value = (e as Error).message }
+  const was = opening
+  try { await post(`/admin/ops/chats/${s.chat.id}/handback`); await again(s.chat, was); void load() } catch (e) { dErr.value = (e as Error).message }
   busy.value = false
 }
 const lastLine = (c: OpsChatItem) => c.last_text === '[recalled]' ? t('ad.ops.m.recalled') : c.last_text

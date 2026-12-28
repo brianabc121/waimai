@@ -104,11 +104,13 @@ func openDealThread(ctx context.Context, tx pgx.Tx, applicationID, customerID in
 
 // dealMsg is one message to put down.
 type dealMsg struct {
-	Sender  string // customer, other, system
-	By      int64
-	Kind    string
-	Body    string
-	Data    any
+	Sender string // customer, other, system
+	By     int64
+	Kind   string
+	Body   string
+	Data   any
+	// Private: what of the card's data is kept sealed (sealPrivate)
+	Private map[string]any
 	Risk    []string
 	ForSide string
 	Lang    string
@@ -145,14 +147,18 @@ func (a *App) postDeal(ctx context.Context, tx pgx.Tx, t *dealThread, m dealMsg)
 		}
 		body = ""
 	}
+	private, err := a.sealPrivate(ctx, privateWhat("deal_messages", "data_sealed", id), m.Private)
+	if err != nil {
+		return 0, err
+	}
 	// the message it quotes: one of this conversation's that both sides see
 	err = tx.QueryRow(ctx, `INSERT INTO deal_messages (id, thread_id, sender, by_user_id, kind, body, data, risk, for_side, lang, client_id, reply_to,
-			sealed, has_link)
+			sealed, has_link, data_sealed)
 		VALUES ($12,$1,$2,nullif($3,0),$4,$5,$6,$7,$8,$9,$10,
 			(SELECT r.id FROM deal_messages r WHERE r.id=$11 AND r.thread_id=$1 AND r.for_side='' AND r.sender <> 'system' AND r.status='published'),
-			$13, $14)
+			$13, $14, $15)
 		ON CONFLICT (thread_id, sender, client_id) WHERE client_id <> '' DO NOTHING RETURNING id`,
-		t.ID, m.Sender, m.By, m.Kind, body, dj, risk, m.ForSide, m.Lang, m.Client, m.Reply, id, sealed, m.Kind == "text" && hasLink(m.Body)).Scan(&id)
+		t.ID, m.Sender, m.By, m.Kind, body, dj, risk, m.ForSide, m.Lang, m.Client, m.Reply, id, sealed, m.Kind == "text" && hasLink(m.Body), private).Scan(&id)
 	if isNoRows(err) {
 		return 0, nil
 	}
@@ -247,7 +253,7 @@ func (a *App) dealMessages(ctx context.Context, q Querier, threadID int64, side 
 		before = 1 << 62
 	}
 	rows, err := q.Query(ctx, `SELECT m.id, m.sender, m.kind, m.body, m.data, m.risk, m.lang, m.sent_at, m.status = 'removed', coalesce(u.display_name, ''),
-			m.recalled_at IS NOT NULL, `+msgQuoteCol("deal_messages")+`, `+msgReactsCol("deal")+`, m.sealed
+			m.recalled_at IS NOT NULL, `+msgQuoteCol("deal_messages")+`, `+msgReactsCol("deal")+`, m.sealed, m.data_sealed
 		FROM deal_messages m LEFT JOIN users u ON u.id = m.by_user_id
 		WHERE m.thread_id=$1 AND m.id < $2 AND (m.for_side = '' OR m.for_side = $3 OR $3 = 'platform')
 		ORDER BY m.id DESC LIMIT 200`, threadID, before, side)
@@ -256,10 +262,10 @@ func (a *App) dealMessages(ctx context.Context, q Querier, threadID int64, side 
 	}
 	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (DealMessage, error) {
 		var m DealMessage
-		var data, quote, reacts, sealed []byte
-		err := r.Scan(&m.ID, &m.Sender, &m.Kind, &m.Body, &data, &m.Risk, &m.Lang, &m.At, &m.Removed, &m.By, &m.Recalled, &quote, &reacts, &sealed)
+		var data, quote, reacts, sealed, private []byte
+		err := r.Scan(&m.ID, &m.Sender, &m.Kind, &m.Body, &data, &m.Risk, &m.Lang, &m.At, &m.Removed, &m.By, &m.Recalled, &quote, &reacts, &sealed, &private)
 		m.Body = a.words(ctx, "deal_messages", m.ID, m.Body, sealed)
-		m.Data = data
+		m.Data = a.withPrivate(ctx, privateWhat("deal_messages", "data_sealed", m.ID), data, private)
 		m.Mine = m.Sender == side
 		m.Reply, m.Reacts = a.readQuote(ctx, "deal_messages", quote), readReacts(reacts)
 		if !m.Mine {
@@ -497,29 +503,36 @@ func (a *App) sendDealIn(ctx context.Context, tx pgx.Tx, rules ChannelRules, p D
 			return err
 		}
 	}
+	if err := a.warnDeal(ctx, tx, p, t, id, tags); err != nil {
+		return err
+	}
 	if len(tags) > 0 {
-		other := "other"
-		if side == "other" {
-			other = "customer"
-		}
-		if _, err := a.postDeal(ctx, tx, t, dealMsg{Sender: "system", Kind: "tip", ForSide: other,
+		out.Tips = tags
+	}
+	if m.AlertKey != "" {
+		return enqueue(ctx, tx, "deal_alert", dealAlertJob{ThreadID: t.ID, To: otherSide(side), Key: m.AlertKey})
+	}
+	return a.dealAlert(ctx, tx, t, side)
+}
+
+// warnDeal is what follows words that look like a scam's, or that lead off
+// the platform: a card tells the other side, the conversation counts it, and
+// the platform hears of it when there is more (dealRiskCase). id is the
+// message they are in; tags as dealTagsFor gives them.
+func (a *App) warnDeal(ctx context.Context, tx pgx.Tx, p DealParty, t *dealThread, id int64, tags []string) error {
+	if len(tags) > 0 {
+		if _, err := a.postDeal(ctx, tx, t, dealMsg{Sender: "system", Kind: "tip", ForSide: otherSide(t.sideOf(p)),
 			Data: map[string]any{"tags": tags, "about": id}}); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE deal_threads SET risk = risk + $2 WHERE id=$1`, t.ID, len(tags)); err != nil {
 			return err
 		}
-		out.Tips = tags
 	}
 	if (t.Kind == "listing" || t.Kind == "house") && p.CustomerID != 0 {
-		if err := a.dealRiskCase(ctx, tx, t, p.CustomerID, id, tags); err != nil {
-			return err
-		}
+		return a.dealRiskCase(ctx, tx, t, p.CustomerID, id, tags)
 	}
-	if m.AlertKey != "" {
-		return enqueue(ctx, tx, "deal_alert", dealAlertJob{ThreadID: t.ID, To: otherSide(side), Key: m.AlertKey})
-	}
-	return a.dealAlert(ctx, tx, t, side)
+	return nil
 }
 
 // dealAlertJob reminds the side that did not write, on their devices.

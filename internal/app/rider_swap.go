@@ -251,6 +251,9 @@ func querySwaps(ctx context.Context, q Querier, where string, args ...any) ([]Sw
 		if !s.FloatWith {
 			s.Float = 0
 		}
+		if staffContactsOff(ctx) {
+			s.FromPhone, s.ToPhone = "", ""
+		}
 		return s, err
 	})
 }
@@ -274,6 +277,9 @@ func queryTroubles(ctx context.Context, q Querier, where string, args ...any) ([
 		err := r.Scan(&t.ID, &t.BranchID, &t.RiderID, &t.RiderName, &t.RiderPhone, &t.Kind, &t.Note, &t.Food, &t.Lat, &t.Lng,
 			&t.LocatedAt, &t.Accuracy, &t.PlaceNote, &t.ByStaff, &t.ReportedBy, &t.ReportedAt, &t.Status, &t.ArrangedAt, &t.EndedAt,
 			&t.RemindAt, &t.NowLat, &t.NowLng, &t.NowAt, &t.Battery, &t.StorePhone, &t.Timezone)
+		if staffContactsOff(ctx) {
+			t.RiderPhone = ""
+		}
 		return t, err
 	})
 	if err != nil || len(out) == 0 {

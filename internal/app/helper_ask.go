@@ -158,6 +158,29 @@ const (
 	helperWait     = 10 * time.Second
 )
 
+var (
+	helperPagePart  = regexp.MustCompile(`^[a-z][a-z_-]{0,31}$`)
+	helperPageParam = regexp.MustCompile(`^:[a-z_]{1,20}$`)
+)
+
+// helperPage is the page a question was asked on as it is kept, sent to the
+// model and written down with the call: the route (/o/:token), never the
+// address. What is no word of a route may be an order's or a ticket's secret
+// link (review bea0966 B57a-1: they went out as they were, and stayed).
+func helperPage(page string) string {
+	page, _, _ = strings.Cut(page, "?")
+	if !strings.HasPrefix(page, "/") || len(page) > 160 {
+		return ""
+	}
+	parts := strings.Split(page[1:], "/")
+	for i, p := range parts {
+		if p != "" && !helperPagePart.MatchString(p) && !helperPageParam.MatchString(p) {
+			parts[i] = ":id"
+		}
+	}
+	return "/" + strings.Join(parts, "/")
+}
+
 // HelperAsk answers a question.
 func (a *App) HelperAsk(ctx context.Context, w HelperAsker, in HelperAskIn) (*HelperAnswer, error) {
 	ov := a.helperOverlay(ctx)
@@ -176,10 +199,7 @@ func (a *App) HelperAsk(ctx context.Context, w HelperAsker, in HelperAskIn) (*He
 	if !slices.Contains(help.Langs, lang) {
 		lang = "en"
 	}
-	page := in.Page
-	if !strings.HasPrefix(page, "/") || len(page) > 160 {
-		page = ""
-	}
+	page := helperPage(in.Page)
 	ids := map[string]bool{}
 	for _, e := range entries {
 		ids[e.ID] = true

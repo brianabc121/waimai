@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"image"
 	_ "image/jpeg" // the size of a picture made here
@@ -170,6 +171,16 @@ func (a *App) opsMedia(ctx context.Context, h *opsPostHook, in []OpsMediaIn, fet
 			continue
 		}
 		client := a.imageLinkClient()
+		// every hop on the source's own sites: a page of theirs that sends
+		// elsewhere had anyone's picture under their name (YY43; review bea0966
+		// B54a-16)
+		hop := client.CheckRedirect
+		client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+			if !h.src.pullsFrom(req.URL.String(), a.ImageLinkLocal) {
+				return errors.New("redirected away from the source's sites")
+			}
+			return hop(req, via)
+		}
 		data, err := a.fetchImageLink(ctx, client, m.URL)
 		client.CloseIdleConnections()
 		if err != nil {

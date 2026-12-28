@@ -772,7 +772,8 @@ func (a *App) tasteOf(ctx context.Context, q Querier, rr RecoRules, customerID i
 		UNION ALL SELECT 'k', ci.kind || ci.ref_id::text FROM customer_affinity ci WHERE ci.customer_id = $1
 			AND (ci.kind = 'c' AND ci.ref_id = ANY($2::bigint[]) OR ci.kind = 'b' AND ci.ref_id = ANY($3::bigint[])) AND `+fadeSQL("ci.w", "$4")+` >= 1
 		UNION ALL SELECT 'o', 'b' || b.id::text FROM unnest($3::bigint[]) b(id)
-			WHERE EXISTS (SELECT 1 FROM orders o WHERE o.customer_id = $1 AND o.brand_id = b.id AND o.completed_at IS NOT NULL)
+			WHERE coalesce((SELECT cp.reco_orders FROM community_profiles cp WHERE cp.customer_id = $1), true)
+				AND EXISTS (SELECT 1 FROM orders o WHERE o.customer_id = $1 AND o.brand_id = b.id AND o.completed_at IS NOT NULL)
 		UNION ALL SELECT 'v', ci.ref_id::text || ':' || `+fadeSQL("ci.w", "$4")+`::text FROM customer_affinity ci WHERE ci.customer_id = $1 AND ci.kind = 'f'`,
 		customerID, people, brands, rr.LongDays)
 	if err != nil {

@@ -72,6 +72,8 @@ type TgData struct {
 	BrandID int64       `json:"brand_id"`
 	Rows    []TgDataRow `json:"rows"`
 	Total   TgDataRow   `json:"total"`
+	// Some: of some of the head office's stores (tgScope.some): no shows
+	Some bool `json:"some,omitempty"`
 }
 
 // halfUp is a ÷ b rounded half up, for b > 0.
@@ -166,7 +168,7 @@ func (a *App) tgData(ctx context.Context, sc tgScope, b *Branch, brandID int64, 
 	if err != nil {
 		return nil, err
 	}
-	out := &TgData{Currency: b.Currency, From: f.Format("2006-01-02"), To: t.Format("2006-01-02"), By: by, Channel: channel, BrandID: brandID,
+	out := &TgData{Currency: b.Currency, From: f.Format("2006-01-02"), To: t.Format("2006-01-02"), By: by, Channel: channel, BrandID: brandID, Some: sc.some,
 		Rows: []TgDataRow{}}
 	// a row's key: its day, place, channel, or channel and listing
 	type key struct {
@@ -485,6 +487,8 @@ type TgBill struct {
 	Total    TgBillRow   `json:"total"`
 	// Open: the month is not over yet
 	Open bool `json:"open"`
+	// Some: of some of the head office's stores (tgScope.some): no shows
+	Some bool `json:"some,omitempty"`
 }
 
 // MerchantTgBill is a store's bill of a month (2026-12), this month when
@@ -509,7 +513,7 @@ func (a *App) tgBill(ctx context.Context, sc tgScope, b *Branch, month string) (
 		return nil, ErrValidation("a month is like 2026-12")
 	}
 	first, last := m.Format("2006-01-02"), m.AddDate(0, 1, -1).Format("2006-01-02")
-	out := &TgBill{Month: month, Currency: b.Currency, Rows: []TgBillRow{}, Open: now.Format("2006-01") <= month}
+	out := &TgBill{Month: month, Currency: b.Currency, Rows: []TgBillRow{}, Open: now.Format("2006-01") <= month, Some: sc.some}
 	rows := map[string]*TgBillRow{}
 	row := func(day string, brand int64, name, channel string) *TgBillRow {
 		k := fmt.Sprintf("%s:%d:%s", day, brand, channel)
@@ -733,7 +737,7 @@ func (a *App) tgForget(ctx context.Context) error {
 		tgForgetAfter); err != nil {
 		return err
 	}
-	_, err := a.DB.Exec(ctx, `UPDATE tg_reports SET viewer = ''
+	_, err := a.DB.Exec(ctx, `UPDATE tg_reports SET viewer = '', net = ''
 		WHERE id IN (SELECT id FROM tg_reports WHERE viewer <> '' AND created_at < now() - $1::interval ORDER BY id LIMIT 5000)`, tgForgetAfter)
 	return err
 }
