@@ -19,7 +19,6 @@ export interface HQWallet { currencies: HQWalletCurrency[] }
 extend({
   'ls.nav.settings': ['设置', 'Settings'],
   'ls.nav.wallet': ['钱包', 'Wallet'],
-  'ls.perm.hq.wallet': ['钱包（全连锁通用还是各店分开）', 'Wallet (shared by the chain or one per store)'],
   'ls.wl.title': ['钱包', 'Wallet'],
   'ls.wl.sub': ['顾客的储值和退款余额：各店分开，还是全部门店通用一个钱包', 'Customers\' stored value and refund balances: kept per store, or one wallet for every store'],
   'ls.wl.cur': ['{cur} · {n} 家门店', '{cur} · {n} stores'],

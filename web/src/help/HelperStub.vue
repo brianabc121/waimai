@@ -29,11 +29,20 @@ watch(() => route.fullPath, () => { stir.page = stir.act = Date.now() })
 
 const Root = shallowRef<Component | null>(null)
 let loading = false
+// come: HelperRoot is here. held: a finger is on the button: it is not taken
+// away from under it, or the press would open nothing (review bea0966 F31-8).
+let come: Component | null = null, held = false
+function put() { if (come && !held) Root.value = come }
 function load() {
   if (loading) return
   loading = true
-  void import('./rootLoad').then(m => m.loadRoot()).then(m => { Root.value = m.default }, () => { loading = false })
+  void import('./rootLoad').then(m => m.loadRoot()).then(m => { come = m.default; put() },
+    // the button back, for another try (F31-7)
+    () => { loading = false; helper.panel = false; helper.asking = false })
 }
+function hold() { held = true; load() }
+// the click comes right after the finger is up
+function letGo() { if (held) setTimeout(() => { held = false; put() }, 50) }
 watch(() => helper.panel || helper.asking, v => { if (v) load() })
 
 // the button, where HelperRoot will put it
@@ -86,12 +95,16 @@ onMounted(() => {
   poll = window.setInterval(looked, 500)
   looked()
   window.addEventListener('keydown', key)
+  window.addEventListener('pointerup', letGo)
+  window.addEventListener('pointercancel', letGo)
   for (const a of ACTS) window.addEventListener(a, stirred, { capture: true, passive: true })
 })
 onBeforeUnmount(() => {
   if (!Root.value) setSide('')
   clearInterval(poll); clearTimeout(halfTimer)
   window.removeEventListener('keydown', key)
+  window.removeEventListener('pointerup', letGo)
+  window.removeEventListener('pointercancel', letGo)
   for (const a of ACTS) window.removeEventListener(a, stirred, { capture: true })
 })
 </script>
@@ -100,7 +113,7 @@ onBeforeUnmount(() => {
   <component :is="Root" v-if="Root" />
   <div v-else-if="helper.side" ref="root" class="fh-root no-print">
     <button v-if="show" type="button" class="fh-fab" :class="[at, { pet: look() === 'pet', half }]" :style="style"
-      :aria-label="t('fh.name')" data-testid="helper-fab" @pointerenter="load" @pointerdown="load" @focus="load" @click="openPanel()">
+      :aria-label="t('fh.name')" data-testid="helper-fab" @pointerenter="load" @pointerdown="hold" @focus="load" @click="openPanel()">
       <svg v-if="look() === 'pet'" viewBox="0 0 64 64" class="hippo" aria-hidden="true" focusable="false" v-html="STILL" />
       <svg v-else viewBox="0 0 24 24" class="fh-icon" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M12 3.6c4.7 0 8.5 3.3 8.5 7.4s-3.8 7.4-8.5 7.4c-1 0-1.9-.13-2.8-.37L5 19.9l1.05-3.55C4.5 15 3.5 13.1 3.5 11c0-4.1 3.8-7.4 8.5-7.4z" />

@@ -103,20 +103,22 @@ func TestNginxLetsTheLargeUploadsThrough(t *testing.T) {
 		"/api/v1/customer/job-applications/4/videos/3/parts/2":             app.VideoPartMax,
 		"/api/v1/customer/hire/applications/4/videos/3/parts/2":            app.VideoPartMax,
 		"/api/v1/merchant/branches/7/hire/applications/4/videos/3/parts/2": app.VideoPartMax,
-		"/api/v1/customer/dms/4/videos/3/parts":                            1,
-		"/api/v1/customer/groups/4/videos/3/parts/2":                       app.VideoPartMax,
-		"/api/v1/merchant/branches/7/groups/4/videos/3/parts/2":            app.VideoPartMax,
-		"/api/v1/customer/groups/4/videos/3/parts":                         1,
-		"/api/v1/merchant/branches/7/support/voice":                        app.RiderVoiceMaxBytes,
-		"/api/v1/customer/rider-chat/abc/voice":                            app.RiderVoiceMaxBytes,
-		"/api/v1/admin/themes/night/versions/1.0.0/report":                 app.ThemeReportMaxBytes,
-		"/api/v1/admin/themes/night/versions/1.0.0/shot":                   1,
-		"/api/v1/merchant/branches/7/image-imports/3/images/9":             1, // the picture read back: /api/
-		"/api/v1/merchant/branches/7/training/manuals/3/views":             1,
-		"/api/v1/merchant/branches/7/image-imports/3/apply":                1,
-		"/api/v1/admin/stickers/sheet-template":                            1,
-		"/api/v1/merchant/branches/7/training/bank/template":               1,
-		"/api/v1/merchant/branches/7/training/manuals/3/files/":            1,
+		// a store's conversation about a home (review bea0966 B49-1)
+		"/api/v1/merchant/branches/7/homes/talks/4/videos/3/parts/2": app.VideoPartMax,
+		"/api/v1/customer/dms/4/videos/3/parts":                      1,
+		"/api/v1/customer/groups/4/videos/3/parts/2":                 app.VideoPartMax,
+		"/api/v1/merchant/branches/7/groups/4/videos/3/parts/2":      app.VideoPartMax,
+		"/api/v1/customer/groups/4/videos/3/parts":                   1,
+		"/api/v1/merchant/branches/7/support/voice":                  app.RiderVoiceMaxBytes,
+		"/api/v1/customer/rider-chat/abc/voice":                      app.RiderVoiceMaxBytes,
+		"/api/v1/admin/themes/night/versions/1.0.0/report":           app.ThemeReportMaxBytes,
+		"/api/v1/admin/themes/night/versions/1.0.0/shot":             1,
+		"/api/v1/merchant/branches/7/image-imports/3/images/9":       1, // the picture read back: /api/
+		"/api/v1/merchant/branches/7/training/manuals/3/views":       1,
+		"/api/v1/merchant/branches/7/image-imports/3/apply":          1,
+		"/api/v1/admin/stickers/sheet-template":                      1,
+		"/api/v1/merchant/branches/7/training/bank/template":         1,
+		"/api/v1/merchant/branches/7/training/manuals/3/files/":      1,
 	} {
 		got := nginxPick(locs, path)
 		if got.body < want {

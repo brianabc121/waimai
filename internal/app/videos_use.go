@@ -216,16 +216,19 @@ type ChatVideoFault struct {
 func (a *App) ChatVideoUseOf(ctx context.Context) (*ChatVideoUse, error) {
 	out := &ChatVideoUse{All: ChatVideoUseKind{Kind: "all"}, Kinds: []ChatVideoUseKind{}, Faults: []ChatVideoFault{}}
 	const failed = `state = 'failed' AND error <> 'cancelled'`
-	const ready = `state = 'ready'`
+	// one the model held is made, but not in the group: it is counted as held
+	// (Held), not as sent (review bea0966 B49-15)
+	const made = `state = 'ready'`
+	const ready = made + ` AND ai_verdict <> 'violation'`
 	if err := rowsEach(ctx, a.DB, `SELECT coalesce(grouping(conv->>'kind'), 0) = 1, coalesce(conv->>'kind', ''), count(*),
 			count(*) FILTER (WHERE `+ready+`), count(*) FILTER (WHERE `+failed+`), coalesce(sum(secs) FILTER (WHERE `+ready+`), 0) / 60,
 			coalesce(sum(sent_bytes), 0)::bigint, count(*) FILTER (WHERE route='local'), count(*) FILTER (WHERE route='copy'),
 			count(*) FILTER (WHERE route='raw'),
 			coalesce(percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM ready_at - coalesce(asked_at, created_at)))
 				FILTER (WHERE `+ready+` AND ready_at IS NOT NULL), 0),
-			count(*) FILTER (WHERE `+ready+` AND ai_verdict='pass'), count(*) FILTER (WHERE `+ready+` AND ai_verdict='violation'),
+			count(*) FILTER (WHERE `+ready+` AND ai_verdict='pass'), count(*) FILTER (WHERE `+made+` AND ai_verdict='violation'),
 			count(*) FILTER (WHERE `+ready+` AND ai_verdict IN ('suspect', 'error')),
-			count(*) FILTER (WHERE `+ready+` AND conv->>'kind' IN ('fan', 'own') AND ai_verdict IN ('', 'off'))
+			count(*) FILTER (WHERE `+ready+` AND conv->>'kind' IN ('fan', 'own') AND actor_type = 'customer' AND ai_verdict IN ('', 'off'))
 		FROM videos WHERE use = 'chat' AND created_at > now() - interval '24 hours'
 		GROUP BY ROLLUP (conv->>'kind') ORDER BY 1, 3 DESC, 2`, nil, func(r pgx.Rows) error {
 		var all bool
@@ -236,7 +239,8 @@ func (a *App) ChatVideoUseOf(ctx context.Context) (*ChatVideoUse, error) {
 		}
 		k.Mins, k.WaitHalf = math.Round(k.Mins*10)/10, math.Round(k.WaitHalf)
 		if all {
-			k.Kind, out.All = "all", k
+			k.Kind = "all"
+			out.All = k
 		} else {
 			out.Kinds = append(out.Kinds, k)
 		}

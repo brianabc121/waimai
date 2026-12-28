@@ -332,16 +332,68 @@ func pieces(s string) map[string]bool {
 // "没找到的问题" puts the alike together).
 func Similar(a, b string) float64 {
 	ag, bg := pieces(a), pieces(b)
-	if len(ag) == 0 || len(bg) == 0 {
-		return 0
-	}
 	both := 0
 	for g := range ag {
 		if bg[g] {
 			both++
 		}
 	}
-	return 2 * float64(both) / float64(len(ag)+len(bg))
+	return dice(both, len(ag), len(bg))
+}
+
+func dice(both, a, b int) float64 {
+	if a == 0 || b == 0 {
+		return 0
+	}
+	return 2 * float64(both) / float64(a+b)
+}
+
+// Alike puts questions together as they come: each joins the first group
+// whose first question says the same (Norm) or is Similar enough, or begins
+// one. Asked one by one against every group's first, three thousand
+// questions were four and a half million comparisons (review bea0966
+// B57b-5): here a question looks only at the groups it shares a piece with.
+type Alike struct {
+	enough float64
+	same   map[string]int   // by Norm, the first group whose first says so
+	with   map[string][]int // by piece, the groups whose first has it
+	size   []int            // how many pieces a group's first has
+}
+
+// NewAlike: enough is the least Similar of two in one group.
+func NewAlike(enough float64) *Alike {
+	return &Alike{enough: enough, same: map[string]int{}, with: map[string][]int{}}
+}
+
+// Of is the group a question is in, from 0; one more than any before when it
+// begins a group.
+func (a *Alike) Of(q string) int {
+	n, ps := Norm(q), pieces(q)
+	best := -1
+	if g, ok := a.same[n]; ok {
+		best = g
+	}
+	both := map[int]int{}
+	for p := range ps {
+		for _, g := range a.with[p] {
+			both[g]++
+		}
+	}
+	for g, k := range both {
+		if (best < 0 || g < best) && dice(k, len(ps), a.size[g]) >= a.enough {
+			best = g
+		}
+	}
+	if best >= 0 {
+		return best
+	}
+	g := len(a.size)
+	a.same[n] = g
+	a.size = append(a.size, len(ps))
+	for p := range ps {
+		a.with[p] = append(a.with[p], g)
+	}
+	return g
 }
 
 // IsStoreKind: one of the kinds of store an entry may be for.

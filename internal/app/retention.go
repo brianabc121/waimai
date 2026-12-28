@@ -69,7 +69,10 @@ func (o oldRows) sql() string {
 }
 
 // foldAICalls adds a lot of old calls up into their months and drops them,
-// in one statement: a call is either listed or in its month's sum.
+// in one statement: a call is either listed or in its month's sum. An
+// evaluation of the helper and a trial of models are added up by what they
+// were, not by the month: what theirs cost is kept with them (review bea0966
+// B58-10).
 var foldAICalls = fmt.Sprintf(`WITH gone AS (
 		DELETE FROM ai_calls WHERE id IN (SELECT id FROM ai_calls WHERE created_at < now() - interval '%s' ORDER BY created_at LIMIT %d)
 		RETURNING *),
@@ -83,7 +86,16 @@ var foldAICalls = fmt.Sprintf(`WITH gone AS (
 			failed = m.failed + EXCLUDED.failed, input_tokens = m.input_tokens + EXCLUDED.input_tokens,
 			output_tokens = m.output_tokens + EXCLUDED.output_tokens, cache_read_tokens = m.cache_read_tokens + EXCLUDED.cache_read_tokens,
 			cache_write_tokens = m.cache_write_tokens + EXCLUDED.cache_write_tokens, cost_usd = m.cost_usd + EXCLUDED.cost_usd,
-			unpriced = m.unpriced + EXCLUDED.unpriced)
+			unpriced = m.unpriced + EXCLUDED.unpriced),
+	evals AS (UPDATE helper_evals e SET old_cost_usd = e.old_cost_usd + g.cost, old_calls = e.old_calls + g.n
+		FROM (SELECT ref_id, COALESCE(sum(cost_usd), 0) AS cost, count(*) AS n FROM gone WHERE ref_kind = 'helper_eval' GROUP BY 1) g
+		WHERE e.id = g.ref_id),
+	trials AS (UPDATE assist_model_trials t SET old_cost_trial = t.old_cost_trial + g.mine, old_cost_others = t.old_cost_others + g.others
+		FROM (SELECT x.id, COALESCE(sum(c.cost_usd) FILTER (WHERE c.branch_id = ANY(x.branch_ids)), 0) AS mine,
+				COALESCE(sum(c.cost_usd) FILTER (WHERE c.branch_id <> ALL(x.branch_ids)), 0) AS others
+			FROM gone c JOIN assist_model_trials x ON c.created_at >= x.created_at AND (x.ended_at IS NULL OR c.created_at < x.ended_at)
+			WHERE c.feature = 'chat_assistant' AND c.branch_id IS NOT NULL GROUP BY 1) g
+		WHERE t.id = g.id)
 	SELECT count(*) FROM gone`, aiCallKeep, oldRowsLot)
 
 // dropOldRows is the clean-up's part of the logs and notices.

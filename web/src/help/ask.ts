@@ -81,8 +81,11 @@ export function going() {
   told(from.id, { result: 'clicked' })
   from.going = true
 }
-watch(() => walk.found, v => {
-  if (v && from.going && from.id) told(from.id, { result: 'found' })
+// one ended before that was not (and another walk's end, a tip's, is not this
+// question's: review bea0966 F31-24)
+watch(() => [walk.found, walk.entry] as const, ([v, e], [was]) => {
+  if (v === was && e) return
+  if (v !== was && from.going && from.id) told(from.id, { result: 'found' })
   from.going = false
 })
 

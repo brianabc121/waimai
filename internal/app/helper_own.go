@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"regexp"
 	"slices"
 	"sort"
@@ -170,7 +171,7 @@ func cleanOwnTip(in *HelperOwnTipIn) error {
 			return ErrValidation("a condition is in if or in unless, not both")
 		}
 	}
-	if in.Text, err = cleanLangs(in.Text, helperTipOther, "what it says"); err != nil {
+	if in.Text, err = cleanLangs(in.Text, helperTipOther, helperTipOther, "what it says"); err != nil {
 		return err
 	}
 	if in.Text["zh"] == "" {
@@ -234,9 +235,12 @@ func nullDay(d string) *string {
 
 // HelperSaveOwnTip writes a tip (id 0) or changes one; the side stays.
 func (a *App) HelperSaveOwnTip(ctx context.Context, by, id int64, in HelperOwnTipIn) (*HelperOwnTip, error) {
+	var made []string
+	var before []map[string]string
 	if id > 0 {
 		var side string
-		err := a.DB.QueryRow(ctx, `SELECT side FROM helper_tips WHERE id = $1`, id).Scan(&side)
+		before = make([]map[string]string, 1)
+		err := a.DB.QueryRow(ctx, `SELECT side, text, made FROM helper_tips WHERE id = $1`, id).Scan(&side, &before[0], &made)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, ErrNotFound
 		}
@@ -248,20 +252,20 @@ func (a *App) HelperSaveOwnTip(ctx context.Context, by, id int64, in HelperOwnTi
 	if err := cleanOwnTip(&in); err != nil {
 		return nil, err
 	}
-	a.helperFill(ctx, in.Text)
+	made = a.helperFill(ctx, before, made, helperText{"text", in.Text, helperTipOther})
 	tx, err := a.DB.Begin(ctx)
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
 	if id == 0 {
-		err = tx.QueryRow(ctx, `INSERT INTO helper_tips (side, kind, page, if_all, unless_any, text, go, kinds, day_from, day_until, by_admin)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
-			in.Side, in.Kind, in.Page, in.If, in.Unless, in.Text, in.Go, in.Kinds, nullDay(in.From), nullDay(in.Until), nullID(by)).Scan(&id)
+		err = tx.QueryRow(ctx, `INSERT INTO helper_tips (side, kind, page, if_all, unless_any, text, go, kinds, day_from, day_until, by_admin, made)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id`,
+			in.Side, in.Kind, in.Page, in.If, in.Unless, in.Text, in.Go, in.Kinds, nullDay(in.From), nullDay(in.Until), nullID(by), made).Scan(&id)
 	} else {
 		_, err = tx.Exec(ctx, `UPDATE helper_tips SET kind = $2, page = $3, if_all = $4, unless_any = $5, text = $6, go = $7, kinds = $8,
-			day_from = $9, day_until = $10, by_admin = $11, updated_at = now() WHERE id = $1`,
-			id, in.Kind, in.Page, in.If, in.Unless, in.Text, in.Go, in.Kinds, nullDay(in.From), nullDay(in.Until), nullID(by))
+			day_from = $9, day_until = $10, by_admin = $11, made = $12, updated_at = now() WHERE id = $1`,
+			id, in.Kind, in.Page, in.If, in.Unless, in.Text, in.Go, in.Kinds, nullDay(in.From), nullDay(in.Until), nullID(by), made)
 	}
 	if err != nil {
 		return nil, err
@@ -376,16 +380,31 @@ type HelperHoliday struct {
 	UpdatedAt     *time.Time `json:"updated_at,omitempty"`
 }
 
+// helperToday is the platform's day, as its calendar counts: the server's
+// own clock is on another (review bea0966 B57b-14).
+func helperToday() time.Time {
+	loc, err := time.LoadLocation(opsZone)
+	if err != nil {
+		loc = time.UTC
+	}
+	return time.Now().In(loc)
+}
+
 // nextDay is the next of the days from today on, "" when none comes again.
+// 02-29 comes in a leap year only.
 func nextDay(days []string, today time.Time) string {
 	t := today.Format("2006-01-02")
 	best := ""
 	for _, d := range days {
 		x := d
 		if len(d) == 5 {
-			x = today.Format("2006") + "-" + d
-			if x < t {
-				x = today.AddDate(1, 0, 0).Format("2006") + "-" + d
+			x = ""
+			for y := today.Year(); y <= today.Year()+8; y++ {
+				at := fmt.Sprintf("%04d-%s", y, d)
+				if _, err := time.Parse("2006-01-02", at); err == nil && at >= t {
+					x = at
+					break
+				}
 			}
 		}
 		if x >= t && (best == "" || x < best) {
@@ -496,7 +515,7 @@ func (a *App) HelperHolidays(ctx context.Context) (*HelperHolidaysOf, error) {
 	if err != nil {
 		return nil, err
 	}
-	today := time.Now()
+	today := helperToday()
 	out := &HelperHolidaysOf{Holidays: []HelperHoliday{}, Hats: help.Hats(), Langs: help.Langs}
 	for _, f := range files {
 		key := help.Text{"key": f.Text}
@@ -625,7 +644,7 @@ func cleanHoliday(in *HelperHolidayIn) error {
 		return ErrValidation("hat is one of " + strings.Join(help.Hats(), ", "))
 	}
 	var err error
-	if in.Text, err = cleanLangs(in.Text, helperTipOther, "the greeting"); err != nil {
+	if in.Text, err = cleanLangs(in.Text, helperTipOther, helperTipOther, "the greeting"); err != nil {
 		return err
 	}
 	if in.Text["zh"] == "" {
@@ -648,19 +667,31 @@ func (a *App) HelperSaveHoliday(ctx context.Context, by, n int64, in HelperHolid
 	if err := cleanHoliday(&in); err != nil {
 		return nil, err
 	}
-	a.helperFill(ctx, in.Text)
+	var made []string
+	var before []map[string]string
+	if n != 0 {
+		before = make([]map[string]string, 1)
+		err := a.DB.QueryRow(ctx, `SELECT text, made FROM helper_holidays WHERE id = $1`, n).Scan(&before[0], &made)
+		if isNoRows(err) {
+			return nil, ErrNotFound
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	made = a.helperFill(ctx, before, made, helperText{"text", in.Text, helperTipOther})
 	tx, err := a.DB.Begin(ctx)
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
 	if n == 0 {
-		err = tx.QueryRow(ctx, `INSERT INTO helper_holidays (days, hat, text, countries, by_admin) VALUES ($1, $2, $3, $4, $5) RETURNING id`,
-			in.Days, in.Hat, in.Text, in.Countries, nullID(by)).Scan(&n)
+		err = tx.QueryRow(ctx, `INSERT INTO helper_holidays (days, hat, text, countries, by_admin, made) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+			in.Days, in.Hat, in.Text, in.Countries, nullID(by), made).Scan(&n)
 	} else {
 		var tag interface{ RowsAffected() int64 }
-		tag, err = tx.Exec(ctx, `UPDATE helper_holidays SET days = $2, hat = $3, text = $4, countries = $5, by_admin = $6, updated_at = now() WHERE id = $1`,
-			n, in.Days, in.Hat, in.Text, in.Countries, nullID(by))
+		tag, err = tx.Exec(ctx, `UPDATE helper_holidays SET days = $2, hat = $3, text = $4, countries = $5, by_admin = $6, made = $7, updated_at = now() WHERE id = $1`,
+			n, in.Days, in.Hat, in.Text, in.Countries, nullID(by), made)
 		if err == nil && tag.RowsAffected() == 0 {
 			return nil, ErrNotFound
 		}
@@ -680,7 +711,7 @@ func (a *App) HelperSaveHoliday(ctx context.Context, by, n int64, in HelperHolid
 	}
 	for i := range own {
 		if own[i].N == n {
-			own[i].Next = nextDay(own[i].Days, time.Now())
+			own[i].Next = nextDay(own[i].Days, helperToday())
 			return &own[i], nil
 		}
 	}

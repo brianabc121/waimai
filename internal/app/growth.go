@@ -14,6 +14,9 @@ import (
 // in a table, the orders split by month. Once a night the worker looks
 // whether that time has come and says so on the platform's pages, each thing
 // once; whoever read it is told again after three months if it is still so.
+// The thing is "one store has this many orders", whichever store: the line
+// names the busiest one now, and another store past the limit, or a new
+// busiest one, is the same line and is not told again (review bea0966 B58-9).
 
 const (
 	faultGrowStore  = "grow_store"  // one store's orders in 30 days

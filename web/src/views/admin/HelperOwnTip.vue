@@ -48,7 +48,7 @@ async function save() {
   <div class="fh-form fh-own" data-testid="fh-own-form">
     <h3>{{ t('ad.fh.o.form') }}</h3>
     <small class="muted">{{ t('ad.fh.o.hint') }}</small>
-    <div v-if="error" class="banner error" data-testid="fh-own-error">{{ error }}</div>
+    <div v-if="error" class="banner bad" data-testid="fh-own-error">{{ error }}</div>
     <div class="row wrap">
       <label>{{ t('ad.fh.o.side') }}
         <select v-model="f.side" class="fh-auto" :disabled="!!f.id" data-testid="fh-own-side"><option v-for="s in TIP_SIDES" :key="s" :value="s">{{ t('ad.fh.side.' + s) }}</option></select></label>

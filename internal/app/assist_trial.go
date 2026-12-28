@@ -122,16 +122,18 @@ func (a *App) modelTrial(ctx context.Context, id int64) (*AssistModelTrial, erro
 	if t.EndedAt != nil {
 		to = *t.EndedAt
 	}
-	// the two sides over the same time: the stores' inquiries and what they cost
+	// the two sides over the same time: the stores' inquiries and what they
+	// cost, with that of the calls no longer listed (foldAICalls)
 	rows, err = a.DB.Query(ctx, `WITH c AS (
 			SELECT branch_id = ANY($1) AS trial, count(*) AS cases, count(DISTINCT branch_id) AS stores,
 				count(*) FILTER (WHERE handoff_reason='' AND status IN ('answered','done')) AS direct, count(*) FILTER (WHERE rating='bad') AS bad
 			FROM assist_cases WHERE kind='store' AND started_at >= $2 AND started_at < $3 GROUP BY 1),
 		k AS (SELECT branch_id = ANY($1) AS trial, COALESCE(sum(cost_usd), 0)::float8 AS cost FROM ai_calls
 			WHERE feature='chat_assistant' AND branch_id IS NOT NULL AND created_at >= $2 AND created_at < $3 GROUP BY 1)
-		SELECT s.trial, COALESCE(c.stores, 0), COALESCE(c.cases, 0), COALESCE(c.direct, 0), COALESCE(c.bad, 0), COALESCE(k.cost, 0)
+		SELECT s.trial, COALESCE(c.stores, 0), COALESCE(c.cases, 0), COALESCE(c.direct, 0), COALESCE(c.bad, 0),
+			COALESCE(k.cost, 0) + (SELECT CASE WHEN s.trial THEN old_cost_trial ELSE old_cost_others END FROM assist_model_trials WHERE id=$4)::float8
 		FROM (VALUES (true), (false)) s(trial) LEFT JOIN c ON c.trial = s.trial LEFT JOIN k ON k.trial = s.trial ORDER BY s.trial DESC`,
-		ids, t.At, to)
+		ids, t.At, to, id)
 	if err != nil {
 		return nil, err
 	}

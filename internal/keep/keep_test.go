@@ -112,6 +112,35 @@ func TestTogether(t *testing.T) {
 	})
 }
 
+// Review bea0966 B58-12: full, the oldest go to make room, not everything.
+func TestFullDropsTheOldest(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := New[int](time.Hour, 50)
+		put := func(i int) {
+			t.Helper()
+			if _, _, err := s.Get(context.Background(), fmt.Sprint(i), func(context.Context) (int, error) { return i, nil }); err != nil {
+				t.Fatal(err)
+			}
+			time.Sleep(time.Second)
+		}
+		for i := range 50 {
+			put(i)
+		}
+		put(50)
+		for i := range 51 {
+			if _, _, there := s.Peek(fmt.Sprint(i)); there != (i >= 5) {
+				t.Fatalf("%d is kept: %v", i, there)
+			}
+		}
+		for i := 51; i < 300; i++ {
+			put(i)
+			if len(s.m) > 50 || len(s.m) < 45 {
+				t.Fatalf("%d kept after %d", len(s.m), i)
+			}
+		}
+	})
+}
+
 func TestNotKept(t *testing.T) {
 	ctx := context.Background()
 	s := New[int](time.Minute, 3)

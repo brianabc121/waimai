@@ -10,7 +10,7 @@ import { useRouter } from 'vue-router'
 import { shown, t } from '../i18n'
 import { type Entry, pathOf, quoted, stepWords, titleOf, txt } from './catalog'
 import './catalogStrings'
-import { closePanel, helper, look, said, visitor } from './helper'
+import { closePanel, helper, loadCat, look, openPanel, said, visitor } from './helper'
 import { forget, recent, remember, resting, setLook, setTips, shared, unquiet } from './acts'
 import { reach, type Reach } from './reach'
 import { groupOf, onPage, search, sure, type Group } from './search'
@@ -24,7 +24,10 @@ const emit = defineEmits<{ (e: 'close-ask'): void; (e: 'move', side: 'left' | 'r
 const router = useRouter()
 const box = ref<HTMLInputElement | null>(null)
 const q = ref(helper.query)
-const open = ref<Entry | null>(null)
+// opened with a card whose menu item is not to be seen (看看在哪)
+const unseen = ref(!!helper.card)
+const open = ref<Entry | null>(helper.cat?.entries.find(e => e.id === helper.card) ?? null)
+helper.card = ''
 const menu = ref(false)
 const sel = ref(0)
 const copied = ref(false)
@@ -59,6 +62,7 @@ const lately = computed(() => {
 // askID: the question whose answer the card came from (its 带我去 is told)
 function pick(e: Entry, askID = 0) {
   open.value = e
+  unseen.value = false
   copied.value = false
   from.id = askID
   from.going = false
@@ -109,6 +113,7 @@ async function askNow() {
     before = a.ask_id
     if (last.q === text) last.id = a.ask_id
     keepTurn({ q: text, a })
+    turns.value = turnsToday()
     if (q.value.trim() === text) answer.value = a
   } catch {
     if (q.value.trim() === text) answer.value = { ask_id: 0, via: 'local', why: 'failed', entries: [] }
@@ -130,7 +135,7 @@ function vote(v: 'up' | 'down') {
   noted.value = false
   note.value = ''
   told(id, { feedback: again ? 'none' : v })
-  if (a) keepTurn({ q: asked.value, a, vote: voted.value })
+  if (a) { keepTurn({ q: asked.value, a, vote: voted.value }); turns.value = turnsToday() }
 }
 // 👎: 哪里不对（可不填）(ZS18)
 const note = ref('')
@@ -163,9 +168,14 @@ const card = computed(() => {
   const steps = (e.steps ?? []).map(s => stepWords(cat.value, s))
   return { e, r, title: titleOf(cat.value, e), where: pathOf(cat.value, e), steps, say: txt(e.say, cat.value), note: txt(e.note, cat.value) }
 })
-const permName = (p: string) => p === 'owner' ? t('rp.owner_only') : t('rp.p.' + p)
+// a permission as the page that gives it calls it: the head office's (hq.ts),
+// or the store's; a post ("kitchen") is none, the owner cannot tick it there
+const POSTS = ['kitchen', 'warehouse', 'pickup_point']
+const atHQ = computed(() => side.value === 'hq')
+const permNames = (r: Reach) => r.perms.filter(p => !POSTS.includes(p)).map(p => t((atHQ.value ? 'ls.perm.' : 'rp.p.') + p)).join(' / ')
 const why = (r: Reach) => r.why === 'login' ? t('fh.why.login') : r.why === 'kind' ? t('fh.why.kind')
-  : r.perms[0] === 'owner' ? t('fh.why.owner') : r.perms[0] === 'platform' ? t('fh.why.platform') : r.perms.length ? t('fh.why.perm', { perm: r.perms.map(permName).join(' / ') }) : t('fh.why.perm_any')
+  : r.perms[0] === 'owner' ? t('fh.why.owner') : r.perms[0] === 'platform' ? t('fh.why.platform')
+  : permNames(r) ? t(atHQ.value ? 'fh.why.perm_hq' : 'fh.why.perm', { perm: permNames(r) }) : t('fh.why.perm_any')
 const canGo = computed(() => !!card.value && !card.value.r.why && !!card.value.e.page)
 const canShow = computed(() => !!card.value && !card.value.r.why && !!card.value.e.page && (side.value === 'merchant' || side.value === 'hq' || side.value === 'admin') && !!card.value.e.nav?.length)
 
@@ -180,7 +190,8 @@ async function where() {
   const e = card.value?.e
   if (!e) return
   closePanel()
-  await showWhere(e)
+  // nowhere to see in the menu: its card again, which says where (review bea0966 F31-15)
+  if (!await showWhere(e)) openPanel('', e.id)
 }
 function login() {
   closePanel()
@@ -189,7 +200,7 @@ function login() {
 async function copyForOwner() {
   const c = card.value
   if (!c) return
-  const text = t('fh.copy_text', { perm: c.r.perms.map(permName).join(' / '), what: c.title })
+  const text = t(atHQ.value ? 'fh.copy_text_hq' : 'fh.copy_text', { perm: permNames(c.r), what: c.title })
   try { await navigator.clipboard.writeText(text); copied.value = true } catch { copied.value = false }
 }
 const related = computed(() => (open.value?.related ?? []).map(id => cat.value?.entries.find(e => e.id === id)).filter((e): e is Entry => !!e).slice(0, 3))
@@ -226,7 +237,9 @@ const tipsOn = computed(() => !!cat.value?.tip_limits?.on && !!cat.value?.tips?.
 watch(() => helper.query, v => { if (v) { q.value = v; open.value = null } })
 // 新功能 (ZS30): what is new for this person, seen once the panel shows it
 const fresh = computed(() => cat.value?.tips?.length ? newsNow() : [])
-onMounted(() => newsSeen(fresh.value.map(x => x.id)))
+// they may come after the panel (the catalog on its way), and are not to be
+// seen under a card or a search (review bea0966 F31-27)
+watch(() => open.value || q.value.trim() ? [] : fresh.value.map(x => x.id), ids => { if (ids.length) newsSeen(ids) }, { immediate: true })
 function newsPick(tp: Tip) {
   const e = tp.go ? cat.value?.entries.find(x => x.id === tp.go) : null
   if (e) pick(e)
@@ -275,6 +288,7 @@ function toGuide() {
         <p v-if="card.say" class="fh-say">{{ card.say }}</p>
         <p v-if="card.where.length" class="fh-where"><span class="muted">{{ t('fh.where') }}</span>{{ card.where.join(' › ') }}</p>
         <ol v-if="card.steps.length" class="fh-steps"><li v-for="(s, i) in card.steps" :key="i">{{ s }}</li></ol>
+        <p v-if="unseen" class="fh-note" data-testid="helper-unseen">{{ t('fh.unseen') }}</p>
         <p v-if="card.r.why" class="fh-why" data-testid="helper-why">{{ why(card.r) }}</p>
         <p v-if="card.e.hq" class="fh-note">{{ t('fh.why.hq') }}</p>
         <p v-if="card.e.member" class="fh-note">{{ t('fh.why.member') }}</p>
@@ -283,11 +297,18 @@ function toGuide() {
           <button v-if="canGo" type="button" class="btn primary small" data-testid="helper-go" @click="go">{{ t('fh.go') }}</button>
           <button v-if="canShow" type="button" class="btn small" data-testid="helper-show" @click="where">{{ t('fh.show') }}</button>
           <button v-if="card.r.why === 'login'" type="button" class="btn primary small" data-testid="helper-login" @click="login">{{ t('fh.login') }}</button>
-          <button v-if="card.r.why === 'perm' && card.r.perms[0] !== 'owner' && card.r.perms[0] !== 'platform'" type="button" class="btn small" data-testid="helper-copy" @click="copyForOwner">{{ t(copied ? 'fh.copied' : 'fh.copy') }}</button>
+          <button v-if="card.r.why === 'perm' && card.r.perms[0] !== 'owner' && card.r.perms[0] !== 'platform'" type="button" class="btn small" data-testid="helper-copy" @click="copyForOwner">{{ t((copied ? 'fh.copied' : 'fh.copy') + (atHQ ? '_hq' : '')) }}</button>
         </div>
         <div v-if="related.length" class="fh-rel">
           <button v-for="e in related" :key="e.id" type="button" class="fh-chip" @click="pick(e)">{{ titleOf(cat, e) }}</button>
         </div>
+      </div>
+
+      <!-- nothing to look in yet (F31-10) -->
+      <p v-else-if="!cat && !helper.noCat" class="fh-think" role="status" data-testid="helper-loading">{{ t('loading') }}</p>
+      <div v-else-if="!cat" class="fh-none" data-testid="helper-nocat">
+        <p>{{ t('fh.no_cat') }}</p>
+        <button type="button" class="btn small" data-testid="helper-cat-again" @click="loadCat()">{{ t('retry') }}</button>
       </div>
 
       <!-- what it found -->

@@ -25,8 +25,7 @@ import (
 
 const (
 	storedCheckParts = 30
-	// storedCheckInterval is a little under a day, so that the check does not
-	// drift past a night.
+	// storedCheckInterval is how often a night's check comes round.
 	storedCheckInterval = 24 * time.Hour
 
 	faultMemberSpent = "member_spent"
@@ -48,20 +47,18 @@ type storedFault struct {
 // for an administrator to look at it.
 func (f storedFault) money() bool { return f.Kind != faultMemberCount && f.Kind != faultFollowCount }
 
-// StoredCheckDue runs the night's comparison once a day.
+// StoredCheckDue runs the night's comparison once a night, on one worker at
+// a time. The parts go by the runs, not by the date, as the orders' do
+// (OrderMoneyDue): a day without a worker leaves none out (review bea0966
+// B58-2, B58-8).
 func (a *App) StoredCheckDue(ctx context.Context) (int, error) {
-	var last *time.Time
-	if err := a.DB.QueryRow(ctx, `SELECT max(ran_at) FROM stored_checks WHERE kind = 'members'`).Scan(&last); err != nil {
-		return 0, err
-	}
-	if last != nil && time.Since(*last) < storedCheckInterval-time.Hour {
-		return 0, nil
-	}
-	since := time.Now().Add(-storedCheckInterval - 2*time.Hour)
-	if last != nil && last.Add(-2*time.Hour).Before(since) {
-		since = last.Add(-2 * time.Hour) // after days without a worker
-	}
-	return a.CheckStored(ctx, since, int(time.Now().Unix()/86400%storedCheckParts))
+	return a.atNight(ctx, "members", func(ctx context.Context, r nightRun) (int, error) {
+		since := time.Now().Add(-storedCheckInterval - 2*time.Hour)
+		if r.last != nil && r.last.Add(-2*time.Hour).Before(since) {
+			since = r.last.Add(-2 * time.Hour) // after days without a worker
+		}
+		return a.CheckStored(ctx, since, r.runs%storedCheckParts)
+	})
 }
 
 // CheckStored compares what was worked out since a moment and one part in
@@ -114,7 +111,17 @@ func (a *App) keepFaults(ctx context.Context, faults []storedFault) error {
 }
 
 // tellFaults posts the faults nobody was told of to the platform's webhook.
+// The nightly checks end on lanes and workers of their own: one tells at a
+// time, and the next finds what is left (review bea0966 B58-2).
 func (a *App) tellFaults(ctx context.Context) error {
+	tx, err := a.DB.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck // it only holds the lock
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('stored_faults.tell'))`); err != nil {
+		return err
+	}
 	open, err := a.StoredFaults(ctx)
 	if err != nil {
 		return err

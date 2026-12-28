@@ -61,7 +61,11 @@ func (s *Server) helperCatalog(c *gin.Context) {
 		return
 	}
 	sw := s.App.HelperSwitchesFor(side)
-	tips, _ := json.Marshal(sw.Tips)
+	tips, err := json.Marshal(sw.Tips)
+	if err != nil {
+		fail(c, err)
+		return
+	}
 	th := sha256.Sum256(tips)
 	etag := fmt.Sprintf(`W/"%s-%t-%s-%x"`, version, sw.On, sw.Look, th[:4])
 	c.Header("ETag", etag)

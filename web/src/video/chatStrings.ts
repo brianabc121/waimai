@@ -41,6 +41,7 @@ extend({
   'cv.e.GROUP_CANT_SPEAK': ['你现在不能在这个群里说话，视频没发出去。', 'You cannot speak in this group now, so the video was not sent.'],
   'cv.e.GROUP_GONE': ['这个群已经解散了，视频没发出去。', 'This group was closed, so the video was not sent.'],
   'cv.e.DM_WAIT': ['对方回复以前不能再发了，视频没发出去。', 'Nothing more can be sent until they answer, so the video was not sent.'],
+  'cv.e.DAILY_LIMIT': ['今天在这里发的已经满了，视频没发出去，明天再发。', 'That is all you can send here today, so the video was not sent. Try again tomorrow.'],
   'cv.e.CHAT_TOO_FAST': ['这个聊天这一小时发的视频太多了，过一会儿再发。', 'Too many videos in this chat this hour. Wait a while.'],
   'cv.e.CHAT_VIDEO_SENT': ['这条视频已经发进聊天了，没有取消成。要收回就在聊天里撤回。', 'This video is in the chat already, so it was not cancelled. Recall it there to take it back.'],
   'cv.e.VIDEO_BIG': ['原片太大，不能直接传，最大 {size}。', 'The file is too large to be sent as it is: {size} at most.'],

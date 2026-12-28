@@ -1114,6 +1114,24 @@ func (a *App) groupCardsOK(ctx context.Context, q Querier, g *chatGroup, sender 
 	return cardsOfBody(stored), nil
 }
 
+// groupDayLeft refuses one more message of a member in a store's group once
+// they said a day's worth there.
+func groupDayLeft(ctx context.Context, q Querier, rules GroupRules, crules CommunityRules, groupID, customerID int64, w *writerState) error {
+	limit := rules.CustomerDay
+	if w.level(crules) != "normal" {
+		limit = min(limit, rules.LimitedDay)
+	}
+	var today int
+	if err := q.QueryRow(ctx, `SELECT count(*) FROM chat_group_messages WHERE group_id=$1 AND customer_id=$2
+		AND created_at > now() - interval '1 day'`, groupID, customerID).Scan(&today); err != nil {
+		return err
+	}
+	if today >= limit {
+		return errDailyLimit("group_messages", limit)
+	}
+	return nil
+}
+
 // groupReplyTo finds the message answered: one that is still there, and that
 // the member answering (0: the store) reads: what is quoted of it is shown to
 // them, so not one from before what they see (sees: customerSees, ownSees;
@@ -1337,17 +1355,8 @@ func (a *App) GroupSend(ctx context.Context, customerID, groupID int64, in Group
 		if gap := time.Duration(g.SlowSecs) * time.Second; gap > 0 && m.LastSpokeAt != nil && time.Since(*m.LastSpokeAt) < gap {
 			return errTooSoon(gap - time.Since(*m.LastSpokeAt))
 		}
-		limit := rules.CustomerDay
-		if w.level(crules) != "normal" {
-			limit = min(limit, rules.LimitedDay)
-		}
-		var today int
-		if err := tx.QueryRow(ctx, `SELECT count(*) FROM chat_group_messages WHERE group_id=$1 AND customer_id=$2
-			AND created_at > now() - interval '1 day'`, groupID, customerID).Scan(&today); err != nil {
+		if err := groupDayLeft(ctx, tx, rules, crules, groupID, customerID, w); err != nil {
 			return err
-		}
-		if today >= limit {
-			return errDailyLimit("group_messages", limit)
 		}
 		hash := ""
 		if in.Body != "" && in.Kind != "sticker" {

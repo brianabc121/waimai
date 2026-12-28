@@ -29,6 +29,9 @@ const talkingNow = () => !!(bubble.tip || bubble.intro || bubble.holiday)
 export const STUCK: Tip = { id: 't.any.stuck', kind: 'stuck', text: 'fh.stuck' }
 // from HelperStub, which loads HelperRoot at the first press of 找什么
 let looks: { k: Look; at: number }[] = stir.looks.slice()
+// stubAt: the press HelperStub counted last: its click may still come here,
+// and is the same press (review bea0966 F31-29)
+let stubAt = stir.looks.length ? stir.looks[stir.looks.length - 1].at : 0
 // wokeAt: when a move woke the dozing hippo; a tap on it says 我在呢 (ZS42 5.)
 let wokeAt = 0
 export const justWoke = () => Date.now() - wokeAt < 2000
@@ -133,7 +136,12 @@ export function tick(ok: boolean) {
   // the hello comes first (ZS49)
   if (!m.intro) {
     spoke = true
-    if (!why) { bubble.intro = true; bubble.at = now }
+    if (why) return
+    bubble.intro = true; bubble.at = now
+    // said once whatever comes of it: left to its two buttons, it came back
+    // at every stop and no tip was ever said (review bea0966 F31-13)
+    helper.prefs = { ...helper.prefs, intro_done: true }
+    void save({ intro_done: true })
     return
   }
   // the holiday's greeting: the day's first stop, not one of the day's (ZS44)
@@ -182,6 +190,7 @@ export function end(how: Outcome) {
 export function acted(move = false) {
   clock.act = Date.now()
   spoke = false
+  if (!move) stubAt = 0 // a press of its own
   if (bubble.doze) wokeAt = clock.act
   bubble.doze = false
   if (!move && talkingNow() && !bubble.held) end('ignored')
@@ -198,8 +207,9 @@ export function newPage() {
 // pressed: a press on the page (not the helper's): a menu group or a tab is
 // looking for something (ZS29); anything else, or a page, starts it again
 export function pressed(el: Element | null) {
-  const k = lookOf(el)
-  if (k === undefined) return
+  const k = lookOf(el), stub = stubAt
+  stubAt = 0
+  if (k === undefined || k && stub && Date.now() - stub < 1500) return
   if (!k) { looks = []; return }
   const now = Date.now()
   looks = [...looks.filter(x => now - x.at <= LOOK_FOR), { k, at: now }]

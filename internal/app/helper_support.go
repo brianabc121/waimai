@@ -63,6 +63,16 @@ func (a *App) HelperSupport(ctx context.Context, w HelperAsker, in HelperSupport
 		}
 		id = got.AskID
 	}
+	// asked before they signed in, in this browser: theirs from now on, or
+	// the card could not go (review bea0966 B57a-8)
+	if w.Kind == "customer" {
+		if d := (HelperAsker{Device: w.Device}).device(); d != "" {
+			if _, err := a.DB.Exec(ctx, `UPDATE helper_asks SET account_kind='customer', account_id=$2, device='' WHERE id=$1 AND account_kind IS NULL
+				AND side='customer' AND device=$3 AND created_at > now() - interval '1 day'`, id, w.ID, d); err != nil {
+				return nil, err
+			}
+		}
+	}
 	// the person's own question of the last day, of this store when staff ask
 	var mine bool
 	err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM helper_asks WHERE id=$1 AND created_at > now() - interval '1 day'
@@ -119,6 +129,13 @@ func (a *App) viewHelperCards(ctx context.Context, v CardViewer, cs []*CardView,
 		}
 		if err != nil {
 			return err
+		}
+		if who == nil && text == "" && (v.Kind == "customer" || v.Kind == "store") {
+			// after 30 days whose it was is gone with its words: in their own
+			// conversation the card says it ended, and no more (review
+			// bea0966 B57a-4: it said it was no card of theirs)
+			c.State, c.CreatedAt = "ended", &at
+			continue
 		}
 		switch v.Kind {
 		case "platform":

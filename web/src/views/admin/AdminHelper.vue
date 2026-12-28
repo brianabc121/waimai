@@ -25,56 +25,66 @@ const TABS: Tab[] = ['overview', 'misses', 'hard', 'added', 'settings', 'tips', 
 const tab = ref<Tab>('overview')
 const days = ref<1 | 7 | 30>(7)
 const side = ref<Side | ''>('')
-const error = ref(''), note = ref(''), busy = ref(false)
+const error = ref(''), note = ref(''), going = ref(0)
+const busy = computed(() => going.value > 0)
 
-// run does fn; ok is what to say when it is done (a change). Reading leaves
-// what the change before said.
-async function run<T>(fn: () => Promise<T>, ok?: string): Promise<T | undefined> {
-  busy.value = true; error.value = ''
-  if (ok !== undefined) note.value = ''
-  try { const r = await fn(); if (ok !== undefined) note.value = ok; return r } catch (e) { error.value = (e as Error).message } finally { busy.value = false }
+// run does a change and says ok when it is done; undefined when it did not
+// go through: what is on the page stays as it was typed, under why
+// (review bea0966 F31-2)
+async function run<T>(fn: () => Promise<T>, ok = ''): Promise<{ r: T } | undefined> {
+  going.value++; error.value = ''; note.value = ''
+  try { const r = await fn(); note.value = ok; return { r } } catch (e) { error.value = (e as Error).message } finally { going.value-- }
+}
+// change is run, then the list anew
+async function change(fn: () => Promise<unknown>, ok: string, after: () => Promise<unknown>) { if (await run(fn, ok)) await after() }
+// read asks for what a part of the page shows; an answer that a later
+// question overtook is dropped (review bea0966 F31-30)
+const turn: Record<string, number> = {}
+async function read<T>(part: string, path: string, put: (v: T) => void) {
+  const n = turn[part] = (turn[part] ?? 0) + 1
+  going.value++
+  try {
+    const v = await get<T>(path)
+    if (turn[part] === n) { error.value = ''; put(v) }
+  } catch (e) { if (turn[part] === n) error.value = (e as Error).message } finally { going.value-- }
 }
 
 // ---- 概况 ----
 const ov = ref<Overview | null>(null)
-const loadOverview = () => run(async () => { ov.value = await get<Overview>(`/admin/helper/overview?days=${days.value}`) })
+const loadOverview = () => read<Overview>('overview', `/admin/helper/overview?days=${days.value}`, v => { ov.value = v })
 const whyKeys = computed(() => Object.keys(ov.value?.why ?? {}).sort())
 
 // ---- 没找到的问题 ----
 const misses = ref<Miss[]>([])
-const loadMisses = () => run(async () => {
-  misses.value = (await get<{ items: Miss[] }>(`/admin/helper/misses?days=${days.value}&side=${side.value}`)).items
-})
+const loadMisses = () => read<{ items: Miss[] }>('misses', `/admin/helper/misses?days=${days.value}&side=${side.value}`, v => { misses.value = v.items })
 const wordFor = ref<{ miss: Miss; entry: string; lang: string; word: string; q: string } | null>(null)
 function makeWord(m: Miss) { wordFor.value = { miss: m, entry: m.gave[0]?.id ?? '', lang: m.lang || 'zh', word: m.text, q: '' }; void pickOf(m.side) }
 async function saveWord() {
   const w = wordFor.value
   if (!w) return
-  const ok = await run(() => post('/admin/helper/words', { side: w.miss.side, entry: w.entry, lang: w.lang, word: w.word, asks: w.miss.asks }), t('ad.fh.a.saved'))
-  if (ok !== undefined) { wordFor.value = null; await loadMisses() }
+  await change(() => post('/admin/helper/words', { side: w.miss.side, entry: w.entry, lang: w.lang, word: w.word, asks: w.miss.asks }), t('ad.fh.a.saved'),
+    () => { wordFor.value = null; return loadMisses() })
 }
 function makeCard(m: Miss, kind: 'answer' | 'none') {
-  editCard({ side: m.side, kind, title: { [m.lang || 'zh']: m.text }, say: {}, words: { [m.lang || 'zh']: [m.text] }, related: m.gave.map(g => g.id), kinds: [], asks: m.asks })
-  sideAdded.value = m.side
+  // the side first: another side's page has no form open (review bea0966 F31-1)
+  showAdded(m.side)
+  editCard({ side: m.side, kind, title: { [m.lang || 'zh']: m.text }, say: {}, words: { [m.lang || 'zh']: [m.text] }, related: m.related.map(g => g.id), kinds: [], asks: m.asks })
   tab.value = 'added'
 }
 async function ignore(m: Miss) {
-  const r = await run(() => post<{ ignored: number }>('/admin/helper/misses/ignore', { asks: m.asks }), '')
-  if (r) { note.value = t('ad.fh.m.ignored', { n: r.ignored }); misses.value = misses.value.filter(x => x !== m) }
+  const done = await run(() => post<{ ignored: number }>('/admin/helper/misses/ignore', { asks: m.asks }))
+  if (done) { note.value = t('ad.fh.m.ignored', { n: done.r.ignored }); misses.value = misses.value.filter(x => x !== m) }
 }
 
 // ---- 最难找的地方 ----
 const hard = ref<Hard[]>([])
 const openHard = ref(''), asked = ref<string[]>([])
-const loadHard = () => run(async () => {
-  hard.value = (await get<{ items: Hard[] }>(`/admin/helper/hardest?days=${days.value}&side=${side.value}`)).items
-})
+const loadHard = () => read<{ items: Hard[] }>('hard', `/admin/helper/hardest?days=${days.value}&side=${side.value}`, v => { hard.value = v.items })
 async function toggleHard(h: Hard) {
   const k = h.side + ' ' + h.entry
   if (openHard.value === k) { openHard.value = ''; return }
   openHard.value = k; asked.value = []
-  const r = await run(() => get<{ items: string[] }>(`/admin/helper/hardest/asked?days=${days.value}&side=${h.side}&entry=${encodeURIComponent(h.entry)}`))
-  if (r) asked.value = r.items
+  await read<{ items: string[] }>('asked', `/admin/helper/hardest/asked?days=${days.value}&side=${h.side}&entry=${encodeURIComponent(h.entry)}`, v => { asked.value = v.items })
 }
 
 // ---- 同义词和答案 ----
@@ -82,12 +92,18 @@ const sideAdded = ref<Side>('merchant')
 const added = ref<Added | null>(null)
 const picks = reactive<Partial<Record<Side, Pick[]>>>({})
 async function pickOf(s: Side) {
-  if (!picks[s]) picks[s] = (await get<Added>(`/admin/helper/added?side=${s}`)).entries
+  if (!picks[s]) await read<Added>('picks', `/admin/helper/added?side=${s}`, v => { picks[s] = v.entries })
 }
-const loadAdded = () => run(async () => {
-  added.value = await get<Added>(`/admin/helper/added?side=${sideAdded.value}`)
-  picks[sideAdded.value] = added.value.entries
-})
+function loadAdded() {
+  const s = sideAdded.value
+  return read<Added>('added', `/admin/helper/added?side=${s}`, v => { added.value = v; picks[s] = v.entries })
+}
+// showAdded turns to another side: nothing half written of the side before stays
+function showAdded(s: Side) {
+  if (s === sideAdded.value) return
+  form.value = null; newWord.entry = ''; newWord.q = ''
+  sideAdded.value = s
+}
 interface CardForm { id?: number; side: Side; kind: 'answer' | 'none'; title: Record<string, string>; say: Record<string, string>; words: Record<string, string[]>; related: string[]; kinds: string[]; asks: number[] }
 const form = ref<CardForm | null>(null)
 const wordBox = reactive<Record<string, string>>({ zh: '', en: '' })
@@ -112,11 +128,11 @@ async function saveCard() {
   if (!f) return
   const words: Record<string, string[]> = { ...f.words, zh: wordsOf(wordBox.zh), en: wordsOf(wordBox.en) }
   const body = { side: f.side, kind: f.kind, title: f.title, say: f.say, words, related: f.related, kinds: f.kinds, asks: f.asks }
-  const ok = await run(() => (f.id ? put(`/admin/helper/cards/${f.id}`, body) : post('/admin/helper/cards', body)), t('ad.fh.a.saved'))
-  if (ok !== undefined) { form.value = null; await loadAdded() }
+  await change(() => (f.id ? put(`/admin/helper/cards/${f.id}`, body) : post('/admin/helper/cards', body)), t('ad.fh.a.saved'),
+    () => { form.value = null; return loadAdded() })
 }
 async function dropCard(c: Card) {
-  if (confirm(t('ad.fh.a.delete_q'))) await run(() => del(`/admin/helper/cards/${c.id}`), '').then(loadAdded)
+  if (confirm(t('ad.fh.a.delete_q'))) await change(() => del(`/admin/helper/cards/${c.id}`), '', loadAdded)
 }
 const newWord = reactive({ entry: '', lang: 'zh', word: '', q: '' })
 const wordPicks = computed(() => {
@@ -124,11 +140,11 @@ const wordPicks = computed(() => {
   return q ? (picks[sideAdded.value] ?? []).filter(p => p.title.toLowerCase().includes(q) || p.where.toLowerCase().includes(q)).slice(0, 8) : []
 })
 async function addWord() {
-  const ok = await run(() => post('/admin/helper/words', { side: sideAdded.value, entry: newWord.entry, lang: newWord.lang, word: newWord.word }), t('ad.fh.a.saved'))
-  if (ok !== undefined) { newWord.word = ''; newWord.entry = ''; newWord.q = ''; await loadAdded() }
+  await change(() => post('/admin/helper/words', { side: sideAdded.value, entry: newWord.entry, lang: newWord.lang, word: newWord.word }), t('ad.fh.a.saved'),
+    () => { newWord.word = ''; newWord.entry = ''; newWord.q = ''; return loadAdded() })
 }
 async function dropWord(id: number) {
-  if (confirm(t('ad.fh.a.delete_q'))) await run(() => del(`/admin/helper/words/${id}`), '').then(loadAdded)
+  if (confirm(t('ad.fh.a.delete_q'))) await change(() => del(`/admin/helper/words/${id}`), '', loadAdded)
 }
 
 // ---- 设置 and the tips' switch: keys of /admin/settings ----
@@ -136,20 +152,24 @@ interface Setting { key: string; group: string; value: string }
 const keys = reactive<Record<string, string>>({})
 const limits = ref<AskLimits>(askLimits(''))
 const tipNums = ref<TipLimits>(tipLimits(''))
-const loadSettings = () => run(async () => {
-  const v = await get<{ items: Setting[] }>('/admin/settings')
+// have: they have come. Until then there is nothing to change or save: all
+// of them went out empty, and a side that was off was on (review bea0966 F31-3).
+const have = ref(false)
+const loadSettings = () => read<{ items: Setting[] }>('settings', '/admin/settings', v => {
   for (const s of v.items) if (s.group === 'helper') keys[s.key] = s.value
   limits.value = askLimits(keys.HELPER_LIMITS ?? '')
   tipNums.value = tipLimits(keys.HELPER_TIP_LIMITS ?? '')
+  have.value = true
 })
 const onOf = (k: string) => keys[k] !== 'false'
 function flip(k: string, on: boolean) { keys[k] = on ? 'true' : 'false' }
-function saveSettings(which: string[]) {
+async function saveSettings(which: string[]) {
+  if (!have.value) return
   const values: Record<string, string> = {}
   for (const k of which) values[k] = keys[k] ?? ''
   if (which.includes('HELPER_LIMITS')) values.HELPER_LIMITS = askLimitsText(limits.value)
   if (which.includes('HELPER_TIP_LIMITS')) values.HELPER_TIP_LIMITS = tipLimitsText(tipNums.value)
-  return run(() => put('/admin/settings', { values }), t('ad.fh.s.saved')).then(loadSettings)
+  await change(() => put('/admin/settings', { values }), t('ad.fh.s.saved'), loadSettings)
 }
 const SETTING_KEYS = ['HELPER_CUSTOMER_ON', 'HELPER_MERCHANT_ON', 'HELPER_WORK_ON', 'HELPER_ADMIN_ON', 'HELPER_MODEL_ON', 'HELPER_LOOK', 'HELPER_LIMITS', 'HELPER_DAY_BUDGET']
 const SIDE_KEYS: [string, string][] = [['HELPER_CUSTOMER_ON', 'customer'], ['HELPER_MERCHANT_ON', 'merchant'], ['HELPER_WORK_ON', 'work'], ['HELPER_ADMIN_ON', 'admin']]
@@ -157,26 +177,25 @@ const SIDE_KEYS: [string, string][] = [['HELPER_CUSTOMER_ON', 'customer'], ['HEL
 // ---- 提示 ----
 const tips = ref<TipRow[]>([])
 const rules = ref({ shown: 200, ignored: 0.8 })
-const loadTips = () => run(async () => {
-  const r = await get<{ items: TipRow[]; rules: { shown: number; ignored: number } }>(`/admin/helper/tips?days=${days.value}&side=${side.value}`)
-  tips.value = r.items; rules.value = r.rules
-})
-const pauseTip = (x: TipRow, paused: boolean) => run(() => post(`/admin/helper/tips/${encodeURIComponent(x.id)}/${paused ? 'pause' : 'resume'}`), '').then(loadTips)
+const loadTips = () => read<{ items: TipRow[]; rules: { shown: number; ignored: number } }>('tips', `/admin/helper/tips?days=${days.value}&side=${side.value}`,
+  r => { tips.value = r.items; rules.value = r.rules })
+const pauseTip = (x: TipRow, paused: boolean) => change(() => post(`/admin/helper/tips/${encodeURIComponent(x.id)}/${paused ? 'pause' : 'resume'}`), '', loadTips)
 // the platform's own tips (§12.9): the form, a change of one, gone
 const ownForm = ref<{ edit: OwnTip | null } | null>(null)
 const holOpen = ref(false)
 function newOwn() { ownForm.value = { edit: null }; window.scrollTo({ top: 0 }) }
 async function editOwn(x: TipRow) {
-  const r = await run(() => get<OwnTipForm>(`/admin/helper/own-tips?side=${x.side}`))
-  const tip = r?.tips.find(o => o.id === x.n)
-  if (tip) ownForm.value = { edit: tip }
+  await read<OwnTipForm>('own', `/admin/helper/own-tips?side=${x.side}`, r => {
+    const tip = r.tips.find(o => o.id === x.n)
+    if (tip) ownForm.value = { edit: tip }
+  })
 }
 function ownDone(saved: boolean) {
   ownForm.value = null
   if (saved) { note.value = t('ad.fh.a.saved'); void loadTips() }
 }
 async function dropOwn(x: TipRow) {
-  if (confirm(t('ad.fh.a.delete_q'))) await run(() => del(`/admin/helper/own-tips/${x.n}`), t('ad.fh.a.saved')).then(loadTips)
+  if (confirm(t('ad.fh.a.delete_q'))) await change(() => del(`/admin/helper/own-tips/${x.n}`), t('ad.fh.a.saved'), loadTips)
 }
 
 function load() {
@@ -189,10 +208,15 @@ function load() {
     case 'tips': return Promise.all([loadTips(), loadSettings()])
   }
 }
-watch([tab, days, side], () => { note.value = ''; void load() })
-// the tips are not said on the platform's own side
-watch(tab, v => { if (v === 'tips' && side.value === 'admin') side.value = '' })
-watch(sideAdded, () => { form.value = null; void loadAdded() })
+watch(tab, v => {
+  note.value = ''; error.value = ''
+  // the tips are not said on the platform's own side
+  if (v === 'tips' && side.value === 'admin') side.value = ''
+  void load()
+})
+// another time or side is another list; the settings typed next to it stay
+watch([days, side], () => { note.value = ''; void (tab.value === 'tips' ? loadTips() : load()) })
+watch(sideAdded, () => { void loadAdded() })
 onMounted(load)
 const sideName = (s: string) => t('ad.fh.side.' + s)
 </script>
@@ -322,7 +346,7 @@ const sideName = (s: string) => t('ad.fh.side.' + s)
     <template v-if="tab === 'added'">
       <p class="muted small">{{ t('ad.fh.a.sub') }}</p>
       <div class="tabs">
-        <button v-for="s in SIDES" :key="s" :class="{ on: sideAdded === s }" :data-testid="'fh-added-' + s" @click="sideAdded = s">{{ sideName(s) }}</button>
+        <button v-for="s in SIDES" :key="s" :class="{ on: sideAdded === s }" :data-testid="'fh-added-' + s" @click="showAdded(s)">{{ sideName(s) }}</button>
       </div>
       <div class="card">
         <div class="head"><h3>{{ t('ad.fh.a.cards') }}</h3>
@@ -334,13 +358,13 @@ const sideName = (s: string) => t('ad.fh.side.' + s)
           </div>
           <small class="muted">{{ t('ad.fh.a.kind_hint.' + form.kind) }}</small>
           <label>{{ t('ad.fh.a.title') }} · 中文<input v-model="form.title.zh" maxlength="40" data-testid="fh-card-title" /></label>
-          <label>{{ t('ad.fh.a.title') }} · English<input v-model="form.title.en" maxlength="40" /></label>
+          <label>{{ t('ad.fh.a.title') }} · English<input v-model="form.title.en" maxlength="80" /></label>
           <label>{{ t('ad.fh.a.say') }} · 中文<textarea v-model="form.say.zh" maxlength="200" rows="2" data-testid="fh-card-say"></textarea></label>
-          <label>{{ t('ad.fh.a.say') }} · English<textarea v-model="form.say.en" maxlength="200" rows="2"></textarea></label>
+          <label>{{ t('ad.fh.a.say') }} · English<textarea v-model="form.say.en" maxlength="400" rows="2"></textarea></label>
           <details>
             <summary class="small">{{ t('ad.fh.a.more_langs') }}</summary>
             <div v-for="l in others" :key="l" class="fh-lang"><span class="small">{{ langName(l) }}</span>
-              <input v-model="form.title[l]" maxlength="40" :placeholder="t('ad.fh.a.title')" /><input v-model="form.say[l]" maxlength="200" :placeholder="t('ad.fh.a.say')" /></div>
+              <input v-model="form.title[l]" maxlength="80" :placeholder="t('ad.fh.a.title')" /><input v-model="form.say[l]" maxlength="400" :placeholder="t('ad.fh.a.say')" /></div>
           </details>
           <label>{{ t('ad.fh.a.words_box') }} · 中文<textarea v-model="wordBox.zh" rows="2" data-testid="fh-card-words"></textarea></label>
           <label>{{ t('ad.fh.a.words_box') }} · English<textarea v-model="wordBox.en" rows="2"></textarea></label>
@@ -372,7 +396,8 @@ const sideName = (s: string) => t('ad.fh.side.' + s)
       <div class="card">
         <div class="head"><h3>{{ t('ad.fh.a.words') }}</h3></div>
         <div class="fh-form fh-word-add">
-          <input v-model="newWord.q" :placeholder="t('ad.fh.a.find')" data-testid="fh-new-find" />
+          <!-- other words are for another entry: the one picked before is not it (F31-16) -->
+          <input v-model="newWord.q" @input="newWord.entry = ''" :placeholder="t('ad.fh.a.find')" data-testid="fh-new-find" />
           <div v-if="wordPicks.length && !newWord.entry" class="fh-found">
             <button v-for="p in wordPicks" :key="p.id" class="link" @click="newWord.entry = p.id; newWord.q = p.title">{{ p.title }}<span class="muted small">{{ p.where ? ' · ' + p.where : '' }}</span></button>
           </div>
@@ -392,7 +417,9 @@ const sideName = (s: string) => t('ad.fh.side.' + s)
     </template>
 
     <!-- 设置 -->
-    <div v-if="tab === 'settings'" class="card fh-set" data-testid="fh-settings">
+    <div v-if="(tab === 'settings' || tab === 'tips') && !have && !busy" class="card row wrap" data-testid="fh-settings-none"><span class="grow">{{ t('ad.fh.s.none') }}</span>
+      <button class="btn small" data-testid="fh-settings-again" @click="loadSettings">{{ t('retry') }}</button></div>
+    <div v-if="tab === 'settings' && have" class="card fh-set" data-testid="fh-settings">
       <div class="fh-row"><span><b>{{ t('ad.fh.s.on') }}</b><small>{{ t('ad.fh.s.on_hint') }}</small></span>
         <div class="fh-ons">
           <label v-for="[k, s] in SIDE_KEYS" :key="k"><input type="checkbox" class="as-switch" :checked="onOf(k)" :data-testid="'fh-on-' + s" @change="flip(k, ($event.target as HTMLInputElement).checked)" />
@@ -414,14 +441,14 @@ const sideName = (s: string) => t('ad.fh.side.' + s)
 
     <!-- 提示 -->
     <template v-if="tab === 'tips'">
-      <div class="card fh-set">
+      <div v-if="have" class="card fh-set">
         <label class="fh-row"><span><b>{{ t('ad.fh.t.on') }}</b><small>{{ t('ad.fh.t.on_hint') }}</small></span>
           <input type="checkbox" class="as-switch" :checked="onOf('HELPER_TIPS_ON')" data-testid="fh-tips-on" @change="flip('HELPER_TIPS_ON', ($event.target as HTMLInputElement).checked)" /></label>
         <div class="fh-row"><span><b>{{ t('ad.fh.t.limits') }}</b></span>
           <table class="fh-grid">
             <thead><tr><th></th><th>{{ t('ad.fh.t.col.customer') }}</th><th>{{ t('ad.fh.t.col.back') }}</th><th>{{ t('ad.fh.t.col.work') }}</th></tr></thead>
             <tbody><tr v-for="k in TIP_KEYS" :key="k"><th>{{ t('ad.fh.t.' + k) }}</th>
-              <td v-for="i in [0, 1, 2]" :key="i"><input v-model.number="tipNums[k][i]" type="number" min="0" :data-testid="'fh-tip-' + k + '-' + i" /></td></tr></tbody>
+              <td v-for="i in [0, 1, 2]" :key="i"><input v-model.number="tipNums[k][i]" type="number" min="0" :step="k === 'gap' ? 'any' : 1" :data-testid="'fh-tip-' + k + '-' + i" /></td></tr></tbody>
           </table></div>
         <div class="row"><button class="btn primary" :disabled="busy" data-testid="fh-tips-save" @click="saveSettings(['HELPER_TIPS_ON', 'HELPER_TIP_LIMITS'])">{{ t('save') }}</button></div>
       </div>
