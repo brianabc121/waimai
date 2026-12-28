@@ -25,6 +25,9 @@ const levels = ['new', 'normal', 'limited'] as const
       <label class="chk"><input v-model="r.ai_on" type="checkbox" data-testid="cys-ai" /> {{ t('cy.s.ai_on') }}</label>
       <label class="fld"><span>{{ t('cy.s.ai_model') }}</span><input v-model="r.ai_model" maxlength="100" /></label>
       <label class="fld"><span>{{ t('cy.s.ai_pic_side') }}</span><input v-model.number="r.ai_pic_side" type="number" min="320" max="1600" step="10" data-testid="cys-ai-pic-side" /></label>
+      <label class="chk"><input :checked="!r.ai_pics_apart" type="checkbox" data-testid="cys-ai-pics-sheet" @change="r.ai_pics_apart = !($event.target as HTMLInputElement).checked" /> {{ t('cy.s.ai_pics_sheet') }}</label>
+      <label class="fld"><span>{{ t('cy.s.ai_pic_cell') }}</span><input v-model.number="r.ai_pic_cell" type="number" min="200" max="512" step="10" :disabled="r.ai_pics_apart" data-testid="cys-ai-pic-cell" /></label>
+      <small class="muted hint">{{ t('cy.s.ai_pics_sheet_hint') }}</small>
       <label class="chk"><input v-model="r.ai_tags_off" type="checkbox" data-testid="cys-ai-tags-off" /> {{ t('cy.s.ai_tags_off') }}</label>
       <small class="muted hint">{{ t('cy.s.ai_tags_off_hint') }}</small>
       <label class="fld"><span>{{ t('cy.s.sample') }}</span><input v-model.number="r.sample_pct" type="number" min="0" max="100" /></label>

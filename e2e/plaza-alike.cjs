@@ -230,6 +230,8 @@ await admin.selectOption(tid('rb-country'), 'PH')
 const again = admin.waitForResponse(r => r.url().includes('/admin/community/reco/board') && r.url().includes('fresh=1') && r.ok())
 await admin.click(tid('rb-fresh'))
 await again
+// the answer is on the page when "重新计算" can be pressed again (plaza-board.cjs)
+await admin.waitForSelector(`${tid('rb-fresh')}:not([disabled])`)
 const row = admin.locator(`${tid('rb-src')}[data-via=alike]`)
 await row.waitFor()
 const rowText = (await row.innerText()).replace(/\s+/g, ' ')

@@ -39,6 +39,14 @@ type CommunityRules struct {
 	// longer edge, in pixels (§22.4: what a picture costs grows with its
 	// size; one of 1600 is some 2,500 tokens, one of 800 some 640)
 	AIPicSide int `json:"ai_pic_side"`
+	// AIPicsApart, AIPicCell: the pictures of a post are given to the model
+	// on one sheet, all of them up to nine, each no longer than AIPicCell
+	// there (§22.5: four of 400 are some 640 tokens together, nine some
+	// 1,420; four of 800 one by one are some 2,550, and no more than four
+	// were given). AIPicsApart gives them one by one as before, the first
+	// four. One picture goes by itself as AIPicSide has it.
+	AIPicsApart bool `json:"ai_pics_apart"`
+	AIPicCell   int  `json:"ai_pic_cell"`
 	// AITagsOff: what a post is about (its tags, keywords and how long it
 	// stays useful) is worked out by the rules, and the model is asked only
 	// how far it may travel and how good it is (docs/PLAZA_RECO_DESIGN.md
@@ -102,9 +110,15 @@ type CommunityRules struct {
 // the longest is the pictures as they are kept.
 const aiPicSide, aiPicSideMin, aiPicSideMax = 800, 320, 1600
 
+// aiPicCell is how long a picture is at most on the sheet of a post's
+// pictures; aiPicCellMin and aiPicCellMax are what the platform may set:
+// three of the longest side by side, 3 × 512 + 4, are within the 1,568
+// pixels every model takes a picture at without drawing it smaller itself.
+const aiPicCell, aiPicCellMin, aiPicCellMax = 400, 200, 512
+
 func defaultCommunityRules() CommunityRules {
 	return CommunityRules{
-		AIOn: true, AIModel: assistModelHaiku, AIPicSide: aiPicSide, AIWriteModel: assistModelHaiku, AIWriteDay: 30, SamplePct: 10, FoldScore: 3, NewHeld: 3, AgeMin: 16,
+		AIOn: true, AIModel: assistModelHaiku, AIPicSide: aiPicSide, AIPicCell: aiPicCell, AIWriteModel: assistModelHaiku, AIWriteDay: 30, SamplePct: 10, FoldScore: 3, NewHeld: 3, AgeMin: 16,
 		New: CommunityLevel{2, 10, 100}, Normal: CommunityLevel{5, 50, 300}, Limited: CommunityLevel{1, 5, 100},
 		NewDays: 7, NewWrites: 3, LimitedDays: 30,
 		PostGapMinutes: 5, CommentGapSecs: 10, CommentsPerPost: 10, LikesPerMinute: 30,
@@ -128,7 +142,7 @@ func (r CommunityRules) check() error {
 		!in(r.ReportAbuseCount, 1, 1000), !in(r.ReportAbusePct, 1, 100), r.ReportLowWeight < 0.1 || r.ReportLowWeight > 1,
 		!in(r.AppealDays, 1, 90), !in(r.PlazaOpenStores, 1, 1000), !in(r.SlowPostMinutes, 1, 1440), !in(r.SlowCommentSecs, 1, 3600),
 		!in(r.SameCount, 2, 100), !in(r.PlazaDayHour, 0, 23), !in(r.StoreHeldDays, 0, 365), !in(r.AIWriteDay, 0, 500),
-		!in(r.AIPicSide, aiPicSideMin, aiPicSideMax):
+		!in(r.AIPicSide, aiPicSideMin, aiPicSideMax), !in(r.AIPicCell, aiPicCellMin, aiPicCellMax):
 		return ErrValidation("a number of the community rules is out of range")
 	}
 	for _, m := range []string{r.AIModel, r.AIWriteModel} {

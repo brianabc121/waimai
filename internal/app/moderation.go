@@ -272,6 +272,38 @@ func aiPic(ctx context.Context, r CommunityRules, b []byte) []byte {
 	return b
 }
 
+// aiPics are the pictures of what the model reads, as it is given them
+// (docs/FEED_PLAZA_DESIGN.md §22.5): one by itself, as aiPic has it; more on
+// one sheet (media.Grid), each no longer than AIPicCell there, after a line
+// that says how they lie. all is how many pictures there are, where it is
+// more than were read. They go one by one, the first four, where the
+// platform says so (AIPicsApart) or the sheet cannot be drawn.
+func aiPics(ctx context.Context, r CommunityRules, shots [][]byte, all int) []aiPart {
+	if len(shots) > 1 && !r.AIPicsApart {
+		cell := r.AIPicCell
+		if cell == 0 {
+			cell = aiPicCell
+		}
+		if sheet, err := media.Grid(ctx, shots, cell); err == nil {
+			cols, rows := media.GridOf(len(shots))
+			said := fmt.Sprintf("The %d pictures", len(shots))
+			if all > len(shots) {
+				said = fmt.Sprintf("The first %d of the %d pictures", len(shots), all)
+			}
+			return []aiPart{{Text: fmt.Sprintf("%s, on one sheet, %d across and %d down, in their order from left to right and top to bottom:", said, cols, rows)},
+				{Data: sheet, MediaType: "image/jpeg"}}
+		}
+	}
+	var parts []aiPart
+	for _, b := range shots[:min(len(shots), aiPicsApart)] {
+		parts = append(parts, aiPart{Data: aiPic(ctx, r, b), MediaType: "image/jpeg"})
+	}
+	return parts
+}
+
+// aiPicsApart is how many pictures the model is given one by one.
+const aiPicsApart = 4
+
 // aiReviewOn says the model reads what is written: switched on, and a model
 // service set up (or the stand-in of the tests).
 func (a *App) aiReviewOn(r CommunityRules) bool {
@@ -398,52 +430,61 @@ func (a *App) aiReview(ctx context.Context, r CommunityRules, t *modTarget) aiVe
 		return v
 	}
 	parts := []aiPart{{Text: "Text:\n" + t.Body}}
-	pics := 0
+	// the pictures go on one sheet, as many as it holds (§22.5); one by one
+	// (AIPicsApart) they are the first four, a video's cover among them
+	var shots [][]byte
+	images, pics := 0, 0
 	for _, m := range t.Media {
-		if pics >= 4 {
-			break
-		}
-		url := m.URL
-		if m.T == "video" {
-			if m.Poster == "" {
-				continue
+		if m.T != "video" {
+			images++
+			full := pics+len(shots) >= aiPicsApart
+			if !r.AIPicsApart {
+				full = len(shots) >= media.GridMax
 			}
-			// a long video's frames were looked at when it was made
-			// (runVideoCheck): here only its cover, the store's own picture too
-			if m.Video != 0 {
-				if b := a.postVideoCover(ctx, m); len(b) > 0 {
-					parts = append(parts, aiPart{Data: aiPic(ctx, r, b), MediaType: jpegOnly})
-					pics++
+			if !full {
+				if b := a.postImageBytes(ctx, m.URL); len(b) > 0 {
+					shots = append(shots, b)
 				}
-				continue
 			}
-			if sheets := a.shortVideoSheets(ctx, m); len(sheets) > 0 {
-				parts = append(parts, sheets...)
-				pics++
-				continue
-			}
-			var data []byte
-			var object *string
-			token := strings.TrimPrefix(m.URL, "/api/v1/media/")
-			if err := a.DB.QueryRow(ctx, `SELECT poster, poster_object FROM store_media WHERE token=$1`, token).Scan(&data, &object); err != nil {
-				continue
-			}
-			// a cover moved to the object store is read from there (review
-			// 5b80f72 B24-22)
-			if len(data) == 0 && object != nil {
-				data = a.uploadBytes(ctx, *object)
-			}
-			if len(data) > 0 {
-				parts = append(parts, aiPart{Data: aiPic(ctx, r, data), MediaType: "image/jpeg"})
+			continue
+		}
+		if pics >= aiPicsApart || r.AIPicsApart && pics+len(shots) >= aiPicsApart {
+			continue
+		}
+		if m.Poster == "" {
+			continue
+		}
+		// a long video's frames were looked at when it was made
+		// (runVideoCheck): here only its cover, the store's own picture too
+		if m.Video != 0 {
+			if b := a.postVideoCover(ctx, m); len(b) > 0 {
+				parts = append(parts, aiPart{Data: aiPic(ctx, r, b), MediaType: jpegOnly})
 				pics++
 			}
 			continue
 		}
-		if b := a.postImageBytes(ctx, url); len(b) > 0 {
-			parts = append(parts, aiPart{Data: aiPic(ctx, r, b), MediaType: "image/jpeg"})
+		if sheets := a.shortVideoSheets(ctx, m); len(sheets) > 0 {
+			parts = append(parts, sheets...)
+			pics++
+			continue
+		}
+		var data []byte
+		var object *string
+		token := strings.TrimPrefix(m.URL, "/api/v1/media/")
+		if err := a.DB.QueryRow(ctx, `SELECT poster, poster_object FROM store_media WHERE token=$1`, token).Scan(&data, &object); err != nil {
+			continue
+		}
+		// a cover moved to the object store is read from there (review
+		// 5b80f72 B24-22)
+		if len(data) == 0 && object != nil {
+			data = a.uploadBytes(ctx, *object)
+		}
+		if len(data) > 0 {
+			parts = append(parts, aiPart{Data: aiPic(ctx, r, data), MediaType: "image/jpeg"})
 			pics++
 		}
 	}
+	parts = append(parts, aiPics(ctx, r, shots, images)...)
 	cctx, cancel := context.WithTimeout(ctx, 40*time.Second)
 	defer cancel()
 	res, err := a.aiGateway().Call(cctx, aiRequest{Model: r.AIModel, System: system, Parts: parts, MaxTokens: maxTokens,
@@ -2687,6 +2728,9 @@ func (a *App) SaveCommunityRules(ctx context.Context, actor AdminActor, r Commun
 	// a page or a script from before the number was there does not say it
 	if r.AIPicSide == 0 {
 		r.AIPicSide = aiPicSide
+	}
+	if r.AIPicCell == 0 {
+		r.AIPicCell = aiPicCell
 	}
 	if err := r.check(); err != nil {
 		return r, err

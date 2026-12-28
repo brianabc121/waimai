@@ -1064,3 +1064,16 @@ var (
 func (a *App) RunCommunityReviewOf(ctx context.Context, kind string, id int64) error {
 	return a.runCommunityReview(ctx, communityReviewJob{Kind: kind, ID: id})
 }
+
+// AIPicsForTest says what the model is told of some pictures given on a
+// sheet, and how many pictures it is given (moderation.go aiPics).
+func AIPicsForTest(ctx context.Context, r CommunityRules, shots [][]byte, all int) (said string, pictures int) {
+	for _, p := range aiPics(ctx, r, shots, all) {
+		if p.Text != "" {
+			said = p.Text
+		} else {
+			pictures++
+		}
+	}
+	return said, pictures
+}
