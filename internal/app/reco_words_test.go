@@ -513,3 +513,139 @@ func TestRecoRuleWordsOnlyAdd(t *testing.T) {
 		t.Errorf("the post of the model's words is at %d, want last of three", at)
 	}
 }
+
+// The eighteen tags added on 2026-12-28 (docs/PLAZA_RECO_DESIGN.md §25.10,
+// the group 时事 among them), by the rules alone: what a post is about by the
+// words in it, and the everyday phrases that are not taken for a tag. A post
+// about politics is 时事新闻 like any other news (RC37: no tag for a side).
+// A customer's post has a topic: these are under 新鲜事, which says 本地新鲜事
+// (2) of each.
+func TestRecoMoreTags(t *testing.T) {
+	need(t)
+	ctx, a := context.Background(), testApp
+	communityRules(t, func(r *app.CommunityRules) { r.PostGapMinutes, r.NewHeld, r.Normal.Posts, r.New.Posts = 0, 0, 50, 50 })
+	_, s, writer := heatCity(t)
+	plaza := plazaOf(t, s)
+
+	samples := []struct {
+		lang, body string
+		tags       map[string]float64 // the tags and their shares, where all are said
+		not        []string           // or the tags it must not have
+	}{
+		// 时事新闻: 总统, 大选, 法案 = 3 (国会 is not of the list: 去泰国会不会
+		// holds it); 本地新鲜事: the topic 2. 3/5, 2/5.
+		{"zh", "总统大选结果出来了，国会明天表决新法案", map[string]float64{"news": 0.6, "local_news": 0.4}, nil},
+		// 时事新闻: "breaking news", senate, "new law" = 3; 国际: tariff (found
+		// in "tariffs") = 1; the topic 2. 3/6, 2/6, 1/6.
+		{"en", "Breaking news: the Senate passed a new law on tariffs", map[string]float64{"news": 0.5, "local_news": 0.333, "world": 0.167}, nil},
+		// 财经: 加息, 股市, 比特币 = 3; the topic 2. 3/5, 2/5.
+		{"zh", "美联储又加息了，股市大跌，比特币也跟着跌", map[string]float64{"economy": 0.6, "local_news": 0.4}, nil},
+		// 摄影: カメラ, 交換レンズ, ポートレート, 撮影 = 4, kept as 3; the topic
+		// 2; 周末去哪: 週末, read as 周末, = 1. 3/6, 2/6, 1/6.
+		{"ja", "新しいカメラと交換レンズを買いました。週末はポートレート撮影に行きます", map[string]float64{"photo": 0.5, "local_news": 0.333, "weekend": 0.167}, nil},
+		// 体育赛事: torneo, campeonato, "la liga" = 3; the topic 2. 3/5, 2/5.
+		{"es", "Mañana empieza el torneo y el campeonato de la liga", map[string]float64{"sports": 0.6, "local_news": 0.4}, nil},
+		// 科技数码: ноутбук, наушники, смартфон = 3; the topic 2. 3/5, 2/5.
+		{"ru", "Купили новый ноутбук и наушники, смартфон тоже пора менять", map[string]float64{"tech": 0.6, "local_news": 0.4}, nil},
+		// 情感: มีแฟน, แต่งงาน = 2; the topic 2. Half each.
+		{"th", "มีแฟนแล้วค่ะ ปีหน้าจะแต่งงาน", map[string]float64{"love": 0.5, "local_news": 0.5}, nil},
+		// 情感: حفل زفاف, خطوبة = 2; the topic 2. Half each.
+		{"ar", "حفل زفاف أختي الشهر القادم بعد خطوبة قصيرة", map[string]float64{"love": 0.5, "local_news": 0.5}, nil},
+
+		// Not taken for a tag. What people say of other things: 经济实惠 is a
+		// price, good news is no headline, a fan page is no sweetheart, سعيد
+		// (happy) holds عيد and a birthday is no feast of the calendar, a
+		// school is not the world.
+		{"zh", "经济实惠的午市套餐，今天才 99", nil, []string{"economy"}},
+		{"en", "Good news! We are open again this weekend", nil, []string{"news"}},
+		{"th", "กดไลก์แฟนเพจของร้านเราได้เลย", nil, []string{"love"}},
+		{"ar", "عيد ميلاد سعيد يا صديقي", nil, []string{"festival"}},
+		{"en", "The international school fair is on Saturday", nil, []string{"world"}},
+		// A word two neighbours make between them, in the writing without
+		// spaces: 新法|式 and 全国|连锁 (国連, read as 国连), 早上|分享, 泰国|会,
+		// 小米辣 and 香水柠檬, 交房|租 and 现金|价, 新机|场; メニュー|スタート and
+		// アップ|デート; มะพร้าว|น้ำหอม and ดอกเบี้ย of an instalment; الرئيس|ي (the
+		// main dish) and الحب|وب (the grains).
+		{"zh", "新法式餐厅开业了，全国连锁品牌", nil, []string{"news", "world"}},
+		{"zh", "早上分享一下今天的早餐，去泰国会不会也有这么好吃的", nil, []string{"games", "news"}},
+		{"zh", "小米辣炒肉配香水柠檬茶", nil, []string{"tech", "beauty"}},
+		{"zh", "下个月要交房租了，现金价能再便宜点吗", nil, []string{"property", "economy"}},
+		{"zh", "新机场离市区很近，历史低价，下单还能领红包", nil, []string{"tech", "culture", "festival"}},
+		{"ja", "新メニュースタート！アプリをアップデートしてください。写真はイメージです", nil, []string{"news", "love", "photo"}},
+		{"th", "มะพร้าวน้ำหอมสดๆ ผ่อน 0% ไม่มีดอกเบี้ย", nil, []string{"beauty", "economy"}},
+		{"ar", "الطبق الرئيسي اليوم مع الحبوب الكاملة", nil, []string{"news", "love"}},
+		// And in the writing with spaces: new stocks of a store and its
+		// anniversary, steamed fish and economy rice, a master bedroom and a
+		// couple of days; an ice cream's parfums and a rupture de stock; fruit
+		// juice (nước hoa quả) at a giá kinh tế; unas (uñas without its mark)
+		// and what is de moda; made с любовью, and the фотографии of dishes.
+		{"en", "New stocks arrived for our 5th anniversary sale", nil, []string{"economy", "love"}},
+		{"en", "Steam fish and economy rice, master bedroom for rent in a couple of days", nil, []string{"games", "economy", "study", "love"}},
+		{"fr", "Glace trois parfums au choix, attention rupture de stock", nil, []string{"beauty", "love"}},
+		{"vi", "Nước hoa quả tươi mỗi ngày, giá kinh tế", nil, []string{"beauty", "economy"}},
+		{"es", "Unas cervezas con los amigos y el postre de moda", nil, []string{"beauty"}},
+		{"ru", "Сделано с любовью, смотрите фотографии наших блюд", nil, []string{"love", "photo"}},
+		// The same look found five words in the first tags' lists: 以上|学历,
+		// 双|休日, 加|入管|理, 当|面接|收, 新规|格.
+		{"zh", "招聘店员，大专以上学历，每周双休日，请加入管理群，货品当面接收，新规格上市", nil, []string{"kids", "weekend", "visa", "local_news"}},
+	}
+	ids := make([]int64, len(samples))
+	for i, sm := range samples {
+		// what must not be taken for a tag is said under 晒单, whose own tag
+		// (探店) none of them is held against; 本地新鲜事 is one of them
+		topic := "new"
+		if sm.tags == nil {
+			topic = "show"
+		}
+		post, err := a.CreateCustomerPost(ctx, writer, app.CustomerPostIn{Body: sm.body + " " + wordOf("zq", 8), Topic: topic, PlazaID: plaza, Lang: sm.lang}, uniq("k"))
+		noErr(t, err)
+		if post.Status != "published" {
+			t.Fatalf("%s: the post is %s", sm.body, post.Status)
+		}
+		ids[i] = post.ID
+	}
+	tagNow(t)
+	for i, sm := range samples {
+		got := recoOf(t, ids[i]).tags
+		for _, c := range sm.not {
+			if _, has := got[c]; has {
+				t.Fatalf("%q is taken for %s: %v", sm.body, c, got)
+			}
+		}
+		if sm.tags == nil {
+			continue
+		}
+		if len(got) != len(sm.tags) {
+			t.Fatalf("%q: tags %v, want %v", sm.body, got, sm.tags)
+		}
+		for c, w := range sm.tags {
+			if got[c] != w {
+				t.Fatalf("%q: tags %v, want %v", sm.body, got, sm.tags)
+			}
+		}
+	}
+
+	// the table: nine groups, 时事 with its five, and forty-nine tags the
+	// platform starts with (ids under 100)
+	page, err := a.RecoTagsOf(ctx)
+	noErr(t, err)
+	if strings.Join(page.Groups, ",") != "food,shop,life,work,family,fun,people,news,help" {
+		t.Fatalf("the groups: %v", page.Groups)
+	}
+	var news []string
+	seeded := 0
+	for _, tg := range page.Tags {
+		if tg.ID < 100 {
+			seeded++
+		}
+		if tg.Group == "news" && tg.ID < 100 {
+			news = append(news, tg.Code)
+		}
+		if tg.ID >= 32 && tg.ID < 100 && (len(tg.Names) != 12 || len(tg.Words) < 30) {
+			t.Fatalf("%s: %d names, %d words", tg.Code, len(tg.Names), len(tg.Words))
+		}
+	}
+	if seeded != 49 || strings.Join(news, ",") != "local_news,news,world,china,economy" {
+		t.Fatalf("%d tags the platform starts with, 时事: %v", seeded, news)
+	}
+}
