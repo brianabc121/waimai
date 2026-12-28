@@ -138,7 +138,7 @@ const way = (id: number) => { const c = codes.value.find(x => x.channel_id === i
 // how an order stands with paying
 function payCell(o: RunOrder): { text: string; tone: string } {
   if (!liveOrder(o)) return { text: t('gr.o.' + (o.status === 'rejected' ? 'rejected' : 'cancelled'))
-    + (o.claim?.status === 'confirmed' ? ' · ' + t('gr.p.back', { s: money(o.claim.amount, run.value!.currency) }) : ''), tone: 'bad' }
+    + (o.owed_back ? ' · ' + t('gr.p.back', { s: money(o.owed_back, run.value!.currency) }) : ''), tone: 'bad' }
   const r = run.value!
   if (r.pay === 'first') {
     if (o.paid) return { text: o.claim?.status === 'confirmed' ? `${t('gr.p.paid')} · ${o.claim.method}` : t('gr.p.balance'), tone: 'ok' }

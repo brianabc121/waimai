@@ -10,7 +10,10 @@ import type { CourierJob, Order } from '../types'
 import '../dispatch'
 import '../deliveryFail'
 
-const props = defineProps<{ order: Order; job: CourierJob }>()
+// gone: the board says this courier does not have the order any more. Another
+// desk wrote it down, and may have booked the next one: this sheet would have
+// ended that one's delivery (review bea0966 F14-5).
+const props = defineProps<{ order: Order; job: CourierJob; gone?: boolean }>()
 const emit = defineEmits<{ close: []; done: [msg: string] }>()
 
 const CODES = ['unreachable', 'refused', 'address', 'other'] as const
@@ -25,10 +28,10 @@ const busy = ref(false)
 const error = ref('')
 
 async function send() {
-  if (!ready.value || busy.value) return
+  if (!ready.value || busy.value || props.gone) return
   busy.value = true; error.value = ''
   try {
-    await post(`/merchant/orders/${props.order.id}/courier/fail`, { code: code.value, reason: words.value.trim(), fee: feeMinor.value })
+    await post(`/merchant/orders/${props.order.id}/courier/fail`, { job_id: props.job.id, code: code.value, reason: words.value.trim(), fee: feeMinor.value })
     emit('done', t('sb.cf.done', { no: props.order.public_no, s: props.job.service }))
   } catch (e) {
     // the reason is complete before anything is sent, so what the server finds wrong is the fee (review R11 F17-13)
@@ -38,13 +41,14 @@ async function send() {
 </script>
 
 <template>
-  <div class="d-mask" @click.self="emit('close')">
+  <div class="d-mask" @click.self="busy || emit('close')">
     <div class="d-dlg" data-testid="cf-sheet">
       <div class="cf-h">
         <h3>{{ t('sb.cf.title', { s: job.service }) }}</h3>
         <small class="muted">{{ order.public_no }}<template v-if="job.rider"> · {{ t('sb.cf.rider', { s: job.rider }) }}</template></small>
       </div>
-      <div v-if="error" class="banner bad" data-testid="cf-error">{{ error }}</div>
+      <div v-if="gone && !busy" class="banner warn" data-testid="cf-gone">{{ t('e.COURIER_ENDED') }}</div>
+      <div v-else-if="error" class="banner bad" data-testid="cf-error">{{ error }}</div>
       <div class="cf-sec">
         <span class="cf-l">{{ t('sb.cl.why') }}</span>
         <div class="cf-chips">
@@ -58,8 +62,8 @@ async function send() {
         <input v-model="fee" class="input" inputmode="decimal" placeholder="0.00" data-testid="cf-fee">
         <small class="muted">{{ t('sb.cf.fee_hint') }}</small></label>
       <div class="row">
-        <button type="button" class="btn" @click="emit('close')">{{ t('sb.cl.back') }}</button>
-        <button type="button" class="btn cf-go" :disabled="!ready || busy" data-testid="cf-go" @click="send">{{ t('sb.cf.go') }}</button>
+        <button type="button" class="btn" :disabled="busy" @click="emit('close')">{{ t('sb.cl.back') }}</button>
+        <button type="button" class="btn cf-go" :disabled="!ready || busy || gone" data-testid="cf-go" @click="send">{{ t('sb.cf.go') }}</button>
       </div>
     </div>
   </div>

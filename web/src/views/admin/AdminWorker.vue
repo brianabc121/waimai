@@ -73,6 +73,13 @@ function line(f: StoredFault): string {
   const n = (v: string) => f.kind === 'grow_table' ? fmtBytes(Number(v)) : Number(v).toLocaleString('en-US')
   return t('ad.stored.' + f.kind, { who: f.scope || f.part, page: f.kind === 'grow_read' ? t('ad.stored.page_' + f.part) : '', live: n(f.live), stored: n(f.stored) })
 }
+// Twenty of a group are listed, all of them once asked for. The button is of
+// the ones listed alone: of 35 orders that break a rule, the fifteen nobody
+// had seen were marked as seen too, and never raised again (review bea0966
+// F06…F11a-1).
+const LISTED = 20
+const whole = ref<string[]>([])
+const listed = (g: string, items: StoredFault[]) => whole.value.includes(g) ? items : items.slice(0, LISTED)
 function fixFaults(g: string, items: StoredFault[]) {
   if (g === 'amounts' && !confirm(t('ad.stored.fix_confirm', { n: items.length }))) return
   void act(async () => {
@@ -127,8 +134,10 @@ const anyOnline = computed(() => status.value?.instances.some(i => i.online) ?? 
     <div v-if="status?.order_check" class="small muted" data-testid="order-check">{{ t(status.order_check.wrong ? 'ad.orders_bad' : 'ad.orders_ok', { n: status.order_check.checked.toLocaleString('en-US'), w: status.order_check.wrong, at: fmtDateTime(status.order_check.ran_at) }) }}</div>
     <div v-for="{ g, items } in groups" :key="g" class="banner" :class="{ bad: g !== 'growth' }" :data-testid="g === 'amounts' ? 'stored-faults' : 'faults-' + g">
       {{ t('ad.stored.say_' + g, { n: items.length }) }}
-      <div v-for="f in items.slice(0, 20)" :key="f.id" class="small" :class="{ mono: g !== 'growth' }" :data-fault="f.id">{{ line(f) }}</div>
-      <button class="btn small" :disabled="busy" :data-testid="g === 'amounts' ? 'stored-fix' : 'faults-seen-' + g" @click="fixFaults(g, items)">{{ t(g === 'amounts' ? 'ad.stored.fix' : 'ad.stored.seen') }}</button>
+      <div v-for="f in listed(g, items)" :key="f.id" class="small" :class="{ mono: g !== 'growth' }" :data-fault="f.id">{{ line(f) }}</div>
+      <div v-if="listed(g, items).length < items.length" class="small">{{ t('ad.stored.listed', { k: listed(g, items).length, n: items.length }) }}
+        <button type="button" class="btn small link" :data-testid="'faults-all-' + g" @click="whole.push(g)">{{ t('ad.stored.all') }}</button></div>
+      <button class="btn small" :disabled="busy" :data-testid="g === 'amounts' ? 'stored-fix' : 'faults-seen-' + g" @click="fixFaults(g, listed(g, items))">{{ t(g === 'amounts' ? 'ad.stored.fix' : 'ad.stored.seen') }}<template v-if="listed(g, items).length < items.length"> ({{ listed(g, items).length }})</template></button>
     </div>
     <template v-if="status">
       <div class="adm-grid2">

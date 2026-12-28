@@ -713,15 +713,11 @@ func NotesUpTo(amount int64, notes []int64) int64 {
 // ns are sorted, in units they divide by. For every remainder by the
 // smallest note, the least the other notes make with it: from there on every
 // amount with that remainder is made. Where the smallest is itself past
-// notesDP, the biggest that fit, one after another.
+// notesDP, how many of each are tried (notesFew).
 func notesFar(units int64, ns []int64) int64 {
 	lo := ns[0]
 	if lo > notesDP {
-		var got int64
-		for _, n := range slices.Backward(ns) {
-			got += (units - got) / n * n
-		}
-		return got
+		return notesFew(units, ns)
 	}
 	const none = math.MaxInt64
 	least := make([]int64, lo)
@@ -749,6 +745,32 @@ func notesFar(units int64, ns []int64) int64 {
 			best = max(best, units-(units-at)%lo)
 		}
 	}
+	return best
+}
+
+// notesFew is notesFar where even the smallest note is past notesDP: few of
+// them fit into any amount, so how many of each is tried, the biggest first
+// and the most of it first. (The biggest that fit, one after another, left
+// 1,000,001 of 4,000,002 that two of the smaller make to the last cent, and
+// the store gave that much change too little, review bea0966 B01…B08-2.) It
+// stops at the first that is exact, and after notesDP tries at the best one
+// found.
+func notesFew(units int64, ns []int64) int64 {
+	var best int64
+	tries := notesDP
+	var try func(i int, got int64)
+	try = func(i int, got int64) {
+		n := ns[i]
+		if i == 0 {
+			best = max(best, got+(units-got)/n*n)
+			tries--
+			return
+		}
+		for k := (units - got) / n; k >= 0 && best < units && tries > 0; k-- {
+			try(i-1, got+k*n)
+		}
+	}
+	try(len(ns)-1, 0)
 	return best
 }
 

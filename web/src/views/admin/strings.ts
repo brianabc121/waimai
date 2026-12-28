@@ -385,6 +385,7 @@ extend({
   'ad.stored.grow_orders': ['订单一共约 {live} 张，超过 {stored} 张', 'About {live} orders in all, more than {stored}'],
   'ad.stored.grow_table': ['数据表 {who} 有 {live}，超过数据库能放进内存的 {stored}', 'The table {who} is {live}, more than the {stored} the database can keep in memory'],
   'ad.stored.seen': ['看过了', 'Seen'],
+  'ad.stored.listed': ['只列出前 {k} 条，共 {n} 条；按钮只管列出来的这些。', 'The first {k} of {n} are listed; the button is of these alone.'], 'ad.stored.all': ['全部列出', 'List them all'],
   'ad.stored.fix': ['按现算的重算', 'Work out again'],
   'ad.stored.fix_confirm': ['按现在的订单和账本把这 {n} 个数重新算一遍？', 'Work these {n} numbers out again from the orders and the books?'],
   'ad.stored.fixed': ['重算了 {n} 个', '{n} worked out again'],

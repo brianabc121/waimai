@@ -93,6 +93,17 @@ type ReceiptInput struct {
 	Skipped []string `json:"skipped"`
 }
 
+// books is the hash of what this receipt (fix: the one it corrects) does to
+// the books: its prices, fees and lines, not its photos, note, payment and
+// template, nor what is remembered off a supplier's note (sentBooks).
+func (in ReceiptInput) books(fix *int64) []byte {
+	ls := slices.Clone(in.Lines)
+	for i := range ls {
+		ls[i].PhotoIDs, ls[i].InvoiceName, ls[i].NoteUnit, ls[i].Ratio = nil, "", "", 0
+	}
+	return sentBooks([]any{in.SupplierName, in.SupplierID, in.OrderID, in.Fee, in.StaffRequestID, in.CloseOrder, in.Adjust, fix}, ls)
+}
+
 // ReceiptPay is what was paid for a receipt when it came.
 type ReceiptPay struct {
 	Way    string `json:"way"`
@@ -315,7 +326,7 @@ type docHead struct {
 	fee                      int64
 	key                      *string
 	// what was sent under the key (stockDocSent)
-	sent []byte
+	sent, books []byte
 	// the lines' photos were taken by this person (nil: anyone's)
 	photoBy *int64
 	// the supplier note it was read off
@@ -339,10 +350,10 @@ func postDoc(ctx context.Context, tx pgx.Tx, branchID int64, h docHead, lines []
 	}
 	var docID int64
 	if err := tx.QueryRow(ctx, `INSERT INTO stock_docs (branch_id, kind, seq, supplier_name, note, total, idem, created_by, supplier_id,
-		order_id, corrects, fee, note_id, note_no, note_key, dup_by, adjust, idem_hash)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
+		order_id, corrects, fee, note_id, note_no, note_key, dup_by, adjust, idem_hash, idem_books)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
 		RETURNING id`, branchID, h.kind, seq, h.supplierName, h.note, total, h.key, nullID(actor.ID), h.supplierID, h.orderID, h.corrects, h.fee,
-		h.paper.id, h.paper.no, h.paper.key, h.paper.dupBy, h.paper.adjust, h.sent).Scan(&docID); err != nil {
+		h.paper.id, h.paper.no, h.paper.key, h.paper.dupBy, h.paper.adjust, h.sent, h.books).Scan(&docID); err != nil {
 		return 0, "", err
 	}
 	levels, err := lockLevels(ctx, tx, branchID, ids)
@@ -414,7 +425,7 @@ type orderLine struct {
 
 func (a *App) receive(ctx context.Context, u *User, branchID int64, fix *int64, in ReceiptInput, idemKey string, actor Actor) (*StockDoc, error) {
 	// what was sent, and of which receipt it is the correction (stockDocSent)
-	sent, goods := hashJSON([]any{in, fix}), sentGoods{supplier: ptrOr(in.SupplierID), supplierName: in.SupplierName}
+	sent, goods := hashJSON([]any{in, fix}), sentGoods{supplier: ptrOr(in.SupplierID), supplierName: in.SupplierName, books: in.books(fix)}
 	for _, l := range in.Lines {
 		goods.add(l.StockItemID, l.UnitID, l.UnitQty)
 	}
@@ -743,7 +754,8 @@ func (a *App) receive(ctx context.Context, u *User, branchID int64, fix *int64, 
 			photoBy = &u.ID
 		}
 		if docID, no, err = postDoc(ctx, tx, branchID, docHead{kind: "receive", supplierName: in.SupplierName, note: in.Note,
-			supplierID: in.SupplierID, orderID: in.OrderID, corrects: fix, fee: in.Fee, key: key, sent: sent, photoBy: photoBy, paper: nt}, dl, actor); err != nil {
+			supplierID: in.SupplierID, orderID: in.OrderID, corrects: fix, fee: in.Fee, key: key, sent: sent, books: goods.books,
+			photoBy: photoBy, paper: nt}, dl, actor); err != nil {
 			return err
 		}
 		if nt.id != nil && fix == nil {

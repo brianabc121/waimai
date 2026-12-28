@@ -51,7 +51,7 @@ func (a *App) PostReturn(ctx context.Context, u *User, branchID int64, in Return
 type docHook func(ctx context.Context, tx pgx.Tx, docID int64, no string) error
 
 func (a *App) postReturn(ctx context.Context, u *User, branchID int64, in ReturnInput, idemKey string, actor Actor, hook docHook) (*StockDoc, error) {
-	sent, goods := hashJSON(in), sentGoods{supplier: in.SupplierID}
+	sent, goods := hashJSON(in), sentGoods{supplier: in.SupplierID, books: sentBooks(in.SupplierID, in.Lines)}
 	for _, l := range in.Lines {
 		goods.add(l.StockItemID, l.UnitID, l.UnitQty)
 	}
@@ -157,8 +157,8 @@ func (a *App) postReturn(ctx context.Context, u *User, branchID int64, in Return
 			bill += l.bill
 		}
 		if err := tx.QueryRow(ctx, `INSERT INTO stock_docs (branch_id, kind, seq, supplier_name, supplier_id, note, total, idem, created_by,
-			idem_hash) VALUES ($1, 'return', $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`, branchID, seq, s.Name, s.ID, in.Note, total, key,
-			nullID(actor.ID), sent).Scan(&docID); err != nil {
+			idem_hash, idem_books) VALUES ($1, 'return', $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`, branchID, seq, s.Name, s.ID, in.Note, total, key,
+			nullID(actor.ID), sent, goods.books).Scan(&docID); err != nil {
 			return err
 		}
 		user := moveUser(actor)

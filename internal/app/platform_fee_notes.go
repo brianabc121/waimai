@@ -303,6 +303,8 @@ func (a *App) feeRateNote(ctx context.Context, g *feeRateNews) (int, error) {
 			tz       string
 			ended    bool
 			to       feeTerms
+			// uncapped: there is a most an order now, and none then
+			uncapped bool
 			kinds    []string
 		}
 		var notes []*note
@@ -328,8 +330,10 @@ func (a *App) feeRateNote(ctx context.Context, g *feeRateNews) (int, error) {
 			if !its && !n.to.more(was) {
 				return nil
 			}
-			n.ended = !its
-			if i := slices.IndexFunc(notes, func(o *note) bool { return o.merchant == n.merchant && o.ended == n.ended && o.to == n.to }); i >= 0 {
+			n.ended, n.uncapped = !its, was.Cap > 0 && n.to.Cap == 0
+			if i := slices.IndexFunc(notes, func(o *note) bool {
+				return o.merchant == n.merchant && o.ended == n.ended && o.to == n.to && o.uncapped == n.uncapped
+			}); i >= 0 {
 				notes[i].kinds = append(notes[i].kinds, kind)
 				return nil
 			}
@@ -355,7 +359,7 @@ func (a *App) feeRateNote(ctx context.Context, g *feeRateNews) (int, error) {
 			if n.ended {
 				how = g.what
 			}
-			if err := feeNoteTx(ctx, tx, n.merchant, feeRateText(how, g.source, n.kinds, n.to, g.at, n.tz)); err != nil {
+			if err := feeNoteTx(ctx, tx, n.merchant, feeRateText(how, g.source, n.kinds, n.to, n.uncapped, g.at, n.tz)); err != nil {
 				return err
 			}
 		}
@@ -382,8 +386,10 @@ func feePercent(bp int) string {
 
 // feeRateText is the note of a higher rate to come, the day by the store's
 // calendar. ended: the merchant's own rate stops counting then, called off
-// (start) or run out (end); "" for a rate set anew.
-func feeRateText(ended, source string, kinds []string, to feeTerms, starts time.Time, tz string) string {
+// (start) or run out (end); "" for a rate set anew. uncapped: orders were
+// charged at most so much until then; "a fee of 5%" of the merchant who pays
+// 5% now said nothing of it (review bea0966 F18+F19-4).
+func feeRateText(ended, source string, kinds []string, to feeTerms, uncapped bool, starts time.Time, tz string) string {
 	if loc, err := time.LoadLocation(tz); err == nil {
 		starts = starts.In(loc)
 	}
@@ -396,6 +402,9 @@ func feeRateText(ended, source string, kinds []string, to feeTerms, starts time.
 	if to.Cap > 0 {
 		rz += "（每单最多 " + fmtMoney(to.Cap, to.CapCurrency) + "）"
 		re += " (at most " + fmtMoney(to.Cap, to.CapCurrency) + " an order)"
+	} else if uncapped {
+		rz += "（每单不再封顶）"
+		re += " (no longer a most an order)"
 	}
 	hz, he := "费率调整", "A change of rate"
 	switch ended {

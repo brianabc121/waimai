@@ -37,7 +37,11 @@ export function clearDraft(kind: string, branch: number | string, ref: number | 
 // page now is not what was sent then. The words to say so, naming that
 // document; '' for any other error. The same goods with other photos, another
 // payment or template (a draft has none of those) is said to be just that,
-// not "something else". Pressed again, the form asks (sendAgain) and only
+// not "something else"; the same goods at another price, given for nothing,
+// refused at the door or thrown away for another reason are in the books as
+// they were sent then, and that has to be put right there (review bea0966
+// B01…B08-1: it said there was nothing more to send, and the price changed
+// went nowhere). Pressed again, the form asks (sendAgain) and only
 // then takes a new key and sends what is on the page as a new document: a
 // second press alone booked the same goods twice (review d70f746
 // F05a+F05b-11). The server used
@@ -47,12 +51,12 @@ export function sentBefore(e: unknown): string {
   if (!(e instanceof ApiError) || e.code !== 'STOCK_DOC_SENT') return ''
   const at = new Date(String(e.details?.at ?? ''))
   const when = Number.isNaN(at.getTime()) ? '' : at.toLocaleString([], { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
-  return t(e.details?.same_goods ? 'kc.gm.sent_same' : 'kc.gm.sent_before', { no: String(e.details?.no ?? ''), at: when })
+  return t(!e.details?.same_goods ? 'kc.gm.sent_before' : e.details.same_books === false ? 'kc.gm.sent_price' : 'kc.gm.sent_same', { no: String(e.details?.no ?? ''), at: when })
 }
 // asked before what was sent once goes as another document
 export const sendAgain = (no: string) => confirm(t('kc.gm.send_new', { no }))
-// the same goods: they are in, and the draft kept of them is of no more use
-export const sentSame = (e: unknown) => e instanceof ApiError && !!e.details?.same_goods
+// all of it is in the books: the draft kept of it is of no more use
+export const sentSame = (e: unknown) => e instanceof ApiError && !!e.details?.same_goods && e.details.same_books !== false
 export const sentNo = (e: unknown) => e instanceof ApiError ? String(e.details?.no ?? '') : ''
 
 // ---- what the server says of the row's stock item (GET …/stock/items/:id/buying) ----
@@ -68,6 +72,8 @@ extend({
     'This was sent once before and is in the books as {no} ({at}); only its answer never arrived. What is on the page now is not what was sent then, so nothing was sent this time. Look at {no} among the documents first; if this really is another one, press again and confirm, and it goes as a new document'],
   'kc.gm.sent_same': ['这张单之前已经交过一次，记成了 {no}（{at}），只是那次的回应没收到。商品和数量和那张一样，不用再交；照片、付款或备注要改，请到 {no} 里看',
     'This was sent once before and is in the books as {no} ({at}); only its answer never arrived. The goods and quantities are the same, so there is nothing more to send; for its photos, payment or note look at {no}'],
+  'kc.gm.sent_price': ['这张单之前已经交过一次，记成了 {no}（{at}），只是那次的回应没收到。商品和数量一样，但单价、金额、原因或别的地方和那张不一样：账上还是按 {no} 记的，这次改的没有记上，也不要再交一张。请到 {no} 里更正，或撤销了重记',
+    'This was sent once before and is in the books as {no} ({at}); only its answer never arrived. The goods and quantities are the same, but a price, an amount, the reason or something else is not: the books have it as {no} says, the change is not in them, and it should not go in as another document. Correct {no}, or void it and enter it again'],
   'kc.gm.send_new': ['{no} 已经记过一张了。现在页面上的确实是另一批货，要按新的一张再记一次吗？', '{no} is in the books already. Is what is on the page really other goods, to be booked as a new document?'],
   'kc.gm.code_ph': ['可不填，如 R001', 'Optional, like R001'],
   'kc.err.STOCK_CODE_TAKEN': ['编号 {code} 已经是“{name}”的', 'The code {code} is already on “{name}”'],

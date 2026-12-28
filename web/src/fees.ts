@@ -74,6 +74,7 @@ extend({
   'fw.rates': ['现在的费率', 'Rates now'],
   'fw.rate_line': ['{s} {r}', '{s} {r}'],
   'fw.rate_cap': ['每单最多 {v}', 'at most {v} an order'],
+  'fw.rate_uncap': ['每单不再封顶', 'no longer a most an order'],
   'fw.rate_own': ['平台给本商户单独定的', 'Set for this merchant by the platform'],
   'fw.rate_until': ['到 {d} 为止', 'until {d}'],
   'fw.rate_next': ['{d} 起 {s} 改为 {r}', 'From {d}: {s} {r}'],

@@ -37,7 +37,9 @@ function chose(r: (typeof rows)[number]) {
 }
 function put() {
   emit('add', live.value.map(r => ({ stock_item_id: r.stock_item_id, unit_id: r.unit_id || null, qty: r.qty, price: r.price, invoice: r.name, unit_text: r.unit_text,
-    hand: r.hand, qty_changed: !!r.was && r.qty.trim() !== r.was })))
+    // (a line that came without a quantity too: 5000 typed for "sack" taught
+    // the system that a sack is 1 g, review bea0966 F05a+F05b-9)
+    hand: r.hand, qty_changed: r.qty.trim() !== r.was })))
 }
 </script>
 

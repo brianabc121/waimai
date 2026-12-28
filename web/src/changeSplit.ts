@@ -30,6 +30,41 @@ export interface TenderChange {
 // how far the notes are tried one amount at a time, as the server
 const NOTES_DP = 1_000_000
 
+// notesFar is notesUpTo where the biggest note is too big to try the amounts
+// one by one, as the server does it (review bea0966 B01…B08-2): for every
+// remainder by the smallest note, the least the others make with it; where
+// the smallest is itself too big, how many of each, the biggest first.
+function notesFar(units: number, ns: number[]): number {
+  const lo = ns[0]
+  if (lo > NOTES_DP) {
+    let best = 0, tries = NOTES_DP
+    const go = (i: number, got: number) => {
+      const n = ns[i]
+      if (!i) { best = Math.max(best, got + Math.floor((units - got) / n) * n); tries--; return }
+      for (let k = Math.floor((units - got) / n); k >= 0 && best < units && tries > 0; k--) go(i - 1, got + k * n)
+    }
+    go(ns.length - 1, 0)
+    return best
+  }
+  const least = new Float64Array(lo).fill(Infinity)
+  least[0] = 0
+  const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a)
+  for (const n of ns.slice(1)) {
+    const apart = gcd(lo, n)
+    for (let start = 0; start < apart; start++) {
+      // each cycle of the remainders twice: the second time from its least
+      for (let r = start, i = 0; i < 2 * (lo / apart); i++) {
+        const next = (r + n) % lo, at = least[r] + n
+        if (at <= units && at < least[next]) least[next] = at
+        r = next
+      }
+    }
+  }
+  let best = 0
+  for (const at of least) if (at <= units) best = Math.max(best, units - (units - at) % lo)
+  return best
+}
+
 // notesUpTo is the most that can be given in the notes (each as many times as
 // wanted) without going over amount: ₱137 in notes of ₱50 and up is ₱100,
 // S$3.30 in notes of S$2 and S$5 is S$2, ¥620 in notes of ¥1,000 and up is 0.
@@ -42,6 +77,7 @@ export function notesUpTo(amount: number, notes: readonly number[]): number {
   const lo = ns[0] / g, hi = ns[ns.length - 1] / g
   // from (lo−1)(hi−1) units up, every whole number of units is made
   if (lo === 1 || Math.floor(units / (hi - 1)) >= lo - 1) return units * g
+  if (hi > NOTES_DP) return notesFar(units, ns.map(n => n / g)) * g
   let base = 0
   if (units > NOTES_DP) {
     const k = Math.floor((units - NOTES_DP) / hi) + 1
