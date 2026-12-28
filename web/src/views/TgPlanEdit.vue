@@ -104,12 +104,15 @@ function input(): TgPlanInput | string {
 // the estimate and the points, as the owner types (TG24, TG30)
 const guess = ref<TgEstimate | null>(null)
 const guesses = latest()
-let timer: ReturnType<typeof setTimeout> | undefined
+let timer: ReturnType<typeof setTimeout> | undefined, guessed = 0
 watch(() => [brandID.value, f.nearby, f.bid, f.search, f.services, f.sbid, f.budget, f.words.map(w => w.term + '=' + w.bid).join('|')], () => {
   clearTimeout(timer)
+  // another brand's estimate says nothing about this one
+  if (brandID.value !== guessed) { guessed = brandID.value; guesses.next(); guess.value = null }
   timer = setTimeout(async () => {
     const body = input(), b = brand.value
-    if (typeof body === 'string' || !b) return
+    // nothing to estimate while it is not filled in: not the last one either
+    if (typeof body === 'string' || !b) { guesses.next(); guess.value = null; return }
     const fresh = guesses.next()
     try {
       const g = await post<TgEstimate>(`${base}/plans/${b.brand_id}/estimate`, body)

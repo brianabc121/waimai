@@ -62,7 +62,7 @@ func (s *Server) hqTgRoutes(auth *gin.RouterGroup) {
 		reply(c, gin.H{"ideas": out}, err)
 	}))
 	auth.GET("/hq/:mid/tg/clicks", read(func(c *gin.Context, sc *app.HQScope, _ int64) {
-		out, err := s.App.HQTgClicks(c, sc, queryInt(c, "brand"), c.Query("day"), queryInt(c, "before"))
+		out, err := s.App.HQTgClicks(c, sc, queryInt(c, "brand"), c.Query("day"), c.Query("paid"), queryInt(c, "before"))
 		reply(c, out, err)
 	}))
 	auth.POST("/hq/:mid/tg/clicks/:id/appeal", read(func(c *gin.Context, sc *app.HQScope, _ int64) {
@@ -74,7 +74,7 @@ func (s *Server) hqTgRoutes(auth *gin.RouterGroup) {
 		if !bind(c, &in) {
 			return
 		}
-		out, err := s.App.AppealHQTgClick(c, currentUser(c), sc, id, in.Note)
+		out, err := s.App.AppealHQTgClick(c, currentUser(c), sc, id, in.Note, c.GetHeader("Idempotency-Key"))
 		reply(c, gin.H{"click": out}, err)
 	}))
 	auth.GET("/hq/:mid/tg/data", read(func(c *gin.Context, sc *app.HQScope, bid int64) {
@@ -100,7 +100,7 @@ func (s *Server) hqTgRoutes(auth *gin.RouterGroup) {
 	// the 推广金 is the merchant's one book: what any of its stores reads
 	// and does, through the store the page is served through
 	auth.GET("/hq/:mid/tg/wallet", read(func(c *gin.Context, _ *app.HQScope, bid int64) {
-		out, err := s.App.MerchantTg(c, bid, c.Query("currency"))
+		out, err := s.App.MerchantTg(c, bid, c.Query("currency"), tgBefore(c))
 		reply(c, out, err)
 	}))
 	auth.GET("/hq/:mid/tg/topups/:id/proof", read(func(c *gin.Context, _ *app.HQScope, bid int64) {

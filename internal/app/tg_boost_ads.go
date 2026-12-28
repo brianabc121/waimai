@@ -695,7 +695,7 @@ var errTgcAppealDecided = Err(http.StatusConflict, "TG_APPEAL_DECIDED", "this ap
 // the platform gives one back, the same key) or refuses it with why.
 func (a *App) DecideTgcAppeal(ctx context.Context, actor AdminActor, id int64, ok bool, answer, idemKey string) (*TgcClick, error) {
 	answer = strings.TrimSpace(answer)
-	if len([]rune(answer)) > 200 || !ok && len([]rune(answer)) < 2 {
+	if n := len([]rune(answer)); n > 200 || n < 2 && !(ok && n == 0) {
 		return nil, ErrValidation("say why it is refused (2 to 200 characters)")
 	}
 	var click int64
@@ -709,15 +709,17 @@ func (a *App) DecideTgcAppeal(ctx context.Context, actor AdminActor, id int64, o
 		return a.backTgcClickFor(ctx, actor, click, id, cmpOrNote(answer, "申诉通过 / appeal let through: "+note), idemKey)
 	}
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `UPDATE tgc_appeals SET status = 'refused', answer = $2, decided_by = $3, decided_at = now() WHERE id = $1
-			AND status = 'asked'`, id, answer, actor.ID)
-		if err != nil {
-			return err
-		}
-		if tag.RowsAffected() == 0 {
-			return errTgcAppealDecided
-		}
-		return adminAudit(ctx, tx, actor, "tgc.appeal_refused", "tgc_click", click, map[string]any{"appeal": id, "answer": answer})
+		return idemOnce(ctx, tx, fmt.Sprintf("tgc-appeal:%d", id), idemKey, answer, func() error {
+			tag, err := tx.Exec(ctx, `UPDATE tgc_appeals SET status = 'refused', answer = $2, decided_by = $3, decided_at = now() WHERE id = $1
+				AND status = 'asked'`, id, answer, actor.ID)
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() == 0 {
+				return errTgcAppealDecided
+			}
+			return adminAudit(ctx, tx, actor, "tgc.appeal_refused", "tgc_click", click, map[string]any{"appeal": id, "answer": answer})
+		})
 	})
 	if err != nil {
 		return nil, err

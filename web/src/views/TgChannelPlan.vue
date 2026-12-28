@@ -47,6 +47,7 @@ const brand = computed(() => page.value?.brands.find(b => b.brand_id === brandID
 const plan = computed(() => brand.value?.plan ?? null)
 const items = computed(() => (page.value?.items ?? []).filter(i => i.brand_id === brandID.value))
 const floor = computed(() => page.value?.floor ?? null)
+const away = computed(() => plan.value?.away ?? [])
 const f = reactive({ bids: {} as Record<string, string>, mode: 'all' as 'all' | 'picked', picked: [] as string[], budget: '', active: true,
   own: false, spans: [] as { from: string; to: string }[], error: '' })
 function pick() {
@@ -63,8 +64,8 @@ function fill() {
     bids[k] = v ? major(v) : !p && fl ? major(page.value?.suggest[k] ?? fl.floor) : ''
   }
   Object.assign(f, {
-    // a listing picked once and gone since (deleted, closed) is not sent back: the server would refuse the plan (TG_ITEM)
-    bids, mode: p?.items_mode === 'picked' ? 'picked' : 'all', picked: (p?.picked ?? []).filter(c => page.value?.items.some(i => i.code === c)),
+    // the server sends no listing deleted since; one only not up now stays ticked, for when it is back (review bea0966 F25b-20)
+    bids, mode: p?.items_mode === 'picked' ? 'picked' : 'all', picked: [...(p?.picked ?? [])],
     budget: p ? major(p.daily_budget) : fl ? major(fl.min_daily) : '', active: p ? p.active : true, own: !!p?.hours.length,
     spans: p?.hours.length ? p.hours.map(h => ({ from: h[0], to: h[1] })) : [{ from: '08:00', to: '22:00' }], error: '',
   })
@@ -138,7 +139,8 @@ async function sendAsk() {
   busy.value = true; askError.value = ''
   try {
     page.value = await post<TgChannelPage>(`${where.base}/reviews`, { code: asking.value, files: proofs.value.map(p => p.id), note: proofNote.value.trim() })
-    asking.value = ''; notice.value = t('tg.ch.rv.sent'); fill()
+    // the bids, the budget and what is ticked stay as typed: only the table is read again
+    asking.value = ''; notice.value = t('tg.ch.rv.sent')
   } catch (e) { askError.value = tgError(e) } finally { busy.value = false }
 }
 const tz = computed(() => page.value?.timezone || 'Asia/Manila')
@@ -195,7 +197,7 @@ const barTone = (s: number) => s >= 75 ? 'good' : s >= 40 ? 'mid' : 'low'
                     <td class="nowrap"><span v-if="it.points" class="pts"><i v-for="k in 10" :key="k" :class="{ on: k <= it.points }"></i> {{ it.points }}</span><span v-else class="s">—</span></td>
                     <td>
                       <span class="tag" :class="it.can ? 'ok' : 'bad'">{{ it.can ? t('tg.ch.can') : t('tg.ch.cannot') }}</span>
-                      <span v-if="it.why" class="s why">{{ t('tg.ch.why.' + it.why) }}</span>
+                      <span v-if="it.why" class="s why">{{ t('tg.ch.why.' + it.why) }}<template v-if="it.until">{{ t('tg.ch.until', { d: dayOf(it.until, tz) }) }}</template></span>
                       <span v-if="it.review?.status === 'asked'" class="s why" data-testid="tg-channel-review-asked">{{ t('tg.ch.rv.asked') }}</span>
                       <span v-else-if="it.review?.status === 'ok' && it.review.ok_until" class="s why">{{ t('tg.ch.rv.ok', { d: dayOf(it.review.ok_until, tz) }) }}</span>
                       <span v-else-if="it.review?.status === 'refused'" class="s why bad-text">{{ t('tg.ch.rv.refused', { s: it.review.answer }) }}</span>
@@ -209,6 +211,8 @@ const barTone = (s: number) => s >= 75 ? 'good' : s >= 40 ? 'mid' : 'low'
                 </tbody>
               </table>
             </div>
+            <div v-if="f.mode === 'picked' && away.length" class="s" data-testid="tg-channel-away">{{ t('tg.ch.away') }}
+              <label v-for="x in away" :key="x.code" class="check"><input type="checkbox" :checked="picked(x.code)" data-testid="tg-channel-away-pick" @change="togglePick(x.code)" /> {{ x.title }} · {{ x.code }}</label></div>
           </section>
           <section>
             <h3><i>3</i>{{ t('tg.ch.budget') }}</h3>

@@ -204,7 +204,8 @@ func (a *App) tgEstimate(ctx context.Context, b *Branch, page *TgPlansPage, bran
 		}
 		g.Floor = &fl.Floor
 		score := pricing.TgScore(g.Bid, g.Q)
-		g.Short = g.Q == 0 || score < fl.Floor*100
+		// as the auction: the bid is the floor at least, its score too (TG17, TG25)
+		g.Short = g.Q == 0 || g.Bid < fl.Floor || score < fl.Floor*100
 		var n int
 		var spent, own int64
 		var firsts []int64
@@ -319,10 +320,19 @@ func (a *App) tgRules(ctx context.Context, country string, platform bool) (*TgRu
 			return err
 		}
 		out.Log = append(out.Log, f)
-		if f.StartsAt.After(time.Now()) {
-			out.Coming[f.Kind] = append([]TgFloor{f}, out.Coming[f.Kind]...)
-		}
 		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	// those to come, the next one first, however long ago they were set
+	err = rowsEach(ctx, a.DB, `SELECT `+tgFloorCols+` FROM tg_floors f LEFT JOIN users u ON u.id = f.created_by
+		WHERE f.country_code = $1 AND f.starts_at > now() ORDER BY f.starts_at, f.id`, []any{country}, func(r pgx.Rows) error {
+		f, err := scanTgFloor(r, platform)
+		if err == nil {
+			out.Coming[f.Kind] = append(out.Coming[f.Kind], f)
+		}
+		return err
 	})
 	return out, err
 }

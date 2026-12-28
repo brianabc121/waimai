@@ -17,9 +17,11 @@ import { useRoute, useRouter } from 'vue-router'
 import { ApiError, del, get, post, put } from '../../api'
 import { exactMinor } from '../../amountText'
 import { extend, money, t } from '../../i18n'
-import { stableKey } from '../../retry'
+import { numberIn, pager } from '../../pager'
+import { latest, stableKey } from '../../retry'
 import { type TgBanned, type TgClick, type TgClickList, type TgCountry, type TgKind, type TgPlan, type TgPlanList, type TgRules, type TgSetup, type TgWordList, type TgWordToLook, hundredths, tgScore } from '../../tg'
-import { clock, dayOf } from '../staff/time'
+import { tgChannelName, tgChannelPlace } from '../../tgChannel'
+import { clock, dayOf, fromInput } from '../staff/time'
 import AdminTgCare from './AdminTgCare.vue'
 import AdminTgListing from './AdminTgListing.vue'
 
@@ -39,7 +41,7 @@ extend({
   'ad.tga.add_country': ['加一个国家（两位代码）', 'Add a country (two letters)'], 'ad.tga.add': ['加上并打开', 'Add and turn on'],
   'ad.tga.floor': ['改底价', 'Change a floor'],
   'ad.tga.floor_hint': ['抬底价或最低预算最早 7 天后生效（不填时间就是第 7 天），保存后在投的商家在“概况”里看得到；降价马上生效。', 'A higher floor or least budget begins 7 days after it is set at the soonest (the 7th day when no time is given), and the merchants running see it on their overview; a lower one begins at once.'],
-  'ad.tga.f.kind': ['位置', 'Place'], 'ad.tga.f.floor': ['底价', 'Floor'], 'ad.tga.f.min': ['最低每日预算', 'Least a day'], 'ad.tga.f.at': ['什么时候生效（可不填）', 'Begins (optional)'],
+  'ad.tga.f.kind': ['位置', 'Place'], 'ad.tga.f.floor': ['底价', 'Floor'], 'ad.tga.f.min': ['最低每日预算', 'Least a day'], 'ad.tga.f.at': ['什么时候生效（马尼拉时间，可不填）', 'Begins (Manila time, optional)'],
   'ad.tga.f.note': ['为什么改（会写进记录）', 'Why (kept with it)'], 'ad.tga.f.save': ['保存', 'Save'],
   'ad.tga.slots': ['推广位（所有国家一样）：附近的店、到店服务第 2、6、11、17 位，之后每 10 家一个，第 n 个要列表里至少 5n 家店；搜索第 1、2、10 位，之后每 10 位一个，第 n 个要至少 n ÷ 0.3 个结果。',
     'Places (the same everywhere): stores nearby and in-store services at 2, 6, 11, 17, then every 10, the n-th needing 5n stores in the list; the search at 1, 2, 10, then every 10, the n-th needing n ÷ 0.3 results.'],
@@ -54,6 +56,7 @@ extend({
   'ad.tga.k.viewer': ['看的人', 'Viewer'], 'ad.tga.k.net': ['网络', 'Network'], 'ad.tga.k.plan': ['计划号', 'Campaign no.'], 'ad.tga.k.clear': ['清掉筛选', 'Clear'],
   'ad.tga.k.c.time': ['时间', 'Time'], 'ad.tga.k.c.who': ['商户 · 品牌', 'Merchant · brand'], 'ad.tga.k.c.where': ['位置', 'Place'], 'ad.tga.k.c.bid': ['出价', 'Bid'],
   'ad.tga.k.c.q': ['质量分', 'Quality'], 'ad.tga.k.c.next': ['下一名', 'Next'], 'ad.tga.k.c.floor': ['底价', 'Floor'], 'ad.tga.k.c.price': ['扣了', 'Charged'],
+  'ad.tga.k.at_ch': ['{p} · 第 {n} 位', '{p} · {n}'], 'ad.tga.k.gone': ['（已删除）', '(deleted)'],
   'ad.tga.k.at': ['附近 · 第 {n} 位', 'Nearby · {n}'], 'ad.tga.k.nobody': ['没人', 'Nobody'],
   'ad.tga.k.free': ['不收：{r}', 'Not charged: {r}'], 'ad.tga.k.backed': ['已退回：{s}', 'Given back: {s}'], 'ad.tga.k.unbooked': ['整点记账', 'Booked on the hour'],
   'ad.tga.k.r.again': ['24 小时内第二次', 'Again within 24 h'], 'ad.tga.k.r.staff': ['店里的人', 'The store’s people'], 'ad.tga.k.r.fast': ['一分钟点很多家', 'Many in a minute'],
@@ -67,7 +70,8 @@ extend({
   'ad.tga.e.code': ['国家写两位代码，比如 PH', 'Write the country as two letters, like PH'],
   'ad.tga.e.money': ['底价和最低每日预算都要大于 0，最多两位小数', 'The floor and the least budget are above 0 with at most two decimals'],
   'ad.tga.e.note': ['写一下原因（至少 2 个字）', 'Say why (2 characters or more)'],
-  'ad.tga.e.FLOOR_NOTICE': ['抬底价最早 7 天后生效：最早 {d}', 'A higher floor begins 7 days on at the soonest: {d}'],
+  'ad.tga.e.FLOOR_NOTICE': ['抬底价最早 7 天后生效：填 {d} 或更晚，或者不填（就是第 7 天）', 'A higher floor begins 7 days on at the soonest: write {d} or later, or nothing (the 7th day)'],
+  'ad.tga.e.id': ['商户号、计划号是数字，像 12 或者 #12', 'A merchant’s or campaign’s number is digits, like 12 or #12'],
   'ad.tga.t.overview': ['总览', 'Today'], 'ad.tga.t.appeals': ['申诉', 'Appeals'], 'ad.tga.t.reports': ['举报', 'Reports'], 'ad.tga.t.blocks': ['禁投', 'Kept off'],
   'ad.tga.c.homes': ['房屋', 'Homes'], 'ad.tga.c.yp': ['黄页', 'Directory'], 'ad.tga.c.market': ['二手', 'Second-hand'], 'ad.tga.c.jobs': ['招聘', 'Jobs'],
   'ad.tga.ch_floor': ['底价 {f} · 每天最少 {m}', 'Floor {f} · least a day {m}'],
@@ -83,7 +87,7 @@ extend({
   'ad.tga.w.by': ['{b} · {d}', '{b} · {d}'], 'ad.tga.w.why_brand': ['含别家店名', 'Another store’s name'], 'ad.tga.w.why_banned': ['不能买的词', 'Kept off'],
   'ad.tga.w.none': ['没有这样的词。', 'No such words.'],
   'ad.tga.b.hint': ['设成不能买以后，所有计划里含这个词的搜索词马上不能用；删掉以后要店主再保存才重新判断。', 'Once kept off, every campaign’s search words holding it stop at once; let go, the owner saves again for them to be judged anew.'],
-  'ad.tga.b.country': ['国家（空着是所有国家）', 'Country (empty: everywhere)'], 'ad.tga.b.word': ['词', 'Word'], 'ad.tga.b.note': ['为什么', 'Why'],
+  'ad.tga.b.country': ['国家（空着是所有国家）', 'Country (empty: everywhere)'], 'ad.tga.b.word': ['词', 'Word'], 'ad.tga.b.note': ['为什么（必填）', 'Why (needed)'],
   'ad.tga.b.add': ['设成不能买', 'Keep it off'], 'ad.tga.b.all': ['所有国家', 'Everywhere'], 'ad.tga.b.remove': ['放开', 'Let go'],
   'ad.tga.b.remove_ask': ['放开“{w}”？已经不能用的词要店主再保存才重新判断。', 'Let “{w}” go? Words already off are judged anew once the owner saves again.'],
   'ad.tga.b.none': ['还没有不能买的词。', 'No words kept off yet.'],
@@ -110,10 +114,15 @@ const tab = computed<Tab>(() => TABS.includes(route.query.tab as Tab) ? route.qu
 const setTab = (k: Tab, query: Record<string, string> = {}) => router.replace({ query: k === 'setup' ? {} : { tab: k, ...query } })
 const error = ref(''), notice = ref(''), busy = ref(false)
 function said(e: unknown): string {
-  if (e instanceof ApiError && e.code === 'FLOOR_NOTICE') return t('ad.tga.e.FLOOR_NOTICE', { d: when(String(e.details?.soonest ?? '')) })
+  if (e instanceof ApiError && e.code === 'FLOOR_NOTICE') return t('ad.tga.e.FLOOR_NOTICE', { d: when(soonest(String(e.details?.soonest ?? ''))) })
   if (e instanceof ApiError && ['TG_NOT_PAID', 'TG_WORD_KEPT_OFF', 'TG_WORD_BANNED'].includes(e.code ?? '')) return t('ad.tga.e.' + e.code)
   return (e as Error).message
 }
+
+// the soonest a higher floor may begin moves on with the clock: the time to
+// write is the next five minutes and five more, so that it still holds once
+// typed (review bea0966 F25a-31)
+const soonest = (iso: string) => new Date((Math.ceil(Date.parse(iso) / 300000) + 1) * 300000).toISOString()
 
 // ---- switches and floors ----
 const KINDS: TgKind[] = ['nearby', 'search', 'services']
@@ -158,7 +167,8 @@ async function saveFloor() {
   const floor = exactMinor(ff.floor), min = exactMinor(ff.min)
   if (!floor || !min) { ff.error = t('ad.tga.e.money'); return }
   const body: Record<string, unknown> = { country_code: ff.country.trim().toUpperCase(), kind: ff.kind, floor, min_daily: min, note: ff.note.trim() }
-  if (ff.at) body.starts_at = new Date(ff.at).toISOString()
+  // the page's times are Manila's, wherever the computer is (review bea0966 F25a-2)
+  if (ff.at) body.starts_at = fromInput(ff.at, TZ)
   busy.value = true
   try {
     setup.value = await post<TgSetup>('/admin/tg/floors', body)
@@ -168,20 +178,25 @@ async function saveFloor() {
 
 // ---- campaigns ----
 const pq = reactive({ q: '', country: '', merchant: '' })
-const plans = ref<TgPlanList | null>(null)
-async function loadPlans(more = false) {
-  error.value = ''
-  const p = new URLSearchParams()
-  if (pq.q.trim()) p.set('q', pq.q.trim())
-  if (pq.country.trim()) p.set('country', pq.country.trim())
-  if (Number(pq.merchant) > 0) p.set('merchant_id', String(Number(pq.merchant)))
-  const last = more ? plans.value?.plans[plans.value.plans.length - 1]?.id ?? 0 : 0
-  if (last) p.set('before', String(last))
-  try {
-    const l = await get<TgPlanList>('/admin/tg/plans?' + p)
-    plans.value = more && plans.value ? { ...l, plans: [...plans.value.plans, ...l.plans] } : l
-  } catch (e) { error.value = (e as Error).message }
+const failed = (e: unknown) => { error.value = (e as Error).message }
+// a list's address with the filters written; a number that is none is said, not read as "everybody's" (review bea0966 F25a-28)
+function filters(words: Record<string, string>, ids: Record<string, string>): Record<string, string> | null {
+  const q: Record<string, string> = {}
+  for (const [k, v] of Object.entries(words)) if (v.trim()) q[k] = v.trim()
+  for (const [k, v] of Object.entries(ids)) {
+    const id = numberIn(v)
+    if (id === null) { error.value = t('ad.tga.e.id'); return null }
+    if (id) q[k] = String(id)
+  }
+  return q
 }
+const page = <L>(path: string, q: Record<string, string>, before: string | number) => get<L>(`${path}?` + new URLSearchParams({ ...q, ...(before ? { before: String(before) } : {}) }))
+const { list: plans, busy: plansBusy, load: readPlans } = pager<Record<string, string>, TgPlanList>({
+  ask: () => filters({ q: pq.q, country: pq.country }, { merchant_id: pq.merchant }), read: (q, before) => page('/admin/tg/plans', q, before),
+  last: l => l.plans.slice(-1)[0]?.id, join: (a, b) => ({ ...b, plans: [...a.plans, ...b.plans] }), failed })
+function loadPlans(more = false) { error.value = ''; return readPlans(more) }
+// a channel's bids by kind: 租房 ₱3.00 · 买房 ₱4.00
+const chBids = (p: TgPlan) => Object.entries(p.bids ?? {}).filter(([, v]) => v > 0)
 const planState = (p: TgPlan) => !p.active ? 'off' : p.paused ? 'paused' : p.stopped ? 'stopped' : 'on'
 const hours = (h: string[][]) => h.length ? h.map(x => x.join('–')).join(' ') : ''
 const pa = reactive({ id: 0, note: '', error: '' })
@@ -204,24 +219,13 @@ async function resume(p: TgPlan) {
 
 // ---- clicks ----
 const kq = reactive({ merchant: '', plan: '', viewer: '', net: '' })
-const clicks = ref<TgClickList | null>(null)
-async function loadClicks(more = false) {
-  error.value = ''
-  const p = new URLSearchParams()
-  if (Number(kq.merchant) > 0) p.set('merchant_id', String(Number(kq.merchant)))
-  if (Number(kq.plan) > 0) p.set('plan_id', String(Number(kq.plan)))
-  if (kq.viewer) p.set('viewer', kq.viewer)
-  if (kq.net) p.set('net', kq.net)
-  const last = more ? clicks.value?.clicks[clicks.value.clicks.length - 1]?.id ?? 0 : 0
-  if (last) p.set('before', String(last))
-  try {
-    const l = await get<TgClickList>('/admin/tg/clicks?' + p)
-    clicks.value = more && clicks.value ? { ...l, clicks: [...clicks.value.clicks, ...l.clicks] } : l
-  } catch (e) { error.value = (e as Error).message }
-}
+const { list: clicks, busy: clicksBusy, load: readClicks } = pager<Record<string, string>, TgClickList>({
+  ask: () => filters({ viewer: kq.viewer, net: kq.net }, { merchant_id: kq.merchant, plan_id: kq.plan }), read: (q, before) => page('/admin/tg/clicks', q, before),
+  last: l => l.clicks.slice(-1)[0]?.id, join: (a, b) => ({ ...b, clicks: [...a.clicks, ...b.clicks] }), failed })
+function loadClicks(more = false) { error.value = ''; return readClicks(more) }
 function only(k: 'viewer' | 'net' | 'plan', v: string) { Object.assign(kq, { merchant: '', plan: '', viewer: '', net: '' }, { [k]: v }); loadClicks() }
 function clearClicks() { Object.assign(kq, { merchant: '', plan: '', viewer: '', net: '' }); loadClicks() }
-function seePlan(p: TgPlan) { kq.plan = String(p.id); kq.merchant = ''; kq.viewer = ''; kq.net = ''; setTab('clicks', { plan: String(p.id) }) }
+function seePlan(p: TgPlan) { setTab('clicks', { plan: String(p.id) }) }
 const short = (h?: string) => h ? h.slice(0, 8) : ''
 const ba = reactive({ id: 0, note: '', error: '' })
 const baKeys = stableKey()
@@ -238,25 +242,19 @@ async function giveBack(c: TgClick) {
     notice.value = t('ad.tga.done')
   } catch (e) {
     ba.error = said(e)
-    if (e instanceof ApiError && e.code === 'TG_NOT_PAID') { baKeys.done(); loadClicks() }
+    if (e instanceof ApiError && e.code === 'TG_NOT_PAID') { baKeys.done(); const said = ba.error; void loadClicks().then(() => { error.value = said }) }
   } finally { busy.value = false }
 }
 
 // ---- search words: the platform's look (TG19) ----
 const wq = reactive({ status: 'review' as 'review' | 'ok' | 'refused', country: '' })
-const words = ref<TgWordList | null>(null)
-async function loadWords(more = false) {
-  error.value = ''
-  const p = new URLSearchParams({ status: wq.status })
-  if (wq.country.trim()) p.set('country', wq.country.trim())
-  const last = more ? words.value?.words[words.value.words.length - 1]?.id ?? 0 : 0
-  if (last) p.set('before', String(last))
-  try {
-    const l = await get<TgWordList>('/admin/tg/words?' + p)
-    words.value = more && words.value ? { ...l, words: [...words.value.words, ...l.words] } : l
-  } catch (e) { error.value = (e as Error).message }
-}
+// those looked at come by when they were, so the server says where the next page goes on from
+const { list: words, busy: wordsBusy, load: readWords } = pager<Record<string, string>, TgWordList, string>({
+  ask: () => filters({ status: wq.status, country: wq.country }, {}), read: (q, before) => page('/admin/tg/words', q, before),
+  last: l => l.next, join: (a, b) => ({ ...b, words: [...a.words, ...b.words] }), failed })
+function loadWords(more = false) { error.value = ''; return readWords(more) }
 const wa = reactive({ id: 0, note: '', error: '' })
+const waKeys = stableKey()
 async function lookAt(w: TgWordToLook, ok: boolean) {
   if (busy.value) return
   wa.error = ''; error.value = ''
@@ -264,8 +262,8 @@ async function lookAt(w: TgWordToLook, ok: boolean) {
   if (!ok && note.length < 2) { wa.error = t('ad.tga.e.note'); return }
   busy.value = true
   try {
-    await post<{ word: TgWordToLook }>(`/admin/tg/words/${w.id}/${ok ? 'ok' : 'refuse'}`, { note })
-    wa.id = 0; notice.value = t('ad.tga.done')
+    await post<{ word: TgWordToLook }>(`/admin/tg/words/${w.id}/${ok ? 'ok' : 'refuse'}`, { note }, { 'Idempotency-Key': waKeys.for({ id: w.id, ok, note }) })
+    waKeys.done(); wa.id = 0; notice.value = t('ad.tga.done')
     if (words.value) words.value.words = words.value.words.filter(x => x.id !== w.id)
   } catch (e) { if (ok) error.value = said(e); else wa.error = said(e) } finally { busy.value = false }
 }
@@ -282,6 +280,7 @@ async function ban() {
   bf.error = ''
   const word = bf.word.trim(), country = bf.country.trim().toUpperCase()
   if (!word) return
+  if ([...bf.note.trim()].length < 2) { bf.error = t('ad.tga.e.note'); return }
   if (country && !/^[A-Z]{2}$/.test(country)) { bf.error = t('ad.tga.e.code'); return }
   busy.value = true
   try {
@@ -298,15 +297,21 @@ async function unban(b: TgBanned) {
 // ---- the changes of the floors (TG28) ----
 const lq = ref('PH')
 const rules = ref<TgRules | null>(null)
+const logs = latest()
 async function loadLog() {
+  const fresh = logs.next()
   error.value = ''
-  try { rules.value = await get<TgRules>('/admin/tg/rules?country=' + encodeURIComponent(lq.value.trim().toUpperCase())) } catch (e) { error.value = (e as Error).message }
+  try {
+    const r = await get<TgRules>('/admin/tg/rules?country=' + encodeURIComponent(lq.value.trim().toUpperCase()))
+    if (fresh()) rules.value = r
+  } catch (e) { if (fresh()) failed(e) }
 }
 const kindName = (k: string) => t('ad.tga.c.' + k)
-const at = (c: TgClick) => c.kind === 'search' ? t('ad.tga.k.at_search', { w: c.term, n: c.slot }) : c.kind === 'services' ? t('ad.tga.k.at_services', { n: c.slot }) : t('ad.tga.k.at', { n: c.slot })
+// a click's place: the mall's, or a channel's of the plaza with the listing below (review bea0966 F25a-6)
+const at = (c: TgClick) => !(KINDS as string[]).includes(c.kind) ? t('ad.tga.k.at_ch', { p: tgChannelPlace(c.kind) + (c.term ? ` · “${c.term}”` : ''), n: c.slot }) : c.kind === 'search' ? t('ad.tga.k.at_search', { w: c.term, n: c.slot }) : c.kind === 'services' ? t('ad.tga.k.at_services', { n: c.slot }) : t('ad.tga.k.at', { n: c.slot })
 
 function loadTab() {
-  notice.value = ''
+  notice.value = ''; error.value = ''
   if (tab.value === 'setup') loadSetup()
   else if (tab.value === 'plans') loadPlans()
   else if (tab.value === 'words') loadWords()
@@ -314,8 +319,8 @@ function loadTab() {
   else if (tab.value === 'log') loadLog()
   else if (CARE.includes(tab.value) || LISTING.includes(tab.value)) return
   else {
-    if (route.query.plan) kq.plan = String(route.query.plan)
-    if (route.query.viewer) kq.viewer = String(route.query.viewer)
+    // come here for one plan's or one person's clicks: what was searched for before is not asked for too (review bea0966 F25a-10)
+    if (route.query.plan || route.query.viewer) Object.assign(kq, { merchant: '', net: '', plan: String(route.query.plan ?? ''), viewer: String(route.query.viewer ?? '') })
     loadClicks()
   }
 }
@@ -398,8 +403,10 @@ watch(tab, loadTab)
           <tbody>
             <template v-for="p in plans?.plans ?? []" :key="p.id">
               <tr data-testid="atga-plan" :data-plan="p.id" :data-state="planState(p)">
-                <td><b>{{ p.merchant_name }}</b> <span class="muted small">#{{ p.merchant_id }}</span><div class="small muted">{{ p.branch_name }} · {{ p.brand_name }} · {{ t('ad.tga.k.plan') }} {{ p.id }}</div></td>
-                <td class="r">{{ p.nearby_bid ? money(p.nearby_bid, p.currency) : '—' }}
+                <td><b>{{ p.merchant_name }}</b> <span class="muted small">#{{ p.merchant_id }}</span> <span class="tag" data-testid="atga-plan-channel" :data-channel="p.channel || 'mall'">{{ tgChannelName(p.channel) }}</span>
+                  <div class="small muted">{{ p.branch_name }} · {{ p.brand_name }} · {{ t('ad.tga.k.plan') }} {{ p.id }}</div></td>
+                <td v-if="p.channel && p.channel !== 'mall'" class="r small" data-testid="atga-plan-bids"><div v-for="[k, v] in chBids(p)" :key="k">{{ tgChannelPlace(k) }} {{ money(v, p.currency) }}</div><template v-if="!chBids(p).length">—</template></td>
+                <td v-else class="r">{{ p.nearby_bid ? money(p.nearby_bid, p.currency) : '—' }}
                   <div v-if="p.words?.length" class="small muted">{{ t('ad.tga.p.words', { n: p.words.length }) }}</div>
                   <div v-if="p.services_bid" class="small muted">{{ t('ad.tga.p.services', { v: money(p.services_bid, p.currency) }) }}</div></td>
                 <td class="r">{{ money(p.daily_budget, p.currency) }}<div v-if="p.hours.length" class="small muted">{{ hours(p.hours) }}</div></td>
@@ -424,7 +431,7 @@ watch(tab, loadTab)
           </tbody>
         </table>
       </div>
-      <button v-if="plans?.more" class="btn small" @click="loadPlans(true)">{{ t('ad.tga.more') }}</button>
+      <button v-if="plans?.more" class="btn small" :disabled="plansBusy" data-testid="atga-p-more" @click="loadPlans(true)">{{ t('ad.tga.more') }}</button>
     </template>
 
     <template v-else-if="tab === 'words'">
@@ -467,7 +474,7 @@ watch(tab, loadTab)
           </tbody>
         </table>
       </div>
-      <button v-if="words?.more" class="btn small" @click="loadWords(true)">{{ t('ad.tga.more') }}</button>
+      <button v-if="words?.more" class="btn small" :disabled="wordsBusy" data-testid="atga-w-more" @click="loadWords(true)">{{ t('ad.tga.more') }}</button>
     </template>
 
     <template v-else-if="tab === 'banned'">
@@ -534,7 +541,7 @@ watch(tab, loadTab)
               <tr data-testid="atga-click" :data-click="c.id" :data-reason="c.reason || undefined" :data-charged="c.charged && !c.backed_at ? '1' : undefined">
                 <td class="nowrap">{{ when(c.at) }}</td>
                 <td><b>{{ c.merchant_name }}</b><div class="small muted">{{ c.brand_name }} · {{ t('ad.tga.k.plan') }} {{ c.plan_id }}</div></td>
-                <td class="nowrap">{{ at(c) }}</td>
+                <td class="nowrap">{{ at(c) }}<div v-if="c.target_kind" class="small muted" style="white-space:normal;max-width:220px" data-testid="atga-click-item">{{ c.ref }} {{ c.item || t('ad.tga.k.gone') }}</div></td>
                 <td class="r">{{ money(c.bid, c.currency) }}</td>
                 <td class="nowrap small">{{ hundredths(c.quality) }} = {{ hundredths(c.e) }} × {{ hundredths(c.c) }} × {{ hundredths(c.r) }}</td>
                 <td class="r">{{ c.next_score ? tgScore(c.next_score) : t('ad.tga.k.nobody') }}</td>
@@ -558,7 +565,7 @@ watch(tab, loadTab)
           </tbody>
         </table>
       </div>
-      <button v-if="clicks?.more" class="btn small" @click="loadClicks(true)">{{ t('ad.tga.more') }}</button>
+      <button v-if="clicks?.more" class="btn small" :disabled="clicksBusy" data-testid="atga-k-more" @click="loadClicks(true)">{{ t('ad.tga.more') }}</button>
     </template>
   </div>
 </template>

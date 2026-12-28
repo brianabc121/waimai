@@ -11,7 +11,8 @@ import { computed, onMounted, ref } from 'vue'
 import { get, post } from '../api'
 import { money, t } from '../i18n'
 import { latest } from '../retry'
-import { type TgBrandPlan, type TgPlansPage, tgError, tgLeast } from '../tg'
+import { type TgBrandPlan, type TgPlan, type TgPlansPage, tgCan, tgError, tgLeast } from '../tg'
+import { tgChannelPlace } from '../tgChannel'
 import { dayOf } from './staff/time'
 import { useTgWhere } from '../tgWhere'
 import { hqOfStore, openHQ } from '../session'
@@ -58,7 +59,7 @@ const days = computed(() => daily.value > 0 ? Math.floor(Math.max(available.valu
 const pct = (a: number, b: number) => b > 0 ? Math.min(100, Math.round(a / b * 100)) : 0
 const rate = (c: number, s: number) => s > 0 ? `${(c / s * 100).toFixed(1)}%` : '—'
 
-type State = 'none' | 'chain' | 'off' | 'paused' | 'blocked' | 'country_off' | 'low_rating' | 'stopped' | 'short' | 'on'
+type State = 'none' | 'chain' | 'off' | 'paused' | 'blocked' | 'refunding' | 'country_off' | 'low_rating' | 'low_bid' | 'words' | 'stopped' | 'short' | 'on'
 function state(b: TgBrandPlan): State {
   const p = b.plan
   // an outlet of a head office brand: the head office's plan (§18.7), even
@@ -68,21 +69,35 @@ function state(b: TgBrandPlan): State {
   if (!p.active) return 'off'
   if (p.paused) return 'paused'
   if (page.value?.blocked) return 'blocked'
+  if (page.value?.refunding) return 'refunding'
   if (!page.value?.on) return 'country_off'
   if (b.e === 0) return 'low_rating'
+  // no bid of it can win a place: all below their floors, which rose since, or words nobody has looked at yet
+  const can = page.value ? tgCan(p, page.value.floors) : null
+  if (can?.waiting) return 'words'
+  if (can && !can.any) return 'low_bid'
   if (p.stopped) return 'stopped'
   if (available.value < tgLeast(p)) return 'short'
   return 'on'
 }
 const hours = (h: string[][]) => h.length ? h.map(x => x.join('–')).join(' ') : t('tg.pl.all_hours')
 
+// a bid below its floor shows nothing at its place, whatever the others do
+function lows(p: TgPlan, name: string): { text: string; kind: string }[] {
+  const f = page.value?.floors
+  if (!f) return []
+  const seen = new Set<string>()
+  return tgCan(p, f).low.filter(x => !seen.has(x.kind) && !!seen.add(x.kind)).map(x => ({
+    text: t('tg.n.low_bid', { b: name, p: x.kind === 'nearby' || x.kind === 'services' || x.kind === 'search' ? t('tg.pl.' + x.kind) : tgChannelPlace(x.kind), v: m(x.bid), f: m(x.floor) }), kind: 'warn' }))
+}
 const notes = computed(() => {
   const p = page.value
   if (!p) return []
   const out: { text: string; kind: string }[] = []
   // kept off by the platform (TG52): why and until when, never who
   if (p.blocked) out.push({ text: p.blocked.until ? t('tg.n.blocked_until', { d: dayOf(p.blocked.until, p.timezone), s: p.blocked.note }) : t('tg.n.blocked', { s: p.blocked.note }), kind: 'bad' })
-  if (!p.floor) out.push({ text: t('tg.n.not_here'), kind: 'warn' })
+  if (p.refunding) out.push({ text: t('tg.n.refunding'), kind: 'bad' })
+  if (!Object.values(p.floors).some(Boolean)) out.push({ text: t('tg.n.not_here'), kind: 'warn' })
   else if (!p.on) out.push({ text: t('tg.n.country_off'), kind: 'warn' })
   if (daily.value > 0 && available.value < p.least) out.push({ text: t('tg.n.short', { v: m(Math.max(available.value, 0)) }), kind: 'bad' })
   else if (daily.value > 0 && available.value < 3 * daily.value) out.push({ text: t('tg.n.low', { v: m(available.value), b: m(daily.value) }), kind: 'warn' })
@@ -92,12 +107,17 @@ const notes = computed(() => {
     if (x.paused) out.push({ text: t('tg.n.paused', { b: b.brand_name, s: x.pause_note }), kind: 'bad' })
     else if (b.e === 0) out.push({ text: t('tg.n.low_rating', { b: b.brand_name }), kind: 'warn' })
     else if (x.stopped) out.push({ text: t('tg.n.stopped', { b: b.brand_name }), kind: 'info' })
+    if (!x.paused) {
+      if (tgCan(x, p.floors).waiting) out.push({ text: t('tg.n.words', { b: b.brand_name }), kind: 'warn' })
+      out.push(...lows(x, b.brand_name))
+    }
   }
   for (const x of p.channels ?? []) {
     if (!x.active) continue
     const b = `${x.brand_name} · ${t('tg.ch.' + x.channel)}`
     if (x.paused) out.push({ text: t('tg.n.paused', { b, s: x.pause_note }), kind: 'bad' })
     else if (x.stopped) out.push({ text: t('tg.n.stopped', { b }), kind: 'info' })
+    if (!x.paused) out.push(...lows(x, x.brand_name))
   }
   if (p.coming) out.push({ text: t('tg.n.coming', { d: dayOf(p.coming.starts_at, p.timezone), f: m(p.coming.floor), m: m(p.coming.min_daily) }), kind: 'info' })
   return out
@@ -159,7 +179,7 @@ async function stop(b: TgBrandPlan) {
                 </template>
                 <td v-else colspan="6" class="muted small" :data-testid="b.chain ? 'tg-o-chain' : undefined">{{ b.chain ? t('tg.o.chain') : '' }}
                   <a v-if="b.chain && office" href="#" data-testid="tg-o-to-hq" @click.prevent="openHQ(office.merchant_id, '/hq/tg')">{{ t('tg.o.to_hq') }}</a></td>
-                <td><span class="tag" :class="{ ok: state(b) === 'on', warn: ['stopped', 'short', 'country_off', 'low_rating'].includes(state(b)), bad: state(b) === 'paused' || state(b) === 'blocked' }">{{ t('tg.s.' + state(b)) }}</span></td>
+                <td><span class="tag" :class="{ ok: state(b) === 'on', warn: ['stopped', 'short', 'country_off', 'low_rating', 'low_bid', 'words'].includes(state(b)), bad: ['paused', 'blocked', 'refunding'].includes(state(b)) }">{{ t('tg.s.' + state(b)) }}</span></td>
                 <td class="r nowrap">
                   <template v-if="!b.chain">
                     <button v-if="owner" class="btn small" data-testid="tg-o-edit" @click="emit('go', 'plan', b.brand_id)">{{ b.plan ? t('tg.o.edit') : t('tg.o.new') }}</button>

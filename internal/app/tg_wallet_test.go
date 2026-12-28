@@ -201,7 +201,7 @@ func TestTgRefusals(t *testing.T) {
 	wantCode(t, a.DeleteMerchant(ctx, admin, s.merchantID, name), "TG_OPEN")
 
 	// the store sees what the platform did, not which administrator
-	page, err := a.MerchantTg(ctx, s.branchID, "")
+	page, err := a.MerchantTg(ctx, s.branchID, "", app.TgBefore{})
 	noErr(t, err)
 	if page.Currency != "PHP" || page.Timezone == "" || len(page.Wallets) != 1 || page.Wallets[0].Available != 30000 || page.Wallets[0].PaidIn != 30000 {
 		t.Fatalf("the store's page: %+v", page)

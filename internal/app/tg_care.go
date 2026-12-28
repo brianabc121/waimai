@@ -49,46 +49,48 @@ type TgAppealList struct {
 
 // AppealTgClick is a merchant's appeal of a paid click of one of its
 // stores (TG38): within 30 days, once a click, with why.
-func (a *App) AppealTgClick(ctx context.Context, user *User, branchID, clickID int64, note string) (*TgClick, error) {
-	return a.appealTgClick(ctx, user, tgScope{branch: branchID}, clickID, note)
+func (a *App) AppealTgClick(ctx context.Context, user *User, branchID, clickID int64, note, idemKey string) (*TgClick, error) {
+	return a.appealTgClick(ctx, user, tgScope{branch: branchID}, clickID, note, idemKey)
 }
 
 // appealTgClick is a store's appeal of a click of a brand of its own, or a
 // head office's of a click of one of its head office brands (§18.7).
-func (a *App) appealTgClick(ctx context.Context, user *User, sc tgScope, clickID int64, note string) (*TgClick, error) {
+func (a *App) appealTgClick(ctx context.Context, user *User, sc tgScope, clickID int64, note, idemKey string) (*TgClick, error) {
 	note = strings.TrimSpace(note)
 	if n := len([]rune(note)); n < 2 || n > 200 {
 		return nil, ErrValidation("write why (2 to 200 characters)")
 	}
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
-		var merchant int64
-		var charged, old bool
-		var backed *time.Time
-		var appealed bool
-		err := tx.QueryRow(ctx, `SELECT c.merchant_id, c.charged, c.backed_at, c.created_at <= now() - $3::interval,
-				EXISTS (SELECT 1 FROM tg_appeals ap WHERE ap.click_id = c.id)
-			FROM tg_clicks c JOIN tg_plans p ON p.id = c.plan_id
-			WHERE c.id = $1 AND `+sc.clicks(2)+` FOR UPDATE OF c`, clickID, sc.id(), fmt.Sprintf("%d days", tgAppealDays)).
-			Scan(&merchant, &charged, &backed, &old, &appealed)
-		if isNoRows(err) {
-			return ErrNotFound
-		} else if err != nil {
+		return idemOnce(ctx, tx, fmt.Sprintf("tg-click-appeal:%d:%d", sc.id(), clickID), idemKey, note, func() error {
+			var merchant int64
+			var charged, old bool
+			var backed *time.Time
+			var appealed bool
+			err := tx.QueryRow(ctx, `SELECT c.merchant_id, c.charged, c.backed_at, c.created_at <= now() - $3::interval,
+					EXISTS (SELECT 1 FROM tg_appeals ap WHERE ap.click_id = c.id)
+				FROM tg_clicks c JOIN tg_plans p ON p.id = c.plan_id
+				WHERE c.id = $1 AND `+sc.clicks(2)+` FOR UPDATE OF c`, clickID, sc.id(), fmt.Sprintf("%d days", tgAppealDays)).
+				Scan(&merchant, &charged, &backed, &old, &appealed)
+			if isNoRows(err) {
+				return ErrNotFound
+			} else if err != nil {
+				return err
+			}
+			switch {
+			case !charged || backed != nil:
+				return Err(http.StatusConflict, "TG_NOT_PAID", "this click was not paid for, or was given back already")
+			case appealed:
+				return Err(http.StatusConflict, "TG_APPEALED", "this click was appealed already")
+			case old:
+				return Err(http.StatusConflict, "TG_APPEAL_LATE", fmt.Sprintf("a click is appealed within %d days", tgAppealDays))
+			}
+			var by *int64
+			if user != nil {
+				by = &user.ID
+			}
+			_, err = tx.Exec(ctx, `INSERT INTO tg_appeals (click_id, merchant_id, note, asked_by) VALUES ($1, $2, $3, $4)`, clickID, merchant, note, by)
 			return err
-		}
-		switch {
-		case !charged || backed != nil:
-			return Err(http.StatusConflict, "TG_NOT_PAID", "this click was not paid for, or was given back already")
-		case appealed:
-			return Err(http.StatusConflict, "TG_APPEALED", "this click was appealed already")
-		case old:
-			return Err(http.StatusConflict, "TG_APPEAL_LATE", fmt.Sprintf("a click is appealed within %d days", tgAppealDays))
-		}
-		var by *int64
-		if user != nil {
-			by = &user.ID
-		}
-		_, err = tx.Exec(ctx, `INSERT INTO tg_appeals (click_id, merchant_id, note, asked_by) VALUES ($1, $2, $3, $4)`, clickID, merchant, note, by)
-		return err
+		})
 	})
 	if err != nil {
 		return nil, err
@@ -183,7 +185,9 @@ func (a *App) tgAppeals(ctx context.Context, where, order string, args []any) (*
 // wrote none); refused, with why the merchant reads.
 func (a *App) DecideTgAppeal(ctx context.Context, actor AdminActor, id int64, ok bool, note, idemKey string) (*TgAppeal, error) {
 	note = strings.TrimSpace(note)
-	if n := len([]rune(note)); (!ok && n < 2) || n > 200 {
+	// let through with no why, the merchant reads its own; one written is as
+	// long as any other
+	if n := len([]rune(note)); n < 2 && !(ok && n == 0) || n > 200 {
 		return nil, ErrValidation("write why (2 to 200 characters)")
 	}
 	if ok {
@@ -192,42 +196,34 @@ func (a *App) DecideTgAppeal(ctx context.Context, actor AdminActor, id int64, ok
 		}
 	}
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
-		scope := fmt.Sprintf("tg-appeal:%d", id)
-		if ok {
-			var done bool
-			if replayed, err := idemBegin(ctx, tx, scope, idemKey, hashJSON([]any{ok, note}), &done); err != nil || replayed {
+		return idemOnce(ctx, tx, fmt.Sprintf("tg-appeal:%d", id), idemKey, []any{ok, note}, func() error {
+			var click int64
+			var status, asked string
+			err := tx.QueryRow(ctx, `SELECT click_id, status, note FROM tg_appeals WHERE id = $1 FOR UPDATE`, id).Scan(&click, &status, &asked)
+			if isNoRows(err) {
+				return ErrNotFound
+			} else if err != nil {
 				return err
 			}
-		}
-		var click int64
-		var status, asked string
-		err := tx.QueryRow(ctx, `SELECT click_id, status, note FROM tg_appeals WHERE id = $1 FOR UPDATE`, id).Scan(&click, &status, &asked)
-		if isNoRows(err) {
-			return ErrNotFound
-		} else if err != nil {
-			return err
-		}
-		if status != "asked" {
-			return Err(http.StatusConflict, "TG_DECIDED", "this appeal was answered already")
-		}
-		if !ok {
-			if _, err := tx.Exec(ctx, `UPDATE tg_appeals SET status = 'refused', answer = $2, decided_by = $3, decided_at = now() WHERE id = $1`,
-				id, note, actor.ID); err != nil {
-				return err
+			if status != "asked" {
+				return Err(http.StatusConflict, "TG_DECIDED", "this appeal was answered already")
 			}
-			return adminAudit(ctx, tx, actor, "tg.appeal_refused", "tg_appeal", id, map[string]any{"click": click, "note": note})
-		}
-		why := note
-		if why == "" {
-			why = "申诉通过 / appeal let through: " + asked
-			if r := []rune(why); len(r) > 200 {
-				why = string(r[:200])
+			if !ok {
+				if _, err := tx.Exec(ctx, `UPDATE tg_appeals SET status = 'refused', answer = $2, decided_by = $3, decided_at = now() WHERE id = $1`,
+					id, note, actor.ID); err != nil {
+					return err
+				}
+				return adminAudit(ctx, tx, actor, "tg.appeal_refused", "tg_appeal", id, map[string]any{"click": click, "note": note})
 			}
-		}
-		if err := backTgClick(ctx, tx, actor, click, why); err != nil {
-			return err
-		}
-		return idemSave(ctx, tx, scope, idemKey, true)
+			why := note
+			if why == "" {
+				why = "申诉通过 / appeal let through: " + asked
+				if r := []rune(why); len(r) > 200 {
+					why = string(r[:200])
+				}
+			}
+			return backTgClick(ctx, tx, actor, click, why)
+		})
 	})
 	if err != nil {
 		return nil, err
@@ -421,27 +417,29 @@ func (a *App) AdminTgReports(ctx context.Context, done bool, before int64) (*TgR
 
 // DoneTgReport marks a report looked at, with what the platform did (to
 // pause the plan is PauseTgPlan's).
-func (a *App) DoneTgReport(ctx context.Context, actor AdminActor, id int64, note string) error {
+func (a *App) DoneTgReport(ctx context.Context, actor AdminActor, id int64, note, idemKey string) error {
 	note = strings.TrimSpace(note)
 	if n := len([]rune(note)); n < 2 || n > 200 {
 		return ErrValidation("write what was done (2 to 200 characters)")
 	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `UPDATE tg_reports SET done_at = now(), done_by = $2, answer = $3 WHERE id = $1 AND done_at IS NULL`, id, actor.ID, note)
-		if err != nil {
-			return err
-		}
-		if tag.RowsAffected() == 0 {
-			var n int
-			if err := tx.QueryRow(ctx, `SELECT count(*) FROM tg_reports WHERE id = $1`, id).Scan(&n); err != nil {
+		return idemOnce(ctx, tx, fmt.Sprintf("tg-report-done:%d", id), idemKey, note, func() error {
+			tag, err := tx.Exec(ctx, `UPDATE tg_reports SET done_at = now(), done_by = $2, answer = $3 WHERE id = $1 AND done_at IS NULL`, id, actor.ID, note)
+			if err != nil {
 				return err
 			}
-			if n == 0 {
-				return ErrNotFound
+			if tag.RowsAffected() == 0 {
+				var n int
+				if err := tx.QueryRow(ctx, `SELECT count(*) FROM tg_reports WHERE id = $1`, id).Scan(&n); err != nil {
+					return err
+				}
+				if n == 0 {
+					return ErrNotFound
+				}
+				return Err(http.StatusConflict, "TG_DONE", "this report was looked at already")
 			}
-			return Err(http.StatusConflict, "TG_DONE", "this report was looked at already")
-		}
-		return adminAudit(ctx, tx, actor, "tg.report_done", "tg_report", id, map[string]any{"note": note})
+			return adminAudit(ctx, tx, actor, "tg.report_done", "tg_report", id, map[string]any{"note": note})
+		})
 	})
 }
 
@@ -540,28 +538,30 @@ func (a *App) BlockTgMerchant(ctx context.Context, actor AdminActor, merchantID 
 }
 
 // LiftTgBlock lets a merchant back to the ads, with why.
-func (a *App) LiftTgBlock(ctx context.Context, actor AdminActor, id int64, note string) (*TgBlock, error) {
+func (a *App) LiftTgBlock(ctx context.Context, actor AdminActor, id int64, note, idemKey string) (*TgBlock, error) {
 	note = strings.TrimSpace(note)
 	if n := len([]rune(note)); n < 2 || n > 200 {
 		return nil, ErrValidation("write why (2 to 200 characters)")
 	}
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
-		var merchant int64
-		err := tx.QueryRow(ctx, `UPDATE tg_blocks SET lifted_at = now(), lifted_by = $2, lift_note = $3 WHERE id = $1 AND lifted_at IS NULL
-			RETURNING merchant_id`, id, actor.ID, note).Scan(&merchant)
-		if isNoRows(err) {
-			var n int
-			if err := tx.QueryRow(ctx, `SELECT count(*) FROM tg_blocks WHERE id = $1`, id).Scan(&n); err != nil {
+		return idemOnce(ctx, tx, fmt.Sprintf("tg-block-lift:%d", id), idemKey, note, func() error {
+			var merchant int64
+			err := tx.QueryRow(ctx, `UPDATE tg_blocks SET lifted_at = now(), lifted_by = $2, lift_note = $3 WHERE id = $1 AND lifted_at IS NULL
+				RETURNING merchant_id`, id, actor.ID, note).Scan(&merchant)
+			if isNoRows(err) {
+				var n int
+				if err := tx.QueryRow(ctx, `SELECT count(*) FROM tg_blocks WHERE id = $1`, id).Scan(&n); err != nil {
+					return err
+				}
+				if n == 0 {
+					return ErrNotFound
+				}
+				return Err(http.StatusConflict, "TG_LIFTED", "this was lifted already")
+			} else if err != nil {
 				return err
 			}
-			if n == 0 {
-				return ErrNotFound
-			}
-			return Err(http.StatusConflict, "TG_LIFTED", "this was lifted already")
-		} else if err != nil {
-			return err
-		}
-		return adminAudit(ctx, tx, actor, "tg.block_lifted", "merchant", merchant, map[string]any{"block": id, "note": note})
+			return adminAudit(ctx, tx, actor, "tg.block_lifted", "merchant", merchant, map[string]any{"block": id, "note": note})
+		})
 	})
 	if err != nil {
 		return nil, err

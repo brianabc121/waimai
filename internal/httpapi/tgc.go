@@ -48,6 +48,7 @@ func (s *Server) tgcRoutes(api, admin *gin.RouterGroup) {
 	api.POST("/customer/tg/clicks/:id/appeal", w, s.appealTgcClick)
 	admin.GET("/tgc/boosts", s.adminTgBoosts)
 	admin.POST("/tgc/boosts/:id/pause", s.adminPauseTgBoost)
+	admin.GET("/tgc/people/:id", s.adminTgcPerson)
 	admin.GET("/tgc/blocks", s.adminTgcBlocks)
 	admin.POST("/tgc/blocks", s.adminBlockTgc)
 	admin.POST("/tgc/blocks/:id/lift", s.adminLiftTgcBlock)
@@ -155,6 +156,15 @@ func (s *Server) adminTgcBlocks(c *gin.Context) {
 	reply(c, gin.H{"blocks": out}, err)
 }
 
+func (s *Server) adminTgcPerson(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	out, err := s.App.AdminTgcPerson(c, id)
+	reply(c, gin.H{"person": out}, err)
+}
+
 func (s *Server) adminBlockTgc(c *gin.Context) {
 	var in app.TgcBlockInput
 	if !bind(c, &in) {
@@ -224,7 +234,7 @@ func (s *Server) adminSetTgMarketCat(c *gin.Context) {
 
 func (s *Server) myTgc(c *gin.Context) {
 	if cu, ok := s.me(c); ok {
-		out, err := s.App.MyTgc(c, cu.ID, c.Query("currency"))
+		out, err := s.App.MyTgc(c, cu.ID, c.Query("currency"), tgBefore(c))
 		reply(c, out, err)
 	}
 }
@@ -330,7 +340,7 @@ func (s *Server) adminTgcBill(c *gin.Context) {
 }
 
 func (s *Server) adminTgcWallets(c *gin.Context) {
-	out, err := s.App.AdminTgcWallets(c, c.Query("q"), queryInt(c, "customer_id"), c.Query("currency"))
+	out, err := s.App.AdminTgcWallets(c, c.Query("q"), queryInt(c, "customer_id"), c.Query("currency"), queryInt(c, "before"))
 	reply(c, out, err)
 }
 

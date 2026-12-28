@@ -3179,7 +3179,7 @@ func TestBalanceSampleMerchantBalanceToTg(t *testing.T) {
 	if len(board.Balances) != 1 || board.Balances[0].ToTg != 50000 || board.Balances[0].Balance != 74000 {
 		t.Fatalf("B-S93 the platform's board: %+v", board.Balances)
 	}
-	tgb, err := a.AdminTgWallets(ctx, "", s.merchantID, "PHP")
+	tgb, err := a.AdminTgWallets(ctx, "", s.merchantID, "PHP", 0)
 	noErr(t, err)
 	if len(tgb.Wallets) != 1 || tgb.Wallets[0].FromBalance != 50000 || tgb.Wallets[0].PaidBack != 20000 || len(tgb.Lines) != 4 {
 		t.Fatalf("B-S93 the platform's 推广金: %+v", tgb)
@@ -3392,7 +3392,7 @@ func TestBalanceSampleTgAppeal(t *testing.T) {
 	s.tg(t, "B-S97 the hour", tgAccts{Balance: 49300, Paid: -50000, Spent: 700})
 	cs := s.clicks(t) // newest first: 1.85, 2.40, 2.75
 	for _, c := range cs[1:] {
-		_, err := a.AppealTgClick(ctx, s.owner, s.branchID, c.ID, "同一台手机一分钟点了三次")
+		_, err := a.AppealTgClick(ctx, s.owner, s.branchID, c.ID, "同一台手机一分钟点了三次", "")
 		noErr(t, err)
 	}
 	l, err := a.AdminTgAppeals(ctx, "asked", s.merchantID, 0)
@@ -3454,7 +3454,7 @@ func TestBalanceSampleTgChain(t *testing.T) {
 	}
 	tgBookHour(t, x.merchantID)
 	x.tg(t, "B-S98 the hour", tgAccts{Balance: 29300, Paid: -30000, Spent: 700})
-	l, err := a.HQTgClicks(ctx, x.scope, x.brand, "", 0)
+	l, err := a.HQTgClicks(ctx, x.scope, x.brand, "", "", 0)
 	noErr(t, err)
 	var journals int
 	noErr(t, a.DB.QueryRow(ctx, `SELECT count(DISTINCT journal_id) FROM tg_clicks WHERE plan_id = $1`, x.plan).Scan(&journals))
@@ -3462,15 +3462,15 @@ func TestBalanceSampleTgChain(t *testing.T) {
 		t.Fatalf("B-S98 the clicks, in one journal: %d %+v", journals, l.Clicks)
 	}
 	for _, b := range []int64{x.t, x.s} {
-		if own, err := a.MerchantTgClicks(ctx, b, 0, "", 0); err != nil || len(own.Clicks) != 0 {
+		if own, err := a.MerchantTgClicks(ctx, b, 0, "", "", 0); err != nil || len(own.Clicks) != 0 {
 			t.Fatalf("B-S98 store %d reads the head office's clicks: %v %v", b, own, err)
 		}
 	}
 	// T's store cannot appeal it: not the store's plan, nothing moves
-	_, err = a.AppealTgClick(ctx, x.owner, x.t, l.Clicks[1].ID, "同一个网络连点")
+	_, err = a.AppealTgClick(ctx, x.owner, x.t, l.Clicks[1].ID, "同一个网络连点", "")
 	wantCode(t, err, "NOT_FOUND")
 	x.tg(t, "B-S98 the store's appeal", tgAccts{Balance: 29300, Paid: -30000, Spent: 700})
-	_, err = a.AppealHQTgClick(ctx, x.owner, x.scope, l.Clicks[1].ID, "同一个网络连点")
+	_, err = a.AppealHQTgClick(ctx, x.owner, x.scope, l.Clicks[1].ID, "同一个网络连点", "")
 	noErr(t, err)
 	ap, err := a.AdminTgAppeals(ctx, "asked", x.merchantID, 0)
 	noErr(t, err)

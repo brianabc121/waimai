@@ -96,15 +96,15 @@ func (a *App) HQTgEstimate(ctx context.Context, sc *HQScope, office, chainID int
 }
 
 // HQTgClicks is the clicks of the head office brands, at every outlet (the
-// store on each): of one of them, of a day.
-func (a *App) HQTgClicks(ctx context.Context, sc *HQScope, chainID int64, day string, before int64) (*TgClickList, error) {
-	return a.tgClicksOf(ctx, hqTgScope(sc), chainID, day, before)
+// store on each): of one of them, of a day, paid for or not.
+func (a *App) HQTgClicks(ctx context.Context, sc *HQScope, chainID int64, day, paid string, before int64) (*TgClickList, error) {
+	return a.tgClicksOf(ctx, hqTgScope(sc), chainID, day, paid, before)
 }
 
 // AppealHQTgClick is the head office's appeal of a paid click of one of
 // its head office brands.
-func (a *App) AppealHQTgClick(ctx context.Context, user *User, sc *HQScope, clickID int64, note string) (*TgClick, error) {
-	return a.appealTgClick(ctx, user, hqTgScope(sc), clickID, note)
+func (a *App) AppealHQTgClick(ctx context.Context, user *User, sc *HQScope, clickID int64, note, idemKey string) (*TgClick, error) {
+	return a.appealTgClick(ctx, user, hqTgScope(sc), clickID, note, idemKey)
 }
 
 // HQTgData is the head office brands' data, in the days of the store the

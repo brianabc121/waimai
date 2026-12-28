@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -229,9 +230,11 @@ func tgWordState(ctx context.Context, q Querier, b *Branch, term string, others 
 }
 
 // saveTgWords sets a plan's words (TG18, TG19): the ones the owner left out
-// go, a word the platform has said yes or no to keeps what it said unless
-// it now holds a store's name or a word kept off, the rest are looked at
-// again (a word let go after being kept off waits for the platform anew).
+// go, a word the platform has said yes or no to keeps what it said, taken
+// out and put back meanwhile too (tg_word_looks: review bea0966 B50b-2),
+// unless it now holds a store's name or a word kept off; the rest are
+// looked at again (one let be bought and kept off since waits for the
+// platform anew once it is let go; one refused stays so).
 func saveTgWords(ctx context.Context, tx pgx.Tx, b *Branch, plan int64, words []TgWordInput) error {
 	keep := make([]string, 0, len(words))
 	for _, w := range words {
@@ -252,14 +255,17 @@ func saveTgWords(ctx context.Context, tx pgx.Tx, b *Branch, plan int64, words []
 		if err != nil {
 			return err
 		}
-		// the platform's word on a word stands, unless it now holds a
-		// store's name or a word kept off
-		if _, err := tx.Exec(ctx, `INSERT INTO tg_bids (plan_id, kind, term, bid, status, why, alias) VALUES ($1, 'search', $2, $3, $4, $5, $6)
-			ON CONFLICT (plan_id, kind, term) DO UPDATE SET bid = EXCLUDED.bid, alias = EXCLUDED.alias,
-				status = CASE WHEN tg_bids.reviewed_at IS NOT NULL AND EXCLUDED.why = '' AND tg_bids.why IN ('', 'platform')
-					THEN tg_bids.status ELSE EXCLUDED.status END,
-				why = CASE WHEN tg_bids.reviewed_at IS NOT NULL AND EXCLUDED.why = '' AND tg_bids.why IN ('', 'platform')
-					THEN tg_bids.why ELSE EXCLUDED.why END`,
+		if why != "" {
+			if _, err := tx.Exec(ctx, `DELETE FROM tg_word_looks WHERE plan_id = $1 AND term = $2 AND status = 'ok'`, plan, w.Term); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO tg_bids (plan_id, kind, term, bid, status, why, alias, note, reviewed_by, reviewed_at)
+			SELECT $1, 'search', $2, $3, COALESCE(l.status, $4), CASE WHEN l.status = 'refused' THEN 'platform' ELSE $5 END, $6,
+				COALESCE(l.note, ''), l.reviewed_by, l.reviewed_at
+			FROM (SELECT 1) one LEFT JOIN tg_word_looks l ON l.plan_id = $1 AND l.term = $2 AND $5 = ''
+			ON CONFLICT (plan_id, kind, term) DO UPDATE SET bid = EXCLUDED.bid, alias = EXCLUDED.alias, status = EXCLUDED.status,
+				why = EXCLUDED.why, note = EXCLUDED.note, reviewed_by = EXCLUDED.reviewed_by, reviewed_at = EXCLUDED.reviewed_at`,
 			plan, w.Term, w.Bid, status, why, alias); err != nil {
 			return err
 		}
@@ -308,21 +314,32 @@ type TgWordToLook struct {
 type TgWordList struct {
 	Words []TgWordToLook `json:"words"`
 	More  bool           `json:"more"`
+	// Next: where the next page goes on from
+	Next string `json:"next,omitempty"`
 }
 
 // AdminTgWords lists the words of a state (default review: waiting),
-// oldest first while waiting, the last looked at first otherwise.
-func (a *App) AdminTgWords(ctx context.Context, status, country string, before int64) (*TgWordList, error) {
+// oldest first while waiting, the last looked at first otherwise (one
+// refused by itself, by when it was added). before is a page's Next.
+func (a *App) AdminTgWords(ctx context.Context, status, country, before string) (*TgWordList, error) {
 	if status == "" {
 		status = "review"
 	}
 	if status != "review" && status != "ok" && status != "refused" {
 		return nil, ErrValidation("a state is review, ok or refused")
 	}
-	order := "x.id DESC"
-	cmp := "($3 = 0 OR x.id < $3)"
+	// the page before's last word: when it was looked at, in microseconds,
+	// and its id
+	var at, last int64
+	if before != "" {
+		if n, err := fmt.Sscanf(before, "%d-%d", &at, &last); n != 2 || err != nil || last <= 0 {
+			return nil, ErrValidation("before is the last page's next")
+		}
+	}
+	order, cmp := `floor(extract(epoch FROM COALESCE(x.reviewed_at, x.created_at)) * 1000000)::bigint DESC, x.id DESC`,
+		`($3::bigint = 0 OR (floor(extract(epoch FROM COALESCE(x.reviewed_at, x.created_at)) * 1000000)::bigint, x.id) < ($4::bigint, $3::bigint))`
 	if status == "review" {
-		order, cmp = "x.id", "($3 = 0 OR x.id > $3)"
+		order, cmp = "x.id", "($3::bigint = 0 OR x.id > $3::bigint) AND $4::bigint = $4::bigint"
 	}
 	out := &TgWordList{Words: []TgWordToLook{}}
 	err := rowsEach(ctx, a.DB, `SELECT x.id, x.term, x.bid, x.status, x.why, x.note, x.alias, p.id, p.merchant_id, m.name, b.name, COALESCE(cb.name, br.name),
@@ -330,7 +347,7 @@ func (a *App) AdminTgWords(ctx context.Context, status, country string, before i
 		FROM tg_bids x JOIN tg_plans p ON p.id = x.plan_id JOIN merchants m ON m.id = p.merchant_id JOIN branches b ON b.id = p.branch_id
 		LEFT JOIN brands br ON br.id = p.brand_id LEFT JOIN chain_brands cb ON cb.id = p.chain_brand_id LEFT JOIN users u ON u.id = x.reviewed_by
 		WHERE x.kind = 'search' AND x.status = $1 AND ($2 = '' OR b.country_code = $2) AND `+cmp+`
-		ORDER BY `+order+` LIMIT 51`, []any{status, strings.ToUpper(country), before}, func(r pgx.Rows) error {
+		ORDER BY `+order+` LIMIT 51`, []any{status, strings.ToUpper(country), last, at}, func(r pgx.Rows) error {
 		var w TgWordToLook
 		if err := r.Scan(&w.ID, &w.Term, &w.Bid, &w.Status, &w.Why, &w.Note, &w.Alias, &w.PlanID, &w.MerchantID, &w.MerchantName,
 			&w.BranchName, &w.BrandName, &w.Country, &w.Currency, &w.CreatedAt, &w.ReviewedAt, &w.ReviewedBy); err != nil {
@@ -341,6 +358,12 @@ func (a *App) AdminTgWords(ctx context.Context, status, country string, before i
 	})
 	if len(out.Words) > 50 {
 		out.Words, out.More = out.Words[:50], true
+		w := out.Words[49]
+		looked := w.CreatedAt
+		if w.ReviewedAt != nil {
+			looked = *w.ReviewedAt
+		}
+		out.Next = fmt.Sprintf("%d-%d", looked.UnixMicro(), w.ID)
 	}
 	return out, err
 }
@@ -348,7 +371,7 @@ func (a *App) AdminTgWords(ctx context.Context, status, country string, before i
 // LookAtTgWord is the platform's word on a word (TG19): it may be bought,
 // or not, with why, which the owner reads. A word holding another store's
 // name or one kept off stays refused.
-func (a *App) LookAtTgWord(ctx context.Context, actor AdminActor, id int64, ok bool, note string) (*TgWordToLook, error) {
+func (a *App) LookAtTgWord(ctx context.Context, actor AdminActor, id int64, ok bool, note, idemKey string) (*TgWordToLook, error) {
 	note = strings.TrimSpace(note)
 	if !ok && note == "" {
 		return nil, ErrValidation("say why the word may not be bought")
@@ -357,25 +380,34 @@ func (a *App) LookAtTgWord(ctx context.Context, actor AdminActor, id int64, ok b
 		return nil, ErrValidation("the note is up to 200 characters")
 	}
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
-		var why, term string
-		err := tx.QueryRow(ctx, `SELECT why, term FROM tg_bids WHERE id = $1 AND kind = 'search' FOR UPDATE`, id).Scan(&why, &term)
-		if isNoRows(err) {
-			return ErrNotFound
-		} else if err != nil {
-			return err
-		}
-		if why == "brand" || why == "banned" {
-			return Err(http.StatusConflict, "TG_WORD_KEPT_OFF", "the word holds another store's name or a word kept off")
-		}
-		status, w := "ok", ""
-		if !ok {
-			status, w = "refused", "platform"
-		}
-		if _, err := tx.Exec(ctx, `UPDATE tg_bids SET status = $2, why = $3, note = $4, reviewed_by = $5, reviewed_at = now() WHERE id = $1`,
-			id, status, w, note, actor.ID); err != nil {
-			return err
-		}
-		return adminAudit(ctx, tx, actor, "tg.word", "tg_bid", id, map[string]any{"term": term, "ok": ok, "note": note})
+		return idemOnce(ctx, tx, fmt.Sprintf("tg-word:%d", id), idemKey, []any{ok, note}, func() error {
+			var why, term string
+			err := tx.QueryRow(ctx, `SELECT why, term FROM tg_bids WHERE id = $1 AND kind = 'search' FOR UPDATE`, id).Scan(&why, &term)
+			if isNoRows(err) {
+				return ErrNotFound
+			} else if err != nil {
+				return err
+			}
+			if why == "brand" || why == "banned" {
+				return Err(http.StatusConflict, "TG_WORD_KEPT_OFF", "the word holds another store's name or a word kept off")
+			}
+			status, w := "ok", ""
+			if !ok {
+				status, w = "refused", "platform"
+			}
+			if _, err := tx.Exec(ctx, `UPDATE tg_bids SET status = $2, why = $3, note = $4, reviewed_by = $5, reviewed_at = now() WHERE id = $1`,
+				id, status, w, note, actor.ID); err != nil {
+				return err
+			}
+			// and for when the owner takes it out and puts it back
+			if _, err := tx.Exec(ctx, `INSERT INTO tg_word_looks (plan_id, term, status, note, reviewed_by, reviewed_at)
+					SELECT plan_id, term, status, note, reviewed_by, reviewed_at FROM tg_bids WHERE id = $1
+				ON CONFLICT (plan_id, term) DO UPDATE SET status = EXCLUDED.status, note = EXCLUDED.note, reviewed_by = EXCLUDED.reviewed_by,
+					reviewed_at = EXCLUDED.reviewed_at`, id); err != nil {
+				return err
+			}
+			return adminAudit(ctx, tx, actor, "tg.word", "tg_bid", id, map[string]any{"term": term, "ok": ok, "note": note})
+		})
 	})
 	if err != nil {
 		return nil, err
@@ -441,6 +473,11 @@ func (a *App) BanTgWord(ctx context.Context, actor AdminActor, country, word, no
 		}
 		if _, err := tx.Exec(ctx, `UPDATE tg_bids x SET status = 'refused', why = 'banned' FROM tg_plans p JOIN branches b ON b.id = p.branch_id
 			WHERE x.plan_id = p.id AND x.kind = 'search' AND strpos(x.term, $2) > 0 AND ($1 = '' OR b.country_code = $1)`, country, term); err != nil {
+			return err
+		}
+		// let go one day, they wait for the platform anew
+		if _, err := tx.Exec(ctx, `DELETE FROM tg_word_looks l USING tg_plans p, branches b WHERE p.id = l.plan_id AND b.id = p.branch_id
+			AND l.status = 'ok' AND strpos(l.term, $2) > 0 AND ($1 = '' OR b.country_code = $1)`, country, term); err != nil {
 			return err
 		}
 		// nor is it another word's alias (review bea0966 B50b-1)

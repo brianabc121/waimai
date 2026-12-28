@@ -8,8 +8,8 @@ export interface TgcWalletRow {
   customer_id: number; name?: string; phone?: string; currency: string
   available: number; balance: number; pending: number; paid_in: number; spent: number; paid_back: number
 }
-export interface TgcLineRow { journal_id: number; kind: string; amount: number; after: number; note: string; by?: string; at: string; of: number }
-export interface TgcBoard { wallets: TgcWalletRow[]; lines?: TgcLineRow[]; limits: TgcLimits[]; topups_waiting: number; refunds_waiting: number }
+export interface TgcLineRow { id: number; journal_id: number; kind: string; amount: number; after: number; note: string; by?: string; at: string; of: number }
+export interface TgcBoard { wallets: TgcWalletRow[]; lines?: TgcLineRow[]; lines_more?: boolean; limits: TgcLimits[]; currencies?: string[]; topups_waiting: number; refunds_waiting: number }
 export interface TgcTopupRow {
   id: number; customer_id: number; currency: string; amount: number; account_id: number; method: string; paid_at: string
   ref_tail: string; payer_tail: string; note: string; status: string; confirmed?: number; decided_at?: string; decide_note: string
@@ -36,7 +36,9 @@ export interface TgcClickRow {
   customer_id?: number; viewer?: string; net?: string
 }
 export interface TgcAppealRow { id: number; click_id: number; customer_id: number; name: string; note: string; status: string; answer: string; at: string; decided_at?: string; click: TgcClickRow }
-export interface TgcBlockRow { id: number; customer_id: number; name: string; phone: string; note: string; until?: string; by: string; at: string; lifted_at?: string; lift_note: string }
+export interface TgcBlockRow { id: number; customer_id: number; name: string; phone: string; note: string; until?: string; by: string; at: string; lifted_at?: string; lift_note: string; standing: boolean }
+// who a number is, before they are barred
+export interface TgcPersonRow { id: number; name: string; phone: string; on: number; barred: boolean }
 export interface TgMarketCat { category: string; rule: string; note: string }
 
 // a list's query: what was picked, from whom, after which

@@ -466,21 +466,8 @@ func (a *App) WithdrawMerchantBalance(ctx context.Context, actor AdminActor, mer
 	var paidOn *string
 	switch in.Kind {
 	case MBPayout:
-		on, err := time.Parse("2006-01-02", in.PaidOn)
-		if err != nil {
-			return nil, ErrValidation("the date paid must be like 2026-12-05")
-		}
-		// a day that was: today in Manila, where the platform pays from
-		// (brian, review bea0966 B45-5), and no further back than a payment
-		// of fees may be (review d70f746 B45-5)
-		now := time.Now()
-		loc, err := time.LoadLocation(opsZone)
-		if err != nil {
+		if err := paidOnOK(in.PaidOn); err != nil {
 			return nil, err
-		}
-		if in.PaidOn > now.In(loc).Format("2006-01-02") || on.Before(now.Add(-feePayOldest-24*time.Hour)) {
-			return nil, ErrD(http.StatusUnprocessableEntity, "MB_PAID_ON", "the date paid is one of the last 90 days, today at the latest",
-				map[string]any{"days": int(feePayOldest / (24 * time.Hour))})
 		}
 		if in.TransferRef == "" || len([]rune(in.TransferRef)) > 100 {
 			return nil, ErrValidation("give the transfer reference")
@@ -920,4 +907,25 @@ func (a *App) StoreWithdrawals(ctx context.Context, branchID, before int64) ([]*
 		return nil, false, err
 	}
 	return a.listMBWithdrawals(ctx, false, before, `x.merchant_id = $1`, merchantID)
+}
+
+// paidOnOK checks the day the platform writes that it paid a merchant or a
+// person: a day that was (today in Manila, where the platform pays from:
+// brian, review bea0966 B45-5), and no further back than a payment of fees
+// may be (review d70f746 B45-5).
+func paidOnOK(day string) error {
+	on, err := time.Parse("2006-01-02", day)
+	if err != nil {
+		return ErrValidation("the date paid must be like 2026-12-05")
+	}
+	now := time.Now()
+	loc, err := time.LoadLocation(opsZone)
+	if err != nil {
+		return err
+	}
+	if day > now.In(loc).Format("2006-01-02") || on.Before(now.Add(-feePayOldest-24*time.Hour)) {
+		return ErrD(http.StatusUnprocessableEntity, "MB_PAID_ON", "the date paid is one of the last 90 days, today at the latest",
+			map[string]any{"days": int(feePayOldest / (24 * time.Hour))})
+	}
+	return nil
 }

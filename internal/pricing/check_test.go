@@ -2744,4 +2744,12 @@ func TestPricingCheckSamplesTg(t *testing.T) {
 	if q27 != 110 || s1 != 66000 || s2 != 77000 || s3 != 33000 || TgPrice(s3, q27, 700, 100) != 301 {
 		t.Fatalf("TG-S27 q %d, scores %d %d %d, price %d; hand-worked 1.10, 6.60 7.70 3.30, ₱3.01", q27, s1, s2, s3, TgPrice(s3, q27, 700, 100))
 	}
+	// TG-S29 a bid below the floor (TG17, TG26; review bea0966, the group of
+	// B01…-3): ₱0.80 at the floor ₱1.00, q 1.50, so 1.20 by the score. No
+	// auction takes it; what the plan's page guesses with is no more than
+	// the bid: the next's 0.90 → 0.90 ÷ 1.50 = 0.60 + 0.01 = 0.61, raised to
+	// the floor 1.00, held to the bid ₱0.80; nobody next: ₱0.80
+	if p, alone := TgPrice(9000, 150, 80, 100), TgPrice(0, 150, 80, 100); p != 80 || alone != 80 {
+		t.Fatalf("TG-S29 pays %d and alone %d, hand-worked 0.80 both", p, alone)
+	}
 }

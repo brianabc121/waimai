@@ -128,14 +128,14 @@ func (s *Server) adminTgReviewDecide(c *gin.Context, ok bool) {
 	reply(c, out, err)
 }
 
-// seenQuery is ?seen=, the codes of the ads the pages before showed (TG67);
-// the app keeps so many of them.
+// seenQuery is ?seen=, the codes of the ads the pages before showed, the
+// first shown first (TG67); the app keeps the last so many of them.
 func seenQuery(c *gin.Context) []string {
 	var out []string
 	for _, s := range strings.Split(c.Query("seen"), ",") {
-		if s = strings.TrimSpace(s); s != "" && len(out) < 100 {
+		if s = strings.TrimSpace(s); s != "" {
 			out = append(out, s)
 		}
 	}
-	return out
+	return out[max(0, len(out)-100):]
 }
