@@ -190,11 +190,15 @@ watch(() => [props.country, mall.loc?.lat, mall.loc?.lng, mall.loc?.region?.coun
 .pz-tools { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .pz-info { flex: 1 1 0; min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 12px; font-size: 13px; color: var(--muted); }
 .pz-info > small, .pz-info > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
-.pzpc .pz-search { flex: 0 1 320px; min-width: 160px; height: 38px; background: var(--paper); border: 1px solid var(--line); }
+/* the search takes what the row leaves, up to 320: the city's name is not cut
+   while the search is wider than its least ("M…" in brian's screenshot of 活动,
+   2026-12-29); only then the city gives way. It takes it before the space
+   before it (.pzt-grow) does. */
+.pzpc .pz-search { flex: 1000 1 0; max-width: 320px; min-width: 160px; height: 38px; background: var(--paper); border: 1px solid var(--line); }
 .pzpc .pz-search input { font-size: 14px; }
 @media (max-width: 1279px) {
   .pz-pc { padding: 6px 20px 0; }
-  .pzpc .pz-search { flex-basis: 220px; min-width: 130px; }
+  .pzpc .pz-search { max-width: 220px; min-width: 130px; }
 }
 </style>
 

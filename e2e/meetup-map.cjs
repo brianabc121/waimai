@@ -2,8 +2,9 @@
 // (docs/MEETUP_DESIGN.md §20.5, 第二批③): two meetups in Makati, one at a
 // park and one at someone's home. On a phone the channel's 地图 shows the
 // park's pin and only an area for the home, a tap shows the card; on a
-// computer the city's own address /events/ph/makati has the map beside the
-// list. Read without scripts, the park's page carries schema.org Event and
+// computer the city's own address /events/ph/makati shows the cards without
+// the map (brian 2026-12-29: no map until asked for) and 地图 at the second
+// row's end puts it beside the list. Read without scripts, the park's page carries schema.org Event and
 // is in the sitemap; the home's says noindex and is not.
 // Posts are let out in the database, so it needs DATABASE_URL and psql.
 // Usage: BASE_URL=http://localhost:8080 DATABASE_URL=... node e2e/meetup-map.cjs   (seed data, OTP_DEV_ECHO=true, SEO_NOINDEX=false, GOOGLE_MAPS_API_KEY=stub)
@@ -113,18 +114,24 @@ await v.click(tid('meetups-map-toggle'))
 await v.waitForSelector(tid('meetups-list'))
 step('a phone\'s 地图: the park\'s pin and card, the home only an area')
 
-// ---- a computer: the city's own address, the map beside the list ----
+// ---- a computer: the city's own address, no map until 地图, then beside the list ----
 const pc = await open({ width: 1440, height: 900 })
 await pc.goto(BASE + `/events/ph/${makati.slug}`)
 await pc.waitForSelector(tid('meetups-list'))
 expect((await pc.innerText(tid('meetups-loc'))).includes('Makati'), 'the address names Makati')
 await pc.fill(tid('meetups-search'), word)
 await pc.press(tid('meetups-search'), 'Enter')
+await pc.waitForSelector(`${tid('meetup-item')}[data-code="${park.code}"]`)
+expect(!(await pc.locator(tid('meetups-map')).count()), 'no map on a computer until asked for')
+await shot(pc, 'hz-32-list-pc')
+await pc.click(tid('meetups-map-toggle'))
 await pc.waitForSelector(`${tid('meetup-pin')}[data-code="${park.code}"]`)
-expect(!(await pc.locator(tid('meetups-map-toggle')).count()), 'no switch on a computer: the map is always there')
+expect(await pc.locator(tid('meetups-list')).isVisible(), 'the list stays beside the map')
 await pc.hover(`${tid('meetup-item')}[data-code="${park.code}"]`)
-await shot(pc, 'hz-32-map-pc')
-step('a computer: /events/ph/makati with the map beside the list')
+await shot(pc, 'hz-33-map-pc')
+await pc.click(tid('meetups-map-toggle'))
+await pc.waitForSelector(tid('meetups-map'), { state: 'detached' })
+step('a computer: /events/ph/makati without the map, 地图 puts it beside the list and takes it away')
 
 // ---- read without scripts: Event for the park, noindex for the home ----
 const read = async (path) => (await fetch(BASE + path)).text()
