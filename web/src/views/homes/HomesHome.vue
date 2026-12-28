@@ -5,15 +5,17 @@
 // the country. Three tabs, 租房, 买房 and 商铺写字楼 (/homes, /homes/sale,
 // /homes/biz; the last one is remembered; shops are the stores', FY17); filters: how it is let, the price, bedrooms,
 // furniture, pets, cooking, a short stay, when one can move in, a video, a
-// foreigner may buy. On a computer one wide card a row and, on the right,
+// foreigner may buy. On a computer the homes in tiles, a photo over the
+// words (2026-12-29, §24: three a row on a wide screen), and on the right
 // "我的房源" and the advice against scams; on a phone a big card each and the
 // filters in a sheet. A country that turned homes off has no channel; one
 // that made them read-only shows them without "发布房源". A fourth tab,
 // 求租求购, is its own page (/homes/wanted, HomesWanted.vue); "有新房源提醒我"
 // keeps the filters as a search one hears of (FY9), and ?alert=<id> from its
-// notice opens them again. The map (FY8, HomesMap.vue): on a computer on the
-// right, on a phone 地图 instead of the list; "搜这一片" lists what that part
-// of the map shows. 离公司近 orders by a place one often goes (FY78,
+// notice opens them again. The map (FY8, HomesMap.vue) only once 地图 is
+// tapped, on a computer too (2026-12-29, §24): there on the right of the
+// list, on a phone instead of it; "搜这一片" lists what that part of the map
+// shows. 离公司近 orders by a place one often goes (FY78,
 // HousePlaces.vue), and the cards say how far from it. A city's address
 // (/homes/rent/ph/makati, /homes/sale/ph/makati/2br, §23.9; what search
 // engines are given) opens this with that city, tab and bedrooms chosen.
@@ -59,9 +61,9 @@ const blank = () => ({ sort: 'new', kind: '', biz: '', min: '', max: '', beds: [
 const f = reactive(blank())
 if (houseBedsOfSlug(props.beds) >= 0 && tab.value !== 'biz') f.beds = [houseBedsOfSlug(props.beds)]
 const cur = computed(() => currency.value || home.value?.currency || '')
-// the map: its key ('' none), shown (always on a computer), its pins, the part of it asked for
+// the map: its key ('' none), shown (地图 tapped, on a computer too: §24), its pins, the part of it asked for
 const key = ref(''), showMap = ref(false), pins = ref<HouseMapOut | null>(null), box = ref<HouseBox | null>(null)
-const mapOn = computed(() => !!key.value && (wide.value || showMap.value))
+const mapOn = computed(() => !!key.value && showMap.value)
 // the places one often goes (FY78): f.sort near1 / near2 orders by one
 const places = ref<HousePlace[]>([]), showPlaces = ref(false)
 const fromSlot = computed(() => f.sort === 'near1' ? 1 : f.sort === 'near2' ? 2 : 0)
@@ -167,6 +169,8 @@ watch(tab, d => {
 function search() { q.value = typed.value.trim(); listed = filterKey(); void load() }
 function clear() { typed.value = ''; q.value = ''; void load() }
 function reset() { Object.assign(f, blank(), { sort: f.sort }) }
+// nothing found: the words and the filters off, read once
+function resetAll() { reset(); typed.value = ''; q.value = ''; listed = filterKey(); void load() }
 const toggleBeds = (b: number) => { f.beds = f.beds.includes(b) ? f.beds.filter(x => x !== b) : [...f.beds, b].sort() }
 const priceName = computed(() => f.min || f.max ? `${f.min || '0'}–${f.max || '∞'}` : '')
 const bedsName = computed(() => f.beds.map(b => t('fy.beds.' + b)).join('、'))
@@ -283,10 +287,12 @@ const wanted = () => router.push('/homes/wanted')
       <button type="button" class="pzk-b" :class="{ on: extra }" data-testid="homes-filter" @click="showFilter = true">{{ t('fy.filters') }}<template v-if="extra"> {{ extra }}</template></button>
     </template>
     <template v-if="wide" #info>
-      <span data-testid="homes-total">{{ t('fy.total', { n: total }) }}<template v-if="city"> · {{ t('jb.city_km', { km: city.radius_km }) }}</template></span>
+      <span class="h-total" data-testid="homes-total">{{ t('fy.total', { n: total }) }}<template v-if="city"> · {{ t('jb.city_km', { km: city.radius_km }) }}</template></span>
       <select v-model="f.sort" class="h-sort" :aria-label="t('fy.sort.new')" data-testid="homes-sort">
         <option v-for="s in sorts" :key="s.v" :value="s.v">{{ s.name }}</option>
       </select>
+      <button v-if="key" type="button" class="pzk-b tog mapb" :class="{ on: showMap }" :aria-pressed="showMap" :title="t('fy.map.show')" data-testid="homes-map-toggle" @click="showMap = !showMap">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="m3.5 6.5 5-2 7 2.5 5-2v13l-5 2-7-2.5-5 2z" /><path d="M8.5 4.5v13M15.5 7v13" /></svg><span class="mt">{{ t('fy.map.show') }}</span></button>
     </template>
 
     <template v-if="!wide">
@@ -321,18 +327,20 @@ const wanted = () => router.push('/homes/wanted')
           <button type="button" class="h-alert" data-testid="homes-places" data-help="homes-places" @click="openPlaces">📍 {{ t('fy.pl.set') }}</button>
           <button v-if="mode !== 'off' && city" type="button" class="h-alert" data-testid="homes-keep-search" data-help="homes-keep-search" @click="keepSearch">🔔 {{ t('fy.al.keep') }}</button>
         </div>
-        <div class="hh-list" data-testid="homes-list">
-          <HomeCard v-for="h in list" :key="h.code" :h="h" :wide="wide" :from="fromName" @fav="on => fav(h, on)" />
+        <div class="hh-list" :class="{ tiles: wide }" data-testid="homes-list">
+          <HomeCard v-for="h in list" :key="h.code" :h="h" :from="fromName" @fav="on => fav(h, on)" />
         </div>
         <div v-if="!list.length && !far.length" class="card empty" data-testid="homes-none">
-          {{ q ? t('fy.none_q', { q }) : filters ? t('fy.none_filtered') : t('fy.none') }}
-          <template v-if="mode === 'open' && !q && !filters && tab !== 'biz'"><br /><button type="button" class="lnk" @click="create">{{ t('fy.new') }} ›</button></template>
+          <span class="em-art" aria-hidden="true"><svg viewBox="0 0 48 48" width="44" height="44" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"><path d="M6 22 24 7l18 15" /><path d="M11 18v22h26V18" /><path d="M20 40V29h8v11" /></svg></span>
+          <b>{{ q ? t('fy.none_q', { q }) : filters ? t('fy.none_filtered') : t('fy.none') }}</b>
+          <button v-if="q || filters" type="button" class="btn" data-testid="homes-none-reset" @click="resetAll">{{ t('fy.fl.reset') }}</button>
+          <button v-else-if="mode === 'open' && tab !== 'biz'" type="button" class="btn primary" data-testid="homes-none-new" @click="create">{{ t('fy.new') }}</button>
         </div>
         <button v-if="more" type="button" class="btn block" :disabled="busy" data-testid="homes-more" @click="load(false)">{{ t('fy.more') }}</button>
         <template v-else-if="far.length && city">
           <div class="farline" data-testid="homes-far">{{ t('pz.far_line', { km: city.radius_km }) }}</div>
-          <div class="hh-list" data-testid="homes-far-list">
-            <HomeCard v-for="h in far" :key="h.code" :h="h" :wide="wide" :from="fromName" @fav="on => fav(h, on)" />
+          <div class="hh-list" :class="{ tiles: wide }" data-testid="homes-far-list">
+            <HomeCard v-for="h in far" :key="h.code" :h="h" :from="fromName" @fav="on => fav(h, on)" />
           </div>
           <button v-if="farMore" type="button" class="btn block" :disabled="busy" data-testid="homes-far-more" @click="loadFar">{{ t('fy.more') }}</button>
         </template>
@@ -397,10 +405,19 @@ const wanted = () => router.push('/homes/wanted')
 </template>
 
 <style scoped>
-.empty { text-align: center; color: var(--muted); padding: 28px 12px; line-height: 1.8; }
-.lnk { border: 0; background: none; padding: 0; color: var(--red); font: inherit; font-weight: 600; cursor: pointer; min-height: 0; }
+.empty { display: grid; justify-items: center; gap: 12px; text-align: center; color: var(--muted); padding: 36px 16px 32px; font-size: 14.5px; line-height: 1.6; }
+.empty b { font-weight: 500; color: #6f5a4b; }
+.em-art { display: grid; place-items: center; width: 76px; height: 76px; border-radius: 50%; background: var(--gold-soft, #fbe7b3); color: #c9962b; }
+.empty .btn { min-width: 132px; }
+@media (min-width: 1024px) { .empty { padding: 64px 16px 60px; font-size: 15.5px; } .em-art { width: 92px; height: 92px; } }
+.mapb { margin-inline-start: 4px; }
+/* the second row on a computer: the count on one line, the order and 地图 never squeezed; below 1280 no count
+   (the tabs have it) and 地图 is its picture only */
+.h-total { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pz-info .h-sort, .mapb { flex: none; }
+@media (max-width: 1279px) { .h-total, .mapb .mt { display: none; } .pzk-b.mapb { padding: 0 10px; } :deep(.pz-info) { min-width: auto; } }
 .hh { display: grid; gap: 14px; }
-.hh.pc { grid-template-columns: minmax(0, 1fr) 320px; align-items: start; gap: 20px; }
+.hh.pc { grid-template-columns: minmax(0, 1fr) 300px; align-items: start; gap: 20px; }
 .hh.pc.map { grid-template-columns: minmax(0, 1fr) minmax(340px, 38%); }
 .side-map { height: max(360px, calc(100vh - 360px)); }
 .hh-map { height: max(360px, calc(100dvh - var(--tabbar-h, 56px) - 250px)); }
@@ -410,6 +427,12 @@ const wanted = () => router.push('/homes/wanted')
 .hh-main.dim { opacity: .6; }
 .hh-list { display: grid; gap: 14px; }
 @media (min-width: 640px) and (max-width: 1023px) { .hh-list { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* a computer: tiles, as many a row as fit (§24) */
+.hh-list.tiles { grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 18px 16px; }
+@media (hover: hover) {
+  .tiles :deep(.hc) { transition: box-shadow .15s ease, transform .15s ease; }
+  .tiles :deep(.hc:hover) { box-shadow: 0 8px 22px rgba(90, 40, 15, .14); transform: translateY(-2px); }
+}
 .hh-side { display: grid; gap: 14px; position: sticky; top: 12px; }
 .side-mine { display: grid; gap: 2px; text-decoration: none; color: var(--ink); }
 .side-mine small { color: var(--muted); }
