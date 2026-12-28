@@ -86,7 +86,11 @@ func scanHouseWant(r pgx.CollectableRow) (*HouseWant, error) {
 
 // houseWantLiveSQL: a want shown: out, open, its owner's account open.
 const houseWantLiveSQL = `w.status = 'published' AND w.phase = 'open' AND w.expires_at > now()
-	AND NOT EXISTS (SELECT 1 FROM house_countries k WHERE k.country_code = w.country_code AND k.mode = 'off')
+	AND ` + houseWantOpenSQL
+
+// houseWantOpenSQL: a want (w) others may read: its country has homes on, its
+// owner's account and community stand.
+const houseWantOpenSQL = `NOT EXISTS (SELECT 1 FROM house_countries k WHERE k.country_code = w.country_code AND k.mode = 'off')
 	AND EXISTS (SELECT 1 FROM customers c JOIN community_profiles cp ON cp.customer_id = c.id
 		WHERE c.id = w.customer_id AND c.closed_at IS NULL AND cp.off_at IS NULL)`
 
@@ -547,7 +551,8 @@ func (a *App) houseWantFor(ctx context.Context, viewer houseBy, code string) (*H
 		return nil, errHouseWantNotFound
 	}
 	rows, err := a.DB.Query(ctx, `SELECT `+houseWantCols+` FROM house_wants w WHERE w.code=$1 AND w.status <> 'deleted'
-		AND (w.customer_id = $2 OR w.status = 'published' AND EXISTS (SELECT 1 FROM customers c WHERE c.id = w.customer_id AND c.closed_at IS NULL))`,
+		AND (w.customer_id = $2 OR w.status = 'published' AND `+houseWantOpenSQL+` AND NOT EXISTS (SELECT 1 FROM customer_blocks b
+			WHERE (b.customer_id = $2 AND b.blocked_id = w.customer_id) OR (b.customer_id = w.customer_id AND b.blocked_id = $2)))`,
 		code, viewer.CustomerID)
 	if err != nil {
 		return nil, err
@@ -634,11 +639,12 @@ func (a *App) AnswerHouseWant(ctx context.Context, by houseBy, code string, in H
 	out := &StartedDeal{SentDeal: SentDeal{Tips: []string{}}}
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		var wantID, wanter int64
-		var deal, status, phase string
+		var deal, status, phase, country string
 		var agentsOK, current bool
-		err := tx.QueryRow(ctx, `SELECT w.id, w.customer_id, w.deal, w.status, w.phase, w.agents_ok, w.expires_at > now() FROM house_wants w
-			WHERE w.code=$1 AND EXISTS (SELECT 1 FROM customers c WHERE c.id = w.customer_id AND c.closed_at IS NULL) FOR NO KEY UPDATE`, code).
-			Scan(&wantID, &wanter, &deal, &status, &phase, &agentsOK, &current)
+		err := tx.QueryRow(ctx, `SELECT w.id, w.customer_id, w.deal, w.status, w.phase, w.agents_ok, w.expires_at > now(), w.country_code FROM house_wants w
+			WHERE w.code=$1 AND EXISTS (SELECT 1 FROM customers c JOIN community_profiles cp ON cp.customer_id = c.id
+				WHERE c.id = w.customer_id AND c.closed_at IS NULL AND cp.off_at IS NULL) FOR NO KEY UPDATE`, code).
+			Scan(&wantID, &wanter, &deal, &status, &phase, &agentsOK, &current, &country)
 		if isNoRows(err) || status != "published" {
 			return errHouseWantNotFound
 		}
@@ -657,11 +663,12 @@ func (a *App) AnswerHouseWant(ctx context.Context, by houseBy, code string, in H
 		}
 		col, who := by.owner()
 		var houseID, brandID int64
-		var hDeal, hStatus, hPhase string
+		var hDeal, hStatus, hPhase, hCountry string
+		var hPlaza *int64
 		var hCurrent, live bool
 		err = tx.QueryRow(ctx, `SELECT h.id, coalesce(h.brand_id, 0), h.deal, h.status, h.phase, h.expires_at > now(),
-				h.branch_id IS NULL OR `+houseStoreLiveSQL+` FROM house_listings h WHERE h.code=$1 AND h.`+col+`=$2`, in.Home, who).
-			Scan(&houseID, &brandID, &hDeal, &hStatus, &hPhase, &hCurrent, &live)
+				h.branch_id IS NULL OR `+houseStoreLiveSQL+`, h.country_code, h.plaza_id FROM house_listings h WHERE h.code=$1 AND h.`+col+`=$2`, in.Home, who).
+			Scan(&houseID, &brandID, &hDeal, &hStatus, &hPhase, &hCurrent, &live, &hCountry, &hPlaza)
 		if isNoRows(err) || !live {
 			return errHouseNotFound
 		}
@@ -674,6 +681,15 @@ func (a *App) AnswerHouseWant(ctx context.Context, by houseBy, code string, in H
 		}
 		if hDeal != deal && !(deal == "rent" && hDeal == "rent") {
 			return Err(http.StatusUnprocessableEntity, "HOUSE_WANT_DEAL", "a want to rent is answered with a home to rent, one to buy with one for sale")
+		}
+		// the same as asking about a home (mayStartHouseDeal), the other way
+		// round: homes open here, the city not read only, the same country
+		// (review bea0966 B51c-6)
+		if hCountry != country {
+			return Err(http.StatusUnprocessableEntity, "HOUSE_WANT_PLACE", "a want is answered with a home of its own country")
+		}
+		if err := houseTalksOn(ctx, tx, hCountry, hPlaza); err != nil {
+			return err
 		}
 		if by.CustomerID != 0 {
 			var blocked bool
@@ -693,6 +709,13 @@ func (a *App) AnswerHouseWant(ctx context.Context, by houseBy, code string, in H
 				return errCommunityOff
 			case w.offUntil != nil:
 				return errHouseStopped(*w.offUntil)
+			}
+			paused, err := dealPaused(ctx, tx, by.CustomerID)
+			if err != nil {
+				return err
+			}
+			if paused {
+				return errDealPaused
 			}
 		}
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('house_want:' || $1::bigint::text))`, wantID); err != nil {

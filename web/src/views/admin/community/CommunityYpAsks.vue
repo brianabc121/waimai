@@ -17,7 +17,13 @@ const status = ref(props.kind === 'claims' ? 'pending' : 'open')
 const claims = ref<AdminYpClaim[]>([]), numbers = ref<AdminYpNumber[]>([])
 const why = ref<Record<number, string>>({}), busy = ref(0), error = ref(''), note = ref('')
 const STATUSES = props.kind === 'claims' ? ['pending', 'approved', 'rejected', 'gone'] : ['open', 'upheld', 'rejected']
-const say = (e: unknown) => e instanceof ApiError ? e.message : String(e)
+// one who may not keep it by now: why, in the platform's words
+const say = (e: unknown) => {
+  if (!(e instanceof ApiError)) return String(e)
+  if (e.code !== 'YP_CLAIMER_CANT') return e.message
+  const k = 'ad.yp.cant.' + String((e.details as { why?: string } | undefined)?.why ?? ''), s = t(k)
+  return t('ad.yp.claimer_cant', { why: s === k ? e.message : s })
+}
 const whoLine = (w?: AdminYpWho | null) => w ? `${w.nickname} @${w.handle}` + (w.removed ? ' · ' + t('ad.yp.who_line', { n: w.removed }) : '') : '—'
 
 async function load() {

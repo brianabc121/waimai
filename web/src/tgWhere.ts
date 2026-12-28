@@ -3,7 +3,7 @@
 // brands' and whose 推广金 is the merchant's one book, read through one of
 // its stores. The page (TgView) provides it; its parts take it.
 import { inject, type InjectionKey, provide } from 'vue'
-import { currentHQ, isOwner, session } from './session'
+import { adminView, currentHQ, isOwner, session } from './session'
 
 export interface TgWhere {
   // the ads' API: /merchant/branches/:bid/tg or /hq/:mid/tg
@@ -24,7 +24,7 @@ export function tgWhereFor(hq?: number | null): TgWhere {
     return { base: `/hq/${hq}/tg`, fees: `/hq/${hq}/fees`, hq, owner: !session.user?.is_platform_admin && currentHQ()?.role === 'boss' }
   }
   const store = `/merchant/branches/${session.branchId!}`
-  return { base: `${store}/tg`, fees: `${store}/fees`, hq: null, owner: isOwner() }
+  return { base: `${store}/tg`, fees: `${store}/fees`, hq: null, owner: isOwner() && !(session.user?.is_platform_admin && adminView()) }
 }
 
 export function provideTgWhere(w: TgWhere) { provide(KEY, w) }

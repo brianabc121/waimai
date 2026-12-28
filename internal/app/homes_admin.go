@@ -21,12 +21,13 @@ import (
 
 // loadHouseTarget reads a home as the queue handles it.
 func loadHouseTarget(ctx context.Context, q Querier, t *modTarget, forUpdate string) error {
-	var title, intro, building, street, area string
+	var title, intro, building, tower, street, area, feeNote string
 	var customer, branch, brand *int64
 	var photos, plans []byte
-	err := q.QueryRow(ctx, `SELECT status, held, customer_id, branch_id, brand_id, title, intro, building, street, area, photos, plans, created_at
+	err := q.QueryRow(ctx, `SELECT status, held, customer_id, branch_id, brand_id, title, intro, building, tower, street, area,
+			coalesce(fees->'agent_fee'->>'note', ''), photos, plans, created_at
 		FROM house_listings WHERE id=$1`+forUpdate, t.ID).
-		Scan(&t.Status, &t.Held, &customer, &branch, &brand, &title, &intro, &building, &street, &area, &photos, &plans, &t.At)
+		Scan(&t.Status, &t.Held, &customer, &branch, &brand, &title, &intro, &building, &tower, &street, &area, &feeNote, &photos, &plans, &t.At)
 	if err != nil {
 		return err
 	}
@@ -37,7 +38,7 @@ func loadHouseTarget(ctx context.Context, q Querier, t *modTarget, forUpdate str
 		// a store's (homes_store.go), in the name of its brand
 		t.Author, t.BranchID, t.BrandID = "brand", *branch, *brand
 	}
-	t.Body = strings.TrimSpace(title + "\n" + intro + "\n" + strings.Join(nonEmpty(building, street, area), " · "))
+	t.Body = strings.TrimSpace(title + "\n" + intro + "\n" + strings.Join(nonEmpty(building, tower, street, area), " · ") + "\n" + feeNote)
 	var pics []PostMedia
 	_ = json.Unmarshal(photos, &pics)
 	var more []PostMedia

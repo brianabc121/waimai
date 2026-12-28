@@ -259,10 +259,16 @@ type TgReportInput struct {
 	Reason     string `json:"reason"`
 	Detail     string `json:"detail"`
 	CustomerID int64  `json:"-"`
+	IP         string `json:"-"`
 }
 
+// tgReportsNet is how many reports of a plan one network sends in a day: a
+// browser says itself which it is (review bea0966 B50b-4).
+const tgReportsNet = 5
+
 // ReportTgAd keeps a customer's report of an ad, from the card's token (a
-// day old at most): once a person a plan a day (TG_REPORTED).
+// day old at most): once a person a plan a day (TG_REPORTED), and so many
+// a network.
 func (a *App) ReportTgAd(ctx context.Context, in TgReportInput) error {
 	c, ok := a.tgRead(in.Token)
 	if !ok || time.Since(time.Unix(c.Shown, 0)) > 24*time.Hour {
@@ -293,10 +299,15 @@ func (a *App) ReportTgAd(ctx context.Context, in TgReportInput) error {
 	if kind == "" {
 		kind = "nearby"
 	}
+	net := a.tgNet(in.IP)
 	return a.inTx(ctx, func(tx pgx.Tx) error {
+		// one at a time of a plan: two sent at once are two
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('tg-report:' || $1::bigint, 0))`, c.Plan); err != nil {
+			return err
+		}
 		var seen bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM tg_reports WHERE viewer = $1 AND plan_id = $2
-				AND created_at > now() - interval '24 hours')`, viewer, c.Plan).Scan(&seen); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT COALESCE(bool_or(viewer = $1), false) OR count(*) FILTER (WHERE $3 <> '' AND net = $3) >= $4 FROM tg_reports
+				WHERE plan_id = $2 AND created_at > now() - interval '24 hours'`, viewer, c.Plan, net, tgReportsNet).Scan(&seen); err != nil {
 			return err
 		}
 		if seen {
@@ -312,9 +323,9 @@ func (a *App) ReportTgAd(ctx context.Context, in TgReportInput) error {
 		if c.Tk != "" {
 			ti = &c.Ti
 		}
-		_, err := tx.Exec(ctx, `INSERT INTO tg_reports (plan_id, merchant_id, branch_id, brand_id, kind, term, reason, detail, viewer, channel, target_kind, target_id)
-			SELECT p.id, p.merchant_id, $7, $8, $2, $3, $4, $5, $6, $10, $11, $12 FROM tg_plans p WHERE p.id = $1 AND p.merchant_id = $9`,
-			c.Plan, kind, c.Term, in.Reason, detail, viewer, c.Branch, c.Brand, c.Merchant, ch, c.Tk, ti)
+		_, err := tx.Exec(ctx, `INSERT INTO tg_reports (plan_id, merchant_id, branch_id, brand_id, kind, term, reason, detail, viewer, channel, target_kind, target_id, net)
+			SELECT p.id, p.merchant_id, $7, $8, $2, $3, $4, $5, $6, $10, $11, $12, $13 FROM tg_plans p WHERE p.id = $1 AND p.merchant_id = $9`,
+			c.Plan, kind, c.Term, in.Reason, detail, viewer, c.Branch, c.Brand, c.Merchant, ch, c.Tk, ti, net)
 		return err
 	})
 }

@@ -120,15 +120,8 @@ func (a *App) mayStartHouseDeal(ctx context.Context, tx pgx.Tx, r HouseRules, cr
 			return errHouseNotFound
 		}
 	}
-	c, err := houseCountry(ctx, tx, country)
-	if err != nil {
+	if err := houseTalksOn(ctx, tx, country, plazaID); err != nil {
 		return err
-	}
-	switch c.Mode {
-	case "off":
-		return errHouseOff
-	case "view":
-		return errHouseView
 	}
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('house:' || $1::bigint::text))`, customerID); err != nil {
 		return err
@@ -142,15 +135,6 @@ func (a *App) mayStartHouseDeal(ctx context.Context, tx pgx.Tx, r HouseRules, cr
 		return errCommunityOff
 	case w.offUntil != nil:
 		return errHouseStopped(*w.offUntil)
-	}
-	if plazaID != nil {
-		place, err := loadPlaza(ctx, tx, *plazaID)
-		if err != nil && err != errPlazaNotFound {
-			return err
-		}
-		if place != nil && place.State() == "readonly" {
-			return errPlazaReadonly(place.Name)
-		}
 	}
 	paused, err := dealPaused(ctx, tx, customerID)
 	if err != nil {
@@ -170,6 +154,33 @@ func (a *App) mayStartHouseDeal(ctx context.Context, tx pgx.Tx, r HouseRules, cr
 	}
 	if today >= limit {
 		return errDailyLimit("house_chats", limit)
+	}
+	return nil
+}
+
+// houseTalksOn: new conversations about homes start in this country and this
+// city (FY72, a city kept read only), whoever starts them: one who asks about
+// a home, or a lister who answers a want.
+func houseTalksOn(ctx context.Context, tx pgx.Tx, country string, plazaID *int64) error {
+	c, err := houseCountry(ctx, tx, country)
+	if err != nil {
+		return err
+	}
+	switch c.Mode {
+	case "off":
+		return errHouseOff
+	case "view":
+		return errHouseView
+	}
+	if plazaID == nil {
+		return nil
+	}
+	place, err := loadPlaza(ctx, tx, *plazaID)
+	if err != nil && err != errPlazaNotFound {
+		return err
+	}
+	if place != nil && place.State() == "readonly" {
+		return errPlazaReadonly(place.Name)
 	}
 	return nil
 }
@@ -359,7 +370,7 @@ func (a *App) RevealHouse(ctx context.Context, customerID int64, code string) (*
 		var msgrs []byte
 		var show, current, live bool
 		err := tx.QueryRow(ctx, `SELECT id, customer_id, status, phase, phone, messengers, show_phone, expires_at > now(),
-				branch_id IS NULL OR `+houseStoreLiveSQL+` FROM house_listings h WHERE code=$1`, code).
+				`+houseOpenSQL+` FROM house_listings h WHERE code=$1`, code).
 			Scan(&id, &owner, &status, &phase, &phone, &msgrs, &show, &current, &live)
 		if isNoRows(err) {
 			return errHouseNotFound
@@ -429,7 +440,12 @@ func (a *App) RevealHouse(ctx context.Context, customerID int64, code string) (*
 	if err != nil {
 		var stopped *houseStopErr
 		if errors.As(err, &stopped) {
-			// the stop is kept: done outside the refused transaction
+			// the stop is kept: done outside the refused transaction. One who
+			// never used the community has no profile yet: it is made (review
+			// bea0966 B51c-5: the stop of a day was not kept for them)
+			if _, xerr := communityProfile(ctx, a.DB, customerID); xerr != nil {
+				return nil, xerr
+			}
 			if _, xerr := a.DB.Exec(ctx, `UPDATE community_profiles SET house_reveal_stop=$2 WHERE customer_id=$1`, customerID, stopped.until); xerr != nil {
 				return nil, xerr
 			}

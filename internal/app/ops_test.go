@@ -207,7 +207,7 @@ func TestOpsKeys(t *testing.T) {
 	if !errors.As(err, &kr) || kr.KeyID != k.ID {
 		t.Fatalf("the refusal names the key: %v", err)
 	}
-	_, err = a.AdminOpsKeyAction(ctx, admin, k.ID, "resume", "", "")
+	_, err = a.AdminOpsKeyAction(ctx, admin, k.ID, "resume", "", "password1")
 	noErr(t, err)
 	_, err = a.OpsKeyByToken(ctx, token2)
 	noErr(t, err)

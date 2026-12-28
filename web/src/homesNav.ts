@@ -17,8 +17,7 @@ export type ViewingDo = 'confirm' | 'offer' | 'decline' | 'accept' | 'cancel'
 export function viewingEvent(d: Record<string, any>): string {
   const at = d.at ? new Date(String(d.at)).toLocaleString(intlTag(), { month: 'short', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit' }) : ''
   const differs = Array.isArray(d.differs) ? d.differs.map((x: string) => t('fy.vd.' + x)).join('、') : ''
-  const line = t('dl.ev.' + d.event, { at, d: differs })
-  return d.note ? line + ' · ' + d.note : line
+  return t('dl.ev.' + d.event, { at, d: differs })
 }
 // a home's card (FY18): in a chat, on its post in the feed (FY29); the
 // server's words for it, short: "1 房 · 52㎡", "合租单间 · 18㎡", "商铺 · 80㎡"

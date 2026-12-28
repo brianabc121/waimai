@@ -40,6 +40,7 @@ const toFeed = ref(false)
 const goHomes = ref(false)
 const plazaID = ref(0)
 const same = ref<YpSame[]>([]), notSame = ref(false)
+const shownSame = computed(() => same.value.filter(x => !x.hidden))
 const day = (): [string, string][] => [['09:00', '18:00']]
 const f = reactive({
   own: route.query.add !== '1', kind: 'business' as YpKind, top: '', category: '', extra: [] as string[],
@@ -248,7 +249,7 @@ function next() { error.value = ''; if (step.value === 1 && ok1.value) step.valu
             </div>
             <template v-if="f.category && subsOf(top).length > 1">
               <small class="muted">{{ t('yp.f.extra') }}</small>
-              <div class="chips"><button v-for="s in subsOf(top).filter(x => x.slug !== f.category && x.mode !== 'platform')" :key="s.slug" type="button" :class="{ on: f.extra.includes(s.slug) }" @click="toggleExtra(s.slug)">{{ catName(s) }}</button></div>
+              <div class="chips"><button v-for="s in subsOf(top).filter(x => x.slug !== f.category && x.mode !== 'platform')" :key="s.slug" type="button" :class="{ on: f.extra.includes(s.slug) }" @click="toggleExtra(s.slug)">{{ catName(s) }}{{ s.mode === 'held' ? ' · ' + t('yp.f.cat_held') : '' }}</button></div>
             </template>
           </div>
           <label class="fld"><span>{{ t('yp.f.name') }} <small class="muted">{{ f.kind === 'person' ? t('yp.f.name_hint_person') : t('yp.f.name_hint') }}</small></span>
@@ -258,10 +259,11 @@ function next() { error.value = ''; if (step.value === 1 && ok1.value) step.valu
             <input v-model="f.phones[1]" type="tel" inputmode="tel" maxlength="24" :placeholder="t('yp.f.phone2')" data-testid="yp-f-phone2" /></label>
           <div v-if="same.length" class="same" data-testid="yp-same">
             <h4>⚠ {{ t('yp.f.same_h') }}</h4>
-            <router-link v-for="x in same" :key="x.code" :to="`/directory/${x.code}`" class="same-row" target="_blank" :data-code="x.code">
+            <div v-if="same.some(x => x.hidden)" class="same-row" data-testid="yp-same-hidden"><b>{{ t('yp.f.same_hidden') }}</b></div>
+            <router-link v-for="x in shownSame" :key="x.code" :to="`/directory/${x.code}`" class="same-row" target="_blank" :data-code="x.code">
               <b>{{ x.name }}</b><small>{{ [x.area, t('yp.kind.' + x.kind), x.claimed ? t('yp.mark.claimed') : t('yp.unclaimed'), x.why === 'phone' ? t('yp.f.same_phone') : t('yp.f.same_name'), x.mine ? t('yp.f.same_mine') : ''].filter(Boolean).join(' · ') }}</small></router-link>
             <div class="same-acts">
-              <router-link :to="`/directory/${same[0].code}`" class="btn primary small">{{ t('yp.f.same_yes') }}</router-link>
+              <router-link v-if="shownSame.length" :to="`/directory/${shownSame[0].code}`" class="btn primary small">{{ t('yp.f.same_yes') }}</router-link>
               <button type="button" class="btn small" :class="{ on: notSame }" data-testid="yp-same-no" @click="notSame = true">{{ notSame ? '✓ ' : '' }}{{ t('yp.f.same_no') }}</button>
             </div>
             <small class="muted">{{ t('yp.f.same_note', { n: 3 }) }}</small>

@@ -105,6 +105,12 @@ func (a *App) loadTarget(ctx context.Context, q Querier, kind string, id int64, 
 	return t, err
 }
 
+// modPostBodySQL is what is looked at of a post: its words, and an entry of
+// the directory's with its website and address, shown on its page and in no
+// other text looked at (review bea0966 B52a-14).
+const modPostBodySQL = `concat_ws(E'\n', body, (SELECT nullif(e.website, '') FROM yp_entries e WHERE e.id = yp_id),
+				(SELECT nullif(e.address, '') FROM yp_entries e WHERE e.id = yp_id AND e.place_mode = 'shop'))`
+
 // commentBranchSQL is the store that wrote a comment c, 0 for a customer's:
 // its brand's, also under a post that is no store's, as a customer's meetup
 // at the store (review d70f746 B24-9: it could not take back its own reply).
@@ -121,7 +127,7 @@ func readTarget(ctx context.Context, q Querier, kind string, id int64, lock bool
 	case "post":
 		var media []byte
 		err = q.QueryRow(ctx, `SELECT status, held, author, coalesce(customer_id, 0), coalesce(branch_id, 0), coalesce(brand_id, 0), id,
-			body, media, created_at, never_out FROM posts WHERE id=$1`+forUpdate, id).
+			`+modPostBodySQL+`, media, created_at, never_out FROM posts WHERE id=$1`+forUpdate, id).
 			Scan(&t.Status, &t.Held, &t.Author, &t.CustomerID, &t.BranchID, &t.BrandID, &t.PostID, &t.Body, &media, &t.At, &t.neverOut)
 		if err == nil {
 			_ = json.Unmarshal(media, &t.Media)
@@ -1113,8 +1119,8 @@ func (a *App) modContent(ctx context.Context, kind string, id int64) (*ModConten
 	switch kind {
 	case "post":
 		var media, cards []byte
-		err := a.DB.QueryRow(ctx, `SELECT status, body, lang, media, cards, publish_at, coalesce(customer_id, 0), coalesce(brand_id, 0), coalesce(branch_id, 0)
-			FROM posts WHERE id=$1`, id).Scan(&out.Status, &out.Body, &out.Lang, &media, &cards, &out.At, &customerID, &brandID, &branchID)
+		err := a.DB.QueryRow(ctx, `SELECT status, `+modPostBodySQL+`, lang, media, cards, publish_at, coalesce(customer_id, 0), coalesce(brand_id, 0),
+				coalesce(branch_id, 0) FROM posts WHERE id=$1`, id).Scan(&out.Status, &out.Body, &out.Lang, &media, &cards, &out.At, &customerID, &brandID, &branchID)
 		if isNoRows(err) {
 			out.Gone = true
 			return out, nil
@@ -2430,10 +2436,7 @@ func (a *App) DecideAppeal(ctx context.Context, actor AdminActor, actionID int64
 			// following (docs/FOLLOW_DESIGN.md GS82, GS83): may follow again;
 			// the followers count again
 			if kind == "follow_stop" && customerID != nil {
-				if _, err := followStopLift(ctx, tx, *customerID); err != nil {
-					return err
-				}
-				if _, err := tx.Exec(ctx, `UPDATE moderation_actions SET lifted_at=now() WHERE id=$1 AND lifted_at IS NULL`, actionID); err != nil {
+				if err := followStopUndo(ctx, tx, *customerID, actionID); err != nil {
 					return err
 				}
 			}

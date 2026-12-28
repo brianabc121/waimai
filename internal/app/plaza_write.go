@@ -831,9 +831,13 @@ func (a *App) EditCustomerPost(ctx context.Context, customerID, postID int64, in
 // back at once and its record says why.
 func setNearOnly(ctx context.Context, tx pgx.Tx, postID int64, on bool) error {
 	if !on {
-		// theirs to undo: what it is about says again how far it may go
-		_, err := tx.Exec(ctx, `UPDATE posts SET tagged_at = NULL, travel_by = 'rule',
-				travel = CASE WHEN author = 'customer' AND topic = 'ask' THEN 'local_only' ELSE 'local' END
+		// theirs to undo: what it is about says again how far it may go, or
+		// the platform's word on it (RC7) when it had said (review bea0966
+		// B24-1: narrowed and let go again, that was lost)
+		_, err := tx.Exec(ctx, `UPDATE posts SET tagged_at = CASE WHEN travel_admin = '' THEN NULL ELSE tagged_at END,
+				travel_by = CASE WHEN travel_admin = '' THEN 'rule' ELSE 'admin' END,
+				travel = CASE WHEN travel_admin <> '' THEN travel_admin WHEN author = 'customer' AND topic = 'ask' THEN 'local_only' ELSE 'local' END,
+				travel_admin = ''
 			WHERE id=$1 AND travel_by = 'author'`, postID)
 		return err
 	}
@@ -841,7 +845,8 @@ func setNearOnly(ctx context.Context, tx pgx.Tx, postID int64, on bool) error {
 		SELECT id, heat, heat_tier, 0, 'far_off' FROM posts WHERE id=$1 AND reach_km > 0 AND NOT (travel = 'local_only' AND travel_by = 'author')`, postID); err != nil {
 		return err
 	}
-	_, err := tx.Exec(ctx, `UPDATE posts SET travel = 'local_only', travel_by = 'author', reach_km = 0, reach_wait = ''
+	_, err := tx.Exec(ctx, `UPDATE posts SET travel_admin = CASE WHEN travel_by = 'admin' THEN travel ELSE '' END,
+			travel = 'local_only', travel_by = 'author', reach_km = 0, reach_wait = ''
 		WHERE id=$1 AND NOT (travel = 'local_only' AND travel_by = 'author')`, postID)
 	return err
 }

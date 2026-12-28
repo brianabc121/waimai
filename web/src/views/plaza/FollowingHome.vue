@@ -144,8 +144,22 @@ onMounted(async () => {
   watcher.observe(end.value)
 })
 onBeforeUnmount(() => watcher?.disconnect())
-// signed in on another page and back: the page is theirs now
-watch(() => customer.verified, on => { if (on && state.needLogin) { void loadStrip(); void load(true) } })
+// signed in on another page and back: the page is theirs now. Signed out, or
+// in as someone else, while it is kept: nothing of the one before stays (GS17,
+// GS71), neither what they follow nor how far they had read.
+const whose = () => customer.verified ? customer.phone || '?' : ''
+watch(whose, (now, was) => {
+  if (!was && !state.needLogin) return // the one it was opened for, now known
+  if (was) {
+    seq++
+    Object.assign(state, { posts: [], notes: [], next: '', busy: false, error: '', needLogin: false, done: false, following: 0 })
+    Object.assign(ask, { filter: '', who: '' })
+    strip.value = null; hadNotes.value = false; seenAt.value = 0; marked = 0; left = 0
+    opened.clear()
+  }
+  if (now) void loadStrip()
+  void load(true)
+})
 
 // the window over the list goes through the posts in this order
 const listed = () => overList('p', state.posts.map(p => p.id), state.next ? next : undefined)

@@ -318,12 +318,18 @@ func houseVideoSecs(ctx context.Context, q Querier, ids []int64) (map[int64]int,
 // days (greyed, FY6), of an account not closed nor switched off.
 const houseLiveSQL = `h.status = 'published' AND (h.phase IN ('open', 'talking') AND h.expires_at > now()
 	OR h.phase = 'done' AND h.done_at > now() - make_interval(days => $2))
-	AND NOT EXISTS (SELECT 1 FROM house_countries k WHERE k.country_code = h.country_code AND k.mode = 'off')
-	AND (h.customer_id IS NULL OR EXISTS (SELECT 1 FROM customers c JOIN community_profiles cp ON cp.customer_id = c.id
-		WHERE c.id = h.customer_id AND c.closed_at IS NULL AND cp.off_at IS NULL))
-	AND (h.branch_id IS NULL OR ` + houseStoreLiveSQL + `)
+	AND ` + houseOpenSQL + `
 	AND ($1::bigint = 0 OR h.customer_id IS NULL OR h.customer_id = $1 OR NOT EXISTS (SELECT 1 FROM customer_blocks b
 		WHERE (b.customer_id = $1 AND b.blocked_id = h.customer_id) OR (b.customer_id = h.customer_id AND b.blocked_id = $1)))`
+
+// houseOpenSQL: the home (h) may be read by others: its country has homes on,
+// its owner's account and community stand, its store too. Its link follows it
+// as the lists do (review bea0966 B51a-5: a country switched off left every
+// link, and the numbers, open).
+const houseOpenSQL = `NOT EXISTS (SELECT 1 FROM house_countries k WHERE k.country_code = h.country_code AND k.mode = 'off')
+	AND (h.customer_id IS NULL OR EXISTS (SELECT 1 FROM customers c JOIN community_profiles cp ON cp.customer_id = c.id
+		WHERE c.id = h.customer_id AND c.closed_at IS NULL AND cp.off_at IS NULL))
+	AND (h.branch_id IS NULL OR ` + houseStoreLiveSQL + `)`
 
 // houseStoreLiveSQL: the store of a home (h) stands, and its brand, and the
 // platform did not stop it listing (FY68).
@@ -831,10 +837,11 @@ func (a *App) houseOf(ctx context.Context, code string, viewer, store int64, at 
 	case status == "pending" && !own:
 		return nil, errHouseNotFound
 	}
-	if card.Lister.branch != 0 && !own {
-		// a store stopped, suspended or gone shows none of its homes
+	if !own {
+		// a store stopped, suspended or gone shows none of its homes, nor does
+		// a country with homes off
 		var live bool
-		if err := a.DB.QueryRow(ctx, `SELECT `+houseStoreLiveSQL+` FROM house_listings h WHERE h.id=$1`, card.id).Scan(&live); err != nil {
+		if err := a.DB.QueryRow(ctx, `SELECT `+houseOpenSQL+` FROM house_listings h WHERE h.id=$1`, card.id).Scan(&live); err != nil {
 			return nil, err
 		}
 		if !live {
@@ -1005,7 +1012,7 @@ func (a *App) houseOf(ctx context.Context, code string, viewer, store int64, at 
 		if err != nil {
 			return nil, err
 		}
-		if vs, err := pgx.CollectRows(vrows, scanHouseViewing); err != nil {
+		if vs, err := pgx.CollectRows(vrows, a.scanHouseViewing); err != nil {
 			return nil, err
 		} else if len(vs) > 0 {
 			d.MyViewing = vs[0]

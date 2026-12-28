@@ -207,6 +207,10 @@ type HouseIn struct {
 // HouseMsgrsMap are the apps the number is on (FY34): whatsapp, viber, … → the id there.
 type HouseMsgrsMap map[string]string
 
+// houseCutDays: a price is called cut when it is under the lowest one asked
+// in so many days.
+const houseCutDays = 30
+
 func houseMonths(p *int, name string) error {
 	if p != nil && (*p < 0 || *p > 24) {
 		return ErrValidation(name + " is 0 to 24 months")
@@ -907,6 +911,13 @@ func (a *App) writeHouse(ctx context.Context, by houseBy, code string, in HouseI
 				WHERE id=$1 AND papers_ok_at IS NOT NULL AND house_key IS DISTINCT FROM $2`, old.id, key); err != nil {
 				return err
 			}
+			// and papers not looked at yet were of the old place too: they are
+			// sent again (review bea0966 B51a-4: passed on a list opened
+			// before, the mark went to the new address)
+			if _, err := tx.Exec(ctx, `DELETE FROM house_checks c USING house_listings h WHERE h.id = c.house_id AND h.id = $1
+				AND c.status IN ('draft', 'pending') AND h.house_key IS DISTINCT FROM $2`, old.id, key); err != nil {
+				return err
+			}
 			// so was the license to sell the platform looked up (FY58)
 			if _, err := tx.Exec(ctx, `UPDATE house_listings SET license_checked_at = NULL, license_checked_by = NULL
 				WHERE id=$1 AND license_checked_at IS NOT NULL AND (license_no <> $2 OR kind <> $3)`, old.id, in.LicenseNo, in.Kind); err != nil {
@@ -923,17 +934,25 @@ func (a *App) writeHouse(ctx context.Context, by houseBy, code string, in HouseI
 				return err
 			}
 			if in.Price != old.price || currency != old.currency {
-				// a cut shows (降 ₱2,000) to whoever saw it before (FY49)
-				cut := currency == old.currency && in.Price < old.price && old.published
+				// a cut shows (降 ₱2,000) to whoever saw it before (FY49): under
+				// the lowest it asked in the last houseCutDays, not under a price
+				// put up a minute ago (review bea0966 B51a-13)
+				was := old.price
+				if err := tx.QueryRow(ctx, `SELECT least($3::bigint, min(price)) FROM house_prices WHERE house_id=$1 AND currency=$2
+						AND at >= coalesce((SELECT max(at) FROM house_prices WHERE house_id=$1 AND at <= now() - make_interval(days => $4)), '-infinity')`,
+					old.id, currency, old.price, houseCutDays).Scan(&was); err != nil {
+					return err
+				}
+				cut := currency == old.currency && in.Price < was && old.published
 				if _, err := tx.Exec(ctx, `UPDATE house_listings SET price_at=now(), was_price = CASE WHEN $2 THEN $3::bigint END WHERE id=$1`,
-					old.id, cut, old.price); err != nil {
+					old.id, cut, was); err != nil {
 					return err
 				}
 				if _, err := tx.Exec(ctx, `INSERT INTO house_prices (house_id, price, currency) VALUES ($1, $2, $3)`, old.id, in.Price, currency); err != nil {
 					return err
 				}
 				if cut && status == "published" {
-					if err := houseCheaper(ctx, tx, old.id, code, in.Title, currency, old.price, in.Price); err != nil {
+					if err := houseCheaper(ctx, tx, old.id, code, in.Title, currency, was, in.Price); err != nil {
 						return err
 					}
 				}
@@ -1008,9 +1027,9 @@ func (a *App) houseVideosIn(ctx context.Context, tx pgx.Tx, cr CommunityRules, w
 	_ = json.Unmarshal(was, &had)
 	out := []HouseVideo{}
 	for _, v := range in {
-		var state string
-		err := tx.QueryRow(ctx, `SELECT state FROM videos WHERE id=$1 AND actor_type='customer' AND actor_id=$2 AND use='post' FOR SHARE`,
-			v.ID, customerID).Scan(&state)
+		var state, token string
+		err := tx.QueryRow(ctx, `SELECT state, token FROM videos WHERE id=$1 AND actor_type='customer' AND actor_id=$2 AND use='post' FOR SHARE`,
+			v.ID, customerID).Scan(&state, &token)
 		if isNoRows(err) {
 			return nil, ErrValidation("a video of the home is not one uploaded here")
 		}
@@ -1027,6 +1046,9 @@ func (a *App) houseVideosIn(ctx context.Context, tx pgx.Tx, cr CommunityRules, w
 			}
 			if why != "" {
 				return nil, errVideoWhy(why, until)
+			}
+			if err := videoTakenDown(ctx, tx, customerID, 0, PostMedia{T: "video", URL: videoPath + token}); err != nil {
+				return nil, err
 			}
 			var taken bool
 			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM house_listings WHERE id <> $2 AND status NOT IN ('deleted', 'removed')

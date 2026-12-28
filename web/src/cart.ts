@@ -1,6 +1,7 @@
 import { reactive, watch } from 'vue'
 import type { Item } from './types'
 import { keepSet } from './keep.ts'
+import { NOBODY, onSignedOut } from './signedOut.ts'
 
 // basket is 1 to MAX_BASKETS: a customer may keep the dishes of one order apart (one bowl each, say).
 // option_ids may name one choice more than once (珍珠 ×2).
@@ -42,6 +43,9 @@ export function useCart(slug: string) {
   }
   return cart
 }
+
+// the cart open now: who and where it was for goes with the one who signed out
+onSignedOut(who => { if (who === 'customer') Object.assign(cart, { ...NOBODY, noteTags: [] }) })
 
 watch(cart, c => { if (c.slug) keepSet('cart:' + c.slug, JSON.stringify(c)) }, { deep: true })
 

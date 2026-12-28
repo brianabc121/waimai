@@ -39,14 +39,33 @@ func (a *App) SaveHQTgPlan(ctx context.Context, user *User, sc *HQScope, office,
 	return a.tgPlansPage(ctx, b, true)
 }
 
+// hqTgScope is what a head office person reads of the clicks: every
+// store's, or those of the stores they look after, as its 平台服务费 is
+// read (HQFeeLines; review bea0966 B50a-14).
+func hqTgScope(sc *HQScope) tgScope {
+	return tgScope{merchant: sc.MerchantID, some: !sc.All, only: sc.Branches}
+}
+
 // StopHQTgPlan turns a head office brand's plan off: anyone who reads the
-// head office's 竞价推广 may, as a store's manager may (TG14).
+// head office's 竞价推广 of every store of the brand may, as a store's
+// manager may (TG14). One who looks after some of them may not: it would
+// stop at the others too.
 func (a *App) StopHQTgPlan(ctx context.Context, user *User, sc *HQScope, office, chainID int64) (*TgPlansPage, error) {
 	b, err := a.hqTgStore(ctx, sc, office)
 	if err != nil {
 		return nil, err
 	}
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
+		if !sc.All {
+			var others bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM brands b WHERE b.chain_brand_id = $1 AND NOT b.branch_id = ANY($2))`,
+				chainID, append([]int64{}, sc.Branches...)).Scan(&others); err != nil {
+				return err
+			}
+			if others {
+				return Err(http.StatusForbidden, "FORBIDDEN", "only those who look after every store of the brand may stop it: it would stop at the others too")
+			}
+		}
 		tag, err := tx.Exec(ctx, `UPDATE tg_plans SET active = false, updated_by = $3, updated_at = now()
 			WHERE chain_brand_id = $1 AND merchant_id = $2 AND channel = 'mall'`, chainID, sc.MerchantID, user.ID)
 		if err != nil {
@@ -79,13 +98,13 @@ func (a *App) HQTgEstimate(ctx context.Context, sc *HQScope, office, chainID int
 // HQTgClicks is the clicks of the head office brands, at every outlet (the
 // store on each): of one of them, of a day.
 func (a *App) HQTgClicks(ctx context.Context, sc *HQScope, chainID int64, day string, before int64) (*TgClickList, error) {
-	return a.tgClicksOf(ctx, tgScope{merchant: sc.MerchantID}, chainID, day, before)
+	return a.tgClicksOf(ctx, hqTgScope(sc), chainID, day, before)
 }
 
 // AppealHQTgClick is the head office's appeal of a paid click of one of
 // its head office brands.
 func (a *App) AppealHQTgClick(ctx context.Context, user *User, sc *HQScope, clickID int64, note string) (*TgClick, error) {
-	return a.appealTgClick(ctx, user, tgScope{merchant: sc.MerchantID}, clickID, note)
+	return a.appealTgClick(ctx, user, hqTgScope(sc), clickID, note)
 }
 
 // HQTgData is the head office brands' data, in the days of the store the
@@ -95,7 +114,7 @@ func (a *App) HQTgData(ctx context.Context, sc *HQScope, office, chainID int64, 
 	if err != nil {
 		return nil, err
 	}
-	return a.tgData(ctx, tgScope{merchant: sc.MerchantID}, b, chainID, from, to, by, channel)
+	return a.tgData(ctx, hqTgScope(sc), b, chainID, from, to, by, channel)
 }
 
 // HQTgBill is the head office brands' bill of a month.
@@ -104,7 +123,7 @@ func (a *App) HQTgBill(ctx context.Context, sc *HQScope, office int64, month str
 	if err != nil {
 		return nil, err
 	}
-	return a.tgBill(ctx, tgScope{merchant: sc.MerchantID}, b, month)
+	return a.tgBill(ctx, hqTgScope(sc), b, month)
 }
 
 // hqTgStore is the store the head office's 竞价推广 is served through, the

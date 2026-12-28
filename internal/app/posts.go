@@ -1712,6 +1712,11 @@ func (a *App) LikePost(ctx context.Context, customerID, postID int64, on bool) (
 		if err := groupPostGate(ctx, tx, postID, customerID, false); err != nil {
 			return err
 		}
+		if on {
+			if err := meetupPostGate(ctx, tx, postID, customerID); err != nil {
+				return err
+			}
+		}
 		if err := ypPostGate(ctx, tx, postID, customerID, on); err != nil {
 			return err
 		}
@@ -1883,6 +1888,9 @@ func (a *App) AddComment(ctx context.Context, customerID, postID int64, in Comme
 			return Err(http.StatusConflict, "COMMENTS_OFF", "comments are switched off for this post")
 		}
 		if err := groupPostGate(ctx, tx, postID, customerID, true); err != nil {
+			return err
+		}
+		if err := meetupPostGate(ctx, tx, postID, customerID); err != nil {
 			return err
 		}
 		if err := ypPostGate(ctx, tx, postID, customerID, false); err != nil {

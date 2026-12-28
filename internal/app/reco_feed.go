@@ -384,8 +384,11 @@ func (a *App) recoFeed(ctx context.Context, v PostViewer, p *plazaInfo, stores [
 			return nil, err
 		}
 	}
-	// the posts themselves, as they are now: one taken down since is left out
-	rows, err := a.DB.Query(ctx, `SELECT `+postCols+` FROM posts p WHERE p.id = ANY($1) AND p.status = 'published' AND p.plaza = 'in' AND `+postPublicSQL, ids)
+	// the posts themselves, as they are now: one taken down, kept out of
+	// "推荐", or of someone blocked or a store hidden since the pool was made
+	// is left out (review bea0966 B55a-1: it was shown for as long as the pool lasted)
+	rows, err := a.DB.Query(ctx, `SELECT `+postCols+` FROM posts p WHERE `+plazaWhere(`p.id = ANY($7::bigint[]) AND p.reco_off_at IS NULL`, ``),
+		p.ID, stores, p.Mode == "open", v.CustomerID, q.Topic, q.Q, ids)
 	if err != nil {
 		return nil, err
 	}

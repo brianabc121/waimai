@@ -82,7 +82,7 @@ export interface AdminHouseLicense {
 export const houseLicenses = (f: { todo: boolean; presale?: boolean; country: string; q: string; offset?: number }) =>
   get<{ licenses: AdminHouseLicense[] }>(`${A}/homes-licenses?todo=${f.todo ? 1 : 0}${f.presale ? '&of=presale' : ''}&country=${encodeURIComponent(f.country)}&q=${encodeURIComponent(f.q)}&offset=${f.offset ?? 0}`)
     .then(r => r.licenses)
-export const checkHouseLicense = (l: Pick<AdminHouseLicense, 'id' | 'of'>, on: boolean) => post(`${A}/homes-licenses/${l.id}/check`, { on, of: l.of })
+export const checkHouseLicense = (l: Pick<AdminHouseLicense, 'id' | 'of' | 'number'>, on: boolean) => post(`${A}/homes-licenses/${l.id}/check`, { on, of: l.of, number: l.number })
 
 extend({
   'ad.fy.nav': ['房屋', 'Homes'],
@@ -106,6 +106,7 @@ extend({
   'ad.fy.ck.ok_q': ['确认通过？房源会挂“已核验”标记 180 天。', 'Pass? The home shows the mark for 180 days.'], 'ad.fy.ck.done': ['已处理', 'Done'],
   'ad.fy.ck.st.house': ['房源状态：{s}', 'Home: {s}'], 'ad.fy.ck.page': ['房源页', 'Page'],
   // 执照核对 (FY56)
+  'ad.fy.lc.changed': ['号码刚被改成 {n}，没有标记。请照新号码再查一次。', 'The number was just changed to {n}; nothing was marked. Look the new one up.'],
   'ad.fy.lc.intro': ['商家填的中介执照号和经纪人号。到官方名单（菲律宾是 PRC）查到了就点“核对过”，一年后要重新核对；号码改了自动变回没核对。',
     'Numbers stores wrote for the agency and its agents. Found in the official list (PRC in the Philippines): mark it; it lasts a year, and a changed number is not checked.'],
   'ad.fy.lc.todo': ['只看没核对的', 'Only to check'], 'ad.fy.lc.q': ['号码、店名、经纪人', 'Number, store, agent'],

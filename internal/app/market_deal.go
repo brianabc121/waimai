@@ -338,16 +338,14 @@ type MeetIn struct {
 	Spot int64 `json:"spot"`
 }
 
-// meetCard is what a meet message holds.
+// meetCard is what a meet message holds in the clear; where they meet (its
+// place, and the store named, spot) is sealed beside it (chat_seal.go).
 type meetCard struct {
-	At    time.Time `json:"at"`
-	Place string    `json:"place"`
+	At time.Time `json:"at"`
 	// State: asked, ok, no, replaced (a newer card came)
 	State    string `json:"state"`
 	By       string `json:"by"`
 	Reminded bool   `json:"reminded,omitempty"`
-	// Spot: the store named, a place to meet
-	Spot *MeetSpot `json:"spot,omitempty"`
 }
 
 // ProposeMeet sends the card to meet; the other side says yes or no. A new
@@ -404,8 +402,12 @@ func (a *App) ProposeMeet(ctx context.Context, customerID, threadID int64, in Me
 			t.ID); err != nil {
 			return err
 		}
-		card := meetCard{At: in.At.UTC(), Place: in.Place, State: "asked", By: t.sideOf(p), Spot: spot}
-		return a.sendDealIn(ctx, tx, rules, p, t, dealMsg{Kind: "meet", Body: in.Place, Data: card, Client: in.ClientID, AlertKey: "meet"}, tags, out)
+		card := meetCard{At: in.At.UTC(), State: "asked", By: t.sideOf(p)}
+		where := map[string]any{"place": in.Place}
+		if spot != nil {
+			where["spot"] = spot
+		}
+		return a.sendDealIn(ctx, tx, rules, p, t, dealMsg{Kind: "meet", Body: in.Place, Data: card, Private: where, Client: in.ClientID, AlertKey: "meet"}, tags, out)
 	})
 	if err != nil {
 		return nil, err

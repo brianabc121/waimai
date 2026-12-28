@@ -79,9 +79,9 @@ export const RULE_FIELDS: { k: Exclude<keyof FollowRules, 'paused'>; min: number
   { k: 'mix_hours', min: 1, max: 720, unit: 'hours', part: 'feed' },
   { k: 'feed_days', min: 1, max: 90, unit: 'days', part: 'feed' },
   { k: 'push_day', hint: true, min: 0, max: 20, unit: 'posts', part: 'feed' },
-  { k: 'suspect_day', hint: true, min: 5, max: 100000, unit: 'people', part: 'guard' },
+  { k: 'suspect_day', hint: true, min: 5, max: 5000, unit: 'people', part: 'guard' },
   { k: 'suspect_share', hint: true, min: 50, max: 100, unit: 'pct', part: 'guard' },
-  { k: 'suspect_ring', hint: true, min: 3, max: 10000, unit: 'people', part: 'guard' },
+  { k: 'suspect_ring', hint: true, min: 3, max: 5000, unit: 'people', part: 'guard' },
   { k: 'fake_days', min: 0, max: 365, unit: 'days', part: 'guard' },
 ]
 

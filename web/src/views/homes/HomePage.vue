@@ -26,7 +26,7 @@ import { clientId } from '../../riderChat'
 import { copyText } from '../../voids'
 import { wide } from '../../wide'
 import {
-  HOUSE_MESSENGERS, HOUSE_REPORTS, chatHouse, deleteHouse, favHouse, feeText, homesError, houseDate, houseDay, houseMoney,
+  HOUSE_MESSENGERS, HOUSE_REPORTS, chatHouse, deleteHouse, favHouse, fedText, feeText, homesError, houseDate, houseDay, houseMoney,
   houseToFeed, housePage, housePrice, houseShape, houseWhere, langLabel, licenseChecked, licenseText, monthly, moveText, papersText, phaseName, renewHouse, reportHouse, revealHouse,
   roleName, setHousePhase, type HouseDetail, type HouseLicense, type HouseNumber,
 } from '../../homes'
@@ -187,7 +187,7 @@ async function toFeed() {
     const r = await houseToFeed(props.code, feedWords.value.trim())
     feeding.value = false; feedWords.value = ''
     await load()
-    say(t(r.status === 'published' ? 'fy.feed.done' : 'fy.feed.waiting'))
+    say(fedText(r.status))
   } catch (e) { say(homesError(e)) }
   busy.value = false
 }

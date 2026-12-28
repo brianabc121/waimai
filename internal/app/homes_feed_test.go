@@ -33,6 +33,7 @@ func TestHouseFeed(t *testing.T) {
 	h := newHomesCity(t)
 	h.p.mode(t, "open", "")
 	houseRules(t, func(r *app.HouseRules) { r.NewDay = 20 })
+	communityRules(t, func(r *app.CommunityRules) { r.NewHeld = 0 })
 	owner := h.lister(t)
 	in := h.homeIn(t, owner)
 	flat := h.listHome(t, owner, in)

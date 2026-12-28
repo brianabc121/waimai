@@ -98,7 +98,7 @@ const { room, own, input: videoInput, ask: askVideo, picked, dropped, ok: videoO
   base: PERSON, draft: 'plaza-draft', editing: editing.value, waits: () => waits.value, had: () => had.value?.video ?? 0,
   plaza: () => cityID.value || where.value?.city?.id || 0,
   taken: () => form.photos.length > 0, alone: !!newsID || !!goCode,
-  words: () => ({ body: form.body, topic: form.topic, order: form.order, items: form.items }),
+  words: () => ({ body: form.body, topic: form.topic, order: form.order, items: form.items, near: form.near }),
   put: d => { if (!form.body.trim()) Object.assign(form, d, form.order ? { order: form.order, items: form.items } : {}) },
   say: e => { state.error = e },
 })

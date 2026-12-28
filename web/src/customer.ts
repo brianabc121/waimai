@@ -4,7 +4,7 @@ import { chosen, locale, onLocaleChosen, setLocale, t } from './i18n'
 import { signOut } from './retry'
 import { isLocale } from './langs'
 import { lastAccount, signedIn } from './im/local'
-import { signedOut } from './signedOut'
+import { NOBODY, signedOut } from './signedOut'
 
 // The logged-in customer (a phone number confirmed by a texted code). One
 // account works in every store.
@@ -63,18 +63,31 @@ export async function customerLogout(): Promise<boolean> {
     window.alert(t('logout_failed'))
     return false
   }
+  customerGone()
+  return true
+}
+
+// customerGone is the page after a sign-out, and after the account was closed.
+export function customerGone() {
   asking = null // an answer still on its way is of before
   Object.assign(customer, { loaded: true, verified: false, phone: '' })
   signedIn('') // the drafts and the chats kept on this device go too
   leaveNothing()
-  return true
 }
 
 // leaveNothing takes away what the next person on a shared device must not
 // see: the name the last booking was made in (review R36), a post not sent
-// yet and the videos on their way (review d70f746 F22-14).
+// yet and the videos on their way (review d70f746 F22-14); the number the
+// login page starts with, what the helper was asked today, and who and where
+// the carts of the stores were for (the items stay) (review bea0966 F17+F01-9, F31-4).
 function leaveNothing() {
-  try { for (const k of ['book-name', 'plaza-draft']) localStorage.removeItem(k) } catch { /* private window */ }
+  try {
+    for (const k of ['book-name', 'plaza-draft', 'phone', 'hm.fh.day.customer', 'hm.fh.recent.customer']) localStorage.removeItem(k)
+    for (const k of Object.keys(localStorage)) {
+      if (!k.startsWith('cart:')) continue
+      try { localStorage.setItem(k, JSON.stringify({ ...JSON.parse(localStorage.getItem(k) || '{}'), ...NOBODY })) } catch { localStorage.removeItem(k) }
+    }
+  } catch { /* private window */ }
   signedOut('customer')
 }
 

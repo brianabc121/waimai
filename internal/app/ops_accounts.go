@@ -118,8 +118,48 @@ func readOpsRules(ctx context.Context, q Querier) (OpsRules, error) {
 // OpsRulesOf is the platform's numbers now.
 func (a *App) OpsRulesOf(ctx context.Context) (OpsRules, error) { return readOpsRules(ctx, a.DB) }
 
-// AdminSaveOpsRules keeps the platform's numbers.
+// AdminSaveOpsRules keeps the platform's numbers, all of them.
 func (a *App) AdminSaveOpsRules(ctx context.Context, actor AdminActor, r OpsRules) (OpsRules, error) {
+	b, err := json.Marshal(r)
+	if err != nil {
+		return r, err
+	}
+	return a.AdminChangeOpsRules(ctx, actor, b)
+}
+
+// AdminChangeOpsRules changes the numbers that are said (JSON, as OpsRules)
+// and keeps the others as they are now: a page opened in the morning put
+// its whole form back, and with it the switch someone had thrown since
+// (YY102; review bea0966 F29-3).
+func (a *App) AdminChangeOpsRules(ctx context.Context, actor AdminActor, change []byte) (OpsRules, error) {
+	var r OpsRules
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		// one at a time
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('ops_rules'))`); err != nil {
+			return err
+		}
+		old, err := readOpsRules(ctx, tx)
+		if err != nil {
+			return err
+		}
+		r = old
+		if err := json.Unmarshal(change, &r); err != nil {
+			return ErrValidation("numbers, and off true or false")
+		}
+		if err := r.check(); err != nil {
+			return err
+		}
+		b, _ := json.Marshal(r)
+		if _, err := tx.Exec(ctx, `INSERT INTO community_settings (id, ops_rules, updated_by) VALUES (true, $1, $2)
+			ON CONFLICT (id) DO UPDATE SET ops_rules = EXCLUDED.ops_rules, updated_at = now(), updated_by = EXCLUDED.updated_by`, b, actor.ID); err != nil {
+			return err
+		}
+		return adminAudit(ctx, tx, actor, "ops.rules", "community_settings", 0, map[string]any{"old": old, "new": r})
+	})
+	return r, err
+}
+
+func (r OpsRules) check() error {
 	for _, n := range []struct {
 		v        int
 		name     string
@@ -136,22 +176,10 @@ func (a *App) AdminSaveOpsRules(ctx context.Context, actor AdminActor, r OpsRule
 		{r.YpTrial, "yp_trial", 0, 2000}, {r.YpTrialDays, "yp_trial_days", 0, 60}, {r.YpTrialFlags, "yp_trial_flags", 1, 100},
 		{r.NewsLeadDay, "news_lead_day", 0, 20000}, {r.NewsDraftDay, "news_draft_day", 0, 2000}} {
 		if n.v < n.min || n.v > n.max {
-			return r, OpenFieldError(n.name, fmt.Sprintf("between %d and %d", n.min, n.max))
+			return OpenFieldError(n.name, fmt.Sprintf("between %d and %d", n.min, n.max))
 		}
 	}
-	err := a.inTx(ctx, func(tx pgx.Tx) error {
-		old, err := readOpsRules(ctx, tx)
-		if err != nil {
-			return err
-		}
-		b, _ := json.Marshal(r)
-		if _, err := tx.Exec(ctx, `INSERT INTO community_settings (id, ops_rules, updated_by) VALUES (true, $1, $2)
-			ON CONFLICT (id) DO UPDATE SET ops_rules = EXCLUDED.ops_rules, updated_at = now(), updated_by = EXCLUDED.updated_by`, b, actor.ID); err != nil {
-			return err
-		}
-		return adminAudit(ctx, tx, actor, "ops.rules", "community_settings", 0, map[string]any{"old": old, "new": r})
-	})
-	return r, err
+	return nil
 }
 
 // OpsTag is what a face of an account of the platform carries: where its
@@ -210,6 +238,8 @@ type OpsAccount struct {
 	// Watched: the platform paused it because people reported or blocked it
 	// (YY24); only the back office resumes it
 	Watched bool `json:"watched"`
+	// ByAdmin: the back office paused it; only the back office resumes it
+	ByAdmin bool `json:"paused_by_admin,omitempty"`
 }
 
 const opsAccountCols = `c.id, coalesce(p.handle, ''), c.nickname, c.ops_old_name, c.ops_named_at, c.ops_intro, coalesce(p.plaza_id, 0),
@@ -217,7 +247,7 @@ const opsAccountCols = `c.id, coalesce(p.handle, ''), c.nickname, c.ops_old_name
 	coalesce((SELECT u.display_name FROM users u WHERE u.id = c.ops_owner), ''), c.ops_label, c.ops_label_text,
 	CASE WHEN c.closed_at IS NOT NULL THEN 'closed' WHEN c.ops_paused_at IS NOT NULL THEN 'paused' ELSE 'active' END,
 	c.ops_pause_why, coalesce(p.followers, 0), coalesce(p.following, 0), c.ops_at, coalesce(c.ops_key_id, 0), c.avatar_at IS NOT NULL,
-	c.ops_watch_at IS NOT NULL`
+	c.ops_watch_at IS NOT NULL, c.ops_paused_at IS NOT NULL AND c.ops_paused_admin`
 
 const opsAccountFrom = ` FROM customers c LEFT JOIN community_profiles p ON p.customer_id = c.id WHERE c.ops_at IS NOT NULL`
 
@@ -225,7 +255,7 @@ func scanOpsAccount(row pgx.Row) (*OpsAccount, error) {
 	o := &OpsAccount{}
 	if err := row.Scan(&o.ID, &o.Handle, &o.Name, &o.OldName, &o.NamedAt, &o.Intro, &o.PlazaID, &o.PlazaName, &o.Lang, &o.Topic, &o.Note,
 		&o.OwnerID, &o.Owner, &o.Label, &o.LabelText, &o.State, &o.PauseWhy, &o.Followers, &o.Following, &o.CreatedAt, &o.KeyID, &o.Avatar,
-		&o.Watched); err != nil {
+		&o.Watched, &o.ByAdmin); err != nil {
 		return nil, err
 	}
 	o.LabelText = opsLabelText(o.LabelText)
@@ -857,11 +887,20 @@ func (a *App) OpsAccountState(ctx context.Context, key *OpsKey, actor *AdminActo
 		if action == "resume" && o.Watched && key != nil {
 			return nil, errOpsAccountWatched
 		}
+		if action == "resume" && o.ByAdmin && key != nil {
+			// a person of the platform stopped it: not the script's to undo
+			// (review bea0966 B54a-13)
+			return nil, errOpsAccountStopped
+		}
+		if action == "pause" && o.State == "paused" && key != nil {
+			break // it is already, for the reason first given
+		}
 		err = a.inTx(ctx, func(tx pgx.Tx) error {
-			q, args := `UPDATE customers SET ops_paused_at = coalesce(ops_paused_at, now()), ops_pause_why = $2 WHERE id=$1`, []any{id, reason}
+			q, args := `UPDATE customers SET ops_paused_at = coalesce(ops_paused_at, now()), ops_pause_why = $2,
+				ops_paused_admin = ops_paused_admin OR $3 WHERE id=$1`, []any{id, reason, key == nil}
 			if action == "resume" {
 				// the watch counts again from now (YY24)
-				q, args = `UPDATE customers SET ops_paused_at = NULL, ops_pause_why = '', ops_watch_from = CASE WHEN ops_watch_at IS NULL
+				q, args = `UPDATE customers SET ops_paused_at = NULL, ops_pause_why = '', ops_paused_admin = false, ops_watch_from = CASE WHEN ops_watch_at IS NULL
 					THEN ops_watch_from ELSE now() END, ops_watch_at = NULL WHERE id=$1`, args[:1]
 			}
 			if _, err := tx.Exec(ctx, q, args...); err != nil {

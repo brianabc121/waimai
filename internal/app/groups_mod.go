@@ -135,7 +135,7 @@ func setGroupMsgStatus(ctx context.Context, q Querier, t *modTarget, status stri
 		// put back as it was: a later delete by its author reads as theirs
 		// (B21-13); changed, so that the page of its sender, which showed it
 		// held, reads it out now (docs/CHAT_VIDEO_DESIGN.md 第 26 节)
-		extra = ", gone_at=NULL, deleted_by='', changed_at=now()"
+		extra = ", gone_at=NULL, deleted_by='', never_out=false, changed_at=now()"
 	case "removed":
 		extra = ", gone_at=now(), deleted_by='platform'"
 	case "deleted":

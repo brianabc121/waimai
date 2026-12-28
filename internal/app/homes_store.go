@@ -262,9 +262,9 @@ func storeHouseVideosIn(ctx context.Context, tx pgx.Tx, branchID, id int64, in [
 	_ = json.Unmarshal(was, &had)
 	out := []HouseVideo{}
 	for _, v := range in {
-		var state string
-		err := tx.QueryRow(ctx, `SELECT state FROM videos WHERE id=$1 AND branch_id=$2 AND actor_type='staff' AND use='post' FOR SHARE`,
-			v.ID, branchID).Scan(&state)
+		var state, token string
+		err := tx.QueryRow(ctx, `SELECT state, token FROM videos WHERE id=$1 AND branch_id=$2 AND actor_type='staff' AND use='post' FOR SHARE`,
+			v.ID, branchID).Scan(&state, &token)
 		if isNoRows(err) {
 			return nil, ErrValidation("a video of the home is not one uploaded here")
 		}
@@ -281,6 +281,9 @@ func storeHouseVideosIn(ctx context.Context, tx pgx.Tx, branchID, id int64, in [
 			}
 			if why != "" {
 				return nil, errVideoWhy(why, until)
+			}
+			if err := videoTakenDown(ctx, tx, 0, branchID, PostMedia{T: "video", URL: videoPath + token}); err != nil {
+				return nil, err
 			}
 		}
 		out = append(out, v)

@@ -307,6 +307,9 @@ func (a *App) opsCreateYp(ctx context.Context, key *OpsKey, in OpsYpIn, jobID in
 	if err != nil {
 		return nil, err
 	}
+	if by == nil && p.rules.Off {
+		return nil, errOpsOff // switched off while a batch was under way
+	}
 	p.seq = seq
 	out := &OpsYpSaved{}
 	var same *Error

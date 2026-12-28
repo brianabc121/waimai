@@ -74,7 +74,10 @@ function localPrefs(): Prefs {
 }
 
 export const staffSide = () => helper.side === 'merchant' || helper.side === 'hq' || helper.side === 'work' || helper.side === 'admin'
-const whoNow = () => staffSide() ? (session.user ? 's' + session.user.id : '') : customer.verified ? 'c' : 'v'
+// mark tells one customer from another on this device without writing their
+// number down
+const mark = (s: string) => { let h = 0; for (const c of s) h = Math.imul(h, 31) + c.charCodeAt(0) | 0; return (h >>> 0).toString(36) }
+const whoNow = () => staffSide() ? (session.user ? 's' + session.user.id : '') : customer.verified ? 'c' + mark(customer.phone) : 'v'
 const path = () => helper.who.startsWith('s') ? '/help/me' : '/customer/helper'
 
 // edits counts the changes made here: a change made while the saved

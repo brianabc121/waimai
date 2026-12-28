@@ -333,6 +333,12 @@ func loadHouseBuilding(ctx context.Context, q Querier, where string, arg any) (*
 // HouseBuildingOf reads a building's page for a reader (0 none signed in):
 // one merged says where it is now.
 func (a *App) HouseBuildingOf(ctx context.Context, code string, viewer int64, lang string) (*HouseBuildingPage, error) {
+	return a.houseBuildingOf(ctx, code, viewer, lang, "")
+}
+
+// houseBuildingOf counts and prices only the homes that meet more too: the
+// page given to search engines leaves out those it may not list (homes_seo.go).
+func (a *App) houseBuildingOf(ctx context.Context, code string, viewer int64, lang, more string) (*HouseBuildingPage, error) {
 	code = strings.ToUpper(strings.TrimSpace(code))
 	if !houseCodeOK(code) {
 		return nil, errHouseBuildingNotFound
@@ -371,7 +377,7 @@ func (a *App) HouseBuildingOf(ctx context.Context, code string, viewer int64, la
 			out.City = coalesceStr(p.Names[lang], p.Name)
 		}
 	}
-	rows, err := a.DB.Query(ctx, `SELECT `+houseCardCols+` FROM house_listings h WHERE `+houseLiveSQL+` AND h.building_id = $3
+	rows, err := a.DB.Query(ctx, `SELECT `+houseCardCols+` FROM house_listings h WHERE `+houseLiveSQL+more+` AND h.building_id = $3
 		ORDER BY h.phase = 'done', coalesce(h.first_published_at, h.created_at) DESC LIMIT $4`, viewer, r.DoneDays, b.id, houseBuildingHomes)
 	if err != nil {
 		return nil, err
@@ -382,7 +388,7 @@ func (a *App) HouseBuildingOf(ctx context.Context, code string, viewer int64, la
 	if err := dressHouses(ctx, a.DB, viewer, out.Homes); err != nil {
 		return nil, err
 	}
-	if out.Ranges, err = houseRanges(ctx, a.DB, r, b.id, "", "", -1); err != nil {
+	if out.Ranges, err = houseRanges(ctx, a.DB, r, b.id, "", "", -1, more); err != nil {
 		return nil, err
 	}
 	for _, g := range out.Ranges {
@@ -399,7 +405,7 @@ func (a *App) HouseBuildingOf(ctx context.Context, code string, viewer int64, la
 	reach := 5.0 / 111.32
 	cos := math.Max(0.1, math.Cos(b.at[0]*math.Pi/180))
 	rows, err = a.DB.Query(ctx, `SELECT b.code, b.name, b.lat, b.lng, count(*) FROM house_buildings b JOIN house_listings h ON h.building_id = b.id
-		WHERE `+houseLiveSQL+` AND h.phase IN ('open', 'talking') AND b.id <> $3 AND b.merged_into IS NULL AND b.country_code = $4
+		WHERE `+houseLiveSQL+more+` AND h.phase IN ('open', 'talking') AND b.id <> $3 AND b.merged_into IS NULL AND b.country_code = $4
 			AND b.lat BETWEEN $5::float8 - $7::float8 AND $5::float8 + $7::float8 AND b.lng BETWEEN $6::float8 - $8::float8 AND $6::float8 + $8::float8
 		GROUP BY b.id ORDER BY (b.lat - $5::float8) ^ 2 + ((b.lng - $6::float8) * $9::float8) ^ 2 LIMIT 6`,
 		viewer, r.DoneDays, b.id, b.cc, b.at[0], b.at[1], reach, reach/cos, cos)
@@ -421,9 +427,9 @@ func (a *App) HouseBuildingOf(ctx context.Context, code string, viewer int64, la
 
 // houseRanges is what each kind costs in a building (FY75): of the homes out
 // now (not those rented lately); only one deal, kind and bedrooms when
-// given (FY77; beds -1 any).
-func houseRanges(ctx context.Context, q Querier, r HouseRules, building int64, deal, kind string, beds int) ([]HouseRange, error) {
-	rows, err := q.Query(ctx, `SELECT h.deal, h.biz_deal, h.kind, h.beds, h.price FROM house_listings h WHERE `+houseLiveSQL+` AND h.phase IN ('open', 'talking')
+// given (FY77; beds -1 any); more narrows them (houseBuildingOf).
+func houseRanges(ctx context.Context, q Querier, r HouseRules, building int64, deal, kind string, beds int, more string) ([]HouseRange, error) {
+	rows, err := q.Query(ctx, `SELECT h.deal, h.biz_deal, h.kind, h.beds, h.price FROM house_listings h WHERE `+houseLiveSQL+more+` AND h.phase IN ('open', 'talking')
 			AND h.building_id = $3 AND ($4 = '' OR h.deal = $4) AND ($5 = '' OR h.kind = $5) AND ($6::int < 0 OR h.beds = $6::int)
 		ORDER BY h.deal, h.biz_deal, h.kind, h.beds, h.price`, int64(0), r.DoneDays, building, deal, kind, beds)
 	if err != nil {
@@ -486,7 +492,7 @@ func houseSameOf(ctx context.Context, q Querier, r HouseRules, c *HouseCard) (*H
 	if c.buildingID == 0 {
 		return nil, nil
 	}
-	g, err := houseRanges(ctx, q, r, c.buildingID, c.Deal, c.Kind, c.Beds)
+	g, err := houseRanges(ctx, q, r, c.buildingID, c.Deal, c.Kind, c.Beds, "")
 	if err != nil || len(g) == 0 || g[0].N < houseSameMin {
 		return nil, err
 	}

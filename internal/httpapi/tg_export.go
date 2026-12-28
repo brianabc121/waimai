@@ -52,6 +52,15 @@ func optMoney(v *int64) any {
 	return money(*v)
 }
 
+// shows is how often an ad was seen, blank for one who reads some of the
+// head office's stores (not told apart by store).
+func shows(some bool, n int) any {
+	if some {
+		return nil
+	}
+	return n
+}
+
 func sendTgData(c *gin.Context, d *app.TgData) {
 	w := words(c)
 	first := map[string]string{"place": w("位置", "Place"), "channel": w("频道", "Channel"), "item": w("条目", "Listing")}[d.By]
@@ -67,7 +76,7 @@ func sendTgData(c *gin.Context, d *app.TgData) {
 		if r.Return != nil {
 			ret = fmt.Sprintf("%d.%02d", *r.Return/100, *r.Return%100)
 		}
-		return []any{name, r.Shows, r.Clicks, r.Paid, money(r.Spent), optMoney(r.Avg), r.Orders, money(r.Amount), ret, r.Asks, optMoney(r.PerAsk),
+		return []any{name, shows(d.Some, r.Shows), r.Clicks, r.Paid, money(r.Spent), optMoney(r.Avg), r.Orders, money(r.Amount), ret, r.Asks, optMoney(r.PerAsk),
 			d.Currency}
 	}
 	for _, r := range d.Rows {
@@ -95,7 +104,7 @@ func sendTgBill(c *gin.Context, b *app.TgBill) {
 		w("扣的", "Taken"), w("退回的", "Given back"), w("实际花费", "Spent"), w("货币", "Currency")}
 	rows := [][]any{head}
 	for _, r := range b.Rows {
-		rows = append(rows, []any{r.Day, r.BrandName, tgChannelName(w, r.Channel), r.Shows, r.Clicks, r.Paid, money(r.Taken), money(r.Back),
+		rows = append(rows, []any{r.Day, r.BrandName, tgChannelName(w, r.Channel), shows(b.Some, r.Shows), r.Clicks, r.Paid, money(r.Taken), money(r.Back),
 			money(r.Spent), b.Currency})
 	}
 	t := b.Total

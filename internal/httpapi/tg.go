@@ -309,6 +309,7 @@ func (s *Server) seeTgAds(c *gin.Context) {
 	if !bind(c, &in) {
 		return
 	}
+	in.IP = c.ClientIP()
 	n, err := s.App.SeeTgAds(c, in)
 	reply(c, gin.H{"seen": n}, err)
 }
@@ -589,6 +590,7 @@ func (s *Server) reportTgAd(c *gin.Context) {
 	if cu, err := s.customer(c); err == nil {
 		in.CustomerID = cu.ID
 	}
+	in.IP = c.ClientIP()
 	err := s.App.ReportTgAd(c, in)
 	reply(c, gin.H{"ok": err == nil}, err)
 }

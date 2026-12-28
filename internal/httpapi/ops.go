@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -175,7 +176,11 @@ func (s *Server) opsDoor(c *gin.Context) {
 	}
 	// the addresses first: a key from anywhere else does nothing (YY4)
 	if !k.AllowsIP(ip) {
-		fail(c, app.ErrD(http.StatusForbidden, "IP_NOT_ALLOWED", "the key may not be used from this address", map[string]any{"ip": ip}))
+		// written down under the key, not against its limits: a key that got
+		// out showed no call at all (review bea0966 B54a-15)
+		no := app.ErrD(http.StatusForbidden, "IP_NOT_ALLOWED", "the key may not be used from this address", map[string]any{"ip": ip})
+		oc.opsRefused = &app.OpsKeyRefusal{Err: no, KeyID: k.ID}
+		fail(c, no)
 		return
 	}
 	oc.ops = k
@@ -818,13 +823,14 @@ func (s *Server) adminSetOpsWebhook(c *gin.Context) {
 		return
 	}
 	var in struct {
-		URL   string `json:"url"`
-		Renew bool   `json:"renew"`
+		URL      string `json:"url"`
+		Renew    bool   `json:"renew"`
+		Password string `json:"password"`
 	}
 	if !bind(c, &in) {
 		return
 	}
-	k, secret, err := s.App.AdminSetOpsWebhook(c, adminActor(c), id, in.URL, in.Renew)
+	k, secret, err := s.App.AdminSetOpsWebhook(c, adminActor(c), id, in.URL, in.Renew, in.Password)
 	if err == nil {
 		s.ForgetOpsKey(id)
 	}
@@ -1031,11 +1037,12 @@ func (s *Server) adminOpsRules(c *gin.Context) {
 }
 
 func (s *Server) adminSaveOpsRules(c *gin.Context) {
-	var in app.OpsRules
+	// only what is said changes
+	var in json.RawMessage
 	if !bind(c, &in) {
 		return
 	}
-	r, err := s.App.AdminSaveOpsRules(c, adminActor(c), in)
+	r, err := s.App.AdminChangeOpsRules(c, adminActor(c), in)
 	s.ForgetOpsRules()
 	reply(c, gin.H{"rules": r}, err)
 }

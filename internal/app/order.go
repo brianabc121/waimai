@@ -810,6 +810,9 @@ func queryOrders(ctx context.Context, q Querier, where string, args ...any) ([]*
 			rows.Close()
 			return nil, err
 		}
+		if staffContactsOff(ctx) {
+			t.RiderPhone = ""
+		}
 		byID[orderID].Delivery = &t
 	}
 	rows.Close()

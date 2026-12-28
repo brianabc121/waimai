@@ -531,13 +531,18 @@ func ypWordsHit(text string, words []string) string {
 	return ""
 }
 
+// ypPostState is a post's entry as the two below read it: "off" while the
+// directory is off in its country (HY62), its status otherwise.
+const ypPostState = `SELECT CASE WHEN e.status = 'live' AND EXISTS (SELECT 1 FROM yp_countries y WHERE y.country_code = e.country_code AND y.mode = 'off')
+		THEN 'off' ELSE e.status END, coalesce(e.customer_id, 0), coalesce(e.added_by, 0)
+	FROM posts p JOIN yp_entries e ON e.id = p.yp_id WHERE p.id=$1`
+
 // ypPostSees: an entry's post (its recommendations and talk) is seen while
 // its entry is out; any other post is not this file's business.
 func ypPostSees(ctx context.Context, q Querier, postID, customerID int64) (bool, error) {
 	var status string
 	var keeper, adder int64
-	err := q.QueryRow(ctx, `SELECT e.status, coalesce(e.customer_id, 0), coalesce(e.added_by, 0) FROM posts p JOIN yp_entries e ON e.id = p.yp_id
-		WHERE p.id=$1`, postID).Scan(&status, &keeper, &adder)
+	err := q.QueryRow(ctx, ypPostState, postID).Scan(&status, &keeper, &adder)
 	if isNoRows(err) {
 		return true, nil
 	}
@@ -556,8 +561,7 @@ func ypPostSees(ctx context.Context, q Querier, postID, customerID int64) (bool,
 func ypPostGate(ctx context.Context, q Querier, postID, customerID int64, liking bool) error {
 	var status string
 	var keeper, adder int64
-	err := q.QueryRow(ctx, `SELECT e.status, coalesce(e.customer_id, 0), coalesce(e.added_by, 0) FROM posts p JOIN yp_entries e ON e.id = p.yp_id
-		WHERE p.id=$1`, postID).Scan(&status, &keeper, &adder)
+	err := q.QueryRow(ctx, ypPostState, postID).Scan(&status, &keeper, &adder)
 	if isNoRows(err) {
 		return nil
 	}

@@ -4,7 +4,7 @@
 // order under way is told so and stays.
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { customer } from '../../customer'
+import { customerGone } from '../../customer'
 import { t } from '../../i18n'
 import { closeAccount, plazaError } from '../../plaza'
 import MePage from './MePage.vue'
@@ -19,7 +19,7 @@ async function go() {
   busy.value = true; error.value = ''
   try {
     await closeAccount(typed.value.trim())
-    Object.assign(customer, { loaded: true, verified: false, phone: '' })
+    customerGone() // as after a sign-out: nothing of theirs stays on this device
     me.profile = null
     alert(t('pz.closed'))
     await router.replace('/')

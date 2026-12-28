@@ -299,7 +299,7 @@ func (a *App) MarketSweep(ctx context.Context) (int, error) {
 				AND m.data->>'state' = 'ok' AND NOT (m.data ? 'reminded')
 				AND (m.data->>'at')::timestamptz BETWEEN now() AND now() + interval '1 hour'
 				AND (t.closes_at IS NULL OR t.closes_at > now())
-			RETURNING t.id, t.customer_id, t.seller_id, m.data->>'place'`)
+			RETURNING t.id, t.customer_id, t.seller_id, m.id, m.body, m.sealed`)
 		if err != nil {
 			return err
 		}
@@ -309,7 +309,11 @@ func (a *App) MarketSweep(ctx context.Context) (int, error) {
 		}
 		meets, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (meet, error) {
 			var m meet
-			err := r.Scan(&m.thread, &m.buyer, &m.seller, &m.place)
+			var id int64
+			var sealed []byte
+			err := r.Scan(&m.thread, &m.buyer, &m.seller, &id, &m.place, &sealed)
+			// the card's words are its place (ProposeMeet)
+			m.place = a.words(ctx, "deal_messages", id, m.place, sealed)
 			return m, err
 		})
 		if err != nil {

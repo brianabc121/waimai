@@ -544,12 +544,8 @@ func (a *App) ypAds(ctx context.Context, x ypAdsIn) ([]*YpCard, error) {
 	// the category may be promoted, the license looked at where it must be
 	// (§6.3), no report being looked at
 	ok := map[int64]bool{}
-	err := rowsEach(ctx, a.DB, `SELECT e.id FROM yp_entries e JOIN yp_categories c ON c.id = e.category_id
-		WHERE e.id = ANY($1)
-			AND NOT EXISTS (SELECT 1 FROM tg_cat_rules r WHERE r.channel = 'yp' AND r.category_id IN (c.id, c.parent_id) AND r.rule IN ('no', 'none'))
-			AND (NOT EXISTS (SELECT 1 FROM tg_cat_rules r WHERE r.channel = 'yp' AND r.category_id IN (c.id, c.parent_id) AND r.rule = 'review')
-				OR EXISTS (SELECT 1 FROM tg_item_reviews v WHERE v.target_kind = 'yp' AND v.target_id = e.id AND v.status = 'ok' AND v.ok_until > now()))
-			AND NOT `+ypReportedSQL, []any{ids}, func(r pgx.Rows) error {
+	err := rowsEach(ctx, a.DB, `SELECT e.id FROM yp_entries e WHERE e.id = ANY($1) AND NOT `+ypCatsRuled(`'no', 'none'`)+`
+			AND (NOT `+ypCatsRuled(`'review'`)+` OR `+ypLookedOK+`) AND NOT `+ypReportedSQL, []any{ids}, func(r pgx.Rows) error {
 		var id int64
 		if err := r.Scan(&id); err != nil {
 			return err

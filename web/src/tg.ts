@@ -136,12 +136,13 @@ export interface TgDataRow {
   asks: number; ask_kinds?: Partial<Record<TgAskKind, number>>; per_ask: number | null
 }
 export type TgDataBy = 'day' | 'place' | 'channel' | 'item'
-export interface TgData { currency: string; from: string; to: string; by: TgDataBy; channel?: string; brand_id: number; rows: TgDataRow[]; total: TgDataRow }
+// some: a head office person who looks after some of the stores; how often it was seen is not told apart by store
+export interface TgData { currency: string; from: string; to: string; by: TgDataBy; channel?: string; brand_id: number; rows: TgDataRow[]; total: TgDataRow; some?: boolean }
 // the month's bill (TG49): taken is all the charged clicks, back what was given back of them (on the click's day)
 export interface TgBillRow {
   day: string; brand_id: number; brand_name: string; channel?: string; shows: number; clicks: number; paid: number; taken: number; back: number; spent: number
 }
-export interface TgBill { month: string; currency: string; rows: TgBillRow[]; total: TgBillRow; open: boolean }
+export interface TgBill { month: string; currency: string; rows: TgBillRow[]; total: TgBillRow; open: boolean; some?: boolean }
 // the platform's: an appeal with its click, a report of an ad, the day by country
 export interface TgAppeal {
   id: number; merchant_id: number; status: 'asked' | 'backed' | 'refused'; note: string; answer: string; asked_by: string; at: string

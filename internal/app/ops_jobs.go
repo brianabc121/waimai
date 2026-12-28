@@ -488,6 +488,18 @@ func (a *App) runOpsJob(ctx context.Context) (int, bool, error) {
 			return a.opsJobFinish(ctx, tx, j.ID, "cancelled")
 		})
 	}
+	// the platform's switch (YY102): what is queued waits as a paused key's
+	// does, it is not written, nor refused (review bea0966 B54b-8, B54b-19)
+	if !j.ValidateOnly {
+		rules, err := readOpsRules(ctx, a.DB)
+		if err != nil {
+			return 0, false, err
+		}
+		if rules.Off {
+			_, err := a.DB.Exec(ctx, `UPDATE ops_jobs SET locked_until = now() + interval '1 minute' WHERE id=$1`, j.ID)
+			return 0, true, err
+		}
+	}
 	var items []opsJobItemRow
 	if err := rowsEach(ctx, a.DB, `SELECT seq, input FROM ops_job_items WHERE job_id=$1 AND status='queued' ORDER BY seq LIMIT $2`,
 		[]any{j.ID, opsJobTurn}, func(r pgx.Rows) error {
@@ -623,6 +635,9 @@ func (a *App) opsItemResult(ctx context.Context, jobID int64, seq int, err error
 	switch {
 	case err == nil:
 		return a.opsItemDone(ctx, jobID, seq, okStatus, postID, at, nil, link, text)
+	case errors.As(err, &no) && no.Code == errOpsOff.Code:
+		// switched off in the middle: this one waits with the rest
+		return err
 	case errors.As(err, &no) && no.Code == "DUPLICATE":
 		return a.opsItemDone(ctx, jobID, seq, "duplicate", nil, nil, opsErrJSON(no), "", "")
 	case errors.As(err, &no):

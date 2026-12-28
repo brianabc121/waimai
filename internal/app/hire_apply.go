@@ -440,7 +440,7 @@ func (a *App) Apply(ctx context.Context, customerID, jobID int64, in ApplyIn, id
 			if blocked {
 				return errDealBlocked
 			}
-			if err := tx.QueryRow(ctx, `UPDATE hire_applications SET card=$3, phone=$4, permit_ok=$5, note=$6, status='new', reject_reason='', interview=NULL,
+			if err := tx.QueryRow(ctx, `UPDATE hire_applications SET card=$3, phone=$4, permit_ok=$5, note=$6, status='new', reject_reason='', interview=NULL, interview_sealed=NULL,
 					created_at=now(), seen_at=NULL, updated_at=now(), nagged_at=NULL, withdrawn_at=NULL WHERE post_id=$1 AND customer_id=$2 RETURNING id`,
 				jobID, customerID, cardCopy(card), phone, in.PermitOK && permit == "have", in.Note).Scan(&out.ID); err != nil {
 				return err
@@ -587,18 +587,18 @@ type MyApplication struct {
 }
 
 const myApplicationCols = `x.id, x.status, x.post_id, coalesce(t.id, 0), coalesce(t.customer_unread, 0), coalesce(t.last_text, ''),
-	coalesce(t.last_at, x.created_at), x.interview, x.created_at, x.phone <> '', x.note, t.last_sealed`
+	coalesce(t.last_at, x.created_at), x.interview, x.created_at, x.phone <> '', x.note, t.last_sealed, x.interview_sealed`
 
 func (a *App) scanMyApplications(ctx context.Context, rows pgx.Rows) ([]*MyApplication, error) {
 	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (*MyApplication, error) {
 		m := &MyApplication{}
 		var post int64
-		var iv, sealed []byte
-		err := r.Scan(&m.ID, &m.Status, &post, &m.ThreadID, &m.Unread, &m.LastText, &m.LastAt, &iv, &m.At, &m.PhoneSent, &m.Note, &sealed)
+		var iv, sealed, private []byte
+		err := r.Scan(&m.ID, &m.Status, &post, &m.ThreadID, &m.Unread, &m.LastText, &m.LastAt, &iv, &m.At, &m.PhoneSent, &m.Note, &sealed, &private)
 		m.LastText = a.lastWords(ctx, "deal_threads", m.ThreadID, m.LastText, sealed)
 		m.Job = &JobCard{ID: post}
 		if iv != nil {
-			m.Interview = iv
+			m.Interview = a.withPrivate(ctx, privateWhat("hire_applications", "interview_sealed", m.ID), iv, private)
 		}
 		return m, err
 	})
@@ -741,7 +741,7 @@ func (a *App) WithdrawApplication(ctx context.Context, customerID, id int64) err
 		if status == "rejected" || status == "closed" {
 			next = status
 		}
-		if _, err := tx.Exec(ctx, `UPDATE hire_applications SET status=$2, card='{}', phone='', note='', interview=NULL, updated_at=now(),
+		if _, err := tx.Exec(ctx, `UPDATE hire_applications SET status=$2, card='{}', phone='', note='', interview=NULL, interview_sealed=NULL, updated_at=now(),
 			withdrawn_at=now() WHERE id=$1`, id, next); err != nil {
 			return err
 		}
@@ -799,8 +799,20 @@ func (a *App) ReplyInterview(ctx context.Context, customerID, id int64, in Inter
 				return ErrValidation("a store's interview is at the store")
 			}
 		}
-		if _, err := tx.Exec(ctx, `UPDATE hire_applications SET interview = interview || jsonb_build_object('reply', $2::text, 'reply_note', $3::text),
-			updated_at=now() WHERE id=$1`, id, in.Reply, in.Note); err != nil {
+		// the answer's note is kept with the place and the rest, sealed
+		// (the row is locked: lockApplication)
+		var sealed []byte
+		if err := tx.QueryRow(ctx, `SELECT interview_sealed FROM hire_applications WHERE id=$1`, id).Scan(&sealed); err != nil {
+			return err
+		}
+		what, private := privateWhat("hire_applications", "interview_sealed", id), map[string]any{}
+		_ = json.Unmarshal(a.withPrivate(ctx, what, nil, sealed), &private)
+		private["reply_note"] = in.Note
+		if sealed, err = a.sealPrivate(ctx, what, private); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE hire_applications SET interview = interview || jsonb_build_object('reply', $2::text), interview_sealed=$3,
+			updated_at=now() WHERE id=$1`, id, in.Reply, sealed); err != nil {
 			return err
 		}
 		t, err := a.applicationThread(ctx, tx, id, threadID)
@@ -874,16 +886,17 @@ type StoreApplication struct {
 
 const storeApplicationCols = `x.id, x.post_id, p.title, p.category, x.status, x.reject_reason, x.card, x.phone, x.permit_ok, p.permit, x.note, x.interview,
 	x.created_at, x.seen_at, coalesce(t.id, 0), coalesce(t.other_unread, 0), coalesce(t.last_text, ''), t.last_at, coalesce(x.hired_user_id, 0),
-	t.last_sealed, t.other_marked_at, (SELECT COALESCE(NULLIF(mu.display_name, ''), mu.username) FROM users mu WHERE mu.id = t.other_marked_by)`
+	t.last_sealed, t.other_marked_at, (SELECT COALESCE(NULLIF(mu.display_name, ''), mu.username) FROM users mu WHERE mu.id = t.other_marked_by),
+	x.interview_sealed`
 
 // scanStoreApplication reads an application, the conversation's last
 // words opened (chat_seal.go).
 func (a *App) scanStoreApplication(r pgx.CollectableRow) (*StoreApplication, error) {
 	s := &StoreApplication{}
-	var card, iv, sealed []byte
+	var card, iv, sealed, private []byte
 	var mark markRow
 	err := r.Scan(&s.ID, &s.JobID, &s.JobTitle, &s.JobCategory, &s.Status, &s.RejectReason, &card, &s.Phone, &s.PermitOK, &s.Permit, &s.Note, &iv,
-		&s.At, &s.SeenAt, &s.ThreadID, &s.Unread, &s.LastText, &s.LastAt, &s.HiredUserID, &sealed, &mark.at, &mark.by)
+		&s.At, &s.SeenAt, &s.ThreadID, &s.Unread, &s.LastText, &s.LastAt, &s.HiredUserID, &sealed, &mark.at, &mark.by, &private)
 	s.Marked = mark.mark()
 	s.LastText = a.lastWords(context.Background(), "deal_threads", s.ThreadID, s.LastText, sealed)
 	if len(card) > 2 {
@@ -892,7 +905,7 @@ func (a *App) scanStoreApplication(r pgx.CollectableRow) (*StoreApplication, err
 		s.Card.empties()
 	}
 	if iv != nil {
-		s.Interview = iv
+		s.Interview = a.withPrivate(context.Background(), privateWhat("hire_applications", "interview_sealed", s.ID), iv, private)
 	}
 	return s, err
 }
@@ -1079,7 +1092,10 @@ func (a *App) setInterview(ctx context.Context, p Poster, id int64, in Interview
 		if status == "hired" {
 			return Err(http.StatusConflict, "HIRED", "hired already")
 		}
-		iv := map[string]any{"at": in.At.UTC().Format(time.RFC3339), "who": in.Who, "bring": in.Bring, "reply": "", "place": in.Place}
+		// when, the answer and the kind of place are read by the reminders;
+		// who, what to bring and where are kept sealed
+		iv := map[string]any{"at": in.At.UTC().Format(time.RFC3339), "reply": "", "place": in.Place}
+		private := map[string]any{"who": in.Who, "bring": in.Bring}
 		var address, name string
 		var lat, lng *float64
 		switch {
@@ -1107,16 +1123,21 @@ func (a *App) setInterview(ctx context.Context, p Poster, id int64, in Interview
 			m := spots[i]
 			name, address = m.Name, m.Address
 			lat, lng = &m.Lat, &m.Lng
-			iv["spot"] = m.ID
+			private["spot"] = m.ID
 		default:
 			name = in.PlaceName
 		}
-		iv["address"], iv["name"], iv["lat"], iv["lng"] = address, name, lat, lng
+		private["address"], private["name"], private["lat"], private["lng"] = address, name, lat, lng
 		ivJSON, _ := json.Marshal(iv)
-		if _, err := tx.Exec(ctx, `UPDATE hire_applications SET status='interview', interview=$2, updated_at=now() WHERE id=$1`, id, ivJSON); err != nil {
+		sealed, err := a.sealPrivate(ctx, privateWhat("hire_applications", "interview_sealed", id), private)
+		if err != nil {
 			return err
 		}
-		if _, err := a.postDeal(ctx, tx, t, dealMsg{Sender: "other", By: p.UserID, Kind: "interview", Data: iv}); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE hire_applications SET status='interview', interview=$2, interview_sealed=$3, updated_at=now() WHERE id=$1`,
+			id, ivJSON, sealed); err != nil {
+			return err
+		}
+		if _, err := a.postDeal(ctx, tx, t, dealMsg{Sender: "other", By: p.UserID, Kind: "interview", Data: iv, Private: private}); err != nil {
 			return err
 		}
 		if err := p.audit(ctx, tx, "hire.interview", map[string]any{"application_id": id, "at": in.At}); err != nil {

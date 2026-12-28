@@ -281,6 +281,11 @@ func (a *App) SaveRecoMine(ctx context.Context, customerID int64, in RecoMineIn,
 			return err
 		}
 		if in.On != nil && !*in.On {
+			// and the list being read: it went on with what their liking had
+			// found (review bea0966 B55b-23)
+			if _, err := tx.Exec(ctx, `DELETE FROM reco_pools WHERE customer_id = $1`, customerID); err != nil {
+				return err
+			}
 			return tasteForget(ctx, tx, customerID)
 		}
 		return nil
@@ -301,6 +306,22 @@ func tasteForget(ctx context.Context, tx pgx.Tx, customerID int64) error {
 	}
 	_, err := tx.Exec(ctx, `DELETE FROM customer_recent_acts WHERE customer_id = $1`, customerID)
 	return err
+}
+
+// recoForget is tasteForget with what they said of posts ("不感兴趣"), whom
+// they do not want to be shown and the lists made for them: "清空", and an
+// account closed (RC47).
+func recoForget(ctx context.Context, tx pgx.Tx, customerID int64) error {
+	if err := tasteForget(ctx, tx, customerID); err != nil {
+		return err
+	}
+	for _, q := range []string{`DELETE FROM post_feedback WHERE customer_id = $1`, `DELETE FROM customer_quiet_authors WHERE customer_id = $1`,
+		`DELETE FROM reco_pools WHERE customer_id = $1`} {
+		if _, err := tx.Exec(ctx, q, customerID); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // recoSayBody is how a post begins, for a line that names it ("你刚赞了「…」").
@@ -417,16 +438,7 @@ func (a *App) RecoClear(ctx context.Context, customerID int64, lang string) (*Re
 		return nil, err
 	}
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
-		if err := tasteForget(ctx, tx, customerID); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `DELETE FROM post_feedback WHERE customer_id = $1`, customerID); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `DELETE FROM customer_quiet_authors WHERE customer_id = $1`, customerID); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `DELETE FROM reco_pools WHERE customer_id = $1`, customerID); err != nil {
+		if err := recoForget(ctx, tx, customerID); err != nil {
 			return err
 		}
 		// what they saw stays counted for the posts; "推荐" looks no further back than now

@@ -27,8 +27,11 @@ func meetupCodeOK(s string) bool { return meetupCodeRe.MatchString(s) }
 // A home's only while the home is out (houseOutSQL, docs/HOMES_DESIGN.md FY29).
 const meetupOutSQL = `(p.meetup_id IS NULL AND p.shot_of IS NULL AND p.yp_id IS NULL OR p.plaza = 'in' AND ` + ypPostOutSQL + `) AND ` + houseOutSQL
 
-// ypPostOutSQL: a post (p) is no entry's of the directory, or its entry is out
-const ypPostOutSQL = `(p.yp_id IS NULL OR EXISTS (SELECT 1 FROM yp_entries ype WHERE ype.id = p.yp_id AND ype.status = 'live'))`
+// ypPostOutSQL: a post (p) is no entry's of the directory, or its entry is
+// out, the directory not off in its country (HY62). The countries switched
+// off are read once for the whole question, not once for each post.
+const ypPostOutSQL = `(p.yp_id IS NULL OR coalesce((SELECT ype.country_code FROM yp_entries ype WHERE ype.id = p.yp_id AND ype.status = 'live'), '-')
+	NOT IN (SELECT '-' UNION ALL SELECT ypk.country_code FROM yp_countries ypk WHERE ypk.mode = 'off'))`
 
 // brandPublicSQL: a brand's post (p) is on the brand's own pages: its feed
 // and how many it counts, its card, its page for search engines, its groups'
@@ -192,6 +195,18 @@ func meetupPostSees(ctx context.Context, q Querier, postID, customerID, branchID
 		return false, err
 	}
 	return s.ok, nil
+}
+
+// meetupPostGate lets a meetup's post be liked and commented on by whoever
+// may read it (HZ12): one sent to groups or by a link only was closed to
+// others' eyes, not to their likes and words (review bea0966 B38…-5).
+func meetupPostGate(ctx context.Context, q Querier, postID, customerID int64) error {
+	if ok, err := meetupPostSees(ctx, q, postID, customerID, 0); err != nil {
+		return err
+	} else if !ok {
+		return errPostNotFound
+	}
+	return nil
 }
 
 // MeetupCard is a meetup on a card: in the channel's list (HZ28), on its

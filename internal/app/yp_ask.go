@@ -119,6 +119,11 @@ func (a *App) StartYpAsk(ctx context.Context, customerID int64, code string, in 
 		case e.CustomerID == customerID:
 			return ErrValidation("this is your own listing")
 		}
+		if shut, err := ypShut(ctx, tx, e); err != nil {
+			return err
+		} else if shut {
+			return errYpNotFound
+		}
 		var threadID int64
 		if err := tx.QueryRow(ctx, `SELECT coalesce((SELECT id FROM deal_threads WHERE kind='yp' AND yp_entry_id=$1 AND customer_id=$2), 0)`,
 			e.ID, customerID).Scan(&threadID); err != nil {

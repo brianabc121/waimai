@@ -22,7 +22,11 @@ const status = ref<typeof HOUSE_CHECK_TABS[number]>('pending')
 const checks = ref<AdminHouseCheck[]>([]), more = ref(false)
 // the asking open: its photos (object URLs), the reason being written
 const open = reactive({ id: 0, urls: [] as string[], reason: '', refusing: false })
+// each look has its number: shut meanwhile, it opens no more of them (every
+// photo opened is written down as looked at), and one that comes late is let go
+let turn = 0
 function shut() {
+  turn++
   for (const u of open.urls) URL.revokeObjectURL(u)
   Object.assign(open, { id: 0, urls: [], reason: '', refusing: false })
 }
@@ -36,12 +40,16 @@ async function loadChecks(next = false) {
 }
 async function look(c: AdminHouseCheck) {
   shut()
+  const mine = turn
   open.id = c.id
   busy.value = true
   try {
-    for (const n of c.files) open.urls.push(await houseCheckFile(c.id, n))
-  } catch (e) { fail(e) }
-  busy.value = false
+    for (const n of c.files) {
+      const u = await houseCheckFile(c.id, n)
+      if (mine !== turn) { URL.revokeObjectURL(u); return }
+      open.urls.push(u)
+    }
+  } catch (e) { if (mine === turn) fail(e) } finally { if (mine === turn) busy.value = false }
 }
 async function decide(c: AdminHouseCheck, ok: boolean) {
   if (ok && !confirm(t('ad.fy.ck.ok_q'))) return
@@ -50,7 +58,11 @@ async function decide(c: AdminHouseCheck, ok: boolean) {
     await decideHouseCheck(c.id, ok, ok ? '' : open.reason.trim())
     shut(); note.value = t('ad.fy.ck.done'); error.value = ''
     await loadChecks()
-  } catch (e) { fail(e) }
+  } catch (e) {
+    fail(e)
+    // the home moved, or someone else answered: as it is now
+    if (e instanceof ApiError && e.status !== 0) { shut(); void loadChecks() }
+  }
   busy.value = false
 }
 const where = (c: AdminHouseCheck) => [c.building && [c.building, c.tower].filter(Boolean).join(' '), c.street, c.area, c.country].filter(Boolean).join(' · ')
@@ -69,13 +81,16 @@ async function loadLicenses(next = false) {
 }
 async function mark(l: AdminHouseLicense, on: boolean) {
   busy.value = true
-  try { await checkHouseLicense(l, on); note.value = t('ad.fy.ck.done'); error.value = ''; await loadLicenses() } catch (e) { fail(e) }
+  try { await checkHouseLicense(l, on); note.value = t('ad.fy.ck.done'); error.value = ''; await loadLicenses() } catch (e) {
+    fail(e)
+    if (e instanceof ApiError && e.code === 'LICENSE_CHANGED') { error.value = t('ad.fy.lc.changed', { n: String(e.details?.number ?? '') }); void loadLicenses() }
+  }
   busy.value = false
 }
 
 let tm = 0
 watch(() => [lf.todo, lf.presale, lf.country, lf.q], () => { window.clearTimeout(tm); tm = window.setTimeout(() => void loadLicenses(), 300) })
-watch(status, () => { shut(); void loadChecks() })
+watch(status, () => { shut(); busy.value = false; void loadChecks() })
 onMounted(() => props.what === 'checks' ? loadChecks() : loadLicenses())
 onBeforeUnmount(shut)
 </script>

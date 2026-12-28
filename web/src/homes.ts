@@ -173,6 +173,8 @@ export const deleteHouse = (code: string) => del(`${C}/${encodeURIComponent(code
 export const setHousePhase = (code: string, phase: 'open' | 'talking' | 'done' | 'off') => post(`${C}/${encodeURIComponent(code)}/phase`, { phase })
 export const renewHouse = (code: string) => post(`${C}/${encodeURIComponent(code)}/renew`, {})
 // 同时发到动态 (FY29): once a home, with a line of one's own or none
+// what the feed answered: posted, waiting for the home itself, or looked at first
+export const fedText = (status: string) => t(status === 'published' ? 'fy.feed.done' : status === 'waiting' ? 'fy.feed.waiting' : 'fy.feed.checking')
 export const houseToFeed = (code: string, words = '') =>
   post<{ post_id: number; status: string }>(`${C}/${encodeURIComponent(code)}/feed`, { words, lang: locale.value })
 
@@ -415,6 +417,7 @@ extend({
   'fy.feed.send': ['发到动态', 'Post in the feed'], 'fy.feed.words_ph': ['说一句（可以不写）', 'Say something (optional)'],
   'fy.feed.go': ['发出去', 'Post'], 'fy.feed.done': ['已发到动态', 'Posted in the feed'], 'fy.feed.see': ['已发到动态 ›', 'In the feed ›'],
   'fy.feed.waiting': ['发到动态了，房源审核通过后大家就能看到', 'Posted; people see it once the home is approved'],
+  'fy.feed.checking': ['已提交，平台看过以后大家就能在动态里看到', 'Sent: people see it in the feed once the platform has looked at it'],
   'fy.feed.failed': ['这次没发到动态，可以在下面点“发到动态”再试', 'It did not go to the feed this time; tap “Post in the feed” below to try again'],
   // the brand's page (FY40)
   'fy.brand_seen': ['最近 90 天约看 {n} 次，{p}% 看过的人说和房源一样', '{n} viewings in 90 days; {p}% of visitors said it was as listed'],

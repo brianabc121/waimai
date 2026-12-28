@@ -131,6 +131,7 @@ export function moreError(e: unknown): string {
     case 'HOUSE_WANT_NO_AGENTS': return t('fy.we.no_agents')
     case 'HOUSE_WANT_BUSY': return t('fy.we.busy')
     case 'HOUSE_WANT_DEAL': return t('fy.we.deal')
+    case 'HOUSE_WANT_PLACE': return t('fy.we.place')
     case 'HOUSE_RENEW_EARLY': return t('fy.we.early')
     case 'HOUSE_VIEWING_OPEN': return t('fy.ve.open')
     case 'HOUSE_VIEWING_STOP': return t('fy.ve.stop', { day: when(d.until) })
@@ -245,7 +246,7 @@ extend({
   // errors
   'fy.we.gone': ['这条求租求购不在了', 'This is gone'], 'fy.we.ended': ['已经找到或到期了', 'Found already, or ended'],
   'fy.we.one': ['你已经有一条在找的了，先改那条', 'You have one already: edit that one'], 'fy.we.no_agents': ['对方说了不要中介联系', 'They asked agents not to contact them'],
-  'fy.we.busy': ['今天联系的人多，明天再来', 'Many answered today: come back tomorrow'], 'fy.we.deal': ['求租要拿出租的房源回，求购拿出售的', 'Answer one to rent with a home to rent, one to buy with one for sale'],
+  'fy.we.busy': ['今天联系的人多，明天再来', 'Many answered today: come back tomorrow'], 'fy.we.deal': ['求租要拿出租的房源回，求购拿出售的', 'Answer one to rent with a home to rent, one to buy with one for sale'], 'fy.we.place': ['只能用同一个国家的房源回应', 'Answer with a home in the same country'],
   'fy.we.early': ['最后 3 天才能续期', 'Renew in its last 3 days'], 'fy.we.daily': ['今天回应求租求购的次数用完了（{n} 条）', 'That is all for today ({n})'],
   'fy.ve.open': ['这套房已经有一个约看房在等了', 'A viewing of this home is waiting already'], 'fy.ve.open_max': ['同时最多约 {n} 个看房', 'At most {n} viewings at a time'],
   'fy.ve.stop': ['最近约了看房没去，{day} 前不能再约', 'You missed viewings lately: ask again after {day}'], 'fy.ve.answered': ['这个约看房已经答复过了', 'This was answered already'],

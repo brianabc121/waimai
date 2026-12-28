@@ -304,13 +304,14 @@ func (a *App) tgItemRows(ctx context.Context, b *Branch, channel string, plans [
 		if err != nil {
 			return nil, err
 		}
-		reported := map[int64]bool{}
-		err = rowsEach(ctx, a.DB, `SELECT e.id FROM yp_entries e WHERE e.id = ANY($1) AND `+ypReportedSQL, []any{ids}, func(r pgx.Rows) error {
+		reported, passed := map[int64]bool{}, map[int64]bool{}
+		err = rowsEach(ctx, a.DB, `SELECT e.id, `+ypReportedSQL+`, `+ypLookedOK+` FROM yp_entries e WHERE e.id = ANY($1)`, []any{ids}, func(r pgx.Rows) error {
 			var id int64
-			if err := r.Scan(&id); err != nil {
+			var rep, ok bool
+			if err := r.Scan(&id, &rep, &ok); err != nil {
 				return err
 			}
-			reported[id] = true
+			reported[id], passed[id] = rep, ok
 			return nil
 		})
 		if err != nil {
@@ -319,7 +320,7 @@ func (a *App) tgItemRows(ctx context.Context, b *Branch, channel string, plans [
 		now := time.Now()
 		for _, e := range list {
 			x := TgItemRow{id: e.ID, Code: e.Code, Title: e.Name, Kind: "yp", BrandID: e.BrandID, Complete: *e.complete(), Review: reviews[e.ID]}
-			rule := tgCatRuleOf(rules, cats, e.CategoryID)
+			rule := ypCatRule(rules, cats, e.CategoryID, e.ExtraCats)
 			switch {
 			case e.Status != "live":
 				x.Why = "paused"
@@ -337,7 +338,7 @@ func (a *App) tgItemRows(ctx context.Context, b *Branch, channel string, plans [
 				x.Why = "category_none"
 			case !e.ypAdOK(now):
 				x.Why = "phone"
-			case rule == "review" && (x.Review == nil || x.Review.Status != "ok" || x.Review.OkUntil == nil || !x.Review.OkUntil.After(now)):
+			case rule == "review" && !passed[e.ID]:
 				x.Why = "review"
 			case reported[e.ID]:
 				x.Why = "report"
@@ -770,12 +771,14 @@ func tgCatRules(ctx context.Context, q Querier, channel string) (map[int64]strin
 	return out, err
 }
 
+// tgRuleRank: how strict a rule is.
+var tgRuleRank = map[string]int{"": 0, "ok": 0, "review": 1, "none": 2, "no": 3}
+
 // tgCatRuleOf is the rule of a category: its own, else its parent's; the
 // stricter of them (no, none, review, ok).
 func tgCatRuleOf(rules map[int64]string, cats map[int64]*YpCategory, id int64) string {
-	rank := map[string]int{"": 0, "ok": 0, "review": 1, "none": 2, "no": 3}
 	rule := rules[id]
-	if c := cats[id]; c != nil && c.ParentID != 0 && rank[rules[c.ParentID]] > rank[rule] {
+	if c := cats[id]; c != nil && c.ParentID != 0 && tgRuleRank[rules[c.ParentID]] > tgRuleRank[rule] {
 		rule = rules[c.ParentID]
 	}
 	if rule == "" {
@@ -783,6 +786,33 @@ func tgCatRuleOf(rules map[int64]string, cats map[int64]*YpCategory, id int64) s
 	}
 	return rule
 }
+
+// ypCatRule is the rule of a directory's entry: the strictest of the
+// categories it is listed in, its own and the ones it adds, or a store
+// adds the one it may not promote in and is promoted there all the same
+// (review bea0966 B50c-2).
+func ypCatRule(rules map[int64]string, cats map[int64]*YpCategory, id int64, extra []int64) string {
+	rule := tgCatRuleOf(rules, cats, id)
+	for _, x := range extra {
+		if r := tgCatRuleOf(rules, cats, x); tgRuleRank[r] > tgRuleRank[rule] {
+			rule = r
+		}
+	}
+	return rule
+}
+
+// ypCatsRuled: a category the entry e is listed in, or its parent, is
+// promoted by one of the rules.
+func ypCatsRuled(rules string) string {
+	return `EXISTS (SELECT 1 FROM yp_categories c JOIN tg_cat_rules r ON r.channel = 'yp' AND r.category_id IN (c.id, c.parent_id)
+		WHERE (c.id = e.category_id OR c.id = ANY(e.extra_cats)) AND r.rule IN (` + rules + `))`
+}
+
+// ypLookedOK: the platform's last word on the entry e's license is yes and
+// still good. One being looked at again keeps the word it had; one turned
+// down since ends it (review bea0966 B50c-1).
+const ypLookedOK = `COALESCE((SELECT v.status = 'ok' AND v.ok_until > now() FROM tg_item_reviews v
+	WHERE v.target_kind = 'yp' AND v.target_id = e.id AND v.status <> 'asked' ORDER BY v.id DESC LIMIT 1), false)`
 
 // AdminTgCatRules are the directory's categories with their rules.
 func (a *App) AdminTgCatRules(ctx context.Context) ([]TgCatRule, error) {
@@ -925,8 +955,9 @@ func (a *App) AskTgReview(ctx context.Context, user *User, branchID int64, in Tg
 	}
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		var id, cat int64
-		err := tx.QueryRow(ctx, `SELECT id, category_id FROM yp_entries WHERE code = $1 AND branch_id = $2 AND status <> 'deleted' FOR UPDATE`,
-			in.Code, b.ID).Scan(&id, &cat)
+		var extra []int64
+		err := tx.QueryRow(ctx, `SELECT id, category_id, extra_cats FROM yp_entries WHERE code = $1 AND branch_id = $2 AND status <> 'deleted' FOR UPDATE`,
+			in.Code, b.ID).Scan(&id, &cat, &extra)
 		if isNoRows(err) {
 			return ErrNotFound
 		} else if err != nil {
@@ -940,7 +971,7 @@ func (a *App) AskTgReview(ctx context.Context, user *User, branchID int64, in Tg
 		if err != nil {
 			return err
 		}
-		if tgCatRuleOf(rules, cats, cat) != "review" {
+		if ypCatRule(rules, cats, cat, extra) != "review" {
 			return Err(http.StatusConflict, "TG_REVIEW_NOT_NEEDED", "this category is not looked at first")
 		}
 		var asked bool
