@@ -3,9 +3,11 @@
 // kept here as they stand on the page (saved or not) so that the try reads
 // what the form shows. Texts are [zh, en].
 import { computed, reactive } from 'vue'
-import { get, post, put } from '../../../api'
+import { ApiError, get, post, put } from '../../../api'
 import { extend } from '../../../i18n'
 import { qs } from '../util'
+import { typedSince } from './heatForm'
+import { boxWhy, ruleRange } from './recoForm'
 
 // the rules as the server keeps them: numbers, tables of numbers by name,
 // and lists of numbers
@@ -13,7 +15,9 @@ export type RecoRules = Record<string, number | number[] | Record<string, number
 export interface RecoDiff { k: string; from: number; to: number; was: boolean; is: boolean }
 export interface RecoChange { at: string; by: string; changes: RecoDiff[] }
 export interface RecoRulesPage {
-  rules: RecoRules; defaults: RecoRules; log: RecoChange[]; ranges: Record<string, [number, number]>
+  // ranges: of a table's numbers under its name, of one held to more under its
+  // own; whole: the names of those that are whole numbers; version: these rules
+  rules: RecoRules; defaults: RecoRules; log: RecoChange[]; ranges: Record<string, [number, number]>; whole: string[]; version: string
   similar_at?: string | null; similar: number; follow_max: number
 }
 
@@ -47,7 +51,8 @@ export interface RecoPostIn { tags?: number[]; tags_auto?: boolean; travel?: str
 
 const A = '/admin/community/reco'
 export const recoRulesPage = () => get<RecoRulesPage>(`${A}/rules`)
-export const saveRecoRules = (r: RecoRules) => put<RecoRules>(`${A}/rules`, r)
+// was: the version the page read; newer rules are not written over (RECO_RULES_STALE)
+export const saveRecoRules = (r: RecoRules, was = '') => put<RecoRules>(`${A}/rules${qs({ was: was || undefined })}`, r)
 export const tryRecoRules = (q: RecoTryIn) => post<RecoTry>(`${A}/try`, q)
 export const runRecoSimilar = () => post<{ counted: number }>(`${A}/similar/run`, {})
 export const recoReaders = (q: string) => get<{ items: RecoReaderHit[] }>(`${A}/readers${qs({ q })}`).then(r => r.items)
@@ -77,35 +82,37 @@ export function rulesOf(shape: RecoRules, flat: Record<string, number | ''>): Re
   }
   return out
 }
-export const headOf = (k: string) => k.split('.')[0]
 
 export const rr = reactive({
   page: null as RecoRulesPage | null,
   // the form: '' is a box emptied and not filled again
   flat: {} as Record<string, number | ''>,
   saved: {} as Record<string, number>,
-  error: '', busy: false, done: false,
+  // stale: another admin saved meanwhile; theirs are on the page now, with what was changed here over them
+  error: '', busy: false, done: false, stale: false,
 })
-function take(p: RecoRulesPage) {
+// what was read goes on the page; a box changed since from (the form as the
+// reading was asked for) keeps what was typed (review bea0966 F30b-25)
+function take(p: RecoRulesPage, from?: Record<string, number | ''>) {
+  const got = flatOf(p.rules)
+  rr.flat = from ? typedSince<Record<string, number | ''>>({ ...rr.flat }, from, got) : { ...got }
   rr.page = p
-  rr.saved = flatOf(p.rules)
-  rr.flat = { ...rr.saved }
+  rr.saved = got
 }
 let loading: Promise<void> | null = null
-// read once; what is on the page stays when a tab is left and come back to
-export function loadRecoRules(again = false): Promise<void> {
-  if (rr.page && !again) return Promise.resolve()
-  loading ??= recoRulesPage().then(take).finally(() => { loading = null })
+// read each time the page is come to: another admin may have saved since,
+// and what they changed was put back unseen (review bea0966 F30b-5). What was
+// changed here and not saved stays as it is.
+export function loadRecoRules(): Promise<void> {
+  if (rr.page && rrDirty.value) return Promise.resolve()
+  const from = rr.page ? { ...rr.flat } : undefined
+  loading ??= recoRulesPage().then(p => take(p, from)).finally(() => { loading = null })
   return loading
 }
-export const rangeOf = (k: string): [number, number] => rr.page?.ranges[headOf(k)] ?? [0, 1e9]
-// a box that cannot be saved: empty, not a number, or out of its range
-export function badBox(k: string): boolean {
-  const v = rr.flat[k]
-  if (v === '' || v === null || v === undefined || !Number.isFinite(Number(v))) return true
-  const [lo, hi] = rangeOf(k)
-  return Number(v) < lo || Number(v) > hi
-}
+export const rangeOf = (k: string): [number, number] => ruleRange(rr.page?.ranges ?? {}, k)
+// why a box cannot be saved ('': it can)
+export const whyBad = (k: string) => boxWhy(rr.flat, k, rr.page?.ranges ?? {}, rr.page?.whole ?? [])
+export const badBox = (k: string): boolean => whyBad(k) !== ''
 export const rrBad = computed(() => Object.keys(rr.flat).filter(badBox))
 export const rrChanged = computed(() => Object.keys(rr.flat).filter(k => Number(rr.flat[k]) !== rr.saved[k] || rr.flat[k] === ''))
 export const rrDirty = computed(() => rrChanged.value.length > 0)
@@ -115,16 +122,24 @@ export function rrReset() {
   if (rr.page) rr.flat = { ...flatOf(rr.page.defaults), ...Object.fromEntries(Object.keys(rr.flat).filter(k => !(k in flatOf(rr.page!.defaults))).map(k => [k, rr.saved[k]])) }
   rr.done = false
 }
-export function rrUndo() { rr.flat = { ...rr.saved }; rr.done = false }
+export function rrUndo() { rr.flat = { ...rr.saved }; rr.done = false; rr.stale = false }
 export async function rrSave(): Promise<boolean> {
   const rules = rrRules.value
   if (!rules || rr.busy) return false
-  rr.busy = true; rr.error = ''; rr.done = false
+  rr.busy = true; rr.error = ''; rr.done = false; rr.stale = false
+  const sent = { ...rr.flat }
   try {
-    await saveRecoRules(rules)
-    take(await recoRulesPage())
+    await saveRecoRules(rules, rr.page?.version)
+    take(await recoRulesPage(), sent)
     rr.done = true
     return true
+  } catch (e) {
+    if (!(e instanceof ApiError && e.code === 'RECO_RULES_STALE')) throw e
+    // theirs come on the page, what was changed here stays over them: to be
+    // looked at once more before it is saved
+    take(await recoRulesPage(), { ...rr.saved })
+    rr.stale = true
+    return false
   } finally { rr.busy = false }
 }
 
@@ -172,7 +187,11 @@ extend({
   'cy.rr.intro': ['“推荐”按这些数字找候选、打分、混排。没有总开关：保存以后，每个人下一次往下翻（每 10 条）就按新的来；已经为读者找好的候选最多再用 {n} 分钟。想先看效果，点“推荐试算”。',
     '“For you” finds, scores and mixes posts by these numbers. There is no master switch: once saved, everyone’s next ten posts go by the new ones; candidates already found for a reader last {n} more minutes at most. To see the effect first, use “Try For you”.'],
   'cy.rr.dirty': ['有 {n} 个数字改了还没保存', '{n} numbers changed, not saved'],
-  'cy.rr.bad': ['有 {n} 个格子是空的或者超出范围，补好才能保存和试算', '{n} boxes are empty or out of range; fix them to save or try'],
+  'cy.rr.bad': ['有 {n} 个格子填得不对（标红的），改好才能保存和试算', '{n} boxes are not right (marked red); fix them to save or try'],
+  'cy.rr.w.blank': ['要填一个数字', 'Fill in a number'], 'cy.rr.w.whole': ['要填整数', 'A whole number is needed'], 'cy.rr.w.range': ['超出了能填的范围', 'Out of its range'],
+  'cy.rr.w.order': ['更耐看的不能比更快过期的先停：很快过期 ≤ 一般 ≤ 一直有用', 'What stays useful longer cannot stop sooner: short-lived ≤ normal ≤ long-lived'],
+  'cy.rr.w.widen': ['不能比保底的时间还长', 'No longer than the hours the first readers have'], 'cy.rr.w.zero': ['这三个不能都是 0', 'These three cannot all be 0'],
+  'cy.rr.stale': ['另一位管理员刚才也保存了规则，页面上已经换成最新的；你改过的 {n} 个还在（标黄的）。看一遍，再按一次保存。', 'Another admin saved the rules just now: the page has the newest, with the {n} you changed kept over them (marked). Look them over, then save again.'],
   'cy.rr.save': ['保存', 'Save'], 'cy.rr.saved': ['已保存，马上生效', 'Saved, in force now'], 'cy.rr.undo': ['撤回改动', 'Undo changes'],
   'cy.rr.reset': ['填回默认值', 'Fill in the defaults'], 'cy.rr.try': ['推荐试算', 'Try “For you”'],
   'cy.rr.range': ['{lo} – {hi}', '{lo} – {hi}'], 'cy.rr.default': ['默认 {v}', 'default {v}'],
@@ -323,6 +342,7 @@ extend({
   'cy.rl.kind.c': ['个人', 'person'], 'cy.rl.kind.b': ['店铺', 'store'],
   'cy.rl.page': ['他现在打开“推荐”的第一页 · {city}', 'Their first page of “For you” now · {city}'], 'cy.rl.page_none': ['他还没看过任何城市的广场，选一个城市再看。', 'They have not read any city yet; pick one to see.'],
   'cy.rl.p.status': ['状态', 'State'], 'cy.rl.p.in': ['在广场里', 'In the plaza'], 'cy.rl.p.out': ['不在广场里（{s}）', 'Not in the plaza ({s})'],
+  'cy.rl.p.st_out': ['已发布，没有放进广场', 'published, not put in the plaza'], 'cy.rl.p.st_part': ['已发布，不是对所有人公开的', 'published, but not for everyone'],
   'cy.rl.p.about': ['它是什么内容', 'What it is about'], 'cy.rl.p.tags': ['标签', 'Tags'], 'cy.rl.p.words': ['关键词', 'Keywords'], 'cy.rl.p.travel': ['能走多远', 'How far it travels'],
   'cy.rl.p.life': ['时效', 'Stays useful'], 'cy.rl.p.score': ['内容分', 'Content score'], 'cy.rl.p.quality': ['推荐里的质量', 'Quality in “For you”'],
   'cy.rl.by.rule': ['规则定的', 'by rule'], 'cy.rl.by.ai': ['AI 定的', 'by the model'], 'cy.rl.by.admin': ['平台改的', 'set by hand'], 'cy.rl.by.author': ['作者选的', 'the writer’s choice'],

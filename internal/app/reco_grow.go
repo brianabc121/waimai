@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"sort"
@@ -421,44 +422,77 @@ func growCheck(p *growProposal, tags []*RecoTag, posts []*growPost) (fit []growF
 // RunTagGrow has the day's look at the tags, once: the first worker to ask
 // takes the day. Run by the worker; it says how many tags were made.
 func (a *App) RunTagGrow(ctx context.Context) (int, error) {
-	tag, err := a.DB.Exec(ctx, `INSERT INTO reco_tag_grows (day, note) VALUES (current_date, 'running') ON CONFLICT (day) DO NOTHING`)
+	// a look that has been running for an hour was cut off (the model answers
+	// within minutes): it is had again
+	tag, err := a.DB.Exec(ctx, `INSERT INTO reco_tag_grows (day, note) VALUES (current_date, 'running') ON CONFLICT (day) DO UPDATE SET ran_at = now()
+		WHERE reco_tag_grows.note = 'running' AND reco_tag_grows.ran_at < now() - interval '1 hour'`)
 	if err != nil || tag.RowsAffected() == 0 {
 		return 0, err
 	}
 	run, err := a.tagGrow(ctx)
 	if err != nil {
 		// put down as failed: the look is not tried again every half hour,
-		// and the day after has its own
-		_, _ = a.DB.Exec(ctx, `UPDATE reco_tag_grows SET note = $1, ran_at = now() WHERE day = current_date AND note = 'running'`,
-			"error: "+cutText(err.Error(), 200))
-		return 0, err
+		// and the day after has its own. Also where it failed because this
+		// process is told to stop
+		wctx, done := afterCancel(ctx)
+		defer done()
+		_, _ = a.DB.Exec(wctx, `UPDATE reco_tag_grows SET note = $1, ran_at = now() WHERE day = current_date AND note = 'running'`,
+			growFailed(err))
+		return len(run.Made), err
 	}
 	return len(run.Made), nil
 }
+
+// afterCancel is a context to put something down with after the work it is
+// about was cut off: not cut off with it, and over in a few seconds.
+func afterCancel(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+}
+
+func growFailed(err error) string { return "error: " + cutText(err.Error(), 200) }
 
 // RecoGrowNow has the look now, whatever the day has already (the button on
 // the platform's page).
 func (a *App) RecoGrowNow(ctx context.Context, actor AdminActor) (*RecoGrowRun, error) {
 	run, err := a.tagGrow(ctx)
-	if err != nil {
-		return nil, err
-	}
 	made := []string{}
 	for _, m := range run.Made {
 		made = append(made, m.Code)
 	}
-	return run, adminAudit(ctx, a.DB, actor, "community.reco_grow", "reco_tags", 0, map[string]any{"made": made, "asked": run.Asked, "note": run.Note})
+	if err != nil && len(made) == 0 && len(run.Retired) == 0 {
+		return nil, err
+	}
+	// what was made is made, also where the look failed after it or whoever
+	// asked for it has left the page
+	wctx, done := afterCancel(ctx)
+	defer done()
+	return run, errors.Join(err, adminAudit(wctx, a.DB, actor, "community.reco_grow", "reco_tags", 0, map[string]any{"made": made, "asked": run.Asked, "note": run.Note}))
 }
 
 // tagGrow is one look: the tags that grew and went cold are switched off,
 // the window's posts and busy keywords read, the model asked where there is
 // one and enough to ask about, its proposals checked and made, and the look
-// put down as the day's.
+// put down as the day's: one that failed after it made or switched off a tag
+// too, with what it did.
 func (a *App) tagGrow(ctx context.Context) (*RecoGrowRun, error) {
 	run := &RecoGrowRun{Made: []RecoGrowMade{}, Dropped: []RecoGrowDropped{}, Retired: []RecoGrowMade{}, Hot: []RecoGrowHot{}}
+	err := a.tagGrowInto(ctx, run)
+	if err == nil {
+		return run, a.growKeep(ctx, run)
+	}
+	if len(run.Made)+len(run.Retired) > 0 {
+		run.Note = growFailed(err)
+		wctx, done := afterCancel(ctx)
+		defer done()
+		err = errors.Join(err, a.growKeep(wctx, run))
+	}
+	return run, err
+}
+
+func (a *App) tagGrowInto(ctx context.Context, run *RecoGrowRun) error {
 	rr, err := readRecoRules(ctx, a.DB)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	// cold: nobody wrote under it nor likes it, a month after it grew; one
 	// the platform saved itself is the platform's to switch off
@@ -476,12 +510,12 @@ func (a *App) tagGrow(ctx context.Context) (*RecoGrowRun, error) {
 			run.Retired = append(run.Retired, m)
 			return nil
 		}); err != nil {
-		return nil, err
+		return err
 	}
 
 	tags, err := recoTags(ctx, a.DB, false)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	var find []recoWord
 	for _, t := range tags {
@@ -491,7 +525,10 @@ func (a *App) tagGrow(ctx context.Context) (*RecoGrowRun, error) {
 	}
 	var posts []*growPost
 	byID := map[int64]*growPost{}
-	if err := rowsEach(ctx, a.DB, `SELECT p.id, p.author || ':' || coalesce(CASE WHEN p.author = 'customer' THEN p.customer_id ELSE p.branch_id END, 0),
+	// a store's writer is its brand, the outlets of a chain's one brand one
+	// writer: a chain does not make a kind of its own by posting everywhere
+	if err := rowsEach(ctx, a.DB, `SELECT p.id, CASE WHEN p.author = 'customer' THEN 'c' || coalesce(p.customer_id, 0)
+				ELSE coalesce((SELECT coalesce('h' || br.chain_brand_id, 'b' || br.id) FROM brands br WHERE br.id = p.brand_id), 's' || coalesce(p.branch_id, 0)) END,
 			p.lang, concat_ws(E'\n', (SELECT concat_ws(E'\n', m.title, nullif(m.intro, '')) FROM meetups m WHERE m.id = p.meetup_id), p.body), p.tag_items,
 			p.tagged_at IS NOT NULL AND NOT p.tags_by_admin
 				AND NOT EXISTS (SELECT 1 FROM post_tag_checks c WHERE c.post_id = p.id AND cardinality(c.ai_tags) > 0)
@@ -520,16 +557,16 @@ func (a *App) tagGrow(ctx context.Context) (*RecoGrowRun, error) {
 		}
 		return nil
 	}); err != nil {
-		return nil, err
+		return err
 	}
 	run.Posts = len(posts)
 	if run.Hot, err = a.growHot(ctx, tags, byID); err != nil {
-		return nil, err
+		return err
 	}
 
 	rules, err := a.communityRules(ctx)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	live := 0
 	for _, t := range tags {
@@ -567,7 +604,7 @@ func (a *App) tagGrow(ctx context.Context) (*RecoGrowRun, error) {
 		if why == "" {
 			t, err := a.growMake(ctx, p, fit, RecoMadeOf{Day: day, Posts: len(fit), Writers: writers, Why: growLine(p.Why, 200)})
 			if err != nil {
-				return nil, err
+				return err
 			}
 			if t != nil {
 				// the next proposal is held against this one too, and its posts
@@ -587,7 +624,7 @@ func (a *App) tagGrow(ctx context.Context) (*RecoGrowRun, error) {
 		}
 		run.Dropped = append(run.Dropped, RecoGrowDropped{Code: growLine(p.Code, 24), Name: name, Why: why, Posts: len(fit), Writers: writers})
 	}
-	return run, a.growKeep(ctx, run)
+	return nil
 }
 
 // growHot are the keywords busy among posts with no tag: enough posts of

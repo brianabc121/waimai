@@ -199,7 +199,9 @@ func recoMix(r RecoRules, cands, shown []recoCand, n int, now time.Time, opt rec
 	}
 	var normal []scored
 	var follows, trials []recoCand
-	localLeft := 0
+	// the city's own that may have a place by their score, and how many of
+	// them are left
+	own, localLeft := map[int64]bool{}, 0
 	for _, c := range cands {
 		if used[c.ID] {
 			continue
@@ -210,7 +212,11 @@ func recoMix(r RecoRules, cands, shown []recoCand, n int, now time.Time, opt rec
 			follows = append(follows, c)
 			// one of the city itself has its place among the city's own as
 			// well: whichever comes first (GS41)
-			if c.local() && s > 0 {
+			if s <= 0 {
+				// too old for its kind: there for being followed alone
+				continue
+			}
+			if c.local() {
 				normal = append(normal, scored{c, s})
 			}
 		case c.Src == "trial":
@@ -233,6 +239,7 @@ func recoMix(r RecoRules, cands, shown []recoCand, n int, now time.Time, opt rec
 		}
 		if c.local() {
 			localLeft++
+			own[c.ID] = true
 		}
 		if c.Trial && !opt.Plain {
 			trials = append(trials, c)
@@ -296,7 +303,7 @@ func recoMix(r RecoRules, cands, shown []recoCand, n int, now time.Time, opt rec
 		used[c.ID] = true
 		seq = append(seq, c)
 		picks = append(picks, c)
-		if c.local() && c.By != "like" {
+		if own[c.ID] {
 			localLeft--
 		}
 	}
@@ -424,12 +431,13 @@ func recoMix(r RecoRules, cands, shown []recoCand, n int, now time.Time, opt rec
 					continue
 				}
 				// one there for being like a post alone has the places kept
-				// for such and no other; another that is like one says so
-				// where it wins its place, while the batch may say so
-				like := chaseOK(c.recoCand)
-				if c.By == "like" && !like {
+				// for such and no other, however high its score (RC79); another
+				// that is like one says so where it wins its place, while the
+				// batch may say so
+				if c.By == "like" {
 					continue
 				}
+				like := chaseOK(c.recoCand)
 				if level < 3 && !hard(c.recoCand) {
 					continue
 				}
@@ -465,13 +473,20 @@ func recoMix(r RecoRules, cands, shown []recoCand, n int, now time.Time, opt rec
 			}
 		}
 		if !picked {
-			// what is left is the followed's alone: they follow, the newest first
-			i := slices.IndexFunc(follows, func(c recoCand) bool { return !used[c.ID] })
+			// what is left is the followed's alone: they follow, the newest
+			// first; and after them those like a post just liked
+			if i := slices.IndexFunc(follows, func(c recoCand) bool { return !used[c.ID] }); i >= 0 {
+				c := follows[i]
+				c.Rule = "left"
+				take(c)
+				continue
+			}
+			i := slices.IndexFunc(normal, func(c scored) bool { return !used[c.ID] && c.By == "like" && chaseOK(c.recoCand) })
 			if i < 0 {
 				break
 			}
-			c := follows[i]
-			c.Rule = "left"
+			c := normal[i].recoCand
+			c.Chased, c.Rule = true, "left"
 			take(c)
 		}
 	}

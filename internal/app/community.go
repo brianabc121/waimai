@@ -316,16 +316,22 @@ func shownRunes(s string) int {
 }
 
 // noInvisible is a name as people read it. What joins an emoji of several
-// (a zero-width joiner, a variation selector) and the zero-width marks that
-// Khmer, Burmese, Arabic and others write with stay where they stand
-// between two characters that show; a name of nothing that shows is empty.
+// (a zero-width joiner) and the zero-width marks that Khmer, Burmese,
+// Arabic and others write with stay where they stand between two characters
+// that show, the first of them with its variation selector, if it has one
+// (🏳️‍🌈; review bea0966 B24-7); a selector stays right after a character that
+// shows; a name of nothing that shows is empty.
 func noInvisible(s string) string {
 	rs := []rune(s)
 	shows := func(i int) bool { return i >= 0 && i < len(rs) && !invisible(rs[i]) && !unicode.IsSpace(rs[i]) }
 	var b strings.Builder
 	for i, r := range rs {
-		joins := r == 0x200C || r == 0x200D || r >= 0xFE00 && r <= 0xFE0F
-		if invisible(r) && !(joins && shows(i-1)) {
+		picks := func(i int) bool { return i >= 0 && rs[i] >= 0xFE00 && rs[i] <= 0xFE0F }
+		stays := picks(i) && shows(i-1)
+		if r == 0x200C || r == 0x200D {
+			stays = (shows(i-1) || picks(i-1) && shows(i-2)) && shows(i+1)
+		}
+		if invisible(r) && !stays {
 			continue
 		}
 		b.WriteRune(r)

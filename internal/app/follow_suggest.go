@@ -223,10 +223,12 @@ func (a *App) FollowSuggest(ctx context.Context, v PostViewer, plazaID int64, ro
 	if len(cs) == 0 {
 		return out, nil
 	}
-	from := round * followSuggestPage % len(cs)
-	if out.More && from+followSuggestPage > len(cs) {
+	// few enough for one round are all shown, whichever round is asked: some
+	// may have been followed or put away since (review bea0966 B56-8)
+	from := 0
+	if out.More {
 		// the last round is a whole one too
-		from = len(cs) - followSuggestPage
+		from = min(round*followSuggestPage%len(cs), len(cs)-followSuggestPage)
 	}
 	cs = cs[from:min(from+followSuggestPage, len(cs))]
 	var people, brands, branches []int64

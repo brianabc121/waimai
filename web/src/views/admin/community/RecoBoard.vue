@@ -25,7 +25,11 @@ async function load(fresh = false) {
   } catch (e) { if (n === seq) error.value = communityError(e) } finally { if (n === seq) busy.value = false }
 }
 onMounted(() => load())
-watch(country, () => load())
+// another country: the numbers of the one before are not its own, whether
+// its come late or not at all (review bea0966 F30b-6)
+const countries = ref<string[]>([])
+watch(b, v => { if (v) countries.value = v.countries })
+watch(country, () => { b.value = null; void load() })
 
 // a share in a hundred, or nothing to divide by
 const pct = (n: number, of: number) => of > 0 ? n / of * 100 : null
@@ -83,7 +87,7 @@ const topPct = computed(() => b.value ? pct(b.value.even.top_views, b.value.even
     <div class="row wrap top">
       <select v-model="country" data-testid="rb-country" :aria-label="t('cy.rb.k.country')">
         <option value="">{{ t('cy.rb.all') }}</option>
-        <option v-for="cc in b?.countries ?? []" :key="cc" :value="cc">{{ countryName(cc) }}</option>
+        <option v-for="cc in countries" :key="cc" :value="cc">{{ countryName(cc) }}</option>
       </select>
       <span v-if="b" class="small muted">{{ t('cy.rb.period', { n: b.days }) }}</span>
       <span class="grow"></span>
@@ -91,6 +95,7 @@ const topPct = computed(() => b.value ? pct(b.value.even.top_views, b.value.even
       <button type="button" class="btn small" :disabled="busy" data-testid="rb-fresh" @click="load(true)">{{ t('cy.rb.fresh') }}</button>
     </div>
     <div v-if="error" class="banner bad" data-testid="rb-error">{{ error }}</div>
+    <p v-if="!b && busy" class="small muted none" data-testid="rb-loading">{{ t('loading') }}</p>
 
     <template v-if="b">
       <div class="tiles">

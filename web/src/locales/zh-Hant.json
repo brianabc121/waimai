@@ -24873,6 +24873,7 @@
 "rcs.add_title":"新增感興趣的",
 "rcs.add_ok":"加上（{n}）",
 "rcs.add_none":"全部都加過了",
+"rcs.add_most":"一次最多選 {n} 個，先加上這些，再接著選",
 "rcs.less":"少看：",
 "rcs.less_days":"{name} · 還有 {n} 天",
 "rcs.back":"恢復",

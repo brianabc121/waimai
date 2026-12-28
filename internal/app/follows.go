@@ -160,32 +160,56 @@ const (
 		WHERE ob.id = br.id OR (br.chain_brand_id IS NOT NULL AND ob.chain_brand_id = br.chain_brand_id))`
 )
 
-// recountPeople counts the kept numbers of some customers again.
+// lockProfiles takes the rows of some customers' pages (0 is nobody), in one
+// order, for the rest of the transaction. Whoever changes who follows whom
+// takes them first, and a brand's row after them: two follows of one account
+// at once, or an unfollow beside a follow, wait for each other and neither
+// stands in the other's way (review bea0966 B56-3).
+func lockProfiles(ctx context.Context, q Querier, ids ...int64) error {
+	_, err := q.Exec(ctx, `SELECT 1 FROM community_profiles WHERE customer_id = ANY($1) ORDER BY customer_id FOR NO KEY UPDATE`, ids)
+	return err
+}
+
+// recountPeople counts the kept numbers of some customers again. The rows
+// are locked by a statement of its own: the count is then of what stands
+// once nobody else is changing it. Counted by the statement that waited for
+// the lock, it was of before the other's follow.
 func recountPeople(ctx context.Context, q Querier, ids ...int64) error {
 	if len(ids) == 0 {
 		return nil
+	}
+	if err := lockProfiles(ctx, q, ids...); err != nil {
+		return err
 	}
 	_, err := q.Exec(ctx, `UPDATE community_profiles cp SET followers = `+followersSQL+`, following = `+followingSQL+`
 		WHERE cp.customer_id = ANY($1)`, ids)
 	return err
 }
 
-// recountBrands counts the followers of some brands again.
+// recountBrands counts the followers of some brands again, their rows locked
+// first as recountPeople's are.
 func recountBrands(ctx context.Context, q Querier, ids ...int64) error {
 	if len(ids) == 0 {
 		return nil
+	}
+	if _, err := q.Exec(ctx, `SELECT 1 FROM brands WHERE id = ANY($1) ORDER BY id FOR NO KEY UPDATE`, ids); err != nil {
+		return err
 	}
 	_, err := q.Exec(ctx, `UPDATE brands br SET followers = `+brandFollowersSQL+` WHERE br.id = ANY($1)`, ids)
 	return err
 }
 
 // followRoom refuses a new follow past the limits (GS9, GS10). The
-// follower's own row is locked first, so two presses at once count each other.
+// follower's own row is locked first, so two presses at once count each
+// other; and so is that of the person followed.
 func followRoom(ctx context.Context, tx pgx.Tx, rules FollowRules, customerID int64, person, brand int64) error {
 	if rules.Paused {
 		return errFollowPaused
 	}
 	if _, err := communityProfile(ctx, tx, customerID); err != nil {
+		return err
+	}
+	if err := lockProfiles(ctx, tx, customerID, person); err != nil {
 		return err
 	}
 	var off bool
@@ -228,6 +252,15 @@ func followRoom(ctx context.Context, tx pgx.Tx, rules FollowRules, customerID in
 	return nil
 }
 
+// orFollowed is what a refused follow answers: the refusal, unless the same
+// follow, pressed twice at once, went in while this one waited for its turn.
+func orFollowed(refused error, state func() error, out *FollowState) error {
+	if state() == nil && out.Followed {
+		return nil
+	}
+	return refused
+}
+
 func logFollow(ctx context.Context, q Querier, customerID, person, brand int64, on bool, source string) error {
 	_, err := q.Exec(ctx, `INSERT INTO follow_log (customer_id, target_customer, target_brand, followed, source)
 		VALUES ($1, nullif($2::bigint, 0), nullif($3::bigint, 0), $4, $5)`, customerID, person, brand, on, source)
@@ -265,11 +298,19 @@ func (a *App) FollowPerson(ctx context.Context, customerID int64, handle, source
 				Scan(&out.Starred, &out.Followed, &out.FollowsMe, &out.Followers)
 		}
 		if !on {
-			tag, err := tx.Exec(ctx, `DELETE FROM customer_follows WHERE follower_id=$1 AND target_id=$2`, customerID, id)
-			if err != nil {
+			if err := lockProfiles(ctx, tx, customerID, id); err != nil {
 				return err
 			}
-			if tag.RowsAffected() > 0 {
+			var from *int64
+			var at time.Time
+			err := tx.QueryRow(ctx, `DELETE FROM customer_follows WHERE follower_id=$1 AND target_id=$2 RETURNING src_post_id, created_at`, customerID, id).Scan(&from, &at)
+			if err != nil && !isNoRows(err) {
+				return err
+			}
+			if err == nil {
+				if err := tasteUnfollowed(ctx, tx, customerID, "c", id, from, at); err != nil {
+					return err
+				}
 				if err := logFollow(ctx, tx, customerID, id, 0, false, ""); err != nil {
 					return err
 				}
@@ -303,7 +344,7 @@ func (a *App) FollowPerson(ctx context.Context, customerID int64, handle, source
 			return err
 		}
 		if err := followRoom(ctx, tx, rules, customerID, id, 0); err != nil {
-			return err
+			return orFollowed(err, state, out)
 		}
 		// the post it was pressed on is kept when it is one of the person followed
 		kept, err := tx.Exec(ctx, `INSERT INTO customer_follows (follower_id, target_id, source, src_post_id) VALUES ($1,$2,$3,
@@ -312,10 +353,13 @@ func (a *App) FollowPerson(ctx context.Context, customerID int64, handle, source
 		if err != nil {
 			return err
 		}
-		if kept.RowsAffected() > 0 {
-			if err := a.tasteFollowed(ctx, tx, customerID, "c", id); err != nil {
-				return err
-			}
+		// pressed twice at once: the other press made it, and wrote it down
+		// (review bea0966 B56-2)
+		if kept.RowsAffected() == 0 {
+			return state()
+		}
+		if err := a.tasteFollowed(ctx, tx, customerID, "c", id); err != nil {
+			return err
 		}
 		if err := logFollow(ctx, tx, customerID, id, 0, true, followSource(source)); err != nil {
 			return err
@@ -343,17 +387,33 @@ func (a *App) FollowPerson(ctx context.Context, customerID int64, handle, source
 // unfollowStore stops following a store, or every store of its chain, and
 // answers which: written down here, their numbers counted by the caller.
 func unfollowStore(ctx context.Context, tx pgx.Tx, customerID, brandID int64) ([]int64, error) {
+	if err := lockProfiles(ctx, tx, customerID); err != nil {
+		return nil, err
+	}
 	rows, err := tx.Query(ctx, `DELETE FROM customer_favorites f USING brands fb WHERE f.customer_id = $1 AND fb.id = f.brand_id
-		AND (f.brand_id = $2 OR fb.chain_brand_id = (SELECT chain_brand_id FROM brands WHERE id = $2)) RETURNING f.brand_id`, customerID, brandID)
+		AND (f.brand_id = $2 OR fb.chain_brand_id = (SELECT chain_brand_id FROM brands WHERE id = $2)) RETURNING f.brand_id, f.src_post_id, f.created_at`, customerID, brandID)
 	if err != nil {
 		return nil, err
 	}
-	gone, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	type kept struct {
+		brand int64
+		from  *int64
+		at    time.Time
+	}
+	was, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (kept, error) {
+		var k kept
+		return k, row.Scan(&k.brand, &k.from, &k.at)
+	})
 	if err != nil {
 		return nil, err
 	}
-	for _, id := range gone {
-		if err := logFollow(ctx, tx, customerID, 0, id, false, ""); err != nil {
+	var gone []int64
+	for _, k := range was {
+		gone = append(gone, k.brand)
+		if err := tasteUnfollowed(ctx, tx, customerID, "b", k.brand, k.from, k.at); err != nil {
+			return nil, err
+		}
+		if err := logFollow(ctx, tx, customerID, 0, k.brand, false, ""); err != nil {
 			return nil, err
 		}
 	}
@@ -406,7 +466,7 @@ func (a *App) FollowStore(ctx context.Context, customerID int64, slug, source st
 			return err
 		}
 		if err := followRoom(ctx, tx, rules, customerID, 0, br.ID); err != nil {
-			return err
+			return orFollowed(err, state, out)
 		}
 		// the post it was pressed on is kept when it is one of this store (or of its chain)
 		kept, err := tx.Exec(ctx, `INSERT INTO customer_favorites (customer_id, branch_id, brand_id, source, src_post_id) VALUES ($1,$2,$3,$4,
@@ -416,10 +476,12 @@ func (a *App) FollowStore(ctx context.Context, customerID int64, slug, source st
 		if err != nil {
 			return err
 		}
-		if kept.RowsAffected() > 0 {
-			if err := a.tasteFollowed(ctx, tx, customerID, "b", br.ID); err != nil {
-				return err
-			}
+		// pressed twice at once, as FollowPerson has it
+		if kept.RowsAffected() == 0 {
+			return state()
+		}
+		if err := a.tasteFollowed(ctx, tx, customerID, "b", br.ID); err != nil {
+			return err
 		}
 		if err := logFollow(ctx, tx, customerID, 0, br.ID, true, followSource(source)); err != nil {
 			return err
@@ -431,11 +493,9 @@ func (a *App) FollowStore(ctx context.Context, customerID int64, slug, source st
 			return err
 		}
 		// the store's gift to a new follower (GS77): a coupon, once a lifetime
-		var gift *GiftGot
-		if kept.RowsAffected() > 0 {
-			if gift, err = giveFollowGift(ctx, tx, b, br.ID, customerID); err != nil {
-				return err
-			}
+		gift, err := giveFollowGift(ctx, tx, b, br.ID, customerID)
+		if err != nil {
+			return err
 		}
 		if err := state(); err != nil {
 			return err
@@ -450,7 +510,11 @@ func (a *App) FollowStore(ctx context.Context, customerID int64, slug, source st
 	return out, nil
 }
 
-// starRoom refuses one more "特别关注" past the limit (GS12): people and stores together.
+// starRoom refuses one more "特别关注" past the limit (GS12): people and
+// stores together. The caller holds the customer's own row, so two marked at
+// once count each other. A store that closed takes no place: it is not in
+// the list any more, and its mark could not be taken off (review bea0966
+// B56-7, B56-9).
 func starRoom(ctx context.Context, tx pgx.Tx, customerID int64) error {
 	rules, err := readFollowRules(ctx, tx)
 	if err != nil {
@@ -458,7 +522,9 @@ func starRoom(ctx context.Context, tx pgx.Tx, customerID int64) error {
 	}
 	var n int
 	if err := tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM customer_follows WHERE follower_id=$1 AND starred)
-		+ (SELECT count(*) FROM customer_favorites WHERE customer_id=$1 AND starred)`, customerID).Scan(&n); err != nil {
+		+ (SELECT count(*) FROM customer_favorites f JOIN brands br ON br.id = f.brand_id AND br.status = 'active'
+			JOIN branches b ON b.id = br.branch_id AND b.deleted_at IS NULL JOIN merchants m ON m.id = b.merchant_id AND m.deleted_at IS NULL
+			WHERE f.customer_id=$1 AND f.starred)`, customerID).Scan(&n); err != nil {
 		return err
 	}
 	if n >= rules.Star {
@@ -471,6 +537,9 @@ func starRoom(ctx context.Context, tx pgx.Tx, customerID int64) error {
 // They are not told (GS12).
 func (a *App) StarPerson(ctx context.Context, customerID int64, handle string, on bool) error {
 	return a.inTx(ctx, func(tx pgx.Tx) error {
+		if err := lockProfiles(ctx, tx, customerID); err != nil {
+			return err
+		}
 		var was bool
 		err := tx.QueryRow(ctx, `SELECT f.starred FROM customer_follows f JOIN community_profiles p ON p.customer_id = f.target_id
 			WHERE f.follower_id=$1 AND p.handle=$2 FOR UPDATE OF f`, customerID, handle).Scan(&was)
@@ -504,6 +573,9 @@ func (a *App) StarStore(ctx context.Context, customerID int64, slug string, on b
 	const kept = `f.customer_id = $1 AND f.brand_id IN (SELECT ob.id FROM brands ob, brands me WHERE me.id = $2
 		AND (ob.id = me.id OR (me.chain_brand_id IS NOT NULL AND ob.chain_brand_id = me.chain_brand_id)))`
 	return a.inTx(ctx, func(tx pgx.Tx) error {
+		if err := lockProfiles(ctx, tx, customerID); err != nil {
+			return err
+		}
 		rows, err := tx.Query(ctx, `SELECT f.starred FROM customer_favorites f WHERE `+kept+` FOR UPDATE`, customerID, br.ID)
 		if err != nil {
 			return err
@@ -533,12 +605,18 @@ func (a *App) StarStore(ctx context.Context, customerID int64, slug string, on b
 func (a *App) RemoveFan(ctx context.Context, customerID int64, handle string) error {
 	return a.inTx(ctx, func(tx pgx.Tx) error {
 		var id int64
-		err := tx.QueryRow(ctx, `DELETE FROM customer_follows f USING community_profiles p WHERE p.customer_id = f.follower_id
-			AND p.handle=$2 AND f.target_id=$1 RETURNING f.follower_id`, customerID, handle).Scan(&id)
+		err := tx.QueryRow(ctx, `SELECT customer_id FROM community_profiles WHERE handle=$1`, handle).Scan(&id)
 		if isNoRows(err) {
 			return nil
 		}
 		if err != nil {
+			return err
+		}
+		if err := lockProfiles(ctx, tx, customerID, id); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `DELETE FROM customer_follows WHERE follower_id=$2 AND target_id=$1`, customerID, id)
+		if err != nil || tag.RowsAffected() == 0 {
 			return err
 		}
 		if err := logFollow(ctx, tx, id, customerID, 0, false, "removed"); err != nil {
@@ -551,6 +629,9 @@ func (a *App) RemoveFan(ctx context.Context, customerID int64, handle string) er
 // unfollowBoth ends the follows between two customers, both ways: one who
 // blocks the other follows them no more and is followed no more (GS5, GS68).
 func unfollowBoth(ctx context.Context, q Querier, a, b int64) error {
+	if err := lockProfiles(ctx, q, a, b); err != nil {
+		return err
+	}
 	tag, err := q.Exec(ctx, `DELETE FROM customer_follows WHERE (follower_id=$1 AND target_id=$2) OR (follower_id=$2 AND target_id=$1)`, a, b)
 	if err != nil || tag.RowsAffected() == 0 {
 		return err
@@ -601,10 +682,10 @@ func dropFollowsOf(ctx context.Context, tx pgx.Tx, customerID int64) error {
 	if _, err := tx.Exec(ctx, `DELETE FROM follow_visits WHERE customer_id=$1`, customerID); err != nil {
 		return err
 	}
-	if err := recountBrands(ctx, tx, brands...); err != nil {
+	if err := recountPeople(ctx, tx, people...); err != nil {
 		return err
 	}
-	return recountPeople(ctx, tx, people...)
+	return recountBrands(ctx, tx, brands...)
 }
 
 // PersonFollow is what a person's page and card say of following them (GS15, GS48, GS51).
@@ -742,8 +823,10 @@ func (a *App) checkFollowCounts(ctx context.Context, since time.Time, part int) 
 	if err != nil {
 		return checked, faults, err
 	}
-	if err := recountPeople(ctx, a.DB, people...); err != nil {
-		return checked, faults, err
-	}
-	return checked, faults, recountBrands(ctx, a.DB, brands...)
+	return checked, faults, a.inTx(ctx, func(tx pgx.Tx) error {
+		if err := recountPeople(ctx, tx, people...); err != nil {
+			return err
+		}
+		return recountBrands(ctx, tx, brands...)
+	})
 }

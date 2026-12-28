@@ -24,12 +24,16 @@ function recoError(e: unknown): string {
       case 'RECO_TAG_TAKEN': return t('cy.rt.e_taken')
       case 'RECO_TAG_NOT_FOUND': case 'RECO_KEYWORD_NOT_FOUND': return t('cy.rt.e_gone')
       case 'RECO_MERGE_SELF': return t('cy.rt.e_merge')
+      case 'RECO_MERGE_WORDS': return t('cy.rt.e_words')
     }
   }
   return communityError(e)
 }
+// what went wrong reading: said until that same thing is read (review bea0966 F30b-22)
+const unread = reactive({ page: '', kw: '' })
+const shownError = computed(() => error.value || unread.page || unread.kw)
 async function load() {
-  try { page.value = await recoTags() } catch (e) { error.value = recoError(e) }
+  try { page.value = await recoTags(); unread.page = '' } catch (e) { unread.page = recoError(e) }
 }
 onMounted(load)
 // the posts not worked out yet are, within the minute; the platform need not
@@ -103,9 +107,15 @@ const lastPage = computed(() => kw.value ? Math.max(1, Math.ceil(kw.value.total 
 let asked = 0
 async function loadKw() {
   const n = ++asked
-  try { const out = await recoKeywords(q.value.trim(), state.value, pageNo.value); if (n === asked) kw.value = out } catch (e) { error.value = recoError(e) }
+  try {
+    const out = await recoKeywords(q.value.trim(), state.value, pageNo.value)
+    if (n !== asked) return
+    kw.value = out; unread.kw = ''
+    // the last of the last page was switched off or merged: the page before it (review bea0966 F30b-3)
+    if (pageNo.value > lastPage.value) pageNo.value = lastPage.value
+  } catch (e) { if (n === asked) unread.kw = recoError(e) }
 }
-watch(sub, v => { error.value = ''; saved.value = false; void load(); if (v === 'kw') void loadKw() })
+watch(sub, v => { error.value = ''; unread.kw = ''; saved.value = false; void load(); if (v === 'kw') void loadKw() })
 watch([state, pageNo], () => { void loadKw() })
 function search() { if (pageNo.value !== 1) pageNo.value = 1; else void loadKw() }
 async function turn(k: RecoKeyword) {
@@ -113,18 +123,21 @@ async function turn(k: RecoKeyword) {
   error.value = ''
   try { await setRecoKeyword(k.id, !k.off); await Promise.all([loadKw(), load()]) } catch (e) { error.value = recoError(e) }
 }
-const km = reactive({ from: null as RecoKeyword | null, q: '', found: [] as RecoKeyword[], error: '' })
-function openKm(k: RecoKeyword) { km.from = k; km.q = ''; km.found = []; km.error = '' }
+// into: the one picked; it is merged once that is said again, for it is not
+// undone (review bea0966 F30b-15)
+const km = reactive({ from: null as RecoKeyword | null, q: '', found: [] as RecoKeyword[], into: null as RecoKeyword | null, busy: false, error: '' })
+function openKm(k: RecoKeyword) { Object.assign(km, { from: k, q: '', found: [], into: null, busy: false, error: '' }) }
 let kmAsked = 0
 watch(() => km.q, async v => {
   const n = ++kmAsked
+  km.into = null
   if (!v.trim()) { km.found = []; return }
   try { const out = await recoKeywords(v.trim(), '', 1); if (n === kmAsked) km.found = out.items.filter(x => x.id !== km.from?.id).slice(0, 8) } catch { /* typed on */ }
 })
-async function doKm(into: RecoKeyword) {
-  if (!km.from) return
-  km.error = ''
-  try { await mergeRecoKeyword(km.from.id, into.id); km.from = null; await Promise.all([loadKw(), load()]) } catch (e) { km.error = recoError(e) }
+async function doKm() {
+  if (!km.from || !km.into || km.busy) return
+  km.error = ''; km.busy = true
+  try { await mergeRecoKeyword(km.from.id, km.into.id); km.from = null; await Promise.all([loadKw(), load()]) } catch (e) { km.error = recoError(e) } finally { km.busy = false }
 }
 </script>
 
@@ -139,7 +152,7 @@ async function doKm(into: RecoKeyword) {
       <span v-if="saved" class="small ok" data-testid="rt-saved">✓ {{ t('cy.rt.saved') }}</span>
       <button v-if="sub === 'tags'" type="button" class="btn primary" data-testid="rt-add" @click="edit()">{{ t('cy.rt.add') }}</button>
     </div>
-    <div v-if="error" class="banner bad" data-testid="rt-error">{{ error }}</div>
+    <div v-if="shownError" class="banner bad" data-testid="rt-error">{{ shownError }}</div>
 
     <!-- 标签 -->
     <template v-if="sub === 'tags' && page">
@@ -306,10 +319,13 @@ async function doKm(into: RecoKeyword) {
         <div v-if="km.error" class="banner bad">{{ km.error }}</div>
         <input v-model="km.q" type="search" :placeholder="t('cy.rk.m_ph')" data-testid="rk-merge-q" />
         <div class="picks">
-          <button v-for="x in km.found" :key="x.id" type="button" class="btn small" data-testid="rk-merge-pick" :data-word="x.word" @click="doKm(x)">{{ x.shown }} <small class="muted">{{ x.posts }}</small></button>
+          <button v-for="x in km.found" :key="x.id" type="button" class="btn small" :class="{ primary: km.into?.id === x.id }" :aria-pressed="km.into?.id === x.id" data-testid="rk-merge-pick" :data-word="x.word" @click="km.into = x">{{ x.shown }} <small class="muted">{{ x.posts }}</small></button>
         </div>
         <p class="small muted">{{ t('cy.rk.m_hint', { word: km.from.shown }) }}</p>
-        <div class="row end"><button type="button" class="btn" @click="km.from = null">{{ t('cy.rt.cancel') }}</button></div>
+        <div class="row end">
+          <button type="button" class="btn" @click="km.from = null">{{ t('cy.rt.cancel') }}</button>
+          <button type="button" class="btn primary" :disabled="km.busy || !km.into" data-testid="rk-merge-go" @click="doKm">{{ km.into ? t('cy.rk.m_go', { word: km.into.shown }) : t('cy.rt.m_go') }}</button>
+        </div>
       </div>
     </div>
   </div>

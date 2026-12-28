@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"math"
+	"slices"
 	"sort"
 	"strconv"
 	"time"
@@ -46,15 +47,19 @@ const tasteWhoSQL = `SELECT c.id FROM customers c LEFT JOIN community_profiles c
 
 // fadeSQL is what is left now of a number that halves every so many days
 // (the argument at), as it was at the line's updated_at.
-func fadeSQL(col, days string) string {
-	return `(` + col + ` * power(0.5::float8, greatest(extract(epoch FROM now() - ci.updated_at), 0)::float8 / (` + days + `::float8 * 86400)))`
+func fadeSQL(col, days string) string { return fadeAtSQL(col, "ci.updated_at", days) }
+
+// fadeAtSQL is what is left now of a number as it was at that time.
+func fadeAtSQL(col, at, days string) string {
+	return `(` + col + ` * power(0.5::float8, greatest(extract(epoch FROM now() - ` + at + `), 0)::float8 / (` + days + `::float8 * 86400)))`
 }
 
 // A ledger's number may be under nothing: "不感兴趣" takes its points off a
-// kind the reader has nothing of as well, and a like taken back takes off
-// what it added, so that each is undone to the point by its opposite. What
-// is under nothing counts as nothing (tasteFrom), and takes a few posts read
-// before it counts again.
+// kind the reader has nothing of as well. What is under nothing counts as
+// nothing (tasteFrom), and takes a few posts read before it counts again.
+// Nothing else takes a number there: a like, a keeping or a following taken
+// back takes off what is left by now of what it added, down to what
+// "不感兴趣" holds it at and no further (tasteTake).
 //
 // tasteLessSQL is such a number (was, an expression) with pts taken off as
 // passing posts over does it: down to nothing and no further, and one
@@ -78,29 +83,82 @@ func (a *App) taste(ctx context.Context, tx pgx.Tx, customerID, postID int64, ac
 	return tasteWrite(ctx, tx, rr, customerID, postID, act, rr.Acts[act])
 }
 
+// tasteRefsSQL is who (the reader $1, one line or none), post (the post $2,
+// not their own) and refs (its tags and keywords, each keyword under the
+// post's heaviest tag).
+const tasteRefsSQL = `WITH who AS (` + tasteWhoSQL + `), post AS (
+		SELECT p.id, (SELECT pt.tag_id FROM post_tags pt JOIN reco_tags rt ON rt.id = pt.tag_id AND NOT rt.off
+			WHERE pt.post_id = p.id ORDER BY pt.w DESC, pt.tag_id LIMIT 1) AS main
+		FROM posts p, who WHERE p.id = $2 AND p.customer_id IS DISTINCT FROM $1
+	), refs AS (
+		SELECT 'tag' AS kind, pt.tag_id::bigint AS ref, NULL::int AS under
+		FROM post_tags pt JOIN post ON post.id = pt.post_id JOIN reco_tags rt ON rt.id = pt.tag_id AND NOT rt.off
+		UNION ALL
+		SELECT 'kw', pk.kw_id, post.main
+		FROM post_keywords pk JOIN post ON post.id = pk.post_id JOIN reco_keywords k ON k.id = pk.kw_id AND NOT k.off
+	)`
+
+// tasteCloseSQL is refs of who wrote the post $2 ($3 points) and of its
+// form ($4 points).
+const tasteCloseSQL = `WITH who AS (` + tasteWhoSQL + `), post AS (
+		SELECT p.author, p.brand_id, p.customer_id, coalesce(p.media->0->>'t' = 'video', false) AS video
+		FROM posts p, who WHERE p.id = $2 AND p.customer_id IS DISTINCT FROM $1
+	), refs AS (
+		SELECT CASE WHEN author = 'brand' THEN 'b' ELSE 'c' END AS kind, CASE WHEN author = 'brand' THEN brand_id ELSE customer_id END AS ref, $3::real AS w
+		FROM post WHERE $3::real <> 0
+		UNION ALL
+		SELECT 'f', video::int, $4::real FROM post WHERE $4::real <> 0
+	)`
+
 func tasteWrite(ctx context.Context, tx pgx.Tx, rr RecoRules, customerID, postID int64, act string, pts float64) error {
-	if pts == 0 {
+	if slices.Contains(tasteActs, act) {
+		if err := tasteUnskip(ctx, tx, rr, customerID, postID); err != nil {
+			return err
+		}
+	}
+	if pts != 0 {
+		if err := tastePoints(ctx, tx, rr, customerID, postID, act, pts); err != nil {
+			return err
+		}
+		// one of the reader's last few posts, by which others are found (RC79, RC81)
+		if err := tasteRecent(ctx, tx, rr, customerID, postID, act); err != nil {
+			return err
+		}
+	}
+	// who wrote it, and its form. Following from a post says nothing of its
+	// form, and brings its writer closer whatever it says of its tags
+	close, form := 0.0, 0.0
+	switch {
+	case slices.Contains(tasteClose, act):
+		close, form = pts, pts
+	case act == "follow":
+		close = rr.AuthorBy
+	case act == "read":
+		form = pts
+	}
+	if close <= 0 && form <= 0 {
 		return nil
 	}
+	_, err := tx.Exec(ctx, tasteCloseSQL+`
+		INSERT INTO customer_affinity AS ci (customer_id, kind, ref_id, w)
+		SELECT $1, kind, ref, w FROM refs WHERE ref IS NOT NULL
+		ON CONFLICT (customer_id, kind, ref_id) DO UPDATE SET w = `+fadeSQL("ci.w", "$5")+` + EXCLUDED.w, updated_at = now()`,
+		customerID, postID, close, form, rr.LongDays)
+	return err
+}
+
+// tastePoints adds pts to the tags and the keywords of a post among a
+// reader's interests, in both ledgers and in "now".
+func tastePoints(ctx context.Context, tx pgx.Tx, rr RecoRules, customerID, postID int64, act string, pts float64) error {
 	took := false
 	for _, k := range tasteActs {
 		took = took || k == act
 	}
 	now := rr.nowOf(act)
-	rows, err := tx.Query(ctx, `WITH who AS (`+tasteWhoSQL+`), post AS (
-			SELECT p.id, (SELECT pt.tag_id FROM post_tags pt JOIN reco_tags rt ON rt.id = pt.tag_id AND NOT rt.off
-				WHERE pt.post_id = p.id ORDER BY pt.w DESC, pt.tag_id LIMIT 1) AS main
-			FROM posts p, who WHERE p.id = $2 AND p.customer_id IS DISTINCT FROM $1
-		), refs AS (
-			SELECT 'tag' AS kind, pt.tag_id::bigint AS ref, NULL::int AS under
-			FROM post_tags pt JOIN post ON post.id = pt.post_id JOIN reco_tags rt ON rt.id = pt.tag_id AND NOT rt.off
-			UNION ALL
-			SELECT 'kw', pk.kw_id, post.main
-			FROM post_keywords pk JOIN post ON post.id = pk.post_id JOIN reco_keywords k ON k.id = pk.kw_id AND NOT k.off
-		)
-		INSERT INTO customer_interests AS ci (customer_id, kind, ref_id, w_long, w_recent, now_w, now_at, under)
+	rows, err := tx.Query(ctx, tasteRefsSQL+`
+		INSERT INTO customer_interests AS ci (customer_id, kind, ref_id, w_long, w_recent, now_w, now_at, under, grew_at)
 		SELECT $1, kind, ref, CASE WHEN $9 THEN $3::real ELSE greatest($3::real, 0) END, CASE WHEN $9 THEN $3::real ELSE greatest($3::real, 0) END,
-			$4::real, CASE WHEN $4::real > 0 THEN now() END, under FROM refs -- $9: "不感兴趣", which a line may begin with
+			$4::real, CASE WHEN $4::real > 0 THEN now() END, under, CASE WHEN $3::real > 0 THEN now() END FROM refs -- $9: "不感兴趣", which a line may begin with
 		ON CONFLICT (customer_id, kind, ref_id) DO UPDATE SET
 			w_long = `+fadeSQL("ci.w_long", "$5")+` + $3::real,
 			w_recent = `+fadeSQL("ci.w_recent", "$6")+` + $3::real,
@@ -109,6 +167,7 @@ func tasteWrite(ctx context.Context, tx pgx.Tx, rr RecoRules, customerID, postID
 			now_at = CASE WHEN $4::real > 0 THEN now() ELSE ci.now_at END,
 			skips = CASE WHEN $8 THEN 0 ELSE ci.skips END, now_skips = CASE WHEN $8 THEN 0 ELSE ci.now_skips END,
 			fresh_run = CASE WHEN $8 THEN 0 ELSE ci.fresh_run END,
+			grew_at = `+tasteGrewSQL("$3::real")+`,
 			under = coalesce(EXCLUDED.under, ci.under), updated_at = now()
 		RETURNING kind = 'kw' AND xmax = 0`,
 		customerID, postID, pts, now, rr.LongDays, rr.RecentDays, rr.NowMinutes, took, act == "dislike")
@@ -124,62 +183,25 @@ func tasteWrite(ctx context.Context, tx pgx.Tx, rr RecoRules, customerID, postID
 	for _, f := range fresh {
 		newWord = newWord || f
 	}
-	if newWord {
-		if _, err := tx.Exec(ctx, `DELETE FROM customer_interests ci WHERE ci.customer_id = $1 AND ci.kind = 'kw' AND ci.ref_id IN (
-				SELECT ci.ref_id FROM customer_interests ci WHERE ci.customer_id = $1 AND ci.kind = 'kw'
-				ORDER BY `+fadeSQL("ci.w_long", "$3")+` + `+fadeSQL("ci.w_recent", "$4")+` DESC, ci.updated_at DESC, ci.ref_id OFFSET $2)`,
-			customerID, rr.KwMax, rr.LongDays, rr.RecentDays); err != nil {
-			return err
-		}
-	}
-	// one of the reader's last few posts, by which others are found (RC79, RC81)
-	if err := tasteRecent(ctx, tx, rr, customerID, postID, act); err != nil {
-		return err
-	}
-	// who wrote it, and its form. A like or a keeping undone takes back
-	// what it added; following from a post says nothing of its form
-	close, form := 0.0, 0.0
-	for _, k := range tasteClose {
-		if act == k || act == "un"+k {
-			close, form = pts, pts
-		}
-	}
-	switch act {
-	case "follow":
-		close = rr.AuthorBy
-	case "read":
-		form = pts
-	}
-	if close == 0 && form == 0 {
+	if !newWord {
 		return nil
 	}
-	const refs = `WITH who AS (` + tasteWhoSQL + `), post AS (
-			SELECT p.author, p.brand_id, p.customer_id, coalesce(p.media->0->>'t' = 'video', false) AS video
-			FROM posts p, who WHERE p.id = $2 AND p.customer_id IS DISTINCT FROM $1
-		), refs AS (
-			SELECT CASE WHEN author = 'brand' THEN 'b' ELSE 'c' END AS kind, CASE WHEN author = 'brand' THEN brand_id ELSE customer_id END AS ref, $3::real AS w
-			FROM post WHERE $3::real <> 0
-			UNION ALL
-			SELECT 'f', video::int, $4::real FROM post WHERE $4::real <> 0
-		)`
-	if close < 0 || form < 0 {
-		_, err = tx.Exec(ctx, refs+`
-			UPDATE customer_affinity ci SET w = greatest(0, `+fadeSQL("ci.w", "$5")+` + refs.w), updated_at = now()
-			FROM refs WHERE ci.customer_id = $1 AND ci.kind = refs.kind AND ci.ref_id = refs.ref`,
-			customerID, postID, close, form, rr.LongDays)
-		return err
-	}
-	_, err = tx.Exec(ctx, refs+`
-		INSERT INTO customer_affinity AS ci (customer_id, kind, ref_id, w)
-		SELECT $1, kind, ref, w FROM refs WHERE ref IS NOT NULL
-		ON CONFLICT (customer_id, kind, ref_id) DO UPDATE SET w = `+fadeSQL("ci.w", "$5")+` + EXCLUDED.w, updated_at = now()`,
-		customerID, postID, close, form, rr.LongDays)
+	_, err = tx.Exec(ctx, `DELETE FROM customer_interests ci WHERE ci.customer_id = $1 AND ci.kind = 'kw' AND ci.ref_id IN (
+			SELECT ci.ref_id FROM customer_interests ci WHERE ci.customer_id = $1 AND ci.kind = 'kw'
+			ORDER BY `+fadeSQL("ci.w_long", "$3")+` + `+fadeSQL("ci.w_recent", "$4")+` DESC, ci.updated_at DESC, ci.ref_id OFFSET $2)`,
+		customerID, rr.KwMax, rr.LongDays, rr.RecentDays)
 	return err
 }
 
-// tasteBack takes back what a thing done added (a like or a keeping
-// undone), so that pressing it on and off adds nothing.
-func (a *App) tasteBack(ctx context.Context, tx pgx.Tx, customerID, postID int64, act string) error {
+// tasteGrewSQL is when a line of a reader's interests began to count, with
+// pts added to it: now, where there was nothing in it before.
+func tasteGrewSQL(pts string) string {
+	return `CASE WHEN ` + pts + ` > 0 AND ci.w_long <= 0 AND ci.w_recent <= 0 THEN now() ELSE ci.grew_at END`
+}
+
+// tasteBack takes back what a thing done at that time added (a like or a
+// keeping undone), so that pressing it on and off adds nothing.
+func (a *App) tasteBack(ctx context.Context, tx pgx.Tx, customerID, postID int64, act string, at time.Time) error {
 	if customerID <= 0 || postID <= 0 {
 		return nil
 	}
@@ -187,7 +209,57 @@ func (a *App) tasteBack(ctx context.Context, tx pgx.Tx, customerID, postID int64
 	if err != nil {
 		return err
 	}
-	return tasteWrite(ctx, tx, rr, customerID, postID, "un"+act, -rr.Acts[act])
+	return tasteTake(ctx, tx, rr, customerID, postID, act, at)
+}
+
+// tasteHeldSQL is what is left now of the points "不感兴趣" took off a line
+// of the reader $1 (dislike: its points, days: the ledger's), for as long as
+// it stands: so far under nothing the line may be.
+func tasteHeldSQL(dislike, days string) string {
+	return `(SELECT coalesce(sum(` + fadeAtSQL("least("+dislike+"::real, 0)", "fb.created_at", days) + `), 0) FROM post_feedback fb
+		WHERE fb.customer_id = $1 AND fb.kind = 'post' AND fb.created_at >= ci.created_at AND CASE WHEN ci.kind = 'tag'
+			THEN EXISTS (SELECT 1 FROM post_tags pt WHERE pt.post_id = fb.post_id AND pt.tag_id = ci.ref_id)
+			ELSE EXISTS (SELECT 1 FROM post_keywords pk WHERE pk.post_id = fb.post_id AND pk.kw_id = ci.ref_id) END)`
+}
+
+// tasteTake undoes a thing done with a post at that time: what is left by
+// now of what it added is taken off (of what "不感兴趣" took off, given
+// back). Posts passed over since may have taken some of it already: it goes
+// no further under nothing than "不感兴趣" holds it. A line begun later than that had nothing of it (what was kept was
+// thrown away since, or the reader's interests were off): it is left alone,
+// and none is begun.
+func tasteTake(ctx context.Context, tx pgx.Tx, rr RecoRules, customerID, postID int64, act string, at time.Time) error {
+	if pts := rr.Acts[act]; pts != 0 {
+		less := func(col, days string) string {
+			was, left := fadeSQL(col, days), fadeAtSQL("(-$3::real)", "$4::timestamptz", days)
+			return `CASE WHEN $3::real < 0 THEN ` + was + ` + ` + left + ` ELSE greatest(` + was + ` + ` + left + `, least(` + was + `, ` + tasteHeldSQL("$7", days) + `)) END`
+		}
+		if _, err := tx.Exec(ctx, tasteRefsSQL+`
+			UPDATE customer_interests ci SET
+				w_long = `+less("ci.w_long", "$5")+`, w_recent = `+less("ci.w_recent", "$6")+`, updated_at = now()
+			FROM refs WHERE ci.customer_id = $1 AND ci.kind = refs.kind AND ci.ref_id = refs.ref AND ci.created_at <= $4`,
+			customerID, postID, pts, at, rr.LongDays, rr.RecentDays, rr.Acts["dislike"]); err != nil {
+			return err
+		}
+		if err := tasteRecent(ctx, tx, rr, customerID, postID, "un"+act); err != nil {
+			return err
+		}
+	}
+	close, form := 0.0, 0.0
+	switch {
+	case slices.Contains(tasteClose, act):
+		close, form = rr.Acts[act], rr.Acts[act]
+	case act == "follow":
+		close = rr.AuthorBy
+	}
+	if close <= 0 && form <= 0 {
+		return nil
+	}
+	_, err := tx.Exec(ctx, tasteCloseSQL+`
+		UPDATE customer_affinity ci SET w = greatest(0, `+fadeSQL("ci.w", "$5")+` - `+fadeAtSQL("refs.w", "$6::timestamptz", "$5")+`), updated_at = now()
+		FROM refs WHERE ci.customer_id = $1 AND ci.kind = refs.kind AND ci.ref_id = refs.ref AND ci.created_at <= $6`,
+		customerID, postID, close, form, rr.LongDays, at)
+	return err
 }
 
 // tasteFollowed writes that a reader followed a person (kind c) or a store
@@ -217,6 +289,21 @@ func (a *App) tasteFollowed(ctx context.Context, tx pgx.Tx, customerID int64, ki
 	return err
 }
 
+// tasteUnfollowed takes back what following a person or a store at that
+// time added, from the post it was pressed on where there was one.
+func tasteUnfollowed(ctx context.Context, tx pgx.Tx, customerID int64, kind string, id int64, postID *int64, at time.Time) error {
+	rr, err := readRecoRules(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if postID != nil {
+		return tasteTake(ctx, tx, rr, customerID, *postID, "follow", at)
+	}
+	_, err = tx.Exec(ctx, `UPDATE customer_affinity ci SET w = greatest(0, `+fadeSQL("ci.w", "$5")+` - `+fadeAtSQL("$4::real", "$6::timestamptz", "$5")+`), updated_at = now()
+		WHERE ci.customer_id = $1 AND ci.kind = $2 AND ci.ref_id = $3 AND ci.created_at <= $6`, customerID, kind, id, rr.AuthorBy, rr.LongDays, at)
+	return err
+}
+
 // tasteSkips notes the posts a reader met in "推荐" and did not open: each
 // of their tags is one further in its run of posts not opened. At SkipRun
 // of them the tag loses a little in both ledgers (RC42) and the run starts
@@ -225,23 +312,47 @@ func tasteSkips(ctx context.Context, tx pgx.Tx, rr RecoRules, customerID int64, 
 	if customerID <= 0 || len(postIDs) == 0 || rr.SkipRun < 1 {
 		return nil
 	}
+	const cut = `ci.skips + EXCLUDED.skips >= $3::int`
+	long, recent := fadeSQL("ci.w_long", "$5"), fadeSQL("ci.w_recent", "$6")
+	longLess, recentLess := tasteLessSQL(long, "$4::real"), tasteLessSQL(recent, "$4::real")
 	_, err := tx.Exec(ctx, `WITH who AS (`+tasteWhoSQL+`), t AS (
-			SELECT pt.tag_id::bigint AS ref, least(count(*), 100)::int AS n
+			SELECT pt.tag_id::bigint AS ref, least(count(*), 100)::int AS n, array_agg(p.id) AS posts
 			FROM post_tags pt JOIN reco_tags rt ON rt.id = pt.tag_id AND NOT rt.off
 				JOIN posts p ON p.id = pt.post_id AND p.customer_id IS DISTINCT FROM $1, who
 			WHERE pt.post_id = ANY($2::bigint[]) GROUP BY 1
 		)
-		INSERT INTO customer_interests AS ci (customer_id, kind, ref_id, skips, now_skips, skip_at)
-		SELECT $1, 'tag', ref, n, n, now() FROM t
+		INSERT INTO customer_interests AS ci (customer_id, kind, ref_id, skips, skip_posts, now_skips, skip_at)
+		SELECT $1, 'tag', ref, n, posts, n, now() FROM t
 		ON CONFLICT (customer_id, kind, ref_id) DO UPDATE SET
-			w_long = CASE WHEN ci.skips + EXCLUDED.skips >= $3::int THEN `+tasteLessSQL(fadeSQL("ci.w_long", "$5"), "$4::real")+` ELSE ci.w_long END,
-			w_recent = CASE WHEN ci.skips + EXCLUDED.skips >= $3::int THEN `+tasteLessSQL(fadeSQL("ci.w_recent", "$6"), "$4::real")+` ELSE ci.w_recent END,
-			updated_at = CASE WHEN ci.skips + EXCLUDED.skips >= $3::int THEN now() ELSE ci.updated_at END,
-			skips = CASE WHEN ci.skips + EXCLUDED.skips >= $3::int THEN 0 ELSE ci.skips + EXCLUDED.skips END,
+			w_long = CASE WHEN `+cut+` THEN `+longLess+` ELSE ci.w_long END,
+			w_recent = CASE WHEN `+cut+` THEN `+recentLess+` ELSE ci.w_recent END,
+			updated_at = CASE WHEN `+cut+` THEN now() ELSE ci.updated_at END,
+			skips = CASE WHEN `+cut+` THEN 0 ELSE ci.skips + EXCLUDED.skips END,
+			skip_posts = CASE WHEN ci.skips = 0 THEN EXCLUDED.skip_posts ELSE ci.skip_posts || EXCLUDED.skip_posts END,
 			now_skips = CASE WHEN ci.skip_at > now() - make_interval(mins => $7::int) THEN least(ci.now_skips + EXCLUDED.now_skips, 100)
 				ELSE EXCLUDED.now_skips END,
-			skip_at = now()`,
+			skip_at = now(),
+			skip_cut_long = CASE WHEN `+cut+` THEN `+long+` - (`+longLess+`) ELSE ci.skip_cut_long END,
+			skip_cut_recent = CASE WHEN `+cut+` THEN `+recent+` - (`+recentLess+`) ELSE ci.skip_cut_recent END,
+			skip_cut_at = CASE WHEN `+cut+` THEN now() ELSE ci.skip_cut_at END,
+			skip_cut_posts = CASE WHEN NOT (`+cut+`) THEN ci.skip_cut_posts
+				WHEN ci.skips = 0 THEN EXCLUDED.skip_posts ELSE ci.skip_posts || EXCLUDED.skip_posts END`,
 		customerID, postIDs, rr.SkipRun, rr.Acts["skip"], rr.LongDays, rr.RecentDays, rr.NowMinutes)
+	return err
+}
+
+// tasteUnskip gives back what a run of posts passed over took off their
+// tags, when the reader takes to one of those very posts within the sitting:
+// the page tells of a card met a moment before it tells of its opening, and
+// a post opened after all broke the run (review bea0966 B24-5). The run
+// itself starts again with what the reader did (tastePoints).
+func tasteUnskip(ctx context.Context, tx pgx.Tx, rr RecoRules, customerID, postID int64) error {
+	_, err := tx.Exec(ctx, `UPDATE customer_interests ci SET
+			w_long = `+fadeSQL("ci.w_long", "$3")+` + `+fadeAtSQL("ci.skip_cut_long", "ci.skip_cut_at", "$3")+`,
+			w_recent = `+fadeSQL("ci.w_recent", "$4")+` + `+fadeAtSQL("ci.skip_cut_recent", "ci.skip_cut_at", "$4")+`,
+			skip_cut_at = NULL, skip_cut_posts = '{}', skip_cut_long = 0, skip_cut_recent = 0, updated_at = now()
+		WHERE ci.customer_id = $1 AND ci.kind = 'tag' AND ci.skip_cut_at > now() - make_interval(mins => $5::int) AND $2 = ANY(ci.skip_cut_posts)`,
+		customerID, postID, rr.LongDays, rr.RecentDays, rr.NowMinutes)
 	return err
 }
 
@@ -253,13 +364,13 @@ func tasteRefs(ctx context.Context, tx pgx.Tx, rr RecoRules, customerID int64, k
 		return nil
 	}
 	_, err := tx.Exec(ctx, `WITH who AS (`+tasteWhoSQL+`)
-		INSERT INTO customer_interests AS ci (customer_id, kind, ref_id, w_long, w_recent, picked)
-		SELECT $1, $2, x, greatest($4::real, 0), greatest($4::real, 0), $5 FROM unnest($3::bigint[]) x, who
+		INSERT INTO customer_interests AS ci (customer_id, kind, ref_id, w_long, w_recent, picked, grew_at)
+		SELECT $1, $2, x, greatest($4::real, 0), greatest($4::real, 0), $5, CASE WHEN $4::real > 0 THEN now() END FROM unnest($3::bigint[]) x, who
 		ON CONFLICT (customer_id, kind, ref_id) DO UPDATE SET
 			w_long = `+tasteLessSQL(fadeSQL("ci.w_long", "$6"), "$4::real")+`,
 			w_recent = `+tasteLessSQL(fadeSQL("ci.w_recent", "$7"), "$4::real")+`,
 			picked = ci.picked OR EXCLUDED.picked, muted_until = CASE WHEN EXCLUDED.picked THEN NULL ELSE ci.muted_until END,
-			updated_at = now()`,
+			grew_at = `+tasteGrewSQL("$4::real")+`, updated_at = now()`,
 		customerID, kind, ids, pts, picked, rr.LongDays, rr.RecentDays)
 	return err
 }
@@ -299,7 +410,9 @@ func (a *App) tasteSearch(ctx context.Context, customerID int64, q, lang string)
 			return nil
 		}
 		var kw int64
-		if err := tx.QueryRow(ctx, `SELECT coalesce(k.merged_into, k.id) FROM reco_keywords k WHERE k.word = $1 AND NOT k.off`, key).Scan(&kw); err != nil {
+		// one merged into another is that one (it is off itself)
+		if err := tx.QueryRow(ctx, `SELECT coalesce(m.id, k.id) FROM reco_keywords k LEFT JOIN reco_keywords m ON m.id = k.merged_into
+			WHERE k.word = $1 AND NOT coalesce(m.off, k.off)`, key).Scan(&kw); err != nil {
 			if isNoRows(err) {
 				return nil
 			}
@@ -325,9 +438,14 @@ func (a *App) tasteOrdersAt(ctx context.Context, now time.Time) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	byCode := map[string]int64{}
-	for _, t := range tags {
-		byCode[t.Code] = int64(t.ID)
+	// the kinds of store that say a tag, and the tag each says
+	tagOf := map[string]int64{}
+	kinds, kindTags := []string{}, []int64{}
+	for kind, code := range storeTags {
+		if t := recoTagOf(tags, code); t != nil {
+			tagOf[kind] = int64(t.ID)
+			kinds, kindTags = append(kinds, kind), append(kindTags, int64(t.ID))
+		}
 	}
 	n := 0
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
@@ -340,16 +458,17 @@ func (a *App) tasteOrdersAt(ctx context.Context, now time.Time) (int, error) {
 		if !to.After(from) {
 			return nil
 		}
-		// each order with how many of the same kind of store the customer
-		// finished earlier that week
-		rows, err := tx.Query(ctx, `SELECT o.customer_id, b.business_type,
-				(SELECT count(*) FROM orders e JOIN branches eb ON eb.id = e.branch_id AND eb.business_type = b.business_type
-					WHERE e.customer_id = o.customer_id AND e.completed_at >= date_trunc('week', o.completed_at)
+		// each order with how many the customer finished earlier that week at
+		// stores that say the same tag, whatever kind of store
+		rows, err := tx.Query(ctx, `WITH kt AS (SELECT * FROM unnest($3::text[], $4::bigint[]) AS x(kind, tag))
+			SELECT o.customer_id, b.business_type,
+				(SELECT count(*) FROM orders e JOIN branches eb ON eb.id = e.branch_id JOIN kt et ON et.kind = eb.business_type
+					WHERE e.customer_id = o.customer_id AND et.tag = kt.tag AND e.completed_at >= date_trunc('week', o.completed_at)
 						AND (e.completed_at, e.id) < (o.completed_at, o.id))::int
-			FROM orders o JOIN branches b ON b.id = o.branch_id
+			FROM orders o JOIN branches b ON b.id = o.branch_id JOIN kt ON kt.kind = b.business_type
 				LEFT JOIN community_profiles cp ON cp.customer_id = o.customer_id
 			WHERE o.completed_at > $1 AND o.completed_at <= $2 AND o.customer_id IS NOT NULL AND coalesce(cp.reco_orders, true)
-			ORDER BY o.completed_at, o.id`, from, to)
+			ORDER BY o.completed_at, o.id`, from, to, kinds, kindTags)
 		if err != nil {
 			return err
 		}
@@ -366,7 +485,7 @@ func (a *App) tasteOrdersAt(ctx context.Context, now time.Time) (int, error) {
 			return err
 		}
 		for _, l := range lines {
-			tag := byCode[storeTags[l.kind]]
+			tag := tagOf[l.kind]
 			if tag == 0 || l.before >= rr.OrderWeek {
 				continue
 			}
@@ -382,17 +501,29 @@ func (a *App) tasteOrdersAt(ctx context.Context, now time.Time) (int, error) {
 }
 
 // tasteMerge gives what readers like of a tag or a word merged into
-// another to that one: the two ledgers added as they stand (the older
-// line's fading up to now is let be), the rest as the stronger line has it.
+// another to that one. Who had a line of the one alone has it as it was; of
+// who had both, the two ledgers are added as what is left of each now, and
+// what they asked to see less of, in either, holds as long as the longer.
 func tasteMerge(ctx context.Context, tx pgx.Tx, kind string, id, into int64) error {
-	if _, err := tx.Exec(ctx, `INSERT INTO customer_interests AS ci (customer_id, kind, ref_id, w_long, w_recent, picked, muted_until, under, created_at, updated_at)
-		SELECT o.customer_id, o.kind, $3, o.w_long, o.w_recent, o.picked, o.muted_until, o.under, o.created_at, o.updated_at
-		FROM customer_interests o WHERE o.kind = $1 AND o.ref_id = $2
-		ON CONFLICT (customer_id, kind, ref_id) DO UPDATE SET w_long = ci.w_long + EXCLUDED.w_long, w_recent = ci.w_recent + EXCLUDED.w_recent,
-			picked = ci.picked OR EXCLUDED.picked, created_at = least(ci.created_at, EXCLUDED.created_at)`, kind, id, into); err != nil {
+	rr, err := readRecoRules(ctx, tx)
+	if err != nil {
 		return err
 	}
-	_, err := tx.Exec(ctx, `DELETE FROM customer_interests WHERE kind = $1 AND ref_id = $2`, kind, id)
+	if _, err := tx.Exec(ctx, `UPDATE customer_interests ci SET ref_id = $3 WHERE ci.kind = $1 AND ci.ref_id = $2
+		AND NOT EXISTS (SELECT 1 FROM customer_interests o WHERE o.customer_id = ci.customer_id AND o.kind = $1 AND o.ref_id = $3)`, kind, id, into); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE customer_interests ci SET
+			w_long = `+fadeSQL("ci.w_long", "$4")+` + `+fadeAtSQL("o.w_long", "o.updated_at", "$4")+`,
+			w_recent = `+fadeSQL("ci.w_recent", "$5")+` + `+fadeAtSQL("o.w_recent", "o.updated_at", "$5")+`,
+			now_w = CASE WHEN o.now_at > coalesce(ci.now_at, '-infinity') THEN o.now_w ELSE ci.now_w END, now_at = greatest(ci.now_at, o.now_at),
+			picked = ci.picked OR o.picked, muted_until = greatest(ci.muted_until, o.muted_until), fresh_until = greatest(ci.fresh_until, o.fresh_until),
+			under = coalesce(ci.under, o.under), grew_at = least(ci.grew_at, o.grew_at), created_at = least(ci.created_at, o.created_at), updated_at = now()
+		FROM customer_interests o WHERE ci.kind = $1 AND ci.ref_id = $3 AND o.customer_id = ci.customer_id AND o.kind = $1 AND o.ref_id = $2`,
+		kind, id, into, rr.LongDays, rr.RecentDays); err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `DELETE FROM customer_interests WHERE kind = $1 AND ref_id = $2`, kind, id)
 	return err
 }
 
@@ -572,11 +703,6 @@ func (t *taste) fit(r RecoRules, tags []recoTagW, kws []int64, plus bool, alike 
 	return got / of, best, strength
 }
 
-// liking is the second factor of a post's score for a reader (§8.3):
-// LikeBase + LikeBy × fit, more for a writer they follow (or else one they
-// answered to, or a store they ordered from) and for the form they like,
-// and much less for a kind they asked to see less of. 1 for a reader
-// nothing is known of (but for what they asked to see less of).
 // less: the post is of a kind the reader asked to see less of.
 func (t *taste) less(c recoCand) bool {
 	if t == nil {
@@ -590,6 +716,11 @@ func (t *taste) less(c recoCand) bool {
 	return false
 }
 
+// liking is the second factor of a post's score for a reader (§8.3):
+// LikeBase + LikeBy × fit, more for a writer they follow (or else one they
+// answered to, or a store they ordered from) and for the form they like,
+// and much less for a kind they asked to see less of. 1 for a reader
+// nothing is known of (but for what they asked to see less of).
 func (t *taste) liking(r RecoRules, c recoCand) float64 {
 	if t == nil {
 		return 1
@@ -617,8 +748,14 @@ func (t *taste) liking(r RecoRules, c recoCand) float64 {
 	if len(c.Tags) > 0 && t.Slow[c.Tags[0].ID] {
 		l *= r.SkipBy
 	}
-	return l
+	return max(l, recoLikeLeast)
 }
+
+// recoLikeLeast: the least a post is liked, where the rules make it nothing
+// (a MutedBy, a SkipBy or a LikeBase of 0): it stands behind all the
+// others, and is not taken for one whose liking was not worked out, which
+// counts as 1 (RecoRules.score)
+const recoLikeLeast = 0.001
 
 // fitOf is fit of a candidate; nothing of a reader nothing is known of.
 func (t *taste) fitOf(r RecoRules, c recoCand) (fit float64, best int64, strength float64) {
@@ -651,7 +788,8 @@ func tasteFreshShown(ctx context.Context, q Querier, rr RecoRules, customerID, t
 	if customerID <= 0 || tagID <= 0 {
 		return nil
 	}
-	if _, err := q.Exec(ctx, `INSERT INTO customer_interests AS ci (customer_id, kind, ref_id, fresh_run) VALUES ($1, 'tag', $2, 1)
+	if _, err := q.Exec(ctx, `INSERT INTO customer_interests AS ci (customer_id, kind, ref_id, fresh_run, fresh_until)
+		VALUES ($1, 'tag', $2, CASE WHEN $3::int <= 1 THEN 0 ELSE 1 END, CASE WHEN $3::int <= 1 THEN now() + make_interval(days => $4::int) END)
 		ON CONFLICT (customer_id, kind, ref_id) DO UPDATE SET
 			fresh_run = CASE WHEN ci.fresh_run + 1 >= $3::int THEN 0 ELSE ci.fresh_run + 1 END,
 			fresh_until = CASE WHEN ci.fresh_run + 1 >= $3::int THEN now() + make_interval(days => $4::int) ELSE ci.fresh_until END`,
@@ -691,7 +829,8 @@ const (
 // tasteOf reads what is kept of a reader's liking, as it is now. authors
 // are the writers ("c12", "b7") the batch is about: whom of them the reader
 // follows, knows or does not want to be shown is read with it. nil for a
-// reader who is not signed in; one who switched it off has nothing kept.
+// reader who is not signed in; of one who switched it off, what they asked
+// to see less of, and no more.
 func (a *App) tasteOf(ctx context.Context, q Querier, rr RecoRules, customerID int64, authors []string) (*taste, error) {
 	if customerID <= 0 {
 		return nil, nil
@@ -703,33 +842,35 @@ func (a *App) tasteOf(ctx context.Context, q Querier, rr RecoRules, customerID i
 			coalesce((SELECT cp.reco_asked_at IS NOT NULL FROM community_profiles cp WHERE cp.customer_id = $1), false)`, customerID).Scan(&on, &mix, &asked); err != nil {
 		return nil, err
 	}
-	var lines []tasteLine
-	if on {
-		rows, err := q.Query(ctx, `SELECT ci.kind, ci.ref_id, `+fadeSQL("ci.w_long", "$2")+`, `+fadeSQL("ci.w_recent", "$3")+`,
-				CASE WHEN ci.now_at > now() - make_interval(mins => $4::int) THEN ci.now_w ELSE 0 END,
-				coalesce(ci.muted_until > now(), false),
-				coalesce(ci.skip_at > now() - make_interval(mins => $4::int), false) AND ci.now_skips >= $5::int,
-				coalesce(ci.fresh_until > now(), false)
-			FROM customer_interests ci WHERE ci.customer_id = $1
-				AND (ci.kind = 'kw' OR ci.ref_id IN (SELECT rt.id FROM reco_tags rt WHERE NOT rt.off))`,
-			customerID, rr.LongDays, rr.RecentDays, rr.NowMinutes, max(rr.SkipRun, 1))
-		if err != nil {
-			return nil, err
+	rows, err := q.Query(ctx, `SELECT ci.kind, ci.ref_id, `+fadeSQL("ci.w_long", "$2")+`, `+fadeSQL("ci.w_recent", "$3")+`,
+			CASE WHEN ci.now_at > now() - make_interval(mins => $4::int) THEN ci.now_w ELSE 0 END,
+			coalesce(ci.muted_until > now(), false),
+			coalesce(ci.skip_at > now() - make_interval(mins => $4::int), false) AND ci.now_skips >= $5::int,
+			coalesce(ci.fresh_until > now(), false)
+		FROM customer_interests ci WHERE ci.customer_id = $1
+			AND (ci.kind = 'kw' OR ci.ref_id IN (SELECT rt.id FROM reco_tags rt WHERE NOT rt.off))
+			AND ($6 OR ci.kind = 'tag' AND ci.muted_until > now())`,
+		customerID, rr.LongDays, rr.RecentDays, rr.NowMinutes, max(rr.SkipRun, 1), on)
+	if err != nil {
+		return nil, err
+	}
+	lines, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (tasteLine, error) {
+		var l tasteLine
+		err := row.Scan(&l.Kind, &l.Ref, &l.Long, &l.Recent, &l.Now, &l.Muted, &l.Slow, &l.Rest)
+		if !on {
+			l = tasteLine{Kind: l.Kind, Ref: l.Ref, Muted: l.Muted}
 		}
-		lines, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (tasteLine, error) {
-			var l tasteLine
-			return l, row.Scan(&l.Kind, &l.Ref, &l.Long, &l.Recent, &l.Now, &l.Muted, &l.Slow, &l.Rest)
-		})
-		if err != nil {
-			return nil, err
-		}
+		return l, err
+	})
+	if err != nil {
+		return nil, err
 	}
 	t := rr.tasteFrom(lines)
 	t.Mix = mix
 	// to be asked what they like (RC48): once, while nothing is known of them
 	t.Ask = on && !asked && !t.Has
 	// whom they do not want to be shown holds with the switch off as well
-	rows, err := q.Query(ctx, `SELECT 'q', kind || author_id::text FROM customer_quiet_authors WHERE customer_id = $1`, customerID)
+	rows, err = q.Query(ctx, `SELECT 'q', kind || author_id::text FROM customer_quiet_authors WHERE customer_id = $1`, customerID)
 	if err != nil {
 		return nil, err
 	}

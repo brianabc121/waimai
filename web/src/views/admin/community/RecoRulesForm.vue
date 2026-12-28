@@ -11,7 +11,7 @@ import { t } from '../../../i18n'
 import { communityError } from '../../../posts'
 import { ago, fmtDateTime } from '../util'
 import {
-  RULE_CARDS, badBox, flatOf, loadRecoRules, rangeOf, recoRulesPage, rr, rrBad, rrChanged, rrDirty, rrReset, rrSave, rrUndo, runRecoSimilar,
+  RULE_CARDS, badBox, flatOf, loadRecoRules, rangeOf, recoRulesPage, rr, rrBad, rrChanged, rrDirty, rrReset, rrSave, rrUndo, runRecoSimilar, whyBad,
   type RecoChange, type RecoDiff,
 } from './recoRules'
 
@@ -62,6 +62,7 @@ async function runSim() {
       <button type="button" class="btn primary" :disabled="rr.busy || !rrDirty || rrBad.length > 0" data-testid="rr-save" @click="save">{{ t('cy.rr.save') }}</button>
     </div>
     <div v-if="error" class="banner bad" data-testid="rr-error">{{ error }}</div>
+    <div v-if="rr.stale && rrDirty" class="banner warn" data-testid="rr-stale">{{ t('cy.rr.stale', { n: rrChanged.length }) }}</div>
     <div v-if="rrBad.length" class="banner warn" data-testid="rr-bad" :data-n="rrBad.length">{{ t('cy.rr.bad', { n: rrBad.length }) }}</div>
 
     <template v-if="rr.page">
@@ -75,7 +76,8 @@ async function runSim() {
             <template v-for="fld in g.fields" :key="fld.k">
               <label v-if="has(fld.k)" class="fld" :class="{ changed: rrChanged.includes(fld.k) }">
                 <span>{{ t('cy.rr.f.' + fld.k) }}
-                  <small class="muted">{{ t('cy.rr.range', { lo: rangeOf(fld.k)[0], hi: rangeOf(fld.k)[1] }) }}<template v-if="fld.k in defaults"> · {{ t('cy.rr.default', { v: shown(defaults[fld.k]) }) }}</template></small></span>
+                  <small class="muted">{{ t('cy.rr.range', { lo: rangeOf(fld.k)[0], hi: rangeOf(fld.k)[1] }) }}<template v-if="fld.k in defaults"> · {{ t('cy.rr.default', { v: shown(defaults[fld.k]) }) }}</template></small>
+                  <small v-if="badBox(fld.k)" class="whyb" :data-testid="'rr-why-' + fld.k" :data-why="whyBad(fld.k)">{{ t('cy.rr.w.' + whyBad(fld.k)) }}</small></span>
                 <input v-model.number="rr.flat[fld.k]" type="number" step="any" :min="rangeOf(fld.k)[0]" :max="rangeOf(fld.k)[1]" :class="{ blank: badBox(fld.k) }" :data-testid="'rr-f-' + fld.k" />
                 <em>{{ fld.u ? t('cy.rr.u.' + fld.u) : '' }}</em>
               </label>
@@ -133,4 +135,5 @@ input.blank { border-color: #c0392b; outline: 1px solid #c0392b; }
 .sim { margin-top: 10px; }
 .logline { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 8px; padding: 6px 0; border-top: 1px solid var(--line); }
 [data-testid='rr-fixed'] p { margin: 0 0 6px; color: #5d5646; }
+.whyb { color: #c0392b; }
 </style>

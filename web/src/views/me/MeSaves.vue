@@ -29,6 +29,8 @@ async function remove(s: PostSave) {
     await savePost(s.id, false)
     list.value = (list.value ?? []).filter(x => x.id !== s.id)
     total.value = Math.max(0, total.value - 1)
+    // the last of those shown: the ones further down come up
+    if (!list.value.length && more.value) void load(false)
   } catch (e) { error.value = communityError(e) }
 }
 const day = (s: string) => new Date(s).toLocaleDateString(intlTag(), { month: 'short', day: 'numeric' })
@@ -39,7 +41,7 @@ const nameOf = (f: PostFace) => f.kind === 'brand' ? pick(f.name, f.name_en || f
   <PlazaPage channel="feed" :title="t('me.saves')" back="/me" :open="false" narrow tab="me">
     <MeIntro :title="t('sv.title')" :sub="t('sv.sub')" icon="M6.5 4.5h11V20l-5.5-3.6L6.5 20z" />
     <div v-if="error" class="banner bad" data-testid="saves-error">{{ error }}</div>
-    <p v-if="list && !list.length" class="muted none" data-testid="saves-none">{{ t('sv.none') }}</p>
+    <p v-if="list && !list.length && !more" class="muted none" data-testid="saves-none">{{ t('sv.none') }}</p>
     <template v-else-if="list">
       <p class="small muted total" data-testid="saves-total">{{ t('sv.total', { n: total }) }}</p>
       <div class="card rows">

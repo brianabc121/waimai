@@ -7,7 +7,7 @@
 // page's and are changed in place.
 import { t } from '../../../i18n'
 import { HEAT_TIERS_MAX, type HeatScope, type HeatTier } from './heat'
-import { blank } from './heatForm'
+import { autoPct, badTier, TIER_RANGE } from './heatForm'
 
 const props = withDefaults(defineProps<{
   tiers: HeatTier[]
@@ -43,9 +43,12 @@ function setAuto(i: number, auto: boolean) {
   const x = props.tiers[i]
   if (!!x.auto === auto) return
   x.auto = auto
-  if (auto) { x.floor = x.floor || x.heat || 30; x.pct = x.pct || Math.max(1, 15 - i * 5) }
+  if (auto) { x.floor = x.floor || x.heat || 30; x.pct = x.pct || autoPct(props.tiers, i) }
   else x.heat = x.heat || props.cuts?.[i] || x.floor || 100
 }
+// a tier reaches further than the one before: only another distance may
+// follow a distance (the server refuses 全国 after 全国, review bea0966 F30b-21)
+const shut = (i: number, scope: HeatScope) => i > 0 && (rank(scope) < rank(props.tiers[i - 1].scope) || (scope !== 'km' && scope === props.tiers[i - 1].scope))
 const lastWorld = () => props.tiers[props.tiers.length - 1]?.scope === 'world'
 </script>
 
@@ -59,10 +62,10 @@ const lastWorld = () => props.tiers[props.tiers.length - 1]?.scope === 'world'
           <td>
             <div class="cell">
               <select :value="x.scope" :data-testid="`${tid}-scope-${i}`" @change="setScope(i, ($event.target as HTMLSelectElement).value as HeatScope)">
-                <option v-for="sc in SCOPES" :key="sc" :value="sc" :disabled="i > 0 && rank(sc) < rank(tiers[i - 1].scope)">{{ t('cy.ht.sc.' + sc) }}</option>
+                <option v-for="sc in SCOPES" :key="sc" :value="sc" :disabled="shut(i, sc)">{{ t('cy.ht.sc.' + sc) }}</option>
               </select>
               <template v-if="x.scope === 'km'">
-                <input v-model.number="x.km" type="number" :class="{ blank: blank(x.km) }" min="1" max="5000" :data-testid="`${tid}-km-${i}`" /><span>{{ t('cy.ht.km') }}</span>
+                <input v-model.number="x.km" type="number" :class="{ blank: badTier(x, 'km') }" :min="TIER_RANGE.km[0]" :max="TIER_RANGE.km[1]" :data-testid="`${tid}-km-${i}`" /><span>{{ t('cy.ht.km') }}</span>
               </template>
             </div>
           </td>
@@ -72,14 +75,14 @@ const lastWorld = () => props.tiers[props.tiers.length - 1]?.scope === 'world'
                 <option value="auto">{{ t('cy.ht.st.auto') }}</option><option value="fixed">{{ t('cy.ht.st.fixed') }}</option>
               </select>
               <template v-if="x.auto">
-                <span>{{ t('cy.ht.t_pct') }}</span><input v-model.number="x.pct" type="number" class="narrow" :class="{ blank: blank(x.pct) }" min="1" max="99" :data-testid="`${tid}-pct-${i}`" /><span>%</span>
-                <span>{{ t('cy.ht.t_floor') }}</span><input v-model.number="x.floor" type="number" :class="{ blank: blank(x.floor) }" min="1" max="1000000" :data-testid="`${tid}-floor-${i}`" />
+                <span>{{ t('cy.ht.t_pct') }}</span><input v-model.number="x.pct" type="number" class="narrow" :class="{ blank: badTier(x, 'pct') }" :min="TIER_RANGE.pct[0]" :max="TIER_RANGE.pct[1]" :data-testid="`${tid}-pct-${i}`" /><span>%</span>
+                <span>{{ t('cy.ht.t_floor') }}</span><input v-model.number="x.floor" type="number" :class="{ blank: badTier(x, 'floor') }" :min="TIER_RANGE.floor[0]" :max="TIER_RANGE.floor[1]" :data-testid="`${tid}-floor-${i}`" />
                 <small v-if="cuts?.[i]" class="cut" :data-testid="`${tid}-cut-${i}`">{{ t('cy.ht.t_cut', { n: cuts[i] }) }}</small>
               </template>
-              <input v-else v-model.number="x.heat" type="number" :class="{ blank: blank(x.heat) }" min="1" max="1000000" :data-testid="`${tid}-heat-${i}`" />
+              <input v-else v-model.number="x.heat" type="number" :class="{ blank: badTier(x, 'heat') }" :min="TIER_RANGE.heat[0]" :max="TIER_RANGE.heat[1]" :data-testid="`${tid}-heat-${i}`" />
             </div>
           </td>
-          <td><div class="cell"><input v-model.number="x.people" type="number" class="narrow" :class="{ blank: blank(x.people) }" min="0" max="100000" :data-testid="`${tid}-people-${i}`" /><span>{{ t('cy.ht.persons') }}</span></div></td>
+          <td><div class="cell"><input v-model.number="x.people" type="number" class="narrow" :class="{ blank: badTier(x, 'people') }" :min="TIER_RANGE.people[0]" :max="TIER_RANGE.people[1]" :data-testid="`${tid}-people-${i}`" /><span>{{ t('cy.ht.persons') }}</span></div></td>
           <td><select v-model="x.gate" :data-testid="`${tid}-gate-${i}`"><option value="auto">{{ t('cy.ht.gate.auto') }}</option><option value="review">{{ t('cy.ht.gate.review') }}</option></select></td>
           <td v-if="posts !== undefined" class="muted">{{ posts ? t('cy.ht.n_posts', { n: posts[i] ?? 0 }) : t('cy.ht.try_first') }}</td>
           <td><button type="button" class="btn link" :title="t('cy.ht.drop_tier')" :data-testid="`${tid}-drop-${i}`" @click="tiers.splice(i, 1)">✕</button></td>

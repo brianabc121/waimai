@@ -49,14 +49,17 @@ async function clear() {
 
 // "+ 添加": every tag there is that is not theirs yet
 const adding = ref(false), chosen = ref<number[]>([])
+// so many are taken at a time (recoPicksMax in internal/app/reco_mine.go)
+const MOST = 12
+const full = computed(() => chosen.value.length >= MOST)
 const rest = computed(() => {
   const v = m.value
   if (!v) return []
   const have = new Set([...v.tags, ...v.muted].map(x => x.id))
   return v.all.filter(x => !have.has(x.id))
 })
-function openAdd() { chosen.value = []; adding.value = true }
-const toggle = (id: number) => { chosen.value = chosen.value.includes(id) ? chosen.value.filter(x => x !== id) : [...chosen.value, id] }
+function openAdd() { chosen.value = []; error.value = ''; adding.value = true }
+const toggle = (id: number) => { chosen.value = chosen.value.includes(id) ? chosen.value.filter(x => x !== id) : full.value ? chosen.value : [...chosen.value, id] }
 async function add() {
   if (await run(() => recoPick(chosen.value))) adding.value = false
 }
@@ -66,7 +69,7 @@ const faceName = (f: { kind: string; name: string; name_en?: string }) => f.kind
 <template>
   <MePage :title="t('rcs.title')" layout="narrow" back="/me/privacy">
     <MeIntro :title="t('rcs.intro')" :sub="t('rcs.intro_sub')" icon="M4 8h9M17 8h3M4 16h3M11 16h9M15 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM9 14a2 2 0 1 0 0 4 2 2 0 0 0 0-4z" />
-    <div v-if="error" class="banner bad" data-testid="reco-error">{{ error }}</div>
+    <div v-if="error && !adding" class="banner bad" data-testid="reco-error">{{ error }}</div>
     <template v-if="m">
       <p class="how" data-testid="reco-how">{{ t('rcs.how') }}</p>
 
@@ -121,12 +124,14 @@ const faceName = (f: { kind: string; name: string; name_en?: string }) => f.kind
       <div class="sheet" role="dialog" data-testid="reco-add-sheet">
         <div class="sheet-head"><b>{{ t('rcs.add_title') }}</b></div>
         <div class="sheet-body">
+          <div v-if="error" class="banner bad" data-testid="reco-add-error">{{ error }}</div>
           <p v-if="!rest.length" class="none">{{ t('rcs.add_none') }}</p>
           <div class="chips">
-            <button v-for="x in rest" :key="x.id" type="button" :class="{ on: chosen.includes(x.id) }" :aria-pressed="chosen.includes(x.id)" :data-tag="x.id" @click="toggle(x.id)">{{ x.name }}</button>
+            <button v-for="x in rest" :key="x.id" type="button" :class="{ on: chosen.includes(x.id) }" :aria-pressed="chosen.includes(x.id)" :disabled="full && !chosen.includes(x.id)" :data-tag="x.id" @click="toggle(x.id)">{{ x.name }}</button>
           </div>
         </div>
-        <div class="sheet-foot"><button type="button" class="btn primary block" :disabled="busy || !chosen.length" data-testid="reco-add-ok" @click="add">{{ t('rcs.add_ok', { n: chosen.length }) }}</button></div>
+        <div class="sheet-foot"><p v-if="full" class="most" role="status" data-testid="reco-add-most">{{ t('rcs.add_most', { n: MOST }) }}</p>
+          <button type="button" class="btn primary block" :disabled="busy || !chosen.length" data-testid="reco-add-ok" @click="add">{{ t('rcs.add_ok', { n: chosen.length }) }}</button></div>
       </div>
     </div>
     <div v-if="toast" class="me-toast" role="status" data-testid="reco-saved">{{ toast }}</div>
@@ -170,5 +175,7 @@ const faceName = (f: { kind: string; name: string; name_en?: string }) => f.kind
 .clear b { color: var(--red); font-weight: 600; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .chips button { border: 1px solid #e3d2b8; background: #fffaf2; border-radius: 999px; min-height: 0; padding: 6px 14px; font-size: 14px; color: #5a4636; cursor: pointer; }
+.chips button:disabled { opacity: .5; cursor: default; }
+.most { margin: 0 0 8px; font-size: 12.5px; color: var(--muted); text-align: center; }
 .chips button.on { border-color: var(--red); background: #fdeeea; color: var(--red); font-weight: 600; }
 </style>

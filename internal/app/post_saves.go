@@ -53,15 +53,16 @@ func (a *App) SavePost(ctx context.Context, customerID, postID int64, on bool) (
 			return err
 		}
 		if !on {
-			tag, err := tx.Exec(ctx, `DELETE FROM post_saves WHERE post_id=$1 AND customer_id=$2`, postID, customerID)
-			if err != nil {
+			var at time.Time
+			err := tx.QueryRow(ctx, `DELETE FROM post_saves WHERE post_id=$1 AND customer_id=$2 RETURNING created_at`, postID, customerID).Scan(&at)
+			if err != nil && !isNoRows(err) {
 				return err
 			}
-			if tag.RowsAffected() > 0 {
+			if err == nil {
 				if _, err := tx.Exec(ctx, `UPDATE posts SET saves = greatest(saves - 1, 0) WHERE id=$1`, postID); err != nil {
 					return err
 				}
-				if err := a.tasteBack(ctx, tx, customerID, postID, "save"); err != nil {
+				if err := a.tasteBack(ctx, tx, customerID, postID, "save", at); err != nil {
 					return err
 				}
 			}
@@ -71,6 +72,13 @@ func (a *App) SavePost(ctx context.Context, customerID, postID int64, on bool) (
 			return errPostNotFound
 		}
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('community:' || $1::bigint::text))`, customerID); err != nil {
+			return err
+		}
+		// kept already: nothing more is kept, so no limit is in the way
+		// (review bea0966 B24-9)
+		var kept bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM post_saves WHERE post_id=$1 AND customer_id=$2),
+				(SELECT saves FROM posts WHERE id=$1)`, postID, customerID).Scan(&kept, &n); err != nil || kept {
 			return err
 		}
 		var all, minute int

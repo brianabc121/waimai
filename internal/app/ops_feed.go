@@ -416,6 +416,9 @@ func (a *App) OpsFollowPerson(ctx context.Context, key *OpsKey, accountID int64,
 			return errFollowSelf
 		}
 		if !on {
+			if err := lockProfiles(ctx, tx, o.ID, id); err != nil {
+				return err
+			}
 			tag, err := tx.Exec(ctx, `DELETE FROM customer_follows WHERE follower_id=$1 AND target_id=$2`, o.ID, id)
 			if err != nil {
 				return err
@@ -456,9 +459,15 @@ func (a *App) OpsFollowPerson(ctx context.Context, key *OpsKey, accountID int64,
 		if err := opsFollowRoom(ctx, tx, rules, o.ID); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO customer_follows (follower_id, target_id, source, by_ops) VALUES ($1,$2,'ops',true)
-			ON CONFLICT DO NOTHING`, o.ID, id); err != nil {
+		tag, err := tx.Exec(ctx, `INSERT INTO customer_follows (follower_id, target_id, source, by_ops) VALUES ($1,$2,'ops',true)
+			ON CONFLICT DO NOTHING`, o.ID, id)
+		if err != nil {
 			return err
+		}
+		// asked twice at once: the other made it, and wrote it down
+		if tag.RowsAffected() == 0 {
+			out.Followed = true
+			return nil
 		}
 		if err := logFollow(ctx, tx, o.ID, id, 0, true, "ops"); err != nil {
 			return err
@@ -521,9 +530,14 @@ func (a *App) OpsFollowStore(ctx context.Context, key *OpsKey, accountID int64, 
 		if err := opsFollowRoom(ctx, tx, rules, o.ID); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO customer_favorites (customer_id, branch_id, brand_id, source, by_ops) VALUES ($1,$2,$3,'ops',true)
-			ON CONFLICT DO NOTHING`, o.ID, b.ID, br.ID); err != nil {
+		tag, err := tx.Exec(ctx, `INSERT INTO customer_favorites (customer_id, branch_id, brand_id, source, by_ops) VALUES ($1,$2,$3,'ops',true)
+			ON CONFLICT DO NOTHING`, o.ID, b.ID, br.ID)
+		if err != nil {
 			return err
+		}
+		if tag.RowsAffected() == 0 {
+			out.Followed = true
+			return nil
 		}
 		if err := logFollow(ctx, tx, o.ID, 0, br.ID, true, "ops"); err != nil {
 			return err

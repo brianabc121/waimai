@@ -24872,6 +24872,7 @@
  "rcs.add_title":"Ajouter des centres d’intérêt",
  "rcs.add_ok":"Ajouter ({n})",
  "rcs.add_none":"Vous les avez tous ajoutés",
+ "rcs.add_most":"{n} au maximum à la fois : ajoutez ceux-ci, puis choisissez-en d’autres",
  "rcs.less":"Moins de :",
  "rcs.less_days":"{name} · encore {n} jours",
  "rcs.back":"Rétablir",

@@ -383,7 +383,8 @@ type SuspectFan struct {
 	Face   PostFace  `json:"face"`
 	Joined time.Time `json:"joined"`
 	Hollow bool      `json:"hollow"`
-	At     time.Time `json:"at"`
+	// At: when they followed; none: they follow no more
+	At *time.Time `json:"at,omitempty"`
 }
 
 // FollowSuspectList is the list and how many wait.
@@ -476,7 +477,7 @@ func (a *App) FollowSuspectOf(ctx context.Context, actor AdminActor, id int64) (
 	if s.BrandID != 0 {
 		rel = `SELECT f.created_at FROM customer_favorites f WHERE f.customer_id = c.id AND f.brand_id = $2`
 	}
-	err = rowsEach(ctx, a.DB, `SELECT c.id, c.created_at, `+hollowSQL+`, coalesce((`+rel+`), c.created_at) FROM customers c
+	err = rowsEach(ctx, a.DB, `SELECT c.id, c.created_at, `+hollowSQL+`, (`+rel+`) FROM customers c
 		WHERE c.id = ANY((SELECT fans FROM follow_suspects WHERE id = $1)::bigint[]) ORDER BY c.id DESC LIMIT 30`,
 		[]any{id, s.CustomerID + s.BrandID}, func(r pgx.Rows) error {
 			var f SuspectFan
@@ -975,13 +976,17 @@ const suggestActedDays = 30
 
 // suggestablePersonSQL and suggestableBrandSQL: a customer's profile (tp) or
 // a brand (br) the platform lets "推荐关注" show: not kept out, and nothing
-// decided against it in the last days that still stands.
+// decided against it in the last days that still stands. "认定刷粉" the
+// platform took back by itself stands no more, appealed or not (review
+// bea0966 B56-5); a stop on following ended early still says what was done.
 const (
 	suggestablePersonSQL = `(tp.no_suggest_until IS NULL OR tp.no_suggest_until <= now())
 		AND NOT EXISTS (SELECT 1 FROM moderation_actions sa WHERE sa.customer_id = tp.customer_id AND sa.appeal <> 'overturned'
+			AND NOT (sa.kind = 'fans_fake' AND sa.lifted_at IS NOT NULL)
 			AND sa.created_at > now() - interval '30 days')`
 	suggestableBrandSQL = `(br.no_suggest_until IS NULL OR br.no_suggest_until <= now())
 		AND NOT EXISTS (SELECT 1 FROM moderation_actions sa WHERE sa.branch_id = br.branch_id AND sa.customer_id IS NULL AND sa.appeal <> 'overturned'
+			AND NOT (sa.kind = 'fans_fake' AND sa.lifted_at IS NOT NULL)
 			AND sa.created_at > now() - interval '30 days')`
 )
 
@@ -1041,9 +1046,12 @@ func (a *App) UnsuggestedList(ctx context.Context) ([]Unsuggested, error) {
 
 // UnsuggestIn names an account by its page's number (a person) or its
 // store's address (a store), and whether it is kept out.
+// ID names it by its own number instead (a line of the list): a brand
+// without an address of its own is not found by one.
 type UnsuggestIn struct {
 	Kind string `json:"kind"`
 	Key  string `json:"key"`
+	ID   int64  `json:"id"`
 	Off  bool   `json:"off"`
 }
 
@@ -1059,8 +1067,8 @@ func (a *App) SetUnsuggested(ctx context.Context, actor AdminActor, in Unsuggest
 		var id int64
 		switch in.Kind {
 		case "person":
-			err := tx.QueryRow(ctx, `UPDATE community_profiles SET no_suggest_until = `+until+` WHERE handle = $1 AND handle <> '' RETURNING customer_id`,
-				strings.TrimPrefix(in.Key, "@")).Scan(&id)
+			err := tx.QueryRow(ctx, `UPDATE community_profiles SET no_suggest_until = `+until+` WHERE CASE WHEN $2::bigint > 0 THEN customer_id = $2 ELSE handle = $1 AND handle <> '' END RETURNING customer_id`,
+				strings.TrimPrefix(in.Key, "@"), in.ID).Scan(&id)
 			if isNoRows(err) {
 				return ErrNotFound
 			}
@@ -1072,7 +1080,8 @@ func (a *App) SetUnsuggested(ctx context.Context, actor AdminActor, in Unsuggest
 			rows, err := tx.Query(ctx, `UPDATE brands SET no_suggest_until = `+until+` WHERE id IN (
 					SELECT o.id FROM brands br JOIN branches b ON b.id = br.branch_id
 						JOIN brands o ON o.id = br.id OR (br.chain_brand_id IS NOT NULL AND o.chain_brand_id = br.chain_brand_id)
-					WHERE (br.is_main AND b.slug = $1) OR (NOT br.is_main AND br.slug = $1)) RETURNING id`, in.Key)
+					WHERE CASE WHEN $2::bigint > 0 THEN br.id = $2 ELSE (br.is_main AND b.slug = $1) OR (NOT br.is_main AND br.slug = $1 AND $1 <> '') END) RETURNING id`,
+				in.Key, in.ID)
 			if err != nil {
 				return err
 			}

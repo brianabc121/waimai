@@ -145,7 +145,8 @@ try {
   const img = ann.p.locator(tid('profile-share-img'))
   await img.waitFor()
   const link = await img.getAttribute('data-link')
-  expect(link === `${BASE}/u/${bob.handle}`, `the poster leads to the page: ${link}`)
+  // ?via=link: who follows from there is counted as "分享链接"
+  expect(link === `${BASE}/u/${bob.handle}?via=link`, `the poster leads to the page: ${link}`)
   expect((await text(ann.p.locator(tid('profile-share-link')))) === link, 'the link is under the poster')
   const size = await img.evaluate(el => [el.naturalWidth, el.naturalHeight])
   expect(size[0] === 720 && size[1] > 900, `the poster is drawn: ${size}`)
@@ -159,7 +160,7 @@ try {
   await ann.p.locator(tid('share')).first().waitFor()
   await ann.p.locator(tid('share')).first().click()
   await img.waitFor()
-  expect((await img.getAttribute('data-link')) === `${BASE}/mall/s/makati`, `the store's poster leads to the store: ${await img.getAttribute('data-link')}`)
+  expect((await img.getAttribute('data-link')) === `${BASE}/mall/s/makati?via=link`, `the store's poster leads to the store: ${await img.getAttribute('data-link')}`)
   writeFileSync(`${SHOTS}/fo-43-poster-store.png`, Buffer.from((await img.getAttribute('src')).split(',')[1], 'base64'))
   await shot(ann.p, 'fo-43-share-store')
   await ann.p.click(tid('profile-share-close'))

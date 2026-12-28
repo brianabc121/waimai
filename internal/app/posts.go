@@ -1815,15 +1815,16 @@ func (a *App) LikePost(ctx context.Context, customerID, postID int64, on bool) (
 				}
 			}
 		} else {
-			tag, err := tx.Exec(ctx, `DELETE FROM post_likes WHERE post_id=$1 AND customer_id=$2`, postID, customerID)
-			if err != nil {
+			var at time.Time
+			err := tx.QueryRow(ctx, `DELETE FROM post_likes WHERE post_id=$1 AND customer_id=$2 RETURNING created_at`, postID, customerID).Scan(&at)
+			if err != nil && !isNoRows(err) {
 				return err
 			}
-			if tag.RowsAffected() > 0 {
+			if err == nil {
 				if _, err := tx.Exec(ctx, `UPDATE posts SET likes = greatest(likes - 1, 0) WHERE id=$1`, postID); err != nil {
 					return err
 				}
-				if err := a.tasteBack(ctx, tx, customerID, postID, "like"); err != nil {
+				if err := a.tasteBack(ctx, tx, customerID, postID, "like", at); err != nil {
 					return err
 				}
 			}

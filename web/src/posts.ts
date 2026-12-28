@@ -177,8 +177,9 @@ export const postDetail = (id: number, plaza = false) =>
 export const postOthers = (id: number) => get<{ posts: FeedPost[] }>(`/posts/${id}/others`)
 // "更多推荐" under a post (docs/PLAZA_RECO_DESIGN.md RC70): ten at a time; sign_in: the rest is for those signed in (RC71).
 // A card more than 100 km from the reader does not say where it is.
-export const postMore = (id: number, offset = 0) =>
-  get<{ posts: FeedPost[]; more: boolean; sign_in?: boolean }>(`/posts/${id}/more?offset=${offset}${readingAt() && '&' + readingAt()}`)
+// have: the posts of the list shown already; what comes after them comes
+export const postMore = (id: number, have: number[] = []) =>
+  get<{ posts: FeedPost[]; more: boolean; sign_in?: boolean }>(`/posts/${id}/more?offset=${have.length}${have.length ? '&have=' + have.join(',') : ''}${readingAt() && '&' + readingAt()}`)
 export const likePost = (id: number, on: boolean) => post<{ likes: number; liked: boolean }>(`/posts/${id}/like`, { on })
 // 收藏: kept to find again; the list is the keeper's alone (views/me/MeSaves.vue)
 export const savePost = (id: number, on: boolean) =>

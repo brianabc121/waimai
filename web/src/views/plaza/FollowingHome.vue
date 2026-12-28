@@ -15,7 +15,7 @@ import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMoun
 import { useRoute, useRouter } from 'vue-router'
 import { cardLink, type CardView } from '../../cards'
 import { customer } from '../../customer'
-import { count, followDot, followError, following, followingSeen, followingStrip, noteTo, type FollowNote, type FollowStrip as Strip } from '../../follows'
+import { count, followDotOff, followError, followMoves, following, followingSeen, followingStrip, noteTo, type FollowNote, type FollowStrip as Strip } from '../../follows'
 import { pick, t } from '../../i18n'
 import { addPage } from '../../im/pageMerge'
 import { channelCity } from '../../plaza'
@@ -72,16 +72,22 @@ async function load(reset: boolean) {
     if (!marked && !p.need_login) {
       seenAt.value = p.seen_at ? new Date(p.seen_at).getTime() : 0
       marked = Date.now()
-      followDot.on = false
+      followDotOff()
       void followingSeen().catch(() => null)
     }
   } catch (e) { if (n === seq) state.error = followError(e) }
   if (n !== seq) return
   state.busy = false
-  void stillNear()
+  // one that failed is not asked again by itself: "更多" does (review bea0966 F30a-1)
+  if (!state.error) void stillNear()
 }
 async function loadStrip() {
-  try { strip.value = await followingStrip() } catch { /* the page stands without its row */ }
+  try {
+    const s = await followingStrip()
+    strip.value = s
+    // the one account looked at is gone from the row (let go, blocked): the whole list again
+    if (ask.who && !s.accounts.some(a => a.who === ask.who)) ask.who = ''
+  } catch { /* the page stands without its row */ }
 }
 watch(() => [ask.filter, ask.who].join('|'), () => { window.scrollTo({ top: 0 }); void load(true) })
 
@@ -125,23 +131,22 @@ const ended = computed(() => state.done && !state.busy && !state.next && !state.
 
 // more as the end comes near; a page that still leaves it in reach reads the next
 const end = ref<HTMLElement | null>(null)
-let watcher: IntersectionObserver | null = null
 const next = () => state.next && !state.busy ? load(false) : undefined
+const watcher = 'IntersectionObserver' in window
+  ? new IntersectionObserver(es => { if (!state.error && es.some(e => e.isIntersecting)) void next() }, { rootMargin: '600px' }) : null
+// the end is there once one is signed in, whenever that is
+watch(end, (el, was) => { if (was) watcher?.unobserve(was); if (el) watcher?.observe(el) }, { flush: 'post' })
 async function stillNear() {
   await nextTick()
   const el = end.value
   if (!el || !el.isConnected || state.busy || !state.next) return
   if (el.getBoundingClientRect().top < window.innerHeight + 600) void next()
 }
-onMounted(async () => {
+onMounted(() => {
   document.title = t('fo.nav')
   void initCity()
   void loadStrip()
-  await load(true)
-  await nextTick()
-  if (!('IntersectionObserver' in window) || !end.value) return
-  watcher = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) void next() }, { rootMargin: '600px' })
-  watcher.observe(end.value)
+  void load(true)
 })
 onBeforeUnmount(() => watcher?.disconnect())
 // signed in on another page and back: the page is theirs now. Signed out, or
@@ -164,22 +169,42 @@ watch(whose, (now, was) => {
 // the window over the list goes through the posts in this order
 const listed = () => overList('p', state.posts.map(p => p.id), state.next ? next : undefined)
 watch(() => state.posts.map(p => p.id).join(',') + '|' + state.next, listed)
-// kept while one looks at a post: back here it is as it was. After ten
-// minutes away it is a new visit: what was read then is under the line.
-let left = 0
-onDeactivated(() => { left = Date.now() })
-onActivated(() => {
-  document.title = t('fo.nav')
-  listed()
-  if (!left || Date.now() - left < 10 * 60e3 || state.busy) return
-  left = 0
-  if (marked) { seenAt.value = marked; marked = 0 }
+// kept while one looks at a post: back here it is as it was, unless one
+// followed or let go of someone meanwhile. After ten minutes away it is a
+// new visit: what was read then is under the line.
+let left = 0, here = true
+// moves: the follows and unfollows the list was read after
+let moves = followMoves.n
+function again() {
+  moves = followMoves.n
   void loadStrip()
   void load(true)
+}
+onDeactivated(() => { left = Date.now(); here = false })
+onActivated(() => {
+  here = true
+  document.title = t('fo.nav')
+  listed()
+  if (!left) return
+  const visit = Date.now() - left >= 10 * 60e3 && !state.busy
+  if (!visit && moves === followMoves.n) return
+  if (visit) { left = 0; if (marked) { seenAt.value = marked; marked = 0 } }
+  again()
 })
-// blocked, deleted or hidden from a post's sheet: out of the list, and the row is read again
+// followed or let go of here: the faces and the numbers move with it. With
+// nothing on the page yet (whom to follow stands there) the posts come too;
+// a list being read is left as it is until one is back
+watch(() => followMoves.n, () => {
+  if (!here) return
+  if (!state.posts.length) again()
+  else void loadStrip()
+})
+// blocked, deleted or hidden from a post's sheet: out of the list with the
+// lines "发布了…" of theirs, and the row is read again
+const goneNote = (n: FollowNote) => gonePost({ id: 0, brand_id: n.brand_id, author: n.by })
 watch(() => [fx.blocked, fx.dropped.length, fx.hiddenBrands.length], () => {
   state.posts = state.posts.filter(p => !gonePost(p))
+  state.notes = state.notes.filter(n => !goneNote(n))
   void loadStrip()
 })
 

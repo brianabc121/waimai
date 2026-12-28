@@ -192,6 +192,7 @@ extend({
     'After merging, the {n} posts with this tag carry the other one, its words go there too, and this tag is off for good. This cannot be undone.'],
   'cy.rt.m_pick': ['选一个在用的标签', 'Pick a tag in use'], 'cy.rt.m_go': ['合并', 'Merge'],
   'cy.rt.e_taken': ['这个代码已经有标签在用了', 'A tag has this code already'], 'cy.rt.e_gone': ['找不到这个标签或关键词，请刷新', 'No such tag or keyword; reload the page'],
+  'cy.rt.e_words': ['两个标签的词合在一起超过 200 个。先删掉一些再合并。', 'The two have more than 200 words together: take some out, then merge.'],
   'cy.rt.e_merge': ['不能合并到自己，也不能合并到已经停用的', 'It cannot be merged into itself or into one that is off'],
 
   'cy.rk.intro': ['关键词比标签细一层（“重庆火锅”“9G 签证”），AI 审核时从正文里提，自动长出来，不用一个个加。同一个意思的可以合并，不合适的停用（停用后从动态上拿掉，以后也不会再长出来）。',
@@ -204,6 +205,7 @@ extend({
   'cy.rk.off_confirm': ['停用“{word}”？带这个词的 {n} 条动态会去掉它，以后也不再收这个词。', 'Switch off "{word}"? The {n} posts with it lose it, and it is not found again.'],
   'cy.rk.into': ['已合并到 {word}', 'Merged into {word}'],
   'cy.rk.m_title': ['把“{word}”合并到', 'Merge "{word}" into'], 'cy.rk.m_ph': ['输入要并入的关键词', 'Type the keyword to merge into'],
+  'cy.rk.m_go': ['合并到“{word}”', 'Merge into "{word}"'],
   'cy.rk.m_hint': ['合并以后，带“{word}”的动态改成新的词，以后再出现“{word}”也记成新的词。不能撤销。',
     'After merging, posts with "{word}" carry the other word, and "{word}" found later is kept as the other. This cannot be undone.'],
   'cy.rk.total': ['共 {n} 个', '{n} in all'],

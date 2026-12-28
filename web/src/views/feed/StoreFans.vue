@@ -6,6 +6,7 @@
 // download. Read, the dot on the tab goes.
 import { computed, onMounted, ref, watch } from 'vue'
 import { intlTag, t } from '../../i18n'
+import { addPage } from '../../im/pageMerge'
 import { appealStore, avatarOf, communityError } from '../../posts'
 import { latest } from '../../retry'
 import { storeFans, storeFansSeen, type StoreFan, type StoreFans } from '../../storeFans'
@@ -24,24 +25,32 @@ const emit = defineEmits<{ seen: [] }>()
 const data = ref<StoreFans | null>(null), rows = ref<StoreFan[]>([]), more = ref(false)
 const q = ref(''), error = ref(''), busy = ref(false)
 const reads = latest()
+// a page goes on from how many the server gave, not from how many are shown:
+// one who followed meanwhile moves the rest down, and a line come twice is
+// shown once (review bea0966 F30a-13)
+let given = 0
+const keyOf = (r: StoreFan) => r.customer_id + '|' + r.at
 async function load(add = false) {
   const mine = reads.next()
   busy.value = true; error.value = ''
   try {
-    const r = await storeFans(props.bid, props.brand, q.value.trim(), add ? rows.value.length : 0)
+    const r = await storeFans(props.bid, props.brand, q.value.trim(), add ? given : 0)
     if (!mine()) return
-    rows.value = add ? [...rows.value, ...r.rows] : r.rows
+    given = (add ? given : 0) + r.rows.length
+    rows.value = add ? addPage(rows.value, r.rows, keyOf) : r.rows
     more.value = r.more
-    // the numbers of the days come with the first page only
-    if (!add) data.value = data.value && q.value.trim() ? { ...data.value, rows: r.rows } : r
+    // the numbers of the days come with the first page only, whatever name is looked for
+    if (!add) data.value = r
   } catch (e) { if (mine()) error.value = communityError(e) } finally { if (mine()) busy.value = false }
 }
-onMounted(async () => {
+async function open() {
+  const brand = props.brand
   await load()
-  // what was new stays marked on this reading; the dot goes
-  if (data.value?.new_fans) { void storeFansSeen(props.bid).catch(() => null); emit('seen') }
-})
-watch(() => props.brand, () => { q.value = ''; data.value = null; void load() })
+  // what was new stays marked on this reading; the dot goes: of the brand read
+  if (brand === props.brand && data.value?.new_fans) { void storeFansSeen(props.bid, brand).catch(() => null); emit('seen') }
+}
+onMounted(open)
+watch(() => props.brand, () => { q.value = ''; data.value = null; rows.value = []; void open() })
 let wait = 0
 watch(q, () => { window.clearTimeout(wait); wait = window.setTimeout(() => void load(), 300) })
 
@@ -142,7 +151,7 @@ function cardOf(r: StoreFan, e: Event) {
         <p v-if="!rows.length && !busy" class="ox-empty" data-testid="sf-empty">{{ q.trim() ? t('fo.sm.none_found') : t('fo.sm.empty') }}</p>
         <div v-else class="sf-list" role="table">
           <div class="sf-row hd" role="row"><span role="columnheader">{{ t('fo.sm.c_fan') }}</span><span role="columnheader">{{ t('fo.sm.c_at') }}</span><span role="columnheader">{{ t('fo.sm.c_src') }}</span><span></span></div>
-          <div v-for="r in rows" :key="r.customer_id" class="sf-row" role="row" data-testid="sf-row" :data-cid="r.customer_id" :data-source="r.source">
+          <div v-for="r in rows" :key="keyOf(r)" class="sf-row" role="row" data-testid="sf-row" :data-cid="r.customer_id" :data-source="r.source">
             <span class="who" role="cell">
               <span class="av" :style="avatarOf(r.face) ? {} : { background: avaColour(r.customer_id) }"><img v-if="avatarOf(r.face)" :src="avatarOf(r.face)" alt="" loading="lazy" /><template v-else>{{ [...r.face.name][0] ?? '' }}</template></span>
               <b class="nm">{{ r.face.name }}</b><LevelBadge :lv="r.face.lv" /><OpsBadge :tag="r.face.ops" page /><i v-if="r.new" class="new" data-testid="sf-row-new">{{ t('fo.sm.new') }}</i>
