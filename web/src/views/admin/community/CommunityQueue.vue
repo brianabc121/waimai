@@ -3,8 +3,8 @@
 // cases, the urgent first; one case with its words, pictures, what the model
 // and the word list found and who reported it; and the decision, with the
 // notice the writer will get spelled out before it goes.
-import { computed, onMounted, reactive, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { isNavigationFailure, NavigationFailureType, onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { has, pick, t } from '../../../i18n'
 import { avatarOf, communityError } from '../../../posts'
 import '../../../hiring'
@@ -90,7 +90,15 @@ async function openLink() {
     show(id)
   } catch (e) { error.value = e instanceof ApiError && e.code === 'POST_GONE' ? t('cy.link_gone') : e instanceof ApiError && e.code === 'VALIDATION' ? t('cy.link_bad') : communityError(e) }
 }
-const show = (id: number) => router.replace({ query: { ...route.query, case: String(id) } })
+// Once another page is asked for, the address is no longer this page's to
+// write: the first case, opened when the list answers, used to start a
+// navigation of its own, which called off a click on the menu made while the
+// list was on its way, and the page stayed where it was (e2e/plaza-reco.cjs
+// timed out so). As ServiceOrdersView does.
+let leaving = false
+onBeforeRouteLeave(() => { leaving = true })
+onBeforeUnmount(router.afterEach((_to, _from, failure) => { if (isNavigationFailure(failure, NavigationFailureType.aborted)) leaving = false }))
+const show = (id?: number) => { if (!leaving) void router.replace({ query: { ...route.query, case: id ? String(id) : undefined } }) }
 
 async function translate() {
   if (!cur.value) return
@@ -150,7 +158,7 @@ async function go() {
 function next(id: number) {
   const i = list.value.findIndex(x => x.id === id)
   const n = list.value[i + 1] ?? list.value.find(x => x.id !== id)
-  if (n) show(n.id); else router.replace({ query: { ...route.query, case: undefined } })
+  show(n?.id)
 }
 const name = (c: ModCase) => c.content ? (c.content.author.kind === 'brand' ? pick(c.content.author.name, c.content.author.name_en || c.content.author.name) : c.content.author.name) : ''
 const tagCls = (c: ModCase) => c.priority === 1 ? 'bad' : c.priority === 2 ? 'warn' : ''

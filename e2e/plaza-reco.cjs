@@ -98,10 +98,26 @@ const writer = await customer({ width: 390, height: 844 })
 const body = `周末去吃了重庆火锅，排了一个小时 藏${stamp}`
 const post = await api(writer, 'POST', '/customer/posts', { body, topic: 'show', plaza_id: makati.id, anyway: true })
 expect(post.status === 'published', `the post went out: ${post.status}`)
+// The menu is clicked while the review queue, the page before, is still
+// loading. A case is open, so on a wide screen the queue opens it when its list
+// answers; held back here, the list answers after the click and before the page
+// asked for has loaded. The queue rewrote its address then, which called off
+// the click, and the page stayed where it was (this step timed out so in CI).
+const held = await api(admin, 'POST', '/admin/community/cases', { link: `${BASE}/p/${post.id}`, note: '' })
+const queueList = '**/api/v1/admin/community/queue?**', heatFile = /\/assets\/CommunityHeat-[^/]+\.js$/
+const lateList = async r => { await sleep(300); await r.continue() }
+const lateFile = async r => { await sleep(800); await r.continue() }
+await admin.route(queueList, lateList)
+await admin.route(heatFile, lateFile)
 await admin.goto(BASE + '/admin/community')
 await admin.click(tid('nav-community-heat'))
 await admin.waitForSelector(tid('community-heat'))
+expect(new URL(admin.url()).pathname === '/admin/community/heat' && !new URL(admin.url()).search, `the menu's 推荐和热度, clicked while the queue loads, is where the click lands: ${admin.url()}`)
+await admin.unroute(queueList, lateList)
+await admin.unroute(heatFile, lateFile)
+await api(admin, 'POST', `/admin/community/cases/${held.id}/decide`, { decision: 'keep', rule: 0, note: '', mute_days: 0 })
 expect((await admin.locator(tid('nav-community-heat')).innerText()).includes('推荐和热度'), 'the menu names the page 推荐和热度')
+step('a click on the menu while the review queue loads lands on 推荐和热度')
 await admin.click(tid('cyh-tab-tags'))
 await admin.waitForSelector(tid('rt-table'))
 expect(await admin.locator(tid('cyh-save')).count() === 0, 'the rules\' buttons are not over the tags')
