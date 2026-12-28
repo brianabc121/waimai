@@ -13,7 +13,7 @@
 // book, the boss as the owner (tgWhere).
 import { computed, defineAsyncComponent, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { blob, get, post } from '../api'
+import { blob, get, newKey, post } from '../api'
 import { exactMinor } from '../amountText'
 import { money, t } from '../i18n'
 import { latest, refused, stableKey } from '../retry'
@@ -79,7 +79,7 @@ function payClosed(unsure: boolean) { paying.value = false; if (unsure) load() }
 async function withdrawTopup(p: TgTopup) {
   if (busy.value || !confirm(t('fw.py.withdraw_ask'))) return
   busy.value = true; error.value = ''
-  try { await post(`${base}/topups/${p.id}/withdraw`); await load() } catch (e) { const said = tgError(e); await load(); error.value = said } finally { busy.value = false }
+  try { await post(`${base}/topups/${p.id}/withdraw`, undefined, { 'Idempotency-Key': newKey() }); await load() } catch (e) { const said = tgError(e); await load(); error.value = said } finally { busy.value = false }
 }
 // the screenshot is private: fetched with the session and shown in its own tab
 async function photo(p: TgTopup) {
@@ -119,7 +119,7 @@ async function ask() {
 async function withdrawRefund(r: TgRefund) {
   if (busy.value || !confirm(t('tg.r.withdraw_ask'))) return
   busy.value = true; error.value = ''
-  try { await post(`${base}/refunds/${r.id}/withdraw`); await load() } catch (e) { const said = tgError(e); await load(); error.value = said } finally { busy.value = false }
+  try { await post(`${base}/refunds/${r.id}/withdraw`, undefined, { 'Idempotency-Key': newKey() }); await load() } catch (e) { const said = tgError(e); await load(); error.value = said } finally { busy.value = false }
 }
 </script>
 

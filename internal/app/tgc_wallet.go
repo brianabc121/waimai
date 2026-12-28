@@ -166,7 +166,9 @@ func (a *App) shotSum(ctx context.Context, data []byte, object *string) []byte {
 // (服务费付款、商家推广金、个人推广金, W83): those of a person's top-ups
 // to anyone's, theirs or a merchant's; a merchant's to a person's (two of
 // one merchant are of one upload, W76). sameAll: look in all three books
-// (a person's photo), else in the persons' only (a merchant's).
+// (a person's photo), else in the persons' only (a merchant's). A transfer
+// taken back or turned down before anything was booked does not count: its
+// photo may be sent in again (a wrong amount; review bea0966 B50d-2).
 func shotUsed(ctx context.Context, tx pgx.Tx, fileID int64, sameAll bool) (bool, error) {
 	var sum []byte
 	if err := tx.QueryRow(ctx, `SELECT sha256 FROM fee_files WHERE id = $1`, fileID).Scan(&sum); err != nil || sum == nil {
@@ -177,11 +179,16 @@ func shotUsed(ctx context.Context, tx pgx.Tx, fileID int64, sameAll bool) (bool,
 		return false, err
 	}
 	var used bool
-	err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM tgc_topups t JOIN fee_files f ON f.id = t.proof_file WHERE f.sha256 = $1)
-		OR ($2 AND (EXISTS (SELECT 1 FROM tg_topups t JOIN fee_files f ON f.id = t.proof_file WHERE f.sha256 = $1)
-			OR EXISTS (SELECT 1 FROM fee_payments p JOIN fee_files f ON f.id = p.proof_file WHERE f.sha256 = $1)))`, sum, sameAll).Scan(&used)
+	err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM tgc_topups t JOIN fee_files f ON f.id = t.proof_file WHERE f.sha256 = $1 AND t.`+shotCounts+`)
+		OR ($2 AND (EXISTS (SELECT 1 FROM tg_topups t JOIN fee_files f ON f.id = t.proof_file WHERE f.sha256 = $1 AND t.`+shotCounts+`)
+			OR EXISTS (SELECT 1 FROM fee_payments t JOIN fee_files f ON f.id = t.proof_file WHERE f.sha256 = $1 AND t.`+shotCounts+`)))`,
+		sum, sameAll).Scan(&used)
 	return used, err
 }
+
+// shotCounts: a transfer whose photo is used up (TG94, W65, W76, W83): it
+// waits, was confirmed, or was confirmed and taken back.
+const shotCounts = `status IN ('submitted', 'confirmed', 'revoked')`
 
 // errTgShotUsed: the photo is of a transfer sent in before (B-S102).
 var errTgShotUsed = Err(http.StatusConflict, "TG_SHOT_USED",
@@ -404,7 +411,7 @@ func (a *App) SubmitTgcTopup(ctx context.Context, customerID int64, idemKey stri
 			return ErrValidation("add a photo of the transfer")
 		}
 		var usedHere bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM tgc_topups WHERE proof_file = $1)`, in.ProofID).Scan(&usedHere); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM tgc_topups WHERE proof_file = $1 AND `+shotCounts+`)`, in.ProofID).Scan(&usedHere); err != nil {
 			return err
 		}
 		if used, err := shotUsed(ctx, tx, in.ProofID, true); err != nil {
@@ -459,8 +466,11 @@ func (a *App) WithdrawTgcTopup(ctx context.Context, customerID, id int64) (*TgcT
 // ConfirmTgcTopup books a top-up the platform found in its account, once
 // (W83): tgc_balance +x, tgc_paid −x under the top-up's own key; at what
 // the person said, or at what arrived when that is another amount (above
-// 0, with why).
-func (a *App) ConfirmTgcTopup(ctx context.Context, actor AdminActor, id, amount int64, note, idemKey string) (*TgcTopup, error) {
+// 0, with why). More than they said, more than one top-up may be or more
+// than the 推广金 holds at most (TG94) is likely a digit too many: it is
+// asked once more (TGC_CONFIRM_MORE) and booked when the administrator is
+// sure, for what arrived is booked whatever it is (review bea0966 B50d-13).
+func (a *App) ConfirmTgcTopup(ctx context.Context, actor AdminActor, id, amount int64, note string, sure bool, idemKey string) (*TgcTopup, error) {
 	note = strings.TrimSpace(note)
 	if len([]rune(note)) > 200 {
 		return nil, ErrValidation("the note is at most 200 characters")
@@ -483,7 +493,7 @@ func (a *App) ConfirmTgcTopup(ctx context.Context, actor AdminActor, id, amount 
 		}
 		scope := fmt.Sprintf("tgc-topup-confirm:%d", id)
 		var done bool
-		if replayed, err := idemBegin(ctx, tx, scope, idemKey, hashJSON([]any{amount, note}), &done); err != nil || replayed {
+		if replayed, err := idemBegin(ctx, tx, scope, idemKey, hashJSON([]any{amount, note, sure}), &done); err != nil || replayed {
 			return err
 		}
 		if p.Status != "submitted" {
@@ -500,11 +510,22 @@ func (a *App) ConfirmTgcTopup(ctx context.Context, actor AdminActor, id, amount 
 		if err != nil {
 			return err
 		}
+		lim, err := tgcLimitsOf(ctx, tx, p.Currency)
+		if err != nil {
+			return err
+		}
+		if !sure && x != p.Amount && (x > p.Amount || lim != nil && (x > lim.TopupMax || bal.Balance+x > lim.Cap)) {
+			d := map[string]any{"said": p.Amount, "amount": x, "after": bal.Balance + x, "currency": p.Currency}
+			if lim != nil {
+				d["max"], d["cap"] = lim.TopupMax, lim.Cap
+			}
+			return ErrD(http.StatusConflict, "TGC_CONFIRM_MORE", "more than the person said, or than a top-up or the 推广金 may be: look at it once more", d)
+		}
 		if err := postNew(ctx, tx, journal{Kind: "tgc_pay", Idem: fmt.Sprintf("tgc_pay:%d", id), Currency: p.Currency,
 			Actor: Actor{Type: "admin", ID: actor.ID}, Note: cmp.Or(note, "转账到账")}, posting{bal.ID, x}, posting{paid.ID, -x}); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE tgc_topups SET status = 'confirmed', confirmed = $2, decided_by = $3, decided_at = now(),
+		if _, err := tx.Exec(ctx, `UPDATE tgc_topups SET status = 'confirmed', confirmed = $2, decided_by = $3, decided_at = clock_timestamp(),
 			decide_note = $4 WHERE id = $1`, id, x, actor.ID, note); err != nil {
 			return err
 		}
@@ -580,6 +601,7 @@ func (a *App) RevokeTgcTopup(ctx context.Context, actor AdminActor, id int64, no
 		return nil, err
 	}
 	var fresh bool
+	var dropped int64
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		var p TgcTopup
 		var x *int64
@@ -618,13 +640,31 @@ func (a *App) RevokeTgcTopup(ctx context.Context, actor AdminActor, id int64, no
 			Actor: Actor{Type: "admin", ID: actor.ID}, Note: note, Reverses: first}, posting{bal.ID, -*x}, posting{paid.ID, *x}); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE tgc_topups SET status = 'revoked', revoked_by = $2, revoked_at = now(), revoke_note = $3
+		if _, err := tx.Exec(ctx, `UPDATE tgc_topups SET status = 'revoked', revoked_by = $2, revoked_at = clock_timestamp(), revoke_note = $3
 			WHERE id = $1`, id, actor.ID, note); err != nil {
 			return err
 		}
 		if err := adminAudit(ctx, tx, actor, "tgc.topup_revoked", "tgc_topup", id, map[string]any{"customer": p.CustomerID,
 			"currency": p.Currency, "amount": *x, "note": note, "balance_before": bal.Balance, "balance_after": bal.Balance - *x}); err != nil {
 			return err
+		}
+		// a request that waits to be paid back to this transfer's account has
+		// nowhere to go (TG95: only to an account that paid): it is turned
+		// down, and asked again it goes to the top-up confirmed last of those
+		// that stand (review bea0966 B50d-3)
+		err = tx.QueryRow(ctx, `UPDATE tgc_refunds SET status = 'rejected', decided_by = $2, decided_at = clock_timestamp(), decide_note = $3
+			WHERE topup_id = $1 AND status = 'asked' RETURNING id`, id, actor.ID, tgcPayerGone).Scan(&dropped)
+		if err != nil && !isNoRows(err) {
+			return err
+		}
+		if dropped != 0 {
+			if err := adminAudit(ctx, tx, actor, "tgc.refund_rejected", "tgc_refund", dropped, map[string]any{"customer": p.CustomerID,
+				"note": tgcPayerGone, "topup": id}); err != nil {
+				return err
+			}
+			if err := tgcClosedBack(ctx, tx, p.CustomerID, p.Currency); err != nil {
+				return err
+			}
 		}
 		fresh = true
 		return idemSave(ctx, tx, scope, idemKey, true)
@@ -635,8 +675,53 @@ func (a *App) RevokeTgcTopup(ctx context.Context, actor AdminActor, id int64, no
 	p, err := a.tgcTopup(ctx, id, true)
 	if err == nil && fresh {
 		a.tgcTopupNote(ctx, p)
+		if dropped != 0 {
+			if r, err := a.tgcRefund(ctx, dropped, true); err == nil {
+				a.tgcRefundNote(ctx, r)
+			}
+		}
 	}
 	return p, err
+}
+
+// tgcPayerGone is why a request to be paid back is turned down when the
+// transfer whose account it was to go to is taken back.
+const tgcPayerGone = "要转回去的那笔充值已经撤销，请重新申请 / the transfer it was to go back to was taken back: ask again"
+
+// tgcClosedBack asks for what came back to the 推广金 of an account closed
+// since (a payment back the bank returned, a click given back), or was left
+// by one of less than was asked, on the person's behalf, for they can sign in no more and the platform pays only
+// what was asked: to the account of the top-up confirmed last, all there is
+// to spare; one that waits already is raised to it. An open account's
+// person asks when they like. The person is held (tgcPair) by the caller
+// (review bea0966 B50d-5).
+func tgcClosedBack(ctx context.Context, tx pgx.Tx, customerID int64, currency string) error {
+	bal, _, err := tgcPair(ctx, tx, acctTgcOut, customerID, currency)
+	if err != nil {
+		return err
+	}
+	var closed bool
+	if err := tx.QueryRow(ctx, `SELECT closed_at IS NOT NULL FROM customers WHERE id = $1`, customerID).Scan(&closed); err != nil || !closed {
+		return err
+	}
+	avail, err := tgcAvailable(ctx, tx, bal, customerID, currency)
+	if err != nil || avail <= 0 {
+		return err
+	}
+	tag, err := tx.Exec(ctx, `UPDATE tgc_refunds SET amount = $3 WHERE customer_id = $1 AND currency = $2 AND status = 'asked'`, customerID, currency, avail)
+	if err != nil || tag.RowsAffected() > 0 {
+		return err
+	}
+	topup, tail, err := tgcLastTopup(ctx, tx, customerID, currency)
+	if err != nil {
+		return err
+	}
+	if topup == 0 {
+		return Err(http.StatusConflict, "TGC_NO_PAYER", "the account is closed and no transfer of it stands: there is no account to pay this back to")
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO tgc_refunds (customer_id, currency, amount, topup_id, payer_tail, note, created_at)
+		VALUES ($1,$2,$3,$4,$5,'账号已注销，平台代为申请 / account closed: asked by the platform',clock_timestamp())`, customerID, currency, avail, topup, tail)
+	return err
 }
 
 // TgcPayer is the whole account a top-up was sent from, to the platform
@@ -833,8 +918,8 @@ func (a *App) AskTgcRefund(ctx context.Context, customerID int64, idemKey string
 		if topup == 0 {
 			return Err(http.StatusConflict, "TGC_NO_PAYER", "no transfer of yours was confirmed: there is no account to pay it back to, ask the platform")
 		}
-		if err := tx.QueryRow(ctx, `INSERT INTO tgc_refunds (customer_id, currency, amount, topup_id, payer_tail, note)
-			VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`, customerID, in.Currency, x, topup, tail, in.Note).Scan(&id); err != nil {
+		if err := tx.QueryRow(ctx, `INSERT INTO tgc_refunds (customer_id, currency, amount, topup_id, payer_tail, note, created_at)
+			VALUES ($1,$2,$3,$4,$5,$6,clock_timestamp()) RETURNING id`, customerID, in.Currency, x, topup, tail, in.Note).Scan(&id); err != nil {
 			return wrap("tgc refund", err)
 		}
 		// 推一推 stop first (TG95): nothing more is taken while it is paid back
@@ -903,8 +988,10 @@ func (a *App) PayTgcRefund(ctx context.Context, actor AdminActor, id int64, in T
 	var fresh bool
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		var r TgcRefund
-		err := tx.QueryRow(ctx, `SELECT customer_id, currency, amount, status FROM tgc_refunds WHERE id = $1 FOR UPDATE`, id).
-			Scan(&r.CustomerID, &r.Currency, &r.Amount, &r.Status)
+		var stands bool
+		err := tx.QueryRow(ctx, `SELECT customer_id, currency, amount, status, EXISTS (SELECT 1 FROM tgc_topups t WHERE t.id = topup_id
+				AND t.status = 'confirmed') FROM tgc_refunds WHERE id = $1 FOR UPDATE`, id).
+			Scan(&r.CustomerID, &r.Currency, &r.Amount, &r.Status, &stands)
 		if isNoRows(err) {
 			return ErrNotFound
 		} else if err != nil {
@@ -917,6 +1004,10 @@ func (a *App) PayTgcRefund(ctx context.Context, actor AdminActor, id int64, in T
 		}
 		if r.Status != "asked" {
 			return errTgcRefundDecided(r.Status)
+		}
+		// only to an account that paid (TG95): the transfer still stands
+		if !stands {
+			return Err(http.StatusConflict, "TGC_PAYER_GONE", "the transfer this was to go back to was taken back: turn the request down, and ask for a new one")
 		}
 		x := r.Amount
 		if in.Amount > 0 {
@@ -944,12 +1035,17 @@ func (a *App) PayTgcRefund(ctx context.Context, actor AdminActor, id int64, in T
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE tgc_refunds SET status = 'paid', paid = $2, paid_on = $3::date, transfer_ref = $4, decided_by = $5,
-			decided_at = now(), decide_note = $6 WHERE id = $1`, id, x, in.PaidOn, in.TransferRef, actor.ID, in.Note); err != nil {
+			decided_at = clock_timestamp(), decide_note = $6 WHERE id = $1`, id, x, in.PaidOn, in.TransferRef, actor.ID, in.Note); err != nil {
 			return err
 		}
 		if err := adminAudit(ctx, tx, actor, "tgc.refund_paid", "tgc_refund", id, map[string]any{"customer": r.CustomerID,
 			"currency": r.Currency, "asked": r.Amount, "paid": x, "paid_on": in.PaidOn, "ref": in.TransferRef, "note": in.Note,
 			"balance_before": bal.Balance, "balance_after": bal.Balance - x}); err != nil {
+			return err
+		}
+		// less than was asked, to an account closed since: the rest is asked
+		// back for it too (TG95)
+		if err := tgcClosedBack(ctx, tx, r.CustomerID, r.Currency); err != nil {
 			return err
 		}
 		fresh = true
@@ -975,7 +1071,9 @@ func (a *App) RejectTgcRefund(ctx context.Context, actor AdminActor, id int64, n
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		var status, was string
 		var customer int64
-		err := tx.QueryRow(ctx, `SELECT status, decide_note, customer_id FROM tgc_refunds WHERE id = $1 FOR UPDATE`, id).Scan(&status, &was, &customer)
+		var closed bool
+		err := tx.QueryRow(ctx, `SELECT r.status, r.decide_note, r.customer_id, c.closed_at IS NOT NULL FROM tgc_refunds r
+			JOIN customers c ON c.id = r.customer_id WHERE r.id = $1 FOR UPDATE OF r`, id).Scan(&status, &was, &customer, &closed)
 		if isNoRows(err) {
 			return ErrNotFound
 		} else if err != nil {
@@ -986,6 +1084,9 @@ func (a *App) RejectTgcRefund(ctx context.Context, actor AdminActor, id int64, n
 		}
 		if status != "asked" {
 			return errTgcRefundDecided(status)
+		}
+		if closed { // turned down, nobody could ask for it again
+			return Err(http.StatusConflict, "TGC_CLOSED", "the account is closed: what is left goes back to it, this cannot be turned down")
 		}
 		if _, err := tx.Exec(ctx, `UPDATE tgc_refunds SET status = 'rejected', decided_by = $2, decided_at = now(), decide_note = $3
 			WHERE id = $1`, id, actor.ID, note); err != nil {
@@ -1005,8 +1106,9 @@ func (a *App) RejectTgcRefund(ctx context.Context, actor AdminActor, id int64, n
 }
 
 // RevokeTgcRefund takes back a payment back written by mistake (nothing
-// was sent): a journal the other way, the first stays; the money is in the
-// 推广金 again.
+// was sent, or the bank returned it): a journal the other way, the first
+// stays; the money is in the 推广金 again. Of an account closed since, it is
+// asked back again at once (tgcClosedBack).
 func (a *App) RevokeTgcRefund(ctx context.Context, actor AdminActor, id int64, note, idemKey string) (*TgcRefund, error) {
 	note, err := feeReason(note)
 	if err != nil {
@@ -1052,6 +1154,9 @@ func (a *App) RevokeTgcRefund(ctx context.Context, actor AdminActor, id int64, n
 		}
 		if err := adminAudit(ctx, tx, actor, "tgc.refund_revoked", "tgc_refund", id, map[string]any{"customer": r.CustomerID,
 			"currency": r.Currency, "amount": *x, "note": note}); err != nil {
+			return err
+		}
+		if err := tgcClosedBack(ctx, tx, r.CustomerID, r.Currency); err != nil {
 			return err
 		}
 		fresh = true

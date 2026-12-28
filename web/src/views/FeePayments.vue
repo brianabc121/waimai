@@ -3,7 +3,7 @@
 // (docs/PLATFORM_FEE_DESIGN.md §4.7): what was sent in, and what became of
 // each. One the platform has not decided yet can be withdrawn by the owner.
 import { onMounted, ref } from 'vue'
-import { blob, get, post } from '../api'
+import { blob, get, newKey, post } from '../api'
 import { type FeePayment, type FeePaymentList, feeError } from '../fees'
 import { money, t } from '../i18n'
 import { clock, dayOf } from './staff/time'
@@ -34,7 +34,7 @@ async function withdraw(p: FeePayment) {
   if (busy.value || !confirm(t('fw.py.withdraw_ask'))) return
   busy.value = true; error.value = ''
   try {
-    await post(`${base}/payments/${p.id}/withdraw`)
+    await post(`${base}/payments/${p.id}/withdraw`, undefined, { 'Idempotency-Key': newKey() })
     await load()
     emit('changed')
   } catch (e) { const said = feeError(e); await load(); error.value = said } finally { busy.value = false }

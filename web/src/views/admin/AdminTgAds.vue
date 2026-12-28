@@ -34,8 +34,8 @@ extend({
   'ad.tga.switch_ask_on': ['打开竞价推广？打开的国家里，商城“附近的店”马上开始插广告。', 'Turn sponsored listings on? Ads start at once among the stores nearby in the countries turned on.'],
   'ad.tga.switch_ask_off': ['关掉竞价推广？所有广告马上不出，推广金不动。', 'Turn sponsored listings off? Every ad stops at once; the credit stays.'],
   'ad.tga.c.country': ['国家', 'Country'], 'ad.tga.c.cur': ['币种', 'Currency'], 'ad.tga.c.nearby': ['附近的店', 'Stores nearby'], 'ad.tga.c.search': ['搜索', 'Search'],
-  'ad.tga.c.services': ['到店服务', 'In-store services'], 'ad.tga.c.min': ['最低每日预算', 'Least a day'], 'ad.tga.c.open': ['开通', 'Open'],
-  'ad.tga.coming': ['{d} 起 {v}', 'From {d}: {v}'], 'ad.tga.none_set': ['没定', 'Not set'],
+  'ad.tga.c.services': ['到店服务', 'In-store services'], 'ad.tga.c.open': ['开通', 'Open'],
+  'ad.tga.least': ['每天最少 {m}', 'Least a day {m}'], 'ad.tga.coming_both': ['{d} 起：底价 {f}，每天最少 {m}', 'From {d}: floor {f}, least a day {m}'], 'ad.tga.none_set': ['没定', 'Not set'],
   'ad.tga.add_country': ['加一个国家（两位代码）', 'Add a country (two letters)'], 'ad.tga.add': ['加上并打开', 'Add and turn on'],
   'ad.tga.floor': ['改底价', 'Change a floor'],
   'ad.tga.floor_hint': ['抬底价或最低预算最早 7 天后生效（不填时间就是第 7 天），保存后在投的商家在“概况”里看得到；降价马上生效。', 'A higher floor or least budget begins 7 days after it is set at the soonest (the 7th day when no time is given), and the merchants running see it on their overview; a lower one begins at once.'],
@@ -344,20 +344,20 @@ watch(tab, loadTab)
       <div class="card" style="padding:0;overflow:auto">
         <table class="data" data-testid="atga-countries">
           <thead><tr><th>{{ t('ad.tga.c.country') }}</th><th>{{ t('ad.tga.c.cur') }}</th><th v-for="k in KINDS" :key="k" class="r">{{ t('ad.tga.c.' + k) }}</th>
-            <th class="r">{{ t('ad.tga.c.min') }}</th><th>{{ t('ad.tga.c.open') }}</th><th v-for="ch in CHANNELS" :key="ch">{{ t('ad.tga.c.' + ch) }}</th></tr></thead>
+            <th>{{ t('ad.tga.c.open') }}</th><th v-for="ch in CHANNELS" :key="ch">{{ t('ad.tga.c.' + ch) }}</th></tr></thead>
           <tbody>
             <tr v-for="c in setup.countries" :key="c.country_code" data-testid="atga-country" :data-cc="c.country_code" :data-on="c.enabled ? '1' : undefined">
               <td><b>{{ c.country_code }}</b></td><td>{{ c.currency }}</td>
               <td v-for="k in KINDS" :key="k" class="r">
                 <span v-if="floorOf(c, k)">{{ money(floorOf(c, k)!.floor, c.currency) }}</span><span v-else class="muted">{{ t('ad.tga.none_set') }}</span>
-                <div v-for="f in comingOf(c, k)" :key="f.id" class="small coming" data-testid="atga-coming">{{ t('ad.tga.coming', { d: when(f.starts_at), v: money(f.floor, c.currency) }) }}</div>
+                <div v-if="floorOf(c, k)" class="small muted" data-testid="atga-min" :data-kind="k">{{ t('ad.tga.least', { m: money(floorOf(c, k)!.min_daily, c.currency) }) }}</div>
+                <div v-for="f in comingOf(c, k)" :key="f.id" class="small coming" data-testid="atga-coming" :data-kind="k">{{ t('ad.tga.coming_both', { d: when(f.starts_at), f: money(f.floor, c.currency), m: money(f.min_daily, c.currency) }) }}</div>
               </td>
-              <td class="r">{{ floorOf(c, 'nearby') ? money(floorOf(c, 'nearby')!.min_daily, c.currency) : '—' }}
-                <div v-for="f in comingOf(c, 'nearby')" :key="f.id" class="small coming">{{ t('ad.tga.coming', { d: when(f.starts_at), v: money(f.min_daily, c.currency) }) }}</div></td>
               <td><button class="btn small" :class="{ primary: !c.enabled }" :disabled="busy" data-testid="atga-country-flip" @click="country(c.country_code, !c.enabled)">
                 {{ c.enabled ? t('ad.tga.turn_off') : t('ad.tga.turn_on') }}</button> <span class="tag" :class="c.enabled ? 'ok' : ''">{{ c.enabled ? t('ad.tga.on') : t('ad.tga.off') }}</span></td>
               <td v-for="ch in CHANNELS" :key="ch" :data-testid="'atga-ch-' + ch" :data-on="c.channels?.[ch] ? '1' : undefined">
                 <div class="small">{{ floorOf(c, ch) ? t('ad.tga.ch_floor', { f: money(floorOf(c, ch)!.floor, c.currency), m: money(floorOf(c, ch)!.min_daily, c.currency) }) : t('ad.tga.none_set') }}</div>
+                <div v-for="f in comingOf(c, ch)" :key="f.id" class="small coming" data-testid="atga-coming" :data-kind="ch">{{ t('ad.tga.coming_both', { d: when(f.starts_at), f: money(f.floor, c.currency), m: money(f.min_daily, c.currency) }) }}</div>
                 <button class="btn small" :class="{ primary: !c.channels?.[ch] }" :disabled="busy || !floorOf(c, ch)" :data-testid="'atga-ch-flip-' + ch" @click="channel(c.country_code, ch, !c.channels?.[ch])">
                   {{ c.channels?.[ch] ? t('ad.tga.turn_off') : t('ad.tga.turn_on') }}</button></td>
             </tr>

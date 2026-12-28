@@ -3667,13 +3667,13 @@ func TestBalanceSampleTgcTopups(t *testing.T) {
 	p1, err := a.SubmitTgcTopup(ctx, me, uniq("tgc"), in)
 	noErr(t, err)
 	tgc(t, "B-S103 200.00 sent in", me, tgcAccts{})
-	p1, err = a.ConfirmTgcTopup(ctx, admin, p1.ID, 0, "", uniq("c"))
+	p1, err = a.ConfirmTgcTopup(ctx, admin, p1.ID, 0, "", false, uniq("c"))
 	noErr(t, err)
 	if p1.Status != "confirmed" || p1.Confirmed == nil || *p1.Confirmed != 20000 || p1.PayerTail != "2468" {
 		t.Fatalf("B-S103 confirmed: %+v", p1)
 	}
 	tgc(t, "B-S103 200.00 confirmed", me, tgcAccts{Balance: 20000, Paid: -20000})
-	_, err = a.ConfirmTgcTopup(ctx, admin, p1.ID, 0, "", uniq("c"))
+	_, err = a.ConfirmTgcTopup(ctx, admin, p1.ID, 0, "", false, uniq("c"))
 	wantCode(t, err, "TG_TOPUP_DECIDED")
 	_, err = a.SubmitTgcTopup(ctx, me, uniq("tgc"), in)
 	wantCode(t, err, "TG_SHOT_USED")
@@ -3684,9 +3684,9 @@ func TestBalanceSampleTgcTopups(t *testing.T) {
 
 	// what arrived, not what was said
 	p2 := tgcSay(t, me, acc.ID, 50000, "9041")
-	_, err = a.ConfirmTgcTopup(ctx, admin, p2.ID, 48000, "", uniq("c"))
+	_, err = a.ConfirmTgcTopup(ctx, admin, p2.ID, 48000, "", false, uniq("c"))
 	wantCode(t, err, "VALIDATION")
-	p2, err = a.ConfirmTgcTopup(ctx, admin, p2.ID, 48000, "到账少了 20.00 手续费", uniq("c"))
+	p2, err = a.ConfirmTgcTopup(ctx, admin, p2.ID, 48000, "到账少了 20.00 手续费", false, uniq("c"))
 	noErr(t, err)
 	tgc(t, "B-S103 480.00 confirmed", me, tgcAccts{Balance: 68000, Paid: -68000})
 	_, err = a.RevokeTgcTopup(ctx, admin, p2.ID, "", uniq("v"))
@@ -3700,7 +3700,7 @@ func TestBalanceSampleTgcTopups(t *testing.T) {
 	p3, err := a.SubmitTgcTopup(ctx, me, uniq("tgc"), app.TgcTopupInput{Amount: 15000, AccountID: acc.ID, PaidAt: &at, RefTail: "6620",
 		Payer: "Maya 0918-777-1357", ProofID: tgcShot(t, me, nil)})
 	noErr(t, err)
-	p3, err = a.ConfirmTgcTopup(ctx, admin, p3.ID, 0, "", uniq("c"))
+	p3, err = a.ConfirmTgcTopup(ctx, admin, p3.ID, 0, "", false, uniq("c"))
 	noErr(t, err)
 	tgc(t, "B-S103 150.00 confirmed", me, tgcAccts{Balance: 35000, Paid: -35000})
 
@@ -3800,7 +3800,7 @@ func TestBalanceSampleTgShotOnce(t *testing.T) {
 	p, err := a.SubmitTgcTopup(ctx, me, uniq("tgc"), app.TgcTopupInput{Amount: 30000, AccountID: acc.ID, PaidAt: &at, RefTail: "7702",
 		Payer: "GCash 0917 555 2468", ProofID: tgcShot(t, me, y)})
 	noErr(t, err)
-	_, err = a.ConfirmTgcTopup(ctx, admin, p.ID, 0, "", uniq("c"))
+	_, err = a.ConfirmTgcTopup(ctx, admin, p.ID, 0, "", false, uniq("c"))
 	noErr(t, err)
 	tgc(t, "B-S102 the person's 300.00", me, tgcAccts{Balance: 30000, Paid: -30000})
 	_, err = a.SubmitFeePayment(ctx, owner, s.branchID, uniq("pay"), app.FeePayInput{Amount: 30000, AccountID: acc.ID, PaidAt: &at,
@@ -3933,7 +3933,7 @@ func TestBalanceSampleTgcSpentStays(t *testing.T) {
 	cy := m.seller(t)
 	tgcFunded(t, cy, 0)
 	p := tgcSay(t, cy, feePayAccount(t).ID, 50000, "5150")
-	_, err := a.ConfirmTgcTopup(ctx, admin, p.ID, 0, "", uniq("c"))
+	_, err := a.ConfirmTgcTopup(ctx, admin, p.ID, 0, "", false, uniq("c"))
 	noErr(t, err)
 	thing := m.tgThing(t, cy, "冰箱 "+word(""), 1)
 	b, err := a.StartTgBoost(ctx, cy, uniq("b"), app.TgBoostInput{TargetKind: "market", Ref: fmt.Sprint(thing), Daily: 20000, Days: 1, Bid: 6020})
@@ -3985,7 +3985,7 @@ func TestBalanceSampleTgcBill(t *testing.T) {
 	mei := m.seller(t)
 	tgcFunded(t, mei, 30000)
 	wrong := tgcSay(t, mei, feePayAccount(t).ID, 15000, "9911")
-	_, err := a.ConfirmTgcTopup(ctx, admin, wrong.ID, 0, "", uniq("c"))
+	_, err := a.ConfirmTgcTopup(ctx, admin, wrong.ID, 0, "", false, uniq("c"))
 	noErr(t, err)
 	_, err = a.RevokeTgcTopup(ctx, admin, wrong.ID, "截图是别人的", uniq("v"))
 	noErr(t, err)

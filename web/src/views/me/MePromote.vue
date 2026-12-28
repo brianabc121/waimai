@@ -32,7 +32,17 @@ const waitingRefund = computed(() => (page.value?.refunds.refunds ?? []).find(x 
 const doneTopups = computed(() => (page.value?.topups.topups ?? []).filter(x => x.status !== 'submitted'))
 const doneRefunds = computed(() => (page.value?.refunds.refunds ?? []).filter(x => x.status !== 'asked'))
 
-async function loadWallet() { page.value = await myTgc(page.value?.currency ?? '') }
+// one book a currency: the one asked for (推一推's page says which), else
+// the server's choice; the others by the switch
+const wanted = ref(/^[A-Z]{3}$/.test(String(route.query.currency ?? '')) ? String(route.query.currency) : '')
+const books = computed(() => [...new Set([...(page.value?.wallets ?? []).map(w => w.currency), ...(page.value?.currencies ?? []), ...(page.value ? [page.value.currency] : [])])].sort())
+const query = () => ({ ...(tab.value === 'boosts' ? {} : { tab: tab.value }), ...(wanted.value ? { currency: wanted.value } : {}) })
+async function loadWallet() { page.value = await myTgc(wanted.value || (page.value?.currency ?? '')) }
+function pickBook(c: string) {
+  if (busy.value || c === cur.value) return
+  wanted.value = c; bill.value = null; month.value = ''
+  void router.replace({ query: query() }); void load()
+}
 async function load() {
   error.value = ''
   try {
@@ -53,7 +63,7 @@ function asks(b: TgBoost): string {
   return t(b.target_kind === 'job' ? 'tb.asks_job' : 'tb.asks', { n: b.asks, v: b.per_ask == null ? '—' : money(b.per_ask, b.currency) })
 }
 onMounted(load)
-watch(tab, v => { void router.replace({ query: v === 'boosts' ? {} : { tab: v } }); void load() })
+watch(tab, () => { void router.replace({ query: query() }); void load() })
 
 async function moreClicks() {
   const last = clicks.value?.[clicks.value.length - 1]
@@ -95,6 +105,9 @@ const BOOK: { key: Exclude<keyof TgcBill['book'], 'before' | 'after' | 'journals
     <div v-if="note" class="banner" role="status" data-testid="tb-note" @click="note = ''">{{ note }}</div>
     <div v-if="!page && !error" class="muted">{{ t('loading') }}</div>
     <template v-else-if="page">
+      <div v-if="books.length > 1" class="tabs" role="tablist" data-testid="tb-books">
+        <button v-for="c in books" :key="c" type="button" role="tab" :aria-selected="c === cur" :class="{ on: c === cur }" :data-currency="c" @click="pickBook(c)">{{ c }}</button>
+      </div>
       <div class="card wal" data-testid="tb-wallet" :data-currency="cur">
         <small>{{ t('tb.avail') }}</small>
         <b class="big" data-testid="tb-available">{{ money(wallet.available, cur) }}</b>

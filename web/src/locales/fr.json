@@ -22557,7 +22557,7 @@
  "tg.n.short":"Il ne reste que {v} de crédit publicitaire, pas assez pour un clic : les annonces se sont arrêtées et reprennent d'elles-mêmes après une recharge.",
  "tg.n.low":"Il reste {v} de crédit publicitaire, moins de trois jours de vos budgets ({b} par jour au total).",
  "tg.n.paused":"La plateforme a suspendu les annonces de « {b} » : {s}",
- "tg.n.stopped":"« {b} » a épuisé son budget du jour et reprend demain ; augmentez le budget pour continuer aujourd'hui.",
+ "tg.n.stopped":"« {b} » a épuisé son budget du jour et reprend demain ; pour continuer aujourd'hui, augmentez le budget de façon à ce que le reste couvre au moins un clic à votre enchère maximale.",
  "tg.n.low_rating":"« {b} » a une note inférieure à 3,5, ses annonces ne s'affichent pas ; elles reviennent d'elles-mêmes à 3,5 ou plus.",
  "tg.n.country_off":"La plateforme n'a pas encore ouvert les annonces sponsorisées dans votre pays : vous pouvez préparer votre campagne et recharger dès maintenant, les annonces démarreront à l'ouverture.",
  "tg.n.not_here":"La plateforme n'a pas encore fixé de prix plancher pour votre pays, une campagne ne peut donc pas être lancée.",

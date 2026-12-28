@@ -617,15 +617,16 @@ func (a *App) StartTgBoost(ctx context.Context, customerID int64, idemKey string
 		return nil, err
 	}
 	var id int64
+	scope := fmt.Sprintf("tg_boost:%d", customerID)
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		// the person's row first: their 推一推 counted, their 推广金 held
 		if err := lockCustomer(ctx, tx, customerID); err != nil {
 			return err
 		}
-		err := tx.QueryRow(ctx, `SELECT id FROM tg_boosts WHERE customer_id = $1 AND idem_key = $2`, customerID, idemKey).Scan(&id)
-		if err == nil {
-			return nil
-		} else if !isNoRows(err) {
+		// asked again it answers with the one it started; the same key with
+		// another amount is refused, not taken for the first (review bea0966
+		// F25b-9)
+		if replayed, err := idemBegin(ctx, tx, scope, idemKey, hashJSON(in), &id); err != nil || replayed {
 			return err
 		}
 		if err := tgEndBoosts(ctx, tx, customerID); err != nil {
@@ -659,11 +660,11 @@ func (a *App) StartTgBoost(ctx context.Context, customerID int64, idemKey string
 		}
 		if in.Daily < lim.MinDaily {
 			return ErrD(http.StatusUnprocessableEntity, "TG_DAILY_LOW", "the most a day is "+fmtMoney(lim.MinDaily, t.Currency)+" at least",
-				map[string]any{"least": lim.MinDaily})
+				map[string]any{"least": lim.MinDaily, "currency": t.Currency})
 		}
 		if bid < floor.Floor {
 			return ErrD(http.StatusUnprocessableEntity, "TG_BID_LOW", "the bid is the floor, "+fmtMoney(floor.Floor, t.Currency)+", at least",
-				map[string]any{"floor": floor.Floor})
+				map[string]any{"floor": floor.Floor, "currency": t.Currency})
 		}
 		if bid > in.Daily {
 			return ErrValidation("the bid is no more than the most a day")
@@ -703,7 +704,10 @@ func (a *App) StartTgBoost(ctx context.Context, customerID int64, idemKey string
 				bid, suggested, starts_at, ends_at, idem_key)
 			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,now(),now() + make_interval(days => $10),$13) RETURNING id`,
 			customerID, t.Channel, t.Kind, t.ID, t.BidKind, t.Country, t.Currency, t.tz, in.Daily, in.Days, bid, suggested, idemKey).Scan(&id)
-		return wrap("tg boost", err)
+		if err != nil {
+			return wrap("tg boost", err)
+		}
+		return idemSave(ctx, tx, scope, idemKey, id)
 	})
 	if err != nil {
 		return nil, err
@@ -749,11 +753,11 @@ func (a *App) ChangeTgBoost(ctx context.Context, customerID, id int64, in TgBoos
 		}
 		if in.Daily < lim.MinDaily {
 			return ErrD(http.StatusUnprocessableEntity, "TG_DAILY_LOW", "the most a day is "+fmtMoney(lim.MinDaily, cur)+" at least",
-				map[string]any{"least": lim.MinDaily})
+				map[string]any{"least": lim.MinDaily, "currency": cur})
 		}
 		if in.Bid < floor.Floor {
 			return ErrD(http.StatusUnprocessableEntity, "TG_BID_LOW", "the bid is the floor, "+fmtMoney(floor.Floor, cur)+", at least",
-				map[string]any{"floor": floor.Floor})
+				map[string]any{"floor": floor.Floor, "currency": cur})
 		}
 		if in.Bid > in.Daily {
 			return ErrValidation("the bid is no more than the most a day")

@@ -2727,4 +2727,15 @@ func TestPricingCheckSamplesTg(t *testing.T) {
 		t.Fatalf("TG-S26 q %d, scores %d %d, prices %d %d; hand-worked 1.20, 7.20 6.00, ₱5.01 and the floor ₱2.00", q26, sj, sw,
 			TgPrice(sw, q26, 600, 200), TgPrice(0, q26, 500, 200))
 	}
+	// TG-S27 下一名 (TG6, TG26; review bea0966 B50a-3): the 2nd place, the
+	// floor ₱1.00, q 1.10 each (E 1.00, C 1.00, R 1.10). 甲 is 1st without
+	// ads and bids ₱6.00: 6.60; 乙, 4th, ₱7.00: 7.70; 丙, 5th, ₱3.00: 3.30.
+	// 乙 takes it; 甲 would not pay for a place below its own, so the next
+	// is 丙: 3.30 ÷ 1.10 = 3.00 + 0.01 = ₱3.01 (which of them is the next:
+	// TestTgPlaces and, on the real database, TestR13TgNextIsNotAhead)
+	q27 := TgQuality(100, 100, 110)
+	s1, s2, s3 := TgScore(600, q27), TgScore(700, q27), TgScore(300, q27)
+	if q27 != 110 || s1 != 66000 || s2 != 77000 || s3 != 33000 || TgPrice(s3, q27, 700, 100) != 301 {
+		t.Fatalf("TG-S27 q %d, scores %d %d %d, price %d; hand-worked 1.10, 6.60 7.70 3.30, ₱3.01", q27, s1, s2, s3, TgPrice(s3, q27, 700, 100))
+	}
 }

@@ -696,11 +696,10 @@ func (a *App) SaveTgChannelPlan(ctx context.Context, user *User, branchID int64,
 			ON CONFLICT DO NOTHING`, id, target, items); err != nil {
 			return err
 		}
-		// a higher budget lets a day stopped at the old one go on
-		if _, err := tx.Exec(ctx, `UPDATE tg_day_spend d SET stopped = false FROM tg_plans p JOIN branches b ON b.id = p.branch_id
-			WHERE d.plan_id = $1 AND p.id = $1 AND d.day = (now() AT TIME ZONE b.timezone)::date AND d.stopped AND d.spent + $3 <= $2`,
-			id, in.DailyBudget, floor.Floor); err != nil {
-			return err
+		if was != nil {
+			if err := tgDayGoesOn(ctx, tx, id, was.DailyBudget, in.DailyBudget); err != nil {
+				return err
+			}
 		}
 		detail := map[string]any{"channel": channel, "brand": brandID, "active": in.Active, "daily_budget": in.DailyBudget, "bids": in.Bids,
 			"hours": in.Hours, "items_mode": in.ItemsMode, "items": codes}

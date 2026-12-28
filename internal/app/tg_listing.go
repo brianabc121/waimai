@@ -710,7 +710,9 @@ func (a *App) marketAds(ctx context.Context, country string, q ListingQuery, car
 		case search:
 			r = pricing.TgReachTitle(tgTitleHit(c.Title, q.Q))
 		case q.At != nil && c.DistanceKm != nil:
-			r = pricing.TgReachListing(int(*c.DistanceKm * 1000))
+			// from the reader, also when they are outside the circle and the
+			// card says how far it is from the circle's middle (TG86)
+			r = pricing.TgReachListing(int(shownKm(*q.At, c.shown[0], c.shown[1]) * 1000))
 		}
 		in.items = append(in.items, tgItem{target: "market", id: c.ID, customer: c.sellerID, card: k, complete: score, r: r})
 	}
@@ -794,7 +796,10 @@ func (a *App) jobAds(ctx context.Context, country string, q JobQuery, cards []*J
 		case search:
 			r = pricing.TgReachTitle(tgTitleHit(c.Title, q.Q))
 		case at && c.DistanceM != nil:
-			r = pricing.TgReachListing(*c.DistanceM)
+			// from the reader, as marketAds
+			x := *c
+			x.setDistance(LatLng{*q.Lat, *q.Lng})
+			r = pricing.TgReachListing(*x.DistanceM)
 		}
 		it := tgItem{target: "job", id: c.ID, branch: c.branchID, brand: c.brandID, card: k, complete: score, r: r}
 		if c.Poster == "person" {
