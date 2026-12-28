@@ -54,7 +54,7 @@ export interface PeopleRow { customer_id: number; handle: string; ops?: boolean;
 export interface CommunityWord { id: number; word: string; kind: 'block' | 'watch' | 'rude' | 'heat'; rule: number; hits: number; by: string; created_at: string }
 export interface Level { posts: number; comments: number; likes: number }
 export interface CommunityRules {
-  ai_on: boolean; ai_model: string; ai_pic_side: number; ai_tags_off: boolean; sample_pct: number; fold_score: number; new_held: number; age_min: number
+  ai_on: boolean; ai_model: string; ai_pic_side: number; ai_pics_apart: boolean; ai_pic_cell: number; ai_tags_off: boolean; sample_pct: number; fold_score: number; new_held: number; age_min: number
   new: Level; normal: Level; limited: Level; new_days: number; new_writes: number; limited_days: number
   post_gap_minutes: number; comment_gap_secs: number; comments_per_post: number; likes_per_minute: number
   brand_posts_day: number; brand_replies_minute: number
@@ -304,6 +304,11 @@ extend({
   'cy.s.ai': ['AI 审核', 'AI review'], 'cy.s.ai_on': ['发出前用模型看一遍文字和图片', 'A model reads words and pictures before they go out'],
   'cy.s.ai_model': ['模型', 'Model'],
   'cy.s.ai_pic_side': ['给 AI 看的图片最长边（像素，越小越省 token）', 'Longest edge of a picture given to the model (pixels; smaller costs fewer tokens)'],
+  'cy.s.ai_pics_sheet': ['多张图片拼成一张再给 AI 看（最多 9 张；关掉就每张单独发，只发前 4 张）',
+    'Put a post’s pictures on one sheet for the model (up to 9; off: one by one, the first 4 only)'],
+  'cy.s.ai_pic_cell': ['拼图里每张图的最长边（像素，200–512，越小越省 token）', 'Longest edge of each picture on the sheet (pixels, 200–512; smaller costs fewer tokens)'],
+  'cy.s.ai_pics_sheet_hint': ['按 400 算：4 张图约 640 个 token，9 张约 1,420；每张单独发（800）时 4 张约 2,550。图越小，图上的小字越看不清。只有一张图时不拼，按上面的最长边发。',
+    'At 400, four pictures cost about 640 tokens and nine about 1,420; one by one at 800, four cost about 2,550. The smaller the pictures, the harder small print on them is to read. A single picture is not put on a sheet: it goes at the longest edge above.'],
   'cy.s.ai_tags_off': ['分类按规则来：标签和关键词不让 AI 分，AI 只判能走多远和内容好坏（每条动态少用约 750 个 token）',
     'Tags by the rules: the model does not tag posts, it only says how far a post may travel and how good it is (some 750 tokens less a post)'],
   'cy.s.ai_tags_off_hint': ['打开前先到“推荐和热度 → 兴趣标签”看“规则和 AI 对得上吗”。', 'Before turning it on, see “The rules beside the model” under Reach & heat → Interest tags.'],

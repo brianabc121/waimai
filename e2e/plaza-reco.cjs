@@ -292,6 +292,33 @@ expect(look.tags_by === 'rule' && look.travel === 'any' && look.travel_by === 'a
 expect(look.words.includes('红烧肉') && (await find(kw3)).length === 0, `its keywords are words of the table, the stand-in's own is not taken: ${JSON.stringify(look.words)}`)
 step('"分类按规则来" is switched on in 社区设置: the next post has the rules\' tags and a keyword of the table, the model\'s reach and score')
 
+// ---- a post's pictures go to the model on one sheet (FEED_PLAZA_DESIGN §22.5) ----
+const onSheet = admin.locator(tid('cys-ai-pics-sheet')), place = admin.locator(tid('cys-ai-pic-cell'))
+expect(await onSheet.isChecked() && (await place.inputValue()) === '400' && await place.isEnabled(),
+  'pictures go on one sheet, in places of 400, until the platform says otherwise')
+const rulesWhen = async (ok) => {
+  let got = null
+  for (let i = 0; i < 20; i++) {
+    got = await api(admin, 'GET', '/admin/community/settings')
+    if (ok(got)) break
+    await sleep(250)
+  }
+  return got
+}
+await place.fill('300')
+await admin.click(tid('cys-save'))
+let sheetRules = await rulesWhen(r => r.ai_pic_cell === 300)
+expect(sheetRules.ai_pic_cell === 300 && sheetRules.ai_pics_apart === false, `places of 300 are saved: ${sheetRules.ai_pic_cell}, ${sheetRules.ai_pics_apart}`)
+await onSheet.uncheck()
+expect(await place.isDisabled(), 'one by one: the size of a place is not asked')
+await admin.click(tid('cys-save'))
+sheetRules = await rulesWhen(r => r.ai_pics_apart === true)
+expect(sheetRules.ai_pics_apart === true && sheetRules.ai_pic_cell === 300, `one by one is saved: ${sheetRules.ai_pics_apart}`)
+await admin.reload()
+await onSheet.waitFor()
+expect(!(await onSheet.isChecked()) && (await place.inputValue()) === '300', 'and read again as saved')
+step('社区设置: pictures go to the model on one sheet in places of 400; 300 is saved, and "one by one" is, which greys the number')
+
 // clean up: the posts go; the rules, the country and the city as they were
 for (const id of [second.id, third.id, fourth.id]) await api(writer, 'DELETE', `/customer/posts/${id}`)
 await api(admin, 'PUT', '/admin/community/countries/PH', { mode: phBefore.mode, age_min: phBefore.age_min, phone_prefix: phBefore.phone_prefix })
