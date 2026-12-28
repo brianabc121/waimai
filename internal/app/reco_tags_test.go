@@ -142,7 +142,7 @@ func TestRecoTagsByRule(t *testing.T) {
 			drinks = tg
 		}
 	}
-	if drinks == nil || drinks.Posts < 1 || len(page.Groups) != 8 || page.Posts < 4 || page.Tagged < 4 {
+	if drinks == nil || drinks.Posts < 1 || len(page.Groups) != 9 || page.Posts < 4 || page.Tagged < 4 {
 		t.Fatalf("the page of the tags: %+v %+v", drinks, page)
 	}
 	admin := adminActor(t)

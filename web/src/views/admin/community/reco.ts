@@ -127,7 +127,7 @@ extend({
   'cy.rt.on': ['在用', 'In use'], 'cy.rt.off': ['已停用', 'Off'], 'cy.rt.merged': ['已合并到 {name}', 'Merged into {name}'],
   'cy.rt.g.food': ['吃喝', 'Food & drink'], 'cy.rt.g.shop': ['买东西', 'Shopping'], 'cy.rt.g.life': ['海外生活', 'Life abroad'],
   'cy.rt.g.work': ['工作和生意', 'Work & business'], 'cy.rt.g.family': ['家庭', 'Family'], 'cy.rt.g.fun': ['玩', 'Fun'],
-  'cy.rt.g.people': ['人和事', 'People & stories'], 'cy.rt.g.help': ['互助', 'Helping out'],
+  'cy.rt.g.people': ['人和事', 'People & stories'], 'cy.rt.g.news': ['时事', 'News'], 'cy.rt.g.help': ['互助', 'Helping out'],
   'cy.rt.life.fast': ['很快过期', 'Days'], 'cy.rt.life.normal': ['一般', 'Normal'], 'cy.rt.life.ever': ['一直有用', 'Months'],
   'cy.rt.f_title_new': ['新增标签', 'New tag'], 'cy.rt.f_title': ['编辑标签', 'Edit tag'],
   'cy.rt.f_code': ['代码', 'Code'], 'cy.rt.f_code_hint': ['小写字母、数字和下划线，2–24 位，建了以后不能改。', 'Small letters, digits and _, 2 to 24; it cannot be changed later.'],

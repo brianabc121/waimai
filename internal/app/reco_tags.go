@@ -39,7 +39,7 @@ const (
 )
 
 // recoGroups are the groups the tags are in (RC36), in their order.
-var recoGroups = []string{"food", "shop", "life", "work", "family", "fun", "people", "help"}
+var recoGroups = []string{"food", "shop", "life", "work", "family", "fun", "people", "news", "help"}
 
 var recoLives = []string{"fast", "normal", "ever"}
 
@@ -364,7 +364,7 @@ Besides, say what the post is about, for the readers it will be shown to:
 	recoPromptTravel = `- travel: how far away the post is still of use. "local": about a place, an event, an offer, a shop or the news of one city (a restaurant visit, a new shop, a power cut). "country": of use to anyone living in the same country (visas and paperwork there, banks, the rules of the country, a guide to living there). "any": of use or fun wherever the reader lives (a recipe, a thought about life, something funny, a product, a journey, tips that hold anywhere). "unsure" when you cannot tell: the post then stays in its city.
 `
 	recoPromptAbout = `- tags: one to three of the tags listed below that fit best, the best first, each with a weight: 3 for what the post is about, 2 for a second subject, 1 for one it only touches on. An empty list when none fits.
-- keywords: three to six short words or names that say what exactly it is about: the food, the kind of place, the name of a place, the thing to get done (for example "重庆火锅", "毛肚", "Poblacion", "9G 签证", "幼儿园"), in the language of the post. Fewer when the post says little, none when it says nothing. Never a word about health or illness, religion, political views, sexual orientation, income or debt, and never the name of a private person.
+- keywords: three to six short words or names that say what exactly it is about: the food, the kind of place, the name of a place, the thing to get done (for example "重庆火锅", "毛肚", "Poblacion", "9G 签证", "幼儿园"), in the language of the post. Fewer when the post says little, none when it says nothing. Never a word about health or illness, religion, political views, sexual orientation, income or debt, and never the name of a private person. A post about politics is news like any other: its keywords say what happened and where, never a party, a politician or a side.
 - life: "fast" when it is out of date within days (an offer, an event, a request for help, news), "ever" when it stays useful for months (a recipe, a guide, how to get something done), else "normal".
 `
 	recoPromptScore = `- score: 0 to 100, how good the content is: clear pictures, real substance, enough words, naming the place. An ordinary post is 50.

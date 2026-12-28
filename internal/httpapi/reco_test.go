@@ -66,7 +66,7 @@ func TestRecoOverHTTP(t *testing.T) {
 	ann.want(401, "UNAUTHENTICATED", "POST", "/admin/community/reco/keywords/1/merge", map[string]any{"into": 2})
 
 	page := admin.want(200, "", "GET", "/admin/community/reco/tags", nil)
-	if len(page["groups"].([]any)) != 8 || page["posts"] == nil || page["waiting"] == nil {
+	if len(page["groups"].([]any)) != 9 || page["posts"] == nil || page["waiting"] == nil {
 		t.Fatalf("the page: %v", page)
 	}
 	// what the sweep does within the minute, now (200 posts at a time, so
