@@ -58,8 +58,10 @@ jobs:
       TEST_S3_SECRET: minioadmin
       MINIO_VERSION: v0.0.0-20260212201848-7aac2a2c5b7c
       # each job's share of the app package's tests (by how many there are):
-      # job 2's small packages and job 3's httpapi take the rest of their time
-      GOSHARD_SHARES: "1,1,1"
+      # job 2's small packages and job 3's httpapi take the rest of their time.
+      # From the go-test-times artifacts of 2026-12-28 (PR #832): 1,1,1 took
+      # 14 / 18 / 23 minutes; these even the three out (docs/CI_GUIDE.md §5)
+      GOSHARD_SHARES: "1064,728,680"
     steps:
       - uses: actions/checkout@v4
         with:

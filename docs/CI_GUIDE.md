@@ -10,16 +10,17 @@
 
 一次 CI（`.github/workflows/ci.yml`，PR、main 推送、每天两次定时）同时起 12 个任务，互相不等：
 
-| 检查名 | 做什么 | 用时（12-28 的中位；拆分后的是估算） |
+| 检查名 | 做什么 | 用时（2026-12-28 PR #832 第一次完整跑，没排队） |
 |---|---|---|
-| `backend 1` | gofmt、go vet；app 包测试第 1 份；地址整套测试（不带 -race） | 估算约 20 分钟 |
-| `backend 2` | app 包测试第 2 份；除 app、httpapi 外的所有 Go 包（含 `tools/cicheck`） | 估算约 20 分钟 |
-| `backend 3` | app 包测试第 3 份；httpapi | 估算约 20 分钟 |
+| `backend 1` | gofmt、go vet；app 包测试第 1 份；地址整套测试（不带 -race） | 14 分钟（app 那份 8 分钟） |
+| `backend 2` | app 包测试第 2 份；除 app、httpapi 外的所有 Go 包（含 `tools/cicheck`） | 18 分钟（app 那份 9 分钟，其余包 4 分钟） |
+| `backend 3` | app 包测试第 3 份；httpapi | 23 分钟（app 那份 12 分钟，httpapi 5 分钟） |
 | `web` | 前端测试、类型检查和构建、nginx 配置 | 约 4 分钟 |
 | `security` | govulncheck、gosec、gitleaks、npm audit | 约 6 分钟 |
 | `site` | 官网构建和检查 | 不到 1 分钟 |
-| `e2e 1`–`e2e 6` | `e2e/ci.txt` 的六组浏览器脚本，每组自己的新库、演示数据和服务器 | 估算每组约 19 分钟 |
+| `e2e 1`–`e2e 6` | `e2e/ci.txt` 的六组浏览器脚本，每组自己的新库、演示数据和服务器 | 1–5 组 18–19 分钟，第 6 组 14 分钟 |
 
+- 那一次整次 CI 24 分钟（拆之前 12-26 中位 64 分钟，其中排队 19）。后端三份不匀，之后按每个测试的秒数把 `GOSHARD_SHARES` 从 `1,1,1` 调成 `1064,728,680`，三份预计都在 17 分钟上下；每个任务准备（取代码、装 Go、apt、编译测试）约 3–5 分钟，同一时刻不同机器快慢差到 1.3 倍。
 - **后端怎么分**：`tools/goshard/shard.sh K`。app 包测试按文件名顺序切成三段（按测试个数，份额在 ci.yml 的 `GOSHARD_SHARES`），每段在自己的新库上 `-race` 跑；`zz_*_test.go`（每张订单、整本账的检查）每段最后都跑。日志只留失败测试的输出，任务摘要列每个包用时和最慢的 20 个测试，artifact `go-test-times-K` 存每个测试的秒数。
 - **只改文档的 PR**（只动 `docs/` 和 `.md`）：每个跑代码的任务第一步 `bash e2e/ci-changed.sh`，后面的步骤都 `if: env.CODE == 'true'`，跳过算通过。
 - **并发**：同一个 PR 新推送取消旧的；main 一次只跑一轮（排着的被更新的取代）；定时运行各跑各的。
@@ -75,7 +76,7 @@
 先按第 2 节算账：拆一刀多一个任务（每次 CI 多约 4 分钟机器时间、多一个排队位子），换来这个任务的时间减半。
 
 - **e2e 一组超过 25 分钟**：从中间按用时对半切成两组，不挪脚本、不改顺序；ci.yml 的 matrix 加一个数，ci.txt 头上写清楚旧组号变成了哪两组。
-- **后端一份超过 25 分钟**：先调 `GOSHARD_SHARES`（例如 `1,1.1,0.8`），用 artifact `go-test-times-K` 看是哪些测试；还不够再把份数从 3 加到 4：ci.yml 的 matrix、`tools/goshard/shard.sh` 的份数和每份的角色一起改。
+- **后端三份不匀或一份超过 25 分钟**：先调 `GOSHARD_SHARES`。下载三份的 artifact `go-test-times-K`，合成一个文件（`zz_` 的测试每份都有，留一份），用 `goshard run -parts 3 -part 1 -times 合成的文件 -shares 各份想要的 app 秒数 -every 'zz_*_test.go' -list internal/app` 看三份各多少个测试，把这三个数（减去每份都跑的 zz 测试个数）写进 `GOSHARD_SHARES`；各份想要的秒数 = 平均任务用时 − 这份的其余时间（准备、其余包、httpapi）。还不够再把份数从 3 加到 4：ci.yml 的 matrix、`tools/goshard/shard.sh` 的份数和每份的角色一起改。
 - **只为几个检查新开一个任务**只在三种情况：要不同的系统或运行环境、要不同的触发时机、要跑超过 3 分钟且和现有任务都不相干。新任务也要守第 3 节。
 - 拆完的 PR 里写：拆之前和之后每个任务的用时、一次 CI 的任务数（第 2 节）。
 
