@@ -35,7 +35,7 @@ func TestYellowPagesOverHTTP(t *testing.T) {
 		}
 	}
 	q := owner.want(200, "", "GET", "/customer/yp/quota?country="+cc, nil)
-	if q["need_notes"] != true || q["max"].(float64) != 3 || q["mode"] != "open" {
+	if q["need_notes"] != true || q["max"].(float64) != 3 || q["mode"] != "open" || q["phone_max"].(float64) < 1 {
 		t.Fatalf("the quota: %v", q)
 	}
 	cats := anon.want(200, "", "GET", "/yp/categories", nil)["categories"].([]any)
@@ -77,7 +77,7 @@ func TestYellowPagesOverHTTP(t *testing.T) {
 	}
 	anon.want(403, "PHONE_NOT_VERIFIED", "POST", "/yp/entries/"+code+"/reveal", map[string]any{})
 	nums := bob.want(200, "", "POST", "/yp/entries/"+code+"/reveal", map[string]any{})
-	if len(nums["phones"].([]any)) != 1 || nums["left"].(float64) != 29 {
+	if len(nums["phones"].([]any)) != 1 || nums["left"].(float64) != 29 || nums["day"].(float64) != 30 {
 		t.Fatalf("its numbers: %v", nums)
 	}
 	// recommended and talked about through its post
@@ -431,7 +431,7 @@ func TestYpAskOverHTTP(t *testing.T) {
 	}
 	anon.want(403, "PHONE_NOT_VERIFIED", "POST", "/yp/entries/"+code+"/ask", map[string]any{"body": "你好"})
 	bob.want(422, "LINK_BLOCKED", "POST", "/yp/entries/"+code+"/ask", map[string]any{"body": "看 https://bit.ly/x"})
-	id := int64(bob.want(200, "", "POST", "/yp/entries/"+code+"/ask", map[string]any{"body": "周六能搬吗", "client_id": "a1"})["id"].(float64))
+	id := int64(bob.want(200, "", "POST", "/yp/entries/"+strings.ToLower(code)+"/ask", map[string]any{"body": "周六能搬吗", "client_id": "a1"})["id"].(float64))
 	if page := bob.want(200, "", "GET", "/yp/entries/"+code, nil); int64(page["ask_id"].(float64)) != id {
 		t.Fatalf("the page opens it again: %v", page["ask_id"])
 	}

@@ -64,6 +64,8 @@ type YpCard struct {
 	PostID int64  `json:"post_id"`
 	// Phones: it has numbers to show (看电话), none when kept back
 	Phones bool `json:"phones"`
+	// Accounts: a WeChat, WhatsApp… to show with them, or alone
+	Accounts bool `json:"accounts,omitempty"`
 	// Unclaimed: recommended by someone, its owner has not claimed it (网友登记 · 未认领)
 	Unclaimed bool `json:"unclaimed,omitempty"`
 	// NumbersHeld: hidden while the platform looks at a complaint (号码核对中, HY34)
@@ -71,9 +73,11 @@ type YpCard struct {
 	// Flag: the yellow bar (有人说这家可能已经关门了, HY33): dead_number, closed, moved
 	Flag string `json:"flag,omitempty"`
 	// Store: a store's brand page (在线点单, HY14); Hire: one that only
-	// hires, whose page shows its jobs (看职位, HY48)
+	// hires, whose page shows its jobs (看职位, HY48); Homes: one that only
+	// lists homes (看房源)
 	Store string `json:"store,omitempty"`
 	Hire  bool   `json:"hire,omitempty"`
+	Homes bool   `json:"homes,omitempty"`
 	// Pin: where it is on the list's map (电脑版右边地图, 效果图 02): a shop
 	// at its address; one who goes to people only the round they go, about
 	// where they start (never their door, §15); none online or the whole city
@@ -269,6 +273,7 @@ func (e *ypRow) card(r YpRules, cats map[int64]*YpCategory, from *LatLng, now ti
 	c := &YpCard{Code: e.Code, Kind: e.Kind, Name: e.Name, Tagline: e.Tagline, Category: ypCatRef(cats, e.CategoryID), Area: e.Area,
 		PlaceMode: e.PlaceMode, Open: e.open(now), Langs: e.Langs, Recs: e.Likes, Comments: e.Comments, Marks: e.marks(),
 		Stale: e.stale(r), PostID: e.PostID, Phones: e.PhonesShown && len(e.Phones) > 0 && e.HeldAt == nil, Unclaimed: !e.own() && e.OpsSrc == nil,
+		Accounts:    e.PhonesShown && len(e.Messengers) > 0 && e.HeldAt == nil,
 		NumbersHeld: e.HeldAt != nil, Flag: e.flag(now)}
 	if e.opsKept() {
 		c.Ops = e.OpsSrc
@@ -293,7 +298,7 @@ func (e *ypRow) card(r YpRules, cats map[int64]*YpCategory, from *LatLng, now ti
 		c.Photo = cmp.Or(e.Cover, e.Logo)
 	}
 	if e.BranchID != 0 {
-		c.Store, c.Hire = e.StoreSlug, e.StoreHire
+		c.Store, c.Hire, c.Homes = e.StoreSlug, e.StoreHire, e.StoreHomes
 	}
 	switch {
 	case e.PlaceMode == "shop":
@@ -691,8 +696,9 @@ type YpPageForMine struct {
 type YpNumbers struct {
 	Phones     []string          `json:"phones"`
 	Messengers map[string]string `json:"messengers"`
-	// Left: how many more entries' numbers the reader sees today
+	// Left: how many more entries' numbers the reader sees today, of Day
 	Left *int `json:"left,omitempty"`
+	Day  int  `json:"day,omitempty"`
 	// Held: the numbers are hidden while the platform looks at a complaint (HY34)
 	Held bool `json:"held,omitempty"`
 }
@@ -718,13 +724,16 @@ func (e *ypRow) flag(now time.Time) string {
 	return e.FlagReason
 }
 
-// state is the entry as its reader may know it.
+// state is the entry as its reader may know it. One whose post is gone was
+// taken down: 90 days after, the post is no longer kept (communityCleanup)
+// and the entry, live by itself, was out again (review bea0966 B52a-4); one
+// its keeper deleted is deleted, taken down before or not (B52a-24).
 func (e *ypRow) state() string {
 	switch {
-	case e.PostStatus == "removed":
-		return "removed"
 	case e.Status == "deleted":
 		return "deleted"
+	case e.PostStatus == "removed" || e.PostStatus == "deleted":
+		return "removed"
 	case e.PostStatus == "pending" || e.PostStatus == "checking":
 		return "review"
 	case e.Status == "paused":
@@ -825,7 +834,9 @@ func (a *App) YpByCode(ctx context.Context, viewer int64, code, lang string, at 
 			out.Messengers = append(out.Messengers, k)
 		}
 	}
-	if e.RestUntil != nil {
+	if out.Open.State == "rest" || e.StorePaused && e.RestUntil != nil {
+		// a day gone by is said no more, nor given back to change it with (it
+		// was refused; review bea0966 F27-4, F27-5)
 		out.Rest = e.RestUntil.Format("2006-01-02")
 	}
 	if e.PlaceMode == "shop" {
@@ -872,13 +883,13 @@ func (a *App) YpByCode(ctx context.Context, viewer int64, code, lang string, at 
 				out.Masked = append(out.Masked, YpMaskedPhone{Masked: maskPhone(p.N), Texts: err == nil})
 			}
 		}
-		out.Appeal = viewer != 0 && e.CustomerID != 0 && e.BranchID == 0 && e.ByAdmin == 0 && e.Kind != "person"
+		out.Appeal = viewer != 0 && ypAppealable(e)
 		out.Ask = ypAskable(e) && e.state() == "live"
 		if viewer != 0 {
 			if out.Asked, err = a.myYpClaim(ctx, a.DB, viewer, e.ID); err != nil {
 				return nil, err
 			}
-			if out.AskID, err = ypAskOf(ctx, a.DB, e.ID, viewer); err != nil {
+			if out.AskID, err = ypAskOf(ctx, a.DB, e, viewer); err != nil {
 				return nil, err
 			}
 		}
@@ -939,6 +950,7 @@ func (a *App) RevealYp(ctx context.Context, customerID int64, code string) (*YpN
 			}
 		}
 		out = e.numbers()
+		out.Day = yr.RevealsDay
 		if e.Kind == "org" || !e.PhonesShown || e.HeldAt != nil {
 			// an institution's are on its page; a person's kept back, or ones a
 			// complaint holds (HY34), are not shown at all

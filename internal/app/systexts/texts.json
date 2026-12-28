@@ -9925,6 +9925,34 @@
   "my": "ရင်းမြစ် - ဗဟိုဘဏ်များနှင့် တရားဝင်အဖွဲ့များ ထုတ်ပြန်သော ရည်ညွှန်းနှုန်းများကို Frankfurter က စုစည်းထားသည်",
   "km": "ប្រភព៖ អត្រាយោងដែលធនាគារកណ្តាល និងស្ថាប័នផ្លូវការប្រកាស ប្រមូលដោយ Frankfurter"
  },
+ "sys.seo.xr.source_oxr": {
+  "zh": "来源：当天的参考价来自 Open Exchange Rates；以前的走势是各国央行和官方机构公布的参考价，经 Frankfurter 汇总",
+  "en": "Source: the latest reference rates are from Open Exchange Rates; the history is the rates central banks and official bodies publish, gathered by Frankfurter",
+  "zh-Hant": "來源：當天的參考價來自 Open Exchange Rates；以前的走勢是各國央行和官方機構公佈的參考價，經 Frankfurter 彙總",
+  "th": "แหล่งที่มา: อัตราอ้างอิงล่าสุดจาก Open Exchange Rates ส่วนข้อมูลย้อนหลังเป็นอัตราที่ธนาคารกลางและหน่วยงานทางการประกาศ รวบรวมโดย Frankfurter",
+  "vi": "Nguồn: tỷ giá tham khảo mới nhất từ Open Exchange Rates; lịch sử là tỷ giá do các ngân hàng trung ương và cơ quan chính thức công bố, Frankfurter tổng hợp",
+  "fr": "Source : les derniers taux de référence viennent d’Open Exchange Rates ; l’historique reprend les taux publiés par les banques centrales et organismes officiels, agrégés par Frankfurter",
+  "ar": "المصدر: أحدث الأسعار المرجعية من Open Exchange Rates؛ أما الأسعار السابقة فهي ما تنشره البنوك المركزية والجهات الرسمية، جمعها Frankfurter",
+  "es": "Fuente: los últimos tipos de referencia son de Open Exchange Rates; el historial son los tipos que publican bancos centrales y organismos oficiales, reunidos por Frankfurter",
+  "ru": "Источник: последние справочные курсы — Open Exchange Rates; история — курсы, которые публикуют центробанки и официальные органы, собранные Frankfurter",
+  "ja": "出典：最新の参考レートは Open Exchange Rates、過去の推移は各国の中央銀行・公的機関が公表する参考レートを Frankfurter が集計",
+  "my": "ရင်းမြစ် - နောက်ဆုံး ရည်ညွှန်းနှုန်းများမှာ Open Exchange Rates မှဖြစ်ပြီး ယခင်နှုန်းများမှာ ဗဟိုဘဏ်များနှင့် တရားဝင်အဖွဲ့များ ထုတ်ပြန်ချက်များကို Frankfurter က စုစည်းထားသည်",
+  "km": "ប្រភព៖ អត្រាយោងចុងក្រោយមកពី Open Exchange Rates ចំណែកប្រវត្តិគឺជាអត្រាដែលធនាគារកណ្តាល និងស្ថាប័នផ្លូវការប្រកាស ប្រមូលដោយ Frankfurter"
+ },
+ "sys.seo.xr.pushed": {
+  "zh": "平台整理的参考价",
+  "en": "Reference rate gathered by the platform",
+  "zh-Hant": "平台整理的參考價",
+  "th": "อัตราอ้างอิงที่แพลตฟอร์มรวบรวม",
+  "vi": "Tỷ giá tham khảo do nền tảng tổng hợp",
+  "fr": "Taux de référence rassemblé par la plateforme",
+  "ar": "سعر مرجعي جمعته المنصة",
+  "es": "Tipo de referencia recopilado por la plataforma",
+  "ru": "Справочный курс, собранный платформой",
+  "ja": "運営がまとめた参考レート",
+  "my": "ပလက်ဖောင်းက စုစည်းထားသော ကိုးကားနှုန်း",
+  "km": "អត្រាយោងដែលវេទិកាប្រមូល"
+ },
  "sys.seo.xr.disclaimer": {
   "zh": "这是参考价（多家央行公布的中间价汇总），只供参考。去银行、换汇店或汇款时，对方会在这个价上加价，实际换到的会少一些，以对方当时的报价为准。本平台不提供换汇和汇款服务。",
   "en": "These are reference rates (the mid rates central banks publish, gathered), for reference only. Banks, money changers and remittance services add their margin, so you get somewhat less; their quote at the time applies. This platform does not change or send money.",
@@ -10246,6 +10274,20 @@
   "ja": "今日 {line}。直近1か月の最高 {hi}、最安 {lo}。{day}の参考レート（各国中央銀行の仲値の集計）で、参考用です。",
   "my": "ယနေ့ {line}။ လွန်ခဲ့သော 1 လ - အမြင့်ဆုံး {hi}၊ အနိမ့်ဆုံး {lo}။ {day} ရည်ညွှန်းနှုန်း၊ ဗဟိုဘဏ်များ၏ အလယ်နှုန်းမှ စုစည်းထားသည်၊ ကိုးကားရန်သာ။",
   "km": "ថ្ងៃនេះ {line}។ ក្នុង 1 ខែចុងក្រោយ៖ ខ្ពស់បំផុត {hi} ទាបបំផុត {lo}។ អត្រាយោងថ្ងៃ {day} ប្រមូលពីអត្រាកណ្តាលរបស់ធនាគារកណ្តាល សម្រាប់យោងប៉ុណ្ណោះ។"
+ },
+ "sys.seo.xr.pair_d_pushed": {
+  "zh": "今天 {line}。最近 1 个月最高 {hi}、最低 {lo}。{day}的参考价，由平台整理，只供参考，实际换到的可能不同。",
+  "en": "Today {line}. In the last month: high {hi}, low {lo}. Reference rate of {day}, gathered by the platform; for reference only, what you actually get may differ.",
+  "zh-Hant": "今天 {line}。最近 1 個月最高 {hi}、最低 {lo}。{day}的參考價，由平台整理，只供參考，實際換到的可能不同。",
+  "th": "วันนี้ {line} ช่วง 1 เดือนที่ผ่านมา สูงสุด {hi} ต่ำสุด {lo} อัตราอ้างอิงวันที่ {day} รวบรวมโดยแพลตฟอร์ม ใช้อ้างอิงเท่านั้น อัตราที่แลกได้จริงอาจต่างออกไป",
+  "vi": "Hôm nay {line}. Một tháng qua: cao nhất {hi}, thấp nhất {lo}. Tỷ giá tham khảo ngày {day} do nền tảng tổng hợp; chỉ để tham khảo, thực tế có thể khác.",
+  "fr": "Aujourd’hui : {line}. Sur un mois : plus haut {hi}, plus bas {lo}. Taux de référence du {day}, rassemblé par la plateforme ; à titre indicatif, le cours réel peut différer.",
+  "ar": "اليوم: {line}. خلال الشهر الأخير: الأعلى {hi}، الأدنى {lo}. السعر المرجعي ليوم {day}، جمعته المنصة؛ للاسترشاد فقط، وقد يختلف ما تحصل عليه فعليًا.",
+  "es": "Hoy: {line}. En el último mes: máximo {hi}, mínimo {lo}. Tipo de referencia del {day}, recopilado por la plataforma; solo orientativo, lo que recibas puede variar.",
+  "ru": "Сегодня {line}. За месяц: максимум {hi}, минимум {lo}. Справочный курс на {day}, собранный платформой; только для ориентира, реальный обмен может отличаться.",
+  "ja": "今日 {line}。直近1か月の最高 {hi}、最安 {lo}。{day}の参考レート（運営がまとめたもの）で、参考用です。実際の両替額とは異なることがあります。",
+  "my": "ယနေ့ {line}။ လွန်ခဲ့သော 1 လ - အမြင့်ဆုံး {hi}၊ အနိမ့်ဆုံး {lo}။ {day} ရည်ညွှန်းနှုန်း၊ ပလက်ဖောင်းက စုစည်းထားသည်၊ ကိုးကားရန်သာ၊ အမှန်လဲရသည်မှာ ကွာနိုင်သည်။",
+  "km": "ថ្ងៃនេះ {line}។ ក្នុង 1 ខែចុងក្រោយ៖ ខ្ពស់បំផុត {hi} ទាបបំផុត {lo}។ អត្រាយោងថ្ងៃ {day} ប្រមូលដោយវេទិកា សម្រាប់យោងប៉ុណ្ណោះ អត្រាជាក់ស្តែងអាចខុសគ្នា។"
  },
  "sys.seo.xr.home_t": {
   "zh": "今日汇率：人民币、美元和各国货币的参考价",
@@ -10582,6 +10624,20 @@
   "ja": "求人を見る",
   "my": "အလုပ်များ ကြည့်ရန်",
   "km": "មើលការងារ"
+ },
+ "sys.seo.yp.homes": {
+  "zh": "看房源",
+  "en": "See homes",
+  "zh-Hant": "看房源",
+  "th": "ดูบ้านและคอนโด",
+  "vi": "Xem nhà",
+  "fr": "Voir les logements",
+  "ar": "عرض العقارات",
+  "es": "Ver viviendas",
+  "ru": "Смотреть жильё",
+  "ja": "物件を見る",
+  "my": "အိမ်များ ကြည့်ရန်",
+  "km": "មើលផ្ទះ"
  },
  "sys.seo.yp.unclaimed": {
   "zh": "网友登记 · 未认领",

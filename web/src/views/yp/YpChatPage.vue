@@ -36,7 +36,7 @@ onMounted(async () => {
 const live = useLive(() => ready.value ? '/customer/events' : null, load)
 
 const pic = computed(() => v.value ? avatarOf(v.value.other) : '')
-const writable = computed(() => !!v.value && v.value.open && !v.value.blocked && !v.value.blocked_me && !v.value.gone)
+const writable = computed(() => !!v.value && v.value.open && !v.value.blocked && !v.value.blocked_me && !v.value.gone && !v.value.moved)
 const empty = computed(() => !!v.value && !v.value.messages.length)
 const say = (s: string) => { note.value = s; window.setTimeout(() => { note.value = '' }, 3200) }
 
@@ -74,6 +74,7 @@ async function addPhoto(e: Event) {
       </router-link>
       <div v-else class="card pin gone" data-testid="yc-gone"><span class="grow"><b>{{ v.entry.name }}</b><small>{{ t('yp.chat.gone') }}</small></span></div>
       <div class="card chat">
+        <p v-if="v.moved" class="moved small" data-testid="yc-moved">{{ t('yp.chat.moved') }}</p>
         <p v-if="empty && writable" class="hello muted small">{{ t('yp.chat.hello_asker') }}</p>
         <DealChat :deal="v" side="customer" :at="at" :draft-key="`yp:${id}`" :typing-key="`yp:${id}`" :error-of="ypChatError" :title="v.other.name" @changed="load" />
         <div v-if="writable" class="tools">
@@ -102,6 +103,7 @@ async function addPhoto(e: Event) {
 .pin.gone small { color: #a15c07; white-space: normal; }
 .chat { display: grid; gap: 8px; }
 .hello { text-align: center; margin: 4px 0 0; }
+.moved { margin: 0; color: #a15c07; }
 .tools { display: flex; gap: 14px; border-top: 1px solid #f0e6d8; padding-top: 8px; }
 .tool { display: flex; align-items: center; gap: 4px; border: 0; background: none; color: #6b5a48; font: inherit; font-size: 14px; cursor: pointer; padding: 2px 0; }
 .pr { text-align: center; line-height: 1.6; }

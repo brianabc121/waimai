@@ -43,6 +43,8 @@ async function act(h: AdminYpHeld, what: 'merge' | 'create' | 'drop', code = '')
       await dropYpHeld(h.id, why); note.value = t('ad.yp.ip.dropped')
     }
     list.value = list.value.filter(x => x.id !== h.id)
+    // the page is done, there are more waiting
+    if (!list.value.length && more.value) await load()
     emit('changed')
   } catch (e) { error.value = say(e) } finally { busy.value = 0 }
 }
@@ -69,7 +71,7 @@ const where = (h: AdminYpHeld) => [h.input.address, ...(h.input.phones ?? [])].f
                 <small class="muted">{{ t('ad.yp.ip.key', { name: h.key_name }) }}<template v-if="h.job_id"> · {{ t('ad.yp.ip.job', { id: h.job_id }) }}</template>
                   <template v-if="h.ref"> · {{ h.ref }}</template> · {{ fmtDateTime(h.created_at) }}</small>
                 <template v-if="status === 'pending'">
-                  <input v-model="notes[h.id]" maxlength="300" :placeholder="t('ad.yp.ip.note_ph')" data-testid="cyi-why" />
+                  <input v-model="notes[h.id]" maxlength="200" :placeholder="t('ad.yp.ip.note_ph')" data-testid="cyi-why" />
                   <div class="acts">
                     <button type="button" class="btn small" :disabled="!!busy" data-testid="cyi-create" @click="act(h, 'create')">{{ t('ad.yp.ip.create') }}</button>
                     <button type="button" class="btn small bad" :disabled="!!busy" data-testid="cyi-drop" @click="act(h, 'drop')">{{ t('ad.yp.ip.drop') }}</button>
@@ -89,7 +91,7 @@ const where = (h: AdminYpHeld) => [h.input.address, ...(h.input.phones ?? [])].f
           </template>
         </tbody>
       </table>
-      <button v-if="more" type="button" class="btn link small more" @click="load(true)">{{ t('ad.yp.more', { n: 50 }) }}</button>
+      <button v-if="more" type="button" class="btn link small more" @click="load(true)">{{ t('ad.yp.more', { n: 20 }) }}</button>
     </div>
   </div>
 </template>

@@ -499,6 +499,7 @@ extend({
   'msg.yp.claim_no': ['你对 {name} 的认领没有通过：{why}', 'Your claim of {name} was not agreed: {why}'],
   'msg.yp.claim_moved': ['{name} 经平台核实是别人的店，已经转给对方', 'The platform found {name} to be someone else’s: it is theirs now'],
   'msg.yp.claim_gone': ['{name} 已经被人用条目上的电话认领了；如果是你的店，可以在那一页申诉', '{name} was claimed with its number by someone else; if it is yours, appeal on its page'],
+  'msg.yp.claim_store': ['{name} 已经由平台上的店铺认领了；如果是你的店，请联系平台客服', '{name} was claimed by the store on the platform; if it is yours, ask the platform’s support'],
   'msg.yp.number_held': ['有人说 {name} 上的号码是他的私人号码：号码先藏起来，平台核对中', 'Someone says a number on {name} is their private one: it is hidden while the platform looks'],
   'msg.yp.number_removed': ['{name} 上有一个号码经平台核实是别人的私人号码，已经拿掉', 'A number on {name} was found to be someone else’s private one and was taken off'],
   'msg.yp.number_kept': ['你说 {name} 上的号码是你的：平台核对后没有拿掉。{why}', 'You said a number on {name} is yours: the platform looked and kept it. {why}'],

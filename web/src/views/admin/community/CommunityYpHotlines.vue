@@ -33,8 +33,8 @@ onMounted(async () => {
 })
 
 function edit(h: AdminYpHotline) {
-  Object.assign(f, { id: h.id, country: h.country, plaza_id: h.plaza_id ?? 0, names: { zh: h.names.zh ?? '', en: h.names.en ?? '' },
-    notes: { zh: h.notes.zh ?? '', en: h.notes.en ?? '' }, phone: h.phone, source: h.source ?? '', sort: h.sort, checked: false })
+  Object.assign(f, { id: h.id, country: h.country, plaza_id: h.plaza_id ?? 0, names: { ...h.names, zh: h.names.zh ?? '', en: h.names.en ?? '' },
+    notes: { ...h.notes, zh: h.notes.zh ?? '', en: h.notes.en ?? '' }, phone: h.phone, source: h.source ?? '', sort: h.sort, checked: false })
   editing.value = true
 }
 function add() { Object.assign(f, blank()); editing.value = true }

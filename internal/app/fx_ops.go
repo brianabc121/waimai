@@ -229,9 +229,17 @@ func (a *App) FxOpsPush(ctx context.Context, key *OpsKey, in FxPushIn) (*FxPushO
 				return fxErrNotPush(c)
 			}
 		}
-		saved, held, err := a.fxIngestTx(ctx, tx, fx.Clean(rows), by)
+		saved, _, err := a.fxIngestTx(ctx, tx, fx.Clean(rows), by)
 		if err != nil {
 			return err
+		}
+		// what waits for a person, also one that waited already at another
+		// price (review bea0966 B53-14)
+		held := 0
+		for _, st := range by.out {
+			if st == "held" {
+				held++
+			}
 		}
 		out.Saved, out.Held = saved, held
 		if saved > 0 {
@@ -260,8 +268,7 @@ func (a *App) FxOpsPush(ctx context.Context, key *OpsKey, in FxPushIn) (*FxPushO
 		fxForget()
 	}
 	if out.Held > 0 {
-		a.fxAlert(ctx, "held", fmt.Sprintf("汇率页：接口（%s）推的 %d 个汇率跳得太多，先扣下了，请到平台后台“系统 → 汇率 → 待确认”看一眼",
-			key.Name, out.Held))
+		a.fxTellHeld(ctx, false)
 	}
 	return out, nil
 }
@@ -307,6 +314,9 @@ func (a *App) FxOpsFix(ctx context.Context, key *OpsKey, in FxFixIn) (*FxHeld, e
 		} else if !known {
 			return OpenFieldError("ccy", "no such currency on the rates page")
 		}
+		if err := fxIngestLock(ctx, tx); err != nil {
+			return err
+		}
 		// told against the day's own price, else the trading day before
 		var prevDay *string
 		var prev *float64
@@ -337,7 +347,7 @@ func (a *App) FxOpsFix(ctx context.Context, key *OpsKey, in FxFixIn) (*FxHeld, e
 	if err != nil {
 		return nil, err
 	}
-	a.fxAlert(ctx, "fix", fmt.Sprintf("汇率页：接口（%s）报 %s %s 的汇率不对，请到平台后台“系统 → 汇率 → 待确认”看一眼", key.Name, c, day))
+	a.fxTellHeld(ctx, true)
 	return fxScanHeld(a.DB.QueryRow(ctx, `SELECT `+fxHeldCols+` FROM `+fxHeldFrom+` WHERE h.id=$1`, id))
 }
 

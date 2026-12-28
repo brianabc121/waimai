@@ -43,8 +43,11 @@ const tab = ref<Tab>(tabOf(route.query.tab))
 watch(tab, v => void router.replace({ query: { ...route.query, tab: v === 'review' ? undefined : v, id: undefined, form: undefined } }))
 watch(() => route.query.tab, q => { if (tab.value !== tabOf(q)) tab.value = tabOf(q) })
 const listTab = computed<AdminYpTab | null>(() => (ADMIN_YP_TABS as string[]).includes(tab.value) ? tab.value as AdminYpTab : null)
-const error = ref(''), note = ref('')
+const error = ref(''), note = ref(''), noteBad = ref(false)
 const say = (e: unknown) => e instanceof ApiError ? e.message : String(e)
+// what a press came to: done, or refused and nothing changed (never on green)
+function told(s: string, bad = false) { note.value = s; noteBad.value = bad }
+const refused = (e: unknown) => told(say(e), true)
 
 // ---- the list ----
 const f = reactive({ q: '', country: '' })
@@ -96,7 +99,7 @@ const form = computed(() => route.query.form === 'new' ? 'new' : route.query.for
 const openForm = (v: 'new' | 'edit') => router.replace({ query: { ...route.query, form: v, id: v === 'new' ? undefined : route.query.id } })
 const closeForm = () => router.replace({ query: { ...route.query, form: undefined } })
 async function formSaved(id: number) {
-  note.value = t('ad.yp.saved')
+  told(t('ad.yp.saved'))
   await router.replace({ query: { ...route.query, form: undefined, id: String(id) } })
   await Promise.all([read(), load()])
 }
@@ -104,7 +107,7 @@ async function confirmCur() {
   const e = cur.value
   if (!e || busy.value) return
   busy.value = true; note.value = ''
-  try { await confirmAdminYp(e.id); note.value = t('ad.yp.pf.confirmed'); await Promise.all([read(), load()]) } catch (err) { note.value = say(err) } finally { busy.value = false }
+  try { await confirmAdminYp(e.id); told(t('ad.yp.pf.confirmed')); await Promise.all([read(), load()]) } catch (err) { refused(err) } finally { busy.value = false }
 }
 // one the keys put in (YY63, YY67): not checked yet, checked over 180 days ago, or checked on a day
 const importLine = (e: AdminYp) => !e.verified ? t('ad.yp.im.unchecked') : e.due ? t('ad.yp.im.due') : t('ad.yp.im.checked', { d: fmtDate(e.confirmed_at) })
@@ -112,21 +115,21 @@ async function confirmImported() {
   const e = cur.value
   if (!e || busy.value) return
   busy.value = true; note.value = ''
-  try { await confirmAdminYp(e.id); note.value = t('ad.yp.im.confirmed'); await Promise.all([read(), load()]) } catch (err) { note.value = say(err) } finally { busy.value = false }
+  try { await confirmAdminYp(e.id); told(t('ad.yp.im.confirmed')); await Promise.all([read(), load()]) } catch (err) { refused(err) } finally { busy.value = false }
 }
 async function deleteCur() {
   const e = cur.value
   if (!e || busy.value) return
   note.value = ''
-  if (!why.value.trim()) { note.value = t('ad.yp.need_why'); return }
+  if (!why.value.trim()) { told(t('ad.yp.need_why'), true); return }
   if (!window.confirm(t('ad.yp.pf.del_confirm', { name: e.name }))) return
   busy.value = true
   try {
     await deleteAdminYp(e.id, why.value.trim())
-    why.value = ''; note.value = t('ad.yp.done')
+    why.value = ''; told(t('ad.yp.done'))
     await router.replace({ query: { ...route.query, id: undefined } })
     await load()
-  } catch (err) { note.value = say(err) } finally { busy.value = false }
+  } catch (err) { refused(err) } finally { busy.value = false }
 }
 const why = ref(''), busy = ref(false), moveTo = ref('')
 watch(openId, () => { why.value = ''; void read() }, { immediate: true })
@@ -143,26 +146,26 @@ async function set(v: { category?: string; verified?: boolean; fold?: boolean })
   const e = cur.value
   if (!e || busy.value) return
   note.value = ''
-  if (v.fold && !why.value.trim()) { note.value = t('ad.yp.need_why'); return }
+  if (v.fold && !why.value.trim()) { told(t('ad.yp.need_why'), true); return }
   busy.value = true
   try {
     await setAdminYp(e.id, { ...v, note: why.value.trim() })
-    note.value = t('ad.yp.saved'); why.value = ''
+    told(t('ad.yp.saved')); why.value = ''
     await Promise.all([read(), load()])
-  } catch (err) { note.value = say(err) } finally { busy.value = false }
+  } catch (err) { refused(err) } finally { busy.value = false }
 }
 async function block(days: number) {
   const e = cur.value
   if (!e || busy.value) return
   note.value = ''
-  if (days !== 0 && !why.value.trim()) { note.value = t('ad.yp.need_why'); return }
+  if (days !== 0 && !why.value.trim()) { told(t('ad.yp.need_why'), true); return }
   if (days !== 0 && !window.confirm(t('ad.yp.block_confirm', { name: who.value?.nickname ?? '' }))) return
   busy.value = true
   try {
     await blockYpKeeper(e.id, days, why.value.trim())
-    why.value = ''; note.value = t('ad.yp.done')
+    why.value = ''; told(t('ad.yp.done'))
     await Promise.all([read(), load()])
-  } catch (err) { note.value = say(err) } finally { busy.value = false }
+  } catch (err) { refused(err) } finally { busy.value = false }
 }
 
 // ---- categories (HY59) ----
@@ -171,7 +174,14 @@ const allSubs = computed(() => cats.value.flatMap(c => (c.subs ?? []).map(s => (
 const adding = reactive({ parent: '', slug: '', zh: '', en: '', icon: '' })
 async function loadCats() {
   ;[cats.value, storeMap.value] = await Promise.all([adminYpCategories().catch(e => { error.value = say(e); return [] }), ypStoreMap().catch(() => [])])
+  for (const c of cats.value) { keepCat(c); for (const x of c.subs ?? []) keepCat(x) }
+  for (const m of storeMap.value) kept.set('map:' + m.source, m.category)
 }
+// what the server has of a row changed in place: put back when it refuses the
+// change, so that the page never shows what was not saved
+const kept = new Map<string, unknown>()
+const catNow = (c: YpCategory) => ({ mode: c.mode, kinds: [...c.kinds], icon: c.icon, sort: c.sort, hidden: c.hidden })
+const keepCat = (c: YpCategory) => { kept.set('cat:' + c.id, catNow(c)) }
 // the shops' map (HY45): a business type, a mall category, the rest
 const storeMap = ref<YpStoreMapRow[]>([])
 const mapTo = computed(() => allSubs.value.filter(x => x.s.kinds.includes('business') && (x.s.mode === 'open' || x.s.mode === 'held')))
@@ -183,14 +193,16 @@ function srcName(m: YpStoreMapRow) {
 }
 async function setMap(m: YpStoreMapRow) {
   note.value = ''
-  try { await setYpStoreMap(m.source, m.category); note.value = t('ad.yp.saved') } catch (e) { note.value = say(e) }
+  const want = m.category
+  try { await setYpStoreMap(m.source, want); kept.set('map:' + m.source, want); told(t('ad.yp.saved')) } catch (e) { m.category = kept.get('map:' + m.source) as string; refused(e) }
 }
 async function saveCat(c: YpCategory, parent = '') {
   note.value = ''
   try {
     await saveYpCategory(c.id, { parent, slug: c.slug, names: c.names, mode: c.mode, kinds: c.kinds, icon: c.icon ?? '', sort: c.sort, hidden: !!c.hidden })
-    note.value = t('ad.yp.saved')
-  } catch (e) { note.value = say(e) }
+    keepCat(c)
+    told(t('ad.yp.saved'))
+  } catch (e) { Object.assign(c, kept.get('cat:' + c.id)); keepCat(c); refused(e) }
 }
 function toggleKind(c: YpCategory, parent: string, k: string) {
   c.kinds = c.kinds.includes(k as never) ? c.kinds.filter(x => x !== k) : [...c.kinds, k as never]
@@ -204,14 +216,14 @@ async function addCat() {
     await saveYpCategory(0, { parent: adding.parent, slug: adding.slug.trim(), names: { zh: adding.zh.trim(), en: adding.en.trim() || adding.zh.trim() },
       mode: 'open', kinds: ['business', 'person', 'org'], icon: adding.parent ? '' : adding.icon.trim(), sort: ((top?.subs?.length ?? cats.value.length) + 1) * 10, hidden: false })
     Object.assign(adding, { slug: '', zh: '', en: '', icon: '' })
-    note.value = t('ad.yp.saved')
+    told(t('ad.yp.saved'))
     await loadCats()
-  } catch (e) { note.value = say(e) }
+  } catch (e) { refused(e) }
 }
 async function delCat(c: YpCategory) {
   if (!window.confirm(t('ad.yp.cat_del_confirm', { name: catName(c) }))) return
   note.value = ''
-  try { await deleteYpCategory(c.id); await loadCats() } catch (e) { note.value = say(e) }
+  try { await deleteYpCategory(c.id); await loadCats() } catch (e) { refused(e) }
 }
 
 // ---- the numbers (HY62) ----
@@ -225,30 +237,37 @@ async function saveRules() {
   try {
     rules.value = await saveYpRules({ ...rules.value, reserved_words: lines(words.reserved_words), banned_words: lines(words.banned_words), held_words: lines(words.held_words), homes_words: lines(words.homes_words) })
     wordsFrom(rules.value)
-    note.value = t('ad.yp.saved')
-  } catch (e) { note.value = say(e) }
+    told(t('ad.yp.saved'))
+  } catch (e) { refused(e) }
 }
 
 // ---- each country's switch ----
 const countries = ref<YpCountry[]>([])
 const regions = (() => { try { return new Intl.DisplayNames([intlTag()], { type: 'region' }) } catch { return null } })()
 const countryName = (cc: string) => { try { return regions?.of(cc) || cc } catch { return cc } }
-async function setCountry(c: YpCountry) {
+async function setCountry(c: YpCountry): Promise<boolean> {
   note.value = ''
-  try { await setYpCountry(c.code, c.mode); note.value = t('ad.yp.saved') } catch (e) { note.value = say(e) }
+  const want = c.mode
+  try { await setYpCountry(c.code, want); kept.set('cc:' + c.code, want); told(t('ad.yp.saved')); return true } catch (e) {
+    c.mode = (kept.get('cc:' + c.code) as YpCountry['mode'] | undefined) ?? c.mode
+    refused(e)
+    return false
+  }
 }
 const addingCC = reactive({ cc: '', mode: 'off' as YpCountry['mode'] })
 async function addCountry() {
   const cc = addingCC.cc.trim().toUpperCase()
   if (!/^[A-Z]{2}$/.test(cc)) return
   const c = { code: cc, mode: addingCC.mode, entries: 0 }
-  await setCountry(c)
-  if (note.value === t('ad.yp.saved')) { countries.value = [...countries.value.filter(x => x.code !== cc), c].sort((a, b) => a.code.localeCompare(b.code)); addingCC.cc = '' }
+  if (await setCountry(c)) { countries.value = [...countries.value.filter(x => x.code !== cc), c].sort((a, b) => a.code.localeCompare(b.code)); addingCC.cc = '' }
 }
 watch(tab, async v => {
   if (v === 'cats' && !cats.value.length) await loadCats()
   if (v === 'rules' && !rules.value) { rules.value = await ypRules().catch(e => { error.value = say(e); return null }); if (rules.value) wordsFrom(rules.value) }
-  if (v === 'countries' && !countries.value.length) countries.value = await ypCountries().catch(e => { error.value = say(e); return [] })
+  if (v === 'countries' && !countries.value.length) {
+    countries.value = await ypCountries().catch(e => { error.value = say(e); return [] })
+    for (const c of countries.value) kept.set('cc:' + c.code, c.mode)
+  }
 }, { immediate: true })
 // the categories to move an entry to
 watch(cur, async v => { if (v && !cats.value.length) await loadCats() })
@@ -270,7 +289,7 @@ watch(() => route.query.form, async v => { if (v && !cats.value.length) await lo
         <i v-if="k === 'hotlines' && counts.hotlines" class="n hot" :title="t('ad.yp.due_h')" data-testid="cyy-hot-due">{{ counts.hotlines }}</i></button>
     </div>
     <div v-if="error" class="banner bad">{{ error }}</div>
-    <div v-if="note" class="banner ok" data-testid="cyy-note" @click="note = ''">{{ note }}</div>
+    <div v-if="note" class="banner" :class="noteBad ? 'bad' : 'ok'" data-testid="cyy-note" :data-bad="noteBad || undefined" @click="note = ''">{{ note }}</div>
 
     <template v-if="listTab">
       <div class="cyy-bar">

@@ -435,10 +435,11 @@ func (a *App) dealWritable(ctx context.Context, tx pgx.Tx, p DealParty, t *dealT
 		}
 	}
 	if t.Kind == "yp" {
-		// a directory entry deleted or taken down: only read (yp_ask.go)
-		if _, gone, err := ypAskEntry(ctx, tx, t.ID); err != nil {
+		// a directory entry deleted, taken down or kept by another now: only
+		// read (yp_ask.go)
+		if e, gone, err := ypAskEntry(ctx, tx, t.ID); err != nil {
 			return false, err
-		} else if gone {
+		} else if gone || ypAskMoved(e, t) {
 			return false, errDealClosed
 		}
 	}

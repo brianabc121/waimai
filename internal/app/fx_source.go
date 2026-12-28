@@ -22,6 +22,8 @@ import (
 var (
 	fxClientsMu sync.Mutex
 	fxClients   = map[string]*fx.Frankfurter{}
+	// fxOXRBase is a test's server in place of Open Exchange Rates, "" its own
+	fxOXRBase string
 )
 
 // fxFrankfurter keeps one client per address, with its list of currencies.
@@ -72,7 +74,11 @@ func (a *App) fxSources() (fx.Live, fx.Archive) {
 			return c, c
 		}
 	case "oxr":
-		return fx.NewOXR(a.fxSetting("FX_OXR_APP_ID")), fxFrankfurter("")
+		o := fx.NewOXR(a.fxSetting("FX_OXR_APP_ID"))
+		if fxOXRBase != "" {
+			o.Base = fxOXRBase
+		}
+		return o, fxFrankfurter("")
 	}
 	c := fxFrankfurter("")
 	return c, c
