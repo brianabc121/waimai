@@ -73,9 +73,23 @@ func TestR13OpsInterface(t *testing.T) {
 	// and none at all is none
 	oc.want(200, "", "POST", "/accounts/"+strconv.FormatInt(id, 10)+"/resume", nil, "Idempotency-Key", uniq("i"))
 
-	// B54a-3: the inbox says what to ask with next
-	if _, out := oc.want(200, "", "GET", "/inbox?since=7", nil); out["next"] != float64(7) || out["more"] != false {
-		t.Fatalf("nothing new: %v", out)
+	// B54a-3: the inbox says what to ask with next. It is that of every
+	// account there is, those of other tests too: read to its end first
+	since := 0.0
+	for i := 0; ; i++ {
+		_, out := oc.want(200, "", "GET", "/inbox?since="+strconv.FormatInt(int64(since), 10), nil)
+		n := len(out["items"].([]any))
+		next, _ := out["next"].(float64)
+		if n == 0 {
+			if next != since || out["more"] != false {
+				t.Fatalf("nothing new after %v: %v", since, out)
+			}
+			break
+		}
+		if next <= since || i > 1000 {
+			t.Fatalf("%d entries after %v, and to ask with next: %v", n, since, out["next"])
+		}
+		since = next
 	}
 	// B54a-25: a number past the 2^31 is none, not an error of ours
 	for _, p := range []string{"/admin/ops/posts?account_id=9000000000", "/admin/ops/overview?plaza_id=9000000000", "/admin/ops/news?key_id=9000000000"} {
