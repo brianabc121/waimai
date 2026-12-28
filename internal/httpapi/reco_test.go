@@ -60,6 +60,8 @@ func TestRecoOverHTTP(t *testing.T) {
 	anon.want(401, "UNAUTHENTICATED", "POST", "/admin/community/reco/tags", map[string]any{})
 	ann.want(401, "UNAUTHENTICATED", "POST", "/admin/community/reco/tags/run", map[string]any{})
 	ann.want(401, "UNAUTHENTICATED", "POST", "/admin/community/reco/similar/run", map[string]any{})
+	anon.want(401, "UNAUTHENTICATED", "POST", "/admin/community/reco/grow", map[string]any{})
+	ann.want(401, "UNAUTHENTICATED", "POST", "/admin/community/reco/grow", map[string]any{})
 	ann.want(401, "UNAUTHENTICATED", "PUT", "/admin/community/reco/tags/1", map[string]any{})
 	ann.want(401, "UNAUTHENTICATED", "POST", "/admin/community/reco/tags/1/merge", map[string]any{"into": 2})
 	ann.want(401, "UNAUTHENTICATED", "PUT", "/admin/community/reco/keywords/1", map[string]any{"off": true})
@@ -77,6 +79,23 @@ func TestRecoOverHTTP(t *testing.T) {
 	// which posts are alike, counted now rather than within the hour (RC81)
 	if out := admin.want(200, "", "POST", "/admin/community/reco/similar/run", map[string]any{}); out["counted"] == nil {
 		t.Fatalf("counted now: %v", out)
+	}
+	// the tags growing by themselves (§25.11): the page says what the daily
+	// look goes by, and the look can be had now; no model reads posts here,
+	// so nothing is made
+	grow := page["grow"].(map[string]any)
+	if grow["model_on"] != false || grow["min_posts"] != 6.0 || grow["min_writers"] != 4.0 || grow["night_max"] != 2.0 || grow["keep_days"] != 30.0 {
+		t.Fatalf("how the tags grow: %v", grow)
+	}
+	if byCode := page["tags"].([]any)[0].(map[string]any); byCode["made_by"] != "seed" {
+		t.Fatalf("who made the first tag: %v", byCode["made_by"])
+	}
+	looked := admin.want(200, "", "POST", "/admin/community/reco/grow", map[string]any{})
+	if looked["asked"] != false || looked["note"] != "no_model" || len(looked["made"].([]any)) != 0 || looked["hot"] == nil || looked["day"] == "" {
+		t.Fatalf("the look had now: %v", looked)
+	}
+	if last := admin.want(200, "", "GET", "/admin/community/reco/tags", nil)["grow"].(map[string]any)["last"].(map[string]any); last["day"] != looked["day"] {
+		t.Fatalf("the last look on the page: %v", last)
 	}
 	if after := admin.want(200, "", "GET", "/admin/community/reco/tags", nil); after["tagged"].(float64) < 1 {
 		t.Fatalf("after working them out: tagged %v of %v", after["tagged"], after["posts"])

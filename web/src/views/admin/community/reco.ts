@@ -13,6 +13,25 @@ export interface RecoTag {
   // posts of the last 30 days the model said are about it first, and of them
   // those the rules too found it in (§25.9)
   by_model: number; by_rule: number
+  // seed: came with the system; platform: added on this page; auto: grew by
+  // itself (§25.11), made_of saying on what. kept: one that grew and the
+  // platform has saved since; retired: one that grew, went cold and was
+  // switched off by itself
+  made_by: 'seed' | 'platform' | 'auto'; made_of?: { day?: string; posts?: number; writers?: number; why?: string }
+  kept?: boolean; retired?: boolean
+}
+// the tags growing by themselves (§25.11): the numbers the daily look goes by
+// and what the last one did
+export interface RecoGrowMade { id: number; code: string; name: string; posts: number; writers: number }
+export interface RecoGrowDropped { code: string; name: string; why: string; posts: number; writers: number }
+export interface RecoGrowHot { id: number; word: string; posts: number; writers: number }
+export interface RecoGrowRun {
+  day: string; ran_at: string; asked: boolean; model: string; posts: number; loose: number; note: string
+  made: RecoGrowMade[]; dropped: RecoGrowDropped[]; retired: RecoGrowMade[]; hot: RecoGrowHot[]
+}
+export interface RecoGrow {
+  model_on: boolean; days: number; loose_min: number; night_max: number; live_max: number; min_posts: number; min_writers: number; keep_days: number
+  last: RecoGrowRun | null
 }
 // how well the rules alone say what a post is about, beside the model (§25.9)
 export interface RecoAgree {
@@ -23,6 +42,7 @@ export interface RecoTagsPage {
   groups: string[]; tags: RecoTag[]
   posts: number; tagged: number; by_model: number; waiting: number; keywords: number
   agree: RecoAgree
+  grow: RecoGrow
 }
 export interface RecoTagIn { code?: string; group: string; life: string; sort: number; names: Record<string, string>; words: string[]; off: boolean }
 export interface RecoKeyword { id: number; word: string; shown: string; off: boolean; into?: string; posts: number; posts_30: number; fans: number }
@@ -54,6 +74,7 @@ export const recoTags = () => get<RecoTagsPage>(`${A}/tags`)
 export const saveRecoTag = (id: number, t: RecoTagIn) => id ? put<RecoTag>(`${A}/tags/${id}`, t) : post<RecoTag>(`${A}/tags`, t)
 export const mergeRecoTag = (id: number, into: number) => post(`${A}/tags/${id}/merge`, { into })
 export const runRecoTags = () => post<{ tagged: number }>(`${A}/tags/run`, {})
+export const growRecoTags = () => post<RecoGrowRun>(`${A}/grow`, {})
 export const recoKeywords = (q: string, state: string, page: number) => get<RecoKeywordList>(`${A}/keywords${qs({ q, state, page })}`)
 export const setRecoKeyword = (id: number, off: boolean) => put(`${A}/keywords/${id}`, { off })
 export const mergeRecoKeyword = (id: number, into: number) => post(`${A}/keywords/${id}/merge`, { into })
@@ -125,6 +146,34 @@ extend({
   'cy.rt.h_posts': ['最近 30 天动态', 'Posts, 30 days'], 'cy.rt.h_fans': ['多少人感兴趣', 'Readers into it'],
   'cy.rt.h_fans_tip': ['长期兴趣里还记着它的读者（没有选“少看这类”的）', 'Readers whose long-term interests still hold it (and who did not ask to see less of it)'], 'cy.rt.h_state': ['状态', 'State'],
   'cy.rt.on': ['在用', 'In use'], 'cy.rt.off': ['已停用', 'Off'], 'cy.rt.merged': ['已合并到 {name}', 'Merged into {name}'],
+  // the tags growing by themselves (§25.11)
+  'cy.rg.title': ['分类自己长', 'Tags that grow by themselves'],
+  'cy.rg.how': ['系统每天看一遍最近 {days} 天对不上任何分类的动态。同一类内容有 {posts} 条以上、出自 {writers} 个以上不同的人，就自动加一个分类（一次最多 {night} 个，在用的到 {max} 个为止）。自动加的分类过了 {keep} 天还没人发、没人感兴趣，会自动停用；你在这里改过并保存的，就归你管，不再自动停用。不会加健康、宗教、政治立场、性取向、收入债务这些分类。读者不会收到任何提示。',
+    'Once a day the system looks at the last {days} days\' posts that fit no tag. Where {posts} or more of a kind were written by {writers} or more different people, it adds a tag ({night} a time at most, until {max} are in use). A tag added this way that nobody writes under nor likes after {keep} days is switched off again; one you have changed and saved here is yours and stays. No tag is made about health, religion, political views, sexual orientation, income or debt. Readers are told nothing.'],
+  'cy.rg.no_model': ['现在没有模型在读动态（“社区 → 设置”里的 AI 审核没开，或者模型接入没配好），系统不会自己加分类。下面的热词可以点“做成分类”手工加。',
+    'No model is reading posts now (AI review is off under Community → Settings, or no model line is set up), so no tag is added by itself. A busy keyword below can be made a tag by hand.'],
+  'cy.rg.never': ['还没看过。每天自动看一遍，也可以点“现在看一遍”。', 'Not looked at yet. It is looked at once a day; “Look now” does it at once.'],
+  'cy.rg.last': ['上一次 {when}：看了 {posts} 条动态，其中 {loose} 条的内容对不上任何分类（AI 没给它分类，正文里也没有哪个分类的关键词，只按话题或店铺类型归了类）。',
+    'Last look {when}: {posts} posts, {loose} of them about nothing a tag covers (the model gave none and no tag’s word is in the text: only the topic or the kind of store placed them).'],
+  'cy.rg.made': ['加了', 'Added'], 'cy.rg.made_row': ['{name}（{posts} 条动态、{writers} 个人在发）', '{name} ({posts} posts by {writers} people)'],
+  'cy.rg.dropped': ['模型提了但没加', 'Proposed, not added'], 'cy.rg.dropped_row': ['{name}：{why}', '{name}: {why}'],
+  'cy.rg.retired': ['冷了，自动停用', 'Went cold, switched off'],
+  'cy.rg.nothing': ['模型看过了，没有该加的分类。', 'The model looked: no tag is due.'],
+  'cy.rg.n.no_model': ['没有模型在读动态，这次没有问模型。', 'No model reads posts, so none was asked.'],
+  'cy.rg.n.full': ['在用的分类已经到 {max} 个，不再自动加。', '{max} tags are in use: no more are added by themselves.'],
+  'cy.rg.n.few': ['对不上分类的动态不到 {n} 条，不用加。', 'Fewer than {n} posts fit no tag: nothing to add.'],
+  'cy.rg.n.refused': ['模型没有回答。', 'The model did not answer.'], 'cy.rg.n.unread': ['模型的回答看不懂。', 'The model’s answer could not be read.'],
+  'cy.rg.n.error': ['问模型时出错：{msg}', 'Asking the model failed: {msg}'],
+  'cy.rg.w.taken': ['和已有的分类重了', 'a tag like it exists'], 'cy.rg.w.group': ['模型给的内容不合格式', 'not well-formed'], 'cy.rg.w.name': ['模型给的内容不合格式', 'not well-formed'],
+  'cy.rg.w.sensitive': ['属于不设的敏感分类', 'a sensitive kind no tag is made of'], 'cy.rg.w.few_words': ['没有能用来认它的词', 'no words to find it by'],
+  'cy.rg.w.thin': ['发的人还不够多（{posts} 条、{writers} 个人）', 'too few write about it ({posts} posts by {writers} people)'],
+  'cy.rg.w.night': ['一次加够了，留到下一次', 'enough added for one look'], 'cy.rg.w.full': ['在用的分类已经够多', 'enough tags in use'],
+  'cy.rg.hot': ['对不上分类的动态里常出现的词', 'Keywords busy among posts that fit no tag'], 'cy.rg.hot_none': ['没有。', 'None.'],
+  'cy.rg.hot_row': ['{word} · {posts} 条', '{word} · {posts}'], 'cy.rg.hot_tip': ['最近 {days} 天 {posts} 条动态、{writers} 个人在发', '{posts} posts by {writers} people in the last {days} days'],
+  'cy.rg.make': ['做成分类', 'Make a tag'], 'cy.rg.run': ['现在看一遍', 'Look now'], 'cy.rg.ran': ['看过了', 'Looked'],
+  'cy.rg.auto': ['自动加的', 'Grew by itself'], 'cy.rg.auto_kept': ['自动加的，已归你管', 'Grew by itself, now yours'],
+  'cy.rg.auto_of': ['{day} 自动加的：当时 {posts} 条动态、{writers} 个人在发。', 'Added by itself on {day}: {posts} posts by {writers} people then.'],
+  'cy.rg.cold': ['冷了，自动停用', 'Went cold, off'],
   'cy.rt.g.food': ['吃喝', 'Food & drink'], 'cy.rt.g.shop': ['买东西', 'Shopping'], 'cy.rt.g.life': ['海外生活', 'Life abroad'],
   'cy.rt.g.work': ['工作和生意', 'Work & business'], 'cy.rt.g.family': ['家庭', 'Family'], 'cy.rt.g.fun': ['玩', 'Fun'],
   'cy.rt.g.people': ['人和事', 'People & stories'], 'cy.rt.g.news': ['时事', 'News'], 'cy.rt.g.help': ['互助', 'Helping out'],

@@ -453,7 +453,9 @@ func aiPriority(u AIUse) string {
 	case "relay_test":
 		return "realtime"
 	case "translate_menu", "translate_platform", "translate_ui", "relay_check", "assistant_debug",
-		"assistant_learn", "assistant_compress", "assistant_batch", "geo_check":
+		"assistant_learn", "assistant_compress", "assistant_batch", "geo_check",
+		// the nightly look at the interest tags (docs/PLAZA_RECO_DESIGN.md §25.11)
+		"reco_grow":
 		return "background"
 	}
 	return "normal"

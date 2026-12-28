@@ -151,6 +151,7 @@ var workerTasks = []struct {
 	// where the heat's tiers start and the average of each kind of post,
 	// once a day (docs/PLAZA_RECO_DESIGN.md RC21)
 	{"heat_night", heatNightInterval},
+	{"tag_grow", tagGrowInterval},
 	// what the day before brought each writer, a line a day at most
 	// (docs/PLAZA_RECO_DESIGN.md RC74)
 	{"post_digest", postDigestInterval},
@@ -225,6 +226,7 @@ type Worker struct {
 	lastPostTags    time.Time
 	lastPostSimilar time.Time
 	lastHeatNight   time.Time
+	lastTagGrow     time.Time
 	lastPostDigest  time.Time
 	lastFollows     time.Time
 	lastLevels      time.Time
@@ -532,6 +534,10 @@ func (w *Worker) tickSlow(ctx context.Context) {
 	if time.Since(w.lastHeatNight) > heatNightInterval {
 		w.runTask(ctx, "heat_night", a.RunHeatNight)
 		w.lastHeatNight = time.Now()
+	}
+	if time.Since(w.lastTagGrow) > tagGrowInterval {
+		w.runTask(ctx, "tag_grow", a.RunTagGrow)
+		w.lastTagGrow = time.Now()
 	}
 	if time.Since(w.lastPostDigest) > postDigestInterval {
 		w.runTask(ctx, "post_digest", a.RunPostDigest)
