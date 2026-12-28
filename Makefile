@@ -1,4 +1,4 @@
-.PHONY: test build web site run migrate seed e2e pricing-check pricing-check-db balance-check open-shapes review-status review-plan review-record review-prs theme-check theme-new theme-lab nginx-check help-check
+.PHONY: test build web site run migrate seed e2e pricing-check pricing-check-db balance-check open-shapes review-status review-plan review-record review-prs theme-check theme-new theme-lab nginx-check help-check ci-check
 
 # Tests need a real PostgreSQL: TEST_DATABASE_URL=postgres://.../waimai_test
 test:
@@ -7,7 +7,7 @@ test:
 
 # 金额验算（docs/PRICING_CHECK.md）：凡是改动商品价格、订单金额都必须跑通。
 # 需要 TEST_DATABASE_URL；app 包要整包跑，最后的重放验算会检查前面所有测试建的订单。
-# app 整包在慢的机器上超过 go test 默认的 10 分钟会被掐断（不是测试失败），所以给 40 分钟；CI 也是 40 分钟（2026-12-23 起，之前 25 分钟，app 整包在 CI 上已经要 13–22 分钟）。
+# app 整包在慢的机器上超过 go test 默认的 10 分钟会被掐断（不是测试失败），所以给 40 分钟。CI 上 app 包分三份并行跑（tools/goshard，2026-12-28 起；整包在 CI 上 -race 要 35–52 分钟），每份 40 分钟。
 pricing-check:
 	go test -count=1 -v -run 'TestPricingCheck|TestPriceMatchesLegacy|TestItemDiscount|TestShare|TestPlatformPrice|TestPlatformCommission|TestFreight' ./internal/pricing/
 	go test -count=1 -p 1 -timeout 40m ./internal/app/
@@ -199,3 +199,7 @@ e2e:
 	$(E2E_NODE) e2e/zawgyi.cjs
 	$(E2E_NODE) e2e/longtext.cjs
 	$(E2E_NODE) e2e/helper.cjs
+
+# CI 规范（docs/CI_GUIDE.md 第 3 节 CI1–CI10）：改 .github/workflows/、e2e/ci.txt、tools/goshard 后跑；不要数据库，几秒。
+ci-check:
+	go test -count=1 ./tools/cicheck/

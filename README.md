@@ -98,7 +98,7 @@ make pricing-check              # 金额验算，动商品价格、订单金额�
 make balance-check              # 余额验算（含金额验算），动余额时必须全过（docs/BALANCE_CHECK.md）
 ```
 
-全量测试和整轮 e2e 用时长，平时推分支让 GitHub CI 跑（`.github/workflows/ci.yml`，e2e 分三组并行，名单在 `e2e/ci.txt`）。只改 `docs/` 和 `.md` 的 PR 跳过后端测试和 e2e。
+全量测试和整轮 e2e 用时长，平时推分支让 GitHub CI 跑（`.github/workflows/ci.yml`，后端测试分三份、e2e 分六组并行，e2e 名单在 `e2e/ci.txt`，后端怎么分见 `tools/goshard`）。只改 `docs/` 和 `.md` 的 PR 跳过后端测试和 e2e 的步骤（算通过）。
 
 浏览器端到端流程（需要已启动服务、已载入演示数据、开启 `OTP_DEV_ECHO`，并安装 Playwright）：
 

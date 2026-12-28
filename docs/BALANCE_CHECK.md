@@ -74,7 +74,7 @@ make balance-check      # = make pricing-check + 余额接口测试
 | 过完月份的服务费月账单存下来，每小时核对从上次查到的地方接着算（docs/RECOMPUTE_DESIGN.md CF5、CF9、CF10） | `internal/app/fee_months_test.go`（`TestBalanceSampleBS96_FeeMonthsKept`、`TestFeeLinePages`、`TestHourlyCheckGoesOnFromBefore`、`TestFeeLineKindsAreTheBooks`）、`zz_pricecheck_test.go`（`TestFeeMonthsOverAll`） | 第 4 节 B-S96 逐分相等：三个月的月账单，存之前现算、存之后读存的，一字不差；改坏存的金额、笔数、多出一行都查得出，页面当场改回现算；所有测试留下的服务费账，存的每个月 = 账本现算，最近一个月的月底 = 现在欠的；店铺流水换了查法，150 家店的行和合计与按账户挑出来的一样；不改记账，凭证和账户不变 |
 | 接口 | `internal/httpapi/wallet_test.go`、`me_test.go`、`staff_money_test.go`、`staff_money2_test.go` | 流水、日终试算、权限、幂等键；员工付款收钱、往来账、收据照片；采购、付供应商、月结单、离职 |
 
-CI 每个 PR 都跑 `go test ./...`，上面的 Go 部分都在里面。
+CI 每个 PR 都跑 `go test ./...`，上面的 Go 部分都在里面。app 包在 CI 上分三份跑（2026-12-28 起，见 PRICING_CHECK.md 第 1 节末），全账本检查在每一份的最后各跑一遍；`make balance-check` 照旧整包跑。
 
 查线上或本地真实数据（只读）：
 
