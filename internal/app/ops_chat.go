@@ -131,6 +131,11 @@ func opsChatCounts(ctx context.Context, q Querier, threadID int64) (person, acco
 // mayOpsFirst says whether an account may write first to a person now
 // (YY52, YY53, YY56), in the caller's transaction.
 func mayOpsFirst(ctx context.Context, tx pgx.Tx, rules OpsRules, keyID, accountID, person int64) error {
+	// one account at a time asks about a person: two at once both read that
+	// nobody had written (review bea0966 B54b-4)
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('opsperson:' || $1::bigint::text))`, person); err != nil {
+		return err
+	}
 	var ok, off, blocked, harassed, recent, silent bool
 	if err := tx.QueryRow(ctx, `SELECT coalesce(p.ops_ok, true), p.off_at IS NOT NULL,
 			EXISTS (SELECT 1 FROM customer_blocks WHERE (customer_id=$1 AND blocked_id=$2) OR (customer_id=$2 AND blocked_id=$1)),
@@ -251,9 +256,9 @@ func (a *App) OpsStartChat(ctx context.Context, key *OpsKey, in OpsChatIn) (*Ops
 		return nil, err
 	}
 	if started {
-		err = opsLog(ctx, a.DB, opsAct{KeyID: key.ID, AccountID: o.ID, Action: "chat.start", Kind: "chat", ObjectID: out.ChatID, PlazaID: o.PlazaID})
+		a.opsDone(ctx, opsAct{KeyID: key.ID, AccountID: o.ID, Action: "chat.start", Kind: "chat", ObjectID: out.ChatID, PlazaID: o.PlazaID}, nil)
 	}
-	return out, err
+	return out, nil
 }
 
 // opsChatSend writes the account's message, for the key (0: the back
@@ -261,6 +266,14 @@ func (a *App) OpsStartChat(ctx context.Context, key *OpsKey, in OpsChatIn) (*Ops
 // them, admin), at most ChatFirst before the person answers.
 func (a *App) opsChatSend(ctx context.Context, tx pgx.Tx, cr ChannelRules, rules OpsRules, keyID int64, c *opsChat, t *dealThread, in DealIn, tags []string,
 	ai, admin bool, out *OpsChatSent) error {
+	// one that went out already is answered as it was, whatever came since
+	// (review bea0966 B54b-10): as sendDealIn and ChatDeliver do
+	if in.ClientID != "" {
+		err := tx.QueryRow(ctx, `SELECT id FROM deal_messages WHERE thread_id=$1 AND sender='other' AND client_id=$2`, t.ID, in.ClientID).Scan(&out.MessageID)
+		if !isNoRows(err) {
+			return err
+		}
+	}
 	if c.HumanAt != nil && !admin {
 		return errOpsChatHuman
 	}
@@ -383,6 +396,10 @@ type OpsChatFilter struct {
 	Unread    bool
 	Human     string // '', yes, no
 	Offset    int
+	// Before: the last one read, its last_at and its id. A page by it misses
+	// none when one before it was read or answered meanwhile (review bea0966 F29-9).
+	Before   time.Time
+	BeforeID int64
 }
 
 const opsChatCols = `t.id, o.account_id, coalesce(ac.nickname, ''), coalesce(pp.handle, ''), coalesce(pc.nickname, ''), o.first_by,
@@ -430,6 +447,9 @@ func (a *App) opsChatList(ctx context.Context, key *OpsKey, f OpsChatFilter) ([]
 		where = append(where, "o.human_at IS NOT NULL")
 	case "no":
 		where = append(where, "o.human_at IS NULL")
+	}
+	if !f.Before.IsZero() {
+		where = append(where, "(t.last_at, t.id) < ("+arg(f.Before)+", "+arg(f.BeforeID)+")")
 	}
 	out := []*OpsChatItem{}
 	rows, err := a.DB.Query(ctx, `SELECT `+opsChatCols+opsChatFrom+` WHERE `+strings.Join(where, " AND ")+
@@ -586,7 +606,8 @@ func (a *App) OpsChatHandoff(ctx context.Context, key *OpsKey, id int64) error {
 	if err != nil {
 		return err
 	}
-	return opsLog(ctx, a.DB, opsAct{KeyID: key.ID, AccountID: o.ID, Action: "chat.handoff", Kind: "chat", ObjectID: id, PlazaID: o.PlazaID})
+	a.opsDone(ctx, opsAct{KeyID: key.ID, AccountID: o.ID, Action: "chat.handoff", Kind: "chat", ObjectID: id, PlazaID: o.PlazaID}, nil)
+	return nil
 }
 
 // ---- the back office (冷启动 › 私聊, YY55) ----
@@ -649,7 +670,8 @@ func (a *App) AdminOpsChatSend(ctx context.Context, actor AdminActor, id int64, 
 	if err != nil {
 		return nil, err
 	}
-	return out, opsLog(ctx, a.DB, opsAct{AdminID: actor.ID, AccountID: accountID, Action: "chat.admin_send", Kind: "chat", ObjectID: id})
+	a.opsDone(ctx, opsAct{AdminID: actor.ID, AccountID: accountID, Action: "chat.admin_send", Kind: "chat", ObjectID: id}, nil)
+	return out, nil
 }
 
 // AdminOpsChatHandback gives a conversation back to the script.
@@ -661,7 +683,8 @@ func (a *App) AdminOpsChatHandback(ctx context.Context, actor AdminActor, id int
 	if _, err := a.DB.Exec(ctx, `UPDATE ops_chats SET human_at = NULL, human_why = '' WHERE thread_id = $1`, id); err != nil {
 		return err
 	}
-	return opsLog(ctx, a.DB, opsAct{AdminID: actor.ID, AccountID: c.AccountID, Action: "chat.handback", Kind: "chat", ObjectID: id})
+	a.opsDone(ctx, opsAct{AdminID: actor.ID, AccountID: c.AccountID, Action: "chat.handback", Kind: "chat", ObjectID: id}, nil)
+	return nil
 }
 
 // ---- the person's side ----
@@ -813,6 +836,9 @@ func (a *App) personOpsSend(ctx context.Context, customerID, threadID int64, m d
 		side = t.sideOf(p)
 		if err := a.sendDealIn(ctx, tx, rules, p, t, m, tags, out); err != nil {
 			return err
+		}
+		if out.again {
+			return nil // sent again: the key heard of it, and it was handed over then
 		}
 		if m.Kind == "text" && opsAskedHuman(m.Body) {
 			if err := a.opsHandOver(ctx, tx, c, t, "asked"); err != nil {

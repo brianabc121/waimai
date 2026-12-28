@@ -340,6 +340,26 @@ func (a *App) FollowPerson(ctx context.Context, customerID int64, handle, source
 	return out, nil
 }
 
+// unfollowStore stops following a store, or every store of its chain, and
+// answers which: written down here, their numbers counted by the caller.
+func unfollowStore(ctx context.Context, tx pgx.Tx, customerID, brandID int64) ([]int64, error) {
+	rows, err := tx.Query(ctx, `DELETE FROM customer_favorites f USING brands fb WHERE f.customer_id = $1 AND fb.id = f.brand_id
+		AND (f.brand_id = $2 OR fb.chain_brand_id = (SELECT chain_brand_id FROM brands WHERE id = $2)) RETURNING f.brand_id`, customerID, brandID)
+	if err != nil {
+		return nil, err
+	}
+	gone, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		return nil, err
+	}
+	for _, id := range gone {
+		if err := logFollow(ctx, tx, customerID, 0, id, false, ""); err != nil {
+			return nil, err
+		}
+	}
+	return gone, nil
+}
+
 // FollowStore follows a store ("收藏" as it was, GS3) or stops. An outlet of
 // a head office brand follows the brand: followed once, at the outlet it was
 // followed at, and let go at every outlet (docs/CHAIN_DESIGN.md §8.3).
@@ -361,19 +381,9 @@ func (a *App) FollowStore(ctx context.Context, customerID int64, slug, source st
 					`+storeFollowersSQL+` FROM brands br WHERE br.id = $2`, customerID, br.ID).Scan(&out.Followed, &out.Starred, &out.Followers)
 		}
 		if !on {
-			rows, err := tx.Query(ctx, `DELETE FROM customer_favorites f USING brands fb WHERE f.customer_id = $1 AND fb.id = f.brand_id
-				AND (f.brand_id = $2 OR fb.chain_brand_id = (SELECT chain_brand_id FROM brands WHERE id = $2)) RETURNING f.brand_id`, customerID, br.ID)
+			gone, err := unfollowStore(ctx, tx, customerID, br.ID)
 			if err != nil {
 				return err
-			}
-			gone, err := pgx.CollectRows(rows, pgx.RowTo[int64])
-			if err != nil {
-				return err
-			}
-			for _, id := range gone {
-				if err := logFollow(ctx, tx, customerID, 0, id, false, ""); err != nil {
-					return err
-				}
 			}
 			if len(gone) > 0 {
 				if err := recountBrands(ctx, tx, gone...); err != nil {

@@ -7,22 +7,26 @@ import '../../opsAdmin'
 import { onMounted, reactive, ref, watch } from 'vue'
 import { get } from '../../../../api'
 import { t } from '../../../../i18n'
+import { addPage } from '../../../../im/pageMerge'
+import { before } from '../../../../opsLists'
 import type { OpsKey, OpsNewsRow } from '../../opsAdmin'
 import { fmtDateTime } from '../../util'
 
 const STATUSES = ['draft', 'review', 'scheduled', 'published', 'removed']
-const rows = ref<OpsNewsRow[]>([]), more = ref(false), error = ref(''), keys = ref<OpsKey[]>([])
+const rows = ref<OpsNewsRow[]>([]), more = ref(false), error = ref(''), keys = ref<OpsKey[]>([]), reading = ref(false)
 const f = reactive({ key_id: 0, status: '' })
 let asked = 0
 async function load(next = false) {
   const n = ++asked
+  reading.value = true
   try {
-    const qs = new URLSearchParams({ status: f.status, offset: String(next ? rows.value.length : 0) })
+    const qs = new URLSearchParams({ status: f.status, before: next ? before(rows.value) : '0' })
     if (f.key_id) qs.set('key_id', String(f.key_id))
     const r = await get<{ articles: OpsNewsRow[]; more: boolean }>('/admin/ops/news?' + qs)
     if (n !== asked) return
-    rows.value = next ? [...rows.value, ...r.articles] : r.articles; more.value = r.more; error.value = ''
+    rows.value = next ? addPage(rows.value, r.articles, x => x.id) : r.articles; more.value = r.more; error.value = ''
   } catch (e) { if (n === asked) error.value = (e as Error).message }
+  if (n === asked) reading.value = false
 }
 watch(f, () => { void load() })
 onMounted(async () => {
@@ -67,7 +71,7 @@ const kindText = (k: string) => { const x = 'ad.ops.n.k.' + k; const v = t(x); r
           <tr v-if="!rows.length"><td colspan="6" class="muted">{{ t('ad.ops.n.none') }}</td></tr>
         </tbody>
       </table>
-      <div v-if="more" class="row center"><button class="btn small" data-testid="ocs-n-more" @click="load(true)">{{ t('ad.ops.n.more') }}</button></div>
+      <div v-if="more" class="row center"><button class="btn small" :disabled="reading" data-testid="ocs-n-more" @click="load(true)">{{ t('ad.ops.n.more') }}</button></div>
     </div>
   </div>
 </template>

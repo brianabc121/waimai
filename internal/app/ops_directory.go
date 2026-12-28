@@ -292,22 +292,25 @@ func errOpsYpSame(list []YpSame, heldID int64) *Error {
 
 // OpsCreateYp puts an entry in (YY61).
 func (a *App) OpsCreateYp(ctx context.Context, key *OpsKey, in OpsYpIn) (*OpsYpSaved, error) {
-	return a.opsCreateYp(ctx, key, in, 0, nil, nil)
+	return a.opsCreateYp(ctx, key, in, 0, nil)
 }
 
-// opsCreateYp writes an item; jobID and seq: the batch's. by: a person let
-// it in from 黄页 › 导入 as not the same (no limits then, none of the same).
-func (a *App) opsCreateYp(ctx context.Context, key *OpsKey, in OpsYpIn, jobID int64, seq *int, by *AdminActor) (*OpsYpSaved, error) {
-	if by == nil {
-		if out, err := a.opsYpRef(ctx, key, in.Ref); err != nil || out != nil {
-			return out, err
-		}
+// lockOpsYp: the entries go in one at a time.
+func lockOpsYp(ctx context.Context, tx pgx.Tx) error {
+	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('ops_yp'), 0)`)
+	return err
+}
+
+// opsCreateYp writes an item; jobID and seq: the batch's.
+func (a *App) opsCreateYp(ctx context.Context, key *OpsKey, in OpsYpIn, jobID int64, seq *int) (*OpsYpSaved, error) {
+	if out, err := opsYpRef(ctx, a.DB, key, in.Ref); err != nil || out != nil {
+		return out, err
 	}
 	p, err := a.opsYpPlan(ctx, key, in, jobID)
 	if err != nil {
 		return nil, err
 	}
-	if by == nil && p.rules.Off {
+	if p.rules.Off {
 		return nil, errOpsOff // switched off while a batch was under way
 	}
 	p.seq = seq
@@ -316,27 +319,36 @@ func (a *App) opsCreateYp(ctx context.Context, key *OpsKey, in OpsYpIn, jobID in
 	now := time.Now()
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		// the platform's day, one at a time
-		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('ops_yp'), 0)`); err != nil {
+		if err := lockOpsYp(ctx, tx); err != nil {
 			return err
 		}
-		if by == nil {
-			if err := opsYpRoom(ctx, tx, p, now); err != nil {
-				return err
+		// the same ref sent twice at once: the other went in first (review bea0966 B54b-13)
+		was, err := opsYpRef(ctx, tx, key, in.Ref)
+		if err == nil && was == nil {
+			was, err = opsYpAgain(ctx, tx, p)
+		}
+		if err != nil || was != nil {
+			if was != nil {
+				out = was
 			}
-			list, err := ypSame(ctx, tx, 0, p.y.Name, phoneKeys(p.phones), &p.where.at, 0)
+			return err
+		}
+		if err := opsYpRoom(ctx, tx, p, now); err != nil {
+			return err
+		}
+		list, err := ypSame(ctx, tx, 0, p.y.Name, phoneKeys(p.phones), &p.where.at, 0)
+		if err != nil {
+			return err
+		}
+		if len(list) > 0 {
+			id, err := opsYpHold(ctx, tx, p, list)
 			if err != nil {
 				return err
 			}
-			if len(list) > 0 {
-				id, err := opsYpHold(ctx, tx, p, list)
-				if err != nil {
-					return err
-				}
-				same = errOpsYpSame(list, id)
-				return nil
-			}
+			same = errOpsYpSame(list, id)
+			return nil
 		}
-		return a.opsYpWrite(ctx, tx, p, now, by, out)
+		return a.opsYpWrite(ctx, tx, p, now, nil, out)
 	})
 	if err != nil {
 		return nil, err
@@ -347,45 +359,77 @@ func (a *App) opsCreateYp(ctx context.Context, key *OpsKey, in OpsYpIn, jobID in
 	return out, nil
 }
 
-// opsYpRef answers the entry its ref was put in as before, or the one
-// waiting with it (YY8).
-func (a *App) opsYpRef(ctx context.Context, key *OpsKey, ref string) (*OpsYpSaved, error) {
+// opsYpWas is what came of one sent before that waited in 黄页 › 导入: it
+// waits still, it went into an entry, or it was left out (review bea0966
+// B54b-7: sent again it waited again, day after day).
+func opsYpWas(ctx context.Context, q Querier, where string, args ...any) (*OpsYpSaved, error) {
+	var id, entry int64
+	var status, note string
+	var same []byte
+	err := q.QueryRow(ctx, `SELECT h.id, h.same, h.status, coalesce(h.entry_id, 0), h.note FROM ops_yp_held h WHERE `+where+`
+		ORDER BY h.status = 'pending' DESC, h.id DESC LIMIT 1`, args...).Scan(&id, &same, &status, &entry, &note)
+	if isNoRows(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case status == "pending":
+		var list []YpSame
+		_ = json.Unmarshal(same, &list)
+		return nil, errOpsYpSame(list, id)
+	case status == "dropped":
+		return nil, ErrD(http.StatusConflict, "DUPLICATE", "the back office left this one out before",
+			map[string]any{"by": "dropped", "kind": "yp", "held_id": id, "note": note})
+	case entry == 0:
+		return nil, nil // it went into one that is gone for good: a new one
+	}
+	return opsYpSaved(ctx, q, entry)
+}
+
+// opsYpAgain: one without a ref that says word for word what one before said.
+func opsYpAgain(ctx context.Context, q Querier, p *opsYpPlan) (*OpsYpSaved, error) {
+	if p.in.Ref != "" {
+		return nil, nil
+	}
+	input, _ := json.Marshal(p.in)
+	return opsYpWas(ctx, q, `h.key_id = $1 AND h.ref = '' AND md5(h.input::text) = md5($2::jsonb::text)`, p.key.ID, input)
+}
+
+func opsYpSaved(ctx context.Context, q Querier, id int64) (*OpsYpSaved, error) {
+	e, err := loadYp(ctx, q, `e.id = $1`, id, false)
+	if err != nil {
+		return nil, err
+	}
+	return &OpsYpSaved{ID: e.ID, Code: e.Code, Status: opsYpState(e), Existing: true}, nil
+}
+
+// opsYpRef answers the entry its ref was put in as before, or what came of
+// the one that waited with it (YY8).
+func opsYpRef(ctx context.Context, q Querier, key *OpsKey, ref string) (*OpsYpSaved, error) {
 	ref = strings.TrimSpace(ref)
 	if ref == "" {
 		return nil, nil
 	}
-	var e *ypRow
 	var id int64
-	err := a.DB.QueryRow(ctx, `SELECT object_id FROM ops_refs WHERE key_id = $1 AND kind = 'yp' AND ref = $2`, key.ID, ref).Scan(&id)
+	err := q.QueryRow(ctx, `SELECT object_id FROM ops_refs WHERE key_id = $1 AND kind = 'yp' AND ref = $2`, key.ID, ref).Scan(&id)
 	switch {
 	case err == nil:
-		if e, err = loadYp(ctx, a.DB, `e.id = $1`, id, false); err != nil {
-			return nil, err
-		}
-		return &OpsYpSaved{ID: e.ID, Code: e.Code, Status: opsYpState(e), Existing: true}, nil
+		return opsYpSaved(ctx, q, id)
 	case !isNoRows(err):
 		return nil, err
 	}
-	var heldID int64
-	var same []byte
-	err = a.DB.QueryRow(ctx, `SELECT id, same FROM ops_yp_held WHERE key_id = $1 AND ref = $2 AND status = 'pending'`, key.ID, ref).Scan(&heldID, &same)
-	if err == nil {
-		var list []YpSame
-		_ = json.Unmarshal(same, &list)
-		return nil, errOpsYpSame(list, heldID)
-	}
-	if !isNoRows(err) {
-		return nil, err
-	}
-	return nil, nil
+	return opsYpWas(ctx, q, `h.key_id = $1 AND h.ref <> '' AND h.ref = $2`, key.ID, ref)
 }
 
 // opsYpRoom: 2,000 a day of every key's, and 50 of a kind in a city until
 // those have been out a week with fewer than one in twenty said to be
-// wrong (YY70).
+// wrong (YY70). One a person let in from 黄页 › 导入 is not of the numbers
+// (review bea0966 B54b-15).
 func opsYpRoom(ctx context.Context, tx pgx.Tx, p *opsYpPlan, now time.Time) error {
 	var today int
-	if err := tx.QueryRow(ctx, `SELECT count(*) FROM ops_yp WHERE day = $1::date`, opsDay(now)).Scan(&today); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM ops_yp WHERE day = $1::date AND NOT by_admin`, opsDay(now)).Scan(&today); err != nil {
 		return err
 	}
 	if today >= p.rules.YpDay {
@@ -395,7 +439,7 @@ func opsYpRoom(ctx context.Context, tx pgx.Tx, p *opsYpPlan, now time.Time) erro
 	var first *time.Time
 	if err := tx.QueryRow(ctx, `SELECT count(*), min(o.created_at),
 			count(*) FILTER (WHERE EXISTS (SELECT 1 FROM yp_flags f WHERE f.entry_id = o.entry_id))
-		FROM ops_yp o WHERE o.plaza_id = $1 AND o.category_id = $2`, p.where.plazaID, p.cat.ID).Scan(&n, &first, &flagged); err != nil {
+		FROM ops_yp o WHERE o.plaza_id = $1 AND o.category_id = $2 AND NOT o.by_admin`, p.where.plazaID, p.cat.ID).Scan(&n, &first, &flagged); err != nil {
 		return err
 	}
 	if n < p.rules.YpTrial || first == nil {
@@ -473,9 +517,9 @@ func (a *App) opsYpWrite(ctx context.Context, tx pgx.Tx, p *opsYpPlan, now time.
 			return err
 		}
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO ops_yp (entry_id, key_id, source_id, source_url, ref, job_id, plaza_id, category_id, day)
-		VALUES ($1, $2, $3, $4, $5, nullif($6, 0), $7, $8, $9::date)`, out.ID, p.key.ID, p.src.ID, p.in.Source.URL, p.in.Ref, p.jobID,
-		p.where.plazaID, p.cat.ID, opsDay(now)); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO ops_yp (entry_id, key_id, source_id, source_url, ref, job_id, plaza_id, category_id, day, by_admin)
+		VALUES ($1, $2, $3, $4, $5, nullif($6, 0), $7, $8, $9::date, $10)`, out.ID, p.key.ID, p.src.ID, p.in.Source.URL, p.in.Ref, p.jobID,
+		p.where.plazaID, p.cat.ID, opsDay(now), by != nil); err != nil {
 		return err
 	}
 	if p.in.Ref != "" {
@@ -514,13 +558,16 @@ func (a *App) opsCheckYp(ctx context.Context, key *OpsKey, in OpsYpIn) error {
 }
 
 // opsYpState is an entry as the key reads it: review, live, folded,
-// claimed (its owner keeps it now), store (one with a store's), deleted.
+// claimed (its owner keeps it now), store (one with a store's), removed (the
+// platform took its page down), deleted.
 func opsYpState(e *ypRow) string {
 	switch {
 	case e.MergedInto != 0:
 		return "store"
-	case e.Status == "deleted" || e.PostStatus == "removed" || e.PostStatus == "deleted":
+	case e.Status == "deleted" || e.PostStatus == "deleted":
 		return "deleted"
+	case e.PostStatus == "removed":
+		return "removed"
 	case e.CustomerID != 0:
 		return "claimed"
 	}
@@ -541,16 +588,38 @@ type OpsYpRow struct {
 	Flags    int       `json:"flags"`
 	Src      OpsSrc    `json:"source"`
 	At       time.Time `json:"created_at"`
+	// CaseID: the look at it that waits, for the back office only
+	CaseID int64 `json:"case_id,omitempty"`
 }
 
-// OpsYps lists what the key put in, newest first, 50 a page; state= one kind.
-func (a *App) OpsYps(ctx context.Context, key *OpsKey, state string, offset int) ([]OpsYpRow, bool, error) {
-	return a.opsYps(ctx, key.ID, 0, state, offset)
+// OpsYps lists what the key put in, newest first, 50 a page; state= one
+// kind; before: the last one read, for the next page.
+func (a *App) OpsYps(ctx context.Context, key *OpsKey, state string, before int64, offset int) ([]OpsYpRow, bool, error) {
+	return a.opsYps(ctx, key.ID, 0, state, before, offset)
 }
 
 // AdminOpsYps lists what every key (or one) put in, for 冷启动.
-func (a *App) AdminOpsYps(ctx context.Context, keyID int64, state string, offset int) ([]OpsYpRow, bool, error) {
-	return a.opsYps(ctx, keyID, 0, state, offset)
+func (a *App) AdminOpsYps(ctx context.Context, keyID int64, state string, before int64) ([]OpsYpRow, bool, error) {
+	l, more, err := a.opsYps(ctx, keyID, 0, state, before, 0)
+	if err != nil {
+		return nil, false, err
+	}
+	at := map[int64]int{}
+	for i, x := range l {
+		if x.State == "review" {
+			at[x.ID] = i
+		}
+	}
+	err = rowsEach(ctx, a.DB, `SELECT p.yp_id, m.id FROM moderation_cases m JOIN posts p ON p.id = m.target_id
+		WHERE m.target_kind = 'post' AND m.status = 'open' AND p.yp_id = ANY($1)`, []any{slices.Collect(maps.Keys(at))}, func(r pgx.Rows) error {
+		var entry, id int64
+		if err := r.Scan(&entry, &id); err != nil {
+			return err
+		}
+		l[at[entry]].CaseID = id
+		return nil
+	})
+	return l, more, err
 }
 
 // OpsYpOf is one entry the key put in, by its code.
@@ -567,7 +636,7 @@ func (a *App) OpsYpOf(ctx context.Context, key *OpsKey, code string) (*OpsYpRow,
 	if err != nil {
 		return nil, err
 	}
-	l, _, err := a.opsYps(ctx, key.ID, id, "", 0)
+	l, _, err := a.opsYps(ctx, key.ID, id, "", 0, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -579,9 +648,12 @@ func (a *App) OpsYpOf(ctx context.Context, key *OpsKey, code string) (*OpsYpRow,
 
 var opsYpStates = []string{"", "review", "live", "folded", "paused", "claimed", "store", "deleted", "removed"}
 
-func (a *App) opsYps(ctx context.Context, keyID, id int64, state string, offset int) ([]OpsYpRow, bool, error) {
+// opsYpBatch: so many entries are read at a time while a page of one state is looked for
+const opsYpBatch = 500
+
+func (a *App) opsYps(ctx context.Context, keyID, id int64, state string, before int64, offset int) ([]OpsYpRow, bool, error) {
 	if !slices.Contains(opsYpStates, state) {
-		return nil, false, OpenFieldError("state", "review, live, folded, claimed, store or deleted")
+		return nil, false, OpenFieldError("state", "review, live, folded, claimed, store, removed or deleted")
 	}
 	if offset < 0 || offset > 100000 {
 		return nil, false, OpenFieldError("offset", "0 or more")
@@ -605,47 +677,63 @@ func (a *App) opsYps(ctx context.Context, keyID, id int64, state string, offset 
 		job   int64
 		flags int
 	}
-	// a state is read from the entry: the list asked for one is read whole, then cut
-	rs, err := a.DB.Query(ctx, `SELECT `+ypCols+`, o.ref, coalesce(o.job_id, 0),
-			(SELECT count(*) FROM yp_flags f WHERE f.entry_id = e.id AND f.status = 'open')`+ypFrom+`
-		JOIN ops_yp o ON o.entry_id = e.id WHERE `+where+` ORDER BY e.id DESC`, args...)
-	if err != nil {
-		return nil, false, err
-	}
-	list, err := pgx.CollectRows(rs, func(r pgx.CollectableRow) (row, error) {
-		var x row
-		e, err := scanYpWith(r, &x.ref, &x.job, &x.flags)
-		x.e = e
-		return x, err
-	})
-	if err != nil {
-		return nil, false, err
+	// a page of all of them is read as a page; a state is read from the
+	// entry, so one of a state goes through them so many at a time until it is
+	// full (review bea0966 B54b-11: every entry was read for each page)
+	read := func(before int64, limit, offset int) ([]row, error) {
+		at := slices.Concat(args, []any{before, limit, offset})
+		n := len(args)
+		rs, err := a.DB.Query(ctx, `SELECT `+ypCols+`, o.ref, coalesce(o.job_id, 0),
+				(SELECT count(*) FROM yp_flags f WHERE f.entry_id = e.id AND f.status = 'open')`+ypFrom+`
+			JOIN ops_yp o ON o.entry_id = e.id WHERE `+where+fmt.Sprintf(` AND ($%d::bigint = 0 OR e.id < $%d) ORDER BY e.id DESC LIMIT $%d OFFSET $%d`,
+			n+1, n+1, n+2, n+3), at...)
+		if err != nil {
+			return nil, err
+		}
+		return pgx.CollectRows(rs, func(r pgx.CollectableRow) (row, error) {
+			var x row
+			e, err := scanYpWith(r, &x.ref, &x.job, &x.flags)
+			x.e = e
+			return x, err
+		})
 	}
 	out := []OpsYpRow{}
-	skip := offset
-	for _, x := range list {
-		st := opsYpState(x.e)
-		if state != "" && st != state {
-			continue
-		}
-		if skip > 0 {
-			skip--
-			continue
-		}
-		if len(out) == ypPageSize {
-			return out, true, nil
-		}
-		r := OpsYpRow{ID: x.e.ID, Code: x.e.Code, Name: x.e.Name, PlazaID: x.e.PlazaID, State: st, Verified: x.e.Verified,
-			Ref: x.ref, JobID: x.job, Flags: x.flags, At: x.e.CreatedAt}
-		if c := cats[x.e.CategoryID]; c != nil {
-			r.Category = c.Slug
-		}
-		if x.e.OpsSrc != nil {
-			r.Src = *x.e.OpsSrc
-		}
-		out = append(out, r)
+	skip, limit := offset, opsYpBatch
+	if state == "" {
+		skip, limit = 0, ypPageSize+1
 	}
-	return out, false, nil
+	for {
+		list, err := read(before, limit, map[bool]int{true: offset, false: 0}[state == ""])
+		if err != nil {
+			return nil, false, err
+		}
+		for _, x := range list {
+			before = x.e.ID
+			st := opsYpState(x.e)
+			if state != "" && st != state {
+				continue
+			}
+			if skip > 0 {
+				skip--
+				continue
+			}
+			if len(out) == ypPageSize {
+				return out, true, nil
+			}
+			r := OpsYpRow{ID: x.e.ID, Code: x.e.Code, Name: x.e.Name, PlazaID: x.e.PlazaID, State: st, Verified: x.e.Verified,
+				Ref: x.ref, JobID: x.job, Flags: x.flags, At: x.e.CreatedAt}
+			if c := cats[x.e.CategoryID]; c != nil {
+				r.Category = c.Slug
+			}
+			if x.e.OpsSrc != nil {
+				r.Src = *x.e.OpsSrc
+			}
+			out = append(out, r)
+		}
+		if len(list) < limit || state == "" {
+			return out, false, nil
+		}
+	}
 }
 
 // OpsDeleteYp takes back an entry the key put in, while nobody claimed it:
@@ -935,6 +1023,13 @@ func (a *App) AdminOpsYpMerge(ctx context.Context, actor AdminActor, id int64, c
 			id, e.ID, note, actor.ID); err != nil {
 			return err
 		}
+		if in.Ref != "" {
+			// sent again under its ref, it is this entry (YY8)
+			if _, err := tx.Exec(ctx, `INSERT INTO ops_refs (key_id, kind, ref, object_id) VALUES ($1, 'yp', $2, $3)
+				ON CONFLICT (key_id, kind, ref) DO NOTHING`, keyID, in.Ref, e.ID); err != nil {
+				return err
+			}
+		}
 		if err := opsLog(ctx, tx, opsAct{KeyID: keyID, AdminID: actor.ID, Action: "yp.merge", Kind: "yp", ObjectID: e.ID, Ref: in.Ref, PlazaID: e.PlazaID,
 			Detail: map[string]any{"held_id": id, "code": e.Code, "filled": out.Filled}}); err != nil {
 			return err
@@ -967,18 +1062,30 @@ func (a *App) AdminOpsYpCreate(ctx context.Context, actor AdminActor, id int64, 
 	if err != nil {
 		return nil, err
 	}
-	saved, err := a.opsCreateYp(ctx, key, in, 0, nil, &actor)
+	p, err := a.opsYpPlan(ctx, key, in, 0)
 	if err != nil {
 		return nil, err
 	}
+	saved := &OpsYpSaved{}
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `UPDATE ops_yp_held SET status = 'created', entry_id = $2, note = $3, decided_by = $4, decided_at = now()
-			WHERE id = $1 AND status = 'pending'`, id, saved.ID, note, actor.ID)
+		if err := lockOpsYp(ctx, tx); err != nil {
+			return err
+		}
+		// it waits still, as it was when it was checked: written and decided
+		// in one go (review bea0966 B54b-2: two pressed at once wrote it twice)
+		_, now, err := heldFor(ctx, tx, id)
 		if err != nil {
 			return err
 		}
-		if tag.RowsAffected() == 0 {
-			return errOpsYpDecided
+		if !jsonSame(now, in) {
+			return Err(http.StatusConflict, "HELD_CHANGED", "the key sent it again meanwhile: look at it once more")
+		}
+		if err := a.opsYpWrite(ctx, tx, p, time.Now(), &actor, saved); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE ops_yp_held SET status = 'created', entry_id = $2, note = $3, decided_by = $4, decided_at = now() WHERE id = $1`,
+			id, saved.ID, note, actor.ID); err != nil {
+			return err
 		}
 		return adminAudit(ctx, tx, actor, "yp.import_create", "yp_entry", saved.ID, map[string]any{"held_id": id, "code": saved.Code, "note": note})
 	})

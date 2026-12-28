@@ -127,10 +127,10 @@ func (a *App) AdminOpsOverview(ctx context.Context, plazaID int64) (*OpsOverview
 	// the day they came out on (the platform's clock)
 	err = rowsEach(ctx, a.DB, `WITH days AS (SELECT d::date AS day FROM generate_series($1::date - ($2::int - 1), $1::date, interval '1 day') d)
 		SELECT to_char(days.day, 'YYYY-MM-DD'),
-			(SELECT count(*) FROM posts p WHERE ($3 = 0 OR p.plaza_id = $3) AND p.plaza_id IS NOT NULL AND `+realPostSQL+`
+			(SELECT count(*) FROM posts p WHERE ($3::bigint = 0 OR p.plaza_id = $3) AND p.plaza_id IS NOT NULL AND `+realPostSQL+`
 				AND p.publish_at >= days.day::timestamp AT TIME ZONE '`+opsZone+`'
 				AND p.publish_at < (days.day + 1)::timestamp AT TIME ZONE '`+opsZone+`' AND `+opsOut("p.customer_id")+`),
-			(SELECT count(*) FROM ops_posts o JOIN posts p ON p.id = o.post_id WHERE ($3 = 0 OR o.plaza_id = $3) AND o.day = days.day
+			(SELECT count(*) FROM ops_posts o JOIN posts p ON p.id = o.post_id WHERE ($3::bigint = 0 OR o.plaza_id = $3) AND o.day = days.day
 				AND p.status IN ('published', 'folded'))
 		FROM days ORDER BY days.day`, []any{today, opsOverviewDays, plazaID}, func(r pgx.Rows) error {
 		var d OpsOverviewDay

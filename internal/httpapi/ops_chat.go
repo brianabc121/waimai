@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"net/http"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -13,7 +14,7 @@ import (
 // 黄页 entry's conversation, yp.go), the back office's under /admin/ops/chats.
 
 func (s *Server) opsChatRoutes(g *gin.RouterGroup) {
-	s.opsHandle(g, "GET", "/chats", classRead, "chat", "The accounts' private chats someone wrote in, newest first; unread=1, account_id=, human=yes|no", s.opsChats)
+	s.opsHandle(g, "GET", "/chats", classRead, "chat", "The accounts' private chats someone wrote in, newest first; unread=1, account_id=, human=yes|no; before_at= and before_id= the last one read", s.opsChats)
 	s.opsHandle(g, "POST", "/chats", classWrite, "chat", "Write to a person as an account (as, handle, body; ai=true when a model wrote it): begins the chat of the two", s.opsStartChat)
 	s.opsHandle(g, "GET", "/chats/:id/messages", classRead, "chat", "A chat and its messages (before= older ones); reading it reads what the person wrote", s.opsChatMessages)
 	s.opsHandle(g, "POST", "/chats/:id/messages", classWrite, "chat", "Write in a chat as its account (body; ai=true when a model wrote it)", s.opsSendChat)
@@ -71,8 +72,10 @@ func (s *Server) opsSendStoreChat(c *gin.Context) {
 }
 
 func opsChatFilter(c *gin.Context) app.OpsChatFilter {
-	return app.OpsChatFilter{AccountID: queryInt(c, "account_id"), Unread: c.Query("unread") == "1" || c.Query("unread") == "true",
-		Human: c.Query("human"), Offset: int(queryInt(c, "offset"))}
+	f := app.OpsChatFilter{AccountID: queryInt(c, "account_id"), Unread: c.Query("unread") == "1" || c.Query("unread") == "true",
+		Human: c.Query("human"), Offset: int(queryInt(c, "offset")), BeforeID: queryInt(c, "before_id")}
+	f.Before, _ = time.Parse(time.RFC3339Nano, c.Query("before_at"))
+	return f
 }
 
 func (s *Server) opsChats(c *gin.Context) {

@@ -173,7 +173,7 @@ func TestOpsDirectory(t *testing.T) {
 	if row.State != "live" || !row.Verified || row.Ref != a.Ref || row.Category != "chinese-restaurant" || row.Src.Name == "" {
 		t.Fatalf("its entry: %+v", row)
 	}
-	l, _, err := testApp.OpsYps(ctx, k, "review", 0)
+	l, _, err := testApp.OpsYps(ctx, k, "review", 0, 0)
 	noErr(t, err)
 	if len(l) != 1 || l[0].Code != clinic.Code {
 		t.Fatalf("those in review: %+v", l)
@@ -351,7 +351,7 @@ func TestOpsDirectoryLimits(t *testing.T) {
 
 	// the day of every key's
 	var today int
-	noErr(t, testApp.DB.QueryRow(ctx, `SELECT count(*) FROM ops_yp WHERE day = (now() AT TIME ZONE 'Asia/Manila')::date`).Scan(&today))
+	noErr(t, testApp.DB.QueryRow(ctx, `SELECT count(*) FROM ops_yp WHERE day = (now() AT TIME ZONE 'Asia/Manila')::date AND NOT by_admin`).Scan(&today))
 	opsRules(t, func(r *app.OpsRules) { r.YpDay = today })
 	_, err = testApp.OpsCreateYp(ctx, o.k, o.item(func(in *app.OpsYpIn) { in.Category = "bakery" }))
 	if d := errDetailsOf(t, err, "OPS_LIMIT"); d["limit"] != "directory_day" {

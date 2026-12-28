@@ -70,11 +70,14 @@ func opsCommentRoom(ctx context.Context, tx pgx.Tx, accountID, postID, postCusto
 		return nil
 	}
 	// below the comments it answers only one who answered it (YY28)
+	// — or who wrote under a post of its own, as the inbox lists them (YY26,
+	// review bea0966 B54a-17)
 	var answered bool
 	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM post_comments c
 			LEFT JOIN post_comments r ON r.id = c.reply_to LEFT JOIN post_comments t ON t.id = c.parent_id
-		WHERE c.id=$2 AND c.post_id=$3 AND coalesce(c.customer_id, 0) <> $1 AND (r.customer_id = $1 OR (t.customer_id = $1 AND c.reply_to = t.id)))`,
-		accountID, replyTo, postID).Scan(&answered); err != nil {
+		WHERE c.id=$2 AND c.post_id=$3 AND coalesce(c.customer_id, 0) <> $1
+			AND (r.customer_id = $1 OR (t.customer_id = $1 AND c.reply_to = t.id) OR ($4 AND c.parent_id IS NULL)))`,
+		accountID, replyTo, postID, postCustomer == accountID).Scan(&answered); err != nil {
 		return err
 	}
 	if !answered {
@@ -133,9 +136,9 @@ func (a *App) OpsComment(ctx context.Context, key *OpsKey, postID int64, in OpsC
 	if err != nil {
 		return nil, err
 	}
-	err = opsLog(ctx, a.DB, opsAct{KeyID: key.ID, AccountID: o.ID, Action: "comment.create", Kind: "comment", ObjectID: saved.ID,
-		PlazaID: o.PlazaID, Detail: map[string]any{"post_id": postID, "reply_to": in.ReplyTo, "status": saved.Status}})
-	return saved, err
+	a.opsDone(ctx, opsAct{KeyID: key.ID, AccountID: o.ID, Action: "comment.create", Kind: "comment", ObjectID: saved.ID,
+		PlazaID: o.PlazaID, Detail: map[string]any{"post_id": postID, "reply_to": in.ReplyTo, "status": saved.Status}}, nil)
+	return saved, nil
 }
 
 // OpsDeleteComment takes down a comment one of the key's accounts wrote (YY33).
@@ -155,7 +158,8 @@ func (a *App) OpsDeleteComment(ctx context.Context, key *OpsKey, id int64) error
 	if err := a.DeleteMyComment(ctx, o.ID, id); err != nil {
 		return err
 	}
-	return opsLog(ctx, a.DB, opsAct{KeyID: key.ID, AccountID: o.ID, Action: "comment.delete", Kind: "comment", ObjectID: id, PlazaID: o.PlazaID})
+	a.opsDone(ctx, opsAct{KeyID: key.ID, AccountID: o.ID, Action: "comment.delete", Kind: "comment", ObjectID: id, PlazaID: o.PlazaID}, nil)
+	return nil
 }
 
 // OpsPost is a post as a key reads it: as a customer signed in reads it,
@@ -274,10 +278,18 @@ type OpsInboxItem struct {
 	ReplyTo int64 `json:"reply_to,omitempty"`
 }
 
-// OpsInbox lists the answers to the key's accounts after the comment
-// numbered since, oldest first, a hundred at a time.
-func (a *App) OpsInbox(ctx context.Context, key *OpsKey, since int64) ([]OpsInboxItem, bool, error) {
-	rows, err := a.DB.Query(ctx, `SELECT c.id, c.post_id, CASE WHEN r.customer_id = o.id THEN 'reply' ELSE 'comment' END, o.id,
+// OpsInboxHold: a comment is in the inbox once it has been out so long, so
+// that one out a moment before it, its writing not finished yet, is not
+// passed over.
+var OpsInboxHold = 3 * time.Second
+
+// OpsInbox lists the answers to the key's accounts that came out after
+// since, oldest first, a hundred at a time; next is what to ask with the
+// next time. The order is the one they came out in, not that of their
+// numbers: one held for a person comes out after later ones, and a script
+// that went by the numbers never read it (review bea0966 B54a-3).
+func (a *App) OpsInbox(ctx context.Context, key *OpsKey, since int64) (out []OpsInboxItem, next int64, more bool, err error) {
+	rows, err := a.DB.Query(ctx, `SELECT c.out_no, c.id, c.post_id, CASE WHEN r.customer_id = o.id THEN 'reply' ELSE 'comment' END, o.id,
 			coalesce(c.customer_id, 0), coalesce(c.brand_id, 0), c.body, c.created_at, CASE WHEN r.customer_id = o.id THEN r.id ELSE 0 END
 		FROM post_comments c JOIN posts p ON p.id = c.post_id
 		LEFT JOIN post_comments r ON r.id = c.reply_to
@@ -285,24 +297,24 @@ func (a *App) OpsInbox(ctx context.Context, key *OpsKey, since int64) ([]OpsInbo
 				AND x.ops_at IS NOT NULL) THEN r.customer_id ELSE p.customer_id END
 			AND o.ops_at IS NOT NULL
 		LEFT JOIN community_profiles op ON op.customer_id = o.id
-		WHERE c.id > $1 AND c.status = 'published' AND coalesce(c.customer_id, 0) <> o.id
+		WHERE c.out_no > $1 AND c.out_at <= now() - make_interval(secs => $4) AND c.status = 'published' AND coalesce(c.customer_id, 0) <> o.id
 			AND (r.customer_id = o.id OR (p.customer_id = o.id AND c.reply_to IS NULL))
 			AND ((cardinality($2::bigint[]) = 0 AND cardinality($3::bigint[]) = 0) OR o.id = ANY($2) OR op.plaza_id = ANY($3))
-		ORDER BY c.id LIMIT 101`, since, key.AccountIDs, key.PlazaIDs)
+		ORDER BY c.out_no LIMIT 101`, since, key.AccountIDs, key.PlazaIDs, OpsInboxHold.Seconds())
 	if err != nil {
-		return nil, false, err
+		return nil, since, false, err
 	}
 	type raw struct {
 		OpsInboxItem
-		customer, brand int64
+		no, customer, brand int64
 	}
 	var list []raw
 	var people, brands []int64
 	for rows.Next() {
 		var x raw
-		if err := rows.Scan(&x.ID, &x.PostID, &x.Kind, &x.AccountID, &x.customer, &x.brand, &x.Body, &x.At, &x.ReplyTo); err != nil {
+		if err := rows.Scan(&x.no, &x.ID, &x.PostID, &x.Kind, &x.AccountID, &x.customer, &x.brand, &x.Body, &x.At, &x.ReplyTo); err != nil {
 			rows.Close()
-			return nil, false, err
+			return nil, since, false, err
 		}
 		if x.brand != 0 {
 			brands = append(brands, x.brand)
@@ -313,18 +325,22 @@ func (a *App) OpsInbox(ctx context.Context, key *OpsKey, since int64) ([]OpsInbo
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return nil, false, err
+		return nil, since, false, err
+	}
+	if more = len(list) > 100; more {
+		list = list[:100]
 	}
 	bf, err := brandFaces(ctx, a.DB, brands)
 	if err != nil {
-		return nil, false, err
+		return nil, since, false, err
 	}
 	cf, err := customerFaces(ctx, a.DB, people)
 	if err != nil {
-		return nil, false, err
+		return nil, since, false, err
 	}
-	out := []OpsInboxItem{}
+	out, next = []OpsInboxItem{}, since
 	for _, x := range list {
+		next = x.no
 		if x.brand != 0 {
 			x.Author = bf[x.brand]
 		} else {
@@ -332,11 +348,7 @@ func (a *App) OpsInbox(ctx context.Context, key *OpsKey, since int64) ([]OpsInbo
 		}
 		out = append(out, x.OpsInboxItem)
 	}
-	more := len(out) > 100
-	if more {
-		out = out[:100]
-	}
-	return out, more, nil
+	return out, next, more, nil
 }
 
 // ---- following (YY17) ----
@@ -347,8 +359,16 @@ type OpsFollowState struct {
 }
 
 // opsFollowRoom refuses a new follow past the account's numbers: so many a
-// day, so many at all (YY17).
+// day, so many at all (YY17); and any while the platform stopped following
+// for everyone (review bea0966 B54a-28).
 func opsFollowRoom(ctx context.Context, tx pgx.Tx, rules OpsRules, accountID int64) error {
+	fr, err := readFollowRules(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if fr.Paused {
+		return errFollowPaused
+	}
 	if _, err := tx.Exec(ctx, `SELECT 1 FROM customers WHERE id=$1 FOR UPDATE`, accountID); err != nil {
 		return err
 	}
@@ -473,15 +493,14 @@ func (a *App) OpsFollowStore(ctx context.Context, key *OpsKey, accountID int64, 
 	out := &OpsFollowState{}
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		if !on {
-			tag, err := tx.Exec(ctx, `DELETE FROM customer_favorites WHERE customer_id=$1 AND brand_id=$2`, o.ID, br.ID)
+			// a chain's stores are one, as for a customer (FollowStore; review
+			// bea0966 B54a-22)
+			gone, err := unfollowStore(ctx, tx, o.ID, br.ID)
 			if err != nil {
 				return err
 			}
-			if tag.RowsAffected() > 0 {
-				if err := logFollow(ctx, tx, o.ID, 0, br.ID, false, ""); err != nil {
-					return err
-				}
-				if err := recountBrands(ctx, tx, br.ID); err != nil {
+			if len(gone) > 0 {
+				if err := recountBrands(ctx, tx, gone...); err != nil {
 					return err
 				}
 				if err := recountPeople(ctx, tx, o.ID); err != nil {
@@ -492,8 +511,7 @@ func (a *App) OpsFollowStore(ctx context.Context, key *OpsKey, accountID int64, 
 			return nil
 		}
 		var followed bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM customer_favorites WHERE customer_id=$1 AND brand_id=$2)`, o.ID, br.ID).
-			Scan(&followed); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT `+favKept+` FROM brands br WHERE br.id=$2`, o.ID, br.ID).Scan(&followed); err != nil {
 			return err
 		}
 		out.Followed = followed
