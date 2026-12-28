@@ -9,7 +9,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { customer, loadCustomer, loginRoute } from '../../customer'
 import { t } from '../../i18n'
-import { houseDay, myHouses, type HouseCard, type MyHouse } from '../../homes'
+import { favHouse, houseDay, myHouses, type HouseCard, type MyHouse } from '../../homes'
 import {
   WANT_REPORTS, answerWant, daysAgo, houseWant, moreError, reportWant, wantBudget, wantFit, wantPhase, wantShape, type HouseWant,
 } from '../../homesMore'
@@ -71,6 +71,10 @@ async function phase(to: 'found' | 'renew' | 'delete') {
     await load(); say(t('fy.wf.saved'))
   } catch (e) { say(moreError(e)) } finally { busy.value = false }
 }
+async function fav(h: HouseCard, on: boolean) {
+  h.fav = on
+  try { await favHouse(h.code, on) } catch (e) { h.fav = !on; say(moreError(e)) }
+}
 async function openReport() { menu.value = false; if (await signedIn()) reporting.value = true }
 async function sendReport() {
   if (!rp.value.reason) return
@@ -130,7 +134,7 @@ async function share() { menu.value = false; await copyText(location.origin + '/
       <section v-if="w.mine && fit" class="card" data-testid="want-fit">
         <h3>{{ t('fy.w.fit_h') }}</h3>
         <p v-if="!fit.length" class="small muted">{{ t('fy.w.fit_none') }}</p>
-        <div class="fitl"><HomeCard v-for="h in fit" :key="h.code" :h="h" /></div>
+        <div class="fitl"><HomeCard v-for="h in fit" :key="h.code" :h="h" @fav="on => fav(h, on)" /></div>
       </section>
       <section class="card wp-safe"><h4>🛡 {{ t('fy.safety_h') }}</h4><p>{{ t('fy.safety') }}</p></section>
     </article>

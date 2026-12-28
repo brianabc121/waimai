@@ -112,7 +112,7 @@ func TestStoreHouseImport(t *testing.T) {
 	sheet := houseSheet(t, head, rows)
 
 	// read: what each row becomes, nothing fetched
-	out, err := testApp.ImportStoreHouses(ctx, bid, owner, sheet, false)
+	out, err := testApp.ImportStoreHouses(ctx, bid, owner, sheet, app.HouseImportIn{})
 	noErr(t, err)
 	if out.Done || out.Counts["new"] != 4 || out.Counts["error"] != 6 || asked.Load() != 0 {
 		t.Fatalf("read %+v %+v, %d fetched", out.Counts, out.Rows, asked.Load())
@@ -135,7 +135,7 @@ func TestStoreHouseImport(t *testing.T) {
 	}
 
 	// listed: the pictures fetched and kept here, each row as the form would
-	out, err = testApp.ImportStoreHouses(ctx, bid, owner, sheet, true)
+	out, err = testApp.ImportStoreHouses(ctx, bid, owner, sheet, app.HouseImportIn{Apply: true})
 	noErr(t, err)
 	// a shop handed over waits for the platform, as from the form (FY31)
 	if !out.Done || out.Counts["out"] != 2 || out.Counts["held"] != 1 || out.Counts["error"] != 7 || out.Live != 3 {
@@ -179,7 +179,7 @@ func TestStoreHouseImport(t *testing.T) {
 
 	// again: the same homes are the store's already, their pictures not fetched again
 	before := asked.Load()
-	out, err = testApp.ImportStoreHouses(ctx, bid, owner, sheet, true)
+	out, err = testApp.ImportStoreHouses(ctx, bid, owner, sheet, app.HouseImportIn{Apply: true})
 	noErr(t, err)
 	for _, row := range []int{2, 3, 4} {
 		if x := importRow(t, out, row); x.Result != "same" || x.Home != codes[row] {
@@ -234,7 +234,7 @@ func TestStoreHouseImport(t *testing.T) {
 	noErr(t, f2.Write(&b2))
 	f2.Close()
 	before = asked.Load()
-	out, err = testApp.ImportStoreHouses(ctx, bid, owner, b2.Bytes(), true)
+	out, err = testApp.ImportStoreHouses(ctx, bid, owner, b2.Bytes(), app.HouseImportIn{Apply: true})
 	noErr(t, err)
 	if out.Counts["out"] != 1 || out.Counts["same"] != 2 || asked.Load() != before {
 		t.Fatalf("the sheet out, changed: %+v %+v, %d fetched", out.Counts, out.Rows, asked.Load()-before)
@@ -243,7 +243,7 @@ func TestStoreHouseImport(t *testing.T) {
 	// the empty sheet reads as one new home; more than 50 rows is too many
 	tpl, err := app.HouseImportTemplate(true)
 	noErr(t, err)
-	out, err = testApp.ImportStoreHouses(ctx, bid, owner, tpl, false)
+	out, err = testApp.ImportStoreHouses(ctx, bid, owner, tpl, app.HouseImportIn{})
 	noErr(t, err)
 	if len(out.Rows) != 1 || out.Rows[0].Result != "new" || out.Rows[0].Price != 4500000 {
 		t.Fatalf("the template %+v", out.Rows)
@@ -252,9 +252,9 @@ func TestStoreHouseImport(t *testing.T) {
 	for i := range many {
 		many[i] = []any{"出租", "整租", "第几套 " + word(""), 20000}
 	}
-	_, err = testApp.ImportStoreHouses(ctx, bid, owner, houseSheet(t, head[:4], many), false)
+	_, err = testApp.ImportStoreHouses(ctx, bid, owner, houseSheet(t, head[:4], many), app.HouseImportIn{})
 	wantCode(t, err, "VALIDATION")
-	_, err = testApp.ImportStoreHouses(ctx, bid, owner, houseSheet(t, []string{"名字", "电话"}, [][]any{{"a", "b"}}), false)
+	_, err = testApp.ImportStoreHouses(ctx, bid, owner, houseSheet(t, []string{"名字", "电话"}, [][]any{{"a", "b"}}), app.HouseImportIn{})
 	wantCode(t, err, "NO_HEADER")
 }
 

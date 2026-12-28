@@ -27,7 +27,7 @@ import { channelCity, type PlazaCity } from '../../plaza'
 import { wide } from '../../wide'
 import {
   HOUSE_BEDS, HOUSE_BIZ_DEALS, HOUSE_BIZ_KINDS, HOUSE_FURNISH, HOUSE_RENT_KINDS, HOUSE_SALE_KINDS, HOUSE_SORTS, HOUSE_TABS, favHouse, homesCityPath, homesError,
-  houseBedsOfSlug, houseList, housesHome,
+  houseBedsOfSlug, houseCode, houseList, housesHome,
   type HouseAsk, type HouseCard, type HouseDeal, type HousesHome,
 } from '../../homes'
 import { adMore, adSeenCodes } from '../../tgAd'
@@ -70,15 +70,17 @@ const sorts = computed(() => [...HOUSE_SORTS.map(s => ({ v: s as string, name: t
   ...places.value.map(p => ({ v: 'near' + p.slot, name: t('fy.pl.sort', { name: placeName(p) }) }))])
 const mapCenter = computed(() => city.value?.center ?? null)
 const perMonth = computed(() => tab.value === 'rent' || tab.value === 'biz' && f.biz !== 'sale')
-// how many filters are on, beside the tab and the order
-const filters = computed(() => [f.kind, f.biz, f.min || f.max, f.beds.length, f.furnish, f.pets, f.cook, f.short, f.move, f.video, f.foreign].filter(Boolean).length)
+// how many filters are on, beside the tab and the order: those of another tab are not
+const rentOnly = computed(() => tab.value === 'rent' ? [f.furnish, f.cook, f.short, f.move] : [])
+const filters = computed(() => [f.kind, tab.value === 'biz' && f.biz, f.min || f.max, tab.value !== 'biz' && f.beds.length, ...rentOnly.value, tab.value === 'rent' && f.pets,
+  f.video, tab.value === 'sale' && f.foreign, f.checked].filter(Boolean).length)
 // the kinds of each tab: how it is let, built or not, a shop, an office or a warehouse
 const kinds = computed<readonly string[]>(() => tab.value === 'rent' ? HOUSE_RENT_KINDS : tab.value === 'sale' ? HOUSE_SALE_KINDS : HOUSE_BIZ_KINDS)
 const kindLabel = computed(() => t(tab.value === 'rent' ? 'fy.fl.kind' : tab.value === 'sale' ? 'fy.fl.sale_kind' : 'fy.fl.biz_kind'))
 const priceLabel = computed(() => t(tab.value === 'rent' || tab.value === 'biz' && f.biz !== 'sale' ? 'fy.fl.price_rent' : 'fy.fl.price_sale'))
 watch(tab, () => { f.kind = ''; f.biz = '' })
 // those only the sheet holds on a computer
-const extra = computed(() => [f.furnish, f.cook, f.short, f.move, f.foreign, f.checked].filter(Boolean).length)
+const extra = computed(() => [...rentOnly.value, tab.value === 'sale' && f.foreign, f.checked].filter(Boolean).length)
 const minor = (s: string) => { const n = Number(s); return s !== '' && n > 0 ? Math.round(n * 100) : undefined }
 const ask = (offset: number, isFar = false): HouseAsk => ({
   plaza: city.value?.id, far: isFar, tab: tab.value, sort: f.sort === 'new' ? undefined : fromSlot.value ? 'near' : f.sort, q: q.value || undefined,
@@ -105,15 +107,20 @@ async function load(reset = true) {
     next = r.next ?? list.value.length
     more.value = r.more; total.value = r.total; mode.value = r.mode; currency.value = r.currency ?? ''
     fromName.value = r.from ? placeName(r.from) : ''
-    if (reset) void loadMap()
-    // the circle is all read: what is further in the country (FY2); not past a part of the map
-    if (!r.more && city.value && reset && !box.value) {
+    // a map not shown now reads its pins again when it is: these are of the last search
+    if (reset && mapOn.value) void loadMap()
+    else if (reset) { mapSeq++; pins.value = null }
+    // the circle is all read, at once or page by page: what is further in the
+    // country (FY2); not past a part of the map
+    if (!r.more && city.value && !box.value) {
       const fr = await houseList(ask(0, true))
       if (n === seq) { far.value = fr.homes; farMore.value = fr.more }
     }
-  } catch (e) { if (n === seq) error.value = homesError(e) }
+  } catch (e) { if (n === seq) error.value = searchError(e) }
   if (n === seq) busy.value = false
 }
+// a part of the map too large to search says so
+const searchError = (e: unknown) => box.value && houseCode(e) === 'VALIDATION' ? t('fy.map.too_big') : homesError(e)
 async function loadFar() {
   const n = ++seq
   busy.value = true
@@ -130,7 +137,7 @@ async function loadMap() {
   try {
     const r = await houseMap(ask(0))
     if (n === mapSeq) pins.value = r
-  } catch (e) { if (n === mapSeq) error.value = homesError(e) }
+  } catch (e) { if (n === mapSeq) error.value = searchError(e) }
 }
 watch(mapOn, on => { if (on && !pins.value) void loadMap() })
 // 搜这一片: the list and the map of what that part shows
@@ -220,6 +227,9 @@ async function openAlert(id: number) {
   })
   typed.value = q.value = s.q ?? ''
   note.value = t('fy.al.from', { name: a.name })
+  // the words are not among the filters watched: read once with all of it
+  listed = filterKey()
+  void load()
 }
 onMounted(async () => {
   void start()

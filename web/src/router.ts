@@ -202,10 +202,10 @@ export const router = createRouter({
     // 求租求购 (docs/HOMES_DESIGN.md FY41–FY45) and 我的看房 (FY35)
     { path: '/homes/wanted', component: () => import('./views/homes/HomesWanted.vue') },
     { path: '/homes/wanted/new', component: () => import('./views/homes/WantEdit.vue') },
-    { path: '/homes/wanted/:code([A-Za-z0-9]{8})', component: () => import('./views/homes/WantPage.vue'), props: true },
+    { path: '/homes/wanted/:code([A-Za-z0-9]{8})', component: () => import('./views/homes/WantPage.vue'), props: true, meta: { fresh: 'path' } },
     { path: '/homes/wanted/:code([A-Za-z0-9]{8})/edit', component: () => import('./views/homes/WantEdit.vue'), props: true },
     { path: '/me/viewings', component: () => import('./views/homes/MyViewings.vue') },
-    { path: '/homes/:code([A-Za-z0-9]{8})', component: () => import('./views/homes/HomePage.vue'), props: true },
+    { path: '/homes/:code([A-Za-z0-9]{8})', component: () => import('./views/homes/HomePage.vue'), props: true, meta: { fresh: 'path' } },
     // a building's page (FY75)
     { path: '/homes/b/:code([A-Za-z0-9]{8})', component: () => import('./views/homes/HomeBuilding.vue'), props: true },
     { path: '/homes/:code([A-Za-z0-9]{8})/edit', component: () => import('./views/homes/HomeEdit.vue'), props: true },

@@ -11,17 +11,23 @@ export interface HouseImportRow {
   beds: number; size_sqm?: number; photos: number; agent?: string
   // read: new, same, error; listed: out, held, same, error
   result: 'new' | 'same' | 'error' | 'out' | 'held'; code?: string; error?: string; home?: string
+  // the numbers and words of the form's own reasons
+  details?: Record<string, unknown>
 }
 export interface HouseImport {
   rows: HouseImportRow[]; counts: Record<string, number>; done: boolean; currency: string
   live: number; live_max: number; today: number; today_max: number
+  // rows this asking had no time for: asked again without those answered, it goes on
+  left?: number
 }
 
 const b = (bid: number) => `/merchant/branches/${bid}/homes`
 const lang = () => encodeURIComponent(locale.value)
 export const houseTemplateURL = (bid: number) => `/api/v1${b(bid)}/import/template?lang=${lang()}`
 export const houseExportURL = (bid: number) => `/api/v1${b(bid)}/export?lang=${lang()}`
-export const importHomes = (bid: number, file: File, apply: boolean) => upload<HouseImport>(`${b(bid)}/import?apply=${apply ? 1 : 0}`, file)
+// skip: the rows a listing before this one answered
+export const importHomes = (bid: number, file: File, apply: boolean, skip: number[] = []) =>
+  upload<HouseImport>(`${b(bid)}/import?apply=${apply ? 1 : 0}&lang=${lang()}${skip.length ? '&skip=' + skip.join(',') : ''}`, file)
 
 // why a row cannot go in, in the page's words when the reason is known
 export function importWhy(r: HouseImportRow): string {
@@ -32,7 +38,7 @@ export function importWhy(r: HouseImportRow): string {
     return t('fy.im.e.' + r.code, { n: n ?? '' }) + (link ? ` ${link}` : '')
   }
   // the form's own reasons (a banned word, the limits…), as the form says them
-  return storeHomesError(new ApiError(422, r.code, r.error ?? ''))
+  return storeHomesError(new ApiError(422, r.code, r.error ?? '', r.details))
 }
 
 extend({
@@ -43,6 +49,8 @@ extend({
   'fy.im.choose': ['选择 Excel 文件', 'Choose an Excel file'],
   'fy.im.reading': ['正在读表…', 'Reading the sheet…'],
   'fy.im.going': ['正在导入，照片多的要等一会儿…', 'Importing; photos take a while…'],
+  'fy.im.going_n': ['正在导入，已处理 {n}/{all} 套…', 'Importing, {n} of {all} done…'],
+  'fy.im.cut': ['导到一半断了：下面标着“已发布”的已经发出去了，再点一次导入剩下的。', 'It stopped part way: the rows marked Listed are out. Import again for the rest.'],
   'fy.im.room': ['在架 {live}/{max} 套 · 今天发了 {today}/{day} 套', '{live}/{max} up · {today}/{day} listed today'],
   'fy.im.go': ['导入 {n} 套', 'Import {n}'],
   'fy.im.done': ['导入完了', 'Done'],
@@ -58,7 +66,7 @@ extend({
   'fy.im.e.place': ['“位置”写谷歌地图上复制的经纬度（14.5547, 121.0244）或地图链接', 'Location: the point copied from Google Maps (14.5547, 121.0244), or its link'],
   'fy.im.e.where': ['楼盘、街道至少写一个', 'The building, or the street'],
   'fy.im.e.size': ['面积写平方米数', 'Size in square metres'],
-  'fy.im.e.number': ['几房、几卫、楼层、月数要写整数', 'Bedrooms, bathrooms, floor and months are whole numbers'],
+  'fy.im.e.number': ['几房、几卫、楼层、月数要写整数（楼层也能写低层、中层、高层）', 'Bedrooms, bathrooms, floor (or low, mid, high) and months are whole numbers'],
   'fy.im.e.furnish': ['出租要写家具：全配、半配或空房', 'To rent, say the furnishing: full, half or none'],
   'fy.im.e.agent_fee': ['中介费要写：不收、几个月（1个月）或金额', 'Agent fee: none, months (1 month) or a sum'],
   'fy.im.e.transfer_fee': ['转让费要写数字', 'The transfer fee is a number'],

@@ -6,7 +6,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ApiError } from '../../api'
 import { cardKey, type CardRef, type CardView } from '../../cards'
 import { t } from '../../i18n'
-import { communityError, createPosts, editPost, POST_IMAGES_MAX, POST_TEXT_MAX, TEMPLATES, writeForMe, type FeedPost, type PlazaReach, type PostIn, type PostMedia } from '../../posts'
+import { communityError, createPosts, editPost, HOUSE_POST_MAX, POST_IMAGES_MAX, POST_TEXT_MAX, TEMPLATES, writeForMe, type FeedPost, type PlazaReach, type PostIn, type PostMedia } from '../../posts'
 import { newKey } from '../../api'
 import type { BrandRef } from '../../types'
 import { deskGroups, groupError, type GroupDeskItem } from '../../groups'
@@ -28,6 +28,9 @@ const props = defineProps<{ bid: number; brands: BrandRef[]; brand: number; post
 const emit = defineEmits<{ done: [note: string]; cancel: [] }>()
 
 const editing = !!props.post
+// a home sent to the feed (docs/HOMES_DESIGN.md FY29): its card stays, and
+// only its line is changed
+const house = !!props.post?.house, textMax = house ? HOUSE_POST_MAX : POST_TEXT_MAX
 const f = reactive({
   brand: props.post?.brand_id || props.brand || props.brands[0]?.id || 0,
   also: false,
@@ -175,7 +178,7 @@ function pickGroup(id: number, on: boolean) { f.groups = on ? [...f.groups.filte
 const today = computed(() => !f.later || !f.at || f.at.slice(0, 10) === local(new Date()).slice(0, 10))
 const roomLine = computed(() => pickedGroups.value.map(g => t('gh.room_one', { name: g.name, n: g.posts?.left ?? 3, p: g.posts?.pings ?? 1 })).join('；'))
 
-const can = computed(() => !busy.value && !uploading.value && (f.body.trim() || f.media.length || own.value) && videoOk.value && (!f.later || !!f.at) && (editing || !toGroups.value || f.groups.length > 0))
+const can = computed(() => !busy.value && !uploading.value && (f.body.trim() || f.media.length || own.value || house) && videoOk.value && (!f.later || !!f.at) && (editing || !toGroups.value || f.groups.length > 0))
 async function save() {
   if (!can.value) return
   busy.value = true; error.value = ''
@@ -214,7 +217,8 @@ async function save() {
           </div>
           <label v-if="!toGroups" class="chk"><input v-model="f.also" type="checkbox" data-testid="pc-also" /> {{ t('ps.also') }}</label>
         </div>
-        <div class="fld">
+        <p v-if="house" class="banner small" data-testid="pc-house">{{ t('ps.house_only', { n: textMax }) }}</p>
+        <div v-else class="fld">
           <span class="lb">{{ t('ps.template') }} <small class="muted">{{ t('ps.template_hint') }}</small></span>
           <div class="chips">
             <button v-for="x in TEMPLATES" :key="x" type="button" :class="{ on: f.template === x }" :data-template="x" @click="useTemplate(x)">{{ t('ps.tpl.' + x) }}</button>
@@ -225,10 +229,10 @@ async function save() {
       <section class="ox-panel pc-sec">
         <label class="fld">
           <span class="lb">{{ t('ps.text') }} <small class="muted">{{ t('ps.text_hint') }}</small></span>
-          <textarea v-model="f.body" rows="5" :maxlength="POST_TEXT_MAX" :placeholder="t('ps.text_ph')" data-testid="pc-text"></textarea>
-          <small class="muted count">{{ f.body.length }} / {{ POST_TEXT_MAX }}</small>
+          <textarea v-model="f.body" rows="5" :maxlength="textMax" :placeholder="t('ps.text_ph')" data-testid="pc-text"></textarea>
+          <small class="muted count">{{ f.body.length }} / {{ textMax }}</small>
         </label>
-        <div v-if="aiWrite" class="ai" data-testid="pc-ai">
+        <div v-if="aiWrite && !house" class="ai" data-testid="pc-ai">
           <button v-if="!ai.open" type="button" class="btn small" data-testid="pc-ai-open" @click="ai.open = true">✦ {{ t('ps.ai') }}</button>
           <template v-else>
             <div class="ai-row">
@@ -240,7 +244,7 @@ async function save() {
           </template>
           <small v-if="ai.error" class="bad" data-testid="pc-ai-error">{{ ai.error }}</small>
         </div>
-        <div class="fld">
+        <div v-if="!house" class="fld">
           <span class="lb">{{ t('ps.media') }} <small class="muted">{{ room?.on ? t('ps.media_hint', { n: Math.round(room.max_secs / 60) }) : t('ps.media_hint0') }}</small></span>
           <VideoCard v-if="own" test-url="/merchant/video-test" @another="askVideo" @dropped="dropped" />
           <div v-else class="media">
@@ -261,7 +265,7 @@ async function save() {
           <small v-if="canVideo && room && !room.on" class="muted" data-testid="pc-video-short">{{ t('vdo.short_only', { n: room.plain_secs }) }}</small>
           <small v-else-if="own || canVideo" class="muted">{{ own ? t('vdo.own') : t('vdo.any') }}</small>
         </div>
-        <div class="fld">
+        <div v-if="!house" class="fld">
           <span class="lb">{{ t('ps.cards') }} <small class="muted">{{ t('ps.cards_hint') }}</small></span>
           <div class="cards">
             <span v-for="c in f.cards" :key="cardKey(c)" class="cd" data-testid="pc-card"><i>{{ t('cm.kind_' + c.k) }}</i>{{ cardName(c) }}

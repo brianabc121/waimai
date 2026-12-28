@@ -14,6 +14,7 @@ import (
 func (s *Server) homesMapRoutes(api, admin *gin.RouterGroup) {
 	api.GET("/homes/map", s.limit(s.mallLimit), s.homesMap)
 	api.GET("/homes/buildings/:code", s.limit(s.mallLimit), s.homeBuilding)
+	api.GET("/homes/buildings/:code/homes", s.limit(s.mallLimit), s.homeBuildingHomes)
 
 	api.GET("/customer/homes/places", s.housePlaces)
 	api.PUT("/customer/homes/places/:slot", s.limit(s.publicWrites), s.saveHousePlace)
@@ -33,6 +34,11 @@ func (s *Server) homeBuilding(c *gin.Context) {
 	v := s.viewer(c)
 	out, err := s.App.HouseBuildingOf(c, c.Param("code"), v.CustomerID, v.Lang)
 	reply(c, out, err)
+}
+
+func (s *Server) homeBuildingHomes(c *gin.Context) {
+	list, more, err := s.App.HouseBuildingHomes(c, c.Param("code"), s.viewer(c).CustomerID, c.Query("deal"), offsetOf(c))
+	reply(c, gin.H{"homes": list, "more": more}, err)
 }
 
 func (s *Server) housePlaces(c *gin.Context) {

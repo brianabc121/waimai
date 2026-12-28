@@ -15,6 +15,7 @@ import {
   type HouseCard, type MyHouse,
 } from '../../homes'
 import { daysAgo, dropAlert, houseAlerts, moreError, myWants, wantBudget, type HouseAlert, type HouseWant } from '../../homesMore'
+import { latest } from '../../retry'
 import { boostKey, boostsOn, type TgBoost } from '../../tgBoost'
 import BoostChip from '../me/BoostChip.vue'
 import MeIntro from '../me/MeIntro.vue'
@@ -29,14 +30,20 @@ const list = ref<MyHouse[] | null>(null), favs = ref<HouseCard[] | null>(null)
 const wants = ref<HouseWant[] | null>(null), alerts = ref<HouseAlert[] | null>(null)
 const error = ref(''), note = ref(''), busy = ref('')
 const renewing = typeof route.query.renew === 'string' ? route.query.renew : ''
+const turn = latest()
 async function load() {
+  const mine = turn.next(), of = tab.value
   error.value = ''
   try {
-    if (tab.value === 'favs') favs.value = await myHouseFavs()
-    else if (tab.value === 'wants') wants.value = await myWants()
-    else if (tab.value === 'alerts') alerts.value = await houseAlerts()
-    else list.value = await myHouses(tab.value)
-  } catch (e) { error.value = moreError(e) }
+    if (of === 'favs') favs.value = await myHouseFavs()
+    else if (of === 'wants') wants.value = await myWants()
+    else if (of === 'alerts') alerts.value = await houseAlerts()
+    else {
+      // three tabs share the list: an answer for the last one is dropped
+      const l = await myHouses(of)
+      if (mine()) list.value = l
+    }
+  } catch (e) { if (mine()) error.value = moreError(e) }
 }
 watch(tab, v => { list.value = null; void router.replace({ query: v === 'live' ? {} : { tab: v } }); void load() })
 // 推一推 on now, by home (docs/LISTING_ADS_DESIGN.md §9.2)
@@ -48,7 +55,8 @@ onMounted(async () => {
 })
 const say = (s: string) => { note.value = s }
 const soon = (h: MyHouse) => h.phase === 'expired' || new Date(h.expires_at).getTime() - Date.now() < 3 * 86400000
-const live = (h: MyHouse) => h.phase === 'open' || h.phase === 'talking'
+// one the platform took down has nothing left to do
+const live = (h: MyHouse) => h.status !== 'removed' && (h.phase === 'open' || h.phase === 'talking')
 async function act(h: MyHouse, f: () => Promise<unknown>, ok = '') {
   busy.value = h.code; note.value = ''
   try { await f(); await load(); if (ok) say(ok) } catch (e) { say(homesError(e)) }
@@ -126,11 +134,11 @@ const alertTo = (a: HouseAlert) => `/homes${a.query.tab === 'sale' || a.query.ta
           <router-link :to="`/homes/${h.code}`" class="btn small">{{ t('fy.page') }}</router-link>
           <router-link v-if="h.status !== 'removed' && (live(h) || h.status === 'pending' || h.check)" :to="`/me/homes/${h.code}/check`" class="btn small"
             :class="{ ok: h.check === 'ok' && h.papers }" data-testid="homes-mine-check" :data-check="h.check || 'none'">{{ checkLabel(h.check, h.papers) }}</router-link>
-          <router-link v-if="live(h) || h.phase === 'expired'" :to="`/homes/${h.code}/edit`" class="btn small" data-testid="homes-mine-edit">{{ t('fy.edit') }}</router-link>
+          <router-link v-if="live(h) && h.status !== 'folded'" :to="`/homes/${h.code}/edit`" class="btn small" data-testid="homes-mine-edit">{{ t('fy.edit') }}</router-link>
           <button v-if="h.phase === 'open' && h.status === 'published'" type="button" class="btn small" :disabled="busy === h.code" data-testid="homes-mine-talking" @click="phase(h, 'talking')">{{ t('fy.talking') }}</button>
-          <button v-if="h.phase === 'talking'" type="button" class="btn small" :disabled="busy === h.code" @click="phase(h, 'open')">{{ t('fy.reopen_' + h.deal) }}</button>
+          <button v-if="live(h) && h.phase === 'talking' && h.status !== 'folded'" type="button" class="btn small" :disabled="busy === h.code" @click="phase(h, 'open')">{{ t('fy.reopen_' + h.deal) }}</button>
           <button v-if="live(h)" type="button" class="btn small" :disabled="busy === h.code" data-testid="homes-mine-done" @click="phase(h, 'done')">{{ t('fy.done_' + h.deal) }}</button>
-          <button v-if="(live(h) || h.phase === 'expired') && soon(h)" type="button" class="btn small primary" :disabled="busy === h.code" data-testid="homes-mine-renew" @click="renew(h)">{{ h.phase === 'expired' ? t('fy.relist') : t('fy.renew') }}</button>
+          <button v-if="(live(h) || h.phase === 'expired' && h.status !== 'removed') && soon(h)" type="button" class="btn small primary" :disabled="busy === h.code" data-testid="homes-mine-renew" @click="renew(h)">{{ h.phase === 'expired' ? t('fy.relist') : t('fy.renew') }}</button>
           <button v-if="live(h)" type="button" class="btn small link bad" :disabled="busy === h.code" data-testid="homes-mine-off" @click="phase(h, 'off')">{{ t('fy.take_off') }}</button>
         </div>
       </div>

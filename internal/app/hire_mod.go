@@ -321,117 +321,122 @@ func (a *App) ReportHire(ctx context.Context, who Reporter, in ReportIn) error {
 	if err != nil {
 		return err
 	}
-	return a.inTx(ctx, func(tx pgx.Tx) error {
-		t, err := a.loadTarget(ctx, tx, in.Kind, in.ID, true)
-		if err == ErrNotFound {
+	return a.inTx(ctx, func(tx pgx.Tx) error { return a.reportIn(ctx, tx, rules, who, in, false) })
+}
+
+// reportIn is ReportHire in the caller's transaction, once its reason and
+// note are checked; always: whatever they reported today (what a visit
+// showed, homes_viewings.go).
+func (a *App) reportIn(ctx context.Context, tx pgx.Tx, rules ChannelRules, who Reporter, in ReportIn, always bool) error {
+	t, err := a.loadTarget(ctx, tx, in.Kind, in.ID, true)
+	if err == ErrNotFound {
+		return Err(http.StatusNotFound, "NOT_FOUND", "nothing to report")
+	}
+	if err != nil {
+		return err
+	}
+	weight := 1.0
+	if in.Kind == "job" || in.Kind == "listing" || in.Kind == "house" || in.Kind == "house_want" {
+		if t.Status != "published" && t.Status != "folded" || t.CustomerID != 0 && t.CustomerID == who.CustomerID {
 			return Err(http.StatusNotFound, "NOT_FOUND", "nothing to report")
 		}
-		if err != nil {
-			return err
-		}
-		weight := 1.0
-		if in.Kind == "job" || in.Kind == "listing" || in.Kind == "house" || in.Kind == "house_want" {
-			if t.Status != "published" && t.Status != "folded" || t.CustomerID != 0 && t.CustomerID == who.CustomerID {
-				return Err(http.StatusNotFound, "NOT_FOUND", "nothing to report")
-			}
-			knows := `EXISTS (SELECT 1 FROM hire_applications WHERE customer_id=$1 AND post_id=$2)`
-			if in.Kind == "listing" {
-				knows = `EXISTS (SELECT 1 FROM deal_threads WHERE customer_id=$1 AND listing_id=$2)`
-			}
-			if in.Kind == "house" {
-				knows = `EXISTS (SELECT 1 FROM deal_threads WHERE customer_id=$1 AND house_id=$2)`
-			}
-			if in.Kind == "house_want" {
-				// one who answered it with a home of theirs
-				knows = `EXISTS (SELECT 1 FROM house_want_answers WHERE customer_id=$1 AND want_id=$2)`
-			}
-			var today int
-			var hasOrder, applied bool
-			if err := tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM content_reports WHERE customer_id=$1 AND created_at > now() - interval '1 day'),
-					EXISTS (SELECT 1 FROM orders o WHERE o.customer_id=$1 AND o.fulfillment_status IN ('delivered', 'picked_up', 'dined')),
-					`+knows, who.CustomerID, in.ID).Scan(&today, &hasOrder, &applied); err != nil {
-				return err
-			}
-			if today >= reportsPerDay {
-				return errDailyLimit("reports", reportsPerDay)
-			}
-			// someone who applied knows the job; someone who never ordered nor applied counts half
-			if !hasOrder && !applied {
-				weight = 0.5
-			}
-		} else if in.Kind == "review" {
-			// only the one it is about reports a review (§6.7)
-			var to int64
-			if err := tx.QueryRow(ctx, `SELECT to_id FROM market_reviews WHERE id=$1`, in.ID).Scan(&to); err != nil {
-				return err
-			}
-			if to != who.CustomerID || t.Status != "published" {
-				return Err(http.StatusNotFound, "NOT_FOUND", "nothing to report")
-			}
-		} else {
-			// a message of the other side of one of the reporter's conversations
-			var thread, customerID, branchID, sellerID int64
-			var sender string
-			if err := tx.QueryRow(ctx, `SELECT m.thread_id, m.sender, t.customer_id, coalesce(t.branch_id, 0), coalesce(t.seller_id, 0) FROM deal_messages m
-				JOIN deal_threads t ON t.id = m.thread_id WHERE m.id=$1`, in.ID).Scan(&thread, &sender, &customerID, &branchID, &sellerID); err != nil {
-				return err
-			}
-			mine := (who.CustomerID != 0 && who.CustomerID == customerID && sender == "other") || (who.BranchID != 0 && who.BranchID == branchID && sender == "customer") ||
-				(who.CustomerID != 0 && who.CustomerID == sellerID && sender == "customer")
-			if !mine {
-				return Err(http.StatusNotFound, "NOT_FOUND", "nothing to report")
-			}
-		}
-		var reportID int64
-		err = tx.QueryRow(ctx, `INSERT INTO content_reports (target_kind, target_id, customer_id, branch_id, reason, note, weight)
-			VALUES ($1,$2,nullif($3,0),nullif($4,0),$5,$6,$7) ON CONFLICT DO NOTHING RETURNING id`,
-			in.Kind, in.ID, who.CustomerID, who.BranchID, in.Reason, in.Note, weight).Scan(&reportID)
-		if isNoRows(err) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		priority := 2
-		if in.Kind == "deal" && (in.Reason == "scam" || in.Reason == "privacy") || in.Kind == "job" && (in.Reason == "fee" || in.Reason == "scam" || in.Reason == "impersonate") ||
-			in.Kind == "listing" && (in.Reason == "banned" || in.Reason == "scam") || in.Kind == "house" && slices.Contains(houseFoldReasons, in.Reason) {
-			priority = 1
-		}
-		caseID, err := openCase(ctx, tx, caseIn{Kind: in.Kind, ID: in.ID, CustomerID: t.CustomerID, BranchID: t.BranchID, Source: "report",
-			Priority: priority, Score: weight})
-		if err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `UPDATE content_reports SET case_id=$2 WHERE id=$1`, reportID, caseID); err != nil {
-			return err
-		}
-		if in.Kind == "deal" || in.Kind == "review" {
-			return nil
+		knows := `EXISTS (SELECT 1 FROM hire_applications WHERE customer_id=$1 AND post_id=$2)`
+		if in.Kind == "listing" {
+			knows = `EXISTS (SELECT 1 FROM deal_threads WHERE customer_id=$1 AND listing_id=$2)`
 		}
 		if in.Kind == "house" {
-			// folded by people, not by a score (FY63)
-			return houseReported(ctx, tx, t, caseID)
+			knows = `EXISTS (SELECT 1 FROM deal_threads WHERE customer_id=$1 AND house_id=$2)`
 		}
 		if in.Kind == "house_want" {
-			return houseWantReported(ctx, tx, t, caseID)
+			// one who answered it with a home of theirs
+			knows = `EXISTS (SELECT 1 FROM house_want_answers WHERE customer_id=$1 AND want_id=$2)`
 		}
-		var score float64
-		if err := tx.QueryRow(ctx, `SELECT report_score FROM moderation_cases WHERE id=$1`, caseID).Scan(&score); err != nil {
+		var today int
+		var hasOrder, applied bool
+		if err := tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM content_reports WHERE customer_id=$1 AND created_at > now() - interval '1 day'),
+					EXISTS (SELECT 1 FROM orders o WHERE o.customer_id=$1 AND o.fulfillment_status IN ('delivered', 'picked_up', 'dined')),
+					`+knows, who.CustomerID, in.ID).Scan(&today, &hasOrder, &applied); err != nil {
 			return err
 		}
-		fold := rules.JobFoldScore
-		if in.Kind == "listing" {
-			fold = rules.MarketFoldScore
+		if today >= reportsPerDay && !always {
+			return errDailyLimit("reports", reportsPerDay)
 		}
-		if t.Status == "published" && score >= fold {
-			if err := setTargetStatus(ctx, tx, t, "folded"); err != nil {
-				return err
-			}
-			_, err := tx.Exec(ctx, `UPDATE moderation_cases SET priority=1 WHERE id=$1`, caseID)
+		// someone who applied knows the job; someone who never ordered nor applied counts half
+		if !hasOrder && !applied {
+			weight = 0.5
+		}
+	} else if in.Kind == "review" {
+		// only the one it is about reports a review (§6.7)
+		var to int64
+		if err := tx.QueryRow(ctx, `SELECT to_id FROM market_reviews WHERE id=$1`, in.ID).Scan(&to); err != nil {
 			return err
 		}
+		if to != who.CustomerID || t.Status != "published" {
+			return Err(http.StatusNotFound, "NOT_FOUND", "nothing to report")
+		}
+	} else {
+		// a message of the other side of one of the reporter's conversations
+		var thread, customerID, branchID, sellerID int64
+		var sender string
+		if err := tx.QueryRow(ctx, `SELECT m.thread_id, m.sender, t.customer_id, coalesce(t.branch_id, 0), coalesce(t.seller_id, 0) FROM deal_messages m
+				JOIN deal_threads t ON t.id = m.thread_id WHERE m.id=$1`, in.ID).Scan(&thread, &sender, &customerID, &branchID, &sellerID); err != nil {
+			return err
+		}
+		mine := (who.CustomerID != 0 && who.CustomerID == customerID && sender == "other") || (who.BranchID != 0 && who.BranchID == branchID && sender == "customer") ||
+			(who.CustomerID != 0 && who.CustomerID == sellerID && sender == "customer")
+		if !mine {
+			return Err(http.StatusNotFound, "NOT_FOUND", "nothing to report")
+		}
+	}
+	var reportID int64
+	err = tx.QueryRow(ctx, `INSERT INTO content_reports (target_kind, target_id, customer_id, branch_id, reason, note, weight)
+			VALUES ($1,$2,nullif($3,0),nullif($4,0),$5,$6,$7) ON CONFLICT DO NOTHING RETURNING id`,
+		in.Kind, in.ID, who.CustomerID, who.BranchID, in.Reason, in.Note, weight).Scan(&reportID)
+	if isNoRows(err) {
 		return nil
-	})
+	}
+	if err != nil {
+		return err
+	}
+	priority := 2
+	if in.Kind == "deal" && (in.Reason == "scam" || in.Reason == "privacy") || in.Kind == "job" && (in.Reason == "fee" || in.Reason == "scam" || in.Reason == "impersonate") ||
+		in.Kind == "listing" && (in.Reason == "banned" || in.Reason == "scam") || in.Kind == "house" && slices.Contains(houseFoldReasons, in.Reason) {
+		priority = 1
+	}
+	caseID, err := openCase(ctx, tx, caseIn{Kind: in.Kind, ID: in.ID, CustomerID: t.CustomerID, BranchID: t.BranchID, Source: "report",
+		Priority: priority, Score: weight})
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE content_reports SET case_id=$2 WHERE id=$1`, reportID, caseID); err != nil {
+		return err
+	}
+	if in.Kind == "deal" || in.Kind == "review" {
+		return nil
+	}
+	if in.Kind == "house" {
+		// folded by people, not by a score (FY63)
+		return houseReported(ctx, tx, t, caseID)
+	}
+	if in.Kind == "house_want" {
+		return houseWantReported(ctx, tx, t, caseID)
+	}
+	var score float64
+	if err := tx.QueryRow(ctx, `SELECT report_score FROM moderation_cases WHERE id=$1`, caseID).Scan(&score); err != nil {
+		return err
+	}
+	fold := rules.JobFoldScore
+	if in.Kind == "listing" {
+		fold = rules.MarketFoldScore
+	}
+	if t.Status == "published" && score >= fold {
+		if err := setTargetStatus(ctx, tx, t, "folded"); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `UPDATE moderation_cases SET priority=1 WHERE id=$1`, caseID)
+		return err
+	}
+	return nil
 }
 
 // ---- stopping a store ----

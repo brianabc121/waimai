@@ -74,6 +74,8 @@ export interface FeedPost {
   // a post of an account of the platform: where it is from (docs/OPS_API_DESIGN.md YY36)
   src?: OpsSrc
   action?: PostAction; template?: string; brand_id?: number; card_refs?: CardRef[]
+  // house: a home sent to the feed, in its store's own list (docs/HOMES_DESIGN.md FY29)
+  house?: boolean
   // the plaza (§7): topic, city, whether it is in the plaza, the store a customer tagged and "同款"
   topic?: string; plaza_id?: number; city?: string; plaza?: 'in' | 'held' | 'out' | 'ask'; tag?: { store: CardView; items: CardView[] }; coupon?: boolean; edit_until?: string
   // the store's own list: what it brought (§5.3), and its heat in the plaza (PLAZA_HEAT_DESIGN §8)
@@ -150,6 +152,8 @@ export interface ModAction {
 }
 
 export const POST_TEXT_MAX = 1000
+// the line that goes with a home sent to the feed (docs/HOMES_DESIGN.md FY29)
+export const HOUSE_POST_MAX = 200
 export const COMMENT_MAX = 300
 export const POST_IMAGES_MAX = 9
 export const REPORT_REASONS = ['illegal', 'sexual', 'violence', 'harass', 'privacy', 'scam', 'fake', 'spam', 'minor', 'other'] as const
@@ -282,6 +286,7 @@ export function communityError(e: unknown): string {
     case 'SAVES_FULL': return t('fd.save_full')
     case 'COMMENTS_OFF': return t('fd.e_comments_off')
     case 'POST_NOT_FOUND': case 'COMMENT_NOT_FOUND': return t('fd.e_gone')
+    case 'HOUSE_POST': return t('ps.house_only', { n: HOUSE_POST_MAX })
     case 'APPEALED': return t('fd.e_appealed')
     case 'APPEAL_LATE': return t('fd.e_appeal_late')
     case 'TRANSLATE_OFF': case 'TRANSLATE_FAILED': return t('fd.e_translate')
@@ -539,6 +544,7 @@ extend({
   'ps.ai': ['帮我写', 'Write it for me'],
   'ps.ai_ph': ['说几个词，比如：芒果冰沙新品，周末第二杯半价', 'A few words, e.g. new mango smoothie, second half price at the weekend'],
   'ps.ai_go': ['写', 'Write'], 'ps.ai_busy': ['正在写…', 'Writing…'],
+  'ps.house_only': ['这是发到动态的房源：只能改这一句话（最多 {n} 字，可以不写）；图片和价钱跟着房源走。', 'This is a home sent to the feed: only its line can be changed (up to {n} characters, or none). Pictures and price follow the home.'],
   'ps.ai_note': ['按上面选的模板写一段，写好后放进文字框，你可以再改。', 'It writes a text for the template above and puts it in the box for you to change.'],
   'ps.ai_replace': ['写好的文字会替换现在框里的内容，确定吗？', 'The new text replaces what is in the box. Go ahead?'],
   'ps.e_ai_off': ['平台还没有开通帮写', 'Writing help is not set up yet'],

@@ -44,7 +44,8 @@ function dots(px: (l: LatLng) => Pt) {
   return cluster(ds, (map.value?.view.zoom ?? 0) >= 16 ? 1 : 56)
 }
 const areaR = (p: HouseMapPin) => Math.max(14, (p.area_m ?? 0) / (map.value?.mpp() ?? 1))
-const label = (p: HouseMapPin) => (p.building && p.n > 1 ? t('fy.map.n', { n: p.n }) + ' · ' : '') + rangeShort(p.min, p.max, props.currency)
+// homes by the month and homes for sale on one point have no range together: how many only
+const label = (p: HouseMapPin) => [p.building && p.n > 1 || !p.max ? t('fy.map.n', { n: p.n }) : '', p.max ? rangeShort(p.min, p.max, props.currency) : ''].filter(Boolean).join(' · ')
 const width = (s: string) => Math.max(44, [...s].reduce((w, c) => w + (c.charCodeAt(0) > 255 ? 13 : 7.2), 0) + 18)
 const picked = (p: HouseMapPin) => sel.value === p
 function tap(items: Dot[]) {
@@ -59,7 +60,7 @@ function here() {
   moved.value = false
   emit('search', [Math.min(nw[0], se[0]), Math.min(nw[1], se[1]), Math.max(nw[0], se[0]), Math.max(nw[1], se[1])])
 }
-const price = (p: HouseMapPin) => rangeText(p.min, p.max, props.currency) + (props.month ? t('fy.map.month') : '')
+const price = (p: HouseMapPin) => !p.max ? '' : rangeText(p.min, p.max, props.currency) + (props.month ? t('fy.map.month') : '')
 
 defineExpose({ fitAll })
 </script>

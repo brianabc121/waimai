@@ -30,7 +30,7 @@ export interface HouseWantIn {
   lang: string; agents_ok: boolean
 }
 export interface HouseWantPage { wants: HouseWant[]; more: boolean; mode: string }
-export interface HousePin { code: string; deal: HouseDeal; kind: string; title: string; price: number; currency: string; phase: string; cover?: PostPhoto; gone?: boolean }
+export interface HousePin { code: string; deal: HouseDeal; biz_deal?: string; kind: string; title: string; price: number; currency: string; phase: string; cover?: PostPhoto; gone?: boolean }
 export interface HouseSaid { answer: string; differs?: string[]; missed?: string; note?: string; reply?: string; at: string; who?: string }
 export interface HouseSeen { total: number; same: number; said: HouseSaid[] }
 export type ViewingState = 'asked' | 'offered' | 'confirmed' | 'declined' | 'cancelled'
@@ -63,8 +63,17 @@ const q = (o: Record<string, unknown>) => {
 // 求租求购
 export const houseWants = (plaza: number, deal = '', offset = 0, far = false) => get<HouseWantPage>(W + q({ plaza, deal, offset, far }))
 export const houseWant = (code: string) => get<HouseWant>(`${W}/${enc(code)}`)
-export const answerWant = (code: string, home: string, body: string, bid = 0) =>
-  post<{ id: number }>(bid ? `${store(bid)}/wanted/${enc(code)}/answer` : `${W}/${enc(code)}/answer`, { home, body, lang: locale.value, client_id: newKey() })
+const answering = new Map<string, string>()
+export async function answerWant(code: string, home: string, body: string, bid = 0) {
+  // one message however many times it is sent: the same words with the same
+  // home keep their id until the server answers (review bea0966 F26b-19)
+  const what = JSON.stringify([bid, code, home, body])
+  const id = answering.get(what) ?? newKey()
+  answering.set(what, id)
+  const r = await post<{ id: number }>(bid ? `${store(bid)}/wanted/${enc(code)}/answer` : `${W}/${enc(code)}/answer`, { home, body, lang: locale.value, client_id: id })
+  answering.delete(what)
+  return r
+}
 export const reportWant = (code: string, reason: string, note: string) => post(`${W}/${enc(code)}/report`, { reason, note })
 export const myWants = () => get<{ wants: HouseWant[] }>(`${C}/wants`).then(r => r.wants)
 export const createWant = (w: HouseWantIn) => post<HouseWant>(`${C}/wants`, w)
@@ -187,7 +196,7 @@ extend({
   'fy.wf.note': ['一句话（100 字以内）', 'A line (100 characters)'], 'fy.wf.note_ph': ['例如：一家三口，想长租一年', 'e.g. a family of three, for a year'],
   'fy.wf.agents': ['可以让中介联系我', 'Agents may contact me'], 'fy.wf.city': ['城市', 'City'],
   'fy.wf.rules': ['不写电话、链接，不写国籍、民族、宗教的要求。30 天到期，出租、出售各一条。', 'No numbers or links, nothing about nationality, race or faith. It ends in 30 days; one to rent and one to buy.'],
-  'fy.wf.save': ['发布', 'Post'], 'fy.wf.saved': ['已保存', 'Saved'], 'fy.wf.no_city': ['先在房屋频道选城市', 'Pick a city in Homes first'],
+  'fy.wf.move_past': ['原来写的入住日期已经过了，需要的话重新选', 'The day you gave has passed: pick another if you need one'], 'fy.wf.save': ['发布', 'Post'], 'fy.wf.saved': ['已保存', 'Saved'], 'fy.wf.no_city': ['先在房屋频道选城市', 'Pick a city in Homes first'],
   // 找房提醒 (FY9)
   'fy.al.full': ['最多存 {n} 个找房提醒，先删掉一个', 'At most {n} searches: delete one first'], 'fy.al.gone': ['这个找房提醒不在了', 'That search is gone'],
   'fy.al.none': ['还没有找房提醒：在房屋频道筛好后点“有新房源提醒我”。', 'None yet: filter Homes, then tap “Tell me of new homes”.'],

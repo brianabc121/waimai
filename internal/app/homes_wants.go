@@ -162,30 +162,25 @@ func (in *HouseWantIn) clean() error {
 	} else {
 		in.Months, in.People, in.Pets, in.Furnish = nil, nil, "", ""
 	}
-	if in.MoveIn != "" {
-		d, err := time.Parse("2006-01-02", in.MoveIn)
-		if err != nil || d.Before(time.Now().AddDate(0, 0, -1)) || d.After(time.Now().AddDate(1, 0, 0)) {
-			return ErrValidation("a day to move in within a year")
-		}
-	}
-	return nil
+	return houseMoveDay(in.MoveIn, in.MoveIn)
 }
 
 // checkHouseWant turns back what is never written in a want: what homes
 // never list, nationality or faith, a number or a link (FY28, FY42).
 func (a *App) checkHouseWant(ctx context.Context, r HouseRules, in *HouseWantIn) error {
 	text := strings.Join(in.Places, "\n") + "\n" + in.Note
-	list := readList(text)
+	list := readList(r.withoutRefused(text))
 	if words := wordsIn(list, r.BannedWords); len(words) > 0 {
 		return errHouseWords("HOUSE_BANNED", "this cannot be asked for in homes", words)
 	}
 	if words := wordsIn(list, r.DiscrimWords); len(words) > 0 {
 		return errHouseWords("HOUSE_DISCRIM", "no nationality, people or faith", words)
 	}
-	tc, err := a.checkText(ctx, text, false)
+	tc, err := a.checkText(ctx, text, true)
 	if err != nil {
 		return err
 	}
+	tc.Contact = houseContactIn(append(slices.Clone(in.Places), in.Note)...)
 	switch {
 	case tc.Contact != "":
 		// answered only from a home here (FY42)
@@ -284,6 +279,9 @@ func (a *App) CreateHouseWant(ctx context.Context, customerID int64, in HouseWan
 	if err != nil {
 		return nil, err
 	}
+	if err := houseMoveDay(in.MoveIn, ""); err != nil {
+		return nil, err
+	}
 	if err := a.checkHouseWant(ctx, r, &in); err != nil {
 		return nil, err
 	}
@@ -339,9 +337,9 @@ func (a *App) EditHouseWant(ctx context.Context, customerID int64, code string, 
 	}
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		var id int64
-		var deal, status, phase string
-		err := tx.QueryRow(ctx, `SELECT id, deal, status, phase FROM house_wants WHERE code=$1 AND customer_id=$2 FOR UPDATE`, code, customerID).
-			Scan(&id, &deal, &status, &phase)
+		var deal, status, phase, moveIn string
+		err := tx.QueryRow(ctx, `SELECT id, deal, status, phase, coalesce(to_char(move_in, 'YYYY-MM-DD'), '') FROM house_wants
+			WHERE code=$1 AND customer_id=$2 FOR UPDATE`, code, customerID).Scan(&id, &deal, &status, &phase, &moveIn)
 		if isNoRows(err) || status == "deleted" || status == "removed" {
 			return errHouseWantNotFound
 		}
@@ -353,6 +351,9 @@ func (a *App) EditHouseWant(ctx context.Context, customerID int64, code string, 
 		}
 		if deal != in.Deal {
 			return ErrValidation("a want to rent stays one to rent")
+		}
+		if err := houseMoveDay(in.MoveIn, moveIn); err != nil {
+			return err
 		}
 		place, c, err := a.mayWantHouse(ctx, tx, r, cr, customerID, in.PlazaID)
 		if err != nil {
@@ -381,6 +382,13 @@ func (a *App) HouseWantPhase(ctx context.Context, customerID int64, code, to str
 		return err
 	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
+		if to == "renew" {
+			// one at a time, as when one is written (CreateHouseWant): two run
+			// out renewed at once were both open (review bea0966 B51c-23)
+			if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('house:' || $1::bigint::text))`, customerID); err != nil {
+				return err
+			}
+		}
 		var id int64
 		var status, phase string
 		var ends time.Time
@@ -645,7 +653,7 @@ func (a *App) AnswerHouseWant(ctx context.Context, by houseBy, code string, in H
 			WHERE w.code=$1 AND EXISTS (SELECT 1 FROM customers c JOIN community_profiles cp ON cp.customer_id = c.id
 				WHERE c.id = w.customer_id AND c.closed_at IS NULL AND cp.off_at IS NULL) FOR NO KEY UPDATE`, code).
 			Scan(&wantID, &wanter, &deal, &status, &phase, &agentsOK, &current, &country)
-		if isNoRows(err) || status != "published" {
+		if isNoRows(err) || err == nil && status != "published" {
 			return errHouseWantNotFound
 		}
 		if err != nil {
@@ -669,7 +677,7 @@ func (a *App) AnswerHouseWant(ctx context.Context, by houseBy, code string, in H
 		err = tx.QueryRow(ctx, `SELECT h.id, coalesce(h.brand_id, 0), h.deal, h.status, h.phase, h.expires_at > now(),
 				h.branch_id IS NULL OR `+houseStoreLiveSQL+`, h.country_code, h.plaza_id FROM house_listings h WHERE h.code=$1 AND h.`+col+`=$2`, in.Home, who).
 			Scan(&houseID, &brandID, &hDeal, &hStatus, &hPhase, &hCurrent, &live, &hCountry, &hPlaza)
-		if isNoRows(err) || !live {
+		if isNoRows(err) || err == nil && !live {
 			return errHouseNotFound
 		}
 		if err != nil {
@@ -679,7 +687,7 @@ func (a *App) AnswerHouseWant(ctx context.Context, by houseBy, code string, in H
 			// only a home out now answers (FY43)
 			return errHouseEnded
 		}
-		if hDeal != deal && !(deal == "rent" && hDeal == "rent") {
+		if hDeal != deal {
 			return Err(http.StatusUnprocessableEntity, "HOUSE_WANT_DEAL", "a want to rent is answered with a home to rent, one to buy with one for sale")
 		}
 		// the same as asking about a home (mayStartHouseDeal), the other way
@@ -796,9 +804,8 @@ func (a *App) AnswerHouseWant(ctx context.Context, by houseBy, code string, in H
 		}
 		out.ID = threadID
 		p := DealParty{CustomerID: by.CustomerID, BranchID: by.BranchID, UserID: by.UserID}
-		if err := a.mayDeal(ctx, tx, rules, p, t); err != nil {
-			return err
-		}
+		// whether they may write now, and the answer to a retry before that
+		// (review bea0966 B51c-7), are sendDealIn's
 		return a.sendDealIn(ctx, tx, rules, p, t, dealMsg{Kind: "text", Body: din.Body, Lang: din.Lang, Client: din.ClientID, By: by.UserID,
 			AlertKey: "house_want"}, tags, &out.SentDeal)
 	})

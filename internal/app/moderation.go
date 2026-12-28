@@ -2458,9 +2458,13 @@ func (a *App) DecideAppeal(ctx context.Context, actor AdminActor, actionID int64
 					}
 				}
 			}
+			// a stop given from the customer's own page counted against them by
+			// itself; one of a case is counted by the case's own decision
+			// (review bea0966 B51a-14)
+			alone := caseID == nil && by != nil && slices.Contains([]string{"mute", "market_off", "house_off"}, kind)
 			// (a decision about a hot post's reach never counted against them)
-			if customerID != nil && kind != "mute" && kind != "market_off" && kind != "house_off" && kind != "plaza_out" && !slices.Contains(heatActionKinds, kind) &&
-				!slices.Contains(followActionKinds, kind) {
+			if customerID != nil && (alone || kind != "mute" && kind != "market_off" && kind != "house_off" && kind != "plaza_out" &&
+				!slices.Contains(heatActionKinds, kind) && !slices.Contains(followActionKinds, kind)) {
 				if _, err := tx.Exec(ctx, `UPDATE community_profiles SET strikes = greatest(strikes - 1, 0),
 					struck_at = CASE WHEN strikes <= 1 THEN NULL ELSE struck_at END WHERE customer_id=$1`, *customerID); err != nil {
 					return err

@@ -194,8 +194,10 @@ type houseReplyIn struct {
 	Reply string `json:"reply"`
 }
 
+// houseCameIn: Came is asked for; left out, it is not "no" (review bea0966
+// B51c-25: it counted as a visit not kept)
 type houseCameIn struct {
-	Came bool `json:"came"`
+	Came *bool `json:"came" binding:"required"`
 }
 
 func (s *Server) replyHouseSaid(c *gin.Context) {
@@ -215,7 +217,7 @@ func (s *Server) houseViewingCame(c *gin.Context) {
 	if !ok || !idOK || !bind(c, &in) {
 		return
 	}
-	reply(c, gin.H{"ok": true}, s.App.HouseViewingCame(c, app.HouseByCustomer(cu.ID), id, in.Came))
+	reply(c, gin.H{"ok": true}, s.App.HouseViewingCame(c, app.HouseByCustomer(cu.ID), id, *in.Came))
 }
 
 // ---- 有人说已经租出了 ----
@@ -339,7 +341,7 @@ func (s *Server) storeHouseViewingCame(c *gin.Context) {
 	if !ok || !bind(c, &in) {
 		return
 	}
-	reply(c, gin.H{"ok": true}, s.App.HouseViewingCame(c, app.HouseByStore(bid, currentUser(c).ID), id, in.Came))
+	reply(c, gin.H{"ok": true}, s.App.HouseViewingCame(c, app.HouseByStore(bid, currentUser(c).ID), id, *in.Came))
 }
 
 func (s *Server) storeHouseWantsFor(c *gin.Context) {

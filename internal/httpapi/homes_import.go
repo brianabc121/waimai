@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"strconv"
 	"strings"
 	"time"
 
@@ -30,7 +31,14 @@ func (s *Server) homesImportRoutes(auth *gin.RouterGroup) {
 		if !ok {
 			return
 		}
-		out, err := s.App.ImportStoreHouses(c, bid, currentUser(c).ID, body, c.Query("apply") == "1")
+		in := app.HouseImportIn{Apply: c.Query("apply") == "1", Lang: reqLang(c)}
+		// the rows a listing before this one answered
+		for _, r := range strings.Split(c.Query("skip"), ",") {
+			if n, err := strconv.Atoi(r); err == nil {
+				in.Skip = append(in.Skip, n)
+			}
+		}
+		out, err := s.App.ImportStoreHouses(c, bid, currentUser(c).ID, body, in)
 		reply(c, out, err)
 	}))
 	auth.GET(b+"/export", s.withBranch(pHouse, func(c *gin.Context, bid int64) {

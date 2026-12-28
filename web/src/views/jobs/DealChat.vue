@@ -342,7 +342,8 @@ function key(e: KeyboardEvent) {
                 <button type="button" class="btn small" data-testid="viewing-cancel" @click="viewAsk(m.data.id, 'cancel')">{{ t('fy.vc.cancel') }}</button>
                 <button type="button" class="btn primary small" data-testid="viewing-accept" @click="emit('viewing', m.data.id, 'accept', '', '')">{{ t('fy.vc.accept') }}</button>
               </div>
-              <div v-else class="acts">
+              <!-- its time gone by, there is nothing to call off -->
+              <div v-else-if="m.data.state !== 'confirmed' || Date.parse(m.data.at) > Date.now()" class="acts">
                 <button type="button" class="btn small" data-testid="viewing-cancel" @click="viewAsk(m.data.id, 'cancel')">{{ t('fy.vc.cancel') }}</button>
               </div>
             </template>
@@ -484,7 +485,7 @@ function key(e: KeyboardEvent) {
 .ivc.meet .mh { margin: 0 0 4px; padding: 8px 12px; background: var(--red, #9b1c1c); color: #fff; }
 .ivc.view .st { font-weight: 600; color: #8a5a12; }
 .ivc.view .st.confirmed { color: #23784b; }
-.ivc.view .st.declined, .ivc.view .st.cancelled, .ivc.view .st.lapsed { color: var(--muted); }
+.ivc.view .st.declined, .ivc.view .st.cancelled, .ivc.view .st.lapsed, .ivc.view .st.ended { color: var(--muted); }
 .ivc .chg.col { flex-direction: column; }
 .pic img { display: block; max-width: min(220px, 100%); max-height: 260px; border-radius: 10px; object-fit: cover; }
 .dbox { display: flex; gap: 8px; align-items: flex-end; }

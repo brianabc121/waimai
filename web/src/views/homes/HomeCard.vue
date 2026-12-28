@@ -14,7 +14,7 @@ import { RouterLink } from 'vue-router'
 import { t } from '../../i18n'
 import { adOpened, vAdSeen } from '../../tgAd'
 import AdMark from '../mall/AdMark.vue'
-import { houseMoney, housePrice, houseShape, houseUpfrontLine, houseWhere, monthly, moveText, phaseName, roleName, updatedText, videoClock, type HouseCard } from '../../homes'
+import { houseMoney, housePerUnit, housePrice, houseShape, houseUpfrontLine, houseWhere, monthly, moveText, phaseName, roleName, updatedText, videoClock, type HouseCard } from '../../homes'
 import { avatarOf } from '../../posts'
 
 // from: the place one often goes the distance is from (离公司 2.3 公里, FY78)
@@ -44,7 +44,7 @@ function opened() { if (props.h.ad && !props.still) adOpened(props.h.ad.token) }
     <div class="hc-bd">
       <div class="hc-price">
         <b data-testid="home-card-price">{{ housePrice(h) }}</b>
-        <small v-if="!monthly(h) && h.per_sqm">{{ t('fy.per_sqm', { p: houseMoney(h.per_sqm, h.currency) }) }}</small>
+        <small v-if="!monthly(h) && h.per_sqm">{{ housePerUnit(h) }}</small>
         <span v-if="cut" class="hc-cut">{{ t('fy.cut', { p: houseMoney(cut, h.currency) }) }}</span>
       </div>
       <component :is="still ? 'b' : RouterLink" :to="still ? undefined : to" class="hc-title" data-testid="home-card-title" @click="opened">{{ h.title }}</component>

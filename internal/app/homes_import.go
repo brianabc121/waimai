@@ -28,6 +28,12 @@ import (
 const (
 	houseImportMax   = 50
 	houseImportLinks = 400
+	// a request lists homes for so long and begins no more: what is left is
+	// for the next one (the page asks again by itself). A sheet of pictures
+	// took longer than a proxy waits, and not one home went out (review
+	// bea0966 B51b-10). One home's pictures have to the end.
+	houseImportFor = 25 * time.Second
+	houseImportEnd = 50 * time.Second
 )
 
 // houseSheetCols are the sheet's columns, in order: a key, the Chinese and
@@ -63,6 +69,7 @@ var houseSheetCols = []struct {
 	{"intro", "介绍", "Intro", []string{"描述", "详情", "description"}},
 	{"photos", "照片链接", "Photos", []string{"照片", "图片链接", "图片", "photo links", "pictures"}},
 	{"plans", "户型图链接", "Plans", []string{"户型图", "floor plans", "plan links"}},
+	{"renders", "效果图链接", "Renders", []string{"效果图", "render links", "artist impressions"}},
 	{"agent", "经纪人", "Agent", []string{"负责人", "负责的经纪人"}},
 	{"brand", "品牌", "Brand", nil},
 	{"role", "身份", "Role", []string{"发布身份"}},
@@ -92,6 +99,8 @@ var (
 	houseFurnishWords = map[string]string{"全配": "full", "全家具": "full", "家具全": "full", "拎包入住": "full", "full": "full", "fully furnished": "full", "furnished": "full",
 		"半配": "half", "半家具": "half", "half": "half", "semi": "half", "semi furnished": "half", "semi-furnished": "half",
 		"空房": "none", "无家具": "none", "没家具": "none", "none": "none", "bare": "none", "unfurnished": "none"}
+	houseFloorWords = map[string]string{"低层": "low", "低楼层": "low", "低区": "low", "low": "low", "low floor": "low", "中层": "mid", "中楼层": "mid", "中区": "mid",
+		"mid": "mid", "middle": "mid", "mid floor": "mid", "middle floor": "mid", "高层": "high", "高楼层": "high", "高区": "high", "high": "high", "high floor": "high"}
 	houseTitleWords = map[string]string{"cct": "cct", "tct": "tct", "合同": "contract", "购房合同": "contract", "contract": "contract",
 		"其他": "other", "其它": "other", "other": "other"}
 	houseForeignWords = map[string]string{"能": "yes", "可以": "yes", "能买": "yes", "是": "yes", "yes": "yes", "y": "yes",
@@ -101,9 +110,17 @@ var (
 		"自己的": "own", "本店": "own", "自有": "own", "own": "own", "owner": "own"}
 	houseNoneWords = []string{"不收", "无", "没有", "免", "免中介费", "0", "none", "no", "free", "n/a"}
 	// two numbers that are a point: "14.5547, 121.0244", Google's
-	// "@14.5547,121.0244,17z" or "?q=14.5547,121.0244"
-	housePointRe = regexp.MustCompile(`(-?\d{1,2}\.\d{3,})\s*,\s*(-?\d{1,3}\.\d{3,})`)
-	houseLinkSep = regexp.MustCompile(`[\s,，;；|]+`)
+	// "@14.5547,121.0244,17z" or "?q=14.5547,121.0244"; not from inside a
+	// longer number, so that "121.0244, 14.5547" is no 21.0244 (review
+	// bea0966 B51b-8)
+	housePointRe = regexp.MustCompile(`(?:^|[^\d.\-])(-?\d{1,2}\.\d{3,})\s*,\s*(-?\d{1,3}\.\d{3,})(?:$|[^\d.]|\.(?:$|\D))`)
+	// a sum: figures, then 万, k or m, then at most the money's name. Any
+	// other word after it ("45000 monthly", "5%") makes it no sum (B51b-1)
+	houseAmountRe = regexp.MustCompile(`^[^\d.\-+%]{0,6}(\d[\d,]*(?:\.\d+)?|\.\d+)\s*(万|k|m)?\s*(?:php|pesos?|比索|元|块|usd|dollars?|美元|₱|\$)?\.?$`)
+	// months of rent: "1个月", "1个月租金", "1.5 months rent", "one month's rent"
+	houseMonthsRe   = regexp.MustCompile(`^(\d+(?:\.\d+)?|半|一|两|二|三|half a|one|two|three)\s*(?:个月|月|months?|mos?\.?)(?:'s|’s|')?\s*(?:的)?(?:月租|租金|房租|(?:of )?(?:the )?rent)?$`)
+	houseMonthWords = map[string]float64{"半": 0.5, "half a": 0.5, "一": 1, "one": 1, "两": 2, "二": 2, "two": 2, "三": 3, "three": 3}
+	houseLinkSep    = regexp.MustCompile(`[\s,，;；|]+`)
 )
 
 // HouseImportRow is one row of a sheet: what it says, and what it becomes
@@ -129,6 +146,8 @@ type HouseImportRow struct {
 	// write's (an error code of the form, such as HOUSE_BANNED); Error in words
 	Code  string `json:"code,omitempty"`
 	Error string `json:"error,omitempty"`
+	// Details: the numbers and words of the form's error (the caps, a banned word)
+	Details any `json:"details,omitempty"`
 	// Home: the home's code, listed, or the one it repeats
 	Home string `json:"home,omitempty"`
 	in   *HouseIn
@@ -144,7 +163,7 @@ var houseImportErrors = map[string]string{
 	"place":        "location: the point as Google Maps gives it, 14.5547, 121.0244, or its link",
 	"where":        "the building, or the street or village",
 	"size":         "size: square metres, a number",
-	"number":       "bedrooms, bathrooms, floor and months are whole numbers",
+	"number":       "bedrooms, bathrooms, floor (or 低层, 中层, 高层) and months are whole numbers",
 	"furnish":      "furnishing: 全配, 半配 or 空房 (full, half, none)",
 	"agent_fee":    "agent fee: 不收, months of rent (1个月) or a sum",
 	"transfer_fee": "the transfer fee is a number",
@@ -168,6 +187,9 @@ var houseImportErrors = map[string]string{
 
 // HouseImport is a sheet read (Done false) or listed (Done true).
 type HouseImport struct {
+	// Left: rows a listing had no time for: asked again, without those that
+	// have an answer (HouseImportIn.Skip), it goes on
+	Left     int              `json:"left,omitempty"`
 	Rows     []HouseImportRow `json:"rows"`
 	Counts   map[string]int   `json:"counts"`
 	Done     bool             `json:"done"`
@@ -188,7 +210,7 @@ func (x *HouseImportRow) failWith(err error) {
 	x.Result, x.Code, x.Error = "error", "other", errText(err)
 	var e *Error
 	if errors.As(err, &e) {
-		x.Code = e.Code
+		x.Code, x.Details = e.Code, e.Details
 		if e.Code == "HOUSE_REPEAT" {
 			x.Result, x.Code = "same", "same"
 			if d, ok := e.Details.(map[string]any); ok {
@@ -198,10 +220,19 @@ func (x *HouseImportRow) failWith(err error) {
 	}
 }
 
-// ImportStoreHouses reads a sheet of homes for the store (apply false), or
-// lists its good rows (apply true) as userID, each as the form would: the
-// checks, the limits and the platform's look are the same.
-func (a *App) ImportStoreHouses(ctx context.Context, branchID, userID int64, content []byte, apply bool) (*HouseImport, error) {
+// HouseImportIn is what to do with a sheet: read it, or list its good rows
+// (Apply) but those answered before (Skip, by their row). Lang is what the
+// page is in: the homes' words are taken to be, as the form's are.
+type HouseImportIn struct {
+	Apply bool
+	Skip  []int
+	Lang  string
+}
+
+// ImportStoreHouses reads a sheet of homes for the store, or lists its good
+// rows as userID, each as the form would: the checks, the limits and the
+// platform's look are the same.
+func (a *App) ImportStoreHouses(ctx context.Context, branchID, userID int64, content []byte, opt HouseImportIn) (*HouseImport, error) {
 	form, err := a.StoreHouseFormOf(ctx, branchID, userID)
 	if err != nil {
 		return nil, err
@@ -226,11 +257,15 @@ func (a *App) ImportStoreHouses(ctx context.Context, branchID, userID int64, con
 	keys := map[string][]seen{}
 	links := 0
 	for i, cells := range rows {
+		if slices.Contains(opt.Skip, lines[i]) {
+			continue
+		}
 		x := HouseImportRow{Row: lines[i], Result: "new"}
 		in, code := houseFromRow(cells, col, form, a.PublicBaseURL)
 		if in != nil {
 			x.Title, x.Deal, x.Kind, x.BizDeal, x.Price, x.Building, x.Area, x.Beds, x.SizeSqm, x.Photos =
-				in.Title, in.Deal, in.Kind, in.BizDeal, in.Price, in.Building, in.Area, in.Beds, in.SizeSqm, len(in.Photos)
+				in.Title, in.Deal, in.Kind, in.BizDeal, in.Price, in.Building, in.Area, in.Beds, in.SizeSqm, len(in.Photos)+len(in.Renders)
+			in.Lang = opt.Lang
 			if x.Building == "" {
 				x.Building = in.Street
 			}
@@ -244,7 +279,11 @@ func (a *App) ImportStoreHouses(ctx context.Context, branchID, userID int64, con
 		case code != "":
 			x.fail(code)
 		default:
-			if err := in.clean(r, true); err != nil {
+			err := in.clean(r, true)
+			if err == nil {
+				err = houseMoveDay(in.MoveIn, "")
+			}
+			if err != nil {
 				var e *Error
 				if errors.As(err, &e) && e.Code == "HOUSE_PHOTOS" {
 					x.fail("photos")
@@ -268,7 +307,7 @@ func (a *App) ImportStoreHouses(ctx context.Context, branchID, userID int64, con
 			}
 			keys[key] = append(keys[key], seen{x.Row, in.SizeSqm})
 			var same string
-			err := a.DB.QueryRow(ctx, `SELECT code FROM house_listings WHERE branch_id=$1 AND house_key=$2 AND abs(size_sqm - $3) <= 3
+			err = a.DB.QueryRow(ctx, `SELECT code FROM house_listings WHERE branch_id=$1 AND house_key=$2 AND abs(size_sqm - $3) <= 3
 				AND status IN ('pending', 'published', 'folded') AND phase IN ('open', 'talking') ORDER BY id LIMIT 1`, branchID, key, in.SizeSqm).Scan(&same)
 			switch {
 			case err == nil:
@@ -285,9 +324,14 @@ func (a *App) ImportStoreHouses(ctx context.Context, branchID, userID int64, con
 	if links > houseImportLinks {
 		return nil, ErrValidation(fmt.Sprintf("at most %d picture links at a time: import the sheet in parts", houseImportLinks))
 	}
-	if apply {
-		if err := a.listImportedHouses(ctx, branchID, userID, out); err != nil {
+	if opt.Apply {
+		if err := a.listImportedHouses(ctx, r, branchID, userID, out); err != nil {
 			return nil, err
+		}
+		for _, x := range out.Rows {
+			if x.Result == "new" {
+				out.Left++
+			}
 		}
 		out.Done = true
 		if err := a.DB.QueryRow(ctx, houseStoreCountsSQL, branchID).Scan(&out.Live, &out.Today); err != nil {
@@ -301,28 +345,83 @@ func (a *App) ImportStoreHouses(ctx context.Context, branchID, userID int64, con
 	return out, nil
 }
 
-// listImportedHouses keeps here the pictures of the new rows that are on
-// other sites, then lists each row as the form would.
-func (a *App) listImportedHouses(ctx context.Context, branchID, userID int64, out *HouseImport) error {
-	var links []string
-	for _, x := range out.Rows {
+// houseImportMay says whether a row could be listed now, its pictures
+// aside: the store's right to list, its limits, the numbers, the words. It
+// changes nothing.
+func (a *App) houseImportMay(ctx context.Context, r HouseRules, cr CommunityRules, branchID, userID int64, in HouseIn) error {
+	sure := errors.New("nothing is written")
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		_, _, c, err := a.mayStoreListHouse(ctx, tx, r, cr, houseBy{BranchID: branchID, UserID: userID}, &in, true)
+		if err != nil {
+			return err
+		}
+		if err := houseCapsOK(c, &in); err != nil {
+			return err
+		}
+		if _, _, err := a.houseWordsOK(ctx, r, &in); err != nil {
+			return err
+		}
+		return sure
+	})
+	if errors.Is(err, sure) {
+		return nil
+	}
+	return err
+}
+
+// listImportedHouses lists the new rows one after another as the form
+// would, each with its pictures on other sites kept here first: those done
+// stay done when the rest is not (review bea0966 B51b-10), and nothing is
+// fetched for a row that could not go out (B51b-17). Rows it has no time
+// for stay new.
+func (a *App) listImportedHouses(ctx context.Context, r HouseRules, branchID, userID int64, out *HouseImport) error {
+	cr, err := a.communityRules(ctx)
+	if err != nil {
+		return err
+	}
+	// (as writeHouse: a city just come has its place)
+	if err := a.syncPlazas(ctx); err != nil {
+		return err
+	}
+	start, begun := time.Now(), 0
+	for i := range out.Rows {
+		x := &out.Rows[i]
 		if x.Result != "new" {
 			continue
 		}
+		if begun > 0 && time.Since(start) > houseImportFor {
+			break
+		}
+		begun++
+		if err := a.houseImportMay(ctx, r, cr, branchID, userID, *x.in); err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			x.failWith(err)
+			continue
+		}
+		var links []string
 		for _, l := range [][]PostPhoto{x.in.Photos, x.in.Plans, x.in.Renders} {
 			for _, p := range l {
 				links = append(links, p.URL)
 			}
 		}
-	}
-	own, failed, err := a.ownImageLinks(ctx, branchID, links)
-	if err != nil {
-		return err
-	}
-	for i := range out.Rows {
-		x := &out.Rows[i]
-		if x.Result != "new" {
+		fctx, stop := context.WithDeadline(ctx, start.Add(houseImportEnd))
+		own, failed, err := a.ownImageLinks(fctx, branchID, links)
+		late := fctx.Err() != nil
+		stop()
+		switch {
+		case ctx.Err() != nil:
+			return ctx.Err()
+		case late && begun > 1:
+			// its turn is the next request's, with all its time
+			return nil
+		case late:
+			x.fail("photo_link")
+			x.Error = "its pictures took too long to fetch"
 			continue
+		case err != nil:
+			return err
 		}
 		bad := ""
 		for _, l := range []*[]PostPhoto{&x.in.Photos, &x.in.Plans, &x.in.Renders} {
@@ -407,8 +506,8 @@ func houseFromRow(cells []string, col map[string]int, form *StoreHouseForm, base
 	if in.Building == "" && in.Street == "" {
 		return in, "where"
 	}
-	size, err := strconv.ParseFloat(strings.NewReplacer("㎡", "", "m²", "", "sqm", "", "m2", "", "平方米", "", "平米", "", "平", "", ",", "").
-		Replace(strings.ToLower(cell("size"))), 64)
+	size, err := strconv.ParseFloat(strings.TrimSpace(strings.NewReplacer("㎡", "", "m²", "", "sq.m.", "", "sq.m", "", "sq m", "", "sqm", "", "m2", "",
+		"平方米", "", "平米", "", "平方", "", "平", "", ",", "").Replace(strings.ToLower(cell("size")))), 64)
 	if err != nil || size <= 0 {
 		return in, "size"
 	}
@@ -416,9 +515,14 @@ func houseFromRow(cells []string, col map[string]int, form *StoreHouseForm, base
 	// the whole numbers: empty is none written
 	ints := map[string]**int{"floor": &in.Floor, "advance": &in.Advance, "deposit": &in.Deposit, "min_months": &in.MinMonths}
 	for k, p := range ints {
-		s := strings.TrimSuffix(strings.TrimSuffix(strings.TrimSuffix(word(k), "个月"), "月"), "楼")
+		s := bareNumber(word(k), "个月", "月", "months", "month", "mos", "楼", "层", "f")
 		if s == "" {
 			continue
+		}
+		if k == "floor" {
+			if in.FloorBand = houseFloorWords[word(k)]; in.FloorBand != "" {
+				continue
+			}
 		}
 		n, err := strconv.Atoi(s)
 		if err != nil {
@@ -427,10 +531,13 @@ func houseFromRow(cells []string, col map[string]int, form *StoreHouseForm, base
 		*p = &n
 	}
 	for k, p := range map[string]*int{"beds": &in.Beds, "baths": &in.Baths} {
-		s := strings.TrimSuffix(strings.TrimSuffix(word(k), "房"), "卫")
+		s := bareNumber(word(k), "房", "卫", "室", "间", "bedrooms", "bedroom", "beds", "bed", "br", "bathrooms", "bathroom", "baths", "bath", "ba")
+		if word(k) == "单间" || word(k) == "开间" {
+			s = "studio"
+		}
 		switch s {
 		case "":
-		case "studio", "单间", "开间":
+		case "studio":
 			*p = 0
 		default:
 			n, err := strconv.Atoi(s)
@@ -485,7 +592,7 @@ func houseFromRow(cells []string, col map[string]int, form *StoreHouseForm, base
 		in.MoveIn = d
 	}
 	// the pictures: links, one after another
-	for k, l := range map[string]*[]PostPhoto{"photos": &in.Photos, "plans": &in.Plans} {
+	for k, l := range map[string]*[]PostPhoto{"photos": &in.Photos, "plans": &in.Plans, "renders": &in.Renders} {
 		for _, u := range houseLinkSep.Split(cell(k), -1) {
 			if u == "" {
 				continue
@@ -499,9 +606,12 @@ func houseFromRow(cells []string, col map[string]int, form *StoreHouseForm, base
 			*l = append(*l, PostPhoto{URL: u})
 		}
 	}
-	if kind == "presale" && len(in.Photos) > 0 {
-		// a home not built yet: the pictures are of what it will be
-		in.Renders, in.Photos = in.Photos, []PostPhoto{}
+	if _, apart := col["renders"]; kind == "presale" && !apart {
+		// a home not built yet, in a sheet of one column of pictures: they
+		// are of what it will be; past as many as those may be, of the place
+		// (review bea0966 B51b-15: the thirteenth turned the row back)
+		n := min(len(in.Photos), houseRendersMax)
+		in.Renders, in.Photos = slices.Clone(in.Photos[:n]), slices.Clone(in.Photos[n:])
 	}
 	// who: the brand, the agent (the one importing when none), how the store lists it
 	if s := word("brand"); s != "" {
@@ -544,14 +654,15 @@ func houseFromRow(cells []string, col map[string]int, form *StoreHouseForm, base
 		in.Phone, in.ShowPhone = s, true
 	}
 	// the license numbers the country asks for (FY56): the write asks again
-	if form.AgentNoRequired {
+	// of an agent's homes only, as it does (review bea0966 B51b-7)
+	if form.AgentNoRequired && in.Role == "agent" {
 		for _, b := range form.Brands {
 			if b.ID == in.BrandID && b.No == "" {
 				return in, "agent_no"
 			}
 		}
 		for _, ag := range form.Agents {
-			if ag.ID == in.AgentID && ag.No == "" && in.Role == "agent" {
+			if ag.ID == in.AgentID && ag.No == "" && form.StaffNoName != "" {
 				return in, "staff_no"
 			}
 		}
@@ -559,25 +670,31 @@ func houseFromRow(cells []string, col map[string]int, form *StoreHouseForm, base
 	return in, ""
 }
 
+// bareNumber is a cell without the unit after its number: "2 个月", "2BR"
+// → "2" (the space went with it, review bea0966 B51b-9). One with no number
+// before the unit is as it was.
+func bareNumber(s string, units ...string) string {
+	for _, u := range units {
+		if n, ok := strings.CutSuffix(s, u); ok {
+			if n = strings.TrimSpace(n); n != "" && n[len(n)-1] >= '0' && n[len(n)-1] <= '9' {
+				return n
+			}
+		}
+	}
+	return s
+}
+
 // houseAmount reads a price in the store's money: "45000", "₱45,000",
-// "1850万" (ten thousands), "4.5k"; in minor units.
+// "1850万" (ten thousands), "4.5k", "18.5m"; in minor units. With other
+// words after the figures it is no price: which one they mean is a guess
+// (review bea0966 B51b-1: the m of "45000 monthly" was read as a million).
 func houseAmount(s string) (int64, bool) {
-	s = strings.ToLower(strings.Join(strings.Fields(s), ""))
-	if strings.Contains(s, "-") {
+	m := houseAmountRe.FindStringSubmatch(strings.ToLower(strings.Join(strings.Fields(halfWidth(s)), " ")))
+	if m == nil {
 		return 0, false
 	}
-	s = strings.TrimFunc(s, func(r rune) bool { return !(r >= '0' && r <= '9') && r != '.' && r != '万' && r != 'k' && r != 'm' })
-	s = strings.ReplaceAll(s, ",", "")
-	mul := 1.0
-	switch {
-	case strings.HasSuffix(s, "万"):
-		s, mul = strings.TrimSuffix(s, "万"), 1e4
-	case strings.HasSuffix(s, "k"):
-		s, mul = strings.TrimSuffix(s, "k"), 1e3
-	case strings.HasSuffix(s, "m"):
-		s, mul = strings.TrimSuffix(s, "m"), 1e6
-	}
-	v, err := strconv.ParseFloat(s, 64)
+	mul := map[string]float64{"": 1, "万": 1e4, "k": 1e3, "m": 1e6}[m[2]]
+	v, err := strconv.ParseFloat(strings.ReplaceAll(m[1], ",", ""), 64)
 	if err != nil || v <= 0 || v*mul > 1e13 {
 		return 0, false
 	}
@@ -585,8 +702,9 @@ func houseAmount(s string) (int64, bool) {
 }
 
 // houseAgentFeeOf reads what the tenant pays the agent (FY12): none, months
-// of rent ("1个月", "0.5 month", or a number up to 24), a sum (₱20,000, or
-// a larger number), else written out.
+// of rent ("1个月", "0.5 month", "1 month's rent", or a number up to 24), a
+// sum (₱20,000, or a larger number), else written out: a share of the price
+// ("5%"), a month and the tax (review bea0966 B51b-2).
 func houseAgentFeeOf(s string) (HouseAgentFee, bool) {
 	l := strings.ToLower(strings.Join(strings.Fields(s), " "))
 	if l == "" {
@@ -595,14 +713,19 @@ func houseAgentFeeOf(s string) (HouseAgentFee, bool) {
 	if slices.Contains(houseNoneWords, l) {
 		return HouseAgentFee{How: "none"}, true
 	}
-	months := strings.TrimSpace(strings.NewReplacer("个月", "", "月租", "", "月", "", "months", "", "month", "", "mos", "", "mo", "").Replace(l))
-	if v, err := strconv.ParseFloat(months, 64); err == nil && months != l && v > 0 && v <= 24 {
-		return HouseAgentFee{How: "months", Tenths: int(math.Round(v * 10))}, true
+	if m := houseMonthsRe.FindStringSubmatch(l); m != nil {
+		v, ok := houseMonthWords[m[1]]
+		if !ok {
+			v, _ = strconv.ParseFloat(m[1], 64)
+		}
+		if v > 0 && v <= 24 {
+			return HouseAgentFee{How: "months", Tenths: int(math.Round(v * 10))}, true
+		}
 	}
 	if v, err := strconv.ParseFloat(l, 64); err == nil && v > 0 && v <= 24 {
 		return HouseAgentFee{How: "months", Tenths: int(math.Round(v * 10))}, true
 	}
-	if v, ok := houseAmount(l); ok && strings.ContainsAny(l, "0123456789") && !strings.ContainsFunc(l, func(r rune) bool { return r > 0x2E7F && r != '万' }) {
+	if v, ok := houseAmount(l); ok {
 		return HouseAgentFee{How: "amount", Amount: v}, true
 	}
 	if utf8.RuneCountInString(s) > 60 {
@@ -655,6 +778,7 @@ var houseSheetWords = map[string][2]string{
 	"agent": {"中介", "agent"}, "developer": {"开发商", "developer"}, "property": {"物业", "property"}, "own": {"自己的", "own"},
 	"fee_none": {"不收", "none"},
 	// where a home stands, for the sheet out
+	"low": {"低层", "low"}, "mid": {"中层", "mid"}, "high": {"高层", "high"},
 	"st_pending": {"审核中", "being checked"}, "st_open": {"在租在售", "up"}, "st_talking": {"有人在谈", "being talked over"},
 	"st_done": {"已租出或卖出", "rented or sold"}, "st_expired": {"已过期", "expired"}, "st_off": {"已下架", "taken off"},
 	"st_folded": {"收起来了", "put away"},
@@ -731,23 +855,25 @@ func houseSheetRow(in *HouseIn, zh bool, agents map[int64]string, brands map[int
 		}
 		return strings.Join(out, "\n")
 	}
-	photos := in.Photos
-	if in.Kind == "presale" {
-		photos = append(slices.Clone(in.Photos), in.Renders...)
-	}
 	word := func(k string) string {
 		if k == "" {
 			return ""
 		}
 		return houseSheetWord(k, zh)
 	}
+	// the floor, or how high where only that was said: the same home is known
+	// by it when the sheet comes back (review bea0966 B51b-11)
+	floor := num(in.Floor)
+	if in.Floor == nil {
+		floor = word(in.FloorBand)
+	}
 	transfer := any("")
 	if in.TransferFee != nil {
 		transfer = major(*in.TransferFee)
 	}
 	return []any{word(deal), word(kind), in.Title, major(in.Price), fmt.Sprintf("%.6f, %.6f", in.Lat, in.Lng), in.Building, in.Tower,
-		num(in.Floor), in.Street, in.Area, in.Beds, in.Baths, in.SizeSqm, word(in.Furnish), num(in.Advance), num(in.Deposit), fee, transfer,
-		word(in.TitleType), word(in.ForeignOK), in.Handover, in.LicenseNo, num(in.MinMonths), in.MoveIn, in.Intro, links(photos), links(in.Plans),
+		floor, in.Street, in.Area, in.Beds, in.Baths, in.SizeSqm, word(in.Furnish), num(in.Advance), num(in.Deposit), fee, transfer,
+		word(in.TitleType), word(in.ForeignOK), in.Handover, in.LicenseNo, num(in.MinMonths), in.MoveIn, in.Intro, links(in.Photos), links(in.Plans), links(in.Renders),
 		agents[in.AgentID], brands[in.BrandID], word(in.Role), in.Phone}
 }
 
@@ -767,13 +893,15 @@ var houseSheetHelp = [][3]string{
 	{"外国人能买 Foreigners", "出售必填 required to sell", "能、不能、不确定 · yes, no, unsure"},
 	{"交房年月 Handover", "期房必填 presale", "2027-06"},
 	{"预售许可号 LTS", "期房 presale", "国家要求时必填 · when the country asks"},
-	{"照片链接 Photos", "必填 required", "每张一个网址，用换行或空格隔开；第一张要是实拍；期房放效果图 · one web address each, the first a real photo"},
+	{"照片链接 Photos", "必填 required", "每张一个网址，用换行或空格隔开；第一张要是实拍；期房可以不放 · one web address each, the first a real photo; none needed of a home not built yet"},
 	{"户型图链接 Plans", "", "同上 · as photos"},
+	{"效果图链接 Renders", "期房 presale", "期房建成的样子，最多 10 张 · what a home not built yet will look like, 10 at most"},
+	{"楼层 Floor", "", "第几层，或者写低层、中层、高层 · the floor, or low, mid, high"},
 	{"经纪人 Agent", "", "员工的名字，不写就是导入的人 · a member of staff's name; none: the one importing"},
 	{"品牌 Brand", "", "不写就是主品牌 · none: the main brand"},
 	{"身份 Role", "", "中介、开发商、物业、自己的 · agent, developer, property, own"},
 	{"电话 Phone", "", "带国家区号 +63…，写了就显示给登录的人 · with the country code; shown to those signed in"},
-	{"其他 Others", "", "几房、几卫、楼层、栋、区、预付月数、押金月数、转让费、最短租期、入住日期（2027-01-15）、介绍；设施、看房时间、视频导入后在页面上补 · the rest; amenities, viewing times and videos on the page"},
+	{"其他 Others", "", "几房、几卫、栋、区、预付月数、押金月数、转让费、最短租期、入住日期（2027-01-15）、介绍；设施、看房时间、视频导入后在页面上补 · the rest; amenities, viewing times and videos on the page"},
 }
 
 // HouseImportTemplate is the empty sheet: the headers in Chinese and

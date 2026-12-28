@@ -7,6 +7,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { t } from '../../../i18n'
 import { pinPrice } from '../../../homesNav'
 import { moreError, replySaid, saidText, storeViewings, viewingCame, whenText, type HouseViewing } from '../../../homesMore'
+import { latest } from '../../../retry'
 import { session } from '../../../session'
 import { storeHomeLicenses, type HouseAgentRow } from '../../../storeHomes'
 import StoreFrame from './StoreFrame.vue'
@@ -14,8 +15,10 @@ import StoreFrame from './StoreFrame.vue'
 const bid = session.branchId!
 const list = ref<HouseViewing[] | null>(null), agents = ref<HouseAgentRow[]>([]), agent = ref(0)
 const error = ref(''), note = ref(''), busy = ref(0)
+const turn = latest()
 async function load() {
-  try { list.value = await storeViewings(bid, agent.value); error.value = '' } catch (e) { error.value = moreError(e) }
+  const mine = turn.next()
+  try { const l = await storeViewings(bid, agent.value); if (mine()) { list.value = l; error.value = '' } } catch (e) { if (mine()) error.value = moreError(e) }
 }
 onMounted(() => {
   void load()
@@ -31,7 +34,8 @@ async function came(v: HouseViewing, yes: boolean) {
   try { await viewingCame(v.id, yes, bid); note.value = t('fy.c.done'); await load() } catch (e) { error.value = moreError(e) } finally { busy.value = 0 }
 }
 const replies = reactive<Record<number, string>>({})
-const canReply = (v: HouseViewing) => !!v.feedback && !v.feedback.reply
+// (only one that says the home is not as listed is answered)
+const canReply = (v: HouseViewing) => v.feedback?.answer === 'differs' && !v.feedback.reply
 async function reply(v: HouseViewing) {
   const r = (replies[v.id] ?? '').trim()
   if (!r) return

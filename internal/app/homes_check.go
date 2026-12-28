@@ -50,49 +50,91 @@ func errHouseWords(code, msg string, words []string) *Error {
 	return ErrD(http.StatusUnprocessableEntity, code, msg, map[string]any{"words": words})
 }
 
-// checkHouse runs the checks; place and c are the home's city and country.
-func (a *App) checkHouse(ctx context.Context, tx pgx.Tx, r HouseRules, cr CommunityRules, l *houseLister, place *plazaInfo, c *HouseCountry,
-	id int64, in *HouseIn) (*houseCheck, error) {
+// houseRepeat turns back a second listing up of the same home (FY26): the
+// lister's own, other than id.
+func houseRepeat(ctx context.Context, q Querier, by houseBy, id int64, key string, size float64) error {
+	if key == "" {
+		return nil
+	}
+	col, who := by.owner()
+	var same string
+	err := q.QueryRow(ctx, `SELECT code FROM house_listings WHERE `+col+`=$1 AND id <> $2 AND house_key=$3 AND abs(size_sqm - $4) <= 3
+		AND status IN ('pending', 'published', 'folded') AND phase IN ('open', 'talking') ORDER BY id LIMIT 1`, who, id, key, size).Scan(&same)
+	switch {
+	case err == nil:
+		return ErrD(http.StatusConflict, "HOUSE_REPEAT", "you listed this home already: change that one", map[string]any{"code": same})
+	case isNoRows(err):
+		return nil
+	}
+	return err
+}
+
+// houseWordsOK reads what is written of a home: what is turned back at once,
+// and the words found of those looked at first.
+func (a *App) houseWordsOK(ctx context.Context, r HouseRules, in *HouseIn) (*TextCheck, []string, error) {
 	// every line a person writes and a reader sees (the tower and the note of
 	// the agent's fee were left out: review bea0966 B51a-2)
-	text := strings.Join([]string{in.Title, in.Intro, in.Building, in.Tower, in.Street, in.Area, in.ViewTimes, in.TaxNote, in.Fees.AgentFee.Note}, "\n")
+	lines := []string{in.Title, in.Intro, in.Building, in.Tower, in.Street, in.Area, in.ViewTimes, in.TaxNote, in.Fees.AgentFee.Note}
+	text := strings.Join(lines, "\n")
 	// the number of a license to sell reads as a phone number would: its words
 	// are checked, and a person at the platform looks at every presale
 	list := readList(text + "\n" + in.LicenseNo)
+	// what the lister says they do not take is no offer of it ("不接日租",
+	// "No POGO": review bea0966 B51a-6)
+	offered := readList(r.withoutRefused(text) + "\n" + in.LicenseNo)
 	// what is never listed here (FY66): short stays, gambling, a name lent, a visa sold
-	if words := wordsIn(list, r.BannedWords); len(words) > 0 {
-		return nil, errHouseWords("HOUSE_BANNED", "this cannot be listed in homes", words)
+	if words := wordsIn(offered, r.BannedWords); len(words) > 0 {
+		return nil, nil, errHouseWords("HOUSE_BANNED", "this cannot be listed in homes", words)
 	}
 	// no nationality, people or faith (FY28); men or women only for a room or a bed
-	if words := wordsIn(list, r.DiscrimWords); len(words) > 0 {
-		return nil, errHouseWords("HOUSE_DISCRIM", "a home is not let by nationality, people or faith", words)
+	if words := wordsIn(offered, r.DiscrimWords); len(words) > 0 {
+		return nil, nil, errHouseWords("HOUSE_DISCRIM", "a home is not let by nationality, people or faith", words)
 	}
 	if in.Kind != "room" && in.Kind != "bed" {
-		if words := wordsIn(list, r.GenderWords); len(words) > 0 {
-			return nil, errHouseWords("HOUSE_GENDER", "only a room or a bed is let to women or men only", words)
+		if words := wordsIn(offered, r.GenderWords); len(words) > 0 {
+			return nil, nil, errHouseWords("HOUSE_GENDER", "only a room or a bed is let to women or men only", words)
 		}
 	}
-	tc, err := a.checkText(ctx, text, false)
+	tc, err := a.checkText(ctx, text, true)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
+	tc.Contact = houseContactIn(lines...)
 	switch {
 	case tc.Contact != "":
 		// the number goes in its own field (FY28, FY34)
-		return nil, errContact(tc.Contact)
+		return nil, nil, errContact(tc.Contact)
 	case tc.Block:
-		return nil, errBlocked(tc.BlockRule)
+		return nil, nil, errBlocked(tc.BlockRule)
 	}
 	if _, link := dealRisk(text); link {
-		return nil, errContact("link")
+		return nil, nil, errContact("link")
 	}
-	// ahead and deposit within the country's caps (FY23)
-	if in.Deal == "rent" {
-		adv, dep := c.caps(in.Price)
-		if in.Advance != nil && *in.Advance > adv || in.Deposit != nil && *in.Deposit > dep {
-			return nil, ErrD(http.StatusUnprocessableEntity, "HOUSE_CAPS", "more months ahead or of deposit than the country allows",
-				map[string]any{"advance_max": adv, "deposit_max": dep, "rent_line": c.RentLine})
-		}
+	return tc, wordsIn(list, r.HeldWords), nil
+}
+
+// houseCapsOK: ahead and deposit within the country's caps (FY23).
+func houseCapsOK(c *HouseCountry, in *HouseIn) error {
+	if in.Deal != "rent" {
+		return nil
+	}
+	adv, dep := c.caps(in.Price)
+	if in.Advance != nil && *in.Advance > adv || in.Deposit != nil && *in.Deposit > dep {
+		return ErrD(http.StatusUnprocessableEntity, "HOUSE_CAPS", "more months ahead or of deposit than the country allows",
+			map[string]any{"advance_max": adv, "deposit_max": dep, "rent_line": c.RentLine})
+	}
+	return nil
+}
+
+// checkHouse runs the checks; place and c are the home's city and country.
+func (a *App) checkHouse(ctx context.Context, tx pgx.Tx, r HouseRules, cr CommunityRules, l *houseLister, place *plazaInfo, c *HouseCountry,
+	id int64, in *HouseIn) (*houseCheck, error) {
+	tc, heldWords, err := a.houseWordsOK(ctx, r, in)
+	if err != nil {
+		return nil, err
+	}
+	if err := houseCapsOK(c, in); err != nil {
+		return nil, err
 	}
 	photos, tokens, err := l.pictures(ctx, tx, in.Photos)
 	if err != nil {
@@ -110,17 +152,8 @@ func (a *App) checkHouse(ctx context.Context, tx pgx.Tx, r HouseRules, cr Commun
 		return nil, ErrD(http.StatusUnprocessableEntity, "HOUSE_PHOTOS", "more pictures of the home", map[string]any{"min": r.PhotosMin})
 	}
 	// one home, one listing of an account, or of a store (FY26)
-	col, who := l.by.owner()
-	if key := houseKey(in); key != "" {
-		var same string
-		err := tx.QueryRow(ctx, `SELECT code FROM house_listings WHERE `+col+`=$1 AND id <> $2 AND house_key=$3 AND abs(size_sqm - $4) <= 3
-			AND status IN ('pending', 'published', 'folded') AND phase IN ('open', 'talking') ORDER BY id LIMIT 1`, who, id, key, in.SizeSqm).Scan(&same)
-		if err == nil {
-			return nil, ErrD(http.StatusConflict, "HOUSE_REPEAT", "you listed this home already: change that one", map[string]any{"code": same})
-		}
-		if !isNoRows(err) {
-			return nil, err
-		}
+	if err := houseRepeat(ctx, tx, l.by, id, houseKey(in), in.SizeSqm); err != nil {
+		return nil, err
 	}
 	out := &houseCheck{words: tc, flags: []string{}, photos: photos, plans: plans, renders: renders}
 	add := func(f string) {
@@ -129,9 +162,9 @@ func (a *App) checkHouse(ctx context.Context, tx pgx.Tx, r HouseRules, cr Commun
 		}
 	}
 	// what a scam says (FY31)
-	if held := wordsIn(list, r.HeldWords); len(held) > 0 {
+	if len(heldWords) > 0 {
 		add("words")
-		tc.Hits = append(tc.Hits, held...)
+		tc.Hits = append(tc.Hits, heldWords...)
 	}
 	if tc.Held || tc.Rude {
 		add("words")
@@ -187,22 +220,15 @@ func (a *App) checkHouse(ctx context.Context, tx pgx.Tx, r HouseRules, cr Commun
 // days (the same deal, kind and bedrooms; for sale a square metre's), and
 // how many there are.
 func houseMiddle(ctx context.Context, q Querier, plazaID, except int64, deal, kind string, beds int, currency string) (float64, int, error) {
-	rows, err := q.Query(ctx, `SELECT CASE WHEN deal = 'sale' THEN price / size_sqm ELSE price::float8 END v FROM house_listings
+	// of all of them, not of the 500 cheapest (review bea0966 B51a-10)
+	var m float64
+	var n int
+	err := q.QueryRow(ctx, `SELECT coalesce(percentile_cont(0.5) WITHIN GROUP (ORDER BY CASE WHEN deal = 'sale' THEN price / size_sqm ELSE price END::float8), 0),
+			count(*) FROM house_listings
 		WHERE plaza_id=$1 AND id <> $2 AND deal=$3 AND kind=$4 AND beds=$5 AND currency=$6 AND status='published'
-			AND phase IN ('open', 'talking', 'done') AND created_at > now() - interval '90 days'
-		ORDER BY v LIMIT 500`, plazaID, except, deal, kind, beds, currency)
-	if err != nil {
-		return 0, 0, err
-	}
-	prices, err := pgx.CollectRows(rows, pgx.RowTo[float64])
-	if err != nil || len(prices) == 0 {
-		return 0, len(prices), err
-	}
-	m := prices[len(prices)/2]
-	if len(prices)%2 == 0 {
-		m = (prices[len(prices)/2-1] + prices[len(prices)/2]) / 2
-	}
-	return m, len(prices), nil
+			AND phase IN ('open', 'talking', 'done') AND created_at > now() - interval '90 days'`,
+		plazaID, except, deal, kind, beds, currency).Scan(&m, &n)
+	return m, n, err
 }
 
 // houseLow says the price is far under the middle one of the same homes

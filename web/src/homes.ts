@@ -33,6 +33,8 @@ export interface HouseCard {
   beds: number; baths: number; size_sqm: number; floor_band?: string; building?: string; tower?: string; area?: string
   cover?: PostPhoto; photos: number; plans?: boolean; video_secs?: number; tags: string[]; lister: HouseLister
   phase: HousePhase; move_in?: string; first_at: string; updated_at: string; distance_km?: number; fav?: boolean
+  // sqft where its country shows square feet (FY72)
+  area_unit?: string
   // a shop's or an office's (FY17): rented, sold or 转让, and what is handed over costs
   biz_deal?: string; transfer_fee?: number
   // people said it is rented or sold (FY50): the yellow bar
@@ -83,7 +85,7 @@ export interface HouseIn {
   deal: HouseDeal; kind: string; role: string
   building: string; tower: string; floor_band: string; floor: number | null; street: string; area: string; lat: number; lng: number
   beds: number; baths: number; size_sqm: number; furnish: string; items: string[]; amenities: string[]; cook: string; pets: string
-  roommates: HouseRoommates | null; price: number; advance_months: number | null; deposit_months: number | null; fees: HouseFees
+  roommates: HouseRoommates | null; price: number; currency?: string; advance_months: number | null; deposit_months: number | null; fees: HouseFees
   title_type: string; foreign_ok: string; loan: string; finish: string; built_year: number | null; tax_note: string
   min_months: number | null; move_in: string; view_times: string; langs: string[]; title: string; intro: string; lang: string
   photos: PostPhoto[]; plans: PostPhoto[]; videos: HouseVideo[]; phone: string; messengers: Record<string, string>; show_phone: boolean; notes_ok: boolean
@@ -95,6 +97,7 @@ export interface HouseForm {
   photos_min: number; photos_max: number; plans_max: number; videos_max: number
   // what to do first: age, rules, name, avatar, notes, stopped
   need: string[]; age_min: number; stopped_until?: string; live: number; live_max: number; today: number; today_max: number; held: boolean
+  new?: boolean // the account is new: live_max is a new one's
 }
 export interface SavedHouse { id: number; code: string; status: 'pending' | 'published'; flags: string[] }
 export interface HouseAsk {
@@ -163,7 +166,8 @@ export const reportHouse = (code: string, reason: string, note: string) => post(
 // seen: the brand's visits of 90 days and what those who went said (FY40)
 export interface BrandHomes { homes: HouseCard[]; more: boolean; total: number; store_no?: HouseLicense; seen?: { viewings: number; said: number; same_pct: number } }
 export const brandHomes = (id: number, offset = 0) => get<BrandHomes>(`/homes/brands/${id}` + query({ ...at(), offset: offset || undefined }))
-export const houseForm = () => get<HouseForm>(`${C}/form` + query(at()))
+// where: the home's point once it has one, whose country says the currency and the caps
+export const houseForm = (where?: [number, number] | null) => get<HouseForm>(`${C}/form` + query(where ? { lat: where[0], lng: where[1] } : at()))
 export const myHouses = (tab: string) => get<{ homes: MyHouse[] }>(`${C}?tab=${tab}`).then(r => r.homes)
 export const myHouseFavs = () => get<{ homes: HouseCard[] }>(`${C}/favs`).then(r => r.homes)
 export const createHouse = (h: HouseIn, key: string) => post<SavedHouse>(C, h, { 'Idempotency-Key': key })
@@ -187,11 +191,18 @@ export const monthly = (h: { deal: string; biz_deal?: string }) => h.deal === 'r
 export const housePrice = (h: Pick<HouseCard, 'deal' | 'price' | 'currency' | 'biz_deal' | 'transfer_fee'>) =>
   (monthly(h) ? t('fy.per_month', { p: money(h.price, h.currency) }) : money(h.price, h.currency)) +
   (h.biz_deal === 'transfer' && h.transfer_fee ? ' · ' + t('fy.transfer_fee', { p: money(h.transfer_fee, h.currency) }) : '')
+// a square metre in square feet, and a size as its country shows it (FY72):
+// "52㎡", "560 ft²"; the price of one of them
+export const SQFT = 10.7639
+export const houseSize = (h: { size_sqm: number; area_unit?: string }) =>
+  h.area_unit === 'sqft' ? t('fy.sqft', { n: Math.round(h.size_sqm * SQFT) }) : t('fy.sqm', { n: +h.size_sqm.toFixed(1) })
+export const housePerUnit = (h: Pick<HouseCard, 'per_sqm' | 'currency' | 'area_unit'>) => !h.per_sqm ? ''
+  : h.area_unit === 'sqft' ? t('fy.per_sqft', { p: money(Math.round(h.per_sqm / SQFT), h.currency) }) : t('fy.per_sqm', { p: money(h.per_sqm, h.currency) })
 // "1 房 1 卫 · 52㎡ · 高层"; a studio "单间"; a room or bed its kind
-export function houseShape(h: Pick<HouseCard, 'kind' | 'beds' | 'baths' | 'size_sqm' | 'floor_band'>): string {
+export function houseShape(h: Pick<HouseCard, 'kind' | 'beds' | 'baths' | 'size_sqm' | 'area_unit' | 'floor_band'>): string {
   const rooms = (HOUSE_BIZ_KINDS as readonly string[]).includes(h.kind) || h.kind === 'room' || h.kind === 'bed' ? t('fy.kind.' + h.kind)
     : h.beds ? t('fy.beds_baths', { b: h.beds, w: h.baths }) : t('fy.studio')
-  return [rooms, t('fy.sqm', { n: +h.size_sqm.toFixed(1) }), h.floor_band ? t('fy.band.' + h.floor_band) : ''].filter(Boolean).join(' · ')
+  return [rooms, houseSize(h), h.floor_band ? t('fy.band.' + h.floor_band) : ''].filter(Boolean).join(' · ')
 }
 // where: "Palm Grove Tower · Makati · 0.8 公里"; from a place one often
 // goes, "离公司 2.3 公里" (FY78)
@@ -201,10 +212,12 @@ export function houseWhere(h: Pick<HouseCard, 'building' | 'tower' | 'area' | 'd
   if (km && from) km = t('fy.pl.km', { name: from, km })
   return [[h.building, h.tower].filter(Boolean).join(' '), h.area, km].filter(Boolean).join(' · ')
 }
-// 入住先付 on a card: "入住先付 ₱114,000（预付 1 + 押金 2）"
-export function houseUpfrontLine(h: Pick<HouseCard, 'upfront' | 'advance_months' | 'deposit_months' | 'currency'>): string {
+// 入住先付 on a card: "入住先付 ₱114,000（预付 1 + 押金 2）", with the
+// agent's fee named when it is in the sum
+export function houseUpfrontLine(h: Pick<HouseCard, 'price' | 'upfront' | 'advance_months' | 'deposit_months' | 'currency'>): string {
   if (!h.upfront) return ''
-  const parts = [h.advance_months ? t('fy.adv_n', { n: h.advance_months }) : '', h.deposit_months ? t('fy.dep_n', { n: h.deposit_months }) : ''].filter(Boolean)
+  const fee = h.upfront > h.price * ((h.advance_months ?? 0) + (h.deposit_months ?? 0))
+  const parts = [h.advance_months ? t('fy.adv_n', { n: h.advance_months }) : '', h.deposit_months ? t('fy.dep_n', { n: h.deposit_months }) : '', fee ? t('fy.upfront_agent') : ''].filter(Boolean)
   return t('fy.upfront', { p: money(h.upfront, h.currency) }) + (parts.length ? t('fy.paren', { s: parts.join(' + ') }) : '')
 }
 // who listed it: 个人房东, 转租, 找室友 …
@@ -224,12 +237,18 @@ const days = (iso: string) => Math.max(0, Math.floor((Date.now() - new Date(iso)
 export const updatedText = (iso: string) => { const n = days(iso); return n ? t('fy.updated_n', { n }) : t('fy.updated_today') }
 export const houseDay = (iso: string) => new Date(iso.length === 10 ? iso + 'T12:00:00' : iso).toLocaleDateString(intlTag(), { month: 'short', day: 'numeric' })
 export const houseDate = (iso: string) => new Date(iso).toLocaleDateString(intlTag(), { year: 'numeric', month: 'long', day: 'numeric' })
-// "1 月 5 日可住", "现在能住"
-export const moveText = (iso?: string) => !iso || new Date(iso + (iso.length === 10 ? 'T23:59:59' : '')).getTime() <= Date.now() ? t('fy.move_now') : t('fy.move_on', { d: houseDay(iso) })
+// "1 月 5 日可住", "现在能住": a day, wherever it is read (it comes as
+// midnight in UTC, the day before west of there)
+export function moveText(iso?: string): string {
+  const day = iso?.slice(0, 10)
+  return !day || new Date(day + 'T00:00:00').getTime() <= Date.now() ? t('fy.move_now') : t('fy.move_on', { d: houseDay(day) })
+}
 export const videoClock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
-// a cost of the home (FY12): what was written, else "没写"
-export function feeText(name: 'assoc' | 'utilities' | 'internet' | 'parking', f: HouseFee, currency: string): string {
+// a cost of the home (FY12): what was written, else "没写"; one for sale has
+// no rent for it to be in
+export function feeText(name: 'assoc' | 'utilities' | 'internet' | 'parking', f: HouseFee, currency: string, sale = false): string {
   if (!f.how) return ''
+  if (sale && f.how === 'in') return t('fy.fee.in_price')
   return t(`fy.fee.${name}.${f.how}`, { p: f.amount ? money(f.amount, currency) : '' })
 }
 // the languages one speaks at a viewing, by their own names
@@ -258,6 +277,7 @@ export function homesError(e: unknown): string {
     case 'HOUSE_GENDER': return t('fy.e.gender', { w: words })
     case 'CONTACT_FOUND': return t('fy.e.contact')
     case 'HOUSE_CAPS': return t('fy.e.caps', { a: d.advance_max ?? 0, d: d.deposit_max ?? 0 })
+    case 'HOUSE_CURRENCY': return t('fy.e.currency', { cur: d.currency ?? '' })
     case 'HOUSE_REPEAT': return t('fy.e.repeat')
     case 'HOUSE_PRICE_UP': return t('fy.e.price_up', { day: when(d.after) })
     case 'HOUSE_TOO_MANY': return d.agent ? t('fy.e.too_many', { n: d.max ?? 5 }) : t('fy.e.too_many_new', { n: d.max ?? 1 })
@@ -306,7 +326,7 @@ extend({
     'Pay nothing before you see the home and sign: no deposit, booking or viewing fee. Anyone abroad who will post you the keys is a scammer. Be careful with a price far too low, or someone who rushes you. The platform handles no money.'],
   'fy.mine_side': ['在租在售 {n} 套', '{n} up now'],
   // a card (FY4)
-  'fy.per_month': ['{p}/月', '{p}/mo'], 'fy.per_sqm': ['{p}/㎡', '{p}/m²'],
+  'fy.per_month': ['{p}/月', '{p}/mo'], 'fy.per_sqm': ['{p}/㎡', '{p}/m²'], 'fy.per_sqft': ['{p}/平方英尺', '{p}/ft²'], 'fy.sqft': ['{n} 平方英尺', '{n} ft²'],
   'fy.beds_baths': ['{b} 房 {w} 卫', '{b} bed {w} bath'],
   'fy.band.low': ['低层', 'Low floor'], 'fy.band.mid': ['中层', 'Mid floor'], 'fy.band.high': ['高层', 'High floor'],
   'fy.km': ['{n} 公里', '{n} km'], 'fy.m': ['{n} 米', '{n} m'],
@@ -342,7 +362,7 @@ extend({
   'fy.page': ['房源', 'Home'], 'fy.video': ['视频', 'Video'], 'fy.photos': ['照片', 'Photos'],
   'fy.vname.tour': ['看房', 'Tour'], 'fy.vname.estate': ['小区', 'Building'], 'fy.vname.area': ['周边', 'Around'],
   'fy.need_h': ['签之前要知道的', 'Before you sign'], 'fy.not_said': ['没写，签之前问清楚', 'Not given: ask before signing'],
-  'fy.n.rent': ['月租', 'Rent'], 'fy.n.price': ['总价', 'Price'], 'fy.n.per_sqm': ['每平米', 'Per m²'],
+  'fy.n.rent': ['月租', 'Rent'], 'fy.n.price': ['总价', 'Price'], 'fy.n.per_sqm': ['每平米', 'Per m²'], 'fy.n.per_sqft': ['每平方英尺', 'Per ft²'],
   'fy.n.deposit': ['押金', 'Deposit'], 'fy.n.advance': ['预付', 'Paid ahead'], 'fy.months': ['{n} 个月', '{n} months'],
   'fy.n.assoc': ['物业费', 'Association dues'], 'fy.n.utilities': ['水电', 'Water and power'], 'fy.n.internet': ['网络', 'Internet'],
   'fy.n.parking': ['车位', 'Parking'], 'fy.n.agent': ['中介费', 'Agent fee'], 'fy.agent_none': ['没有（个人发布）', 'None (listed by a person)'],
@@ -350,7 +370,7 @@ extend({
   'fy.n.pets': ['宠物', 'Pets'], 'fy.n.cook': ['做饭', 'Cooking'], 'fy.n.mates': ['同住', 'Living there'], 'fy.n.bath': ['卫生间', 'Bathroom'],
   'fy.n.title': ['产权', 'Title'], 'fy.n.foreign': ['外国人能不能买', 'Foreign buyers'], 'fy.n.loan': ['贷款', 'Loan'],
   'fy.n.finish': ['装修', 'Finish'], 'fy.n.built': ['建成年份', 'Built'], 'fy.n.tax': ['过户税费', 'Transfer taxes'],
-  'fy.fee.assoc.in': ['含在租金里', 'Included'], 'fy.fee.assoc.extra': ['另付 {p}/月', '{p} a month extra'],
+  'fy.fee.in_price': ['含在总价里', 'Included in the price'], 'fy.fee.assoc.in': ['含在租金里', 'Included'], 'fy.fee.assoc.extra': ['另付 {p}/月', '{p} a month extra'],
   'fy.fee.utilities.meter': ['按表自己交', 'Paid by meter'], 'fy.fee.utilities.in': ['含在租金里', 'Included'], 'fy.fee.utilities.fixed': ['每月固定 {p}', 'A fixed {p} a month'],
   'fy.fee.internet.has': ['已经装了', 'Installed'], 'fy.fee.internet.own': ['自己装', 'Set up your own'], 'fy.fee.internet.in': ['含在租金里', 'Included'],
   'fy.fee.parking.in': ['含在租金里', 'Included'], 'fy.fee.parking.extra': ['另租 {p}/月', '{p} a month extra'], 'fy.fee.parking.none': ['没有车位', 'No parking'],
@@ -463,7 +483,7 @@ extend({
   'fy.f.photos': ['房间照片（{min}–{max} 张）', 'Photos of the home ({min}–{max})'], 'fy.f.photos_hint': ['第一张要是房间实拍（客厅或卧室），不能是户型图、效果图或广告；照片上别有电话、二维码、门牌号', 'The first must be a real room (living room or bedroom), not a plan, a render or an advert; no numbers, QR codes or door numbers on the photos'],
   'fy.f.plans': ['户型图（选填，最多 {n} 张）', 'Floor plans (optional, up to {n})'],
   'fy.f.add_photo': ['加照片', 'Add photos'], 'fy.f.add_plan': ['加户型图', 'Add a plan'], 'fy.f.cover': ['第一张', 'First'],
-  'fy.f.photo_err': ['照片没传上，换一张试试', 'That photo did not upload; try another'], 'fy.f.uploading': ['正在上传…', 'Uploading…'],
+  'fy.f.photo_err': ['照片没传上，换一张试试', 'That photo did not upload; try another'], 'fy.f.photo_over': ['最多 {n} 张，多出来的没加上', '{n} at most: the rest were not added'], 'fy.f.uploading': ['正在上传…', 'Uploading…'],
   'fy.f.videos': ['视频（选填，最多 {n} 段）', 'Videos (optional, up to {n})'], 'fy.f.add_video': ['加一段视频', 'Add a video'],
   'fy.f.video_wait': ['等上一段传完再加', 'Wait for the last one to finish'], 'fy.f.video_had': ['视频 {n}', 'Video {n}'],
   'fy.f.video_note': ['视频排在照片前面；没处理完也能先发出去，好了自动出现', 'Videos come before the photos; you can publish before they are ready'],
@@ -473,11 +493,13 @@ extend({
   'fy.f.band': ['楼层', 'Floor'], 'fy.f.floor_n': ['具体几楼（选填）', 'Which floor (optional)'],
   'fy.f.pick': ['在地图上选位置', 'Pick on the map'], 'fy.f.picked': ['已选位置', 'Place picked'],
   'fy.f.place_note': ['有楼盘名的显示楼盘的点；没有的只画附近 500 米的圈，不标门口', 'A building shows at its own point; a house only as a 500 m circle, never its door'],
-  'fy.f.home': ['房子', 'The home'], 'fy.f.beds': ['卧室', 'Bedrooms'], 'fy.f.baths': ['卫生间', 'Bathrooms'], 'fy.f.size': ['面积（平方米）', 'Floor area (m²)'],
+  'fy.f.home': ['房子', 'The home'], 'fy.f.beds': ['卧室', 'Bedrooms'], 'fy.f.baths': ['卫生间', 'Bathrooms'], 'fy.f.size': ['面积（平方米）', 'Floor area (m²)'], 'fy.f.size_ft': ['面积（平方英尺）', 'Floor area (ft²)'],
   'fy.f.furnish': ['家具', 'Furniture'], 'fy.f.items': ['家里有（选填）', 'In the home (optional)'], 'fy.f.amenities': ['楼里有（选填）', 'In the building (optional)'],
   'fy.f.cook': ['做饭', 'Cooking'], 'fy.f.pets': ['宠物', 'Pets'], 'fy.f.unsaid': ['不写', 'Not given'],
   'fy.f.mates': ['同住几人', 'People living there'], 'fy.f.gender': ['男女', 'Women or men'], 'fy.f.bath': ['卫生间', 'Bathroom'],
   'fy.f.price_rent': ['月租', 'Rent a month'], 'fy.f.price_sale': ['总价', 'Price'],
+  'fy.f.cur_changed': ['这套房的价钱按 {cur} 写，重新看一下填的数', 'This home is priced in {cur}: look at the price again'],
+  'fy.f.capped': ['按这个月租，预付最多 {a} 个月、押金最多 {d} 个月，已经改成这样了', 'At this rent it is at most {a} months ahead and {d} of deposit: yours were changed'],
   'fy.f.price_note': ['价钱必填，不能写“面议”', 'A price always; never “negotiable”'],
   'fy.f.advance': ['预付几个月', 'Months ahead'], 'fy.f.deposit': ['押金几个月', 'Months of deposit'],
   'fy.f.caps': ['这里的规定：预付最多 {a} 个月、押金最多 {d} 个月', 'Here the law allows {a} months ahead and {d} of deposit at most'],
@@ -531,6 +553,7 @@ extend({
   'fy.e.discrim': ['不能写限国籍、民族、宗教（“{w}”）', 'Never limit by nationality, people or faith (“{w}”)'],
   'fy.e.gender': ['只有合租和床位能限男女（“{w}”）', 'Only a room or a bed may be for women or men (“{w}”)'],
   'fy.e.contact': ['介绍里不能放电话、微信号和链接，填在联系一栏', 'No numbers, accounts or links in the text: use the contact fields'],
+  'fy.e.currency': ['这套房的价钱要按 {cur} 写，重新看一下填的数再发', 'This home is priced in {cur}: look at the price, then send it again'],
   'fy.e.caps': ['预付最多 {a} 个月、押金最多 {d} 个月', 'At most {a} months ahead and {d} of deposit'],
   'fy.e.repeat': ['你已经发过这一套了，去改那一条', 'You listed this home already: edit that one'],
   'fy.e.price_up': ['价钱 7 天里只能降，{day} 以后才能涨', 'A price only goes down within 7 days; it can go up after {day}'],

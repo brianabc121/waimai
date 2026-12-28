@@ -41,7 +41,8 @@ async function add(e: Event) {
   el.value = ''
   error.value = ''
   for (const file of files) {
-    if (c.value && c.value.files.length >= c.value.max) { error.value = t('fy.ck.e.full'); break }
+    // those of an answer given are not this one's: it starts with none
+    if (c.value?.status === 'draft' && c.value.files.length >= c.value.max) { error.value = t('fy.ck.e.full'); break }
     adding.value++
     try {
       // a decided one's photos are not this draft's
