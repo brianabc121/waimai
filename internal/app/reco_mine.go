@@ -649,7 +649,7 @@ func (a *App) PostWhyOf(ctx context.Context, v PostViewer, postID, plazaID int64
 	if brandID != 0 {
 		who = "b" + strconv.FormatInt(brandID, 10)
 	}
-	facets, kws, err := postFacets(ctx, a.DB, []int64{postID})
+	facets, kws, kwPlus, err := postFacetsBy(ctx, a.DB, []int64{postID})
 	if err != nil {
 		return nil, err
 	}
@@ -663,7 +663,7 @@ func (a *App) PostWhyOf(ctx context.Context, v PostViewer, postID, plazaID int64
 		}
 		return ""
 	}
-	c := recoCand{ID: postID, Who: who, Store: brandID != 0, Video: video, Tags: facets[postID], Kws: kws[postID]}
+	c := recoCand{ID: postID, Who: who, Store: brandID != 0, Video: video, Tags: facets[postID], Kws: kws[postID], KwPlus: kwPlus[postID]}
 	c.Q = rr.quality(views, q100, content, tier, rr.PassViews)
 	var tst *taste
 	if v.CustomerID != 0 {

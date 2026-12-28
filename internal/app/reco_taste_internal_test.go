@@ -38,6 +38,21 @@ import (
 // Where nobody alike is known, the tags and the words share its part:
 //
 //	fit     (0.5 × 0.475 + 0.3 × 0.5758) ÷ 0.8                 = 0.5128
+//
+// Keywords the rules found add and never take (§25.9); nobody alike known:
+//
+//	火锅烧烤 about "景观餐厅", which he has not met
+//	  the model's words   (0.5 × 0.8 + 0.3 × 0) ÷ 0.8          = 0.5
+//	  the rules' words    0 says less than 0.8: left out       = 0.8
+//	火锅烧烤 about "Tagaytay"
+//	  the model's words   (0.5 × 0.8 + 0.3 × 0.5758) ÷ 0.8     = 0.7159
+//	  the rules' words    0.5758 says less than 0.8: left out  = 0.8
+//	周末去哪 about "Tagaytay"
+//	  either              0.5758 says more than 0.475          = 0.5128
+//	火锅烧烤 about "景观餐厅", alike 0.3266
+//	  the model's words   0.5 × 0.8 + 0.3 × 0 + 0.2 × 0.3266   = 0.4653
+//	  the rules' words    (0.5 × 0.8 + 0.2 × 0.3266) ÷ 0.7     = 0.6647
+//	no tag, about "Tagaytay", the rules' words: all there is   = 0.5758
 func TestTasteSample(t *testing.T) {
 	r := defaultRecoRules()
 	near := func(got, want float64) bool { return math.Abs(got-want) < 0.0006 }
@@ -65,7 +80,7 @@ func TestTasteSample(t *testing.T) {
 		t.Fatalf("his strongest: %v", is.Top)
 	}
 	post := recoCand{Ring: "city", Q: 1.3, Life: "normal", Km: 12, Tags: []recoTagW{{weekend, 1}}, Kws: []int64{tagaytay, viewDining}}
-	fit, best, strength := is.fit(r, post.Tags, post.Kws, 12/math.Sqrt(45*30))
+	fit, best, strength := is.fit(r, post.Tags, post.Kws, false, 12/math.Sqrt(45*30))
 	if !near(fit, 0.4756) || best != weekend || !near(strength, 0.475) {
 		t.Fatalf("fit %v (0.4756), by tag %d (%d) at %v", fit, best, weekend, strength)
 	}
@@ -80,11 +95,45 @@ func TestTasteSample(t *testing.T) {
 		t.Fatalf("before the like: liking %v (0.6), score %v (0.929)", post.Like, r.score(post, now))
 	}
 	// nobody alike known: 0.5128, and liking 0.6 + 1.6 × 0.5128 = 1.4205
-	if fit, _, _ := is.fit(r, post.Tags, post.Kws, -1); !near(fit, 0.5128) {
+	if fit, _, _ := is.fit(r, post.Tags, post.Kws, false, -1); !near(fit, 0.5128) {
 		t.Fatalf("fit without people alike: %v (0.5128)", fit)
 	}
 	if l := is.liking(r, post); !near(l, 1.4205) {
 		t.Fatalf("liking without people alike: %v (1.4205)", l)
+	}
+	// what the rules found adds and never takes
+	hot, wk := []recoTagW{{hotpot, 1}}, []recoTagW{{weekend, 1}}
+	for _, c := range []struct {
+		name  string
+		tags  []recoTagW
+		kws   []int64
+		plus  bool
+		alike float64
+		want  float64
+	}{
+		{"火锅烧烤 and a word not met, the model's", hot, []int64{viewDining}, false, -1, 0.5},
+		{"火锅烧烤 and a word not met, the rules'", hot, []int64{viewDining}, true, -1, 0.8},
+		{"火锅烧烤 and Tagaytay, the model's", hot, []int64{tagaytay}, false, -1, 0.7159},
+		{"火锅烧烤 and Tagaytay, the rules'", hot, []int64{tagaytay}, true, -1, 0.8},
+		{"周末去哪 and Tagaytay, the model's", wk, []int64{tagaytay}, false, -1, 0.5128},
+		{"周末去哪 and Tagaytay, the rules'", wk, []int64{tagaytay}, true, -1, 0.5128},
+		{"with people alike, the model's", hot, []int64{viewDining}, false, 0.3266, 0.4653},
+		{"with people alike, the rules'", hot, []int64{viewDining}, true, 0.3266, 0.6647},
+		{"no tag, the rules'", nil, []int64{tagaytay}, true, -1, 0.5758},
+		{"no tag and a word not met, the rules'", nil, []int64{viewDining}, true, -1, 0},
+	} {
+		if fit, _, _ := is.fit(r, c.tags, c.kws, c.plus, c.alike); !near(fit, c.want) {
+			t.Errorf("%s: fit %v, want %v", c.name, fit, c.want)
+		}
+	}
+	// and the liking of a candidate goes by whose words they are
+	cand := recoCand{Tags: hot, Kws: []int64{viewDining}}
+	if l := is.liking(r, cand); !near(l, 0.6+1.6*0.5) {
+		t.Errorf("the model's words: liking %v (1.4)", l)
+	}
+	cand.KwPlus = true
+	if l := is.liking(r, cand); !near(l, 0.6+1.6*0.8) {
+		t.Errorf("the rules' words: liking %v (1.88)", l)
 	}
 	// a post with no tag and no word fits nothing: the least liking; and a
 	// reader nothing is known of likes every post the same
@@ -151,7 +200,7 @@ func TestTasteLiking(t *testing.T) {
 	if l := two.liking(r, recoCand{Tags: []recoTagW{{4, 0.5}, {9, 0.5}}}); !near(l, 0.372) {
 		t.Fatalf("half of a kind asked to see less of: %v (0.372)", l)
 	}
-	if _, best, _ := two.fit(r, []recoTagW{{4, 0.5}, {9, 0.5}}, nil, -1); best != 9 {
+	if _, best, _ := two.fit(r, []recoTagW{{4, 0.5}, {9, 0.5}}, nil, false, -1); best != 9 {
 		t.Fatalf("the card does not give a kind asked to see less of as its reason: %d", best)
 	}
 	ts = mk()

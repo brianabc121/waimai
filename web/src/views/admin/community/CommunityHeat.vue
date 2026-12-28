@@ -806,6 +806,9 @@ h3 small { font-weight: 400; font-size: 12px; margin-inline-start: 6px; }
 .modebar { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
 .modebar .wide { flex-basis: 100%; margin: 0; }
 .seg.light button:disabled { opacity: .45; cursor: not-allowed; }
+/* the seven tabs, and the filters of the hot posts, are wider than a phone: they scroll sideways in their bar */
+.seg.light { max-width: 100%; overflow-x: auto; }
+.seg.light button { flex: none; white-space: nowrap; }
 .trywhat { justify-self: start; }
 .cols { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 5fr); gap: 12px; align-items: start; }
 .cols.even { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }

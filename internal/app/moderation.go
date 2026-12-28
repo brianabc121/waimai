@@ -375,16 +375,25 @@ func (a *App) aiReview(ctx context.Context, r CommunityRules, t *modTarget) aiVe
 	// may travel (docs/PLAZA_RECO_DESIGN.md RC5, RC38): no second call
 	schema, maxTokens := reviewSchema, 300
 	var tags []*RecoTag
+	// lite: the platform has the rules say what posts are about
+	// (CommunityRules.AITagsOff): the model is asked only how far the post
+	// may travel and how good it is, without the list of tags (§25.9)
+	lite := false
 	if t.Kind == "post" {
 		if tags, _ = recoTags(ctx, a.DB, true); len(tags) > 0 {
-			system += recoPrompt(tags)
-			schema, maxTokens = recoSchema(tags), 700
+			if lite = r.AITagsOff; lite {
+				system += recoLitePrompt()
+				schema, maxTokens = recoLiteSchema(), 400
+			} else {
+				system += recoPrompt(tags)
+				schema, maxTokens = recoSchema(tags), 700
+			}
 		}
 	}
 	if isStubModel(r.AIModel) {
 		v := a.stubReview(ctx, r, t)
 		if len(tags) > 0 && v.Verdict != "error" {
-			t.reco = stubTagging(t, tags)
+			t.reco = stubTagging(t, tags, lite)
 		}
 		return v
 	}
@@ -459,6 +468,10 @@ func (a *App) aiReview(ctx context.Context, r CommunityRules, t *modTarget) aiVe
 	v.Reason = cutText(v.Reason, 300)
 	if len(tags) > 0 {
 		t.reco = &ans.aiTagging
+		if t.reco.lite = lite; lite {
+			// asked for neither: whatever it added is not taken
+			t.reco.Tags, t.reco.Keywords, t.reco.Life = nil, nil, ""
+		}
 	}
 	return v
 }

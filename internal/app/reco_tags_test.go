@@ -103,12 +103,15 @@ func TestRecoTagsByRule(t *testing.T) {
 	sent := storePost(t, parcel, "本周集运到马尼拉的时效 "+word("r"))
 	tagNow(t)
 
-	recoOf(t, show.ID).is(t, "a customer's 晒单", "local", "rule", "normal", 40, map[string]float64{"eatout": 0.6, "hotpot": 0.4})
+	// its keywords, no model having read it, are the words of the table
+	// found in it (§25.9: the table starts with some three hundred): 火锅店
+	// and 毛肚; 火锅 is inside 火锅店 and says nothing more
+	recoOf(t, show.ID).is(t, "a customer's 晒单", "local", "rule", "normal", 40, map[string]float64{"eatout": 0.6, "hotpot": 0.4}, "火锅店", "毛肚")
 	// 求推荐: the topic 2 + the word 1 = 3; 好吃 1 for 探店: 3/4 and 1/4
-	recoOf(t, ask.ID).is(t, "a request", "local_only", "rule", "fast", 40, map[string]float64{"ask": 0.75, "eatout": 0.25})
+	recoOf(t, ask.ID).is(t, "a request", "local_only", "rule", "fast", 40, map[string]float64{"ask": 0.75, "eatout": 0.25}, "兰州拉面")
 	recoOf(t, tea).is(t, "a tea shop's", "local", "rule", "normal", 40, map[string]float64{"drinks": 1})
 	// 集运 1 + its kind 2
-	recoOf(t, sent).is(t, "a parcel agent's", "country", "rule", "normal", 40, map[string]float64{"shipping": 1})
+	recoOf(t, sent).is(t, "a parcel agent's", "country", "rule", "normal", 40, map[string]float64{"shipping": 1}, "集运")
 	if r := recoOf(t, show.ID); !r.tagged || r.taggedBy != "rule" {
 		t.Fatalf("worked out by the rules: %+v", r)
 	}
@@ -121,7 +124,7 @@ func TestRecoTagsByRule(t *testing.T) {
 	}
 	tagNow(t)
 	// 做法 1 + 红烧 1 = 2 for 家常做法; 晒单 2 for 探店: half each; a recipe stays useful
-	recoOf(t, show.ID).is(t, "changed", "local", "rule", "normal", 40, map[string]float64{"eatout": 0.5, "cooking": 0.5})
+	recoOf(t, show.ID).is(t, "changed", "local", "rule", "normal", 40, map[string]float64{"eatout": 0.5, "cooking": 0.5}, "红烧肉")
 	// another topic alone is worked out again too: asked, it never leaves
 	_, err = a.EditCustomerPost(ctx, writer, show.ID, app.CustomerPostIn{Body: "今天自己在家做红烧肉，做法很简单 " + word("r"), Topic: "ask"})
 	noErr(t, err)

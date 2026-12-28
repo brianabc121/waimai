@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"math"
 	"slices"
 	"sort"
@@ -59,8 +60,12 @@ type RecoTag struct {
 	// Fans: the readers who like it now (recoFanSQL)
 	Posts int `json:"posts"`
 	Fans  int `json:"fans"`
-	// the words as a text is searched for them
-	norm []string
+	// ByModel: the posts of the last 30 days the model said are about it
+	// first; ByRule: of them, those the rules too found it in (§25.9)
+	ByModel int `json:"by_model"`
+	ByRule  int `json:"by_rule"`
+	// the words as a text is searched for them (reco_words.go)
+	find []recoWord
 }
 
 func (t *RecoTag) name(lang string) string {
@@ -91,11 +96,7 @@ func recoTags(ctx context.Context, q Querier, live bool) ([]*RecoTag, error) {
 		if t.Words == nil {
 			t.Words = []string{}
 		}
-		for _, w := range t.Words {
-			if n := recoNorm(w); n != "" {
-				t.norm = append(t.norm, n)
-			}
-		}
+		t.find = recoWords(t.Words)
 		return t, nil
 	})
 }
@@ -133,7 +134,10 @@ type tagFacts struct {
 	author string // brand, customer
 	topic  string
 	// text: its words, with its meetup's own
-	text  string
+	text string
+	// items: the names of the products it shows (a 晒单 often says no more
+	// than "好吃" and shows what was ordered)
+	items []string
 	media []PostMedia
 	cards []CardRef
 	// meetup: the post of a meetup; named: it names a store or its products
@@ -158,6 +162,12 @@ type tagging struct {
 	Keywords []string
 	Life     string
 	Score    int
+}
+
+// said is all the rules read for words: the text and the names of the
+// products shown.
+func (f *tagFacts) said() string {
+	return strings.Join(append([]string{f.text}, f.items...), "\n")
 }
 
 // localCards: a post that carries one of these is of its city (RC5): a
@@ -209,11 +219,11 @@ func ruleTags(f *tagFacts, tags []*RecoTag) []tagShare {
 		// 晒单 of a place that is no kind above: eating out
 		pts["eatout"] += 2
 	}
-	text := recoNorm(f.text)
+	text := newRecoText(f.said())
 	for _, t := range tags {
 		n := 0
-		for _, w := range t.norm {
-			if strings.Contains(text, w) {
+		for _, w := range t.find {
+			if text.has(w) {
 				n++
 			}
 		}
@@ -279,21 +289,40 @@ func ruleScore(f *tagFacts) int {
 	return score
 }
 
-// ruleKeywords finds in a post's text the words the table has already
+// knownWord is a keyword of the table as the rules look for it.
+type knownWord struct {
+	id   int64
+	key  string
+	find recoWord
+}
+
+// newKnownWord: a keyword by how it is kept (key) and how it was first
+// written; ok false for one that is nothing to look for.
+func newKnownWord(id int64, key, shown string) (knownWord, bool) {
+	w, ok := newRecoWord(shown)
+	if ok && w.tight != "" {
+		w.tight = recoTight(key)
+	}
+	return knownWord{id, key, w}, ok && key != ""
+}
+
+// ruleKeywords finds in what a post says the words the table has already
 // (RC77: where no model read it), the longest first.
-func ruleKeywords(text string, known []string) []string {
-	text = recoNorm(text)
-	var found []string
+func ruleKeywords(said string, known []knownWord) []knownWord {
+	text := newRecoText(said)
+	var found []knownWord
 	for _, k := range known {
-		if strings.Contains(text, k) {
+		if text.has(k.find) {
 			found = append(found, k)
 		}
 	}
-	sort.SliceStable(found, func(i, j int) bool { return utf8.RuneCountInString(found[i]) > utf8.RuneCountInString(found[j]) })
-	var out []string
+	sort.SliceStable(found, func(i, j int) bool {
+		return utf8.RuneCountInString(found[i].key) > utf8.RuneCountInString(found[j].key)
+	})
+	var out []knownWord
 	for _, k := range found {
 		// "火锅" inside "重庆火锅" says nothing more
-		if !slices.ContainsFunc(out, func(o string) bool { return strings.Contains(o, k) }) {
+		if !slices.ContainsFunc(out, func(o knownWord) bool { return strings.Contains(o.key, k.key) }) {
 			out = append(out, k)
 		}
 		if len(out) == recoKeywordsMax {
@@ -319,29 +348,47 @@ type aiTagging struct {
 	Keywords []string `json:"keywords"`
 	Life     string   `json:"life"`
 	Score    int      `json:"score"`
+	// lite: it was asked only how far the post may travel and how good it
+	// is (CommunityRules.AITagsOff): its tags, keywords and life are the rules'
+	lite bool
 }
 
-const recoTagPrompt = `
+// What the model is asked about a post beside whether it may go out: the
+// full list (recoPrompt), or only how far it may travel and how good it is
+// (recoLitePrompt), where the platform has the rules work out the rest.
+const (
+	recoPromptHead = `
 
 Besides, say what the post is about, for the readers it will be shown to:
-- travel: how far away the post is still of use. "local": about a place, an event, an offer, a shop or the news of one city (a restaurant visit, a new shop, a power cut). "country": of use to anyone living in the same country (visas and paperwork there, banks, the rules of the country, a guide to living there). "any": of use or fun wherever the reader lives (a recipe, a thought about life, something funny, a product, a journey, tips that hold anywhere). "unsure" when you cannot tell: the post then stays in its city.
-- tags: one to three of the tags listed below that fit best, the best first, each with a weight: 3 for what the post is about, 2 for a second subject, 1 for one it only touches on. An empty list when none fits.
+`
+	recoPromptTravel = `- travel: how far away the post is still of use. "local": about a place, an event, an offer, a shop or the news of one city (a restaurant visit, a new shop, a power cut). "country": of use to anyone living in the same country (visas and paperwork there, banks, the rules of the country, a guide to living there). "any": of use or fun wherever the reader lives (a recipe, a thought about life, something funny, a product, a journey, tips that hold anywhere). "unsure" when you cannot tell: the post then stays in its city.
+`
+	recoPromptAbout = `- tags: one to three of the tags listed below that fit best, the best first, each with a weight: 3 for what the post is about, 2 for a second subject, 1 for one it only touches on. An empty list when none fits.
 - keywords: three to six short words or names that say what exactly it is about: the food, the kind of place, the name of a place, the thing to get done (for example "重庆火锅", "毛肚", "Poblacion", "9G 签证", "幼儿园"), in the language of the post. Fewer when the post says little, none when it says nothing. Never a word about health or illness, religion, political views, sexual orientation, income or debt, and never the name of a private person.
 - life: "fast" when it is out of date within days (an offer, an event, a request for help, news), "ever" when it stays useful for months (a recipe, a guide, how to get something done), else "normal".
-- score: 0 to 100, how good the content is: clear pictures, real substance, enough words, naming the place. An ordinary post is 50.
-
+`
+	recoPromptScore = `- score: 0 to 100, how good the content is: clear pictures, real substance, enough words, naming the place. An ordinary post is 50.
+`
+	recoPromptList = `
 Tags:
 `
+)
 
 // recoPrompt is the part of the model's instructions about tagging, with
 // the tags in use.
 func recoPrompt(tags []*RecoTag) string {
 	var b strings.Builder
-	b.WriteString(recoTagPrompt)
+	b.WriteString(recoPromptHead + recoPromptTravel + recoPromptAbout + recoPromptScore + recoPromptList)
 	for _, t := range tags {
 		b.WriteString(t.Code + ": " + t.name("zh") + " (" + t.name("en") + ")\n")
 	}
 	return b.String()
+}
+
+// recoLitePrompt asks the model only what the rules cannot tell: how far
+// the post may travel (RC5 ②) and how good it is.
+func recoLitePrompt() string {
+	return recoPromptHead + recoPromptTravel + recoPromptScore
 }
 
 // recoSchema is reviewSchema with what the model says a post is about.
@@ -374,12 +421,29 @@ func recoSchema(tags []*RecoTag) map[string]any {
 	}
 }
 
+// recoLiteSchema is reviewSchema with how far the post may travel and how
+// good it is.
+func recoLiteSchema() map[string]any {
+	return map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"verdict": map[string]any{"type": "string", "enum": []string{"pass", "suspect", "violation"}},
+			"rule":    map[string]any{"type": "integer"},
+			"reason":  map[string]any{"type": "string"},
+			"travel":  map[string]any{"type": "string", "enum": []string{"local", "country", "any", "unsure"}},
+			"score":   map[string]any{"type": "integer"},
+		},
+		"required":             []string{"verdict", "rule", "reason", "travel", "score"},
+		"additionalProperties": false,
+	}
+}
+
 // stubTagging stands in for the model in tests: the rules' tags, the words
 // after a # as keywords, and "stubany" or "stubcountry" in the text for how
 // far the post may travel.
-func stubTagging(t *modTarget, tags []*RecoTag) *aiTagging {
+func stubTagging(t *modTarget, tags []*RecoTag, lite bool) *aiTagging {
 	f := &tagFacts{author: t.Author, text: t.Body, media: t.Media}
-	out := &aiTagging{Travel: "unsure", Keywords: []string{}, Life: "normal", Score: ruleScore(f), Tags: []aiTag{}}
+	out := &aiTagging{Travel: "unsure", Keywords: []string{}, Life: "normal", Score: ruleScore(f), Tags: []aiTag{}, lite: lite}
 	n := normText(t.Body)
 	switch {
 	case strings.Contains(n, "stubany"):
@@ -388,6 +452,10 @@ func stubTagging(t *modTarget, tags []*RecoTag) *aiTagging {
 		out.Travel = "country"
 	case strings.Contains(n, "stublocal"):
 		out.Travel = "local"
+	}
+	if lite {
+		out.Life = ""
+		return out
 	}
 	for _, s := range ruleTags(f, tags) {
 		out.Tags = append(out.Tags, aiTag{s.Code, s.W})
@@ -441,19 +509,20 @@ func (g *aiTagging) said(tags []*RecoTag) tagging {
 // hand for how far it travels stays (RC7).
 func (a *App) tagPost(ctx context.Context, tx pgx.Tx, postID int64, said *aiTagging) error {
 	f := &tagFacts{}
-	var media, cards []byte
-	var travelBy, body, meetup string
+	var media, cards, items []byte
+	var travelBy, body, meetup, named string
 	var modes []string
 	// tagsKept: the platform set its tags by hand (§12.5): they stay
 	var tagsKept bool
 	err := tx.QueryRow(ctx, `SELECT p.author, p.topic, p.body, p.media, p.cards, p.meetup_id IS NOT NULL,
 			coalesce(p.tag_brand_id, 0) <> 0 OR jsonb_array_length(p.tag_items) > 0, p.travel_by, p.tags_by_admin,
 			coalesce(b.business_type, tb.business_type, ''), coalesce(b.service_modes, '{}'),
-			coalesce((SELECT concat_ws(E'\n', m.title, nullif(m.intro, '')) FROM meetups m WHERE m.id = p.meetup_id), '')
+			coalesce((SELECT concat_ws(E'\n', m.title, nullif(m.intro, '')) FROM meetups m WHERE m.id = p.meetup_id), ''),
+			p.tag_items, coalesce(tbr.name, '')
 		FROM posts p LEFT JOIN branches b ON b.id = p.branch_id AND p.author = 'brand'
 			LEFT JOIN brands tbr ON tbr.id = p.tag_brand_id LEFT JOIN branches tb ON tb.id = tbr.branch_id
 		WHERE p.id=$1 FOR UPDATE OF p`, postID).
-		Scan(&f.author, &f.topic, &body, &media, &cards, &f.meetup, &f.named, &travelBy, &tagsKept, &f.storeType, &modes, &meetup)
+		Scan(&f.author, &f.topic, &body, &media, &cards, &f.meetup, &f.named, &travelBy, &tagsKept, &f.storeType, &modes, &meetup, &items, &named)
 	if isNoRows(err) {
 		return nil
 	}
@@ -468,13 +537,25 @@ func (a *App) tagPost(ctx context.Context, tx pgx.Tx, postID int64, said *aiTagg
 	if err := json.Unmarshal(cards, &f.cards); err != nil {
 		return err
 	}
+	var shown []tagItem
+	if err := json.Unmarshal(items, &shown); err != nil {
+		return err
+	}
+	for _, it := range shown {
+		if n := strings.TrimSpace(it.Name); n != "" {
+			f.items = append(f.items, n)
+		}
+	}
 	tags, err := recoTags(ctx, tx, true)
 	if err != nil {
 		return err
 	}
 	ai := said.said(tags)
+	// byModel: the model said what the post is about; asked only how far it
+	// may travel and how good it is, the rest is the rules'
+	byModel := said != nil && !said.lite
 	by := "rule"
-	if said != nil {
+	if byModel {
 		by = "ai"
 	}
 
@@ -484,21 +565,26 @@ func (a *App) tagPost(ctx context.Context, tx pgx.Tx, postID int64, said *aiTagg
 	if !fixed && ai.Travel != "" {
 		travel, tby = ai.Travel, "ai"
 	}
+	rule := ruleTags(f, tags)
 	shares := ai.Tags
 	if len(shares) == 0 {
-		shares = ruleTags(f, tags)
+		shares = rule
+	}
+	idOf := func(code string) int {
+		for _, t := range tags {
+			if t.Code == code {
+				return t.ID
+			}
+		}
+		return 0
 	}
 	var first *RecoTag
 	ids := make([]int, len(shares))
 	total := 0
 	for i, s := range shares {
-		for _, t := range tags {
-			if t.Code == s.Code {
-				ids[i] = t.ID
-				if i == 0 {
-					first = t
-				}
-			}
+		ids[i] = idOf(s.Code)
+		if at := slices.IndexFunc(tags, func(t *RecoTag) bool { return t.Code == s.Code }); i == 0 && at >= 0 {
+			first = tags[at]
 		}
 		total += s.W
 	}
@@ -513,8 +599,8 @@ func (a *App) tagPost(ctx context.Context, tx pgx.Tx, postID int64, said *aiTagg
 
 	if _, err := tx.Exec(ctx, `UPDATE posts SET travel = CASE WHEN travel_by IN ('admin', 'author') THEN travel ELSE $2 END,
 			travel_by = CASE WHEN travel_by IN ('admin', 'author') THEN travel_by ELSE $3 END,
-			life = CASE WHEN life_by_admin THEN life ELSE $4 END, content_score=$5, tagged_at=now(), tagged_by=$6 WHERE id=$1`,
-		postID, travel, tby, life, score, by); err != nil {
+			life = CASE WHEN life_by_admin THEN life ELSE $4 END, content_score=$5, score_by_ai=$7, tagged_at=now(), tagged_by=$6 WHERE id=$1`,
+		postID, travel, tby, life, score, by, ai.Score >= 0); err != nil {
 		return err
 	}
 	if !tagsKept {
@@ -531,14 +617,98 @@ func (a *App) tagPost(ctx context.Context, tx pgx.Tx, postID int64, said *aiTagg
 			return err
 		}
 	}
-	return a.keepKeywords(ctx, tx, postID, f.text, said != nil, ai.Keywords)
+	// what the rules would have said beside what the model did (§25.9: how
+	// well the rules do alone); of a post the rules worked out, nothing
+	if _, err := tx.Exec(ctx, `DELETE FROM post_tag_checks WHERE post_id=$1`, postID); err != nil {
+		return err
+	}
+	if byModel {
+		by := func(list []tagShare) []int {
+			out := []int{}
+			for _, s := range list {
+				out = append(out, idOf(s.Code))
+			}
+			return out
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO post_tag_checks (post_id, ai_tags, rule_tags) VALUES ($1, $2, $3)`, postID, by(ai.Tags), by(rule)); err != nil {
+			return err
+		}
+		return a.keepKeywords(ctx, tx, postID, postWords{given: ai.Keywords, byModel: true})
+	}
+	// no model said its keywords: the store it names, the words of the
+	// table found in what it says, the cities it speaks of
+	pw := postWords{said: f.said()}
+	if f.author == "customer" && named != "" {
+		pw.given = []string{named}
+	}
+	if pw.places, err = placesSaid(ctx, tx, pw.said); err != nil {
+		return err
+	}
+	return a.keepKeywords(ctx, tx, postID, pw)
 }
 
-// keepKeywords keeps a post's keywords (RC77): the model's, each in the one
+// recoPlacesMax: the cities kept as keywords of one post
+const recoPlacesMax = 2
+
+// placesSaid are the cities of the plaza a text speaks of, by any of their
+// names: a place is one of the things a post is about (RC77), and these are
+// the places the platform knows the names of. A city is kept by its own name
+// whichever of its names the text has, so that it is one keyword.
+func placesSaid(ctx context.Context, q Querier, said string) ([]string, error) {
+	if strings.TrimSpace(said) == "" {
+		return nil, nil
+	}
+	text := newRecoText(said)
+	var out []string
+	err := rowsEach(ctx, q, `SELECT name, names FROM plazas ORDER BY id`, nil, func(r pgx.Rows) error {
+		var name string
+		var raw []byte
+		if err := r.Scan(&name, &raw); err != nil {
+			return err
+		}
+		names := map[string]string{}
+		if err := json.Unmarshal(raw, &names); err != nil {
+			return err
+		}
+		if len(out) == recoPlacesMax {
+			return nil
+		}
+		list := []string{name}
+		for _, l := range slices.Sorted(maps.Keys(names)) {
+			list = append(list, names[l])
+		}
+		for _, n := range list {
+			if w, ok := newRecoWord(n); ok && text.has(w) {
+				if !slices.Contains(out, name) {
+					out = append(out, name)
+				}
+				return nil
+			}
+		}
+		return nil
+	})
+	return out, err
+}
+
+// postWords is what a post's keywords are worked out of.
+type postWords struct {
+	// given: the model's words; without it, the name of the store the post
+	// names
+	given []string
+	// byModel: the model read the post: nothing is added to what it gave
+	byModel bool
+	// said: what the post says, searched for the words of the table
+	said string
+	// places: the cities it speaks of, kept after the rest
+	places []string
+}
+
+// keepKeywords keeps a post's keywords (RC77): those given, each in the one
 // way it is written, new ones added to the table; where no model read the
-// post, the words of the table found in its text. A word switched off is
-// not kept; one merged into another is kept as that one.
-func (a *App) keepKeywords(ctx context.Context, tx pgx.Tx, postID int64, text string, byModel bool, words []string) error {
+// post, also the words of the table found in what it says, the longest
+// first, and the cities it speaks of. A word switched off is not kept; one
+// merged into another is kept as that one.
+func (a *App) keepKeywords(ctx context.Context, tx pgx.Tx, postID int64, pw postWords) error {
 	var had []int64
 	rows, err := tx.Query(ctx, `DELETE FROM post_keywords WHERE post_id=$1 RETURNING kw_id`, postID)
 	if err != nil {
@@ -553,7 +723,8 @@ func (a *App) keepKeywords(ctx context.Context, tx pgx.Tx, postID int64, text st
 			now = append(now, id)
 		}
 	}
-	if byModel {
+	// given keeps words as they are written for this post, new ones added
+	given := func(words []string) error {
 		type kw struct{ key, shown string }
 		var list []kw
 		for _, w := range words {
@@ -579,28 +750,42 @@ func (a *App) keepKeywords(ctx context.Context, tx pgx.Tx, postID int64, text st
 				keep(id)
 			}
 		}
-	} else if strings.TrimSpace(text) != "" {
-		type kw struct {
-			id  int64
-			key string
+		return nil
+	}
+	if err := given(pw.given); err != nil {
+		return err
+	}
+	if !pw.byModel {
+		if strings.TrimSpace(pw.said) != "" {
+			// one merged into another is found as it is written and kept as
+			// the other
+			rows, err := tx.Query(ctx, `SELECT coalesce(k.merged_into, k.id), k.word, k.shown
+				FROM reco_keywords k LEFT JOIN reco_keywords m ON m.id = k.merged_into
+				WHERE NOT coalesce(m.off, k.off) ORDER BY k.posts DESC, k.id LIMIT $1`, recoKeywordsRead)
+			if err != nil {
+				return err
+			}
+			var known []knownWord
+			for rows.Next() {
+				var id int64
+				var key, shown string
+				if err := rows.Scan(&id, &key, &shown); err != nil {
+					rows.Close()
+					return err
+				}
+				if k, ok := newKnownWord(id, key, shown); ok {
+					known = append(known, k)
+				}
+			}
+			if err := rows.Err(); err != nil {
+				return err
+			}
+			for _, k := range ruleKeywords(pw.said, known) {
+				keep(k.id)
+			}
 		}
-		rows, err := tx.Query(ctx, `SELECT id, word FROM reco_keywords WHERE NOT off ORDER BY posts DESC, id LIMIT $1`, recoKeywordsRead)
-		if err != nil {
+		if err := given(pw.places); err != nil {
 			return err
-		}
-		known, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (kw, error) {
-			var k kw
-			return k, r.Scan(&k.id, &k.key)
-		})
-		if err != nil {
-			return err
-		}
-		keys := make([]string, len(known))
-		for i, k := range known {
-			keys[i] = k.key
-		}
-		for _, key := range ruleKeywords(text, keys) {
-			keep(known[slices.Index(keys, key)].id)
 		}
 	}
 	for _, id := range now {
