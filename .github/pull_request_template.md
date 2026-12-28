@@ -18,4 +18,10 @@
 - [ ] 不涉及店铺模板
 - [ ] 涉及店铺模板：`make theme-check` 结果：
 
+## CI 改动
+
+<!-- 改了 .github/workflows/、e2e/ci.txt、e2e/ci-*.sh、tools/goshard/ 必须填（docs/CI_GUIDE.md 第 7 节）；没改写“不涉及”。 -->
+- [ ] 不涉及 CI
+- [ ] 涉及 CI：改了什么、检查名变没变 __；一次 CI 的任务数 __；改前改后每个任务的用时 __；`make ci-check` 结果：
+
 ## 测试

@@ -1,4 +1,4 @@
-.PHONY: test build web site run migrate seed e2e pricing-check pricing-check-db balance-check open-shapes review-status review-plan review-record review-prs theme-check theme-new theme-lab nginx-check help-check
+.PHONY: test build web site run migrate seed e2e pricing-check pricing-check-db balance-check open-shapes review-status review-plan review-record review-prs theme-check theme-new theme-lab nginx-check help-check ci-check
 
 # Tests need a real PostgreSQL: TEST_DATABASE_URL=postgres://.../waimai_test
 test:
@@ -199,3 +199,7 @@ e2e:
 	$(E2E_NODE) e2e/zawgyi.cjs
 	$(E2E_NODE) e2e/longtext.cjs
 	$(E2E_NODE) e2e/helper.cjs
+
+# CI 规范（docs/CI_GUIDE.md 第 3 节 CI1–CI10）：改 .github/workflows/、e2e/ci.txt、tools/goshard 后跑；不要数据库，几秒。
+ci-check:
+	go test -count=1 ./tools/cicheck/
