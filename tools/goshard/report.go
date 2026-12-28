@@ -282,7 +282,7 @@ func reportCmd(args []string, in io.Reader, w io.Writer) error {
 	}
 	var summary io.Writer
 	if p := os.Getenv("GITHUB_STEP_SUMMARY"); p != "" {
-		fh, err := os.OpenFile(p, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+		fh, err := os.OpenFile(p, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644) // #nosec G703 -- the job's summary file GitHub Actions names for this step
 		if err != nil {
 			return err
 		}
