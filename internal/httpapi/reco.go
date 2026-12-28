@@ -42,6 +42,7 @@ func (s *Server) recoRoutes(api, admin *gin.RouterGroup) {
 	admin.GET("/community/reco/keywords", s.recoKeywords)
 	admin.PUT("/community/reco/keywords/:id", s.setRecoKeyword)
 	admin.POST("/community/reco/keywords/:id/merge", s.mergeRecoKeyword)
+	admin.POST("/community/reco/grow", s.growRecoTags)
 }
 
 func (s *Server) recoTags(c *gin.Context) {
@@ -61,6 +62,13 @@ func (s *Server) runRecoTags(c *gin.Context) {
 func (s *Server) runRecoSimilar(c *gin.Context) {
 	n, err := s.App.RunPostSimilar(c)
 	reply(c, gin.H{"counted": n}, err)
+}
+
+// growRecoTags has now the look the worker has once a day: whether the
+// posts ask for new interest tags (docs/PLAZA_RECO_DESIGN.md §25.11).
+func (s *Server) growRecoTags(c *gin.Context) {
+	out, err := s.App.RecoGrowNow(c, adminActor(c))
+	reply(c, out, err)
 }
 
 func (s *Server) saveRecoTag(c *gin.Context) {

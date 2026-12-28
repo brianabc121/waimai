@@ -56,6 +56,15 @@ type RecoTag struct {
 	Off   bool     `json:"off"`
 	// MergedInto: the tag that took its posts (it is off then)
 	MergedInto int `json:"merged_into,omitempty"`
+	// MadeBy: seed (came with the system), platform (added on the platform's
+	// page) or auto (grew by itself, §25.11: MadeOf says on what); Kept: one
+	// that grew and the platform has saved since, which is not switched off
+	// by itself any more; Retired: one that grew, went cold and was switched
+	// off by itself
+	MadeBy  string      `json:"made_by"`
+	MadeOf  *RecoMadeOf `json:"made_of,omitempty"`
+	Kept    bool        `json:"kept,omitempty"`
+	Retired bool        `json:"retired,omitempty"`
 	// Posts: the posts of the last 30 days that carry it (the platform's page);
 	// Fans: the readers who like it now (recoFanSQL)
 	Posts int `json:"posts"`
@@ -79,19 +88,27 @@ func (t *RecoTag) name(lang string) string {
 
 // recoTags reads the tags, in their order; live: only those in use.
 func recoTags(ctx context.Context, q Querier, live bool) ([]*RecoTag, error) {
-	rows, err := q.Query(ctx, `SELECT id, code, grp, life, sort, names, words, off, coalesce(merged_into, 0) FROM reco_tags
+	rows, err := q.Query(ctx, `SELECT id, code, grp, life, sort, names, words, off, coalesce(merged_into, 0),
+			made_by, made_of, kept_at IS NOT NULL, retired_at IS NOT NULL FROM reco_tags
 		WHERE NOT $1 OR NOT off ORDER BY array_position($2::text[], grp), sort, id`, live, recoGroups)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (*RecoTag, error) {
 		t := &RecoTag{Names: map[string]string{}}
-		var names []byte
-		if err := r.Scan(&t.ID, &t.Code, &t.Group, &t.Life, &t.Sort, &names, &t.Words, &t.Off, &t.MergedInto); err != nil {
+		var names, madeOf []byte
+		if err := r.Scan(&t.ID, &t.Code, &t.Group, &t.Life, &t.Sort, &names, &t.Words, &t.Off, &t.MergedInto,
+			&t.MadeBy, &madeOf, &t.Kept, &t.Retired); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal(names, &t.Names); err != nil {
 			return nil, err
+		}
+		if t.MadeBy == "auto" {
+			t.MadeOf = &RecoMadeOf{}
+			if err := json.Unmarshal(madeOf, t.MadeOf); err != nil {
+				return nil, err
+			}
 		}
 		if t.Words == nil {
 			t.Words = []string{}
