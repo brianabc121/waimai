@@ -79,7 +79,7 @@ jobs:
         run: bash e2e/ci-apt.sh ffmpeg poppler-utils
       # MinIO publishes no ready-made server any more; it is built once and kept.
       - if: env.CODE == 'true'
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         id: minio
         with:
           path: ~/minio-bin
@@ -281,7 +281,7 @@ jobs:
       # in pieces (docs/PLAZA_VIDEO_DESIGN.md §7). Groups 1 and 2, the old
       # group 1 those scripts were in (e2e/ci.txt); the backend jobs keep the
       # built one
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         id: minio
         if: env.CODE == 'true' && matrix.group <= 2
         with:
