@@ -192,7 +192,12 @@ const card = computed(() => {
   if (!e) return null
   const r = reachOf(e)
   const steps = (e.steps ?? []).map(s => stepWords(cat.value, s))
-  return { e, r, title: titleOf(cat.value, e), where: pathOf(cat.value, e), steps, say: txt(e.say, cat.value), note: txt(e.note, cat.value) }
+  // an answer the helper wrote names its entries {1} {2} (docs/HELPER_GROW_DESIGN.md ZS59)
+  const say = txt(e.say, cat.value).replace(/\{(\d)\}/g, (_, k: string) => {
+    const x = cat.value?.entries.find(y => y.id === e.related?.[+k - 1])
+    return x ? quoted(titleOf(cat.value, x)) : ''
+  })
+  return { e, r, title: titleOf(cat.value, e), where: pathOf(cat.value, e), steps, say, note: txt(e.note, cat.value) }
 })
 // a permission as the page that gives it calls it: the head office's (hq.ts),
 // or the store's; a post ("kitchen") is none, the owner cannot tick it there
@@ -360,8 +365,9 @@ function toGuide() {
             <small v-if="!usable(e)" class="fh-w">{{ why(reachOf(e)) }}</small>
             <small v-else-if="pathOf(cat, e).length > 1" class="fh-w">{{ pathOf(cat, e).join(' › ') }}</small>
           </button>
+          <p v-if="ans.a.kind === 'none' && ans.a.noted" class="fh-near muted" data-testid="helper-wish-noted">{{ t('fh.wish_noted') }}</p>
           <p v-if="ans.a.kind === 'none' && hits.length" class="fh-near muted">{{ t('fh.nearest') }}</p>
-          <div v-if="ans.a.via === 'model'" class="fh-vote">
+          <div v-if="ans.a.via !== 'local'" class="fh-vote">
             <span class="muted">{{ t(voted ? 'fh.voted' : 'fh.vote') }}</span>
             <button type="button" :class="{ on: voted === 'up' }" :aria-label="t('fh.up')" :aria-pressed="voted === 'up'" data-testid="helper-up" @click="vote('up')">👍</button>
             <button type="button" :class="{ on: voted === 'down' }" :aria-label="t('fh.down')" :aria-pressed="voted === 'down'" data-testid="helper-down" @click="vote('down')">👎</button>
@@ -389,7 +395,8 @@ function toGuide() {
         </section>
         <div v-if="!hits.length && !asking && ans?.a.kind !== 'none'" class="fh-none" data-testid="helper-none">
           <p><b>{{ t('fh.none') }}</b></p>
-          <p class="muted">{{ t('fh.none_try') }}</p>
+          <p v-if="answer?.noted" class="muted" data-testid="helper-wish-noted">{{ t('fh.wish_noted') }}</p>
+          <p v-else class="muted">{{ t('fh.none_try') }}</p>
         </div>
       </template>
 

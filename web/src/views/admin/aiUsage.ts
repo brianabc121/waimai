@@ -40,6 +40,7 @@ extend({
   'ai.f.parcel_label': ['集运读面单', 'Parcel label reading'], 'ai.r.parcel': ['包裹 #{id}', 'Parcel #{id}'],
   // the floating helper's questions (docs/HELPER_DESIGN.md §10): the call's question in the drawer
   'ai.f.helper': ['功能助手', 'Feature helper'], 'ai.r.helper_ask': ['提问 #{id}', 'Question #{id}'], 'ai.r.helper_eval': ['功能助手评测 #{id} 第 {n} 句', 'Helper evaluation #{id}, question {n}'], 'ai.step.helper': ['挑做法', 'Picking how-tos'],
+  'ai.step.helper_write': ['写答案', 'Writing answers'], 'ai.r.helper_learn': ['学到的 #{id}', 'Learned #{id}'],
   'ai.h.text': ['问的', 'Asked'], 'ai.h.page': ['页面', 'Page'], 'ai.h.answer': ['回答', 'Answer'], 'ai.h.then': ['后来', 'Then'],
   'ai.h.gone': ['已过 30 天，问句已清空', 'Over 30 days old: the words were cleared'], 'ai.h.follows': ['接着提问 #{id}', 'Goes on from question #{id}'],
   'ai.h.kind.answer': ['一句话 + 做法卡', 'A line and how-tos'], 'ai.h.kind.choose': ['问“你想做哪个？”', 'Asked “which one?”'], 'ai.h.kind.none': ['没找到', 'Found nothing'],
