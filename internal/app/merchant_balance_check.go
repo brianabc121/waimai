@@ -386,7 +386,7 @@ func checkMerchantBalances(ctx context.Context, q Querier) ([]string, error) {
 		if err := r.Scan(&id, &kind, &status, &amount, &booked, &posts, &posted, &revokes, &back, &named, &said, &unsaid); err != nil {
 			return err
 		}
-		fail("W71 withdrawal %d (%s, %s, %d, booked %v): booked by %d journals of %d, taken back by %d of %d (%d naming it); written as it should be %v, its taking back logged %v",
+		fail("W71 withdrawal %d (%s, %s, %d, booked %v): booked by %d journals of %d, taken back by %d of %d (%d naming it); said how and by an administrator, and logged once: %v; its taking back said why, by an administrator, and logged once: %v",
 			id, kind, status, amount, booked, posts, posted, revokes, back, named, said, unsaid)
 		return nil
 	})

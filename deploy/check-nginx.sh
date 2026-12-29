@@ -36,7 +36,8 @@ server {
     listen 8080;
     default_type application/json;
     add_header X-Conn "$connection";
-    add_header X-Path "$uri";
+    # as asked: $uri is /long by now (review bea0966 B33-6)
+    add_header X-Path "$request_uri";
     # which question this answers: the same twice, and the answer was kept
     add_header X-Question "$request_id";
     location = /api/v1/images/0dead0 { default_type image/jpeg; root /srv/pictures; add_header Cache-Control "public, max-age=31536000, immutable"; add_header X-Accel-Expires 1; try_files /taken =404; }
@@ -92,7 +93,8 @@ ok "the live stream is not compressed"
 
 # 3. a public page is the api's /__page
 path=$(curl -s -o /dev/null -D - "$web/" | tr -d '\r' | sed -n 's/^x-path: //Ip')
-[ "$path" = /__page ] || [ "$path" = /long ] || fail "a public page asked the api for '$path'"
+[ "$path" = /__page ] || fail "a public page asked the api for '$path'"
+ok "a public page is the api's /__page"
 
 # 4. connections are used again: at most one a worker, not one a request
 conns=$(for _ in $(seq 1 60); do curl -s -o /dev/null -D - "$web/api/v1/config" | tr -d '\r' | sed -n 's/^x-conn: //Ip'; done | sort -u | wc -l)
@@ -106,6 +108,7 @@ for path in images/0a1b2c images/0a1b2c/s media/0a1b/poster; do
   first=$(question "$web/api/v1/$path")
   [ -n "$first" ] && [ "$first" = "$(question "$web/api/v1/$path")" ] || fail "$path is asked for again each time"
 done
+[ "$(question "$web/api/v1/images/0a1b2c?x=1")" = "$(question "$web/api/v1/images/0a1b2c?x=2")" ] || fail "the same picture is kept once for each ?x="
 for path in chat-images/0a1b2c media/f11e; do
   [ "$(question "$web/api/v1/$path")" != "$(question "$web/api/v1/$path")" ] || fail "$path is kept in Nginx"
 done

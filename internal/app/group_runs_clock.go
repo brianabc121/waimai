@@ -54,7 +54,7 @@ func (a *App) RunGroupRunClock(ctx context.Context) (int, error) {
 		   OR (r.status IN ('failed', 'cancelled') AND r.ended_at > now() - interval '8 days' AND EXISTS (
 		        SELECT 1 FROM orders o WHERE o.group_run_id = r.id AND `+runToClose+`
 		          AND NOT EXISTS (SELECT 1 FROM audit_logs l WHERE l.order_id = o.id AND l.action = 'group_run.stuck'
-		            AND l.created_at > now() - make_interval(mins => $2))))
+		            AND COALESCE((l.detail->>'last')::timestamptz, l.created_at) > now() - make_interval(mins => $2))))
 		ORDER BY r.closes_at LIMIT $1`, runsPerTick, runRetryMinutes)
 	if err != nil {
 		return made, errors.Join(append(errs, err)...)
@@ -192,6 +192,15 @@ func (a *App) closeRun(ctx context.Context, id int64, by Actor) (int, error) {
 			// in a while (RunGroupRunClock)
 			why := err.Error()
 			if err := a.inTx(ctx, func(tx pgx.Tx) error {
+				// one line an order says it, with how often it was tried and
+				// when last: a line each ten minutes for eight days was a
+				// thousand of them (review bea0966 B34…B44-8)
+				tag, err := tx.Exec(ctx, `UPDATE audit_logs SET detail = detail || jsonb_build_object('error', $2::text,
+						'tries', COALESCE((detail->>'tries')::int, 1) + 1, 'last', now())
+					WHERE id = (SELECT max(id) FROM audit_logs WHERE order_id = $1 AND action = 'group_run.stuck')`, oid, why)
+				if err != nil || tag.RowsAffected() > 0 {
+					return err
+				}
 				return audit(ctx, tx, r.branchID, oid, sys, "group_run.stuck", map[string]any{"error": why})
 			}); err != nil {
 				return done, err

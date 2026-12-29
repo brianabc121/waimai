@@ -134,7 +134,6 @@ export const removeAvatar = async () => { me.profile = await del<Profile>('/cust
 export const avatarUrl = (p: Profile) => p.avatar_at ? `/api/v1/customer/avatar?v=${encodeURIComponent(p.avatar_at)}` : ''
 
 export const myStores = (favorites = false) => get<{ stores: MyStore[] }>('/customer/stores' + (favorites ? '?favorites=1' : '')).then(r => r.stores)
-export const setFavorite = (slug: string, on: boolean) => on ? put(`/customer/favorites/${slug}`, {}) : del(`/customer/favorites/${slug}`)
 export const myOffers = (slug = '') => get<{ offers: StoreOffers[] }>('/customer/offers' + (slug ? `?store=${encodeURIComponent(slug)}` : '')).then(r => r.offers)
 export const myReviews = () => get<{ reviews: MyReview[] }>('/customer/reviews').then(r => r.reviews)
 export const myMessages = (offset = 0) => get<{ messages: Message[]; more: boolean }>(`/customer/messages?offset=${offset}`)

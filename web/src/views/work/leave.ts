@@ -6,10 +6,13 @@
 // word on the page (F02-6), and asks before a photo is lost.
 import { t } from '../../i18n'
 import { notice } from '../../zawgyi'
-import { later, sendLater } from './laterPhoto'
+import { later, sendRest } from './laterPhoto'
 import { sendAll, useQueue } from './offline'
 import { within } from './within'
 import './strings'
+
+// signed out: nothing more is sent in their name (session.ts)
+export { dropQueue } from './offline'
 
 export const LEAVE_MS = 8000
 
@@ -18,7 +21,7 @@ export async function beforeSignOut(user: number): Promise<boolean> {
   const off = notice(t('wk.leave_sending'), LEAVE_MS + 1000)
   let refused: { no: string; message: string }[] = []
   try {
-    await within(LEAVE_MS, (async () => { refused = await sendAll(); await sendLater() })())
+    await within(LEAVE_MS, (async () => { refused = await sendAll(); await sendRest() })())
   } finally { off() }
   // a step the server would not take is said here: there is no page to say it on afterwards
   if (refused.length) window.alert(refused.map(r => t('wk.op_refused', { no: r.no, why: r.message })).join('\n'))

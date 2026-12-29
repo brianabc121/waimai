@@ -7,8 +7,10 @@ export const PICK_MAX = 20
 
 // blockOf: the orders of a run that stand together. Those a rider has are
 // that rider's block: "选这一批" over two riders' orders gave the one's to the
-// other (review d70f746 F14-3). '' for an order of no such run.
-export const blockOf = (run: number, given: boolean, rider: number) => run ? `${run}:${given ? rider : 0}` : ''
+// other (review d70f746 F14-3). One brought back by an outside courier has no
+// rider and is not one still to go out either (review bea0966 F14-6). '' for
+// an order of no such run.
+export const blockOf = (run: number, given: boolean, rider: number) => run ? `${run}:${!given ? 0 : rider || 'back'}` : ''
 
 // pickMore adds ids to those picked, as many as still go in one hand-out.
 export const pickMore = (picked: number[], ids: number[]) =>

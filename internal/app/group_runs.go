@@ -10,6 +10,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -629,13 +630,53 @@ func holdRun(ctx context.Context, tx pgx.Tx, branchID, id int64, u *User) (*runR
 	if r.branchID != branchID || groupMayUse(u, branchID, r.brandID) != nil {
 		return nil, errRunNotFound
 	}
-	if _, err := tx.Exec(ctx, `SELECT 1 FROM orders o WHERE o.group_run_id=$1 AND `+runLive+` ORDER BY o.id FOR UPDATE`, id); err != nil {
-		return nil, err
+	for try := 1; ; try++ {
+		held, err := holdRunOnce(ctx, tx, id, try == holdRunTries)
+		if err != nil {
+			return nil, err
+		}
+		if held {
+			return storeRun(ctx, tx, branchID, id, u)
+		}
 	}
-	if err := runLock(ctx, tx, id); err != nil {
-		return nil, err
+}
+
+// holdRunTries: so often a run whose orders came in while it was waited for
+// is taken again before what is there is taken (holdRun); the database ends
+// what then stands in each other's way, and it is done once more (inTx).
+const holdRunTries = 5
+
+// holdRunOnce locks a run's orders and then the run, and says whether it
+// holds them. An order that came in while it waited for the run is not
+// locked, and may be another's by now who waits for the run in turn: then it
+// lets go of everything again (review bea0966 B34…B44-7), unless this is the
+// last try.
+func holdRunOnce(ctx context.Context, tx pgx.Tx, id int64, last bool) (held bool, err error) {
+	sp, err := tx.Begin(ctx) // a savepoint: rolled back, its locks go
+	if err != nil {
+		return false, err
 	}
-	return storeRun(ctx, tx, branchID, id, u)
+	defer func() {
+		if err != nil || !held {
+			err = errors.Join(err, sp.Rollback(ctx))
+		} else {
+			err = sp.Commit(ctx)
+		}
+	}()
+	rows, err := sp.Query(ctx, `SELECT o.id FROM orders o WHERE o.group_run_id=$1 AND `+runLive+` ORDER BY o.id FOR UPDATE`, id)
+	if err != nil {
+		return false, err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		return false, err
+	}
+	if err := runLock(ctx, sp, id); err != nil || last {
+		return err == nil, err
+	}
+	err = sp.QueryRow(ctx, `SELECT NOT EXISTS (SELECT 1 FROM orders o WHERE o.group_run_id=$1 AND `+runLive+`
+		AND NOT o.id = ANY($2))`, id, int64s(ids)).Scan(&held)
+	return held, err
 }
 
 // EditGroupRun changes a run (SJ12). Before anyone ordered anything may

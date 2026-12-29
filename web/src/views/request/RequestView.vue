@@ -216,6 +216,9 @@ const types = ref<LeaveType[]>([])
 async function loadSettings() {
   try {
     set.value = await get<RequestSettings>(`${base}/request-settings`)
+    // read again, the boxes are new ones that hold what was read: one left
+    // unreadable before the tab was changed kept every save back (review bea0966 F06…F11a-2)
+    badBox.value = {}
     types.value = (await get<{ types: LeaveType[] }>(`${base}/leave-types?${lang()}`)).types
   } catch (e) { error.value = rqError(e) }
 }

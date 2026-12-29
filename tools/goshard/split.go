@@ -183,14 +183,17 @@ func pattern(files []testFile) string {
 	return "^(" + strings.Join(names, "|") + ")$"
 }
 
-// readTimes reads the seconds of each test from a file report -times wrote
-// (package, test, seconds, result; tab between). Subtests are left out.
-func readTimes(r io.Reader) (map[string]float64, error) {
+// readTimes reads the seconds of the tests in dir from a file report -times wrote
+// (package, test, seconds, result; tab between). Subtests are left out, and
+// so are the other packages the jobs ran: their quick tests made a new test
+// here count as nearly nothing (review bea0966 B33-12).
+func readTimes(r io.Reader, dir string) (map[string]float64, error) {
 	out := map[string]float64{}
+	in := "/" + strings.Trim(filepath.ToSlash(filepath.Clean(dir)), "/")
 	sc := bufio.NewScanner(r)
 	for sc.Scan() {
 		cols := strings.Split(sc.Text(), "\t")
-		if len(cols) < 3 || strings.Contains(cols[1], "/") {
+		if len(cols) < 3 || !strings.HasSuffix("/"+cols[0], in) || strings.Contains(cols[1], "/") {
 			continue
 		}
 		s, err := strconv.ParseFloat(cols[2], 64)
@@ -271,7 +274,7 @@ func runCmd(args []string, w io.Writer) error {
 		if err != nil {
 			return err
 		}
-		times, err = readTimes(fh)
+		times, err = readTimes(fh, fs.Arg(0))
 		fh.Close()
 		if err != nil {
 			return err

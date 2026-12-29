@@ -122,6 +122,7 @@ func TestProductionProblems(t *testing.T) {
 		"stub maps":            func(c *Config) { c.GoogleMapsKey = "stub" },
 		"stub 17track":         func(c *Config) { c.Track17Key = "stub" },
 		"stub vision":          func(c *Config) { c.MenuVisionModel = "stub" },
+		"stub helper":          func(c *Config) { c.HelperModel = "stub" },
 		"database require":     func(c *Config) { c.DatabaseURL = "postgres://u:p@db.example.com:5432/w?sslmode=require" },
 		"database prefer":      func(c *Config) { c.ListenDatabaseURL = "postgres://u:p@db.example.com:5432/w" },
 		"plain sms webhook":    func(c *Config) { c.SMSWebhookURL = "http://sms.example.com/send" },

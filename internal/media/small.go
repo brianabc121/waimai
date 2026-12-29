@@ -22,18 +22,24 @@ const (
 // answers nil when there is nothing to win: the picture is no wider, or the
 // copy is no lighter.
 func Small(ctx context.Context, in []byte) ([]byte, error) {
-	return drawn(ctx, in, func(wide, high int) (int, int) {
+	out, err := drawn(ctx, in, func(wide, high int) (int, int) {
 		if wide <= SmallWidth {
 			return 0, 0
 		}
 		return SmallWidth, max(1, (high*SmallWidth+wide/2)/wide)
 	})
+	if len(out) >= len(in) {
+		return nil, err
+	}
+	return out, err
 }
 
 // Fit draws a JPEG again no longer than side on its longer edge, the way up
 // it is shown: what a model is given to look at, whose price grows with the
 // picture's size (docs/FEED_PLAZA_DESIGN.md §22.4). It answers nil when
-// there is nothing to win: the picture is no longer, or the copy no lighter.
+// the picture is no longer. One smaller in pixels but no lighter in bytes (a
+// picture pressed hard) is what was asked for: it went as it was, larger
+// than the rules say (review bea0966 B25…B32-5).
 func Fit(ctx context.Context, in []byte, side int) ([]byte, error) {
 	return drawn(ctx, in, func(wide, high int) (int, int) {
 		long := max(wide, high)
@@ -81,9 +87,6 @@ func drawn(ctx context.Context, in []byte, size func(wide, high int) (int, int))
 	var out bytes.Buffer
 	if err := jpeg.Encode(&out, turned(dst, turn), &jpeg.Options{Quality: smallQuality}); err != nil {
 		return nil, err
-	}
-	if out.Len() >= len(in) {
-		return nil, nil
 	}
 	return out.Bytes(), nil
 }

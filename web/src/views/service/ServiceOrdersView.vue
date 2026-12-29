@@ -9,6 +9,7 @@ import { isNavigationFailure, NavigationFailureType, onBeforeRouteLeave, useRout
 import { get } from '../../api'
 import { money, t } from '../../i18n'
 import { brandsHere, multiBrand, useBrandPick } from '../../brands'
+import { latest } from '../../retry'
 import { session } from '../../session'
 import type { Order } from '../../types'
 import { addDays, closedSvc, dayLabel, hm, serviceLines, svcStatusText, svcTone, todayIn, type ServiceDay } from '../../service'
@@ -25,15 +26,20 @@ const day = ref(String(route.query.day || ''))
 const status = ref(''), staffId = ref(0), q = ref('')
 const data = ref<ServiceDay | null>(null), error = ref('')
 const picked = ref<number>(Number(route.query.o) || 0)
+// only the last ask counts (review bea0966 F06…F11a-9)
+const loads = latest()
 async function load() {
   if (!session.branchId) return
+  const mine = loads.next()
   const p = new URLSearchParams({ day: day.value, status: status.value, staff: String(staffId.value || ''), q: q.value.trim() })
   try {
-    data.value = await get<ServiceDay>(`${desk.base.value}/service-orders?${p}`)
-    tz.value = data.value.timezone || tz.value
-    if (!day.value) day.value = data.value.day
+    const d = await get<ServiceDay>(`${desk.base.value}/service-orders?${p}`)
+    if (!mine()) return
+    data.value = d
+    tz.value = d.timezone || tz.value
+    if (!day.value) day.value = d.day
     error.value = ''
-  } catch (e) { error.value = (e as Error).message }
+  } catch (e) { if (mine()) error.value = (e as Error).message }
 }
 onMounted(() => void desk.load())
 useLive(() => `${desk.base.value}/events`, async () => {

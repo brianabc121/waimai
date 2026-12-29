@@ -19,7 +19,6 @@ export function press(text: string, key: PadKey): string {
   }
   return text + key
 }
-export const hasOp = (text: string) => /[+×x*−-]/.test(text.replace(/^-/, ''))
 
 // inOrder: the keypad's presses one after another, each when the one before
 // is done; with nothing before it a press goes in at once (a digit lands in

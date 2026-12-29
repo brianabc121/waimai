@@ -82,8 +82,12 @@ export function groupOut(o: { now: () => number; sleep: (ms: number) => Promise<
     // inTurn: a message with a form of its own (a poll, a group order) goes
     // in the group's turn too, and the next one waits for its pause (review
     // d70f746 F10b-8). It says how it went to its form.
+    // Written by another account by the time its turn comes, it does not go
+    // as this one's, as in post() (review bea0966 F06…F11a-4).
     inTurn<T>(g: number, send: () => Promise<T>): Promise<{ r: T; slow: number }> {
+      const who = o.account()
       return new Promise((done, not) => lines.post(g, async () => {
+        if (who !== o.account()) { not(new Error('another account')); return }
         try { const r = await send(); done({ r, slow: went(g) }) } catch (e) {
           const secs = waitIn(e)
           if (secs > 0) lines.hold(g, secs)

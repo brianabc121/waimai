@@ -10,6 +10,7 @@ import { useEvery, useLive } from '../../live'
 import { useRoute, useRouter } from 'vue-router'
 import { del, get, post } from '../../api'
 import { t } from '../../i18n'
+import { latest } from '../../retry'
 import { session } from '../../session'
 import type { Order } from '../../types'
 import './classStrings'
@@ -25,13 +26,19 @@ const day = ref(String(route.query.day || ''))
 const view = ref<'staff' | 'rooms'>(route.query.view === 'rooms' ? 'rooms' : 'staff')
 const board = ref<ServiceBoard | null>(null), error = ref('')
 const tz = computed(() => board.value?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone)
+// only the last day asked for: an earlier one's bookings, come late, stood
+// under it until the next hint (review bea0966 F06…F11a-9)
+const loads = latest()
 async function load() {
   if (!session.branchId) return
+  const mine = loads.next()
   try {
-    board.value = await get<ServiceBoard>(`${desk.base.value}/service-board?day=${day.value}`)
-    if (!day.value) day.value = board.value.day
+    const b = await get<ServiceBoard>(`${desk.base.value}/service-board?day=${day.value}`)
+    if (!mine()) return
+    board.value = b
+    if (!day.value) day.value = b.day
     error.value = ''
-  } catch (e) { error.value = (e as Error).message }
+  } catch (e) { if (mine()) error.value = (e as Error).message }
 }
 const now = ref(Date.now())
 onMounted(() => void desk.load())

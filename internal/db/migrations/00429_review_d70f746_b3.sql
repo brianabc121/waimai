@@ -38,5 +38,7 @@ ALTER TABLE chat_groups DROP COLUMN last_msg_seq;
 ALTER TABLE posts DROP COLUMN feed_at;
 DELETE FROM order_pay_claims WHERE file_id IS NULL;
 ALTER TABLE order_pay_claims ALTER COLUMN file_id SET NOT NULL;
+ALTER TABLE order_pay_claims DROP CONSTRAINT order_pay_claims_file_id_fkey;
+ALTER TABLE order_pay_claims ADD CONSTRAINT order_pay_claims_file_id_fkey FOREIGN KEY (file_id) REFERENCES store_pay_files(id);
 DROP INDEX group_cart_people_id;
 ALTER TABLE group_cart_people DROP COLUMN id;

@@ -34,9 +34,11 @@ type View = (typeof VIEWS)[number]
 const buys = computed(() => can('inventory.purchase'))
 const views = computed<View[]>(() => buys.value ? [...VIEWS] : ['returns'])
 const view = computed<View>(() => views.value.find(x => x === route.query.v) ?? views.value[0])
-const go = (v: View) => router.replace({ query: v === views.value[0] ? {} : { v } })
+const go = (v: View) => { unopened.value = ''; return router.replace({ query: v === views.value[0] ? {} : { v } }) }
 const costs = computed(() => props.overview.can_cost)
-const error = ref('')
+// unopened: why the order a link names did not open; the list read beside it
+// does not take it off (review bea0966 F05a+F05b-12)
+const error = ref(''), unopened = ref('')
 const notice = ref('')
 
 const suppliers = ref<Supplier[]>([])
@@ -58,8 +60,19 @@ async function load() {
 // templates, not sent yet, for the next delivery day; a push opens one (?order=)
 const dues = ref<OrderDue[]>([])
 async function loadDues() { if (!buys.value) return; try { dues.value = (await get<{ dues: OrderDue[] }>(`${props.base}/stock/order-dues`)).dues } catch { dues.value = [] } }
+// One opened while another is on the page takes its place: the sheet copies
+// its order when it is made, so it is made anew (sheetNo), and what is
+// written in the one before is asked about first (review bea0966 F05a+F05b-7)
+const sheet = ref<InstanceType<typeof OrderSheet> | null>(null)
+const sheetNo = ref(0)
 async function openOrder(id: number) {
-  try { editing.value = await get<StockDoc>(`${props.base}/stock/orders/${id}`); notice.value = '' } catch (e) { error.value = stockError(e) }
+  unopened.value = ''
+  try {
+    const d = await get<StockDoc>(`${props.base}/stock/orders/${id}`)
+    if (sheet.value?.dirty() && !confirm(t('kc.b.o.leave_unsaved'))) return
+    editing.value = d; creating.value = false; sheetNo.value++
+    notice.value = ''
+  } catch (e) { unopened.value = stockError(e) }
 }
 // the staff's asks waiting (the tab's number)
 const askN = ref(0)
@@ -181,7 +194,7 @@ const reasonText = (r?: string) => r ? t('kc.b.t.r.' + r) : ''
         <span v-if="v === 'suppliers'" class="n muted">{{ suppliers.length }}</span>
         <span v-if="v === 'dues' && dueTotal" class="n muted" data-testid="buy-due-total">{{ money(dueTotal, cur) }}</span></button>
     </nav>
-    <div v-if="error" class="banner bad" data-testid="buy-error">{{ error }}</div>
+    <div v-if="error || unopened" class="banner bad" data-testid="buy-error">{{ error || unopened }}</div>
     <div v-if="notice" class="banner ok" data-testid="buy-notice">{{ notice }}</div>
     <div v-for="d in dues" :key="d.doc_id" class="banner warn row between due" data-testid="buy-order-due" :data-doc="d.no">
       <span>⏰ {{ t('kc.tp.due_line', { name: d.template, supplier: d.supplier, day: d.deliver_on.slice(5), time: d.before }) }}</span>
@@ -238,7 +251,7 @@ const reasonText = (r?: string) => r ? t('kc.b.t.r.' + r) : ''
           <thead><tr><th>{{ t('kc.col.ref') }}</th><th>{{ t('kc.rc.supplier') }}</th><th>{{ t('kc.ct.col.status') }}</th><th>{{ t('kc.b.o.deliver') }}</th>
             <th v-if="costs" class="right">{{ t('kc.rc.amount') }}</th><th>{{ t('kc.col.by') }}</th></tr></thead>
           <tbody>
-            <tr v-for="d in orders" :key="d.id" class="click" :data-doc="d.no" :data-status="d.status" @click="editing = d">
+            <tr v-for="d in orders" :key="d.id" class="click" :data-doc="d.no" :data-status="d.status" @click="unopened = ''; editing = d">
               <td><span class="ox-code">{{ d.no }}</span> <span class="small muted">{{ t('kc.b.o.line_n', { n: d.lines.length }) }}</span></td>
               <td :data-label="t('kc.rc.supplier')">{{ docSupplier(d) }}</td>
               <td :data-label="t('kc.ct.col.status')"><span class="ox-pill" :class="orderPill(d.status)">{{ t('kc.b.o.st.' + d.status) }}</span></td>
@@ -319,7 +332,7 @@ const reasonText = (r?: string) => r ? t('kc.b.t.r.' + r) : ''
       </section>
     </template>
 
-    <OrderSheet v-if="editing || creating" :base="base" :cur="cur" :overview="overview" :order="editing" :suppliers="suppliers" :can-new="can('inventory.manage')"
+    <OrderSheet v-if="editing || creating" ref="sheet" :key="sheetNo" :base="base" :cur="cur" :overview="overview" :order="editing" :suppliers="suppliers" :can-new="can('inventory.manage')"
       @close="editing = null; creating = false" @changed="orderChanged" @receive="receive" @reload="emit('changed')" />
     <SupplierForm v-if="supEdit || supNew" :supplier="supEdit" :overview="overview" :base="base" :cur="cur" @close="supEdit = null; supNew = false" @saved="supSaved" />
     <ReturnForm v-if="returning" :base="base" :cur="cur" :overview="overview" :suppliers="suppliers" :can-new="can('inventory.manage')"

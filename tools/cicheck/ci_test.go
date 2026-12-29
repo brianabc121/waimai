@@ -3,6 +3,7 @@ package cicheck
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -331,5 +332,51 @@ func TestGuideNamesTheRules(t *testing.T) {
 	}
 	if !strings.Contains(guide, fmt.Sprintf("最多 %d 个任务", maxJobs)) {
 		t.Errorf("docs/CI_GUIDE.md does not say at most %d jobs", maxJobs)
+	}
+}
+
+// e2e/ci-changed.sh: a pull request of documents has nothing to test, but
+// for the one the check above reads (review bea0966 B33-7).
+func TestDocumentsATestReads(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	script, err := filepath.Abs(filepath.Join(root, "e2e/ci-changed.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for want, files := range map[string][]string{
+		"CODE=false": {"docs/README.md", "docs/design/x.svg", "README.md"},
+		"CODE=true":  {"docs/README.md", "docs/CI_GUIDE.md"},
+		"CODE=true ": {"docs/README.md", "internal/app/x.go"},
+	} {
+		dir := t.TempDir()
+		run := func(name string, args ...string) string {
+			t.Helper()
+			cmd := exec.Command(name, args...)
+			cmd.Dir = dir
+			cmd.Env = append(os.Environ(), "GITHUB_EVENT_NAME=pull_request", "GITHUB_ENV="+filepath.Join(dir, "env"),
+				"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com")
+			out, err := cmd.CombinedOutput()
+			if err != nil {
+				t.Fatalf("%s %v: %v\n%s", name, args, err, out)
+			}
+			return string(out)
+		}
+		run("git", "init", "-q")
+		run("git", "commit", "-q", "--allow-empty", "-m", "base")
+		for _, f := range files {
+			if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, f)), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, f), []byte("x"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			run("git", "add", f)
+		}
+		run("git", "commit", "-q", "-m", "change")
+		if out := run("bash", script); !strings.Contains(out, "\n"+strings.TrimSpace(want)+"\n") {
+			t.Errorf("%v: want %s, got\n%s", files, want, out)
+		}
 	}
 }

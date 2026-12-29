@@ -18,6 +18,7 @@ import { can, session } from '../session'
 import { batchSource, batchTitle, itemsByBatch, pendingAddon } from '../addon'
 import { column, counts, kitchenLines, timerClass, type Column } from '../progress'
 import type { Order, OrderBatch, OrderItem } from '../types'
+import { serverNow } from '../serverClock'
 import { seqText } from '../seq'
 import '../seqWords'
 
@@ -110,7 +111,8 @@ const released = (o: Order) => { void now.value; return !o.release_at || new Dat
 const live = computed(() => orders.value.filter(o => o.acceptance_status === 'accepted' && released(o)))
 const later = computed(() => orders.value.filter(o => o.acceptance_status === 'accepted' && !released(o)))
 // said for 10 minutes, as in the server's list, which is not read again just for that
-const cancelled = computed(() => { void now.value; return orders.value.filter(o => o.acceptance_status === 'cancelled' && Date.now() - Date.parse(o.closed_at ?? '') < 10 * 60000) })
+// (by the server's clock: a device 10 minutes fast never said it, review bea0966 F02+F03+F04-8)
+const cancelled = computed(() => { void now.value; return orders.value.filter(o => o.acceptance_status === 'cancelled' && serverNow() - Date.parse(o.closed_at ?? '') < 10 * 60000) })
 
 interface Card { o: Order; lines: OrderItem[]; col: Column; minutes: number; free: number }
 function card(o: Order): Card | null {

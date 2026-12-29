@@ -127,10 +127,13 @@ ALTER TABLE customers DROP CONSTRAINT customers_ops_phone, DROP COLUMN ops_key_i
     DROP COLUMN ops_pause_why, DROP COLUMN ops_paused_at, DROP COLUMN ops_label_text, DROP COLUMN ops_label, DROP COLUMN ops_intro,
     DROP COLUMN ops_note, DROP COLUMN ops_owner, DROP COLUMN ops_topic, DROP COLUMN ops_at;
 ALTER TABLE customers DROP CONSTRAINT customers_phone_e164;
+-- the platform's own accounts are closed ones to what came before
+UPDATE customers SET phone = 'closed:' || id WHERE phone ~ '^ops:';
 ALTER TABLE customers ADD CONSTRAINT customers_phone_e164 CHECK (phone ~ '^(\+[1-9][0-9]{6,14})?$' OR phone ~ '^closed:[0-9]+$');
 DROP INDEX open_api_requests_ops_idx;
 ALTER TABLE open_api_requests DROP COLUMN ops_key_id;
 DROP INDEX open_api_stats_ops_idx;
+DELETE FROM open_api_stats WHERE ops_key_id <> 0;
 ALTER TABLE open_api_stats DROP CONSTRAINT open_api_stats_pkey;
 ALTER TABLE open_api_stats DROP COLUMN ops_key_id;
 ALTER TABLE open_api_stats ADD PRIMARY KEY (grain, bucket, key_id, partner_id, merchant_id, method, route, class);

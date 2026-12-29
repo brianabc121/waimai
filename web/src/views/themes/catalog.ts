@@ -130,5 +130,7 @@ export function changeText(c: LookChange, theme: string): string {
 export const changesText = (cs: LookChange[], theme: string) =>
   cs.length ? cs.map(c => changeText(c, theme)).join(t('tm.chg.sep')) : t('tm.chg.none')
 
-// an error of the owner's pages in words: a look the head office locks says so
-export const themeErr = (e: unknown): string => e instanceof ApiError && e.code === 'HQ_SETTING' ? t('tm.e.HQ_SETTING') : (e as Error).message
+// an error of the owner's pages in words: a look the head office locks says
+// so, one the platform has no more too (review bea0966 B38…B36-12)
+const SAID = ['HQ_SETTING', 'THEME_PRESET_GONE', 'THEME_GONE']
+export const themeErr = (e: unknown): string => e instanceof ApiError && SAID.includes(e.code) ? t('tm.e.' + e.code) : (e as Error).message

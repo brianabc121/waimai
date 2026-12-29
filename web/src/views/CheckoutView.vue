@@ -84,8 +84,13 @@ async function loadRun(): Promise<boolean> {
     // one order each: theirs takes more as 加单 (SJ20)
     if (v.my_token) { void router.replace(`/o/${v.my_token}`); return false }
     if (!m.runOpen(v)) { void router.replace(runPath); return false }
+    const again = !!run.value
     run.value = v
     cart.service = v.mode === 'pickup' ? 'pickup' : 'delivery'
+    // read again while ordering, and it goes to each one's address now: theirs
+    // were not read for the way it had, and the page said they had none
+    // (review bea0966 F17+F01-4)
+    if (again && toAddress.value && !addresses.value.length) await loadAddresses()
     return true
   } catch (e) {
     // read before, and only this answer was lost: it goes on with what it has

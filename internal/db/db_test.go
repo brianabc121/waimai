@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -102,9 +103,11 @@ func TestMigrateGrantsAppRoleEveryRun(t *testing.T) {
 	}
 }
 
-// TestTune: migrate turns the database's JIT off and adds the counting of
+// TestTune: migrate turns the database's JIT on and adds the counting of
 // its queries, once; a user who may not is told what to run, and the deploy
-// goes on (docs/PERFORMANCE_DESIGN.md P2, P5).
+// goes on (docs/PERFORMANCE_DESIGN.md P2, P5). A server that does not load
+// the counting, or a user whose own setting keeps JIT off, is said each
+// time: the notes said it was done (review bea0966 B33-9, B33-10).
 func TestTune(t *testing.T) {
 	base := os.Getenv("TEST_DATABASE_URL")
 	if base == "" {
@@ -166,14 +169,32 @@ func TestTune(t *testing.T) {
 	if jit() != "off" {
 		t.Fatal("a user who may not turned jit on")
 	}
-	if notes, err = Tune(ctx, owner); err != nil || len(notes) != 2 {
+	var preload string
+	if err := admin.QueryRowContext(ctx, `SHOW shared_preload_libraries`).Scan(&preload); err != nil {
+		t.Fatal(err)
+	}
+	always := 1 // the counting is not loaded, here and in CI
+	if strings.Contains(preload, "pg_stat_statements") {
+		always = 0
+	}
+	said := func(notes []string, part string) bool {
+		return slices.ContainsFunc(notes, func(n string) bool { return strings.Contains(n, part) })
+	}
+	if notes, err = Tune(ctx, owner); err != nil || len(notes) != 2+always || !said(notes, "jit turned on") || said(notes, "shared_preload_libraries") != (always == 1) {
 		t.Fatalf("as the owner: %q %v", notes, err)
 	}
 	if jit() != "on" {
 		t.Fatal("jit is still off")
 	}
-	if notes, err = Tune(ctx, owner); err != nil || len(notes) != 0 {
+	if notes, err = Tune(ctx, owner); err != nil || len(notes) != always || said(notes, "shared_preload_libraries") != (always == 1) {
 		t.Fatalf("a second time: %q %v", notes, err)
+	}
+	// the user's own setting goes before the database's
+	run(`ALTER DATABASE ` + name + ` OWNER TO ` + other)
+	run(`ALTER ROLE ` + other + ` SET jit = off`)
+	run(`ALTER DATABASE ` + name + ` SET jit = off`)
+	if notes, err = Tune(ctx, guest); err != nil || !said(notes, "jit is still off") || said(notes, "jit turned on") {
+		t.Fatalf("a user with a setting of their own: %q %v", notes, err)
 	}
 }
 

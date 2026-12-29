@@ -701,11 +701,11 @@ func ForgetPresence() {
 
 // ForgetThemePresetAsk lets the next look naming a colour scheme this
 // process does not know send it to the database at once (the tests do not
-// wait out themePresetsAskEvery).
+// wait out themePresetsAfterBad).
 func ForgetThemePresetAsk() {
-	themePresetsOne.Lock()
-	themePresetsAsked = time.Time{}
-	themePresetsOne.Unlock()
+	themePresetsMu.Lock()
+	themePresetsLast = nil
+	themePresetsMu.Unlock()
 }
 
 // AskThemePresets is what a look naming a colour scheme this process does

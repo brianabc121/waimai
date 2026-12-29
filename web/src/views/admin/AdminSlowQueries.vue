@@ -2,10 +2,11 @@
 import { onMounted, ref } from 'vue'
 import { get } from '../../api'
 import { t } from '../../i18n'
+import { latest } from '../../retry'
 import { fmtBytes, fmtDate, fmtDateTime, qs } from './util'
 
 // What the database spends its time on (docs/PERFORMANCE_DESIGN.md P5).
-interface SlowQuery { query: string; calls: number; mean_ms: number; max_ms: number; total_ms: number; share: number; rows: number; compile_ms: number }
+interface SlowQuery { id: string; query: string; calls: number; mean_ms: number; max_ms: number; total_ms: number; share: number; rows: number; compile_ms: number }
 interface TableSize { name: string; bytes: number; total: number; rows: number; before: number | null; since: string | null }
 interface SlowQueries { on: boolean; jit: boolean; since: string | null; items: SlowQuery[]; tables: TableSize[]; cache: number }
 
@@ -15,8 +16,14 @@ const data = ref<SlowQueries | null>(null)
 const open = ref<string>('')
 const error = ref('')
 
+// only the last tab's answer: an earlier one's, come late, was shown under it (review bea0966 F06…F11a-7)
+const loads = latest()
 async function load() {
-  try { data.value = await get<SlowQueries>('/admin/slow-queries' + qs({ by: by.value })); error.value = '' } catch (e) { error.value = (e as Error).message }
+  const mine = loads.next()
+  try {
+    const d = await get<SlowQueries>('/admin/slow-queries' + qs({ by: by.value }))
+    if (mine()) { data.value = d; error.value = '' }
+  } catch (e) { if (mine()) error.value = (e as Error).message }
 }
 onMounted(load)
 function pick(b: typeof lists[number]) { by.value = b; open.value = ''; void load() }
@@ -51,8 +58,8 @@ const number = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits:
           <thead><tr><th>{{ t('ad.sq.query') }}</th><th class="right">{{ t('ad.sq.share') }}</th><th class="right">{{ t('ad.sq.total') }}</th><th class="right">{{ t('ad.sq.calls') }}</th>
             <th class="right">{{ t('ad.sq.mean') }}</th><th class="right">{{ t('ad.sq.compile') }}</th><th class="right">{{ t('ad.sq.max') }}</th><th class="right">{{ t('ad.sq.rows') }}</th></tr></thead>
           <tbody>
-            <tr v-for="q in data.items" :key="q.query" data-testid="sq-row">
-              <td><button class="sq" :class="{ whole: open === q.query }" :aria-expanded="open === q.query" @click="open = open === q.query ? '' : q.query">{{ q.query }}</button></td>
+            <tr v-for="q in data.items" :key="q.id" data-testid="sq-row">
+              <td><button class="sq" :class="{ whole: open === q.id }" :aria-expanded="open === q.id" @click="open = open === q.id ? '' : q.id">{{ q.query }}</button></td>
               <td class="right num">{{ (q.share * 100).toFixed(1) }}%</td>
               <td class="right num">{{ took(q.total_ms) }}</td>
               <td class="right num">{{ number(q.calls) }}</td>

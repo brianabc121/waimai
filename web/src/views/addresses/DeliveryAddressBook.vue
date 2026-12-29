@@ -151,6 +151,8 @@ async function showOrders(r: Row) {
   try {
     const path = props.admin ? '/admin/delivery-addresses/orders' : base() + '/customer-addresses/orders'
     const q = new URLSearchParams({ cust: r.cust, key: r.key, unit: r.unit_key, page_size: '50' })
+    // of the days the list counts, so that they are as many as its row says
+    if (f.days) q.set('days', String(f.days))
     if (props.admin) q.set('branch_id', String(r.branch_id))
     if (brandQ()) q.set('brand', String(brandQ()))
     const l = await get<{ items: Order[]; total: number }>(path + '?' + q.toString())

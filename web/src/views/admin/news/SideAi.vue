@@ -10,11 +10,11 @@ import { computed, reactive, toRaw } from 'vue'
 import { t } from '../../../i18n'
 import type { NewsBlock } from '../../../news'
 import { deskError, draftNews, type NewsDeskInfo, type NewsDraft, type NewsDraftPart, type NewsFact, type NewsIn } from './newsAdmin'
-import { bodyRunes } from './paperText'
+import { bodyRunes, storyTexts } from './paperText'
 
 const props = defineProps<{ f: NewsIn; info: NewsDeskInfo | null; editable: boolean; focusP: number }>()
 // facts: 撤回 brings the facts back with the words; whole: a draft over it all, with facts of its own
-const emit = defineEmits<{ flash: [string | number]; error: [string]; facts: [NewsFact[]]; whole: [] }>()
+const emit = defineEmits<{ flash: [string | number]; error: [string]; facts: [NewsFact[], string[]]; whole: [] }>()
 const can = computed(() => !!props.info?.ai_draft && (props.f.kind === 'report' || props.f.kind === 'brief') && props.editable)
 const busy = reactive({ part: '' as NewsDraftPart | 'all' | '' })
 const got = reactive({
@@ -24,9 +24,9 @@ const got = reactive({
 // what each answer replaced, for 撤回; which answers went in
 const was = reactive<{ title?: string; dek?: string; impact?: string[]; usedTitle: number }>({ usedTitle: -1 })
 type Part = 'title' | 'dek' | 'impact' | 'shorter'
-const wasFacts: Partial<Record<Part, string>> = {}
-const keepFacts = (k: Part) => { wasFacts[k] = JSON.stringify(props.f.facts) }
-const backFacts = (k: Part) => { if (wasFacts[k]) emit('facts', JSON.parse(wasFacts[k]!) as NewsFact[]) }
+const wasFacts: Partial<Record<Part, { facts: string; lines: string[] }>> = {}
+const keepFacts = (k: Part) => { wasFacts[k] = { facts: JSON.stringify(props.f.facts), lines: storyTexts(props.f) } }
+const backFacts = (k: Part) => { const w = wasFacts[k]; if (w) emit('facts', JSON.parse(w.facts) as NewsFact[], w.lines) }
 const used = reactive({ dek: false, impact: false, shorter: false })
 
 // the paragraph to shorten: the one the caret was last in

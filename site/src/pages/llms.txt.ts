@@ -4,7 +4,7 @@
 // built from the same copy as the pages.
 import type { APIRoute } from 'astro'
 import { BRAND } from '../brand'
-import { copy, fill, href, type Lang } from '../i18n'
+import { copy, fill, href, orderAway, orderHref, type Lang } from '../i18n'
 import { standIn } from '../siteAddress'
 
 export const GET: APIRoute = ({ site }) => {
@@ -22,7 +22,7 @@ export const GET: APIRoute = ({ site }) => {
       '',
       `## ${t.more}`,
       `- [${c.nav.changelog}](${u(l, 'changelog')}): ${f(c.changelog.description)}`,
-      `- [${t.mall}](${new URL(`/?lang=${l}`, BRAND.orderUrl).href})`,
+      ...(orderAway ? [] : [`- [${t.mall}](${orderHref(l)})`]),
     ].join('\n')
   }
   const body = `# ${BRAND.zh} (${BRAND.en})

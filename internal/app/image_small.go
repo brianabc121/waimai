@@ -42,6 +42,38 @@ func smallSet(url string) string {
 	return small + " 320w, " + url + " 800w"
 }
 
+// smallAsked is where a page asks the object store for a small copy.
+var smallAsked = regexp.MustCompile(` srcset="https://[^"?#]+/p/([0-9a-f]{32})-s\.jpg 320w, [^"]*" sizes="[^"]*"`)
+
+// onlyMadeSmalls takes out of a page's first screen the small copies in the
+// object store that are not made yet: it is asked for them directly, and the
+// page showed a broken picture until its script ran (review bea0966
+// B25…B32-6). Those on this server are answered with the picture itself.
+func (a *App) onlyMadeSmalls(ctx context.Context, body string) (string, error) {
+	var asked []string
+	for _, m := range smallAsked.FindAllStringSubmatch(body, -1) {
+		asked = append(asked, m[1])
+	}
+	if len(asked) == 0 {
+		return body, nil
+	}
+	made := map[string]bool{}
+	if err := rowsEach(ctx, a.DB, `SELECT token FROM image_smalls WHERE token = ANY($1) AND object IS NOT NULL`, []any{asked}, func(r pgx.Rows) error {
+		var token string
+		err := r.Scan(&token)
+		made[token] = true
+		return err
+	}); err != nil {
+		return "", err
+	}
+	return smallAsked.ReplaceAllStringFunc(body, func(s string) string {
+		if made[smallAsked.FindStringSubmatch(s)[1]] {
+			return s
+		}
+		return ""
+	}), nil
+}
+
 // SmallImage answers the small copy of a public picture. standIn: there is
 // none yet and this is the picture itself, for now.
 func (a *App) SmallImage(ctx context.Context, token string) (f File, standIn bool, err error) {
@@ -106,7 +138,10 @@ func (a *App) makeSmall(ctx context.Context, token string, body []byte) error {
 		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM image_smalls WHERE token=$1)`, token).Scan(&there); err != nil || there {
 			return err
 		}
-		store := a.uploadStore()
+		// Beside a picture in the object store, wherever new ones go now: a
+		// page that has the CDN's address of it asks there (review bea0966
+		// B38…B36-3).
+		store := a.objects()
 		if store == nil || len(token) != 32 {
 			_, err := tx.Exec(ctx, `INSERT INTO image_smalls (token, content) VALUES ($1, $2)`, token, small)
 			return err
@@ -130,6 +165,9 @@ func (a *App) makeSmall(ctx context.Context, token string, body []byte) error {
 	})
 }
 
+// errNoObjects: the picture is in the object store, and none is set up now.
+var errNoObjects = errors.New("no object store is set up")
+
 // publicImageBytes reads a public picture, wherever it is kept.
 func (a *App) publicImageBytes(ctx context.Context, token string) ([]byte, error) {
 	var data []byte
@@ -144,7 +182,7 @@ func (a *App) publicImageBytes(ctx context.Context, token string) ([]byte, error
 	}
 	store := a.objects()
 	if store == nil {
-		return nil, storage.ErrNotFound
+		return nil, errNoObjects
 	}
 	var bucket, key string
 	if err := a.DB.QueryRow(ctx, `SELECT bucket, key FROM uploads WHERE token=$1 AND state='ready'`, *object).Scan(&bucket, &key); err != nil {
@@ -156,8 +194,13 @@ func (a *App) publicImageBytes(ctx context.Context, token string) ([]byte, error
 // publicImageTokens is a query of the token of every public picture there is.
 // A file the move copied from the database (actor_type) goes by the token it
 // had there.
-const publicImageTokens = `SELECT token FROM store_images UNION ALL SELECT token FROM post_photos UNION ALL SELECT token FROM news_images
+const (
+	publicImageTokens = `SELECT token FROM store_images UNION ALL SELECT token FROM post_photos UNION ALL SELECT token FROM news_images
 	UNION ALL SELECT token FROM uploads WHERE kind = 'image' AND state = 'ready' AND actor_type <> 'move'`
+	// those whose file is in this database
+	publicImageTokensHere = `SELECT token FROM store_images WHERE object IS NULL UNION ALL SELECT token FROM post_photos WHERE object IS NULL
+	UNION ALL SELECT token FROM news_images WHERE object IS NULL`
+)
 
 const (
 	smallTurn    = 4 * time.Second
@@ -170,8 +213,17 @@ const (
 // MakeSmallImages is a turn of the worker: small copies of the pictures that
 // have none. It answers how many it made; none, and there are no more.
 func (a *App) MakeSmallImages(ctx context.Context) (int, error) {
-	rows, err := a.DB.Query(ctx, `SELECT t.token FROM (`+publicImageTokens+`) t
-		WHERE NOT EXISTS (SELECT 1 FROM image_smalls s WHERE s.token = t.token) LIMIT $1`, smallTurnMax)
+	// With no object store set up those in it wait: marked as having none,
+	// they never got one once it was back (review bea0966 B38…B36-2).
+	of := publicImageTokens
+	if a.objects() == nil {
+		of = publicImageTokensHere
+	}
+	// One that failed waits, longer each time: a few that always fail took
+	// every turn, and the others never had their copy (review bea0966 B38…B36-9).
+	rows, err := a.DB.Query(ctx, `SELECT t.token FROM (`+of+`) t
+		WHERE NOT EXISTS (SELECT 1 FROM image_smalls s WHERE s.token = t.token)
+			AND NOT EXISTS (SELECT 1 FROM image_small_failures f WHERE f.token = t.token AND f.next_at > now()) LIMIT $1`, smallTurnMax)
 	if err != nil {
 		return 0, err
 	}
@@ -189,19 +241,24 @@ func (a *App) MakeSmallImages(ctx context.Context) (int, error) {
 		switch {
 		case err == nil:
 			n++
-		case isNoRows(err):
-			// deleted meanwhile
+		case isNoRows(err), errors.Is(err, errNoObjects):
+			// deleted meanwhile, or the store was taken off just now
 		case errors.Is(err, storage.ErrNotFound):
-			// its file is missing, or no store is set up: nothing to draw
+			// its file is missing: nothing to draw
 			if _, err := a.DB.Exec(ctx, `INSERT INTO image_smalls (token) VALUES ($1) ON CONFLICT DO NOTHING`, token); err != nil {
 				return n, err
 			}
 		case ctx.Err() != nil:
 			return n, ctx.Err()
 		default:
-			// the others go on; this one is tried again
+			// the others go on; this one is tried again later
 			log.Printf("small picture %s: %v", token, err)
 			failed = err
+			if _, err := a.DB.Exec(ctx, `INSERT INTO image_small_failures (token, next_at) VALUES ($1, now() + interval '10 minutes')
+				ON CONFLICT (token) DO UPDATE SET attempts = image_small_failures.attempts + 1,
+					next_at = now() + least(interval '10 minutes' * image_small_failures.attempts * image_small_failures.attempts * 4, interval '1 day')`, token); err != nil {
+				return n, err
+			}
 		}
 	}
 	return n, failed
@@ -213,6 +270,9 @@ func (a *App) MakeSmallImages(ctx context.Context) (int, error) {
 func (a *App) dropSmalls(ctx context.Context) error {
 	const gone = `NOT EXISTS (SELECT 1 FROM (` + publicImageTokens + `) t WHERE t.token = s.token)`
 	if _, err := a.DB.Exec(ctx, `DELETE FROM image_smalls s WHERE s.object IS NULL AND `+gone); err != nil {
+		return err
+	}
+	if _, err := a.DB.Exec(ctx, `DELETE FROM image_small_failures s WHERE `+gone+` OR EXISTS (SELECT 1 FROM image_smalls i WHERE i.token = s.token)`); err != nil {
 		return err
 	}
 	store := a.objects()
@@ -233,9 +293,18 @@ func (a *App) dropSmalls(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	// one the store does not let go is left for tomorrow, the others go
+	// (review bea0966 B38…B36-10: it stopped at that one every day)
+	var failed error
 	for _, s := range list {
 		if err := store.Delete(ctx, storage.Bucket(s.Bucket), s.Key); err != nil {
-			return wrap("delete small picture", err)
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			if failed == nil {
+				failed = wrap("delete small picture "+s.Token, err)
+			}
+			continue
 		}
 		if err := a.inTx(ctx, func(tx pgx.Tx) error {
 			if _, err := tx.Exec(ctx, `UPDATE uploads SET state='deleted', deleted_at=now() WHERE id=$1`, s.ID); err != nil {
@@ -248,5 +317,5 @@ func (a *App) dropSmalls(ctx context.Context) error {
 		}
 		a.purgeCDN(ctx, store.PublicURL(s.Key))
 	}
-	return nil
+	return failed
 }

@@ -202,11 +202,18 @@ func (a *App) pingPostGroups(ctx context.Context, tx pgx.Tx, postID int64) error
 		return err
 	}
 	// asked again as it is sent: a group is told once a day, whatever the
-	// posts were promised when they were written (review 21f1e0c B38-4)
-	rows, err := tx.Query(ctx, `UPDATE post_groups pg SET pinged_at=now() FROM chat_groups g JOIN branches b ON b.id = g.branch_id
-		WHERE pg.post_id=$1 AND pg.ping AND pg.pinged_at IS NULL AND g.id = pg.group_id AND g.status='active'
+	// posts were promised when they were written (review 21f1e0c B38-4). One
+	// the store ticked that was promised none has it after all when the one
+	// it was promised to was taken down or moved: the day's went to nobody
+	// (review bea0966 B38…B36-11). What another waiting post holds stays its.
+	rows, err := tx.Query(ctx, `UPDATE post_groups pg SET pinged_at=now(), ping=true FROM chat_groups g JOIN branches b ON b.id = g.branch_id
+		WHERE pg.post_id=$1 AND (pg.ping OR pg.want_ping) AND pg.pinged_at IS NULL AND g.id = pg.group_id AND g.status='active'
 			AND (SELECT count(*) FROM post_groups x WHERE x.group_id = pg.group_id
 				AND x.pinged_at >= date_trunc('day', now() AT TIME ZONE b.timezone) AT TIME ZONE b.timezone) < $2
+			AND (pg.ping OR (SELECT count(*) FROM post_groups y JOIN posts p ON p.id = y.post_id
+				WHERE y.group_id = pg.group_id AND y.post_id <> pg.post_id AND y.ping AND NOT p.never_out
+					AND p.publish_at >= date_trunc('day', now() AT TIME ZONE b.timezone) AT TIME ZONE b.timezone
+					AND p.publish_at < (date_trunc('day', now() AT TIME ZONE b.timezone) + interval '1 day') AT TIME ZONE b.timezone) < $2)
 		RETURNING pg.group_id`, postID, groupPingsDay)
 	if err != nil {
 		return err

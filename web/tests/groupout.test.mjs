@@ -91,3 +91,15 @@ test('a read that began before my last message knows nothing of its pause', asyn
   assert.equal(out.since(7, at()), false)
   assert.equal(out.since(8, began), false)
 })
+
+test('a poll written by one account does not go as the next one’s (review bea0966 F06…F11a-4)', async () => {
+  const { out, s } = box()
+  let went = 0, free
+  out.write(msg('a'), 7, () => new Promise(r => { free = r }))
+  const poll = out.inTurn(7, async () => { went++ })
+  await settle()
+  s.who = 'c2'
+  free(msg('a'))
+  await assert.rejects(poll, /another account/)
+  assert.equal(went, 0)
+})

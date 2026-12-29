@@ -73,7 +73,8 @@ UPDATE reco_tags SET words = array_replace(words, '新规定', '新规') WHERE c
 UPDATE reco_tags SET words = array_append(words, '面接') WHERE code = 'jobs' AND NOT '面接' = ANY (words);
 UPDATE reco_tags SET words = array_replace(words, '入国管理', '入管') WHERE code = 'visa';
 UPDATE reco_tags SET words = array_append(words, '休日') WHERE code = 'weekend' AND NOT '休日' = ANY (words);
-UPDATE reco_tags SET words = array_append(words, '上学') WHERE code = 'kids' AND NOT '上学' = ANY (words);
+-- back where it was, the sixth: 00535's Down keeps the first ten
+UPDATE reco_tags SET words = words[1:5] || ARRAY['上学'] || words[6:] WHERE code = 'kids' AND NOT '上学' = ANY (words);
 UPDATE reco_tags SET merged_into = NULL WHERE merged_into BETWEEN 32 AND 49;
 DELETE FROM reco_tags WHERE code IN ('news', 'world', 'china', 'economy', 'movies', 'music', 'games', 'sports', 'photo', 'beauty', 'tech', 'cars', 'property', 'language', 'study', 'love', 'culture', 'festival') AND id BETWEEN 32 AND 49;
 UPDATE reco_tags SET grp = 'people', sort = 280 WHERE code = 'local_news';

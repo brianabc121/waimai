@@ -98,7 +98,7 @@ func TestTogether(t *testing.T) {
 		synctest.Wait()
 		leave()
 		time.Sleep(time.Second)
-		s.Forget(func(string) bool { return false }) // a change, of whatever
+		s.Forget(func(k string) bool { return k == "k" }) // a change it is about
 		all.Go(func() {
 			if v, _, err := s.Get(context.Background(), "k", read); v != 2 || err != nil {
 				t.Errorf("after the change: %d %v", v, err)
@@ -173,4 +173,44 @@ func TestNotKept(t *testing.T) {
 	if n != 3 {
 		t.Fatalf("%d readings with nothing kept", n)
 	}
+}
+
+// Review bea0966 B58-4: a change that is not about an answer being worked out
+// leaves it to be kept, and those who ask meanwhile wait for the one.
+func TestForgetsOnlyWhatChanged(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := New[int](time.Minute, 100)
+		var reads atomic.Int32
+		read := func(context.Context) (int, error) {
+			n := reads.Add(1)
+			time.Sleep(time.Second)
+			return int(n), nil
+		}
+		var all sync.WaitGroup
+		for range 5 {
+			all.Go(func() {
+				if v, _, err := s.Get(context.Background(), "k", read); v != 1 || err != nil {
+					t.Errorf("%d %v", v, err)
+				}
+			})
+			time.Sleep(200 * time.Millisecond)
+			s.Forget(func(k string) bool { return k == "other" })
+		}
+		all.Wait()
+		if v, _, there := s.Peek("k"); !there || v != 1 || reads.Load() != 1 || len(s.now) != 0 {
+			t.Fatalf("kept %d (%v) after %d readings, %d under way", v, there, reads.Load(), len(s.now))
+		}
+		// about it: worked out again, and only the later one is kept
+		s.Forget(nil)
+		all.Go(func() { _, _, _ = s.Get(context.Background(), "k", read) })
+		time.Sleep(500 * time.Millisecond)
+		s.Forget(func(k string) bool { return k == "k" })
+		if v, _, _ := s.Get(context.Background(), "k", read); v != 3 {
+			t.Fatalf("after the change: %d", v)
+		}
+		all.Wait()
+		if v, _, _ := s.Peek("k"); v != 3 || len(s.now) != 0 {
+			t.Fatalf("kept %d, %d under way", v, len(s.now))
+		}
+	})
 }

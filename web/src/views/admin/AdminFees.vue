@@ -104,10 +104,12 @@ const stopped = ref(0), near = ref(0)
 const q = ref(''), found = ref('')
 const merchantReads = latest()
 const merchantsAt = ref(''), busy = ref(false)
+type MerchantsRead = { rows: AdminFeeRow[]; totals: AdminFeeTotal[]; stopped: number; near: number }
 async function loadMerchants(fresh: boolean) {
   const mine = merchantReads.next(), name = q.value.trim()
-  const { data: r, at } = await getKept<{ rows: AdminFeeRow[]; totals: AdminFeeTotal[]; stopped: number; near: number }>('/admin/fees/merchants' + (name ? `?q=${encodeURIComponent(name)}` : ''), fresh)
-  if (!mine()) return
+  const { data: r, at } = await getKept<MerchantsRead>('/admin/fees/merchants' + (name ? `?q=${encodeURIComponent(name)}` : ''), fresh)
+    .catch(e => { if (mine()) throw e; return { data: null, at: '' } }) // one searched for before, not read: the page is of the next (review bea0966 F18+F19-8)
+  if (!mine() || !r) return
   merchantsAt.value = at; rows.value = r.rows; totals.value = r.totals; stopped.value = r.stopped; near.value = r.near; found.value = name
 }
 // the lists as files: what the page lists now, as it is filtered (§13.4)
@@ -214,6 +216,12 @@ const read = ref(0)
 // what the lines shown were asked by: when others could not be read, "more"
 // put them under these (review bea0966 F18+F19-5)
 let linesOf = ''
+// of every merchant the currencies are the platform's: read here too, when
+// the page was opened on this tab (review bea0966 F18+F19-7)
+async function readCurrencies() {
+  const r = await getKept<MerchantsRead>('/admin/fees/merchants').catch(() => null)
+  if (r && !totals.value.length) totals.value = r.data.totals
+}
 // The lines and the book are of one merchant and arrive together. The book
 // of the one looked at before goes first: it stayed when the new number was
 // nobody's, with its buttons still working (review d70f746 F18-4).
@@ -221,6 +229,7 @@ async function loadLines() {
   const mine = reads.next(), m = Number(asked.merchant) > 0 ? Number(asked.merchant) : 0
   if (book.value && book.value.merchant_id !== m) { book.value = null; lines.value = []; more.value = false; months.value = '' }
   reading.value = true
+  if (!m && !totals.value.length) void readCurrencies()
   const by = lineQuery()
   let l: FeeLineList, b: FeeSummary | null
   try {
@@ -272,16 +281,19 @@ function find() {
   void load()
 }
 
+const loads = latest()
 async function load(fresh = false) {
+  const mine = loads.next()
   error.value = ''; busy.value = true
   try {
     if (tab.value === 'merchants') await loadMerchants(fresh)
     else if (tab.value === 'rates') await loadRates()
     else if (tab.value === 'lines') await loadLines()
   } catch (e) {
+    if (!mine()) return
     error.value = tab.value === 'lines' && e instanceof ApiError && e.status === 404 ? t('ad.fee.l.nobody', { n: asked.merchant }) : (e as Error).message
   }
-  busy.value = false
+  if (mine()) busy.value = false
 }
 onMounted(() => { fromAddress(); void load() })
 watch([tab, () => route.query.merchant, () => route.query.currency], ([k], [was]) => {
