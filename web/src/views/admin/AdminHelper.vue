@@ -183,7 +183,9 @@ async function saveSettings(which: string[]) {
   await change(() => put('/admin/settings', { values }), t('ad.fh.s.saved'), loadSettings)
 }
 const SETTING_KEYS = ['HELPER_CUSTOMER_ON', 'HELPER_MERCHANT_ON', 'HELPER_WORK_ON', 'HELPER_ADMIN_ON', 'HELPER_MODEL_ON', 'HELPER_ASK_TEACH', 'HELPER_LOOK', 'HELPER_LIMITS', 'HELPER_DAY_BUDGET',
-  'HELPER_LEARN_ON', 'HELPER_LEARN_KINDS', 'HELPER_LEARN_LIMITS', 'HELPER_LEARN_AT']
+  'HELPER_LEARN_ON', 'HELPER_LEARN_KINDS', 'HELPER_LEARN_LIMITS', 'HELPER_LEARN_AT', 'HELPER_LEARN_REVIEW']
+// an answer the hippo wrote names its places {1} {2} (docs/HELPER_GROW_DESIGN.md ZS59)
+const cardSay = (c: Card) => (c.say.zh ?? '').replace(/\{(\d)\}/g, (_, k: string) => '「' + (c.related[+k - 1]?.title ?? '') + '」')
 const SIDE_KEYS: [string, string][] = [['HELPER_CUSTOMER_ON', 'customer'], ['HELPER_MERCHANT_ON', 'merchant'], ['HELPER_WORK_ON', 'work'], ['HELPER_ADMIN_ON', 'admin']]
 
 // ---- 提示 ----
@@ -233,6 +235,7 @@ onMounted(load)
 const sideName = (s: string) => t('ad.fh.side.' + s)
 // what the learning made of a group not found
 function missLearn(l: MissLearn): string {
+  if (l.kind === 'wish') return t('ad.fh.m.l.wish', { s: t('ad.fh.wi.st.' + l.status) })
   const why = !l.why ? '' : learnWhy(l.why) === 'conflict' ? t('ad.fh.l.why.conflict_any') : t('ad.fh.l.why.' + learnWhy(l.why))
   if (l.status) return t('ad.fh.m.l.' + l.status, { e: l.entry?.title ?? '', why })
   return l.short > 0 ? t('ad.fh.m.l.short', { n: Math.ceil(l.short) }) : t('ad.fh.m.l.enough')
@@ -416,8 +419,9 @@ function missLearn(l: MissLearn): string {
         </div>
         <div v-if="!added?.cards.length" class="muted small">{{ t('ad.fh.a.no_cards') }}</div>
         <div v-for="c in added?.cards ?? []" :key="c.id" class="fh-card" data-testid="fh-card">
-          <div><span class="fh-chip" :class="c.kind">{{ t('ad.fh.a.kind.' + c.kind) }}</span> <b>{{ c.title.zh }}</b></div>
-          <div class="small">{{ c.say.zh }}</div>
+          <div><span class="fh-chip" :class="c.kind">{{ t('ad.fh.a.kind.' + c.kind) }}</span>
+            <span v-if="c.src === 'auto'" class="fh-chip on" data-testid="fh-card-auto" :title="t('ad.fh.a.card_auto_hint')">{{ t('ad.fh.a.auto') }}</span> <b>{{ c.title.zh }}</b></div>
+          <div class="small">{{ cardSay(c) }}</div>
           <div v-if="c.related.length" class="small muted">→ {{ c.related.map(r => r.title).join('、') }}</div>
           <div class="small muted">{{ Object.values(c.words).flat().join('、') }}</div>
           <div class="row wrap small muted"><span>{{ t('ad.fh.a.asked', { n: c.asked }) }}</span><span>{{ t('ad.fh.a.by', { by: c.by || '—', at: fmtDateTime(c.updated_at) }) }}</span>
@@ -470,8 +474,10 @@ function missLearn(l: MissLearn): string {
       <h3 class="fh-set-h">{{ t('ad.fh.s.learn') }}</h3>
       <label class="fh-row"><span><b>{{ t('ad.fh.s.learn_on') }}</b><small>{{ t('ad.fh.s.learn_on_hint') }}</small></span>
         <input type="checkbox" class="as-switch" :checked="onOf('HELPER_LEARN_ON')" data-testid="fh-learn-on" @change="flip('HELPER_LEARN_ON', ($event.target as HTMLInputElement).checked)" /></label>
-      <div class="fh-row"><span><b>{{ t('ad.fh.s.learn_kinds') }}</b><small>{{ t('ad.fh.s.learn_kinds_hint') }}</small></span>
+      <div class="fh-row"><span><b>{{ t('ad.fh.s.learn_kinds') }}</b><small>{{ t('ad.fh.s.learn_kinds_hint') }}；{{ t('ad.fh.s.learn_card_hint') }}</small></span>
         <div class="fh-ons"><label v-for="k in LEARN_KINDS" :key="k"><input v-model="learnOn" type="checkbox" class="as-switch" :value="k" :data-testid="'fh-learn-kind-' + k" />{{ t('ad.fh.s.lk.' + k) }}</label></div></div>
+      <label class="fh-row"><span><b>{{ t('ad.fh.s.review') }}</b><small>{{ t('ad.fh.s.review_hint') }}</small></span>
+        <input type="checkbox" class="as-switch" :checked="keys.HELPER_LEARN_REVIEW === 'true'" data-testid="fh-learn-review" @change="flip('HELPER_LEARN_REVIEW', ($event.target as HTMLInputElement).checked)" /></label>
       <div class="fh-row"><span><b>{{ t('ad.fh.s.learn_nums') }}</b><small>{{ t('ad.fh.s.learn_nums_hint') }}</small></span>
         <div class="fh-nums"><label v-for="k in LEARN_KEYS" :key="k"><small>{{ t('ad.fh.s.ln.' + k) }}</small>
           <input v-model.number="learnNums[k]" type="number" :min="k === 'order_share' ? 50 : 1" :max="k === 'order_share' ? 100 : 1000" :data-testid="'fh-learn-n-' + k" /></label></div></div>

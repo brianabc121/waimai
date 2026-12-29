@@ -48,6 +48,9 @@ type AssistModels struct {
 	// Helper answers the floating helper's questions (docs/HELPER_DESIGN.md
 	// §10): it only picks among the catalog's entries, so the cheapest does.
 	Helper AssistStep `json:"helper"`
+	// HelperWrite writes the answers the helper learns each night
+	// (docs/HELPER_GROW_DESIGN.md ZS59, Q8: Sonnet, in a batch).
+	HelperWrite AssistStep `json:"helper_write"`
 	// Rules switch the tier rules of §4.2 on and off.
 	Rules map[string]bool `json:"rules"`
 }
@@ -61,6 +64,8 @@ const (
 	assistModelHaiku  = "claude-haiku-5-5"
 	assistModelSonnet = "claude-sonnet-5-5"
 	assistModelOpus   = "claude-opus-5-5"
+	// assistModelWriter writes the helper's answers (Q8 of HELPER_GROW_DESIGN)
+	assistModelWriter = "claude-sonnet-5-6"
 )
 
 // defaultAssistModels is the set before anyone saved one: understanding with
@@ -76,20 +81,21 @@ func defaultAssistModels(legacy string) AssistModels {
 			"m": {Model: assistModelSonnet, Effort: "low", MaxOut: 1000},
 			"l": {Model: assistModelOpus, Effort: "low", MaxOut: 1000},
 		},
-		Summary:  AssistStep{Model: assistModelSonnet, Effort: "low", MaxOut: 1000},
-		Learn:    AssistStep{Model: assistModelHaiku, Effort: "low", MaxOut: 800, Batch: true},
-		Trial:    AssistStep{Effort: "low", MaxOut: 1000, Batch: true},
-		Compress: AssistStep{Model: assistModelHaiku, Effort: "low", MaxOut: 2000, Batch: true},
-		Judge:    AssistStep{Model: assistModelOpus, Effort: "low", MaxOut: 1500},
-		Helper:   AssistStep{Model: assistModelHaiku, Effort: "low", MaxOut: 400},
-		Rules:    map[string]bool{},
+		Summary:     AssistStep{Model: assistModelSonnet, Effort: "low", MaxOut: 1000},
+		Learn:       AssistStep{Model: assistModelHaiku, Effort: "low", MaxOut: 800, Batch: true},
+		Trial:       AssistStep{Effort: "low", MaxOut: 1000, Batch: true},
+		Compress:    AssistStep{Model: assistModelHaiku, Effort: "low", MaxOut: 2000, Batch: true},
+		Judge:       AssistStep{Model: assistModelOpus, Effort: "low", MaxOut: 1500},
+		Helper:      AssistStep{Model: assistModelHaiku, Effort: "low", MaxOut: 400},
+		HelperWrite: AssistStep{Model: assistModelWriter, Effort: "low", MaxOut: 600, Batch: true},
+		Rules:       map[string]bool{},
 	}
 	for _, r := range assistTierRules {
 		m.Rules[r] = true
 	}
 	switch legacy = strings.TrimSpace(legacy); {
 	case isStubModel(legacy):
-		for _, s := range []*AssistStep{&m.Route, &m.Summary, &m.Learn, &m.Compress, &m.Helper} {
+		for _, s := range []*AssistStep{&m.Route, &m.Summary, &m.Learn, &m.Compress, &m.Helper, &m.HelperWrite} {
 			s.Model = legacy
 		}
 		for k, s := range m.Reply {
@@ -202,7 +208,7 @@ func (m AssistModels) clean() (AssistModels, error) {
 		need bool
 	}{{"route", &m.Route, def.Route, true}, {"summary", &m.Summary, def.Summary, true}, {"learn", &m.Learn, def.Learn, true},
 		{"trial", &m.Trial, def.Trial, false}, {"compress", &m.Compress, def.Compress, true}, {"judge", &m.Judge, def.Judge, true},
-		{"helper", &m.Helper, def.Helper, true}}
+		{"helper", &m.Helper, def.Helper, true}, {"helper_write", &m.HelperWrite, def.HelperWrite, true}}
 	for _, st := range steps {
 		if err := check(st.what, st.s, st.d, st.need); err != nil {
 			return m, err

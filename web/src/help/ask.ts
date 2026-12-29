@@ -18,13 +18,17 @@ import { walk } from './walk'
 
 export interface Answer {
   ask_id: number
-  via: 'local' | 'model'
+  // card: an answer the helper wrote, in trial (docs/HELPER_GROW_DESIGN.md ZS74)
+  via: 'local' | 'model' | 'card'
   // why the model did not answer: sure, off, limit, budget, failed, dropped
   why?: string
   kind?: 'answer' | 'choose' | 'none'
   say?: string
   entries: string[]
   left?: number
+  // what they look for is a thing many look for that the app does not
+  // have (ZS63): where nothing is found, the helper says it noted it
+  noted?: boolean
 }
 
 // a visitor's device: a random name kept in this browser, so that the

@@ -47,14 +47,22 @@ export interface Grow {
 }
 export interface LearnRun { id: number; day: string; started_at: string; ended_at: string | null; counts: Record<string, number>; held: Record<string, number> }
 // what was learned (docs/HELPER_GROW_DESIGN.md §12 1., 效果图 04、05)
-export type LearnKind = 'word' | 'order'
-export type LearnStatus = 'checking' | 'hold' | 'watch' | 'live' | 'withdrawn' | 'merged'
-export const LEARN_STATUSES: LearnStatus[] = ['watch', 'live', 'checking', 'hold', 'withdrawn', 'merged']
+// 第三批: card an answer, choose a 你想做哪个？ (ZS59); trial tried on half (ZS74),
+// waiting for the platform's 用上 (ZS80); wish (ZS63) only on 没找到的问题
+export type LearnKind = 'word' | 'order' | 'card' | 'choose' | 'wish'
+export type LearnStatus = 'checking' | 'hold' | 'waiting' | 'trial' | 'watch' | 'live' | 'withdrawn' | 'merged'
+export const LEARN_STATUSES: LearnStatus[] = ['waiting', 'trial', 'watch', 'live', 'checking', 'hold', 'withdrawn', 'merged']
+export const LEARN_KINDS_SHOWN: LearnKind[] = ['word', 'order', 'card', 'choose']
+// how an answer in trial goes (ZS74)
+export interface TrialCount { a: number; b: number; a_found: number; b_found: number; a_bad: number; b_bad: number; round: number }
 export interface Learned {
   id: number; side: Side; lang: string; kind: LearnKind; phrase: string; entries: Ref[]
   status: LearnStatus; why: string; why_entry?: Ref; red: boolean; locked: boolean
   people: number; stores: number; uses: number; good: number; bad: number; withdrawals: number
   live_at: string | null; watch_until: string | null; cool_until: string | null; by: string; created_at: string; updated_at: string
+  // of an answer: the card it wrote, its trial, and till when it waits for 用上
+  card?: { id: number; entry_id: string; title: Record<string, string>; say: Record<string, string> }
+  trial?: TrialCount; trial_until?: string | null; wait_until?: string | null
 }
 export interface LearnedList { items: Learned[]; counts: Record<string, number> }
 export interface LearnCount {
@@ -64,6 +72,8 @@ export interface LearnCount {
 export interface LearnChecks {
   people: string; phrase: string; name: string; banned: string; conflict: string; regress: string
   lost?: { side: Side; lang: string; q: string; want: string[] }[]; was: number; now: number; model: string; restored?: boolean
+  // of an answer: about money (ZS71), the card it says again (ZS67), what checking what the model wrote said
+  money?: string; same?: string; write?: string
 }
 export interface LearnedOf extends Learned {
   count: LearnCount; chose: Record<string, number>; checks: LearnChecks; asked: { text: string; page: string; at: string }[]
@@ -71,7 +81,8 @@ export interface LearnedOf extends Learned {
 // the hold's and withdrawal's reasons the page has words for; any other is
 // the entry the phrase leads to already
 export const LEARN_WHYS = ['week', 'against', 'suspect', 'devices', 'stores', 'people', 'empty', 'veiled', 'link', 'digits', 'little', 'long', 'name',
-  'banned', 'sensitive', 'regress', 'no_model', 'model_no', 'model_unsure', 'model_failed', 'limit', 'admin', 'bad', 'faded', 'gone']
+  'banned', 'sensitive', 'regress', 'no_model', 'model_no', 'model_unsure', 'model_failed', 'limit', 'admin', 'bad', 'faded', 'gone',
+  'money', 'same', 'write_failed', 'write_dropped', 'unused', 'trial_bad', 'trial_worse', 'trial_few']
 export const learnWhy = (w: string) => LEARN_WHYS.includes(w) ? w : 'conflict'
 export interface Word { id: number; side: Side; entry: string; title: string; lang: string; word: string; by: string; created_at: string
   // src: the platform's, or learned (第二批), the thing it was learned as
@@ -84,6 +95,15 @@ export interface Card {
   id: number; entry_id: string; side: Side; kind: 'answer' | 'none'
   title: Record<string, string>; say: Record<string, string>; words: Record<string, string[]>
   related: Ref[]; kinds: string[]; by: string; asked: number; created_at: string; updated_at: string
+  // src: the platform's, or one the hippo wrote (第三批, ZS59)
+  src: 'admin' | 'auto'; learned_id?: number; learned_status?: LearnStatus; learned_kind?: 'card' | 'choose'
+}
+// 想要的功能 (docs/HELPER_GROW_DESIGN.md ZS63, 效果图 07)
+export type WishStatus = 'new' | 'none_card' | 'planned' | 'ignored'
+export const WISH_STATUSES: WishStatus[] = ['new', 'planned', 'none_card', 'ignored']
+export interface Wish {
+  id: number; side: Side; lang: string; phrase: string; asked: { text: string; page: string; at: string }[]; pages: string[]
+  people: number; stores: number; support: boolean; status: WishStatus; card?: Ref; by: string; first_at: string; last_at: string; updated_at: string
 }
 export interface Pick { id: string; kind: string; title: string; where: string }
 export interface Added { words: Word[]; cards: Card[]; kinds: string[]; langs: string[]; entries: Pick[] }
@@ -272,6 +292,9 @@ extend({
   'ad.fh.m.l.checking': ['在核对', 'Being checked'], 'ad.fh.m.l.hold': ['扣下了（{why}）', 'Held ({why})'],
   'ad.fh.m.l.watch': ['已学会 →「{e}」', 'Learned → “{e}”'], 'ad.fh.m.l.live': ['已学会 →「{e}」', 'Learned → “{e}”'],
   'ad.fh.m.l.withdrawn': ['撤回了（{why}）', 'Withdrawn ({why})'], 'ad.fh.m.l.merged': ['已并进目录', 'In the catalog'],
+  'ad.fh.m.l.trial': ['写了答案，在试用', 'An answer, in trial'], 'ad.fh.m.l.waiting': ['写了答案，等你看', 'An answer, waiting for you'],
+  'ad.fh.m.l.wish': ['想要的功能 · {s}', 'Wanted · {s}'],
+  'ad.fh.a.card_auto_hint': ['小河马写的；改了就变成平台的，删掉就是平台撤回，90 天不再写', 'Written by the hippo; changed, it is the platform’s; deleted, it is withdrawn and not written again for 90 days'],
   'ad.fh.a.auto': ['自动', 'Auto'], 'ad.fh.a.by_hippo': ['小河马学的', 'learned by the hippo'], 'ad.fh.a.auto_hint': ['小河马自己学的；删掉就是平台撤回，90 天不再学', 'Learned by the hippo; deleting it withdraws it, not learned again for 90 days'],
   'ad.fh.s.learn': ['自动学', 'Learning'],
   'ad.fh.s.learn_on': ['自动学', 'Learn by itself'],
@@ -285,6 +308,51 @@ extend({
   'ad.fh.s.ln.order_share': ['第一条占（%）', 'First (%)'], 'ad.fh.s.ln.words': ['每晚叫法', 'Words a night'], 'ad.fh.s.ln.orders': ['每晚先后', 'Orders a night'],
   'ad.fh.s.ln.week': ['一个号一周', 'One account a week'], 'ad.fh.s.ln.watch_days': ['观察天数', 'Watch days'], 'ad.fh.s.ln.watch_uses': ['观察次数', 'Watch uses'],
   'ad.fh.s.learn_at': ['每天几点学', 'When it learns'], 'ad.fh.s.learn_at_hint': ['马尼拉时间，默认 03:00', 'Manila time, 03:00 if empty'],
+  // 第三批上 (docs/HELPER_GROW_DESIGN.md ZS59, ZS63, ZS74, ZS80)
+  'ad.fh.s.lk.card': ['答案和选项', 'Answers and choices'],
+  'ad.fh.s.learn_card_hint': ['答案和选项：一组意思相近的问题，很多人后来在几条里找到了，就写一张答案卡（或“你想做哪个？”），先给一半人试 14 天',
+    'Answers and choices: a group of questions alike that many later found in a few places gets an answer card (or “Which one?”), tried on half the people for 14 days'],
+  'ad.fh.s.ln.card_people': ['答案几个人', 'Answer: people'], 'ad.fh.s.ln.card_stores': ['答案几个商户', 'Answer: merchants'], 'ad.fh.s.ln.cards': ['每晚答案', 'Answers a night'],
+  'ad.fh.s.ln.trial_days': ['试用天数', 'Trial days'], 'ad.fh.s.ln.trial_uses': ['试用次数', 'Trial uses'],
+  'ad.fh.s.review': ['自动学到的先给我看再用', 'Show me before it is used'],
+  'ad.fh.s.review_hint': ['打开以后，过了检查的先进“学到的 → 等你看”，平台点“用上”才用，14 天没人点就作废；默认关', 'On, what passed the checks waits under 学到的 for the platform’s “Use it”, and goes after 14 days unused; off if empty'],
+  'ad.fh.l.k.card': ['答案', 'Answer'], 'ad.fh.l.k.choose': ['你想做哪个', 'Which one'],
+  'ad.fh.l.st.waiting': ['等你看', 'Waiting for you'], 'ad.fh.l.st.trial': ['试用中', 'In trial'],
+  'ad.fh.l.trial_n': ['试用中 A {a} 次 · B {b} 次', 'In trial: A {a} · B {b}'],
+  'ad.fh.l.card': ['小河马写的答案', 'The answer the hippo wrote'],
+  'ad.fh.l.trial_h': ['试用对比', 'The trial'],
+  'ad.fh.l.trial_hint': ['按提问编号一人一半：A 看到这张卡，B 照旧。A 问够次数（设置里的“试用次数”）以后，找到率不低于 B、“不好”不超过 1 次就转正；A 有 2 次不好，或找到率比 B 低 10 个点以上就撤回。试到 {d}。',
+    'Half the people by question number: A sees this card, B what they would have. After enough of A (the settings’ trial uses), found no less than B with at most one bad one: everyone’s; two bad ones of A, or found ten points less than B: taken back. Tried until {d}.'],
+  'ad.fh.l.trial_round2': ['第一轮 14 天里 A 问的人不够，这是第二轮。', 'Too few asked in the first 14 days: this is the second round.'],
+  'ad.fh.l.trial_a': ['A 新答案', 'A: the new answer'], 'ad.fh.l.trial_b': ['B 照旧', 'B: as before'],
+  'ad.fh.l.trial_asks': ['问了', 'Asked'], 'ad.fh.l.trial_found': ['找到率', 'Found'], 'ad.fh.l.trial_bad': ['不好', 'Bad'],
+  'ad.fh.l.wait_h': ['等你看', 'Waiting for you'],
+  'ad.fh.l.wait_hint': ['“先给我看再用”开着：点“用上”才用（答案先试用 14 天），{d} 以前没人点就作废。', '“Show me before it is used” is on: it is used once you press “Use it” (an answer is tried first), and goes on {d} unused.'],
+  'ad.fh.l.use': ['用上', 'Use it'], 'ad.fh.l.done.use': ['用上了', 'In use'],
+  'ad.fh.l.c.money': ['不说钱', 'Not about money'], 'ad.fh.l.c.money_ok': ['不是问钱、退款、赔偿、送达时间的', 'Not about money, refunds, compensation or delivery times'],
+  'ad.fh.l.c.same': ['不和已有的答案重复', 'Not an answer there is'], 'ad.fh.l.c.same_ok': ['没有说同一件事的答案', 'No answer says the same'],
+  'ad.fh.l.c.write': ['写的那句话过关', 'What was written passes'], 'ad.fh.l.c.write_ok': ['没有网址、数字、金额、承诺，只说这几条', 'No links, numbers, amounts or promises; only these places'],
+  'ad.fh.l.c.people_card': ['{p} 人、{s} 个商户或设备问过，后来找到的够多', 'Asked by {p} people of {s} merchants or devices, and enough found it later'],
+  'ad.fh.l.w.asking': ['在等模型写', 'Waiting for the model to write it'], 'ad.fh.l.w.no_model': ['没有能写的模型（消息助手 → 模型分工 → 写答案）', 'No model to write it (message assistant → models → writing answers)'],
+  'ad.fh.l.w.failed': ['写的时候出错，明晚再写', 'Writing failed: written again tomorrow night'], 'ad.fh.l.w.dropped': ['写的不过关：{why}', 'What was written did not pass: {why}'],
+  'ad.fh.l.why.money': ['问的是钱、退款或送达时间，不写答案', 'About money, refunds or delivery times: no answer'],
+  'ad.fh.l.why.same': ['和「{e}」说的是同一件事', 'It says what “{e}” says'],
+  'ad.fh.l.why.write_failed': ['写的时候出错', 'Writing it failed'], 'ad.fh.l.why.write_dropped': ['写的那句话没过关', 'What was written did not pass'],
+  'ad.fh.l.why.unused': ['14 天没人点“用上”', 'Nobody pressed “Use it” in 14 days'],
+  'ad.fh.l.why.trial_bad': ['试用时 A 有两次不好', 'Two bad ones of A in its trial'], 'ad.fh.l.why.trial_worse': ['试用时找到率比照旧的低', 'Found less often than before in its trial'],
+  'ad.fh.l.why.trial_few': ['试了两轮问的人还是太少', 'Too few asked in two rounds of trial'],
+  // 想要的功能 (ZS63, 效果图 07)
+  'ad.fh.wi.title': ['想要的功能', 'What people want'],
+  'ad.fh.wi.hint': ['大家在找、系统里确实没有的：一组问题至少 3 个人、2 个商户问过，谁都没找到过，客服也没标过答案（或者客服标了“系统没有”）。小河马回答这组问题时会多说一句“已经帮你记下了”。',
+    'What people look for and the app does not have: a group asked by at least 3 people of 2 merchants that nobody found anything for and the support marked no answer to (or marked “no such feature”). The hippo tells those who ask it that it was noted.'],
+  'ad.fh.wi.empty': ['还没有。', 'Nothing yet.'],
+  'ad.fh.wi.what': ['问法', 'Asked as'], 'ad.fh.wi.people': ['人', 'People'], 'ad.fh.wi.stores': ['商户', 'Merchants'], 'ad.fh.wi.devices': ['设备', 'Devices'],
+  'ad.fh.wi.where': ['端 · 问的页面', 'Side · page asked on'], 'ad.fh.wi.when': ['第一次 · 最近', 'First · last'], 'ad.fh.wi.act': ['处理', 'Done'],
+  'ad.fh.wi.st.new': ['新的', 'New'], 'ad.fh.wi.st.none_card': ['记成“没有”', 'Marked “not there”'], 'ad.fh.wi.st.planned': ['排进开发', 'Planned'], 'ad.fh.wi.st.ignored': ['忽略', 'Ignored'],
+  'ad.fh.wi.none': ['记成“没有”', 'Mark “not there”'], 'ad.fh.wi.planned': ['排进开发', 'Plan it'], 'ad.fh.wi.ignored': ['忽略', 'Ignore'], 'ad.fh.wi.new': ['恢复', 'Undo'],
+  'ad.fh.wi.none_q': ['记成“没有”？会写一张“没有”卡：问到的人看到“现在还没有这个功能，已经帮你记下了”。', 'Mark it “not there”? A “not there” card says to those who ask: “The app can’t do this yet. It has been noted.”'],
+  'ad.fh.wi.card': ['“没有”卡：{t}', '“Not there” card: {t}'], 'ad.fh.wi.support': ['客服标了“系统没有”', 'The support marked “no such feature”'],
+  'ad.fh.wi.by': ['{u} 处理', 'by {u}'],
   // a helper question taken to the platform's support (ZS55)
   'ad.fh.sp.answer': ['答案是…', 'The answer is…'], 'ad.fh.sp.change': ['改答案', 'Change the answer'],
   'ad.fh.sp.find': ['搜功能，选 1–3 条', 'Search, pick 1–3'], 'ad.fh.sp.drop': ['去掉', 'Remove'],

@@ -43,6 +43,21 @@ type HelperLearned struct {
 	By          string          `json:"by"`
 	CreatedAt   time.Time       `json:"created_at"`
 	UpdatedAt   time.Time       `json:"updated_at"`
+	// of an answer (第三批, ZS59): the card the helper wrote; Trial how its
+	// trial goes (ZS74), till TrialUntil; WaitUntil: waiting for the
+	// platform's 用上 till then (ZS80)
+	Card       *HelperLearnedCard `json:"card,omitempty"`
+	Trial      *help.TrialCount   `json:"trial,omitempty"`
+	TrialUntil *time.Time         `json:"trial_until,omitempty"`
+	WaitUntil  *time.Time         `json:"wait_until,omitempty"`
+}
+
+// HelperLearnedCard is the card of an answer learned, as it reads.
+type HelperLearnedCard struct {
+	ID      int64             `json:"id"`
+	EntryID string            `json:"entry_id"`
+	Title   map[string]string `json:"title"`
+	Say     map[string]string `json:"say"`
 }
 
 // HelperLearnedList is the list, and how many there are of each status.
@@ -73,15 +88,30 @@ type HelperLearnedAsk struct {
 const helperLearnedRows = 300
 
 const helperLearnedCols = `l.id, l.side, l.lang, l.kind, l.phrase, l.entries, l.status, l.why, l.red, l.locked, l.evidence, l.uses, l.good, l.bad, l.withdrawals,
-	l.live_at, l.watch_until, l.cool_until, COALESCE(u.display_name, ''), l.created_at, l.updated_at, l.checks`
+	l.live_at, l.watch_until, l.cool_until, COALESCE(u.display_name, ''), l.created_at, l.updated_at, l.checks, l.trial, l.trial_until, l.wait_until,
+	COALESCE(c.id, 0), COALESCE(c.title, '{}'), COALESCE(c.say, '{}')`
+
+const helperLearnedFrom = ` FROM helper_learned l LEFT JOIN users u ON u.id = l.by_admin LEFT JOIN helper_cards c ON c.learned_id = l.id`
 
 func (a *App) scanLearned(ctx context.Context, r interface{ Scan(...any) error }) (*HelperLearnedOf, error) {
 	var x HelperLearnedOf
 	var entries []string
-	var ev, ch []byte
+	var ev, ch, trial, title, say []byte
+	var card int64
 	if err := r.Scan(&x.ID, &x.Side, &x.Lang, &x.Kind, &x.Phrase, &entries, &x.Status, &x.Why, &x.Red, &x.Locked, &ev, &x.Uses, &x.Good, &x.Bad, &x.Withdrawals,
-		&x.LiveAt, &x.WatchUntil, &x.CoolUntil, &x.By, &x.CreatedAt, &x.UpdatedAt, &ch); err != nil {
+		&x.LiveAt, &x.WatchUntil, &x.CoolUntil, &x.By, &x.CreatedAt, &x.UpdatedAt, &ch, &trial, &x.TrialUntil, &x.WaitUntil, &card, &title, &say); err != nil {
 		return nil, err
+	}
+	if card > 0 {
+		x.Card = &HelperLearnedCard{ID: card, EntryID: help.PlatformID(x.Side, card)}
+		_ = json.Unmarshal(title, &x.Card.Title)
+		_ = json.Unmarshal(say, &x.Card.Say)
+	}
+	if x.Kind == "card" || x.Kind == "choose" {
+		var t help.TrialCount
+		if json.Unmarshal(trial, &t) == nil && t.Round > 0 {
+			x.Trial = &t
+		}
 	}
 	var e learnEvidence
 	_ = json.Unmarshal(ev, &e)
@@ -113,7 +143,7 @@ func (a *App) HelperLearnedOfAll(ctx context.Context, side, status, lang, kind s
 		return nil, ErrValidation("side is one of customer, merchant, hq, work, admin")
 	}
 	out := &HelperLearnedList{Items: []HelperLearned{}, Counts: map[string]int{}}
-	rows, err := a.DB.Query(ctx, `SELECT `+helperLearnedCols+` FROM helper_learned l LEFT JOIN users u ON u.id = l.by_admin
+	rows, err := a.DB.Query(ctx, `SELECT `+helperLearnedCols+helperLearnedFrom+`
 		WHERE ($1 = '' OR l.side = $1) AND ($2 = '' OR l.status = $2) AND ($3 = '' OR l.lang = $3) AND ($4 = '' OR l.kind = $4)
 		ORDER BY l.updated_at DESC, l.id DESC LIMIT $5`, side, status, lang, kind, helperLearnedRows)
 	if err != nil {
@@ -150,7 +180,7 @@ func (a *App) HelperLearnedOfAll(ctx context.Context, side, status, lang, kind s
 
 // HelperLearnedOne is one thing with where it came from.
 func (a *App) HelperLearnedOne(ctx context.Context, id int64) (*HelperLearnedOf, error) {
-	x, err := a.scanLearned(ctx, a.DB.QueryRow(ctx, `SELECT `+helperLearnedCols+` FROM helper_learned l LEFT JOIN users u ON u.id = l.by_admin WHERE l.id = $1`, id))
+	x, err := a.scanLearned(ctx, a.DB.QueryRow(ctx, `SELECT `+helperLearnedCols+helperLearnedFrom+` WHERE l.id = $1`, id))
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	}
@@ -184,7 +214,7 @@ func (a *App) HelperLearnedOne(ctx context.Context, id int64) (*HelperLearnedOf,
 }
 
 // HelperLearnedAct is what the platform does to a thing learned: withdraw,
-// lock, unlock or restore.
+// lock, unlock, restore, or use (what waits for the platform's 用上, ZS80).
 func (a *App) HelperLearnedAct(ctx context.Context, by, id int64, act string) (*HelperLearnedOf, error) {
 	var status string
 	var locked bool
@@ -209,6 +239,16 @@ func (a *App) HelperLearnedAct(ctx context.Context, by, id int64, act string) (*
 		if _, err := a.DB.Exec(ctx, `UPDATE helper_learned SET locked = $2, by_admin = $3, updated_at = now() WHERE id = $1`, id, act == "lock", nullID(by)); err != nil {
 			return nil, err
 		}
+	case "use":
+		if status != "waiting" {
+			return nil, bad
+		}
+		if _, err := a.DB.Exec(ctx, `UPDATE helper_learned SET by_admin = $2 WHERE id = $1`, id, nullID(by)); err != nil {
+			return nil, err
+		}
+		if err := a.helperLearnApply(ctx, id); err != nil {
+			return nil, err
+		}
 	case "restore":
 		if status != "withdrawn" && status != "hold" {
 			return nil, bad
@@ -220,7 +260,7 @@ func (a *App) HelperLearnedAct(ctx context.Context, by, id int64, act string) (*
 			return nil, err
 		}
 	default:
-		return nil, ErrValidation("act is withdraw, lock, unlock or restore")
+		return nil, ErrValidation("act is withdraw, lock, unlock, restore or use")
 	}
 	return a.HelperLearnedOne(ctx, id)
 }
@@ -271,7 +311,7 @@ func (a *App) helperMissLearn(ctx context.Context, ms []*HelperMiss) error {
 		entries           []string
 	}
 	byKey := map[[2]string]got{}
-	rows, err := a.DB.Query(ctx, `SELECT side, phrase, id, kind, status, why, entries FROM helper_learned WHERE phrase = ANY($1) AND kind IN ('word', 'order')
+	rows, err := a.DB.Query(ctx, `SELECT side, phrase, id, kind, status, why, entries FROM helper_learned WHERE phrase = ANY($1) AND kind IN ('word', 'order', 'card', 'choose')
 		ORDER BY (status IN ('watch', 'live')) , updated_at`, phrases)
 	if err != nil {
 		return err
@@ -289,9 +329,45 @@ func (a *App) helperMissLearn(ctx context.Context, ms []*HelperMiss) error {
 	if err := rows.Err(); err != nil {
 		return err
 	}
+	// an answer the night wrote of a group alike, or a wish (第三批): by the
+	// words, as the night puts questions together
+	type alikeRow struct {
+		got
+		side, phrase string
+	}
+	var alikes []alikeRow
+	arows, err := a.DB.Query(ctx, `SELECT side, phrase, id, kind, status, why, entries FROM helper_learned WHERE kind IN ('card', 'choose') AND status NOT IN ('merged')
+		UNION ALL SELECT side, phrase, id, 'wish', status, '', '{}' FROM helper_wishes ORDER BY 4 DESC, 3 DESC LIMIT 1000`)
+	if err != nil {
+		return err
+	}
+	for arows.Next() {
+		var x alikeRow
+		if err := arows.Scan(&x.side, &x.phrase, &x.id, &x.kind, &x.status, &x.why, &x.entries); err != nil {
+			arows.Close()
+			return err
+		}
+		alikes = append(alikes, x)
+	}
+	arows.Close()
+	if err := arows.Err(); err != nil {
+		return err
+	}
 	for i, m := range ms {
 		l := &HelperMissLearn{Phrase: phrases[i]}
-		if g, ok := byKey[[2]string{m.Side, phrases[i]}]; ok && phrases[i] != "" {
+		g, ok := byKey[[2]string{m.Side, phrases[i]}]
+		if !ok || phrases[i] == "" {
+			for _, x := range alikes {
+				if x.side == m.Side && help.AlikeAny(m.Text, x.phrase) {
+					g, ok = x.got, true
+					break
+				}
+			}
+			if ok && phrases[i] == "" {
+				l.Phrase = m.Text
+			}
+		}
+		if ok {
 			l.ID, l.Kind, l.Status, l.Why = g.id, g.kind, g.status, g.why
 			if len(g.entries) > 0 {
 				r := a.helperRef(ctx, m.Side, g.entries[0])

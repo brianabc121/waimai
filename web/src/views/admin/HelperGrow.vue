@@ -4,14 +4,16 @@
 // (ZS51–ZS56), week by week; the week's report as it will be (ZS79), the last
 // whole week against the one before; where 带我去 broke and where people said
 // the button was not there; and (第二批) what it learned by night, the words
-// and orders, HelperLearned. Nothing here is money but the model's cost of
-// all sides.
+// and orders, HelperLearned; (第三批上) the answers it wrote there too, and
+// what people want that the app does not have, HelperWishes. Nothing here is
+// money but the model's cost of all sides.
 import { computed, ref, watch } from 'vue'
 import { get } from '../../api'
 import { t } from '../../i18n'
 import { usd } from './aiUsage'
 import { fmtDateTime } from './util'
 import HelperLearned from './HelperLearned.vue'
+import HelperWishes from './HelperWishes.vue'
 import { pct, type Grow, type GrowWeek, type Side } from './helperAdmin'
 
 const props = defineProps<{ side: Side | '' }>()
@@ -58,7 +60,7 @@ const banner = computed(() => {
   let s = v.learning ? t('ad.fh.g.learning', { at: v.learn_at }) : t('ad.fh.g.keeping')
   const r = v.last_run
   if (v.learning && r) {
-    s += r.ended_at ? t('ad.fh.g.last_run', { d: r.day, n: (r.counts.word ?? 0) + (r.counts.order ?? 0), h: Object.values(r.held ?? {}).reduce((a, b) => a + b, 0), w: (r.counts.withdrawn ?? 0) + (r.counts.faded ?? 0) })
+    s += r.ended_at ? t('ad.fh.g.last_run', { d: r.day, n: (r.counts.word ?? 0) + (r.counts.order ?? 0) + (r.counts.card ?? 0), h: Object.values(r.held ?? {}).reduce((a, b) => a + b, 0), w: (r.counts.withdrawn ?? 0) + (r.counts.faded ?? 0) })
       : t('ad.fh.g.running', { d: fmtDateTime(r.started_at) })
   }
   return s + (v.since ? t('ad.fh.g.since', { d: fmtDateTime(v.since) }) : '')
@@ -82,6 +84,7 @@ const banner = computed(() => {
       </div>
 
       <HelperLearned :side="side" @ran="load" />
+      <HelperWishes :side="side" />
 
       <div class="card flush">
         <div class="head"><h3>{{ t('ad.fh.g.weeks') }}</h3></div>

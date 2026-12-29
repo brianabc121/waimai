@@ -133,6 +133,7 @@ var settingDefs = []settingDef{
 	{"HELPER_LEARN_KINDS", "helper", false, func(c *config.Config) *string { return &c.HelperLearnKinds }},
 	{"HELPER_LEARN_LIMITS", "helper", false, func(c *config.Config) *string { return &c.HelperLearnLimits }},
 	{"HELPER_LEARN_AT", "helper", false, func(c *config.Config) *string { return &c.HelperLearnAt }},
+	{"HELPER_LEARN_REVIEW", "helper", false, func(c *config.Config) *string { return &c.HelperLearnReview }},
 	// typed on the message assistant's "models" tab
 	{"AI_MODEL_PRICES", "ai_prices", false, func(c *config.Config) *string { return &c.AIModelPrices }},
 	// the human check of the self-service sign-up
@@ -878,7 +879,7 @@ func checkSetting(key, v string) error {
 		if _, err := parseHelperLearnAt(v); err != nil {
 			return err
 		}
-	case "HELPER_CUSTOMER_ON", "HELPER_MERCHANT_ON", "HELPER_WORK_ON", "HELPER_ADMIN_ON", "HELPER_TIPS_ON", "HELPER_MODEL_ON", "HELPER_ASK_TEACH", "HELPER_LEARN_ON":
+	case "HELPER_CUSTOMER_ON", "HELPER_MERCHANT_ON", "HELPER_WORK_ON", "HELPER_ADMIN_ON", "HELPER_TIPS_ON", "HELPER_MODEL_ON", "HELPER_ASK_TEACH", "HELPER_LEARN_ON", "HELPER_LEARN_REVIEW":
 		if v != "true" && v != "false" {
 			return ErrValidation(key + " must be true or false")
 		}

@@ -37,6 +37,12 @@ type Overlay struct {
 	Texts map[string]Text
 	// Order: side → what people pick first for a phrase (docs/HELPER_GROW_DESIGN.md ZS58)
 	Order map[string][]Order
+	// Trials: side → the answers the night wrote, in trial (ZS74): not
+	// served, the server gives them to half the people who ask like them;
+	// Wishes: side → what people look for that is not here (ZS63), for the
+	// server to say it noted it. Neither changes what is served.
+	Trials map[string][]Trial
+	Wishes map[string][]Wish
 
 	mu     sync.Mutex
 	merged map[string][]Entry

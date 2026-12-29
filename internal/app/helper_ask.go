@@ -160,7 +160,7 @@ type HelperAskIn struct {
 // answer, the options of a choose; {1} {2} in Say stand for their titles.
 type HelperAnswer struct {
 	AskID int64  `json:"ask_id"`
-	Via   string `json:"via"` // local, model
+	Via   string `json:"via"` // local, model, card (an answer in trial, docs/HELPER_GROW_DESIGN.md ZS74)
 	// Why the model did not answer: sure, off, limit, budget, failed, dropped
 	Why     string   `json:"why,omitempty"`
 	Kind    string   `json:"kind,omitempty"` // answer, choose, none
@@ -168,6 +168,10 @@ type HelperAnswer struct {
 	Entries []string `json:"entries"`
 	// Left: the model calls of today left to this person, when they have a limit
 	Left *int `json:"left,omitempty"`
+	// Noted: what they look for is one of the things people look for that
+	// the app does not have (ZS63); where nothing is found the helper says
+	// it noted it
+	Noted bool `json:"noted,omitempty"`
 }
 
 const (
@@ -304,6 +308,13 @@ func (a *App) HelperAsk(ctx context.Context, w HelperAsker, in HelperAskIn) (*He
 	}
 	if in.human {
 		return out, nil
+	}
+	// what people look for that is not here: the helper says it noted it,
+	// where it finds nothing (docs/HELPER_GROW_DESIGN.md ZS63)
+	out.Noted = help.WishFor(ov, in.Side, veiled) != nil
+	// an answer the night wrote, in trial: half get it (ZS74)
+	if given, err := a.helperTrialGive(ctx, ov, in.Side, lang, veiled, out); err != nil || given {
+		return out, err
 	}
 
 	cfg := a.helperCfg()
