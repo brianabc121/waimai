@@ -4,7 +4,7 @@
 // reload, ready-made sentences and pictures go through, and "read" shows.
 // Usage: BASE_URL=http://localhost:8080 node e2e/riderchat.cjs   (needs seed data and OTP_DEV_ECHO=true)
 const { chromium } = require('playwright')
-const { customerLogin } = require('./lib.cjs')
+const { customerLogin, pickRider } = require('./lib.cjs')
 const { mkdirSync, readFileSync, mkdtempSync } = require('node:fs')
 const { execFileSync } = require('node:child_process')
 const { tmpdir } = require('node:os')
@@ -57,14 +57,14 @@ const desk = await open({ width: 1280, height: 800 })
 await login(desk, 'cashier1')
 await desk.click(`.ord:has-text("${orderNo}")`)
 await desk.click('.detail button:has-text("接单")')
-await desk.waitForSelector(tid('assign-after-pack'))
+await desk.waitForSelector(tid('assign-after-pack'), { state: 'attached' })
 await desk.evaluate(async no => {
   const h = { 'X-Requested-With': 'e2e', 'Content-Type': 'application/json' }
   const o = (await (await fetch('/api/v1/merchant/branches/1/orders', { headers: h })).json()).orders.find(x => x.public_no === no)
   await fetch(`/api/v1/kitchen/orders/${o.id}/pack`, { method: 'POST', headers: h, body: JSON.stringify({ bags: 1, manifest_version: o.manifest_version }) })
 }, orderNo)
-await desk.waitForSelector('.detail select')
-await desk.selectOption('.detail select', await desk.locator('.detail select option[data-rider=rider1]').getAttribute('value'))
+await desk.waitForSelector('[data-testid=assign-rider]', { state: 'attached' })
+await pickRider(desk, 'rider1')
 // the order page learns about it by itself
 await cust.locator(tid('act-rider-chat')).waitFor()
 step(`order ${orderNo} has a rider, and the customer's order page offers "contact rider"`)

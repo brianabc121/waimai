@@ -8,7 +8,7 @@
 // refused and nothing is recorded; the new amount is collected.
 // Usage: BASE_URL=http://localhost:8080 node e2e/cash_change.cjs   (needs seed data, OTP_DEV_ECHO=true)
 const { chromium } = require('playwright')
-const { customerLogin, deskOrderId, checkTicket } = require('./lib.cjs')
+const { customerLogin, deskOrderId, checkTicket, pickRider } = require('./lib.cjs')
 const { mkdirSync } = require('node:fs')
 
 ;(async () => {
@@ -78,7 +78,7 @@ for (const it of order.items) {
 const packed = await desk.request.post(`${BASE}/api/v1/kitchen/orders/${orderId}/pack`, { headers: H,
   data: { bags: 1, manifest_version: order.manifest_version } })
 expect(packed.ok(), `packed: ${packed.status()} ${await packed.text()}`)
-await desk.selectOption('.detail select', await desk.locator('.detail select option[data-rider=rider1]').getAttribute('value'))
+await pickRider(desk, 'rider1')
 const rider = await open({ width: 390, height: 844 })
 await login(rider, 'rider1', '?next=/work')
 await rider.waitForURL('**/work**')

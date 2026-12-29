@@ -14,7 +14,7 @@
 // so the change is counted from that, the same at any hour.
 // Usage: BASE_URL=http://localhost:8080 node e2e/change_balance.cjs   (needs seed data, OTP_DEV_ECHO=true)
 const { chromium } = require('playwright')
-const { customerLogin, deskOrderId, checkTicket } = require('./lib.cjs')
+const { customerLogin, deskOrderId, checkTicket, pickRider } = require('./lib.cjs')
 const { mkdirSync } = require('node:fs')
 
 ;(async () => {
@@ -156,7 +156,7 @@ for (const it of order.items) {
 const packed = await desk.request.post(`${BASE}/api/v1/kitchen/orders/${placed.id}/pack`, { headers: H,
   data: { bags: 1, manifest_version: order.manifest_version } })
 expect(packed.ok(), `packed: ${packed.status()} ${await packed.text()}`)
-await desk.selectOption('.detail select', await desk.locator('.detail select option[data-rider=rider1]').getAttribute('value'))
+await pickRider(desk, 'rider1')
 step(`the desk's order page says ₱${change / 100} is kept; packed and given to rider1`)
 
 // with the rider the customer no longer changes it on their page: they say it at the door

@@ -270,6 +270,8 @@ expect(placed && placed.credit_wanted === cents && !placed.credit_paid && placed
 await owner.waitForSelector(tid('credit-pending-tag'))
 await owner.goto(`${BASE}/merchant/orders?order=${placed.id}`)
 await owner.waitForSelector(tid('detail-credit-pending'))
+await owner.click(tid('detail-more'))
+await owner.screenshot({ path: `${process.env.SHOTS_DIR || 'e2e/shots'}/balance-first-more.png` })
 await owner.click(tid('credit-spend-btn'))
 await owner.waitForSelector(tid('credit-spend-before'))
 expect(!(await owner.locator(tid('credit-spend-send')).isDisabled()), 'a new code can still be asked for')

@@ -2,6 +2,7 @@
 // their colours and texts, shared by the order list, kitchen and settings.
 import { extend, locale, t } from './i18n'
 import { multiBrand } from './brands'
+import './orderKind'
 
 extend({
   'ot.all': ['全部', 'All'],
@@ -12,6 +13,7 @@ extend({
   'ot.t.web': ['网店', 'Own link'],
   'ot.ds.staff': ['店员', 'staff'],
   'ot.ds.self': ['扫码', 'scan'],
+  'ot.to_table': ['去桌台', 'Go to table'],
   'ot.set.title': ['单号设置', 'Order number settings'],
   'ot.set.code': ['商家代码', 'Store code'],
   'ot.set.code_hint': ['2–8 位字母或数字，全平台唯一；代客单号以它开头', '2–8 letters or digits, unique on the platform; staff order numbers start with it'],
@@ -38,8 +40,16 @@ export function typeLabel(o: { order_type?: string; dine_source?: string; brand_
   return ty === 'dine_in' && o.dine_source ? `${base} · ${t('ot.ds.' + o.dine_source)}` : base
 }
 
+// The tabs of the 全部订单 page (docs/ORDER_TYPES_DESIGN.md §8.1): a goods order by where it came from, a service order
+// and a parcel shipment each a type of its own.
+export type AllType = OrderType | 'service' | 'parcel'
+export const allType = (o: { kind?: string; order_type?: string }): AllType =>
+  o.kind === 'service' || o.kind === 'parcel' ? o.kind : (o.order_type || 'web') as OrderType
+export const allTypeText = (x: AllType) => t(x === 'service' || x === 'parcel' ? 'ok.k.' + x : 'ot.t.' + x)
+
 export const typeColor: Record<string, string> = {
   dine_in: '#2f7d4f', staff: '#8a5a2b', platform: '#00b14f', mall: '#c2410c', web: '#2463a6',
+  service: '#7a4fa3', parcel: '#5b6470',
 }
 
 // colorOf is the tag colour of an order: its platform's colour, else its type's.

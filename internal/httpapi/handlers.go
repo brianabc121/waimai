@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -289,6 +290,7 @@ func customerView(o *app.Order) *app.Order {
 	// which delivery area an address fell in is the store's business
 	o.ZoneName, o.ZoneColor, o.ZoneDistanceM = "", "", nil
 	o.StaffNote, o.PlacedBy = "", ""
+	o.DeletedAt, o.DeletedBy = nil, ""
 	o.CreditWanted, o.CreditVerifyID = 0, 0
 	o.ShiftDay, o.ShiftID, o.ShiftName, o.ShiftColor = "", 0, "", ""
 	o.AdjReason, o.AdjBy, o.AdjApprovedBy, o.PayCheck, o.PayCheckNote = "", "", "", "", ""
@@ -711,7 +713,20 @@ func (s *Server) listOrders(c *gin.Context) {
 	if !ok {
 		return
 	}
-	orders, err := s.App.ListOrders(c, bid, c.Query("scope"), ids...)
+	var orders []*app.Order
+	var err error
+	if c.Query("all") == "1" {
+		// the 全部订单 page: every kind, those of the pages the person may open.
+		// Who is kept to a warehouse or a point, or is a partner's, has the
+		// shipments on their own page only, cut to what they may see.
+		sc := parcelScope(c, bid)
+		orders, err = s.App.ListAllOrders(c, bid, c.Query("scope"), app.AllKinds{
+			Service: permError(c, bid, pSvc) == nil,
+			Parcel:  permError(c, bid, pParcelRead) == nil && len(sc.WarehouseIDs) == 0 && len(sc.PointIDs) == 0 && !sc.Partner,
+		}, ids...)
+	} else {
+		orders, err = s.App.ListOrders(c, bid, c.Query("scope"), ids...)
+	}
 	if err != nil {
 		fail(c, err)
 		return
@@ -850,6 +865,9 @@ type orderCommand struct {
 	// CheckDigits: handing a delivery to its rider, the last 3 digits on
 	// the bag's ticket (docs/HANDOFF_CHECK_DESIGN.md §6.1)
 	CheckDigits string `json:"check_digits"`
+	// Returned: an order taken back from a rider who left, its bag is at
+	// the store again (docs/ORDER_ACTIONS_DESIGN.md §9)
+	Returned bool `json:"returned"`
 }
 
 func (s *Server) orderCmd(c *gin.Context, roles []string, fn func(id int64, in orderCommand) (*app.Order, error)) {
@@ -956,9 +974,120 @@ func (s *Server) rejectOrder(c *gin.Context) {
 	})
 }
 
+// cancelOrder cancels an order still at the store, or calls a whole table off.
 func (s *Server) cancelOrder(c *gin.Context) {
-	s.orderCmd(c, pCancel, func(id int64, in orderCommand) (*app.Order, error) {
-		return s.App.StaffCancel(c, id, in.ExpectedVersion, in.Reason, staffActor(c))
+	s.callOff(c, s.App.StaffCancel, s.App.CancelTable)
+}
+
+// callOff is orderCmd for what ends an order without a sale (cancel, delete):
+// goods by whoever may cancel orders; a dine-in bill (table) by them as well,
+// its dishes already made only by who may void those, or either once with a
+// manager's approval. An approval to void them covers the cancel too.
+func (s *Server) callOff(c *gin.Context, goods func(ctx context.Context, id int64, version int, reason string, actor app.Actor) (*app.Order, error),
+	table func(ctx context.Context, id int64, version int, reason string, actor app.Actor, canMade bool) (*app.Order, error)) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	bid, dine, err := s.App.OrderDineIn(c, id)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	// a key never ends a table: the tables' own calls are for that
+	if !dine || currentUser(c).Entry == app.EntryAPI {
+		s.orderCmd(c, pCancel, func(id int64, in orderCommand) (*app.Order, error) {
+			return goods(c, id, in.ExpectedVersion, in.Reason, staffActor(c))
+		})
+		return
+	}
+	canMade, err := s.callOffTable(c, bid)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	var in orderCommand
+	if c.Request.ContentLength != 0 && !bind(c, &in) {
+		return
+	}
+	o, err := table(c, id, in.ExpectedVersion, in.Reason, staffActor(c), canMade)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, forKitchen(c, o.BranchID, o))
+}
+
+// callOffTable says whether the person may call a table off, and whether with
+// dishes already made, using up the approval they brought when it is needed.
+func (s *Server) callOffTable(c *gin.Context, bid int64) (canMade bool, err error) {
+	err = permError(c, bid, pCancel)
+	if err != nil && err != errForbidden {
+		return false, err
+	}
+	canMade = permError(c, bid, pVoid) == nil
+	tok := c.GetHeader("X-Approval")
+	if tok == "" || err == nil && canMade {
+		return canMade, err
+	}
+	made, aerr := s.App.ApprovalGood(c, tok, bid, currentUser(c).ID, pVoid)
+	if aerr != nil {
+		return false, aerr
+	}
+	perms := pVoid
+	if err != nil {
+		perms = need(app.PermOrderCancel, app.PermOrderVoid)
+	}
+	if aerr := s.useApproval(c, bid, perms); aerr != nil {
+		return false, aerr
+	}
+	return canMade || made, nil
+}
+
+// deleteOrder takes an order off the store's lists, restoreOrder puts it back
+// (docs/ORDER_ACTIONS_DESIGN.md §5).
+func (s *Server) deleteOrder(c *gin.Context) {
+	s.callOff(c, s.App.DeleteOrder, s.App.DeleteTable)
+}
+
+// backToCounter, unpack and backToKitchen take an order a step back
+// (docs/ORDER_ACTIONS_DESIGN.md §9).
+func (s *Server) backToCounter(c *gin.Context) {
+	s.orderCmd(c, pHandle, func(id int64, in orderCommand) (*app.Order, error) {
+		return s.App.BackToCounter(c, id, in.ExpectedVersion, in.Returned, staffActor(c))
+	})
+}
+
+func (s *Server) unpackOrder(c *gin.Context) {
+	s.orderCmd(c, pHandle, func(id int64, in orderCommand) (*app.Order, error) {
+		return s.App.Unpack(c, id, in.ExpectedVersion, staffActor(c))
+	})
+}
+
+func (s *Server) backToKitchen(c *gin.Context) {
+	s.orderCmd(c, pHandle, func(id int64, in orderCommand) (*app.Order, error) {
+		return s.App.BackToKitchen(c, id, in.ExpectedVersion, staffActor(c))
+	})
+}
+
+// setBags corrects how many bags an order was packed in, before it leaves
+// (docs/ORDER_ACTIONS_DESIGN.md §8).
+func (s *Server) setBags(c *gin.Context) {
+	id, ok := s.orderScope(c, pHandle)
+	var in struct {
+		ExpectedVersion int `json:"expected_version"`
+		Bags            int `json:"bags"`
+	}
+	if !ok || !bind(c, &in) {
+		return
+	}
+	o, err := s.App.SetBags(c, id, in.ExpectedVersion, in.Bags, staffActor(c))
+	reply(c, o, err)
+}
+
+func (s *Server) restoreOrder(c *gin.Context) {
+	s.orderCmd(c, pCancel, func(id int64, _ orderCommand) (*app.Order, error) {
+		return s.App.RestoreOrder(c, id, staffActor(c))
 	})
 }
 

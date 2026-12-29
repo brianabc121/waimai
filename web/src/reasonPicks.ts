@@ -16,8 +16,9 @@ const PICKS: Record<ReasonKind, string[]> = {
   decline: [],
 }
 
-// reasonPicks are the reasons that fit the order: "too far" only for a delivery.
+// reasonPicks are the reasons that fit the order: "too far" only for a delivery; a table called off has its own.
 export function reasonPicks(kind: ReasonKind, serviceType: string): string[] {
+  if (kind === 'cancel' && serviceType === 'dine_in') return ['guests_left', 'wrong_table', 'sold_out', 'too_busy', 'duplicate']
   return PICKS[kind].filter(k => k !== 'far' || serviceType === 'delivery')
 }
 

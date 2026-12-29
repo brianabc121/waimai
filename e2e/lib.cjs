@@ -192,4 +192,13 @@ async function patientReads(ctx) {
   return ctx
 }
 
-module.exports = { customerLogin, addAddress, pinAddress, openExtra, pickZone, openAddressMap, toPlaza, deskOrderId, checkTicket, customerOrderNo, checkSheet, patientReads }
+// pickRider gives the order open on the desk to a rider: 更多 › 指派骑手 (or 更换骑手), then the name in the dialog
+// (docs/ORDER_ACTIONS_DESIGN.md §1). The entry comes once the order is packed.
+async function pickRider(desk, username) {
+  await desk.locator('[data-testid=assign-rider]').waitFor({ state: 'attached' })
+  await desk.click('[data-testid=detail-more]')
+  await desk.click('[data-testid=assign-rider]')
+  await desk.click(`[data-testid=rider-list] [data-rider=${username}]`)
+}
+
+module.exports = { pickRider, customerLogin, addAddress, pinAddress, openExtra, pickZone, openAddressMap, toPlaza, deskOrderId, checkTicket, customerOrderNo, checkSheet, patientReads }

@@ -463,7 +463,7 @@ export interface Order {
   run_mode?: 'drop' | 'pickup' | 'own'
   // to the rider carrying it: the place, the shelf a paid bag nobody came for is left at, the minutes to wait first (SJ29, SJ30)
   run_trip?: { place: string; shelf?: string; wait: number }
-  session_id: number | null; table_name: string; amount_received: number | null; payment_note: string
+  session_id: number | null; table_name: string; table_id?: number; amount_received: number | null; payment_note: string
   // what the customer said they will pay the rider with (docs/CASH_CHANGE_DESIGN.md §5.3)
   cash_tender?: number
   // how they want the change of that note: back in cash, into their balance at the store, or the notes back and the
@@ -490,6 +490,8 @@ export interface Order {
   // the discount at checkout can still change: before it leaves, a delivery also on its way
   // (adjust_departed: a reason is needed, only lower, the rider is told; docs/CASH_CHANGE_DESIGN.md §4)
   adjust_open?: boolean; adjust_departed?: boolean
+  // staff took it off the store's lists (docs/ORDER_ACTIONS_DESIGN.md §5)
+  deleted_at?: string; deleted_by?: string
   // the conversation between the customer and the rider (docs/RIDER_CHAT_DESIGN.md)
   rider_chat?: { open: boolean; unread: number }
   // dishes taken off and money given back by dish (docs/VOID_ITEM_DESIGN.md)
@@ -518,6 +520,8 @@ export interface Order {
   // phone, while the order waits at the counter, what the ticket is checked with (§5.1, §5.5)
   ticket_printed_at?: string | null; check?: RiderCheck
   // the note before and after its latest change: the kitchen's 备注已改
+  // the kitchen's screen: sent back there or to be packed again, and which dishes were made once already
+  sent_back?: { to: 'kitchen' | 'pack'; at: string; by: string; dishes?: number[] }
   note_change?: { from: string; to: string; at: string }
   // the customer's own changes (docs/ORDER_EDIT_DESIGN.md §7, at most 2) and their latest request
   customer_edits?: number; change_request?: ChangeRequest

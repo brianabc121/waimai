@@ -19,6 +19,8 @@ import '../officeStrings'
 import './chat/deskpage.css'
 import './chat/deskStrings'
 import DeskIcon from './chat/DeskIcon.vue'
+import DeskTabs from './chat/DeskTabs.vue'
+import type { DeskTab } from './chat/deskTabs'
 import { avaColour } from './chat/deskAva'
 import CustomerCard from './chat/CustomerCard.vue'
 import CustomerMoments from './chat/CustomerMoments.vue'
@@ -39,8 +41,9 @@ const stats = computed(() => deskStats(msgs.value))
 const pages = computed(() => Math.max(1, Math.ceil((data.value?.total ?? 0) / 20)))
 const infoOpen = ref(false)
 // the tabs: all, going on, closed, with a missed call (one at a time, like the customer messages)
-const tab = computed(() => filter.missed ? 'missed' : filter.state || 'all')
-function setTab(v: 'all' | 'active' | 'closed' | 'missed') { filter.state = v === 'active' || v === 'closed' ? v : ''; filter.missed = v === 'missed' }
+type TabKey = 'all' | 'active' | 'closed' | 'missed'
+const tab = computed<TabKey>(() => filter.missed ? 'missed' : filter.state || 'all')
+function setTab(v: TabKey) { filter.state = v === 'active' || v === 'closed' ? v : ''; filter.missed = v === 'missed' }
 
 // the numbers: how many conversations are going on, had a call nobody
 // answered, are closed. On the empty side (nothing picked) each a tap to
@@ -51,6 +54,12 @@ function setTab(v: 'all' | 'active' | 'closed' | 'missed') { filter.state = v ==
 // and a slow answer for the brand picked before replaced the next brand's
 // (review 21f1e0c F10a-11). One row each: the number is its total
 const counts = ref<{ active: number; missed: number; closed: number } | null>(null)
+const tabs = computed<DeskTab<TabKey>[]>(() => [
+  { key: 'all', label: t('rcd.f_all'), testid: 'rcd-f-all' },
+  { key: 'active', label: t('rcd.f_active'), testid: 'rcd-f-active' },
+  { key: 'missed', label: t('rcd.f_missed2'), n: counts.value?.missed, testid: 'rcd-f-missed' },
+  { key: 'closed', label: t('rcd.f_closed'), testid: 'rcd-f-closed' },
+])
 const countsRead = latest()
 async function loadCounts() {
   const brand = brandPick.value, mine = countsRead.next()
@@ -165,12 +174,7 @@ const custName = computed(() => current.value?.customer?.name || t('rc.customer'
             <option v-for="r in data.riders" :key="r.id" :value="r.id">{{ r.name }}</option>
           </select>
         </div>
-        <div class="dk-tabs" role="tablist">
-          <button type="button" role="tab" :class="{ on: tab === 'all' }" :aria-selected="tab === 'all'" data-testid="rcd-f-all" @click="setTab('all')">{{ t('rcd.f_all') }}</button>
-          <button type="button" role="tab" :class="{ on: tab === 'active' }" :aria-selected="tab === 'active'" data-testid="rcd-f-active" @click="setTab(tab === 'active' ? 'all' : 'active')">{{ t('rcd.f_active') }}</button>
-          <button type="button" role="tab" :class="{ on: tab === 'missed' }" :aria-selected="tab === 'missed'" data-testid="rcd-f-missed" @click="setTab(tab === 'missed' ? 'all' : 'missed')">{{ t('rcd.f_missed2') }}<b v-if="counts?.missed">{{ counts.missed }}</b></button>
-          <button type="button" role="tab" :class="{ on: tab === 'closed' }" :aria-selected="tab === 'closed'" data-testid="rcd-f-closed" @click="setTab(tab === 'closed' ? 'all' : 'closed')">{{ t('rcd.f_closed') }}</button>
-        </div>
+        <DeskTabs :tabs="tabs" :on="tab" @pick="k => setTab(tab === k ? 'all' : k)" />
         <div v-if="multiBrand()" class="ms-brands"><BrandSeg v-model="brandPick" :brands="brandsHere()" all data-testid="rcd-brand" /></div>
         <div v-if="data && !data.chats.length" class="ms-empty" data-testid="rcd-empty">{{ t('rcd.none') }}</div>
         <button v-for="c in data?.chats ?? []" :key="c.order_id" type="button" class="ms-row dk-row" :class="{ on: c.order_id === selectedId }" data-testid="rcd-row" :data-order="c.public_no" @click="pick(c)">

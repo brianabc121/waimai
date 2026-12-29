@@ -80,8 +80,16 @@ async function resetTea(page) {
   await saveForm(page)
 }
 
+// a template opens in a window over the list; a new one stays open after it is saved
+async function closeWindow(page) {
+  if (!(await page.locator(tid('ot-close')).count())) return
+  await page.click(tid('ot-close'))
+  await page.waitForSelector(tid('ot-editor'), { state: 'detached' })
+}
+
 // write a template on the tab: rows are [code, name, price] or names
 async function writeTemplate(page, purpose, name, title, rows, before) {
+  await closeWindow(page)
   await page.click(tid('ot-new'))
   await page.waitForSelector(tid('ot-start'))
   await page.click(tid(`ot-start-${purpose}`))
@@ -148,6 +156,7 @@ expect(timed.timed && timed.items[0].preset && timed.items[1].extra_min === 30, 
 step('a size whose 90 minutes add 30 minutes and 300, 60 minutes picked to start with')
 
 // the industries' examples
+await closeWindow(owner)
 await owner.click(tid('ot-starters'))
 await owner.waitForSelector(tid('ot-starter-sheet'))
 await owner.click(tid('ot-set-massage'))

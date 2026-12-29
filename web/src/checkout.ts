@@ -68,7 +68,6 @@ extend({
   'ck.rider_cash': ['收现金', 'Cash collected'],
   'ck.rider_online': ['顾客在线付', 'Paid online'],
   'ck.record_pay': ['记录付款方式', 'Record payment'],
-  'ck.edit_adj': ['改结账优惠', 'Change discount'],
   // store settings (§6.1)
   'ck.set_title': ['收款方式', 'Payment methods'],
   'ck.e_pay_none': ['至少要留一种收款方式（现金、刷卡或一种在线方式），不然账单没法记成已付', 'Keep at least one way to be paid (cash, card or one online method), or no bill can be marked paid'],

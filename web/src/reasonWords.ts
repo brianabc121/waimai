@@ -13,6 +13,8 @@ extend({
   'rs.r.wrong_address': ['地址找不到', 'Address not found'],
   'rs.r.refused': ['顾客拒收', 'Customer refused it'],
   'rs.r.not_wanted': ['顾客不要了', 'Customer no longer wants it'],
+  'rs.r.guests_left': ['客人走了', 'The guests left'],
+  'rs.r.wrong_table': ['开错桌', 'Wrong table'],
   'rs.picks': ['常用原因', 'Common reasons'],
   'rs.required': ['必填', 'Required'], 'rs.optional': ['选填', 'Optional'],
   'rs.ph': ['点上面的常用原因，或者自己写', 'Tap a reason above, or write your own'],

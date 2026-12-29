@@ -38,6 +38,15 @@ export TEST_DATABASE_URL='postgres://USER:PASS@localhost:5432/waimai_test?sslmod
 make pricing-check
 ```
 
+没装 Go 和 PostgreSQL 的电脑（只有 Docker）可以这样跑，用的是只在内存里的临时数据库，和本机店铺的数据分开，结果在 `.check/last.log`：
+
+```bash
+docker compose -f docker-compose.check.yml run --rm check pricing
+docker compose -f docker-compose.check.yml down
+```
+
+app 包的测试分成几组同时跑，每组一个自己的临时数据库，每组最后都跑一遍总核对（`zz_*_test.go`），跑完清点有没有漏跑的测试（`scripts/check/parallel.mjs`）；`check serial` 是原来一个一个跑的整套余额验算（含金额验算），用来对照。每组各自的日志是 `.check/part-*.log`。
+
 它跑三样东西：
 
 | 部分 | 文件 | 查什么 |
@@ -437,7 +446,7 @@ R 这一组是最重要的：任何一条改金额的路径如果绕开了 `load
 | LQ11 | **已付清的单也能改低**（出门前、出发后都能；Q4 A）：余额付的那份先退回余额（P4，`settleTenders`，BALANCE_CHECK.md B-S58）；代客记了已付（`payment_method = prepaid`）的，多收 = 预付的 + 余额付的 − 新应付，按 P6 退给顾客，骑手在路上的门口不收也不退（P9），送达后店员按原方式退。别的方式付清的（网上付、门口扫码已付）照旧不能改（`INVALID_STATE`，why `paid`），只能按商品退款 |
 | LQ12 | **送失败再送照旧**：送失败带回后改价，订单没有骑手在路上，不记 `rider_id`；重新出发后骑手门口收新数，送达照 LQ3 核对 |
 | LQ13 | **找零存余额不是订单的钱**（免找零第一批，`checkOrderChange` 逐单查，数据库约束 `cash_collections_given`、`cash_collections_stored` 也拦）：订单应付、实收、金额流水、营业额、账单抽成都不读它。送达收现金时骑手页面（店员替骑手确认、配送调度“完成”也一样）报顾客**实际给了多少**（`given`），核款记录记 `amount_given`、存的 `change_in`、找的 `change_cash`、门口实际的给法 `change_to`、那一刻这单最多能存多少 `change_cap`；`amount_collected` 照 P13 = min(给的, 门口要收)。给的 ≥ 门口要收：收的 = 门口要收，**给的 = 收的 + 存的 + 找的**；给的 < 门口要收：收的 = 给的，存的、找的都是 0，少收照 P2。顾客选了存（`credit`、`notes`）的单送达不带 `given` 回 422 `GIVEN_NEEDED`，什么都不记；没选存的单不带照旧（这几列为空）。下单时说 ₱1,000、门口只给 ₱500，就按 ₱500 算（样例 ZL-S4）。**核款前更正**（第二批，`FixChange`，BALANCE_CHECK.md W61）改的是这几列，订单的钱一分不动：骑手填错了给的钱或给法，店里在核款页改成实际的，存多了的从顾客储值本金收回、存少了的补存；顾客已经花掉、收不回的那部分记 `change_lost`（仍留在 `change_in` 里，算骑手替店里收了，骑手补），等式变成 **给的 + 收不回的 = 收的 + 存的 + 找的**（没更正过的单收不回的是 0）。只改骑手全额收了现金、还没核款的单（核过回 409 `CHANGE_FIX_CLOSED`，和现在记的一样回 409 `CHANGE_FIX_SAME`，给的少于门口要收回 422）；先看结果（`PreviewChangeFix`，同一段代码算完不落库）再确认（样例 ZL-S8、ZL-S11） |
-| LQ14 | **找零怎么分**（`pricing.ChangeSplit`、`NotesUpTo`、`ChangeMax`，`ChangeRule.plan`）：找零 = 给的 − 门口要收（收现金凑过整的 `cashDoorDue`，LQ4）。`cash` 存 0；`credit` 全存；`notes` 找的 = 现金表**纸币**凑得出、不超过找零的最大数（面额多打几个 0 也算得出、不卡住服务器：`notesFar`，审查 d70f746 B01…-8，手算在 `TestPricingCheckChange`），存的 = 找零 − 找的。存的 ≤ 每单最多存（`cash_rules.change_max`，0 = 最大纸币 − 最小现金单位，菲律宾 ₱999；平台填的不能超过储值上限，否则 422 `CHANGE_MAX_OVER`），超了回 422 `CHANGE_TOO_BIG`（带 `max`）；存完顾客在这家店的储值超过国家上限回 409 `STORED_CAP`（带 `room`）；国家没开储值或没开免找零、现金表没核对、店铺币种不是这个国家的、店铺开关关了、新店期、门店或顾客冻结、没有登录的顾客回 409 `CHANGE_OFF`（`details.why`：`country`、`store`、`new_store`、`frozen`、`cap`、`customer`、`notes`）。下单、顾客下单后改给法（`CustomerSetChangeTo`，骑手接单以后回 409 `CHANGE_WAY_CLOSED`）、送达三处都按那一刻的规则算；**店铺开关只管新的选择**，关之前选好的照做。门口的给法存得比顾客选的**少或一样**（找现金 < 找纸币 < 全存）骑手自己能改；**存得更多要顾客当面同意**（第二批）：骑手点“顾客同意”（请求带 `agreed`），不带回 409 `CHANGE_NOT_ASKED`。同意算**新的选择**（店铺开关关了回 `CHANGE_OFF`），核款记录记 `change_agreed`，顾客马上收到带骑手名字的消息，送达后 30 天内能在订单页点“不是我同意的”（`DisputeChange`，只记一次、不动钱；超过 30 天回 409 `CHANGE_DISPUTE_LATE`），店铺在核款页更正或者写核实结果（`CloseChangeDispute`）。按顾客选的存不了时骑手要自己点“改成找现金”，系统不替他改。**商家端外卖下单**（`StaffOrderInput.ChangeTo`）和下单后店员改（`StaffSetChange`，可以连顾客说的面额一起改）：不要验证码（钱是存给顾客的），按订单的手机号（带区号的完整号码）给顾客建账号，选了存的发消息告诉顾客；订单交给骑手（派了单、零钱跟着走了）或外部跑腿以后回 409 `CHANGE_WAY_CLOSED`，要改先把订单从骑手那里收回来。交给外部跑腿的单不存，发消息告诉顾客改成找现金。逐单查（`checkOrderChange`）：存得比顾客选的多，只能是门口同意过或店里更正过；记了“同意”的给法一定比顾客选的存得多 |
+| LQ14 | **找零怎么分**（`pricing.ChangeSplit`、`NotesUpTo`、`ChangeMax`，`ChangeRule.plan`）：找零 = 给的 − 门口要收（收现金凑过整的 `cashDoorDue`，LQ4）。`cash` 存 0；`credit` 全存；`notes` 找的 = 现金表**纸币**凑得出、不超过找零的最大数（**国家现金表核对过才有这一种**；全存不看核对没核对，brian 2026-12-28）（面额多打几个 0 也算得出、不卡住服务器：`notesFar`，审查 d70f746 B01…-8，手算在 `TestPricingCheckChange`），存的 = 找零 − 找的。存的 ≤ 每单最多存（`cash_rules.change_max`，0 = 最大纸币 − 最小现金单位，菲律宾 ₱999；平台填的不能超过储值上限，否则 422 `CHANGE_MAX_OVER`），超了回 422 `CHANGE_TOO_BIG`（带 `max`）；存完顾客在这家店的储值超过国家上限回 409 `STORED_CAP`（带 `room`）；国家没开储值或没开免找零、店铺币种不是这个国家的、店铺开关关了、新店期、门店或顾客冻结、没有登录的顾客回 409 `CHANGE_OFF`（`details.why`：`country`、`store`、`new_store`、`frozen`、`cap`、`customer`、`notes`）。下单、顾客下单后改给法（`CustomerSetChangeTo`，骑手接单以后回 409 `CHANGE_WAY_CLOSED`）、送达三处都按那一刻的规则算；**店铺开关只管新的选择**，关之前选好的照做。门口的给法存得比顾客选的**少或一样**（找现金 < 找纸币 < 全存）骑手自己能改；**存得更多要顾客当面同意**（第二批）：骑手点“顾客同意”（请求带 `agreed`），不带回 409 `CHANGE_NOT_ASKED`。同意算**新的选择**（店铺开关关了回 `CHANGE_OFF`），核款记录记 `change_agreed`，顾客马上收到带骑手名字的消息，送达后 30 天内能在订单页点“不是我同意的”（`DisputeChange`，只记一次、不动钱；超过 30 天回 409 `CHANGE_DISPUTE_LATE`），店铺在核款页更正或者写核实结果（`CloseChangeDispute`）。按顾客选的存不了时骑手要自己点“改成找现金”，系统不替他改。**商家端外卖下单**（`StaffOrderInput.ChangeTo`）和下单后店员改（`StaffSetChange`，可以连顾客说的面额一起改）：不要验证码（钱是存给顾客的），按订单的手机号（带区号的完整号码）给顾客建账号，选了存的发消息告诉顾客；订单交给骑手（派了单、零钱跟着走了）或外部跑腿以后回 409 `CHANGE_WAY_CLOSED`，要改先把订单从骑手那里收回来。交给外部跑腿的单不存，发消息告诉顾客改成找现金。逐单查（`checkOrderChange`）：存得比顾客选的多，只能是门口同意过或店里更正过；记了“同意”的给法一定比顾客选的存得多 |
 | LQ15 | **备零钱只备要找现金的那部分**（PS8 扩展，`changeToCarry`、`boardChange`）：顾客选 `credit` 的单备 0；`notes` 备纸币部分（按顾客说的面额算）；`cash` 和没说的照 PS8。按顾客选的存不了（规则关了、超上限）时照 PS8 全备。配送调度每单另给 `store`（要存的）；出发后改价按新的门口要收重算 |
 | LQ16 | **应交回和钱箱**（LQ9、P3 扩展，`HandIn`、`RiderCashHeld`、`Reconciliation`）：应交回 = 收了没核款的订单现金 + 这些单的找零存入 + 该交回的零钱；骑手手里现金也含找零存入；核款时找零存入和订单现金一起核、算在交回那天。对账钱箱一节“骑手已交回”拆成订单现金（`rider_returned`）和找零存入（`cash.change_in`），钱箱应有两项都加；还在骑手手里的找零存入另列（`change_pending`）。**找零存入不是营业额**：储值一节按存入那天另列（`stored.change_in`，不算充值、没有赠送），班次报表、总部财务的“储值收进”、店间往来（当充值算，BALANCE_CHECK.md W50）都读它 |
 
@@ -458,7 +467,7 @@ R 这一组是最重要的：任何一条改金额的路径如果绕开了 `load
 | PS1 | **配送页不算钱**（`boardDue`、`doorDue`、`RiderCashHeld`）：每单“门口要收”= 订单的 `due`（应付 − 余额付的 − 次卡付的 − 已预付的），收现金按国家凑整后的数（`cash_due`，LQ4），已付的单是 0，外卖平台的单是 0（平台收）；栏底“门口要收合计”：中栏（`awaiting_handoff`、`delivery_failed`、`awaiting_pickup`）和右栏（`out_for_delivery`、`arrived`）各自每单相加（`due_mid`、`due_right`），后端算；“骑手手里现金”= 这个骑手在这家店还没核款（`pending`）的实收相加（`cash_held`），不管哪天收的，和核款页同一张表；零钱方案第三批上起再加上零钱在外（LQ10），收的那份另给 `cash_taken` |
 | PS2 | **店员替骑手确认送达**（`RiderBack`，`POST /merchant/branches/{bid}/riders/{rid}/back`，要“处理订单”权限）：骑手回到店里，店员一次确认骑手手里还没点送达的单，每单“送到了”（带现金实收或门口在线付）或“送失败带回”（必须写原因，走 `failTx`）。送到了的走 `deliverTx`，和骑手点送达一模一样（P1、P4、P6、P9、P13 照旧，预付单多扣的余额照样退回 `returnOverpaid`），只是：操作人记店员、审计带骑手；**现金记在送这单的骑手名下**（`cash_collections.rider_id` = 任务的骑手），收钱的日子按点的那一刻（P3）；**不记送达点**（骑手在店里，位置不是顾客门口，`dropPin` 不跑）。每单带店员看到的“门口要收”（`due`），和现在的（`doorDue`，同 LQ3；收现金按凑过的 `cashDoorDue`，门口在线付按没凑的）不一样回 409 `AMOUNT_CHANGED`（带这单、`expected` 和现在的 `due`），整批什么都不记；骑手不是这单的骑手回 `NOT_THEIRS`；骑手自己已经在手机上点了同样结果的单跳过，不重复记。整批一个事务，带 `Idempotency-Key`。**例外（代码审查 4985cb9 B2-1，brian 2026-12-17 定）**：收现金凑整时金额验算对不上的单（`MONEY_CHECK`，见 LQ5）只跳过这一单（每单一个保存点，回滚的只有它），其他单照记，回复 `skipped` 列出跳过的单（单号、`MONEY_CHECK`），同一个键再点回同样的 `skipped`；一批全是这种单回 409 `MONEY_CHECK` |
 | PS3 | **一键交回**（`HandIn`，`POST /merchant/branches/{bid}/riders/{rid}/hand-in`，要“核款”权限）：应交回 = 这个骑手在这家店所有还没核款的实收相加（PS1 收的那份 `cash_taken`，包括刚确认的；连零钱一起交见 LQ9）。店员填实交，**等于应交回才做**：每条记交回 = 实收（`reconciled`），按交回那一刻进钱箱（P3），审计每条带 `hand_in`，另记一条 `cash.hand_in`；**不相等回 409 `HAND_IN_DIFF`（带应交回、实交、差多少），什么都不改**，不自动分摊差额，到核款页一单一单记。少收的单（P2）照样交回实收的那份，差额之后在核款页“补收了 / 差额不收了”。骑手手里没有回 `NOTHING_HELD`。同一个 `Idempotency-Key` 再点回第一次的结果 |
-| PS4 | **撤回派单、撤回出发、改派、平台骑手取走不动钱**：都不写金额、现金、余额。撤回出发只在这单没有 `cash_collections`（还没在门口收过钱）时能做，否则 409 `COLLECTED`；撤回出发后换人送，现金记在最后送达的骑手名下（样例 PS-S5） |
+| PS4 | **撤回派单、撤回出发、改派、平台骑手取走不动钱**：都不写金额、现金、余额。撤回出发只在这单没有 `cash_collections`（还没在门口收过钱）时能做，否则 409 `COLLECTED`；骑手已经离店的，店员确认袋子拿回店里后也能退回待交骑手（`BackToCounter`，ORDER_ACTIONS_DESIGN.md 第 9 节，`TestOrderStepsBack`），同样不动钱；撤回出发后换人送，现金记在最后送达的骑手名下（样例 PS-S5） |
 | PS5 | **交给外部跑腿**（`HandToCourier`，`POST /merchant/orders/{id}/courier`，要“处理订单”）：**不管门口要不要收钱**（brian 2026-12-21：“跑腿订单不需要去管是否需要收钱的问题”，推翻原来“门口要收 = 0 才能交”和代码审查 4985cb9 C-4“只剩零头也不能交”，docs/DISPATCH_DESIGN.md 第 26 节）。条件：外卖单、不是外卖平台的单、打包好了（`awaiting_handoff`，或送失败带回店里的 `delivery_failed`（SB2），否则 `ITEMS_NOT_READY`）、没有店里的骑手接着（否则 `HAS_RIDER`）。**跑腿出发时先把门口要收的钱交给店里**（brian：“跑腿出发的时候就需要由跑腿把钱给我们”）：未付、门口要收（`doorDue`，不凑整）> 0 的单，交出那一刻走 `courierPays`：付款方式空的记现金，现金按国家现金表凑整（`takeCash`，LQ5），预付过后来加单的补差价记 `topup_cash`、`amount_received` = 应付 − 余额付的（P1），订单记**已付**；没有骑手拿着，不写 `cash_collections`，钱算柜台现金，按交出（`paid_at`）那天进营业额和钱箱应有；`courier_jobs.paid_in` = 是、`cash` = 交的现金，审计 `courier.handed` 带 `paid_in`。已付、余额全付、应付 0 的单不收钱（`paid_in` = 否），照旧到送达才按原来的方式记已付。带上弹窗写的数（`due`，收现金按 LQ4 凑整后的门口要收）时，和现在的不一样回 409 `AMOUNT_CHANGED`，什么都不记（同 LQ3）。跑腿其实转账给店里的，在订单页改付款方式（`SetOrderPayment`，现金挪到那个方式那一行，凑整退回，`courier_jobs.cash` 跟着改成不凑整的数，因为跑腿交的就是那么多；样例 PS-S19）。一单一个跑腿，同一单已经交了别的跑腿回 `COURIER_ALREADY`，同样的（平台和骑手信息都一样）再点一次不重复记、不重复收。跑腿平台的名字店员自己写（1 到 40 个字，各国平台不一样），骑手信息、跟踪链接可不填（docs/DISPATCH_DESIGN.md 第 23 节）。跑腿费（店员手填，0 到 100,000.00；可不填，不填记 0）只记在 `courier_jobs`，**不进订单金额、营业额、账单、钱箱、余额**；对账另列“外部跑腿费（参考）”（按交出去的时间，条数含取消的，金额按店员最后填的），不参与任何合计。订单的配送费不变（样例 PS-S4、PS-S8、PS-S13）。**每张单都记下收到多少**（`amount_received` = 应付 − 余额付的，货到付款的也记）：这样出发后再多出来的门口要收才会把订单变回未付（PS6）；`topup_cash` 只在别的方式预付过的单上累加（审查 21f1e0c B34+B35-7，样例 PS-S15） |
 | PS6 | **外部跑腿送达和取消**（`CourierDone`、`CourierCancel`）：送达走 `deliverTx`，骑手记 0，不记送达点，审计带 `courier: true`；出发时跑腿已经交了钱，送达**不再收钱**、不写 `cash_collections`。万一出发后门口要收又多出来（出发后手填配送费，GZ9）还是未付，送达时按跑腿把这些交给店里记现金（同 `courierPays`，不再回 `NOT_PAID`）。应付 0、没用余额也没预付的未付单，跑腿送达记已付、不收钱、付款方式不写（代码审查 4985cb9 C-3，样例 PS-S7）。**取消**（页面上叫“没来取”：跑腿没来取、取消接单；送不到带回来的走 SB1 的“送失败带回”）：订单回中栏没派（`awaiting_handoff`），顾客收到“正在换人配送，请稍等”（`courier_off`），跑腿那条标“取消”，跑腿费照店员填的（可以改成 0；交出去时没填跑腿费的，取消时不再问）；出发时交过钱的（`paid_in`）**钱退还给跑腿**（`courierPaysBack`）：现金凑整退回（`undoCash`，应付回到凑整前），订单变回**未付**，货到付款的付款方式清空，预付过后来加单的 `amount_received` 回到预付的数、`topup_cash` 回 0，营业额和钱箱应有跟着回去（订单不再算在交出那天），审计 `courier.cancelled` 带 `paid_back`（样例 PS-S14）。**订单被关闭**（`closeOrder`：集运丢件赔付、外卖平台取消等）时进行中的跑腿一起标“取消”，跑腿费照店员填的，交过钱的同样先退给跑腿、按没付的单关闭（审计 `courier_paid_back`）；已关闭的单点跑腿送达或取消回 `INVALID_STATE`（C-5）。**出发后多出来的那一笔**（审查 21f1e0c B34+B35-7：原来货到付款的单出发时没记收到多少，300.00 的单路上加到 331.00 还算已付，那 31.00 永远收不上）：订单只为差额回到未付（`prepaidDue`），送达时跑腿把差额交给店里记现金，`courier_jobs.cash` 是两次交的合计，预付单的 `topup_cash` 也是两次现金的合计；这时取消跑腿，退还的是跑腿交过的（出发时那一笔），订单的 `amount_received` 回到预付的数（货到付款的清空），门口要收是新的应付；凑整退回（`undoCash`）以后按收到的重新定已付还是未付（`prepaidDue`）（样例 PS-S15）。**出发时记了现金、后来改成转账的**，退还的是改过以后的整笔，订单上不留“顾客预付了几毛”（审查 d70f746 B35+B41-5，样例 PS-S19）。出发后订单变少、跑腿交多了的，送达后退给跑腿，见 PS12 |
 | PS7 | **忙碌程度只改时间不改钱**（`SetBusy`、`SetBusyMinutes`）：四档（不忙、正常、忙、很忙）各加几分钟，默认 −15、0、+15、+30，店主改（−60 到 120，越忙不能越少）。顾客看到的预计送达 = max(5, 配送区的分钟 + 现在这档的分钟)；配送页的承诺时间按接单那一刻的那档算（`branch_busy_log`）。配送费、起送价、订单金额都不变（样例 PS-S6） |
@@ -553,6 +562,18 @@ R 这一组是最重要的：任何一条改金额的路径如果绕开了 `load
 | LJ1 | **算法只有一份**（`memberTotalsSQL`，`internal/app/member_totals.go`）：会员的单 = 同一品牌（总部品牌是全部分店）记在会员名下的，加上同一手机号的，一张单只算一次，不算拒单和取消的；消费 = 其中和会员所在门店同一币种的 `total` 相加。退款不改 `total`，所以退过款的单照旧算进消费；退货、加单、改价改了 `total`，累计跟着变。会员列表每一行、会员详情显示的数都是当时用它现算的 |
 | LJ2 | **存下来的只用来排序和筛“常去、最近在哪家店”**，收钱、退款、发券、扣余额一律不看它。订单或会员一变，数据库触发器记一行“待重算”，后台任务 `member_totals` 几秒内把那位会员整个重算，不加一减一；打开列表时先把自己店（总部是自己的品牌）还没重算的几位算完（200 行以内）再排，不管别家店还有多少在等，所以刚下的单马上排得到，只有自己一次变动很多时（搬品牌、导入会员）才晚几秒 |
 | LJ3 | **每晚验算**（后台任务 `stored_check`）：最近一天算过的全部，加上全部会员的三十分之一，和现算的比。消费对不上：记进 `stored_faults`，按消费排序改回现算，告警，等平台管理员看过点“按现算的重算”；单数、日期、门店对不上：自动重算并留一行 |
+
+### 2.2t 订单详情里取消整桌、删除堂食单、更正堂食付款方式（编号 ZT，“整桌”的拼音；docs/ORDER_ACTIONS_DESIGN.md 第 12 节）
+
+**不改计价引擎**：取消整桌就是把桌上每道菜按现有的退菜（`voidLine`）退掉，最后只重算一次；删除只写 `deleted_at`；更正付款方式还是 `SetOrderPayment`。
+
+| 编号 | 规则 |
+|---|---|
+| ZT1 | **取消整桌 = 整桌的菜一次退完**（`CancelTable`、`cancelTable`）：先退买的（赠品跟着走），全部退完后引擎算一次：小计、优惠、服务费、税、应付都是 0；金额流水**只有一条** `void` = −原应付；这次退的每条退菜记录都写“原应付 → 0”，之前单独退过的那几条不改。账单记“已取消”、原因是店员写的，桌台空出来，不算营业额、不进对账。只有还没结账的桌能取消；再点一次不变；和结账同时点，只有一个成 |
+| ZT2 | **报损和库存照退菜的规则**：没开始做的回库存；已经开始做的、上过桌的算报损，后厨看板提醒。有这种菜时要“退已做的商品”（`order.void`）权限或者经理对它的授权，没有就整张单什么都不动；只有“取消订单”的授权不够 |
+| ZT3 | **余额付过的自动退回**（`settleTenders`）：应付变 0，用余额付的全部按原路退回那位顾客，一张凭证（BALANCE_CHECK.md ZT-S2） |
+| ZT4 | **删除、恢复堂食单不动钱**（`DeleteTable`、`RestoreOrder`）：还开着的桌先照 ZT1 取消，同一次提交；已取消、退过桌的直接删；结过账的算营业额，不能删（409 `ORDER_DELETE`，`done`） |
+| ZT5 | **更正堂食付款方式**（`SetOrderPayment`，只有已结账的）：现金改成刷卡、收款码等，凑整退回（LQ5），**实收改成应付 − 余额付的**（结账时存的是顾客给的面额，200.00 付 174.00；刷卡收的正好是账单，不找零）；钱箱应有跟着减。改回现金只改记录，不再凑整（同 LQ-S11） |
 
 ### 2.2s 竞价推广的点击价（编号 TG；docs/MALL_ADS_DESIGN.md 第 7、8 节）
 
@@ -726,7 +747,7 @@ R 这一组是最重要的：任何一条改金额的路径如果绕开了 `load
 | 125 | 店铺统计：关闭原因选“其他”的送失败单也算（规则 TJ2，审查 21f1e0c B37-3）：不管库存的店，卤肉饭 159.00：A 2 份联系不上、B 3 份其他（“顾客搬走了”）、C 1 份地址错了，都关闭 → 关闭 3 张；带回 3 张、2 + 3 + 1 = 6 份、318.00 + 477.00 + 159.00 = 954.00（`TestReviewR11FailedClosedOther`） |
 | 126 | 零钱给了以后顾客用余额付清，改派给别的骑手（规则 PS8、PS9、LQ8，样例 PS-S17，审查 21f1e0c B34+B35-6、F14-4）：M 331.00 + 49.00 = 380.00 说用 ₱500（备 120.00）、N 306.00 + 49.00 = 355.00 说用 ₱400（备 45.00）。M 带 120.00 派给 Rommel（钱箱 −120.00）→ 顾客用余额付清 M（门口 0，看板：已给 120.00、带回 120.00）→ 页面还带着门口 380.00 改派回 `AMOUNT_CHANGED`、N 填 401.00 回 `CHANGE_OVER`，都不动钱箱 → M、N 一起改派给 Juan：Rommel 的 120.00 收回、Juan 只带 N 的 45.00，零钱给 165.00、收回 120.00、钱箱 −45.00（`TestPricingSamplePSS17_PaidSinceGoesToAnotherRider`） |
 | 127 | 货到付款找零存进店铺余额（免找零第一批，规则 LQ13–LQ16，BALANCE_CHECK.md W59、W60、W62；样例 ZL-S1–ZL-S7）：套餐 381.00 + 配送费 49.00 = 430.00，说用 ₱1,000、全存：备零钱 0、送达存 570.00、交回 1,000.00、钱箱 +1,000.00、营业额 430.00 → 下一单 415.50 用余额付、剩 154.50 退现金；363.10 凑到 363.00 说用 ₱500、找纸币：找 100.00、存 37.00、备零钱 100.00；说 ₱1,000 门口给 ₱500（存 70.00）、给刚好（不存）、给少了（少收 30.00）、门口改找现金（找 570.00）、选找现金的门口不能存、什么都没说的照记、店员替骑手确认；出发后打 9 折 391.90 凑到 391.00、存 609.00，旧页面回 `AMOUNT_CHANGED`；80.00 用 ₱2,000 全存回 `CHANGE_TOO_BIG`、找纸币存 20.00；店铺开关、储值上限、冻结、国家开关、没登录；顾客下单后改给法到骑手接单为止，每步 `checked`（`TestPricingSampleZLS1_ChangeStored`、`…ZLS3_NotesBack`、`…ZLS4_AtTheDoor`、`…ZLS5_DiscountOnTheWay`、`…ZLS7_Limits`、`TestChangeWayAfterOrdering`、`TestBalanceSampleChangeAfterBalance`、`TestBalanceSampleChangeChain`；算法 `TestPricingCheckChange`；接口 httpapi `TestChangeBalanceOverHTTP`；页面 `e2e/change_balance.cjs`） |
-| 128 | 免找零第二批：商家替顾客选给法、门口顾客同意、核款前更正（规则 LQ13、LQ14，BALANCE_CHECK.md W60、W61；样例 ZL-S8、ZL-S10、ZL-S11）：商家端外卖下单 430.00、说用 ₱1,000、找纸币：找 550.00、存 20.00，不要验证码、发消息；店员改成全存 570.00、找现金、₱500 找纸币（找 50.00、存 20.00）；派给骑手后改不了（`CHANGE_WAY_CLOSED`），收回来又能改；顾客选了找现金、门口同意全存 570.00（不带同意回 `CHANGE_NOT_ASKED`，店铺开关关了回 `CHANGE_OFF`），顾客点“不是我同意的”，店里更正成找现金：收回 570.00、骑手应交回 430.00；骑手把 ₱500 填成 ₱1,000 存了 570.00，更正后存 70.00、收回 500.00，顾客已经花掉 415.50 的只收得回 154.50、345.50 记骑手名下；同一张单连改四次（补存 500.00、改找纸币、改找现金、改成刚好）；核过款回 `CHANGE_FIX_CLOSED`；只有手机号的单门口同意时建账号；交给外部跑腿的不存，每步 `checked`（`TestPricingSampleZLS10_StaffOrder`、`…ZLS11_AgreedAtTheDoor`、`TestBalanceSampleZLS8_FixBeforeCount`、`…ZLS8_SpentMeanwhile`、`TestChangeFixMoreAndWay`、`TestChangeAgreedForANumberAlone`、`TestChangeWithAnOutsideCourier`；改坏了能抓到 `TestBalanceChangeCheckCatchesTampering`；接口 httpapi `TestChangeBalanceOverHTTPDesk`；页面算法 `web/tests/changesplit.test.mjs`；页面 `e2e/change_balance2.cjs`） |
+| 128 | 免找零第二批：商家替顾客选给法、门口顾客同意、核款前更正（规则 LQ13、LQ14，BALANCE_CHECK.md W60、W61；样例 ZL-S8、ZL-S10、ZL-S11、ZL-S12）：商家端外卖下单 430.00、说用 ₱1,000、找纸币：找 550.00、存 20.00，不要验证码、发消息；店员改成全存 570.00、找现金、₱500 找纸币（找 50.00、存 20.00）；派给骑手后改不了（`CHANGE_WAY_CLOSED`），收回来又能改；顾客选了找现金、门口同意全存 570.00（不带同意回 `CHANGE_NOT_ASKED`，店铺开关关了回 `CHANGE_OFF`），顾客点“不是我同意的”，店里更正成找现金：收回 570.00、骑手应交回 430.00；骑手把 ₱500 填成 ₱1,000 存了 570.00，更正后存 70.00、收回 500.00，顾客已经花掉 415.50 的只收得回 154.50、345.50 记骑手名下；同一张单连改四次（补存 500.00、改找纸币、改找现金、改成刚好）；核过款回 `CHANGE_FIX_CLOSED`；只有手机号的单门口同意时建账号；交给外部跑腿的不存，每步 `checked`（`TestPricingSampleZLS10_StaffOrder`、`…ZLS11_AgreedAtTheDoor`、`…ZLS12_TableNotChecked`、`TestBalanceSampleZLS8_FixBeforeCount`、`…ZLS8_SpentMeanwhile`、`TestChangeFixMoreAndWay`、`TestChangeAgreedForANumberAlone`、`TestChangeWithAnOutsideCourier`；改坏了能抓到 `TestBalanceChangeCheckCatchesTampering`；接口 httpapi `TestChangeBalanceOverHTTPDesk`；页面算法 `web/tests/changesplit.test.mjs`；页面 `e2e/change_balance2.cjs`） |
 | 129 | 外部跑腿多交的钱退给跑腿（规则 PS12、P1、P3、P4、P6、PS5、PS6，样例 PS-S18；brian 2026-12-23 定）：E 货到付款 251.00 + 49.00 = 300.00，跑腿出发交 300.00 → 路上手填配送费 20.00：预览先写出“跑腿多交 0 → 29.00”，改完应付 271.00、仍已付、跑腿多交 29.00，送达前记不了（`OVERPAID_NOT_YET`），顾客那边没有多收（`NOT_OVERPAID`）；这天营业额 +271.00、柜台现金 +271.00、跑腿多交 +29.00、钱箱应有 +300.00 → 跑腿送达（审计带 29.00）→ 退 30.00、0 被拒，先退 10.00、再退剩下的 19.00（同一个幂等键再点不重记），再退回 `NOT_OVERPAID`；钱箱应有 +271.00。K GCash 预付 208.00、加单到 459.00、跑腿交 251.00 → 手填 20.00：430.00，多出来的 29.00 全是跑腿的、顾客多收 0；GCash +208.00、现金差额 +222.00、钱箱应有 +251.00，退给跑腿以后 +222.00。L 同 K，出发后改实收 159.00（预览 0 → 251.00、0 → 49.00）：多出来 300.00 = 跑腿 251.00（现金）+ 顾客 49.00（GCash），各退各的、谁也不能多退 0.01。M 余额付 100.00、门口 200.00、跑腿交 200.00 → 手填 20.00：余额退回 29.00（付 71.00），跑腿没有多交。G 手填 20.00 以后跑腿没来取：300.00 全退跑腿，不再有多交，订单 271.00 未付。每一步 `checked`，最后 `walletClean`（app 包 `TestPricingSamplePSS18_CourierHandedOverTooMuch`；检查本身会报 `TestCourierOverCheckReports`；接口、核款页列表、对账、谁能点、顾客看不到 httpapi `TestCourierHandedOverTooMuchOverHTTP`；页面 `e2e/courier_over.cjs`） |
 | 130 | 自建群拼单：每人应给发起人多少（规则 HD1–HD7、HD4a，样例 HD-S1–HD-S10，docs/USER_GROUP_DESIGN.md 第 12 节）。店：不含税、没有服务费和包装费、配送费 49.00、满 300 减 30。A 卤肉饭 150.00、B 牛肉面 180.00、C 奶茶 90.00 → 应付 439.00，每行的优惠 10.71 / 12.86 / 6.43，应给 155.63 / 183.47 / 99.90；报价里的预览 = 下单后存的“原来” = 页面读到的；B 读到自己 183.47、发起人读到别人一共 283.37；商家订单“拼单 3 人”、每行第几个人、没有群名；发起人的订单列表写群名，别人的订单列表里没有这张单。送达后顾客原因退 C 的奶茶 90.00 → 160.58 / 188.42 / 0（HD-S6）→ 店铺原因退 B 的牛肉面 167.14 → 181.86 / 0 / 0 → 退 A 的卤肉饭（最后一个，连费用）181.86 → 0 / 0 / 0。同样的单：顾客原因退 B 的牛肉面只退 150.00 → 163.79 / 17.14 / 108.07（HD-S9）；店铺原因退 C 的奶茶建议 83.57、店员退 50.00 → 163.79 / 191.64 / 33.57（HD-S8）；出餐前店铺原因退货 B 的牛肉面 → 应付 271.86，163.79 / 0 / 108.07，“原来”还是 155.63 / 183.47 / 99.90；发起人加单一份小菜 30.00 → 469.00，184.34 / 184.33 / 100.33，新加的行算发起人的；接单前取消 → 全是 0。两个人、发起人的无门槛券 25 + 配送费券 20、配送费 59、包装费 5 → 399.00，190.16 / 208.84（HD-S2）；退 A 两杯里的一杯 90.00 → 103.12 / 205.88（HD-S7）；一笔退 A 一杯和 B 的炸鸡、建议 290.00 只退 200.00 → 150.09 / 48.91（HD-S10）。平台券 80 比配送费多 → 129.00，120.94 / 8.06（HD-S3）；平台券 30 → 349.00，159.50 / 189.50（HD-S3b）。税和服务费另计 → 512.97，437.59 / 75.38（HD-S4）；含税 → 234.00，137.00 / 97.00（HD-S5）。买奶茶送糖：赠品算带出它的人的，289.00 → 174.50 / 114.50。改坏数据：行上写了拼单外的人 → HD2、HD3；`owed` 多 1 分 → HD5；普通订单的行写了 `added_by` → HD2。每步 `checked` | `internal/pricing` `TestPricingCheckSamples`（HD-S1–HD-S5）、`TestPricingCheckGroupSplit`、`TestPricingCheckGroupRefund`；`TestGroupOrderSampleHDS1`、`TestGroupOrderSampleHDS2`、`TestGroupOrderSampleHDS3S4S5`、`TestGroupOrderLinesAndCheck`；httpapi `TestGroupOrderOverHTTP` |
 | 131 | 自建群拼单：下单前后不该动钱的地方（规则 HD1、ZQ29、ZQ30）：只有发起人能报价和下单（别人 `GORDER_STARTER`），还在收商品时不能报价（`GORDER_TAKING`），已下单、取消、作废的不能再报价（`GORDER_OVER`），服务方式或店铺和发起时不一样 `VALIDATION`；报价的商品行只认拼单购物车，页面另传的不算；报价以后购物车变了，下单 `QUOTE_CHANGED`、拼单还在；卖完的商品报价 `ITEM_UNAVAILABLE`，发起人删掉那一行再下单；同一个幂等键再下单是同一张订单；自取拼单 180.00 + 150.00 → 各付各的、整单份 0；“已收到”只是记一笔，不动任何金额，只有发起人和那个人自己看得到 | `TestGroupOrderStartAndAdd`、`TestGroupOrderEndsAndIsRead`；httpapi `TestGroupOrderOverHTTP` |
@@ -779,6 +800,7 @@ R 这一组是最重要的：任何一条改金额的路径如果绕开了 `load
 | 178 | 广场分类信息的竞价推广第二批上②：推一推和二手的广告（docs/LISTING_ADS_DESIGN.md 第 7、9.2、20.4 节；规则 TG77、TG80、TG84、TG86、TG89–TG91、TG93）。不改订单金额；个人的二手在“附近”的搜索里拿第 1 位（q 1.10 × 1.16 × 1.20 = 1.53，TG-S19，只有它一个所以收底价 ₱0.50），标成本人推的、不写哪家店；“最新”和不带 `ads=1` 不出；本人自己点、同一个人再点不收钱；每天最多 ₱20.00，那天已收 ₱19.60 时 ₱0.62 那次不收、当天停（TG-S21）；能花的只剩 ₱0.50、出价 ₱0.80 时不出广告、点之前的卡不收钱、只发一次消息（TG-S24）；个人的房源在“最新”第 2 位、收房屋底价 ₱2.00、R 1.00；开推一推的拒绝（每天最少、底价、天数、一条一个、一个人五个、免费送、已预订、分类关了、新账号、禁投、申请退回期间）；整点 `tgc_charge`（B-S99、B-S101） | `TestPricingCheckSamplesTg`（TG-S19、TG-S21）；`TestTgBoostMarket`（TG-S19、TG-S21）、`TestTgBoostShort`（TG-S24）、`TestTgBoostHome`、`TestTgBoostRefusals`、`TestTgcClicksCheckCatches`、余额样例 B-S99（`TestBalanceSampleTgcBoost`）、B-S101（`TestBalanceSampleTgcSpentStays`），都最后 `walletClean` |
 | 179 | 广场分类信息的竞价推广第三批上：招聘的广告（docs/LISTING_ADS_DESIGN.md 第 5.1、6.1、20.7 节；规则 TG74、TG75、TG84、TG86、TG88）。不改订单金额，也不改工资（TG104）；十份职位按“附近”，第 2、6 位两个推广位：门店好味餐厅的服务员完整度 100（投递 4 份、2 份 48 小时内打开，正好一半算）、离 1.8 km，q 1.2 × 1.00 × 1.1 = 1.32，出价 ₱3.00 拿第 2 位、收 ₱2.10；个人李太太的育儿阿姨完整度 75、离 4.2 km，q 1.10，出价 ₱2.50 拿第 6 位、后面没人收底价 ₱1.00；阿明的司机完整度 35 不能推（TG-S25）；“最新”“工资”“更远的”、不带 `ads=1` 不出；同一个人再点、本人自己点不收钱；有还在处理的举报的不出；门店的招聘计划只能选自己的职位、出价不低于底价；整点门店一张 `tg_charge` ₱2.10、个人一张 `tgc_charge` ₱1.00；一小时里商城和招聘的点击合成一张 `tg_charge`（B-S104） | `TestPricingCheckSamplesTg`（TG-S25）；`TestTgJobsList`（TG-S25）、余额样例 B-S104（`TestBalanceSampleTgJobs`），都最后 `walletClean` |
 | 180 | 广场分类信息的竞价推广第三批下：带来的咨询、按频道和按条目的数据、频道和条目两列（docs/LISTING_ADS_DESIGN.md 第 9.3、10、20.9 节；规则 TG99）。不改订单金额、不改点击价，咨询不收钱；数据页按天 / 位置 / 频道 / 条目都按手算（TG-S26）：嘉华 5 次点击收 4 次 20.04、咨询 3、每个 6.68，王府 3 次 6.00、咨询 1、每个 6.00，个人推一推 1.17、咨询 1；登录的人点了 24 小时内在这个条目上聊一聊、看电话、约看房、站内咨询、投递才算，点之前问的、25 小时以后的、没登录的不算，同一个人同一个条目只算一次、种类按第一次；只看商城的那天是 0；点击明细、月账单、举报都带频道和条目，月账单按天 × 品牌 × 频道分行、合计不变；平台总览按频道：房屋多 8 次点击、7 次收费、26.04 | `TestPricingCheckSamplesTg`（TG-S26）；`TestTgListingAsks`、`TestTgBoostAsks`（TG-S26），都最后 `walletClean`；接口 `TestTgAdsOverHTTP`（按频道、只看房屋、二手没有门店计划 `TG_CHANNEL`、按条目导出） |
+| 184 | 订单详情里取消整桌、删除堂食单、更正堂食付款方式（规则 ZT1–ZT5、LQ5，样例 ZT-S1、ZT-S3，BALANCE_CHECK.md ZT-S2；docs/ORDER_ACTIONS_DESIGN.md 第 12 节。181–183 在主线上）：500.85 的一桌取消 → 应付 0、流水一条 −500.85，鸡（做好）、茶（在做）报损、限量菜没做回库存还能再卖；没有权限整单不动；带赠品的桌先退一杯茶 144.90 → 72.45，再取消 → 0，流水 −72.45，前一条退菜记录不变；没做的菜和瓶装水不要授权；空桌也能取消；结过账的、不是堂食的拒绝；取消和结账同时点十轮，每轮只成一个；删除 → 恢复金额不动 | `table_cancel_test.go`（`TestPricingSampleZTS1_CancelTable`、`TestCancelTableWhich`、`TestCancelTableWithGifts`、`TestCancelTableVersusClose`、`TestTableDeleteAndRestore`、`TestPricingSampleZTS3_TablePaymentPutRight`）、`internal/httpapi/table_cancel_test.go` |
 
 ---
 
@@ -3549,7 +3571,7 @@ ZL-S1 的店。小单 31.00 + 49.00 = **80.00**。
 - 店铺把开关关了：新下单选全存回 409 `CHANGE_OFF`（`store`），找现金照下；**关之前选好的单照存**（430.00 给 1,000.00 存 570.00）
 - 储值上限：顾客已有 20.00 + 570.00 = 590.00，国家上限改成 1,000.00 → 还能存 **410.00**；430.00 说用 ₱1,000（570.00）回 409 `STORED_CAP`；说用 ₱500（70.00）可以
 - 顾客账户被冻结：订单上写存不了（`frozen`）、570.00 全找现金；骑手照原样点送达回 `CHANGE_OFF`，点“改成找现金”：收 430.00、找 570.00、存 0
-- 国家关了免找零、现金表没核对、国家关了储值：都是 `CHANGE_OFF`（`country`），店铺付款设置写“平台还没有在本国开放”；没登录的报价写 `customer`
+- 国家关了免找零、国家关了储值：都是 `CHANGE_OFF`（`country`）；现金表没核对的照样能全存（ZL-S12，brian 2026-12-28 改），店铺付款设置写“平台还没有在本国开放”；没登录的报价写 `customer`
 
 ### 顾客下单后改给法（真库测试 `TestChangeWayAfterOrdering`，规则 LQ14、LQ15）
 
@@ -3587,6 +3609,15 @@ ZL-S1 的单（430.00，说用 ₱1,000，选的是找现金）。骑手没带�
 - 店铺关了开关以后：选了找现金的单门口同意全存回 409 `CHANGE_OFF`（新的选择）；关之前选了全存的照存
 - 另一张选了找现金的单，门口同意“找纸币”：找 **550.00**、存 **20.00**；顾客提异议，店里核实没问题、写下结果（不写结果回 422）：顾客收到消息，订单页写“店铺已核实”；再核实一次回 `INVALID_STATE`
 - 按顾客自己选的存的单也能提异议；送达超过 30 天回 409 `CHANGE_DISPUTE_LATE`
+
+### ZL-S12 国家现金表没核对，店员输入金额，找零全存（真库测试 `TestPricingSampleZLS12_TableNotChecked`，规则 LQ13、LQ14、LQ16；BALANCE_CHECK.md W59、W60、W62）
+
+brian 2026-12-28 定：没核对面额表也能存。ZL-S1 的店，把菲律宾现金表改成没核对（所以不凑整）；顾客的单 381.00 + 49.00 = **430.00**，没说用多少付。
+
+- 弹窗：门口收 430.00，能存，每单最多 999.00，没有“找纸币、零头存”
+- 店员填 429.99：`TENDER_SHORT`；填 2,000.00 全存：找零 1,570.00 > 999.00，`CHANGE_TOO_BIG`；选找纸币：`CHANGE_OFF`（`notes`）
+- 填 **434.50** 全存：434.50 − 430.00 = 存 **4.50**、找 0，应付还是 430.00；派单备零钱 0
+- 送达、给 434.50：收 430.00、存 4.50、找 0；顾客储值本金 +4.50，门店 `store_change` −4.50，1 张凭证；骑手应交回 430.00 + 4.50 = **434.50**
 
 ### ZL-S8 核款前更正（数字在 BALANCE_CHECK.md 同名样例；真库测试 `TestBalanceSampleZLS8_FixBeforeCount`、`…ZLS8_SpentMeanwhile`、`TestChangeFixMoreAndWay`）
 
@@ -3873,6 +3904,26 @@ ZL-S1 的单（430.00，说用 ₱1,000，选的是找现金）。骑手没带�
   - 嘉华：点击 5、收费 4，花费 5.01 × 4 = **20.04**；咨询 3（看电话 2、约看房 1）；每个咨询 20.04 ÷ 3 = **₱6.68**。
   - 王府：点击 3、收费 3，花费 2.00 × 3 = **6.00**；咨询 1（聊一聊）；每个咨询 **₱6.00**。
   - 个人：小美推一推冰箱出价 ₱0.80，阿波点（收 0.62）并聊一聊，阿卡点（收 0.55）没问：花费 0.62 + 0.55 = **1.17**，咨询 1，每个咨询 **₱1.17**。
+
+### ZT-S1 取消整桌（`TestPricingCheckSamples`、真库测试 `TestPricingSampleZTS1_CancelTable`，规则 ZT1、ZT2；docs/ORDER_ACTIONS_DESIGN.md 第 12 节）
+
+堂食含税 12%、服务费 5%，满 300 减 30。07 桌：鸡 2 份 338.00、茶 69.00、限量菜 100.00。
+
+- 小计 338.00 + 69.00 + 100.00 = **507.00**，满减 **30.00**，剩 477.00；服务费 477.00 × 5% = **23.85**；应付 **500.85**，其中税 500.85 × 12 ÷ 112 = 53.6625 → **53.66**
+- 满减分摊：30.00 × 338 ÷ 507 = 20.00，× 69 ÷ 507 = 4.0828，× 100 ÷ 507 = 5.9172 → **20.00、4.08、5.92**（剩 1 分给余数大的限量菜）
+- 服务费分摊：净额 318.00、64.92、94.08 → 15.90、3.246、4.704 → **15.90、3.25、4.70**（剩 1 分给茶）
+- 税分摊：53.66 按 333.90、68.17、98.78 分 → 35.7733、7.3036、10.5831 → **35.77、7.31、10.58**（剩 1 分给余数最大的茶）
+- 鸡做好了、茶在做、限量菜没开始。没有“退已做的商品”权限 → 拒绝，应付还是 500.85
+- 取消整桌：小计、满减、服务费、税、应付都是 **0**，流水一条 **−500.85**；退菜记录 338.00（报损）、69.00（报损）、100.00（回库存），都写 500.85 → 0；当天营业额 **0**
+
+### ZT-S3 堂食结账付款方式记错了（`TestPricingCheckSamples`、真库测试 `TestPricingSampleZTS3_TablePaymentPutRight`，规则 ZT5、LQ5）
+
+菲律宾现金表已核对（₱1，向下），没有税和服务费。
+
+- 174.48 选现金、给 200.00：应付 **174.00**，凑掉 0.48，找 26.00，钱箱应有 **+174.00**
+- 其实是刷卡：应付 **174.48**，凑整 0，实收 **174.48**，不找零，钱箱应有回到这桌之前（−174.00）
+- 又改回现金：应付还是 **174.48**，不再凑，钱箱应有 **+174.48**
+- 另一桌 378.00 给 400.00，其实是 GCash：应付、实收都是 **378.00**
 
 ## 5. 改动流程（每个涉及金额的 PR 都要做）
 

@@ -11,7 +11,7 @@
 //  - a merchant's timed rate says what counts after it (M3-5);
 //  - 账单: last month's answer, late, does not stand under 今天 (F06…F09b-7);
 //  - checkout: "1,000" as what they pay with is refused, not dropped (F17+F01-4);
-//  - 改找零给法 of an order that grew past what the customer said: how much is
+//  - 找零存余额 of an order that grew past what the customer said: how much is
 //    missing, not "刚好付清" (F18-18);
 //  - a table's discount stays when asking for it again gets no answer: nothing
 //    is taken until 重试 has the amount (F02+F03+F04-4);
@@ -236,7 +236,7 @@ try {
     step('账单: this month\'s answer, late, does not stand under 今天')
   })
 
-  // ---- checkout, and the desk's 改找零给法 ----
+  // ---- checkout, and the desk's 找零存余额 ----
   let no = '', orderId = 0
   await part('checkout: 1,000', async () => {
     const cust = await open({ width: 390, height: 844 })
@@ -267,7 +267,7 @@ try {
     step('checkout: “1,000” is refused where it is typed and nothing is sent; 1000 goes with the order')
   })
 
-  await part('改找零给法: not enough any more', async () => {
+  await part('找零存余额: not enough any more', async () => {
     ok(orderId, 'no order to look at')
     // the order as if goods had been added since: ₱1,000 is ₱120 short
     await owner.route(`**/merchant/orders/${orderId}/change-to`, async r => {
@@ -277,6 +277,7 @@ try {
     })
     await owner.goto(BASE + '/merchant/orders')
     await owner.click(`.ord:has-text("${no}")`)
+    await owner.click(tid('detail-more'))
     await owner.click(tid('order-change-edit'))
     await owner.waitForSelector(tid('change-way-tender'))
     ok(!(await owner.locator(tid('change-way-none')).count()), '“刚好付清，没有找零” of an order that is ₱120 short')
@@ -284,7 +285,7 @@ try {
     ok(await owner.locator(tid('change-way-save')).isDisabled(), 'nothing to save before an amount is picked')
     await shot(owner, 'r12b1-05-short')
     await owner.unroute(`**/merchant/orders/${orderId}/change-to`)
-    step('改找零给法: ' + await text(owner, tid('change-way-short')))
+    step('找零存余额: ' + await text(owner, tid('change-way-short')))
   })
 
   await part('a table\'s discount', async () => {

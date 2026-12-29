@@ -74,7 +74,7 @@ const desk = await open({ width: 1280, height: 800 })
 await login(desk, 'cashier1')
 await desk.click(`.ord:has-text("${orderNo}")`)
 await desk.click('.detail button:has-text("接单")')
-await desk.waitForSelector('.detail select')
+await desk.waitForSelector('[data-testid=assign-rider]', { state: 'attached' })
 step(`order ${orderNo} placed and accepted`)
 
 // ---- the cook makes the fries on their own workbench ----

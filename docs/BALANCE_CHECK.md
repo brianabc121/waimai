@@ -37,6 +37,15 @@ export TEST_DATABASE_URL='postgres://USER:PASS@localhost:5432/waimai_test?sslmod
 make balance-check      # = make pricing-check + 余额接口测试
 ```
 
+没装 Go 和 PostgreSQL 的电脑（只有 Docker）可以这样跑，用的是只在内存里的临时数据库，和本机店铺的数据分开，结果在 `.check/last.log`：
+
+```bash
+docker compose -f docker-compose.check.yml run --rm check
+docker compose -f docker-compose.check.yml down
+```
+
+app 包的测试分成几组同时跑，每组一个自己的临时数据库，每组最后都跑一遍总核对（`zz_*_test.go`），跑完清点有没有漏跑的测试（`scripts/check/parallel.mjs`）；把 `check` 换成 `check serial` 是原来一个一个跑的办法，用来对照。每组各自的日志是 `.check/part-*.log`。
+
 它跑：
 
 | 部分 | 文件 | 查什么 |
@@ -64,6 +73,7 @@ make balance-check      # = make pricing-check + 余额接口测试
 | 个人推广金（广场竞价推广第二批上①）：充值、撤销、退回 | `internal/app/balance_check_test.go`（`TestBalanceSampleTgcTopups`、`TestBalanceSampleTgShotOnce`）、`tgc_wallet_test.go`（`TestTgcRefusals`、`TestTgcCloseAccount`、`TestTgcCheckCatches`）、`internal/httpapi/tgc_test.go`（`TestTgcWalletOverHTTP`） | 第 4 节 B-S103、B-S102 逐分相等（每张凭证、个人推广金的四个账户、商家推广金不动）；提交、撤回、驳回、申请退回都不记账，平台确认、退回转出去以后才记；确认的金额可以和提交的不一样（必写原因）；撤销必写原因；一次 ₱100.00–₱5,000.00（`TGC_TOPUP_LIMIT`），存的加等着确认的最多 ₱20,000.00（`TGC_CAP`，告诉还能充多少）；付款的账户必填、存成密文，平台看一次记一行操作记录；一张截图在服务费付款、商家推广金、个人推广金里加起来只能用一次，**个人传的按图片内容比**（同一张图重新上传也拦，`TG_SHOT_USED`）；退回不超过可用的（`TG_SHORT`），一种币种同时只能等一笔（`TG_REFUND_WAITING`），退回记着最近一次确认的充值和它付款账户的末四位；同一个键再按一次不重记；有个人推广金、等着确认的充值或等着的退回不能注销账号；直接改坏（确认了没记账、退回到别的账户、个人和商家用同一张截图），W83 查得出来；接口：只有本人看得到、提交和撤回（没验证手机 403、别人的截图 404），提交、确认、退回都要幂等键，付款的账户不在回答里，平台接口没有平台登录 401；最后都 `walletClean` |
 | 推一推（广场竞价推广第二批上②）：点击费、退回无效点击和申诉、禁投 | `internal/app/balance_check_test.go`（`TestBalanceSampleTgcBoost`、`TestBalanceSampleTgcSpentStays`）、`tg_boost_test.go`（`TestTgBoostMarket`、`TestTgBoostHome`、`TestTgBoostShort`、`TestTgBoostRefusals`、`TestTgcClicksCheckCatches`）、`internal/httpapi/tgc_test.go`（`TestTgBoostsOverHTTP`） | 第 4 节 B-S99、B-S101 逐分相等（每张凭证、个人推广金的四个账户）；收费点击当时不记账，整点一张 `tgc_charge`，没记账的点击从“能花的”里先减掉；一天收到每天最多就停到第二天（TG-S21），一共不超过每天最多 × 天数；能花的不够一次出价就不参加竞价、不出广告、发一次平台消息（TG-S24）；本人自己点、同一个人 24 小时内再点同一条不收钱；申诉同意 = 退回那次点击（`tgc_click_back`），同一次点击只能申诉一次；申请退回个人推广金时所有推一推停下、不能新开；禁投时所有推一推停下，以前展示出去的广告卡点了也不收钱，个人推广金不动；花掉的撤销不了（`TG_REVOKE_SHORT`）；直接改坏（一天记的和点击对不上、点击的“之前收的”不对、记了账的点击从凭证上拿下来），W81、W82 查得出来；接口：只有本人看得到自己的推一推和点击，平台的列表、暂停、禁投、退回点击、申诉、二手分类只有管理员能用，开推一推要 `Idempotency-Key` |
 | 招聘的广告（广场竞价推广第三批上）：门店的招聘计划、个人推一推职位 | `internal/app/balance_check_test.go`（`TestBalanceSampleTgJobs`）、`tg_jobs_test.go`（`TestTgJobsList`） | 第 4 节 B-S104 逐分相等；不加凭证种类、不加账户：门店招聘的收费点击挂在商户那一本推广金的整点 `tg_charge` 上（和商城、房屋、黄页合成一张），个人的挂在本人的整点 `tgc_charge` 上；两本账之间没有凭证（W84）；本人自己点、同一个人 24 小时内再点不收钱 |
+| 订单详情里取消整桌（docs/ORDER_ACTIONS_DESIGN.md 第 12 节） | `internal/app/table_cancel_test.go`（`TestBalanceSampleZTS2_CancelTablePaidFromBalance`） | 第 4 节 ZT-S2 逐分相等；不加凭证种类：整桌退完应付 0，余额付的照“订单变小退回余额”退（`settleTenders`），一张凭证，再点一次不再记 |
 | 个人的月账单（广场竞价推广第三批下）：一个人一个月的个人推广金 | `internal/app/balance_check_test.go`（`TestBalanceSampleTgcBill`）、`internal/httpapi/tgc_test.go`（`TestTgcWalletOverHTTP`） | 第 4 节 B-S105 逐分相等；只读、不记账、不加凭证种类和账户：月初的 `tgc_balance` + 这个月每张凭证（充值 +、撤销充值 −、整点点击费 −、退回点击 +、退回 −、撤销退回 +）= 月末的，逐张凭证对得上；点击按天 × 推一推分行（收的、退回的、实际花的），和商家的月账单一样；最后一小时的点击下个月记账，写在页面上；上个月和下个月都是空的、下个月的月初 = 现在的；只有本人看得到自己的，平台按人看；最后 `walletClean` |
 | 平台服务费第三批：欠费停用 | `internal/app/balance_check_test.go`（`TestBalanceSampleFeeLock`）、`platform_fee_lock_test.go`、`platform_fee_alert_test.go`、`internal/httpapi/platform_fee_gate_internal_test.go`、`platform_fee_lock_test.go` | 第 4 节 B-S78、B-S88 逐分相等（每张凭证、每一步欠多少、哪一步提醒、停用、恢复；B-S88 在 `review_r12_b1_fees_test.go` 的 `TestBalanceSampleFeePaySentBeforeStopped`）；停用、放行、恢复都不记凭证，五个账户照旧相加 = 0；付一部分、减免一部分不恢复，付清和全部减免恢复；没设上限不停用、调低上限给 3 天、调高上限恢复、拖满天数停用（`TestPlatformFeeLimitAndStanding`）；正式站建平台管理员时写上限的初始值，那一刻已经欠到上限的不当场停用、给 3 天，已经有上限的站不动，不记凭证（`TestPlatformFeeLimitsBegin`，#653）；状态和账对不上、停用期间有新订单能被 W69 抓到（`TestPlatformFeeLockChecks`）；每一条写路由要么登记放行要么被拦（`TestFeeGateRoutes`、`TestPlatformFeeLockOverHTTP`）；停用和待确认的付款告诉平台、只说一次（`TestPlatformFeeTellsThePlatform`） |
 | 平台服务费第四批：收尾（总部付款、导出） | `internal/app/balance_check_test.go`（`TestBalanceSampleFeeHeadOffice`）、`platform_fee_hq_test.go`、`internal/httpapi/platform_fee_hq_test.go` | 第 4 节 B-S79 逐分相等（两家门店各一单记在商户的一本账上，总部提交、平台确认，3 张凭证、每一步欠多少）；不加账户、不加凭证种类、不改记账：总部的付款走门店那一个函数（`SubmitFeePayment`），到账才记（W65）；只管得到一部分门店的总部角色读不到别的门店订单的服务费行，付款和平台改动的行都读得到；总部的非老板、平台只读、别的商户提交不了付款；停用期间总部的付款接口照常开；导出的 Excel 读的是页面读的同一份明细，金额不重新算 |
@@ -351,7 +361,7 @@ W1–W15 原来写在 PRICING_CHECK.md 第 2.3 节，这里是全量；新增的
 | W57 | 扫码买单（付款时优先用余额第一批，docs/BALANCE_FIRST_DESIGN.md 第 4.4 节；Q4、Q5）：顾客本人发起的 `spend`、`stored_spend`（操作人是顾客，结算页、加单、扫码买单）只动这位顾客自己的账户；堂食单上顾客本人发起的，凭证那一刻这桌还开着（会话 `closed_at` 为空或晚于凭证），而且顾客在这桌发过单或扫码用过余额（`table_guests` 有这桌这位顾客、`first_at` 不晚于凭证）。运行时：要同时有顾客登录和这桌的扫码凭证（桌上平板 `FORBIDDEN`），只能付这桌开着的这张单（关了 `TABLE_SESSION_CLOSED`），看到的金额和要扣的不一样回 `CREDIT_CHANGED`、没有能付的回 `CREDIT_NONE`，都不记凭证 | 逐单（`checkOrderPayer`）+ 运行时拦 |
 | W58 | 一张单一位顾客（付款时优先用余额第一批，Q5）：一张单可以分几次用余额，都是同一位顾客的；`credit_paid` > 0 ⇔ `credit_customer_id` 有值（退回到 0 时清掉）；按顾客分，账本上这张单顾客账户的净额（扣的 − 退回的）只有 `credit_customer_id` 这一位不是 0。别的顾客再用回 `CREDIT_OTHER_CUSTOMER`，不记凭证（样例 B-S68）。桌台面板上“谁的余额付过”由服务器说（`TableCreditGuests` 的 `payer`，按 `credit_customer_id`，号码打码），不管这位是扫码顾客还是店员查出来的号码；面板只给这一位留“接着付”的按钮（审查 21f1e0c F02-5，样例 B-S71）。分几次扣的合计 − 退回的 = `credit_paid` 照旧由 W4、W11 查 | 逐单（`checkOrderPayer`）+ 运行时拦 |
 | W59 | 找零存入和账本对得上（免找零第一批，docs/CHANGE_TO_BALANCE_DESIGN.md 第 10.2 节；`checkOrderChange` 逐单、`checkChangeBooks` 全账本）：每条核款记录的 `change_in`（存的）= 账本上这张单 `change_in` − `change_revoke` 凭证记给顾客储值本金的净额，门店那边 `store_change` 是它的负数；凭证的门店是订单的门店、币种是订单的币种、顾客是订单的顾客（`orders.customer_id`）；没收过门口现金的单没有这两种凭证；每张这两种凭证都挂着一张收过门口现金的单；核款记录写了存入的一定有凭证 |
-| W60 | 能存才存（运行时拦 + 逐单查）：记凭证那一刻按规则算（`changeRuleOf`、`ChangeRule.plan`）：国家开了储值和免找零、现金表核对过、门店币种是这个国家的、不在新店期、门店和顾客的账户都没冻结（店铺开关只管新的选择），每单存的 ≤ 每单最多存、存完不超过储值上限，否则整个送达回错、什么都不记（`CHANGE_OFF`、`CHANGE_TOO_BIG`、`STORED_CAP`）。逐单查：只有**外卖、不是外卖平台的、有顾客账号**的单存找零；存的（去掉更正时收不回的 `change_lost`）≤ 核款记录上记下的那一刻的每单上限（`change_cap`）；门口的给法是找现金的存 0、全存的找 0（PRICING_CHECK.md LQ14）；存得比顾客下单时选的多，只能是顾客在门口同意过（`change_agreed`）或店里更正过（第二批） |
+| W60 | 能存才存（运行时拦 + 逐单查）：记凭证那一刻按规则算（`changeRuleOf`、`ChangeRule.plan`）：国家开了储值和免找零（现金表没核对也能全存，“找纸币、零头存”要核对过；brian 2026-12-28）、门店币种是这个国家的、不在新店期、门店和顾客的账户都没冻结（店铺开关只管新的选择），每单存的 ≤ 每单最多存、存完不超过储值上限，否则整个送达回错、什么都不记（`CHANGE_OFF`、`CHANGE_TOO_BIG`、`STORED_CAP`）。逐单查：只有**外卖、不是外卖平台的、有顾客账号**的单存找零；存的（去掉更正时收不回的 `change_lost`）≤ 核款记录上记下的那一刻的每单上限（`change_cap`）；门口的给法是找现金的存 0、全存的找 0（PRICING_CHECK.md LQ14）；存得比顾客下单时选的多，只能是顾客在门口同意过（`change_agreed`）或店里更正过（第二批） |
 | W61 | 核款前更正对得上（免找零第二批，docs/CHANGE_TO_BALANCE_DESIGN.md 第 4.10 节；`checkOrderFixes` 逐单、`checkChangeBooks` 全账本，数据库约束也拦）：每条更正记录（`cash_change_fixes`）存的变了就挂一张凭证、没变就不挂；凭证是这张单的，存多了收回是 `change_revoke`、存少了补存是 `change_in`，金额 = 更正后存的 − 更正前存的；每条都满足 **给的 + 收不回的 = 门口要收 + 存的 + 找的**；一张单的更正一条接一条（后一条的“更正前”= 前一条的“更正后”），最后一条 = 核款记录现在的给的、存的、找的、给法；更正都在核款之前；核款记录上有“收不回”（`change_lost`）的一定更正过，收不回的 ≤ 存的；每张 `change_revoke`、每张不是送达那一刻记的 `change_in`（键不是 `change_in:订单号`）都挂在一条更正记录上 |
 | W62 | 每个账本（门店、全连锁钱包）每种币种：`store_change` 的余额 = −（`change_in`、`change_revoke` 凭证记给顾客储值本金的合计）。W15、W48 照旧加起来 = 0；店间往来（W50）把这两种凭证和充值一样算“收进”（办理门店是送单的门店） |
 | W63 | **平台服务费账加起来 = 0，并且和订单对得上**（平台服务费第一、二批）：每个商户每种币种，`fee_due` + `fee_charged` + `fee_received` + `fee_offset` + `fee_waived` = 0，也就是 欠的 = 记的 − 收到的 − 从商家余额充进来的 − 减免的；`fee_charged` ≤ 0，后三个 ≥ 0；记的服务费累计（−`fee_charged`）= 这个商户这种币种所有订单现在的服务费之和（`order_fees.fee`，挂在订单上的更正已经算在里面）+ 不挂订单的更正合计（没有 `order_id` 的 `fee_adjust` 记在 `fee_due` 上的数相加，一定 ≥ 0）。W69（停用状态）见下面 | 全账本（`checkFeeBooks`） |
@@ -1491,6 +1501,10 @@ SB-S1 的店（马卡蒂 CBD 配送费 49.00，不设税、服务费、包装费
 
 超过每单上限（`CHANGE_TOO_BIG`）、超过储值上限（`STORED_CAP`）、店铺关了开关后新选的、顾客账户冻结、国家没开（`CHANGE_OFF`）：下单的没有订单，送达的没送达、没收款、没凭证。骑手改成找纸币或找现金以后才记：80.00 给 2,000.00 找纸币 → `change_in` **20.00**；冻结的 → 不记。最后全账本检查通过。
 
+### ZL-S12 国家现金表没核对也能存（`TestPricingSampleZLS12_TableNotChecked`，凭证 `change_in`，规则 W59、W60、W62；步骤见 PRICING_CHECK.md 同名样例）
+
+430.00 的单，店员填 434.50、全存。顾客储值本金 0 → **4.50**，门店 `store_change` 0 → **−4.50**，合计 0；1 张 `change_in`。填 2,000.00（要存 1,570.00 > 999.00）、选“找纸币、零头存”都拒绝，什么都不记。
+
 ### ZL-S9 全连锁通用：马卡蒂存的找零在 BGC 用（`TestBalanceSampleChangeChain`，凭证 `change_in`、`stored_spend`，规则 W47、W49、W50、W59、W62）
 
 B-S39 那样的连锁（比索全连锁通用）。马卡蒂店没有税、服务费、包装费。
@@ -2138,6 +2152,17 @@ B-S96 先被另一个线程用了，这里接着用 B-S97。出价 3.00，每日
 - 点击那一半：一天一个推一推一行，3 次点击都收费，收的 **1.97**、退回的 **0.55**、实际花的 **1.42** = 1.97 − 0.55（这次没有跨月的点击，所以和凭证的点击费 − 退回点击一样）
 - 账户：298.58 − 300.00 + 1.42 + 0 = **0**（W80）
 - 上个月：月初 0、月末 0、没有凭证和点击；下个月：月初 **298.58** = 现在的，没有凭证
+
+### ZT-S2 用储值付过一部分的桌，整桌取消（`TestBalanceSampleZTS2_CancelTablePaidFromBalance`，凭证 `stored_spend`、`stored_return`，规则 W4、W11、W57；docs/ORDER_ACTIONS_DESIGN.md 第 12 节）
+
+不加新凭证种类。门店不设税、服务费。顾客充 1,000.00 送 200.00。
+
+| 步骤 | 应付 | 凭证 | 本金 | 赠送 | 用余额付的 |
+|---|---|---|---|---|---|
+| 扫码点套餐 456.00，自己用余额付：按 1,000 : 200 拆，本金 456.00 × 1000 ÷ 1200 = 380.00，赠送 76.00 | 456.00 | `stored_spend` | 1,000.00 − 380.00 = **620.00** | 200.00 − 76.00 = **124.00** | 456.00 |
+| 又点冰沙 123.00，没付 | 456.00 + 123.00 = **579.00** | — | 620.00 | 124.00 | 456.00 |
+| 店员取消整桌 | **0** | `stored_return` 一张：本金 +380.00、赠送 +76.00，`store_stored_sales` +456.00 | **1,000.00** | **200.00** | **0** |
+| 再点一次取消 | 0 | — | 1,000.00 | 200.00 | 0 |
 
 ## 5. 运行时的保护（不靠测试也成立的）
 

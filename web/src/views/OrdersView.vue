@@ -5,7 +5,7 @@ import '../im/msgs'
 import { useNow } from '../now'
 import AddrText from './AddrText.vue'
 import { googleMapsLink } from '../maps'
-import { ORDER_TYPES, colorOf, typeLabel } from '../orderTypes'
+import { ORDER_TYPES, allType, allTypeText, colorOf, typeColor, typeLabel, type AllType } from '../orderTypes'
 import { bySeq, seqDay, seqMatch, seqText } from '../seq'
 import '../seqWords'
 import { OUTSIDE_COLOR } from '../workShifts'
@@ -24,11 +24,16 @@ import { staffWords } from '../itemWords'
 import { has, minutesSince, money, pick, reasonText, t, whenText } from '../i18n'
 import { useEvery, useLive } from '../live'
 import { mergeOrders } from '../orderMerge'
-import { can, session } from '../session'
-import type { Adjust, AdjustPreview, Order, OrderHit, PayChoice, PayOptions, QueuedRider, RiderBarData, RiderInfo } from '../types'
+import { can, sellsParcel, sellsServices, session } from '../session'
+import type { Adjust, AdjustPreview, DispatchBoard, Order, OrderHit, PayChoice, PayOptions, QueuedRider, RiderBarData, RiderInfo } from '../types'
 import OrdersRiderBar from './OrdersRiderBar.vue'
 import '../riderBarStrings'
 import AdjustSheet from './checkout/AdjustSheet.vue'
+import DispatchBack from './DispatchBack.vue'
+import SwapSheet from './SwapSheet.vue'
+import TroubleDesk from './TroubleDesk.vue'
+import { callOffNeeds, canCancelTable, canCook, canSetBags, canSwapRider, canUnpack, deleteStep, finishStep, tableSteps, type TableStep } from '../orderActions'
+import './dine/strings'
 import PayPicker from './checkout/PayPicker.vue'
 import { payText, pctText } from '../checkout'
 import { contactApps, contactName, contactPhone } from '../addresses'
@@ -50,25 +55,28 @@ import type { CustomerCardData } from '../customerCard'
 import '../approve'
 import './manualStrings'
 import { readyTag } from '../progress'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
+import { svcStatusText, svcTone } from '../service'
+import { shipStateText } from '../parcel'
+import './parcel/parcelStrings'
 import { addons, batchSource, batchTitle, itemsByBatch, pendingAddon, addonErr, presetSplit } from '../addon'
 import VoidSheet from './VoidSheet.vue'
 import RefundSheet from './RefundSheet.vue'
 import CreditSpend from './CreditSpend.vue'
 import ChangeWaySheet from './ChangeWaySheet.vue'
-import { creditPending } from '../deskCredit'
+import { balanceLine, creditPending, deskBalance, type DeskBalance } from '../deskCredit'
 import OverpaidSheet from './OverpaidSheet.vue'
 import { methodText } from '../overpaid'
 import '../credit'
 import '../addresses'
-import MoneyLog from './MoneyLog.vue'
+import OrderLogSheet from './OrderLogSheet.vue'
 import OrderFee from './OrderFee.vue'
 import { copyText, voidMessage, voidNote, voidsOf } from '../voids'
 import type { OrderItem, OrderVoid } from '../types'
 import { guide } from '../onboarding'
 import FailAlarm from './FailAlarm.vue'
 import TroubleAlarm from './TroubleAlarm.vue'
-import { kindText, type TroubleItem } from '../riderSwap'
+import { kindText, troubleOpen, type TroubleItem } from '../riderSwap'
 import FailInfo from './FailInfo.vue'
 import FailRecordTag from './FailRecordTag.vue'
 import { codeText } from '../deliveryFail'
@@ -80,6 +88,7 @@ import { tones } from '../tones'
 import OrderEditPanel from './OrderEditPanel.vue'
 import HandoffCheckSheet from './HandoffCheckSheet.vue'
 import ReasonSheet from './ReasonSheet.vue'
+import RiderPickSheet from './RiderPickSheet.vue'
 import FailCloseSheet from './FailCloseSheet.vue'
 import { reasonPicks, type ReasonKind } from '../reasonPicks'
 import { useHandoffCheck } from '../handoffStaff'
@@ -105,6 +114,29 @@ const adjFor = ref<Order | null>(null)
 const adjToken = ref('')
 // a platform order says who collects it: the platform's rider or the customer
 const svcText = (o: Order) => o.platform ? t('po.pk.' + o.platform.pickup) : t(o.service_type)
+// the page has every kind of order (docs/ORDER_TYPES_DESIGN.md §8.1); what is done at the order desk is for the
+// deliveries and pickups. A dine-in bill is worked on at its table, a service order and a shipment on their own pages,
+// where their rows open.
+const dineIn = (o: Order) => o.service_type === 'dine_in'
+const ownKind = (o: Order) => o.kind === 'service' || o.kind === 'parcel'
+const deskOrder = (o: Order) => !ownKind(o) && !dineIn(o)
+function ownPage(o: Order): RouteLocationRaw | null {
+  if (o.kind === 'service' && can('service.orders')) return { path: '/merchant/service-orders', query: { o: o.id, day: o.service ? dayOf(o.service.starts_at, o.timezone) : undefined } }
+  if (o.kind === 'parcel' && can('parcel.inbound', 'parcel.pack', 'parcel.pickup', 'parcel.batch', 'parcel.lines')) return { path: '/merchant/parcel/orders', query: { o: o.id } }
+  return null
+}
+const tableText = (o: Order) => o.table_name ? `${t('table')} ${o.table_name}` : ''
+const toTable = (o: Order): RouteLocationRaw => o.table_id ? { path: '/merchant/order/dine', query: { table: o.table_id } } : '/merchant/tables'
+// one state in place of taken, packed and delivered, for the kinds that have none of these
+function ownState(o: Order): { text: string; tone: string } | null {
+  if (o.kind === 'service') return { text: svcStatusText(o.service?.status ?? ''), tone: svcTone(o.service?.status ?? '') }
+  if (o.kind === 'parcel') {
+    const p = o.parcel, done = o.fulfillment_status === 'picked_up' || o.fulfillment_status === 'delivered'
+    if (p?.expired) return { text: shipStateText('expired'), tone: 'bad' }
+    return p?.status === 'returned' ? { text: t('jy.ps.returned'), tone: '' } : { text: shipStateText(done ? 'done' : p?.status ?? ''), tone: o.acceptance_status === 'cancelled' ? 'bad' : done ? '' : 'info' }
+  }
+  return dineIn(o) && o.acceptance_status === 'accepted' ? { text: t(o.fulfillment_status === 'dined' ? 'f.dined' : 'occupied'), tone: o.fulfillment_status === 'dined' ? '' : 'info' } : null
+}
 // before it leaves the store, a delivery also on its way until it is delivered (docs/CASH_CHANGE_DESIGN.md §4)
 // the latest change was the amount on the way: "金额已改", else "资料已改"
 const markText = (o: Order) => o.changed?.amount ? t('lq.tag') : t('oe.tag.details')
@@ -155,16 +187,22 @@ async function savePay() {
   try { await api('PUT', `/merchant/orders/${o.id}/payment`, payPick.value) } catch (e) { error.value = (e as Error).message }
   await refreshNow()
 }
-const scope = ref<'active' | 'history'>('active')
+const scope = ref<'active' | 'history' | 'deleted'>('active')
 const orders = ref<Order[]>([])
-// the type tabs over the list (docs/ORDER_TYPES_DESIGN.md §8); dine-in bills live on the tables page
-const typeFilter = ref('')
-const typeTabs = computed(() => ORDER_TYPES.filter(x => x !== 'dine_in')
-  .map(x => ({ id: x, n: byBrand.value.filter(o => (o.order_type || 'web') === x).length })))
+// the type tabs over the list (docs/ORDER_TYPES_DESIGN.md §8), service orders and shipments where the store has them
+const typeFilter = ref<AllType | ''>('')
+const typeTabs = computed(() => ([...ORDER_TYPES, 'service', 'parcel'] as AllType[])
+  .map(x => ({ id: x, n: byBrand.value.filter(o => allType(o) === x).length }))
+  .filter(x => x.id === 'service' ? x.n || sellsServices() : x.id === 'parcel' ? x.n || sellsParcel() : true))
+// dine-in splits into what the staff took and what the guests scanned
+const DINE_SOURCES = ['staff', 'self'] as const
+const dineFilter = ref('')
+const dineAll = computed(() => byBrand.value.filter(o => allType(o) === 'dine_in'))
+function pickType(x: AllType | '') { typeFilter.value = x; dineFilter.value = '' }
 // one kitchen: every brand's orders together unless one brand is picked (docs/MULTI_BRAND_DESIGN.md §12)
 const { pick: brandFilter } = useBrandPick('orders', brandsHere, true)
 const byBrand = computed(() => brandFilter.value && multiBrand() ? orders.value.filter(o => o.brand_id === brandFilter.value) : orders.value)
-const byType = computed(() => typeFilter.value ? byBrand.value.filter(o => (o.order_type || 'web') === typeFilter.value) : byBrand.value)
+const byType = computed(() => typeFilter.value ? byBrand.value.filter(o => allType(o) === typeFilter.value && (!dineFilter.value || o.dine_source === dineFilter.value)) : byBrand.value)
 // the shift tabs (docs/SHIFT_DESIGN.md §7): only when the listed orders have shifts; '-' is outside the shifts
 const shiftFilter = ref('')
 const shiftKey = (o: Order) => o.shift_day ? o.shift_name || '-' : ''
@@ -263,7 +301,7 @@ function chime() {
 
 async function load() {
   const asked = scope.value
-  const r = await get<{ orders: Order[] }>(`/merchant/branches/${bid}/orders?scope=${asked}`)
+  const r = await get<{ orders: Order[] }>(`/merchant/branches/${bid}/orders?all=1&scope=${asked}`)
   // switched between "in progress" and "history" meanwhile: this answer is
   // the other list's, and must not set what rings (review 58fcf7d M16)
   if (asked !== scope.value) return
@@ -272,7 +310,7 @@ async function load() {
 // a hint named the orders that changed: just those are read again
 async function loadSome(ids: number[]) {
   if (scope.value !== 'active' || first) return load()
-  const r = await get<{ orders: Order[] }>(`/merchant/branches/${bid}/orders?scope=active&ids=${ids.join(',')}`)
+  const r = await get<{ orders: Order[] }>(`/merchant/branches/${bid}/orders?all=1&scope=active&ids=${ids.join(',')}`)
   if (scope.value === 'active') await show(mergeOrders(orders.value, ids, r.orders, o => o.created_at), ids)
 }
 async function show(list: Order[], changed?: number[]) {
@@ -296,12 +334,14 @@ useEvery(30000, loadRiders)
 // Orders split into baskets show which basket each dish goes in.
 const baskets = (o: Order) => o.items.some(i => i.basket > 1)
 const km = (m: number) => m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1)} km`
-function riderLabel(r: RiderInfo) {
-  const parts = [r.display_name, !r.on_duty ? t('st.now.off_duty') : r.contact === 'lost' ? t('rd.lost') : r.contact === 'none' ? t('rd.no_position') : t('st.now.on_duty')]
+// what a rider is doing: on duty or not, how far, how many on hand
+function riderState(r: RiderInfo) {
+  const parts = [!r.on_duty ? t('st.now.off_duty') : r.contact === 'lost' ? t('rd.lost') : r.contact === 'none' ? t('rd.no_position') : t('st.now.on_duty')]
   if (r.distance_m != null && r.contact === 'ok') parts.push(km(r.distance_m))
   if (r.active_deliveries) parts.push(t('rd.carrying', { n: r.active_deliveries }))
   return parts.join(' · ')
 }
+const riderLabel = (r: RiderInfo) => `${r.display_name} · ${riderState(r)}`
 // Two minutes after assigning, a delivery the rider has not had on screen is flagged.
 const unread = (o: Order) => !!o.delivery && o.delivery.status === 'assigned' && !o.delivery.seen_at &&
   o.acceptance_status === 'accepted' && now.value - new Date(o.delivery.assigned_at).getTime() > 120000
@@ -336,13 +376,27 @@ async function openHit(h: OrderHit) {
   detailOpener = null
   selectedId.value = h.id
 }
-const selected = computed(() => orders.value.find(o => o.id === selectedId.value) ??
+const router = useRouter()
+const pickedOrder = computed(() => orders.value.find(o => o.id === selectedId.value) ??
   (found.value && found.value.id === selectedId.value ? found.value : null))
+// a service order or a shipment opens on its own page
+const selected = computed(() => pickedOrder.value && !ownPage(pickedOrder.value) ? pickedOrder.value : null)
+watch(pickedOrder, o => { const to = o && ownPage(o); if (to) { selectedId.value = null; void router.push(to) } }, { immediate: true })
 // the customer's card from "联系顾客" (docs/PROFILE_MOMENTS_DESIGN.md §8.1):
 // only for an order placed with an account, as the tag beside it found
 const regOf = ref<{ order: number; yes: boolean } | null>(null)
 const cardAt = ref<{ order: number; x: number; y: number } | null>(null)
 const cardMoments = ref<{ order: number; ours: boolean; card: CustomerCardData } | null>(null)
+// what a registered customer holds at the store, on their card (docs/BALANCE_FIRST_DESIGN.md §4.5: each look is audited,
+// one a minute a number); the balance used or given back on the order is looked up anew
+const custBal = ref<{ order: number; b: DeskBalance } | null>(null)
+watch(() => [selected.value?.id, regOf.value?.order === selected.value?.id && !!regOf.value?.yes, selected.value?.credit_paid ?? 0] as const, async ([id, yes, paid], was) => {
+  const o = selected.value
+  if (custBal.value?.order !== id) custBal.value = null
+  if (!id || !yes || !o?.customer_phone || !can('order.handle', 'table.use', 'order.manual')) return
+  const b = await deskBalance(bid, o.customer_phone, was?.[0] === id && was[2] !== paid).catch(() => null)
+  if (selected.value?.id === id) custBal.value = b ? { order: id, b } : null
+})
 const custTap = computed(() => !!selected.value && regOf.value?.order === selected.value.id && regOf.value.yes)
 function openCustCard(e: Event) {
   const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
@@ -356,10 +410,10 @@ function toggleSound() {
   try { localStorage.setItem('order-sound', sound.value ? 'on' : 'off') } catch { /* for this visit only */ }
   if (sound.value) chime()
 }
-function setScope(s: 'active' | 'history') {
+function setScope(s: 'active' | 'history' | 'deleted') {
   scope.value = s; selectedId.value = null; first = true
   // the bar is now; history's orders are not on anyone's hands (§5)
-  if (s === 'history') riderFilter.value = 0
+  if (s !== 'active') riderFilter.value = 0
   void refreshNow()
 }
 
@@ -400,22 +454,24 @@ async function handRider(o: Order) {
 // Why, asked in the page's own dialog (ReasonSheet): the order, the common
 // reasons to tap, the box. then runs once it is given; closing the dialog
 // does nothing.
-interface ReasonAsk { kind: ReasonKind; title: string; no: string; sub: string; label: string; picks: string[]
+interface ReasonAsk { kind: ReasonKind; title: string; no: string; sub: string; label: string; picks: string[]; note?: string
   required: boolean; seen: boolean; goText: string; tone: 'bad' | 'primary'; then: (reason: string) => void }
 const reasonAsk = ref<ReasonAsk | null>(null)
 function askReason(o: Order, kind: ReasonKind, then: (reason: string) => void, approve = false) {
-  const platform = !!o.platform
+  const platform = !!o.platform, table = kind === 'cancel' && dineIn(o)
   const aftersale = kind === 'resolve' || kind === 'decline'
   reasonAsk.value = {
-    kind, no: o.public_no, sub: money(o.totals.total, o.currency), then,
-    title: kind === 'cancel' ? t(platform ? 'po.o.cancel' : 'cancel_order') : kind === 'reject' ? t('reject')
+    kind, no: table ? tableText(o) + ' · ' + o.public_no : o.public_no, sub: money(o.totals.total, o.currency), then,
+    note: table ? t('oq.t.note') : undefined,
+    title: kind === 'cancel' ? t(platform ? 'po.o.cancel' : table ? 'oq.t.cancel' : 'cancel_order') : kind === 'reject' ? t('reject')
       : kind === 'close' ? t('close_failed') : t(kind === 'resolve' ? 'rs.t_resolve' : 'rs.t_decline'),
     label: aftersale ? t(kind === 'resolve' ? 'as.d.how' : 'as.d.why') : t('reason'),
     picks: reasonPicks(kind, o.service_type),
     required: kind !== 'resolve',
     // the platform's customers read the platform; after-sales says it in its label
-    seen: !platform && !aftersale,
-    goText: approve ? t('rs.go_approve') : t(kind === 'cancel' ? (platform ? 'rs.go_platform' : 'rs.go_cancel') : 'rs.go_' + kind),
+    // the guests' phones only say that the table is closed
+    seen: !platform && !aftersale && !table,
+    goText: approve ? t('rs.go_approve') : t(kind === 'cancel' ? (platform ? 'rs.go_platform' : table ? 'oq.t.go' : 'rs.go_cancel') : 'rs.go_' + kind),
     tone: kind === 'resolve' ? 'primary' : 'bad',
   }
 }
@@ -506,12 +562,14 @@ async function requestDone(o: Order, text: string) {
 }
 const waitingRequest = (o: Order) => o.change_request?.status === 'pending' ? o.change_request : null
 
-function assign(o: Order, e: Event) {
-  const el = e.target as HTMLSelectElement, id = Number(el.value)
-  // the list shows who has the order until the server says otherwise: a
-  // refused or failed assignment leaves no other name there (review 5b80f72 F02-28)
-  el.value = String(o.delivery?.rider_id ?? 0)
-  if (id) void act(o, 'assign-rider', { rider_id: id })
+// the order whose riders are up to pick from (RiderPickSheet, from 更多); a tap gives it, who has it stays marked until
+// the server says otherwise (review 5b80f72 F02-28). Gone once the order can no longer be given.
+const assigning = ref(0)
+const assignFor = computed(() => selected.value && assigning.value === selected.value.id && canAssign(selected.value) ? selected.value : null)
+watch(assignFor, o => { if (!o) assigning.value = 0 })
+function assign(o: Order, id: number) {
+  assigning.value = 0
+  if (id !== o.delivery?.rider_id) void act(o, 'assign-rider', { rider_id: id })
 }
 
 function unassign(o: Order) {
@@ -538,13 +596,184 @@ function closeDone() {
 function aftersale(o: Order, status: 'resolved' | 'declined') {
   askReason(o, status === 'resolved' ? 'resolve' : 'decline', reply => void act(o, 'aftersale', { status, reply }))
 }
-const canCancel = (o: Order) => o.acceptance_status === 'accepted' && ['none', 'awaiting_handoff', 'awaiting_pickup'].includes(o.fulfillment_status)
+const canCancel = (o: Order) => deskOrder(o) && o.acceptance_status === 'accepted' && ['none', 'awaiting_handoff', 'awaiting_pickup'].includes(o.fulfillment_status)
 // a rider only once it is packed (brian 2026-12-16, docs/DISPATCH_DESIGN.md §7.3)
 const canAssign = (o: Order) => can('order.handle') && o.service_type === 'delivery' && o.acceptance_status === 'accepted' && o.fulfillment_status === 'awaiting_handoff'
 const notPackedYet = (o: Order) => can('order.handle') && o.service_type === 'delivery' && o.acceptance_status === 'accepted' && o.fulfillment_status === 'none'
 // the rider given it, before they collect it, can be taken off (§8)
 const canUnassign = (o: Order) => can('order.handle') && o.acceptance_status === 'accepted' && o.delivery?.status === 'assigned'
-const canRecordPay = (o: Order) => o.payment_status === 'paid' && o.service_type !== 'dine_in' && !o.platform && can('order.handle')
+
+// ---- the actions under 更多 at the bottom of the window (docs/ORDER_ACTIONS_DESIGN.md) ----
+// each goes the way there already was: the amount by the discount at checkout, the rider by the change of rider, the
+// finish by the rider's finish sheet with what they hand in, the delete by the cancel. quickNote: why not now.
+const quickNote = ref(''), quickDone = ref(''), quickBusy = ref(false)
+watch(selectedId, id => { quickNote.value = ''; if (id) quickDone.value = '' })
+const finishing = ref<{ id: number; riderId: number; board: DispatchBoard } | null>(null)
+const reporting = ref<{ id: number; name: string } | null>(null)
+const swapping = ref(0)
+// the dispatch desk's numbers for this order: the change given, the cash its rider holds, whether they left the store
+const deskOf = (o: Order) => get<DispatchBoard>(`/merchant/branches/${bid}/dispatch?ids=${o.id}`)
+async function quick(fn: () => Promise<void>) {
+  if (quickBusy.value) return
+  quickBusy.value = true; quickNote.value = ''; error.value = ''
+  try { await fn() } catch (e) {
+    error.value = e instanceof ApiError && e.code === 'VERSION_CONFLICT' ? t('conflict')
+      : e instanceof ApiError && e.code === 'APPROVAL_INVALID' ? t('ap.used') : (e as Error).message
+  }
+  quickBusy.value = false
+}
+const changeRider = (o: Order) => quick(async () => {
+  if (!can('delivery.dispatch')) { quickNote.value = t('oq.no_dispatch'); return }
+  if (o.swap?.status === 'going') { quickNote.value = t('oq.swap_going'); return }
+  const d = o.delivery!, b = await deskOf(o)
+  // still at the counter: taken back, then another is picked on the right
+  if ((b.at_store ?? []).includes(o.id)) {
+    if (confirm(t('dsp.undo_q', { no: o.public_no, name: d.rider_name }))) await act(o, 'undo-handoff')
+    return
+  }
+  if (troubleOpen(o.trouble as Parameters<typeof troubleOpen>[0])) swapping.value = d.rider_id
+  else reporting.value = { id: d.rider_id, name: d.rider_name }
+})
+function reported() { swapping.value = reporting.value?.id ?? 0; reporting.value = null; void refreshNow() }
+function swapped(msg: string) { swapping.value = 0; quickDone.value = msg; void refreshNow() }
+
+const finishOrder = (o: Order) => quick(async () => {
+  const step = finishStep(o)
+  if (step === 'not_packed' || step === 'no_rider' || step === 'failed') { quickNote.value = t('oq.f.' + step); return }
+  if (step === 'counter') {
+    if (confirm(t('oq.picked_q', { no: o.public_no }))) await act(o, 'handoff')
+    return
+  }
+  if (!can('delivery.dispatch')) { quickNote.value = t('oq.no_dispatch'); return }
+  if (step === 'leave') {
+    // it leaves first, its ticket checked as ever; not handed over, nothing is finished
+    await handRider(o)
+    const now = await get<Order>(`/merchant/orders/${o.id}`)
+    if (finishStep(now) !== 'road') return
+  }
+  await openFinish(o)
+})
+async function openFinish(o: Order) {
+  const b = await deskOf(o), x = b.orders.find(k => k.id === o.id), c = b.couriers?.[String(o.id)]
+  if (c) {
+    const over = o.courier_over_owed ?? 0
+    const q = [t('dsp.cr.delivered_q', { s: c.service, no: o.public_no }), over > 0 ? t('dsp.cr.over_q', { s: money(over, o.currency) }) : '']
+    if (confirm(q.filter(Boolean).join('\n'))) { await post(`/merchant/orders/${o.id}/courier/done`, {}); await refreshNow() }
+    return
+  }
+  if (x?.delivery) finishing.value = { id: o.id, riderId: x.delivery.rider_id, board: b }
+}
+// the sheet of the order's rider, with this order alone: what they hand in is its cash and change and what they held
+const finishFor = computed(() => {
+  const f = finishing.value
+  if (!f) return null
+  const list = f.board.orders.filter(o => o.id === f.id), r = f.board.riders.find(x => x.id === f.riderId)
+  const s = f.board.finish?.[String(f.riderId)]
+  return { ...f, orders: list, name: r?.display_name ?? list[0]?.delivery?.rider_name ?? '', currency: list[0]?.currency ?? selected.value?.currency ?? '',
+    before: s?.before ?? (r?.cash_taken ?? 0) + (r?.float_back ?? 0), float: r?.float ?? 0, floatBack: r?.float_back ?? 0 }
+})
+async function finishChanged() {
+  const id = finishing.value?.id
+  void refreshNow()
+  if (!id) return
+  try {
+    const b = await get<DispatchBoard>(`/merchant/branches/${bid}/dispatch?ids=${id}`)
+    if (finishing.value?.id === id) finishing.value = { ...finishing.value, board: b }
+  } catch { /* the sheet keeps what it has */ }
+}
+function finished(msg: string) { finishing.value = null; if (msg) quickDone.value = msg; void refreshNow() }
+
+const deleteWhy = (why: unknown) => ['left', 'done', 'failed', 'kept', 'owed', 'aftersale'].includes(String(why)) ? t('oq.d.' + why) : ''
+async function sendDelete(o: Order, reason: string, headers?: Record<string, string>) {
+  await quick(async () => {
+    try {
+      await post(`/merchant/orders/${o.id}/delete`, { expected_version: o.version, reason }, headers)
+      selectedId.value = null
+      quickDone.value = t('oq.deleted_ok', { no: o.public_no })
+    } catch (e) {
+      const why = e instanceof ApiError && e.code === 'ORDER_DELETE' ? deleteWhy((e.details as { why?: string } | undefined)?.why)
+        : e instanceof ApiError && e.code === 'VOID_NEEDS_APPROVAL' ? t('oq.t.made') : ''
+      if (!why) throw e
+      quickNote.value = why
+    } finally { await refreshNow() }
+  })
+}
+function deleteOrder(o: Order) {
+  const step = deleteStep(o)
+  quickNote.value = ''
+  if (step === 'left' || step === 'done' || step === 'failed') { quickNote.value = deleteWhy(step); return }
+  const need = callOffNeeds(o, can), own = !need
+  const go = (reason: string) => need ? askApproval(need, t('oq.delete'), h => void sendDelete(o, reason, h)) : void sendDelete(o, reason)
+  if (step === 'closed') { if (confirm(t('oq.delete_q', { no: o.public_no }))) go(''); return }
+  askReason(o, 'cancel', go, !own)
+  if (reasonAsk.value) { reasonAsk.value.title = t('oq.delete'); if (own) reasonAsk.value.goText = t('oq.delete_go') }
+}
+// a whole table called off (§12): with dishes the kitchen started, whoever may not void those asks a manager
+async function sendCancelTable(o: Order, reason: string, headers?: Record<string, string>) {
+  await quick(async () => {
+    try {
+      await post(`/merchant/orders/${o.id}/cancel`, { expected_version: o.version, reason }, headers)
+      selectedId.value = null
+      quickDone.value = t('oq.t.cancelled_ok', { table: o.table_name })
+    } catch (e) {
+      if (!(e instanceof ApiError && e.code === 'VOID_NEEDS_APPROVAL')) throw e
+      quickNote.value = t('oq.t.made')
+    } finally { await refreshNow() }
+  })
+}
+function cancelTable(o: Order) {
+  const need = callOffNeeds(o, can)
+  quickNote.value = ''
+  askReason(o, 'cancel', reason => need ? askApproval(need, t('oq.t.cancel'), h => void sendCancelTable(o, reason, h)) : void sendCancelTable(o, reason), !!need)
+}
+// what is done at the table opens the dine-in desk there, the dialog up
+const TABLE_STEP: Record<TableStep, { text: string; query: Record<string, string>; help: string }> = {
+  add: { text: 'dd.add', query: { view: 'order' }, help: 'ord-table-add' }, pay: { text: 'oq.t.pay', query: { view: 'bill', pay: '1' }, help: 'ord-table-pay' },
+  move: { text: 'dd.move', query: { do: 'move' }, help: 'ord-table-move' }, guests: { text: 'dd.guests_btn', query: { do: 'guests' }, help: 'ord-table-guests' },
+  release: { text: 'dd.release', query: { do: 'release' }, help: 'ord-table-release' },
+}
+const stepTo = (o: Order, s: TableStep): RouteLocationRaw => ({ path: '/merchant/order/dine', query: { table: o.table_id, ...TABLE_STEP[s].query } })
+const restoreOrder = (o: Order) => quick(async () => {
+  await post(`/merchant/orders/${o.id}/restore`, {})
+  selectedId.value = null
+  quickDone.value = t('oq.restored_ok', { no: o.public_no })
+  await refreshNow()
+})
+// a step back (§9): from the road to waiting for its rider, the person asked whether the bag is back once the rider left;
+// from packed to packing
+const backToCounter = (o: Order) => quick(async () => {
+  const at = { no: o.public_no, name: o.delivery?.rider_name ?? '' }
+  const send = (returned: boolean) => post(`/merchant/orders/${o.id}/back-to-counter`, { expected_version: o.version, returned })
+  const taken = (e: unknown) => { if (e instanceof ApiError && e.code === 'COLLECTED') quickNote.value = t('lq.err.COLLECTED'); else throw e }
+  if (o.fulfillment_status !== 'arrived' && !confirm(t('oq.to_counter_q', at))) return
+  try {
+    if (o.fulfillment_status === 'arrived') { if (confirm(t('oq.to_counter_left', at))) await send(true) } else await send(false)
+  } catch (e) {
+    if (e instanceof ApiError && e.code === 'RIDER_LEFT') { if (confirm(t('oq.to_counter_left', at))) await send(true).catch(taken) } else taken(e)
+  } finally { await refreshNow() }
+})
+const backToPacking = (o: Order) => quick(async () => {
+  if (!confirm(t('oq.to_pack_q', { no: o.public_no }))) return
+  try { await post(`/merchant/orders/${o.id}/unpack`, { expected_version: o.version }) } finally { await refreshNow() }
+})
+const backToKitchen = (o: Order) => quick(async () => {
+  if (!confirm(t('oq.to_cook_q', { no: o.public_no }))) return
+  try { await post(`/merchant/orders/${o.id}/back-to-kitchen`, { expected_version: o.version }) } finally { await refreshNow() }
+})
+// the bags counted again from the tag on the dishes' head: a stepper under it, saved at once
+const bagsEdit = ref(0)
+const bagsBox = ref<HTMLElement | null>(null)
+watch(selectedId, () => { bagsEdit.value = 0 })
+const bagStep = (n: number) => { bagsEdit.value = Math.min(50, Math.max(1, bagsEdit.value + n)) }
+const saveBags = (o: Order) => quick(async () => {
+  const bags = bagsEdit.value
+  bagsEdit.value = 0
+  if (bags === o.bags) return
+  try { await api('PUT', `/merchant/orders/${o.id}/bags`, { expected_version: o.version, bags }) } finally { await refreshNow() }
+})
+// a table's bill too, put right after the check-out (docs/ORDER_ACTIONS_DESIGN.md §12); not one a balance paid whole, nor one that came to nothing
+const canRecordPay = (o: Order) => o.payment_status === 'paid' && !o.platform && can('order.handle') &&
+  (!dineIn(o) || o.totals.total > (o.credit_paid ?? 0))
 const canAdd = (o: Order) => !!o.addon && can('order.manual') && (o.addon.open || addons(o).length > 0)
 const waited = (o: Order) => { void now.value; return minutesSince(o.created_at) }
 // the list's "ordered" cell, on the store's clock: the time to the second on top, the date under it (brian)
@@ -645,10 +874,12 @@ async function decideAddon(o: Order, seq: number, action: 'accept' | 'reject', r
 
 const detailClose = ref<HTMLButtonElement | null>(null)
 const detailActions = ref<HTMLDetailsElement | null>(null)
-const moneyLogOpen = ref(false)
-const moneyLogBox = ref<HTMLElement | null>(null)
+// the order whose log is up (OrderLogSheet, from 更多)
+const logFor = ref(0)
 const detailOptions = computed(() => !!selected.value && (can('order.view') || canCancel(selected.value) ||
-  canAdjust(selected.value) || canRecordPay(selected.value)))
+  canRecordPay(selected.value) || canAdjust(selected.value) || canChangeWay(selected.value) || canSpendCredit(selected.value) || canAssign(selected.value) || canUnassign(selected.value) || (canAdd(selected.value) && !!selected.value.addon?.open) ||
+  (can('table.use') && !!tableSteps(selected.value).length) || canCancelTable(selected.value) ||
+  (can('order.handle') && !!(finishStep(selected.value) || deleteStep(selected.value)))))
 // ---- the order details (docs/mockups/order-detail-screens) ----
 // a clock time in the store's time zone: "14:05"
 const hm = (iso: string | null | undefined, tz?: string) =>
@@ -707,6 +938,8 @@ function stepsOf(o: Order): Step[] | null {
 const detailSteps = computed(() => selected.value ? stepsOf(selected.value) : null)
 const sheetLayer = ref<HTMLElement | null>(null)
 const sheetOpen = computed(() => !!(adjFor.value || payFor.value || approving.value || reasonAsk.value || voidDone.value || editing.value || hc.sheet.value ||
+  finishing.value || reporting.value || swapping.value || assignFor.value ||
+  (!!logFor.value && logFor.value === selected.value?.id) ||
   (selected.value && (voiding.value || spending.value || changeWay.value || refunding.value || overpaying.value || courierBacking.value || cardAt.value || cardMoments.value))))
 let detailOpener: HTMLButtonElement | null = null
 let sheetOpener: HTMLElement | null = null
@@ -737,15 +970,14 @@ function closeDetailActions(restoreFocus = false) {
 }
 function dismissDetailActions(e: MouseEvent) {
   if (e.target instanceof Node && !detailActions.value?.contains(e.target)) closeDetailActions()
+  if (bagsEdit.value && e.target instanceof Node && !bagsBox.value?.contains(e.target)) bagsEdit.value = 0
 }
 function onDetailEscape() {
-  if (detailActions.value?.open) closeDetailActions(true)
+  if (bagsEdit.value) { bagsEdit.value = 0; bagsBox.value?.querySelector('button')?.focus({ preventScroll: true }) }
+  else if (detailActions.value?.open) closeDetailActions(true)
   else closeOrder()
 }
-watch(() => selected.value?.id, () => { moneyLogOpen.value = false })
-watch(moneyLogOpen, open => {
-  if (open) moneyLogBox.value?.scrollIntoView({ block: 'nearest' })
-}, { flush: 'post' })
+watch(() => selected.value?.id, () => { logFor.value = 0 })
 watch(() => selected.value?.id, (id, previous) => {
   if (id) detailClose.value?.focus({ preventScroll: true })
   else if (previous && !sheetOpen.value) detailOpener?.focus({ preventScroll: true })
@@ -792,7 +1024,7 @@ const guideCard = computed(() => {
         </div>
       </header>
       <!-- failed deliveries nobody has dealt with (docs/DELIVERY_FAIL_DESIGN.md §4.3) -->
-      <FailAlarm :orders="orders" :now="now" :sound="sound" @go="o => (selectedId = o.id)" />
+      <FailAlarm :orders="orders.filter(deskOrder)" :now="now" :sound="sound" @go="o => (selectedId = o.id)" />
       <TroubleAlarm :items="troubleItems" :now="now" :sound="sound" @go="() => $router.push('/merchant/dispatch')" />
       <OrdersRiderBar v-if="showBar && bar" :riders="bar.riders" :couriers="bar.couriers" :rota-kept="bar.rota_kept" :tz="bar.timezone || orders[0]?.timezone"
         :now="now" :picked="riderFilter" @pick="id => (riderFilter = id)" @open="openFromBar" />
@@ -800,6 +1032,7 @@ const guideCard = computed(() => {
         <div class="seg light">
           <button type="button" :class="{ on: scope === 'active' }" :aria-pressed="scope === 'active'" @click="setScope('active')">{{ t('active') }}<span v-if="scope === 'active' && pendingCount"> · {{ pendingCount }}</span></button>
           <button data-help="ord-history" type="button" :class="{ on: scope === 'history' }" :aria-pressed="scope === 'history'" @click="setScope('history')">{{ t('history') }}</button>
+          <button v-if="can('order.cancel')" type="button" :class="{ on: scope === 'deleted' }" :aria-pressed="scope === 'deleted'" data-testid="ord-deleted" @click="setScope('deleted')">{{ t('oq.deleted') }}</button>
         </div>
         <div class="order-date-filter">
           <label>{{ t('sc.p.from') }} <input v-model="dateFrom" type="date" :max="dateTo || undefined" data-testid="orders-from"></label>
@@ -844,15 +1077,20 @@ const guideCard = computed(() => {
       <template v-if="!selected">
         <div v-if="error" class="banner bad" style="margin-bottom:12px" role="alert">{{ error }}</div>
         <div v-else-if="approvedBy" class="banner ok" style="margin-bottom:12px" data-testid="approved-by">{{ approvedBy }}</div>
+        <div v-if="quickDone" class="banner ok" style="margin-bottom:12px" role="status" data-testid="quick-done">{{ quickDone }}</div>
       </template>
 
       <div class="list">
         <BrandSeg v-if="multiBrand()" v-model="brandFilter" :brands="brandsHere()" all class="ord-brands" />
         <div class="ottabs" data-testid="ot-tabs">
-          <button :class="{ on: !typeFilter }" @click="typeFilter = ''">{{ t('ot.all') }} {{ byBrand.length }}</button>
-          <button v-for="x in typeTabs" :key="x.id" :class="{ on: typeFilter === x.id }" :data-testid="'ot-tab-' + x.id" @click="typeFilter = x.id">{{ t('ot.t.' + x.id) }} {{ x.n }}</button>
+          <button :class="{ on: !typeFilter }" @click="pickType('')">{{ t('ot.all') }} {{ byBrand.length }}</button>
+          <button v-for="x in typeTabs" :key="x.id" :class="{ on: typeFilter === x.id }" :data-testid="'ot-tab-' + x.id" @click="pickType(x.id)">{{ allTypeText(x.id) }} {{ x.n }}</button>
           <button v-if="riderFilter" type="button" class="orb-only" data-testid="orb-filter" :aria-label="t('orb.clear')" @click="riderFilter = 0">
             {{ riderFilter === -1 ? t('orb.only_courier', { n: shown.length }) : t('orb.only', { name: pickedName, n: shown.length }) }}<span class="x" aria-hidden="true">×</span></button>
+        </div>
+        <div v-if="typeFilter === 'dine_in'" class="ottabs" data-testid="ot-dine-tabs">
+          <button :class="{ on: !dineFilter }" @click="dineFilter = ''">{{ t('ot.all') }} {{ dineAll.length }}</button>
+          <button v-for="x in DINE_SOURCES" :key="x" :class="{ on: dineFilter === x }" :data-testid="'ot-dine-' + x" @click="dineFilter = x">{{ t('ot.ds.' + x) }} {{ dineAll.filter(o => o.dine_source === x).length }}</button>
         </div>
         <div v-if="shiftTabs.length" class="ottabs" data-testid="ws-tabs">
           <button :class="{ on: !shiftFilter }" @click="shiftFilter = ''">{{ t('ws.all') }} {{ byType.length }}</button>
@@ -877,15 +1115,16 @@ const guideCard = computed(() => {
                 :class="{ sel: o.id === selectedId, pend: o.acceptance_status === 'pending' }" @click="openOrder(o.id, $event)">
                 <td class="order-time">
                   <time :datetime="o.created_at" data-testid="ord-time"><span class="order-clock">{{ placedAt(o).clock }}</span><span class="order-date">{{ placedAt(o).date }}</span></time>
-                  <span v-if="scope === 'active'" class="order-subtext">{{ t('waiting') }} {{ waited(o) }} {{ t('min') }}</span>
+                  <span v-if="scope === 'active' && deskOrder(o)" class="order-subtext">{{ t('waiting') }} {{ waited(o) }} {{ t('min') }}</span>
                   <span v-if="o.scheduled_for" class="order-subtext">{{ t('scheduled') }} {{ whenText(o.scheduled_for, o.timezone) }}</span>
+                  <span v-if="o.kind === 'service' && o.service" class="order-subtext">{{ t('scheduled') }} {{ whenText(o.service.starts_at, o.timezone) }}</span>
                 </td>
                 <th scope="row" class="order-id">
                   <b><span v-if="o.day_seq" class="oseq" :class="{ gone: o.acceptance_status === 'cancelled' || o.acceptance_status === 'rejected' }" data-testid="ord-seq">#{{ o.day_seq }}</span>{{ o.public_no }}</b>
                   <span v-if="seqDay(o)" class="order-seqday" data-testid="ord-seq-day">{{ seqDay(o) }}</span>
                   <span class="order-tags">
                     <BrandTag :name="o.brand_name" :color="o.brand_color" />
-                    <span class="tag ottag" :style="{ background: colorOf(o) }" data-testid="ot-tag">{{ typeLabel(o) }}</span>
+                    <span class="tag ottag" :style="{ background: ownKind(o) ? typeColor[o.kind!] : colorOf(o) }" data-testid="ot-tag">{{ ownKind(o) ? allTypeText(allType(o)) : typeLabel(o) }}</span>
                     <span v-if="o.order_source" class="tag info" data-testid="by-staff-tag">{{ t('vo.tag', { s: srcText(o.order_source) }) }}</span>
                     <span v-if="o.shift_day" class="tag ottag" :style="{ background: o.shift_color || OUTSIDE_COLOR }" data-testid="ws-tag">{{ o.shift_name || t('ws.outside') }}</span>
                     <span v-if="o.group_cart_id" class="tag info" data-testid="gorder-tag">{{ t('ug.go.m_tag', { n: o.group_people ?? 1 }) }}</span>
@@ -903,22 +1142,24 @@ const guideCard = computed(() => {
                 <td>{{ o.delivery?.rider_name || '—' }}</td>
                 <td class="order-address">
                   <ZoneTag v-if="o.zone_name" class="order-zone" :name="o.zone_name" :color="o.zone_color" />
+                  <b v-else-if="dineIn(o) && o.table_name" data-testid="ord-table">{{ tableText(o) }}</b>
                   <span v-else class="order-subtext">{{ svcText(o) }}</span>
                   <AddrText v-if="o.address_line" :o="o" />
                 </td>
                 <!-- the total and how it is paid share one column (brian 2026-12-21): amount and paid/unpaid on
                      the first line, the payment method on a line of its own -->
                 <td class="order-total">
-                  <span class="order-total-line"><b class="order-amount">{{ money(o.totals.total, o.currency) }}</b><span class="tag" :class="o.payment_status === 'paid' ? 'ok' : ''" data-testid="ord-paid">{{ t(o.payment_status) }}</span></span>
+                  <span class="order-total-line"><b class="order-amount">{{ o.parcel?.status === 'requested' ? '—' : money(o.totals.total, o.currency) }}</b><span class="tag" :class="o.payment_status === 'paid' ? 'ok' : ''" data-testid="ord-paid">{{ t(o.payment_status) }}</span></span>
                   <span v-if="o.payment_method" class="order-subtext" data-testid="ord-pay-method">{{ o.pay_type === 'platform' ? t('ck.pt.platform') : t(o.payment_method) }}</span>
                 </td>
                 <td class="order-state">
                   <div class="order-tags">
-                    <span class="tag" :class="accTag(o.acceptance_status)">{{ t('a.' + o.acceptance_status) }}</span>
+                    <span v-if="ownState(o)" class="tag" :class="ownState(o)!.tone" data-testid="ord-own-state">{{ ownState(o)!.text }}</span>
+                    <span v-else class="tag" :class="accTag(o.acceptance_status)">{{ t('a.' + o.acceptance_status) }}</span>
                     <span v-if="unread(o)" class="tag bad" :data-unread="o.public_no">{{ t('rd.unread') }}</span>
-                    <span class="tag" v-if="o.acceptance_status === 'accepted'">{{ t('p.' + o.packing_status) }}</span>
-                    <span v-if="scope === 'active' && readyTag(o)" class="tag" :class="{ ok: readyTag(o)!.ready === readyTag(o)!.total }" data-testid="cp-order-tag">{{ t('kp.order_tag', { a: readyTag(o)!.ready, b: readyTag(o)!.total }) }}</span>
-                    <span class="tag" v-if="o.acceptance_status === 'accepted'">{{ t('f.' + o.fulfillment_status) }}</span>
+                    <span class="tag" v-if="deskOrder(o) && o.acceptance_status === 'accepted'">{{ t('p.' + o.packing_status) }}</span>
+                    <span v-if="scope === 'active' && !ownKind(o) && readyTag(o)" class="tag" :class="{ ok: readyTag(o)!.ready === readyTag(o)!.total }" data-testid="cp-order-tag">{{ t('kp.order_tag', { a: readyTag(o)!.ready, b: readyTag(o)!.total }) }}</span>
+                    <span class="tag" v-if="deskOrder(o) && o.acceptance_status === 'accepted'">{{ t('f.' + o.fulfillment_status) }}</span>
                     <span v-if="o.aftersale" class="tag" :class="o.aftersale.status === 'open' ? 'bad' : ''" data-testid="aftersale-tag">{{ t('as.d.' + o.aftersale.status) }}</span>
                     <span v-if="creditPending(o)" class="tag warn" data-testid="credit-pending-tag">{{ t('bf.pending', { s: money(o.credit_wanted ?? 0, o.currency) }) }}</span>
                     <span v-if="addons(o).length && o.service_type !== 'dine_in'" class="tag addon" data-testid="addon-tag">{{ t('ao.tag') }}<template v-if="addons(o).length > 1"> ×{{ addons(o).length }}</template></span>
@@ -960,7 +1201,8 @@ const guideCard = computed(() => {
             </div>
           </div>
           <div class="detail-meta">
-            <span>{{ svcText(selected) }}</span>
+            <span v-if="dineIn(selected) && selected.table_name" data-testid="detail-table"><b>{{ tableText(selected) }}</b></span>
+            <span v-else>{{ svcText(selected) }}</span>
             <span v-if="selected.order_source" data-testid="detail-order-source">{{ t('vo.tag', { s: srcText(selected.order_source) }) }}</span>
             <span v-else-if="!selected.platform">{{ typeLabel(selected) }}</span>
             <span><time :datetime="selected.created_at" data-testid="detail-ordered-at">{{ shortStamp(selected.created_at, selected.timezone, true) }}</time></span>
@@ -995,6 +1237,8 @@ const guideCard = computed(() => {
           <div class="detail-messages stack">
             <div v-if="error" class="banner bad" role="alert">{{ error }}</div>
             <div v-else-if="approvedBy" class="banner ok" data-testid="approved-by">{{ approvedBy }}</div>
+            <div v-if="quickDone" class="banner ok" role="status">{{ quickDone }}</div>
+            <div v-if="selected.deleted_at" class="banner warn" data-testid="order-deleted">{{ t('oq.deleted_by', { time: whenText(selected.deleted_at, selected.timezone), name: selected.deleted_by || '—' }) }}</div>
             <div v-if="selected.close_reason" class="banner bad">{{ t('reason') }}: {{ reasonText(selected.close_reason) }}</div>
             <div v-if="selected.delivery && unread(selected)" class="banner warn small">{{ t('rd.unread_hint', { name: selected.delivery.rider_name }) }}
               <a v-if="selected.delivery.rider_phone" :href="telHref(selected.delivery.rider_phone)">{{ shopPhone(selected.delivery.rider_phone) }}</a></div>
@@ -1106,6 +1350,7 @@ const guideCard = computed(() => {
                   <router-link class="detail-link" data-testid="order-chat" :to="{ path: '/merchant/messages', query: { order: selected.id } }"><MxIcon name="chat" :size="14" />{{ t('ch.contact_customer') }}</router-link>
                   <OrderCustomerTag :bid="bid" :order="selected.id" @got="(yes: boolean) => regOf = { order: selected!.id, yes }" />
                 </div>
+                <div v-if="custBal && custBal.order === selected.id" class="small detail-balance" data-testid="od-balance">{{ balanceLine(custBal.b, selected.currency) }}</div>
               </section>
             </div>
             <dl v-if="orderNoteText(selected) || selected.staff_note || noteEdit(selected)" class="detail-notes" :class="{ empty: !orderNoteText(selected) && !selected.staff_note }">
@@ -1147,6 +1392,21 @@ const guideCard = computed(() => {
               <div class="detail-section-head">
                 <h3 id="detail-items-title">{{ t('odx.items') }}</h3>
                 <span class="detail-count">{{ t('odx.count', lineTotals(selected)) }}</span>
+                <span v-if="selected.bags" ref="bagsBox" class="detail-bags-at">
+                  <button v-if="canSetBags(selected) && can('order.handle')" type="button" class="detail-bags edit" :aria-expanded="!!bagsEdit" :title="t('oq.bags')"
+                    :disabled="quickBusy" data-testid="detail-bags" @click="bagsEdit = bagsEdit ? 0 : selected.bags">
+                    <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M3 5.5h10l.7 8H2.3zM5.5 7.5V4.6a2.5 2.5 0 0 1 5 0v2.9" /></svg>
+                    {{ t('hc.sh.bags', { n: selected.bags }) }}<MxIcon name="edit" :size="11" /></button>
+                  <span v-else class="detail-bags" :title="t('bags')" data-testid="detail-bags">
+                    <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M3 5.5h10l.7 8H2.3zM5.5 7.5V4.6a2.5 2.5 0 0 1 5 0v2.9" /></svg>
+                    {{ t('hc.sh.bags', { n: selected.bags }) }}</span>
+                  <span v-if="bagsEdit" class="detail-bags-pop" role="group" :aria-label="t('oq.bags')" data-testid="bags-pop">
+                    <button type="button" class="btn small" :disabled="bagsEdit <= 1" aria-label="−" data-testid="bags-less" @click="bagStep(-1)">−</button>
+                    <b aria-live="polite" data-testid="bags-n">{{ bagsEdit }}</b>
+                    <button type="button" class="btn small" :disabled="bagsEdit >= 50" aria-label="+" data-testid="bags-more" @click="bagStep(1)">+</button>
+                    <button type="button" class="btn small primary" data-testid="bags-save" @click="saveBags(selected)">{{ t('ck.save') }}</button>
+                  </span>
+                </span>
               </div>
               <div class="detail-lines">
                 <template v-for="g in itemsByBatch(selected)" :key="g.seq">
@@ -1213,11 +1473,7 @@ const guideCard = computed(() => {
                   {{ selected.tender_change.dispute_done ? t('zl.f.dispute_done') : t('zl.f.dispute_open') }}
                   <router-link v-if="!selected.tender_change.dispute_done && can('cash')" to="/merchant/cash">{{ t('zl.f.go_cash') }}</router-link></div>
                 <div v-if="changeNote" class="small detail-cash" data-testid="order-change-note">{{ changeNote }}</div>
-                <button v-if="canChangeWay(selected)" type="button" class="btn small credit-spend" data-testid="order-change-edit" @click="changeNote = ''; changeWay = true">{{ t('zl.s.btn') }}</button>
                 <div v-if="creditPending(selected)" class="small credit-pending" data-testid="detail-credit-pending">{{ t('bf.pending', { s: money(selected.credit_wanted ?? 0, selected.currency) }) }}</div>
-                <!-- on the amounts while something is left to pay (docs/BALANCE_FIRST_DESIGN.md §4.6) -->
-                <button v-if="canSpendCredit(selected)" type="button" class="btn small credit-spend" data-testid="credit-spend-btn" @click="spending = true">
-                  {{ (selected.credit_paid ?? 0) > 0 ? t('bf.d.more', { s: money(selected.totals.total - (selected.credit_paid ?? 0), selected.currency) }) : t('sc.s.btn') }}</button>
               </div>
             </section>
           </div>
@@ -1258,57 +1514,58 @@ const guideCard = computed(() => {
               <div v-if="courierBackDone" class="banner ok small">{{ courierBackDone }}</div>
             </div>
             <div v-if="spentNote" class="banner ok small">{{ spentNote }}</div>
-            <div v-if="selected.bags" class="row between"><span class="muted">{{ t('bags') }}</span><b>{{ selected.bags }}</b></div>
             <div v-if="selected.cash" class="row between"><span class="muted">{{ t('collected') }}</span>
               <span>{{ money(selected.cash.amount_collected, selected.currency) }} · <span class="tag">{{ t('c.' + selected.cash.reconcile_status) }}</span></span></div>
             <OrderFee v-if="can('bills')" :order-id="selected.id" :version="selected.version" />
-            <section v-if="moneyLogOpen && can('order.view')" ref="moneyLogBox" class="detail-history stack" id="detail-money-history" aria-labelledby="detail-history-title">
-              <div class="detail-section-head">
-                <h3 id="detail-history-title">{{ t('ml.btn') }}</h3>
-                <button type="button" class="btn link small detail-close" :aria-label="t('close')" @click="moneyLogOpen = false; detailActions?.querySelector('summary')?.focus()">×</button>
-              </div>
-              <MoneyLog :order-id="selected.id" :version="selected.version" :currency="selected.currency" :timezone="selected.timezone" />
-            </section>
           </div>
         </div>
         <!-- buttons only: what cannot be done yet is grey with why beside it, the next step last (problem 1) -->
+        <div v-if="quickNote" class="detail-quick-note" role="status" data-testid="quick-note">{{ quickNote }}</div>
         <footer class="detail-footer">
           <details v-if="detailOptions" ref="detailActions" class="detail-more">
             <summary class="btn small" data-testid="detail-more" :data-help="canCancel(selected) && can('order.cancel') ? 'ord-cancel ord-more' : 'ord-more'">
               <MxIcon name="dots" :size="15" /><span class="detail-more-text">{{ t('ol.more') }}</span>
             </summary>
-            <div class="detail-action-list" @click="closeDetailActions(true)">
-              <button v-if="can('order.view')" type="button" class="btn link small" data-testid="money-log-btn"
-                :aria-expanded="moneyLogOpen" :aria-controls="moneyLogOpen ? 'detail-money-history' : undefined"
-                @click="moneyLogOpen = !moneyLogOpen">{{ t('ml.btn') }}</button>
-              <button data-help="ord-adjust" v-if="canAdjust(selected)" type="button" class="btn link small" data-testid="adj-edit" @click="adjustOrder(selected)">{{ t('ck.edit_adj') }}</button>
+            <div class="detail-action-list" data-testid="detail-actions" @click="closeDetailActions(true)">
+              <!-- a table's bill: what is done at the table, each opening the dine-in desk there -->
+              <template v-if="can('table.use')">
+                <router-link v-for="s in tableSteps(selected)" :key="s" class="btn link small" :data-help="TABLE_STEP[s].help" :data-testid="'table-' + s" :to="stepTo(selected, s)">{{ t(TABLE_STEP[s].text) }}</router-link>
+              </template>
+              <button v-if="canAdjust(selected)" type="button" class="btn link small" data-help="ord-adjust" data-testid="adj-edit" @click="adjustOrder(selected)">{{ t('oq.amount') }}</button>
+              <button v-if="canChangeWay(selected)" type="button" class="btn link small" data-testid="order-change-edit" @click="changeNote = ''; changeWay = true">{{ t('zl.s.btn') }}</button>
+              <!-- while something is left to pay (docs/ORDER_ACTIONS_DESIGN.md §1) -->
+              <button v-if="canSpendCredit(selected)" type="button" class="btn link small" data-testid="credit-spend-btn" @click="spending = true">{{
+                (selected.credit_paid ?? 0) > 0 ? t('bf.d.more', { s: money(selected.totals.total - (selected.credit_paid ?? 0), selected.currency) }) : t('sc.s.btn') }}</button>
+              <button v-if="canSwapRider(selected) && can('order.handle')" type="button" class="btn link small" data-help="ord-swap" :disabled="quickBusy" data-testid="quick-rider" @click="changeRider(selected)">{{ t('oq.rider') }}</button>
+              <button v-if="finishStep(selected) && can('order.handle')" type="button" class="btn link small" data-help="ord-finish" :disabled="quickBusy" data-testid="quick-finish" @click="finishOrder(selected)">{{ t('oq.finish') }}</button>
+              <router-link data-help="ord-addon" v-if="canAdd(selected) && selected.addon?.open" class="btn link small" data-testid="addon-new" :to="{ path: '/merchant/order/delivery', query: { append: selected.id } }"
+                :title="t(selected.addon.repack ? 'ao.repack' : selected.platform?.pickup === 'rider' ? 'po.o.until_rider' : selected.service_type === 'pickup' ? 'ao.until_pickup' : 'ao.until_delivery')">{{ t('ao.btn') }}</router-link>
+              <span v-if="notPackedYet(selected)" class="detail-later" data-testid="assign-after-pack">{{ t('assign_rider') }}<small>{{ t('dsp.after_pack') }}</small></span>
+              <button v-if="canAssign(selected)" type="button" class="btn link small" data-help="ord-rider" data-testid="assign-rider" @click="assigning = selected.id">{{ t(selected.delivery ? 'oq.rider' : 'assign_rider') }}</button>
+              <button v-if="canSwapRider(selected) && can('order.handle')" type="button" class="btn link small" data-help="ord-to-counter" :disabled="quickBusy" data-testid="to-counter" @click="backToCounter(selected)">{{ t('oq.to_counter') }}</button>
+              <button v-if="canUnpack(selected) && can('order.handle')" type="button" class="btn link small" data-help="ord-to-pack" :disabled="quickBusy" data-testid="to-pack" @click="backToPacking(selected)">{{ t('oq.to_pack') }}</button>
+              <button v-if="canCook(selected) && can('order.handle')" type="button" class="btn link small" data-help="ord-to-cook" :disabled="quickBusy" data-testid="to-cook" @click="backToKitchen(selected)">{{ t('oq.to_cook') }}</button>
+              <button v-if="canUnassign(selected)" class="btn link small" data-testid="order-unassign" @click="unassign(selected)">{{ t('dsp.unassign') }}</button>
+              <button v-if="can('order.view')" type="button" class="btn link small" data-help="ord-log" data-testid="order-log-btn" @click="logFor = selected.id">{{ t('oe.l.order') }}</button>
               <button data-help="ord-pay" v-if="canRecordPay(selected)" type="button" class="btn link small" data-testid="pay-record" @click="recordPay(selected)">{{ t('ck.record_pay') }}</button>
               <button data-help="ord-cancel-go" v-if="canCancel(selected) && can('order.cancel')" type="button" class="btn link small detail-cancel" data-testid="cancel-order" @click="withReason(selected, 'cancel')">{{ t(selected.platform ? 'po.o.cancel' : 'cancel_order') }}</button>
               <button data-help="ord-cancel-go" v-else-if="canCancel(selected)" type="button" class="btn link small detail-cancel" :title="t('rp.need')" data-testid="cancel-locked" @click="cancelApproved(selected)">🔒 {{ t(selected.platform ? 'po.o.cancel' : 'cancel_order') }} · {{ t('ap.ask') }}</button>
+              <button v-if="canCancelTable(selected) && can('order.cancel', 'table.use')" type="button" class="btn link small detail-cancel" data-help="ord-table-cancel" :disabled="quickBusy" :title="callOffNeeds(selected, can) ? t('rp.need') : undefined"
+                data-testid="table-cancel" @click="cancelTable(selected)"><template v-if="callOffNeeds(selected, can)">🔒 </template>{{ t('oq.t.cancel') }}<template v-if="callOffNeeds(selected, can)"> · {{ t('ap.ask') }}</template></button>
+              <button v-if="selected.deleted_at && can('order.cancel')" type="button" class="btn link small" :disabled="quickBusy" data-testid="quick-restore" @click="restoreOrder(selected)">{{ t('oq.restore') }}</button>
+              <button v-else-if="deleteStep(selected) && can('order.cancel', 'order.handle')" type="button" class="btn link small detail-cancel" data-help="ord-delete" :disabled="quickBusy" data-testid="quick-delete" @click="deleteOrder(selected)">{{ t('oq.delete') }}</button>
             </div>
           </details>
           <span v-if="!detailSteps" class="detail-fulfillment muted">{{ t('p.' + selected.packing_status) }} · {{ t('f.' + selected.fulfillment_status) }}</span>
           <div class="detail-footer-actions">
-            <div v-if="canAdd(selected)" class="detail-addon" data-testid="addon-box">
-              <router-link data-help="ord-addon" v-if="selected.addon?.open" class="btn small" data-testid="addon-new" :to="{ path: '/merchant/order/delivery', query: { append: selected.id } }"
-                :title="t(selected.addon.repack ? 'ao.repack' : selected.platform?.pickup === 'rider' ? 'po.o.until_rider' : selected.service_type === 'pickup' ? 'ao.until_pickup' : 'ao.until_delivery')">{{ t('ao.btn') }}</router-link>
-              <span v-else class="small muted" data-testid="addon-closed">{{ t('ao.closed') }}</span>
-            </div>
+            <!-- dishes, the check-out and moving are at the table -->
+            <router-link v-if="dineIn(selected) && selected.acceptance_status === 'accepted' && selected.fulfillment_status !== 'dined' && can('table.use')"
+              class="btn primary small" data-testid="to-table" :to="toTable(selected)">{{ t('ot.to_table') }}</router-link>
             <template v-if="selected.acceptance_status === 'pending' && can('order.handle')">
               <button data-help="ord-reject" class="btn danger small" @click="withReason(selected, 'reject')">{{ t('reject') }}</button>
               <button class="btn primary small" data-help="ord-accept" data-testid="order-accept" @click="act(selected, 'accept')">{{ t('accept') }}</button>
             </template>
             <template v-else-if="selected.acceptance_status === 'accepted'">
-              <template v-if="notPackedYet(selected)">
-                <span class="muted small detail-why" data-testid="assign-after-pack">{{ t('dsp.after_pack') }}</span>
-                <button type="button" class="btn small detail-rider-off" disabled :title="t('dsp.after_pack')">{{ t('assign_rider') }}</button>
-              </template>
-              <button v-if="canUnassign(selected)" class="btn small" data-testid="order-unassign" @click="unassign(selected)">{{ t('dsp.unassign') }}</button>
-              <select data-help="ord-rider" v-if="canAssign(selected)" class="detail-rider" :aria-label="t(selected.delivery ? 'reassign' : 'assign_rider')"
-                :value="selected.delivery?.rider_id ?? 0" @change="assign(selected, $event)">
-                <option :value="0">{{ t('assign_rider') }}</option>
-                <option v-for="r in riders" :key="r.id" :value="r.id" :data-rider="r.username">{{ riderLabel(r) }}</option>
-              </select>
               <button v-if="selected.fulfillment_status === 'awaiting_handoff' && selected.delivery" class="btn primary small" data-testid="handoff-rider" @click="handRider(selected)">{{ t('handoff_rider') }}</button>
               <span v-if="selected.fulfillment_status === 'awaiting_pickup' && selected.platform?.pickup === 'rider' && riderNow(selected)" class="small hand-to"
                 data-testid="hand-to">{{ t('oa.p.o.hand_to', { name: riderNow(selected) }) }}<template v-if="riderWasName(selected)"> · <b style="color:var(--bad)"
@@ -1351,10 +1608,19 @@ const guideCard = computed(() => {
             <button class="btn primary" data-testid="void-done-ok" @click="voidDone = null">{{ t('vd.close') }}</button></div>
         </div>
       </div>
+      <DispatchBack v-if="finishFor" :key="'fo' + finishFor.id" :branch-id="bid" :rider-id="finishFor.riderId" :name="finishFor.name" :orders="finishFor.orders"
+        :changes="finishFor.board.change ?? {}" :before="finishFor.before" :float="finishFor.float" :float-back="finishFor.floatBack" :currency="finishFor.currency"
+        @close="finishing = null" @changed="finishChanged" @done="finished" />
+      <TroubleDesk v-if="reporting" :key="'td' + reporting.id" :branch-id="bid" :rider-id="reporting.id" :name="reporting.name" @close="reporting = null" @done="reported" />
+      <SwapSheet v-if="swapping && selected" :key="'sw' + swapping" :branch-id="bid" :rider-id="swapping" :currency="selected.currency" :timezone="selected.timezone" :now="now"
+        @close="swapping = 0" @done="swapped" />
       <HandoffCheckSheet v-if="hc.sheet.value" :sheet="hc.sheet.value" @go="hc.go" @close="hc.close" />
       <FailCloseSheet v-if="closing" :key="'fc' + closing.id" :order="closing" @done="closeDone" @close="closing = null" />
+      <OrderLogSheet v-if="selected && logFor === selected.id" :order="selected" @close="logFor = 0" />
+      <RiderPickSheet v-if="assignFor" :title="t(assignFor.delivery ? 'oq.rider' : 'assign_rider')" :no="assignFor.public_no" :sub="contactName(assignFor)"
+        :riders="riders" :current="assignFor.delivery?.rider_id ?? 0" :state="riderState" @pick="id => assignFor && assign(assignFor, id)" @close="assigning = 0" />
       <ReasonSheet v-if="reasonAsk" :key="reasonAsk.kind + reasonAsk.no" :title="reasonAsk.title" :no="reasonAsk.no" :sub="reasonAsk.sub" :label="reasonAsk.label"
-        :picks="reasonAsk.picks" :required="reasonAsk.required" :seen="reasonAsk.seen" :go-text="reasonAsk.goText" :tone="reasonAsk.tone"
+        :note="reasonAsk.note" :picks="reasonAsk.picks" :required="reasonAsk.required" :seen="reasonAsk.seen" :go-text="reasonAsk.goText" :tone="reasonAsk.tone"
         @done="reasonGiven" @close="reasonAsk = null" />
       <ApproveDialog v-if="approving" :branch-id="bid" :perm="approving.perm" :what="approving.what" @approved="approved" @close="approving = null" />
       <CustomerCard v-if="cardAt && selected && cardAt.order === selected.id" :bid="bid" :cid="0" from="order" :ref-id="selected.id"
@@ -1471,7 +1737,7 @@ const guideCard = computed(() => {
 .detail-no :deep(.onl-no) { color: var(--ink); font-weight: 600; }
 .detail-reprint { margin-block-start: 4px; }
 .detail-head-actions, .detail-footer-actions { display: flex; align-items: center; gap: 8px; }
-.detail-head-actions .btn, .detail-footer .btn, .detail-rider { min-height: 34px; border-radius: 8px; }
+.detail-head-actions .btn, .detail-footer .btn { min-height: 34px; border-radius: 8px; }
 .detail-head-actions .btn { white-space: nowrap; gap: 6px; color: var(--ink); }
 .detail-close { min-width: 34px; font-size: 21px; line-height: 1; }
 .detail-scroll { min-height: 0; overflow: auto; overscroll-behavior: contain; overflow-wrap: anywhere; }
@@ -1545,6 +1811,17 @@ a.detail-step-sub:hover { text-decoration: underline; }
 
 /* items as on a ticket: the count first, each choice on a row, 退货 quiet; the money on its own card */
 .detail-grid { display: grid; grid-template-columns: minmax(0, 1fr) clamp(262px, 30%, 300px); gap: 20px; align-items: start; padding: 18px 20px; }
+/* how many bags it was packed in, on the right of the dishes' head */
+.detail-bags { display: inline-flex; align-items: center; gap: 5px; padding: 2px 10px; border: 1px solid var(--detail-border); border-radius: 999px;
+  background: var(--detail-quiet); color: #4b3f37; font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+.detail-bags-at { position: relative; margin-inline-start: auto; }
+.detail-bags.edit { font-family: inherit; line-height: inherit; cursor: pointer; }
+.detail-bags.edit:hover, .detail-bags.edit[aria-expanded=true] { border-color: var(--detail-accent); color: var(--detail-accent); background: #fff; }
+.detail-bags-pop { position: absolute; z-index: 3; inset-inline-end: 0; top: calc(100% + 6px); display: flex; align-items: center; gap: 8px; padding: 8px;
+  border: 1px solid var(--detail-border); border-radius: 10px; background: #fff; box-shadow: 0 6px 22px rgba(31, 24, 20, .18); white-space: nowrap; }
+.detail-bags-pop b { min-width: 26px; text-align: center; font-size: 16px; font-variant-numeric: tabular-nums; }
+.detail-bags-pop .btn { flex: none; min-width: 34px; min-height: 34px; justify-content: center; white-space: nowrap; }
+.detail-bags-pop .btn.primary { padding-inline: 14px; background: var(--detail-accent); border-color: var(--detail-accent); color: #fff8f2; }
 .detail-count { color: var(--detail-muted); font-size: 12.5px; }
 .detail-lines { border-block-start: 1px solid var(--detail-border); }
 /* the items in a card of their own beside the money, both lifted a little off the page (brian 2026-12-20) */
@@ -1591,24 +1868,19 @@ a.detail-step-sub:hover { text-decoration: underline; }
 .detail-money .adjrow { margin-block-start: 6px; }
 .adjrow span:last-child { color: var(--detail-amber); text-align: end; }
 .credit-pending { color: #8a5a12; font-weight: 600; }
-.btn.credit-spend { justify-self: start; }
 .detail-pay { display: grid; gap: 4px; margin-block-start: 8px; padding: 7px 9px; border: 1px solid var(--detail-border); border-radius: 8px; background: #fff; color: #4b3f37; font-size: 12.5px; }
 .detail-pay-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 7px; }
 .refunds { border-top: 1px dashed var(--line); padding-top: 8px; }
-.detail-history { scroll-margin-block: 10px; border: 1px solid var(--detail-border); background: var(--detail-quiet); border-radius: 8px; padding: 8px 10px; }
-.detail-history .detail-section-head { justify-content: space-between; margin: 0; }
 
 /* buttons only at the bottom: what cannot be done yet is grey with why beside it, the next step last */
 .detail-footer { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; padding: 11px 20px;
   background: var(--detail-quiet); border-block-start: 1px solid var(--detail-border); border-radius: 0 0 15px 15px; }
+.detail-quick-note { flex: none; padding: 9px 20px; border-block-start: 1px solid #ecd3a4; background: #fff6e2; color: #6b3c00; font-size: 13px; line-height: 1.5; }
 .detail-fulfillment, .detail-why { color: var(--detail-muted); font-size: 12.5px; }
 .detail-footer-actions { flex-wrap: wrap; margin-inline-start: auto; }
 .detail-footer a.btn:not(.primary) { color: var(--ink); }
 .detail-footer .btn.primary { background: var(--detail-accent); border-color: var(--detail-accent); color: #fff8f2; }
 .detail-footer .btn.primary:hover { background: #7f321f; border-color: #7f321f; }
-.detail-rider-off, .detail-rider-off:disabled { background: #efe9e2; border-color: #e5ddd3; color: #a3958a; opacity: 1; cursor: not-allowed; }
-.detail-addon { display: flex; align-items: center; }
-.detail-rider { width: 160px; max-width: 100%; padding: 5px 8px; font: inherit; font-size: 12.5px; background: var(--detail-paper); color: var(--ink); border: 1px solid var(--detail-border); }
 .detail-more { position: relative; }
 .detail-more summary { list-style: none; gap: 5px; }
 .detail-more summary::-webkit-details-marker { display: none; }
@@ -1617,8 +1889,12 @@ a.detail-step-sub:hover { text-decoration: underline; }
   padding: 5px; min-width: max-content; max-width: min(300px, calc(100vw - 46px)); border: 1px solid var(--detail-border); border-radius: 10px;
   background: #fff; box-shadow: 0 6px 22px rgba(31, 24, 20, .18); }
 .detail-action-list .btn { justify-content: flex-start; padding-inline: 10px; color: var(--ink); text-align: start; }
+.detail-action-list .detail-later { display: grid; gap: 1px; padding: 7px 10px; color: #a3958a; font-size: 13px; font-weight: 600; cursor: default; }
+.detail-action-list .detail-later small { font-weight: 400; font-size: 12px; }
 .detail-action-list .btn:hover { background: var(--detail-quiet); }
 .detail-action-list .detail-cancel { border-block-start: 1px solid var(--detail-border); color: var(--detail-accent); border-radius: 0 0 6px 6px; margin-block-start: 3px; }
+.detail-action-list .detail-cancel + .detail-cancel { border-block-start: 0; margin-block-start: 0; }
+.detail-balance { color: #166345; font-weight: 650; }
 .order-sheet-layer { position: relative; z-index: 52; }
 .tag.addon { background: #fff1e0; color: #b45309; border-color: #f5c48a; }
 @media (max-width: 767px) {
@@ -1649,7 +1925,7 @@ a.detail-step-sub:hover { text-decoration: underline; }
   .detail-line-price { grid-column: 3; grid-row: 1; }
   .detail-line-act { grid-column: 3; grid-row: 2; align-self: start; margin-block-start: 6px; }
   .detail-footer { padding: 10px 14px calc(12px + env(safe-area-inset-bottom)); border-radius: 0; }
-  .detail-footer .btn, .detail-footer .detail-rider { min-height: 40px; }
+  .detail-footer .btn { min-height: 40px; }
   .detail-footer { flex-wrap: nowrap; }
   .detail-more-text { display: none; }
   .detail-more summary { min-width: 40px; padding-inline: 0; justify-content: center; }

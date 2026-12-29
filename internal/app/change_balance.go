@@ -34,14 +34,13 @@ func init() { bookKinds[acctChange] = true }
 // balance at a store as things stand, and how much of it (LQ14, W60).
 type ChangeRule struct {
 	Allowed bool `json:"allowed"`
-	// Why not: country (not on there, its cash table not checked, or the
-	// store keeps another money), store (the store's switch), new_store,
+	// Why not: country (not on there, or the store keeps another money), store (the store's switch), new_store,
 	// frozen (the store's balances or this customer's), customer (nobody to
 	// store it for), cap (the customer holds all one may at a store).
 	Why string `json:"why,omitempty"`
 	// Max is the most one order stores; Notes the country's notes, by
 	// which "the notes back, the rest stored" is worked out (empty: not
-	// offered); Room what the customer may still hold at the store under
+	// offered, as in a country whose cash table was not checked yet); Room what the customer may still hold at the store under
 	// the country's cap (nil: no cap).
 	Max   int64   `json:"max"`
 	Notes []int64 `json:"notes"`
@@ -66,7 +65,9 @@ type ChangeRule struct {
 // changeRuleOf reads the rule for a store and a customer (0: nobody yet,
 // only the store's side is looked at). chosen: for an order whose customer
 // chose it already; the store's switch is for new choices, what was chosen
-// is still done once it is turned off (§4.11).
+// is still done once it is turned off (§4.11). All the change into the
+// balance needs no notes, so the country's cash table need not be checked
+// (brian 2026-12-28, §14.2 item 9); "the notes back" does.
 func changeRuleOf(ctx context.Context, q Querier, branchID, customerID int64, chosen bool) (*ChangeRule, error) {
 	var country, currency string
 	var storeOn, storeFrozen, stored, countryOn, notesOn, custFrozen bool
@@ -74,8 +75,8 @@ func changeRuleOf(ctx context.Context, q Querier, branchID, customerID int64, ch
 	var notes []int64
 	err := q.QueryRow(ctx, `SELECT upper(b.country_code), b.currency, b.change_credit, b.credit_frozen,
 			COALESCE(sc.enabled, false), COALESCE(sc.cap, 0),
-			COALESCE(r.verified_at IS NOT NULL AND r.change_credit, false), COALESCE(r.change_max, 0),
-			COALESCE(r.change_notes, false), COALESCE(r.notes, '{}'), COALESCE(r.min_unit, 1),
+			COALESCE(r.change_credit, false), COALESCE(r.change_max, 0),
+			COALESCE(r.change_notes AND r.verified_at IS NOT NULL, false), COALESCE(r.notes, '{}'), COALESCE(r.min_unit, 1),
 			COALESCE((SELECT sum(w.balance) FROM wallet_accounts w WHERE w.customer_id = $2 AND w.currency = b.currency
 				AND ((`+inBook("w", "b.id")+` AND w.kind IN ('stored_principal', 'stored_bonus'))
 					OR (w.branch_id = b.id AND w.kind = 'pack_principal'))), 0)::bigint,

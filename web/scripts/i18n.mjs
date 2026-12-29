@@ -21,6 +21,11 @@ import { moneyShape } from '../src/moneyFmt.ts'
 import { offerKeys } from '../src/offerText.ts'
 
 const root = join(fileURLToPath(import.meta.url), '../../src')
+// srcPath: a file's path under src as the code writes it, with / on Windows too
+// (there relative() gives views\admin\…, and the back office's texts were not
+// told apart: 99,340 texts "missing", 2026-12-29).
+export const slashes = p => p.replaceAll('\\', '/')
+export const srcPath = f => slashes(relative(root, f))
 export const LANGS = ['zh-Hant', 'th', 'vi', 'fr', 'ar', 'es', 'ru', 'ja', 'my', 'km']
 
 function files(dir) {
@@ -58,7 +63,7 @@ export function adminSource() {
 
 function* texts(admin = false) {
   for (const f of files(root)) {
-    const rel = relative(root, f)
+    const rel = srcPath(f)
     if (admin !== rel.startsWith('views/admin') || rel.startsWith('views/developers') || rel.startsWith('locales')) continue
     const s = readFileSync(f, 'utf8')
     if (rel !== 'i18n.ts' && !s.includes('extend(')) continue
