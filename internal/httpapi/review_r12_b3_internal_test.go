@@ -61,7 +61,7 @@ var kitchenKeeps = []string{
 	"group_people", "group_run_id", "handed_off_at", "id", "items", "kind", "manifest_version", "note", "note_change",
 	"note_tags", "order_no", "order_source", "order_type", "packed_at", "packing_status", "parcel", "payment_method",
 	"payment_status", "placed_by", "public_no", "redeliver_asked_at", "release_at", "rider_chat", "run_mode", "run_no",
-	"run_trip", "scheduled_for", "seq_day", "seq_today", "service", "service_type", "session_id", "shift_color", "shift_day",
+	"run_trip", "scheduled_for", "sent_back", "seq_day", "seq_today", "service", "service_type", "session_id", "shift_color", "shift_day",
 	"shift_id", "shift_name", "staff_note", "store", "swap", "table_name", "table_tags", "ticket_printed_at", "timezone",
 	"trouble", "version", "void_open", "voids", "zone_color", "zone_name",
 }

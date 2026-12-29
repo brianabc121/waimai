@@ -942,6 +942,9 @@ func kitchenView(o *app.Order) *app.Order {
 	if o.Swap != nil {
 		o.Swap = &app.SwapLine{Mode: o.Swap.Mode, Status: o.Swap.Status}
 	}
+	// the table's id is for the 全部订单 page, and who took an order off the
+	// store's lists for the store (docs/ORDER_ACTIONS_DESIGN.md §5)
+	o.TableID, o.DeletedAt, o.DeletedBy = 0, nil, ""
 	// of a change of the details, the kitchen sees the note's
 	if ch := o.Changed; ch != nil {
 		var keep []app.FieldChange
