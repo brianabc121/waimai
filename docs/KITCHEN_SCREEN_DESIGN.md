@@ -305,7 +305,7 @@ brian 的要求：
 
 ## 19. 实现记录
 
-### 第一批：样子和点法（2026-12-29）
+### 第一批：样子和点法（2026-12-29，PR #858）
 
 - **页面**：`/kitchen` 改成 `web/src/views/kitchen/KitchenScreen.vue`，不套 `StaffLayout`，铺满整块屏（权限还是 `kitchen.screen` / `kitchen`）。旧的 `KitchenView.vue` 删了，拆成：`KitchenScreen.vue`（顶栏、提醒条、制作区、底栏、翻页、菜单）、`KsTicket.vue`（一张票）、`KsSettings.vue`（这块屏的设置）、`KsOut.vue`（打包、上桌两个标签，原样搬过来，第二批换成出餐屏）。不碰 Vue 的规则（计时、颜色、排序、哪些字标红、列数）放在 `web/src/kitchenScreen.ts`，测试 `web/tests/kitchenscreen.test.mjs`。文字前缀 `ks.`（`ksStrings.ts`，12 种语言）。
 - **票**：票头整条按等了多久变色（深灰 → 目标的 2/3 变黄 → 过目标变红，做好变绿），写取餐号或桌号、外卖/自取/堂食和 mm:ss 计时；堂食按最早没做完的一批计时（Q13），按批分组。份数大字在前，规格和口味正常字，加料、备注红字。催单、加单、预约、退回备餐、重做、平台、桌台备注在票头下一行。
