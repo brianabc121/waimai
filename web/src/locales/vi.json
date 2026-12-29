@@ -19640,6 +19640,8 @@
  "fw.sl.fee_plain":"Phí dịch vụ nền tảng: đơn qua liên kết này {web}, đơn vào từ Mall {mall}.",
  "su.fee":"Phí dịch vụ nền tảng: đơn khách đặt trong Mall tính {mall} giá trị đơn, đơn qua liên kết cửa hàng của bạn tính {web}, đơn do cửa hàng tự nhập không tính. Phí được ghi khi đơn hoàn tất, cứ nợ trước rồi thanh toán gộp cho nền tảng sau.",
  "su.fee_all":"Phí dịch vụ nền tảng: đơn khách đặt trong Mall tính {mall} giá trị đơn, đơn qua liên kết cửa hàng của bạn tính {web}, đơn do cửa hàng tự nhập tính tối đa {own}. Phí được ghi khi đơn hoàn tất, cứ nợ trước rồi thanh toán gộp cho nền tảng sau.",
+ "su.fee_free":"Phí dịch vụ nền tảng: khu vực này hiện không thu, cả đơn khách đặt trong Mall lẫn đơn qua liên kết cửa hàng của bạn. Nếu sẽ thu, trang quản lý ghi rõ ở “Tài chính › Phí dịch vụ nền tảng” trước ít nhất 7 ngày.",
+ "su.fee_free_until":"Phí dịch vụ nền tảng: khu vực này hiện không thu, cả đơn khách đặt trong Mall lẫn đơn qua liên kết cửa hàng của bạn. Từ {date} sẽ thu lại; mức phí khi đó xem ở “Tài chính › Phí dịch vụ nền tảng” trong trang quản lý sau khi mở cửa hàng.",
  "oe.why.group_run":"Đơn nhóm quyết định địa điểm và giờ: hãy sửa trên trang đơn nhóm",
  "og.s.theme":"Chọn mẫu giao diện cửa hàng",
  "og.w.theme":"Trang cửa hàng khách nhìn thấy trông thế nào là do mẫu giao diện quyết định. Vào “Trang trí cửa hàng → Mẫu giao diện”, bấm “Đổi mẫu” để chọn, hoặc bấm “Trang trí” để đổi màu; đăng rồi khách mới thấy. Không đổi thì dùng mẫu mặc định “Classic”.",

@@ -775,6 +775,13 @@ func BeginFeeLimitsTx(ctx context.Context, tx pgx.Tx, username string) ([]FeeLim
 	return beginFeeLimits(ctx, tx, username)
 }
 
+// FeeSignupRatesTx is FeeSignupRates in the caller's transaction: a
+// country's rates are the whole test database's, so the test saves them in
+// a transaction it rolls back.
+func FeeSignupRatesTx(ctx context.Context, tx pgx.Tx, country string, modes []string) (*FeeLinkRates, error) {
+	return feeLinkRates(ctx, tx, 0, country, feeKindOf(&Branch{ServiceModes: modes}))
+}
+
 // BookStatementWhole puts a coupon statement into its merchant's balance
 // whole and marks its orders, as it was before the coupons went in order by
 // order: the journal 00400 wrote for every statement (mb_coupon:<id>), and

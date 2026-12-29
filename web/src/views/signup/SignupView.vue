@@ -12,7 +12,7 @@ import { countryName, dialOf, prettyPhone } from '../../dial'
 import { splitE164 } from '../../phone'
 import type { PhoneResult } from '../../phone'
 import { isPhoneCheck } from '../../phoneMsg'
-import { rateText } from '../../feeRate'
+import { signupFeeNote, type SignupFee } from '../../feeRate'
 import { refusedStatus } from '../../httpStatus'
 import { intlTag, locale, t } from '../../i18n'
 import { mallSpot } from '../../mall'
@@ -234,9 +234,8 @@ const place = reactive({ lat: null as number | null, lng: null as number | null,
 const manual = reactive({ country: '', city: '', address: '' })
 const countries = ref<string[]>([])
 // fee: what the platform charges a store opened there, by where an order is placed (docs/PLATFORM_FEE_DESIGN.md §4.13)
-interface WhereFee { mall_bp: number; web_bp: number; own_bp: number }
-interface Where { currency: string; timezone: string; fee?: WhereFee }
-const where = reactive<{ currency: string; timezone: string; fee: WhereFee | null }>({ currency: '', timezone: '', fee: null })
+interface Where { currency: string; timezone: string; fee?: SignupFee }
+const where = reactive<{ currency: string; timezone: string; fee: SignupFee | null }>({ currency: '', timezone: '', fee: null })
 const setWhere = (r: Where) => Object.assign(where, { currency: r.currency, timezone: r.timezone, fee: r.fee ?? null })
 const countryCode = computed(() => hasMap.value ? place.region?.country_code ?? '' : manual.country)
 const countryList = computed(() => {
@@ -287,11 +286,11 @@ watch(() => [place.lat, place.lng], () => {
 // another way of selling can be charged another rate
 watch(() => modes.value.join(','), () => { if (countryCode.value) void readWhere(countryCode.value) })
 // what the platform charges, said before the store is made: the rates the
-// server has for a store there, never a number of the page's own
+// server has for a store there, never a number of the page's own; where it
+// charges nothing, that it is free (and until when, once that is saved)
 const feeNote = computed(() => {
-  const f = where.fee
-  if (!f || hireOnly.value || homesOnly.value || (!f.mall_bp && !f.web_bp && !f.own_bp)) return ''
-  return t(f.own_bp ? 'su.fee_all' : 'su.fee', { mall: rateText(f.mall_bp), web: rateText(f.web_bp), own: rateText(f.own_bp) })
+  const n = hireOnly.value || homesOnly.value ? null : signupFeeNote(where.fee, where.timezone)
+  return n ? t(n.key, n.vars) : ''
 })
 const regionLine = computed(() => {
   const r = place.region
