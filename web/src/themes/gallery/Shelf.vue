@@ -4,7 +4,7 @@
 // in big pictures, two a row on a phone, three on a tablet, four on a
 // computer. The category in sight is marked in the row.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { onShowCategory, t, useCatalog, useSettings, useTopBar, type ThemeCategory } from '@hm/theme'
+import { onShowCategory, t, useCatalog, useSettings, useSight, type ThemeCategory } from '@hm/theme'
 import Card from './Card.vue'
 import { shelf } from './state'
 
@@ -30,7 +30,7 @@ function close() { shelf.q = ''; shelf.searching = false }
 
 // the category in sight: the highest one whose goods cross the top third
 // (counted from under the platform's own bar, when the page has it on top)
-const bar = useTopBar()
+const sight = useSight(80, 66)
 let seen: IntersectionObserver | null = null
 function watchCats() {
   seen?.disconnect()
@@ -38,7 +38,7 @@ function watchCats() {
   seen = new IntersectionObserver(es => {
     const hit = es.filter(e => e.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0]
     if (hit) current.value = Number((hit.target as HTMLElement).dataset.id)
-  }, { rootMargin: `-${80 + bar.value}px 0px -66% 0px` })
+  }, { rootMargin: sight.value })
   document.querySelectorAll('.gl-shelf [data-hm="cat-items"]').forEach(el => seen!.observe(el))
 }
 // keeps the chip of the category in view by scrolling its own row only:
@@ -50,7 +50,7 @@ function showChip(row: HTMLElement | null | undefined, chip: HTMLElement | null 
   else if (c.right > r.right) row.scrollLeft += c.right - r.right + 8
 }
 onMounted(watchCats)
-watch([shown, bar], () => nextTick(watchCats))
+watch([shown, sight], () => nextTick(watchCats))
 onBeforeUnmount(() => seen?.disconnect())
 watch(current, id => {
   const chip = row.value?.querySelector<HTMLElement>(`[data-hm="cat"][data-id="${id}"]`)

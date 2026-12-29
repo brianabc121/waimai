@@ -13,6 +13,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ApiError, get, newKey, post, put } from '../../api'
 import { money, pick, t } from '../../i18n'
 import { shopPhone } from '../../phoneText'
+import { latest } from '../../retry'
 import { can, currentRole, session, storeCountry } from '../../session'
 import { isPhoneCheck } from '../../phoneMsg'
 import PhoneInput from '../PhoneInput.vue'
@@ -32,18 +33,32 @@ const week = ref<ClassWeek | null>(null), error = ref(''), busy = ref(false), no
 const tz = computed(() => week.value?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone)
 const from = ref(String(route.query.day || ''))
 const canPlan = computed(() => can('service.schedule'))
-async function load() {
-  if (!session.branchId) return
+// only the last ask counts (review bea0966 F06…F11a-9). false: this one
+// failed; what an action was told stays on the page and is no failed read:
+// it kept the page reading every 30 seconds (F06…F11a-10)
+const loads = latest()
+let unread = ''
+async function load(): Promise<boolean> {
+  if (!session.branchId) return true
+  const mine = loads.next()
   try {
-    week.value = await get<ClassWeek>(`${base.value}/classes?day=${from.value}&days=7`)
-    if (!from.value) from.value = week.value.from
-  } catch (e) { error.value = classErr(e) }
+    const w = await get<ClassWeek>(`${base.value}/classes?day=${from.value}&days=7`)
+    if (!mine()) return true
+    week.value = w
+    if (!from.value) from.value = w.from
+    if (unread && error.value === unread) error.value = ''
+    unread = ''
+  } catch (e) {
+    if (!mine()) return true
+    error.value = unread = classErr(e)
+    return false
+  }
+  return true
 }
 onMounted(() => { void desk.load(); if (Number(route.query.id)) void open(Number(route.query.id)) })
 useLive(() => `${base.value}/events`, async () => {
   if (sel.value) void open(sel.value)
-  await load()
-  if (error.value) throw new Error(error.value)
+  if (!(await load())) throw new Error(unread)
 }, { quiet: true, told: true })
 watch(from, d => { void router.replace({ query: { ...route.query, day: d } }); void load() })
 

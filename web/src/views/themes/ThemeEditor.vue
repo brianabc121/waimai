@@ -158,8 +158,14 @@ async function runCheck() {
 // the page, what waits behind it is never sent, and one that failed was not
 // tried again (review d70f746 F15+F16-8).
 let last: ThemeLook | null = null
+// dropping: the draft is being thrown away. What is on the screen is still
+// that draft until the server has said so, and sent as the page goes it came
+// back after it was thrown away (review bea0966 F15+F16-5); what goes then is
+// the throwing away, whose own request goes with the page.
+let dropping = false
 function onHide() {
   if (!ready || !look.value || !def.value) return
+  if (dropping) { void lastWord('POST', `${base}/discard${brandQ}`, {}).catch(() => { /* the page may still be there: its own request says */ }); return }
   const l = clean()
   if (!saving.value && sameLook(l, draft.value ?? published.value)) return
   // (a tab closed says so twice: put away, then gone)
@@ -374,8 +380,9 @@ async function discard() {
   if (!confirm(t('tm.ed.discard_q'))) return
   window.clearTimeout(timer); timer = 0
   error.value = ''; notice.value = ''
-  await chain
+  dropping = true
   try {
+    await chain
     await post(`${base}/discard${brandQ}`)
     await load()
     take(ct.value!.published)
@@ -383,7 +390,7 @@ async function discard() {
     saveFailed = false
     // what the check said of the draft's colours is not said of these (F16-6)
     void runCheck()
-  } catch (e) { error.value = themeErr(e) }
+  } catch (e) { error.value = themeErr(e) } finally { dropping = false }
 }
 const qr = ref<ThemePreview | null>(null)
 async function openQr() {

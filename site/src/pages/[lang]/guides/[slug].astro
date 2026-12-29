@@ -11,11 +11,13 @@ const lang = Astro.params.lang as Lang
 const c = copy(lang), g = c.guides
 const x = g.items.find(i => i.slug === Astro.params.slug)!
 const f = (s: string) => fill(lang, s)
+// first published on date; updated: changed since (review bea0966 X1-5)
+const changed = x.updated ?? x.date
 const site = Astro.site!
 const path = `guides/${x.slug}`
 const url = new URL(href(lang, path), site).href
 const jsonld = [{ '@context': 'https://schema.org', '@type': 'Article', headline: f(x.title), description: f(x.description),
-  url, mainEntityOfPage: url, inLanguage: lang === 'zh' ? 'zh-Hans' : lang, datePublished: x.date, dateModified: x.date,
+  url, mainEntityOfPage: url, inLanguage: lang === 'zh' ? 'zh-Hans' : lang, datePublished: x.date, dateModified: changed,
   author: { '@id': orgId(site) }, publisher: { '@id': orgId(site) },
   ...(x.img ? { image: new URL(`/shots/${x.img}.jpg`, site).href } : {}) },
   { '@context': 'https://schema.org', '@type': 'BreadcrumbList', itemListElement: [
@@ -27,7 +29,7 @@ const related = x.related.map(s => g.items.find(i => i.slug === s)!).filter(Bool
   <article class="wrap prose guide" data-guide={x.slug}>
     <p class="trail"><a href={href(lang, 'guides')}>{g.h1}</a></p>
     <h1>{f(x.title)}</h1>
-    <p class="updated">{f(g.by)} · {g.updated} <time datetime={x.date}>{x.date}</time></p>
+    <p class="updated">{f(g.by)} · {g.updated} <time datetime={changed}>{changed}</time></p>
     {x.intro.map(t => <p class="lead" style="max-width:none">{f(t)}</p>)}
     {x.img && <div class="gshot"><Shot img={x.img} alt={x.alt ?? ''} phone={x.phone} /></div>}
     {x.table && <div class="gtable"><table class="cmp" data-table>

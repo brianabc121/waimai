@@ -102,6 +102,8 @@ function openPlace(p?: RunPlace) {
     : { on: true, id: 0, brand: brands.value[0]?.id ?? 0, name: '', line: '', lat: null, lng: null, shelf: '' })
   terms.value = null; error.value = ''
 }
+// what the window said goes with it (review bea0966 F18+F19-9)
+function shutPlace() { pf.on = false; error.value = '' }
 function placed(p: Picked, tm: DeliveryTerms | null) {
   pf.lat = p.lat; pf.lng = p.lng; pf.line = p.address || p.name
   if (!pf.name.trim()) pf.name = (p.name || p.address).slice(0, 30)
@@ -333,10 +335,10 @@ async function copyLink() {
     </div>
 
     <!-- a place: new or changed -->
-    <div v-if="pf.on" class="sheet-mask" @click.self="pf.on = false">
+    <div v-if="pf.on" class="sheet-mask" @click.self="shutPlace">
       <form class="sheet gpc-form" data-testid="gp-form" @submit.prevent="submitPlace">
         <div class="sheet-head row between"><b>{{ pf.id ? t('gp.f.edit') : t('gp.f.new') }}</b>
-          <button type="button" class="btn link" @click="pf.on = false">{{ t('close') }}</button></div>
+          <button type="button" class="btn link" @click="shutPlace">{{ t('close') }}</button></div>
         <div class="gpc-form-b">
           <label v-if="multiBrand() && !pf.id">{{ t('gp.f.brand') }}
             <select v-model.number="pf.brand" data-testid="gp-brand"><option v-for="b in brands" :key="b.id" :value="b.id">{{ b.name }}</option></select></label>

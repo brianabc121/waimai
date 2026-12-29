@@ -87,8 +87,12 @@ let noteTimer = 0
 watch(note, s => { clearTimeout(noteTimer); if (s) noteTimer = window.setTimeout(() => { note.value = '' }, 6000) })
 onBeforeUnmount(() => clearTimeout(noteTimer))
 // a visit's card answered as the store (docs/HOMES_DESIGN.md FY35)
-async function viewing(id: number, what: ViewingDo, when: string, why: string) {
-  try { await answerViewing(id, what, when || undefined, why, bid); error.value = ''; await load() } catch (e) { error.value = moreError(e) }
+let answering = false
+async function viewing(id: number, what: ViewingDo, when: string, why: string, done?: () => void) {
+  if (answering) return
+  answering = true
+  try { await answerViewing(id, what, when || undefined, why, bid); error.value = ''; done?.(); await load() } catch (e) { error.value = moreError(e) }
+  answering = false
 }
 const ago = (iso: string) => new Date(iso).toLocaleString(undefined, { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 </script>

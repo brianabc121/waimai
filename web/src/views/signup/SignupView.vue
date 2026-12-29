@@ -13,7 +13,7 @@ import { splitE164 } from '../../phone'
 import type { PhoneResult } from '../../phone'
 import { isPhoneCheck } from '../../phoneMsg'
 import { signupFeeNote, type SignupFee } from '../../feeRate'
-import { refused } from '../../retry'
+import { refusedStatus } from '../../httpStatus'
 import { intlTag, locale, t } from '../../i18n'
 import { mallSpot } from '../../mall'
 import { mapsKey, type Region } from '../../maps'
@@ -250,7 +250,14 @@ function picked(p: Picked) {
 }
 let whereSeq = 0, whereOf = ''
 const whereLost = ref(false)
-async function readWhere(cc: string) {
+// the answer for the place on the page, while it is on its way
+let reading: Promise<void> | null = null
+function readWhere(cc: string) {
+  const run: Promise<void> = askWhere(cc).finally(() => { if (reading === run) reading = null })
+  reading = run
+  return run
+}
+async function askWhere(cc: string) {
   const seq = ++whereSeq
   // what was read is of the place before: until this one's answer is here,
   // and when none comes, no money, clock or rate is said (another country's
@@ -264,7 +271,8 @@ async function readWhere(cc: string) {
   } catch (e) {
     if (seq !== whereSeq) return
     Object.assign(where, { currency: '', timezone: '', fee: null })
-    whereLost.value = !refused(e)
+    // too many asked at once says nothing of the country (review bea0966 F02+F03+F04-6)
+    whereLost.value = !(e instanceof ApiError && refusedStatus(e.status))
   }
 }
 watch(countryCode, cc => {
@@ -335,9 +343,12 @@ async function enter(branchId: number) {
 async function create() {
   if (busy.value) return
   if (made.value) return enter(made.value)
+  // picked and pressed at once: what the server has for this place is waited
+  // for, or a country that is open was said to be closed (review bea0966 F02+F03+F04-6)
+  error.value = ''; busy.value = true
+  for (let one = reading; one; one = reading) await one
   error.value = check3()
-  if (error.value) return
-  busy.value = true
+  if (error.value) { busy.value = false; return }
   const r = place.region
   const where3 = hasMap.value
     ? { country_code: r?.country_code ?? '', country: r?.country ?? '', province: r?.province ?? '', city: r?.city ?? '',
@@ -366,8 +377,8 @@ async function create() {
 
 onMounted(async () => {
   void loadHireTree().catch(() => {})
-  // from "My" and from the jobs channel the signed-in customer's number is used
-  if (from === 'me' || forJobs) {
+  // from "My" and from the jobs and the homes channel the signed-in customer's number is used
+  if (from === 'me' || forJobs || forHomes) {
     const r = await get<{ verified: boolean; phone?: string; has_account?: boolean }>('/signup/me').catch(() => null)
     if (r?.verified && r.phone) { mine.phone = r.phone; mine.hasAccount = !!r.has_account }
   }

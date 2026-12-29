@@ -68,7 +68,11 @@ async function act(call: (id: number) => Promise<LvUser>) {
     if (mine()) { cur.value = after; mode.value = ''; picked.value = [] }
     void load()
     emit('changed')
-  } catch (e) { if (mine()) say(e) } finally { busy.value = false }
+  } catch (e) {
+    // said of whom, when the next one is on the page by then (review bea0966 F20…F13-13: nothing was)
+    if (mine()) say(e)
+    else error.value = `${u.nickname || t('ad.lv.u_noname')}：${(e as Error).message}`
+  } finally { busy.value = false }
 }
 // one key for one change: sent again after an answer that was lost, it is
 // counted once (review d70f746 F23-6); done, the same points may be given again

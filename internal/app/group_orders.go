@@ -697,6 +697,16 @@ func (a *App) GroupOrderMine(ctx context.Context, customerID, cartID int64, item
 		// the baskets are the starter's to set as they order
 		items[i].Basket = 0
 	}
+	// a line's note is read by everyone of it, and by whoever opens its link,
+	// like the note for the whole of it (review d70f746 B42-15). Looked at
+	// before the transaction: the words are read by a connection of their own,
+	// and with many adding at once each held one and waited for another
+	// (review bea0966 B34…B44-3)
+	for _, it := range items {
+		if err := a.ownTextOK(ctx, it.Note, lineNoteMax, false); err != nil {
+			return nil, err
+		}
+	}
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		st, err := a.gorderFor(ctx, tx, customerID, cartID, true)
 		if err != nil {
@@ -720,14 +730,6 @@ func (a *App) GroupOrderMine(ctx context.Context, customerID, cartID int64, item
 		// wrongly, is said to the one adding it
 		var lines []QuoteLine
 		if len(items) > 0 {
-			// a line's note is read by everyone of it, and by whoever opens
-			// its link, like the note for the whole of it (review d70f746
-			// B42-15)
-			for _, it := range items {
-				if err := a.ownTextOK(ctx, it.Note, lineNoteMax, false); err != nil {
-					return err
-				}
-			}
 			b, br, err := a.gorderStore(ctx, tx, c.branchID, c.brandID)
 			if err != nil {
 				return err

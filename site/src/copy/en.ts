@@ -160,8 +160,8 @@ const en: Copy = {
       notes: [
         'Worked out on the order amount, without the delivery fee or tax added on top; when a customer is refunded, the fee on the refunded part is given back.',
         'Booked when an order is completed and owed until you pay the platform, under Finance › Platform service fee in the back office.',
-        'When the fees owed reach the limit, or the oldest one has stood unpaid for 60 days, the store can only be looked at until they are paid in full; you are reminded before either.',
-        'These are the default rates. In some places, such as ones just opened, the platform charges less or nothing; the last step of opening a store says the rates there, and once it is open yours are the ones the back office shows.',
+        'When the fees owed reach the limit, or the oldest one has stood unpaid too long (60 days by default; very small amounts do not count), the store can only be looked at until they are paid in full; you are reminded before either.',
+        'These are the default rates and days. In some places, such as ones just opened, the platform charges less or nothing; the last step of opening a store says the rates there, and once it is open yours are the ones the back office shows.',
       ],
     },
     free: {
@@ -383,7 +383,7 @@ const en: Copy = {
         related: ['own-ordering-site'],
       },
       {
-        slug: 'own-site-vs-platforms', date: '2026-12-23',
+        slug: 'own-site-vs-platforms', date: '2026-12-02', updated: '2026-12-23',
         title: 'Your own ordering site or delivery platforms?',
         description: 'What your own ordering site and the delivery platforms each give you: commission, customer data, delivery, new customers, and who each suits.',
         intro: ['It is not one or the other. Delivery platforms find you new customers; your own ordering site lets regulars order from you directly. The comparison below helps you decide how to combine them.'],

@@ -10,6 +10,7 @@ import (
 	"os"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -33,6 +34,7 @@ type testRun struct {
 	out       strings.Builder
 	result    string // pass, fail, skip; "" while it runs
 	secs      float64
+	began     time.Time
 }
 
 type pkgRun struct {
@@ -44,9 +46,10 @@ type pkgRun struct {
 // report reads go test -json as it comes. It writes what go test without -v
 // would: the output of each test that fails (with its subtests'), what the
 // packages say and the compiler's errors, and a line now and then so a long
-// run shows it is alive. At the end: the packages, the tests that failed or
+// run shows it is alive (still). At the end: the packages, the tests that failed or
 // never finished, and the slowest.
 type report struct {
+	mu       sync.Mutex // line and still run side by side
 	w        io.Writer
 	tests    map[string]*testRun
 	order    []*testRun
@@ -55,13 +58,11 @@ type report struct {
 	builds   []string // packages that did not build
 	done     int
 	failed   int
-	start    time.Time
-	lastTick time.Time
-	tick     time.Duration
+	start    time.Time // of the run, by this machine's clock
 }
 
 func newReport(w io.Writer) *report {
-	return &report{w: w, tests: map[string]*testRun{}, pkgs: map[string]*pkgRun{}, tick: 2 * time.Minute}
+	return &report{w: w, tests: map[string]*testRun{}, pkgs: map[string]*pkgRun{}, start: time.Now()}
 }
 
 func (r *report) pkg(name string) *pkgRun {
@@ -77,13 +78,12 @@ func (r *report) pkg(name string) *pkgRun {
 // line takes one line of go test -json; one that is not JSON (go itself
 // failing before a test ran) is written as it is.
 func (r *report) line(s string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	var e event
 	if !strings.HasPrefix(s, "{") || json.Unmarshal([]byte(s), &e) != nil {
 		fmt.Fprintln(r.w, s)
 		return
-	}
-	if r.start.IsZero() && !e.Time.IsZero() {
-		r.start, r.lastTick = e.Time, e.Time
 	}
 	switch e.Action {
 	case "build-output":
@@ -112,7 +112,7 @@ func (r *report) line(s string) {
 	key := e.Package + " " + top
 	t := r.tests[key]
 	if t == nil {
-		t = &testRun{pkg: e.Package, name: top}
+		t = &testRun{pkg: e.Package, name: top, began: time.Now()}
 		r.tests[key] = t
 		r.order = append(r.order, t)
 	}
@@ -132,11 +132,42 @@ func (r *report) line(s string) {
 		if e.Action != "fail" {
 			t.out.Reset() // only a failure's output is kept
 		}
-		if !e.Time.IsZero() && e.Time.Sub(r.lastTick) >= r.tick {
-			r.lastTick = e.Time
-			fmt.Fprintf(r.w, "… %d tests done, %d failed, %s\n", r.done, r.failed, e.Time.Sub(r.start).Round(time.Second))
-		}
 	}
+}
+
+// still writes that the run is alive, and what it is at: a test that hangs
+// ends none after it, so a line written as tests end never came (review
+// bea0966 B33-11).
+func (r *report) still(now time.Time) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	fmt.Fprintf(r.w, "… %d tests done, %d failed, %s", r.done, r.failed, now.Sub(r.start).Round(time.Second))
+	if un := r.unfinished(); len(un) > 0 {
+		var names []string
+		for _, t := range un[:min(len(un), 3)] {
+			names = append(names, fmt.Sprintf("%s (%s)", t.name, now.Sub(t.began).Round(time.Second)))
+		}
+		fmt.Fprintf(r.w, "; now at %s", strings.Join(names, ", "))
+	}
+	fmt.Fprintln(r.w)
+}
+
+// every calls still each d until the returned function is called; once that
+// returns, nothing more is written.
+func (r *report) every(d time.Duration) (stop func()) {
+	tick, done, gone := time.NewTicker(d), make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(gone)
+		for {
+			select {
+			case now := <-tick.C:
+				r.still(now)
+			case <-done:
+				return
+			}
+		}
+	}()
+	return func() { tick.Stop(); close(done); <-gone }
 }
 
 // bad says whether anything failed, did not build or finish, or no
@@ -272,11 +303,13 @@ func reportCmd(args []string, in io.Reader, w io.Writer) error {
 		return err
 	}
 	r := newReport(w)
+	stop := r.every(2 * time.Minute)
 	sc := bufio.NewScanner(in)
 	sc.Buffer(make([]byte, 1024*1024), 64*1024*1024)
 	for sc.Scan() {
 		r.line(sc.Text())
 	}
+	stop()
 	if err := sc.Err(); err != nil {
 		return err
 	}

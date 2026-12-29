@@ -80,10 +80,12 @@ function began() {
   if (Number.isFinite(v.value.duration)) long.value = v.value.duration
   v.value.playbackRate = speed.value
   if (back) {
-    const b = back
-    back = null
-    v.value.currentTime = at.value = b.at
-    if (b.play) play()
+    // a time pressed while the file was changed over goes before where it was
+    // (review bea0966 F20…F13-15)
+    const b = back, to = asked
+    back = null; asked = null
+    v.value.currentTime = at.value = to ?? b.at
+    if (b.play || to !== null) play()
     return
   }
   const was = read().find(x => x[0] === props.m.url)?.[1] ?? 0
@@ -95,7 +97,20 @@ function tick() {
   if (!v.value || seeking || back) return
   at.value = v.value.currentTime
   if (Math.abs(at.value - kept) > 5) { kept = at.value; keep() }
-  if (!halfSaid && long.value > 0 && at.value >= long.value / 2) { halfSaid = true; emit('half') }
+  watched()
+}
+// half of it played, wherever: dragged to 8:00 of ten minutes, or gone on
+// with from 70%, one second counted as watched (review bea0966 F20…F13-10).
+// Kept in parts of a second, or of a twentieth of a short one.
+const parts = new Set<number>()
+let playedAt = -1
+function watched() {
+  const now = v.value!.currentTime, was = playedAt
+  playedAt = now
+  if (halfSaid || !(long.value > 0) || was < 0 || now <= was || now - was > 3 * Math.max(1, speed.value)) return
+  const one = Math.min(1, long.value / 20)
+  for (let k = Math.floor(was / one); k * one < now; k++) parts.add(k)
+  if (parts.size * one >= long.value / 2) { halfSaid = true; emit('half') }
 }
 function buffered() {
   const b = v.value?.buffered
@@ -112,7 +127,7 @@ function toggle() {
   if (!v.value) return
   if (v.value.paused) play(); else v.value.pause()
 }
-function to(secs: number) { if (v.value) { soughtAt = Date.now(); v.value.currentTime = at.value = Math.max(0, Math.min(long.value - 0.1, secs)); show() } }
+function to(secs: number) { if (v.value) { soughtAt = Date.now(); playedAt = -1; v.value.currentTime = at.value = Math.max(0, Math.min(long.value - 0.1, secs)); show() } }
 let seeking = false
 function drag(e: Event) { seeking = true; at.value = Number((e.target as HTMLInputElement).value) }
 function dragged() { seeking = false; to(at.value) }

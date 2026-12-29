@@ -68,6 +68,9 @@ export function useLive(url: () => string | null, refresh: () => Promise<void> |
   let heard = 0
   // when the latest read began, and whether the stream's opening relied on it
   let began = 0, relied = false
+  // the latest read of everything failed: what is on the screen may lack an
+  // order, however well one of a few orders goes after it (review bea0966 F11b…-1)
+  let owed = false
   // what this page was told so far, and whether the last heartbeat said that hints arrive
   let seen = 0, hears = false
   const upToDate = () => (typeof opt.told === 'function' ? opt.told() : opt.told) && online.value && !error.value && hears && Date.now() - heard < BEATS && Date.now() - began < WHOLE
@@ -80,15 +83,17 @@ export function useLive(url: () => string | null, refresh: () => Promise<void> |
       return
     }
     running = true
+    if (owed || !opt.orders) ids = undefined
     if (!ids) began = Date.now()
     try {
-      if (ids && opt.orders) await opt.orders(ids)
-      else await refresh()
+      if (ids) await opt.orders!(ids)
+      else { await refresh(); owed = false }
       lastSync.value = new Date()
       error.value = ''
     } catch (e) {
       // keep the last confirmed snapshot on screen, and let the screen say that it is old
       error.value = (e as Error)?.message || 'error'
+      if (!ids) owed = true
       if (relied || ids) again = true
     }
     running = relied = false

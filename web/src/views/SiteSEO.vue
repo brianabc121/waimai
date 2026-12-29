@@ -13,6 +13,7 @@ import QRCode from 'qrcode'
 import { getKept, put } from '../api'
 import { aiName, readerName } from '../aiNames'
 import { extend, t } from '../i18n'
+import { latest } from '../retry'
 import { LANGS } from '../langs'
 import { session } from '../session'
 import KeptAt from './KeptAt.vue'
@@ -138,6 +139,9 @@ const keptAt = ref(''), loading = ref(false)
 const lang = ref('')
 const brand = ref(0)
 const same = reactive<Record<string, string>>({})
+// what was read last, and of which brand: a field that differs is being
+// written, and a refresh leaves it (review bea0966 F02+F03+F04-7)
+let read: Record<string, string> = {}, readOf = 0
 
 const done = computed(() => tab.value?.checks.filter(c => c.ok).length ?? 0)
 const shown = computed(() => tab.value?.previews.find(p => p.lang === lang.value) ?? tab.value?.previews[0])
@@ -147,26 +151,38 @@ const aiTop = computed(() => Math.max(1, ...(tab.value?.ai.sources.map(s => s.vi
 const readers = computed(() => Object.entries(tab.value?.ai.reads_by ?? {}).sort((a, b) => b[1] - a[1])
   .map(([bot, n]) => readerName(bot) + ' ' + n).join(' · '))
 
-async function load(fresh = false) {
+// only the last ask counts: a refresh of the brand before, come late, took
+// the page back to it (review bea0966 F02+F03+F04-12)
+const loads = latest()
+// had: what the fields held when they were saved, in place of what was read
+async function load(fresh = false, had = read) {
+  const mine = loads.next()
   error.value = ''; loading.value = true
   try {
     const { data: v, at } = await getKept<SEOTab>(`${base}/seo` + (brand.value ? `?brand=${brand.value}` : ''), fresh)
+    if (!mine()) return
     tab.value = v; keptAt.value = at
     brand.value = v.brand_id
-    for (const k of KEYS) same[k] = v.same_as[k] ?? ''
+    const now: Record<string, string> = {}
+    for (const k of KEYS) {
+      now[k] = v.same_as[k] ?? ''
+      if (readOf !== v.brand_id || (same[k] ?? '') === (had[k] ?? '')) same[k] = now[k]
+    }
+    read = now; readOf = v.brand_id
     if (!v.previews.some(p => p.lang === lang.value)) lang.value = v.previews[0]?.lang ?? ''
-  } catch (e) { error.value = (e as Error).message }
-  loading.value = false
+  } catch (e) { if (mine()) error.value = (e as Error).message }
+  if (mine()) loading.value = false
 }
 onMounted(() => load())
 watch(brand, (b, was) => { if (was && b !== was) void load() })
 
 async function saveSame() {
   busy.value = true; error.value = ''; saved.value = false
+  const of = brand.value, sent = { ...same }
   try {
-    await put(`${base}/seo/same-as`, { brand_id: brand.value, same_as: { ...same } })
+    await put(`${base}/seo/same-as`, { brand_id: of, same_as: sent })
     // the addresses as saved (https), and the check ticked
-    await load(true)
+    await load(true, brand.value === of ? sent : read)
     saved.value = true
     setTimeout(() => { saved.value = false }, 2000)
   } catch (e) {

@@ -16,8 +16,8 @@ import { sendFile } from '../../directUpload'
 import { session } from '../../session'
 import type { User } from '../../types'
 import { queue } from './offline'
-import { photoRefused, photoTasks } from './photoKeys'
-import { photoSender, type Sent } from './photoSend'
+import { photoTasks } from './photoKeys'
+import { photoSender, type Bare } from './photoSend'
 
 const me = () => session.user?.id ?? 0
 function stored(): number[] {
@@ -64,17 +64,20 @@ export function sendLater(): Promise<void> {
   running ??= sender.all([...later.ids]).finally(() => { running = null })
   return running
 }
+// sendRest is for signing out: the run going on has only the photos there
+// were when it began, and passed over those whose steps still waited. It is
+// waited for, and what is kept now is sent (review bea0966 F02+F03+F04-2).
+export async function sendRest(): Promise<void> {
+  if (running) await running
+  await sendLater()
+}
 
 // sendPhoto sends a photo just taken; the newest is the delivery's, whatever
 // was kept or is on its way. later: the phone keeps it and sends it by
 // itself; lost: no signal and no room on the phone.
-export async function sendPhoto(task: number, photo: Blob): Promise<Sent | 'lost'> {
+export async function sendPhoto(task: number, photo: Blob): Promise<Bare> {
   const url = await read(photo).catch(() => '')
   const out = url ? await sender.fresh(task, url) : null
-  if (out) return out
-  // no room to keep it: sent as it is, after an older one that is on its way
-  await sender.settled(task)
-  try { await post(task, photo) } catch (e) { return photoRefused(e) ? 'refused' : 'lost' }
-  await sender.clear(task)
-  return 'sent'
+  // no room to keep it: sent as it is
+  return out ?? sender.bare(task, () => post(task, photo))
 }

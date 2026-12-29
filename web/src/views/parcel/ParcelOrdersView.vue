@@ -8,6 +8,7 @@ import { useLive } from '../../live'
 import { useRoute, useRouter } from 'vue-router'
 import { get } from '../../api'
 import { money, t, whenText } from '../../i18n'
+import { latest } from '../../retry'
 import { can, session } from '../../session'
 import type { Order } from '../../types'
 import { lineName, parcelBase, type ParcelLine } from '../../parcel'
@@ -20,11 +21,16 @@ const VIEWS = ['requested', 'quoted', 'ready', 'returns', 'transit', 'arrived', 
 const view = ref<string>(VIEWS.includes(route.query.view as never) ? String(route.query.view) : props.pack ? 'requested' : 'all')
 const q = ref(''), list = ref<Order[]>([]), lines = ref<ParcelLine[]>([]), error = ref('')
 const picked = ref<number>(Number(route.query.o) || 0)
+// only the last ask counts (review bea0966 F06…F11a-9)
+const loads = latest()
 async function load() {
+  const mine = loads.next()
   try {
-    list.value = (await get<{ orders: Order[] }>(`${parcelBase()}/shipments?view=${view.value}&q=${encodeURIComponent(q.value.trim())}`)).orders
+    const r = await get<{ orders: Order[] }>(`${parcelBase()}/shipments?view=${view.value}&q=${encodeURIComponent(q.value.trim())}`)
+    if (!mine()) return
+    list.value = r.orders
     error.value = ''
-  } catch (e) { error.value = (e as Error).message }
+  } catch (e) { if (mine()) error.value = (e as Error).message }
 }
 onMounted(async () => {
   lines.value = (await get<{ lines: ParcelLine[] }>(`${parcelBase()}/lines`).catch(() => ({ lines: [] }))).lines

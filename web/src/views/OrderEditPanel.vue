@@ -258,6 +258,7 @@ async function save() {
 async function again() {
   const [order, w] = await Promise.all([get<Order>(`/merchant/orders/${o.id}`), get<OrderEdit>(`/merchant/orders/${o.id}/details`)])
   const before = { ...was }, point = pointNow.value?.id ?? null, moved = placeChanged.value
+  const ownArea = zoneId.value !== (win.value?.zone_id ?? null)
   for (const k of Object.keys(o) as (keyof Order)[]) if (!(k in order)) delete o[k]
   Object.assign(o, order)
   win.value = w
@@ -269,8 +270,15 @@ async function again() {
   if (pointId.value === point || !open('parcel_point')) pointId.value = pointNow.value?.id ?? null
   if (!moved || !open('address_line')) keepPlace()
   else {
-    // the money of the new place, worked out for the order as it is now
-    if (w.fee_typed) feeAsk.value = 'rider'
+    // Only the line typed here, or the area picked here, is staff's: the spot
+    // and the area are the order's as they are now. With the old ones the
+    // next save moved it back from where a colleague had put it, and its fee
+    // with it (review bea0966 F14-1).
+    if (!place.value!.picked) Object.assign(place.value!, { lat: o.dest_lat, lng: o.dest_lng, placeName: o.place_name ?? '', placeId: o.place_id ?? '' })
+    if (!ownArea) zoneId.value = w.zone_id ?? null
+    // the money of the new place, worked out for the order as it is now: a
+    // fee is typed only while the server takes one (F14-2)
+    feeAsk.value = w.fee_typed ? 'rider' : ''
     await askQuote()
   }
 }

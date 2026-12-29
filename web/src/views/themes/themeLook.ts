@@ -129,9 +129,10 @@ export function cleanLook(def: ThemeDef, look: ThemeLook, channel: Channel = 'de
 // was listed as a change the owner had not made (review d70f746 F15+F16-15).
 // (the blocks have theirs from fullSections)
 export function filledLook(def: ThemeDef, look: ThemeLook, channel: Channel = 'delivery'): ThemeLook {
-  const settings = { ...(look.settings ?? {}) }
-  for (const s of def.settings) if (!(s.id in settings)) settings[s.id] = defaultOf(s, channel)
-  return { ...look, settings }
+  // in the template's own order, as cleanLook writes them: the steps of undo
+  // and redo compare looks as they are written, and one filled at the end
+  // was another look (review bea0966 F15+F16-4)
+  return { ...look, settings: settingsWith(def.settings, look.settings, channel) }
 }
 
 // typedHex is a colour as the owner typed it, as the look keeps it

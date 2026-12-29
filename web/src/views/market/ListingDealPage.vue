@@ -112,10 +112,17 @@ async function sendReport() {
 }
 const answerMeet = (msg: number, ok: boolean) => act(() => replyMeet(id, msg, ok))
 // 约看房's card in a home's conversation (FY35): its words load with it
-async function answerViewing(vid: number, what: ViewingDo, when: string, why: string) {
-  const m = await import('../../homesMore')
+async function answerViewing(vid: number, what: ViewingDo, when: string, why: string, done?: () => void) {
+  if (busy.value) return
   busy.value = true
-  try { await m.answerViewing(vid, what, when || undefined, why); await load() } catch (e) { say(m.moreError(e)) }
+  let said: ((e: unknown) => string) | undefined
+  try {
+    const m = await import('../../homesMore')
+    said = m.moreError
+    await m.answerViewing(vid, what, when || undefined, why)
+    done?.()
+    await load()
+  } catch (e) { say(said ? said(e) : t('load_failed')) }
   busy.value = false
 }
 </script>

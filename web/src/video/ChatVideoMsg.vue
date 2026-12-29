@@ -5,7 +5,7 @@
 // screen, where it can be dragged, played faster and kept on the phone.
 // blur: sent by someone the reader never wrote to (§11, 效果图 06): covered,
 // the first press shows it (remembered on this device), the next plays it.
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { t } from '../i18n'
 import { bytesText, clock } from './plan'
 import ChatVideoView from './ChatVideoView.vue'
@@ -17,11 +17,20 @@ const open = ref(false)
 // its still did not come: the net, or its file is there no more. Only the
 // second makes it a video that ran out (review d70f746 F22-24)
 const noStill = ref(false)
+// asked for again when it is there after all, twice at most, and when it is
+// another one (review bea0966 F20…F13-9: one lost second, and it was a dark
+// square until the chat was opened again)
+let again = 0, soon = 0
+watch(() => props.poster, () => { clearTimeout(soon); again = 0; noStill.value = false })
+onBeforeUnmount(() => clearTimeout(soon))
 async function still() {
   noStill.value = true
+  const of = props.poster
   const res = await fetch(props.poster!, { credentials: 'same-origin' }).catch(() => null)
   void res?.body?.cancel().catch(() => {})
+  if (of !== props.poster) return
   if (res?.status === 404 || res?.status === 410) emit('gone')
+  else if (again < 2) soon = window.setTimeout(() => { noStill.value = false }, res?.ok ? 1000 * ++again : 5000 * ++again)
 }
 const shown = ref(wasShown(props.src))
 const covered = computed(() => !!props.blur && !shown.value)

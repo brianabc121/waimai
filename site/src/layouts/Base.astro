@@ -45,7 +45,7 @@ const OG_LOCALE: Record<Lang, string> = { zh: 'zh_CN', 'zh-Hant': 'zh_TW', en: '
   {!away && <meta property="og:url" content={url(lang)} />}
   {!away && <meta property="og:image" content={new URL('/og.jpg', site).href} />}
   <meta property="og:locale" content={OG_LOCALE[lang]} />
-  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:card" content={away ? 'summary' : 'summary_large_image'} />
   {ld.map(x => <script type="application/ld+json" set:html={JSON.stringify(x)} />)}
   {umami && umamiId && <script defer src={umami} data-website-id={umamiId} />}
   <!-- the ad a visitor came from (?utm_source=) stays known for this visit,

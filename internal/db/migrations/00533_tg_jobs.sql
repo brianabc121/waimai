@@ -27,6 +27,7 @@ ALTER TABLE tgc_clicks ADD CONSTRAINT tgc_clicks_kind_check
     CHECK (kind IN ('homes_rent', 'homes_sale', 'homes_biz', 'yp', 'market', 'jobs'));
 
 -- +goose Down
+DELETE FROM tgc_appeals WHERE click_id IN (SELECT id FROM tgc_clicks WHERE channel = 'jobs');
 DELETE FROM tgc_clicks WHERE channel = 'jobs';
 DELETE FROM tgc_day_spend WHERE boost_id IN (SELECT id FROM tg_boosts WHERE channel = 'jobs');
 DELETE FROM tgc_shows WHERE boost_id IN (SELECT id FROM tg_boosts WHERE channel = 'jobs');

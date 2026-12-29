@@ -12,5 +12,14 @@ CREATE UNIQUE INDEX tg_plans_chain ON tg_plans (chain_brand_id) WHERE chain_bran
 
 -- +goose Down
 DROP INDEX tg_plans_chain;
+-- the head offices' plans go with everything of theirs: without its brand a
+-- plan is nobody's, and this migration could not be run again
+DELETE FROM tg_reports WHERE plan_id IN (SELECT id FROM tg_plans WHERE chain_brand_id IS NOT NULL);
+DELETE FROM tg_rates WHERE plan_id IN (SELECT id FROM tg_plans WHERE chain_brand_id IS NOT NULL);
+DELETE FROM tg_appeals WHERE click_id IN (SELECT c.id FROM tg_clicks c JOIN tg_plans p ON p.id = c.plan_id WHERE p.chain_brand_id IS NOT NULL);
+DELETE FROM tg_clicks WHERE plan_id IN (SELECT id FROM tg_plans WHERE chain_brand_id IS NOT NULL);
+DELETE FROM tg_day_spend WHERE plan_id IN (SELECT id FROM tg_plans WHERE chain_brand_id IS NOT NULL);
+DELETE FROM tg_shows WHERE plan_id IN (SELECT id FROM tg_plans WHERE chain_brand_id IS NOT NULL);
 DELETE FROM tg_bids WHERE plan_id IN (SELECT id FROM tg_plans WHERE chain_brand_id IS NOT NULL);
-ALTER TABLE tg_plans DROP CONSTRAINT tg_plans_whose, DROP COLUMN chain_brand_id;
+DELETE FROM tg_plans WHERE chain_brand_id IS NOT NULL;
+ALTER TABLE tg_plans DROP CONSTRAINT tg_plans_whose, DROP COLUMN chain_brand_id, ALTER COLUMN brand_id SET NOT NULL;

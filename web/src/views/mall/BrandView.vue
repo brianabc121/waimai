@@ -56,6 +56,7 @@ watch(() => [props.slug, spot.value?.lat, spot.value?.lng, locale.value].join('|
 // outlet's address. Its followers are those of every outlet together (GS50).
 const favorite = ref(false), followers = ref<number | null>(null)
 const toast = ref('')
+let toastOff = 0
 const favSlug = computed(() => chosen.value || page.value?.outlets[0]?.slug || '')
 watch(favSlug, sl => { if (sl) void storeFollow(sl).then(f => { favorite.value = !!f.followed; followers.value = f.followers }).catch(() => null) })
 async function toggleFavorite() {
@@ -69,7 +70,9 @@ async function toggleFavorite() {
     toast.value = st.gift ? t('fo.done_gift', { c: (await import('../../coupons')).couponTitle(st.gift, st.gift.currency) })
       : t(favorite.value ? 'ls.fv.on' : 'ls.fv.off', { brand: name.value })
   } catch (e) { toast.value = followError(e) }
-  setTimeout(() => { toast.value = '' }, gift ? 4000 : 2000)
+  // the one before no longer takes this one off (review bea0966 F06…F11a-17)
+  clearTimeout(toastOff)
+  toastOff = window.setTimeout(() => { toast.value = '' }, gift ? 4000 : 2000)
 }
 
 const name = computed(() => page.value ? pick(page.value.name, page.value.name_en) : '')

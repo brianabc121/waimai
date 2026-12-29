@@ -17,7 +17,7 @@ export function opQueue(keep: Keep, sendOne: (op: Op) => Promise<unknown>, state
   // turn stops at its next step and leaves the queue alone.
   let turn = 0
   let sending = false
-  let last: Promise<unknown> = Promise.resolve() // the send going on
+  let last: Promise<Rejected[]> = Promise.resolve([]) // the send going on
 
   const load = (user: number): Op[] => {
     try { const v = JSON.parse(keep.getItem(opsKey(user)) || '[]'); return Array.isArray(v) ? v : [] } catch { return [] }
@@ -49,14 +49,16 @@ export function opQueue(keep: Keep, sendOne: (op: Op) => Promise<unknown>, state
     send(): Promise<Rejected[]> {
       if (sending || !owner) return Promise.resolve([])
       const run = go()
-      last = run.catch(() => {})
+      last = run.catch(() => [])
       return run
     },
     // sendAll waits for a send going on, then sends what is left: signing
-    // out sends the door photos after the steps (leave.ts)
+    // out sends the door photos after the steps (leave.ts). What the server
+    // refused in the one going on is told with the rest: the page that would
+    // have said it is gone by then (review bea0966 F02+F03+F04-4).
     async sendAll(): Promise<Rejected[]> {
-      await last
-      return this.send()
+      const before = sending ? await last : []
+      return [...before, ...await this.send()]
     },
   }
 

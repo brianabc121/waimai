@@ -8,7 +8,7 @@
 import { ref } from 'vue'
 import { ApiError } from './api'
 import { extend, t } from './i18n'
-import { seqText } from './seq'
+import { bagText } from './runTag'
 import type { HandoffOrder } from './handoffCheck'
 import './handoffWords'
 
@@ -53,10 +53,11 @@ export function checkText(e: ApiError): string {
   if (e.code === 'CHECK_DIGITS') return t('hc.type')
   if (e.code !== 'CHECK_WRONG') return e.message
   const d = (e.details ?? {}) as WrongDetails
-  const seq = seqText(d as HandoffOrder) || d.public_no || ''
+  // as its row calls it: 拼单 07 before #24 (review bea0966 B37-4)
+  const seq = bagText(d as HandoffOrder) || d.public_no || ''
   const x = d.other
   if (!x) return t('hc.st.bad', { seq })
-  const other = seqText(x) || x.public_no
+  const other = bagText(x) || x.public_no
   if (x.state === 'rider') return t('hc.st.rider', { other, name: x.rider_name ?? '', seq })
   if (x.state === 'none') return t('hc.st.none', { other, seq })
   return t('hc.st.gone', { other, seq })

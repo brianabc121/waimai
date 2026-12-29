@@ -7,6 +7,7 @@ import { BRAND } from './brand'
 import zh from './copy/zh'
 import zhHant from './copy/zh-Hant'
 import en from './copy/en'
+import { madeUpHost } from './standInHosts.mjs'
 
 export type Copy = typeof zh
 export const LANGS = ['zh', 'zh-Hant', 'en'] as const
@@ -35,12 +36,17 @@ export const href = (l: Lang, path = '') => `/${l}/${path ? path.replace(/^\/|\/
 
 // signupHref is the ordering system's sign-up page, where a restaurant opens
 // its store itself (docs/MERCHANT_SIGNUP_DESIGN.md §10.2), in the same language.
-export const signupHref = (l: Lang) => new URL(`/signup?from=site&lang=${encodeURIComponent(l)}`, BRAND.orderUrl).href
+export const signupHref = (l: Lang) => atOrder(`/signup?from=site&lang=${encodeURIComponent(l)}`)
 
 // orderHref is a page of the ordering system in the same language: it is on
 // another host, which does not see this site's language cookie (codex review
 // 979ad91 L2).
-export const orderHref = (l: Lang, path = '/') => new URL(`${path}?lang=${encodeURIComponent(l)}`, BRAND.orderUrl).href
+export const orderHref = (l: Lang, path = '/') => atOrder(`${path}?lang=${encodeURIComponent(l)}`)
+
+// a page of the ordering system; built without its address (ORDER_URL), the
+// path alone, not a made-up host (review bea0966 X1-1)
+export const orderAway = madeUpHost(new URL(BRAND.orderUrl).hostname)
+const atOrder = (path: string) => orderAway ? path : new URL(path, BRAND.orderUrl).href
 
 // The platform as one organisation (docs/GEO_DESIGN.md §11.2): the same @id
 // here and on the marketplace's home page (internal/app/seo_page.go
@@ -52,7 +58,7 @@ export function orgLd(l: Lang, site: URL) {
     '@type': 'Organization', '@id': orgId(site), name: brandName(l),
     alternateName: names.filter(n => n !== brandName(l)),
     url: new URL('/', site).href,
-    logo: { '@type': 'ImageObject', url: new URL('/icons/hippo-512.png', BRAND.orderUrl).href, width: 512, height: 512 },
-    sameAs: [new URL('/', BRAND.orderUrl).href, ...BRAND.sameAs],
+    ...(orderAway ? {} : { logo: { '@type': 'ImageObject', url: atOrder('/icons/hippo-512.png'), width: 512, height: 512 } }),
+    sameAs: [...(orderAway ? [] : [atOrder('/')]), ...BRAND.sameAs],
   }
 }

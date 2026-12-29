@@ -34,8 +34,7 @@ func (s *Server) seoRoutes(r *gin.Engine) {
 	both := func(path string, h gin.HandlerFunc) { r.GET(path, h); r.HEAD(path, h) }
 	both("/__page", s.page)
 	both("/robots.txt", s.robots)
-	for _, p := range []string{"/sitemap.xml", "/sitemap-mall.xml", "/sitemap-stores.xml", "/sitemap-jobs.xml", "/sitemap-market.xml", "/sitemap-plaza.xml",
-		"/sitemap-events.xml", "/sitemap-directory.xml", "/sitemap-homes.xml", "/sitemap-news.xml", "/sitemap-news-archive.xml", "/sitemap-news-pages.xml"} {
+	for _, p := range app.SitemapPaths() {
 		both(p, s.sitemap)
 	}
 }

@@ -229,11 +229,14 @@ function none(l: Row) { boxes[l.key] = { 0: '0' }; calcNote[l.key] = t('kc.cr.ca
 // kept on the phone, as with no network, and goes when the line is back.
 // leave ends the wait: the person went to another box, or is closing.
 let leave: ((why: 'went' | typeof LATE) => void) | null = null
+// closing or handing in: the moves still in line do not wait each for its
+// own answer (three of them kept 返回 nine seconds, review bea0966 F05a+F05b-11)
+let hurry = false
 async function goOn(): Promise<boolean> {
   const l = act.value ? lineOf(act.value.key) : null
   if (!l) return next()
   if (!workOut(l)) return false
-  const got = await Promise.race([inTime(save(l), HAND_WAIT), new Promise<'went' | typeof LATE>(ok => { leave = ok })])
+  const got = await Promise.race([inTime(save(l), hurry ? 0 : HAND_WAIT), new Promise<'went' | typeof LATE>(ok => { leave = ok })])
   leave = null
   if (got === 'went') return true
   if (got === LATE) keepOnPhone(l.key)
@@ -347,9 +350,10 @@ async function saveNow(l: Row): Promise<boolean> {
   }
 }
 // what a row kept on the phone waits for, and when it is tried again
+let keptWhy = ''
 function notSent(e: unknown) {
   if (offline(e)) { note.value = t('kc.ct.r.offline'); return }
-  error.value = stockError(e)
+  error.value = keptWhy = stockError(e)
   note.value = t('kc.ct.r.kept', { n: Object.keys(queue.value).length })
   clearTimeout(again)
   if (tryAgain(e)) again = window.setTimeout(() => void flush(), 30_000)
@@ -368,8 +372,9 @@ function notSent(e: unknown) {
 // F05a+F05b-2: pressed 下一个, 5 and 返回, the 5 went nowhere).
 const HAND_WAIT = 3000
 async function inHand(): Promise<boolean> {
+  hurry = true
   leave?.(LATE)
-  await tap.idle()
+  try { await tap.idle() } finally { hurry = false }
   if (!act.value) return true
   const key = act.value.key
   const sent = (async () => {
@@ -411,16 +416,27 @@ async function close() {
 let flushing: Promise<void> | null = null, again = 0
 // one round at a time; asked for again meanwhile, the round going on
 function flush(): Promise<void> { return flushing ??= sendKept().finally(() => { flushing = null }) }
+// A write that is neither answered nor fails holds its own row only: it was
+// waited for without end, and every row kept after it stayed on the phone,
+// in this round and in all asked for later (review bea0966 F05a+F05b-5). The
+// round goes by a row whose write is on its way, and waits so long for each
+// of its own; after two that did not come it is the line, tried again soon.
+const ROW_WAIT = 8000
 async function sendKept() {
   if (closed || !c.value || !counting.value) return
   clearTimeout(again)
+  let late = 0, wait = false
   for (const key of Object.keys(queue.value)) {
     if (closed) return
+    if (waiting.has(key) || onWay.has(key)) { wait = true; continue }
     try {
       // each in its row's turn, with what is kept of it then: a row written
       // again while the round was at another one was sent as it had been,
       // over the newer number (review d70f746 F05a+F05b-5)
-      await track(turn(key, async () => { const w = queue.value[key]; if (w && !closed) await send(key, w) }))
+      const got = await inTime(track(turn(key, async () => { const w = queue.value[key]; if (w && !closed) await send(key, w) })), ROW_WAIT)
+      if (got !== LATE) continue
+      wait = true
+      if (++late > 1) break
     } catch (e) {
       if (closed) return
       // Only a row the server refused is dropped. A sign-in that ran out or
@@ -431,7 +447,17 @@ async function sendKept() {
       unkeep(key); error.value = stockError(e)
     }
   }
-  if (!Object.keys(queue.value).length) note.value = ''
+  if (closed) return
+  const n = Object.keys(queue.value).length
+  if (n) {
+    if (late) note.value = t('kc.ct.r.kept', { n })
+    if (wait) again = window.setTimeout(() => void flush(), 10_000)
+    return
+  }
+  // all there: what said they were not goes (F05a+F05b-10), what a row in hand is told stays
+  note.value = ''
+  if (keptWhy && error.value === keptWhy) error.value = ''
+  keptWhy = ''
 }
 
 // 下一个: the next line not written yet, after the one in hand (in the place

@@ -68,7 +68,7 @@ func (s *Server) customerAddressOrders(c *gin.Context) {
 		fail(c, app.ErrNotFound)
 		return
 	}
-	l, err := s.App.AddressOrders(c, sc.BranchID, sc.Brands, c.Query("cust"), c.Query("key"), c.Query("unit"), queryPage(c))
+	l, err := s.App.AddressOrders(c, sc.BranchID, sc.Brands, c.Query("cust"), c.Query("key"), c.Query("unit"), int(queryInt(c, "days")), queryPage(c))
 	reply(c, l, err)
 }
 

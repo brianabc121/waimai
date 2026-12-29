@@ -75,7 +75,7 @@ func (c Config) ProductionProblems() []string {
 		{"GOOGLE_MAPS_API_KEY", c.GoogleMapsKey}, {"GOOGLE_ROUTES_API_KEY", c.GoogleRoutesKey},
 		{"MENU_VISION_MODEL", c.MenuVisionModel}, {"TRACK17_KEY", c.Track17Key},
 		{"ASSISTANT_MODEL", c.AssistantModel}, {"TRANSLATE_PROVIDER", c.TranslateProvider},
-		{"FX_SOURCE", c.FXSource},
+		{"FX_SOURCE", c.FXSource}, {"HELPER_MODEL", c.HelperModel},
 	} {
 		if strings.EqualFold(strings.TrimSpace(s.v), "stub") && !c.OpenSandbox {
 			out = append(out, s.key+"=stub is the tests' fake service")

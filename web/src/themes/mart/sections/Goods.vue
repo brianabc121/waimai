@@ -3,7 +3,7 @@
 // at the top, each category's goods in small cards (three or two a row on a
 // phone, more on wider screens), or what the customer searched for.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { onShowCategory, t, useCatalog, useSettings, useTopBar, type PageSection, type ThemeCategory } from '@hm/theme'
+import { onShowCategory, t, useCatalog, useSettings, useSight, type PageSection, type ThemeCategory } from '@hm/theme'
 import Card from '../Card.vue'
 import { shop, toCategory } from '../state'
 
@@ -32,7 +32,7 @@ function showChip(row: HTMLElement | null | undefined, chip: HTMLElement | null 
 // The category in sight is looked for under the platform's own bar, when the
 // page has it on top: from a line inside the bar the category before the one
 // tapped was still in sight, and its tab lit (review d70f746 F15+F16-5)
-const bar = useTopBar()
+const sight = useSight(60, 70)
 let seen: IntersectionObserver | null = null
 function watchCats() {
   seen?.disconnect()
@@ -40,11 +40,11 @@ function watchCats() {
   seen = new IntersectionObserver(es => {
     const hit = es.filter(e => e.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0]
     if (hit) current.value = Number((hit.target as HTMLElement).dataset.id)
-  }, { rootMargin: `-${60 + bar.value}px 0px -70% 0px` })
+  }, { rootMargin: sight.value })
   document.querySelectorAll('.mt-goods [data-hm="cat-items"]').forEach(el => seen!.observe(el))
 }
 onMounted(() => { current.value = catalog.categories[0]?.id ?? 0; watchCats() })
-watch([shown, bar], () => nextTick(watchCats))
+watch([shown, sight], () => nextTick(watchCats))
 onBeforeUnmount(() => seen?.disconnect())
 watch(current, id => showChip(row.value, row.value?.querySelector<HTMLElement>(`[data-hm="cat"][data-id="${id}"]`)))
 </script>

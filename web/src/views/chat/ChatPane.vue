@@ -404,6 +404,8 @@ const orderOf = (m: ChatMsg) => props.orders?.find(o => m.orderNo ? o.order_no =
 // put fills the box (a quick reply), ready to be changed or sent
 const input = ref<HTMLTextAreaElement | null>(null)
 function put(text: string) { draft.value = text; void nextTick(() => input.value?.focus()) }
+// add puts words after what is written in the box already
+function add(text: string) { put(draft.value.trim() ? draft.value + ' ' + text : text) }
 const hasDraft = () => !!draft.value.trim()
 
 // ---- card messages (docs/CARD_MESSAGE_DESIGN.md) ----
@@ -605,7 +607,7 @@ function linkAway() {
   void router.push(to.kind === 'support' ? '/me/support/chat?paste=1' : `/chat/${to.slug}?paste=1`)
 }
 const cardName = (r: CardRef) => { const v = views.value[cardKey(r)]; return v ? [v.store, v.k === 'promo' || v.k === 'coupon' ? v.text : v.name || (v.public_no ? '#' + v.public_no : '')].filter(Boolean).join(' · ') : '' }
-defineExpose({ put, say, highlight, hasDraft, pend, closePanel })
+defineExpose({ put, add, say, highlight, hasDraft, pend, closePanel })
 // Enter sends on every chat page, Shift+Enter breaks the line (a customer can
 // make Enter a new line in the message settings: im/prefs.ts)
 function key(e: KeyboardEvent) {
@@ -790,7 +792,7 @@ function reedit(m: ChatMsg) {
   const rest = { ...unsent.value }
   delete rest[m.id]
   unsent.value = rest
-  put(draft.value.trim() ? draft.value + ' ' + text : text)
+  add(text)
 }
 async function doCopy(m: ChatMsg) {
   menu.value = null
