@@ -199,6 +199,10 @@ await until('back on the first page', async () => {
   if ((await kitchen.locator('.ks-board').getAttribute('data-page')) === '0') return true
   await kitchen.click('[data-testid=ks-prev]'); await kitchen.waitForTimeout(300)
 })
+// a cancelled order another script left (order-hints, follow-gift…) stays first for its 10 minutes (KS15): 知道了 on each
+for (let i = 0; i < 20 && await kitchen.locator('[data-testid=ks-cancel-alert] button').count(); i++) {
+  await kitchen.locator('[data-testid=ks-cancel-alert] button').first().click()
+}
 const pr = last.items.find(i => i.name === '卤肉饭')
 await api(desk, 'POST', `/merchant/order-items/${pr.id}/rush`, {})
 await kitchen.locator('[data-testid=ks-rush-alert]').first().waitFor({ timeout: 15000 })
