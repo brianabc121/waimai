@@ -32,6 +32,10 @@ type helperPlatform struct {
 	v  int64
 	ov *help.Overlay
 	at time.Time
+	// the experience the model is given (helper_exp.go), read once in a while
+	expMu sync.Mutex
+	exp   map[string][]helperExp
+	expAt time.Time
 }
 
 // helperLook is how often a process looks whether the platform changed
@@ -97,7 +101,7 @@ func (a *App) helperStale() {
 
 func (a *App) readHelperOverlay(ctx context.Context) (*help.Overlay, error) {
 	ov := &help.Overlay{Words: map[string]map[string]map[string][]string{}, Entries: map[string][]help.Entry{}, Paused: map[string]bool{},
-		Tips: map[string][]help.Tip{}, Texts: map[string]help.Text{}}
+		Tips: map[string][]help.Tip{}, Texts: map[string]help.Text{}, Order: map[string][]help.Order{}}
 	rows, err := a.DB.Query(ctx, `SELECT side, entry_id, lang, word FROM helper_words ORDER BY id`)
 	if err != nil {
 		return nil, err
@@ -118,6 +122,24 @@ func (a *App) readHelperOverlay(ctx context.Context) (*help.Overlay, error) {
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	// the orders learned (docs/HELPER_GROW_DESIGN.md ZS58)
+	orows, err := a.DB.Query(ctx, `SELECT side, lang, phrase, entries FROM helper_learned WHERE kind = 'order' AND status IN ('watch', 'live') ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	for orows.Next() {
+		var side string
+		var o help.Order
+		if err := orows.Scan(&side, &o.Lang, &o.Phrase, &o.Entries); err != nil {
+			orows.Close()
+			return nil, err
+		}
+		ov.Order[side] = append(ov.Order[side], o)
+	}
+	orows.Close()
+	if err := orows.Err(); err != nil {
 		return nil, err
 	}
 	cards, err := a.helperCards(ctx, "")
@@ -346,6 +368,8 @@ type HelperMiss struct {
 	// the entries the most people taught first. Nothing is learned from it
 	// yet (第一批 only counts them).
 	Taught []HelperMissTaught `json:"taught"`
+	// Learn: what the learning made of it (第二批)
+	Learn *HelperMissLearn `json:"learn"`
 }
 
 // HelperMissTaught is an entry people showed a group of questions meant.
@@ -510,7 +534,7 @@ func (a *App) HelperMisses(ctx context.Context, days int, side, lang string) ([]
 		}
 		out = append(out, m)
 	}
-	return out, nil
+	return out, a.helperMissLearn(ctx, out)
 }
 
 // signals: what came after a question that was not found, as the nights
@@ -712,6 +736,10 @@ type HelperWord struct {
 	Word      string    `json:"word"`
 	By        string    `json:"by"`
 	CreatedAt time.Time `json:"created_at"`
+	// Src: admin the platform's, auto learned (LearnedID, its helper_learned
+	// row: docs/HELPER_GROW_DESIGN.md §12 item 3)
+	Src       string `json:"src"`
+	LearnedID int64  `json:"learned_id,omitempty"`
 }
 
 // HelperWordIn is a word to add; Asks: the questions it came from (没找到的
@@ -752,7 +780,7 @@ func (a *App) HelperAddWord(ctx context.Context, by int64, in HelperWordIn) (*He
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
-	out := &HelperWord{Side: in.Side, Entry: in.Entry, Lang: in.Lang, Word: word, Title: help.TitleOf(e, "zh")}
+	out := &HelperWord{Side: in.Side, Entry: in.Entry, Lang: in.Lang, Word: word, Title: help.TitleOf(e, "zh"), Src: "admin"}
 	err = tx.QueryRow(ctx, `INSERT INTO helper_words (side, entry_id, lang, word, by_admin) VALUES ($1, $2, $3, $4, $5)
 		RETURNING id, created_at, COALESCE((SELECT display_name FROM users WHERE id = $5), '')`, in.Side, in.Entry, in.Lang, word, nullID(by)).Scan(&out.ID, &out.CreatedAt, &out.By)
 	if isUnique(err, "") {
@@ -788,8 +816,18 @@ func helperHandled(ctx context.Context, q Querier, asks []int64, how string, to 
 	return err
 }
 
-// HelperDropWord takes a word away.
-func (a *App) HelperDropWord(ctx context.Context, id int64) error {
+// HelperDropWord takes a word away; one learned is withdrawn by the platform
+// (not learned again for 90 days, docs/HELPER_GROW_DESIGN.md ZS72).
+func (a *App) HelperDropWord(ctx context.Context, by, id int64) error {
+	var learned int64
+	if err := a.DB.QueryRow(ctx, `SELECT COALESCE(learned_id, 0) FROM helper_words WHERE id = $1`, id).Scan(&learned); isNoRows(err) {
+		return ErrNotFound
+	} else if err != nil {
+		return err
+	}
+	if learned > 0 {
+		return a.helperWithdraw(ctx, learned, "admin", false, by)
+	}
 	tx, err := a.DB.Begin(ctx)
 	if err != nil {
 		return err
@@ -1202,14 +1240,14 @@ func (a *App) HelperAdded(ctx context.Context, side string) (*HelperPlatformAdde
 		return nil, ErrValidation("side is one of customer, merchant, hq, work, admin")
 	}
 	out := &HelperPlatformAdded{Words: []HelperWord{}, Langs: help.Langs, Kinds: help.StoreKinds(), Pick: []HelperPickRow{}}
-	rows, err := a.DB.Query(ctx, `SELECT w.id, w.side, w.entry_id, w.lang, w.word, COALESCE(u.display_name, ''), w.created_at
+	rows, err := a.DB.Query(ctx, `SELECT w.id, w.side, w.entry_id, w.lang, w.word, COALESCE(u.display_name, ''), w.created_at, w.src, COALESCE(w.learned_id, 0)
 		FROM helper_words w LEFT JOIN users u ON u.id = w.by_admin WHERE $1 = '' OR w.side = $1 ORDER BY w.created_at DESC, w.id DESC`, side)
 	if err != nil {
 		return nil, err
 	}
 	for rows.Next() {
 		var w HelperWord
-		if err := rows.Scan(&w.ID, &w.Side, &w.Entry, &w.Lang, &w.Word, &w.By, &w.CreatedAt); err != nil {
+		if err := rows.Scan(&w.ID, &w.Side, &w.Entry, &w.Lang, &w.Word, &w.By, &w.CreatedAt, &w.Src, &w.LearnedID); err != nil {
 			rows.Close()
 			return nil, err
 		}

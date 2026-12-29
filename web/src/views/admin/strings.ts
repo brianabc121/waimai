@@ -397,6 +397,7 @@ extend({
   'adm.st_incomplete': ['自助开店，商城要求的还没齐（位置、配送范围、5 件商品、头像和封面）', 'Signed up itself and misses what the mall needs (location, delivery area, 5 items, logo and cover)'],
   'ad.task.ai_relay_check': ['中转站线路检查', 'Relay line check'], 'ad.count.ai_relay_check': ['试了 {n} 把密钥', '{n} keys tried'],
   'ad.task.assist_nightly': ['消息助手夜间整理', 'Assistant night tidy-up'], 'ad.count.assist_nightly': ['整理了 {n} 家店', '{n} stores tidied up'],
+  'ad.task.helper_learn': ['功能助手夜里学', 'Helper nightly learning'], 'ad.count.helper_learn': ['学会 {n} 样', '{n} things learned'],
   'ad.task.membership_reminders': ['商家会员到期提醒', 'Store membership reminders'], 'ad.count.membership_reminders': ['发了 {n} 条', '{n} sent'],
   'ad.task.comeback_reminders': ['“该来了”回访提醒', '"Time for your next visit" reminders'], 'ad.count.comeback_reminders': ['发了 {n} 条', '{n} sent'],
   'ad.task.class_waits': ['课程候补到点失效', 'Class waitlists past the cut'], 'ad.count.class_waits': ['失效 {n} 位', '{n} expired'],

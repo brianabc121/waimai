@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"time"
 
@@ -61,10 +62,13 @@ type HelperGrow struct {
 	Taught   map[string]int   `json:"taught"`
 	Broken   []HelperGrowRef  `json:"broken"`
 	NoButton []HelperGrowRef  `json:"no_button"`
-	// Since: the first signal kept; Learning: whether anything is learned
-	// from them yet (the next batch)
-	Since    *time.Time `json:"since"`
-	Learning bool       `json:"learning"`
+	// Since: the first signal kept; Learning: whether the helper learns
+	// from them (HELPER_LEARN_ON), at LearnAt in Manila; LastRun: the last
+	// night's learning
+	Since    *time.Time      `json:"since"`
+	Learning bool            `json:"learning"`
+	LearnAt  string          `json:"learn_at"`
+	LastRun  *HelperLearnRun `json:"last_run"`
 }
 
 const (
@@ -232,6 +236,13 @@ func (a *App) HelperGrowOf(ctx context.Context, side string) (*HelperGrow, error
 	}
 	if err := a.DB.QueryRow(ctx, `SELECT LEAST((SELECT min(created_at) FROM helper_picks), (SELECT min(created_at) FROM helper_walks),
 			(SELECT min(created_at) FROM helper_asks WHERE taught <> '' OR wrong <> '' OR support_as <> ''))`).Scan(&out.Since); err != nil {
+		return nil, err
+	}
+	cfg := a.helperCfg()
+	out.Learning = cfg.HelperLearnOn != "false"
+	learnAt, _ := parseHelperLearnAt(cfg.HelperLearnAt)
+	out.LearnAt = fmt.Sprintf("%02d:%02d", learnAt/60, learnAt%60)
+	if out.LastRun, err = a.helperLastRun(ctx); err != nil {
 		return nil, err
 	}
 	return out, nil

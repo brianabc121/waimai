@@ -46,6 +46,40 @@ func (s *Server) helperAdminRoutes(admin *gin.RouterGroup) {
 	// the answer the platform's support marks on a question's card (ZS55)
 	admin.GET("/helper/grow", s.adminHelperGrow)
 	admin.POST("/support/:party/helper-asks/:id/answer", s.adminHelperSupportAnswer)
+	// what it learned (第二批): the list, one with where it came from, what
+	// the platform does to one, and the night's learning at once
+	admin.GET("/helper/learned", s.adminHelperLearned)
+	admin.GET("/helper/learned/:id", s.adminHelperLearnedOne)
+	admin.POST("/helper/learned/:id/:act", s.adminHelperLearnedAct)
+	admin.POST("/helper/learn/run", s.adminHelperLearnRun)
+}
+
+func (s *Server) adminHelperLearned(c *gin.Context) {
+	out, err := s.App.HelperLearnedOfAll(c, c.Query("side"), c.Query("status"), c.Query("lang"), c.Query("kind"))
+	reply(c, out, err)
+}
+
+func (s *Server) adminHelperLearnedOne(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	out, err := s.App.HelperLearnedOne(c, id)
+	reply(c, out, err)
+}
+
+func (s *Server) adminHelperLearnedAct(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	out, err := s.App.HelperLearnedAct(c, currentUser(c).ID, id, c.Param("act"))
+	reply(c, out, err)
+}
+
+func (s *Server) adminHelperLearnRun(c *gin.Context) {
+	out, err := s.App.HelperLearnNow(c)
+	reply(c, out, err)
 }
 
 func (s *Server) adminHelperGrow(c *gin.Context) {
@@ -254,7 +288,7 @@ func (s *Server) adminHelperDropWord(c *gin.Context) {
 	if !okID {
 		return
 	}
-	ok(c, s.App.HelperDropWord(c, id))
+	ok(c, s.App.HelperDropWord(c, currentUser(c).ID, id))
 }
 
 func (s *Server) adminHelperSaveCard(c *gin.Context) {

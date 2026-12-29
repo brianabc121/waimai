@@ -172,6 +172,8 @@ type Served struct {
 	Tips     []Tip           `json:"tips"`
 	Holidays []Holiday       `json:"holidays"`
 	Texts    map[string]Text `json:"texts"`
+	// Order: what people pick first for a phrase, as learned (docs/HELPER_GROW_DESIGN.md ZS58)
+	Order []Order `json:"order,omitempty"`
 }
 
 // keysOf are the app's texts an entry names by key.

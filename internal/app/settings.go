@@ -128,6 +128,11 @@ var settingDefs = []settingDef{
 	{"HELPER_DAY_BUDGET", "helper", false, func(c *config.Config) *string { return &c.HelperDayBudget }},
 	{"HELPER_MODEL", "helper", false, func(c *config.Config) *string { return &c.HelperModel }},
 	{"HELPER_ASK_TEACH", "helper", false, func(c *config.Config) *string { return &c.HelperAskTeach }},
+	// the helper learns by itself (docs/HELPER_GROW_DESIGN.md §17.4)
+	{"HELPER_LEARN_ON", "helper", false, func(c *config.Config) *string { return &c.HelperLearnOn }},
+	{"HELPER_LEARN_KINDS", "helper", false, func(c *config.Config) *string { return &c.HelperLearnKinds }},
+	{"HELPER_LEARN_LIMITS", "helper", false, func(c *config.Config) *string { return &c.HelperLearnLimits }},
+	{"HELPER_LEARN_AT", "helper", false, func(c *config.Config) *string { return &c.HelperLearnAt }},
 	// typed on the message assistant's "models" tab
 	{"AI_MODEL_PRICES", "ai_prices", false, func(c *config.Config) *string { return &c.AIModelPrices }},
 	// the human check of the self-service sign-up
@@ -861,7 +866,19 @@ func checkSetting(key, v string) error {
 		if v != "stub" {
 			return ErrValidation(`HELPER_MODEL is "stub" (the tests' stand-in) or empty (the model of the message assistant's "models" tab)`)
 		}
-	case "HELPER_CUSTOMER_ON", "HELPER_MERCHANT_ON", "HELPER_WORK_ON", "HELPER_ADMIN_ON", "HELPER_TIPS_ON", "HELPER_MODEL_ON", "HELPER_ASK_TEACH":
+	case "HELPER_LEARN_KINDS":
+		if _, err := parseHelperLearnKinds(v); err != nil {
+			return err
+		}
+	case "HELPER_LEARN_LIMITS":
+		if _, err := parseHelperLearnLimits(v); err != nil {
+			return err
+		}
+	case "HELPER_LEARN_AT":
+		if _, err := parseHelperLearnAt(v); err != nil {
+			return err
+		}
+	case "HELPER_CUSTOMER_ON", "HELPER_MERCHANT_ON", "HELPER_WORK_ON", "HELPER_ADMIN_ON", "HELPER_TIPS_ON", "HELPER_MODEL_ON", "HELPER_ASK_TEACH", "HELPER_LEARN_ON":
 		if v != "true" && v != "false" {
 			return ErrValidation(key + " must be true or false")
 		}

@@ -1,6 +1,13 @@
 package help
 
-import "sort"
+import (
+	"regexp"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+	"unicode"
+)
 
 // How the helper learns from people (docs/HELPER_GROW_DESIGN.md): the parts
 // that need no database. The first batch only keeps the signals and counts
@@ -126,4 +133,552 @@ func AnchorOK(s string) bool {
 		}
 	}
 	return true
+}
+
+// ---- the second batch: what is learned at night (docs/HELPER_GROW_DESIGN.md §7–§9) ----
+
+// What a question says around what it asks for, as the browser's search has
+// it (web/src/help/search.ts FILL_ZH, FILL_JA, FILL_EN), and the doing words
+// a phrase need not keep at its ends (改, change): "餐盒费在哪改" is 餐盒费.
+var (
+	fillZh = regexp.MustCompile(`怎么样|怎麼樣|怎么|怎麼|怎样|怎樣|如何|在哪里|在哪裡|在哪儿|在哪兒|在哪|哪里|哪裡|哪儿|哪兒|我想要|我想|我要|想要|能不能|可不可以|可以|能否|请问|請問|一下|一个|這個|这个|那个|那個|为什么|為什麼|是什么|是什麼|什么|什麼|在哪个|哪个|哪個|吗|嗎|呢|吧|啊|呀|的|了|得`)
+	fillJa = regexp.MustCompile(`してほしい|したいです|したい|ほしい|ください|どうやって|どうすれば|どこで|どこ|ですか|ますか|です|ます|する|には|では|を|が|は|の|に|で|と|へ|も`)
+	fillEn = map[string]bool{}
+	// the doing words at a phrase's ends: they say what to do to the thing,
+	// which the entry's steps say already
+	edgeZh = []string{"修改", "更改", "设置", "设定", "查看", "打开", "找到", "改", "设", "弄", "搞", "找", "看", "查", "开", "用", "做", "办", "加", "去"}
+	edgeEn = map[string]bool{}
+	marker = regexp.MustCompile(`\[[A-Z]+(?:_[A-Z]+)*_\d+\]`)
+	link   = regexp.MustCompile(`(?i)https?:|www\.|\.(com|net|org|ph|cn)\b|@`)
+	digits = regexp.MustCompile(`\d{3,}`)
+)
+
+func init() {
+	for _, w := range strings.Fields(`how do does i to where is are the a an can my what why want please find of in on for me it this that there with at be am im was will would should could get got s t m ll d ve re didn don doesn won isn wasn aren cannot when
+		le la les l un une des de du ma mon mes je j comment où est pour à au aux en que qu veux el los las una unos unas del mi mis tu su yo como cómo donde dónde quiero para por qué y al lo
+		мой моя мои как где я мне хочу можно ли это в на и с к по tôi của sao thế nào ở đâu muốn cách này đó كيف أين أريد من في على إلى عن هل ما ماذا لي`) {
+		fillEn[w] = true
+	}
+	for _, w := range strings.Fields(`change set edit find open see view check use make turn add go`) {
+		edgeEn[w] = true
+	}
+}
+
+// Learning's sizes (ZS57): a phrase of a script written without spaces is 2
+// to 20 characters, of the others 1 to 6 words.
+const (
+	phraseMinWide  = 2
+	phraseMaxWide  = 20
+	phraseMaxWords = 6
+)
+
+// PhraseOf is the core of a question (ZS57): what it asks about, without the
+// words every question says, without the store's own names (its products,
+// categories, store and brands: names), without the doing words at its ends.
+// "" when nothing is left.
+func PhraseOf(q string, names []string) string {
+	if Veiled(q) {
+		return "" // something of the person's was in it (ZS66)
+	}
+	s := Plain(q)
+	for _, n := range names {
+		if n := Plain(n); n != "" && len([]rune(n)) >= 2 {
+			s = strings.ReplaceAll(s, n, " ")
+		}
+	}
+	s = fillZh.ReplaceAllString(s, " ")
+	s = fillJa.ReplaceAllString(s, " ")
+	var keep []string
+	for _, w := range strings.Fields(s) {
+		if fillEn[w] || little[w] {
+			continue
+		}
+		if isNumber(w) {
+			continue
+		}
+		keep = append(keep, w)
+	}
+	// the doing words at the ends: of a spaced script as words, of the
+	// others off the first and last piece
+	edge := func(w string) bool { return edgeEn[w] || slices.Contains(edgeZh, w) }
+	for len(keep) > 1 && edge(keep[0]) {
+		keep = keep[1:]
+	}
+	for len(keep) > 1 && edge(keep[len(keep)-1]) {
+		keep = keep[:len(keep)-1]
+	}
+	if len(keep) > 0 {
+		keep[0] = trimEdge(keep[0], true)
+		keep[len(keep)-1] = trimEdge(keep[len(keep)-1], false)
+	}
+	return strings.Join(strings.Fields(strings.Join(keep, " ")), " ")
+}
+
+// Veiled: a question with one of the placeholders a person's details were
+// hidden as ([PHONE_1]).
+func Veiled(q string) bool { return marker.MatchString(q) }
+
+func isNumber(w string) bool {
+	for _, r := range w {
+		if !unicode.IsDigit(r) {
+			return false
+		}
+	}
+	return w != ""
+}
+
+// trimEdge takes a doing word off the start (or the end) of a piece of
+// Chinese, when two characters or more are left.
+func trimEdge(w string, start bool) string {
+	for changed := true; changed; {
+		changed = false
+		for _, v := range edgeZh {
+			var rest string
+			var ok bool
+			if start {
+				rest, ok = strings.CutPrefix(w, v)
+			} else {
+				rest, ok = strings.CutSuffix(w, v)
+			}
+			if ok && len([]rune(rest)) >= phraseMinWide {
+				w, changed = rest, true
+				break
+			}
+		}
+	}
+	return w
+}
+
+// PhraseWhy says why a phrase may not be learned (ZS66), "" when it may:
+// a placeholder of something veiled in it, a link, an e-mail or an @, three
+// digits or more in a row, only the words every question says, too long or
+// too short. Names and banned words are the app's to check: it has the lists.
+func PhraseWhy(p string) string {
+	switch {
+	case p == "":
+		return "empty"
+	case marker.MatchString(p):
+		return "veiled"
+	case link.MatchString(p):
+		return "link"
+	case digits.MatchString(p):
+		return "digits"
+	}
+	ws := strings.Fields(p)
+	if len(ws) == 0 {
+		return "empty"
+	}
+	wideN, spaced := 0, 0
+	for _, w := range ws {
+		if fillEn[w] || little[w] {
+			continue
+		}
+		if wideWord(w) {
+			wideN += len([]rune(w))
+		} else {
+			spaced++
+		}
+	}
+	switch {
+	case wideN == 0 && spaced == 0:
+		return "little"
+	case wideN > phraseMaxWide || spaced > phraseMaxWords:
+		return "long"
+	case spaced == 0 && wideN < phraseMinWide:
+		return "short"
+	}
+	return ""
+}
+
+func wideWord(w string) bool {
+	for _, r := range w {
+		if wide(r) {
+			return true
+		}
+	}
+	return false
+}
+
+// SaysOf is the entry a phrase already leads to on a side, the one its words
+// or its title say just so (ZS67: another entry's, a word is not learned for
+// a second one); nil when none.
+func SaysOf(o *Overlay, side, phrase string) *Entry {
+	es, err := EntriesIn(o, side)
+	if err != nil {
+		return nil
+	}
+	n := Norm(Plain(phrase))
+	for i := range es {
+		e := &es[i]
+		for _, ws := range e.Words {
+			for _, w := range ws {
+				if Norm(Plain(w)) == n {
+					return e
+				}
+			}
+		}
+		for _, t := range titlesOf(e) {
+			if Norm(Plain(t)) == n {
+				return e
+			}
+		}
+	}
+	return nil
+}
+
+// titlesOf is an entry's title in every language.
+func titlesOf(e *Entry) []string {
+	var t Text
+	switch {
+	case e.Label != "":
+		t = texts[e.Label]
+	case e.Title.Key() != "":
+		t = texts[e.Title.Key()]
+	default:
+		t = e.Title
+	}
+	out := make([]string, 0, len(t))
+	for l, x := range t {
+		if l != "key" {
+			out = append(out, x)
+		}
+	}
+	return out
+}
+
+// Related: two entries name each other (or one the other) in related: a
+// phrase of both is learned as an order, not as a word (ZS67).
+func Related(a, b *Entry) bool {
+	return a != nil && b != nil && (slices.Contains(a.Related, b.ID) || slices.Contains(b.Related, a.ID))
+}
+
+// Order is what people pick first when a phrase finds several entries
+// (ZS58): in a question that says the phrase, the entries found among these
+// go in this order, in the places they had (nothing comes up that was not
+// found).
+type Order struct {
+	Lang    string   `json:"lang"`
+	Phrase  string   `json:"phrase"`
+	Entries []string `json:"entries"`
+}
+
+// ordered puts the found in the orders a question says.
+func ordered(out []Found, q string, orders []Order) {
+	if len(orders) == 0 || len(out) < 2 {
+		return
+	}
+	pq := " " + Plain(q) + " "
+	for _, o := range orders {
+		p := Plain(o.Phrase)
+		if p == "" || !strings.Contains(pq, p) {
+			continue
+		}
+		var at []int
+		var es []*Entry
+		for i := range out {
+			if slices.Contains(o.Entries, out[i].E.ID) {
+				at = append(at, i)
+				es = append(es, out[i].E)
+			}
+		}
+		if len(at) < 2 {
+			continue
+		}
+		sort.SliceStable(es, func(i, j int) bool {
+			return slices.Index(o.Entries, es[i].ID) < slices.Index(o.Entries, es[j].ID)
+		})
+		for k, i := range at {
+			out[i].E = es[k]
+		}
+	}
+}
+
+// ---- who taught (ZS65) ----
+
+// Voice is one sign of one person that a phrase meant an entry, with what
+// ZS65 needs of them.
+type Voice struct {
+	Who      string
+	Strength int
+	// Merchant: the store's merchant (a chain's stores are one); 0 a customer
+	Merchant int64
+	Device   string
+	Net      string
+	// Visitor: not signed in (two are one person); New: signed up less than
+	// a day before; Support: the platform's support marked it (enough alone)
+	Visitor bool
+	New     bool
+	Support bool
+}
+
+// Count is what the voices of one thing add up to.
+type Count struct {
+	People    float64 `json:"people"`
+	Merchants int     `json:"merchants"`
+	Devices   int     `json:"devices"`
+	Nets      int     `json:"nets"`
+	Strong    int     `json:"strong"`
+	Mid       int     `json:"mid"`
+	Weak      int     `json:"weak"`
+	Against   int     `json:"against"`
+	Support   bool    `json:"support"`
+	// New: how many of those for it signed up a day before; SameNet: how
+	// many of them (of the merchants, on a store's side: its staff share
+	// its network) came from the one network most came from, of Units
+	New     int `json:"new"`
+	SameNet int `json:"same_net"`
+	Units   int `json:"units"`
+	For     int `json:"for"`
+}
+
+// CountVoices counts each person once by their strongest sign (their no
+// wins), a visitor half, a weak sign a third, and of those signed up less
+// than a day before one at most (ZS65).
+func CountVoices(vs []Voice) Count {
+	best := map[string]Voice{}
+	var order []string
+	for _, v := range vs {
+		if v.Who == "" || v.Strength == 0 {
+			continue
+		}
+		was, ok := best[v.Who]
+		switch {
+		case !ok:
+			order = append(order, v.Who)
+			best[v.Who] = v
+		case was.Strength == Against:
+		case v.Strength == Against || v.Strength > was.Strength:
+			v.Support = v.Support || was.Support
+			best[v.Who] = v
+		default:
+			if v.Support {
+				was.Support = true
+				best[v.Who] = was
+			}
+		}
+	}
+	var c Count
+	merchants, devices, nets, units := map[int64]bool{}, map[string]bool{}, map[string]map[string]bool{}, map[string]bool{}
+	newCounted := false
+	for _, who := range order {
+		v := best[who]
+		if v.Support {
+			c.Support = true
+		}
+		if v.Strength == Against {
+			c.Against++
+			continue
+		}
+		w := 1.0
+		switch v.Strength {
+		case Strong:
+			c.Strong++
+		case Mid:
+			c.Mid++
+		case Weak:
+			c.Weak++
+			w = 1.0 / 3
+		}
+		if v.Visitor {
+			w /= 2
+		}
+		c.For++
+		if v.New {
+			c.New++
+			if newCounted {
+				w = 0
+			}
+			newCounted = true
+		}
+		c.People += w
+		if v.Strength >= Mid {
+			if v.Merchant > 0 {
+				merchants[v.Merchant] = true
+			}
+			if v.Device != "" {
+				devices[v.Device] = true
+			}
+		}
+		unit := v.Who
+		if v.Merchant > 0 {
+			unit = strconv.FormatInt(v.Merchant, 10)
+		}
+		units[unit] = true
+		if v.Net != "" {
+			if nets[v.Net] == nil {
+				nets[v.Net] = map[string]bool{}
+			}
+			nets[v.Net][unit] = true
+		}
+	}
+	c.People -= float64(c.Against)
+	if c.People < 0 {
+		c.People = 0
+	}
+	c.Merchants, c.Devices, c.Nets = len(merchants), len(devices), len(nets)
+	c.Units = len(units)
+	for _, n := range nets {
+		c.SameNet = max(c.SameNet, len(n))
+	}
+	return c
+}
+
+// Need is how many it takes (ZS65, the platform's HELPER_LEARN_LIMITS).
+type Need struct {
+	People int
+	Stores int
+}
+
+// Enough says why the voices are not enough to learn from, "" when they
+// are: the platform's support alone is; else so many people, from so many
+// merchants (on the customers' side so many devices and networks), the
+// against under a third of the for, and not mostly new accounts or one
+// network (held: the platform sees those in red).
+func Enough(c Count, side string, n Need) (why string, held bool) {
+	if c.Against > 0 && float64(c.Against)*3 >= float64(c.Strong+c.Mid)+float64(c.Weak)/3 {
+		return "against", false
+	}
+	if c.Support {
+		return "", false
+	}
+	if c.For >= 2 && (c.New*2 > c.For || c.Units >= 2 && c.SameNet*2 > c.Units) {
+		return "suspect", true
+	}
+	if c.People+1e-9 < float64(n.People) {
+		return "people", false
+	}
+	if side == "customer" {
+		if c.Devices < n.Stores || c.Nets < n.Stores {
+			return "devices", false
+		}
+	} else if c.Merchants < n.Stores {
+		return "stores", false
+	}
+	return "", false
+}
+
+// ---- the test sentences (ZS68) ----
+
+// Within: a copy of what the platform added with more of it (a word learned,
+// an order), to try before it is kept.
+func (o *Overlay) Within(side, entry, lang, word string, order *Order) *Overlay {
+	n := &Overlay{Version: "try", Entries: map[string][]Entry{}, Paused: map[string]bool{}, Words: map[string]map[string]map[string][]string{}, Order: map[string][]Order{}}
+	if o != nil {
+		n.Entries, n.Paused, n.Tips, n.Holidays, n.Texts = o.Entries, o.Paused, o.Tips, o.Holidays, o.Texts
+		for s, m := range o.Words {
+			n.Words[s] = m
+		}
+		for s, os := range o.Order {
+			n.Order[s] = os
+		}
+	}
+	if word != "" {
+		m := map[string]map[string][]string{}
+		for e, ls := range n.Words[side] {
+			m[e] = ls
+		}
+		ls := map[string][]string{}
+		for l, ws := range m[entry] {
+			ls[l] = ws
+		}
+		ls[lang] = append(slices.Clone(ls[lang]), word)
+		m[entry] = ls
+		n.Words[side] = m
+	}
+	if order != nil {
+		n.Order[side] = append(slices.Clone(n.Order[side]), *order)
+	}
+	return n
+}
+
+// Lost are the test sentences of a side that one of the first three found
+// with before and not with after (ZS68), and how many each found.
+func Lost(before, after *Overlay, side string, qs []Question) (lost []Question, was, now int) {
+	for _, q := range qs {
+		if q.Side != side {
+			continue
+		}
+		a, b := top3(before, q), top3(after, q)
+		if a {
+			was++
+		}
+		if b {
+			now++
+		}
+		if a && !b {
+			lost = append(lost, q)
+		}
+	}
+	return lost, was, now
+}
+
+func top3(o *Overlay, q Question) bool {
+	for _, f := range FindIn(o, q.Side, q.Q, q.Lang, "", 3) {
+		if slices.Contains(q.Want, f.E.ID) {
+			return true
+		}
+	}
+	return false
+}
+
+// Without: a copy of what the platform added without the order of a phrase,
+// to see how the search does by itself.
+func (o *Overlay) Without(side, lang, phrase string) *Overlay {
+	n := o.Within(side, "", lang, "", nil)
+	n.Order[side] = slices.DeleteFunc(slices.Clone(n.Order[side]), func(x Order) bool { return x.Lang == lang && x.Phrase == phrase })
+	return n
+}
+
+// Tried is how the test sentences of a side do with what the platform added,
+// kept so that each thing tried runs again only the sentences it can
+// change: those that share a piece with its phrase.
+type Tried struct {
+	side string
+	qs   []Question
+	hit  []bool
+	was  int
+}
+
+// Try runs the sentences of a side once.
+func Try(o *Overlay, side string, qs []Question) *Tried {
+	t := &Tried{side: side}
+	for _, q := range qs {
+		if q.Side != side {
+			continue
+		}
+		h := top3(o, q)
+		t.qs, t.hit = append(t.qs, q), append(t.hit, h)
+		if h {
+			t.was++
+		}
+	}
+	return t
+}
+
+// Lost are the sentences one of the first three found before and does not
+// with after (ZS68), and how many were found before and after: only the
+// sentences that share a piece with the phrase are run again (a word or an
+// order of it changes no other's hits).
+func (t *Tried) Lost(after *Overlay, phrase string) (lost []Question, was, now int) {
+	ps := pieces(phrase)
+	now = t.was
+	for i, q := range t.qs {
+		touched := false
+		for p := range pieces(q.Q) {
+			if ps[p] {
+				touched = true
+				break
+			}
+		}
+		if !touched {
+			continue
+		}
+		if b := top3(after, q); t.hit[i] && !b {
+			lost = append(lost, q)
+			now--
+		} else if !t.hit[i] && b {
+			now++
+		}
+	}
+	return lost, t.was, now
 }
