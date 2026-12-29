@@ -93,9 +93,12 @@ func TestReadyLines(t *testing.T) {
 		t.Fatalf("item.ready audits: %d", n)
 	}
 
-	// a cancelled line is refused
+	// a cancelled line is refused; put back after, as the order's money still
+	// counts it (TestPricingCheckOverAllOrders reads every order the tests made)
 	_, err = a.DB.Exec(ctx, `UPDATE order_items SET prep_status='cancelled' WHERE id=$1`, chicken(other))
 	noErr(t, err)
 	_, err = a.ReadyLines(ctx, other.ID, []int64{chicken(other), tea(other)}, other.ManifestVersion, board)
 	wantCode(t, err, "INVALID_STATE")
+	_, err = a.DB.Exec(ctx, `UPDATE order_items SET prep_status='pending' WHERE id=$1`, chicken(other))
+	noErr(t, err)
 }

@@ -60,7 +60,7 @@ var kitchenKeeps = []string{
 	"details_changed_at", "dine_source", "display_status", "fail_fault", "fail_record", "fulfillment_status", "group_cart_id",
 	"group_people", "group_run_id", "handed_off_at", "id", "items", "kind", "manifest_version", "note", "note_change",
 	"note_tags", "order_no", "order_source", "order_type", "packed_at", "packing_status", "parcel", "payment_method",
-	"payment_status", "placed_by", "public_no", "redeliver_asked_at", "release_at", "rider_chat", "run_mode", "run_no",
+	"payment_status", "placed_by", "platform", "public_no", "redeliver_asked_at", "release_at", "rider_chat", "run_mode", "run_no",
 	"run_trip", "scheduled_for", "sent_back", "seq_day", "seq_today", "service", "service_type", "session_id", "shift_color", "shift_day",
 	"shift_id", "shift_name", "staff_note", "store", "swap", "table_name", "table_tags", "ticket_printed_at", "timezone",
 	"trouble", "version", "void_open", "voids", "zone_color", "zone_name",
@@ -89,6 +89,18 @@ func TestReviewR12B3KitchenGetsOnlyThis(t *testing.T) {
 	k := kitchenView(&o)
 	if x := k.Voids[0]; x.Amount != 0 || x.Before != 0 || x.After != 0 || k.Batches[0].Before != nil || k.Batches[0].After != nil || k.Delivery.Change != 0 {
 		t.Error("the kitchen reads what the order comes to")
+	}
+	// a platform's order: its name and colour for the ticket (docs/KITCHEN_SCREEN_DESIGN.md
+	// KS9), not the number it gave nor what it pays
+	if k.Platform == nil {
+		t.Fatal("the kitchen does not get the platform's name")
+	}
+	pv := reflect.ValueOf(k.Platform).Elem()
+	for i := range pv.NumField() {
+		f := pv.Type().Field(i)
+		if shown := slices.Contains([]string{"PlatformID", "Name", "Names", "Color"}, f.Name); shown == pv.Field(i).IsZero() {
+			t.Errorf("the kitchen and the platform's %s: shown %v, has %v", f.Name, shown, !pv.Field(i).IsZero())
+		}
 	}
 	slices.Sort(kept)
 	want := slices.Clone(kitchenKeeps)
