@@ -437,6 +437,19 @@ func TestTenantIsolationAndRoles(t *testing.T) {
 	if full := cashier.want(200, "", "GET", "/merchant/orders/"+oid, nil); full["customer_phone"] == "" || full["totals"].(map[string]any)["total"].(float64) == 0 {
 		t.Fatalf("the desk's order lost its details: %v", full)
 	}
+	// a ticket's 做好 on the kitchen screen (docs/KITCHEN_SCREEN_DESIGN.md KS11): the store's kitchen
+	// only, under the manifest it read
+	itemNum := o["items"].([]any)[0].(map[string]any)["id"]
+	lines := func(v any) map[string]any { return map[string]any{"items": []any{itemNum}, "manifest_version": v} }
+	owner2.want(404, "NOT_FOUND", "POST", "/kitchen/orders/"+oid+"/ready-lines", lines(o["manifest_version"]))
+	rider.want(403, "FORBIDDEN", "POST", "/kitchen/orders/"+oid+"/ready-lines", lines(o["manifest_version"]))
+	kitchen.want(409, "MANIFEST_CHANGED", "POST", "/kitchen/orders/"+oid+"/ready-lines", lines(o["manifest_version"].(float64)+1))
+	kitchen.want(422, "VALIDATION", "POST", "/kitchen/orders/"+oid+"/ready-lines", map[string]any{"items": []any{}, "manifest_version": o["manifest_version"]})
+	o = kitchen.want(200, "", "POST", "/kitchen/orders/"+oid+"/ready-lines?via=board", lines(o["manifest_version"]))
+	leaks("a ticket's 做好", o)
+	if it := o["items"].([]any)[0].(map[string]any); it["prep_status"] != "ready" {
+		t.Fatalf("ready-lines: %v", it)
+	}
 	owner2.want(404, "NOT_FOUND", "POST", "/kitchen/items/"+itemID+"/ready", nil)
 	o = kitchen.want(200, "", "POST", "/kitchen/items/"+itemID+"/ready", nil)
 	leaks("marking a dish ready", o)

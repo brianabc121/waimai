@@ -137,16 +137,16 @@ step('rushed the beef noodles')
 const kitchen = await open({ width: 1280, height: 860 }, false)
 await login(kitchen, 'kitchen1', '/login?next=/work')
 await kitchen.goto(BASE + '/kitchen')
-const card = kitchen.locator(`.card:has-text("桌 ${A}")`).first()
+const card = kitchen.locator(`[data-testid=ks-ticket]:has-text("桌 ${A}")`).first()
 await card.waitFor()
-const stationBtns = kitchen.locator('.ox-rail .ox-cat')
+const stationBtns = kitchen.locator('[data-testid=ks-stations] button')
 let sawRush = false, sawRound = false, sawTableNote = false
 for (let i = 0; i < await stationBtns.count(); i++) {
   await stationBtns.nth(i).click()
   if (await card.count()) {
     sawRush ||= await card.locator(tid('k-rush')).count() > 0
     sawRound ||= await card.locator(tid('k-round')).count() > 0
-    sawTableNote ||= (await card.locator('h2').innerText()).includes('有小孩')
+    sawTableNote ||= (await card.innerText()).includes('有小孩')
   }
 }
 if (!sawRush || !sawRound || !sawTableNote) throw new Error(`kitchen marks: rush ${sawRush}, round ${sawRound}, table note ${sawTableNote}`)

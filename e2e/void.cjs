@@ -5,7 +5,7 @@
 // shows what was taken off; the void slip prints; the void log adds it up.
 // Usage: BASE_URL=http://localhost:8080 node e2e/void.cjs   (needs seed data and OTP_DEV_ECHO=true)
 const { chromium } = require('playwright')
-const { customerLogin } = require('./lib.cjs')
+const { customerLogin, ksTurnTo } = require('./lib.cjs')
 const { mkdirSync } = require('node:fs')
 
 ;(async () => {
@@ -86,10 +86,13 @@ step('the order taker voided the drink on their own; the message for the custome
 const kitchen = await open({ width: 1280, height: 800 })
 await login(kitchen, 'owner1')
 await kitchen.goto(BASE + '/kitchen')
-const rice = kitchen.locator(`.card:has-text("${orderNo}") .kline:has-text("卤肉饭")`)
-await rice.locator('button:has-text("开始")').click()
-await rice.locator('button:has-text("开始")').waitFor({ state: 'detached' })
-await kitchen.locator(`.card:has-text("${orderNo}") ${tid('k-voided')}:has-text("冰柠檬茶")`).waitFor()
+const ticket = kitchen.locator(`[data-testid=ks-ticket][data-no="${orderNo}"]`)
+const rice = ticket.locator('.ks-line[data-name="卤肉饭"]').first()
+await ksTurnTo(kitchen, ticket)
+await rice.locator('[data-act=line-more]').click()   // the line's menu: 开始做
+await kitchen.click('[data-testid=ks-menu] [data-act=start]')
+await ticket.locator('.ks-line.preparing[data-name="卤肉饭"]').waitFor()
+await ticket.locator(`${tid('k-voided')}:has-text("冰柠檬茶")`).waitFor()
 step('the kitchen started the rice; the drink shows struck through')
 
 // ---- voiding one rice now needs a manager ----

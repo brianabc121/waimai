@@ -4,7 +4,7 @@
 // identity, picks up and delivers with cash -> owner reconciles.
 // Usage: BASE_URL=http://localhost:8080 node e2e/flow.cjs   (needs seed data and OTP_DEV_ECHO=true)
 const { chromium } = require('playwright')
-const { customerLogin, checkTicket, customerOrderNo, pickRider } = require('./lib.cjs')
+const { customerLogin, checkTicket, customerOrderNo, pickRider, ksTurnTo } = require('./lib.cjs')
 const { mkdirSync } = require('node:fs')
 
 ;(async () => {
@@ -91,22 +91,22 @@ const kitchen = await open({ width: 1280, height: 800 })
 await login(kitchen, 'kitchen1')
 await kitchen.waitForURL('**/work')   // staff without back-office access land on the workbench
 await kitchen.goto(BASE + '/kitchen')
-const card = kitchen.locator(`.card:has-text("${orderNo}")`)
+const card = kitchen.locator(`[data-testid=ks-ticket][data-no="${orderNo}"]`)
 await card.waitFor()
 // station tabs: the drinks station sees only the drink, the fryer only the fried item
-await kitchen.click('button:has-text("饮品台")')
+await kitchen.click('[data-testid=ks-stations] button:has-text("饮品台")')
 await card.locator(':text("冰柠檬茶")').first().waitFor()
-if (await card.locator('.kname:has-text("盐酥鸡")').count()) throw new Error('drinks station must not see fried items')
-await kitchen.click('button:has-text("炸台")')
-await card.locator('.kname:has-text("盐酥鸡")').waitFor()
-if (await card.locator('.kname:has-text("冰柠檬茶")').count()) throw new Error('fryer must not see drinks')
+if (await card.locator('.ks-line[data-name="盐酥鸡"]').count()) throw new Error('drinks station must not see fried items')
+await kitchen.click('[data-testid=ks-stations] button:has-text("炸台")')
+await card.locator('.ks-line[data-name="盐酥鸡"]').waitFor()
+if (await card.locator('.ks-line[data-name="冰柠檬茶"]').count()) throw new Error('fryer must not see drinks')
 await shot(kitchen, '06b-kitchen-station')
-await kitchen.click('button:has-text("全部")')
+await kitchen.click('[data-testid=ks-stations] [data-station=all]')
 await shot(kitchen, '06-kitchen')
 step('kitchen stations each see only their own items')
-await kitchen.click('.seg button:has-text("打包")')
+await kitchen.click('[data-test=tab-pack]')
 await kitchen.locator(`.card:has-text("${orderNo}") :text("待齐")`).waitFor()   // cannot pack yet
-await kitchen.click('.seg button:has-text("制作")')
+await kitchen.click('[data-test=tab-cook]')
 
 // ---- workbench, in-store identity: 小张 works the fryer and the hot kitchen ----
 const cook = await open({ width: 390, height: 844 })
@@ -118,15 +118,15 @@ if (await cook.locator('[data-task="冰柠檬茶"]').count()) throw new Error('t
 if ((await cook.locator('[data-testid=identity]').innerText()).trim() !== '店内') throw new Error('a cook has the in-store identity only')
 await shot(cook, '06c-workbench-store')
 await fry.locator('[data-act=start]').click()
-await card.locator('.kline.preparing:has-text("盐酥鸡")').waitFor()   // the kitchen screen follows live
+await card.locator('.ks-line.preparing[data-name="盐酥鸡"]').waitFor()   // the kitchen screen follows live
 await fry.locator('[data-act=ready]').click()
 await cook.locator('[data-testid=store-empty]').waitFor()
 await cook.click('[data-testid=tab-done]')
 await cook.locator('[data-ready="盐酥鸡"]').waitFor()
 step('workbench: the cook saw only the fryer dish, started and finished it; the kitchen screen followed')
-// the drink is finished on the kitchen screen: its own button, not the first one on the card,
-// which is still the fried dish's until the screen has read that the cook finished it
-await card.locator('.kline:has-text("冰柠檬茶") button.ok').first().click()
+// the drink is finished on the kitchen screen: a tap on its own line
+await ksTurnTo(kitchen, card)
+await card.locator('.ks-line[data-name="冰柠檬茶"]').click()
 
 // ---- workbench: 小王 packs in store, then switches to the rider identity ----
 const rider = await open({ width: 390, height: 844 })
@@ -265,7 +265,7 @@ await desk.click('.detail button:has-text("接单")')
 await later.waitForFunction(() => document.querySelector('[data-testid=status]')?.textContent?.includes('按预约时间'), null, { timeout: 8000 })
 await shot(later, '16-order-scheduled')
 await kitchen.waitForTimeout(800)
-if (await kitchen.locator(`.card:has-text("${laterNo}")`).count()) throw new Error('a scheduled order must not reach the kitchen before its preparation time')
+if (await kitchen.locator(`[data-testid=ks-ticket][data-no="${laterNo}"]`).count()) throw new Error('a scheduled order must not reach the kitchen before its preparation time')
 step(`scheduled order ${laterNo} for ${slotText} accepted and held back from the kitchen`)
 
 // English view of the same storefront

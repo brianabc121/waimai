@@ -375,8 +375,8 @@ export const router = createRouter({
         { path: 'membership', component: () => import('./views/MembershipView.vue') },
       ],
     },
-    { path: '/kitchen', component: () => import('./views/StaffLayout.vue'), meta: { staff: true },
-      children: [{ path: '', component: () => import('./views/KitchenView.vue') }] },
+    // the kitchen screen takes the whole screen, without the workbench's menu (docs/KITCHEN_SCREEN_DESIGN.md §4.2)
+    { path: '/kitchen', component: () => import('./views/kitchen/KitchenScreen.vue'), meta: { staff: true } },
     { path: '/work', component: () => import('./views/WorkView.vue'), meta: { staff: true } },
     // the warehouse's and the pickup point's pages on the workbench (docs/PARCEL_DESIGN.md §5.9)
     { path: '/work/parcel/:page(desk|pack|batches|arrivals)', component: () => import('./views/parcel/WorkParcel.vue'), meta: { staff: true }, props: true },

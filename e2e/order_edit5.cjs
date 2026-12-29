@@ -5,6 +5,7 @@
 // through; the customer's page shows the note, never the marking.
 // Usage: BASE_URL=http://localhost:8080 node e2e/order_edit5.cjs   (needs seed data)
 const { chromium } = require('playwright')
+const { ksTurnTo } = require('./lib.cjs')
 const { mkdirSync } = require('node:fs')
 
 const SHOTS = process.env.SHOTS_DIR || 'e2e/shots'
@@ -65,13 +66,13 @@ try {
   const kitchen = await open({ width: 1280, height: 800 })
   await login(kitchen, 'kitchen1', '?next=/work')
   await kitchen.goto(BASE + '/kitchen')
-  const card = kitchen.locator(`.card:has-text("${o.public_no}")`).first()
+  const card = kitchen.locator(`[data-testid=ks-ticket][data-no="${o.public_no}"]`).first()
   const note = card.locator(tid('kds-order-note'))
   await note.locator(tid('kds-note-changed')).waitFor()
   const text = await note.innerText()
   expect(text.includes('去冰') && text.includes('备注已改'), `the note on the card: ${text}`)
   expect((await note.locator('s').innerText()).includes('少冰'), 'the old note struck through')
-  await card.scrollIntoViewIfNeeded()
+  await ksTurnTo(kitchen, card)
   await shot(kitchen, 'order-edit-27-kitchen-note')
   step('the kitchen card marks 备注已改: 去冰, 少冰 struck through')
 

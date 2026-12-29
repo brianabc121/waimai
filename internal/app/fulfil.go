@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -617,6 +618,89 @@ func (a *App) SetItemStatus(ctx context.Context, orderID, itemID int64, action s
 		}
 		if err := audit(ctx, tx, o.BranchID, o.ID, actor, "item."+action, map[string]any{"item_id": itemID}); err != nil {
 			return err
+		}
+		return notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: o.ID})
+	})
+}
+
+// ReadyLines marks several dishes of one order ready at once: 做好 under a
+// ticket on the kitchen screen (docs/KITCHEN_SCREEN_DESIGN.md KS11). One
+// transaction, one version, one refresh. The screen sends the lines it
+// showed and the manifest version it read them under: an order changed
+// since (a void, a dish taken back, an edit) is refused and the screen reads
+// it again. Lines already ready stay as they were; a line of another order
+// is not found, a cancelled one refused.
+func (a *App) ReadyLines(ctx context.Context, orderID int64, itemIDs []int64, manifestVersion int, actor Actor) (*Order, error) {
+	ids := make([]int64, 0, len(itemIDs))
+	for _, id := range itemIDs {
+		if !slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 || len(ids) > 200 {
+		return nil, ErrValidation("give between 1 and 200 lines")
+	}
+	return a.command(ctx, orderID, func(tx pgx.Tx, o *lockedOrder) error {
+		if o.Acceptance != "accepted" || o.Fulfillment == "dined" {
+			return ErrInvalidState("order is not active")
+		}
+		if manifestVersion != o.ManifestVersion {
+			return Err(http.StatusConflict, "MANIFEST_CHANGED", "the order changed, check the list again")
+		}
+		rows, err := tx.Query(ctx, `SELECT id, prep_status FROM order_items WHERE order_id=$1 AND id = ANY($2) ORDER BY id FOR UPDATE`, o.ID, ids)
+		if err != nil {
+			return err
+		}
+		type line struct {
+			id     int64
+			status string
+		}
+		lines, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (line, error) {
+			var l line
+			return l, r.Scan(&l.id, &l.status)
+		})
+		if err != nil {
+			return err
+		}
+		if len(lines) != len(ids) {
+			return ErrNotFound
+		}
+		todo := []int64{}
+		for _, l := range lines {
+			switch l.status {
+			case "ready":
+			case "pending", "preparing":
+				todo = append(todo, l.id)
+			default:
+				return ErrInvalidState("item cannot be marked ready")
+			}
+		}
+		if len(todo) == 0 {
+			return nil
+		}
+		var who *int64
+		if actor.ID != 0 {
+			who = &actor.ID
+		}
+		if _, err := tx.Exec(ctx, `UPDATE order_items SET prep_status='ready', ready_at=now(), ready_by=$2, ready_via=$3 WHERE id = ANY($1)`,
+			todo, who, actor.Via); err != nil {
+			return err
+		}
+		if actor.Type == "staff" && actor.Via == "work" {
+			if err := autoClockOn(ctx, tx, actor.ID, o.BranchID); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.Exec(ctx, `UPDATE orders SET version=version+1, updated_at=now() WHERE id=$1`, o.ID); err != nil {
+			return err
+		}
+		if err := recomputePacking(ctx, tx, o.ID); err != nil {
+			return err
+		}
+		for _, id := range todo {
+			if err := audit(ctx, tx, o.BranchID, o.ID, actor, "item.ready", map[string]any{"item_id": id}); err != nil {
+				return err
+			}
 		}
 		return notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: o.ID})
 	})

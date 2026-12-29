@@ -856,6 +856,8 @@ func (s *Server) Router() *gin.Engine {
 	auth.POST("/merchant/order-items/:id/rush", s.rushDish)
 	auth.POST("/kitchen/items/:id/:action", s.itemAction)
 	auth.POST("/kitchen/orders/:id/pack", s.packOrder)
+	// a ticket's 做好 on the kitchen screen (docs/KITCHEN_SCREEN_DESIGN.md KS11)
+	auth.POST("/kitchen/orders/:id/ready-lines", s.readyLines)
 	s.voidRoutes(auth)
 
 	// clocking on and off, for everyone who works in a store

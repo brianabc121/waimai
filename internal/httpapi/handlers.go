@@ -915,7 +915,11 @@ func kitchenView(o *app.Order) *app.Order {
 	o.Overpaid, o.OverpaidBack, o.OverpaidOwed, o.OverpaidOpen, o.OverpaidRefunds = 0, 0, 0, false, nil
 	o.CourierOver, o.CourierOverBack, o.CourierOverOwed, o.CourierOverOpen, o.CourierOverRefunds = 0, 0, 0, false, nil
 	o.CourierOverCash, o.CourierOverBy = 0, ""
-	o.Platform = nil
+	// a delivery platform's order shows the platform's name on its ticket
+	// (docs/KITCHEN_SCREEN_DESIGN.md KS9), none of its money
+	if o.Platform != nil {
+		o.Platform = &app.PlatformInfo{PlatformID: o.Platform.PlatformID, Name: o.Platform.Name, Names: o.Platform.Names, Color: o.Platform.Color}
+	}
 	o.OldAddress, o.ChangeRequest = nil, nil
 	// the page of its customer's 商家拼单: what is left to transfer, their
 	// screenshot, the coupon it earned
@@ -1942,6 +1946,28 @@ func (s *Server) itemAction(c *gin.Context) {
 		return
 	}
 	c.JSON(200, forKitchen(c, bid, o))
+}
+
+// readyLines marks the lines a ticket showed ready at once, under the
+// manifest version the screen read them with (KS11).
+func (s *Server) readyLines(c *gin.Context) {
+	id, ok := s.orderScope(c, pKitchen)
+	if !ok {
+		return
+	}
+	var in struct {
+		Items           []int64 `json:"items"`
+		ManifestVersion int     `json:"manifest_version"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	o, err := s.App.ReadyLines(c, id, in.Items, in.ManifestVersion, staffActor(c))
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, forKitchen(c, o.BranchID, o))
 }
 
 func (s *Server) packOrder(c *gin.Context) {

@@ -100,7 +100,8 @@ for (const size of Object.keys(SIZES)) {
 step('customer: menu, options and checkout fit a computer, a tablet and a phone; a computer orders from the cart beside the menu')
 
 // ---- store back office ----
-const office = ['/merchant/orders', '/merchant/tables', '/kitchen', '/merchant/menu', '/merchant/templates', '/merchant/promos', '/merchant/cash',
+// the kitchen screen has no menu (docs/KITCHEN_SCREEN_DESIGN.md §4.2): kitchen_screen.cjs fits it
+const office = ['/merchant/orders', '/merchant/tables', '/merchant/menu', '/merchant/templates', '/merchant/promos', '/merchant/cash',
   '/merchant/riders', '/merchant/delivery-map', '/merchant/staff', '/merchant/staff/attendance', '/merchant/staff/kitchen', '/merchant/staff/riders', '/merchant/settings']
 for (const size of Object.keys(SIZES)) {
   const p = await as('owner1', size)
