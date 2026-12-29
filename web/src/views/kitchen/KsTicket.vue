@@ -28,6 +28,12 @@ const props = defineProps<{
   cancelled: boolean
   voids: OrderVoid[]
   voidAlert: boolean
+  // on a screen of some stations: the rest of the order, in a line (KS13 同单还有)
+  also?: string
+  // a good lit up in the bottom bar: on (it has some), dim (it has none) (KS19)
+  lit?: 'on' | 'dim' | ''
+  // just jumped to from the summary view
+  flash?: boolean
 }>()
 const emit = defineEmits<{ tap: [it: OrderItem]; more: [it: OrderItem]; readyAll: []; undoAll: []; dismiss: [] }>()
 
@@ -98,7 +104,7 @@ function click(it: OrderItem) {
 
 <template>
   <article class="ks-tk" data-testid="ks-ticket" :data-no="o.public_no" :data-id="o.id" :data-tone="tn"
-    :class="['t-' + tn, { fresh, back: !!o.sent_back, voidc: voidAlert, cancelled }]">
+    :class="['t-' + tn, lit ? 'lit-' + lit : '', { fresh, back: !!o.sent_back, voidc: voidAlert, cancelled, flash }]">
     <header class="ks-hd">
       <b class="ks-no"><template v-if="dine">{{ head }}</template><span v-else-if="o.day_seq" data-testid="k-seq">{{ head }}</span><template v-else>{{ head }}</template></b>
       <span class="ks-svc">{{ icon[o.service_type] ?? '' }} {{ t(o.service_type) }}</span>
@@ -148,6 +154,7 @@ function click(it: OrderItem) {
     <div v-for="v in voids" :key="'v' + v.id" class="ks-line voided" data-line data-testid="k-voided" :data-cont-label="t('ks.cont', { no: label })">
       <span class="ks-q">{{ v.qty }}</span><div class="ks-main"><s class="ks-name">{{ v.name }}</s></div><span class="ks-tags"><span class="tg red">{{ t('ks.void', { n: v.qty }) }}</span></span>
     </div>
+    <div v-if="also && !cancelled" class="ks-also" data-line data-testid="ks-also" :data-cont-label="t('ks.cont', { no: label })">{{ also }}</div>
     <footer class="ks-ft">
       <span class="ks-meta">{{ meta }}</span>
       <button v-if="cancelled" class="ks-btn" data-act="cancel-ok" @click="emit('dismiss')">{{ t('ks.ok') }}</button>
@@ -163,6 +170,11 @@ function click(it: OrderItem) {
 .ks-tk.fresh { border-color: #f59e0b; }
 .ks-tk.back { border-color: #6d28d9; }
 .ks-tk.voidc { border-color: #d92d20; }
+.ks-tk.lit-on { border-color: #facc15; box-shadow: 0 0 0 2px #facc15; }
+.ks-tk.lit-dim { opacity: .38; }
+.ks-tk.flash { animation: ks-flash 1s ease 2; }
+@keyframes ks-flash { 50% { box-shadow: 0 0 0 5px #facc15; } }
+.ks-also { padding: .4em .7em; border-top: 1px solid var(--line); color: var(--sub); font-size: .82em; line-height: 1.4; break-inside: avoid; }
 .ks-hd { display: flex; align-items: center; gap: .5em; padding: .45em .7em; background: var(--ok); color: #fff; break-after: avoid; break-inside: avoid; }
 .t-warn .ks-hd { background: var(--warn); color: #2b1a00; }
 .t-late .ks-hd { background: var(--late); color: #fff; }

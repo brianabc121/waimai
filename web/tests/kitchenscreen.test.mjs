@@ -3,7 +3,7 @@
 // summary, the columns and the kept settings.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { atStation, byDue, changeWord, clock, columns, lineBits, readSettings, rushedAt, summary, ticketLines, timerStart, tone } from '../src/kitchenScreen.ts'
+import { allDay, atStation, byDue, changeWord, clock, columns, darkOn, expoColumns, lineBits, readPick, readSettings, recallable, rushedAt, sameOrder, samePick, stationDots, summary, ticketLines, timerStart, tone } from '../src/kitchenScreen.ts'
 
 const line = (id, more = {}) => ({ id, item_id: id, name: 'n' + id, name_en: '', qty: 1, options: [], note: '', needs_prep: true, prep_status: 'pending',
   station_id: null, station_name: '', batch_seq: 1, batch_source: '', served_at: null, basket: 1, ...more })
@@ -50,12 +50,25 @@ test('a rush counts only on a line still to make', () => {
   assert.equal(rushedAt([line(1, { rush_at: '2026-12-29T08:05:00Z' }), line(2, { rush_at: '2026-12-29T08:02:00Z' })]), Date.parse('2026-12-29T08:02:00Z'))
 })
 
-test('a station sees its own lines; "none" the lines to make that no station has', () => {
-  const o = order({ items: [line(1, { station_id: 7 }), line(2), line(3, { needs_prep: false, prep_status: 'ready' }), line(4, { prep_status: 'cancelled', station_id: 7 })] })
-  assert.deepEqual(ticketLines(o, 7).map(i => i.id), [1])
-  assert.deepEqual(ticketLines(o, 'none').map(i => i.id), [2])
-  assert.deepEqual(ticketLines(o, 'all').map(i => i.id), [1, 2, 3])
+test('a screen sees the lines of its stations; null the lines to make that no station has (KS1)', () => {
+  const o = order({ items: [line(1, { station_id: 7 }), line(2), line(3, { needs_prep: false, prep_status: 'ready' }), line(4, { prep_status: 'cancelled', station_id: 7 }), line(5, { station_id: 8 })] })
+  assert.deepEqual(ticketLines(o, [7]).map(i => i.id), [1])
+  assert.deepEqual(ticketLines(o, [null]).map(i => i.id), [2])
+  assert.deepEqual(ticketLines(o, [7, 8]).map(i => i.id), [1, 5])
+  assert.deepEqual(ticketLines(o, [8, null]).map(i => i.id), [2, 5])
+  assert.deepEqual(ticketLines(o, 'all').map(i => i.id), [1, 2, 3, 5])
   assert.equal(atStation(line(9, { station_id: 3 }), 'all'), true)
+  assert.ok(samePick([7, 8], [8, 7]) && samePick('all', 'all') && !samePick('all', [7]) && !samePick([7], [7, null]))
+})
+
+test('a kept pick: one station of an older screen, a list, or all when nothing known is left', () => {
+  assert.deepEqual(readPick('none'), [null])
+  assert.deepEqual(readPick(7), [7])
+  assert.deepEqual(readPick([7, null, 7, 'x']), [7, null])
+  assert.equal(readPick('all'), 'all')
+  assert.equal(readPick([]), 'all')
+  assert.deepEqual(readPick([7, 9], [9]), [9])
+  assert.equal(readPick([7], [9]), 'all')
 })
 
 test('a line reads its values only, changes and notes in red, extras as additions (KS6, KS7)', () => {
@@ -88,8 +101,68 @@ test('as many columns as fit, or the number set (KS18, KS26)', () => {
 })
 
 test('kept settings: anything unreadable is the default; a narrow screen starts on 中', () => {
-  assert.deepEqual(readSettings(null), { font: 'l', cols: 0, theme: 'auto', names: 'one', taps: 1, fresh: true, rush: true, void: true })
+  assert.deepEqual(readSettings(null), { kind: 'all', font: 'l', cols: 0, theme: 'auto', names: 'one', taps: 1, fresh: true, rush: true, void: true })
   assert.equal(readSettings({}, 1024).font, 'm')
-  const s = readSettings({ font: 'xl', cols: 9, theme: 'dark', names: 'two', taps: 2, fresh: false, rush: 'x' }, 1024)
-  assert.deepEqual(s, { font: 'xl', cols: 0, theme: 'dark', names: 'two', taps: 2, fresh: false, rush: true, void: true })
+  const s = readSettings({ kind: 'expo', font: 'xl', cols: 9, theme: 'dark', names: 'two', taps: 2, fresh: false, rush: 'x' }, 1024)
+  assert.deepEqual(s, { kind: 'expo', font: 'xl', cols: 0, theme: 'dark', names: 'two', taps: 2, fresh: false, rush: true, void: true })
+})
+
+test('a station\'s screen is dark unless set light; the others light unless set dark (Q5)', () => {
+  assert.equal(darkOn({ kind: 'cook', theme: 'auto' }), true)
+  assert.equal(darkOn({ kind: 'cook', theme: 'light' }), false)
+  assert.equal(darkOn({ kind: 'all', theme: 'auto' }), false)
+  assert.equal(darkOn({ kind: 'expo', theme: 'dark' }), true)
+})
+
+test('the summary view: one card a good, the same choices together, a note on its own row, where each comes from (KS20)', () => {
+  const w = { name: i => i.name, label: o => '#' + o.day_seq, bits: i => lineBits(i, { option: o => o.name, extra: n => '加 ' + n }) }
+  const spicy = [{ group: '辣度', group_en: '', name: '中辣', name_en: '', price_delta: 0 }]
+  const mild = [{ group: '辣度', group_en: '', name: '微辣', name_en: '', price_delta: 0 }]
+  const a = order({ id: 1, day_seq: 3, items: [line(1, { name: '盐酥鸡', qty: 2, options: spicy }), line(2, { name: '卤肉饭', qty: 3 })] })
+  const b = order({ id: 2, day_seq: 4, items: [line(3, { name: '盐酥鸡', options: spicy, prep_status: 'preparing' }), line(4, { name: '盐酥鸡', options: mild }),
+    line(5, { name: '盐酥鸡', options: mild, note: '不要九层塔' }), line(6, { name: '卤肉饭', prep_status: 'ready', qty: 5 })] })
+  const c = order({ id: 3, day_seq: 5, items: [line(7, { name: '卤肉饭', qty: 2 })] })
+  const cards = allDay([{ o: a, lines: a.items, start: 100 }, { o: b, lines: b.items, start: 50 }, { o: c, lines: c.items, start: 10 }], w)
+  assert.deepEqual(cards.map(x => [x.name, x.qty]), [['卤肉饭', 5], ['盐酥鸡', 5]])   // 5 each: the rice of #5 has waited longest (10)
+  const [rice, chicken] = cards
+  assert.equal(chicken.since, 50)
+  assert.deepEqual(chicken.rows.map(r => [r.label, r.qty, r.red]), [['中辣', 3, false], ['微辣', 1, false], ['微辣 ✎不要九层塔', 1, true]])
+  assert.deepEqual(chicken.rows[0].refs, [{ order: 1, label: '#3', qty: 2, started: false }, { order: 2, label: '#4', qty: 1, started: true }])
+  assert.deepEqual(rice.rows.map(r => [r.label, r.qty, r.refs.map(x => x.label + '×' + x.qty)]), [['', 5, ['#3×3', '#5×2']]])
+})
+
+test('同单还有: the lines to make at other stations by station, and those made (KS13)', () => {
+  const o = order({ items: [line(1, { station_id: 7 }), line(2, { station_id: 8, qty: 2 }), line(3, { station_id: 8 }), line(4, { station_id: 9, prep_status: 'ready' }),
+    line(5, { needs_prep: false, prep_status: 'ready' }), line(6, { prep_status: 'cancelled', station_id: 8 })] })
+  const s = sameOrder(o, [7])
+  assert.deepEqual(s.open.map(g => [g.station, g.lines.map(i => i.id)]), [[8, [2, 3]]])
+  assert.deepEqual(s.made.map(i => i.id), [4])
+  assert.deepEqual(sameOrder(o, 'all'), { open: [], made: [] })
+  assert.deepEqual(sameOrder(order({ items: [line(1, { station_id: 7 })] }), [7]), { open: [], made: [] })
+})
+
+test('↶ 刚做好: the tickets made here last and not packed or served, the latest first, ten at most (KS14)', () => {
+  const at = m => `2026-12-29T08:${String(m).padStart(2, '0')}:00Z`
+  const o = (id, more, items) => order({ id, acceptance_status: 'accepted', packing_status: 'ready_to_pack', items, ...more })
+  const list = [
+    o(1, {}, [line(1, { station_id: 7, prep_status: 'ready', ready_at: at(5) })]),
+    o(2, {}, [line(2, { station_id: 7, prep_status: 'ready', ready_at: at(9) }), line(3, { station_id: 8 })]),
+    o(3, { packing_status: 'packed' }, [line(4, { station_id: 7, prep_status: 'ready', ready_at: at(10) })]),
+    o(4, {}, [line(5, { station_id: 7, prep_status: 'ready', ready_at: at(11) }), line(6, { station_id: 7 })]),
+    o(5, { service_type: 'dine_in', packing_status: 'none' }, [line(7, { station_id: 7, prep_status: 'ready', ready_at: at(7) }), line(8, { station_id: 7, prep_status: 'ready', served_at: at(8) })]),
+    o(6, { acceptance_status: 'cancelled' }, [line(9, { station_id: 7, prep_status: 'ready', ready_at: at(12) })]),
+  ]
+  assert.deepEqual(recallable(list, [7]).map(x => [x.o.id, x.lines.map(i => i.id)]), [[2, [2]], [5, [7]], [1, [1]]])
+  assert.deepEqual(recallable(list, [7], 1).map(x => x.o.id), [2])
+})
+
+test('the packing counter: a dot a station, the order waiting, packed, handed over, the tables to serve (KS23–KS25)', () => {
+  const o = order({ items: [line(1, { station_id: 7, prep_status: 'ready' }), line(2, { station_id: 8, prep_status: 'preparing' }), line(3, { station_id: 8 }),
+    line(4, { station_id: 9 }), line(5), line(6, { needs_prep: false, prep_status: 'ready' })] })
+  assert.deepEqual(stationDots(o, [9, 8, 7, 6]), [{ station: 9, dot: 'todo' }, { station: 8, dot: 'doing' }, { station: 7, dot: 'done' }, { station: null, dot: 'todo' }])
+  const st = (id, more) => order({ id, acceptance_status: 'accepted', ...more })
+  const cols = expoColumns([st(1, { packing_status: 'waiting_items' }), st(2, { packing_status: 'ready_to_pack' }), st(3, { packing_status: 'packed' }),
+    st(4, { packing_status: 'packed', acceptance_status: 'cancelled' }), st(5, { service_type: 'dine_in', packing_status: 'none', items: [line(9, { prep_status: 'ready' })] }),
+    st(6, { service_type: 'dine_in', packing_status: 'none', items: [line(10)] })])
+  assert.deepEqual(Object.fromEntries(Object.entries(cols).map(([k, v]) => [k, v.map(x => x.id)])), { wait: [1], pack: [2], hand: [3], serve: [5] })
 })

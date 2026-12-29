@@ -11,6 +11,12 @@
 // (KS17). The settings change the type size, the columns, the colour and the
 // taps (two taps: start, then done), kept on the device. It fits a TV, an
 // iPad and a phone.
+// Second batch: a station's screen says what else the order has (同单还有);
+// a good tapped in the bottom bar lights its tickets; the summary view counts
+// each good and a number takes the screen to its ticket; 刚做好 takes back a
+// ticket made by mistake; 出餐 has 等齐 → 打包核对 → 交出; each screen is set
+// once to 全能屏, 制作屏 (a station's, dark) or 出餐屏; a phone's top bar is
+// one line.
 // Usage: BASE_URL=http://localhost:8080 node e2e/kitchen_screen.cjs   (needs seed data)
 const { chromium } = require('playwright')
 const { mkdirSync } = require('node:fs')
@@ -225,11 +231,129 @@ for (const [name, w, h] of [['tv', 1920, 1080], ['ipad', 1024, 768], ['phone', 3
 step('it fits 1920×1080, 1024×768 and 390×844 with no page scroll')
 
 // ---- leave the board as it was: the rest done ----
-for (const o of more) {
-  const now = (await board()).find(x => x.id === o.id)
-  const open = now?.items.filter(i => i.needs_prep && i.prep_status !== 'ready').map(i => i.id) ?? []
-  if (open.length) await api(kitchen, 'POST', `/kitchen/orders/${o.id}/ready-lines?via=board`, { items: open, manifest_version: now.manifest_version })
+const finish = async (list) => {
+  for (const o of list) {
+    const now = (await board()).find(x => x.id === o.id)
+    const open = now?.items.filter(i => i.needs_prep && i.prep_status !== 'ready').map(i => i.id) ?? []
+    if (open.length) await api(kitchen, 'POST', `/kitchen/orders/${o.id}/ready-lines?via=board`, { items: open, manifest_version: now.manifest_version })
+  }
 }
+await finish(more)
+
+// ======== second batch ========
+await kitchen.setViewportSize({ width: 1920, height: 1080 })
+for (let i = 0; i < 20 && await kitchen.locator('[data-testid=ks-cancel-alert] button').count(); i++) {
+  await kitchen.locator('[data-testid=ks-cancel-alert] button').first().click()
+}
+const C = await place([{ item_id: item('盐酥鸡'), qty: 2 }, { item_id: item('卤肉饭'), qty: 1 }, { item_id: item('冰柠檬茶'), qty: 1 }], '周')
+const D = await place([{ item_id: item('卤肉饭'), qty: 1 }], '吴')
+const E = await place([{ item_id: item('冰柠檬茶'), qty: 1 }], '郑')
+await ticket(E).waitFor()
+
+// ---- a station: the ticket says what else the order has, and where (KS2) ----
+await kitchen.click('[data-testid=ks-stations] button:has-text("炸台")')
+await until('the fryer sees only the chicken of C', async () => await ticket(C).locator('.ks-line').count() === 1)
+const also = await ticket(C).locator('[data-testid=ks-also]').innerText()
+expect(/同单还有/.test(also) && also.includes('卤肉饭') && also.includes('冰柠檬茶') && also.includes('热厨'), `同单还有 names the rest and its station: ${also}`)
+expect(!(await ticket(E).count()), 'a ticket with nothing for the fryer is not on its screen')
+await shot(kitchen, '09-station-also')
+await kitchen.click('[data-testid=ks-stations] [data-station=all]')
+await until('all lines again', async () => await ticket(C).locator('.ks-line').count() === 3)
+expect(!(await ticket(C).locator('[data-testid=ks-also]').count()), 'on 全部 nothing else to say')
+step(`the fryer's screen shows ${C.public_no}'s chicken with "${also.trim()}"; ${E.public_no} (a tea) is not there`)
+
+// ---- the bottom bar lights a good on every ticket (KS19) ----
+const riceSum = kitchen.locator('[data-testid=ks-todo] .ks-sum[data-name="卤肉饭"]')
+const riceN = Number(await riceSum.locator('b').innerText())
+await riceSum.click()
+await until('the rice tickets lit', async () => (await ticket(C).getAttribute('class')).includes('lit-on') && (await ticket(D).getAttribute('class')).includes('lit-on'))
+expect((await ticket(E).getAttribute('class')).includes('lit-dim'), 'a ticket without rice is dimmed')
+expect((await kitchen.locator('[data-testid=ks-hl]').innerText()).includes('卤肉饭'), 'the bar says what is lit')
+await ksTurnTo(kitchen, ticket(C))
+await shot(kitchen, '10-lit')
+await kitchen.click('[data-testid=ks-hl-clear]')
+await until('nothing lit', async () => !(await kitchen.locator('.ks-tk.lit-on, .ks-tk.lit-dim').count()))
+step(`a tap on 卤肉饭 ${riceN} in the bottom bar lit ${C.public_no} and ${D.public_no} and dimmed ${E.public_no}; 清除 put it out`)
+
+// ---- the summary view: a card a good, a number back to its ticket (KS20) ----
+await kitchen.click('[data-testid=ks-day]')
+const riceCard = kitchen.locator('[data-testid=ks-day-card][data-name="卤肉饭"]')
+await riceCard.waitFor()
+expect(Number(await riceCard.locator('[data-testid=ks-day-qty]').innerText()) === riceN, 'the card counts as many rice as the bottom bar')
+await shot(kitchen, '11-day')
+await riceCard.locator(`[data-act=day-go][data-order="${C.id}"]`).click()
+await kitchen.locator('[data-testid=ks-day-view]').waitFor({ state: 'detached' })
+await until(`${C.public_no} flashes`, async () => (await ticket(C).getAttribute('class')).includes('flash'))
+step(`汇总: 卤肉饭 ${riceN} on its card; ${C.public_no} on it took the screen back to that ticket, flashing`)
+
+// ---- 刚做好: made by mistake, taken back from the list (KS14) ----
+await ksTurnTo(kitchen, ticket(D))
+await ticket(D).locator('[data-act=ticket-ready]').click()
+await ticket(D).waitFor({ state: 'detached', timeout: 8000 })
+await kitchen.click('[data-testid=ks-recall]')
+const rc = kitchen.locator(`[data-testid=ks-recall-list] .ks-rc-row[data-no="${D.public_no}"]`)
+await rc.waitFor()
+expect(await kitchen.locator('[data-testid=ks-recall-list] .ks-rc-row').first().getAttribute('data-no') === D.public_no, 'the one made last comes first')
+await shot(kitchen, '12-recall')
+await rc.locator('[data-act=recall]').click()
+await ticket(D).locator('.ks-line[data-name="卤肉饭"]:not([data-status=ready])').waitFor()
+step(`${D.public_no} made, gone; 刚做好 lists it first and 拿回来 brings its rice back`)
+
+// ---- 出餐: wait → check and pack → hand over (§10) ----
+await kitchen.click('[data-test=tab-out]')
+const waitRow = kitchen.locator(`[data-testid=ks-wait-row][data-no="${C.public_no}"]`)
+await waitRow.waitFor()
+expect((await waitRow.innerText()).includes('缺'), 'the row says what is missing')
+expect(await waitRow.locator('.ks-dots i').count() >= 2, 'a dot a station')
+await shot(kitchen, '13-out-wait')
+await finish([C])
+const pack = kitchen.locator(`[data-testid=ks-pack-card][data-k-order="${C.public_no}"]`)
+await pack.waitFor()
+expect(await pack.locator('[data-act=pack]').isDisabled(), 'not packed before every line is checked')
+for (const box of await pack.locator('.ks-xck input').all()) await box.check()
+await shot(kitchen, '14-out-pack')
+await pack.locator('[data-act=pack]').click()
+const hand = kitchen.locator(`[data-testid=ks-hand-card][data-k-order="${C.public_no}"]`)
+await hand.waitFor()
+expect((await api(kitchen, 'GET', `/kitchen/branches/${bid}/board`)).orders.find(x => x.id === C.id).packing_status === 'packed', 'packed')
+await hand.locator('[data-act=handoff]').click()
+await hand.waitFor({ state: 'detached', timeout: 8000 })
+step(`出餐: ${C.public_no} waited with 缺 and a dot a station, came to 打包核对 once made, packed after its three ticks, handed over from 交出`)
+await kitchen.click('[data-test=tab-cook]')
+
+// ---- what a screen does, chosen once (KS1): a fryer's screen, the pass's ----
+await kitchen.click('[data-testid=ks-set]')
+await kitchen.click('[data-testid=ks-settings] [data-set=kind] [data-v=cook]')
+await kitchen.click('[data-testid=ks-settings] [data-set=stations] button:has-text("炸台")')
+await shot(kitchen, '15-settings-kind')
+await kitchen.click('[data-testid=ks-settings] [data-act=close]')
+await kitchen.reload()
+await kitchen.locator('[data-testid=ks-cook-n]').waitFor()
+await until('the station as the title', async () => (await kitchen.locator('[data-testid=ks-title]').innerText()).includes('炸台'))
+expect(await screen.evaluate(e => e.classList.contains('dark')), 'a station screen is dark by itself (Q5)')
+expect(!(await kitchen.locator('[data-test=tab-out], [data-testid=ks-stations]').count()), 'no tabs and no stations to switch on a station screen')
+await shot(kitchen, '16-cook')
+await kitchen.click('[data-testid=ks-set]')
+await kitchen.click('[data-testid=ks-settings] [data-set=kind] [data-v=expo]')
+await kitchen.click('[data-testid=ks-settings] [data-act=close]')
+await kitchen.locator('[data-testid=ks-x-wait]').waitFor()
+expect(!(await kitchen.locator('[data-testid=ks-ticket]').count()), 'the pass shows no tickets')
+await kitchen.locator('[data-testid=ks-pass-n]').waitFor()
+await shot(kitchen, '17-expo')
+await kitchen.click('[data-testid=ks-set]')
+await kitchen.click('[data-testid=ks-settings] [data-set=kind] [data-v=all]')
+await kitchen.click('[data-testid=ks-settings] [data-set=stations] [data-v=all]')
+await kitchen.click('[data-testid=ks-settings] [data-act=close]')
+step('制作屏 for 炸台 kept after a reload: the station as title, dark, nothing to switch; 出餐屏 shows the pass alone; back to 全能屏')
+
+// ---- a phone: the top bar is one line (KS27) ----
+await kitchen.setViewportSize({ width: 390, height: 844 })
+await kitchen.waitForTimeout(500)
+const topH = (await kitchen.locator('[data-testid=ks-top]').boundingBox()).height
+expect(topH < 60, `the phone's top bar is one line: ${topH}px`)
+await shot(kitchen, '18-phone')
+step(`on a phone the top bar is one line (${Math.round(topH)}px)`)
+await finish([D, E])
 
 if (errors.length) throw new Error('page errors:\n' + errors.join('\n'))
 console.log('kitchen screen e2e passed')

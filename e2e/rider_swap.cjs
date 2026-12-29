@@ -253,7 +253,7 @@ await desk.locator(`[data-order="${no2}"]`).filter({ has: desk.locator(tid('dp-r
 step(`${no2} made again: no rider, back to the kitchen, the red bar gone`)
 // the kitchen packs it again, marked; the customer is told; rider1's card says what he did with it
 await desk.goto(BASE + '/kitchen')
-await desk.click('[data-test=tab-pack]')
+await desk.click('[data-test=tab-out]')
 await desk.locator(`[data-k-order="${no2}"]`).locator(tid('k-remake')).waitFor()
 await desk.screenshot({ path: `${SHOTS}/jj-09-kitchen-remake.png` })
 await cust.locator(tid('swap-remake')).waitFor()

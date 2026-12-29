@@ -410,6 +410,9 @@ func TestTenantIsolationAndRoles(t *testing.T) {
 
 	// kitchen sees dishes but not the customer's phone or address
 	board := kitchen.want(200, "", "GET", "/kitchen/branches/"+b1+"/board", nil)
+	if _, ok := board["riders_in"].([]any); !ok {
+		t.Fatalf("the board says which riders are at the store (KS25): %v", board["riders_in"])
+	}
 	ko := board["orders"].([]any)[0].(map[string]any)
 	if ko["customer_phone"] != "" || ko["address_line"] != "" {
 		t.Fatalf("kitchen board leaks contact details: %v", ko)

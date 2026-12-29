@@ -6,12 +6,16 @@ import type { Order, OrderItem } from './types'
 // ---- this screen's settings (§11), kept on the device ----
 
 export type FontSize = 'm' | 'l' | 'xl'
+// what the screen does (KS1): everything (全能屏), the making of some
+// stations (制作屏), or packing, handing over and serving (出餐屏)
+export type ScreenKind = 'all' | 'cook' | 'expo'
 export interface KsSettings {
+  kind: ScreenKind
   // 中 / 大 / 特大 (KS18, KS26)
   font: FontSize
   // columns: 0 is as many as fit
   cols: number
-  // 'auto' is the screen's own default: light for the all-in-one screen (Q5)
+  // 'auto' is the screen's own default: dark for a station's screen, light for the others (Q5)
   theme: 'auto' | 'light' | 'dark'
   // a good's name in the screen's language only, or both (Q4)
   names: 'one' | 'two'
@@ -23,7 +27,7 @@ export interface KsSettings {
   void: boolean
 }
 
-export const KS_DEFAULTS: KsSettings = { font: 'l', cols: 0, theme: 'auto', names: 'one', taps: 1, fresh: true, rush: true, void: true }
+export const KS_DEFAULTS: KsSettings = { kind: 'all', font: 'l', cols: 0, theme: 'auto', names: 'one', taps: 1, fresh: true, rush: true, void: true }
 
 // readSettings makes whatever was kept into settings: a field missing or not
 // one of its values is the default; a screen narrower than 1280 starts on 中
@@ -32,6 +36,7 @@ export function readSettings(kept: unknown, width = 1920): KsSettings {
   const k = (kept && typeof kept === 'object' ? kept : {}) as Record<string, unknown>
   const one = <T>(v: unknown, ok: readonly T[], d: T): T => ok.includes(v as T) ? v as T : d
   return {
+    kind: one(k.kind, ['all', 'cook', 'expo'] as const, 'all'),
     font: one(k.font, ['m', 'l', 'xl'] as const, width < 1280 ? 'm' : KS_DEFAULTS.font),
     cols: one(k.cols, [0, 3, 4, 5, 6], 0),
     theme: one(k.theme, ['auto', 'light', 'dark'] as const, 'auto'),
@@ -43,22 +48,37 @@ export function readSettings(kept: unknown, width = 1920): KsSettings {
   }
 }
 
+// darkOn: the screen dark, by the setting or by its kind (Q5)
+export const darkOn = (s: Pick<KsSettings, 'kind' | 'theme'>) => s.theme === 'dark' || (s.theme === 'auto' && s.kind === 'cook')
+
 // ---- lines and tickets ----
 
-export type StationPick = 'all' | 'none' | number
+// StationPick: the stations a screen shows (KS1): all, or some; null in the
+// list is the lines to make that no station has (没分工位的).
+export type StationPick = 'all' | (number | null)[]
+
+// readPick makes what was kept into a pick: an older screen kept one station
+// ('none' or its id); a list without a known station is all of them.
+export function readPick(kept: unknown, known?: number[]): StationPick {
+  const list = kept === 'none' ? [null] : typeof kept === 'number' ? [kept] : Array.isArray(kept) ? kept : []
+  const ok = list.filter((v, i): v is number | null => (v === null || (typeof v === 'number' && (!known || known.includes(v)))) && list.indexOf(v) === i)
+  return ok.length ? ok : 'all'
+}
 
 // live: the lines still in the order and not at the table yet (dine-in).
 export const liveLines = (o: Order) => o.items.filter(i => i.prep_status !== 'cancelled' && !i.served_at)
 // open: a line the kitchen still has to make.
 export const isOpen = (i: OrderItem) => i.needs_prep && (i.prep_status === 'pending' || i.prep_status === 'preparing')
 
-// atStation: whether a line is for the station picked; "none" is a line to
+// atStation: whether a line is for the stations picked; null is a line to
 // make that no station has.
 export function atStation(i: OrderItem, st: StationPick): boolean {
   if (st === 'all') return true
-  if (st === 'none') return i.needs_prep && i.station_id === null
-  return i.station_id === st
+  if (i.station_id === null) return i.needs_prep && st.includes(null)
+  return st.includes(i.station_id)
 }
+export const samePick = (a: StationPick, b: StationPick) => a === 'all' || b === 'all' ? a === b
+  : a.length === b.length && a.every(v => b.includes(v))
 
 // ticketLines: the lines a ticket shows on this screen.
 export const ticketLines = (o: Order, st: StationPick) => liveLines(o).filter(i => atStation(i, st))
@@ -161,6 +181,95 @@ export function summary(lines: OrderItem[], name: (i: OrderItem) => string): { n
   const by = new Map<string, number>()
   for (const i of lines) if (isOpen(i)) by.set(name(i), (by.get(name(i)) ?? 0) + i.qty)
   return [...by].map(([n, qty]) => ({ name: n, qty })).sort((a, b) => b.qty - a.qty || a.name.localeCompare(b.name))
+}
+
+// cards of the summary view and the breakdown of one good (KS19, KS20):
+// the same good with the same choices together, a line with a note of its
+// own on its own row (not merged, so it is not missed), each row with the
+// tickets it comes from; most first, the longest waiting first on a tie.
+export interface DayRef { order: number; label: string; qty: number; started: boolean }
+export interface DayRow { label: string; red: boolean; qty: number; refs: DayRef[] }
+export interface DayCard { name: string; qty: number; since: number; rows: DayRow[] }
+export interface DayTicket { o: Order; lines: OrderItem[]; start: number }
+export interface DayWords { name: (i: OrderItem) => string; label: (o: Order) => string; bits: (i: OrderItem) => Bit[] }
+export function allDay(tks: DayTicket[], w: DayWords): DayCard[] {
+  const cards = new Map<string, DayCard>()
+  for (const k of tks) for (const i of k.lines) {
+    if (!isOpen(i)) continue
+    const name = w.name(i), bits = w.bits(i)
+    const label = bits.map(b => b.note ? '✎' + b.text : b.text).join(' '), red = bits.some(b => b.note || b.red)
+    let c = cards.get(name)
+    if (!c) cards.set(name, c = { name, qty: 0, since: k.start, rows: [] })
+    c.qty += i.qty
+    c.since = Math.min(c.since, k.start)
+    let row = c.rows.find(x => x.label === label && !bits.some(b => b.note))
+    if (!row) c.rows.push(row = { label, red, qty: 0, refs: [] })
+    row.qty += i.qty
+    const ref = row.refs.find(x => x.order === k.o.id)
+    if (ref) { ref.qty += i.qty; ref.started ||= i.prep_status === 'preparing' }
+    else row.refs.push({ order: k.o.id, label: w.label(k.o), qty: i.qty, started: i.prep_status === 'preparing' })
+  }
+  const list = [...cards.values()]
+  for (const c of list) c.rows.sort((a, b) => b.qty - a.qty || Number(a.red) - Number(b.red))
+  return list.sort((a, b) => b.qty - a.qty || a.since - b.since || a.name.localeCompare(b.name))
+}
+
+// sameOrder: on a screen of some stations, what else the order has (KS13
+// 同单还有): the lines still to make elsewhere by station, and those made.
+export function sameOrder(o: Order, st: StationPick): { open: { station: number | null; lines: OrderItem[] }[]; made: OrderItem[] } {
+  const open: { station: number | null; lines: OrderItem[] }[] = [], made: OrderItem[] = []
+  if (st === 'all') return { open, made }
+  for (const i of liveLines(o)) {
+    if (!i.needs_prep || atStation(i, st)) continue
+    if (i.prep_status === 'ready') { made.push(i); continue }
+    const g = open.find(x => x.station === i.station_id)
+    if (g) g.lines.push(i); else open.push({ station: i.station_id, lines: [i] })
+  }
+  return { open, made }
+}
+
+// recallable (KS14): tickets this screen made last and still in the store:
+// every line of it here made, the order not packed (a table's lines not
+// served); the latest first, at most 10.
+export function recallable(orders: Order[], st: StationPick, max = 10): { o: Order; lines: OrderItem[]; at: number }[] {
+  const out: { o: Order; lines: OrderItem[]; at: number }[] = []
+  for (const o of orders) {
+    if (o.acceptance_status !== 'accepted') continue
+    if (o.service_type !== 'dine_in' && o.packing_status !== 'waiting_items' && o.packing_status !== 'ready_to_pack') continue
+    const lines = liveLines(o).filter(i => i.needs_prep && atStation(i, st))
+    if (!lines.length || lines.some(i => i.prep_status !== 'ready')) continue
+    const at = Math.max(...lines.map(i => ms(i.ready_at)).filter(n => !Number.isNaN(n)), 0)
+    out.push({ o, lines, at })
+  }
+  return out.sort((a, b) => b.at - a.at || b.o.id - a.o.id).slice(0, max)
+}
+
+// ---- the packing counter's screen (§10) ----
+
+export type Dot = 'todo' | 'doing' | 'done'
+// stationDots (KS23): a dot for each station the order has lines at: grey
+// none started, yellow some started or made, green all made.
+export function stationDots(o: Order, stations: number[]): { station: number | null; dot: Dot }[] {
+  const lines = liveLines(o).filter(i => i.needs_prep)
+  const at = [...stations.filter(id => lines.some(i => i.station_id === id)), ...(lines.some(i => i.station_id === null) ? [null] : [])]
+  return at.map(station => {
+    const mine = lines.filter(i => i.station_id === station)
+    const dot: Dot = mine.every(i => i.prep_status === 'ready') ? 'done' : mine.some(i => i.prep_status !== 'pending') ? 'doing' : 'todo'
+    return { station, dot }
+  })
+}
+
+// expoColumns (KS23–KS25): a delivery or a pickup waits for its goods, then
+// is packed, then handed over; a table's goods made wait to be served.
+export function expoColumns(orders: Order[]) {
+  const mine = orders.filter(o => o.acceptance_status === 'accepted')
+  const away = mine.filter(o => o.service_type !== 'dine_in')
+  return {
+    wait: away.filter(o => o.packing_status === 'waiting_items'),
+    pack: away.filter(o => o.packing_status === 'ready_to_pack'),
+    hand: away.filter(o => o.packing_status === 'packed'),
+    serve: mine.filter(o => o.service_type === 'dine_in' && liveLines(o).some(i => i.prep_status === 'ready')),
+  }
 }
 
 // ---- columns (KS18) ----
