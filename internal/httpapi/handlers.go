@@ -1912,7 +1912,22 @@ func (s *Server) kitchenBoard(c *gin.Context) {
 	if b, err := s.App.BranchByID(c, bid); err == nil {
 		target = b.CookTargetMinutes
 	}
-	c.JSON(200, gin.H{"orders": orders, "target_minutes": target})
+	// the packing counter says whether a delivery's rider is at the store
+	// (docs/KITCHEN_SCREEN_DESIGN.md KS25, Q14): the dispatch desk's word
+	in := []int64{}
+	for _, o := range orders {
+		if o.Delivery != nil && o.Delivery.RiderID != 0 {
+			if q, _, err := s.App.RiderQueue(c, bid); err == nil {
+				for _, r := range q {
+					if r.State == "in" {
+						in = append(in, r.ID)
+					}
+				}
+			}
+			break
+		}
+	}
+	c.JSON(200, gin.H{"orders": orders, "target_minutes": target, "riders_in": in})
 }
 
 func (s *Server) itemAction(c *gin.Context) {

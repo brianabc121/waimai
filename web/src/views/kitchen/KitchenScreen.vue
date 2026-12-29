@@ -1,9 +1,12 @@
 <script setup lang="ts">
 // The kitchen screen (docs/KITCHEN_SCREEN_DESIGN.md): the whole screen, no
-// workbench menu; one bar on top (stations, packing, late, checklist, live,
-// clock, settings), the alerts under it, the tickets in columns from the top
-// down and page by page, what is still to make at the bottom. The rules it
-// shows by are in kitchenScreen.ts.
+// workbench menu. Each screen is set once, on the device (KS1): all-in-one
+// (making and the pass, a switch on top), a station's screen (making only,
+// dark) or the pass (packing, handing over, serving: KsExpo). One bar on top
+// (stations, late, the summary view, just made, checklist, live, clock,
+// settings), the alerts under it, the tickets in columns from the top down and
+// page by page, what is still to make at the bottom. The rules it shows by are
+// in kitchenScreen.ts.
 import { computed, nextTick, onBeforeUnmount, onMounted, provide, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ApiError, get, post } from '../../api'
@@ -17,9 +20,11 @@ import { keepJSON, keepSet } from '../../keep'
 import { tones } from '../../tones'
 import { seqText } from '../../seq'
 import type { Order, OrderItem, OrderVoid, Station } from '../../types'
-import { COL_GAP, byDue, columns, isOpen, liveLines, readSettings, rushedAt, summary, ticketLines, timerStart, tone, atStation, type StationPick } from '../../kitchenScreen'
+import { COL_GAP, allDay, byDue, columns, darkOn, expoColumns, isOpen, lineBits, liveLines, readPick, readSettings, recallable, rushedAt, sameOrder, samePick,
+  summary, ticketLines, timerStart, tone, atStation, type StationPick } from '../../kitchenScreen'
 import KsTicket from './KsTicket.vue'
-import KsOut from './KsOut.vue'
+import KsExpo from './KsExpo.vue'
+import KsDay from './KsDay.vue'
 import KsSettings from './KsSettings.vue'
 import RecipeCard from '../training/RecipeCard.vue'
 import './ksStrings'
@@ -42,13 +47,17 @@ const blocked = computed(() => { const p = pagePerms('/kitchen'); return !!p && 
 const set = reactive(readSettings(keepJSON<unknown>('ks-set', {}), window.innerWidth))
 watch(set, v => keepSet('ks-set', JSON.stringify(v)), { deep: true })
 const setOpen = ref(false)
-const dark = computed(() => set.theme === 'dark')
+const dark = computed(() => darkOn(set))
 
-// the station picked, per device: a screen usually stands at one (review 5b80f72 F02-26)
-const keptStation = keepJSON<unknown>(`kds-station-${bid}`, 'all')
-const station = ref<StationPick>(keptStation === 'none' || typeof keptStation === 'number' ? keptStation : 'all')
-function setStation(v: StationPick) { station.value = v; page.value = 0; keepSet(`kds-station-${bid}`, JSON.stringify(v)) }
-const tab = ref<'cook' | 'pack' | 'serve'>('cook')
+// the stations shown, per device and store: a screen usually stands at one or a few (KS1; review 5b80f72 F02-26)
+const station = ref<StationPick>(readPick(keepJSON<unknown>(`kds-station-${bid}`, 'all')))
+function setStation(v: StationPick) { station.value = v; page.value = 0; lit.value = null; keepSet(`kds-station-${bid}`, JSON.stringify(v)) }
+// the all-in-one screen switches between making and the pass; the others do one (§4.1)
+const side = ref<'cook' | 'out'>('cook')
+const cooking = computed(() => set.kind === 'cook' || (set.kind === 'all' && side.value === 'cook'))
+// the summary view instead of the tickets (KS20)
+const view = ref<'tickets' | 'day'>('tickets')
+watch(cooking, c => { if (!c) view.value = 'tickets' })
 
 // ---- the data ----
 const orders = ref<Order[]>([])
@@ -67,23 +76,26 @@ async function readCk() {
   const r = await get<{ items: KitchenCk[] }>(`/kitchen/branches/${bid}/checklists?lang=${locale.value}`).catch(() => null)
   if (r) ckItems.value = r.items
 }
-const out = ref<InstanceType<typeof KsOut> | null>(null)
+const out = ref<InstanceType<typeof KsExpo> | null>(null)
+const ridersIn = ref<number[]>([])
 let first = true
 const { online, lastSync, error: syncError, refreshNow } = useLive(() => bid && !blocked.value ? `/merchant/branches/${bid}/events` : null, async () => {
   void readCk()
   const r = await parts({
-    board: () => get<{ orders: Order[]; target_minutes?: number }>(`/kitchen/branches/${bid}/board`),
+    board: () => get<{ orders: Order[]; target_minutes?: number; riders_in?: number[] }>(`/kitchen/branches/${bid}/board`),
     stations: () => get<{ stations: Station[] }>(`/merchant/branches/${bid}/stations`),
   })
   const s = r.values.stations
   if (s) {
     stations.value = s.stations
-    if (typeof station.value === 'number' && !s.stations.some(x => x.id === station.value)) setStation('all')
+    const known = readPick(station.value, s.stations.map(x => x.id))
+    if (!samePick(known, station.value)) setStation(known)
   }
   const b = r.values.board
   if (!b) throw r.errors.board ?? new Error('board')
   orders.value = b.orders
   if (b.target_minutes) target.value = b.target_minutes
+  ridersIn.value = b.riders_in ?? []
   out.value?.forget(new Set(b.orders.map(o => o.id)))
   ring()
   first = false
@@ -110,7 +122,7 @@ const cancelled = computed(() => orders.value.filter(o => o.acceptance_status ==
 // voids (docs/VOID_ITEM_DESIGN.md §8.3): one the kitchen had started waits for 知道了, one not started shows struck a minute
 const unacked = computed(() => orders.value.flatMap(o => (o.voids ?? []).filter(v => v.needs_ack && !v.ack_at).map(v => ({ o, v }))))
 const voidsOf = (o: Order): OrderVoid[] => (o.voids ?? []).filter(v => (v.needs_ack && !v.ack_at) || (!v.needs_ack && slow.value - new Date(v.at).getTime() < 60000))
-  .filter(v => station.value === 'all' || v.station_id === (station.value === 'none' ? null : station.value))
+  .filter(v => station.value === 'all' || station.value.includes(v.station_id ?? null))
 const ack = (id: number) => run(() => post(`/kitchen/voids/${id}/ack`))
 
 // a ticket all made here turns green and leaves 3 seconds later (KS3)
@@ -144,20 +156,66 @@ const late = computed(() => tickets.value.filter(k => !k.cancelled && !k.done &&
 
 // the stations along the top: how many tickets have something for each (KS21)
 const ticketsAt = (v: StationPick) => accepted.value.filter(o => ticketLines(o, v).some(isOpen)).length
-const tabs = computed(() => stations.value.filter(s => s.active || ticketsAt(s.id) > 0))
-const unassigned = computed(() => stations.value.length ? ticketsAt('none') : 0)
+const tabs = computed(() => stations.value.filter(s => s.active || ticketsAt([s.id]) > 0))
+const unassigned = computed(() => stations.value.length ? ticketsAt([null]) : 0)
+const isPick = (v: StationPick) => samePick(station.value, v)
 const PALETTE = ['#c2410c', '#b42318', '#1d4ed8', '#047857', '#7c3aed', '#a16207', '#0e7490', '#be185d']
 const marks = computed(() => new Map(stations.value.map((s, i) => [s.id, { short: [...pick(s.name, s.name_en)][0] ?? '', color: PALETTE[i % PALETTE.length] }])))
 const stationMark = (id: number | null) => id === null ? null : marks.value.get(id) ?? null
-const stationName = computed(() => station.value === 'all' ? t('ks.all') : station.value === 'none' ? t('ks.none')
-  : (s => s ? pick(s.name, s.name_en) : '')(stations.value.find(s => s.id === station.value)))
+const stName = (id: number | null) => id === null ? t('ks.none') : (s => s ? pick(s.name, s.name_en) : '')(stations.value.find(s => s.id === id))
+const stationName = computed(() => station.value === 'all' ? t('ks.all') : station.value.map(stName).join(' + '))
 
 // what is still to make on this screen, by good (KS19, KS21)
 const goodName = (i: OrderItem) => pick(i.name, i.name_en)
 const todo = computed(() => summary(tickets.value.filter(k => !k.cancelled).flatMap(k => k.lines), goodName))
+const todoQty = computed(() => todo.value.reduce((n, x) => n + x.qty, 0))
+const openTickets = computed(() => tickets.value.filter(k => !k.cancelled && !k.done).length)
 
-const packCount = computed(() => accepted.value.filter(o => !dine(o) && o.packing_status !== 'none').length)
-const serveCount = computed(() => accepted.value.filter(dine).reduce((n, o) => n + liveLines(o).filter(i => i.prep_status === 'ready').length, 0))
+// the summary view's cards, and one good lit up from the bottom bar (KS19, KS20)
+const dayWords = { name: goodName, label: (o: Order) => dine(o) ? `${t('table')} ${o.table_name}` : seqText(o) || o.public_no,
+  bits: (i: OrderItem) => lineBits(i, { option: x => pick(x.name, x.name_en), extra: x => t('ks.extra', { x }) }) }
+const dayCards = computed(() => allDay(tickets.value.filter(k => !k.cancelled), dayWords))
+const lit = ref<string | null>(null)
+watch(todo, now => { if (lit.value && !now.some(x => x.name === lit.value)) lit.value = null })
+const litOf = (k: Tk): 'on' | 'dim' | '' => !lit.value ? '' : k.lines.some(i => isOpen(i) && goodName(i) === lit.value) ? 'on' : 'dim'
+const litText = computed(() => {
+  const c = dayCards.value.find(x => x.name === lit.value)
+  if (!c) return ''
+  if (c.rows.length === 1 && !c.rows[0].label) return `${c.name} ${c.qty}`
+  return t('ks.hl', { name: c.name, n: c.qty, rows: c.rows.map(r => `${r.label || t('ks.hl_plain')} ${r.qty}`).join(' · ') })
+})
+// back from the summary view to a ticket: its page, and it flashes
+const flash = ref(0)
+function goTo(id: number) {
+  view.value = 'tickets'
+  void nextTick(() => requestAnimationFrame(() => {
+    page.value = pageOf.value.get(id) ?? 0
+    flash.value = id
+    setTimeout(() => { if (flash.value === id) flash.value = 0 }, 2200)
+  }))
+}
+
+// on a screen of some stations, the rest of the order in a line (同单还有)
+function alsoText(o: Order): string {
+  if (station.value === 'all') return ''
+  const s = sameOrder(o, station.value)
+  const n = (i: OrderItem) => goodName(i) + (i.qty > 1 ? ` ×${i.qty}` : '')
+  const list = [...s.open.map(g => `${g.lines.map(n).join('、')}（${stName(g.station)}）`), ...s.made.map(i => `${n(i)} ✓`)]
+  return list.length ? t('ks.also', { list: list.join('、') }) : t('ks.only', { s: stationName.value })
+}
+
+// ↶ 刚做好: bring back a ticket made just now (KS14)
+const recallOpen = ref(false)
+const recalls = computed(() => recallable(accepted.value, station.value))
+function recall(x: { lines: OrderItem[] }) {
+  recallOpen.value = false
+  void run(async () => { for (const it of x.lines) await post(`/kitchen/items/${it.id}/undo?via=board`) })
+}
+const agoMin = (at: number) => Math.max(0, Math.floor((slow.value - at) / 60000))
+
+// the pass: what is waiting there (§10)
+const passCols = computed(() => expoColumns(orders.value))
+const passCount = computed(() => passCols.value.pack.length + passCols.value.hand.length + passCols.value.serve.length)
 
 // ---- the actions ----
 const act = (it: OrderItem, a: string) => run(() => post(`/kitchen/items/${it.id}/${a}?via=board`))
@@ -242,6 +300,9 @@ const area = ref<HTMLElement | null>(null), board = ref<HTMLElement | null>(null
 const areaW = ref(0), areaH = ref(0), page = ref(0), pages = ref(1)
 const pageOf = ref(new Map<number, number>())
 const list = computed(() => areaW.value > 0 && areaW.value < 640) // a phone: one column that scrolls (KS27)
+// a phone's top bar in one line (KS27)
+const narrow = ref(window.innerWidth < 640)
+const onResize = () => { narrow.value = window.innerWidth < 640 }
 const cols = computed(() => columns(areaW.value, set.font, set.cols))
 const rtl = () => document.documentElement.dir === 'rtl'
 const step = computed(() => areaW.value + COL_GAP)
@@ -284,15 +345,16 @@ function measure(pass = 0) {
   if (page.value > pages.value - 1) page.value = pages.value - 1
 }
 const remeasure = () => void nextTick(() => requestAnimationFrame(() => measure()))
-watch([tickets, cols, () => set.font, () => set.names, areaW, areaH, tab], remeasure, { flush: 'post' })
+watch([tickets, cols, () => set.font, () => set.names, areaW, areaH, cooking, view, () => station.value], remeasure, { flush: 'post' })
 let ro: ResizeObserver | null = null
 function size() { const a = area.value; if (a) { areaW.value = a.clientWidth; areaH.value = a.clientHeight } }
 onMounted(() => {
   window.addEventListener('click', unlock, { once: true, capture: true })
+  window.addEventListener('resize', onResize)
   ro = new ResizeObserver(size)
   watch(area, a => { ro?.disconnect(); if (a) { ro?.observe(a); size() } }, { immediate: true })
 })
-onBeforeUnmount(() => { ro?.disconnect(); window.removeEventListener('click', unlock, true) })
+onBeforeUnmount(() => { ro?.disconnect(); window.removeEventListener('click', unlock, true); window.removeEventListener('resize', onResize) })
 const later = computed(() => tickets.value.filter(k => (pageOf.value.get(k.o.id) ?? 0) > page.value).length)
 function toLate() {
   const p = late.value.map(k => pageOf.value.get(k.o.id) ?? 0).find(p => p !== page.value)
@@ -304,24 +366,34 @@ function back() { void router.push(session.user ? homeFor(session.user) : '/work
 </script>
 
 <template>
-  <div class="ks" :class="['f-' + set.font, { dark }]" data-testid="kitchen-screen">
+  <div class="ks" :class="['f-' + set.font, 'k-' + set.kind, { dark, narrow }]" data-testid="kitchen-screen" :data-kind="set.kind">
     <div v-if="!bid" class="ks-msg"><div class="banner warn">{{ t('not_found') }}</div></div>
     <div v-else-if="blocked" class="ks-msg"><div class="banner warn" data-testid="no-perm">{{ t('rp.no_page') }}</div></div>
     <template v-else>
-      <header class="ks-top" data-testid="ks-top">
-        <b class="ks-title">{{ t('ks.title') }} <small>{{ stationName }}</small></b>
-        <nav v-if="stations.length && tab === 'cook'" class="ks-sts" data-testid="ks-stations">
+      <header class="ks-top" data-testid="ks-top" :data-kind="set.kind">
+        <b class="ks-title" data-testid="ks-title"><template v-if="set.kind === 'expo'">{{ t('ks.x.title') }} <small>{{ t('ks.k.expo') }}</small></template>
+          <template v-else-if="set.kind === 'cook'">{{ station === 'all' ? t('ks.title') : stationName }} <small>{{ t('ks.k.cook') }}</small></template>
+          <template v-else>{{ t('ks.title') }} <small>{{ cooking ? stationName : t('ks.t.out') }}</small></template></b>
+        <nav v-if="stations.length && set.kind === 'all' && cooking" class="ks-sts" data-testid="ks-stations">
           <button :class="{ on: station === 'all' }" data-station="all" @click="setStation('all')">{{ t('ks.all_s') }} <i>{{ openIds.size }}</i></button>
-          <button v-for="s in tabs" :key="s.id" :class="{ on: station === s.id }" :data-station="s.id" @click="setStation(s.id)">{{ pick(s.name, s.name_en) }}<template v-if="!s.active"> ({{ t('disabled') }})</template> <i>{{ ticketsAt(s.id) }}</i></button>
-          <button v-if="unassigned > 0 || station === 'none'" class="warnc" :class="{ on: station === 'none' }" data-station="none" @click="setStation('none')">{{ t('ks.none') }} <i>{{ unassigned }}</i></button>
+          <button v-for="st in tabs" :key="st.id" :class="{ on: isPick([st.id]) }" :data-station="st.id" @click="setStation([st.id])">{{ pick(st.name, st.name_en) }}<template v-if="!st.active"> ({{ t('disabled') }})</template> <i>{{ ticketsAt([st.id]) }}</i></button>
+          <button v-if="unassigned > 0 || isPick([null])" class="warnc" :class="{ on: isPick([null]) }" data-station="none" @click="setStation([null])">{{ t('ks.none') }} <i>{{ unassigned }}</i></button>
+          <button v-if="station !== 'all' && !tabs.some(st => isPick([st.id])) && !isPick([null])" class="on" data-station="some">{{ stationName }} <i>{{ openIds.size }}</i></button>
         </nav>
-        <nav class="ks-tabs">
-          <button :class="{ on: tab === 'cook' }" data-test="tab-cook" @click="tab = 'cook'">{{ t('to_cook') }}</button>
-          <button :class="{ on: tab === 'pack' }" data-test="tab-pack" @click="tab = 'pack'">{{ t('to_pack') }} <i>{{ packCount }}</i></button>
-          <button :class="{ on: tab === 'serve' }" data-test="tab-serve" @click="tab = 'serve'">{{ t('to_serve') }} <i>{{ serveCount }}</i></button>
+        <span v-else-if="set.kind === 'cook'" class="ks-chip on" data-testid="ks-cook-n">{{ t('ks.cook_n', { t: openTickets, q: todoQty }) }}</span>
+        <nav v-if="set.kind === 'all'" class="ks-tabs">
+          <button :class="{ on: side === 'cook' }" data-test="tab-cook" @click="side = 'cook'">{{ t('ks.t.cook') }}</button>
+          <button :class="{ on: side === 'out' }" data-test="tab-out" @click="side = 'out'">{{ t('ks.t.out') }} <i>{{ passCount }}</i></button>
         </nav>
+        <span v-if="set.kind === 'expo'" class="ks-counts" data-testid="ks-pass-n">
+          <span class="ks-chip">{{ t('ks.x.wait') }} <i>{{ passCols.wait.length }}</i></span>
+          <span class="ks-chip">{{ t('ks.x.pack') }} <i>{{ passCols.pack.length }}</i></span>
+          <span class="ks-chip">{{ t('ks.x.hand') }} <i>{{ passCols.hand.length + passCols.serve.length }}</i></span>
+        </span>
         <span class="grow"></span>
-        <button v-if="late.length && tab === 'cook'" class="ks-chip bad" data-testid="ks-late" @click="toLate">{{ t('ks.late', { n: late.length }) }}</button>
+        <button v-if="late.length && cooking && view === 'tickets'" class="ks-chip bad" data-testid="ks-late" @click="toLate">{{ t('ks.late', { n: late.length }) }}</button>
+        <button v-if="cooking" class="ks-chip" :class="{ on: view === 'day' }" data-testid="ks-day" @click="view = view === 'day' ? 'tickets' : 'day'">{{ view === 'day' ? t('ks.day_back') : t('ks.day') }}</button>
+        <button v-if="cooking" class="ks-chip" data-testid="ks-recall" @click="recallOpen = true">↶ <span class="ks-wide">{{ t('ks.rc') }}</span></button>
         <span v-if="ckItems.length" class="ks-ckw">
           <button class="ks-chip" :class="{ warn: ckItems.some(x => x.state === 'late') }" data-testid="k-checklist" :title="t('ks.ck')" @click="ckTip = !ckTip">⏰ {{ ckItems.length }}</button>
           <div v-if="ckTip" class="ks-pop" data-testid="ks-ck-list">
@@ -351,31 +423,54 @@ function back() { void router.push(session.user ? homeFor(session.user) : '/work
         <div v-if="anySound && !soundOn" class="ks-al info" data-testid="ks-sound"><span class="grow">🔔 {{ t('ks.a.sound') }}</span></div>
       </div>
 
-      <main ref="area" class="ks-area" :class="{ list }">
-        <template v-if="tab === 'cook'">
+      <main ref="area" class="ks-area" :class="{ list: list && cooking && view === 'tickets', pass: !cooking }">
+        <KsDay v-if="cooking && view === 'day'" :cards="dayCards" @go="goTo" />
+        <template v-else-if="cooking">
           <div v-if="!tickets.length && screen !== 'never'" class="ks-empty" data-testid="ks-empty">{{ t('kitchen_empty') }}</div>
           <div ref="board" class="ks-board" :style="boardStyle" :data-page="page">
             <KsTicket v-for="k in tickets" :key="k.o.id" :o="k.o" :lines="k.lines" :target="target" :show-stations="station === 'all' && stations.length > 0"
               :has-stations="stations.length > 0" :station-mark="stationMark" :names="set.names" :taps="set.taps" :done="k.done" :cancelled="k.cancelled"
-              :voids="voidsOf(k.o)" :void-alert="unacked.some(x => x.o.id === k.o.id)"
+              :voids="voidsOf(k.o)" :void-alert="unacked.some(x => x.o.id === k.o.id)" :also="alsoText(k.o)" :lit="litOf(k)" :flash="flash === k.o.id"
               @tap="it => tap(k, it)" @more="it => more(k, it)" @ready-all="readyAll(k)" @undo-all="undoAll(k)" @dismiss="dismissed.add(k.o.id)" />
           </div>
         </template>
-        <KsOut v-else ref="out" :orders="orders" :tab="tab" :run="run" :never="screen === 'never'" />
+        <KsExpo v-else ref="out" :orders="orders" :run="run" :never="screen === 'never'" :target="target" :stations="stations" :riders-in="ridersIn"
+          :station-mark="stationMark" :names="set.names" />
       </main>
 
-      <footer v-if="tab === 'cook'" class="ks-bot" data-testid="ks-bottom">
+      <footer v-if="cooking && view === 'tickets'" class="ks-bot" data-testid="ks-bottom">
         <span class="ks-todo-h">{{ t('ks.todo') }}</span>
         <div class="ks-todo" data-testid="ks-todo">
-          <span v-for="x in todo" :key="x.name" class="ks-sum" :data-name="x.name">{{ x.name }} <b>{{ x.qty }}</b></span>
+          <button v-for="x in todo" :key="x.name" class="ks-sum" :class="{ on: lit === x.name }" :data-name="x.name" @click="lit = lit === x.name ? null : x.name">{{ x.name }} <b>{{ x.qty }}</b></button>
         </div>
-        <template v-if="!list && pages > 1">
+        <template v-if="lit && litText">
+          <span class="ks-lit" data-testid="ks-hl">{{ litText }}</span>
+          <button class="ks-btn" data-testid="ks-hl-clear" @click="lit = null">{{ t('ks.hl_clear') }}</button>
+        </template>
+        <template v-else-if="!list && pages > 1">
           <span class="ks-pg" data-testid="ks-page">{{ t('ks.page', { p: page + 1, n: pages }) }}<template v-if="later"> · {{ t('ks.more_n', { n: later }) }}</template></span>
           <button v-if="page > 0" class="ks-btn" data-testid="ks-prev" @click="page--">◀ {{ t('ks.prev') }}</button>
           <button v-if="page < pages - 1" class="ks-btn dark" data-testid="ks-next" @click="page++">{{ t('ks.next') }} ▶</button>
         </template>
       </footer>
+      <footer v-else-if="cooking" class="ks-bot" data-testid="ks-bottom">
+        <span class="ks-todo-h grow">{{ t('ks.day_foot') }}</span>
+        <button class="ks-btn dark" data-testid="ks-day-back" @click="view = 'tickets'">{{ t('ks.day_back') }}</button>
+      </footer>
 
+      <div v-if="recallOpen" class="ks-mask" data-testid="ks-recall-list" @click.self="recallOpen = false">
+        <div class="ks-menu ks-rc">
+          <div class="ks-menu-h">↶ {{ t('ks.rc_t') }}</div>
+          <p v-if="!recalls.length" class="ks-rc-none">{{ t('ks.rc_none') }}</p>
+          <div v-for="x in recalls" :key="x.o.id" class="ks-rc-row" :data-no="x.o.public_no">
+            <b>{{ dine(x.o) ? `${t('table')} ${x.o.table_name}` : seqText(x.o) || x.o.public_no }}</b>
+            <span class="grow">{{ x.lines.map(i => goodName(i) + (i.qty > 1 ? ` ×${i.qty}` : '')).join('、') }}<small v-if="x.at"> · {{ t('ks.rc_ago', { m: agoMin(x.at) }) }}</small></span>
+            <button class="ks-btn" data-act="recall" @click="recall(x)">{{ t('ks.rc_go') }}</button>
+          </div>
+          <p class="ks-rc-hint">{{ t('ks.rc_hint') }}</p>
+          <button class="muted" @click="recallOpen = false">{{ t('close') }}</button>
+        </div>
+      </div>
       <div v-if="menu" class="ks-mask" data-testid="ks-menu" @click.self="menu = null">
         <div class="ks-menu">
           <div class="ks-menu-h">{{ menuTitle }}</div>
@@ -392,7 +487,7 @@ function back() { void router.push(session.user ? homeFor(session.user) : '/work
           <button class="muted" @click="menu = null">{{ t('cancel') }}</button>
         </div>
       </div>
-      <KsSettings v-if="setOpen" :set="set" :target="target" @close="setOpen = false" @back="back" />
+      <KsSettings v-if="setOpen" :set="set" :target="target" :stations="stations" :pick="station" @close="setOpen = false" @back="back" @pick="setStation" />
       <RecipeCard v-if="card" big :item-id="card.item_id" :name="both(card.name, card.name_en)" :mark="card.options.map(o => o.name)"
         :extras="extrasOf(card)" :read-to="id => `/merchant/training/read/${id}`" @close="card = null" />
     </template>
@@ -402,12 +497,12 @@ function back() { void router.push(session.user ? homeFor(session.user) : '/work
 <style scoped>
 .ks {
   --bg: #e9e2d6; --bar: #1d232b; --bar-fg: #f4efe6; --tk: #fff; --fg: #1f1a16; --sub: #6b6158; --line: #ece5da; --done-bg: #eef7f0;
-  --ok: #3b424d; --warn: #f0a30a; --late: #d32f22; --green: #1f8f4e;
+  --ok: #3b424d; --warn: #f0a30a; --late: #d32f22; --green: #1f8f4e; --col: #ddd4c6;
   position: fixed; inset: 0; z-index: 30; display: flex; flex-direction: column; background: var(--bg); color: var(--fg);
   font-size: 17px; -webkit-user-select: none; user-select: none; overflow: hidden;
 }
 .ks.f-m { font-size: 15px; } .ks.f-xl { font-size: 21px; }
-.ks.dark { --bg: #11151a; --tk: #1d232b; --fg: #eceae6; --sub: #a3a9b1; --line: #2c333c; --done-bg: #16301f; --ok: #4a5260; }
+.ks.dark { --bg: #11151a; --tk: #1d232b; --fg: #eceae6; --sub: #a3a9b1; --line: #2c333c; --done-bg: #16301f; --ok: #4a5260; --col: #181d23; }
 .ks-msg { padding: 24px; }
 .ks-top { display: flex; align-items: center; gap: 10px; padding: 8px 14px; background: var(--bar); color: var(--bar-fg); font-size: 15px; flex: none; min-height: 52px; }
 .ks-title { font-size: 19px; white-space: nowrap; } .ks-title small { font-size: 13px; font-weight: 500; opacity: .7; margin-inline-start: 4px; }
@@ -421,6 +516,9 @@ function back() { void router.push(session.user ? homeFor(session.user) : '/work
 .grow { flex: 1 1 auto; }
 .ks-chip { border: 0; border-radius: 999px; padding: 6px 12px; background: #2d353f; color: var(--bar-fg); font: inherit; font-weight: 600; cursor: pointer; white-space: nowrap; }
 .ks-chip.bad { background: #7a1d16; color: #ffd9d4; } .ks-chip.warn { background: #7a4a0a; color: #ffe2b0; }
+.ks-chip.on { background: #fff; color: #1d232b; }
+.ks-chip i { font-style: normal; font-weight: 500; opacity: .75; }
+.ks-counts { display: flex; gap: 6px; }
 .ks-ckw { position: relative; }
 .ks-pop { position: absolute; inset-inline-end: 0; top: calc(100% + 8px); z-index: 5; width: 320px; background: #fff; color: #2b2017; border-radius: 12px; padding: 12px 14px;
   box-shadow: 0 10px 30px rgba(0, 0, 0, .25); font-size: 14px; display: grid; gap: 6px; }
@@ -435,6 +533,7 @@ function back() { void router.push(session.user ? homeFor(session.user) : '/work
 .ks-al.bad { background: #fde8e6; color: #9b1c12; border-bottom: 2px solid #d92d20; }
 .ks-al.warn { background: #fff1e0; color: #9a4a00; border-bottom: 2px solid #f59e0b; }
 .ks-al.gray { background: #ecebe8; color: #4a4642; border-bottom: 1px solid #cfcac3; }
+.ks.dark .ks-al.gray { background: #23282e; color: #c9ccd1; border-bottom-color: #39424d; }
 .ks-al.info { background: #e8f0fb; color: #1e4b8f; border-bottom: 1px solid #bcd2f2; font-size: 14px; }
 .ks-al .small { font-weight: 500; font-size: 14px; }
 .ks-x { border: 0; background: none; font-size: 22px; line-height: 1; cursor: pointer; color: inherit; }
@@ -443,13 +542,17 @@ function back() { void router.push(session.user ? homeFor(session.user) : '/work
 .ks-al.bad .ks-btn { background: #d92d20; color: #fff; border-color: #d92d20; }
 .ks-area { flex: 1 1 auto; min-height: 0; position: relative; overflow: hidden; overflow: clip; margin: 12px 12px 0; }
 .ks-area.list { overflow-y: auto; margin: 8px; }
+@media (max-width: 899px) { .ks-area.pass { overflow-y: auto; } }
 .ks-board { column-fill: auto; transition: transform .25s ease; }
 .ks-area.list .ks-board { display: grid; gap: 10px; }
 .ks-empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--sub); font-size: 1.2em; }
 .ks-bot { flex: none; display: flex; align-items: center; gap: 10px; padding: 8px 14px; margin-top: 10px; background: var(--tk); border-top: 1px solid var(--line); font-size: 15px; min-height: 54px; }
 .ks-todo-h { color: var(--sub); white-space: nowrap; }
 .ks-todo { flex: 1 1 auto; display: flex; gap: 8px; overflow: hidden; min-width: 0; mask-image: linear-gradient(to right, #000 92%, transparent); }
-.ks-sum { flex: none; padding: 6px 12px; border-radius: 8px; background: var(--line); font-weight: 600; white-space: nowrap; }
+.ks-sum { flex: none; padding: 6px 12px; border-radius: 8px; border: 0; background: var(--line); color: var(--fg); font: inherit; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.ks-sum.on { background: #facc15; color: #2b2017; }
+.ks-lit { color: #b45309; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 45%; }
+.ks.dark .ks-lit { color: #facc15; }
 .ks-sum b { margin-inline-start: 4px; }
 .ks-pg { color: var(--sub); white-space: nowrap; }
 .ks-mask { position: fixed; inset: 0; z-index: 40; background: rgba(0, 0, 0, .35); display: grid; place-items: center; }
@@ -460,9 +563,20 @@ function back() { void router.push(session.user ? homeFor(session.user) : '/work
 .ks-menu button small { font-size: 13px; font-weight: 500; color: #8a7d70; }
 .ks-menu button:disabled { color: #b8aea3; cursor: default; }
 .ks-menu button.muted { color: #8a7d70; font-weight: 500; }
-@media (max-width: 640px) {
-  .ks-top { flex-wrap: wrap; } .ks-title small { display: none; }
-  .ks-tabs { margin-inline-start: 0; padding-inline-start: 0; border: 0; }
-  .ks-clock { display: none; }
-}
+.ks-rc { width: min(560px, 94vw); max-height: 86vh; overflow-y: auto; }
+.ks-rc-row { display: flex; align-items: center; gap: 10px; padding: 12px 18px; border-top: 1px solid #eee6da; font-size: 17px; }
+.ks-rc-row b { font-size: 20px; min-width: 3em; }
+.ks-rc-row small { color: #8a7d70; }
+.ks .ks-rc .ks-rc-row button { min-height: 44px; padding: 8px 14px; font-size: 16px; border: 1px solid #cdbfae; border-radius: 10px; justify-content: center; }
+.ks-rc-none, .ks-rc-hint { margin: 0; padding: 12px 18px; color: #8a7d70; font-size: 14px; line-height: 1.5; }
+.ks-rc-none { font-size: 16px; }
+/* a phone: the top bar in one line, the stations scroll in it (KS27) */
+.ks.narrow .ks-top { gap: 6px; padding: 6px 8px; min-height: 46px; }
+.ks.narrow .ks-title small, .ks.narrow .ks-clock, .ks.narrow .ks-live, .ks.narrow .ks-wide, .ks.narrow .ks-counts { display: none; }
+.ks.narrow .ks-title { font-size: 17px; }
+.ks.narrow .ks-sts { flex: 1 1 auto; }
+.ks.narrow .ks-sts button, .ks.narrow .ks-tabs button, .ks.narrow .ks-chip { padding: 5px 10px; }
+.ks.narrow .ks-tabs { margin-inline-start: 0; padding-inline-start: 0; border: 0; }
+.ks.narrow .ks-top .grow { display: none; }
+.ks.narrow .ks-bot { gap: 6px; padding: 6px 8px; }
 </style>

@@ -104,8 +104,8 @@ await shot(kitchen, '06b-kitchen-station')
 await kitchen.click('[data-testid=ks-stations] [data-station=all]')
 await shot(kitchen, '06-kitchen')
 step('kitchen stations each see only their own items')
-await kitchen.click('[data-test=tab-pack]')
-await kitchen.locator(`.card:has-text("${orderNo}") :text("待齐")`).waitFor()   // cannot pack yet
+await kitchen.click('[data-test=tab-out]')
+await kitchen.locator(`[data-testid=ks-x-wait] [data-testid=ks-wait-row][data-no="${orderNo}"]`).waitFor()   // 等齐: cannot pack yet
 await kitchen.click('[data-test=tab-cook]')
 
 // ---- workbench, in-store identity: 小张 works the fryer and the hot kitchen ----
