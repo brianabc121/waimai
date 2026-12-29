@@ -26,7 +26,11 @@ export interface Miss {
   pages: string[]; gave: Ref[]; related: Ref[]; notes: string[]; also: string[]; asks: number[]; last: string
   // what people found on their own after and the support's answers, as people (docs/HELPER_GROW_DESIGN.md ZS56)
   taught?: Taught[]
+  // what the learning made of it (第二批, §12 2.): the thing learned of its
+  // phrase, or how many more people it wants
+  learn?: MissLearn
 }
+export interface MissLearn { id?: number; kind?: LearnKind; status?: LearnStatus; why?: string; entry?: Ref; short: number; phrase: string }
 export interface Taught extends Ref { people: number; strong: number; mid: number; weak: number; against: number }
 // 成长 (docs/HELPER_GROW_DESIGN.md §12)
 export interface GrowWeek {
@@ -38,12 +42,44 @@ export interface GrowRef { side: Side; entry: string; title: string; anchor?: st
 export interface Grow {
   weeks: GrowWeek[]; ended: Record<string, number>; wrong: Record<string, number>; taught: Record<string, number>
   broken: GrowRef[]; no_button: GrowRef[]; since: string | null; learning: boolean
+  // 第二批: when it learns (Manila), and the last learning's
+  learn_at: string; last_run: LearnRun | null
 }
+export interface LearnRun { id: number; day: string; started_at: string; ended_at: string | null; counts: Record<string, number>; held: Record<string, number> }
+// what was learned (docs/HELPER_GROW_DESIGN.md §12 1., 效果图 04、05)
+export type LearnKind = 'word' | 'order'
+export type LearnStatus = 'checking' | 'hold' | 'watch' | 'live' | 'withdrawn' | 'merged'
+export const LEARN_STATUSES: LearnStatus[] = ['watch', 'live', 'checking', 'hold', 'withdrawn', 'merged']
+export interface Learned {
+  id: number; side: Side; lang: string; kind: LearnKind; phrase: string; entries: Ref[]
+  status: LearnStatus; why: string; why_entry?: Ref; red: boolean; locked: boolean
+  people: number; stores: number; uses: number; good: number; bad: number; withdrawals: number
+  live_at: string | null; watch_until: string | null; cool_until: string | null; by: string; created_at: string; updated_at: string
+}
+export interface LearnedList { items: Learned[]; counts: Record<string, number> }
+export interface LearnCount {
+  people: number; merchants: number; devices: number; nets: number; strong: number; mid: number; weak: number; against: number
+  support: boolean; new: number; same_net: number; units: number; for: number
+}
+export interface LearnChecks {
+  people: string; phrase: string; name: string; banned: string; conflict: string; regress: string
+  lost?: { side: Side; lang: string; q: string; want: string[] }[]; was: number; now: number; model: string; restored?: boolean
+}
+export interface LearnedOf extends Learned {
+  count: LearnCount; chose: Record<string, number>; checks: LearnChecks; asked: { text: string; page: string; at: string }[]
+}
+// the hold's and withdrawal's reasons the page has words for; any other is
+// the entry the phrase leads to already
+export const LEARN_WHYS = ['week', 'against', 'suspect', 'devices', 'stores', 'people', 'empty', 'veiled', 'link', 'digits', 'little', 'long', 'name',
+  'banned', 'sensitive', 'regress', 'no_model', 'model_no', 'model_unsure', 'model_failed', 'limit', 'admin', 'bad', 'faded', 'gone']
+export const learnWhy = (w: string) => LEARN_WHYS.includes(w) ? w : 'conflict'
+export interface Word { id: number; side: Side; entry: string; title: string; lang: string; word: string; by: string; created_at: string
+  // src: the platform's, or learned (第二批), the thing it was learned as
+  src: 'admin' | 'auto'; learned_id?: number }
 export interface Hard {
   side: Side; entry: string; title: string; where: string; kind: string
   asks: number; people: number; clicked: number; found: number; down: number; support: number
 }
-export interface Word { id: number; side: Side; entry: string; title: string; lang: string; word: string; by: string; created_at: string }
 export interface Card {
   id: number; entry_id: string; side: Side; kind: 'answer' | 'none'
   title: Record<string, string>; say: Record<string, string>; words: Record<string, string[]>
@@ -101,8 +137,8 @@ export const LANG_NAMES: Record<string, string> = {
 }
 export const langName = (k: string) => LANG_NAMES[k] ?? k
 
-export { ASK_DEFAULT, ASK_KEYS, TIP_DEFAULT, TIP_KEYS, askLimits, askLimitsText, asTestLines, pct, tipLimits, tipLimitsText, wordsOf } from './helperLimits'
-export type { AskLimits, TipLimits } from './helperLimits'
+export { ASK_DEFAULT, ASK_KEYS, LEARN_DEFAULT, LEARN_KEYS, LEARN_KINDS, TIP_DEFAULT, TIP_KEYS, askLimits, askLimitsText, asTestLines, learnKinds, learnKindsText, learnLimits, learnLimitsText, pct, tipLimits, tipLimitsText, wordsOf } from './helperLimits'
+export type { AskLimits, LearnLimits, TipLimits } from './helperLimits'
 
 extend({
   'ad.fh.sub': ['顾客、商家后台、总部、工作台和平台后台右下角的“问一问”和小河马：大家问了什么、哪里没找到、平台补的叫法和答案、开关、提示和模型评测。',
@@ -136,9 +172,11 @@ extend({
   'ad.fh.tab.added': ['同义词和答案', 'Words and answers'], 'ad.fh.tab.settings': ['设置', 'Settings'], 'ad.fh.tab.tips': ['提示', 'Tips'],
   'ad.fh.tab.eval': ['评测', 'Evaluation'], 'ad.fh.tab.grow': ['成长', 'Growing'],
   // 成长 (docs/HELPER_GROW_DESIGN.md §12)
-  'ad.fh.g.keeping': ['现在只记不学：小河马在攒大家查完之后做了什么（点了哪条、带路走到哪、后来自己找到的、👎 的原因、客服标的答案），还不会自己改叫法和答案。攒够两周后下一批才开始学。',
-    'Keeping, not learning yet: the hippo keeps what people did after looking something up (what they pressed, where 带我去 ended, what they found on their own, why 👎, the support’s answers). It changes no words or answers by itself yet; the next batch learns, after two weeks of this.'],
-  'ad.fh.g.learning': ['小河马在按这些记录学叫法和先后。', 'The hippo learns words and order from these.'],
+  'ad.fh.g.keeping': ['自动学关了：小河马只攒大家查完之后做了什么（点了哪条、带路走到哪、后来自己找到的、👎 的原因、客服标的答案），不自己改叫法和先后。在“设置 → 自动学”里打开。',
+    'Learning is off: the hippo only keeps what people did after looking something up (what they pressed, where 带我去 ended, what they found on their own, why 👎, the support’s answers), and changes no words or order by itself. Switch it on in Settings → Learning.'],
+  'ad.fh.g.learning': ['小河马每天马尼拉时间 {at} 按这些记录学一次叫法和先后。', 'The hippo learns words and order from these every day at {at}, Manila time.'],
+  'ad.fh.g.last_run': ['上次 {d}：学会 {n} 样，扣下 {h} 样，撤回 {w} 样。', ' Last on {d}: {n} learned, {h} held, {w} taken back.'],
+  'ad.fh.g.running': ['正在学（{d} 开始）。', ' Learning now (since {d}).'],
   'ad.fh.g.since': ['从 {d} 开始记。', ' Kept since {d}.'],
   'ad.fh.g.report': ['周报', 'The week'], 'ad.fh.g.week_of': ['{d} 那一周', 'The week of {d}'],
   'ad.fh.g.report_hint': ['上一整周和再前一周比。绿色是变好，红色是变差。', 'The last whole week against the one before: green is better, red worse.'],
@@ -168,6 +206,85 @@ extend({
   'ad.fh.s.teach': ['问“刚才问的是这个吗？”', 'Ask “Was it this?”'],
   'ad.fh.s.teach_hint': ['没找到之后 10 分钟内自己找到了，小河马问一句，一人一天最多一次，5 秒没理就收起；提示设成“安静”的人不问',
     'Found on one’s own within 10 minutes after nothing was found: the hippo asks once, at most once a day, gone in 5 seconds; never those whose tips are quiet'],
+  // 学到的 (docs/HELPER_GROW_DESIGN.md §12, 第二批)
+  'ad.fh.l.title': ['学到的', 'What it learned'], 'ad.fh.l.n': ['共 {n} 样', '{n} in all'], 'ad.fh.l.run': ['立刻学一次', 'Learn now'],
+  'ad.fh.l.hint': ['小河马每晚自己学的叫法（大家怎么叫一个功能）和先后（同一句话大家最后选的排第一）。每样都过了八道检查才用上，用上后观察 14 天或 30 次，两次不好自动撤回。点开一行看来龙去脉；平台不用做任何事，想管的话可以撤回、锁住或恢复。',
+    'The words (what people call a feature) and orders (what people chose last for a question goes first) the hippo learned by night. Each passed the eight checks before it was used, and is watched 14 days or 30 uses once in use: two bad ones take it back. Open a row to see where it came from; nothing needs the platform, which may withdraw, lock or restore it.'],
+  'ad.fh.l.all': ['全部', 'All'], 'ad.fh.l.any_kind': ['全部种类', 'Every kind'], 'ad.fh.l.any_lang': ['全部语言', 'Every language'],
+  'ad.fh.l.k.word': ['叫法', 'Word'], 'ad.fh.l.k.order': ['先后', 'Order'],
+  'ad.fh.l.empty': ['还没学到东西。', 'Nothing learned yet.'],
+  'ad.fh.l.kind': ['哪一样', 'Kind'], 'ad.fh.l.what': ['说法 → 指向', 'Phrase → where'], 'ad.fh.l.where': ['端 · 语言', 'Side · language'],
+  'ad.fh.l.taught': ['谁教的', 'Taught by'], 'ad.fh.l.status': ['状态', 'Status'], 'ad.fh.l.used': ['用了 · 不好', 'Used · bad'],
+  'ad.fh.l.st.checking': ['在核对', 'Checking'], 'ad.fh.l.st.hold': ['扣下', 'Held'], 'ad.fh.l.st.watch': ['观察中', 'Watched'],
+  'ad.fh.l.st.live': ['已用上', 'In use'], 'ad.fh.l.st.withdrawn': ['已撤回', 'Withdrawn'], 'ad.fh.l.st.merged': ['已并进目录', 'In the catalog'],
+  'ad.fh.l.watch_days': ['观察中 {d}/{n} 天', 'Watched, day {d} of {n}'],
+  'ad.fh.l.who': ['{p} 人 · {s} 个商户', '{p} people · {s} merchants'], 'ad.fh.l.who_c': ['{p} 人 · {s} 台设备', '{p} people · {s} devices'],
+  'ad.fh.l.chose': ['{p} 人选过', 'chosen by {p}'], 'ad.fh.l.first': ['第一条改成「{e}」', '“{e}” first'], 'ad.fh.l.as_found': ['（搜索原来的顺序）', '(as the search found it)'],
+  'ad.fh.l.locked': ['锁住了：不会自动撤回', 'Locked: never withdrawn by itself'],
+  'ad.fh.l.since': ['{d} 学会', 'learned {d}'], 'ad.fh.l.to': ['指向', 'Leads to'], 'ad.fh.l.order_is': ['排成这样', 'In this order'],
+  'ad.fh.l.who_h': ['谁教的（强 {s} · 中 {m} · 弱 {w} · 反面 {a}）', 'Taught by (strong {s} · middle {m} · weak {w} · against {a})'],
+  'ad.fh.l.new': ['{n} 个是一天内新注册的号', '{n} signed up in the day before'],
+  'ad.fh.l.same_net': ['同一个网络最多 {n}/{of}', 'one network at most {n} of {of}'], 'ad.fh.l.support': ['有客服标的答案', 'the support marked it'],
+  'ad.fh.l.asked_hint': ['问句是打码后的，原话 30 天后清空，只留次数。', 'Questions are shown masked; their words go after 30 days, only the counts stay.'],
+  'ad.fh.l.checks': ['检查', 'Checks'],
+  'ad.fh.l.c.people': ['够多人', 'Enough people'], 'ad.fh.l.c.phrase': ['说法干净', 'A clean phrase'], 'ad.fh.l.c.name': ['不是店名人名', 'No store or person’s name'],
+  'ad.fh.l.c.banned': ['没有禁用词', 'No banned word'], 'ad.fh.l.c.conflict': ['不抢', 'Not another’s'], 'ad.fh.l.c.regress': ['测试句不掉', 'No test question lost'],
+  'ad.fh.l.c.model': ['模型核一遍', 'The model’s check'], 'ad.fh.l.c.not_run': ['前面一道没过，没查', 'Not checked: held before it'],
+  'ad.fh.l.c.people_ok': ['{p} 人、{s} 个商户或设备，出力的人这周都没超过上限', '{p} people of {s} merchants or devices, none over the week’s limit'],
+  'ad.fh.l.c.people_order': ['{p} 人选过，第一条过了六成', 'Chosen by {p}, the first by over 60%'],
+  'ad.fh.l.c.phrase_ok': ['长短合适，没有数字、链接、打码的东西', 'Not too short or long; no digits, links or masked things'],
+  'ad.fh.l.c.name_ok': ['不是哪家店、商品或人的名字', 'Not a store’s, a product’s or a person’s name'],
+  'ad.fh.l.c.banned_ok': ['不碰禁用词和敏感词', 'No banned or sensitive word'],
+  'ad.fh.l.c.conflict_ok': ['没有别的条目叫“{w}”', 'No other entry is called “{w}”'],
+  'ad.fh.l.c.regress_n': ['测试句搜得到的 {a} → {b} 句', 'Test questions found: {a} → {b}'], 'ad.fh.l.c.lost': ['，会掉 {n} 句', ', {n} would be lost'],
+  'ad.fh.l.m.yes': ['模型说是', 'The model said yes'], 'ad.fh.l.m.no': ['模型说不是', 'The model said no'], 'ad.fh.l.m.unsure': ['模型说拿不准', 'The model was unsure'],
+  'ad.fh.l.m.asking': ['在等模型回答', 'Waiting for the model'], 'ad.fh.l.m.no_model': ['没有能用的模型，每晚再试', 'No model to ask: tried again each night'],
+  'ad.fh.l.m.failed': ['问模型出错，明晚再问', 'Asking the model failed: asked again tomorrow night'],
+  'ad.fh.l.why.week': ['人够了，但有人这周教得太多，先不算', 'Enough, but some taught too much this week'],
+  'ad.fh.l.why.people': ['人还不够', 'Not enough people'], 'ad.fh.l.why.stores': ['都是同一个商户的人', 'All of one merchant'],
+  'ad.fh.l.why.devices': ['都是同一台设备', 'All of one device'], 'ad.fh.l.why.against': ['说“不是”的人多', 'More said no'],
+  'ad.fh.l.why.suspect': ['可疑：多半是新注册的号或同一个网络', 'Suspect: mostly new accounts or one network'],
+  'ad.fh.l.why.empty': ['说法是空的', 'An empty phrase'], 'ad.fh.l.why.veiled': ['说法里有打码的东西', 'Something masked in it'],
+  'ad.fh.l.why.link': ['说法里有链接', 'A link in it'], 'ad.fh.l.why.digits': ['说法里有数字', 'Digits in it'],
+  'ad.fh.l.why.little': ['说法太短', 'Too short'], 'ad.fh.l.why.long': ['说法太长', 'Too long'],
+  'ad.fh.l.why.name': ['像店名、商品名或人名', 'Like a store’s, a product’s or a person’s name'],
+  'ad.fh.l.why.banned': ['有禁用词', 'A banned word'], 'ad.fh.l.why.sensitive': ['有敏感词', 'A sensitive word'],
+  'ad.fh.l.why.conflict': ['已经指向「{e}」', 'It leads to “{e}” already'], 'ad.fh.l.why.conflict_any': ['已经指向别的条目', 'It leads to another entry already'],
+  'ad.fh.l.why.regress': ['会让测试句搜不到', 'Test questions would be lost'],
+  'ad.fh.l.why.no_model': ['没有能用的模型', 'No model to ask'], 'ad.fh.l.why.model_no': ['模型说不是', 'The model said no'],
+  'ad.fh.l.why.model_unsure': ['模型拿不准', 'The model was unsure'], 'ad.fh.l.why.model_failed': ['问模型出错', 'Asking the model failed'],
+  'ad.fh.l.why.limit': ['到了每晚上限', 'The night’s limit'], 'ad.fh.l.why.admin': ['平台撤回的', 'Withdrawn by the platform'],
+  'ad.fh.l.why.bad': ['观察期里不好的多', 'Bad too often while watched'], 'ad.fh.l.why.faded': ['大家不再这么选了', 'People no longer chose so'],
+  'ad.fh.l.why.gone': ['目录里没有这一条了', 'The entry is gone from the catalog'],
+  'ad.fh.l.watch_h': ['观察期', 'The watch'], 'ad.fh.l.uses': ['用了', 'Used'], 'ad.fh.l.good': ['找到', 'Found'], 'ad.fh.l.bad': ['不好', 'Bad'],
+  'ad.fh.l.watch_until': ['观察到 {d}（或用够次数）。两次不好就自动撤回；到了就转正，变成一句测试句。', 'Watched until {d} (or enough uses). Two bad ones take it back; then it is in use for good, and a test question.'],
+  'ad.fh.l.live_hint': ['已转正。之后 30 天里三次不好也会自动撤回，锁住的不会。', 'In use for good. Three bad ones in 30 days still take it back, unless locked.'],
+  'ad.fh.l.cool': ['{d} 以前不再自动学', 'Not learned again before {d}'], 'ad.fh.l.for_good': ['撤回两次了，以后不再自动学', 'Withdrawn twice: never learned by itself again'],
+  'ad.fh.l.by': ['{u} 改过 · {d}', 'Changed by {u} · {d}'],
+  'ad.fh.l.withdraw': ['撤回', 'Withdraw'], 'ad.fh.l.lock': ['锁住（以后不自动撤回）', 'Lock (never withdrawn by itself)'], 'ad.fh.l.unlock': ['解锁', 'Unlock'],
+  'ad.fh.l.restore': ['恢复使用', 'Use it'], 'ad.fh.l.act_hint': ['撤回以后 90 天不再自动学', 'Withdrawn, it is not learned again for 90 days'],
+  'ad.fh.l.withdraw_q': ['撤回这一样？撤回以后 90 天不再自动学。', 'Withdraw it? It is not learned again for 90 days.'],
+  'ad.fh.l.done.withdraw': ['撤回了', 'Withdrawn'], 'ad.fh.l.done.lock': ['锁住了', 'Locked'], 'ad.fh.l.done.unlock': ['解锁了', 'Unlocked'], 'ad.fh.l.done.restore': ['恢复使用了', 'In use'],
+  'ad.fh.l.ran': ['学完了：学会 {n} 样，扣下 {h} 样。', 'Done: {n} learned, {h} held.'],
+  'ad.fh.l.err.HELPER_LEARNING': ['正在学，等它学完再试。', 'It is learning now: try again when it is done.'],
+  'ad.fh.m.learn': ['小河马在学', 'The hippo learns'],
+  'ad.fh.m.l.short': ['还差 {n} 人', '{n} more people'], 'ad.fh.m.l.enough': ['人够了，今晚学', 'Enough: learned tonight'],
+  'ad.fh.m.l.checking': ['在核对', 'Being checked'], 'ad.fh.m.l.hold': ['扣下了（{why}）', 'Held ({why})'],
+  'ad.fh.m.l.watch': ['已学会 →「{e}」', 'Learned → “{e}”'], 'ad.fh.m.l.live': ['已学会 →「{e}」', 'Learned → “{e}”'],
+  'ad.fh.m.l.withdrawn': ['撤回了（{why}）', 'Withdrawn ({why})'], 'ad.fh.m.l.merged': ['已并进目录', 'In the catalog'],
+  'ad.fh.a.auto': ['自动', 'Auto'], 'ad.fh.a.by_hippo': ['小河马学的', 'learned by the hippo'], 'ad.fh.a.auto_hint': ['小河马自己学的；删掉就是平台撤回，90 天不再学', 'Learned by the hippo; deleting it withdraws it, not learned again for 90 days'],
+  'ad.fh.s.learn': ['自动学', 'Learning'],
+  'ad.fh.s.learn_on': ['自动学', 'Learn by itself'],
+  'ad.fh.s.learn_on_hint': ['每晚按大家查完之后做了什么，学叫法和先后；关了只记不学，已经学到的照用', 'Each night, words and order from what people did after looking something up; off, it only keeps, and what it learned stays in use'],
+  'ad.fh.s.learn_kinds': ['学哪几样', 'What it learns'],
+  'ad.fh.s.learn_kinds_hint': ['叫法：大家怎么叫一个功能；先后：同一句话大家最后选的排第一；经验：问模型时带上以前问对的例子', 'Words: what people call a feature; order: what people chose last goes first; experience: past right answers given to the model as examples'],
+  'ad.fh.s.lk.word': ['叫法', 'Words'], 'ad.fh.s.lk.order': ['先后', 'Order'], 'ad.fh.s.lk.exp': ['经验', 'Experience'],
+  'ad.fh.s.learn_nums': ['几个数', 'Numbers'],
+  'ad.fh.s.learn_nums_hint': ['叫法要几个人、几个商户（同一连锁算一个）；先后要几个人、第一条占几成；每晚最多学几样；一个号一周最多算几样；观察几天或几次', 'A word wants so many people of so many merchants (a chain is one); an order so many people, the first chosen by so many in a hundred; at most so many a night; one account counts for so many a week; watched so many days or uses'],
+  'ad.fh.s.ln.people': ['叫法几个人', 'Word: people'], 'ad.fh.s.ln.stores': ['几个商户', 'Merchants'], 'ad.fh.s.ln.order_people': ['先后几个人', 'Order: people'],
+  'ad.fh.s.ln.order_share': ['第一条占（%）', 'First (%)'], 'ad.fh.s.ln.words': ['每晚叫法', 'Words a night'], 'ad.fh.s.ln.orders': ['每晚先后', 'Orders a night'],
+  'ad.fh.s.ln.week': ['一个号一周', 'One account a week'], 'ad.fh.s.ln.watch_days': ['观察天数', 'Watch days'], 'ad.fh.s.ln.watch_uses': ['观察次数', 'Watch uses'],
+  'ad.fh.s.learn_at': ['每天几点学', 'When it learns'], 'ad.fh.s.learn_at_hint': ['马尼拉时间，默认 03:00', 'Manila time, 03:00 if empty'],
   // a helper question taken to the platform's support (ZS55)
   'ad.fh.sp.answer': ['答案是…', 'The answer is…'], 'ad.fh.sp.change': ['改答案', 'Change the answer'],
   'ad.fh.sp.find': ['搜功能，选 1–3 条', 'Search, pick 1–3'], 'ad.fh.sp.drop': ['去掉', 'Remove'],

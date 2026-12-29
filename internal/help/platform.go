@@ -35,6 +35,8 @@ type Overlay struct {
 	// Texts: what the platform's tips and holidays say, by the keys they name
 	// (fh.tip.pf.<n>, fh.hol.pf.<n>), in the languages written
 	Texts map[string]Text
+	// Order: side → what people pick first for a phrase (docs/HELPER_GROW_DESIGN.md ZS58)
+	Order map[string][]Order
 
 	mu     sync.Mutex
 	merged map[string][]Entry
@@ -84,7 +86,7 @@ func PlatformHolidayID(n int64) string  { return "h.pf." + strconv.FormatInt(n, 
 func PlatformHolidayKey(n int64) string { return "fh.hol.pf." + strconv.FormatInt(n, 10) }
 
 func (o *Overlay) empty() bool {
-	return o == nil || (len(o.Words) == 0 && len(o.Entries) == 0 && len(o.Paused) == 0 && len(o.Tips) == 0 && o.Holidays == nil)
+	return o == nil || (len(o.Words) == 0 && len(o.Entries) == 0 && len(o.Paused) == 0 && len(o.Tips) == 0 && o.Holidays == nil && len(o.Order) == 0)
 }
 
 // EntriesIn is a side's entries as served with what the platform added: its
@@ -212,7 +214,7 @@ func JSONWith(o *Overlay, side string) ([]byte, string, error) {
 			}
 		}
 	}
-	out, err := json.Marshal(Served{Side: side, Version: v, Entries: es, Tips: tips, Holidays: hols, Texts: named})
+	out, err := json.Marshal(Served{Side: side, Version: v, Entries: es, Tips: tips, Holidays: hols, Texts: named, Order: o.Order[side]})
 	if err != nil {
 		return nil, "", err
 	}

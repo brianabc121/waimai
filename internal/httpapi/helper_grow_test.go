@@ -12,7 +12,8 @@ import (
 // they looked something up, and learns nothing yet: what was typed and
 // pressed, veiled (ZS51); where 带我去 ended (ZS52); "刚才问的是这个吗？"
 // (ZS53); 👎 and what was wrong (ZS54); each the person's own. Their words
-// and who they were go after 30 days.
+// and who they were go after 30 days. (What it learns of them, the second
+// batch, is internal/app's TestHelperLearn.)
 func TestHelperSignals(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
@@ -142,7 +143,7 @@ func TestHelperSignals(t *testing.T) {
 	}
 	grow := admin.want(200, "", "GET", "/admin/helper/grow?side=merchant", nil)
 	weeks := list(grow, "weeks")
-	if len(weeks) != 12 || grow["learning"] != false || grow["since"] == nil {
+	if len(weeks) != 12 || grow["learning"] != true || grow["learn_at"] != "03:00" || grow["since"] == nil {
 		t.Fatalf("twelve weeks: %d %v %v", len(weeks), grow["learning"], grow["since"])
 	}
 	wk := weeks[11].(map[string]any)
@@ -247,4 +248,28 @@ func TestHelperSupportAnswer(t *testing.T) {
 	if mk := admin.want(200, "", "POST", fmt.Sprintf("/admin/support/%s/helper-asks/%d/answer", store, sid), map[string]any{"entries": []string{"m.h.pause"}}); mk["as"] != "entries" {
 		t.Fatalf("the store's: %v", mk)
 	}
+}
+
+// TestHelperLearnedAPI: the platform's list of what the helper learned, one
+// of them, what it does to one, and the night's learning at once (第二批,
+// 第 12 节 1.); a store's staff cannot.
+func TestHelperLearnedAPI(t *testing.T) {
+	f := newFixture(t)
+	admin, owner := adminClient(t), login(t, f.owner)
+	keepIntegrations(t)
+	run := admin.want(200, "", "POST", "/admin/helper/learn/run", nil)
+	if run["id"] == nil || run["ended_at"] == nil || run["counts"] == nil {
+		t.Fatalf("the learning at once: %v", run)
+	}
+	got := admin.want(200, "", "GET", "/admin/helper/learned?side=merchant&kind=word", nil)
+	if got["items"] == nil || got["counts"] == nil {
+		t.Fatalf("the list: %v", got)
+	}
+	admin.want(422, "VALIDATION", "GET", "/admin/helper/learned?side=kitchen", nil)
+	admin.want(404, "NOT_FOUND", "GET", "/admin/helper/learned/999999999", nil)
+	admin.want(404, "NOT_FOUND", "POST", "/admin/helper/learned/999999999/withdraw", nil)
+	if grow := admin.want(200, "", "GET", "/admin/helper/grow", nil); grow["last_run"] == nil {
+		t.Fatalf("the last learning on the tab: %v", grow["last_run"])
+	}
+	owner.want(401, "UNAUTHENTICATED", "GET", "/admin/helper/learned", nil)
 }

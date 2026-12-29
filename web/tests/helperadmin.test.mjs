@@ -6,7 +6,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { ASK_DEFAULT, TIP_DEFAULT, asTestLines, askLimits, askLimitsText, pct, tipLimits, tipLimitsText, wordsOf } from '../src/views/admin/helperLimits.ts'
+import { ASK_DEFAULT, LEARN_DEFAULT, TIP_DEFAULT, asTestLines, askLimits, askLimitsText, learnKinds, learnKindsText, learnLimits, learnLimitsText, pct, tipLimits, tipLimitsText, wordsOf } from '../src/views/admin/helperLimits.ts'
 
 test('the model calls of a day', () => {
   assert.deepEqual(askLimits(''), ASK_DEFAULT)
@@ -32,6 +32,21 @@ test('the tips: seconds still, minutes between, a day at most', () => {
   assert.deepEqual(tipLimits('idle:10.5,20,30').idle, TIP_DEFAULT.idle)
   // the default is not changed by it
   assert.deepEqual(TIP_DEFAULT.gap, [3, 5, 10])
+})
+
+// 自动学's numbers and kinds (docs/HELPER_GROW_DESIGN.md §8, 第二批): only
+// what is not the default is written back, as the server reads it
+test('the learning: its numbers and its kinds', () => {
+  assert.deepEqual(learnLimits(''), LEARN_DEFAULT)
+  assert.deepEqual(learnLimits('people:5 watch_days:7 nobody:2 stores:x'), { ...LEARN_DEFAULT, people: 5, watch_days: 7 })
+  assert.equal(learnLimitsText(LEARN_DEFAULT), '')
+  assert.equal(learnLimitsText({ ...LEARN_DEFAULT, order_share: 70, people: 4 }), 'people:4 order_share:70')
+  assert.deepEqual(learnKinds(''), ['word', 'order', 'exp'])
+  assert.deepEqual(learnKinds('order bogus'), ['order'])
+  assert.deepEqual(learnKinds('none'), [])
+  assert.equal(learnKindsText(['exp', 'word', 'order']), '')
+  assert.equal(learnKindsText(['exp', 'word']), 'word exp')
+  assert.equal(learnKindsText([]), 'none')
 })
 
 test('words in a box, and a share', () => {

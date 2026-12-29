@@ -183,7 +183,13 @@ type Config struct {
 	HelperModelOn, HelperLimits, HelperDayBudget, HelperModel string
 	// "刚才问的是这个吗？" after nothing was found (docs/HELPER_GROW_DESIGN.md
 	// ZS53, Q3): on when empty
-	HelperAskTeach                            string
+	HelperAskTeach string
+	// HelperLearnOn, HelperLearnKinds, HelperLearnLimits, HelperLearnAt: the
+	// helper learns by itself each night (docs/HELPER_GROW_DESIGN.md §17.4)
+	HelperLearnOn                             string
+	HelperLearnKinds                          string
+	HelperLearnLimits                         string
+	HelperLearnAt                             string
 	AssistantDailyCases, AssistantDailyTokens string
 	AssistantMonthlyTokens, AssistantMaxTurns string
 	// AssistantLearnOn: the assistant learns from the staff (true/false, on
@@ -353,6 +359,10 @@ func Load() Config {
 		HelperDayBudget:         env("HELPER_DAY_BUDGET", ""),
 		HelperModel:             env("HELPER_MODEL", ""),
 		HelperAskTeach:          env("HELPER_ASK_TEACH", ""),
+		HelperLearnOn:           env("HELPER_LEARN_ON", ""),
+		HelperLearnKinds:        env("HELPER_LEARN_KINDS", ""),
+		HelperLearnLimits:       env("HELPER_LEARN_LIMITS", ""),
+		HelperLearnAt:           env("HELPER_LEARN_AT", ""),
 		TurnstileSiteKey:        env("TURNSTILE_SITE_KEY", ""),
 		TurnstileSecretKey:      env("TURNSTILE_SECRET_KEY", ""),
 		SupportAssistantOn:      env("SUPPORT_ASSISTANT_ON", ""),

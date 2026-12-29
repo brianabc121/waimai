@@ -4,6 +4,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"unicode"
 	"unicode/utf8"
 
@@ -142,6 +143,21 @@ func wide(r rune) bool {
 // grams are the pieces Find compares: the words of a spaced script (and of
 // a long word its first five letters, so that "refunds" meets "refund"),
 // the pairs of characters of the others.
+// phraseGrams are the grams of one of the catalog's words or titles, kept:
+// a question looks at every one of them in every language, and the night's
+// learning tries thousands of questions (ZS68). Only what the catalog and
+// the platform say is kept, never a question; the map is not to be changed.
+func phraseGrams(s string) map[string]bool {
+	if g, ok := gramsOf.Load(s); ok {
+		return g.(map[string]bool)
+	}
+	g := grams(Plain(s))
+	gramsOf.Store(s, g)
+	return g
+}
+
+var gramsOf sync.Map
+
 func grams(s string) map[string]bool {
 	out := map[string]bool{}
 	for _, w := range strings.Fields(s) {
@@ -231,7 +247,7 @@ func FindIn(o *Overlay, side, q, lang, page string, max int) []Found {
 		e := &entries[i]
 		best := 0.0
 		try := func(phrase string, mine bool) {
-			pg := grams(Plain(phrase))
+			pg := phraseGrams(phrase)
 			if len(pg) == 0 {
 				return
 			}
@@ -282,6 +298,9 @@ func FindIn(o *Overlay, side, q, lang, page string, max int) []Found {
 		out = append(out, Found{E: e, Score: best})
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Score > out[j].Score })
+	if o != nil {
+		ordered(out, q, o.Order[side])
+	}
 	if len(out) > max {
 		out = out[:max]
 	}
