@@ -32,9 +32,9 @@ extend({
   'oq.t.pay': ['结账（打折、改实收也在这里）', 'Check out (discounts too)'],
   'oq.t.cancel': ['取消整桌', 'Cancel the whole table'],
   'oq.t.go': ['取消整桌', 'Cancel the table'],
-  'oq.t.note': ['整桌的菜都退掉，桌台空出来，不算营业额。已经开做的菜算报损，用余额付的钱退回顾客余额。', 'Everything is taken off the bill, the table is free and nothing counts as sales. Dishes already started are written off; what a balance paid goes back to it.'],
+  'oq.t.note': ['整桌的商品都退掉，桌台空出来，不算营业额。已经开做的商品算报损，用余额付的钱退回顾客余额。', 'Everything is taken off the bill, the table is free and nothing counts as sales. Dishes already started are written off; what a balance paid goes back to it.'],
   'oq.t.cancelled_ok': ['桌台 {table} 已取消，桌台空出来了', 'Table {table} is cancelled and free again'],
-  'oq.t.made': ['后厨刚开始做这桌的菜，取消要有“退已做的商品”权限，请经理授权。', 'The kitchen has just started on this table: calling it off needs a manager to approve voiding made dishes.'],
+  'oq.t.made': ['后厨刚开始做这桌的商品，取消要有“退已做的商品”权限，请经理授权。', 'The kitchen has just started on this table: calling it off needs a manager to approve voiding made dishes.'],
   // why not now
   'oq.f.not_packed': ['还没打包，不能完成。先打包，再派骑手或交给顾客。', 'Not packed yet. Pack it first, then give it to a rider or the customer.'],
   'oq.f.no_rider': ['还没派骑手，不能完成。先在“更多”里指派骑手。', 'No rider yet. Assign one under “More” first.'],

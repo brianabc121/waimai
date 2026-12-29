@@ -62,7 +62,10 @@ await admin.waitForFunction(() => document.querySelector('[data-testid=cash-form
 await admin.waitForSelector(tid('cash-change'))
 const wasChecked = await admin.isChecked(tid('cash-verified'))
 if (!wasChecked) {
-  expect((await admin.locator(tid('cash-change-state')).innerText()).trim() === '未生效', 'not on before the table is checked')
+  // the change all kept needs no notes, so it is on before the table is checked (brian 2026-12-28,
+  // docs/CHANGE_TO_BALANCE_DESIGN.md §14.2 item 9); only “the notes back” waits for the check
+  if (await admin.isChecked(tid('cash-change-on')))
+    expect((await admin.locator(tid('cash-change-state')).innerText()).trim() === '已生效', 'on before the table is checked')
   await admin.check(tid('cash-verified'))
 }
 await admin.check(tid('cash-change-on'))

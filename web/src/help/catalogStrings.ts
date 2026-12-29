@@ -175,7 +175,7 @@ extend({
   'fh.k.m.order_delete': ['删除订单', 'Delete an order'],
   'fh.k.m.table_cancel': ['取消整桌堂食单', 'Cancel a whole table'],
   'fh.k.m.table_cancel.2': ['点{b}，写上原因。', 'Choose {b} and give the reason.'],
-  'fh.k.m.table_cancel.n': ['还没点菜的桌台用“退桌”。后厨已经开始做的菜，没有“退已做的商品”权限的店员要请经理输授权码。结过账的不能取消。', 'A table that has ordered nothing is released instead. With dishes the kitchen has started, staff who may not void made items need a manager’s approval code. A table that has checked out cannot be cancelled.'],
+  'fh.k.m.table_cancel.n': ['还没点单的桌台用“退桌”。后厨已经开始做的商品，没有“退已做的商品”权限的店员要请经理输授权码。结过账的不能取消。', 'A table that has ordered nothing is released instead. With dishes the kitchen has started, staff who may not void made items need a manager’s approval code. A table that has checked out cannot be cancelled.'],
   'fh.k.m.adjust.1': ['点开那张订单。', 'Open the order.'],
   'fh.k.m.adjust.n': ['堂食在点单台结账时打折。', 'For dine-in, discounts are given at the table’s checkout.'],
   'fh.k.m.aftersale': ['处理顾客的售后', 'Answer a customer’s after-sales request'],

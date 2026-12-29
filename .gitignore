@@ -12,3 +12,6 @@ web/theme-report/
 /migrate
 /seed
 /worker
+
+# 本机 Docker 测试的日志（docker-compose.check.yml）
+.check/

@@ -86,13 +86,13 @@ for (let i = 0; i < 3; i++) {
   await new Promise(r => setTimeout(r, 5500))
   deskAsked.take()
   await desk.goto(BASE + '/merchant/orders')
-  await until('the orders', () => deskAsked.count(/\/badges\?/) > 0 && deskAsked.count(/\/riders\?bar=1/) > 0 && deskAsked.count(/\/orders\?scope=/) > 0)
+  await until('the orders', () => deskAsked.count(/\/badges\?/) > 0 && deskAsked.count(/\/riders\?bar=1/) > 0 && deskAsked.count(/\/orders\?(all=1&)?scope=/) > 0)
   await desk.waitForTimeout(1500)
   first = deskAsked.take()
   n = re => first.filter(x => re.test(x)).length
-  if (n(/\/orders\?scope=/) === 1 && n(/\/riders\?bar=1/) === 1) break
+  if (n(/\/orders\?(all=1&)?scope=/) === 1 && n(/\/riders\?bar=1/) === 1) break
 }
-expect(n(/\/orders\?scope=/) === 1, 'the orders were read ' + n(/\/orders\?scope=/) + ' times')
+expect(n(/\/orders\?(all=1&)?scope=/) === 1, 'the orders were read ' + n(/\/orders\?(all=1&)?scope=/) + ' times')
 expect(n(/\/riders\?bar=1/) === 1, 'the riders were read ' + n(/\/riders\?bar=1/) + ' times')
 expect(n(/\/badges\?/) === 1, 'the numbers: ' + first.filter(x => /badge/.test(x)).join(' '))
 const parts = new URL('http://x' + first.find(x => /\/badges\?/.test(x))).searchParams.get('parts').split(',')
@@ -127,7 +127,7 @@ await until('the chime of the new order', () => desk.evaluate(n => window.__note
 await desk.clock.fastForward(60000)
 await desk.waitForTimeout(1500)
 const hidden = deskAsked.take()
-expect(hidden.some(x => /\/orders\?scope=/.test(x)), 'the desk stopped reading the orders')
+expect(hidden.some(x => /\/orders\?(all=1&)?scope=/.test(x)), 'the desk stopped reading the orders')
 expect(!hidden.some(x => /\/badges\?|\/riders\?bar=1/.test(x)), 'asked in a tab nobody sees: ' + hidden.join('\n'))
 const still = progAsked.take().filter(x => !/presence|\/auth\/me|fees/.test(x))
 expect(!still.length, 'the progress page asked while nobody saw it: ' + still.join('\n'))
