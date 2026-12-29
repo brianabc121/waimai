@@ -25240,5 +25240,18 @@
  "ks.x.norider":"配達員未割当",
  "ks.x.dispatch":"配車デスクで割り当て",
  "ks.x.serve":"配膳",
- "ks.x.empty":"なし"
+ "ks.x.empty":"なし",
+ "ks.s.voice":"読み上げ",
+ "ks.s.voice_off":"オフ",
+ "ks.s.voice_on":"オン",
+ "ks.s.voice_try":"試しに聞く",
+ "ks.s.voice_h":"この端末の読み上げ音声で新規注文・催促・返品・取消を読み上げます。上でオフにした音は読み上げません。この言語の音声が端末にないと読み上げません。",
+ "ks.s.voice_none":"この端末は読み上げできません",
+ "ks.v.new":"新しい{kind}、{no}",
+ "ks.v.rush":"{no}、催促",
+ "ks.v.void":"{no}、返品",
+ "ks.v.cancel":"{no}、取消",
+ "ks.v.no":"{n}番",
+ "ks.v.table":"{t}番テーブル",
+ "ks.v.more":"ほか{n}件"
 }

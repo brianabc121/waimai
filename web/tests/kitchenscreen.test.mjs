@@ -3,7 +3,7 @@
 // summary, the columns and the kept settings.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { allDay, atStation, byDue, changeWord, clock, columns, darkOn, expoColumns, lineBits, readPick, readSettings, recallable, rushedAt, sameOrder, samePick, stationDots, summary, ticketLines, timerStart, tone } from '../src/kitchenScreen.ts'
+import { allDay, allergyParts, atStation, byDue, changeWord, clock, columns, darkOn, expoColumns, hasAllergy, lineBits, pickVoice, readPick, readSettings, recallable, rushedAt, sameOrder, samePick, spokenNo, stationDots, summary, ticketLines, timerStart, tone } from '../src/kitchenScreen.ts'
 
 const line = (id, more = {}) => ({ id, item_id: id, name: 'n' + id, name_en: '', qty: 1, options: [], note: '', needs_prep: true, prep_status: 'pending',
   station_id: null, station_name: '', batch_seq: 1, batch_source: '', served_at: null, basket: 1, ...more })
@@ -101,10 +101,10 @@ test('as many columns as fit, or the number set (KS18, KS26)', () => {
 })
 
 test('kept settings: anything unreadable is the default; a narrow screen starts on 中', () => {
-  assert.deepEqual(readSettings(null), { kind: 'all', font: 'l', cols: 0, theme: 'auto', names: 'one', taps: 1, fresh: true, rush: true, void: true })
+  assert.deepEqual(readSettings(null), { kind: 'all', font: 'l', cols: 0, theme: 'auto', names: 'one', taps: 1, fresh: true, rush: true, void: true, voice: false })
   assert.equal(readSettings({}, 1024).font, 'm')
   const s = readSettings({ kind: 'expo', font: 'xl', cols: 9, theme: 'dark', names: 'two', taps: 2, fresh: false, rush: 'x' }, 1024)
-  assert.deepEqual(s, { kind: 'expo', font: 'xl', cols: 0, theme: 'dark', names: 'two', taps: 2, fresh: false, rush: true, void: true })
+  assert.deepEqual(s, { kind: 'expo', font: 'xl', cols: 0, theme: 'dark', names: 'two', taps: 2, fresh: false, rush: true, void: true, voice: false })
 })
 
 test('a station\'s screen is dark unless set light; the others light unless set dark (Q5)', () => {
@@ -166,3 +166,33 @@ test('the packing counter: a dot a station, the order waiting, packed, handed ov
     st(6, { service_type: 'dine_in', packing_status: 'none', items: [line(10)] })])
   assert.deepEqual(Object.fromEntries(Object.entries(cols).map(([k, v]) => [k, v.map(x => x.id)])), { wait: [1], pack: [2], hand: [3], serve: [5] })
 })
+
+test('an allergy in any of the languages, in any case; a sentence of it marked, not one cut at a comma (KS8, Q7)', () => {
+  for (const x of ['花生过敏', '對蝦過敏', 'Peanut ALLERGY', 'allergic to nuts', 'alergia al maní', 'аллергия на орехи', 'エビアレルギー', 'แพ้กุ้ง', 'dị ứng tôm', 'حساسية الفول السوداني'])
+    assert.ok(hasAllergy(x), x)
+  for (const x of ['少辣', 'no ice', '不要香菜', 'gluten free']) assert.ok(!hasAllergy(x), x)
+  assert.equal(allergyParts('少辣'), null)
+  assert.deepEqual(allergyParts('少辣，花生、虾过敏'), [{ text: '少辣，花生、虾过敏', allergy: true }])
+  assert.deepEqual(allergyParts('少辣。花生过敏！不要葱'), [{ text: '少辣。', allergy: false }, { text: '花生过敏！', allergy: true }, { text: '不要葱', allergy: false }])
+  assert.deepEqual(allergyParts('No ice.\nAllergic to shellfish'), [{ text: 'No ice.\n', allergy: false }, { text: 'Allergic to shellfish', allergy: true }])
+  const bits = lineBits({ options: [{ name: '中辣', name_en: '' }], note_tags: [{ name: '花生过敏', note: true }], note: '不要葱' }, { option: o => o.name, extra: n => '加 ' + n })
+  assert.deepEqual(bits.map(b => [b.text, !!b.allergy]), [['中辣', false], ['花生过敏', true], ['不要葱', false]])
+  const w = { name: i => i.name, label: o => '#' + o.day_seq, bits: i => lineBits(i, { option: o => o.name, extra: n => '加 ' + n }) }
+  const cards = allDay([{ o: order({ id: 1, day_seq: 1 }), start: 0, lines: [line(1, { name: '盐酥鸡', note: '花生过敏' }), line(2, { name: '盐酥鸡' })] }], w)
+  assert.deepEqual(cards[0].rows.map(r => [r.label, r.allergy]), [['', false], ['✎花生过敏', true]])
+})
+
+test('read out loud: the voice of the screen\'s language, Taiwan\'s for Traditional Chinese, none rather than a wrong one (KS22)', () => {
+  const vs = [{ lang: 'en-GB' }, { lang: 'zh-CN' }, { lang: 'zh_HK' }, { lang: 'th-TH' }, { lang: 'es-MX' }]
+  assert.equal(pickVoice(vs, 'zh').lang, 'zh-CN')
+  assert.equal(pickVoice(vs, 'zh-Hant').lang, 'zh_HK')
+  assert.equal(pickVoice(vs, 'en').lang, 'en-GB')
+  assert.equal(pickVoice(vs, 'es').lang, 'es-MX')
+  assert.equal(pickVoice(vs, 'km'), null)
+  assert.equal(pickVoice([{ lang: 'zh-CN' }], 'zh-Hant'), null)
+  assert.equal(spokenNo('#12'), '12')
+  assert.equal(spokenNo('MAK000003'), 'MAK000003')
+  assert.equal(readSettings({}).voice, false)
+  assert.equal(readSettings({ voice: true }).voice, true)
+})
+

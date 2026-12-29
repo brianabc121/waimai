@@ -25240,5 +25240,18 @@
  "ks.x.norider":"Chưa có tài xế",
  "ks.x.dispatch":"Phân tài xế ở bàn điều phối",
  "ks.x.serve":"Mang ra",
- "ks.x.empty":"Không có"
+ "ks.x.empty":"Không có",
+ "ks.s.voice":"Đọc thành tiếng",
+ "ks.s.voice_off":"Tắt",
+ "ks.s.voice_on":"Bật",
+ "ks.s.voice_try":"Nghe thử",
+ "ks.s.voice_h":"Giọng đọc của thiết bị này đọc đơn mới, giục đơn, trả món và hủy đơn; âm báo đã tắt ở trên cũng không đọc. Thiết bị không có giọng của ngôn ngữ này thì không đọc.",
+ "ks.s.voice_none":"Thiết bị này không đọc được",
+ "ks.v.new":"{kind} mới, {no}",
+ "ks.v.rush":"{no}, giục đơn",
+ "ks.v.void":"{no}, trả món",
+ "ks.v.cancel":"{no}, đã hủy",
+ "ks.v.no":"số {n}",
+ "ks.v.table":"bàn {t}",
+ "ks.v.more":"còn {n} đơn nữa"
 }

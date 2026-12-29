@@ -18,9 +18,10 @@ import { can, homeFor, session } from '../../session'
 import { pagePerms } from '../../perms'
 import { keepJSON, keepSet } from '../../keep'
 import { tones } from '../../tones'
+import { say, unlockVoice } from './ksVoice'
 import { seqText } from '../../seq'
 import type { Order, OrderItem, OrderVoid, Station } from '../../types'
-import { COL_GAP, allDay, byDue, columns, darkOn, expoColumns, isOpen, lineBits, liveLines, readPick, readSettings, recallable, rushedAt, sameOrder, samePick,
+import { COL_GAP, allDay, byDue, spokenNo, columns, darkOn, expoColumns, isOpen, lineBits, liveLines, readPick, readSettings, recallable, rushedAt, sameOrder, samePick,
   summary, ticketLines, timerStart, tone, atStation, type StationPick } from '../../kitchenScreen'
 import KsTicket from './KsTicket.vue'
 import KsExpo from './KsExpo.vue'
@@ -264,12 +265,19 @@ const extrasOf = (it: OrderItem) => [...it.options.map(o => both(o.name, o.name_
 // ---- sounds and the alerts (§9, KS22) ----
 const soundOn = ref(false)
 const anySound = computed(() => set.fresh || set.rush || set.void)
-function unlock() { soundOn.value = true; tones([]) }
+function unlock() { soundOn.value = true; tones([]); if (set.voice) unlockVoice() }
 const chime = (kind: 'fresh' | 'rush' | 'void') => {
   if (!set[kind]) return
   if (kind === 'fresh') tones([[880, 0, 0.25, 0.22], [1320, 0.16, 0.35, 0.2]])
   else if (kind === 'rush') tones([[988, 0, 0.18, 0.25], [988, 0.22, 0.18, 0.25], [988, 0.44, 0.3, 0.25]])
   else tones([[660, 0, 0.45, 0.25], [440, 0.3, 0.45, 0.25]])
+}
+// read out loud too, when switched on and that sound is on (KS22): three at most, then how many more
+const spoken = (o: Order) => dine(o) ? t('ks.v.table', { t: o.table_name }) : t('ks.v.no', { n: spokenNo(seqText(o) || o.public_no) })
+function speak(kind: 'fresh' | 'rush' | 'void', lines: string[]) {
+  if (!set.voice || !set[kind] || !soundOn.value || !lines.length) return
+  for (const x of lines.slice(0, 3)) say(x, locale.value)
+  if (lines.length > 3) say(t('ks.v.more', { n: lines.length - 3 }), locale.value)
 }
 let knownOrders = new Set<number>(), knownRush = new Set<string>(), knownVoids = new Set<number>(), knownCancel = new Set<number>()
 const rushes = ref<{ key: string; text: string; at: number }[]>([])
@@ -280,13 +288,23 @@ function ring() {
   const voids = new Set(unacked.value.map(x => x.v.id))
   const gone = new Set(orders.value.filter(o => o.acceptance_status === 'cancelled').map(o => o.id))
   if (!first) {
-    if ([...open].some(id => !knownOrders.has(id))) chime('fresh')
+    const newOrders = [...open].filter(id => !knownOrders.has(id))
+    if (newOrders.length) {
+      chime('fresh')
+      speak('fresh', newOrders.map(id => orders.value.find(o => o.id === id)).filter((o): o is Order => !!o)
+        .map(o => t('ks.v.new', { kind: t(o.service_type), no: spoken(o) })))
+    }
     const fresh = [...rushKeys].filter(([key]) => !knownRush.has(key))
     if (fresh.length) {
       chime('rush')
       for (const [key, { o, it }] of fresh) rushes.value.push({ key, at: Date.now(), text: t('ks.a.rush', { no: dine(o) ? `${t('table')} ${o.table_name}` : seqText(o) || o.public_no, name: goodName(it) }) })
+      speak('rush', [...new Set(fresh.map(([, { o }]) => t('ks.v.rush', { no: spoken(o) })))])
     }
-    if ([...voids].some(id => !knownVoids.has(id)) || [...gone].some(id => !knownCancel.has(id))) chime('void')
+    const newVoids = unacked.value.filter(x => !knownVoids.has(x.v.id)), newGone = orders.value.filter(o => gone.has(o.id) && !knownCancel.has(o.id))
+    if (newVoids.length || newGone.length) {
+      chime('void')
+      speak('void', [...new Set([...newVoids.map(x => t('ks.v.void', { no: spoken(x.o) })), ...newGone.map(o => t('ks.v.cancel', { no: spoken(o) }))])])
+    }
   }
   knownOrders = new Set([...knownOrders, ...open]); knownRush = new Set(rushKeys.keys()); knownVoids = voids; knownCancel = gone
 }

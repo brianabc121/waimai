@@ -11,7 +11,8 @@ import { addonNo, addons } from '../../addon'
 import { backHint, backTag, madeBefore } from '../../kitchenBack'
 import { orderNoteText } from '../../notes'
 import type { Order, OrderItem, OrderVoid } from '../../types'
-import { clock, isOpen, lineBits, rushedAt, timerStart, tone } from '../../kitchenScreen'
+import { clock, hasAllergy, isOpen, lineBits, rushedAt, timerStart, tone } from '../../kitchenScreen'
+import KsText from './KsText.vue'
 import './ksStrings'
 
 const props = defineProps<{
@@ -119,13 +120,13 @@ function click(it: OrderItem) {
       <span v-if="o.sent_back" class="mk purple" data-testid="k-back">↩ {{ backTag(o) }}</span>
       <span v-if="o.swap?.mode === 'remake'" class="mk red" data-testid="k-remake">{{ t('jj.k.remake_hint') }}</span>
       <span v-if="o.platform" class="mk plat" :style="{ color: o.platform.color || undefined }">{{ typeLabel(o) }}</span>
-      <span v-for="g in o.table_tags ?? []" :key="g" class="mk">{{ g }}</span>
+      <span v-for="g in o.table_tags ?? []" :key="g" class="mk" :class="{ red: hasAllergy(g) }">{{ hasAllergy(g) ? '⚠ ' : '' }}{{ g }}</span>
     </div>
     <div v-if="o.sent_back && !cancelled" class="ks-backhint" data-testid="k-back-hint">{{ backHint(o) }}</div>
-    <div v-if="orderNoteText(o) || o.note_change" class="ks-note" data-testid="kds-order-note">{{ t('order_note') }}: {{ orderNoteText(o) || t('oe.k.note_none') }}<template v-if="o.note_change">
+    <div v-if="orderNoteText(o) || o.note_change" class="ks-note" data-testid="kds-order-note">{{ t('order_note') }}: <KsText :text="orderNoteText(o) || t('oe.k.note_none')" /><template v-if="o.note_change">
       <span class="mk red" data-testid="kds-note-changed">{{ t('oe.k.note_changed') }}</span><s v-if="o.note_change.from" class="ks-was">{{ o.note_change.from }}</s></template></div>
     <template v-for="g in groups" :key="g.seq">
-      <div v-if="dine" class="ks-round" data-line :data-cont-label="t('ks.cont', { no: label })">{{ t('ks.batch', { n: g.seq, t: g.at ? hhmm(g.at) : '' }) }}<span v-if="g.tags.length" class="ks-roundtags" data-testid="k-round"> · ※ {{ g.tags.join(' · ') }}</span></div>
+      <div v-if="dine" class="ks-round" data-line :data-cont-label="t('ks.cont', { no: label })">{{ t('ks.batch', { n: g.seq, t: g.at ? hhmm(g.at) : '' }) }}<span v-if="g.tags.length" class="ks-roundtags" data-testid="k-round"> · ※ <KsText :text="g.tags.join(' · ')" /></span></div>
       <div v-for="it in g.lines" :key="it.id" class="ks-line" data-line :data-item="it.id" :data-name="it.name" :data-status="it.prep_status"
         :data-cont-label="t('ks.cont', { no: label })"
         :class="[it.prep_status, { made: madeBefore(o, it), noprep: !it.needs_prep, started: taps === 2 && it.prep_status === 'preparing' }]"
@@ -133,9 +134,9 @@ function click(it: OrderItem) {
         <span class="ks-q" :class="{ many: it.qty > 1 }">{{ it.needs_prep && it.prep_status === 'ready' ? '✓' : it.qty }}</span>
         <div class="ks-main">
           <div class="ks-nm"><span class="ks-name">{{ it.needs_prep && it.prep_status === 'ready' ? `${it.qty} ` : '' }}{{ name(it) }}</span><small v-if="second(it)" class="ks-second">{{ second(it) }}</small><small v-if="it.base_name" class="ks-base" data-testid="k-base-name">（{{ it.base_name }}）</small></div>
-          <div v-if="!dine && it.round_tags?.length" class="ks-rt" data-testid="k-round">※ {{ it.round_tags.join(' · ') }}</div>
+          <div v-if="!dine && it.round_tags?.length" class="ks-rt" data-testid="k-round">※ <KsText :text="it.round_tags.join(' · ')" /></div>
           <div v-if="bits(it).length" class="ks-bits" data-testid="line-notes">
-            <span v-for="(b, i) in bits(it)" :key="i" class="ks-bit" :class="{ red: b.red, note: b.note }">{{ b.note ? '✎ ' : '' }}{{ b.text }}</span></div>
+            <span v-for="(b, i) in bits(it)" :key="i" class="ks-bit" :class="{ red: b.red, note: b.note, alg: b.allergy }">{{ b.note && !b.allergy ? '✎ ' : '' }}<KsText :text="b.text" /></span></div>
         </div>
         <span class="ks-tags">
           <span v-if="madeBefore(o, it)" class="tg purple" data-testid="k-made">{{ t('kb.made') }}</span>

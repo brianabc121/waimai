@@ -25240,5 +25240,18 @@
  "ks.x.norider":"Pas encore de livreur",
  "ks.x.dispatch":"Attribuez-en un au bureau de répartition",
  "ks.x.serve":"Servir",
- "ks.x.empty":"Aucun"
+ "ks.x.empty":"Aucun",
+ "ks.s.voice":"Lire à voix haute",
+ "ks.s.voice_off":"Non",
+ "ks.s.voice_on":"Oui",
+ "ks.s.voice_try":"Écouter",
+ "ks.s.voice_h":"La voix de cet appareil lit les nouvelles commandes, les relances, les retours et les annulations ; un son coupé plus haut n’est pas lu non plus. Sans voix pour cette langue, rien n’est lu.",
+ "ks.s.voice_none":"Cet appareil ne sait pas lire à voix haute",
+ "ks.v.new":"Nouveau {kind}, {no}",
+ "ks.v.rush":"{no}, relance",
+ "ks.v.void":"{no}, article retourné",
+ "ks.v.cancel":"{no}, annulée",
+ "ks.v.no":"numéro {n}",
+ "ks.v.table":"table {t}",
+ "ks.v.more":"et {n} de plus"
 }

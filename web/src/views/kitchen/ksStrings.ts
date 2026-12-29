@@ -125,4 +125,18 @@ extend({
   'ks.x.dispatch': ['在配送调度派骑手', 'Assign one on the dispatch desk'],
   'ks.x.serve': ['上桌', 'Serve'],
   'ks.x.empty': ['没有', 'None'],
+  // third batch: reading out loud (KS22) and allergies (KS8)
+  'ks.s.voice': ['语音念出来', 'Read out loud'],
+  'ks.s.voice_off': ['关', 'Off'],
+  'ks.s.voice_on': ['开', 'On'],
+  'ks.s.voice_try': ['试听', 'Try it'],
+  'ks.s.voice_h': ['用这台设备自带的朗读声音念新单、催单、退货和取消；上面关掉的提示音也不念。设备上没有这种语言的声音就念不出来。', "This device's own voice reads new orders, rushes, returns and cancellations; a sound switched off above is not read either. Without a voice for this language it says nothing."],
+  'ks.s.voice_none': ['这台设备不能朗读', 'This device cannot read aloud'],
+  'ks.v.new': ['新{kind}，{no}', 'New {kind}, {no}'],
+  'ks.v.rush': ['{no}，催单', '{no}, rush'],
+  'ks.v.void': ['{no}，退货', '{no}, item returned'],
+  'ks.v.cancel': ['{no}，取消了', '{no}, cancelled'],
+  'ks.v.no': ['{n} 号', 'number {n}'],
+  'ks.v.table': ['{t} 号桌', 'table {t}'],
+  'ks.v.more': ['还有 {n} 单', 'and {n} more'],
 })

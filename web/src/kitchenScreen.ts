@@ -25,9 +25,11 @@ export interface KsSettings {
   fresh: boolean
   rush: boolean
   void: boolean
+  // read out loud as well, by the browser's own voice: off at first (KS22, Q9)
+  voice: boolean
 }
 
-export const KS_DEFAULTS: KsSettings = { kind: 'all', font: 'l', cols: 0, theme: 'auto', names: 'one', taps: 1, fresh: true, rush: true, void: true }
+export const KS_DEFAULTS: KsSettings = { kind: 'all', font: 'l', cols: 0, theme: 'auto', names: 'one', taps: 1, fresh: true, rush: true, void: true, voice: false }
 
 // readSettings makes whatever was kept into settings: a field missing or not
 // one of its values is the default; a screen narrower than 1280 starts on 中
@@ -45,6 +47,7 @@ export function readSettings(kept: unknown, width = 1920): KsSettings {
     fresh: typeof k.fresh === 'boolean' ? k.fresh : true,
     rush: typeof k.rush === 'boolean' ? k.rush : true,
     void: typeof k.void === 'boolean' ? k.void : true,
+    voice: k.voice === true,
   }
 }
 
@@ -146,11 +149,34 @@ export function byDue(a: SortKey, b: SortKey): number {
 const CHANGE = /^(不要|不加|不放|少|去|多|加|免|走|别|無|无)|^(no|less|extra|without|hold|add|more)\b/i
 export const changeWord = (s: string) => CHANGE.test(s.trim())
 
-export interface Bit { text: string; red: boolean; note?: boolean }
+export interface Bit { text: string; red: boolean; note?: boolean; allergy?: boolean }
 export interface BitWords {
   option: (o: { name: string; name_en: string }) => string
   // an extra: "加 珍珠"
   extra: (name: string) => string
+}
+
+// ---- allergies (KS8, Q7) ----
+
+// ALLERGY_WORDS: "allergy" in the screen's languages, lower case; a sentence
+// with one of them is white on red with ⚠ wherever the kitchen reads it.
+export const ALLERGY_WORDS = ['过敏', '過敏', 'allerg', 'alerg', 'аллерг', 'アレルギー', '알레르기', '알러지', 'แพ้', 'dị ứng', 'di ung', 'حساسي', 'ဓာတ်မတည့်', 'អាឡែ']
+export const hasAllergy = (s: string) => { const l = s.toLowerCase(); return ALLERGY_WORDS.some(w => l.includes(w)) }
+export interface TextPart { text: string; allergy: boolean }
+// allergyParts: a note cut into its sentences (at 。；！？ and a new line, not
+// at a comma, so "花生，虾过敏" stays one), those of an allergy marked; null
+// when none is.
+export function allergyParts(s: string): TextPart[] | null {
+  if (!hasAllergy(s)) return null
+  const out: TextPart[] = []
+  // each sentence keeps its mark (no lookbehind: older iPads' Safari has none)
+  const pieces = s.match(/[^。；;！!？?\n]+[。；;！!？?\n]*|[。；;！!？?\n]+/g) ?? [s]
+  for (const piece of pieces) {
+    const allergy = hasAllergy(piece), last = out[out.length - 1]
+    if (last && !last.allergy && !allergy) last.text += piece
+    else out.push({ text: piece, allergy })
+  }
+  return out
 }
 
 // lineBits: what was chosen with a line, the values only ("中辣", not
@@ -170,7 +196,9 @@ export function lineBits(it: Pick<OrderItem, 'options' | 'note' | 'note_tags'>, 
     else plain.push({ text: x.name, red: changeWord(x.name) })
   }
   if (it.note?.trim()) notes.push({ text: it.note.trim(), red: true, note: true })
-  return [...plain, ...extras, ...notes]
+  const all = [...plain, ...extras, ...notes]
+  for (const x of all) if (hasAllergy(x.text)) x.allergy = true
+  return all
 }
 
 // ---- the summary under the tickets (KS19, KS21) ----
@@ -188,7 +216,7 @@ export function summary(lines: OrderItem[], name: (i: OrderItem) => string): { n
 // own on its own row (not merged, so it is not missed), each row with the
 // tickets it comes from; most first, the longest waiting first on a tie.
 export interface DayRef { order: number; label: string; qty: number; started: boolean }
-export interface DayRow { label: string; red: boolean; qty: number; refs: DayRef[] }
+export interface DayRow { label: string; red: boolean; allergy: boolean; qty: number; refs: DayRef[] }
 export interface DayCard { name: string; qty: number; since: number; rows: DayRow[] }
 export interface DayTicket { o: Order; lines: OrderItem[]; start: number }
 export interface DayWords { name: (i: OrderItem) => string; label: (o: Order) => string; bits: (i: OrderItem) => Bit[] }
@@ -203,7 +231,7 @@ export function allDay(tks: DayTicket[], w: DayWords): DayCard[] {
     c.qty += i.qty
     c.since = Math.min(c.since, k.start)
     let row = c.rows.find(x => x.label === label && !bits.some(b => b.note))
-    if (!row) c.rows.push(row = { label, red, qty: 0, refs: [] })
+    if (!row) c.rows.push(row = { label, red, allergy: bits.some(b => b.allergy), qty: 0, refs: [] })
     row.qty += i.qty
     const ref = row.refs.find(x => x.order === k.o.id)
     if (ref) { ref.qty += i.qty; ref.started ||= i.prep_status === 'preparing' }
@@ -282,3 +310,24 @@ export function columns(width: number, font: FontSize, set: number): number {
   if (set) return set
   return Math.max(1, Math.min(8, Math.floor((width + COL_GAP) / (MIN_COL[font] + COL_GAP))))
 }
+
+// ---- read out loud (KS22, Q9) ----
+
+// the voice of the screen's language: its language as a browser's voices
+// name it, and the closest voice the device has (null when it has none)
+export const VOICE_LANG: Record<string, string> = {
+  zh: 'zh-CN', 'zh-Hant': 'zh-TW', en: 'en-US', th: 'th-TH', vi: 'vi-VN', fr: 'fr-FR',
+  ar: 'ar-SA', es: 'es-ES', ru: 'ru-RU', ja: 'ja-JP', my: 'my-MM', km: 'km-KH',
+}
+export function pickVoice<V extends { lang: string }>(voices: V[], lang: string): V | null {
+  const want = (VOICE_LANG[lang] ?? lang).toLowerCase()
+  const norm = (v: V) => v.lang.toLowerCase().replace('_', '-')
+  const head = want.split('-')[0]
+  // Traditional Chinese: Taiwan's or Hong Kong's, never the Mainland's
+  const near = want === 'zh-tw' ? ['zh-tw', 'zh-hk', 'zh-hant'] : want === 'zh-cn' ? ['zh-cn', 'zh-sg', 'zh-hans', 'zh'] : [want]
+  for (const n of near) { const v = voices.find(x => norm(x) === n); if (v) return v }
+  if (head === 'zh') return null
+  return voices.find(x => norm(x).split('-')[0] === head) ?? null
+}
+// spoken: a number as said, without the "#" a screen writes before it
+export const spokenNo = (label: string) => label.replace(/^#\s*/, '')

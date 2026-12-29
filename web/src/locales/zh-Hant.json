@@ -25241,5 +25241,18 @@
 "ks.x.norider":"還沒派騎手",
 "ks.x.dispatch":"在配送排程派騎手",
 "ks.x.serve":"上桌",
-"ks.x.empty":"沒有"
+"ks.x.empty":"沒有",
+"ks.s.voice":"語音念出來",
+"ks.s.voice_off":"關",
+"ks.s.voice_on":"開",
+"ks.s.voice_try":"試聽",
+"ks.s.voice_h":"用這臺裝置自帶的朗讀聲音念新單、催單、退貨和取消；上面關掉的提示音也不念。裝置上沒有這種語言的聲音就唸不出來。",
+"ks.s.voice_none":"這臺裝置不能朗讀",
+"ks.v.new":"新{kind}，{no}",
+"ks.v.rush":"{no}，催單",
+"ks.v.void":"{no}，退貨",
+"ks.v.cancel":"{no}，取消了",
+"ks.v.no":"{n} 號",
+"ks.v.table":"{t} 號桌",
+"ks.v.more":"還有 {n} 單"
 }
