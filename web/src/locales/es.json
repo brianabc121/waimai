@@ -25240,5 +25240,18 @@
  "ks.x.norider":"Aún sin repartidor",
  "ks.x.dispatch":"Asigna uno en el panel de despacho",
  "ks.x.serve":"Servir",
- "ks.x.empty":"Ninguno"
+ "ks.x.empty":"Ninguno",
+ "ks.s.voice":"Leer en voz alta",
+ "ks.s.voice_off":"No",
+ "ks.s.voice_on":"Sí",
+ "ks.s.voice_try":"Probar",
+ "ks.s.voice_h":"La voz de este dispositivo lee pedidos nuevos, apuros, devoluciones y cancelaciones; un sonido apagado arriba tampoco se lee. Sin voz para este idioma no lee nada.",
+ "ks.s.voice_none":"Este dispositivo no puede leer en voz alta",
+ "ks.v.new":"Nuevo {kind}, {no}",
+ "ks.v.rush":"{no}, apuro",
+ "ks.v.void":"{no}, artículo devuelto",
+ "ks.v.cancel":"{no}, cancelado",
+ "ks.v.no":"número {n}",
+ "ks.v.table":"mesa {t}",
+ "ks.v.more":"y {n} más"
 }

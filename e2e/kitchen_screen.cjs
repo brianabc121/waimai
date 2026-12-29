@@ -17,6 +17,8 @@
 // ticket made by mistake; 出餐 has 等齐 → 打包核对 → 交出; each screen is set
 // once to 全能屏, 制作屏 (a station's, dark) or 出餐屏; a phone's top bar is
 // one line.
+// Third batch: a sentence about an allergy is white on red with ⚠; read out
+// loud (off at first) says a new order and a rush.
 // Usage: BASE_URL=http://localhost:8080 node e2e/kitchen_screen.cjs   (needs seed data)
 const { chromium } = require('playwright')
 const { mkdirSync } = require('node:fs')
@@ -353,7 +355,55 @@ const topH = (await kitchen.locator('[data-testid=ks-top]').boundingBox()).heigh
 expect(topH < 60, `the phone's top bar is one line: ${topH}px`)
 await shot(kitchen, '18-phone')
 step(`on a phone the top bar is one line (${Math.round(topH)}px)`)
-await finish([D, E])
+
+// ======== third batch ========
+await kitchen.setViewportSize({ width: 1920, height: 1080 })
+// ---- an allergy: that sentence white on red with ⚠, on the ticket, the pass and the summary (KS8, Q7) ----
+const F = await place([{ item_id: item('盐酥鸡'), qty: 1, note: '少辣。花生过敏' }, { item_id: item('卤肉饭'), qty: 1 }], '冯')
+await ticket(F).waitFor()
+await ksTurnTo(kitchen, ticket(F))
+const alg = ticket(F).locator('.ks-line[data-name="盐酥鸡"] [data-testid=ks-allergy]')
+await alg.waitFor()
+expect((await alg.innerText()).includes('⚠') && (await alg.innerText()).includes('花生过敏') && !(await alg.innerText()).includes('少辣'), `only the allergy is marked: ${await alg.innerText()}`)
+expect(await alg.evaluate(e => getComputedStyle(e).backgroundColor) === 'rgb(217, 45, 32)', 'white on red')
+expect(!(await ticket(F).locator('.ks-line[data-name="卤肉饭"] [data-testid=ks-allergy]').count()), 'nothing on the rice')
+await shot(kitchen, '19-allergy')
+await kitchen.click('[data-testid=ks-day]')
+await kitchen.locator('[data-testid=ks-day-card][data-name="盐酥鸡"] [data-testid=ks-allergy]').waitFor()
+await kitchen.click('[data-testid=ks-day]')
+step(`${F.public_no}'s note 少辣。花生过敏: 花生过敏 white on red with ⚠, 少辣 as it was, on the ticket and in 汇总`)
+
+// ---- read out loud: off at first; switched on, 试听, then a new order and a rush are said (KS22, Q9) ----
+await kitchen.addInitScript(() => {
+  window.__said = []
+  if (!('speechSynthesis' in window)) {
+    window.speechSynthesis = { speak () {}, getVoices () { return [] } }
+    window.SpeechSynthesisUtterance = function (text) { this.text = text }
+  }
+  window.speechSynthesis.speak = u => { if (u.text) window.__said.push(u.text) }
+  window.speechSynthesis.getVoices = () => []
+})
+await kitchen.reload()
+await ticket(F).waitFor()
+await kitchen.click('[data-testid=ks-set]')
+expect(await kitchen.locator('[data-testid=ks-settings] [data-set=voice] [data-v="0"].on').count() === 1, 'off at first')
+await kitchen.click('[data-testid=ks-settings] [data-set=voice] [data-v="1"]')
+await kitchen.click('[data-testid=ks-settings] [data-act=voice-try]')
+await until('试听 said', async () => (await kitchen.evaluate(() => window.__said)).includes('新外卖，12 号'))
+await shot(kitchen, '20-voice')
+await kitchen.click('[data-testid=ks-settings] [data-act=close]')
+await kitchen.mouse.click(960, 1050) // a touch of the screen lets it speak
+const G = await place([{ item_id: item('卤肉饭'), qty: 1 }], '褚')
+await ticket(G).waitFor()
+const said = async () => (await kitchen.evaluate(() => window.__said)).join(' | ')
+await until('the new order said', async () => /新自取，\S+ 号/.test(await said()))
+await api(desk, 'POST', `/merchant/order-items/${G.items[0].id}/rush`, {})
+await until('the rush said', async () => /，催单/.test(await said()))
+await kitchen.click('[data-testid=ks-set]')
+await kitchen.click('[data-testid=ks-settings] [data-set=voice] [data-v="0"]')
+await kitchen.click('[data-testid=ks-settings] [data-act=close]')
+step(`语音念出来 off at first; on, 试听 says 新外卖，12 号; then “${await said()}”`)
+await finish([D, E, F, G])
 
 if (errors.length) throw new Error('page errors:\n' + errors.join('\n'))
 console.log('kitchen screen e2e passed')

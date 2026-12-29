@@ -7,6 +7,7 @@
 import { inject, ref, type Ref } from 'vue'
 import { t } from '../../i18n'
 import type { DayCard } from '../../kitchenScreen'
+import KsText from './KsText.vue'
 import './ksStrings'
 
 defineProps<{ cards: DayCard[] }>()
@@ -22,7 +23,7 @@ const mins = (since: number) => Math.max(0, Math.floor((sec.value - since) / 600
       <section v-for="c in cards" :key="c.name" class="ks-dc" data-testid="ks-day-card" :data-name="c.name">
         <header><b>{{ c.name }}</b><span class="ks-dn" data-testid="ks-day-qty">{{ c.qty }}</span></header>
         <div v-for="(r, i) in c.rows" :key="i" class="ks-dr" :class="{ red: r.red, plain: !r.label }">
-          <span v-if="r.label" class="ks-dl">{{ r.label }}</span>
+          <span v-if="r.label" class="ks-dl"><KsText :text="r.label" /></span>
           <b v-if="r.label" class="ks-dq">{{ r.qty }}</b>
           <span class="ks-drefs">
             <button v-for="x in r.refs" :key="x.order" class="ks-dref" data-act="day-go" :data-order="x.order" @click="emit('go', x.order)">{{ x.label }}<template v-if="x.qty > 1"> ×{{ x.qty }}</template><small v-if="x.started">{{ t('ks.day_doing') }}</small></button>

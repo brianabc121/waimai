@@ -4,10 +4,11 @@
 // device, each change at once. The cooking target is the store's, shown here.
 // How to set up the screens and which to buy (§12) at the foot.
 import { ref } from 'vue'
-import { pick as pickName, t } from '../../i18n'
+import { locale, pick as pickName, t } from '../../i18n'
 import type { Station } from '../../types'
 import { darkOn, type KsSettings, type StationPick } from '../../kitchenScreen'
 import './ksStrings'
+import { canSpeak, say, unlockVoice } from './ksVoice'
 
 const props = defineProps<{ set: KsSettings; target: number; stations: Station[]; pick: StationPick }>()
 const emit = defineEmits<{ close: []; back: []; pick: [v: StationPick] }>()
@@ -26,6 +27,9 @@ async function toggleFull() {
   full.value = !!document.fullscreenElement
 }
 const s = props.set
+// 试听: what a new delivery sounds like on this device (KS22)
+const voiceOk = canSpeak()
+const tryVoice = () => say(t('ks.v.new', { kind: t('delivery'), no: t('ks.v.no', { n: 12 }) }), locale.value)
 </script>
 
 <template>
@@ -61,6 +65,11 @@ const s = props.set
           <label><input v-model="s.rush" type="checkbox" data-set="rush" /> {{ t('ks.s.rush') }}</label>
           <label><input v-model="s.void" type="checkbox" data-set="void" /> {{ t('ks.s.void') }}</label>
         </div></div>
+      <div class="ks-row"><span>{{ t('ks.s.voice') }}</span>
+        <div v-if="voiceOk" class="ks-seg" data-set="voice"><button :class="{ on: !s.voice }" data-v="0" @click="s.voice = false">{{ t('ks.s.voice_off') }}</button><button :class="{ on: s.voice }" data-v="1" @click="s.voice = true; unlockVoice()">{{ t('ks.s.voice_on') }}</button>
+          <button class="ks-try" data-act="voice-try" @click="tryVoice">🔊 {{ t('ks.s.voice_try') }}</button></div>
+        <span v-else class="ks-hint">{{ t('ks.s.voice_none') }}</span></div>
+      <p v-if="voiceOk" class="ks-hint">{{ t('ks.s.voice_h') }}</p>
       <p class="ks-hint">{{ t('ks.s.target', { n: target }) }}</p>
       <div class="ks-foot">
         <button class="ks-btn" data-act="full" @click="toggleFull">⛶ {{ t('ks.s.full') }}</button>
@@ -87,6 +96,7 @@ const s = props.set
 .ks-seg { display: flex; flex-wrap: wrap; gap: 6px; }
 .ks-seg button { border: 1px solid #d8ccbd; background: #fff; color: inherit; border-radius: 999px; padding: 7px 14px; font: inherit; font-weight: 600; cursor: pointer; }
 .ks-seg button.on { background: #1d232b; border-color: #1d232b; color: #fff; }
+.ks-seg .ks-try { margin-inline-start: 6px; }
 .ks-checks { display: flex; flex-wrap: wrap; gap: 8px 18px; }
 .ks-checks label { display: inline-flex; align-items: center; gap: 6px; }
 .ks-kinds { display: grid; gap: 6px; }

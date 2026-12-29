@@ -18,6 +18,7 @@ import { useHandoffCheck } from '../../handoffStaff'
 import HandoffCheckSheet from '../HandoffCheckSheet.vue'
 import type { Order, OrderItem, Station } from '../../types'
 import { clock, expoColumns, isOpen, lineBits, liveLines, stationDots, timerStart, tone } from '../../kitchenScreen'
+import KsText from './KsText.vue'
 import './ksStrings'
 
 const props = defineProps<{
@@ -110,12 +111,12 @@ const serve = (it: OrderItem) => props.run(() => post(`/merchant/bill-items/${it
           </div>
           <div v-if="o.sent_back" class="ks-xhint" data-testid="k-back-hint">{{ backHint(o) }}</div>
           <div v-if="addedTo(o)" class="ks-xwarn" data-testid="k-repack">{{ t('ks.x.repack', { n: o.bags ?? 1 }) }}</div>
-          <div v-if="orderNoteText(o) || o.note_change" class="ks-xnote" data-testid="kds-order-note">{{ t('order_note') }}: {{ orderNoteText(o) || t('oe.k.note_none') }}<span v-if="o.note_change" class="mk red" data-testid="kds-note-changed">{{ t('oe.k.note_changed') }}</span></div>
+          <div v-if="orderNoteText(o) || o.note_change" class="ks-xnote" data-testid="kds-order-note">{{ t('order_note') }}: <KsText :text="orderNoteText(o) || t('oe.k.note_none')" /><span v-if="o.note_change" class="mk red" data-testid="kds-note-changed">{{ t('oe.k.note_changed') }}</span></div>
           <label v-for="it in liveLines(o)" :key="it.id" class="ks-xck" :data-name="it.name">
             <input type="checkbox" :checked="check(o).ticked.has(it.id)" @change="tick(o, it)" />
             <span class="ks-xq">{{ it.qty }}</span>
             <span class="ks-xn"><b>{{ name(it) }}</b> <span v-if="it.gift" class="gift-tag" data-testid="gift-tag">{{ t('gf.tag') }}</span>
-              <small v-if="bits(it).length" data-testid="line-notes"><span v-for="(b, i) in bits(it)" :key="i" :class="{ red: b.red }">{{ b.note ? '✎ ' : '' }}{{ b.text }} </span></small></span>
+              <small v-if="bits(it).length" data-testid="line-notes"><span v-for="(b, i) in bits(it)" :key="i" :class="{ red: b.red }">{{ b.note && !b.allergy ? '✎ ' : '' }}<KsText :text="b.text" /> </span></small></span>
           </label>
           <div class="ks-xbags"><span>{{ t('bags') }}</span>
             <button :aria-label="'−'" @click="check(o).bags = Math.max(1, check(o).bags - 1)">−</button><b data-testid="ks-bags">{{ check(o).bags }}</b><button class="fill" :aria-label="'+'" @click="check(o).bags++">+</button></div>
@@ -149,8 +150,8 @@ const serve = (it: OrderItem) => props.run(() => post(`/merchant/bill-items/${it
           <div v-for="it in toServe(o)" :key="it.id" class="ks-xs" :data-name="it.name">
             <span class="ks-xq">{{ it.qty }}</span>
             <span class="ks-xn"><b>{{ name(it) }}</b> <span v-if="it.gift" class="gift-tag" data-testid="gift-tag">{{ t('gf.tag') }}</span>
-              <small v-if="it.round_tags?.length" class="red">※ {{ it.round_tags.join(' · ') }}</small>
-              <small v-if="bits(it).length" data-testid="line-notes"><span v-for="(b, i) in bits(it)" :key="i" :class="{ red: b.red }">{{ b.note ? '✎ ' : '' }}{{ b.text }} </span></small></span>
+              <small v-if="it.round_tags?.length" class="red">※ <KsText :text="it.round_tags.join(' · ')" /></small>
+              <small v-if="bits(it).length" data-testid="line-notes"><span v-for="(b, i) in bits(it)" :key="i" :class="{ red: b.red }">{{ b.note && !b.allergy ? '✎ ' : '' }}<KsText :text="b.text" /> </span></small></span>
             <button class="ks-xserve" data-act="serve" @click="serve(it)">{{ t('ks.x.serve') }}</button>
           </div>
         </div>
