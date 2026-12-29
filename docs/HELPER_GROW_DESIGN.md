@@ -491,7 +491,7 @@ worker 加两个任务 `helper_learn`（每天）、`helper_weekly`（每周一�
 
 ### 18.1 落实记录
 
-**第一批“会记”（2026-12-29，迁移 00548）**：只记不学，先攒数据。
+**第一批“会记”（2026-12-29，PR #851，迁移 00548）**：只记不学，先攒数据。
 
 - 记下的东西：新表 `helper_picks`（打字查了以后点了哪条、排第几，一条没点也记；“刚才问的是这个吗？”的回答也挂在这里，`taught` 列）、`helper_walks`（带我去从哪来：问答 / 打字点的 / 提示 / 别的，走到第几步，怎么结束：走完 / 去了别的页面 / 自己关了 / 等太久 / 页面上找不到那一步，断在哪一步）；`helper_asks` 加 👎 的原因（`wrong`）、后来自己找到的（`taught`、`taught_entry`）、客服标的答案（`support_as`、`support_entries`、谁什么时候标的）和网络哈希。问句照 ZS14 打码，网络地址只存哈希（IPv4 前 24 位、IPv6 前 48 位，同一个网络的几台设备算一伙，第二批防刷用）。30 天清掉问句、账号、设备和网络；`helper_picks`、`helper_walks` 一年后整行删。
 - 接口：顾客 `/customer/helper/picks|walks|asks/:id/taught`，员工 `/help/picks|walks|asks/:id/taught`，`/result` 多一个 `wrong`；平台 `GET /admin/helper/grow`（成长标签）、`POST /admin/support/:party/helper-asks/:id/answer`（答案是…）。目录接口多一个 `teach`，设置 `HELPER_ASK_TEACH`（默认问，填 `false` 不问）。
