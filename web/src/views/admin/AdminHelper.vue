@@ -474,7 +474,7 @@ function missLearn(l: MissLearn): string {
       <h3 class="fh-set-h">{{ t('ad.fh.s.learn') }}</h3>
       <label class="fh-row"><span><b>{{ t('ad.fh.s.learn_on') }}</b><small>{{ t('ad.fh.s.learn_on_hint') }}</small></span>
         <input type="checkbox" class="as-switch" :checked="onOf('HELPER_LEARN_ON')" data-testid="fh-learn-on" @change="flip('HELPER_LEARN_ON', ($event.target as HTMLInputElement).checked)" /></label>
-      <div class="fh-row"><span><b>{{ t('ad.fh.s.learn_kinds') }}</b><small>{{ t('ad.fh.s.learn_kinds_hint') }}；{{ t('ad.fh.s.learn_card_hint') }}</small></span>
+      <div class="fh-row"><span><b>{{ t('ad.fh.s.learn_kinds') }}</b><small>{{ t('ad.fh.s.learn_kinds_hint') }}；{{ t('ad.fh.s.learn_card_hint') }}；{{ t('ad.fh.s.learn_tip_hint') }}</small></span>
         <div class="fh-ons"><label v-for="k in LEARN_KINDS" :key="k"><input v-model="learnOn" type="checkbox" class="as-switch" :value="k" :data-testid="'fh-learn-kind-' + k" />{{ t('ad.fh.s.lk.' + k) }}</label></div></div>
       <label class="fh-row"><span><b>{{ t('ad.fh.s.review') }}</b><small>{{ t('ad.fh.s.review_hint') }}</small></span>
         <input type="checkbox" class="as-switch" :checked="keys.HELPER_LEARN_REVIEW === 'true'" data-testid="fh-learn-review" @change="flip('HELPER_LEARN_REVIEW', ($event.target as HTMLInputElement).checked)" /></label>
@@ -515,7 +515,7 @@ function missLearn(l: MissLearn): string {
             <th class="right">{{ t('ad.fh.t.ignored') }}</th><th class="right">{{ t('ad.fh.t.never') }}</th><th class="right">{{ t('ad.fh.t.quieted') }}</th><th class="right">{{ t('ad.fh.t.rate') }}</th><th></th></tr></thead>
           <tbody>
             <tr v-for="x in tips" :key="x.id" :class="{ 'fh-auto-paused': x.auto }" data-testid="fh-tip" :data-tip="x.id">
-              <td><div><span v-if="x.own" class="fh-chip on">{{ t('ad.fh.o.own') }}</span> {{ x.text }}</div><div class="muted small">{{ sideName(x.side) }} · {{ t('ad.fh.t.kind.' + x.kind) }} · {{ x.page || t('ad.fh.t.any_page') }}<template v-if="x.go_title"> · {{ t('ad.fh.t.goes', { v: x.go_title }) }}</template><template v-if="x.until"> · {{ t('ad.fh.o.until', { d: x.until }) }}</template></div>
+              <td><div><span v-if="x.own" class="fh-chip on">{{ t('ad.fh.o.own') }}</span><span v-if="x.learned" class="fh-chip on" data-testid="fh-tip-auto">{{ t('ad.fh.a.auto') }}</span> {{ x.text }}</div><div class="muted small">{{ sideName(x.side) }} · {{ t('ad.fh.t.kind.' + x.kind) }} · {{ x.page || t('ad.fh.t.any_page') }}<template v-if="x.go_title"> · {{ t('ad.fh.t.goes', { v: x.go_title }) }}</template><template v-if="x.until"> · {{ t('ad.fh.o.until', { d: x.until }) }}</template></div>
                 <div v-if="x.own" class="row small"><button class="btn small" data-testid="fh-own-edit" @click="editOwn(x)">{{ t('edit') }}</button><button class="btn small link" data-testid="fh-own-drop" @click="dropOwn(x)">{{ t('delete') }}</button></div></td>
               <td class="right">{{ x.shown }}</td><td class="right">{{ x.clicked }}</td><td class="right">{{ x.ok }}</td><td class="right">{{ x.ignored }}</td>
               <td class="right">{{ x.never }}</td><td class="right">{{ x.quieted }}</td><td class="right">{{ pct(x.ignored, x.shown) }}</td>

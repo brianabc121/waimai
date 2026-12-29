@@ -55,6 +55,34 @@ func (s *Server) helperAdminRoutes(admin *gin.RouterGroup) {
 	// what people look for that the app does not have (第三批, ZS63)
 	admin.GET("/helper/wishes", s.adminHelperWishes)
 	admin.POST("/helper/wishes/:id/:act", s.adminHelperWishAct)
+	// the weekly check at once, going on after it stopped the learning (ZS78),
+	// and the list for the people who write the code (ZS64)
+	admin.POST("/helper/learn/weekly", s.adminHelperWeeklyRun)
+	admin.POST("/helper/learn/resume", s.adminHelperLearnResume)
+	admin.GET("/helper/fixes", s.adminHelperFixes)
+	admin.POST("/helper/fixes/:id/:act", s.adminHelperFixAct)
+}
+
+func (s *Server) adminHelperWeeklyRun(c *gin.Context) {
+	out, err := s.App.HelperWeeklyNow(c)
+	reply(c, out, err)
+}
+
+func (s *Server) adminHelperLearnResume(c *gin.Context) {
+	reply(c, gin.H{"ok": true}, s.App.HelperLearnResume(c, currentUser(c).ID))
+}
+
+func (s *Server) adminHelperFixes(c *gin.Context) {
+	out, err := s.App.HelperFixesOf(c, c.Query("side"))
+	reply(c, gin.H{"items": out}, err)
+}
+
+func (s *Server) adminHelperFixAct(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.HelperFixAct(c, currentUser(c).ID, id, c.Param("act")))
 }
 
 func (s *Server) adminHelperWishes(c *gin.Context) {

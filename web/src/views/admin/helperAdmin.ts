@@ -37,6 +37,8 @@ export interface GrowWeek {
   week: string; asks: number; sure: number; found: number; model: number; missed: number
   taught_yes: number; taught_no: number; taught_seen: number; wrong: number; support: number
   picks: number; unpicked: number; walks: number; walk_done: number; walk_missing: number; cost_usd: number | null
+  // 第三批下: what the nights learned (ZS79)
+  learned: number; promoted: number; withdrawn: number; held: number
 }
 export interface GrowRef { side: Side; entry: string; title: string; anchor?: string; n: number; people: number }
 export interface Grow {
@@ -44,15 +46,30 @@ export interface Grow {
   broken: GrowRef[]; no_button: GrowRef[]; since: string | null; learning: boolean
   // 第二批: when it learns (Manila), and the last learning's
   learn_at: string; last_run: LearnRun | null
+  // 第三批下: the weekly check (ZS78), whether it stopped the learning, the
+  // wishes most wanted and the list's new things this week (ZS79)
+  weekly: Weekly | null; frozen: boolean; top_wishes: Wish[]; fixes_new: number
 }
+// the weekly check (docs/HELPER_GROW_DESIGN.md ZS78, 效果图 10)
+export interface WeekSearch { n: number; top1: number; top3: number }
+export interface WeekModel { eval_id: number; n: number; right: number; choose: number; none: number; wrong: number; failed: number; lost: number }
+export interface WeekLearnt { id: number; kind: LearnKind; phrase: string; status: LearnStatus; entries: Ref[] }
+export interface WeekLost { side: Side; lang: string; q: string; want: Ref[]; top: Ref[]; culprits: WeekLearnt[] }
+export type WeekWorse = 'top1' | 'top3' | 'lost' | 'model_right' | 'model_wrong' | 'model_lost'
+export interface WeekCheck {
+  search: WeekSearch; before?: WeekSearch; lost: WeekLost[]; lost_n: number
+  model?: WeekModel; model_before?: WeekModel; model_why?: '' | 'no_model' | 'running' | 'failed'; worse: WeekWorse[]; fixes: number
+}
+export interface Weekly { id: number; day: string; started_at: string; ended_at: string | null; check: WeekCheck; frozen: boolean; resumed_at: string | null; resumed_by: string }
 export interface LearnRun { id: number; day: string; started_at: string; ended_at: string | null; counts: Record<string, number>; held: Record<string, number> }
 // what was learned (docs/HELPER_GROW_DESIGN.md §12 1., 效果图 04、05)
 // 第三批: card an answer, choose a 你想做哪个？ (ZS59); trial tried on half (ZS74),
 // waiting for the platform's 用上 (ZS80); wish (ZS63) only on 没找到的问题
-export type LearnKind = 'word' | 'order' | 'card' | 'choose' | 'wish'
+// (第三批下) tip a tip on the page people ask on (ZS61)
+export type LearnKind = 'word' | 'order' | 'card' | 'choose' | 'tip' | 'wish'
 export type LearnStatus = 'checking' | 'hold' | 'waiting' | 'trial' | 'watch' | 'live' | 'withdrawn' | 'merged'
 export const LEARN_STATUSES: LearnStatus[] = ['waiting', 'trial', 'watch', 'live', 'checking', 'hold', 'withdrawn', 'merged']
-export const LEARN_KINDS_SHOWN: LearnKind[] = ['word', 'order', 'card', 'choose']
+export const LEARN_KINDS_SHOWN: LearnKind[] = ['word', 'order', 'card', 'choose', 'tip']
 // how an answer in trial goes (ZS74)
 export interface TrialCount { a: number; b: number; a_found: number; b_found: number; a_bad: number; b_bad: number; round: number }
 export interface Learned {
@@ -63,6 +80,8 @@ export interface Learned {
   // of an answer: the card it wrote, its trial, and till when it waits for 用上
   card?: { id: number; entry_id: string; title: Record<string, string>; say: Record<string, string> }
   trial?: TrialCount; trial_until?: string | null; wait_until?: string | null
+  // of a tip: what it says on its page (the phrase), and its id among the tips
+  tip?: string; tip_id?: string
 }
 export interface LearnedList { items: Learned[]; counts: Record<string, number> }
 export interface LearnCount {
@@ -82,7 +101,7 @@ export interface LearnedOf extends Learned {
 // the entry the phrase leads to already
 export const LEARN_WHYS = ['week', 'against', 'suspect', 'devices', 'stores', 'people', 'empty', 'veiled', 'link', 'digits', 'little', 'long', 'name',
   'banned', 'sensitive', 'regress', 'no_model', 'model_no', 'model_unsure', 'model_failed', 'limit', 'admin', 'bad', 'faded', 'gone',
-  'money', 'same', 'write_failed', 'write_dropped', 'unused', 'trial_bad', 'trial_worse', 'trial_few']
+  'money', 'same', 'write_failed', 'write_dropped', 'unused', 'trial_bad', 'trial_worse', 'trial_few', 'tip_paused', 'tip_done']
 export const learnWhy = (w: string) => LEARN_WHYS.includes(w) ? w : 'conflict'
 export interface Word { id: number; side: Side; entry: string; title: string; lang: string; word: string; by: string; created_at: string
   // src: the platform's, or learned (第二批), the thing it was learned as
@@ -113,6 +132,8 @@ export interface TipRow {
   paused: boolean; auto: boolean; paused_at?: string; paused_by?: string
   // the platform wrote it (n: its number), said until that day
   own: boolean; n?: number; until?: string
+  // the hippo wrote it (第三批下, ZS61): its thing learned
+  learned?: number
 }
 
 // the platform's own tip (docs/HELPER_DESIGN.md §12.9) and what one can pick
@@ -138,6 +159,8 @@ export interface EvalRun {
   n: number; done: number; top1: number; top3: number; in_cands: number
   right: number; choose: number; none: number; wrong: number; failed: number
   cost_usd: number; calls: number; error: string; created_at: string; finished_at: string | null
+  // the weekly check ran it (第三批下, ZS78)
+  auto?: boolean
   results?: EvalRow[]
 }
 export interface EvalRow {
@@ -157,8 +180,8 @@ export const LANG_NAMES: Record<string, string> = {
 }
 export const langName = (k: string) => LANG_NAMES[k] ?? k
 
-export { ASK_DEFAULT, ASK_KEYS, LEARN_DEFAULT, LEARN_KEYS, LEARN_KINDS, TIP_DEFAULT, TIP_KEYS, askLimits, askLimitsText, asTestLines, learnKinds, learnKindsText, learnLimits, learnLimitsText, pct, tipLimits, tipLimitsText, wordsOf } from './helperLimits'
-export type { AskLimits, LearnLimits, TipLimits } from './helperLimits'
+export { ASK_DEFAULT, ASK_KEYS, FIX_KINDS, LEARN_DEFAULT, LEARN_KEYS, LEARN_KINDS, TIP_DEFAULT, TIP_KEYS, askLimits, askLimitsText, asTestLines, fixLine, fixesMarkdown, learnKinds, learnKindsText, learnLimits, learnLimitsText, pct, points, tipLimits, tipLimitsText, wordsOf } from './helperLimits'
+export type { AskLimits, Fix, FixKind, LearnLimits, TipLimits } from './helperLimits'
 
 extend({
   'ad.fh.sub': ['顾客、商家后台、总部、工作台和平台后台右下角的“问一问”和小河马：大家问了什么、哪里没找到、平台补的叫法和答案、开关、提示和模型评测。',
@@ -341,6 +364,63 @@ extend({
   'ad.fh.l.why.unused': ['14 天没人点“用上”', 'Nobody pressed “Use it” in 14 days'],
   'ad.fh.l.why.trial_bad': ['试用时 A 有两次不好', 'Two bad ones of A in its trial'], 'ad.fh.l.why.trial_worse': ['试用时找到率比照旧的低', 'Found less often than before in its trial'],
   'ad.fh.l.why.trial_few': ['试了两轮问的人还是太少', 'Too few asked in two rounds of trial'],
+  // 第三批下 (docs/HELPER_GROW_DESIGN.md ZS61, ZS64, ZS78, ZS79)
+  'ad.fh.s.lk.tip': ['自动提示', 'Tips'], 'ad.fh.s.ln.tips': ['每晚提示', 'Tips a night'],
+  'ad.fh.s.learn_tip_hint': ['自动提示：最难找的做法如果大家多半在同一页问，就在那一页加一条发呆提示（用目录里的标题和在哪拼，不用模型，一页最多一条）',
+    'Tips: one of the hardest to find, asked mostly on one page, gets a tip there (the catalog’s title and place in a pattern, no model; one a page)'],
+  'ad.fh.l.k.tip': ['提示', 'Tip'], 'ad.fh.l.tip_on': ['在', 'On'],
+  'ad.fh.l.tip_h': ['小河马在这一页说', 'What the hippo says on the page'], 'ad.fh.l.tip_where': ['在 {p} 停下来时说，照发呆提示的规矩（每天几句、没人理就暂停）', 'Said when someone stops on {p}, by the tips’ rules (a few a day, paused when nobody hears it)'],
+  'ad.fh.l.c.tip_page': ['多半在这一页问', 'Mostly asked on this page'], 'ad.fh.l.c.tip_page_ok': ['问它的人一半以上在这一页问，这一页还没有别的自动提示', 'More than half who asked for it did on this page, which has no other tip of the hippo’s'],
+  'ad.fh.l.c.tip_text': ['话用目录里的字拼', 'Put together from the catalog'], 'ad.fh.l.c.tip_text_ok': ['标题和在哪都是目录里的原字，12 种语言现成，不超过 40 个字', 'The catalog’s own title and place, in all 12 languages, at most 40 characters'],
+  'ad.fh.l.why.tip_paused': ['显示了很多次没人理，自动暂停了', 'Shown often and heard by nobody: paused by itself'],
+  'ad.fh.l.why.tip_done': ['用了 30 天，那一页不再常问它，自动收起', 'In use 30 days, and its page no longer asks for it much: put away'],
+  'ad.fh.e.auto': ['每周一体检', 'Weekly check'],
+  'ad.fh.g.k.sure': ['本地直接答', 'Answered at once'], 'ad.fh.g.k.model': ['问模型', 'Model asked'], 'ad.fh.g.k.cost': ['花了（上周 / 前一周）', 'Cost (last week / before)'],
+  'ad.fh.g.k.learned': ['学会', 'Learned'], 'ad.fh.g.k.promoted': ['转正', 'Everyone’s now'], 'ad.fh.g.k.withdrawn': ['撤回', 'Taken back'], 'ad.fh.g.k.held': ['扣下', 'Held'],
+  'ad.fh.g.top_wishes': ['想要的功能前 5 条', 'The 5 most wanted'], 'ad.fh.g.fixes_new': ['改进单这周新多出来的', 'New on the list this week'], 'ad.fh.g.check': ['体检', 'The check'],
+  // 每周一体检 (ZS78, 效果图 10)
+  'ad.fh.wk.title': ['每周一体检', 'The weekly check'], 'ad.fh.wk.run': ['立刻体检一次', 'Check now'],
+  'ad.fh.wk.hint': ['每周一马尼拉时间 04:00 自动跑：本地搜索跑一遍代码里的测试句和活的测试句，模型评测也自动跑一次（花的钱记在评测里，不占每天的预算），和上周比。任何一项差 2 个点以上，或者上周对的这周有 5 句以上不对了，自动学就先停一停：已经学会的照常用，夜里不学新的，等平台点“看过了，继续学”。',
+    'Each Monday at 04:00 Manila: the server’s search on the code’s test sentences and the live ones, and the model’s evaluation by itself (its cost the evaluation’s, not the day’s budget), against the week before. Two points worse in anything, or five that were right and are not, and the learning stops for a while: what it learned stays in use, nothing new is learned by night, until the platform says to go on.'],
+  'ad.fh.wk.none': ['还没体检过。', 'Not checked yet.'],
+  'ad.fh.wk.when': ['{d} 那一周（{at}）', 'The week of {d} ({at})'], 'ad.fh.wk.n': ['· {n} 句测试句', '· {n} test sentences'],
+  'ad.fh.wk.now': ['这周', 'This week'], 'ad.fh.wk.before': ['上周', 'The week before'],
+  'ad.fh.wk.k.top1': ['本地搜索第一条就对', 'Search: the first right'], 'ad.fh.wk.k.top3': ['本地搜索前 3 条里有', 'Search: in the first three'],
+  'ad.fh.wk.k.model_right': ['模型答对（含选项里有）', 'Model right (or among its choices)'], 'ad.fh.wk.k.model_wrong': ['模型答错', 'Model wrong'],
+  'ad.fh.wk.model_why.no_model': ['现在不问模型，模型评测没跑。', 'No model is asked now: no evaluation.'],
+  'ad.fh.wk.model_why.running': ['已经有一次评测在跑，这周的模型评测没跑。', 'An evaluation was running: none this week.'],
+  'ad.fh.wk.model_why.failed': ['模型评测没跑完。', 'The evaluation did not finish.'],
+  'ad.fh.wk.first': ['第一次体检，下周开始和上周比。', 'The first check: compared from next week.'],
+  'ad.fh.wk.fine': ['和上周比没有变差。', 'No worse than the week before.'], 'ad.fh.wk.fine_short': ['没有变差', 'No worse'],
+  'ad.fh.wk.worse': ['比上周差：{w}', 'Worse than the week before: {w}'],
+  'ad.fh.wk.w.top1': ['本地搜索第一条就对的少了', 'fewer first right'], 'ad.fh.wk.w.top3': ['本地搜索前 3 条里有的少了', 'fewer in the first three'],
+  'ad.fh.wk.w.lost': ['上周搜得到的有 5 句以上搜不到了', 'five or more found before are not'],
+  'ad.fh.wk.w.model_right': ['模型答对的少了', 'the model right less often'], 'ad.fh.wk.w.model_wrong': ['模型答错的多了', 'the model wrong more often'],
+  'ad.fh.wk.w.model_lost': ['上周模型答对的有 5 句以上答错了', 'five or more the model had right are not'],
+  'ad.fh.wk.frozen': ['自动学先停一停了：{w}。已经学会的照常用，夜里不学新的。看看下面体检里是哪几句。', 'The learning stopped for a while: {w}. What it learned stays in use; nothing new is learned by night. See which sentences in the check below.'],
+  'ad.fh.wk.resume': ['看过了，继续学', 'Seen it, go on learning'],
+  'ad.fh.wk.lost': ['上周搜得到、这周搜不到的（{n} 句）', 'Found the week before, not now ({n})'],
+  'ad.fh.wk.want': ['应该是：{w}', 'Should be: {w}'], 'ad.fh.wk.top': ['· 现在前 3 条：{w}', '· the first three now: {w}'],
+  'ad.fh.wk.no_culprit': ['不是这周学到的东西让它变的（可能是目录或平台补的改了）。', 'Nothing learned since did it (the catalog or the platform’s words may have changed).'],
+  'ad.fh.wk.culprit': ['没有这一样就又搜得到：{k}「{p}」→ {e}', 'Found again without: {k} “{p}” → {e}'],
+  'ad.fh.wk.withdraw_q': ['撤回「{p}」？撤回以后 90 天不再自动学。', 'Withdraw “{p}”? It is not learned again for 90 days.'],
+  // 给开发的改进单 (ZS64)
+  'ad.fh.fx.title': ['给开发的改进单', 'For the people who write the code'],
+  'ad.fh.fx.hint': ['每周一自动生成：带路断了、按钮不在那（7 天至少 3 个人）、最难找的前 10 条、该抄进测试集的测试句、想要的功能前 10 条。可以复制成一段话交给写代码的人（或贴进 Claude、codex 的对话）；改好了的下周还在出就重新列出来，忽略的不再列。',
+    'Made each Monday: ways that broke and buttons not there (3 people in 7 days at least), the 10 hardest to find, the live sentences to copy into the test set, the 10 most wanted. Copy it as one text for the people who write the code (or a Claude or codex conversation); one done that comes again next week is listed again, one ignored is not.'],
+  'ad.fh.fx.copy': ['复制成一段话', 'Copy as text'], 'ad.fh.fx.copied': ['已复制 {n} 条', '{n} copied'],
+  'ad.fh.fx.not_copied': ['浏览器不让复制，{n} 条都在下面的框里，请自己选中复制', 'The browser would not copy them: all {n} are in the box below, to copy by hand'],
+  'ad.fh.fx.empty': ['现在没有要改的。', 'Nothing to change now.'],
+  'ad.fh.fx.k.broken_step': ['带路断了', 'Ways that broke'], 'ad.fh.fx.k.no_button': ['按钮不在那', 'Button not there'], 'ad.fh.fx.k.hard': ['最难找', 'Hardest to find'],
+  'ad.fh.fx.k.test': ['测试句', 'Test sentences'], 'ad.fh.fx.k.wish': ['想要的功能', 'Wanted'],
+  'ad.fh.fx.k_hint.broken_step': ['目录的位置和页面对不上了，或者手机上藏起来了：改目录或页面', 'The catalog’s place and the page differ, or it hides on phones: mend the catalog or the page'],
+  'ad.fh.fx.k_hint.no_button': ['按钮改名或挪了没同步目录', 'A button renamed or moved, the catalog not with it'],
+  'ad.fh.fx.k_hint.hard': ['改界面：按钮挪个地方、改个名字', 'Mend the screen: move or rename the button'],
+  'ad.fh.fx.k_hint.test': ['抄进 internal/help/testdata/questions.json，CI 就管住了', 'Copy into internal/help/testdata/questions.json, and CI keeps them'],
+  'ad.fh.fx.k_hint.wish': ['排开发', 'Plan them'],
+  'ad.fh.fx.people': ['{n} 人', '{n} people'], 'ad.fh.fx.week': ['{d} 那周', 'Week of {d}'], 'ad.fh.fx.again': ['又出现了', 'Again'],
+  'ad.fh.fx.done': ['改好了', 'Done'], 'ad.fh.fx.ignored': ['忽略', 'Ignore'], 'ad.fh.fx.handled': ['处理过的（{n}）', 'Handled ({n})'],
+  'ad.fh.fx.st.done': ['改好了', 'Done'], 'ad.fh.fx.st.ignored': ['忽略', 'Ignored'], 'ad.fh.fx.st.new': ['没改', 'Open'],
   // 想要的功能 (ZS63, 效果图 07)
   'ad.fh.wi.title': ['想要的功能', 'What people want'],
   'ad.fh.wi.hint': ['大家在找、系统里确实没有的：一组问题至少 3 个人、2 个商户问过，谁都没找到过，客服也没标过答案（或者客服标了“系统没有”）。小河马回答这组问题时会多说一句“已经帮你记下了”。',

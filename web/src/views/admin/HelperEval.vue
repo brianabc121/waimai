@@ -83,7 +83,7 @@ onBeforeUnmount(() => { gone = true; clearTimeout(timer) })
             <th class="right">{{ t('ad.fh.e.wrong') }}</th><th class="right">{{ t('ad.fh.e.failed') }}</th><th class="right">{{ t('ad.fh.e.cost') }}</th><th></th></tr></thead>
           <tbody>
             <tr v-for="r in page.runs" :key="r.id" :class="{ on: open?.id === r.id }" data-testid="fh-eval-row" :data-status="r.status">
-              <td class="nowrap">{{ fmtDateTime(r.created_at) }}<div class="muted small">{{ r.by }} · {{ t('ad.fh.e.status.' + r.status) }}<template v-if="r.status !== 'done'"> {{ r.done }}/{{ r.n }}</template></div></td>
+              <td class="nowrap">{{ fmtDateTime(r.created_at) }}<div class="muted small">{{ r.auto ? t('ad.fh.e.auto') : r.by }} · {{ t('ad.fh.e.status.' + r.status) }}<template v-if="r.status !== 'done'"> {{ r.done }}/{{ r.n }}</template></div></td>
               <td>{{ r.model }}<div class="muted small">{{ t('ad.fh.e.catalog', { c: r.catalog, v: r.platform_v }) }}</div></td>
               <td class="right" data-testid="fh-eval-top1">{{ share(r, r.top1) }}</td><td class="right" data-testid="fh-eval-top3">{{ share(r, r.top3) }}</td><td class="right">{{ share(r, r.in_cands) }}</td>
               <td class="right" data-testid="fh-eval-right">{{ share(r, r.right) }}</td><td class="right">{{ share(r, r.choose) }}</td><td class="right">{{ share(r, r.none) }}</td>

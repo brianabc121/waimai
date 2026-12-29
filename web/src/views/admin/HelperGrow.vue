@@ -5,15 +5,20 @@
 // whole week against the one before; where 带我去 broke and where people said
 // the button was not there; and (第二批) what it learned by night, the words
 // and orders, HelperLearned; (第三批上) the answers it wrote there too, and
-// what people want that the app does not have, HelperWishes. Nothing here is
-// money but the model's cost of all sides.
+// what people want that the app does not have, HelperWishes; (第三批下) the
+// weekly check, which stops the learning for a while when it came out worse
+// (ZS78, HelperWeekly), the report filled in (ZS79), and the list for the
+// people who write the code (ZS64, HelperFixes). Nothing here is money but
+// the model's cost of all sides.
 import { computed, ref, watch } from 'vue'
-import { get } from '../../api'
+import { get, post } from '../../api'
 import { t } from '../../i18n'
 import { usd } from './aiUsage'
 import { fmtDateTime } from './util'
 import HelperLearned from './HelperLearned.vue'
 import HelperWishes from './HelperWishes.vue'
+import HelperWeekly from './HelperWeekly.vue'
+import HelperFixes from './HelperFixes.vue'
 import { pct, type Grow, type GrowWeek, type Side } from './helperAdmin'
 
 const props = defineProps<{ side: Side | '' }>()
@@ -45,12 +50,30 @@ function line(k: string, f: (w: GrowWeek) => number, asRate = false, good: 1 | -
 const report = computed<Line[]>(() => [
   line('asks', w => w.asks),
   line('found', w => rate(w.found, w.asks), true),
+  line('sure', w => rate(w.sure, w.asks), true),
+  line('model', w => w.model, false, -1),
   line('missed', w => w.missed, false, -1),
   line('taught_yes', w => w.taught_yes),
   line('wrong', w => w.wrong, false, -1),
   line('support', w => w.support, false, -1),
   line('walk_done', w => rate(w.walk_done, w.walks), true),
+  line('learned', w => w.learned),
+  line('promoted', w => w.promoted),
+  line('withdrawn', w => w.withdrawn, false, -1),
+  line('held', w => w.held, false, -1),
 ])
+const cost = computed(() => last.value?.cost_usd == null ? '' : usd(last.value.cost_usd) + (before.value?.cost_usd == null ? '' : ' / ' + usd(before.value.cost_usd)))
+// the learning stopped for a while (ZS78): the platform looked, and goes on
+const resuming = ref(false)
+async function resume() {
+  if (resuming.value) return
+  resuming.value = true
+  try {
+    await post('/admin/helper/learn/resume')
+    await load()
+  } catch (e) { error.value = (e as Error).message } finally { resuming.value = false }
+}
+const frozenWhy = computed(() => (g.value?.weekly?.check.worse ?? []).map(w => t('ad.fh.wk.w.' + w)).join('、'))
 const weeks = computed(() => [...(g.value?.weeks ?? [])].reverse())
 const keysOf = (m: Record<string, number> | undefined) => Object.keys(m ?? {}).sort()
 // the banner: when it learns, and what the last learning did
@@ -60,7 +83,7 @@ const banner = computed(() => {
   let s = v.learning ? t('ad.fh.g.learning', { at: v.learn_at }) : t('ad.fh.g.keeping')
   const r = v.last_run
   if (v.learning && r) {
-    s += r.ended_at ? t('ad.fh.g.last_run', { d: r.day, n: (r.counts.word ?? 0) + (r.counts.order ?? 0) + (r.counts.card ?? 0), h: Object.values(r.held ?? {}).reduce((a, b) => a + b, 0), w: (r.counts.withdrawn ?? 0) + (r.counts.faded ?? 0) })
+    s += r.ended_at ? t('ad.fh.g.last_run', { d: r.day, n: (r.counts.word ?? 0) + (r.counts.order ?? 0) + (r.counts.card ?? 0) + (r.counts.tip ?? 0), h: Object.values(r.held ?? {}).reduce((a, b) => a + b, 0), w: (r.counts.withdrawn ?? 0) + (r.counts.faded ?? 0) })
       : t('ad.fh.g.running', { d: fmtDateTime(r.started_at) })
   }
   return s + (v.since ? t('ad.fh.g.since', { d: fmtDateTime(v.since) }) : '')
@@ -71,6 +94,10 @@ const banner = computed(() => {
   <div class="fh-grow" data-testid="fh-grow">
     <div v-if="error" class="banner bad">{{ error }}</div>
     <template v-if="g">
+      <div v-if="g.frozen" class="banner bad fh-frozen" data-testid="fh-grow-frozen">
+        <span>{{ t('ad.fh.wk.frozen', { w: frozenWhy || t('ad.fh.wk.w.top3') }) }}</span>
+        <button class="btn small" :disabled="resuming" data-testid="fh-grow-resume" @click="resume">{{ t('ad.fh.wk.resume') }}</button>
+      </div>
       <div class="banner" data-testid="fh-grow-learning">{{ banner }}</div>
 
       <div class="card" data-testid="fh-grow-report">
@@ -79,12 +106,23 @@ const banner = computed(() => {
         <table class="data">
           <thead><tr><th></th><th class="right">{{ t('ad.fh.g.this') }}</th><th class="right">{{ t('ad.fh.g.before') }}</th></tr></thead>
           <tbody><tr v-for="r in report" :key="r.k" :data-testid="'fh-grow-r-' + r.k"><td>{{ t('ad.fh.g.k.' + r.k) }}</td>
-            <td class="right"><b>{{ r.now }}</b> <span v-if="r.dir" :class="r.good ? 'fh-good' : 'fh-bad'">{{ r.dir > 0 ? '▲' : '▼' }}</span></td><td class="right muted">{{ r.was }}</td></tr></tbody>
+            <td class="right"><b>{{ r.now }}</b> <span v-if="r.dir" :class="r.good ? 'fh-good' : 'fh-bad'">{{ r.dir > 0 ? '▲' : '▼' }}</span></td><td class="right muted">{{ r.was }}</td></tr>
+            <tr v-if="cost" data-testid="fh-grow-r-cost"><td>{{ t('ad.fh.g.k.cost') }}</td><td colspan="2" class="right">{{ cost }}</td></tr></tbody>
         </table>
+        <div class="fh-report-more">
+          <div data-testid="fh-grow-r-wishes"><b class="small">{{ t('ad.fh.g.top_wishes') }}</b>
+            <div v-if="!g.top_wishes.length" class="muted small">{{ t('ad.fh.wi.empty') }}</div>
+            <div v-for="w in g.top_wishes" :key="w.id" class="small">{{ w.phrase }} <span class="muted">· {{ t('ad.fh.fx.people', { n: Math.round(w.people) }) }}</span></div></div>
+          <div class="small" data-testid="fh-grow-r-fixes"><b>{{ t('ad.fh.g.fixes_new') }}</b> {{ g.fixes_new }}</div>
+          <div class="small" data-testid="fh-grow-r-check"><b>{{ t('ad.fh.g.check') }}</b>
+            {{ !g.weekly ? t('ad.fh.wk.none') : g.weekly.check.worse.length ? t('ad.fh.wk.worse', { w: frozenWhy }) : t('ad.fh.wk.fine_short') }}</div>
+        </div>
       </div>
 
+      <HelperWeekly :weekly="g.weekly" @ran="load" />
       <HelperLearned :side="side" @ran="load" />
       <HelperWishes :side="side" />
+      <HelperFixes :key="g.weekly?.ended_at ?? ''" :side="side" />
 
       <div class="card flush">
         <div class="head"><h3>{{ t('ad.fh.g.weeks') }}</h3></div>
@@ -129,4 +167,6 @@ const banner = computed(() => {
 .fh-good { color: #2a6b3a; font-size: 11px; }
 .fh-bad { color: #a02c20; font-size: 11px; }
 .fh-pad { padding: 0 12px; }
+.fh-frozen { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.fh-report-more { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; margin-top: 10px; }
 </style>

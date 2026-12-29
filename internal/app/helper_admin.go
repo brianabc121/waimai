@@ -100,9 +100,16 @@ func (a *App) helperStale() {
 }
 
 func (a *App) readHelperOverlay(ctx context.Context) (*help.Overlay, error) {
+	return a.readHelperOverlaySkip(ctx, 0)
+}
+
+// readHelperOverlaySkip is what the platform added without one thing
+// learned (its helper_learned row skip): what the weekly check tries, to
+// see which thing learned lost a test sentence (docs/HELPER_GROW_DESIGN.md ZS78).
+func (a *App) readHelperOverlaySkip(ctx context.Context, skip int64) (*help.Overlay, error) {
 	ov := &help.Overlay{Words: map[string]map[string]map[string][]string{}, Entries: map[string][]help.Entry{}, Paused: map[string]bool{},
 		Tips: map[string][]help.Tip{}, Texts: map[string]help.Text{}, Order: map[string][]help.Order{}}
-	rows, err := a.DB.Query(ctx, `SELECT side, entry_id, lang, word FROM helper_words ORDER BY id`)
+	rows, err := a.DB.Query(ctx, `SELECT side, entry_id, lang, word FROM helper_words WHERE learned_id IS DISTINCT FROM $1 ORDER BY id`, skip)
 	if err != nil {
 		return nil, err
 	}
@@ -125,7 +132,7 @@ func (a *App) readHelperOverlay(ctx context.Context) (*help.Overlay, error) {
 		return nil, err
 	}
 	// the orders learned (docs/HELPER_GROW_DESIGN.md ZS58)
-	orows, err := a.DB.Query(ctx, `SELECT side, lang, phrase, entries FROM helper_learned WHERE kind = 'order' AND status IN ('watch', 'live') ORDER BY id`)
+	orows, err := a.DB.Query(ctx, `SELECT side, lang, phrase, entries FROM helper_learned WHERE kind = 'order' AND status IN ('watch', 'live') AND id <> $1 ORDER BY id`, skip)
 	if err != nil {
 		return nil, err
 	}
@@ -149,6 +156,7 @@ func (a *App) readHelperOverlay(ctx context.Context) (*help.Overlay, error) {
 	ov.Trials, ov.Wishes = map[string][]help.Trial{}, map[string][]help.Wish{}
 	for _, c := range cards {
 		switch {
+		case skip > 0 && c.LearnedID == skip:
 		case c.Src != "auto" || c.LearnedStatus == "watch" || c.LearnedStatus == "live":
 			ov.Entries[c.Side] = append(ov.Entries[c.Side], c.entry())
 		case c.LearnedStatus == "trial":
@@ -183,6 +191,10 @@ func (a *App) readHelperOverlay(ctx context.Context) (*help.Overlay, error) {
 		t := tips[i]
 		ov.Tips[t.Side] = append(ov.Tips[t.Side], t.tip())
 		ov.Texts[help.PlatformTipKey(t.ID)] = help.Text(t.Text)
+	}
+	// and the tips the helper wrote (docs/HELPER_GROW_DESIGN.md ZS61)
+	if err := a.helperAutoTips(ctx, ov, skip); err != nil {
+		return nil, err
 	}
 	hols, htexts, err := a.helperHolidaysServed(ctx)
 	if err != nil {
@@ -1374,7 +1386,10 @@ type HelperTipStats struct {
 	Own   bool   `json:"own"`
 	N     int64  `json:"n,omitempty"`
 	Until string `json:"until,omitempty"`
-	Shown int    `json:"shown"`
+	// Learned: the helper wrote it (docs/HELPER_GROW_DESIGN.md ZS61), its
+	// helper_learned row
+	Learned int64 `json:"learned,omitempty"`
+	Shown   int   `json:"shown"`
 	// clicked: its button; ok: 知道了; ignored: nobody answered; never: ×
 	Clicked int `json:"clicked"`
 	OK      int `json:"ok"`
@@ -1427,6 +1442,19 @@ func (a *App) HelperTips(ctx context.Context, days int, side string) ([]HelperTi
 	for _, t := range own {
 		out = append(out, HelperTipStats{ID: t.TipID, Side: t.Side, Page: t.Page, Kind: t.Kind, Text: t.Text["zh"], Go: t.Go, GoTo: t.GoTo,
 			From: t.From, Own: true, N: t.ID, Until: t.Until})
+	}
+	auto := &help.Overlay{Tips: map[string][]help.Tip{}, Texts: map[string]help.Text{}}
+	if err := a.helperAutoTips(ctx, auto, 0); err != nil {
+		return nil, err
+	}
+	for _, s := range sides {
+		for _, t := range auto.Tips[s] {
+			st := HelperTipStats{ID: t.ID, Side: s, Page: t.Page, Kind: t.Kind, Text: auto.Texts[t.Text]["zh"], Go: t.Go, Learned: help.AutoTipN(t.ID)}
+			if e := help.EntryOf(s, t.Go); e != nil {
+				st.GoTo = help.TitleOf(e, "zh")
+			}
+			out = append(out, st)
+		}
 	}
 	for i := range out {
 		got[out[i].ID] = &out[i]

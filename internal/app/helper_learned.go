@@ -50,6 +50,10 @@ type HelperLearned struct {
 	Trial      *help.TrialCount   `json:"trial,omitempty"`
 	TrialUntil *time.Time         `json:"trial_until,omitempty"`
 	WaitUntil  *time.Time         `json:"wait_until,omitempty"`
+	// of a tip (第三批下, ZS61): what it says on its page (the phrase), in
+	// Chinese, and its id among the tips
+	Tip   string `json:"tip,omitempty"`
+	TipID string `json:"tip_id,omitempty"`
 }
 
 // HelperLearnedCard is the card of an answer learned, as it reads.
@@ -129,6 +133,11 @@ func (a *App) scanLearned(ctx context.Context, r interface{ Scan(...any) error }
 	x.Entries = []HelperEntryRef{}
 	for _, id := range entries {
 		x.Entries = append(x.Entries, a.helperRef(ctx, x.Side, id))
+	}
+	if x.Kind == "tip" && len(entries) > 0 {
+		if say, ok := help.AutoTipText(help.EntryOf(x.Side, entries[0])); ok {
+			x.Tip, x.TipID = say["zh"], help.AutoTipID(x.Side, x.ID)
+		}
 	}
 	if x.Chose == nil {
 		x.Chose = map[string]float64{}
