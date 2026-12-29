@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 )
 
 // The head office's 平台服务费 page (docs/PLATFORM_FEE_DESIGN.md §4.6,
@@ -74,6 +75,13 @@ type FeeLinkRates struct {
 	// Own is the highest rate of the orders the store's own people enter
 	// (staff, tables, walk-ins): 0 unless the platform set one.
 	Own int `json:"own_bp"`
+	// FreeUntil: when neither the mall's orders nor the store link's are
+	// charged now (a country made free to win its first stores, or the
+	// merchant's own 0% for a while), the first moment a rate saved
+	// already charges one of them: a rate to come, or the own one running
+	// out. None: no such rate is saved yet. The last step of opening a
+	// store says it with "free" (docs/PLATFORM_FEE_DESIGN.md §4.13).
+	FreeUntil *time.Time `json:"free_until,omitempty"`
 }
 
 // feeKindOf is the kind of order a store's fee is told for: goods when it
@@ -90,13 +98,30 @@ func feeKindOf(b *Branch) string {
 	return "goods"
 }
 
-func (a *App) feeLinkRates(ctx context.Context, merchantID int64, country, kind string) (*FeeLinkRates, error) {
+func feeLinkRates(ctx context.Context, q Querier, merchantID int64, country, kind string) (*FeeLinkRates, error) {
 	out := &FeeLinkRates{Kind: kind}
-	err := a.DB.QueryRow(ctx, `SELECT COALESCE(max(r.rate_bp) FILTER (WHERE s.source = 'mall'), 0),
+	err := q.QueryRow(ctx, `SELECT COALESCE(max(r.rate_bp) FILTER (WHERE s.source = 'mall'), 0),
 			COALESCE(max(r.rate_bp) FILTER (WHERE s.source = 'web'), 0),
 			COALESCE(max(r.rate_bp) FILTER (WHERE s.source IN ('staff', 'dine_in', 'walk_in')), 0)
 		FROM unnest(ARRAY['mall', 'web', 'staff', 'dine_in', 'walk_in']) s(source)
 			LEFT JOIN LATERAL fee_rate_at($1, $2, $3, s.source, now()) r ON true`, merchantID, country, kind).Scan(&out.Mall, &out.Web, &out.Own)
+	if err != nil || out.Mall != 0 || out.Web != 0 {
+		return out, err
+	}
+	// free now: when it stops being, by the moments a rate saved for here
+	// begins or the merchant's own runs out, the first one that charges a
+	// mall or a store link order (fee_rate_at, the same rate an order
+	// placed then takes)
+	err = q.QueryRow(ctx, `SELECT min(c.at) FROM (
+			SELECT x.starts_at AS at, x.source FROM fee_rates x
+				WHERE x.kind = $3 AND x.source IN ('mall', 'web') AND x.cancelled_at IS NULL AND x.starts_at > now()
+					AND (x.scope = 'default' OR (x.scope = 'country' AND x.country = upper($2))
+						OR (x.scope = 'merchant' AND x.merchant_id = $1))
+			UNION SELECT x.ends_at, x.source FROM fee_rates x
+				WHERE x.kind = $3 AND x.source IN ('mall', 'web') AND x.cancelled_at IS NULL AND x.ends_at > now()
+					AND x.scope = 'merchant' AND x.merchant_id = $1) c
+			CROSS JOIN LATERAL fee_rate_at($1, $2, $3, c.source, c.at) r
+		WHERE r.rate_bp > 0`, merchantID, country, kind).Scan(&out.FreeUntil)
 	return out, err
 }
 
@@ -110,11 +135,11 @@ func (a *App) FeeLinkRates(ctx context.Context, branchID int64) (*FeeLinkRates, 
 	if err := a.DB.QueryRow(ctx, `SELECT country_code FROM branches WHERE id = $1`, branchID).Scan(&country); err != nil {
 		return nil, err
 	}
-	return a.feeLinkRates(ctx, b.MerchantID, country, feeKindOf(b))
+	return feeLinkRates(ctx, a.DB, b.MerchantID, country, feeKindOf(b))
 }
 
 // FeeSignupRates reads the rates a store opened now in a country, selling
 // in these ways, would be charged: no merchant's own rate counts yet.
 func (a *App) FeeSignupRates(ctx context.Context, country string, modes []string) (*FeeLinkRates, error) {
-	return a.feeLinkRates(ctx, 0, strings.ToUpper(strings.TrimSpace(country)), feeKindOf(&Branch{ServiceModes: modes}))
+	return feeLinkRates(ctx, a.DB, 0, strings.ToUpper(strings.TrimSpace(country)), feeKindOf(&Branch{ServiceModes: modes}))
 }

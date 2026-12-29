@@ -71,6 +71,12 @@ extend({
     'Platform service fee: {mall} of the order on orders customers place in the mall, {web} on orders placed through your store link, nothing on orders your own staff enter. It is booked when an order is completed and owed until you pay the platform.'],
   'su.fee_all': ['平台服务费：顾客在商城下的单按订单金额的 {mall} 收，用你的店铺链接下的单按 {web} 收，店里自己下的单最高按 {own} 收。订单完成后记账，先欠着，之后统一付给平台。',
     'Platform service fee: {mall} of the order on orders customers place in the mall, {web} on orders placed through your store link, up to {own} on orders your own staff enter. It is booked when an order is completed and owed until you pay the platform.'],
+  // where the platform charges nothing on the mall's and the link's orders (a place made free to win its first stores,
+  // §4.13); {date}: from when a rate saved charges them again, on the store's clock
+  'su.fee_free': ['平台服务费：本地区现在免收，顾客在商城下的单、用你的店铺链接下的单都不收。以后要收费，会至少提前 7 天在商家后台“财务 › 平台服务费”写明。',
+    'Platform service fee: none here for now, on orders customers place in the mall or through your store link. If that changes, the back office says so under Finance › Platform service fee at least 7 days ahead.'],
+  'su.fee_free_until': ['平台服务费：本地区现在免收，顾客在商城下的单、用你的店铺链接下的单都不收。{date} 起恢复收费，到时的费率开店后在商家后台“财务 › 平台服务费”能看到。',
+    'Platform service fee: none here for now, on orders customers place in the mall or through your store link. It is charged again from {date}; the rate then is under Finance › Platform service fee in the back office once the store is open.'],
   'su.approval_note': ['现在开始营业要平台同意：做好开店引导后点“申请开始营业”，平台看过就替你打开。', 'Opening needs the platform\'s agreement for now: finish the opening guide, ask to open, and the platform opens the store once it has looked.'],
   'su.e.limit': ['这个网络今天开店太多次了，请明天再试或联系我们', 'Too many stores were opened from this network today. Try tomorrow or contact us.'],
   'su.e.try_again': ['请稍后再试', 'Please try again'],
