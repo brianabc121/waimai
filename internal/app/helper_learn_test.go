@@ -198,14 +198,19 @@ func TestHelperLearn(t *testing.T) {
 	if _, st, w, red, _ := f.learned("word", help.PhraseOf(fresh+"在哪", nil)); st != "hold" || w != "suspect" || !red {
 		t.Fatalf("mostly new accounts: %s %s %v", st, w, red)
 	}
-	if _, st, w, _, _ := f.learned("word", help.PhraseOf("营业时间", nil)); st != "hold" || w != other.ID {
+	oid, st, w, _, _ := f.learned("word", help.PhraseOf("营业时间", nil))
+	if st != "hold" || w != other.ID {
 		t.Fatalf("another entry's: %s %s", st, w)
 	}
+	if o, err := f.a.HelperLearnedOne(f.ctx, oid); err != nil || o.WhyEntry == nil || o.WhyEntry.ID != other.ID || o.WhyEntry.Title == "" {
+		t.Fatalf("the entry it leads to already, by its title: %+v %v", o, err)
+	}
 
-	// the platform sees it, with where it came from
+	// the platform sees it, with where it came from: the same words asked by
+	// the three are one example
 	one1, err := f.a.HelperLearnedOne(f.ctx, id)
 	noErr(t, err)
-	if one1.Count.People < 3 || one1.Count.Merchants != 3 || len(one1.Asked) != 3 || one1.Checks.Model != "yes" || one1.Checks.Regress != "ok" {
+	if one1.Count.People < 3 || one1.Count.Merchants != 3 || len(one1.Asked) != 1 || one1.Checks.Model != "yes" || one1.Checks.Regress != "ok" {
 		t.Fatalf("where it came from: %+v", one1)
 	}
 	list, err := f.a.HelperLearnedOfAll(f.ctx, "merchant", "watch", "", "word")

@@ -25,22 +25,24 @@ type HelperLearned struct {
 	Entries []HelperEntryRef `json:"entries"`
 	// Status: checking, hold, watch, live, withdrawn, merged; Why: what held
 	// it or took it back; Red: held as suspect (ZS70)
-	Status      string     `json:"status"`
-	Why         string     `json:"why"`
-	Red         bool       `json:"red"`
-	Locked      bool       `json:"locked"`
-	People      float64    `json:"people"`
-	Stores      int        `json:"stores"`
-	Uses        int        `json:"uses"`
-	Good        int        `json:"good"`
-	Bad         int        `json:"bad"`
-	Withdrawals int        `json:"withdrawals"`
-	LiveAt      *time.Time `json:"live_at"`
-	WatchUntil  *time.Time `json:"watch_until"`
-	CoolUntil   *time.Time `json:"cool_until"`
-	By          string     `json:"by"`
-	CreatedAt   time.Time  `json:"created_at"`
-	UpdatedAt   time.Time  `json:"updated_at"`
+	Status string `json:"status"`
+	Why    string `json:"why"`
+	// WhyEntry: held for leading to another entry already, that one
+	WhyEntry    *HelperEntryRef `json:"why_entry,omitempty"`
+	Red         bool            `json:"red"`
+	Locked      bool            `json:"locked"`
+	People      float64         `json:"people"`
+	Stores      int             `json:"stores"`
+	Uses        int             `json:"uses"`
+	Good        int             `json:"good"`
+	Bad         int             `json:"bad"`
+	Withdrawals int             `json:"withdrawals"`
+	LiveAt      *time.Time      `json:"live_at"`
+	WatchUntil  *time.Time      `json:"watch_until"`
+	CoolUntil   *time.Time      `json:"cool_until"`
+	By          string          `json:"by"`
+	CreatedAt   time.Time       `json:"created_at"`
+	UpdatedAt   time.Time       `json:"updated_at"`
 }
 
 // HelperLearnedList is the list, and how many there are of each status.
@@ -89,6 +91,10 @@ func (a *App) scanLearned(ctx context.Context, r interface{ Scan(...any) error }
 	x.Stores = e.Count.Merchants
 	if x.Side == "customer" {
 		x.Stores = e.Count.Devices
+	}
+	if x.Why != "" && x.Why == x.Checks.Conflict {
+		r := a.helperRef(ctx, x.Side, x.Why)
+		x.WhyEntry = &r
 	}
 	x.Entries = []HelperEntryRef{}
 	for _, id := range entries {
@@ -163,12 +169,16 @@ func (a *App) HelperLearnedOne(ctx context.Context, id int64) (*HelperLearnedOf,
 		return nil, err
 	}
 	defer rows.Close()
+	seen := map[string]bool{}
 	for rows.Next() {
 		var q HelperLearnedAsk
 		if err := rows.Scan(&q.Text, &q.Page, &q.At); err != nil {
 			return nil, err
 		}
-		x.Asked = append(x.Asked, q)
+		if !seen[q.Text] { // the same words asked again are one example
+			seen[q.Text] = true
+			x.Asked = append(x.Asked, q)
+		}
 	}
 	return x, rows.Err()
 }

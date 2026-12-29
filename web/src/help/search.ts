@@ -4,7 +4,7 @@
 // it. Chinese, Thai, Khmer and Burmese, written without spaces, match by
 // pairs of characters; the other languages by words. Nothing here loads Vue:
 // tests/helpersearch.test.mjs runs it as it is.
-import type { Catalog, Entry } from './catalog'
+import type { Catalog, Entry, Order } from './catalog'
 
 export interface Hit { e: Entry; score: number }
 export type Group = 'page' | 'howto' | 'faq'
@@ -193,7 +193,27 @@ export function search(cat: Catalog, query: string, opt: { lang: string; path?: 
     hits.push({ e, score: best })
   }
   hits.sort((a, b) => b.score - a.score || order(a.e) - order(b.e))
+  ordered(hits, q, cat.order)
   return hits.slice(0, opt.max ?? 8)
+}
+
+// ordered: of what was found, the entries an order learned for a phrase of
+// the question names go in its order, in the places they had: nothing comes
+// up that was not found (docs/HELPER_GROW_DESIGN.md ZS58; the server's
+// help.FindIn does the same)
+export function ordered(hits: Hit[], q: string, orders?: Order[]) {
+  if (!orders?.length || hits.length < 2) return
+  const pq = ' ' + plain(norm(q)) + ' '
+  for (const o of orders) {
+    const p = plain(norm(o.phrase))
+    if (!p || !pq.includes(p)) continue
+    const at: number[] = []
+    const es: Entry[] = []
+    hits.forEach((h, i) => { if (o.entries.includes(h.e.id)) { at.push(i); es.push(h.e) } })
+    if (at.length < 2) continue
+    es.sort((a, b) => o.entries.indexOf(a.id) - o.entries.indexOf(b.id))
+    at.forEach((i, k) => { hits[i] = { e: es[k], score: hits[i].score } })
+  }
 }
 const order = (e: Entry) => ({ page: 0, place: 1, howto: 2, faq: 3, none: 4 })[e.kind] ?? 5
 

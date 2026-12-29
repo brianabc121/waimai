@@ -64,6 +64,8 @@ func TestPhraseOf(t *testing.T) {
 		{"where is my store link", nil, "store link"},
 		{"桌号 12 怎么换桌", nil, "桌号 换桌"},
 		{"马卡蒂小馆的营业时间", []string{"马卡蒂小馆"}, "营业时间"},
+		{"商品分组要怎么多加一个", nil, "商品分组 多加"},
+		{"怎么退钱给顾客", nil, "退钱给顾客"},
 		{"怎么", nil, ""},
 	} {
 		if got := PhraseOf(c.q, c.names); got != c.want {

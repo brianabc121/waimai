@@ -15,6 +15,8 @@
 // again; 问人工客服 sends the question to 平台消息 as a card the platform reads;
 // switched off, the search alone. The platform's page (§13): today counted,
 // the question with 👎 among those not found, made a word of; the tips.
+// Learning (docs/HELPER_GROW_DESIGN.md, 第二批): a word learned from the
+// support's answer, found first, withdrawn.
 // Usage: BASE_URL=http://localhost:8080 node e2e/helper.cjs (needs seed data)
 // The other scripts run with the helper off (CI starts the server with
 // HELPER_*_ON=false, Makefile); this one turns it on and back off.
@@ -338,24 +340,78 @@ try {
   expect(yesAfter === yesBefore + 1, `是 is counted on 成长: ${yesBefore} → ${yesAfter}`)
   await owner.waitForSelector(tid('helper-teach-text'), { state: 'detached' })
   step('刚才问的是这个吗？: typed with nothing pressed, 新增分类 pressed on one’s own, the hippo asks, 是 is kept (ZS51, ZS53)')
+  // ---- learning (docs/HELPER_GROW_DESIGN.md ZS57, ZS72, 第二批): the support's
+  // 答案是… above is enough to learn "退钱给顾客" from; 立刻学一次 learns it (the
+  // tests' stand-in model says yes), the next person's search finds it first,
+  // 成长 shows where it came from, and withdrawn it is gone. A run again on the
+  // same database wants DELETE FROM helper_learned first (withdrawn, it is not
+  // learned again for 90 days) ----
+  await admin.goto(BASE + '/admin/helper')
+  await admin.click(tid('fh-tab-grow'))
+  await admin.waitForSelector(tid('fh-learn-run'))
+  // the one in use: the support's first answer; the link pressed after it
+  // leads to another entry, held as the phrase leads to the first already.
+  // The worker's night may have held it before the stand-in model was set.
+  const learned = () => api('GET', '/admin/helper/learned?side=merchant&kind=word').then(r => r.items.find(x => x.phrase === '退钱给顾客' && ['watch', 'withdrawn'].includes(x.status)))
+  // the worker's night may be learning just now (409): asked again
+  for (let i = 0; i < 20 && !(await learned()); i++) {
+    await admin.click(tid('fh-learn-run'))
+    await admin.waitForSelector(`${tid('fh-learn-note')}, .fh-learned .banner.bad`)
+    if (!(await learned())) await admin.waitForTimeout(1000)
+  }
+  const got = await learned()
+  expect(got?.status === 'watch' && got.entries.length === 1, `learned from the support's answer: ${JSON.stringify(got)}`)
+  const lrow = admin.locator(tid('fh-learned-row'), { hasText: '退钱给顾客' }).filter({ hasText: got.entries[0].title }).filter({ hasText: '观察中' })
+  await lrow.waitFor()
+  expect((await lrow.locator(tid('fh-learned-status')).innerText()).startsWith('观察中'), 'watched once in use')
+  await lrow.click()
+  await admin.waitForSelector(tid('fh-learned-of'))
+  const of = await admin.locator(tid('fh-learned-of')).innerText()
+  expect(of.includes('有客服标的答案') && of.includes('模型说是') && of.includes('怎么退钱给顾客'), `where it came from: ${of}`)
+  await shot(admin, 'fh12-learned')
+  // the next person's search: a new browser, the catalog with the word
+  const next = await open({ width: 1366, height: 860 })
+  await login(next, 'owner1')
+  await next.goto(BASE + '/merchant/menu')
+  await next.waitForSelector(tid('helper-fab'))
+  await next.click(tid('helper-search-box'))
+  await next.waitForSelector(tid('helper-panel'))
+  await next.fill(tid('helper-q'), '退钱给顾客')
+  await next.waitForSelector(`${tid('helper-hit')}[data-id="${got.entries[0].id}"]`)
+  expect(await next.locator(tid('helper-hit')).first().getAttribute('data-id') === got.entries[0].id, 'the next search finds what was learned first')
+  await next.context().close()
+  // 同义词和答案 lists it, marked 自动
+  expect((await api('GET', '/admin/helper/added?side=merchant')).words.some(w => w.word === '退钱给顾客' && w.src === 'auto'), 'the word is with the platform’s, auto')
+  // withdrawn by the platform: gone, not learned again for 90 days
+  admin.once('dialog', d => d.accept())
+  await admin.click(tid('fh-learned-withdraw'))
+  await admin.waitForFunction(() => document.querySelector('[data-testid=fh-learned-of] .banner')?.textContent?.includes('已撤回'))
+  const gone = await learned()
+  expect(gone.status === 'withdrawn' && gone.why === 'admin' && Date.parse(gone.cool_until) > Date.now() + 80 * 86400000, `withdrawn for 90 days: ${JSON.stringify(gone)}`)
+  expect(!(await api('GET', '/admin/helper/added?side=merchant')).words.some(w => w.word === '退钱给顾客'), 'its word is gone')
+  step('learning: the support’s answer learned by 立刻学一次, watched, found first by the next search, where it came from on 成长, withdrawn for 90 days (ZS57, ZS72)')
   // ---- the platform's page (§13, 第四批上): what was asked, what was not found, made a word of ----
   await admin.goto(BASE + '/admin/helper')
   await admin.waitForSelector(tid('fh-period-1'))
   expect(/提问\s*\d+/.test(await admin.locator(tid('fh-period-1')).innerText()), 'today counted')
   await admin.waitForSelector(tid('fh-by_side'))
   await shot(admin, 'fh9-overview')
-  // 成长 (docs/HELPER_GROW_DESIGN.md §12): only kept for now, said so; 12 weeks
+  // 成长 (docs/HELPER_GROW_DESIGN.md §12): when it learns and what the last
+  // learning did; 12 weeks
   await admin.click(tid('fh-tab-grow'))
   await admin.waitForSelector(tid('fh-grow-learning'))
-  expect((await admin.locator(tid('fh-grow-learning')).innerText()).includes('只记不学'), 'the tab says nothing is learned yet')
+  const banner = await admin.locator(tid('fh-grow-learning')).innerText()
+  expect(banner.includes('03:00 按这些记录学一次') && banner.includes('学会'), `the tab says when it learns: ${banner}`)
   expect(await admin.locator(tid('fh-grow-week')).count() === 12, '12 weeks')
   await shot(admin, 'fh9-grow')
-  step('成长: what is kept, week by week, and that nothing is learned yet')
+  step('成长: what is kept, week by week, when it learns and what it learned last')
   await admin.click(tid('fh-tab-misses'))
   const miss = admin.locator(tid('fh-miss'), { hasText: '怎么退钱给顾客' }).first()
   await miss.waitFor()
   const missText = await miss.innerText()
   expect(missText.includes('只退一部分') && missText.includes('👎'), `with 👎 and what was wrong: ${missText}`)
+  // what the learning made of it (第二批): the word learned above, withdrawn
+  expect(/小河马在学：\s*撤回了（平台撤回的）/.test(missText), `the learning's line: ${missText}`)
   await shot(admin, 'fh9-misses')
   await miss.locator(tid('fh-miss-word')).click()
   await admin.waitForSelector(`${tid('fh-word-entry')} option[value="m.h.refund"]`, { state: 'attached' })

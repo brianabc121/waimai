@@ -141,7 +141,7 @@ func AnchorOK(s string) bool {
 // it (web/src/help/search.ts FILL_ZH, FILL_JA, FILL_EN), and the doing words
 // a phrase need not keep at its ends (改, change): "餐盒费在哪改" is 餐盒费.
 var (
-	fillZh = regexp.MustCompile(`怎么样|怎麼樣|怎么|怎麼|怎样|怎樣|如何|在哪里|在哪裡|在哪儿|在哪兒|在哪|哪里|哪裡|哪儿|哪兒|我想要|我想|我要|想要|能不能|可不可以|可以|能否|请问|請問|一下|一个|這個|这个|那个|那個|为什么|為什麼|是什么|是什麼|什么|什麼|在哪个|哪个|哪個|吗|嗎|呢|吧|啊|呀|的|了|得`)
+	fillZh = regexp.MustCompile(`需要怎么|应该怎么|该怎么|要怎么|要如何|怎么样|怎麼樣|怎么|怎麼|怎样|怎樣|如何|在哪里|在哪裡|在哪儿|在哪兒|在哪|哪里|哪裡|哪儿|哪兒|我想要|我想|我要|想要|能不能|可不可以|可以|能否|请问|請問|一下|一个|這個|这个|那个|那個|为什么|為什麼|是什么|是什麼|什么|什麼|在哪个|哪个|哪個|吗|嗎|呢|吧|啊|呀|的|了|得`)
 	fillJa = regexp.MustCompile(`してほしい|したいです|したい|ほしい|ください|どうやって|どうすれば|どこで|どこ|ですか|ますか|です|ます|する|には|では|を|が|は|の|に|で|と|へ|も`)
 	fillEn = map[string]bool{}
 	// the doing words at a phrase's ends: they say what to do to the thing,

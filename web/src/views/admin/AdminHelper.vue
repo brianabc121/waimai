@@ -17,8 +17,10 @@ import HelperOwnTip from './HelperOwnTip.vue'
 import HelperEval from './HelperEval.vue'
 import HelperGrow from './HelperGrow.vue'
 import {
-  ASK_KEYS, SIDES, TIP_KEYS, TIP_SIDES, askLimits, askLimitsText, langName, pct, tipLimits, tipLimitsText, wordsOf,
-  type Added, type AskLimits, type Card, type Hard, type Miss, type OwnTip, type OwnTipForm, type Overview, type Pick, type Side, type TipLimits, type TipRow,
+  ASK_KEYS, LEARN_KEYS, LEARN_KINDS, SIDES, TIP_KEYS, TIP_SIDES, askLimits, askLimitsText, langName, learnKinds, learnKindsText, learnLimits, learnLimitsText, learnWhy,
+  pct, tipLimits, tipLimitsText, wordsOf,
+  type Added, type AskLimits, type Card, type Hard, type LearnLimits, type Miss, type MissLearn, type OwnTip, type OwnTipForm, type Overview, type Pick, type Side,
+  type TipLimits, type TipRow,
 } from './helperAdmin'
 
 // 成长 (docs/HELPER_GROW_DESIGN.md §12): what the helper keeps to learn from
@@ -154,6 +156,9 @@ interface Setting { key: string; group: string; value: string }
 const keys = reactive<Record<string, string>>({})
 const limits = ref<AskLimits>(askLimits(''))
 const tipNums = ref<TipLimits>(tipLimits(''))
+// 自动学 (docs/HELPER_GROW_DESIGN.md §12 4., 第二批): its numbers and kinds
+const learnNums = ref<LearnLimits>(learnLimits(''))
+const learnOn = ref<string[]>(learnKinds(''))
 // have: they have come. Until then there is nothing to change or save: all
 // of them went out empty, and a side that was off was on (review bea0966 F31-3).
 const have = ref(false)
@@ -161,6 +166,8 @@ const loadSettings = () => read<{ items: Setting[] }>('settings', '/admin/settin
   for (const s of v.items) if (s.group === 'helper') keys[s.key] = s.value
   limits.value = askLimits(keys.HELPER_LIMITS ?? '')
   tipNums.value = tipLimits(keys.HELPER_TIP_LIMITS ?? '')
+  learnNums.value = learnLimits(keys.HELPER_LEARN_LIMITS ?? '')
+  learnOn.value = learnKinds(keys.HELPER_LEARN_KINDS ?? '')
   have.value = true
 })
 const onOf = (k: string) => keys[k] !== 'false'
@@ -171,9 +178,12 @@ async function saveSettings(which: string[]) {
   for (const k of which) values[k] = keys[k] ?? ''
   if (which.includes('HELPER_LIMITS')) values.HELPER_LIMITS = askLimitsText(limits.value)
   if (which.includes('HELPER_TIP_LIMITS')) values.HELPER_TIP_LIMITS = tipLimitsText(tipNums.value)
+  if (which.includes('HELPER_LEARN_LIMITS')) values.HELPER_LEARN_LIMITS = learnLimitsText(learnNums.value)
+  if (which.includes('HELPER_LEARN_KINDS')) values.HELPER_LEARN_KINDS = learnKindsText(learnOn.value)
   await change(() => put('/admin/settings', { values }), t('ad.fh.s.saved'), loadSettings)
 }
-const SETTING_KEYS = ['HELPER_CUSTOMER_ON', 'HELPER_MERCHANT_ON', 'HELPER_WORK_ON', 'HELPER_ADMIN_ON', 'HELPER_MODEL_ON', 'HELPER_ASK_TEACH', 'HELPER_LOOK', 'HELPER_LIMITS', 'HELPER_DAY_BUDGET']
+const SETTING_KEYS = ['HELPER_CUSTOMER_ON', 'HELPER_MERCHANT_ON', 'HELPER_WORK_ON', 'HELPER_ADMIN_ON', 'HELPER_MODEL_ON', 'HELPER_ASK_TEACH', 'HELPER_LOOK', 'HELPER_LIMITS', 'HELPER_DAY_BUDGET',
+  'HELPER_LEARN_ON', 'HELPER_LEARN_KINDS', 'HELPER_LEARN_LIMITS', 'HELPER_LEARN_AT']
 const SIDE_KEYS: [string, string][] = [['HELPER_CUSTOMER_ON', 'customer'], ['HELPER_MERCHANT_ON', 'merchant'], ['HELPER_WORK_ON', 'work'], ['HELPER_ADMIN_ON', 'admin']]
 
 // ---- 提示 ----
@@ -221,6 +231,12 @@ watch([days, side], () => { note.value = ''; void (tab.value === 'tips' ? loadTi
 watch(sideAdded, () => { void loadAdded() })
 onMounted(load)
 const sideName = (s: string) => t('ad.fh.side.' + s)
+// what the learning made of a group not found
+function missLearn(l: MissLearn): string {
+  const why = !l.why ? '' : learnWhy(l.why) === 'conflict' ? t('ad.fh.l.why.conflict_any') : t('ad.fh.l.why.' + learnWhy(l.why))
+  if (l.status) return t('ad.fh.m.l.' + l.status, { e: l.entry?.title ?? '', why })
+  return l.short > 0 ? t('ad.fh.m.l.short', { n: Math.ceil(l.short) }) : t('ad.fh.m.l.enough')
+}
 </script>
 
 <template>
@@ -308,6 +324,9 @@ const sideName = (s: string) => t('ad.fh.side.' + s)
         <!-- what people found on their own after, and the support's answers (docs/HELPER_GROW_DESIGN.md ZS56) -->
         <div v-if="m.taught?.length" class="small" data-testid="fh-miss-taught"><span class="muted">{{ t('ad.fh.m.taught') }}：</span>
           <span v-for="x in m.taught" :key="x.id" class="fh-chip on" :title="t('ad.fh.m.taught_how', { s: x.strong, m: x.mid, w: x.weak, a: x.against })">{{ t('ad.fh.m.taught_one', { n: x.people, e: x.title }) }}</span></div>
+        <!-- what the learning made of it (docs/HELPER_GROW_DESIGN.md §12 2., 第二批) -->
+        <div v-if="m.learn?.phrase" class="small" data-testid="fh-miss-learn"><span class="muted">{{ t('ad.fh.m.learn') }}：</span>
+          <span class="fh-chip" :class="m.learn.status === 'watch' || m.learn.status === 'live' ? 'on' : m.learn.status === 'hold' || m.learn.status === 'withdrawn' ? 'down' : ''">{{ missLearn(m.learn) }}</span></div>
         <div v-if="wordFor?.miss === m" class="fh-form" data-testid="fh-word-form">
           <label>{{ t('ad.fh.a.word') }}<input v-model.trim="wordFor.word" maxlength="60" data-testid="fh-word-word" /></label>
           <label>{{ t('ad.fh.a.lang') }}<select v-model="wordFor.lang"><option v-for="l in added?.langs ?? ['zh', 'zh-Hant', 'en', 'ja', 'fr', 'es', 'ru', 'vi', 'th', 'ar', 'my', 'km']" :key="l" :value="l">{{ langName(l) }}</option></select></label>
@@ -423,7 +442,7 @@ const sideName = (s: string) => t('ad.fh.side.' + s)
         <table v-else class="data" data-testid="fh-words">
           <thead><tr><th>{{ t('ad.fh.a.word') }}</th><th>{{ t('ad.fh.a.lang') }}</th><th>{{ t('ad.fh.a.entry') }}</th><th></th><th></th></tr></thead>
           <tbody><tr v-for="w in added?.words ?? []" :key="w.id"><td><b>{{ w.word }}</b></td><td>{{ langName(w.lang) }}</td><td>{{ w.title }}</td>
-            <td class="muted small">{{ w.by || '—' }} · {{ fmtDateTime(w.created_at) }}</td><td><button class="btn small link" @click="dropWord(w.id)">{{ t('delete') }}</button></td></tr></tbody>
+            <td class="muted small"><span v-if="w.src === 'auto'" class="fh-chip on" data-testid="fh-word-auto" :title="t('ad.fh.a.auto_hint')">{{ t('ad.fh.a.auto') }}</span> {{ w.src === 'auto' ? t('ad.fh.a.by_hippo') : w.by || '—' }} · {{ fmtDateTime(w.created_at) }}</td><td><button class="btn small link" @click="dropWord(w.id)">{{ t('delete') }}</button></td></tr></tbody>
         </table>
       </div>
     </template>
@@ -447,6 +466,17 @@ const sideName = (s: string) => t('ad.fh.side.' + s)
         <div class="fh-nums"><label v-for="k in ASK_KEYS" :key="k"><small>{{ t('ad.fh.s.l.' + k) }}</small><input v-model.number="limits[k]" type="number" min="0" max="10000" :data-testid="'fh-limit-' + k" /></label></div></div>
       <label class="fh-row"><span><b>{{ t('ad.fh.s.budget') }}</b><small>{{ t('ad.fh.s.budget_hint') }}</small></span>
         <input v-model.trim="keys.HELPER_DAY_BUDGET" inputmode="decimal" placeholder="10" data-testid="fh-budget" /></label>
+      <!-- 自动学 (docs/HELPER_GROW_DESIGN.md §12 4., 第二批) -->
+      <h3 class="fh-set-h">{{ t('ad.fh.s.learn') }}</h3>
+      <label class="fh-row"><span><b>{{ t('ad.fh.s.learn_on') }}</b><small>{{ t('ad.fh.s.learn_on_hint') }}</small></span>
+        <input type="checkbox" class="as-switch" :checked="onOf('HELPER_LEARN_ON')" data-testid="fh-learn-on" @change="flip('HELPER_LEARN_ON', ($event.target as HTMLInputElement).checked)" /></label>
+      <div class="fh-row"><span><b>{{ t('ad.fh.s.learn_kinds') }}</b><small>{{ t('ad.fh.s.learn_kinds_hint') }}</small></span>
+        <div class="fh-ons"><label v-for="k in LEARN_KINDS" :key="k"><input v-model="learnOn" type="checkbox" class="as-switch" :value="k" :data-testid="'fh-learn-kind-' + k" />{{ t('ad.fh.s.lk.' + k) }}</label></div></div>
+      <div class="fh-row"><span><b>{{ t('ad.fh.s.learn_nums') }}</b><small>{{ t('ad.fh.s.learn_nums_hint') }}</small></span>
+        <div class="fh-nums"><label v-for="k in LEARN_KEYS" :key="k"><small>{{ t('ad.fh.s.ln.' + k) }}</small>
+          <input v-model.number="learnNums[k]" type="number" :min="k === 'order_share' ? 50 : 1" :max="k === 'order_share' ? 100 : 1000" :data-testid="'fh-learn-n-' + k" /></label></div></div>
+      <label class="fh-row"><span><b>{{ t('ad.fh.s.learn_at') }}</b><small>{{ t('ad.fh.s.learn_at_hint') }}</small></span>
+        <input v-model.trim="keys.HELPER_LEARN_AT" type="time" class="fh-auto" data-testid="fh-learn-at" /></label>
       <div class="row"><button class="btn primary" :disabled="busy" data-testid="fh-settings-save" @click="saveSettings(SETTING_KEYS)">{{ t('save') }}</button></div>
     </div>
 
@@ -513,7 +543,7 @@ const sideName = (s: string) => t('ad.fh.side.' + s)
 .fh-found { display: grid; gap: 2px; justify-items: start; padding: 4px 0; }
 .fh-card { display: grid; gap: 4px; padding: 10px 0; border-top: 1px solid var(--line); }
 .fh-word-add { margin-bottom: 10px; }
-.fh-set { display: grid; max-width: 900px; }
+.fh-set { display: grid; max-width: 900px; } .fh-set-h { margin: 18px 0 0 !important; }
 .fh-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 380px); gap: 16px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--line); }
 .fh-row > span { display: grid; gap: 2px; } .fh-row small { color: var(--muted); font-size: 12.5px; }
 .fh-row > .as-switch { justify-self: end; }
