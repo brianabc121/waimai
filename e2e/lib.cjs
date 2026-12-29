@@ -192,4 +192,40 @@ async function patientReads(ctx) {
   return ctx
 }
 
-module.exports = { customerLogin, addAddress, pinAddress, openExtra, pickZone, openAddressMap, toPlaza, deskOrderId, checkTicket, customerOrderNo, checkSheet, patientReads }
+// pickRider gives the order open on the desk to a rider: 更多 › 指派骑手 (or 更换骑手), then the name in the dialog
+// (docs/ORDER_ACTIONS_DESIGN.md §1). The entry comes once the order is packed.
+async function pickRider(desk, username) {
+  await desk.locator('[data-testid=assign-rider]').waitFor({ state: 'attached' })
+  await desk.click('[data-testid=detail-more]')
+  await desk.click('[data-testid=assign-rider]')
+  await desk.click(`[data-testid=rider-list] [data-rider=${username}]`)
+}
+
+// deskTab picks a filter over a list of conversations (DeskTabs.vue: customer
+// messages, customer groups, rider chats). The row shows the tabs it has room
+// for; the rest are under the button at its end (desk-tabs-more), each as
+// "<testid>-more". Which ones fit changes as their numbers come and go, so it
+// looks each time, and waits for the tab to be the chosen one (it then always
+// shows in the row).
+async function deskTab(page, testid, timeout = 30000) {
+  const tab = page.locator(`[data-testid="${testid}"]`)
+  await tab.waitFor({ state: 'attached', timeout })
+  const end = Date.now() + timeout
+  for (;;) {
+    try {
+      if (await tab.isVisible()) await tab.click({ timeout: 3000 })
+      else {
+        const item = page.locator(`[data-testid="${testid}-more"]`)
+        if (!(await item.isVisible())) await page.click('[data-testid=desk-tabs-more]', { timeout: 3000 })
+        await item.click({ timeout: 3000 })
+      }
+      await page.waitForSelector(`[data-testid="${testid}"][aria-selected=true]`, { timeout: 3000 })
+      return
+    } catch (e) {
+      if (Date.now() > end) throw e
+      await page.keyboard.press('Escape').catch(() => null) // a menu left open covers the row
+    }
+  }
+}
+
+module.exports = { deskTab, pickRider, customerLogin, addAddress, pinAddress, openExtra, pickZone, openAddressMap, toPlaza, deskOrderId, checkTicket, customerOrderNo, checkSheet, patientReads }

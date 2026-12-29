@@ -9,6 +9,7 @@
 // (needs seed data and OTP_DEV_ECHO=true; waits those 3 minutes)
 const { chromium } = require('playwright')
 const { mkdirSync } = require('node:fs')
+const { deskTab } = require('./lib.cjs')
 
 ;(async () => {
 
@@ -115,12 +116,12 @@ await desk.waitForSelector(`${rowSel} ${tid('chat-row-waiting')}`, { timeout: 27
 expect(/^已读未回 \d+ 分钟$/.test((await desk.locator(`${rowSel} ${tid('chat-row-waiting')}`).innerText()).trim()), 'the amber tag says how long')
 expect((await desk.locator(`${rowSel} ${tid('chat-row-seen-by')}`).innerText()).includes('看过'), 'and who saw it')
 await desk.waitForSelector(tid('pill-waiting'))
-await desk.click(tid('chat-f-waiting'))
+await deskTab(desk, 'chat-f-waiting')
 await desk.waitForSelector(`${rowSel} ${tid('chat-row-waiting')}`)
 await desk.screenshot({ path: `${SHOTS}/readdesk-waiting.png` })
 await desk.click(`${rowSel} ${tid('chat-row-skip')}`)
 await desk.waitForSelector(rowSel, { state: 'detached', timeout: 15000 })
-await desk.click(tid('chat-f-all'))
+await deskTab(desk, 'chat-f-all')
 await desk.waitForSelector(rowSel)
 expect(await desk.locator(`${rowSel} ${tid('chat-row-waiting')}`).count() === 0, '不用回 takes the tag away')
 step('3 minutes later the store\'s row says 已读未回 and who saw it, the page counts them; 不用回 takes it away')

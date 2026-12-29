@@ -336,16 +336,7 @@ func (a *App) ReleaseTable(ctx context.Context, sessionID int64, actor Actor) (*
 		if used {
 			return Err(http.StatusConflict, "TABLE_HAS_ORDER", "this table has ordered; void the items or close the bill instead")
 		}
-		if _, err := tx.Exec(ctx, `UPDATE orders SET acceptance_status='cancelled', close_reason='退桌',
-			closed_at=now(), version=version+1, updated_at=now() WHERE id=$1`, o.ID); err != nil {
-			return err
-		}
-		var closer *int64
-		if actor.ID != 0 {
-			closer = &actor.ID
-		}
-		if _, err := tx.Exec(ctx, `UPDATE dining_sessions SET status='closed', closed_at=now(), closed_by=$2 WHERE id=$1`,
-			s.ID, closer); err != nil {
+		if err := endSitting(ctx, tx, s, "退桌", actor); err != nil {
 			return err
 		}
 		if err := audit(ctx, tx, s.BranchID, o.ID, actor, "table.released", map[string]any{"table": s.TableName}); err != nil {

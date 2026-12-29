@@ -157,6 +157,16 @@ var keyNeverRoutes = map[string]bool{
 	"DELETE /api/v1/merchant/branches/:bid/staff/:id":        true,
 	"POST /api/v1/merchant/branches/:bid/staff/:id/password": true,
 	"PUT /api/v1/merchant/branches/:bid/staff/:id/brands":    true,
+	// taking an order off the store's lists and putting it back is a person's
+	// (docs/ORDER_ACTIONS_DESIGN.md §5)
+	"POST /api/v1/merchant/orders/:id/delete":  true,
+	"POST /api/v1/merchant/orders/:id/restore": true,
+	// the bags are counted by who has them in hand
+	"PUT /api/v1/merchant/orders/:id/bags": true,
+	// who says the bag is back at the store sees it there
+	"POST /api/v1/merchant/orders/:id/back-to-counter": true,
+	"POST /api/v1/merchant/orders/:id/unpack":          true,
+	"POST /api/v1/merchant/orders/:id/back-to-kitchen": true,
 	// a change of rider on the road is the desk's (docs/RIDER_SWAP_DESIGN.md Q14)
 	"POST /api/v1/merchant/branches/:bid/riders/:rid/trouble":       true,
 	"POST /api/v1/merchant/branches/:bid/riders/:rid/trouble/fixed": true,

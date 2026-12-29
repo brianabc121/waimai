@@ -226,7 +226,7 @@ type PayOptions struct {
 	// customer paying a delivery at the door with a bigger note may have
 	// the change put into their balance here
 	// (docs/CHANGE_TO_BALANCE_DESIGN.md §4.11, Q10). ChangeOn: the country
-	// has it (the platform's switch, stored value on, cash table checked;
+	// has it (the platform's switch, stored value on;
 	// off, the store's switch does nothing); ChangeCap the most one order
 	// stores.
 	ChangeCredit bool  `json:"change_credit"`
@@ -576,8 +576,9 @@ func (a *App) SetOrderAdjustExpect(ctx context.Context, orderID int64, expectedV
 	return a.GetOrder(ctx, orderID)
 }
 
-// SetOrderPayment records or corrects how a paid delivery or pickup order was
-// paid (a pickup paid by GCash at the counter).
+// SetOrderPayment records or corrects how a paid order was paid: a pickup
+// paid by GCash at the counter, a table's bill closed as the wrong way
+// (ZT5, docs/ORDER_ACTIONS_DESIGN.md §12).
 func (a *App) SetOrderPayment(ctx context.Context, orderID int64, in PayInput, actor Actor) (*Order, error) {
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		o, err := lockOrder(ctx, tx, orderID)
@@ -644,6 +645,12 @@ func (a *App) SetOrderPayment(ctx context.Context, orderID int64, in PayInput, a
 						return err
 					}
 				}
+			}
+			// a table's check-out keeps the notes the guests gave (200.00 for
+			// 174.00); by card or GCash exactly the bill came in (ZT5)
+			if _, err := tx.Exec(ctx, `UPDATE orders SET amount_received = total - credit_paid - pack_paid
+				WHERE id=$1 AND service_type = 'dine_in'`, o.ID); err != nil {
+				return err
 			}
 		}
 		if _, err := tx.Exec(ctx, `UPDATE orders SET pay_type=$2, pay_channel_id=$3, pay_method=$4, version=version+1,

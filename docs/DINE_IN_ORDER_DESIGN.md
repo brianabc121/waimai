@@ -4,6 +4,7 @@
 >
 > 后来改过：
 > - 加了“退桌”：开台没点单的桌直接释放（PR #168）
+> - 点过单的桌可以在订单详情“更多”里“取消整桌”，不用一道一道退完再结账（[ORDER_ACTIONS_DESIGN.md](ORDER_ACTIONS_DESIGN.md) 第 12 节，2026-12-29）
 > - 口味模板换成选项模板（[OPTION_TEMPLATE_DESIGN.md](OPTION_TEMPLATE_DESIGN.md)）
 > - 堂食结账收现金按国家凑整（[CASH_CHANGE_DESIGN.md](CASH_CHANGE_DESIGN.md)，PR #494）
 > - 选规格的弹框里，可多选的加料同一样能加多份：再点一下加一份，旁边“−”减一份，最多 20 份（像外卖下单；顾客扫码点餐不变，金额样例 S73，PR #520）
@@ -268,7 +269,7 @@ brian 反馈：开台后客人没点单就走了，或者点错了桌，这张�
 
 - 桌台图右侧概况和点单页顶栏，在这桌**还没点过单**时多一个“退桌”按钮，点了先问一句，确认后桌台空出来。
 - 这桌的空账单记为“已取消”（原因“退桌”），不算一笔销售，不进对账；排队叫号估算用餐时长时也不算这一桌。
-- 只要点过单（哪怕后来全部退货），就不显示“退桌”，接口也会拒绝（`TABLE_HAS_ORDER`）：这类桌按原来的规矩走，退货后结账。
+- 只要点过单（哪怕后来全部退货），就不显示“退桌”，接口也会拒绝（`TABLE_HAS_ORDER`）：这类桌按原来的规矩走，退货后结账（2026-12-29 起也可以在订单详情“更多”里“取消整桌”，ORDER_ACTIONS_DESIGN.md 第 12 节）。
 - 接口 `POST /merchant/table-sessions/:id/release`，权限同开台（table.use），重复点不会出错；审计记 `table.released`。
 - 不涉及金额计算：空账单金额本来就是 0，只改状态。测试 `TestDineRelease`（每步 `checked`）、`e2e/dinedesk.cjs`。
 

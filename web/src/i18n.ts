@@ -353,7 +353,7 @@ const dict: Record<string, [string, string]> = {
   send_to_kitchen: ['下单送厨', 'Send to kitchen'], confirm_send: ['确认下单', 'Confirm order'], this_round: ['本次下单', 'This round'],
   sent_ok: ['已下单，后厨开始准备', 'Sent to the kitchen'], pay_at_counter: ['用餐后请到柜台结账', 'Please pay at the counter after your meal'],
   table_not_open: ['这张桌还没有开台，请联系店员', 'This table is not open yet. Please ask the staff.'],
-  table_closed: ['本桌已结账，谢谢光临', 'This table has been closed. Thank you!'], rescan: ['重新进入', 'Enter again'],
+  table_closed: ['本桌已结束，谢谢光临', 'This table has been closed. Thank you!'], rescan: ['重新进入', 'Enter again'],
   bad_table_code: ['桌码无效，请联系店员', 'This table code is not valid. Please ask the staff.'],
   enter_pair_code: ['输入店员提供的配对码', 'Enter the pairing code from the staff'], pair: ['配对', 'Pair'],
   bad_pair_code: ['配对码不对或已过期', 'The code is wrong or has expired'],

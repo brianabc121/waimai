@@ -3,7 +3,6 @@
 import { extend } from '../i18n'
 
 extend({
-  'ml.btn': ['金额记录', 'Money history'],
   'ml.empty': ['还没有记录', 'No changes yet'],
   'ml.total': ['应收 {s}', 'Total {s}'],
   'ml.refunded': ['退回 {s}', 'Refunded {s}'],

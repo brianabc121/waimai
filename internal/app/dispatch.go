@@ -325,11 +325,29 @@ func (a *App) UnassignRider(ctx context.Context, orderID int64, actor Actor) (*O
 // rider, and leaves their trip. Once they left, it can only be reported
 // failed and brought back.
 func (a *App) UndoHandoff(ctx context.Context, orderID int64, actor Actor) (*Order, error) {
+	return a.undoHandoff(ctx, orderID, 0, false, actor)
+}
+
+// BackToCounter puts an order on its way back to waiting for its rider
+// (退回到待交骑手, docs/ORDER_ACTIONS_DESIGN.md §9). While the rider is at the
+// store it is UndoHandoff; once they left, only when the person says the bag
+// is back at the store (returned): else RIDER_LEFT, and the page asks. It is
+// no failed delivery: nobody was at the door for nothing. No money moves
+// (PS4): the change given for it stays with the rider, who has the order
+// still, and an order whose cash was taken cannot go back.
+func (a *App) BackToCounter(ctx context.Context, orderID int64, expectedVersion int, returned bool, actor Actor) (*Order, error) {
+	return a.undoHandoff(ctx, orderID, expectedVersion, returned, actor)
+}
+
+func (a *App) undoHandoff(ctx context.Context, orderID int64, expectedVersion int, returned bool, actor Actor) (*Order, error) {
 	return a.command(ctx, orderID, func(tx pgx.Tx, o *lockedOrder) error {
 		if err := notDineIn(o); err != nil {
 			return err
 		}
-		if o.Acceptance != "accepted" || o.Fulfillment != "out_for_delivery" {
+		if err := checkVersion(o, expectedVersion); err != nil {
+			return err
+		}
+		if o.Acceptance != "accepted" || o.Fulfillment != "out_for_delivery" && !(returned && o.Fulfillment == "arrived") {
 			return ErrInvalidState("only an order that just went out can be taken back")
 		}
 		var riderID int64
@@ -341,7 +359,7 @@ func (a *App) UndoHandoff(ctx context.Context, orderID int64, actor Actor) (*Ord
 		} else if err != nil {
 			return err
 		}
-		if status != "picked_up" {
+		if status != "picked_up" && !(returned && status == "arrived") {
 			return ErrInvalidState("only an order that just went out can be taken back")
 		}
 		// money taken at the door stays with the rider who took it (PS4)
@@ -358,12 +376,12 @@ func (a *App) UndoHandoff(ctx context.Context, orderID int64, actor Actor) (*Ord
 		if err != nil && !isNoRows(err) {
 			return err
 		}
-		if trip != "loading" {
+		if trip != "loading" && !returned {
 			return Err(http.StatusConflict, "RIDER_LEFT", "the rider has left the store: report it failed to bring it back")
 		}
 		// back at the counter: the ticket is checked again (docs/HANDOFF_CHECK_DESIGN.md §5.6)
-		if _, err := tx.Exec(ctx, `UPDATE delivery_tasks SET status='assigned', picked_up_at=NULL, checked_at=NULL, checked_by=NULL
-			WHERE order_id=$1`, o.ID); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE delivery_tasks SET status='assigned', picked_up_at=NULL, arrived_at=NULL,
+			checked_at=NULL, checked_by=NULL, wait_started_at=NULL, wait_minutes=0, calls=0, texts=0 WHERE order_id=$1`, o.ID); err != nil {
 			return err
 		}
 		if err := tripDrop(ctx, tx, o.ID, "removed", ""); err != nil {
@@ -373,7 +391,8 @@ func (a *App) UndoHandoff(ctx context.Context, orderID int64, actor Actor) (*Ord
 			version=version+1, updated_at=now() WHERE id=$1`, o.ID); err != nil {
 			return err
 		}
-		if err := audit(ctx, tx, o.BranchID, o.ID, actor, "delivery.handoff_undone", map[string]any{"rider_id": riderID}); err != nil {
+		if err := audit(ctx, tx, o.BranchID, o.ID, actor, "delivery.handoff_undone",
+			map[string]any{"rider_id": riderID, "returned": returned && trip != "loading"}); err != nil {
 			return err
 		}
 		// a bike that broke down before it left: nobody comes for the bag, and

@@ -721,3 +721,57 @@ func riderRow(t *testing.T, riderID, branchID int64) app.ChangeRider {
 	}
 	return app.ChangeRider{}
 }
+
+// ZL-S12 (LQ13, LQ14, LQ16, W59, W60, W62; brian 2026-12-28): the country's cash table is not checked, so cash is not
+// rounded and "the notes back" is not offered, yet the desk types what the customer pays with and all the change is
+// stored. 430.00: paid with 434.50 the change is 4.50; with 2,000.00 it is 1,570.00, over the 999.00 one order stores.
+func TestPricingSampleZLS12_TableNotChecked(t *testing.T) {
+	z := newZLShop(t)
+	ctx, a := context.Background(), mapsOn()
+	_, err := a.DB.Exec(ctx, `UPDATE cash_rules SET verified_at=NULL WHERE country='PH'`)
+	noErr(t, err)
+	if p, err := a.PayOptions(ctx, z.branchID); err != nil || !p.ChangeOn || p.ChangeCap != 99900 {
+		t.Fatalf("the store's page: %+v %v", p, err)
+	}
+	o := z.one(t, 0, "")
+	v, err := a.StaffChange(ctx, o.ID)
+	noErr(t, err)
+	if !v.Open || v.Due != 43000 || v.Rule == nil || !v.Rule.Allowed || len(v.Rule.Notes) != 0 || v.Rule.Max != 99900 || v.Rule.CashUnit != 0 {
+		t.Fatalf("the desk is told %+v %+v; hand-worked due 430.00, allowed, no notes way, 999.00 at most, not rounded", v, v.Rule)
+	}
+	say := func(tender int64, to string) error {
+		t.Helper()
+		got, err := a.StaffSetChange(ctx, o.ID, app.StaffChangeInput{CashTender: &tender, ChangeTo: to}, z.staff)
+		if err == nil {
+			o = got
+		}
+		return err
+	}
+	wantCode(t, say(42999, "credit"), "TENDER_SHORT")
+	wantCode(t, say(200000, "credit"), "CHANGE_TOO_BIG")
+	wantCode(t, say(50000, "notes"), "CHANGE_OFF")
+	noErr(t, say(43450, "credit"))
+	if c := o.TenderChange; c == nil || c.Store != 450 || c.Back != 0 || c.Why != "" || o.Totals.Total != 43000 {
+		t.Fatalf("434.50 said: %+v; hand-worked 4.50 stored, none back", o.TenderChange)
+	}
+	checked(t, "ZL-S12 the desk typed 434.50", o.ID)
+	o = z.out(t, o)
+	if o.Delivery.Change != 0 {
+		t.Fatalf("change carried %d; hand-worked none", o.Delivery.Change)
+	}
+	o, err = z.given(t, o, 43450, "", 43000)
+	noErr(t, err)
+	wantCash(t, "ZL-S12 delivered", o, 43000, 43000, 43450, 450, 0, "credit")
+	checked(t, "ZL-S12 delivered", o.ID)
+	if b := storedAt(t, z.cust, z.branchID); b.Principal != 450 || b.Balance != 450 {
+		t.Fatalf("the customer holds %+v; hand-worked 4.50", b)
+	}
+	wantBooks(t, "ZL-S12", storeBooks(t, z.branchID), map[string]int64{"store_change": -450})
+	if n := changeJournals(t, o.ID); n != 1 {
+		t.Fatalf("%d journals; hand-worked 1", n)
+	}
+	if c := z.held(t, z.rider1); c.Owed != 43450 {
+		t.Fatalf("the rider holds %+v; hand-worked 430.00 + 4.50 = 434.50", c)
+	}
+	walletClean(t)
+}

@@ -7,7 +7,7 @@
 // customer's page shows the old address.
 // Usage: BASE_URL=http://localhost:8080 node e2e/order_edit.cjs   (needs seed data and OTP_DEV_ECHO=true)
 const { chromium } = require('playwright')
-const { customerLogin } = require('./lib.cjs')
+const { customerLogin, pickRider } = require('./lib.cjs')
 const { mkdirSync } = require('node:fs')
 
 ;(async () => {
@@ -113,9 +113,9 @@ step('desk changed the unit from the address card and the note from the note lin
   for (const it of o.items.filter(i => i.needs_prep)) o = await api(desk, 'POST', `/kitchen/items/${it.id}/ready`, {})
   await api(desk, 'POST', `/kitchen/orders/${o.id}/pack`, { bags: 1, manifest_version: o.manifest_version })
 }
-await desk.waitForSelector('.detail select', { timeout: 10000 })
-await desk.selectOption('.detail select', await desk.locator('.detail select option[data-rider=rider1]').getAttribute('value'))
-await desk.waitForSelector('.detail select option[data-rider=rider1]:checked', { timeout: 10000 }).catch(() => {})
+await desk.waitForSelector('[data-testid=assign-rider]', { state: 'attached' })
+await pickRider(desk, 'rider1')
+await desk.waitForSelector('[data-testid=detail-rider]', { timeout: 10000 }).catch(() => {})
 await desk.waitForSelector(`${tid('changed-place')}:has-text("1")`)
 await desk.waitForSelector(`${tid('changed-order')}:has-text("1")`)
 expect(!(await desk.locator(tid('changed-contact')).count()), 'the customer was not changed: no 已改 on its card')

@@ -7,7 +7,9 @@
 // line of its own, and making two notes the same joins the lines. Checkout,
 // the order and the store's order show the extras and the notes on rows of
 // their own. Staff add the extras by code and at a table; the template has
-// its own Languages window; the platform opens the store's templates.
+// its own Languages window; the platform opens the store's templates. The tab
+// is one list; a template opens in a window over it, which a new one keeps
+// open after saving and a changed one closes.
 // The test templates are deleted at the end (and at the start, after a run
 // that stopped half way).
 // Usage: BASE_URL=http://localhost:8080 node e2e/optiontemplates.cjs   (needs seed data)
@@ -57,8 +59,16 @@ async function dropTemplates(page) {
   for (const x of (await api(page, 'GET', T)).templates) if (MINE.includes(x.name)) await api(page, 'DELETE', `${T}/${x.id}`)
 }
 
+// a template opens in a window over the list; a new one stays open after it is saved
+async function closeWindow(page) {
+  if (!(await page.locator(tid('ot-close')).count())) return
+  await page.click(tid('ot-close'))
+  await page.waitForSelector(tid('ot-editor'), { state: 'detached' })
+}
+
 // write a template on the tab: rows are [code, name, price] or names
 async function writeTemplate(page, purpose, name, title, rows) {
+  await closeWindow(page)
   await page.click(tid('ot-new'))
   await page.waitForSelector(tid('ot-start'))
   await page.click(tid(`ot-start-${purpose}`))
@@ -81,7 +91,19 @@ const owner = await open({ width: 1366, height: 860 })
 await login(owner, 'owner1')
 await dropTemplates(owner)
 await owner.goto(BASE + '/merchant/menu?tab=templates')
-await owner.waitForSelector(tid('option-templates'))
+await owner.waitForSelector(tid('ot-list'))
+
+// one list and nothing open; Esc closes the window a row opens, and nothing changed asks nothing
+await owner.locator(tid('ot-item-note')).waitFor()
+expect(!(await owner.locator(tid('ot-editor')).count()), 'no template is open to start with')
+const tabs = await owner.locator(tid('menu-tabs')).evaluate(e => e.offsetWidth - e.clientWidth)
+expect(tabs === 0, `the row of tabs has an upright scrollbar ${tabs}px wide`)
+await owner.click(tid('ot-item-note'))
+await owner.waitForSelector(tid('ot-editor'))
+await owner.keyboard.press('Escape')
+await owner.waitForSelector(tid('ot-editor'), { state: 'detached' })
+await shot(owner, 'ot-00-list')
+step('the tab is one list; a row opens its template in a window and Esc closes it')
 
 // the item note: pinned on top, every item has it, it cannot go
 await owner.click(tid('ot-item-note'))
@@ -109,6 +131,7 @@ await expectText(owner.locator(tid('ot-error')), /常温/, 'a choice listed twic
 step('a choice listed twice is refused')
 
 // apply the priced one to the rice
+await closeWindow(owner)
 await owner.click(tid('ot-item-E2E加料'))
 await owner.click(tid('ot-apply'))
 await owner.waitForSelector(tid('ot-apply-sheet'))
@@ -121,10 +144,25 @@ await owner.waitForSelector(`${tid('ot-use')}:has-text("卤肉饭")`).catch(() =
 await expectText(owner.locator(tid('ot-use')), /卤肉饭/, 'used by')
 step('applied 加小料 to 卤肉饭')
 
+// a change saved closes the window, and the list says it and shows it
+await owner.locator(tid('ot-price')).first().fill('21')
+expect(await owner.locator(tid('ot-apply')).isDisabled(), 'the items are chosen once the change is saved')
+await owner.click(tid('ot-save'))
+await owner.waitForSelector(tid('ot-editor'), { state: 'detached' })
+await owner.waitForSelector(`${tid('ot-list')} ${tid('ot-notice')}`)
+await expectText(owner.locator(tid('ot-item-E2E加料')), /上海青 \+₱21.*油麦菜 \+₱30.*1 件商品在用/, 'the row after the change')
+await owner.click(tid('ot-item-E2E加料'))
+await owner.locator(tid('ot-price')).first().fill('20')
+await owner.click(tid('ot-save'))
+await owner.waitForSelector(tid('ot-editor'), { state: 'detached' })
+await expectText(owner.locator(tid('ot-item-E2E加料')), /上海青 \+₱20/, 'the price put back')
+step('saving a change closes the window; the row shows the new price and the items using it')
+
 // a free template, applied from the item form of the water
 await writeTemplate(owner, 'flavor', 'E2E冷热', '冷热', ['常温', '冰的'])
 await owner.waitForSelector(tid('ot-notice'))
 expect(!(await owner.locator(tid('ot-price')).count()), 'a free template has no prices')
+await closeWindow(owner)
 await owner.click(tid('tab-items'))
 await owner.locator('tr', { has: owner.locator('b', { hasText: /^瓶装水$/ }) }).locator('button', { hasText: '编辑' }).click()
 await owner.click(tid('item-tab-options'))

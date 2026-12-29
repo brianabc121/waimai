@@ -61,17 +61,23 @@ extend({
   'zl.pic.tender': ['顾客用现金付', 'Paying in cash with'],
   'zl.pic.back': ['骑手找回', 'Back from the rider'],
   'zl.pic.store': ['找零存进本店余额', 'Change kept as store balance'],
-  // the desk's order page: 改给法
-  'zl.s.btn': ['改找零给法', 'Change how change is given'],
-  'zl.s.title': ['找零怎么给', 'How the change is given'],
+  // the desk's order page: 找零存余额
+  'zl.s.btn': ['找零存余额', 'Keep change as balance'],
+  'zl.s.title': ['找零存余额', 'Keep change as balance'],
   'zl.s.due': ['骑手门口收 {s}', 'The rider takes {s} at the door'],
   'zl.s.pick': ['请选择', 'Choose'],
   'zl.s.no_change': ['刚好付清，没有找零', 'Paid exactly: no change'],
   'zl.s.closed': ['订单已经交给骑手了，零钱是按原来的给法备的。要改，先在配送调度把订单从骑手那里收回来；或者让骑手在门口按顾客说的办。',
     'The order is with a rider, who carries change for the way kept. To change it, take the order back from the rider on the dispatch page first, or let the rider do as the customer says at the door.'],
   'zl.s.off': ['这单的找零现在不能存进余额', 'The change of this order cannot be kept as balance now'],
-  'zl.s.tell': ['不用验证码：钱是存给顾客的。保存后发消息告诉顾客，顾客可以在订单里改回来；到门口按顾客实际给的钱算。',
-    'No code needed: the money goes to the customer. They are told once saved and can change it back in their order; at the door it is worked out from what they really hand over.'],
+  // why it cannot, on the desk's sheet: rule.why
+  'zl.s.why.country': ['还不能存余额：平台没在本国开通。', 'Not to the balance yet: the platform has it off in this country.'],
+  'zl.s.why.store': ['还不能存余额：本店关了这个功能。', 'Not to the balance yet: this store turned it off.'],
+  'zl.s.why.new_store': ['还不能存余额：新店期间不能存。', 'Not to the balance yet: a new store cannot.'],
+  'zl.s.why.frozen': ['不能存余额：本店或这位顾客的余额被冻结了。', 'Not to the balance: the store\'s or this customer\'s balance is frozen.'],
+  'zl.s.why.cap': ['不能存余额：这位顾客的余额到上限了。', 'Not to the balance: this customer\'s balance is at its limit.'],
+  'zl.s.why.go': ['去设置', 'Set it up'],
+  'zl.s.tell': ['保存后会通知顾客，按门口实际给的钱算。', 'The customer is told once saved. It is worked out from what they really hand over.'],
   'zl.s.saved': ['找零给法改好了', 'Saved'],
   'zl.s.saved_told': ['找零给法改好了，已发消息告诉顾客', 'Saved. The customer has been told.'],
   'zl.s.load_failed': ['没读出来。', 'Could not be read.'],
@@ -156,7 +162,7 @@ extend({
   'zl.set': ['免找零：找零存进余额', 'Keep change as balance'],
   'zl.set_hint': ['顾客货到付款给大钞时，可以选把找零存进在本店的余额（每单最多 {s}）。存进来的是顾客的钱，顾客随时能到店退现金；对账单独列，不算营业额。关了以后，已经下单选了的照旧存。',
     'A customer paying a delivery with a big note may keep the change as balance at the store (up to {s} an order). It stays the customer\'s money: the store pays it back in cash whenever they ask, and it is listed apart in the reconciliation, not as sales. Turned off, orders that chose it already are still kept.'],
-  'zl.set_none': ['平台还没有在本国开放“找零存进余额”（要先开储值、核对现金表）。', 'The platform has not opened "keep change as balance" in this country yet (it needs stored value on and the cash table checked).'],
+  'zl.set_none': ['平台还没有在本国开放“找零存进余额”（要先开储值）。', 'The platform has not opened "keep change as balance" in this country yet (it needs stored value on).'],
 })
 
 // doorDue is what is taken at the door in cash of due under the rule (LQ4):

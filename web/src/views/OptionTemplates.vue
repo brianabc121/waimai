@@ -1,9 +1,11 @@
 <script setup lang="ts">
-// The items page's "选项模板" tab (docs/OPTION_TEMPLATE_DESIGN.md §4.5), in
-// three columns: the store's templates, the item note pinned on top and the
-// rest by where they started (选规格 / 加东西 / 选口味); the chosen one with
-// its name, the title customers see, its rules and its choices; and a live
-// picture of what customers see, above the items that use it. A priced
+// The items page's "选项模板" tab (docs/OPTION_TEMPLATE_DESIGN.md §4.5): the
+// store's templates, the item note pinned on top and the rest by where they
+// started (选规格 / 加东西 / 选口味); the chosen one with its name, the title
+// customers see, its rules, its choices and the items that use it; and a live
+// picture of what customers see. The store's page (merchantLayout) shows one
+// list, and a template opens in a window over it; the head office's and the
+// platform's show the three side by side, the first one open. A priced
 // template is an option group of every item using it, kept in step; a free
 // one is tags; a note for the whole order (整单备注) is tags offered at
 // checkout, in the ways of ordering ticked. The platform back office uses it
@@ -15,6 +17,7 @@
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { ApiError, del, get, post, put } from '../api'
 import { currencySymbol, money, t, toMajor, toMinor } from '../i18n'
+import { imeKey } from '../ime'
 import LangsButton from './LangsButton.vue'
 import '../optionTemplates'
 import { lineOf, minsText, modesOf, NOTE_MODES, PURPOSES, startRules } from '../optionTemplates'
@@ -71,7 +74,9 @@ async function load(keep = sel.value, repick = true) {
   try {
     list.value = (await get<{ templates: OptionTemplate[] }>(`${props.base}/option-templates`)).templates
     loaded.value = true
-    if (repick) pick(list.value.some(x => x.id === keep) ? keep : list.value.find(x => x.purpose !== 'item_note')?.id ?? list.value[0]?.id ?? 0)
+    // with no template to keep, the store's page shows its list alone
+    const first = props.merchantLayout ? 0 : list.value.find(x => x.purpose !== 'item_note')?.id ?? list.value[0]?.id ?? 0
+    if (repick) pick(list.value.some(x => x.id === keep) ? keep : first)
   } catch (e) { error.value = (e as Error).message }
 }
 onMounted(() => load())
@@ -93,8 +98,33 @@ watch(form, () => { dirty.value = true }, { deep: true })
 
 function choose(id: number) {
   if (dirty.value && sel.value !== id && !confirm(t('tp.unsaved'))) return
+  notice.value = ''
   pick(id)
 }
+// ---- the store's page: the window over the list ----
+const win = ref<HTMLElement>()
+let opener: Element | null = null
+function closeWin() {
+  // a new template with nothing written yet has nothing to lose
+  const written = form.id ? dirty.value : !!(form.name.trim() || form.title.trim() || filled.value.length)
+  if (busy.value || written && !confirm(t('tp.unsaved'))) return
+  notice.value = ''
+  pick(0)
+}
+// the key press goes to what lies on top: the items to pick, or the languages (still on their button)
+function escWin(e: KeyboardEvent) {
+  if (imeKey(e) || (e.target as Element).closest('.langs-btn')) return
+  if (apply.open) apply.open = false
+  else closeWin()
+}
+watch(sel, (now, was) => {
+  if (!props.merchantLayout) return
+  if (!was) opener = document.activeElement
+  void nextTick(() => {
+    if (!now) (opener as HTMLElement | null)?.focus?.()
+    else if (!win.value?.contains(document.activeElement)) win.value?.focus()
+  })
+})
 function newTemplate(p: TemplatePurpose = 'flavor') {
   if (dirty.value && sel.value !== -1 && !confirm(t('tp.unsaved'))) return
   sel.value = -1
@@ -147,11 +177,16 @@ const filled = computed(() => form.rows.filter(r => r.name.trim() || r.code.trim
 const live = computed(() => filled.value.filter(r => !r.off))
 const counts = computed(() => Array.from({ length: Math.max(1, live.value.length) }, (_, i) => i + 1))
 // the item note first, then the rest by where they started
-const sections = computed(() => {
+const sectionsOf = (purposes: TemplatePurpose[]) => {
   const q = search.value.trim().toLowerCase()
   const shown = list.value.filter(x => !q || x.name.toLowerCase().includes(q) || x.title.toLowerCase().includes(q))
-  return PURPOSES.map(p => ({ p, list: shown.filter(x => x.purpose === p) })).filter(s => s.list.length)
-})
+  return purposes.map(p => ({ p, list: shown.filter(x => x.purpose === p) })).filter(s => s.list.length)
+}
+const sections = computed(() => sectionsOf(PURPOSES))
+const allSections = computed(() => sectionsOf(['item_note', ...PURPOSES]))
+// a row of the store's list shows this many choices, then "+n"
+const CHOICES = 8
+const choicesOf = (x: OptionTemplate) => x.items.filter(i => i.active)
 const note = computed(() => list.value.find(x => x.purpose === 'item_note') ?? null)
 const others = computed(() => list.value.filter(x => x.purpose !== 'item_note'))
 const search = ref('')
@@ -188,7 +223,8 @@ async function save() {
     const r = form.id ? await put<{ id: number }>(`${props.base}/option-templates/${form.id}`, body)
       : await post<{ id: number }>(`${props.base}/option-templates`, body)
     dirty.value = false
-    await load(r.id)
+    // the store's window closes on a change; a new template stays open, its items are chosen next
+    await load(props.merchantLayout && form.id ? 0 : r.id)
     notice.value = t('tp.saved')
     emit('changed')
   } catch (e) { error.value = errText(e) } finally { busy.value = false }
@@ -256,7 +292,7 @@ async function addStarters() {
   try {
     const r = await post<{ ids: number[] }>(`${props.base}/option-templates/starters`, { keys: starters.chosen, set: starters.set })
     starters.open = false
-    await load(r.ids[0] ?? sel.value, !dirty.value)
+    await load(props.merchantLayout ? sel.value : r.ids[0] ?? sel.value, !dirty.value)
     emit('changed')
   } catch (e) { error.value = errText(e) } finally { starters.busy = false }
 }
@@ -298,50 +334,83 @@ const purposeName = (p: TemplatePurpose) => p === 'item_note' ? t('ot.note_pinne
   <div class="tp-page" :class="{ 'merchant-templates': merchantLayout }" data-testid="option-templates">
     <p class="tp-intro">{{ t(isHQ ? 'ls.ot.intro' : 'ot.intro') }}</p>
     <div class="tp-wrap">
-      <!-- the templates -->
-      <div class="tp-side">
+      <!-- the store's page: every template in one list -->
+      <section v-if="merchantLayout" class="tp-card tp-all" data-testid="ot-list">
+        <div class="tp-ah">
+          <h2>{{ t('ot.tab') }}</h2><span class="muted">{{ t('mx.n_tpl', { n: list.length }) }}</span>
+          <label class="tp-search"><MxIcon name="search" class="si" /><input v-model="search" type="search" :aria-label="t('mx.search_tpl')" :placeholder="t('mx.search_tpl')" data-testid="ot-search" /></label>
+          <div v-if="canEdit" class="tp-aa">
+            <button data-help="ot-starters" type="button" class="btn" data-testid="ot-starters" @click="openStarters">{{ t('nt.starters') }}</button>
+            <button data-help="ot-new" type="button" class="btn primary" data-testid="ot-new" @click="newTemplate()">{{ t('ot.new') }}</button>
+          </div>
+        </div>
+        <template v-if="sel === 0">
+          <div v-if="error" class="banner bad small tp-amsg">{{ error }}</div>
+          <div v-if="notice" class="banner ok small tp-amsg" role="status" data-testid="ot-notice">{{ notice }}</div>
+        </template>
+        <template v-for="s in allSections" :key="s.p">
+          <h3 class="tp-ag">{{ purposeName(s.p) }}</h3>
+          <button v-for="x in s.list" :key="x.id" type="button" class="tp-tr" aria-haspopup="dialog"
+            :data-testid="x.purpose === 'item_note' ? 'ot-item-note' : `ot-item-${x.name}`" @click="choose(x.id)">
+            <span class="tp-ico" aria-hidden="true">{{ x.icon || (x.purpose === 'item_note' ? '📝' : '➕') }}</span>
+            <span class="tp-tn"><b>{{ x.name || x.title }}<em v-if="x.hq" class="tp-hq" data-testid="ot-hq-tag">{{ t('ls.ot.hq') }}</em></b>
+              <small v-if="x.name && x.title !== x.name">{{ t('ot.title') }}：{{ x.title }}</small></span>
+            <span class="tp-tc">
+              <span v-for="i in choicesOf(x).slice(0, CHOICES)" :key="i.id" class="tp-tco" :class="{ out: i.sold_out }">{{ i.name }}<small v-if="x.priced && i.price"> +{{ m(i.price) }}</small><small v-if="i.sold_out"> {{ t('mx.sold_out') }}</small></span>
+              <span v-if="choicesOf(x).length > CHOICES" class="tp-tco more">+{{ choicesOf(x).length - CHOICES }}</span></span>
+            <span class="tp-tu"><span v-if="x.purpose !== 'item_note'">{{ ruleOf(x) }}</span>
+              <small v-if="x.purpose === 'order_note'">{{ modesOf(x) }}</small>
+              <small v-else-if="x.purpose !== 'item_note'">{{ x.item_ids.length ? t('tp.used_by', { n: x.item_ids.length }) : t('tp.unused') }}</small></span>
+            <span class="tp-tg"><template v-if="canEdit && !x.hq">{{ t('edit') }}</template> ›</span>
+          </button>
+        </template>
+        <p v-if="loaded && !allSections.length" class="muted tp-anone">{{ t('not_found') }}</p>
+      </section>
+
+      <!-- the templates, beside the chosen one -->
+      <div v-else class="tp-side">
         <aside class="tp-card tp-list">
           <div class="tp-lh">
             <h2>{{ t('ot.tab') }}</h2>
-            <button data-help="ot-new" v-if="merchantLayout && canEdit" type="button" class="btn primary small" data-testid="ot-new" @click="newTemplate()">{{ t('ot.new') }}</button>
-            <span v-else class="muted">{{ t('mx.n_tpl', { n: others.length }) }}</span>
+            <span class="muted">{{ t('mx.n_tpl', { n: others.length }) }}</span>
           </div>
-          <label v-if="merchantLayout" class="tp-search"><MxIcon name="search" class="si" /><input v-model="search" type="search" :aria-label="t('mx.search_tpl')" :placeholder="t('mx.search_tpl')" /></label>
-          <div class="tp-library">
-            <button v-if="note" type="button" class="tp-li pin" :class="{ on: sel === note.id }" :aria-current="sel === note.id ? 'true' : undefined"
-              data-testid="ot-item-note" @click="choose(note.id)">
-              <span class="tp-ico">{{ note.icon || '📝' }}</span>
-              <span v-if="merchantLayout" class="tp-pinned-label"><b>{{ note.name || note.title }}</b><span class="tp-kind">{{ t('ot.note_pinned') }}</span></span>
-              <span v-else class="grow"><b>{{ note.title }}</b><small>🔒 {{ t('ot.note_pinned') }}</small></span>
+          <button v-if="note" type="button" class="tp-li pin" :class="{ on: sel === note.id }" :aria-current="sel === note.id ? 'true' : undefined"
+            data-testid="ot-item-note" @click="choose(note.id)">
+            <span class="tp-ico">{{ note.icon || '📝' }}</span>
+            <span class="grow"><b>{{ note.title }}</b><small>🔒 {{ t('ot.note_pinned') }}</small></span>
+          </button>
+          <label class="tp-search"><MxIcon name="search" class="si" /><input v-model="search" :placeholder="t('mx.search_tpl')" /></label>
+          <template v-for="s in sections" :key="s.p">
+            <div class="tp-sh">{{ t('ot.p.' + s.p) }}</div>
+            <button v-for="x in s.list" :key="x.id" type="button" class="tp-li" :class="{ on: sel === x.id }" :aria-current="sel === x.id ? 'true' : undefined"
+              :data-testid="`ot-item-${x.name}`" @click="choose(x.id)">
+              <span class="tp-ico">{{ x.icon || '➕' }}</span>
+              <span class="grow"><b>{{ x.name }}<em v-if="x.hq" class="tp-hq" data-testid="ot-hq-tag">{{ t('ls.ot.hq') }}</em></b><small>{{ lineOf(x) }}</small>
+                <small v-if="x.purpose === 'order_note'" class="tp-useline">{{ modesOf(x) }}</small>
+                <small v-else class="tp-useline">{{ x.item_ids.length ? t('tp.used_by', { n: x.item_ids.length }) : t('tp.unused') }}</small></span>
             </button>
-            <label v-if="!merchantLayout" class="tp-search"><MxIcon name="search" class="si" /><input v-model="search" :placeholder="t('mx.search_tpl')" /></label>
-            <template v-for="s in sections" :key="s.p">
-              <div class="tp-sh">{{ t('ot.p.' + s.p) }}</div>
-              <button v-for="x in s.list" :key="x.id" type="button" class="tp-li" :class="{ on: sel === x.id }" :aria-current="sel === x.id ? 'true' : undefined"
-                :data-testid="`ot-item-${x.name}`" @click="choose(x.id)">
-                <span class="tp-ico">{{ x.icon || '➕' }}</span>
-                <span class="grow"><b>{{ x.name }}<em v-if="x.hq" class="tp-hq" data-testid="ot-hq-tag">{{ t('ls.ot.hq') }}</em></b><small>{{ lineOf(x) }}</small>
-                  <small v-if="x.purpose === 'order_note'" class="tp-useline">{{ modesOf(x) }}</small>
-                  <small v-else class="tp-useline">{{ x.item_ids.length ? t('tp.used_by', { n: x.item_ids.length }) : t('tp.unused') }}</small></span>
-              </button>
-            </template>
-            <div v-if="sel === -1" class="tp-li on" aria-current="true"><span class="tp-ico">{{ form.icon || '➕' }}</span><span class="grow"><b>{{ form.name || t('ot.new_title') }}</b></span></div>
-          </div>
+          </template>
+          <div v-if="sel === -1" class="tp-li on" aria-current="true"><span class="tp-ico">{{ form.icon || '➕' }}</span><span class="grow"><b>{{ form.name || t('ot.new_title') }}</b></span></div>
           <div v-if="canEdit" class="tp-foot">
-            <button data-help="ot-new" v-if="!merchantLayout" class="btn tp-newbtn" data-testid="ot-new" @click="newTemplate()">{{ t('ot.new') }}</button>
-            <button data-help="ot-starters" v-if="!isHQ" type="button" class="btn" :class="{ link: !merchantLayout, 'tp-starters-btn': merchantLayout }" data-testid="ot-starters" @click="openStarters">{{ t('nt.starters') }}</button>
+            <button data-help="ot-new" class="btn tp-newbtn" data-testid="ot-new" @click="newTemplate()">{{ t('ot.new') }}</button>
+            <button data-help="ot-starters" v-if="!isHQ" type="button" class="btn link" data-testid="ot-starters" @click="openStarters">{{ t('nt.starters') }}</button>
           </div>
         </aside>
-        <div v-if="!merchantLayout" class="tp-why"><b><MxIcon name="info" /> {{ t('ot.why_title') }}</b><br />{{ t('ot.why') }}</div>
+        <div class="tp-why"><b><MxIcon name="info" /> {{ t('ot.why_title') }}</b><br />{{ t('ot.why') }}</div>
       </div>
 
-      <!-- the chosen template -->
-      <section v-if="sel !== 0" class="tp-card tp-edit" data-testid="ot-editor">
+      <!-- the chosen template: a window over the store's list; elsewhere these two boxes are not there (display: contents) -->
+      <div v-if="sel !== 0" :class="merchantLayout ? 'sheet-mask' : 'tp-flat'" @click.self="merchantLayout && closeWin()"
+        @keydown.esc="merchantLayout && escWin($event)">
+      <div ref="win" :class="merchantLayout ? 'sheet tp-win' : 'tp-flat'" :role="merchantLayout ? 'dialog' : undefined" :aria-modal="merchantLayout || undefined"
+        :aria-label="merchantLayout ? form.name || t('ot.new_title') : undefined" :tabindex="merchantLayout ? -1 : undefined">
+      <section class="tp-card tp-edit" data-testid="ot-editor">
         <div class="tp-eh"><h2>{{ form.id ? t('ot.edit') : t('ot.new_title') }}</h2>
           <span class="tp-kind">{{ merchantLayout && isNote && form.name.trim() ? form.name.trim() : purposeName(form.purpose) }}</span><span class="grow"></span>
           <LangsButton v-if="!isHQ" :base="base" :scope="form.id ? `option_template/${form.id}` : null" :name="form.name" :readonly="!canEdit" />
           <span v-if="form.id && !dirty" class="tp-saved">✓ {{ t('mx.saved') }}</span>
-          <span v-else-if="canEdit" class="tp-dirty">{{ t('mx.unsaved') }}</span></div>
+          <span v-else-if="canEdit" class="tp-dirty">{{ t('mx.unsaved') }}</span>
+          <button v-if="merchantLayout" type="button" class="tp-x" :aria-label="t('close')" :title="t('close')" data-testid="ot-close" @click="closeWin">✕</button></div>
         <div class="tp-eb">
           <div v-if="!form.id" class="ot-starts" data-testid="ot-start">
             <span class="muted small">{{ t('ot.start') }}</span>
@@ -445,30 +514,33 @@ const purposeName = (p: TemplatePurpose) => p === 'item_note' ? t('ot.note_pinne
 
           <div v-if="current && !isNote && !isOrder" class="tp-use">
             <div class="tp-sec"><h3>{{ t('mx.linked') }}</h3><span class="tp-count">{{ t('mx.linked_n', { n: current.item_ids.length }) }}</span><span class="grow"></span>
-              <button v-if="editable" class="btn link" :disabled="dirty" @click="startApply">{{ t('mx.adjust') }}</button></div>
+              <button v-if="editable && merchantLayout" type="button" class="btn small tp-pick" :disabled="dirty" data-testid="ot-apply" @click="startApply">{{ t('mx.adjust') }}</button>
+              <button v-else-if="editable" class="btn link" :disabled="dirty" @click="startApply">{{ t('mx.adjust') }}</button></div>
             <div class="tp-chiprow" data-testid="ot-use">
-              <span v-for="it in linked" :key="it.id" class="tp-dish">{{ it.name }}</span>
+              <span v-for="it in linked" :key="it.id" class="tp-dish"><img v-if="merchantLayout && it.image_url" v-small="60" :src="it.image_url" alt="" loading="lazy" />{{ it.name }}</span>
               <span v-if="!linked.length" class="muted small">{{ t('tp.unused') }}</span>
             </div>
           </div>
           <!-- what its choices take from stock (docs/INVENTORY_DESIGN.md §6.2): the store's, and the head office's (locked in the copies, CHAIN_DESIGN §7.7) -->
           <TemplateStock v-if="current && stockBase && (form.purpose === 'addon' || form.purpose === 'flavor' || form.purpose === 'spec')"
             :base="base" :template-id="current.id" :can-edit="isHQ ? canEdit : (canEdit || can('inventory.manage')) && !locked" />
-          <div v-if="error" class="banner bad small" data-testid="ot-error">{{ error }}</div>
-          <div v-if="notice && !dirty" class="banner ok small" data-testid="ot-notice">{{ notice }}</div>
         </div>
         <div v-if="canEdit" class="tp-ef">
+          <!-- above the buttons, not in the body: there they could be scrolled out of sight -->
+          <div v-if="error" class="banner bad small tp-msg" role="alert" data-testid="ot-error">{{ error }}</div>
+          <div v-if="notice && !dirty" class="banner ok small tp-msg" role="status" data-testid="ot-notice">{{ notice }}</div>
           <div class="grow">
             <button v-if="form.id && !isNote && !locked" class="tp-del" data-testid="ot-delete" @click="remove">{{ t('tp.delete') }}</button>
             <div class="muted small">{{ t(isHQ ? 'ls.ot.sync_hint' : 'mx.sync_hint') }}</div>
           </div>
-          <button v-if="form.id && !isNote && !isOrder && !locked" class="btn" :disabled="dirty" data-testid="ot-apply" @click="startApply">{{ t('mx.apply_items') }}</button>
+          <button v-if="merchantLayout" type="button" class="btn" @click="closeWin">{{ t('close') }}</button>
+          <button v-else-if="form.id && !isNote && !isOrder && !locked" class="btn" :disabled="dirty" data-testid="ot-apply" @click="startApply">{{ t('mx.apply_items') }}</button>
           <button class="btn primary" :disabled="busy || !form.name.trim() || !form.title.trim()" data-testid="ot-save" @click="save">{{ t('mx.save_changes') }}</button>
         </div>
       </section>
 
-      <!-- what customers see, and the items using it -->
-      <div v-if="sel !== 0" class="tp-right">
+      <!-- what customers see, and the items using it (the store's window has them in the editor) -->
+      <div class="tp-right">
         <div class="tp-card tp-pv" data-testid="ot-preview">
           <div class="tp-pvh"><b class="tp-eye"><MxIcon name="eye" :size="20" /> {{ t('mx.preview') }}</b><span v-if="!merchantLayout" class="muted small">{{ t('mx.live') }}</span></div>
           <div class="tp-pvbox warm">
@@ -494,7 +566,7 @@ const purposeName = (p: TemplatePurpose) => p === 'item_note' ? t('ot.note_pinne
             </div>
           </div>
         </div>
-        <div v-if="current && !isNote && !isOrder" class="tp-card tp-linked">
+        <div v-if="!merchantLayout && current && !isNote && !isOrder" class="tp-card tp-linked">
           <div class="tp-pvh"><b>{{ t('mx.linked') }} <span class="muted" style="font-weight:500">{{ t('mx.linked_n', { n: linked.length }) }}</span></b>
             <button v-if="editable" class="btn link" :disabled="dirty" @click="startApply">{{ t('mx.manage') }}</button></div>
           <div v-for="it in linked.slice(0, 6)" :key="it.id" class="tp-lk">
@@ -503,6 +575,8 @@ const purposeName = (p: TemplatePurpose) => p === 'item_note' ? t('ot.note_pinne
           <div v-if="!linked.length" class="muted small" style="padding:10px 0">{{ t('mx.no_linked') }}</div>
           <button v-if="editable" class="btn block tp-adjust" :disabled="dirty" @click="startApply">{{ t('mx.adjust') }}</button>
         </div>
+      </div>
+      </div>
       </div>
     </div>
 
@@ -537,7 +611,7 @@ const purposeName = (p: TemplatePurpose) => p === 'item_note' ? t('ot.note_pinne
       </div>
     </div>
 
-    <div v-if="apply.open && current" class="sheet-mask" @click.self="apply.open = false">
+    <div v-if="apply.open && current" class="sheet-mask" @click.self="apply.open = false" @keydown.esc="apply.open = false">
       <div class="sheet center tp-apply" data-testid="ot-apply-sheet">
         <div class="sheet-head row between"><h2>{{ t('ot.apply_title', { name: current.name }) }}</h2><button class="btn link" @click="apply.open = false">✕</button></div>
         <div class="sheet-body">
@@ -565,7 +639,6 @@ const purposeName = (p: TemplatePurpose) => p === 'item_note' ? t('ot.note_pinne
 .tp-wrap { display: grid; grid-template-columns: 280px minmax(0, 1fr) 330px; gap: 16px; align-items: start; }
 .tp-card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; min-width: 0; }
 .tp-side, .tp-right { display: grid; gap: 14px; min-width: 0; }
-.tp-library { display: contents; }
 .tp-list { padding: 14px 0 10px; }
 .tp-lh { display: flex; align-items: baseline; justify-content: space-between; padding: 0 16px 10px; }
 .tp-lh h2, .tp-eh h2 { font-size: 19px; color: #2f1810; }
@@ -705,26 +778,88 @@ const purposeName = (p: TemplatePurpose) => p === 'item_note' ? t('ot.note_pinne
   .tp-rows th, .tp-rows td { padding: 5px 3px; }
   .tp-rows input:not([type=checkbox]) { padding: 6px 5px; }
 }
-.merchant-templates .tp-intro { margin-block-end: 16px; }
-.merchant-templates .tp-card { border-radius: 14px; }
-.merchant-templates .tp-wrap { grid-template-columns: minmax(216px, 0.85fr) minmax(0, 1.9fr) minmax(236px, 1fr); }
-.merchant-templates .tp-right { grid-column: auto; grid-template-columns: minmax(0, 1fr); }
-.merchant-templates .tp-list { display: flex; flex-direction: column; align-items: stretch; gap: 12px; padding: 14px; }
-.merchant-templates .tp-lh { flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding: 0; }
-.merchant-templates .tp-lh .btn { flex: none; }
-.merchant-templates .tp-search { margin: 0; }
-.merchant-templates .tp-library { display: grid; gap: 6px; max-height: 51dvh; overflow: auto; scrollbar-width: thin; padding: 2px; }
-.merchant-templates .tp-sh { padding: 6px 8px 0; }
-.merchant-templates .tp-li { width: 100%; align-items: center; gap: 8px; padding: 9px 8px; border: 1px solid transparent; border-inline-start-width: 3px; border-radius: 8px; }
-.merchant-templates .tp-li.pin { background: #f8f1e6; }
-.merchant-templates .tp-li.on { border-inline-start-color: var(--brand); background: var(--pink); }
-.merchant-templates .tp-li .tp-ico { width: 34px; height: 34px; font-size: 17px; }
-.tp-pinned-label { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 4px 8px; flex-wrap: wrap; }
-.merchant-templates .tp-foot { padding: 0; }
-.tp-starters-btn, .tp-add-choice { border-color: var(--pink-line); color: var(--brand); }
-.tp-starters-btn:hover, .tp-add-choice:hover { background: var(--pink); }
+.tp-flat { display: contents; }
+.tp-msg { flex-basis: 100%; }
 
-.merchant-templates :is(.tp-eh, .tp-eb, .tp-ef, .tp-pv, .tp-linked) { padding: 16px; }
+/* the store's page: every template in one card, a row each; the chosen one in a window over it. The page is no
+   container here: some browsers hold a fixed child (the window) inside its container instead of the screen */
+.merchant-templates { container-type: normal; }
+.merchant-templates .tp-wrap { display: block; }
+.merchant-templates .tp-card { border-radius: 14px; }
+.tp-all { container-type: inline-size; overflow: hidden; }
+.tp-ah { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; padding: 16px 20px; }
+.tp-ah h2 { font-size: 19px; color: #2f1810; }
+.tp-ah .tp-search { flex: 1 1 200px; max-width: 320px; margin: 0; margin-inline-start: 8px; }
+.tp-aa { display: flex; flex-wrap: wrap; gap: 10px; margin-inline-start: auto; }
+.tp-aa .btn:not(.primary) { border-color: var(--pink-line); color: var(--brand); }
+.tp-aa .btn:not(.primary):hover, .tp-add-choice:hover, .tp-pick:hover:not(:disabled) { background: var(--pink); }
+.tp-add-choice, .tp-pick { border-color: var(--pink-line); color: var(--brand); }
+.tp-amsg { margin: 0 20px 14px; }
+.tp-ag { padding: 7px 20px; border-block: 1px solid var(--line); background: #f8f1e6; font-size: 13px; color: #6f5a4b; }
+.tp-tr { display: grid; grid-template-columns: 42px minmax(130px, 1fr) minmax(0, 2.2fr) minmax(120px, .9fr) auto; gap: 6px 18px; align-items: center;
+  width: 100%; border: 0; padding: 14px 20px; background: none; font: inherit; color: var(--ink); text-align: start; cursor: pointer; }
+.tp-tr + .tp-tr { border-top: 1px solid #f0e6d8; }
+.tp-tr:hover { background: #fbf4ea; }
+.tp-tr:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
+.tp-tr .tp-ico { width: 42px; height: 42px; }
+.tp-tn b { display: block; font-size: 16px; overflow-wrap: anywhere; }
+.tp-tn small, .tp-tu small { display: block; margin-top: 2px; color: #6f5a4b; font-size: 13px; overflow-wrap: anywhere; }
+.tp-tc { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.tp-tco { border-radius: 7px; padding: 3px 10px; background: #f6ecdd; font-size: 13.5px; overflow-wrap: anywhere; }
+.tp-tco small { color: var(--brand); font-size: 12.5px; font-weight: 700; }
+.tp-tco.out { background: #eee7dc; color: #8a7464; } .tp-tco.out small { color: inherit; }
+.tp-tco.more { background: none; padding-inline: 2px; color: #6f5a4b; }
+.tp-tu { font-size: 14px; }
+.tp-tg { color: var(--brand); font-weight: 700; white-space: nowrap; }
+.tp-anone { padding: 18px 20px; border-top: 1px solid var(--line); }
+@container (max-width: 820px) {
+  .tp-tr { grid-template-columns: 42px minmax(0, 1fr) auto; padding: 13px 14px; gap: 8px 12px; }
+  .tp-tr :is(.tp-tc, .tp-tu) { grid-column: 2 / -1; }
+  .tp-tc:empty { display: none; }
+  .tp-tu { display: flex; flex-wrap: wrap; gap: 0 10px; color: #6f5a4b; font-size: 13px; } .tp-tu small { margin: 0; }
+  .tp-tu:not(:has(*)) { display: none; }
+  .tp-tg { grid-column: 3; grid-row: 1; }
+  .tp-ah { padding: 12px 14px; } .tp-ag { padding-inline: 14px; } .tp-amsg { margin-inline: 14px; }
+}
+@container (max-width: 560px) {
+  .tp-ah .tp-search { flex-basis: 100%; max-width: none; margin: 0; }
+  .tp-aa { flex-basis: 100%; } .tp-aa .btn { flex: 1 1 auto; }
+}
+
+/* the window: its head and buttons stay, the form scrolls, what customers see is beside it */
+.tp-win { display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr) 320px; width: 100%; max-width: 1120px; max-height: min(100%, 940px);
+  overflow: hidden; background: var(--card); outline: 0; }
+.tp-win > .tp-edit { display: contents; }
+.tp-win :is(.tp-eh, .tp-ef) { grid-column: 1 / -1; }
+.tp-win .tp-eb { container-type: inline-size; grid-area: 2 / 1; align-content: start; overflow-y: auto; overscroll-behavior: contain;
+  /* rows as tall as their content: a scrolling child (the choices table) would otherwise shrink to nothing in a short window */
+  grid-auto-rows: max-content; }
+.tp-win :is(.tp-eb, .tp-right) { scrollbar-width: thin; }
+.tp-win > .tp-right { grid-area: 2 / 2; align-content: start; border-inline-start: 1px solid var(--line); background: #f8f1e6; overflow-y: auto; overscroll-behavior: contain; }
+.tp-win .tp-pv { border: 0; border-radius: 0; background: none; }
+.tp-x { width: 36px; height: 36px; flex: none; border: 0; border-radius: 8px; background: none; color: #5b4636; font-size: 17px; cursor: pointer; }
+.tp-x:hover { background: #f6ecdd; }
+.tp-win .grid3 .check { align-items: center; margin: 0; }
+.tp-win .tp-rows .so { width: 72px; min-width: 40px; }
+.tp-dish img { width: 30px; height: 30px; margin-inline: -8px 8px; border-radius: 6px; object-fit: cover; vertical-align: middle; }
+@media (max-width: 899px) {
+  /* one column that scrolls as a whole: the form, then what customers see */
+  .tp-win { display: flex; max-height: min(100%, 94dvh); overflow-y: auto; overscroll-behavior: contain; }
+  .tp-win > .tp-right, .tp-win > .tp-edit > * { flex: none; }
+  .tp-win :is(.tp-eb, .tp-right) { overflow: visible; }
+  .tp-win > .tp-right { order: 1; border-inline-start: 0; border-top: 1px solid var(--line); }
+  .tp-win :is(.tp-eh, .tp-ef) { position: sticky; z-index: 6; }
+  .tp-win .tp-eh { top: 0; background: var(--card); }
+  .tp-win .tp-ef { order: 2; bottom: 0; }
+}
+@media (max-width: 559px) {
+  /* the name and the cross on the first line, the languages and "saved" under them */
+  .tp-win .tp-eh > :is(h2, .tp-kind, .tp-x) { order: -1; }
+  .tp-win .tp-eh > .tp-x { margin-inline-start: auto; }
+  .tp-win .tp-eh > .grow { flex-basis: 100%; margin-bottom: -10px; }
+}
+
+.merchant-templates :is(.tp-eh, .tp-eb, .tp-ef, .tp-pv) { padding: 16px 20px; }
 .merchant-templates .tp-eh { border-block-end: 1px solid var(--line); }
 .merchant-templates .tp-eb { gap: 12px; }
 .merchant-templates .tp-note-fixed { color: #644627; background: #f9f0df; }
@@ -761,54 +896,18 @@ const purposeName = (p: TemplatePurpose) => p === 'item_note' ? t('ot.note_pinne
 .tp-tag-row .tp-rm:hover { background: var(--pink); color: var(--brand); }
 .tp-tag-steps { display: none; }
 .tp-tag-steps .btn { min-height: 30px; min-width: 26px; padding: 0; }
-.merchant-templates .tp-ef { background: #fcf7ed; border-radius: 0 0 14px 14px; }
+.merchant-templates .tp-ef { background: #fcf7ed; }
 
-.merchant-templates .tp-pvbox { background: #f8f1e6; border-radius: 11px; padding: 14px; }
+.merchant-templates .tp-pvbox { border: 1px solid var(--line); border-radius: 11px; background: var(--card); padding: 14px; }
 .merchant-templates .tp-pvt { flex-wrap: wrap; align-items: flex-start; }
 .merchant-templates .tp-pvt b { font-size: 17px; }
 .merchant-templates .tp-chips { gap: 6px; }
 .merchant-templates .tp-chip { flex-wrap: wrap; gap: 5px 8px; padding: 6px 9px; }
 .merchant-templates .tags .tp-chip { width: fit-content; max-width: 100%; border-radius: 999px; }
 .merchant-templates .ot-pvnote { display: block; }
-@container (min-width: 761px) {
-  .merchant-templates .tp-right { position: sticky; inset-block-start: 12px; max-height: calc(100dvh - 24px); overflow: auto; scrollbar-width: thin; }
-}
-@container (max-width: 980px) {
-  .merchant-templates .tp-wrap { grid-template-columns: minmax(0, 1fr) minmax(236px, 0.57fr); }
-  .merchant-templates .tp-side { grid-column: 1 / -1; }
-  .merchant-templates .tp-list { min-height: auto; }
-  .merchant-templates .tp-library { grid-template-columns: repeat(auto-fit, minmax(min(100%, 185px), 1fr)); max-height: min(34dvh, 260px); }
-  .merchant-templates .tp-library .tp-sh { grid-column: 1 / -1; }
-}
-@container (max-width: 760px) {
-  .merchant-templates .tp-wrap { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-  .merchant-templates :is(.tp-lh, .tp-search, .tp-foot) { flex-basis: auto; }
-  .merchant-templates :is(.tp-eh, .tp-eb, .tp-ef, .tp-pv, .tp-linked) { padding: 12px; }
-}
 @container (max-width: 440px) {
   .merchant-templates .tp-note-fields { grid-template-columns: minmax(0, 1fr); }
   .merchant-templates .tp-note-fields > .field { grid-column: 1; }
-}
-@media (min-width: 1024px) and (min-height: 640px) {
-  .merchant-templates { display: flex; flex: 1; flex-direction: column; min-height: 0; }
-  .merchant-templates .tp-intro { flex: none; }
-  .merchant-templates .tp-wrap { flex: 1; min-height: 0; align-items: stretch; grid-template-rows: minmax(0, 1fr); }
-  .merchant-templates .tp-side { grid-template-rows: minmax(0, 1fr); min-height: 0; }
-  .merchant-templates .tp-library { min-height: 0; max-height: none; align-content: start; }
-  .merchant-templates .tp-edit { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-height: 0; }
-  /* rows as tall as their content: a scrolling child (the choices table) would otherwise shrink to nothing
-     when the window is short, the body scrolling instead */
-  .merchant-templates .tp-eb { align-content: start; grid-auto-rows: max-content; overflow-y: auto; scrollbar-width: thin; }
-  .merchant-templates .tp-right {
-    position: static; min-height: 0; max-height: none; align-content: start; overflow-y: auto;
-    gap: 0; border: 1px solid var(--line); border-radius: 14px; background: var(--card);
-  }
-  .merchant-templates .tp-right > .tp-card { border: 0; border-radius: 0; background: transparent; }
-  .merchant-templates .tp-right > .tp-linked { border-top: 1px solid var(--line); }
-  @container (max-width: 980px) {
-    .merchant-templates .tp-wrap { grid-template-rows: auto minmax(0, 1fr); }
-    .merchant-templates .tp-library { max-height: min(16dvh, 160px); }
-  }
 }
 @media (pointer: coarse) {
   .tp-tag-grip { display: none; }

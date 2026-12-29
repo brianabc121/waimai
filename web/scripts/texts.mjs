@@ -12,12 +12,12 @@
 // exactly when that file is: a page cannot get its script without its texts.
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { join, relative } from 'node:path'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { fileKeys, LANGS } from './i18n.mjs'
+import { fileKeys, LANGS, srcPath } from './i18n.mjs'
 
 const root = join(fileURLToPath(import.meta.url), '../../src')
-const file = id => relative(root, id.split('?')[0])
+const file = id => srcPath(id.split('?')[0])
 const ASKED = /(["'`])__TEXTS_(\w+)__\1/g
 
 export function splitTexts() {

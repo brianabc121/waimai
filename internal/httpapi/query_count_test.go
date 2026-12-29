@@ -29,7 +29,7 @@ var queryLimits = map[string]int{
 	"order desk":           20,
 	"riders":               12,
 	"menu numbers":         18,
-	"kitchen":              20,
+	"kitchen":              21, // +1: which orders were sent back to it (markSentBack, docs/ORDER_ACTIONS_DESIGN.md)
 	"dispatch":             37,
 	"bills":                3,
 	"head office":          23,

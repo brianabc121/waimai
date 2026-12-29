@@ -1,0 +1,3 @@
+# The Node of deploy/Dockerfile.web, and git, which the test of a template's version calls.
+FROM node:22-alpine
+RUN apk add --no-cache git

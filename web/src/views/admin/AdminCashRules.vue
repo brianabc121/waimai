@@ -34,7 +34,7 @@ extend({
   // change kept as the customer's balance (docs/CHANGE_TO_BALANCE_DESIGN.md §4.11)
   'ad.cash.zl': ['免找零：找零存进余额', 'Change kept as balance'],
   'ad.cash.zl_on': ['这个国家的店可以把货到付款的找零存进顾客在本店的余额', 'Stores of this country may keep the change of a delivery paid at the door as the customer\'s balance'],
-  'ad.cash.zl_hint': ['要先在“店铺储值”里对这个国家开储值，并且这张现金表已核对，才会生效。存进去的是顾客的钱，不送赠送金，随时能退现金。', 'It counts once stored value is on for the country and this table is checked. What is kept is the customer\'s money: no bonus on it, paid back in cash whenever they ask.'],
+  'ad.cash.zl_hint': ['要先在“店铺储值”里对这个国家开储值才会生效；“找纸币、零头存余额”还要这张现金表已核对。存进去的是顾客的钱，不送赠送金，随时能退现金。', 'It counts once stored value is on for the country; "notes back, the rest kept" also needs this table checked. What is kept is the customer\'s money: no bonus on it, paid back in cash whenever they ask.'],
   'ad.cash.zl_no_stored': ['这个国家还没开储值，不能开', 'Stored value is not on for this country yet'],
   'ad.cash.zl_max': ['每单最多存（留空 = 最大纸币 − 最小现金单位）', 'Most one order keeps (empty: the biggest note less the smallest unit)'],
   'ad.cash.zl_cap': ['现在每单最多存 {s}', 'Now at most {s} an order'],

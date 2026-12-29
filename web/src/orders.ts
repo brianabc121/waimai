@@ -51,7 +51,7 @@ extend({
   'odx.left': ['{time} 出发', 'Left {time}'], 'odx.no_rider': ['待派骑手', 'No rider yet'],
   'odx.people': ['顾客和配送', 'Customer & delivery'], 'odx.items': ['商品', 'Items'], 'odx.count': ['{k} 种 · {n} 份', '{k} kinds · {n} in all'],
   'odx.money': ['金额', 'Amount'],
-  'od.search_scope': ['单号、会员号、电话和日期只在最近 100 单里找；订单编号（整号或尾号 6 位）也能找到更早的单。', 'Store order no., member no., phone and dates look through the latest 100 orders only. An order ID (whole or its last 6 digits) also finds older ones.'],
+  'od.search_scope': ['单号、会员号、电话和日期只在每类最近 100 单里找；订单编号（整号或尾号 6 位）也能找到更早的单。', 'Store order no., member no., phone and dates look through the latest 100 orders of each type only. An order ID (whole or its last 6 digits) also finds older ones.'],
   // 集运单的状态（docs/PARCEL_DESIGN.md §4.8）
   's.parcel_requested': ['待打包', 'To be packed'],
   's.parcel_quoted': ['待付款', 'To pay'],

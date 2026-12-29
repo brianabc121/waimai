@@ -629,7 +629,7 @@ func TestPricingSampleZLS7_Limits(t *testing.T) {
 	checked(t, "ZL-S7 frozen, the change in cash", frozen.ID)
 	noErr(t, a.AdminFreezeCredit(ctx, adminActor(t), acct, false, "好了"))
 
-	// the country's switch off, or its cash table not checked: no such thing here
+	// the country's switch off: no such thing here
 	_, err = a.DB.Exec(ctx, `UPDATE cash_rules SET change_credit=false WHERE country='PH'`)
 	noErr(t, err)
 	t.Cleanup(func() {
@@ -646,7 +646,8 @@ func TestPricingSampleZLS7_Limits(t *testing.T) {
 	wantCode(t, err, "CHANGE_OFF")
 	_, err = a.DB.Exec(ctx, `UPDATE cash_rules SET change_credit=true, verified_at=NULL WHERE country='PH'`)
 	noErr(t, err)
-	if r, err := a.ChangeRuleOf(ctx, z.branchID, z.cust); err != nil || r.Allowed || r.Why != "country" {
+	// its cash table not checked: all of it may still be stored, "the notes back" is not offered (brian 2026-12-28, ZL-S12)
+	if r, err := a.ChangeRuleOf(ctx, z.branchID, z.cust); err != nil || !r.Allowed || r.Why != "" || len(r.Notes) != 0 {
 		t.Fatalf("the table not checked: %+v %v", r, err)
 	}
 	_, err = a.DB.Exec(ctx, `UPDATE cash_rules SET verified_at=now() WHERE country='PH'`)

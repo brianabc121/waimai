@@ -17,6 +17,7 @@
 // needed)
 const { chromium } = require('playwright')
 const { mkdirSync } = require('node:fs')
+const { deskTab } = require('./lib.cjs')
 
 ;(async () => {
 
@@ -131,7 +132,7 @@ try {
   watch(desk)
   await staffLogin(desk, 'owner1')
   await desk.goto(BASE + '/merchant/messages')
-  await desk.click(tid('chat-f-need'))
+  await deskTab(desk, 'chat-f-need')
   // the row is the customer's by their account: the last four digits a row shows are not one customer's
   // (another test's customer drew the same four once, PR #254)
   const me = await page.evaluate(() => fetch('/api/v1/customer/me').then(r => r.json()).then(m => m.id))
@@ -244,7 +245,7 @@ try {
   await bp.click(tid('chat-send'))
   await bp.waitForSelector(`${tid('assist-bar')}[data-state=handed]`, WAIT)
   await desk.goto(BASE + '/merchant/messages')
-  await desk.click(tid('chat-f-need'))
+  await deskTab(desk, 'chat-f-need')
   const backMe = await bp.evaluate(() => fetch('/api/v1/customer/me').then(r => r.json()).then(m => m.id))
   const brow = desk.locator(`${tid('chat-row')}[data-customer="${backMe}"]`)
   await brow.waitFor(WAIT)
@@ -349,7 +350,7 @@ try {
   await first.p.click(tid('chat-send'))
   await first.p.waitForSelector(`${tid('assist-bar')}[data-state=handed]`, WAIT)
   await desk.goto(BASE + '/merchant/messages')
-  await desk.click(tid('chat-f-need'))
+  await deskTab(desk, 'chat-f-need')
   const lrow = desk.locator(`${tid('chat-row')}[data-customer="${first.id}"]`)
   await lrow.waitFor(WAIT)
   await lrow.click()

@@ -11,7 +11,7 @@
 // this one.
 // Usage: BASE_URL=http://localhost:8080 node e2e/cash_change2.cjs   (needs seed data, OTP_DEV_ECHO=true)
 const { chromium } = require('playwright')
-const { customerLogin, deskOrderId, checkTicket } = require('./lib.cjs')
+const { customerLogin, deskOrderId, checkTicket, pickRider } = require('./lib.cjs')
 const { mkdirSync } = require('node:fs')
 
 ;(async () => {
@@ -122,7 +122,7 @@ for (const it of order.items) {
 const packed = await desk.request.post(`${BASE}/api/v1/kitchen/orders/${placed.id}/pack`, { headers: H,
   data: { bags: 1, manifest_version: order.manifest_version } })
 expect(packed.ok(), `packed: ${packed.status()} ${await packed.text()}`)
-await desk.selectOption('.detail select', await desk.locator('.detail select option[data-rider=rider1]').getAttribute('value'))
+await pickRider(desk, 'rider1')
 step(`the order page says ₱${tender}, ₱${change} change; packed and given to rider1`)
 
 // ---- the rider brings the change; the cash box starts at the note ----

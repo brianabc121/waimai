@@ -1,0 +1,180 @@
+# 测试在本机 Docker 里跑：不用装 Go、Node 和 PostgreSQL，内存有上限。平时由 local-runner 调用（.claude-run/commands.json），
+# 也可以自己在终端里跑：
+#   docker compose -f docker-compose.check.yml run --rm check            整套余额验算（含金额验算，docs/BALANCE_CHECK.md）
+#   docker compose -f docker-compose.check.yml run --rm check pricing    只跑金额验算（docs/PRICING_CHECK.md）
+#   docker compose -f docker-compose.check.yml run --rm check quick 'ZLS|TestOrder'   只跑名字对得上的几个，哪个包都行
+#   docker compose -f docker-compose.check.yml run --rm check vet        gofmt 和 go vet
+#   docker compose -f docker-compose.check.yml run --rm web test all     前端测试；all 换成 'i18n|orders' 就只跑这几个文件
+#   docker compose -f docker-compose.check.yml run --rm web types        前端类型检查
+#   docker compose -f docker-compose.check.yml run --rm e2e 'flow|chat'  浏览器自动测试；all 是 CI 跑的全部（e2e/ci.txt）
+#   docker compose -f docker-compose.check.yml run --rm script 'i18n check'   项目里的小脚本（scripts/check/script.sh 开头有清单）
+#   docker compose -f docker-compose.check.yml up -d --wait dev          前端开发服务器 http://localhost:5173；theme-lab 是模板实验室
+#   docker compose -f docker-compose.check.yml down                      跑完收掉
+# 自己的项目名、自己的数据库（只在内存里，不开端口），和 docker-compose.yml 的店铺数据完全分开；代码只读，只有 script 能写它该写的几处。
+# 日志写在 .check/ 里：last.log，前端是 web.log，浏览器测试是 e2e-*.log 和 shots/，小脚本是 script.log；local-runner 跑的每次一个自己的文件夹，几条一起跑也不会互相盖掉。
+# 内存：local-runner 看当时空多少，用 CLAUDE_RUN_MEM_… 给出上限；没有给就用冒号后面的数。到了上限只停这里的程序，
+# 不换到硬盘上；Docker 整个不够时也先停这里的（oom_score_adj），不动店铺。
+name: waimai-check
+services:
+  check:
+    # the number goes up with every change of the Dockerfile, or the old image stays in use; the same for web
+    image: waimai-check-tools:2
+    build:
+      context: ./scripts/check
+    # its database runs in here too, with its files in memory (run.sh), so that one limit holds the whole run
+    # and so is the copy of the code, or the disk is what several runs at once wait for
+    tmpfs:
+      - /var/lib/postgresql/data
+      - /work:exec,size=1g
+    shm_size: 256m
+    mem_limit: ${CLAUDE_RUN_MEM_MB:-8192}m
+    memswap_limit: ${CLAUDE_RUN_MEM_MB:-8192}m
+    oom_score_adj: 800
+    environment:
+      CLAUDE_RUN_ID: ${CLAUDE_RUN_ID:-}
+    volumes:
+      - .:/repo:ro
+      - ./.check:/out
+      - gomod:/go/pkg/mod
+      - gobuild:/root/.cache/go-build
+    # a checkout on Windows has CRLF line ends, which sh does not take
+    entrypoint: ["sh", "-c", "tr -d '\\r' < /repo/scripts/check/run.sh > /tmp/run.sh && exec sh /tmp/run.sh \"$$@\"", "check"]
+    command: ["balance"]
+  web:
+    image: waimai-check-web:1
+    build:
+      context: ./scripts/check
+      dockerfile: Dockerfile.web
+    tmpfs:
+      - /work:exec,size=1g
+    mem_limit: ${CLAUDE_RUN_MEM_MB:-6144}m
+    memswap_limit: ${CLAUDE_RUN_MEM_MB:-6144}m
+    oom_score_adj: 800
+    environment:
+      CLAUDE_RUN_ID: ${CLAUDE_RUN_ID:-}
+    volumes:
+      - .:/repo:ro
+      - ./.check:/out
+      - webmods:/mods
+    entrypoint: ["sh", "-c", "tr -d '\\r' < /repo/scripts/check/web.sh > /tmp/run.sh && exec sh /tmp/run.sh \"$$@\"", "web"]
+    command: ["test", "all"]
+  # the browser tests, with a browser, an API and a database of their own in this one container
+  e2e:
+    image: waimai-check-e2e:1
+    build:
+      context: ./scripts/check
+      dockerfile: Dockerfile.e2e
+    tmpfs:
+      - /var/lib/postgresql/data
+    shm_size: 1g
+    mem_limit: ${CLAUDE_RUN_MEM_MB:-8192}m
+    memswap_limit: ${CLAUDE_RUN_MEM_MB:-8192}m
+    oom_score_adj: 800
+    environment:
+      CLAUDE_RUN_ID: ${CLAUDE_RUN_ID:-}
+    volumes:
+      - .:/repo:ro
+      - ./.check:/out
+      - gomod:/go/pkg/mod
+      - gobuild:/root/.cache/go-build
+      - e2emods:/mods
+      - pages:/pages
+    entrypoint: ["bash", "-c", "tr -d '\\r' < /repo/scripts/check/e2e.sh > /tmp/run.sh && exec bash /tmp/run.sh \"$$@\"", "e2e"]
+    command: ["all"]
+  # the project's scripts; /dest has the few places of the folder that a script is there to write (script.sh)
+  script:
+    image: waimai-check-e2e:1
+    build:
+      context: ./scripts/check
+      dockerfile: Dockerfile.e2e
+    tmpfs:
+      - /var/lib/postgresql/data
+      - /work:exec,size=2g
+    shm_size: 1g
+    mem_limit: ${CLAUDE_RUN_MEM_MB:-6144}m
+    memswap_limit: ${CLAUDE_RUN_MEM_MB:-6144}m
+    oom_score_adj: 800
+    environment:
+      CLAUDE_RUN_ID: ${CLAUDE_RUN_ID:-}
+    volumes:
+      - .:/repo:ro
+      - ./docs/reviews:/dest/docs/reviews
+      - ./internal/app/systexts:/dest/internal/app/systexts
+      - ./internal/help/texts.json:/dest/internal/help/texts.json
+      - ./internal/httpapi/open_shapes.txt:/dest/internal/httpapi/open_shapes.txt
+      - ./web/src/locales:/dest/web/src/locales
+      - ./web/src/offerText.ts:/dest/web/src/offerText.ts
+      - ./web/src/themes:/dest/web/src/themes
+      - ./.check:/out
+      - gomod:/go/pkg/mod
+      - gobuild:/root/.cache/go-build
+      - e2emods:/mods
+      - pages:/pages
+    entrypoint: ["bash", "-c", "tr -d '\\r' < /repo/scripts/check/script.sh > /tmp/run.sh && exec bash /tmp/run.sh \"$$@\"", "script"]
+  # npm run dev, http://localhost:5173: stays up until it is stopped, 8 hours at most
+  dev:
+    image: waimai-check-web:1
+    build:
+      context: ./scripts/check
+      dockerfile: Dockerfile.web
+    ports: ["127.0.0.1:5173:5173"]
+    environment:
+      API_URL: ${DEV_API_URL:-http://host.docker.internal:8000}
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    mem_limit: 2g
+    memswap_limit: 2g
+    oom_score_adj: 800
+    volumes:
+      # not web/ as a whole: its node_modules, if there, is for Windows
+      - ./web/src:/app/web/src:ro
+      - ./web/public:/app/web/public:ro
+      - ./web/scripts:/app/web/scripts:ro
+      - ./web/index.html:/app/web/index.html:ro
+      - ./web/package.json:/app/web/package.json:ro
+      - ./web/package-lock.json:/app/web/package-lock.json:ro
+      - ./web/tsconfig.json:/app/web/tsconfig.json:ro
+      - ./web/vite.config.ts:/app/web/vite.config.ts:ro
+      - ./internal/app/systexts:/app/internal/app/systexts:ro
+      - ./scripts/check:/check:ro
+      - webmods:/mods
+    entrypoint: ["sh", "-c", "tr -d '\\r' < /check/dev.sh > /tmp/run.sh && exec sh /tmp/run.sh"]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:5173/"]
+      interval: 3s
+      timeout: 5s
+      retries: 100
+  # make theme-lab, http://localhost:4319
+  theme-lab:
+    image: waimai-check-e2e:1
+    build:
+      context: ./scripts/check
+      dockerfile: Dockerfile.e2e
+    ports: ["127.0.0.1:4319:4318"]
+    mem_limit: 5g
+    memswap_limit: 5g
+    oom_score_adj: 800
+    environment:
+      CLAUDE_RUN_ID: ${CLAUDE_RUN_ID:-}
+    volumes:
+      - .:/repo:ro
+      - ./.check:/out
+      - e2emods:/mods
+      - pages:/pages
+    entrypoint: ["bash", "-c", "tr -d '\\r' < /repo/scripts/check/lab.sh > /tmp/run.sh && exec bash /tmp/run.sh"]
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "-o", "/dev/null", "http://127.0.0.1:4318/"]
+      interval: 3s
+      timeout: 5s
+      retries: 200
+# one set for all runs, whatever name a run has (docker compose -p)
+volumes:
+  gomod:
+    name: waimai-check_gomod
+  gobuild:
+    name: waimai-check_gobuild
+  webmods:
+    name: waimai-check_webmods
+  e2emods:
+    name: waimai-check_e2emods
+  pages:
+    name: waimai-check_pages

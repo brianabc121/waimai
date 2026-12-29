@@ -49,8 +49,8 @@ type CashRule struct {
 	// taken to) and ChangeCap what that comes to; ChangeNotes whether "the
 	// notes back, the rest stored" is offered. Stored and StoredCap are the
 	// country's stored value (on, the most one customer holds at a store):
-	// change is stored only where that is on and the table checked
-	// (ChangeOn says all three hold).
+	// change is stored only where that is on (ChangeOn says both hold);
+	// "the notes back" also needs the table checked.
 	ChangeCredit bool  `json:"change_credit"`
 	ChangeMax    int64 `json:"change_max"`
 	ChangeNotes  bool  `json:"change_notes"`
@@ -82,7 +82,7 @@ func scanCashRule(row pgx.Row, extra ...any) (*CashRule, error) {
 // changeSet works out what the change switches come to.
 func (r *CashRule) changeSet() {
 	r.ChangeCap = pricing.ChangeMax(r.ChangeMax, r.Notes, r.MinUnit)
-	r.ChangeOn = r.Verified && r.ChangeCredit && r.Stored && r.ChangeCap > 0
+	r.ChangeOn = r.ChangeCredit && r.Stored && r.ChangeCap > 0
 }
 
 // CashRules is the platform's list: every country with a table or a store.

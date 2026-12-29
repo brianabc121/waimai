@@ -6,6 +6,7 @@ import { useNow } from '../../now'
 import ItemRows from '../ItemRows.vue'
 import { savedRows } from '../../itemRows'
 import { kitchenWords } from '../../itemWords'
+import { backHint, backTag, madeBefore } from '../../kitchenBack'
 import { computed, reactive, ref, watch } from 'vue'
 import { ApiError, get, post } from '../../api'
 import { both, minutesSince, pick, t, whenText } from '../../i18n'
@@ -150,6 +151,8 @@ const extrasOf = (it: OrderItem) => [...it.options.map(o => both(o.name, o.name_
       <div v-for="x in shownCooking" :key="x.it.id" class="card task" :class="x.it.prep_status" :data-task="x.it.name">
         <div><span class="q">{{ x.it.qty }} × {{ both(x.it.name, x.it.name_en) }}</span>
           <span v-if="x.it.prep_status === 'preparing'" class="tag info" style="margin-inline-start:6px">{{ t('i.preparing') }}</span>
+          <span v-if="madeBefore(x.o, x.it)" class="tag kbacktag" data-testid="k-made">↩ {{ backTag(x.o) }} · {{ t('kb.made') }}</span>
+          <div v-if="madeBefore(x.o, x.it)" class="kbackhint small">{{ backHint(x.o) }}</div>
           <span v-if="x.it.gift" class="gift-tag" data-testid="gift-tag">{{ t('gf.tag') }}</span>
           <ItemRows :rows="kRows(x.it)" size="lg" data-testid="line-notes" />
           <div class="src">{{ x.it.station_name }} · {{ source(x.o) }} · <span :class="{ late: x.waited >= 8 }">{{ t('wk.waited', { n: x.waited }) }}</span></div></div>
@@ -163,6 +166,7 @@ const extrasOf = (it: OrderItem) => [...it.options.map(o => both(o.name, o.name_
       <template v-if="showPacking">
         <div v-for="o in packing" :key="o.id" class="card task" :data-pack="o.public_no">
           <div><span class="q"><template v-if="o.day_seq">{{ seqText(o) }} · </template>{{ o.public_no }}</span> <span class="tag" :class="{ ok: o.packing_status === 'packed', warn: o.packing_status === 'ready_to_pack' }">{{ t('p.' + o.packing_status) }}</span>
+            <span v-if="o.sent_back" class="tag kbacktag" data-testid="k-back">↩ {{ backTag(o) }}</span>
             <span v-if="o.swap?.mode === 'remake'" class="tag bad" data-testid="k-remake">{{ t('jj.k.remake') }}</span>
             <span v-if="o.scheduled_for" class="tag info" style="margin-inline-start:4px">{{ whenText(o.scheduled_for, o.timezone) }}</span>
             <div class="src">{{ t(o.service_type) }} ·
@@ -212,6 +216,8 @@ const extrasOf = (it: OrderItem) => [...it.options.map(o => both(o.name, o.name_
 </template>
 
 <style>
+.wk .tag.kbacktag { background: #6d28d9; border-color: #6d28d9; color: #fff; font-weight: 700; margin-inline-start: 6px; }
+.wk .kbackhint { margin: 5px 0; padding: 6px 9px; border-radius: 7px; background: #f1eafd; color: #4c1d95; line-height: 1.45; }
 .wk .task .task-acts { display: flex; flex-direction: column; gap: 6px; align-items: stretch; }
 .wk .task .howto { white-space: nowrap; }
 </style>
