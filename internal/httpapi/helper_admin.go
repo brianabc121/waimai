@@ -42,6 +42,25 @@ func (s *Server) helperAdminRoutes(admin *gin.RouterGroup) {
 	admin.POST("/helper/evals", s.adminHelperStartEval)
 	admin.GET("/helper/evals/:id", s.adminHelperEval)
 	admin.GET("/helper/questions", s.adminHelperQuestions)
+	// the helper grows (docs/HELPER_GROW_DESIGN.md 第 12 节): the 成长 tab, and
+	// the answer the platform's support marks on a question's card (ZS55)
+	admin.GET("/helper/grow", s.adminHelperGrow)
+	admin.POST("/support/:party/helper-asks/:id/answer", s.adminHelperSupportAnswer)
+}
+
+func (s *Server) adminHelperGrow(c *gin.Context) {
+	out, err := s.App.HelperGrowOf(c, c.Query("side"))
+	reply(c, out, err)
+}
+
+func (s *Server) adminHelperSupportAnswer(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	var in app.HelperSupportAnswerIn
+	if !ok || !bind(c, &in) {
+		return
+	}
+	out, err := s.App.HelperSupportAnswer(c, currentUser(c).ID, c.Param("party"), id, in, reqLang(c))
+	reply(c, out, err)
 }
 
 func (s *Server) adminHelperEvals(c *gin.Context) {

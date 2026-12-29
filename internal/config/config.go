@@ -181,8 +181,11 @@ type Config struct {
 	// day (10 when empty); HELPER_MODEL "stub" is the tests' stand-in, ""
 	// the model of the message assistant's "models" tab
 	HelperModelOn, HelperLimits, HelperDayBudget, HelperModel string
-	AssistantDailyCases, AssistantDailyTokens                 string
-	AssistantMonthlyTokens, AssistantMaxTurns                 string
+	// "刚才问的是这个吗？" after nothing was found (docs/HELPER_GROW_DESIGN.md
+	// ZS53, Q3): on when empty
+	HelperAskTeach                            string
+	AssistantDailyCases, AssistantDailyTokens string
+	AssistantMonthlyTokens, AssistantMaxTurns string
 	// AssistantLearnOn: the assistant learns from the staff (true/false, on
 	// when empty; docs/MESSAGE_ASSISTANT_V2_DESIGN.md §7).
 	AssistantLearnOn string
@@ -349,6 +352,7 @@ func Load() Config {
 		HelperLimits:            env("HELPER_LIMITS", ""),
 		HelperDayBudget:         env("HELPER_DAY_BUDGET", ""),
 		HelperModel:             env("HELPER_MODEL", ""),
+		HelperAskTeach:          env("HELPER_ASK_TEACH", ""),
 		TurnstileSiteKey:        env("TURNSTILE_SITE_KEY", ""),
 		TurnstileSecretKey:      env("TURNSTILE_SECRET_KEY", ""),
 		SupportAssistantOn:      env("SUPPORT_ASSISTANT_ON", ""),

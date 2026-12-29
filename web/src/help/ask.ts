@@ -41,8 +41,11 @@ export function device(): string {
   } catch { return '' }
 }
 
-const staff = () => helper.who.startsWith('s')
-const base = () => staff() ? '/help' : '/customer/helper'
+export const staff = () => helper.who.startsWith('s')
+export const base = () => staff() ? '/help' : '/customer/helper'
+// the store a member of staff asks as of; the platform's back office is no
+// store's (a platform admin may have one open)
+export const branchOf = () => staff() && helper.side !== 'admin' ? session.branchId || 0 : 0
 
 // blocked: the side's entries this person cannot use now and why (reach.ts),
 // for the model to know
@@ -60,15 +63,15 @@ export async function ask(o: AskOpts): Promise<Answer> {
     local: o.hits.slice(0, 8).map(h => h.e.id),
     blocked: o.sure ? {} : blocked(helper.cat?.entries ?? [], side),
     device: staff() ? '' : device(),
-    // the platform's back office is no store's (a platform admin may have one open)
-    branch_id: staff() && side !== 'admin' ? session.branchId || 0 : 0,
+    branch_id: branchOf(),
   }
   return post<Answer>(base() + '/ask', body)
 }
 
 // told back: clicked 带我去, found the place, 👍 👎 (none takes it back), with
-// 👎 what was wrong (ZS18)
-export function told(id: number, what: { result?: 'clicked' | 'found' | 'support'; feedback?: 'up' | 'down' | 'none'; note?: string }) {
+// 👎 what was wrong at a tap (docs/HELPER_GROW_DESIGN.md ZS54) and in words (ZS18)
+export type Wrong = 'not_this' | 'no_button' | 'unclear' | 'other'
+export function told(id: number, what: { result?: 'clicked' | 'found' | 'support'; feedback?: 'up' | 'down' | 'none'; wrong?: Wrong; note?: string }) {
   if (!id) return
   void post(`${base()}/asks/${id}/result`, { ...what, device: staff() ? '' : device() }).catch(() => {})
 }

@@ -25033,5 +25033,15 @@
  "rcm.w.like_s":"Bài bạn vừa tương tác sẽ kéo theo vài bài tương tự",
  "rcm.w.alike":"Người thích {word} cũng xem bài này",
  "rcm.w.alike0":"Những người có sở thích giống bạn cũng xem",
- "rcm.w.alike_s":"Người thích những bài bạn xem gần đây cũng thích bài này"
+ "rcm.w.alike_s":"Người thích những bài bạn xem gần đây cũng thích bài này",
+ "fh.w.q":"Sai ở đâu?",
+ "fh.w.not_this":"Không phải cái này",
+ "fh.w.no_button":"Nút không ở đó",
+ "fh.w.unclear":"Xem rồi vẫn chưa hiểu",
+ "fh.w.other":"Lý do khác",
+ "fh.teach.q":"Bạn vừa hỏi “{q}”, có phải là “{e}” này không?",
+ "fh.teach.yes":"Đúng",
+ "fh.teach.no":"Không phải",
+ "fh.teach.thanks":"Cảm ơn, đã ghi nhớ!",
+ "fh.teach.ok":"Được"
 }

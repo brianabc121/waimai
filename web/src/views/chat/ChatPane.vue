@@ -419,6 +419,14 @@ const cardSide = computed<CardSide>(() => {
 })
 const chatKind = computed<'chat' | 'support'>(() => props.peer === 'p_1' || typeof props.branchId === 'string' ? 'support' : 'chat')
 const views = ref<Record<string, CardView>>({}), infos = ref<Record<string, CardMsg>>({})
+// linksAfter: the links the platform's support sent in the twenty messages
+// after a helper question, for 是这条吗？ (docs/HELPER_GROW_DESIGN.md ZS55)
+function linksAfter(m: ChatMsg): string[] {
+  const i = list.value.indexOf(m)
+  if (i < 0) return []
+  return list.value.slice(i + 1, i + 21).filter(x => x.mine && x.kind === 'text' && x.text)
+    .flatMap(x => [...x.text.matchAll(/(https?:\/\/[^\s"'<>，。！？；、）)】」』]+)|(?:^|[^\w/.:])(\/[a-z][^\s"'<>，。！？；、）)】」』]*)/g)].map(r => r[1] ?? r[2])).slice(0, 5)
+}
 const asked = new Set<string>(), askedMsg = new Set<string>()
 const realId = (m: ChatMsg) => m.state === 'sent' && !m.id.startsWith('local-')
 function seed(vs: CardView[]) { const v = { ...views.value }; for (const c of vs) if (!v[cardKey(c)]) v[cardKey(c)] = c; views.value = v }
@@ -879,6 +887,7 @@ onMounted(() => { if (props.draftKey && !draft.value) draft.value = draftOf(prop
           @touchend="press.end($event)" @touchcancel="press.end()">
           <div v-if="m.kind === 'cards' && m.refs" class="cp-cardcol">
             <CardMessage :refs="m.refs" :views="views" :info="infos[m.id]" :viewer="self" :mine="m.mine" :busy="claiming"
+              :party="self === 'platform' ? peer : undefined" :links="self === 'platform' && m.refs[0]?.k === 'helper' ? linksAfter(m) : undefined"
               @click="m.state === 'failed' && deliver(m)" @go="v => openCard(m, v)" @claim="v => claim(m, v)" @optout="emit('optout', m.id)" />
             <MsgMeta class="stk" :at="m.at" :tick="tick(m)" :label="self !== 'customer'" :data-testid="m.id === lastRead ? 'chat-read' : undefined" />
           </div>

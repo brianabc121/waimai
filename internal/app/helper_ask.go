@@ -266,9 +266,10 @@ func (a *App) HelperAsk(ctx context.Context, w HelperAsker, in HelperAskIn) (*He
 		local = []string{}
 	}
 	keep := func(q Querier) error {
-		return q.QueryRow(ctx, `INSERT INTO helper_asks (side, account_kind, account_id, device, merchant_id, branch_id, lang, page, text_veiled, follows, via, local_why, local)
-		VALUES ($1, $2, $3, $4, COALESCE($5, (SELECT merchant_id FROM branches WHERE id = $6)), $6, $7, $8, $9, $10, 'local', $11, $12) RETURNING id`,
-			in.Side, who, account, w.device(), nullID(w.MerchantID), nullID(w.BranchID), lang, page, veiled, nullID(follows), map[bool]string{true: "sure"}[in.Sure], local).Scan(&id)
+		return q.QueryRow(ctx, `INSERT INTO helper_asks (side, account_kind, account_id, device, merchant_id, branch_id, lang, page, text_veiled, follows, via, local_why, local, net)
+		VALUES ($1, $2, $3, $4, COALESCE($5, (SELECT merchant_id FROM branches WHERE id = $6)), $6, $7, $8, $9, $10, 'local', $11, $12, $13) RETURNING id`,
+			in.Side, who, account, w.device(), nullID(w.MerchantID), nullID(w.BranchID), lang, page, veiled, nullID(follows), map[bool]string{true: "sure"}[in.Sure], local,
+			w.network()).Scan(&id)
 	}
 	if !in.human {
 		err = keep(a.DB)
@@ -789,6 +790,9 @@ func checkHelperSaid(s helperSaid, n int, lang string, cands []*help.Entry) stri
 type HelperAskResultIn struct {
 	Result   string `json:"result"`
 	Feedback string `json:"feedback"`
+	// Wrong: with 👎, what was wrong at a tap (docs/HELPER_GROW_DESIGN.md
+	// ZS54): not_this, no_button, unclear, other (Note says what)
+	Wrong string `json:"wrong"`
 	// Note: with 👎, what was wrong (ZS18), may be empty; veiled and kept 30 days
 	Note   string `json:"note"`
 	Device string `json:"device"`
@@ -805,6 +809,9 @@ func (a *App) HelperAskResult(ctx context.Context, w HelperAsker, id int64, in H
 	if in.Feedback != "" && in.Feedback != "up" && in.Feedback != "down" && in.Feedback != "none" {
 		return ErrValidation("feedback is up, down or none")
 	}
+	if in.Wrong != "" && (in.Feedback != "down" || !slices.Contains(help.WrongAs, in.Wrong)) {
+		return ErrValidation("wrong goes with 👎: not_this, no_button, unclear or other")
+	}
 	note := strings.TrimSpace(noControls(in.Note))
 	if in.Feedback != "down" {
 		note = ""
@@ -818,7 +825,8 @@ func (a *App) HelperAskResult(ctx context.Context, w HelperAsker, id int64, in H
 		}
 		note = newAIVeil(words).hide(strings.Join(strings.Fields(note), " "))
 	}
-	// the note goes with 👎: a vote again without one keeps it, any other vote clears it
+	// the note and what was wrong go with 👎: a vote again without them keeps
+	// them, any other vote clears them
 	tag, err := a.DB.Exec(ctx, `UPDATE helper_asks SET
 			result = CASE WHEN $5 = '' OR result = 'support' THEN result
 				WHEN $5 = 'support' THEN 'support'
@@ -826,8 +834,9 @@ func (a *App) HelperAskResult(ctx context.Context, w HelperAsker, id int64, in H
 				WHEN result = '' THEN $5 ELSE result END,
 			feedback = CASE WHEN $6 = '' THEN feedback WHEN $6 = 'none' THEN '' ELSE $6 END,
 			feedback_note = CASE WHEN $6 = '' THEN feedback_note WHEN $6 = 'down' AND $7 = '' THEN feedback_note
-				WHEN $6 = 'down' THEN $7 ELSE '' END
-		WHERE id=$1 AND created_at > now() - interval '1 day' AND `+helperMine, id, w.Kind, w.ID, w.device(), in.Result, in.Feedback, note)
+				WHEN $6 = 'down' THEN $7 ELSE '' END,
+			wrong = CASE WHEN $6 = '' THEN wrong WHEN $6 = 'down' AND $8 = '' THEN wrong WHEN $6 = 'down' THEN $8 ELSE '' END
+		WHERE id=$1 AND created_at > now() - interval '1 day' AND `+helperMine, id, w.Kind, w.ID, w.device(), in.Result, in.Feedback, note, in.Wrong)
 	if err != nil {
 		return err
 	}
@@ -840,7 +849,16 @@ func (a *App) HelperAskResult(ctx context.Context, w HelperAsker, id int64, in H
 // helperCleanup (ZS26, Q11): after 30 days the words of a question, what was
 // said and who asked go, the numbers stay; the counts of days gone.
 var helperCleanup = []string{
-	`UPDATE helper_asks SET text_veiled='', say='', feedback_note='', account_kind=NULL, account_id=NULL, device=''
-		WHERE created_at < now() - interval '30 days' AND (text_veiled <> '' OR feedback_note <> '' OR account_id IS NOT NULL OR device <> '')`,
+	`UPDATE helper_asks SET text_veiled='', say='', feedback_note='', account_kind=NULL, account_id=NULL, device='', net=''
+		WHERE created_at < now() - interval '30 days' AND (text_veiled <> '' OR feedback_note <> '' OR account_id IS NOT NULL OR device <> '' OR net <> '')`,
 	`DELETE FROM helper_ask_quota WHERE day < current_date - 2`,
+	// what was typed and pressed, and the walks (docs/HELPER_GROW_DESIGN.md
+	// ZS51, ZS52): the same 30 days; the rows go after a year (the page
+	// shows twelve weeks)
+	`UPDATE helper_picks SET q_veiled='', account_kind=NULL, account_id=NULL, device='', net=''
+		WHERE created_at < now() - interval '30 days' AND (q_veiled <> '' OR account_id IS NOT NULL OR device <> '' OR net <> '')`,
+	`UPDATE helper_walks SET account_kind=NULL, account_id=NULL, device=''
+		WHERE created_at < now() - interval '30 days' AND (account_id IS NOT NULL OR device <> '')`,
+	`DELETE FROM helper_picks WHERE created_at < now() - interval '1 year'`,
+	`DELETE FROM helper_walks WHERE created_at < now() - interval '1 year'`,
 }

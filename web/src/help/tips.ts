@@ -18,12 +18,15 @@ import { busyNow, quietPage } from './quiet'
 import { reach } from './reach'
 import { todo } from './todo'
 import { firstHere } from './walk'
+import type { Missed } from './taught'
 import './tipStrings'
 
 // the bubble: a tip, the hello (ZS49) or the holiday's greeting; held while
 // a finger, the mouse or the keyboard is on it (ZS48). doze: the eyes closed.
-export const bubble = reactive({ tip: null as Tip | null, intro: false, holiday: null as Holiday | null, at: 0, held: false, doze: false })
-const talkingNow = () => !!(bubble.tip || bubble.intro || bubble.holiday)
+// teach: "刚才问的是这个吗？" (docs/HELPER_GROW_DESIGN.md ZS53, signals.ts)
+export interface Teach { q: string; title: string; at: number; answered: '' | 'yes' | 'no'; m: Missed; e: Entry }
+export const bubble = reactive({ tip: null as Tip | null, intro: false, holiday: null as Holiday | null, at: 0, held: false, doze: false, teach: null as Teach | null })
+const talkingNow = () => !!(bubble.tip || bubble.intro || bubble.holiday || bubble.teach)
 
 // 找什么？问我 (ZS29): said when someone opens and closes menu groups or tabs
 export const STUCK: Tip = { id: 't.any.stuck', kind: 'stuck', text: 'fh.stuck' }
@@ -124,12 +127,7 @@ export function tick(ok: boolean) {
   const look = helper.side !== 'customer' && looking(looks, now)
   if (spoke && !look) { bubble.doze = lim.on && dozing(clock, helper.side, now); return }
   if (!look && !stopped(clock, lim.idle, now)) return
-  // the quiet times (ZS40): paying, signing in, typing, a call or a video, a
-  // chime a moment ago (a new order), a customer's night, too small a window
-  if (quietPage(location.pathname) || busyNow()) return
-  if (lastChime && now - lastChime < 2 * MIN) return
-  if (helper.side === 'customer' && night(new Date().getHours())) return
-  if (window.innerHeight < 420) return
+  if (quietNow()) return
   const day = localDay(new Date()), m = mine()
   looks = []
   const why = may(m, lim, now, day)
@@ -172,6 +170,20 @@ export function tick(ok: boolean) {
   bubble.tip = t; bubble.at = now
   keep(said(m, t.id, now, day))
   report(t.id, 'shown', day)
+}
+
+// quietNow: why the hippo keeps quiet now, '' when it may speak (ZS40):
+// paying, signing in, typing, a call or a video, a chime a moment ago (a new
+// order), a customer's night, too small a window, a bubble on already
+export function quietNow(): string {
+  if (quietPage(location.pathname)) return 'page'
+  const busy = busyNow()
+  if (busy) return busy
+  if (lastChime && Date.now() - lastChime < 2 * MIN) return 'chime'
+  if (helper.side === 'customer' && night(new Date().getHours())) return 'night'
+  if (window.innerHeight < 420) return 'small'
+  if (talkingNow()) return 'talking'
+  return ''
 }
 
 // end: the bubble goes, and how (ZS45); the hello and the greeting are said

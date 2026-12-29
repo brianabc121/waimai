@@ -18,7 +18,8 @@ import { showWhere, takeMe } from './walk'
 import { newsNow, newsSeen, words } from './tips'
 import { todo } from './todo'
 import type { Tip } from './idle'
-import { type Answer, ask, forgetTurns, from, going, keepTurn, told, toSupport, type Turn, turnsToday } from './ask'
+import { type Answer, ask, forgetTurns, from, going, keepTurn, told, toSupport, type Turn, turnsToday, type Wrong } from './ask'
+import { flushPicks, foundNow, missedNow, picked } from './signals'
 
 const emit = defineEmits<{ (e: 'close-ask'): void; (e: 'move', side: 'left' | 'right'): void }>()
 const router = useRouter()
@@ -59,14 +60,26 @@ const lately = computed(() => {
   return recent().map(id => cat.value!.entries.find(e => e.id === id)).filter((e): e is Entry => !!e && !here.value.includes(e)).slice(0, 3)
 })
 
-// askID: the question whose answer the card came from (its 带我去 is told)
-function pick(e: Entry, askID = 0) {
+// askID: the question whose answer the card came from (its 带我去 is told);
+// rank: its place among what the words found (from 1; 0 one of the model's
+// answer), told as what was typed and pressed (docs/HELPER_GROW_DESIGN.md
+// ZS51); -1 one not looked up (on this page, lately, related)
+const pickedQ = ref('')
+const came = ref<'ask' | 'pick' | 'other'>('other')
+function pick(e: Entry, askID = 0, rank = -1) {
   open.value = e
   unseen.value = false
   copied.value = false
   from.id = askID
   from.going = false
   remember(e.id)
+  const text = q.value.trim()
+  came.value = rank === 0 && askID ? 'ask' : rank >= 0 && text ? 'pick' : 'other'
+  if (rank >= 0 && text) {
+    picked({ q: text, entry: e.id, rank, page: route(), lang: shown.value })
+    pickedQ.value = text
+    foundNow()
+  }
 }
 // the arrows pick a result; Enter then opens it, otherwise Enter asks
 const moved = ref(false)
@@ -75,7 +88,7 @@ function onKey(ev: KeyboardEvent) {
   else if (ev.key === 'ArrowUp') { sel.value = Math.max(sel.value - 1, 0); moved.value = true; ev.preventDefault() }
   else if (ev.key === 'Enter') {
     ev.preventDefault()
-    if (moved.value && flat.value[sel.value]) pick(flat.value[sel.value])
+    if (moved.value && flat.value[sel.value]) pick(flat.value[sel.value], 0, sel.value + 1)
     else void askNow()
   }
 }
@@ -101,7 +114,7 @@ async function askNow() {
   last.id = 0
   last.q = text
   if (sure(hs, text)) {
-    pick(hs[0].e)
+    pick(hs[0].e, 0, 1)
     const e = hs[0].e
     void ask({ ...o, sure: true }).then(a => { if (last.q === text) last.id = a.ask_id; if (open.value === e) from.id = a.ask_id }).catch(() => {})
     return
@@ -115,6 +128,7 @@ async function askNow() {
     keepTurn({ q: text, a })
     turns.value = turnsToday()
     if (q.value.trim() === text) answer.value = a
+    if (a.kind === 'none') missedNow({ ask: a.ask_id, q: text, page: o.page, lang: o.lang })
   } catch {
     if (q.value.trim() === text) answer.value = { ask_id: 0, via: 'local', why: 'failed', entries: [] }
   }
@@ -133,17 +147,29 @@ function vote(v: 'up' | 'down') {
   const again = voted.value === v
   voted.value = again ? '' : v
   noted.value = false
+  other.value = false
   note.value = ''
   told(id, { feedback: again ? 'none' : v })
+  if (v === 'down' && !again && asked.value) missedNow({ ask: id, q: asked.value, page: route(), lang: shown.value })
   if (a) { keepTurn({ q: asked.value, a, vote: voted.value }); turns.value = turnsToday() }
 }
-// 👎: 哪里不对（可不填）(ZS18)
+// 👎: 哪里不对 at a tap (docs/HELPER_GROW_DESIGN.md ZS54), 别的 in a few
+// words (ZS18)
+const WRONGS: Wrong[] = ['not_this', 'no_button', 'unclear', 'other']
 const note = ref('')
 const noted = ref(false)
+const other = ref(false)
+function wrongIs(w: Wrong) {
+  const id = answer.value?.ask_id ?? 0
+  if (!id) return
+  if (w === 'other') { other.value = true; return }
+  told(id, { feedback: 'down', wrong: w })
+  noted.value = true
+}
 function sendNote() {
   const id = answer.value?.ask_id ?? 0
   if (!id || !note.value.trim()) return
-  told(id, { feedback: 'down', note: note.value.trim() })
+  told(id, { feedback: 'down', wrong: 'other', note: note.value.trim() })
   noted.value = true
 }
 // 当天的问答 (§7.7): today's questions, opened again without asking
@@ -184,7 +210,7 @@ async function go() {
   if (!e) return
   going()
   closePanel()
-  await takeMe(e, router)
+  await takeMe(e, router, came.value, from.id)
 }
 async function where() {
   const e = card.value?.e
@@ -231,6 +257,18 @@ onMounted(() => { void nextTick(() => box.value?.focus()) })
 // what the hippo said, on top when its bubble opened the panel (ZS48)
 const saidEntry = computed(() => said.go ? cat.value?.entries.find(e => e.id === said.go) ?? null : null)
 onBeforeUnmount(() => { said.text = ''; said.go = '' })
+// closed with words in the box and nothing of them pressed: a look-up that
+// found nothing (ZS51), the question asked if it was; ten minutes to find it
+// on one's own (ZS53)
+onBeforeUnmount(() => {
+  const text = q.value.trim()
+  if (text && !open.value && pickedQ.value !== text && !asking.value) {
+    const ask = last.q === text ? last.id : 0
+    if (!ask) picked({ q: text, entry: '', rank: 0, page: route(), lang: shown.value })
+    missedNow({ ask, q: text, page: route(), lang: shown.value })
+  }
+  flushPicks()
+})
 // 提示：偶尔 / 多一点 / 安静 (ZS50)
 const TIPS = [['', 'fh.m.tips_some'], ['more', 'fh.m.tips_more'], ['quiet', 'fh.m.tips_quiet']] as const
 const tipsOn = computed(() => !!cat.value?.tip_limits?.on && !!cat.value?.tips?.length)
@@ -317,7 +355,7 @@ function toGuide() {
         <div v-else-if="ans" class="fh-ans" data-testid="helper-answer" :data-kind="ans.a.kind" :data-via="ans.a.via">
           <p class="fh-ans-say">{{ ans.say }}</p>
           <button v-for="e in ans.es" :key="e.id" type="button" class="fh-hit" :class="{ off: !usable(e) }" data-testid="helper-ans-hit" :data-id="e.id"
-            @click="pick(e, ans.a.ask_id)">
+            @click="pick(e, ans.a.ask_id, 0)">
             <span class="fh-t">{{ titleOf(cat, e) }}</span>
             <small v-if="!usable(e)" class="fh-w">{{ why(reachOf(e)) }}</small>
             <small v-else-if="pathOf(cat, e).length > 1" class="fh-w">{{ pathOf(cat, e).join(' › ') }}</small>
@@ -328,7 +366,11 @@ function toGuide() {
             <button type="button" :class="{ on: voted === 'up' }" :aria-label="t('fh.up')" :aria-pressed="voted === 'up'" data-testid="helper-up" @click="vote('up')">👍</button>
             <button type="button" :class="{ on: voted === 'down' }" :aria-label="t('fh.down')" :aria-pressed="voted === 'down'" data-testid="helper-down" @click="vote('down')">👎</button>
           </div>
-          <form v-if="voted === 'down' && !noted" class="fh-note-box" data-testid="helper-note" @submit.prevent="sendNote">
+          <div v-if="voted === 'down' && !noted && !other" class="fh-wrongs" role="group" :aria-label="t('fh.w.q')" data-testid="helper-wrongs">
+            <span class="muted">{{ t('fh.w.q') }}</span>
+            <button v-for="w in WRONGS" :key="w" type="button" class="fh-chip" :data-testid="'helper-wrong-' + w" @click="wrongIs(w)">{{ t('fh.w.' + w) }}</button>
+          </div>
+          <form v-else-if="voted === 'down' && !noted" class="fh-note-box" data-testid="helper-note" @submit.prevent="sendNote">
             <input v-model="note" type="text" maxlength="200" :placeholder="t('fh.wrong')" :aria-label="t('fh.wrong')" data-testid="helper-note-text">
             <button type="submit" class="btn small" :disabled="!note.trim()" data-testid="helper-note-send">{{ t('fh.send') }}</button>
           </form>
@@ -339,7 +381,7 @@ function toGuide() {
         <section v-for="g in grouped" :key="g.g" class="fh-group">
           <h4>{{ t('fh.g.' + g.g) }}</h4>
           <button v-for="e in g.list" :key="e.id" type="button" class="fh-hit" :class="{ off: !usable(e), sel: flat[sel] === e }"
-            :data-testid="'helper-hit'" :data-id="e.id" @click="pick(e)" @mouseenter="sel = flat.indexOf(e)">
+            :data-testid="'helper-hit'" :data-id="e.id" @click="pick(e, 0, flat.indexOf(e) + 1)" @mouseenter="sel = flat.indexOf(e)">
             <span class="fh-t">{{ titleOf(cat, e) }}</span>
             <small v-if="!usable(e)" class="fh-w">{{ why(reachOf(e)) }}</small>
             <small v-else-if="pathOf(cat, e).length > 1" class="fh-w">{{ pathOf(cat, e).join(' › ') }}</small>
@@ -429,6 +471,8 @@ function toGuide() {
 .fh-vote button { background: none; border: 1px solid transparent; border-radius: 8px; padding: 2px 6px; font-size: 15px; cursor: pointer; filter: grayscale(.6); }
 .fh-vote button.on { border-color: #e0c9a6; background: #fff; filter: none; }
 .fh-note-box { display: flex; gap: 6px; margin-top: 6px; }
+.fh-wrongs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; font-size: 12.5px; }
+.fh-wrongs .fh-chip { background: #fff; border: 1px solid #e6d3b8; }
 .fh-note-box input { flex: 1; min-width: 0; padding: 6px 10px; border: 1px solid #e6d3b8; border-radius: 8px; font-size: 13.5px; background: #fff; }
 .fh-only { margin: 8px 4px; font-size: 13px; }
 .fh-search input:focus { outline: none; border-color: #a02c20; }

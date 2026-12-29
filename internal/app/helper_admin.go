@@ -341,6 +341,17 @@ type HelperMiss struct {
 	Also    []string         `json:"also"`
 	Asks    []int64          `json:"asks"`
 	Last    time.Time        `json:"last"`
+	// Taught: what people showed it meant (docs/HELPER_GROW_DESIGN.md ZS56,
+	// 第 12 节 2.): "刚才问的是这个吗？", the platform's support, 不是这个;
+	// the entries the most people taught first. Nothing is learned from it
+	// yet (第一批 only counts them).
+	Taught []HelperMissTaught `json:"taught"`
+}
+
+// HelperMissTaught is an entry people showed a group of questions meant.
+type HelperMissTaught struct {
+	HelperEntryRef
+	help.Taught
 }
 
 const (
@@ -354,7 +365,18 @@ type helperMissRow struct {
 	side, lang, page, text, why, note, whose string
 	gave                                     []string
 	at                                       time.Time
+	// what came after (ZS53–ZS55)
+	taught, taughtEntry, supportAs, wrong string
+	support                               []string
 }
+
+// helperMissed: a question the helper did not find (§13 item 2): the model
+// found nothing, a 👎, taken to a person, or nothing of what was shown
+// pressed. One the platform's own card answered is not one of them for want
+// of a press: such a card says it, and has nothing to press (review bea0966
+// B57b-6).
+const helperMissed = `(kind = 'none' OR feedback = 'down' OR result = 'support'
+	OR (result = '' AND feedback = '' AND NOT (via = 'model' AND COALESCE(entries[1], '') LIKE '%.pf.%') AND (via = 'model' OR local_why IN ('off', 'limit', 'budget', 'failed', 'dropped'))))`
 
 // HelperMisses are the questions not found of the days asked for, the alike
 // together, the most asked first. One the platform's own card answered is
@@ -365,12 +387,11 @@ func (a *App) HelperMisses(ctx context.Context, days int, side, lang string) ([]
 	rows, err := a.DB.Query(ctx, `SELECT id, side, lang, page, text_veiled, feedback_note,
 			CASE WHEN kind = 'none' THEN 'none' WHEN feedback = 'down' THEN 'down' WHEN result = 'support' THEN 'support' ELSE 'unclicked' END,
 			COALESCE(account_kind || ':' || account_id, 'd:' || device),
-			CASE WHEN via = 'model' THEN entries ELSE local[1:3] END, created_at
+			CASE WHEN via = 'model' THEN entries ELSE local[1:3] END, created_at,
+			taught, taught_entry, support_as, support_entries, wrong
 		FROM helper_asks
 		WHERE created_at >= current_date - ($1::int - 1) AND handled = '' AND text_veiled <> ''
-			AND ($2 = '' OR side = $2) AND ($3 = '' OR lang = $3)
-			AND (kind = 'none' OR feedback = 'down' OR result = 'support'
-				OR (result = '' AND feedback = '' AND NOT (via = 'model' AND COALESCE(entries[1], '') LIKE '%.pf.%') AND (via = 'model' OR local_why IN ('off', 'limit', 'budget', 'failed', 'dropped'))))
+			AND ($2 = '' OR side = $2) AND ($3 = '' OR lang = $3) AND `+helperMissed+`
 		ORDER BY created_at DESC LIMIT $4`, days, side, lang, helperMissRows)
 	if err != nil {
 		return nil, err
@@ -378,7 +399,8 @@ func (a *App) HelperMisses(ctx context.Context, days int, side, lang string) ([]
 	var all []helperMissRow
 	for rows.Next() {
 		var r helperMissRow
-		if err := rows.Scan(&r.id, &r.side, &r.lang, &r.page, &r.text, &r.note, &r.why, &r.whose, &r.gave, &r.at); err != nil {
+		if err := rows.Scan(&r.id, &r.side, &r.lang, &r.page, &r.text, &r.note, &r.why, &r.whose, &r.gave, &r.at,
+			&r.taught, &r.taughtEntry, &r.supportAs, &r.support, &r.wrong); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -391,7 +413,8 @@ func (a *App) HelperMisses(ctx context.Context, days int, side, lang string) ([]
 	// the alike together: each question joins the first group (the newest
 	// first) whose first question it is like
 	type group struct {
-		rows []helperMissRow
+		rows    []helperMissRow
+		signals []help.Signal
 	}
 	var groups []*group
 	alike, bySide := map[string]*help.Alike{}, map[string][]*group{}
@@ -407,6 +430,32 @@ func (a *App) HelperMisses(ctx context.Context, days int, side, lang string) ([]
 		}
 		to := bySide[r.side][n]
 		to.rows = append(to.rows, r)
+		to.signals = append(to.signals, r.signals()...)
+	}
+	// and the look-ups with nothing pressed that were found later, alike
+	// one of the groups (ZS53)
+	picks, err := a.DB.Query(ctx, `SELECT side, q_veiled, entry_id, taught, COALESCE(account_kind || ':' || account_id, 'd:' || device)
+		FROM helper_picks WHERE created_at >= current_date - ($1::int - 1) AND taught <> '' AND q_veiled <> ''
+			AND ($2 = '' OR side = $2) AND ($3 = '' OR lang = $3) ORDER BY created_at DESC LIMIT $4`, days, side, lang, helperMissRows)
+	if err != nil {
+		return nil, err
+	}
+	for picks.Next() {
+		var s, q, e, taught, whose string
+		if err := picks.Scan(&s, &q, &e, &taught, &whose); err != nil {
+			picks.Close()
+			return nil, err
+		}
+		if alike[s] == nil {
+			continue
+		}
+		if n := alike[s].Find(q); n >= 0 && n < len(bySide[s]) {
+			bySide[s][n].signals = append(bySide[s][n].signals, help.Signal{Who: whose, Entry: e, Strength: taughtStrength(taught)})
+		}
+	}
+	picks.Close()
+	if err := picks.Err(); err != nil {
+		return nil, err
 	}
 	sort.SliceStable(groups, func(i, j int) bool { return len(groups[i].rows) > len(groups[j].rows) })
 	if len(groups) > helperMissMax {
@@ -415,7 +464,13 @@ func (a *App) HelperMisses(ctx context.Context, days int, side, lang string) ([]
 	out := []*HelperMiss{}
 	for _, g := range groups {
 		m := &HelperMiss{Side: g.rows[0].side, Text: g.rows[0].text, N: len(g.rows), Why: map[string]int{}, Last: g.rows[0].at,
-			Pages: []string{}, Gave: []HelperEntryRef{}, Related: []HelperEntryRef{}, Notes: []string{}, Also: []string{}, Asks: []int64{}}
+			Pages: []string{}, Gave: []HelperEntryRef{}, Related: []HelperEntryRef{}, Notes: []string{}, Also: []string{}, Asks: []int64{},
+			Taught: []HelperMissTaught{}}
+		for _, t := range help.Tally(g.signals) {
+			if len(m.Taught) < 3 {
+				m.Taught = append(m.Taught, HelperMissTaught{HelperEntryRef: a.helperRef(ctx, m.Side, t.Entry), Taught: t})
+			}
+		}
 		whose, langs, pages, gave := map[string]bool{}, map[string]int{}, map[string]int{}, map[string]int{}
 		texts := map[string]bool{help.Norm(m.Text): true}
 		for _, r := range g.rows {
@@ -456,6 +511,39 @@ func (a *App) HelperMisses(ctx context.Context, days int, side, lang string) ([]
 		out = append(out, m)
 	}
 	return out, nil
+}
+
+// signals: what came after a question that was not found, as the nights
+// will weigh it (ZS56): 是 and the platform's support are strong, a place
+// reached without a word weak, 不是 and 👎 不是这个 against.
+func (r helperMissRow) signals() []help.Signal {
+	var out []help.Signal
+	if r.taughtEntry != "" {
+		out = append(out, help.Signal{Who: r.whose, Entry: r.taughtEntry, Strength: taughtStrength(r.taught)})
+	}
+	if r.supportAs == "entries" {
+		for _, e := range r.support {
+			out = append(out, help.Signal{Who: r.whose, Entry: e, Strength: help.Strong})
+		}
+	}
+	if r.wrong == "not_this" {
+		for _, e := range r.gave {
+			out = append(out, help.Signal{Who: r.whose, Entry: e, Strength: help.Against})
+		}
+	}
+	return out
+}
+
+func taughtStrength(t string) int {
+	switch t {
+	case "yes":
+		return help.Strong
+	case "seen":
+		return help.Weak
+	case "no":
+		return help.Against
+	}
+	return 0
 }
 
 func mostOf(m map[string]int) string {

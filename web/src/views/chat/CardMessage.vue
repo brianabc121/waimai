@@ -20,6 +20,8 @@ import { catName, openText, whereText, ypIcon, ypTone } from '../../yp'
 import { houseCardPrice, houseCardShape, houseCardTag } from '../../homesNav'
 // a group order on a post in the plaza: only posts carry one
 const RunPostCard = defineAsyncComponent(() => import('../runs/RunPostCard.vue'))
+// the platform's 答案是… on a helper question (docs/HELPER_GROW_DESIGN.md ZS55)
+const HelperAnswerPick = defineAsyncComponent(() => import('../admin/HelperAnswerPick.vue'))
 
 const props = defineProps<{
   refs: CardRef[]
@@ -29,6 +31,8 @@ const props = defineProps<{
   mine: boolean
   busy?: string // the card whose coupon is being claimed
   small?: boolean // the card waiting above the box
+  party?: string // the platform's support: the conversation, for 答案是… on a helper question
+  links?: string[] // the platform's support: the links it sent after the card
 }>()
 const emit = defineEmits<{ go: [v: CardView]; claim: [v: CardView]; optout: [] }>()
 
@@ -281,6 +285,7 @@ const svcStatus = (v: CardView) => v.status?.startsWith('svc_') ? t('bk.st.' + v
               <small v-if="v.text">{{ t('cm.helper_gave', { e: v.text }) }}</small>
               <small v-else-if="v.answer === 'none'">{{ t('cm.helper_none') }}</small>
               <small v-if="v.vote" data-testid="card-helper-vote">{{ t(v.vote === 'up' ? 'cm.helper_up' : 'cm.helper_down') }}<template v-if="v.note">：{{ v.note }}</template></small>
+              <HelperAnswerPick v-if="viewer === 'platform' && v.helper && party" :party="party" :ask="Number(v.id)" :bit="v.helper" :links="links ?? []" />
             </template></span>
         </div>
         <!-- an order -->
