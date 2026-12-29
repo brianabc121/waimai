@@ -368,6 +368,22 @@ func NewAlike(enough float64) *Alike {
 // Of is the group a question is in, from 0; one more than any before when it
 // begins a group.
 func (a *Alike) Of(q string) int {
+	if g := a.Find(q); g >= 0 {
+		return g
+	}
+	n, ps := Norm(q), pieces(q)
+	g := len(a.size)
+	a.same[n] = g
+	a.size = append(a.size, len(ps))
+	for p := range ps {
+		a.with[p] = append(a.with[p], g)
+	}
+	return g
+}
+
+// Find is the group a question is in, -1 when it is like none of them (and
+// begins no group).
+func (a *Alike) Find(q string) int {
 	n, ps := Norm(q), pieces(q)
 	best := -1
 	if g, ok := a.same[n]; ok {
@@ -384,16 +400,7 @@ func (a *Alike) Of(q string) int {
 			best = g
 		}
 	}
-	if best >= 0 {
-		return best
-	}
-	g := len(a.size)
-	a.same[n] = g
-	a.size = append(a.size, len(ps))
-	for p := range ps {
-		a.with[p] = append(a.with[p], g)
-	}
-	return g
+	return best
 }
 
 // IsStoreKind: one of the kinds of store an entry may be for.

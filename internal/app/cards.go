@@ -479,6 +479,9 @@ type CardView struct {
 	Answer string `json:"answer,omitempty"`
 	Vote   string `json:"vote,omitempty"`
 	Note   string `json:"note,omitempty"`
+	// and for the platform's support: the side, what was wrong, its own mark
+	// of the answer (docs/HELPER_GROW_DESIGN.md ZS55)
+	Helper *HelperCardBit `json:"helper,omitempty"`
 }
 
 // cardViewMax is how many cards one look-up reads (a page of messages).

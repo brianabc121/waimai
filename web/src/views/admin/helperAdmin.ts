@@ -24,6 +24,20 @@ export interface Miss {
   side: Side; lang: string; text: string; n: number; people: number; why: Record<string, number>
   // gave: what it was given; related: what an answer to it may point to
   pages: string[]; gave: Ref[]; related: Ref[]; notes: string[]; also: string[]; asks: number[]; last: string
+  // what people found on their own after and the support's answers, as people (docs/HELPER_GROW_DESIGN.md ZS56)
+  taught?: Taught[]
+}
+export interface Taught extends Ref { people: number; strong: number; mid: number; weak: number; against: number }
+// 成长 (docs/HELPER_GROW_DESIGN.md §12)
+export interface GrowWeek {
+  week: string; asks: number; sure: number; found: number; model: number; missed: number
+  taught_yes: number; taught_no: number; taught_seen: number; wrong: number; support: number
+  picks: number; unpicked: number; walks: number; walk_done: number; walk_missing: number; cost_usd: number | null
+}
+export interface GrowRef { side: Side; entry: string; title: string; anchor?: string; n: number; people: number }
+export interface Grow {
+  weeks: GrowWeek[]; ended: Record<string, number>; wrong: Record<string, number>; taught: Record<string, number>
+  broken: GrowRef[]; no_button: GrowRef[]; since: string | null; learning: boolean
 }
 export interface Hard {
   side: Side; entry: string; title: string; where: string; kind: string
@@ -120,7 +134,54 @@ extend({
   'ad.fh.e.err.HELPER_NO_MODEL': ['现在不问模型，跑不了评测。', 'No model is asked now: nothing to evaluate.'],
   'ad.fh.tab.overview': ['概况', 'Overview'], 'ad.fh.tab.misses': ['没找到的问题', 'Not found'], 'ad.fh.tab.hard': ['最难找的地方', 'Hardest to find'],
   'ad.fh.tab.added': ['同义词和答案', 'Words and answers'], 'ad.fh.tab.settings': ['设置', 'Settings'], 'ad.fh.tab.tips': ['提示', 'Tips'],
-  'ad.fh.tab.eval': ['评测', 'Evaluation'],
+  'ad.fh.tab.eval': ['评测', 'Evaluation'], 'ad.fh.tab.grow': ['成长', 'Growing'],
+  // 成长 (docs/HELPER_GROW_DESIGN.md §12)
+  'ad.fh.g.keeping': ['现在只记不学：小河马在攒大家查完之后做了什么（点了哪条、带路走到哪、后来自己找到的、👎 的原因、客服标的答案），还不会自己改叫法和答案。攒够两周后下一批才开始学。',
+    'Keeping, not learning yet: the hippo keeps what people did after looking something up (what they pressed, where 带我去 ended, what they found on their own, why 👎, the support’s answers). It changes no words or answers by itself yet; the next batch learns, after two weeks of this.'],
+  'ad.fh.g.learning': ['小河马在按这些记录学叫法和先后。', 'The hippo learns words and order from these.'],
+  'ad.fh.g.since': ['从 {d} 开始记。', ' Kept since {d}.'],
+  'ad.fh.g.report': ['周报', 'The week'], 'ad.fh.g.week_of': ['{d} 那一周', 'The week of {d}'],
+  'ad.fh.g.report_hint': ['上一整周和再前一周比。绿色是变好，红色是变差。', 'The last whole week against the one before: green is better, red worse.'],
+  'ad.fh.g.this': ['上周', 'Last week'], 'ad.fh.g.before': ['前一周', 'The week before'],
+  'ad.fh.g.weeks': ['12 周走势', '12 weeks'], 'ad.fh.g.week': ['周一', 'Monday'],
+  'ad.fh.g.k.asks': ['提问', 'Questions'], 'ad.fh.g.k.found': ['找到了', 'Found'], 'ad.fh.g.k.missed': ['没找到', 'Not found'],
+  'ad.fh.g.k.taught_yes': ['后来自己找到，说“是”', 'Found after, said yes'], 'ad.fh.g.k.wrong': ['👎 说了原因', '👎 with a reason'],
+  'ad.fh.g.k.support': ['转人工', 'To support'], 'ad.fh.g.k.walk_done': ['带路走到最后', '带我去 to the end'],
+  'ad.fh.g.k.picks': ['打字查', 'Typed'], 'ad.fh.g.k.unpicked': ['查了没点', 'Typed, none pressed'],
+  'ad.fh.g.k.taught': ['是这个吗', 'Was it this'], 'ad.fh.g.k.walks': ['带路', '带我去'], 'ad.fh.g.k.walk_missing': ['页面上没有', 'Not on the page'],
+  'ad.fh.g.taught_cols': ['“是这个吗”三个数：是 / 不是 / 没理。', '“Was it this”: yes / no / let go.'],
+  'ad.fh.g.c.ended': ['带路怎么结束的（30 天）', 'How 带我去 ended (30 days)'],
+  'ad.fh.g.c.wrong': ['👎 的原因（30 天）', 'Why 👎 (30 days)'],
+  'ad.fh.g.c.taught': ['后来自己找到（30 天）', 'Found after (30 days)'],
+  'ad.fh.g.ended.done': ['走到最后一步', 'To the last step'], 'ad.fh.g.ended.left': ['中途去了别的页面', 'Went to another page'],
+  'ad.fh.g.ended.esc': ['自己关了', 'Closed it'], 'ad.fh.g.ended.timeout': ['等太久', 'Waited too long'], 'ad.fh.g.ended.missing': ['页面上找不到那一步', 'A step not on the page'],
+  'ad.fh.g.wrong.not_this': ['不是这个', 'Not this'], 'ad.fh.g.wrong.no_button': ['按钮不在那', 'The button is not there'],
+  'ad.fh.g.wrong.unclear': ['看了还是不会', 'Still unclear'], 'ad.fh.g.wrong.other': ['别的', 'Something else'],
+  'ad.fh.g.taught.yes': ['是', 'Yes'], 'ad.fh.g.taught.no': ['不是', 'No'], 'ad.fh.g.taught.seen': ['没理（只算弱信号）', 'Let go (a weak sign)'],
+  'ad.fh.g.broken': ['带路断了', 'Where 带我去 broke'],
+  'ad.fh.g.broken_hint': ['带路时页面上找不到这一步的按钮（30 天），多半是按钮改了名字或挪了位置，目录没跟着改。', 'Steps whose button was not on the page (30 days): mostly a button renamed or moved, the catalog not changed with it.'],
+  'ad.fh.g.no_button': ['有人说“按钮不在那”', '“The button is not there”'],
+  'ad.fh.g.no_button_hint': ['👎 时选了“按钮不在那”的条目（30 天）。', 'Entries 👎 as “the button is not there” (30 days).'],
+  'ad.fh.g.anchor': ['哪一步', 'Step'], 'ad.fh.g.n': ['次数', 'Times'],
+  'ad.fh.m.taught': ['后来找到的', 'Found after'], 'ad.fh.m.taught_one': ['攒了 {n} 人 →「{e}」', '{n} people → “{e}”'],
+  'ad.fh.m.taught_how': ['强 {s}、中 {m}、弱 {w}、反面 {a}', 'Strong {s}, middle {m}, weak {w}, against {a}'],
+  'ad.fh.s.teach': ['问“刚才问的是这个吗？”', 'Ask “Was it this?”'],
+  'ad.fh.s.teach_hint': ['没找到之后 10 分钟内自己找到了，小河马问一句，一人一天最多一次，5 秒没理就收起；提示设成“安静”的人不问',
+    'Found on one’s own within 10 minutes after nothing was found: the hippo asks once, at most once a day, gone in 5 seconds; never those whose tips are quiet'],
+  // a helper question taken to the platform's support (ZS55)
+  'ad.fh.sp.answer': ['答案是…', 'The answer is…'], 'ad.fh.sp.change': ['改答案', 'Change the answer'],
+  'ad.fh.sp.find': ['搜功能，选 1–3 条', 'Search, pick 1–3'], 'ad.fh.sp.drop': ['去掉', 'Remove'],
+  'ad.fh.sp.save': ['就是这些', 'These'], 'ad.fh.sp.none_btn': ['系统没有这个功能', 'The system has no such feature'],
+  'ad.fh.sp.bug_btn': ['是故障', 'It is a fault'], 'ad.fh.sp.clear': ['清除', 'Clear'],
+  'ad.fh.sp.is': ['客服标的答案：{e}', 'Support’s answer: {e}'], 'ad.fh.sp.none': ['客服标：系统没有这个功能', 'Support: the system has no such feature'],
+  'ad.fh.sp.bug': ['客服标：是故障', 'Support: it is a fault'],
+  'ad.fh.sp.hint': ['回复里的链接是「{e}」，是这条吗？', 'The link in the reply is “{e}”. This one?'],
+  'ad.fh.sp.wrong': ['👎 原因：{w}', '👎: {w}'],
+  'ad.fh.w.not_this': ['不是这个', 'Not this'], 'ad.fh.w.no_button': ['按钮不在那', 'The button is not there'],
+  'ad.fh.w.unclear': ['看了还是不会', 'Still unclear'], 'ad.fh.w.other': ['别的', 'Something else'],
+  'ad.fh.sp.taught_yes': ['后来自己找到「{e}」，说“是”', 'Found “{e}” after, said yes'],
+  'ad.fh.sp.taught_no': ['后来去了「{e}」，说“不是”', 'Went to “{e}” after, said no'],
+  'ad.fh.sp.taught_seen': ['后来去了「{e}」，没回答', 'Went to “{e}” after, no answer'],
   'ad.fh.d1': ['今天', 'Today'], 'ad.fh.d7': ['7 天', '7 days'], 'ad.fh.d30': ['30 天', '30 days'],
   'ad.fh.all_sides': ['所有端', 'Every side'],
   'ad.fh.side.customer': ['顾客端', 'Customers'], 'ad.fh.side.merchant': ['商家后台', 'Back office'], 'ad.fh.side.hq': ['总部', 'Head office'], 'ad.fh.side.work': ['工作台', 'Workbench'],

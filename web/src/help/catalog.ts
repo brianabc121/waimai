@@ -36,6 +36,8 @@ export interface Catalog {
   side: string
   version: string
   entries: Entry[]
+  // "刚才问的是这个吗？" may be asked (docs/HELPER_GROW_DESIGN.md ZS53)
+  teach?: boolean
   // the hippo's tips on this side and how often it may say them (§12)
   tips?: Tip[]
   tip_limits?: Limits

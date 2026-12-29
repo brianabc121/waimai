@@ -28,6 +28,14 @@ extend({
   'fh.only_today': ['今天问得多了，先按关键词找，下面是找到的。', 'Lots of questions today; looking up words for now, here is what I found.'],
   // 👎 what was wrong (ZS18), today's questions (§7.7)
   'fh.wrong': ['哪里不对？（可不填）', 'What was wrong? (optional)'],
+  // 👎 at a tap (docs/HELPER_GROW_DESIGN.md ZS54)
+  'fh.w.q': ['哪里不对？', 'What was wrong?'], 'fh.w.not_this': ['不是这个', 'Not this'],
+  'fh.w.no_button': ['按钮不在那', 'The button isn’t there'], 'fh.w.unclear': ['看了还是不会', 'Still don’t get it'],
+  'fh.w.other': ['别的', 'Something else'],
+  // "刚才问的是这个吗？" (ZS53)
+  'fh.teach.q': ['刚才问的「{q}」，是这个「{e}」吗？', 'You asked “{q}” just now. Was it this: “{e}”?'],
+  'fh.teach.yes': ['是', 'Yes'], 'fh.teach.no': ['不是', 'No'],
+  'fh.teach.thanks': ['谢谢，记住了！', 'Thanks, got it!'], 'fh.teach.ok': ['好的', 'OK'],
   'fh.send': ['发送', 'Send'],
   'fh.thanks': ['谢谢，我们会改进', 'Thanks, we will do better'],
   'fh.today': ['今天问过', 'Asked today'],

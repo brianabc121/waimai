@@ -25034,5 +25034,15 @@
 "rcm.w.like_s":"剛互動過的動態會帶出幾條相似的",
 "rcm.w.alike":"喜歡「{word}」的人也在看",
 "rcm.w.alike0":"和你口味相近的人也在看",
-"rcm.w.alike_s":"喜歡你最近看的動態的人，也喜歡這一條"
+"rcm.w.alike_s":"喜歡你最近看的動態的人，也喜歡這一條",
+"fh.w.q":"哪裡不對？",
+"fh.w.not_this":"不是這個",
+"fh.w.no_button":"按鈕不在那",
+"fh.w.unclear":"看了還是不會",
+"fh.w.other":"別的",
+"fh.teach.q":"剛才問的「{q}」，是這個「{e}」嗎？",
+"fh.teach.yes":"是",
+"fh.teach.no":"不是",
+"fh.teach.thanks":"謝謝，記住了！",
+"fh.teach.ok":"好的"
 }

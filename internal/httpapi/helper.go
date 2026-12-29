@@ -39,6 +39,14 @@ func (s *Server) helperRoutes(api, auth *gin.RouterGroup) {
 	// 问人工客服 (ZS31): the question's card to the platform's support
 	api.POST("/customer/helper/support", w, s.customerHelperSupport)
 	auth.POST("/help/support", s.staffHelperSupport)
+	// what people do once they looked something up (docs/HELPER_GROW_DESIGN.md
+	// ZS51–ZS53): typed and pressed, where 带我去 ended, "刚才问的是这个吗？"
+	api.POST("/customer/helper/picks", w, s.customerHelperPicks)
+	auth.POST("/help/picks", s.staffHelperPicks)
+	api.POST("/customer/helper/walks", w, s.customerHelperWalk)
+	auth.POST("/help/walks", s.staffHelperWalk)
+	api.POST("/customer/helper/asks/:id/taught", w, s.customerHelperTaught)
+	auth.POST("/help/asks/:id/taught", s.staffHelperTaught)
 }
 
 // helperCatalog: a side's catalog with the platform's switches. It changes
@@ -67,14 +75,14 @@ func (s *Server) helperCatalog(c *gin.Context) {
 		return
 	}
 	th := sha256.Sum256(tips)
-	etag := fmt.Sprintf(`W/"%s-%t-%s-%x"`, version, sw.On, sw.Look, th[:4])
+	etag := fmt.Sprintf(`W/"%s-%t-%s-%t-%x"`, version, sw.On, sw.Look, sw.Teach, th[:4])
 	c.Header("ETag", etag)
 	c.Header("Cache-Control", "no-cache")
 	if c.GetHeader("If-None-Match") == etag {
 		c.Status(http.StatusNotModified)
 		return
 	}
-	head := fmt.Sprintf(`{"on":%t,"look":%q,"tip_limits":%s,`, sw.On, sw.Look, tips)
+	head := fmt.Sprintf(`{"on":%t,"look":%q,"teach":%t,"tip_limits":%s,`, sw.On, sw.Look, sw.Teach, tips)
 	c.Data(http.StatusOK, "application/json; charset=utf-8", append([]byte(head), b[1:]...))
 }
 
@@ -206,17 +214,9 @@ func (s *Server) staffHelperAsk(c *gin.Context) {
 	if !bind(c, &in) {
 		return
 	}
-	// the platform's own side is for those who sign in to it (a platform
-	// admin looking at a store asks on the store's side)
-	if in.Side == "customer" || in.Side == "admin" && staffKind(currentUser(c)) != "admin" {
-		fail(c, app.ErrValidation("the back office asks on its own side"))
+	w, ok := staffLooker(c, in.Side, in.BranchID)
+	if !ok {
 		return
-	}
-	w := staffAsker(c, in.BranchID)
-	// a store's people ask as of a store they work at, said or not: its
-	// limit of the day went by what the page said (review bea0966 B57a-9)
-	if u := currentUser(c); w.Kind == "staff" && w.BranchID == 0 && len(u.Roles) > 0 && (in.Side == "merchant" || in.Side == "work") {
-		w.BranchID = u.Roles[0].BranchID
 	}
 	out, err := s.App.HelperAsk(c, w, in)
 	reply(c, out, err)
@@ -269,4 +269,95 @@ func (s *Server) staffHelperSupport(c *gin.Context) {
 	}
 	out, err := s.App.HelperSupport(c, staffAsker(c, in.BranchID), in)
 	reply(c, out, err)
+}
+
+// ---- what people do once they looked something up (docs/HELPER_GROW_DESIGN.md ZS51–ZS53) ----
+
+func (s *Server) customerHelperPicks(c *gin.Context) {
+	var in app.HelperPicksIn
+	if !bind(c, &in) {
+		return
+	}
+	if in.Side != "customer" {
+		fail(c, app.ErrValidation("a customer looks up on the customer side"))
+		return
+	}
+	n, err := s.App.HelperPicks(c, s.customerAsker(c, in.Device), in)
+	reply(c, gin.H{"kept": n}, err)
+}
+
+// staffLooker: the staff member asking, looking up or walking, on a side of
+// the back office. The platform's own side is for those who sign in to it (a
+// platform admin looking at a store asks on the store's side). A store's
+// people ask as of a store they work at, said or not: its limit of the day
+// went by what the page said (review bea0966 B57a-9).
+func staffLooker(c *gin.Context, side string, branchID int64) (app.HelperAsker, bool) {
+	if side == "customer" || side == "admin" && staffKind(currentUser(c)) != "admin" {
+		fail(c, app.ErrValidation("the back office asks on its own side"))
+		return app.HelperAsker{}, false
+	}
+	w := staffAsker(c, branchID)
+	if u := currentUser(c); w.Kind == "staff" && w.BranchID == 0 && len(u.Roles) > 0 && (side == "merchant" || side == "work") {
+		w.BranchID = u.Roles[0].BranchID
+	}
+	return w, true
+}
+
+func (s *Server) staffHelperPicks(c *gin.Context) {
+	var in app.HelperPicksIn
+	if !bind(c, &in) {
+		return
+	}
+	w, ok := staffLooker(c, in.Side, in.BranchID)
+	if !ok {
+		return
+	}
+	n, err := s.App.HelperPicks(c, w, in)
+	reply(c, gin.H{"kept": n}, err)
+}
+
+func (s *Server) customerHelperWalk(c *gin.Context) {
+	var in app.HelperWalkIn
+	if !bind(c, &in) {
+		return
+	}
+	if in.Side != "customer" {
+		fail(c, app.ErrValidation("a customer walks on the customer side"))
+		return
+	}
+	err := s.App.HelperWalk(c, s.customerAsker(c, in.Device), in)
+	reply(c, gin.H{"ok": true}, err)
+}
+
+func (s *Server) staffHelperWalk(c *gin.Context) {
+	var in app.HelperWalkIn
+	if !bind(c, &in) {
+		return
+	}
+	w, ok := staffLooker(c, in.Side, in.BranchID)
+	if !ok {
+		return
+	}
+	err := s.App.HelperWalk(c, w, in)
+	reply(c, gin.H{"ok": true}, err)
+}
+
+func (s *Server) customerHelperTaught(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	var in app.HelperTaughtIn
+	if !ok || !bind(c, &in) {
+		return
+	}
+	err := s.App.HelperTaught(c, s.customerAsker(c, in.Device), id, in)
+	reply(c, gin.H{"ok": true}, err)
+}
+
+func (s *Server) staffHelperTaught(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	var in app.HelperTaughtIn
+	if !ok || !bind(c, &in) {
+		return
+	}
+	err := s.App.HelperTaught(c, staffAsker(c, 0), id, in)
+	reply(c, gin.H{"ok": true}, err)
 }

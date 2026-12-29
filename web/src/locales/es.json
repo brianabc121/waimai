@@ -25033,5 +25033,15 @@
  "rcm.w.like_s":"Una publicación con la que interactúas trae algunas parecidas",
  "rcm.w.alike":"A quienes les gusta {word} también leen esto",
  "rcm.w.alike0":"Lo leen personas con gustos parecidos a los tuyos",
- "rcm.w.alike_s":"A quienes les gustó lo que leíste hace poco también les gustó esta"
+ "rcm.w.alike_s":"A quienes les gustó lo que leíste hace poco también les gustó esta",
+ "fh.w.q":"¿Qué estuvo mal?",
+ "fh.w.not_this":"No es esto",
+ "fh.w.no_button":"El botón no está ahí",
+ "fh.w.unclear":"Sigo sin entenderlo",
+ "fh.w.other":"Otra cosa",
+ "fh.teach.q":"Acabas de preguntar «{q}». ¿Era esto: «{e}»?",
+ "fh.teach.yes":"Sí",
+ "fh.teach.no":"No",
+ "fh.teach.thanks":"¡Gracias, lo recordaré!",
+ "fh.teach.ok":"Vale"
 }

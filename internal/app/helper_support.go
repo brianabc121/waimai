@@ -169,6 +169,11 @@ func (a *App) viewHelperCards(ctx context.Context, v CardViewer, cs []*CardView,
 			}
 		}
 		c.Text = strings.Join(titles, " · ")
+		if v.Kind == "platform" {
+			if c.Helper, err = a.helperCardBit(ctx, c.ID, lang); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }

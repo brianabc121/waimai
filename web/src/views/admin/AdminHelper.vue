@@ -15,13 +15,15 @@ import { fmtDateTime } from './util'
 import HelperHolidays from './HelperHolidays.vue'
 import HelperOwnTip from './HelperOwnTip.vue'
 import HelperEval from './HelperEval.vue'
+import HelperGrow from './HelperGrow.vue'
 import {
   ASK_KEYS, SIDES, TIP_KEYS, TIP_SIDES, askLimits, askLimitsText, langName, pct, tipLimits, tipLimitsText, wordsOf,
   type Added, type AskLimits, type Card, type Hard, type Miss, type OwnTip, type OwnTipForm, type Overview, type Pick, type Side, type TipLimits, type TipRow,
 } from './helperAdmin'
 
-type Tab = 'overview' | 'misses' | 'hard' | 'added' | 'settings' | 'tips' | 'eval'
-const TABS: Tab[] = ['overview', 'misses', 'hard', 'added', 'settings', 'tips', 'eval']
+// 成长 (docs/HELPER_GROW_DESIGN.md §12): what the helper keeps to learn from
+type Tab = 'overview' | 'grow' | 'misses' | 'hard' | 'added' | 'settings' | 'tips' | 'eval'
+const TABS: Tab[] = ['overview', 'grow', 'misses', 'hard', 'added', 'settings', 'tips', 'eval']
 const tab = ref<Tab>('overview')
 const days = ref<1 | 7 | 30>(7)
 const side = ref<Side | ''>('')
@@ -171,7 +173,7 @@ async function saveSettings(which: string[]) {
   if (which.includes('HELPER_TIP_LIMITS')) values.HELPER_TIP_LIMITS = tipLimitsText(tipNums.value)
   await change(() => put('/admin/settings', { values }), t('ad.fh.s.saved'), loadSettings)
 }
-const SETTING_KEYS = ['HELPER_CUSTOMER_ON', 'HELPER_MERCHANT_ON', 'HELPER_WORK_ON', 'HELPER_ADMIN_ON', 'HELPER_MODEL_ON', 'HELPER_LOOK', 'HELPER_LIMITS', 'HELPER_DAY_BUDGET']
+const SETTING_KEYS = ['HELPER_CUSTOMER_ON', 'HELPER_MERCHANT_ON', 'HELPER_WORK_ON', 'HELPER_ADMIN_ON', 'HELPER_MODEL_ON', 'HELPER_ASK_TEACH', 'HELPER_LOOK', 'HELPER_LIMITS', 'HELPER_DAY_BUDGET']
 const SIDE_KEYS: [string, string][] = [['HELPER_CUSTOMER_ON', 'customer'], ['HELPER_MERCHANT_ON', 'merchant'], ['HELPER_WORK_ON', 'work'], ['HELPER_ADMIN_ON', 'admin']]
 
 // ---- 提示 ----
@@ -228,6 +230,10 @@ const sideName = (s: string) => t('ad.fh.side.' + s)
       <div class="tabs">
         <button v-for="k in TABS" :key="k" :class="{ on: tab === k }" :data-testid="'fh-tab-' + k" @click="tab = k">{{ t('ad.fh.tab.' + k) }}</button>
       </div>
+      <select v-if="tab === 'grow'" v-model="side" class="fh-auto" data-testid="fh-side">
+        <option value="">{{ t('ad.fh.all_sides') }}</option>
+        <option v-for="s in SIDES" :key="s" :value="s">{{ sideName(s) }}</option>
+      </select>
       <template v-if="tab === 'overview' || tab === 'misses' || tab === 'hard' || tab === 'tips'">
         <div class="tabs">
           <button v-for="d in [1, 7, 30] as const" :key="d" :class="{ on: days === d }" :data-testid="'fh-days-' + d" @click="days = d">{{ t('ad.fh.d' + d) }}</button>
@@ -280,6 +286,9 @@ const sideName = (s: string) => t('ad.fh.side.' + s)
       </template>
     </template>
 
+    <!-- 成长 -->
+    <HelperGrow v-if="tab === 'grow'" :side="side" />
+
     <!-- 没找到的问题 -->
     <template v-if="tab === 'misses'">
       <p class="muted small">{{ t('ad.fh.m.sub') }}</p>
@@ -296,6 +305,9 @@ const sideName = (s: string) => t('ad.fh.side.' + s)
         <div v-if="m.pages.length" class="small"><span class="muted">{{ t('ad.fh.m.pages') }}：</span>{{ m.pages.join('、') }}</div>
         <div v-if="m.gave.length" class="small"><span class="muted">{{ t('ad.fh.m.gave') }}：</span>{{ m.gave.map(g => g.title).join('、') }}</div>
         <div v-if="m.notes.length" class="small"><span class="muted">{{ t('ad.fh.m.notes') }}：</span>{{ m.notes.join(' / ') }}</div>
+        <!-- what people found on their own after, and the support's answers (docs/HELPER_GROW_DESIGN.md ZS56) -->
+        <div v-if="m.taught?.length" class="small" data-testid="fh-miss-taught"><span class="muted">{{ t('ad.fh.m.taught') }}：</span>
+          <span v-for="x in m.taught" :key="x.id" class="fh-chip on" :title="t('ad.fh.m.taught_how', { s: x.strong, m: x.mid, w: x.weak, a: x.against })">{{ t('ad.fh.m.taught_one', { n: x.people, e: x.title }) }}</span></div>
         <div v-if="wordFor?.miss === m" class="fh-form" data-testid="fh-word-form">
           <label>{{ t('ad.fh.a.word') }}<input v-model.trim="wordFor.word" maxlength="60" data-testid="fh-word-word" /></label>
           <label>{{ t('ad.fh.a.lang') }}<select v-model="wordFor.lang"><option v-for="l in added?.langs ?? ['zh', 'zh-Hant', 'en', 'ja', 'fr', 'es', 'ru', 'vi', 'th', 'ar', 'my', 'km']" :key="l" :value="l">{{ langName(l) }}</option></select></label>
@@ -427,6 +439,8 @@ const sideName = (s: string) => t('ad.fh.side.' + s)
         </div></div>
       <label class="fh-row"><span><b>{{ t('ad.fh.s.model') }}</b><small>{{ t('ad.fh.s.model_hint') }}</small></span>
         <input type="checkbox" class="as-switch" :checked="onOf('HELPER_MODEL_ON')" data-testid="fh-model-on" @change="flip('HELPER_MODEL_ON', ($event.target as HTMLInputElement).checked)" /></label>
+      <label class="fh-row"><span><b>{{ t('ad.fh.s.teach') }}</b><small>{{ t('ad.fh.s.teach_hint') }}</small></span>
+        <input type="checkbox" class="as-switch" :checked="onOf('HELPER_ASK_TEACH')" data-testid="fh-teach-on" @change="flip('HELPER_ASK_TEACH', ($event.target as HTMLInputElement).checked)" /></label>
       <label class="fh-row"><span><b>{{ t('ad.fh.s.look') }}</b><small>{{ t('ad.fh.s.look_hint') }}</small></span>
         <select v-model="keys.HELPER_LOOK" class="fh-auto" data-testid="fh-look"><option value="">{{ t('ad.fh.s.look.pet') }}</option><option value="plain">{{ t('ad.fh.s.look.plain') }}</option></select></label>
       <div class="fh-row"><span><b>{{ t('ad.fh.s.limits') }}</b><small>{{ t('ad.fh.s.limits_hint') }}</small></span>

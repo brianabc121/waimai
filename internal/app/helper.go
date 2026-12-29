@@ -26,6 +26,8 @@ type HelperSwitches struct {
 	// Tips: the hippo's tips when a person stops (§12, HELPER_TIPS_ON), and
 	// how often on this side (ZS39, ZS44, HELPER_TIP_LIMITS)
 	Tips TipLimits `json:"tips"`
+	// Teach: "刚才问的是这个吗？" (docs/HELPER_GROW_DESIGN.md ZS53, HELPER_ASK_TEACH)
+	Teach bool `json:"teach"`
 }
 
 // HelperSwitchesFor: the switches of one side of the catalog (customer,
@@ -55,7 +57,7 @@ func (a *App) HelperSwitchesFor(side string) HelperSwitches {
 	// the platform's back office has no tips written for it: the hippo there
 	// only answers (docs/HELPER_DESIGN.md 18.1, the fourth batch)
 	lim.On = cfg.HelperTipsOn != "false" && side != "admin"
-	return HelperSwitches{On: on != "false", Look: look, Tips: lim}
+	return HelperSwitches{On: on != "false", Look: look, Tips: lim, Teach: cfg.HelperAskTeach != "false"}
 }
 
 // HelperCatalog: one side's catalog as it is served, with what the platform

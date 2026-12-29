@@ -46,6 +46,8 @@ export interface CardView {
   // a question of the helper (name its words, where its page, text the cards it gave): how the
   // model answered, 👍👎 and what was wrong; status what came of it
   answer?: '' | 'answer' | 'choose' | 'none'; vote?: '' | 'up' | 'down'; note?: string
+  // the platform's own: what was wrong, found after, its support's answer (docs/HELPER_GROW_DESIGN.md ZS53–ZS55)
+  helper?: HelperBit
   house?: HouseCardBit // a home: to rent or sell, its rooms; code its page, unit 'month' a rent (docs/HOMES_DESIGN.md FY18)
 }
 // What a card message has beside its cards: the prices it was sent with, and
@@ -86,6 +88,13 @@ export const giveSupportCoupon = (party: string, batch: number) =>
 // sees under its message that it was claimed
 export const claimFromCard = (slug: string, batch: number, chat: 'chat' | 'support', msg: string) =>
   post(`/stores/${slug}/coupons/${batch}/claim?chat=${chat}&msg=${encodeURIComponent(msg)}`)
+
+// HelperBit: what the platform sees more of a helper question taken to its
+// support (docs/HELPER_GROW_DESIGN.md ZS55)
+export interface HelperBit {
+  side: string; wrong?: string; taught?: 'yes' | 'no' | 'seen'; taught_entry?: { id: string; title: string }
+  support_as?: '' | 'entries' | 'none' | 'bug'; support: { id: string; title: string }[]
+}
 
 // ---- where a card leads (the customer) ----
 const storeAt = (slug: string) => ownSite() && slug !== ownSlug() ? `/mall/s/${slug}` : storePath(slug)

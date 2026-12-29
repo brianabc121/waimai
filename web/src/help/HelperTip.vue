@@ -6,19 +6,29 @@
 // panel with what it said. The first time it says hello instead. Read out
 // politely (aria-live), it never takes the focus. On a holiday the day's
 // first stop is a greeting with only 知道了; 找什么？问我 (ZS29) has 问一问.
+// "刚才问的是这个吗？" (docs/HELPER_GROW_DESIGN.md ZS53) has 是 and 不是, and a
+// word for either before it goes.
 import { t } from '../i18n'
 import { bubble } from './tips'
 
 defineProps<{ text: string; act: '' | 'go' | 'show' | 'ask'; at: 'left' | 'right'; bottom: number }>()
-const emit = defineEmits<{ (e: 'go'): void; (e: 'ok'): void; (e: 'never'): void; (e: 'open'): void; (e: 'hello', quiet: boolean): void }>()
+const emit = defineEmits<{ (e: 'go'): void; (e: 'ok'): void; (e: 'never'): void; (e: 'open'): void; (e: 'hello', quiet: boolean): void; (e: 'teach', a: 'yes' | 'no'): void }>()
 const hold = (on: boolean) => { bubble.held = on }
 </script>
 
 <template>
   <div class="fh-tip" :class="at" :style="{ bottom: `calc(${bottom}px + env(safe-area-inset-bottom))` }" role="status" aria-live="polite"
-    :aria-label="t('fh.b.aria')" data-testid="helper-bubble" :data-tip="bubble.tip?.id ?? (bubble.intro ? 'intro' : bubble.holiday?.id ?? '')"
+    :aria-label="t('fh.b.aria')" data-testid="helper-bubble" :data-tip="bubble.teach ? 'teach' : bubble.tip?.id ?? (bubble.intro ? 'intro' : bubble.holiday?.id ?? '')"
     @pointerenter="hold(true)" @pointerleave="hold(false)" @focusin="hold(true)" @focusout="hold(false)" @touchstart.passive="hold(true)">
-    <template v-if="bubble.intro">
+    <template v-if="bubble.teach">
+      <p class="fh-tip-t" data-testid="helper-teach-text">{{ bubble.teach.answered === 'yes' ? t('fh.teach.thanks') : bubble.teach.answered === 'no' ? t('fh.teach.ok')
+        : t('fh.teach.q', { q: bubble.teach.q, e: bubble.teach.title }) }}</p>
+      <div v-if="!bubble.teach.answered" class="fh-tip-acts">
+        <button type="button" class="btn primary small" data-testid="helper-teach-yes" @click="emit('teach', 'yes')">{{ t('fh.teach.yes') }}</button>
+        <button type="button" class="btn small" data-testid="helper-teach-no" @click="emit('teach', 'no')">{{ t('fh.teach.no') }}</button>
+      </div>
+    </template>
+    <template v-else-if="bubble.intro">
       <p class="fh-tip-t">{{ t('fh.intro') }}</p>
       <div class="fh-tip-acts">
         <button type="button" class="btn primary small" data-testid="helper-hello-ok" @click="emit('hello', false)">{{ t('fh.intro.ok') }}</button>
