@@ -6,7 +6,7 @@
 // the task on the workbench, the kitchen screen opens it in big type.
 // Usage: BASE_URL=http://localhost:8080 node e2e/training_items.cjs   (needs seed data)
 const { chromium } = require('playwright')
-const { customerLogin } = require('./lib.cjs')
+const { customerLogin, ksTurnTo } = require('./lib.cjs')
 const { mkdirSync, readFileSync } = require('node:fs')
 const { execFileSync } = require('node:child_process')
 const { tmpdir } = require('node:os')
@@ -202,8 +202,10 @@ step('zhang1 taps 做法 on the task: the card shows the ingredients and opens t
 const screen = await open({ width: 1366, height: 900 })
 await login(screen, 'kitchen1', '/work')
 await screen.goto(BASE + '/kitchen')
-const order = screen.locator(`.cols > .card:has-text("${no}")`)
-await order.locator('.khowto').first().click()
+const order = screen.locator(`[data-testid=ks-ticket][data-no="${no}"]`)
+await ksTurnTo(screen, order)
+await order.locator('[data-act=line-more]').first().click()   // the line's menu: 看做法
+await screen.click('[data-testid=ks-menu] [data-act=how-to]')
 await screen.waitForSelector(`${tid('recipe-card')}.big ${tid('step-table')}`)
 await screen.screenshot({ path: `${SHOTS}/training-item-kitchen.png` })
 await screen.keyboard.press('Escape')

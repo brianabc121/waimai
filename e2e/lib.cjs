@@ -228,4 +228,19 @@ async function deskTab(page, testid, timeout = 30000) {
   }
 }
 
-module.exports = { deskTab, pickRider, customerLogin, addAddress, pinAddress, openExtra, pickZone, openAddressMap, toPlaza, deskOrderId, checkTicket, customerOrderNo, checkSheet, patientReads }
+// The kitchen screen turns pages instead of scrolling (docs/KITCHEN_SCREEN_DESIGN.md KS17): before tapping
+// something on a ticket, turn to the page the ticket is on. ticket: a locator of [data-testid=ks-ticket].
+async function ksTurnTo(page, ticket, timeout = 30000) {
+  await ticket.first().waitFor({ timeout })
+  const until = Date.now() + timeout
+  for (;;) {
+    const want = await ticket.first().getAttribute('data-page'), now = await page.locator('.ks-board').getAttribute('data-page')
+    if (want !== null && want === now) return
+    if (Date.now() > until) throw new Error(`the kitchen screen: page ${want} never came (on ${now})`)
+    if (want === null) { await page.waitForTimeout(200); continue }
+    await page.click(Number(want) > Number(now) ? '[data-testid=ks-next]' : '[data-testid=ks-prev]')
+    await page.waitForTimeout(400) // the board slides over
+  }
+}
+
+module.exports = { ksTurnTo, deskTab, pickRider, customerLogin, addAddress, pinAddress, openExtra, pickZone, openAddressMap, toPlaza, deskOrderId, checkTicket, customerOrderNo, checkSheet, patientReads }

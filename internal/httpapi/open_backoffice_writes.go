@@ -482,9 +482,10 @@ var keyWrites = map[string]bool{
 	"POST /api/v1/merchant/table-sessions/:id/release":             true,
 	"POST /api/v1/merchant/tables/:id/open":                        true,
 	// the kitchen
-	"POST /api/v1/kitchen/items/:id/:action": true,
-	"POST /api/v1/kitchen/orders/:id/pack":   true,
-	"POST /api/v1/kitchen/voids/:id/ack":     true,
+	"POST /api/v1/kitchen/items/:id/:action":      true,
+	"POST /api/v1/kitchen/orders/:id/pack":        true,
+	"POST /api/v1/kitchen/orders/:id/ready-lines": true,
+	"POST /api/v1/kitchen/voids/:id/ack":          true,
 	// the head office, for a key with head office work (§5.2)
 	"POST /api/v1/hq/:mid/assist-faqs":                    true,
 	"PUT /api/v1/hq/:mid/assist-faqs/:id":                 true,

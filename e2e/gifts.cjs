@@ -111,7 +111,7 @@ try {
   await shot(slip, 'gift-08-slip', true)
   step('the slip prints 【赠送】')
   await owner.goto(BASE + '/kitchen')
-  await owner.locator('.kline', { hasText: '卤肉饭' }).first().waitFor()
+  await owner.locator('[data-testid=ks-ticket] .ks-line', { hasText: '卤肉饭' }).first().waitFor()
   await shot(owner, 'gift-09-kitchen')
 
   // ---- an order placed by staff ----
