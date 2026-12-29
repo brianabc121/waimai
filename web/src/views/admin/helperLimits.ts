@@ -52,9 +52,13 @@ export function tipLimitsText(l: TipLimits): string {
 
 // ---- HELPER_LEARN_LIMITS and HELPER_LEARN_KINDS (docs/HELPER_GROW_DESIGN.md §8, 第二批) ----
 
-export const LEARN_KEYS = ['people', 'stores', 'order_people', 'order_share', 'words', 'orders', 'week', 'watch_days', 'watch_uses'] as const
+// 第三批: an answer wants so many people of so many merchants, so many a
+// night, tried so many days or uses (ZS59, ZS70, ZS74)
+export const LEARN_KEYS = ['people', 'stores', 'order_people', 'order_share', 'words', 'orders', 'week', 'watch_days', 'watch_uses',
+  'card_people', 'card_stores', 'cards', 'trial_days', 'trial_uses'] as const
 export type LearnLimits = Record<typeof LEARN_KEYS[number], number>
-export const LEARN_DEFAULT: LearnLimits = { people: 3, stores: 2, order_people: 5, order_share: 60, words: 50, orders: 50, week: 3, watch_days: 14, watch_uses: 30 }
+export const LEARN_DEFAULT: LearnLimits = { people: 3, stores: 2, order_people: 5, order_share: 60, words: 50, orders: 50, week: 3, watch_days: 14, watch_uses: 30,
+  card_people: 5, card_stores: 2, cards: 5, trial_days: 14, trial_uses: 20 }
 
 // learnLimits reads "people:3 stores:2 …"; what is not said is the default
 export function learnLimits(v: string): LearnLimits {
@@ -69,7 +73,7 @@ export function learnLimits(v: string): LearnLimits {
 export const learnLimitsText = (l: LearnLimits) => LEARN_KEYS.filter(k => l[k] !== LEARN_DEFAULT[k]).map(k => `${k}:${l[k]}`).join(' ')
 
 // the kinds learned: "" all of them, "none" none
-export const LEARN_KINDS = ['word', 'order', 'exp'] as const
+export const LEARN_KINDS = ['word', 'order', 'exp', 'card'] as const
 export function learnKinds(v: string): string[] {
   const t = v.trim()
   if (!t) return [...LEARN_KINDS]

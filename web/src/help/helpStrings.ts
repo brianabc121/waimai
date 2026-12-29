@@ -16,6 +16,8 @@ extend({
   'fh.g.faq': ['问答', 'Questions'],
   'fh.none': ['没找到能做这件事的地方。', 'Nothing here does that.'],
   'fh.none_try': ['换个说法试试，比如说要点的按钮名字。', 'Try other words, such as the name of the button.'],
+  // what many look for and the app does not have (docs/HELPER_GROW_DESIGN.md ZS63)
+  'fh.wish_noted': ['很多人也在找这个，已经帮你记下了。', 'Others are looking for this too. It has been noted.'],
   // asking (§7.3, §10)
   'fh.ask': ['问', 'Ask'],
   'fh.thinking': ['正在想…', 'Thinking…'],

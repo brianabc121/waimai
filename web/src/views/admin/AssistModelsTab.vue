@@ -93,6 +93,8 @@ const rows = computed<Row[]>(() => {
   out.push({ key: 'judge', name: t('am.s.judge'), hint: t('am.s.judge_d'), step: () => f.judge, when: 'debug', week: [] })
   // the floating helper's questions (docs/HELPER_DESIGN.md §10)
   out.push({ key: 'helper', name: t('am.s.helper'), hint: t('am.s.helper_d'), step: () => f.helper, when: 'live', week: ['helper'] })
+  // and the answers it writes by night (docs/HELPER_GROW_DESIGN.md ZS59, Q8)
+  out.push({ key: 'helper_write', name: t('am.s.helper_write'), hint: t('am.s.helper_write_d'), step: () => f.helper_write, when: 'batch', week: ['helper_write'] })
   return out
 })
 const weekOf = (keys: string[]) => keys.reduce((a, k) => { const w = view.value?.week[k]; return w ? { calls: a.calls + w.calls, cost: a.cost + w.cost_usd } : a }, { calls: 0, cost: 0 })
@@ -105,7 +107,7 @@ const priceNote = ref('')
 const unpricedUsed = computed(() => {
   const f = form.value, v = view.value
   if (!f || !v) return []
-  const used = [f.route, f.summary, f.learn, f.trial, f.compress, f.judge, f.helper, ...TIERS.map(tr => f.reply[tr])].map(s => s.model).filter(Boolean)
+  const used = [f.route, f.summary, f.learn, f.trial, f.compress, f.judge, f.helper, f.helper_write, ...TIERS.map(tr => f.reply[tr])].map(s => s.model).filter(Boolean)
   return [...new Set(used)].filter(m => !m.startsWith('stub') && !v.builtin.some(b => b.model === m) && !prices.some(p => p.model === m))
 })
 function addPrice(model = '') { prices.push({ model, in: 0, out: 0, cache_read: 0 }) }

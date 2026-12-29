@@ -5,11 +5,14 @@
 // kept, the signs, each check of §8, the watch) and the platform withdraws
 // (not learned again for 90 days), locks (never withdrawn by itself),
 // unlocks and restores it (ZS72). "立刻学一次" runs the night's learning now.
+// 第三批上: the answers and 你想做哪个？ it wrote (ZS59) with their card and how
+// their trial goes against what people got before (ZS74, 效果图 06); with
+// 先给我看再用 on, what waits for the platform's 用上 (ZS80).
 import { computed, nextTick, ref, watch } from 'vue'
 import { ApiError, get, post } from '../../api'
 import { t } from '../../i18n'
 import { fmtDate, fmtDateTime } from './util'
-import { LEARN_STATUSES, langName, learnWhy, type Learned, type LearnedList, type LearnedOf, type LearnRun, type Side } from './helperAdmin'
+import { LEARN_KINDS_SHOWN, LEARN_STATUSES, langName, learnWhy, pct, type Learned, type LearnedList, type LearnedOf, type LearnRun, type Side } from './helperAdmin'
 
 const props = defineProps<{ side: Side | '' }>()
 const emit = defineEmits<{ ran: [] }>()
@@ -40,7 +43,7 @@ async function show(x: Learned) {
     document.querySelector('[data-testid=fh-learned-of]')?.scrollIntoView({ block: 'nearest' })
   } catch (e) { error.value = say(e) }
 }
-async function act(a: 'withdraw' | 'lock' | 'unlock' | 'restore') {
+async function act(a: 'withdraw' | 'lock' | 'unlock' | 'restore' | 'use') {
   const x = open.value
   if (!x || busy.value || (a === 'withdraw' && !confirm(t('ad.fh.l.withdraw_q')))) return
   busy.value = true
@@ -71,13 +74,20 @@ function statusOf(x: Learned): string {
     const all = Math.max(1, Math.round((Date.parse(x.watch_until) - from) / day))
     return t('ad.fh.l.watch_days', { d: Math.min(all, Math.max(1, Math.ceil((Date.now() - from) / day))), n: all })
   }
+  if (x.status === 'trial' && x.trial) return t('ad.fh.l.trial_n', { a: x.trial.a, b: x.trial.b })
   return t('ad.fh.l.st.' + x.status)
 }
+const isCard = (x: Learned) => x.kind === 'card' || x.kind === 'choose'
+// what an answer says, its {1} {2} its places
+const cardTitle = (x: Learned) => x.card?.title.zh ?? x.card?.title.en ?? ''
+const cardSay = (x: Learned) => (x.card?.say.zh ?? x.card?.say.en ?? '').replace(/\{(\d)\}/g, (_, k: string) => '「' + (x.entries[+k - 1]?.title ?? '') + '」')
 const whoOf = (x: Learned) => x.kind === 'order' ? t('ad.fh.l.chose', { p: fmtN(x.people) })
   : t(x.side === 'customer' ? 'ad.fh.l.who_c' : 'ad.fh.l.who', { p: fmtN(x.people), s: x.stores })
 const fmtN = (n: number) => String(Math.round(n * 10) / 10)
 const whyText = (x: { why?: string; why_entry?: { title: string } }) => x.why ? t('ad.fh.l.why.' + learnWhy(x.why), { e: x.why_entry?.title ?? x.why }) : ''
 const pointsTo = (x: Learned) => x.kind === 'order' ? t('ad.fh.l.first', { e: x.entries[0]?.title ?? '—' }) : x.entries.map(e => e.title).join('、')
+// an answer's checks say what it was checked as (§8, ZS71, ZS67)
+const whyOf = (x: LearnedOf, v: string) => v === 'same' || (x.checks.same && v === x.checks.same) ? t('ad.fh.l.why.same', { e: x.why_entry?.title ?? v }) : t('ad.fh.l.why.' + learnWhy(v), { e: x.why_entry?.title ?? v })
 
 // each check of §8 as it said: [key, passed, what it says]; a check not
 // reached (held before it) says so
@@ -86,14 +96,25 @@ const checks = computed<Check[]>(() => {
   const x = open.value
   if (!x) return []
   const c = x.checks, out: Check[] = []
-  const of = (k: string, v: string, okText: string) => out.push([k, v === 'ok' ? true : v ? false : null, v === 'ok' ? okText : v ? t('ad.fh.l.why.' + learnWhy(v), { e: x.why_entry?.title ?? v }) : t('ad.fh.l.c.not_run')])
-  of('people', c.people, x.kind === 'order' ? t('ad.fh.l.c.people_order', { p: fmtN(x.count.people) }) : t('ad.fh.l.c.people_ok', { p: fmtN(x.count.people), s: x.stores }))
+  const of = (k: string, v: string, okText: string) => out.push([k, v === 'ok' ? true : v ? false : null, v === 'ok' ? okText : v ? whyOf(x, v) : t('ad.fh.l.c.not_run')])
+  if (isCard(x)) {
+    of('people', c.people, t('ad.fh.l.c.people_card', { p: fmtN(x.count.people), s: x.stores }))
+    of('money', c.money ?? '', t('ad.fh.l.c.money_ok'))
+    of('same', c.same ? 'same' : c.money === 'ok' ? 'ok' : '', t('ad.fh.l.c.same_ok'))
+  } else of('people', c.people, x.kind === 'order' ? t('ad.fh.l.c.people_order', { p: fmtN(x.count.people) }) : t('ad.fh.l.c.people_ok', { p: fmtN(x.count.people), s: x.stores }))
+  if (!isCard(x)) {
   of('phrase', c.phrase, t('ad.fh.l.c.phrase_ok'))
   if (x.kind === 'word') of('name', c.name, t('ad.fh.l.c.name_ok'))
   of('banned', c.banned, t('ad.fh.l.c.banned_ok'))
   if (x.kind === 'word') of('conflict', c.conflict, t('ad.fh.l.c.conflict_ok', { w: x.phrase }))
+  }
   const ran = c.was > 0 || c.now > 0 || c.regress !== 'ok'
   out.push(['regress', !ran ? null : c.regress === 'ok', !ran ? t('ad.fh.l.c.not_run') : t('ad.fh.l.c.regress_n', { a: c.was, b: c.now }) + (c.lost?.length ? t('ad.fh.l.c.lost', { n: c.lost.length }) : '')])
+  if (isCard(x)) {
+    const w = c.write ?? ''
+    out.push(['write', w === 'ok' ? true : w === '' || w === 'asking' || w === 'no_model' || w === 'failed' ? null : false,
+      w === 'ok' ? t('ad.fh.l.c.write_ok') : w === '' ? t('ad.fh.l.c.not_run') : ['asking', 'no_model', 'failed'].includes(w) ? t('ad.fh.l.w.' + w) : t('ad.fh.l.w.dropped', { why: w })])
+  }
   const m = !c.model ? '' : ['yes', 'no', 'unsure', 'asking', 'no_model'].includes(c.model) ? c.model : 'failed'
   out.push(['model', m === 'yes' ? true : m === 'no' || m === 'unsure' ? false : null, m ? t('ad.fh.l.m.' + m) : t('ad.fh.l.c.not_run')])
   return out
@@ -103,7 +124,14 @@ const chose = computed(() => {
   if (!x || x.kind !== 'order') return []
   return x.entries.map(e => ({ ...e, n: x.chose[e.id] ?? 0 }))
 })
-const learnedOf = (r: LearnRun) => (r.counts.word ?? 0) + (r.counts.order ?? 0)
+const learnedOf = (r: LearnRun) => (r.counts.word ?? 0) + (r.counts.order ?? 0) + (r.counts.card ?? 0)
+// the trial's two halves (ZS74)
+const trial = computed(() => {
+  const x = open.value
+  if (!x?.trial || !isCard(x)) return null
+  const tr = x.trial
+  return { round: tr.round, rows: [{ k: 'a', n: tr.a, found: pct(tr.a_found, tr.a), bad: tr.a_bad }, { k: 'b', n: tr.b, found: pct(tr.b_found, tr.b), bad: tr.b_bad }] }
+})
 const heldOf = (r: LearnRun) => Object.values(r.held ?? {}).reduce((a, b) => a + b, 0)
 </script>
 
@@ -123,7 +151,7 @@ const heldOf = (r: LearnRun) => Object.values(r.held ?? {}).reduce((a, b) => a +
           {{ t('ad.fh.l.st.' + s) }} {{ list?.counts[s] ?? 0 }}</button>
       </div>
       <select v-model="kind" class="fh-auto" data-testid="fh-learn-kind"><option value="">{{ t('ad.fh.l.any_kind') }}</option>
-        <option value="word">{{ t('ad.fh.l.k.word') }}</option><option value="order">{{ t('ad.fh.l.k.order') }}</option></select>
+        <option v-for="k in LEARN_KINDS_SHOWN" :key="k" :value="k">{{ t('ad.fh.l.k.' + k) }}</option></select>
       <select v-model="lang" class="fh-auto"><option value="">{{ t('ad.fh.l.any_lang') }}</option><option v-for="l in langs" :key="l" :value="l">{{ langName(l) }}</option></select>
     </div>
     <div class="fh-learn-body" :class="{ opened: open }">
@@ -134,7 +162,8 @@ const heldOf = (r: LearnRun) => Object.values(r.held ?? {}).reduce((a, b) => a +
             <th>{{ t('ad.fh.l.status') }}</th><th class="right">{{ t('ad.fh.l.used') }}</th></tr></thead>
           <tbody><tr v-for="x in list.items" :key="x.id" class="fh-learn-row" :class="{ sel: open?.id === x.id }" data-testid="fh-learned-row" @click="show(x)">
             <td><span class="fh-chip" :class="'k-' + x.kind">{{ t('ad.fh.l.k.' + x.kind) }}</span></td>
-            <td><b data-testid="fh-learned-phrase">{{ x.phrase }}</b> → {{ pointsTo(x) }}<div v-if="x.status === 'hold' || x.status === 'withdrawn'" class="muted small">{{ whyText(x) }}</div></td>
+            <td><b data-testid="fh-learned-phrase">{{ x.phrase }}</b> → {{ pointsTo(x) }}<div v-if="x.card" class="muted small">「{{ cardTitle(x) }}」</div>
+              <div v-if="x.status === 'hold' || x.status === 'withdrawn'" class="muted small">{{ whyText(x) }}</div></td>
             <td class="nowrap small">{{ t('ad.fh.side.' + x.side) }} · {{ langName(x.lang) }}</td>
             <td class="nowrap small">{{ whoOf(x) }}</td>
             <td class="nowrap"><span class="fh-chip" :class="['st-' + x.status, { red: x.red }]" data-testid="fh-learned-status">{{ statusOf(x) }}</span><span v-if="x.locked" class="small" :title="t('ad.fh.l.locked')"> 🔒</span></td>
@@ -148,7 +177,12 @@ const heldOf = (r: LearnRun) => Object.values(r.held ?? {}).reduce((a, b) => a +
       <aside v-if="open" class="fh-learn-of" data-testid="fh-learned-of">
         <div class="row"><h3 class="grow">{{ t('ad.fh.l.k.' + open.kind) }}：{{ open.phrase }}</h3><button class="btn small link" @click="open = null">×</button></div>
         <div class="muted small">{{ t('ad.fh.side.' + open.side) }} · {{ langName(open.lang) }} · {{ t('ad.fh.l.since', { d: fmtDate(open.live_at ?? open.created_at) }) }} · #{{ open.id }}</div>
-        <div v-if="open.status === 'hold' || open.status === 'withdrawn'" class="banner" :class="open.red ? 'bad' : ''">{{ t('ad.fh.l.st.' + open.status) }}：{{ whyText(open) }}</div>
+        <div v-if="open.status === 'hold' || open.status === 'withdrawn'" class="banner" :class="open.red ? 'bad' : ''">{{ t('ad.fh.l.st.' + open.status) }}：{{ open.why === 'same' ? whyOf(open, 'same') : whyText(open) }}</div>
+        <div v-if="open.status === 'waiting'" class="banner" data-testid="fh-learned-waiting"><b>{{ t('ad.fh.l.wait_h') }}</b> {{ t('ad.fh.l.wait_hint', { d: fmtDate(open.wait_until ?? null) }) }}</div>
+        <template v-if="open.card">
+          <h4>{{ t('ad.fh.l.card') }}</h4>
+          <div class="fh-form fh-card-shown" data-testid="fh-learned-card"><b>{{ cardTitle(open) }}</b><div>{{ cardSay(open) }}</div></div>
+        </template>
 
         <h4>{{ open.kind === 'order' ? t('ad.fh.l.order_is') : t('ad.fh.l.to') }}</h4>
         <ol v-if="open.kind === 'order'" class="fh-asked"><li v-for="e in chose" :key="e.id">{{ e.title }} <span class="muted small">{{ e.n ? t('ad.fh.l.chose', { p: fmtN(e.n) }) : t('ad.fh.l.as_found') }}</span></li></ol>
@@ -170,6 +204,15 @@ const heldOf = (r: LearnRun) => Object.values(r.held ?? {}).reduce((a, b) => a +
         </div>
         <ul v-if="open.checks.lost?.length" class="fh-asked small"><li v-for="q in open.checks.lost" :key="q.q + q.lang">“{{ q.q }}”</li></ul>
 
+        <template v-if="trial">
+          <h4>{{ t('ad.fh.l.trial_h') }}</h4>
+          <table class="data fh-trial" data-testid="fh-learned-trial">
+            <thead><tr><th></th><th class="right">{{ t('ad.fh.l.trial_asks') }}</th><th class="right">{{ t('ad.fh.l.trial_found') }}</th><th class="right">{{ t('ad.fh.l.trial_bad') }}</th></tr></thead>
+            <tbody><tr v-for="r in trial.rows" :key="r.k" :data-testid="'fh-trial-' + r.k"><td>{{ t('ad.fh.l.trial_' + r.k) }}</td><td class="right">{{ r.n }}</td><td class="right">{{ r.found }}</td>
+              <td class="right" :class="{ 'fh-bad': r.bad }">{{ r.bad }}</td></tr></tbody>
+          </table>
+          <p v-if="open.status === 'trial'" class="muted small">{{ t('ad.fh.l.trial_hint', { d: fmtDate(open.trial_until ?? null) }) }}<template v-if="trial.round > 1"> {{ t('ad.fh.l.trial_round2') }}</template></p>
+        </template>
         <template v-if="open.status === 'watch' || open.status === 'live'">
           <h4>{{ t('ad.fh.l.watch_h') }}</h4>
           <div class="fh-watch"><div><b>{{ open.uses }}</b><small>{{ t('ad.fh.l.uses') }}</small></div><div><b>{{ open.good }}</b><small>{{ t('ad.fh.l.good') }}</small></div>
@@ -183,7 +226,8 @@ const heldOf = (r: LearnRun) => Object.values(r.held ?? {}).reduce((a, b) => a +
           <button v-if="open.status !== 'withdrawn' && open.status !== 'merged'" class="btn small" :disabled="busy" data-testid="fh-learned-withdraw" @click="act('withdraw')">{{ t('ad.fh.l.withdraw') }}</button>
           <button v-if="(open.status === 'watch' || open.status === 'live') && !open.locked" class="btn small" :disabled="busy" data-testid="fh-learned-lock" @click="act('lock')">{{ t('ad.fh.l.lock') }}</button>
           <button v-if="(open.status === 'watch' || open.status === 'live') && open.locked" class="btn small" :disabled="busy" data-testid="fh-learned-unlock" @click="act('unlock')">{{ t('ad.fh.l.unlock') }}</button>
-          <button v-if="open.status === 'withdrawn' || open.status === 'hold'" class="btn small" :disabled="busy" data-testid="fh-learned-restore" @click="act('restore')">{{ t('ad.fh.l.restore') }}</button>
+          <button v-if="open.status === 'waiting'" class="btn small primary" :disabled="busy" data-testid="fh-learned-use" @click="act('use')">{{ t('ad.fh.l.use') }}</button>
+          <button v-if="(open.status === 'withdrawn' || open.status === 'hold') && (!isCard(open) || open.card)" class="btn small" :disabled="busy" data-testid="fh-learned-restore" @click="act('restore')">{{ t('ad.fh.l.restore') }}</button>
           <span class="muted small grow">{{ t('ad.fh.l.act_hint') }}</span>
         </div>
       </aside>
@@ -202,6 +246,9 @@ const heldOf = (r: LearnRun) => Object.values(r.held ?? {}).reduce((a, b) => a +
 .fh-learn-of { display: grid; gap: 8px; align-content: start; margin: 0 12px 12px 0; padding: 14px; border: 1px solid var(--line); border-radius: 12px; }
 .fh-learn-of h4 { margin: 6px 0 0; font-size: 13.5px; }
 .fh-chip.k-word { background: #e5eefb; color: #1f4f8f; } .fh-chip.k-order { background: #fbf0dc; color: #8a5a12; }
+.fh-chip.k-card, .fh-chip.k-choose { background: #efe7f7; color: #5b3a87; }
+.fh-chip.st-trial { background: #efe7f7; color: #5b3a87; } .fh-chip.st-waiting { background: #fff3d6; color: #8a5a12; }
+.fh-card-shown { display: grid; gap: 4px; padding: 10px; border-radius: 10px; background: #faf7f2; }
 .fh-chip.st-watch { background: #fff3d6; color: #8a5a12; } .fh-chip.st-live { background: #e6f2ea; color: #2a6b3a; } .fh-chip.st-checking { background: #e5eefb; }
 .fh-chip.st-hold, .fh-chip.st-withdrawn, .fh-chip.red { background: #fde8e3; color: #b3261e; } .fh-chip.st-merged { background: #eef0f2; }
 .fh-checks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; }

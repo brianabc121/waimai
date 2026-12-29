@@ -186,10 +186,13 @@ type Config struct {
 	HelperAskTeach string
 	// HelperLearnOn, HelperLearnKinds, HelperLearnLimits, HelperLearnAt: the
 	// helper learns by itself each night (docs/HELPER_GROW_DESIGN.md §17.4)
-	HelperLearnOn                             string
-	HelperLearnKinds                          string
-	HelperLearnLimits                         string
-	HelperLearnAt                             string
+	HelperLearnOn     string
+	HelperLearnKinds  string
+	HelperLearnLimits string
+	HelperLearnAt     string
+	// HelperLearnReview: what the helper learned waits for the platform's
+	// 用上 (ZS80, Q2): off when empty
+	HelperLearnReview                         string
 	AssistantDailyCases, AssistantDailyTokens string
 	AssistantMonthlyTokens, AssistantMaxTurns string
 	// AssistantLearnOn: the assistant learns from the staff (true/false, on
@@ -363,6 +366,7 @@ func Load() Config {
 		HelperLearnKinds:        env("HELPER_LEARN_KINDS", ""),
 		HelperLearnLimits:       env("HELPER_LEARN_LIMITS", ""),
 		HelperLearnAt:           env("HELPER_LEARN_AT", ""),
+		HelperLearnReview:       env("HELPER_LEARN_REVIEW", ""),
 		TurnstileSiteKey:        env("TURNSTILE_SITE_KEY", ""),
 		TurnstileSecretKey:      env("TURNSTILE_SECRET_KEY", ""),
 		SupportAssistantOn:      env("SUPPORT_ASSISTANT_ON", ""),

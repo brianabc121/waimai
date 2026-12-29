@@ -52,6 +52,23 @@ func (s *Server) helperAdminRoutes(admin *gin.RouterGroup) {
 	admin.GET("/helper/learned/:id", s.adminHelperLearnedOne)
 	admin.POST("/helper/learned/:id/:act", s.adminHelperLearnedAct)
 	admin.POST("/helper/learn/run", s.adminHelperLearnRun)
+	// what people look for that the app does not have (第三批, ZS63)
+	admin.GET("/helper/wishes", s.adminHelperWishes)
+	admin.POST("/helper/wishes/:id/:act", s.adminHelperWishAct)
+}
+
+func (s *Server) adminHelperWishes(c *gin.Context) {
+	out, err := s.App.HelperWishesOf(c, c.Query("side"), c.Query("status"))
+	reply(c, gin.H{"items": out}, err)
+}
+
+func (s *Server) adminHelperWishAct(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	out, err := s.App.HelperWishAct(c, currentUser(c).ID, id, c.Param("act"))
+	reply(c, out, err)
 }
 
 func (s *Server) adminHelperLearned(c *gin.Context) {
@@ -316,7 +333,7 @@ func (s *Server) adminHelperDropCard(c *gin.Context) {
 	if !okID {
 		return
 	}
-	ok(c, s.App.HelperDropCard(c, id))
+	ok(c, s.App.HelperDropCard(c, currentUser(c).ID, id))
 }
 
 func (s *Server) adminHelperTips(c *gin.Context) {
