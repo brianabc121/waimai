@@ -1,0 +1,559 @@
+<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>后厨屏改版 · 效果图</title>
+<style>
+:root{--brand:#a02c20;--ink:#2b1a12;--muted:#7b6657;--bg:#f7f1e7;--line:#e6d8c4;
+--norm:#3d434c;--warn:#f2a20c;--late:#d42a1e;--ok:#1d8a4e;--okbg:#e2f4e8;--blue:#2563b8;--bluebg:#e1ecfb;--purple:#6d28d9;--orange:#e36b00;--gold:#b7871f}
+*{box-sizing:border-box}
+body{margin:0;font-family:"WenQuanYi Zen Hei","Noto Sans CJK SC",sans-serif;color:var(--ink);background:var(--bg);font-size:13px}
+b,.b{-webkit-text-stroke:.35px currentColor;font-weight:700}
+.frame{display:none;width:max-content;flex-direction:column;align-items:flex-start;padding:22px;background:var(--bg)}
+.frame.show{display:flex}
+.ttl{font-size:22px;-webkit-text-stroke:.5px var(--ink);margin:0 0 4px}
+.sub{font-size:13.5px;color:var(--muted);margin:0 0 14px;line-height:1.6;max-width:1600px}
+.cap{background:#fff;border-radius:10px;padding:10px 14px;margin-top:12px;font-size:13.5px;line-height:1.7;color:#333;max-width:1640px}
+.cap b{color:var(--brand)}
+.row{display:flex;gap:10px;align-items:center}.sp{flex:1}
+/* ---------- screen bezel ---------- */
+.tv{border:12px solid #15171a;border-radius:14px;background:#15171a;box-shadow:0 8px 30px rgba(0,0,0,.25)}
+.scr{width:1600px;height:900px;display:flex;flex-direction:column;background:#e9e4db;overflow:hidden;position:relative}
+.scr.dark{background:#0f1114}
+.scr.ipad{width:1024px;height:768px}
+/* top bar */
+.top{height:56px;flex:none;display:flex;align-items:center;gap:12px;padding:0 16px;background:#1d2127;color:#e9edf2;font-size:15px}
+.top .name{font-size:18px;-webkit-text-stroke:.4px #fff;display:flex;align-items:center;gap:6px;white-space:nowrap}
+.top .name small{font-size:13px;color:#9aa4b1;-webkit-text-stroke:0}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:999px;background:#2b3139;color:#d7dde5;font-size:14.5px;white-space:nowrap}
+.chip.on{background:#fff;color:#1d2127;-webkit-text-stroke:.3px #1d2127}
+.chip .n{font-size:13px;opacity:.75}
+.chip.warnc{background:#4a3410;color:#ffcf73}
+.chip.redc{background:#5a1a16;color:#ffb3ab}
+.tb{display:inline-flex;align-items:center;gap:6px;padding:6px 11px;border-radius:8px;background:#2b3139;color:#e9edf2;font-size:14.5px;white-space:nowrap}
+.dot{width:9px;height:9px;border-radius:50%;background:#34c46a;display:inline-block}
+.clock{font-family:"WenQuanYi Zen Hei Mono",monospace;font-size:18px;-webkit-text-stroke:.3px #fff}
+/* alert strip */
+.alert{flex:none;display:flex;align-items:center;gap:12px;padding:9px 16px;font-size:17px;color:#fff;background:var(--late)}
+.alert.amber{background:#c97a00}.alert.gray{background:#5b6270}
+.alert .ab{margin-left:auto;background:#fff;color:var(--late);border-radius:8px;padding:6px 16px;font-size:16px;-webkit-text-stroke:.4px var(--late)}
+/* board */
+.board{flex:1;display:flex;gap:10px;padding:10px;min-height:0}
+.col{flex:1;display:flex;flex-direction:column;gap:10px;min-width:0}
+.bot{height:50px;flex:none;display:flex;align-items:center;gap:8px;padding:0 14px;background:#fff;border-top:1px solid #d9d0c2;font-size:15px;white-space:nowrap;overflow:hidden}
+.dark .bot{background:#1a1d22;border-color:#2a2f37;color:#d7dde5}
+.bot .lab{color:var(--muted);font-size:14px}.dark .bot .lab{color:#8b95a3}
+.sum{display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border-radius:8px;background:#f1ebe1;font-size:15.5px}
+.dark .sum{background:#262b33}
+.sum b{font-size:17px}
+.sum.on{background:#ffd34d;color:#2b1a12}
+.pager{margin-left:auto;display:flex;align-items:center;gap:8px}
+.pg{padding:6px 14px;border-radius:8px;background:#2b3139;color:#fff;font-size:15px}
+/* ticket */
+.tk{background:#fff;border-radius:10px;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 1px 2px rgba(0,0,0,.12);border:2px solid transparent}
+.dark .tk{background:#1c1f25;color:#eef1f5;box-shadow:none}
+.tk .hd{display:flex;align-items:center;gap:8px;padding:7px 11px;background:var(--norm);color:#fff}
+.tk.warn .hd{background:var(--warn);color:#2b1a12}
+.tk.late .hd{background:var(--late);color:#fff}
+.tk.ready .hd{background:var(--ok);color:#fff}
+.tk .seq{font-size:26px;line-height:1;-webkit-text-stroke:.6px currentColor}
+.tk .kind{font-size:15px;-webkit-text-stroke:.3px currentColor;white-space:nowrap}
+.tk .tm{margin-left:auto;font-family:"WenQuanYi Zen Hei Mono",monospace;font-size:22px;-webkit-text-stroke:.5px currentColor}
+.tk .flags{display:flex;flex-wrap:wrap;gap:5px;padding:6px 10px 0}
+.fl{display:inline-block;border-radius:6px;padding:2px 8px;font-size:13.5px;-webkit-text-stroke:.3px currentColor;white-space:nowrap}
+.fl.rush{background:var(--late);color:#fff}.fl.add{background:#ffe7cc;color:#a14b00}.fl.pre{background:var(--bluebg);color:var(--blue)}
+.fl.run{background:#f8e9b8;color:#6e5010}.fl.back{background:var(--purple);color:#fff}.fl.remake{background:#fde2df;color:var(--late)}
+.dark .fl.add{background:#4a2c0c;color:#ffbf80}.dark .fl.pre{background:#16304f;color:#9cc4ff}.dark .fl.run{background:#40350f;color:#f3d77a}
+.tk .note{margin:6px 10px 0;padding:5px 9px;border-radius:7px;background:#fff1c2;color:#6b4407;font-size:15px;-webkit-text-stroke:.25px currentColor}
+.dark .tk .note{background:#3a3112;color:#ffe08a}
+.tk .note s{opacity:.6}
+.tk .ln{display:flex;gap:9px;padding:7px 10px;border-top:1px solid #efe7da;align-items:flex-start}
+.dark .tk .ln{border-color:#2a2f37}
+.tk .ln:first-of-type{border-top:0}
+.q{flex:none;min-width:28px;height:28px;padding:0 5px;border-radius:7px;background:#2b1a12;color:#fff;display:grid;place-items:center;font-size:18px;-webkit-text-stroke:.5px #fff}
+.dark .q{background:#eef1f5;color:#111;-webkit-text-stroke:.5px #111}
+.q.one{background:#ece4d6;color:#2b1a12;-webkit-text-stroke:.4px #2b1a12}
+.dark .q.one{background:#353b45;color:#eef1f5;-webkit-text-stroke:.4px #eef1f5}
+.nm{flex:1;min-width:0;font-size:19px;line-height:1.3;-webkit-text-stroke:.45px currentColor}
+.nm .op{display:block;font-size:15.5px;-webkit-text-stroke:.2px currentColor;color:#4e3d31;line-height:1.45}
+.dark .nm .op{color:#c4ccd6}
+.nm .op.red{color:#d42a1e;-webkit-text-stroke:.35px #d42a1e}
+.dark .nm .op.red{color:#ff7b70;-webkit-text-stroke:.35px #ff7b70}
+.nm .op.al{display:inline-block;background:#d42a1e;color:#fff;border-radius:5px;padding:0 6px;margin-top:2px;-webkit-text-stroke:.35px #fff}
+.st{flex:none;font-size:12.5px;border-radius:5px;padding:2px 6px;margin-top:4px;-webkit-text-stroke:.25px currentColor}
+.st.f{background:#ffe4cc;color:#9a4200}.st.h{background:#fde0dc;color:#a62318}.st.d{background:#dceafc;color:#1f5596}.st.u{background:#ffd34d;color:#5a3d00}
+.dark .st.f{background:#4a2a10;color:#ffb877}.dark .st.h{background:#4a1a16;color:#ff9c92}.dark .st.d{background:#15304f;color:#9cc4ff}
+.ln.done{background:#f3f7f4}
+.dark .ln.done{background:#18231d}
+.ln.done .nm{color:#9aa79f;text-decoration:line-through;-webkit-text-stroke:0}
+.ln.done .nm .op{color:#9aa79f}
+.ln.done .q{background:var(--ok);color:#fff;-webkit-text-stroke:0}
+.ln.doing .q{box-shadow:0 0 0 3px #f2a20c}
+.ln .mk{flex:none;font-size:13px;color:#b07000;margin-top:5px;white-space:nowrap}
+.ln .rushl{flex:none;background:var(--late);color:#fff;border-radius:5px;font-size:13px;padding:1px 6px;margin-top:4px;-webkit-text-stroke:.3px #fff}
+.ln .addl{flex:none;background:#ffe7cc;color:#a14b00;border-radius:5px;font-size:13px;padding:1px 6px;margin-top:4px}
+.ln.made{background:repeating-linear-gradient(135deg,#f6f1fe 0 12px,#ebe1fc 12px 24px)}
+.ln.void .nm{text-decoration:line-through;color:#d42a1e}
+.bh{padding:5px 10px;background:#f4efe6;color:#6d5a4a;font-size:13.5px;border-top:1px solid #efe7da}
+.dark .bh{background:#23272e;color:#9aa4b1;border-color:#2a2f37}
+.bh .red{color:#d42a1e;-webkit-text-stroke:.3px #d42a1e}
+.ft{display:flex;align-items:center;gap:8px;padding:6px 10px 9px;border-top:1px solid #efe7da}
+.dark .ft{border-color:#2a2f37}
+.ft .meta{font-size:12.5px;color:#8a7867;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dark .ft .meta{color:#7f8a98}
+.bump{margin-left:auto;flex:none;border-radius:9px;padding:8px 14px;background:var(--ok);color:#fff;font-size:16px;-webkit-text-stroke:.4px #fff;white-space:nowrap}
+.bump.gray{background:#e6ded1;color:#5b4636;-webkit-text-stroke:.3px #5b4636}
+.dark .bump.gray{background:#2c323b;color:#c4ccd6}
+.tk.cont .hd{opacity:.75}
+.contl{font-size:12.5px;color:#8a7867;padding:4px 10px;text-align:center;background:#f4efe6}
+.tk.dim{opacity:.28}
+.tk.hl{border-color:#ffd34d;box-shadow:0 0 0 3px #ffd34d}
+.tk.backb{border:3px solid var(--purple)}
+.tk.voidb{border:3px solid var(--late)}
+.tk.addb{border:3px solid #f59e0b}
+.tk.cancel{opacity:.85}
+.tk.cancel .hd{background:#6b7280}
+.tk.cancel .ln .nm{text-decoration:line-through;color:#8a8a8a}
+.stamp{position:absolute;right:14px;top:58px;transform:rotate(-10deg);border:3px solid var(--late);color:var(--late);border-radius:8px;padding:4px 12px;font-size:22px;-webkit-text-stroke:.6px var(--late);background:rgba(255,255,255,.85)}
+.pulse{box-shadow:0 0 0 4px rgba(212,42,30,.35)}
+/* callouts */
+.co{position:absolute;display:flex;align-items:center;gap:6px;z-index:5}
+.num{flex:none;width:30px;height:30px;border-radius:50%;background:#e11d48;color:#fff;display:grid;place-items:center;font-size:16px;-webkit-text-stroke:.5px #fff;box-shadow:0 0 0 3px #fff}
+.legend{display:grid;grid-template-columns:30px 1fr;gap:8px 10px;align-items:start;font-size:14px;line-height:1.55}
+.legend .num{box-shadow:none}
+/* misc panels */
+.panel{background:#fff;border-radius:12px;padding:14px 16px;box-shadow:0 1px 3px rgba(0,0,0,.1)}
+.h3{font-size:16px;-webkit-text-stroke:.4px var(--ink);margin:0 0 8px}
+.menu{position:absolute;background:#fff;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.3);width:270px;overflow:hidden;z-index:6;font-size:17px}
+.menu .mi{padding:13px 16px;border-top:1px solid #eee;display:flex;align-items:center;gap:10px}
+.menu .mi:first-child{border-top:0}
+.menu .mh{padding:10px 16px;background:#f4efe6;font-size:14px;color:#6d5a4a}
+.seg{display:inline-flex;background:#efe7da;border-radius:10px;padding:3px;gap:3px}
+.seg span{padding:7px 14px;border-radius:8px;font-size:14.5px;white-space:nowrap}
+.seg span.on{background:#fff;-webkit-text-stroke:.35px var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.12)}
+.sw{width:42px;height:24px;border-radius:12px;background:#1f7a4d;position:relative;flex:none;display:inline-block}
+.sw::after{content:'';position:absolute;right:3px;top:3px;width:18px;height:18px;border-radius:50%;background:#fff}
+.sw.off{background:#d8cbb8}.sw.off::after{left:3px;right:auto}
+.pick{display:inline-flex;align-items:center;gap:6px;border:1.5px solid #d9cdbb;border-radius:10px;padding:7px 12px;font-size:14.5px;background:#fff}
+.pick.on{border-color:var(--brand);color:var(--brand);background:#fff6f4;-webkit-text-stroke:.3px var(--brand)}
+/* expo lanes */
+.lane{flex:1;display:flex;flex-direction:column;min-width:0;background:#dfd8cc;border-radius:10px;overflow:hidden}
+.lane .lh{display:flex;align-items:center;gap:8px;padding:9px 12px;font-size:17px;-webkit-text-stroke:.4px var(--ink);background:#d3cabb}
+.lane .lh .n{background:#2b1a12;color:#fff;border-radius:999px;padding:1px 9px;font-size:14px}
+.lane .lb{flex:1;display:flex;flex-direction:column;gap:8px;padding:8px;overflow:hidden}
+.wrow{display:flex;align-items:center;gap:8px;background:#fff;border-radius:9px;padding:8px 10px;font-size:15px}
+.wrow .seq{font-size:20px;-webkit-text-stroke:.5px var(--ink);min-width:44px}
+.pdot{display:inline-flex;gap:3px}
+.pdot i{width:13px;height:13px;border-radius:50%;background:#d6cdbf;display:inline-block}
+.pdot i.y{background:#f2a20c}.pdot i.g{background:var(--ok)}
+.chk{display:flex;gap:9px;align-items:flex-start;padding:7px 10px;border-top:1px solid #efe7da;font-size:18px;-webkit-text-stroke:.35px currentColor}
+.box{flex:none;width:26px;height:26px;border-radius:6px;border:2.5px solid #b9ab97;margin-top:1px;display:grid;place-items:center;color:#fff;font-size:17px}
+.box.on{background:var(--ok);border-color:var(--ok)}
+.stepper{display:inline-flex;align-items:center;gap:10px;font-size:18px}
+.stepper span{width:34px;height:34px;border-radius:50%;border:2px solid var(--brand);color:var(--brand);display:grid;place-items:center;font-size:20px}
+.big{display:block;text-align:center;border-radius:10px;padding:11px;font-size:18px;-webkit-text-stroke:.45px currentColor}
+.big.p{background:var(--brand);color:#fff}.big.g{background:var(--ok);color:#fff}.big.off{background:#d9cfc0;color:#7b6657}
+.hand{background:#fff;border-radius:10px;overflow:hidden}
+.hand .hh{display:flex;align-items:center;gap:8px;padding:9px 12px;background:var(--ok);color:#fff}
+.hand .hh .seq{font-size:24px;-webkit-text-stroke:.6px #fff}
+.hand .hb{padding:9px 12px;font-size:16px;line-height:1.6}
+/* phone */
+.phone{width:360px;height:740px;background:#e9e4db;border-radius:34px;border:10px solid #15171a;overflow:hidden;display:flex;flex-direction:column}
+/* flow */
+.fbox{background:#fff;border-radius:12px;padding:12px 14px;border:2px solid var(--line);font-size:14px;line-height:1.6;width:250px}
+.fbox .ft2{font-size:16.5px;-webkit-text-stroke:.4px var(--ink);margin-bottom:4px}
+.arrow{font-size:26px;color:#b9ab97;align-self:center}
+.mono{font-family:"WenQuanYi Zen Hei Mono",monospace;font-size:12.5px;color:#6d5a4a}
+.tbl{border-collapse:collapse;font-size:14px;background:#fff;border-radius:10px;overflow:hidden}
+.tbl td,.tbl th{border-bottom:1px solid #efe7da;padding:7px 10px;text-align:left;vertical-align:top;line-height:1.5}
+.tbl th{background:#f4efe6;-webkit-text-stroke:.3px var(--ink)}
+</style></head><body>
+
+<!-- 1 现在的样子 -->
+<div class="frame" id="s1">
+  <div class="ttl">01 · 现在的后厨页面（真截图，演示店 11 张单）哪里乱</div>
+  <div class="sub">在本地跑起来造了 11 张单（自取、外卖、堂食两桌，有催单、有订单备注），用后厨账号 kitchen1 打开 /kitchen 截的图。左边是 1920×1080 电视，右边是 iPad 横屏和“打包”标签。</div>
+  <div class="row" style="align-items:flex-start;gap:18px">
+    <div style="position:relative;width:1152px">
+      <img src="../kitchen-screen-screens/00-now.png" style="width:1152px;display:block;border-radius:8px;border:1px solid #d9cdbb">
+      <div class="co" style="left:96px;top:118px"><span class="num">1</span></div>
+      <div class="co" style="left:1110px;top:600px"><span class="num">2</span></div>
+      <div class="co" style="left:515px;top:138px"><span class="num">3</span></div>
+      <div class="co" style="left:938px;top:164px"><span class="num">4</span></div>
+      <div class="co" style="left:1075px;top:92px"><span class="num">5</span></div>
+      <div class="co" style="left:715px;top:152px"><span class="num">6</span></div>
+      <div class="co" style="left:333px;top:140px"><span class="num">7</span></div>
+      <div class="co" style="left:700px;top:320px"><span class="num">8</span></div>
+      <div class="co" style="left:580px;top:612px"><span class="num">9</span></div>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:12px;width:430px">
+      <div style="position:relative"><img src="../kitchen-screen-screens/00-now-ipad.png" style="width:430px;display:block;border-radius:8px;border:1px solid #d9cdbb"><div class="co" style="right:8px;top:8px"><span class="num">10</span></div></div>
+      <div style="position:relative"><img src="../kitchen-screen-screens/00-now-pack.png" style="width:430px;display:block;border-radius:8px;border:1px solid #d9cdbb"><div class="co" style="right:8px;top:8px"><span class="num">11</span></div></div>
+    </div>
+  </div>
+  <div class="cap" style="max-width:1600px">
+    <div class="legend">
+      <span class="num">1</span><span><b>一块灶台屏还带着整个员工工作台</b>：左边 208 像素的导航（商品、培训手册、我的申请……）、大标题“后厨”和一行副标题，真正放单的地方只剩不到四分之三。</span>
+      <span class="num">2</span><span><b>一屏放不下几张单</b>：电视上 6 张，笔记本 3 张，iPad 横屏 1 张半，其余要用手滚——厨师手上有油、戴手套，没法滚。</span>
+      <span class="num">3</span><span><b>每一行都有一个“改派到 ▾”下拉框</b>：一天也用不了几次的操作，占了每一行一整行的位置。</span>
+      <span class="num">4</span><span><b>每一行两个按钮“开始 / 备好”</b>，一张 3 样的单就有 6 个按钮；做好一整张单要点 3 次。</span>
+      <span class="num">5</span><span><b>票头挤了 5 样东西</b>：#2、MAK000002、“代客”、“自取”、计时，颜色深浅差不多，最要紧的“等了多久”反而是右上角一个小圆角。</span>
+      <span class="num">6</span><span><b>名字中英两份</b>“牛肉面 / Beef Noodle Soup”，一行折成两行；口味前面还挂着“辣度”“杯型”这种标签名，厨师要的只是“中辣”“大杯”。备注和普通口味一个颜色。</span>
+      <span class="num">7</span><span><b>数字对不上</b>：“全部 9”数的是单，“炸台 10”数的是份数；没有“炸台一共还要炸几份盐酥鸡”的汇总。</span>
+      <span class="num">8</span><span><b>卡片按行对齐</b>，矮的卡片下面空出一大块，屏幕更浪费。</span>
+      <span class="num">9</span><span><b>按接单先后排</b>：堂食两桌排在最后要滚到底才看见；预约单、催单都不往前提。</span>
+      <span class="num">10</span><span><b>iPad 横屏</b>只看得到一张半单。</span>
+      <span class="num">11</span><span><b>“打包”标签 9 张里 7 张是“待齐 / 缺”</b>，和“制作”标签重复一遍；真正能打包的 2 张混在里面。制作、打包、上桌三件事挤在一块屏的三个标签里，谁站在哪块屏前都要来回切。</span>
+    </div>
+  </div>
+</div>
+
+<!-- 2 全能屏 -->
+<div class="frame" id="s2">
+  <div class="ttl">02 · 改版后：全能屏（小店一块屏，电视 1920×1080，浅色）</div>
+  <div class="sub">全屏、不带工作台导航；顶上一条深色栏放工位、提醒和时钟；单子像挂在轨道上的小票，一列一列从上往下排，按“该好的时间”排，催单的提到最前；底下一条“待做汇总”和翻页。</div>
+  <div class="tv"><div class="scr" id="sc2"></div></div>
+  <div class="cap">
+    <b>票头的颜色就是等了多久</b>：深灰 = 正常，黄 = 快到出餐目标（现在是目标的三分之二，15 分钟店 10 分钟变黄），红 = 超时。<b>点一行 = 这一样做好了</b>（划掉、打勾），<b>点底下的“做好”= 这张单我这边全做好了</b>，长按一行才出“改到别的工位 / 看做法 / 开始做 / 撤回”。商品名只写一种语言（跟着这块屏的语言，可以改成两种都写）；口味不写“辣度”“杯型”这种名字，只写“中辣”“大杯”；“不要 / 少 / 去 / 多 / 加”和备注用红字。全部工位的屏每行右边用小色块写是哪个工位做（炸 / 热 / 饮）。一屏放不下就分页，右下角写“还有 2 单”，不用手滚。
+  </div>
+</div>
+
+<!-- 3 制作屏 -->
+<div class="frame" id="s3">
+  <div class="ttl">03 · 制作屏：炸台只看自己要炸的（深色，点底下汇总里的“盐酥鸡”把有它的单亮出来）</div>
+  <div class="sub">一块屏开机选一次“这块屏是炸台”，以后只出炸台的商品，票上一行字写同一单别的工位做到哪了。底下汇总一直在：盐酥鸡还要炸 6 份（中辣 2、微辣 2、不辣 1、大辣 1）。深色是灶台边推荐的样子，少反光、晚上不刺眼。</div>
+  <div class="tv"><div class="scr dark" id="sc3"></div></div>
+  <div class="cap">
+    炸台的票很短，一屏放得下 12 张。<b>“同单还有”</b>一行写别的工位：好了的打勾，还没好的写名字，炸好了要不要等别人一眼知道。<b>点汇总里的一样</b>，有它的单亮黄框、别的单变淡，再点一下恢复；适合一锅一起炸。这块屏的“做好”只把炸台的几样标做好，整张单齐了自动进出餐屏。
+  </div>
+</div>
+
+<!-- 4 一张票 -->
+<div class="frame" id="s4">
+  <div class="ttl">04 · 一张票怎么读、怎么点</div>
+  <div class="sub">左：一张票放大，标出每一块；中：票头三种颜色；右：长按一行出来的菜单，和票上会出现的标记。</div>
+  <div class="row" style="align-items:flex-start;gap:26px" id="s4body"></div>
+</div>
+
+<!-- 5 出餐屏 -->
+<div class="frame" id="s5">
+  <div class="ttl">05 · 出餐屏：等齐 → 打包核对 → 交出 / 上桌（放在出餐口，浅色）</div>
+  <div class="sub">原来的“打包”和“上桌”两个标签合成一块出餐屏，三栏从左往右走。左栏只用一行看每张单还缺什么；中栏是齐了要核对打包的；右栏是打包好了等骑手、等顾客、等端上桌的。</div>
+  <div class="tv"><div class="scr" id="sc5"></div></div>
+  <div class="cap">
+    <b>左栏“等齐”</b>一单一行：圆点是每个工位（灰 = 没开始，黄 = 在做，绿 = 好了），后面写还缺哪样、在哪个工位；超时的整行变红。<b>中栏“打包核对”</b>和现在一样逐样打勾、选袋数，全勾了“确认打包”才能点；加单后要重新打包的写“加单了，重新核对”。<b>右栏“交出”</b>：自取写取餐号，点“交给顾客”；外卖写骑手和他在不在店里，点“交给骑手”还是先输小票后 3 位（出发前核对订单号）；堂食把做好的商品按桌列出来，点“上桌”。
+  </div>
+</div>
+
+<!-- 6 提醒 -->
+<div class="frame" id="s6">
+  <div class="ttl">06 · 要紧的事怎么提醒：退货、催单、取消、断网、清单</div>
+  <div class="sub">所有提醒都在顶上那一条，不再一层层压在单子上面把单子挤下去；票本身也跟着变：退货的票红框、催单的票提到最前、取消的票盖章变灰。</div>
+  <div class="tv"><div class="scr" id="sc6"></div></div>
+  <div class="cap">
+    <b>退货（已经开始做的）</b>：顶上红条 + 响两声，要点“知道了”才消失（和现在一样），票上那一行红字划掉写“退 1”。<b>催单</b>：票提到第一个、票头写“催单”，响一声，可选语音念“4 号单催单”。<b>取消</b>：票变灰盖“已取消 别做了”，10 分钟后自己消失（和现在一样），顶上灰条写一句。<b>断网 / 数据旧了</b>：顶上红条写多久没更新，带“再读一次”。<b>每日清单</b>：顶栏一个“⏰ 2”，点开看是哪几项（清单在手机上做）。<b>没分工位的商品</b>：顶栏黄色“未分 1”，点进去改工位。
+  </div>
+</div>
+
+<!-- 7 汇总视图 -->
+<div class="frame" id="s7">
+  <div class="ttl">07 · 汇总视图：不看一张张单，看“还要做几份”</div>
+  <div class="sub">顶栏点“汇总”切过去（底下那条汇总的放大版），同样的商品合在一起，按口味分开数，写来自哪几单。厨师备料、一锅出几份时看这个；点一个单号跳回那张票。</div>
+  <div class="tv"><div class="scr" id="sc7"></div></div>
+  <div class="cap">
+    同样的商品同样的口味才合在一起（“盐酥鸡 中辣 2”和“盐酥鸡 不辣 1”分开数），<b>有红字备注的单独一行</b>不合并，免得漏看。份数多的在前，一样多的等得久的在前。汇总只是看，做好还是回票上点（以后可以加“这几份一起做好”，见 Q8）。
+  </div>
+</div>
+
+<!-- 8 设置 -->
+<div class="frame" id="s8">
+  <div class="ttl">08 · 这块屏的设置（右上角 ⚙，记在这台设备上）</div>
+  <div class="sub">每块屏装好以后选一次：这块屏做什么、看哪几个工位、几列、字多大、深色还是浅色、商品名写什么语言、做好要点几下、响不响。出餐目标分钟数还是店铺设置里那一个。</div>
+  <div class="row" style="align-items:flex-start;gap:20px" id="s8body"></div>
+</div>
+
+<!-- 9 iPad 和手机 -->
+<div class="frame" id="s9">
+  <div class="ttl">09 · iPad 横屏和手机</div>
+  <div class="sub">iPad 横屏三列，一屏 6 张左右；手机不当后厨屏用，打开 /kitchen 是一列，厨师在手机上照旧用“我的工作台”。</div>
+  <div class="row" style="align-items:flex-start;gap:24px">
+    <div class="tv"><div class="scr ipad" id="sc9"></div></div>
+    <div class="phone" id="ph9"></div>
+  </div>
+  <div class="cap">iPad 横屏（1024×768）字号自动用“中”，三列；竖屏两列。手机打开 /kitchen 一列往下排、可以滚（手机本来就是滚着看），顶栏缩成一行图标。</div>
+</div>
+
+<!-- 10 流程 -->
+<div class="frame" id="s10">
+  <div class="ttl">10 · 一张单在几块屏之间怎么走（每一下对应系统里哪个动作）</div>
+  <div class="sub">接口几乎都是现在就有的，改的是页面；新增一个“这几样一起做好”的接口（一张票一下做好，一次存），“这块屏是什么”这类设置记在设备上。不动钱。</div>
+  <div id="s10body"></div>
+</div>
+
+<script>
+const S = { f: ['炸', 'f'], h: ['热', 'h'], d: ['饮', 'd'], u: ['未分', 'u'] }
+const esc = s => String(s)
+function line(l, o) {
+  const cls = ['ln', l.done ? 'done' : '', l.doing ? 'doing' : '', l.made ? 'made' : '', l.void ? 'void' : ''].join(' ')
+  const ops = (l.op || []).map(x => `<span class="op">${x}</span>`).join('') + (l.red || []).map(x => `<span class="op red">${x}</span>`).join('') + (l.al ? `<span class="op al">⚠ ${l.al}</span>` : '')
+  const q = `<span class="q ${l.q === 1 ? 'one' : ''}">${l.done ? '✓' : l.q}</span>`
+  const right = (l.rush ? '<span class="rushl">催</span>' : '') + (l.add ? `<span class="addl">${l.add}</span>` : '') + (l.mk ? `<span class="mk">${l.mk}</span>` : '') + (o.sta && l.s ? `<span class="st ${S[l.s][1]}">${S[l.s][0]}</span>` : '')
+  return `<div class="${cls}">${q}<div class="nm">${l.done ? l.q + ' ' : ''}${l.n}${ops}</div>${right}</div>`
+}
+function tk(t, o = {}) {
+  const cls = ['tk', t.st || '', t.dim ? 'dim' : '', t.hl ? 'hl' : '', t.back ? 'backb' : '', t.voidb ? 'voidb' : '', t.addb ? 'addb' : '', t.cancel ? 'cancel' : '', t.cont ? 'cont' : '', t.pulse ? 'pulse' : ''].join(' ')
+  const flags = (t.flags || []).map(([x, c]) => `<span class="fl ${c}">${x}</span>`).join('')
+  let h = `<div class="${cls}" style="${t.style || ''};position:relative">`
+  h += `<div class="hd"><span class="seq">${t.seq}</span><span class="kind">${t.kind}</span><span class="tm">${t.t || ''}</span></div>`
+  if (t.cont) h += `<div class="contl">接上一列 ↑</div>`
+  if (flags) h += `<div class="flags">${flags}</div>`
+  if (t.backhint) h += `<div class="note" style="background:#f1eafd;color:#4c1d95">${t.backhint}</div>`
+  if (t.note) h += `<div class="note">${t.note}</div>`
+  if (t.batch) h += `<div class="bh">${t.batch}</div>`
+  h += (t.lines || []).map(l => l.batch ? `<div class="bh">${l.batch}</div>` : line(l, o)).join('')
+  if (t.others) h += `<div class="bh">${t.others}</div>`
+  if (t.more) h += `<div class="contl">下一列接着 ↓</div>`
+  if (!t.nofoot) h += `<div class="ft"><span class="meta">${t.meta || ''}</span><span class="bump ${t.bumpGray ? 'gray' : ''}">${t.bump || '✓ 做好'}</span></div>`
+  if (t.stamp) h += `<div class="stamp">${t.stamp}</div>`
+  return h + '</div>'
+}
+function topbar(o) {
+  const chips = (o.chips || []).map(c => `<span class="chip ${c.on ? 'on' : ''} ${c.c || ''}">${c.t}${c.n != null ? ` <span class="n">${c.n}</span>` : ''}</span>`).join('')
+  return `<div class="top"><span class="name">${o.name}${o.small ? `<small>${o.small}</small>` : ''}</span>${chips}<span class="sp"></span>${(o.right || []).join('')}<span class="tb"><span class="dot" style="${o.off ? 'background:#e5484d' : ''}"></span>${o.off ? '断网' : '实时'}</span><span class="clock">${o.clock || '16:42'}</span><span class="tb">⚙</span></div>`
+}
+function board(cols, o = {}) { return `<div class="board">${cols.map(c => `<div class="col" style="${o.colStyle || ''}">${c.map(t => tk(t, o)).join('')}</div>`).join('')}</div>` }
+function bot(items, o = {}) {
+  return `<div class="bot"><span class="lab">${o.lab || '待做汇总'}</span>${items.map(([n, q, on]) => `<span class="sum ${on ? 'on' : ''}">${n} <b>${q}</b></span>`).join('')}<span class="pager">${o.pager || ''}</span></div>`
+}
+
+/* ---- 2 all-in-one ---- */
+const T = {
+  t4: { seq: '#4', kind: '🥡 自取', t: '14:05', st: 'warn', flags: [['催单', 'rush']], note: '整单备注：少放盐', lines: [{ q: 3, n: '卤肉饭', rush: 1, s: 'h' }, { q: 1, n: '今日限量便当', s: 'h' }, { q: 1, n: '盐酥鸡', op: ['不辣'], red: ['✎ 不要九层塔'], s: 'f' }], meta: '代客 · 王先生' },
+  t2: { seq: '#2', kind: '🥡 自取', t: '21:10', st: 'late', lines: [{ q: 1, n: '牛肉面', op: ['中辣'], red: ['✎ 面要软一点'], s: 'h', doing: 1 }, { q: 1, n: '黄金鸡排', op: ['微辣'], s: 'f', doing: 1 }, { q: 1, n: '珍珠奶茶', op: ['大杯'], s: 'd' }], meta: '代客 · Ana' },
+  t3: { seq: '#3', kind: '🥡 自取', t: '17:32', st: 'late', lines: [{ q: 2, n: '盐酥鸡', op: ['中辣'], s: 'f', doing: 1 }, { q: 1, n: '无盐地瓜条', s: 'f', doing: 1 }, { q: 2, n: '冰柠檬茶', s: 'd', done: 1 }], meta: '代客 · 陈小姐' },
+  t8: { seq: '#8', kind: '🛵 外卖', t: '12:20', st: 'warn', lines: [{ q: 2, n: '卤肉饭', s: 'h' }, { q: 1, n: '盐酥鸡', op: ['大辣'], s: 'f' }, { q: 2, n: '冰柠檬茶', s: 'd' }], meta: '代客 · Rose · 骑手 小李' },
+  d1: { seq: '桌 01', kind: '🍽 堂食', t: '10:40', st: 'warn', batch: '第 1 批 16:31 · <span class="red">※ 饮料先上</span>', lines: [{ q: 2, n: '牛肉面', op: ['微辣'], s: 'h' }, { q: 1, n: '盐酥鸡', op: ['微辣'], s: 'f' }, { q: 3, n: '冰柠檬茶', s: 'd', done: 1 }], meta: '#10 · 3 位' },
+  t6: { seq: '#6', kind: '🥡 自取', t: '09:12', lines: [{ q: 2, n: '牛肉面', op: ['不辣'], s: 'h' }, { q: 1, n: '卤肉饭', s: 'h' }, { q: 1, n: '无盐地瓜条', s: 'f' }], meta: '代客 · 黄先生' },
+  d2: { seq: '桌 02', kind: '🍽 堂食', t: '08:05', batch: '第 1 批 16:34', lines: [{ q: 2, n: '卤肉饭', s: 'h' }, { q: 1, n: '黄金鸡排', op: ['不辣'], s: 'f' }], meta: '#11 · 2 位' },
+  t7: { seq: '#7', kind: '🥡 自取', t: '06:03', lines: [{ q: 2, n: '黄金鸡排', op: ['大辣'], s: 'f' }, { q: 1, n: '盐酥鸡', op: ['微辣'], s: 'f' }], meta: '代客 · Leo' },
+  t12: { seq: '#12', kind: '🛵 外卖', t: '04:40', addb: 1, flags: [['加单', 'add'], ['GrabFood', 'pre']], lines: [{ q: 1, n: '双人炸物套餐', op: ['盐酥鸡、鸡排'], s: 'f' }, { q: 1, n: '瓶装水', mk: '免做', s: 'd', done: 1 }, { q: 1, n: '珍珠奶茶', op: ['中杯'], red: ['加 珍珠'], s: 'd', add: '加单 1' }], meta: 'GF-2210 · 骑手 Grab' },
+  t9: { seq: '#9', kind: '🛵 外卖', t: '03:15', lines: [{ q: 2, n: '今日限量便当', s: 'h' }, { q: 1, n: '珍珠奶茶', op: ['中杯'], s: 'd' }], meta: '代客 · Kim' },
+  t13: { seq: '#13', kind: '🛵 外卖', t: '01:20', flags: [['预约 17:30', 'pre'], ['拼单 07', 'run']], lines: [{ q: 4, n: '卤肉饭', s: 'h' }, { q: 4, n: '冰柠檬茶', s: 'd' }], meta: '商城 Hippo-31' },
+}
+document.getElementById('sc2').innerHTML = topbar({ name: '后厨', small: '全部工位', chips: [{ t: '全部', n: '11 单', on: 1 }, { t: '炸台', n: 9 }, { t: '热厨', n: 8 }, { t: '饮品台', n: 5 }], right: ['<span class="chip redc">超时 2</span>', '<span class="tb">汇总</span>', '<span class="tb">↶ 刚做好</span>', '<span class="tb">⏰ 1</span>'] })
+  + board([[T.t4, T.t2], [T.t3, T.t8], [T.d1, T.t6], [T.d2, T.t7, T.t12], [T.t9, T.t13]], { sta: 1 })
+  + bot([['卤肉饭', 12], ['盐酥鸡', 6], ['冰柠檬茶', 6], ['牛肉面', 5], ['黄金鸡排', 4], ['今日限量便当', 3], ['珍珠奶茶', 3], ['无盐地瓜条', 2], ['双人炸物套餐', 1]], { pager: '<span style="color:#7b6657">第 1 / 2 页 · 还有 2 单</span><span class="pg">下一页 ▶</span>' })
+
+/* ---- 3 fryer, dark ---- */
+const F = [
+  { seq: '#4', kind: '自取', t: '14:05', st: 'warn', flags: [['催单', 'rush']], lines: [{ q: 1, n: '盐酥鸡', op: ['不辣'], red: ['✎ 不要九层塔'] }], others: '同单还有：卤肉饭 ×3、便当（热厨）', hl: 1 },
+  { seq: '#2', kind: '自取', t: '21:10', st: 'late', lines: [{ q: 1, n: '黄金鸡排', op: ['微辣'], doing: 1 }], others: '同单还有：牛肉面（热厨）、珍珠奶茶（饮品）', dim: 1 },
+  { seq: '#3', kind: '自取', t: '17:32', st: 'late', lines: [{ q: 2, n: '盐酥鸡', op: ['中辣'] }, { q: 1, n: '无盐地瓜条', done: 1 }], others: '同单还有：冰柠檬茶 ✓', hl: 1 },
+  { seq: '#8', kind: '外卖', t: '12:20', st: 'warn', lines: [{ q: 1, n: '盐酥鸡', op: ['大辣'] }], others: '同单还有：卤肉饭 ×2（热厨）、冰柠檬茶（饮品）', hl: 1 },
+  { seq: '桌 01', kind: '堂食', t: '10:40', st: 'warn', lines: [{ q: 1, n: '盐酥鸡', op: ['微辣'] }], others: '同单还有：牛肉面 ×2（热厨）、冰柠檬茶 ✓', hl: 1 },
+  { seq: '#6', kind: '自取', t: '09:12', lines: [{ q: 1, n: '无盐地瓜条' }], others: '同单还有：牛肉面 ×2、卤肉饭（热厨）', dim: 1 },
+  { seq: '桌 02', kind: '堂食', t: '08:05', lines: [{ q: 1, n: '黄金鸡排', op: ['不辣'] }], others: '同单还有：卤肉饭 ×2（热厨）', dim: 1 },
+  { seq: '#7', kind: '自取', t: '06:03', lines: [{ q: 2, n: '黄金鸡排', op: ['大辣'] }, { q: 1, n: '盐酥鸡', op: ['微辣'] }], others: '只有炸台', hl: 1 },
+  { seq: '#12', kind: '外卖', t: '04:40', flags: [['加单', 'add']], lines: [{ q: 1, n: '双人炸物套餐', op: ['盐酥鸡、鸡排'] }], others: '同单还有：珍珠奶茶（饮品）', dim: 1 },
+]
+document.getElementById('sc3').innerHTML = topbar({ name: '炸台', small: '制作屏', chips: [{ t: '炸台', n: '9 单 · 12 份', on: 1 }], right: ['<span class="chip redc">超时 2</span>', '<span class="tb">汇总</span>', '<span class="tb">↶ 刚做好</span>'] })
+  + board([[F[0], F[1]], [F[2], F[3]], [F[4], F[5]], [F[6], F[7]], [F[8]]])
+  + bot([['盐酥鸡', '6', 1], ['黄金鸡排', 4], ['无盐地瓜条', 1], ['双人炸物套餐', 1]], { pager: '<span style="color:#ffd34d">盐酥鸡 6 份：中辣 2 · 微辣 2 · 不辣 1 · 大辣 1</span><span class="pg">清除</span>' })
+
+/* ---- 4 anatomy ---- */
+const big = { seq: '#4', kind: '🥡 自取', t: '14:05', st: 'warn', flags: [['催单', 'rush'], ['加单', 'add']], note: '整单备注：少放盐', lines: [{ q: 3, n: '卤肉饭', rush: 1, s: 'h' }, { q: 1, n: '今日限量便当', s: 'h', done: 1 }, { q: 1, n: '盐酥鸡', op: ['不辣'], red: ['✎ 不要九层塔'], al: '花生过敏', s: 'f' }, { q: 1, n: '冰柠檬茶', red: ['少冰'], s: 'd', add: '加单 1' }], meta: '代客 · 王先生 · MAK000004' }
+document.getElementById('s4body').innerHTML = `
+ <div style="position:relative;padding-left:44px">
+   <div style="width:380px;zoom:1.25">${tk(big, { sta: 1 })}</div>
+   <div class="co" style="left:0;top:12px"><span class="num">1</span></div>
+   <div class="co" style="left:0;top:58px"><span class="num">2</span></div>
+   <div class="co" style="left:0;top:102px"><span class="num">3</span></div>
+   <div class="co" style="left:0;top:150px"><span class="num">4</span></div>
+   <div class="co" style="left:0;top:292px"><span class="num">5</span></div>
+   <div class="co" style="left:0;top:398px"><span class="num">6</span></div>
+   <div class="co" style="left:0;top:400px"><span class="num">7</span></div>
+   <div class="co" style="left:0;top:470px"><span class="num">8</span></div>
+   <div class="legend" style="width:470px;margin-top:20px">
+     <span class="num">1</span><span><b>票头</b>：今天的序号（#4 / 桌号）、自取 / 外卖 / 堂食、等了多久（分:秒）。颜色就是快慢，整条变色，远处也看得见。</span>
+     <span class="num">2</span><span><b>标记</b>：只在有的时候出现（见右边）。</span>
+     <span class="num">3</span><span><b>整单备注</b>：黄条；顾客改过备注写“改了”，原来的划掉。</span>
+     <span class="num">4</span><span><b>数量</b>：黑底大字；1 份用浅底，2 份以上一眼看出来。</span>
+     <span class="num">5</span><span><b>做好的一行</b>：点一下变绿勾、划掉；再点一下撤回。</span>
+     <span class="num">6</span><span><b>口味只写值</b>（不辣），<b>红字</b>是要改动的：不要 / 少 / 去 / 多 / 加 和手写备注；过敏红底白字。</span>
+     <span class="num">7</span><span><b>工位色块</b>：全部工位的屏才有（炸 / 热 / 饮），制作屏不写。“加单 1”是后来加的。</span>
+     <span class="num">8</span><span><b>票脚</b>：订单种类、顾客、单号放小字；右边“做好”一下把这张票我这边的全标好。</span>
+   </div>
+ </div>
+ <div style="display:flex;flex-direction:column;gap:12px;width:300px">
+   <div class="h3">票头三种颜色（出餐目标 15 分钟）</div>
+   ${tk({ seq: '#7', kind: '🥡 自取', t: '06:03', lines: [{ q: 2, n: '黄金鸡排', op: ['大辣'] }], meta: '正常：深灰' })}
+   ${tk({ seq: '#8', kind: '🛵 外卖', t: '12:20', st: 'warn', lines: [{ q: 1, n: '盐酥鸡', op: ['大辣'] }], meta: '快到：10 分钟起变黄' })}
+   ${tk({ seq: '#2', kind: '🥡 自取', t: '21:10', st: 'late', lines: [{ q: 1, n: '牛肉面', op: ['中辣'] }], meta: '超时：过了 15 分钟变红' })}
+   ${tk({ seq: '#3', kind: '🥡 自取', t: '17:32', st: 'ready', lines: [{ q: 2, n: '盐酥鸡', done: 1 }], meta: '我这边全做好：绿，3 秒后离开', bump: '↶ 撤回', bumpGray: 1 })}
+   <div class="cap" style="margin:0">堂食按每一批算时间（第 2 批从加的那一刻起算）；预约单从该开始做的时间算。</div>
+ </div>
+ <div style="display:flex;flex-direction:column;gap:12px;width:360px">
+   <div class="h3">长按一行（或点行右边的“⋯”）</div>
+   <div style="position:relative;height:300px">
+     <div class="menu" style="position:static;width:330px">
+       <div class="mh">#4 · 1 盐酥鸡 · 不辣</div>
+       <div class="mi">▶ 开始做 <span style="margin-left:auto;font-size:13px;color:#8a7867">点了烹饪进度写“在做”</span></div>
+       <div class="mi">⇄ 改到别的工位 ▸</div>
+       <div class="mi">📖 看做法（大字做法卡）</div>
+       <div class="mi">↶ 撤回“做好”</div>
+       <div class="mi" style="color:#8a7867">取消</div>
+     </div>
+   </div>
+   <div class="h3">票上可能出现的标记</div>
+   <table class="tbl" style="width:360px">
+     <tr><td><span class="fl rush">催单</span></td><td>前台点了催单；票提到最前，那一行也写“催”</td></tr>
+     <tr><td><span class="fl add">加单</span></td><td>外卖 / 自取加了单，橙框 3 分钟，新加的行写“加单 1”</td></tr>
+     <tr><td><span class="fl pre">预约 17:30</span></td><td>预约单，到点前不出现</td></tr>
+     <tr><td><span class="fl run">拼单 07</span></td><td>商家拼单的取餐号</td></tr>
+     <tr><td><span class="fl back">↩ 退回备餐</span></td><td>紫框；做过一次的行打斜纹“已做过一次”</td></tr>
+     <tr><td><span class="fl remake">重做 · 车坏了</span></td><td>换骑手店里重做</td></tr>
+     <tr><td><span class="fl pre">GrabFood</span></td><td>外卖平台的单写平台名</td></tr>
+     <tr><td><span class="st u">未分</span></td><td>没分工位的商品，黄色，长按改工位</td></tr>
+     <tr><td>篮2 · 赠</td><td>分篮子的单写篮号；赠品写“赠”</td></tr>
+   </table>
+ </div>`
+
+/* ---- 5 expo ---- */
+function wrow(seq, kind, t, dots, miss, late) {
+  return `<div class="wrow" style="${late ? 'background:#fde2df' : ''}"><span class="seq">${seq}</span><span style="font-size:14px;color:#7b6657;min-width:40px">${kind}</span><span class="pdot">${dots.map(d => `<i class="${d}"></i>`).join('')}</span><span style="flex:1;font-size:15px">${miss}</span><span style="font-family:monospace;font-size:16px;${late ? 'color:#d42a1e' : ''}">${t}</span></div>`
+}
+document.getElementById('sc5').innerHTML = topbar({ name: '出餐台', small: '出餐屏', chips: [{ t: '等齐', n: 7 }, { t: '打包', n: 2 }, { t: '交出', n: 4 }], right: ['<span class="tb">↶ 刚交出</span>'] })
+  + `<div class="board">
+   <div class="lane" style="flex:1.05"><div class="lh">等齐 <span class="n">7</span><span style="margin-left:auto;font-size:13px;color:#6d5a4a;-webkit-text-stroke:0">圆点：炸 · 热 · 饮</span></div><div class="lb">
+     ${wrow('#2', '自取', '21:10', ['y', 'y', ''], '缺 牛肉面（在做）、黄金鸡排（在做）、珍珠奶茶', 1)}
+     ${wrow('#3', '自取', '17:32', ['y', '', 'g'], '缺 盐酥鸡 ×2、地瓜条（炸台在做）', 1)}
+     ${wrow('#4', '自取', '14:05', ['', '', ''], '<b style="color:#d42a1e">催</b> 缺 卤肉饭 ×3、便当、盐酥鸡')}
+     ${wrow('#8', '外卖', '12:20', ['', '', ''], '缺 卤肉饭 ×2、盐酥鸡、冰柠檬茶')}
+     ${wrow('#6', '自取', '09:12', ['', '', ''], '缺 牛肉面 ×2、卤肉饭、地瓜条')}
+     ${wrow('#7', '自取', '06:03', ['', '', ''], '缺 黄金鸡排 ×2、盐酥鸡')}
+     ${wrow('#9', '外卖', '03:15', ['', '', ''], '缺 便当 ×2、珍珠奶茶')}
+   </div></div>
+   <div class="lane" style="flex:1"><div class="lh">打包核对 <span class="n">2</span></div><div class="lb">
+     <div class="tk ready"><div class="hd"><span class="seq">#1</span><span class="kind">🥡 自取</span><span class="tm">24:02</span></div>
+       <div class="chk"><span class="box on">✓</span><span>2 卤肉饭</span></div>
+       <div class="chk"><span class="box">  </span><span>2 冰柠檬茶</span></div>
+       <div style="display:flex;align-items:center;padding:8px 10px;border-top:1px solid #efe7da"><span style="font-size:16px">袋数</span><span class="sp"></span><span class="stepper"><span>−</span><b>1</b><span style="background:var(--brand);color:#fff">+</span></span></div>
+       <div style="padding:8px 10px 10px"><span class="big off">请逐样核对（1/2）</span></div></div>
+     <div class="tk ready addb"><div class="hd"><span class="seq">#5</span><span class="kind">🥡 自取</span><span class="tm">11:40</span></div>
+       <div class="note" style="background:#ffe7cc;color:#a14b00">加单了，重新核对 · 原来 1 袋</div>
+       <div class="chk"><span class="box on">✓</span><span>2 珍珠奶茶<br><span style="font-size:15px;color:#4e3d31;-webkit-text-stroke:0">中杯</span></span></div>
+       <div class="chk"><span class="box on">✓</span><span>1 冰柠檬茶</span></div>
+       <div style="display:flex;align-items:center;padding:8px 10px;border-top:1px solid #efe7da"><span style="font-size:16px">袋数</span><span class="sp"></span><span class="stepper"><span>−</span><b>2</b><span style="background:var(--brand);color:#fff">+</span></span></div>
+       <div style="padding:8px 10px 10px"><span class="big p">确认打包（2 袋）</span></div></div>
+   </div></div>
+   <div class="lane" style="flex:1"><div class="lh">交出 <span class="n">4</span></div><div class="lb">
+     <div class="hand"><div class="hh"><span class="seq">#10</span><span>🥡 自取 · 1 袋</span><span style="margin-left:auto;font-size:15px">李先生</span></div><div class="hb">取餐号 #10 · 叫号屏已显示“请取餐”<div style="margin-top:6px"><span class="big g">交给顾客</span></div></div></div>
+     <div class="hand"><div class="hh"><span class="seq">#11</span><span>🛵 外卖 · 2 袋</span><span style="margin-left:auto;font-size:15px">骑手 小李</span></div><div class="hb">小李 <b style="color:#1d8a4e">在店里等</b> · 出发前输小票后 3 位<div style="margin-top:6px"><span class="big g">交给骑手</span></div></div></div>
+     <div class="hand"><div class="hh" style="background:#6b7280"><span class="seq">#14</span><span>🛵 外卖 · 1 袋</span><span style="margin-left:auto;font-size:15px">还没派骑手</span></div><div class="hb" style="color:#7b6657">在配送调度派骑手</div></div>
+     <div class="hand"><div class="hh" style="background:#2563b8"><span class="seq">桌 01</span><span>🍽 上桌</span></div><div class="hb"><div class="row" style="justify-content:space-between"><span><b>3</b> 冰柠檬茶 <span style="color:#d42a1e">※ 饮料先上</span></span><span class="bump" style="background:#2563b8">上桌</span></div></div></div>
+   </div></div>
+  </div>`
+
+/* ---- 6 alerts ---- */
+const A = [
+  { seq: '#4', kind: '🥡 自取', t: '14:05', st: 'warn', pulse: 1, voidb: 1, flags: [['催单', 'rush']], lines: [{ q: 3, n: '卤肉饭', rush: 1, s: 'h' }, { q: 1, n: '今日限量便当', s: 'h', void: 1, mk: '<b style="color:#d42a1e">退 1</b>' }, { q: 1, n: '盐酥鸡', op: ['不辣'], s: 'f' }], meta: '代客 · 王先生' },
+  { seq: '#2', kind: '🥡 自取', t: '21:10', st: 'late', lines: [{ q: 1, n: '牛肉面', op: ['中辣'], s: 'h', doing: 1 }, { q: 1, n: '黄金鸡排', op: ['微辣'], s: 'f' }, { q: 1, n: '珍珠奶茶', op: ['大杯'], s: 'd' }], meta: '代客 · Ana' },
+  { seq: '#15', kind: '🛵 外卖', t: '05:10', cancel: 1, stamp: '已取消 别做了', lines: [{ q: 2, n: '牛肉面', s: 'h' }, { q: 1, n: '冰柠檬茶', s: 'd' }], meta: '顾客取消 · 16:41', nofoot: 0, bump: '知道了', bumpGray: 1 },
+  { seq: '#6', kind: '🥡 自取', t: '09:12', back: 1, flags: [['↩ 退回备餐', 'back']], backhint: '店长 小王 16:39 退回：盐酥鸡太咸重做', lines: [{ q: 1, n: '盐酥鸡', op: ['不辣'], s: 'f', made: 1, mk: '已做过一次' }, { q: 1, n: '卤肉饭', s: 'h', done: 1 }], meta: '代客 · 黄先生' },
+  { seq: '#8', kind: '🛵 外卖', t: '12:20', st: 'warn', note: '整单备注：放门口 <span style="background:#d42a1e;color:#fff;border-radius:5px;padding:0 6px">改了</span> 原来：<s>打电话</s>', lines: [{ q: 2, n: '卤肉饭', s: 'h' }, { q: 1, n: '盐酥鸡', op: ['大辣'], s: 'f' }, { q: 1, n: '冰柠檬茶', red: ['去冰'], s: 'd' }, { q: 1, n: '黄金鸡排', op: ['不辣'], s: 'u' }], meta: '代客 · Rose' },
+]
+document.getElementById('sc6').innerHTML = topbar({ name: '后厨', small: '全部工位', chips: [{ t: '全部', n: '9 单', on: 1 }, { t: '炸台', n: 8 }, { t: '热厨', n: 11 }, { t: '饮品台', n: 5 }, { t: '未分', n: 1, c: 'warnc' }], right: ['<span class="chip redc">超时 1</span>', '<span class="tb">汇总</span>', '<span class="tb">↶ 刚做好</span>', '<span class="tb" style="background:#4a3410;color:#ffcf73">⏰ 2</span>'], off: 1 })
+  + `<div class="alert">⚠ 网络断了 2 分钟，屏幕上的单可能不是最新的（最后更新 16:40:12）<span class="ab">再读一次</span></div>`
+  + `<div class="alert">🔔 退货要确认：#4 今日限量便当 ×1（顾客不要了），已经开始做了 <span class="ab">知道了</span></div>`
+  + `<div class="alert amber">🔊 4 号单催单 · 16:42 前台 小陈</div>`
+  + `<div class="alert gray">#15 外卖 顾客取消了，别做了（10 分钟后自动消失）</div>`
+  + board([[A[0]], [A[1]], [A[2]], [A[3]], [A[4]]], { sta: 1 })
+  + `<div style="position:absolute;right:30px;top:560px;background:#fff;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.3);width:330px;padding:12px 14px;font-size:15px;line-height:1.7;z-index:7"><b>⏰ 清单</b><br><span style="color:#d42a1e">已经晚了：</span>16:30 炸油过滤（炸台）<br>快到了：16:50 冰柜温度记录<br><span style="color:#7b6657;font-size:13.5px">在手机“我的工作台 → 清单”里做</span></div>`
+
+
+/* ---- 7 all-day ---- */
+function ad(name, total, rows, note) {
+  return `<div class="panel" style="padding:12px 14px"><div class="row"><span style="font-size:24px;-webkit-text-stroke:.5px var(--ink)">${name}</span><span class="sp"></span><span style="font-size:30px;-webkit-text-stroke:.7px var(--ink)">${total}</span></div>
+   ${rows.map(([op, q, from, red]) => op === '*' ? `<div style="border-top:1px solid #efe7da;padding:7px 0;font-size:16px;line-height:1.8">${from}</div>` : `<div class="row" style="border-top:1px solid #efe7da;padding:7px 0;font-size:17px;${red ? 'color:#d42a1e;-webkit-text-stroke:.3px #d42a1e' : ''}"><span style="min-width:96px">${op}</span><b style="min-width:30px">${q}</b><span style="font-size:14.5px;color:#7b6657;-webkit-text-stroke:0">${from}</span></div>`).join('')}
+   ${note ? `<div style="font-size:13px;color:#7b6657;margin-top:4px">${note}</div>` : ''}</div>`
+}
+document.getElementById('sc7').innerHTML = topbar({ name: '后厨', small: '全部工位 · 汇总', chips: [{ t: '全部', on: 1 }, { t: '炸台' }, { t: '热厨' }, { t: '饮品台' }], right: ['<span class="tb" style="background:#fff;color:#1d2127">汇总</span>', '<span class="tb">回到单子</span>'] })
+  + `<div style="flex:1;display:grid;grid-template-columns:repeat(4,1fr);gap:12px;padding:14px;align-content:start">
+   ${ad('卤肉饭', 12, [['*', 0, '#4 ×3 <b style="color:#d42a1e">催</b> · #8 ×2 · #6 · 桌02 ×2 · #13 ×4']], '不分口味，合成一行；最早一份等了 14 分')}
+   ${ad('盐酥鸡', 6, [['中辣', 2, '#3 ×2'], ['微辣', 2, '桌01 · #7'], ['大辣', 1, '#8'], ['不辣 ✎不要九层塔', 1, '#4', 1]])}
+   ${ad('牛肉面', 5, [['中辣 ✎面要软一点', 1, '#2（热厨在做）', 1], ['微辣', 2, '桌01 ×2'], ['不辣', 2, '#6 ×2']])}
+   ${ad('黄金鸡排', 4, [['大辣', 2, '#7 ×2'], ['微辣', 1, '#2（在做）'], ['不辣', 1, '桌02']])}
+   ${ad('冰柠檬茶', 6, [['*', 0, '#8 ×2 · #13 ×4']])}
+   ${ad('今日限量便当', 3, [['*', 0, '#4 · #9 ×2']])}
+   ${ad('珍珠奶茶', 3, [['大杯', 1, '#2'], ['中杯', 1, '#9'], ['中杯 加 珍珠', 1, '#12', 1]])}
+   ${ad('无盐地瓜条', 2, [['*', 0, '#3（在做）· #6']])}
+   ${ad('双人炸物套餐', 1, [['盐酥鸡、鸡排', 1, '#12 加单']])}
+  </div>`
+  + bot([], { lab: '只数还没做好的；预约单到点前不算；点单号跳回那张票', pager: '<span class="pg">回到单子</span>' })
+
+/* ---- 8 settings ---- */
+document.getElementById('s8body').innerHTML = `
+ <div class="panel" style="width:760px;padding:18px 22px">
+  <div class="row" style="margin-bottom:12px"><span style="font-size:20px;-webkit-text-stroke:.5px var(--ink)">这块屏的设置</span><span class="sp"></span><span style="color:#7b6657">记在这台设备上，换一台要重新选</span></div>
+  <div class="h3">这块屏做什么</div>
+  <div class="row" style="gap:10px;margin-bottom:14px;flex-wrap:wrap">
+    <span class="pick on">🍳 全能屏<small style="color:#7b6657;-webkit-text-stroke:0">（做 + 打包 + 交出，小店一块屏）</small></span>
+    <span class="pick">🔥 制作屏<small style="color:#7b6657">（只做）</small></span>
+    <span class="pick">📦 出餐屏<small style="color:#7b6657">（打包、交出、上桌）</small></span>
+  </div>
+  <div class="h3">看哪些工位</div>
+  <div class="row" style="gap:8px;margin-bottom:14px"><span class="pick on">全部</span><span class="pick">炸台</span><span class="pick">热厨</span><span class="pick">饮品台</span><span class="pick">没分工位的</span></div>
+  <div style="display:grid;grid-template-columns:150px 1fr;gap:14px 12px;align-items:center;font-size:15px">
+    <span>字号</span><span class="seg"><span>中</span><span class="on">大</span><span>特大</span></span>
+    <span>几列</span><span class="seg"><span class="on">自动</span><span>3</span><span>4</span><span>5</span><span>6</span></span>
+    <span>颜色</span><span class="seg"><span>浅色</span><span class="on">深色</span></span>
+    <span>商品名</span><span class="seg"><span class="on">跟着这块屏的语言</span><span>两种都写（第二种小字）</span></span>
+    <span>做好要点几下</span><span class="seg"><span class="on">一下：点了就是做好</span><span>两下：先“开始”再“做好”</span></span>
+    <span>提示音</span><span class="row" style="gap:16px"><span class="row" style="gap:6px"><span class="sw"></span>新单</span><span class="row" style="gap:6px"><span class="sw"></span>催单</span><span class="row" style="gap:6px"><span class="sw"></span>退货 / 取消</span></span>
+    <span>语音念出来</span><span class="row" style="gap:8px"><span class="sw off"></span><span style="color:#7b6657">“4 号单催单”“新外卖 12 号”</span></span>
+    <span>出餐目标</span><span style="color:#7b6657">15 分钟（10 分钟起变黄）· 在 设置 → 店铺 → 出餐目标 改，所有屏一起用</span>
+  </div>
+ </div>
+ <div style="display:flex;flex-direction:column;gap:12px;width:480px">
+   <div class="panel"><div class="h3">一家店怎么摆</div>
+    <table class="tbl" style="width:100%">
+      <tr><th>店</th><th>建议</th></tr>
+      <tr><td>奶茶店、小吃店（一个人做）</td><td>一块全能屏</td></tr>
+      <tr><td>小馆子（炸台 + 热厨 + 饮品）</td><td>每个工位一块制作屏 + 出餐口一块出餐屏；没那么多屏就“热厨 + 炸台”共一块</td></tr>
+      <tr><td>堂食为主</td><td>出餐屏里“上桌”那栏给传菜员</td></tr>
+      <tr><td>屏不够的店</td><td>一台平板也能当全能屏；手机照旧用工作台</td></tr>
+    </table></div>
+   <div class="panel"><div class="h3">硬件建议（业内通行）</div>
+    <div style="font-size:14px;line-height:1.75">15 寸以上、能触摸、离灶头和蒸汽远一点、不对着窗；亮度开到 80–100%；字号至少“大”。挂墙或支架，站着平视。不想点屏幕的工位可以接一个小键盘当“叫号器”（第三批）。</div></div>
+ </div>`
+
+/* ---- 9 ipad + phone ---- */
+document.getElementById('sc9').innerHTML = topbar({ name: '后厨', small: '全部', chips: [{ t: '全部', n: 11, on: 1 }, { t: '炸台', n: 9 }, { t: '热厨', n: 8 }], right: ['<span class="chip redc">超时 2</span>'] })
+  + board([[T.t4, T.t2], [T.t3, T.t8], [T.d1, T.t6]], { sta: 1, colStyle: 'zoom:.92' })
+  + bot([['卤肉饭', 12], ['盐酥鸡', 6], ['冰柠檬茶', 6]], { pager: '<span style="color:#7b6657">1 / 2 页</span><span class="pg">▶</span>' })
+document.getElementById('ph9').innerHTML = `<div class="top" style="height:50px;font-size:14px;gap:8px;padding:0 10px"><span class="name" style="font-size:16px">后厨</span><span class="chip on" style="padding:4px 9px;font-size:13px">全部 11</span><span class="sp"></span><span class="chip redc" style="padding:4px 9px;font-size:13px">超时 2</span><span class="tb" style="padding:4px 8px">⚙</span></div>
+ <div style="padding:8px;display:flex;flex-direction:column;gap:8px;overflow:hidden">${tk(T.t4, { sta: 1 })}${tk(T.t2, { sta: 1 })}</div>`
+
+/* ---- 10 flow ---- */
+document.getElementById('s10body').innerHTML = `
+ <div class="row" style="gap:12px;align-items:stretch">
+  <div class="fbox"><div class="ft2">① 接单</div>订单台接单（预约单到“该开始做”的时间）<br>→ 单子出现在相关工位的屏上<div class="mono">GET /kitchen/branches/{bid}/board</div></div>
+  <span class="arrow">→</span>
+  <div class="fbox" style="border-color:#3d434c"><div class="ft2">② 制作屏（各工位）</div>点一行：这一样做好<br>点“做好”：这张票我这边全做好<br>（两下模式：先“开始”）<br>长按：改工位 / 看做法 / 撤回<div class="mono">POST /kitchen/items/{id}/ready｜start｜undo<br>新：POST /kitchen/orders/{id}/ready-lines<br>POST /kitchen/items/{id}/station</div></div>
+  <span class="arrow">→</span>
+  <div class="fbox" style="border-color:#1d8a4e"><div class="ft2">③ 出餐屏 · 打包核对</div>整单齐了自动进来（外卖、自取）<br>逐样打勾、选袋数 → 确认打包<div class="mono">POST /kitchen/orders/{id}/pack</div></div>
+  <span class="arrow">→</span>
+  <div class="fbox" style="border-color:#1d8a4e"><div class="ft2">④ 出餐屏 · 交出</div>自取：交给顾客<br>外卖：交给骑手（先输小票后 3 位）<div class="mono">POST /merchant/orders/{id}/handoff</div></div>
+ </div>
+ <div class="row" style="gap:12px;align-items:stretch;margin-top:14px">
+  <div class="fbox" style="visibility:hidden"></div><span class="arrow" style="visibility:hidden">→</span>
+  <div class="fbox" style="border-color:#2563b8"><div class="ft2">堂食</div>每一样做好就进出餐屏“上桌”，不等整桌、不打包</div>
+  <span class="arrow">→</span>
+  <div class="fbox" style="border-color:#2563b8"><div class="ft2">③′ 出餐屏 · 上桌</div>按桌列出做好还没上的，点“上桌”<div class="mono">POST /merchant/bill-items/{id}/serve</div></div>
+  <span class="arrow" style="visibility:hidden">→</span>
+  <div class="fbox" style="border-style:dashed"><div class="ft2">↶ 召回</div>顶栏“刚做好”列出这块屏最近做好、还没交出的票，点一下拿回来（就是撤回“做好”）；交出了的不能拿回<div class="mono">POST /kitchen/items/{id}/undo</div></div>
+ </div>
+ <div class="row" style="gap:12px;align-items:stretch;margin-top:14px">
+  <div class="fbox" style="width:1090px;border-style:dashed"><div class="ft2">同一时间的提醒（顶上一条）</div>退货待确认（<span class="mono">POST /kitchen/voids/{id}/ack</span>）· 催单（订单台 <span class="mono">POST /merchant/order-items/{id}/rush</span>）· 取消 · 退回备餐 · 换骑手重做 · 备注改了 · 每日清单（<span class="mono">GET /kitchen/branches/{bid}/checklists</span>）· 断网。都是现在就有的数据，只是换地方放。</div>
+ </div>`
+
+const s = Number(new URLSearchParams(location.search).get('s') || 2)
+document.getElementById('s' + s).classList.add('show')
+</script>
+</body></html>
