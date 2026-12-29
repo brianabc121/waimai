@@ -30,7 +30,7 @@ import {
   type NewsFact, type NewsIn, type NewsLicense, type NewsSourceRow, type NewsStep, type NewsStepIn, checkNews, draftNews, reportStyle, type NewsAIStyle, type NewsCheck, type NewsMark,
   lockArticle, unlockArticle, updateArticle, discardPending, restoreVersion, previewLink, loadDeskCounts, type NewsVersion,
 } from './newsAdmin'
-import { bodyRunes, daysOf, diffStory, followFacts, markId, nearest, stillMissing, storyTexts, systemRows, type BodyMark, type StoryWords } from './paperText'
+import { bodyRunes, daysOf, diffStory, factsAgain, followFacts, markId, nearest, stillMissing, storyTexts, systemRows, type BodyMark, type StoryWords } from './paperText'
 import { placesOf, sortCopies, type Copy } from './keptCopies'
 import SideNotes from './SideNotes.vue'
 import SideReview from './SideReview.vue'
@@ -312,7 +312,7 @@ const toUpdate = computed(() => !!a.value?.pending || dirty.value && wordsIn(cur
 // 修改稿, out at 更新 (§11.1); a scheduled one waits for its button
 const autoKind = computed(() => editable.value && (!a.value || a.value.status === 'draft' || a.value.status === 'review' || a.value.status === 'published'))
 const worth = computed(() => !!a.value || (!!f.section_id && (!!f.title.trim() || !!f.dek.trim() || runes.value > 0)))
-const save = reactive({ st: 'idle' as 'idle' | 'waiting' | 'saving' | 'saved' | 'error' | 'offline' | 'conflict', at: '', why: '', theirs: '' })
+const save = reactive({ st: 'idle' as 'idle' | 'waiting' | 'saving' | 'saved' | 'error' | 'offline' | 'conflict', at: '', why: '', theirs: '', id: 0 })
 let timer = 0
 watch(current, () => {
   if (!state.loaded) return
@@ -344,20 +344,24 @@ async function persist(): Promise<string> {
       base.value = sent
       save.st = 'saved'; save.at = new Date().toISOString(); save.why = ''
       if (wasNew) {
-        keepDrop(myPlace)
-        myPlace = placesOf(keepBase())[0]
+        // it has a number now: its copies have places of their own, and one
+        // of a new story not answered stays for the next new one. Used here
+        // after all, it wrote over this story (review bea0966 F20…F13-5).
+        keepDone()
+        lookKept()
         moving = true
         try { await router.replace(`/admin/news/${x.id}`) } finally { moving = false }
         hold()
       }
       // what was typed here is saved; a copy offered back stays until it is
       // answered (review d70f746 F24-17)
-      if (!dirty.value) keepDrop(myPlace)
+      if (!dirty.value) keepDone()
       else { save.st = 'waiting'; timer = window.setTimeout(() => void persist(), 2000) }
       return ''
     } catch (e) {
       if (e instanceof ApiError && e.code === 'NEWS_CHANGED') {
         save.st = 'conflict'; save.theirs = fmtDateTime(e.details?.at ?? null)
+        save.id = Number(e.details?.id) || 0
         keepNow()
         return t('ad.nw.d.conflict', { time: save.theirs })
       }
@@ -381,8 +385,22 @@ async function persist(): Promise<string> {
 }
 // the newest the server has, after another's save came between
 async function reload() {
-  if (!a.value) return
-  try { const x = await deskArticle(a.value.id); kept.value = null; fill(x) } catch (e) { state.error = deskError(e) }
+  if (a.value) {
+    try { const x = await deskArticle(a.value.id); kept.value = null; fill(x) } catch (e) { state.error = deskError(e) }
+    return
+  }
+  // a new one whose first save got there, its answer lost, and changed
+  // elsewhere since: the story it made is opened, and what is typed here is
+  // offered back there (review bea0966 B38…B36-7: the button did nothing)
+  const id = save.id
+  if (!id) return
+  const base = 'nwdesk:' + id
+  const to = placesOf(base).find(k => !keepJSON(k, null)) ?? placesOf(base)[2]
+  keepSet(to, JSON.stringify({ at: new Date().toISOString(), rev: 0, f: toRaw(f) }))
+  wrote = true
+  keepDone()
+  moving = true
+  try { await router.replace(`/admin/news/${id}`) } finally { moving = false }
 }
 const savedLine = computed(() => {
   if (!editable.value) return ''
@@ -423,12 +441,18 @@ interface Kept { at: string; rev: number; f: NewsIn; key?: string }
 // copy not answered yet (keptCopies.ts)
 const kept = shallowRef<Copy<Kept> | null>(null)
 let myPlace = ''
+// this page wrote to its place: until it does, that may be the oldest of
+// three copies not answered, which nothing takes away but a newer one's words
+// (review bea0966 F20…F13-8)
+let wrote = false
+const keepDone = () => { if (wrote) keepDrop(myPlace); wrote = false }
 let keepTimer = 0
 function keepSoon() { clearTimeout(keepTimer); keepTimer = window.setTimeout(keepNow, 600) }
 function keepNow() {
   if (!editable.value || !state.loaded) return
-  if (!dirty.value) { if (save.st !== 'conflict') keepDrop(myPlace); return }
+  if (!dirty.value) { if (save.st !== 'conflict') keepDone(); return }
   if (!worth.value && !a.value) return
+  wrote = true
   keepSet(myPlace, JSON.stringify({ at: new Date().toISOString(), rev: a.value?.rev ?? 0, f: toRaw(f), key: a.value ? undefined : newKey }))
 }
 // lookKept offers what this device kept and the server has not: compared by
@@ -437,6 +461,7 @@ function keepNow() {
 function lookKept(own = '') {
   const s = sortCopies<Kept>(keepBase(), k => { const c = keepJSON<Kept | null>(k, null); return c?.f ? { at: c.at, v: c } : null }, c => sameStory(c.f), own)
   myPlace = s.mine
+  wrote = !!own && own === s.mine
   kept.value = editable.value ? s.offer[0] ?? null : null
   if (editable.value) s.drop.forEach(k => keepDrop(k))
 }
@@ -452,7 +477,7 @@ function useKept() {
   if (!a.value && k.v.key) newKey = k.v.key
   lookKept(k.key)
 }
-function dropKept() { if (kept.value) keepDrop(kept.value.key); lookKept(myPlace) }
+function dropKept() { if (kept.value) keepDrop(kept.value.key); lookKept(wrote ? myPlace : '') }
 
 // ---- the check on the server (§6.1, §13.4): 2 seconds after the editor stops ----
 // the story as it is on the page, every block in its place (the marks name them), empty ones too
@@ -556,10 +581,11 @@ watch(() => storyTexts(f), now => {
 })
 // the story is another one whole (an AI draft used, or put back): its facts came with it
 const refollow = () => { followed = storyTexts(f) }
-// the words were put back (an undo): the facts they had come with them, those still there as they are now
-function factsBack(old: NewsFact[]) {
-  f.facts = old.map(o => f.facts.find(x => x.x === o.x) ?? o)
-  followed = storyTexts(f)
+// the words were put back (an undo): the facts they had come with them (paperText.ts factsAgain)
+function factsBack(old: NewsFact[], lines: string[]) {
+  const now = storyTexts(f)
+  f.facts = factsAgain(old, lines, now, f.facts)
+  followed = now
 }
 
 // ---- a mark's card ----
@@ -783,7 +809,7 @@ async function sheetGo(c: { publish_at: string | null; weight: string }) {
       x = await stepArticle(a.value!.id, m)
     }
     sheet.mode = null
-    keepDrop(myPlace)
+    keepDone()
     fill(x)
   } catch (e) {
     if (e instanceof ApiError && e.code === 'NEWS_CHANGED') { save.st = 'conflict'; save.theirs = fmtDateTime(e.details?.at ?? null); keepNow() }
@@ -1035,7 +1061,7 @@ async function discard() {
   if (!a.value || !confirm(t('ad.nw.d.pd.discard_ask'))) return
   state.busy = true; state.error = ''; more.value = false
   clearTimeout(timer)
-  try { const x = await discardPending(a.value.id); keepDrop(myPlace); fill(x) } catch (e) { state.error = deskError(e) } finally { state.busy = false }
+  try { const x = await discardPending(a.value.id); keepDone(); fill(x) } catch (e) { state.error = deskError(e) } finally { state.busy = false }
 }
 // the words selected in the text, for a note to quote
 const selected = ref('')
@@ -1218,7 +1244,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKey))
               <small v-if="state.uploading" class="muted">{{ t('ad.nw.uploading') }}</small>
             </fieldset>
 
-            <PaperEditor ref="paper" :body="f.body" :editable="editable" :upload="upload" :marks="bodyMarks" :facts="f.facts" @error="e => state.error = e" @mark="openCard" @facts="factsBack" />
+            <PaperEditor ref="paper" :body="f.body" :editable="editable" :upload="upload" :marks="bodyMarks" :facts="f.facts" :lines="() => storyTexts(f)" @error="e => state.error = e" @mark="openCard" @facts="factsBack" />
             <small class="cnt body-cnt" :class="{ over: runes < lim[0] || runes > lim[1] }" data-testid="nf-body-count">{{ t('ad.nw.body_count', { n: runes, min: lim[0], max: lim[1] }) }}</small>
 
             <fieldset v-if="!briefPhone" ref="impactBox" class="impact" :disabled="!editable">

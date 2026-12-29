@@ -1047,7 +1047,7 @@ func scanNews(r pgx.Row) (*newsRow, error) {
 // errNewsChanged: another save came since the page read the news.
 func errNewsChanged(n *newsRow) error {
 	return ErrD(http.StatusConflict, "NEWS_CHANGED", "this news was saved by someone else since you opened it",
-		map[string]any{"rev": n.Rev, "at": n.UpdatedAt})
+		map[string]any{"id": n.ID, "rev": n.Rev, "at": n.UpdatedAt})
 }
 
 var errNewsNotFound = Err(http.StatusNotFound, "NEWS_NOT_FOUND", "no such news")
@@ -1280,7 +1280,9 @@ func (a *App) SaveNews(ctx context.Context, d NewsDesk, id int64, in NewsIn) (in
 // itself and tries again each 10 seconds when no answer came, with what was
 // typed since: the first try may have made the story, and each one after
 // made another (review d70f746 F24-19). The story made is saved over, as the
-// page would have with its number.
+// page would have with its number: unless it was saved elsewhere since, on
+// another device after the answer was lost here (NEWS_CHANGED, with its
+// number; review bea0966 B25…B32-9).
 func (a *App) SaveNewsKeyed(ctx context.Context, d NewsDesk, id int64, in NewsIn, key string) (int64, error) {
 	if id != 0 || key == "" {
 		return a.SaveNews(ctx, d, id, in)
@@ -1290,15 +1292,31 @@ func (a *App) SaveNewsKeyed(ctx context.Context, d NewsDesk, id int64, in NewsIn
 	}
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		scope := fmt.Sprintf("news-new:%d", d.UserID)
-		var made int64
+		var made struct{ ID, Rev int64 }
 		again, err := idemBegin(ctx, tx, scope, key, []byte("new"), &made)
 		if err != nil {
 			return err
 		}
-		if id, err = a.saveNewsTx(ctx, tx, d, made, in); err != nil || again {
+		in := in
+		if again {
+			// two tries at once: the later goes by what the earlier wrote
+			var last []byte
+			if err := tx.QueryRow(ctx, `SELECT response FROM idempotency_records WHERE scope = $1 AND key = $2 FOR UPDATE`, scope, key).Scan(&last); err != nil {
+				return err
+			}
+			if err := json.Unmarshal(last, &made); err != nil {
+				return err
+			}
+			in.Rev = int(made.Rev)
+		}
+		if made.ID, err = a.saveNewsTx(ctx, tx, d, made.ID, in); err != nil {
 			return err
 		}
-		return idemSave(ctx, tx, scope, key, id)
+		if err := tx.QueryRow(ctx, `SELECT rev FROM news_articles WHERE id = $1`, made.ID).Scan(&made.Rev); err != nil {
+			return err
+		}
+		id = made.ID
+		return idemSave(ctx, tx, scope, key, made)
 	})
 	return id, err
 }

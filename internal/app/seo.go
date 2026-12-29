@@ -316,6 +316,13 @@ func (a *App) Sitemap(ctx context.Context, host, reqOrigin, path string) (doc st
 // mallSitemaps are the mall's sitemaps but the news's.
 var mallSitemaps = []string{"/sitemap-mall.xml", "/sitemap-stores.xml", "/sitemap-jobs.xml", "/sitemap-market.xml", "/sitemap-plaza.xml", "/sitemap-events.xml", "/sitemap-homes.xml", fxSitemapPath, "/sitemap-directory.xml"}
 
+// SitemapPaths are the sitemaps there are: the mall's, the news's, and the
+// index of them all. The server answers these; with a list of its own it
+// had none at the rates' (review bea0966 B25…B32-2).
+func SitemapPaths() []string {
+	return append([]string{"/sitemap.xml", "/sitemap-news.xml", "/sitemap-news-archive.xml", "/sitemap-news-pages.xml"}, mallSitemaps...)
+}
+
 // mallSitemap is what a sitemap of the mall lists; ok is false for another path.
 func (a *App) mallSitemap(ctx context.Context, path, origin, reqOrigin string) ([]smURL, bool, error) {
 	var urls []smURL

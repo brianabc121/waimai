@@ -1,13 +1,17 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"fmt"
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 )
 
 func writeFiles(t *testing.T, files map[string]string) string {
@@ -138,9 +142,22 @@ func TestSplitByTimes(t *testing.T) {
 	if len(parts[0]) != 1 || len(parts[1]) != 3 {
 		t.Fatalf("parts: %v", parts)
 	}
-	times, err := readTimes(strings.NewReader("p\tTestA\t1.50\tpass\np\tTestA/sub\t1.00\tpass\nq\tTestB\tx\tpass\nshort\n"))
+	times, err := readTimes(strings.NewReader("p\tTestA\t1.50\tpass\np\tTestA/sub\t1.00\tpass\np\tTestB\tx\tpass\nshort\n"), "p")
 	if err != nil || len(times) != 1 || times["TestA"] != 1.5 {
 		t.Fatalf("times: %v %v", times, err)
+	}
+	// the other packages of the same jobs are not this one's: a test of the
+	// same name is not added to it, and their quick ones do not make a new
+	// test look like nothing (review bea0966 B33-12)
+	all := "m/internal/app\tTestA\t20.00\tpass\nm/internal/app\tTestB\t40.00\tpass\nm/internal/httpapi\tTestA\t7.00\tpass\nm/internal/pricing\tTestC\t0.01\tpass\nm/internal/zapp\tTestD\t0.01\tpass\n"
+	for _, dir := range []string{"./internal/app", "internal/app/"} {
+		times, err = readTimes(strings.NewReader(all), dir)
+		if err != nil || len(times) != 2 || times["TestA"] != 20 || times["TestB"] != 40 {
+			t.Fatalf("times of %s: %v %v", dir, times, err)
+		}
+	}
+	if w := weigher(times)("TestNew"); w != 30 {
+		t.Fatalf("a new test weighs %v, not the mean of the package's", w)
 	}
 }
 
@@ -216,9 +233,12 @@ not json at all
 func TestReport(t *testing.T) {
 	var out, sum, times bytes.Buffer
 	r := newReport(&out)
+	r.start = time.Now()
 	for _, l := range strings.Split(strings.TrimSpace(sample), "\n") {
 		r.line(l)
 	}
+	// alive, and at what: one that hangs ends no test after it (review bea0966 B33-11)
+	r.still(r.start.Add(5*time.Minute + 2*time.Second))
 	r.finish(&sum, 5)
 	if err := r.writeTimes(&times); err != nil {
 		t.Fatal(err)
@@ -226,7 +246,7 @@ func TestReport(t *testing.T) {
 	log := out.String()
 	for _, want := range []string{
 		"=== RUN   TestBad\n    bad_test.go:9: want 2, got 3\n--- FAIL: TestBad (181.00s)\n",
-		"… 2 tests done, 1 failed, 3m2s\n",
+		"… 2 tests done, 1 failed, 5m2s; now at TestHang (5m2s)\n",
 		"q/x_test.go:3:1: syntax error\n",
 		"not json at all\n",
 		"FAIL\tp\t183.0s\n",
@@ -265,5 +285,56 @@ func TestReport(t *testing.T) {
 	none.line("go: unknown flag -racy")
 	if !none.bad() {
 		t.Error("a run with no package is not bad")
+	}
+}
+
+// The line comes by the clock, with no test ending, and nothing is written
+// once it is stopped.
+func TestReportEvery(t *testing.T) {
+	pr, pw := io.Pipe()
+	r := newReport(pw)
+	r.line(`{"Action":"run","Package":"p","Test":"TestHang"}`)
+	stop := r.every(10 * time.Millisecond)
+	line, err := bufio.NewReader(pr).ReadString('\n')
+	if err != nil || !strings.Contains(line, "0 tests done, 0 failed") || !strings.Contains(line, "now at TestHang") {
+		t.Fatalf("%q %v", line, err)
+	}
+	go func() { _, _ = io.Copy(io.Discard, pr) }()
+	stop()
+	pw.Close()
+}
+
+// Job 2 runs the small packages (internal/pricing among them): go list
+// failing for a moment, or answering with a part, is not a job that passed
+// without them (review bea0966 B33-4).
+func TestShardKeepsTheSmallPackages(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("no bash")
+	}
+	for name, c := range map[string]struct {
+		list string
+		ran  bool
+	}{
+		"go list fails":        {"echo m/internal/app; echo m/internal/db; exit 1", false},
+		"go list says nothing": {"exit 0", false},
+		"every package":        {"printf '%s\\n' m/internal/app m/internal/httpapi m/internal/db m/internal/pricing", true},
+	} {
+		dir := t.TempDir()
+		ran := filepath.Join(dir, "ran")
+		// stands in for go, and for goshard, which it "builds"
+		fake := "#!/bin/bash\ncase \"$1 $2\" in\n'list -m') echo m;;\n'list ./...') " + c.list + ";;\n" +
+			"'build -o') printf '#!/bin/bash\\n[ \"$1\" = report ] && cat\\nexit 0\\n' > \"$3\"; chmod +x \"$3\";;\n" +
+			"test*) echo \"$@\" >> " + ran + ";;\nesac\n"
+		if err := os.WriteFile(filepath.Join(dir, "go"), []byte(fake), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(bash, "shard.sh", "2")
+		cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "RUNNER_TEMP="+dir)
+		out, err := cmd.CombinedOutput()
+		got, _ := os.ReadFile(ran)
+		if c.ran != (err == nil) || c.ran != strings.Contains(string(got), "m/internal/db m/internal/pricing") || strings.Contains(string(got), "httpapi") {
+			t.Errorf("%s: %v, ran %q\n%s", name, err, got, out)
+		}
 	}
 }

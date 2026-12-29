@@ -227,4 +227,6 @@ extend({
   'tm.hq.lock_market': ['总部统一了“{channel}”的模板，不能换；可以看看，有喜欢的告诉总部。', 'The head office sets the template of “{channel}”: you can look, not change it. Tell the head office if you like one.'],
   'tm.hq.lock_use': ['总部统一了，不能换', 'Set by the head office'],
   'tm.e.HQ_SETTING': ['总部统一了这个入口的模板和配色，只能挑区块里放的商品、分类和图片', 'The head office sets this look: only the goods, category and pictures in the blocks are yours to pick'],
+  'tm.e.THEME_PRESET_GONE': ['平台已经不提供这一版用的配色，退不回去。可以选那个模板，再换一个配色', 'The platform no longer offers the colour scheme of this one, so it cannot be brought back. Pick its template with another colour scheme'],
+  'tm.e.THEME_GONE': ['平台已经没有这一版用的模板、版本或配色，退不回去', 'The platform no longer has the template, version or colour scheme of this one, so it cannot be brought back'],
 })

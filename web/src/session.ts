@@ -249,17 +249,27 @@ async function leave(): Promise<boolean> {
   // first, as the rider still signed in; photos that are left are deleted
   // below, once the rider said so
   const uid = session.user?.id ?? 0
-  let kept = false
-  try { kept = !apiScope.admin && uid > 0 && (photoTasks(Object.keys(localStorage), uid).length > 0 || !!localStorage.getItem(opsKey(uid))) } catch { /* private mode */ }
-  if (kept) {
-    // the page part did not load: no signal to sign out with either
-    const work = await import('./views/work/leave').catch(() => null)
+  let photos = 0, steps = false
+  try {
+    if (!apiScope.admin && uid > 0) { photos = photoTasks(Object.keys(localStorage), uid).length; steps = !!localStorage.getItem(opsKey(uid)) }
+  } catch { /* private mode */ }
+  let work: typeof import('./views/work/leave') | null = null
+  if (photos || steps) {
+    work = await import('./views/work/leave').catch(() => null) ?? null
+    // the page part did not load: no signal, or a newer version is out and
+    // its file is gone (stale.ts). Photos of theirs would be deleted without
+    // a word, so they stay signed in and try again (review bea0966
+    // F02+F03+F04-1); steps stay on the phone under their name either way.
+    if (!work && photos) { window.alert(t('logout_failed')); return false }
     if (work && !(await work.beforeSignOut(uid))) return false
   }
   if (!(await signOut(() => post(apiScope.admin ? '/admin/auth/logout' : '/auth/logout')))) {
     window.alert(t('logout_failed'))
     return false
   }
+  // the steps still being sent stop here, from whichever page they signed
+  // out: they went on in the next person's name (review bea0966 F02+F03+F04-11)
+  work?.dropQueue()
   localStorage.removeItem(VIEW_KEY)
   localStorage.removeItem(USER_KEY)
   // the workbench's lists of tasks and points name customers, its kept

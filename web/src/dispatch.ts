@@ -186,6 +186,7 @@ extend({
   'dsp.fin.no_perm': ['应交回 {s}。收钱要“核款”权限：这里只确认送到，钱交给店主或经理收。', 'To hand in: {s}. Taking cash in needs the cash permission: this confirms the deliveries; the owner or a manager takes the cash.'],
   'dsp.fin.diff': ['送到已记。实交 {got}，应交回 {owed}，差 {s}，钱没收，请到核款页一单一单核。', 'The deliveries are recorded. Counted {got} of {owed}, {s} apart: no cash was taken in. Check it order by order on the cash page.'],
   'dsp.fin.done': ['{name} 完成：送到 {n} 单，交回 {s}（含零钱 {f}）', '{name} finished: {n} delivered, {s} handed in ({f} of change)'],
+  'dsp.fin.change_cash': ['这一单的找零存不进顾客的余额了，改成找现金：核对金额，再确认一次', 'The change of this order can no longer go into the customer\'s balance and is given in cash: check the amounts and confirm once more'],
   'dsp.fin.lost': ['没收到服务器的回应，这次可能已经记上了。先别改，网好了再点一次：发的还是同一份，不会记两次', 'No answer from the server: this may have gone through already. Leave the sheet as it is and tap again once online: the same is sent, and nothing is recorded twice'],
   'dsp.fin.lost_shut': ['还不知道刚才那次记上没有。关掉以后就不能原样再发了，要先看看板和核款页记上没有。还是要关掉吗？', 'It is not known whether that went through. Once closed, the same cannot be sent again: look at the board and the cash page first. Close it all the same?'],
   'dsp.pick_max': ['一次最多派 {n} 单', 'At most {n} orders at a time'],

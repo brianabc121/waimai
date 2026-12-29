@@ -403,7 +403,7 @@ const tools = useGridTools<Line, Kept>({
   // the row's buying is not shown here
   page: () => false, reload: () => emit('reload'), error,
   draft: {
-    kind: 'waste', ref: () => 0, on: () => page.value && mode.value === 'stock' && !props.prefill, idem: () => key, reidem: k => { key = k },
+    kind: 'waste', ref: () => 0, on: () => page.value && mode.value === 'stock' && !props.prefill, own: () => mode.value === 'stock' && !props.prefill && !props.work, idem: () => key, reidem: k => { key = k; sentAs = '' },
     snap: () => ({ reason_id: f.reason_id, note: f.note, lines: f.lines }),
     restore: d => { f.reason_id = d.reason_id; f.note = d.note; f.lines = d.lines.slice(0, MAX).map(l => ({ ...blank(), ...l })) },
     fits: d => !!d.lines?.some(l => l.stock_item_id),

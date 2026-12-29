@@ -474,7 +474,7 @@ func (al ThemeAlert) Text() string {
 		return fmt.Sprintf("店铺模板 %s %s 自动停用：%d 次打开里 %d 次出错换成了经典（%s），%d 家店退回经典",
 			name, al.Version, factInt(f, "opens"), factInt(f, "bad"), share(factInt(f, "bad"), factInt(f, "opens")), factInt(f, "stores"))
 	case "few_sources":
-		if _, few := f["trial_stores"]; few {
+		if _, few := f["trial_stores"]; few && factInt(f, "sources") < factInt(f, "need") {
 			return fmt.Sprintf("店铺模板 %s %s（试用中，%d 家店）：%d 次打开里 %d 次出错（%s），出错只来自 %d 个网络地址。一家店的设备通常共用一个地址，试用的店又少，所以没有自动停用；可能真的坏了，请尽快看一下，要停就在后台手动停用",
 				name, al.Version, factInt(f, "trial_stores"), factInt(f, "opens"), factInt(f, "bad"), share(factInt(f, "bad"), factInt(f, "opens")), factInt(f, "sources"))
 		}

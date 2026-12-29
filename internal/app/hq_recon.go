@@ -121,6 +121,9 @@ func (a *App) hqStoreNames(ctx context.Context, ids []int64) (map[int64]hqStoreN
 // several. It returns one line per difference (nil when there is none) and
 // only reads.
 func (a *App) CheckHQViews(ctx context.Context, ids []int64, from, to string) ([]string, error) {
+	if len(ids) == 0 {
+		return nil, nil // no store took anything yet: nothing differs
+	}
 	var bad []string
 	same := func(what string, id int64, got *hqRecon, r *Reconcile) {
 		if x := finRecon(r); got.HQFinRecon != x {

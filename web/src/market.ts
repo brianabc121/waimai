@@ -322,6 +322,7 @@ extend({
   'xz.e.banned': ['这个不能在二手里卖（社区规范第 {n} 条）：{words}', 'This cannot be sold here (rule {n}): {words}'],
   'xz.e.repeat': ['24 小时内发过一样的闲置了', 'You listed the same thing in the last 24 hours'],
   'xz.e.ended': ['这件闲置已经卖出或下架了', 'This listing has ended'], 'xz.e.folded': ['被举报，平台处理前暂时隐藏', 'Hidden after reports until the platform decides'],
+  'xz.e.bought': ['购买时间请写成“年-月”，例如 {m}，不能晚于这个月', 'Write when you bought it as year-month, like {m}, not after this month'],
   'xz.e.gone': ['没有找到，可能已删除', 'Not found; it may have been removed'],
   'xz.e.no_place': ['这个位置不在平台的城市里', 'This place is not in a city of the platform'],
   'xz.e.off': ['这个国家暂时没有开放二手闲置', 'Second-hand is not open in this country'], 'xz.e.view': ['这里暂时只能看，还不能发', 'You can look here but not list yet'],

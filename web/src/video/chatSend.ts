@@ -6,7 +6,7 @@
 import { computed, markRaw, reactive, watch } from 'vue'
 import { get } from '../api'
 import { awake, leaving, net, newSender, onItsWay, watchJob, type Job, type Sender } from './sender'
-import { ahead as aheadOf, isWifi } from './rules'
+import { ahead as aheadOf, isWifi, stands } from './rules'
 import { job as postJob, pause as pausePost } from './send'
 import { chatVideoOn } from './shown'
 import { ofWho, onSignedOut } from '../signedOut'
@@ -34,7 +34,7 @@ const live = () => items.filter(i => i.job.step && i.job.step !== 'left' && !don
 export const full = () => live().length > QUEUE_MOST
 export const of = (base: string) => items.filter(i => i.to.base === base)
 // ahead: how many it waits for still
-export const ahead = (it: Item) => { const k = items.indexOf(it); return k < 0 ? 0 : aheadOf(items.map(i => i.job.step), k) }
+export const ahead = (it: Item) => { const k = items.indexOf(it); return k < 0 ? 0 : aheadOf(items.map(i => stands(i.job) ? 'left' : i.job.step), k) }
 
 const until = (ok: () => boolean) => new Promise<void>(go => {
   if (ok()) return go()
@@ -52,6 +52,7 @@ function newItem(to: To, reply = '', cid = cidOf()): Item {
     // one that was picked and never sent, which this page does not show
     replaces: (w: Way) => !w.chat?.asked && !items.some(i => i.job.id === w.id),
     // the one that gave way to it is no more
+    busy: () => items.some(i => i !== it && i.job.making && !i.job.paused),
     replaced: id => { const x = items.find(i => i.job.id === id && i !== it); if (x) { x.s.clear(); remove(x) } },
   } }))
   it = reactive({ cid, to: markRaw(to), s, job: s.job, reply }) as unknown as Item
@@ -118,7 +119,7 @@ watch(() => pinging.value.length > 0, on => {
 
 // a post's video waits while a chat's is made and sent; it goes on after
 let heldPost = false
-const chatGoing = computed(() => items.some(i => i.job.asked && ['try', 'run'].includes(i.job.step)))
+const chatGoing = computed(() => items.some(i => i.job.asked && ['try', 'run'].includes(i.job.step) && !stands(i.job)))
 // also one that comes to be sent only then (review d70f746 F22-13); gone on
 // with by hand, it is left alone
 watch([chatGoing, () => postJob.step === 'run'], ([on, run]) => {

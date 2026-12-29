@@ -126,8 +126,14 @@ function body(): ListingIn {
     meet_note: f.meet_note.trim(), orig_price: Number(f.orig_price) > 0 ? Math.round(Number(f.orig_price) * 100) : 0, bought_on: f.bought_on,
   }
 }
+// Firefox's and Safari's month boxes on a computer are plain ones, where
+// anything can be typed: "2024年3月" was sent and turned down with the
+// server's own English (review bea0966 F11b…-8)
+const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/
 async function publish() {
   if (!ready.value || busy.value) return
+  f.bought_on = f.bought_on.trim()
+  if (f.bought_on && (!MONTH.test(f.bought_on) || f.bought_on > today.slice(0, 7))) { error.value = t('xz.e.bought', { m: today.slice(0, 7) }); return }
   busy.value = true; error.value = ''; showBanned.value = false
   try {
     const out = props.id ? await editListing(Number(props.id), body()) : await createListing(body(), key)
@@ -209,7 +215,7 @@ async function publish() {
         <div class="fld col"><div class="two">
           <label class="col"><span class="small muted">{{ t('xz.f_orig') }}</span>
             <span class="price"><b>{{ cur }}</b><input v-model="f.orig_price" type="number" min="0" step="0.01" inputmode="decimal" data-testid="listing-orig" /></span></label>
-          <label class="col"><span class="small muted">{{ t('xz.f_bought') }}</span><input v-model="f.bought_on" type="month" :max="today.slice(0, 7)" data-testid="listing-bought" /></label></div>
+          <label class="col"><span class="small muted">{{ t('xz.f_bought') }}</span><input v-model="f.bought_on" type="month" :max="today.slice(0, 7)" placeholder="YYYY-MM" data-testid="listing-bought" /></label></div>
           <small class="muted">{{ t('xz.f_more_hint') }}</small></div>
         <div class="fld col"><span>{{ t('xz.f_where') }}</span>
           <input v-model="f.area" maxlength="60" :placeholder="t('xz.f_area')" data-testid="listing-area" />

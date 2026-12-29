@@ -17,10 +17,14 @@
 set -uo pipefail
 
 k=${1:?which backend job, 1 to 3}
-mod=$(go list -m)
+mod=$(go list -m) || exit 2
 case $k in
   1) also=() ;;
-  2) mapfile -t also < <(go list ./... | grep -vx -e "$mod/internal/app" -e "$mod/internal/httpapi") ;;
+  2) # the list first: go list failing inside <( ) would leave the packages out
+     # and the job green (review bea0966 B33-4)
+     all=$(go list ./...) || { echo "::error::go list ./... failed"; exit 2; }
+     mapfile -t also < <(grep -vx -e "$mod/internal/app" -e "$mod/internal/httpapi" <<< "$all")
+     printf '%s\n' "${also[@]}" | grep -qx "$mod/internal/pricing" || { echo "::error::the small packages are not in go list's answer"; exit 2; } ;;
   3) also=("$mod/internal/httpapi") ;;
   *) echo "::error::there is no backend job $k"; exit 2 ;;
 esac

@@ -11,6 +11,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { get, post } from '../../api'
 import { t } from '../../i18n'
 import { shopPhone } from '../../phoneText'
+import { latest } from '../../retry'
 import { session } from '../../session'
 import type { Order } from '../../types'
 import { addDays, dayLabel, hm, mapLink, serviceLines, svcStatusText, svcTone, type HelpCall, type HomeDay } from '../../service'
@@ -21,14 +22,19 @@ const route = useRoute(), router = useRouter()
 const base = computed(() => `/merchant/branches/${session.branchId}`)
 const data = ref<HomeDay | null>(null), error = ref(''), busy = ref(0)
 const day = ref(String(route.query.day || '')), today = ref('')
+// only the last ask counts (review bea0966 F06…F11a-9)
+const loads = latest()
 async function load() {
   if (!session.branchId) return
+  const mine = loads.next()
   try {
-    data.value = await get<HomeDay>(`${base.value}/home-day?day=${day.value}`)
-    if (!today.value) today.value = data.value.day
-    if (!day.value) day.value = data.value.day
+    const d = await get<HomeDay>(`${base.value}/home-day?day=${day.value}`)
+    if (!mine()) return
+    data.value = d
+    if (!today.value) today.value = d.day
+    if (!day.value) day.value = d.day
     error.value = ''
-  } catch (e) { error.value = (e as Error).message }
+  } catch (e) { if (mine()) error.value = (e as Error).message }
 }
 useLive(() => `${base.value}/events`, async () => {
   await load()

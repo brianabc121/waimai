@@ -609,7 +609,7 @@ brian 要“是否显示平台运营的标签由管理员决定，改成可选�
 4. **推迟到第二批**：运营号头像（跟图片上传一起）、Webhook（`ops.job.finished` 等，跟批量任务一起）、`ops_watch`（举报和拉黑多了自动暂停）、`/ops/v1/openapi.json` 和开发者页“运营接口”一节、两个登记式守卫（所有回作者信息的接口登记 `ops` 字段，照 `open_shapes.txt`；新加的计数查询不用 `opsOut` 就挂）。这一批的守卫是 `TestOpsNeverCounts`（商家动态周统计、社区总览）、`TestOpsFollow`（粉丝数）、`TestOpsLabelFloor`（评论的小标、主页和资料卡的说明两档都在）、`TestOpsAccountSignsInNowhere`（运营号的登录一律 `OPS_NOT_ALLOWED`）。
 5. 运营号的评论不进先审（新人前几条先审、没下过单先审都不算它），但照样过敏感词、联系方式、重复内容和 AI 审核；在设了手机区号限制的国家照样能写（运营号没有手机号）。
 6. `ops_actions` 保留 2 年、`ops_refs` 90 天，接在每小时的 `open_api_roll` 任务里清，没加新任务。
-7. 部署：`deploy/nginx.conf` 加了 `/ops/`（和 `/platform/` 一样转给 api），更新时要换新的 nginx.conf（DEPLOY.md 第 30 节）。
+7. 部署：`deploy/nginx.conf` 加了 `/ops/`（和 `/platform/` 一样转给 api），更新时要换新的 nginx.conf（DEPLOY.md 第 30 节）。R13 第 10 批（PR #848）又改过：图片和头像放到 11 MB、批量文件 21 MB、视频一片 41 MB，带图片链接的单条发动态等 135 秒，和接口自己的上限对得上（原来都是 1 MB、30 秒，超过就被 Nginx 挡回）；`TestR13B10NginxLetsTheBigOpsCallsThrough` 照接口的上限核对这份配置。
 
 ### 23.2 第一批下（页面，PR #788，2026-12-26）
 

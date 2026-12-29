@@ -94,6 +94,9 @@ const savedAs = ref(formKey())
 // the text was made from the draft saved: changed since, it is not copied as
 // it is (review 5b80f72 F05a-8)
 const stale = computed(() => draft.value && !!doc.value && formKey() !== savedAs.value)
+// something written here and not saved: asked about before another order is
+// opened in its place (BuyPanel.vue)
+defineExpose({ dirty: () => draft.value && formKey() !== savedAs.value })
 
 // after a save: the lines saved as the server has them, and the lines left
 // empty (a template's) where they were, still a template's; the template is

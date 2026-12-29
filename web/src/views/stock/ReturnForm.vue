@@ -174,7 +174,7 @@ const tools = useGridTools<Line, Kept>({
   put: (l, id, unit) => { l.stock_item_id = id; pick(l); if (unit != null) l.unit_id = unit },
   supplier: () => f.supplier_id, page: () => page.value, reload: () => emit('reload'), error,
   draft: {
-    kind: 'return', ref: () => 0, on: () => page.value, idem: () => key, reidem: k => { key = k },
+    kind: 'return', ref: () => 0, on: () => page.value, idem: () => key, reidem: k => { key = k; sentAs = '' },
     snap: () => ({ supplier_id: f.supplier_id, note: f.note, lines: f.lines }),
     restore: d => {
       f.supplier_id = d.supplier_id; f.note = d.note

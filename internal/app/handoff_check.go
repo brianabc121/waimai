@@ -331,9 +331,16 @@ func triedBy(a Actor) Actor {
 // Read before only, tries sent at once all saw none wrong, and none of them
 // waited: the thousand there are went through in one go (review d70f746
 // B37-6). Who waits by now is refused, a right try too.
+//
+// The orders come before the person's lock, always: a right try has its
+// order locked already, a wrong one asked for it only with its line, and the
+// two sent together waited for each other (review bea0966 B37-3).
 func recordTry(ctx context.Context, tx pgx.Tx, c handoffTry) (triedAs, error) {
 	c.actor = triedBy(c.actor)
 	var out triedAs
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM orders WHERE id = ANY($1) ORDER BY id FOR KEY SHARE`, []int64{c.orderID, c.matchedID}); err != nil {
+		return out, err
+	}
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('handoff-tries:' || $1::text || ':' || ($2::bigint)::text))`,
 		c.actor.Type, c.actor.ID); err != nil {
 		return out, err
@@ -883,6 +890,9 @@ func (a *App) staffCheckAs(ctx context.Context, picks []checkPick, rider int64, 
 		details := map[string]any{"order_id": n.OrderID, "public_no": n.PublicNo, "fails": res.Fails}
 		if n.DaySeq != nil {
 			details["day_seq"], details["seq_day"], details["seq_today"] = *n.DaySeq, n.SeqDay, n.SeqToday
+		}
+		if n.RunNo != 0 {
+			details["run_no"] = n.RunNo // what the sheet calls the bag (B37-4)
 		}
 		if res.WaitUntil != nil {
 			details["wait_until"] = res.WaitUntil

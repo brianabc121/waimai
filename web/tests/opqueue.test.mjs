@@ -101,3 +101,27 @@ test('sendAll waits for a send going on, then sends what came meanwhile', async 
   assert.deepEqual(sent, ['pick', 'fail'])
   assert.equal(q.state.ops.length, 0)
 })
+
+// review bea0966 F02+F03+F04-4: signing out while a send is going on
+test('what the send going on had refused is told with the rest', async () => {
+  const keep = memory()
+  let free
+  const q = opQueue(keep, o => o.id === 'a' ? new Promise((_, no) => { free = () => no({ code: 'NOT_YOURS', status: 403, message: 'no' }) }) : Promise.resolve())
+  q.own(1)
+  q.enqueue(op('a', 10)); q.enqueue(op('b', 11))
+  const soon = () => new Promise(ok => setTimeout(ok, 0))
+  const going = q.send()
+  await soon()
+  const out = q.sendAll()
+  free()
+  await going
+  assert.deepEqual((await out).map(r => r.no), ['N10'])
+  assert.equal(q.state.ops.length, 0)
+  // none going on: what this one had refused, once
+  q.enqueue(op('a', 10))
+  const again = q.sendAll()
+  await soon()
+  free()
+  assert.equal((await again).length, 1)
+  assert.equal((await q.sendAll()).length, 0)
+})

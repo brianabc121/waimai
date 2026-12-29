@@ -185,7 +185,9 @@ async function go() {
       // the change of one of them cannot go into the balance (any more: the switch, or another desk filled what was
       // left of the customer's most): said in words, and the board read again, so that the sheet works out what
       // comes back anew (review d70f746 F14-2)
-      const why = apiChangeError(e.code, d, props.currency)
+      // for the desk, whose sheet has no other way to pick: that one's change is given in cash (review bea0966 F14-9:
+      // it read what the checkout tells the customer)
+      const why = e.code === 'GIVEN_NEEDED' ? apiChangeError(e.code, d, props.currency) : t('dsp.fin.change_cash')
       error.value = d?.public_no ? t('dsp.err_no', { no: String(d.public_no), s: why }) : why
       emit('changed')
     } else error.value = d?.public_no ? t('dsp.err_no', { no: String(d.public_no), s: (e as Error).message }) : (e as Error).message

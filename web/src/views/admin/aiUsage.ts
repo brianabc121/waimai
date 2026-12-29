@@ -54,6 +54,7 @@ extend({
   // a supplier's delivery note read into a receipt (docs/INVENTORY_DESIGN.md §9.3)
   'ai.f.stock_invoice': ['供应商票据识别', 'Supplier note reading'], 'ai.r.stock_note': ['供应商票据 #{id}', 'Supplier note #{id}'],
   'ai.f.training_write': ['培训手册 AI 帮写', 'Training manual writing help'], 'ai.r.training_manual': ['培训手册 #{id}', 'Training manual #{id}'],
+  'ai.f.chat_translate': ['聊天翻译', 'Chat translation'], 'ai.f.job_write': ['职位帮写', 'Job writing help'], 'ai.f.market_fill': ['闲置帮填', 'Second-hand listing help'],
   'ai.f.geo_check': ['AI 抽查', 'AI check'], 'ai.r.geo_check': ['AI 抽查第 {id} 轮', 'AI check run #{id}'], 'ai.r.geo_answer': ['回答 #{id}', 'Answer #{id}'],
   'ai.r.chat_thread': ['店铺会话 #{id}', 'Store conversation #{id}'], 'ai.r.support_thread': ['平台客服会话 #{id}', 'Support conversation #{id}'],
   'ai.r.message': ['顾客消息 #{id}', 'message #{id}'],
@@ -98,7 +99,7 @@ extend({
   'ai.st.done': ['已识别', 'Read'], 'ai.st.failed': ['失败', 'Failed'], 'ai.st.queued': ['排队中', 'Queued'],
 })
 
-export const FEATURES = ['menu_image_read', 'vision_test', 'relay_test', 'relay_check', 'translate_menu', 'translate_platform', 'translate_ui', 'chat_assistant', 'support_assistant', 'assistant_debug', 'community_review', 'translate_post', 'sticker_suggest', 'post_write', 'reco_grow', 'news_tag', 'news_draft', 'translate_news', 'geo_check', 'parcel_label', 'address_parse', 'training_write', 'staff_translate', 'stock_invoice', 'other']
+export const FEATURES = ['menu_image_read', 'vision_test', 'relay_test', 'relay_check', 'translate_menu', 'translate_platform', 'translate_ui', 'chat_assistant', 'support_assistant', 'assistant_debug', 'community_review', 'translate_post', 'sticker_suggest', 'post_write', 'reco_grow', 'news_tag', 'news_draft', 'translate_news', 'geo_check', 'parcel_label', 'address_parse', 'training_write', 'staff_translate', 'stock_invoice', 'helper', 'chat_translate', 'job_write', 'market_fill', 'other']
 
 // a name for a code the page knows, else the code itself
 export const label = (prefix: string, code: string) => (code && has(prefix + code) ? t(prefix + code) : code || '—')

@@ -34,6 +34,8 @@ export interface HeatCity { id: number; name: string; home?: boolean; now?: bool
 export interface PostReach { tier: number; next?: number; next_people?: number; city_n: number; all?: boolean; world?: boolean; pick?: boolean; stay?: HeatStay; back?: boolean; cities: HeatCity[] }
 export type HeatStay = '' | 'off' | 'near' | 'topic' | 'wait' | 'reports' | 'held' | 'local' | 'gamed'
 export const HEAT_ACTIONS = ['reach_hold', 'reach_local', 'heat_gamed']
+// and those that hold for some days, or for good
+export const STOPS = ['mute', 'hire_off_customer', 'house_off', 'market_off']
 // how far a post of one's own is read, in words: its tier and the cities, or
 // its own city and what is missing; second, why it stays (社区记录 and the store's list)
 export function reachWords(r: { tier?: number; next?: number; next_people?: number; home?: string; cities?: string[]; city_n?: number; all?: boolean; world?: boolean; pick?: boolean; stay?: HeatStay; back?: boolean }): { where: string; note: string } {
@@ -443,6 +445,9 @@ extend({
   'fd.a.mute': ['禁言', 'Muted'], 'fd.a.cleanup': ['清理发言', 'Cleaned up'],
   // a person stopped from posting jobs (docs/OPEN_HIRING_DESIGN.md §7.3); ordering goes on
   'fd.a.hire_off_customer': ['停用招聘', 'Stopped from posting jobs'],
+  // the same of homes and second-hand things, and a post taken out of the plaza
+  'fd.a.house_off': ['停用房屋发布', 'Stopped from posting homes'], 'fd.a.market_off': ['停用二手发布', 'Stopped from selling second-hand'],
+  'fd.a.plaza_out': ['动态不在广场显示', 'Post taken out of the plaza'],
   'fd.a_copied': ['不是自己拍的视频', 'A video not your own'], 'fd.a_at': ['视频 {at} 处', 'At {at} of the video'],
   'fd.a_rule': ['违反社区规范第 {rule} 条', 'Rule {rule} of the community'],
   'fd.a_auto': ['系统发现', 'Found by the system'],

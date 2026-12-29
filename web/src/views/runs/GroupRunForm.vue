@@ -101,14 +101,23 @@ const days = computed(() => {
   const list = Array.from({ length: 8 }, (_, i) => addDays(d0, i))
   return f.day && !list.includes(f.day) ? [f.day, ...list] : list
 })
-const cdays = computed(() => f.day ? [addDays(f.day, -1), f.day].filter(d => d >= todayIn(tz.value)) : [])
+// the day before, or the day itself; and the one it has, which may be earlier
+// than both: a run put off keeps its deadline (review bea0966 F18+F19-1)
+const near = computed(() => f.day ? [addDays(f.day, -1), f.day].filter(d => d >= todayIn(tz.value)) : [])
+const cdays = computed(() => {
+  const own = was.value ? dayOf(was.value.closes_at, tz.value) : ''
+  return [...new Set([own, f.cday, ...near.value])].filter(d => d && (!f.day || d <= f.day)).sort()
+})
 // a deadline set by hand stays with the day moved: on the same day, or the
 // day before, whichever it was. Its own day was no longer in the list, and
-// the box was empty while the old one was sent (review d70f746 F19-8).
+// the box was empty while the old one was sent (review d70f746 F19-8). The
+// form being filled moves nothing: opened to change the note, a run put off
+// took three days more of orders.
 watch(() => f.day, (d, old) => {
-  if (!d || cdays.value.includes(f.cday)) return
+  if (!d || !old || near.value.includes(f.cday)) return
   const eve = addDays(d, -1)
-  f.cday = old && f.cday === addDays(old, -1) && cdays.value.includes(eve) ? eve : d
+  if (f.cday === addDays(old, -1) && near.value.includes(eve)) f.cday = eve
+  else if (f.cday === old || f.cday === addDays(old, -1) || f.cday > d) f.cday = d
 })
 
 onMounted(async () => {

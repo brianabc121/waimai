@@ -5,6 +5,7 @@
 import { reactive } from 'vue'
 import { get } from './api'
 import { extend } from './i18n'
+import { platformPage } from './platformPaths'
 
 extend({
   'site.order': ['点餐', 'Order'],
@@ -59,17 +60,12 @@ export function storeStartURL(b: { store_no?: number; slug: string }, code: stri
   return `${u}${/^https?:\/\/[^/]+$/.test(u) ? '/' : ''}?start=${code}`
 }
 
-// The customer's pages of the platform rather than of one store, which a
-// store's own page does not have. Its messages keep to the store and the
-// platform's support (docs/IM_UX_DESIGN.md §5.9).
-// The plaza and people's pages are the platform's too (docs/FEED_PLAZA_DESIGN.md §7.1).
-// The events channel too; an event by itself (/events/ABCD2345) opens, as a
-// store's own events are linked from its posts (review d70f746 F12-14).
-const mallOnly = /^\/(mall(\/|$)|s\/|plaza(\/|$)|news(\/|$)|events(\/?$|\/new$|\/[a-z]{2}\/)|u\/|me\/(favorites|wallet|support|reviews|apply|about|feedback|help|privacy|blocks|news|level|events)(\/|$))/
+// The platform's own pages lead back to the store's (platformPaths.ts). Its
+// messages keep to the store and the platform's support (docs/IM_UX_DESIGN.md §5.9).
 export function ownSiteRedirect(path: string): string | null {
   if (!ownSite()) return null
   if (path === '/checkout' || path === '/me/support/chat') return null
-  if (mallOnly.test(path)) return '/'
+  if (platformPage(path)) return '/'
   // the riders of the store's orders are there too
   if (path.startsWith('/chat/') && path !== `/chat/${ownSlug()}` && !path.startsWith('/chat/rider/')) return '/'
   // the jobs channel is the mall's; a store's own page shows its own jobs (docs/SECONDHAND_JOBS_DESIGN.md §5.4)

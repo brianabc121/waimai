@@ -650,7 +650,7 @@ async function save() {
   try {
     const url = props.fix ? `${props.base}/stock/receipts/${props.fix.id}/correct` : `${props.base}/stock/receipts`
     const d = await post<StockDoc>(url, body, { 'Idempotency-Key': key })
-    if (!props.fix && !props.work) tools.clearKept()
+    tools.clearKept()
     if (!order && !props.fix) {
       const tpl = used.value?.tpl
       if (tpl && keepTpl.value && tplDiffers.value) {
@@ -819,8 +819,8 @@ const tools = useGridTools<Line, Kept>({
   pasted: (l, p) => { if (p.price) { l.price = p.price; l.auto = false } l.invoice = p.invoice; if (p.hand) l.match = undefined },
   page: () => page.value, reload: () => emit('reload'), error,
   draft: {
-    kind: 'receive', ref: () => ord.value?.id ?? 0, on: () => page.value && !props.fix && !props.work && step.value === 'edit',
-    idem: () => key, reidem: k => { key = k },
+    kind: 'receive', ref: () => ord.value?.id ?? 0, on: () => page.value && !props.fix && !props.work && step.value === 'edit', own: () => !props.fix && !props.work,
+    idem: () => key, reidem: k => { key = k; sentAs = '' },
     snap: () => ({ supplier: f.supplier, supplier_id: f.supplier_id, request_id: f.request_id, note: f.note, fee: f.fee, lines: f.lines }),
     restore: d => {
       Object.assign(f, { supplier: d.supplier, supplier_id: d.supplier_id, request_id: d.request_id, note: d.note, fee: d.fee })

@@ -231,7 +231,7 @@ func (in *SignupInput) clean() error {
 		return ErrValidation("one of the fields is too long")
 	}
 	switch in.From {
-	case "site", "login", "me", "jobs":
+	case "site", "login", "me", "jobs", "homes":
 	default:
 		in.From = "other"
 	}

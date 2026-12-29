@@ -58,10 +58,12 @@ export async function keptAs(name: string): Promise<File | null> {
     return f.size > 0 && f.size === readName(name)?.size ? f : null
   } catch { return null }
 }
-export async function kept(id: number, n: number): Promise<File | null> {
+// kept is a piece made before, of at most most bytes: one larger was made
+// again smaller, and the server takes the smaller only.
+export async function kept(id: number, n: number, most = Infinity): Promise<File | null> {
   for (const name of await names(await dir())) {
     const x = readName(name)
-    const f = x?.id === id && x.n === n ? await keptAs(name) : null
+    const f = x?.id === id && x.n === n && x.size <= most ? await keptAs(name) : null
     if (f) return f
   }
   return null

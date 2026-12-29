@@ -17,6 +17,9 @@ import (
 
 // SlowQuery is one query and what it took.
 type SlowQuery struct {
+	// ID is the database's own name of the query: two long ones can read the
+	// same in what is shown of them
+	ID      string  `json:"id"`
 	Query   string  `json:"query"`
 	Calls   int64   `json:"calls"`
 	MeanMS  float64 `json:"mean_ms"`
@@ -108,7 +111,7 @@ func (a *App) SlowQueries(ctx context.Context, by string) (*SlowQueries, error) 
 		compile = `sum(jit_generation_time + jit_inlining_time + jit_optimization_time + jit_emission_time)`
 	}
 	rows, err := a.DB.Query(ctx, `WITH q AS (
-			SELECT min(query) AS query, sum(calls)::bigint AS calls, sum(total_exec_time) AS total,
+			SELECT queryid::text AS id, min(query) AS query, sum(calls)::bigint AS calls, sum(total_exec_time) AS total,
 				sum(total_exec_time) / sum(calls) AS mean, max(max_exec_time) AS most, sum(rows)::float8 / sum(calls) AS rows,
 				`+compile+` AS compile
 			FROM `+schema+`.pg_stat_statements
@@ -116,14 +119,14 @@ func (a *App) SlowQueries(ctx context.Context, by string) (*SlowQueries, error) 
 				AND query ~* '^\s*(--[^\n]*\n\s*)*(select|insert|update|delete|with)\y'
 				AND query !~ 'pg_stat_statements'
 			GROUP BY queryid)
-		SELECT left(query, $1), calls, mean, most, total, coalesce(total / nullif((SELECT sum(total) FROM q), 0), 0), rows, compile / calls
+		SELECT id, left(query, $1), calls, mean, most, total, coalesce(total / nullif((SELECT sum(total) FROM q), 0), 0), rows, compile / calls
 		FROM q `+only+` ORDER BY calls >= $2 DESC, CASE $3 WHEN 'mean' THEN mean WHEN 'compile' THEN compile ELSE total END DESC LIMIT $4`,
 		slowQueryText, least, order, slowQueriesShown)
 	if err == nil {
 		defer rows.Close()
 		for rows.Next() {
 			var q SlowQuery
-			if err := rows.Scan(&q.Query, &q.Calls, &q.MeanMS, &q.MaxMS, &q.TotalMS, &q.Share, &q.Rows, &q.CompileMS); err != nil {
+			if err := rows.Scan(&q.ID, &q.Query, &q.Calls, &q.MeanMS, &q.MaxMS, &q.TotalMS, &q.Share, &q.Rows, &q.CompileMS); err != nil {
 				return nil, err
 			}
 			q.Query = strings.Join(strings.Fields(q.Query), " ")

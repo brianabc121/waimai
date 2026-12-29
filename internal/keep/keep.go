@@ -31,11 +31,17 @@ const readTime = 30 * time.Second
 // Store keeps answers of one kind, by key. What it gives out is shared:
 // nobody may change it.
 type Store[T any] struct {
-	keep    time.Duration
-	max     int
-	mu      sync.Mutex
-	m       map[string]kept[T]
-	gen     uint64 // counts the forgettings: what was read across one is not kept
+	keep time.Duration
+	max  int
+	mu   sync.Mutex
+	m    map[string]kept[T]
+	// now are the answers being worked out, by key. One is taken out as it is
+	// done, or when what it is worked out from changed: then it is not kept,
+	// and who asks after that has a new one worked out. Only those a change is
+	// about: with every write anywhere keeping all of them out, a busy hour
+	// kept none (review bea0966 B58-4).
+	now     map[string]uint64
+	begun   uint64 // how many were
 	reading singleflight.Group
 }
 
@@ -47,7 +53,7 @@ type kept[T any] struct {
 // New keeps up to most answers, each for a time; 0 keeps none, and every
 // request works its answer out.
 func New[T any](keep time.Duration, most int) *Store[T] {
-	return &Store[T]{keep: keep, max: most, m: map[string]kept[T]{}}
+	return &Store[T]{keep: keep, max: most, m: map[string]kept[T]{}, now: map[string]uint64{}}
 }
 
 // Peek answers from memory only.
@@ -74,17 +80,24 @@ func (s *Store[T]) Get(ctx context.Context, key string, read func(context.Contex
 
 // Fresh works the answer out now, for somebody who asked for that, and keeps
 // it for the others.
-func (s *Store[T]) Fresh(ctx context.Context, key string, read func(context.Context) (T, error)) (T, time.Time, error) {
+func (s *Store[T]) Fresh(ctx context.Context, key string, work func(context.Context) (T, error)) (T, time.Time, error) {
 	if s.keep <= 0 {
 		at := time.Now()
-		v, err := read(ctx)
+		v, err := work(ctx)
 		return v, at, err
 	}
+	// joined under the lock: what is in now is still at work, and its done
+	// waits for the lock
 	s.mu.Lock()
-	gen := s.gen
-	s.mu.Unlock()
-	// one that asks after a change does not wait for a reading from before it
-	ch := s.reading.DoChan(strconv.FormatUint(gen, 10)+" "+key, func() (_ any, err error) {
+	n, at := s.now[key]
+	if !at {
+		s.begun++
+		n = s.begun
+		s.now[key] = n
+	}
+	ch := s.reading.DoChan(strconv.FormatUint(n, 10)+" "+key, func() (_ any, err error) {
+		k, read := kept[T]{at: time.Now()}, false
+		defer func() { s.done(key, n, k, read) }()
 		// it runs apart from the request, where nothing else catches a panic
 		defer func() {
 			if p := recover(); p != nil {
@@ -95,13 +108,13 @@ func (s *Store[T]) Fresh(ctx context.Context, key string, read func(context.Cont
 		// nothing of the request: gin uses its context again once it answered
 		ctx, cancel := context.WithTimeout(context.Background(), readTime)
 		defer cancel()
-		k := kept[T]{at: time.Now()}
-		if k.v, err = read(ctx); err != nil {
+		if k.v, err = work(ctx); err != nil {
 			return nil, err
 		}
-		s.put(key, k, gen)
+		read = true
 		return k, nil
 	})
+	s.mu.Unlock()
 	var none T
 	select {
 	case r := <-ch:
@@ -115,10 +128,16 @@ func (s *Store[T]) Fresh(ctx context.Context, key string, read func(context.Cont
 	}
 }
 
-func (s *Store[T]) put(key string, k kept[T], gen uint64) {
+// done ends the working out numbered n, and keeps what it read unless that
+// was forgotten meanwhile.
+func (s *Store[T]) done(key string, n uint64, k kept[T], read bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.gen != gen {
+	if s.now[key] != n {
+		return
+	}
+	delete(s.now, key)
+	if !read {
 		return
 	}
 	if _, there := s.m[key]; !there && len(s.m) >= s.max {
@@ -149,10 +168,6 @@ func (s *Store[T]) dropOldest() {
 func (s *Store[T]) Forget(which func(key string) bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.gen++
-	for key := range s.m {
-		if which == nil || which(key) {
-			delete(s.m, key)
-		}
-	}
+	maps.DeleteFunc(s.m, func(key string, _ kept[T]) bool { return which == nil || which(key) })
+	maps.DeleteFunc(s.now, func(key string, _ uint64) bool { return which == nil || which(key) })
 }

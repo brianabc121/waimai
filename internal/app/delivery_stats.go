@@ -184,6 +184,19 @@ func textMatch(q string, args *sqlArgs) string {
 	return "(" + strings.Join(cond, " OR ") + ")"
 }
 
+// addressDaysMax: a time that long ago the database has no date for (review
+// bea0966 B01…B08-4), and no store is that old.
+const addressDaysMax = 36500
+
+// addressSince is where the last days begin; nil: whenever it was.
+func addressSince(days int) *time.Time {
+	if days <= 0 || days >= addressDaysMax {
+		return nil
+	}
+	t := time.Now().AddDate(0, 0, -days)
+	return &t
+}
+
 // CustomerAddresses pages through every address the scope has delivered to,
 // whenever that was or in the last Days days.
 func (a *App) CustomerAddresses(ctx context.Context, f CustomerAddressFilter) (*CustomerAddressList, error) {
@@ -192,8 +205,8 @@ func (a *App) CustomerAddresses(ctx context.Context, f CustomerAddressFilter) (*
 	if m := textMatch(f.Q, &args); m != "" {
 		w = append(w, m)
 	}
-	if f.Days > 0 {
-		w = append(w, "o.created_at >= "+args.add(time.Now().AddDate(0, 0, -f.Days)))
+	if since := addressSince(f.Days); since != nil {
+		w = append(w, "o.created_at >= "+args.add(*since))
 	}
 	switch f.Source {
 	case "staff":
@@ -259,13 +272,16 @@ func (a *App) CustomerAddresses(ctx context.Context, f CustomerAddressFilter) (*
 
 // AddressOrders lists one store's delivery orders for one customer at one
 // address (and unit), newest first, whatever became of them; brands narrows
-// them to some of the store's brands (nil: all).
-func (a *App) AddressOrders(ctx context.Context, branchID int64, brands []int64, cust, key, unitKey string, p Page) (*MemberOrders, error) {
+// them to some of the store's brands (nil: all), days to the last days (0:
+// all), so that they are those the list of addresses counted.
+func (a *App) AddressOrders(ctx context.Context, branchID int64, brands []int64, cust, key, unitKey string, days int, p Page) (*MemberOrders, error) {
 	const mine = `o.branch_id = $1 AND o.service_type = 'delivery' AND ` + custKey + ` = $2
 		AND o.address_key = $3 AND lower(btrim(o.address_unit)) = $4
-		AND ($5::bigint[] IS NULL OR o.brand_id = ANY($5))`
+		AND ($5::bigint[] IS NULL OR o.brand_id = ANY($5))
+		AND ($6::timestamptz IS NULL OR o.created_at >= $6)`
+	since := addressSince(days)
 	out := &MemberOrders{Items: []MemberOrder{}}
-	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM orders o WHERE `+mine, branchID, cust, key, unitKey, brands).
+	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM orders o WHERE `+mine, branchID, cust, key, unitKey, brands, since).
 		Scan(&out.Total); err != nil {
 		return nil, err
 	}
@@ -274,8 +290,8 @@ func (a *App) AddressOrders(ctx context.Context, branchID int64, brands []int64,
 			o.acceptance_status, o.fulfillment_status, o.total, o.currency, o.address_line, o.member_id IS NOT NULL,
 			COALESCE((SELECT string_agg(i.name || ' ×' || i.qty, '、' ORDER BY i.id) FROM order_items i
 				WHERE i.order_id = o.id AND i.void_reason = ''), '')
-		FROM orders o WHERE `+mine+` ORDER BY o.created_at DESC, o.id DESC LIMIT $6 OFFSET $7`,
-		branchID, cust, key, unitKey, brands, limit, offset)
+		FROM orders o WHERE `+mine+` ORDER BY o.created_at DESC, o.id DESC LIMIT $7 OFFSET $8`,
+		branchID, cust, key, unitKey, brands, since, limit, offset)
 	if err != nil {
 		return nil, err
 	}

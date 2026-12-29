@@ -2,7 +2,7 @@
 // and pasted words become, where a sentence is, and the check tab's rows.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { blankBlock, blockOf, blocksOf, bodyRunes, insertsFor, pasted, shortcut, slashQuery, stillMissing, systemRows, followFacts, markId, nearest, diffChars, diffStory, storyTexts, daysOf } from '../src/views/admin/news/paperText.ts'
+import { blankBlock, blockOf, blocksOf, bodyRunes, factsAgain, insertsFor, pasted, shortcut, slashQuery, stillMissing, systemRows, followFacts, markId, nearest, diffChars, diffStory, storyTexts, daysOf } from '../src/views/admin/news/paperText.ts'
 import { placesOf, sortCopies } from '../src/views/admin/news/keptCopies.ts'
 
 test('a line begun as in chat becomes a heading, a list or a quote', () => {
@@ -228,4 +228,28 @@ test('a copy offered back is not written over', () => {
   kept['nwdesk:5:3'] = { at: '2026-12-25T03:00', v: '第三次' }
   s = look('线上的')
   assert.deepEqual([s.offer.map(c => c.v), s.mine], [['第三次', '又写的'], 'nwdesk:5'])
+})
+
+// Review bea0966 F20+F21+F22+F23+F24+F13-4: a number said twice, the second changed.
+test('the number where the change is, not one like it before', () => {
+  const x = { x: '695', ok: true }
+  const to = (a, b) => followFacts([x], [a], [b])?.facts
+  assert.deepEqual(to('涨到695，明天还是695。', '涨到695，明天还是1695。'), [x, { x: '1695', ok: false }])
+  assert.deepEqual(to('涨到695，明天还是695。', '涨到695，明天还是6950。'), [x, { x: '6950', ok: false }])
+  assert.deepEqual(to('涨到695，明天还是695。', '涨到1695，明天还是695。'), [x, { x: '1695', ok: false }])
+})
+// F20+…-3: an undo takes back the facts with the words, not what changed elsewhere since
+test('facts put back are moved on by what changed since', () => {
+  const five = { x: '5人', ok: true, how: 'ok' }
+  const kept = [five], lines = ['旧标题', '死了5人'] // as it was when AI's title was used
+  // the text became 6 since; the undo is of the title
+  const now = ['旧标题', '死了6人'], had = [{ x: '6人', ok: false }]
+  assert.deepEqual(factsAgain(kept, lines, now, had), had)
+  // ticked meanwhile, it stays so
+  assert.deepEqual(factsAgain(kept, lines, now, [{ x: '6人', ok: true, how: 'ok' }]), [{ x: '6人', ok: true, how: 'ok' }])
+  // nothing changed since: as they were
+  assert.deepEqual(factsAgain(kept, lines, lines, [five]), [five])
+  // one added since and still said is not lost; one no longer said is
+  const added = { x: '马卡蒂市', ok: false }, gone = { x: '帕赛', ok: true }
+  assert.deepEqual(factsAgain(kept, lines, ['旧标题', '死了5人', '马卡蒂市停电'], [five, added, gone]), [five, added])
 })

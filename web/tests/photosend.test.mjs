@@ -103,3 +103,35 @@ test('no room on the phone: said, and the old one is still there', async () => {
   assert.equal(p.photo(345), 'A')
   assert.deepEqual(p.sent, [])
 })
+
+// review bea0966 F02+F03+F04-3, F02+F03+F04-9: a photo there is no room to keep
+test('one the phone has no room for waits for the older one on its way, and takes its place', async () => {
+  let free
+  const p = phone({ photos: { 'work-photo:12:345': 'A' }, send: () => new Promise(ok => { free = ok }) })
+  const order = p.sent
+  const all = p.s.all([345])
+  await Promise.resolve(); await Promise.resolve(); await Promise.resolve()
+  const bare = p.s.bare(345, async () => { order.push([345, 'B']) })
+  await new Promise(ok => setTimeout(ok, 5))
+  assert.deepEqual(order, [[345, 'A']], 'not beside it')
+  free()
+  assert.equal(await bare, 'sent')
+  await all
+  assert.deepEqual(order, [[345, 'A'], [345, 'B']])
+  assert.equal(p.photo(345), null)
+})
+test('it is not sent before the delivery’s own steps, which would lose both', async () => {
+  let sent = 0
+  const p = phone({ photos: { 'work-photo:12:345': 'A' }, waits: [345] })
+  assert.equal(await p.s.bare(345, async () => { sent++ }), 'lost')
+  assert.equal(sent, 0)
+  assert.equal(p.photo(345), 'A')
+})
+test('refused or not answered, the one kept stays', async () => {
+  const p = phone({ photos: { 'work-photo:12:345': 'A' } })
+  assert.equal(await p.s.bare(345, async () => { throw NO(409) }), 'refused')
+  assert.equal(await p.s.bare(345, async () => { throw NO(502) }), 'lost')
+  assert.equal(p.photo(345), 'A')
+  assert.equal(await p.s.bare(345, async () => {}), 'sent')
+  assert.equal(p.photo(345), null)
+})

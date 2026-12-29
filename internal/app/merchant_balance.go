@@ -521,14 +521,12 @@ func (a *App) WithdrawMerchantBalance(ctx context.Context, actor AdminActor, mer
 		if err != nil {
 			return err
 		}
-		if in.Amount > bal.Balance {
-			return errMBShort(bal.Balance, in.Currency)
-		}
 		if in.Kind == MBPayout {
 			// one transfer is written down once: two administrators with the
 			// page open each wrote the same one, and the merchant was owed
 			// less than it was (review d70f746 B45-7). The balance is held, so
-			// the other one is seen here.
+			// the other one is seen here; ahead of what is left, which the
+			// first one mostly took all of (review bea0966 B45-4).
 			var first int64
 			var paid int64
 			var on string
@@ -541,6 +539,9 @@ func (a *App) WithdrawMerchantBalance(ctx context.Context, actor AdminActor, mer
 			} else if !isNoRows(err) {
 				return err
 			}
+		}
+		if in.Amount > bal.Balance {
+			return errMBShort(bal.Balance, in.Currency)
 		}
 		var feeKey *string
 		if err := tx.QueryRow(ctx, `SELECT nextval(pg_get_serial_sequence('merchant_withdrawals', 'id'))`).Scan(&id); err != nil {

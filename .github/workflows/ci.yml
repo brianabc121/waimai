@@ -31,7 +31,7 @@ jobs:
   # part of every run.
   #
   # A pull request that only changes documents (docs/ and .md files, which no
-  # build or test reads) skips the steps and passes: the first step says
+  # build or test reads, but for docs/CI_GUIDE.md) skips the steps and passes: the first step says
   # which, in the job itself, so there is no job to wait for before this one.
   backend:
     name: backend ${{ matrix.shard }}

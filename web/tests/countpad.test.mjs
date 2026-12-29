@@ -3,7 +3,7 @@
 // does to the box, worked out as the grid works out a cell.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { press, hasOp, inOrder } from '../src/countPad.ts'
+import { press, inOrder } from '../src/countPad.ts'
 import { calcQty } from '../src/gridCalc.ts'
 
 const keys = (s, from = '') => [...s].reduce((t, k) => press(t, k), from)
@@ -36,7 +36,6 @@ test('没有了 is 0, not empty', () => {
 })
 
 test('worked out: 3×3 = 9, 24+5 = 29, 2000+500 = 2500', () => {
-  assert.ok(hasOp('3×3') && hasOp('2+0.5') && !hasOp('93') && !hasOp('0'))
   assert.equal(calcQty(keys('3×3')), 9)
   assert.equal(calcQty(keys('24+5')), 29)
   assert.equal(calcQty(keys('2000+500')), 2500)

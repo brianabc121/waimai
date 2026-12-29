@@ -1633,9 +1633,17 @@ func (a *App) MissedSwap(ctx context.Context, swapID, riderID int64, why string)
 			return errRiderSwapGone
 		}
 		if why == "nobody" {
-			if _, err := tx.Exec(ctx, `UPDATE rider_swaps SET lost_at = now() WHERE trouble_id = $1 AND to_rider_id = $2 AND status = 'going'`,
-				s.TroubleID, riderID); err != nil {
+			all, err := tx.Exec(ctx, `UPDATE rider_swaps SET lost_at = now() WHERE trouble_id = $1 AND to_rider_id = $2 AND status = 'going'`,
+				s.TroubleID, riderID)
+			if err != nil {
 				return err
+			}
+			// it is so of every bag they went for: the desk reads the others
+			// again too, not this one alone (review bea0966 B37-1)
+			if all.RowsAffected() > 1 {
+				if err := notify(ctx, tx, Event{BranchID: o.BranchID}); err != nil {
+					return err
+				}
 			}
 			if err := audit(ctx, tx, o.BranchID, o.ID, actor, "delivery.swap_missed", map[string]any{"rider_id": riderID,
 				"from_rider_id": s.FromRiderID, "swap_id": s.ID, "why": why}); err != nil {
