@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"log"
 	"net/http"
 	"slices"
 	"strconv"
@@ -56,6 +57,8 @@ type HelperEval struct {
 	Error      string     `json:"error"`
 	CreatedAt  time.Time  `json:"created_at"`
 	FinishedAt *time.Time `json:"finished_at"`
+	// Auto: the weekly check ran it (docs/HELPER_GROW_DESIGN.md ZS78)
+	Auto bool `json:"auto"`
 	// with one run only: each question, in the set's order
 	Results []HelperEvalRow `json:"results,omitempty"`
 }
@@ -95,11 +98,11 @@ type HelperEvals struct {
 const helperEvalCols = `e.id, COALESCE(u.display_name, ''), e.status, e.model, e.catalog, e.platform_v, e.n, e.done, e.top1, e.top3, e.in_cands,
 	e.right_n, e.choose_n, e.none_n, e.wrong_n, e.failed_n, e.error, e.created_at, e.finished_at,
 	(e.old_cost_usd + COALESCE((SELECT sum(cost_usd) FROM ai_calls WHERE ref_kind = 'helper_eval' AND ref_id = e.id), 0))::float8,
-	(e.old_calls + (SELECT count(*) FROM ai_calls WHERE ref_kind = 'helper_eval' AND ref_id = e.id))::int`
+	(e.old_calls + (SELECT count(*) FROM ai_calls WHERE ref_kind = 'helper_eval' AND ref_id = e.id))::int, e.auto`
 
 func scanHelperEval(r interface{ Scan(...any) error }, e *HelperEval, more ...any) error {
 	return r.Scan(append([]any{&e.ID, &e.By, &e.Status, &e.Model, &e.Catalog, &e.PlatformV, &e.N, &e.Done, &e.Top1, &e.Top3, &e.InCands,
-		&e.Right, &e.Choose, &e.None, &e.Wrong, &e.Failed, &e.Error, &e.CreatedAt, &e.FinishedAt, &e.CostUSD, &e.Calls}, more...)...)
+		&e.Right, &e.Choose, &e.None, &e.Wrong, &e.Failed, &e.Error, &e.CreatedAt, &e.FinishedAt, &e.CostUSD, &e.Calls, &e.Auto}, more...)...)
 }
 
 // helperEvalCut marks the runs cut off by a restart as failed.
@@ -187,6 +190,13 @@ var errHelperEvalRunning = Err(http.StatusConflict, "HELPER_EVAL_RUNNING", "an e
 // HelperStartEval starts a run of the test set; it goes on after the
 // request, and its page shows how far it is.
 func (a *App) HelperStartEval(ctx context.Context, by int64) (*HelperEval, error) {
+	return a.helperStartEval(ctx, by, 0)
+}
+
+// helperStartEval starts a run; weekly: the weekly check's run of
+// helper_learn_runs it is for (helper_weekly.go), which compares it with
+// the week before's when it is done.
+func (a *App) helperStartEval(ctx context.Context, by, weekly int64) (*HelperEval, error) {
 	if err := a.helperEvalCut(ctx); err != nil {
 		return nil, err
 	}
@@ -215,13 +225,18 @@ func (a *App) HelperStartEval(ctx context.Context, by int64) (*HelperEval, error
 	var id int64
 	// one at a time: helper_evals_running says no to a second, begun in the
 	// same moment too (B57b-4)
-	err = a.DB.QueryRow(ctx, `INSERT INTO helper_evals (by_admin, model, catalog, platform_v, n) VALUES ($1, $2, $3, $4, $5) RETURNING id`,
-		nullID(by), model, helperCatalogVersion(), pv, len(qs)).Scan(&id)
+	err = a.DB.QueryRow(ctx, `INSERT INTO helper_evals (by_admin, model, catalog, platform_v, n, auto) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+		nullID(by), model, helperCatalogVersion(), pv, len(qs), weekly > 0).Scan(&id)
 	if isUnique(err, "helper_evals_running") {
 		return nil, errHelperEvalRunning
 	}
 	if err != nil {
 		return nil, err
+	}
+	if weekly > 0 {
+		if _, err := a.DB.Exec(ctx, `UPDATE helper_learn_runs SET eval_id = $2 WHERE id = $1`, weekly, id); err != nil {
+			return nil, err
+		}
 	}
 	// its own context: the request's goes with the request
 	go a.runHelperEval(context.Background(), ov, id, by, model, step, qs)
@@ -229,6 +244,12 @@ func (a *App) HelperStartEval(ctx context.Context, by int64) (*HelperEval, error
 }
 
 func (a *App) runHelperEval(ctx context.Context, ov *help.Overlay, id, by int64, model string, step AssistStep, qs []help.Question) {
+	// the weekly check's is compared with the week before's once it ends (ZS78)
+	defer func() {
+		if err := a.helperEvalWeekly(context.WithoutCancel(ctx), id); err != nil {
+			log.Printf("helper weekly: %v", err)
+		}
+	}()
 	ctx, cancel := context.WithTimeout(ctx, helperEvalStale)
 	defer cancel()
 	rows := make([]HelperEvalRow, len(qs))

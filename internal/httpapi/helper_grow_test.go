@@ -273,3 +273,35 @@ func TestHelperLearnedAPI(t *testing.T) {
 	}
 	owner.want(401, "UNAUTHENTICATED", "GET", "/admin/helper/learned", nil)
 }
+
+// TestHelperWeeklyAPI: 立刻体检一次, 看过了，继续学 and the list for the
+// people who write the code (docs/HELPER_GROW_DESIGN.md ZS78, ZS64), the
+// platform's only.
+func TestHelperWeeklyAPI(t *testing.T) {
+	f := newFixture(t)
+	admin, owner := adminClient(t), login(t, f.owner)
+	keepIntegrations(t)
+	// no evaluation of its own beside the tests of the evaluation
+	admin.want(200, "", "PUT", "/admin/settings", map[string]any{"values": map[string]string{"HELPER_MODEL_ON": "false"}})
+	t.Cleanup(func() {
+		admin.want(200, "", "PUT", "/admin/settings", map[string]any{"values": map[string]string{"HELPER_MODEL_ON": ""}})
+		_, _ = a.DB.Exec(context.Background(), `DELETE FROM helper_learn_runs WHERE kind = 'weekly'`)
+		_, _ = a.DB.Exec(context.Background(), `DELETE FROM helper_fixes`)
+	})
+	w := admin.want(200, "", "POST", "/admin/helper/learn/weekly", nil)
+	check, _ := w["check"].(map[string]any)
+	if w["id"] == nil || check == nil || check["search"] == nil || check["hit"] != nil || check["model_why"] != "no_model" {
+		t.Fatalf("the check at once: %v", w)
+	}
+	if grow := admin.want(200, "", "GET", "/admin/helper/grow", nil); grow["weekly"] == nil || grow["frozen"] != false {
+		t.Fatalf("the check on the tab: %v %v", grow["weekly"], grow["frozen"])
+	}
+	admin.want(200, "", "POST", "/admin/helper/learn/resume", nil)
+	if got := admin.want(200, "", "GET", "/admin/helper/fixes?side=merchant", nil); got["items"] == nil {
+		t.Fatalf("the list: %v", got)
+	}
+	admin.want(422, "VALIDATION", "POST", "/admin/helper/fixes/1/fixed", nil)
+	admin.want(404, "NOT_FOUND", "POST", "/admin/helper/fixes/999999999/done", nil)
+	owner.want(401, "UNAUTHENTICATED", "POST", "/admin/helper/learn/weekly", nil)
+	owner.want(401, "UNAUTHENTICATED", "GET", "/admin/helper/fixes", nil)
+}

@@ -86,6 +86,7 @@ const whoOf = (x: Learned) => x.kind === 'order' ? t('ad.fh.l.chose', { p: fmtN(
 const fmtN = (n: number) => String(Math.round(n * 10) / 10)
 const whyText = (x: { why?: string; why_entry?: { title: string } }) => x.why ? t('ad.fh.l.why.' + learnWhy(x.why), { e: x.why_entry?.title ?? x.why }) : ''
 const pointsTo = (x: Learned) => x.kind === 'order' ? t('ad.fh.l.first', { e: x.entries[0]?.title ?? '—' }) : x.entries.map(e => e.title).join('、')
+// a tip (第三批下, ZS61): its phrase is the page it is said on
 // an answer's checks say what it was checked as (§8, ZS71, ZS67)
 const whyOf = (x: LearnedOf, v: string) => v === 'same' || (x.checks.same && v === x.checks.same) ? t('ad.fh.l.why.same', { e: x.why_entry?.title ?? v }) : t('ad.fh.l.why.' + learnWhy(v), { e: x.why_entry?.title ?? v })
 
@@ -97,6 +98,13 @@ const checks = computed<Check[]>(() => {
   if (!x) return []
   const c = x.checks, out: Check[] = []
   const of = (k: string, v: string, okText: string) => out.push([k, v === 'ok' ? true : v ? false : null, v === 'ok' ? okText : v ? whyOf(x, v) : t('ad.fh.l.c.not_run')])
+  if (x.kind === 'tip') {
+    // a tip is put together from the catalog's words, never by a model (ZS61)
+    of('people', c.people, t('ad.fh.l.c.people_card', { p: fmtN(x.count.people), s: x.stores }))
+    out.push(['tip_page', c.people === 'ok' ? true : null, t('ad.fh.l.c.tip_page_ok')])
+    of('tip_text', c.phrase, t('ad.fh.l.c.tip_text_ok'))
+    return out
+  }
   if (isCard(x)) {
     of('people', c.people, t('ad.fh.l.c.people_card', { p: fmtN(x.count.people), s: x.stores }))
     of('money', c.money ?? '', t('ad.fh.l.c.money_ok'))
@@ -124,7 +132,7 @@ const chose = computed(() => {
   if (!x || x.kind !== 'order') return []
   return x.entries.map(e => ({ ...e, n: x.chose[e.id] ?? 0 }))
 })
-const learnedOf = (r: LearnRun) => (r.counts.word ?? 0) + (r.counts.order ?? 0) + (r.counts.card ?? 0)
+const learnedOf = (r: LearnRun) => (r.counts.word ?? 0) + (r.counts.order ?? 0) + (r.counts.card ?? 0) + (r.counts.tip ?? 0)
 // the trial's two halves (ZS74)
 const trial = computed(() => {
   const x = open.value
@@ -162,7 +170,9 @@ const heldOf = (r: LearnRun) => Object.values(r.held ?? {}).reduce((a, b) => a +
             <th>{{ t('ad.fh.l.status') }}</th><th class="right">{{ t('ad.fh.l.used') }}</th></tr></thead>
           <tbody><tr v-for="x in list.items" :key="x.id" class="fh-learn-row" :class="{ sel: open?.id === x.id }" data-testid="fh-learned-row" @click="show(x)">
             <td><span class="fh-chip" :class="'k-' + x.kind">{{ t('ad.fh.l.k.' + x.kind) }}</span></td>
-            <td><b data-testid="fh-learned-phrase">{{ x.phrase }}</b> → {{ pointsTo(x) }}<div v-if="x.card" class="muted small">「{{ cardTitle(x) }}」</div>
+            <td><template v-if="x.kind === 'tip'"><span class="muted small">{{ t('ad.fh.l.tip_on') }}</span> <b data-testid="fh-learned-phrase">{{ x.phrase }}</b> → {{ pointsTo(x) }}
+              <div v-if="x.tip" class="muted small" data-testid="fh-learned-tip">“{{ x.tip }}”</div></template>
+              <template v-else><b data-testid="fh-learned-phrase">{{ x.phrase }}</b> → {{ pointsTo(x) }}</template><div v-if="x.card" class="muted small">「{{ cardTitle(x) }}」</div>
               <div v-if="x.status === 'hold' || x.status === 'withdrawn'" class="muted small">{{ whyText(x) }}</div></td>
             <td class="nowrap small">{{ t('ad.fh.side.' + x.side) }} · {{ langName(x.lang) }}</td>
             <td class="nowrap small">{{ whoOf(x) }}</td>
@@ -179,6 +189,10 @@ const heldOf = (r: LearnRun) => Object.values(r.held ?? {}).reduce((a, b) => a +
         <div class="muted small">{{ t('ad.fh.side.' + open.side) }} · {{ langName(open.lang) }} · {{ t('ad.fh.l.since', { d: fmtDate(open.live_at ?? open.created_at) }) }} · #{{ open.id }}</div>
         <div v-if="open.status === 'hold' || open.status === 'withdrawn'" class="banner" :class="open.red ? 'bad' : ''">{{ t('ad.fh.l.st.' + open.status) }}：{{ open.why === 'same' ? whyOf(open, 'same') : whyText(open) }}</div>
         <div v-if="open.status === 'waiting'" class="banner" data-testid="fh-learned-waiting"><b>{{ t('ad.fh.l.wait_h') }}</b> {{ t('ad.fh.l.wait_hint', { d: fmtDate(open.wait_until ?? null) }) }}</div>
+        <template v-if="open.tip">
+          <h4>{{ t('ad.fh.l.tip_h') }}</h4>
+          <div class="fh-form" data-testid="fh-learned-tip-of">“{{ open.tip }}”<div class="muted small">{{ t('ad.fh.l.tip_where', { p: open.phrase }) }}</div></div>
+        </template>
         <template v-if="open.card">
           <h4>{{ t('ad.fh.l.card') }}</h4>
           <div class="fh-form fh-card-shown" data-testid="fh-learned-card"><b>{{ cardTitle(open) }}</b><div>{{ cardSay(open) }}</div></div>

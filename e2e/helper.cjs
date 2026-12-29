@@ -408,7 +408,37 @@ try {
   expect(await admin.locator(`${tid('fh-learn-kind')} option[value="card"]`).count() === 1, 'answers among the kinds learned')
   await admin.waitForSelector(tid('fh-wishes'))
   expect((await admin.locator(tid('fh-wishes')).innerText()).includes('已经帮你记下了'), 'the wishes say the hippo notes them')
-  step('成长: what is kept, week by week, when it learns and what it learned last, and what people want that is not there')
+  // 第三批下: the tips it writes among the kinds (ZS61); 每周一体检 at once
+  // (ZS78), with the model off so that no evaluation of its own runs beside
+  // the one run by hand below: the first is only counted; the list for the
+  // people who write the code (ZS64), as one text to copy
+  expect(await admin.locator(`${tid('fh-learn-kind')} option[value="tip"]`).count() === 1, 'tips among the kinds learned')
+  // (the worker may have checked this week already, as the server came up)
+  await api('PUT', '/admin/settings', { values: { HELPER_MODEL_ON: 'false' } })
+  const [ran] = await Promise.all([
+    admin.waitForResponse(r => r.url().endsWith('/admin/helper/learn/weekly') && r.request().method() === 'POST'),
+    admin.click(tid('fh-weekly-run')),
+  ])
+  const week = await ran.json()
+  expect(ran.ok() && week.check.search.n >= 330 && week.check.search.top3 > 0, `the check at once: ${ran.status()} ${JSON.stringify(week.check?.search)}`)
+  await api('PUT', '/admin/settings', { values: { HELPER_MODEL_ON: '' } })
+  await admin.waitForSelector(`${tid('fh-weekly-run')}:not([disabled])`)
+  await admin.waitForFunction(n => document.querySelector('[data-testid=fh-weekly]')?.textContent?.includes(n + ' 句测试句'), week.check.search.n)
+  const verdict = await admin.locator(tid('fh-weekly-verdict')).innerText()
+  expect(verdict.includes('第一次体检') || verdict.includes('没有变差'), `the check: ${verdict}`)
+  expect(/\d+\.\d%/.test(await admin.locator(tid('fh-weekly-top3')).innerText()), 'the search in the first three, in points')
+  // the model off: no evaluation of its own, or the one the worker ran stands
+  const why = admin.locator(tid('fh-weekly-model-why'))
+  expect(await why.count() ? (await why.innerText()).includes('模型评测没跑') : await admin.locator(tid('fh-weekly-model_right')).count() === 1, 'the model: run, or why not')
+  await admin.waitForSelector(tid('fh-grow-r-check'))
+  await admin.waitForSelector(`${tid('fh-fixes')} ${tid('fh-fix')}, ${tid('fh-fixes-empty')}`)
+  if (await admin.locator(tid('fh-fix')).count()) {
+    await admin.click(tid('fh-fixes-copy'))
+    await admin.waitForSelector(tid('fh-fixes-text'))
+    expect((await admin.locator(tid('fh-fixes-text')).inputValue()).startsWith('# 功能助手给开发的改进单'), 'the list as one text')
+  }
+  await shot(admin, 'fh9-grow-weekly')
+  step('成长: what is kept, week by week, when it learns and what it learned last, and what people want that is not there; the weekly check and the list')
   await admin.click(tid('fh-tab-misses'))
   const miss = admin.locator(tid('fh-miss'), { hasText: '怎么退钱给顾客' }).first()
   await miss.waitFor()
@@ -489,6 +519,7 @@ try {
   // 先给我看再用 (ZS80) is off unless the platform turns it on; answers are learned
   await admin.waitForSelector(`${tid('fh-learn-review')}:not(:checked)`)
   await admin.waitForSelector(`${tid('fh-learn-kind-card')}:checked`)
+  await admin.waitForSelector(`${tid('fh-learn-kind-tip')}:checked`)
   step('the word taken away again; every tip with its numbers, paused and let go; the switches as they are')
   await owner.click(tid('helper-search-box'))
   await owner.waitForSelector(tid('helper-panel'))

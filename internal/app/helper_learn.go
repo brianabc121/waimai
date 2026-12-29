@@ -62,18 +62,21 @@ type HelperLearnLimits struct {
 	Cards      int `json:"cards"`
 	TrialDays  int `json:"trial_days"`
 	TrialUses  int `json:"trial_uses"`
+	// Tips: written a night at most (ZS61, ZS70); a tip wants the people
+	// and merchants of an answer
+	Tips int `json:"tips"`
 }
 
 var defaultHelperLearnLimits = HelperLearnLimits{People: 3, Stores: 2, OrderPeople: 5, OrderShare: 60, Words: 50, Orders: 50, Week: 3, WatchDays: 14, WatchUses: 30,
-	CardPeople: 5, CardStores: 2, Cards: 5, TrialDays: 14, TrialUses: 20}
+	CardPeople: 5, CardStores: 2, Cards: 5, TrialDays: 14, TrialUses: 20, Tips: 3}
 
 // parseHelperLearnLimits reads HELPER_LEARN_LIMITS: "people:3 stores:2
 // order_people:5 order_share:60 words:50 orders:50 week:3 watch_days:14
 // watch_uses:30 card_people:5 card_stores:2 cards:5 trial_days:14
-// trial_uses:20"; what it leaves out keeps its default.
+// trial_uses:20 tips:3"; what it leaves out keeps its default.
 func parseHelperLearnLimits(v string) (HelperLearnLimits, error) {
 	l := defaultHelperLearnLimits
-	bad := ErrValidation(`HELPER_LEARN_LIMITS is like "people:3 stores:2 order_people:5 order_share:60 words:50 orders:50 week:3 watch_days:14 watch_uses:30 card_people:5 card_stores:2 cards:5 trial_days:14 trial_uses:20"`)
+	bad := ErrValidation(`HELPER_LEARN_LIMITS is like "people:3 stores:2 order_people:5 order_share:60 words:50 orders:50 week:3 watch_days:14 watch_uses:30 card_people:5 card_stores:2 cards:5 trial_days:14 trial_uses:20 tips:3"`)
 	for _, part := range strings.Fields(v) {
 		k, n, ok := strings.Cut(part, ":")
 		x, err := strconv.Atoi(n)
@@ -112,6 +115,8 @@ func parseHelperLearnLimits(v string) (HelperLearnLimits, error) {
 			l.TrialDays = x
 		case "trial_uses":
 			l.TrialUses = x
+		case "tips":
+			l.Tips = x
 		default:
 			return l, bad
 		}
@@ -131,8 +136,9 @@ func helperLearnLimitsFor(v string) HelperLearnLimits {
 var badHelperLearn sync.Once
 
 // helperLearnKinds are what may be learned (HELPER_LEARN_KINDS): words,
-// orders, experience, and (第三批) answers and their "你想做哪个？" (card).
-var helperLearnKinds = []string{"word", "order", "exp", "card"}
+// orders, experience, and (第三批) answers and their "你想做哪个？" (card),
+// and the tips it writes (tip, ZS61).
+var helperLearnKinds = []string{"word", "order", "exp", "card", "tip"}
 
 // parseHelperLearnKinds reads HELPER_LEARN_KINDS: the kinds learned, by
 // spaces; "" all of them.
@@ -149,7 +155,7 @@ func parseHelperLearnKinds(v string) (map[string]bool, error) {
 			continue
 		}
 		if !slices.Contains(helperLearnKinds, k) {
-			return nil, ErrValidation(`HELPER_LEARN_KINDS is the kinds learned, of "word order exp card", or "none"`)
+			return nil, ErrValidation(`HELPER_LEARN_KINDS is the kinds learned, of "word order exp card tip", or "none"`)
 		}
 		out[k] = true
 	}
@@ -599,7 +605,7 @@ func (a *App) HelperLearnDue(ctx context.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	return run.Counts["word"] + run.Counts["order"] + run.Counts["card"], nil
+	return run.Counts["word"] + run.Counts["order"] + run.Counts["card"] + run.Counts["tip"], nil
 }
 
 // HelperLearnNow runs the learning at once (the platform's 立刻学一次, the
@@ -645,6 +651,22 @@ func (a *App) helperLearnRun(ctx context.Context, runID int64) (*HelperLearnRun,
 	if err := a.helperWatch(ctx, lim, run); err != nil {
 		return nil, err
 	}
+	if err := a.helperTipWatch(ctx, lim, run); err != nil {
+		return nil, err
+	}
+	// the weekly check came out worse (ZS78): only what was learned is
+	// watched, nothing new learned, until the platform says to go on
+	frozen, err := a.helperFrozen(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if frozen {
+		run.Counts["frozen"] = 1
+		if err := a.helperLearnSweep(ctx); err != nil {
+			return nil, err
+		}
+		return a.helperLearnEnd(ctx, run, true)
+	}
 	// the answers in trial (ZS74), and what waited for the platform too long (ZS80)
 	if err := a.helperTrials(ctx, lim, run); err != nil {
 		return nil, err
@@ -685,6 +707,10 @@ func (a *App) helperLearnRun(ctx context.Context, runID int64) (*HelperLearnRun,
 	if err := l.write(ctx); err != nil {
 		return nil, err
 	}
+	// the tips it writes on the pages people ask on (ZS61)
+	if err := l.tips(ctx); err != nil {
+		return nil, err
+	}
 	if kinds["exp"] {
 		if err := a.helperLearnExp(ctx, sigs, run); err != nil {
 			return nil, err
@@ -696,10 +722,15 @@ func (a *App) helperLearnRun(ctx context.Context, runID int64) (*HelperLearnRun,
 	if err := a.helperLearnSweep(ctx); err != nil {
 		return nil, err
 	}
+	return a.helperLearnEnd(ctx, run, false)
+}
+
+// helperLearnEnd writes down what the night did.
+func (a *App) helperLearnEnd(ctx context.Context, run *HelperLearnRun, frozen bool) (*HelperLearnRun, error) {
 	counts, _ := json.Marshal(run.Counts)
 	held, _ := json.Marshal(run.Held)
-	err = a.DB.QueryRow(ctx, `UPDATE helper_learn_runs SET ended_at = now(), counts = $2, held = $3 WHERE id = $1 RETURNING day::text, started_at, ended_at`,
-		runID, counts, held).Scan(&run.Day, &run.Started, &run.Ended)
+	err := a.DB.QueryRow(ctx, `UPDATE helper_learn_runs SET ended_at = now(), counts = $2, held = $3, frozen = $4 WHERE id = $1 RETURNING day::text, started_at, ended_at`,
+		run.ID, counts, held, frozen).Scan(&run.Day, &run.Started, &run.Ended)
 	return run, err
 }
 
@@ -1288,6 +1319,22 @@ func (a *App) helperLearnApply(ctx context.Context, id int64) error {
 			return err
 		}
 	}
+	if kind == "tip" {
+		// a tip learned again starts afresh: what paused it before is let
+		// go, and ZS47 counts from now, as the platform's 恢复 does (ZS61)
+		tip := help.AutoTipID(side, id)
+		tag, err := tx.Exec(ctx, `DELETE FROM helper_tip_paused WHERE tip_id = $1`, tip)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() > 0 {
+			if _, err := tx.Exec(ctx, `INSERT INTO helper_tip_counted (tip_id, since, shown_before, ignored_before)
+				SELECT $1, current_date, COALESCE(sum(shown), 0), COALESCE(sum(ignored), 0) FROM helper_tip_daily WHERE tip_id = $1 AND day = current_date
+				ON CONFLICT (tip_id) DO UPDATE SET since = EXCLUDED.since, shown_before = EXCLUDED.shown_before, ignored_before = EXCLUDED.ignored_before`, tip); err != nil {
+				return err
+			}
+		}
+	}
 	if _, err := tx.Exec(ctx, `UPDATE helper_learned SET status = 'watch', why = '', live_at = now(), watch_until = now() + make_interval(days => $2),
 		uses = 0, good = 0, bad = 0, wait_until = NULL, updated_at = now() WHERE id = $1`, id, lim.WatchDays); err != nil {
 		return err
@@ -1385,7 +1432,7 @@ func (a *App) helperLearnTidy(ctx context.Context, run *HelperLearnRun) error {
 			}
 		}
 		switch {
-		case x.kind == "word" && gone, x.kind == "order" && len(kept) == 0, (x.kind == "card" || x.kind == "choose") && gone:
+		case x.kind == "word" && gone, x.kind == "order" && len(kept) == 0, (x.kind == "card" || x.kind == "choose" || x.kind == "tip") && gone:
 			if err := a.helperWithdraw(ctx, x.id, "gone", false, 0); err != nil {
 				return err
 			}
@@ -1437,7 +1484,7 @@ func (a *App) helperMerged(ctx context.Context, id int64) error {
 func (a *App) helperWatch(ctx context.Context, lim HelperLearnLimits, run *HelperLearnRun) error {
 	rows, err := a.DB.Query(ctx, `SELECT l.id, l.side, l.lang, l.kind, l.phrase, l.entries, l.status, l.locked, l.live_at, l.watch_until, COALESCE(c.id, 0)
 		FROM helper_learned l LEFT JOIN helper_cards c ON c.learned_id = l.id
-		WHERE l.status IN ('watch', 'live') AND l.live_at IS NOT NULL`)
+		WHERE l.status IN ('watch', 'live') AND l.live_at IS NOT NULL AND l.kind <> 'tip'`)
 	if err != nil {
 		return err
 	}

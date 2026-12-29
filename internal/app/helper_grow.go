@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"time"
@@ -42,6 +43,13 @@ type HelperGrowWeek struct {
 	WalkMissing int `json:"walk_missing"`
 	// what the model cost, of all sides (null with a side picked)
 	CostUSD *float64 `json:"cost_usd"`
+	// what the nights learned (第三批下, the report of ZS79), of all sides:
+	// things learned, things everyone's now (out of a trial, a watch),
+	// taken back (did badly, or gone from the catalog), held
+	Learned   int `json:"learned"`
+	Promoted  int `json:"promoted"`
+	Withdrawn int `json:"withdrawn"`
+	Held      int `json:"held"`
 }
 
 // HelperGrowRef is an entry (and a place of its steps) of a list of the tab.
@@ -69,6 +77,13 @@ type HelperGrow struct {
 	Learning bool            `json:"learning"`
 	LearnAt  string          `json:"learn_at"`
 	LastRun  *HelperLearnRun `json:"last_run"`
+	// the weekly check (ZS78): the last, and whether the learning stopped
+	// for a while (until the platform's 看过了，继续学); the report's (ZS79)
+	// wishes most wanted and how many the week's list put down new
+	Weekly    *HelperWeekly `json:"weekly"`
+	Frozen    bool          `json:"frozen"`
+	TopWishes []*HelperWish `json:"top_wishes"`
+	FixesNew  int           `json:"fixes_new"`
 }
 
 const (
@@ -245,5 +260,58 @@ func (a *App) HelperGrowOf(ctx context.Context, side string) (*HelperGrow, error
 	if out.LastRun, err = a.helperLastRun(ctx); err != nil {
 		return nil, err
 	}
+	if err := a.helperGrowLearned(ctx, from, at); err != nil {
+		return nil, err
+	}
+	if out.Weekly, err = a.helperLastWeekly(ctx); err != nil {
+		return nil, err
+	}
+	if out.Frozen, err = a.helperFrozen(ctx); err != nil {
+		return nil, err
+	}
+	wishes, err := a.HelperWishesOf(ctx, side, "")
+	if err != nil {
+		return nil, err
+	}
+	out.TopWishes = []*HelperWish{}
+	for _, w := range wishes {
+		if (w.Status == "new" || w.Status == "planned") && len(out.TopWishes) < 5 {
+			w.Asked = nil
+			out.TopWishes = append(out.TopWishes, w)
+		}
+	}
+	if out.Weekly != nil {
+		out.FixesNew = out.Weekly.Check.Fixes
+	}
 	return out, nil
+}
+
+// helperGrowLearned adds what each night learned to its week.
+func (a *App) helperGrowLearned(ctx context.Context, from time.Time, at map[string]*HelperGrowWeek) error {
+	rows, err := a.DB.Query(ctx, `SELECT date_trunc('week', day)::date, counts, held FROM helper_learn_runs WHERE kind = 'night' AND day >= $1`, from)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var wk time.Time
+		var cb, hb []byte
+		if err := rows.Scan(&wk, &cb, &hb); err != nil {
+			return err
+		}
+		w := at[wk.Format(time.DateOnly)]
+		if w == nil {
+			continue
+		}
+		var c, h map[string]int
+		_ = json.Unmarshal(cb, &c)
+		_ = json.Unmarshal(hb, &h)
+		w.Learned += c["word"] + c["order"] + c["card"] + c["tip"]
+		w.Promoted += c["promoted"] + c["live"]
+		w.Withdrawn += c["withdrawn"] + c["gone"]
+		for _, n := range h {
+			w.Held += n
+		}
+	}
+	return rows.Err()
 }
