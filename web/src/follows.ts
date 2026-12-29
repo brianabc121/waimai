@@ -7,12 +7,13 @@ import { ApiError, del, get, post, put } from './api'
 import { customer } from './customer'
 import { extend, intlTag, locale, t } from './i18n'
 import { mallSpot } from './mall'
+import { moved } from './followStore'
 import { plazaError } from './plaza'
 import type { FeedPost, PostFace } from './posts'
 
 // following a store, and its followers: the two calls a store's own page
 // makes, kept apart so that page loads them alone
-export { followStore, storeFollow } from './followStore'
+export { followMoves, followStore, storeFollow } from './followStore'
 
 // what a press of the button answers: how the two stand now, and the
 // account's followers
@@ -27,7 +28,8 @@ export interface StoreFollow { followers: number; followed?: boolean; starred?: 
 // the page "关注": seen_at is when it was last opened (what is newer is over
 // the line "上次看到这里"); no next: the days it reads are read to their end
 // what an account one follows put up in the plaza's other channels: one line among the posts (GS32)
-export interface FollowNote { kind: 'market' | 'job' | 'house' | 'yp'; id: number; code?: string; title: string; at: string; by: PostFace }
+// brand_id: the brand's, for a store's
+export interface FollowNote { kind: 'market' | 'job' | 'house' | 'yp'; id: number; code?: string; title: string; at: string; by: PostFace; brand_id?: number }
 export const noteTo = (n: FollowNote) => n.kind === 'market' ? `/market/${n.id}` : n.kind === 'job' ? `/jobs/${n.id}`
   : n.kind === 'house' ? `/homes/${n.code}` : `/directory/${n.code}`
 export interface FollowingPage { posts: FeedPost[]; next?: string; seen_at?: string; need_login?: boolean; following: number; days: number; notes?: FollowNote[] }
@@ -43,7 +45,7 @@ export interface FollowRow {
 export interface FollowList { rows: FollowRow[]; next?: string; people: number; stores: number; fans: number; new_fans?: number; mine?: boolean; public?: boolean }
 export type FollowTab = 'people' | 'stores' | 'fans'
 // where a button was pressed (GS14): counted, never shown to anyone
-export type FollowSource = '' | 'page' | 'post' | 'card' | 'store' | 'list' | 'suggest' | 'search' | 'share'
+export type FollowSource = '' | 'page' | 'post' | 'card' | 'store' | 'list' | 'suggest' | 'search' | 'link'
 
 const enc = encodeURIComponent
 // post: the post the button is on; a follow from a post counts for its heat
@@ -52,13 +54,15 @@ const from = (s: FollowSource, post = 0) => s ? `?source=${s}${s === 'post' && p
 const lang = () => `lang=${enc(locale.value)}`
 
 export const followPerson = (handle: string, on: boolean, source: FollowSource = '', post = 0) =>
-  on ? put<FollowState>(`/customer/follows/people/${enc(handle)}${from(source, post)}`, {}) : del<FollowState>(`/customer/follows/people/${enc(handle)}`)
-export const starPerson = (handle: string, on: boolean) => put(`/customer/follows/people/${enc(handle)}/star`, { on })
-export const starStore = (slug: string, on: boolean) => put(`/customer/favorites/${enc(slug)}/star`, { on })
-export const removeFan = (handle: string) => del(`/customer/fans/${enc(handle)}`)
+  (on ? put<FollowState>(`/customer/follows/people/${enc(handle)}${from(source, post)}`, {}) : del<FollowState>(`/customer/follows/people/${enc(handle)}`)).then(moved)
+export const starPerson = (handle: string, on: boolean) => put(`/customer/follows/people/${enc(handle)}/star`, { on }).then(moved)
+export const starStore = (slug: string, on: boolean) => put(`/customer/favorites/${enc(slug)}/star`, { on }).then(moved)
+export const removeFan = (handle: string) => del(`/customer/fans/${enc(handle)}`).then(moved)
 
-export interface ListAsk { tab: FollowTab; q?: string; sort?: string; after?: string }
-const listQuery = (a: ListAsk) => new URLSearchParams({ tab: a.tab, q: a.q ?? '', sort: a.sort ?? '', after: a.after ?? '', lang: locale.value }).toString()
+// gone: how many of the lines shown have left the list since the page was
+// read: the next one starts that much sooner
+export interface ListAsk { tab: FollowTab; q?: string; sort?: string; after?: string; gone?: number }
+const listQuery = (a: ListAsk) => new URLSearchParams({ tab: a.tab, q: a.q ?? '', sort: a.sort ?? '', after: a.after ?? '', ...(a.gone ? { gone: String(a.gone) } : {}), lang: locale.value }).toString()
 export const myFollows = (a: ListAsk) => get<FollowList>(`/customer/follows?${listQuery(a)}`)
 export const personFollows = (handle: string, a: ListAsk) => get<FollowList>(`/people/${enc(handle)}/follows?${listQuery(a)}`)
 
@@ -87,12 +91,16 @@ export const findAccounts = (q: string) => get<AccountsFound>(`/plaza/accounts?$
 // Asked at most once a minute while someone is signed in; the page "关注"
 // puts it out when it is opened.
 export const followDot = reactive({ on: false, following: 0, at: 0 })
+// an answer asked for before the dot was put out, or before a newer one, says nothing of it
+let dotAsk = 0
 export function checkFollowDot(force = false) {
-  if (!customer.verified) { followDot.on = false; return }
+  if (!customer.verified) { followDotOff(); return }
   if (!force && Date.now() - followDot.at < 60e3) return
   followDot.at = Date.now()
-  void followingStrip().then(s => { followDot.on = s.dot; followDot.following = s.following }).catch(() => null)
+  const n = ++dotAsk
+  void followingStrip().then(s => { if (n === dotAsk) followDot.on = s.dot; followDot.following = s.following }).catch(() => null)
 }
+export function followDotOff() { dotAsk++; followDot.on = false }
 
 // ---- numbers (GS19): whole below ten thousand, short from there ----
 export function count(n: number): string {

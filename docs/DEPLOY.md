@@ -409,7 +409,7 @@ api 台数 × (DB_MAX_CONNS + 1) + worker 台数 × DB_MAX_CONNS + 5  ≤  max_c
 docker compose exec postgres psql -U waimai -c 'SHOW jit'    # 要显示 on
 ```
 
-托管数据库不许改的话，`docker compose logs migrate` 里会有一行 `database: jit is off and could not be turned on`，照它给的那条语句，用数据库所有者在控制台执行。
+托管数据库不许改的话，`docker compose logs migrate` 里会有一行 `database: jit is off and could not be turned on`，照它给的那条语句，用数据库所有者在控制台执行。写的是 `jit is still off` 就是数据库用户或连接串里另有设置、排在前面，把那一处去掉（`ALTER ROLE … RESET jit`）。
 
 编译一次要 0.1 到 1 秒，所以天天打开的页面不该用到它。平台后台“系统 → 慢查询 → 编译用时最多”会列出用到的查询，常用页面出现在那里，就把那条 SQL 发给开发改（docs/PERFORMANCE_DESIGN.md P18）。
 
@@ -713,7 +713,7 @@ base64 -w0 workbench.jks > workbench.jks.txt
 
 **消息助手**
 
-- 功能助手（页面上悬浮的“问一问”，docs/HELPER_DESIGN.md）默认在顾客端、商家后台和总部、员工工作台都打开，按钮默认是小河马。要关掉某一端，把 `HELPER_CUSTOMER_ON`、`HELPER_MERCHANT_ON`（总部跟着它）、`HELPER_WORK_ON` 填 `false`；`HELPER_LOOK` 填 `plain` 换成简洁按钮（每个人自己还能改）。`HELPER_ADMIN_ON` 管平台后台（第四批才有）。小河马在人停下来时说的提示（第 12 节）默认打开，`HELPER_TIPS_ON` 填 `false` 关掉；`HELPER_TIP_LIMITS` 改停多少秒才说、两句隔几分钟、一天最多几句，三个数依次是顾客端、商家后台和总部、员工工作台，空着就是 `idle:20,30,45 gap:3,5,10 day:3,5,2`。本地搜不准的问题会问模型（第 10 节）：模型在“消息助手 → 模型分工”的“功能助手”那一行选（默认 Haiku 5.5），问句只走标了可以收聊天的线路，没有这种线路就只用本地搜索；`HELPER_MODEL_ON` 填 `false` 关掉问模型，`HELPER_LIMITS` 改每天能问几次（空着就是 `visitor:5 customer:20 staff:50 store:300`，依次是访客每台设备、顾客、员工、每家门店合计），`HELPER_DAY_BUDGET` 是平台每天最多花多少美元（空着是 10，到八成给 `AI_ALERT_WEBHOOK` 发提醒，用完只用本地搜索）。平台后台的“功能助手”页做好以前，先在 `.env` 里改（也能在“密钥设置”的接口里改）。
+- 功能助手（页面上悬浮的“问一问”，docs/HELPER_DESIGN.md）默认在顾客端、商家后台和总部、员工工作台都打开，按钮默认是小河马。要关掉某一端，把 `HELPER_CUSTOMER_ON`、`HELPER_MERCHANT_ON`（总部跟着它）、`HELPER_WORK_ON` 填 `false`；`HELPER_LOOK` 填 `plain` 换成简洁按钮（每个人自己还能改）。`HELPER_ADMIN_ON` 管平台后台（第四批才有）。小河马在人停下来时说的提示（第 12 节）默认打开，`HELPER_TIPS_ON` 填 `false` 关掉；`HELPER_TIP_LIMITS` 改停多少秒才说、两句隔几分钟、一天最多几句，三个数依次是顾客端、商家后台和总部、员工工作台，空着就是 `idle:20,30,45 gap:3,5,10 day:3,5,2`。本地搜不准的问题会问模型（第 10 节）：模型在“消息助手 → 模型分工”的“功能助手”那一行选（默认 Haiku 5.5），问句只走标了可以收聊天的线路，没有这种线路就只用本地搜索；`HELPER_MODEL_ON` 填 `false` 关掉问模型，`HELPER_LIMITS` 改每天能问几次（空着就是 `visitor:5 customer:20 staff:50 store:300`，依次是访客每台设备、顾客、员工、每家门店合计），`HELPER_DAY_BUDGET` 是平台每天最多花多少美元（空着是 10，到八成给 `AI_ALERT_WEBHOOK` 发提醒，用完只用本地搜索）。平台后台的“功能助手”页做好以前，先在 `.env` 里改（也能在“密钥设置”的接口里改）。功能助手自己会成长（docs/HELPER_GROW_DESIGN.md）第一批只记不学：没找到以后 10 分钟内自己找到了，小河马问一句“刚才问的是这个吗？”（一人一天最多一次），`HELPER_ASK_TEACH` 填 `false` 不问（平台后台“功能助手 → 设置”里也能关）；记下的点击和带路 30 天清掉问句和账号，一年后整行删掉。第二批起每天马尼拉时间 03:00 自己学叫法和先后（worker 的 `helper_learn` 任务；要有能用的模型核一遍，没有就先扣下），学到的过了检查当晚就用上，用上以后观察，不好自动撤回；`HELPER_LEARN_ON` 填 `false` 只记不学（已经学到的照用），`HELPER_LEARN_KINDS` 填学哪几样（`word order exp`，空着全学，`none` 都不学），`HELPER_LEARN_LIMITS` 改几个数（空着就是 `people:3 stores:2 order_people:5 order_share:60 words:50 orders:50 week:3 watch_days:14 watch_uses:30`），`HELPER_LEARN_AT` 改每天几点学（`HH:MM`，马尼拉时间）。这些在平台后台“功能助手 → 设置 → 自动学”里也能改，学到的东西在“成长”标签里看、撤回、锁住。
 - 顾客给店铺或平台客服发消息时，AI 先接待、问清需求、整理好交给店员（docs/MESSAGE_ASSISTANT_DESIGN.md）。在平台后台“消息助手” `/admin/assistant` 打开：“店铺助手”和“平台客服助手”两个总开关默认关，打开后每家店默认开，商家可以在“消息 > 消息助手”自己关。也要先在上面“模型接入”填好中转站或 Anthropic 密钥，还要开着 worker（`EMBED_WORKER=true` 或单独的 worker 进程）。
 - 对应的变量是 `ASSISTANT_ON`、`SUPPORT_ASSISTANT_ON`（`true` 打开）、`ASSISTANT_MODEL`（默认 `claude-opus-5-5`，也可以填中转站上的模型名；`stub` 是测试用的假模型，不调模型）、`ASSISTANT_DAILY_CASES`（每店每天最多接待几次，默认 50）、`ASSISTANT_DAILY_TOKENS`（每店每天 token 上限，默认 50 万）、`ASSISTANT_MONTHLY_TOKENS`（全平台每月上限，0 = 不限）、`ASSISTANT_MAX_TURNS`（一次咨询助手最多回几次，默认 8）。超了上限就退回原来的做法（打烊自动回复、店员自己回）。
 - 助手会从店员的回复里自己学（docs/MESSAGE_ASSISTANT_V2_DESIGN.md 第 7 节），默认开；平台后台“消息助手”里的“自动学习”开关（变量 `ASSISTANT_LEARN_ON`，填 `false` 关）关掉后只用已经学到的。每家店的知识库上限在“消息助手 → 知识库上限”设，夜里的整理（压缩）和过期检查、每周一的周报都由 worker 跑，要有 worker 在跑。
@@ -1023,7 +1023,7 @@ docker compose exec web sh -c 'rm -rf /var/cache/nginx/pictures/*'
 动态里的视频（docs/PLAZA_VIDEO_DESIGN.md），商家的和顾客的一样，先在手机或电脑上统一格式，一分钟一段传到对象存储，由 media 容器接起来：
 
 - **要先配好对象存储**（第 21 节），并在那一页点“一键配置桶”，浏览器才能直接传。没配时商家只能发 1 分钟以内的，存在数据库里。
-- `media-work` 这个卷所在的磁盘**至少留 10 GB**：处理不了视频的手机会传原片，最大 4 GB，转码时原片和结果都要写盘。处理完就删；处理到一半容器停了，下次启动时会清掉上次留下的（只清 `TMPDIR` 指的这个文件夹）。
+- `media-work` 这个卷所在的磁盘**至少留 10 GB**：处理不了视频的手机会传原片，最大 4 GB，转码时原片和结果都要写盘。处理完就删。每个媒体进程在 `TMPDIR` 指的文件夹里建一个自己的 `waimai-media-…`，文件都写在里面；处理到一半停了的，它留下的文件夹 10 分钟没有动静就由别的（或重新启动的）媒体进程清掉，正在用的和别的程序的文件夹不碰，所以两个 media 副本可以共用一个卷。
 - 规则在平台后台“社区 → 视频”：最长几分钟、清晰度、每个顾客和每家店每天几条、顾客的哪些先给平台看、全平台每天最多传多少；哪个国家不让发，在“社区 → 广场城市”关。**AI 检查没开时，顾客的每条视频都要平台自己看过才公开**，在“社区设置”打开（先配好模型接入）。出问题时勾“暂停收新视频”，已经发出去的不受影响。
 - 动态公开以后，media 容器空闲时会再做一份 480p 给网慢的人看，4 核的机器 30 分钟的视频大约做 3 分钟。机器吃紧可以在“社区 → 视频”去掉“另外做一份 480p”。
 - “社区 → 视频”的“用了多少”看条数、成功率、占的空间和费用。24 小时里传的到了全平台上限的 80%，那一页会提醒；在“模型接入”填了告警 Webhook 的，还会往那里发一条。

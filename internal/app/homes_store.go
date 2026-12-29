@@ -210,6 +210,10 @@ func (a *App) mayStoreRenew(ctx context.Context, tx pgx.Tx, r HouseRules, cr Com
 	if c.Mode != "open" {
 		return errHouseView
 	}
+	// two back up at the same moment count each other, as two listed do
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('house_store:' || $1::bigint::text))`, by.BranchID); err != nil {
+		return err
+	}
 	var live, today int
 	if err := tx.QueryRow(ctx, houseStoreCountsSQL, by.BranchID).Scan(&live, &today); err != nil {
 		return err
@@ -262,9 +266,9 @@ func storeHouseVideosIn(ctx context.Context, tx pgx.Tx, branchID, id int64, in [
 	_ = json.Unmarshal(was, &had)
 	out := []HouseVideo{}
 	for _, v := range in {
-		var state string
-		err := tx.QueryRow(ctx, `SELECT state FROM videos WHERE id=$1 AND branch_id=$2 AND actor_type='staff' AND use='post' FOR SHARE`,
-			v.ID, branchID).Scan(&state)
+		var state, token string
+		err := tx.QueryRow(ctx, `SELECT state, token FROM videos WHERE id=$1 AND branch_id=$2 AND actor_type='staff' AND use='post' FOR SHARE`,
+			v.ID, branchID).Scan(&state, &token)
 		if isNoRows(err) {
 			return nil, ErrValidation("a video of the home is not one uploaded here")
 		}
@@ -281,6 +285,9 @@ func storeHouseVideosIn(ctx context.Context, tx pgx.Tx, branchID, id int64, in [
 			}
 			if why != "" {
 				return nil, errVideoWhy(why, until)
+			}
+			if err := videoTakenDown(ctx, tx, 0, branchID, PostMedia{T: "video", URL: videoPath + token}); err != nil {
+				return nil, err
 			}
 		}
 		out = append(out, v)
@@ -604,8 +611,8 @@ func (a *App) StoreHouses(ctx context.Context, branchID int64, q StoreHouseQuery
 			(SELECT count(*) FROM deal_threads t WHERE t.house_id = h.id AND t.opened_at > now() - interval '7 days'),
 			(SELECT count(DISTINCT x.customer_id) FROM house_reveals x WHERE x.house_id = h.id AND x.at > now() - interval '7 days'),
 			(SELECT coalesce(sum(t.other_unread), 0) FROM deal_threads t WHERE t.house_id = h.id),
-			jsonb_array_length(h.photos), jsonb_array_length(h.videos), h.fees->'assoc'->>'how', h.move_in IS NULL AND h.deal = 'rent',
-			coalesce((SELECT p.id FROM posts p WHERE p.house_id = h.id), 0), coalesce((SELECT c.status FROM house_checks c WHERE c.house_id = h.id ORDER BY c.id DESC LIMIT 1), '')
+			jsonb_array_length(h.photos || h.renders), jsonb_array_length(h.videos), h.fees->'assoc'->>'how', h.move_in IS NULL AND h.deal = 'rent',
+			coalesce((SELECT p.id FROM posts p WHERE p.house_id = h.id AND p.status <> 'deleted'), 0), coalesce((SELECT c.status FROM house_checks c WHERE c.house_id = h.id ORDER BY c.id DESC LIMIT 1), '')
 		FROM house_listings h LEFT JOIN users u ON u.id = h.agent_user_id
 		WHERE h.branch_id=$1 AND h.status <> 'deleted'`+where+` ORDER BY h.id DESC LIMIT `+arg(storeHousePage+1)+` OFFSET `+arg(q.Offset), args...)
 	if err != nil {
@@ -693,6 +700,9 @@ type HouseHomeStats struct {
 	Code  string `json:"code"`
 	Title string `json:"title"`
 	Agent string `json:"agent"`
+	// Status and Phase: one that ended or was taken down has nothing to edit
+	Status string `json:"status"`
+	Phase  string `json:"phase"`
 	HouseStats
 }
 
@@ -705,7 +715,8 @@ func (a *App) StoreHouseStats(ctx context.Context, branchID int64, days int) (*S
 			(SELECT count(*) FROM house_views v WHERE v.house_id = h.id AND v.at > now() - make_interval(days => $2)),
 			(SELECT count(*) FROM house_favs f WHERE f.house_id = h.id AND f.created_at > now() - make_interval(days => $2)),
 			(SELECT count(*) FROM deal_threads t WHERE t.house_id = h.id AND t.opened_at > now() - make_interval(days => $2)),
-			(SELECT count(DISTINCT x.customer_id) FROM house_reveals x WHERE x.house_id = h.id AND x.at > now() - make_interval(days => $2))
+			(SELECT count(DISTINCT x.customer_id) FROM house_reveals x WHERE x.house_id = h.id AND x.at > now() - make_interval(days => $2)),
+			h.status, CASE WHEN h.phase IN ('open', 'talking') AND h.expires_at <= now() THEN 'expired' ELSE h.phase END
 		FROM house_listings h LEFT JOIN users u ON u.id = h.agent_user_id
 		WHERE h.branch_id=$1 AND h.status <> 'deleted' AND (h.phase IN ('open', 'talking') OR coalesce(h.gone_at, h.done_at, h.updated_at) > now() - make_interval(days => $2))`,
 		branchID, days)
@@ -719,7 +730,7 @@ func (a *App) StoreHouseStats(ctx context.Context, branchID int64, days int) (*S
 	for rows.Next() {
 		var h HouseHomeStats
 		var agent int64
-		if err := rows.Scan(&h.Code, &h.Title, &agent, &h.Agent, &h.Views, &h.Favs, &h.Chats, &h.Reveals); err != nil {
+		if err := rows.Scan(&h.Code, &h.Title, &agent, &h.Agent, &h.Views, &h.Favs, &h.Chats, &h.Reveals, &h.Status, &h.Phase); err != nil {
 			return nil, err
 		}
 		out.ByHome = append(out.ByHome, h)
@@ -874,7 +885,7 @@ func (a *App) StoreHouseTalks(ctx context.Context, branchID int64, code string, 
 		var current bool
 		pin := &x.House
 		err := r.Scan(&x.ID, &x.customerID, &x.LastText, &x.LastSender, &x.LastAt, &x.Unread, &x.Marked, &x.Open, &x.Blocked, &x.Agent,
-			&pin.Code, &pin.Deal, &pin.Kind, &pin.Title, &pin.Price, &pin.Currency, &pin.Phase, &photos, &status, &current, &sealed)
+			&pin.Code, &pin.Deal, &pin.BizDeal, &pin.Kind, &pin.Title, &pin.Price, &pin.Currency, &pin.Phase, &photos, &status, &current, &sealed)
 		if err != nil {
 			return nil, err
 		}
@@ -1029,7 +1040,7 @@ func (a *App) houseOffStore(ctx context.Context, tx pgx.Tx, actor AdminActor, br
 	if err != nil {
 		return 0, err
 	}
-	rows, err := tx.Query(ctx, `UPDATE house_listings SET phase='off', updated_at=now() WHERE branch_id=$1 AND phase IN ('open', 'talking')
+	rows, err := tx.Query(ctx, `UPDATE house_listings SET phase='off', ended_at=now(), updated_at=now() WHERE branch_id=$1 AND phase IN ('open', 'talking')
 		AND status NOT IN ('removed', 'deleted') RETURNING id`, branchID)
 	if err != nil {
 		return 0, err
@@ -1075,7 +1086,7 @@ func (a *App) HouseOnStore(ctx context.Context, actor AdminActor, branchID int64
 			AND lifted_at IS NULL AND (until IS NULL OR until > now())`, branchID); err != nil {
 			return err
 		}
-		return adminAudit(ctx, tx, actor, "homes.store_on", "branches", branchID, nil)
+		return adminAudit(ctx, tx, actor, "homes.store_on", "branch", branchID, nil)
 	})
 }
 

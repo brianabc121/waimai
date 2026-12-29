@@ -17,7 +17,13 @@ const status = ref(props.kind === 'claims' ? 'pending' : 'open')
 const claims = ref<AdminYpClaim[]>([]), numbers = ref<AdminYpNumber[]>([])
 const why = ref<Record<number, string>>({}), busy = ref(0), error = ref(''), note = ref('')
 const STATUSES = props.kind === 'claims' ? ['pending', 'approved', 'rejected', 'gone'] : ['open', 'upheld', 'rejected']
-const say = (e: unknown) => e instanceof ApiError ? e.message : String(e)
+// one who may not keep it by now: why, in the platform's words
+const say = (e: unknown) => {
+  if (!(e instanceof ApiError)) return String(e)
+  if (e.code !== 'YP_CLAIMER_CANT') return e.message
+  const k = 'ad.yp.cant.' + String((e.details as { why?: string } | undefined)?.why ?? ''), s = t(k)
+  return t('ad.yp.claimer_cant', { why: s === k ? e.message : s })
+}
 const whoLine = (w?: AdminYpWho | null) => w ? `${w.nickname} @${w.handle}` + (w.removed ? ' · ' + t('ad.yp.who_line', { n: w.removed }) : '') : '—'
 
 async function load() {
@@ -55,6 +61,7 @@ async function decide(id: number, yes: boolean) {
       <p v-if="!claims.length" class="muted small">{{ t('ad.yp.claims_none') }}</p>
       <div v-for="c in claims" :key="c.id" class="cyq-row" data-testid="cyy-claim" :data-id="c.id" :data-code="c.entry.code" :data-kind="c.kind">
         <div class="cyq-h"><b>{{ t('ad.yp.ck.' + c.kind) }}</b> · {{ c.entry.name }} <small class="muted">{{ catName(c.entry.category) }} · {{ whereText(c.entry) }} · {{ c.entry.code }}</small>
+          <span v-if="c.state === 'deleted' || c.state === 'removed'" class="tag bad" data-testid="cyy-claim-state">{{ t('ad.yp.st.' + c.state) }}</span>
           <span class="grow" /><small class="muted">{{ fmtDate(c.created_at) }}</small></div>
         <div class="cyq-cols">
           <dl>

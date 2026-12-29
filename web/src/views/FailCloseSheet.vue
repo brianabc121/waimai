@@ -160,12 +160,17 @@ async function go() {
   } catch (e) {
     if (e instanceof ApiError && e.code === 'AMOUNT_CHANGED') {
       error.value = t('sb.cl.changed')
+      planned.value = ''
       await load(false)
     } else if (e instanceof ApiError && e.code === 'VERSION_CONFLICT') {
       // the message says it was read again: it is, or every try after this
-      // one was refused as well
+      // one was refused as well. The plan is no plan until it has been read
+      // again too: with the new version and what was given back worked out
+      // before it, the next tap closed the order by figures nobody had
+      // looked at (review bea0966 F17+F01-7)
       error.value = t('conflict')
-      try { version.value = (await get<Order>(`/merchant/orders/${props.order.id}`)).version; await load(false) } catch (x) { error.value = (x as Error).message }
+      planned.value = ''
+      try { version.value = (await get<Order>(`/merchant/orders/${props.order.id}`)).version; await load(false) } catch (x) { planError.value = (x as Error).message }
     }
     else if (e instanceof ApiError && has('sb.cl.err.' + e.code)) error.value = t('sb.cl.err.' + e.code)
     else error.value = (e as Error).message

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"time"
 
@@ -51,7 +52,7 @@ func (a *App) StartHouseDeal(ctx context.Context, customerID int64, code string,
 		err := tx.QueryRow(ctx, `SELECT id, coalesce(customer_id, 0), coalesce(branch_id, 0), status, phase, country_code, plaza_id, expires_at > now(),
 				branch_id IS NULL OR `+houseStoreLiveSQL+` FROM house_listings h WHERE code=$1
 			FOR NO KEY UPDATE`, code).Scan(&id, &owner, &store, &status, &phase, &country, &plazaID, &current, &live)
-		if isNoRows(err) || owner == 0 && store == 0 || !live {
+		if isNoRows(err) || err == nil && (owner == 0 && store == 0 || !live) {
 			return errHouseNotFound
 		}
 		if err != nil {
@@ -120,15 +121,8 @@ func (a *App) mayStartHouseDeal(ctx context.Context, tx pgx.Tx, r HouseRules, cr
 			return errHouseNotFound
 		}
 	}
-	c, err := houseCountry(ctx, tx, country)
-	if err != nil {
+	if err := houseTalksOn(ctx, tx, country, plazaID); err != nil {
 		return err
-	}
-	switch c.Mode {
-	case "off":
-		return errHouseOff
-	case "view":
-		return errHouseView
 	}
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('house:' || $1::bigint::text))`, customerID); err != nil {
 		return err
@@ -143,15 +137,6 @@ func (a *App) mayStartHouseDeal(ctx context.Context, tx pgx.Tx, r HouseRules, cr
 	case w.offUntil != nil:
 		return errHouseStopped(*w.offUntil)
 	}
-	if plazaID != nil {
-		place, err := loadPlaza(ctx, tx, *plazaID)
-		if err != nil && err != errPlazaNotFound {
-			return err
-		}
-		if place != nil && place.State() == "readonly" {
-			return errPlazaReadonly(place.Name)
-		}
-	}
 	paused, err := dealPaused(ctx, tx, customerID)
 	if err != nil {
 		return err
@@ -163,8 +148,11 @@ func (a *App) mayStartHouseDeal(ctx context.Context, tx pgx.Tx, r HouseRules, cr
 	if w.newbie(r) {
 		limit = r.ChatsNew
 	}
+	// those they opened: one a lister opened to answer their want is not theirs
+	// (review bea0966 B51c-15)
 	var today int
-	if err := tx.QueryRow(ctx, `SELECT count(*) FROM deal_threads WHERE customer_id=$1 AND kind='house' AND opened_at > now() - interval '1 day'`,
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM deal_threads WHERE customer_id=$1 AND kind='house' AND house_want_id IS NULL
+			AND opened_at > now() - interval '1 day'`,
 		customerID).Scan(&today); err != nil {
 		return err
 	}
@@ -174,10 +162,38 @@ func (a *App) mayStartHouseDeal(ctx context.Context, tx pgx.Tx, r HouseRules, cr
 	return nil
 }
 
+// houseTalksOn: new conversations about homes start in this country and this
+// city (FY72, a city kept read only), whoever starts them: one who asks about
+// a home, or a lister who answers a want.
+func houseTalksOn(ctx context.Context, tx pgx.Tx, country string, plazaID *int64) error {
+	c, err := houseCountry(ctx, tx, country)
+	if err != nil {
+		return err
+	}
+	switch c.Mode {
+	case "off":
+		return errHouseOff
+	case "view":
+		return errHouseView
+	}
+	if plazaID == nil {
+		return nil
+	}
+	place, err := loadPlaza(ctx, tx, *plazaID)
+	if err != nil && err != errPlazaNotFound {
+		return err
+	}
+	if place != nil && place.State() == "readonly" {
+		return errPlazaReadonly(place.Name)
+	}
+	return nil
+}
+
 // HousePin is the home a conversation is about, pinned on top (FY33).
 type HousePin struct {
 	Code     string     `json:"code"`
 	Deal     string     `json:"deal"`
+	BizDeal  string     `json:"biz_deal,omitempty"` // a shop's: rented and handed over are priced by the month
 	Kind     string     `json:"kind"`
 	Title    string     `json:"title"`
 	Price    int64      `json:"price"`
@@ -187,7 +203,7 @@ type HousePin struct {
 	Gone     bool       `json:"gone,omitempty"`
 }
 
-const housePinCols = `h.code, h.deal, h.kind, h.title, h.price, h.currency, h.phase, h.photos, h.status, h.expires_at > now()`
+const housePinCols = `h.code, h.deal, h.biz_deal, h.kind, h.title, h.price, h.currency, h.phase, h.photos || h.renders, h.status, h.expires_at > now()`
 
 func (pin *HousePin) fill(photos []byte, status string, current bool) {
 	var list []PostPhoto
@@ -206,7 +222,7 @@ func scanHousePin(r pgx.Row, pin *HousePin) error {
 	var photos []byte
 	var status string
 	var current bool
-	if err := r.Scan(&pin.Code, &pin.Deal, &pin.Kind, &pin.Title, &pin.Price, &pin.Currency, &pin.Phase, &photos, &status, &current); err != nil {
+	if err := r.Scan(&pin.Code, &pin.Deal, &pin.BizDeal, &pin.Kind, &pin.Title, &pin.Price, &pin.Currency, &pin.Phase, &photos, &status, &current); err != nil {
 		return err
 	}
 	pin.fill(photos, status, current)
@@ -234,7 +250,7 @@ func (a *App) houseDeals(ctx context.Context, customerID int64) ([]*DealRow, err
 		var status string
 		pin := d.House
 		err := r.Scan(&d.ID, &asker, &owner, &d.LastText, &d.LastSender, &d.LastAt, &cu, &ou, &d.Open, &cb, &ob,
-			&pin.Code, &pin.Deal, &pin.Kind, &pin.Title, &pin.Price, &pin.Currency, &pin.Phase, &photos, &status, &current, &sealed, &d.otherBrand)
+			&pin.Code, &pin.Deal, &pin.BizDeal, &pin.Kind, &pin.Title, &pin.Price, &pin.Currency, &pin.Phase, &photos, &status, &current, &sealed, &d.otherBrand)
 		if err != nil {
 			return nil, err
 		}
@@ -269,19 +285,21 @@ func (a *App) runHouseAlert(ctx context.Context, t *dealThread, j dealAlertJob) 
 	switch j.Key {
 	case "viewing": // 约看房 (homes_viewings.go)
 		key = "sys.push.homes.viewing"
+	case "viewing_soon": // to a store: a visitor comes in two hours
+		key = "sys.push.homes.viewing_soon"
 	case "house_want": // a home for one's want (homes_wants.go)
 		key = "sys.push.homes.want_answer"
 	}
 	if j.To == "other" && t.BranchID != 0 {
 		// a store's home: who handles it, else those who may list homes there
-		if blocked || unread == 0 && j.Key != "new_deal" {
+		if blocked || unread == 0 && j.Key != "new_deal" && j.Key != "viewing_soon" {
 			return nil
 		}
 		if j.Key == "new_deal" {
 			key = "sys.push.homes.new_deal"
 		}
 		return a.pushHouseStore(ctx, t, PushMessage{TitleKey: key, Body: title, Tag: fmt.Sprintf("deal-%d", t.ID),
-			URL: fmt.Sprintf("/merchant/homes/talks/%d", t.ID)})
+			URL: fmt.Sprintf("/merchant/homes/talks?t=%d", t.ID)})
 	}
 	if to == 0 || blocked {
 		return nil
@@ -309,8 +327,10 @@ func (a *App) pushHouseStore(ctx context.Context, t *dealThread, m PushMessage) 
 	}
 	if agent != 0 {
 		var reach bool
+		// still working here, as permUsers asks of the others (review bea0966 B51c-20)
 		if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM rider_devices d WHERE d.user_id=$1)
-			AND EXISTS (SELECT 1 FROM user_branch_roles r WHERE r.user_id=$1 AND r.branch_id=$2)`, agent, t.BranchID).Scan(&reach); err != nil {
+			AND EXISTS (SELECT 1 FROM user_branch_roles r JOIN users u ON u.id = r.user_id WHERE r.user_id=$1 AND r.branch_id=$2
+				AND u.active AND u.deleted_at IS NULL)`, agent, t.BranchID).Scan(&reach); err != nil {
 			return err
 		}
 		if reach {
@@ -318,8 +338,9 @@ func (a *App) pushHouseStore(ctx context.Context, t *dealThread, m PushMessage) 
 		}
 	}
 	for _, u := range users {
+		// one that fails does not keep the others from hearing
 		if err := a.sendPush(ctx, pushJob{UserID: u, Message: m}); err != nil && err != ErrNotFound {
-			continue
+			log.Printf("home push: conversation %d, user %d: %v", t.ID, u, err)
 		}
 	}
 	return nil
@@ -359,7 +380,7 @@ func (a *App) RevealHouse(ctx context.Context, customerID int64, code string) (*
 		var msgrs []byte
 		var show, current, live bool
 		err := tx.QueryRow(ctx, `SELECT id, customer_id, status, phase, phone, messengers, show_phone, expires_at > now(),
-				branch_id IS NULL OR `+houseStoreLiveSQL+` FROM house_listings h WHERE code=$1`, code).
+				`+houseOpenSQL+` FROM house_listings h WHERE code=$1`, code).
 			Scan(&id, &owner, &status, &phase, &phone, &msgrs, &show, &current, &live)
 		if isNoRows(err) {
 			return errHouseNotFound
@@ -429,7 +450,12 @@ func (a *App) RevealHouse(ctx context.Context, customerID int64, code string) (*
 	if err != nil {
 		var stopped *houseStopErr
 		if errors.As(err, &stopped) {
-			// the stop is kept: done outside the refused transaction
+			// the stop is kept: done outside the refused transaction. One who
+			// never used the community has no profile yet: it is made (review
+			// bea0966 B51c-5: the stop of a day was not kept for them)
+			if _, xerr := communityProfile(ctx, a.DB, customerID); xerr != nil {
+				return nil, xerr
+			}
 			if _, xerr := a.DB.Exec(ctx, `UPDATE community_profiles SET house_reveal_stop=$2 WHERE customer_id=$1`, customerID, stopped.until); xerr != nil {
 				return nil, xerr
 			}

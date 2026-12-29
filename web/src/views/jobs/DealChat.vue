@@ -58,8 +58,9 @@ const props = defineProps<{
   title?: string // who a video goes to, for the pill on other pages
 }>()
 const emit = defineEmits<{ changed: []; interview: [reply: 'ok' | 'change' | 'meet', note: string]; phone: []; meet: [id: number, ok: boolean]
-  // a home's visit (docs/HOMES_DESIGN.md FY35): the page answers it as its side
-  viewing: [id: number, what: ViewingDo, at: string, note: string] }>()
+  // a home's visit (docs/HOMES_DESIGN.md FY35): the page answers it as its
+  // side, and says so once it is through: the box and its words stay till then
+  viewing: [id: number, what: ViewingDo, at: string, note: string, done?: () => void] }>()
 
 const body = ref(''), busy = ref(false), error = ref(''), note = ref('')
 const reporting = ref<number | null>(null)
@@ -103,8 +104,7 @@ function viewAsk(id: number, what: 'offer' | 'cancel') {
 function viewSend(state: string) {
   const a = vAct.value
   if (!a || a.what === 'offer' && !a.at || a.what === 'cancel' && state === 'confirmed' && !a.note.trim()) return
-  emit('viewing', a.id, a.what, a.what === 'offer' ? new Date(a.at).toISOString() : '', a.note.trim())
-  vAct.value = null
+  emit('viewing', a.id, a.what, a.what === 'offer' ? new Date(a.at).toISOString() : '', a.note.trim(), () => { if (vAct.value === a) vAct.value = null })
 }
 const evText = (m: DealMessage) => String(m.data.event).startsWith('viewing_') ? viewingEvent(m.data) : pt('dl.ev.' + m.data.event, { title: m.data.title ?? '' })
 
@@ -166,7 +166,7 @@ watch(lastId, (id, was) => {
 const route = useRoute()
 const searching = ref(route.query.search === '1')
 const findIn = computed(() => {
-  const m = /^(deal|job|dm|yp):(\d+)$/.exec(props.typingKey ?? '')
+  const m = /^(deal|job|dm|yp|ops):(\d+)$/.exec(props.typingKey ?? '')
   return m && props.side === 'customer' ? { kind: m[1], id: Number(m[2]) } : null
 })
 function locate(id: string) {
@@ -342,7 +342,8 @@ function key(e: KeyboardEvent) {
                 <button type="button" class="btn small" data-testid="viewing-cancel" @click="viewAsk(m.data.id, 'cancel')">{{ t('fy.vc.cancel') }}</button>
                 <button type="button" class="btn primary small" data-testid="viewing-accept" @click="emit('viewing', m.data.id, 'accept', '', '')">{{ t('fy.vc.accept') }}</button>
               </div>
-              <div v-else class="acts">
+              <!-- its time gone by, there is nothing to call off -->
+              <div v-else-if="m.data.state !== 'confirmed' || Date.parse(m.data.at) > Date.now()" class="acts">
                 <button type="button" class="btn small" data-testid="viewing-cancel" @click="viewAsk(m.data.id, 'cancel')">{{ t('fy.vc.cancel') }}</button>
               </div>
             </template>
@@ -376,6 +377,7 @@ function key(e: KeyboardEvent) {
             <template v-else-if="m.kind === 'phone'">📞 {{ t('dl.phone', { phone: m.data.phone }) }}</template>
             <button v-else-if="m.kind === 'photo'" type="button" class="pic" data-testid="deal-photo" @click="picAt = pics.findIndex(p => p.key === String(m.id))"><img :src="m.data.url" alt="" /></button>
             <template v-else-if="m.kind === 'video'">
+              <QuoteBlock v-if="m.reply" :name="quoteName(m.reply)" :text="quoteLine(m.reply)" :mine="m.mine" @go="m.reply && goQuote(m.reply)" />
               <ChatVideoMsg v-if="videoSrc(m) && !gone.has(m.id)" :src="videoSrc(m)" :poster="videoSrc(m) + '/poster'" :sec="m.data.sec" :size="m.data.size" :w="m.data.w" :h="m.data.h"
                 :blur="m.blur" testid="deal-video" @gone="gone.add(m.id)" />
               <span v-else class="muted" data-testid="deal-video-gone">{{ t('cv.gone') }}</span>
@@ -484,7 +486,7 @@ function key(e: KeyboardEvent) {
 .ivc.meet .mh { margin: 0 0 4px; padding: 8px 12px; background: var(--red, #9b1c1c); color: #fff; }
 .ivc.view .st { font-weight: 600; color: #8a5a12; }
 .ivc.view .st.confirmed { color: #23784b; }
-.ivc.view .st.declined, .ivc.view .st.cancelled, .ivc.view .st.lapsed { color: var(--muted); }
+.ivc.view .st.declined, .ivc.view .st.cancelled, .ivc.view .st.lapsed, .ivc.view .st.ended { color: var(--muted); }
 .ivc .chg.col { flex-direction: column; }
 .pic img { display: block; max-width: min(220px, 100%); max-height: 260px; border-radius: 10px; object-fit: cover; }
 .dbox { display: flex; gap: 8px; align-items: flex-end; }

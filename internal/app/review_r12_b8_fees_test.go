@@ -401,11 +401,14 @@ func TestReviewR12B8MerchantBalanceTold(t *testing.T) {
 		_, err := take(bad, uniq("k"))
 		wantCode(t, err, "MB_PAID_ON")
 	}
-	for _, cur := range []string{"", "PESO", "XXX"} {
+	// three letters are asked of the books, which hold nothing of XXX: a store
+	// may keep a currency the countries' table does not have (review bea0966
+	// B45-2)
+	for cur, code := range map[string]string{"": "VALIDATION", "PESO": "VALIDATION", "XXX": "MB_SHORT"} {
 		bad := in
 		bad.Currency = cur
 		_, err := take(bad, uniq("k"))
-		wantCode(t, err, "VALIDATION")
+		wantCode(t, err, code)
 	}
 	key := uniq("k")
 	var w *app.MerchantWithdrawal

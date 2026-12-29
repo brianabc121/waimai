@@ -575,7 +575,7 @@ func (a *App) CreateWaste(ctx context.Context, u *User, branchID int64, in Waste
 // whose photos it takes: askPhotos).
 func (a *App) createWaste(ctx context.Context, u *User, branchID int64, in WasteInput, idemKey string, actor Actor, hook docHook,
 	askPhotos bool) (*Waste, error) {
-	sent, goods := hashJSON(in), sentGoods{}
+	sent, goods := hashJSON(in), sentGoods{books: sentBooks([]any{in.ReasonID, in.ItemID, in.ChoiceIDs, in.Portions}, in.Lines)}
 	for _, l := range in.Lines {
 		goods.add(l.StockItemID, l.UnitID, l.UnitQty)
 	}
@@ -663,9 +663,9 @@ func (a *App) createWaste(ctx context.Context, u *User, branchID int64, in Waste
 			item, portions = &in.ItemID, &in.Portions
 		}
 		if err := tx.QueryRow(ctx, `INSERT INTO stock_docs (branch_id, kind, seq, status, note, total, idem, created_by, reason_id,
-				item_id, item_name, portions, on_work, idem_hash)
-			VALUES ($1, 'waste', $2, 'waiting', $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id`,
-			branchID, seq, in.Note, total, key, nullID(actor.ID), in.ReasonID, item, label, portions, onWork, sent).Scan(&docID); err != nil {
+				item_id, item_name, portions, on_work, idem_hash, idem_books)
+			VALUES ($1, 'waste', $2, 'waiting', $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING id`,
+			branchID, seq, in.Note, total, key, nullID(actor.ID), in.ReasonID, item, label, portions, onWork, sent, goods.books).Scan(&docID); err != nil {
 			return err
 		}
 		if err := useTemplate(ctx, tx, branchID, docID, "waste", in.TemplateID, actor); err != nil {

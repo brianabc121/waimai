@@ -19,7 +19,8 @@ export interface FollowDiff { k: keyof FollowRules; from: unknown; to: unknown }
 export interface FollowChange { at: string; by: string; changes: FollowDiff[] }
 export interface FollowRulesPage { rules: FollowRules; defaults: FollowRules; log: FollowChange[]; swept_at?: string }
 
-export interface SuspectFan { face: PostFace; joined: string; hollow: boolean; at: string }
+// at: when they followed; without one, they follow no more
+export interface SuspectFan { face: PostFace; joined: string; hollow: boolean; at?: string }
 export interface FollowSuspect {
   id: number; kind: 'person' | 'store'; customer_id?: number; brand_id?: number; branch_id?: number; face: PostFace
   followers: number; joined: string; why: 'surge' | 'mutual'
@@ -60,7 +61,8 @@ export const undoSuspect = (id: number) => post(`${A}/suspects/${id}/undo`)
 export const followReports = async () => (await get<{ rows: FollowReport[] | null }>(`${A}/reports`)).rows ?? []
 export const decideFollowReport = (caseID: number, days: number, note: string) => post(`${A}/reports/${caseID}/decide`, { days, note })
 export const unsuggested = async () => (await get<{ rows: Unsuggested[] | null }>(`${A}/unsuggested`)).rows ?? []
-export const setUnsuggested = (kind: 'person' | 'store', key: string, off: boolean) => put(`${A}/unsuggested`, { kind, key, off })
+// id: a line of the list by its own number, for a brand may have no address of its own
+export const setUnsuggested = (kind: 'person' | 'store', key: string, off: boolean, id = 0) => put(`${A}/unsuggested`, { kind, key, off, id: id || undefined })
 export const followData = () => get<FollowData>(`${A}/data`)
 export const followStop = (customerID: number, days: number, note: string) => post(`/admin/community/people/${customerID}/follow-stop`, { days, note })
 export const followGo = (customerID: number) => post(`/admin/community/people/${customerID}/follow-go`)
@@ -79,9 +81,9 @@ export const RULE_FIELDS: { k: Exclude<keyof FollowRules, 'paused'>; min: number
   { k: 'mix_hours', min: 1, max: 720, unit: 'hours', part: 'feed' },
   { k: 'feed_days', min: 1, max: 90, unit: 'days', part: 'feed' },
   { k: 'push_day', hint: true, min: 0, max: 20, unit: 'posts', part: 'feed' },
-  { k: 'suspect_day', hint: true, min: 5, max: 100000, unit: 'people', part: 'guard' },
+  { k: 'suspect_day', hint: true, min: 5, max: 5000, unit: 'people', part: 'guard' },
   { k: 'suspect_share', hint: true, min: 50, max: 100, unit: 'pct', part: 'guard' },
-  { k: 'suspect_ring', hint: true, min: 3, max: 10000, unit: 'people', part: 'guard' },
+  { k: 'suspect_ring', hint: true, min: 3, max: 5000, unit: 'people', part: 'guard' },
   { k: 'fake_days', min: 0, max: 365, unit: 'days', part: 'guard' },
 ]
 
@@ -113,7 +115,7 @@ extend({
   'ad.fo.sample_hint': ['最多列 30 个；查看会留记录。', 'Up to 30 of them; looking is written down.'],
   'ad.fo.sample_none': ['这批粉丝都已经取消关注或注销了。', 'They all let go or closed their accounts.'],
   'ad.fo.fan_hollow': ['没下过单、没发过言', 'never ordered, never wrote'], 'ad.fo.fan_real': ['下过单或发过言', 'ordered or wrote'],
-  'ad.fo.fan_at': ['{t} 关注', 'followed {t}'],
+  'ad.fo.fan_at': ['{t} 关注', 'followed {t}'], 'ad.fo.fan_gone': ['已取消关注', 'follows no more'],
   'ad.fo.ok': ['没问题', 'Fine'], 'ad.fo.fake': ['认定刷粉', 'Made up'],
   'ad.fo.fake_confirm': ['认定“{name}”刷粉？这 {n} 个粉丝不再算进粉丝数，这个账号 {days} 天不进“推荐关注”；本人会收到通知，可以申诉。', 'Find the followers of "{name}" made up? These {n} are no longer counted and the account is out of the suggestions for {days} days; it is told and may appeal.'],
   'ad.fo.note_ph': ['备注（认定刷粉时本人看不到这句，只看到原因）', 'Note (the account does not see it)'],
@@ -177,8 +179,8 @@ extend({
 
   // 数据
   'ad.fo.d.total': ['关注关系（条）', 'Follows that stand'], 'ad.fo.d.total_sub': ['店铺 {stores} · 顾客 {people}', 'stores {stores} · people {people}'],
-  'ad.fo.d.new': ['平均每天新增', 'New a day'], 'ad.fo.d.new_sub': ['最近 7 天；每天取消 {gone}', 'the last 7 days; {gone} let go a day'],
-  'ad.fo.d.opens': ['每天打开“关注”页的人', 'People opening the page a day'], 'ad.fo.d.opens_sub': ['最近 7 天平均', 'the last 7 days'],
+  'ad.fo.d.new': ['平均每天新增', 'New a day'], 'ad.fo.d.new_sub': ['今天之前的 7 天；每天取消 {gone}', 'the 7 days before today; {gone} let go a day'],
+  'ad.fo.d.opens': ['每天打开“关注”页的人', 'People opening the page a day'], 'ad.fo.d.opens_sub': ['今天之前 7 天平均', 'the 7 days before today'],
   'ad.fo.d.rate': ['“推荐”里关注内容的点开率', 'Opened, of followed posts in 推荐'], 'ad.fo.d.rate_sub': ['本城其他内容 {pct}', 'the rest of the plaza: {pct}'],
   'ad.fo.d.rate_n': ['看到 {views} 次，点开 {opens} 次，最近 30 天', 'seen {views} times, opened {opens}, the last 30 days'],
   'ad.fo.d.ordered': ['关注后 7 天内在那家店下单的人', 'Ordered there within 7 days of following'], 'ad.fo.d.ordered_sub': ['{n} 次关注店铺里的 {pct}', '{pct} of {n} follows of a store'],

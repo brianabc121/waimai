@@ -72,7 +72,12 @@ func TestTgHQOverHTTP(t *testing.T) {
 	if g := area.want(200, "", "POST", fmt.Sprintf("%s/plans/%d/estimate", tg, brand), plan); g["places"] == nil {
 		t.Fatalf("the estimate: %v", g)
 	}
-	// the area manager stops it, as a store's manager may
+	// the area manager stops it, as a store's manager may, when every store of
+	// the brand is theirs (review bea0966 B50a-14)
+	area.want(403, "FORBIDDEN", "POST", fmt.Sprintf("%s/plans/%d/stop", tg, brand), nil)
+	first := owner.want(200, "", "POST", hq+"/groups", map[string]any{"name": "一店", "branches": []int64{f.branchID}})
+	owner.want(200, "", "POST", hq+"/roles", map[string]any{"user_id": cashier, "role": "area",
+		"group_ids": []int64{int64(g["id"].(float64)), int64(first["id"].(float64))}})
 	page = area.want(200, "", "POST", fmt.Sprintf("%s/plans/%d/stop", tg, brand), nil)
 	if p := page["brands"].([]any)[0].(map[string]any)["plan"].(map[string]any); p["active"] != false {
 		t.Fatalf("stopped: %v", p)

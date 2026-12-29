@@ -395,8 +395,16 @@ func (a *App) SaveHouseCountry(ctx context.Context, actor AdminActor, in HouseCo
 	if err != nil {
 		return nil, err
 	}
-	return houseCountry(ctx, a.DB, in.Code)
+	out, err := houseCountry(ctx, a.DB, in.Code)
+	if err != nil {
+		return nil, err
+	}
+	// with how many are out in it, as the list says
+	return out, a.DB.QueryRow(ctx, houseCountryHomesSQL, in.Code).Scan(&out.Homes)
 }
+
+// houseCountryHomesSQL: how many homes are out in a country.
+const houseCountryHomesSQL = `SELECT count(*) FROM house_listings h WHERE h.country_code = $1 AND h.status = 'published' AND h.phase IN ('open', 'talking')`
 
 // ---- a home's link ----
 

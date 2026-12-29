@@ -94,7 +94,7 @@ func (s *tgShop) token(price, bid int64, age time.Duration) string {
 // clicks are the brand's clicks as the merchant reads them, newest first.
 func (s *tgShop) clicks(t *testing.T) []app.TgClick {
 	t.Helper()
-	l, err := testApp.MerchantTgClicks(context.Background(), s.branchID, s.brand, "", 0)
+	l, err := testApp.MerchantTgClicks(context.Background(), s.branchID, s.brand, "", "", 0)
 	noErr(t, err)
 	return l.Clicks
 }
@@ -102,7 +102,7 @@ func (s *tgShop) clicks(t *testing.T) []app.TgClick {
 // wallet is the merchant's 推广金 in pesos as its page reads it.
 func (s *tgShop) wallet(t *testing.T) app.TgWallet {
 	t.Helper()
-	p, err := testApp.MerchantTg(context.Background(), s.branchID, "PHP")
+	p, err := testApp.MerchantTg(context.Background(), s.branchID, "PHP", app.TgBefore{})
 	noErr(t, err)
 	for _, w := range p.Wallets {
 		if w.Currency == "PHP" {
@@ -225,6 +225,8 @@ func TestTgPlaces(t *testing.T) {
 		{"TG-S7", []B{{1, 900, 0}, {2, 700, 3}, {3, 500, 4}}, 5, [][3]int{{1, 2, 2}}},
 		{"at the place", []B{{1, 900, 1}, {2, 700, 3}}, 5, [][3]int{{1, 2, -1}}},
 		{"TG-S9", []B{{1, 65000, 5}, {1, 54000, 6}, {2, 33000, 7}}, 10, [][3]int{{0, 2, 2}, {1, 6, 2}}},
+		// B50a-3: the one next is not a shop ahead of the place anyway
+		{"TG-S27", []B{{2, 77000, 3}, {1, 66000, 0}, {3, 33000, 4}}, 6, [][3]int{{0, 2, 2}}},
 		{"ahead of a later place", []B{{1, 900, 0}, {2, 700, 3}, {3, 500, 4}}, 10, [][3]int{{1, 2, -1}}},
 	} {
 		if got := app.TgPlaceForTest(c.in, c.n, app.TgSlots(c.n)); !reflect.DeepEqual(got, c.want) {

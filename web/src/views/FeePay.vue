@@ -4,10 +4,11 @@
 // platform's accounts and says here what was sent, with a screenshot; the
 // platform confirms what arrived, and only then it comes off what is owed.
 import { onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { exactMinor } from '../amountText'
 import { blob, get, post } from '../api'
 import { sendFile } from '../directUpload'
 import { type FeeBook, type FeePayAccount, type FeePayment, type FeeSummary, feeError } from '../fees'
-import { money, t, toMinor } from '../i18n'
+import { money, t } from '../i18n'
 import { shrink, unreadable } from '../photo'
 import { refused, stableKey } from '../retry'
 import { fromInput, toInput } from './staff/time'
@@ -76,9 +77,9 @@ async function addShot(ev: Event) {
 async function submit() {
   if (busy.value) return
   error.value = ''
-  const amount = toMinor(f.amount)
+  const amount = exactMinor(f.amount)
   const at = f.time ? fromInput(f.time, props.summary.timezone || 'UTC') : null
-  if (!(amount > 0)) { error.value = t('fw.p.bad_amount'); return }
+  if (!amount) { error.value = t('fw.p.bad_amount'); return }
   if (!at) { error.value = t('fw.p.bad_time'); return }
   if (!/^[0-9A-Za-z]{4,8}$/.test(f.ref.trim())) { error.value = t('fw.p.bad_ref'); return }
   if (!f.proof) { error.value = t('fw.p.bad_photo'); return }

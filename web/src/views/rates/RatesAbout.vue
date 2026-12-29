@@ -3,10 +3,11 @@
 // bank's differs, how often they change, the central banks' own rates, why
 // some are behind and what to do about a wrong number. For customers, and
 // for search engines and AI answers (§14).
-import { onMounted } from 'vue'
+import { ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { t } from '../../i18n'
 import { pageTitle } from '../../seo'
+import { loadBoard } from '../../rates'
 import '../../ratesTexts'
 import CustomerNav from '../me/CustomerNav.vue'
 import CustomerTabs from '../me/CustomerTabs.vue'
@@ -15,7 +16,10 @@ import './rates.css'
 const router = useRouter()
 const parts = ['what', 'bank', 'when', 'official', 'old', 'wrong'] as const
 // the server's title stays on the first page (seo.ts)
-onMounted(() => { pageTitle(t('xr.about_t')) })
+watch(() => t('xr.about_t'), v => { pageTitle(v) }, { immediate: true })
+// where the latest prices are read, as the board says
+const source = ref('')
+loadBoard().then(b => { source.value = b.source }, () => {})
 function back() { if (window.history.state?.back) router.back(); else void router.replace('/rates') }
 </script>
 
@@ -36,7 +40,7 @@ function back() { if (window.history.state?.back) router.back(); else void route
         </section>
         <section class="xr-card">
           <h2>{{ t('xr.source_t') }}</h2>
-          <p>{{ t('xr.source') }} · <a href="https://frankfurter.dev" target="_blank" rel="noopener">frankfurter.dev</a></p>
+          <p>{{ t(source === 'oxr' ? 'xr.source_oxr' : 'xr.source') }} · <a href="https://frankfurter.dev" target="_blank" rel="noopener">frankfurter.dev</a></p>
           <p class="xr-fine">{{ t('xr.disclaimer') }}</p>
         </section>
         <router-link to="/rates" class="xr-b" style="justify-self: start">{{ t('xr.all_rates') }} ›</router-link>

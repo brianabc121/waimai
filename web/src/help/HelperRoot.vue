@@ -12,9 +12,10 @@ import { covered, free, lift } from '../dock'
 import { closePanel, helper, hidden, isDesk, look, openPanel, platformOn, said, setSide, sideOf, wantCat } from './helper'
 import { closeAs, hello, place, undoClose } from './acts'
 import { catalog, stepWords, txt } from './catalog'
-import { endWalk, firstHere, goOn, next, takeMe, walk, walkHere } from './walk'
+import { endWalk, firstHere, goOn, movedTo, next, takeMe, walk, walkHere } from './walk'
 import { localDay } from './idle'
 import { acted, bubble, button, end, hatOn, justWoke, newPage, placard, pressed, seen, tick, tipEntry, toPanel, words } from './tips'
+import { answerTeach, flushPicks, pageNow, pressedOn, tickTeach } from './signals'
 import HelperPanel from './HelperPanel.vue'
 import HelperTip from './HelperTip.vue'
 import HelpSpot from './HelpSpot.vue'
@@ -23,10 +24,11 @@ import HippoPet from './HippoPet.vue'
 const route = useRoute()
 const router = useRouter()
 watch(() => route.path, p => setSide(sideOf(p)), { immediate: true })
-// another page: its own stop and its own tip (ZS44)
+// another page: its own stop and its own tip (ZS44); found on one's own (ZS53)
 watch(() => route.fullPath, () => newPage())
+watch(() => route.fullPath, () => pageNow(route.matched.slice(-1)[0]?.path ?? ''), { immediate: true })
 // leaving the page ends a walk that is not going there (ZS17)
-watch(() => route.path, (p, old) => { if (walk.entry && old && walk.entry.page !== p && walk.on !== 'step') endWalk() })
+watch(() => route.path, (p, old) => { if (old) movedTo(p) })
 
 const root = ref<HTMLElement | null>(null)
 const rtl = ref(document.documentElement.dir === 'rtl')
@@ -80,11 +82,18 @@ function move(e: PointerEvent) {
   const d = dropAt()
   drag.over = drag.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 48
 }
+// upAt: when a finger or the mouse was let go of it: the click after that is
+// the same press. One that comes alone is a screen reader's, a switch's or a
+// voice's (review bea0966 F31-9).
+let upAt = 0
+function press1() { if (walk.entry) endWalk(); openPanel() }
+function clicked() { if (Date.now() - upAt > 700) press1() }
 function up() {
   if (!drag.on) return
   drag.on = false
+  upAt = Date.now()
   wake()
-  if (!drag.moved) { if (walk.entry) { endWalk(); openPanel() } else openPanel(); return }
+  if (!drag.moved) { press1(); return }
   if (drag.over) { drag.over = false; helper.asking = true; return }
   const side = drag.x < window.innerWidth / 2 ? 'left' : 'right'
   const y = Math.min(0.85, Math.max(0.02, (window.innerHeight - drag.y - 26) / window.innerHeight))
@@ -104,6 +113,8 @@ function blinkSoon() {
 }
 const happy = ref(false)
 watch(() => walk.found, v => { if (v) { happy.value = true; setTimeout(() => { happy.value = false }, 3000) } })
+// 是 to "刚才问的是这个吗？": a smile, 谢谢，记住了！ (docs/HELPER_GROW_DESIGN.md ZS53)
+watch(() => bubble.teach?.answered, v => { if (v === 'yes') { happy.value = true; setTimeout(() => { happy.value = false }, 1800) } })
 const steps = computed(() => walk.entry?.steps?.length ?? 0)
 const badge = computed(() => walk.entry && walk.on === 'step' && steps.value ? `${walk.i + 1}/${steps.value}` : '')
 
@@ -139,7 +150,7 @@ function key(e: KeyboardEvent) {
 }
 
 // the hippo's tips (§12): a stop on the page, a line in the bubble
-const talking = computed(() => !!bubble.tip || bubble.intro || !!bubble.holiday)
+const talking = computed(() => !!bubble.tip || bubble.intro || !!bubble.holiday || !!bubble.teach)
 const tipText = computed(() => bubble.tip ? words(bubble.tip) : bubble.holiday ? txt(bubble.holiday.text, helper.cat) : '')
 // the hat on a holiday, the placard of news, asleep (ZS42, ZS30); a minute is fine for the day's hat
 const today = ref(localDay(new Date()))
@@ -151,7 +162,7 @@ const onBubble = (e: Event) => !!(e.target as Element | null)?.closest?.('[data-
 function moved(e: Event) { if (!onBubble(e)) acted() }
 function mouse(e: PointerEvent) { if (e.pointerType === 'mouse' && !onBubble(e)) acted(true) }
 // a press on the page: a menu group or a tab back and forth is looking for something (ZS29)
-function press(e: Event) { const el = e.target as Element | null; if (!onBubble(e) && !root.value?.contains(el)) pressed(el) }
+function press(e: Event) { const el = e.target as Element | null; if (!onBubble(e) && !root.value?.contains(el)) { pressed(el); pressedOn(el) } }
 const ACTS = ['pointerdown', 'keydown', 'wheel', 'touchmove', 'input'] as const
 const shown = () => seen(document.visibilityState === 'visible')
 let tipTimer = 0
@@ -163,7 +174,7 @@ function tipGo() {
   end('clicked')
   if (how === 'ask' || !e) openPanel()
   else if (how === 'show') walkHere(e, tp.at ? (e.steps ?? []).findIndex(st => st.anchor === tp.at) : firstHere(e))
-  else void takeMe(e, router)
+  else void takeMe(e, router, 'tip')
 }
 function tipOpen() {
   const tp = bubble.tip
@@ -188,13 +199,16 @@ onMounted(() => {
   window.addEventListener('click', press, { capture: true, passive: true })
   document.addEventListener('visibilitychange', shown)
   tipTimer = window.setInterval(() => {
-    tick(showButton.value && !walk.entry && !helper.asking && !helper.closed && !drag.on)
+    const ok = showButton.value && !walk.entry && !helper.asking && !helper.closed && !drag.on
+    tickTeach(ok)
+    tick(ok)
     if (new Date().getSeconds() === 0) today.value = localDay(new Date())
   }, 1000)
 })
 onBeforeUnmount(() => {
   // gone from the page (a side the platform has off): so is its side, or the
   // 搜功能 box of the back office would open the side before (ZS2)
+  flushPicks()
   setSide('')
   clearInterval(poll); clearTimeout(halfTimer); clearTimeout(blinkTimer); clearTimeout(toastTimer); clearInterval(tipTimer)
   window.removeEventListener('keydown', key)
@@ -215,7 +229,7 @@ watch(() => helper.panel, o => {
   <div v-if="helper.side" ref="root" class="fh-root no-print">
     <button v-if="showButton" type="button" class="fh-fab" :class="[at, { pet: look() === 'pet', half: half && !drag.on && !talking, drag: drag.on && drag.moved }]"
       :style="fabStyle" :aria-label="t('fh.name')" :title="narrow ? undefined : t('fh.name') + ' (Ctrl K)'" data-testid="helper-fab"
-      @pointerdown="down" @pointermove="move" @pointerup="up" @pointercancel="drag.on = false" @keydown.enter.prevent="openPanel()" @keydown.space.prevent="openPanel()">
+      @pointerdown="down" @pointermove="move" @pointerup="up" @pointercancel="drag.on = false" @click="clicked" @keydown.enter.prevent="openPanel()" @keydown.space.prevent="openPanel()">
       <HippoPet v-if="look() === 'pet'" :eyes="happy ? 'happy' : bubble.doze ? 'sleep' : blink ? 'blink' : 'open'" :mouth="happy || talking ? 'talk' : bubble.doze ? 'o' : 'smile'"
         :flag="!!walk.entry" :spark="happy" :hat="hat" :sign="sign" :z="bubble.doze" />
       <svg v-else viewBox="0 0 24 24" class="fh-icon" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -227,7 +241,7 @@ watch(() => helper.panel, o => {
     </button>
     <div v-if="happy && showButton" class="fh-found" :class="at" :style="{ bottom: `calc(${bottom + 60}px + env(safe-area-inset-bottom))` }" role="status" data-testid="helper-found">{{ t('fh.found') }} ✓</div>
     <HelperTip v-if="talking && showButton" :text="tipText" :act="tipAct" :at="at" :bottom="bottom + 64"
-      @go="tipGo" @ok="end('ok')" @never="end('never')" @open="tipOpen" @hello="tipHello" />
+      @go="tipGo" @ok="end('ok')" @never="end('never')" @open="tipOpen" @hello="tipHello" @teach="answerTeach" />
     <div v-if="drag.on && drag.moved" class="fh-drop" :class="{ over: drag.over }" aria-hidden="true">×<small>{{ t('fh.drop') }}</small></div>
 
     <HelperPanel v-if="helper.panel" :class="{ left: at === 'left' }" @close-ask="helper.asking = true" @move="s => place(s, helper.prefs.y)" />

@@ -42,8 +42,17 @@ function reset() {
   clearInterval(timer)
   if (!key.value) return
   if (session.branchId && guide.branch !== session.branchId) void loadGuide(session.branchId)
-  if (!cat.value) void catalog('merchant').then(c => { cat.value = c })
+  if (!cat.value) readCat()
   timer = window.setInterval(look, 400)
+}
+// The catalog may not come, with none kept on this device: asked for again
+// while the page is open, or its tips never came up (review bea0966
+// F02+F03+F04-13). The wait for the first place counts from when it is here.
+const CAT_AGAIN = 5000
+let asked = 0
+function readCat() {
+  asked = Date.now()
+  void catalog('merchant').then(c => { if (c) { cat.value = c; since = Date.now() } })
 }
 watch([key, () => route.path], reset, { immediate: true })
 onBeforeUnmount(() => { clearInterval(timer); cancelAnimationFrame(frame) })
@@ -51,6 +60,7 @@ onBeforeUnmount(() => { clearInterval(timer); cancelAnimationFrame(frame) })
 // look starts the next set once one of its places is on the screen: the first
 // set straight away (or never, after a few seconds without its places)
 function look() {
+  if (!cat.value && Date.now() - asked > CAT_AGAIN) readCat()
   if (run.value || !guide.info || !cat.value) return
   sets.value.forEach((s, n) => {
     if (run.value || handled.has(s.page)) return

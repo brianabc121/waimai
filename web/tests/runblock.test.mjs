@@ -8,6 +8,7 @@ import { allIn, blockOf, PICK_MAX, pickMore } from '../src/runBlock.ts'
 test('orders of one run on two riders are two blocks, those not given out a third', () => {
   assert.equal(blockOf(7, true, 11), '7:11')
   assert.equal(blockOf(7, true, 12), '7:12')
+  assert.equal(blockOf(7, true, 0), '7:back') // brought back by an outside courier: not one still to go out (review bea0966 F14-6)
   assert.equal(blockOf(7, false, 11), '7:0') // picked for somebody, not given yet
   assert.equal(blockOf(0, true, 11), '')
 })

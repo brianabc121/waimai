@@ -386,8 +386,23 @@ func checkMerchantBalances(ctx context.Context, q Querier) ([]string, error) {
 		if err := r.Scan(&id, &kind, &status, &amount, &booked, &posts, &posted, &revokes, &back, &named, &said, &unsaid); err != nil {
 			return err
 		}
-		fail("W71 withdrawal %d (%s, %s, %d, booked %v): booked by %d journals of %d, taken back by %d of %d (%d naming it); written as it should be %v, its taking back logged %v",
+		fail("W71 withdrawal %d (%s, %s, %d, booked %v): booked by %d journals of %d, taken back by %d of %d (%d naming it); said how and by an administrator, and logged once: %v; its taking back said why, by an administrator, and logged once: %v",
 			id, kind, status, amount, booked, posts, posted, revokes, back, named, said, unsaid)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	// ... one transfer to a merchant is one payout that stands (MB_REF_USED)
+	err = rowsEach(ctx, q, `SELECT d.merchant_id, d.currency, upper(btrim(d.transfer_ref)), array_agg(d.id ORDER BY d.id)::text
+		FROM merchant_withdrawals d WHERE d.kind = 'payout' AND d.status = 'done' AND NOT d.carried AND d.transfer_ref <> ''
+		GROUP BY 1, 2, 3 HAVING count(*) > 1 ORDER BY 1, 2, 3`, nil, func(r pgx.Rows) error {
+		var m int64
+		var cur, ref, ids string
+		if err := r.Scan(&m, &cur, &ref, &ids); err != nil {
+			return err
+		}
+		fail("W71 merchant %d's payouts %s (%s) are of one transfer, %s", m, ids, cur, ref)
 		return nil
 	})
 	if err != nil {

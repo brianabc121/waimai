@@ -256,18 +256,30 @@ func (r OpsRules) cityCap(avg float64) opsCityCap {
 	return c
 }
 
-// opsCapOf is a city's numbers on a day, worked out the first time asked.
+// opsRealSQL is how many real posts a day a city ($1) had in the 7 days
+// before a day ($2): its customers' and its stores', never the accounts'.
+const opsRealSQL = `round(count(*) / 7.0, 1) FROM posts p
+	WHERE p.plaza_id = $1 AND p.plaza = 'in' AND p.ops_src IS NULL AND p.status IN ('published', 'folded')
+		AND p.publish_at >= ($2::date - 7)::timestamp AT TIME ZONE '` + opsZone + `'
+		AND p.publish_at < $2::date::timestamp AT TIME ZONE '` + opsZone + `'
+		AND `
+
+// opsCapOf is a city's numbers on a day, worked out the first time asked
+// and kept; a day to come goes by the 7 days before today, and is kept by
+// nobody: its own 7 days have not been yet (review bea0966 B54a-4: a post
+// put off ten days had that day's number written as 0 for good).
 func opsCapOf(ctx context.Context, q Querier, rules OpsRules, plazaID int64, day string) (opsCityCap, error) {
 	var avg float64
+	if today := opsDay(time.Now()); day > today {
+		if err := q.QueryRow(ctx, `SELECT `+opsRealSQL+opsOut("p.customer_id"), plazaID, today).Scan(&avg); err != nil {
+			return opsCityCap{}, err
+		}
+		return rules.cityCap(avg), nil
+	}
 	err := q.QueryRow(ctx, `SELECT real_avg FROM ops_caps WHERE plaza_id=$1 AND day=$2::date`, plazaID, day).Scan(&avg)
 	if isNoRows(err) {
-		// the city's real posts: its customers' and its stores', never the accounts'
 		err = q.QueryRow(ctx, `INSERT INTO ops_caps (plaza_id, day, real_avg)
-			SELECT $1, $2::date, round(count(*) / 7.0, 1) FROM posts p
-			WHERE p.plaza_id = $1 AND p.plaza = 'in' AND p.ops_src IS NULL AND p.status IN ('published', 'folded')
-				AND p.publish_at >= ($2::date - 7)::timestamp AT TIME ZONE '`+opsZone+`'
-				AND p.publish_at < $2::date::timestamp AT TIME ZONE '`+opsZone+`'
-				AND `+opsOut("p.customer_id")+`
+			SELECT $1, $2::date, `+opsRealSQL+opsOut("p.customer_id")+`
 			ON CONFLICT (plaza_id, day) DO UPDATE SET real_avg = ops_caps.real_avg RETURNING real_avg`, plazaID, day).Scan(&avg)
 	}
 	if err != nil {
@@ -300,11 +312,23 @@ type opsPostHook struct {
 // many a city and information only in a busy one; the same not twice; and
 // the key's first ones of the day looked at.
 func (h *opsPostHook) room(ctx context.Context, tx pgx.Tx, body string) error {
-	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('ops_city_posts'), $1::int)`, h.plazaID); err != nil {
+	if err := lockOpsCity(ctx, tx, h.plazaID); err != nil {
 		return err
 	}
+	return h.fits(ctx, tx, body)
+}
+
+func lockOpsCity(ctx context.Context, tx pgx.Tx, plazaID int64) error {
+	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('ops_city_posts'), $1::int)`, plazaID)
+	return err
+}
+
+// fits is what room asks, nothing locked: asked first of a post whose
+// pictures are fetched, so that one the day has no room for fetches none
+// (review bea0966 B54a-19).
+func (h *opsPostHook) fits(ctx context.Context, q Querier, body string) error {
 	var mine, city, keyDay, ofJob int
-	if err := tx.QueryRow(ctx, `SELECT count(*) FILTER (WHERE account_id = $1), count(*) FILTER (WHERE plaza_id = $2),
+	if err := q.QueryRow(ctx, `SELECT count(*) FILTER (WHERE account_id = $1), count(*) FILTER (WHERE plaza_id = $2),
 			count(*) FILTER (WHERE key_id = $3 AND job_id IS NULL),
 			(SELECT count(*) FROM ops_posts WHERE job_id = $5)
 		FROM ops_posts WHERE day = $4::date AND (account_id = $1 OR plaza_id = $2 OR key_id = $3)`,
@@ -314,7 +338,7 @@ func (h *opsPostHook) room(ctx context.Context, tx pgx.Tx, body string) error {
 	if mine >= h.rules.PostDay {
 		return errOpsLimit("account_post_day", h.rules.PostDay)
 	}
-	c, err := opsCapOf(ctx, tx, h.rules, h.plazaID, h.day)
+	c, err := opsCapOf(ctx, q, h.rules, h.plazaID, h.day)
 	if err != nil {
 		return err
 	}
@@ -324,17 +348,18 @@ func (h *opsPostHook) room(ctx context.Context, tx pgx.Tx, body string) error {
 	if c.InfoOnly && h.in.Kind != opsKindInfo {
 		return errOpsInfoOnly
 	}
-	if err := opsSeen(ctx, tx, h.url, sameKey(body, postSameLeast), 0); err != nil {
+	if err := opsSeen(ctx, q, h.url, sameKey(body, postSameLeast), 0); err != nil {
 		return err
 	}
-	if err := opsSamePhoto(ctx, tx, h.photos); err != nil {
+	if err := opsSamePhoto(ctx, q, h.photos); err != nil {
 		return err
 	}
 	for _, c := range h.in.Cards {
-		if err := opsCardOK(ctx, tx, c, h.plazaID); err != nil {
+		if err := opsCardOK(ctx, q, c, h.plazaID); err != nil {
 			return err
 		}
 	}
+	h.check = ""
 	// a batch's first ones and one in so many after; a key's first single ones of the day
 	switch {
 	case h.jobID != 0 && ofJob < h.rules.CheckFirst:
@@ -488,6 +513,11 @@ func (h *opsPostHook) saved(ctx context.Context, tx pgx.Tx, postID int64, status
 		}
 	}
 	if h.in.Ref != "" {
+		// one whose post is gone for good (the bin emptied) is written anew
+		if _, err := tx.Exec(ctx, `DELETE FROM ops_refs r WHERE r.key_id = $1 AND r.kind = 'post' AND r.ref = $2
+				AND NOT EXISTS (SELECT 1 FROM posts p WHERE p.id = r.object_id)`, h.key.ID, h.in.Ref); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `INSERT INTO ops_refs (key_id, kind, ref, object_id) VALUES ($1, 'post', $2, $3)`, h.key.ID, h.in.Ref, postID); err != nil {
 			return err
 		}
@@ -495,6 +525,54 @@ func (h *opsPostHook) saved(ctx context.Context, tx pgx.Tx, postID int64, status
 	return opsLog(ctx, tx, opsAct{KeyID: h.key.ID, AccountID: h.account.ID, Action: "post.create", Kind: "post", ObjectID: postID,
 		Ref: h.in.Ref, PlazaID: h.plazaID, Detail: map[string]any{"status": status, "source_id": h.src.ID, "kind": h.in.Kind,
 			"check": h.check, "publish_at": h.in.PublishAt, "job_id": h.jobID}})
+}
+
+// opsPutOff moves a post that waited past its day (its account was paused,
+// or the platform's switch was off: PublishDuePosts) to the day it goes out
+// on, for that day's numbers (YY39): today when the account's and the
+// city's have room, else the first day after that has, at the same time.
+// It answers whether it is put off.
+func opsPutOff(ctx context.Context, tx pgx.Tx, rules OpsRules, postID int64) (bool, error) {
+	var account, plaza int64
+	var was, status string
+	err := tx.QueryRow(ctx, `SELECT o.account_id, coalesce(o.plaza_id, 0), to_char(o.day, 'YYYY-MM-DD'), p.status
+		FROM ops_posts o JOIN posts p ON p.id = o.post_id WHERE o.post_id = $1`, postID).Scan(&account, &plaza, &was, &status)
+	if isNoRows(err) {
+		return false, nil
+	}
+	now := time.Now()
+	if err != nil || was >= opsDay(now) {
+		return false, err
+	}
+	if err := lockOpsCity(ctx, tx, plaza); err != nil {
+		return false, err
+	}
+	day := opsDay(now)
+	// a video just made does not wait again
+	for i := 0; status == "scheduled" && i < 30; i++ {
+		d := opsDay(now.AddDate(0, 0, i))
+		var mine, city int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FILTER (WHERE account_id = $1), count(*) FILTER (WHERE plaza_id = $2)
+			FROM ops_posts WHERE day = $3::date AND (account_id = $1 OR plaza_id = $2)`, account, plaza, d).Scan(&mine, &city); err != nil {
+			return false, err
+		}
+		c, err := opsCapOf(ctx, tx, rules, plaza, d)
+		if err != nil {
+			return false, err
+		}
+		if mine < rules.PostDay && city < c.Cap {
+			day = d
+			break
+		}
+	}
+	if _, err := tx.Exec(ctx, `UPDATE ops_posts SET day = $2::date WHERE post_id = $1`, postID, day); err != nil {
+		return false, err
+	}
+	if day == opsDay(now) {
+		return false, nil
+	}
+	_, err = tx.Exec(ctx, `UPDATE posts SET publish_at = publish_at + make_interval(days => $2::date - $3::date) WHERE id = $1`, postID, day, was)
+	return true, err
 }
 
 // opsHeldFor says why a person looks at a post of an account before it is
@@ -533,17 +611,8 @@ func (a *App) opsPostPlan(ctx context.Context, key *OpsKey, in *OpsPostIn, jobID
 	if err != nil {
 		return nil, nil, err
 	}
-	if in.Ref != "" {
-		var id int64
-		var status string
-		err := a.DB.QueryRow(ctx, `SELECT r.object_id, p.status FROM ops_refs r JOIN posts p ON p.id = r.object_id
-			WHERE r.key_id = $1 AND r.kind = 'post' AND r.ref = $2`, key.ID, in.Ref).Scan(&id, &status)
-		if err == nil {
-			return nil, &OpsPostSaved{ID: id, Status: status, Existing: true}, nil
-		}
-		if !isNoRows(err) {
-			return nil, nil, err
-		}
+	if was, err := a.opsPostRef(ctx, key, in.Ref); err != nil || was != nil {
+		return nil, was, err
 	}
 	if in.Plaza == 0 {
 		in.Plaza = o.PlazaID
@@ -573,6 +642,23 @@ func (a *App) opsPostPlan(ctx context.Context, key *OpsKey, in *OpsPostIn, jobID
 	return h, nil, nil
 }
 
+// opsPostRef is the post its ref was written as before (YY8), nil when none.
+func (a *App) opsPostRef(ctx context.Context, key *OpsKey, ref string) (*OpsPostSaved, error) {
+	if ref == "" {
+		return nil, nil
+	}
+	out := &OpsPostSaved{Existing: true}
+	err := a.DB.QueryRow(ctx, `SELECT r.object_id, p.status FROM ops_refs r JOIN posts p ON p.id = r.object_id
+		WHERE r.key_id = $1 AND r.kind = 'post' AND r.ref = $2`, key.ID, ref).Scan(&out.ID, &out.Status)
+	if isNoRows(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (a *App) opsCreatePost(ctx context.Context, key *OpsKey, in OpsPostIn, jobID int64) (*OpsPostSaved, error) {
 	h, existing, err := a.opsPostPlan(ctx, key, &in, jobID)
 	if err != nil || existing != nil {
@@ -584,11 +670,21 @@ func (a *App) opsCreatePost(ctx context.Context, key *OpsKey, in OpsPostIn, jobI
 			cin.NewsID = c.ID
 		}
 	}
+	if slices.ContainsFunc(in.Media, func(m OpsMediaIn) bool { return m.VideoID == 0 && !postPhotoRe.MatchString(m.URL) }) {
+		if err := h.fits(ctx, a.DB, strings.TrimSpace(in.Body)); err != nil {
+			return nil, err
+		}
+	}
 	if cin.Photos, cin.Video, h.photos, err = a.opsMedia(ctx, h, in.Media, true); err != nil {
 		return nil, err
 	}
 	saved, err := a.CreateCustomerPost(ctx, h.account.ID, cin, "")
 	if err != nil {
+		// the same ref at the same time: the other one wrote it, and this one
+		// was the same words again (review bea0966 B54b-13)
+		if was, e := a.opsPostRef(ctx, key, in.Ref); e == nil && was != nil {
+			return was, nil
+		}
 		return nil, err
 	}
 	return &OpsPostSaved{ID: saved.ID, Status: saved.Status, Check: h.check != "" && saved.Status == "pending"}, nil
@@ -629,11 +725,23 @@ func (a *App) opsCheckPost(ctx context.Context, key *OpsKey, in OpsPostIn) error
 	case chk.Block:
 		return errBlocked(chk.BlockRule)
 	}
-	return opsSeen(ctx, a.DB, h.url, sameKey(in.Body, postSameLeast), 0)
+	if err := opsSeen(ctx, a.DB, h.url, sameKey(in.Body, postSameLeast), 0); err != nil {
+		return err
+	}
+	// a card its writing would refuse (review bea0966 B54a-18)
+	for _, c := range in.Cards {
+		if err := opsCardOK(ctx, a.DB, c, h.plazaID); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
-// opsPostOf is a post of the key's accounts, by its number.
-func (a *App) opsPostOf(ctx context.Context, key *OpsKey, postID int64) (*OpsAccount, error) {
+// opsPostOf is the account of a post of the key's accounts, by its number.
+// writes: it must be one that may write now; taking a post down asks only
+// that the key reaches it (review bea0966 B54a-8: a paused account's post
+// could not be taken down, only a comment of it).
+func (a *App) opsPostOf(ctx context.Context, key *OpsKey, postID int64, writes bool) (*OpsAccount, error) {
 	var who int64
 	err := a.DB.QueryRow(ctx, `SELECT o.account_id FROM ops_posts o JOIN posts p ON p.id = o.post_id
 		WHERE o.post_id = $1 AND p.status NOT IN ('deleted', 'removed')`, postID).Scan(&who)
@@ -643,9 +751,12 @@ func (a *App) opsPostOf(ctx context.Context, key *OpsKey, postID int64) (*OpsAcc
 	if err != nil {
 		return nil, err
 	}
-	o, _, err := a.opsWriter(ctx, a.DB, key, who)
+	o, err := a.OpsAccountOf(ctx, key, who)
+	if err == nil && writes {
+		o, _, err = a.opsWriter(ctx, a.DB, key, who)
+	}
 	var no *Error
-	if errors.As(err, &no) && no.Code == errOpsAccountReach.Code {
+	if errors.As(err, &no) && (no.Code == errOpsAccountReach.Code || no.Code == errOpsAccountNotFound.Code) {
 		return nil, errOpsPostNotFound
 	}
 	return o, err
@@ -662,7 +773,7 @@ type OpsPostPatch struct {
 
 // OpsEditPost changes the words of a post of the key's accounts.
 func (a *App) OpsEditPost(ctx context.Context, key *OpsKey, postID int64, in OpsPostPatch) (*SavedPost, error) {
-	o, err := a.opsPostOf(ctx, key, postID)
+	o, err := a.opsPostOf(ctx, key, postID, true)
 	if err != nil {
 		return nil, err
 	}
@@ -679,43 +790,52 @@ func (a *App) OpsEditPost(ctx context.Context, key *OpsKey, postID int64, in Ops
 	var media []PostMedia
 	_ = json.Unmarshal(raw, &media)
 	var photos []PostPhoto
+	// the pictures and the video stay as they are (review bea0966 B54a-2:
+	// the video was left out, and lost)
+	var video *PostMedia
 	for _, m := range media {
-		if m.T == "image" {
+		switch {
+		case m.Video != 0:
+			video = &m
+		case m.T == "image":
 			photos = append(photos, PostPhoto{URL: m.URL, W: m.W, H: m.H})
 		}
 	}
-	saved, err := a.EditCustomerPost(ctx, o.ID, postID, CustomerPostIn{Body: in.Body, Lang: in.Lang, Topic: topic, Photos: photos,
+	saved, err := a.EditCustomerPost(ctx, o.ID, postID, CustomerPostIn{Body: in.Body, Lang: in.Lang, Topic: topic, Photos: photos, Video: video,
 		Anyway: in.Anyway, opsEdit: true})
 	if err != nil {
 		return nil, err
 	}
-	if in.AI != nil {
-		if _, err := a.DB.Exec(ctx, `UPDATE ops_posts SET ai = $2 WHERE post_id = $1`, postID, *in.AI); err != nil {
-			return nil, err
+	a.opsDone(ctx, opsAct{KeyID: key.ID, AccountID: o.ID, Action: "post.update", Kind: "post", ObjectID: postID, PlazaID: o.PlazaID,
+		Detail: map[string]any{"status": saved.Status}}, func(ctx context.Context, tx pgx.Tx) error {
+		if in.AI == nil {
+			return nil
 		}
-		if _, err := a.DB.Exec(ctx, `UPDATE posts SET ops_src = jsonb_set(ops_src, '{ai}', to_jsonb($2::bool)) WHERE id = $1`, postID, *in.AI); err != nil {
-			return nil, err
+		if _, err := tx.Exec(ctx, `UPDATE ops_posts SET ai = $2 WHERE post_id = $1`, postID, *in.AI); err != nil {
+			return err
 		}
-	}
-	err = opsLog(ctx, a.DB, opsAct{KeyID: key.ID, AccountID: o.ID, Action: "post.update", Kind: "post", ObjectID: postID, PlazaID: o.PlazaID,
-		Detail: map[string]any{"status": saved.Status}})
-	return saved, err
+		_, err := tx.Exec(ctx, `UPDATE posts SET ops_src = jsonb_set(ops_src, '{ai}', to_jsonb($2::bool)) WHERE id = $1`, postID, *in.AI)
+		return err
+	})
+	return saved, nil
 }
 
 // OpsDeletePost takes down a post of the key's accounts (YY47); its
 // address may be put in again.
 func (a *App) OpsDeletePost(ctx context.Context, key *OpsKey, postID int64) error {
-	o, err := a.opsPostOf(ctx, key, postID)
+	o, err := a.opsPostOf(ctx, key, postID, false)
 	if err != nil {
 		return err
 	}
 	if err := a.DeleteMyPost(ctx, o.ID, postID); err != nil {
 		return err
 	}
-	if _, err := a.DB.Exec(ctx, `DELETE FROM ops_prints WHERE object_kind = 'post' AND object_id = $1`, postID); err != nil {
-		return err
-	}
-	return opsLog(ctx, a.DB, opsAct{KeyID: key.ID, AccountID: o.ID, Action: "post.delete", Kind: "post", ObjectID: postID, PlazaID: o.PlazaID})
+	a.opsDone(ctx, opsAct{KeyID: key.ID, AccountID: o.ID, Action: "post.delete", Kind: "post", ObjectID: postID, PlazaID: o.PlazaID},
+		func(ctx context.Context, tx pgx.Tx) error {
+			_, err := tx.Exec(ctx, `DELETE FROM ops_prints WHERE object_kind = 'post' AND object_id = $1`, postID)
+			return err
+		})
+	return nil
 }
 
 // OpsPostRow is a post of an account as the back office lists it (运营内容).
@@ -738,13 +858,16 @@ type OpsPostRow struct {
 	CreatedAt time.Time `json:"created_at"`
 	Likes     int       `json:"likes"`
 	Comments  int       `json:"comments"`
+	// CaseID: the look at it that waits; no page of the customers' shows it yet
+	CaseID int64 `json:"case_id,omitempty"`
 }
 
 // OpsPostFilter narrows the back office's list.
 type OpsPostFilter struct {
 	AccountID, KeyID, PlazaID, SourceID int64
 	Status                              string
-	Offset                              int
+	// Before: the last one read (0: from the newest)
+	Before int64
 }
 
 // AdminOpsPosts lists the accounts' posts, newest first.
@@ -752,18 +875,19 @@ func (a *App) AdminOpsPosts(ctx context.Context, f OpsPostFilter) ([]OpsPostRow,
 	const page = 50
 	out := []OpsPostRow{}
 	err := rowsEach(ctx, a.DB, `SELECT p.id, o.account_id, coalesce(c.nickname, ''), o.key_id, coalesce(k.name, ''), coalesce(o.plaza_id, 0),
-			coalesce(z.name, ''), left(p.body, 200), p.status, coalesce(p.ops_src, '{}'), o.kind, o.check_why, o.ref, to_char(o.day, 'YYYY-MM-DD'),
-			p.publish_at, p.created_at, p.likes, p.comments
+			coalesce(z.name, ''), p.body, p.status, coalesce(p.ops_src, '{}'), o.kind, o.check_why, o.ref, to_char(o.day, 'YYYY-MM-DD'),
+			p.publish_at, p.created_at, p.likes, p.comments,
+			coalesce((SELECT m.id FROM moderation_cases m WHERE m.target_kind = 'post' AND m.target_id = p.id AND m.status = 'open'), 0)
 		FROM ops_posts o JOIN posts p ON p.id = o.post_id LEFT JOIN customers c ON c.id = o.account_id
 			LEFT JOIN ops_keys k ON k.id = o.key_id LEFT JOIN plazas z ON z.id = o.plaza_id
-		WHERE ($1 = 0 OR o.account_id = $1) AND ($2 = 0 OR o.key_id = $2) AND ($3 = 0 OR o.plaza_id = $3) AND ($4 = 0 OR o.source_id = $4)
-			AND ($5 = '' OR p.status = $5)
-		ORDER BY o.created_at DESC, p.id DESC LIMIT $6 OFFSET $7`,
-		[]any{f.AccountID, f.KeyID, f.PlazaID, f.SourceID, f.Status, page + 1, max(f.Offset, 0)}, func(r pgx.Rows) error {
+		WHERE ($1::bigint = 0 OR o.account_id = $1) AND ($2::bigint = 0 OR o.key_id = $2) AND ($3::bigint = 0 OR o.plaza_id = $3)
+			AND ($4::bigint = 0 OR o.source_id = $4) AND ($5 = '' OR p.status = $5) AND ($6::bigint = 0 OR p.id < $6)
+		ORDER BY p.id DESC LIMIT $7`,
+		[]any{f.AccountID, f.KeyID, f.PlazaID, f.SourceID, f.Status, f.Before, page + 1}, func(r pgx.Rows) error {
 			var x OpsPostRow
 			var src []byte
 			if err := r.Scan(&x.ID, &x.AccountID, &x.Account, &x.KeyID, &x.Key, &x.PlazaID, &x.Plaza, &x.Body, &x.Status, &src, &x.Kind,
-				&x.Check, &x.Ref, &x.Day, &x.PublishAt, &x.CreatedAt, &x.Likes, &x.Comments); err != nil {
+				&x.Check, &x.Ref, &x.Day, &x.PublishAt, &x.CreatedAt, &x.Likes, &x.Comments, &x.CaseID); err != nil {
 				return err
 			}
 			_ = json.Unmarshal(src, &x.Src)

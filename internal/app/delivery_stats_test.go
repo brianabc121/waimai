@@ -146,7 +146,7 @@ func TestDeliveryStats(t *testing.T) {
 	if l.Total != 3 || l.Customers != 3 || l.Addresses != 2 || len(l.Items) != 0 {
 		t.Fatalf("past the end: %+v", l)
 	}
-	h, err := a.AddressOrders(ctx, s.branchID, nil, row.Cust, row.Key, row.UnitKey, app.Page{})
+	h, err := a.AddressOrders(ctx, s.branchID, nil, row.Cust, row.Key, row.UnitKey, 0, app.Page{})
 	noErr(t, err)
 	if h.Total != 4 {
 		t.Fatalf("orders at the address: %+v", h)
@@ -201,7 +201,7 @@ func TestDeliveryStats(t *testing.T) {
 	if len(m.Points) != 1 || m.Points[0].N != 1 || m.Points[0].Brand != hcd.ID || len(m.Brands) != 1 || m.Brands[0].Name != "好吃党" {
 		t.Fatalf("map of one brand: %+v %+v", m.Points, m.Brands)
 	}
-	h, err = a.AddressOrders(ctx, s.branchID, []int64{hcd.ID}, row.Cust, row.Key, row.UnitKey, app.Page{})
+	h, err = a.AddressOrders(ctx, s.branchID, []int64{hcd.ID}, row.Cust, row.Key, row.UnitKey, 0, app.Page{})
 	noErr(t, err)
 	if h.Total != 0 {
 		t.Fatalf("the other brand's orders at p1's address: %+v", h)

@@ -46,13 +46,18 @@ func opsTell(ctx context.Context, q Querier, keyID int64, typ string, data map[s
 
 // AdminSetOpsWebhook sets the key's address, or takes it away (url ""). A
 // new address, or "换一个" (renew), makes a new secret, returned this once.
-func (a *App) AdminSetOpsWebhook(ctx context.Context, actor AdminActor, id int64, rawURL string, renew bool) (*OpsKey, string, error) {
+// The administrator's password again, as for the rest of a key (YY2; review
+// bea0966 B54a-5).
+func (a *App) AdminSetOpsWebhook(ctx context.Context, actor AdminActor, id int64, rawURL string, renew bool, password string) (*OpsKey, string, error) {
 	u := ""
 	if rawURL != "" {
 		var err error
 		if u, err = a.checkWebhookURL(rawURL); err != nil {
 			return nil, "", err
 		}
+	}
+	if err := a.opsAdminCheck(ctx, actor, password); err != nil {
+		return nil, "", err
 	}
 	secret := ""
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
@@ -163,12 +168,14 @@ func (a *App) ClaimOpsCallbacks(ctx context.Context, n, per int) ([]DueOpsCallba
 	return out, rows.Err()
 }
 
-// OpsCallbackDone writes a try: done, tried again later, or given up after three days.
+// OpsCallbackDone writes a try: done, tried again later, or given up after
+// three days. One given up while it was on its way (its address was taken
+// away) stays given up (review bea0966 B54a-21).
 func (a *App) OpsCallbackDone(ctx context.Context, d DueOpsCallback, r DeliveryResult) error {
 	r.Error = truncateRunes(r.Error, 300)
 	if r.OK {
 		_, err := a.DB.Exec(ctx, `UPDATE ops_callbacks SET status='ok', attempts=attempts+1, last_code=$2, last_error='', last_ms=$3,
-			last_at=now(), done_at=now(), locked_until=NULL WHERE id=$1`, d.ID, r.Code, r.Ms)
+			last_at=now(), done_at=now(), locked_until=NULL WHERE id=$1 AND status='pending'`, d.ID, r.Code, r.Ms)
 		return err
 	}
 	n := d.Attempts + 1
@@ -178,7 +185,7 @@ func (a *App) OpsCallbackDone(ctx context.Context, d DueOpsCallback, r DeliveryR
 		status = "failed"
 	}
 	_, err := a.DB.Exec(ctx, `UPDATE ops_callbacks SET status=$2, attempts=$3, next_at=$4, last_code=$5, last_error=$6, last_ms=$7,
-		last_at=now(), done_at=CASE WHEN $2 = 'failed' THEN now() END, locked_until=NULL WHERE id=$1`,
+		last_at=now(), done_at=CASE WHEN $2 = 'failed' THEN now() END, locked_until=NULL WHERE id=$1 AND status='pending'`,
 		d.ID, status, n, next, r.Code, r.Error, r.Ms)
 	return err
 }
@@ -208,7 +215,7 @@ func (a *App) ReleaseOpsCallbacks(ctx context.Context, ids []int64) error {
 
 // DropOpsCallback gives a callback up: the key has no address any more.
 func (a *App) DropOpsCallback(ctx context.Context, id int64, why string) error {
-	_, err := a.DB.Exec(ctx, `UPDATE ops_callbacks SET status='failed', last_error=$2, done_at=now(), locked_until=NULL WHERE id=$1`, id, why)
+	_, err := a.DB.Exec(ctx, `UPDATE ops_callbacks SET status='failed', last_error=$2, done_at=now(), locked_until=NULL WHERE id=$1 AND status='pending'`, id, why)
 	return err
 }
 

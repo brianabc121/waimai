@@ -103,3 +103,36 @@ test('问: the card at once when the first hit is called just so, else the model
   for (const q of ['为什么看不到订单', '能退款吗', 'why is my store hidden', 'can I change it?', 'ทำไมไม่เห็นร้าน', '收货地址？']) assert.ok(isQuestion(q), q)
   for (const q of ['收货地址', 'opening hours', '标记售罄', 'refund']) assert.ok(!isQuestion(q), q)
 })
+
+// Review bea0966 F31-25: the language changed without a new page, the words of
+// it count for all they are worth, as after a new page. F31-26: a phone's
+// curly apostrophe.
+test('another language, and a curly apostrophe', () => {
+  const fresh = q => search(cat('merchant'), q, { lang: 'en' }).slice(0, 5).map(h => [h.e.id, h.score])
+  const kept = cat('merchant')
+  for (const q of ['refund', 'opening hours', 'print receipt', 'add staff']) {
+    search(kept, q, { lang: 'zh' })
+    assert.deepEqual(search(kept, q, { lang: 'en' }).slice(0, 5).map(h => [h.e.id, h.score]), fresh(q), q)
+  }
+  for (const q of ['can’t add item', "can't add item", 'it doesn’t print', 'the shop won’t open']) assert.ok(isQuestion(q), q)
+})
+
+// An order learned (docs/HELPER_GROW_DESIGN.md ZS58): in a question that says
+// its phrase, the entries found among those it names go in its order, in the
+// places they had; nothing comes up that was not found; a question without
+// the phrase is as it was.
+test('an order learned: what people chose first, among what was found', () => {
+  const c = cat('merchant')
+  const was = search(c, '怎么退货', { lang: 'zh' }).map(h => h.e.id)
+  assert.ok(was.length >= 2, was.join(' '))
+  const second = was[1]
+  const learned = { ...c, order: [{ lang: 'zh', phrase: '退货', entries: [second, was[0], 'm.nobody.here'] }] }
+  const now = search(learned, '怎么退货', { lang: 'zh' })
+  assert.equal(now[0].e.id, second)
+  assert.equal(now[1].e.id, was[0])
+  assert.deepEqual(now.slice(2).map(h => h.e.id), was.slice(2))
+  assert.ok(!now.some(h => h.e.id === 'm.nobody.here'))
+  // the places keep their scores: the first is as sure as it was
+  assert.equal(now[0].score, search(c, '怎么退货', { lang: 'zh' })[0].score)
+  assert.deepEqual(search(learned, '营业时间', { lang: 'zh' }).map(h => h.e.id), search(c, '营业时间', { lang: 'zh' }).map(h => h.e.id))
+})

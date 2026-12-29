@@ -34,9 +34,12 @@ const (
 	houseBuildingReachM = 2000
 	// houseSameMin: what the same kind costs shows from this many on (FY77)
 	houseSameMin = 3
-	// houseBuildingHomes: a building's page lists at most these
+	// houseBuildingHomes: a building's page lists these of each deal at a time
 	houseBuildingHomes = 60
 )
+
+// houseDealKinds: to rent, for sale, and shops and offices.
+var houseDealKinds = []string{"rent", "sale", "biz"}
 
 var (
 	errHouseBuildingNotFound = Err(http.StatusNotFound, "HOUSE_BUILDING_NOT_FOUND", "no such building")
@@ -67,8 +70,10 @@ type HouseMapPin struct {
 	Building string `json:"building,omitempty"`
 	Name     string `json:"name,omitempty"`
 	N        int    `json:"n"`
-	Min      int64  `json:"min"`
-	Max      int64  `json:"max"`
+	// the least and the most asked; both 0 where some are asked by the month
+	// and some to buy (a tower's shops to let and for sale)
+	Min int64 `json:"min"`
+	Max int64 `json:"max"`
 	// one home's: its page; AreaM the circle's radius when it is a house's
 	Code  string `json:"code,omitempty"`
 	Title string `json:"title,omitempty"`
@@ -129,6 +134,7 @@ func (a *App) HousesOnMap(ctx context.Context, q HouseQuery) (*HouseMap, error) 
 		}
 	}
 	at := map[int64]int{}
+	monthly, mixed := map[int64]bool{}, map[int64]bool{}
 	for _, h := range list {
 		b, ok := spots[h.buildingID]
 		if !ok {
@@ -142,11 +148,18 @@ func (a *App) HousesOnMap(ctx context.Context, q HouseQuery) (*HouseMap, error) 
 		i, seen := at[h.buildingID]
 		if !seen {
 			at[h.buildingID] = len(out.Pins)
+			monthly[h.buildingID] = houseMonthly(h.Deal, h.BizDeal)
 			out.Pins = append(out.Pins, HouseMapPin{Lat: b.at[0], Lng: b.at[1], Building: b.code, Name: b.name, N: 1, Min: h.Price, Max: h.Price})
 			continue
 		}
 		p := &out.Pins[i]
 		p.N++
+		// a month's rent and a whole price are no range of one thing (review
+		// bea0966 B51b-3)
+		if mixed[h.buildingID] || monthly[h.buildingID] != houseMonthly(h.Deal, h.BizDeal) {
+			mixed[h.buildingID], p.Min, p.Max = true, 0, 0
+			continue
+		}
 		p.Min, p.Max = min(p.Min, h.Price), max(p.Max, h.Price)
 	}
 	return out, nil
@@ -214,7 +227,20 @@ func houseBuildingFind(ctx context.Context, q Querier, country, key string, at L
 	if err != nil {
 		return 0, err
 	}
-	return houseBuildingRoot(ctx, q, id)
+	// held until the home is in it, so that it is not merged into another
+	// meanwhile; read again after, for it may just have been (review bea0966
+	// B51b-26: the home stayed in the one merged away)
+	for range 8 {
+		var into *int64
+		if err := q.QueryRow(ctx, `SELECT merged_into FROM house_buildings WHERE id=$1 FOR SHARE`, id).Scan(&into); err != nil {
+			return 0, err
+		}
+		if into == nil {
+			break
+		}
+		id = *into
+	}
+	return id, nil
 }
 
 // houseBuildingRoot follows a building merged into another to the one it is now.
@@ -249,21 +275,43 @@ func newHouseBuildingCode(ctx context.Context, q Querier) (string, error) {
 // houseBuildingSweep puts homes not in a building yet in theirs (those of
 // before buildings were, or of a lister's name changed outside the form).
 func houseBuildingSweep(ctx context.Context, tx pgx.Tx) (int, error) {
-	rows, err := tx.Query(ctx, `SELECT id FROM house_listings WHERE building_id IS NULL AND building <> '' AND status NOT IN ('removed', 'deleted')
-		ORDER BY id LIMIT 200`)
-	if err != nil {
-		return 0, err
-	}
-	ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
-	if err != nil {
-		return 0, err
-	}
-	for _, id := range ids {
-		if err := houseBuildingSet(ctx, tx, id); err != nil {
-			return 0, err
+	// a name of nothing but signs is no building's: such homes are passed by,
+	// not read again every round in the way of the others (review bea0966
+	// B51b-25)
+	n := 0
+	for last := int64(0); n < 200; {
+		rows, err := tx.Query(ctx, `SELECT id, building FROM house_listings WHERE building_id IS NULL AND building <> '' AND status NOT IN ('removed', 'deleted')
+			AND id > $1 ORDER BY id LIMIT 200`, last)
+		if err != nil {
+			return n, err
+		}
+		type row struct {
+			id   int64
+			name string
+		}
+		list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (row, error) {
+			var x row
+			err := r.Scan(&x.id, &x.name)
+			return x, err
+		})
+		if err != nil {
+			return n, err
+		}
+		for _, x := range list {
+			last = x.id
+			if normText(x.name) == "" {
+				continue
+			}
+			if err := houseBuildingSet(ctx, tx, x.id); err != nil {
+				return n, err
+			}
+			n++
+		}
+		if len(list) < 200 {
+			break
 		}
 	}
-	return len(ids), nil
+	return n, nil
 }
 
 // HouseRange is what one kind costs in a building (FY75, FY77): the homes
@@ -300,12 +348,14 @@ type HouseBuildingPage struct {
 	PlazaID int64   `json:"plaza_id,omitempty"`
 	City    string  `json:"city,omitempty"`
 	// homes out now to rent, to sell, shops and offices
-	Rent   int                 `json:"rent"`
-	Sale   int                 `json:"sale"`
-	Biz    int                 `json:"biz"`
-	Ranges []HouseRange        `json:"ranges"`
-	Homes  []*HouseCard        `json:"homes"`
-	Near   []HouseBuildingNear `json:"near"`
+	Rent   int          `json:"rent"`
+	Sale   int          `json:"sale"`
+	Biz    int          `json:"biz"`
+	Ranges []HouseRange `json:"ranges"`
+	// Homes: the first of each deal (houseBuildingHomes); More: the deals with more
+	Homes []*HouseCard        `json:"homes"`
+	More  []string            `json:"more"`
+	Near  []HouseBuildingNear `json:"near"`
 	// Moved: the building it was merged into, whose page this is now
 	Moved    string `json:"moved,omitempty"`
 	Currency string `json:"currency,omitempty"`
@@ -333,6 +383,12 @@ func loadHouseBuilding(ctx context.Context, q Querier, where string, arg any) (*
 // HouseBuildingOf reads a building's page for a reader (0 none signed in):
 // one merged says where it is now.
 func (a *App) HouseBuildingOf(ctx context.Context, code string, viewer int64, lang string) (*HouseBuildingPage, error) {
+	return a.houseBuildingOf(ctx, code, viewer, lang, "")
+}
+
+// houseBuildingOf counts and prices only the homes that meet more too: the
+// page given to search engines leaves out those it may not list (homes_seo.go).
+func (a *App) houseBuildingOf(ctx context.Context, code string, viewer int64, lang, more string) (*HouseBuildingPage, error) {
 	code = strings.ToUpper(strings.TrimSpace(code))
 	if !houseCodeOK(code) {
 		return nil, errHouseBuildingNotFound
@@ -350,7 +406,7 @@ func (a *App) HouseBuildingOf(ctx context.Context, code string, viewer int64, la
 		if err := a.DB.QueryRow(ctx, `SELECT code FROM house_buildings WHERE id=$1`, root).Scan(&to); err != nil {
 			return nil, err
 		}
-		return &HouseBuildingPage{Code: code, Moved: to, Ranges: []HouseRange{}, Homes: []*HouseCard{}, Near: []HouseBuildingNear{}}, nil
+		return &HouseBuildingPage{Code: code, Moved: to, Ranges: []HouseRange{}, Homes: []*HouseCard{}, More: []string{}, Near: []HouseBuildingNear{}}, nil
 	}
 	c, err := houseCountry(ctx, a.DB, b.cc)
 	if err != nil {
@@ -371,18 +427,18 @@ func (a *App) HouseBuildingOf(ctx context.Context, code string, viewer int64, la
 			out.City = coalesceStr(p.Names[lang], p.Name)
 		}
 	}
-	rows, err := a.DB.Query(ctx, `SELECT `+houseCardCols+` FROM house_listings h WHERE `+houseLiveSQL+` AND h.building_id = $3
-		ORDER BY h.phase = 'done', coalesce(h.first_published_at, h.created_at) DESC LIMIT $4`, viewer, r.DoneDays, b.id, houseBuildingHomes)
-	if err != nil {
-		return nil, err
+	out.Homes, out.More = []*HouseCard{}, []string{}
+	for _, deal := range houseDealKinds {
+		list, rest, err := buildingHomes(ctx, a.DB, r, b.id, viewer, deal, more, 0)
+		if err != nil {
+			return nil, err
+		}
+		out.Homes = append(out.Homes, list...)
+		if rest {
+			out.More = append(out.More, deal)
+		}
 	}
-	if out.Homes, err = pgx.CollectRows(rows, scanHouseCard); err != nil {
-		return nil, err
-	}
-	if err := dressHouses(ctx, a.DB, viewer, out.Homes); err != nil {
-		return nil, err
-	}
-	if out.Ranges, err = houseRanges(ctx, a.DB, r, b.id, "", "", -1); err != nil {
+	if out.Ranges, err = houseRanges(ctx, a.DB, r, b.id, "", "", "", -1, more); err != nil {
 		return nil, err
 	}
 	for _, g := range out.Ranges {
@@ -398,8 +454,8 @@ func (a *App) HouseBuildingOf(ctx context.Context, code string, viewer int64, la
 	// the buildings around (5 km) with homes out, nearest first
 	reach := 5.0 / 111.32
 	cos := math.Max(0.1, math.Cos(b.at[0]*math.Pi/180))
-	rows, err = a.DB.Query(ctx, `SELECT b.code, b.name, b.lat, b.lng, count(*) FROM house_buildings b JOIN house_listings h ON h.building_id = b.id
-		WHERE `+houseLiveSQL+` AND h.phase IN ('open', 'talking') AND b.id <> $3 AND b.merged_into IS NULL AND b.country_code = $4
+	rows, err := a.DB.Query(ctx, `SELECT b.code, b.name, b.lat, b.lng, count(*) FROM house_buildings b JOIN house_listings h ON h.building_id = b.id
+		WHERE `+houseLiveSQL+more+` AND h.phase IN ('open', 'talking') AND b.id <> $3 AND b.merged_into IS NULL AND b.country_code = $4
 			AND b.lat BETWEEN $5::float8 - $7::float8 AND $5::float8 + $7::float8 AND b.lng BETWEEN $6::float8 - $8::float8 AND $6::float8 + $8::float8
 		GROUP BY b.id ORDER BY (b.lat - $5::float8) ^ 2 + ((b.lng - $6::float8) * $9::float8) ^ 2 LIMIT 6`,
 		viewer, r.DoneDays, b.id, b.cc, b.at[0], b.at[1], reach, reach/cos, cos)
@@ -419,13 +475,61 @@ func (a *App) HouseBuildingOf(ctx context.Context, code string, viewer int64, la
 	return out, rows.Err()
 }
 
+// buildingHomes are a page of a building's homes of one deal, those still
+// out first, and whether there are more.
+func buildingHomes(ctx context.Context, q Querier, r HouseRules, building, viewer int64, deal, more string, offset int) ([]*HouseCard, bool, error) {
+	rows, err := q.Query(ctx, `SELECT `+houseCardCols+` FROM house_listings h WHERE `+houseLiveSQL+more+` AND h.building_id = $3 AND h.deal = $4
+		ORDER BY h.phase = 'done', coalesce(h.first_published_at, h.created_at) DESC, h.id DESC LIMIT $5 OFFSET $6`,
+		viewer, r.DoneDays, building, deal, houseBuildingHomes+1, max(offset, 0))
+	if err != nil {
+		return nil, false, err
+	}
+	list, err := pgx.CollectRows(rows, scanHouseCard)
+	if err != nil {
+		return nil, false, err
+	}
+	rest := len(list) > houseBuildingHomes
+	if rest {
+		list = list[:houseBuildingHomes]
+	}
+	return list, rest, dressHouses(ctx, q, viewer, list)
+}
+
+// HouseBuildingHomes are more of a building's homes of a deal, after offset.
+func (a *App) HouseBuildingHomes(ctx context.Context, code string, viewer int64, deal string, offset int) ([]*HouseCard, bool, error) {
+	if !slices.Contains(houseDealKinds, deal) {
+		return nil, false, ErrValidation("rent, sale or biz")
+	}
+	b, err := loadHouseBuilding(ctx, a.DB, `code=$1 AND merged_into IS NULL`, strings.ToUpper(strings.TrimSpace(code)))
+	if err != nil {
+		return nil, false, err
+	}
+	c, err := houseCountry(ctx, a.DB, b.cc)
+	if err != nil {
+		return nil, false, err
+	}
+	if c.Mode == "off" {
+		return nil, false, errHouseBuildingNotFound
+	}
+	r, err := houseRules(ctx, a.DB)
+	if err != nil {
+		return nil, false, err
+	}
+	list, more, err := buildingHomes(ctx, a.DB, r, b.id, viewer, deal, "", offset)
+	if list == nil {
+		list = []*HouseCard{}
+	}
+	return list, more, err
+}
+
 // houseRanges is what each kind costs in a building (FY75): of the homes out
-// now (not those rented lately); only one deal, kind and bedrooms when
-// given (FY77; beds -1 any).
-func houseRanges(ctx context.Context, q Querier, r HouseRules, building int64, deal, kind string, beds int) ([]HouseRange, error) {
-	rows, err := q.Query(ctx, `SELECT h.deal, h.biz_deal, h.kind, h.beds, h.price FROM house_listings h WHERE `+houseLiveSQL+` AND h.phase IN ('open', 'talking')
-			AND h.building_id = $3 AND ($4 = '' OR h.deal = $4) AND ($5 = '' OR h.kind = $5) AND ($6::int < 0 OR h.beds = $6::int)
-		ORDER BY h.deal, h.biz_deal, h.kind, h.beds, h.price`, int64(0), r.DoneDays, building, deal, kind, beds)
+// now (not those rented lately); only one deal (a shop's to let, for sale or
+// handed over apart, review bea0966 B51b-3), kind and bedrooms when
+// given (FY77; beds -1 any); more narrows them (houseBuildingOf).
+func houseRanges(ctx context.Context, q Querier, r HouseRules, building int64, deal, biz, kind string, beds int, more string) ([]HouseRange, error) {
+	rows, err := q.Query(ctx, `SELECT h.deal, h.biz_deal, h.kind, h.beds, h.price FROM house_listings h WHERE `+houseLiveSQL+more+` AND h.phase IN ('open', 'talking')
+			AND h.building_id = $3 AND ($4 = '' OR h.deal = $4 AND h.biz_deal = $7) AND ($5 = '' OR h.kind = $5) AND ($6::int < 0 OR h.beds = $6::int)
+		ORDER BY h.deal, h.biz_deal, h.kind, h.beds, h.price`, int64(0), r.DoneDays, building, deal, kind, beds, biz)
 	if err != nil {
 		return nil, err
 	}
@@ -486,7 +590,7 @@ func houseSameOf(ctx context.Context, q Querier, r HouseRules, c *HouseCard) (*H
 	if c.buildingID == 0 {
 		return nil, nil
 	}
-	g, err := houseRanges(ctx, q, r, c.buildingID, c.Deal, c.Kind, c.Beds)
+	g, err := houseRanges(ctx, q, r, c.buildingID, c.Deal, c.BizDeal, c.Kind, c.Beds, "")
 	if err != nil || len(g) == 0 || g[0].N < houseSameMin {
 		return nil, err
 	}

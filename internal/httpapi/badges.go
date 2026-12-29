@@ -70,7 +70,12 @@ func (s *Server) storeBadges(c *gin.Context, bid int64) {
 	all, out := s.badges(), gin.H{}
 	for _, part := range strings.Split(c.Query("parts"), ",") {
 		b, ok := all[part]
-		if !ok || permError(c, bid, b.perms) != nil {
+		if !ok {
+			continue
+		}
+		// each once, however often it is asked for (review bea0966 B58-3)
+		delete(all, part)
+		if permError(c, bid, b.perms) != nil {
 			continue
 		}
 		n, err := b.count(c, bid)

@@ -689,7 +689,7 @@ func groupState(ctx context.Context, q Querier, groupID, customerID int64) (stri
 // but the customer's own.
 func goneSince(ctx context.Context, q Querier, groupID, after, customerID int64) ([]int64, error) {
 	rows, err := q.Query(ctx, `SELECT seq FROM chat_group_messages WHERE group_id=$1 AND seq <= $2
-		AND gone_at > now() - interval '2 hours' AND (status IN ('removed', 'deleted') OR (status = 'folded' AND customer_id IS DISTINCT FROM $3))`,
+		AND gone_at > now() - interval '2 hours' AND (status IN ('removed', 'deleted') AND (NOT never_out OR customer_id = $3) OR (status = 'folded' AND customer_id IS DISTINCT FROM $3))`,
 		groupID, after, customerID)
 	if err != nil {
 		return nil, err
@@ -774,10 +774,12 @@ func groupCode(ctx context.Context, q Querier, groupID int64) (string, error) {
 
 // customerSees is the condition on m (and $1 the group, $2 the customer)
 // for what a member reads: from a few days before they joined (Q14), not
-// what the platform looks at or folded unless it is theirs, nobody they hid.
+// what the platform looks at or folded unless it is theirs, nor what never
+// was out (never_out: deleted or taken down while it was held, it leaves no
+// line that says so, review bea0966 B49-7), nobody they hid.
 func customerSees(days int) string {
 	return fmt.Sprintf(`m.group_id = $1 AND m.created_at >= (SELECT joined_at FROM chat_group_members WHERE group_id=$1 AND customer_id=$2) - interval '%d days'
-		AND (m.status IN ('published', 'removed', 'deleted') OR m.customer_id = $2)
+		AND (m.status IN ('published', 'removed', 'deleted') AND NOT m.never_out OR m.customer_id = $2)
 		AND NOT EXISTS (SELECT 1 FROM chat_group_hides h WHERE h.group_id = $1 AND h.customer_id = $2 AND h.hidden_id = m.customer_id)`, days)
 }
 
@@ -1112,6 +1114,24 @@ func (a *App) groupCardsOK(ctx context.Context, q Querier, g *chatGroup, sender 
 	return cardsOfBody(stored), nil
 }
 
+// groupDayLeft refuses one more message of a member in a store's group once
+// they said a day's worth there.
+func groupDayLeft(ctx context.Context, q Querier, rules GroupRules, crules CommunityRules, groupID, customerID int64, w *writerState) error {
+	limit := rules.CustomerDay
+	if w.level(crules) != "normal" {
+		limit = min(limit, rules.LimitedDay)
+	}
+	var today int
+	if err := q.QueryRow(ctx, `SELECT count(*) FROM chat_group_messages WHERE group_id=$1 AND customer_id=$2
+		AND created_at > now() - interval '1 day'`, groupID, customerID).Scan(&today); err != nil {
+		return err
+	}
+	if today >= limit {
+		return errDailyLimit("group_messages", limit)
+	}
+	return nil
+}
+
 // groupReplyTo finds the message answered: one that is still there, and that
 // the member answering (0: the store) reads: what is quoted of it is shown to
 // them, so not one from before what they see (sees: customerSees, ownSees;
@@ -1199,8 +1219,8 @@ func (a *App) putGroupMsg(ctx context.Context, tx pgx.Tx, r groupMsgRow) (id, se
 		video = r.In.video.token
 	}
 	_, err = tx.Exec(ctx, `INSERT INTO chat_group_messages (id, group_id, seq, author, customer_id, user_id, staff_name, staff_owner, kind, body,
-			image, cards, reply_to, mentions, at_store, norm_hash, lang, client_id, status, perk_id, offer, sealed, has_link, post_id, at_all, voice, video)
-		VALUES ($21,$1,$2,$3,nullif($4,0),nullif($5,0),$6,$7,$8,$9,$10,$11,nullif($12,0),$13,$14,$15,$16,$17,$18,nullif($19,0),$20,$22,$23,nullif($24,0),$25,$26,$27)`,
+			image, cards, reply_to, mentions, at_store, norm_hash, lang, client_id, status, never_out, perk_id, offer, sealed, has_link, post_id, at_all, voice, video)
+		VALUES ($21,$1,$2,$3,nullif($4,0),nullif($5,0),$6,$7,$8,$9,$10,$11,nullif($12,0),$13,$14,$15,$16,$17,$18,$18='pending',nullif($19,0),$20,$22,$23,nullif($24,0),$25,$26,$27)`,
 		r.GroupID, seq, r.Author, r.CustomerID, r.UserID, r.StaffName, r.StaffOwner, r.In.Kind, body, r.In.Image, cb, r.ReplyID,
 		mentions, r.In.AtStore, r.Hash, r.In.Lang, r.In.ClientID, r.Status, r.PerkID, r.Offer, id, sealed, r.In.Kind == "text" && hasLink(r.In.Body), r.PostID, r.AtAll, r.In.Voice,
 		video)
@@ -1335,17 +1355,8 @@ func (a *App) GroupSend(ctx context.Context, customerID, groupID int64, in Group
 		if gap := time.Duration(g.SlowSecs) * time.Second; gap > 0 && m.LastSpokeAt != nil && time.Since(*m.LastSpokeAt) < gap {
 			return errTooSoon(gap - time.Since(*m.LastSpokeAt))
 		}
-		limit := rules.CustomerDay
-		if w.level(crules) != "normal" {
-			limit = min(limit, rules.LimitedDay)
-		}
-		var today int
-		if err := tx.QueryRow(ctx, `SELECT count(*) FROM chat_group_messages WHERE group_id=$1 AND customer_id=$2
-			AND created_at > now() - interval '1 day'`, groupID, customerID).Scan(&today); err != nil {
+		if err := groupDayLeft(ctx, tx, rules, crules, groupID, customerID, w); err != nil {
 			return err
-		}
-		if today >= limit {
-			return errDailyLimit("group_messages", limit)
 		}
 		hash := ""
 		if in.Body != "" && in.Kind != "sticker" {

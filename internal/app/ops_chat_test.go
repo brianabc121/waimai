@@ -52,7 +52,7 @@ func TestOpsChat(t *testing.T) {
 	opsRules(t, nil)
 	s, plaza := opsPlace(t)
 	k, _ := opsKey(t, app.OpsKeyInput{})
-	_, _, err := a.AdminSetOpsWebhook(ctx, admin, k.ID, "https://hooks.example.com/ops", false)
+	_, _, err := a.AdminSetOpsWebhook(ctx, admin, k.ID, "https://hooks.example.com/ops", false, "password1")
 	noErr(t, err)
 	o := opsAccount(t, k, plaza, app.OpsAccountIn{})
 	o2 := opsAccount(t, k, plaza, app.OpsAccountIn{})

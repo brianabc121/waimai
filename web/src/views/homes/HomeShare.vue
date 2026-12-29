@@ -33,7 +33,7 @@ async function poster() {
   busy.value = true
   try {
     const d = props.h
-    const by = d.lister.kind === 'brand' ? d.lister.face.name : t('fy.sh.personal')
+    const by = d.lister.kind === 'store' ? d.lister.face.name : t('fy.sh.personal')
     const url = await drawHomePoster({ title: d.title, price: housePrice(d), shape: houseShape(d), where: where.value, by,
       tag: houseCardTag({ deal: d.deal, kind: d.kind, biz_deal: d.biz_deal, beds: d.beds, size_sqm: d.size_sqm }), link: link.value, cover: d.cover?.url })
     const a = document.createElement('a')

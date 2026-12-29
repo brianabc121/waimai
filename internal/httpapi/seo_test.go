@@ -99,6 +99,18 @@ func TestSEOPages(t *testing.T) {
 		}
 	}
 
+	// an open city of the plaza in Thailand: the plaza's page and its Thai
+	// one are public once a city is listed, also on a new database
+	_, thPlaza := newFixture(t).plazaCity(t, "TH")
+	var wasOpen string
+	if err := a.DB.QueryRow(ctx, `SELECT open FROM plazas WHERE id=$1`, thPlaza).Scan(&wasOpen); err != nil {
+		t.Fatal(err)
+	}
+	exec(`UPDATE plazas SET open='on' WHERE id=$1`, thPlaza)
+	t.Cleanup(func() {
+		_, _ = a.DB.Exec(context.Background(), `UPDATE plazas SET open=$2 WHERE id=$1`, thPlaza, wasOpen)
+	})
+
 	f := newFixture(t)
 	no := noOf(f)
 	own := fmt.Sprintf("%d.shops.test", no)

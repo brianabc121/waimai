@@ -37,6 +37,8 @@ const blank = () => ({
   way: null as Way | null, plain: null as PostMedia | null, used: false, wrong: false, at: '',
   // a chat's: "send" was pressed; before it, only what is sure to be wanted happens
   asked: false,
+  // a piece of it is being made on this phone now
+  making: false,
 })
 // where a customer's videos go; a store's go to /merchant/branches/7
 export const PERSON = '/customer'
@@ -83,7 +85,9 @@ export interface SenderOpts {
   // with (its message's id, what it quotes); its turn, which comes once the
   // one before it is all sent; whether the one the server says is on its
   // way may be given up for it (picked and never sent); the one that was
-  chat?: { more: () => Record<string, unknown>; turn: () => Promise<void>; replaces: (w: Way) => boolean; replaced: (id: number) => void }
+  chat?: { more: () => Record<string, unknown>; turn: () => Promise<void>; replaces: (w: Way) => boolean; replaced: (id: number) => void
+    // another chat's is being made on this phone now
+    busy?: () => boolean }
 }
 export type Sender = ReturnType<typeof newSender>
 
@@ -225,9 +229,11 @@ export function newSender(o: SenderOpts = {}) {
     stopAll()
     const me = run
     // the frames to choose from are of the part kept; a picture of one's own
-    // (at -1) goes with any part (review d70f746 F22-15)
+    // (at -1) goes with any part (review d70f746 F22-15). One found off the
+    // player says -1 too, and may be of what was cut away (review bea0966
+    // F20…F13-2).
     for (const x of covers ?? []) URL.revokeObjectURL(x.url)
-    const stays = !!cover && (cover.at < 0 || cover.at >= c.start && cover.at <= c.end)
+    const stays = !!cover && (cover.at < 0 ? !!cover.mine : cover.at >= c.start && cover.at <= c.end)
     if (cover && !stays) URL.revokeObjectURL(cover.url)
     // kept for the Wi-Fi or paused, so is this part of it (F22-6)
     Object.assign(job, blank(), { base, plaza, room, name, size, info, cover: stays ? cover : null, cut: c, step: 'try', asked, hold, paused })
@@ -345,7 +351,7 @@ export function newSender(o: SenderOpts = {}) {
       if (job.route === 'local') {
         // pieces made before the page was closed
         for (const n of missing()) {
-          const f = await kept(job.id, n)
+          const f = await kept(job.id, n, job.room!.seg_bytes)
           mine(me)
           if (f?.size) { ready.set(n, f); madeOnes.add(n) }
         }
@@ -397,7 +403,11 @@ export function newSender(o: SenderOpts = {}) {
       for (let tries = 0; ;) {
         await gate(me, false)
         while ([...ready.values()].filter(b => !(b instanceof File)).length >= WAITING_MOST) { await nextBell(); mine(me) }
+        // a phone makes one at a time: one that went on after a pause or for
+        // the Wi-Fi takes turns with the one begun meanwhile (F20…F13-7)
+        while (o.chat?.busy?.()) { await nextBell(); await gate(me, false) }
         const c = segOf(n, job.cut, job.room!.seg_secs), before = Date.now()
+        job.making = true
         try {
           if (!maker) { maker = openDesk(); await heed(maker, maker.ask('open', { file: file! })) }
           const desk = maker
@@ -405,7 +415,14 @@ export function newSender(o: SenderOpts = {}) {
           mine(me)
           const blob = r.blob ?? (r.kept ? await keptAs(r.kept) : null)
           if (!blob) throw new Error('kept nowhere')
-          if (blob.size > job.room!.seg_bytes) { make = { ...make, kbps: Math.round(make.kbps * 0.6) }; throw new Error('too large') }
+          if (blob.size > job.room!.seg_bytes) {
+            // not left beside the smaller one: the page closed before that
+            // went, this one was sent and refused (F20…F13-6)
+            if (r.kept) await dropKept(job.id, n)
+            mine(me)
+            make = { ...make, kbps: Math.round(make.kbps * 0.6) }
+            throw new Error('too large')
+          }
           ready.set(n, blob); madeOnes.add(n)
           const x = secsOf(c) / Math.max(0.001, (Date.now() - before) / 1000)
           job.x = job.x ? job.x * 0.6 + x * 0.4 : x
@@ -419,7 +436,7 @@ export function newSender(o: SenderOpts = {}) {
           if (++tries >= 3 || lost > 12) throw new CannotMake(String((e as Error)?.message ?? e))
           if (tries === 2 && side > 540) { side = 540; make = makeOf(job.info!, job.room!, 540) }
           await wait(500)
-        }
+        } finally { if (me === run) job.making = false }
       }
     }
     maker?.end(); maker = null
@@ -693,13 +710,20 @@ export function newSender(o: SenderOpts = {}) {
     // without one the server takes a still of its own; one that was chosen is
     // waited for before the post goes, and said when it does not get there
     // (review d70f746 F22-16)
+    const plain = job.plain
     Object.assign(c, { saving: true, bad: false })
     const sending = job.plain
       ? sendFile<{ poster_url?: string }>(`${job.base}/post-videos/${job.plain.media}/poster`, 'poster', b).then(m => m.poster_url ?? '')
       : job.base === PERSON ? sendFile<{ url: string }>(`${PERSON}/post-photos?${await sizeOf(b)}`, 'post_photo', b).then(p => p.url)
         : uploadImage(job.base, b)
     const url = await Promise.race([sending.catch(() => ''), wait(60000).then(() => '')])
-    if (me === run && job.cover?.url === c.url) Object.assign(job.cover, { saved: url, saving: false, bad: !url })
+    // It is the cover's whatever became of the video meanwhile: cut, or all
+    // sent, while its cover was on its way, it said "uploading" for ever
+    // (review bea0966 F20…F13-1). Sent for a video put away since, it is not
+    // at the new one's.
+    if (job.cover?.url !== c.url) return
+    if (plain && job.plain?.media !== plain.media) Object.assign(job.cover, { saving: false })
+    else Object.assign(job.cover, { saved: url, saving: false, bad: !url })
   }
 
   // ---- going on with one begun earlier (§6.4) ----
@@ -719,7 +743,7 @@ export function newSender(o: SenderOpts = {}) {
     try {
       for (let n = 1; n <= w.parts; n++) {
         if (job.got.includes(n)) continue
-        const f = await kept(w.id, n)
+        const f = await kept(w.id, n, room.seg_bytes)
         if (me !== run) return
         if (f?.size) { await sendPart(me, n, f); void dropKept(w.id, n) }
       }
@@ -745,6 +769,12 @@ export function newSender(o: SenderOpts = {}) {
   async function goOn(me: number, i: Info) {
     const room = job.room!
     job.make = makeOf(i, room)
+    if (o.chat) {
+      // its turn again: another went on while this one had no file (F20…F13-12)
+      job.step = 'wait'
+      await o.chat.turn()
+      if (me !== run) return
+    }
     if (job.route === 'local') {
       job.step = 'try'
       const r = await tryOut({ ...job.make, at: job.cut.start, secs: 1 })

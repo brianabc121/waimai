@@ -28,6 +28,7 @@ import MeetupGate from '../meetups/MeetupGate.vue'
 import PlacePicker from '../PlacePicker.vue'
 import PlazaPage from '../plaza/PlazaPage.vue'
 import YpItem from './YpItem.vue'
+import { useCodeWait } from './codeWait'
 
 const props = defineProps<{ code?: string }>()
 const route = useRoute(), router = useRouter()
@@ -38,9 +39,20 @@ const step = ref(1), error = ref(''), busy = ref(false), uploading = ref(0), pic
 const toFeed = ref(false)
 // a home to rent or sell goes to 房屋, not the directory (HY50): the error leads there
 const goHomes = ref(false)
+// the try before this one was listed after all, only its answer was lost
+const listedBefore = ref(false)
 const plazaID = ref(0)
-const same = ref<YpSame[]>([]), notSame = ref(false)
+const same = ref<YpSame[]>([])
+// "不是，继续登", said of each of them: moving the pin asks again only of one not seen yet
+const refused = ref<string[]>([])
+const sameKey = (x: YpSame) => x.code || 'hidden:' + x.why
+const notSame = computed(() => same.value.length > 0 && same.value.every(x => refused.value.includes(sameKey(x))))
+function notThese() { refused.value = [...new Set([...refused.value, ...same.value.map(sameKey)])] }
+const shownSame = computed(() => same.value.filter(x => !x.hidden))
+const openSame = computed(() => shownSame.value.find(x => !x.deleted))
 const day = (): [string, string][] => [['09:00', '18:00']]
+// a time box has no 24:00: midnight, unless it opens at midnight too
+const shownSpan = (s: [string, string]): [string, string] => [s[0], s[1] === '24:00' && s[0] !== '00:00' ? '00:00' : s[1]]
 const f = reactive({
   own: route.query.add !== '1', kind: 'business' as YpKind, top: '', category: '', extra: [] as string[],
   name: '', phones: ['', ''], tagline: '', phones_shown: true,
@@ -51,10 +63,15 @@ const f = reactive({
 })
 // numbers checked with a code: what was typed → as kept
 const checked = reactive<Record<string, string>>({})
-const codes = reactive<Record<number, { sent: boolean; code: string; busy: boolean; error: string }>>({})
+// the code of each number, not of its line: another number typed there has its own to send
+const codes = reactive<Record<string, { sent: boolean; code: string; busy: boolean; error: string }>>({})
+const wait = useCodeWait()
 let key = newKey()
 
-const country = computed(() => mallCountry() || '')
+// where it is decides how its numbers are read, as the server does: the point
+// picked, or the entry's own country; until there is one, the country looked at
+const placeCC = ref('')
+const country = computed(() => placeCC.value || mallCountry() || '')
 const tops = computed(() => cats.value)
 const top = computed(() => cats.value.find(c => c.slug === f.top) ?? null)
 const subsOf = (c: YpCategory | null) => (c?.subs ?? []).filter(s => s.mode !== 'banned' && s.kinds.includes(f.kind))
@@ -64,6 +81,9 @@ const digits = (s: string) => s.replace(/\D/g, '')
 // the account's own number is taken as checked (the server agrees)
 const isMine = (p: string) => !!customer.phone && digits(p).length >= 7 && digits(customer.phone).endsWith(digits(p).replace(/^0+/, ''))
 const isChecked = (p: string) => !!checked[p.trim()] || isMine(p)
+const codeKey = (p: string) => country.value + ' ' + p.trim()
+// a number checked goes as it was checked, whichever country it is then read in
+const numberOut = (p: string) => checked[p] || (isMine(p) && customer.phone?.startsWith('+') ? customer.phone : p)
 const nameLen = computed(() => [...f.name.trim()].length)
 const held = computed(() => !!quota.value?.newbie || sub.value?.mode === 'held')
 
@@ -78,20 +98,25 @@ watch(() => f.kind, k => {
   if (k === 'person') f.own = true
   if (k !== 'person') f.phones_shown = true
   if (sub.value && !sub.value.kinds.includes(k)) f.category = ''
+  // more categories not for this kind are not on the page to be taken off
+  f.extra = f.extra.filter(x => subsOf(top.value).some(s => s.slug === x))
 })
 watch(() => f.top, () => { if (!top.value?.subs?.some(s => s.slug === f.category)) f.category = ''; f.extra = [] })
 
 // the same shop listed before (HY20): asked once the name and a number are in
 let sameSeq = 0, sameTimer = 0
+watch(() => [f.name.trim(), phones.value.join(',')].join('|'), () => { refused.value = [] })
 watch(() => [f.name.trim(), phones.value.join(','), f.at?.join(',')].join('|'), () => {
   clearTimeout(sameTimer)
-  notSame.value = false
-  if (nameLen.value < 2 || !phones.value.length) { same.value = []; return }
+  if (nameLen.value < 2 || !phones.value.length) { ++sameSeq; same.value = []; return }
   sameTimer = window.setTimeout(async () => {
     const n = ++sameSeq
     try {
       const l = await ypSame({ name: f.name.trim(), phones: phones.value, at: f.place_mode === 'shop' ? f.at : null, country: country.value, except: props.code })
-      if (n === sameSeq) same.value = l.filter(x => x.code !== props.code)
+      if (n !== sameSeq) return
+      same.value = l.filter(x => x.code !== props.code || !x.code)
+      // found once past the first step: it is asked there
+      if (step.value > 1 && same.value.length && !notSame.value) { step.value = 1; error.value = t('yp.f.same_new') }
     } catch { if (n === sameSeq) same.value = [] }
   }, 600)
 })
@@ -109,6 +134,7 @@ onMounted(async () => {
   try {
     const x = await ypPage(props.code), m = x.mine
     if (!m) { error.value = t('yp.e.gone'); return }
+    placeCC.value = x.country
     const topOf = cats.value.find(c => c.subs?.some(s => s.slug === m.category))
     Object.assign(f, {
       own: !x.by_others, kind: x.kind, top: topOf?.slug ?? '', name: x.name, tagline: x.tagline ?? '',
@@ -116,7 +142,7 @@ onMounted(async () => {
       messengers: { ...Object.fromEntries(YP_MESSENGERS.map(k => [k, ''])), ...m.messengers },
       place_mode: x.place_mode, address: x.address ?? '', at: x.place_mode === 'shop' && x.lat != null && x.lng != null ? [x.lat, x.lng] : m.at ?? null,
       area: x.area ?? '', visit_km: x.place_mode === 'visit' ? m.visit_km : 10,
-      hours: x.hours.mode === 'week' ? { mode: 'week', days: x.hours.days ?? Array.from({ length: 7 }, day) } : { mode: x.hours.mode, days: Array.from({ length: 7 }, day) },
+      hours: x.hours.mode === 'week' ? { mode: 'week', days: x.hours.days?.map(d => d.map(shownSpan)) ?? Array.from({ length: 7 }, day) } : { mode: x.hours.mode, days: Array.from({ length: 7 }, day) },
       rest_until: x.rest_until ?? '', langs: [...x.langs], price_note: x.price_note ?? '', intro: x.intro ?? '',
       photos: x.photos.filter(p => p.t !== 'video').map(p => ({ url: p.url, w: p.w ?? 0, h: p.h ?? 0 })),
     })
@@ -126,23 +152,24 @@ onMounted(async () => {
   } catch (e) { error.value = ypError(e) }
 })
 
-async function sendCode(i: number) {
-  const p = f.phones[i].trim()
+async function sendCode(typed: string) {
+  const p = typed.trim(), k = codeKey(typed)
   if (!p) return
   // through the reactive map, so that the row redraws
-  if (!codes[i]) codes[i] = { sent: false, code: '', busy: false, error: '' }
-  const c = codes[i]
+  if (!codes[k]) codes[k] = { sent: false, code: '', busy: false, error: '' }
+  const c = codes[k]
+  if (c.busy) return
   c.busy = true; c.error = ''
   try {
     const r = await ypPhoneCode(p, country.value)
-    c.sent = true
-    if (r.dev_code) c.code = r.dev_code
+    c.sent = true; c.code = r.dev_code ?? ''
+    wait.sent(k)
   } catch (e) { c.error = ypError(e) }
   c.busy = false
 }
-async function checkCode(i: number) {
-  const p = f.phones[i].trim(), c = codes[i]
-  if (!p || !c?.code.trim()) return
+async function checkCode(typed: string) {
+  const p = typed.trim(), c = codes[codeKey(typed)]
+  if (!p || !c?.code.trim() || c.busy) return
   c.busy = true; c.error = ''
   try { checked[p] = await ypPhoneCheck(p, country.value, c.code.trim()); c.sent = false } catch (e) { c.error = ypError(e) }
   c.busy = false
@@ -164,6 +191,7 @@ function picked(p: Picked) {
   f.at = [p.lat, p.lng]
   if (f.place_mode === 'shop' && !f.address.trim()) f.address = (p.address || p.name || '').slice(0, 200)
   f.area = shortPlace(p.name || '').slice(0, 60)
+  if (p.region?.country_code) placeCC.value = p.region.country_code
   picking.value = false
 }
 function toggleLang(l: string) {
@@ -174,12 +202,14 @@ function toggleExtra(s: string) {
 }
 function sameEvery() { const d = f.hours.days?.[0] ?? []; f.hours.days = Array.from({ length: 7 }, () => d.map(s => [s[0], s[1]] as [string, string])) }
 function dayOpen(i: number, on: boolean) { if (f.hours.days) f.hours.days[i] = on ? day() : [] }
+// a day has three spans at most (lunch and dinner, HY19)
+function spanAdd(i: number) { const d = f.hours.days?.[i]; if (d && d.length < 3) d.push(['18:00', '21:00']) }
 
 function body(): YpIn {
   const h: YpHours = f.hours.mode === 'week' ? { mode: 'week', days: f.hours.days } : { mode: f.hours.mode }
   return {
     kind: f.kind, own: f.own, category: f.category, extra: f.extra.filter(x => x !== f.category), name: f.name.trim(), tagline: f.tagline.trim(),
-    intro: f.intro.trim(), photos: f.photos, phones: phones.value, phones_shown: f.kind === 'person' ? f.phones_shown : true,
+    intro: f.intro.trim(), photos: f.photos, phones: phones.value.map(numberOut), phones_shown: f.kind === 'person' ? f.phones_shown : true,
     messengers: Object.fromEntries(Object.entries(f.messengers).map(([k, v]) => [k, v.trim()]).filter(([, v]) => v)),
     website: f.kind === 'person' ? '' : f.website.trim(), place_mode: f.place_mode, address: f.place_mode === 'shop' ? f.address.trim() : '',
     at: f.at, visit_km: f.place_mode === 'visit' ? f.visit_km : 0, plaza: plazaID.value, hours: h, rest_until: f.rest_until,
@@ -198,7 +228,7 @@ const preview = computed<YpCard>(() => ({
 async function publish() {
   if (!ok1.value || !ok2.value || busy.value) return
   if (!editing.value && quota.value?.need_notes && !notesOK.value) { error.value = t('yp.e.notes'); return }
-  busy.value = true; error.value = ''
+  busy.value = true; error.value = ''; goHomes.value = false; listedBefore.value = false
   try {
     if (editing.value && props.code) {
       await editYp(props.code, body())
@@ -211,6 +241,8 @@ async function publish() {
   } catch (e) {
     error.value = ypError(e)
     goHomes.value = e instanceof ApiError && e.code === 'YP_GO_HOMES'
+    // the same key with other words: the try before was listed, its answer lost
+    if (e instanceof ApiError && e.code === 'IDEMPOTENCY_CONFLICT') { error.value = t('yp.f.saved_before'); listedBefore.value = true; key = newKey() }
     if (e instanceof ApiError && e.code === 'YP_SAME') { same.value = ((e.details ?? {}) as { entries?: YpSame[] }).entries ?? []; step.value = 1 }
     if (e instanceof ApiError && ['YP_PHONE_UNCHECKED', 'YP_PERSONAL_NUMBER', 'YP_PHONE_FULL'].includes(e.code)) step.value = step.value === 3 ? 2 : step.value
   }
@@ -248,7 +280,7 @@ function next() { error.value = ''; if (step.value === 1 && ok1.value) step.valu
             </div>
             <template v-if="f.category && subsOf(top).length > 1">
               <small class="muted">{{ t('yp.f.extra') }}</small>
-              <div class="chips"><button v-for="s in subsOf(top).filter(x => x.slug !== f.category && x.mode !== 'platform')" :key="s.slug" type="button" :class="{ on: f.extra.includes(s.slug) }" @click="toggleExtra(s.slug)">{{ catName(s) }}</button></div>
+              <div class="chips"><button v-for="s in subsOf(top).filter(x => x.slug !== f.category && x.mode !== 'platform')" :key="s.slug" type="button" :class="{ on: f.extra.includes(s.slug) }" @click="toggleExtra(s.slug)">{{ catName(s) }}{{ s.mode === 'held' ? ' · ' + t('yp.f.cat_held') : '' }}</button></div>
             </template>
           </div>
           <label class="fld"><span>{{ t('yp.f.name') }} <small class="muted">{{ f.kind === 'person' ? t('yp.f.name_hint_person') : t('yp.f.name_hint') }}</small></span>
@@ -258,13 +290,16 @@ function next() { error.value = ''; if (step.value === 1 && ok1.value) step.valu
             <input v-model="f.phones[1]" type="tel" inputmode="tel" maxlength="24" :placeholder="t('yp.f.phone2')" data-testid="yp-f-phone2" /></label>
           <div v-if="same.length" class="same" data-testid="yp-same">
             <h4>⚠ {{ t('yp.f.same_h') }}</h4>
-            <router-link v-for="x in same" :key="x.code" :to="`/directory/${x.code}`" class="same-row" target="_blank" :data-code="x.code">
+            <div v-if="same.some(x => x.hidden)" class="same-row" data-testid="yp-same-hidden"><b>{{ t('yp.f.same_hidden') }}</b></div>
+            <div v-for="x in shownSame.filter(y => y.deleted)" :key="x.code" class="same-row" data-testid="yp-same-deleted" :data-code="x.code">
+              <b>{{ x.name }}</b><small>{{ [x.area, t('yp.f.same_deleted')].filter(Boolean).join(' · ') }}</small><small>{{ t('yp.f.same_deleted_d') }}</small></div>
+            <router-link v-for="x in shownSame.filter(y => !y.deleted)" :key="x.code" :to="`/directory/${x.code}`" class="same-row" target="_blank" :data-code="x.code">
               <b>{{ x.name }}</b><small>{{ [x.area, t('yp.kind.' + x.kind), x.claimed ? t('yp.mark.claimed') : t('yp.unclaimed'), x.why === 'phone' ? t('yp.f.same_phone') : t('yp.f.same_name'), x.mine ? t('yp.f.same_mine') : ''].filter(Boolean).join(' · ') }}</small></router-link>
             <div class="same-acts">
-              <router-link :to="`/directory/${same[0].code}`" class="btn primary small">{{ t('yp.f.same_yes') }}</router-link>
-              <button type="button" class="btn small" :class="{ on: notSame }" data-testid="yp-same-no" @click="notSame = true">{{ notSame ? '✓ ' : '' }}{{ t('yp.f.same_no') }}</button>
+              <router-link v-if="openSame" :to="`/directory/${openSame.code}`" class="btn primary small">{{ t('yp.f.same_yes') }}</router-link>
+              <button type="button" class="btn small" :class="{ on: notSame }" data-testid="yp-same-no" @click="notThese">{{ notSame ? '✓ ' : '' }}{{ t('yp.f.same_no') }}</button>
             </div>
-            <small class="muted">{{ t('yp.f.same_note', { n: 3 }) }}</small>
+            <small class="muted">{{ t('yp.f.same_note', { n: quota.phone_max }) }}</small>
           </div>
         </template>
 
@@ -276,13 +311,14 @@ function next() { error.value = ''; if (step.value === 1 && ok1.value) step.valu
               <b>{{ p }}</b>
               <span v-if="isChecked(p)" class="ok" data-testid="yp-f-checked">✓ {{ t('yp.f.verified') }}</span>
               <template v-else-if="f.own">
-                <button v-if="!codes[i]?.sent" type="button" class="btn small" :disabled="codes[i]?.busy" data-testid="yp-f-verify" @click="sendCode(i)">{{ t('yp.f.verify') }}</button>
+                <button v-if="!codes[codeKey(p)]?.sent" type="button" class="btn small" :disabled="codes[codeKey(p)]?.busy" data-testid="yp-f-verify" @click="sendCode(p)">{{ t('yp.f.verify') }}</button>
                 <template v-else>
-                  <input v-model="codes[i].code" inputmode="numeric" maxlength="6" :placeholder="t('yp.f.code_ph')" class="code" data-testid="yp-f-code" />
-                  <button type="button" class="btn small primary" :disabled="codes[i].busy" data-testid="yp-f-code-go" @click="checkCode(i)">{{ t('yp.f.code_go') }}</button>
+                  <input v-model="codes[codeKey(p)].code" inputmode="numeric" maxlength="6" :placeholder="t('yp.f.code_ph')" class="code" data-testid="yp-f-code" />
+                  <button type="button" class="btn small primary" :disabled="codes[codeKey(p)].busy" data-testid="yp-f-code-go" @click="checkCode(p)">{{ t('yp.f.code_go') }}</button>
+                  <button type="button" class="btn small" :disabled="codes[codeKey(p)].busy || wait.left(codeKey(p)) > 0" data-testid="yp-f-code-again" @click="sendCode(p)">{{ wait.left(codeKey(p)) ? t('yp.code_again_in', { n: wait.left(codeKey(p)) }) : t('yp.code_again') }}</button>
                 </template>
               </template>
-              <small v-if="codes[i]?.error" class="bad">{{ codes[i].error }}</small>
+              <small v-if="codes[codeKey(p)]?.error" class="bad">{{ codes[codeKey(p)].error }}</small>
             </div>
             <label v-if="f.kind === 'person'" class="sw"><span>{{ t('yp.f.shown') }}<small>{{ t('yp.f.shown_sub') }}</small></span><input v-model="f.phones_shown" type="checkbox" data-testid="yp-f-shown" /></label>
           </div>
@@ -307,7 +343,11 @@ function next() { error.value = ''; if (step.value === 1 && ok1.value) step.valu
             <template v-if="f.hours.mode === 'week' && f.hours.days">
               <div v-for="(d, i) in f.hours.days" :key="i" class="hrow">
                 <label class="ck"><input type="checkbox" :checked="d.length > 0" @change="dayOpen(i, ($event.target as HTMLInputElement).checked)" />{{ t('yp.day.' + i) }}</label>
-                <template v-if="d.length"><input v-model="d[0][0]" type="time" /><span>–</span><input v-model="d[0][1]" type="time" /></template>
+                <div v-if="d.length" class="spans">
+                  <div v-for="(s, j) in d" :key="j" class="span" data-testid="yp-f-span"><input v-model="s[0]" type="time" /><span>–</span><input v-model="s[1]" type="time" />
+                    <button v-if="d.length > 1" type="button" class="sx" :aria-label="t('yp.f.span_del')" data-testid="yp-f-span-del" @click="d.splice(j, 1)">×</button></div>
+                  <button v-if="d.length < 3" type="button" class="lnk sp" data-testid="yp-f-span-add" @click="spanAdd(i)">＋ {{ t('yp.f.span_add') }}</button>
+                </div>
                 <small v-else class="muted">{{ t('yp.closed_day') }}</small>
               </div>
               <button type="button" class="btn small" @click="sameEvery">{{ t('yp.f.same_all') }}</button>
@@ -341,7 +381,8 @@ function next() { error.value = ''; if (step.value === 1 && ok1.value) step.valu
         </template>
 
         <div v-if="error" class="banner bad" data-testid="yp-form-error">⚠ {{ error }}
-          <router-link v-if="goHomes" to="/homes/new" class="lnk" data-testid="yp-go-homes">{{ t('yp.go_homes') }} ›</router-link></div>
+          <router-link v-if="goHomes" to="/homes/new" class="lnk" data-testid="yp-go-homes">{{ t('yp.go_homes') }} ›</router-link>
+          <router-link v-if="listedBefore" to="/me/directory" class="lnk" data-testid="yp-to-mine">{{ t('yp.mine') }} ›</router-link></div>
         <div class="foot">
           <button v-if="step > 1" type="button" class="btn" @click="step--">{{ t('yp.f.back') }}</button>
           <button v-if="step < 3" class="btn primary" :disabled="step === 1 ? !ok1 : !ok2" data-testid="yp-f-next">{{ t('yp.f.next') }}</button>
@@ -351,7 +392,7 @@ function next() { error.value = ''; if (step.value === 1 && ok1.value) step.valu
     </template>
 
     <div v-if="picking" class="sheet-mask pickm" @click.self="picking = false">
-      <div class="sheet tall"><PlacePicker :start="f.at ? { lat: f.at[0], lng: f.at[1] } : mall.loc?.lat != null && mall.loc?.lng != null ? { lat: mall.loc.lat, lng: mall.loc.lng } : null" keepable @done="picked" @close="picking = false" /></div>
+      <div class="sheet tall"><PlacePicker :start="f.at ? { lat: f.at[0], lng: f.at[1] } : mall.loc?.lat != null && mall.loc?.lng != null ? { lat: mall.loc.lat, lng: mall.loc.lng } : null" keepable region @done="picked" @close="picking = false" /></div>
     </div>
   </PlazaPage>
 </template>
@@ -399,7 +440,11 @@ function next() { error.value = ''; if (step.value === 1 && ok1.value) step.valu
 .ph-row .code { width: 120px !important; }
 .msg { display: grid; grid-template-columns: 90px minmax(0, 1fr); align-items: center; gap: 8px; }
 .msg small { color: var(--muted); }
-.hrow { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 6px; }
+.hrow { display: grid; grid-template-columns: 64px minmax(0, 1fr); align-items: center; gap: 6px; }
+.spans { display: grid; gap: 6px; min-width: 0; }
+.span { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) 28px; align-items: center; gap: 6px; }
+.span .sx { border: 0; background: none; color: var(--muted); font-size: 18px; line-height: 1; cursor: pointer; min-height: 0; padding: 0; }
+.lnk.sp { justify-self: start; border: 0; background: none; padding: 0; color: var(--red); font: inherit; font-size: 13px; cursor: pointer; min-height: 0; }
 .hrow input[type=time] { padding: 5px 6px !important; min-width: 0; }
 .sub input { min-width: 0; }
 .ck { display: flex; align-items: center; gap: 6px; font-size: 14px; }

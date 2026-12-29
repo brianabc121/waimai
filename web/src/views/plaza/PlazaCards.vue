@@ -9,7 +9,7 @@ import type { FeedPost } from '../../posts'
 import PlazaCard from './PlazaCard.vue'
 
 // far: the cards past the city's circle (docs/PLAZA_RADIUS_DESIGN.md §6.4);
-// reco: the cards of "推荐", which say why and take "不感兴趣" (PlazaCard)
+// reco: the cards of "推荐", which take "不感兴趣" (PlazaCard)
 const props = defineProps<{ posts: FeedPost[]; src?: 'plaza' | 'person'; far?: boolean; reco?: boolean }>()
 const el = ref<HTMLElement | null>(null)
 const width = ref(window.innerWidth)
@@ -29,7 +29,7 @@ const n = computed(() => width.value >= 1100 ? 5 : width.value >= 840 ? 4 : widt
 // a card's height, in widths of a column: the picture, or the cream of text, and the lines under it
 const tall = (p: FeedPost) => {
   const c = coverOf(p)
-  return (c ? 1 / c.ratio + (p.body ? 0.42 : 0.2) : 0.62 + Math.min(1, p.body.length / 60) * 0.3) + (p.area ? 0.1 : 0) + (props.reco && p.reason ? 0.12 : 0)
+  return (c ? 1 / c.ratio + (p.body ? 0.42 : 0.2) : 0.62 + Math.min(1, p.body.length / 60) * 0.3) + (p.area ? 0.1 : 0)
 }
 const cols = computed(() => {
   const out: FeedPost[][] = Array.from({ length: n.value }, () => [])
@@ -53,7 +53,7 @@ const cols = computed(() => {
 
 <style scoped>
 .pcols { display: grid; gap: 8px; align-items: start; }
-/* one column no wider than its share: a long line that may not wrap (the reason on a card) is cut, not the card widened */
+/* one column no wider than its share: a long line that may not wrap is cut, not the card widened */
 .pcol { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; align-content: start; min-width: 0; }
 @media (min-width: 768px) { .pcols, .pcol { gap: 14px; } }
 </style>

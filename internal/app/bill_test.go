@@ -147,7 +147,10 @@ func TestBills(t *testing.T) {
 	}
 	_, err = pay(dayBefore, "BDO-123", key)
 	wantCode(t, err, "IDEMPOTENCY_CONFLICT")
+	// the same transfer written down by another administrator says so, ahead of "nothing left"
 	_, err = pay(paidDay, "BDO-123", uniq("paid"))
+	wantCode(t, err, "MB_REF_USED")
+	_, err = pay(paidDay, "BDO-124", uniq("paid"))
 	wantCode(t, err, "MB_SHORT")
 	sum, err = a.BillSummary(ctx, s.branchID, nil, today, today)
 	noErr(t, err)

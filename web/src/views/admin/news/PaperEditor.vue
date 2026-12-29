@@ -15,9 +15,10 @@ import { t } from '../../../i18n'
 import type { NewsBlock } from '../../../news'
 import { blankBlock, blocksOf, insertsFor, isText, pasted, shortcut, slashQuery, type BlockKind, type BodyMark } from './paperText'
 import type { NewsFact, NewsMark } from './newsAdmin'
-const props = defineProps<{ body: NewsBlock[]; editable: boolean; upload: (f: File) => Promise<{ url: string; w: number; h: number }>; marks?: BodyMark[]; facts: NewsFact[] }>()
+const props = defineProps<{ body: NewsBlock[]; editable: boolean; upload: (f: File) => Promise<{ url: string; w: number; h: number }>; marks?: BodyMark[]; facts: NewsFact[]; lines?: () => string[] }>()
 // facts: an undo brings the words back, and the facts as they were with them
-const emit = defineEmits<{ error: [string]; focus: [number]; mark: [number, DOMRect]; facts: [NewsFact[]] }>()
+// (lines: all the story said then, for the page to bring them up to now)
+const emit = defineEmits<{ error: [string]; focus: [number]; mark: [number, DOMRect]; facts: [NewsFact[], string[]] }>()
 const root = ref<HTMLElement | null>(null)
 
 // The checks are drawn over the words (§6.2, §13.3): a layer under the
@@ -114,13 +115,13 @@ function go(el: HTMLElement, by: number) {
 }
 
 // ---- undo ----
-interface Snap { body: string; facts: string; at: Pos | null; off: number }
+interface Snap { body: string; facts: string; lines: string[]; at: Pos | null; off: number }
 const undos: Snap[] = [], redos: Snap[] = []
 let lastTyped = 0
 function snap(): Snap {
   const el = document.activeElement as HTMLElement | null
   const at = el && root.value?.contains(el) && el.classList.contains('ed') ? posOf(el) : null
-  return { body: JSON.stringify(props.body), facts: JSON.stringify(props.facts), at, off: at && el ? selIn(el)[0] : 0 }
+  return { body: JSON.stringify(props.body), facts: JSON.stringify(props.facts), lines: props.lines?.() ?? [], at, off: at && el ? selIn(el)[0] : 0 }
 }
 function remember() {
   const s = snap()
@@ -136,7 +137,7 @@ function typing() {
 }
 function restore(s: Snap) {
   props.body.splice(0, props.body.length, ...(JSON.parse(s.body) as NewsBlock[]))
-  emit('facts', JSON.parse(s.facts) as NewsFact[])
+  emit('facts', JSON.parse(s.facts) as NewsFact[], s.lines)
   if (s.at) void focusAt(s.at, s.off)
   lastTyped = 0
 }
@@ -321,10 +322,17 @@ function onPaste(e: ClipboardEvent) {
   // words first: a spreadsheet's cells come with a picture of themselves
   // too, and that was uploaded in place of a table (review d70f746 F24-14)
   const text = e.clipboardData?.getData('text/plain') ?? ''
-  if (!text.trim()) { if (pics.length) void addPictures(pics, p.i); return }
+  if (!text.trim() && (pics.length || !text)) { if (pics.length) void addPictures(pics, p.i); return }
   remember()
   const got = pasted(text), b = props.body[p.i], v = textOf(p), [s, end] = selIn(el)
   const before = v.slice(0, s), after = v.slice(end)
+  // a space or a line's end alone goes in as a space (review bea0966 F20…F13-11: nothing did)
+  if (!text.trim()) {
+    const gap = text.replace(/[\r\n\t]+/g, ' ')
+    setText(p, before + gap + after)
+    void focusAt(p, before.length + gap.length)
+    return
+  }
   if ('head' in got) {
     setText(p, before + after)
     const tb: NewsBlock = { t: 'table', x: '', head: got.head, rows: got.rows }

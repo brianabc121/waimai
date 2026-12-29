@@ -26,20 +26,19 @@ type postDigest struct {
 // postDigestSQL counts a day ($1) for every customer whose posts were met
 // that day: the posts met, the people who met them (signed in, as the heat
 // counts them: not the writer, whose own looks are not kept, nor the
-// platform's own accounts), the cities they read in, and the likes and the
+// platform's own accounts), the cities those same people read in (never
+// more of them than people: review bea0966 B24-4), and the likes and the
 // comments of others that day.
 const postDigestSQL = `WITH mine AS (
 		SELECT p.id, p.customer_id FROM posts p
 		WHERE p.author = 'customer' AND p.customer_id IS NOT NULL AND p.status IN ('published', 'folded')
 	), met AS (
-		SELECT m.customer_id, count(DISTINCT m.id)::int AS posts, count(DISTINCT s.who)::int AS people
+		SELECT m.customer_id, count(DISTINCT m.id)::int AS posts, count(DISTINCT s.who)::int AS people,
+			count(DISTINCT s.city) FILTER (WHERE s.city > 0)::int AS cities
 		FROM post_seen s JOIN mine m ON m.id = s.post_id
 			JOIN customers c ON s.who = 'c:' || c.id AND c.ops_at IS NULL
 		WHERE s.kind = 'view' AND s.day = $1::date AND s.who ~ '^c:[0-9]+$'
 		GROUP BY 1
-	), city AS (
-		SELECT m.customer_id, count(DISTINCT d.plaza_id)::int AS cities
-		FROM post_city_daily d JOIN mine m ON m.id = d.post_id WHERE d.day = $1::date AND d.views > 0 GROUP BY 1
 	), lk AS (
 		SELECT m.customer_id, count(*)::int AS likes
 		FROM post_likes l JOIN mine m ON m.id = l.post_id
@@ -50,8 +49,8 @@ const postDigestSQL = `WITH mine AS (
 		WHERE k.created_at >= $1::date AND k.created_at < $1::date + 1 AND k.status = 'published'
 			AND k.customer_id IS DISTINCT FROM m.customer_id GROUP BY 1
 	)
-	SELECT met.customer_id, met.posts, met.people, coalesce(city.cities, 0), coalesce(lk.likes, 0), coalesce(cm.comments, 0)
-	FROM met LEFT JOIN city USING (customer_id) LEFT JOIN lk USING (customer_id) LEFT JOIN cm USING (customer_id)
+	SELECT met.customer_id, met.posts, met.people, met.cities, coalesce(lk.likes, 0), coalesce(cm.comments, 0)
+	FROM met LEFT JOIN lk USING (customer_id) LEFT JOIN cm USING (customer_id)
 	WHERE met.people > 0 ORDER BY 1`
 
 // storeDigest is a store's day.
@@ -67,14 +66,12 @@ const storeDigestSQL = `WITH mine AS (
 		SELECT p.id, p.branch_id FROM posts p
 		WHERE p.author = 'brand' AND p.branch_id IS NOT NULL AND p.status IN ('published', 'folded')
 	), met AS (
-		SELECT m.branch_id, count(DISTINCT m.id)::int AS posts, count(DISTINCT s.who)::int AS people
+		SELECT m.branch_id, count(DISTINCT m.id)::int AS posts, count(DISTINCT s.who)::int AS people,
+			count(DISTINCT s.city) FILTER (WHERE s.city > 0)::int AS cities
 		FROM post_seen s JOIN mine m ON m.id = s.post_id
 			JOIN customers c ON s.who = 'c:' || c.id AND c.ops_at IS NULL
 		WHERE s.kind = 'view' AND s.day = $1::date AND s.who ~ '^c:[0-9]+$'
 		GROUP BY 1
-	), city AS (
-		SELECT m.branch_id, count(DISTINCT d.plaza_id)::int AS cities
-		FROM post_city_daily d JOIN mine m ON m.id = d.post_id WHERE d.day = $1::date AND d.views > 0 GROUP BY 1
 	), lk AS (
 		SELECT m.branch_id, count(*)::int AS likes
 		FROM post_likes l JOIN mine m ON m.id = l.post_id
@@ -84,8 +81,8 @@ const storeDigestSQL = `WITH mine AS (
 		FROM post_comments k JOIN mine m ON m.id = k.post_id
 		WHERE k.created_at >= $1::date AND k.created_at < $1::date + 1 AND k.status = 'published' AND k.author = 'customer' GROUP BY 1
 	)
-	SELECT met.branch_id, met.posts, met.people, coalesce(city.cities, 0), coalesce(lk.likes, 0), coalesce(cm.comments, 0)
-	FROM met LEFT JOIN city USING (branch_id) LEFT JOIN lk USING (branch_id) LEFT JOIN cm USING (branch_id)
+	SELECT met.branch_id, met.posts, met.people, met.cities, coalesce(lk.likes, 0), coalesce(cm.comments, 0)
+	FROM met LEFT JOIN lk USING (branch_id) LEFT JOIN cm USING (branch_id)
 	WHERE met.people > 0 ORDER BY 1`
 
 // text is the line of a store's day, in the platform's notes to the store

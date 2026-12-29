@@ -2,9 +2,13 @@ package app
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"math"
+	"net/http"
+	"reflect"
 	"slices"
 	"sort"
 	"time"
@@ -45,6 +49,53 @@ var recoRuleRanges = map[string]recoRuleRange{
 	"alike_days": {1, 90}, "alike_common": {1, 100}, "alike_half": {0.05, 1}, "alike_top": {1, 100}, "alike_recent": {1, 100},
 	"alike_find": {0, 500}, "alike_say": {0, 1},
 	"take": {0, 1000},
+}
+
+// recoRuleOwn: the numbers of a table held to more than the rest of it.
+// A reading with none of the city's own to take is no reading of the city;
+// what turns a reader away takes off, and all the rest adds: the other way
+// round, "不感兴趣" would have them shown more of it.
+var recoRuleOwn = map[string]recoRuleRange{
+	"take.city": {10, 1000},
+	"acts.open": {0, 100}, "acts.read": {0, 100}, "acts.like": {0, 100}, "acts.save": {0, 100}, "acts.comment": {0, 100},
+	"acts.share": {0, 100}, "acts.enter": {0, 100}, "acts.follow": {0, 100}, "acts.search": {0, 100}, "acts.order": {0, 100}, "acts.pick": {0, 100},
+	"acts.skip": {-100, 0}, "acts.dislike": {-100, 0},
+}
+
+// recoRangeOf is what a number may be, by its name on the page.
+func recoRangeOf(k string) (recoRuleRange, bool) {
+	if rg, ok := recoRuleOwn[k]; ok {
+		return rg, true
+	}
+	rg, ok := recoRuleRanges[recoRuleHead(k)]
+	return rg, ok
+}
+
+// recoRuleWhole are the names of the rules whose numbers are whole ones (a
+// table's for each of its lines), as the rules' own type has them.
+func recoRuleWhole() []string {
+	out := []string{}
+	t := reflect.TypeOf(RecoRules{})
+	for i := 0; i < t.NumField(); i++ {
+		ft := t.Field(i).Type
+		if k := ft.Kind(); k == reflect.Map || k == reflect.Slice || k == reflect.Array {
+			ft = ft.Elem()
+		}
+		if ft.Kind() == reflect.Int {
+			out = append(out, t.Field(i).Tag.Get("json"))
+		}
+	}
+	return out
+}
+
+// errRecoRulesStale: another admin saved the rules after the page read them.
+var errRecoRulesStale = Err(http.StatusConflict, "RECO_RULES_STALE", "the rules were changed since they were read")
+
+// version is the rules in a few letters: two of them are the same rules.
+func (r RecoRules) version() string {
+	b, _ := json.Marshal(r)
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:8])
 }
 
 // flat lays the rules out as the page has them: every number under its
@@ -104,7 +155,7 @@ func (r RecoRules) check() error {
 	}
 	for k, v := range have {
 		head := recoRuleHead(k)
-		rg, ok := recoRuleRanges[head]
+		rg, ok := recoRangeOf(k)
 		if !ok {
 			return ErrValidation("reco rules: unknown number " + k)
 		}
@@ -123,10 +174,6 @@ func (r RecoRules) check() error {
 	}
 	if r.Layers[0]+r.Layers[1]+r.Layers[2] <= 0 {
 		return bad("layers")
-	}
-	// a reading with none of the city's own to take is no reading of the city
-	if r.Take["city"] < 10 {
-		return bad("take.city")
 	}
 	// the days after which a post of a kind is not recommended: the kind
 	// that stays useful longer is not dropped sooner
@@ -147,6 +194,11 @@ type RecoRulesIn struct {
 	RecoRules
 	// keys: the names the request had (nil: put together in code)
 	keys map[string]bool
+	// short: a list the request had of another length than the rules have it
+	short string
+	// Was: the version of the rules the page read before it changed them; a
+	// saving over newer ones is refused ("": not asked)
+	Was string `json:"-"`
 }
 
 func (r *RecoRulesIn) UnmarshalJSON(b []byte) error {
@@ -158,11 +210,22 @@ func (r *RecoRulesIn) UnmarshalJSON(b []byte) error {
 	for k := range m {
 		r.keys[k] = true
 	}
+	// the lists of three are read as three whatever comes: one left out is
+	// 0, one too many is dropped
+	for k, n := range map[string]int{"books": len(r.Books), "layers": len(r.Layers)} {
+		var list []json.RawMessage
+		if raw, ok := m[k]; ok && (json.Unmarshal(raw, &list) != nil || len(list) != n) {
+			r.short = k
+		}
+	}
 	return json.Unmarshal(b, &r.RecoRules)
 }
 
 // whole says which name the request left out or made up, then what check says.
 func (r RecoRulesIn) whole() error {
+	if r.short != "" {
+		return ErrValidation("reco rules: " + r.short + " is not of the right length")
+	}
 	if r.keys != nil {
 		b, _ := json.Marshal(defaultRecoRules())
 		var want map[string]json.RawMessage
@@ -224,8 +287,12 @@ type RecoRulesPage struct {
 	Rules    RecoRules    `json:"rules"`
 	Defaults RecoRules    `json:"defaults"`
 	Log      []RecoChange `json:"log"`
-	// Ranges: what each number may be ("acts" for every line of that table)
-	Ranges map[string][2]float64 `json:"ranges"`
+	// Ranges: what each number may be ("dist" for every line of that table,
+	// "take.city" for the one held to more); Whole: the names of those that
+	// are whole numbers; Version: these rules, for the saving to send back
+	Ranges  map[string][2]float64 `json:"ranges"`
+	Whole   []string              `json:"whole"`
+	Version string                `json:"version"`
 	// SimilarAt: when "喜欢这条的人还喜欢" was last counted (RC81); Similar:
 	// the pairs of posts kept
 	SimilarAt *time.Time `json:"similar_at,omitempty"`
@@ -241,8 +308,12 @@ func (a *App) RecoRulesOf(ctx context.Context) (*RecoRulesPage, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := &RecoRulesPage{Rules: r, Defaults: defaultRecoRules(), Log: []RecoChange{}, Ranges: map[string][2]float64{}, FollowMax: followMixMax}
+	out := &RecoRulesPage{Rules: r, Defaults: defaultRecoRules(), Log: []RecoChange{}, Ranges: map[string][2]float64{}, FollowMax: followMixMax,
+		Whole: recoRuleWhole(), Version: r.version()}
 	for k, rg := range recoRuleRanges {
+		out.Ranges[k] = [2]float64{rg.lo, rg.hi}
+	}
+	for k, rg := range recoRuleOwn {
 		out.Ranges[k] = [2]float64{rg.lo, rg.hi}
 	}
 	if err := a.DB.QueryRow(ctx, `SELECT (SELECT last_ok_at FROM worker_tasks WHERE task = 'post_similar'), (SELECT count(*) FROM post_similar)`).
@@ -286,6 +357,11 @@ func (a *App) SaveRecoRules(ctx context.Context, actor AdminActor, in RecoRulesI
 		old, err := readRecoRules(ctx, tx)
 		if err != nil {
 			return err
+		}
+		// what another admin saved since the page was read is not written over
+		// unseen (review bea0966 F30b-5)
+		if in.Was != "" && in.Was != old.version() {
+			return errRecoRulesStale
 		}
 		b, _ := json.Marshal(r)
 		if _, err := tx.Exec(ctx, `INSERT INTO community_settings (id, reco_rules) VALUES (true, $1)

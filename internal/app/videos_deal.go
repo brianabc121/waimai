@@ -109,24 +109,40 @@ func (a *App) sendDealVideo(ctx context.Context, v *video) (string, error) {
 }
 
 // mayOpenDealMedia: a video of a conversation of two people opens for its
-// two sides (at a store, those who may hire), and for the platform once a
-// message carrying it was reported (§11).
+// two sides (at a store, those who may hire, or list homes: whoever has the
+// conversation's page, review bea0966 B49-3), and for the platform once a
+// message carrying it was reported (§11). The one it was sent to reads it
+// while its message is there: recalled or taken down, the link they kept
+// opens it no more (B49-11); its sender still does.
 func (a *App) mayOpenDealMedia(ctx context.Context, token string, threadID int64, v FileViewer) error {
 	var customer, branch, seller int64
-	err := a.DB.QueryRow(ctx, `SELECT customer_id, coalesce(branch_id, 0), coalesce(seller_id, 0) FROM deal_threads WHERE id=$1`, threadID).
-		Scan(&customer, &branch, &seller)
+	var kind, from string
+	var there bool
+	err := a.DB.QueryRow(ctx, `SELECT t.kind, t.customer_id, coalesce(t.branch_id, 0), coalesce(t.seller_id, 0), coalesce(m.sender, ''),
+			coalesce(m.recalled_at IS NULL AND m.status = 'published', false)
+		FROM deal_threads t LEFT JOIN LATERAL (SELECT sender, recalled_at, status FROM deal_messages
+			WHERE thread_id = t.id AND kind = 'video' AND data->>'token' = $2 ORDER BY id LIMIT 1) m ON true WHERE t.id=$1`, threadID, token).
+		Scan(&kind, &customer, &branch, &seller, &from, &there)
 	if isNoRows(err) {
 		return errNotTheirFile
 	}
 	if err != nil {
 		return err
 	}
+	perm := PermHireManage
+	if kind == "house" {
+		perm = PermHouseWrite
+	}
+	theirs := func(side string) bool { return there || from == "" || from == side }
 	switch {
-	case v.CustomerID != 0 && (v.CustomerID == customer || v.CustomerID == seller):
+	case v.CustomerID != 0 && v.CustomerID == customer && theirs("customer"):
 		return nil
-	case branch != 0 && v.staffMay(branch, PermHireManage):
+	case v.CustomerID != 0 && v.CustomerID == seller && theirs("other"):
 		return nil
-	case v.Platform:
+	case branch != 0 && v.staffMay(branch, perm) && theirs("other"):
+		return nil
+	}
+	if v.Platform {
 		var reported bool
 		if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM deal_messages m JOIN content_reports r ON r.target_kind = 'deal' AND r.target_id = m.id
 			WHERE m.thread_id = $1 AND m.kind = 'video' AND m.data->>'token' = $2)`, threadID, token).Scan(&reported); err != nil {

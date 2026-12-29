@@ -34,6 +34,8 @@ export interface HeatCity { id: number; name: string; home?: boolean; now?: bool
 export interface PostReach { tier: number; next?: number; next_people?: number; city_n: number; all?: boolean; world?: boolean; pick?: boolean; stay?: HeatStay; back?: boolean; cities: HeatCity[] }
 export type HeatStay = '' | 'off' | 'near' | 'topic' | 'wait' | 'reports' | 'held' | 'local' | 'gamed'
 export const HEAT_ACTIONS = ['reach_hold', 'reach_local', 'heat_gamed']
+// and those that hold for some days, or for good
+export const STOPS = ['mute', 'hire_off_customer', 'house_off', 'market_off']
 // how far a post of one's own is read, in words: its tier and the cities, or
 // its own city and what is missing; second, why it stays (社区记录 and the store's list)
 export function reachWords(r: { tier?: number; next?: number; next_people?: number; home?: string; cities?: string[]; city_n?: number; all?: boolean; world?: boolean; pick?: boolean; stay?: HeatStay; back?: boolean }): { where: string; note: string } {
@@ -74,6 +76,8 @@ export interface FeedPost {
   // a post of an account of the platform: where it is from (docs/OPS_API_DESIGN.md YY36)
   src?: OpsSrc
   action?: PostAction; template?: string; brand_id?: number; card_refs?: CardRef[]
+  // house: a home sent to the feed, in its store's own list (docs/HOMES_DESIGN.md FY29)
+  house?: boolean
   // the plaza (§7): topic, city, whether it is in the plaza, the store a customer tagged and "同款"
   topic?: string; plaza_id?: number; city?: string; plaza?: 'in' | 'held' | 'out' | 'ask'; tag?: { store: CardView; items: CardView[] }; coupon?: boolean; edit_until?: string
   // the store's own list: what it brought (§5.3), and its heat in the plaza (PLAZA_HEAT_DESIGN §8)
@@ -150,6 +154,8 @@ export interface ModAction {
 }
 
 export const POST_TEXT_MAX = 1000
+// the line that goes with a home sent to the feed (docs/HOMES_DESIGN.md FY29)
+export const HOUSE_POST_MAX = 200
 export const COMMENT_MAX = 300
 export const POST_IMAGES_MAX = 9
 export const REPORT_REASONS = ['illegal', 'sexual', 'violence', 'harass', 'privacy', 'scam', 'fake', 'spam', 'minor', 'other'] as const
@@ -173,8 +179,9 @@ export const postDetail = (id: number, plaza = false) =>
 export const postOthers = (id: number) => get<{ posts: FeedPost[] }>(`/posts/${id}/others`)
 // "更多推荐" under a post (docs/PLAZA_RECO_DESIGN.md RC70): ten at a time; sign_in: the rest is for those signed in (RC71).
 // A card more than 100 km from the reader does not say where it is.
-export const postMore = (id: number, offset = 0) =>
-  get<{ posts: FeedPost[]; more: boolean; sign_in?: boolean }>(`/posts/${id}/more?offset=${offset}${readingAt() && '&' + readingAt()}`)
+// have: the posts of the list shown already; what comes after them comes
+export const postMore = (id: number, have: number[] = []) =>
+  get<{ posts: FeedPost[]; more: boolean; sign_in?: boolean }>(`/posts/${id}/more?offset=${have.length}${have.length ? '&have=' + have.join(',') : ''}${readingAt() && '&' + readingAt()}`)
 export const likePost = (id: number, on: boolean) => post<{ likes: number; liked: boolean }>(`/posts/${id}/like`, { on })
 // 收藏: kept to find again; the list is the keeper's alone (views/me/MeSaves.vue)
 export const savePost = (id: number, on: boolean) =>
@@ -282,6 +289,7 @@ export function communityError(e: unknown): string {
     case 'SAVES_FULL': return t('fd.save_full')
     case 'COMMENTS_OFF': return t('fd.e_comments_off')
     case 'POST_NOT_FOUND': case 'COMMENT_NOT_FOUND': return t('fd.e_gone')
+    case 'HOUSE_POST': return t('ps.house_only', { n: HOUSE_POST_MAX })
     case 'APPEALED': return t('fd.e_appealed')
     case 'APPEAL_LATE': return t('fd.e_appeal_late')
     case 'TRANSLATE_OFF': case 'TRANSLATE_FAILED': return t('fd.e_translate')
@@ -437,6 +445,9 @@ extend({
   'fd.a.mute': ['禁言', 'Muted'], 'fd.a.cleanup': ['清理发言', 'Cleaned up'],
   // a person stopped from posting jobs (docs/OPEN_HIRING_DESIGN.md §7.3); ordering goes on
   'fd.a.hire_off_customer': ['停用招聘', 'Stopped from posting jobs'],
+  // the same of homes and second-hand things, and a post taken out of the plaza
+  'fd.a.house_off': ['停用房屋发布', 'Stopped from posting homes'], 'fd.a.market_off': ['停用二手发布', 'Stopped from selling second-hand'],
+  'fd.a.plaza_out': ['动态不在广场显示', 'Post taken out of the plaza'],
   'fd.a_copied': ['不是自己拍的视频', 'A video not your own'], 'fd.a_at': ['视频 {at} 处', 'At {at} of the video'],
   'fd.a_rule': ['违反社区规范第 {rule} 条', 'Rule {rule} of the community'],
   'fd.a_auto': ['系统发现', 'Found by the system'],
@@ -539,6 +550,7 @@ extend({
   'ps.ai': ['帮我写', 'Write it for me'],
   'ps.ai_ph': ['说几个词，比如：芒果冰沙新品，周末第二杯半价', 'A few words, e.g. new mango smoothie, second half price at the weekend'],
   'ps.ai_go': ['写', 'Write'], 'ps.ai_busy': ['正在写…', 'Writing…'],
+  'ps.house_only': ['这是发到动态的房源：只能改这一句话（最多 {n} 字，可以不写）；图片和价钱跟着房源走。', 'This is a home sent to the feed: only its line can be changed (up to {n} characters, or none). Pictures and price follow the home.'],
   'ps.ai_note': ['按上面选的模板写一段，写好后放进文字框，你可以再改。', 'It writes a text for the template above and puts it in the box for you to change.'],
   'ps.ai_replace': ['写好的文字会替换现在框里的内容，确定吗？', 'The new text replaces what is in the box. Go ahead?'],
   'ps.e_ai_off': ['平台还没有开通帮写', 'Writing help is not set up yet'],

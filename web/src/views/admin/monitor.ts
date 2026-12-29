@@ -93,9 +93,13 @@ export async function loadFeePayWaiting() {
 // has confirmed yet, and the requests to be paid back nobody has sent yet
 // (docs/MALL_ADS_DESIGN.md §12); the same of the people's 个人推广金
 // (docs/LISTING_ADS_DESIGN.md TG94, TG95).
+// Each number by itself: one that cannot be read keeps back no other
+// (review bea0966 F06…F11a-18).
 export async function loadTgWaiting() {
-  const [p, r, cp, cr] = await Promise.all(['/admin/tg/topups?status=submitted', '/admin/tg/refunds?status=asked', '/admin/tgc/topups?status=submitted',
-    '/admin/tgc/refunds?status=asked'].map(u => get<{ waiting: number }>(u)))
-  monitor.tgTopups = p.waiting; monitor.tgRefunds = r.waiting
-  monitor.tgcTopups = cp.waiting; monitor.tgcRefunds = cr.waiting
+  const one = (path: string, put: (n: number) => void) => get<{ waiting: number }>(path).then(r => put(r.waiting))
+  const all = await Promise.allSettled([
+    one('/admin/tg/topups?status=submitted', n => { monitor.tgTopups = n }), one('/admin/tg/refunds?status=asked', n => { monitor.tgRefunds = n }),
+    one('/admin/tgc/topups?status=submitted', n => { monitor.tgcTopups = n }), one('/admin/tgc/refunds?status=asked', n => { monitor.tgcRefunds = n }),
+  ])
+  for (const r of all) if (r.status === 'rejected') throw r.reason
 }

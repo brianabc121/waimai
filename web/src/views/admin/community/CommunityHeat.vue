@@ -25,7 +25,7 @@ import {
   HEAT_ALL_KM, HEAT_FORMS, HEAT_KINDS, HEAT_WORLD_KM, cleanRules, flagNote, heatPost, heatPosts, heatRules, runHeat, saveHeatRules, setReach, tryHeatRules,
   type HeatChange, type HeatDiff, type HeatPostDetail, type HeatPostList, type HeatPostRow, type HeatRules, type HeatRulesPage, type HeatState, type HeatTier, type HeatTry, type HeatTryPost, type ReachIn,
 } from './heat'
-import { blank, blanks, handDays, pushKms, pushOf } from './heatForm'
+import { badHeat, blanks, handDays, heatRange, pastRange, pushKms, pushOf, tierOrder, typedSince } from './heatForm'
 import HeatTiers from './HeatTiers.vue'
 
 // "兴趣标签" is its own part, loaded when opened (docs/PLAZA_RECO_DESIGN.md §12.6)
@@ -65,17 +65,40 @@ function take(p: HeatRulesPage) {
 async function load() {
   try { take(await heatRules()) } catch (e) { error.value = communityError(e) }
 }
-onMounted(load)
+onMounted(async () => {
+  // the page opened on a tab by its address does what going to it does (review bea0966 F30b-8)
+  if (tab.value === 'posts') void loadPosts()
+  await load()
+  tryStale()
+})
 
-// boxes emptied and not filled again: nothing is saved or tried until they are
-const missing = computed(() => r.value ? blanks(r.value) : 0)
+// boxes emptied and not filled again, or past what they may be: nothing is
+// saved or tried until they are put right
+const empty = computed(() => r.value ? blanks(r.value) : 0)
+const wide = computed(() => r.value ? pastRange(r.value) : 0)
+// the first table with a tier that does not go past the one before it
+const crossed = computed(() => {
+  if (!r.value) return ''
+  const n = tierOrder(r.value.tiers)
+  if (n) return t('cy.ht.order', { n })
+  for (const [cc, c] of Object.entries(r.value.countries)) {
+    const m = tierOrder(c.tiers ?? [])
+    if (m) return t('cy.ht.order_cc', { n: m, name: countryName(cc) })
+  }
+  return ''
+})
+const missing = computed(() => empty.value + wide.value + (crossed.value ? 1 : 0))
 
 async function save() {
   if (!r.value || missing.value) return
   busy.value = true; error.value = ''; saved.value = false
+  const sent: HeatRules = JSON.parse(JSON.stringify(r.value))
   try {
-    await saveHeatRules(cleanRules(r.value))
-    take(await heatRules())
+    await saveHeatRules(cleanRules(sent))
+    const p = await heatRules(), now: HeatRules = JSON.parse(JSON.stringify(r.value))
+    take(p)
+    // what was typed while it was saving stays, and is to be saved yet
+    r.value = typedSince(now, sent, r.value)
     saved.value = true
   } catch (e) { error.value = communityError(e) } finally { busy.value = false }
 }
@@ -128,24 +151,32 @@ async function runTry() {
   if (!r.value || trying.value || missing.value) return
   const rules = cleanRules(r.value)
   trying.value = true; error.value = ''
-  try { out.value = await tryHeatRules(rules); triedJSON.value = JSON.stringify(rules) } catch (e) { out.value = null; triedJSON.value = ''; error.value = communityError(e) } finally { trying.value = false }
+  let ok = true
+  try { out.value = await tryHeatRules(rules); triedJSON.value = JSON.stringify(rules) } catch (e) { ok = false; out.value = null; triedJSON.value = ''; error.value = communityError(e) } finally { trying.value = false }
+  // the numbers changed while it counted: what came is of the old ones, and
+  // it counts once more by those of now (review bea0966 F30b-9)
+  if (ok) tryStale()
 }
+// the try's tab is open on numbers it has not counted by
+const stale = () => !!r.value && triedJSON.value !== JSON.stringify(cleanRules(r.value))
+function tryStale() { if (tab.value === 'try' && tryWhat.value === 'heat' && stale()) void runTry() }
 // the tab tries by itself when the numbers are others (it was tried twice at once)
 function goTry() { tryWhat.value = 'heat'; tab.value = 'try' }
 function goRecoTry() { tryWhat.value = 'reco'; tab.value = 'try' }
 watch([tab, tryWhat], ([v, what]) => {
   error.value = ''
-  if (v === 'try' && what === 'heat' && r.value && triedJSON.value !== JSON.stringify(cleanRules(r.value))) void runTry()
+  if (v === 'try' && what === 'heat') tryStale()
   if (v === 'posts') void loadPosts()
 })
 const bandTop = computed(() => Math.max(1, ...(out.value?.bands ?? []).map(b => b.posts)))
 const bandLabel = (b: { from: number; to: number }) => b.to ? `${b.from}–${b.to - 1}` : t('cy.ht.band_up', { n: b.from })
 const share = (n: number) => out.value?.posts ? (n * 100 / out.value.posts).toFixed(n * 100 / out.value.posts < 10 ? 1 : 0) + '%' : '0%'
-// the tiers' own numbers, on the rules too once tried with what is on the page
-const tierPosts = computed(() => {
-  if (!out.value || !r.value || triedJSON.value !== JSON.stringify(cleanRules(r.value))) return null
-  return out.value.bands.filter(b => b.tier > 0).map(b => b.posts)
-})
+// a tier that starts where the next one does has no heat of its own: nothing to draw
+const bands = computed(() => (out.value?.bands ?? []).filter(b => !b.to || b.to > b.from))
+// the tiers' own numbers, on the rules too once tried with what is on the
+// page: posts with the heat and the people the tier asks for, not all those
+// as hot (the bands, review bea0966 F30b-10)
+const tierPosts = computed(() => !out.value || stale() ? null : out.value.tiers)
 const triedTiers = computed(() => triedJSON.value ? (JSON.parse(triedJSON.value) as HeatRules).tiers : [])
 const cities = computed(() => allCities.value ? out.value?.cities ?? [] : (out.value?.cities ?? []).slice(0, 12))
 const tierTile = (x: HeatTier, i: number) => x.scope === 'world' ? t('cy.ht.far_tier_world', { n: i + 1 }) : x.scope === 'country' ? t('cy.ht.far_tier_all', { n: i + 1 })
@@ -207,15 +238,20 @@ function heatError(e: unknown): string {
 }
 
 const cur = ref<HeatPostDetail | null>(null)
-async function open(id: number) {
+// says whether the post asked for is the one open now
+async function open(id: number): Promise<boolean> {
   const mine = opens.next()
   // "done" is of the post it was done to, not of the next one opened
   error.value = ''; closeAct(); act.done = false
   try {
     const p = await heatPost(id)
-    if (mine()) cur.value = p
-  } catch (e) { if (mine()) error.value = communityError(e) }
+    if (!mine()) return false
+    cur.value = p
+    return true
+  } catch (e) { if (mine()) error.value = communityError(e); return false }
 }
+// "不放" of a row: its form opens over its own post, or not at all (review bea0966 F30b-7)
+async function openHold(id: number) { if (await open(id)) openAct(id, 'hold') }
 // a post that is not in the list (no heat yet): by its number, to push it by hand
 const findID = ref('')
 function find() {
@@ -307,11 +343,13 @@ const who = (p: HeatPostRow | { store: boolean }) => p.store ? t('cy.ht.store') 
       <template v-if="editing && r">
         <span v-if="saved && !dirty" class="small ok" data-testid="cyh-saved">✓ {{ t('cy.ht.saved') }}</span>
         <button v-if="tab === 'rules'" type="button" class="btn" :disabled="trying || missing > 0" data-testid="cyh-try" @click="goTry">{{ t('cy.ht.try_btn') }}</button>
-        <button type="button" class="btn primary" :disabled="busy || !dirty || missing > 0" data-testid="cyh-save" @click="save">{{ tab === 'try' ? t('cy.ht.try_save') : t('cy.ht.save') }}</button>
+        <button type="button" class="btn primary" :disabled="busy || !dirty || missing > 0 || (tab === 'try' && trying)" data-testid="cyh-save" @click="save">{{ tab === 'try' ? t('cy.ht.try_save') : t('cy.ht.save') }}</button>
       </template>
     </div>
     <div v-if="error" class="banner bad" data-testid="cyh-error">{{ error }}</div>
-    <div v-if="missing && editing" class="banner warn" data-testid="cyh-missing">{{ t('cy.ht.missing', { n: missing }) }}</div>
+    <div v-if="empty && editing" class="banner warn" data-testid="cyh-missing">{{ t('cy.ht.missing', { n: empty }) }}</div>
+    <div v-if="wide && editing" class="banner warn" data-testid="cyh-wide">{{ t('cy.ht.wide', { n: wide }) }}</div>
+    <div v-if="crossed && editing" class="banner warn" data-testid="cyh-order">{{ crossed }}</div>
 
     <!-- 总览 -->
     <RecoBoard v-if="tab === 'board'" />
@@ -341,35 +379,35 @@ const who = (p: HeatPostRow | { store: boolean }) => p.store ? t('cy.ht.store') 
             <h3>{{ t('cy.ht.how') }} <small class="muted">{{ t('cy.ht.how_hint') }}</small></h3>
             <label v-for="k in HEAT_KINDS" :key="k" class="fld">
               <span>{{ t('cy.ht.k.' + k) }}<small class="muted">{{ t('cy.ht.kh.' + k) }}</small></span>
-              <input v-model.number="r.points[k]" type="number" :class="{ blank: blank(r.points[k]) }" min="0" max="20" step="0.1" :data-testid="'cyh-pt-' + k" /><em>{{ t('cy.ht.per_person') }}</em>
+              <input v-model.number="r.points[k]" type="number" :class="{ blank: badHeat(r, 'points.' + k) }" :min="heatRange('points.' + k)[0]" :max="heatRange('points.' + k)[1]" step="0.1" :data-testid="'cyh-pt-' + k" /><em>{{ t('cy.ht.per_person') }}</em>
             </label>
             <label class="fld">
               <span>{{ t('cy.ht.k.report') }}<small class="muted">{{ t('cy.ht.kh.report') }}</small></span>
-              <input v-model.number="r.points.report" type="number" :class="{ blank: blank(r.points.report) }" min="-50" max="0" step="1" data-testid="cyh-pt-report" /><em>{{ t('cy.ht.per_report') }}</em>
+              <input v-model.number="r.points.report" type="number" :class="{ blank: badHeat(r, 'points.report') }" :min="heatRange('points.report')[0]" :max="heatRange('points.report')[1]" step="1" data-testid="cyh-pt-report" /><em>{{ t('cy.ht.per_report') }}</em>
             </label>
             <label class="fld">
               <span>{{ t('cy.ht.k.dislike') }}<small class="muted">{{ t('cy.ht.kh.dislike') }}</small></span>
-              <input v-model.number="r.points.dislike" type="number" :class="{ blank: blank(r.points.dislike) }" min="-20" max="0" step="0.1" data-testid="cyh-pt-dislike" /><em>{{ t('cy.ht.per_person') }}</em>
+              <input v-model.number="r.points.dislike" type="number" :class="{ blank: badHeat(r, 'points.dislike') }" :min="heatRange('points.dislike')[0]" :max="heatRange('points.dislike')[1]" step="0.1" data-testid="cyh-pt-dislike" /><em>{{ t('cy.ht.per_person') }}</em>
             </label>
             <label class="fld">
               <span>{{ t('cy.ht.half') }}<small class="muted">{{ t('cy.ht.half_hint') }}</small></span>
-              <input v-model.number="r.half_hours" type="number" :class="{ blank: blank(r.half_hours) }" min="1" max="720" data-testid="cyh-half" /><em>{{ t('cy.ht.hours') }}</em>
+              <input v-model.number="r.half_hours" type="number" :class="{ blank: badHeat(r, 'half_hours') }" :min="heatRange('half_hours')[0]" :max="heatRange('half_hours')[1]" data-testid="cyh-half" /><em>{{ t('cy.ht.hours') }}</em>
             </label>
             <label class="fld">
               <span>{{ t('cy.ht.window') }}<small class="muted">{{ t('cy.ht.window_hint') }}</small></span>
-              <input v-model.number="r.window_days" type="number" :class="{ blank: blank(r.window_days) }" min="1" max="30" data-testid="cyh-window" /><em>{{ t('cy.ht.days') }}</em>
+              <input v-model.number="r.window_days" type="number" :class="{ blank: badHeat(r, 'window_days') }" :min="heatRange('window_days')[0]" :max="heatRange('window_days')[1]" data-testid="cyh-window" /><em>{{ t('cy.ht.days') }}</em>
             </label>
             <label class="fld">
               <span>{{ t('cy.ht.new') }}<small class="muted">{{ t('cy.ht.new_hint', { n: 7 }) }}</small></span>
-              <input v-model.number="r.new_factor" type="number" :class="{ blank: blank(r.new_factor) }" min="0" max="1" step="0.1" data-testid="cyh-new" /><em>{{ t('cy.ht.people') }}</em>
+              <input v-model.number="r.new_factor" type="number" :class="{ blank: badHeat(r, 'new_factor') }" :min="heatRange('new_factor')[0]" :max="heatRange('new_factor')[1]" step="0.1" data-testid="cyh-new" /><em>{{ t('cy.ht.people') }}</em>
             </label>
             <label class="fld">
               <span>{{ t('cy.ht.fan') }}<small class="muted">{{ t('cy.ht.fan_hint') }}</small></span>
-              <input v-model.number="r.fan_factor" type="number" :class="{ blank: blank(r.fan_factor) }" min="0" max="1" step="0.1" data-testid="cyh-fan" /><em>{{ t('cy.ht.people') }}</em>
+              <input v-model.number="r.fan_factor" type="number" :class="{ blank: badHeat(r, 'fan_factor') }" :min="heatRange('fan_factor')[0]" :max="heatRange('fan_factor')[1]" step="0.1" data-testid="cyh-fan" /><em>{{ t('cy.ht.people') }}</em>
             </label>
             <label class="fld">
               <span>{{ t('cy.ht.farf') }}<small class="muted">{{ t('cy.ht.farf_hint') }}</small></span>
-              <input v-model.number="r.far_factor" type="number" :class="{ blank: blank(r.far_factor) }" min="1" max="3" step="0.1" data-testid="cyh-farf" /><em>{{ t('cy.ht.people') }}</em>
+              <input v-model.number="r.far_factor" type="number" :class="{ blank: badHeat(r, 'far_factor') }" :min="heatRange('far_factor')[0]" :max="heatRange('far_factor')[1]" step="0.1" data-testid="cyh-farf" /><em>{{ t('cy.ht.people') }}</em>
             </label>
             <p class="note small">{{ t('cy.ht.fixed') }}</p>
           </div>
@@ -380,27 +418,27 @@ const who = (p: HeatPostRow | { store: boolean }) => p.store ? t('cy.ht.store') 
             <p class="muted small lead">{{ t('cy.ht.q_hint') }}</p>
             <label class="fld">
               <span>{{ t('cy.ht.q_min') }}<small class="muted">{{ t('cy.ht.q_min_hint') }}</small></span>
-              <input v-model.number="r.q_min" type="number" :class="{ blank: blank(r.q_min) }" min="0.1" max="1" step="0.1" data-testid="cyh-q-min" /><em>{{ t('cy.ht.times') }}</em>
+              <input v-model.number="r.q_min" type="number" :class="{ blank: badHeat(r, 'q_min') }" :min="heatRange('q_min')[0]" :max="heatRange('q_min')[1]" step="0.1" data-testid="cyh-q-min" /><em>{{ t('cy.ht.times') }}</em>
             </label>
             <label class="fld">
               <span>{{ t('cy.ht.q_max') }}<small class="muted">{{ t('cy.ht.q_max_hint') }}</small></span>
-              <input v-model.number="r.q_max" type="number" :class="{ blank: blank(r.q_max) }" min="1" max="5" step="0.1" data-testid="cyh-q-max" /><em>{{ t('cy.ht.times') }}</em>
+              <input v-model.number="r.q_max" type="number" :class="{ blank: badHeat(r, 'q_max') }" :min="heatRange('q_max')[0]" :max="heatRange('q_max')[1]" step="0.1" data-testid="cyh-q-max" /><em>{{ t('cy.ht.times') }}</em>
             </label>
             <label class="fld">
               <span>{{ t('cy.ht.q_views') }}<small class="muted">{{ t('cy.ht.q_views_hint') }}</small></span>
-              <input v-model.number="r.q_views" type="number" :class="{ blank: blank(r.q_views) }" min="0" max="100000" data-testid="cyh-q-views" /><em>{{ t('cy.ht.persons') }}</em>
+              <input v-model.number="r.q_views" type="number" :class="{ blank: badHeat(r, 'q_views') }" :min="heatRange('q_views')[0]" :max="heatRange('q_views')[1]" data-testid="cyh-q-views" /><em>{{ t('cy.ht.persons') }}</em>
             </label>
             <label class="fld">
               <span>{{ t('cy.ht.q_pad') }}<small class="muted">{{ t('cy.ht.q_pad_hint') }}</small></span>
-              <input v-model.number="r.q_pad" type="number" :class="{ blank: blank(r.q_pad) }" min="0" max="100000" data-testid="cyh-q-pad" /><em>{{ t('cy.ht.persons') }}</em>
+              <input v-model.number="r.q_pad" type="number" :class="{ blank: badHeat(r, 'q_pad') }" :min="heatRange('q_pad')[0]" :max="heatRange('q_pad')[1]" data-testid="cyh-q-pad" /><em>{{ t('cy.ht.persons') }}</em>
             </label>
             <label class="fld">
               <span>{{ t('cy.ht.base_default') }}<small class="muted">{{ t('cy.ht.base_default_hint') }}</small></span>
-              <input v-model.number="r.base_default" type="number" :class="{ blank: blank(r.base_default) }" min="0.01" max="20" step="0.01" data-testid="cyh-base" /><em>{{ t('cy.ht.per_view') }}</em>
+              <input v-model.number="r.base_default" type="number" :class="{ blank: badHeat(r, 'base_default') }" :min="heatRange('base_default')[0]" :max="heatRange('base_default')[1]" step="0.01" data-testid="cyh-base" /><em>{{ t('cy.ht.per_view') }}</em>
             </label>
             <label class="fld">
               <span>{{ t('cy.ht.neg_cap') }}<small class="muted">{{ t('cy.ht.neg_cap_hint') }}</small></span>
-              <input v-model.number="r.neg_cap" type="number" :class="{ blank: blank(r.neg_cap) }" min="0" max="100" data-testid="cyh-neg-cap" /><em>%</em>
+              <input v-model.number="r.neg_cap" type="number" :class="{ blank: badHeat(r, 'neg_cap') }" :min="heatRange('neg_cap')[0]" :max="heatRange('neg_cap')[1]" data-testid="cyh-neg-cap" /><em>%</em>
             </label>
           </div>
           <div class="card" data-testid="cyh-today">
@@ -433,15 +471,15 @@ const who = (p: HeatPostRow | { store: boolean }) => p.store ? t('cy.ht.store') 
         <div class="flds3">
         <label class="fld">
           <span>{{ t('cy.ht.near_km') }}<small class="muted">{{ t('cy.ht.near_km_hint') }}</small></span>
-          <input v-model.number="r.near_km" type="number" :class="{ blank: blank(r.near_km) }" min="1" max="5000" data-testid="cyh-near-km" /><em>{{ t('cy.ht.km') }}</em>
+          <input v-model.number="r.near_km" type="number" :class="{ blank: badHeat(r, 'near_km') }" :min="heatRange('near_km')[0]" :max="heatRange('near_km')[1]" data-testid="cyh-near-km" /><em>{{ t('cy.ht.km') }}</em>
         </label>
         <label class="fld">
           <span>{{ t('cy.ht.stop_days') }}<small class="muted">{{ t('cy.ht.stop_days_hint') }}</small></span>
-          <input v-model.number="r.stop_days" type="number" :class="{ blank: blank(r.stop_days) }" min="1" max="3650" data-testid="cyh-stop-days" /><em>{{ t('cy.ht.days') }}</em>
+          <input v-model.number="r.stop_days" type="number" :class="{ blank: badHeat(r, 'stop_days') }" :min="heatRange('stop_days')[0]" :max="heatRange('stop_days')[1]" data-testid="cyh-stop-days" /><em>{{ t('cy.ht.days') }}</em>
         </label>
         <label class="fld">
           <span>{{ t('cy.ht.rank_min') }}<small class="muted">{{ t('cy.ht.rank_min_hint') }}</small></span>
-          <input v-model.number="r.rank_min" type="number" :class="{ blank: blank(r.rank_min) }" min="1" max="10000000" data-testid="cyh-rank-min" /><em>{{ t('cy.ht.n_items') }}</em>
+          <input v-model.number="r.rank_min" type="number" :class="{ blank: badHeat(r, 'rank_min') }" :min="heatRange('rank_min')[0]" :max="heatRange('rank_min')[1]" data-testid="cyh-rank-min" /><em>{{ t('cy.ht.n_items') }}</em>
         </label>
         </div>
       </div>
@@ -452,18 +490,18 @@ const who = (p: HeatPostRow | { store: boolean }) => p.store ? t('cy.ht.store') 
             <h3>{{ t('cy.ht.step') }}</h3>
             <label class="fld">
               <span>{{ t('cy.ht.step_views') }}<small class="muted">{{ t('cy.ht.step_views_hint') }}</small></span>
-              <input v-model.number="r.step_views" type="number" :class="{ blank: blank(r.step_views) }" min="1" max="100000" data-testid="cyh-step-views" /><em>{{ t('cy.ht.persons') }}</em>
+              <input v-model.number="r.step_views" type="number" :class="{ blank: badHeat(r, 'step_views') }" :min="heatRange('step_views')[0]" :max="heatRange('step_views')[1]" data-testid="cyh-step-views" /><em>{{ t('cy.ht.persons') }}</em>
             </label>
             <label class="fld">
               <span>{{ t('cy.ht.step_min') }}<small class="muted">{{ t('cy.ht.step_min_hint') }}</small></span>
-              <input v-model.number="r.step_min" type="number" :class="{ blank: blank(r.step_min) }" min="0" max="1" step="0.1" data-testid="cyh-step-min" /><em>{{ t('cy.ht.times') }}</em>
+              <input v-model.number="r.step_min" type="number" :class="{ blank: badHeat(r, 'step_min') }" :min="heatRange('step_min')[0]" :max="heatRange('step_min')[1]" step="0.1" data-testid="cyh-step-min" /><em>{{ t('cy.ht.times') }}</em>
             </label>
           </div>
           <div class="card" data-testid="cyh-show">
             <h3>{{ t('cy.ht.show') }}</h3>
             <label class="fld">
               <span>{{ t('cy.ht.far_max') }}<small class="muted">{{ t('cy.ht.far_max_hint') }}</small></span>
-              <input v-model.number="r.far_max" type="number" :class="{ blank: blank(r.far_max) }" min="0" max="3" data-testid="cyh-far-max" /><em>{{ t('cy.ht.per_six') }}</em>
+              <input v-model.number="r.far_max" type="number" :class="{ blank: badHeat(r, 'far_max') }" :min="heatRange('far_max')[0]" :max="heatRange('far_max')[1]" data-testid="cyh-far-max" /><em>{{ t('cy.ht.per_six') }}</em>
             </label>
             <label class="fld tick"><span>{{ t('cy.ht.hot_tab') }}<small class="muted">{{ t('cy.ht.hot_tab_hint') }}</small></span>
               <input v-model="r.hot_tab" type="checkbox" data-testid="cyh-hot-tab" /></label>
@@ -478,13 +516,13 @@ const who = (p: HeatPostRow | { store: boolean }) => p.store ? t('cy.ht.store') 
               <input v-model="r.hold_reports" type="checkbox" data-testid="cyh-hold-reports" /></label>
             <label class="fld">
               <span>{{ t('cy.ht.new_share') }}<small class="muted">{{ t('cy.ht.new_share_hint') }}</small></span>
-              <input v-model.number="r.new_share" type="number" :class="{ blank: blank(r.new_share) }" min="0" max="100" data-testid="cyh-new-share" /><em>%</em>
+              <input v-model.number="r.new_share" type="number" :class="{ blank: badHeat(r, 'new_share') }" :min="heatRange('new_share')[0]" :max="heatRange('new_share')[1]" data-testid="cyh-new-share" /><em>%</em>
             </label>
             <label class="fld tick"><span>{{ t('cy.ht.edit_back') }}<small class="muted">{{ t('cy.ht.edit_back_hint') }}</small></span>
               <input v-model="r.edit_back" type="checkbox" data-testid="cyh-edit-back" /></label>
             <label class="fld">
               <span>{{ t('cy.ht.gamed_days') }}<small class="muted">{{ t('cy.ht.gamed_days_hint') }}</small></span>
-              <input v-model.number="r.gamed_days" type="number" :class="{ blank: blank(r.gamed_days) }" min="1" max="365" data-testid="cyh-gamed-days" /><em>{{ t('cy.ht.days') }}</em>
+              <input v-model.number="r.gamed_days" type="number" :class="{ blank: badHeat(r, 'gamed_days') }" :min="heatRange('gamed_days')[0]" :max="heatRange('gamed_days')[1]" data-testid="cyh-gamed-days" /><em>{{ t('cy.ht.days') }}</em>
             </label>
             <p class="note small">{{ t('cy.ht.fixed2') }}</p>
           </div>
@@ -493,19 +531,19 @@ const who = (p: HeatPostRow | { store: boolean }) => p.store ? t('cy.ht.store') 
             <p class="muted small lead">{{ t('cy.ht.guard_hint') }}</p>
             <label class="fld">
               <span>{{ t('cy.ht.surge_people') }}<small class="muted">{{ t('cy.ht.surge_people_hint') }}</small></span>
-              <input v-model.number="r.surge_people" type="number" :class="{ blank: blank(r.surge_people) }" min="0" max="100000" data-testid="cyh-surge-people" /><em>{{ t('cy.ht.persons') }}</em>
+              <input v-model.number="r.surge_people" type="number" :class="{ blank: badHeat(r, 'surge_people') }" :min="heatRange('surge_people')[0]" :max="heatRange('surge_people')[1]" data-testid="cyh-surge-people" /><em>{{ t('cy.ht.persons') }}</em>
             </label>
             <label class="fld" :class="{ dim: !r.surge_people }">
               <span>{{ t('cy.ht.surge_cold') }}<small class="muted">{{ t('cy.ht.surge_cold_hint') }}</small></span>
-              <input v-model.number="r.surge_cold" type="number" :class="{ blank: blank(r.surge_cold) }" min="0" max="100" :disabled="!r.surge_people" data-testid="cyh-surge-cold" /><em>%</em>
+              <input v-model.number="r.surge_cold" type="number" :class="{ blank: badHeat(r, 'surge_cold') }" :min="heatRange('surge_cold')[0]" :max="heatRange('surge_cold')[1]" :disabled="!r.surge_people" data-testid="cyh-surge-cold" /><em>%</em>
             </label>
             <label class="fld">
               <span>{{ t('cy.ht.mutual_people') }}<small class="muted">{{ t('cy.ht.mutual_people_hint') }}</small></span>
-              <input v-model.number="r.mutual_people" type="number" :class="{ blank: blank(r.mutual_people) }" min="0" max="100000" data-testid="cyh-mutual-people" /><em>{{ t('cy.ht.persons') }}</em>
+              <input v-model.number="r.mutual_people" type="number" :class="{ blank: badHeat(r, 'mutual_people') }" :min="heatRange('mutual_people')[0]" :max="heatRange('mutual_people')[1]" data-testid="cyh-mutual-people" /><em>{{ t('cy.ht.persons') }}</em>
             </label>
             <label class="fld" :class="{ dim: !r.mutual_people }">
               <span>{{ t('cy.ht.mutual_share') }}<small class="muted">{{ t('cy.ht.mutual_share_hint') }}</small></span>
-              <input v-model.number="r.mutual_share" type="number" :class="{ blank: blank(r.mutual_share) }" min="0" max="100" :disabled="!r.mutual_people" data-testid="cyh-mutual-share" /><em>%</em>
+              <input v-model.number="r.mutual_share" type="number" :class="{ blank: badHeat(r, 'mutual_share') }" :min="heatRange('mutual_share')[0]" :max="heatRange('mutual_share')[1]" :disabled="!r.mutual_people" data-testid="cyh-mutual-share" /><em>%</em>
             </label>
             <p class="note small">{{ t('cy.ht.bait_words') }} <router-link to="/admin/community/words">{{ t('cy.words') }}</router-link></p>
           </div>
@@ -553,7 +591,7 @@ const who = (p: HeatPostRow | { store: boolean }) => p.store ? t('cy.ht.store') 
     <RecoTry v-if="tab === 'try' && tryWhat === 'reco'" @rules="tab = 'reco'" />
     <template v-if="tab === 'try' && tryWhat === 'heat'">
       <div class="card row wrap">
-        <span class="small grow" data-testid="cyh-try-intro">{{ out ? t('cy.ht.try_intro', { days: out.days, n: out.posts }) : trying ? t('cy.ht.try_running') : t('cy.ht.try_nothing') }}
+        <span class="small grow" data-testid="cyh-try-intro">{{ trying ? t('cy.ht.try_running') : out ? t('cy.ht.try_intro', { days: out.days, n: out.posts }) : t('cy.ht.try_nothing') }}
           <template v-if="out?.capped"> {{ t('cy.ht.try_capped', { n: out.posts }) }}</template></span>
         <button type="button" class="btn small" :disabled="trying || missing > 0" data-testid="cyh-try-again" @click="runTry">{{ trying ? t('cy.ht.try_running') : t('cy.ht.try_run') }}</button>
       </div>
@@ -562,19 +600,19 @@ const who = (p: HeatPostRow | { store: boolean }) => p.store ? t('cy.ht.store') 
         <div class="col">
           <div class="card">
             <h3>{{ t('cy.ht.bands') }} <small class="muted">{{ t('cy.ht.bands_hint') }}</small></h3>
-            <div class="bands" :style="{ gridTemplateColumns: `repeat(${out.bands.length}, minmax(0, 1fr))` }">
-              <div v-for="b in out.bands" :key="b.from" class="band" :class="{ hot: b.tier > 0 }" data-testid="cyh-band" :data-tier="b.tier" :data-posts="b.posts">
+            <div class="bands" :style="{ gridTemplateColumns: `repeat(${bands.length}, minmax(0, 1fr))` }">
+              <div v-for="(b, i) in bands" :key="i" class="band" :class="{ hot: b.tier > 0 }" data-testid="cyh-band" :data-tier="b.tier" :data-posts="b.posts">
                 <b>{{ t('cy.ht.n_posts', { n: b.posts }) }}</b>
                 <i :style="{ height: Math.max(2, b.posts * 100 / bandTop) + '%' }"></i>
               </div>
             </div>
-            <div class="bands axis" :style="{ gridTemplateColumns: `repeat(${out.bands.length}, minmax(0, 1fr))` }">
-              <span v-for="b in out.bands" :key="b.from">{{ bandLabel(b) }}<small v-if="b.tier">{{ t('cy.ht.tier', { n: b.tier }) }}</small></span>
+            <div class="bands axis" :style="{ gridTemplateColumns: `repeat(${bands.length}, minmax(0, 1fr))` }">
+              <span v-for="(b, i) in bands" :key="i">{{ bandLabel(b) }}<small v-if="b.tier">{{ t('cy.ht.tier', { n: b.tier }) }}</small></span>
             </div>
             <div class="tiles">
               <div class="tile" data-testid="cyh-far" :data-n="out.far"><b>{{ t('cy.ht.n_posts', { n: out.far }) }}</b><small>{{ t('cy.ht.far', { pct: share(out.far) }) }}</small>
                 <small v-if="out.review">{{ t('cy.ht.far_review', { n: out.review }) }}</small></div>
-              <div v-for="(x, i) in triedTiers" :key="i" class="tile hot"><b>{{ t('cy.ht.n_posts', { n: out.bands.find(b => b.tier === i + 1)?.posts ?? 0 }) }}</b>
+              <div v-for="(x, i) in triedTiers" :key="i" class="tile hot" data-testid="cyh-tier-tile" :data-tier="i + 1" :data-n="out.tiers[i] ?? 0"><b>{{ t('cy.ht.n_posts', { n: out.tiers[i] ?? 0 }) }}</b>
                 <small>{{ tierTile(x, i) }}</small></div>
             </div>
             <p class="muted small" data-testid="cyh-try-cuts" :data-cuts="out.cuts.join(',')">{{ t('cy.ht.try_cuts') }}：<b>{{ out.cuts.join(' · ') || '—' }}</b>。{{ t('cy.ht.try_cuts_hint') }}</p>
@@ -685,7 +723,7 @@ const who = (p: HeatPostRow | { store: boolean }) => p.store ? t('cy.ht.store') 
                 <td class="ops">
                   <template v-if="waiting(p)">
                     <button type="button" class="btn small primary" :disabled="act.busy" data-testid="cyh-post-pass" @click="doReach(p.id, { do: 'pass' })">{{ passText(p) }}</button>
-                    <button type="button" class="btn small" data-testid="cyh-post-hold" @click="open(p.id).then(() => openAct(p.id, 'hold'))">{{ t('cy.ht.hold') }}</button>
+                    <button type="button" class="btn small" data-testid="cyh-post-hold" @click="openHold(p.id)">{{ t('cy.ht.hold') }}</button>
                   </template>
                   <button type="button" class="btn small" data-testid="cyh-post-open" @click="open(p.id)">{{ t('cy.ht.detail') }}</button></td>
               </tr>

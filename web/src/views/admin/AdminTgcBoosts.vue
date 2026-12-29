@@ -7,11 +7,13 @@
 // given back) or no with an answer they read; and the people barred from
 // 推一推 (all theirs stop; their credit stays theirs to take back).
 // Chinese and English, as the back office.
-import { onMounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { get, newKey, post } from '../../api'
-import { extend, money, t } from '../../i18n'
-import { type TgcAppealRow, type TgcBlockRow, type TgcBoostRow, type TgcClickRow, tgcQuery } from '../../tgcAdmin'
+import { ApiError, get, newKey, post } from '../../api'
+import { extend, has, money, t } from '../../i18n'
+import { numberIn, pager } from '../../pager'
+import { type TgcAppealRow, type TgcBlockRow, type TgcBoostRow, type TgcClickRow, type TgcPersonRow, tgcQuery } from '../../tgcAdmin'
+import { latest } from '../../retry'
 import { clock, dayOf } from '../staff/time'
 
 extend({
@@ -48,8 +50,16 @@ extend({
   'ad.tgcb.b.note': ['原因（本人看得到）', 'Why (they see it)'], 'ad.tgcb.b.until': ['到哪天（可不填 = 一直）', 'Until (optional; none = for good)'],
   'ad.tgcb.b.add': ['禁投', 'Bar'], 'ad.tgcb.b.c.who': ['顾客', 'Customer'], 'ad.tgcb.b.c.why': ['原因', 'Why'], 'ad.tgcb.b.c.when': ['什么时候 · 谁', 'When · by'],
   'ad.tgcb.b.forever': ['一直', 'For good'], 'ad.tgcb.b.until_d': ['到 {d}', 'Until {d}'], 'ad.tgcb.b.lifted': ['已解除：{s}', 'Lifted: {s}'],
+  'ad.tgcb.b.ran_out': ['已到期', 'Ran out'], 'ad.tgcb.b.standing': ['禁投中', 'Barred'],
+  'ad.tgcb.b.ask': ['禁投 {w}（#{id} {p}）？在推的 {n} 个推一推马上停，解除以后也不会自己恢复。', 'Bar {w} (#{id} {p})? The {n} promotions on stop at once and do not start again by themselves.'],
   'ad.tgcb.b.lift': ['解除', 'Lift'], 'ad.tgcb.b.lift_ask': ['解除的原因（必填）', 'Why it is lifted (needed)'], 'ad.tgcb.b.none': ['没有人被禁投。', 'Nobody is barred.'],
-  'ad.tgcb.e.note': ['写一下原因（至少 2 个字）', 'Say why (2 characters or more)'], 'ad.tgcb.e.who': ['填顾客号', 'Enter the customer number'],
+  'ad.tgcb.e.note': ['写一下原因（至少 2 个字）', 'Say why (2 characters or more)'], 'ad.tgcb.e.who': ['填顾客号，像 12 或者 #12', 'Enter the customer number, like 12 or #12'],
+  'ad.tgcb.e.nobody': ['没有 {n} 号顾客', 'There is no customer {n}'],
+  'ad.tgcb.e.id': ['顾客号、推一推号是数字，像 12 或者 #12', 'A customer’s or promotion’s number is digits, like 12 or #12'],
+  'ad.tgcb.e.TG_APPEAL_DECIDED': ['这条申诉已经处理过了，列表已刷新', 'This appeal was answered already: the list is fresh now'],
+  'ad.tgcb.e.TG_NOT_PAID': ['这次点击没收钱或者已经退回了，列表已刷新', 'This click was not charged or was given back already: the list is fresh now'],
+  'ad.tgcb.e.TG_BOOST_OFF': ['这个推一推已经停了，列表已刷新', 'This promotion has stopped already: the list is fresh now'],
+  'ad.tgcb.e.TG_BLOCKED': ['这个人已经在禁投中，先解除那一条', 'This person is barred already: lift that first'],
   'ad.tgcb.done': ['已记下', 'Recorded'],
 })
 
@@ -68,24 +78,33 @@ function ask(what: string, need = true): string | null {
   if (need && v.length < 2) { error.value = t('ad.tgcb.e.note'); return null }
   return v
 }
-async function act(f: () => Promise<unknown>, again: () => Promise<void>) {
+async function act(f: () => Promise<unknown>, again: () => Promise<unknown>) {
   if (busy.value) return
   busy.value = true; error.value = ''; notice.value = ''
-  try { await f(); notice.value = t('ad.tgcb.done'); await again() } catch (e) { error.value = (e as Error).message } finally { busy.value = false }
+  try { await f(); notice.value = t('ad.tgcb.done'); await again() } catch (e) {
+    // done by somebody else meanwhile: said, over the list as it is now
+    const why = e instanceof ApiError && e.code && has('ad.tgcb.e.' + e.code) ? t('ad.tgcb.e.' + e.code) : ''
+    if (why) await again()
+    error.value = why || (e as Error).message
+  } finally { busy.value = false }
 }
 
 // ---- the 推一推 ----
 const bStatus = ref('on'), bWho = ref('')
-const boosts = ref<TgcBoostRow[] | null>(null), bMore = ref(false)
-async function loadBoosts(more = false) {
-  error.value = ''
-  try {
-    const before = more && boosts.value?.length ? boosts.value[boosts.value.length - 1].id : 0
-    const r = await get<{ boosts: TgcBoostRow[]; more: boolean }>(tgcQuery('/admin/tgc/boosts', { status: bStatus.value, customer_id: Number(bWho.value) || 0, before }))
-    boosts.value = more && boosts.value ? [...boosts.value, ...r.boosts] : r.boosts
-    bMore.value = r.more
-  } catch (e) { error.value = (e as Error).message }
+const failed = (e: unknown) => { error.value = (e as Error).message }
+// numbers as typed; one that is none is said, not read as "everybody's" (review bea0966 F25a-28)
+function ids(...typed: string[]): number[] | null {
+  const ns = typed.map(numberIn)
+  if (ns.includes(null)) { error.value = t('ad.tgcb.e.id'); return null }
+  return ns as number[]
 }
+type Asked = Record<string, string | number>
+const { list: boostList, busy: bBusy, load: readBoosts } = pager<Asked, { boosts: TgcBoostRow[]; more: boolean }>({
+  ask: () => { const n = ids(bWho.value); return n && { status: bStatus.value, customer_id: n[0] } },
+  read: (q, before) => get(tgcQuery('/admin/tgc/boosts', { ...q, before })),
+  last: l => l.boosts.slice(-1)[0]?.id, join: (a, b) => ({ ...b, boosts: [...a.boosts, ...b.boosts] }), failed })
+const boosts = computed(() => boostList.value?.boosts ?? null), bMore = computed(() => !!boostList.value?.more)
+function loadBoosts(more = false) { error.value = ''; return readBoosts(more) }
 function pause(b: TgcBoostRow) {
   const note = ask(t('ad.tgcb.pause_ask'))
   if (note) void act(() => post(`/admin/tgc/boosts/${b.id}/pause`, { note }), () => loadBoosts())
@@ -94,16 +113,12 @@ const toClicks = (b: TgcBoostRow) => router.replace({ query: { tab: 'clicks', bo
 
 // ---- the clicks ----
 const k = reactive({ who: '', boost: String(router.currentRoute.value.query.boost ?? ''), viewer: '' })
-const clicks = ref<TgcClickRow[] | null>(null), kMore = ref(false)
-async function loadClicks(more = false) {
-  error.value = ''
-  try {
-    const before = more && clicks.value?.length ? clicks.value[clicks.value.length - 1].id : 0
-    const r = await get<{ clicks: TgcClickRow[]; more: boolean }>(tgcQuery('/admin/tgc/clicks', { customer_id: Number(k.who) || 0, boost_id: Number(k.boost) || 0, viewer: k.viewer.trim(), before }))
-    clicks.value = more && clicks.value ? [...clicks.value, ...r.clicks] : r.clicks
-    kMore.value = r.more
-  } catch (e) { error.value = (e as Error).message }
-}
+const { list: clickList, busy: kBusy, load: readClicks } = pager<Asked, { clicks: TgcClickRow[]; more: boolean }>({
+  ask: () => { const n = ids(k.who, k.boost); return n && { customer_id: n[0], boost_id: n[1], viewer: k.viewer.trim() } },
+  read: (q, before) => get(tgcQuery('/admin/tgc/clicks', { ...q, before })),
+  last: l => l.clicks.slice(-1)[0]?.id, join: (a, b) => ({ ...b, clicks: [...a.clicks, ...b.clicks] }), failed })
+const clicks = computed(() => clickList.value?.clicks ?? null), kMore = computed(() => !!clickList.value?.more)
+function loadClicks(more = false) { error.value = ''; return readClicks(more) }
 function back(c: TgcClickRow) {
   const note = ask(t('ad.tgcb.k.back_ask'))
   if (note) void act(() => post(`/admin/tgc/clicks/${c.id}/back`, { note }, { 'Idempotency-Key': newKey() }), () => loadClicks())
@@ -112,9 +127,14 @@ function back(c: TgcClickRow) {
 // ---- the appeals ----
 const aStatus = ref('asked')
 const appeals = ref<TgcAppealRow[] | null>(null)
+const asks = latest()
 async function loadAppeals() {
+  const fresh = asks.next()
   error.value = ''
-  try { appeals.value = (await get<{ appeals: TgcAppealRow[] }>(tgcQuery('/admin/tgc/appeals', { status: aStatus.value }))).appeals } catch (e) { error.value = (e as Error).message }
+  try {
+    const r = await get<{ appeals: TgcAppealRow[] }>(tgcQuery('/admin/tgc/appeals', { status: aStatus.value }))
+    if (fresh()) appeals.value = r.appeals
+  } catch (e) { if (fresh()) failed(e) }
 }
 function decide(a: TgcAppealRow, ok: boolean) {
   const answer = ask(t(ok ? 'ad.tgcb.a.ok_ask' : 'ad.tgcb.a.no_ask'), !ok)
@@ -129,10 +149,21 @@ async function loadBlocks() {
   error.value = ''
   try { blocks.value = (await get<{ blocks: TgcBlockRow[] }>('/admin/tgc/blocks')).blocks } catch (e) { error.value = (e as Error).message }
 }
-function addBlock() {
-  const id = Number(nb.who)
-  if (!(id > 0)) { error.value = t('ad.tgcb.e.who'); return }
+// a number typed wrong bars somebody else and stops all of theirs for good, so
+// who it is is read back first (review bea0966 F25a-27)
+async function addBlock() {
+  const id = numberIn(nb.who)
+  if (!id) { error.value = t('ad.tgcb.e.who'); return }
   if (nb.note.trim().length < 2) { error.value = t('ad.tgcb.e.note'); return }
+  if (busy.value) return
+  busy.value = true; error.value = ''
+  let p: TgcPersonRow
+  try { p = (await get<{ person: TgcPersonRow }>(`/admin/tgc/people/${id}`)).person } catch (e) {
+    error.value = e instanceof ApiError && e.status === 404 ? t('ad.tgcb.e.nobody', { n: id }) : (e as Error).message
+    return
+  } finally { busy.value = false }
+  if (p.barred) { error.value = t('ad.tgcb.e.TG_BLOCKED'); return }
+  if (!confirm(t('ad.tgcb.b.ask', { w: p.name || '—', id: p.id, p: p.phone, n: p.on }))) return
   // to the end of the day chosen, in Manila
   const until = nb.until ? new Date(`${nb.until}T23:59:59+08:00`).toISOString() : null
   void act(async () => {
@@ -148,7 +179,12 @@ function lift(b: TgcBlockRow) {
 function load() {
   notice.value = ''
   if (props.part === 'boosts') return loadBoosts()
-  if (props.part === 'clicks') { k.boost = String(router.currentRoute.value.query.boost ?? ''); return loadClicks() }
+  if (props.part === 'clicks') {
+    // come here for one promotion's clicks: whoever was searched for before is not asked for too (review bea0966 F25a-10)
+    const boost = String(router.currentRoute.value.query.boost ?? '')
+    if (boost) Object.assign(k, { who: '', viewer: '', boost })
+    return loadClicks()
+  }
   if (props.part === 'appeals') return loadAppeals()
   return loadBlocks()
 }
@@ -157,6 +193,9 @@ watch(() => props.part, load)
 watch(bStatus, () => void loadBoosts())
 watch(aStatus, () => void loadAppeals())
 const byName = (b: TgcBoostRow) => b.stopped_by ? t('ad.tgcb.by.' + b.stopped_by) : ''
+// a bar past its day bars nobody, lifted or not (a new one written over it says "ran out")
+const barState = (b: TgcBlockRow) => b.standing ? t('ad.tgcb.b.standing') : !b.lifted_at || b.lift_note === 'ran out' ? t('ad.tgcb.b.ran_out')
+  : t('ad.tgcb.b.lifted', { s: b.lift_note }) + ' · ' + when(b.lifted_at)
 </script>
 
 <template>
@@ -194,7 +233,7 @@ const byName = (b: TgcBoostRow) => b.stopped_by ? t('ad.tgcb.by.' + b.stopped_by
           </tbody>
         </table>
       </div>
-      <div v-if="bMore" class="row" style="justify-content:center"><button class="btn" @click="loadBoosts(true)">{{ t('ad.tgcb.more') }}</button></div>
+      <div v-if="bMore" class="row" style="justify-content:center"><button class="btn" :disabled="bBusy" data-testid="atgcb-b-more" @click="loadBoosts(true)">{{ t('ad.tgcb.more') }}</button></div>
     </template>
 
     <template v-else-if="part === 'clicks'">
@@ -225,7 +264,7 @@ const byName = (b: TgcBoostRow) => b.stopped_by ? t('ad.tgcb.by.' + b.stopped_by
           </tbody>
         </table>
       </div>
-      <div v-if="kMore" class="row" style="justify-content:center"><button class="btn" @click="loadClicks(true)">{{ t('ad.tgcb.more') }}</button></div>
+      <div v-if="kMore" class="row" style="justify-content:center"><button class="btn" :disabled="kBusy" data-testid="atgcb-k-more" @click="loadClicks(true)">{{ t('ad.tgcb.more') }}</button></div>
     </template>
 
     <template v-else-if="part === 'appeals'">
@@ -271,12 +310,12 @@ const byName = (b: TgcBoostRow) => b.stopped_by ? t('ad.tgcb.by.' + b.stopped_by
         <table class="data" data-testid="atgcb-blocks">
           <thead><tr><th>{{ t('ad.tgcb.b.c.who') }}</th><th>{{ t('ad.tgcb.b.c.why') }}</th><th>{{ t('ad.tgcb.b.c.when') }}</th><th></th></tr></thead>
           <tbody>
-            <tr v-for="b in blocks ?? []" :key="b.id" data-testid="atgcb-block" :data-id="b.id" :data-customer="b.customer_id" :data-on="b.lifted_at ? '0' : '1'">
+            <tr v-for="b in blocks ?? []" :key="b.id" data-testid="atgcb-block" :data-id="b.id" :data-customer="b.customer_id" :data-on="b.standing ? '1' : '0'">
               <td><b>{{ who(b) }}</b> <span class="muted small">#{{ b.customer_id }}</span><div v-if="b.phone" class="small muted">{{ b.phone }}</div></td>
               <td>{{ b.note }}<div class="small muted">{{ b.until ? t('ad.tgcb.b.until_d', { d: dayOf(b.until, TZ) }) : t('ad.tgcb.b.forever') }}</div>
-                <div v-if="b.lifted_at" class="small muted">{{ t('ad.tgcb.b.lifted', { s: b.lift_note }) }} · {{ when(b.lifted_at) }}</div></td>
+                <div class="small" :class="b.standing ? 'bad' : 'muted'" data-testid="atgcb-bl-state">{{ barState(b) }}</div></td>
               <td class="small muted nowrap">{{ when(b.at) }} · {{ b.by }}</td>
-              <td class="r"><button v-if="!b.lifted_at" class="btn small" :disabled="busy" data-testid="atgcb-bl-lift" @click="lift(b)">{{ t('ad.tgcb.b.lift') }}</button></td>
+              <td class="r"><button v-if="b.standing" class="btn small" :disabled="busy" data-testid="atgcb-bl-lift" @click="lift(b)">{{ t('ad.tgcb.b.lift') }}</button></td>
             </tr>
             <tr v-if="blocks && !blocks.length"><td colspan="4" class="muted" style="text-align:center;padding:24px">{{ t('ad.tgcb.b.none') }}</td></tr>
           </tbody>
@@ -294,5 +333,6 @@ td { vertical-align: top; }
 .acts .btn { margin-inline-start: 6px; margin-bottom: 4px; }
 .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; }
 .ok { color: #23784b; }
+.bad { color: #b3261e; }
 td .btn + .btn { margin-inline-start: 6px; }
 </style>

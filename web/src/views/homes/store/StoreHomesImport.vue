@@ -10,21 +10,47 @@ import { houseTemplateURL, importHomes, importWhy, type HouseImport, type HouseI
 import { storeHomesError } from '../../../storeHomes'
 
 const props = defineProps<{ bid: number }>()
-const emit = defineEmits<{ close: []; done: [] }>()
+// close: whether homes are going in still
+const emit = defineEmits<{ close: [going: boolean]; done: [] }>()
 
 const file = ref<File | null>(null), res = ref<HouseImport | null>(null), error = ref(''), busy = ref(false), applying = ref(false)
 const good = computed(() => res.value ? res.value.rows.filter(r => r.result === 'new').length : 0)
 // a reading is of the file it was sent for: another file picked meanwhile
 // takes its place (as the parcels' import, review 21f1e0c F08+F09a+F09b-6)
 const turn = latest()
+// the rows a listing answered: a sheet goes in part by part (a request lists
+// for so long), and one cut short goes on from there
+const answered = ref<number[]>([]), toList = ref(0)
+function took(r: HouseImport) {
+  const old = res.value
+  if (!old) { res.value = r; return }
+  const now = new Map(r.rows.map(x => [x.row, x]))
+  const rows = old.rows.map(x => now.get(x.row) ?? x), counts: Record<string, number> = {}
+  for (const x of rows) counts[x.result] = (counts[x.result] ?? 0) + 1
+  answered.value = [...answered.value, ...r.rows.filter(x => x.result !== 'new').map(x => x.row)]
+  res.value = { ...r, rows, counts }
+}
+async function list(f: File, mine: () => boolean) {
+  toList.value = good.value + answered.value.length
+  for (;;) {
+    const had = answered.value.length
+    const r = await importHomes(props.bid, f, true, answered.value)
+    if (!mine()) return
+    r.done = !r.left
+    took(r)
+    if (!r.left) return
+    if (answered.value.length === had) { error.value = t('fy.im.cut'); return } // none went in: not asked for ever
+  }
+}
 async function send(apply: boolean) {
   if (!file.value || applying.value || res.value?.done || apply && busy.value) return
   const f = file.value, mine = turn.next()
   busy.value = true; applying.value = apply; error.value = ''
   try {
-    const r = await importHomes(props.bid, f, apply)
-    if (mine()) { res.value = r; if (apply) emit('done') }
-  } catch (e) { if (mine()) error.value = storeHomesError(e) }
+    if (apply) await list(f, mine)
+    else { const r = await importHomes(props.bid, f, false); if (mine()) res.value = r }
+  } catch (e) { if (mine()) error.value = storeHomesError(e) + (apply && answered.value.length ? ' ' + t('fy.im.cut') : '') }
+  if (mine() && apply && answered.value.length) emit('done')
   if (mine()) { busy.value = false; applying.value = false }
 }
 function pick(e: Event) {
@@ -32,7 +58,7 @@ function pick(e: Event) {
   if (applying.value) { el.value = ''; return }
   file.value = el.files?.[0] ?? null
   el.value = ''
-  res.value = null
+  res.value = null; answered.value = []
   if (file.value) void send(false)
 }
 const tone = (r: string) => r === 'error' ? 'bad' : r === 'same' || r === 'held' ? 'warn' : 'ok'
@@ -41,10 +67,10 @@ const what = (r: HouseImportRow) => [r.biz_deal ? t('fy.biz.' + r.biz_deal) : r.
 </script>
 
 <template>
-  <div class="sheet-mask" @click.self="emit('close')">
+  <div class="sheet-mask" @click.self="emit('close', applying)">
     <div class="sheet center hi-wide" data-testid="homes-import">
       <div class="sheet-head hi-head"><h2>{{ t('fy.im.title') }}</h2>
-        <button type="button" class="btn link" :aria-label="t('close')" data-testid="homes-import-close" @click="emit('close')">×</button></div>
+        <button type="button" class="btn link" :aria-label="t('close')" data-testid="homes-import-close" @click="emit('close', applying)">×</button></div>
       <div class="sheet-body">
         <p class="muted small">{{ t('fy.im.intro') }}</p>
         <div class="hi-bar">
@@ -52,7 +78,7 @@ const what = (r: HouseImportRow) => [r.biz_deal ? t('fy.biz.' + r.biz_deal) : r.
           <label class="btn small primary" :class="{ off: applying }"><input type="file" accept=".xlsx" hidden :disabled="applying" data-testid="homes-import-file" @change="pick" />{{ t('fy.im.choose') }}</label>
           <span v-if="file" class="small muted">{{ file.name }}</span>
         </div>
-        <div v-if="busy" class="muted small" data-testid="homes-import-busy">{{ applying ? t('fy.im.going') : t('fy.im.reading') }}</div>
+        <div v-if="busy" class="muted small" data-testid="homes-import-busy">{{ !applying ? t('fy.im.reading') : answered.length ? t('fy.im.going_n', { n: answered.length, all: toList }) : t('fy.im.going') }}</div>
         <div v-if="error" class="banner bad" data-testid="homes-import-error">{{ error }}</div>
         <template v-if="res">
           <div class="hi-counts small" data-testid="homes-import-counts">

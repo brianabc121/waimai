@@ -2,7 +2,7 @@
 # The browser tests in a container (docker-compose.check.yml, service e2e), set up as in .github/workflows/ci.yml, job
 # e2e-group: the built pages, the API, a new database with the demo data. The store on this computer is not touched.
 #   e2e.sh 'flow|chat'   the scripts of e2e/ with such a name, one after another, on one database
-#   e2e.sh all           what CI runs (e2e/ci.txt): its three groups side by side, each with its own database and API
+#   e2e.sh all           what CI runs (e2e/ci.txt): its groups, up to three side by side, each with its own database and API
 # Every script runs, also after one that failed. The screenshots are in .check/<run>/shots, what the scripts said in e2e-….log beside them.
 REPO=${REPO:-/repo}; OUT=${OUT:-/out}; WORK=${WORK:-/work}; MODS=${MODS:-/mods}; PAGES=${PAGES:-/pages}
 want=$1
@@ -102,9 +102,9 @@ group() {
 start=$SECONDS; : > /tmp/lost; : > /tmp/ran; bad=0
 if [ "$want" = all ]; then
   # a browser, its API and its database take some 1.5 GB
-  groups=3; at=$(((max / 1048576 - 1000) / 1500)); [ "$at" -ge 1 ] || at=1; [ "$at" -le 3 ] || at=3
-  echo "开始：e2e/ci.txt 里 $(wc -l <<< "$listed") 个脚本，分 3 组，同时跑 $at 组（日志 $LOGS/e2e-1.log 到 e2e-3.log，截图 $LOGS/shots）"
-  for n in 1 2 3; do
+  groups=$(grep -cE '^\[[0-9]+\]' e2e/ci.txt); at=$(((max / 1048576 - 1000) / 1500)); [ "$at" -ge 1 ] || at=1; [ "$at" -le 3 ] || at=3
+  echo "开始：e2e/ci.txt 里 $(wc -l <<< "$listed") 个脚本，分 $groups 组，同时跑 $at 组（日志 $LOGS/e2e-1.log 到 e2e-$groups.log，截图 $LOGS/shots）"
+  for n in $(seq "$groups"); do
     while [ "$(jobs -rp | grep -cxF -f <(printf '%s\n' "${running[@]:-none}"))" -ge "$at" ]; do sleep 1; done
     awk -v g="[$n]" '/^\[/ { on = $0 == g; next } on && /^[^ #]+\.cjs/ { print $1 }' e2e/ci.txt > "/tmp/list-$n"
     group "$n" < "/tmp/list-$n" & running+=($!)

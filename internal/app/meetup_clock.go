@@ -140,7 +140,7 @@ func (a *App) closeMeetup(ctx context.Context, id int64) error {
 			return err
 		}
 		// out of its group with it, whoever came in before signing up (HZ82)
-		if err := a.meetupGroupSync(ctx, tx, id, slices.Concat(pending, waiting)...); err != nil {
+		if err := a.meetupGroupSyncAs(ctx, tx, id, "meetup", slices.Concat(pending, waiting)...); err != nil {
 			return err
 		}
 		if m.Status == "on" {

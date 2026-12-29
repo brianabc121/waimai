@@ -57,7 +57,7 @@ func (r FollowRules) check() error {
 		in("hour", r.Hour, 1, 1000), in("again", r.Again, 1, 20), in("star", r.Star, 0, 200),
 		// half of "推荐" at least is the city's own (GS40)
 		in("mix", r.Mix, 0, 3), in("mix_hours", r.MixHours, 1, 720), in("feed_days", r.FeedDays, 1, 90), in("push_day", r.PushDay, 0, 20),
-		in("suspect_day", r.SuspectDay, 5, 100000), in("suspect_share", r.SuspectShare, 50, 100), in("suspect_ring", r.SuspectRing, 3, 10000),
+		in("suspect_day", r.SuspectDay, 5, followSuspectFans), in("suspect_share", r.SuspectShare, 50, 100), in("suspect_ring", r.SuspectRing, 3, followSuspectFans),
 		in("fake_days", r.FakeDays, 0, 365),
 	} {
 		if err != nil {
@@ -162,7 +162,8 @@ const (
 	notFakeBrandSQL  = `NOT EXISTS (SELECT 1 FROM fake_fans x WHERE x.target_brand = f.brand_id AND x.customer_id = f.customer_id)`
 )
 
-// followSuspectFans is how many followers one line keeps at most.
+// followSuspectFans is how many followers one line keeps at most, and the
+// most the rules ask for: past it no line ever came (review bea0966 B56-6).
 const followSuspectFans = 5000
 
 // suspectFan is a new follower as the scan reads it.
@@ -382,7 +383,8 @@ type SuspectFan struct {
 	Face   PostFace  `json:"face"`
 	Joined time.Time `json:"joined"`
 	Hollow bool      `json:"hollow"`
-	At     time.Time `json:"at"`
+	// At: when they followed; none: they follow no more
+	At *time.Time `json:"at,omitempty"`
 }
 
 // FollowSuspectList is the list and how many wait.
@@ -475,7 +477,7 @@ func (a *App) FollowSuspectOf(ctx context.Context, actor AdminActor, id int64) (
 	if s.BrandID != 0 {
 		rel = `SELECT f.created_at FROM customer_favorites f WHERE f.customer_id = c.id AND f.brand_id = $2`
 	}
-	err = rowsEach(ctx, a.DB, `SELECT c.id, c.created_at, `+hollowSQL+`, coalesce((`+rel+`), c.created_at) FROM customers c
+	err = rowsEach(ctx, a.DB, `SELECT c.id, c.created_at, `+hollowSQL+`, (`+rel+`) FROM customers c
 		WHERE c.id = ANY((SELECT fans FROM follow_suspects WHERE id = $1)::bigint[]) ORDER BY c.id DESC LIMIT 30`,
 		[]any{id, s.CustomerID + s.BrandID}, func(r pgx.Rows) error {
 			var f SuspectFan
@@ -583,8 +585,10 @@ func (a *App) DecideFollowSuspect(ctx context.Context, actor AdminActor, id int6
 			if err := recountBrands(ctx, tx, brand); err != nil {
 				return err
 			}
+			// at every outlet of a head office's: another outlet's was suggested
+			// in its place (review bea0966 B56-11)
 			if _, err := tx.Exec(ctx, `UPDATE brands SET no_suggest_until = greatest(coalesce(no_suggest_until, now()), now() + make_interval(days => $2))
-				WHERE id = $1`, brand, rules.FakeDays); err != nil {
+				WHERE id IN (`+brandOutletsSQL+`)`, brand, rules.FakeDays); err != nil {
 				return err
 			}
 			if err := tx.QueryRow(ctx, `INSERT INTO moderation_actions (kind, branch_id, brand_id, days, removed, note, by_admin)
@@ -630,6 +634,10 @@ func (a *App) DecideFollowSuspect(ctx context.Context, actor AdminActor, id int6
 	})
 }
 
+// brandOutletsSQL: a brand ($1) and the same head office's at its other outlets.
+const brandOutletsSQL = `SELECT o.id FROM brands br JOIN brands o ON o.id = br.id OR (br.chain_brand_id IS NOT NULL AND o.chain_brand_id = br.chain_brand_id)
+	WHERE br.id = $1`
+
 // fansFakeUndo takes "认定刷粉" back: the followers count again, the account
 // may be suggested again. For an appeal that won, and for the platform
 // changing its mind.
@@ -650,15 +658,21 @@ func fansFakeUndo(ctx context.Context, tx pgx.Tx, actionID int64) error {
 		if err := recountBrands(ctx, tx, brand); err != nil {
 			return err
 		}
-		// one the platform keeps out for good stays out
-		if _, err := tx.Exec(ctx, `UPDATE brands SET no_suggest_until = NULL WHERE id = $1 AND no_suggest_until < '9000-01-01'`, brand); err != nil {
+		// one the platform keeps out for good stays out, and one another
+		// decision still keeps out for as long as that one says (review
+		// bea0966 B56-10)
+		if _, err := tx.Exec(ctx, `UPDATE brands o SET no_suggest_until = (SELECT max(m.created_at + make_interval(days => m.days)) FROM moderation_actions m
+				WHERE m.kind = 'fans_fake' AND m.lifted_at IS NULL AND m.id <> $2 AND m.brand_id IN (`+brandOutletsSQL+`))
+			WHERE o.id IN (`+brandOutletsSQL+`) AND o.no_suggest_until < '9000-01-01'`, brand, actionID); err != nil {
 			return err
 		}
 	} else {
 		if err := recountPeople(ctx, tx, person); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE community_profiles SET no_suggest_until = NULL WHERE customer_id = $1 AND no_suggest_until < '9000-01-01'`, person); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE community_profiles SET no_suggest_until = (SELECT max(m.created_at + make_interval(days => m.days)) FROM moderation_actions m
+				WHERE m.kind = 'fans_fake' AND m.lifted_at IS NULL AND m.id <> $2 AND m.customer_id = $1)
+			WHERE customer_id = $1 AND no_suggest_until < '9000-01-01'`, person, actionID); err != nil {
 			return err
 		}
 	}
@@ -785,8 +799,21 @@ func (a *App) FollowStopCustomer(ctx context.Context, actor AdminActor, customer
 	})
 }
 
-// followStopLift ends it: the platform lifting it early, or an appeal that
-// won. It says whether the customer was kept from following.
+// followStopUndo takes one decision back, for an appeal that won: the
+// others still running stand (review bea0966 B56-4), as remute does.
+func followStopUndo(ctx context.Context, tx pgx.Tx, customerID, actionID int64) error {
+	if _, err := tx.Exec(ctx, `UPDATE moderation_actions SET lifted_at = now() WHERE id = $1 AND lifted_at IS NULL`, actionID); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `UPDATE community_profiles SET follow_stop_until = (SELECT max(created_at + make_interval(days => days)) FROM moderation_actions
+			WHERE customer_id = $1 AND kind = 'follow_stop' AND lifted_at IS NULL AND appeal <> 'overturned' AND id <> $2
+				AND created_at + make_interval(days => days) > now())
+		WHERE customer_id = $1`, customerID, actionID)
+	return err
+}
+
+// followStopLift ends it: the platform lifting it early. It says whether
+// the customer was kept from following.
 func followStopLift(ctx context.Context, tx pgx.Tx, customerID int64) (bool, error) {
 	tag, err := tx.Exec(ctx, `UPDATE community_profiles SET follow_stop_until = NULL WHERE customer_id = $1 AND follow_stop_until > now()`, customerID)
 	if err != nil {
@@ -949,13 +976,17 @@ const suggestActedDays = 30
 
 // suggestablePersonSQL and suggestableBrandSQL: a customer's profile (tp) or
 // a brand (br) the platform lets "推荐关注" show: not kept out, and nothing
-// decided against it in the last days that still stands.
+// decided against it in the last days that still stands. "认定刷粉" the
+// platform took back by itself stands no more, appealed or not (review
+// bea0966 B56-5); a stop on following ended early still says what was done.
 const (
 	suggestablePersonSQL = `(tp.no_suggest_until IS NULL OR tp.no_suggest_until <= now())
 		AND NOT EXISTS (SELECT 1 FROM moderation_actions sa WHERE sa.customer_id = tp.customer_id AND sa.appeal <> 'overturned'
+			AND NOT (sa.kind = 'fans_fake' AND sa.lifted_at IS NOT NULL)
 			AND sa.created_at > now() - interval '30 days')`
 	suggestableBrandSQL = `(br.no_suggest_until IS NULL OR br.no_suggest_until <= now())
 		AND NOT EXISTS (SELECT 1 FROM moderation_actions sa WHERE sa.branch_id = br.branch_id AND sa.customer_id IS NULL AND sa.appeal <> 'overturned'
+			AND NOT (sa.kind = 'fans_fake' AND sa.lifted_at IS NOT NULL)
 			AND sa.created_at > now() - interval '30 days')`
 )
 
@@ -1015,9 +1046,12 @@ func (a *App) UnsuggestedList(ctx context.Context) ([]Unsuggested, error) {
 
 // UnsuggestIn names an account by its page's number (a person) or its
 // store's address (a store), and whether it is kept out.
+// ID names it by its own number instead (a line of the list): a brand
+// without an address of its own is not found by one.
 type UnsuggestIn struct {
 	Kind string `json:"kind"`
 	Key  string `json:"key"`
+	ID   int64  `json:"id"`
 	Off  bool   `json:"off"`
 }
 
@@ -1033,8 +1067,8 @@ func (a *App) SetUnsuggested(ctx context.Context, actor AdminActor, in Unsuggest
 		var id int64
 		switch in.Kind {
 		case "person":
-			err := tx.QueryRow(ctx, `UPDATE community_profiles SET no_suggest_until = `+until+` WHERE handle = $1 AND handle <> '' RETURNING customer_id`,
-				strings.TrimPrefix(in.Key, "@")).Scan(&id)
+			err := tx.QueryRow(ctx, `UPDATE community_profiles SET no_suggest_until = `+until+` WHERE CASE WHEN $2::bigint > 0 THEN customer_id = $2 ELSE handle = $1 AND handle <> '' END RETURNING customer_id`,
+				strings.TrimPrefix(in.Key, "@"), in.ID).Scan(&id)
 			if isNoRows(err) {
 				return ErrNotFound
 			}
@@ -1046,7 +1080,8 @@ func (a *App) SetUnsuggested(ctx context.Context, actor AdminActor, in Unsuggest
 			rows, err := tx.Query(ctx, `UPDATE brands SET no_suggest_until = `+until+` WHERE id IN (
 					SELECT o.id FROM brands br JOIN branches b ON b.id = br.branch_id
 						JOIN brands o ON o.id = br.id OR (br.chain_brand_id IS NOT NULL AND o.chain_brand_id = br.chain_brand_id)
-					WHERE (br.is_main AND b.slug = $1) OR (NOT br.is_main AND br.slug = $1)) RETURNING id`, in.Key)
+					WHERE CASE WHEN $2::bigint > 0 THEN br.id = $2 ELSE (br.is_main AND b.slug = $1) OR (NOT br.is_main AND br.slug = $1 AND $1 <> '') END) RETURNING id`,
+				in.Key, in.ID)
 			if err != nil {
 				return err
 			}

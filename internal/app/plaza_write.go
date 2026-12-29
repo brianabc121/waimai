@@ -313,6 +313,9 @@ type CustomerPostIn struct {
 	// goKept: an edit of such a post, which keeps it
 	GoCode string `json:"go_code"`
 	goKept bool
+	// house: an edit of a home sent to the feed (homes_feed.go): its words
+	// may be left out, and it has no topic
+	house bool
 	// ops: a post of an account of the platform (ops_posts.go): in the
 	// middle of its city, where it is from, so many a day; opsEdit: an edit
 	// of one, which may have no topic
@@ -326,7 +329,10 @@ func (in *CustomerPostIn) clean() error {
 		return ErrValidation(fmt.Sprintf("a post is at most %d characters", postBodyMax))
 	}
 	in.GoCode = strings.TrimSpace(in.GoCode)
-	passed := in.NewsID != 0 || in.GoCode != "" || in.goKept
+	passed := in.NewsID != 0 || in.GoCode != "" || in.goKept || in.house
+	if in.house {
+		in.Topic = ""
+	}
 	if in.Body == "" && len(in.Photos) == 0 && in.Video == nil && !passed {
 		return ErrValidation("write something or add a picture")
 	}
@@ -389,6 +395,24 @@ func readPhotos(ctx context.Context, q Querier, customerID int64, in []PostPhoto
 		tokens = append(tokens, m[1])
 	}
 	return out, tokens, nil
+}
+
+// readPhotosOr is readPhotos of what is changed: a picture it has already
+// (have) stays, whoever uploaded it.
+func readPhotosOr(ctx context.Context, q Querier, customerID int64, in []PostPhoto, have []PostMedia) ([]PostMedia, error) {
+	out := []PostMedia{}
+	for _, p := range in {
+		if i := slices.IndexFunc(have, func(m PostMedia) bool { return m.T == "image" && m.URL == p.URL }); i >= 0 {
+			out = append(out, have[i])
+			continue
+		}
+		m, _, err := readPhotos(ctx, q, customerID, []PostPhoto{p})
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, m...)
+	}
+	return out, nil
 }
 
 var errTagNotYours = Err(http.StatusUnprocessableEntity, "TAG_NOT_YOURS", "tag a store you had an order from in the last 90 days")
@@ -672,9 +696,9 @@ func (a *App) EditCustomerPost(ctx context.Context, customerID, postID int64, in
 	// a news passed on stays what it was, and so does a group order (GC6):
 	// an edit neither links one nor lets a plain post be emptied as if it
 	// passed one on (review 5b80f72 B24-14)
-	in.NewsID, in.GoCode, in.goKept = 0, "", false
-	if err := a.DB.QueryRow(ctx, `SELECT coalesce(news_id, 0), run_id IS NOT NULL OR gorder_id IS NOT NULL FROM posts WHERE id=$1 AND customer_id=$2`,
-		postID, customerID).Scan(&in.NewsID, &in.goKept); err != nil && !isNoRows(err) {
+	in.NewsID, in.GoCode, in.goKept, in.house = 0, "", false, false
+	if err := a.DB.QueryRow(ctx, `SELECT coalesce(news_id, 0), run_id IS NOT NULL OR gorder_id IS NOT NULL, house_id IS NOT NULL FROM posts WHERE id=$1 AND customer_id=$2`,
+		postID, customerID).Scan(&in.NewsID, &in.goKept, &in.house); err != nil && !isNoRows(err) {
 		return nil, err
 	}
 	if err := notMeetupPost(ctx, a.DB, postID); err != nil {
@@ -705,7 +729,12 @@ func (a *App) EditCustomerPost(ctx context.Context, customerID, postID int64, in
 		if err != nil {
 			return err
 		}
-		waits := status == "preparing"
+		// one of an account's put off to a time (docs/OPS_API_DESIGN.md YY35)
+		// has its words changed and keeps its time (review bea0966 B54a-1: it
+		// went out at once, past the look it was picked for, or was "too late"
+		// to change a quarter of an hour after it was written)
+		later := status == "scheduled"
+		waits := status == "preparing" || later
 		if !waits && time.Since(since) > postEditWindow {
 			return errEditLate
 		}
@@ -766,6 +795,10 @@ func (a *App) EditCustomerPost(ctx context.Context, customerID, postID int64, in
 			}
 			if err := setNearOnly(ctx, tx, postID, in.NearOnly); err != nil {
 				return err
+			}
+			if later {
+				out.Status = status
+				return nil
 			}
 			out.Status, err = a.customerPostOut(ctx, tx, rules, postID)
 			return err
@@ -831,9 +864,13 @@ func (a *App) EditCustomerPost(ctx context.Context, customerID, postID int64, in
 // back at once and its record says why.
 func setNearOnly(ctx context.Context, tx pgx.Tx, postID int64, on bool) error {
 	if !on {
-		// theirs to undo: what it is about says again how far it may go
-		_, err := tx.Exec(ctx, `UPDATE posts SET tagged_at = NULL, travel_by = 'rule',
-				travel = CASE WHEN author = 'customer' AND topic = 'ask' THEN 'local_only' ELSE 'local' END
+		// theirs to undo: what it is about says again how far it may go, or
+		// the platform's word on it (RC7) when it had said (review bea0966
+		// B24-1: narrowed and let go again, that was lost)
+		_, err := tx.Exec(ctx, `UPDATE posts SET tagged_at = CASE WHEN travel_admin = '' THEN NULL ELSE tagged_at END,
+				travel_by = CASE WHEN travel_admin = '' THEN 'rule' ELSE 'admin' END,
+				travel = CASE WHEN travel_admin <> '' THEN travel_admin WHEN author = 'customer' AND topic = 'ask' THEN 'local_only' ELSE 'local' END,
+				travel_admin = ''
 			WHERE id=$1 AND travel_by = 'author'`, postID)
 		return err
 	}
@@ -841,7 +878,8 @@ func setNearOnly(ctx context.Context, tx pgx.Tx, postID int64, on bool) error {
 		SELECT id, heat, heat_tier, 0, 'far_off' FROM posts WHERE id=$1 AND reach_km > 0 AND NOT (travel = 'local_only' AND travel_by = 'author')`, postID); err != nil {
 		return err
 	}
-	_, err := tx.Exec(ctx, `UPDATE posts SET travel = 'local_only', travel_by = 'author', reach_km = 0, reach_wait = ''
+	_, err := tx.Exec(ctx, `UPDATE posts SET travel_admin = CASE WHEN travel_by = 'admin' THEN travel ELSE '' END,
+			travel = 'local_only', travel_by = 'author', reach_km = 0, reach_wait = ''
 		WHERE id=$1 AND NOT (travel = 'local_only' AND travel_by = 'author')`, postID)
 	return err
 }

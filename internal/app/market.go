@@ -1232,7 +1232,7 @@ func (a *App) Listings(ctx context.Context, q ListingQuery) (*ListingPage, error
 	case city == nil && q.Far:
 		list = []*ListingCard{}
 	case city == nil:
-		list, err = a.candidateListings(ctx, q.Viewer, nearOf(q.At, km), where, args...)
+		list, err = a.candidateListings(ctx, q.Viewer, nearOf(q.At, km).nearest(q.Tab != "new", q.At), where, args...)
 	default:
 		// in the city's country (§6.6); "附近" from the reader in its circle, else from its middle
 		where += ` AND l.country_code = ` + arg(city.Country)
@@ -1242,9 +1242,9 @@ func (a *App) Listings(ctx context.Context, q ListingQuery) (*ListingPage, error
 			// past the circle, the nearest first: what is in it does not crowd it out (review 2e50bcc M09)
 			list, err = a.candidateListings(ctx, q.Viewer, &nearRule{at: *city.Center, km: city.RadiusKm, far: true, from: *from}, where, args...)
 		case q.DistKm > 0:
-			list, err = a.candidateListings(ctx, q.Viewer, nearOf(from, km), where, args...)
+			list, err = a.candidateListings(ctx, q.Viewer, nearOf(from, km).nearest(q.Tab != "new", from), where, args...)
 		default:
-			list, err = a.candidateListings(ctx, q.Viewer, nearOf(city.Center, city.RadiusKm), where, args...)
+			list, err = a.candidateListings(ctx, q.Viewer, nearOf(city.Center, city.RadiusKm).nearest(q.Tab != "new", from), where, args...)
 		}
 		for _, c := range list {
 			d := shownKm(*from, c.shown[0], c.shown[1])
@@ -1396,8 +1396,8 @@ type ListingDetail struct {
 	SoldToYou bool       `json:"sold_to_you,omitempty"`
 }
 
-// ListingOf is a listing for anyone. One not out is found only by its
-// seller and those who talked about it.
+// ListingOf is a listing for anyone. One not out, or in a country with the
+// market off, is found only by its seller and those who talked about it.
 func (a *App) ListingOf(ctx context.Context, id, viewer int64, at *LatLng) (*ListingDetail, error) {
 	rows, err := a.DB.Query(ctx, `SELECT `+listingCardCols+`, l.body, l.lang, l.deliver_note, l.updated_at, l.expires_at, l.flags, l.views, l.deals,
 			coalesce(l.sold_to, 0), l.expires_at > now(), l.meet_note, COALESCE(l.orig_price, 0), COALESCE(to_char(l.bought_on, 'YYYY-MM'), '')
@@ -1458,6 +1458,16 @@ func (a *App) ListingOf(ctx context.Context, id, viewer int64, at *LatLng) (*Lis
 	case !live && !d.Mine && d.MyThread == 0 && !(d.status == "published" && d.Phase == "sold"):
 		return nil, errListingNotFound
 	}
+	c, err := a.channelCountry(ctx, d.country)
+	if err != nil {
+		return nil, err
+	}
+	d.Market = c.Market
+	if d.Market == "off" && !d.Mine && d.MyThread == 0 {
+		// the market is off there: an old link goes with the lists, as a home's
+		// and an entry's of the directory (review bea0966 B52a-13)
+		return nil, errListingNotFound
+	}
 	if viewer != 0 && !d.Mine {
 		var blocked bool
 		if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM customer_blocks WHERE (customer_id=$1 AND blocked_id=$2) OR (customer_id=$2 AND blocked_id=$1))`,
@@ -1485,11 +1495,6 @@ func (a *App) ListingOf(ctx context.Context, id, viewer int64, at *LatLng) (*Lis
 		km := shownKm(*at, d.shown[0], d.shown[1])
 		d.DistanceKm = &km
 	}
-	c, err := a.channelCountry(ctx, d.country)
-	if err != nil {
-		return nil, err
-	}
-	d.Market = c.Market
 	if err := a.sellerCard(ctx, d); err != nil {
 		return nil, err
 	}

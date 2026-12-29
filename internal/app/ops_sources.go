@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/url"
 	"slices"
@@ -222,6 +223,12 @@ func (in *OpsSourceInput) clean() error {
 	return nil
 }
 
+var errOpsSourceOver = ErrD(http.StatusUnprocessableEntity, "SOURCE_DAY_PAST", "that day has gone by: what came from the source would be put away at once",
+	map[string]any{"field": "expires_on"})
+
+// over: its last day has gone by.
+func (in *OpsSourceInput) over() bool { return in.ExpiresOn != "" && in.ExpiresOn < opsDay(time.Now()) }
+
 // AdminSaveOpsSource registers a source, or changes one (id ≠ 0). The
 // platform's own is not changed here.
 func (a *App) AdminSaveOpsSource(ctx context.Context, actor AdminActor, id int64, in OpsSourceInput) (*OpsSource, error) {
@@ -231,12 +238,28 @@ func (a *App) AdminSaveOpsSource(ctx context.Context, actor AdminActor, id int64
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		detail := map[string]any{"name": in.Name, "kind": in.Kind, "uses": in.Uses, "domains": in.Domains, "expires_on": in.ExpiresOn}
 		if id == 0 {
+			if in.over() {
+				return errOpsSourceOver
+			}
 			if err := tx.QueryRow(ctx, `INSERT INTO ops_sources (name, url, kind, uses, domains, credit, license_note, expires_on, created_by, updated_by)
 				VALUES ($1,$2,$3,$4,$5,$6,$7,nullif($8, '')::date,$9,$9) RETURNING id`, in.Name, in.URL, in.Kind, in.Uses, in.Domains, in.Credit,
 				in.LicenseNote, in.ExpiresOn, actor.ID).Scan(&id); err != nil {
 				return err
 			}
 			return adminAudit(ctx, tx, actor, "ops_source.created", "ops_source", id, detail)
+		}
+		// a day gone by puts everything from it away within minutes, for good:
+		// a slip of the year, not a licence (review bea0966 B54b-12). One that
+		// ended keeps its day while its other lines are changed.
+		var was string
+		if err := tx.QueryRow(ctx, `SELECT coalesce(to_char(expires_on, 'YYYY-MM-DD'), '') FROM ops_sources WHERE id=$1 AND kind <> 'own' FOR UPDATE`, id).
+			Scan(&was); isNoRows(err) {
+			return errOpsSourceNotFound
+		} else if err != nil {
+			return err
+		}
+		if in.ExpiresOn != was && in.over() {
+			return errOpsSourceOver
 		}
 		tag, err := tx.Exec(ctx, `UPDATE ops_sources SET name=$2, url=$3, kind=$4, uses=$5, domains=$6, credit=$7, license_note=$8,
 				expires_on=nullif($9, '')::date, updated_by=$10, updated_at=now()
@@ -280,18 +303,54 @@ func (a *App) AdminOpsSourceOff(ctx context.Context, actor AdminActor, id int64,
 // AlertOpsSourceEnding), and the directory's entries put in from it
 // (rollOpsYp). It answers how many posts and entries were put away.
 func (a *App) RollOpsSources(ctx context.Context) (int, error) {
-	tag, err := a.DB.Exec(ctx, `UPDATE posts p SET status = 'removed', held = false
-		FROM ops_posts o JOIN ops_sources s ON s.id = o.source_id
-		WHERE o.post_id = p.id AND s.expires_on < (now() AT TIME ZONE '`+opsZone+`')::date
-			AND p.status IN ('scheduled', 'preparing', 'checking', 'pending', 'published', 'folded')`)
-	if err != nil {
-		return 0, err
+	// each as the platform takes one down (review bea0966 B54b-5: they stayed
+	// for ever, a look at them waited in the queue, who reported them heard
+	// nothing)
+	n := 0
+	var last int64
+	for {
+		done := false
+		if err := a.inTx(ctx, func(tx pgx.Tx) error {
+			err := tx.QueryRow(ctx, `SELECT p.id FROM posts p JOIN ops_posts o ON o.post_id = p.id JOIN ops_sources s ON s.id = o.source_id
+				WHERE p.id > $1 AND s.expires_on < (now() AT TIME ZONE '`+opsZone+`')::date
+					AND p.status IN ('scheduled', 'preparing', 'checking', 'pending', 'published', 'folded')
+				ORDER BY p.id LIMIT 1 FOR UPDATE OF p`, last).Scan(&last)
+			if isNoRows(err) {
+				done = true
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			t, err := a.loadTarget(ctx, tx, "post", last, true)
+			if err != nil {
+				return err
+			}
+			var raw []byte
+			if err := tx.QueryRow(ctx, `UPDATE posts SET held = false WHERE id = $1 RETURNING media`, last).Scan(&raw); err != nil {
+				return err
+			}
+			if t.Status == "preparing" {
+				var media []PostMedia
+				_ = json.Unmarshal(raw, &media)
+				if err := dropPostVideo(ctx, tx, media); err != nil {
+					return err
+				}
+			}
+			if err := setTargetStatus(ctx, tx, t, "removed"); err != nil {
+				return err
+			}
+			return a.contentGone(ctx, tx, "post", last, "来源的授权到期")
+		}); err != nil {
+			return n, err
+		}
+		if done {
+			break
+		}
+		n++
 	}
-	n, err := rollOpsYp(ctx, a.DB)
-	if err != nil {
-		return 0, err
-	}
-	return int(tag.RowsAffected()) + n, nil
+	yp, err := rollOpsYp(ctx, a.DB)
+	return n + yp, err
 }
 
 // opsSourcesEnding names the sources whose licence ends within 14 days, with the day.

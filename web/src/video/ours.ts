@@ -21,6 +21,9 @@ export interface OwnVideo<D> {
   // words that were with it (review d70f746 F12-8, F12-9)
   taken?: () => boolean
   alone?: boolean
+  // only: takes up a video left from before only if its own draft names it,
+  // never one of another form's (a post of the feed; review bea0966 F26a-5)
+  only?: boolean
   words: () => D
   put: (d: D) => void
   say: (error: string) => void
@@ -37,9 +40,14 @@ export function useOwnVideo<D>(o: OwnVideo<D>) {
 
   // begin finds one written and not posted: on its way still, or half sent
   // before the browser was closed
+  const left = () => { try { return JSON.parse(localStorage.getItem(o.draft) ?? 'null') as { words?: D; video?: number } | null } catch { return null } }
   async function begin() {
     room.value = await read().catch(() => null)
     if (o.editing || o.alone || !room.value || o.taken?.()) return
+    if (o.only) {
+      const d = left()
+      if (!d || (d.video ?? 0) !== (job.step ? job.id : room.value.open?.id)) return
+    }
     const open = room.value.open
     if (job.step && job.base === o.base && !job.used) own.value = true
     // not while another post's (or another person's) is on its way here: that

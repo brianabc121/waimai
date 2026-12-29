@@ -6,8 +6,9 @@
 import { onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { t } from '../../../i18n'
 import { ApiError } from '../../../api'
+import { latest } from '../../../retry'
 import {
-  HOUSE_CHECK_TABS, checkHouseLicense, decideHouseCheck, houseCheckFile, houseChecks, houseLicenses,
+  ADMIN_HOUSE_PAGE, HOUSE_CHECK_TABS, checkHouseLicense, decideHouseCheck, houseCheckFile, houseChecks, houseLicenses,
   type AdminHouseCheck, type AdminHouseLicense,
 } from './homesAdmin'
 
@@ -22,26 +23,37 @@ const status = ref<typeof HOUSE_CHECK_TABS[number]>('pending')
 const checks = ref<AdminHouseCheck[]>([]), more = ref(false)
 // the asking open: its photos (object URLs), the reason being written
 const open = reactive({ id: 0, urls: [] as string[], reason: '', refusing: false })
+// each look has its number: shut meanwhile, it opens no more of them (every
+// photo opened is written down as looked at), and one that comes late is let go
+let turn = 0
 function shut() {
+  turn++
   for (const u of open.urls) URL.revokeObjectURL(u)
   Object.assign(open, { id: 0, urls: [], reason: '', refusing: false })
 }
+const checksTurn = latest()
 async function loadChecks(next = false) {
+  const mine = checksTurn.next()
   try {
     const r = await houseChecks(status.value, next ? checks.value.length : 0)
+    if (!mine()) return
     checks.value = next ? [...checks.value, ...r.checks] : r.checks
-    more.value = r.checks.length === 50
+    more.value = r.checks.length >= ADMIN_HOUSE_PAGE
     emit('waiting', r.waiting)
-  } catch (e) { fail(e) }
+  } catch (e) { if (mine()) fail(e) }
 }
 async function look(c: AdminHouseCheck) {
   shut()
+  const mine = turn
   open.id = c.id
   busy.value = true
   try {
-    for (const n of c.files) open.urls.push(await houseCheckFile(c.id, n))
-  } catch (e) { fail(e) }
-  busy.value = false
+    for (const n of c.files) {
+      const u = await houseCheckFile(c.id, n)
+      if (mine !== turn) { URL.revokeObjectURL(u); return }
+      open.urls.push(u)
+    }
+  } catch (e) { if (mine === turn) fail(e) } finally { if (mine === turn) busy.value = false }
 }
 async function decide(c: AdminHouseCheck, ok: boolean) {
   if (ok && !confirm(t('ad.fy.ck.ok_q'))) return
@@ -50,9 +62,16 @@ async function decide(c: AdminHouseCheck, ok: boolean) {
     await decideHouseCheck(c.id, ok, ok ? '' : open.reason.trim())
     shut(); note.value = t('ad.fy.ck.done'); error.value = ''
     await loadChecks()
-  } catch (e) { fail(e) }
+  } catch (e) {
+    fail(e)
+    // the home moved, or someone else answered: as it is now
+    if (e instanceof ApiError && e.status !== 0) { shut(); void loadChecks() }
+  }
   busy.value = false
 }
+// passed only with every photo seen: one that did not come is asked for again
+// (review bea0966 F26b-12)
+const seen = (c: AdminHouseCheck) => open.urls.length === c.files.length
 const where = (c: AdminHouseCheck) => [c.building && [c.building, c.tower].filter(Boolean).join(' '), c.street, c.area, c.country].filter(Boolean).join(' · ')
 const who = (c: AdminHouseCheck) => c.branch_id ? [c.store, c.staff].filter(Boolean).join(' · ') : `${c.nickname || '—'} (#${c.customer_id})`
 
@@ -60,22 +79,28 @@ const who = (c: AdminHouseCheck) => c.branch_id ? [c.store, c.staff].filter(Bool
 // presale: the licenses to sell of the homes not built yet (FY58)
 const lf = reactive({ todo: true, presale: false, country: '', q: '' })
 const licenses = ref<AdminHouseLicense[]>([]), lmore = ref(false)
+const licensesTurn = latest()
 async function loadLicenses(next = false) {
+  const mine = licensesTurn.next()
   try {
     const r = await houseLicenses({ ...lf, country: lf.country.trim().toUpperCase(), q: lf.q.trim(), offset: next ? licenses.value.length : 0 })
+    if (!mine()) return
     licenses.value = next ? [...licenses.value, ...r] : r
-    lmore.value = r.length === 50
-  } catch (e) { fail(e) }
+    lmore.value = r.length >= ADMIN_HOUSE_PAGE
+  } catch (e) { if (mine()) fail(e) }
 }
 async function mark(l: AdminHouseLicense, on: boolean) {
   busy.value = true
-  try { await checkHouseLicense(l, on); note.value = t('ad.fy.ck.done'); error.value = ''; await loadLicenses() } catch (e) { fail(e) }
+  try { await checkHouseLicense(l, on); note.value = t('ad.fy.ck.done'); error.value = ''; await loadLicenses() } catch (e) {
+    fail(e)
+    if (e instanceof ApiError && e.code === 'LICENSE_CHANGED') { error.value = t('ad.fy.lc.changed', { n: String(e.details?.number ?? '') }); void loadLicenses() }
+  }
   busy.value = false
 }
 
 let tm = 0
 watch(() => [lf.todo, lf.presale, lf.country, lf.q], () => { window.clearTimeout(tm); tm = window.setTimeout(() => void loadLicenses(), 300) })
-watch(status, () => { shut(); void loadChecks() })
+watch(status, () => { shut(); busy.value = false; void loadChecks() })
 onMounted(() => props.what === 'checks' ? loadChecks() : loadLicenses())
 onBeforeUnmount(shut)
 </script>
@@ -110,8 +135,10 @@ onBeforeUnmount(shut)
           <div class="cyk-photos" data-testid="cyk-photos">
             <a v-for="(u, i) in open.urls" :key="u" :href="u" target="_blank" rel="noopener"><img :src="u" :alt="String(i + 1)" data-testid="cyk-photo" /></a>
           </div>
+          <div v-if="!busy && !seen(c)" class="cyk-acts" data-testid="cyk-partly"><span class="hot">{{ t('ad.fy.ck.partly', { n: open.urls.length, all: c.files.length }) }}</span>
+            <button type="button" class="btn small" data-testid="cyk-again" @click="look(c)">{{ t('ad.fy.ck.again') }}</button></div>
           <div v-if="c.status === 'pending'" class="cyk-acts">
-            <button type="button" class="btn small primary" :disabled="busy" data-testid="cyk-ok" @click="decide(c, true)">{{ t('ad.fy.ck.ok') }}</button>
+            <button type="button" class="btn small primary" :disabled="busy || !seen(c)" data-testid="cyk-ok" @click="decide(c, true)">{{ t('ad.fy.ck.ok') }}</button>
             <template v-if="open.refusing">
               <input v-model="open.reason" maxlength="300" class="grow" :placeholder="t('ad.fy.ck.reason_ph')" :aria-label="t('ad.fy.ck.reason')" data-testid="cyk-reason" />
               <button type="button" class="btn small bad" :disabled="busy || !open.reason.trim()" data-testid="cyk-no-go" @click="decide(c, false)">{{ t('ad.fy.ck.no') }}</button>

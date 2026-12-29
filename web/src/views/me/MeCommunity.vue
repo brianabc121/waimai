@@ -11,7 +11,7 @@
 import { nextTick, onMounted, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { intlTag, t } from '../../i18n'
-import { appealMine, communityError, HEAT_ACTIONS, heatParts, myActions, myHeat, reachWords, seenWords, type ModAction, type MyHeat, type MyHeatPost } from '../../posts'
+import { appealMine, communityError, HEAT_ACTIONS, heatParts, myActions, myHeat, reachWords, seenWords, STOPS, type ModAction, type MyHeat, type MyHeatPost } from '../../posts'
 import { clock } from '../../video/plan'
 import MeIntro from './MeIntro.vue'
 import PlazaPage from '../plaza/PlazaPage.vue'
@@ -75,7 +75,7 @@ async function send(a: ModAction) {
     <p v-if="!busy && !list.length" class="muted none" data-testid="community-none">{{ t('fd.me_none') }}</p>
     <div v-for="a in list" :key="a.id" class="card act" :class="{ lit: lit === a.id }" data-testid="community-action" :data-action="a.id">
       <div class="row between">
-        <b>{{ t('fd.a.' + a.kind) }}<template v-if="a.kind === 'mute' || a.kind === 'hire_off_customer'"> · {{ a.forever ? t('fd.a_forever') : t('fd.a_until', { day: day(a.until) }) }}</template>
+        <b>{{ t('fd.a.' + a.kind) }}<template v-if="STOPS.includes(a.kind)"> · {{ a.forever ? t('fd.a_forever') : t('fd.a_until', { day: day(a.until) }) }}</template>
           <template v-if="a.kind === 'follow_stop'"> · {{ t('fd.a_until', { day: day(a.until) }) }}</template>
           <template v-if="a.kind === 'fans_fake'"> · {{ t('fd.a_fans', { n: a.removed }) }}</template>
           <template v-if="a.kind === 'cleanup'"> · {{ t('fd.a_removed', { n: a.removed }) }}</template></b>

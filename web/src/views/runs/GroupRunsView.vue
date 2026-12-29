@@ -138,7 +138,7 @@ const way = (id: number) => { const c = codes.value.find(x => x.channel_id === i
 // how an order stands with paying
 function payCell(o: RunOrder): { text: string; tone: string } {
   if (!liveOrder(o)) return { text: t('gr.o.' + (o.status === 'rejected' ? 'rejected' : 'cancelled'))
-    + (o.claim?.status === 'confirmed' ? ' · ' + t('gr.p.back', { s: money(o.claim.amount, run.value!.currency) }) : ''), tone: 'bad' }
+    + (o.owed_back ? ' · ' + t('gr.p.back', { s: money(o.owed_back, run.value!.currency) }) : ''), tone: 'bad' }
   const r = run.value!
   if (r.pay === 'first') {
     if (o.paid) return { text: o.claim?.status === 'confirmed' ? `${t('gr.p.paid')} · ${o.claim.method}` : t('gr.p.balance'), tone: 'ok' }
@@ -187,6 +187,8 @@ function postpone() {
 // calling it off, with the reason everyone is told
 const cc = reactive({ on: false, reason: '' })
 function openCancel() { error.value = ''; cc.on = true }
+// what a window said goes with it: closed, it stood on the page (review bea0966 F18+F19-9)
+function shutWin(w: { on: boolean }) { w.on = false; error.value = '' }
 // an answer to what is done in a window is said in it, not on the page behind
 const inWindow = computed(() => !!run.value && (pp.on || cc.on || !!pc.order))
 function cancel() {
@@ -216,6 +218,7 @@ function closeClaim() {
   if (pc.url) URL.revokeObjectURL(pc.url)
   pc.order = null; pc.url = ''; pc.loading = false
 }
+function shutClaim() { closeClaim(); error.value = '' }
 onBeforeUnmount(closeClaim)
 // answered by someone else, or another sent since: what is on the screen is
 // no longer what the order waits on (review d70f746 F19-3)
@@ -354,9 +357,9 @@ const goneClaims = computed(() => orders.value.filter(o => !liveOrder(o) && o.cl
     <RunShare v-if="sharing && run" :run="run" @close="sharing = false" />
 
     <!-- postpone -->
-    <div v-if="pp.on && run" class="sheet-mask" @click.self="pp.on = false">
+    <div v-if="pp.on && run" class="sheet-mask" @click.self="shutWin(pp)">
       <form class="sheet grv-dlg" data-testid="gr-pp" @submit.prevent="postpone">
-        <div class="sheet-head row between"><b>{{ t('gr.pp.title') }}</b><button type="button" class="btn link" @click="pp.on = false">{{ t('close') }}</button></div>
+        <div class="sheet-head row between"><b>{{ t('gr.pp.title') }}</b><button type="button" class="btn link" @click="shutWin(pp)">{{ t('close') }}</button></div>
         <div class="grv-dlg-b">
           <p class="small muted">{{ t('gr.pp.h') }}</p>
           <div class="row" style="gap:8px">
@@ -370,9 +373,9 @@ const goneClaims = computed(() => orders.value.filter(o => !liveOrder(o) && o.cl
     </div>
 
     <!-- cancel -->
-    <div v-if="cc.on && run" class="sheet-mask" @click.self="cc.on = false">
+    <div v-if="cc.on && run" class="sheet-mask" @click.self="shutWin(cc)">
       <form class="sheet grv-dlg" data-testid="gr-cc" @submit.prevent="cancel">
-        <div class="sheet-head row between"><b>{{ t('gr.cc.title') }}</b><button type="button" class="btn link" @click="cc.on = false">{{ t('close') }}</button></div>
+        <div class="sheet-head row between"><b>{{ t('gr.cc.title') }}</b><button type="button" class="btn link" @click="shutWin(cc)">{{ t('close') }}</button></div>
         <div class="grv-dlg-b">
           <p class="small muted">{{ t('gr.cc.h') }}</p>
           <label class="field"><span>{{ t('gr.cc.reason') }}</span><textarea v-model="cc.reason" rows="2" maxlength="200" required data-testid="gr-cc-reason"></textarea></label>
@@ -383,10 +386,10 @@ const goneClaims = computed(() => orders.value.filter(o => !liveOrder(o) && o.cl
     </div>
 
     <!-- a transfer to check -->
-    <div v-if="pc.order && run" class="sheet-mask" @click.self="closeClaim">
+    <div v-if="pc.order && run" class="sheet-mask" @click.self="shutClaim">
       <div class="sheet grv-dlg grv-pc" role="dialog" aria-modal="true" data-testid="gr-claim">
         <div class="sheet-head row between"><b>{{ t('gr.pc.title', { no: String(pc.order.run_no).padStart(2, '0'), name: pc.order.name }) }}</b>
-          <button type="button" class="btn link" @click="closeClaim">{{ t('close') }}</button></div>
+          <button type="button" class="btn link" @click="shutClaim">{{ t('close') }}</button></div>
         <div class="grv-dlg-b">
           <div class="grv-pc-pic">
             <img v-if="pc.url" :src="pc.url" alt="" data-testid="gr-claim-img" />

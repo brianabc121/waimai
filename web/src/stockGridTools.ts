@@ -48,6 +48,10 @@ export interface GridToolsOptions<L extends ToolLine, D> {
   // whether what is written is worth keeping
   draft?: {
     kind: string; ref: () => number | string; on: () => boolean
+    // whether the draft kept is this form's own: one opened to put a receipt
+    // right, or with what a reminder filled in, shares its place with a new
+    // document's draft and leaves that alone (review bea0966 F05a+F05b-8)
+    own?: () => boolean
     snap: () => D; restore: (d: D) => void; fits?: (d: D) => boolean; worth?: () => boolean
     // the form's Idempotency-Key: kept with the document, and put back with it
     idem?: () => string; reidem?: (key: string) => void
@@ -202,7 +206,7 @@ export function useGridTools<L extends ToolLine, D = unknown>(o: GridToolsOption
   }
   function clearKept() {
     clearTimeout(timer)
-    if (d) clearDraft(d.kind, branch, d.ref())
+    if (d && (!d.own || d.own())) clearDraft(d.kind, branch, d.ref())
   }
   if (d) {
     watch(() => d.snap(), () => {

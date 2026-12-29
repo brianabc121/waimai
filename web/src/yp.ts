@@ -36,8 +36,11 @@ export interface YpCard {
   recs: number; comments: number; marks: YpMark[]; stale?: boolean; photo?: string; post_id: number
   // it has numbers to show (看电话); none when a person keeps them back; unclaimed: 网友登记 · 未认领
   phones: boolean; unclaimed?: boolean
-  // a store's: its brand's page (在线点单, HY14); hire: one that only hires, its page its jobs (看职位, HY48)
-  store?: string; hire?: boolean
+  // accounts: a WeChat, WhatsApp… to show with them, or alone (one the platform put in may have no phone)
+  accounts?: boolean
+  // a store's: its brand's page (在线点单, HY14); hire: one that only hires, its page its jobs (看职位, HY48);
+  // homes: a real estate agent, its page its homes (看房源)
+  store?: string; hire?: boolean; homes?: boolean
   // numbers_held: hidden while the platform checks a complaint (号码核对中, HY34); flag: the yellow bar's reason (HY33)
   numbers_held?: boolean; flag?: YpFlagReason
   // pin: where it is on the list's map (a shop at its address; one who goes to people a round of area_m
@@ -61,7 +64,10 @@ export interface YpHotline { id: number; country: string; plaza_id?: number; nam
 export interface YpList { entries: YpCard[]; more: boolean; next?: number; mode: YpMode; category?: YpCatRef }
 // days: Monday first, each day up to three spans ["08:00", "20:00"]
 export interface YpHours { mode: 'week' | '24h' | 'ask' | 'none'; days?: [string, string][][] }
-export interface YpNumbers { phones: string[]; messengers: Record<string, string>; left?: number; held?: boolean }
+// left: how many more entries' numbers today, of day in all
+export interface YpNumbers { phones: string[]; messengers: Record<string, string>; left?: number; day?: number; held?: boolean }
+// whether there is anything in them to show
+export const hasNumbers = (n: YpNumbers | null | undefined) => !!n && (n.phones.length > 0 || Object.keys(n.messengers ?? {}).length > 0)
 // 报错 (HY33): the reasons; the first three, said by enough people, hang the yellow bar
 export type YpFlagReason = 'dead_number' | 'closed' | 'moved' | 'wrong_address' | 'wrong_hours' | 'duplicate' | 'other'
 export interface YpFlagFix { address?: string; hours?: YpHours }
@@ -101,8 +107,10 @@ export interface YpQuota {
   why?: string; gate?: string[]; blocked_until?: string
   own: number; max: number; newbie: boolean; adds_today: number; adds_day: number; adds: number; adds_max: number
   today: number; new_day: number; need_notes: boolean; mode: YpMode
+  phone_max: number // how many entries one number may be on (HY20)
 }
-export interface YpSame { code: string; name: string; kind: YpKind; area: string; claimed: boolean; mine?: boolean; why: 'phone' | 'name' }
+// hidden: one that is not out: only that it is there; deleted: the reader's own, deleted not long ago: listed again it is looked at first
+export interface YpSame { code: string; name: string; kind: YpKind; area: string; claimed: boolean; mine?: boolean; why: 'phone' | 'name'; hidden?: boolean; deleted?: boolean }
 export interface YpIn {
   kind: YpKind; own: boolean; category: string; extra: string[]; name: string; tagline: string; intro: string; photos: PostPhoto[]
   phones: string[]; phones_shown: boolean; messengers: Record<string, string>; website: string
@@ -111,7 +119,7 @@ export interface YpIn {
   to_feed?: boolean
 }
 // feed: where its post went in the feed when sent there too (full: a store's post of the day is out already)
-export interface YpSaved { id: number; code: string; status: 'review' | 'live'; post_id: number; feed?: 'in' | 'held' | 'full' | 'out' }
+export interface YpSaved { id: number; code: string; status: 'review' | 'live' | 'folded' | 'removed'; post_id: number; feed?: 'in' | 'held' | 'full' | 'out' }
 export interface YpAsk {
   plaza?: number; lat?: number; lng?: number; cat?: string; sort?: string; q?: string
   zh?: boolean; open?: boolean; visit?: boolean; online?: boolean; marked?: boolean; kind?: string; offset?: number
@@ -197,8 +205,9 @@ export const complainYpNumber = (code: string, phone: number, otp: string) => po
 // 站内咨询 (HY13, §22.5): a conversation of an entry, the asker's and its
 // keeper's, as a listing's (jobs/DealChat.vue). The first message opens it.
 // side: asker (who asks), keeper (whose entry it is); gone: the entry was
-// deleted or taken down, the conversation only read
-export interface YpChatView extends DealView { side: 'asker' | 'keeper'; entry: YpCard; other: PostFace; gone?: boolean }
+// deleted or taken down; moved: another keeps it now than the one asked: the
+// conversation only read
+export interface YpChatView extends DealView { side: 'asker' | 'keeper'; entry: YpCard; other: PostFace; gone?: boolean; moved?: boolean }
 export interface YpChatRow {
   id: number; side: 'asker' | 'keeper'; code: string; name: string; other: PostFace
   last_text: string; last_sender: 'me' | 'them' | ''; last_at: string; unread: number; open: boolean; blocked: boolean
@@ -307,6 +316,7 @@ export function ypError(e: unknown): string {
     case 'YP_OFF': return t('yp.e.off')
     case 'YP_SAME': return t('yp.e.same')
     case 'YP_PERSONAL_NUMBER': return t('yp.e.personal_number')
+    case 'YP_NUMBER_TRIES': return t('yp.e.number_tries')
     case 'YP_PHONE_UNCHECKED': return t('yp.e.phone_unchecked')
     case 'YP_PHONE_FULL': return t('yp.e.phone_full', { n: d.max ?? 3 })
     case 'YP_LIMIT': return t(d.newbie ? 'yp.e.limit_new' : 'yp.e.limit', { n: d.max ?? 0 })
@@ -348,6 +358,7 @@ export function ypError(e: unknown): string {
     case 'OTP_INVALID': return t('yp.e.code')
     case 'OTP_WAIT': return t('yp.e.code_wait')
     case 'OTP_DAILY_LIMIT': return t('yp.e.code_limit')
+    case 'YP_CODES_DAY': return t('yp.e.codes_day')
     case 'DAILY_LIMIT':
       if (d.what === 'yp') return t('yp.e.daily', { n: d.limit ?? 0 })
       if (d.what === 'yp_flag') return t('yp.e.flag_daily', { n: d.limit ?? 0 })
@@ -425,7 +436,7 @@ extend({
   'yp.ops_checked': ['平台的人核实过名称、地址和电话。', 'Our team checked the name, address and number.'],
   'yp.ops_claim_d': ['这一条是平台整理的，还没人认领。认领以后由你来管资料，“平台整理”的标就去掉了。', 'We put this together and nobody has claimed it. Claim it to look after the details yourself; the “Put together by us” label then goes.'],
   'yp.stale': ['半年多没确认', 'Not confirmed in six months'],
-  'yp.reveal': ['看电话', 'Show number'], 'yp.reveal_login': ['登录后看电话', 'Sign in to see the number'],
+  'yp.reveal': ['看电话', 'Show number'], 'yp.reveal_acct': ['看联系方式', 'Show contact'], 'yp.reveal_login': ['登录后看电话', 'Sign in to see the number'],
   'yp.call': ['拨打', 'Call'], 'yp.copy': ['复制', 'Copy'], 'yp.copied': ['已复制', 'Copied'],
   'yp.left': ['今天还能看 {n} 个', '{n} more today'],
   'yp.reveal_note': ['登录后才看得到号码。每人每天看 {n} 个，防止有人整批抄号码。登记人只看得到有多少人看了电话，看不到是谁。',
@@ -502,13 +513,20 @@ extend({
   'yp.f.phone': ['电话', 'Phone'], 'yp.f.phone2': ['第二个电话（选填）', 'Second number (optional)'],
   'yp.f.phone_ph': ['本国号码，比如 0917 555 0142', 'A local number, like 0917 555 0142'],
   'yp.f.same_h': ['这家可能已经登过了', 'This may be listed already'],
+  'yp.f.same_hidden': ['已经有人登过一条，现在没有公开', 'Someone listed one already; it is not public now'],
   'yp.f.same_phone': ['同一个电话', 'Same number'], 'yp.f.same_name': ['名称相近、离得很近', 'Similar name, very close by'],
   'yp.f.same_yes': ['就是这家，去看看', 'That\'s it, take a look'], 'yp.f.same_no': ['不是，继续登', 'No, go on'],
   'yp.f.same_note': ['同一个电话最多出现在 {n} 条。', 'A number can be on {n} listings at most.'],
   'yp.f.same_mine': ['这是你登的', 'You listed this'],
+  'yp.f.same_deleted': ['你最近删掉的', 'You deleted it not long ago'],
+  'yp.f.same_deleted_d': ['刚删掉又重登的，平台先看过才公开。', 'One listed again soon after it was deleted is checked before it shows.'],
+  'yp.f.same_new': ['又找到可能是同一家的，请先看一下', 'Another that may be the same was found: look at it first'],
   'yp.f.tagline': ['一句话', 'One line'], 'yp.f.tagline_ph': ['比如“挂机、吸顶机清洗加氟，修好再收钱”', 'Like “Wall and ceiling units, cleaned and refilled”'],
   'yp.f.verify': ['验证', 'Check'], 'yp.f.verified': ['已验证', 'Checked'], 'yp.f.verify_need': ['个人服务必须验证电话', 'A personal service must check its number'],
   'yp.f.verify_hint': ['验证过的电话挂“电话已验证”', 'A checked number shows “Phone checked”'],
+  'yp.code_again': ['重新发送', 'Send again'], 'yp.code_again_in': ['{n} 秒后可重新发送', 'Send again in {n}s'], 'yp.code_other': ['换个号码', 'Use another number'],
+  'yp.f.span_add': ['加一个时段', 'Add hours'], 'yp.f.span_del': ['删掉这个时段', 'Remove these hours'],
+  'yp.f.saved_before': ['刚才那一次已经登记上了，不用再登。先到“我的黄页”看看，要改就在那里改。', 'The last try was listed after all, no need to list it again. See it in your listings, and change it there.'],
   'yp.f.code_sent': ['验证码已发到 {n}', 'Code sent to {n}'], 'yp.f.code_ph': ['6 位验证码', '6-digit code'], 'yp.f.code_go': ['确认', 'Confirm'],
   'yp.f.shown': ['公开电话', 'Show my number'], 'yp.f.shown_sub': ['关掉就只能站内咨询', 'Off: people reach you here only'],
   'yp.f.messengers': ['社交账号（选填）', 'Messaging apps (optional)'],
@@ -561,6 +579,7 @@ extend({
   'yp.e.off': ['这里暂时不能登记黄页', 'Listing is not open here yet'],
   'yp.e.same': ['这家可能已经登过了，先看看下面这几条', 'This may be listed already; look at these first'],
   'yp.e.personal_number': ['这个号码像是个人号码，要本人来登', 'This looks like a personal number; its owner lists it'],
+  'yp.e.number_tries': ['今天填了好几个别人的个人号码，明天再来登', 'You entered several other people’s personal numbers today; try again tomorrow'],
   'yp.e.phone_unchecked': ['个人服务的电话要先收验证码验证', 'Check a personal service\'s number with the code first'],
   'yp.e.phone_full': ['这个电话已经在 {n} 条黄页上了', 'This number is on {n} listings already'],
   'yp.e.limit': ['自己的黄页同时最多 {n} 条', 'Up to {n} of your own at once'],
@@ -589,13 +608,14 @@ extend({
   'yp.e.store_own': ['自动的那一条不能删，可以关掉', 'Your automatic listing cannot be deleted; turn it off instead'],
   'yp.e.claim_not_shop': ['这一条看起来不是你们店的：在那一条的页面上点“这是我的店？认领”', 'This does not look like your store: use “Is this yours? Claim it” on its page'],
   // a store's (HY14, HY46, HY48)
-  'yp.order': ['在线点单', 'Order online'], 'yp.jobs': ['看职位', 'See jobs'], 'yp.ask_store': ['咨询', 'Message'],
+  'yp.order': ['在线点单', 'Order online'], 'yp.jobs': ['看职位', 'See jobs'], 'yp.homes': ['看房源', 'See homes'], 'yp.ask_store': ['咨询', 'Message'],
   'yp.store_paused': ['店家暂停营业了，暂时不能点单', 'The store has paused orders for now'],
   'yp.rec_bar': ['来过、用过觉得好？推荐一下，邻居就知道了', 'Been here and liked it? Recommend it so neighbours know'],
   'yp.rec_bar_go': ['推荐这家', 'Recommend'], 'yp.rec_bar_done': ['谢谢你的推荐', 'Thanks for recommending'],
   'yp.e.code': ['验证码不对或过期了', 'Wrong or expired code'],
   'yp.e.code_wait': ['验证码刚发过，等一分钟再发', 'A code was just sent; wait a minute'],
   'yp.e.code_limit': ['这个号码今天收的验证码太多了，明天再试', 'Too many codes to this number today; try tomorrow'],
+  'yp.e.codes_day': ['你今天要的验证码太多了，明天再试', 'You asked for too many codes today; try tomorrow'],
   'yp.e.daily': ['每天最多新登 {n} 条', 'Up to {n} new listings a day'],
   // the platform's categories (HY4); one the platform adds says its own name
   'yp.cat.food': ['餐饮美食', 'Food & drink'], 'yp.cat.chinese-restaurant': ['中餐馆', 'Chinese restaurants'], 'yp.cat.hotpot-bbq': ['火锅烧烤', 'Hotpot & BBQ'],
@@ -657,6 +677,7 @@ extend({
   'yp.flag_note': ['正确的应该是…（可以不填）', 'What is right… (optional)'],
   'yp.flag_note_need': ['说说哪里不对', 'Say what is wrong'],
   'yp.flag_addr': ['正确的地址（可以不填）', 'The right address (optional)'],
+  'yp.flag_hours_need': ['营业时间要填开门和关门两个时间，才能一起告诉登记人', 'Give both the opening and the closing time, so the lister gets them'],
   'yp.flag_hours': ['正确的营业时间（可以不填）', 'The right hours (optional)'],
   'yp.flag_days': ['哪几天开', 'Open on'],
   'yp.flag_go': ['提交', 'Send'],
@@ -762,6 +783,7 @@ extend({
   'yp.chat.tag': ['黄页咨询', 'Directory'],
   'yp.chat.asker': ['你在咨询这一条', 'You are asking about this listing'],
   'yp.chat.keeper': ['有人在咨询你登记的这一条', 'Someone is asking about your listing'],
+  'yp.chat.moved': ['这一条黄页换了登记人：这个聊天只能看不能发，再咨询请到它的页面。', 'Someone else keeps this listing now: this chat can only be read. Ask again on its page.'],
   'yp.chat.gone': ['这一条黄页已经删除或下架了，聊天只能看不能发。', 'This listing was deleted or taken down: the chat can only be read.'],
   'yp.chat.safety': ['链接不会发出去。见面交易、上门服务前先核对对方身份，不要提前转账。', 'Links are not sent. Check who they are before you meet or let them in, and never pay ahead.'],
   'yp.chat.hello_asker': ['说说你想问什么，对方回复了会通知你。', 'Say what you would like to know: you will hear when they answer.'],

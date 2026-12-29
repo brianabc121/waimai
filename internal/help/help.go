@@ -64,7 +64,11 @@ func (t Text) Key() string { return t["key"] }
 func (t *Text) UnmarshalJSON(b []byte) error {
 	var k string
 	if json.Unmarshal(b, &k) == nil {
-		*t = Text{"key": k}
+		// null or "": no text, not a text without a key
+		*t = nil
+		if k != "" {
+			*t = Text{"key": k}
+		}
 		return nil
 	}
 	var m map[string]string
@@ -168,6 +172,8 @@ type Served struct {
 	Tips     []Tip           `json:"tips"`
 	Holidays []Holiday       `json:"holidays"`
 	Texts    map[string]Text `json:"texts"`
+	// Order: what people pick first for a phrase, as learned (docs/HELPER_GROW_DESIGN.md ZS58)
+	Order []Order `json:"order,omitempty"`
 }
 
 // keysOf are the app's texts an entry names by key.

@@ -176,16 +176,22 @@ func TestHelperAdmin(t *testing.T) {
 		t.Fatal(err)
 	}
 	day := time.Now().Format("2006-01-02")
-	report := func(outcome string) {
-		owner.want(200, "", "POST", "/help/tips", map[string]any{"tip": tip, "outcome": outcome, "day": day})
+	report := func(who *client, outcome string) {
+		who.want(200, "", "POST", "/help/tips", map[string]any{"tip": tip, "outcome": outcome, "day": day})
 	}
-	report("shown")
-	report("ok")
+	report(owner, "shown")
+	report(owner, "ok")
+	// a person counts once a day, whatever they send (review bea0966 B57a-2)
+	for range 5 {
+		report(owner, "shown")
+		report(owner, "ignored")
+	}
 	if served(t, "merchant", tip) != true {
 		t.Fatal("not yet")
 	}
-	report("shown")
-	report("ignored")
+	second, third := login(t, newFixture(t).owner), login(t, newFixture(t).owner)
+	report(second, "shown")
+	report(second, "ignored")
 	stat := func() map[string]any {
 		for _, x := range list(admin.want(200, "", "GET", "/admin/helper/tips?days=7&side=merchant", nil), "items") {
 			if x.(map[string]any)["id"] == tip {
@@ -199,8 +205,8 @@ func TestHelperAdmin(t *testing.T) {
 	}
 	// let go: counted from today, so the next one nobody hears does not pause it
 	admin.want(200, "", "POST", "/admin/helper/tips/"+tip+"/resume", nil)
-	report("shown")
-	report("ignored")
+	report(third, "shown")
+	report(third, "ignored")
 	if s := stat(); s["paused"] == true || !served(t, "merchant", tip) {
 		t.Fatalf("let go: %v", s)
 	}

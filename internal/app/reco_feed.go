@@ -346,10 +346,11 @@ func (a *App) recoFeed(ctx context.Context, v PostViewer, p *plazaInfo, stores [
 		if run.before == nil {
 			run.before = []int64{}
 		}
-		// the pools of hours ago go as new ones come
-		if _, err := a.DB.Exec(ctx, `WITH old AS (DELETE FROM reco_pools WHERE made_at < now() - interval '6 hours')
+		// the pools of hours ago go as new ones come (one a reader may still
+		// be reading on with does not)
+		if _, err := a.DB.Exec(ctx, `WITH old AS (DELETE FROM reco_pools WHERE made_at < now() - make_interval(mins => greatest(360, $9::int)))
 			INSERT INTO reco_pools (token, customer_id, plaza_id, topic, q, cands, before, local_end) VALUES ($1, NULLIF($2::bigint, 0), $3, $4, $5, $6, $7, $8)`,
-			token, v.CustomerID, p.ID, q.Topic, q.Q, raw, run.before, run.localEnd); err != nil {
+			token, v.CustomerID, p.ID, q.Topic, q.Q, raw, run.before, run.localEnd, rr.PoolMinutes); err != nil {
 			return nil, err
 		}
 		run.shown = nil
@@ -384,8 +385,11 @@ func (a *App) recoFeed(ctx context.Context, v PostViewer, p *plazaInfo, stores [
 			return nil, err
 		}
 	}
-	// the posts themselves, as they are now: one taken down since is left out
-	rows, err := a.DB.Query(ctx, `SELECT `+postCols+` FROM posts p WHERE p.id = ANY($1) AND p.status = 'published' AND p.plaza = 'in' AND `+postPublicSQL, ids)
+	// the posts themselves, as they are now: one taken down, kept out of
+	// "推荐", or of someone blocked or a store hidden since the pool was made
+	// is left out (review bea0966 B55a-1: it was shown for as long as the pool lasted)
+	rows, err := a.DB.Query(ctx, `SELECT `+postCols+` FROM posts p WHERE `+plazaWhere(`p.id = ANY($7::bigint[]) AND p.reco_off_at IS NULL`, ``),
+		p.ID, stores, p.Mode == "open", v.CustomerID, q.Topic, q.Q, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -649,7 +653,8 @@ func (a *App) recoFind(ctx context.Context, v PostViewer, p *plazaInfo, stores [
 		before = []int64{}
 	}
 	who := ""
-	// seenFrom: what they saw up to that day is forgotten
+	// seenFrom: what they saw before that time is forgotten (of that day,
+	// what post_seen says was counted by then)
 	seenFrom := time.Unix(0, 0)
 	if v.CustomerID != 0 {
 		who = "c:" + strconv.FormatInt(v.CustomerID, 10)
@@ -671,8 +676,8 @@ func (a *App) recoFind(ctx context.Context, v PostViewer, p *plazaInfo, stores [
 		if who != "" {
 			// what they saw since they last cleared what "推荐" remembers of them (RC69)
 			s += ` AND p.id NOT IN (SELECT s.post_id FROM post_seen s WHERE s.who = ` + arg(who) + ` AND s.day > current_date - ` + arg(rr.SeenDays) + `::int
-				AND s.day > ` + arg(seenFrom) + `::date
-				AND s.kind IN ('view', 'open') GROUP BY s.post_id HAVING bool_or(s.kind = 'open') OR sum(s.n) >= ` + arg(rr.SeenViews) + `)
+				AND s.day >= ` + arg(seenFrom) + `::timestamptz::date AND s.n > s.forgot
+				AND s.kind IN ('view', 'open') GROUP BY s.post_id HAVING bool_or(s.kind = 'open') OR sum(s.n - s.forgot) >= ` + arg(rr.SeenViews) + `)
 				AND p.id NOT IN (SELECT fb.post_id FROM post_feedback fb WHERE fb.customer_id = ` + arg(v.CustomerID) + `)`
 		}
 		if among != nil {
@@ -902,10 +907,14 @@ func (a *App) recoFind(ctx context.Context, v PostViewer, p *plazaInfo, stores [
 				ids[i] = m.ID
 				farOf[m.ID] = m.far
 			}
-			args := []any{ids}
+			// of them, what is in the plaza: what a store wrote for its own page
+			// alone, or that waits to be let in, is read on "关注". It would
+			// take a place here and not be shown (review bea0966 B55a-3)
+			args := []any{p.ID, stores, p.Mode == "open", v.CustomerID, q.Topic, q.Q, ids}
 			arg := func(x any) string { args = append(args, x); return fmt.Sprintf("$%d", len(args)) }
 			sel := cols(arg)
-			rows, err := a.DB.Query(ctx, `SELECT `+sel+` FROM posts p WHERE p.id = ANY($1) AND `+common(arg)+` ORDER BY array_position($1::bigint[], p.id)`, args...)
+			rows, err := a.DB.Query(ctx, `SELECT `+sel+` FROM posts p WHERE `+plazaWhere(`p.id = ANY($7::bigint[]) AND `+common(arg), ``)+`
+				ORDER BY array_position($7::bigint[], p.id)`, args...)
 			if err != nil {
 				return nil, err
 			}

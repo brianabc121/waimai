@@ -1,6 +1,7 @@
 package app
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/brianabc121/waimai/internal/help"
@@ -83,5 +84,28 @@ func TestStubHelper(t *testing.T) {
 	two.Question, two.Lang = "stub-none please", "en"
 	if s := stubHelper(two); s.Kind != "none" || checkHelperSaid(s, 2, "en", nil) != "" {
 		t.Fatalf("none: %+v", s)
+	}
+}
+
+// TestHelperPageKept: the page a question was asked on is kept and sent as
+// its route; an order's own link, a ticket's and a draft's never are (review
+// bea0966 B57a-1).
+func TestHelperPageKept(t *testing.T) {
+	for in, want := range map[string]string{
+		"/orders":                      "/orders",
+		"/o/:token":                    "/o/:token",
+		"/o/9f3cA81b27token":           "/o/:id",
+		"/q/t/K7x-22":                  "/q/t/:id",
+		"/news/preview/abc123def":      "/news/preview/:id",
+		"/merchant/orders/1532":        "/merchant/orders/:id",
+		"/merchant/item-promos":        "/merchant/item-promos",
+		"/o/9f3c?next=/me":             "/o/:id",
+		"/":                            "/",
+		"https://example.org/o/9f3c":   "",
+		"/" + strings.Repeat("a", 200): "",
+	} {
+		if got := helperPage(in); got != want {
+			t.Errorf("%s: %q, want %q", in, got, want)
+		}
 	}
 }

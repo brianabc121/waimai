@@ -320,6 +320,22 @@ func TestHeatSample(t *testing.T) {
 		try.Up != 0 || try.Down != 0 || len(try.Moves) != 0 {
 		t.Fatalf("试算: %d posts, cuts %v, bands %+v, far %d, alts %+v, up %d down %d", try.Posts, try.Cuts, try.Bands, try.Far, try.Alts, try.Up, try.Down)
 	}
+	// how many reach each tier are those who have its people too, not the
+	// heat alone: with a thousand asked for, the heat is what it was and
+	// nobody is there (review bea0966 F30b-10)
+	if len(try.Tiers) != 3 || try.Tiers[1] < 1 {
+		t.Fatalf("试算: reached by tier %v, want this post at least in the second", try.Tiers)
+	}
+	many := rules
+	many.Tiers = slices.Clone(rules.Tiers)
+	for i := range many.Tiers {
+		many.Tiers[i].People = 1000
+	}
+	none, err := testApp.TryHeatRules(ctx, many)
+	noErr(t, err)
+	if none.Tiers[0]+none.Tiers[1]+none.Tiers[2] != 0 || none.Bands[4].Posts != try.Bands[4].Posts {
+		t.Fatalf("试算 with a thousand people asked for: by tier %v, by heat %+v (%+v)", none.Tiers, none.Bands, try.Bands)
+	}
 	// likes at 2 points: 44 more, 192.4; (192.4 + 10) ÷ 450 ÷ 0.2 = 2.25,
 	// over the top: 192.4 × 2 = 384.8, 385. With the third tier asking for 50
 	// people, it gets there: one tier up from what is saved

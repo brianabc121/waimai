@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"regexp"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -428,6 +429,8 @@ type MBWithdrawInput struct {
 	TgNote      string `json:"tg_note"`
 }
 
+var mbCurrencyRe = regexp.MustCompile(`^[A-Z]{3}$`)
+
 func errMBShort(most int64, currency string) *Error {
 	return ErrD(http.StatusConflict, "MB_SHORT", "more than the merchant's balance holds cannot be taken out of it",
 		map[string]any{"most": max(most, 0), "currency": currency})
@@ -449,7 +452,9 @@ func (a *App) WithdrawMerchantBalance(ctx context.Context, actor AdminActor, mer
 	if _, ok := mbKinds[in.Kind]; !ok {
 		return nil, ErrValidation("kind is payout (transferred to the merchant), fee (moved to pay its platform fees) or tg (moved to its 推广金)")
 	}
-	if !knownCurrency(in.Currency) {
+	// three letters: a store may keep a currency the countries' table does
+	// not have, and what it is owed must come out (review bea0966 B45-2)
+	if !mbCurrencyRe.MatchString(in.Currency) {
 		return nil, ErrValidation("say the currency of the balance, like PHP")
 	}
 	if in.Amount <= 0 || in.Amount > moneyMax {
@@ -461,15 +466,8 @@ func (a *App) WithdrawMerchantBalance(ctx context.Context, actor AdminActor, mer
 	var paidOn *string
 	switch in.Kind {
 	case MBPayout:
-		on, err := time.Parse("2006-01-02", in.PaidOn)
-		if err != nil {
-			return nil, ErrValidation("the date paid must be like 2026-12-05")
-		}
-		// a day that was: today where it is latest, and no further back than
-		// a payment of fees may be (review d70f746 B45-5)
-		if now := time.Now().UTC(); on.After(now.Add(14*time.Hour)) || on.Before(now.Add(-feePayOldest-24*time.Hour)) {
-			return nil, ErrD(http.StatusUnprocessableEntity, "MB_PAID_ON", "the date paid is one of the last 90 days, today at the latest",
-				map[string]any{"days": int(feePayOldest / (24 * time.Hour))})
+		if err := paidOnOK(in.PaidOn); err != nil {
+			return nil, err
 		}
 		if in.TransferRef == "" || len([]rune(in.TransferRef)) > 100 {
 			return nil, ErrValidation("give the transfer reference")
@@ -523,14 +521,12 @@ func (a *App) WithdrawMerchantBalance(ctx context.Context, actor AdminActor, mer
 		if err != nil {
 			return err
 		}
-		if in.Amount > bal.Balance {
-			return errMBShort(bal.Balance, in.Currency)
-		}
 		if in.Kind == MBPayout {
 			// one transfer is written down once: two administrators with the
 			// page open each wrote the same one, and the merchant was owed
 			// less than it was (review d70f746 B45-7). The balance is held, so
-			// the other one is seen here.
+			// the other one is seen here; ahead of what is left, which the
+			// first one mostly took all of (review bea0966 B45-4).
 			var first int64
 			var paid int64
 			var on string
@@ -543,6 +539,9 @@ func (a *App) WithdrawMerchantBalance(ctx context.Context, actor AdminActor, mer
 			} else if !isNoRows(err) {
 				return err
 			}
+		}
+		if in.Amount > bal.Balance {
+			return errMBShort(bal.Balance, in.Currency)
 		}
 		var feeKey *string
 		if err := tx.QueryRow(ctx, `SELECT nextval(pg_get_serial_sequence('merchant_withdrawals', 'id'))`).Scan(&id); err != nil {
@@ -587,6 +586,13 @@ func (a *App) WithdrawMerchantBalance(ctx context.Context, actor AdminActor, mer
 			}
 			entry["fee_note"], entry["fee_due_before"], entry["fee_due_after"] = in.FeeNote, due.Balance, due.Balance-in.Amount
 		} else if in.Kind == MBToTg {
+			// a 推广金 the merchant can spend: in a currency of its stores (or
+			// one it has already), as every other way in asks (W77)
+			if ok, err := tgBookOf(ctx, tx, merchantID, in.Currency); err != nil {
+				return err
+			} else if !ok {
+				return ErrValidation("the merchant keeps no money in that currency")
+			}
 			// the 推广金's own line, after the balance's (tgPair)
 			tg, from, err := tgPair(ctx, tx, acctTgFromMB, merchantID, branchID, in.Currency)
 			if err != nil {
@@ -902,4 +908,25 @@ func (a *App) StoreWithdrawals(ctx context.Context, branchID, before int64) ([]*
 		return nil, false, err
 	}
 	return a.listMBWithdrawals(ctx, false, before, `x.merchant_id = $1`, merchantID)
+}
+
+// paidOnOK checks the day the platform writes that it paid a merchant or a
+// person: a day that was (today in Manila, where the platform pays from:
+// brian, review bea0966 B45-5), and no further back than a payment of fees
+// may be (review d70f746 B45-5).
+func paidOnOK(day string) error {
+	on, err := time.Parse("2006-01-02", day)
+	if err != nil {
+		return ErrValidation("the date paid must be like 2026-12-05")
+	}
+	now := time.Now()
+	loc, err := time.LoadLocation(opsZone)
+	if err != nil {
+		return err
+	}
+	if day > now.In(loc).Format("2006-01-02") || on.Before(now.Add(-feePayOldest-24*time.Hour)) {
+		return ErrD(http.StatusUnprocessableEntity, "MB_PAID_ON", "the date paid is one of the last 90 days, today at the latest",
+			map[string]any{"days": int(feePayOldest / (24 * time.Hour))})
+	}
+	return nil
 }

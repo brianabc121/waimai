@@ -37,7 +37,9 @@ func TestHelperAdminSide(t *testing.T) {
 	})
 
 	// its catalog: the pages of the side menu, by their names there
-	cat, _ := catalogETag(t, "admin")
+	anon.want(401, "UNAUTHENTICATED", "GET", "/help/catalog?side=admin", nil)
+	owner.want(401, "UNAUTHENTICATED", "GET", "/help/catalog?side=admin", nil)
+	cat := admin.want(200, "", "GET", "/help/catalog?side=admin", nil)
 	if e := entryOf(cat, "a.p.rates"); e == nil || e["page"] != "/admin/rates" || cat["texts"].(map[string]any)["ad.fx.nav"].(map[string]any)["zh"] != "汇率" {
 		t.Fatalf("the catalog: %v", e)
 	}
@@ -98,7 +100,7 @@ func TestHelperAdminSide(t *testing.T) {
 	}
 	owner.want(401, "UNAUTHENTICATED", "GET", "/admin/helper/questions", nil)
 	// what the platform added on its own side is in its catalog, and goes again
-	cat, _ = catalogETag(t, "admin")
+	cat = admin.want(200, "", "GET", "/help/catalog?side=admin", nil)
 	if entryOf(cat, card["entry_id"].(string)) == nil {
 		t.Fatalf("the answer in the catalog: %v", card["entry_id"])
 	}

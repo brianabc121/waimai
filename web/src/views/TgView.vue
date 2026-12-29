@@ -13,7 +13,7 @@
 // book, the boss as the owner (tgWhere).
 import { computed, defineAsyncComponent, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { blob, get, post } from '../api'
+import { blob, get, newKey, post } from '../api'
 import { exactMinor } from '../amountText'
 import { money, t } from '../i18n'
 import { latest, refused, stableKey } from '../retry'
@@ -72,6 +72,23 @@ async function load() {
 }
 onMounted(load)
 
+// each list goes on by itself from its last row; a page read again meanwhile starts them over
+const turning = ref('')
+async function turn(k: 'lines' | 'topups' | 'refunds') {
+  const p = page.value
+  if (!p || turning.value) return
+  const last = (k === 'lines' ? p.lines : k === 'topups' ? p.topups.topups : p.refunds.refunds).slice(-1)[0]?.id
+  if (!last) return
+  turning.value = k; error.value = ''
+  try {
+    const n = await get<TgPage>(`${base}/wallet?${k}_before=${last}`)
+    if (page.value !== p) return
+    page.value = k === 'lines' ? { ...p, lines: [...p.lines, ...n.lines], lines_more: n.lines_more }
+      : k === 'topups' ? { ...p, topups: { ...p.topups, topups: [...p.topups.topups, ...n.topups.topups], more: n.topups.more } }
+        : { ...p, refunds: { ...p.refunds, refunds: [...p.refunds.refunds, ...n.refunds.refunds], more: n.refunds.more } }
+  } catch (e) { error.value = (e as Error).message } finally { turning.value = '' }
+}
+
 // ---- topping up ----
 const paying = ref(false)
 function sent() { paying.value = false; notice.value = t('tg.p.sent'); load() }
@@ -79,7 +96,7 @@ function payClosed(unsure: boolean) { paying.value = false; if (unsure) load() }
 async function withdrawTopup(p: TgTopup) {
   if (busy.value || !confirm(t('fw.py.withdraw_ask'))) return
   busy.value = true; error.value = ''
-  try { await post(`${base}/topups/${p.id}/withdraw`); await load() } catch (e) { const said = tgError(e); await load(); error.value = said } finally { busy.value = false }
+  try { await post(`${base}/topups/${p.id}/withdraw`, undefined, { 'Idempotency-Key': newKey() }); await load() } catch (e) { const said = tgError(e); await load(); error.value = said } finally { busy.value = false }
 }
 // the screenshot is private: fetched with the session and shown in its own tab
 async function photo(p: TgTopup) {
@@ -107,6 +124,7 @@ async function ask() {
   if (!amount) { f.error = t('tg.e.amount'); return }
   if (f.to.trim().length < 2) { f.error = t('tg.e.to'); return }
   const body = { currency: cur.value, amount, send_to: f.to.trim(), note: f.note.trim() }
+  if (!confirm(t('tg.f.ask', { v: money(amount, cur.value) }))) return
   busy.value = true
   try {
     await post<{ refund: TgRefund }>(`${base}/refunds`, body, { 'Idempotency-Key': askKeys.for(body) })
@@ -119,7 +137,7 @@ async function ask() {
 async function withdrawRefund(r: TgRefund) {
   if (busy.value || !confirm(t('tg.r.withdraw_ask'))) return
   busy.value = true; error.value = ''
-  try { await post(`${base}/refunds/${r.id}/withdraw`); await load() } catch (e) { const said = tgError(e); await load(); error.value = said } finally { busy.value = false }
+  try { await post(`${base}/refunds/${r.id}/withdraw`, undefined, { 'Idempotency-Key': newKey() }); await load() } catch (e) { const said = tgError(e); await load(); error.value = said } finally { busy.value = false }
 }
 </script>
 
@@ -168,6 +186,7 @@ async function withdrawRefund(r: TgRefund) {
         <form v-if="asking" class="ox-panel stack" data-testid="tg-ask" @submit.prevent="ask">
           <div class="ox-panel-h"><h2>{{ t('tg.f.title') }}</h2></div>
           <p class="s" style="margin:0">{{ t('tg.f.hint') }}</p>
+          <div class="banner warn" data-testid="tg-ask-stops">{{ t('tg.f.stops') }}</div>
           <div class="form">
             <label>{{ t('tg.f.amount') }} ({{ cur }}) · {{ t('tg.f.most', { v: money(available, cur) }) }}<input v-model="f.amount" inputmode="decimal" data-testid="tg-ask-amount" /></label>
             <label class="wide">{{ t('tg.f.to') }}<input v-model="f.to" maxlength="200" data-testid="tg-ask-to" /></label>
@@ -198,6 +217,7 @@ async function withdrawRefund(r: TgRefund) {
                 s: money(wallet.spent, cur), o: money(wallet.paid_back, cur), b: money(wallet.balance, cur) }) }}</td></tr></tfoot>
             </table>
           </div>
+          <button v-if="page.lines_more" class="btn small more" :disabled="!!turning" data-testid="tg-lines-more" @click="turn('lines')">{{ t('tg.cl.more') }}</button>
         </div>
 
         <div class="ox-panel">
@@ -224,6 +244,7 @@ async function withdrawRefund(r: TgRefund) {
               </tbody>
             </table>
           </div>
+          <button v-if="page.topups.more" class="btn small more" :disabled="!!turning" data-testid="tg-topups-more" @click="turn('topups')">{{ t('tg.cl.more') }}</button>
         </div>
 
         <div class="ox-panel">
@@ -247,6 +268,7 @@ async function withdrawRefund(r: TgRefund) {
               </tbody>
             </table>
           </div>
+          <button v-if="page.refunds.more" class="btn small more" :disabled="!!turning" data-testid="tg-refunds-more" @click="turn('refunds')">{{ t('tg.cl.more') }}</button>
         </div>
       </div>
 
@@ -271,6 +293,7 @@ async function withdrawRefund(r: TgRefund) {
         <div class="ox-panel">
           <div class="ox-panel-h"><h2>{{ t('tg.f.title') }}</h2></div>
           <p class="s" style="margin:0">{{ t('tg.f.hint') }}</p>
+          <p class="s" style="margin:6px 0 0">{{ t('tg.f.stops') }}</p>
         </div>
       </aside>
     </div>
@@ -281,6 +304,7 @@ async function withdrawRefund(r: TgRefund) {
 </template>
 
 <style scoped>
+.more { margin-top: 8px; }
 .tabbed { margin-top: 12px; }
 .chs { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
 .chs button { border: 1px solid #e3d2bb; background: #fff; color: #6f5a4b; border-radius: 999px; padding: 5px 14px; font: inherit; font-size: 14px; cursor: pointer; }

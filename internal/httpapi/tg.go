@@ -86,12 +86,18 @@ func (s *Server) tgRoutes(api, auth, admin *gin.RouterGroup) {
 	s.tgcRoutes(api, admin) // 个人推广金 (docs/LISTING_ADS_DESIGN.md §8.2), tgc.go
 }
 
+// tgBefore is where each list of a page of 推广金 goes on from
+// (?lines_before=&topups_before=&refunds_before=, the last row's id).
+func tgBefore(c *gin.Context) app.TgBefore {
+	return app.TgBefore{Lines: queryInt(c, "lines_before"), Topups: queryInt(c, "topups_before"), Refunds: queryInt(c, "refunds_before")}
+}
+
 func (s *Server) tgWallet(c *gin.Context) {
 	bid, ok := branchScope(c, pBills)
 	if !ok {
 		return
 	}
-	out, err := s.App.MerchantTg(c, bid, c.Query("currency"))
+	out, err := s.App.MerchantTg(c, bid, c.Query("currency"), tgBefore(c))
 	reply(c, out, err)
 }
 
@@ -161,7 +167,7 @@ func (s *Server) withdrawTgRefund(c *gin.Context) {
 }
 
 func (s *Server) adminTgWallets(c *gin.Context) {
-	out, err := s.App.AdminTgWallets(c, c.Query("q"), queryInt(c, "merchant_id"), c.Query("currency"))
+	out, err := s.App.AdminTgWallets(c, c.Query("q"), queryInt(c, "merchant_id"), c.Query("currency"), queryInt(c, "before"))
 	reply(c, out, err)
 }
 
@@ -309,6 +315,7 @@ func (s *Server) seeTgAds(c *gin.Context) {
 	if !bind(c, &in) {
 		return
 	}
+	in.IP = c.ClientIP()
 	n, err := s.App.SeeTgAds(c, in)
 	reply(c, gin.H{"seen": n}, err)
 }
@@ -357,7 +364,7 @@ func (s *Server) tgClicks(c *gin.Context) {
 	if !ok {
 		return
 	}
-	out, err := s.App.MerchantTgClicks(c, bid, queryInt(c, "brand"), c.Query("day"), queryInt(c, "before"))
+	out, err := s.App.MerchantTgClicks(c, bid, queryInt(c, "brand"), c.Query("day"), c.Query("paid"), queryInt(c, "before"))
 	reply(c, out, err)
 }
 
@@ -486,7 +493,7 @@ func (s *Server) adminTgRules(c *gin.Context) {
 }
 
 func (s *Server) adminTgWords(c *gin.Context) {
-	out, err := s.App.AdminTgWords(c, c.Query("status"), c.Query("country"), queryInt(c, "before"))
+	out, err := s.App.AdminTgWords(c, c.Query("status"), c.Query("country"), c.Query("before"))
 	reply(c, out, err)
 }
 
@@ -502,7 +509,7 @@ func (s *Server) adminLookAtTgWord(c *gin.Context, ok bool) {
 	if !bind(c, &in) {
 		return
 	}
-	out, err := s.App.LookAtTgWord(c, adminActor(c), id, ok, in.Note)
+	out, err := s.App.LookAtTgWord(c, adminActor(c), id, ok, in.Note, c.GetHeader("Idempotency-Key"))
 	reply(c, gin.H{"word": out}, err)
 }
 
@@ -548,7 +555,7 @@ func (s *Server) appealTgClick(c *gin.Context) {
 	if !bind(c, &in) {
 		return
 	}
-	out, err := s.App.AppealTgClick(c, currentUser(c), bid, id, in.Note)
+	out, err := s.App.AppealTgClick(c, currentUser(c), bid, id, in.Note, c.GetHeader("Idempotency-Key"))
 	reply(c, gin.H{"click": out}, err)
 }
 
@@ -589,6 +596,7 @@ func (s *Server) reportTgAd(c *gin.Context) {
 	if cu, err := s.customer(c); err == nil {
 		in.CustomerID = cu.ID
 	}
+	in.IP = c.ClientIP()
 	err := s.App.ReportTgAd(c, in)
 	reply(c, gin.H{"ok": err == nil}, err)
 }
@@ -633,7 +641,7 @@ func (s *Server) adminTgReportDone(c *gin.Context) {
 	if !bind(c, &in) {
 		return
 	}
-	err := s.App.DoneTgReport(c, adminActor(c), id, in.Note)
+	err := s.App.DoneTgReport(c, adminActor(c), id, in.Note, c.GetHeader("Idempotency-Key"))
 	reply(c, gin.H{"ok": err == nil}, err)
 }
 
@@ -664,6 +672,6 @@ func (s *Server) adminTgLift(c *gin.Context) {
 	if !bind(c, &in) {
 		return
 	}
-	out, err := s.App.LiftTgBlock(c, adminActor(c), id, in.Note)
+	out, err := s.App.LiftTgBlock(c, adminActor(c), id, in.Note, c.GetHeader("Idempotency-Key"))
 	reply(c, gin.H{"block": out}, err)
 }

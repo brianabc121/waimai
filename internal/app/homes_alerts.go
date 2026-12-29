@@ -45,9 +45,11 @@ func (q *HouseAlertQuery) clean() error {
 	if q.Tab != "biz" || !slices.Contains(houseBizDeals, q.BizDeal) {
 		q.BizDeal = ""
 	}
-	if len(q.Kinds) > 8 || len(q.Beds) > 4 {
-		return ErrValidation("too many filters")
-	}
+	// only what the channel filters by: it is read back every round (review
+	// bea0966 B51c-27)
+	known := map[string][]string{"rent": houseRentKinds, "sale": houseStoreSales, "biz": houseBizKinds}[q.Tab]
+	q.Kinds = slices.DeleteFunc(slices.Compact(slices.Sorted(slices.Values(q.Kinds))), func(k string) bool { return !slices.Contains(known, k) })
+	q.Beds = slices.DeleteFunc(slices.Compact(slices.Sorted(slices.Values(q.Beds))), func(b int) bool { return b < 0 || b > 3 })
 	if q.MinPrice < 0 || q.MaxPrice < 0 || q.MaxPrice > 0 && q.MinPrice > q.MaxPrice {
 		return ErrValidation("a price range from low to high")
 	}
@@ -162,7 +164,7 @@ func (a *App) HouseSearches(ctx context.Context, customerID int64) ([]*HouseAler
 		return nil, err
 	}
 	for _, x := range list {
-		homes, err := a.houseAlertNew(ctx, customerID, x.PlazaID, x.Query.houseQuery(x.PlazaID), x.SeenAt)
+		homes, err := a.houseAlertNew(ctx, customerID, x.Query.houseQuery(x.PlazaID), x.SeenAt)
 		if err != nil {
 			return nil, err
 		}
@@ -171,20 +173,16 @@ func (a *App) HouseSearches(ctx context.Context, customerID int64) ([]*HouseAler
 	return list, nil
 }
 
-// houseAlertNew are the homes of a search first out after a time.
-func (a *App) houseAlertNew(ctx context.Context, customerID, plazaID int64, q HouseQuery, since time.Time) ([]*HouseCard, error) {
-	q.Viewer = customerID
-	page, err := a.Houses(ctx, q)
+// houseAlertNew are the homes of a search first out after a time, the newest
+// first: all of them, not those on the channel's first page (review bea0966
+// B51c-18: 45 new ones were told as 20).
+func (a *App) houseAlertNew(ctx context.Context, customerID int64, q HouseQuery, since time.Time) ([]*HouseCard, error) {
+	q.Viewer, q.since = customerID, since
+	s, err := a.houseSearch(ctx, &q, false)
 	if err != nil {
 		return nil, err
 	}
-	var out []*HouseCard
-	for _, h := range page.Homes {
-		if h.Phase != "done" && h.FirstAt.After(since) {
-			out = append(out, h)
-		}
-	}
-	return out, nil
+	return s.list, nil
 }
 
 // SeeHouseSearch is a kept search opened: what is new to it is seen.
@@ -236,164 +234,222 @@ func houseSameDay(a, b time.Time) bool {
 	return a.Year() == b.Year() && a.YearDay() == b.YearDay()
 }
 
+// houseAlertPage: so many searches or wants are read at a time
+const houseAlertPage = 500
+
 // houseAlertRound tells the searches kept and the wants of homes new to
-// them (FY9, FY44), as if it were now: run with the homes' round.
+// them (FY9, FY44), as if it were now: run with the homes' round. Each is
+// looked through up to the newest home there is (looked_at): what fits is
+// told, what does not is not read again for the same homes. seen_at is their
+// owner's, when they last opened it (SeeHouseSearch).
 func (a *App) houseAlertRound(ctx context.Context, now time.Time) (int, error) {
 	r, err := houseRules(ctx, a.DB)
 	if err != nil {
 		return 0, err
 	}
-	n := 0
-	// the searches kept, with a home of their country first out since
-	rows, err := a.DB.Query(ctx, `SELECT a.id, a.customer_id, a.plaza_id, a.query, a.name, a.seen_at, a.sent_day, a.sent_n
-		FROM house_alerts a JOIN plazas p ON p.id = a.plaza_id JOIN customers c ON c.id = a.customer_id AND c.closed_at IS NULL
-		WHERE EXISTS (SELECT 1 FROM house_listings h WHERE h.status='published' AND h.country_code = p.country_code
-			AND h.first_published_at > a.seen_at) ORDER BY a.id LIMIT 500`)
-	if err != nil {
+	// the newest home of each country, read before anything is looked for:
+	// one out meanwhile is left for the next round
+	upto := map[string]time.Time{}
+	if err := rowsEach(ctx, a.DB, `SELECT country_code, max(first_published_at) FROM house_listings WHERE status='published' AND first_published_at IS NOT NULL GROUP BY 1`,
+		nil, func(r pgx.Rows) error {
+			var cc string
+			var at time.Time
+			err := r.Scan(&cc, &at)
+			upto[cc] = at
+			return err
+		}); err != nil {
 		return 0, err
 	}
+	n, err := a.houseSearchRound(ctx, now, r, upto)
+	if err != nil {
+		return n, err
+	}
+	m, err := a.houseWantFitRound(ctx, now, r, upto)
+	return n + m, err
+}
+
+// houseTellNow says whether one may be told now of new homes at a place: not
+// at night, nor past the day's reminders; and which of the day's it would be.
+func houseTellNow(now time.Time, r HouseRules, cc string, at LatLng, day *time.Time, sent int) (ok bool, today string, n int) {
+	if houseQuietNow(now, cc, at[0], at[1]) {
+		return false, "", 0
+	}
+	loc, _ := time.LoadLocation(TimezoneOf(cc, at[0], at[1]))
+	if loc == nil {
+		loc = time.UTC
+	}
+	ok, n = houseTold(day, sent, r.AlertsDay, now.In(loc))
+	return ok, now.In(loc).Format(time.DateOnly), n
+}
+
+// houseSearchRound tells the searches kept, those with a home of their
+// country first out since they were looked through, all of them page by page
+// (review bea0966 B51c-4: past 500 that nothing fitted, the rest never were).
+func (a *App) houseSearchRound(ctx context.Context, now time.Time, r HouseRules, upto map[string]time.Time) (int, error) {
 	type due struct {
 		id, customer, plaza int64
 		q                   HouseAlertQuery
-		name, cc            string
-		seen                time.Time
+		name                string
+		since               time.Time
 		day                 *time.Time
 		sent                int
-		lat, lng            float64
 	}
-	list, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (due, error) {
-		var d due
-		var q []byte
-		err := row.Scan(&d.id, &d.customer, &d.plaza, &q, &d.name, &d.seen, &d.day, &d.sent)
-		_ = json.Unmarshal(q, &d.q)
-		return d, err
-	})
-	if err != nil {
-		return 0, err
-	}
+	n := 0
 	// the middle of each city: the platform's, else that of its stores
 	cities := map[int64]*plazaInfo{}
-	for _, d := range list {
-		city, seen := cities[d.plaza]
-		if !seen {
-			if city, err = circleOf(ctx, a.DB, d.plaza); err != nil {
-				return 0, err
-			}
-			cities[d.plaza] = city
-		}
-		if city == nil {
-			continue
-		}
-		d.cc, d.lat, d.lng = city.Country, city.Center[0], city.Center[1]
-		if houseQuietNow(now, d.cc, d.lat, d.lng) {
-			continue
-		}
-		loc, _ := time.LoadLocation(TimezoneOf(d.cc, d.lat, d.lng))
-		if loc == nil {
-			loc = time.UTC
-		}
-		ok, sent := houseTold(d.day, d.sent, r.AlertsDay, now.In(loc))
-		if !ok {
-			continue
-		}
-		homes, err := a.houseAlertNew(ctx, d.customer, d.plaza, d.q.houseQuery(d.plaza), d.seen)
+	for last := int64(0); ; {
+		rows, err := a.DB.Query(ctx, `SELECT a.id, a.customer_id, a.plaza_id, a.query, a.name, greatest(a.seen_at, a.looked_at), a.sent_day, a.sent_n
+			FROM house_alerts a JOIN plazas p ON p.id = a.plaza_id JOIN customers c ON c.id = a.customer_id AND c.closed_at IS NULL
+			WHERE a.id > $1 AND EXISTS (SELECT 1 FROM house_listings h WHERE h.status='published' AND h.country_code = p.country_code
+				AND h.first_published_at > greatest(a.seen_at, a.looked_at)) ORDER BY a.id LIMIT $2`, last, houseAlertPage)
 		if err != nil {
 			return n, err
 		}
-		if len(homes) == 0 {
-			continue
-		}
-		name := d.name
-		if name == "" {
-			name = homesAlertName(d.q)
-		}
-		link := fmt.Sprintf("/homes?alert=%d", d.id)
-		err = a.inTx(ctx, func(tx pgx.Tx) error {
-			tag, err := tx.Exec(ctx, `UPDATE house_alerts SET seen_at=now(), sent_day=$2, sent_n=$3 WHERE id=$1 AND seen_at=$4`,
-				d.id, now.In(loc).Format(time.DateOnly), sent, d.seen)
-			if err != nil || tag.RowsAffected() == 0 {
-				return err
-			}
-			return tell(ctx, tx, d.customer, Message{Kind: "community", Title: fmt.Sprintf("找房提醒：%d 套新房源", len(homes)),
-				TitleEn: fmt.Sprintf("%d new homes for your search", len(homes)), Body: name, BodyEn: name, Link: link,
-				Key: "homes.alert", Args: map[string]string{"n": fmt.Sprint(len(homes)), "name": name}})
+		list, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (due, error) {
+			var d due
+			var q []byte
+			err := row.Scan(&d.id, &d.customer, &d.plaza, &q, &d.name, &d.since, &d.day, &d.sent)
+			_ = json.Unmarshal(q, &d.q)
+			return d, err
 		})
 		if err != nil {
 			return n, err
 		}
-		_ = a.pushCustomer(ctx, d.customer, PushMessage{TitleKey: "sys.push.homes.alert", Body: name, Tag: fmt.Sprintf("house-alert-%d", d.id), URL: link})
-		n++
+		for _, d := range list {
+			last = d.id
+			city, known := cities[d.plaza]
+			if !known {
+				if city, err = circleOf(ctx, a.DB, d.plaza); err != nil {
+					return n, err
+				}
+				cities[d.plaza] = city
+			}
+			if city == nil {
+				continue
+			}
+			ok, today, sent := houseTellNow(now, r, city.Country, *city.Center, d.day, d.sent)
+			if !ok {
+				continue
+			}
+			homes, err := a.houseAlertNew(ctx, d.customer, d.q.houseQuery(d.plaza), d.since)
+			if err != nil {
+				return n, err
+			}
+			if len(homes) == 0 {
+				if _, err := a.DB.Exec(ctx, `UPDATE house_alerts SET looked_at=greatest(looked_at, $2) WHERE id=$1`, d.id, upto[city.Country]); err != nil {
+					return n, err
+				}
+				continue
+			}
+			name := d.name
+			if name == "" {
+				name = homesAlertName(d.q)
+			}
+			link, told := fmt.Sprintf("/homes?alert=%d", d.id), false
+			err = a.inTx(ctx, func(tx pgx.Tx) error {
+				tag, err := tx.Exec(ctx, `UPDATE house_alerts SET looked_at=greatest(looked_at, $5, $6), sent_day=$2, sent_n=$3
+					WHERE id=$1 AND greatest(seen_at, looked_at)=$4`, d.id, today, sent, d.since, upto[city.Country], homes[0].FirstAt)
+				if err != nil || tag.RowsAffected() == 0 {
+					return err
+				}
+				told = true
+				return tell(ctx, tx, d.customer, Message{Kind: "community", Title: fmt.Sprintf("找房提醒：%d 套新房源", len(homes)),
+					TitleEn: fmt.Sprintf("%d new homes for your search", len(homes)), Body: name, BodyEn: name, Link: link,
+					Key: "homes.alert", Args: map[string]string{"n": fmt.Sprint(len(homes)), "name": name}})
+			})
+			if err != nil {
+				return n, err
+			}
+			if !told {
+				continue // opened meanwhile
+			}
+			_ = a.pushCustomer(ctx, d.customer, PushMessage{TitleKey: "sys.push.homes.alert", Body: name, Tag: fmt.Sprintf("house-alert-%d", d.id), URL: link})
+			n++
+		}
+		if len(list) < houseAlertPage {
+			return n, nil
+		}
 	}
-	// the wants still open: the new homes that fit them (FY44)
-	rows, err = a.DB.Query(ctx, `SELECT w.id, w.customer_id, coalesce(w.plaza_id, 0), w.code, w.deal, w.kinds, w.budget, coalesce(w.beds, -1), w.seen_at, w.sent_day, w.sent_n,
-			w.country_code, w.lat, w.lng
-		FROM house_wants w JOIN customers c ON c.id = w.customer_id AND c.closed_at IS NULL
-		WHERE `+houseWantLiveSQL+` AND w.plaza_id IS NOT NULL AND EXISTS (SELECT 1 FROM house_listings h WHERE h.status='published' AND h.country_code = w.country_code
-			AND h.deal = w.deal AND h.first_published_at > w.seen_at) ORDER BY w.id LIMIT 500`)
-	if err != nil {
-		return n, err
-	}
+}
+
+// houseWantFitRound tells the wants still open of the new homes that fit
+// them (FY44), as houseSearchRound does the searches kept.
+func (a *App) houseWantFitRound(ctx context.Context, now time.Time, r HouseRules, upto map[string]time.Time) (int, error) {
 	type want struct {
 		id, customer, plaza int64
 		code, deal, cc      string
 		kinds               []string
 		budget              int64
-		beds                int
-		seen                time.Time
+		beds, sent          int
+		since               time.Time
 		day                 *time.Time
-		sent                int
-		lat, lng            float64
+		at                  LatLng
 	}
-	wants, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (want, error) {
-		var w want
-		return w, row.Scan(&w.id, &w.customer, &w.plaza, &w.code, &w.deal, &w.kinds, &w.budget, &w.beds, &w.seen, &w.day, &w.sent, &w.cc, &w.lat, &w.lng)
-	})
-	if err != nil {
-		return n, err
-	}
-	for _, w := range wants {
-		if houseQuietNow(now, w.cc, w.lat, w.lng) {
-			continue
-		}
-		loc, _ := time.LoadLocation(TimezoneOf(w.cc, w.lat, w.lng))
-		if loc == nil {
-			loc = time.UTC
-		}
-		ok, sent := houseTold(w.day, w.sent, r.AlertsDay, now.In(loc))
-		if !ok {
-			continue
-		}
-		q := HouseQuery{PlazaID: w.plaza, Tab: w.deal, Kinds: w.kinds, MaxPrice: w.budget}
-		if w.beds >= 0 {
-			for b := min(w.beds, 3); b <= 3; b++ {
-				q.Beds = append(q.Beds, b)
-			}
-		}
-		homes, err := a.houseAlertNew(ctx, w.customer, w.plaza, q, w.seen)
+	n := 0
+	for last := int64(0); ; {
+		rows, err := a.DB.Query(ctx, `SELECT w.id, w.customer_id, coalesce(w.plaza_id, 0), w.code, w.deal, w.kinds, w.budget, coalesce(w.beds, 0),
+				greatest(w.seen_at, w.looked_at), w.sent_day, w.sent_n, w.country_code, w.lat, w.lng
+			FROM house_wants w JOIN customers c ON c.id = w.customer_id AND c.closed_at IS NULL
+			WHERE w.id > $1 AND `+houseWantLiveSQL+` AND w.plaza_id IS NOT NULL AND EXISTS (SELECT 1 FROM house_listings h WHERE h.status='published'
+				AND h.country_code = w.country_code AND h.deal = w.deal AND h.first_published_at > greatest(w.seen_at, w.looked_at)) ORDER BY w.id LIMIT $2`,
+			last, houseAlertPage)
 		if err != nil {
 			return n, err
 		}
-		if len(homes) == 0 {
-			continue
-		}
-		link := "/homes/wanted/" + w.code + "?fit=1"
-		err = a.inTx(ctx, func(tx pgx.Tx) error {
-			tag, err := tx.Exec(ctx, `UPDATE house_wants SET seen_at=now(), sent_day=$2, sent_n=$3 WHERE id=$1 AND seen_at=$4`,
-				w.id, now.In(loc).Format(time.DateOnly), sent, w.seen)
-			if err != nil || tag.RowsAffected() == 0 {
-				return err
-			}
-			return tell(ctx, tx, w.customer, Message{Kind: "community", Title: fmt.Sprintf("有 %d 套新房源符合你的求租求购", len(homes)),
-				TitleEn: fmt.Sprintf("%d new homes fit what you look for", len(homes)), Body: homes[0].Title, BodyEn: homes[0].Title, Link: link,
-				Key: "homes.want_fit", Args: map[string]string{"n": fmt.Sprint(len(homes)), "title": homes[0].Title}})
+		wants, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (want, error) {
+			var w want
+			return w, row.Scan(&w.id, &w.customer, &w.plaza, &w.code, &w.deal, &w.kinds, &w.budget, &w.beds, &w.since, &w.day, &w.sent, &w.cc, &w.at[0], &w.at[1])
 		})
 		if err != nil {
 			return n, err
 		}
-		_ = a.pushCustomer(ctx, w.customer, PushMessage{TitleKey: "sys.push.homes.alert", Body: homes[0].Title, Tag: "house-want-" + w.code, URL: link})
-		n++
+		for _, w := range wants {
+			last = w.id
+			ok, today, sent := houseTellNow(now, r, w.cc, w.at, w.day, w.sent)
+			if !ok {
+				continue
+			}
+			homes, err := a.houseAlertNew(ctx, w.customer, houseWantQuery(w.plaza, w.deal, w.kinds, w.budget, w.beds), w.since)
+			if err != nil {
+				return n, err
+			}
+			if len(homes) == 0 {
+				if _, err := a.DB.Exec(ctx, `UPDATE house_wants SET looked_at=greatest(looked_at, $2) WHERE id=$1`, w.id, upto[w.cc]); err != nil {
+					return n, err
+				}
+				continue
+			}
+			link, told := "/homes/wanted/"+w.code+"?fit=1", false
+			err = a.inTx(ctx, func(tx pgx.Tx) error {
+				tag, err := tx.Exec(ctx, `UPDATE house_wants SET looked_at=greatest(looked_at, $5, $6), sent_day=$2, sent_n=$3
+					WHERE id=$1 AND greatest(seen_at, looked_at)=$4`, w.id, today, sent, w.since, upto[w.cc], homes[0].FirstAt)
+				if err != nil || tag.RowsAffected() == 0 {
+					return err
+				}
+				told = true
+				return tell(ctx, tx, w.customer, Message{Kind: "community", Title: fmt.Sprintf("有 %d 套新房源符合你的求租求购", len(homes)),
+					TitleEn: fmt.Sprintf("%d new homes fit what you look for", len(homes)), Body: homes[0].Title, BodyEn: homes[0].Title, Link: link,
+					Key: "homes.want_fit", Args: map[string]string{"n": fmt.Sprint(len(homes)), "title": homes[0].Title}})
+			})
+			if err != nil {
+				return n, err
+			}
+			if !told {
+				continue
+			}
+			_ = a.pushCustomer(ctx, w.customer, PushMessage{TitleKey: "sys.push.homes.alert", Body: homes[0].Title, Tag: "house-want-" + w.code, URL: link})
+			n++
+		}
+		if len(wants) < houseAlertPage {
+			return n, nil
+		}
 	}
-	return n, nil
+}
+
+// houseWantQuery is the channel's search of a want: at least the bedrooms it
+// asks for, five too (review bea0966 B51c-10: told of homes of three).
+func houseWantQuery(plaza int64, deal string, kinds []string, budget int64, beds int) HouseQuery {
+	return HouseQuery{PlazaID: plaza, Tab: deal, Kinds: kinds, MaxPrice: budget, BedsMin: beds}
 }
 
 // homesAlertName is a search kept without a name, as its reminder says it.
@@ -417,7 +473,7 @@ func (a *App) HouseFitWant(ctx context.Context, customerID int64, code string) (
 	var kinds []string
 	var budget int64
 	var beds int
-	err := a.DB.QueryRow(ctx, `SELECT plaza_id, deal, kinds, budget, coalesce(beds, -1) FROM house_wants WHERE code=$1 AND customer_id=$2 AND status <> 'deleted'`,
+	err := a.DB.QueryRow(ctx, `SELECT coalesce(plaza_id, 0), deal, kinds, budget, coalesce(beds, 0) FROM house_wants WHERE code=$1 AND customer_id=$2 AND status <> 'deleted'`,
 		code, customerID).Scan(&plaza, &deal, &kinds, &budget, &beds)
 	if isNoRows(err) {
 		return nil, errHouseWantNotFound
@@ -425,17 +481,17 @@ func (a *App) HouseFitWant(ctx context.Context, customerID int64, code string) (
 	if err != nil {
 		return nil, err
 	}
-	q := HouseQuery{Viewer: customerID, PlazaID: plaza, Tab: deal, Kinds: kinds, MaxPrice: budget}
-	if beds >= 0 {
-		for b := min(beds, 3); b <= 3; b++ {
-			q.Beds = append(q.Beds, b)
-		}
+	out := []*HouseCard{}
+	if plaza == 0 {
+		// its city is no more
+		return out, nil
 	}
+	q := houseWantQuery(plaza, deal, kinds, budget, beds)
+	q.Viewer = customerID
 	page, err := a.Houses(ctx, q)
 	if err != nil {
 		return nil, err
 	}
-	out := []*HouseCard{}
 	for _, h := range page.Homes {
 		if h.Phase != "done" {
 			out = append(out, h)

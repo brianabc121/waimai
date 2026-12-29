@@ -10,7 +10,7 @@ import { useRouter } from 'vue-router'
 import { shown, t } from '../i18n'
 import { type Entry, pathOf, quoted, stepWords, titleOf, txt } from './catalog'
 import './catalogStrings'
-import { closePanel, helper, look, said, visitor } from './helper'
+import { closePanel, helper, loadCat, look, openPanel, said, visitor } from './helper'
 import { forget, recent, remember, resting, setLook, setTips, shared, unquiet } from './acts'
 import { reach, type Reach } from './reach'
 import { groupOf, onPage, search, sure, type Group } from './search'
@@ -18,19 +18,26 @@ import { showWhere, takeMe } from './walk'
 import { newsNow, newsSeen, words } from './tips'
 import { todo } from './todo'
 import type { Tip } from './idle'
-import { type Answer, ask, forgetTurns, from, going, keepTurn, told, toSupport, type Turn, turnsToday } from './ask'
+import { type Answer, ask, forgetTurns, from, going, keepTurn, told, toSupport, type Turn, turnsToday, type Wrong } from './ask'
+import { flushPicks, foundNow, missedNow, picked } from './signals'
 
 const emit = defineEmits<{ (e: 'close-ask'): void; (e: 'move', side: 'left' | 'right'): void }>()
 const router = useRouter()
 const box = ref<HTMLInputElement | null>(null)
 const q = ref(helper.query)
-const open = ref<Entry | null>(null)
+// opened with a card whose menu item is not to be seen (看看在哪)
+const unseen = ref(!!helper.card)
+const open = ref<Entry | null>(helper.cat?.entries.find(e => e.id === helper.card) ?? null)
+helper.card = ''
 const menu = ref(false)
 const sel = ref(0)
 const copied = ref(false)
 const cat = computed(() => helper.cat)
 const side = computed(() => helper.side || 'customer')
 const path = () => router.currentRoute.value.path
+// the page as it is told to the server: its route, never the address (an
+// order's link opens the order)
+const route = () => router.currentRoute.value.matched.slice(-1)[0]?.path ?? ''
 
 const reachOf = (e: Entry): Reach => reach(side.value, e)
 const usable = (e: Entry) => !reachOf(e).why
@@ -53,13 +60,26 @@ const lately = computed(() => {
   return recent().map(id => cat.value!.entries.find(e => e.id === id)).filter((e): e is Entry => !!e && !here.value.includes(e)).slice(0, 3)
 })
 
-// askID: the question whose answer the card came from (its 带我去 is told)
-function pick(e: Entry, askID = 0) {
+// askID: the question whose answer the card came from (its 带我去 is told);
+// rank: its place among what the words found (from 1; 0 one of the model's
+// answer), told as what was typed and pressed (docs/HELPER_GROW_DESIGN.md
+// ZS51); -1 one not looked up (on this page, lately, related)
+const pickedQ = ref('')
+const came = ref<'ask' | 'pick' | 'other'>('other')
+function pick(e: Entry, askID = 0, rank = -1) {
   open.value = e
+  unseen.value = false
   copied.value = false
   from.id = askID
   from.going = false
   remember(e.id)
+  const text = q.value.trim()
+  came.value = rank === 0 && askID ? 'ask' : rank >= 0 && text ? 'pick' : 'other'
+  if (rank >= 0 && text) {
+    picked({ q: text, entry: e.id, rank, page: route(), lang: shown.value })
+    pickedQ.value = text
+    foundNow()
+  }
 }
 // the arrows pick a result; Enter then opens it, otherwise Enter asks
 const moved = ref(false)
@@ -68,7 +88,7 @@ function onKey(ev: KeyboardEvent) {
   else if (ev.key === 'ArrowUp') { sel.value = Math.max(sel.value - 1, 0); moved.value = true; ev.preventDefault() }
   else if (ev.key === 'Enter') {
     ev.preventDefault()
-    if (moved.value && flat.value[sel.value]) pick(flat.value[sel.value])
+    if (moved.value && flat.value[sel.value]) pick(flat.value[sel.value], 0, sel.value + 1)
     else void askNow()
   }
 }
@@ -87,14 +107,14 @@ async function askNow() {
   const text = q.value.trim()
   if (!text || !cat.value || asking.value) return
   const hs = raw.value
-  const o = { q: text, page: path(), lang: shown.value, hits: hs, follows: before }
+  const o = { q: text, page: route(), lang: shown.value, hits: hs, follows: before }
   asked.value = text
   voted.value = ''
   noted.value = false
   last.id = 0
   last.q = text
   if (sure(hs, text)) {
-    pick(hs[0].e)
+    pick(hs[0].e, 0, 1)
     const e = hs[0].e
     void ask({ ...o, sure: true }).then(a => { if (last.q === text) last.id = a.ask_id; if (open.value === e) from.id = a.ask_id }).catch(() => {})
     return
@@ -106,7 +126,9 @@ async function askNow() {
     before = a.ask_id
     if (last.q === text) last.id = a.ask_id
     keepTurn({ q: text, a })
+    turns.value = turnsToday()
     if (q.value.trim() === text) answer.value = a
+    if (a.kind === 'none') missedNow({ ask: a.ask_id, q: text, page: o.page, lang: o.lang })
   } catch {
     if (q.value.trim() === text) answer.value = { ask_id: 0, via: 'local', why: 'failed', entries: [] }
   }
@@ -125,17 +147,29 @@ function vote(v: 'up' | 'down') {
   const again = voted.value === v
   voted.value = again ? '' : v
   noted.value = false
+  other.value = false
   note.value = ''
   told(id, { feedback: again ? 'none' : v })
-  if (a) keepTurn({ q: asked.value, a, vote: voted.value })
+  if (v === 'down' && !again && asked.value) missedNow({ ask: id, q: asked.value, page: route(), lang: shown.value })
+  if (a) { keepTurn({ q: asked.value, a, vote: voted.value }); turns.value = turnsToday() }
 }
-// 👎: 哪里不对（可不填）(ZS18)
+// 👎: 哪里不对 at a tap (docs/HELPER_GROW_DESIGN.md ZS54), 别的 in a few
+// words (ZS18)
+const WRONGS: Wrong[] = ['not_this', 'no_button', 'unclear', 'other']
 const note = ref('')
 const noted = ref(false)
+const other = ref(false)
+function wrongIs(w: Wrong) {
+  const id = answer.value?.ask_id ?? 0
+  if (!id) return
+  if (w === 'other') { other.value = true; return }
+  told(id, { feedback: 'down', wrong: w })
+  noted.value = true
+}
 function sendNote() {
   const id = answer.value?.ask_id ?? 0
   if (!id || !note.value.trim()) return
-  told(id, { feedback: 'down', note: note.value.trim() })
+  told(id, { feedback: 'down', wrong: 'other', note: note.value.trim() })
   noted.value = true
 }
 // 当天的问答 (§7.7): today's questions, opened again without asking
@@ -160,9 +194,14 @@ const card = computed(() => {
   const steps = (e.steps ?? []).map(s => stepWords(cat.value, s))
   return { e, r, title: titleOf(cat.value, e), where: pathOf(cat.value, e), steps, say: txt(e.say, cat.value), note: txt(e.note, cat.value) }
 })
-const permName = (p: string) => p === 'owner' ? t('rp.owner_only') : t('rp.p.' + p)
+// a permission as the page that gives it calls it: the head office's (hq.ts),
+// or the store's; a post ("kitchen") is none, the owner cannot tick it there
+const POSTS = ['kitchen', 'warehouse', 'pickup_point']
+const atHQ = computed(() => side.value === 'hq')
+const permNames = (r: Reach) => r.perms.filter(p => !POSTS.includes(p)).map(p => t((atHQ.value ? 'ls.perm.' : 'rp.p.') + p)).join(' / ')
 const why = (r: Reach) => r.why === 'login' ? t('fh.why.login') : r.why === 'kind' ? t('fh.why.kind')
-  : r.perms[0] === 'owner' ? t('fh.why.owner') : r.perms[0] === 'platform' ? t('fh.why.platform') : r.perms.length ? t('fh.why.perm', { perm: r.perms.map(permName).join(' / ') }) : t('fh.why.perm_any')
+  : r.perms[0] === 'owner' ? t('fh.why.owner') : r.perms[0] === 'platform' ? t('fh.why.platform')
+  : permNames(r) ? t(atHQ.value ? 'fh.why.perm_hq' : 'fh.why.perm', { perm: permNames(r) }) : t('fh.why.perm_any')
 const canGo = computed(() => !!card.value && !card.value.r.why && !!card.value.e.page)
 const canShow = computed(() => !!card.value && !card.value.r.why && !!card.value.e.page && (side.value === 'merchant' || side.value === 'hq' || side.value === 'admin') && !!card.value.e.nav?.length)
 
@@ -171,13 +210,14 @@ async function go() {
   if (!e) return
   going()
   closePanel()
-  await takeMe(e, router)
+  await takeMe(e, router, came.value, from.id)
 }
 async function where() {
   const e = card.value?.e
   if (!e) return
   closePanel()
-  await showWhere(e)
+  // nowhere to see in the menu: its card again, which says where (review bea0966 F31-15)
+  if (!await showWhere(e)) openPanel('', e.id)
 }
 function login() {
   closePanel()
@@ -186,7 +226,7 @@ function login() {
 async function copyForOwner() {
   const c = card.value
   if (!c) return
-  const text = t('fh.copy_text', { perm: c.r.perms.map(permName).join(' / '), what: c.title })
+  const text = t(atHQ.value ? 'fh.copy_text_hq' : 'fh.copy_text', { perm: permNames(c.r), what: c.title })
   try { await navigator.clipboard.writeText(text); copied.value = true } catch { copied.value = false }
 }
 const related = computed(() => (open.value?.related ?? []).map(id => cat.value?.entries.find(e => e.id === id)).filter((e): e is Entry => !!e).slice(0, 3))
@@ -204,7 +244,7 @@ async function toHuman() {
   if (side.value === 'customer' && visitor()) { void router.push(way); return }
   let to = way
   if (askID || text) {
-    try { to = await toSupport({ askID, q: text, page: path(), lang: shown.value, hits: raw.value }) || way } catch { to = way }
+    try { to = await toSupport({ askID, q: text, page: route(), lang: shown.value, hits: raw.value }) || way } catch { to = way }
   }
   void router.push(to)
 }
@@ -217,13 +257,27 @@ onMounted(() => { void nextTick(() => box.value?.focus()) })
 // what the hippo said, on top when its bubble opened the panel (ZS48)
 const saidEntry = computed(() => said.go ? cat.value?.entries.find(e => e.id === said.go) ?? null : null)
 onBeforeUnmount(() => { said.text = ''; said.go = '' })
+// closed with words in the box and nothing of them pressed: a look-up that
+// found nothing (ZS51), the question asked if it was; ten minutes to find it
+// on one's own (ZS53)
+onBeforeUnmount(() => {
+  const text = q.value.trim()
+  if (text && !open.value && pickedQ.value !== text && !asking.value) {
+    const ask = last.q === text ? last.id : 0
+    if (!ask) picked({ q: text, entry: '', rank: 0, page: route(), lang: shown.value })
+    missedNow({ ask, q: text, page: route(), lang: shown.value })
+  }
+  flushPicks()
+})
 // 提示：偶尔 / 多一点 / 安静 (ZS50)
 const TIPS = [['', 'fh.m.tips_some'], ['more', 'fh.m.tips_more'], ['quiet', 'fh.m.tips_quiet']] as const
 const tipsOn = computed(() => !!cat.value?.tip_limits?.on && !!cat.value?.tips?.length)
 watch(() => helper.query, v => { if (v) { q.value = v; open.value = null } })
 // 新功能 (ZS30): what is new for this person, seen once the panel shows it
 const fresh = computed(() => cat.value?.tips?.length ? newsNow() : [])
-onMounted(() => newsSeen(fresh.value.map(x => x.id)))
+// they may come after the panel (the catalog on its way), and are not to be
+// seen under a card or a search (review bea0966 F31-27)
+watch(() => open.value || q.value.trim() ? [] : fresh.value.map(x => x.id), ids => { if (ids.length) newsSeen(ids) }, { immediate: true })
 function newsPick(tp: Tip) {
   const e = tp.go ? cat.value?.entries.find(x => x.id === tp.go) : null
   if (e) pick(e)
@@ -272,6 +326,7 @@ function toGuide() {
         <p v-if="card.say" class="fh-say">{{ card.say }}</p>
         <p v-if="card.where.length" class="fh-where"><span class="muted">{{ t('fh.where') }}</span>{{ card.where.join(' › ') }}</p>
         <ol v-if="card.steps.length" class="fh-steps"><li v-for="(s, i) in card.steps" :key="i">{{ s }}</li></ol>
+        <p v-if="unseen" class="fh-note" data-testid="helper-unseen">{{ t('fh.unseen') }}</p>
         <p v-if="card.r.why" class="fh-why" data-testid="helper-why">{{ why(card.r) }}</p>
         <p v-if="card.e.hq" class="fh-note">{{ t('fh.why.hq') }}</p>
         <p v-if="card.e.member" class="fh-note">{{ t('fh.why.member') }}</p>
@@ -280,11 +335,18 @@ function toGuide() {
           <button v-if="canGo" type="button" class="btn primary small" data-testid="helper-go" @click="go">{{ t('fh.go') }}</button>
           <button v-if="canShow" type="button" class="btn small" data-testid="helper-show" @click="where">{{ t('fh.show') }}</button>
           <button v-if="card.r.why === 'login'" type="button" class="btn primary small" data-testid="helper-login" @click="login">{{ t('fh.login') }}</button>
-          <button v-if="card.r.why === 'perm' && card.r.perms[0] !== 'owner' && card.r.perms[0] !== 'platform'" type="button" class="btn small" data-testid="helper-copy" @click="copyForOwner">{{ t(copied ? 'fh.copied' : 'fh.copy') }}</button>
+          <button v-if="card.r.why === 'perm' && card.r.perms[0] !== 'owner' && card.r.perms[0] !== 'platform'" type="button" class="btn small" data-testid="helper-copy" @click="copyForOwner">{{ t((copied ? 'fh.copied' : 'fh.copy') + (atHQ ? '_hq' : '')) }}</button>
         </div>
         <div v-if="related.length" class="fh-rel">
           <button v-for="e in related" :key="e.id" type="button" class="fh-chip" @click="pick(e)">{{ titleOf(cat, e) }}</button>
         </div>
+      </div>
+
+      <!-- nothing to look in yet (F31-10) -->
+      <p v-else-if="!cat && !helper.noCat" class="fh-think" role="status" data-testid="helper-loading">{{ t('loading') }}</p>
+      <div v-else-if="!cat" class="fh-none" data-testid="helper-nocat">
+        <p>{{ t('fh.no_cat') }}</p>
+        <button type="button" class="btn small" data-testid="helper-cat-again" @click="loadCat()">{{ t('retry') }}</button>
       </div>
 
       <!-- what it found -->
@@ -293,7 +355,7 @@ function toGuide() {
         <div v-else-if="ans" class="fh-ans" data-testid="helper-answer" :data-kind="ans.a.kind" :data-via="ans.a.via">
           <p class="fh-ans-say">{{ ans.say }}</p>
           <button v-for="e in ans.es" :key="e.id" type="button" class="fh-hit" :class="{ off: !usable(e) }" data-testid="helper-ans-hit" :data-id="e.id"
-            @click="pick(e, ans.a.ask_id)">
+            @click="pick(e, ans.a.ask_id, 0)">
             <span class="fh-t">{{ titleOf(cat, e) }}</span>
             <small v-if="!usable(e)" class="fh-w">{{ why(reachOf(e)) }}</small>
             <small v-else-if="pathOf(cat, e).length > 1" class="fh-w">{{ pathOf(cat, e).join(' › ') }}</small>
@@ -304,7 +366,11 @@ function toGuide() {
             <button type="button" :class="{ on: voted === 'up' }" :aria-label="t('fh.up')" :aria-pressed="voted === 'up'" data-testid="helper-up" @click="vote('up')">👍</button>
             <button type="button" :class="{ on: voted === 'down' }" :aria-label="t('fh.down')" :aria-pressed="voted === 'down'" data-testid="helper-down" @click="vote('down')">👎</button>
           </div>
-          <form v-if="voted === 'down' && !noted" class="fh-note-box" data-testid="helper-note" @submit.prevent="sendNote">
+          <div v-if="voted === 'down' && !noted && !other" class="fh-wrongs" role="group" :aria-label="t('fh.w.q')" data-testid="helper-wrongs">
+            <span class="muted">{{ t('fh.w.q') }}</span>
+            <button v-for="w in WRONGS" :key="w" type="button" class="fh-chip" :data-testid="'helper-wrong-' + w" @click="wrongIs(w)">{{ t('fh.w.' + w) }}</button>
+          </div>
+          <form v-else-if="voted === 'down' && !noted" class="fh-note-box" data-testid="helper-note" @submit.prevent="sendNote">
             <input v-model="note" type="text" maxlength="200" :placeholder="t('fh.wrong')" :aria-label="t('fh.wrong')" data-testid="helper-note-text">
             <button type="submit" class="btn small" :disabled="!note.trim()" data-testid="helper-note-send">{{ t('fh.send') }}</button>
           </form>
@@ -315,7 +381,7 @@ function toGuide() {
         <section v-for="g in grouped" :key="g.g" class="fh-group">
           <h4>{{ t('fh.g.' + g.g) }}</h4>
           <button v-for="e in g.list" :key="e.id" type="button" class="fh-hit" :class="{ off: !usable(e), sel: flat[sel] === e }"
-            :data-testid="'helper-hit'" :data-id="e.id" @click="pick(e)" @mouseenter="sel = flat.indexOf(e)">
+            :data-testid="'helper-hit'" :data-id="e.id" @click="pick(e, 0, flat.indexOf(e) + 1)" @mouseenter="sel = flat.indexOf(e)">
             <span class="fh-t">{{ titleOf(cat, e) }}</span>
             <small v-if="!usable(e)" class="fh-w">{{ why(reachOf(e)) }}</small>
             <small v-else-if="pathOf(cat, e).length > 1" class="fh-w">{{ pathOf(cat, e).join(' › ') }}</small>
@@ -405,6 +471,8 @@ function toGuide() {
 .fh-vote button { background: none; border: 1px solid transparent; border-radius: 8px; padding: 2px 6px; font-size: 15px; cursor: pointer; filter: grayscale(.6); }
 .fh-vote button.on { border-color: #e0c9a6; background: #fff; filter: none; }
 .fh-note-box { display: flex; gap: 6px; margin-top: 6px; }
+.fh-wrongs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; font-size: 12.5px; }
+.fh-wrongs .fh-chip { background: #fff; border: 1px solid #e6d3b8; }
 .fh-note-box input { flex: 1; min-width: 0; padding: 6px 10px; border: 1px solid #e6d3b8; border-radius: 8px; font-size: 13.5px; background: #fff; }
 .fh-only { margin: 8px 4px; font-size: 13px; }
 .fh-search input:focus { outline: none; border-color: #a02c20; }

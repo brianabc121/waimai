@@ -34,6 +34,9 @@ type FollowNote struct {
 	Title string    `json:"title"`
 	At    time.Time `json:"at"`
 	By    PostFace  `json:"by"`
+	// BrandID: the brand's, for a store's: one the reader stops seeing takes
+	// its lines out of the page they stand on
+	BrandID int64 `json:"brand_id,omitempty"`
 
 	person, brand int64
 }
@@ -99,18 +102,18 @@ func (a *App) followNotes(ctx context.Context, fs []*followedAccount, from, to t
 		return nil, err
 	}
 	// $6 the people who tell their followers; $7 the brands, for a job the
-	// brands' stores
+	// brands' stores and $8 the brands: one a store put up under a brand the
+	// reader does not follow is not theirs to read here, and takes no place
+	// among the most (review bea0966 B56-14)
 	if err := read("job", `SELECT id, '', title, at, person, brand FROM (
 			SELECT j.id, j.title, j.published_at AS at, CASE WHEN j.poster = 'person' THEN j.customer_id ELSE 0 END AS person,
 				CASE WHEN j.poster = 'store' THEN coalesce(j.brand_id, mb.id, 0) ELSE 0 END AS brand`+jobFromSQL+`
 				LEFT JOIN brands mb ON mb.branch_id = j.branch_id AND mb.is_main AND j.brand_id IS NULL
-			WHERE (j.poster = 'person' AND j.customer_id = ANY($6) OR j.poster = 'store' AND j.branch_id = ANY($7))
+			WHERE (j.poster = 'person' AND j.customer_id = ANY($6) OR j.poster = 'store' AND j.branch_id = ANY($7) AND coalesce(j.brand_id, mb.id) = ANY($8))
 				AND `+jobLiveSQL+`) x`+window,
-		off, from, to, followNotesMax, month, telling, branches); err != nil {
+		off, from, to, followNotesMax, month, telling, branches, brands); err != nil {
 		return nil, err
 	}
-	// a store's job under a brand the reader does not follow is not theirs to read here
-	out = slices.DeleteFunc(out, func(n FollowNote) bool { return n.Kind == "job" && n.person == 0 && !slices.Contains(brands, n.brand) })
 	if err := read("house", `SELECT id, code, title, at, person, brand FROM (
 			SELECT h.id, h.code, h.title, coalesce(h.first_published_at, h.published_at) AS at, coalesce(h.customer_id, 0) AS person,
 				coalesce(h.brand_id, 0) AS brand
@@ -173,7 +176,7 @@ func (a *App) dressNotes(ctx context.Context, out []FollowNote) ([]FollowNote, e
 		if n := &out[i]; n.person != 0 {
 			n.By = pf[n.person]
 		} else {
-			n.By = bf[n.brand]
+			n.By, n.BrandID = bf[n.brand], n.brand
 		}
 	}
 	return out, nil

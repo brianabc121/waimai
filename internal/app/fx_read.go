@@ -154,7 +154,11 @@ type fxCountrySet struct {
 // The answers are kept 10 minutes, or until a price changes: fx_meta.version,
 // read at most every 15 seconds, is part of the key.
 var (
-	fxKept     = keep.New[any](10*time.Minute, 2000)
+	fxKept = keep.New[any](10*time.Minute, 2000)
+	// what a visitor chooses (their list, a country we have no money of, a
+	// pair and its range) is kept apart: made up over and over it filled the
+	// one store, and emptied it for everyone (review bea0966 B53-5)
+	fxKeptOwn  = keep.New[any](10*time.Minute, 2000)
 	fxVersions = keep.New[int64](15*time.Second, 1)
 )
 
@@ -162,9 +166,14 @@ var (
 func fxForget() {
 	fxVersions.Forget(nil)
 	fxKept.Forget(nil)
+	fxKeptOwn.Forget(nil)
 }
 
 func fxCached[T any](a *App, ctx context.Context, key string, work func(context.Context) (T, error)) (T, error) {
+	return fxCachedIn(a, ctx, fxKept, key, work)
+}
+
+func fxCachedIn[T any](a *App, ctx context.Context, kept *keep.Store[any], key string, work func(context.Context) (T, error)) (T, error) {
 	v, _, err := fxVersions.Get(ctx, "", func(ctx context.Context) (v int64, err error) {
 		err = a.DB.QueryRow(ctx, `SELECT version FROM fx_meta`).Scan(&v)
 		return v, err
@@ -172,7 +181,7 @@ func fxCached[T any](a *App, ctx context.Context, key string, work func(context.
 	if err != nil {
 		return work(ctx)
 	}
-	out, _, err := fxKept.Get(ctx, strconv.FormatInt(v, 10)+"|"+key, func(ctx context.Context) (any, error) { return work(ctx) })
+	out, _, err := kept.Get(ctx, strconv.FormatInt(v, 10)+"|"+key, func(ctx context.Context) (any, error) { return work(ctx) })
 	if err != nil {
 		var none T
 		return none, err
@@ -241,6 +250,17 @@ func (a *App) fxMallCountries(ctx context.Context) ([]string, error) {
 		out = append(out, c)
 	}
 	return out, rows.Err()
+}
+
+// fxMoneysOf is the moneys of the countries, in their order.
+func fxMoneysOf(countries []string) []string {
+	var out []string
+	for _, c := range countries {
+		if m := CurrencyOf(c); m != "" {
+			out = append(out, m)
+		}
+	}
+	return out
 }
 
 // fxSeries reads the prices of the moneys from a day on: by money, sorted
@@ -345,7 +365,7 @@ func fxShownCode(curs map[string]*fxCur, code string) bool {
 func fxParseList(s string, curs map[string]*fxCur) []string {
 	var out []string
 	seen := map[string]bool{}
-	for _, p := range strings.Split(s, ",") {
+	for _, p := range strings.SplitN(s, ",", fxListMax*4) {
 		c := strings.ToUpper(strings.TrimSpace(p))
 		if len(out) >= fxListMax {
 			break
@@ -401,12 +421,21 @@ func (a *App) FxBoardOf(ctx context.Context, in FxBoardIn) (*FxBoard, error) {
 	if lang == "" {
 		lang = "zh"
 	}
-	list := strings.ToUpper(strings.ReplaceAll(in.List, " ", ""))
-	if len(list) > fxListMax*4 {
-		list = list[:fxListMax*4]
+	kept, list := fxKept, ""
+	if strings.TrimSpace(in.List) != "" {
+		// the money we know in it, in its order: letters that are none make no
+		// answer of their own
+		curs, err := fxCached(a, ctx, "curs", a.fxCurrencies)
+		if err != nil {
+			return nil, err
+		}
+		list = strings.Join(fxParseList(in.List, curs), ",")
+	}
+	if list != "" || CurrencyOf(country) == "" {
+		kept = fxKeptOwn
 	}
 	key := fmt.Sprintf("board|%s|%s|%s|%s", country, from, list, lang)
-	return fxCached(a, ctx, key, func(ctx context.Context) (*FxBoard, error) { return a.fxBoard(ctx, country, from, list, lang) })
+	return fxCachedIn(a, ctx, kept, key, func(ctx context.Context) (*FxBoard, error) { return a.fxBoard(ctx, country, from, list, lang) })
 }
 
 func (a *App) fxBoard(ctx context.Context, country, from, list, lang string) (*FxBoard, error) {
@@ -454,11 +483,7 @@ func (a *App) fxBoard(ctx context.Context, country, from, list, lang string) (*F
 			if err != nil {
 				return nil, err
 			}
-			for _, c := range cs {
-				if m := CurrencyOf(c); m != "" {
-					mall = append(mall, m)
-				}
-			}
+			mall = fxMoneysOf(cs)
 		}
 		majors, near := fxDefaultList(country, local, mall)
 		for _, c := range majors {
@@ -477,6 +502,11 @@ func (a *App) fxBoard(ctx context.Context, country, from, list, lang string) (*F
 		return nil, err
 	}
 	b.Hero = fxRowOf(fxPoints(series, hero, local), hero, local, curs)
+	if b.Hero != nil && fxHidden(b.Hero.Day) {
+		// HL31 is the big card's too: no price for over 15 days is no price
+		// (review bea0966 F28-1)
+		b.Hero = nil
+	}
 	if b.Hero != nil {
 		b.Day = b.Hero.Day
 	}
@@ -574,7 +604,7 @@ func (a *App) FxHistoryOf(ctx context.Context, base, quote, rng, lang string) (*
 		lang = "zh"
 	}
 	key := fmt.Sprintf("history|%s|%s|%s|%s", base, quote, rng, lang)
-	return fxCached(a, ctx, key, func(ctx context.Context) (*FxHistory, error) { return a.fxHistory(ctx, base, quote, rng, lang) })
+	return fxCachedIn(a, ctx, fxKeptOwn, key, func(ctx context.Context) (*FxHistory, error) { return a.fxHistory(ctx, base, quote, rng, lang) })
 }
 
 func (a *App) fxHistory(ctx context.Context, base, quote, rng, lang string) (*FxHistory, error) {

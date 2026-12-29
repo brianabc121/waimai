@@ -40,49 +40,78 @@ const themePresetNameMax = 20
 var themePresets atomic.Pointer[map[string][]ThemePreset]
 
 // themePresetsFrom is the server whose database the schemes are read from
-// again; themePresetsAsked when it was last asked for a scheme not known,
-// and themePresetsRead when that was answered, one at a time.
+// again; themePresetsNow the reading under way for a scheme not known, one
+// at a time, and themePresetsLast the one that ended last.
 var (
 	themePresetsFrom atomic.Pointer[App]
-	themePresetsOne  sync.Mutex
-	themePresetsAsked,
-	themePresetsRead time.Time
+	themePresetsMu   sync.Mutex
+	themePresetsNow,
+	themePresetsLast *presetsRead
 )
 
-// themePresetsAskEvery is how often at most a scheme not known sends this
-// process to the database (a look may name one there never was).
-const themePresetsAskEvery = 2 * time.Second
+type presetsRead struct {
+	began, ended time.Time
+	ok           bool
+	done         chan struct{}
+}
+
+// themePresetsAfterBad is how long this process does not go to the database
+// for a scheme not known after it could not read them.
+const themePresetsAfterBad = 2 * time.Second
 
 // schemeAddedElsewhere reads the platform's schemes again for a look that
 // names one this process does not know: the platform may have added it
 // through another server since the last read (the worker read them only
 // at its start, and a second API server up to a minute late: the store's
 // own words were then never translated, and its guests saw classic;
-// review 21f1e0c B39-2). One asking while another reads waits for it and
-// looks again too (review d70f746 B38…-10: it was told there is no such
-// scheme, and its guest saw classic). It says whether they were read.
+// review 21f1e0c B39-2). One asking while another reads waits for it
+// (review d70f746 B38…-10), and those who came after it began then share a
+// new reading: the scheme may have been added in between (review bea0966
+// B38…B36-8). When the database does not answer, all who wait are done with
+// the one reading that failed; they had queued, three seconds each, one after
+// the other (B38…B36-1). It says whether they were read.
 func schemeAddedElsewhere() bool {
 	a := themePresetsFrom.Load()
 	if a == nil {
 		return false
 	}
 	asked := time.Now()
-	themePresetsOne.Lock()
-	defer themePresetsOne.Unlock()
-	if themePresetsRead.After(asked) {
-		return true
+	for {
+		themePresetsMu.Lock()
+		r, last := themePresetsNow, themePresetsLast
+		if r == nil {
+			if last != nil && !last.ok && time.Since(last.ended) < themePresetsAfterBad {
+				themePresetsMu.Unlock()
+				return false
+			}
+			r = &presetsRead{began: time.Now(), done: make(chan struct{})}
+			themePresetsNow = r
+			themePresetsMu.Unlock()
+			return a.readPresets(r)
+		}
+		themePresetsMu.Unlock()
+		<-r.done
+		if !r.ok || !r.began.Before(asked) {
+			return r.ok
+		}
 	}
-	if time.Since(themePresetsAsked) < themePresetsAskEvery {
-		return false
-	}
-	themePresetsAsked = time.Now()
+}
+
+// readPresets is one reading; those waiting for it go on as it ends.
+func (a *App) readPresets(r *presetsRead) bool {
+	defer func() {
+		themePresetsMu.Lock()
+		r.ended, themePresetsNow, themePresetsLast = time.Now(), nil, r
+		themePresetsMu.Unlock()
+		close(r.done)
+	}()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	if err := a.LoadThemePresets(ctx); err != nil {
 		log.Printf("theme presets: %v", err)
 		return false
 	}
-	themePresetsRead = time.Now()
+	r.ok = true
 	return true
 }
 

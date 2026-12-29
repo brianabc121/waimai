@@ -4,7 +4,7 @@
 // platform sets the amounts per currency in the back office.
 import { computed, ref } from 'vue'
 import { t } from '../../i18n'
-import { ccyName, dayText, fixed, loadCurrencies, type RateCurrency } from '../../rates'
+import { amountText, ccyName, dayText, fixed, loadCurrencies, type RateCurrency } from '../../rates'
 
 const props = defineProps<{ base: string; quote: string; v: number; day: string }>()
 const curs = ref<Record<string, RateCurrency>>({})
@@ -20,11 +20,11 @@ const dg = (c: string) => curs.value[c]?.digits ?? 2
     <div class="xr-amts">
       <table v-if="fwd.length" class="xr-table">
         <thead><tr><th>{{ ccyName(base) }} {{ base }}</th><th>{{ ccyName(quote) }} {{ quote }}</th></tr></thead>
-        <tbody><tr v-for="[x, y] in fwd" :key="x"><td>{{ fixed(x, 0) }}</td><td><b>{{ fixed(y, dg(quote)) }}</b></td></tr></tbody>
+        <tbody><tr v-for="[x, y] in fwd" :key="x"><td>{{ amountText(x) }}</td><td><b>{{ fixed(y, dg(quote)) }}</b></td></tr></tbody>
       </table>
       <table v-if="back.length" class="xr-table">
         <thead><tr><th>{{ ccyName(quote) }} {{ quote }}</th><th>{{ ccyName(base) }} {{ base }}</th></tr></thead>
-        <tbody><tr v-for="[x, y] in back" :key="x"><td>{{ fixed(x, 0) }}</td><td><b>{{ fixed(y, dg(base)) }}</b></td></tr></tbody>
+        <tbody><tr v-for="[x, y] in back" :key="x"><td>{{ amountText(x) }}</td><td><b>{{ fixed(y, dg(base)) }}</b></td></tr></tbody>
       </table>
     </div>
   </section>

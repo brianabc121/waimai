@@ -86,11 +86,11 @@ async function copy(n: string) { await copyText(n); copied.value = n; setTimeout
       <small v-if="error" class="bad" data-testid="yp-item-error">{{ error }}</small>
     </div>
     <div class="ypi-end">
-      <a v-if="e.store && !e.hire && !small" class="yb solid" :href="still ? undefined : storePath(e.store)" data-testid="yp-item-order" @click.prevent="order">{{ t('yp.order') }}</a>
+      <a v-if="e.store && !e.hire && !small" class="yb solid" :href="still ? undefined : storePath(e.store)" data-testid="yp-item-order" @click.prevent="order">{{ t(e.homes ? 'yp.homes' : 'yp.order') }}</a>
       <span class="ypi-n"><span :title="t('yp.recs', { n: e.recs })">👍 {{ e.recs }}</span><span :title="t('yp.comments_n', { n: e.comments })">💬 {{ e.comments }}</span></span>
-      <button v-if="e.phones && !nums" type="button" class="yb" :disabled="busy || still" data-testid="yp-reveal" @click="reveal">
+      <button v-if="(e.phones || e.accounts) && !nums" type="button" class="yb" :disabled="busy || still" data-testid="yp-reveal" @click="reveal">
         <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z" /></svg>
-        {{ t('yp.reveal') }}</button>
+        {{ t(e.phones ? 'yp.reveal' : 'yp.reveal_acct') }}</button>
       <button v-if="e.ask && !small" type="button" class="yb" :disabled="still" data-testid="yp-item-ask" @click="askIt">
         <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z" /></svg>
         {{ t('yp.chat') }}</button>

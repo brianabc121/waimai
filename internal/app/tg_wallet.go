@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"fmt"
-	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -213,8 +212,9 @@ type TgTopupInput struct {
 // proofFree holds the photo of a transfer and says whether it is the
 // merchant's own, and whether a transfer sent in before has it: a top-up or
 // a payment of the fees (W76), or the same picture a person's top-up of
-// their 个人推广金 (W83). Held, two sent at once with the same photo wait
-// for each other, here and in SubmitFeePayment.
+// their 个人推广金 (W83); one taken back or turned down does not count
+// (shotCounts). Held, two sent at once with the same photo wait for each
+// other, here and in SubmitFeePayment.
 func proofFree(ctx context.Context, tx pgx.Tx, proofID, merchantID int64) (own, used bool, err error) {
 	var id int64
 	err = tx.QueryRow(ctx, `SELECT f.id FROM fee_files f WHERE f.id = $1 AND f.kind = 'proof' AND f.merchant_id = $2 FOR UPDATE`,
@@ -224,8 +224,8 @@ func proofFree(ctx context.Context, tx pgx.Tx, proofID, merchantID int64) (own, 
 	} else if err != nil {
 		return false, false, err
 	}
-	err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM fee_payments WHERE proof_file = $1)
-		OR EXISTS (SELECT 1 FROM tg_topups WHERE proof_file = $1)`, id).Scan(&used)
+	err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM fee_payments WHERE proof_file = $1 AND `+shotCounts+`)
+		OR EXISTS (SELECT 1 FROM tg_topups WHERE proof_file = $1 AND `+shotCounts+`)`, id).Scan(&used)
 	if err != nil || used {
 		return true, used, err
 	}
@@ -373,7 +373,6 @@ func (a *App) ConfirmTgTopup(ctx context.Context, actor AdminActor, id, amount i
 	if err := needIdem(idemKey); err != nil {
 		return nil, err
 	}
-	var fresh bool
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		var p TgTopup
 		err := tx.QueryRow(ctx, `SELECT merchant_id, branch_id, currency, amount, status FROM tg_topups WHERE id = $1 FOR UPDATE`, id).
@@ -409,17 +408,15 @@ func (a *App) ConfirmTgTopup(ctx context.Context, actor AdminActor, id, amount i
 			"currency": p.Currency, "said": p.Amount, "confirmed": x, "note": note}); err != nil {
 			return err
 		}
-		fresh = true
+		if err := tgTopupNote(ctx, tx, id); err != nil {
+			return err
+		}
 		return idemSave(ctx, tx, scope, idemKey, true)
 	})
 	if err != nil {
 		return nil, err
 	}
-	p, err := a.tgTopup(ctx, id, true)
-	if err == nil && fresh {
-		a.tgTopupNote(ctx, p)
-	}
-	return p, err
+	return a.tgTopup(ctx, id, true)
 }
 
 // RejectTgTopup sends a top-up back with why (nothing arrived, the photo is
@@ -429,7 +426,6 @@ func (a *App) RejectTgTopup(ctx context.Context, actor AdminActor, id int64, not
 	if err != nil {
 		return nil, err
 	}
-	var told bool
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		var status, was string
 		var merchant int64
@@ -449,17 +445,15 @@ func (a *App) RejectTgTopup(ctx context.Context, actor AdminActor, id int64, not
 			WHERE id = $1`, id, actor.ID, note); err != nil {
 			return err
 		}
-		told = true
-		return adminAudit(ctx, tx, actor, "tg.topup_rejected", "tg_topup", id, map[string]any{"merchant": merchant, "note": note})
+		if err := adminAudit(ctx, tx, actor, "tg.topup_rejected", "tg_topup", id, map[string]any{"merchant": merchant, "note": note}); err != nil {
+			return err
+		}
+		return tgTopupNote(ctx, tx, id)
 	})
 	if err != nil {
 		return nil, err
 	}
-	p, err := a.tgTopup(ctx, id, true)
-	if err == nil && told {
-		a.tgTopupNote(ctx, p)
-	}
-	return p, err
+	return a.tgTopup(ctx, id, true)
 }
 
 // RevokeTgTopup takes back a top-up that was confirmed by mistake (W76): a
@@ -473,7 +467,6 @@ func (a *App) RevokeTgTopup(ctx context.Context, actor AdminActor, id int64, not
 	if err := needIdem(idemKey); err != nil {
 		return nil, err
 	}
-	var fresh bool
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		var p TgTopup
 		var x *int64
@@ -521,17 +514,15 @@ func (a *App) RevokeTgTopup(ctx context.Context, actor AdminActor, id int64, not
 			"currency": p.Currency, "amount": *x, "note": note, "balance_before": bal.Balance, "balance_after": bal.Balance - *x}); err != nil {
 			return err
 		}
-		fresh = true
+		if err := tgTopupNote(ctx, tx, id); err != nil {
+			return err
+		}
 		return idemSave(ctx, tx, scope, idemKey, true)
 	})
 	if err != nil {
 		return nil, err
 	}
-	p, err := a.tgTopup(ctx, id, true)
-	if err == nil && fresh {
-		a.tgTopupNote(ctx, p)
-	}
-	return p, err
+	return a.tgTopup(ctx, id, true)
 }
 
 // TgReceiptInput is money for the ads the platform got without the
@@ -614,17 +605,16 @@ func (a *App) RecordTgReceipt(ctx context.Context, actor AdminActor, merchantID 
 		if err := bookTgPay(ctx, tx, id, merchantID, branchID, in.Currency, in.Amount, actor, in.Note); err != nil {
 			return err
 		}
-		return adminAudit(ctx, tx, actor, "tg.receipt", "tg_topup", id, map[string]any{"merchant": merchantID, "currency": in.Currency,
-			"amount": in.Amount, "method": in.Method, "note": in.Note})
+		if err := adminAudit(ctx, tx, actor, "tg.receipt", "tg_topup", id, map[string]any{"merchant": merchantID, "currency": in.Currency,
+			"amount": in.Amount, "method": in.Method, "note": in.Note}); err != nil {
+			return err
+		}
+		return tgTopupNote(ctx, tx, id)
 	})
 	if err != nil {
 		return nil, err
 	}
-	p, err := a.tgTopup(ctx, id, true)
-	if err == nil {
-		a.tgTopupNote(ctx, p)
-	}
-	return p, err
+	return a.tgTopup(ctx, id, true)
 }
 
 // ---- paid back (TG47) ----
@@ -848,8 +838,8 @@ type TgRefundPay struct {
 // was asked, and what the 推广金 holds.
 func (a *App) PayTgRefund(ctx context.Context, actor AdminActor, id int64, in TgRefundPay, idemKey string) (*TgRefund, error) {
 	in.TransferRef, in.Note = strings.TrimSpace(in.TransferRef), strings.TrimSpace(in.Note)
-	if _, err := time.Parse("2006-01-02", in.PaidOn); err != nil {
-		return nil, ErrValidation("the date paid must be like 2026-12-05")
+	if err := paidOnOK(in.PaidOn); err != nil {
+		return nil, err
 	}
 	if in.TransferRef == "" || len([]rune(in.TransferRef)) > 100 {
 		return nil, ErrValidation("give the transfer reference")
@@ -863,7 +853,6 @@ func (a *App) PayTgRefund(ctx context.Context, actor AdminActor, id int64, in Tg
 	if err := needIdem(idemKey); err != nil {
 		return nil, err
 	}
-	var fresh bool
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		var r TgRefund
 		err := tx.QueryRow(ctx, `SELECT merchant_id, branch_id, currency, amount, status FROM tg_refunds WHERE id = $1 FOR UPDATE`, id).
@@ -919,17 +908,15 @@ func (a *App) PayTgRefund(ctx context.Context, actor AdminActor, id int64, in Tg
 			"balance_before": bal.Balance, "balance_after": bal.Balance - x}); err != nil {
 			return err
 		}
-		fresh = true
+		if err := tgRefundNote(ctx, tx, id); err != nil {
+			return err
+		}
 		return idemSave(ctx, tx, scope, idemKey, true)
 	})
 	if err != nil {
 		return nil, err
 	}
-	r, err := a.tgRefund(ctx, id, true)
-	if err == nil && fresh {
-		a.tgRefundNote(ctx, r)
-	}
-	return r, err
+	return a.tgRefund(ctx, id, true)
 }
 
 // RejectTgRefund turns a request down with why: nothing is booked.
@@ -938,7 +925,6 @@ func (a *App) RejectTgRefund(ctx context.Context, actor AdminActor, id int64, no
 	if err != nil {
 		return nil, err
 	}
-	var told bool
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		var status, was string
 		var merchant int64
@@ -958,17 +944,15 @@ func (a *App) RejectTgRefund(ctx context.Context, actor AdminActor, id int64, no
 			WHERE id = $1`, id, actor.ID, note); err != nil {
 			return err
 		}
-		told = true
-		return adminAudit(ctx, tx, actor, "tg.refund_rejected", "tg_refund", id, map[string]any{"merchant": merchant, "note": note})
+		if err := adminAudit(ctx, tx, actor, "tg.refund_rejected", "tg_refund", id, map[string]any{"merchant": merchant, "note": note}); err != nil {
+			return err
+		}
+		return tgRefundNote(ctx, tx, id)
 	})
 	if err != nil {
 		return nil, err
 	}
-	r, err := a.tgRefund(ctx, id, true)
-	if err == nil && told {
-		a.tgRefundNote(ctx, r)
-	}
-	return r, err
+	return a.tgRefund(ctx, id, true)
 }
 
 // RevokeTgRefund takes back a payment back that was written by mistake
@@ -982,7 +966,6 @@ func (a *App) RevokeTgRefund(ctx context.Context, actor AdminActor, id int64, no
 	if err := needIdem(idemKey); err != nil {
 		return nil, err
 	}
-	var fresh bool
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		var r TgRefund
 		var x *int64
@@ -1022,17 +1005,15 @@ func (a *App) RevokeTgRefund(ctx context.Context, actor AdminActor, id int64, no
 			"currency": r.Currency, "amount": *x, "note": note}); err != nil {
 			return err
 		}
-		fresh = true
+		if err := tgRefundNote(ctx, tx, id); err != nil {
+			return err
+		}
 		return idemSave(ctx, tx, scope, idemKey, true)
 	})
 	if err != nil {
 		return nil, err
 	}
-	r, err := a.tgRefund(ctx, id, true)
-	if err == nil && fresh {
-		a.tgRefundNote(ctx, r)
-	}
-	return r, err
+	return a.tgRefund(ctx, id, true)
 }
 
 // ---- reading it ----
@@ -1082,6 +1063,7 @@ func (a *App) tgWallets(ctx context.Context, platform bool, where string, args .
 
 // TgLine is a line of a 推广金's book: what a journal did to what it holds.
 type TgLine struct {
+	ID        int64     `json:"id"` // to go on from (before)
 	JournalID int64     `json:"journal_id"`
 	Kind      string    `json:"kind"`
 	Amount    int64     `json:"amount"`
@@ -1095,16 +1077,19 @@ type TgLine struct {
 
 const tgLinePage = 200
 
-func (a *App) tgLines(ctx context.Context, platform bool, merchantID int64, currency string) ([]TgLine, error) {
+// tgLines is a page of a merchant's book of a currency, the newest first:
+// before 0 is the first page, else the lines written before that one; more
+// says there are older ones.
+func (a *App) tgLines(ctx context.Context, platform bool, merchantID int64, currency string, before int64) ([]TgLine, bool, error) {
 	out := []TgLine{}
-	err := rowsEach(ctx, a.DB, `SELECT j.id, j.kind, p.amount, p.balance_after, j.note, COALESCE(u.display_name, ''), j.created_at,
+	err := rowsEach(ctx, a.DB, `SELECT p.id, j.id, j.kind, p.amount, p.balance_after, j.note, COALESCE(u.display_name, ''), j.created_at,
 			COALESCE(substring(j.idem_key from ':([0-9]+)$')::bigint, 0)
 		FROM wallet_accounts w JOIN wallet_postings p ON p.account_id = w.id JOIN wallet_journals j ON j.id = p.journal_id
 		LEFT JOIN users u ON u.id = j.actor_id AND j.actor_type = 'admin'
-		WHERE w.merchant_id = $1 AND w.currency = $2 AND w.kind = 'tg_balance'
-		ORDER BY p.id DESC LIMIT `+fmt.Sprint(tgLinePage), []any{merchantID, currency}, func(r pgx.Rows) error {
+		WHERE w.merchant_id = $1 AND w.currency = $2 AND w.kind = 'tg_balance' AND ($3::bigint = 0 OR p.id < $3)
+		ORDER BY p.id DESC LIMIT `+fmt.Sprint(tgLinePage+1), []any{merchantID, currency, before}, func(r pgx.Rows) error {
 		var l TgLine
-		if err := r.Scan(&l.JournalID, &l.Kind, &l.Amount, &l.After, &l.Note, &l.By, &l.At, &l.Of); err != nil {
+		if err := r.Scan(&l.ID, &l.JournalID, &l.Kind, &l.Amount, &l.After, &l.Note, &l.By, &l.At, &l.Of); err != nil {
 			return err
 		}
 		if !platform {
@@ -1113,27 +1098,41 @@ func (a *App) tgLines(ctx context.Context, platform bool, merchantID int64, curr
 		out = append(out, l)
 		return nil
 	})
-	return out, err
+	if len(out) > tgLinePage {
+		return out[:tgLinePage], true, err
+	}
+	return out, false, err
+}
+
+// TgBefore is where each list of a page of 推广金 goes on from (its last
+// row's id); 0: its first page.
+type TgBefore struct {
+	Lines   int64
+	Topups  int64
+	Refunds int64
 }
 
 // TgPage is a store's page of its merchant's 推广金: every currency's
 // wallet, and of one (the store's unless asked) its book, its top-ups and
 // its requests to be paid back.
 type TgPage struct {
-	Currency string        `json:"currency"`
-	Timezone string        `json:"timezone"` // the store's, for the times on the page
-	Wallets  []TgWallet    `json:"wallets"`
-	Lines    []TgLine      `json:"lines"`
-	Topups   *TgTopupList  `json:"topups"`
-	Refunds  *TgRefundList `json:"refunds"`
+	Currency string     `json:"currency"`
+	Timezone string     `json:"timezone"` // the store's, for the times on the page
+	Wallets  []TgWallet `json:"wallets"`
+	Lines    []TgLine   `json:"lines"`
+	// LinesMore: there are older lines than these.
+	LinesMore bool          `json:"lines_more"`
+	Topups    *TgTopupList  `json:"topups"`
+	Refunds   *TgRefundList `json:"refunds"`
 	// Balance and FeeDue are the merchant's two other books with the
 	// platform in the currency, shown beside it and never set against it.
 	MerchantBalance int64 `json:"merchant_balance"`
 	FeeDue          int64 `json:"fee_due"`
 }
 
-// MerchantTg is the store's page of its merchant's 推广金.
-func (a *App) MerchantTg(ctx context.Context, branchID int64, currency string) (*TgPage, error) {
+// MerchantTg is the store's page of its merchant's 推广金, each list from
+// where before says.
+func (a *App) MerchantTg(ctx context.Context, branchID int64, currency string, before TgBefore) (*TgPage, error) {
 	b, err := a.BranchByID(ctx, branchID)
 	if err != nil {
 		return nil, err
@@ -1145,13 +1144,15 @@ func (a *App) MerchantTg(ctx context.Context, branchID int64, currency string) (
 	if out.Wallets, err = a.tgWallets(ctx, false, `w.merchant_id = $1`, b.MerchantID); err != nil {
 		return nil, err
 	}
-	if out.Lines, err = a.tgLines(ctx, false, b.MerchantID, out.Currency); err != nil {
+	if out.Lines, out.LinesMore, err = a.tgLines(ctx, false, b.MerchantID, out.Currency, before.Lines); err != nil {
 		return nil, err
 	}
-	if out.Topups, err = a.listTgTopups(ctx, false, `p.merchant_id = $1 AND p.currency = $2`, b.MerchantID, out.Currency); err != nil {
+	if out.Topups, err = a.listTgTopups(ctx, false, `p.merchant_id = $1 AND p.currency = $2 AND ($3::bigint = 0 OR p.id < $3)`,
+		b.MerchantID, out.Currency, before.Topups); err != nil {
 		return nil, err
 	}
-	if out.Refunds, err = a.listTgRefunds(ctx, false, `r.merchant_id = $1 AND r.currency = $2`, b.MerchantID, out.Currency); err != nil {
+	if out.Refunds, err = a.listTgRefunds(ctx, false, `r.merchant_id = $1 AND r.currency = $2 AND ($3::bigint = 0 OR r.id < $3)`,
+		b.MerchantID, out.Currency, before.Refunds); err != nil {
 		return nil, err
 	}
 	err = a.DB.QueryRow(ctx, `SELECT COALESCE((SELECT w.balance FROM wallet_accounts w WHERE w.merchant_id = $1 AND w.kind = 'mb_balance'
@@ -1164,15 +1165,17 @@ func (a *App) MerchantTg(ctx context.Context, branchID int64, currency string) (
 type TgBoard struct {
 	Wallets []TgWallet `json:"wallets"`
 	// Lines: one merchant's book of one currency, when both are asked.
-	Lines   []TgLine `json:"lines,omitempty"`
-	Topups  int      `json:"topups_waiting"`
-	Refunds int      `json:"refunds_waiting"`
+	Lines []TgLine `json:"lines,omitempty"`
+	// LinesMore: there are older ones than these.
+	LinesMore bool `json:"lines_more,omitempty"`
+	Topups    int  `json:"topups_waiting"`
+	Refunds   int  `json:"refunds_waiting"`
 }
 
 // AdminTgWallets lists every merchant's 推广金, the largest first; q:
 // merchants whose name has it; merchantID above 0: that merchant's only,
-// and with a currency its book.
-func (a *App) AdminTgWallets(ctx context.Context, q string, merchantID int64, currency string) (*TgBoard, error) {
+// and with a currency its book (before: the lines older than that one).
+func (a *App) AdminTgWallets(ctx context.Context, q string, merchantID int64, currency string, before int64) (*TgBoard, error) {
 	q = strings.TrimSpace(q)
 	if len([]rune(q)) > 60 {
 		return nil, ErrValidation("the search is at most 60 characters")
@@ -1184,7 +1187,7 @@ func (a *App) AdminTgWallets(ctx context.Context, q string, merchantID int64, cu
 		return nil, err
 	}
 	if currency = strings.ToUpper(strings.TrimSpace(currency)); merchantID > 0 && currency != "" {
-		if out.Lines, err = a.tgLines(ctx, true, merchantID, currency); err != nil {
+		if out.Lines, out.LinesMore, err = a.tgLines(ctx, true, merchantID, currency, before); err != nil {
 			return nil, err
 		}
 	}
@@ -1195,18 +1198,27 @@ func (a *App) AdminTgWallets(ctx context.Context, q string, merchantID int64, cu
 
 // ---- telling the merchant ----
 
-func (a *App) tgHolds(ctx context.Context, merchantID int64, currency string) int64 {
+func tgHolds(ctx context.Context, q Querier, merchantID int64, currency string) (int64, error) {
 	var bal int64
-	if err := a.DB.QueryRow(ctx, `SELECT COALESCE((SELECT w.balance FROM wallet_accounts w WHERE w.merchant_id = $1
-		AND w.kind = 'tg_balance' AND w.currency = $2), 0)`, merchantID, currency).Scan(&bal); err != nil {
-		log.Printf("tg: balance of merchant %d: %v", merchantID, err)
-	}
-	return bal
+	err := q.QueryRow(ctx, `SELECT COALESCE((SELECT w.balance FROM wallet_accounts w WHERE w.merchant_id = $1
+		AND w.kind = 'tg_balance' AND w.currency = $2), 0)`, merchantID, currency).Scan(&bal)
+	return bal, wrap("the 推广金 of a merchant", err)
 }
 
-// tgTopupNote tells the merchant what the platform did with a top-up.
-func (a *App) tgTopupNote(ctx context.Context, p *TgTopup) {
-	left := fmtMoney(a.tgHolds(ctx, p.MerchantID, p.Currency), p.Currency)
+// tgTopupNote tells the merchant what the platform did with a top-up, as it
+// is once the transaction is in: queued with the change, so that a request
+// cut off does not lose it, and asked for again with the same key nothing
+// more is said (review bea0966 B50a-4, B50a-17).
+func tgTopupNote(ctx context.Context, tx pgx.Tx, id int64) error {
+	p, err := scanTgTopup(tx.QueryRow(ctx, `SELECT `+tgTopupCols+tgTopupFrom+` WHERE p.id = $1`, id), true)
+	if err != nil {
+		return wrap("推广金 top-up note", err)
+	}
+	holds, err := tgHolds(ctx, tx, p.MerchantID, p.Currency)
+	if err != nil {
+		return err
+	}
+	left := fmtMoney(holds, p.Currency)
 	var zh, en string
 	switch p.Status {
 	case "confirmed":
@@ -1227,15 +1239,23 @@ func (a *App) tgTopupNote(ctx context.Context, p *TgTopup) {
 		zh = fmt.Sprintf("【推广金】之前确认的充值 %s 已撤销：%s。推广金现在 %s。", x, p.RevokeNote, left)
 		en = fmt.Sprintf("[Ads credit] The top-up of %s confirmed before was taken back: %s. Your ads credit holds %s now.", x, p.RevokeNote, left)
 	default:
-		return
+		return nil
 	}
-	a.feeNote(ctx, p.MerchantID, zh+"\n"+en)
+	return feeNoteTx(ctx, tx, p.MerchantID, zh+"\n"+en)
 }
 
 // tgRefundNote tells the merchant what the platform did with a request to
 // be paid back.
-func (a *App) tgRefundNote(ctx context.Context, r *TgRefund) {
-	left := fmtMoney(a.tgHolds(ctx, r.MerchantID, r.Currency), r.Currency)
+func tgRefundNote(ctx context.Context, tx pgx.Tx, id int64) error {
+	r, err := scanTgRefund(tx.QueryRow(ctx, `SELECT `+tgRefundCols+tgRefundFrom+` WHERE r.id = $1`, id), true)
+	if err != nil {
+		return wrap("推广金 refund note", err)
+	}
+	holds, err := tgHolds(ctx, tx, r.MerchantID, r.Currency)
+	if err != nil {
+		return err
+	}
+	left := fmtMoney(holds, r.Currency)
 	var zh, en string
 	switch r.Status {
 	case "paid":
@@ -1253,7 +1273,7 @@ func (a *App) tgRefundNote(ctx context.Context, r *TgRefund) {
 		zh = fmt.Sprintf("【推广金】之前记的退回 %s 已撤销：%s。推广金现在 %s。", x, r.RevokeNote, left)
 		en = fmt.Sprintf("[Ads credit] The payment back of %s written before was taken back: %s. Your ads credit holds %s now.", x, r.RevokeNote, left)
 	default:
-		return
+		return nil
 	}
-	a.feeNote(ctx, r.MerchantID, zh+"\n"+en)
+	return feeNoteTx(ctx, tx, r.MerchantID, zh+"\n"+en)
 }

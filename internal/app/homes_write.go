@@ -173,10 +173,13 @@ type HouseIn struct {
 	Pets      string          `json:"pets"`
 	Roommates *HouseRoommates `json:"roommates"`
 	// money, only shown: the rent a month or the price, minor units
-	Price   int64     `json:"price"`
-	Advance *int      `json:"advance_months"`
-	Deposit *int      `json:"deposit_months"`
-	Fees    HouseFees `json:"fees"`
+	Price int64 `json:"price"`
+	// Currency: what the form showed beside the price; another than the
+	// home's country has and nothing is saved (none: not checked)
+	Currency string    `json:"currency,omitempty"`
+	Advance  *int      `json:"advance_months"`
+	Deposit  *int      `json:"deposit_months"`
+	Fees     HouseFees `json:"fees"`
 	// for sale (FY16)
 	TitleType string `json:"title_type"`
 	ForeignOK string `json:"foreign_ok"`
@@ -206,6 +209,10 @@ type HouseIn struct {
 
 // HouseMsgrsMap are the apps the number is on (FY34): whatsapp, viber, … → the id there.
 type HouseMsgrsMap map[string]string
+
+// houseCutDays: a price is called cut when it is under the lowest one asked
+// in so many days.
+const houseCutDays = 30
 
 func houseMonths(p *int, name string) error {
 	if p != nil && (*p < 0 || *p > 24) {
@@ -275,7 +282,8 @@ func (in *HouseIn) clean(r HouseRules, store bool) error {
 		return ErrValidation("say where it is")
 	case in.Beds < 0 || in.Beds > 20 || in.Baths < 0 || in.Baths > 20:
 		return ErrValidation("bedrooms and bathrooms are 0 to 20")
-	case !(in.SizeSqm > 0 && in.SizeSqm <= 100000):
+	case !(in.SizeSqm >= 0.1 && in.SizeSqm <= 100000):
+		// kept to a tenth: less than one is none (review bea0966 B51a-9)
 		return ErrValidation("the floor area in square metres")
 	case in.Deal == "rent" && !slices.Contains([]string{"full", "half", "none"}, in.Furnish), in.Deal != "rent" && !slices.Contains([]string{"", "full", "half", "none"}, in.Furnish):
 		return ErrValidation("say how furnished it is")
@@ -379,11 +387,9 @@ func (in *HouseIn) clean(r HouseRules, store bool) error {
 		}
 		in.Advance, in.Deposit, in.MinMonths, in.Fees.Utilities, in.Fees.Internet = nil, nil, nil, HouseFee{}, HouseFee{}
 	}
-	if in.MoveIn != "" {
-		d, err := time.Parse("2006-01-02", in.MoveIn)
-		if err != nil || d.Before(time.Now().AddDate(0, 0, -1)) || d.After(time.Now().AddDate(1, 0, 0)) {
-			return ErrValidation("the day one can move in is within a year from today")
-		}
+	// (a day gone by is the writers' to turn back: houseMoveDay)
+	if err := houseMoveDay(in.MoveIn, in.MoveIn); err != nil {
+		return err
 	}
 	for i, v := range in.Videos {
 		if v.ID <= 0 || !slices.Contains(houseVideoNames, v.Name) {
@@ -415,6 +421,21 @@ func (in *HouseIn) clean(r HouseRules, store bool) error {
 	in.Msgrs = msgrs
 	if !in.ShowPhone {
 		in.Msgrs = HouseMsgrsMap{}
+	}
+	return nil
+}
+
+// houseMoveDay checks the day one moves in: within a year from today, or
+// the one there was. A day that has gone by since it was written says "any
+// day", and does not keep its owner from changing the price (FY30; review
+// bea0966 B51a-1, F26a-27).
+func houseMoveDay(day, was string) error {
+	if day == "" {
+		return nil
+	}
+	d, err := time.Parse("2006-01-02", day)
+	if err != nil || d.After(time.Now().AddDate(1, 0, 0)) || day != was && d.Before(time.Now().AddDate(0, 0, -1)) {
+		return ErrValidation("the day one can move in is within a year from today")
 	}
 	return nil
 }
@@ -519,9 +540,13 @@ type HouseForm struct {
 	DayMax  int        `json:"today_max"`
 	// Held: the next one is looked at first (a new account's first few)
 	Held bool `json:"held"`
+	// New: the account is new, so LiveMax is a new account's
+	New bool `json:"new,omitempty"`
 }
 
-// HouseFormOf answers the form for a customer at a place.
+// HouseFormOf answers the form for a customer at a place: the home's own
+// once it has one, whose country says the currency and the caps (they are
+// taken from it when the home is saved), else where the customer is.
 func (a *App) HouseFormOf(ctx context.Context, customerID int64, at *LatLng) (*HouseForm, error) {
 	r, err := houseRules(ctx, a.DB)
 	if err != nil {
@@ -568,7 +593,7 @@ func (a *App) HouseFormOf(ctx context.Context, customerID int64, at *LatLng) (*H
 		}
 	}
 	out.LiveMax, out.DayMax = r.LiveMax, r.NewDay
-	if w.newbie(r) {
+	if out.New = w.newbie(r); out.New {
 		out.LiveMax = r.NewbieLive
 	}
 	if err := a.DB.QueryRow(ctx, houseCountsSQL, customerID).Scan(&out.Live, &out.Today); err != nil {
@@ -732,7 +757,7 @@ type houseOld struct {
 	deal, status, phase   string
 	lat, lng, slat, slng  float64
 	price                 int64
-	currency              string
+	currency, moveIn      string
 	priceAt               time.Time
 	published             bool
 	photos, plans, videos []byte
@@ -765,9 +790,10 @@ func (a *App) writeHouse(ctx context.Context, by houseBy, code string, in HouseI
 		var old houseOld
 		if code != "" {
 			err := tx.QueryRow(ctx, `SELECT id, deal, status, phase, lat, lng, shown_lat, shown_lng, price, currency, price_at, published_at IS NOT NULL,
-					photos, plans, videos FROM house_listings WHERE code=$1 AND `+col+`=$2 FOR UPDATE`, code, who).
+					coalesce(to_char(move_in, 'YYYY-MM-DD'), ''), photos, plans, videos
+				FROM house_listings WHERE code=$1 AND `+col+`=$2 FOR UPDATE`, code, who).
 				Scan(&old.id, &old.deal, &old.status, &old.phase, &old.lat, &old.lng, &old.slat, &old.slng, &old.price, &old.currency, &old.priceAt,
-					&old.published, &old.photos, &old.plans, &old.videos)
+					&old.published, &old.moveIn, &old.photos, &old.plans, &old.videos)
 			if isNoRows(err) {
 				return errHouseNotFound
 			}
@@ -784,6 +810,9 @@ func (a *App) writeHouse(ctx context.Context, by houseBy, code string, in HouseI
 			case old.deal != in.Deal:
 				return ErrValidation("a home to rent stays one to rent: list it again to sell it")
 			}
+		}
+		if err := houseMoveDay(in.MoveIn, old.moveIn); err != nil {
+			return err
 		}
 		l := &houseLister{by: by}
 		var place *plazaInfo
@@ -803,6 +832,9 @@ func (a *App) writeHouse(ctx context.Context, by houseBy, code string, in HouseI
 		currency := c.Currency
 		if currency == "" {
 			currency = "USD"
+		}
+		if in.Currency != "" && in.Currency != currency {
+			return ErrD(http.StatusConflict, "HOUSE_CURRENCY", "the home's country has another currency: write its price again", map[string]any{"currency": currency})
 		}
 		if code != "" && in.Price > old.price && currency == old.currency && time.Since(old.priceAt) < time.Duration(r.PriceUpDays)*24*time.Hour {
 			// a price goes up only a week after it last changed (FY30)
@@ -875,12 +907,15 @@ func (a *App) writeHouse(ctx context.Context, by houseBy, code string, in HouseI
 				return err
 			}
 			// the same home deleted, taken off or run out of days within a
-			// month keeps the day it first went out (FY48)
+			// month keeps the day it first went out (FY48): the month is from
+			// the day it left the list, not from when its old row was deleted,
+			// and one rented or sold is a new one (review bea0966 B51a-3)
 			var first *time.Time
 			if key != "" {
 				if err := tx.QueryRow(ctx, `SELECT min(first_published_at) FROM house_listings WHERE `+col+`=$1 AND house_key=$2
 						AND abs(size_sqm - $3) <= 3 AND first_published_at IS NOT NULL
-						AND (status = 'deleted' OR phase IN ('off', 'expired')) AND coalesce(gone_at, updated_at) > now() - make_interval(days => $4)`,
+						AND phase <> 'done' AND (status = 'deleted' OR phase IN ('off', 'expired'))
+						AND coalesce(ended_at, gone_at, updated_at) > now() - make_interval(days => $4)`,
 					who, key, in.SizeSqm, r.RelistDays).Scan(&first); err != nil {
 					return err
 				}
@@ -907,6 +942,13 @@ func (a *App) writeHouse(ctx context.Context, by houseBy, code string, in HouseI
 				WHERE id=$1 AND papers_ok_at IS NOT NULL AND house_key IS DISTINCT FROM $2`, old.id, key); err != nil {
 				return err
 			}
+			// and papers not looked at yet were of the old place too: they are
+			// sent again (review bea0966 B51a-4: passed on a list opened
+			// before, the mark went to the new address)
+			if _, err := tx.Exec(ctx, `DELETE FROM house_checks c USING house_listings h WHERE h.id = c.house_id AND h.id = $1
+				AND c.status IN ('draft', 'pending') AND h.house_key IS DISTINCT FROM $2`, old.id, key); err != nil {
+				return err
+			}
 			// so was the license to sell the platform looked up (FY58)
 			if _, err := tx.Exec(ctx, `UPDATE house_listings SET license_checked_at = NULL, license_checked_by = NULL
 				WHERE id=$1 AND license_checked_at IS NOT NULL AND (license_no <> $2 OR kind <> $3)`, old.id, in.LicenseNo, in.Kind); err != nil {
@@ -923,17 +965,25 @@ func (a *App) writeHouse(ctx context.Context, by houseBy, code string, in HouseI
 				return err
 			}
 			if in.Price != old.price || currency != old.currency {
-				// a cut shows (降 ₱2,000) to whoever saw it before (FY49)
-				cut := currency == old.currency && in.Price < old.price && old.published
+				// a cut shows (降 ₱2,000) to whoever saw it before (FY49): under
+				// the lowest it asked in the last houseCutDays, not under a price
+				// put up a minute ago (review bea0966 B51a-13)
+				was := old.price
+				if err := tx.QueryRow(ctx, `SELECT least($3::bigint, min(price)) FROM house_prices WHERE house_id=$1 AND currency=$2
+						AND at >= coalesce((SELECT max(at) FROM house_prices WHERE house_id=$1 AND at <= now() - make_interval(days => $4)), '-infinity')`,
+					old.id, currency, old.price, houseCutDays).Scan(&was); err != nil {
+					return err
+				}
+				cut := currency == old.currency && in.Price < was && old.published
 				if _, err := tx.Exec(ctx, `UPDATE house_listings SET price_at=now(), was_price = CASE WHEN $2 THEN $3::bigint END WHERE id=$1`,
-					old.id, cut, old.price); err != nil {
+					old.id, cut, was); err != nil {
 					return err
 				}
 				if _, err := tx.Exec(ctx, `INSERT INTO house_prices (house_id, price, currency) VALUES ($1, $2, $3)`, old.id, in.Price, currency); err != nil {
 					return err
 				}
 				if cut && status == "published" {
-					if err := houseCheaper(ctx, tx, old.id, code, in.Title, currency, old.price, in.Price); err != nil {
+					if err := houseCheaper(ctx, tx, old.id, code, in.Title, currency, was, in.Price); err != nil {
 						return err
 					}
 				}
@@ -1008,9 +1058,9 @@ func (a *App) houseVideosIn(ctx context.Context, tx pgx.Tx, cr CommunityRules, w
 	_ = json.Unmarshal(was, &had)
 	out := []HouseVideo{}
 	for _, v := range in {
-		var state string
-		err := tx.QueryRow(ctx, `SELECT state FROM videos WHERE id=$1 AND actor_type='customer' AND actor_id=$2 AND use='post' FOR SHARE`,
-			v.ID, customerID).Scan(&state)
+		var state, token string
+		err := tx.QueryRow(ctx, `SELECT state, token FROM videos WHERE id=$1 AND actor_type='customer' AND actor_id=$2 AND use='post' FOR SHARE`,
+			v.ID, customerID).Scan(&state, &token)
 		if isNoRows(err) {
 			return nil, ErrValidation("a video of the home is not one uploaded here")
 		}
@@ -1027,6 +1077,9 @@ func (a *App) houseVideosIn(ctx context.Context, tx pgx.Tx, cr CommunityRules, w
 			}
 			if why != "" {
 				return nil, errVideoWhy(why, until)
+			}
+			if err := videoTakenDown(ctx, tx, customerID, 0, PostMedia{T: "video", URL: videoPath + token}); err != nil {
+				return nil, err
 			}
 			var taken bool
 			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM house_listings WHERE id <> $2 AND status NOT IN ('deleted', 'removed')
@@ -1098,7 +1151,8 @@ func (a *App) setHousePhase(ctx context.Context, by houseBy, code string, in Hou
 		}
 		if _, err := tx.Exec(ctx, `UPDATE house_listings SET phase=$2, updated_at=now(),
 				talking_until = CASE WHEN $2 = 'talking' THEN now() + make_interval(days => $3) END,
-				done_at = CASE WHEN $2 = 'done' THEN now() END, gone_at = CASE WHEN $2 = 'off' THEN now() ELSE gone_at END
+				done_at = CASE WHEN $2 = 'done' THEN now() END, gone_at = CASE WHEN $2 = 'off' THEN now() ELSE gone_at END,
+				ended_at = CASE WHEN $2 IN ('done', 'off') THEN now() END
 			WHERE id=$1`, id, in.Phase, r.TalkingDays); err != nil {
 			return err
 		}
@@ -1118,6 +1172,9 @@ func (a *App) endHouseDeals(ctx context.Context, tx pgx.Tx, rules ChannelRules, 
 	}
 	ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
 	if err != nil {
+		return err
+	}
+	if _, err := endHouseViewings(ctx, tx, `h.id = $1`, id); err != nil {
 		return err
 	}
 	ev := map[string]string{"done": "house_done", "off": "off", "removed": "off"}[how]
@@ -1154,11 +1211,11 @@ func (a *App) renewHouse(ctx context.Context, by houseBy, code string) error {
 	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
 		var id int64
-		var deal, status, phase string
+		var deal, status, phase, key string
 		var expires time.Time
-		var lat, lng float64
-		err := tx.QueryRow(ctx, `SELECT id, deal, status, phase, expires_at, lat, lng FROM house_listings WHERE code=$1 AND `+col+`=$2 FOR UPDATE`,
-			code, who).Scan(&id, &deal, &status, &phase, &expires, &lat, &lng)
+		var lat, lng, size float64
+		err := tx.QueryRow(ctx, `SELECT id, deal, status, phase, expires_at, lat, lng, house_key, size_sqm FROM house_listings
+			WHERE code=$1 AND `+col+`=$2 FOR UPDATE`, code, who).Scan(&id, &deal, &status, &phase, &expires, &lat, &lng, &key, &size)
 		if isNoRows(err) || status == "removed" || status == "deleted" {
 			return errHouseNotFound
 		}
@@ -1195,11 +1252,18 @@ func (a *App) renewHouse(ctx context.Context, by houseBy, code string) error {
 					map[string]any{"max": limit, "agent": limit == r.LiveMax})
 			}
 		}
+		if phase == "expired" {
+			// one home, one listing: it was listed again while this one was
+			// over (FY26, review bea0966 B51a-8)
+			if err := houseRepeat(ctx, tx, by, id, key, size); err != nil {
+				return err
+			}
+		}
 		days := r.RentDays
 		if deal != "rent" {
 			days = r.SaleDays
 		}
-		if _, err := tx.Exec(ctx, `UPDATE house_listings SET phase = CASE WHEN phase = 'expired' THEN 'open' ELSE phase END,
+		if _, err := tx.Exec(ctx, `UPDATE house_listings SET phase = CASE WHEN phase = 'expired' THEN 'open' ELSE phase END, ended_at = NULL,
 				expires_at = now() + make_interval(days => $2), reminded_at = NULL, updated_at = now() WHERE id=$1`, id, days); err != nil {
 			return err
 		}
@@ -1234,7 +1298,8 @@ func (a *App) deleteHouse(ctx context.Context, by houseBy, code string) error {
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE house_listings SET status='deleted', gone_at=now(), updated_at=now() WHERE id=$1`, id); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE house_listings SET status='deleted', gone_at=now(), ended_at=coalesce(ended_at, now()), updated_at=now()
+			WHERE id=$1`, id); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE moderation_cases SET status='closed', closed_at=now(), note='发布人已删除'

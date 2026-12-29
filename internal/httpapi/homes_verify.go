@@ -186,16 +186,18 @@ func (s *Server) adminHomeLicenses(c *gin.Context) {
 func (s *Server) checkHomeLicense(c *gin.Context) {
 	id, ok := idParam(c, "id")
 	// Of presale: a home's license to sell (FY58), id the home's
+	// Number the one that was looked up
 	var in struct {
-		On bool   `json:"on"`
-		Of string `json:"of"`
+		On     bool   `json:"on"`
+		Of     string `json:"of"`
+		Number string `json:"number"`
 	}
 	if !ok || !bind(c, &in) {
 		return
 	}
 	if in.Of == "presale" {
-		reply(c, gin.H{"ok": true}, s.App.CheckHousePresale(c, adminActor(c), id, in.On))
+		reply(c, gin.H{"ok": true}, s.App.CheckHousePresale(c, adminActor(c), id, in.Number, in.On))
 		return
 	}
-	reply(c, gin.H{"ok": true}, s.App.CheckHouseLicense(c, adminActor(c), id, in.On))
+	reply(c, gin.H{"ok": true}, s.App.CheckHouseLicense(c, adminActor(c), id, in.Number, in.On))
 }

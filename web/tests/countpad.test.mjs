@@ -3,7 +3,7 @@
 // does to the box, worked out as the grid works out a cell.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { press, hasOp, inOrder } from '../src/countPad.ts'
+import { press, inOrder } from '../src/countPad.ts'
 import { calcQty } from '../src/gridCalc.ts'
 
 const keys = (s, from = '') => [...s].reduce((t, k) => press(t, k), from)
@@ -36,7 +36,6 @@ test('没有了 is 0, not empty', () => {
 })
 
 test('worked out: 3×3 = 9, 24+5 = 29, 2000+500 = 2500', () => {
-  assert.ok(hasOp('3×3') && hasOp('2+0.5') && !hasOp('93') && !hasOp('0'))
   assert.equal(calcQty(keys('3×3')), 9)
   assert.equal(calcQty(keys('24+5')), 29)
   assert.equal(calcQty(keys('2000+500')), 2500)
@@ -101,7 +100,7 @@ function slowPad(...names) {
     if (k === 'n') return go()
     if (k === 'z') { box[p.at] = '0'; return go() }
     box[p.at] = press(box[p.at], k)
-  }, k => k === 'n' || k === 'z', on => { p.busy = on })
+  }, k => k === 'n' || k === 'z', on => { p.busy = on }, (last, k) => last === 'n' && k === 'z')
   return p
 }
 const tick = () => new Promise(r => setTimeout(r, 0))
@@ -114,8 +113,9 @@ test('R12 F05a+F05b-1: 没有了 pressed twice on a slow line is one 0, not one 
   p.answer()
   await Promise.all(done)
   assert.deepEqual([p.box, p.at, p.busy], [{ A: '0', B: '', C: '' }, 'B', false])
-  // the same of 下一个, and of one after the other
-  for (const [a, b] of ['nn', 'nz', 'zn']) {
+  // the same of 下一个 twice, and of 下一个 after 没有了 (which went on already);
+  // 没有了 after 下一个 is of the next row: the test below
+  for (const [a, b] of ['nn', 'zn']) {
     const q = slowPad('A', 'B', 'C')
     const all = [q.tap(a), q.tap(b)]
     await tick(); q.answer(); await Promise.all(all)
@@ -149,4 +149,14 @@ test('R12: a row that does not leave (its sum does not work out) drops what was 
   const all = ['4', 'n', '5'].map(k => p.tap(k))
   await tick(); p.answer(); await Promise.all(all)
   assert.deepEqual([p.box, p.at], [{ A: '4', B: '' }, 'A'])
+})
+
+// brian 2026-12-28: "that one is done, there is none of the next one"
+test('R13 F05a+F05b-4: 没有了 right after 下一个 is 0 for the row moved to, and the number after it is of the row after that', async () => {
+  const p = slowPad('A', 'B', 'C', 'D')
+  const all = ['4', 'n', 'z', 'z', '6'].map(k => p.tap(k))
+  await tick(); p.answer(); await tick(); await tick(); p.answer()
+  await Promise.all(all)
+  // the second 没有了 is a second tap of the first, as before
+  assert.deepEqual([p.box, p.at, p.sent], [{ A: '4', B: '0', C: '6', D: '' }, 'C', ['A', 'B']])
 })

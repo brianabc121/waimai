@@ -19,7 +19,6 @@ export function press(text: string, key: PadKey): string {
   }
   return text + key
 }
-export const hasOp = (text: string) => /[+×x*−-]/.test(text.replace(/^-/, ''))
 
 // inOrder: the keypad's presses one after another, each when the one before
 // is done; with nothing before it a press goes in at once (a digit lands in
@@ -36,6 +35,10 @@ export const hasOp = (text: string) => /[+×x*−-]/.test(text.replace(/^-/, '')
 // d70f746 F05a+F05b-1). With something typed in between it is of the next
 // row, and waits like the rest. A move that did not leave the row (its run
 // gives false) drops what waited: it was typed for the row moved to.
+// answers(last, k): k right after last is no second press but the answer of
+// the row moved to: 下一个 and then 没有了 is "that one done, none of the next
+// one". It was dropped, and the number typed after it went into the row there
+// was none of (brian 2026-12-28, review bea0966 F05a+F05b-4).
 // busy: told when a move begins and when it is done, for the page to show.
 export interface PadLine<K> {
   (k: K): Promise<void>
@@ -44,23 +47,24 @@ export interface PadLine<K> {
   // when nothing is on the line any more
   idle(): Promise<void>
 }
-export function inOrder<K>(run: (k: K) => unknown, moves: (k: K) => boolean = () => false, busy: (on: boolean) => void = () => {}): PadLine<K> {
+export function inOrder<K>(run: (k: K) => unknown, moves: (k: K) => boolean = () => false, busy: (on: boolean, k: K) => void = () => {},
+  answers: (last: K, k: K) => boolean = () => false): PadLine<K> {
   const held: K[] = []
   let now: K | null = null
   let going: Promise<void> | null = null
   const line = (k: K): Promise<void> => {
     const last = held.length ? held[held.length - 1] : now
-    if (going && last != null && moves(last) && moves(k)) return going
+    if (going && last != null && moves(last) && moves(k) && !answers(last, k)) return going
     held.push(k)
     going ??= (async () => {
       try {
         while (held.length) {
           const k = now = held.shift()!
           const move = moves(k)
-          if (move) busy(true)
+          if (move) busy(true, k)
           try {
             if (await run(k) === false && move) held.length = 0
-          } catch (e) { console.error(e) } finally { if (move) busy(false) }
+          } catch (e) { console.error(e) } finally { if (move) busy(false, k) }
         }
       } finally { going = null; now = null }
     })()

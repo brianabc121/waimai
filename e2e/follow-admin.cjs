@@ -214,6 +214,8 @@ try {
   }
   await vic.p.goto(BASE + '/u/' + pest.handle)
   await vic.p.waitForSelector(tid('person-page'))
+  // the page is there before what it shows: "⋯" comes with the person, so wait for the name
+  await vic.p.locator(tid('person-name')).first().waitFor()
   const cities = vic.p.locator(tid('cities-close'))
   if (await cities.count()) await cities.click()
   if (await vic.p.locator(tid('person-more')).isVisible()) await vic.p.click(tid('person-more'))

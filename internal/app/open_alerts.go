@@ -535,7 +535,7 @@ func (al OpenAlert) Text() string {
 	case AlertOpsCityOver:
 		return fmt.Sprintf("今天运营动态超过城市上限：%s。多半是上限改小了，或者真实动态少了", strings.Join(factStrs(f, "cities"), "、"))
 	case AlertOpsKeyTried:
-		return fmt.Sprintf("已作废的运营密钥 1 小时内还被试：%s。看看是不是还有脚本没换新密钥，或者密钥泄露了", strings.Join(factStrs(f, "keys"), "、"))
+		return fmt.Sprintf("1 小时内有运营密钥被拒：%s。看看是不是还有脚本没换新密钥、换了服务器，或者密钥泄露了", strings.Join(factStrs(f, "keys"), "、"))
 	}
 	return al.Kind
 }

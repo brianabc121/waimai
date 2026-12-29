@@ -332,6 +332,10 @@ type HeatTry struct {
 	// Cuts: where the tiers of the platform's table would start, worked out
 	// from these posts as a night does (RC21)
 	Cuts []int `json:"cuts"`
+	// Tiers: of the posts that would be read further away, how many reach
+	// each tier of the platform's table, by its heat and its people both; a
+	// post of a country with a table of its own is in none of them
+	Tiers []int `json:"tiers"`
 	// Far: posts that would be read further away (a tier, and nothing that
 	// keeps them in their city); Review: of them, those the platform would
 	// look at first
@@ -469,6 +473,7 @@ func (a *App) TryHeatRules(ctx context.Context, r HeatRules) (*HeatTry, error) {
 		p.WasPeak, p.WasTier = was.peak[p.ID], was.tier[p.ID]
 	}
 	out.Cuts = tried.env.cuts("")
+	out.Tiers = make([]int, len(r.Tiers))
 
 	// the bands: three below the first tier, then each tier (by the
 	// platform's table; a country's own is counted in the tiers below)
@@ -508,6 +513,9 @@ func (a *App) TryHeatRules(ctx context.Context, r HeatRules) (*HeatTry, error) {
 		}
 		if p.Tier > 0 && p.Takes {
 			out.Far++
+			if len(r.Countries[p.country].Tiers) == 0 && p.Tier <= len(out.Tiers) {
+				out.Tiers[p.Tier-1]++
+			}
 			if r.in(p.country).Tiers[p.Tier-1].Gate == "review" {
 				out.Review++
 			}

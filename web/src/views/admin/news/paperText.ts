@@ -161,13 +161,20 @@ function movedTo(x: string, before: string, after: string): string | null {
     // the change and the fact share a character, or the change is inside it
     if (p < e && oe > o || p === oe && p > o && p < e) return after.slice(Math.min(o, p), e <= oe ? ne : e + d)
   }
-  // a digit typed right before or after its number makes it another
-  const o = after.indexOf(x)
-  if (o < 0) return null
-  let from = o, to = o + x.length
-  while (digit(after[from]) && goesBack(after, from)) from--
-  while (digit(after[to - 1]) && goesOn(after, to)) to += digit(after[to]) ? 1 : 2
-  return to - from > x.length ? after.slice(from, to) : null
+  // a digit typed right before or after its number makes it another: the one
+  // where the change is, not one like it said before (review bea0966
+  // F20…F13-4: of "695 … 695" the first was looked at, and 1695 went out
+  // unchecked)
+  let other: string | null = null
+  for (let o = after.indexOf(x); x && o >= 0; o = after.indexOf(x, o + 1)) {
+    let from = o, to = o + x.length
+    while (digit(after[from]) && goesBack(after, from)) from--
+    while (digit(after[to - 1]) && goesOn(after, to)) to += digit(after[to]) ? 1 : 2
+    if (to - from <= x.length) continue
+    if (from <= ne && to >= p) return after.slice(from, to)
+    other ??= after.slice(from, to)
+  }
+  return other
 }
 
 // followFacts moves the facts with an edit of the story, given as its lines
@@ -212,6 +219,17 @@ export function followFacts<F extends { x: string; ok: boolean }>(facts: F[], be
   const old = new Set<unknown>(facts)
   return { facts: out.filter((f, k) => !out.some((g, m) => m !== k && g.x === f.x && (old.has(g) !== old.has(f) ? old.has(g) : m < k))), moved }
 }
+// factsAgain are the facts of words put back (an undo): those kept with them,
+// moved on by what was changed elsewhere since, in the title say. They were
+// put back as they were, and a number changed there was in none of them any
+// more: it went out unchecked (review bea0966 F20…F13-3). One that is there
+// now stays as it is now, ticked or not; lines are the story's when old was
+// kept, now its lines now.
+export function factsAgain<F extends { x: string; ok: boolean }>(old: F[], lines: string[], now: string[], had: F[]): (F | { x: string; ok: boolean })[] {
+  const out = (followFacts(old, lines, now)?.facts ?? old).map(o => had.find(x => x.x === o.x) ?? o)
+  return [...out, ...had.filter(x => !out.some(o => o.x === x.x) && timesSaid(now, x.x, true) > 0)]
+}
+
 // the lines a fact may be in (the server's newsTexts): cells and captions too
 export const storyTexts = (w: { title: string; dek: string; body: NewsBlock[]; impact: string[] }): string[] =>
   [w.title, w.dek, ...w.body.flatMap(b => [b.x ?? '', ...(b.items ?? []), ...(b.head ?? []), ...(b.rows ?? []).flat()]), ...w.impact].map(s => s.replace(/\u00a0/g, ' '))

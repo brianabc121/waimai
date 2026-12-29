@@ -8,7 +8,7 @@
 // receipts (or "到了" when the store pays the supplier, §7.3); leaving asks
 // the owner for a last day (§7.7).
 import { computed, onMounted, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { get, post, put } from '../../api'
 import { sendFile } from '../../directUpload'
 import { locale, money, t, whenText } from '../../i18n'
@@ -54,11 +54,14 @@ onMounted(async () => {
 // what a reminder's address asks for: on opening, and when one is pressed
 // while the workbench is open, which goes to the same page with another
 // ?query (review d70f746 X1-1)
-const route = useRoute()
+const route = useRoute(), router = useRouter()
 watch(() => route.fullPath, () => { if (!props.openId) openAsked() })
 function openAsked() {
   if (props.desk) return
   const q = new URLSearchParams(location.search)
+  // done with it: it leaves the address, or the next reminder, whose address
+  // is the same, changes nothing and opens nothing (review bea0966 F02+F03+F04-5)
+  if (q.get('ledger') || q.get('buy')) void router.replace({ query: { ...route.query, ledger: undefined, buy: undefined, title: undefined, amount: undefined, vendor: undefined } })
   // a push about money paid opens 我的往来 (§7.4)
   if (q.get('ledger')) void openLedger()
   // 让员工去买 (docs/INVENTORY_DESIGN.md §9.7): the purchase filled in

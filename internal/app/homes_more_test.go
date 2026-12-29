@@ -374,7 +374,7 @@ func TestHouseGone(t *testing.T) {
 
 	// 还在租: a code texted again, the wrong one turned back
 	wantCode(t, testApp.KeepHouse(ctx, app.HouseByCustomer(owner), home.Code, "000000"), "OTP_INVALID")
-	code, err := testApp.HouseKeepCode(ctx, owner, "127.0.0.1")
+	code, err := testApp.HouseKeepCode(ctx, owner, home.Code, "127.0.0.1")
 	noErr(t, err)
 	noErr(t, testApp.KeepHouse(ctx, app.HouseByCustomer(owner), home.Code, code))
 	if saidGone() {
@@ -399,7 +399,7 @@ func TestHouseGone(t *testing.T) {
 	}
 	_, err = testApp.DB.Exec(ctx, `UPDATE phone_verifications SET created_at = created_at - interval '2 minutes'`)
 	noErr(t, err)
-	code, err = testApp.HouseKeepCode(ctx, owner, "127.0.0.1")
+	code, err = testApp.HouseKeepCode(ctx, owner, home.Code, "127.0.0.1")
 	noErr(t, err)
 	noErr(t, testApp.KeepHouse(ctx, app.HouseByCustomer(owner), home.Code, code))
 	if _, status, _ := houseRow(t, home.Code); status != "published" {

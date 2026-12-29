@@ -2,10 +2,12 @@ package httpapi_test
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"image"
 	"image/color"
 	"image/jpeg"
+	"strings"
 	"testing"
 	"time"
 )
@@ -167,6 +169,19 @@ func TestTgBoostsOverHTTP(t *testing.T) {
 	admin.want(200, "", "GET", "/admin/tgc/clicks", nil)
 	admin.want(200, "", "GET", "/admin/tgc/appeals", nil)
 	admin.want(200, "", "GET", "/admin/tgc/blocks", nil)
+	// who it is, before they are barred (review bea0966 F25a-27)
+	c0 := newClient(t)
+	c0.want(401, "UNAUTHENTICATED", "GET", "/admin/tgc/people/1", nil)
+	admin.want(404, "NOT_FOUND", "GET", "/admin/tgc/people/999999999", nil)
+	var cid int64
+	noErr(t, a.DB.QueryRow(context.Background(), `SELECT max(id) FROM customers`).Scan(&cid))
+	if p := admin.want(200, "", "GET", fmt.Sprintf("/admin/tgc/people/%d", cid), nil)["person"].(map[string]any); p["id"].(float64) != float64(cid) ||
+		p["barred"] != false || !strings.Contains(p["phone"].(string), "•") {
+		t.Fatalf("the person: %v", p)
+	}
+	// limits only in a currency the platform is in (review bea0966 F25a-30)
+	admin.want(422, "TGC_CURRENCY", "PUT", "/admin/tgc/limits", map[string]any{"currency": "XQQ", "topup_min": 100, "topup_max": 1000, "cap": 10000,
+		"min_daily": 100})
 	admin.want(404, "NOT_FOUND", "POST", "/admin/tgc/clicks/999999999/back", map[string]any{"note": "无效点击"}, "Idempotency-Key", uniq("k"))
 	cats := admin.want(200, "", "PUT", "/admin/tg/market-cats", map[string]any{"category": "furniture", "rule": "no", "note": "测试"})["cats"].([]any)
 	found := false

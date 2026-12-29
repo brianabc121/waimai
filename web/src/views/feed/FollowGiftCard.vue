@@ -16,6 +16,7 @@ const gift = ref<FollowGift | null>(null), editing = ref(false), busy = ref(fals
 const f = reactive({ kind: 'store_free' as FollowGift['kind'], value: 10 as number | string, threshold: 0 as number | string,
   days: 7 as number | string, day: '' as number | string, total: '' as number | string })
 async function load() {
+  error.value = ''
   try { gift.value = await followGift(props.bid, props.brand) } catch (e) { error.value = (e as Error).message }
 }
 onMounted(load)
@@ -46,6 +47,12 @@ async function send(on: boolean) {
 </script>
 
 <template>
+  <!-- it could not be read: said, with a way to try again (review bea0966 F30a-19) -->
+  <section v-if="!gift && error" class="ox-panel fg" data-testid="fans-gift-failed">
+    <div class="ox-panel-h"><h2>{{ t('fo.sm.g.title') }}</h2></div>
+    <div class="banner bad" role="alert">{{ error }}</div>
+    <button type="button" class="btn small" data-testid="fans-gift-again" @click="load">{{ t('retry') }}</button>
+  </section>
   <section v-if="gift?.sells" class="ox-panel fg" data-testid="fans-gift" data-help="fans-gift" :data-on="gift.on">
     <div class="ox-panel-h">
       <h2>{{ t('fo.sm.g.title') }} <span class="tag" :class="{ ok: gift.on }" data-testid="fans-gift-state">{{ t(gift.on ? 'fo.sm.g.on' : 'fo.sm.g.off') }}</span></h2>

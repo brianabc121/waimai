@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -142,13 +143,32 @@ func (v *LongVideo) Close() {
 // reads its body in a goroutine of its own, that may still be at it when the
 // answer is here and the body is closed: one at a time (review d70f746
 // B49-9: the whole worker went down).
+//
+// A read that does not end in closeWait has its piece closed under it: the
+// store may be stuck in the middle of it, and closing the piece is what ends
+// the read (review bea0966 B49-18).
 type framed struct {
-	mu   sync.Mutex
-	done bool
+	mu   sync.Mutex // the reader's, and drop's
+	done atomic.Bool
+	open atomic.Pointer[pieceOpen]
 	left []Piece
 	cur  io.Reader
-	shut io.Closer
 }
+
+// pieceOpen is a piece open for reading, closed once.
+type pieceOpen struct {
+	r    io.Closer
+	once sync.Once
+	err  error
+}
+
+func (p *pieceOpen) Close() error {
+	p.once.Do(func() { p.err = p.r.Close() })
+	return p.err
+}
+
+// closeWait is how long closing waits for the read under way.
+var closeWait = 2 * time.Second
 
 // errShut: read on after it was closed.
 var errShut = errors.New("media: the pieces are closed")
@@ -161,7 +181,7 @@ func (f *framed) Read(p []byte) (int, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for {
-		if f.done {
+		if f.done.Load() {
 			return 0, errShut
 		}
 		if f.cur == nil {
@@ -176,7 +196,11 @@ func (f *framed) Read(p []byte) (int, error) {
 			}
 			var n [8]byte
 			binary.BigEndian.PutUint64(n[:], uint64(pc.Size)) // #nosec G115 -- a size is not negative
-			f.shut = r
+			f.open.Store(&pieceOpen{r: r})
+			if f.done.Load() { // closed while it was opened
+				_ = f.drop()
+				return 0, errShut
+			}
 			f.cur = io.MultiReader(bytes.NewReader(n[:]), &exactly{r: r, left: pc.Size})
 		}
 		n, err := f.cur.Read(p)
@@ -192,21 +216,41 @@ func (f *framed) Read(p []byte) (int, error) {
 }
 
 func (f *framed) Close() error {
-	f.mu.Lock()
+	f.done.Store(true)
+	mine := make(chan struct{})
+	go func() { f.mu.Lock(); close(mine) }()
+	var err error
+	select {
+	case <-mine:
+	case <-time.After(closeWait):
+		if p := f.open.Load(); p != nil {
+			err = p.Close()
+		}
+		<-mine
+	}
 	defer f.mu.Unlock()
-	f.done = true
-	return f.drop()
+	if last := f.drop(); err == nil {
+		err = last
+	}
+	return err
 }
 
 // drop closes the piece being read.
 func (f *framed) drop() error {
 	f.cur = nil
-	if f.shut != nil {
-		err := f.shut.Close()
-		f.shut = nil
-		return err
+	if p := f.open.Swap(nil); p != nil {
+		return p.Close()
 	}
 	return nil
+}
+
+// tooLong says that a video is longer than it may be: than it was said to be,
+// most often, which is a number of seconds.
+func tooLong(maxSec int) error {
+	if maxSec >= 60 && maxSec%60 == 0 {
+		return fail(CodeLong, fmt.Sprintf("the video is longer than %d minutes", maxSec/60))
+	}
+	return fail(CodeLong, fmt.Sprintf("the video is longer than %d seconds", maxSec))
 }
 
 // exactly reads the bytes a piece was said to have: fewer or more is an error.
@@ -551,7 +595,7 @@ func (l Local) Long(ctx context.Context, pieces io.Reader, in LongIn) (*LongVide
 		}
 	}
 	if total > float64(in.MaxSec)+2 {
-		return nil, fail(CodeLong, fmt.Sprintf("the video is longer than %d minutes", in.MaxSec/60))
+		return nil, tooLong(in.MaxSec)
 	}
 	dst, copied := first.path, true
 	if !in.SheetsOnly {
@@ -610,7 +654,7 @@ func (l Local) Long(ctx context.Context, pieces io.Reader, in LongIn) (*LongVide
 		return nil, fail(CodeShort, "the video is too short")
 	}
 	if d > float64(in.MaxSec)+2 {
-		return nil, fail(CodeLong, fmt.Sprintf("the video is longer than %d minutes", in.MaxSec/60))
+		return nil, tooLong(in.MaxSec)
 	}
 	// drawn again and still not as long as the file says: the file is broken
 	// (one not recorded to its end), and is no better the next time (review

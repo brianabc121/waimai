@@ -18,17 +18,23 @@ import { busyNow, quietPage } from './quiet'
 import { reach } from './reach'
 import { todo } from './todo'
 import { firstHere } from './walk'
+import type { Missed } from './taught'
 import './tipStrings'
 
 // the bubble: a tip, the hello (ZS49) or the holiday's greeting; held while
 // a finger, the mouse or the keyboard is on it (ZS48). doze: the eyes closed.
-export const bubble = reactive({ tip: null as Tip | null, intro: false, holiday: null as Holiday | null, at: 0, held: false, doze: false })
-const talkingNow = () => !!(bubble.tip || bubble.intro || bubble.holiday)
+// teach: "刚才问的是这个吗？" (docs/HELPER_GROW_DESIGN.md ZS53, signals.ts)
+export interface Teach { q: string; title: string; at: number; answered: '' | 'yes' | 'no'; m: Missed; e: Entry }
+export const bubble = reactive({ tip: null as Tip | null, intro: false, holiday: null as Holiday | null, at: 0, held: false, doze: false, teach: null as Teach | null })
+const talkingNow = () => !!(bubble.tip || bubble.intro || bubble.holiday || bubble.teach)
 
 // 找什么？问我 (ZS29): said when someone opens and closes menu groups or tabs
 export const STUCK: Tip = { id: 't.any.stuck', kind: 'stuck', text: 'fh.stuck' }
 // from HelperStub, which loads HelperRoot at the first press of 找什么
 let looks: { k: Look; at: number }[] = stir.looks.slice()
+// stubAt: the press HelperStub counted last: its click may still come here,
+// and is the same press (review bea0966 F31-29)
+let stubAt = stir.looks.length ? stir.looks[stir.looks.length - 1].at : 0
 // wokeAt: when a move woke the dozing hippo; a tap on it says 我在呢 (ZS42 5.)
 let wokeAt = 0
 export const justWoke = () => Date.now() - wokeAt < 2000
@@ -121,19 +127,19 @@ export function tick(ok: boolean) {
   const look = helper.side !== 'customer' && looking(looks, now)
   if (spoke && !look) { bubble.doze = lim.on && dozing(clock, helper.side, now); return }
   if (!look && !stopped(clock, lim.idle, now)) return
-  // the quiet times (ZS40): paying, signing in, typing, a call or a video, a
-  // chime a moment ago (a new order), a customer's night, too small a window
-  if (quietPage(location.pathname) || busyNow()) return
-  if (lastChime && now - lastChime < 2 * MIN) return
-  if (helper.side === 'customer' && night(new Date().getHours())) return
-  if (window.innerHeight < 420) return
+  if (quietNow()) return
   const day = localDay(new Date()), m = mine()
   looks = []
   const why = may(m, lim, now, day)
   // the hello comes first (ZS49)
   if (!m.intro) {
     spoke = true
-    if (!why) { bubble.intro = true; bubble.at = now }
+    if (why) return
+    bubble.intro = true; bubble.at = now
+    // said once whatever comes of it: left to its two buttons, it came back
+    // at every stop and no tip was ever said (review bea0966 F31-13)
+    helper.prefs = { ...helper.prefs, intro_done: true }
+    void save({ intro_done: true })
     return
   }
   // the holiday's greeting: the day's first stop, not one of the day's (ZS44)
@@ -166,6 +172,20 @@ export function tick(ok: boolean) {
   report(t.id, 'shown', day)
 }
 
+// quietNow: why the hippo keeps quiet now, '' when it may speak (ZS40):
+// paying, signing in, typing, a call or a video, a chime a moment ago (a new
+// order), a customer's night, too small a window, a bubble on already
+export function quietNow(): string {
+  if (quietPage(location.pathname)) return 'page'
+  const busy = busyNow()
+  if (busy) return busy
+  if (lastChime && Date.now() - lastChime < 2 * MIN) return 'chime'
+  if (helper.side === 'customer' && night(new Date().getHours())) return 'night'
+  if (window.innerHeight < 420) return 'small'
+  if (talkingNow()) return 'talking'
+  return ''
+}
+
 // end: the bubble goes, and how (ZS45); the hello and the greeting are said
 // once whatever
 export function end(how: Outcome) {
@@ -182,6 +202,7 @@ export function end(how: Outcome) {
 export function acted(move = false) {
   clock.act = Date.now()
   spoke = false
+  if (!move) stubAt = 0 // a press of its own
   if (bubble.doze) wokeAt = clock.act
   bubble.doze = false
   if (!move && talkingNow() && !bubble.held) end('ignored')
@@ -198,8 +219,9 @@ export function newPage() {
 // pressed: a press on the page (not the helper's): a menu group or a tab is
 // looking for something (ZS29); anything else, or a page, starts it again
 export function pressed(el: Element | null) {
-  const k = lookOf(el)
-  if (k === undefined) return
+  const k = lookOf(el), stub = stubAt
+  stubAt = 0
+  if (k === undefined || k && stub && Date.now() - stub < 1500) return
   if (!k) { looks = []; return }
   const now = Date.now()
   looks = [...looks.filter(x => now - x.at <= LOOK_FOR), { k, at: now }]

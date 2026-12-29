@@ -9,8 +9,9 @@ import { useRoute, useRouter } from 'vue-router'
 import { t } from '../../../i18n'
 import { money } from '../../../moneyFmt'
 import { ApiError } from '../../../api'
+import { latest } from '../../../retry'
 import {
-  ADMIN_HOUSE_TABS, HOUSE_COUNTRY_MODES, HOUSE_RULE_KEYS, HOUSE_WORD_KEYS, adminHouses, houseChecks, houseCountries, houseRules, houseToQueue,
+  ADMIN_HOUSE_PAGE, ADMIN_HOUSE_TABS, HOUSE_COUNTRY_MODES, HOUSE_RULE_KEYS, HOUSE_WORD_KEYS, adminHouses, houseChecks, houseCountries, houseRules, houseToQueue,
   houseOffStore, houseOnStore, saveHouseCountry, saveHouseRules, type AdminHouse, type HouseCountry, type HouseRules,
 } from './homesAdmin'
 import { MUTE_DAYS, RULES } from './community'
@@ -34,14 +35,17 @@ const listTab = computed(() => tab.value !== 'rules' && tab.value !== 'countries
 const say = (s: string) => { note.value = s; error.value = '' }
 const fail = (e: unknown) => { error.value = e instanceof ApiError ? e.message : String(e) }
 
+const turn = latest()
 async function load(next = false) {
+  const mine = turn.next()
   if (!listTab.value) return
   try {
     const got = await adminHouses({ status: tab.value, q: f.q.trim(), country: f.country.trim().toUpperCase(), store: store.id || undefined, offset: next ? list.value.length : 0 })
+    if (!mine()) return
     list.value = next ? [...list.value, ...got] : got
-    more.value = got.length >= 20
+    more.value = got.length >= ADMIN_HOUSE_PAGE
     if (store.id && !store.name) store.name = got.find(h => h.branch_id === store.id)?.store ?? ''
-  } catch (e) { fail(e) }
+  } catch (e) { if (mine()) fail(e) }
 }
 let tm = 0
 function pickStore(h: AdminHouse) { Object.assign(store, { id: h.branch_id ?? 0, name: h.store ?? '', rule: 0, note: '' }); void router.replace({ query: { store: store.id } }); void load() }
@@ -61,7 +65,9 @@ watch(() => [f.q, f.country], () => { window.clearTimeout(tm); tm = window.setTi
 watch(tab, v => { error.value = ''; if (v === 'rules') void loadRules(); else if (v === 'countries') void loadCountries(); else if (listTab.value) void load() })
 onMounted(() => { if (listTab.value) void load() })
 const fmt = (iso?: string) => iso ? new Date(iso).toLocaleDateString() : ''
-const price = (h: AdminHouse) => money(h.price, h.currency) + (h.deal === 'rent' ? t('ad.fy.per_month') : '')
+// a shop is let or handed over by the month as well
+const price = (h: AdminHouse) => money(h.price, h.currency) + (h.deal === 'rent' || h.deal === 'biz' && h.biz_deal !== 'sale' ? t('ad.fy.per_month') : '')
+const dealText = (h: AdminHouse) => t('ad.fy.' + h.deal + (h.deal === 'biz' && h.biz_deal ? '.' + h.biz_deal : ''))
 async function toQueue(h: AdminHouse) {
   busy.value = true
   try { const id = await houseToQueue(h.id); say(t('ad.fy.queued')); void router.push({ path: '/admin/community', query: { case: id } }) } catch (e) { fail(e) }
@@ -145,7 +151,7 @@ async function saveCountry(c: CountryRow) {
             <tr v-for="h in list" :key="h.id" data-testid="cyh-row" :data-id="h.id" :data-code="h.code" :data-status="h.status">
               <td class="home"><img v-if="h.cover" :src="h.cover.url" alt="" />
                 <span><b>{{ h.title }}</b>
-                  <small>{{ t('ad.fy.' + h.deal) }} · {{ price(h) }} · {{ [h.building, h.area].filter(Boolean).join(' · ') }} · {{ h.country }} · {{ h.code }}</small>
+                  <small>{{ dealText(h) }} · {{ price(h) }} · {{ [h.building, h.area].filter(Boolean).join(' · ') }} · {{ h.country }} · {{ h.code }}</small>
                   <small>{{ h.photos }} 📷<template v-if="h.videos"> · {{ h.videos }} 🎬</template> · {{ fmt(h.created_at) }}</small>
                   <small v-if="h.flags.length" class="hot">{{ h.flags.map(x => t('ad.fy.flag.' + x)).join('、') }}</small></span></td>
               <td v-if="h.branch_id"><button type="button" class="btn link small" data-testid="cyh-store-pick" @click="pickStore(h)">{{ h.store || '#' + h.branch_id }}</button>

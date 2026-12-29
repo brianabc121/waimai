@@ -31,6 +31,15 @@ test('the most the notes make', () => {
   assert.equal(notesUpTo(62000, JP), 0) // ¥620: all coins
   assert.equal(notesUpTo(0, PH), 0)
   assert.equal(notesUpTo(57000, []), 0)
+  // the same hand samples as the server's TestPricingCheckChange: a note typed with zeros too many
+  // (review bea0966 B01…B08-2: the page asked for a table of less than nothing, or left change over)
+  assert.equal(notesUpTo(60_000_000, [3, 50_000_000]), 60_000_000)
+  assert.equal(notesUpTo(60_000_001, [3, 50_000_000]), 60_000_000)
+  assert.equal(notesUpTo(50_000_002, [3, 50_000_000]), 50_000_001)
+  assert.equal(notesUpTo(50_000_005, [7, 50_000_000]), 50_000_000)
+  assert.equal(notesUpTo(9_000_010, [2_000_003, 5_000_002]), 9_000_008) // 5,000,002 + 2 × 2,000,003
+  assert.equal(notesUpTo(4_000_002, [2_000_001, 3_000_001]), 4_000_002) // 2 × 2,000,001
+  assert.equal(notesUpTo(7_000_005, [2_000_001, 3_000_001]), 7_000_003) // 2 × 2,000,001 + 3,000,001
 })
 
 test('the three ways', () => {

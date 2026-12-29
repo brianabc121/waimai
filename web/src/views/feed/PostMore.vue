@@ -23,7 +23,7 @@ async function load(first: boolean) {
   if (first) { list.value = []; more.value = false; signIn.value = false }
   busy.value = true
   try {
-    const page = await postMore(props.id, first ? 0 : list.value.length)
+    const page = await postMore(props.id, first ? [] : list.value.map(p => p.id))
     if (n !== seq) return
     const have = new Set(list.value.map(p => p.id))
     list.value = list.value.concat(page.posts.filter(p => !have.has(p.id)))

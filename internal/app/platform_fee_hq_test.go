@@ -50,6 +50,77 @@ func TestPlatformFeeRatesSaid(t *testing.T) {
 	}
 }
 
+// A place made free to win its first stores (docs/PLATFORM_FEE_DESIGN.md
+// §4.13, brian 2026-12-29): the last step of opening a store says "free",
+// and until when when a rate saved already ends it. No amount is worked
+// out here: only which rate counts when, by fee_rate_at.
+//
+//	the merchant's own 0% on mall orders for 30 days, the link's 0.5% still: not free
+//	and 0% on link orders for 20 days: free, until the 20th day (the link's 0.5% again)
+//	a country's 0% on both, no end saved: free, no day
+//	the country's mall rate back to the platform's 5% in 90 days: free until then
+//	the country's link 0% alone: not free (the mall's 5%), no day
+func TestPlatformFeeFreeUntil(t *testing.T) {
+	s := plainFeeStore(t, nil)
+	ctx, a := context.Background(), testApp
+	admin := adminActor(t)
+	near := func(at *time.Time, want time.Time) bool { return at != nil && at.Sub(want).Abs() < time.Second }
+	zero := 0
+	mallEnd, webEnd := time.Now().Add(30*24*time.Hour), time.Now().Add(20*24*time.Hour)
+	_, err := a.SaveFeeRate(ctx, admin, uniq("k"), app.FeeRateInput{Scope: "merchant", MerchantID: s.merchantID,
+		Kinds: []string{"goods"}, Source: "mall", RateBP: &zero, EndsAt: &mallEnd})
+	noErr(t, err)
+	r, err := a.FeeLinkRates(ctx, s.branchID)
+	noErr(t, err)
+	if *r != (app.FeeLinkRates{Kind: "goods", Mall: 0, Web: 50, Own: 0}) {
+		t.Fatalf("the mall free, the link not: %+v", r)
+	}
+	_, err = a.SaveFeeRate(ctx, admin, uniq("k"), app.FeeRateInput{Scope: "merchant", MerchantID: s.merchantID,
+		Kinds: []string{"goods"}, Source: "web", RateBP: &zero, EndsAt: &webEnd})
+	noErr(t, err)
+	r, err = a.FeeLinkRates(ctx, s.branchID)
+	noErr(t, err)
+	if r.Mall != 0 || r.Web != 0 || !near(r.FreeUntil, webEnd) {
+		t.Fatalf("free until the link's 0%% runs out (%s): %+v, until %v", webEnd, r, r.FreeUntil)
+	}
+
+	// a country's rates are the whole test database's: saved in a
+	// transaction that is rolled back
+	tx, err := a.DB.Begin(ctx)
+	noErr(t, err)
+	defer func() { _ = tx.Rollback(ctx) }()
+	set := func(source string, bp *int, in time.Duration) {
+		t.Helper()
+		_, err := tx.Exec(ctx, `INSERT INTO fee_rates (scope, country, kind, source, rate_bp, starts_at, note)
+			VALUES ('country', 'TH', 'goods', $1, $2, now() + make_interval(secs => $3), 'test')`, source, bp, in.Seconds())
+		noErr(t, err)
+	}
+	said := func() *app.FeeLinkRates {
+		t.Helper()
+		r, err := app.FeeSignupRatesTx(ctx, tx, "TH", []string{"delivery"})
+		noErr(t, err)
+		return r
+	}
+	set("web", &zero, 0)
+	if r := said(); r.Mall != 500 || r.Web != 0 || r.FreeUntil != nil {
+		t.Fatalf("the link free, the mall not: %+v", r)
+	}
+	set("mall", &zero, 0)
+	if r := said(); r.Mall != 0 || r.Web != 0 || r.Own != 0 || r.FreeUntil != nil {
+		t.Fatalf("free, no end saved: %+v, until %v", r, r.FreeUntil)
+	}
+	set("mall", nil, 90*24*time.Hour)
+	var begin time.Time
+	noErr(t, tx.QueryRow(ctx, `SELECT now() + interval '90 days'`).Scan(&begin))
+	if r := said(); r.Mall != 0 || r.Web != 0 || !near(r.FreeUntil, begin) {
+		t.Fatalf("free until the mall's 5%% again (%s): %+v, until %v", begin, r, r.FreeUntil)
+	}
+	// elsewhere nothing changed
+	if r, err := app.FeeSignupRatesTx(ctx, tx, "PH", nil); err != nil || r.Mall != 500 || r.Web != 50 || r.FreeUntil != nil {
+		t.Fatalf("PH: %+v %v", r, err)
+	}
+}
+
 // The open API's order carries its fee (§4.14): what it would be charged
 // while it waits, what it was charged once handed over.
 //

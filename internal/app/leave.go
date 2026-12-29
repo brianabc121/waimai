@@ -910,7 +910,7 @@ func (a *App) grantMerchant(ctx context.Context, merchantID int64, tz string, no
 			if key == "" {
 				continue
 			}
-			n, err := a.grantOne(ctx, merchantID, uid, t, key, "H"+addMonths(hired, t.AfterMonths).Format("2006-01-02"), today)
+			n, err := a.grantOne(ctx, merchantID, uid, t, key, hired, today)
 			if err != nil {
 				return made, err
 			}
@@ -955,11 +955,37 @@ func grantYearOn(last string, today time.Time) bool {
 	return !was.AddDate(1, 0, -2).After(day)
 }
 
+// grantServed says whether the last grant (its key) was already this
+// anniversary's (key), given on another day: the hire date was put right
+// after it. It was the one nearest to it, or the first one when it came
+// before the months were served. Made up for a year later besides, and
+// again on the next anniversary a few months after, it was a year's leave
+// too much (review bea0966 B09…B23-1). A grant from before the person was
+// hired is of an earlier time at the merchant.
+func grantServed(last, key, first string, hired time.Time) bool {
+	was, err1 := time.Parse("H2006-01-02", last)
+	now, err2 := time.Parse("H2006-01-02", key)
+	from, err3 := time.Parse("H2006-01-02", first)
+	if err1 != nil || err2 != nil || err3 != nil || !was.Before(now) ||
+		was.Before(time.Date(hired.Year(), hired.Month(), hired.Day(), 0, 0, 0, 0, time.UTC)) {
+		return false
+	}
+	if !was.After(from) {
+		return !now.After(from)
+	}
+	before := now.AddDate(-1, 0, 0)
+	if before.Before(from) {
+		before = from
+	}
+	return now.Sub(was) < was.Sub(before)
+}
+
 // grantOne makes one grant (and the expiry of what is not carried) unless
-// it was made before. first is the key of the grant of the day the person
-// had served the kind's months (grantTooSoon).
-func (a *App) grantOne(ctx context.Context, merchantID, userID int64, t *LeaveType, key, first string, today time.Time) (int, error) {
+// it was made before. The person has been at work since hired.
+func (a *App) grantOne(ctx context.Context, merchantID, userID int64, t *LeaveType, key string, hired, today time.Time) (int, error) {
 	made := 0
+	// the key of the grant of the day the kind's months were served (grantTooSoon)
+	first := "H" + addMonths(hired, t.AfterMonths).Format("2006-01-02")
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		// one person's leave at a time
 		if _, err := tx.Exec(ctx, `SELECT 1 FROM users WHERE id=$1 FOR UPDATE`, userID); err != nil {
@@ -980,7 +1006,7 @@ func (a *App) grantOne(ctx context.Context, merchantID, userID int64, t *LeaveTy
 				AND type_id=$3 AND kind='grant' AND grant_key LIKE 'H%'`, merchantID, userID, t.ID).Scan(&last); err != nil {
 				return err
 			}
-			if grantTooSoon(last, key, first) && !grantYearOn(last, today) {
+			if grantServed(last, key, first, hired) || grantTooSoon(last, key, first) && !grantYearOn(last, today) {
 				return nil
 			}
 		}

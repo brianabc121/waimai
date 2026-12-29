@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -93,8 +94,8 @@ type HelperEvals struct {
 
 const helperEvalCols = `e.id, COALESCE(u.display_name, ''), e.status, e.model, e.catalog, e.platform_v, e.n, e.done, e.top1, e.top3, e.in_cands,
 	e.right_n, e.choose_n, e.none_n, e.wrong_n, e.failed_n, e.error, e.created_at, e.finished_at,
-	COALESCE((SELECT sum(cost_usd) FROM ai_calls WHERE ref_kind = 'helper_eval' AND ref_id = e.id), 0)::float8,
-	(SELECT count(*) FROM ai_calls WHERE ref_kind = 'helper_eval' AND ref_id = e.id)::int`
+	(e.old_cost_usd + COALESCE((SELECT sum(cost_usd) FROM ai_calls WHERE ref_kind = 'helper_eval' AND ref_id = e.id), 0))::float8,
+	(e.old_calls + (SELECT count(*) FROM ai_calls WHERE ref_kind = 'helper_eval' AND ref_id = e.id))::int`
 
 func scanHelperEval(r interface{ Scan(...any) error }, e *HelperEval, more ...any) error {
 	return r.Scan(append([]any{&e.ID, &e.By, &e.Status, &e.Model, &e.Catalog, &e.PlatformV, &e.N, &e.Done, &e.Top1, &e.Top3, &e.InCands,
@@ -203,30 +204,33 @@ func (a *App) HelperStartEval(ctx context.Context, by int64) (*HelperEval, error
 	if len(qs) > helperEvalMax {
 		qs = qs[:helperEvalMax]
 	}
+	// what the platform added as it is now, and the version of just that:
+	// another process may have saved a moment ago (review bea0966 B57b-12)
+	a.helperStale()
+	ov := a.helperOverlay(ctx)
 	var pv int64
-	if err := a.DB.QueryRow(ctx, `SELECT v FROM helper_platform WHERE id = 1`).Scan(&pv); err != nil && !isNoRows(err) {
-		return nil, err
+	if ov != nil {
+		pv, _ = strconv.ParseInt(ov.Version, 10, 64)
 	}
 	var id int64
-	// one at a time: the insert waits for no other, and a running one says no
-	err = a.DB.QueryRow(ctx, `INSERT INTO helper_evals (by_admin, model, catalog, platform_v, n)
-		SELECT $1, $2, $3, $4, $5 WHERE NOT EXISTS (SELECT 1 FROM helper_evals WHERE status = 'running') RETURNING id`,
+	// one at a time: helper_evals_running says no to a second, begun in the
+	// same moment too (B57b-4)
+	err = a.DB.QueryRow(ctx, `INSERT INTO helper_evals (by_admin, model, catalog, platform_v, n) VALUES ($1, $2, $3, $4, $5) RETURNING id`,
 		nullID(by), model, helperCatalogVersion(), pv, len(qs)).Scan(&id)
-	if isNoRows(err) {
+	if isUnique(err, "helper_evals_running") {
 		return nil, errHelperEvalRunning
 	}
 	if err != nil {
 		return nil, err
 	}
 	// its own context: the request's goes with the request
-	go a.runHelperEval(context.Background(), id, by, model, step, qs)
+	go a.runHelperEval(context.Background(), ov, id, by, model, step, qs)
 	return a.HelperEvalOf(ctx, id)
 }
 
-func (a *App) runHelperEval(ctx context.Context, id, by int64, model string, step AssistStep, qs []help.Question) {
+func (a *App) runHelperEval(ctx context.Context, ov *help.Overlay, id, by int64, model string, step AssistStep, qs []help.Question) {
 	ctx, cancel := context.WithTimeout(ctx, helperEvalStale)
 	defer cancel()
-	ov := a.helperOverlay(ctx)
 	rows := make([]HelperEvalRow, len(qs))
 	var mu sync.Mutex
 	done := 0
@@ -241,10 +245,10 @@ func (a *App) runHelperEval(ctx context.Context, id, by int64, model string, ste
 			}
 			out = append(out, r)
 			c.Done++
-			if len(r.Top) > 0 && slices.Contains(r.Want, r.Top[0]) {
+			if len(r.Top) > 0 && evalWanted(ov, r, r.Top[0]) {
 				c.Top1++
 			}
-			if slices.ContainsFunc(r.Top, func(x string) bool { return slices.Contains(r.Want, x) }) {
+			if slices.ContainsFunc(r.Top, func(x string) bool { return evalWanted(ov, r, x) }) {
 				c.Top3++
 			}
 			if r.InCands {
@@ -270,7 +274,7 @@ func (a *App) runHelperEval(ctx context.Context, id, by int64, model string, ste
 			status = "done"
 		}
 		_, err := a.DB.Exec(ctx, `UPDATE helper_evals SET done=$2, top1=$3, top3=$4, in_cands=$5, right_n=$6, choose_n=$7, none_n=$8, wrong_n=$9, failed_n=$10,
-			results=$11, status=$12, finished_at = CASE WHEN $12 = 'running' THEN NULL ELSE now() END WHERE id=$1 AND status = 'running'`,
+			results=$11, status=$12, finished_at = CASE WHEN $12 = 'running' THEN NULL ELSE now() END WHERE id=$1 AND status = 'running' AND done <= $2`,
 			id, c.Done, c.Top1, c.Top3, c.InCands, c.Right, c.Choose, c.None, c.Wrong, c.Failed, b, status)
 		return err
 	}
@@ -310,11 +314,18 @@ func (a *App) runHelperEval(ctx context.Context, id, by int64, model string, ste
 	}
 }
 
+// evalWanted: an entry is one the question wants, or a card of the
+// platform's that points to one: that is how the platform mends a question,
+// and it counted against the helper (review bea0966 B57b-7).
+func evalWanted(ov *help.Overlay, r HelperEvalRow, x string) bool {
+	return slices.ContainsFunc(append(fileEntriesIn(ov, r.Side, x), x), func(e string) bool { return slices.Contains(r.Want, e) })
+}
+
 // evalHelperQuestion asks one question as the helper would, with the
 // server's own candidates (no browser, no page, nothing asked before).
 func (a *App) evalHelperQuestion(ctx context.Context, ov *help.Overlay, id, by int64, n int, model string, step AssistStep, q help.Question) HelperEvalRow {
 	r := HelperEvalRow{N: n, Side: q.Side, Lang: q.Lang, Q: q.Q, Want: q.Want, From: q.From, Top: []string{}, Got: []string{}}
-	wanted := func(x string) bool { return slices.Contains(q.Want, x) }
+	wanted := func(x string) bool { return evalWanted(ov, r, x) }
 	cands := []*help.Entry{}
 	for _, f := range help.FindIn(ov, q.Side, q.Q, q.Lang, "", helperMaxCands) {
 		cands = append(cands, f.E)

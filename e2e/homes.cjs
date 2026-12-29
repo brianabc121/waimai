@@ -232,14 +232,24 @@ await wang.waitForSelector(`${tid('homes-list')} ${tid('home-card')}[data-code="
 await shot(wang, 'homes-09-list-done')
 step('the lister sees one chat, marks it 谈着呢 and then 已租出; the list shows it 已租出 for a few days')
 
-// ---- on a computer: one wide card a row, 我的房屋 and the advice on the right ----
+// ---- on a computer: tiles, 我的房屋 and the advice on the right, the map only once asked for ----
 const pc = await open({ width: 1440, height: 900 })
 await pc.goto(BASE + '/homes')
 await toMakati(pc, makati.id)
 await pc.waitForSelector(tid('homes-side-mine'))
 await pc.waitForSelector(tid('homes-safety'))
+expect(!(await pc.locator(tid('homes-map-box')).count()), 'no map on a computer at first')
 await shot(pc, 'homes-10-pc')
-step('on a computer the list has 我的房屋 and the advice against scams beside it')
+// nothing found: one card that says so, and 重设 gives the list back
+const none = `Nothing${Date.now() % 100000}`
+await pc.fill(`${tid('homes-search')}:visible`, none)
+await pc.press(`${tid('homes-search')}:visible`, 'Enter')
+await pc.waitForSelector(tid('homes-none-reset'))
+expect((await pc.innerText(tid('homes-none'))).includes(none), 'it says what was searched')
+await pc.click(tid('homes-none-reset'))
+await pc.locator(`${tid('homes-list')} ${tid('home-card')}`).first().waitFor()
+expect(await pc.inputValue(`${tid('homes-search')}:visible`) === '', 'the search box is empty again')
+step('on a computer the homes are tiles with 我的房屋 and the advice against scams beside them, no map; a search with nothing says so and 重设 gives them back')
 
 expect(!errors.length, 'no errors in the pages:\n' + errors.join('\n'))
 await browser.close()

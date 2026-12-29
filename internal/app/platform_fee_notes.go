@@ -303,10 +303,21 @@ func (a *App) feeRateNote(ctx context.Context, g *feeRateNews) (int, error) {
 			tz       string
 			ended    bool
 			to       feeTerms
+			// uncapped: there is a most an order now, and none then
+			uncapped bool
 			kinds    []string
+			// the countries it is so in, and whether the merchant has a store
+			// in another: then the note names them
+			countries []string
+			some      bool
 		}
 		var notes []*note
-		err := rowsEach(ctx, tx, `SELECT DISTINCT ON (b.merchant_id, f.id) b.merchant_id, b.timezone, f.kind, COALESCE(v.id, 0) = f.id,
+		// each country of the merchant's stores by itself: what follows a rate
+		// of their own may ask more in one and not in the other (review
+		// bea0966 B34…B44-5)
+		err := rowsEach(ctx, tx, `SELECT DISTINCT ON (b.merchant_id, f.id, upper(b.country_code)) b.merchant_id, b.timezone, f.kind,
+				upper(b.country_code), (SELECT count(DISTINCT upper(x.country_code)) FROM branches x
+					WHERE x.merchant_id = b.merchant_id AND x.deleted_at IS NULL) > 1, COALESCE(v.id, 0) = f.id,
 				COALESCE(w.rate_bp, 0), COALESCE(w.cap, 0), COALESCE(w.cap_currency, ''),
 				COALESCE(v.rate_bp, 0), COALESCE(v.cap, 0), COALESCE(v.cap_currency, '')
 			FROM fee_rates f JOIN branches b ON b.deleted_at IS NULL AND ($2::bigint = 0 OR b.merchant_id = $2)
@@ -316,24 +327,31 @@ func (a *App) feeRateNote(ctx context.Context, g *feeRateNews) (int, error) {
 			WHERE f.id = ANY($1) AND CASE WHEN $4 = 'end' THEN w.id = f.id
 				WHEN f.rate_bp IS NOT NULL THEN v.id = f.id
 				ELSE w.scope = f.scope AND v.scope IS DISTINCT FROM f.scope AND (f.scope = 'merchant' OR f.country = upper(b.country_code)) END
-			ORDER BY b.merchant_id, f.id, b.id`, []any{g.ids, g.merchant, g.at, g.what}, func(r pgx.Rows) error {
+			ORDER BY b.merchant_id, f.id, upper(b.country_code), b.id`, []any{g.ids, g.merchant, g.at, g.what}, func(r pgx.Rows) error {
 			var n note
-			var kind string
+			var kind, country string
 			var its bool
 			var was feeTerms
-			if err := r.Scan(&n.merchant, &n.tz, &kind, &its, &was.RateBP, &was.Cap, &was.CapCurrency, &n.to.RateBP, &n.to.Cap,
+			if err := r.Scan(&n.merchant, &n.tz, &kind, &country, &n.some, &its, &was.RateBP, &was.Cap, &was.CapCurrency, &n.to.RateBP, &n.to.Cap,
 				&n.to.CapCurrency); err != nil {
 				return err
 			}
 			if !its && !n.to.more(was) {
 				return nil
 			}
-			n.ended = !its
-			if i := slices.IndexFunc(notes, func(o *note) bool { return o.merchant == n.merchant && o.ended == n.ended && o.to == n.to }); i >= 0 {
-				notes[i].kinds = append(notes[i].kinds, kind)
+			n.ended, n.uncapped = !its, was.Cap > 0 && n.to.Cap == 0
+			if i := slices.IndexFunc(notes, func(o *note) bool {
+				return o.merchant == n.merchant && o.ended == n.ended && o.to == n.to && o.uncapped == n.uncapped
+			}); i >= 0 {
+				if !slices.Contains(notes[i].kinds, kind) {
+					notes[i].kinds = append(notes[i].kinds, kind)
+				}
+				if !slices.Contains(notes[i].countries, country) {
+					notes[i].countries = append(notes[i].countries, country)
+				}
 				return nil
 			}
-			n.kinds = []string{kind}
+			n.kinds, n.countries = []string{kind}, []string{country}
 			notes = append(notes, &n)
 			return nil
 		})
@@ -355,7 +373,11 @@ func (a *App) feeRateNote(ctx context.Context, g *feeRateNews) (int, error) {
 			if n.ended {
 				how = g.what
 			}
-			if err := feeNoteTx(ctx, tx, n.merchant, feeRateText(how, g.source, n.kinds, n.to, g.at, n.tz)); err != nil {
+			var in []string
+			if n.some {
+				in = n.countries
+			}
+			if err := feeNoteTx(ctx, tx, n.merchant, feeRateText(how, g.source, n.kinds, in, n.to, n.uncapped, g.at, n.tz)); err != nil {
 				return err
 			}
 		}
@@ -382,8 +404,11 @@ func feePercent(bp int) string {
 
 // feeRateText is the note of a higher rate to come, the day by the store's
 // calendar. ended: the merchant's own rate stops counting then, called off
-// (start) or run out (end); "" for a rate set anew.
-func feeRateText(ended, source string, kinds []string, to feeTerms, starts time.Time, tz string) string {
+// (start) or run out (end); "" for a rate set anew. uncapped: orders were
+// charged at most so much until then; "a fee of 5%" of the merchant who pays
+// 5% now said nothing of it (review bea0966 F18+F19-4). countries: which of
+// the merchant's it is so in, nil for a merchant with stores in one alone.
+func feeRateText(ended, source string, kinds, countries []string, to feeTerms, uncapped bool, starts time.Time, tz string) string {
 	if loc, err := time.LoadLocation(tz); err == nil {
 		starts = starts.In(loc)
 	}
@@ -392,10 +417,21 @@ func feeRateText(ended, source string, kinds []string, to feeTerms, starts time.
 	for _, k := range kinds {
 		kz, ke = append(kz, feeKindZH[k]), append(ke, feeKindEN[k])
 	}
+	var iz, ie string
+	if len(countries) > 0 {
+		var cz, ce []string
+		for _, c := range countries {
+			cz, ce = append(cz, countryName(c, "zh")), append(ce, countryName(c, "en"))
+		}
+		iz, ie = strings.Join(cz, "、")+"的店 ", " of the stores in "+strings.Join(ce, ", ")
+	}
 	rz, re := "平台服务费为 "+feePercent(to.RateBP), "a platform service fee of "+feePercent(to.RateBP)
 	if to.Cap > 0 {
 		rz += "（每单最多 " + fmtMoney(to.Cap, to.CapCurrency) + "）"
 		re += " (at most " + fmtMoney(to.Cap, to.CapCurrency) + " an order)"
+	} else if uncapped {
+		rz += "（每单不再封顶）"
+		re += " (no longer a most an order)"
 	}
 	hz, he := "费率调整", "A change of rate"
 	switch ended {
@@ -404,7 +440,7 @@ func feeRateText(ended, source string, kinds []string, to feeTerms, starts time.
 	case "end":
 		hz, he = "单独的费率快到期了", "The rate of your own runs out"
 	}
-	return fmt.Sprintf("【平台服务费】%s：%s 起下的%s（%s），%s。在这之前下的单按原来的费率。详情见“财务 → 平台服务费”。\n"+
-		"[Platform service fee] %s: %s placed from %s (%s) are charged %s. Orders placed before keep the rate they were placed under. See Finance → Platform service fee.",
-		hz, day, feeSourceZH[source], strings.Join(kz, "、"), rz, he, feeSourceEN[source], day, strings.Join(ke, ", "), re)
+	return fmt.Sprintf("【平台服务费】%s：%s%s 起下的%s（%s），%s。在这之前下的单按原来的费率。详情见“财务 → 平台服务费”。\n"+
+		"[Platform service fee] %s: %s%s placed from %s (%s) are charged %s. Orders placed before keep the rate they were placed under. See Finance → Platform service fee.",
+		hz, iz, day, feeSourceZH[source], strings.Join(kz, "、"), rz, he, feeSourceEN[source], ie, day, strings.Join(ke, ", "), re)
 }

@@ -14,7 +14,10 @@
 // it under that address, as for a window over a list). "发招聘" is in the
 // plaza's first row; the industries, their kinds of job and the filter are
 // buttons of its second row, each with a small panel, and take effect at
-// once (§21); the hint to fill in one's seeker card heads the list.
+// once (§21); the hint to fill in one's seeker card heads the list. With no
+// job at all, near or farther, the page is one wide card that says so, with
+// 看看全城, 重置 or 发招聘 (2026-12-29, §22), not a narrow column and an
+// empty right.
 import { computed, onActivated, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
 import { loadCustomer, loginRoute } from '../../customer'
@@ -131,7 +134,9 @@ const picked = computed(() => {
   const m = /^\/jobs\/(\d+)$/.exec(route.path)
   return wide.value && m ? Number(m[1]) : 0
 })
-const beside = computed(() => picked.value || list.value?.[0]?.id || 0)
+const beside = computed(() => picked.value || list.value?.[0]?.id || far.value[0]?.id || 0)
+// no job to show at all: one wide card on a computer, not the list and the job beside it
+const nothing = computed(() => !!list.value && !list.value.length && !far.value.length)
 function jobTo(id: number): RouteLocationRaw {
   if (!wide.value) return `/jobs/${id}`
   if (!picked.value) return overTo(route, `/jobs/${id}`)
@@ -143,6 +148,8 @@ function jobTo(id: number): RouteLocationRaw {
 function search() { ask.q = typed.value.trim() }
 function toggle(list: string[], v: string) { const i = list.indexOf(v); if (i >= 0) list.splice(i, 1); else list.push(v) }
 function resetFilter() { ask.kind = ''; ask.poster = ''; ask.perks = []; ask.lang = ''; ask.minPay = '' }
+// nothing found: the industry, the words and the filters off
+function resetAll() { resetFilter(); pickInd(''); ask.q = ''; typed.value = '' }
 function applyFilter() { showFilter.value = false }
 const kmText = (k: number) => k ? `${k} km` : city.value ? t('jb.city_km', { km: city.value.radius_km }) : t('jb.city')
 
@@ -279,7 +286,7 @@ onActivated(() => { if (shown) void mine(); shown = true })
       </nav>
     </template>
 
-    <div :class="{ jsplit: wide }">
+    <div :class="{ jsplit: wide && !nothing }">
       <div class="jleft">
         <button v-if="wide && noCard" type="button" class="cardtip slim" data-testid="jobs-card-tip" @click="goCard">
           <span class="ic"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2" /><circle cx="9" cy="11" r="2.2" /><path d="M5.8 16.2c.7-1.6 1.8-2.4 3.2-2.4s2.5.8 3.2 2.4M14.5 10h4M14.5 13.5h3" /></svg></span>
@@ -293,7 +300,15 @@ onActivated(() => { if (shown) void mine(); shown = true })
           <div class="jlist" :class="{ dim: busy }" data-testid="jobs-list">
             <JobItem v-for="j in list" :key="j.id" :job="j" :applied="applied.has(j.id)" :to="jobTo(j.id)" :on="wide && beside === j.id" />
           </div>
-          <div v-if="!list.length" class="card empty" data-testid="jobs-none">{{ narrowed ? t('jb.none_filtered') : t('jb.none') }}</div>
+          <div v-if="!list.length" class="card empty" data-testid="jobs-none">
+            <span class="em-art" aria-hidden="true"><svg viewBox="0 0 48 48" width="44" height="44" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"><rect x="6" y="14" width="36" height="26" rx="4" /><path d="M17 14v-3a3 3 0 0 1 3-3h8a3 3 0 0 1 3 3v3M6 25h36" /><path d="M21 25v4h6v-4" /></svg></span>
+            <b>{{ narrowed ? t('jb.none_filtered') : t('jb.none') }}</b>
+            <span v-if="ranged && ask.km || narrowed || on" class="em-acts">
+              <button v-if="ranged && ask.km" type="button" class="btn primary" data-testid="jobs-city" @click="ask.km = 0">{{ t('jb.see_city') }}</button>
+              <button v-if="narrowed" type="button" class="btn" data-testid="jobs-none-reset" @click="resetAll">{{ t('jb.f.reset') }}</button>
+              <button v-else-if="on && !(ranged && ask.km)" type="button" class="btn primary" data-testid="jobs-none-post" @click="showPost = true">{{ t('jb.post') }}</button>
+            </span>
+          </div>
           <button v-if="more" type="button" class="btn block" :disabled="busy" data-testid="jobs-more" @click="load(false)">{{ t('jb.more') }}</button>
           <template v-else-if="far.length && city">
             <div class="farline" data-testid="jobs-far">{{ t('pz.far_line', { km: city.radius_km }) }}</div>
@@ -302,7 +317,7 @@ onActivated(() => { if (shown) void mine(); shown = true })
             </div>
             <button v-if="farMore" type="button" class="btn block" :disabled="busy" data-testid="jobs-far-more" @click="loadFar">{{ t('jb.more') }}</button>
           </template>
-          <p v-else-if="ranged && ask.km" class="end">{{ t('jb.end_near', { km: ask.km }) }} · <button type="button" class="linkish" data-testid="jobs-city" @click="ask.km = 0">{{ t('jb.see_city') }} ›</button></p>
+          <p v-else-if="ranged && ask.km && list.length" class="end">{{ t('jb.end_near', { km: ask.km }) }} · <button type="button" class="linkish" data-testid="jobs-city" @click="ask.km = 0">{{ t('jb.see_city') }} ›</button></p>
         </template>
       </div>
       <JobBody v-if="wide && beside" :id="beside" pane @applied="id => applied.add(id)" />
@@ -392,7 +407,12 @@ onActivated(() => { if (shown) void mine(); shown = true })
 .farline { display: flex; align-items: center; gap: 10px; color: #6f5a4b; font-size: 12.5px; font-weight: 600; padding: 4px 2px; }
 .farline::before, .farline::after { content: ""; flex: 1; height: 1px; background: #dccbb4; }
 .jlist.dim { opacity: .6; }
-.empty { text-align: center; color: var(--muted); padding: 28px 12px; }
+.empty { display: grid; justify-items: center; gap: 12px; text-align: center; color: var(--muted); padding: 36px 16px 32px; font-size: 14.5px; }
+.empty b { font-weight: 500; color: #6f5a4b; }
+.em-art { display: grid; place-items: center; width: 76px; height: 76px; border-radius: 50%; background: var(--gold-soft, #fbe7b3); color: #c9962b; }
+.em-acts { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+.em-acts .btn { min-width: 132px; }
+@media (min-width: 1024px) { .empty { padding: 64px 16px 60px; font-size: 15.5px; } .em-art { width: 92px; height: 92px; } }
 .end { text-align: center; color: var(--muted); font-size: 13px; margin: 6px 0; }
 .linkish { border: 0; background: none; color: var(--red, #9b1c1c); cursor: pointer; font: inherit; padding: 0; }
 .jfilt { z-index: 80; }

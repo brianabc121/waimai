@@ -11,14 +11,16 @@ import { t } from '../../i18n'
 import { shareUrl } from '../../share'
 import { ccyName, colon, dayText, timeText, yearDay, type RateBoard } from '../../rates'
 
-// line: the number the page is about ("1 人民币 = 9.5886 比索"), for the message
-const props = defineProps<{ board: RateBoard; line?: string; day?: string; pushed?: Record<string, string> }>()
+// line: the number the page is about ("1 人民币 = 9.5886 比索"), for the
+// message, day its day and path the page it is on; own: every price in it is
+// the platform's, none the central banks'
+const props = defineProps<{ board: RateBoard; line?: string; day?: string; path?: string; pushed?: Record<string, string>; own?: boolean }>()
 const pushedLines = computed(() => Object.entries(props.pushed ?? props.board.pushed ?? {}).map(([c, note]) => ({ c, text: ccyName(c) + colon() + (note || t('xr.pushed')) })))
 const route = useRoute()
 // "数字不对？" opens the platform's support with the words written, not sent (HL48)
 const wrong = computed(() => {
   if (!props.line) return '/me/support/chat'
-  const say = t('xr.wrong_say', { line: props.line, day: dayText(props.day || props.board.day), link: shareUrl(location.origin, route.path) })
+  const say = t('xr.wrong_say', { line: props.line, day: dayText(props.day || props.board.day), link: shareUrl(location.origin, props.path || route.path) })
   return '/me/support/chat?say=' + encodeURIComponent(say)
 })
 const tel = (s: string) => 'tel:' + s.replace(/[^+\d]/g, '')
@@ -28,8 +30,8 @@ const tel = (s: string) => 'tel:' + s.replace(/[^+\d]/g, '')
   <section class="xr-card" data-testid="rate-source">
     <h3>{{ t('xr.source_t') }}</h3>
     <div class="xr-src">
-      <p><b>{{ t('xr.source_day', { day: dayText(board.day) }) }}</b><template v-if="board.updated_at"> · {{ t('xr.updated', { time: timeText(board.updated_at) }) }}</template></p>
-      <p>{{ t('xr.source') }} · <router-link to="/rates/about" data-testid="rate-about-link">{{ t('xr.about') }}</router-link></p>
+      <p><b>{{ t('xr.source_day', { day: dayText(day || board.day) }) }}</b><template v-if="board.updated_at"> · {{ t('xr.updated', { time: timeText(board.updated_at) }) }}</template></p>
+      <p><template v-if="!own">{{ t(board.source === 'oxr' ? 'xr.source_oxr' : 'xr.source') }} · </template><router-link to="/rates/about" data-testid="rate-about-link">{{ t('xr.about') }}</router-link></p>
       <p v-for="p in pushedLines" :key="p.c" class="xr-pushed" :data-testid="'rate-pushed-' + p.c">{{ p.text }}</p>
       <p>{{ t('xr.disclaimer') }}</p>
       <p><router-link :to="wrong" data-testid="rate-wrong">{{ t('xr.wrong') }}</router-link></p>

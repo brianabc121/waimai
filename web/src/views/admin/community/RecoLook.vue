@@ -42,7 +42,10 @@ async function openReader(id: number, city = 0) {
     if (n !== seq) return
     reader.value = got; hits.value = null
     plaza.value = got.plaza_id
-  } catch (e) { if (n === seq) error.value = communityError(e) } finally { if (n === seq) busy.value = false }
+  } catch (e) {
+    // the page is still of the city read before: the box says so again (review bea0966 F30b-12)
+    if (n === seq) { error.value = communityError(e); plaza.value = reader.value?.plaza_id ?? 0 }
+  } finally { if (n === seq) busy.value = false }
 }
 // another city's "推荐" read as them
 function pickCity() { if (reader.value && plaza.value !== reader.value.plaza_id) void openReader(reader.value.id, plaza.value) }
@@ -60,7 +63,9 @@ const edit = reactive({ what: '' as '' | 'tags' | 'travel' | 'life', tags: [] as
 function start(what: 'tags' | 'travel' | 'life') {
   if (!post.value) return
   edit.what = what; saved.value = false
-  edit.tags = post.value.tags.map(x => x.id)
+  // one switched off since is not among those that can be pressed: it stayed
+  // picked, took one of the three places and had the saving refused (review bea0966 F30b-2)
+  edit.tags = post.value.tags.map(x => x.id).filter(id => tags.value.some(x => x.id === id))
   edit.travel = post.value.travel === 'local_only' ? 'local' : post.value.travel
   edit.life = post.value.life
 }
@@ -69,6 +74,8 @@ function toggleTag(id: number) {
   if (i >= 0) edit.tags.splice(i, 1)
   else if (edit.tags.length < 3) edit.tags.push(id)
 }
+// why a post is not in the plaza, in words
+const stateText = (s: string) => t(s === 'out' ? 'cy.rl.p.st_out' : s === 'published' ? 'cy.rl.p.st_part' : 'cy.status.' + s)
 async function change(q: RecoPostIn) {
   if (!post.value || busy.value) return
   busy.value = true; error.value = ''; saved.value = false
@@ -190,7 +197,7 @@ watch(sub, () => { error.value = '' })
             <span v-if="saved" class="small ok" data-testid="rl-saved">✓ {{ t('cy.rl.saved') }}</span>
           </div>
           <p class="small muted meta">{{ post.author }}<template v-if="post.city"> · {{ post.city }}</template> · {{ fmtDateTime(post.at) }} ·
-            <span :class="post.in ? 'ok' : 'warn'">{{ post.in ? t('cy.rl.p.in') : t('cy.rl.p.out', { s: post.status }) }}</span></p>
+            <span :class="post.in ? 'ok' : 'warn'">{{ post.in ? t('cy.rl.p.in') : t('cy.rl.p.out', { s: stateText(post.status) }) }}</span></p>
           <div class="row wrap off" :class="{ is: post.off }">
             <span class="small" data-testid="rl-off-note">{{ t(post.off ? 'cy.rl.off_on' : 'cy.rl.off_off') }}</span>
             <button type="button" class="btn small" :disabled="busy" data-testid="rl-off" @click="change({ off: !post.off })">{{ t(post.off ? 'cy.rl.off_undo' : 'cy.rl.off_do') }}</button>

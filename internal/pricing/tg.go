@@ -91,14 +91,15 @@ func TgScore(bid int64, quality int) int64 { return bid * int64(quality) }
 
 // TgPrice is what a click costs (TG26): the next one's score over one's
 // own quality, up to the currency's smallest unit, one unit more; no more
-// than the bid, no less than the floor. With nobody next, the floor.
+// than the bid, no less than the floor. With nobody next, the floor. (A bid
+// below the floor is in no auction, TG17: asked for one, no more than it.)
 func TgPrice(next int64, quality int, bid, floor int64) int64 {
 	if next <= 0 || quality <= 0 {
 		return min(bid, floor)
 	}
 	q := int64(quality)
 	p := (next+q-1)/q + 1
-	return max(floor, min(bid, p))
+	return min(bid, max(floor, p))
 }
 
 // ---- the plaza's listings (docs/LISTING_ADS_DESIGN.md §7.3–§7.5, rules

@@ -30,7 +30,7 @@ export interface HouseWantIn {
   lang: string; agents_ok: boolean
 }
 export interface HouseWantPage { wants: HouseWant[]; more: boolean; mode: string }
-export interface HousePin { code: string; deal: HouseDeal; kind: string; title: string; price: number; currency: string; phase: string; cover?: PostPhoto; gone?: boolean }
+export interface HousePin { code: string; deal: HouseDeal; biz_deal?: string; kind: string; title: string; price: number; currency: string; phase: string; cover?: PostPhoto; gone?: boolean }
 export interface HouseSaid { answer: string; differs?: string[]; missed?: string; note?: string; reply?: string; at: string; who?: string }
 export interface HouseSeen { total: number; same: number; said: HouseSaid[] }
 export type ViewingState = 'asked' | 'offered' | 'confirmed' | 'declined' | 'cancelled'
@@ -63,8 +63,17 @@ const q = (o: Record<string, unknown>) => {
 // 求租求购
 export const houseWants = (plaza: number, deal = '', offset = 0, far = false) => get<HouseWantPage>(W + q({ plaza, deal, offset, far }))
 export const houseWant = (code: string) => get<HouseWant>(`${W}/${enc(code)}`)
-export const answerWant = (code: string, home: string, body: string, bid = 0) =>
-  post<{ id: number }>(bid ? `${store(bid)}/wanted/${enc(code)}/answer` : `${W}/${enc(code)}/answer`, { home, body, lang: locale.value, client_id: newKey() })
+const answering = new Map<string, string>()
+export async function answerWant(code: string, home: string, body: string, bid = 0) {
+  // one message however many times it is sent: the same words with the same
+  // home keep their id until the server answers (review bea0966 F26b-19)
+  const what = JSON.stringify([bid, code, home, body])
+  const id = answering.get(what) ?? newKey()
+  answering.set(what, id)
+  const r = await post<{ id: number }>(bid ? `${store(bid)}/wanted/${enc(code)}/answer` : `${W}/${enc(code)}/answer`, { home, body, lang: locale.value, client_id: id })
+  answering.delete(what)
+  return r
+}
 export const reportWant = (code: string, reason: string, note: string) => post(`${W}/${enc(code)}/report`, { reason, note })
 export const myWants = () => get<{ wants: HouseWant[] }>(`${C}/wants`).then(r => r.wants)
 export const createWant = (w: HouseWantIn) => post<HouseWant>(`${C}/wants`, w)
@@ -131,6 +140,7 @@ export function moreError(e: unknown): string {
     case 'HOUSE_WANT_NO_AGENTS': return t('fy.we.no_agents')
     case 'HOUSE_WANT_BUSY': return t('fy.we.busy')
     case 'HOUSE_WANT_DEAL': return t('fy.we.deal')
+    case 'HOUSE_WANT_PLACE': return t('fy.we.place')
     case 'HOUSE_RENEW_EARLY': return t('fy.we.early')
     case 'HOUSE_VIEWING_OPEN': return t('fy.ve.open')
     case 'HOUSE_VIEWING_STOP': return t('fy.ve.stop', { day: when(d.until) })
@@ -186,7 +196,7 @@ extend({
   'fy.wf.note': ['一句话（100 字以内）', 'A line (100 characters)'], 'fy.wf.note_ph': ['例如：一家三口，想长租一年', 'e.g. a family of three, for a year'],
   'fy.wf.agents': ['可以让中介联系我', 'Agents may contact me'], 'fy.wf.city': ['城市', 'City'],
   'fy.wf.rules': ['不写电话、链接，不写国籍、民族、宗教的要求。30 天到期，出租、出售各一条。', 'No numbers or links, nothing about nationality, race or faith. It ends in 30 days; one to rent and one to buy.'],
-  'fy.wf.save': ['发布', 'Post'], 'fy.wf.saved': ['已保存', 'Saved'], 'fy.wf.no_city': ['先在房屋频道选城市', 'Pick a city in Homes first'],
+  'fy.wf.move_past': ['原来写的入住日期已经过了，需要的话重新选', 'The day you gave has passed: pick another if you need one'], 'fy.wf.save': ['发布', 'Post'], 'fy.wf.saved': ['已保存', 'Saved'], 'fy.wf.no_city': ['先在房屋频道选城市', 'Pick a city in Homes first'],
   // 找房提醒 (FY9)
   'fy.al.full': ['最多存 {n} 个找房提醒，先删掉一个', 'At most {n} searches: delete one first'], 'fy.al.gone': ['这个找房提醒不在了', 'That search is gone'],
   'fy.al.none': ['还没有找房提醒：在房屋频道筛好后点“有新房源提醒我”。', 'None yet: filter Homes, then tap “Tell me of new homes”.'],
@@ -245,7 +255,7 @@ extend({
   // errors
   'fy.we.gone': ['这条求租求购不在了', 'This is gone'], 'fy.we.ended': ['已经找到或到期了', 'Found already, or ended'],
   'fy.we.one': ['你已经有一条在找的了，先改那条', 'You have one already: edit that one'], 'fy.we.no_agents': ['对方说了不要中介联系', 'They asked agents not to contact them'],
-  'fy.we.busy': ['今天联系的人多，明天再来', 'Many answered today: come back tomorrow'], 'fy.we.deal': ['求租要拿出租的房源回，求购拿出售的', 'Answer one to rent with a home to rent, one to buy with one for sale'],
+  'fy.we.busy': ['今天联系的人多，明天再来', 'Many answered today: come back tomorrow'], 'fy.we.deal': ['求租要拿出租的房源回，求购拿出售的', 'Answer one to rent with a home to rent, one to buy with one for sale'], 'fy.we.place': ['只能用同一个国家的房源回应', 'Answer with a home in the same country'],
   'fy.we.early': ['最后 3 天才能续期', 'Renew in its last 3 days'], 'fy.we.daily': ['今天回应求租求购的次数用完了（{n} 条）', 'That is all for today ({n})'],
   'fy.ve.open': ['这套房已经有一个约看房在等了', 'A viewing of this home is waiting already'], 'fy.ve.open_max': ['同时最多约 {n} 个看房', 'At most {n} viewings at a time'],
   'fy.ve.stop': ['最近约了看房没去，{day} 前不能再约', 'You missed viewings lately: ask again after {day}'], 'fy.ve.answered': ['这个约看房已经答复过了', 'This was answered already'],

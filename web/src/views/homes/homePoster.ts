@@ -65,9 +65,11 @@ function draw(p: HomePosterIn, qr: HTMLImageElement, cover: HTMLImageElement | n
   const tw = c.measureText(p.tag).width + 32
   const tx = c.direction === 'rtl' ? W - 32 - tw : 32
   c.fillStyle = GREEN; c.beginPath(); c.roundRect(tx, 28, tw, 44, 10); c.fill()
-  c.fillStyle = '#fff'; c.fillText(p.tag, tx + 16, 51)
+  // (right to left, a text's start is its right edge)
+  const rtl = c.direction === 'rtl'
+  c.fillStyle = '#fff'; c.fillText(p.tag, rtl ? tx + tw - 16 : tx + 16, 51)
   c.textBaseline = 'alphabetic'
-  const x = 48, max = W - 96
+  const x = rtl ? W - 48 : 48, max = W - 96
   let y = COVER + 74
   c.fillStyle = RED; fit(c, p.price, x, y, max, 48, 700); y += 64
   c.fillStyle = INK; c.font = `700 36px ${FONT}`

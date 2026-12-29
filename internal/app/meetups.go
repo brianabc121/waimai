@@ -17,7 +17,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -535,11 +537,58 @@ func (in *MeetupIn) clean() error {
 // meetupText is what of a meetup is read for the community's words: all that
 // anyone may read of it. The address of a private place is for those let in.
 func (in *MeetupIn) text() string {
-	line := in.PlaceLine
+	return strings.Join(slices.Concat([]string{in.Title, in.Intro, in.PlaceName, in.placeLine(), in.FeeText, in.Words}, in.Questions), "\n")
+}
+
+// placeLine is the address line anyone may read.
+func (in *MeetupIn) placeLine() string {
 	if in.PlaceKind == "private" {
-		line = ""
+		return ""
 	}
-	return strings.Join(slices.Concat([]string{in.Title, in.Intro, in.PlaceName, line, in.FeeText, in.Words}, in.Questions), "\n")
+	return in.PlaceLine
+}
+
+// contact is the first contact the meetup's words give away. Each box is
+// read by itself: a postcode that ends one and a price that starts the next
+// are no phone number (review bea0966 B46…B48-2). A building's numbers from
+// one to another ("1234-1236 Pasong Tamo") are none either where the place
+// is said.
+func (in *MeetupIn) contact(phoneOK bool) string {
+	for _, s := range slices.Concat([]string{in.Title, in.Intro, in.FeeText, in.Words}, in.Questions) {
+		if c := contactIn(s, phoneOK); c != "" {
+			return c
+		}
+	}
+	for _, s := range []string{in.PlaceName, in.placeLine()} {
+		if c := contactIn(noStreetRange(s), phoneOK); c != "" {
+			return c
+		}
+	}
+	return ""
+}
+
+var streetRangeRe = regexp.MustCompile(`\d+\s*[-–—~～]\s*\d+`)
+
+// noStreetRange is an address with its buildings' numbers "from-to" said by
+// the first alone: two of one length, up to five digits, the second a
+// little after the first. A phone number in two halves is not one.
+func noStreetRange(s string) string {
+	return streetRangeRe.ReplaceAllStringFunc(s, func(m string) string {
+		at := streetRangeRe.FindStringIndex(m)
+		if at == nil {
+			return m
+		}
+		ends := strings.FieldsFunc(m, func(r rune) bool { return r < '0' || r > '9' })
+		if len(ends) != 2 || len(ends[0]) != len(ends[1]) || len(ends[0]) > 5 {
+			return m
+		}
+		from, _ := strconv.Atoi(ends[0])
+		to, _ := strconv.Atoi(ends[1])
+		if to <= from || to-from > 200 {
+			return m
+		}
+		return ends[0]
+	})
 }
 
 // saysAnew: the change makes the meetup say something else, or show other
@@ -811,6 +860,7 @@ func (a *App) meetupChecks(ctx context.Context, mr MeetupRules, in *MeetupIn) (c
 	if chk, err = a.checkText(ctx, text, in.byStore); err != nil {
 		return nil, "", err
 	}
+	chk.Contact = in.contact(in.byStore)
 	switch {
 	case chk.Contact != "":
 		return nil, "", errContact(chk.Contact)
@@ -1639,11 +1689,12 @@ func (a *App) goAnyway(ctx context.Context, h meetupHost, id int64) error {
 		if need := map[string]int{"customer": 3, "brand": 2}[m.HostKind]; m.Going < need {
 			return Err(http.StatusConflict, "MEETUP_TOO_FEW", "a meetup is for 3 people at least")
 		}
-		// the fewest is those going now (HZ21), three when they are fewer (a
-		// store's two; review d70f746 B47a-12), and the host's own is kept for
-		// the weeks after (B47a-27). None asked for, none said
+		// the fewest is those going now (HZ21), and the host's own is kept for
+		// the weeks after (review d70f746 B47a-27). None asked for, none said;
+		// nor of a store's two, a fewest being three at least (review bea0966
+		// B46…B48-5: it was on and still said one more was needed)
 		if _, err := tx.Exec(ctx, `UPDATE meetups SET status='on', min_own = coalesce(min_own, min_people),
-				min_people = CASE WHEN min_people IS NOT NULL THEN greatest(3, least(min_people, going)) END, updated_at=now()
+				min_people = CASE WHEN min_people IS NOT NULL AND going >= 3 THEN least(min_people, going) END, updated_at=now()
 			WHERE id=$1`, id); err != nil {
 			return err
 		}

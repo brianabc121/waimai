@@ -123,10 +123,13 @@ const runHead = (o: Order, i: number) => {
 }
 const idsOf = (xs: Order[]) => xs.filter(pickable).map(o => o.id)
 const blockPicked = (xs: Order[]) => allIn(picked.value, idsOf(xs))
-function toggleBlock(xs: Order[]) {
+function toggleBlock(xs: Order[], e: Event) {
   const ids = idsOf(xs)
   if (blockPicked(xs)) picked.value = picked.value.filter(id => !ids.includes(id))
   else pickAll(ids)
+  // none of them went in, twenty others being picked: the box the browser
+  // ticked is unticked (review bea0966 F14-7)
+  ;(e.target as HTMLInputElement).checked = blockPicked(xs)
 }
 // as many as go in one hand-out, and it says so when there are more (review d70f746 F14-8)
 function pickAll(ids: number[]) {
@@ -247,7 +250,10 @@ const allPicked = computed(() => blockPicked(mid.value))
 function togglePick(o: Order) {
   picked.value = picked.value.includes(o.id) ? picked.value.filter(x => x !== o.id) : [...picked.value, o.id]
 }
-function toggleAll() { if (allPicked.value) picked.value = []; else pickAll(idsOf(mid.value)) }
+function toggleAll(e: Event) {
+  if (allPicked.value) picked.value = []; else pickAll(idsOf(mid.value))
+  ;(e.target as HTMLInputElement).checked = allPicked.value
+}
 // orders already the rider's do not count twice against the trip
 const adding = computed(() => pickedOrders.value.filter(o => o.delivery?.rider_id !== riderId.value).length)
 const warnings = computed(() => riderWarnings(rider.value, adding.value, board.value?.trip_max ?? 3, tz.value))
@@ -466,7 +472,7 @@ function courierDone(o: Order) {
   const over = o.courier_over_owed ?? 0
   const q = [t('dsp.cr.delivered_q', { s: c.service, no: o.public_no }), over > 0 ? t('dsp.cr.over_q', { s: money(over, o.currency) }) : '']
   if (!confirm(q.filter(Boolean).join('\n'))) return
-  void courierAct(o, 'done', {}).then(ok => { if (ok && over > 0) say(t('dsp.cr.over_done', { no: o.public_no, s: money(over, o.currency) })) })
+  void courierAct(o, 'done', { job_id: c.id }).then(ok => { if (ok && over > 0) say(t('dsp.cr.over_done', { no: o.public_no, s: money(over, o.currency) })) })
 }
 function courierCancel(o: Order) {
   const c = courierOf(o)
@@ -475,14 +481,14 @@ function courierCancel(o: Order) {
   const back = c.paid_in ? t('dsp.cr.cancel_back', { m: money(c.cash, o.currency) }) : ''
   // no fee written down: nothing to ask, the fee stays 0
   if (!c.fee) {
-    if (confirm([t('dsp.cr.cancel_q2', { s: c.service, no: o.public_no }), back].filter(Boolean).join('\n'))) void courierAct(o, 'cancel', {})
+    if (confirm([t('dsp.cr.cancel_q2', { s: c.service, no: o.public_no }), back].filter(Boolean).join('\n'))) void courierAct(o, 'cancel', { job_id: c.id })
     return
   }
   const s = prompt([back, t('dsp.cr.cancel_q', { s: c.service, no: o.public_no })].filter(Boolean).join('\n'), (c.fee / 100).toFixed(2))
   if (s === null) return
   const fee = toMinor(s)
   if (!Number.isFinite(fee) || fee < 0) { error.value = t('dsp.cr.bad_fee'); return }
-  void courierAct(o, 'cancel', { fee })
+  void courierAct(o, 'cancel', { job_id: c.id, fee })
 }
 async function courierAct(o: Order, what: 'done' | 'cancel', body: Record<string, unknown>): Promise<boolean> {
   error.value = ''
@@ -826,7 +832,7 @@ const when = (iso: string) => whenText(iso, tz.value)
           <div class="d-body">
             <template v-for="(o, i) in mid" :key="o.id">
             <div v-if="runHead(o, i)" class="d-run" data-testid="dp-run" :data-run="runHead(o, i)!.id">
-              <label class="ck"><input v-if="handles && runHead(o, i)!.block.some(pickable)" type="checkbox" :checked="blockPicked(runHead(o, i)!.block)" data-testid="dp-run-pick" @change="toggleBlock(runHead(o, i)!.block)">{{ t('rk.pick') }}</label>
+              <label class="ck"><input v-if="handles && runHead(o, i)!.block.some(pickable)" type="checkbox" :checked="blockPicked(runHead(o, i)!.block)" data-testid="dp-run-pick" @change="toggleBlock(runHead(o, i)!.block, $event)">{{ t('rk.pick') }}</label>
               <b>{{ t('rk.desk', { place: runHead(o, i)!.place, ready: runHead(o, i)!.ready, total: runHead(o, i)!.total }) }}<template v-if="runHead(o, i)!.rider"> · {{ runHead(o, i)!.rider }}</template></b>
               <small v-if="runHead(o, i)!.ready < runHead(o, i)!.total" class="d-run-w" data-testid="dp-run-wait">{{ t('rk.wait', { n: runHead(o, i)!.total - runHead(o, i)!.ready, ready: runHead(o, i)!.ready, total: runHead(o, i)!.total }) }}</small>
               <small v-else-if="runHead(o, i)!.total > (board?.trip_max ?? 3)" class="muted">{{ t('rk.split') }}</small>
@@ -1047,7 +1053,7 @@ const when = (iso: string) => whenText(iso, tz.value)
       :check="!!board?.handoff_check && !courierFor" :names="board?.courier_names ?? []" @close="couriering = false; courierForId = 0" @done="courierSent"
       @refresh="refreshNow()" />
     <CourierFailSheet v-if="courierBack" :key="'cf' + courierBack.o.id" :order="courierBack.o" :job="courierBack.job"
-      @close="courierBack = null" @done="courierBackDone" />
+      :gone="!!board && courierOf(courierBack.o)?.id !== courierBack.job.id" @close="courierBack = null" @done="courierBackDone" />
     <HandoffCheckSheet v-if="hc.sheet.value" :sheet="hc.sheet.value" @go="hc.go" @close="hc.close" />
     <DeliveredSheet v-if="deliveredOpen" :branch-id="bid" :timezone="tz" @close="deliveredOpen = false" />
     <SwapSheet v-if="swapFor" :key="'sw' + swapFor" :branch-id="bid" :rider-id="swapFor" :currency="cur" :timezone="tz" :now="now" @close="swapFor = 0" @done="swapDone" />

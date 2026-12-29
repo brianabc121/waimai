@@ -260,6 +260,7 @@ extend({
   'msg.homes.on': ['你可以重新发房源了', 'You may list homes again'], 'msg.homes.on.body': ['平台恢复了你的房屋功能：可以发房源、问房、看电话。', 'The platform let you back: you may list homes, ask about them and see numbers.'],
   // 求租求购, 约看房, 看过的人说, 有人说已经租出了, 找房提醒 (FY9, FY35–FY50)
   'msg.homes.viewing_soon': ['2 小时后约了看房', 'A viewing in 2 hours'], 'msg.homes.viewing_soon.body': ['“{title}”。到了先看房，签之前别付钱。', '“{title}”. See it first; pay nothing before you sign.'],
+  'msg.homes.viewing_off': ['约好的看房取消了', 'A viewing was called off'], 'msg.homes.viewing_off.body': ['“{title}”已经下架或租出、卖出，不用过去了。', '“{title}” is off the list, let or sold: no need to go.'],
   'msg.homes.viewing_how': ['看了吗？房子和房源上一样吗？', 'Did you see it? Was it as listed?'], 'msg.homes.viewing_how.body': ['“{title}”：点这里说一句，帮后来的人', '“{title}”: tap to say, for those who come after'],
   'msg.homes.viewing_came': ['约你看房的人来了吗？', 'Did your visitor come?'], 'msg.homes.viewing_came.body': ['“{title}”：点这里说来了没有', '“{title}”: tap to say whether they came'],
   'msg.homes.said_differs': ['看过的人说和房源有点不一样', 'A visitor said it differs from the listing'], 'msg.homes.said_differs.body': ['“{title}”：可以回一句说明', '“{title}”: you may answer once'],
@@ -498,6 +499,7 @@ extend({
   'msg.yp.claim_no': ['你对 {name} 的认领没有通过：{why}', 'Your claim of {name} was not agreed: {why}'],
   'msg.yp.claim_moved': ['{name} 经平台核实是别人的店，已经转给对方', 'The platform found {name} to be someone else’s: it is theirs now'],
   'msg.yp.claim_gone': ['{name} 已经被人用条目上的电话认领了；如果是你的店，可以在那一页申诉', '{name} was claimed with its number by someone else; if it is yours, appeal on its page'],
+  'msg.yp.claim_store': ['{name} 已经由平台上的店铺认领了；如果是你的店，请联系平台客服', '{name} was claimed by the store on the platform; if it is yours, ask the platform’s support'],
   'msg.yp.number_held': ['有人说 {name} 上的号码是他的私人号码：号码先藏起来，平台核对中', 'Someone says a number on {name} is their private one: it is hidden while the platform looks'],
   'msg.yp.number_removed': ['{name} 上有一个号码经平台核实是别人的私人号码，已经拿掉', 'A number on {name} was found to be someone else’s private one and was taken off'],
   'msg.yp.number_kept': ['你说 {name} 上的号码是你的：平台核对后没有拿掉。{why}', 'You said a number on {name} is yours: the platform looked and kept it. {why}'],

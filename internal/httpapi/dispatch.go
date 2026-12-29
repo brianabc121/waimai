@@ -146,8 +146,8 @@ func (s *Server) courierHand(c *gin.Context) {
 
 // courierDone: the courier delivered it (PS6).
 func (s *Server) courierDone(c *gin.Context) {
-	s.orderCmd(c, pDispatchAct, func(id int64, _ orderCommand) (*app.Order, error) {
-		return s.App.CourierDone(c, id, staffActor(c))
+	s.orderCmd(c, pDispatchAct, func(id int64, in orderCommand) (*app.Order, error) {
+		return s.App.CourierDone(c, id, staffActor(c), in.JobID)
 	})
 }
 
@@ -177,13 +177,14 @@ func (s *Server) courierCancel(c *gin.Context) {
 		return
 	}
 	var in struct {
-		Fee  *int64 `json:"fee"`
-		Note string `json:"note"`
+		Fee   *int64 `json:"fee"`
+		Note  string `json:"note"`
+		JobID int64  `json:"job_id"`
 	}
 	if c.Request.ContentLength != 0 && !bind(c, &in) {
 		return
 	}
-	o, err := s.App.CourierCancel(c, id, in.Fee, in.Note, staffActor(c))
+	o, err := s.App.CourierCancel(c, id, in.Fee, in.Note, staffActor(c), in.JobID)
 	if err != nil {
 		fail(c, err)
 		return

@@ -65,7 +65,7 @@ export interface YpHotlineIn {
 // for an appeal, who keeps it now and how they came to
 export interface AdminYpClaim {
   id: number; kind: 'photos' | 'appeal'; role: 'owner' | 'manager'; phone?: string; note?: string; status: string; why?: string; created_at: string
-  entry: YpCard; phones: string[]; address?: string; who: AdminYpWho | null
+  entry: YpCard; state: string; phones: string[]; address?: string; who: AdminYpWho | null
   keeper?: AdminYpWho; kept_from?: string; kept_by?: { kind: string; role: string; phone?: string; at: string }
 }
 // 号码投诉 (HY34): one proved with our code that a number on an entry is theirs; verified: its keeper had checked it too
@@ -171,6 +171,14 @@ extend({
   'ad.yp.numbers_h': ['有人用验证码证明条目上的号码是他的私人号码，号码已经先藏起来。拿掉号码，或者核实不是再显示。', 'Someone proved with our code that a number on an entry is their private one; it is hidden already. Take it off, or show it again if it is not.'],
   'ad.yp.ck.photos': ['交照片认领', 'Claim with photos'], 'ad.yp.ck.appeal': ['申诉被人抢认领', 'Appeal: claimed by another'],
   'ad.yp.role.owner': ['老板', 'Owner'], 'ad.yp.role.manager': ['店长', 'Manager'],
+  'ad.yp.claimer_cant': ['现在不能通过：{why}。可以先等一等，或者写原因拒绝。', 'Not to be agreed now: {why}. Wait, or refuse with why.'],
+  'ad.yp.cant.YP_BLOCKED': ['申请人被停用了黄页', 'the one who asks is stopped in the directory'],
+  'ad.yp.cant.YP_LIMIT': ['申请人自己的条目已经到上限', 'the one who asks keeps as many entries as one may'],
+  'ad.yp.cant.YP_OFF': ['这个国家的黄页没开放', 'the directory is not open in its country'],
+  'ad.yp.cant.COMMUNITY_GATE': ['申请人还没确认年龄或社区规则', 'the one who asks has not said their age or agreed to the rules'],
+  'ad.yp.cant.COMMUNITY_OFF': ['申请人的社区被关掉了', 'the community is switched off for the one who asks'],
+  'ad.yp.cant.COMMUNITY_PAUSED': ['社区现在暂停', 'the community is paused'],
+  'ad.yp.cant.MUTED': ['申请人被禁言', 'the one who asks is muted'],
   'ad.yp.claimant': ['申请人', 'Asked by'], 'ad.yp.claim_phone': ['店里现在的电话', 'Its number now'], 'ad.yp.claim_note': ['留言', 'Note'],
   'ad.yp.entry_phones': ['条目上的电话', 'Numbers on it'],
   'ad.yp.kept_by': ['现在由 {who} 管，{d} 起', 'Kept by {who} since {d}'],

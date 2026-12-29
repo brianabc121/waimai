@@ -14,12 +14,17 @@ const d = new Date(Date.now() + 24 * 3600000)
 d.setHours(10, 0, 0, 0)
 const at = ref(localInput(d)), people = ref(1), note = ref('')
 const error = ref(''), busy = ref(false)
-// one ask however many times it is sent (a retry after a cut line)
-const cid = clientId()
+// one ask however many times it is sent (a retry after a cut line); another
+// time or other words are another ask, which the server would take for the
+// first (review bea0966 F26a-25)
+let cid = clientId(), sent = ''
 const min = localInput(new Date(Date.now() + 3600000)), max = localInput(new Date(Date.now() + 30 * 86400000))
 async function send() {
   if (!at.value || busy.value) return
   busy.value = true; error.value = ''
+  const what = JSON.stringify([at.value, people.value, note.value.trim()])
+  if (sent && sent !== what) cid = clientId()
+  sent = what
   try {
     const r = await askViewing(props.code, new Date(at.value).toISOString(), people.value, note.value.trim(), cid)
     emit('done', r.id)

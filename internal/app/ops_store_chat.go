@@ -30,6 +30,12 @@ import (
 
 var errOpsStoreChatNotFound = Err(http.StatusNotFound, "CHAT_NOT_FOUND", "no such conversation of the key's accounts")
 
+// opsStoreBegun: an account wrote to the store o. The conversation is there
+// a moment before its first message; one that never got it (the server
+// stopped in between) is not one of the day's, nor of the week's (review
+// bea0966 B54b-14).
+const opsStoreBegun = `(o.created_at > now() - interval '5 minutes' OR EXISTS (SELECT 1 FROM chat_threads t WHERE t.id = o.thread_id AND t.msg_count > 0))`
+
 // opsFirstToday counts the conversations the accounts began today, with
 // people and with stores, in the caller's transaction (YY56).
 func opsFirstToday(ctx context.Context, tx pgx.Tx, rules OpsRules, keyID, accountID int64) error {
@@ -39,7 +45,7 @@ func opsFirstToday(ctx context.Context, tx pgx.Tx, rules OpsRules, keyID, accoun
 	var mine, key, all int
 	if err := tx.QueryRow(ctx, `SELECT count(*) FILTER (WHERE account_id = $1), count(*) FILTER (WHERE key_id = $2), count(*)
 		FROM (SELECT account_id, key_id FROM ops_chats WHERE first_by = 'ops' AND created_at >= `+opsDayStart+`
-			UNION ALL SELECT account_id, key_id FROM ops_store_chats WHERE created_at >= `+opsDayStart+`) x`,
+			UNION ALL SELECT o.account_id, o.key_id FROM ops_store_chats o WHERE o.created_at >= `+opsDayStart+` AND `+opsStoreBegun+`) x`,
 		accountID, keyID).Scan(&mine, &key, &all); err != nil {
 		return err
 	}
@@ -117,12 +123,14 @@ func (a *App) OpsStartStoreChat(ctx context.Context, key *OpsKey, in OpsStoreCha
 		if !on {
 			return errChatClosed
 		}
-		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('opsstore:' || $1::bigint::text || ':' || $2::bigint::text))`, o.ID, branch); err != nil {
+		// the store's, whichever account writes: two at once both read that
+		// nobody had written (review bea0966 B54b-4)
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('opsstore:' || $1::bigint::text))`, branch); err != nil {
 			return err
 		}
 		var thread int64
-		if err := tx.QueryRow(ctx, `SELECT coalesce((SELECT thread_id FROM ops_store_chats WHERE account_id=$1 AND branch_id=$2), 0)`, o.ID, branch).
-			Scan(&thread); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT coalesce((SELECT o.thread_id FROM ops_store_chats o WHERE o.account_id=$1 AND o.branch_id=$2 AND `+opsStoreBegun+`), 0)`,
+			o.ID, branch).Scan(&thread); err != nil {
 			return err
 		}
 		if thread != 0 {
@@ -131,8 +139,8 @@ func (a *App) OpsStartStoreChat(ctx context.Context, key *OpsKey, in OpsStoreCha
 		}
 		var blocked, recent, silent bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM chat_blocks WHERE branch_id=$1 AND customer_id=$2),
-				EXISTS (SELECT 1 FROM ops_store_chats WHERE branch_id=$1 AND created_at > now() - make_interval(days => $3)),
-				EXISTS (SELECT 1 FROM ops_store_chats o WHERE o.branch_id=$1 AND o.created_at > now() - make_interval(days => $4)
+				EXISTS (SELECT 1 FROM ops_store_chats o WHERE o.branch_id=$1 AND o.created_at > now() - make_interval(days => $3) AND `+opsStoreBegun+`),
+				EXISTS (SELECT 1 FROM ops_store_chats o WHERE o.branch_id=$1 AND o.created_at > now() - make_interval(days => $4) AND `+opsStoreBegun+`
 					AND NOT EXISTS (SELECT 1 FROM chat_messages m WHERE m.thread_id = o.thread_id AND m.`+storeAnswered+`))`,
 			branch, o.ID, opsChatPersonDays, opsChatSilentDays).Scan(&blocked, &recent, &silent); err != nil {
 			return err
@@ -155,7 +163,8 @@ func (a *App) OpsStartStoreChat(ctx context.Context, key *OpsKey, in OpsStoreCha
 			ON CONFLICT (customer_id, branch_id) DO UPDATE SET customer_id=EXCLUDED.customer_id RETURNING id`, o.ID, branch).Scan(&thread); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO ops_store_chats (thread_id, account_id, branch_id, key_id) VALUES ($1, $2, $3, $4)`,
+		if _, err := tx.Exec(ctx, `INSERT INTO ops_store_chats (thread_id, account_id, branch_id, key_id) VALUES ($1, $2, $3, $4)
+			ON CONFLICT (thread_id) DO UPDATE SET key_id = EXCLUDED.key_id, created_at = now()`,
 			thread, o.ID, branch, key.ID); err != nil {
 			return err
 		}
@@ -169,19 +178,34 @@ func (a *App) OpsStartStoreChat(ctx context.Context, key *OpsKey, in OpsStoreCha
 	if err != nil {
 		if made {
 			// nothing went: no conversation of nothing on the store's list
-			_, _ = a.DB.Exec(ctx, `DELETE FROM chat_threads WHERE id=$1 AND msg_count = 0`, c.ThreadID)
+			_, _ = a.DB.Exec(context.WithoutCancel(ctx), `DELETE FROM chat_threads WHERE id=$1 AND msg_count = 0`, c.ThreadID)
 		}
 		return nil, err
 	}
 	if made {
-		err = opsLog(ctx, a.DB, opsAct{KeyID: key.ID, AccountID: o.ID, Action: "chat.store", Kind: "chat", ObjectID: c.ThreadID, PlazaID: o.PlazaID})
+		a.opsDone(ctx, opsAct{KeyID: key.ID, AccountID: o.ID, Action: "chat.store", Kind: "chat", ObjectID: c.ThreadID, PlazaID: o.PlazaID}, nil)
 	}
-	return out, err
+	return out, nil
 }
 
 // opsStoreSend writes the account's words in its conversation with a
 // store: at most ChatFirst before someone at the store answers.
 func (a *App) opsStoreSend(ctx context.Context, rules OpsRules, c *opsStoreChat, body, lang, clientID string, ai bool) (*OpsStoreChatSent, error) {
+	if clientID != "" && !clientIDOK.MatchString(clientID) {
+		return nil, OpenFieldError("client_id", "letters, digits, - and _")
+	}
+	out := &OpsStoreChatSent{ChatID: c.ThreadID}
+	if clientID != "" {
+		// sent already: as it was, whatever came since (review bea0966 B54b-10)
+		err := a.DB.QueryRow(ctx, `SELECT id FROM chat_messages WHERE thread_id=$1 AND sender='customer' AND client_msg_id=$2 ORDER BY id LIMIT 1`,
+			c.ThreadID, clientID).Scan(&out.MessageID)
+		if err == nil {
+			return out, nil
+		}
+		if !isNoRows(err) {
+			return nil, err
+		}
+	}
 	var mine, answered int
 	if err := a.DB.QueryRow(ctx, `SELECT count(*) FILTER (WHERE sender = 'customer'), count(*) FILTER (WHERE `+storeAnswered+`)
 		FROM chat_messages WHERE thread_id=$1`, c.ThreadID).Scan(&mine, &answered); err != nil {
@@ -189,9 +213,6 @@ func (a *App) opsStoreSend(ctx context.Context, rules OpsRules, c *opsStoreChat,
 	}
 	if answered == 0 && mine >= rules.ChatFirst {
 		return nil, errOpsChatWait(rules.ChatFirst)
-	}
-	if clientID != "" && !clientIDOK.MatchString(clientID) {
-		return nil, OpenFieldError("client_id", "letters, digits, - and _")
 	}
 	ex := map[string]any{"ops": true}
 	if ai {
@@ -207,7 +228,6 @@ func (a *App) opsStoreSend(ctx context.Context, rules OpsRules, c *opsStoreChat,
 	if err != nil {
 		return nil, err
 	}
-	out := &OpsStoreChatSent{ChatID: c.ThreadID}
 	if err := a.DB.QueryRow(ctx, `SELECT id FROM chat_messages WHERE im_msg_id=$1`, h.ServerMsgID).Scan(&out.MessageID); err != nil {
 		return nil, err
 	}

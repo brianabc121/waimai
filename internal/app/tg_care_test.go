@@ -34,26 +34,26 @@ func TestTgAppeals(t *testing.T) {
 	if !cs[0].CanAppeal || cs[1].CanAppeal || !cs[2].CanAppeal || cs[0].Appeal != nil {
 		t.Fatalf("which can be appealed: %+v", cs)
 	}
-	_, err := a.AppealTgClick(ctx, s.owner, s.branchID, cs[1].ID, "店员自己点的")
+	_, err := a.AppealTgClick(ctx, s.owner, s.branchID, cs[1].ID, "店员自己点的", "")
 	wantCode(t, err, "TG_NOT_PAID")
-	_, err = a.AppealTgClick(ctx, s.owner, s.branchID, cs[0].ID, "x")
+	_, err = a.AppealTgClick(ctx, s.owner, s.branchID, cs[0].ID, "x", "")
 	wantCode(t, err, "VALIDATION")
 	other := tgShopAt(t, tgSpot(), 100, nil)
-	_, err = a.AppealTgClick(ctx, other.owner, other.branchID, cs[0].ID, "不是我们的点击")
+	_, err = a.AppealTgClick(ctx, other.owner, other.branchID, cs[0].ID, "不是我们的点击", "")
 	wantCode(t, err, "NOT_FOUND")
-	c, err := a.AppealTgClick(ctx, s.owner, s.branchID, cs[0].ID, "同一个人一分钟内点了好几次")
+	c, err := a.AppealTgClick(ctx, s.owner, s.branchID, cs[0].ID, "同一个人一分钟内点了好几次", "")
 	noErr(t, err)
 	if c.Appeal == nil || c.Appeal.Status != "asked" || c.CanAppeal {
 		t.Fatalf("appealed: %+v", c)
 	}
-	_, err = a.AppealTgClick(ctx, s.owner, s.branchID, cs[0].ID, "再申诉一次")
+	_, err = a.AppealTgClick(ctx, s.owner, s.branchID, cs[0].ID, "再申诉一次", "")
 	wantCode(t, err, "TG_APPEALED")
 	// 31 days old: too late
 	tamper(t, `UPDATE tg_clicks SET created_at = created_at - interval '31 days' WHERE id = $1`, cs[2].ID)
 	if cs := s.clicks(t); cs[2].CanAppeal {
 		t.Fatalf("a click 31 days old can be appealed: %+v", cs[2])
 	}
-	_, err = a.AppealTgClick(ctx, s.owner, s.branchID, cs[2].ID, "顾客说点错了")
+	_, err = a.AppealTgClick(ctx, s.owner, s.branchID, cs[2].ID, "顾客说点错了", "")
 	wantCode(t, err, "TG_APPEAL_LATE")
 	tamper(t, `UPDATE tg_clicks SET created_at = created_at + interval '31 days' WHERE id = $1`, cs[2].ID)
 	l, err := a.AdminTgAppeals(ctx, "asked", s.merchantID, 0)
@@ -76,7 +76,7 @@ func TestTgAppeals(t *testing.T) {
 		t.Fatalf("the merchant reads the answer: %+v", c)
 	}
 	// another, given back by the platform itself while it waits
-	_, err = a.AppealTgClick(ctx, s.owner, s.branchID, cs[2].ID, "顾客说点错了")
+	_, err = a.AppealTgClick(ctx, s.owner, s.branchID, cs[2].ID, "顾客说点错了", "")
 	noErr(t, err)
 	_, err = a.BackTgClick(ctx, admin, cs[2].ID, "复查发现同一网段", uniq("b"))
 	noErr(t, err)
@@ -141,9 +141,9 @@ func TestTgBlocks(t *testing.T) {
 	if c := s.clicks(t)[0]; c.Reason != "off" || c.CanAppeal {
 		t.Fatalf("the click: %+v", c)
 	}
-	_, err = a.LiftTgBlock(ctx, admin, k.ID, "商家换了图片")
+	_, err = a.LiftTgBlock(ctx, admin, k.ID, "商家换了图片", "")
 	noErr(t, err)
-	_, err = a.LiftTgBlock(ctx, admin, k.ID, "商家换了图片")
+	_, err = a.LiftTgBlock(ctx, admin, k.ID, "商家换了图片", "")
 	wantCode(t, err, "TG_LIFTED")
 	if _, ads = tgOrder(t, tgMall(t, spot, nil), shops); ads[2] == "" {
 		t.Fatalf("lifted, no ad: %v", ads)
@@ -174,7 +174,7 @@ func TestTgBlocks(t *testing.T) {
 	if o.Blocks < 1 || !o.Enabled {
 		t.Fatalf("the overview: %+v", o)
 	}
-	_, err = a.LiftTgBlock(ctx, admin, k2.ID, "测试结束")
+	_, err = a.LiftTgBlock(ctx, admin, k2.ID, "测试结束", "")
 	noErr(t, err)
 	walletClean(t)
 }
@@ -207,15 +207,15 @@ func TestTgReports(t *testing.T) {
 		mine[0].Reports != 2 || mine[0].Paused {
 		t.Fatalf("the reports: %+v", mine)
 	}
-	noErr(t, a.DoneTgReport(ctx, admin, mine[0].ID, "看过广告，和店里一致"))
-	wantCode(t, a.DoneTgReport(ctx, admin, mine[0].ID, "再看一次"), "TG_DONE")
+	noErr(t, a.DoneTgReport(ctx, admin, mine[0].ID, "看过广告，和店里一致", ""))
+	wantCode(t, a.DoneTgReport(ctx, admin, mine[0].ID, "再看一次", ""), "TG_DONE")
 	l, err = a.AdminTgReports(ctx, true, 0)
 	noErr(t, err)
 	if i := slices.IndexFunc(l.Reports, func(r app.TgReport) bool { return r.ID == mine[0].ID }); i < 0 || l.Reports[i].Answer != "看过广告，和店里一致" ||
 		l.Reports[i].DoneBy == "" {
 		t.Fatalf("done: %+v", l.Reports)
 	}
-	noErr(t, a.DoneTgReport(ctx, admin, mine[1].ID, "商家确认是新店，没问题"))
+	noErr(t, a.DoneTgReport(ctx, admin, mine[1].ID, "商家确认是新店，没问题", ""))
 }
 
 // TG-S16: a day of a brand's ads, its numbers, the orders they brought

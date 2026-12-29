@@ -5,7 +5,7 @@
 // about it, price and stepper. No pictures unless the owner turns them on.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
-  oftenBump, oftenOrder, oftenRead, oftenText, onShowCategory, openItem, remember, t, useCart, useCatalog, useSettings, useTopBar,
+  oftenBump, oftenOrder, oftenRead, oftenText, onShowCategory, openItem, remember, t, useCart, useCatalog, useSettings, useSight,
   HmAdd, HmDealTag, HmImg, HmMoney, type ThemeCategory, type ThemeItem,
 } from '@hm/theme'
 
@@ -110,7 +110,7 @@ function showChip(row: HTMLElement | null | undefined, chip: HTMLElement | null 
 // The category in sight is looked for under the platform's own bar, when the
 // page has it on top: from a line inside the bar the category before the one
 // tapped was still in sight, and its tab lit (review d70f746 F15+F16-5)
-const bar = useTopBar()
+const sight = useSight(60, 70)
 let seen: IntersectionObserver | null = null
 function watchCats() {
   seen?.disconnect()
@@ -118,14 +118,14 @@ function watchCats() {
   seen = new IntersectionObserver(es => {
     const hit = es.filter(e => e.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0]
     if (hit) current.value = Number((hit.target as HTMLElement).dataset.id)
-  }, { rootMargin: `-${60 + bar.value}px 0px -70% 0px` })
+  }, { rootMargin: sight.value })
   document.querySelectorAll('.qk-list [data-hm="cat-items"]').forEach(el => seen!.observe(el))
 }
 onMounted(() => { current.value = catalog.categories[0]?.id ?? 0; watchCats(); afterPaint(more) })
 // a search draws its finds all at once, and the list after it every line
 watch(q, s => { if (s.trim()) drawAll() })
 watch(() => listed.value.length, () => nextTick(watchCats))
-watch([shown, bar], () => nextTick(watchCats))
+watch([shown, sight], () => nextTick(watchCats))
 onBeforeUnmount(() => { seen?.disconnect(); cancelAnimationFrame(frame); clearTimeout(timer) })
 watch(current, id => showChip(tabs.value, tabs.value?.querySelector<HTMLElement>(`[data-hm="cat"][data-id="${id}"]`)))
 </script>

@@ -8,18 +8,22 @@ import { customer } from '../../customer'
 import { followError, followSuggest, skipSuggest, type Suggestion } from '../../follows'
 import { t } from '../../i18n'
 import { reading } from '../../postStats'
+import { latest } from '../../retry'
 import { note } from '../feed/feed'
 import FollowAccounts from './FollowAccounts.vue'
 
 const props = defineProps<{ city?: number; explain?: boolean; compact?: boolean }>()
 const state = reactive({ rows: [] as Suggestion[], more: false, round: 0, busy: false })
+// the city or the sign-in may change while an answer is on its way: the last asked is the one shown
+const reads = latest()
 async function load(round: number) {
-  if (state.busy) return
+  const mine = reads.next()
   state.busy = true
   try {
     const got = await followSuggest(props.city || reading.city || 0, round)
+    if (!mine()) return
     state.rows = got.rows; state.more = got.more; state.round = round
-  } catch { state.rows = [] } finally { state.busy = false }
+  } catch { if (mine()) state.rows = [] } finally { if (mine()) state.busy = false }
 }
 onMounted(() => load(0))
 watch(() => [customer.verified, props.city], () => load(0))

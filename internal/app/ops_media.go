@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"image"
 	_ "image/jpeg" // the size of a picture made here
@@ -104,8 +105,9 @@ func (a *App) OpsSavePhoto(ctx context.Context, key *OpsKey, accountID int64, bo
 	if err != nil {
 		return nil, err
 	}
-	return p, opsLog(ctx, a.DB, opsAct{KeyID: key.ID, AccountID: o.ID, Action: "photo.upload", Kind: "photo", PlazaID: o.PlazaID,
-		Detail: map[string]any{"url": p.URL, "w": p.W, "h": p.H}})
+	a.opsDone(ctx, opsAct{KeyID: key.ID, AccountID: o.ID, Action: "photo.upload", Kind: "photo", PlazaID: o.PlazaID,
+		Detail: map[string]any{"url": p.URL, "w": p.W, "h": p.H}}, nil)
+	return p, nil
 }
 
 // OpsSaveAvatar gives an account its face (YY14: a drawing, an icon or the
@@ -133,9 +135,7 @@ func (a *App) OpsSaveAvatar(ctx context.Context, key *OpsKey, accountID int64, b
 	if _, err := a.SaveAvatar(ctx, o.ID, &Upload{Data: data, By: UploadActor{Type: "customer", ID: o.ID}}); err != nil {
 		return nil, err
 	}
-	if err := opsLog(ctx, a.DB, opsAct{KeyID: key.ID, AccountID: o.ID, Action: "account.avatar", Kind: "account", ObjectID: o.ID}); err != nil {
-		return nil, err
-	}
+	a.opsDone(ctx, opsAct{KeyID: key.ID, AccountID: o.ID, Action: "account.avatar", Kind: "account", ObjectID: o.ID}, nil)
 	return a.OpsAccountOf(ctx, key, o.ID)
 }
 
@@ -170,6 +170,16 @@ func (a *App) opsMedia(ctx context.Context, h *opsPostHook, in []OpsMediaIn, fet
 			continue
 		}
 		client := a.imageLinkClient()
+		// every hop on the source's own sites: a page of theirs that sends
+		// elsewhere had anyone's picture under their name (YY43; review bea0966
+		// B54a-16)
+		hop := client.CheckRedirect
+		client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+			if !h.src.pullsFrom(req.URL.String(), a.ImageLinkLocal) {
+				return errors.New("redirected away from the source's sites")
+			}
+			return hop(req, via)
+		}
 		data, err := a.fetchImageLink(ctx, client, m.URL)
 		client.CloseIdleConnections()
 		if err != nil {
@@ -287,8 +297,9 @@ func (a *App) OpsBeginVideo(ctx context.Context, key *OpsKey, in OpsVideoIn) (*V
 	if err != nil {
 		return nil, err
 	}
-	return v, opsLog(ctx, a.DB, opsAct{KeyID: key.ID, AccountID: o.ID, Action: "video.begin", Kind: "video", ObjectID: v.ID, PlazaID: o.PlazaID,
-		Detail: map[string]any{"route": in.Route, "secs": in.End - in.Start}})
+	a.opsDone(ctx, opsAct{KeyID: key.ID, AccountID: o.ID, Action: "video.begin", Kind: "video", ObjectID: v.ID, PlazaID: o.PlazaID,
+		Detail: map[string]any{"route": in.Route, "secs": in.End - in.Start}}, nil)
+	return v, nil
 }
 
 // OpsVideoActor is who sends a video of an account the key writes as.

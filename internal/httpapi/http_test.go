@@ -189,6 +189,26 @@ func newFixture(t *testing.T) *fixture {
 	return f
 }
 
+// plazaCity puts the fixture's store in a new city of country cc and makes
+// the plaza's city of it, as the platform's list of cities does
+// (app.AdminPlazas). A test that needs a city of the plaza makes its own:
+// on a new database there is none.
+func (f *fixture) plazaCity(t *testing.T, cc string) (city string, plazaID int64) {
+	t.Helper()
+	ctx := context.Background()
+	city = uniq("City")
+	if _, err := a.DB.Exec(ctx, `UPDATE branches SET country_code=$2, province='P', city=$3 WHERE id=$1`, f.branchID, cc, city); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.AdminPlazas(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.DB.QueryRow(ctx, `SELECT plaza_id FROM plaza_cities WHERE country_code=$1 AND province='P' AND city=$2`, cc, city).Scan(&plazaID); err != nil {
+		t.Fatal(err)
+	}
+	return city, plazaID
+}
+
 func login(t *testing.T, user string) *client {
 	t.Helper()
 	c := newClient(t)

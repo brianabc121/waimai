@@ -20,8 +20,8 @@ import (
 // store or to another reader (RC47).
 
 const (
-	// recoMineTags, recoMineWords: the interests the page lists, and the
-	// words under each
+	// recoMineTags, recoMineWords: the interests the page lists, beside those
+	// the reader picked, and the words under each
 	recoMineTags  = 12
 	recoMineWords = 3
 	// recoNewDays: an interest that grew within so many days is marked new
@@ -105,12 +105,9 @@ func (a *App) RecoMineOf(ctx context.Context, customerID int64, lang string) (*R
 		nameOf[int64(t.ID)] = t.name(lang)
 	}
 	for _, code := range recoPickCodes {
-		if i := slices.IndexFunc(tags, func(t *RecoTag) bool { return t.Code == code }); i >= 0 {
-			out.Picks = append(out.Picks, tags[i].ID)
+		if t := recoTagOf(tags, code); t != nil && !slices.Contains(out.Picks, t.ID) {
+			out.Picks = append(out.Picks, t.ID)
 		}
-	}
-	if !out.On {
-		return out, a.recoQuiet(ctx, customerID, out)
 	}
 	tst, err := a.tasteOf(ctx, a.DB, rr, customerID, nil)
 	if err != nil {
@@ -122,10 +119,12 @@ func (a *App) RecoMineOf(ctx context.Context, customerID int64, lang string) (*R
 		picked       bool
 		under        int64
 		muted        *time.Time
-		created      time.Time
+		grew         time.Time
 		long, recent float64
 	}
-	rows, err := a.DB.Query(ctx, `SELECT ci.kind, ci.ref_id, ci.picked, coalesce(ci.under, 0), ci.muted_until, ci.created_at,
+	// with their interests switched off, there is what they asked to see
+	// less of, and no more
+	rows, err := a.DB.Query(ctx, `SELECT ci.kind, ci.ref_id, ci.picked, coalesce(ci.under, 0), ci.muted_until, coalesce(ci.grew_at, ci.created_at),
 			`+fadeSQL("ci.w_long", "$2")+`, `+fadeSQL("ci.w_recent", "$3")+`
 		FROM customer_interests ci WHERE ci.customer_id = $1`, customerID, rr.LongDays, rr.RecentDays)
 	if err != nil {
@@ -133,7 +132,7 @@ func (a *App) RecoMineOf(ctx context.Context, customerID int64, lang string) (*R
 	}
 	lines, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (line, error) {
 		var l line
-		return l, row.Scan(&l.kind, &l.ref, &l.picked, &l.under, &l.muted, &l.created, &l.long, &l.recent)
+		return l, row.Scan(&l.kind, &l.ref, &l.picked, &l.under, &l.muted, &l.grew, &l.long, &l.recent)
 	})
 	if err != nil {
 		return nil, err
@@ -192,7 +191,7 @@ func (a *App) RecoMineOf(ctx context.Context, customerID int64, lang string) (*R
 		if t.W < recoMineMin {
 			continue
 		}
-		t.New = !l.picked && now.Sub(l.created) < recoNewDays*24*time.Hour
+		t.New = !l.picked && now.Sub(l.grew) < recoNewDays*24*time.Hour
 		for _, k := range kws {
 			if under[k] == l.ref && shown[k] != "" && len(t.Words) < recoMineWords {
 				t.Words = append(t.Words, RecoMineWord{ID: k, Word: shown[k]})
@@ -206,8 +205,11 @@ func (a *App) RecoMineOf(ctx context.Context, customerID int64, lang string) (*R
 		}
 		return out.Tags[i].ID < out.Tags[j].ID
 	})
+	// the strongest, and every one they picked themselves: one just added is
+	// there to be seen and taken out again (review bea0966 F30a-22)
 	if len(out.Tags) > recoMineTags {
-		out.Tags = out.Tags[:recoMineTags]
+		rest := slices.DeleteFunc(slices.Clone(out.Tags[recoMineTags:]), func(t RecoMineTag) bool { return !t.Picked })
+		out.Tags = append(out.Tags[:recoMineTags:recoMineTags], rest...)
 	}
 	sort.SliceStable(out.Muted, func(i, j int) bool { return out.Muted[i].ID < out.Muted[j].ID })
 	return out, a.recoQuiet(ctx, customerID, out)
@@ -281,7 +283,15 @@ func (a *App) SaveRecoMine(ctx context.Context, customerID int64, in RecoMineIn,
 			return err
 		}
 		if in.On != nil && !*in.On {
-			return tasteForget(ctx, tx, customerID)
+			// and the list being read: it went on with what their liking had
+			// found (review bea0966 B55b-23)
+			if _, err := tx.Exec(ctx, `DELETE FROM reco_pools WHERE customer_id = $1`, customerID); err != nil {
+				return err
+			}
+			// what they asked to see less of holds with the switch off, as
+			// whom they do not want to be shown does: those lines stay, with
+			// nothing in them
+			return tasteForget(ctx, tx, customerID, true)
 		}
 		return nil
 	})
@@ -291,16 +301,40 @@ func (a *App) SaveRecoMine(ctx context.Context, customerID int64, in RecoMineIn,
 	return a.RecoMineOf(ctx, customerID, lang)
 }
 
-// tasteForget throws away what is kept of a reader's liking.
-func tasteForget(ctx context.Context, tx pgx.Tx, customerID int64) error {
-	if _, err := tx.Exec(ctx, `DELETE FROM customer_interests WHERE customer_id = $1`, customerID); err != nil {
+// tasteForget throws away what is kept of a reader's liking. muted: but for
+// what they asked to see less of, of which that alone is kept.
+func tasteForget(ctx context.Context, tx pgx.Tx, customerID int64, muted bool) error {
+	if _, err := tx.Exec(ctx, `DELETE FROM customer_interests WHERE customer_id = $1 AND NOT ($2 AND kind = 'tag' AND coalesce(muted_until > now(), false))`,
+		customerID, muted); err != nil {
 		return err
+	}
+	if muted {
+		if _, err := tx.Exec(ctx, `UPDATE customer_interests SET w_long = 0, w_recent = 0, now_w = 0, now_at = NULL, picked = false, skips = 0, now_skips = 0,
+				skip_at = NULL, fresh_run = 0, fresh_until = NULL, grew_at = NULL, created_at = now(), updated_at = now() WHERE customer_id = $1`, customerID); err != nil {
+			return err
+		}
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM customer_affinity WHERE customer_id = $1`, customerID); err != nil {
 		return err
 	}
 	_, err := tx.Exec(ctx, `DELETE FROM customer_recent_acts WHERE customer_id = $1`, customerID)
 	return err
+}
+
+// recoForget is tasteForget with what they said of posts ("不感兴趣"), whom
+// they do not want to be shown and the lists made for them: "清空", and an
+// account closed (RC47).
+func recoForget(ctx context.Context, tx pgx.Tx, customerID int64) error {
+	if err := tasteForget(ctx, tx, customerID, false); err != nil {
+		return err
+	}
+	for _, q := range []string{`DELETE FROM post_feedback WHERE customer_id = $1`, `DELETE FROM customer_quiet_authors WHERE customer_id = $1`,
+		`DELETE FROM reco_pools WHERE customer_id = $1`} {
+		if _, err := tx.Exec(ctx, q, customerID); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // recoSayBody is how a post begins, for a line that names it ("你刚赞了「…」").
@@ -338,21 +372,28 @@ func (a *App) RecoPick(ctx context.Context, customerID int64, ids []int, lang st
 		}
 	}
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
+		// pressed twice at once, the second finds what the first picked
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('community:' || $1::bigint::text))`, customerID); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `UPDATE community_profiles SET reco_asked_at = coalesce(reco_asked_at, now()) WHERE customer_id = $1`, customerID); err != nil {
 			return err
 		}
-		// what they pick is new to them: what they picked before is not added to
+		// one they picked before (asked to see less of since or not) is not
+		// added to again: it is worth what picking it is, where it fell under that
 		var have []int64
-		rows, err := tx.Query(ctx, `SELECT ref_id FROM customer_interests WHERE customer_id = $1 AND kind = 'tag' AND picked
-			AND (muted_until IS NULL OR muted_until <= now())`, customerID)
+		rows, err := tx.Query(ctx, `UPDATE customer_interests ci SET w_long = greatest(`+fadeSQL("ci.w_long", "$4")+`, $3::real),
+				w_recent = greatest(`+fadeSQL("ci.w_recent", "$5")+`, $3::real), grew_at = `+tasteGrewSQL("$3::real")+`, muted_until = NULL, updated_at = now()
+			WHERE ci.customer_id = $1 AND ci.kind = 'tag' AND ci.picked AND ci.ref_id = ANY($2::bigint[]) RETURNING ci.ref_id`,
+			customerID, refs, rr.Acts["pick"], rr.LongDays, rr.RecentDays)
 		if err != nil {
 			return err
 		}
 		if have, err = pgx.CollectRows(rows, pgx.RowTo[int64]); err != nil {
 			return err
 		}
-		refs = slices.DeleteFunc(refs, func(id int64) bool { return slices.Contains(have, id) })
-		return tasteRefs(ctx, tx, rr, customerID, "tag", refs, rr.Acts["pick"], true)
+		rest := slices.DeleteFunc(slices.Clone(refs), func(id int64) bool { return slices.Contains(have, id) })
+		return tasteRefs(ctx, tx, rr, customerID, "tag", rest, rr.Acts["pick"], true)
 	})
 	if err != nil {
 		return nil, err
@@ -361,12 +402,15 @@ func (a *App) RecoPick(ctx context.Context, customerID int64, ids []int, lang st
 }
 
 // RecoDrop takes a tag (kind tag) or a word (kw) out of a reader's
-// interests; RecoUnmute ends "少看这类内容" for a tag before its time.
+// interests, a tag with the words that stand under it on their page (they
+// would go on counting with nowhere to be seen or taken out); RecoUnmute
+// ends "少看这类内容" for a tag before its time.
 func (a *App) RecoDrop(ctx context.Context, customerID int64, kind string, id int64, lang string) (*RecoMine, error) {
 	if kind != "tag" && kind != "kw" {
 		return nil, ErrValidation("unknown kind")
 	}
-	if _, err := a.DB.Exec(ctx, `DELETE FROM customer_interests WHERE customer_id = $1 AND kind = $2 AND ref_id = $3`, customerID, kind, id); err != nil {
+	if _, err := a.DB.Exec(ctx, `DELETE FROM customer_interests WHERE customer_id = $1 AND (kind = $2 AND ref_id = $3 OR $2 = 'tag' AND kind = 'kw' AND under = $3)`,
+		customerID, kind, id); err != nil {
 		return nil, err
 	}
 	return a.RecoMineOf(ctx, customerID, lang)
@@ -417,19 +461,15 @@ func (a *App) RecoClear(ctx context.Context, customerID int64, lang string) (*Re
 		return nil, err
 	}
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
-		if err := tasteForget(ctx, tx, customerID); err != nil {
+		if err := recoForget(ctx, tx, customerID); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `DELETE FROM post_feedback WHERE customer_id = $1`, customerID); err != nil {
+		// what they saw stays counted for the posts; "推荐" looks no further
+		// back than now: not at the days before, and of today not at what is
+		// counted already (the marks are kept by the day)
+		if _, err := tx.Exec(ctx, `UPDATE post_seen SET forgot = n WHERE who = 'c:' || $1::bigint::text AND day = current_date AND kind IN ('view', 'open')`, customerID); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `DELETE FROM customer_quiet_authors WHERE customer_id = $1`, customerID); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `DELETE FROM reco_pools WHERE customer_id = $1`, customerID); err != nil {
-			return err
-		}
-		// what they saw stays counted for the posts; "推荐" looks no further back than now
 		_, err := tx.Exec(ctx, `UPDATE community_profiles SET reco_reset_at = now() WHERE customer_id = $1`, customerID)
 		return err
 	})
@@ -493,13 +533,15 @@ func (a *App) PostFeedback(ctx context.Context, customerID, postID int64, kind s
 		// what was said of it before is taken back first
 		var was string
 		var wasTag *int64
-		err := tx.QueryRow(ctx, `DELETE FROM post_feedback WHERE customer_id = $1 AND post_id = $2 RETURNING kind, tag_id`, customerID, postID).Scan(&was, &wasTag)
+		var wasAt time.Time
+		err := tx.QueryRow(ctx, `DELETE FROM post_feedback WHERE customer_id = $1 AND post_id = $2 RETURNING kind, tag_id, created_at`, customerID, postID).
+			Scan(&was, &wasTag, &wasAt)
 		if err != nil && !isNoRows(err) {
 			return err
 		}
 		switch was {
 		case "post":
-			if err := tasteWrite(ctx, tx, rr, customerID, postID, "undislike", -rr.Acts["dislike"]); err != nil {
+			if err := tasteTake(ctx, tx, rr, customerID, postID, "dislike", wasAt); err != nil {
 				return err
 			}
 		case "author":
@@ -557,9 +599,11 @@ func (a *App) PostFeedback(ctx context.Context, customerID, postID int64, kind s
 			}
 			// a line for it even where nothing else is kept of the reader:
 			// what they ask for holds with their interests switched off too
+			// (tasteOf). One they picked themselves is so still, for when
+			// they take this back
 			if _, err := tx.Exec(ctx, `INSERT INTO customer_interests AS ci (customer_id, kind, ref_id, muted_until)
 				VALUES ($1, 'tag', $2, now() + make_interval(days => $3::int))
-				ON CONFLICT (customer_id, kind, ref_id) DO UPDATE SET muted_until = EXCLUDED.muted_until, picked = false`,
+				ON CONFLICT (customer_id, kind, ref_id) DO UPDATE SET muted_until = EXCLUDED.muted_until`,
 				customerID, *tag, max(rr.MuteDays, 1)); err != nil {
 				return err
 			}
@@ -755,7 +799,8 @@ func (a *App) PostWhyOf(ctx context.Context, v PostViewer, postID, plazaID int64
 	if best != 0 && strength >= recoReasonMin {
 		var n int
 		if err := a.DB.QueryRow(ctx, `SELECT count(DISTINCT s.post_id) FROM post_seen s JOIN post_tags pt ON pt.post_id = s.post_id AND pt.tag_id = $2
-			WHERE s.who = $1 AND s.kind = 'open' AND s.day > current_date - 30`, "c:"+strconv.FormatInt(v.CustomerID, 10), best).Scan(&n); err != nil {
+			WHERE s.who = 'c:' || $1::bigint::text AND s.kind = 'open' AND s.day > current_date - 30 AND s.n > s.forgot
+				AND s.day >= coalesce((SELECT cp.reco_reset_at::date FROM community_profiles cp WHERE cp.customer_id = $1), '-infinity')`, v.CustomerID, best).Scan(&n); err != nil {
 			return nil, err
 		}
 		add(WhyLine{K: "tag", Tag: nameOf(best), N: n})

@@ -19,9 +19,11 @@ export interface PhotoWork {
 // sent: the store has it; later: it stays on the phone; refused: the server
 // will never take it, and it is gone from the phone; none: nothing was kept
 export type Sent = 'sent' | 'later' | 'refused' | 'none'
+// lost: neither at the store nor on the phone
+export type Bare = Sent | 'lost'
 
 export function photoSender(w: PhotoWork) {
-  const going = new Map<number, Promise<Sent>>()
+  const going = new Map<number, Promise<Bare>>()
   const drop = (user: number, task: number) => {
     try { w.keep.removeItem(photoKey(user, task)) } catch { /* gone already */ }
     if (w.me() === user) w.changed(task, false)
@@ -46,13 +48,14 @@ export function photoSender(w: PhotoWork) {
     if (kept(user, task) === url) drop(user, task)
     return out
   }
-  // one sends a delivery's photo, one at a time for each delivery
-  function one(user: number, task: number): Promise<Sent> {
-    const run = (going.get(task) ?? Promise.resolve('none' as Sent)).then(() => once(user, task))
+  // in turn: one photo at a time for each delivery
+  function inTurn<T extends Bare>(task: number, f: () => Promise<T>): Promise<T> {
+    const run: Promise<T> = (going.get(task) ?? Promise.resolve()).then(f)
       .finally(() => { if (going.get(task) === run) going.delete(task) })
     going.set(task, run)
     return run
   }
+  const one = (user: number, task: number): Promise<Sent> => inTurn(task, () => once(user, task))
 
   return {
     // all sends what is kept, in turn. It stops at the first photo the
@@ -90,13 +93,21 @@ export function photoSender(w: PhotoWork) {
       if (out === 'refused' && before && before !== url && w.me() === user && !kept(user, task)) this.put(task, before)
       return out
     },
-    // clear waits for a photo of the delivery on its way, then forgets the
-    // one kept: a newer one has reached the store without being kept
-    async clear(task: number): Promise<void> {
+    // bare sends a photo the phone has no room to keep, in the delivery's
+    // own turn: sent beside it, an older one kept could reach the store after
+    // it and take its place (review bea0966 F02+F03+F04-3); once there, that
+    // older one is forgotten. While the delivery's steps wait on the phone
+    // the server would refuse it (F02+F03+F04-9): it is not sent, and the
+    // rider is told to take it again.
+    bare(task: number, send: () => Promise<void>): Promise<Bare> {
       const user = w.me()
-      await going.get(task)
-      if (user) drop(user, task)
+      return inTurn<Bare>(task, async () => {
+        if (w.waits(task)) return 'lost'
+        const before = user ? kept(user, task) : null
+        try { await send() } catch (e) { return photoRefused(e) ? 'refused' : 'lost' }
+        if (user && kept(user, task) === before) drop(user, task)
+        return 'sent'
+      })
     },
-    settled: (task: number) => going.get(task) ?? Promise.resolve('none' as Sent),
   }
 }

@@ -12,8 +12,8 @@ import { countryName, dialOf, prettyPhone } from '../../dial'
 import { splitE164 } from '../../phone'
 import type { PhoneResult } from '../../phone'
 import { isPhoneCheck } from '../../phoneMsg'
-import { rateText } from '../../feeRate'
-import { refused } from '../../retry'
+import { signupFeeNote, type SignupFee } from '../../feeRate'
+import { refusedStatus } from '../../httpStatus'
 import { intlTag, locale, t } from '../../i18n'
 import { mallSpot } from '../../mall'
 import { mapsKey, type Region } from '../../maps'
@@ -234,9 +234,8 @@ const place = reactive({ lat: null as number | null, lng: null as number | null,
 const manual = reactive({ country: '', city: '', address: '' })
 const countries = ref<string[]>([])
 // fee: what the platform charges a store opened there, by where an order is placed (docs/PLATFORM_FEE_DESIGN.md §4.13)
-interface WhereFee { mall_bp: number; web_bp: number; own_bp: number }
-interface Where { currency: string; timezone: string; fee?: WhereFee }
-const where = reactive<{ currency: string; timezone: string; fee: WhereFee | null }>({ currency: '', timezone: '', fee: null })
+interface Where { currency: string; timezone: string; fee?: SignupFee }
+const where = reactive<{ currency: string; timezone: string; fee: SignupFee | null }>({ currency: '', timezone: '', fee: null })
 const setWhere = (r: Where) => Object.assign(where, { currency: r.currency, timezone: r.timezone, fee: r.fee ?? null })
 const countryCode = computed(() => hasMap.value ? place.region?.country_code ?? '' : manual.country)
 const countryList = computed(() => {
@@ -251,7 +250,14 @@ function picked(p: Picked) {
 }
 let whereSeq = 0, whereOf = ''
 const whereLost = ref(false)
-async function readWhere(cc: string) {
+// the answer for the place on the page, while it is on its way
+let reading: Promise<void> | null = null
+function readWhere(cc: string) {
+  const run: Promise<void> = askWhere(cc).finally(() => { if (reading === run) reading = null })
+  reading = run
+  return run
+}
+async function askWhere(cc: string) {
   const seq = ++whereSeq
   // what was read is of the place before: until this one's answer is here,
   // and when none comes, no money, clock or rate is said (another country's
@@ -265,7 +271,8 @@ async function readWhere(cc: string) {
   } catch (e) {
     if (seq !== whereSeq) return
     Object.assign(where, { currency: '', timezone: '', fee: null })
-    whereLost.value = !refused(e)
+    // too many asked at once says nothing of the country (review bea0966 F02+F03+F04-6)
+    whereLost.value = !(e instanceof ApiError && refusedStatus(e.status))
   }
 }
 watch(countryCode, cc => {
@@ -279,11 +286,11 @@ watch(() => [place.lat, place.lng], () => {
 // another way of selling can be charged another rate
 watch(() => modes.value.join(','), () => { if (countryCode.value) void readWhere(countryCode.value) })
 // what the platform charges, said before the store is made: the rates the
-// server has for a store there, never a number of the page's own
+// server has for a store there, never a number of the page's own; where it
+// charges nothing, that it is free (and until when, once that is saved)
 const feeNote = computed(() => {
-  const f = where.fee
-  if (!f || hireOnly.value || homesOnly.value || (!f.mall_bp && !f.web_bp && !f.own_bp)) return ''
-  return t(f.own_bp ? 'su.fee_all' : 'su.fee', { mall: rateText(f.mall_bp), web: rateText(f.web_bp), own: rateText(f.own_bp) })
+  const n = hireOnly.value || homesOnly.value ? null : signupFeeNote(where.fee, where.timezone)
+  return n ? t(n.key, n.vars) : ''
 })
 const regionLine = computed(() => {
   const r = place.region
@@ -336,9 +343,12 @@ async function enter(branchId: number) {
 async function create() {
   if (busy.value) return
   if (made.value) return enter(made.value)
+  // picked and pressed at once: what the server has for this place is waited
+  // for, or a country that is open was said to be closed (review bea0966 F02+F03+F04-6)
+  error.value = ''; busy.value = true
+  for (let one = reading; one; one = reading) await one
   error.value = check3()
-  if (error.value) return
-  busy.value = true
+  if (error.value) { busy.value = false; return }
   const r = place.region
   const where3 = hasMap.value
     ? { country_code: r?.country_code ?? '', country: r?.country ?? '', province: r?.province ?? '', city: r?.city ?? '',
@@ -367,8 +377,8 @@ async function create() {
 
 onMounted(async () => {
   void loadHireTree().catch(() => {})
-  // from "My" and from the jobs channel the signed-in customer's number is used
-  if (from === 'me' || forJobs) {
+  // from "My" and from the jobs and the homes channel the signed-in customer's number is used
+  if (from === 'me' || forJobs || forHomes) {
     const r = await get<{ verified: boolean; phone?: string; has_account?: boolean }>('/signup/me').catch(() => null)
     if (r?.verified && r.phone) { mine.phone = r.phone; mine.hasAccount = !!r.has_account }
   }

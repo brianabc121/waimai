@@ -55,8 +55,10 @@ type tgHouseRow struct {
 	transferFee                       *int64
 	frontage, foodOK                  *bool
 	seenSame                          int
-	// licensed: the store's license or that of who handles it was found
-	// in the official list within a year (FY56)
+	// licensed: the home's papers looked at within 180 days (the title, a
+	// sublet's lease, a store's mandate: the mark of FY59), or the store's
+	// license or that of who handles it found in the official list within a
+	// year (FY56)
 	licensed bool
 }
 
@@ -74,9 +76,9 @@ func houseComplete(ctx context.Context, q Querier, ids []int64) (map[int64]*TgCo
 	err := rowsEach(ctx, q, `SELECT h.id, jsonb_array_length(h.photos), jsonb_array_length(h.videos) > 0, h.deal, h.kind, h.biz_deal, h.building,
 			h.floor_band, h.floor, h.advance_months, h.deposit_months, h.min_months, h.fees, h.furnish, h.pets, h.cook, h.title_type, h.foreign_ok,
 			h.loan, h.finish, h.handover, h.tax_note, h.license_no, h.built_year, h.transfer_fee, h.frontage, h.food_ok, h.seen_same,
-			EXISTS (SELECT 1 FROM house_licenses l WHERE (l.brand_id = h.brand_id OR l.user_id = h.agent_user_id)
+			COALESCE(h.papers_ok_at > now() - make_interval(days => $2), false) OR EXISTS (SELECT 1 FROM house_licenses l WHERE (l.brand_id = h.brand_id OR l.user_id = h.agent_user_id)
 				AND l.checked_at > now() - interval '365 days')
-		FROM house_listings h WHERE h.id = ANY($1)`, []any{ids}, func(r pgx.Rows) error {
+		FROM house_listings h WHERE h.id = ANY($1)`, []any{ids, housePapersDays}, func(r pgx.Rows) error {
 		var h tgHouseRow
 		var fees []byte
 		if err := r.Scan(&h.id, &h.photos, &h.video, &h.deal, &h.kind, &h.bizDeal, &h.building, &h.floorBand, &h.floor, &h.advance, &h.deposit,

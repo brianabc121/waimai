@@ -30,7 +30,7 @@ import './storeStrings'
 import './signup/signupStrings'
 import { withTry } from '../tryMode'
 import { loadProfile, rememberStore } from './me/me'
-import { followStore, storeFollow } from '../followStore'
+import { followStore, openedByLink, shareLink, storeFollow } from '../followStore'
 import '../orders'
 import '../media'
 import { shareUrl } from '../share'
@@ -86,11 +86,16 @@ const gorderRead = ref(!gorderId)
 const gorder = { id: gorderId, group: ref(''), open: ref(false), mine: ref(false), read: gorderRead }
 // the rest of group orders (and of groups) is fetched only here
 const gorders = () => import('../groupOrders')
+let gorderLost = false
 async function readGOrder() {
-  const m = await gorders()
+  let m: typeof import('../groupOrders') | null = null
   try {
+    // the part of the app it needs may not come either: asked for again just
+    // the same (review bea0966 F15+F16-3)
+    m = await gorders()
     const v = await m.groupOrder(gorderId)
     if (!here()) return
+    gorderLost = false
     // in no group (or one the reader is not of): the one who started it (docs/MERCHANT_GROUP_ORDER_DESIGN.md FX5)
     gorder.group.value = v.group_name || v.starter_name
     // (a group order of another store takes nothing from this one)
@@ -104,9 +109,15 @@ async function readGOrder() {
     gorderRead.value = true
   } catch (e) {
     if (!here()) return
-    toast(m.gorderError(e))
-    // only the answer was lost: asked again
-    if (!refused(e)) window.setTimeout(() => { if (here()) void readGOrder() }, 5000)
+    // said once, not at every try
+    if (!gorderLost) toast(m ? m.gorderError(e) : t('load_failed'))
+    gorderLost = !refused(e)
+    // only the answer was lost: asked again. One the server will not show
+    // (signed out, not theirs, gone) is read as far as it will be: it takes
+    // nothing, and the page says so rather than "loading" for good
+    // (review bea0966 F15+F16-1)
+    if (gorderLost) window.setTimeout(() => { if (here()) void readGOrder() }, 5000)
+    else gorderRead.value = true
   }
 }
 if (gorderId) void readGOrder()
@@ -131,6 +142,9 @@ async function readRun() {
   let m: typeof import('../runs') | null = null
   try {
     m = await runs()
+    // the words of the page's bar come with it: the first try for them may
+    // have been lost (review bea0966 F15+F16-2)
+    runMod.value = m
     const v = await m.runByCode(runCode)
     if (!here()) return
     runLost.value = false
@@ -306,7 +320,8 @@ async function load() {
     if (s.canonical) canonical(s.canonical)
     // "Home" in the bottom navigation comes back to the store last looked at.
     rememberStore({ slug: props.slug, name: sn(s.branch), currency: s.branch.currency, country: s.branch.country_code })
-    void storeFollow(props.slug).then(f => { favorite.value = !!f.followed; followers.value = f.followers }).catch(() => null)
+    openedByLink(props.slug) // kept for the visit: signing in comes back by the plain address
+    void storeFollow(props.slug).then(f => { favorite.value = !!f.followed; followers.value = f.followers; fansKnown.value = true }).catch(() => null)
     void loadProfile()
     // Fall back to a service the store actually offers (a run's is the run's).
     if (runView.value) cart.service = runView.value.mode === 'pickup' ? 'pickup' : 'delivery'
@@ -378,13 +393,14 @@ let putting = false
 async function putGOrder() {
   if (putting) return
   putting = true
-  const m = await gorders()
+  let m: typeof import('../groupOrders') | null = null
   try {
+    m = await gorders()
     await m.setMyGroupLines(gorderId, cart.lines.map(l => ({ item_id: l.item_id, qty: l.qty, option_ids: l.option_ids, note: l.note, note_tag_ids: l.note_tags ?? [] })))
     if (!here()) return
     cart.lines = []
     router.push(`/group-orders/${gorderId}`)
-  } catch (e) { toast(m.gorderError(e, cur.value)) } finally { putting = false }
+  } catch (e) { toast(m ? m.gorderError(e, cur.value) : t('load_failed')) } finally { putting = false }
 }
 
 // The account button: log in, or see who is logged in and log out.
@@ -395,7 +411,9 @@ async function account() {
 async function logout() { if (await customerLogout()) ui.account = false }
 // Following the store (what "收藏" was, docs/FOLLOW_DESIGN.md GS3, GS50) needs
 // an account; how many follow it, anyone sees.
-const favorite = ref(false), followers = ref(0)
+// fansKnown: that number was read; until then the poster leaves it out
+// rather than say 0 (review bea0966 F17+F01-13)
+const favorite = ref(false), followers = ref(0), fansKnown = ref(false)
 function toast(text: string, ms = 2000) {
   ui.toast = text
   setTimeout(() => { if (ui.toast === text) ui.toast = '' }, ms)
@@ -405,20 +423,22 @@ function toast(text: string, ms = 2000) {
 const FOLLOWED = 'hm:followed'
 function onFollowed(e: Event) {
   const d = (e as CustomEvent<{ slug: string; by: string; followed: boolean; followers: number }>).detail
-  if (d?.slug === props.slug && d.by !== 'shell') { favorite.value = d.followed; followers.value = d.followers }
+  if (d?.slug === props.slug && d.by !== 'shell') { favorite.value = d.followed; followers.value = d.followers; fansKnown.value = true }
 }
 window.addEventListener(FOLLOWED, onFollowed)
 onUnmounted(() => window.removeEventListener(FOLLOWED, onFollowed))
 async function toggleFavorite() {
   if (!(await loadCustomer())) { router.push(loginRoute(storePath(props.slug), props.slug)); return }
   try {
-    const st = await followStore(props.slug, !favorite.value, 'store')
-    favorite.value = st.followed; followers.value = st.followers
+    const st = await followStore(props.slug, !favorite.value, openedByLink(props.slug) ? 'link' : 'store')
+    favorite.value = st.followed; followers.value = st.followers; fansKnown.value = true
     window.dispatchEvent(new CustomEvent(FOLLOWED, { detail: { slug: props.slug, by: 'shell', followed: st.followed, followers: st.followers } }))
     // an outlet keeps its head office brand, every outlet of it (§8.3)
     const brand = store.value?.chain ? pick(store.value.chain.name, store.value.chain.name_en) : ''
     // the store's coupon for this follow is said first: it is what is new
-    if (st.gift) toast(t('cb.fg.toast', { c: (await import('../coupons')).couponTitle(st.gift, st.gift.currency) }), 4000)
+    // (the part that names it may not come: the follow is made, and the coupon theirs, all the same)
+    const gift = st.gift
+    if (gift) toast(await import('../coupons').then(m => t('cb.fg.toast', { c: m.couponTitle(gift, gift.currency) }), () => t('cb.fg.got')), 4000)
     else toast(brand ? t(favorite.value ? 'ls.fv.on' : 'ls.fv.off', { brand }) : t(favorite.value ? 'mf.fav_on' : 'mf.fav_off'))
   } catch (e) {
     // why not, in words: with the rest of following, fetched when it is wanted
@@ -431,11 +451,11 @@ async function toggleFavorite() {
 const ProfileShare = defineAsyncComponent(() => import('./plaza/ProfileShare.vue'))
 const sharing = ref(false)
 const shareCard = computed(() => store.value ? {
-  name: sn(store.value.branch), pic: store.value.logo || undefined, store: true, fans: followers.value,
+  name: sn(store.value.branch), pic: store.value.logo || undefined, store: true, fans: fansKnown.value ? followers.value : undefined,
   // on its own page the store shares that page, never the mall
   // The page's own address without its query: ?append= carries the link to
   // an order, which must never leave with a shared store (docs/CODE_REVIEW_FIX_PLAN.md H04).
-  link: ownSite() ? location.origin + '/' : shareUrl(location.origin, location.pathname),
+  link: shareLink(ownSite() ? location.origin + '/' : shareUrl(location.origin, location.pathname)),
 } : null)
 function share() { sharing.value = true }
 

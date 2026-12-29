@@ -16,7 +16,7 @@ export interface TgWallet {
 }
 export const TG_LINE_KINDS = ['tg_pay', 'tg_pay_revoke', 'tg_from_mb', 'tg_from_mb_revoke', 'tg_refund', 'tg_refund_revoke', 'tg_charge', 'tg_click_back'] as const
 export interface TgLine {
-  journal_id: number; kind: string; amount: number; after: number; note: string; by?: string; at: string
+  id: number; journal_id: number; kind: string; amount: number; after: number; note: string; by?: string; at: string
   of: number // the top-up, request or move out of the merchant balance it books
 }
 export interface TgTopup {
@@ -33,7 +33,7 @@ export interface TgRefund {
 }
 export interface TgRefundList { refunds: TgRefund[]; more: boolean; waiting: number }
 export interface TgPage {
-  currency: string; timezone: string; wallets: TgWallet[]; lines: TgLine[]; topups: TgTopupList; refunds: TgRefundList
+  currency: string; timezone: string; wallets: TgWallet[]; lines: TgLine[]; lines_more: boolean; topups: TgTopupList; refunds: TgRefundList
   // the merchant's two other books with the platform, beside it and never set against it
   merchant_balance: number; fee_due: number
 }
@@ -54,6 +54,8 @@ export interface TgPlan {
   day: string; spent: number; clicks: number; paid: number; shows: number; stopped: boolean
   // the plaza's channels (docs/LISTING_ADS_DESIGN.md §7): mall, homes or yp; a channel's bids by kind, the listings ticked
   channel?: string; items_mode?: 'all' | 'picked'; bids?: Record<string, number>; picked?: string[]
+  // those ticked that are not in the store's table now: they stay the plan's, for when they are back
+  away?: { code: string; title: string }[]
 }
 // e: the brand's part of the quality, in hundredths; 0 below 3.5, when it cannot show
 // chain: an outlet of a head office brand, whose plan is the head office's;
@@ -62,10 +64,18 @@ export interface TgBrandPlan { brand_id: number; brand_name: string; rating: num
 export interface TgPlansPage {
   currency: string; timezone: string; country: string; on: boolean; available: number
   floor: TgFloor | null; coming: TgFloor | null; brands: TgBrandPlan[]
+  // the store's plans of the plaza's channels, which spend the same credit
+  channels: TgPlan[]
+  // every brand with a plan of any channel: whose clicks and numbers there may be
+  advertised: { brand_id: number; brand_name: string }[]
+  // the daily budgets and the least bid of every plan of the merchant that spends this credit
+  budgets: number; least: number
   // the platform keeps the merchant off the ads now (TG52)
   blocked?: TgBlock | null
-  // the floor in force at each kind of place, null where the platform set none
-  floors: Record<TgKind, TgFloor | null>
+  // a pay-back waits for the platform: nothing that spends this credit shows until it is done or taken back (TG47)
+  refunding?: boolean
+  // the floor in force at each kind of place (and homes, yp, jobs), null where the platform set none
+  floors: Record<TgKind, TgFloor | null> & Partial<Record<'homes' | 'yp' | 'jobs', TgFloor | null>>
 }
 // a word of the search (§18.4 point 5): ok, waiting for the platform, or not to be bought and why
 export type TgWordStatus = 'ok' | 'review' | 'refused'
@@ -90,13 +100,26 @@ export interface TgWordToLook extends TgWord {
   plan_id: number; merchant_id: number; merchant_name: string; branch_name: string; brand_name: string; country: string; currency: string
   created_at: string; reviewed_at?: string; reviewed_by?: string
 }
-export interface TgWordList { words: TgWordToLook[]; more: boolean }
+// next: where the next page goes on from
+export interface TgWordList { words: TgWordToLook[]; more: boolean; next?: string }
 export interface TgBanned { id: number; country: string; word: string; note: string; by: string; created_at: string }
 export const TG_KINDS: TgKind[] = ['nearby', 'search', 'services']
 // the least a plan's bids that may show: what one click may cost it at the most (TG42)
 export function tgLeast(p: Pick<TgPlan, 'nearby_bid' | 'services_bid' | 'words'>): number {
   const bids = [p.nearby_bid, p.services_bid, ...(p.words ?? []).filter(w => w.status === 'ok').map(w => w.bid)].filter(v => v > 0)
   return bids.length ? Math.min(...bids) : 0
+}
+// which of a plan's bids may win a place now (TG17, TG75): those at their
+// floor or more, a word only once it may be bought. low: the places bid at
+// below the floor, which rose since; words: some wait for the platform
+export function tgCan(p: Pick<TgPlan, 'nearby_bid' | 'services_bid' | 'words' | 'channel' | 'bids'>, floors: TgPlansPage['floors']) {
+  const at = (kind: string, bid: number) => ({ kind, bid, floor: floors[(kind.startsWith('homes_') ? 'homes' : kind) as TgKind]?.floor ?? 0 })
+  const words = p.words ?? []
+  const bids = p.channel && p.channel !== 'mall' ? Object.entries(p.bids ?? {}).map(([k, v]) => at(k, v))
+    : [at('nearby', p.nearby_bid), at('services', p.services_bid), ...words.filter(w => w.status === 'ok').map(w => at('search', w.bid))]
+  const placed = bids.filter(x => x.bid > 0)
+  const low = placed.filter(x => x.floor > 0 && x.bid < x.floor)
+  return { any: placed.some(x => x.floor > 0 && x.bid >= x.floor), low, waiting: !placed.length && words.some(w => w.status === 'review') }
 }
 // "above average", "average", "below" of a part of the quality (TG24): 1.00 is the average
 export const tgPart = (v: number) => v > 100 ? 'above' : v < 100 ? 'below' : 'avg'
@@ -113,7 +136,8 @@ export interface TgClick {
   // the merchant's appeal of it (TG38); can_appeal: charged, not given back, not appealed, within 30 days
   appeal?: TgAppealOf; can_appeal?: boolean
 }
-export interface TgClickList { clicks: TgClick[]; more: boolean }
+// all, paid: how many of the brand and day asked for, and how many of them were charged and not given back (the merchant's list)
+export interface TgClickList { clicks: TgClick[]; more: boolean; all?: number; paid?: number }
 // ---- the third batch, its last part (§18.6) ----
 export interface TgAppealOf { id: number; status: 'asked' | 'backed' | 'refused'; note: string; answer: string; at: string; decided_at?: string }
 // the platform keeps a merchant off the ads: why, until when (none: until lifted); the merchant never reads who
@@ -132,12 +156,13 @@ export interface TgDataRow {
   asks: number; ask_kinds?: Partial<Record<TgAskKind, number>>; per_ask: number | null
 }
 export type TgDataBy = 'day' | 'place' | 'channel' | 'item'
-export interface TgData { currency: string; from: string; to: string; by: TgDataBy; channel?: string; brand_id: number; rows: TgDataRow[]; total: TgDataRow }
+// some: a head office person who looks after some of the stores; how often it was seen is not told apart by store
+export interface TgData { currency: string; from: string; to: string; by: TgDataBy; channel?: string; brand_id: number; rows: TgDataRow[]; total: TgDataRow; some?: boolean }
 // the month's bill (TG49): taken is all the charged clicks, back what was given back of them (on the click's day)
 export interface TgBillRow {
   day: string; brand_id: number; brand_name: string; channel?: string; shows: number; clicks: number; paid: number; taken: number; back: number; spent: number
 }
-export interface TgBill { month: string; currency: string; rows: TgBillRow[]; total: TgBillRow; open: boolean }
+export interface TgBill { month: string; currency: string; rows: TgBillRow[]; total: TgBillRow; open: boolean; some?: boolean }
 // the platform's: an appeal with its click, a report of an ad, the day by country
 export interface TgAppeal {
   id: number; merchant_id: number; status: 'asked' | 'backed' | 'refused'; note: string; answer: string; asked_by: string; at: string
@@ -185,7 +210,7 @@ export function tgSum(c: Pick<TgClick, 'next_score' | 'quality' | 'bid' | 'floor
   return { over: `${tgScore(c.next_score)} ÷ ${hundredths(c.quality)} = ${(q / 100).toFixed(3)}`, up: `${(Math.ceil(q - 1e-9) / 100).toFixed(2)} + 0.01` }
 }
 
-export interface TgBoard { wallets: TgWallet[]; lines?: TgLine[]; topups_waiting: number; refunds_waiting: number }
+export interface TgBoard { wallets: TgWallet[]; lines?: TgLine[]; lines_more?: boolean; topups_waiting: number; refunds_waiting: number }
 
 // signed: what a line put in (+) or took out (−)
 export const tgSigned = (v: number, cur: string, money: (v: number, c?: string) => string) => (v > 0 ? '+' : v < 0 ? '−' : '') + money(Math.abs(v), cur)
@@ -246,6 +271,8 @@ extend({
   'tg.f.title': ['申请退回推广金', 'Ask for ads credit back'],
   'tg.f.hint': ['平台线下转回你的账户（从商家余额转来的那部分也转给你，不再回到商家余额），填好转账单号才记账，一般 3 个工作日。没花完的推广金不过期。',
     'The platform transfers it back to your account (the part moved from your merchant balance too: it does not go back to the balance) and counts it once the transfer reference is in, usually within 3 working days. Unused credit does not expire.'],
+  'tg.f.stops': ['申请以后所有推广都停，等平台处理完、或者你撤回申请才接着投，只退一部分也一样。', 'Once asked, all your ads stop until the platform has dealt with it or you take it back, even when you ask for only part of it.'],
+  'tg.f.ask': ['申请退回 {v}？平台处理完或你撤回以前，所有推广都停。', 'Ask for {v} back? All your ads stop until the platform has dealt with it or you take it back.'],
   'tg.f.amount': ['退回多少', 'How much'], 'tg.f.most': ['最多 {v}', 'At most {v}'],
   'tg.f.to': ['转到哪个账户（银行、户名、账号）', 'Send it to (bank, account name, account number)'],
   'tg.f.note': ['备注（可不填）', 'Note (optional)'],
@@ -286,12 +313,18 @@ extend({
   'tg.hq.hint': ['这里是总部品牌的推广计划：一个品牌一个计划，广告卡用能送到顾客的最近一家分店，点击记在那家分店；推广金全商户一本。各店自己品牌的计划在各店后台。', "The head office brands' campaigns: one a brand, its ad the nearest outlet that delivers to the customer, each click kept at that outlet; the ads credit is one for the whole merchant. A store's own brands have their campaigns in the store's back office."],
   'tg.s.on': ['投放中', 'Running'], 'tg.s.off': ['已关', 'Off'], 'tg.s.paused': ['平台暂停', 'Paused by the platform'],
   'tg.s.stopped': ['今天预算花完', 'Budget spent today'], 'tg.s.short': ['推广金不够', 'Out of credit'], 'tg.s.low_rating': ['评分低于 3.5，不出', 'Rated below 3.5: not shown'],
+  'tg.s.refunding': ['退回处理中，已停投', 'Pay-back waiting: ads stopped'],
+  'tg.s.low_bid': ['出价低于底价，不出', 'Bid below the floor: not shown'],
+  'tg.s.words': ['搜索词等平台看', 'Words waiting for the platform'],
   'tg.s.country_off': ['平台还没开放', 'Not open yet'], 'tg.s.none': ['没开', 'None'],
   'tg.o.notes': ['提醒', 'Reminders'], 'tg.n.none': ['没有要注意的。', 'Nothing to look at.'],
   'tg.n.short': ['推广金只剩 {v}，不够付一次点击，推广已经停了；充值以后自动接着投。', 'Ads credit is down to {v}, not enough for one click: the ads stopped, and go on by themselves once you top up.'],
   'tg.n.low': ['推广金还剩 {v}，不到三天的预算（每天合计 {b}）。', 'Ads credit is down to {v}, less than three days of your budgets ({b} a day together).'],
   'tg.n.paused': ['平台暂停了“{b}”的推广：{s}', 'The platform paused the ads of “{b}”: {s}'],
-  'tg.n.stopped': ['“{b}”今天的预算花完了，明天接着投；想今天接着投就调高预算。', '“{b}” spent its budget for today and goes on tomorrow; raise the budget to go on today.'],
+  'tg.n.stopped': ['“{b}”今天的预算花完了，明天接着投；想今天接着投就调高预算（调高以后剩下的至少够付一次最高出价）。', '“{b}” spent its budget for today and goes on tomorrow; to go on today, raise the budget so that what is left of it pays at least one click at your highest bid.'],
+  'tg.n.refunding': ['你申请了退回推广金，平台还没处理完，这期间所有推广都停。平台处理完或你撤回申请以后自动接着投。', 'You asked for ads credit back and the platform has not dealt with it yet: all your ads are stopped meanwhile. They go on by themselves once it is done or you take it back.'],
+  'tg.n.low_bid': ['“{b}”在“{p}”出 {v}，低于底价 {f}，这个位置不出广告；把出价提到底价以上就接着投。', '“{b}” bids {v} at “{p}”, below the floor of {f}, so its ads are not shown there; raise the bid to the floor or more to go on.'],
+  'tg.n.words': ['“{b}”只买了搜索词，都在等平台看，看过以前不出广告。', '“{b}” buys only search words, and they all wait for the platform to look: no ads show until then.'],
   'tg.n.low_rating': ['“{b}”的评分低于 3.5，广告不出；评分回到 3.5 以上自动接着投。', '“{b}” is rated below 3.5, so its ads are not shown; they come back by themselves at 3.5 or more.'],
   'tg.n.country_off': ['平台还没在你所在的国家开放竞价推广：可以先设好计划、充好推广金，开放以后自动投。', 'The platform has not opened sponsored listings in your country yet: you can set your campaign and top up now, and the ads start once it opens.'],
   'tg.n.not_here': ['平台还没给你所在的国家定底价，暂时开不了推广计划。', 'The platform has not set a floor for your country yet, so a campaign cannot be started.'],

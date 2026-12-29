@@ -5,15 +5,24 @@
 // tap. The big card's currency stays and is not in the list.
 import { computed, ref } from 'vue'
 import { t } from '../../i18n'
-import { ccyName, flag, loadCurrencies, saveList, type RateBoard, type RateCurrency } from '../../rates'
+import { ccyName, flag, loadCurrencies, rates, saveList, type RateBoard, type RateCurrency } from '../../rates'
 
 const MAX = 15
 const props = defineProps<{ board: RateBoard }>()
 const emit = defineEmits<{ close: []; saved: [] }>()
 const hero = computed(() => props.board.hero?.base ?? '')
-const list = ref<string[]>(props.board.rows.map(r => r.base).filter(c => c !== hero.value && c !== props.board.local))
+// the list kept on this phone, with those the board leaves out for now (no
+// price for 15 days); the big card's money and the local one are on it in
+// another country, and stay where they were
+const aside = (c: string) => c === hero.value || c === props.board.local
+const start = rates.list.length ? rates.list.filter(c => !aside(c)) : props.board.rows.map(r => r.base).filter(c => !aside(c))
+const kept = rates.list.flatMap((c, i) => aside(c) ? [{ c, i }] : [])
+const list = ref<string[]>([...start])
+const full = computed(() => list.value.length + kept.length >= MAX)
 const all = ref<RateCurrency[]>([])
-loadCurrencies().then(r => { all.value = r.currencies }, () => {})
+const failed = ref(false)
+function loadAll() { failed.value = false; loadCurrencies().then(r => { all.value = r.currencies }, () => { failed.value = true }) }
+loadAll()
 const q = ref('')
 const english = (c: string) => { try { return new Intl.DisplayNames(['en'], { type: 'currency' }).of(c) ?? '' } catch { return '' } }
 const found = computed(() => {
@@ -28,8 +37,18 @@ function move(i: number, d: number) {
   list.value = l
 }
 function drop(i: number) { list.value = list.value.filter((_, k) => k !== i) }
-function add(c: string) { if (list.value.length < MAX) { list.value = [...list.value, c]; q.value = '' } }
-function done() { saveList(list.value); emit('saved') }
+function add(c: string) { if (!full.value) { list.value = [...list.value, c]; q.value = '' } }
+const whole = computed(() => {
+  const l = [...list.value]
+  for (const k of kept) l.splice(Math.min(k.i, l.length), 0, k.c)
+  return l
+})
+// an empty list is the default one: nothing to be done with, "back to the
+// default" says it; one not touched stays the country's own
+function done() {
+  if (rates.list.length || list.value.join() !== start.join()) saveList(whole.value)
+  emit('saved')
+}
 function reset() { saveList([]); emit('saved') }
 </script>
 
@@ -50,15 +69,16 @@ function reset() { saveList([]); emit('saved') }
             <button :aria-label="t('xr.remove')" :title="t('xr.remove')" :data-testid="'rate-edit-drop-' + c" @click="drop(i)"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 12h12" /></svg></button>
           </span>
         </div>
-        <input v-model="q" type="search" :placeholder="t('xr.search_ccy')" :disabled="list.length >= MAX" data-testid="rate-edit-search" />
-        <p v-if="list.length >= MAX" class="xr-fine">{{ t('xr.full', { n: MAX }) }}</p>
+        <input v-model="q" type="search" :placeholder="t('xr.search_ccy')" :disabled="full" data-testid="rate-edit-search" />
+        <p v-if="failed" class="xr-fine" data-testid="rate-edit-failed">{{ t('xr.load_failed') }} <button class="xr-link" @click="loadAll">{{ t('retry') }}</button></p>
+        <p v-if="full" class="xr-fine">{{ t('xr.full', { n: MAX }) }}</p>
         <button v-for="c in found" :key="c.code" class="xr-pick" :data-testid="'rate-edit-add-' + c.code" @click="add(c.code)">
           <span class="fl" aria-hidden="true">{{ flag(c.code) }}</span><span class="nm">{{ ccyName(c.code) }} <small>{{ c.code }}</small></span><small>{{ t('xr.add') }}</small></button>
       </div>
       <div class="sheet-foot xr-sheetfoot">
         <button class="xr-b ln" data-testid="rate-edit-reset" @click="reset">{{ t('xr.reset') }}</button>
         <span class="grow"></span>
-        <button class="xr-b" style="background: var(--red); color: #fff" data-testid="rate-edit-done" @click="done">{{ t('xr.done') }}</button>
+        <button class="xr-b" style="background: var(--red); color: #fff" data-testid="rate-edit-done" :disabled="!whole.length" @click="done">{{ t('xr.done') }}</button>
       </div>
     </div>
   </div>

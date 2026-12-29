@@ -21,12 +21,13 @@ import (
 
 // loadHouseTarget reads a home as the queue handles it.
 func loadHouseTarget(ctx context.Context, q Querier, t *modTarget, forUpdate string) error {
-	var title, intro, building, street, area string
+	var title, intro, building, tower, street, area, feeNote string
 	var customer, branch, brand *int64
 	var photos, plans []byte
-	err := q.QueryRow(ctx, `SELECT status, held, customer_id, branch_id, brand_id, title, intro, building, street, area, photos, plans, created_at
+	err := q.QueryRow(ctx, `SELECT status, held, customer_id, branch_id, brand_id, title, intro, building, tower, street, area,
+			coalesce(fees->'agent_fee'->>'note', ''), photos || renders, plans, created_at
 		FROM house_listings WHERE id=$1`+forUpdate, t.ID).
-		Scan(&t.Status, &t.Held, &customer, &branch, &brand, &title, &intro, &building, &street, &area, &photos, &plans, &t.At)
+		Scan(&t.Status, &t.Held, &customer, &branch, &brand, &title, &intro, &building, &tower, &street, &area, &feeNote, &photos, &plans, &t.At)
 	if err != nil {
 		return err
 	}
@@ -37,7 +38,7 @@ func loadHouseTarget(ctx context.Context, q Querier, t *modTarget, forUpdate str
 		// a store's (homes_store.go), in the name of its brand
 		t.Author, t.BranchID, t.BrandID = "brand", *branch, *brand
 	}
-	t.Body = strings.TrimSpace(title + "\n" + intro + "\n" + strings.Join(nonEmpty(building, street, area), " · "))
+	t.Body = strings.TrimSpace(title + "\n" + intro + "\n" + strings.Join(nonEmpty(building, tower, street, area), " · ") + "\n" + feeNote)
 	var pics []PostMedia
 	_ = json.Unmarshal(photos, &pics)
 	var more []PostMedia
@@ -54,17 +55,37 @@ func setHouseStatus(ctx context.Context, q Querier, t *modTarget, status string)
 	switch status {
 	case "published":
 		extra = `, held=false, gone_at=NULL, published_at=coalesce(published_at, now()), first_published_at=coalesce(first_published_at, now()),
-			expires_at = CASE WHEN published_at IS NULL THEN greatest(expires_at, now() + (expires_at - created_at)) ELSE expires_at END`
+			phase = CASE WHEN published_at IS NULL AND phase = 'expired' THEN 'open' ELSE phase END,
+			expires_at = CASE WHEN published_at IS NULL THEN greatest(expires_at, now() + (expires_at - created_at))
+				WHEN status = 'pending' THEN greatest(expires_at, now() + interval '3 days') ELSE expires_at END,
+			ended_at = CASE WHEN phase IN ('open', 'talking') THEN NULL ELSE ended_at END`
 	case "removed", "deleted":
-		extra = ", gone_at=now()"
+		extra = ", gone_at=now(), ended_at=coalesce(ended_at, now())"
+	}
+	if status == "published" {
+		// sent to the feed while the platform had yet to look, its post begins
+		// when it can be seen (review bea0966 B51b-12: it was days old)
+		if _, err := q.Exec(ctx, `UPDATE posts SET publish_at=now() WHERE house_id=$1 AND status <> 'deleted'
+			AND EXISTS (SELECT 1 FROM house_listings WHERE id=$1 AND published_at IS NULL)`, t.ID); err != nil {
+			return err
+		}
 	}
 	if _, err := q.Exec(ctx, `UPDATE house_listings SET status=$2, updated_at=now()`+extra+` WHERE id=$1`, t.ID, status); err != nil {
 		return err
 	}
 	t.Status = status
 	if status == "removed" || status == "deleted" {
+		if _, err := endHouseViewings(ctx, q, `h.id = $1`, t.ID); err != nil {
+			return err
+		}
 		_, err := q.Exec(ctx, `UPDATE deal_threads SET closes_at = now() + interval '30 days' WHERE house_id=$1
 			AND (closes_at IS NULL OR closes_at > now() + interval '30 days')`, t.ID)
+		return err
+	}
+	if status == "published" {
+		// back on the list, its conversations go on (review bea0966 B51a-11)
+		_, err := q.Exec(ctx, `UPDATE deal_threads d SET closes_at = NULL FROM house_listings h
+			WHERE h.id = $1 AND d.house_id = h.id AND d.closes_at > now() AND h.phase IN ('open', 'talking')`, t.ID)
 		return err
 	}
 	return nil
@@ -218,7 +239,7 @@ func (a *App) houseOff(ctx context.Context, tx pgx.Tx, actor AdminActor, custome
 	if err != nil {
 		return 0, err
 	}
-	rows, err := tx.Query(ctx, `UPDATE house_listings SET phase='off', updated_at=now() WHERE customer_id=$1 AND phase IN ('open', 'talking')
+	rows, err := tx.Query(ctx, `UPDATE house_listings SET phase='off', ended_at=now(), updated_at=now() WHERE customer_id=$1 AND phase IN ('open', 'talking')
 		AND status NOT IN ('removed', 'deleted') RETURNING id`, customerID)
 	if err != nil {
 		return 0, err
@@ -295,6 +316,7 @@ type AdminHouse struct {
 	ID       int64      `json:"id"`
 	Code     string     `json:"code"`
 	Deal     string     `json:"deal"`
+	BizDeal  string     `json:"biz_deal,omitempty"`
 	Kind     string     `json:"kind"`
 	Role     string     `json:"role"`
 	Title    string     `json:"title"`
@@ -366,8 +388,8 @@ func (a *App) AdminHouses(ctx context.Context, f AdminHouseQuery) ([]*AdminHouse
 		where = append(where, "(h.title ILIKE "+like+" OR h.building ILIKE "+like+" OR h.area ILIKE "+like+" OR h.code = "+arg(strings.ToUpper(q))+")")
 	}
 	off := arg(max(f.Offset, 0))
-	rows, err := a.DB.Query(ctx, `SELECT h.id, h.code, h.deal, h.kind, h.role, h.title, h.price, h.currency, h.status, h.phase, h.held, h.flags, h.area, h.building,
-			h.country_code, h.photos, jsonb_array_length(h.videos), coalesce(h.customer_id, 0), coalesce(c.nickname, ''), h.views, h.chats, h.reveals, h.favs,
+	rows, err := a.DB.Query(ctx, `SELECT h.id, h.code, h.deal, h.biz_deal, h.kind, h.role, h.title, h.price, h.currency, h.status, h.phase, h.held, h.flags, h.area, h.building,
+			h.country_code, h.photos || h.renders, jsonb_array_length(h.videos), coalesce(h.customer_id, 0), coalesce(c.nickname, ''), h.views, h.chats, h.reveals, h.favs,
 			(SELECT count(*) FROM content_reports r WHERE r.target_kind='house' AND r.target_id=h.id),
 			coalesce((SELECT max(c.id) FROM moderation_cases c WHERE c.target_kind='house' AND c.target_id=h.id AND c.status='open'), 0),
 			h.created_at, h.published_at, h.expires_at, coalesce(h.branch_id, 0), coalesce(CASE WHEN br.is_main THEN b.name ELSE br.name END, ''),
@@ -381,7 +403,7 @@ func (a *App) AdminHouses(ctx context.Context, f AdminHouseQuery) ([]*AdminHouse
 	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (*AdminHouse, error) {
 		h := &AdminHouse{}
 		var photos []byte
-		err := r.Scan(&h.ID, &h.Code, &h.Deal, &h.Kind, &h.Role, &h.Title, &h.Price, &h.Currency, &h.Status, &h.Phase, &h.Held, &h.Flags, &h.Area, &h.Building,
+		err := r.Scan(&h.ID, &h.Code, &h.Deal, &h.BizDeal, &h.Kind, &h.Role, &h.Title, &h.Price, &h.Currency, &h.Status, &h.Phase, &h.Held, &h.Flags, &h.Area, &h.Building,
 			&h.Country, &photos, &h.Videos, &h.Customer, &h.Nickname, &h.Views, &h.Chats, &h.Reveals, &h.Favs, &h.Reports, &h.CaseID,
 			&h.CreatedAt, &h.Published, &h.ExpiresAt, &h.BranchID, &h.Store, &h.Agent)
 		if err != nil {
@@ -455,9 +477,10 @@ func (a *App) HouseSweep(ctx context.Context) (int, error) {
 				return e, err
 			})
 		}
-		// past their days
-		rows, err := tx.Query(ctx, `UPDATE house_listings SET phase='expired', updated_at=now()
-			WHERE phase IN ('open', 'talking') AND expires_at <= now() AND status NOT IN ('removed', 'deleted')
+		// past their days; one still waiting for the platform has not begun
+		// its own (review bea0966 B51a-12: passed after a week, it was over)
+		rows, err := tx.Query(ctx, `UPDATE house_listings SET phase='expired', ended_at=now(), updated_at=now()
+			WHERE phase IN ('open', 'talking') AND expires_at <= now() AND status NOT IN ('pending', 'removed', 'deleted')
 			RETURNING id, customer_id, code, title, deal, status = 'published'`)
 		if err != nil {
 			return err
@@ -533,9 +556,13 @@ func (a *App) HouseSweep(ctx context.Context) (int, error) {
 		}
 		n += int(tag.RowsAffected())
 		// taken down 90 days ago, no conversation left, no case open
-		tag, err = tx.Exec(ctx, `DELETE FROM house_listings h WHERE h.status IN ('removed', 'deleted') AND h.gone_at < now() - interval '90 days'
+		const over = `h.status IN ('removed', 'deleted') AND h.gone_at < now() - interval '90 days'
 			AND NOT EXISTS (SELECT 1 FROM deal_threads t WHERE t.house_id = h.id)
-			AND NOT EXISTS (SELECT 1 FROM moderation_cases c WHERE c.target_kind='house' AND c.target_id = h.id AND c.status='open')`)
+			AND NOT EXISTS (SELECT 1 FROM moderation_cases c WHERE c.target_kind='house' AND c.target_id = h.id AND c.status='open')`
+		if err := housePostGone(ctx, tx, `SELECT h.id FROM house_listings h WHERE `+over); err != nil {
+			return err
+		}
+		tag, err = tx.Exec(ctx, `DELETE FROM house_listings h WHERE `+over)
 		if err != nil {
 			return err
 		}

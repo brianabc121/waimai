@@ -7,8 +7,9 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { intlTag, money, t } from '../../i18n'
+import { latest } from '../../retry'
 import {
-  appealClick, askRefund, boostLine, boostTo, myBill, myBoosts, myClicks, myTgc, tbError, withdrawRefund, withdrawTopup,
+  appealClick, askRefund, boostLine, boostTo, moreTgc, myBill, myBoosts, myClicks, myTgc, stopBoost, tbError, withdrawRefund, withdrawTopup,
   type TgBoost, type TgcBill, type TgcClick, type TgcPage, type TgcWallet,
 } from '../../tgBoost'
 import MeIntro from './MeIntro.vue'
@@ -20,7 +21,7 @@ type Tab = typeof TABS[number]
 const route = useRoute(), router = useRouter()
 const tab = ref<Tab>(TABS.includes(route.query.tab as Tab) ? route.query.tab as Tab : 'boosts')
 const page = ref<TgcPage | null>(null), boosts = ref<TgBoost[] | null>(null), clicks = ref<TgcClick[] | null>(null)
-const clicksMore = ref(false)
+const clicksMore = ref(false), boostsMore = ref(false), turning = ref(false)
 const bill = ref<TgcBill | null>(null), month = ref('')
 const error = ref(''), note = ref(''), busy = ref(false), paying = ref(false)
 
@@ -32,15 +33,31 @@ const waitingRefund = computed(() => (page.value?.refunds.refunds ?? []).find(x 
 const doneTopups = computed(() => (page.value?.topups.topups ?? []).filter(x => x.status !== 'submitted'))
 const doneRefunds = computed(() => (page.value?.refunds.refunds ?? []).filter(x => x.status !== 'asked'))
 
-async function loadWallet() { page.value = await myTgc(page.value?.currency ?? '') }
+// one book a currency: the one asked for (推一推's page says which), else
+// the server's choice; the others by the switch
+const wanted = ref(/^[A-Z]{3}$/.test(String(route.query.currency ?? '')) ? String(route.query.currency) : '')
+const books = computed(() => [...new Set([...(page.value?.wallets ?? []).map(w => w.currency), ...(page.value?.currencies ?? []), ...(page.value ? [page.value.currency] : [])])].sort())
+const query = () => ({ ...(tab.value === 'boosts' ? {} : { tab: tab.value }), ...(wanted.value ? { currency: wanted.value } : {}) })
+function pickBook(c: string) {
+  if (busy.value || c === cur.value) return
+  wanted.value = c; bill.value = null; month.value = ''
+  void router.replace({ query: query() }); void load()
+}
+// one reading at a time counts: the tab or the book may have changed while an earlier one was on its way
+const reads = latest()
+let loads = 0
 async function load() {
-  error.value = ''
+  const fresh = reads.next()
+  loads++
+  error.value = ''; turning.value = false
   try {
-    await loadWallet()
-    if (tab.value === 'boosts') boosts.value = (await myBoosts()).boosts
-    if (tab.value === 'clicks') { const r = await myClicks(); clicks.value = r.clicks; clicksMore.value = r.more }
+    const p = await myTgc(wanted.value || (page.value?.currency ?? ''))
+    if (!fresh()) return
+    page.value = p
+    if (tab.value === 'boosts') { const r = await myBoosts(); if (fresh()) { boosts.value = r.boosts; boostsMore.value = r.more } }
+    if (tab.value === 'clicks') { const r = await myClicks(); if (fresh()) { clicks.value = r.clicks; clicksMore.value = r.more } }
     if (tab.value === 'bill') await loadBill()
-  } catch (e) { error.value = tbError(e) }
+  } catch (e) { if (fresh()) error.value = tbError(e) }
 }
 async function loadBill() {
   const b = await myBill(cur.value, month.value)
@@ -53,13 +70,36 @@ function asks(b: TgBoost): string {
   return t(b.target_kind === 'job' ? 'tb.asks_job' : 'tb.asks', { n: b.asks, v: b.per_ask == null ? '—' : money(b.per_ask, b.currency) })
 }
 onMounted(load)
-watch(tab, v => { void router.replace({ query: v === 'boosts' ? {} : { tab: v } }); void load() })
+watch(tab, () => { void router.replace({ query: query() }); void load() })
 
-async function moreClicks() {
-  const last = clicks.value?.[clicks.value.length - 1]
-  if (!last) return
-  try { const r = await myClicks(0, last.id); clicks.value = [...(clicks.value ?? []), ...r.clicks]; clicksMore.value = r.more } catch (e) { note.value = tbError(e) }
+// the next page of a list, one at a time; the list read again meanwhile starts over
+async function turn(f: (fresh: () => boolean) => Promise<void>) {
+  if (turning.value) return
+  const at = loads, fresh = () => at === loads
+  turning.value = true
+  try { await f(fresh) } catch (e) { if (fresh()) note.value = tbError(e) } finally { if (fresh()) turning.value = false }
 }
+const moreClicks = () => turn(async fresh => {
+  const r = await myClicks(0, clicks.value?.slice(-1)[0]?.id ?? 0)
+  if (fresh()) { clicks.value = [...(clicks.value ?? []), ...r.clicks]; clicksMore.value = r.more }
+})
+const moreBoosts = () => turn(async fresh => {
+  const r = await myBoosts(boosts.value?.slice(-1)[0]?.id ?? 0)
+  if (fresh()) { boosts.value = [...(boosts.value ?? []), ...r.boosts]; boostsMore.value = r.more }
+})
+const moreLines = () => turn(async fresh => {
+  const p = page.value!, r = await moreTgc(cur.value, { lines: p.lines.slice(-1)[0]?.id })
+  if (fresh()) page.value = { ...p, lines: [...p.lines, ...r.lines], lines_more: r.lines_more }
+})
+const moreAsked = () => turn(async fresh => {
+  const p = page.value!, r = await moreTgc(cur.value, { topups: p.topups.topups.slice(-1)[0]?.id, refunds: p.refunds.refunds.slice(-1)[0]?.id })
+  if (!fresh()) return
+  page.value = { ...p,
+    topups: p.topups.more ? { ...p.topups, topups: [...p.topups.topups, ...r.topups.topups], more: r.topups.more } : p.topups,
+    refunds: p.refunds.more ? { ...p.refunds, refunds: [...p.refunds.refunds, ...r.refunds.refunds], more: r.refunds.more } : p.refunds }
+})
+// stopping from the list: what it is on may be gone, and its own page with it (review bea0966 F25b-7)
+function stop(b: TgBoost) { if (confirm(t('tb.b.stop_ask'))) void act(() => stopBoost(b.id), t('tb.b.stopped')) }
 async function act(f: () => Promise<unknown>, done = '') {
   if (busy.value) return
   busy.value = true; note.value = ''
@@ -76,6 +116,7 @@ function appeal(c: TgcClick) {
   if (why) void act(() => appealClick(c.id, why))
 }
 function sent() { paying.value = false; note.value = t('tb.p.sent'); void load() }
+function payClosed(unsure: boolean) { paying.value = false; if (unsure) void load() }
 
 const when = (iso: string) => new Date(iso).toLocaleString(intlTag(), { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 // a word joiner keeps the sign on the amount's line
@@ -95,6 +136,9 @@ const BOOK: { key: Exclude<keyof TgcBill['book'], 'before' | 'after' | 'journals
     <div v-if="note" class="banner" role="status" data-testid="tb-note" @click="note = ''">{{ note }}</div>
     <div v-if="!page && !error" class="muted">{{ t('loading') }}</div>
     <template v-else-if="page">
+      <div v-if="books.length > 1" class="tabs" role="tablist" data-testid="tb-books">
+        <button v-for="c in books" :key="c" type="button" role="tab" :aria-selected="c === cur" :class="{ on: c === cur }" :data-currency="c" @click="pickBook(c)">{{ c }}</button>
+      </div>
       <div class="card wal" data-testid="tb-wallet" :data-currency="cur">
         <small>{{ t('tb.avail') }}</small>
         <b class="big" data-testid="tb-available">{{ money(wallet.available, cur) }}</b>
@@ -122,14 +166,19 @@ const BOOK: { key: Exclude<keyof TgcBill['book'], 'before' | 'after' | 'journals
         <div v-else-if="!boosts.length" class="card empty" data-testid="tb-boosts-none">{{ t('tb.none') }}
           <span class="go"><router-link to="/me/listings">{{ t('tb.go_listings') }}</router-link> · <router-link to="/me/homes">{{ t('tb.go_homes') }}</router-link> ·
             <router-link to="/me/directory">{{ t('tb.go_yp') }}</router-link> · <router-link to="/me/hiring">{{ t('tb.go_hiring') }}</router-link></span></div>
-        <router-link v-for="b in boosts ?? []" :key="b.id" :to="boostTo(b.target_kind, b.ref)" class="card brow" data-testid="tb-boost" :data-id="b.id" :data-status="b.status">
+        <div v-for="b in boosts ?? []" :key="b.id" class="card bcard">
+        <router-link :to="boostTo(b.target_kind, b.ref)" class="brow" data-testid="tb-boost" :data-id="b.id" :data-status="b.status">
           <span class="hd"><b>{{ b.title }}</b><i class="st" :class="b.status">{{ chName(b.channel) }} · {{ t('tb.st.' + b.status) }}</i></span>
           <small v-if="b.status === 'on'" class="on">{{ boostLine(b) }}</small>
           <small v-else-if="b.stopped_by === 'platform' && b.stop_note" class="bad">{{ t('tb.stopped_by', { s: b.stop_note }) }}</small>
+          <small v-else-if="b.stopped_by === 'gone'" class="muted" data-testid="tb-boost-gone">{{ t('tb.stopped_gone') }}</small>
           <small class="muted" data-testid="tb-boost-stats">{{ t('tb.stats', { s: b.shows, c: b.clicks, v: money(b.spent, b.currency) }) }}</small>
           <small class="muted" data-testid="tb-boost-asks">{{ asks(b) }}</small>
           <small class="muted">{{ t('tb.per', { d: money(b.daily, b.currency), n: b.days, b: money(b.bid, b.currency) }) }}</small>
         </router-link>
+        <button v-if="b.status === 'on'" type="button" class="btn small" :disabled="busy" data-testid="tb-boost-stop" @click="stop(b)">{{ t('tb.b.stop') }}</button>
+        </div>
+        <button v-if="boostsMore" type="button" class="btn block" :disabled="turning" data-testid="tb-boosts-more" @click="moreBoosts">{{ t('tb.more') }}</button>
       </template>
 
       <template v-else-if="tab === 'lines'">
@@ -140,6 +189,7 @@ const BOOK: { key: Exclude<keyof TgcBill['book'], 'before' | 'after' | 'journals
             <span class="amt"><b :class="{ plus: l.amount > 0 }">{{ signed(l.amount, cur) }}</b><small>{{ t('tb.after', { v: money(l.after, cur) }) }}</small></span>
           </div>
         </div>
+        <button v-if="page.lines_more" type="button" class="btn block" :disabled="turning" data-testid="tb-lines-more" @click="moreLines">{{ t('tb.more') }}</button>
         <div v-if="doneTopups.length || doneRefunds.length" class="card lines">
           <div v-for="x in doneTopups" :key="'t' + x.id" class="ln" data-testid="tb-topup-row" :data-status="x.status">
             <span><b>{{ t('tb.tp.line', { v: money(x.confirmed ?? x.amount, x.currency), w: x.method, p: x.payer_tail }) }}</b>
@@ -150,6 +200,7 @@ const BOOK: { key: Exclude<keyof TgcBill['book'], 'before' | 'after' | 'journals
               <small>{{ when(x.created_at) }} · {{ t('tb.rf.st.' + x.status) }}<template v-if="x.decide_note"> · {{ x.decide_note }}</template></small></span>
           </div>
         </div>
+        <button v-if="page.topups.more || page.refunds.more" type="button" class="btn block" :disabled="turning" data-testid="tb-asked-more" @click="moreAsked">{{ t('tb.more') }}</button>
       </template>
 
       <template v-else-if="tab === 'bill'">
@@ -195,7 +246,7 @@ const BOOK: { key: Exclude<keyof TgcBill['book'], 'before' | 'after' | 'journals
               <button v-if="c.can_appeal" type="button" class="btn small link" :disabled="busy" data-testid="tb-click-appeal-go" @click="appeal(c)">{{ t('tb.ck.appeal') }}</button></span>
           </div>
         </div>
-        <button v-if="clicksMore" type="button" class="btn block" @click="moreClicks">{{ t('tb.more') }}</button>
+        <button v-if="clicksMore" type="button" class="btn block" :disabled="turning" data-testid="tb-clicks-more" @click="moreClicks">{{ t('tb.more') }}</button>
       </template>
 
       <ul v-else class="card rules" data-testid="tb-rules">
@@ -203,7 +254,7 @@ const BOOK: { key: Exclude<keyof TgcBill['book'], 'before' | 'after' | 'journals
       </ul>
       <p class="small muted fine">ⓘ {{ t('tb.not_shop') }}</p>
     </template>
-    <PromoteTopup v-if="paying && page" :page="page" :available="wallet.available" @close="paying = false" @sent="sent" />
+    <PromoteTopup v-if="paying && page" :page="page" :available="wallet.available" @close="payClosed" @sent="sent" />
   </MePage>
 </template>
 
@@ -217,6 +268,8 @@ const BOOK: { key: Exclude<keyof TgcBill['book'], 'before' | 'after' | 'journals
 .tabs button.on { color: var(--ink); font-weight: 700; box-shadow: inset 0 -3px 0 var(--red, #9b1c1c); }
 .empty { text-align: center; color: var(--muted); padding: 24px 12px; display: grid; gap: 8px; }
 .empty .go a { color: var(--red); }
+.bcard { display: grid; gap: 8px; }
+.bcard > .btn { justify-self: start; }
 .brow { display: grid; gap: 4px; color: var(--ink); text-decoration: none; }
 .hd { display: flex; gap: 8px; align-items: baseline; justify-content: space-between; }
 .hd b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

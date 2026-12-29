@@ -4,7 +4,7 @@
 // tags, a real account), and the first page of "推荐" side by side: by the
 // rules as saved, and by the numbers on the page "推荐规则", saved or not.
 // Nothing is kept of it.
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { countryName } from '../../../coupons'
 import { t } from '../../../i18n'
 import { communityError } from '../../../posts'
@@ -44,14 +44,20 @@ async function find() {
 
 const ready = computed(() => !!plaza.value && !!rrRules.value && !busy.value
   && (reader.value === 'new' || (reader.value === 'tags' && picked.value.length > 0) || (reader.value === 'customer' && !!who.value)))
+let seq = 0
 async function go() {
   if (!ready.value || !rrRules.value) return
+  const n = ++seq
   busy.value = true; error.value = ''
   try {
-    out.value = await tryRecoRules({ rules: rrRules.value, plaza_id: plaza.value, reader: reader.value,
+    const got = await tryRecoRules({ rules: rrRules.value, plaza_id: plaza.value, reader: reader.value,
       tags: reader.value === 'tags' ? picked.value : undefined, customer_id: reader.value === 'customer' ? who.value!.id : undefined })
-  } catch (e) { out.value = null; error.value = communityError(e) } finally { busy.value = false }
+    if (n === seq) out.value = got
+  } catch (e) { if (n === seq) { out.value = null; error.value = communityError(e) } } finally { if (n === seq) busy.value = false }
 }
+// another city or reader: what is shown was not of them, and what is still
+// being counted is not either (review bea0966 F30b-11)
+watch([plaza, reader, picked, who], () => { seq++; busy.value = false; out.value = null }, { deep: true })
 </script>
 
 <template>
@@ -75,7 +81,7 @@ async function go() {
       <div v-if="reader === 'customer'" class="pk wide">
         <template v-if="who">
           <span data-testid="ry-who" :data-id="who.id">{{ t('cy.ry.picked', { id: who.id, name: who.nickname || who.handle || who.phone }) }}
-            <button type="button" class="btn link" data-testid="ry-unpick" @click="who = null; out = null">{{ t('cy.ry.unpick') }}</button></span>
+            <button type="button" class="btn link" data-testid="ry-unpick" @click="who = null">{{ t('cy.ry.unpick') }}</button></span>
         </template>
         <template v-else>
           <form class="find" @submit.prevent="find"><input v-model="q" type="search" :placeholder="t('cy.ry.find')" data-testid="ry-q" />

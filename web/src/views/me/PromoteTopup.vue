@@ -6,6 +6,7 @@
 // characters, and a screenshot; it counts once the platform confirms it
 // arrived. A screenshot is for one transfer, here or anywhere (W83).
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { exactMinor } from '../../amountText'
 import { blob } from '../../api'
 import { money, t, toMinor } from '../../i18n'
 import { shrink } from '../../photo'
@@ -13,7 +14,8 @@ import { refused, stableKey } from '../../retry'
 import { addTgcProof, sendTopup, tbError, type TgcPage } from '../../tgBoost'
 
 const props = defineProps<{ page: TgcPage; available: number }>()
-const emit = defineEmits<{ close: []; sent: [] }>()
+// close says unsure when an answer was lost: the top-up may be there all the same, so the page reads it again (review bea0966 F25b-23)
+const emit = defineEmits<{ close: [unsure: boolean]; sent: [] }>()
 const cur = computed(() => props.page.currency)
 const lim = computed(() => props.page.limits)
 const accounts = computed(() => props.page.accounts)
@@ -24,6 +26,7 @@ const local = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60000)
 const f = reactive({ amount: '', own: false, payer: '', time: local(new Date()), ref: '', proof: 0, shot: '' })
 const error = ref(''), busy = ref(false), shooting = ref(false)
 const keys = stableKey()
+let unsure = false
 let gone = false
 
 watch(picked, async id => {
@@ -56,8 +59,8 @@ async function addShot(ev: Event) {
 async function submit() {
   if (busy.value) return
   error.value = ''
-  const amount = toMinor(f.amount)
-  if (!(amount > 0)) { error.value = t('tb.e.money'); return }
+  const amount = exactMinor(f.amount)
+  if (!amount) { error.value = t('tb.e.money'); return }
   if (f.payer.trim().length < 4) { error.value = t('tb.p.e_payer'); return }
   if (!f.time) { error.value = t('tb.p.e_time'); return }
   if (!/^[0-9A-Za-z]{4,8}$/.test(f.ref.trim())) { error.value = t('tb.p.e_ref'); return }
@@ -68,12 +71,12 @@ async function submit() {
     await sendTopup(body, keys.for(body))
     keys.done()
     emit('sent')
-  } catch (e) { if (refused(e)) keys.done(); error.value = tbError(e) } finally { busy.value = false }
+  } catch (e) { if (refused(e)) { keys.done(); unsure = false } else unsure = true; error.value = tbError(e) } finally { busy.value = false }
 }
 </script>
 
 <template>
-  <div class="sheet-mask" data-testid="tb-pay" @click.self="busy || emit('close')">
+  <div class="sheet-mask" data-testid="tb-pay" @click.self="busy || emit('close', unsure)">
     <form class="sheet" @submit.prevent="submit">
       <div class="sheet-head"><b>{{ t('tb.p.title') }}</b></div>
       <div class="sheet-body stack">
@@ -125,7 +128,7 @@ async function submit() {
         <div v-if="error" class="banner bad" data-testid="tb-pay-error">{{ error }}</div>
       </div>
       <div class="sheet-foot two">
-        <button type="button" class="btn" :disabled="busy" @click="emit('close')">{{ t('cancel') }}</button>
+        <button type="button" class="btn" :disabled="busy" @click="emit('close', unsure)">{{ t('cancel') }}</button>
         <button v-if="accounts.length" class="btn primary" :disabled="busy || shooting" data-testid="tb-pay-submit">{{ t('tb.p.submit') }}</button>
       </div>
     </form>

@@ -245,9 +245,14 @@ func (a *App) postSimilarAt(ctx context.Context, now time.Time, mode int) (int, 
 	}
 	done := 0
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
-		// one worker at a time
+		// one worker at a time. Not by locking the line of post_attribution:
+		// the counting takes minutes, and the orders' posts (AttributePostOrders)
+		// and what orders say of interests (TasteOrders) keep their place there too
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('post_similar'))`); err != nil {
+			return err
+		}
 		var since *time.Time
-		if err := tx.QueryRow(ctx, `SELECT similar_until FROM post_attribution FOR UPDATE`).Scan(&since); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT similar_until FROM post_attribution`).Scan(&since); err != nil {
 			if isNoRows(err) {
 				return nil
 			}

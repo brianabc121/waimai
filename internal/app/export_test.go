@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/brianabc121/waimai/internal/config"
+	"github.com/brianabc121/waimai/internal/fx"
 	"github.com/brianabc121/waimai/internal/media"
 )
 
@@ -700,11 +701,11 @@ func ForgetPresence() {
 
 // ForgetThemePresetAsk lets the next look naming a colour scheme this
 // process does not know send it to the database at once (the tests do not
-// wait out themePresetsAskEvery).
+// wait out themePresetsAfterBad).
 func ForgetThemePresetAsk() {
-	themePresetsOne.Lock()
-	themePresetsAsked = time.Time{}
-	themePresetsOne.Unlock()
+	themePresetsMu.Lock()
+	themePresetsLast = nil
+	themePresetsMu.Unlock()
 }
 
 // AskThemePresets is what a look naming a colour scheme this process does
@@ -772,6 +773,13 @@ func FeeStatementText(s *FeeStatement) string { return feeStatementText(s) }
 // and rolls everything back.
 func BeginFeeLimitsTx(ctx context.Context, tx pgx.Tx, username string) ([]FeeLimit, error) {
 	return beginFeeLimits(ctx, tx, username)
+}
+
+// FeeSignupRatesTx is FeeSignupRates in the caller's transaction: a
+// country's rates are the whole test database's, so the test saves them in
+// a transaction it rolls back.
+func FeeSignupRatesTx(ctx context.Context, tx pgx.Tx, country string, modes []string) (*FeeLinkRates, error) {
+	return feeLinkRates(ctx, tx, 0, country, feeKindOf(&Branch{ServiceModes: modes}))
 }
 
 // BookStatementWhole puts a coupon statement into its merchant's balance
@@ -933,6 +941,9 @@ func TgPlaceForTest(bs []TgBidderForTest, n int, slots []int) [][3]int {
 // TgSearchSlots are the places for ads in a search of n results (TG4).
 var TgSearchSlots = tgSearchSlots
 
+// TgSeenForTest is what a list keeps of the ads the pages before showed (TG67).
+func TgSeenForTest(codes []string) map[string]bool { return tgSeenCodes(codes) }
+
 // TgRates works C out as the day's first hourly run does (TG22).
 func (a *App) TgRates(ctx context.Context) error { return a.tgRates(ctx) }
 
@@ -982,6 +993,24 @@ func (a *App) TgTokenForTest(c TgCardForTest) string {
 
 // FxForgetForTest drops the rates page's cached answers and version.
 func FxForgetForTest() { fxForget() }
+
+// FxPublicForTest has a test's server answer for Open Exchange Rates
+// (/latest.json) and the public Frankfurter (/v2/…), until back is called.
+func FxPublicForTest(addr string) (back func()) {
+	fxClientsMu.Lock()
+	defer fxClientsMu.Unlock()
+	was, had := fxClients[""]
+	fxOXRBase, fxClients[""] = addr, fx.NewFrankfurter(addr+"/v2")
+	return func() {
+		fxClientsMu.Lock()
+		defer fxClientsMu.Unlock()
+		if fxOXRBase = ""; had {
+			fxClients[""] = was
+		} else {
+			delete(fxClients, "")
+		}
+	}
+}
 
 // CheckWalletSince is the hourly check: what was written after a journal
 // and a posting.

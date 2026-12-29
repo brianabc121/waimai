@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"log"
 	"maps"
 	"math"
 	"slices"
@@ -56,6 +57,15 @@ type RecoTag struct {
 	Off   bool     `json:"off"`
 	// MergedInto: the tag that took its posts (it is off then)
 	MergedInto int `json:"merged_into,omitempty"`
+	// MadeBy: seed (came with the system), platform (added on the platform's
+	// page) or auto (grew by itself, §25.11: MadeOf says on what); Kept: one
+	// that grew and the platform has saved since, which is not switched off
+	// by itself any more; Retired: one that grew, went cold and was switched
+	// off by itself
+	MadeBy  string      `json:"made_by"`
+	MadeOf  *RecoMadeOf `json:"made_of,omitempty"`
+	Kept    bool        `json:"kept,omitempty"`
+	Retired bool        `json:"retired,omitempty"`
 	// Posts: the posts of the last 30 days that carry it (the platform's page);
 	// Fans: the readers who like it now (recoFanSQL)
 	Posts int `json:"posts"`
@@ -66,6 +76,24 @@ type RecoTag struct {
 	ByRule  int `json:"by_rule"`
 	// the words as a text is searched for them (reco_words.go)
 	find []recoWord
+	// took: the codes of the tags merged into it
+	took []string
+}
+
+// recoTagOf is the tag of a code among some tags: the one that has it, or
+// the one it was merged into. nil: none of them.
+func recoTagOf(tags []*RecoTag, code string) *RecoTag {
+	for _, t := range tags {
+		if t.Code == code && t.MergedInto == 0 {
+			return t
+		}
+	}
+	for _, t := range tags {
+		if slices.Contains(t.took, code) {
+			return t
+		}
+	}
+	return nil
 }
 
 func (t *RecoTag) name(lang string) string {
@@ -79,19 +107,28 @@ func (t *RecoTag) name(lang string) string {
 
 // recoTags reads the tags, in their order; live: only those in use.
 func recoTags(ctx context.Context, q Querier, live bool) ([]*RecoTag, error) {
-	rows, err := q.Query(ctx, `SELECT id, code, grp, life, sort, names, words, off, coalesce(merged_into, 0) FROM reco_tags
+	rows, err := q.Query(ctx, `SELECT id, code, grp, life, sort, names, words, off, coalesce(merged_into, 0),
+			made_by, made_of, kept_at IS NOT NULL, retired_at IS NOT NULL,
+			ARRAY(SELECT o.code FROM reco_tags o WHERE o.merged_into = reco_tags.id ORDER BY o.id) FROM reco_tags
 		WHERE NOT $1 OR NOT off ORDER BY array_position($2::text[], grp), sort, id`, live, recoGroups)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (*RecoTag, error) {
 		t := &RecoTag{Names: map[string]string{}}
-		var names []byte
-		if err := r.Scan(&t.ID, &t.Code, &t.Group, &t.Life, &t.Sort, &names, &t.Words, &t.Off, &t.MergedInto); err != nil {
+		var names, madeOf []byte
+		if err := r.Scan(&t.ID, &t.Code, &t.Group, &t.Life, &t.Sort, &names, &t.Words, &t.Off, &t.MergedInto,
+			&t.MadeBy, &madeOf, &t.Kept, &t.Retired, &t.took); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal(names, &t.Names); err != nil {
 			return nil, err
+		}
+		if t.MadeBy == "auto" {
+			t.MadeOf = &RecoMadeOf{}
+			if err := json.Unmarshal(madeOf, t.MadeOf); err != nil {
+				return nil, err
+			}
 		}
 		if t.Words == nil {
 			t.Words = []string{}
@@ -210,14 +247,20 @@ var (
 // most); the three with the most, the first of the table first.
 func ruleTags(f *tagFacts, tags []*RecoTag) []tagShare {
 	pts := map[string]int{}
+	// a code whose tag was merged into another says that one
+	says := func(code string) {
+		if t := recoTagOf(tags, code); t != nil {
+			pts[t.Code] += 2
+		}
+	}
 	if c := topicTags[f.topic]; c != "" {
-		pts[c] += 2
+		says(c)
 	}
 	if c := storeTags[f.storeType]; c != "" && (f.author == "brand" || f.named) {
-		pts[c] += 2
+		says(c)
 	} else if f.topic == "show" {
 		// 晒单 of a place that is no kind above: eating out
-		pts["eatout"] += 2
+		says("eatout")
 	}
 	text := newRecoText(f.said())
 	for _, t := range tags {
@@ -475,8 +518,16 @@ func stubTagging(t *modTarget, tags []*RecoTag, lite bool) *aiTagging {
 	return out
 }
 
+// aiSaid is the model's answer as it is kept with the post (posts.tag_said),
+// with whether it was asked the short question.
+type aiSaid struct {
+	aiTagging
+	Lite bool `json:"lite,omitempty"`
+}
+
 // said turns the model's answer into a tagging: tags it does not know and
-// weights out of range are dropped, a score out of range is not one.
+// weights out of range are dropped, a score out of range is not one. A tag
+// merged into another since is that one.
 func (g *aiTagging) said(tags []*RecoTag) tagging {
 	out := tagging{Score: -1}
 	if g == nil {
@@ -486,11 +537,11 @@ func (g *aiTagging) said(tags []*RecoTag) tagging {
 		out.Travel = g.Travel
 	}
 	for _, t := range g.Tags {
-		known := slices.ContainsFunc(tags, func(x *RecoTag) bool { return x.Code == t.Tag })
-		if !known || slices.ContainsFunc(out.Tags, func(x tagShare) bool { return x.Code == t.Tag }) || len(out.Tags) == recoTagsMax {
+		is := recoTagOf(tags, t.Tag)
+		if is == nil || slices.ContainsFunc(out.Tags, func(x tagShare) bool { return x.Code == is.Code }) || len(out.Tags) == recoTagsMax {
 			continue
 		}
-		out.Tags = append(out.Tags, tagShare{t.Tag, min(max(t.W, 1), 3)})
+		out.Tags = append(out.Tags, tagShare{is.Code, min(max(t.W, 1), 3)})
 	}
 	out.Keywords = g.Keywords
 	if slices.Contains(recoLives, g.Life) {
@@ -505,11 +556,12 @@ func (g *aiTagging) said(tags []*RecoTag) tagging {
 // ---- working a post out ----
 
 // tagPost works out what a post is about and keeps it: by the rules, and
-// by what the model said (nil: no model read it). What the platform set by
+// by what the model said (nil: what it said of the post before, where it
+// read it as it is now; else no model read it). What the platform set by
 // hand for how far it travels stays (RC7).
 func (a *App) tagPost(ctx context.Context, tx pgx.Tx, postID int64, said *aiTagging) error {
 	f := &tagFacts{}
-	var media, cards, items []byte
+	var media, cards, items, before []byte
 	var travelBy, body, meetup, named string
 	var modes []string
 	// tagsKept: the platform set its tags by hand (§12.5): they stay
@@ -518,16 +570,28 @@ func (a *App) tagPost(ctx context.Context, tx pgx.Tx, postID int64, said *aiTagg
 			coalesce(p.tag_brand_id, 0) <> 0 OR jsonb_array_length(p.tag_items) > 0, p.travel_by, p.tags_by_admin,
 			coalesce(b.business_type, tb.business_type, ''), coalesce(b.service_modes, '{}'),
 			coalesce((SELECT concat_ws(E'\n', m.title, nullif(m.intro, '')) FROM meetups m WHERE m.id = p.meetup_id), ''),
-			p.tag_items, coalesce(tbr.name, '')
+			p.tag_items, coalesce(tbr.name, ''), p.tag_said
 		FROM posts p LEFT JOIN branches b ON b.id = p.branch_id AND p.author = 'brand'
 			LEFT JOIN brands tbr ON tbr.id = p.tag_brand_id LEFT JOIN branches tb ON tb.id = tbr.branch_id
 		WHERE p.id=$1 FOR UPDATE OF p`, postID).
-		Scan(&f.author, &f.topic, &body, &media, &cards, &f.meetup, &f.named, &travelBy, &tagsKept, &f.storeType, &modes, &meetup, &items, &named)
+		Scan(&f.author, &f.topic, &body, &media, &cards, &f.meetup, &f.named, &travelBy, &tagsKept, &f.storeType, &modes, &meetup, &items, &named, &before)
 	if isNoRows(err) {
 		return nil
 	}
 	if err != nil {
 		return err
+	}
+	if said == nil && len(before) > 0 {
+		var was aiSaid
+		if err := json.Unmarshal(before, &was); err != nil {
+			return err
+		}
+		said = &was.aiTagging
+		said.lite = was.Lite
+	} else if said != nil {
+		if before, err = json.Marshal(aiSaid{aiTagging: *said, Lite: said.lite}); err != nil {
+			return err
+		}
 	}
 	f.text = strings.TrimSpace(meetup + "\n" + body)
 	f.parcel = f.author == "brand" && slices.Contains(modes, "parcel")
@@ -599,8 +663,8 @@ func (a *App) tagPost(ctx context.Context, tx pgx.Tx, postID int64, said *aiTagg
 
 	if _, err := tx.Exec(ctx, `UPDATE posts SET travel = CASE WHEN travel_by IN ('admin', 'author') THEN travel ELSE $2 END,
 			travel_by = CASE WHEN travel_by IN ('admin', 'author') THEN travel_by ELSE $3 END,
-			life = CASE WHEN life_by_admin THEN life ELSE $4 END, content_score=$5, score_by_ai=$7, tagged_at=now(), tagged_by=$6 WHERE id=$1`,
-		postID, travel, tby, life, score, by, ai.Score >= 0); err != nil {
+			life = CASE WHEN life_by_admin THEN life ELSE $4 END, content_score=$5, score_by_ai=$7, tagged_at=now(), tagged_by=$6, tag_said=$8 WHERE id=$1`,
+		postID, travel, tby, life, score, by, ai.Score >= 0, before); err != nil {
 		return err
 	}
 	if !tagsKept {
@@ -709,13 +773,31 @@ type postWords struct {
 // first, and the cities it speaks of. A word switched off is not kept; one
 // merged into another is kept as that one.
 func (a *App) keepKeywords(ctx context.Context, tx pgx.Tx, postID int64, pw postWords) error {
-	var had []int64
-	rows, err := tx.Query(ctx, `DELETE FROM post_keywords WHERE post_id=$1 RETURNING kw_id`, postID)
-	if err != nil {
-		return err
+	type kw struct{ key, shown string }
+	// the words as they are written for this post, each once: the first few
+	// given, in the order they were given (the model has the best first)
+	words := func(from []string, most int) (list []kw) {
+		for _, w := range from {
+			if key, shown := recoKeyword(w); key != "" && len(list) < most && !slices.ContainsFunc(list, func(x kw) bool { return x.key == key }) {
+				list = append(list, kw{key, shown})
+			}
+		}
+		return list
 	}
-	if had, err = pgx.CollectRows(rows, pgx.RowTo[int64]); err != nil {
-		return err
+	given := words(pw.given, recoKeywordsMax)
+	var places []kw
+	if !pw.byModel {
+		places = words(pw.places, recoKeywordsMax)
+	}
+	// new ones are added to the table, all of them in one order whoever
+	// writes them, and before any line of it is locked: two posts with the
+	// same words do not wait for each other crosswise (review bea0966 B55b-22)
+	add := append(slices.Clone(given), places...)
+	sort.Slice(add, func(i, j int) bool { return add[i].key < add[j].key })
+	for _, k := range add {
+		if _, err := tx.Exec(ctx, `INSERT INTO reco_keywords (word, shown) VALUES ($1, $2) ON CONFLICT (word) DO NOTHING`, k.key, k.shown); err != nil {
+			return err
+		}
 	}
 	var now []int64
 	keep := func(id int64) {
@@ -723,36 +805,20 @@ func (a *App) keepKeywords(ctx context.Context, tx pgx.Tx, postID int64, pw post
 			now = append(now, id)
 		}
 	}
-	// given keeps words as they are written for this post, new ones added
-	given := func(words []string) error {
-		type kw struct{ key, shown string }
-		var list []kw
-		for _, w := range words {
-			if key, shown := recoKeyword(w); key != "" && !slices.ContainsFunc(list, func(x kw) bool { return x.key == key }) {
-				list = append(list, kw{key, shown})
-			}
-		}
-		// in one order, whoever writes them: two posts with the same new
-		// words do not wait for each other crosswise
-		sort.Slice(list, func(i, j int) bool { return list[i].key < list[j].key })
+	// what a word written is kept as: itself, or the one it was merged into;
+	// nothing where that one is switched off
+	keepAll := func(list []kw) error {
 		for _, k := range list {
-			var id, into int64
-			var off bool
-			if err := tx.QueryRow(ctx, `INSERT INTO reco_keywords (word, shown) VALUES ($1, $2)
-				ON CONFLICT (word) DO UPDATE SET updated_at = reco_keywords.updated_at
-				RETURNING id, off, coalesce(merged_into, 0)`, k.key, k.shown).Scan(&id, &off, &into); err != nil {
+			var id int64
+			if err := tx.QueryRow(ctx, `SELECT coalesce(m.id, k.id) FROM reco_keywords k LEFT JOIN reco_keywords m ON m.id = k.merged_into
+				WHERE k.word = $1 AND NOT coalesce(m.off, k.off)`, k.key).Scan(&id); err != nil && !isNoRows(err) {
 				return err
 			}
-			switch {
-			case into != 0:
-				keep(into)
-			case !off:
-				keep(id)
-			}
+			keep(id)
 		}
 		return nil
 	}
-	if err := given(pw.given); err != nil {
+	if err := keepAll(given); err != nil {
 		return err
 	}
 	if !pw.byModel {
@@ -784,22 +850,49 @@ func (a *App) keepKeywords(ctx context.Context, tx pgx.Tx, postID int64, pw post
 				keep(k.id)
 			}
 		}
-		if err := given(pw.places); err != nil {
+		if err := keepAll(places); err != nil {
 			return err
 		}
+	}
+	rows, err := tx.Query(ctx, `SELECT kw_id FROM post_keywords WHERE post_id=$1`, postID)
+	if err != nil {
+		return err
+	}
+	had, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		return err
+	}
+	// every line of the table that changes is locked here, by its number
+	// (as merging does); one switched off or merged meanwhile is not kept
+	touched := append(slices.Clone(had), now...)
+	slices.Sort(touched)
+	touched = slices.Compact(touched)
+	if rows, err = tx.Query(ctx, `SELECT id, off FROM reco_keywords WHERE id = ANY($1) ORDER BY id FOR NO KEY UPDATE`, touched); err != nil {
+		return err
+	}
+	var id int64
+	var off bool
+	if _, err = pgx.ForEachRow(rows, []any{&id, &off}, func() error {
+		if off {
+			now = slices.DeleteFunc(now, func(x int64) bool { return x == id })
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM post_keywords WHERE post_id=$1`, postID); err != nil {
+		return err
 	}
 	for _, id := range now {
 		if _, err := tx.Exec(ctx, `INSERT INTO post_keywords (post_id, kw_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, postID, id); err != nil {
 			return err
 		}
 	}
-	touched := append(had, now...)
 	if len(touched) == 0 {
 		return nil
 	}
-	slices.Sort(touched)
 	_, err = tx.Exec(ctx, `UPDATE reco_keywords k SET posts = (SELECT count(*) FROM post_keywords pk WHERE pk.kw_id = k.id)
-		WHERE k.id = ANY($1)`, slices.Compact(touched))
+		WHERE k.id = ANY($1)`, touched)
 	return err
 }
 
@@ -809,7 +902,8 @@ func (a *App) keepKeywords(ctx context.Context, tx pgx.Tx, postID int64, pw post
 // unless the platform said by hand how far it travels. Called inside that
 // change, after it.
 func recoEdited(ctx context.Context, tx pgx.Tx, postID int64) error {
-	_, err := tx.Exec(ctx, `UPDATE posts SET tagged_at = NULL,
+	// what the model said was of the post as it was
+	_, err := tx.Exec(ctx, `UPDATE posts SET tagged_at = NULL, tag_said = NULL,
 			travel = CASE WHEN travel_by IN ('admin', 'author') THEN travel WHEN author = 'customer' AND topic = 'ask' THEN 'local_only' ELSE 'local' END,
 			travel_by = CASE WHEN travel_by IN ('admin', 'author') THEN travel_by ELSE 'rule' END
 		WHERE id=$1`, postID)
@@ -818,7 +912,8 @@ func recoEdited(ctx context.Context, tx pgx.Tx, postID int64) error {
 
 // RunPostTags works out the posts that are out and were not worked out
 // yet: new ones no model read, and ones changed since. Run by the worker
-// every minute; one the model reads later is worked out again by it.
+// every minute; one the model reads later is worked out again by it. One
+// that cannot be worked out does not hold up those after it.
 func (a *App) RunPostTags(ctx context.Context) (int, error) {
 	rows, err := a.DB.Query(ctx, `SELECT id FROM posts WHERE tagged_at IS NULL AND status = 'published' ORDER BY id LIMIT $1`, recoTagBatch)
 	if err != nil {
@@ -828,7 +923,8 @@ func (a *App) RunPostTags(ctx context.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	for i, id := range ids {
+	done := 0
+	for _, id := range ids {
 		if err := a.inTx(ctx, func(tx pgx.Tx) error {
 			// the model may have got to it meanwhile
 			var todo bool
@@ -840,8 +936,13 @@ func (a *App) RunPostTags(ctx context.Context) (int, error) {
 			}
 			return a.tagPost(ctx, tx, id, nil)
 		}); err != nil {
-			return i, err
+			if ctx.Err() != nil {
+				return done, err
+			}
+			log.Printf("reco tags: post %d: %v", id, err)
+			continue
 		}
+		done++
 	}
-	return len(ids), nil
+	return done, nil
 }

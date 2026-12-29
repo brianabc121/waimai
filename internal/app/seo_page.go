@@ -285,7 +285,8 @@ func (a *App) PageHead(ctx context.Context, reqOrigin, host, uri, visitorLang st
 	if h.Robots != "" {
 		h.Alternates = nil
 	}
-	return h, nil
+	h.Body, err = a.onlyMadeSmalls(ctx, h.Body)
+	return h, err
 }
 
 func (p *page) t(key string, args ...string) string { return p.a.sysText(p.ctx, p.lang, key, args...) }

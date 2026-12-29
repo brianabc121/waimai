@@ -8,7 +8,6 @@ import { onMounted, reactive, ref } from 'vue'
 import { get, post, put } from '../../../../api'
 import { t } from '../../../../i18n'
 import { SOURCE_KINDS, SOURCE_USES, type OpsSource } from '../../opsAdmin'
-import { fmtDate } from '../../util'
 
 const list = ref<OpsSource[]>([]), error = ref(''), note = ref('')
 async function load() {
@@ -59,7 +58,7 @@ const tone = (s: OpsSource) => ({ off: '', ended: 'bad', ok: 'ok' }[state(s)])
             <td class="small">{{ t('ad.ops.sk.' + s.kind) }}</td>
             <td class="small">{{ t('ad.ops.su.' + s.uses) }}</td>
             <td class="small">{{ s.credit || s.name }}</td>
-            <td class="small">{{ s.expires_on ? fmtDate(s.expires_on) : '—' }}<div v-if="s.license_note" class="muted">{{ s.license_note }}</div></td>
+            <td class="small">{{ s.expires_on || '—' }}<div v-if="s.license_note" class="muted">{{ s.license_note }}</div></td>
             <td class="right num">{{ s.posts }}</td>
             <td><span class="tag" :class="tone(s)" data-testid="ocs-s-state">{{ t('ad.ops.s.st.' + state(s)) }}</span></td>
             <td class="acts">

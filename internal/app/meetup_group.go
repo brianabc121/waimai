@@ -247,6 +247,14 @@ func (a *App) closeMeetupGroup(ctx context.Context, tx pgx.Tx, m *meetupRow, byU
 // them, and goes with a no from the host or no place at the deadline (HZ82);
 // one who did not sign up yet stays on their time.
 func (a *App) meetupGroupSync(ctx context.Context, tx pgx.Tx, meetupID int64, who ...int64) error {
+	return a.meetupGroupSyncAs(ctx, tx, meetupID, "removed", who...)
+}
+
+// meetupGroupSyncAs is meetupGroupSync, one not let in going from the group
+// as declined says: "removed" by the host's no, which counts among the hosts
+// who put them out (HZ88), or "meetup" by the clock's, which nobody said
+// (review bea0966 B46…B48-4).
+func (a *App) meetupGroupSyncAs(ctx context.Context, tx pgx.Tx, meetupID int64, declined string, who ...int64) error {
 	if len(who) == 0 {
 		return nil
 	}
@@ -302,10 +310,16 @@ func (a *App) meetupGroupSync(ctx context.Context, tx pgx.Tx, meetupID int64, wh
 			changed = true
 		case in && m.MeetupUntil != nil && status != "declined" && status != "missed" && status != "removed":
 			// not signed up yet: on their time
+		case in && (status == "pending" || status == "wait"):
+			// in it before signing up, and signed up: stays while they wait
+			// (HZ82; review bea0966 B46…B48-3, a group opened again put them out)
 		case !want && in && status != "going":
 			how := "self"
-			if status == "removed" || status == "declined" {
+			switch status {
+			case "removed":
 				how = "removed"
+			case "declined":
+				how = declined
 			}
 			if err := meetupLeave(ctx, tx, g, c, how, 0); err != nil {
 				return err

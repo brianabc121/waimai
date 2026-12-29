@@ -105,6 +105,12 @@ func (a *App) loadTarget(ctx context.Context, q Querier, kind string, id int64, 
 	return t, err
 }
 
+// modPostBodySQL is what is looked at of a post: its words, and an entry of
+// the directory's with its website and address, shown on its page and in no
+// other text looked at (review bea0966 B52a-14).
+const modPostBodySQL = `concat_ws(E'\n', body, (SELECT nullif(e.website, '') FROM yp_entries e WHERE e.id = yp_id),
+				(SELECT nullif(e.address, '') FROM yp_entries e WHERE e.id = yp_id AND e.place_mode = 'shop'))`
+
 // commentBranchSQL is the store that wrote a comment c, 0 for a customer's:
 // its brand's, also under a post that is no store's, as a customer's meetup
 // at the store (review d70f746 B24-9: it could not take back its own reply).
@@ -121,7 +127,7 @@ func readTarget(ctx context.Context, q Querier, kind string, id int64, lock bool
 	case "post":
 		var media []byte
 		err = q.QueryRow(ctx, `SELECT status, held, author, coalesce(customer_id, 0), coalesce(branch_id, 0), coalesce(brand_id, 0), id,
-			body, media, created_at, never_out FROM posts WHERE id=$1`+forUpdate, id).
+			`+modPostBodySQL+`, media, created_at, never_out FROM posts WHERE id=$1`+forUpdate, id).
 			Scan(&t.Status, &t.Held, &t.Author, &t.CustomerID, &t.BranchID, &t.BrandID, &t.PostID, &t.Body, &media, &t.At, &t.neverOut)
 		if err == nil {
 			_ = json.Unmarshal(media, &t.Media)
@@ -1113,8 +1119,8 @@ func (a *App) modContent(ctx context.Context, kind string, id int64) (*ModConten
 	switch kind {
 	case "post":
 		var media, cards []byte
-		err := a.DB.QueryRow(ctx, `SELECT status, body, lang, media, cards, publish_at, coalesce(customer_id, 0), coalesce(brand_id, 0), coalesce(branch_id, 0)
-			FROM posts WHERE id=$1`, id).Scan(&out.Status, &out.Body, &out.Lang, &media, &cards, &out.At, &customerID, &brandID, &branchID)
+		err := a.DB.QueryRow(ctx, `SELECT status, `+modPostBodySQL+`, lang, media, cards, publish_at, coalesce(customer_id, 0), coalesce(brand_id, 0),
+				coalesce(branch_id, 0) FROM posts WHERE id=$1`, id).Scan(&out.Status, &out.Body, &out.Lang, &media, &cards, &out.At, &customerID, &brandID, &branchID)
 		if isNoRows(err) {
 			out.Gone = true
 			return out, nil
@@ -2105,6 +2111,12 @@ func (a *App) contentGone(ctx context.Context, tx pgx.Tx, kind string, id int64,
 		WHERE target_kind=$1 AND target_id=$2 AND status='open'`, kind, id, note); err != nil {
 		return err
 	}
+	// who asked for it to come down is answered: it is down (review bea0966 B54a-12)
+	if kind == "post" || kind == "comment" {
+		if err := opsTakedownsGone(ctx, tx, `target_kind = $4 AND target_id = $5`, kind, id); err != nil {
+			return err
+		}
+	}
 	return a.tellReporters(ctx, tx, kind, id, "removed")
 }
 
@@ -2430,10 +2442,7 @@ func (a *App) DecideAppeal(ctx context.Context, actor AdminActor, actionID int64
 			// following (docs/FOLLOW_DESIGN.md GS82, GS83): may follow again;
 			// the followers count again
 			if kind == "follow_stop" && customerID != nil {
-				if _, err := followStopLift(ctx, tx, *customerID); err != nil {
-					return err
-				}
-				if _, err := tx.Exec(ctx, `UPDATE moderation_actions SET lifted_at=now() WHERE id=$1 AND lifted_at IS NULL`, actionID); err != nil {
+				if err := followStopUndo(ctx, tx, *customerID, actionID); err != nil {
 					return err
 				}
 			}
@@ -2455,9 +2464,13 @@ func (a *App) DecideAppeal(ctx context.Context, actor AdminActor, actionID int64
 					}
 				}
 			}
+			// a stop given from the customer's own page counted against them by
+			// itself; one of a case is counted by the case's own decision
+			// (review bea0966 B51a-14)
+			alone := caseID == nil && by != nil && slices.Contains([]string{"mute", "market_off", "house_off"}, kind)
 			// (a decision about a hot post's reach never counted against them)
-			if customerID != nil && kind != "mute" && kind != "market_off" && kind != "house_off" && kind != "plaza_out" && !slices.Contains(heatActionKinds, kind) &&
-				!slices.Contains(followActionKinds, kind) {
+			if customerID != nil && (alone || kind != "mute" && kind != "market_off" && kind != "house_off" && kind != "plaza_out" &&
+				!slices.Contains(heatActionKinds, kind) && !slices.Contains(followActionKinds, kind)) {
 				if _, err := tx.Exec(ctx, `UPDATE community_profiles SET strikes = greatest(strikes - 1, 0),
 					struck_at = CASE WHEN strikes <= 1 THEN NULL ELSE struck_at END WHERE customer_id=$1`, *customerID); err != nil {
 					return err
@@ -2952,11 +2965,10 @@ var communityCleanup = []string{
 	`DELETE FROM content_reports WHERE created_at < now() - interval '400 days'`,
 	// the raw marks behind the posts' numbers (post_stats.go); who opened
 	// and shared a post is kept for its heat and the heat's "试算" (post_heat.go)
-	// who saw a post is kept 30 days: what a reader saw is not recommended
-	// again, and a post's quality is counted by the people who saw it
-	// (docs/PLAZA_RECO_DESIGN.md §16.1)
+	// who saw it is kept as long: a post's quality is counted by the people
+	// who saw it, and "试算" and a post's curve look 30 days back at a window
+	// of up to 30 (review bea0966 B24-3; docs/PLAZA_RECO_DESIGN.md §16.1)
 	`DELETE FROM post_seen WHERE kind = 'enter' AND day < current_date - 7`,
-	`DELETE FROM post_seen WHERE kind = 'view' AND day < current_date - 30`,
 	// a keyword's count of posts, after posts went (reco_tags.go)
 	`UPDATE reco_keywords k SET posts = n.n FROM (SELECT k2.id, (SELECT count(*) FROM post_keywords pk WHERE pk.kw_id = k2.id) n FROM reco_keywords k2) n
 		WHERE n.id = k.id AND k.posts <> n.n`,
@@ -2982,12 +2994,16 @@ func (a *App) PublishDuePosts(ctx context.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	ops, err := readOpsRules(ctx, a.DB)
+	if err != nil {
+		return 0, err
+	}
 	// one that fails is left for the next run and the rest go on; counted
 	// once its transaction is in (review 5b80f72 B24-13)
 	n, failed := 0, []int64{}
 	var firstErr error
 	for range 50 {
-		done := false
+		done, put := false, false
 		var id int64
 		err := a.inTx(ctx, func(tx pgx.Tx) error {
 			p, err := scanDuePost(tx.QueryRow(ctx, `SELECT `+duePostCols+` FROM posts
@@ -2996,10 +3012,15 @@ func (a *App) PublishDuePosts(ctx context.Context) (int, error) {
 						OR status='preparing' AND EXISTS (SELECT 1 FROM videos v WHERE v.id = (posts.media->0->>'video')::bigint AND v.state='ready')
 							AND (author='brand' OR NOT $2))
 					AND NOT (id = ANY($1))
+					-- an account of the platform that is paused, or every one while
+					-- the platform's switch is off, writes nothing: what it put off
+					-- waits until it may (docs/OPS_API_DESIGN.md YY24, YY102; review
+					-- bea0966 B54a-10)
+					AND (ops_src IS NULL OR NOT $3 AND NOT EXISTS (SELECT 1 FROM customers c WHERE c.id = posts.customer_id AND c.ops_paused_at IS NOT NULL))
 					-- a merchant that can only look for what it owes the platform
 					-- publishes when it works again (docs/PLATFORM_FEE_DESIGN.md §4.9)
 					AND fee_locked((SELECT b.merchant_id FROM branches b WHERE b.id = posts.branch_id)) IS NULL
-				ORDER BY publish_at LIMIT 1 FOR UPDATE SKIP LOCKED`, failed, rules.Paused))
+				ORDER BY publish_at LIMIT 1 FOR UPDATE SKIP LOCKED`, failed, rules.Paused, ops.Off))
 			if isNoRows(err) {
 				done = true
 				return nil
@@ -3009,6 +3030,10 @@ func (a *App) PublishDuePosts(ctx context.Context) (int, error) {
 			}
 			id = p.id
 			if p.customers {
+				// one that waited past its day counts on the day it goes out
+				if put, err = opsPutOff(ctx, tx, ops, p.id); err != nil || put {
+					return err
+				}
 				_, err = a.customerPostOut(ctx, tx, rules, p.id)
 				return err
 			}
@@ -3025,6 +3050,7 @@ func (a *App) PublishDuePosts(ctx context.Context) (int, error) {
 			if firstErr == nil {
 				firstErr = fmt.Errorf("post %d: %w", id, err)
 			}
+		case put: // to a later day: not out
 		default:
 			n++
 		}

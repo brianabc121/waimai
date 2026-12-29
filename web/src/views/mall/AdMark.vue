@@ -13,7 +13,7 @@ const why = ref(false)
 
 <template>
   <span class="admark" role="button" tabindex="0" :aria-label="t('tg.ad.why')" data-testid="listing-ad" :data-kind="ad.kind"
-    @click.prevent.stop="why = true" @keydown.enter.prevent.stop="why = true">{{ t('tg.ad.label') }}<i aria-hidden="true">i</i></span>
+    @click.prevent.stop="why = true" @keydown.enter.prevent.stop="why = true" @keydown.space.prevent.stop="why = true">{{ t('tg.ad.label') }}<i aria-hidden="true">i</i></span>
   <AdWhy v-if="why" :ad="ad" @close="why = false" />
 </template>
 

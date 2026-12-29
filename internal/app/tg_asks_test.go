@@ -167,7 +167,7 @@ func TestTgListingAsks(t *testing.T) {
 		t.Fatalf("TG-S26 嘉华's plan, its listings: %+v", ch.Items)
 	}
 	// the clicks and the month's bill say the channel and the listing
-	cl, err := a.MerchantTgClicks(ctx, jia.s.branchID, 0, "", 0)
+	cl, err := a.MerchantTgClicks(ctx, jia.s.branchID, 0, "", "", 0)
 	noErr(t, err)
 	if len(cl.Clicks) != 5 {
 		t.Fatalf("TG-S26 嘉华's clicks: %d", len(cl.Clicks))

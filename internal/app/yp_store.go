@@ -18,7 +18,9 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"regexp"
 	"slices"
@@ -48,7 +50,7 @@ const ypStoreFrom = ` FROM brands br JOIN branches b ON b.id = br.branch_id JOIN
 // store's main brand by the store's, any other by its own), the address,
 // where, the area, country and clock, the hours (the brand's own when it
 // has them, open == close round the clock), the number (one in E.164),
-// the logo and cover, the brand's page, paused, only hiring.
+// the logo and cover, the brand's page, paused, only hiring, only listing homes.
 const ypStoreColsSQL = `left(CASE WHEN br.chain_brand_id IS NOT NULL THEN br.name || ' ' || b.name WHEN br.is_main THEN b.name ELSE br.name END, 40),
 	left(b.address, 200), b.lat, b.lng, left(coalesce(nullif(b.district, ''), b.city), 80), upper(b.country_code), b.timezone,
 	(SELECT CASE WHEN h.o = h.c THEN '{"mode": "24h"}'::jsonb ELSE jsonb_build_object('mode', 'week', 'days',
@@ -58,10 +60,10 @@ const ypStoreColsSQL = `left(CASE WHEN br.chain_brand_id IS NOT NULL THEN br.nam
 	CASE WHEN b.phone ~ '^\+[1-9][0-9]{6,14}$' THEN jsonb_build_array(jsonb_build_object('n', b.phone, 'ok', NULL)) ELSE '[]'::jsonb END,
 	CASE WHEN b.phone ~ '^\+[1-9][0-9]{6,14}$' THEN ARRAY[b.phone] ELSE '{}'::text[] END,
 	CASE WHEN br.logo_url <> '' THEN br.logo_url ELSE b.logo_url END, CASE WHEN br.cover_url <> '' THEN br.cover_url ELSE b.cover_url END,
-	br.slug, (b.paused OR br.paused OR fee_locked(m.id) IS NOT NULL), 'hire' = ANY (b.service_modes)`
+	br.slug, (b.paused OR br.paused OR fee_locked(m.id) IS NOT NULL), 'hire' = ANY (b.service_modes), 'homes' = ANY (b.service_modes)`
 
 // ypStoreCols are the columns of yp_entries ypStoreColsSQL fills, in its order.
-const ypStoreCols = `name, address, lat, lng, area, country_code, tz, hours, phones, phone_keys, logo, cover, store_slug, store_paused, store_hire`
+const ypStoreCols = `name, address, lat, lng, area, country_code, tz, hours, phones, phone_keys, logo, cover, store_slug, store_paused, store_hire, store_homes`
 
 // ypStoreSync keeps the stores' entries from their shops (HY37, HY45):
 // makes the entry of each brand of a store that opened and has none, copies
@@ -102,68 +104,11 @@ func (a *App) ypStoreSync(ctx context.Context, branchID int64) (int, error) {
 			n++
 		}
 	}
-	// what the shop says now: changed rows have their city found again
-	rows, err = a.DB.Query(ctx, `WITH x (brand, `+ypStoreCols+`) AS (SELECT br.id, `+ypStoreColsSQL+ypStoreFrom+`
-			WHERE ($1::bigint = 0 OR b.id = $1) AND b.lat IS NOT NULL AND b.lng IS NOT NULL)
-		UPDATE yp_entries e SET (`+ypStoreCols+`, updated_at) = (CASE WHEN e.auto THEN x.name ELSE e.name END, x.address, x.lat, x.lng,
-				coalesce(nullif(x.area, ''), e.area), x.country_code, x.tz, x.hours, x.phones, x.phone_keys, x.logo, x.cover, x.store_slug, x.store_paused, x.store_hire, now())
-		FROM x WHERE e.brand_id = x.brand AND e.branch_id IS NOT NULL AND e.status <> 'deleted'
-			AND (CASE WHEN e.auto THEN x.name ELSE e.name END, x.address, x.lat, x.lng, coalesce(nullif(x.area, ''), e.area), x.country_code, x.tz, x.hours, x.phones,
-				x.phone_keys, x.logo, x.cover, x.store_slug, x.store_paused, x.store_hire) IS DISTINCT FROM (e.name, e.address, e.lat, e.lng,
-				e.area, e.country_code, e.tz, e.hours, e.phones, e.phone_keys, e.logo, e.cover, e.store_slug, e.store_paused, e.store_hire)
-		RETURNING e.id, e.lat, e.lng, e.post_id, e.area`, branchID)
+	changed, err := a.ypStoreCopy(ctx, branchID)
 	if err != nil {
 		return n, err
 	}
-	type moved struct {
-		id, post int64
-		at       LatLng
-		area     string
-	}
-	changed, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (moved, error) {
-		var m moved
-		var post *int64
-		err := r.Scan(&m.id, &m.at[0], &m.at[1], &post, &m.area)
-		if post != nil {
-			m.post = *post
-		}
-		return m, err
-	})
-	if err != nil {
-		return n, err
-	}
-	n += len(changed)
-	if len(changed) > 0 {
-		rules, err := a.communityRules(ctx)
-		if err != nil {
-			return n, err
-		}
-		if err := a.syncPlazas(ctx); err != nil {
-			return n, err
-		}
-		for _, m := range changed {
-			pl, area, err := a.plazaAt(ctx, a.DB, rules, m.at)
-			if err != nil {
-				return n, err
-			}
-			var plazaID int64
-			if pl != nil {
-				plazaID = pl.ID
-			}
-			if m.area == "" {
-				m.area = area
-			}
-			if _, err := a.DB.Exec(ctx, `UPDATE yp_entries SET plaza_id = nullif($2, 0), area = left($3, 80) WHERE id=$1`, m.id, plazaID, m.area); err != nil {
-				return n, err
-			}
-			if m.post != 0 {
-				if _, err := a.DB.Exec(ctx, `UPDATE posts SET plaza_id = nullif($2, 0), lat=$3, lng=$4, area = left($5, 80) WHERE id=$1`,
-					m.post, plazaID, m.at[0], m.at[1], m.area); err != nil {
-					return n, err
-				}
-			}
-		}
-	}
+	n += changed
 	// a store closed, suspended, its brand off: folded (HY37); open again: back
 	tag, err := a.DB.Exec(ctx, `UPDATE yp_entries e SET status = 'folded', fold_why = 'store', updated_at = now()
 		WHERE e.branch_id IS NOT NULL AND e.status = 'live' AND ($1::bigint = 0 OR e.branch_id = $1)
@@ -179,6 +124,86 @@ func (a *App) ypStoreSync(ctx context.Context, branchID int64) (int, error) {
 		return n, err
 	}
 	return n + int(tag.RowsAffected()), nil
+}
+
+// ypStoreCopy copies what the shops say now to their entries, and finds the
+// city of each that changed again: all at once, or a shop that moved kept
+// its old city when the second half failed (review bea0966 B52b-14). A name
+// of one character is no entry's (HY19): it keeps the one it had, for one
+// such shop stopped the whole directory's upkeep (B52b-2). Says how many it
+// changed.
+func (a *App) ypStoreCopy(ctx context.Context, branchID int64) (int, error) {
+	const (
+		name = `CASE WHEN e.auto AND char_length(x.name) >= 2 THEN x.name ELSE e.name END`
+		// the shop's area, or the one found; moved, found again (B52b-21)
+		area = `CASE WHEN x.area <> '' THEN x.area WHEN x.lat = e.lat AND x.lng = e.lng THEN e.area ELSE '' END`
+		vals = `x.address, x.lat, x.lng, ` + area + `, x.country_code, x.tz, x.hours, x.phones, x.phone_keys, x.logo, x.cover, x.store_slug,
+				x.store_paused, x.store_hire, x.store_homes`
+		diff = ` FROM x WHERE e.brand_id = x.brand AND e.branch_id IS NOT NULL AND e.status <> 'deleted'
+			AND (` + name + `, ` + vals + `) IS DISTINCT FROM (e.name, e.address, e.lat, e.lng, e.area, e.country_code, e.tz, e.hours, e.phones,
+				e.phone_keys, e.logo, e.cover, e.store_slug, e.store_paused, e.store_hire, e.store_homes)`
+	)
+	with := `WITH x (brand, ` + ypStoreCols + `) AS (SELECT br.id, ` + ypStoreColsSQL + ypStoreFrom + `
+		WHERE ($1::bigint = 0 OR b.id = $1) AND b.lat IS NOT NULL AND b.lng IS NOT NULL) `
+	var any bool
+	if err := a.DB.QueryRow(ctx, with+`SELECT EXISTS (SELECT 1 FROM yp_entries e JOIN x ON true`+
+		strings.TrimPrefix(diff, ` FROM x`)+`)`, branchID).Scan(&any); err != nil || !any {
+		return 0, err
+	}
+	rules, err := a.communityRules(ctx)
+	if err != nil {
+		return 0, err
+	}
+	if err := a.syncPlazas(ctx); err != nil {
+		return 0, err
+	}
+	type moved struct {
+		id, post int64
+		at       LatLng
+		area     string
+	}
+	var changed []moved
+	err = a.inTx(ctx, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, with+`UPDATE yp_entries e SET (`+ypStoreCols+`, updated_at) = (`+name+`, `+vals+`, now())`+diff+`
+			RETURNING e.id, e.lat, e.lng, coalesce(e.post_id, 0), e.area`, branchID)
+		if err != nil {
+			return err
+		}
+		changed, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (moved, error) {
+			var m moved
+			return m, r.Scan(&m.id, &m.at[0], &m.at[1], &m.post, &m.area)
+		})
+		if err != nil {
+			return err
+		}
+		for _, m := range changed {
+			pl, area, err := a.plazaAt(ctx, tx, rules, m.at)
+			if err != nil {
+				return err
+			}
+			var plazaID int64
+			if pl != nil {
+				plazaID = pl.ID
+			}
+			if m.area == "" {
+				m.area = area
+			}
+			if _, err := tx.Exec(ctx, `UPDATE yp_entries SET plaza_id = nullif($2, 0), area = left($3, 80) WHERE id=$1`, m.id, plazaID, m.area); err != nil {
+				return err
+			}
+			if m.post != 0 {
+				if _, err := tx.Exec(ctx, `UPDATE posts SET plaza_id = nullif($2, 0), lat=$3, lng=$4, area = left($5, 80) WHERE id=$1`,
+					m.post, plazaID, m.at[0], m.at[1], m.area); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	return len(changed), nil
 }
 
 // ypStoreMake makes a brand's own entry (HY45): its category from the
@@ -252,7 +277,9 @@ func (a *App) ypStoreMake(ctx context.Context, branchID, brandID int64) (bool, e
 }
 
 // ypStoreCategory is the category a shop of the kind goes in (HY45): its
-// business type's, else its first mall category's, else the default.
+// business type's, else its first mall category's, else the default. One
+// the platform took from businesses since (only it lists there) is passed
+// by: the store could not have changed its entry (review bea0966 B52b-24).
 func ypStoreCategory(ctx context.Context, q Querier, businessType, mallCat string) (int64, error) {
 	var keys []string
 	if businessType != "" && businessType != "other" {
@@ -264,7 +291,7 @@ func ypStoreCategory(ctx context.Context, q Querier, businessType, mallCat strin
 	keys = append(keys, "default")
 	var id int64
 	err := q.QueryRow(ctx, `SELECT m.category_id FROM yp_store_map m JOIN yp_categories c ON c.id = m.category_id
-		WHERE m.source = ANY($1) AND c.mode <> 'banned' ORDER BY array_position($1, m.source) LIMIT 1`, keys).Scan(&id)
+		WHERE m.source = ANY($1) AND c.mode IN ('open', 'held') AND 'business' = ANY (c.kinds) ORDER BY array_position($1, m.source) LIMIT 1`, keys).Scan(&id)
 	if isNoRows(err) {
 		// no map at all: the first business category there is
 		err = q.QueryRow(ctx, `SELECT id FROM yp_categories WHERE parent_id IS NOT NULL AND mode IN ('open', 'held')
@@ -535,10 +562,10 @@ func (in *StoreYpIn) clean() error {
 }
 
 // the checks of what a store says (ypChecks): its name is the shop's own
-// when it is the brand's entry
-func (a *App) storeYpChecks(ctx context.Context, q Querier, yr YpRules, name string, in *StoreYpIn) (*YpCategory, []int64, *TextCheck, string, error) {
+// when it is the brand's entry; was: the name it has, "" for a new one
+func (a *App) storeYpChecks(ctx context.Context, q Querier, yr YpRules, name, was string, in *StoreYpIn) (*YpCategory, []int64, *TextCheck, string, error) {
 	yin := &YpIn{Kind: "business", Own: true, Category: in.Category, Extra: in.Extra, Name: name, Tagline: in.Tagline,
-		Intro: in.Intro, PriceNote: in.PriceNote}
+		Intro: in.Intro, PriceNote: in.PriceNote, Website: in.Website, was: was}
 	cat, extra, err := ypCats(ctx, q, yin)
 	if err != nil {
 		return nil, nil, nil, "", err
@@ -618,16 +645,23 @@ func (a *App) SetStoreYp(ctx context.Context, branchID, userID int64, code strin
 			// the shop's own name is not the store's words
 			checkName = ""
 		}
-		cat, extra, chk, held, err := a.storeYpChecks(ctx, tx, yr, checkName, &in)
+		cat, extra, chk, held, err := a.storeYpChecks(ctx, tx, yr, checkName, e.Name, &in)
 		if err != nil {
 			return err
 		}
-		if !e.Auto {
+		if cat.ID != e.CategoryID {
+			// the brand's own too, one at a time with those being listed: an
+			// extra one of that category was never saved again (review bea0966
+			// B52b-10)
+			if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('ypstore:' || $1::bigint::text))`, e.BrandID); err != nil {
+				return err
+			}
 			if err := storeYpCatFree(ctx, tx, e.BrandID, e.ID, cat.ID); err != nil {
 				return err
 			}
 		}
-		media, err := a.readPostMedia(ctx, tx, branchID, in.Photos)
+		// the pictures it has stay: some came with an entry it claimed (B52b-3)
+		media, err := a.readPostMediaOr(ctx, tx, branchID, in.Photos, e.Photos)
 		if err != nil {
 			return err
 		}
@@ -649,7 +683,7 @@ func (a *App) SetStoreYp(ctx context.Context, branchID, userID int64, code strin
 		media2, _ := json.Marshal(media)
 		if held != "" {
 			// looked at first, as an entry is: it is out again once kept
-			if _, err := tx.Exec(ctx, `UPDATE posts SET body=$2, lang=$3, media=$4, edited_at=now(), status='pending', held=true WHERE id=$1`,
+			if _, err := tx.Exec(ctx, `UPDATE posts SET body=$2, lang=$3, media=$4, tr='{}', edited_at=now(), status='pending', held=true WHERE id=$1`,
 				e.PostID, body, in.Lang, media2); err != nil {
 				return err
 			}
@@ -657,7 +691,7 @@ func (a *App) SetStoreYp(ctx context.Context, branchID, userID int64, code strin
 				Words: ypHeldWords(chk)}); err != nil {
 				return err
 			}
-		} else if _, err := tx.Exec(ctx, `UPDATE posts SET body=$2, lang=$3, media=$4, edited_at=now() WHERE id=$1`,
+		} else if _, err := tx.Exec(ctx, `UPDATE posts SET body=$2, lang=$3, media=$4, tr='{}', edited_at=now() WHERE id=$1`,
 			e.PostID, body, in.Lang, media2); err != nil {
 			return err
 		}
@@ -749,7 +783,7 @@ func (a *App) CreateStoreYp(ctx context.Context, branchID, userID int64, in Stor
 		if today >= yr.NewDay {
 			return errDailyLimit("yp", yr.NewDay)
 		}
-		cat, extra, chk, held, err := a.storeYpChecks(ctx, tx, yr, in.Name, &in)
+		cat, extra, chk, held, err := a.storeYpChecks(ctx, tx, yr, in.Name, "", &in)
 		if err != nil {
 			return err
 		}
@@ -787,7 +821,9 @@ func (a *App) CreateStoreYp(ctx context.Context, branchID, userID int64, in Stor
 			Scan(&out.ID, &at[0], &at[1], &plazaID, &area); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE yp_entries SET name=$2 WHERE id=$1`, out.ID, in.Name); err != nil {
+		// its area too, where the shop says none
+		if err := tx.QueryRow(ctx, `UPDATE yp_entries SET name=$2, area = CASE WHEN area = '' THEN (SELECT o.area FROM yp_entries o WHERE o.id=$3) ELSE area END
+			WHERE id=$1 RETURNING area`, out.ID, in.Name, *own).Scan(&area); err != nil {
 			return err
 		}
 		out.Code = code
@@ -840,12 +876,15 @@ func (a *App) CreateStoreYp(ctx context.Context, branchID, userID int64, in Stor
 }
 
 // StoreYpBadge is the number on the menu: the store's entries people said
-// are wrong, not yet answered (HY49).
+// are wrong, not yet answered (HY49), as its page shows them (ypFlagsOf):
+// one said to have closed by fewer than hang the yellow bar has nothing to
+// answer there, and the number never went (review bea0966 B52b-8).
 func (a *App) StoreYpBadge(ctx context.Context, branchID int64) (int, error) {
 	var n int
 	err := a.DB.QueryRow(ctx, `SELECT count(*) FROM yp_entries e WHERE e.branch_id = $1 AND e.status <> 'deleted'
-		AND (e.flag_until IS NOT NULL OR e.fold_why = 'flags' OR EXISTS (SELECT 1 FROM yp_flags f WHERE f.entry_id = e.id AND f.status = 'open'))`,
-		branchID).Scan(&n)
+		AND (e.flag_until > now() AND e.flag_reason <> '' OR e.fold_why = 'flags'
+			OR EXISTS (SELECT 1 FROM yp_flags f WHERE f.entry_id = e.id AND f.status = 'open' AND NOT (f.reason = ANY($2))))`,
+		branchID, ypBarReasons).Scan(&n)
 	return n, err
 }
 
@@ -910,13 +949,8 @@ func (a *App) DeleteStoreYp(ctx context.Context, branchID, userID int64, code st
 		if e.Auto {
 			return Err(http.StatusConflict, "YP_STORE_OWN", "the brand's own entry is switched off, not deleted")
 		}
-		if _, err := tx.Exec(ctx, `UPDATE yp_entries SET status='deleted', updated_at=now() WHERE id=$1`, e.ID); err != nil {
+		if err := a.ypGone(ctx, tx, e, "店铺已删除"); err != nil {
 			return err
-		}
-		if e.PostID != 0 {
-			if _, err := tx.Exec(ctx, `UPDATE posts SET status='deleted', gone_at=now() + interval '90 days' WHERE id=$1 AND status <> 'removed'`, e.PostID); err != nil {
-				return err
-			}
 		}
 		return audit(ctx, tx, branchID, 0, Actor{Type: "staff", ID: userID}, "yp.delete", map[string]any{"code": e.Code})
 	})
@@ -943,7 +977,7 @@ type StoreYpClaimable struct {
 // people as a customer; of the shop: its number, or within 100 m with a
 // name alike, or by its own people.
 const ypClaimableSQL = `e.branch_id IS NULL AND e.by_admin IS NULL AND e.kind <> 'person' AND e.status <> 'deleted'
-	AND coalesce(p.status, '') <> 'removed' AND e.country_code = upper(b.country_code)
+	AND coalesce(p.status, 'deleted') NOT IN ('removed', 'deleted') AND e.country_code = upper(b.country_code)
 	AND (e.customer_id IS NULL OR EXISTS (SELECT 1 FROM customers c JOIN users u ON u.phone = c.phone AND u.phone <> '' AND u.deleted_at IS NULL
 		JOIN user_branch_roles ur ON ur.user_id = u.id JOIN branches ub ON ub.id = ur.branch_id
 		WHERE c.id = e.customer_id AND ub.merchant_id = b.merchant_id))`
@@ -992,7 +1026,7 @@ func (a *App) StoreYpClaimables(ctx context.Context, branchID, brandID int64) ([
 // the brand's own (HY41): its recommendations and talk join the brand's
 // entry's, what the brand's says is kept (the shop's) and what it has not
 // said is taken from the other; the other's link leads to the brand's. The
-// one who listed it is thanked.
+// one who listed it is thanked, those waiting on the platform for it told.
 func (a *App) ClaimYpForStore(ctx context.Context, branchID, userID, brandID int64, code string) (*SavedYp, error) {
 	if !ypCodeOK(code) {
 		return nil, errYpNotFound
@@ -1002,20 +1036,25 @@ func (a *App) ClaimYpForStore(ctx context.Context, branchID, userID, brandID int
 	}
 	out := &SavedYp{}
 	var thank int64
-	var name, brandName string
+	var asked []int64
+	var from *ypRow
+	var brandName string
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		if err := ypStoreOpen(ctx, tx, branchID); err != nil {
 			return err
 		}
-		var why *string
-		err := tx.QueryRow(ctx, `SELECT x.why FROM brands br JOIN branches b ON b.id = br.branch_id
-			JOIN yp_entries e ON e.code = $3 LEFT JOIN posts p ON p.id = e.post_id
-			CROSS JOIN LATERAL (SELECT `+ypClaimWhySQL()+` why) x
-			WHERE br.id = $1 AND b.id = $2 AND br.status = 'active' AND b.lat IS NOT NULL AND `+ypClaimableSQL, brandID, branchID, code).Scan(&why)
-		if isNoRows(err) || err == nil && why == nil {
-			return Err(http.StatusForbidden, "YP_CLAIM_NOT_SHOP", "this entry does not look like the shop's: claim it as its owner on its page")
+		claimable := func() error {
+			var why *string
+			err := tx.QueryRow(ctx, `SELECT x.why FROM brands br JOIN branches b ON b.id = br.branch_id
+				JOIN yp_entries e ON e.code = $3 LEFT JOIN posts p ON p.id = e.post_id
+				CROSS JOIN LATERAL (SELECT `+ypClaimWhySQL()+` why) x
+				WHERE br.id = $1 AND b.id = $2 AND br.status = 'active' AND b.lat IS NOT NULL AND `+ypClaimableSQL, brandID, branchID, code).Scan(&why)
+			if isNoRows(err) || err == nil && why == nil {
+				return Err(http.StatusForbidden, "YP_CLAIM_NOT_SHOP", "this entry does not look like the shop's: claim it as its owner on its page")
+			}
+			return err
 		}
-		if err != nil {
+		if err := claimable(); err != nil {
 			return err
 		}
 		own, err := loadYp(ctx, tx, `e.brand_id = $1 AND e.auto AND e.status <> 'deleted'`, brandID, true)
@@ -1029,12 +1068,15 @@ func (a *App) ClaimYpForStore(ctx context.Context, branchID, userID, brandID int
 		if err != nil {
 			return err
 		}
-		if err := ypMerge(ctx, tx, e, own); err != nil {
+		// asked again once it is locked: its owner claimed it meanwhile, or
+		// another store did (review bea0966 B52b-7)
+		if err := claimable(); err != nil {
 			return err
 		}
-		thank = e.AddedBy
-		name = e.Name
-		brandName = own.Name
+		if asked, err = a.ypMerge(ctx, tx, e, own); err != nil {
+			return err
+		}
+		thank, from, brandName = e.AddedBy, e, own.Name
 		out.ID, out.Code, out.PostID, out.Status = own.ID, own.Code, own.PostID, own.state()
 		return audit(ctx, tx, branchID, 0, Actor{Type: "staff", ID: userID}, "yp.claim", map[string]any{"code": e.Code, "into": own.Code})
 	})
@@ -1042,9 +1084,14 @@ func (a *App) ClaimYpForStore(ctx context.Context, branchID, userID, brandID int
 		return nil, err
 	}
 	if thank != 0 {
-		_ = tell(ctx, a.DB, thank, Message{Kind: "community", Title: fmt.Sprintf("你推荐的 %s 被老板认领了，谢谢你", name),
-			TitleEn: fmt.Sprintf("The owner claimed %s, which you recommended. Thank you", name), Body: brandName, BodyEn: brandName,
-			Link: "/directory/" + out.Code, Key: "yp.claimed", Args: map[string]string{"name": name}})
+		_ = tell(ctx, a.DB, thank, Message{Kind: "community", Title: fmt.Sprintf("你推荐的 %s 被老板认领了，谢谢你", from.Name),
+			TitleEn: fmt.Sprintf("The owner claimed %s, which you recommended. Thank you", from.Name), Body: brandName, BodyEn: brandName,
+			Link: "/directory/" + out.Code, Key: "yp.claimed", Args: map[string]string{"name": from.Name}})
+	}
+	for _, c := range asked {
+		_ = tell(ctx, a.DB, c, Message{Kind: "community", Title: fmt.Sprintf("%s 已经由平台上的店铺认领了；如果是你的店，请联系平台客服", from.Name),
+			TitleEn: fmt.Sprintf("%s was claimed by the store on the platform; if it is yours, ask the platform's support", from.Name),
+			Link:    "/directory/" + out.Code, Key: "yp.claim_store", Args: map[string]string{"name": from.Name}})
 	}
 	return out, nil
 }
@@ -1052,29 +1099,50 @@ func (a *App) ClaimYpForStore(ctx context.Context, branchID, userID, brandID int
 // ypMerge makes from (someone else's, locked) one with into (the brand's
 // own, locked): the recommendations (one each) and the comments move to
 // into's post, what into has not said it takes from from, and from is
-// deleted, pointing to into.
-func ypMerge(ctx context.Context, tx pgx.Tx, from, into *ypRow) error {
+// deleted, pointing to into; what waited on the platform about it is over.
+// Says who was waiting to claim it.
+func (a *App) ypMerge(ctx context.Context, tx pgx.Tx, from, into *ypRow) ([]int64, error) {
+	list := func(sql string, args ...any) ([]string, error) {
+		rows, err := tx.Query(ctx, sql, args...)
+		if err != nil {
+			return nil, err
+		}
+		return pgx.CollectRows(rows, pgx.RowTo[string])
+	}
 	if from.PostID != 0 && into.PostID != 0 {
 		if _, err := tx.Exec(ctx, `INSERT INTO post_likes (post_id, customer_id, created_at)
 			SELECT $2, customer_id, created_at FROM post_likes WHERE post_id=$1 ON CONFLICT DO NOTHING`, from.PostID, into.PostID); err != nil {
-			return err
+			return nil, err
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM post_likes WHERE post_id=$1`, from.PostID); err != nil {
-			return err
+			return nil, err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE post_comments SET post_id=$2 WHERE post_id=$1`, from.PostID, into.PostID); err != nil {
-			return err
+			return nil, err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE posts SET likes = (SELECT count(*) FROM post_likes WHERE post_id=$1) WHERE id=$1`, into.PostID); err != nil {
-			return err
+			return nil, err
 		}
 		if err := recountComments(ctx, tx, into.PostID); err != nil {
-			return err
+			return nil, err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE posts SET status='deleted', likes=0, comments=0, gone_at=now() + interval '90 days'
-			WHERE id=$1 AND status <> 'removed'`, from.PostID); err != nil {
-			return err
+		if _, err := tx.Exec(ctx, `UPDATE posts SET likes=0, comments=0 WHERE id=$1`, from.PostID); err != nil {
+			return nil, err
 		}
+	}
+	// a number said to be someone's own does not come along in its accounts
+	private, err := list(`UPDATE yp_number_complaints SET status='upheld', why='这一条并进了店铺的黄页，号码不再显示', decided_at=now()
+		WHERE entry_id=$1 AND status='open' RETURNING phone`, from.ID)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := tx.Query(ctx, `UPDATE yp_claims SET status='gone', decided_at=now() WHERE entry_id=$1 AND status='pending' RETURNING customer_id`, from.ID)
+	if err != nil {
+		return nil, err
+	}
+	asked, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		return nil, err
 	}
 	// what the shop does not say, from the other
 	photos := into.Photos
@@ -1102,19 +1170,26 @@ func ypMerge(ctx context.Context, tx pgx.Tx, from, into *ypRow) error {
 	}
 	msgs := into.Messengers
 	if len(msgs) == 0 {
-		msgs = from.Messengers
+		msgs = maps.Clone(from.Messengers)
+		maps.DeleteFunc(msgs, func(_, v string) bool { return slices.Contains(private, v) })
 	}
 	mj, _ := json.Marshal(msgs)
+	tagline, intro, price := pick(into.Tagline, from.Tagline), pick(into.Intro, from.Intro), pick(into.PriceNote, from.PriceNote)
 	if _, err := tx.Exec(ctx, `UPDATE yp_entries SET tagline=$2, intro=$3, price_note=$4, langs=$5, photos=$6, messengers=$7, website=$8,
 			claimed_at=coalesce(claimed_at, now()), updated_at=now() WHERE id=$1`,
-		into.ID, pick(into.Tagline, from.Tagline), pick(into.Intro, from.Intro), pick(into.PriceNote, from.PriceNote), langs, pj, mj,
-		pick(into.Website, from.Website)); err != nil {
-		return err
+		into.ID, tagline, intro, price, langs, pj, mj, pick(into.Website, from.Website)); err != nil {
+		return nil, err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE yp_entries SET status='deleted', merged_into=$2, updated_at=now() WHERE id=$1`, from.ID, into.ID); err != nil {
-		return err
+	// its post says and shows what it says now (a picture no post has is
+	// dropped in the end)
+	if _, err := tx.Exec(ctx, `UPDATE posts SET body=$2, media=$3, tr='{}', edited_at=now() WHERE id=$1`,
+		into.PostID, ypPostBody(into.Name, tagline, price, intro), pj); err != nil {
+		return nil, err
 	}
-	return nil
+	if _, err := tx.Exec(ctx, `UPDATE yp_entries SET merged_into=$2 WHERE id=$1`, from.ID, into.ID); err != nil {
+		return nil, err
+	}
+	return asked, a.ypGone(ctx, tx, from, "已经并进店铺的黄页")
 }
 
 // ---- what people did there (HY47) ----
@@ -1156,6 +1231,7 @@ func (a *App) ypForget(ctx context.Context) (int, error) {
 		`DELETE FROM yp_reveals WHERE at < now() - interval '30 days'`,
 		`DELETE FROM yp_hits WHERE day < current_date - 31`,
 		`DELETE FROM yp_phone_checks WHERE checked_at < now() - interval '2 days'`,
+		`DELETE FROM yp_tries WHERE at < now() - interval '2 days'`,
 	} {
 		tag, err := a.DB.Exec(ctx, sql)
 		if err != nil {
@@ -1170,16 +1246,12 @@ func (a *App) ypForget(ctx context.Context) (int, error) {
 // shops, keepers asked whether theirs are still there and those not
 // answered folded (HY33, HY35, HY36), what is past its days forgotten.
 func (a *App) SweepYp(ctx context.Context) (int, error) {
+	// each on its own: a store that could not be copied stopped the rest
+	// (review bea0966 B52b-2)
 	n, err := a.ypStoreSync(ctx, 0)
-	if err != nil {
-		return n, err
-	}
-	k, err := a.ypUpkeep(ctx)
-	if err != nil {
-		return n + k, err
-	}
-	m, err := a.ypForget(ctx)
-	return n + k + m, err
+	k, kerr := a.ypUpkeep(ctx)
+	m, merr := a.ypForget(ctx)
+	return n + k + m, errors.Join(err, kerr, merr)
 }
 
 // ---- the platform's map of shops to categories (HY45, HY59) ----

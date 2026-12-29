@@ -24,7 +24,7 @@ func tgcFunded(t *testing.T, id, amount int64) {
 	noErr(t, err)
 	if amount > 0 {
 		p := tgcSay(t, id, feePayAccount(t).ID, amount, "7788")
-		_, err := testApp.ConfirmTgcTopup(ctx, adminActor(t), p.ID, 0, "", uniq("c"))
+		_, err := testApp.ConfirmTgcTopup(ctx, adminActor(t), p.ID, 0, "", false, uniq("c"))
 		noErr(t, err)
 	}
 }

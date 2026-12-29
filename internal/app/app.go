@@ -350,6 +350,8 @@ type Event struct {
 	// Forget: the platform changed something: pages kept in memory for a
 	// while are worked out anew (internal/httpapi/kept.go).
 	Forget bool `json:"fg,omitempty"`
+	// ForgetOf: the same of these people's and stores' pages only.
+	ForgetOf []string `json:"fo,omitempty"`
 }
 
 // HintArea says what part of a store's work a Typing or Chat hint for the
@@ -388,10 +390,11 @@ func notify(ctx context.Context, q Querier, ev Event) error {
 
 // TellForget tells every process to forget the pages it keeps in memory. One
 // that does not hear it shows them for a few minutes more, with their time.
-func (a *App) TellForget(ctx context.Context) {
+// With of, only the pages of these.
+func (a *App) TellForget(ctx context.Context, of ...string) {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	if err := notify(ctx, a.DB, Event{Forget: true}); err != nil {
+	if err := notify(ctx, a.DB, Event{Forget: len(of) == 0, ForgetOf: of}); err != nil {
 		log.Printf("forget kept pages: %v", err)
 	}
 }

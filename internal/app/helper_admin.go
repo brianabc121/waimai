@@ -32,11 +32,18 @@ type helperPlatform struct {
 	v  int64
 	ov *help.Overlay
 	at time.Time
+	// the experience the model is given (helper_exp.go), read once in a while
+	expMu sync.Mutex
+	exp   map[string][]helperExp
+	expAt time.Time
 }
 
 // helperLook is how often a process looks whether the platform changed
 // something; the one that saved reads it at once.
 const helperLook = 15 * time.Second
+
+// helperReadFor is how long reading it may take.
+const helperReadFor = 5 * time.Second
 
 // helperOverlay is what the platform added, nil when nothing.
 func (a *App) helperOverlay(ctx context.Context) *help.Overlay {
@@ -46,20 +53,25 @@ func (a *App) helperOverlay(ctx context.Context) *help.Overlay {
 	if p.ov != nil && time.Since(p.at) < helperLook {
 		return p.ov
 	}
+	// read for everybody, not for the request that happens to come first: it
+	// may go away in the middle (review bea0966 B57b-11)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), helperReadFor)
+	defer cancel()
 	var v int64
 	if err := a.DB.QueryRow(ctx, `SELECT v FROM helper_platform WHERE id = 1`).Scan(&v); err != nil {
 		return p.ov
 	}
-	p.at = time.Now()
+	at := time.Now()
 	if p.ov != nil && v == p.v {
+		p.at = at
 		return p.ov
 	}
 	ov, err := a.readHelperOverlay(ctx)
 	if err != nil {
-		return p.ov
+		return p.ov // read again at the next ask
 	}
 	ov.Version = strconv.FormatInt(v, 10)
-	p.v, p.ov = v, ov
+	p.v, p.ov, p.at = v, ov, at
 	return ov
 }
 
@@ -89,7 +101,7 @@ func (a *App) helperStale() {
 
 func (a *App) readHelperOverlay(ctx context.Context) (*help.Overlay, error) {
 	ov := &help.Overlay{Words: map[string]map[string]map[string][]string{}, Entries: map[string][]help.Entry{}, Paused: map[string]bool{},
-		Tips: map[string][]help.Tip{}, Texts: map[string]help.Text{}}
+		Tips: map[string][]help.Tip{}, Texts: map[string]help.Text{}, Order: map[string][]help.Order{}}
 	rows, err := a.DB.Query(ctx, `SELECT side, entry_id, lang, word FROM helper_words ORDER BY id`)
 	if err != nil {
 		return nil, err
@@ -110,6 +122,24 @@ func (a *App) readHelperOverlay(ctx context.Context) (*help.Overlay, error) {
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	// the orders learned (docs/HELPER_GROW_DESIGN.md ZS58)
+	orows, err := a.DB.Query(ctx, `SELECT side, lang, phrase, entries FROM helper_learned WHERE kind = 'order' AND status IN ('watch', 'live') ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	for orows.Next() {
+		var side string
+		var o help.Order
+		if err := orows.Scan(&side, &o.Lang, &o.Phrase, &o.Entries); err != nil {
+			orows.Close()
+			return nil, err
+		}
+		ov.Order[side] = append(ov.Order[side], o)
+	}
+	orows.Close()
+	if err := orows.Err(); err != nil {
 		return nil, err
 	}
 	cards, err := a.helperCards(ctx, "")
@@ -292,10 +322,12 @@ func (a *App) HelperOverview(ctx context.Context, days int) (*HelperOverview, er
 			return (*x.out)[i].Key < (*x.out)[j].Key
 		})
 	}
+	// the people's questions, as the day's budget counts them
+	// (helperSpentToday): an evaluation says what it cost on its own page
 	var c1, c7, c30 float64
 	if err := a.DB.QueryRow(ctx, `SELECT COALESCE(sum(cost_usd) FILTER (WHERE created_at >= current_date), 0)::float8,
 			COALESCE(sum(cost_usd) FILTER (WHERE created_at >= current_date - 6), 0)::float8, COALESCE(sum(cost_usd), 0)::float8
-		FROM ai_calls WHERE feature = 'helper' AND created_at >= current_date - 29`).Scan(&c1, &c7, &c30); err != nil {
+		FROM ai_calls WHERE feature = 'helper' AND ref_kind <> 'helper_eval' AND created_at >= current_date - 29`).Scan(&c1, &c7, &c30); err != nil {
 		return nil, err
 	}
 	out.Periods[0].CostUSD, out.Periods[1].CostUSD, out.Periods[2].CostUSD = c1, c7, c30
@@ -322,11 +354,28 @@ type HelperMiss struct {
 	Why   map[string]int `json:"why"`
 	Pages []string       `json:"pages"`
 	// Gave: the entries the helper gave them, most often first
-	Gave  []HelperEntryRef `json:"gave"`
-	Notes []string         `json:"notes"`
-	Also  []string         `json:"also"`
-	Asks  []int64          `json:"asks"`
-	Last  time.Time        `json:"last"`
+	Gave []HelperEntryRef `json:"gave"`
+	// Related: what an answer written from them points to at first: the
+	// entries of the side's files among Gave, and in place of a card of the
+	// platform's those it points to (cleanCard takes no other)
+	Related []HelperEntryRef `json:"related"`
+	Notes   []string         `json:"notes"`
+	Also    []string         `json:"also"`
+	Asks    []int64          `json:"asks"`
+	Last    time.Time        `json:"last"`
+	// Taught: what people showed it meant (docs/HELPER_GROW_DESIGN.md ZS56,
+	// 第 12 节 2.): "刚才问的是这个吗？", the platform's support, 不是这个;
+	// the entries the most people taught first. Nothing is learned from it
+	// yet (第一批 only counts them).
+	Taught []HelperMissTaught `json:"taught"`
+	// Learn: what the learning made of it (第二批)
+	Learn *HelperMissLearn `json:"learn"`
+}
+
+// HelperMissTaught is an entry people showed a group of questions meant.
+type HelperMissTaught struct {
+	HelperEntryRef
+	help.Taught
 }
 
 const (
@@ -340,21 +389,33 @@ type helperMissRow struct {
 	side, lang, page, text, why, note, whose string
 	gave                                     []string
 	at                                       time.Time
+	// what came after (ZS53–ZS55)
+	taught, taughtEntry, supportAs, wrong string
+	support                               []string
 }
 
+// helperMissed: a question the helper did not find (§13 item 2): the model
+// found nothing, a 👎, taken to a person, or nothing of what was shown
+// pressed. One the platform's own card answered is not one of them for want
+// of a press: such a card says it, and has nothing to press (review bea0966
+// B57b-6).
+const helperMissed = `(kind = 'none' OR feedback = 'down' OR result = 'support'
+	OR (result = '' AND feedback = '' AND NOT (via = 'model' AND COALESCE(entries[1], '') LIKE '%.pf.%') AND (via = 'model' OR local_why IN ('off', 'limit', 'budget', 'failed', 'dropped'))))`
+
 // HelperMisses are the questions not found of the days asked for, the alike
-// together, the most asked first.
+// together, the most asked first. One the platform's own card answered is
+// not one of them for want of a press: such a card says it, and has nothing
+// to press (review bea0966 B57b-6).
 func (a *App) HelperMisses(ctx context.Context, days int, side, lang string) ([]*HelperMiss, error) {
 	days = helperDays(days)
 	rows, err := a.DB.Query(ctx, `SELECT id, side, lang, page, text_veiled, feedback_note,
 			CASE WHEN kind = 'none' THEN 'none' WHEN feedback = 'down' THEN 'down' WHEN result = 'support' THEN 'support' ELSE 'unclicked' END,
 			COALESCE(account_kind || ':' || account_id, 'd:' || device),
-			CASE WHEN via = 'model' THEN entries ELSE local[1:3] END, created_at
+			CASE WHEN via = 'model' THEN entries ELSE local[1:3] END, created_at,
+			taught, taught_entry, support_as, support_entries, wrong
 		FROM helper_asks
 		WHERE created_at >= current_date - ($1::int - 1) AND handled = '' AND text_veiled <> ''
-			AND ($2 = '' OR side = $2) AND ($3 = '' OR lang = $3)
-			AND (kind = 'none' OR feedback = 'down' OR result = 'support'
-				OR (result = '' AND feedback = '' AND (via = 'model' OR local_why IN ('off', 'limit', 'budget', 'failed', 'dropped'))))
+			AND ($2 = '' OR side = $2) AND ($3 = '' OR lang = $3) AND `+helperMissed+`
 		ORDER BY created_at DESC LIMIT $4`, days, side, lang, helperMissRows)
 	if err != nil {
 		return nil, err
@@ -362,7 +423,8 @@ func (a *App) HelperMisses(ctx context.Context, days int, side, lang string) ([]
 	var all []helperMissRow
 	for rows.Next() {
 		var r helperMissRow
-		if err := rows.Scan(&r.id, &r.side, &r.lang, &r.page, &r.text, &r.note, &r.why, &r.whose, &r.gave, &r.at); err != nil {
+		if err := rows.Scan(&r.id, &r.side, &r.lang, &r.page, &r.text, &r.note, &r.why, &r.whose, &r.gave, &r.at,
+			&r.taught, &r.taughtEntry, &r.supportAs, &r.support, &r.wrong); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -375,22 +437,49 @@ func (a *App) HelperMisses(ctx context.Context, days int, side, lang string) ([]
 	// the alike together: each question joins the first group (the newest
 	// first) whose first question it is like
 	type group struct {
-		rows []helperMissRow
+		rows    []helperMissRow
+		signals []help.Signal
 	}
 	var groups []*group
+	alike, bySide := map[string]*help.Alike{}, map[string][]*group{}
 	for _, r := range all {
-		var to *group
-		for _, g := range groups {
-			if g.rows[0].side == r.side && (help.Norm(g.rows[0].text) == help.Norm(r.text) || help.Similar(g.rows[0].text, r.text) >= helperMissAlike) {
-				to = g
-				break
-			}
+		if alike[r.side] == nil {
+			alike[r.side] = help.NewAlike(helperMissAlike)
 		}
-		if to == nil {
-			to = &group{}
-			groups = append(groups, to)
+		n := alike[r.side].Of(r.text)
+		if n == len(bySide[r.side]) {
+			g := &group{}
+			bySide[r.side] = append(bySide[r.side], g)
+			groups = append(groups, g)
 		}
+		to := bySide[r.side][n]
 		to.rows = append(to.rows, r)
+		to.signals = append(to.signals, r.signals()...)
+	}
+	// and the look-ups with nothing pressed that were found later, alike
+	// one of the groups (ZS53)
+	picks, err := a.DB.Query(ctx, `SELECT side, q_veiled, entry_id, taught, COALESCE(account_kind || ':' || account_id, 'd:' || device)
+		FROM helper_picks WHERE created_at >= current_date - ($1::int - 1) AND taught <> '' AND q_veiled <> ''
+			AND ($2 = '' OR side = $2) AND ($3 = '' OR lang = $3) ORDER BY created_at DESC LIMIT $4`, days, side, lang, helperMissRows)
+	if err != nil {
+		return nil, err
+	}
+	for picks.Next() {
+		var s, q, e, taught, whose string
+		if err := picks.Scan(&s, &q, &e, &taught, &whose); err != nil {
+			picks.Close()
+			return nil, err
+		}
+		if alike[s] == nil {
+			continue
+		}
+		if n := alike[s].Find(q); n >= 0 && n < len(bySide[s]) {
+			bySide[s][n].signals = append(bySide[s][n].signals, help.Signal{Who: whose, Entry: e, Strength: taughtStrength(taught)})
+		}
+	}
+	picks.Close()
+	if err := picks.Err(); err != nil {
+		return nil, err
 	}
 	sort.SliceStable(groups, func(i, j int) bool { return len(groups[i].rows) > len(groups[j].rows) })
 	if len(groups) > helperMissMax {
@@ -399,7 +488,13 @@ func (a *App) HelperMisses(ctx context.Context, days int, side, lang string) ([]
 	out := []*HelperMiss{}
 	for _, g := range groups {
 		m := &HelperMiss{Side: g.rows[0].side, Text: g.rows[0].text, N: len(g.rows), Why: map[string]int{}, Last: g.rows[0].at,
-			Pages: []string{}, Gave: []HelperEntryRef{}, Notes: []string{}, Also: []string{}, Asks: []int64{}}
+			Pages: []string{}, Gave: []HelperEntryRef{}, Related: []HelperEntryRef{}, Notes: []string{}, Also: []string{}, Asks: []int64{},
+			Taught: []HelperMissTaught{}}
+		for _, t := range help.Tally(g.signals) {
+			if len(m.Taught) < 3 {
+				m.Taught = append(m.Taught, HelperMissTaught{HelperEntryRef: a.helperRef(ctx, m.Side, t.Entry), Taught: t})
+			}
+		}
 		whose, langs, pages, gave := map[string]bool{}, map[string]int{}, map[string]int{}, map[string]int{}
 		texts := map[string]bool{help.Norm(m.Text): true}
 		for _, r := range g.rows {
@@ -431,10 +526,48 @@ func (a *App) HelperMisses(ctx context.Context, days int, side, lang string) ([]
 		}
 		for _, e := range topOf(gave, 3) {
 			m.Gave = append(m.Gave, a.helperRef(ctx, m.Side, e))
+			for _, x := range a.helperFileEntries(ctx, m.Side, e) {
+				if len(m.Related) < helperMaxRelated && !slices.ContainsFunc(m.Related, func(r HelperEntryRef) bool { return r.ID == x }) {
+					m.Related = append(m.Related, a.helperRef(ctx, m.Side, x))
+				}
+			}
 		}
 		out = append(out, m)
 	}
-	return out, nil
+	return out, a.helperMissLearn(ctx, out)
+}
+
+// signals: what came after a question that was not found, as the nights
+// will weigh it (ZS56): 是 and the platform's support are strong, a place
+// reached without a word weak, 不是 and 👎 不是这个 against.
+func (r helperMissRow) signals() []help.Signal {
+	var out []help.Signal
+	if r.taughtEntry != "" {
+		out = append(out, help.Signal{Who: r.whose, Entry: r.taughtEntry, Strength: taughtStrength(r.taught)})
+	}
+	if r.supportAs == "entries" {
+		for _, e := range r.support {
+			out = append(out, help.Signal{Who: r.whose, Entry: e, Strength: help.Strong})
+		}
+	}
+	if r.wrong == "not_this" {
+		for _, e := range r.gave {
+			out = append(out, help.Signal{Who: r.whose, Entry: e, Strength: help.Against})
+		}
+	}
+	return out
+}
+
+func taughtStrength(t string) int {
+	switch t {
+	case "yes":
+		return help.Strong
+	case "seen":
+		return help.Weak
+	case "no":
+		return help.Against
+	}
+	return 0
 }
 
 func mostOf(m map[string]int) string {
@@ -468,6 +601,27 @@ func (a *App) helperRef(ctx context.Context, side, id string) HelperEntryRef {
 		r.Title = help.TitleOf(e, "zh")
 	}
 	return r
+}
+
+// helperFileEntries are the entries of the side's files an entry is: itself,
+// or those a card of the platform's points to.
+func (a *App) helperFileEntries(ctx context.Context, side, id string) []string {
+	return fileEntriesIn(a.helperOverlay(ctx), side, id)
+}
+
+func fileEntriesIn(ov *help.Overlay, side, id string) []string {
+	if help.EntryOf(side, id) != nil {
+		return []string{id}
+	}
+	var out []string
+	if e := help.EntryIn(ov, side, id); e != nil {
+		for _, r := range e.Related {
+			if help.EntryOf(side, r) != nil {
+				out = append(out, r)
+			}
+		}
+	}
+	return out
 }
 
 // HelperIgnoreMisses: the platform looked at these and there is nothing to
@@ -527,12 +681,22 @@ func (a *App) HelperHardest(ctx context.Context, days int, side string) ([]Helpe
 			return nil, err
 		}
 		h.Title = h.Entry
-		if e := a.helperEntry(ctx, h.Side, h.Entry); e != nil {
-			h.Title, h.Where, h.Kind = help.TitleOf(e, "zh"), help.WhereOf(e, "zh"), e.Kind
-		}
 		out = append(out, h)
 	}
-	return out, rows.Err()
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	// what they are called, once the connection is given back: it may want
+	// one of its own (review bea0966 B57b-10)
+	ov := a.helperOverlay(ctx)
+	for i := range out {
+		h := &out[i]
+		if e := help.EntryIn(ov, h.Side, h.Entry); e != nil {
+			h.Title, h.Where, h.Kind = help.TitleOf(e, "zh"), help.WhereOf(e, "zh"), e.Kind
+		}
+	}
+	return out, nil
 }
 
 // HelperAsked is how people asked for an entry (the veiled words, the
@@ -572,6 +736,10 @@ type HelperWord struct {
 	Word      string    `json:"word"`
 	By        string    `json:"by"`
 	CreatedAt time.Time `json:"created_at"`
+	// Src: admin the platform's, auto learned (LearnedID, its helper_learned
+	// row: docs/HELPER_GROW_DESIGN.md §12 item 3)
+	Src       string `json:"src"`
+	LearnedID int64  `json:"learned_id,omitempty"`
 }
 
 // HelperWordIn is a word to add; Asks: the questions it came from (没找到的
@@ -612,7 +780,7 @@ func (a *App) HelperAddWord(ctx context.Context, by int64, in HelperWordIn) (*He
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
-	out := &HelperWord{Side: in.Side, Entry: in.Entry, Lang: in.Lang, Word: word, Title: help.TitleOf(e, "zh")}
+	out := &HelperWord{Side: in.Side, Entry: in.Entry, Lang: in.Lang, Word: word, Title: help.TitleOf(e, "zh"), Src: "admin"}
 	err = tx.QueryRow(ctx, `INSERT INTO helper_words (side, entry_id, lang, word, by_admin) VALUES ($1, $2, $3, $4, $5)
 		RETURNING id, created_at, COALESCE((SELECT display_name FROM users WHERE id = $5), '')`, in.Side, in.Entry, in.Lang, word, nullID(by)).Scan(&out.ID, &out.CreatedAt, &out.By)
 	if isUnique(err, "") {
@@ -648,8 +816,18 @@ func helperHandled(ctx context.Context, q Querier, asks []int64, how string, to 
 	return err
 }
 
-// HelperDropWord takes a word away.
-func (a *App) HelperDropWord(ctx context.Context, id int64) error {
+// HelperDropWord takes a word away; one learned is withdrawn by the platform
+// (not learned again for 90 days, docs/HELPER_GROW_DESIGN.md ZS72).
+func (a *App) HelperDropWord(ctx context.Context, by, id int64) error {
+	var learned int64
+	if err := a.DB.QueryRow(ctx, `SELECT COALESCE(learned_id, 0) FROM helper_words WHERE id = $1`, id).Scan(&learned); isNoRows(err) {
+		return ErrNotFound
+	} else if err != nil {
+		return err
+	}
+	if learned > 0 {
+		return a.helperWithdraw(ctx, learned, "admin", false, by)
+	}
 	tx, err := a.DB.Begin(ctx)
 	if err != nil {
 		return err
@@ -754,10 +932,14 @@ type HelperCardIn struct {
 }
 
 const (
-	helperMaxTitle   = 40
-	helperMaxSay     = 200
-	helperMaxRelated = 5
-	helperMaxWords   = 30
+	// a title and what a card says: in Chinese, and in the other languages,
+	// which take about twice as many characters for the same
+	helperMaxTitle      = 40
+	helperMaxTitleOther = 80
+	helperMaxSay        = 200
+	helperMaxSayOther   = 400
+	helperMaxRelated    = 5
+	helperMaxWords      = 30
 )
 
 // cleanCard checks a card and puts it in order.
@@ -770,13 +952,13 @@ func cleanCard(in *HelperCardIn) error {
 	}
 	clean := cleanLangs
 	var err error
-	if in.Title, err = clean(in.Title, helperMaxTitle, "the title"); err != nil {
+	if in.Title, err = clean(in.Title, helperMaxTitle, helperMaxTitleOther, "the title"); err != nil {
 		return err
 	}
 	if in.Title["zh"] == "" {
 		return ErrValidation("a card has its title in Chinese")
 	}
-	if in.Say, err = clean(in.Say, helperMaxSay, "what it says"); err != nil {
+	if in.Say, err = clean(in.Say, helperMaxSay, helperMaxSayOther, "what it says"); err != nil {
 		return err
 	}
 	if in.Say["zh"] == "" {
@@ -838,11 +1020,15 @@ func cleanCard(in *HelperCardIn) error {
 	return nil
 }
 
-// cleanLangs: a text the platform writes, by the app's languages, each at
-// most max characters; empty ones left out.
-func cleanLangs(m map[string]string, max int, what string) (map[string]string, error) {
+// cleanLangs: a text the platform writes, by the app's languages, at most zh
+// characters in Chinese and other in the rest; empty ones left out.
+func cleanLangs(m map[string]string, zh, other int, what string) (map[string]string, error) {
 	out := map[string]string{}
 	for l, s := range m {
+		max := other
+		if l == "zh" {
+			max = zh
+		}
 		s = strings.TrimSpace(strings.ToValidUTF8(s, ""))
 		if s == "" {
 			continue
@@ -867,28 +1053,67 @@ func sameWordIn(ws []string, w string) bool {
 	return false
 }
 
-// helperTranslate fills the languages a card left empty, from the Chinese,
-// when the platform has a translation service; what it cannot is left to
-// the browser (English, else Chinese).
-func (a *App) helperTranslate(ctx context.Context, in *HelperCardIn) {
-	a.helperFill(ctx, in.Title, in.Say)
+// helperText is a text the platform writes, on its way to be kept: its
+// languages and the most characters of one that is not Chinese.
+type helperText struct {
+	name string // in made: "title:en"
+	m    map[string]string
+	max  int
+}
+
+// holds says whether a translation is one the platform could have written
+// itself: no longer than it may be, with what the Chinese has in
+// braces ({k}) and nothing else. Kept unchecked, it was said to people with the
+// brace broken, and the form, which sends it back, could not be saved again
+// (review bea0966 B57b-1, -2).
+func (t helperText) holds(s string) bool {
+	if s == "" || utf8.RuneCountInString(s) > t.max {
+		return false
+	}
+	holes := func(s string) []string {
+		hs := helperHoleRe.FindAllString(s, -1)
+		sort.Strings(hs)
+		return slices.Compact(hs)
+	}
+	return slices.Equal(holes(s), holes(t.m["zh"]))
 }
 
 // helperFill fills the languages the texts left empty, from their Chinese,
-// when the platform has a translation service.
-func (a *App) helperFill(ctx context.Context, ts ...map[string]string) {
+// when the platform has a translation service; what it cannot, or what does
+// not hold, is left to the browser (English, else Chinese). before is what
+// is kept of them now, and made which of its languages this filled: the
+// form sends those back as they were, and when the Chinese is another they
+// are filled anew, or left empty, rather than say what it said before
+// (review bea0966 B57b-8). It answers made as it is now.
+func (a *App) helperFill(ctx context.Context, before []map[string]string, made []string, ts ...helperText) []string {
+	out := []string{}
+	for i, t := range ts {
+		if i >= len(before) {
+			break
+		}
+		for l, s := range t.m {
+			if k := t.name + ":" + l; l == "zh" || !slices.Contains(made, k) || s != before[i][l] {
+				continue // written by hand
+			} else if t.m["zh"] == before[i]["zh"] {
+				out = append(out, k)
+			} else {
+				delete(t.m, l)
+			}
+		}
+	}
+	defer func() { sort.Strings(out) }()
 	tr := a.translator()
 	if tr == nil {
-		return
+		return out
 	}
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	zh := make([]string, len(ts))
 	for i, t := range ts {
-		zh[i] = t["zh"]
+		zh[i] = t.m["zh"]
 	}
 	for _, l := range help.Langs {
-		if l == "zh" || !slices.ContainsFunc(ts, func(t map[string]string) bool { return t[l] == "" }) {
+		if l == "zh" || !slices.ContainsFunc(ts, func(t helperText) bool { return t.m[l] == "" }) {
 			continue
 		}
 		got, err := tr.Translate(ctx, "zh", l, zh)
@@ -896,11 +1121,13 @@ func (a *App) helperFill(ctx context.Context, ts ...map[string]string) {
 			continue
 		}
 		for i, t := range ts {
-			if t[l] == "" && strings.TrimSpace(got[i]) != "" {
-				t[l] = strings.TrimSpace(got[i])
+			if s := strings.TrimSpace(got[i]); t.m[l] == "" && t.holds(s) {
+				t.m[l] = s
+				out = append(out, t.name+":"+l)
 			}
 		}
 	}
+	return out
 }
 
 // HelperSaveCard writes a card (id 0) or changes one.
@@ -908,7 +1135,20 @@ func (a *App) HelperSaveCard(ctx context.Context, by, id int64, in HelperCardIn)
 	if err := cleanCard(&in); err != nil {
 		return nil, err
 	}
-	a.helperTranslate(ctx, &in)
+	var made []string
+	var before []map[string]string
+	if id != 0 {
+		was := [2]map[string]string{}
+		err := a.DB.QueryRow(ctx, `SELECT title, say, made FROM helper_cards WHERE id=$1 AND side=$2`, id, in.Side).Scan(&was[0], &was[1], &made)
+		if isNoRows(err) {
+			return nil, ErrNotFound
+		}
+		if err != nil {
+			return nil, err
+		}
+		before = was[:]
+	}
+	made = a.helperFill(ctx, before, made, helperText{"title", in.Title, helperMaxTitleOther}, helperText{"say", in.Say, helperMaxSayOther})
 	title, _ := json.Marshal(in.Title)
 	say, _ := json.Marshal(in.Say)
 	words, _ := json.Marshal(in.Words)
@@ -918,13 +1158,13 @@ func (a *App) HelperSaveCard(ctx context.Context, by, id int64, in HelperCardIn)
 	}
 	defer tx.Rollback(ctx)
 	if id == 0 {
-		err = tx.QueryRow(ctx, `INSERT INTO helper_cards (side, kind, title, say, words, related, kinds, by_admin) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
-			in.Side, in.Kind, title, say, words, in.Related, in.Kinds, nullID(by)).Scan(&id)
+		err = tx.QueryRow(ctx, `INSERT INTO helper_cards (side, kind, title, say, words, related, kinds, by_admin, made) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+			in.Side, in.Kind, title, say, words, in.Related, in.Kinds, nullID(by), made).Scan(&id)
 	} else {
 		// a card keeps its side: its id is in people's browsers by it
 		var tag interface{ RowsAffected() int64 }
-		tag, err = tx.Exec(ctx, `UPDATE helper_cards SET kind=$3, title=$4, say=$5, words=$6, related=$7, kinds=$8, by_admin=$9, updated_at=now()
-			WHERE id=$1 AND side=$2`, id, in.Side, in.Kind, title, say, words, in.Related, in.Kinds, nullID(by))
+		tag, err = tx.Exec(ctx, `UPDATE helper_cards SET kind=$3, title=$4, say=$5, words=$6, related=$7, kinds=$8, by_admin=$9, made=$10, updated_at=now()
+			WHERE id=$1 AND side=$2`, id, in.Side, in.Kind, title, say, words, in.Related, in.Kinds, nullID(by), made)
 		if err == nil && tag.RowsAffected() == 0 {
 			err = ErrNotFound
 		}
@@ -1000,14 +1240,14 @@ func (a *App) HelperAdded(ctx context.Context, side string) (*HelperPlatformAdde
 		return nil, ErrValidation("side is one of customer, merchant, hq, work, admin")
 	}
 	out := &HelperPlatformAdded{Words: []HelperWord{}, Langs: help.Langs, Kinds: help.StoreKinds(), Pick: []HelperPickRow{}}
-	rows, err := a.DB.Query(ctx, `SELECT w.id, w.side, w.entry_id, w.lang, w.word, COALESCE(u.display_name, ''), w.created_at
+	rows, err := a.DB.Query(ctx, `SELECT w.id, w.side, w.entry_id, w.lang, w.word, COALESCE(u.display_name, ''), w.created_at, w.src, COALESCE(w.learned_id, 0)
 		FROM helper_words w LEFT JOIN users u ON u.id = w.by_admin WHERE $1 = '' OR w.side = $1 ORDER BY w.created_at DESC, w.id DESC`, side)
 	if err != nil {
 		return nil, err
 	}
 	for rows.Next() {
 		var w HelperWord
-		if err := rows.Scan(&w.ID, &w.Side, &w.Entry, &w.Lang, &w.Word, &w.By, &w.CreatedAt); err != nil {
+		if err := rows.Scan(&w.ID, &w.Side, &w.Entry, &w.Lang, &w.Word, &w.By, &w.CreatedAt, &w.Src, &w.LearnedID); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -1193,7 +1433,7 @@ func (a *App) HelperTips(ctx context.Context, days int, side string) ([]HelperTi
 }
 
 // HelperPauseTip pauses a tip by hand, or (paused false) says it again:
-// ZS47 then counts from that day.
+// ZS47 then counts from that moment.
 func (a *App) HelperPauseTip(ctx context.Context, by int64, tip string, paused bool) error {
 	if !help.IsTipIn(a.helperOverlay(ctx), tip) || tip == help.StuckTip {
 		return ErrValidation("no such tip")
@@ -1210,8 +1450,12 @@ func (a *App) HelperPauseTip(ctx context.Context, by int64, tip string, paused b
 		var tag interface{ RowsAffected() int64 }
 		tag, err = tx.Exec(ctx, `DELETE FROM helper_tip_paused WHERE tip_id = $1`, tip)
 		if err == nil && tag.RowsAffected() > 0 {
-			_, err = tx.Exec(ctx, `INSERT INTO helper_tip_counted (tip_id, since) VALUES ($1, current_date)
-				ON CONFLICT (tip_id) DO UPDATE SET since = current_date`, tip)
+			// what the day counted up to now is taken off again: a tip paused
+			// today and let go today was paused by the next one who did not
+			// hear it (review bea0966 B57b-3)
+			_, err = tx.Exec(ctx, `INSERT INTO helper_tip_counted (tip_id, since, shown_before, ignored_before)
+				SELECT $1, current_date, COALESCE(sum(shown), 0), COALESCE(sum(ignored), 0) FROM helper_tip_daily WHERE tip_id = $1 AND day = current_date
+				ON CONFLICT (tip_id) DO UPDATE SET since = EXCLUDED.since, shown_before = EXCLUDED.shown_before, ignored_before = EXCLUDED.ignored_before`, tip)
 		}
 	}
 	if err != nil {
@@ -1250,8 +1494,9 @@ func (a *App) countTip(ctx context.Context, tx pgx.Tx, tip, outcome string, quie
 		return false, nil
 	}
 	var shown, ignored int
-	if err := tx.QueryRow(ctx, `SELECT COALESCE(sum(shown), 0), COALESCE(sum(ignored), 0) FROM helper_tip_daily
-		WHERE tip_id = $1 AND day >= COALESCE((SELECT since FROM helper_tip_counted WHERE tip_id = $1), '-infinity'::date)`, tip).Scan(&shown, &ignored); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT COALESCE(sum(d.shown), 0) - COALESCE(max(c.shown_before), 0), COALESCE(sum(d.ignored), 0) - COALESCE(max(c.ignored_before), 0)
+		FROM helper_tip_daily d LEFT JOIN helper_tip_counted c ON c.tip_id = d.tip_id
+		WHERE d.tip_id = $1 AND (c.since IS NULL OR d.day >= c.since)`, tip).Scan(&shown, &ignored); err != nil {
 		return false, err
 	}
 	if shown <= TipPauseShown || float64(ignored) <= TipPauseIgnored*float64(shown) {

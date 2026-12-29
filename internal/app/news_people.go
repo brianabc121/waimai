@@ -321,10 +321,7 @@ func (n *newsRow) askedBy() int64 {
 func (p *NewsPending) put(in *NewsIn) {
 	in.Title, in.Dek, in.Body, in.Impact, in.Cover, in.Sources, in.Facts, in.LinkURL, in.StyleSkip =
 		p.Title, p.Dek, p.Body, p.Impact, p.Cover, p.Sources, p.Facts, p.LinkURL, p.StyleSkip
-	// a 修改稿 of before these were its own has none
-	if p.Checks != nil {
-		in.UsedAI, in.Checks = p.UsedAI, p.Checks
-	}
+	in.UsedAI, in.Checks = p.UsedAI, p.Checks
 }
 
 func (p *NewsPending) words() []any {

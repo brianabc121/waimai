@@ -160,8 +160,8 @@ const en: Copy = {
       notes: [
         'Worked out on the order amount, without the delivery fee or tax added on top; when a customer is refunded, the fee on the refunded part is given back.',
         'Booked when an order is completed and owed until you pay the platform, under Finance › Platform service fee in the back office.',
-        'When the fees owed reach the limit, or the oldest one has stood unpaid for 60 days, the store can only be looked at until they are paid in full; you are reminded before either.',
-        'These are the default rates; yours are the ones the back office shows.',
+        'When the fees owed reach the limit, or the oldest one has stood unpaid too long (60 days by default; very small amounts do not count), the store can only be looked at until they are paid in full; you are reminded before either.',
+        'These are the default rates and days. In some places, such as ones just opened, the platform charges less or nothing; the last step of opening a store says the rates there, and once it is open yours are the ones the back office shows.',
       ],
     },
     free: {
@@ -187,7 +187,7 @@ const en: Copy = {
       ['Is the free plan a trial?', 'No. There is no trial period: the core features stay free to use.'],
       ['What is the store membership?', 'An add-on opened per store. Today it lets you send GIFs to customers in chat. Without it you still take orders, chat and send basic stickers. Message us on WeChat for the price; we remind you before it ends.'],
       ['How do I get started?', 'Choose “Open your store free”, sign up with your mobile number, and give your store a name and place. There is nothing to wait for.'],
-      ['Do you charge per order?', 'A platform service fee: 5% of the order on orders customers place in the marketplace, 0.5% on orders placed through your store link, nothing on dine-in and orders your staff enter. It is booked when an order is completed and owed until you pay the platform.'],
+      ['Do you charge per order?', 'A platform service fee: 5% of the order on orders customers place in the marketplace, 0.5% on orders placed through your store link, nothing on dine-in and orders your staff enter. In some places it is lower or waived, and opening a store says so. It is booked when an order is completed and owed until you pay the platform.'],
       ['How do I pay the platform service fee?', 'Finance › Platform service fee in the back office lists every order\'s fee and a statement for each month. Transfer to the account shown there and upload the proof; it is booked once the platform confirms it.'],
       ['How is custom work priced?', 'By what you need. Message us on WeChat or book a demo and tell us about your restaurant.'],
     ],
@@ -290,7 +290,7 @@ const en: Copy = {
         'Orders from GrabFood, foodpanda and other delivery platforms are not connected yet, for the same reason.',
         'The platform has no riders of its own: deliveries go with the store\'s own riders, who use the staff app.',
       ] },
-      { h: 'Pricing', list: ['Core features are free, with no trial period.', 'A platform service fee is charged per order: 5% on orders customers place in the marketplace, 0.5% on orders placed through the store link, nothing on dine-in and orders staff enter; it is owed and paid to the platform later.', 'A store membership adds animated stickers in chats with customers; ask us for the price.', 'Your own brand, custom features or on-site service are quoted on request.'] },
+      { h: 'Pricing', list: ['Core features are free, with no trial period.', 'A platform service fee is charged per order: 5% on orders customers place in the marketplace, 0.5% on orders placed through the store link, nothing on dine-in and orders staff enter; it is owed and paid to the platform later.', 'In some places, such as ones just opened, the platform charges a lower fee or none; the last step of opening a store says the rates there.', 'A store membership adds animated stickers in chats with customers; ask us for the price.', 'Your own brand, custom features or on-site service are quoted on request.'] },
       { h: 'Countries and languages', list: ['Stores anywhere can use it: the currency, time zone and phone code follow the store\'s location.', 'Customers see 12 languages: Simplified and Traditional Chinese, English, Thai, Vietnamese, French, Arabic, Spanish, Russian, Japanese, Burmese and Khmer; product names are translated for them.', 'Owners and staff can keep working in Chinese.'] },
       { h: 'How to start', list: ['Sign up with a mobile number, give the store\'s name, the ways it serves and its location: three screens, no approval, no licence to upload.', 'The setup guide walks you through products, delivery areas and payment; then press "Open" and take orders.', 'Prefer a walkthrough? Book a 30-minute online demo.'] },
     ],
@@ -383,7 +383,7 @@ const en: Copy = {
         related: ['own-ordering-site'],
       },
       {
-        slug: 'own-site-vs-platforms', date: '2026-12-23',
+        slug: 'own-site-vs-platforms', date: '2026-12-02', updated: '2026-12-23',
         title: 'Your own ordering site or delivery platforms?',
         description: 'What your own ordering site and the delivery platforms each give you: commission, customer data, delivery, new customers, and who each suits.',
         intro: ['It is not one or the other. Delivery platforms find you new customers; your own ordering site lets regulars order from you directly. The comparison below helps you decide how to combine them.'],

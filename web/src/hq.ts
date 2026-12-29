@@ -134,6 +134,9 @@ extend({
   'ls.perm.hq.staff': ['人员（加到别的店）', 'People (add to another store)'],
   'ls.perm.hq.perms': ['门店权限表', 'Store role permissions'],
   'ls.perm.hq.finance': ['对账、账单', 'Reconciliation, bills'],
+  'ls.perm.hq.wallet': ['钱包（全连锁通用还是各店分开）', 'Wallet (shared by the chain or one per store)'],
+  'ls.perm.hq.settings': ['下发设置（税、服务费、接单、付款方式等）', 'Store settings handed down (tax, service charge, orders, payment…)'],
+  'ls.perm.hq.promos': ['活动、优惠券和储值方案', 'Promotions, coupons and top-up offers'],
   'ls.admin_viewing': ['平台只读查看总部：可以看这个商户的总部，但不能替商家操作。', 'Platform view, read-only: you can look at this head office but not act for the merchant.'],
   // the store's staff page (§11)
   'ls.via.tag': ['总部', 'HQ'],

@@ -510,6 +510,11 @@ func (a *App) DecideHouseCheck(ctx context.Context, actor AdminActor, id int64, 
 		var houseID int64
 		var kind, status, title, code string
 		var customer *int64
+		// the home first, then its papers, as an edit that moves the home does
+		// (SaveHouse forgets papers of the old place)
+		if _, err := tx.Exec(ctx, `SELECT 1 FROM house_listings WHERE id = (SELECT house_id FROM house_checks WHERE id=$1) FOR NO KEY UPDATE`, id); err != nil {
+			return err
+		}
 		err := tx.QueryRow(ctx, `SELECT c.house_id, c.kind, c.status, c.customer_id, h.title, h.code
 			FROM house_checks c JOIN house_listings h ON h.id = c.house_id WHERE c.id=$1 FOR UPDATE OF c`, id).
 			Scan(&houseID, &kind, &status, &customer, &title, &code)
@@ -720,11 +725,34 @@ func (a *App) adminHousePresales(ctx context.Context, f AdminHouseLicenseQuery) 
 	return list, err
 }
 
+// licenseSeen holds the number of q and refuses to mark another than the one seen.
+func licenseSeen(ctx context.Context, tx pgx.Tx, q string, id int64, seen string, on bool) error {
+	var number string
+	err := tx.QueryRow(ctx, q, id).Scan(&number)
+	if isNoRows(err) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if on && number != strings.TrimSpace(seen) {
+		return ErrD(http.StatusConflict, "LICENSE_CHANGED", "the number was changed meanwhile: look the new one up", map[string]any{"number": number})
+	}
+	return nil
+}
+
 // CheckHousePresale says the platform found a presale's license to sell in
 // the official list (on), or takes that back (FY58). The number changed, it
 // is not checked any more (homes_write.go).
-func (a *App) CheckHousePresale(ctx context.Context, actor AdminActor, id int64, on bool) error {
+//
+// seen is the number that was looked up: changed since, nothing is marked
+// (review bea0966 F26b-14).
+func (a *App) CheckHousePresale(ctx context.Context, actor AdminActor, id int64, seen string, on bool) error {
 	return a.inTx(ctx, func(tx pgx.Tx) error {
+		if err := licenseSeen(ctx, tx, `SELECT license_no FROM house_listings WHERE id=$1 AND kind = 'presale' AND license_no <> ''
+			AND status <> 'deleted' FOR UPDATE`, id, seen, on); err != nil {
+			return err
+		}
 		var number, code string
 		err := tx.QueryRow(ctx, `UPDATE house_listings SET license_checked_at = CASE WHEN $2 THEN now() END,
 				license_checked_by = CASE WHEN $2 THEN nullif($3, 0) END
@@ -740,9 +768,13 @@ func (a *App) CheckHousePresale(ctx context.Context, actor AdminActor, id int64,
 }
 
 // CheckHouseLicense says the platform found the number in the official
-// list (on), or takes that back. A number changed is not checked (homes_store.go).
-func (a *App) CheckHouseLicense(ctx context.Context, actor AdminActor, id int64, on bool) error {
+// list (on), or takes that back. A number changed is not checked
+// (homes_store.go); seen as at CheckHousePresale.
+func (a *App) CheckHouseLicense(ctx context.Context, actor AdminActor, id int64, seen string, on bool) error {
 	return a.inTx(ctx, func(tx pgx.Tx) error {
+		if err := licenseSeen(ctx, tx, `SELECT number FROM house_licenses WHERE id=$1 FOR UPDATE`, id, seen, on); err != nil {
+			return err
+		}
 		var number string
 		err := tx.QueryRow(ctx, `UPDATE house_licenses SET checked_at = CASE WHEN $2 THEN now() END, checked_by = CASE WHEN $2 THEN nullif($3, 0) END
 			WHERE id=$1 RETURNING number`, id, on, actor.ID).Scan(&number)

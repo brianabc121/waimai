@@ -5,7 +5,9 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"errors"
+	"fmt"
 	"net/http"
+	"net/netip"
 	"slices"
 	"strings"
 	"time"
@@ -28,6 +30,10 @@ const (
 	OpsKeyMax = 10
 	// OpsKeyLife is the longest a key works (YY4).
 	OpsKeyLife = 90 * 24 * time.Hour
+	// opsKeyRange4, opsKeyRange6 are the widest ranges a key is used from
+	// (YY4: from the platform's own servers)
+	opsKeyRange4 = 16
+	opsKeyRange6 = 32
 	// OpsKeyGrace is how long the key before "换一把新的" still works.
 	OpsKeyGrace = 24 * time.Hour
 	// opsKeySoon: the one who made it is told this long before it ends
@@ -122,6 +128,9 @@ type OpsKey struct {
 	// decided (YY34, YY41); WebhookHint the end of its signing secret
 	WebhookURL  string `json:"webhook_url"`
 	WebhookHint string `json:"webhook_hint,omitempty"`
+	// EndsBy: the latest a change may have it end, 90 days from when it was
+	// made or last renewed (YY4)
+	EndsBy      time.Time `json:"ends_by"`
 	createdByID int64
 }
 
@@ -147,16 +156,18 @@ func (k *OpsKey) AllowsIP(ip string) bool {
 
 const opsKeyCols = `k.id, k.name, k.mode, k.last4, k.old_last4, k.old_until, k.perms, k.account_ids, k.plaza_ids, k.allowed_ips,
 	k.expires_at, k.note, k.created_by, coalesce((SELECT u.display_name FROM users u WHERE u.id = k.created_by), ''), k.created_at,
-	k.updated_at, k.revoked_at, k.revoke_reason, k.paused_at, k.pause_reason, k.last_used_at, k.last_used_ip, k.webhook_url, k.webhook_last4`
+	k.updated_at, k.revoked_at, k.revoke_reason, k.paused_at, k.pause_reason, k.last_used_at, k.last_used_ip, k.webhook_url, k.webhook_last4,
+	coalesce(k.renewed_at, k.created_at)`
 
 func scanOpsKey(row pgx.Row) (*OpsKey, error) {
 	k := &OpsKey{}
 	var last4, oldLast4, hookLast4 string
 	if err := row.Scan(&k.ID, &k.Name, &k.Mode, &last4, &oldLast4, &k.OldUntil, &k.Perms, &k.AccountIDs, &k.PlazaIDs, &k.AllowedIPs,
 		&k.ExpiresAt, &k.Note, &k.createdByID, &k.CreatedBy, &k.CreatedAt, &k.UpdatedAt, &k.RevokedAt, &k.RevokeWhy, &k.PausedAt,
-		&k.PauseWhy, &k.LastUsedAt, &k.LastUsedIP, &k.WebhookURL, &hookLast4); err != nil {
+		&k.PauseWhy, &k.LastUsedAt, &k.LastUsedIP, &k.WebhookURL, &hookLast4, &k.EndsBy); err != nil {
 		return nil, err
 	}
+	k.EndsBy = k.EndsBy.Add(OpsKeyLife)
 	if hookLast4 != "" {
 		k.WebhookHint = "whsec_…" + hookLast4
 	}
@@ -231,6 +242,10 @@ type OpsKeyInput struct {
 	AllowedIPs []string   `json:"allowed_ips"`
 	ExpiresAt  *time.Time `json:"expires_at"`
 	Note       string     `json:"note"`
+	// Scope is what was picked, all, some or city: with none ticked, some and
+	// city are refused, not taken for all (review bea0966 F29-1). "": as the
+	// lists say.
+	Scope string `json:"scope"`
 	// Password is the administrator's password again (YY2).
 	Password string `json:"password"`
 }
@@ -238,9 +253,10 @@ type OpsKeyInput struct {
 var (
 	errOpsKeyLimit = Err(http.StatusConflict, "KEY_LIMIT", "the platform may have at most 10 working ops keys")
 	errOpsKeyGone  = Err(http.StatusConflict, "KEY_REVOKED", "the key was revoked: make a new one")
+	errOpsKeyEnded = Err(http.StatusConflict, "KEY_EXPIRED", "the key ended: make a new one")
 )
 
-func (a *App) checkOpsKeyInput(ctx context.Context, in *OpsKeyInput) error {
+func (a *App) checkOpsKeyInput(ctx context.Context, id int64, in *OpsKeyInput) error {
 	in.Name = strings.Join(strings.Fields(in.Name), " ")
 	if n := utf8.RuneCountInString(in.Name); n < 1 || n > 40 {
 		return OpenFieldError("name", "a name of 1 to 40 characters")
@@ -271,21 +287,43 @@ func (a *App) checkOpsKeyInput(ctx context.Context, in *OpsKeyInput) error {
 		// the scripts run on the platform's own servers (YY4)
 		return OpenFieldError("allowed_ips", "give the addresses or ranges the key is used from")
 	}
-	in.AllowedIPs = ips
-	now := time.Now()
-	if in.ExpiresAt == nil {
-		t := now.Add(OpsKeyLife).Truncate(time.Second)
-		in.ExpiresAt = &t
+	for _, s := range ips {
+		// 0.0.0.0/0 is no address at all (review bea0966 B54a-29)
+		p, err := netip.ParsePrefix(s)
+		if err != nil {
+			continue // one address
+		}
+		least := opsKeyRange6
+		if p.Addr().Is4() {
+			least = opsKeyRange4
+		} else if p.Addr().Is4In6() {
+			least = 96 + opsKeyRange4
+		}
+		if p.Bits() < least {
+			return OpenFieldError("allowed_ips", fmt.Sprintf("%s is too many addresses: a range of /%d (IPv4) or /%d (IPv6) at most", s, opsKeyRange4, opsKeyRange6))
+		}
 	}
-	if !in.ExpiresAt.After(now) || in.ExpiresAt.Sub(now) > OpsKeyLife+time.Minute {
-		return OpenFieldError("expires_at", "a key works for at most 90 days")
+	in.AllowedIPs = ips
+	if in.ExpiresAt != nil {
+		if now := time.Now(); !in.ExpiresAt.After(now) || in.ExpiresAt.Sub(now) > OpsKeyLife+time.Minute {
+			return OpenFieldError("expires_at", "a key works for at most 90 days")
+		}
 	}
 	in.AccountIDs = cleanIDs(in.AccountIDs)
 	in.PlazaIDs = cleanIDs(in.PlazaIDs)
+	switch {
+	case in.Scope == "some" && len(in.AccountIDs) == 0:
+		return OpenFieldError("account_ids", "tick at least one account")
+	case in.Scope == "city" && len(in.PlazaIDs) == 0:
+		return OpenFieldError("plaza_ids", "tick at least one city")
+	}
 	if len(in.AccountIDs) > 0 {
 		var n int
-		if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM customers WHERE id = ANY($1) AND ops_at IS NOT NULL AND closed_at IS NULL`,
-			in.AccountIDs).Scan(&n); err != nil {
+		// one the key has already may be closed by now: the rest of the key
+		// changes all the same (review bea0966 F29-4)
+		if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM customers c WHERE c.id = ANY($1) AND c.ops_at IS NOT NULL
+				AND (c.closed_at IS NULL OR EXISTS (SELECT 1 FROM ops_keys k WHERE k.id = $2 AND c.id = ANY(k.account_ids)))`,
+			in.AccountIDs, id).Scan(&n); err != nil {
 			return err
 		}
 		if n != len(in.AccountIDs) {
@@ -337,11 +375,15 @@ func (a *App) opsAdminCheck(ctx context.Context, actor AdminActor, password stri
 
 // AdminCreateOpsKey makes a key; the key is returned this once.
 func (a *App) AdminCreateOpsKey(ctx context.Context, actor AdminActor, in OpsKeyInput) (*OpsKey, string, error) {
-	if err := a.checkOpsKeyInput(ctx, &in); err != nil {
+	if err := a.checkOpsKeyInput(ctx, 0, &in); err != nil {
 		return nil, "", err
 	}
 	if err := a.opsAdminCheck(ctx, actor, in.Password); err != nil {
 		return nil, "", err
+	}
+	if in.ExpiresAt == nil {
+		t := time.Now().Add(OpsKeyLife).Truncate(time.Second)
+		in.ExpiresAt = &t
 	}
 	mode := a.OpenKeyMode()
 	token := newOpsKeyToken(mode)
@@ -375,9 +417,12 @@ func (a *App) AdminCreateOpsKey(ctx context.Context, actor AdminActor, in OpsKey
 }
 
 // AdminUpdateOpsKey changes a key's name, permissions, accounts, addresses
-// and end; a revoked key changes no more.
+// and end (as it was when not said); a revoked key, or one that ended,
+// changes no more: the same secret came back to work, past the ten (review
+// bea0966 B54a-6). It ends 90 days from when it was made or renewed at the
+// latest.
 func (a *App) AdminUpdateOpsKey(ctx context.Context, actor AdminActor, id int64, in OpsKeyInput) (*OpsKey, error) {
-	if err := a.checkOpsKeyInput(ctx, &in); err != nil {
+	if err := a.checkOpsKeyInput(ctx, id, &in); err != nil {
 		return nil, err
 	}
 	if err := a.opsAdminCheck(ctx, actor, in.Password); err != nil {
@@ -392,6 +437,16 @@ func (a *App) AdminUpdateOpsKey(ctx context.Context, actor AdminActor, id int64,
 		}
 		if old.RevokedAt != nil {
 			return errOpsKeyGone
+		}
+		if old.State == KeyExpired {
+			return errOpsKeyEnded
+		}
+		if in.ExpiresAt == nil {
+			in.ExpiresAt = &old.ExpiresAt
+		}
+		if in.ExpiresAt.After(old.EndsBy.Add(time.Minute)) && in.ExpiresAt.After(old.ExpiresAt) {
+			return ErrD(http.StatusUnprocessableEntity, "KEY_TOO_LONG", "a key works for at most 90 days from when it was made or renewed: renew it first",
+				map[string]any{"field": "expires_at", "ends_by": old.EndsBy})
 		}
 		if _, err := tx.Exec(ctx, `UPDATE ops_keys SET name=$2, perms=$3, account_ids=$4, plaza_ids=$5, allowed_ips=$6, expires_at=$7,
 				note=$8, updated_by=$9, updated_at=now(), told_expiry_at = CASE WHEN expires_at = $7 THEN told_expiry_at END WHERE id=$1`,
@@ -409,7 +464,10 @@ func (a *App) AdminUpdateOpsKey(ctx context.Context, actor AdminActor, id int64,
 }
 
 // AdminRenewOpsKey makes a new key in place of one: the old one works
-// another 24 hours, so that the scripts can be moved over (YY4).
+// another 24 hours, so that the scripts can be moved over (YY4). Renewed
+// again within them (the new one was lost before it was used), the first
+// keeps the hours it was given and the one in between stops at once (review
+// bea0966 B54a-20: the scripts still on the first were locked out).
 func (a *App) AdminRenewOpsKey(ctx context.Context, actor AdminActor, id int64, password string) (*OpsKey, string, error) {
 	if err := a.opsAdminCheck(ctx, actor, password); err != nil {
 		return nil, "", err
@@ -422,12 +480,17 @@ func (a *App) AdminRenewOpsKey(ctx context.Context, actor AdminActor, id int64, 
 		} else if err != nil {
 			return err
 		}
+		if k.State == KeyExpired {
+			return errOpsKeyEnded
+		}
 		if k.State != KeyActive && k.State != KeyPaused {
 			return errOpsKeyGone
 		}
 		token = newOpsKeyToken(k.Mode)
-		if _, err := tx.Exec(ctx, `UPDATE ops_keys SET old_hash = hash, old_last4 = last4, old_until = now() + $2 * interval '1 second',
-				hash=$3, last4=$4, updated_by=$5, updated_at=now() WHERE id=$1`,
+		if _, err := tx.Exec(ctx, `UPDATE ops_keys SET old_hash = CASE WHEN old_until > now() THEN old_hash ELSE hash END,
+				old_last4 = CASE WHEN old_until > now() THEN old_last4 ELSE last4 END,
+				old_until = CASE WHEN old_until > now() THEN old_until ELSE now() + $2 * interval '1 second' END,
+				hash=$3, last4=$4, updated_by=$5, updated_at=now(), renewed_at=now() WHERE id=$1`,
 			id, OpsKeyGrace.Seconds(), a.opsKeyHash(token), token[len(token)-4:], actor.ID); err != nil {
 			return err
 		}
@@ -440,8 +503,8 @@ func (a *App) AdminRenewOpsKey(ctx context.Context, actor AdminActor, id int64, 
 	return k, token, err
 }
 
-// AdminOpsKeyAction revokes a key for good (password again), or pauses it
-// for a while and lets it work again.
+// AdminOpsKeyAction revokes a key for good, pauses it for a while, or lets
+// it work again: the password again but for the pause, which only stops.
 func (a *App) AdminOpsKeyAction(ctx context.Context, actor AdminActor, id int64, action, reason, password string) (*OpsKey, error) {
 	reason = strings.TrimSpace(reason)
 	if utf8.RuneCountInString(reason) > 200 {
@@ -461,6 +524,9 @@ func (a *App) AdminOpsKeyAction(ctx context.Context, actor AdminActor, id int64,
 		}
 		q = `UPDATE ops_keys SET paused_at=now(), paused_by=$2, pause_reason=$3, updated_at=now() WHERE id=$1 AND revoked_at IS NULL AND paused_at IS NULL`
 	case "resume":
+		if err := a.opsAdminCheck(ctx, actor, password); err != nil {
+			return nil, err
+		}
 		q = `UPDATE ops_keys SET paused_at=NULL, paused_by=NULL, pause_reason='', updated_by=$2, updated_at=now()
 			WHERE id=$1 AND revoked_at IS NULL AND paused_at IS NOT NULL`
 		args = args[:2]

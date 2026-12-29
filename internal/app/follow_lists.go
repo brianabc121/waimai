@@ -72,8 +72,10 @@ type FollowListQuery struct {
 	Q string
 	// Sort: "" the last followed first, "posted" who wrote last first (GS34)
 	Sort string
-	// After: the cursor the page before ended with
+	// After: the cursor the page before ended with; Gone: how many of the
+	// lines read so far have left the list since
 	After string
+	Gone  int
 }
 
 // MyFollows is a page of the customer's own lists.
@@ -119,13 +121,29 @@ func (a *App) followList(ctx context.Context, owner, reader int64, q FollowListQ
 	if len([]rune(q.Q)) > 40 {
 		return nil, ErrValidation("search for at most 40 characters")
 	}
+	// where the page starts, and, further down the owner's own followers,
+	// when the list was last read before the first page was: that page made
+	// it now, and those below it are no less new (review bea0966 B56-13)
 	offset := 0
+	var before *time.Time
 	if q.After != "" {
-		n, err := strconv.Atoi(q.After)
+		at, was, more := strings.Cut(q.After, ".")
+		n, err := strconv.Atoi(at)
 		if err != nil || n < 0 || n > followListMax {
 			return nil, ErrValidation("unknown cursor")
 		}
 		offset = n
+		if more {
+			us, err := strconv.ParseInt(was, 10, 64)
+			if err != nil || us < 0 {
+				return nil, ErrValidation("unknown cursor")
+			}
+			t := time.UnixMicro(us)
+			before = &t
+		}
+		// so many of the lines above left the list since (removed, let go):
+		// the rest moved up by that (review bea0966 F30a-11)
+		offset = max(offset-max(q.Gone, 0), 0)
 	}
 	own := owner == reader
 	out := &FollowList{Rows: []FollowRow{}, Mine: own}
@@ -140,6 +158,9 @@ func (a *App) followList(ctx context.Context, owner, reader int64, q FollowListQ
 		return nil, err
 	}
 	out.Public = own && public
+	if before != nil {
+		seen = before
+	}
 	if own {
 		if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM customer_follows f
 			WHERE f.target_id=$1 AND ($2::timestamptz IS NULL OR f.created_at > $2) AND `+notFakePersonSQL, owner, seen).Scan(&out.NewFans); err != nil {
@@ -159,10 +180,17 @@ func (a *App) followList(ctx context.Context, owner, reader int64, q FollowListQ
 		out.Rows = out.Rows[:followListSize]
 		if offset+followListSize <= followListMax {
 			out.Next = strconv.Itoa(offset + followListSize)
+			if own && q.Tab == "fans" {
+				var us int64
+				if seen != nil {
+					us = seen.UnixMicro()
+				}
+				out.Next += "." + strconv.FormatInt(us, 10)
+			}
 		}
 	}
 	// the list of followers was read: who is in it is new no more (GS35)
-	if own && q.Tab == "fans" && offset == 0 && q.Q == "" {
+	if own && q.Tab == "fans" && q.After == "" && q.Q == "" {
 		if _, err := a.DB.Exec(ctx, `UPDATE community_profiles SET fans_seen_at = now() WHERE customer_id=$1`, owner); err != nil {
 			return nil, err
 		}

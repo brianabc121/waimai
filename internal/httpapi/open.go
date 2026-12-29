@@ -247,6 +247,7 @@ func (s *Server) openDoor(c *gin.Context) {
 func (s *Server) openRecord(c *gin.Context, start time.Time, route string) *openContext {
 	oc := &openContext{}
 	c.Set("open", oc)
+	c.Set(app.StaffContactsOff, true)
 	oc.done = func() {
 		d := time.Since(start)
 		if !oc.heavy {

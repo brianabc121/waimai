@@ -2,6 +2,7 @@ package httpapi_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"image"
@@ -97,6 +98,11 @@ func TestStickerRoutes(t *testing.T) {
 		t.Fatalf("admin list: %v", got)
 	}
 	admin.want(200, "", "GET", fmt.Sprintf("/admin/stickers/%d", gid), nil)
+	// the hippo pack the server makes when a panel first opens: a pack there
+	// is, also on a new database
+	if err := a.EnsureBuiltinStickers(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 	groups := admin.want(200, "", "GET", "/admin/sticker-groups", nil)
 	if len(list(groups, "packs")) == 0 || len(list(groups, "cats")) == 0 {
 		t.Fatalf("groups: %v", groups)

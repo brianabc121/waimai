@@ -4,7 +4,7 @@
 // checkout, logging in and everything about the customer stay with the
 // platform, which a template only opens (§4.3).
 import { agoParts } from './ago'
-import { computed, reactive, type ComputedRef } from 'vue'
+import { computed, onScopeDispose, reactive, ref, type ComputedRef } from 'vue'
 import { customer } from '../../customer'
 import { hasChoices } from '../../notes'
 import { dishPromoOf, isDishPromo } from '../../dishPromo'
@@ -17,12 +17,13 @@ import { ownSite } from '../../site'
 import type { Item, Promotion, Storefront } from '../../types'
 import { bestTier, idList, sectionsOf, withWords } from './blocks'
 import { active, topBar, useShell, type ShellApi } from './shell'
+import { sightMargin } from './sight'
 import { notTaking } from './taking'
 import './strings'
 import { ThemeError, type ChannelInfo, type Deal, type Entry, type ItemDeal, type Media, type PageSection, type StoreFacts, type StoreInfo, type TableInfo, type ThemeCategory, type ThemeItem, type Tokens } from './types'
 
 export * from './types'
-export const SDK_VERSION = '1.4.0'
+export const SDK_VERSION = '1.5.0'
 
 // ---- reading the store ----
 
@@ -293,6 +294,19 @@ export function useCart() {
 // pixels (可选, SDK 1.3): --hm-top as a number, for what is worked out in code
 // (which category is in sight). It is 0 until the bar is drawn, and changes.
 export function useTopBar(): ComputedRef<number> { return computed(() => topBar.value) }
+
+// useSight is the rootMargin of an IntersectionObserver that tells which
+// category is in sight (可选, SDK 1.5): `top` pixels of the template's own
+// under the platform's bar, down to where the last `share` percent of the
+// window begins, and never too thin to have anything in it (a phone held
+// sideways). It changes with the bar and the window; make the observer anew.
+export function useSight(top: number, share: number): ComputedRef<string> {
+  const height = ref(window.innerHeight)
+  const sized = () => { height.value = window.innerHeight }
+  window.addEventListener('resize', sized)
+  onScopeDispose(() => window.removeEventListener('resize', sized))
+  return computed(() => sightMargin(top + topBar.value, share, height.value))
+}
 
 // ---- what the platform does; a template only opens it ----
 

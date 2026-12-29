@@ -2154,6 +2154,12 @@ func TestPricingCheckChange(t *testing.T) {
 		{50_000_005, []int64{7, 50_000_000}, 50_000_000},
 		// every note past what is tried one by one: the biggest that fit
 		{9_000_010, []int64{2_000_003, 5_000_002}, 9_000_008}, // 5,000,002 + 2 × 2,000,003
+		// and not only them one after another (review bea0966 B01…B08-2): one
+		// of 3,000,001 leaves 1,000,001 over, two of 2,000,001 are 4,000,002
+		{4_000_002, []int64{2_000_001, 3_000_001}, 4_000_002},
+		// 7,000,005 = 3 × 2,000,001 = 6,000,003, 1,000,002 over; 2 × 2,000,001
+		// + 3,000,001 = 7,000,003, 2 over; 2 × 3,000,001 leaves 1,000,003
+		{7_000_005, []int64{2_000_001, 3_000_001}, 7_000_003},
 	}
 	for _, n := range notes {
 		if got := NotesUpTo(n.amount, n.ns); got != n.want {
@@ -2738,5 +2744,24 @@ func TestPricingCheckSamplesTg(t *testing.T) {
 	if !ok26 || q26 != 120 || sj != 72000 || sw != 60000 || TgPrice(sw, q26, 600, 200) != 501 || TgPrice(0, q26, 500, 200) != 200 {
 		t.Fatalf("TG-S26 q %d, scores %d %d, prices %d %d; hand-worked 1.20, 7.20 6.00, ₱5.01 and the floor ₱2.00", q26, sj, sw,
 			TgPrice(sw, q26, 600, 200), TgPrice(0, q26, 500, 200))
+	}
+	// TG-S27 下一名 (TG6, TG26; review bea0966 B50a-3): the 2nd place, the
+	// floor ₱1.00, q 1.10 each (E 1.00, C 1.00, R 1.10). 甲 is 1st without
+	// ads and bids ₱6.00: 6.60; 乙, 4th, ₱7.00: 7.70; 丙, 5th, ₱3.00: 3.30.
+	// 乙 takes it; 甲 would not pay for a place below its own, so the next
+	// is 丙: 3.30 ÷ 1.10 = 3.00 + 0.01 = ₱3.01 (which of them is the next:
+	// TestTgPlaces and, on the real database, TestR13TgNextIsNotAhead)
+	q27 := TgQuality(100, 100, 110)
+	s1, s2, s3 := TgScore(600, q27), TgScore(700, q27), TgScore(300, q27)
+	if q27 != 110 || s1 != 66000 || s2 != 77000 || s3 != 33000 || TgPrice(s3, q27, 700, 100) != 301 {
+		t.Fatalf("TG-S27 q %d, scores %d %d %d, price %d; hand-worked 1.10, 6.60 7.70 3.30, ₱3.01", q27, s1, s2, s3, TgPrice(s3, q27, 700, 100))
+	}
+	// TG-S29 a bid below the floor (TG17, TG26; review bea0966, the group of
+	// B01…-3): ₱0.80 at the floor ₱1.00, q 1.50, so 1.20 by the score. No
+	// auction takes it; what the plan's page guesses with is no more than
+	// the bid: the next's 0.90 → 0.90 ÷ 1.50 = 0.60 + 0.01 = 0.61, raised to
+	// the floor 1.00, held to the bid ₱0.80; nobody next: ₱0.80
+	if p, alone := TgPrice(9000, 150, 80, 100), TgPrice(0, 150, 80, 100); p != 80 || alone != 80 {
+		t.Fatalf("TG-S29 pays %d and alone %d, hand-worked 0.80 both", p, alone)
 	}
 }

@@ -43,13 +43,18 @@ function say(text: string) {
 }
 async function set(on: boolean) {
   open.value = false
-  if (busy.value || !(await signedIn(router, props.slug))) return
+  if (busy.value) return
+  // from the press itself: a second one while the sign-in is asked about is no second follow
   busy.value = true
   try {
+    if (!(await signedIn(router, props.slug))) return
     const st = props.kind === 'person' ? await followPerson(props.id, on, props.source, props.post) : await followStore(props.id, on, props.source, props.post)
     emit('change', st)
     // a store's coupon for this follow (关注礼, GS77) is said first: it is what is new
-    if (st.gift) say(t('fo.done_gift', { c: (await import('../../coupons')).couponTitle(st.gift, st.gift.currency) }))
+    // (which coupon is told by a part of its own; when that cannot be fetched
+    // the follow is still made, and the coupon still theirs)
+    const gift = st.gift
+    if (gift) say(await import('../../coupons').then(m => t('fo.done_gift', { c: m.couponTitle(gift, gift.currency) }), () => t('cb.fg.got')))
     else say(on ? t(st.first ? 'fo.done_first' : props.kind === 'person' ? 'fo.done' : 'fo.done_store') : t('fo.undone'))
     checkFollowDot(true)
   } catch (e) { say(followError(e)) } finally { busy.value = false }

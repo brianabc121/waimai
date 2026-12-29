@@ -2,6 +2,9 @@ package httpapi
 
 import (
 	"context"
+	"strconv"
+	"strings"
+
 	"github.com/gin-gonic/gin"
 
 	"github.com/brianabc121/waimai/internal/app"
@@ -155,7 +158,14 @@ func (s *Server) postMore(c *gin.Context) {
 	if !ok {
 		return
 	}
-	out, err := s.App.PostMore(c, s.viewer(c), id, int(min(queryInt(c, "offset"), 100000)), queryInt(c, "plaza"), position(c))
+	// have: the posts of it the page shows already
+	var have []int64
+	for _, x := range strings.Split(c.Query("have"), ",") {
+		if n, err := strconv.ParseInt(x, 10, 64); err == nil && n > 0 && len(have) <= 1000 {
+			have = append(have, n)
+		}
+	}
+	out, err := s.App.PostMore(c, s.viewer(c), id, int(min(queryInt(c, "offset"), 100000)), queryInt(c, "plaza"), position(c), have...)
 	reply(c, out, err)
 }
 

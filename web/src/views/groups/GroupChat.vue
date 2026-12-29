@@ -33,7 +33,7 @@ import StickerBig from '../chat/StickerBig.vue'
 import StickerPanel from '../chat/StickerPanel.vue'
 import OwnPollForm from './OwnPollForm.vue'
 import { endOwnPoll, ownPolls, voteOwnPoll, type OwnPoll, type OwnPollIn } from '../../ownPolls'
-import { gorderError, groupOrderCards, type GOrderCard, type GOrderIn } from '../../groupOrders'
+import { gorderError, gorderOpenOf, groupOrderCards, type GOrderCard, type GOrderIn, type GOrderOpen } from '../../groupOrders'
 import StickerSuggest from '../chat/StickerSuggest.vue'
 import { answerOwnOffer, deleteOwnMsg, offerOwnGroup, openOutside, ownError, ownMembers, ownVoice, ownWhy, type OwnMember } from '../../ownGroups'
 import { canRecord, mmss, recordVoice, riderVoiceMaxSec, type Recording } from '../../riderChat'
@@ -287,6 +287,7 @@ watch(gid, (now, was) => {
   void endRec(false) // a voice message being recorded was for the group before
   pollForm.value = false // and a poll being written
   gorderForm.value = false // and a group order
+  appealing.value = null // and an appeal: sent from here, it was of this group's message of that number (review bea0966 F06…F11a-5)
   ready.value = false; list.value = []; view.value = null; state = ''; since = 0; readSeen = 0; storeRead.value = 0; seenCtl.reset()
   live.reconnect()
   void load().catch(e => { error.value = groupError(e) }) })
@@ -808,25 +809,27 @@ onBeforeUnmount(() => clearInterval(pollTimer))
 // from "+", opened from their cards (the page of each is /group-orders/:id) ----
 const GroupOrderForm = defineAsyncComponent(() => import('./GroupOrderForm.vue'))
 const gorderForm = ref(false), gorderSending = ref(false), gorderErr = ref('')
+// the ones not settled yet that stop another, each a way to it (review bea0966 F18+F19-6)
+const gorderMine = ref<GOrderOpen[]>([])
 let gorderClient = ''
 function openGOrder() {
   plus.value = false
   if (!canSend.value) return
   if (me.value?.gate?.length) { gateThen = openGOrder; void openGate(); return }
-  gorderErr.value = ''; gorderClient = clientId(); gorderForm.value = true
+  gorderErr.value = ''; gorderMine.value = []; gorderClient = clientId(); gorderForm.value = true
 }
 // What stops it is said in its form; sent again, it is the same message. Its
 // starter goes on to its page, to add what they want themselves.
 async function startGOrder(o: GOrderIn) {
   if (gorderSending.value) return
   if (wait.value > 0) { gorderErr.value = t('grp.wait', { n: wait.value }); return }
-  gorderSending.value = true; gorderErr.value = ''
+  gorderSending.value = true; gorderErr.value = ''; gorderMine.value = []
   const g = gid.value, client_id = gorderClient
   try {
     formSent(g, await outbox.inTurn(g, () => sendToGroup(g, { kind: 'gorder', gorder: o, client_id })))
     if (client_id === gorderClient) gorderForm.value = false
   } catch (e) {
-    if (client_id === gorderClient) gorderErr.value = formRefused(g, e) || gorderError(e)
+    if (client_id === gorderClient) { gorderErr.value = formRefused(g, e) || gorderError(e); gorderMine.value = gorderOpenOf(e) }
   } finally { gorderSending.value = false }
 }
 function putGOrders(cs: GOrderCard[]) {
@@ -1155,7 +1158,7 @@ async function refuse(m: GroupMsg) {
     <!-- a poll to start in a group customers made (§11.1) -->
     <OwnPollForm v-if="pollForm" :busy="pollSending" :error="pollError" @close="pollForm = false" @send="startPoll" />
     <!-- a group order to start there (§11.2) -->
-    <GroupOrderForm v-if="gorderForm" :busy="gorderSending" :error="gorderErr" @close="gorderForm = false" @send="startGOrder" />
+    <GroupOrderForm v-if="gorderForm" :busy="gorderSending" :error="gorderErr" :mine="gorderMine" @close="gorderForm = false" @send="startGOrder" />
 
     <!-- whom to @ in a group customers made (§7.3) -->
     <div v-if="atPick" class="sheet-mask" @click.self="atPick = null">

@@ -8,6 +8,7 @@
 import { computed, reactive, ref } from 'vue'
 import { t } from '../../i18n'
 import { askYpClaim, claimYp, ypClaimCode, ypError, type YpPage, type YpRole } from '../../yp'
+import { useCodeWait } from './codeWait'
 
 const props = defineProps<{ e: YpPage; appeal?: boolean }>()
 const emit = defineEmits<{ close: []; done: [note: string] }>()
@@ -15,17 +16,20 @@ const mode = ref<'code' | 'photos' | 'appeal'>(props.appeal ? 'appeal' : 'code')
 const phones = computed(() => props.e.masked ?? [])
 const f = reactive({ role: 'owner' as YpRole, phone: Math.max(0, phones.value.findIndex(p => p.texts)), sent: false, code: '', busy: false, error: '' })
 const ask = reactive({ phone: '', note: '', sent: false })
+const wait = useCodeWait()
 
 async function sendCode() {
   if (f.busy) return
   f.busy = true; f.error = ''
   try {
     const r = await ypClaimCode(props.e.code, f.phone)
-    f.sent = true
-    if (r.dev_code) f.code = r.dev_code
+    f.sent = true; f.code = r.dev_code ?? ''
+    wait.sent(f.phone)
   } catch (err) { f.error = ypError(err) }
   f.busy = false
 }
+// the code did not come, or the number is no longer theirs: another one
+function other() { f.sent = false; f.code = ''; f.error = '' }
 async function claim() {
   if (!f.code.trim() || f.busy) return
   f.busy = true; f.error = ''
@@ -63,6 +67,9 @@ async function sendAsk() {
             <label v-for="(p, i) in phones" :key="i" class="yc-pick"><input v-model="f.phone" type="radio" :value="i" :disabled="!p.texts || f.sent" /> {{ p.masked }}<small v-if="!p.texts"> · {{ t('yp.no_texts') }}</small></label>
           </template>
           <input v-if="f.sent" v-model="f.code" class="yc-code" inputmode="numeric" maxlength="8" :placeholder="t('yp.code_ph')" data-testid="yp-claim-code" />
+          <p v-if="f.sent" class="yc-again small">
+            <button type="button" class="lnk" :disabled="f.busy || wait.left(f.phone) > 0" data-testid="yp-claim-again" @click="sendCode">{{ wait.left(f.phone) ? t('yp.code_again_in', { n: wait.left(f.phone) }) : t('yp.code_again') }}</button>
+            <button v-if="phones.filter(p => p.texts).length > 1" type="button" class="lnk" data-testid="yp-claim-other" @click="other">{{ t('yp.code_other') }}</button></p>
           <p class="small">{{ t('yp.claim_photos_q') }}<button type="button" class="lnk" data-testid="yp-claim-photos" @click="mode = 'photos'">{{ t('yp.claim_photos_go') }}</button>
             <span class="muted">（{{ t('yp.claim_photos_d') }}）</span></p>
           <p class="yc-after">✓ {{ t('yp.claim_after') }}</p>
@@ -76,8 +83,8 @@ async function sendAsk() {
           <textarea v-model="ask.note" rows="3" maxlength="500" :placeholder="t('yp.ask_note')" data-testid="yp-claim-note"></textarea>
         </template>
         <p v-if="f.error" class="bad small" data-testid="yp-claim-error">{{ f.error }}</p>
-        <button v-if="mode === 'code'" class="btn primary block" :disabled="f.busy || !phones[f.phone]?.texts || (f.sent && !f.code.trim())" data-testid="yp-claim-go">
-          {{ f.sent ? t('yp.claim_go') : t('yp.send_code') }}</button>
+        <button v-if="mode === 'code'" class="btn primary block" :disabled="f.busy || !phones[f.phone]?.texts || (f.sent ? !f.code.trim() : wait.left(f.phone) > 0)" data-testid="yp-claim-go">
+          {{ f.sent ? t('yp.claim_go') : wait.left(f.phone) ? t('yp.code_again_in', { n: wait.left(f.phone) }) : t('yp.send_code') }}</button>
         <button v-else class="btn primary block" :disabled="f.busy || (mode === 'photos' && !ask.phone.trim())" data-testid="yp-claim-ask">{{ t('yp.ask_send') }}</button>
       </form>
     </div>
@@ -96,6 +103,8 @@ async function sendAsk() {
 .yc-code { font: inherit; font-size: 20px; letter-spacing: .3em; border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; }
 .yc-after { background: #eef8f1; border: 1px solid #cfe9d8; border-radius: 10px; padding: 8px 10px; color: #23784b; font-size: 13px; }
 .yc-ok { color: #23784b; }
+.yc-again { display: flex; gap: 14px; }
+.lnk:disabled { color: var(--muted); cursor: default; text-decoration: none; }
 .yc-l { display: grid; gap: 4px; font-size: 14px; }
 .yc-l input, .yc textarea { font: inherit; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; box-sizing: border-box; width: 100%; }
 .lnk { border: 0; background: none; padding: 0; color: var(--red); font: inherit; cursor: pointer; min-height: 0; text-decoration: underline; }

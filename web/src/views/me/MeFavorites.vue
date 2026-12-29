@@ -10,12 +10,15 @@ import { pick, t, sn } from '../../i18n'
 import CustomerTabs from './CustomerTabs.vue'
 import MeIntro from './MeIntro.vue'
 import MePage from './MePage.vue'
-import { describe, me, myStores, setFavorite, type MyStore } from './me'
+import { describe, me, myStores, type MyStore } from './me'
 import '../../mallBrand' // its texts (ls.fv.*)
-import '../../follows' // fo.me_people
+import { followError, followStore } from '../../follows' // and fo.me_people
 
 const stores = ref<MyStore[] | null>(null)
 const error = ref('')
+// the coupon a store gave for the follow just made (关注礼, GS77): a customer
+// gets one in a lifetime, and was not told of it here (review bea0966 F17…-11)
+const got = ref('')
 // a head office brand once: its outlets kept or ordered from go by the
 // brand, to its page (docs/CHAIN_DESIGN.md §8.3)
 const once = (list: MyStore[]) => list.filter((s, i) => !s.chain || list.findIndex(x => x.chain?.id === s.chain!.id) === i)
@@ -30,20 +33,22 @@ watch(() => me.profile?.id, async id => {
 }, { immediate: true })
 
 async function toggle(s: MyStore) {
+  error.value = got.value = ''
   try {
-    await setFavorite(s.slug, !s.favorite)
-    const on = !s.favorite
+    const on = !s.favorite, { gift } = await followStore(s.slug, on, 'store')
+    if (gift) got.value = await import('../../coupons').then(m => t('cb.fg.toast', { c: m.couponTitle(gift, gift.currency) }), () => t('cb.fg.got'))
     for (const x of stores.value ?? []) if (x === s || (s.chain && x.chain?.id === s.chain.id)) x.favorite = on
     if (me.profile) me.profile.favorites += on ? 1 : -1
   }
-  catch (e) { error.value = describe(e) }
+  catch (e) { error.value = followError(e) }
 }
 </script>
 
 <template>
   <MePage :title="t('mf.title')" open>
     <MeIntro :title="t('mi.fav')" :sub="t('mi.fav_sub')" :icon="'M12 20s-7.5-4.6-7.5-10.1A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 7.5 2.7C19.5 15.4 12 20 12 20z'" />
-    <div v-if="error" class="banner bad">{{ error }}</div>
+    <div v-if="error" class="banner bad" data-testid="fav-error">{{ error }}</div>
+    <div v-if="got" class="banner ok" data-testid="fav-gift">{{ got }}</div>
     <div v-if="!me.profile" class="card empty">{{ t('mf.no_store') }}<br /><router-link to="/account/login?next=/me/favorites" class="btn primary" style="margin-top:14px">{{ t('me.login') }}</router-link></div>
     <template v-else-if="stores">
       <div class="card me-rows"><router-link to="/plaza/following/list" data-testid="fav-people">{{ t('fo.me_people') }}<span class="v">›</span></router-link></div>

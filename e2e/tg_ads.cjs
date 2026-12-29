@@ -66,7 +66,9 @@ try {
   const ph = `${tid('atga-country')}[data-cc=PH]`
   if (!(await admin.locator(`${ph}[data-on="1"]`).count())) await admin.click(`${ph} ${tid('atga-country-flip')}`)
   await admin.waitForSelector(`${ph}[data-on="1"]`)
-  expect(cents(await text(admin, `${ph} td:nth-child(3)`)), 100, 'the floor near the customer in the Philippines')
+  // the floor on top, the least budget a day under it, each kind of place its own
+  expect(cents(await text(admin, `${ph} td:nth-child(3) > span`)), 100, 'the floor near the customer in the Philippines')
+  expect(cents(await text(admin, `${ph} ${tid('atga-min')}[data-kind=nearby]`)), 5000, 'the least budget a day near the customer in the Philippines')
   // a higher floor tomorrow is refused: it waits 7 days at the soonest
   const tomorrow = new Date(Date.now() + 86400000)
   const local = new Date(tomorrow.getTime() - tomorrow.getTimezoneOffset() * 60000).toISOString().slice(0, 16)

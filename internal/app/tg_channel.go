@@ -52,6 +52,13 @@ type TgChannelBrand struct {
 	Plan      *TgPlan `json:"plan"`
 }
 
+// TgAway is a listing a plan picked that is not in the store's table now
+// (run out, rented, sold): its code and title.
+type TgAway struct {
+	Code  string `json:"code"`
+	Title string `json:"title"`
+}
+
 // TgItemRow is a listing of the store in the channel.
 type TgItemRow struct {
 	Code    string `json:"code"`
@@ -59,7 +66,8 @@ type TgItemRow struct {
 	Kind    string `json:"kind"`
 	BrandID int64  `json:"brand_id"`
 	// how complete (TG84), E from it (TG83), C (TG85) and the points the
-	// owner reads (q × 6 at R 1.0, TG87); 0 when it may not be promoted
+	// owner reads (q × 6 at R 1.0, TG87): what it would bid with, also while
+	// it may not be promoted (Can, Why). 0 only below 40 points complete
 	Complete TgComplete `json:"complete"`
 	E        int        `json:"e"`
 	C        int        `json:"c"`
@@ -67,6 +75,9 @@ type TgItemRow struct {
 	// Can: it may be promoted now (TG75); Why: the first reason it may not
 	Can bool   `json:"can"`
 	Why string `json:"why,omitempty"`
+	// Until: the platform stopped the store's posting until then
+	// (store_off, hire_off)
+	Until *time.Time `json:"until,omitempty"`
 	// Review: its last 推广先审, where its category is looked at first
 	Review *TgItemReview `json:"review,omitempty"`
 	Picked bool          `json:"picked"`
@@ -153,6 +164,15 @@ func (a *App) MerchantTgChannel(ctx context.Context, branchID int64, channel str
 	if out.Items, err = a.tgItemRows(ctx, b, channel, plans); err != nil {
 		return nil, err
 	}
+	// the listings picked that are not in the table (run out, rented, sold):
+	// they stay the plan's, for when they are back
+	here := map[string]bool{}
+	for _, it := range out.Items {
+		here[it.Code] = true
+	}
+	for _, p := range plans {
+		p.Away = slices.DeleteFunc(p.Away, func(x TgAway) bool { return here[x.Code] })
+	}
 	for _, it := range out.Items {
 		for i := range out.Brands {
 			if out.Brands[i].BrandID == it.BrandID {
@@ -180,7 +200,7 @@ func tgChannelPlans(ctx context.Context, q Querier, branchID int64, channel stri
 			if err != nil {
 				return err
 			}
-			p.Bids, p.Picked = map[string]int64{}, []string{}
+			p.Picked, p.Away = []string{}, []TgAway{}
 			plans = append(plans, p)
 			return nil
 		})
@@ -192,30 +212,23 @@ func tgChannelPlans(ctx context.Context, q Querier, branchID int64, channel stri
 	for i, p := range plans {
 		ids[i], byID[p.ID] = p.ID, p
 	}
-	err = rowsEach(ctx, q, `SELECT plan_id, kind, bid FROM tg_bids WHERE plan_id = ANY($1) AND term = ''`, []any{ids}, func(r pgx.Rows) error {
-		var id, bid int64
-		var kind string
-		if err := r.Scan(&id, &kind, &bid); err != nil {
-			return err
-		}
-		byID[id].Bids[kind] = bid
-		return nil
-	})
-	if err != nil {
+	if err = withTgBids(ctx, q, plans); err != nil {
 		return nil, err
 	}
-	err = rowsEach(ctx, q, `SELECT i.plan_id, COALESCE(h.code, y.code, j.id::text, '') FROM tg_plan_items i
-			LEFT JOIN house_listings h ON i.target_kind = 'house' AND h.id = i.target_id
-			LEFT JOIN yp_entries y ON i.target_kind = 'yp' AND y.id = i.target_id
-			LEFT JOIN hire_posts j ON i.target_kind = 'job' AND j.id = i.target_id
+	// those deleted are not the plan's any more: a save would refuse them
+	err = rowsEach(ctx, q, `SELECT i.plan_id, COALESCE(h.code, y.code, j.id::text, ''), COALESCE(h.title, y.name, j.title, '') FROM tg_plan_items i
+			LEFT JOIN house_listings h ON i.target_kind = 'house' AND h.id = i.target_id AND h.status NOT IN ('removed', 'deleted')
+			LEFT JOIN yp_entries y ON i.target_kind = 'yp' AND y.id = i.target_id AND y.status <> 'deleted'
+			LEFT JOIN hire_posts j ON i.target_kind = 'job' AND j.id = i.target_id AND j.status <> 'deleted'
 		WHERE i.plan_id = ANY($1) ORDER BY 2`, []any{ids}, func(r pgx.Rows) error {
 		var id int64
-		var code string
-		if err := r.Scan(&id, &code); err != nil {
+		var x TgAway
+		if err := r.Scan(&id, &x.Code, &x.Title); err != nil {
 			return err
 		}
-		if code != "" {
-			byID[id].Picked = append(byID[id].Picked, code)
+		if x.Code != "" {
+			byID[id].Picked = append(byID[id].Picked, x.Code)
+			byID[id].Away = append(byID[id].Away, x)
 		}
 		return nil
 	})
@@ -236,12 +249,13 @@ func (a *App) tgItemRows(ctx context.Context, b *Branch, channel string, plans [
 					AND l.checked_at > now() - interval '365 days'),
 				EXISTS (SELECT 1 FROM moderation_cases c WHERE c.target_kind = 'house' AND c.target_id = h.id AND c.status = 'open'
 					AND 'report' = ANY(c.sources)),
-				COALESCE((SELECT hb.house_off_until > now() FROM branches hb WHERE hb.id = h.branch_id), false)
+				(SELECT hb.house_off_until FROM branches hb WHERE hb.id = h.branch_id AND hb.house_off_until > now())
 			FROM house_listings h WHERE h.branch_id = $1 AND h.status IN ('pending', 'published') AND h.phase IN ('open', 'talking')
 				AND h.expires_at > now() ORDER BY h.id DESC LIMIT 200`, []any{b.ID}, func(r pgx.Rows) error {
 			var x TgItemRow
 			var deal, status, kind, role string
-			var gone, agent, licensed, reported, off bool
+			var gone, agent, licensed, reported bool
+			var off *time.Time
 			if err := r.Scan(&x.id, &x.Code, &x.Title, &deal, &x.BrandID, &status, &kind, &role, &gone, &agent, &licensed, &reported, &off); err != nil {
 				return err
 			}
@@ -249,8 +263,8 @@ func (a *App) tgItemRows(ctx context.Context, b *Branch, channel string, plans [
 			switch {
 			case status == "pending":
 				x.Why = "pending"
-			case off:
-				x.Why = "store_off"
+			case off != nil:
+				x.Why, x.Until = "store_off", off
 			case gone:
 				x.Why = "said_gone"
 			case kind == "presale":
@@ -304,13 +318,14 @@ func (a *App) tgItemRows(ctx context.Context, b *Branch, channel string, plans [
 		if err != nil {
 			return nil, err
 		}
-		reported := map[int64]bool{}
-		err = rowsEach(ctx, a.DB, `SELECT e.id FROM yp_entries e WHERE e.id = ANY($1) AND `+ypReportedSQL, []any{ids}, func(r pgx.Rows) error {
+		reported, passed := map[int64]bool{}, map[int64]bool{}
+		err = rowsEach(ctx, a.DB, `SELECT e.id, `+ypReportedSQL+`, `+ypLookedOK+` FROM yp_entries e WHERE e.id = ANY($1)`, []any{ids}, func(r pgx.Rows) error {
 			var id int64
-			if err := r.Scan(&id); err != nil {
+			var rep, ok bool
+			if err := r.Scan(&id, &rep, &ok); err != nil {
 				return err
 			}
-			reported[id] = true
+			reported[id], passed[id] = rep, ok
 			return nil
 		})
 		if err != nil {
@@ -319,7 +334,7 @@ func (a *App) tgItemRows(ctx context.Context, b *Branch, channel string, plans [
 		now := time.Now()
 		for _, e := range list {
 			x := TgItemRow{id: e.ID, Code: e.Code, Title: e.Name, Kind: "yp", BrandID: e.BrandID, Complete: *e.complete(), Review: reviews[e.ID]}
-			rule := tgCatRuleOf(rules, cats, e.CategoryID)
+			rule := ypCatRule(rules, cats, e.CategoryID, e.ExtraCats)
 			switch {
 			case e.Status != "live":
 				x.Why = "paused"
@@ -337,7 +352,7 @@ func (a *App) tgItemRows(ctx context.Context, b *Branch, channel string, plans [
 				x.Why = "category_none"
 			case !e.ypAdOK(now):
 				x.Why = "phone"
-			case rule == "review" && (x.Review == nil || x.Review.Status != "ok" || x.Review.OkUntil == nil || !x.Review.OkUntil.After(now)):
+			case rule == "review" && !passed[e.ID]:
 				x.Why = "review"
 			case reported[e.ID]:
 				x.Why = "report"
@@ -352,7 +367,7 @@ func (a *App) tgItemRows(ctx context.Context, b *Branch, channel string, plans [
 		target = "job"
 		var ids []int64
 		err := rowsEach(ctx, a.DB, `SELECT j.id, j.title, COALESCE(j.brand_id, (SELECT x.id FROM brands x WHERE x.branch_id = j.branch_id AND x.is_main), 0),
-				j.status, j.held, COALESCE(b.hire_off_until > now(), false),
+				j.status, j.held, CASE WHEN b.hire_off_until > now() THEN b.hire_off_until END,
 				EXISTS (SELECT 1 FROM moderation_cases c WHERE c.target_kind = 'job' AND c.target_id = j.id AND c.status = 'open'
 					AND 'report' = ANY(c.sources))
 			FROM hire_posts j JOIN branches b ON b.id = j.branch_id WHERE j.branch_id = $1 AND j.poster = 'store'
@@ -360,7 +375,8 @@ func (a *App) tgItemRows(ctx context.Context, b *Branch, channel string, plans [
 			func(r pgx.Rows) error {
 				var x TgItemRow
 				var status string
-				var held, off, reported bool
+				var held, reported bool
+				var off *time.Time
 				if err := r.Scan(&x.id, &x.Title, &x.BrandID, &status, &held, &off, &reported); err != nil {
 					return err
 				}
@@ -368,8 +384,8 @@ func (a *App) tgItemRows(ctx context.Context, b *Branch, channel string, plans [
 				switch {
 				case status == "pending" || held:
 					x.Why = "pending"
-				case off:
-					x.Why = "hire_off"
+				case off != nil:
+					x.Why, x.Until = "hire_off", off
 				case reported:
 					x.Why = "report"
 				}
@@ -530,7 +546,7 @@ type TgChannelPlanInput struct {
 }
 
 // tgPickedMax: so many listings a plan picks at most.
-const tgPickedMax = 200
+const tgPickedMax = 50
 
 // SaveTgChannelPlan opens or changes a brand's plan of a channel (the
 // owner's): each bid at the channel's floor or more and not more than the
@@ -618,16 +634,16 @@ func (a *App) SaveTgChannelPlan(ctx context.Context, user *User, branchID int64,
 	hours, _ := json.Marshal(in.Hours)
 	target := map[string]string{tgChHomes: "house", tgChYp: "yp", tgChJobs: "job"}[channel]
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
-		var ok bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM brands WHERE id = $1 AND branch_id = $2 AND status = 'active')`, brandID, b.ID).
-			Scan(&ok); err != nil {
+		// held, so that two saves of the first plan at once are one after the other
+		err := tx.QueryRow(ctx, `SELECT id FROM brands WHERE id = $1 AND branch_id = $2 AND status = 'active' FOR NO KEY UPDATE`, brandID, b.ID).
+			Scan(&brandID)
+		if isNoRows(err) {
+			return ErrNotFound
+		} else if err != nil {
 			return err
 		}
-		if !ok {
-			return ErrNotFound
-		}
 		// the listings picked: the store's own of the brand in the channel
-		var items []int64
+		items := []int64{} // never nil: NOT (x = ANY(NULL)) takes nothing out
 		if len(codes) > 0 {
 			sql := `SELECT id FROM house_listings WHERE code = ANY($1) AND branch_id = $2 AND brand_id = $3 AND status NOT IN ('removed', 'deleted')`
 			switch channel {
@@ -654,7 +670,7 @@ func (a *App) SaveTgChannelPlan(ctx context.Context, user *User, branchID int64,
 		}
 		var id int64
 		var was *TgPlan
-		err := tx.QueryRow(ctx, `SELECT id FROM tg_plans WHERE brand_id = $1 AND channel = $2 FOR UPDATE`, brandID, channel).Scan(&id)
+		err = tx.QueryRow(ctx, `SELECT id FROM tg_plans WHERE brand_id = $1 AND channel = $2 FOR UPDATE`, brandID, channel).Scan(&id)
 		if err != nil && !isNoRows(err) {
 			return err
 		}
@@ -696,18 +712,17 @@ func (a *App) SaveTgChannelPlan(ctx context.Context, user *User, branchID int64,
 			ON CONFLICT DO NOTHING`, id, target, items); err != nil {
 			return err
 		}
-		// a higher budget lets a day stopped at the old one go on
-		if _, err := tx.Exec(ctx, `UPDATE tg_day_spend d SET stopped = false FROM tg_plans p JOIN branches b ON b.id = p.branch_id
-			WHERE d.plan_id = $1 AND p.id = $1 AND d.day = (now() AT TIME ZONE b.timezone)::date AND d.stopped AND d.spent + $3 <= $2`,
-			id, in.DailyBudget, floor.Floor); err != nil {
-			return err
+		if was != nil {
+			if err := tgDayGoesOn(ctx, tx, id, was.DailyBudget, in.DailyBudget); err != nil {
+				return err
+			}
 		}
 		detail := map[string]any{"channel": channel, "brand": brandID, "active": in.Active, "daily_budget": in.DailyBudget, "bids": in.Bids,
 			"hours": in.Hours, "items_mode": in.ItemsMode, "items": codes}
 		if was != nil {
 			detail["was"] = map[string]any{"active": was.Active, "daily_budget": was.DailyBudget, "hours": was.Hours, "items_mode": was.ItemsMode}
 		}
-		return audit(ctx, tx, b.ID, 0, Actor{Type: "user", ID: user.ID}, "tg.plan_saved", detail)
+		return audit(ctx, tx, b.ID, 0, Actor{Type: "staff", ID: user.ID}, "tg.plan_saved", detail)
 	})
 	if err != nil {
 		return nil, err
@@ -730,7 +745,7 @@ func (a *App) StopTgChannelPlan(ctx context.Context, user *User, branchID int64,
 		if tag.RowsAffected() == 0 {
 			return ErrNotFound
 		}
-		return audit(ctx, tx, branchID, 0, Actor{Type: "user", ID: user.ID}, "tg.plan_stopped", map[string]any{"channel": channel, "brand": brandID})
+		return audit(ctx, tx, branchID, 0, Actor{Type: "staff", ID: user.ID}, "tg.plan_stopped", map[string]any{"channel": channel, "brand": brandID})
 	})
 	if err != nil {
 		return nil, err
@@ -771,12 +786,14 @@ func tgCatRules(ctx context.Context, q Querier, channel string) (map[int64]strin
 	return out, err
 }
 
+// tgRuleRank: how strict a rule is.
+var tgRuleRank = map[string]int{"": 0, "ok": 0, "review": 1, "none": 2, "no": 3}
+
 // tgCatRuleOf is the rule of a category: its own, else its parent's; the
 // stricter of them (no, none, review, ok).
 func tgCatRuleOf(rules map[int64]string, cats map[int64]*YpCategory, id int64) string {
-	rank := map[string]int{"": 0, "ok": 0, "review": 1, "none": 2, "no": 3}
 	rule := rules[id]
-	if c := cats[id]; c != nil && c.ParentID != 0 && rank[rules[c.ParentID]] > rank[rule] {
+	if c := cats[id]; c != nil && c.ParentID != 0 && tgRuleRank[rules[c.ParentID]] > tgRuleRank[rule] {
 		rule = rules[c.ParentID]
 	}
 	if rule == "" {
@@ -784,6 +801,33 @@ func tgCatRuleOf(rules map[int64]string, cats map[int64]*YpCategory, id int64) s
 	}
 	return rule
 }
+
+// ypCatRule is the rule of a directory's entry: the strictest of the
+// categories it is listed in, its own and the ones it adds, or a store
+// adds the one it may not promote in and is promoted there all the same
+// (review bea0966 B50c-2).
+func ypCatRule(rules map[int64]string, cats map[int64]*YpCategory, id int64, extra []int64) string {
+	rule := tgCatRuleOf(rules, cats, id)
+	for _, x := range extra {
+		if r := tgCatRuleOf(rules, cats, x); tgRuleRank[r] > tgRuleRank[rule] {
+			rule = r
+		}
+	}
+	return rule
+}
+
+// ypCatsRuled: a category the entry e is listed in, or its parent, is
+// promoted by one of the rules.
+func ypCatsRuled(rules string) string {
+	return `EXISTS (SELECT 1 FROM yp_categories c JOIN tg_cat_rules r ON r.channel = 'yp' AND r.category_id IN (c.id, c.parent_id)
+		WHERE (c.id = e.category_id OR c.id = ANY(e.extra_cats)) AND r.rule IN (` + rules + `))`
+}
+
+// ypLookedOK: the platform's last word on the entry e's license is yes and
+// still good. One being looked at again keeps the word it had; one turned
+// down since ends it (review bea0966 B50c-1).
+const ypLookedOK = `COALESCE((SELECT v.status = 'ok' AND v.ok_until > now() FROM tg_item_reviews v
+	WHERE v.target_kind = 'yp' AND v.target_id = e.id AND v.status <> 'asked' ORDER BY v.id DESC LIMIT 1), false)`
 
 // AdminTgCatRules are the directory's categories with their rules.
 func (a *App) AdminTgCatRules(ctx context.Context) ([]TgCatRule, error) {
@@ -926,8 +970,9 @@ func (a *App) AskTgReview(ctx context.Context, user *User, branchID int64, in Tg
 	}
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		var id, cat int64
-		err := tx.QueryRow(ctx, `SELECT id, category_id FROM yp_entries WHERE code = $1 AND branch_id = $2 AND status <> 'deleted' FOR UPDATE`,
-			in.Code, b.ID).Scan(&id, &cat)
+		var extra []int64
+		err := tx.QueryRow(ctx, `SELECT id, category_id, extra_cats FROM yp_entries WHERE code = $1 AND branch_id = $2 AND status <> 'deleted' FOR UPDATE`,
+			in.Code, b.ID).Scan(&id, &cat, &extra)
 		if isNoRows(err) {
 			return ErrNotFound
 		} else if err != nil {
@@ -941,7 +986,7 @@ func (a *App) AskTgReview(ctx context.Context, user *User, branchID int64, in Tg
 		if err != nil {
 			return err
 		}
-		if tgCatRuleOf(rules, cats, cat) != "review" {
+		if ypCatRule(rules, cats, cat, extra) != "review" {
 			return Err(http.StatusConflict, "TG_REVIEW_NOT_NEEDED", "this category is not looked at first")
 		}
 		var asked bool
@@ -966,7 +1011,7 @@ func (a *App) AskTgReview(ctx context.Context, user *User, branchID int64, in Tg
 			VALUES ('yp', $1, $2, $3, $4, $5, $6) RETURNING id`, id, b.MerchantID, b.ID, files, in.Note, user.ID).Scan(&rid); err != nil {
 			return err
 		}
-		return audit(ctx, tx, b.ID, 0, Actor{Type: "user", ID: user.ID}, "tg.review_asked", map[string]any{"code": in.Code, "review": rid})
+		return audit(ctx, tx, b.ID, 0, Actor{Type: "staff", ID: user.ID}, "tg.review_asked", map[string]any{"code": in.Code, "review": rid})
 	})
 	if err != nil {
 		return nil, err
@@ -985,12 +1030,15 @@ func (a *App) AdminTgReviews(ctx context.Context, status string, before int64) (
 	out := &TgReviewList{Reviews: []*TgItemReview{}}
 	where, order := `v.status = 'asked'`, `v.id`
 	args := []any{}
-	if status == "ok" || status == "refused" {
+	switch {
+	case status == "ok" || status == "refused":
 		where, order, args = `v.status = $1`, `v.id DESC`, []any{status}
 		if before > 0 {
 			where += ` AND v.id < $2`
 			args = append(args, before)
 		}
+	case before > 0: // the oldest first: past the last one of the page so far
+		where, args = where+` AND v.id > $1`, []any{before}
 	}
 	err := rowsEach(ctx, a.DB, `SELECT `+tgReviewCols+tgReviewFrom+` WHERE `+where+` ORDER BY `+order+` LIMIT 51`, args, func(r pgx.Rows) error {
 		v, err := scanTgReview(r, true)

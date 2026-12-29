@@ -34,6 +34,7 @@ import LevelBadge from '../../level/LevelBadge.vue'
 import OpsBadge from '../ops/OpsBadge.vue'
 import { lvRing } from '../../level/look'
 import FollowButton from './FollowButton.vue'
+import { openedByLink, shareLink } from '../../followStore'
 import { dmError, dmPath, startDM } from '../../dm'
 import type { ProfileCardIn } from './profilePoster'
 
@@ -58,8 +59,11 @@ watch(() => [tab.value, page.value?.selling ?? 0, page.value?.hidden] as const, 
 // another page, or an older one, is dropped. "更多" that fails keeps the page
 // and says so in a note; the error bar is only for the page itself (F11a-16).
 let seq = 0
+// where a follow pressed here comes from: the page itself, or the shared link it was opened by
+const by = ref<'page' | 'link'>('page')
 async function load(more = false) {
   const n = ++seq, who = props.handle
+  by.value = openedByLink(who) ? 'link' : 'page'
   busy.value = true
   if (!more) error.value = ''
   try {
@@ -95,7 +99,7 @@ const card = computed<ProfileCardIn | null>(() => {
   const p = page.value
   if (!p || p.hidden) return null
   return { name: p.name, pic: pic.value, color: TONES[Number(tone.value.slice(1))], line: p.bio || '', fans: p.follow?.followers, following: p.follow?.following, likes: p.likes,
-    link: `${location.origin}/u/${encodeURIComponent(p.handle)}` }
+    link: shareLink(`${location.origin}/u/${encodeURIComponent(p.handle)}`) }
 })
 // the two lists: one's own, or theirs once they made them public (GS17)
 const listTo = (tab: 'people' | 'fans') => {
@@ -200,7 +204,7 @@ const blockWord = computed(() => page.value?.ops ? t(page.value.blocked ? 'ops.s
       </div>
       <div v-if="page && !page.mine && page.follow?.can" class="mine fo">
         <FollowButton kind="person" :id="page.handle" :name="page.name" :followed="page.follow.followed" :follows-me="page.follow.follows_me" :starred="page.follow.starred"
-          :closed="page.follow.can === 'closed'" source="page" menu wide @change="followed" @star="on => { if (page?.follow) page.follow.starred = on }" />
+          :closed="page.follow.can === 'closed'" :source="by" menu wide @change="followed" @star="on => { if (page?.follow) page.follow.starred = on }" />
         <button v-if="page.dm?.can" type="button" class="btn small dm" :disabled="chatting" data-testid="person-chat" @click="chat">{{ t('dm.go') }}</button>
       </div>
       <div v-if="page?.mine" class="mine">

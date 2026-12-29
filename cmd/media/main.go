@@ -71,12 +71,12 @@ func main() {
 	if addr == "" {
 		addr = ":8090"
 	}
-	media.ClearWork()
 	w := media.Local{}
 	srv := &http.Server{Addr: addr, Handler: media.Handler(w), ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout: 2 * time.Minute, WriteTimeout: 4 * time.Minute, MaxHeaderBytes: 1 << 16}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	defer media.OwnWork(ctx)()
 	go func() {
 		<-ctx.Done()
 		sctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

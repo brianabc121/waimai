@@ -152,15 +152,18 @@ func (a *App) tgBoostAsks(ctx context.Context, list []*TgBoost) error {
 	if len(list) == 0 {
 		return nil
 	}
-	ids := make([]int64, len(list))
+	kinds, ids := make([]string, len(list)), make([]int64, len(list))
 	at := map[int64]*TgBoost{}
 	for i, b := range list {
-		ids[i], at[b.ID] = b.ID, b
+		kinds[i], ids[i], at[b.ID] = b.TargetKind, b.TargetID, b
 	}
+	// every click on the listings, the other 推一推 of them too: a person's
+	// asks about a listing count once, given to the last click before
 	var clicks []tgAskClick
 	var of []int64 // clicks[i]'s 推一推
-	err := rowsEach(ctx, a.DB, `SELECT boost_id, viewer, target_kind, target_id, created_at FROM tgc_clicks WHERE boost_id = ANY($1) AND viewer IS NOT NULL`,
-		[]any{ids}, func(r pgx.Rows) error {
+	err := rowsEach(ctx, a.DB, `SELECT boost_id, viewer, target_kind, target_id, created_at FROM tgc_clicks WHERE viewer IS NOT NULL
+			AND (target_kind, target_id) IN (SELECT * FROM unnest($1::text[], $2::bigint[]))`,
+		[]any{kinds, ids}, func(r pgx.Rows) error {
 			var c tgAskClick
 			var boost int64
 			if err := r.Scan(&boost, &c.viewer, &c.target, &c.id, &c.at); err != nil {
@@ -179,7 +182,9 @@ func (a *App) tgBoostAsks(ctx context.Context, list []*TgBoost) error {
 		return err
 	}
 	for _, h := range hits {
-		at[of[h.row]].Asks++
+		if b := at[of[h.row]]; b != nil {
+			b.Asks++
+		}
 	}
 	for _, b := range list {
 		if b.Asks > 0 {
@@ -194,8 +199,10 @@ func (a *App) tgBoost(ctx context.Context, id int64, platform bool) (*TgBoost, e
 	b, err := scanTgBoost(a.DB.QueryRow(ctx, `SELECT `+tgBoostCols+tgBoostFrom+` WHERE b.id = $1`, id), platform)
 	if isNoRows(err) {
 		return nil, ErrNotFound
+	} else if err != nil {
+		return nil, err
 	}
-	return b, err
+	return b, a.tgBoostAsks(ctx, []*TgBoost{b})
 }
 
 // ---- what a person may promote (TG74, TG75) ----
@@ -299,10 +306,8 @@ func tgcTargetOf(ctx context.Context, q Querier, customerID int64, kind, ref str
 		}
 		var rule string
 		var passed, reported bool
-		err = q.QueryRow(ctx, `SELECT COALESCE((SELECT r.rule FROM tg_cat_rules r JOIN yp_categories c ON r.category_id IN (c.id, c.parent_id)
-				WHERE r.channel = 'yp' AND c.id = $2 ORDER BY CASE r.rule WHEN 'no' THEN 0 WHEN 'none' THEN 1 WHEN 'review' THEN 2 ELSE 3 END LIMIT 1), 'ok'),
-			EXISTS (SELECT 1 FROM tg_item_reviews v WHERE v.target_kind = 'yp' AND v.target_id = $1 AND v.status = 'ok' AND v.ok_until > now()),
-			EXISTS (SELECT 1 FROM yp_entries e WHERE e.id = $1 AND `+ypReportedSQL+`)`, e.ID, e.CategoryID).Scan(&rule, &passed, &reported)
+		err = q.QueryRow(ctx, `SELECT CASE WHEN `+ypCatsRuled(`'no', 'none'`)+` THEN 'no' WHEN `+ypCatsRuled(`'review'`)+` THEN 'review' ELSE 'ok' END,
+			`+ypLookedOK+`, `+ypReportedSQL+` FROM yp_entries e WHERE e.id = $1`, e.ID).Scan(&rule, &passed, &reported)
 		if err != nil {
 			return nil, err
 		}
@@ -555,7 +560,9 @@ func (a *App) TgBoostOfferOf(ctx context.Context, customerID int64, kind, ref st
 		return nil, err
 	}
 	if floor == nil || lim == nil || floor.Currency != t.Currency {
-		t.Why = append(t.Why, "channel_off")
+		if !slices.Contains(t.Why, "channel_off") {
+			t.Why = append(t.Why, "channel_off")
+		}
 	} else {
 		out.Floor, out.MinDaily = floor.Floor, lim.MinDaily
 		if out.Suggested, err = tgcSuggestOf(ctx, a.DB, t.BidKind, t.Currency, t.Country, t.plaza, floor.Floor); err != nil {
@@ -566,7 +573,15 @@ func (a *App) TgBoostOfferOf(ctx context.Context, customerID int64, kind, ref st
 	if err != nil {
 		return nil, err
 	}
-	out.Available = a.tgcHolds(ctx, customerID, t.Currency) - pending
+	holds, err := tgcHolds(ctx, a.DB, customerID, t.Currency)
+	if err != nil {
+		return nil, err
+	}
+	out.Available = holds - pending
+	// those of listings gone since do not take one of the places
+	if err := tgEndBoosts(ctx, a.DB, customerID); err != nil {
+		return nil, err
+	}
 	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM tg_boosts WHERE customer_id = $1 AND status = 'on' AND ends_at > now()`, customerID).
 		Scan(&out.Count); err != nil {
 		return nil, err
@@ -617,15 +632,16 @@ func (a *App) StartTgBoost(ctx context.Context, customerID int64, idemKey string
 		return nil, err
 	}
 	var id int64
+	scope := fmt.Sprintf("tg_boost:%d", customerID)
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		// the person's row first: their 推一推 counted, their 推广金 held
 		if err := lockCustomer(ctx, tx, customerID); err != nil {
 			return err
 		}
-		err := tx.QueryRow(ctx, `SELECT id FROM tg_boosts WHERE customer_id = $1 AND idem_key = $2`, customerID, idemKey).Scan(&id)
-		if err == nil {
-			return nil
-		} else if !isNoRows(err) {
+		// asked again it answers with the one it started; the same key with
+		// another amount is refused, not taken for the first (review bea0966
+		// F25b-9)
+		if replayed, err := idemBegin(ctx, tx, scope, idemKey, hashJSON(in), &id); err != nil || replayed {
 			return err
 		}
 		if err := tgEndBoosts(ctx, tx, customerID); err != nil {
@@ -659,11 +675,11 @@ func (a *App) StartTgBoost(ctx context.Context, customerID int64, idemKey string
 		}
 		if in.Daily < lim.MinDaily {
 			return ErrD(http.StatusUnprocessableEntity, "TG_DAILY_LOW", "the most a day is "+fmtMoney(lim.MinDaily, t.Currency)+" at least",
-				map[string]any{"least": lim.MinDaily})
+				map[string]any{"least": lim.MinDaily, "currency": t.Currency})
 		}
 		if bid < floor.Floor {
 			return ErrD(http.StatusUnprocessableEntity, "TG_BID_LOW", "the bid is the floor, "+fmtMoney(floor.Floor, t.Currency)+", at least",
-				map[string]any{"floor": floor.Floor})
+				map[string]any{"floor": floor.Floor, "currency": t.Currency})
 		}
 		if bid > in.Daily {
 			return ErrValidation("the bid is no more than the most a day")
@@ -703,7 +719,10 @@ func (a *App) StartTgBoost(ctx context.Context, customerID int64, idemKey string
 				bid, suggested, starts_at, ends_at, idem_key)
 			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,now(),now() + make_interval(days => $10),$13) RETURNING id`,
 			customerID, t.Channel, t.Kind, t.ID, t.BidKind, t.Country, t.Currency, t.tz, in.Daily, in.Days, bid, suggested, idemKey).Scan(&id)
-		return wrap("tg boost", err)
+		if err != nil {
+			return wrap("tg boost", err)
+		}
+		return idemSave(ctx, tx, scope, idemKey, id)
 	})
 	if err != nil {
 		return nil, err
@@ -724,10 +743,11 @@ func (a *App) ChangeTgBoost(ctx context.Context, customerID, id int64, in TgBoos
 		return nil, ErrValidation("say the most a day, and the bid")
 	}
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
-		var cur, country, channel string
+		var cur, country, channel, tz string
+		var was int64
 		var on bool
-		err := tx.QueryRow(ctx, `SELECT currency, country_code, channel, status = 'on' AND ends_at > now() FROM tg_boosts
-			WHERE id = $1 AND customer_id = $2 FOR UPDATE`, id, customerID).Scan(&cur, &country, &channel, &on)
+		err := tx.QueryRow(ctx, `SELECT currency, country_code, channel, tz, daily, status = 'on' AND ends_at > now() FROM tg_boosts
+			WHERE id = $1 AND customer_id = $2 FOR UPDATE`, id, customerID).Scan(&cur, &country, &channel, &tz, &was, &on)
 		if isNoRows(err) {
 			return ErrNotFound
 		} else if err != nil {
@@ -749,16 +769,24 @@ func (a *App) ChangeTgBoost(ctx context.Context, customerID, id int64, in TgBoos
 		}
 		if in.Daily < lim.MinDaily {
 			return ErrD(http.StatusUnprocessableEntity, "TG_DAILY_LOW", "the most a day is "+fmtMoney(lim.MinDaily, cur)+" at least",
-				map[string]any{"least": lim.MinDaily})
+				map[string]any{"least": lim.MinDaily, "currency": cur})
 		}
 		if in.Bid < floor.Floor {
 			return ErrD(http.StatusUnprocessableEntity, "TG_BID_LOW", "the bid is the floor, "+fmtMoney(floor.Floor, cur)+", at least",
-				map[string]any{"floor": floor.Floor})
+				map[string]any{"floor": floor.Floor, "currency": cur})
 		}
 		if in.Bid > in.Daily {
 			return ErrValidation("the bid is no more than the most a day")
 		}
-		_, err = tx.Exec(ctx, `UPDATE tg_boosts SET daily = $2, bid = $3, updated_at = now() WHERE id = $1`, id, in.Daily, in.Bid)
+		if _, err = tx.Exec(ctx, `UPDATE tg_boosts SET daily = $2, bid = $3, updated_at = now() WHERE id = $1`, id, in.Daily, in.Bid); err != nil {
+			return err
+		}
+		// a higher most lets a day stopped at the old one go on when it has
+		// room for a click at the bid, as a merchant's plan (TG40, tgDayGoesOn)
+		if in.Daily > was {
+			_, err = tx.Exec(ctx, `UPDATE tgc_day_spend SET stopped = false WHERE boost_id = $1 AND day = (now() AT TIME ZONE $2)::date
+				AND stopped AND spent + $3 <= $4`, id, tz, in.Bid, in.Daily)
+		}
 		return err
 	})
 	if err != nil {
@@ -771,7 +799,7 @@ func (a *App) ChangeTgBoost(ctx context.Context, customerID, id int64, in TgBoos
 // never taken (§7.2).
 func (a *App) StopTgBoost(ctx context.Context, customerID, id int64) (*TgBoost, error) {
 	tag, err := a.DB.Exec(ctx, `UPDATE tg_boosts SET status = 'stopped', stopped_at = now(), stopped_by = 'self', updated_at = now()
-		WHERE id = $1 AND customer_id = $2 AND status = 'on'`, id, customerID)
+		WHERE id = $1 AND customer_id = $2 AND status = 'on' AND ends_at > now()`, id, customerID)
 	if err != nil {
 		return nil, err
 	}
@@ -795,15 +823,36 @@ func (a *App) StopTgBoost(ctx context.Context, customerID, id int64) (*TgBoost, 
 func (a *App) MyTgBoosts(ctx context.Context, customerID, before int64) (*TgBoostList, error) {
 	if before <= 0 {
 		before = 1 << 62
+		// those over, or of a listing gone, say so at once
+		if err := tgEndBoosts(ctx, a.DB, customerID); err != nil {
+			return nil, err
+		}
 	}
 	return a.listTgBoosts(ctx, false, `b.customer_id = $1 AND b.id < $2`, customerID, before)
 }
 
-// tgEndBoosts marks the 推一推 whose days are over as ended (of one person;
-// 0, everyone's).
+// tgEndBoosts marks the 推一推 whose days are over as ended, and stops
+// those of a listing that is gone (of one person; 0, everyone's): deleted,
+// taken off or hidden, sold, rented, filled, run out, or not the person's
+// any more (TG76). It showed nothing since, and would keep one of the five
+// places until its days are over. One the platform looks at, or a thing
+// reserved, may come back: that 推一推 waits.
 func tgEndBoosts(ctx context.Context, q Querier, customerID int64) error {
-	_, err := q.Exec(ctx, `UPDATE tg_boosts SET status = 'ended', updated_at = now() WHERE status = 'on' AND ends_at <= now()
-		AND ($1::bigint = 0 OR customer_id = $1)`, customerID)
+	if _, err := q.Exec(ctx, `UPDATE tg_boosts SET status = 'ended', updated_at = now() WHERE status = 'on' AND ends_at <= now()
+		AND ($1::bigint = 0 OR customer_id = $1)`, customerID); err != nil {
+		return err
+	}
+	_, err := q.Exec(ctx, `UPDATE tg_boosts b SET status = 'stopped', stopped_at = now(), stopped_by = 'gone', updated_at = now()
+		WHERE b.status = 'on' AND ($1::bigint = 0 OR b.customer_id = $1) AND NOT CASE b.target_kind
+			WHEN 'house' THEN EXISTS (SELECT 1 FROM house_listings h WHERE h.id = b.target_id AND h.customer_id = b.customer_id
+				AND h.status IN ('pending', 'published') AND h.phase IN ('open', 'talking') AND h.expires_at > now())
+			WHEN 'yp' THEN EXISTS (SELECT 1 FROM yp_entries y WHERE y.id = b.target_id AND y.customer_id = b.customer_id
+				AND y.status = 'live' AND y.merged_into IS NULL)
+			WHEN 'market' THEN EXISTS (SELECT 1 FROM market_listings m WHERE m.id = b.target_id AND m.customer_id = b.customer_id
+				AND m.status IN ('pending', 'published') AND m.phase IN ('selling', 'reserved') AND m.expires_at > now())
+			WHEN 'job' THEN EXISTS (SELECT 1 FROM hire_posts j WHERE j.id = b.target_id AND j.customer_id = b.customer_id AND j.poster = 'person'
+				AND j.status IN ('pending', 'published') AND j.phase = 'open' AND j.expires_at > now())
+			ELSE true END`, customerID)
 	return err
 }
 
@@ -816,7 +865,7 @@ func tgcStopAll(ctx context.Context, tx pgx.Tx, customerID int64, currency, by, 
 	}
 	_, err := tx.Exec(ctx, `UPDATE tg_boosts SET status = 'stopped', stopped_at = now(), stopped_by = $3, stop_note = $4, stopped_user = $5,
 			updated_at = now()
-		WHERE customer_id = $1 AND status = 'on' AND ($2 = '' OR currency = $2)`, customerID, currency, by, note, u)
+		WHERE customer_id = $1 AND status = 'on' AND ends_at > now() AND ($2 = '' OR currency = $2)`, customerID, currency, by, note, u)
 	return err
 }
 
@@ -855,7 +904,7 @@ func (a *App) PauseTgBoost(ctx context.Context, actor AdminActor, id int64, note
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		var customer int64
 		var on bool
-		err := tx.QueryRow(ctx, `SELECT customer_id, status = 'on' FROM tg_boosts WHERE id = $1 FOR UPDATE`, id).Scan(&customer, &on)
+		err := tx.QueryRow(ctx, `SELECT customer_id, status = 'on' AND ends_at > now() FROM tg_boosts WHERE id = $1 FOR UPDATE`, id).Scan(&customer, &on)
 		if isNoRows(err) {
 			return ErrNotFound
 		} else if err != nil {
@@ -893,16 +942,19 @@ type TgcBlock struct {
 	At         time.Time  `json:"at"`
 	LiftedAt   *time.Time `json:"lifted_at,omitempty"`
 	LiftNote   string     `json:"lift_note"`
+	// Standing: it bars them now (not lifted, not run out).
+	Standing bool `json:"standing"`
 }
 
 // AdminTgcBlocks lists the people barred, those barred now first.
 func (a *App) AdminTgcBlocks(ctx context.Context) ([]TgcBlock, error) {
 	out := []TgcBlock{}
-	err := rowsEach(ctx, a.DB, `SELECT k.id, k.customer_id, c.nickname, c.phone, k.note, k.until, COALESCE(u.display_name, ''), k.created_at, k.lifted_at, k.lift_note
+	err := rowsEach(ctx, a.DB, `SELECT k.id, k.customer_id, c.nickname, c.phone, k.note, k.until, COALESCE(u.display_name, ''), k.created_at, k.lifted_at, k.lift_note,
+			k.lifted_at IS NULL AND (k.until IS NULL OR k.until > now())
 		FROM tgc_blocks k JOIN customers c ON c.id = k.customer_id LEFT JOIN users u ON u.id = k.created_by
 		ORDER BY (k.lifted_at IS NULL AND (k.until IS NULL OR k.until > now())) DESC, k.id DESC LIMIT 200`, nil, func(r pgx.Rows) error {
 		var b TgcBlock
-		if err := r.Scan(&b.ID, &b.CustomerID, &b.Name, &b.Phone, &b.Note, &b.Until, &b.By, &b.At, &b.LiftedAt, &b.LiftNote); err != nil {
+		if err := r.Scan(&b.ID, &b.CustomerID, &b.Name, &b.Phone, &b.Note, &b.Until, &b.By, &b.At, &b.LiftedAt, &b.LiftNote, &b.Standing); err != nil {
 			return err
 		}
 		b.Phone = maskPhone(b.Phone)
@@ -910,6 +962,34 @@ func (a *App) AdminTgcBlocks(ctx context.Context) ([]TgcBlock, error) {
 		return nil
 	})
 	return out, err
+}
+
+// TgcPerson is who a customer's number is, read back to the platform before
+// it bars them: a digit typed wrong would stop somebody else's.
+type TgcPerson struct {
+	ID    int64  `json:"id"`
+	Name  string `json:"name"`
+	Phone string `json:"phone"`
+	// On: how many 推一推 of theirs run now. Barred: a bar stands already.
+	On     int  `json:"on"`
+	Barred bool `json:"barred"`
+}
+
+// AdminTgcPerson is a person as the bar's form asks for them.
+func (a *App) AdminTgcPerson(ctx context.Context, id int64) (*TgcPerson, error) {
+	p := TgcPerson{ID: id}
+	err := a.DB.QueryRow(ctx, `SELECT c.nickname, c.phone,
+			(SELECT count(*) FROM tg_boosts b WHERE b.customer_id = c.id AND b.status = 'on' AND b.ends_at > now()),
+			EXISTS (SELECT 1 FROM tgc_blocks k WHERE k.customer_id = c.id AND k.lifted_at IS NULL AND (k.until IS NULL OR k.until > now()))
+		FROM customers c WHERE c.id = $1`, id).Scan(&p.Name, &p.Phone, &p.On, &p.Barred)
+	if isNoRows(err) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	p.Phone = maskPhone(p.Phone)
+	return &p, nil
 }
 
 // TgcBlockInput bars a person: why, and until when (none: until lifted).
@@ -932,12 +1012,25 @@ func (a *App) BlockTgc(ctx context.Context, actor AdminActor, in TgcBlockInput) 
 	}
 	var id int64
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
-		var there bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM customers WHERE id = $1)`, in.CustomerID).Scan(&there); err != nil {
+		// the person's row first, as StartTgBoost: one that begins at the same
+		// moment is there to be stopped, or finds them barred
+		if err := lockCustomer(ctx, tx, in.CustomerID); err != nil {
 			return err
 		}
-		if !there {
-			return ErrNotFound
+		// one stands at a time: one that ran out is done with, one that
+		// stands is not written twice (pressed twice, lifting one would leave
+		// the other)
+		if _, err := tx.Exec(ctx, `UPDATE tgc_blocks SET lifted_at = now(), lifted_by = $2, lift_note = 'ran out' WHERE customer_id = $1
+			AND lifted_at IS NULL AND until <= now()`, in.CustomerID, actor.ID); err != nil {
+			return err
+		}
+		var stands bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM tgc_blocks WHERE customer_id = $1 AND lifted_at IS NULL)`, in.CustomerID).
+			Scan(&stands); err != nil {
+			return err
+		}
+		if stands {
+			return Err(http.StatusConflict, "TG_BLOCKED", "this person is barred already: lift that one first")
 		}
 		if err := tx.QueryRow(ctx, `INSERT INTO tgc_blocks (customer_id, note, until, created_by) VALUES ($1,$2,$3,$4) RETURNING id`,
 			in.CustomerID, in.Note, in.Until, actor.ID).Scan(&id); err != nil {

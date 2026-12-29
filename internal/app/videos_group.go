@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -127,13 +128,7 @@ func (a *App) groupVideoConv(ctx context.Context, tx pgx.Tx, to ChatVideoTo, c *
 		if err != nil {
 			return err
 		}
-		var why string
-		var until *time.Time
-		if g.own() {
-			why, until, err = ownSpeakState(ctx, tx, g, m, w)
-		} else {
-			why, until, err = a.speakState(ctx, tx, g, m, to.By.ID, w)
-		}
+		why, until, err := a.groupSpeakState(ctx, tx, g, m, to.By.ID, w)
 		if err != nil {
 			return err
 		}
@@ -150,6 +145,21 @@ func (a *App) groupVideoConv(ctx context.Context, tx pgx.Tx, to ChatVideoTo, c *
 		}
 		if len(need) > 0 {
 			return errGate(need...)
+		}
+		// a day's messages used up: said now, not once twenty minutes of
+		// video are sent and made (review bea0966 B49-5)
+		if !g.own() {
+			rules, err := readGroupRules(ctx, tx)
+			if err != nil {
+				return err
+			}
+			crules, err := readCommunityRules(ctx, tx)
+			if err != nil {
+				return err
+			}
+			if err := groupDayLeft(ctx, tx, rules, crules, g.ID, to.By.ID, w); err != nil {
+				return err
+			}
 		}
 		c.Customer, c.Self, c.Key = to.By.ID, customerIM(to.By.ID), groupVideoKey(to)
 	case "staff":
@@ -235,21 +245,35 @@ func (a *App) sendGroupVideo(ctx context.Context, v *video) (string, error) {
 	return idStr(m.ID), nil
 }
 
+// groupSpeakState is why a member may not speak in a group now, a store's or
+// one customers made.
+func (a *App) groupSpeakState(ctx context.Context, q Querier, g *chatGroup, m *groupMember, customerID int64, w *writerState) (string, *time.Time, error) {
+	if g.own() {
+		return ownSpeakState(ctx, q, g, m, w)
+	}
+	return a.speakState(ctx, q, g, m, customerID, w)
+}
+
 // holdGroupVideo keeps a video the model would not let out in the group for
 // its sender alone: nobody else is told of it, and the lists do not move.
 func (a *App) holdGroupVideo(ctx context.Context, customerID, groupID int64, in GroupSendIn) (string, error) {
 	if err := in.clean(); err != nil {
 		return "", err
 	}
+	rules, err := a.groupRules(ctx)
+	if err != nil {
+		return "", err
+	}
 	var id int64
-	err := a.inTx(ctx, func(tx pgx.Tx) error {
+	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('community:' || $1::bigint::text))`, customerID); err != nil {
 			return err
 		}
-		if _, err := anyGroup(ctx, tx, groupID, false); err != nil {
+		g, err := anyGroup(ctx, tx, groupID, false)
+		if err != nil {
 			return err
 		}
-		err := tx.QueryRow(ctx, `SELECT id FROM chat_group_messages WHERE group_id=$1 AND author='customer' AND customer_id=$2 AND client_id=$3`,
+		err = tx.QueryRow(ctx, `SELECT id FROM chat_group_messages WHERE group_id=$1 AND author='customer' AND customer_id=$2 AND client_id=$3`,
 			groupID, customerID, in.ClientID).Scan(&id)
 		if err == nil {
 			return nil // kept before
@@ -264,10 +288,35 @@ func (a *App) holdGroupVideo(ctx context.Context, customerID, groupID int64, in 
 		if !m.in() {
 			return errNotMember
 		}
+		// one who may not speak has nothing to appeal: let out by the platform
+		// it would have been said all the same (review bea0966 B49-12)
+		w, err := a.writer(ctx, tx, customerID)
+		if err != nil {
+			return err
+		}
+		why, until, err := a.groupSpeakState(ctx, tx, g, m, customerID, w)
+		if err != nil {
+			return err
+		}
+		if why != "" {
+			return errCantSpeak(why, until)
+		}
 		if err := groupVideoSent(ctx, tx, in.video, customerIM(customerID), groupID); err != nil {
 			return err
 		}
-		if id, _, err = a.putGroupMsg(ctx, tx, groupMsgRow{GroupID: groupID, Author: "customer", CustomerID: customerID, In: &in, Status: "pending"}); err != nil {
+		// what it answers goes with it, for when it is let out (review
+		// bea0966 B49-13); answered to something gone since, it is held all
+		// the same
+		sees := customerSees(rules.HistoryDays)
+		if g.own() {
+			sees = ownSees(g.NewSeeDays)
+		}
+		replyID, _, err := groupReplyTo(ctx, tx, groupID, customerID, in.ReplyTo, sees)
+		var gone *Error
+		if err != nil && !errors.As(err, &gone) {
+			return err
+		}
+		if id, _, err = a.putGroupMsg(ctx, tx, groupMsgRow{GroupID: groupID, Author: "customer", CustomerID: customerID, In: &in, ReplyID: replyID, Status: "pending"}); err != nil {
 			return err
 		}
 		return notify(ctx, tx, Event{GroupID: groupID, GroupFor: []int64{customerID}})
@@ -451,26 +500,32 @@ func (a *App) mayOpenGroupVideo(ctx context.Context, token, owner string, groupI
 	}
 	var status string
 	var branchID, brandID int64
-	var own bool
-	err := a.DB.QueryRow(ctx, `SELECT m.status, coalesce(g.branch_id, 0), coalesce(g.brand_id, 0), g.kind = 'own'
+	var own, never bool
+	err := a.DB.QueryRow(ctx, `SELECT m.status, coalesce(g.branch_id, 0), coalesce(g.brand_id, 0), g.kind = 'own', m.never_out
 		FROM chat_group_messages m JOIN chat_groups g ON g.id = m.group_id WHERE m.group_id=$1 AND m.video=$2`, groupID, token).
-		Scan(&status, &branchID, &brandID, &own)
+		Scan(&status, &branchID, &brandID, &own, &never)
 	if isNoRows(err) {
 		return errNotTheirFile
 	}
 	if err != nil {
 		return err
 	}
-	ok := false
-	switch {
-	case v.CustomerID != 0 && status == "published":
-		if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM chat_group_members WHERE group_id=$1 AND customer_id=$2 AND left_at IS NULL)`,
+	// each sign-in of the browser on its own: a boss who is a customer too, and
+	// not in the group, read "not found" (review bea0966 B49-2)
+	ok := !own && !never && status != "pending" && v.staffMay(branchID, PermChatReply) && v.Staff.MayUseBrand(branchID, brandID)
+	if !ok && v.CustomerID != 0 && status == "published" {
+		if own {
+			// a closed one is read for a while more, as its pictures and voices
+			// are (review bea0966 B46…-8)
+			if ok, err = ownReads(ctx, a.DB, groupID, v.CustomerID); err != nil {
+				return err
+			}
+		} else if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM chat_group_members WHERE group_id=$1 AND customer_id=$2 AND left_at IS NULL)`,
 			groupID, v.CustomerID).Scan(&ok); err != nil {
 			return err
 		}
-	case v.Staff != nil && !own && status != "pending":
-		ok = v.staffMay(branchID, PermChatReply) && v.Staff.MayUseBrand(branchID, brandID)
-	case v.Platform:
+	}
+	if !ok && v.Platform {
 		if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM chat_group_messages m
 			JOIN moderation_cases c ON c.target_kind = 'gmsg' AND c.target_id = m.id WHERE m.group_id=$1 AND m.video=$2)`, groupID, token).Scan(&ok); err != nil {
 			return err

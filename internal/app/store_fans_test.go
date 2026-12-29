@@ -92,7 +92,7 @@ func TestStoreFans(t *testing.T) {
 	if list.Fans == nil || list.Fans.Followers != 2 || list.Fans.New != 2 || list.Week.Fans != 3 || list.Week.FansGone != 1 || list.LastWeek.Fans != 0 {
 		t.Fatalf("the posts' page says who follows: %+v, the week %+v", list.Fans, list.Week)
 	}
-	noErr(t, a.StoreFansSeen(ctx, s.branchID))
+	noErr(t, a.StoreFansSeen(ctx, s.branchID, 0, nil))
 	if f := page(""); f.NewFans != 0 || f.Rows[0].New {
 		t.Fatalf("read: nothing is new: %+v", f)
 	}

@@ -108,7 +108,16 @@ func TestOpsAPI(t *testing.T) {
 	// signed in from its address only
 	(&opsCall{t: t, ip: me.ip}).want(401, "UNAUTHENTICATED", "GET", "/me", nil)
 	(&opsCall{t: t, ip: me.ip, token: "hm_ops_" + strings.Repeat("a", 40)}).want(401, "KEY_INVALID", "GET", "/me", nil)
-	(&opsCall{t: t, ip: newClient(t).ip, token: token}).want(403, "IP_NOT_ALLOWED", "GET", "/me", nil)
+	away := newClient(t).ip
+	(&opsCall{t: t, ip: away, token: token}).want(403, "IP_NOT_ALLOWED", "GET", "/me", nil)
+	// refused, the call is the key's all the same (review bea0966 B54a-15)
+	if err := httpSrv.OpenStats.Flush(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var asked int
+	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM open_api_requests WHERE ops_key_id = $1 AND code = 'IP_NOT_ALLOWED'`, kid).Scan(&asked); err != nil || asked != 1 {
+		t.Fatalf("the call from another address in the key's log: %d %v", asked, err)
+	}
 	oc := &opsCall{t: t, ip: me.ip, token: token}
 	h, out := oc.want(200, "", "GET", "/me", nil)
 	if k := out["key"].(map[string]any); int64(k["id"].(float64)) != kid || h.Get("RateLimit") == "" || h.Get("Hippo-Api-Version") != "v1" {
@@ -134,22 +143,24 @@ func TestOpsAPI(t *testing.T) {
 	// a permission the key has not
 	oc.want(403, "KEY_NOT_ALLOWED", "POST", "/posts/1/comments", map[string]any{"account_id": 1, "body": "x"}, "Idempotency-Key", uniq("i"))
 	// the platform switches them all off: writes wait
-	if _, err := a.DB.Exec(ctx, `UPDATE community_settings SET ops_rules = '{"off": true}'`); err != nil {
-		t.Fatal(err)
+	// (the rule it says alone: what another page changed since stays, review
+	// bea0966 F29-3)
+	limit := admin.want(200, "", "GET", "/admin/ops/rules", nil)["rules"].(map[string]any)["max"].(float64)
+	admin.want(200, "", "PUT", "/admin/ops/rules", map[string]any{"max": limit + 1})
+	admin.want(200, "", "PUT", "/admin/ops/rules", map[string]any{"off": true})
+	if r := admin.want(200, "", "GET", "/admin/ops/rules", nil)["rules"].(map[string]any); r["off"] != true || r["max"].(float64) != limit+1 {
+		t.Fatalf("the rules: %v", r)
 	}
-	httpSrv.ForgetOpsRules()
 	body["validate_only"] = false
 	oc.want(503, "OPS_OFF", "POST", "/accounts/batch", body, "Idempotency-Key", uniq("i"))
-	if _, err := a.DB.Exec(ctx, `UPDATE community_settings SET ops_rules = '{}'`); err != nil {
-		t.Fatal(err)
-	}
-	httpSrv.ForgetOpsRules()
+	admin.want(200, "", "PUT", "/admin/ops/rules", map[string]any{"off": false, "max": limit})
 
 	// paused and revoked in the back office: refused at once
 	path := fmt.Sprintf("/admin/ops/keys/%d", kid)
 	admin.want(200, "", "POST", path+"/pause", map[string]any{"reason": "核对"})
 	oc.want(403, "KEY_PAUSED", "GET", "/me", nil)
-	admin.want(200, "", "POST", path+"/resume", map[string]any{})
+	admin.want(422, "VALIDATION", "POST", path+"/resume", map[string]any{})
+	admin.want(200, "", "POST", path+"/resume", map[string]any{"password": "password1"})
 	oc.want(200, "", "GET", "/me", nil)
 	admin.want(200, "", "POST", path+"/revoke", map[string]any{"reason": "不用了", "password": "password1"})
 	oc.want(401, "KEY_REVOKED", "GET", "/me", nil)
@@ -251,7 +262,9 @@ func TestOpsPostAPI(t *testing.T) {
 // opsFastWrites lets a test's writes come one after another: more than two a second.
 func opsFastWrites(t *testing.T) {
 	t.Helper()
-	if _, err := a.DB.Exec(context.Background(), `UPDATE community_settings SET ops_rules = '{"write": 50}'`); err != nil {
+	// a new database has no row yet
+	if _, err := a.DB.Exec(context.Background(), `INSERT INTO community_settings (id, ops_rules) VALUES (true, '{"write": 50}')
+		ON CONFLICT (id) DO UPDATE SET ops_rules = excluded.ops_rules`); err != nil {
 		t.Fatal(err)
 	}
 	httpSrv.ForgetOpsRules()
@@ -326,7 +339,8 @@ func TestOpsJobAPI(t *testing.T) {
 	admin.want(200, "", "GET", fmt.Sprintf("/admin/ops/jobs/%d/items", id), nil)
 	path := fmt.Sprintf("/admin/ops/keys/%d/webhook", kid)
 	admin.want(422, "VALIDATION", "PUT", path, map[string]any{"url": "ftp://x"})
-	set := admin.want(200, "", "PUT", path, map[string]any{"url": "https://hooks.example.com/ops"})
+	admin.want(422, "VALIDATION", "PUT", path, map[string]any{"url": "https://hooks.example.com/ops"})
+	set := admin.want(200, "", "PUT", path, map[string]any{"url": "https://hooks.example.com/ops", "password": "password1"})
 	if s, _ := set["secret"].(string); !strings.HasPrefix(s, "whsec_") || set["key"].(map[string]any)["webhook_url"] != "https://hooks.example.com/ops" {
 		t.Fatalf("the address: %v", set)
 	}

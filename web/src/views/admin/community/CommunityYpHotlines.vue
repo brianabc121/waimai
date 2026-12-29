@@ -33,8 +33,8 @@ onMounted(async () => {
 })
 
 function edit(h: AdminYpHotline) {
-  Object.assign(f, { id: h.id, country: h.country, plaza_id: h.plaza_id ?? 0, names: { zh: h.names.zh ?? '', en: h.names.en ?? '' },
-    notes: { zh: h.notes.zh ?? '', en: h.notes.en ?? '' }, phone: h.phone, source: h.source ?? '', sort: h.sort, checked: false })
+  Object.assign(f, { id: h.id, country: h.country, plaza_id: h.plaza_id ?? 0, names: { ...h.names, zh: h.names.zh ?? '', en: h.names.en ?? '' },
+    notes: { ...h.notes, zh: h.notes.zh ?? '', en: h.notes.en ?? '' }, phone: h.phone, source: h.source ?? '', sort: h.sort, checked: false })
   editing.value = true
 }
 function add() { Object.assign(f, blank()); editing.value = true }
@@ -75,7 +75,7 @@ function remove(h: AdminYpHotline) {
       <label class="fld"><span>{{ t('ad.yp.hl.note_en') }}</span><input v-model="f.notes.en" maxlength="80" /></label>
       <label class="fld"><span>{{ t('ad.yp.hl.phone') }}</span><input v-model="f.phone" inputmode="tel" maxlength="26" required placeholder="+63 2 8231 1033" data-testid="cyh-f-phone" /></label>
       <label class="fld"><span>{{ t('ad.yp.cat_sort') }}</span><input v-model.number="f.sort" type="number" /></label>
-      <label class="fld wide"><span>{{ t('ad.yp.hl.source') }}</span><input v-model="f.source" maxlength="300" placeholder="https://" /></label>
+      <label class="fld wide"><span>{{ t('ad.yp.hl.source') }}</span><input v-model="f.source" type="url" pattern="https?://.+" maxlength="300" placeholder="https://" data-testid="cyh-source" /></label>
       <label class="ck wide"><input v-model="f.checked" type="checkbox" :disabled="!f.id" />{{ t('ad.yp.hl.checked_box') }}</label>
       <div class="wide acts"><button class="btn small primary" :disabled="busy" data-testid="cyh-save">{{ t('ad.yp.save') }}</button>
         <button type="button" class="btn link small" @click="editing = false">{{ t('ad.yp.pf.cancel') }}</button></div>
@@ -89,7 +89,7 @@ function remove(h: AdminYpHotline) {
           <td><b>{{ h.names.zh }}</b><small v-if="h.names.en">{{ h.names.en }}</small><small v-if="h.notes.zh">{{ h.notes.zh }}</small></td>
           <td class="num">{{ h.phone }}</td>
           <td>{{ h.checked_at }}<small v-if="h.due" class="hot">{{ t('ad.yp.hl.due') }}</small>
-            <small v-if="h.source"><a :href="h.source" target="_blank" rel="noopener noreferrer">{{ t('ad.yp.hl.source_link') }} ↗</a></small></td>
+            <small v-if="h.source"><a v-if="/^https?:/i.test(h.source)" :href="h.source" target="_blank" rel="noopener noreferrer">{{ t('ad.yp.hl.source_link') }} ↗</a><template v-else>{{ h.source }}</template></small></td>
           <td class="acts">
             <button type="button" class="btn small" :class="{ primary: h.due }" :disabled="busy" data-testid="cyh-check" @click="check(h)">{{ t('ad.yp.hl.check') }}</button>
             <button type="button" class="btn small" @click="edit(h)">{{ t('ad.yp.hl.edit') }}</button>

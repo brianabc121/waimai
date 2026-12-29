@@ -10,6 +10,7 @@ import { get } from './api'
 import { extend, intlTag, locale, shown, t } from './i18n'
 import { mallCountry } from './mall'
 import { plaza } from './plaza'
+import { places } from './rateNumber'
 
 // the few the ways in from other pages need (RateStrip); the pages' own are
 // in ratesTexts.ts, so the mall's home does not download them
@@ -45,7 +46,7 @@ export type RateRange = typeof RANGES[number]
 const K_COUNTRY = 'rates_country', K_LIST = 'rates_list', K_RANGE = 'rates_range'
 const read = (k: string) => { try { return localStorage.getItem(k) || '' } catch { return '' } }
 const write = (k: string, v: string) => { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k) } catch { /* a private window */ } }
-export const rates = reactive<{ country: string; list: string[]; range: RateRange; names: Record<string, string> }>({
+export const rates = reactive<{ country: string; list: string[]; range: RateRange; names: Record<string, Record<string, string>> }>({
   country: read(K_COUNTRY),
   list: read(K_LIST).split(',').filter(c => /^[A-Z]{3}$/.test(c)),
   range: (RANGES as readonly string[]).includes(read(K_RANGE)) ? read(K_RANGE) as RateRange : '1m',
@@ -67,38 +68,49 @@ export function boardQuery(list = rates.list): string {
   if (list.length) p.set('list', list.join(','))
   return p.toString() + '&' + lang()
 }
+// the short names are kept by the language they were asked in: 英文 has none
+// for the peso, and 比索 stayed on the English page
+function keepNames(l: string, m: Record<string, string>) { rates.names[l] = { ...rates.names[l], ...m } }
 export async function loadBoard(): Promise<RateBoard> {
+  const l = locale.value
   const b = await get<RateBoard>('/rates/board?' + boardQuery())
-  Object.assign(rates.names, b.short)
+  keepNames(l, b.short)
+  // the source was read again since: the lines kept here are the old ones'
+  if (readAt && b.updated_at !== readAt) forgetRates()
+  readAt = b.updated_at ?? ''
   return b
 }
-const histories = new Map<string, Promise<RateHistory>>()
+// what was read is good for ten minutes, as it is on the server: a page left
+// open, or the app on a home screen, showed Thursday's line all Friday
+const FRESH = 10 * 60 * 1000
+let readAt = ''
+const histories = new Map<string, { at: number; p: Promise<RateHistory> }>()
+let currencies: { at: number; lang: string; p: Promise<{ currencies: RateCurrency[]; countries: RateCountry[] }> } | null = null
+export function forgetRates() { histories.clear(); currencies = null }
 export function loadHistory(base: string, quote: string, range: RateRange): Promise<RateHistory> {
   const k = `${base}|${quote}|${range}|${locale.value}`
-  let p = histories.get(k)
-  if (!p) {
-    p = get<RateHistory>(`/rates/history?base=${base}&quote=${quote}&range=${range}&${lang()}`)
-    p.catch(() => histories.delete(k))
-    histories.set(k, p)
-  }
-  return p
+  const had = histories.get(k)
+  if (had && Date.now() - had.at < FRESH) return had.p
+  const mine = { at: Date.now(), p: get<RateHistory>(`/rates/history?base=${base}&quote=${quote}&range=${range}&${lang()}`) }
+  mine.p.catch(() => { if (histories.get(k) === mine) histories.delete(k) })
+  histories.set(k, mine)
+  return mine.p
 }
-let currencies: Promise<{ currencies: RateCurrency[]; countries: RateCountry[] }> | null = null
-let currenciesLang = ''
 export function loadCurrencies() {
-  if (!currencies || currenciesLang !== locale.value) {
-    currenciesLang = locale.value
-    currencies = get<{ currencies: RateCurrency[]; countries: RateCountry[] }>('/rates/currencies?' + lang())
-    currencies.then(r => { for (const c of r.currencies) if (c.short) rates.names[c.code] = c.short }, () => { currencies = null })
-  }
-  return currencies
+  if (currencies && currencies.lang === locale.value && Date.now() - currencies.at < FRESH) return currencies.p
+  const l = locale.value
+  const mine = { at: Date.now(), lang: l, p: get<{ currencies: RateCurrency[]; countries: RateCountry[] }>('/rates/currencies?' + lang()) }
+  mine.p.then(r => { keepNames(l, Object.fromEntries(r.currencies.flatMap(c => c.short ? [[c.code, c.short]] : []))) },
+    () => { if (currencies === mine) currencies = null })
+  currencies = mine
+  return mine.p
 }
 
 // ---- writing the numbers (§9) ----
 // the currency's name: the platform's short one, else the browser's
 export function ccyName(code: string): string {
-  void shown.value
-  if (rates.names[code]) return rates.names[code]
+  const short = rates.names[shown.value]?.[code]
+  if (short) return short
   try { return new Intl.DisplayNames([intlTag()], { type: 'currency' }).of(code) || code } catch { return code }
 }
 export function regionName(cc: string): string {
@@ -112,12 +124,14 @@ export function flag(code: string): string {
 }
 export function countryFlag(cc: string): string { return /^[A-Z]{2}$/.test(cc) ? flag(cc + 'X') : '' }
 
+// the digits are 0–9 in every language (§15): Burmese would write ၉.၅၈၈၆
+const digits09 = () => { const tag = intlTag(); return tag.includes('-u-') ? tag : tag + '-u-nu-latn' }
 const cjk = () => shown.value === 'zh' || shown.value === 'zh-Hant' || shown.value === 'ja'
 const fmts = new Map<string, Intl.NumberFormat>()
 function nf(min: number, max: number): Intl.NumberFormat {
   const k = `${intlTag()}|${min}|${max}`
   let f = fmts.get(k)
-  if (!f) { f = new Intl.NumberFormat(intlTag(), { minimumFractionDigits: min, maximumFractionDigits: max }); fmts.set(k, f) }
+  if (!f) { f = new Intl.NumberFormat(digits09(), { minimumFractionDigits: min, maximumFractionDigits: max }); fmts.set(k, f) }
   return f
 }
 // sig writes n significant figures, never cutting the whole part (HL16):
@@ -125,12 +139,13 @@ function nf(min: number, max: number): Intl.NumberFormat {
 export function sig(v: number, n: number): string {
   if (!isFinite(v)) return '—'
   if (v === 0) return nf(0, 0).format(0)
-  const whole = Math.floor(Math.log10(Math.abs(v))) + 1
-  const d = Math.max(0, Math.min(10, n - whole))
+  const d = places(v, n)
   return nf(d, d).format(v)
 }
 // fixed writes a money amount with its decimals (§7)
 export function fixed(v: number, digits: number): string { return nf(digits, digits).format(v) }
+// an amount as it was set: 100, or 0.5 (never "1" beside what half of one makes)
+export function amountText(v: number): string { return nf(0, 6).format(v) }
 // a unit: 1, 100, "1 万" in Chinese and Japanese, else 10,000 (HL15)
 export function unitText(u: number): string {
   const l = shown.value
@@ -155,7 +170,7 @@ const dayFmts = new Map<string, Intl.DateTimeFormat>()
 function df(o: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
   const k = intlTag() + JSON.stringify(o)
   let f = dayFmts.get(k)
-  if (!f) { f = new Intl.DateTimeFormat(intlTag(), { timeZone: 'UTC', ...o }); dayFmts.set(k, f) }
+  if (!f) { f = new Intl.DateTimeFormat(digits09(), { timeZone: 'UTC', ...o }); dayFmts.set(k, f) }
   return f
 }
 const asDate = (day: string) => new Date(day + 'T00:00:00Z')
@@ -168,10 +183,13 @@ export function dayText(day: string): string {
 }
 export function shortDay(day: string): string { return day ? df({ month: 'numeric', day: 'numeric' }).format(asDate(day)) : '' }
 export function yearDay(day: string): string { return day ? df({ year: 'numeric', month: 'numeric', day: 'numeric' }).format(asDate(day)) : '' }
-// the time of the last read, in the reader's own time zone (HL33)
-export function timeText(at: string | null): string {
+// the time of the last read, in the reader's own time zone (HL33), with its
+// day when that is not today
+export function timeText(at: string | null, now = new Date()): string {
   if (!at) return ''
-  return new Intl.DateTimeFormat(intlTag(), { hour: '2-digit', minute: '2-digit' }).format(new Date(at))
+  const d = new Date(at)
+  const day: Intl.DateTimeFormatOptions = d.toDateString() === now.toDateString() ? {} : { month: 'short', day: 'numeric' }
+  return new Intl.DateTimeFormat(digits09(), { ...day, hour: '2-digit', minute: '2-digit' }).format(d)
 }
 // who rose (HL28) and the sentence of HL29
 export function riseText(r: RateRow): string {
@@ -183,9 +201,10 @@ export const colon = () => cjk() ? '：' : ': '
 export function humanText(r: RateRow): string {
   const parts: string[] = []
   if (r.prev) {
-    const d = r.v - r.prev
-    if (Math.abs(r.change) < 0.005) parts.push(t('xr.same_as_prev', { base: ccyName(r.base) }))
-    else parts.push(t(d > 0 ? 'xr.more_than_prev' : 'xr.less_than_prev', { base: ccyName(r.base), d: sig(Math.abs(d), 1), quote: ccyName(r.quote) }))
+    // of as many as the big number is of: 1 dong's difference is 0.00000008
+    const d = (r.v - r.prev) * r.unit, u = unitText(r.unit)
+    if (Math.abs(r.change) < 0.005) parts.push(t('xr.same_as_prev', { u, base: ccyName(r.base) }))
+    else parts.push(t(d > 0 ? 'xr.more_than_prev' : 'xr.less_than_prev', { u, base: ccyName(r.base), d: sig(Math.abs(d), 1), quote: ccyName(r.quote) }))
   }
   if (r.year_ago) {
     const p = (r.v / r.year_ago - 1) * 100

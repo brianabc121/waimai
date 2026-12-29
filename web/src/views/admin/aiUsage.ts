@@ -33,6 +33,8 @@ extend({
   'ai.s.relay': ['中转站', 'Relay'], 'ai.s.anthropic': ['Anthropic 直连', 'Anthropic'], 'ai.s.stub': ['测试替身', 'Test stand-in'], 'ai.s.backfill': ['旧记录补录', 'From earlier records'],
   'ai.r.menu_import': ['图片导入 #{id}', 'Picture import #{id}'], 'ai.r.picture': ['图片 #{id}', 'picture #{id}'],
   'ai.f.community_review': ['社区审核', 'Community review'], 'ai.f.translate_post': ['动态翻译', 'Post translation'], 'ai.f.post_write': ['动态帮写', 'Post writing'],
+  // the nightly look at the interest tags (docs/PLAZA_RECO_DESIGN.md §25.11)
+  'ai.f.reco_grow': ['兴趣分类自己长', 'Growing interest tags'],
   'ai.f.news_tag': ['新闻采集整理', 'News inbox sorting'], 'ai.f.news_draft': ['新闻初稿', 'News first drafts'], 'ai.f.translate_news': ['新闻翻译', 'News translation'],
   'ai.r.post': ['动态 #{id}', 'Post #{id}'], 'ai.r.comment': ['评论 #{id}', 'Comment #{id}'],
   'ai.f.parcel_label': ['集运读面单', 'Parcel label reading'], 'ai.r.parcel': ['包裹 #{id}', 'Parcel #{id}'],
@@ -52,6 +54,7 @@ extend({
   // a supplier's delivery note read into a receipt (docs/INVENTORY_DESIGN.md §9.3)
   'ai.f.stock_invoice': ['供应商票据识别', 'Supplier note reading'], 'ai.r.stock_note': ['供应商票据 #{id}', 'Supplier note #{id}'],
   'ai.f.training_write': ['培训手册 AI 帮写', 'Training manual writing help'], 'ai.r.training_manual': ['培训手册 #{id}', 'Training manual #{id}'],
+  'ai.f.chat_translate': ['聊天翻译', 'Chat translation'], 'ai.f.job_write': ['职位帮写', 'Job writing help'], 'ai.f.market_fill': ['闲置帮填', 'Second-hand listing help'],
   'ai.f.geo_check': ['AI 抽查', 'AI check'], 'ai.r.geo_check': ['AI 抽查第 {id} 轮', 'AI check run #{id}'], 'ai.r.geo_answer': ['回答 #{id}', 'Answer #{id}'],
   'ai.r.chat_thread': ['店铺会话 #{id}', 'Store conversation #{id}'], 'ai.r.support_thread': ['平台客服会话 #{id}', 'Support conversation #{id}'],
   'ai.r.message': ['顾客消息 #{id}', 'message #{id}'],
@@ -96,7 +99,7 @@ extend({
   'ai.st.done': ['已识别', 'Read'], 'ai.st.failed': ['失败', 'Failed'], 'ai.st.queued': ['排队中', 'Queued'],
 })
 
-export const FEATURES = ['menu_image_read', 'vision_test', 'relay_test', 'relay_check', 'translate_menu', 'translate_platform', 'translate_ui', 'chat_assistant', 'support_assistant', 'assistant_debug', 'community_review', 'translate_post', 'sticker_suggest', 'post_write', 'news_tag', 'news_draft', 'translate_news', 'geo_check', 'parcel_label', 'address_parse', 'training_write', 'staff_translate', 'stock_invoice', 'other']
+export const FEATURES = ['menu_image_read', 'vision_test', 'relay_test', 'relay_check', 'translate_menu', 'translate_platform', 'translate_ui', 'chat_assistant', 'support_assistant', 'assistant_debug', 'community_review', 'translate_post', 'sticker_suggest', 'post_write', 'reco_grow', 'news_tag', 'news_draft', 'translate_news', 'geo_check', 'parcel_label', 'address_parse', 'training_write', 'staff_translate', 'stock_invoice', 'helper', 'chat_translate', 'job_write', 'market_fill', 'other']
 
 // a name for a code the page knows, else the code itself
 export const label = (prefix: string, code: string) => (code && has(prefix + code) ? t(prefix + code) : code || '—')

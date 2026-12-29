@@ -6,6 +6,7 @@
 import { onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { t } from '../../../i18n'
+import { latest } from '../../../retry'
 import { session } from '../../../session'
 import { storeHomeStats, storeHomesError, type StoreHouseStats } from '../../../storeHomes'
 import StoreFrame from './StoreFrame.vue'
@@ -15,10 +16,14 @@ const route = useRoute(), router = useRouter()
 const days = ref(route.query.days === '7' ? 7 : 30)
 const st = ref<StoreHouseStats | null>(null), error = ref('')
 const KEYS = ['views', 'favs', 'chats', 'reveals'] as const
+const turn = latest()
 async function load() {
+  const mine = turn.next()
   error.value = ''
-  try { st.value = await storeHomeStats(bid, days.value) } catch (e) { error.value = storeHomesError(e) }
+  try { const r = await storeHomeStats(bid, days.value); if (mine()) st.value = r } catch (e) { if (mine()) error.value = storeHomesError(e) }
 }
+// one that ended is only read here: the server takes no change of it
+const open = (h: { status: string; phase: string }) => (h.status === 'published' || h.status === 'pending') && (h.phase === 'open' || h.phase === 'talking')
 onMounted(load)
 watch(days, d => { void router.replace({ query: d === 30 ? {} : { days: String(d) } }); void load() })
 </script>
@@ -50,7 +55,7 @@ watch(days, d => { void router.replace({ query: d === 30 ? {} : { days: String(d
         <div v-else class="ox-scroll"><table class="data">
           <thead><tr><th>{{ t('fy.sm.col.home') }}</th><th>{{ t('fy.sm.col.agent') }}</th><th v-for="k in KEYS" :key="k" class="num">{{ t('fy.sm.st.' + k) }}</th></tr></thead>
           <tbody><tr v-for="h in st.by_home" :key="h.code" data-testid="store-stats-home" :data-code="h.code">
-            <td><router-link :to="`/merchant/homes/${h.code}/edit`">{{ h.title }}</router-link></td><td>{{ h.agent || '—' }}</td>
+            <td><router-link v-if="open(h)" :to="`/merchant/homes/${h.code}/edit`">{{ h.title }}</router-link><template v-else>{{ h.title }}</template></td><td>{{ h.agent || '—' }}</td>
             <td v-for="k in KEYS" :key="k" class="num">{{ h[k] }}</td></tr></tbody>
         </table></div>
       </section>

@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"regexp"
 	"slices"
 	"strings"
@@ -102,6 +103,9 @@ func (in *YpHotlineIn) clean() error {
 	if utf8.RuneCountInString(in.Source) > 300 {
 		return ErrValidation("the source is 300 characters at most")
 	}
+	if u, err := url.Parse(in.Source); in.Source != "" && (err != nil || u.Scheme != "http" && u.Scheme != "https" || u.Host == "") {
+		return ErrValidation("the source is a page's address: https://…")
+	}
 	if in.Sort < -10000 || in.Sort > 10000 {
 		return ErrValidation("sort out of range")
 	}
@@ -160,7 +164,7 @@ func ypHotlinesOf(ctx context.Context, q Querier, country string, plazaID int64)
 func (a *App) AdminYpHotlines(ctx context.Context, country string) ([]*YpHotline, error) {
 	cc := strings.ToUpper(strings.TrimSpace(country))
 	rows, err := a.DB.Query(ctx, `SELECT `+ypHotlineCols+` WHERE $1 = '' OR h.country_code = $1
-		ORDER BY h.country_code, h.plaza_id NULLS FIRST, pl.name, h.sort, h.id`, cc)
+		ORDER BY h.checked_at < current_date - `+fmt.Sprint(ypCheckDays)+` DESC, h.country_code, h.plaza_id NULLS FIRST, pl.name, h.sort, h.id`, cc)
 	if err != nil {
 		return nil, err
 	}
@@ -178,7 +182,9 @@ func (a *App) SaveYpHotline(ctx context.Context, actor AdminActor, id int64, in 
 	if err := in.clean(); err != nil {
 		return nil, err
 	}
+	saved := id
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		saved = id // again after a deadlock too
 		var plaza any
 		if in.PlazaID != 0 {
 			var cc string
@@ -195,7 +201,7 @@ func (a *App) SaveYpHotline(ctx context.Context, actor AdminActor, id int64, in 
 		notes, _ := json.Marshal(in.Notes)
 		if id == 0 {
 			if err := tx.QueryRow(ctx, `INSERT INTO yp_hotlines (country_code, plaza_id, names, notes, phone, source, sort, checked_by)
-				VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`, in.Country, plaza, names, notes, in.Phone, in.Source, in.Sort, actor.ID).Scan(&id); err != nil {
+				VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`, in.Country, plaza, names, notes, in.Phone, in.Source, in.Sort, actor.ID).Scan(&saved); err != nil {
 				return err
 			}
 		} else {
@@ -209,12 +215,12 @@ func (a *App) SaveYpHotline(ctx context.Context, actor AdminActor, id int64, in 
 				return errYpHotline
 			}
 		}
-		return adminAudit(ctx, tx, actor, "yp.hotline", "yp_hotline", id, map[string]any{"phone": in.Phone, "country": in.Country, "checked": in.Checked || id == 0})
+		return adminAudit(ctx, tx, actor, "yp.hotline", "yp_hotline", saved, map[string]any{"phone": in.Phone, "country": in.Country, "checked": in.Checked || id == 0})
 	})
 	if err != nil {
 		return nil, err
 	}
-	return a.ypHotline(ctx, id)
+	return a.ypHotline(ctx, saved)
 }
 
 func (a *App) ypHotline(ctx context.Context, id int64) (*YpHotline, error) {
@@ -487,7 +493,14 @@ func (a *App) AdminEditYp(ctx context.Context, actor AdminActor, id int64, raw A
 			e.PostID, ypPostBody(in.Name, in.Tagline, in.PriceNote, in.Intro), where.plazaID, where.at[0], where.at[1], where.area); err != nil {
 			return err
 		}
-		out.ID, out.Code, out.PostID, out.Status = e.ID, e.Code, e.PostID, "live"
+		if err := ypLookedAt(ctx, tx, e); err != nil {
+			return err
+		}
+		// as it stands: folded by the platform it stays so (review bea0966 B52b-22)
+		if e, err = loadYp(ctx, tx, `e.id = $1`, e.ID, false); err != nil {
+			return err
+		}
+		out.ID, out.Code, out.PostID, out.Status = e.ID, e.Code, e.PostID, e.state()
 		return adminAudit(ctx, tx, actor, "yp.edit", "yp_entry", e.ID, map[string]any{"name": in.Name, "note": strings.TrimSpace(raw.Note)})
 	})
 	if err != nil {
@@ -506,7 +519,10 @@ func (a *App) AdminConfirmYp(ctx context.Context, actor AdminActor, id int64) er
 			return err
 		}
 		if e.Status != "deleted" && e.opsKept() {
-			if _, err := tx.Exec(ctx, `UPDATE yp_entries SET verified=true, confirmed_at=now(), updated_at=now() WHERE id=$1`, e.ID); err != nil {
+			if _, err := tx.Exec(ctx, `UPDATE yp_entries SET verified=true WHERE id=$1`, e.ID); err != nil {
+				return err
+			}
+			if err := ypLookedAt(ctx, tx, e); err != nil {
 				return err
 			}
 			if err := opsLog(ctx, tx, opsAct{AdminID: actor.ID, Action: "yp.verify", Kind: "yp", ObjectID: e.ID, PlazaID: e.PlazaID,
@@ -519,7 +535,7 @@ func (a *App) AdminConfirmYp(ctx context.Context, actor AdminActor, id int64) er
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE yp_entries SET confirmed_at=now(), updated_at=now() WHERE id=$1`, e.ID); err != nil {
+		if err := ypLookedAt(ctx, tx, e); err != nil {
 			return err
 		}
 		return adminAudit(ctx, tx, actor, "yp.confirm", "yp_entry", e.ID, nil)

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/brianabc121/waimai/internal/help"
 )
 
@@ -53,7 +55,7 @@ func parseTipLimits(v string) ([3]TipLimits, error) {
 				}
 				out[i].Idle = int(f)
 			case "gap":
-				if f < 0 || f > 24*60 {
+				if !(f >= 0 && f <= 24*60) { // NaN is neither (review bea0966 B57a-7)
 					return out, bad
 				}
 				out[i].Gap = f
@@ -107,8 +109,8 @@ type HelperTipSeen struct {
 	Outcome string     `json:"outcome"` // '', clicked, ok, ignored, never
 }
 
-func (a *App) helperSeen(ctx context.Context, kind string, id int64, into map[string]HelperTipSeen) error {
-	rows, err := a.DB.Query(ctx, `SELECT tip_id, shown, ignored, last_shown_at, outcome FROM helper_tip_seen WHERE account_kind=$1 AND account_id=$2`, kind, id)
+func helperSeen(ctx context.Context, q Querier, kind string, id int64, into map[string]HelperTipSeen) error {
+	rows, err := q.Query(ctx, `SELECT tip_id, shown, ignored, last_shown_at, outcome FROM helper_tip_seen WHERE account_kind=$1 AND account_id=$2`, kind, id)
 	if err != nil {
 		return err
 	}
@@ -146,7 +148,12 @@ func (a *App) HelperTipSeen(ctx context.Context, kind string, id int64, in TipSe
 	if !helperKinds[kind] {
 		return nil, ErrValidation("bad account kind")
 	}
-	if !help.IsTipIn(a.helperOverlay(ctx), in.Tip) {
+	ov := a.helperOverlay(ctx)
+	if !help.IsTipIn(ov, in.Tip) {
+		return nil, ErrValidation("no such tip")
+	}
+	// said on a side they are not on: not theirs to tell of
+	if side := help.TipSide(ov, in.Tip); side != "" && (side == "customer") != (kind == "customer") {
 		return nil, ErrValidation("no such tip")
 	}
 	day, err := time.Parse("2006-01-02", in.Day)
@@ -173,11 +180,21 @@ func (a *App) HelperTipSeen(ctx context.Context, kind string, id int64, in TipSe
 			tips_day = $3::date, last_tip_at = now(), updated_at = now() WHERE account_kind=$1 AND account_id=$2`, kind, id, in.Day); err != nil {
 			return nil, err
 		}
-		_, err = tx.Exec(ctx, `INSERT INTO helper_tip_seen (account_kind, account_id, tip_id, shown, last_shown_at) VALUES ($1, $2, $3, 1, now())
-			ON CONFLICT (account_kind, account_id, tip_id) DO UPDATE SET shown = helper_tip_seen.shown + 1, last_shown_at = now()`, kind, id, in.Tip)
-		if err == nil {
+		if _, err = tx.Exec(ctx, `INSERT INTO helper_tip_seen (account_kind, account_id, tip_id, shown, last_shown_at) VALUES ($1, $2, $3, 1, now())
+			ON CONFLICT (account_kind, account_id, tip_id) DO UPDATE SET shown = helper_tip_seen.shown + 1, last_shown_at = now()`, kind, id, in.Tip); err != nil {
+			return nil, err
+		}
+		// what stops a tip for everybody counts a person once a day, whatever
+		// they send (ZS47; review bea0966 B57a-2: one account did it alone)
+		var counts bool
+		if counts, err = tipCounts(ctx, tx, kind, id, in.Tip, true); err == nil && counts {
 			_, err = a.countTip(ctx, tx, in.Tip, in.Outcome, false)
 		}
+	} else if off, err := tipNever(ctx, tx, kind, id, in.Tip); err != nil {
+		return nil, err
+	} else if off {
+		// "这条别再说" stays: another device of theirs, that still shows it,
+		// tells of it later (review bea0966 B57a-5)
 	} else {
 		ignored := 0
 		if in.Outcome == "ignored" {
@@ -195,7 +212,11 @@ func (a *App) HelperTipSeen(ctx context.Context, kind string, id int64, in TipSe
 			_, err = tx.Exec(ctx, `UPDATE helper_prefs SET ignored_run = 0, updated_at = now() WHERE account_kind=$1 AND account_id=$2`, kind, id)
 		}
 		// how the tip does on the platform's page, and ZS47
+		counts := false
 		if err == nil {
+			counts, err = tipCounts(ctx, tx, kind, id, in.Tip, false)
+		}
+		if err == nil && counts {
 			paused, err = a.countTip(ctx, tx, in.Tip, in.Outcome, quieted)
 		}
 	}
@@ -209,6 +230,27 @@ func (a *App) HelperTipSeen(ctx context.Context, kind string, id int64, in TipSe
 		a.helperStale()
 	}
 	return a.HelperPrefsOf(ctx, kind, id)
+}
+
+// tipNever: the person said never again of a tip; the row is held.
+func tipNever(ctx context.Context, tx pgx.Tx, kind string, id int64, tip string) (bool, error) {
+	var outcome string
+	err := tx.QueryRow(ctx, `SELECT outcome FROM helper_tip_seen WHERE account_kind=$1 AND account_id=$2 AND tip_id=$3 FOR UPDATE`, kind, id, tip).Scan(&outcome)
+	if isNoRows(err) {
+		return false, nil
+	}
+	return outcome == "never", err
+}
+
+// tipCounts says whether this telling counts for the tip (countTip): the
+// first time a day it was shown to the person, and how that one ended, once.
+func tipCounts(ctx context.Context, tx pgx.Tx, kind string, id int64, tip string, shown bool) (bool, error) {
+	set, when := `counted_on = NULL`, `counted_on IS NOT NULL`
+	if shown {
+		set, when = `counted_on = current_date, counted_day = current_date`, `counted_day IS DISTINCT FROM current_date`
+	}
+	tag, err := tx.Exec(ctx, `UPDATE helper_tip_seen SET `+set+` WHERE account_kind = $1 AND account_id = $2 AND tip_id = $3 AND `+when, kind, id, tip)
+	return err == nil && tag.RowsAffected() > 0, err
 }
 
 // CustomerTipFacts: what a customer's tips may ask of the server (has:…).

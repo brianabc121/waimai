@@ -40,13 +40,44 @@ export function tipLimits(v: string): TipLimits {
     const [k, ns] = part.split(':')
     if (!(TIP_KEYS as readonly string[]).includes(k)) continue
     const xs = (ns ?? '').split(',')
-    if (xs.length === 3 && xs.every(x => /^\d+$/.test(x))) out[k as keyof TipLimits] = xs.map(Number) as [number, number, number]
+    // the minutes between two may have a part (1.5), as the server reads them
+    if (xs.length === 3 && xs.every(x => (k === 'gap' ? /^(\d+\.?\d*|\.\d+)$/ : /^\d+$/).test(x))) out[k as keyof TipLimits] = xs.map(Number) as [number, number, number]
   }
   return out
 }
 export function tipLimitsText(l: TipLimits): string {
   if (TIP_KEYS.every(k => l[k].every((n, i) => n === TIP_DEFAULT[k][i]))) return ''
   return TIP_KEYS.map(k => `${k}:${l[k].join(',')}`).join(' ')
+}
+
+// ---- HELPER_LEARN_LIMITS and HELPER_LEARN_KINDS (docs/HELPER_GROW_DESIGN.md §8, 第二批) ----
+
+export const LEARN_KEYS = ['people', 'stores', 'order_people', 'order_share', 'words', 'orders', 'week', 'watch_days', 'watch_uses'] as const
+export type LearnLimits = Record<typeof LEARN_KEYS[number], number>
+export const LEARN_DEFAULT: LearnLimits = { people: 3, stores: 2, order_people: 5, order_share: 60, words: 50, orders: 50, week: 3, watch_days: 14, watch_uses: 30 }
+
+// learnLimits reads "people:3 stores:2 …"; what is not said is the default
+export function learnLimits(v: string): LearnLimits {
+  const out = { ...LEARN_DEFAULT }
+  for (const part of v.trim().split(/\s+/)) {
+    const [k, n] = part.split(':')
+    if ((LEARN_KEYS as readonly string[]).includes(k) && /^\d+$/.test(n ?? '')) out[k as keyof LearnLimits] = Number(n)
+  }
+  return out
+}
+// learnLimitsText writes back only what is not the default, "" when none is
+export const learnLimitsText = (l: LearnLimits) => LEARN_KEYS.filter(k => l[k] !== LEARN_DEFAULT[k]).map(k => `${k}:${l[k]}`).join(' ')
+
+// the kinds learned: "" all of them, "none" none
+export const LEARN_KINDS = ['word', 'order', 'exp'] as const
+export function learnKinds(v: string): string[] {
+  const t = v.trim()
+  if (!t) return [...LEARN_KINDS]
+  return t.split(/\s+/).filter(k => (LEARN_KINDS as readonly string[]).includes(k))
+}
+export function learnKindsText(ks: string[]): string {
+  const on = LEARN_KINDS.filter(k => ks.includes(k))
+  return on.length === LEARN_KINDS.length ? '' : on.length ? on.join(' ') : 'none'
 }
 
 // words typed in a box, one a line or apart by commas

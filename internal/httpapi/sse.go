@@ -271,6 +271,9 @@ func (h *Hub) publish(ev app.Event, all bool) {
 	if h.heard != nil {
 		h.heard(ev, all)
 	}
+	if !all && (ev.Forget || len(ev.ForgetOf) > 0) {
+		return // for the servers alone (TellForget): no page reads again for it
+	}
 	h.keep(ev, all, time.Now())
 	if ev.Typing != nil || ev.Chat != nil {
 		// a hint with data: "正在输入…", which a page that misses it misses

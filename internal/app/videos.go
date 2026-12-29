@@ -417,6 +417,12 @@ const postVideoID = `(media->0->>'video')::bigint`
 // houseVideoIn: a home h has the video v among its videos (homes_write.go).
 const houseVideoIn = `h.videos @> jsonb_build_array(jsonb_build_object('id', v.id))`
 
+// videoLetOut: the video v is made, and the model or the platform let it out
+// (as video.held). A post waits for that; a home is out before its videos
+// are, and its page leaves them out meanwhile: so must the link (review
+// bea0966 B49-10).
+const videoLetOut = `(v.state = 'ready' AND (v.cleared_at IS NOT NULL OR v.ai_verdict IN ('pass', 'off')))`
+
 // videoDay is how many videos may be sent a day, and how many minutes in all.
 type videoDay struct{ count, mins int }
 
@@ -495,18 +501,21 @@ func storeVideoWhy(ctx context.Context, tx pgx.Tx, branchID int64) (string, *tim
 	return "country", nil, nil
 }
 
-// errVideoTakenDown: the platform took a post with this video down.
-var errVideoTakenDown = Err(http.StatusConflict, "VIDEO_TAKEN_DOWN", "the platform took down a post with this video: it is not posted again")
+// errVideoTakenDown: the platform took a post, or a home, with this video down.
+var errVideoTakenDown = Err(http.StatusConflict, "VIDEO_TAKEN_DOWN", "the platform took down what this video was in: it is not posted again")
 
 // videoTakenDown refuses a video the platform took down in a post of the same
-// writer, and did not let out again when asked to look once more: written
-// into another post it would be out at once (review d70f746 B49-4). One still
-// out in another post of theirs was not what that post was taken down for.
+// writer, or in a home of theirs, and did not let out again when asked to
+// look once more: written into another post it would be out at once (review
+// d70f746 B49-4, bea0966 B49-19). One still out in another post or home of
+// theirs was not what that one was taken down for.
 func videoTakenDown(ctx context.Context, q Querier, customerID, branchID int64, m PostMedia) error {
 	var gone bool
-	if err := q.QueryRow(ctx, `SELECT coalesce(bool_or(status = 'removed') AND NOT bool_or(status IN ('published', 'folded')), false) FROM posts
+	if err := q.QueryRow(ctx, `SELECT coalesce(bool_or(status = 'removed') AND NOT bool_or(status IN ('published', 'folded')), false) FROM (SELECT status FROM posts
 			WHERE CASE WHEN $1::bigint <> 0 THEN customer_id = $1 AND author = 'customer'
-			ELSE branch_id = $2 AND author = 'brand' END AND media->0->>'t' = 'video' AND media->0->>'url' = $3`,
+			ELSE branch_id = $2 AND author = 'brand' END AND media->0->>'t' = 'video' AND media->0->>'url' = $3
+		UNION ALL SELECT h.status FROM videos v JOIN house_listings h ON `+houseVideoIn+`
+			WHERE v.token = substring($3 from '[0-9a-f]{32}$') AND CASE WHEN $1::bigint <> 0 THEN h.customer_id = $1 AND h.branch_id IS NULL ELSE h.branch_id = $2 END) x`,
 		customerID, branchID, m.URL).Scan(&gone); err != nil {
 		return err
 	}
@@ -1095,6 +1104,9 @@ func (a *App) Video(ctx context.Context, actor UploadActor, id int64) (*VideoVie
 func (a *App) CancelVideo(ctx context.Context, actor UploadActor, id int64) error {
 	var v *video
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		if err := videoGoing(ctx, tx, id); err != nil {
+			return err
+		}
 		var err error
 		if v, err = a.sendingVideo(ctx, tx, actor, id, " FOR UPDATE"); err != nil && err != errVideoState {
 			return err
@@ -1156,7 +1168,7 @@ func (a *App) VideoLocation(ctx context.Context, token, file string, who FileVie
 	// the platform
 	err := a.DB.QueryRow(ctx, `SELECT u.key, v.actor_type, v.actor_id, coalesce(v.branch_id, 0),
 			EXISTS (SELECT 1 FROM posts WHERE `+postVideoID+` = v.id AND status IN ('published', 'folded'))
-				OR EXISTS (SELECT 1 FROM house_listings h WHERE `+houseVideoIn+` AND h.status IN ('published', 'folded')),
+				OR EXISTS (SELECT 1 FROM house_listings h WHERE `+houseVideoIn+` AND h.status IN ('published', 'folded')) AND `+videoLetOut+`,
 			(EXISTS (SELECT 1 FROM posts WHERE `+postVideoID+` = v.id) OR EXISTS (SELECT 1 FROM house_listings h WHERE `+houseVideoIn+`))
 				AND NOT EXISTS (SELECT 1 FROM posts WHERE `+postVideoID+` = v.id AND status NOT IN ('deleted', 'removed'))
 				AND NOT EXISTS (SELECT 1 FROM house_listings h WHERE `+houseVideoIn+` AND h.status NOT IN ('deleted', 'removed'))

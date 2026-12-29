@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"hash/fnv"
 	"log"
@@ -98,21 +99,16 @@ func (a *App) fxFetch(ctx context.Context, kind string) (int, error) {
 		}
 		return 0, err
 	}
-	bump := 0
-	if res.changed > 0 {
-		bump = 1
-	}
 	if _, err := a.DB.Exec(ctx, `UPDATE fx_meta SET tries = 0, last_try_at = now(), last_ok_at = now(), fail_since = NULL,
-			next_at = $1, version = version + $2`, fxNextHour(time.Now()), bump); err != nil {
+			next_at = $1`, fxNextHour(time.Now())); err != nil {
 		return 0, err
 	}
 	a.fxRecordFetch(ctx, kind, live.Kind(), true, res.rows, res.held, strings.Join(res.notes, "; "), "", took)
 	if _, err := a.DB.Exec(ctx, `DELETE FROM fx_fetches WHERE at < now() - interval '90 days'`); err != nil {
 		return res.changed, err
 	}
-	if res.held > 0 {
-		a.fxAlert(ctx, "held", fmt.Sprintf("汇率页：有 %d 个汇率跳得太多，先扣下了，请到平台后台“系统 → 汇率 → 待确认”看一眼", res.held))
-	}
+	a.fxTellHeld(ctx, false)
+	a.fxTellHeld(ctx, true)
 	a.fxAlertStale(ctx)
 	return res.changed, nil
 }
@@ -126,14 +122,18 @@ func (a *App) fxRecordFetch(ctx context.Context, kind, source string, ok bool, r
 
 func (a *App) fxFetchOnce(ctx context.Context, live fx.Live, arch fx.Archive) (*fxFetchResult, error) {
 	from := fxToday().AddDate(0, 0, -fxRecentDays)
+	res := &fxFetchResult{}
 	rows, err := live.Recent(ctx, from)
-	if err != nil {
+	switch {
+	case errors.Is(err, fx.ErrNoTrading):
+		// read, with nothing to keep: not a failure to tell of
+		res.notes = append(res.notes, err.Error())
+	case err != nil:
 		return nil, err
-	}
-	if len(rows) == 0 {
+	case len(rows) == 0:
 		return nil, fmt.Errorf("%s: no prices", live.Kind())
 	}
-	res := &fxFetchResult{rows: len(rows)}
+	res.rows = len(rows)
 	if res.changed, res.held, err = a.fxIngest(ctx, rows); err != nil {
 		return nil, err
 	}
@@ -194,9 +194,22 @@ func (a *App) fxIngestBy(ctx context.Context, rows []fx.Rate, by *fxPusher) (cha
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		var e error
 		changed, held, e = a.fxIngestTx(ctx, tx, rows, by)
+		if e != nil || changed == 0 {
+			return e
+		}
+		// with the prices: a read that fails after this has still changed
+		// what the pages show (review bea0966 B53-7)
+		_, e = tx.Exec(ctx, `UPDATE fx_meta SET version = version + 1`)
 		return e
 	})
 	return changed, held, err
+}
+
+// fxIngestLock lets one at a time keep prices, or a report of one: two that
+// found nothing waiting for a day both put one in (review bea0966 B53-4).
+func fxIngestLock(ctx context.Context, tx pgx.Tx) error {
+	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('fx_ingest'))`)
+	return err
 }
 
 // fxIngestTx is fxIngestBy's work, in the caller's transaction, of rows
@@ -204,6 +217,9 @@ func (a *App) fxIngestBy(ctx context.Context, rows []fx.Rate, by *fxPusher) (cha
 func (a *App) fxIngestTx(ctx context.Context, tx pgx.Tx, rows []fx.Rate, by *fxPusher) (changed, held int, err error) {
 	if len(rows) == 0 {
 		return 0, 0, nil
+	}
+	if err := fxIngestLock(ctx, tx); err != nil {
+		return 0, 0, err
 	}
 	heldKind, heldKey := "jump", int64(0)
 	if by != nil {
@@ -234,9 +250,13 @@ func (a *App) fxIngestTx(ctx context.Context, tx pgx.Tx, rows []fx.Rate, by *fxP
 		return 0, 0, err
 	}
 	minDay := rows[0].Day
+	first := map[string]string{} // each money's first day
 	for _, x := range rows {
 		if x.Day < minDay {
 			minDay = x.Day
+		}
+		if d, ok := first[x.Ccy]; !ok || x.Day < d {
+			first[x.Ccy] = x.Day
 		}
 	}
 	// what is kept from a month before the first day on
@@ -260,6 +280,41 @@ func (a *App) fxIngestTx(ctx context.Context, tx pgx.Tx, rows []fx.Rate, by *fxP
 	r.Close()
 	if err := r.Err(); err != nil {
 		return 0, 0, err
+	}
+	// one that stopped for longer is told against its last price, however old
+	// it is (review bea0966 B53-11)
+	var far []string
+	for ccy, from := range first {
+		near := false
+		for d := range kept[ccy] {
+			near = near || d < from
+		}
+		if !near {
+			far = append(far, ccy)
+		}
+	}
+	if len(far) > 0 {
+		r, err = tx.Query(ctx, `SELECT DISTINCT ON (ccy) ccy, day::text, per_usd FROM fx_rates
+			WHERE src='blend' AND ccy = ANY($1) AND day < $2::date - 31 ORDER BY ccy, day DESC`, far, minDay)
+		if err != nil {
+			return 0, 0, err
+		}
+		for r.Next() {
+			var ccy, day string
+			var v float64
+			if err := r.Scan(&ccy, &day, &v); err != nil {
+				r.Close()
+				return 0, 0, err
+			}
+			if kept[ccy] == nil {
+				kept[ccy] = map[string]float64{}
+			}
+			kept[ccy][day] = v
+		}
+		r.Close()
+		if err := r.Err(); err != nil {
+			return 0, 0, err
+		}
 	}
 	type heldRow struct {
 		id     int64
@@ -355,7 +410,7 @@ func (a *App) fxIngestTx(ctx context.Context, tx pgx.Tx, rows []fx.Rate, by *fxP
 				// already waiting
 			case pending != nil:
 				if _, err := tx.Exec(ctx, `UPDATE fx_held SET per_usd=$2, prev_day=$3, prev_per_usd=$4, jump=$5, kind=$6,
-					ops_key_id=nullif($7::bigint, 0), updated_at=now()
+					ops_key_id=nullif($7::bigint, 0), told = told AND $6 <> 'push', updated_at=now()
 					WHERE id=$1`, pending.id, x.PerUSD, prevDay, prevV, jump, heldKind, heldKey); err != nil {
 					return 0, 0, err
 				}
@@ -392,18 +447,25 @@ func (a *App) fxIngestTx(ctx context.Context, tx pgx.Tx, rows []fx.Rate, by *fxP
 
 // fxKeepOfficial keeps a central bank's prices as they are: they are shown
 // beside the blend, never instead of it.
-func (a *App) fxKeepOfficial(ctx context.Context, bank string, rows []fx.Rate) (int, error) {
-	n := 0
-	for _, x := range fx.Clean(rows) {
-		tag, err := a.DB.Exec(ctx, `INSERT INTO fx_rates (src, ccy, day, per_usd) VALUES ($1,$2,$3,$4)
-			ON CONFLICT (src, ccy, day) DO UPDATE SET per_usd=EXCLUDED.per_usd, fetched_at=now()
-			WHERE fx_rates.per_usd <> EXCLUDED.per_usd`, bank, x.Ccy, x.Day, x.PerUSD)
-		if err != nil {
-			return n, err
+func (a *App) fxKeepOfficial(ctx context.Context, bank string, rows []fx.Rate) (n int, err error) {
+	err = a.inTx(ctx, func(tx pgx.Tx) error {
+		n = 0
+		for _, x := range fx.Clean(rows) {
+			tag, err := tx.Exec(ctx, `INSERT INTO fx_rates (src, ccy, day, per_usd) VALUES ($1,$2,$3,$4)
+				ON CONFLICT (src, ccy, day) DO UPDATE SET per_usd=EXCLUDED.per_usd, fetched_at=now()
+				WHERE fx_rates.per_usd <> EXCLUDED.per_usd`, bank, x.Ccy, x.Day, x.PerUSD)
+			if err != nil {
+				return err
+			}
+			n += int(tag.RowsAffected())
 		}
-		n += int(tag.RowsAffected())
-	}
-	return n, nil
+		if n == 0 {
+			return nil
+		}
+		_, err := tx.Exec(ctx, `UPDATE fx_meta SET version = version + 1`)
+		return err
+	})
+	return n, err
 }
 
 // fxBank is a central bank and the moneys read of it.
@@ -458,8 +520,8 @@ func (a *App) fxBanksInUse(ctx context.Context) ([]fxBank, error) {
 	return out, nil
 }
 
-// fxRefreshCurrencies adds the moneys the source has newly (shown at
-// once), and after the history was read reads the five years of a new one.
+// fxRefreshCurrencies adds the moneys the source has newly (shown at once);
+// their five years are read after (FxBackfillDue), until they are there.
 func (a *App) fxRefreshCurrencies(ctx context.Context, arch fx.Archive) string {
 	list, err := arch.Currencies(ctx)
 	if err != nil {
@@ -469,7 +531,7 @@ func (a *App) fxRefreshCurrencies(ctx context.Context, arch fx.Archive) string {
 	var added []string
 	for _, c := range list {
 		var isNew bool
-		err := a.DB.QueryRow(ctx, `INSERT INTO fx_currencies (code, name, start_day) VALUES ($1,$2,NULLIF($3,'')::date)
+		err := a.DB.QueryRow(ctx, `INSERT INTO fx_currencies (code, name, start_day, history_due) VALUES ($1,$2,NULLIF($3,'')::date, true)
 			ON CONFLICT (code) DO UPDATE SET name=COALESCE(NULLIF(EXCLUDED.name, ''), fx_currencies.name),
 				start_day=COALESCE(EXCLUDED.start_day, fx_currencies.start_day)
 			RETURNING xmax = 0`, c.Code, truncate(c.Name, 80), c.Start).Scan(&isNew)
@@ -483,27 +545,8 @@ func (a *App) fxRefreshCurrencies(ctx context.Context, arch fx.Archive) string {
 	if _, err := a.DB.Exec(ctx, `UPDATE fx_meta SET currencies_at = now()`); err != nil {
 		return "currencies: " + truncate(err.Error(), 120)
 	}
-	note := fmt.Sprintf("%d currencies", len(list))
 	a.fxRecordFetch(ctx, "currencies", arch.Kind(), true, len(list), 0, strings.Join(added, ","), "", 0)
-	var done bool
-	if err := a.DB.QueryRow(ctx, `SELECT backfill_done FROM fx_meta`).Scan(&done); err != nil || !done {
-		return note
-	}
-	// a new money's five years, a few at a time
-	if len(added) > 5 {
-		added = added[:5]
-	}
-	for _, code := range added {
-		to := fxToday()
-		got, err := arch.Range(ctx, to.AddDate(-fxHistoryYears, 0, 0), to, []string{code})
-		if err != nil {
-			continue
-		}
-		if _, err := a.fxKeepHistory(ctx, got); err != nil {
-			log.Printf("fx: history of %s: %v", code, err)
-		}
-	}
-	return note
+	return fmt.Sprintf("%d currencies", len(list))
 }
 
 // fxKeepHistory keeps the history as it came, never over a price kept.
@@ -535,17 +578,34 @@ func fxBackfillLock() int64 {
 	return int64(h.Sum64() >> 1)
 }
 
+// fxBackfillFailed puts the next turn off as the hourly read's: 5 and 15
+// minutes, then an hour. A source that is down is not asked each minute,
+// nor its failures written over the reads' (review bea0966 B53-9).
+func (a *App) fxBackfillFailed(ctx context.Context, arch fx.Archive, note string, err error, took int) error {
+	a.fxRecordFetch(ctx, "backfill", arch.Kind(), false, 0, 0, note, err.Error(), took)
+	if _, e := a.DB.Exec(ctx, `UPDATE fx_meta SET backfill_tries = backfill_tries + 1,
+		backfill_next = now() + CASE backfill_tries WHEN 0 THEN interval '5 minutes' WHEN 1 THEN interval '15 minutes'
+			ELSE interval '1 hour' END`); e != nil {
+		return e
+	}
+	return err
+}
+
 // FxBackfillDue reads back the history, a year each turn, until five years
-// are kept or the source has nothing earlier (§11.1): the worker calls it
-// each minute; once done it does nothing.
+// are kept or the source has nothing earlier (§11.1), then the five years of
+// each money added since, one a turn, until it has them (review bea0966
+// B53-2): the worker calls it each minute; once done it does nothing.
 func (a *App) FxBackfillDue(ctx context.Context) (int, error) {
-	var done bool
+	var done, wait bool
 	var floor *time.Time
 	var lastOK *time.Time
-	if err := a.DB.QueryRow(ctx, `SELECT backfill_done, backfill_floor, last_ok_at FROM fx_meta`).Scan(&done, &floor, &lastOK); err != nil {
+	var added string
+	if err := a.DB.QueryRow(ctx, `SELECT backfill_done, backfill_floor, last_ok_at, backfill_next > now(),
+			COALESCE((SELECT min(code) FROM fx_currencies WHERE history_due AND feed = 'auto'), '')
+		FROM fx_meta`).Scan(&done, &floor, &lastOK, &wait, &added); err != nil {
 		return 0, err
 	}
-	if done || lastOK == nil { // the first hourly read comes first
+	if wait || done && added == "" || lastOK == nil { // the first hourly read comes first
 		return 0, nil
 	}
 	conn, err := a.DB.Acquire(ctx)
@@ -558,6 +618,26 @@ func (a *App) FxBackfillDue(ctx context.Context) (int, error) {
 		return 0, err
 	}
 	defer conn.Exec(context.WithoutCancel(ctx), `SELECT pg_advisory_unlock($1)`, fxBackfillLock()) //nolint:errcheck
+	start := time.Now()
+	_, arch := a.fxSources()
+	if done {
+		to := fxToday()
+		rows, err := arch.Range(ctx, to.AddDate(-fxHistoryYears, 0, 0), to, []string{added})
+		took := int(time.Since(start).Milliseconds())
+		if err != nil {
+			return 0, a.fxBackfillFailed(ctx, arch, added, err, took)
+		}
+		n, err := a.fxKeepHistory(ctx, rows)
+		if err != nil {
+			return n, err
+		}
+		a.fxRecordFetch(ctx, "backfill", arch.Kind(), true, len(rows), 0, added, "", took)
+		if _, err := a.DB.Exec(ctx, `UPDATE fx_currencies SET history_due = false WHERE code = $1`, added); err != nil {
+			return n, err
+		}
+		_, err = a.DB.Exec(ctx, `UPDATE fx_meta SET backfill_tries = 0, version = version + 1`)
+		return n, err
+	}
 	if floor == nil {
 		var low *time.Time
 		if err := a.DB.QueryRow(ctx, `SELECT min(day) FROM fx_rates WHERE src='blend'`).Scan(&low); err != nil {
@@ -578,13 +658,10 @@ func (a *App) FxBackfillDue(ctx context.Context) (int, error) {
 	if from.Before(target) {
 		from = target
 	}
-	start := time.Now()
-	_, arch := a.fxSources()
 	rows, err := arch.Range(ctx, from, to, nil)
 	took := int(time.Since(start).Milliseconds())
 	if err != nil {
-		a.fxRecordFetch(ctx, "backfill", arch.Kind(), false, 0, 0, fx.Day(from)+"–"+fx.Day(to), err.Error(), took)
-		return 0, err
+		return 0, a.fxBackfillFailed(ctx, arch, fx.Day(from)+"–"+fx.Day(to), err, took)
 	}
 	n, err := a.fxKeepHistory(ctx, rows)
 	if err != nil {
@@ -593,6 +670,6 @@ func (a *App) FxBackfillDue(ctx context.Context) (int, error) {
 	a.fxRecordFetch(ctx, "backfill", arch.Kind(), true, len(rows), 0, fx.Day(from)+"–"+fx.Day(to), "", took)
 	// nothing earlier: the source starts there
 	_, err = a.DB.Exec(ctx, `UPDATE fx_meta SET backfill_floor = $1::date, backfill_done = $2 OR $1::date <= $3::date,
-		version = version + 1`, from, len(rows) == 0, target)
+		backfill_tries = 0, version = version + 1`, from, len(rows) == 0, target)
 	return n, err
 }

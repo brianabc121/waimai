@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -59,13 +60,19 @@ type PostMorePage struct {
 	SignIn bool `json:"sign_in,omitempty"`
 }
 
-// PostMore reads "更多推荐" of a post from offset on.
+// PostMore reads "更多推荐" of a post from offset on; or, told which posts
+// the reader was shown of it already (shown), what comes after those: one of
+// them opened in between is still counted among them, and nothing slips past
+// between two pages (review bea0966 B24-8).
 //
 // from is the city whose plaza the reader reads, at where they are when
 // that is known: a post more than postPlaceKm from the reader (from the
 // middle of the city they read, when it is another and where they are is
 // not known) does not say where it is.
-func (a *App) PostMore(ctx context.Context, v PostViewer, id int64, offset int, from int64, at *LatLng) (*PostMorePage, error) {
+func (a *App) PostMore(ctx context.Context, v PostViewer, id int64, offset int, from int64, at *LatLng, shown ...int64) (*PostMorePage, error) {
+	if len(shown) > 0 {
+		offset = len(shown)
+	}
 	if offset < 0 || offset > postMoreMax {
 		return nil, ErrValidation("offset out of range")
 	}
@@ -132,8 +139,8 @@ func (a *App) PostMore(ctx context.Context, v PostViewer, id int64, offset int, 
 	// not one the platform keeps out of what is recommended (§12.5)
 	in = `(` + in + ` AND p.reco_off_at IS NULL AND p.id <> ALL(` + arg(skip) + `::bigint[]) AND NOT ` + postClosedSQL
 	if v.CustomerID != 0 {
-		in += ` AND p.id NOT IN (SELECT s.post_id FROM post_seen s WHERE s.who = ` + arg(fmt.Sprintf("c:%d", v.CustomerID)) + ` AND s.kind = 'open'
-			AND s.day > current_date - ` + arg(rr.SeenDays) + `::int)`
+		in += ` AND (p.id = ANY(` + arg(append([]int64{}, shown...)) + `::bigint[]) OR p.id NOT IN (SELECT s.post_id FROM post_seen s
+			WHERE s.who = ` + arg(fmt.Sprintf("c:%d", v.CustomerID)) + ` AND s.kind = 'open' AND s.day > current_date - ` + arg(rr.SeenDays) + `::int))`
 	}
 	in += `)`
 	// found: the first few, in an order, of what the reader may be shown;
@@ -236,7 +243,11 @@ func (a *App) PostMore(ctx context.Context, v PostViewer, id int64, offset int, 
 		}); err != nil {
 		return nil, err
 	}
-	order = order[min(offset, len(order)):]
+	if len(shown) > 0 {
+		order = slices.DeleteFunc(order, func(x int64) bool { return slices.Contains(shown, x) })
+	} else {
+		order = order[min(offset, len(order)):]
+	}
 	if len(order) > postMorePage {
 		order = order[:postMorePage]
 		switch {

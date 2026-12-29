@@ -5,9 +5,12 @@
 // today, tomorrow, this weekend, free, a kind, who hosts, still open; 往期
 // for those over. "发起活动" at the corner (on a computer in the first row).
 // A country that turned meetups off has no channel; one where only stores
-// start them shows them without the button. The map (HZ29): 地图 at the
-// corner on a phone, beside the list on a computer, when the platform has a
-// map key. /events/ph/makati is a city's channel (HZ68).
+// start them shows them without the button. The map (HZ29), when the
+// platform has a map key: 地图 at the corner on a phone (in place of the
+// list), at the second row's end on a computer (beside the list). It is off
+// until asked for, on a computer too (brian 2026-12-29: "默认不需要显示地图"),
+// and a computer lays the meetups out as cards with their covers (MeetupTile,
+// 效果图 03). /events/ph/makati is a city's channel (HZ68).
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { loadCustomer, loginRoute } from '../../customer'
@@ -24,6 +27,7 @@ import PlazaFrame from '../plaza/PlazaFrame.vue'
 import PzPick from '../plaza/PzPick.vue'
 import MeetupItem from './MeetupItem.vue'
 import MeetupMap from './MeetupMap.vue'
+import MeetupTile from './MeetupTile.vue'
 
 const props = defineProps<{ cc?: string; city?: string }>()
 const router = useRouter(), route = useRoute()
@@ -34,9 +38,9 @@ const list = ref<MeetupCard[] | null>(null)
 const more = ref(false), busy = ref(false), error = ref(''), mode = ref<'open' | 'stores' | 'off'>('open')
 const showLoc = ref(false), showFilter = ref(false)
 const { list: cityList, city, choosing, init: initCity, pick } = channelCity()
-// the map: its key ('' for none), shown (always on a computer), its pins, the one the list points at
+// the map: its key ('' for none), shown (once asked for), its pins, the one the list points at
 const key = ref(''), showMap = ref(false), pins = ref<MeetupCard[]>([]), hot = ref(0)
-const mapOn = computed(() => !!key.value && (wide.value || showMap.value))
+const mapOn = computed(() => !!key.value && showMap.value)
 const mapCenter = computed<[number, number] | null>(() => city.value?.center ?? (spot.value ? [spot.value.lat, spot.value.lng] : null))
 
 const spot = computed(() => {
@@ -46,7 +50,8 @@ const spot = computed(() => {
 const place = computed(() => city.value?.name ?? (mall.loc ? shortPlace(mall.loc.name || regionName(mall.loc.region)) : t('jb.choose_loc')))
 const filters = computed(() => (ask.cat ? 1 : 0) + (ask.who ? 1 : 0) + (ask.open ? 1 : 0))
 const narrowed = computed(() => !!(ask.day || ask.q || ask.free || filters.value))
-const groups = computed(() => ask.past || ask.sort !== 'soon' ? null : byDay(list.value ?? []))
+// by their days on a phone; a computer's cards say their day themselves (MeetupTile), in one grid
+const groups = computed(() => ask.past || ask.sort !== 'soon' || wide.value ? null : byDay(list.value ?? []))
 
 const asked = (): MeetupAsk => ({
   lat: spot.value?.lat, lng: spot.value?.lng, plaza: city.value?.id, sort: ask.sort, day: ask.day, cat: ask.cat, free: ask.free,
@@ -92,6 +97,8 @@ function dayName(g: { d: number; first: MeetupCard }): [string, string] {
 function toPast() { Object.assign(ask, { past: true, day: '', open: false }) }
 function search() { ask.q = typed.value.trim() }
 function resetFilter() { Object.assign(ask, { cat: '', who: '', open: false }) }
+// nothing found: back to all of them, the search too
+function resetAll() { resetFilter(); Object.assign(ask, { free: false, day: '', q: '' }); typed.value = '' }
 // a city's address keeps the city chosen: another one leads to its own
 function pickCity(c: PlazaCity) {
   pick(c)
@@ -149,6 +156,8 @@ onMounted(async () => {
     <template v-if="wide" #info>
       <small v-if="city" data-testid="meetups-range">{{ t('jb.city_km', { km: city.radius_km }) }}</small>
       <button v-if="filters || ask.free || ask.day" type="button" class="pz-reset" data-testid="meetups-reset" @click="resetFilter(); ask.free = false; ask.day = ''">{{ t('jb.f.reset') }}</button>
+      <button v-if="key" type="button" class="pzk-b tog mapb" :class="{ on: showMap }" :aria-pressed="showMap" data-testid="meetups-map-toggle" @click="showMap = !showMap">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="m3.5 6.5 5-2 7 2.5 5-2v13l-5 2-7-2.5-5 2z" /><path d="M8.5 4.5v13M15.5 7v13" /></svg>{{ t('hz.to_map') }}</button>
     </template>
 
     <div v-if="!wide" class="pz-sub">
@@ -177,16 +186,21 @@ onMounted(async () => {
       <p v-if="mode === 'stores'" class="pz-note">{{ t('hz.stores_only') }}</p>
       <div class="mh" :class="{ split: mapOn && wide, maponly: mapOn && !wide }">
         <div v-show="!(mapOn && !wide)" class="mh-list">
-          <div class="ml" :class="{ dim: busy }" data-testid="meetups-list">
+          <div class="ml" :class="{ dim: busy, tiles: wide }" data-testid="meetups-list">
             <template v-if="groups">
               <section v-for="g in groups" :key="g.day" class="day" :data-day="g.day">
                 <h3><b>{{ dayName(g)[0] }}</b><small>{{ dayName(g)[1] }}</small></h3>
                 <div class="grid"><MeetupItem v-for="m in g.items" :key="m.id" :m="m" @mouseenter="hot = m.id" @mouseleave="hot = 0" /></div>
               </section>
             </template>
-            <div v-else class="grid"><MeetupItem v-for="m in list" :key="m.id" :m="m" @mouseenter="hot = m.id" @mouseleave="hot = 0" /></div>
+            <div v-else class="grid"><component :is="wide ? MeetupTile : MeetupItem" v-for="m in list" :key="m.id" :m="m" @mouseenter="hot = m.id" @mouseleave="hot = 0" /></div>
           </div>
-          <div v-if="!list.length" class="card empty" data-testid="meetups-none">{{ ask.past ? t('hz.none_past') : narrowed ? t('hz.none_filtered') : t('hz.none') }}</div>
+          <div v-if="!list.length" class="card empty" data-testid="meetups-none">
+            <span class="em-art" aria-hidden="true"><svg viewBox="0 0 48 48" width="44" height="44" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"><rect x="7" y="10" width="34" height="31" rx="5" /><path d="M7 19h34M16 6v8M32 6v8" /><path d="m19.5 30 3.2 3.2 6.8-6.8" /></svg></span>
+            <b>{{ ask.past ? t('hz.none_past') : narrowed ? t('hz.none_filtered') : t('hz.none') }}</b>
+            <button v-if="narrowed" type="button" class="btn" data-testid="meetups-none-reset" @click="resetAll">{{ t('jb.f.reset') }}</button>
+            <button v-else-if="mode === 'open' && !ask.past" type="button" class="btn primary" data-testid="meetups-none-new" @click="create">{{ t('hz.new') }}</button>
+          </div>
           <button v-if="more" type="button" class="btn block" :disabled="busy" data-testid="meetups-more" @click="load(false)">{{ t('hz.more') }}</button>
         </div>
         <div v-if="mapOn" class="mh-map"><MeetupMap :maps-key="key" :list="pins" :center="mapCenter" :hot="hot" /></div>
@@ -225,17 +239,22 @@ onMounted(async () => {
 .dim { opacity: .6; }
 .mh-list { display: grid; gap: 10px; align-content: start; min-width: 0; }
 .maponly .mh-map { height: max(360px, calc(100dvh - var(--tabbar-h, 56px) - 250px)); }
-/* a computer: the list, and the map beside it all the way down (HZ29) */
-.split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 42%); gap: 16px; align-items: start; }
-.split .mh-map { position: sticky; top: 12px; height: calc(100vh - 220px); min-height: 420px; }
-.split .grid { grid-template-columns: minmax(0, 1fr); }
+/* a computer, the map asked for: the list, and the map beside it all the way down (HZ29) */
+.split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 40%); gap: 18px; align-items: start; }
+.split .mh-map { position: sticky; top: 12px; height: calc(100vh - 160px); min-height: 420px; }
 .ml { display: grid; gap: 6px; }
 .day h3 { display: flex; align-items: baseline; gap: 8px; margin: 10px 2px 8px; font-size: 15px; }
 .day h3 small { font-size: 12.5px; color: var(--muted); font-weight: 400; }
 .grid { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); }
 @media (min-width: 768px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (min-width: 1280px) { .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } .split .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-.empty { text-align: center; color: var(--muted); padding: 28px 12px; }
+/* a computer: cards with their covers, as many across as fit (four on 1440, two beside the map) */
+.tiles .grid { gap: 18px 16px; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); padding-top: 4px; }
+.mapb { margin-inline-start: 4px; }
+.empty { display: grid; justify-items: center; gap: 12px; text-align: center; color: var(--muted); padding: 36px 16px 32px; font-size: 14.5px; }
+.empty b { font-weight: 500; color: #6f5a4b; }
+.em-art { display: grid; place-items: center; width: 76px; height: 76px; border-radius: 50%; background: var(--gold-soft, #fbe7b3); color: #c9962b; }
+.empty .btn { min-width: 132px; }
+@media (min-width: 1024px) { .empty { padding: 64px 16px 60px; font-size: 15.5px; } .em-art { width: 92px; height: 92px; } }
 .mfilt { z-index: 80; }
 .mfilt h4 { margin: 12px 0 6px; font-size: 14px; }
 .mfilt h4:first-child { margin-top: 0; }

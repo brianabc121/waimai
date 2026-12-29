@@ -30,12 +30,19 @@ export interface Entry extends Reachable {
   on?: string[]
   own?: boolean
 }
+// an order learned: in a question that says the phrase, the entries found
+// among these go in this order, in the places they had
+export interface Order { lang: string; phrase: string; entries: string[] }
 export interface Catalog {
   on: boolean
   look: 'pet' | 'plain'
   side: string
   version: string
   entries: Entry[]
+  // "刚才问的是这个吗？" may be asked (docs/HELPER_GROW_DESIGN.md ZS53)
+  teach?: boolean
+  // what people chose first when a phrase finds several (ZS58), learned
+  order?: Order[]
   // the hippo's tips on this side and how often it may say them (§12)
   tips?: Tip[]
   tip_limits?: Limits

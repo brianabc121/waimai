@@ -134,9 +134,14 @@ func TestTgRefusals(t *testing.T) {
 	}
 	_, err = a.ConfirmTgTopup(ctx, admin, p.ID, 0, "", uniq("c"))
 	wantCode(t, err, "TG_TOPUP_DECIDED")
-	// its photo stays used: a photo is of one transfer
+	// its photo is free again (brian 2026-12-28: a wrong amount is sent in
+	// again with the same photo), and used while this one waits
+	p, err = a.SubmitTgTopup(ctx, owner, s.branchID, uniq("tg"), ok)
+	noErr(t, err)
 	_, err = a.SubmitTgTopup(ctx, owner, s.branchID, uniq("tg"), ok)
 	wantCode(t, err, "TG_PROOF_USED")
+	_, err = a.WithdrawTgTopup(ctx, owner, s.branchID, p.ID)
+	noErr(t, err)
 	s.tg(t, "taken back", tgAccts{})
 
 	// rejected with why: nothing booked, nothing more to do with it
@@ -196,7 +201,7 @@ func TestTgRefusals(t *testing.T) {
 	wantCode(t, a.DeleteMerchant(ctx, admin, s.merchantID, name), "TG_OPEN")
 
 	// the store sees what the platform did, not which administrator
-	page, err := a.MerchantTg(ctx, s.branchID, "")
+	page, err := a.MerchantTg(ctx, s.branchID, "", app.TgBefore{})
 	noErr(t, err)
 	if page.Currency != "PHP" || page.Timezone == "" || len(page.Wallets) != 1 || page.Wallets[0].Available != 30000 || page.Wallets[0].PaidIn != 30000 {
 		t.Fatalf("the store's page: %+v", page)
@@ -211,7 +216,7 @@ func TestTgRefusals(t *testing.T) {
 			t.Fatalf("the store sees who booked: %+v", l)
 		}
 	}
-	if len(page.Topups.Topups) != 3 || len(page.Refunds.Refunds) != 2 || len(page.Lines) != 1 {
+	if len(page.Topups.Topups) != 4 || len(page.Refunds.Refunds) != 2 || len(page.Lines) != 1 {
 		t.Fatalf("the store's page: %d top-ups, %d requests, %d lines", len(page.Topups.Topups), len(page.Refunds.Refunds), len(page.Lines))
 	}
 	// the 余额账本 page does not list it (TG50)

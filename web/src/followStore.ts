@@ -4,6 +4,7 @@
 // first thing most customers load, does not bring the plaza's module and
 // every text of following along with them (e2e/pageweight.json); what else
 // that page needs of following it asks for when it is needed.
+import { reactive } from 'vue'
 import { del, get, put } from './api'
 import { extend } from './i18n'
 import type { FollowSource, FollowState, StoreFollow } from './follows'
@@ -20,8 +21,28 @@ extend({
   'cb.fg.toast': ['已关注，店铺送你一张券：{c}', 'Following. The store gave you a coupon: {c}'],
 })
 
+// How many times the reader followed, let go, starred or took off a follower
+// in this visit, on whichever page: a page kept alive ("关注") that finds it
+// moved reads its list again (review bea0966 F30a-4, F30a-5).
+export const followMoves = reactive({ n: 0 })
+export const moved = <T>(done: T): T => { followMoves.n++; return done }
+
+// A page opened from its shared link or poster says so in its address
+// (?via=link, put there by shareLink), and a follow there is counted as
+// "分享链接" (GS14, GS79; review bea0966 F30a-15). It holds for the visit:
+// who scans a poster signs in first and comes back by the plain address.
+export const VIA = 'via=link'
+export const shareLink = (url: string) => url + (url.includes('?') ? '&' : '?') + VIA
+export function openedByLink(id: string): boolean {
+  const key = 'hm.via.' + id
+  try {
+    if (new URLSearchParams(location.search).get('via') === 'link') sessionStorage.setItem(key, '1')
+    return sessionStorage.getItem(key) === '1'
+  } catch { return false }
+}
+
 // post: the post the button is on (a follow from a post counts for its heat)
 export const followStore = (slug: string, on: boolean, source: FollowSource = '', post = 0) =>
-  on ? put<FollowState>(`/customer/favorites/${enc(slug)}${source ? `?source=${source}${source === 'post' && post > 0 ? `&post=${post}` : ''}` : ''}`, {}) : del<FollowState>(`/customer/favorites/${enc(slug)}`)
+  (on ? put<FollowState>(`/customer/favorites/${enc(slug)}${source ? `?source=${source}${source === 'post' && post > 0 ? `&post=${post}` : ''}` : ''}`, {}) : del<FollowState>(`/customer/favorites/${enc(slug)}`)).then(moved)
 // a store's followers, which anyone sees, and whether the reader follows it
 export const storeFollow = (slug: string) => get<StoreFollow>(`/customer/favorites/${enc(slug)}`)

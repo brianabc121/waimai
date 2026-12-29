@@ -32,7 +32,14 @@ type Reason = FailCode
 // country (docs/CASH_CHANGE_DESIGN.md §5.2, LQ4), paid online at the door as it is
 const doorDue = (o: Order, online = false): number => (o.due ?? 0) <= 0 || o.payment_status === 'paid' ? 0
   : online ? o.due ?? 0 : o.cash_due ?? o.due ?? 0
-const changeOf = (o: Order) => props.changes[String(o.id)]?.change ?? 0
+// What the board says of the rider besides the rows. From the send until the
+// server answers it is as it was then: once the first try had gone through,
+// the same money was in "taken before" and in the rows, and the sheet asked
+// for it twice (review bea0966 F14-4).
+type Held = Pick<typeof props, 'before' | 'float' | 'floatBack' | 'changes'>
+const kept = ref<Held | null>(null)
+const now = computed<Held>(() => kept.value ?? props)
+const changeOf = (o: Order) => now.value.changes[String(o.id)]?.change ?? 0
 // The change the customer chose to have put into their balance (docs/CHANGE_TO_BALANCE_DESIGN.md §4.7, LQ16): worked
 // out from what they handed over, as the server does; its cash comes back with the order's. Such an order's row
 // starts at the note they said, and what was handed over goes to the server with it.
@@ -47,7 +54,7 @@ const rowOf = (o: Order): Row => ({ o, outcome: 'delivered', pay: 'cash', got: S
 const rows = reactive<Row[]>(props.orders.map(rowOf))
 // the board was read again: an order the rider finished on the phone leaves, one whose amount changed is
 // collected in full again
-watch(() => props.orders, os => { if (!lost.value) follow(os) })
+watch(() => props.orders, os => { if (!lost.value && !busy.value) follow(os) })
 function follow(os: Order[]) {
   for (let i = rows.length - 1; i >= 0; i--) {
     const o = os.find(x => x.id === rows[i].o.id)
@@ -98,9 +105,9 @@ const anyStore = computed(() => rows.some(r => stores(r.o)))
 // what the order brings back: the cash taken, what went into the balance and the change (PS10, LQ16); not
 // delivered, the change alone
 const backOf = (r: Row) => takenOf(r) + storeOf(r) + changeOf(r.o)
-const owed = computed(() => props.before + rows.reduce((s, r) => s + backOf(r), 0))
+const owed = computed(() => now.value.before + rows.reduce((s, r) => s + backOf(r), 0))
 // the change of orders the rider still carries that are not on this sheet (given, not picked up yet)
-const still = computed(() => Math.max(0, props.float - props.floatBack - rows.reduce((s, r) => s + changeOf(r.o), 0)))
+const still = computed(() => Math.max(0, now.value.float - now.value.floatBack - rows.reduce((s, r) => s + changeOf(r.o), 0)))
 const ready = computed(() => rows.every(r => r.outcome === 'failed' ? !!reasonOf(r)
   : doorDue(r.o) === 0 || (r.pay === 'online' ? !!r.channel : !badGot(r))))
 
@@ -124,9 +131,11 @@ const sent = ref(0)
 const tries = sameAgain<Record<string, unknown>>()
 // While the request is on its way the sheet stays: its answer says which
 // orders were skipped and whether the money was taken, and a sheet closed
-// would show none of it (review 21f1e0c F14-7).
+// would show none of it (review 21f1e0c F14-7). While the answer is lost the
+// request to send again is kept here alone: a tap beside the sheet does not
+// close it, and its button asks first (review bea0966 F14-3).
 function shut() {
-  if (busy.value) return
+  if (busy.value || lost.value && !confirm(t('dsp.fin.lost_shut'))) return
   if (done.value) emit('done', '')
   else emit('close')
 }
@@ -145,6 +154,7 @@ async function go() {
   }
   if (keeps.value) body.counted = toMinor(counted.value)
   const x = tries.take(body)
+  kept.value ??= { before: props.before, float: props.float, floatBack: props.floatBack, changes: props.changes }
   busy.value = true; error.value = ''; sent.value = rows.length
   try {
     const res = await post<FinishResult>(`/merchant/branches/${props.branchId}/riders/${props.riderId}/finish`, x.body,
@@ -166,7 +176,7 @@ async function go() {
   } catch (e) {
     if (tries.failed(e, x)) { lost.value = true; error.value = t('dsp.fin.lost'); return }
     // the server said no: the rows are the board's again
-    if (lost.value) { lost.value = false; follow(props.orders) }
+    lost.value = false; kept.value = null; follow(props.orders)
     const d = e instanceof ApiError ? e.details as Record<string, unknown> | undefined : undefined
     if (e instanceof ApiError && e.code === 'AMOUNT_CHANGED') {
       error.value = t('dsp.bk.changed', { no: String(d?.public_no ?? '') })
@@ -175,7 +185,9 @@ async function go() {
       // the change of one of them cannot go into the balance (any more: the switch, or another desk filled what was
       // left of the customer's most): said in words, and the board read again, so that the sheet works out what
       // comes back anew (review d70f746 F14-2)
-      const why = apiChangeError(e.code, d, props.currency)
+      // for the desk, whose sheet has no other way to pick: that one's change is given in cash (review bea0966 F14-9:
+      // it read what the checkout tells the customer)
+      const why = e.code === 'GIVEN_NEEDED' ? apiChangeError(e.code, d, props.currency) : t('dsp.fin.change_cash')
       error.value = d?.public_no ? t('dsp.err_no', { no: String(d.public_no), s: why }) : why
       emit('changed')
     } else error.value = d?.public_no ? t('dsp.err_no', { no: String(d.public_no), s: (e as Error).message }) : (e as Error).message
@@ -184,7 +196,7 @@ async function go() {
 </script>
 
 <template>
-  <div class="d-mask" @click.self="shut">
+  <div class="d-mask" @click.self="lost || shut()">
     <div class="d-dlg fin" data-testid="dp-back-sheet">
       <h3>{{ t('dsp.fin.title', { name, n: done ? sent : rows.length }) }}</h3>
       <div v-if="error" class="banner bad" data-testid="dp-back-error">{{ error }}</div>
@@ -234,8 +246,8 @@ async function go() {
               <input v-model="r.note" class="input" maxlength="150" :placeholder="t('dsp.fail_note')">
             </template>
           </div>
-          <div v-if="before > 0" class="fin-r before" data-testid="dp-back-before">
-            <div class="fin-l" :class="{ s5: anyStore }"><span class="fin-no">{{ t('dsp.fin.before') }}</span><span></span><span v-if="anyStore"></span><span></span><b class="d-money">{{ money(before, currency) }}</b></div>
+          <div v-if="now.before > 0" class="fin-r before" data-testid="dp-back-before">
+            <div class="fin-l" :class="{ s5: anyStore }"><span class="fin-no">{{ t('dsp.fin.before') }}</span><span></span><span v-if="anyStore"></span><span></span><b class="d-money">{{ money(now.before, currency) }}</b></div>
           </div>
         </div>
         <p v-if="still > 0" class="muted small" data-testid="dp-back-still">{{ t('rf.b.still', { s: money(still, currency) }) }}</p>

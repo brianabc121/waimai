@@ -193,7 +193,7 @@ extend({
   'cy.hits': ['命中词', 'Words found'],
   'cy.kind_post': ['动态', 'Post'], 'cy.kind_comment': ['评论', 'Comment'], 'cy.kind_person': ['个人主页（昵称和头像）', 'Page (name and picture)'],
   'cy.under': ['在这条动态下：', 'Under the post:'],
-  'cy.status.preparing': ['视频准备中', 'Video on its way'],
+  'cy.status.scheduled': ['定了时间，还没发出', 'Timed, not out yet'], 'cy.status.preparing': ['视频准备中', 'Video on its way'],
   // a post's long video (docs/PLAZA_VIDEO_DESIGN.md §10.3)
   'cy.k_video': ['视频', 'Videos'], 'cy.videos': ['视频', 'Videos'],
   'cy.video_late': ['{n} 条视频等了超过 24 小时', '{n} videos have waited for more than 24 hours'],

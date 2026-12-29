@@ -12,11 +12,11 @@ package app
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
+	"crypto/hmac"
+	"crypto/sha256"
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
-	"hash/fnv"
 	"log"
 	"net/http"
 	"net/netip"
@@ -50,8 +50,8 @@ const (
 	// blocked a template for every store (review 21f1e0c B31+B32-2, B39-1).
 	// Fewer addresses than this is told to the platform and blocks nothing.
 	themeWatchSources = 5
-	// themeSourceBad: the broken opens of one address the watch counts, an
-	// hour and template version: the rest of what it tells of are written
+	// themeSourceBad: the broken opens of one address the watch counts, over
+	// the two hours it looks at, of a template version: the rest of what it tells of are written
 	// down but block nothing (review d70f746 B38…-6: five guests' broken
 	// opens and one made-up beacon of fifty took a template off every store)
 	themeSourceBad = 3
@@ -88,9 +88,10 @@ type themeStatKey struct {
 
 type themeTally struct {
 	opens, errors, fallbacks, adds, checkouts int
-	// counted: the broken ones as the watch counts them (themeSourceBad)
-	counted int
-	ms      [len(ThemeMsBuckets) + 1]int
+	// from: the broken ones as the watch counts them (themeSourceBad), by
+	// the address each came from (source)
+	from map[int64]int
+	ms   [len(ThemeMsBuckets) + 1]int
 }
 
 func (t *themeTally) add(o *themeTally) {
@@ -99,7 +100,12 @@ func (t *themeTally) add(o *themeTally) {
 	t.fallbacks += o.fallbacks
 	t.adds += o.adds
 	t.checkouts += o.checkouts
-	t.counted += o.counted
+	for src, n := range o.from {
+		if t.from == nil {
+			t.from = map[int64]int{}
+		}
+		t.from[src] += n
+	}
 	for i := range t.ms {
 		t.ms[i] += o.ms[i]
 	}
@@ -111,12 +117,10 @@ type ThemeStats struct {
 	logf   func(string, ...any)
 	mu     sync.Mutex
 	counts map[themeStatKey]*themeTally
-	// bad: the addresses that told of a broken open of a template version
-	// this hour and the one before, as a number made of each with salt (the
-	// addresses themselves are not kept, here or in the database: only how
-	// many there were), and how many of its broken opens were counted
-	bad  map[themeStatKey]map[uint64]int
-	salt [8]byte
+	// bad: the addresses that told this server of a broken open of a template
+	// version this hour and the one before, as source makes them, and how
+	// many of its broken opens were counted
+	bad map[themeStatKey]map[int64]int
 	// Now is the clock (tests set it)
 	Now func() time.Time
 }
@@ -126,23 +130,28 @@ func (a *App) NewThemeStats(logf func(string, ...any)) *ThemeStats {
 	if logf == nil {
 		logf = log.Printf
 	}
-	s := &ThemeStats{app: a, logf: logf, counts: map[themeStatKey]*themeTally{}, bad: map[themeStatKey]map[uint64]int{}, Now: time.Now}
-	_, _ = rand.Read(s.salt[:])
-	return s
+	return &ThemeStats{app: a, logf: logf, counts: map[themeStatKey]*themeTally{}, bad: map[themeStatKey]map[int64]int{}, Now: time.Now}
 }
 
 // source is the address a beacon came from as the watch counts it: an IPv6
-// address by its /64 (one line has all of those), anything else as it is.
-func (s *ThemeStats) source(addr string) uint64 {
+// address by its /64 (one line has all of those), anything else as it is;
+// made a number with the site's secret, the same on every server, that says
+// nothing of the address. theme_bad_opens keeps it for the hours watched.
+func (s *ThemeStats) source(addr string) int64 {
+	h := hmac.New(sha256.New, s.app.Secret)
+	h.Write([]byte("theme-source:" + addrLine(addr)))
+	return int64(binary.BigEndian.Uint64(h.Sum(nil)))
+}
+
+// addrLine is the line an address is of: an IPv6 one's /64, which its
+// holder picks any address of; anything else as it is.
+func addrLine(addr string) string {
 	if ip, err := netip.ParseAddr(addr); err == nil && ip.Is6() && !ip.Is4In6() {
 		if p, err := ip.Prefix(64); err == nil {
-			addr = p.String()
+			return p.String()
 		}
 	}
-	h := fnv.New64a()
-	h.Write(s.salt[:])
-	h.Write([]byte(addr))
-	return binary.BigEndian.Uint64(h.Sum(nil))
+	return addr
 }
 
 func themeMsBucket(ms int) int {
@@ -194,14 +203,14 @@ func (s *ThemeStats) NoteFrom(b ThemeBeacon, addr string) int {
 		if bad := max(e.Errors, e.Fallbacks); bad > 0 {
 			from := s.bad[k]
 			if from == nil {
-				from = map[uint64]int{}
+				from = map[int64]int{}
 				s.bad[k] = from
 			}
 			src := s.source(addr)
 			had, known := from[src]
-			if known || len(from) < themeSourcesKept {
-				t.counted = min(bad, themeSourceBad-had)
-				from[src] = had + t.counted
+			if n := min(bad, themeSourceBad-had); n > 0 && (known || len(from) < themeSourcesKept) {
+				t.from = map[int64]int{src: n}
+				from[src] = had + n
 			}
 		}
 		if c := s.counts[k]; c != nil {
@@ -224,16 +233,12 @@ func (s *ThemeStats) Flush(ctx context.Context) error {
 	s.mu.Lock()
 	counts := s.counts
 	s.counts = map[themeStatKey]*themeTally{}
-	// how many addresses told of broken opens, as it stands (the hour's
-	// addresses stay until the hour after is over)
-	sources := map[themeStatKey]int{}
+	// the hour's addresses stay until the hour after is over
 	old := s.Now().UTC().Truncate(time.Hour).Add(-time.Hour)
-	for k, from := range s.bad {
+	for k := range s.bad {
 		if k.hour.Before(old) {
 			delete(s.bad, k)
-			continue
 		}
-		sources[k] = len(from)
 	}
 	s.mu.Unlock()
 	if len(counts) == 0 {
@@ -241,16 +246,26 @@ func (s *ThemeStats) Flush(ctx context.Context) error {
 	}
 	b := &pgx.Batch{}
 	for k, c := range counts {
-		// bad_sources: the most any one server counted (the same address at
-		// two servers is not counted twice)
-		b.Queue(`INSERT INTO theme_stats_hourly AS t (theme, version, hour, opens, errors, fallbacks, adds, checkouts, ms, bad_sources, bad_counted)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+		b.Queue(`INSERT INTO theme_stats_hourly AS t (theme, version, hour, opens, errors, fallbacks, adds, checkouts, ms)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
 			ON CONFLICT (theme, version, hour) DO UPDATE SET opens = t.opens + excluded.opens, errors = t.errors + excluded.errors,
 				fallbacks = t.fallbacks + excluded.fallbacks, adds = t.adds + excluded.adds, checkouts = t.checkouts + excluded.checkouts,
 				ms = ARRAY(SELECT coalesce(t.ms[i], 0) + coalesce(excluded.ms[i], 0)
-					FROM generate_series(1, greatest(cardinality(t.ms), cardinality(excluded.ms))) i ORDER BY i),
-				bad_sources = greatest(t.bad_sources, excluded.bad_sources), bad_counted = t.bad_counted + excluded.bad_counted`,
-			k.theme, k.version, k.hour, c.opens, c.errors, c.fallbacks, c.adds, c.checkouts, c.ms[:], sources[k], c.counted)
+					FROM generate_series(1, greatest(cardinality(t.ms), cardinality(excluded.ms))) i ORDER BY i)`,
+			k.theme, k.version, k.hour, c.opens, c.errors, c.fallbacks, c.adds, c.checkouts, c.ms[:])
+		if len(c.from) == 0 {
+			continue
+		}
+		srcs, ns := make([]int64, 0, len(c.from)), make([]int32, 0, len(c.from))
+		for src, n := range c.from {
+			srcs, ns = append(srcs, src), append(ns, int32(n))
+		}
+		// an address is counted so many times whichever servers it told, and
+		// whether they were started again since (review bea0966 B38…-6)
+		b.Queue(`INSERT INTO theme_bad_opens AS t (theme, version, hour, source, n)
+			SELECT $1, $2, $3, x.source, least(x.n, $6) FROM unnest($4::bigint[], $5::int[]) x(source, n) ORDER BY x.source
+			ON CONFLICT (theme, version, hour, source) DO UPDATE SET n = least(t.n + excluded.n, $6)`,
+			k.theme, k.version, k.hour, srcs, ns, themeSourceBad)
 	}
 	if err := s.app.DB.SendBatch(ctx, b).Close(); err != nil {
 		s.mu.Lock()
@@ -459,7 +474,7 @@ func (al ThemeAlert) Text() string {
 		return fmt.Sprintf("店铺模板 %s %s 自动停用：%d 次打开里 %d 次出错换成了经典（%s），%d 家店退回经典",
 			name, al.Version, factInt(f, "opens"), factInt(f, "bad"), share(factInt(f, "bad"), factInt(f, "opens")), factInt(f, "stores"))
 	case "few_sources":
-		if _, few := f["trial_stores"]; few {
+		if _, few := f["trial_stores"]; few && factInt(f, "sources") < factInt(f, "need") {
 			return fmt.Sprintf("店铺模板 %s %s（试用中，%d 家店）：%d 次打开里 %d 次出错（%s），出错只来自 %d 个网络地址。一家店的设备通常共用一个地址，试用的店又少，所以没有自动停用；可能真的坏了，请尽快看一下，要停就在后台手动停用",
 				name, al.Version, factInt(f, "trial_stores"), factInt(f, "opens"), factInt(f, "bad"), share(factInt(f, "bad"), factInt(f, "opens")), factInt(f, "sources"))
 		}
@@ -522,14 +537,19 @@ func (a *App) ThemeWatchAt(ctx context.Context, now time.Time) (int, error) {
 				continue
 			}
 			w := watched{key: d.Key, version: d.Version}
-			// the addresses of the two hours are not added up: the same ones
-			// may have told in both
-			err := tx.QueryRow(ctx, `SELECT coalesce(sum(s.opens), 0), coalesce(sum(s.errors), 0), coalesce(sum(s.fallbacks), 0),
-					coalesce(max(s.bad_sources), 0), coalesce(sum(s.bad_counted), 0)
+			err := tx.QueryRow(ctx, `SELECT coalesce(sum(s.opens), 0), coalesce(sum(s.errors), 0), coalesce(sum(s.fallbacks), 0)
 				FROM themes t JOIN theme_stats_hourly s ON s.theme = t.key AND s.version = $2
 				WHERE t.key = $1 AND t.state IN ('trial', 'listed') AND s.hour >= $3 AND (t.watch_from IS NULL OR s.hour >= t.watch_from)`,
-				d.Key, d.Version, hour.Add(-time.Hour)).Scan(&w.opens, &w.e, &w.f, &w.sources, &w.counted)
+				d.Key, d.Version, hour.Add(-time.Hour)).Scan(&w.opens, &w.e, &w.f)
 			if err != nil {
+				return err
+			}
+			// an address that told in both hours is one, and counted so many
+			// times over the two
+			if err := tx.QueryRow(ctx, `SELECT count(*), coalesce(sum(least(x.n, $4)), 0) FROM (SELECT s.source, sum(s.n) AS n
+					FROM themes t JOIN theme_bad_opens s ON s.theme = t.key AND s.version = $2
+					WHERE t.key = $1 AND s.hour >= $3 AND (t.watch_from IS NULL OR s.hour >= t.watch_from) GROUP BY s.source) x`,
+				d.Key, d.Version, hour.Add(-time.Hour), themeSourceBad).Scan(&w.sources, &w.counted); err != nil {
 				return err
 			}
 			list = append(list, w)
@@ -584,6 +604,10 @@ func (a *App) ThemeWatchAt(ctx context.Context, now time.Time) (int, error) {
 			}
 			blocked = append(blocked, w.key)
 			n++
+		}
+		// the addresses of the hours watched, no longer
+		if _, err := tx.Exec(ctx, `DELETE FROM theme_bad_opens WHERE hour < $1`, hour.Add(-time.Hour)); err != nil {
+			return err
 		}
 		// the cart to checkout, the hour before against the same hour a week before
 		prev := hour.Add(-time.Hour)

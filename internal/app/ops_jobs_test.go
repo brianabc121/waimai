@@ -63,14 +63,14 @@ func TestOpsJobs(t *testing.T) {
 	admin := opsAdmin(t)
 
 	// the key's address, with its secret shown once
-	_, _, err := a.AdminSetOpsWebhook(ctx, admin, k.ID, "http://hooks.example.com/ops", false)
+	_, _, err := a.AdminSetOpsWebhook(ctx, admin, k.ID, "http://hooks.example.com/ops", false, "password1")
 	wantCode(t, err, "VALIDATION")
-	kk, secret, err := a.AdminSetOpsWebhook(ctx, admin, k.ID, "https://hooks.example.com/ops", false)
+	kk, secret, err := a.AdminSetOpsWebhook(ctx, admin, k.ID, "https://hooks.example.com/ops", false, "password1")
 	noErr(t, err)
 	if !strings.HasPrefix(secret, "whsec_") || kk.WebhookURL != "https://hooks.example.com/ops" || kk.WebhookHint != "whsec_…"+secret[len(secret)-4:] {
 		t.Fatalf("the address: %+v %q", kk, secret)
 	}
-	if _, again, err := a.AdminSetOpsWebhook(ctx, admin, k.ID, "https://hooks.example.com/ops", false); err != nil || again != "" {
+	if _, again, err := a.AdminSetOpsWebhook(ctx, admin, k.ID, "https://hooks.example.com/ops", false, "password1"); err != nil || again != "" {
 		t.Fatalf("the same address keeps its secret: %q %v", again, err)
 	}
 	tg, err := a.OpsHookTargetOf(ctx, k.ID)
@@ -205,7 +205,7 @@ func TestOpsJobs(t *testing.T) {
 		t.Fatalf("the tries: %v", got)
 	}
 	// no address: nothing more is told, what waits is given up
-	_, _, err = a.AdminSetOpsWebhook(ctx, admin, k.ID, "", false)
+	_, _, err = a.AdminSetOpsWebhook(ctx, admin, k.ID, "", false, "password1")
 	noErr(t, err)
 	if tg, _ := a.OpsHookTargetOf(ctx, k.ID); tg.Working {
 		t.Fatalf("no address: %+v", tg)

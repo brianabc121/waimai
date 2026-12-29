@@ -43,6 +43,7 @@ var (
 	errViewingNotFound = Err(http.StatusNotFound, "HOUSE_VIEWING_NOT_FOUND", "no such visit")
 	errViewingOpen     = Err(http.StatusConflict, "HOUSE_VIEWING_OPEN", "a visit is asked already in this conversation")
 	errViewingAnswered = Err(http.StatusConflict, "HOUSE_VIEWING_ANSWERED", "this visit was answered already")
+	errViewingPast     = Err(http.StatusConflict, "HOUSE_VIEWING_PAST", "the time of this visit has passed")
 )
 
 const houseViewingNoteMax = 100
@@ -118,7 +119,7 @@ func (a *App) AskHouseViewing(ctx context.Context, customerID int64, code string
 		err := tx.QueryRow(ctx, `SELECT id, coalesce(customer_id, 0), coalesce(branch_id, 0), status, phase, country_code, plaza_id, expires_at > now(),
 				branch_id IS NULL OR `+houseStoreLiveSQL+` FROM house_listings h WHERE code=$1 FOR NO KEY UPDATE`, code).
 			Scan(&id, &owner, &store, &status, &phase, &country, &plazaID, &current, &live)
-		if isNoRows(err) || owner == 0 && store == 0 || !live {
+		if isNoRows(err) || err == nil && (owner == 0 && store == 0 || !live) {
 			return errHouseNotFound
 		}
 		if err != nil {
@@ -133,6 +134,20 @@ func (a *App) AskHouseViewing(ctx context.Context, customerID int64, code string
 			return err
 		}
 		isNew := threadID == 0
+		if !isNew && in.ClientID != "" {
+			// the retry of one asked already is answered as it was, before the
+			// checks of a new one (review bea0966 B51c-7: the last of the most
+			// at once was refused though it was in the conversation)
+			err := tx.QueryRow(ctx, `SELECT m.id FROM deal_messages m JOIN house_viewings v ON v.message_id = m.id
+				WHERE m.thread_id=$1 AND m.sender='customer' AND m.client_id=$2`, threadID, in.ClientID).Scan(&out.SentDeal.ID)
+			if err == nil {
+				out.ID = threadID
+				return nil
+			}
+			if !isNoRows(err) {
+				return err
+			}
+		}
 		if isNew {
 			if err := a.mayStartHouseDeal(ctx, tx, r, cr, customerID, owner, status, phase, country, plazaID, current); err != nil {
 				return err
@@ -176,28 +191,17 @@ func (a *App) AskHouseViewing(ctx context.Context, customerID int64, code string
 				return err
 			}
 		}
-		if in.ClientID != "" {
-			// the retry of one asked already
-			var vid int64
-			err := tx.QueryRow(ctx, `SELECT v.id FROM house_viewings v JOIN deal_messages m ON m.id = v.message_id WHERE m.thread_id=$1 AND m.sender='customer' AND m.client_id=$2`,
-				threadID, in.ClientID).Scan(&vid)
-			if err == nil {
-				return tx.QueryRow(ctx, `SELECT message_id FROM house_viewings WHERE id=$1`, vid).Scan(&out.SentDeal.ID)
-			}
-			if !isNoRows(err) {
-				return err
-			}
-		}
 		var vid int64
-		err = tx.QueryRow(ctx, `INSERT INTO house_viewings (house_id, thread_id, customer_id, at, people, note) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
-			id, threadID, customerID, in.At.UTC(), in.People, in.Note).Scan(&vid)
+		err = tx.QueryRow(ctx, `INSERT INTO house_viewings (house_id, thread_id, customer_id, at, people) VALUES ($1,$2,$3,$4,$5) RETURNING id`,
+			id, threadID, customerID, in.At.UTC(), in.People).Scan(&vid)
 		if isUnique(err, "") {
 			return errViewingOpen
 		}
 		if err != nil {
 			return err
 		}
-		// the note is the message's body, sealed like what people write (chat_seal.go)
+		// the note is the message's body, sealed like what people write
+		// (chat_seal.go), and is kept nowhere else (review bea0966 B51c-12)
 		card := viewingCard{ID: vid, At: in.At.UTC(), People: in.People, State: "asked", By: "customer"}
 		m := dealMsg{Kind: "viewing", Body: in.Note, Data: card, Client: in.ClientID, AlertKey: "viewing"}
 		if isNew {
@@ -229,6 +233,17 @@ func (a *App) AnswerHouseViewing(ctx context.Context, p DealParty, viewingID int
 	in.Note = strings.TrimSpace(in.Note)
 	if utf8.RuneCountInString(in.Note) > houseViewingNoteMax {
 		return ErrValidation("a reason is 100 characters at most")
+	}
+	// a reason is read in the conversation: it meets what a message there
+	// does (review bea0966 B51c-3)
+	var tags []string
+	if in.Note != "" {
+		din := DealIn{Body: in.Note}
+		var err error
+		if tags, err = a.dealText(ctx, &din); err != nil {
+			return err
+		}
+		in.Note = din.Body
 	}
 	rules, err := a.channelRules(ctx)
 	if err != nil {
@@ -262,7 +277,7 @@ func (a *App) AnswerHouseViewing(ctx context.Context, p DealParty, viewingID int
 		switch {
 		case in.Do == "confirm" && lister && state == "asked", in.Do == "accept" && !lister && state == "offered":
 			if at.Before(time.Now()) {
-				return Err(http.StatusConflict, "HOUSE_VIEWING_PAST", "the time of this visit has passed")
+				return errViewingPast
 			}
 			next = "confirmed"
 		case in.Do == "offer" && lister && (state == "asked" || state == "offered"):
@@ -273,6 +288,12 @@ func (a *App) AnswerHouseViewing(ctx context.Context, p DealParty, viewingID int
 		case in.Do == "decline" && lister && (state == "asked" || state == "offered"):
 			next = "declined"
 		case in.Do == "cancel" && (state == "asked" || state == "offered" || state == "confirmed"):
+			// its time passed, a visit agreed on was kept or not: what the
+			// visitor says of it and whether they came go by it, and it is not
+			// taken back (review bea0966 B51c-2)
+			if state == "confirmed" && !at.After(time.Now()) {
+				return errViewingPast
+			}
 			if state == "confirmed" && in.Note == "" {
 				return ErrValidation("say why it is called off")
 			}
@@ -286,21 +307,24 @@ func (a *App) AnswerHouseViewing(ctx context.Context, p DealParty, viewingID int
 		if next == "cancelled" {
 			by = side
 		}
-		if _, err := tx.Exec(ctx, `UPDATE house_viewings SET state=$2, at=$3, cancel_by=$4, cancel_note=$5, updated_at=now() WHERE id=$1`,
-			viewingID, next, newAt, by, cutText(in.Note, houseViewingNoteMax)); err != nil {
-			return err
-		}
 		if msgID != 0 {
 			if _, err := tx.Exec(ctx, `UPDATE deal_messages SET data = data || jsonb_build_object('state', $2::text, 'at', $3::timestamptz) WHERE id=$1`,
 				msgID, next, newAt); err != nil {
 				return err
 			}
 		}
-		ev := map[string]any{"event": "viewing_" + next, "about": msgID, "at": newAt}
-		if in.Note != "" {
-			ev["note"] = in.Note
+		// the reason is the event's body, sealed, and the visit points at it
+		tags = dealTagsFor(t.Kind, tags)
+		evID, err := a.postDeal(ctx, tx, t, dealMsg{Sender: side, By: p.UserID, Kind: "event", Body: in.Note, Risk: tags,
+			Data: map[string]any{"event": "viewing_" + next, "about": msgID, "at": newAt}})
+		if err != nil {
+			return err
 		}
-		if _, err := a.postDeal(ctx, tx, t, dealMsg{Sender: side, By: p.UserID, Kind: "event", Data: ev}); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE house_viewings SET state=$2, at=$3, cancel_by=$4, answer_id=CASE WHEN $6 THEN $5::bigint END, updated_at=now() WHERE id=$1`,
+			viewingID, next, newAt, by, evID, in.Note != ""); err != nil {
+			return err
+		}
+		if err := a.warnDeal(ctx, tx, p, t, evID, tags); err != nil {
 			return err
 		}
 		return enqueue(ctx, tx, "deal_alert", dealAlertJob{ThreadID: t.ID, To: otherSide(side), Key: "viewing"})
@@ -332,25 +356,30 @@ type HouseViewing struct {
 	brand    int64
 }
 
-const houseViewingCols = `v.id, v.thread_id, v.at, v.people, v.note, v.state, v.cancel_by, v.cancel_note, v.came, v.asked_at IS NOT NULL,
+// the note and the reason are the words of the visit's messages, sealed there
+const houseViewingCols = `v.id, v.thread_id, v.at, v.people, coalesce(v.message_id, 0), (SELECT m.sealed FROM deal_messages m WHERE m.id = v.message_id AND m.status <> 'removed'),
+	v.state, v.cancel_by, coalesce(v.answer_id, 0), (SELECT m.sealed FROM deal_messages m WHERE m.id = v.answer_id AND m.status <> 'removed'), v.came, v.asked_at IS NOT NULL,
 	v.customer_id, coalesce(h.customer_id, 0), coalesce(h.brand_id, 0), coalesce(u.display_name, ''), ` + housePinCols + `,
 	f.answer, f.differs, f.missed, f.note, f.reply, f.created_at`
 
-func scanHouseViewing(r pgx.CollectableRow) (*HouseViewing, error) {
+func (a *App) scanHouseViewing(r pgx.CollectableRow) (*HouseViewing, error) {
 	v := &HouseViewing{}
-	var photos []byte
+	var photos, asked, answered []byte
+	var askedID, answeredID int64
 	var status string
 	var current bool
 	var answer, missed, note, reply *string
 	var differs []string
 	var fat *time.Time
-	err := r.Scan(&v.ID, &v.ThreadID, &v.At, &v.People, &v.Note, &v.State, &v.CancelBy, &v.Reason, &v.Came, &v.Asked,
-		&v.customer, &v.owner, &v.brand, &v.Agent, &v.House.Code, &v.House.Deal, &v.House.Kind, &v.House.Title, &v.House.Price, &v.House.Currency,
+	err := r.Scan(&v.ID, &v.ThreadID, &v.At, &v.People, &askedID, &asked, &v.State, &v.CancelBy, &answeredID, &answered, &v.Came, &v.Asked,
+		&v.customer, &v.owner, &v.brand, &v.Agent, &v.House.Code, &v.House.Deal, &v.House.BizDeal, &v.House.Kind, &v.House.Title, &v.House.Price, &v.House.Currency,
 		&v.House.Phase, &photos, &status, &current, &answer, &differs, &missed, &note, &reply, &fat)
 	if err != nil {
 		return nil, err
 	}
 	v.House.fill(photos, status, current)
+	v.Note = a.words(context.Background(), "deal_messages", askedID, "", asked)
+	v.Reason = a.words(context.Background(), "deal_messages", answeredID, "", answered)
 	if answer != nil {
 		v.Feedback = &HouseSaid{Answer: *answer, Differs: differs, Missed: *missed, Note: *note, Reply: *reply, At: *fat}
 	}
@@ -406,24 +435,26 @@ func (a *App) MyHouseViewings(ctx context.Context, customerID int64) ([]*HouseVi
 	if err != nil {
 		return nil, err
 	}
-	list, err := pgx.CollectRows(rows, scanHouseViewing)
+	list, err := pgx.CollectRows(rows, a.scanHouseViewing)
 	if err != nil {
 		return nil, err
 	}
 	return list, dressHouseViewings(ctx, a.DB, list, func(v *HouseViewing) bool { return v.customer == customerID })
 }
 
-// StoreHouseViewings are the visits of a store's homes, the coming first
-// (one agent's when agent is not 0).
+// StoreHouseViewings are the visits of a store's homes (one agent's when
+// agent is not 0): those coming first, the next at the top, then those
+// past, the latest at the top.
 func (a *App) StoreHouseViewings(ctx context.Context, branchID, agent int64) ([]*HouseViewing, error) {
 	rows, err := a.DB.Query(ctx, `SELECT `+houseViewingCols+` FROM house_viewings v JOIN house_listings h ON h.id = v.house_id
 		LEFT JOIN users u ON u.id = h.agent_user_id LEFT JOIN house_feedback f ON f.viewing_id = v.id
 		WHERE h.branch_id = $1 AND ($2 = 0 OR h.agent_user_id = $2) AND v.at > now() - interval '60 days'
-		ORDER BY v.state IN ('asked', 'offered', 'confirmed') AND v.at > now() DESC, v.at LIMIT 200`, branchID, agent)
+		ORDER BY v.state IN ('asked', 'offered', 'confirmed') AND v.at > now() DESC,
+			CASE WHEN v.state IN ('asked', 'offered', 'confirmed') AND v.at > now() THEN v.at END, v.at DESC LIMIT 200`, branchID, agent)
 	if err != nil {
 		return nil, err
 	}
-	list, err := pgx.CollectRows(rows, scanHouseViewing)
+	list, err := pgx.CollectRows(rows, a.scanHouseViewing)
 	if err != nil {
 		return nil, err
 	}
@@ -478,19 +509,24 @@ func (a *App) SayHouseViewing(ctx context.Context, customerID, viewingID int64, 
 	if in.Answer != "missed" {
 		in.Missed = ""
 	}
+	// same and differs show on the home's page; the rest go to the platform,
+	// where the number of someone who asked for money first is of use
 	if in.Note != "" {
-		tc, err := a.checkText(ctx, in.Note, false)
-		if err != nil {
+		if err := a.houseSaidText(ctx, in.Note, in.Answer == "same" || in.Answer == "differs"); err != nil {
 			return err
 		}
-		if tc.Block {
-			return errBlocked(tc.BlockRule)
-		}
 	}
-	var houseID, ownerID int64
-	var code, title string
-	err := a.inTx(ctx, func(tx pgx.Tx) error {
-		var state string
+	rules, err := a.channelRules(ctx)
+	if err != nil {
+		return err
+	}
+	r, err := houseRules(ctx, a.DB)
+	if err != nil {
+		return err
+	}
+	return a.inTx(ctx, func(tx pgx.Tx) error {
+		var houseID, ownerID int64
+		var code, title, state string
 		var at time.Time
 		var threadID int64
 		err := tx.QueryRow(ctx, `SELECT v.house_id, v.state, v.at, v.thread_id, h.code, h.title, coalesce(h.customer_id, 0) FROM house_viewings v
@@ -531,15 +567,13 @@ func (a *App) SayHouseViewing(ctx context.Context, customerID, viewingID int64, 
 					Body: title, BodyEn: title, Link: "/me/viewings?said=" + idStr(viewingID), Key: "homes.said_differs", Args: map[string]string{"title": title}})
 			}
 		}
-		return err
-	})
-	if err != nil {
-		return err
-	}
-	// not this home, no such home, money first: a report (FY38), and "no such
-	// home" weighs two in 有人说已经租出了 (FY50)
-	switch in.Answer {
-	case "fake", "pay_first":
+		if err != nil || in.Answer != "fake" && in.Answer != "pay_first" {
+			return err
+		}
+		// not this home, no such home, money first: a report (FY38), and "no
+		// such home" weighs two in 有人说已经租出了 (FY50); with the word
+		// itself, or neither, and whatever they reported today (review bea0966
+		// B51c-19)
 		reason := "fake"
 		if in.Answer == "pay_first" {
 			reason = "fee"
@@ -548,15 +582,38 @@ func (a *App) SayHouseViewing(ctx context.Context, customerID, viewingID int64, 
 		if in.Note != "" {
 			note += "。" + in.Note
 		}
-		if err := a.ReportHire(ctx, Reporter{CustomerID: customerID}, ReportIn{Kind: "house", ID: houseID, Reason: reason, Note: cutText(note, 500)}); err != nil &&
-			!slices.Contains([]string{"NOT_FOUND", "DAILY_LIMIT", "ALREADY_REPORTED"}, errCode(err)) {
+		if err := a.reportIn(ctx, tx, rules, Reporter{CustomerID: customerID}, ReportIn{Kind: "house", ID: houseID, Reason: reason, Note: cutText(note, 500)}, true); err != nil &&
+			errCode(err) != "NOT_FOUND" {
 			return err
 		}
 		if in.Answer == "fake" {
-			if err := a.sayHouseGone(ctx, customerID, code, "gone", 2); err != nil && !slices.Contains([]string{"HOUSE_NOT_FOUND", "HOUSE_ENDED"}, errCode(err)) {
+			if err := sayHouseGoneIn(ctx, tx, r, customerID, code, "gone", 2); err != nil && !slices.Contains([]string{"HOUSE_NOT_FOUND", "HOUSE_ENDED"}, errCode(err)) {
 				return err
 			}
 		}
+		return nil
+	})
+}
+
+// houseSaidText checks what is said of a visit: no blocked words; and, shown
+// on the home's page to anyone (public), no number, app or link there, as in
+// the listing itself (FY28, review bea0966 B51c-13).
+func (a *App) houseSaidText(ctx context.Context, text string, public bool) error {
+	tc, err := a.checkText(ctx, text, false)
+	if err != nil {
+		return err
+	}
+	if tc.Block {
+		return errBlocked(tc.BlockRule)
+	}
+	if !public {
+		return nil
+	}
+	if tc.Contact != "" {
+		return errContact(tc.Contact)
+	}
+	if _, link := dealRisk(text); link {
+		return errContact("link")
 	}
 	return nil
 }
@@ -567,12 +624,8 @@ func (a *App) ReplyHouseSaid(ctx context.Context, by houseBy, viewingID int64, r
 	if reply == "" || utf8.RuneCountInString(reply) > houseViewingNoteMax {
 		return ErrValidation("an answer of 1–100 characters")
 	}
-	tc, err := a.checkText(ctx, reply, false)
-	if err != nil {
+	if err := a.houseSaidText(ctx, reply, true); err != nil {
 		return err
-	}
-	if tc.Block {
-		return errBlocked(tc.BlockRule)
 	}
 	col, who := by.owner()
 	tag, err := a.DB.Exec(ctx, `UPDATE house_feedback f SET reply=$3 FROM house_listings h WHERE f.viewing_id=$1 AND h.id = f.house_id AND h.`+col+`=$2
@@ -630,13 +683,11 @@ func houseSeenOf(ctx context.Context, q Querier, houseID int64) (*HouseSeen, err
 	if err != nil {
 		return nil, err
 	}
-	out := &HouseSeen{Said: said, Total: len(said)}
-	for _, s := range said {
-		if s.Answer == "same" {
-			out.Same++
-		}
-	}
-	return out, nil
+	// of all of them, not of those read (review bea0966 B51c-18)
+	out := &HouseSeen{Said: said}
+	err = q.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE answer='same') FROM house_feedback WHERE house_id=$1 AND answer IN ('same', 'differs')`, houseID).
+		Scan(&out.Total, &out.Same)
+	return out, err
 }
 
 // houseListerMissed says whether a lister did not come to two visits they
@@ -656,74 +707,65 @@ func (a *App) SayHouseGone(ctx context.Context, customerID int64, code, what str
 	if what != "done" && what != "gone" {
 		return ErrValidation("rented or sold, or no such home")
 	}
-	return a.sayHouseGone(ctx, customerID, code, what, 1)
-}
-
-func (a *App) sayHouseGone(ctx context.Context, customerID int64, code, what string, weight int) error {
-	if !houseCodeOK(code) {
-		return errHouseNotFound
-	}
 	r, err := houseRules(ctx, a.DB)
 	if err != nil {
 		return err
 	}
-	var store int64
-	var title string
-	var notice func(tx pgx.Tx) error
-	err = a.inTx(ctx, func(tx pgx.Tx) error {
-		var id, owner int64
-		var status, phase, deal string
-		var current, live bool
-		var said, kept *time.Time
-		err := tx.QueryRow(ctx, `SELECT id, coalesce(customer_id, 0), coalesce(branch_id, 0), status, phase, deal, title, expires_at > now(), said_gone_at, said_kept_at,
+	return a.inTx(ctx, func(tx pgx.Tx) error { return sayHouseGoneIn(ctx, tx, r, customerID, code, what, 1) })
+}
+
+func sayHouseGoneIn(ctx context.Context, tx pgx.Tx, r HouseRules, customerID int64, code, what string, weight int) error {
+	if !houseCodeOK(code) {
+		return errHouseNotFound
+	}
+	var id, owner, store int64
+	var status, phase, deal, title string
+	var current, live bool
+	var said, kept *time.Time
+	err := tx.QueryRow(ctx, `SELECT id, coalesce(customer_id, 0), coalesce(branch_id, 0), status, phase, deal, title, expires_at > now(), said_gone_at, said_kept_at,
 				branch_id IS NULL OR `+houseStoreLiveSQL+` FROM house_listings h WHERE code=$1 FOR NO KEY UPDATE`, code).
-			Scan(&id, &owner, &store, &status, &phase, &deal, &title, &current, &said, &kept, &live)
-		if isNoRows(err) || !live || status != "published" {
-			return errHouseNotFound
-		}
-		if err != nil {
-			return err
-		}
-		if owner == customerID {
-			return ErrValidation("this is your own home")
-		}
-		if phase != "open" && phase != "talking" || !current {
-			return errHouseEnded
-		}
-		if _, err := tx.Exec(ctx, `INSERT INTO house_gone (house_id, customer_id, what, weight) VALUES ($1,$2,$3,$4)
+		Scan(&id, &owner, &store, &status, &phase, &deal, &title, &current, &said, &kept, &live)
+	if isNoRows(err) || err == nil && (!live || status != "published") {
+		return errHouseNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if owner == customerID {
+		return ErrValidation("this is your own home")
+	}
+	if phase != "open" && phase != "talking" || !current {
+		return errHouseEnded
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO house_gone (house_id, customer_id, what, weight) VALUES ($1,$2,$3,$4)
 			ON CONFLICT (house_id, customer_id) DO UPDATE SET what=EXCLUDED.what, weight=greatest(house_gone.weight, EXCLUDED.weight), at=now()`,
-			id, customerID, what, weight); err != nil {
-			return err
-		}
-		if said != nil {
-			return nil
-		}
-		var votes int
-		if err := tx.QueryRow(ctx, `SELECT coalesce(sum(weight), 0) FROM house_gone WHERE house_id=$1 AND at > greatest(now() - interval '30 days', $2::timestamptz)`,
-			id, kept).Scan(&votes); err != nil {
-			return err
-		}
-		if votes < r.GoneVotes {
-			return nil
-		}
-		if _, err := tx.Exec(ctx, `UPDATE house_listings SET said_gone_at=now() WHERE id=$1`, id); err != nil {
-			return err
-		}
-		still := "还在租"
-		if deal != "rent" {
-			still = "还在卖"
-		}
-		text := fmt.Sprintf("有人说“%s”可能已经租出或卖了。%d 天内点“%s”，黄条就撤掉；不点会先收起来。", title, r.GoneDays, still)
-		notice = func(tx pgx.Tx) error {
-			if owner != 0 {
-				return tell(ctx, tx, owner, Message{Kind: "community", Title: "有人说你的房源可能已经租出了", TitleEn: "People say your home may be gone",
-					Body: text, BodyEn: title, Link: "/homes/" + code, Key: "homes.said_gone", Args: map[string]string{"title": title, "days": fmt.Sprint(r.GoneDays)}})
-			}
-			return enqueue(ctx, tx, "community_store_note", storeNoteJob{BranchID: store, Text: text})
-		}
-		return notice(tx)
-	})
-	return err
+		id, customerID, what, weight); err != nil {
+		return err
+	}
+	if said != nil {
+		return nil
+	}
+	var votes int
+	if err := tx.QueryRow(ctx, `SELECT coalesce(sum(weight), 0) FROM house_gone WHERE house_id=$1 AND at > greatest(now() - interval '30 days', $2::timestamptz)`,
+		id, kept).Scan(&votes); err != nil {
+		return err
+	}
+	if votes < r.GoneVotes {
+		return nil
+	}
+	if _, err := tx.Exec(ctx, `UPDATE house_listings SET said_gone_at=now() WHERE id=$1`, id); err != nil {
+		return err
+	}
+	still := "还在租"
+	if deal != "rent" {
+		still = "还在卖"
+	}
+	text := fmt.Sprintf("有人说“%s”可能已经租出或卖了。%d 天内点“%s”，黄条就撤掉；不点会先收起来。", title, r.GoneDays, still)
+	if owner != 0 {
+		return tell(ctx, tx, owner, Message{Kind: "community", Title: "有人说你的房源可能已经租出了", TitleEn: "People say your home may be gone",
+			Body: text, BodyEn: title, Link: "/homes/" + code, Key: "homes.said_gone", Args: map[string]string{"title": title, "days": fmt.Sprint(r.GoneDays)}})
+	}
+	return enqueue(ctx, tx, "community_store_note", storeNoteJob{BranchID: store, Text: text})
 }
 
 // KeepHouse is the lister's "还在租": the yellow bar goes and what was said
@@ -733,7 +775,13 @@ func (a *App) KeepHouse(ctx context.Context, by houseBy, code, otp string) error
 	if !houseCodeOK(code) {
 		return errHouseNotFound
 	}
-	return a.inTx(ctx, func(tx pgx.Tx) error {
+	wrong := false
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		// the home first: a code is not even tried for one that is not theirs,
+		// so what comes back never says if it was right (review bea0966 B51c-1)
+		if err := houseToKeep(ctx, tx, by, code); err != nil {
+			return err
+		}
 		if by.CustomerID != 0 {
 			var phone string
 			if err := tx.QueryRow(ctx, `SELECT phone FROM customers WHERE id=$1`, by.CustomerID).Scan(&phone); err != nil {
@@ -744,7 +792,10 @@ func (a *App) KeepHouse(ctx context.Context, by houseBy, code, otp string) error
 				return err
 			}
 			if !ok {
-				return errBadCode
+				// the try counts: it is kept, five wrong and the code is no
+				// more (useCode), and the answer is given once it is
+				wrong = true
+				return nil
 			}
 		}
 		col, who := by.owner()
@@ -761,27 +812,94 @@ func (a *App) KeepHouse(ctx context.Context, by houseBy, code, otp string) error
 			AND h.status='folded' AND 'gone' = ANY(h.flags)`, code, who)
 		return err
 	})
+	if err == nil && wrong {
+		return errBadCode
+	}
+	return err
+}
+
+// houseToKeep: the home is the lister's, and has the yellow bar.
+func houseToKeep(ctx context.Context, q Querier, by houseBy, code string) error {
+	col, who := by.owner()
+	var ok bool
+	if err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM house_listings h WHERE h.code=$1 AND h.`+col+`=$2 AND h.said_gone_at IS NOT NULL
+		AND h.status IN ('published', 'folded'))`, code, who).Scan(&ok); err != nil {
+		return err
+	}
+	if !ok {
+		return errHouseNotFound
+	}
+	return nil
+}
+
+// endHouseViewings calls off the visits still to come of homes that are no
+// more (which: a test of h, with args from $1): the platform took one down,
+// it is rented or sold, its lister took it off. A visitor whose visit was
+// agreed on is told not to go (review bea0966 B51c-8: they were reminded two
+// hours before, of a home taken down as a scam too); its card says why.
+func endHouseViewings(ctx context.Context, q Querier, which string, args ...any) (int, error) {
+	rows, err := q.Query(ctx, `WITH e AS (SELECT v.id, v.state, h.title, h.code FROM house_viewings v JOIN house_listings h ON h.id = v.house_id
+			WHERE v.state IN ('asked', 'offered', 'confirmed') AND v.at > now() AND (`+which+`) FOR UPDATE OF v)
+		UPDATE house_viewings v SET state='cancelled', cancel_by='', updated_at=now() FROM e WHERE e.id = v.id
+		RETURNING v.customer_id, coalesce(v.message_id, 0), v.thread_id, e.state = 'confirmed', e.title`, args...)
+	if err != nil {
+		return 0, err
+	}
+	type visit struct {
+		customer, msg, thread int64
+		agreed                bool
+		title                 string
+	}
+	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (visit, error) {
+		var v visit
+		return v, r.Scan(&v.customer, &v.msg, &v.thread, &v.agreed, &v.title)
+	})
+	if err != nil {
+		return 0, err
+	}
+	for _, v := range list {
+		if v.msg != 0 {
+			if _, err := q.Exec(ctx, `UPDATE deal_messages SET data = data || '{"state":"ended"}' WHERE id=$1`, v.msg); err != nil {
+				return 0, err
+			}
+		}
+		if !v.agreed {
+			continue
+		}
+		if err := tell(ctx, q, v.customer, Message{Kind: "community", Title: "约好的看房取消了，先别过去", TitleEn: "Your viewing is off: do not go",
+			Body: "“" + v.title + "”已经不在了（下架或者租出、卖掉了）。", BodyEn: "“" + v.title + "” is no longer listed.",
+			Link: fmt.Sprintf("/me/deals/%d", v.thread), Key: "homes.viewing_off", Args: map[string]string{"title": v.title}}); err != nil {
+			return 0, err
+		}
+	}
+	return len(list), nil
 }
 
 // houseViewingRound is the visits' part of the round: the hour before,
 // the question after, the asks nobody answered in time.
 func (a *App) houseViewingRound(ctx context.Context, tx pgx.Tx) (int, error) {
-	n := 0
+	// visits still to come of homes that ended without saying so (their
+	// lister's account closed, a store stopped): called off first, so nobody
+	// is reminded to go there
+	n, err := endHouseViewings(ctx, tx, `h.status IN ('removed', 'deleted') OR h.phase IN ('done', 'off')`)
+	if err != nil {
+		return 0, err
+	}
 	type due struct {
-		id, customer, owner, msg, thread int64
-		at                               time.Time
-		title, code                      string
+		id, customer, owner, store, msg, thread int64
+		at                                      time.Time
+		title, code                             string
 	}
 	collect := func(rows pgx.Rows) ([]due, error) {
 		return pgx.CollectRows(rows, func(r pgx.CollectableRow) (due, error) {
 			var d due
-			return d, r.Scan(&d.id, &d.customer, &d.owner, &d.msg, &d.thread, &d.at, &d.title, &d.code)
+			return d, r.Scan(&d.id, &d.customer, &d.owner, &d.store, &d.msg, &d.thread, &d.at, &d.title, &d.code)
 		})
 	}
 	// two hours before (FY35)
 	rows, err := tx.Query(ctx, `UPDATE house_viewings v SET reminded_at=now() FROM house_listings h
 		WHERE h.id = v.house_id AND v.state='confirmed' AND v.reminded_at IS NULL AND v.at > now() AND v.at <= now() + interval '2 hours'
-		RETURNING v.id, v.customer_id, coalesce(h.customer_id, 0), coalesce(v.message_id, 0), v.thread_id, v.at, h.title, h.code`)
+		RETURNING v.id, v.customer_id, coalesce(h.customer_id, 0), coalesce(h.branch_id, 0), coalesce(v.message_id, 0), v.thread_id, v.at, h.title, h.code`)
 	if err != nil {
 		return 0, err
 	}
@@ -799,12 +917,23 @@ func (a *App) houseViewingRound(ctx context.Context, tx pgx.Tx) (int, error) {
 				return 0, err
 			}
 		}
+		if d.owner == 0 && d.store != 0 {
+			// a store's home: whoever handles it, on their phone, and the
+			// store (review bea0966 B51c-9: only the visitor heard)
+			if err := enqueue(ctx, tx, "deal_alert", dealAlertJob{ThreadID: d.thread, To: "other", Key: "viewing_soon"}); err != nil {
+				return 0, err
+			}
+			if err := enqueue(ctx, tx, "community_store_note", storeNoteJob{BranchID: d.store,
+				Text: fmt.Sprintf("2 小时后有人来看“%s”。来的是谁、约在几点，在“房源 → 看房”里。", d.title)}); err != nil {
+				return 0, err
+			}
+		}
 	}
 	n += len(soon)
 	// two hours after: how was it (FY37); did they come
 	rows, err = tx.Query(ctx, `UPDATE house_viewings v SET asked_at=now() FROM house_listings h
 		WHERE h.id = v.house_id AND v.state='confirmed' AND v.asked_at IS NULL AND v.at <= now() - interval '2 hours'
-		RETURNING v.id, v.customer_id, coalesce(h.customer_id, 0), coalesce(v.message_id, 0), v.thread_id, v.at, h.title, h.code`)
+		RETURNING v.id, v.customer_id, coalesce(h.customer_id, 0), coalesce(h.branch_id, 0), coalesce(v.message_id, 0), v.thread_id, v.at, h.title, h.code`)
 	if err != nil {
 		return 0, err
 	}
@@ -822,13 +951,18 @@ func (a *App) houseViewingRound(ctx context.Context, tx pgx.Tx) (int, error) {
 				Body: d.title, BodyEn: d.title, Link: "/me/viewings?came=" + idStr(d.id), Key: "homes.viewing_came", Args: map[string]string{"title": d.title}}); err != nil {
 				return 0, err
 			}
+		} else if d.store != 0 {
+			if err := enqueue(ctx, tx, "community_store_note", storeNoteJob{BranchID: d.store,
+				Text: fmt.Sprintf("约好来看“%s”的人来了吗？到“房源 → 看房”里点一下“来了”或“没来”。", d.title)}); err != nil {
+				return 0, err
+			}
 		}
 	}
 	n += len(after)
 	// asked, never answered, and its time came: called off by itself
 	rows, err = tx.Query(ctx, `UPDATE house_viewings v SET state='cancelled', updated_at=now() FROM house_listings h
 		WHERE h.id = v.house_id AND v.state IN ('asked', 'offered') AND v.at <= now()
-		RETURNING v.id, v.customer_id, coalesce(h.customer_id, 0), coalesce(v.message_id, 0), v.thread_id, v.at, h.title, h.code`)
+		RETURNING v.id, v.customer_id, coalesce(h.customer_id, 0), coalesce(h.branch_id, 0), coalesce(v.message_id, 0), v.thread_id, v.at, h.title, h.code`)
 	if err != nil {
 		return 0, err
 	}
@@ -853,23 +987,29 @@ func (a *App) houseViewingRound(ctx context.Context, tx pgx.Tx) (int, error) {
 func (a *App) houseGoneRound(ctx context.Context, tx pgx.Tx, r HouseRules) (int, error) {
 	rows, err := tx.Query(ctx, `UPDATE house_listings SET status='folded', flags = array_append(array_remove(flags, 'gone'), 'gone'), updated_at=now()
 		WHERE status='published' AND said_gone_at IS NOT NULL AND said_gone_at <= now() - make_interval(days => $1)
-		RETURNING coalesce(customer_id, 0), title, code`, r.GoneDays)
+		RETURNING coalesce(customer_id, 0), coalesce(branch_id, 0), title, code`, r.GoneDays)
 	if err != nil {
 		return 0, err
 	}
 	type folded struct {
-		owner       int64
-		title, code string
+		owner, store int64
+		title, code  string
 	}
 	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (folded, error) {
 		var f folded
-		return f, r.Scan(&f.owner, &f.title, &f.code)
+		return f, r.Scan(&f.owner, &f.store, &f.title, &f.code)
 	})
 	if err != nil {
 		return 0, err
 	}
 	for _, f := range list {
 		if f.owner == 0 {
+			if f.store != 0 {
+				if err := enqueue(ctx, tx, "community_store_note", storeNoteJob{BranchID: f.store,
+					Text: fmt.Sprintf("“%s”先收起来了：有人说它已经租出或卖了，%d 天没有人答复。还在的话，到“房源”里点“还在租”“还在卖”就回来。", f.title, r.GoneDays)}); err != nil {
+					return 0, err
+				}
+			}
 			continue
 		}
 		if err := tell(ctx, tx, f.owner, Message{Kind: "community", Title: "你的房源先收起来了", TitleEn: "Your home was put away", Body: f.title, BodyEn: f.title,
@@ -888,8 +1028,15 @@ func viewingCardOf(data []byte) viewingCard {
 }
 
 // HouseKeepCode texts a lister the code that says their home is still
-// there (FY50: a person says it again with their number).
-func (a *App) HouseKeepCode(ctx context.Context, customerID int64, ip string) (string, error) {
+// there (FY50: a person says it again with their number): only for a home of
+// theirs that has the bar (review bea0966 B51c-21).
+func (a *App) HouseKeepCode(ctx context.Context, customerID int64, code, ip string) (string, error) {
+	if !houseCodeOK(code) {
+		return "", errHouseNotFound
+	}
+	if err := houseToKeep(ctx, a.DB, houseBy{CustomerID: customerID}, code); err != nil {
+		return "", err
+	}
 	var phone string
 	if err := a.DB.QueryRow(ctx, `SELECT phone FROM customers WHERE id=$1`, customerID).Scan(&phone); err != nil {
 		return "", err

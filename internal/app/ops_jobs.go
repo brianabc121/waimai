@@ -151,6 +151,8 @@ type OpsJob struct {
 	FinishedAt   *time.Time     `json:"finished_at,omitempty"`
 	// pool: the leads of the last two days, for a turn of a batch of leads
 	pool *newsLeadPool
+	// turn: which turn of the worker has it (runOpsJob)
+	turn int64
 }
 
 // OpsJobItem is one item and what came of it.
@@ -173,13 +175,13 @@ type OpsJobItem struct {
 var OpsJobItemStatuses = []string{"queued", "ok", "checking", "scheduled", "rolled", "duplicate", "refused", "valid", "cancelled"}
 
 const opsJobCols = `j.id, j.kind, j.status, j.validate_only, j.spread_from, j.spread_to, j.total, j.done, j.counts, j.note, j.key_id,
-	j.created_at, j.started_at, j.finished_at`
+	j.created_at, j.started_at, j.finished_at, j.turn`
 
 func scanOpsJob(row pgx.Row) (*OpsJob, error) {
 	var j OpsJob
 	var from, to *time.Time
 	if err := row.Scan(&j.ID, &j.Kind, &j.Status, &j.ValidateOnly, &from, &to, &j.Total, &j.Done, &j.Counts, &j.Note, &j.KeyID,
-		&j.CreatedAt, &j.StartedAt, &j.FinishedAt); err != nil {
+		&j.CreatedAt, &j.StartedAt, &j.FinishedAt, &j.turn); err != nil {
 		return nil, err
 	}
 	if from != nil && to != nil {
@@ -314,22 +316,23 @@ func (a *App) OpsJobOf(ctx context.Context, key *OpsKey, id int64) (*OpsJob, err
 	return j, err
 }
 
-// OpsJobs lists batches, newest first: a key's, or every one.
-func (a *App) OpsJobs(ctx context.Context, key *OpsKey, offset int) ([]*OpsJob, bool, error) {
+// OpsJobs lists batches, newest first: a key's, or every one; before: the
+// last one read, for the next page.
+func (a *App) OpsJobs(ctx context.Context, key *OpsKey, before int64, offset int) ([]*OpsJob, bool, error) {
 	const page = 50
 	var keyID int64
 	if key != nil {
 		keyID = key.ID
 	}
 	out := []*OpsJob{}
-	err := rowsEach(ctx, a.DB, `SELECT `+opsJobCols+` FROM ops_jobs j WHERE ($1 = 0 OR j.key_id = $1) ORDER BY j.id DESC LIMIT $2 OFFSET $3`,
-		[]any{keyID, page + 1, max(offset, 0)}, func(r pgx.Rows) error {
-			j, err := scanOpsJob(r)
-			if err == nil {
-				out = append(out, j)
-			}
-			return err
-		})
+	err := rowsEach(ctx, a.DB, `SELECT `+opsJobCols+` FROM ops_jobs j WHERE ($1::bigint = 0 OR j.key_id = $1) AND ($4::bigint = 0 OR j.id < $4)
+		ORDER BY j.id DESC LIMIT $2 OFFSET $3`, []any{keyID, page + 1, max(offset, 0), before}, func(r pgx.Rows) error {
+		j, err := scanOpsJob(r)
+		if err == nil {
+			out = append(out, j)
+		}
+		return err
+	})
 	if err != nil {
 		return nil, false, err
 	}
@@ -410,6 +413,10 @@ func (a *App) opsCancelJob(ctx context.Context, key *OpsKey, actor *AdminActor, 
 	return a.OpsJobOf(ctx, key, id)
 }
 
+// opsJobCounts is a batch's results counted ($1 its number).
+const opsJobCounts = `counts = (SELECT coalesce(jsonb_object_agg(s, n), '{}') FROM (SELECT status s, count(*) n FROM ops_job_items WHERE job_id=$1 GROUP BY 1) c),
+	done = (SELECT count(*) FROM ops_job_items WHERE job_id=$1 AND status <> 'queued')`
+
 // opsJobFinish counts a batch's results, closes it and tells the key.
 func (a *App) opsJobFinish(ctx context.Context, tx pgx.Tx, id int64, status string) error {
 	var keyID int64
@@ -417,8 +424,7 @@ func (a *App) opsJobFinish(ctx context.Context, tx pgx.Tx, id int64, status stri
 	var total int
 	var validate bool
 	if err := tx.QueryRow(ctx, `UPDATE ops_jobs j SET status=$2, finished_at=now(), locked_until=NULL,
-			counts = (SELECT coalesce(jsonb_object_agg(s, n), '{}') FROM (SELECT status s, count(*) n FROM ops_job_items WHERE job_id=$1 GROUP BY 1) c),
-			done = (SELECT count(*) FROM ops_job_items WHERE job_id=$1 AND status <> 'queued')
+			`+opsJobCounts+`
 		WHERE j.id=$1 RETURNING key_id, counts, total, validate_only`, id, status).Scan(&keyID, &counts, &total, &validate); err != nil {
 		return err
 	}
@@ -450,13 +456,29 @@ type opsJobItemRow struct {
 	input []byte
 }
 
+// opsJobHold: how long a turn has a batch without saying it still does; it
+// says so before each item, and gives an item no longer than opsJobItemWait.
+const (
+	opsJobHold     = "5 minutes"
+	opsJobItemWait = 4 * time.Minute
+)
+
+// opsJobMine says whether the turn still has its batch, and holds it on: not
+// once it was stopped, nor when another turn took it (review bea0966 B54b-1,
+// B54b-6: what was read before it was stopped went out all the same, and the
+// batch was "done" again).
+func opsJobMine(ctx context.Context, q Querier, j *OpsJob) (bool, error) {
+	tag, err := q.Exec(ctx, `UPDATE ops_jobs SET locked_until = now() + interval '`+opsJobHold+`' WHERE id=$1 AND turn=$2 AND status='running'`, j.ID, j.turn)
+	return err == nil && tag.RowsAffected() > 0, err
+}
+
 // runOpsJob takes the next batch for a few items; more: there may be more to do.
 func (a *App) runOpsJob(ctx context.Context) (int, bool, error) {
 	var j *OpsJob
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		var err error
-		j, err = scanOpsJob(tx.QueryRow(ctx, `UPDATE ops_jobs j SET status='running', started_at=coalesce(started_at, now()),
-				locked_until=now() + interval '2 minutes'
+		j, err = scanOpsJob(tx.QueryRow(ctx, `UPDATE ops_jobs j SET status='running', started_at=coalesce(started_at, now()), turn = turn + 1,
+				locked_until=now() + interval '`+opsJobHold+`'
 			WHERE j.id = (SELECT id FROM ops_jobs WHERE status IN ('queued', 'running') AND (locked_until IS NULL OR locked_until < now())
 				-- in turns: the one waited longest first
 				ORDER BY locked_until NULLS FIRST, id LIMIT 1 FOR UPDATE SKIP LOCKED)
@@ -481,12 +503,27 @@ func (a *App) runOpsJob(ctx context.Context) (int, bool, error) {
 	}
 	if st != KeyActive {
 		return 0, true, a.inTx(ctx, func(tx pgx.Tx) error {
+			if mine, err := opsJobMine(ctx, tx, j); err != nil || !mine {
+				return err
+			}
 			b, _ := json.Marshal(map[string]any{"code": "KEY_" + strings.ToUpper(st), "message": "the key stopped working"})
 			if _, err := tx.Exec(ctx, `UPDATE ops_job_items SET status='cancelled', error=$2, at=now() WHERE job_id=$1 AND status='queued'`, j.ID, b); err != nil {
 				return err
 			}
 			return a.opsJobFinish(ctx, tx, j.ID, "cancelled")
 		})
+	}
+	// the platform's switch (YY102): what is queued waits as a paused key's
+	// does, it is not written, nor refused (review bea0966 B54b-8, B54b-19)
+	if !j.ValidateOnly {
+		rules, err := readOpsRules(ctx, a.DB)
+		if err != nil {
+			return 0, false, err
+		}
+		if rules.Off {
+			_, err := a.DB.Exec(ctx, `UPDATE ops_jobs SET locked_until = now() + interval '1 minute' WHERE id=$1`, j.ID)
+			return 0, true, err
+		}
 	}
 	var items []opsJobItemRow
 	if err := rowsEach(ctx, a.DB, `SELECT seq, input FROM ops_job_items WHERE job_id=$1 AND status='queued' ORDER BY seq LIMIT $2`,
@@ -498,20 +535,51 @@ func (a *App) runOpsJob(ctx context.Context) (int, bool, error) {
 		}); err != nil {
 		return 0, false, err
 	}
-	for _, it := range items {
-		if err := a.opsJobItem(ctx, key, j, it); err != nil {
+	for n, it := range items {
+		mine, err := opsJobMine(ctx, a.DB, j)
+		if err != nil {
+			return n, false, err
+		}
+		if !mine {
+			// stopped: the one under way then was written, and is counted
+			_, err := a.DB.Exec(ctx, `UPDATE ops_jobs SET `+opsJobCounts+` WHERE id=$1 AND status='cancelled'`, j.ID)
+			return n, true, err
+		}
+		if err := a.opsJobItemIn(ctx, key, j, it); err != nil {
 			// our own trouble: the batch waits for the next turn
-			_, _ = a.DB.Exec(ctx, `UPDATE ops_jobs SET locked_until = now() + interval '30 seconds' WHERE id=$1`, j.ID)
+			_, _ = a.DB.Exec(context.WithoutCancel(ctx), `UPDATE ops_jobs SET locked_until = now() + interval '30 seconds' WHERE id=$1 AND turn=$2`, j.ID, j.turn)
 			return 0, false, err
 		}
 	}
-	if len(items) < opsJobTurn {
-		err := a.inTx(ctx, func(tx pgx.Tx) error { return a.opsJobFinish(ctx, tx, j.ID, "done") })
-		return len(items), true, err
-	}
-	_, err = a.DB.Exec(ctx, `UPDATE ops_jobs SET locked_until=now(), done = (SELECT count(*) FROM ops_job_items WHERE job_id=$1 AND status <> 'queued')
-		WHERE id=$1`, j.ID)
+	err = a.inTx(ctx, func(tx pgx.Tx) error {
+		mine, err := opsJobMine(ctx, tx, j)
+		switch {
+		case err != nil:
+			return err
+		case !mine:
+			_, err := tx.Exec(ctx, `UPDATE ops_jobs SET `+opsJobCounts+` WHERE id=$1 AND status='cancelled'`, j.ID)
+			return err
+		case len(items) < opsJobTurn:
+			return a.opsJobFinish(ctx, tx, j.ID, "done")
+		}
+		_, err = tx.Exec(ctx, `UPDATE ops_jobs SET locked_until=now(), `+opsJobCounts+` WHERE id=$1`, j.ID)
+		return err
+	})
 	return len(items), true, err
+}
+
+// opsJobItemIn does an item within the time a turn has for one, so that
+// another turn never takes it while this one writes it. One that takes
+// longer (a source's site that hangs) is refused, and the rest go on.
+func (a *App) opsJobItemIn(ctx context.Context, key *OpsKey, j *OpsJob, it opsJobItemRow) error {
+	in, cancel := context.WithTimeout(ctx, opsJobItemWait)
+	defer cancel()
+	err := a.opsJobItem(in, key, j, it)
+	if err != nil && in.Err() != nil && ctx.Err() == nil {
+		return a.opsItemDone(ctx, j.ID, it.seq, "refused", nil, nil,
+			opsErrJSON(Err(http.StatusGatewayTimeout, "ITEM_SLOW", "the item took too long; send it again")), "", "")
+	}
+	return err
 }
 
 // spreadAt is when an item of a spread batch goes out.
@@ -558,13 +626,14 @@ func (a *App) opsJobItem(ctx context.Context, key *OpsKey, j *OpsJob, it opsJobI
 	text := sameKey(strings.TrimSpace(in.Body), postSameLeast)
 	if link != "" || text != "" {
 		var seq int
-		err := a.DB.QueryRow(ctx, `SELECT seq FROM ops_job_items WHERE job_id=$1 AND seq < $2
+		var sameLink bool
+		err := a.DB.QueryRow(ctx, `SELECT seq, url_print = $3 AND $3 <> '' FROM ops_job_items WHERE job_id=$1 AND seq < $2
 			AND status IN ('ok', 'checking', 'scheduled', 'rolled', 'valid')
-			AND ((url_print = $3 AND $3 <> '') OR (text_key = $4 AND $4 <> '')) ORDER BY seq LIMIT 1`, j.ID, it.seq, link, text).Scan(&seq)
+			AND ((url_print = $3 AND $3 <> '') OR (text_key = $4 AND $4 <> '')) ORDER BY seq LIMIT 1`, j.ID, it.seq, link, text).Scan(&seq, &sameLink)
 		if err == nil {
-			by := "url"
-			if link == "" {
-				by = "text"
+			by := "text" // the address may differ (review bea0966 B54b-18)
+			if sameLink {
+				by = "url"
 			}
 			return a.opsItemDone(ctx, j.ID, it.seq, "duplicate", nil, nil,
 				opsErrJSON(ErrD(http.StatusConflict, "DUPLICATE", "the same as an earlier item of the batch", map[string]any{"by": by, "kind": "job_item", "seq": seq})), "", "")
@@ -623,6 +692,9 @@ func (a *App) opsItemResult(ctx context.Context, jobID int64, seq int, err error
 	switch {
 	case err == nil:
 		return a.opsItemDone(ctx, jobID, seq, okStatus, postID, at, nil, link, text)
+	case errors.As(err, &no) && no.Code == errOpsOff.Code:
+		// switched off in the middle: this one waits with the rest
+		return err
 	case errors.As(err, &no) && no.Code == "DUPLICATE":
 		return a.opsItemDone(ctx, jobID, seq, "duplicate", nil, nil, opsErrJSON(no), "", "")
 	case errors.As(err, &no):
@@ -643,7 +715,7 @@ func (a *App) opsJobYpItem(ctx context.Context, key *OpsKey, j *OpsJob, it opsJo
 		return a.opsItemResult(ctx, j.ID, it.seq, a.opsCheckYp(ctx, key, in), "valid", nil, nil, "", "")
 	}
 	seq := it.seq
-	saved, err := a.opsCreateYp(ctx, key, in, j.ID, &seq, nil)
+	saved, err := a.opsCreateYp(ctx, key, in, j.ID, &seq)
 	if err != nil {
 		return a.opsItemResult(ctx, j.ID, it.seq, err, "", nil, nil, "", "")
 	}

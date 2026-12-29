@@ -5,15 +5,18 @@
 // look it up), then its homes out now. It sells nothing: no goods, no
 // "opening soon".
 import { computed, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { customer, loadCustomer, loginRoute } from '../../customer'
 import { sn, t } from '../../i18n'
-import { brandHomes, licenseChecked, licenseText, type BrandHomes, type HouseCard } from '../../homes'
+import { brandHomes, favHouse, homesError, licenseChecked, licenseText, type BrandHomes, type HouseCard } from '../../homes'
 import { googleMapsLink } from '../../maps'
 import type { Storefront } from '../../types'
 import HomeCard from './HomeCard.vue'
 
 const props = defineProps<{ store: Storefront }>()
 defineEmits<{ report: [] }>()
-const out = ref<BrandHomes | null>(null), list = ref<HouseCard[]>([]), busy = ref(false)
+const out = ref<BrandHomes | null>(null), list = ref<HouseCard[]>([]), busy = ref(false), error = ref('')
+const router = useRouter()
 const b = computed(() => props.store.branch)
 const name = computed(() => sn(b.value))
 const logo = computed(() => props.store.logo || '')
@@ -23,11 +26,18 @@ const no = computed(() => out.value?.store_no)
 async function load(more = false) {
   const id = props.store.brand?.id
   if (!id || busy.value) return
-  busy.value = true
-  const r = await brandHomes(id, more ? list.value.length : 0).catch(() => null)
+  busy.value = true; error.value = ''
+  try {
+    const r = await brandHomes(id, more ? list.value.length : 0)
+    list.value = more ? [...list.value, ...r.homes] : r.homes
+    out.value = r
+  } catch (e) { error.value = homesError(e) } // what was read stays, and the button to try again
   busy.value = false
-  out.value = r ?? { homes: [], more: false, total: 0 }
-  list.value = more ? [...list.value, ...out.value.homes] : out.value.homes
+}
+async function fav(h: HouseCard, on: boolean) {
+  if (!customer.verified && !(await loadCustomer())) { void router.push(loginRoute('/homes/' + h.code)); return }
+  h.fav = on
+  try { await favHouse(h.code, on) } catch (e) { h.fav = !on; error.value = homesError(e) }
 }
 onMounted(() => load())
 </script>
@@ -55,9 +65,11 @@ onMounted(() => load())
     </div>
 
     <h2>{{ t('fy.store_homes') }} <small v-if="out" class="muted">{{ out.total }}</small></h2>
-    <div v-if="!out" class="muted">{{ t('loading') }}</div>
+    <div v-if="error" class="banner bad" data-testid="homes-only-error">{{ error }}
+      <button v-if="!out" type="button" class="btn small" :disabled="busy" data-testid="homes-only-retry" @click="load()">{{ t('retry') }}</button></div>
+    <div v-if="!out" class="muted">{{ error ? '' : t('loading') }}</div>
     <div v-else-if="!list.length" class="card empty" data-testid="homes-only-none">{{ t('fy.st_none') }}</div>
-    <div v-else class="hl"><HomeCard v-for="h in list" :key="h.code" :h="h" /></div>
+    <div v-else class="hl"><HomeCard v-for="h in list" :key="h.code" :h="h" @fav="on => fav(h, on)" /></div>
     <button v-if="out?.more" type="button" class="btn" :disabled="busy" @click="load(true)">{{ t('fy.st_more') }}</button>
 
     <p class="note">{{ t('fy.st_note') }}</p>

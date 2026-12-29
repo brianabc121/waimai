@@ -161,6 +161,8 @@ type FeedPost struct {
 	Template string    `json:"template,omitempty"`
 	BrandID  int64     `json:"brand_id,omitempty"`
 	CardRefs []CardRef `json:"card_refs,omitempty"`
+	// House: a home sent to the feed, in its store's own list: its card stays
+	House bool `json:"house,omitempty"`
 	// the plaza (§7): its topic, its city, whether it is in the plaza (in,
 	// held, out, ask; for its writer), the store a customer tagged and the
 	// products they had ("同款"), and a coupon among its cards
@@ -273,6 +275,8 @@ type PostIn struct {
 	Audience string  `json:"audience"`
 	Groups   []int64 `json:"groups"`
 	Ping     *bool   `json:"ping"`
+	// house: an edit of a home sent to the feed (homes_feed.go)
+	house bool
 }
 
 func (in *PostIn) toPlaza() bool { return !in.toGroups() && (in.Plaza == nil || *in.Plaza) }
@@ -346,6 +350,24 @@ func (a *App) readPostMedia(ctx context.Context, q Querier, branchID int64, in [
 	return out, nil
 }
 
+// readPostMediaOr is readPostMedia of pictures being changed: one it has
+// already (have) stays, whoever uploaded it.
+func (a *App) readPostMediaOr(ctx context.Context, q Querier, branchID int64, in, have []PostMedia) ([]PostMedia, error) {
+	out := []PostMedia{}
+	for _, p := range in {
+		if i := slices.IndexFunc(have, func(m PostMedia) bool { return m.T == "image" && m.URL == p.URL }); i >= 0 {
+			out = append(out, have[i])
+			continue
+		}
+		m, err := a.readPostMedia(ctx, q, branchID, []PostMedia{p})
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, m...)
+	}
+	return out, nil
+}
+
 // readPostVideo checks a long video of a post is the store's own, on its way
 // or made, and its cover, when it is a picture the store chose, too.
 func (a *App) readPostVideo(ctx context.Context, q Querier, branchID int64, m PostMedia) (*PostMedia, error) {
@@ -410,7 +432,10 @@ func (in *PostIn) clean() error {
 	if utf8.RuneCountInString(in.Body) > postBodyMax {
 		return ErrValidation(fmt.Sprintf("a post is at most %d characters", postBodyMax))
 	}
-	if in.Body == "" && len(in.Media) == 0 {
+	switch {
+	case in.house && (utf8.RuneCountInString(in.Body) > houseFeedWords || len(in.Media) > 0):
+		return errPostHouse
+	case in.Body == "" && len(in.Media) == 0 && !in.house:
 		return ErrValidation("write something or add a picture")
 	}
 	if !slices.Contains(postTemplates, in.Template) {
@@ -633,6 +658,15 @@ func (a *App) afterStorePost(ctx context.Context, tx pgx.Tx, rules CommunityRule
 // EditPost changes a store's post that has not been taken down. A post
 // still waiting may have its time changed too.
 func (a *App) EditPost(ctx context.Context, branchID, postID int64, in PostIn) error {
+	// a home sent to the feed (homes_feed.go) stays that: its card, and a line
+	// of 200 characters or none (review bea0966 B51b-23)
+	var house bool
+	if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM posts WHERE id=$1 AND house_id IS NOT NULL)`, postID).Scan(&house); err != nil {
+		return err
+	}
+	if house {
+		in.Template, in.PublishAt, in.house = "", nil, true
+	}
 	if err := in.clean(); err != nil {
 		return err
 	}
@@ -659,10 +693,10 @@ func (a *App) EditPost(ctx context.Context, branchID, postID int64, in PostIn) e
 	return a.inTx(ctx, func(tx pgx.Tx) error {
 		var brandID int64
 		var status, audience, wasBody string
-		var wasMedia []byte
+		var wasMedia, wasCards []byte
 		var runID *int64
-		err := tx.QueryRow(ctx, `SELECT brand_id, status, audience, body, media, run_id FROM posts WHERE id=$1 AND branch_id=$2 AND author='brand' FOR UPDATE`,
-			postID, branchID).Scan(&brandID, &status, &audience, &wasBody, &wasMedia, &runID)
+		err := tx.QueryRow(ctx, `SELECT brand_id, status, audience, body, media, cards, run_id FROM posts WHERE id=$1 AND branch_id=$2 AND author='brand' FOR UPDATE`,
+			postID, branchID).Scan(&brandID, &status, &audience, &wasBody, &wasMedia, &wasCards, &runID)
 		if isNoRows(err) {
 			return errPostNotFound
 		}
@@ -697,6 +731,8 @@ func (a *App) EditPost(ctx context.Context, branchID, postID int64, in PostIn) e
 		var cards []CardRef
 		if runID != nil {
 			cards = []CardRef{{K: "run", ID: *runID}}
+		} else if house {
+			_ = json.Unmarshal(wasCards, &cards)
 		} else if len(in.Cards) > 0 && in.Cards[0].K == "run" {
 			return ErrValidation("a group order is posted from its own page")
 		} else if cards, err = a.readPostCards(ctx, tx, branchID, br, in.Cards); err != nil {
@@ -1575,8 +1611,22 @@ func (a *App) StorePosts(ctx context.Context, branchID, brandID int64, status st
 	if err != nil {
 		return nil, err
 	}
+	// those that are a home sent to the feed: only their words are changed
+	houses := map[int64]bool{}
+	all := make([]int64, len(ps))
+	for i, p := range ps {
+		all[i] = p.ID
+	}
+	if err := rowsEach(ctx, a.DB, `SELECT id FROM posts WHERE id = ANY($1) AND house_id IS NOT NULL`, []any{all}, func(r pgx.Rows) error {
+		var id int64
+		err := r.Scan(&id)
+		houses[id] = true
+		return err
+	}); err != nil {
+		return nil, err
+	}
 	for _, p := range ps {
-		p.BrandID, p.CardRefs = p.brandID, p.cards
+		p.BrandID, p.CardRefs, p.House = p.brandID, p.cards, houses[p.ID]
 		if err := a.videoWay(ctx, p); err != nil {
 			return nil, err
 		}
@@ -1712,6 +1762,11 @@ func (a *App) LikePost(ctx context.Context, customerID, postID int64, on bool) (
 		if err := groupPostGate(ctx, tx, postID, customerID, false); err != nil {
 			return err
 		}
+		if on {
+			if err := meetupPostGate(ctx, tx, postID, customerID); err != nil {
+				return err
+			}
+		}
 		if err := ypPostGate(ctx, tx, postID, customerID, on); err != nil {
 			return err
 		}
@@ -1760,15 +1815,16 @@ func (a *App) LikePost(ctx context.Context, customerID, postID int64, on bool) (
 				}
 			}
 		} else {
-			tag, err := tx.Exec(ctx, `DELETE FROM post_likes WHERE post_id=$1 AND customer_id=$2`, postID, customerID)
-			if err != nil {
+			var at time.Time
+			err := tx.QueryRow(ctx, `DELETE FROM post_likes WHERE post_id=$1 AND customer_id=$2 RETURNING created_at`, postID, customerID).Scan(&at)
+			if err != nil && !isNoRows(err) {
 				return err
 			}
-			if tag.RowsAffected() > 0 {
+			if err == nil {
 				if _, err := tx.Exec(ctx, `UPDATE posts SET likes = greatest(likes - 1, 0) WHERE id=$1`, postID); err != nil {
 					return err
 				}
-				if err := a.tasteBack(ctx, tx, customerID, postID, "like"); err != nil {
+				if err := a.tasteBack(ctx, tx, customerID, postID, "like", at); err != nil {
 					return err
 				}
 			}
@@ -1883,6 +1939,9 @@ func (a *App) AddComment(ctx context.Context, customerID, postID int64, in Comme
 			return Err(http.StatusConflict, "COMMENTS_OFF", "comments are switched off for this post")
 		}
 		if err := groupPostGate(ctx, tx, postID, customerID, true); err != nil {
+			return err
+		}
+		if err := meetupPostGate(ctx, tx, postID, customerID); err != nil {
 			return err
 		}
 		if err := ypPostGate(ctx, tx, postID, customerID, false); err != nil {

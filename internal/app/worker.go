@@ -69,6 +69,8 @@ var workerTasks = []struct {
 	{"new_stores", cleanupInterval},
 	{"ai_relay_check", relayCheckInterval},
 	{"assist_nightly", cleanupInterval},
+	// the helper learns, once a night (docs/HELPER_GROW_DESIGN.md §7–9)
+	{"helper_learn", cleanupInterval},
 	{"membership_reminders", cleanupInterval},
 	{"comeback_reminders", cleanupInterval},
 	// class waitlists past the store's cut (docs/SERVICE_DESIGN.md §5.11)
@@ -151,6 +153,7 @@ var workerTasks = []struct {
 	// where the heat's tiers start and the average of each kind of post,
 	// once a day (docs/PLAZA_RECO_DESIGN.md RC21)
 	{"heat_night", heatNightInterval},
+	{"tag_grow", tagGrowInterval},
 	// what the day before brought each writer, a line a day at most
 	// (docs/PLAZA_RECO_DESIGN.md RC74)
 	{"post_digest", postDigestInterval},
@@ -225,6 +228,7 @@ type Worker struct {
 	lastPostTags    time.Time
 	lastPostSimilar time.Time
 	lastHeatNight   time.Time
+	lastTagGrow     time.Time
 	lastPostDigest  time.Time
 	lastFollows     time.Time
 	lastLevels      time.Time
@@ -462,15 +466,13 @@ func (w *Worker) tickSlow(ctx context.Context) {
 		w.lastChecklists = time.Now()
 	}
 	if time.Since(w.lastAttribution) > attributionInterval {
-		w.runTask(ctx, "post_orders", func(ctx context.Context) (int, error) {
-			n, err := a.AttributePostOrders(ctx)
-			if err != nil {
-				return n, err
-			}
-			// and what the orders say of what their customers like (PLAZA_RECO_DESIGN RC42)
-			_, err = a.TasteOrders(ctx)
-			return n, err
-		})
+		// and what the orders say of what their customers like
+		// (PLAZA_RECO_DESIGN RC42), whether or not the first went well (review
+		// bea0966 B09…B23-4)
+		w.runTask(ctx, "post_orders", taskSteps(a.AttributePostOrders, func(ctx context.Context) (int, error) {
+			_, err := a.TasteOrders(ctx)
+			return 0, err
+		}))
 		w.lastAttribution = time.Now()
 	}
 	// customer groups: rush reminders and starts, polls ending, scheduled sends (docs/CUSTOMER_GROUP_DESIGN.md §17.5)
@@ -533,6 +535,10 @@ func (w *Worker) tickSlow(ctx context.Context) {
 		w.runTask(ctx, "heat_night", a.RunHeatNight)
 		w.lastHeatNight = time.Now()
 	}
+	if time.Since(w.lastTagGrow) > tagGrowInterval {
+		w.runTask(ctx, "tag_grow", a.RunTagGrow)
+		w.lastTagGrow = time.Now()
+	}
 	if time.Since(w.lastPostDigest) > postDigestInterval {
 		w.runTask(ctx, "post_digest", a.RunPostDigest)
 		w.lastPostDigest = time.Now()
@@ -571,6 +577,7 @@ func (w *Worker) tickSlow(ctx context.Context) {
 		w.runTask(ctx, "opening_reminders", a.RemindPreparing)
 		w.runTask(ctx, "new_stores", a.SweepNewStores)
 		w.runTask(ctx, "assist_nightly", a.AssistNightly)
+		w.runTask(ctx, "helper_learn", a.HelperLearnDue)
 		w.runTask(ctx, "membership_reminders", a.RemindMemberships)
 		// "time for your next visit" (docs/BOOKING_DESIGN.md §11)
 		w.runTask(ctx, "comeback_reminders", a.RemindComebacks)

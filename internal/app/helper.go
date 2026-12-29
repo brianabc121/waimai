@@ -26,6 +26,8 @@ type HelperSwitches struct {
 	// Tips: the hippo's tips when a person stops (§12, HELPER_TIPS_ON), and
 	// how often on this side (ZS39, ZS44, HELPER_TIP_LIMITS)
 	Tips TipLimits `json:"tips"`
+	// Teach: "刚才问的是这个吗？" (docs/HELPER_GROW_DESIGN.md ZS53, HELPER_ASK_TEACH)
+	Teach bool `json:"teach"`
 }
 
 // HelperSwitchesFor: the switches of one side of the catalog (customer,
@@ -55,7 +57,7 @@ func (a *App) HelperSwitchesFor(side string) HelperSwitches {
 	// the platform's back office has no tips written for it: the hippo there
 	// only answers (docs/HELPER_DESIGN.md 18.1, the fourth batch)
 	lim.On = cfg.HelperTipsOn != "false" && side != "admin"
-	return HelperSwitches{On: on != "false", Look: look, Tips: lim}
+	return HelperSwitches{On: on != "false", Look: look, Tips: lim, Teach: cfg.HelperAskTeach != "false"}
 }
 
 // HelperCatalog: one side's catalog as it is served, with what the platform
@@ -88,13 +90,17 @@ var helperKinds = map[string]bool{"customer": true, "staff": true, "admin": true
 // HelperPrefsOf reads a person's choices: the defaults when they never chose,
 // and "today off" back on once its day is over.
 func (a *App) HelperPrefsOf(ctx context.Context, kind string, id int64) (*HelperPrefs, error) {
+	return helperPrefsOf(ctx, a.DB, kind, id)
+}
+
+func helperPrefsOf(ctx context.Context, q Querier, kind string, id int64) (*HelperPrefs, error) {
 	if !helperKinds[kind] {
 		return nil, ErrValidation("bad account kind")
 	}
 	p := HelperPrefs{State: "on", HelperTipState: HelperTipState{Seen: map[string]HelperTipSeen{}}}
 	var y *float32
 	var day *time.Time
-	err := a.DB.QueryRow(ctx, `SELECT state, off_until, side, y, look, tips, quiet_until, ignored_run, intro_done, tips_day, tips_today, last_tip_at
+	err := q.QueryRow(ctx, `SELECT state, off_until, side, y, look, tips, quiet_until, ignored_run, intro_done, tips_day, tips_today, last_tip_at
 		FROM helper_prefs WHERE account_kind=$1 AND account_id=$2`, kind, id).
 		Scan(&p.State, &p.OffUntil, &p.Side, &y, &p.Look, &p.Tips, &p.QuietUntil, &p.IgnoredRun, &p.IntroDone, &day, &p.TipsToday, &p.LastTipAt)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -109,7 +115,7 @@ func (a *App) HelperPrefsOf(ctx context.Context, kind string, id int64) (*Helper
 	if p.QuietUntil != nil && !p.QuietUntil.After(time.Now()) {
 		p.QuietUntil = nil
 	}
-	if err := a.helperSeen(ctx, kind, id, p.Seen); err != nil {
+	if err := helperSeen(ctx, q, kind, id, p.Seen); err != nil {
 		return nil, err
 	}
 	p.Saved = true
@@ -144,11 +150,42 @@ type HelperPrefsIn struct {
 }
 
 // SaveHelperPrefs keeps what a person changed and gives back where it stands.
+// Read and written on the person's row, held: a tip told of at the same
+// moment is not put back to what it was (review bea0966 B57a-3).
 func (a *App) SaveHelperPrefs(ctx context.Context, kind string, id int64, in HelperPrefsIn) (*HelperPrefs, error) {
-	cur, err := a.HelperPrefsOf(ctx, kind, id)
+	if !helperKinds[kind] {
+		return nil, ErrValidation("bad account kind")
+	}
+	var out *HelperPrefs
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		// the row there to hold, so that the first save waits like the rest
+		if _, err := tx.Exec(ctx, `INSERT INTO helper_prefs (account_kind, account_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, kind, id); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `SELECT 1 FROM helper_prefs WHERE account_kind=$1 AND account_id=$2 FOR UPDATE`, kind, id); err != nil {
+			return err
+		}
+		cur, err := helperPrefsOf(ctx, tx, kind, id)
+		if err != nil {
+			return err
+		}
+		if out, err = cur.change(in); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `UPDATE helper_prefs SET state=$3, off_until=$4, side=$5, y=$6, look=$7, tips=$8, intro_done=$9, quiet_until=$10,
+				ignored_run=$11, updated_at=now() WHERE account_kind=$1 AND account_id=$2`,
+			kind, id, out.State, out.OffUntil, out.Side, out.Y, out.Look, out.Tips, out.IntroDone, out.QuietUntil, out.IgnoredRun)
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}
+	out.Saved = true
+	return out, nil
+}
+
+// change is the prefs with what was sent put in.
+func (cur *HelperPrefs) change(in HelperPrefsIn) (*HelperPrefs, error) {
 	if in.State != nil {
 		switch *in.State {
 		case "on", "off":
@@ -201,15 +238,5 @@ func (a *App) SaveHelperPrefs(ctx context.Context, kind string, id int64, in Hel
 	if in.ClearQuiet {
 		cur.QuietUntil, cur.IgnoredRun = nil, 0
 	}
-	_, err = a.DB.Exec(ctx, `INSERT INTO helper_prefs (account_kind, account_id, state, off_until, side, y, look, tips, intro_done, quiet_until, ignored_run)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-		ON CONFLICT (account_kind, account_id) DO UPDATE SET state=EXCLUDED.state, off_until=EXCLUDED.off_until,
-			side=EXCLUDED.side, y=EXCLUDED.y, look=EXCLUDED.look, tips=EXCLUDED.tips, intro_done=EXCLUDED.intro_done,
-			quiet_until=EXCLUDED.quiet_until, ignored_run=EXCLUDED.ignored_run, updated_at=now()`,
-		kind, id, cur.State, cur.OffUntil, cur.Side, cur.Y, cur.Look, cur.Tips, cur.IntroDone, cur.QuietUntil, cur.IgnoredRun)
-	if err != nil {
-		return nil, err
-	}
-	cur.Saved = true
 	return cur, nil
 }

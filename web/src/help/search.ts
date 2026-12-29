@@ -4,7 +4,7 @@
 // it. Chinese, Thai, Khmer and Burmese, written without spaces, match by
 // pairs of characters; the other languages by words. Nothing here loads Vue:
 // tests/helpersearch.test.mjs runs it as it is.
-import type { Catalog, Entry } from './catalog'
+import type { Catalog, Entry, Order } from './catalog'
 
 export interface Hit { e: Entry; score: number }
 export type Group = 'page' | 'howto' | 'faq'
@@ -133,16 +133,20 @@ function alike(w: string): string[] {
   return out
 }
 
-const entryPhrases = new WeakMap<Entry, [string, boolean][]>()
-function phrases(cat: Catalog, e: Entry, lang: string): [string, boolean][] {
+// each phrase of an entry with the languages that have it: which of them the
+// page is in is asked at each search, as it may change (review bea0966 F31-25)
+const entryPhrases = new WeakMap<Entry, Map<string, string[]>>()
+function phrases(cat: Catalog, e: Entry): Map<string, string[]> {
   let ps = entryPhrases.get(e)
   if (!ps) {
-    ps = []
-    const seen = new Set<string>()
+    const all = ps = new Map<string, string[]>()
     const add = (l: string, s?: string) => {
       if (!s) return
       const w = norm(s)
-      for (const x of [w, ...alike(w)]) if (!seen.has(x)) { seen.add(x); ps!.push([x, l === lang]) }
+      for (const x of [w, ...alike(w)]) {
+        const ls = all.get(x)
+        if (!ls) all.set(x, [l]); else if (!ls.includes(l)) ls.push(l)
+      }
     }
     const named = e.label ? cat.texts[e.label] : e.title
     for (const [l, s] of Object.entries(named ?? {})) add(l, s)
@@ -154,11 +158,11 @@ function phrases(cat: Catalog, e: Entry, lang: string): [string, boolean][] {
 
 // all: the pairs and words of all that an entry is called, in every language
 const entryAll = new WeakMap<Entry, Set<string>>()
-function allOf(cat: Catalog, e: Entry, lang: string): Set<string> {
+function allOf(cat: Catalog, e: Entry): Set<string> {
   let set = entryAll.get(e)
   if (!set) {
     set = new Set()
-    for (const [w] of phrases(cat, e, lang)) for (const g of grams(plain(w) || w)) set.add(g)
+    for (const w of phrases(cat, e).keys()) for (const g of grams(plain(w) || w)) set.add(g)
     entryAll.set(e, set)
   }
   return set
@@ -175,13 +179,13 @@ export function search(cat: Catalog, query: string, opt: { lang: string; path?: 
   const hits: Hit[] = []
   for (const e of cat.entries) {
     let best = 0
-    for (const [w, mine] of phrases(cat, e, opt.lang)) {
-      const f = fit(q, w) * (mine ? 1 : 0.92)
+    for (const [w, langs] of phrases(cat, e)) {
+      const f = fit(q, w) * (langs.includes(opt.lang) ? 1 : 0.92)
       if (f > best) best = f
     }
     // a question that says what two of its words say, each in part
     // ("订单下错了想取消": "取消订单" and "下错单了")
-    const both = 0.57 * cover(p, allOf(cat, e, opt.lang))
+    const both = 0.57 * cover(p, allOf(cat, e))
     if (both > best) best = both
     if (best < MIN) continue
     if (opt.path && e.on?.some(r => matches(r, opt.path!))) best += 0.08
@@ -189,7 +193,27 @@ export function search(cat: Catalog, query: string, opt: { lang: string; path?: 
     hits.push({ e, score: best })
   }
   hits.sort((a, b) => b.score - a.score || order(a.e) - order(b.e))
+  ordered(hits, q, cat.order)
   return hits.slice(0, opt.max ?? 8)
+}
+
+// ordered: of what was found, the entries an order learned for a phrase of
+// the question names go in its order, in the places they had: nothing comes
+// up that was not found (docs/HELPER_GROW_DESIGN.md ZS58; the server's
+// help.FindIn does the same)
+export function ordered(hits: Hit[], q: string, orders?: Order[]) {
+  if (!orders?.length || hits.length < 2) return
+  const pq = ' ' + plain(norm(q)) + ' '
+  for (const o of orders) {
+    const p = plain(norm(o.phrase))
+    if (!p || !pq.includes(p)) continue
+    const at: number[] = []
+    const es: Entry[] = []
+    hits.forEach((h, i) => { if (o.entries.includes(h.e.id)) { at.push(i); es.push(h.e) } })
+    if (at.length < 2) continue
+    es.sort((a, b) => o.entries.indexOf(a.id) - o.entries.indexOf(b.id))
+    at.forEach((i, k) => { hits[i] = { e: es[k], score: hits[i].score } })
+  }
 }
 const order = (e: Entry) => ({ page: 0, place: 1, howto: 2, faq: 3, none: 4 })[e.kind] ?? 5
 
@@ -200,7 +224,8 @@ export const onPage = (cat: Catalog, path: string, max = 4) =>
 // a question rather than words to look up (§7.3): it goes to the model even
 // when the search found something
 const QUESTION = /[?？]\s*$|为什么|怎么办|能不能|可不可以|是不是|吗\s*$|為什麼|怎麼辦|\b(why|how come|can i|can't|cannot|doesn't|won't|what if|is it possible)\b|なぜ|どうして|pourquoi|por qué|почему|tại sao|ทำไม|لماذا|ဘာကြောင့်|ហេតុអ្វី/i
-export const isQuestion = (q: string) => QUESTION.test(q.trim())
+// a phone's keyboard writes can’t with ’
+export const isQuestion = (q: string) => QUESTION.test(q.trim().replace(/[’ʼ]/g, "'"))
 
 // sure: the first hit is called just so (a title or one of its words, near
 // enough) and the second is far behind; and it is not a question

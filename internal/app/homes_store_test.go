@@ -404,8 +404,13 @@ func TestHomesOnlyMerchant(t *testing.T) {
 	noErr(t, err)
 
 	ok := signupInput(signupPhone())
-	ok.StoreName, ok.BusinessType, ok.Modes = "Manila Homes 马尼拉置业", "food", []string{"homes"}
+	ok.StoreName, ok.BusinessType, ok.Modes, ok.From = "Manila Homes 马尼拉置业", "food", []string{"homes"}, "homes"
 	out := signup(t, ok)
+	var from string
+	noErr(t, a.DB.QueryRow(ctx, `SELECT m.signup_from FROM merchants m JOIN branches b ON b.merchant_id = m.id WHERE b.id = $1`, out.BranchID).Scan(&from))
+	if from != "homes" { // from the homes' own page (review bea0966 F02+F03+F04-10)
+		t.Fatalf("came from %q", from)
+	}
 	if len(out.User.Roles) != 1 || !out.User.Roles[0].HomesOnly || out.User.Roles[0].Goods || out.User.Roles[0].HireOnly {
 		t.Fatalf("roles %+v", out.User.Roles)
 	}

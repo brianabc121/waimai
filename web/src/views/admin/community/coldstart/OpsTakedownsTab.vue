@@ -6,13 +6,17 @@ import '../../opsAdmin'
 import { onMounted, ref, watch } from 'vue'
 import { get } from '../../../../api'
 import { t } from '../../../../i18n'
-import type { OpsTakedown } from '../../opsAdmin'
+import { opsAccountName, type OpsTakedown } from '../../opsAdmin'
 import { fmtDateTime } from '../../util'
 
 const list = ref<OpsTakedown[]>([]), which = ref<'open' | 'done'>('open'), error = ref('')
+let asked = 0
 async function load() {
-  try { list.value = (await get<{ takedowns: OpsTakedown[] }>('/admin/ops/takedowns?status=' + which.value)).takedowns; error.value = '' }
-  catch (e) { error.value = (e as Error).message }
+  const n = ++asked
+  try {
+    const l = (await get<{ takedowns: OpsTakedown[] }>('/admin/ops/takedowns?status=' + which.value)).takedowns
+    if (n === asked) { list.value = l; error.value = '' } // else the other list was picked meanwhile
+  } catch (e) { if (n === asked) error.value = (e as Error).message }
 }
 watch(which, () => { void load() })
 onMounted(load)
@@ -36,7 +40,7 @@ const where = (x: OpsTakedown) => x.kind === 'post' ? '/p/' + x.target_id : ''
           <tr v-for="x in list" :key="x.id" :data-takedown="x.id">
             <td class="small"><a v-if="where(x)" :href="where(x)" target="_blank" rel="noopener">{{ t('ad.ops.t.k.' + x.kind, { id: x.target_id }) }}</a>
               <template v-else>{{ t('ad.ops.t.k.' + x.kind, { id: x.target_id }) }}</template></td>
-            <td class="small">{{ x.account }}</td>
+            <td class="small">{{ opsAccountName(x.account_id, x.account) }}</td>
             <td class="small">{{ t('ad.ops.t.r.' + x.reason) }}</td>
             <td class="body small">{{ x.body }}</td>
             <td class="small mono">{{ x.email }}</td>

@@ -55,7 +55,9 @@ const rateRows = computed<RateRow[]>(() => {
     if (!by.has(r.kind)) by.set(r.kind, [])
     if (r.rate_bp > 0 || r.next_bp != null) by.get(r.kind)!.push(r)
   }
-  const sig = (rs: FeeRateNow[]) => rs.map(r => [r.source, r.rate_bp, r.cap, r.next_bp ?? '', r.next_from ?? '', r.ends_at ?? ''].join(':')).join('|')
+  // the cap to come too: the kinds that differ in nothing else were said to
+  // be alike (review bea0966 F18+F19-3)
+  const sig = (rs: FeeRateNow[]) => rs.map(r => [r.source, r.rate_bp, r.cap, r.next_bp ?? '', r.next_cap ?? '', r.next_from ?? '', r.ends_at ?? ''].join(':')).join('|')
   const goods = by.get('goods') ?? []
   const out: RateRow[] = []
   for (const [k, rs] of by) if (k === 'goods' || sig(rs) !== sig(goods)) out.push({ kind: k, rates: rs })
@@ -79,6 +81,10 @@ const reads = latest()
 // not while the list is read again: "more" then threw the new list away and
 // put its rows under the old one (review d70f746 F18-14)
 const loading = ref(false)
+// what the lines on the page are of. When the ones of another currency, kind
+// or store could not be read, those of the last stayed, and "more" put the
+// new ones under them (review bea0966 F18+F19-5).
+let linesOf = ''
 async function load() {
   const fresh = reads.next()
   error.value = ''; loading.value = true
@@ -89,8 +95,12 @@ async function load() {
     sum.value = s
     const l = await get<FeeLineList>(`${base}/lines?limit=100${pick()}`)
     if (!fresh()) return
-    lines.value = l.lines; more.value = l.more
-  } catch (e) { if (fresh()) error.value = (e as Error).message } finally { if (fresh()) loading.value = false }
+    lines.value = l.lines; more.value = l.more; linesOf = pick()
+  } catch (e) {
+    if (!fresh()) return
+    error.value = (e as Error).message
+    if (linesOf !== pick()) { lines.value = []; more.value = false }
+  } finally { if (fresh()) loading.value = false }
 }
 async function loadMore() {
   if (busy.value || loading.value || !lines.value.length) return
@@ -174,7 +184,7 @@ function payClosed(unsure: boolean) {
               <b>{{ t('fw.rate_line', { s: feeSourceName(r.source), r: rateText(r.rate_bp) }) }}</b>
               <small v-if="r.cap" class="s">{{ t('fw.rate_cap', { v: money(r.cap, sum.currency) }) }}</small>
               <small v-if="r.scope === 'merchant'" class="s">{{ t('fw.rate_own') }}<template v-if="r.ends_at"> · {{ t('fw.rate_until', { d: dayOf(r.ends_at, tz) }) }}</template></small>
-              <small v-if="r.next_bp != null && r.next_from" class="s next" data-testid="fees-rate-next">{{ t('fw.rate_next', { d: dayOf(r.next_from, tz), s: feeSourceName(r.source), r: rateText(r.next_bp) }) }}<template v-if="r.next_cap"> · {{ t('fw.rate_cap', { v: money(r.next_cap, sum.currency) }) }}</template></small>
+              <small v-if="r.next_bp != null && r.next_from" class="s next" data-testid="fees-rate-next">{{ t('fw.rate_next', { d: dayOf(r.next_from, tz), s: feeSourceName(r.source), r: rateText(r.next_bp) }) }}<template v-if="r.next_cap"> · {{ t('fw.rate_cap', { v: money(r.next_cap, sum.currency) }) }}</template><template v-else-if="r.cap && r.next_bp"> · {{ t('fw.rate_uncap') }}</template></small>
             </span>
           </div>
         </div>

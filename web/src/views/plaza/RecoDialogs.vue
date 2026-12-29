@@ -15,7 +15,9 @@ import { blocked, note, reportIt, signedIn } from '../feed/feed'
 const router = useRouter()
 
 // ---- the menu ----
-// what is known of the post it is open on: the kind "少看…" would be said of
+// what is known of the post it is open on: the kind "少看…" would be said of.
+// It is asked anew each time a menu or a sheet opens: what the reader said
+// of it, or changed in 推荐设置, may have changed the answer (review bea0966 F30a-20)
 const known = ref<{ id: number; why: PostWhy } | null>(null)
 const box = ref<HTMLElement | null>(null)
 const place = ref({ top: '0px', left: '0px' })
@@ -31,7 +33,7 @@ async function ask(p: FeedPost) {
 }
 watch(() => rx.menu, async m => {
   if (!m) return
-  if (known.value?.id !== m.post.id) known.value = null
+  known.value = null
   void ask(m.post).then(put)
   await put()
 })
@@ -76,7 +78,7 @@ const why = ref<PostWhy | null>(null)
 function openWhy(p: FeedPost) { rx.menu = null; rx.why = p }
 watch(() => rx.why, async p => {
   why.value = null
-  if (!p) return
+  if (!p) { known.value = null; return }
   const w = await ask(p)
   if (rx.why !== p) return
   if (!w) { rx.why = null; note(failed); return }

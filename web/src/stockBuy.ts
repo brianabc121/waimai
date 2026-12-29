@@ -144,6 +144,7 @@ extend({
   'kc.b.o.copy': ['复制到 WhatsApp / 微信 / LINE', 'Copy for WhatsApp / WeChat / LINE'],
   'kc.b.o.copied': ['已复制', 'Copied'],
   'kc.b.o.copy_again': ['订货单已保存，再点一次“复制”', 'The order is saved: press Copy once more'],
+  'kc.b.o.leave_unsaved': ['这张订货单改过还没保存。不存了，打开另一张？', 'This order has changes that are not saved. Leave them and open the other one?'],
   'kc.b.o.text_stale': ['改过还没保存：先保存，文字才会跟着改，再复制给供应商', 'Changed since it was saved: save it first so the text follows, then copy it'],
   'kc.b.o.save': ['保存草稿', 'Save the draft'],
   'kc.b.o.saved': ['已保存', 'Saved'],

@@ -75,7 +75,6 @@ export function fmtSetting(key: SettingKey, v: SettingValue | null | undefined, 
 
 extend({
   'ls.nav.hq_settings': ['下发设置', 'Store settings'],
-  'ls.perm.hq.settings': ['下发设置（税、服务费、接单、付款方式等）', 'Store settings handed down (tax, service charge, orders, payment…)'],
   'ls.st.title': ['下发设置', 'Store settings for every store'],
   'ls.st.sub': ['定一份门店设置，下发到全部 {cur} 门店。每一项选“锁定”（门店改不了）、“建议”（下发时填进去，门店可以改）或“不管”（门店自己定）。保存不动门店，点“下发”才写进去。', 'One set of store settings for every {cur} store. Each is locked (the stores cannot change it), suggested (written in when handed down, the stores may change it) or left to the stores. Saving changes no store; handing down writes it in.'],
   'ls.st.g.money': ['金额', 'Money'],

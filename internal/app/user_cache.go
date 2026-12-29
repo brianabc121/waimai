@@ -2,6 +2,9 @@ package app
 
 import (
 	"context"
+	"fmt"
+	"log"
+	"runtime/debug"
 	"slices"
 	"strconv"
 	"sync"
@@ -27,9 +30,14 @@ const userKeep = 10 * time.Second
 type userCache struct {
 	mu sync.Mutex
 	m  map[string]keptUser // by the session's token hash
-	// gen counts the beginnings and ends of writes and the forgettings: what
-	// was read while it moved is not kept, since it may be from before.
+	// gen counts the beginnings and ends of writes and the forgettings: one
+	// who asks after one of them does not join a reading from before it.
 	gen uint64
+	// reads are the readings under way, each with what was forgotten since it
+	// began: what it read is not kept when that was about them. It is known
+	// only then whose sign-in it is; and with every write anywhere keeping
+	// all of them out, a busy hour kept none (review bea0966 B58-4).
+	reads map[*userRead]bool
 	// writing: requests changing something now, by merchant and (negative)
 	// by person; all: those of the platform's administrators, who may change
 	// anybody.
@@ -37,6 +45,11 @@ type userCache struct {
 	all     int
 	reading singleflight.Group
 }
+
+type userRead struct{ changes []whichUsers }
+
+// whichUsers picks people out of those kept, by the session's token hash too.
+type whichUsers func(key string, k keptUser) bool
 
 type keptUser struct {
 	at time.Time
@@ -56,15 +69,33 @@ func (a *App) UserToRead(ctx context.Context, token string) (*User, error) {
 	c.mu.Unlock()
 	// The requests of one page come together and wait for one reading. One
 	// that comes after a change does not join a reading from before it.
-	ch := c.reading.DoChan(key+strconv.FormatUint(gen, 10), func() (any, error) {
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	ch := c.reading.DoChan(key+strconv.FormatUint(gen, 10), func() (_ any, err error) {
+		// as in keep.Fresh: it runs apart from the request, where nothing else
+		// catches a panic (the whole process went down with it), and with
+		// nothing of the request, whose context gin uses again once it
+		// answered (review bea0966 B58-6, B58-7)
+		defer func() {
+			if p := recover(); p != nil {
+				log.Printf("read a sign-in: panic: %v\n%s", p, debug.Stack())
+				err = fmt.Errorf("panic: %v", p)
+			}
+		}()
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
+		r := &userRead{}
+		c.mu.Lock()
+		if c.reads == nil {
+			c.reads = map[*userRead]bool{}
+		}
+		c.reads[r] = true
+		c.mu.Unlock()
 		at := time.Now()
-		u, err := a.UserBySession(ctx, token)
-		if err != nil {
+		var u *User
+		defer func() { c.done(r, key, keptUser{at, u}) }()
+		if u, err = a.UserBySession(ctx, token); err != nil {
+			u = nil
 			return nil, err
 		}
-		c.put(key, keptUser{at, u}, gen)
 		return u, nil
 	})
 	select {
@@ -85,27 +116,40 @@ func (u *User) copy() *User {
 	return &x
 }
 
-func (c *userCache) put(key string, k keptUser, gen uint64) {
+// done ends a reading, and keeps what it read (k.u, nil: nobody) unless that
+// was forgotten meanwhile.
+func (c *userCache) done(r *userRead, key string, k keptUser) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.gen != gen {
+	delete(c.reads, r)
+	if k.u == nil || slices.ContainsFunc(r.changes, func(which whichUsers) bool { return which(key, k) }) {
 		return
 	}
 	if c.m == nil {
 		c.m = map[string]keptUser{}
 	}
 	if len(c.m) >= 1000 {
-		c.drop(func(k keptUser) bool { return time.Since(k.at) >= userKeep })
+		c.drop(func(_ string, k keptUser) bool { return time.Since(k.at) >= userKeep })
 	}
 	c.m[key] = k
 }
 
-func (c *userCache) drop(which func(keptUser) bool) {
+func (c *userCache) drop(which whichUsers) {
 	for key, k := range c.m {
-		if which(k) {
+		if which(key, k) {
 			delete(c.m, key)
 		}
 	}
+}
+
+// changed notes a write that began or ended, or people to forget, and drops
+// those it is about, also from what is being read now. The lock is held.
+func (c *userCache) changed(which whichUsers) {
+	c.gen++
+	for r := range c.reads {
+		r.changes = append(r.changes, which)
+	}
+	c.drop(which)
 }
 
 // circle is whom a change by u may be about: themselves and the merchants
@@ -142,7 +186,6 @@ func (a *App) StaffWriting(u *User) (done func()) {
 func (c *userCache) count(ids []int64, all bool, by int) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.gen++
 	if c.writing == nil {
 		c.writing = map[int64]int{}
 	}
@@ -154,11 +197,14 @@ func (c *userCache) count(ids []int64, all bool, by int) {
 	if all {
 		c.all += by
 	}
-	if by < 0 {
-		c.drop(func(k keptUser) bool {
-			return all || slices.ContainsFunc(circle(k.u), func(id int64) bool { return slices.Contains(ids, id) })
-		})
+	if by > 0 {
+		// begun: they are read afresh till it ends (changing), and forgotten then
+		c.gen++
+		return
 	}
+	c.changed(func(_ string, k keptUser) bool {
+		return all || slices.ContainsFunc(circle(k.u), func(id int64) bool { return slices.Contains(ids, id) })
+	})
 }
 
 // HeardUsers forgets the people an event is about; missed: events may have
@@ -173,8 +219,7 @@ func (a *App) HeardUsers(ev Event, missed bool) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.gen++
-	c.drop(func(k keptUser) bool {
+	c.changed(func(_ string, k keptUser) bool {
 		return missed || slices.Contains(ev.Reauth, k.u.ID) || slices.Contains(ev.SignedOut, k.u.ID) ||
 			// head office people have the store's permissions too
 			ev.ReauthAll && (len(k.u.HQ) > 0 || slices.ContainsFunc(k.u.Roles, func(r BranchRole) bool { return r.BranchID == ev.BranchID }))
@@ -186,8 +231,8 @@ func (a *App) forgetSession(token string) {
 	c := a.users
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.gen++
-	delete(c.m, string(hashToken(token)))
+	ended := string(hashToken(token))
+	c.changed(func(key string, _ keptUser) bool { return key == ended })
 }
 
 // signedOut tells every process that these people's sign-ins ended.

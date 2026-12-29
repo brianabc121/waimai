@@ -207,7 +207,7 @@ func TestOpsKeys(t *testing.T) {
 	if !errors.As(err, &kr) || kr.KeyID != k.ID {
 		t.Fatalf("the refusal names the key: %v", err)
 	}
-	_, err = a.AdminOpsKeyAction(ctx, admin, k.ID, "resume", "", "")
+	_, err = a.AdminOpsKeyAction(ctx, admin, k.ID, "resume", "", "password1")
 	noErr(t, err)
 	_, err = a.OpsKeyByToken(ctx, token2)
 	noErr(t, err)
@@ -400,6 +400,8 @@ func TestOpsAccountSignsInNowhere(t *testing.T) {
 // the post of one who said no; so many a day; the store takes one down; the
 // key takes it back; the answers come to the inbox.
 func TestOpsComment(t *testing.T) {
+	defer func(d time.Duration) { app.OpsInboxHold = d }(app.OpsInboxHold)
+	app.OpsInboxHold = 0
 	a := need(t)
 	ctx := context.Background()
 	opsRules(t, func(r *app.OpsRules) { r.CommentPost = 2 })
@@ -434,7 +436,7 @@ func TestOpsComment(t *testing.T) {
 	noErr(t, err)
 
 	// the answer is in the key's inbox; its own words are not
-	items, _, err := a.OpsInbox(ctx, k, 0)
+	items, _, _, err := a.OpsInbox(ctx, k, 0)
 	noErr(t, err)
 	var got []int64
 	for _, x := range items {

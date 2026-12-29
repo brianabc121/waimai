@@ -118,13 +118,17 @@ async function save() {
   error.value = ''; notice.value = ''
   // the change's switch and most go only when they were touched: they are
   // checked against the stored value's settings of now, and refused the notes
-  // of a country where that was turned off since (review d70f746 F14-10)
+  // of a country where that was turned off since (review d70f746 F14-10);
+  // each for itself: with only the most changed, the switch went too as this
+  // page had read it, and turned back what someone else had turned since
+  // (review bea0966 F14-8)
   const r = rule.value
-  const zl = f.change !== !!r?.change_credit || changeMax.value !== (r?.change_max ?? 0)
+  const zlOn = f.change !== !!r?.change_credit, zlMax = changeMax.value !== (r?.change_max ?? 0)
   try {
     await put(`/admin/cash-rules/${cc.value}`, { notes: notes.value, coins: minor(f.coins), min_unit: Math.round(Number(f.min_unit) * 100),
       rounding: f.rounding, big_notes: minor(f.big), habit: f.habit, verified: f.verified,
-      ...(zl ? { change_credit: f.change, change_max: changeMax.value } : {}), change_notes: f.changeNotes })
+      ...(zlOn ? { change_credit: f.change } : {}), ...(zlMax ? { change_max: changeMax.value } : {}),
+      ...(f.changeNotes !== (r?.change_notes ?? true) ? { change_notes: f.changeNotes } : {}) })
     const c = cc.value
     await load()
     choose(c)

@@ -1086,12 +1086,20 @@ func (a *App) LevelDailyAt(ctx context.Context, clock time.Time) (LevelRunResult
 	// the review follows the run of the 1st, or the first one there is that
 	// month (review d70f746 B46-11: the worker down on the 1st, or a run
 	// that took the day, left the month without one). Levels switched on
-	// for the first time wait for the 1st
+	// for the first time wait for the 1st, and so do rules that only this
+	// month began to count the last 12 months only (review bea0966 B46…B48-7:
+	// changed on the 15th, people went down that night)
 	if r.Window == "rolling" {
 		month := levelMonth(run)
 		due := run.In(levels.Manila).Day() == 1
 		if !due {
-			if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM level_runs WHERE kind = 'daily' AND day < $1::date)`, month).Scan(&due); err != nil {
+			first, err := time.ParseInLocation("2006-01-02", month, levels.Manila)
+			if err != nil {
+				return res, errors.Join(failed, err)
+			}
+			if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM level_runs WHERE kind = 'daily' AND day < $1::date)
+				AND coalesce((SELECT l.rules->>'window' FROM level_rule_log l WHERE l.created_at < $2 ORDER BY l.id DESC LIMIT 1), $3) = 'rolling'`,
+				month, first.Add(time.Duration(r.Hour)*time.Hour), levels.Default().Window).Scan(&due); err != nil {
 				return res, errors.Join(failed, err)
 			}
 		}

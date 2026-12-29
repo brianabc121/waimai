@@ -10,6 +10,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -629,13 +630,53 @@ func holdRun(ctx context.Context, tx pgx.Tx, branchID, id int64, u *User) (*runR
 	if r.branchID != branchID || groupMayUse(u, branchID, r.brandID) != nil {
 		return nil, errRunNotFound
 	}
-	if _, err := tx.Exec(ctx, `SELECT 1 FROM orders o WHERE o.group_run_id=$1 AND `+runLive+` ORDER BY o.id FOR UPDATE`, id); err != nil {
-		return nil, err
+	for try := 1; ; try++ {
+		held, err := holdRunOnce(ctx, tx, id, try == holdRunTries)
+		if err != nil {
+			return nil, err
+		}
+		if held {
+			return storeRun(ctx, tx, branchID, id, u)
+		}
 	}
-	if err := runLock(ctx, tx, id); err != nil {
-		return nil, err
+}
+
+// holdRunTries: so often a run whose orders came in while it was waited for
+// is taken again before what is there is taken (holdRun); the database ends
+// what then stands in each other's way, and it is done once more (inTx).
+const holdRunTries = 5
+
+// holdRunOnce locks a run's orders and then the run, and says whether it
+// holds them. An order that came in while it waited for the run is not
+// locked, and may be another's by now who waits for the run in turn: then it
+// lets go of everything again (review bea0966 B34…B44-7), unless this is the
+// last try.
+func holdRunOnce(ctx context.Context, tx pgx.Tx, id int64, last bool) (held bool, err error) {
+	sp, err := tx.Begin(ctx) // a savepoint: rolled back, its locks go
+	if err != nil {
+		return false, err
 	}
-	return storeRun(ctx, tx, branchID, id, u)
+	defer func() {
+		if err != nil || !held {
+			err = errors.Join(err, sp.Rollback(ctx))
+		} else {
+			err = sp.Commit(ctx)
+		}
+	}()
+	rows, err := sp.Query(ctx, `SELECT o.id FROM orders o WHERE o.group_run_id=$1 AND `+runLive+` ORDER BY o.id FOR UPDATE`, id)
+	if err != nil {
+		return false, err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		return false, err
+	}
+	if err := runLock(ctx, sp, id); err != nil || last {
+		return err == nil, err
+	}
+	err = sp.QueryRow(ctx, `SELECT NOT EXISTS (SELECT 1 FROM orders o WHERE o.group_run_id=$1 AND `+runLive+`
+		AND NOT o.id = ANY($2))`, id, int64s(ids)).Scan(&held)
+	return held, err
 }
 
 // EditGroupRun changes a run (SJ12). Before anyone ordered anything may
@@ -1005,6 +1046,11 @@ type GroupRunOrder struct {
 	Due   int64     `json:"due"`
 	Paid  bool      `json:"paid"`
 	Claim *PayClaim `json:"claim,omitempty"`
+	// OwedBack: of an order that is off, what was paid for it and is still to
+	// go back to the customer (P6). The list went by the transfer alone, and
+	// asked for all of it again once it had gone back (review bea0966
+	// F18+F19-2).
+	OwedBack int64 `json:"owed_back,omitempty"`
 	// Goods: what it holds now, for the list and the kitchen's sum
 	Goods []RunGood `json:"goods"`
 }
@@ -1028,7 +1074,8 @@ func (a *App) GroupRunOrders(ctx context.Context, branchID, id int64, u *User) (
 	// where to find each one: what they wrote for the place (SJ19), or their own address's unit and note
 	rows, err := a.DB.Query(ctx, `SELECT o.id, o.public_no, o.order_no, o.run_no, o.customer_name, o.acceptance_status, o.total,
 			CASE WHEN r.mode = 'drop' THEN o.address_note ELSE concat_ws(' · ', NULLIF(o.address_unit, ''), NULLIF(o.address_note, '')) END,
-			`+runDueSQL+`, `+runPaidSQL+`, r.pay = 'first'
+			`+runDueSQL+`, `+runPaidSQL+`, r.pay = 'first',
+			CASE WHEN o.acceptance_status IN ('cancelled', 'rejected') THEN GREATEST(0, `+overpaidSQL+` - `+overpaidBackSQL+`) ELSE 0 END
 		FROM orders o JOIN group_runs r ON r.id = o.group_run_id WHERE o.group_run_id=$1 AND r.branch_id=$2 ORDER BY o.run_no`, id, branchID)
 	if err != nil {
 		return nil, err
@@ -1036,7 +1083,7 @@ func (a *App) GroupRunOrders(ctx context.Context, branchID, id int64, u *User) (
 	first := false
 	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (GroupRunOrder, error) {
 		var x GroupRunOrder
-		err := row.Scan(&x.OrderID, &x.PublicNo, &x.OrderNo, &x.RunNo, &x.Name, &x.Status, &x.Total, &x.Unit, &x.Due, &x.Paid, &first)
+		err := row.Scan(&x.OrderID, &x.PublicNo, &x.OrderNo, &x.RunNo, &x.Name, &x.Status, &x.Total, &x.Unit, &x.Due, &x.Paid, &first, &x.OwedBack)
 		return x, err
 	})
 	if err != nil {

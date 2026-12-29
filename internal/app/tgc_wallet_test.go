@@ -160,11 +160,16 @@ func TestTgcRefusals(t *testing.T) {
 	if p.Status != "withdrawn" {
 		t.Fatalf("taken back: %+v", p)
 	}
-	_, err = a.ConfirmTgcTopup(ctx, admin, p.ID, 0, "", uniq("c"))
+	_, err = a.ConfirmTgcTopup(ctx, admin, p.ID, 0, "", false, uniq("c"))
 	wantCode(t, err, "TG_TOPUP_DECIDED")
-	// its photo stays used: a photo is of one transfer
+	// its photo is free again (brian 2026-12-28), and used while this one
+	// waits
+	again, err = a.SubmitTgcTopup(ctx, me, uniq("tgc"), ok)
+	noErr(t, err)
 	_, err = a.SubmitTgcTopup(ctx, me, uniq("tgc"), ok)
 	wantCode(t, err, "TG_SHOT_USED")
+	_, err = a.WithdrawTgcTopup(ctx, me, again.ID)
+	noErr(t, err)
 	tgc(t, "taken back", me, tgcAccts{})
 
 	// the account paid from is sealed: the row holds no digits of it, the
@@ -194,7 +199,7 @@ func TestTgcRefusals(t *testing.T) {
 	// what it holds stays within ₱20,000.00, with what waits to be confirmed
 	for range 4 {
 		r := tgcSay(t, me, acc.ID, 500000, "C3D4")
-		_, err = a.ConfirmTgcTopup(ctx, admin, r.ID, 0, "", uniq("c"))
+		_, err = a.ConfirmTgcTopup(ctx, admin, r.ID, 0, "", false, uniq("c"))
 		noErr(t, err)
 	}
 	tgc(t, "20,000.00", me, tgcAccts{Balance: 2000000, Paid: -2000000})
@@ -203,14 +208,14 @@ func TestTgcRefusals(t *testing.T) {
 	if most := mostOf(t, err, "TGC_CAP"); most != 0 {
 		t.Fatalf("at most %d more, hand-worked 0", most)
 	}
-	page, err := a.MyTgc(ctx, me, "")
+	page, err := a.MyTgc(ctx, me, "", app.TgBefore{})
 	noErr(t, err)
 	if page.Currency != "PHP" || len(page.Wallets) != 1 || page.Wallets[0].Available != 2000000 || page.Limits == nil ||
-		page.Limits.Cap != 2000000 || page.PayerTail != "2468" || len(page.Topups.Topups) != 5 || len(page.Accounts) == 0 {
+		page.Limits.Cap != 2000000 || page.PayerTail != "2468" || len(page.Topups.Topups) != 6 || len(page.Accounts) == 0 {
 		t.Fatalf("the person's page: %+v", page)
 	}
 	// another person sees none of it
-	theirs, err := a.MyTgc(ctx, other, "PHP")
+	theirs, err := a.MyTgc(ctx, other, "PHP", app.TgBefore{})
 	noErr(t, err)
 	if len(theirs.Wallets) != 0 || len(theirs.Topups.Topups) != 0 {
 		t.Fatalf("another person's page: %+v", theirs)
@@ -230,7 +235,7 @@ func TestTgcCloseAccount(t *testing.T) {
 	acc := feePayAccount(t)
 	p := tgcSay(t, me, acc.ID, 20000, "A1B2")
 	wantCode(t, a.CloseAccount(ctx, me, "注销"), "ACCOUNT_HAS_BALANCE")
-	_, err := a.ConfirmTgcTopup(ctx, admin, p.ID, 0, "", uniq("c"))
+	_, err := a.ConfirmTgcTopup(ctx, admin, p.ID, 0, "", false, uniq("c"))
 	noErr(t, err)
 	wantCode(t, a.CloseAccount(ctx, me, "注销"), "ACCOUNT_HAS_BALANCE")
 	f, err := a.AskTgcRefund(ctx, me, uniq("f"), app.TgcRefundAsk{Currency: "PHP"})
@@ -252,7 +257,7 @@ func TestTgcCheckCatches(t *testing.T) {
 	me, _ := customer(t)
 	acc := feePayAccount(t)
 	p := tgcSay(t, me, acc.ID, 10000, "A1B2")
-	_, err := a.ConfirmTgcTopup(ctx, admin, p.ID, 0, "", uniq("c"))
+	_, err := a.ConfirmTgcTopup(ctx, admin, p.ID, 0, "", false, uniq("c"))
 	noErr(t, err)
 	walletClean(t)
 	caught := func(what, rule string) {

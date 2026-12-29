@@ -96,6 +96,8 @@ type Server struct {
 	// home keeps the head offices' home pages, overviews the other pages
 	// that add up a lot (kept.go)
 	home, overviews *answers
+	// keepsNothing: that is off, and there is nothing to forget
+	keepsNothing bool
 }
 
 func NewServer(a *app.App, cfg config.Config, hub *Hub) *Server {
@@ -126,6 +128,7 @@ func NewServer(a *app.App, cfg config.Config, hub *Hub) *Server {
 		pages:           newPages(cfg.PageCacheSeconds),
 		home:            newAnswers(keepHome, cfg.PageCacheSeconds),
 		overviews:       newAnswers(keepPages, cfg.PageCacheSeconds),
+		keepsNothing:    keepSeconds(cfg.PageCacheSeconds) == 0,
 		OpenStats:       a.NewOpenStats(log.Printf),
 		ThemeStats:      a.NewThemeStats(log.Printf),
 		beaconLimit:     newLimiter(120, 60),

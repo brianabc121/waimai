@@ -30,7 +30,7 @@ export interface StoreFansFake {
 
 export const storeFans = (bid: number, brand = 0, q = '', offset = 0) =>
   get<StoreFans>(`/merchant/branches/${bid}/fans?offset=${offset}${brand ? '&brand=' + brand : ''}${q ? '&q=' + encodeURIComponent(q) : ''}`)
-export const storeFansSeen = (bid: number) => post(`/merchant/branches/${bid}/fans/seen`)
+export const storeFansSeen = (bid: number, brand = 0) => post(`/merchant/branches/${bid}/fans/seen${brand ? '?brand=' + brand : ''}`)
 
 // 关注礼 (GS77): the brand's coupon for a new follower as the store sets it,
 // and how it went. total, day: the most in all and a day of the store's, null

@@ -1,27 +1,78 @@
 package media
 
 import (
+	"context"
 	"io/fs"
 	"log"
 	"os"
+	"path/filepath"
 	"strings"
+	"time"
 )
 
-// workDirs are how the folders a job works in begin (os.MkdirTemp): a job
-// removes its own when it is done.
-var workDirs = []string{"long-", "media-", "training-", "pdf-", "sticker-"}
+const (
+	// workName is how the folder of one media process begins, in the folder
+	// TMPDIR names.
+	workName = "waimai-media-"
+	// workTouch: a process at work says so on its folder this often; one not
+	// touched for workGone is of a process that is gone.
+	workTouch = time.Minute
+	workGone  = 10 * time.Minute
+)
 
-// ClearWork removes what the jobs of the process before this one left in
-// their folder: stopped half-way (an upgrade, the memory limit), a job does
-// not get to remove its files, and a post's video is up to 4 GB on a disk
-// that outlives the container (review d70f746 B33-4). Only the media
-// container calls it, as it starts, and only where TMPDIR names the folder
-// that is its own: the machine's /tmp may be somebody else's.
-func ClearWork() {
+// OwnWork gives this process a folder of its own inside the one TMPDIR
+// names, where its jobs then work (os.MkdirTemp), and removes those of
+// processes that are gone: stopped half-way (an upgrade, the memory limit),
+// a job does not get to remove its files, and a post's video is up to 4 GB
+// on a disk that outlives the container (review d70f746 B33-4). It took
+// everything in TMPDIR that a job may have made for left behind before: a
+// second media container beside it, or the API on a Mac, lost the files it
+// was working on (review bea0966 B25…B32-4). Without TMPDIR nothing is
+// done: the machine's /tmp is cleared by the machine. done removes the
+// folder, as the process ends.
+func OwnWork(ctx context.Context) (done func()) {
 	dir := os.Getenv("TMPDIR")
 	if dir == "" {
-		return
+		return func() {}
 	}
+	own, err := os.MkdirTemp(dir, workName)
+	if err != nil {
+		log.Printf("media: a folder of its own in %s: %v", dir, err)
+		return func() {}
+	}
+	if err := os.Setenv("TMPDIR", own); err != nil {
+		log.Printf("media: TMPDIR: %v", err)
+	}
+	clearWork(dir, time.Now())
+	go func() {
+		t := time.NewTicker(workTouch)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case now := <-t.C:
+				if err := os.Chtimes(own, now, now); err != nil {
+					log.Printf("media: %s: %v", own, err)
+				}
+				clearWork(dir, now)
+			}
+		}
+	}()
+	return func() {
+		root, err := os.OpenRoot(dir) // inside the folder only, as clearWork
+		if err == nil {
+			err = root.RemoveAll(filepath.Base(own))
+			root.Close()
+		}
+		if err != nil {
+			log.Printf("media: %s: %v", own, err)
+		}
+	}
+}
+
+// clearWork removes the folders of media processes that are gone.
+func clearWork(dir string, now time.Time) {
 	// what is removed is inside the folder, whatever a name or a link in it says
 	root, err := os.OpenRoot(dir)
 	if err != nil {
@@ -34,27 +85,18 @@ func ClearWork() {
 		log.Printf("media: what was left in %s: %v", dir, err)
 		return
 	}
-	n := 0
 	for _, e := range entries {
-		if !e.IsDir() || !hasAnyPrefix(e.Name(), workDirs) {
+		if !e.IsDir() || !strings.HasPrefix(e.Name(), workName) {
 			continue
+		}
+		i, err := e.Info()
+		if err != nil || now.Sub(i.ModTime()) < workGone {
+			continue // gone meanwhile, or at work
 		}
 		if err := root.RemoveAll(e.Name()); err != nil {
 			log.Printf("media: what was left in %s: %v", dir, err)
 			continue
 		}
-		n++
+		log.Printf("media: %s, of jobs that were stopped half-way, is gone", filepath.Join(dir, e.Name()))
 	}
-	if n > 0 {
-		log.Printf("media: %d folders of jobs that were stopped half-way are gone from %s", n, dir)
-	}
-}
-
-func hasAnyPrefix(s string, list []string) bool {
-	for _, p := range list {
-		if strings.HasPrefix(s, p) {
-			return true
-		}
-	}
-	return false
 }

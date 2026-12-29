@@ -36,7 +36,8 @@ onMounted(async () => {
 const f = reactive({ scope: 'default', scope_id: '', layer: 'read', rate: '', burst: '', note: '' })
 const editing = ref(false)
 // what the form could not do is the form's: gone when it opens or closes (review d70f746 F13-7)
-watch(editing, () => { error.value = '' })
+// (not when the page's own reading failed before it opened: nothing said why it was empty, review bea0966 F20…F13-14)
+watch(editing, on => { if (!on || page.value) error.value = '' })
 const overrides = computed(() => (page.value?.rules ?? []).filter(r => r.scope !== 'default'))
 const defaultRule = (layer: string) => page.value?.rules.find(r => r.scope === 'default' && r.layer === layer)
 // the layers a rule of this scope may set

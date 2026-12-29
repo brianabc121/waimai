@@ -789,13 +789,17 @@ func (a *App) mallSearch(ctx context.Context, list []*MallStore, q, lang string)
 	// First which dishes: every language's names are gone through once. Asked
 	// of each dish in turn, with the name to show beside it, the estimate grew
 	// with all the menus in reach, past where PostgreSQL compiles a query: a
-	// second for an answer of 0.05 (docs/PERFORMANCE_DESIGN.md P18).
+	// second for an answer of 0.05 (docs/PERFORMANCE_DESIGN.md P18). Each of
+	// the three looks at the stores in reach only: every translation and every
+	// brand's menu of the platform was read for each search (review bea0966
+	// B25…B32-8).
 	rows, err := a.DB.Query(ctx, `SELECT i.branch_id, i.id, h.lib, i.name, i.name_en, i.price, i.image_url
 		FROM (SELECT f.id, bool_or(f.lib) AS lib FROM (
 				SELECT m.id, true AS lib FROM menu_items m WHERE m.branch_id = ANY($1) AND (m.name ILIKE $2 OR m.name_en ILIKE $2)
-				UNION ALL SELECT x.entity_id, true FROM content_translations x WHERE x.entity='item' AND x.field='name' AND x.text ILIKE $2
+				UNION ALL SELECT x.entity_id, true FROM content_translations x WHERE x.entity='item' AND x.field='name' AND x.branch_id = ANY($1) AND x.text ILIKE $2
 				-- a brand's own name for the dish
-				UNION ALL SELECT bi.item_id, false FROM brand_items bi WHERE bi.name ILIKE $2 OR bi.name_en ILIKE $2) f
+				UNION ALL SELECT bi.item_id, false FROM brands b JOIN brand_items bi ON bi.brand_id = b.id
+					WHERE b.branch_id = ANY($1) AND (bi.name ILIKE $2 OR bi.name_en ILIKE $2)) f
 			GROUP BY f.id) h JOIN menu_items i ON i.id = h.id
 		WHERE i.branch_id = ANY($1) AND i.published AND NOT i.archived AND (i.delivery_available OR i.pickup_available)
 		ORDER BY i.branch_id, i.sort, i.id`, storeIDs(list), like(q))

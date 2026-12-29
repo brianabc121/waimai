@@ -12,11 +12,16 @@ const props = defineProps<{ base: string; quote: string }>()
 const h = ref<RateHistory | null>(null)
 const failed = ref(false)
 const loading = ref(false)
-let asked = 0
+let asked = 0, of = ''
+const at = ref(-1) // the day under the finger or the mouse (HL21)
 async function load() {
   const n = ++asked
   loading.value = true
   failed.value = false
+  // another range keeps the line on view until its own is in; another pair's
+  // numbers under this one's names are wrong
+  const pair = props.base + props.quote
+  if (pair !== of) { h.value = null; at.value = -1; of = pair }
   try {
     const r = await loadHistory(props.base, props.quote, rates.range)
     if (n === asked) h.value = r
@@ -74,7 +79,9 @@ const segs = computed(() => {
   }
   return out
 })
-const linePath = computed(() => segs.value.map(s => s.map((p, i) => `${i ? 'L' : 'M'}${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join('')).join(''))
+// a day alone between two gaps has no line to be on: a dot
+const dots = computed(() => segs.value.filter(s => s.length === 1).map(s => s[0]))
+const linePath = computed(() => segs.value.filter(s => s.length > 1).map(s => s.map((p, i) => `${i ? 'L' : 'M'}${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join('')).join(''))
 const areaPath = computed(() => {
   const base = (H.value - PAD.b).toFixed(1)
   return segs.value.filter(s => s.length > 1).map(s =>
@@ -83,24 +90,25 @@ const areaPath = computed(() => {
 const yTicks = computed(() => {
   const s = scale.value
   if (!s) return []
-  return [s.max, (s.max + s.min) / 2, s.min].map(v => ({ y: yOf(v), text: sig(v * unit.value, 5) }))
+  // a rate that did not move has one line, not three on top of each other
+  return (s.max === s.min ? [s.max] : [s.max, (s.max + s.min) / 2, s.min]).map(v => ({ y: yOf(v), text: sig(v * unit.value, 5) }))
 })
+// a year or five: a day is said with its year
+const long = computed(() => h.value?.range === '1y' || h.value?.range === '5y')
+const statDay = (d: string) => long.value ? yearDay(d) : shortDay(d)
 const xTicks = computed(() => {
   const p = pts.value
-  if (p.length < 2) return []
-  const n = W.value >= 640 ? 5 : 4
-  const long = rates.range === '1y' || rates.range === '5y'
+  if (!p.length) return []
+  const n = Math.min(W.value >= 640 ? 5 : 4, p.length)
   const out: { x: number; text: string; anchor: string }[] = []
   for (let i = 0; i < n; i++) {
-    const k = Math.round((i / (n - 1)) * (p.length - 1))
+    const k = n > 1 ? Math.round((i / (n - 1)) * (p.length - 1)) : 0
     const d = p[k].day
-    out.push({ x: xOf(d), text: long ? d.slice(0, 7) : shortDay(d), anchor: i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle' })
+    out.push({ x: xOf(d), text: long.value ? d.slice(0, 7) : shortDay(d), anchor: i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle' })
   }
   return out
 })
 
-// a day under the finger or the mouse (HL21)
-const at = ref(-1)
 function near(e: PointerEvent) {
   const el = box.value
   if (!el || !pts.value.length) return
@@ -151,6 +159,7 @@ const label = computed(() => {
         </g>
         <path :d="areaPath" fill="url(#xr-area)" />
         <path :d="linePath" fill="none" stroke="#a02c20" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+        <circle v-for="d in dots" :key="'d' + d.x" :cx="d.x" :cy="d.y" r="2.5" fill="#a02c20" data-testid="rate-dot" />
         <text v-for="tk in xTicks" :key="tk.x" :x="tk.x" :y="H - 6" :text-anchor="tk.anchor">{{ tk.text }}</text>
         <g v-if="tip">
           <line :x1="tip.x" :x2="tip.x" :y1="PAD.t" :y2="H - PAD.b" stroke="#a02c20" stroke-dasharray="2 3" />
@@ -158,7 +167,7 @@ const label = computed(() => {
         </g>
       </svg>
       <div v-else-if="loading" class="xr-empty" :style="{ height: H + 'px' }">{{ t('loading') }}</div>
-      <div v-else class="xr-empty" data-testid="rate-chart-empty">{{ failed ? t('xr.load_failed') : t('xr.no_data') }}</div>
+      <div v-else class="xr-empty" data-testid="rate-chart-empty">{{ failed ? t('xr.load_failed') : t('xr.no_data') }} <button v-if="failed" class="xr-b" data-testid="rate-chart-retry" @click="load">{{ t('retry') }}</button></div>
       <div v-if="tip" class="xr-tip" :style="{ left: tip.left + 'px' }" data-testid="rate-tip"><small>{{ tip.day }}</small>{{ tip.text }}</div>
     </div>
     <div class="xr-chartfoot">
@@ -172,10 +181,10 @@ const label = computed(() => {
       </table>
     </div>
     <div v-if="h && h.stats.count" class="xr-stats" data-testid="rate-stats">
-      <div><small>{{ t('xr.hi') }}</small><b>{{ sig(h.stats.hi * unit, 5) }}</b><i>{{ shortDay(h.stats.hi_day) }}</i></div>
-      <div><small>{{ t('xr.lo') }}</small><b>{{ sig(h.stats.lo * unit, 5) }}</b><i>{{ shortDay(h.stats.lo_day) }}</i></div>
+      <div><small>{{ t('xr.hi') }}</small><b>{{ sig(h.stats.hi * unit, 5) }}</b><i>{{ statDay(h.stats.hi_day) }}</i></div>
+      <div><small>{{ t('xr.lo') }}</small><b>{{ sig(h.stats.lo * unit, 5) }}</b><i>{{ statDay(h.stats.lo_day) }}</i></div>
       <div><small>{{ t('xr.avg') }}</small><b>{{ sig(h.stats.avg * unit, 5) }}</b><i>{{ t('xr.days', { n: h.stats.count }) }}</i></div>
-      <div><small>{{ t('xr.change') }}</small><b :class="changeClass(h.stats.change)">{{ changeText(h.stats.change) }}</b><i>{{ t('xr.since', { day: shortDay(h.stats.from) }) }}</i></div>
+      <div><small>{{ t('xr.change') }}</small><b :class="changeClass(h.stats.change)">{{ changeText(h.stats.change) }}</b><i>{{ t('xr.since', { day: statDay(h.stats.from) }) }}</i></div>
     </div>
   </section>
 </template>

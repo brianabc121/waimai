@@ -1,13 +1,17 @@
 <script setup lang="ts">
 // "你的兴趣" beside the list on a computer (docs/PLAZA_RECO_DESIGN.md §10.8):
 // the five strongest of what "推荐" goes by for this reader, and "调整",
-// which opens 推荐设置. Not there for one who switched it off.
-import { onMounted, ref } from 'vue'
+// which opens 推荐设置. Not there for one who switched it off. The page
+// beside it is kept: back from 推荐设置 it is read again (review bea0966 F30a-21).
+import { onActivated, onMounted, ref } from 'vue'
 import { t } from '../../i18n'
 import { recoMine, type RecoMineTag } from '../../recoMine'
 
 const tags = ref<RecoMineTag[] | null>(null)
-onMounted(() => { void recoMine().then(m => { tags.value = m.on ? m.tags.slice(0, 5) : null }).catch(() => null) })
+const read = () => void recoMine().then(m => { tags.value = m.on ? m.tags.slice(0, 5) : null }).catch(() => null)
+let first = true
+onMounted(read)
+onActivated(() => { if (first) first = false; else read() })
 </script>
 
 <template>

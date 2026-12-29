@@ -19,6 +19,7 @@ var (
 	errRecoTagNotFound = Err(http.StatusNotFound, "RECO_TAG_NOT_FOUND", "no such tag")
 	errRecoTagTaken    = Err(http.StatusConflict, "RECO_TAG_TAKEN", "a tag has this code already")
 	errRecoKwNotFound  = Err(http.StatusNotFound, "RECO_KEYWORD_NOT_FOUND", "no such keyword")
+	errRecoMergeWords  = Err(http.StatusUnprocessableEntity, "RECO_MERGE_WORDS", "the two have more words together than one tag may have")
 	errRecoMergeSelf   = Err(http.StatusUnprocessableEntity, "RECO_MERGE_SELF", "it cannot be merged into itself, nor into one that is off")
 
 	recoTagCodeRe = regexp.MustCompile(`^[a-z][a-z0-9_]{1,23}$`)
@@ -26,9 +27,11 @@ var (
 
 const (
 	// recoTagWordsMax, recoTagsLiveMax: the words of one tag, in all the
-	// languages; the tags in use (the model is told all of them with every post)
+	// languages; the tags in use (the model is told all of them with every
+	// post). The tags stop growing by themselves at recoGrowLiveMax, which
+	// leaves the platform room to add its own.
 	recoTagWordsMax = 200
-	recoTagsLiveMax = 60
+	recoTagsLiveMax = 80
 	recoKwPage      = 50
 )
 
@@ -46,6 +49,8 @@ type RecoTagsPage struct {
 	Keywords int `json:"keywords"`
 	// Agree: how well the rules do beside the model (§25.9)
 	Agree RecoAgree `json:"agree"`
+	// Grow: the tags growing by themselves (§25.11)
+	Grow *RecoGrowView `json:"grow"`
 }
 
 // recoAgreeDays: the days of posts the rules are held against the model over
@@ -167,6 +172,10 @@ func (a *App) RecoTagsOf(ctx context.Context) (*RecoTagsPage, error) {
 			out.Agree.ByLang = append(out.Agree.ByLang, l)
 			return nil
 		})
+	if err != nil {
+		return nil, err
+	}
+	out.Grow, err = a.recoGrowOf(ctx, tags)
 	return out, err
 }
 
@@ -280,7 +289,11 @@ func (a *App) SaveRecoTag(ctx context.Context, actor AdminActor, id int, in Reco
 		if merged && !in.Off {
 			return ErrValidation("this tag was merged into another")
 		}
-		if _, err := tx.Exec(ctx, `UPDATE reco_tags SET grp=$2, life=$3, sort=$4, names=$5, words=$6, off=$7, updated_at=now() WHERE id=$1`,
+		// one that grew by itself and the platform saves in use is the
+		// platform's from then on: it is not switched off by itself (§25.11)
+		if _, err := tx.Exec(ctx, `UPDATE reco_tags SET grp=$2, life=$3, sort=$4, names=$5, words=$6, off=$7, updated_at=now(),
+				kept_at = CASE WHEN made_by = 'auto' AND NOT $7 THEN now() ELSE kept_at END,
+				retired_at = CASE WHEN $7 THEN retired_at END WHERE id=$1`,
 			id, in.Group, in.Life, in.Sort, names, in.Words, in.Off); err != nil {
 			return err
 		}
@@ -314,14 +327,14 @@ func (a *App) MergeRecoTag(ctx context.Context, actor AdminActor, id, into int) 
 			return err
 		}
 		var gone, kept bool
-		var words []string
+		var words, has []string
 		if err := tx.QueryRow(ctx, `SELECT merged_into IS NOT NULL, words FROM reco_tags WHERE id=$1 FOR UPDATE`, id).Scan(&gone, &words); err != nil {
 			if isNoRows(err) {
 				return errRecoTagNotFound
 			}
 			return err
 		}
-		if err := tx.QueryRow(ctx, `SELECT NOT off FROM reco_tags WHERE id=$1 FOR UPDATE`, into).Scan(&kept); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT NOT off, words FROM reco_tags WHERE id=$1 FOR UPDATE`, into).Scan(&kept, &has); err != nil {
 			if isNoRows(err) {
 				return errRecoTagNotFound
 			}
@@ -329,6 +342,16 @@ func (a *App) MergeRecoTag(ctx context.Context, actor AdminActor, id, into int) 
 		}
 		if id == into || gone || !kept {
 			return errRecoMergeSelf
+		}
+		// its own words first, as they stand, then those of the other it has
+		// not. More than a tag may have, it could not be saved again
+		for _, w := range words {
+			if !slices.Contains(has, w) {
+				has = append(has, w)
+			}
+		}
+		if len(has) > recoTagWordsMax {
+			return errRecoMergeWords
 		}
 		// a post with both: the two shares as one
 		if _, err := tx.Exec(ctx, `UPDATE post_tags t SET w = least(1, t.w + o.w) FROM post_tags o
@@ -341,8 +364,7 @@ func (a *App) MergeRecoTag(ctx context.Context, actor AdminActor, id, into int) 
 		if _, err := tx.Exec(ctx, `UPDATE post_tags SET tag_id=$2 WHERE tag_id=$1`, id, into); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE reco_tags SET words = (SELECT coalesce(array_agg(DISTINCT w), '{}') FROM unnest(words || $2::text[]) w),
-			updated_at=now() WHERE id=$1`, into, words); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE reco_tags SET words = $2, updated_at=now() WHERE id=$1`, into, has); err != nil {
 			return err
 		}
 		// what was merged into it before follows it
@@ -352,6 +374,18 @@ func (a *App) MergeRecoTag(ctx context.Context, actor AdminActor, id, into int) 
 		// and what readers like of it is what they like of the other now
 		if err := tasteMerge(ctx, tx, "tag", int64(id), int64(into)); err != nil {
 			return err
+		}
+		// with the words that stood under it, the "少看这类内容" said of it (taken
+		// back, it is looked for by the tag) and what it was compared by
+		for _, q := range []string{
+			`UPDATE customer_interests SET under = $2 WHERE kind = 'kw' AND under = $1`,
+			`UPDATE post_feedback SET tag_id = $2 WHERE tag_id = $1`,
+			`UPDATE post_tag_checks SET ai_tags = array_replace(ai_tags, $1::int, $2::int), rule_tags = array_replace(rule_tags, $1::int, $2::int)
+				WHERE $1::int = ANY(ai_tags) OR $1::int = ANY(rule_tags)`,
+		} {
+			if _, err := tx.Exec(ctx, q, id, into); err != nil {
+				return err
+			}
 		}
 		return adminAudit(ctx, tx, actor, "community.reco_tag_merge", "reco_tags", int64(id), map[string]any{"into": into})
 	})

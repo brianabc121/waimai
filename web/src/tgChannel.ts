@@ -21,7 +21,7 @@ export interface TgItemReview {
 }
 export interface TgItemRow {
   code: string; title: string; kind: string; brand_id: number; complete: { score: number; missing: TgMiss[] | null }
-  e: number; c: number; points: number; can: boolean; why?: string; review?: TgItemReview; picked: boolean
+  e: number; c: number; points: number; can: boolean; why?: string; until?: string; review?: TgItemReview; picked: boolean
   shows: number; clicks: number; paid: number; spent: number; asks?: number
 }
 export interface TgChannelBrand { brand_id: number; brand_name: string; items: number; plan: TgPlan | null }
@@ -62,6 +62,7 @@ extend({
   'tg.ch.one_hint': ['同一页最多出你一条：系统每次挑这次结果里质量分最高的那条。', 'At most one of yours on a page: each time the one with the best quality among the results is picked.'],
   'tg.ch.c.item': ['条目', 'Listing'], 'tg.ch.c.complete': ['信息完整度', 'How complete'], 'tg.ch.c.points': ['质量分', 'Quality'],
   'tg.ch.c.can': ['能不能推', 'May it be promoted'], 'tg.ch.c.week': ['这周 曝光 / 点击 / 花费 / 咨询', 'This week: seen / clicks / spent / asks'], 'tg.ch.c.pick': ['推', 'On'],
+  'tg.ch.away': ['这些选过、现在不在架上，留在计划里，回到架上就接着推：', 'Ticked before and not up now: they stay in the plan and go on once they are back:'],
   'tg.ch.none': ['这家店在这个频道还没有条目。', 'This store has nothing in this channel yet.'],
   'tg.ch.can': ['能推', 'Yes'],
   'tg.ch.cannot': ['不能推', 'No'],
@@ -77,7 +78,8 @@ extend({
   'tg.ch.m.duties': ['工作内容 30 字以上', 'Duties of 30 characters or more'], 'tg.ch.m.perks': ['福利或包吃住', 'Perks, or meals and a bed'],
   'tg.ch.m.workplace': ['工作环境照片', 'A photo of the workplace'], 'tg.ch.m.replies': ['一半以上的投递 48 小时内看过', 'Half the applications or more opened within 48 hours'],
   'tg.ch.why.pending': ['还在审核', 'Still being looked at'],
-  'tg.ch.why.store_off': ['房源不在架上（下架、租出、卖出）', 'Not listed now (taken down, rented or sold)'],
+  'tg.ch.why.store_off': ['平台暂停了这家店发房源', 'The platform has stopped this store posting homes'],
+  'tg.ch.until': ['（到 {d}）', ' (until {d})'],
   'tg.ch.why.said_gone': ['有人说已经租出或卖出，先确认一下', 'People said it is gone: confirm it first'],
   'tg.ch.why.presale': ['期房要等平台核对预售许可', 'Off-plan homes wait for the platform to check the permit'],
   'tg.ch.why.report': ['有举报在处理', 'A report is being looked at'],

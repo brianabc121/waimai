@@ -37,6 +37,8 @@ const (
 var (
 	errOpsAccountWatched = Err(http.StatusConflict, "ACCOUNT_WATCHED",
 		"the platform paused this account because people reported or blocked it; the back office lets it write again")
+	errOpsAccountStopped = Err(http.StatusConflict, "ACCOUNT_STOPPED",
+		"the back office paused this account; only the back office lets it write again")
 	errOpsTakedownLimit = Err(http.StatusTooManyRequests, "TOO_MANY", "too many requests from here; try again in an hour")
 )
 
@@ -77,7 +79,7 @@ func opsWatchRows(ctx context.Context, q Querier, accountID int64) ([]OpsWatchRo
 			SELECT c.id, c.nickname, coalesce(p.plaza_id, 0) AS plaza_id, c.ops_watch_at IS NOT NULL AS watched,
 				greatest(now() - make_interval(days => $1), coalesce(c.ops_watch_from, '-infinity')) AS since
 			FROM customers c LEFT JOIN community_profiles p ON p.customer_id = c.id
-			WHERE c.ops_at IS NOT NULL AND c.closed_at IS NULL AND ($2 = 0 OR c.id = $2))
+			WHERE c.ops_at IS NOT NULL AND c.closed_at IS NULL AND ($2::bigint = 0 OR c.id = $2))
 		SELECT a.id, a.nickname, a.plaza_id, a.watched,
 			(SELECT count(DISTINCT coalesce(r.customer_id, -r.branch_id)) FROM content_reports r WHERE r.created_at > a.since AND (
 				(r.target_kind = 'person' AND r.target_id = a.id)
@@ -209,18 +211,24 @@ func (a *App) opsAlertHits(ctx context.Context) ([]alertHit, error) {
 	if len(over) > 0 {
 		hits = append(hits, alertHit{kind: AlertOpsCityOver, facts: map[string]any{"cities": over}})
 	}
-	// a revoked key of the platform still tried
+	// a revoked key of the platform still tried, or a working one from an
+	// address it may not be used from
 	var tried []string
-	if err := rowsEach(ctx, a.DB, `SELECT k.name, count(*), (array_agg(r.ip ORDER BY r.at DESC))[1]
+	if err := rowsEach(ctx, a.DB, `SELECT k.name, r.code = 'IP_NOT_ALLOWED', count(*), (array_agg(r.ip ORDER BY r.at DESC))[1]
 		FROM open_api_requests r JOIN ops_keys k ON k.id = r.ops_key_id
-		WHERE r.at > $1 AND r.ops_key_id <> 0 AND r.code = 'KEY_REVOKED' GROUP BY k.id, k.name ORDER BY k.name`,
+		WHERE r.at > $1 AND r.ops_key_id <> 0 AND r.code IN ('KEY_REVOKED', 'IP_NOT_ALLOWED') GROUP BY k.id, k.name, 2 ORDER BY k.name, 2`,
 		[]any{time.Now().Add(-alertKeyWindow)}, func(r pgx.Rows) error {
 			var name, ip string
+			var from bool
 			var n int
-			if err := r.Scan(&name, &n, &ip); err != nil {
+			if err := r.Scan(&name, &from, &n, &ip); err != nil {
 				return err
 			}
-			tried = append(tried, fmt.Sprintf("「%s」%d 次，最近一次来自 %s", name, n, ip))
+			how := "作废以后还在用"
+			if from {
+				how = "从没登记的地址用"
+			}
+			tried = append(tried, fmt.Sprintf("「%s」%s %d 次，最近一次来自 %s", name, how, n, ip))
 			return nil
 		}); err != nil {
 		return nil, err
@@ -358,13 +366,29 @@ func (a *App) AdminOpsTakedowns(ctx context.Context, status string) ([]OpsTakedo
 // opsTakedownsDecided answers the requests of a case a person closed: by
 // email, what came of it.
 func opsTakedownsDecided(ctx context.Context, tx pgx.Tx, actor AdminActor, caseID int64, outcome string) error {
-	status, result := "rejected", "核实后没有删除：内容不是你的信息或作品，或者已经得到授权。\nNot taken down: it is not your information or work, or it was used with permission."
 	if outcome == "removed" {
-		status, result = "removed", "已经删除。\nIt was taken down."
+		return opsTakedownsAnswer(ctx, tx, actor.ID, "removed", opsTakenDown, `case_id = $4`, caseID)
 	}
+	return opsTakedownsAnswer(ctx, tx, actor.ID, "rejected",
+		"核实后没有删除：内容不是你的信息或作品，或者已经得到授权。\nNot taken down: it is not your information or work, or it was used with permission.",
+		`case_id = $4`, caseID)
+}
+
+const opsTakenDown = "已经删除。\nIt was taken down."
+
+// opsTakedownsGone answers the requests about what is gone without anyone
+// deciding: the key or the platform took it down, or closed its account.
+// where numbers its arguments from $4.
+func opsTakedownsGone(ctx context.Context, tx pgx.Tx, where string, args ...any) error {
+	return opsTakedownsAnswer(ctx, tx, 0, "removed", opsTakenDown, where, args...)
+}
+
+// opsTakedownsAnswer closes the open requests where says (its arguments
+// from $4) and answers each by email.
+func opsTakedownsAnswer(ctx context.Context, tx pgx.Tx, by int64, status, result, where string, args ...any) error {
 	var emails []string
-	if err := rowsEach(ctx, tx, `UPDATE ops_takedowns SET status = $2, result = $3, handled_by = $4, handled_at = now()
-		WHERE case_id = $1 AND status = 'open' RETURNING email`, []any{caseID, status, result, actor.ID}, func(r pgx.Rows) error {
+	if err := rowsEach(ctx, tx, `UPDATE ops_takedowns SET status = $1, result = $2, handled_by = nullif($3::bigint, 0), handled_at = now()
+		WHERE status = 'open' AND `+where+` RETURNING email`, append([]any{status, result, by}, args...), func(r pgx.Rows) error {
 		var e string
 		err := r.Scan(&e)
 		emails = append(emails, e)

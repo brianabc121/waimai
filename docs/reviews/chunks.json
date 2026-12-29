@@ -158,6 +158,179 @@
       ]
     },
     {
+      "code": "B50a",
+      "title": "竞价推广（上）：推广金账、计划和出价、竞价和扣费、总部品牌计划",
+      "level": "high",
+      "money": true,
+      "match": [
+        "^internal/app/tg_(?:wallet|check|ads|chain)\\.go$",
+        "^internal/httpapi/tg(?:_hq)?\\.go$"
+      ]
+    },
+    {
+      "code": "B50b",
+      "title": "竞价推广（下）：搜索和到店服务的广告、出价参考、数据和总览、点击申诉",
+      "level": "high",
+      "money": true,
+      "match": [
+        "^internal/app/tg_(?:search|help|data|care)\\.go$",
+        "^internal/httpapi/tg_export\\.go$"
+      ]
+    },
+    {
+      "code": "B50c",
+      "title": "广场分类信息推广：频道计划、房屋和黄页的广告、信息完整度、带来的咨询",
+      "level": "high",
+      "money": true,
+      "match": [
+        "^internal/app/tg_(?:channel|listing|complete|asks)\\.go$",
+        "^internal/httpapi/tg_channel\\.go$"
+      ]
+    },
+    {
+      "code": "B50d",
+      "title": "推一推和个人推广金：个人推广、推广金账、月账单、每日检查",
+      "level": "high",
+      "money": true,
+      "match": [
+        "^internal/app/tg_boost[^/]*\\.go$",
+        "^internal/app/tgc_[^/]*\\.go$",
+        "^internal/httpapi/tgc\\.go$",
+        "^internal/app/tg_[^/]*\\.go$",
+        "^internal/httpapi/tg_[^/]*\\.go$"
+      ]
+    },
+    {
+      "code": "B51a",
+      "title": "广场房屋（上）：个人发布、查重和先审、列表和房源页、核验、平台后台",
+      "level": "high",
+      "match": [
+        "^internal/app/homes(?:_(?:write|read|check|verify|admin))?\\.go$",
+        "^internal/httpapi/homes(?:_verify)?\\.go$"
+      ]
+    },
+    {
+      "code": "B51b",
+      "title": "广场房屋（中）：商家房源、批量导入、地图找房、SEO、进动态",
+      "level": "high",
+      "match": [
+        "^internal/app/homes_(?:store|import|map|seo|feed)\\.go$",
+        "^internal/httpapi/homes_(?:store|import|map)\\.go$"
+      ]
+    },
+    {
+      "code": "B51c",
+      "title": "广场房屋（下）：求租求购、约看房、看过的人说、提醒、聊一聊",
+      "level": "high",
+      "match": [
+        "^internal/app/homes_[^/]*\\.go$",
+        "^internal/httpapi/homes_[^/]*\\.go$"
+      ]
+    },
+    {
+      "code": "B52a",
+      "title": "广场黄页（上）：登记、查重、验证电话、列表和搜索、看电话、问一问、平台后台",
+      "level": "high",
+      "match": [
+        "^internal/app/yp(?:_(?:write|read|admin|ask|feed))?\\.go$",
+        "^internal/httpapi/yp\\.go$"
+      ]
+    },
+    {
+      "code": "B52b",
+      "title": "广场黄页（下）：商家黄页、报错和认领、还在营业、号码投诉、SEO、平台导入",
+      "level": "high",
+      "match": [
+        "^internal/app/yp_[^/]*\\.go$",
+        "^internal/httpapi/yp_[^/]*\\.go$"
+      ]
+    },
+    {
+      "code": "B53",
+      "title": "汇率：每小时取数、历史、异常先扣下、告警、公开接口、SEO、平台后台",
+      "level": "high",
+      "match": [
+        "^internal/app/fx_[^/]*\\.go$",
+        "^internal/httpapi/fx[^/]*\\.go$",
+        "^internal/fx/"
+      ]
+    },
+    {
+      "code": "B54a",
+      "title": "平台运营接口（上）：运营密钥、运营号、看动态、发动态和评论、媒体、回调、总览",
+      "level": "high",
+      "match": [
+        "^internal/app/ops_(?:keys|accounts|feed|posts|media|callbacks|overview|watch)\\.go$",
+        "^internal/httpapi/ops(?:_watch)?\\.go$"
+      ]
+    },
+    {
+      "code": "B54b",
+      "title": "平台运营接口（下）：运营号私聊、平台客服接着回、黄页导入、新闻线索和草稿、招聘、来源",
+      "level": "high",
+      "match": [
+        "^internal/app/ops_[^/]*\\.go$",
+        "^internal/httpapi/ops_[^/]*\\.go$"
+      ]
+    },
+    {
+      "code": "B55a",
+      "title": "广场推荐（上）：推荐流、混排、冷启动、相似内容、推荐试算、查一查",
+      "level": "high",
+      "match": [
+        "^internal/app/reco_(?:feed|mix|grow|similar|board|look)\\.go$",
+        "^internal/httpapi/reco\\.go$"
+      ]
+    },
+    {
+      "code": "B55b",
+      "title": "广场推荐（下）：兴趣画像、不感兴趣和推荐设置、兴趣标签、推荐规则和平台后台",
+      "level": "high",
+      "match": [
+        "^internal/app/reco_[^/]*\\.go$",
+        "^internal/httpapi/reco_[^/]*\\.go$"
+      ]
+    },
+    {
+      "code": "B56",
+      "title": "关注：关注和粉丝、关注的人的动态、推荐关注、通知和推送、关注礼、商家粉丝页、平台后台",
+      "level": "high",
+      "match": [
+        "^internal/app/(?:follows|follow_[^/]*|store_fans)\\.go$",
+        "^internal/httpapi/follow[^/]*\\.go$"
+      ]
+    },
+    {
+      "code": "B57a",
+      "title": "功能助手（上）：问一问、目录、发呆提示、转人工",
+      "level": "high",
+      "match": [
+        "^internal/app/helper(?:_(?:ask|support|tips))?\\.go$",
+        "^internal/httpapi/helper\\.go$",
+        "^internal/help/"
+      ]
+    },
+    {
+      "code": "B57b",
+      "title": "功能助手（下）：平台后台六个标签、自己写的提示、评测",
+      "level": "high",
+      "match": [
+        "^internal/app/helper_[^/]*\\.go$",
+        "^internal/httpapi/helper_[^/]*\\.go$"
+      ]
+    },
+    {
+      "code": "B58",
+      "title": "重算和缓存：每晚复核订单金额和存好的合计、会员合计、服务费月结、对账合计、登录缓存、保留期、慢查询",
+      "level": "high",
+      "money": true,
+      "match": [
+        "^internal/app/(?:night_check|stored_check|member_totals|recon_sums|fee_months|growth|user_cache|sales_cache|retention|slow_queries|day_range)\\.go$",
+        "^internal/httpapi/(?:kept|badges)\\.go$",
+        "^internal/keep/"
+      ]
+    },
+    {
       "code": "B01",
       "title": "金额核心：计价、活动、券",
       "level": "high",
@@ -508,6 +681,111 @@
       "match": [
         "^internal/app/",
         "^internal/httpapi/"
+      ]
+    },
+    {
+      "code": "F25a",
+      "title": "竞价推广页面：平台后台（推广、广告、申诉、分类信息、个人推广金）",
+      "level": "high",
+      "money": true,
+      "match": [
+        "^web/src/views/admin/AdminTg\\w*\\.vue$",
+        "^web/src/tgcAdmin\\.ts$"
+      ]
+    },
+    {
+      "code": "F25b",
+      "title": "竞价推广页面：商家和总部的推广、顾客“我要推广”和推一推、广告标记",
+      "level": "high",
+      "money": true,
+      "match": [
+        "^web/src/tg\\w*\\.ts$",
+        "^web/src/views/Tg\\w+\\.vue$",
+        "^web/src/views/me/(?:MePromote|Promote\\w+|BoostChip)\\.vue$",
+        "^web/src/views/hq/HqTg\\w*\\.vue$",
+        "^web/src/views/mall/Ad[A-Z]\\w*\\.vue$"
+      ]
+    },
+    {
+      "code": "F26a",
+      "title": "广场房屋页面：找房、房源页、发布、求租求购、约看房、地图",
+      "level": "medium",
+      "match": [
+        "^web/src/views/homes/[^/]+$",
+        "^web/src/homes\\w*\\.ts$"
+      ]
+    },
+    {
+      "code": "F26b",
+      "title": "广场房屋页面：商家房源和平台后台",
+      "level": "medium",
+      "match": [
+        "^web/src/views/homes/store/",
+        "^web/src/storeHomes\\w*\\.ts$",
+        "^web/src/views/admin/community/(?:CommunityHome\\w*\\.vue|homesAdmin\\.ts)$"
+      ]
+    },
+    {
+      "code": "F27",
+      "title": "广场黄页页面：顾客、商家、平台后台",
+      "level": "medium",
+      "match": [
+        "^web/src/views/yp/",
+        "^web/src/(?:yp|storeYp\\w*)\\.ts$",
+        "^web/src/views/admin/community/(?:CommunityYp\\w*\\.vue|ypAdmin\\.ts)$"
+      ]
+    },
+    {
+      "code": "F28",
+      "title": "汇率页面：汇率页、换算、走势、平台后台",
+      "level": "medium",
+      "match": [
+        "^web/src/views/rates/",
+        "^web/src/rates\\w*\\.ts$",
+        "^web/src/views/admin/(?:AdminRates\\.vue|fxStrings\\.ts)$"
+      ]
+    },
+    {
+      "code": "F29",
+      "title": "平台运营接口页面：运营密钥、冷启动、运营号标识和私聊",
+      "level": "medium",
+      "match": [
+        "^web/src/views/ops/",
+        "^web/src/ops\\w*\\.ts$",
+        "^web/src/views/admin/(?:AdminOps\\w*\\.vue|opsAdmin\\.ts)$",
+        "^web/src/views/admin/community/(?:CommunityColdStart\\.vue$|coldstart/)"
+      ]
+    },
+    {
+      "code": "F30a",
+      "title": "关注和广场推荐页面：关注、粉丝、推荐设置、收藏、商家粉丝页",
+      "level": "medium",
+      "match": [
+        "^web/src/views/plaza/(?:Follow\\w*|ProfileShare|Reco\\w*)\\.vue$",
+        "^web/src/views/plaza/profilePoster\\.ts$",
+        "^web/src/views/feed/(?:FollowGiftCard|StoreFans|TrendLines|PostMore)\\.vue$",
+        "^web/src/(?:follows|followStore|storeFans|recoMine)\\.ts$",
+        "^web/src/views/me/(?:MeReco|MeSaves)\\.vue$",
+        "^web/src/views/me/(?:recoStrings|saves)\\.ts$"
+      ]
+    },
+    {
+      "code": "F30b",
+      "title": "关注、广场推荐、热度的平台后台页面",
+      "level": "medium",
+      "match": [
+        "^web/src/views/admin/community/(?:CommunityFollows|CommunityHeat|HeatTiers|Reco\\w*)\\.vue$",
+        "^web/src/views/admin/community/(?:followAdmin|heat|heatForm|reco|recoRules)\\.ts$"
+      ]
+    },
+    {
+      "code": "F31",
+      "title": "功能助手页面：悬浮“问一问”、发呆提示、带着走、平台后台",
+      "level": "medium",
+      "match": [
+        "^web/src/help/",
+        "^web/src/views/admin/(?:AdminHelper|Helper\\w+)\\.vue$",
+        "^web/src/views/admin/helper\\w+\\.ts$"
       ]
     },
     {

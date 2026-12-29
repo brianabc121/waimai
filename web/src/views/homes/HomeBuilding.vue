@@ -12,7 +12,7 @@ import { t } from '../../i18n'
 import { mapsKey } from '../../maps'
 import { wide } from '../../wide'
 import { favHouse, homesError, type HouseCard, type HouseDeal } from '../../homes'
-import { houseBuilding, kmText, mapError, rangeKind, rangeMonthly, rangeText, type HouseBuildingPage } from '../../homesMap'
+import { houseBuilding, houseBuildingMore, kmText, mapError, rangeKind, rangeMonthly, rangeText, type HouseBuildingPage } from '../../homesMap'
 import MapCanvas from '../MapCanvas.vue'
 import PlazaPage from '../plaza/PlazaPage.vue'
 import HomeCard from './HomeCard.vue'
@@ -37,6 +37,19 @@ watch(() => props.code, () => { b.value = null; void load() })
 
 const tabs = computed(() => b.value ? (['rent', 'sale', 'biz'] as HouseDeal[]).filter(d => b.value![d] > 0 || b.value!.homes.some(h => h.deal === d)) : [])
 const homes = computed(() => b.value?.homes.filter(h => h.deal === tab.value) ?? [])
+// more of the tab's (each is read a page at a time)
+const busy = ref(false)
+async function moreHomes() {
+  const x = b.value, d = tab.value
+  if (!x || busy.value) return
+  busy.value = true
+  try {
+    const r = await houseBuildingMore(x.code, d, x.homes.filter(h => h.deal === d).length)
+    x.homes.push(...r.homes.filter(h => !x.homes.some(y => y.code === h.code)))
+    if (!r.more) x.more = x.more.filter(k => k !== d)
+  } catch (e) { note.value = homesError(e) }
+  busy.value = false
+}
 const ranges = computed(() => b.value?.ranges ?? [])
 const cur = computed(() => b.value?.currency ?? b.value?.homes[0]?.currency ?? '')
 async function fav(h: HouseCard, on: boolean) {
@@ -84,6 +97,7 @@ async function fav(h: HouseCard, on: boolean) {
             <div class="hb-list" data-testid="building-homes">
               <HomeCard v-for="h in homes" :key="h.code" :h="h" :wide="wide" @fav="on => fav(h, on)" />
             </div>
+            <button v-if="b.more.includes(tab)" type="button" class="btn block" :disabled="busy" data-testid="building-more" @click="moreHomes">{{ t('fy.more') }}</button>
           </section>
         </div>
         <aside class="hb-side">

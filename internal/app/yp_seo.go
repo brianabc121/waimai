@@ -43,7 +43,7 @@ var (
 func ypSEO(many bool) string {
 	const brandOK = `brands ybr JOIN branches yb ON yb.id = ybr.branch_id AND yb.deleted_at IS NULL
 			JOIN merchants ym ON ym.id = yb.merchant_id AND ym.deleted_at IS NULL
-		WHERE ybr.status = 'active' AND ym.status <> 'suspended' AND (yb.opened_at IS NOT NULL OR 'hire' = ANY (yb.service_modes))`
+		WHERE ybr.status = 'active' AND ym.status <> 'suspended' AND (yb.opened_at IS NOT NULL OR 'hire' = ANY (yb.service_modes) OR 'homes' = ANY (yb.service_modes))`
 	return `e.status = 'live' AND p.status = 'published' AND NOT p.held
 	AND (e.customer_id IS NOT NULL AND e.added_by IS NULL OR e.claimed_at IS NOT NULL OR e.branch_id IS NOT NULL OR e.by_admin IS NOT NULL
 		OR e.ops_src IS NOT NULL AND e.verified)
@@ -398,7 +398,8 @@ func (p *page) ypEntryPage(code string) (*PageHead, error) {
 	if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1`+ypFrom+` WHERE e.id = $1 AND `+ypSEOSQL+`),
 			coalesce((SELECT p.lang FROM posts p WHERE p.id = $2), ''),
 			EXISTS (SELECT 1 FROM community_profiles cp WHERE cp.customer_id = $3 AND cp.off_at IS NOT NULL)
-			OR EXISTS (SELECT 1 FROM customers c WHERE c.id = $3 AND c.closed_at IS NOT NULL)`, e.ID, e.PostID, e.CustomerID).Scan(&listed, &lang, &off); err != nil {
+			OR EXISTS (SELECT 1 FROM customers c WHERE c.id = $3 AND c.closed_at IS NOT NULL)
+			OR EXISTS (SELECT 1 FROM yp_countries y WHERE y.country_code = $4 AND y.mode = 'off')`, e.ID, e.PostID, e.CustomerID, e.Country).Scan(&listed, &lang, &off); err != nil {
 		return nil, err
 	}
 	switch st := e.state(); {
@@ -516,8 +517,11 @@ func (p *page) ypEntryPage(code string) (*PageHead, error) {
 		case err == nil && pb.indexable():
 			storeHome = a.home(pb, p.reqOrigin)
 			text := p.t("sys.seo.yp.order")
-			if e.StoreHire {
+			switch {
+			case e.StoreHire:
 				text = p.t("sys.seo.yp.jobs")
+			case e.StoreHomes:
+				text = p.t("sys.seo.yp.homes")
 			}
 			v.Action = &fsLink{Text: text, Href: langURL(storeHome, p.urlLang)}
 		case err != nil && err != ErrNotFound:
@@ -646,7 +650,10 @@ func ypLangTags(codes []string) []string {
 
 // ypSeen is what search engines are given of the directory by city: each
 // city's entries and each category's (its own and its first level's),
-// those online not, for a city is where one goes.
+// those online not, for a city is where one goes. A city's are those its
+// page lists (ypDirPage): in its circle, or, with no middle yet, its own;
+// counted by the city an entry is kept under, a city beside another listed
+// 40 and said none (review bea0966 B52b-17).
 type ypSeen struct {
 	total map[int64]int
 	cats  map[int64]map[int64]int
@@ -654,8 +661,20 @@ type ypSeen struct {
 }
 
 func (a *App) ypSeenByCity(ctx context.Context, cats map[int64]*YpCategory) (*ypSeen, error) {
-	rows, err := a.DB.Query(ctx, `SELECT e.plaza_id, e.category_id, e.extra_cats, e.updated_at`+ypFrom+` WHERE `+ypsSEOSQL+`
-		AND e.plaza_id IS NOT NULL AND e.place_mode <> 'online' LIMIT 100000`)
+	all, err := allPlazas(ctx, a.DB)
+	if err != nil {
+		return nil, err
+	}
+	round, own := map[string][]*plazaInfo{}, map[int64]bool{}
+	for _, p := range all {
+		if p.Center == nil {
+			own[p.ID] = true
+		} else {
+			round[p.Country] = append(round[p.Country], p)
+		}
+	}
+	rows, err := a.DB.Query(ctx, `SELECT coalesce(e.plaza_id, 0), e.country_code, e.lat, e.lng, e.category_id, e.extra_cats, e.updated_at`+ypFrom+` WHERE `+ypsSEOSQL+`
+		AND e.place_mode <> 'online' LIMIT 100000`)
 	if err != nil {
 		return nil, err
 	}
@@ -663,20 +682,37 @@ func (a *App) ypSeenByCity(ctx context.Context, cats map[int64]*YpCategory) (*yp
 	out := &ypSeen{total: map[int64]int{}, cats: map[int64]map[int64]int{}, last: map[int64]time.Time{}}
 	for rows.Next() {
 		var plaza, cat int64
+		var cc string
+		var where LatLng
 		var extra []int64
 		var at time.Time
-		if err := rows.Scan(&plaza, &cat, &extra, &at); err != nil {
+		if err := rows.Scan(&plaza, &cc, &where[0], &where[1], &cat, &extra, &at); err != nil {
 			return nil, err
 		}
-		out.total[plaza]++
-		if at.After(out.last[plaza]) {
-			out.last[plaza] = at
+		var in []int64
+		if own[plaza] {
+			in = append(in, plaza)
 		}
-		if out.cats[plaza] == nil {
-			out.cats[plaza] = map[int64]int{}
+		for _, p := range round[cc] {
+			if p.holds(where) {
+				in = append(in, p.ID)
+			}
 		}
-		for id := range ypCatsOf(cats, append([]int64{cat}, extra...)) {
-			out.cats[plaza][id]++
+		if len(in) == 0 {
+			continue
+		}
+		ids := ypCatsOf(cats, append([]int64{cat}, extra...))
+		for _, plaza := range in {
+			out.total[plaza]++
+			if at.After(out.last[plaza]) {
+				out.last[plaza] = at
+			}
+			if out.cats[plaza] == nil {
+				out.cats[plaza] = map[int64]int{}
+			}
+			for id := range ids {
+				out.cats[plaza][id]++
+			}
 		}
 	}
 	return out, rows.Err()

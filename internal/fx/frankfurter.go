@@ -27,6 +27,7 @@ type Frankfurter struct {
 	mu      sync.Mutex
 	fiat    map[string]bool // the codes of type "currency", read once in a while
 	fiatAt  time.Time
+	fiatTry time.Time // the last time it could not be read
 	fiatAll []Currency
 }
 
@@ -96,15 +97,29 @@ func (f *Frankfurter) get(ctx context.Context, path string, q url.Values, into a
 }
 
 // fiatSet is the codes of type "currency" (not crypto, not metals), read
-// again after 12 hours.
+// again after 12 hours; one that cannot be read again stays in use, tried
+// again in ten minutes: the prices themselves may well be there (review
+// bea0966 B53-8).
 func (f *Frankfurter) fiatSet(ctx context.Context) (map[string]bool, error) {
 	f.mu.Lock()
-	if f.fiat != nil && time.Since(f.fiatAt) < 12*time.Hour {
-		set := f.fiat
+	old := f.fiat
+	if old != nil && (time.Since(f.fiatAt) < 12*time.Hour || time.Since(f.fiatTry) < 10*time.Minute) {
 		f.mu.Unlock()
-		return set, nil
+		return old, nil
 	}
 	f.mu.Unlock()
+	set, err := f.readFiat(ctx)
+	if err != nil && old != nil && ctx.Err() == nil {
+		f.mu.Lock()
+		f.fiatTry = time.Now()
+		f.mu.Unlock()
+		return old, nil
+	}
+	return set, err
+}
+
+// readFiat reads the list of currencies.
+func (f *Frankfurter) readFiat(ctx context.Context) (map[string]bool, error) {
 	var list []struct {
 		Code  string `json:"iso_code"`
 		Name  string `json:"name"`
@@ -132,10 +147,15 @@ func (f *Frankfurter) fiatSet(ctx context.Context) (map[string]bool, error) {
 	return set, nil
 }
 
-// Currencies is the moneys the source has.
+// Currencies is the moneys the source has, read in the last 12 hours.
 func (f *Frankfurter) Currencies(ctx context.Context) ([]Currency, error) {
-	if _, err := f.fiatSet(ctx); err != nil {
-		return nil, err
+	f.mu.Lock()
+	fresh := f.fiat != nil && time.Since(f.fiatAt) < 12*time.Hour
+	f.mu.Unlock()
+	if !fresh {
+		if _, err := f.readFiat(ctx); err != nil {
+			return nil, err
+		}
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()

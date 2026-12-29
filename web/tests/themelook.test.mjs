@@ -3,7 +3,7 @@
 // docs/STORE_THEME_DESIGN.md §7.3, §7.4).
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { Steps, cleanLook, fullSections, lookChanges, newSection, sameLook, settingSaid, storeThemeOf, tokensOf, typedHex } from '../src/views/themes/themeLook.ts'
+import { Steps, cleanLook, filledLook, fullSections, lookChanges, newSection, sameLook, settingSaid, storeThemeOf, tokensOf, typedHex } from '../src/views/themes/themeLook.ts'
 
 const tk = brand => ({ bg: '#f6f6f4', surface: '#ffffff', ink: '#1f2328', muted: '#636b78', line: '#e5e7eb', brand, on_brand: '#ffffff',
   accent: '#c2410c', radius: 12, font: 'system', density: 'normal' })
@@ -216,4 +216,14 @@ test('a setting’s change in the history, by the kind of setting', () => {
   // only the version went up: said, not "no changes"
   assert.deepEqual(lookChanges(look({ version: '1.0.0' }), look({ version: '1.0.1' })), [{ kind: 'version', version: '1.0.1' }])
   assert.deepEqual(lookChanges(look({ version: '1.0.0' }), look({ version: '1.0.1', preset: 'teal' })), [{ kind: 'preset', preset: 'teal' }])
+})
+
+// review bea0966 F15+F16-4: compared as they are written, a look with a
+// setting filled in at the end was another one, and "undo" stayed lit
+test('a look filled in is written as it is cleaned: in the template’s order', () => {
+  const two = { ...classic, settings: [{ id: 'cover', type: 'toggle', default: true }, ...classic.settings] }
+  const l = look({ settings: { layout: 'grid' } })
+  assert.equal(JSON.stringify(filledLook(two, l).settings), '{"cover":true,"layout":"grid"}')
+  assert.equal(JSON.stringify(filledLook(two, l)), JSON.stringify(filledLook(two, filledLook(two, l))))
+  assert.deepEqual(Object.keys(cleanLook(two, filledLook(two, l)).settings), Object.keys(filledLook(two, cleanLook(two, filledLook(two, l))).settings))
 })

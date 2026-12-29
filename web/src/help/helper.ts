@@ -64,6 +64,11 @@ export const helper = reactive({
   on: {} as Record<string, boolean>,
   // and how the button looks to one who did not choose (pet, plain)
   look: '',
+  // the catalog did not come: the panel says so and asks again
+  // (review bea0966 F31-10)
+  noCat: false,
+  // a card for the panel to open with, whose menu item is not to be seen (F31-15)
+  card: '',
 })
 
 export { DESKS, isDesk, sideOf } from './side'
@@ -74,24 +79,37 @@ function localPrefs(): Prefs {
 }
 
 export const staffSide = () => helper.side === 'merchant' || helper.side === 'hq' || helper.side === 'work' || helper.side === 'admin'
-const whoNow = () => staffSide() ? (session.user ? 's' + session.user.id : '') : customer.verified ? 'c' : 'v'
+// mark tells one customer from another on this device without writing their
+// number down
+const mark = (s: string) => { let h = 0; for (const c of s) h = Math.imul(h, 31) + c.charCodeAt(0) | 0; return (h >>> 0).toString(36) }
+// '' until it is known: taken for a visitor meanwhile, someone who had put it
+// away on their account saw it come and go (review bea0966 F31-11)
+let asked = false
+const whoNow = () => staffSide() ? (session.user ? 's' + session.user.id : '') : customer.verified ? 'c' + mark(customer.phone) : customer.loaded || asked ? 'v' : ''
 const path = () => helper.who.startsWith('s') ? '/help/me' : '/customer/helper'
 
 // edits counts the changes made here: a change made while the saved
 // settings are on their way wins over them
 let edits = 0
+// again: the settings did not come: asked again after a while, longer each
+// time, and until then not taken for "on" (review bea0966 F31-22)
+let again = 0, wait = 10_000, reading = false
 async function loadPrefs() {
   const who = whoNow()
-  if (!who || who === helper.who) return
+  if (!who || who === helper.who && (helper.known || reading)) return
+  clearTimeout(again)
+  if (who !== helper.who) wait = 10_000
   helper.who = who
   if (who === 'v') { helper.prefs = localPrefs(); helper.known = true; return }
   helper.known = false
   const at = edits
+  reading = true
   const p = await get<Prefs & { saved: boolean }>(path()).catch(() => null)
   if (helper.who !== who) return
+  reading = false
+  if (!p && edits === at) { again = window.setTimeout(loadPrefs, wait); wait = Math.min(wait * 2, 300_000); return }
   helper.known = true
-  if (edits !== at) return
-  if (!p) { helper.prefs = { ...DEFAULT }; return }
+  if (!p || edits !== at) return
   // what a visitor set before signing in carries over, once
   const mine = localPrefs()
   if (who.startsWith('c') && !p.saved && (mine.state !== 'on' || mine.side || mine.look)) {
@@ -124,10 +142,11 @@ export function setSide(side: Side | '') {
   helper.panel = false
   if (!side) return
   if (fetchCat) void loadCat()
-  if (side === 'customer' && !customer.loaded) void loadCustomer().catch(() => null)
+  // who the customer is, first; without an answer they are a visitor
+  if (side === 'customer' && !customer.loaded) void loadCustomer().catch(() => null).then(() => { asked = true; if (helper.side) void loadPrefs() })
   void loadPrefs()
 }
-watch(() => [customer.verified, session.user?.id], () => { if (helper.side) void loadPrefs() })
+watch(() => [customer.loaded, customer.verified, session.user?.id], () => { if (helper.side) void loadPrefs() })
 
 // the side's catalog is fetched the first time something needs it (the panel,
 // a walk, HelperRoot at all), not with the button: the first visit to a page
@@ -138,22 +157,31 @@ export function wantCat(get: (side: Side) => Promise<Catalog | null>) {
   fetchCat = get
   void loadCat()
 }
-async function loadCat() {
+export async function loadCat() {
   const side = helper.side
   if (!side || helper.cat || !fetchCat) return
+  helper.noCat = false
   const c = await fetchCat(side)
-  if (helper.side === side) helper.cat = c
+  if (helper.side === side) { helper.cat = c; helper.noCat = !c }
 }
 
 // on: the platform has the helper for this side (ZS2): without it there is
 // no button, no 搜功能 box and no Ctrl K; before the catalog has come, as
 // GET /config says
 export const platformOn = () => helper.cat ? !!helper.cat.on : !!helper.on[helper.side]
-// hidden: the person closed it, for today or for good (ZS3)
+// hidden: the person closed it, for today or for good (ZS3). day: midnight
+// has passed, for a page that stays open overnight (review bea0966 F31-23)
+const day = reactive({ at: 0 })
+let midnight = 0
+watch(() => helper.prefs.state === 'today_off' ? helper.prefs.off_until : null, until => {
+  clearTimeout(midnight)
+  const left = until ? new Date(until).getTime() - Date.now() : 0
+  if (left > 0) midnight = window.setTimeout(() => { day.at = Date.now() }, Math.min(left + 100, 2 ** 31 - 1))
+}, { immediate: true })
 export function hidden(): boolean {
   const p = helper.prefs
   if (p.state === 'off') return true
-  return p.state === 'today_off' && !!p.off_until && new Date(p.off_until).getTime() > Date.now()
+  return p.state === 'today_off' && !!p.off_until && new Date(p.off_until).getTime() > Math.max(day.at, Date.now())
 }
 export const look = () => helper.prefs.look || helper.cat?.look || helper.look || 'pet'
 // said: what the hippo said that opened the panel (ZS48: 小河马说：……)
@@ -172,9 +200,11 @@ export function lookOf(el: Element | null): Look | null | undefined {
     : b.closest('[role=tablist], .ox-tabs, .tabs') && !b.closest('[role=dialog]') ? 'tab' : null
 }
 
-export function openPanel(query = '') {
+export function openPanel(query = '', card = '') {
   if (!platformOn()) return
   helper.query = query
+  helper.card = card
   helper.panel = true
+  void loadCat() // it may not have come when it was asked for
 }
 export const closePanel = () => { helper.panel = false }
