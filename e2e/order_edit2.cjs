@@ -7,7 +7,7 @@
 // by the desk (GZ9, brian 2026-12-16), ₱80, and the rider is told.
 // Usage: BASE_URL=http://localhost:8080 node e2e/order_edit2.cjs   (needs seed data, OTP_DEV_ECHO=true, GOOGLE_MAPS_API_KEY=stub)
 const { chromium } = require('playwright')
-const { customerLogin, deskOrderId, checkTicket } = require('./lib.cjs')
+const { customerLogin, deskOrderId, checkTicket, pickRider } = require('./lib.cjs')
 const { mkdirSync } = require('node:fs')
 
 ;(async () => {
@@ -105,9 +105,11 @@ await desk.waitForSelector(`${tid('change-money')}:has-text("${before + 20}")`)
 await desk.click(tid('oe-close'))
 await desk.waitForSelector(tid('oe-panel'), { state: 'detached' })
 await desk.click(tid('detail-more'))
-await desk.click(tid('money-log-btn'))
+await desk.click(tid('order-log-btn'))
+await desk.click(tid('change-log-money'))
 await desk.waitForSelector(`${tid('money-row')}:has-text("改地址"):has-text("+₱20")`)
 await shot(desk, 'order-edit-07-logs', true)
+await desk.click(tid('order-log-close'))
 step('the change log has the area and the money, the money history a line 改地址 +₱20')
 
 // ---- made and packed (the kitchen's own steps), rider1 takes it and sets off ----
@@ -119,7 +121,7 @@ for (const it of order.items) {
 const packed = await desk.request.post(`${BASE}/api/v1/kitchen/orders/${orderId}/pack`, { headers: H,
   data: { bags: 1, manifest_version: order.manifest_version } })
 expect(packed.ok(), `packed: ${packed.status()} ${await packed.text()}`)
-await desk.selectOption('.detail select', await desk.locator('.detail select option[data-rider=rider1]').getAttribute('value'))
+await pickRider(desk, 'rider1')
 const rider = await open({ width: 390, height: 844 })
 await login(rider, 'rider1', '?next=/work')
 await rider.waitForURL('**/work**')

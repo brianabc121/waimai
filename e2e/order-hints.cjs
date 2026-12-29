@@ -65,7 +65,7 @@ const listed = async (path = '/orders?scope=active') => (await api(mate, 'GET', 
 
 // ---- the three pages, and what they ask for ----
 const pages = {}
-for (const [name, path, re] of [['orders', '/merchant/orders', /\/orders\?scope=active/], ['dispatch', '/merchant/dispatch', /\/dispatch(\?|$)/], ['progress', '/merchant/progress', /\/progress(\?|$)/]]) {
+for (const [name, path, re] of [['orders', '/merchant/orders', /\/orders\?(all=1&)?scope=active/], ['dispatch', '/merchant/dispatch', /\/dispatch(\?|$)/], ['progress', '/merchant/progress', /\/progress(\?|$)/]]) {
   const page = await desk.context().newPage()
   page.on('pageerror', e => errors.push(`${name} pageerror: ${e.message}`))
   await page.clock.install()

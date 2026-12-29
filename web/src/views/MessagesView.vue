@@ -22,6 +22,8 @@ import BrandTag from './brands/BrandTag.vue'
 import PresenceText from './im/PresenceText.vue'
 import AssistCard from './chat/AssistCard.vue'
 import DeskIcon from './chat/DeskIcon.vue'
+import DeskTabs from './chat/DeskTabs.vue'
+import type { DeskTab } from './chat/deskTabs'
 import './chat/deskStrings'
 import { avaColour, avaText, orderShort, orderTone } from './chat/deskAva'
 import CustomerCard from './chat/CustomerCard.vue'
@@ -61,8 +63,18 @@ watch(() => filter.q, () => { clearTimeout(typing); typing = window.setTimeout((
 watch(() => [filter.unread, filter.active, filter.need, filter.bot, filter.waiting, brandPick.value], () => void live.refreshNow())
 const allOff = () => { filter.unread = filter.active = filter.need = filter.bot = filter.waiting = false }
 // the filters are tabs: one at a time (docs/mockups/customer-messages-screens ②)
-function only(k: '' | 'unread' | 'active' | 'need' | 'bot' | 'waiting') { allOff(); if (k) filter[k] = true }
+type TabKey = '' | 'unread' | 'active' | 'need' | 'bot' | 'waiting'
+function only(k: TabKey) { allOff(); if (k) filter[k] = true }
 const anyOn = computed(() => filter.unread || filter.active || filter.need || filter.bot || filter.waiting)
+const tabOn = computed<TabKey>(() => (['unread', 'waiting', 'need', 'bot', 'active'] as const).find(k => filter[k]) ?? '')
+const tabs = computed<DeskTab<TabKey>[]>(() => [
+  { key: '', label: t('ch.f_all'), testid: 'chat-f-all' },
+  { key: 'unread', label: t('ch.f_unread'), n: unread.value, testid: 'chat-f-unread' },
+  { key: 'waiting', label: t('rcp.waiting'), n: waiting.value, amber: true, title: t('rcp.waiting_hint'), testid: 'chat-f-waiting' },
+  { key: 'need', label: t('cmx.f_need'), n: needs.value?.pending, amber: true, testid: 'chat-f-need' },
+  { key: 'bot', label: t('cmx.f_bot'), testid: 'chat-f-bot' },
+  { key: 'active', label: t('cmx.f_active'), testid: 'chat-f-active' },
+])
 const bots = ref(0)
 
 // the customer's picture or name opens their card, by the picture; "看全部动态" the drawer (docs/PROFILE_MOMENTS_DESIGN.md §8)
@@ -340,14 +352,7 @@ const pushTitle = computed(() => t(chatPush.on ? 'ch.push_is_on' : chatPush.deni
   <div class="msgs dk-one" :class="{ picked: !!selectedId, info: !!current }" data-testid="messages-page">
     <aside class="ms-list">
       <div class="ms-search"><label class="ox-search"><input v-model="filter.q" type="search" :placeholder="t('ch.search')" data-testid="chat-search" /></label></div>
-      <div class="dk-tabs" role="tablist">
-        <button type="button" role="tab" :class="{ on: !anyOn }" :aria-selected="!anyOn" data-testid="chat-f-all" @click="only('')">{{ t('ch.f_all') }}</button>
-        <button type="button" role="tab" :class="{ on: filter.unread }" :aria-selected="filter.unread" data-testid="chat-f-unread" @click="only('unread')">{{ t('ch.f_unread') }}<b v-if="unread">{{ unread > 99 ? '99+' : unread }}</b></button>
-        <button type="button" role="tab" :class="{ on: filter.waiting }" :aria-selected="filter.waiting" data-testid="chat-f-waiting" :title="t('rcp.waiting_hint')" @click="only('waiting')">{{ t('rcp.waiting') }}<b v-if="waiting" class="amber">{{ waiting }}</b></button>
-        <button type="button" role="tab" :class="{ on: filter.need }" :aria-selected="filter.need" data-testid="chat-f-need" @click="only('need')">{{ t('cmx.f_need') }}<b v-if="needs?.pending" class="amber">{{ needs.pending }}</b></button>
-        <button type="button" role="tab" :class="{ on: filter.bot }" :aria-selected="filter.bot" data-testid="chat-f-bot" @click="only('bot')">{{ t('cmx.f_bot') }}</button>
-        <button type="button" role="tab" :class="{ on: filter.active }" :aria-selected="filter.active" data-testid="chat-f-active" @click="only('active')">{{ t('cmx.f_active') }}</button>
-      </div>
+      <DeskTabs :tabs="tabs" :on="tabOn" @pick="only" />
       <div v-if="multiBrand()" class="ms-brands"><BrandSeg v-model="brandPick" :brands="brandsHere()" all data-testid="chat-brand" /></div>
       <div v-if="chats && !chats.length" class="ms-empty" data-testid="chats-empty">{{ t('ch.none_desk') }}</div>
       <button v-for="c in chats ?? []" :key="c.id" class="ms-row dk-row" :class="{ on: c.customer_id === selectedId, unread: isUnread(c) }" data-testid="chat-row" :data-customer="c.customer_id" :data-marked="c.marked ? 1 : null"

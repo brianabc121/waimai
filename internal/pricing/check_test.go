@@ -555,6 +555,18 @@ func TestPricingCheckSamples(t *testing.T) {
 			Lines:       []Line{{Key: "a48", Amount: 17448}},
 			Adjustments: []Adjustment{{Kind: "cash_round", Stage: StageCash, Amount: 48}}},
 			want{cash: 48, total: 17400, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
+		// ZT-S1 a table of 507.00, 30.00 off over 300.00, 5% service, 12% tax included:
+		// 477.00 + 23.85 = 500.85, of it 53.66 tax; called off, there is nothing to pay.
+		{"ZT-S1 堂食一桌 500.85", Input{
+			Lines:       []Line{{Key: "chicken", Amount: 33800}, {Key: "tea", Amount: 6900}, {Key: "limited", Amount: 10000}},
+			Fees:        Fees{TaxRateBP: 1200, TaxInclusive: true, ServiceChargeBP: 500},
+			Adjustments: []Adjustment{{Kind: "promotion", Stage: StageOrder, Amount: 3000}}},
+			want{goods: 3000, svc: 2385, tax: 5366, total: 50085,
+				disc: []int64{2000, 408, 592}, svcs: []int64{1590, 325, 470}, taxs: []int64{3577, 731, 1058}}},
+		{"ZT-S1 整桌取消", Input{Fees: Fees{TaxRateBP: 1200, TaxInclusive: true, ServiceChargeBP: 500}}, want{}},
+		// ZT-S3 the 174.48 closed in cash (LQ-S10) was a card: the 0.48 is back on the bill.
+		{"ZT-S3 其实是刷卡，不凑整", Input{Lines: []Line{{Key: "p1", Amount: 17448}}},
+			want{total: 17448, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
 		// LQ-S12 a service of 180.00, 12% tax included (180.00 × 12 ÷ 112 = 19.2857 → 19.29),
 		// 179.60 typed at checkout (0.40 off), paid in cash to ₱1 down: 0.60 off, 179.00 paid;
 		// the tax stays 19.29 (C9, C11).

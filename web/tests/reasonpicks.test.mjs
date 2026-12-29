@@ -11,6 +11,8 @@ test('"too far" only for a delivery', () => {
   assert.ok(!reasonPicks('cancel', 'pickup').includes('far'))
   assert.ok(!reasonPicks('reject', 'dine_in').includes('far'))
   assert.deepEqual(reasonPicks('cancel', 'pickup'), ['customer_asked', 'sold_out', 'too_busy', 'no_answer', 'duplicate'])
+  // a table called off has its own (docs/ORDER_ACTIONS_DESIGN.md §12)
+  assert.deepEqual(reasonPicks('cancel', 'dine_in'), ['guests_left', 'wrong_table', 'sold_out', 'too_busy', 'duplicate'])
 })
 
 test('a failed delivery has its own reasons; after-sales has none', () => {

@@ -7,7 +7,7 @@
 //        (needs seed data and the API started with GOOGLE_MAPS_API_KEY=stub; with
 //        GOOGLE_ROUTES_API_KEY=stub as well, the planned route is a road route)
 const { chromium } = require('playwright')
-const { customerLogin } = require('./lib.cjs')
+const { customerLogin, pickRider } = require('./lib.cjs')
 const { mkdirSync } = require('node:fs')
 
 ;(async () => {
@@ -97,7 +97,7 @@ try {
     await cust.close()
     await desk.click(`.ord:has-text("${no}")`)
     await desk.click('.detail button:has-text("接单")')
-    await desk.waitForSelector('[data-testid=assign-after-pack]')
+    await desk.waitForSelector('[data-testid=assign-after-pack]', { state: 'attached' })
     await desk.click('[data-testid=order-back]')
     return no
   }
@@ -116,8 +116,8 @@ try {
     await pack.locator(':text("已打包")').waitFor()
     // packed: the desk gives it to 小王 (docs/DISPATCH_DESIGN.md §7.3)
     await desk.click(`.ord:has-text("${no}")`)
-    await desk.waitForSelector('.detail select')
-    await desk.selectOption('.detail select', await desk.locator('.detail select option[data-rider=wang1]').getAttribute('value'))
+    await desk.waitForSelector('[data-testid=assign-rider]', { state: 'attached' })
+    await pickRider(desk, 'wang1')
     await desk.waitForSelector('.detail :text("小王")')
     await desk.click('[data-testid=order-back]')
   }

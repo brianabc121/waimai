@@ -1324,6 +1324,8 @@ watch([() => f.phone, phoneOk, () => f.no], () => {
     } catch { /* no balance shown */ }
   }, 400)
 })
+// shown once there is one, and to a registered customer also when it is nothing (brian 2026-12-28)
+const balShown = computed(() => !!bal.value && !appendId && (bal.value.balance > 0 || !!phoneAccount.value))
 const creditOn = computed(() => useBal.value && !!bal.value && bal.value.balance > 0 && !appendId)
 // the pay list: -1 is the store balance first, then the rest at the door or counter
 const paySel = computed({
@@ -2146,6 +2148,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); clearTimeo
                 <div v-if="stats && (stats.last_at || stats.favorites.length)" class="muted small">
                   <template v-if="stats.last_at">{{ t('vo.last', { d: whenText(stats.last_at, store?.branch.timezone) }) }}</template>
                   <template v-if="stats.favorites.length"> · {{ t('vo.fav', { s: stats.favorites.join('、') }) }}</template></div>
+                <div v-if="balShown && bal" class="small balline" data-testid="mo-balance">{{ balanceLine(bal, cur) }}</div>
               </div>
               <div v-else-if="memberMsg !== 'multiple'" class="member-hint muted small" :class="{ red: memberMsg === 'not_found' }" role="status" data-testid="mo-member-hint">
                 {{ memberHint }}</div>
@@ -2154,7 +2157,8 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); clearTimeo
               <div class="sec"><span class="k">{{ t('vo.phone') }} <i class="req">*</i></span>
                 <PhoneInput ref="phoneBox" v-model="f.phone" class="mo-pinp" required :country="store?.branch.country_code || 'PH'" :first="store?.branch.country_code"
                   :label="t('vo.phone')" testid="mo-phone" :input-attrs="{ autocomplete: 'off' }" @result="r => phoneOk = !!r && !r.error" /></div>
-              <div v-if="bal && bal.balance > 0 && !appendId" class="sec"><span class="k"></span>
+              <!-- a found member has it on their card above -->
+              <div v-if="balShown && bal && !(f.no && f.status !== 'temp')" class="sec"><span class="k"></span>
                 <div class="small balline" data-testid="mo-balance">{{ balanceLine(bal, cur) }}</div></div>
               <div v-if="phoneAccount" class="sec"><span class="k"></span><div class="small acctc" data-testid="mo-phone-account">ⓘ {{ t('vo.phone_account') }}</div></div>
               <div class="sec"><span class="k">{{ t('vo.name') }}</span><input v-model="f.name" class="inp" data-testid="mo-name" autocomplete="off" maxlength="80" :placeholder="t('vo.name_ph')" /></div>

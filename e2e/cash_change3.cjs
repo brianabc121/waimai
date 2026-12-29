@@ -9,7 +9,7 @@
 // (batch 2 below ②). The table is put back as it came (not checked).
 // Usage: BASE_URL=http://localhost:8080 node e2e/cash_change3.cjs   (needs seed data, OTP_DEV_ECHO=true)
 const { chromium } = require('playwright')
-const { customerLogin, deskOrderId, checkTicket } = require('./lib.cjs')
+const { customerLogin, deskOrderId, checkTicket, pickRider } = require('./lib.cjs')
 const { mkdirSync } = require('node:fs')
 const { randomUUID } = require('node:crypto')
 
@@ -103,7 +103,7 @@ try {
   const packed = await desk.request.post(`${BASE}/api/v1/kitchen/orders/${placed.id}/pack`, { headers: H,
     data: { bags: 1, manifest_version: order.manifest_version } })
   expect(packed.ok(), `packed: ${packed.status()} ${await packed.text()}`)
-  await desk.selectOption('.detail select', await desk.locator('.detail select option[data-rider=rider1]').getAttribute('value'))
+  await pickRider(desk, 'rider1')
   const rider = await open({ width: 390, height: 844 })
   await login(rider, 'rider1', '?next=/work')
   await rider.waitForURL('**/work**')
@@ -170,7 +170,8 @@ try {
   const line = await desk.locator(tid('cash-round-line')).innerText()
   expect(line.includes('现金凑整') && amounts(line).includes(peso(off)), `the money table: ${line}`)
   await desk.click(tid('detail-more'))
-  await desk.click(tid('money-log-btn'))
+  await desk.click(tid('order-log-btn'))
+  await desk.click(tid('change-log-money'))
   await desk.waitForSelector(`${tid('money-row')}:has-text("现金凑整")`)
   await shot(desk, 'cash-change3-03-order', true)
   await desk.goto(BASE + '/merchant/reconcile')

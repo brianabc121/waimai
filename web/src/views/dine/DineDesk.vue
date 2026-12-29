@@ -215,7 +215,8 @@ function onSent(b: Bill, n: number) {
 function onAgain(l: DeskLine) { again.value = l; screen.value = 'order' }
 function onClosed() { back(); sel.value = null; bill.value = null }
 
-// deep link from the tables page: ?table=ID opens that table
+// deep link from the tables page: ?table=ID opens that table; from an order's 更多, with what to do there
+// (docs/ORDER_ACTIONS_DESIGN.md §12): the bill, the dishes, or a dialog over the map
 onMounted(async () => {
   const id = Number(route.query.table)
   if (!id) return
@@ -228,6 +229,12 @@ onMounted(async () => {
     if (!(await tap(tb))) return
     if (tb.session && route.query.view === 'bill') goBill(route.query.pay === '1')
     else if (tb.session && route.query.view === 'order') goOrder()
+    else if (tb.session && route.query.do) {
+      screen.value = 'tables'
+      if (route.query.do === 'move') moving.value = true
+      else if (route.query.do === 'guests') startGuests()
+      else if (route.query.do === 'release' && canRelease.value) releaseAsk.value = true
+    }
   }, { immediate: true })
 })
 

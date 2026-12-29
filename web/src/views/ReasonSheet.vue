@@ -15,6 +15,8 @@ const props = defineProps<{
   title: string
   // the order: its number, and its amount or customer
   no: string; sub?: string
+  // what comes of it, over the reasons
+  note?: string
   label: string
   // the common reasons, rs.r.* codes
   picks: string[]
@@ -82,6 +84,7 @@ function trap(e: KeyboardEvent) {
       </header>
 
       <div class="rs-body">
+        <p v-if="note" class="rs-note" data-testid="reason-note">{{ note }}</p>
         <template v-if="picks.length">
           <div class="rs-label">{{ t('rs.picks') }}</div>
           <div class="rs-picks" role="group" :aria-label="t('rs.picks')">
@@ -129,6 +132,7 @@ function trap(e: KeyboardEvent) {
 .rs-dot { margin-inline: 6px; color: #c4b6aa; }
 
 .rs-body { padding: 2px 20px 16px; overflow: auto; overscroll-behavior: contain; }
+.rs-note { margin: 0 0 14px; padding: 9px 12px; border-radius: 10px; background: var(--rs-tone-bg); color: var(--ink); font-size: 13px; line-height: 1.5; }
 .rs-label { display: flex; align-items: center; gap: 6px; margin: 0 0 8px; font-size: 13px; font-weight: 700; color: var(--ink); }
 .rs-label + .rs-picks { margin-block-end: 16px; }
 .rs-need { font-size: 11px; font-weight: 600; color: var(--rs-muted); background: var(--rs-quiet); border-radius: 999px; padding: 1px 7px; }

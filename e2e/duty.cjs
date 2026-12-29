@@ -3,7 +3,7 @@
 // steps taken without signal, and the installable page.
 // Usage: BASE_URL=http://localhost:8080 node e2e/duty.cjs   (needs seed data)
 const { chromium } = require('playwright')
-const { customerLogin, checkTicket, customerOrderNo } = require('./lib.cjs')
+const { customerLogin, checkTicket, customerOrderNo, pickRider } = require('./lib.cjs')
 const { mkdirSync } = require('node:fs')
 
 ;(async () => {
@@ -57,7 +57,7 @@ const desk = await open({ width: 1280, height: 800 })
 await login(desk, 'cashier1')
 await desk.click(`.ord:has-text("${orderNo}")`)
 await desk.click('.detail button:has-text("接单")')
-await desk.waitForSelector('[data-testid=assign-after-pack]')   // a rider once it is packed (docs/DISPATCH_DESIGN.md §7.3)
+await desk.waitForSelector('[data-testid=assign-after-pack]', { state: 'attached' })   // a rider once it is packed (docs/DISPATCH_DESIGN.md §7.3)
 step(`order ${orderNo} accepted`)
 
 // ---- 小王: pack in store, then the rider identity ----
@@ -71,8 +71,8 @@ for (const box of await rider.locator('[data-testid=pack-sheet] input[type=check
 await rider.click('[data-act=confirm-pack]')
 await pack.locator(':text("已打包")').waitFor()
 // packed: the desk gives it to 小王 (docs/DISPATCH_DESIGN.md §7.3)
-await desk.waitForSelector('.detail select')
-await desk.selectOption('.detail select', await desk.locator('.detail select option[data-rider=wang1]').getAttribute('value'))
+await desk.waitForSelector('[data-testid=assign-rider]', { state: 'attached' })
+await pickRider(desk, 'wang1')
 await desk.waitForSelector('.detail :text("小王")')
 // In the in-store identity nobody reads the position, even on duty.
 await rider.click('[data-testid=identity]')

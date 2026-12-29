@@ -13,7 +13,8 @@ import (
 
 // ListOrders returns a branch's orders. scope "active" is everything still in
 // progress, and orders with an after-sales request the store has not answered;
-// "history" is the most recent finished or closed orders.
+// "history" is the most recent finished or closed orders; "deleted" those
+// staff took off the lists (DeleteOrder), the last first.
 func (a *App) ListOrders(ctx context.Context, branchID int64, scope string, ids ...int64) ([]*Order, error) {
 	// The two kinds are looked up apart, each in its small index
 	// (orders_live, order_aftersales_open_idx). Joined by OR in one
@@ -29,7 +30,10 @@ func (a *App) ListOrders(ctx context.Context, branchID int64, scope string, ids 
 	only, args := onlyOrders(ids, branchID)
 	where := `o.branch_id=$1` + only + notDineIn + ` AND (` + active + `) ORDER BY o.created_at`
 	if scope == "history" {
-		where = `o.branch_id=$1` + only + notDineIn + ` AND NOT (` + active + `) ORDER BY o.created_at DESC LIMIT 100`
+		where = `o.branch_id=$1` + only + notDineIn + ` AND NOT (` + active + `) AND o.deleted_at IS NULL ORDER BY o.created_at DESC LIMIT 100`
+	}
+	if scope == "deleted" {
+		where = `o.branch_id=$1` + only + notDineIn + ` AND o.deleted_at IS NOT NULL ORDER BY o.deleted_at DESC LIMIT 100`
 	}
 	orders, err := queryOrders(ctx, a.DB, where, args...)
 	if err != nil {
@@ -48,6 +52,78 @@ func onlyOrders(ids []int64, branchID int64) (string, []any) {
 		return "", []any{branchID}
 	}
 	return ` AND o.id = ANY($2)`, []any{branchID, ids}
+}
+
+// AllKinds says which orders beside the goods ones ListAllOrders gives: service
+// orders and parcel shipments are for who may see them on their own pages.
+type AllKinds struct{ Service, Parcel bool }
+
+// ListAllOrders is the 全部订单 page: the desk's orders as ListOrders gives
+// them, and with them the dine-in bills, the service orders and the parcel
+// shipments (docs/ORDER_TYPES_DESIGN.md §8.1, brian 2026-12-29). A dine-in bill
+// is in progress while its table is open, a service order until it is done,
+// cancelled or a no-show. History has the latest 100 of each kind, so that a
+// busy dining room does not push the deliveries off it. Orders of a 商家拼单
+// still wait on its page (SJ23).
+func (a *App) ListAllOrders(ctx context.Context, branchID int64, scope string, kinds AllKinds, ids ...int64) ([]*Order, error) {
+	groups := []string{`o.kind = 'goods' AND o.service_type <> 'dine_in' AND NOT ` + runWaitingSQL, `o.kind = 'goods' AND o.service_type = 'dine_in'`}
+	// each kind by its own index, as in ListOrders
+	active := `SELECT l.id FROM orders l WHERE l.branch_id = $1 AND l.kind = 'goods' AND l.service_type <> 'dine_in' AND ` + liveOrder("l") + `
+		UNION ALL SELECT s.order_id FROM dining_sessions s WHERE s.branch_id = $1 AND s.status = 'open'
+		UNION ALL SELECT s.order_id FROM order_aftersales s WHERE s.branch_id = $1 AND s.status = 'open'`
+	if kinds.Service {
+		groups = append(groups, `o.kind = 'service'`)
+		active += ` UNION ALL SELECT l.id FROM orders l WHERE l.branch_id = $1 AND l.kind = 'service'
+			AND l.service_status NOT IN ('done','cancelled','no_show')`
+	}
+	if kinds.Parcel {
+		groups = append(groups, `o.kind = 'parcel'`)
+		active += ` UNION ALL SELECT l.id FROM orders l WHERE l.branch_id = $1 AND l.kind = 'parcel' AND ` + liveOrder("l")
+	}
+	only, args := onlyOrders(ids, branchID)
+	mine := `o.branch_id = $1` + only
+	where := mine + ` AND ((` + strings.Join(groups, `) OR (`) + `)) AND o.id IN (` + active + `) ORDER BY o.created_at`
+	if scope == "history" || scope == "deleted" {
+		gone, by := `o.deleted_at IS NULL AND o.id NOT IN (`+active+`)`, `o.created_at`
+		if scope == "deleted" {
+			gone, by = `o.deleted_at IS NOT NULL`, `o.deleted_at`
+		}
+		latest := make([]string, len(groups))
+		for i, g := range groups {
+			latest[i] = `(SELECT o.id FROM orders o WHERE ` + mine + ` AND ` + g + ` AND ` + gone + ` ORDER BY ` + by + ` DESC LIMIT 100)`
+		}
+		where = `o.id IN (` + strings.Join(latest, ` UNION ALL `) + `) ORDER BY ` + by + ` DESC`
+	}
+	orders, err := queryOrders(ctx, a.DB, where, args...)
+	if err != nil {
+		return nil, err
+	}
+	if err := openTables(ctx, a.DB, branchID, orders); err != nil {
+		return nil, err
+	}
+	return orders, failRecords(ctx, a.DB, orders)
+}
+
+// openTables says at which table the dine-in bills still open are, for the
+// page's button to it.
+func openTables(ctx context.Context, q Querier, branchID int64, orders []*Order) error {
+	rows, err := q.Query(ctx, `SELECT order_id, table_id FROM dining_sessions WHERE branch_id = $1 AND status = 'open'`, branchID)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	at := map[int64]int64{}
+	for rows.Next() {
+		var order, table int64
+		if err := rows.Scan(&order, &table); err != nil {
+			return err
+		}
+		at[order] = table
+	}
+	for _, o := range orders {
+		o.TableID = at[o.ID]
+	}
+	return rows.Err()
 }
 
 // liveOrder is an order still being worked on: waiting to be accepted, or
@@ -375,12 +451,67 @@ func (a *App) StaffHandoffChecked(ctx context.Context, orderID int64, typed stri
 func (a *App) KitchenBoard(ctx context.Context, branchID int64) ([]*Order, error) {
 	// only goods orders are made in the kitchen: goods sold on a service
 	// order are handed over there and then (docs/ORDER_KIND_DESIGN.md K1)
-	return queryOrders(ctx, a.DB, `o.branch_id=$1 AND o.kind = 'goods' AND (
+	orders, err := queryOrders(ctx, a.DB, `o.branch_id=$1 AND o.kind = 'goods' AND (
 		(o.acceptance_status='accepted' AND o.fulfillment_status IN ('none','awaiting_handoff','awaiting_pickup')
 			AND (o.release_at IS NULL OR o.release_at <= now()))
 		OR (o.acceptance_status='cancelled' AND o.accepted_at IS NOT NULL AND o.closed_at > now() - interval '10 minutes'
 			AND (o.release_at IS NULL OR o.release_at <= o.closed_at)))
 		ORDER BY o.accepted_at`, branchID)
+	if err != nil {
+		return nil, err
+	}
+	return orders, markSentBack(ctx, a.DB, orders)
+}
+
+// SentBack says an order in the kitchen was sent back there (退回备餐) or to
+// be packed again (退回到待打包), when and by whom, and which of its dishes
+// had been made once already: the screen marks them so that nobody makes
+// them twice by mistake (docs/ORDER_ACTIONS_DESIGN.md §9).
+type SentBack struct {
+	To     string    `json:"to"` // kitchen, pack
+	At     time.Time `json:"at"`
+	By     string    `json:"by"`
+	Dishes []int64   `json:"dishes,omitempty"`
+}
+
+// markSentBack sets SentBack on the orders not packed since they were sent
+// back, by the audit log's latest word on it.
+func markSentBack(ctx context.Context, q Querier, orders []*Order) error {
+	byID, ids := map[int64]*Order{}, []int64{}
+	for _, o := range orders {
+		if o.AcceptanceStatus == "accepted" && (o.PackingStatus == "waiting_items" || o.PackingStatus == "ready_to_pack") {
+			byID[o.ID] = o
+			ids = append(ids, o.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	rows, err := q.Query(ctx, `SELECT l.order_id, l.action, l.created_at, COALESCE(u.display_name, ''),
+			ARRAY(SELECT i.id FROM order_items i WHERE i.order_id = l.order_id AND i.undo_count > 0 AND i.prep_status <> 'cancelled' ORDER BY i.id)
+		FROM (SELECT DISTINCT ON (order_id) order_id, action, created_at, actor_id FROM audit_logs
+			WHERE order_id = ANY($1) AND action IN ('order.back_to_kitchen', 'order.unpacked', 'order.packed')
+			ORDER BY order_id, id DESC) l LEFT JOIN users u ON u.id = l.actor_id
+		WHERE l.action <> 'order.packed'`, ids)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		var action string
+		b := &SentBack{To: "pack"}
+		if err := rows.Scan(&id, &action, &b.At, &b.By, &b.Dishes); err != nil {
+			return err
+		}
+		if action == "order.back_to_kitchen" {
+			b.To = "kitchen"
+		} else {
+			b.Dishes = nil
+		}
+		byID[id].SentBack = b
+	}
+	return rows.Err()
 }
 
 // ItemOrder resolves an order item to its order and branch for permission checks.
@@ -514,6 +645,160 @@ func (a *App) Pack(ctx context.Context, orderID int64, bags, manifestVersion int
 			return Err(http.StatusConflict, "ITEMS_NOT_READY", "some items are not ready yet")
 		}
 		return a.packTx(ctx, tx, o, bags, actor)
+	})
+}
+
+// SetBags corrects how many bags an order was packed in
+// (docs/ORDER_ACTIONS_DESIGN.md §8), while it is packed and still at the
+// store: once it left, the count is what the rider or the customer took. It
+// moves no money. The rider given it sees the new count at once.
+func (a *App) SetBags(ctx context.Context, orderID int64, expectedVersion, bags int, actor Actor) (*Order, error) {
+	if bags < 1 || bags > 50 {
+		return nil, ErrValidation("bags must be between 1 and 50")
+	}
+	return a.command(ctx, orderID, func(tx pgx.Tx, o *lockedOrder) error {
+		if err := notDineIn(o); err != nil {
+			return err
+		}
+		if o.Kind != KindGoods || o.Acceptance != "accepted" || o.Packing != "packed" ||
+			o.Fulfillment != "awaiting_handoff" && o.Fulfillment != "awaiting_pickup" {
+			return ErrInvalidState("the bags are changed once packed and before the order leaves the store")
+		}
+		if err := checkVersion(o, expectedVersion); err != nil {
+			return err
+		}
+		var was int
+		if err := tx.QueryRow(ctx, `SELECT COALESCE(bags, 0) FROM orders WHERE id=$1`, o.ID).Scan(&was); err != nil {
+			return err
+		}
+		if was == bags {
+			return nil
+		}
+		if _, err := tx.Exec(ctx, `UPDATE orders SET bags=$2, version=version+1, updated_at=now() WHERE id=$1`, o.ID, bags); err != nil {
+			return err
+		}
+		if err := audit(ctx, tx, o.BranchID, o.ID, actor, "order.bags_changed", map[string]any{"from": was, "to": bags}); err != nil {
+			return err
+		}
+		riders := []int64{}
+		var rider int64
+		err := tx.QueryRow(ctx, `SELECT rider_id FROM delivery_tasks WHERE order_id=$1 AND status='assigned'`, o.ID).Scan(&rider)
+		if err == nil {
+			riders = append(riders, rider)
+		} else if !isNoRows(err) {
+			return err
+		}
+		return notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: o.ID, RiderIDs: riders})
+	})
+}
+
+// Unpack opens a packed order still at the store again (退回到待打包,
+// docs/ORDER_ACTIONS_DESIGN.md §9): its dishes stay ready, the packing
+// counter ticks its list and counts its bags anew. A rider given it keeps it
+// and is told to wait (as for an add-on, docs/DISPATCH_DESIGN.md Q19); its
+// ticket is checked again before it leaves. No money moves. An order a
+// delivery platform pushed was told to the platform as ready: not opened.
+func (a *App) Unpack(ctx context.Context, orderID int64, expectedVersion int, actor Actor) (*Order, error) {
+	return a.command(ctx, orderID, func(tx pgx.Tx, o *lockedOrder) error {
+		if err := notDineIn(o); err != nil {
+			return err
+		}
+		if o.Kind != KindGoods || o.Acceptance != "accepted" || o.Packing != "packed" ||
+			o.Fulfillment != "awaiting_handoff" && o.Fulfillment != "awaiting_pickup" {
+			return ErrInvalidState("only a packed order still at the store is packed again")
+		}
+		if err := checkVersion(o, expectedVersion); err != nil {
+			return err
+		}
+		var pushed bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM platform_pushes WHERE order_id=$1)`, o.ID).Scan(&pushed); err != nil {
+			return err
+		}
+		if pushed {
+			return ErrInvalidState("the platform was told this order is ready")
+		}
+		riders, err := a.openAgain(ctx, tx, o)
+		if err != nil {
+			return err
+		}
+		if err := audit(ctx, tx, o.BranchID, o.ID, actor, "order.unpacked", nil); err != nil {
+			return err
+		}
+		return notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: o.ID, RiderIDs: riders})
+	})
+}
+
+// openAgain takes a locked order at the store out of its bags: nothing
+// packed, what is ready now says whether it can be. A rider given it is told
+// to wait and answered.
+func (a *App) openAgain(ctx context.Context, tx pgx.Tx, o *lockedOrder) ([]int64, error) {
+	if _, err := tx.Exec(ctx, `UPDATE order_items SET packed=false WHERE order_id=$1`, o.ID); err != nil {
+		return nil, err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE orders SET packing_status='waiting_items', fulfillment_status='none', bags=NULL, packed_at=NULL,
+			packed_by=NULL, packed_via='', manifest_version=manifest_version+1, version=version+1, updated_at=now() WHERE id=$1`,
+		o.ID); err != nil {
+		return nil, err
+	}
+	if err := recomputePacking(ctx, tx, o.ID); err != nil {
+		return nil, err
+	}
+	riders := []int64{}
+	var rider int64
+	err := tx.QueryRow(ctx, `UPDATE delivery_tasks SET checked_at=NULL, checked_by=NULL WHERE order_id=$1 AND status='assigned'
+		RETURNING rider_id`, o.ID).Scan(&rider)
+	if isNoRows(err) {
+		return riders, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return append(riders, rider), a.pushRider(ctx, tx, rider, o.ID, "handoff_undone")
+}
+
+// BackToKitchen puts an order at the store, packed or not, back to being
+// made (退回备餐, docs/ORDER_ACTIONS_DESIGN.md §9): every dish the kitchen
+// had marked ready is being made again, as its own undo does, and the bags
+// are opened. A rider given it keeps it and is told to wait. No money and no
+// stock moves. An order a delivery platform pushed is not, once packed: the
+// platform was told it is ready.
+func (a *App) BackToKitchen(ctx context.Context, orderID int64, expectedVersion int, actor Actor) (*Order, error) {
+	return a.command(ctx, orderID, func(tx pgx.Tx, o *lockedOrder) error {
+		if err := notDineIn(o); err != nil {
+			return err
+		}
+		packed := o.Packing == "packed" && (o.Fulfillment == "awaiting_handoff" || o.Fulfillment == "awaiting_pickup")
+		if o.Kind != KindGoods || o.Acceptance != "accepted" || !packed && (o.Packing == "packed" || o.Fulfillment != "none") {
+			return ErrInvalidState("only an order still at the store is made again")
+		}
+		if err := checkVersion(o, expectedVersion); err != nil {
+			return err
+		}
+		if packed {
+			var pushed bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM platform_pushes WHERE order_id=$1)`, o.ID).Scan(&pushed); err != nil {
+				return err
+			}
+			if pushed {
+				return ErrInvalidState("the platform was told this order is ready")
+			}
+		}
+		t, err := tx.Exec(ctx, `UPDATE order_items SET prep_status='preparing', ready_at=NULL, ready_by=NULL, ready_via='', undo_count=undo_count+1
+			WHERE order_id=$1 AND needs_prep AND prep_status='ready'`, o.ID)
+		if err != nil {
+			return err
+		}
+		if t.RowsAffected() == 0 {
+			return ErrInvalidState("nothing the kitchen made is ready")
+		}
+		riders, err := a.openAgain(ctx, tx, o)
+		if err != nil {
+			return err
+		}
+		if err := audit(ctx, tx, o.BranchID, o.ID, actor, "order.back_to_kitchen", map[string]any{"dishes": t.RowsAffected()}); err != nil {
+			return err
+		}
+		return notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: o.ID, RiderIDs: riders})
 	})
 }
 

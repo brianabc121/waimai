@@ -46,6 +46,8 @@ import './deskStrings'
 import '../chat/chatpane.css'
 import '../chat/deskpage.css'
 import DeskIcon from '../chat/DeskIcon.vue'
+import DeskTabs from '../chat/DeskTabs.vue'
+import type { DeskTab } from '../chat/deskTabs'
 import '../chat/deskStrings'
 import CustomerCard from '../chat/CustomerCard.vue'
 import CustomerMoments from '../chat/CustomerMoments.vue'
@@ -62,7 +64,8 @@ const owner = computed(() => can('owner'))
 
 // ---- the list ----
 const desk = ref<GroupDesk | null>(null), error = ref(''), note = ref('')
-const filter = ref<'all' | 'unread' | 'waiting' | 'at' | 'reports'>('all'), q = ref('')
+type TabKey = 'all' | 'unread' | 'waiting' | 'at' | 'reports'
+const filter = ref<TabKey>('all'), q = ref('')
 const { pick: brandPick } = useBrandPick('groups', brandsHere, true)
 const selId = computed(() => Number(route.query.g) || 0)
 const cur = computed<GroupDeskItem | null>(() => desk.value?.groups.find(g => g.id === selId.value) ?? null)
@@ -75,6 +78,13 @@ const unread = computed(() => (desk.value?.groups ?? []).reduce((n, g) => n + g.
 const unreadGroups = computed(() => (desk.value?.groups ?? []).filter(g => g.unread > 0).length)
 // 已读未回 (docs/READ_RECEIPT_DESIGN.md §6.2, §7): a question to the store seen and not answered
 const waiting = computed(() => (desk.value?.groups ?? []).filter(g => g.waiting).length)
+const tabs = computed<DeskTab<TabKey>[]>(() => [
+  { key: 'all', label: t('grpd.f_all'), testid: 'gd-f-all' },
+  { key: 'unread', label: t('grpd.f_unread'), n: unread.value, testid: 'gd-f-unread' },
+  { key: 'waiting', label: t('rcp.waiting'), n: waiting.value, amber: true, title: t('rcp.waiting_hint_g'), testid: 'gd-f-waiting' },
+  { key: 'at', label: t('grpd.f_at'), n: ats.value, testid: 'gd-f-at' },
+  { key: 'reports', label: t('grpd.f_reports'), n: reports.value, amber: true, testid: 'gd-f-reports' },
+])
 // a number at the top or on the empty side: the list shows those groups (the customer messages' tiles, mockup 03)
 function only(f: 'unread' | 'waiting' | 'at' | 'reports') { filter.value = f; q.value = '' }
 const brandOf = (g: { brand_id: number }) => brandById(g.brand_id)
@@ -608,13 +618,7 @@ const editRefs = (k: 'notice_cards' | 'welcome_cards') => edit[k]
   <div class="msgs dk-one gd" :class="{ picked: !!selId, info: !!cur }" data-testid="group-desk">
     <aside class="ms-list">
       <div class="ms-search"><label class="ox-search"><input v-model="q" type="search" :placeholder="t('grpd.search')" data-testid="gd-search" /></label></div>
-      <div class="dk-tabs" role="tablist">
-        <button type="button" role="tab" :class="{ on: filter === 'all' }" :aria-selected="filter === 'all'" data-testid="gd-f-all" @click="filter = 'all'">{{ t('grpd.f_all') }}</button>
-        <button type="button" role="tab" :class="{ on: filter === 'unread' }" :aria-selected="filter === 'unread'" data-testid="gd-f-unread" @click="filter = 'unread'">{{ t('grpd.f_unread') }}<b v-if="unread">{{ unread > 99 ? '99+' : unread }}</b></button>
-        <button type="button" role="tab" :class="{ on: filter === 'waiting' }" :aria-selected="filter === 'waiting'" data-testid="gd-f-waiting" :title="t('rcp.waiting_hint_g')" @click="filter = 'waiting'">{{ t('rcp.waiting') }}<b v-if="waiting" class="amber">{{ waiting }}</b></button>
-        <button type="button" role="tab" :class="{ on: filter === 'at' }" :aria-selected="filter === 'at'" data-testid="gd-f-at" @click="filter = 'at'">{{ t('grpd.f_at') }}<b v-if="ats">{{ ats > 99 ? '99+' : ats }}</b></button>
-        <button type="button" role="tab" :class="{ on: filter === 'reports' }" :aria-selected="filter === 'reports'" data-testid="gd-f-reports" @click="filter = 'reports'">{{ t('grpd.f_reports') }}<b v-if="reports" class="amber">{{ reports }}</b></button>
-      </div>
+      <DeskTabs :tabs="tabs" :on="filter" @pick="k => filter = k" />
       <div v-if="multiBrand()" class="ms-brands"><BrandSeg v-model="brandPick" :brands="brandsHere()" all /></div>
       <div v-if="desk && !desk.groups.length" class="ms-empty" data-testid="gd-none">{{ t('grpd.none') }}</div>
       <div v-else-if="desk && !shown.length" class="ms-empty">{{ t('grpd.none_here') }}</div>

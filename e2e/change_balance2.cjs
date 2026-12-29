@@ -13,7 +13,7 @@
 // corrected. The cash table is put back as it came.
 // Usage: BASE_URL=http://localhost:8080 node e2e/change_balance2.cjs   (needs seed data, OTP_DEV_ECHO=true)
 const { chromium } = require('playwright')
-const { checkTicket } = require('./lib.cjs')
+const { checkTicket, pickRider } = require('./lib.cjs')
 const { mkdirSync } = require('node:fs')
 
 ;(async () => {
@@ -125,14 +125,37 @@ await desk.waitForFunction(() => window.__drawn.includes('找零存进本店余�
 step(`the desk placed ${order.public_no} for ₱${due / 100}, paid with ₱${tender / 100}: ₱${back / 100} back in notes, ₱${coins / 100} kept; no code asked; the picture says it`)
 await desk.click(tid('mo-next'))
 
-// ---- the order's page: 改找零给法 to cash back; closed once a rider has it ----
+// ---- the order's page: 找零存余额 to cash back; closed once a rider has it ----
 const read = async () => (await desk.request.get(`${BASE}/api/v1/merchant/orders/${order.id}`, { headers: H })).json()
 await desk.goto(BASE + '/merchant/orders')
 await desk.click(`.ord:has-text("${order.public_no}")`)
 await desk.waitForSelector(tid('order-change-way'))
+await desk.click(tid('detail-more'))
+// the platform has it off in the country: the balance is there, grey, with why and where
+const unchecked = r => r.request().method() === 'GET' ? r.fetch().then(async x => { const j = await x.json(); return r.fulfill({ response: x, json: { ...j, change_to: 'cash', rule: { ...j.rule, allowed: false, why: 'country' } } }) }) : r.continue()
+await desk.route('**/change-to', unchecked)
+await desk.reload()
+await desk.click(`.ord:has-text("${order.public_no}")`)
+await desk.click(tid('detail-more'))
+await desk.click(tid('order-change-edit'))
+await desk.waitForSelector(tid('change-way-off'))
+expect((await desk.innerText(tid('change-way-off'))).includes('平台没在本国开通') && (await desk.getAttribute(tid('change-way-go'), 'href')).includes('/admin/pay-methods'), 'it says why and where to turn it on')
+expect(await desk.locator(tid('change-way-credit')).isDisabled(), 'the balance is shown, not to be picked')
+await shot(desk, 'change-balance2-02-off')
+await desk.unroute('**/change-to', unchecked)
+await desk.reload()
+await desk.click(`.ord:has-text("${order.public_no}")`)
+await desk.click(tid('detail-more'))
 await desk.click(tid('order-change-edit'))
 await desk.waitForSelector(tid('change-way-tender'))
-expect(Number(await desk.inputValue(tid('change-way-tender'))) === tender, 'the sheet starts at the note said')
+expect(Number(await desk.inputValue(tid('change-way-tender'))) * 100 === tender, 'the sheet starts at the note said')
+// any amount is typed, but none below what the rider takes
+await desk.fill(tid('change-way-tender'), String(due / 100 - 1))
+await desk.waitForSelector(tid('change-way-bad'))
+expect(await desk.locator(tid('change-way-save')).isDisabled() && !(await desk.locator(tid('change-way-credit')).count()), 'less than what is due is not taken')
+await desk.fill(tid('change-way-tender'), String(due / 100 + 37))
+await desk.waitForSelector(`${tid('change-way-credit')}[data-store="3700"]`)
+await desk.fill(tid('change-way-tender'), String(tender / 100))
 expect((await desk.locator(tid('change-way-notes')).getAttribute('class')).includes('on'), 'and at the way kept')
 expect(await desk.locator(tid('change-way-save')).isDisabled(), 'nothing to save while nothing is changed')
 await desk.click(tid('change-way-cash'))
@@ -141,6 +164,26 @@ await desk.click(tid('change-way-save'))
 await desk.waitForSelector(tid('order-change-note'))
 let now = await read()
 expect(now.change_to === 'cash' && now.cash_tender === tender && !now.tender_change?.store, `cash back: ${now.change_to} ${now.cash_tender} ${JSON.stringify(now.tender_change)}`)
+// and from cash back into the balance, all of it; then cash again for the rest of this script
+for (const to of ['credit', 'cash']) {
+  await desk.click(tid('detail-more'))
+  await desk.click(tid('order-change-edit'))
+  // the desk types ₱37 more than is due for the balance, and the customer's note again after
+  const say = to === 'credit' ? due + 3700 : tender
+  await desk.fill(tid('change-way-tender'), String(say / 100))
+  await desk.click(tid('change-way-' + to))
+  if (to === 'credit') {
+    await shot(desk, 'change-balance2-02-credit')
+    await desk.setViewportSize({ width: 390, height: 844 })
+    await shot(desk, 'change-balance2-02-phone')
+    await desk.setViewportSize({ width: 1440, height: 900 })
+  }
+  await desk.click(tid('change-way-save'))
+  await desk.waitForSelector(tid('change-way-sheet'), { state: 'detached' })
+  now = await read()
+  expect(now.change_to === to && now.cash_tender === say && (now.tender_change?.store ?? 0) === (to === 'credit' ? 3700 : 0), `${to}: ${JSON.stringify(now.tender_change)}`)
+}
+step('找零存余额: cash → all of it into the balance, and back')
 if (now.acceptance_status !== 'accepted') await desk.click('.detail button:has-text("接单")')
 await desk.locator(tid('adj-edit')).waitFor({ state: 'attached' })
 now = await read()
@@ -150,12 +193,35 @@ for (const it of now.items) {
 }
 const packed = await desk.request.post(`${BASE}/api/v1/kitchen/orders/${order.id}/pack`, { headers: H, data: { bags: 1, manifest_version: now.manifest_version } })
 expect(packed.ok(), `packed: ${packed.status()} ${await packed.text()}`)
-await desk.selectOption('.detail select', await desk.locator('.detail select option[data-rider=rider1]').getAttribute('value'))
+// 退回备餐: packed by mistake, its dish is being made again; made and packed once more
+await desk.waitForSelector('[data-step=deliver].cur, [data-step=pack].done')
+desk.once('dialog', d => d.accept())
+await desk.click(tid('detail-more'))
+await desk.click(tid('to-cook'))
+await desk.waitForFunction(() => !document.querySelector('[data-testid=detail-bags]'))
+now = await read()
+expect(now.packing_status === 'waiting_items' && now.fulfillment_status === 'none' && now.items.every(i => !i.needs_prep || i.prep_status === 'preparing'),
+  `back to the kitchen: ${now.packing_status} ${now.items.map(i => i.prep_status)}`)
+// the kitchen's screen says it came back and what was made once already
+const kitchen = await open({ width: 1280, height: 860 })
+await login(kitchen, 'owner1')
+await kitchen.goto(BASE + '/kitchen')
+await kitchen.waitForSelector(`${tid('k-back')}:has-text("退回备餐")`)
+expect(await kitchen.locator(tid('k-made')).count() === now.items.filter(i => i.needs_prep).length, 'every dish made before is marked')
+await shot(kitchen, 'change-balance2-02-kitchen')
+for (const it of now.items.filter(i => i.prep_status !== 'ready')) await desk.request.post(`${BASE}/api/v1/kitchen/items/${it.id}/ready`, { headers: H, data: {} })
+const again = await desk.request.post(`${BASE}/api/v1/kitchen/orders/${order.id}/pack`, { headers: H, data: { bags: 1, manifest_version: now.manifest_version } })
+expect(again.ok(), `packed again: ${again.status()} ${await again.text()}`)
+await kitchen.waitForSelector(tid('k-back'), { state: 'detached' })
+await kitchen.context().close()
+step('退回备餐: the dish is being made again, then ready and packed anew')
+await pickRider(desk, 'rider1')
 for (let i = 0; i < 20 && (await read()).delivery?.status !== 'assigned'; i++) await desk.waitForTimeout(300)
+await desk.click(tid('detail-more'))
 await desk.click(tid('order-change-edit'))
 await desk.waitForSelector(tid('change-way-closed'))
 expect(!(await desk.locator(tid('change-way-save')).count()), 'nothing to save once a rider has the order')
-await desk.click(`${tid('change-way-sheet')} .sheet-foot .btn`)
+await desk.click(`${tid('change-way-sheet')} ${tid('change-way-close')}`)
 step('on the order\'s page the desk changed it to cash back; with rider1 it is no longer changed there')
 
 // ---- at the door the customer says "keep it all": the rider confirms their yes ----

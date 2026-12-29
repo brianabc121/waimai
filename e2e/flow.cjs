@@ -4,7 +4,7 @@
 // identity, picks up and delivers with cash -> owner reconciles.
 // Usage: BASE_URL=http://localhost:8080 node e2e/flow.cjs   (needs seed data and OTP_DEV_ECHO=true)
 const { chromium } = require('playwright')
-const { customerLogin, checkTicket, customerOrderNo } = require('./lib.cjs')
+const { customerLogin, checkTicket, customerOrderNo, pickRider } = require('./lib.cjs')
 const { mkdirSync } = require('node:fs')
 
 ;(async () => {
@@ -78,8 +78,8 @@ await desk.click(`.ord:has-text("${orderNo}")`)
 await shot(desk, '05-desk')
 await desk.click('.detail button:has-text("接单")')
 // a rider is given once the order is packed (docs/DISPATCH_DESIGN.md §7.3)
-await desk.waitForSelector('[data-testid=assign-after-pack]')
-if (await desk.locator('.detail select').count()) throw new Error('no rider before the order is packed')
+await desk.waitForSelector('[data-testid=assign-after-pack]', { state: 'attached' })
+if (await desk.locator('[data-testid=assign-rider]').count()) throw new Error('no rider before the order is packed')
 // one line of steps on the order details: taken, now being made (mockups order-detail-screens)
 await desk.locator('[data-testid=detail-steps] [data-step=accept].done').waitFor()
 await desk.locator('[data-testid=detail-steps] [data-step=cook][aria-current=step]').waitFor()
@@ -145,8 +145,8 @@ await expectStatus('等待骑手取餐')
 step('workbench: packed in store; customer sees "waiting for rider", not "out for delivery"')
 
 // packed: now the desk gives it to 小王, who holds two posts, packing and rider
-await desk.waitForSelector('.detail select')
-await desk.selectOption('.detail select', await desk.locator('.detail select option[data-rider=wang1]').getAttribute('value'))
+await desk.waitForSelector('[data-testid=assign-rider]', { state: 'attached' })
+await pickRider(desk, 'wang1')
 await desk.waitForSelector('.detail :text("小王")')
 await desk.locator('[data-testid=detail-rider]:has-text("小王")').waitFor()
 await desk.locator('[data-testid=detail-steps] [data-step=deliver][aria-current=step]').waitFor()

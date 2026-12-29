@@ -366,7 +366,7 @@ const stockCls = (it: Item) => ({ lim: it.left != null && it.left > 0, none: it.
 </script>
 
 <template>
-  <div class="mx warm" :class="{ 'mx-template-workbench': tab === 'templates' }" @click="closeMenu">
+  <div class="mx warm" @click="closeMenu">
     <div class="page mx-page">
       <div class="mx-head">
         <div><h1>{{ t('mx.title') }}</h1><p class="mx-sub">{{ t('mx.sub') }}</p></div>
@@ -679,23 +679,16 @@ const stockCls = (it: Item) => ({ lim: it.left != null && it.left > 0, none: it.
   min-height: 100%; background: var(--bg); }
 .mx-page { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); }
 .mx-body > *, .mx-page > * { min-width: 0; }
-@media (min-width: 1024px) and (min-height: 640px) {
-  :global(.shell-main:has(> .mx-template-workbench)) {
-    display: flex; flex-direction: column; height: calc(100dvh - var(--shell-top, 0px));
-  }
-  .mx.mx-template-workbench { display: flex; flex: 1; min-height: 0; }
-  .mx-template-workbench > .mx-page { display: flex; flex-direction: column; width: 100%; min-height: 0; }
-  .mx-template-workbench > .mx-page > :not(.merchant-templates) { flex: none; }
-}
 .mx-head { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; justify-content: space-between; }
 .mx-head h1 { font-size: 26px; letter-spacing: .5px; color: #2f1810; }
 .mx-sub { color: var(--muted); font-size: 13.5px; margin-top: 2px; }
 .mx-acts { display: flex; flex-wrap: wrap; gap: 10px; }
 .mx-acts .btn { background: var(--card); border-color: var(--line); }
 .mx-acts .btn.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
-.mx-tabs { display: flex; gap: 8px; border-bottom: 1px solid var(--line); overflow-x: auto; }
+/* sideways only: a button a pixel taller than the row brought up a small scrollbar at its end */
+.mx-tabs { display: flex; gap: 8px; border-bottom: 1px solid var(--line); overflow: auto hidden; }
 .mx-tabs button { border: 0; background: none; padding: 10px 18px; font: inherit; font-size: 16px; font-weight: 600; color: #5b4636; border-bottom: 3px solid transparent;
-  margin-bottom: -1px; cursor: pointer; white-space: nowrap; }
+  cursor: pointer; white-space: nowrap; }
 .mx-tabs button.on { color: var(--brand); border-bottom-color: var(--brand); }
 .mx-tabs .n { font-variant-numeric: tabular-nums; }
 
@@ -848,6 +841,7 @@ const stockCls = (it: Item) => ({ lim: it.left != null && it.left > 0, none: it.
   .mx-head h1 { font-size: 22px; }
   .mx-acts { width: 100%; }
   .mx-acts .btn { flex: 1 1 auto; }
+  .mx-tabs { scrollbar-width: none; }
   .mx-body { grid-template-columns: minmax(0, 1fr); }
   .mx-rail { position: static; padding: 8px; min-width: 0; }
   .mx-rail-h, .mx-rail-tip { display: none; }

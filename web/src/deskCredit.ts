@@ -52,7 +52,8 @@ export const creditPending = (o: Order) => (o.credit_wanted ?? 0) > 0 && !(o.cre
 export function balanceLine(b: DeskBalance, currency: string): string {
   const s = money(b.balance, currency)
   const parts = t('bf.parts', { cash: money(b.balance - b.bonus, currency), bonus: money(b.bonus, currency) })
-  return `${b.chain ? t('bf.m.balance_chain', { s, chain: b.chain.name }) : t('bf.m.balance', { s })}（${parts}）`
+  const line = b.chain ? t('bf.m.balance_chain', { s, chain: b.chain.name }) : t('bf.m.balance', { s })
+  return b.balance > 0 ? `${line}（${parts}）` : line
 }
 
 extend({

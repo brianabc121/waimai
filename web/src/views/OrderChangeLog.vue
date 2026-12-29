@@ -12,13 +12,20 @@ import { fieldName, MONEY_FIELDS } from '../orderFields'
 import { actionText, valueText } from '../orderEdit'
 import '../cashChange'
 import '../handoffWords'
+import '../cash'
+import '../change'
+import '../orders'
+import MoneyLog from './MoneyLog.vue'
 import { foodText, kindText } from '../riderSwap'
 import type { OrderLogEntry } from '../types'
 
-const props = defineProps<{ orderId: number; version?: number; timezone?: string; currency?: string; only?: boolean }>()
+const props = defineProps<{ orderId: number; version?: number; timezone?: string; currency?: string; only?: boolean
+  // the order's amounts as a third view (订单记录)
+  amounts?: boolean }>()
 const rows = ref<OrderLogEntry[] | null>(null)
 const error = ref('')
 const onlyChanges = ref(!!props.only)
+const byMoney = ref(false)
 
 onMounted(() => { void load() })
 // the log follows the order as it changes
@@ -53,10 +60,15 @@ function who(e: OrderLogEntry): string {
 }
 // a failed delivery closed: the portions put back into stock (§3.3 of FAIL_WASTE_STATS_DESIGN)
 const putN = (e: OrderLogEntry) => Object.values((e.detail?.back ?? {}) as Record<string, number>).reduce((s, n) => s + n, 0)
-// a change of rider on the way (docs/RIDER_SWAP_DESIGN.md §4.8): what happened, how, where it was taken over
+const way = (v: unknown) => t('zl.f.way.' + (v === 'credit' || v === 'notes' ? v : 'cash'))
+// what a step was about: a change of rider on the way (docs/RIDER_SWAP_DESIGN.md §4.8), an amount, a line taken off
 function swapLine(e: OrderLogEntry): string {
   const d = e.detail ?? {}
   switch (e.action) {
+    case 'order.change_to': return [`${way(d.from)} → ${way(d.to)}`, d.tender != null ? `${t('cc.tender_staff')} ${cash(Number(d.tender))}` : ''].filter(Boolean).join(' · ')
+    case 'order.credit_used': case 'order.refunded': case 'order.overpaid_refunded': return d.amount != null ? cash(Number(d.amount)) : ''
+    case 'order.item_voided': case 'table.item_voided': return d.name ? `${d.name} ×${d.qty ?? 1}` : ''
+    case 'order.bags_changed': return `${d.from} → ${d.to}`
     case 'rider.trouble': return [kindText(String(d.kind ?? '')), foodText(String(d.food ?? '')), d.place_note, d.note].filter(Boolean).join(' · ')
     case 'delivery.swap_arranged': return d.mode === 'back' ? t('jj.l.back')
       : d.mode === 'remake' ? [t('jj.s.mode.remake'), t('jj.w.old.' + (d.old === 'toss' ? 'toss' : 'bring')), d.waste ? t('jj.l.waste', { no: String(d.waste) }) : '',
@@ -77,10 +89,12 @@ const cash = (v: number) => money(v, props.currency)
     <div v-if="error" class="banner bad small">{{ error }}</div>
     <template v-else-if="rows">
       <div class="ocl-chips" role="group">
-        <button type="button" :class="{ on: !onlyChanges }" :aria-pressed="!onlyChanges" data-testid="change-log-all" @click="onlyChanges = false">{{ t('oe.l.all', { n: rows.length }) }}</button>
-        <button type="button" :class="{ on: onlyChanges }" :aria-pressed="onlyChanges" data-testid="change-log-only" @click="onlyChanges = true">{{ t('oe.l.only', { n: changes.length }) }}</button>
+        <button type="button" :class="{ on: !onlyChanges && !byMoney }" :aria-pressed="!onlyChanges && !byMoney" data-testid="change-log-all" @click="onlyChanges = byMoney = false">{{ t('oe.l.all', { n: rows.length }) }}</button>
+        <button type="button" :class="{ on: onlyChanges && !byMoney }" :aria-pressed="onlyChanges && !byMoney" data-testid="change-log-only" @click="onlyChanges = true; byMoney = false">{{ t('oe.l.only', { n: changes.length }) }}</button>
+        <button v-if="amounts" type="button" :class="{ on: byMoney }" :aria-pressed="byMoney" data-testid="change-log-money" @click="byMoney = true">{{ t('odx.money') }}</button>
       </div>
-      <div v-if="!shown.length" class="small muted">{{ t('oe.l.empty') }}</div>
+      <MoneyLog v-if="byMoney" :order-id="orderId" :version="version" :currency="currency" :timezone="timezone" />
+      <div v-else-if="!shown.length" class="small muted">{{ t('oe.l.empty') }}</div>
       <ol v-else class="ocl-list">
         <li v-for="(e, i) in shown" :key="i" class="ocl-row" :class="{ chg: !!e.change }" :data-action="e.action" data-testid="change-row">
           <div class="ocl-l1"><b>{{ actionText(e.action) }}<template v-if="e.rider"> · {{ e.rider }}</template></b>

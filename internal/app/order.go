@@ -394,8 +394,10 @@ type Order struct {
 	// Timezone is the store's, so every screen shows times on the store's clock.
 	Timezone string `json:"timezone"`
 	// Dine-in only.
-	SessionID      *int64 `json:"session_id"`
-	TableName      string `json:"table_name"`
+	SessionID *int64 `json:"session_id"`
+	TableName string `json:"table_name"`
+	// TableID is the table a dine-in bill is open at, on the 全部订单 page only
+	TableID        int64  `json:"table_id,omitempty"`
 	AmountReceived *int64 `json:"amount_received"`
 	// CashTender is what the customer said they will pay the rider with
 	// (docs/CASH_CHANGE_DESIGN.md §5.3): their word only, in no amount.
@@ -560,12 +562,19 @@ type Order struct {
 	// NoteChange is the latest change of the order's note after it was
 	// placed: the kitchen marks the order out (备注已改, docs/ORDER_EDIT_DESIGN.md §16.6).
 	NoteChange *OrderNoteChange `json:"note_change,omitempty"`
+	// SentBack: the kitchen's screen only, an order sent back to it or to
+	// packing and not packed again yet.
+	SentBack *SentBack `json:"sent_back,omitempty"`
 	// CustomerEdits is how many of their own changes the customer made
 	// (docs/ORDER_EDIT_DESIGN.md §7, Q11); ChangeRequest their latest
 	// request to change it, waiting for the store or answered.
 	CustomerEdits int                 `json:"customer_edits"`
 	ChangeRequest *OrderChangeRequest `json:"change_request,omitempty"`
 	tokenNonce    []byte
+	// DeletedAt: staff took it off the store's lists, DeletedBy who
+	// (docs/ORDER_ACTIONS_DESIGN.md §5); for the store only.
+	DeletedAt *time.Time `json:"deleted_at,omitempty"`
+	DeletedBy string     `json:"deleted_by,omitempty"`
 }
 
 // DisplayStatus derives the single customer-facing status from the four
@@ -633,7 +642,8 @@ const orderCols = `o.id, o.merchant_id, o.branch_id, o.order_no, o.public_no, o.
 	o.fail_fault, o.redeliver_asked_at, o.fail_kept, o.credit_wanted, COALESCE(o.credit_verify_id, 0),
 	COALESCE(o.group_cart_id, 0), CASE WHEN o.group_cart_id IS NULL THEN 0 ELSE GREATEST(1, (SELECT count(DISTINCT COALESCE(gi.added_by, gc.customer_id))
 		FROM order_items gi JOIN group_carts gc ON gc.id = o.group_cart_id WHERE gi.order_id = o.id AND gi.prep_status <> 'cancelled')) END,
-	COALESCE(o.group_run_id, 0), COALESCE(o.run_no, 0), COALESCE((SELECT gr.mode FROM group_runs gr WHERE gr.id = o.group_run_id), '')`
+	COALESCE(o.group_run_id, 0), COALESCE(o.run_no, 0), COALESCE((SELECT gr.mode FROM group_runs gr WHERE gr.id = o.group_run_id), ''),
+	o.deleted_at, COALESCE((SELECT u.display_name FROM users u WHERE u.id = o.deleted_by), '')`
 
 func scanOrder(row interface{ Scan(...any) error }) (*Order, error) {
 	o := &Order{Items: []OrderItem{}, Discounts: []OrderDiscount{}, Voids: []OrderVoid{}, Refunds: []OrderRefund{}}
@@ -661,7 +671,8 @@ func scanOrder(row interface{ Scan(...any) error }) (*Order, error) {
 		&svcStatus, &svcFrom, &svcTo, &svc.Guests, &svc.CheckedInAt, &svc.NoShowAt, &svc.CancelBy, &svc.CancelReason,
 		&o.PackPaid, &o.PackPrincipalPaid, &o.PackDiscountPaid, &svc.Table, &svc.ClassID, &o.DetailsChangedAt, &o.CashTender, &o.TicketPrintedAt, &o.CustomerPhoneRaw, &o.ContactPin,
 		&o.FailFault, &o.RedeliverAskedAt, &o.FailKept, &o.CreditWanted, &o.CreditVerifyID,
-		&o.GroupCartID, &o.GroupPeople, &o.GroupRunID, &o.RunNo, &o.RunMode)
+		&o.GroupCartID, &o.GroupPeople, &o.GroupRunID, &o.RunNo, &o.RunMode,
+		&o.DeletedAt, &o.DeletedBy)
 	if err != nil {
 		return nil, err
 	}
