@@ -1,0 +1,722 @@
+<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>功能助手自己会成长 · 效果图</title>
+<style>
+:root{--brand:#a02c20;--ink:#3b1f14;--muted:#7b6657;--line:#e6d8c4;--card:#fffdf9;--bg:#f7f1e7;--ok:#166345;--okbg:#e5f4e9;--warn:#754811;--warnbg:#f7e6c5;--bad:#a62721;--badbg:#fbe1dc;--blue:#285b82;--bluebg:#dcecfb;--gold:#c99a2e;--goldbg:#fbeec8;--hl:#f2b632}
+*{box-sizing:border-box}
+body{margin:0;font-family:"WenQuanYi Zen Hei","Noto Sans CJK SC",sans-serif;color:var(--ink);background:var(--bg);font-size:13px}
+b,.b{-webkit-text-stroke:.35px currentColor;font-weight:700}
+.frame{display:flex;width:max-content;flex-direction:column;align-items:flex-start;padding:22px;background:var(--bg)}
+.ttl{font-size:21px;-webkit-text-stroke:.5px var(--ink);margin:0 0 4px}
+.sub{font-size:13px;color:var(--muted);margin:0 0 16px;line-height:1.6;max-width:1500px}
+.pair{display:flex;gap:24px;align-items:flex-start}
+.col{display:flex;flex-direction:column;gap:10px;align-items:flex-start}
+.muted{color:var(--muted)}.small{font-size:12px}.sp{flex:1}.row{display:flex;gap:8px;align-items:center}
+.cap{background:#fff;border-radius:10px;padding:9px 13px;margin-top:12px;font-size:13px;line-height:1.65;color:#333}
+.cap b{color:var(--brand)}
+.lab{font-size:13.5px;-webkit-text-stroke:.35px var(--ink);margin:0 0 2px 4px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:4px;border:1px solid var(--line);background:#fff;border-radius:8px;padding:6px 12px;font-size:13px;-webkit-text-stroke:.3px currentColor;white-space:nowrap}
+.btn.p{background:var(--brand);border-color:var(--brand);color:#fff}
+.btn.o{border:1.5px solid var(--brand);color:var(--brand);background:#fff}
+.btn.sm{padding:3px 9px;font-size:12px;border-radius:7px}
+.tag{display:inline-block;border-radius:6px;padding:1px 7px;font-size:11.5px;white-space:nowrap}
+.tag.warn{background:var(--warnbg);color:var(--warn)}.tag.ok{background:var(--okbg);color:var(--ok)}
+.tag.blue{background:var(--bluebg);color:var(--blue)}.tag.gray{background:#f1e9dd;color:#6d5a4a}
+.tag.gold{background:var(--goldbg);color:#7a5a12}.tag.red{background:var(--badbg);color:var(--bad)}
+.note{border-radius:10px;padding:8px 11px;font-size:12.5px;line-height:1.6}
+.note.gray{background:#efe7da;color:#5e4b3c}
+.note.warn{background:#fff4d6;color:#6b4407;border:1px solid #f0d394}
+.note.ok{background:#e9f6ec;color:#185a37;border:1px solid #bfe1c9}
+.note.blue{background:#eef4fb;color:#244e75;border:1px solid #c7dbf1}
+.sw{width:38px;height:22px;border-radius:12px;background:#1f7a4d;position:relative;flex:none;display:inline-block;vertical-align:middle}
+.sw::after{content:'';position:absolute;right:3px;top:3px;width:16px;height:16px;border-radius:50%;background:#fff}
+.sw.off{background:#d8cbb8}.sw.off::after{left:3px;right:auto}
+/* ---------- customer phone ---------- */
+.phone{width:350px;height:740px;background:#f6efe2;border-radius:34px;border:9px solid #2b211c;overflow:hidden;position:relative;display:flex;flex-direction:column;flex:none}
+.phone.sm{width:300px;height:640px;border-radius:30px;border-width:8px}
+.ph-st{height:24px;display:flex;align-items:center;justify-content:space-between;padding:0 18px;font-size:11px;color:#fff;background:var(--brand);flex:none}
+.ph-st.lt{background:#fffaf2;color:var(--ink)}
+.c-top{background:var(--brand);color:#fff;padding:6px 12px 12px;background-image:radial-gradient(circle at 20px 20px,#ffffff14 9px,transparent 10px),radial-gradient(circle at 40px 40px,#ffffff14 9px,transparent 10px);background-size:40px 40px;flex:none}
+.c-loc{display:flex;align-items:center;gap:5px;font-size:12px;margin:2px 2px 8px}
+.c-loc small{color:#f7d27a;font-size:11.5px}
+.c-search{background:#fffaf2;border-radius:12px;display:flex;align-items:center;gap:7px;padding:5px 5px 5px 11px;color:#9a8572;font-size:13px}
+.c-search .go{margin-left:auto;background:var(--brand);color:#fff;border-radius:9px;padding:5px 12px;font-size:13px}
+.c-b{flex:1;padding:10px 12px 0;display:flex;flex-direction:column;gap:9px;overflow:hidden;position:relative}
+.cats{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;text-align:center;font-size:11.5px;color:#5e4b3c}
+.cats i{display:block;width:40px;height:40px;margin:0 auto 3px;border-radius:13px;background:#f8e4b3;font-style:normal;font-size:19px;line-height:40px}
+.lh{display:flex;align-items:center;gap:8px;margin-top:2px}
+.lh h3{margin:0;font-size:17px;-webkit-text-stroke:.5px var(--ink)}
+.lh .cnt{background:#f8e4b3;border-radius:12px;padding:1px 9px;font-size:12px}
+.sc{background:#fffaf2;border:1px solid #eadfce;border-radius:14px;padding:10px;display:flex;gap:10px;position:relative;box-shadow:0 3px 10px #3b1f140a}
+.sc .im{width:70px;height:70px;border-radius:11px;flex:none;background:#e9d3b3 center/cover}
+.sc .bd{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
+.sc h4{margin:0;font-size:15px;-webkit-text-stroke:.4px var(--ink);white-space:nowrap}
+.sc .l{font-size:12px;color:#6d5a4a;display:flex;gap:7px;align-items:center;white-space:nowrap}
+.sc .l .rt{color:#c4651a}
+.sc .tg{display:flex;gap:5px}.sc .tg span{border:1px solid #e7b4a8;color:var(--brand);border-radius:7px;padding:0 6px;font-size:11.5px}
+.tabbar{height:58px;background:#fbf5ea;border-top:1px solid #eadfce;display:flex;align-items:center;justify-content:space-around;font-size:12px;color:#6d5a4a;flex:none;position:relative;z-index:3}
+.tabbar .on{background:#f8e4b3;color:var(--brand);border-radius:12px;padding:6px 16px;-webkit-text-stroke:.3px currentColor}
+.mask{position:absolute;inset:0;background:#2a120a66;z-index:8}
+/* ---------- the helper button ---------- */
+.fab{position:absolute;z-index:9;width:52px;height:52px;border-radius:50%;background:var(--brand);border:2.5px solid #f0c25e;box-shadow:0 6px 18px #5a1d1055;display:grid;place-items:center}
+.fab svg{width:27px;height:27px}
+.fab.off{background:#8b3a30}
+.fab .lbl{position:absolute;right:60px;top:11px;background:#fff;border:1.5px solid #f0c25e;color:var(--ink);border-radius:14px;padding:4px 10px;font-size:12.5px;white-space:nowrap;box-shadow:0 4px 12px #0001;-webkit-text-stroke:.25px currentColor}
+.fab .lbl::after{content:'';position:absolute;right:-6px;top:9px;border:5px solid transparent;border-left-color:#f0c25e}
+.fab .badge{position:absolute;top:-6px;right:-8px;background:#f0c25e;color:var(--ink);border-radius:10px;font-size:11px;padding:0 6px;line-height:18px;border:1.5px solid #fff;-webkit-text-stroke:.3px currentColor}
+.fab .dot{position:absolute;top:1px;right:1px;width:11px;height:11px;border-radius:50%;background:#e03131;border:2px solid #fff}
+.fab.half{right:-26px !important;opacity:.55}
+.fab.pc{width:48px;height:48px}
+.office .fab{background:#a02c20}
+/* ---------- the panel ---------- */
+.hp{position:absolute;left:0;right:0;bottom:0;z-index:10;background:#fffdf9;border-radius:18px 18px 0 0;box-shadow:0 -10px 30px #0003;display:flex;flex-direction:column;overflow:hidden}
+.hp .grab{width:40px;height:4px;border-radius:3px;background:#d8cbb8;margin:7px auto 0;flex:none}
+.hph{display:flex;align-items:center;gap:8px;padding:8px 14px 8px;flex:none}
+.hph .ic{width:28px;height:28px;border-radius:50%;background:var(--brand);border:1.5px solid #f0c25e;display:grid;place-items:center;flex:none}
+.hph .ic svg{width:16px;height:16px}
+.hph b{font-size:16px}
+.hph .x{margin-left:auto;display:flex;gap:14px;color:#9a8572;font-size:17px}
+.hpb{flex:1;overflow:hidden;padding:2px 14px 10px;display:flex;flex-direction:column;gap:10px}
+.hsearch{display:flex;align-items:center;gap:8px;border:1.5px solid #e0cdb1;border-radius:12px;padding:8px 8px 8px 12px;background:#fff;font-size:13.5px;color:#a08c79}
+.hsearch.f{border-color:var(--brand);color:var(--ink)}
+.hsearch .ask{margin-left:auto;background:var(--brand);color:#fff;border-radius:9px;padding:4px 12px;font-size:13px;-webkit-text-stroke:.3px #fff}
+.hsearch .caret{display:inline-block;width:1.5px;height:16px;background:var(--brand);vertical-align:-3px;margin-left:1px}
+.hsec{font-size:12px;color:var(--muted);margin:2px 2px -4px;display:flex;align-items:center;gap:6px}
+.hlist{background:#fff;border:1px solid #eee2d0;border-radius:12px;overflow:hidden}
+.hrow{display:flex;align-items:center;gap:10px;padding:9px 12px;border-bottom:1px solid #f3ebde;font-size:13.5px}
+.hrow:last-child{border-bottom:0}
+.hrow .i{width:26px;height:26px;border-radius:8px;background:#f8ecd2;display:grid;place-items:center;font-size:13px;flex:none;color:var(--brand)}
+.hrow .t{flex:1;min-width:0;line-height:1.35}
+.hrow .t small{display:block;color:#8d7864;font-size:11.5px}
+.hrow .go{color:#b9a58e}
+.hrow.dim{color:#9a8572}.hrow.dim .i{background:#f1ebe2;color:#a8988a}
+.hfoot{flex:none;padding:9px 14px 12px;border-top:1px solid #f1e8da;font-size:12.5px;color:#7b6657;display:flex;align-items:center;gap:6px;background:#fffaf2}
+.hfoot a{color:var(--brand);-webkit-text-stroke:.25px currentColor}
+.me{align-self:flex-end;background:var(--brand);color:#fff;border-radius:14px 14px 4px 14px;padding:7px 11px;font-size:13.5px;max-width:82%;line-height:1.5}
+.say{display:flex;gap:7px;align-items:flex-start}
+.say .ic{width:24px;height:24px;border-radius:50%;background:var(--brand);border:1.5px solid #f0c25e;display:grid;place-items:center;flex:none}
+.say .ic svg{width:14px;height:14px}
+.say .tx{background:#fff;border:1px solid #eee2d0;border-radius:4px 14px 14px 14px;padding:7px 11px;font-size:13.5px;line-height:1.6;flex:1}
+.k{color:var(--brand);-webkit-text-stroke:.3px currentColor}
+.how{background:#fff;border:1.5px solid #ead7b8;border-radius:13px;padding:10px 12px;display:flex;flex-direction:column;gap:7px}
+.how h5{margin:0;font-size:14.5px;-webkit-text-stroke:.4px var(--ink);display:flex;align-items:center;gap:6px}
+.path{display:flex;flex-wrap:wrap;align-items:center;gap:3px;font-size:12px;color:#6d5a4a}
+.path span{background:#f6eedf;border-radius:6px;padding:1px 6px}
+.path i{font-style:normal;color:#b9a58e}
+.steps{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:4px;font-size:13px;line-height:1.5}
+.steps li{display:flex;gap:7px}
+.steps li em{font-style:normal;width:18px;height:18px;border-radius:50%;background:#f8e4b3;color:var(--brand);font-size:11px;display:grid;place-items:center;flex:none;margin-top:1px;-webkit-text-stroke:.3px currentColor}
+.how .acts{display:flex;gap:8px;margin-top:2px}
+.how .nt{font-size:11.5px;color:#8d7864;line-height:1.5}
+.how.no{border-color:#e7c6b9;background:#fffaf8}
+.how.off{border-color:#e9d39b;background:#fffcf2}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{border:1px solid #e0cdb1;border-radius:14px;padding:3px 10px;font-size:12.5px;background:#fff;color:#5e4b3c}
+.chip.p{border-color:var(--brand);color:var(--brand)}
+/* the highlight */
+.hl{position:relative;z-index:7;box-shadow:0 0 0 3px var(--hl),0 0 0 8px #f2b63255,0 0 0 2000px #2a120a73 !important;border-radius:10px}
+.hl2{position:relative;z-index:7;box-shadow:0 0 0 3px var(--hl),0 0 0 8px #f2b63255 !important;border-radius:8px}
+.tip{position:absolute;z-index:11;background:#fff;border:2px solid var(--hl);border-radius:12px;padding:9px 11px;font-size:12.5px;line-height:1.55;box-shadow:0 8px 24px #0003;width:250px}
+.tip b{font-size:13px}
+.tip .tf{display:flex;align-items:center;gap:6px;margin-top:6px}
+.tip .tf .st{color:#8d7864;font-size:11.5px}
+.tip::before{content:'';position:absolute;border:8px solid transparent}
+.tip.up::before{top:-17px;left:30px;border-bottom-color:var(--hl)}
+.tip.dn::before{bottom:-17px;left:30px;border-top-color:var(--hl)}
+.tip.lf::before{left:-17px;top:16px;border-right-color:var(--hl)}
+.tip.dn.r::before{left:auto;right:40px}
+.toast{position:absolute;z-index:12;background:#3b1f14;color:#fff;border-radius:12px;padding:8px 12px;font-size:12.5px;display:flex;gap:10px;align-items:center;box-shadow:0 6px 18px #0004}
+.toast a{color:#f7d27a}
+.pill{position:absolute;z-index:12;background:#fff;border:1.5px solid #f0c25e;border-radius:18px;padding:5px 11px;font-size:12.5px;display:flex;gap:9px;align-items:center;box-shadow:0 6px 16px #0002}
+/* customer page bits */
+.ohead{background:var(--brand);color:#fff;padding:10px 14px;display:flex;align-items:center;gap:10px;flex:none;background-image:radial-gradient(circle at 20px 20px,#ffffff14 9px,transparent 10px);background-size:40px 40px}
+.ohead b{font-size:16px}
+.ocard{background:#fffaf2;border:1px solid #eadfce;border-radius:14px;padding:11px 12px;display:flex;flex-direction:column;gap:7px}
+.ocard h4{margin:0;font-size:16px;-webkit-text-stroke:.45px var(--ink)}
+.addr{background:#fbefd3;border-radius:11px;padding:9px 10px;font-size:12.5px;line-height:1.55}
+.ibtn{display:inline-flex;align-items:center;gap:4px;border:1.5px solid var(--brand);color:var(--brand);background:#fff;border-radius:9px;padding:4px 10px;font-size:12.5px;-webkit-text-stroke:.3px currentColor;white-space:nowrap}
+.cart{position:absolute;left:10px;right:10px;bottom:12px;height:52px;border-radius:26px;background:#3b1f14;color:#fff;display:flex;align-items:center;padding:0 6px 0 16px;gap:10px;z-index:4}
+.cart .go{margin-left:auto;background:var(--brand);border-radius:22px;padding:10px 18px;-webkit-text-stroke:.3px #fff}
+.drop{position:absolute;left:50%;bottom:86px;transform:translateX(-50%);width:66px;height:66px;border-radius:50%;border:2.5px dashed #fff;display:grid;place-items:center;color:#fff;font-size:28px;z-index:9;background:#ffffff1f}
+.sheet{position:absolute;left:0;right:0;bottom:0;background:#fffdf9;border-radius:18px 18px 0 0;padding:14px 14px 16px;box-shadow:0 -10px 30px #0003;display:flex;flex-direction:column;gap:9px;z-index:10}
+.sheet h4{margin:0;font-size:16.5px;-webkit-text-stroke:.45px var(--ink)}
+.opt{border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:13.5px;line-height:1.45;background:#fff}
+.opt small{display:block;color:#8d7864;font-size:12px}
+.opt.p{border:1.5px solid var(--brand)}
+.meintro{background:var(--brand);color:#fff;padding:12px 16px 36px;border-radius:0 0 50% 50%/0 0 24px 24px;flex:none;background-image:radial-gradient(circle at 20px 20px,#ffffff14 9px,transparent 10px);background-size:40px 40px}
+.meintro b{font-size:17px}
+.mecard{margin:-24px 12px 0;background:#fffaf2;border:1px solid #eadfce;border-radius:14px;padding:11px 12px;position:relative;z-index:2;display:flex;gap:10px;align-items:center}
+.faq{background:#fffaf2;border:1px solid #eadfce;border-radius:14px;padding:0 12px}
+.faq div{padding:10px 0;border-bottom:1px solid #efe4d3;font-size:13.5px;display:flex;justify-content:space-between}
+.faq div:last-child{border-bottom:0}
+.faq div i{font-style:normal;color:#b9a58e}
+/* ---------- back office ---------- */
+.bo{width:1440px;height:860px;background:#fffdf9;border:1px solid var(--line);border-radius:14px;overflow:hidden;display:flex;position:relative}
+.bo .side{width:186px;flex:none;background:#fffaf2;border-right:1px solid var(--line);padding:12px 8px;display:flex;flex-direction:column;gap:1px;font-size:13px}
+.bo .side .brand{font-size:15px;-webkit-text-stroke:.45px var(--ink);padding:2px 10px 8px;line-height:1.35}
+.bo .side .brand small{display:block;font-size:11.5px;color:var(--muted);-webkit-text-stroke:0}
+.bo .side a{padding:6px 10px;border-radius:8px;color:#4a3427;display:flex;align-items:center;gap:6px;line-height:1.4}
+.bo .side a.s{padding-left:22px;font-size:12.5px;color:#6a5444}
+.bo .side a.on{background:#fbeae3;color:var(--brand);-webkit-text-stroke:.3px currentColor}
+.bo .side a .caret{margin-left:auto;color:#b9a58e;font-size:10px}
+.bo .side .foot{margin-top:auto;border-top:1px solid var(--line);padding:8px 10px 0;font-size:12px;color:#6a5444;display:flex;flex-direction:column;gap:5px}
+.bo .side .foot .hrow2{display:flex;align-items:center;gap:6px}
+.fsearch{margin:0 4px 8px;border:1px solid #e3d3bb;background:#fff;border-radius:9px;padding:6px 9px;display:flex;align-items:center;gap:6px;font-size:12.5px;color:#a08c79}
+.fsearch kbd{margin-left:auto;font-family:inherit;font-size:10.5px;border:1px solid #e3d3bb;border-radius:4px;padding:0 4px;color:#8d7864;background:#fffaf2}
+.fsearch.f{border:1.5px solid var(--brand);color:var(--ink)}
+.bo .main{flex:1;min-width:0;padding:16px 20px 20px;display:flex;flex-direction:column;gap:12px;position:relative}
+.bo .hd{display:flex;align-items:center;gap:10px}
+.bo .hd h2{margin:0;font-size:21px;-webkit-text-stroke:.55px var(--ink)}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);overflow:hidden}
+.tabs span{padding:7px 14px;color:#6d5a4a;font-size:13.5px;white-space:nowrap}
+.tabs span.on{color:var(--brand);border-bottom:2.5px solid var(--brand);margin-bottom:-1px;-webkit-text-stroke:.35px currentColor}
+table{border-collapse:collapse;width:100%}
+th{font-weight:400;color:var(--muted);text-align:left;font-size:12.5px;padding:8px 10px;background:#fbf4e8;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:9px 10px;border-bottom:1px solid #f1e8da;font-size:13px;vertical-align:middle;white-space:nowrap}
+.tbl{background:#fff;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.st{display:inline-block;border-radius:10px;padding:1px 8px;font-size:11.5px;white-space:nowrap}
+.st.ok{background:#e5f4e9;color:#166345}.st.y{background:#fbeec8;color:#7a5a12}.st.r{background:#fbe1dc;color:#a62721}.st.g{background:#f1e9dd;color:#6d5a4a}.st.b{background:#dcecfb;color:#285b82}
+.hp-pc{position:absolute;right:20px;bottom:20px;width:400px;height:640px;z-index:10;background:#fffdf9;border:1px solid #e0cdb1;border-radius:16px;box-shadow:0 18px 48px #3021174d;display:flex;flex-direction:column;overflow:hidden}
+.drop2{position:absolute;z-index:12;background:#fff;border:1px solid #e0cdb1;border-radius:12px;box-shadow:0 14px 40px #30211740;width:420px;overflow:hidden}
+.drop2 .gh{font-size:11.5px;color:var(--muted);padding:7px 12px 3px;background:#fffaf2}
+.drop2 .r{display:flex;gap:9px;padding:7px 12px;font-size:13px;align-items:center;border-bottom:1px solid #f5eee3}
+.drop2 .r small{color:#8d7864;font-size:11.5px}
+.drop2 .r.on{background:#fbeae3}
+.drop2 .r kbd{margin-left:auto;font-family:inherit;font-size:10.5px;color:#8d7864}
+/* merchant phone */
+.mtop{height:46px;background:#fffaf2;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px;padding:0 12px;flex:none;font-size:14px}
+.mtop .bur{display:flex;flex-direction:column;gap:3px}.mtop .bur i{width:16px;height:2px;background:var(--ink);display:block}
+.who{font-size:11.5px;color:#6d5a4a;background:#f6eedf;border-radius:8px;padding:4px 8px;align-self:flex-start}
+/* diagrams */
+.mini{width:236px;height:470px;border-radius:24px;border:7px solid #2b211c;background:#f6efe2;position:relative;overflow:hidden;flex:none;font-size:11px}
+.mini .bar{height:18px;background:var(--brand)}
+.mini .blk{margin:8px;border-radius:9px;background:#eadfce}
+.mini .fab{width:40px;height:40px;border-width:2px}
+.mini .fab svg{width:21px;height:21px}
+.mlab{font-size:13px;line-height:1.55;width:236px}
+.mlab b{color:var(--brand)}
+.flow{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:14px}
+.fl{display:flex;align-items:stretch;gap:10px}
+.fb{border:1px solid var(--line);border-radius:12px;padding:11px 12px;background:#fff;line-height:1.6;font-size:12.5px}
+.fb h4{margin:0 0 5px;font-size:14.5px;-webkit-text-stroke:.4px var(--ink)}
+.fb.y{background:#fff6dd;border-color:#ecc77a}.fb.r{background:#fdf1ef;border-color:#efc1b9}.fb.g{background:#eef7f0;border-color:#b9dcc3}.fb.bl{background:#eef4fb;border-color:#bcd3ea}
+.ar{align-self:center;font-size:22px;color:#b9a58e;flex:none}
+.code{font-family:"WenQuanYi Zen Hei Mono",monospace;font-size:12px;line-height:1.55;background:#2b211c;color:#f6efe2;border-radius:12px;padding:12px 14px;white-space:pre}
+.code .c{color:#c9b8a2}.code .s{color:#f7d27a}.code .g{color:#9fd8a8}.code .r{color:#f3a091}
+/* admin */
+.adm{width:1560px;background:#fff;border:1px solid #dcdfe4;border-radius:12px;overflow:hidden;font-size:13px;color:#24292f;display:flex}
+.adm .aside{width:180px;background:#24323f;color:#cfd6dd;padding:12px 8px;display:flex;flex-direction:column;gap:2px;font-size:12.5px;flex:none}
+.adm .aside .g{color:#8a98a6;font-size:11.5px;padding:8px 10px 3px}
+.adm .aside a{padding:5px 10px;border-radius:6px}
+.adm .aside a.on{background:#3b4d5e;color:#fff;-webkit-text-stroke:.3px #fff}
+.adm .amain{flex:1;min-width:0;display:flex;flex-direction:column}
+.adm .top{padding:12px 16px 0;display:flex;align-items:center;gap:10px}
+.adm .top h2{margin:0;font-size:19px}
+.adm .atabs{display:flex;gap:4px;padding:10px 16px 0;border-bottom:1px solid #dcdfe4}
+.adm .atabs span{padding:7px 14px;border-radius:8px 8px 0 0;color:#57606a}
+.adm .atabs .on{background:#fff;border:1px solid #dcdfe4;border-bottom-color:#fff;margin-bottom:-1px;color:#24292f;-webkit-text-stroke:.3px currentColor}
+.adm .atabs i{font-style:normal;background:#cf222e;color:#fff;border-radius:9px;font-size:11px;padding:0 5px;margin-left:5px}
+.adm .body{padding:14px 16px;display:flex;flex-direction:column;gap:14px}
+.adm .blk{border:1px solid #dcdfe4;border-radius:10px;overflow:hidden}
+.adm .blk>.bh{padding:9px 12px;background:#f6f8fa;border-bottom:1px solid #dcdfe4;display:flex;align-items:center;gap:8px}
+.adm .blk>.bh b{font-size:14px}
+.adm th{background:#f6f8fa;color:#57606a;border-bottom:1px solid #dcdfe4}
+.adm td{border-bottom:1px solid #eef0f2;white-space:normal}
+.atiles{display:grid;grid-template-columns:repeat(6,1fr);gap:10px}
+.atile{border:1px solid #dcdfe4;border-radius:10px;padding:10px 12px;background:#fff}
+.atile small{display:block;color:#57606a;font-size:12px}
+.atile b{font-size:21px}
+.atile em{font-style:normal;font-size:11.5px;color:#1a7f37}
+.abtn{display:inline-block;border:1px solid #d0d7de;border-radius:6px;padding:2px 8px;font-size:12px;background:#f6f8fa;white-space:nowrap;margin:1px 0}
+.abtn.p{background:#1f7a4d;border-color:#1f7a4d;color:#fff}
+.hbar{height:12px;border-radius:3px;background:#e8862b;display:inline-block;vertical-align:middle}
+.asw{display:inline-block;width:34px;height:20px;border-radius:11px;background:#1f7a4d;position:relative;vertical-align:-5px}
+.asw::after{content:'';position:absolute;right:3px;top:3px;width:14px;height:14px;border-radius:50%;background:#fff}
+.asw.off{background:#c8ccd1}.asw.off::after{left:3px;right:auto}
+/* ---------- v0.2 小河马 ---------- */
+.fab.pet{overflow:visible}.fab.pet svg{width:50px;height:50px}
+.fab.pet.pc svg{width:46px;height:46px}
+.fab.pet.dim{opacity:.62}
+.mini .fab.pet svg{width:38px;height:38px}
+.pb{position:absolute;z-index:11;background:#fff;border:1.5px solid #f0c25e;border-radius:14px;padding:8px 26px 9px 11px;width:226px;font-size:13px;line-height:1.55;box-shadow:0 8px 22px #3b1f1426}
+.pb::after{content:'';position:absolute;right:16px;bottom:-7px;width:12px;height:12px;background:#fff;border-right:1.5px solid #f0c25e;border-bottom:1.5px solid #f0c25e;transform:rotate(45deg)}
+.pb.pcb{width:270px}.pb.pcb::after{right:-7px;bottom:16px;border-right:1.5px solid #f0c25e;border-bottom:0;border-top:1.5px solid #f0c25e;transform:rotate(45deg)}
+.pb.ghost{border-style:dashed;opacity:.92}
+.pb .k2,.pbx .k2{font-size:11px;color:#9a7a3c;margin-bottom:2px;-webkit-text-stroke:.2px currentColor}
+.pb .px{position:absolute;right:9px;top:5px;color:#b9a58e;font-size:14px}
+.pb .pa,.pbx .pa{display:flex;gap:7px;margin-top:7px}
+.pbx{background:#fff;border:1.5px solid #f0c25e;border-radius:14px 14px 4px 14px;padding:8px 11px;font-size:12.5px;line-height:1.55;flex:1;box-shadow:0 4px 12px #3b1f1414}
+.itag{position:absolute;z-index:6;background:#3b1f14cc;color:#fff;border-radius:12px;padding:2px 9px;font-size:11.5px}
+.quiet{position:absolute;z-index:11;background:#fff;border:1px dashed #b9a58e;color:#6d5a4a;border-radius:12px;padding:4px 10px;font-size:12px;white-space:nowrap}
+.pgrid{display:grid;grid-template-columns:repeat(6,232px);gap:14px}
+.pcard{background:#fff;border:1px solid #eadfce;border-radius:14px;padding:14px 12px 12px;display:flex;flex-direction:column;gap:6px;align-items:center;text-align:center}
+.pcard b{font-size:14.5px}.pcard span{font-size:12px;color:#6d5a4a;line-height:1.55}
+.bigc{width:104px;height:104px;border-radius:50%;background:var(--brand);border:4px solid #f0c25e;display:grid;place-items:center;box-shadow:0 8px 20px #5a1d1040;position:relative;margin:4px 0 6px}
+.bigc svg.hippo{width:96px;height:96px}
+.bigc.dim{opacity:.62}
+.bigc.edge{overflow:hidden;background:transparent;border:0;box-shadow:none;border-radius:0;width:104px}
+.bigc.edge .half{position:absolute;left:52px;top:0;width:104px;height:104px;border-radius:50%;background:var(--brand);border:4px solid #f0c25e;display:grid;place-items:center;opacity:.7}
+.bigc.edge .eline{position:absolute;right:0;top:-6px;bottom:-6px;border-right:2px dashed #b9a58e}
+.real{background:#fff;border:1px solid #eadfce;border-radius:12px;padding:10px 12px}
+.realbg{display:flex;gap:14px;align-items:center;background:#f6efe2;border-radius:10px;padding:12px 16px;margin-top:6px}
+.ex{background:#fff;border:1px solid #eadfce;border-radius:14px;padding:10px 12px;width:278px;display:flex;flex-direction:column;gap:8px}
+.exl{font-size:12px;color:var(--muted)}
+.ex .fab.pet{width:44px;height:44px}.ex .fab.pet svg{width:42px;height:42px}
+.menu{border:1px solid #e0cdb1;border-radius:12px;overflow:hidden;font-size:12.5px}
+.menu .mg{background:#fffaf2;color:var(--muted);font-size:11px;padding:4px 10px}
+.menu .mi{padding:5px 12px;border-top:1px solid #f5eee3}.menu .mi.on{color:var(--brand);-webkit-text-stroke:.3px currentColor}
+.menu .mline{border-top:1px solid #e0cdb1}
+.mt{width:100%;font-size:12.5px}.mt th,.mt td{padding:4px 6px;background:transparent;border-bottom:1px solid #f0dfb8;white-space:nowrap}
+</style>
+<style>
+/* ---------- 这次加的（功能助手自己会成长） ---------- */
+.sig{background:#fbf6ee;border:1px solid #eadfce;border-radius:9px;padding:5px 9px;margin:5px 0;line-height:1.4}
+.sig small{display:block;color:var(--muted);font-size:11.5px}
+.chk{display:flex;gap:7px;align-items:flex-start;font-size:12.5px;line-height:1.45;margin:3px 0}
+.chk i{font-style:normal;width:17px;height:17px;border-radius:50%;display:grid;place-items:center;flex:none;font-size:11px;margin-top:1px;color:#fff}
+.chk.y i{background:#1f7a4d}.chk.n i{background:#cf222e}.chk.w i{background:#c0782b}
+.chk small{display:block;color:#6e7781;font-size:11.5px}
+.chks{display:grid;grid-template-columns:1fr 1fr;gap:2px 12px}
+.ex2{background:#fff;border:1px solid var(--line);border-radius:12px;padding:11px 14px;line-height:1.6;font-size:12.5px}
+.ex2>b{font-size:14px;-webkit-text-stroke:.4px var(--ink)}
+.tl{display:flex;gap:10px;margin-top:8px}
+.tl>div{flex:1;background:#fbf6ee;border-radius:10px;padding:8px 10px;border-top:3px solid #e0cdb1}
+.tl>div:nth-child(5){border-top-color:#1f7a4d;background:#eef7f0}.tl>div:nth-child(6){border-top-color:#285b82;background:#eef4fb}
+.tl i{display:block;font-style:normal;color:var(--brand);-webkit-text-stroke:.3px currentColor;margin-bottom:2px}
+.frow{display:flex;align-items:center;justify-content:space-between;font-size:13.5px;border-radius:8px}
+.inp{border:1px solid #e0cdb1;border-radius:8px;background:#fff;padding:4px 10px;min-width:90px;text-align:right}
+.inp.f{border-color:var(--brand)}
+.wbox{background:#fff;border:1px solid #eee2d0;border-radius:12px;padding:9px 10px;display:flex;flex-direction:column;gap:7px}
+.hrow.sel{background:#fff6dd}
+/* 平台后台用的 */
+.wk{background:#f6f8fa;border:1px solid #dcdfe4;border-radius:10px;padding:10px 14px;line-height:1.7;font-size:13px}
+.wk b{-webkit-text-stroke:.3px currentColor}
+.adm .atile svg{margin-top:6px}
+.drawer{position:absolute;right:16px;top:14px;width:440px;background:#fff;border:1px solid #d0d7de;border-radius:12px;box-shadow:-10px 14px 36px #1f232826;padding:14px 16px;display:flex;flex-direction:column;gap:8px;line-height:1.55}
+.dsec{font-size:12px;color:#57606a;margin-top:4px;-webkit-text-stroke:.2px currentColor}
+.dbox{background:#f6f8fa;border:1px solid #eef0f2;border-radius:8px;padding:8px 10px;line-height:1.6}
+.drawer table td,.blk2 table td{white-space:normal}
+.drawer .mt td{padding:5px 6px;font-size:12.5px}
+.blk2{background:#fff;border:1px solid #dcdfe4;border-radius:10px;overflow:hidden;color:#24292f}
+.blk2>.bh{padding:9px 12px;background:#f6f8fa;border-bottom:1px solid #dcdfe4;display:flex;align-items:center;gap:8px}
+.blk2>.bh b{font-size:14px}
+.blk2 th{background:#f6f8fa;color:#57606a;border-bottom:1px solid #dcdfe4}
+.blk2 td{border-bottom:1px solid #eef0f2}
+.blk2 .mt td{padding:5px 8px}
+.qs{display:flex;flex-wrap:wrap;gap:6px}.qs span{background:#f6f8fa;border:1px solid #dcdfe4;border-radius:12px;padding:2px 9px;font-size:12px}
+.abr{display:flex;align-items:center;gap:10px}.abr .l{width:98px;color:#57606a}
+.bars{display:flex;flex-direction:column;gap:3px}.bars div{display:flex;align-items:center;gap:6px}.bars i{display:block;height:11px;border-radius:3px}.bars b{font-size:12px}
+.lg{display:inline-block;width:11px;height:11px;border-radius:3px;vertical-align:-1px}
+.banner{display:flex;align-items:center;gap:8px;background:#fff8c5;border:1px solid #d4a72c;border-radius:10px;padding:10px 14px;line-height:1.6}
+.cv{padding:9px 12px;border-bottom:1px solid #eef0f2}.cv small{display:block;color:#6e7781;font-size:11.5px}.cv.on{background:#eef4fb}
+.hcard{background:#fff8e6;border:1px solid #ecc77a;border-radius:10px;padding:9px 12px;line-height:1.6;max-width:560px}
+.bub{max-width:420px;border-radius:12px;padding:7px 11px;line-height:1.55}
+.bub.r{align-self:flex-start;background:#fff;border:1px solid #dcdfe4}.bub.l{align-self:flex-end;background:#dcecfb}
+.pick{position:absolute;right:16px;bottom:16px;width:380px;background:#fffdf9;border:1px solid #e0cdb1;border-radius:12px;box-shadow:0 14px 36px #30211733;padding:12px;color:var(--ink)}
+.gwrap{display:grid;grid-template-columns:repeat(2,740px);gap:12px}
+.gcase{background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px 13px;display:flex;flex-direction:column;gap:4px;line-height:1.55}
+.gcase b{font-size:14px;-webkit-text-stroke:.35px var(--ink)}
+</style>
+</head><body>
+<div id="root"></div>
+<script>
+const S = Number(new URLSearchParams(location.search).get('s') || 1)
+// the helper's icon: a speech bubble with a question mark
+const ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.6c4.7 0 8.5 3.3 8.5 7.4s-3.8 7.4-8.5 7.4c-1 0-1.9-.13-2.8-.37L5 19.9l1.05-3.55C4.5 15 3.5 13.1 3.5 11c0-4.1 3.8-7.4 8.5-7.4z"/><path d="M9.9 9.2a2.15 2.15 0 1 1 3.1 1.95c-.62.33-1 .76-1 1.45"/><path d="M12 14.9h.01" stroke-width="2.4"/></svg>`
+const fab = (o = {}) => `<div class="fab ${o.cls || ''}" style="${o.style || 'right:14px;bottom:72px'}">${ICON}${o.label ? `<span class="lbl">${o.label}</span>` : ''}${o.badge ? `<span class="badge">${o.badge}</span>` : ''}${o.dot ? '<span class="dot"></span>' : ''}</div>`
+const st = (lt) => `<div class="ph-st ${lt ? 'lt' : ''}"><span>12:10</span><span>●●● 5G</span></div>`
+const tabbar = (on) => `<div class="tabbar">${['首页', '广场', '消息', '订单', '我的'].map(x => x === on ? `<span class="on">${x}</span>` : `<span>${x}</span>`).join('')}</div>`
+const sc = (img, name, rt, sale, kind, dist, fee, tags) => `<div class="sc"><div class="im" style="background-image:url(../../../web/public/demo/${img})"></div><div class="bd"><h4>${name}</h4><div class="l"><span class="rt">★ ${rt}</span><span>月售 ${sale}</span><span>${kind}</span></div><div class="l"><span>📍 ${dist}</span><span>配送 ₱${fee}</span></div><div class="tg">${tags.map(t => `<span>${t}</span>`).join('')}</div></div></div>`
+const mall = () => `<div class="c-top"><div class="c-loc">📍 <small>配送至</small> <b>6750 Ayala Ave, Makati</b> ▾</div><div class="c-search">🔍 搜索店铺或商品<span class="go">搜索</span></div></div>
+ <div class="c-b"><div class="cats"><div><i>🍜</i>中餐</div><div><i>🧋</i>饮品</div><div><i>🍗</i>小吃</div><div><i>🍱</i>便当</div><div><i>✂️</i>到店服务</div></div>
+ <div class="lh"><h3>附近的店</h3><span class="cnt">7 家可配送</span></div>
+ ${sc('chicken-cutlet.jpg', '台湾鸡排', '4.6', 430, '小吃', '300 m', 39, ['满200减20'])}
+ ${sc('bubble-milk-tea.jpg', '茶屿奶茶', '4.8', '1,203', '饮品', '600 m', 39, ['第二杯半价'])}
+ ${sc('beef-noodle-soup.jpg', '老王牛肉面', '4.7', 812, '中餐', '1.2 km', 49, ['满300减30'])}
+ ${sc('bento.jpg', '小町便当', '4.5', 356, '便当', '1.6 km', 49, ['新店'])}</div>`
+const hph = () => `<div class="grab"></div><div class="hph"><span class="ic">${ICON}</span><b>功能助手</b><span class="x"><span>⋯</span><span>×</span></span></div>`
+const hrow = (i, t, sub, cls = '') => `<div class="hrow ${cls}"><span class="i">${i}</span><span class="t">${t}${sub ? `<small>${sub}</small>` : ''}</span><span class="go">›</span></div>`
+const path = (xs) => `<div class="path">${xs.map(x => `<span>${x}</span>`).join('<i>›</i>')}</div>`
+const steps = (xs) => `<ol class="steps">${xs.map((x, i) => `<li><em>${i + 1}</em><span>${x}</span></li>`).join('')}</ol>`
+const how = (o) => `<div class="how ${o.cls || ''}"><h5>${o.title}</h5>${o.path ? path(o.path) : ''}${o.steps ? steps(o.steps) : ''}${o.body || ''}${o.note ? `<div class="nt">${o.note}</div>` : ''}<div class="acts">${o.acts || '<span class="btn p sm">带我去</span><span class="btn o sm">看看在哪</span>'}</div></div>`
+const say = (t) => `<div class="say"><span class="ic">${ICON}</span><div class="tx">${t}</div></div>`
+const me = (t) => `<div class="me">${t}</div>`
+const cap = (t, w) => `<div class="cap" style="width:${w || 350}px">${t}</div>`
+const NAV = [['开店引导'], ['点单', 1], ['排队叫号'], ['订单', 1], ['客户管理', 1], ['桌台'], ['后厨'], ['消息', 1], ['商品', 1, ['商品管理', '选项模板', '批量导入']], ['库存', 1], ['店铺装修', 1], ['市场营销', 1], ['店铺统计'], ['财务', 1], ['配送管理', 1], ['员工', 1], ['设置', 1]]
+const sideNav = (o = {}) => `<div class="side"><div class="brand">河马茶饮<small>BGC 店 · 店主 陈明</small></div>
+ <div class="fsearch ${o.searchF ? 'f' : ''}" style="${o.searchHl ? '' : ''}">🔍 ${o.searchText || '搜功能'}<kbd>Ctrl K</kbd></div>
+ ${NAV.map(([n, fold, kids]) => {
+  const open = kids && o.open === n
+  let h = `<a class="${o.on === n && !open ? 'on' : ''}">${n}${fold ? `<span class="caret">${open ? '▴' : '▾'}</span>` : ''}</a>`
+  if (open) h += kids.map(k => `<a class="s ${o.onKid === k ? 'on' : ''} ${o.hlKid === k ? 'hl2' : ''}">${k}</a>`).join('')
+  return h
+ }).join('')}
+ <div class="foot"><div class="hrow2"><span class="sp">陈明</span><span>中文 ▾</span></div>${o.helperOff ? '<div class="hrow2">功能助手：已关闭 · <span style="color:var(--brand)">打开</span></div>' : '<div class="hrow2">功能助手：开 · <span style="color:var(--muted)">关闭</span></div>'}<div>切换身份 · 退出</div></div></div>`
+const orderRows = [['#23', 'Hippo-1041', '外卖', '陈小姐', '12:02', '<span class="st y">制作中</span>', '₱385'], ['#22', 'HMCY-100231', '代客 外卖', '林先生', '11:56', '<span class="st b">配送中</span>', '₱520'], ['#21', 'DineIn-18', '堂食 · A3', '—', '11:48', '<span class="st y">已下单</span>', '₱760'], ['#20', 'GF-88213', 'Grab', 'Ana', '11:40', '<span class="st ok">已完成</span>', '₱245'], ['#19', 'Hippo-1040', '自取', '王小姐', '11:31', '<span class="st ok">已完成</span>', '₱180'], ['#18', 'Online-77', '网店', 'Joel', '11:22', '<span class="st ok">已完成</span>', '₱430'], ['#17', 'Hippo-1039', '外卖', 'Mika', '11:10', '<span class="st ok">已完成</span>', '₱295'], ['#16', 'DineIn-17', '堂食 · B1', '—', '11:02', '<span class="st ok">已结账</span>', '₱1,120']]
+const ordersMain = () => `<div class="hd"><h2>订单列表</h2><span class="sp"></span><span class="btn">筛选</span><span class="btn p">外卖下单</span></div>
+ <div class="tabs"><span class="on">全部订单</span><span>待接单 2</span><span>制作中 3</span><span>配送中 1</span><span>已完成</span></div>
+ <div class="tbl"><table><tr><th>序号</th><th>订单编号</th><th>类型</th><th>顾客</th><th>下单时间</th><th>状态</th><th>实收</th><th>操作</th></tr>
+ ${orderRows.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join('')}<td><span class="btn sm">详情</span></td></tr>`).join('')}</table></div>`
+const HIPPO = (o = {}) => {
+  const e = o.eyes || 'open', m = o.mouth || 'smile', x = o.x || []
+  const C = '#b9add0', D = '#d9cfe6', P = '#ef9fb0', K = '#2e2236', N = '#6e5a86'
+  const eyes = {
+    open: `<circle cx="24.5" cy="18.8" r="2.7" fill="${K}"/><circle cx="39.5" cy="18.8" r="2.7" fill="${K}"/><circle cx="25.5" cy="17.8" r="1" fill="#fff"/><circle cx="40.5" cy="17.8" r="1" fill="#fff"/>`,
+    blink: `<path d="M21.6 19.2h5.8M36.6 19.2h5.8" stroke="${K}" stroke-width="2.1" stroke-linecap="round"/>`,
+    happy: `<path d="M21.4 20.4q3.1-4.2 6.2 0M36.4 20.4q3.1-4.2 6.2 0" stroke="${K}" stroke-width="2.3" fill="none" stroke-linecap="round"/>`,
+    sleep: `<path d="M21.4 18.2q3.1 3.4 6.2 0M36.4 18.2q3.1 3.4 6.2 0" stroke="${K}" stroke-width="2.1" fill="none" stroke-linecap="round"/>`,
+  }[e]
+  const mouth = {
+    smile: `<path d="M25.5 43.5q6.5 4.2 13 0" stroke="${N}" stroke-width="1.9" fill="none" stroke-linecap="round"/><rect x="28.2" y="44.6" width="2.6" height="2.4" rx=".6" fill="#fff"/><rect x="33.2" y="44.6" width="2.6" height="2.4" rx=".6" fill="#fff"/>`,
+    talk: `<ellipse cx="32" cy="45" rx="6" ry="3.6" fill="#5b2a3a"/><ellipse cx="32" cy="46.8" rx="3.6" ry="1.5" fill="#ef8f9e"/><rect x="28" y="41.6" width="2.6" height="2.2" rx=".6" fill="#fff"/><rect x="33.4" y="41.6" width="2.6" height="2.2" rx=".6" fill="#fff"/>`,
+    flat: `<path d="M26.5 44.8q2.75-2 5.5 0t5.5 0" stroke="${N}" stroke-width="1.9" fill="none" stroke-linecap="round"/>`,
+    o: `<ellipse cx="32" cy="44.8" rx="2.2" ry="1.8" fill="#5b2a3a"/>`,
+  }[m]
+  const brow = x.includes('q') ? `<path d="M36.4 12.6q3.2-2.4 6.4-.3" stroke="${K}" stroke-width="1.8" fill="none" stroke-linecap="round"/>` : ''
+  const hat = x.includes('hat') ? `<path d="M16 15Q25 -3 42 3Q51 6 57 10L49 16Z" fill="#d6372b"/><circle cx="57.5" cy="10" r="3.8" fill="#fff"/><rect x="14" y="11.5" width="36" height="6.4" rx="3.2" fill="#fff"/>` : ''
+  const flag = x.includes('flag') ? `<path d="M56 50V15" stroke="#6b3a1e" stroke-width="2.2" stroke-linecap="round"/><path d="M56 15l12 4.6L56 24.6Z" fill="#f2b632"/>` : ''
+  const sign = x.includes('sign') ? `<path d="M55 58V47" stroke="#6b3a1e" stroke-width="2"/><rect x="45.5" y="36" width="19" height="13" rx="2.5" fill="#fff" stroke="#f2b632" stroke-width="1.6"/><text x="55" y="46" text-anchor="middle" font-size="9.5" font-weight="700" fill="#c0392b" font-family="WenQuanYi Zen Hei">新</text>` : ''
+  const zz = x.includes('zz') ? `<text x="48" y="15" font-size="9" font-weight="700" fill="#fff3d6" font-family="sans-serif">z</text><text x="53" y="8" font-size="12.5" font-weight="700" fill="#fff3d6" font-family="sans-serif">Z</text>` : ''
+  const q = x.includes('q') ? `<text x="49" y="13" font-size="14" font-weight="700" fill="#fff3d6" font-family="sans-serif">?</text>` : ''
+  const spark = x.includes('spark') ? ['8,14,4', '55,8,3.4', '58,31,2.8', '6,36,2.6'].map(t => { const [a, b, r] = t.split(',').map(Number); return `<path d="M${a} ${b - r}Q${a} ${b} ${a + r} ${b}Q${a} ${b} ${a} ${b + r}Q${a} ${b} ${a - r} ${b}Q${a} ${b} ${a} ${b - r}Z" fill="#ffe08a"/>` }).join('') : ''
+  return `<svg viewBox="0 0 64 64" class="hippo" style="overflow:visible"><g transform="translate(0 3)">
+   <circle cx="19.5" cy="12.5" r="3.9" fill="${C}"/><circle cx="19.5" cy="12.5" r="1.8" fill="${P}"/><circle cx="44.5" cy="12.5" r="3.9" fill="${C}"/><circle cx="44.5" cy="12.5" r="1.8" fill="${P}"/>
+   <ellipse cx="32" cy="27" rx="16.5" ry="14.5" fill="${C}"/>
+   <circle cx="24.5" cy="18.5" r="5.2" fill="${C}"/><circle cx="39.5" cy="18.5" r="5.2" fill="${C}"/>
+   <ellipse cx="32" cy="39.5" rx="20" ry="12" fill="${D}"/>
+   <ellipse cx="15.5" cy="31" rx="2.8" ry="1.8" fill="${P}" opacity=".7"/><ellipse cx="48.5" cy="31" rx="2.8" ry="1.8" fill="${P}" opacity=".7"/>
+   <ellipse cx="24.5" cy="36" rx="2.6" ry="1.9" fill="${N}"/><ellipse cx="39.5" cy="36" rx="2.6" ry="1.9" fill="${N}"/>
+   ${eyes}${brow}${mouth}${hat}</g>${flag}${sign}${zz}${q}${spark}</svg>`
+}
+const pet = (o = {}) => `<div class="fab pet ${o.cls || ''}" style="${o.style || 'right:14px;bottom:72px'}">${HIPPO(o)}${o.badge ? `<span class="badge">${o.badge}</span>` : ''}</div>`
+const pb = (o) => `<div class="pb ${o.cls || ''}" style="${o.style}">${o.k ? `<div class="k2">${o.k}</div>` : ''}<span class="px">×</span><div class="pt">${o.t}</div>${o.acts ? `<div class="pa">${o.acts}</div>` : ''}</div>`
+const idleTag = (t, style) => `<div class="itag" style="${style}">⏱ ${t}</div>`
+const big = (o) => `<div class="bigc ${o.cls || ''}">${o.inner || HIPPO(o)}</div>`
+const ex = (lab, inner) => `<div class="ex"><div class="exl">${lab}</div><div class="exb">${inner}</div></div>`
+const mini2 = (h, b) => `<div class="row" style="align-items:flex-end;gap:8px"><div class="pbx">${b}</div><div class="fab pet" style="position:relative;right:auto;bottom:auto;flex:none">${HIPPO(h)}</div></div>`
+const pbi = (k, t, acts) => `${k ? `<div class="k2">${k}</div>` : ''}<div class="pt">${t}</div>${acts ? `<div class="pa">${acts}</div>` : ''}`
+
+// ---------- 这次加的小工具 ----------
+const chk = (ok, t, sub) => `<div class="chk ${ok === true ? 'y' : ok === false ? 'n' : 'w'}"><i>${ok === true ? '✓' : ok === false ? '✗' : '…'}</i><span>${t}${sub ? `<small>${sub}</small>` : ''}</span></div>`
+const asideAdm = (on) => `<div class="aside"><div class="g">监控</div><a>概况</a><a>API 监控</a><div class="g">商家</div><a>商户</a><a>商品</a><a>顾客服务</a><div class="g">…</div><div class="g">系统</div><a>消息助手</a><a class="${on === 'helper' ? 'on' : ''}">功能助手</a><a class="${on === 'support' ? 'on' : ''}">平台客服</a><a>模型接入</a><a>Token 用量</a><a>密钥设置</a></div>`
+const admTabs = (on) => `<div class="atabs">${[['概况'], ['成长', 3], ['没找到的问题', 38], ['最难找的地方'], ['同义词和答案'], ['设置'], ['提示'], ['评测']].map(([n, c]) => `<span class="${n === on ? 'on' : ''}">${n}${c ? `<i>${c}</i>` : ''}</span>`).join('')}</div>`
+const admTop = (sub) => `<div class="top"><h2>功能助手</h2><span class="sp"></span>${sub || '<span class="abtn">全部端 ▾</span><span class="abtn">全部语言 ▾</span>'}</div>`
+const spark = (pts, w, h, color, opt = {}) => {
+  const max = opt.max ?? Math.max(...pts), min = opt.min ?? Math.min(...pts)
+  const xs = pts.map((_, i) => 4 + i * (w - 8) / (pts.length - 1))
+  const ys = pts.map(v => h - 6 - (v - min) / (max - min || 1) * (h - 14))
+  const d = xs.map((x, i) => `${i ? 'L' : 'M'}${x.toFixed(1)} ${ys[i].toFixed(1)}`).join('')
+  const mark = opt.mark != null ? `<line x1="${xs[opt.mark]}" y1="2" x2="${xs[opt.mark]}" y2="${h - 2}" stroke="#8a98a6" stroke-dasharray="3 3"/><text x="${xs[opt.mark] + 4}" y="11" font-size="10" fill="#57606a">${opt.markText || ''}</text>` : ''
+  return `<svg width="${w}" height="${h}" style="display:block">${mark}<path d="${d}" fill="none" stroke="${color}" stroke-width="2.2"/><circle cx="${xs[xs.length - 1]}" cy="${ys[ys.length - 1]}" r="3.2" fill="${color}"/></svg>`
+}
+const stx = (cls, t) => `<span class="st ${cls}">${t}</span>`
+
+const F = {}
+// ===================== 01 学习循环 =====================
+F[1] = () => `<h1 class="ttl">图 01 · 一个问题怎么变成小河马的本事</h1>
+<p class="sub">白天只记不学；每天夜里 3 点（马尼拉）自己整理一遍，过了八道自动把关的用上；用上以后自己看效果，不好就撤回。学不会的整理好交给人。平台不用做任何事，想看什么都在“成长”标签里。</p>
+<div class="flow" style="width:1560px">
+ <div class="fl">
+  <div class="fb" style="width:250px"><h4>☀️ 白天：大家在用（只记）</h4>
+   <div class="sig"><b>打字后点了哪条</b><small>不按“问”也记 · ZS51</small></div>
+   <div class="sig"><b>带我去走到哪一步</b><small>断在哪、为什么断 · ZS52</small></div>
+   <div class="sig"><b>“刚才问的是这个吗？”</b><small>没找到以后自己找到了 · ZS53</small></div>
+   <div class="sig"><b>👎 哪里不对</b><small>不是这个 / 按钮不在那 · ZS54</small></div>
+   <div class="sig"><b>客服点“答案是…”</b><small>转人工以后顺手标 · ZS55</small></div>
+   <div class="small muted" style="margin-top:6px">打码后存，原话 30 天清空（ZS26 照旧）</div></div>
+  <div class="ar">➜</div>
+  <div class="fb y" style="width:250px"><h4>🌙 夜里 3 点：自己整理</h4>
+   <ol class="steps"><li><em>1</em><span>收集昨天的信号，分强弱（ZS56）</span></li><li><em>2</em><span>相似的问法合在一起</span></li><li><em>3</em><span>起草：叫法、先后、答案、选项、经验、提示</span></li><li><em>4</em><span>过八道自动把关（第 8 节）</span></li><li><em>5</em><span>过了的用上；没过的写下原因</span></li></ol>
+   <div class="small muted" style="margin-top:6px">要模型的走批量（半价），一晚约 1 分钱</div></div>
+  <div class="ar">➜</div>
+  <div class="fb r" style="width:260px"><h4>🛡 八道自动把关（有一道不过就不学）</h4>
+   ${chk(true, '够多人：3 人、2 个商户以上')}${chk(true, '说法干净：没电话、网址、店名、脏话')}${chk(true, '不抢别的条目的词')}${chk(true, '测试句一句都不能掉')}${chk(true, '模型核一遍“是不是在说这件事”')}${chk(true, '每晚有上限，一人一周最多 3 样')}${chk(true, '只学在哪、怎么做，不学内容')}${chk(true, '一条一行，都有记录，能撤回')}</div>
+  <div class="ar">➜</div>
+  <div class="col" style="gap:10px;width:250px">
+   <div class="fb g" style="width:250px"><h4>⚡ 当晚就用上</h4>叫法（“餐盒费”= 包装费）<br>先后（“退钱”先给按商品退款）<br>经验（给模型看的例子）<br>提示（这页常被问的按钮）</div>
+   <div class="fb bl" style="width:250px"><h4>🧪 先试用 14 天</h4>答案卡、“你想做哪个？”<br>一半人看新的、一半人照旧，比找到率（ZS74）</div>
+  </div>
+  <div class="ar">➜</div>
+  <div class="fb" style="width:250px"><h4>👀 观察 14 天或 30 次</h4>
+   用上以后每次都看结果：<br>“不是这个”、👎、转人工、换个说法又问 = 一次<b style="color:var(--bad)">不好</b><br><br>
+   <span class="st r">两次不好 → 自动撤回</span><br><span class="small muted">撤回的 30 天内不再学同一样；第二次撤回就不再自动学</span><br><br>
+   <span class="st ok">没事 → 转正</span><br><span class="small muted">转正的自动变成测试句（ZS62）</span></div>
+ </div>
+ <div class="fl">
+  <div class="fb" style="flex:1;background:#fbf6ee"><h4>🙋 学不会的：整理好交给人（每周看一眼就行）</h4>
+   <div class="row" style="gap:16px;align-items:flex-start"><div><b>想要的功能</b>（ZS63）：大家在找、目录里真的没有，按人数和商户数排，给 brian 排开发。小河马对这类问题说“已经帮你记下了”。</div>
+   <div><b>给开发的改进单</b>（ZS64）：带路断了、按钮不在那、目录缺一条、最难找、该抄进测试集的句子。每周一张，复制成一段话交给写代码的人。</div></div></div>
+  <div class="fb y" style="width:520px"><h4>🩺 每周一早上 4 点：体检</h4>测试集（代码里 330 句 + 自动攒的）和模型评测自动跑一遍，和上周比。<b>差了 2 个点以上就先停一停自动学</b>（学会的照常用），发提醒，平台点“继续学”（ZS78）。</div>
+ </div>
+ <div class="ex2"><b>一个例子：“餐盒费”</b>
+  <div class="tl">
+   <div><i>周一</i>BGC 店的张丽问“餐盒费在哪改”，没找到；自己在 设置 › 税费和起送 点了「包装费」，小河马问“是这个吗？”，她点了<b>是</b></div>
+   <div><i>周二</i>阿明烧腊 Ortigas 店的 Rico 打“餐盒费”，没点任何一条；后来自己找到了包装费（没问他，算弱信号）</div>
+   <div><i>周三</i>小町便当 Cebu 店的 Mei 问“餐盒费怎么收”，模型给了「税费和起送」，她走完了带路（中信号）</div>
+   <div><i>周三夜里</i>强 1 + 中 1 + 弱 1（弱的 3 个才算 1 个人），不到 3 个人，<b>先不学</b>，接着攒</div>
+   <div><i>周四</i>老王牛肉面的店员问“餐盒费改多少”，也点了<b>是</b>；当晚 3 个人、3 个商户，八道全过，<b>学会</b></div>
+   <div><i>周五起</i>谁打“餐盒费”，浏览器本地就直接打开那张卡，不用问模型；4 天用了 31 次、找到 28 次、不好 0 次，够 30 次 → <b>转正</b></div>
+  </div></div>
+</div>`
+
+// ===================== 02 店员教小河马 =====================
+const mph = (store, inner, o = {}) => `<div class="phone">${st(true)}<div class="mtop"><span class="bur"><i></i><i></i><i></i></span><b>${store}</b></div>${inner}${o.after || ''}</div>`
+const setFees = (hl) => `<div class="c-b" style="gap:10px;padding-top:12px">
+ <div class="small muted">设置 › 店铺</div>
+ <div class="ocard"><h4>营业信息</h4><div class="small muted">电话 · 营业时间 · 外卖和自取</div></div>
+ <div class="ocard"><h4>税费和起送</h4>
+  <div class="frow"><span>税率</span><span class="inp">12%</span></div>
+  <div class="frow"><span>服务费</span><span class="inp">0%</span></div>
+  <div class="frow ${hl ? 'hl2' : ''}" style="${hl ? 'background:#fff;padding:4px 6px;margin:0 -6px' : ''}"><span>包装费（每单）</span><span class="inp f">₱10</span></div>
+  <div class="frow"><span>起送金额</span><span class="inp">₱150</span></div>
+ </div>
+ <div class="ocard"><h4>打印和档口</h4><div class="small muted">小票打印机 · 后厨档口</div></div>
+ <div class="row" style="justify-content:flex-end"><span class="btn p">保存</span></div></div>`
+F[2] = () => `<h1 class="ttl">图 02 · 店员手机：没找到 → 自己找到了 → 小河马问一句 → 别的店一问就到</h1>
+<p class="sub">店员张丽（河马茶饮 BGC 店）想改“餐盒费”，目录里这一条的叫法是“包装费”，没找到。她自己翻到了，小河马问一句“刚才问的是这个吗？”，她点了“是”。再有两个别的商户的店员也这样教过，夜里就学会了“餐盒费”；第二天别的店一问，手机里本地就直接打开，不用问模型。</p>
+<div class="pair">
+ <div class="col"><div class="lab">① 周一 10:12 · 问了，没找到</div>${mph('河马茶饮 BGC 店', `<div class="c-b" style="opacity:.45"><div class="tbl" style="height:220px"></div><div class="tbl" style="height:150px"></div></div><div class="mask"></div>
+  <div class="hp" style="height:84%">${hph()}<div class="hpb"><div class="who">你的身份：店长 · 张丽</div>${me('餐盒费在哪改')}${say('没找到能做这件事的地方。最接近的：')}
+   <div class="hlist">${hrow('🛵', '改配送费', '配送管理 › 配送地图')}${hrow('✎', '改商品价格', '商品 › 商品管理')}${hrow('＋', '加规格和加料', '商品 › 选项模板')}</div>
+   <div class="row small"><span class="muted">有用吗？</span> 👍 <span style="color:var(--brand)">👎</span></div></div><div class="hfoot">找不到？<a>问人工客服</a></div></div>`)}
+  ${cap('模型说候选里没有，三条最接近的她一条都没点：这算“没找到”。浏览器记下这次提问，10 分钟里看她自己去了哪。')}</div>
+ <div class="col"><div class="lab">② 10:14 · 她自己找到了，小河马问一句</div>${mph('设置', setFees(true), { after: pet({ mouth: 'talk', style: 'right:14px;bottom:18px' }) + pb({ style: 'right:72px;bottom:58px;width:236px', k: '刚才问的「餐盒费在哪改」', t: '是这个<b>「包装费」</b>吗？', acts: '<span class="btn p sm">是</span><span class="btn sm">不是</span>' }) })}
+  ${cap('她点了「包装费」那一格：这是目录里“税率、服务费、包装费和起送金额”这条做法的位置（<code>data-help="set-fees"</code>）。<b>一天最多问一次</b>，5 秒没理就自己收起；打字时、结账时、来新订单时不问。')}</div>
+ <div class="col"><div class="lab">③ 点了“是”</div>${mph('设置', setFees(false), { after: pet({ eyes: 'happy', mouth: 'talk', x: ['spark'], style: 'right:14px;bottom:18px' }) + pb({ style: 'right:72px;bottom:58px;width:190px', t: '谢谢，记住了！' }) })}
+  ${cap('记下的只有“这次提问 → 包装费那条，她说是”，不记她填了多少钱。这是一个<b>强信号</b>；一个人说了不算，要 3 个人、2 个商户以上。')}</div>
+ <div class="col"><div class="lab">④ 周五 · 别的店一问就直接到</div>${mph('茶屿奶茶 Makati 店', `<div class="c-b" style="opacity:.45"><div class="tbl" style="height:220px"></div><div class="tbl" style="height:150px"></div></div><div class="mask"></div>
+  <div class="hp" style="height:84%">${hph()}<div class="hpb"><div class="hsearch f">🔍 餐盒费<span class="caret"></span><span class="ask">问</span></div>
+   ${how({ title: '税率、服务费、包装费和起送金额', path: ['设置', '税费和起送'], steps: ['在 <b>「税费和起送」</b> 里改', '点 <b>「保存」</b>'], note: '配送费和每个区域的起送在 配送管理 › 配送地图 里按区域设。' })}
+   <div class="hsec">也可能是</div><div class="hlist">${hrow('🛵', '改配送费', '配送管理 › 配送地图')}</div></div><div class="hfoot">没有想要的？打一句话再按“问”</div></div>`)}
+  ${cap('周四夜里学会“餐盒费 → 这一条”（3 个人、3 个商户，八道全过）。现在打字就本地直接打开这张卡，<b>不问模型、不花钱</b>；卡上的路径和按钮名还是目录里的原字。')}</div>
+</div>`
+
+// ===================== 03 用的人看到的变化 =====================
+F[3] = () => `<h1 class="ttl">图 03 · 用的人看到的变化：答得更准，几乎感觉不到它在学</h1>
+<p class="sub">左：商家电脑上问“为什么顾客搜不到我的店”，是夜里自动写好的答案卡（指向 4 条已有的做法，只有最上面那句话是写的）。中：“退钱”对得上 4 条，排第一的是大家最后选得最多的。右：👎 以后点一下哪里不对；大家都在找、确实没有的，说“已经帮你记下了”。</p>
+<div class="pair">
+ <div class="col"><div class="bo office" style="width:900px;height:740px">${sideNav({ on: '订单' })}<div class="main">${ordersMain()}</div>
+  <div class="hp-pc">${hph().replace('<div class="grab"></div>', '')}<div class="hpb">
+   ${me('为什么顾客搜不到我的店')}
+   ${say('常见的有 4 个原因，一个一个看：店还在{1}、不在顾客的{2}里、{3}、{4}。'.replace('{1}', '<span class="k">「筹备中」</span>').replace('{2}', '<span class="k">「配送范围」</span>').replace('{3}', '<span class="k">「暂停接单」</span>开着').replace('{4}', '<span class="k">「营业时间」</span>外'))}
+   ${how({ title: '开始营业（新店从“筹备中”改成营业）', path: ['开店引导', '开始营业'] })}
+   ${how({ title: '画配送范围', path: ['配送管理', '配送地图'] })}
+   <div class="hlist">${hrow('⏸', '临时暂停接单', '设置 › 营业信息')}${hrow('🕘', '改店铺电话、营业时间、外卖和自取', '设置 › 营业信息')}</div>
+  </div><div class="hfoot">有用吗？ 👍 👎<span class="sp"></span><a>问人工客服</a></div></div></div>
+  ${cap('这张卡是夜里从 7 个人、5 个商户的提问里写的：他们后来分别在这 4 条里找到了。卡和平台手写的一个样子，用的人看不出是自动写的；<b>先给一半人试 14 天</b>，比过了找到率才给所有人（图 06）。', 900)}</div>
+ <div class="col"><div class="phone">${st(true)}<div class="mtop"><span class="bur"><i></i><i></i><i></i></span><b>河马茶饮 BGC 店</b></div><div class="c-b" style="opacity:.45"><div class="tbl" style="height:300px"></div></div><div class="mask"></div>
+  <div class="hp" style="height:80%">${hph()}<div class="hpb"><div class="hsearch f">🔍 退钱<span class="caret"></span><span class="ask">问</span></div>
+   <div class="hsec">按钮和做法 <span class="tag gold">大家多半选第一条</span></div>
+   <div class="hlist">${hrow('↩', '给顾客退款（按商品）', '订单 › 订单详情 › 退款')}${hrow('✕', '取消已经接的订单', '订单 › 订单详情 › 取消')}${hrow('💳', '退回储值', '客户管理 › 会员 › 储值')}${hrow('🏦', '退到店铺余额', '订单 › 订单详情 › 退款 › 退到余额')}</div>
+   <div class="note gray small">原来按字面打分，“取消订单”排第一；最近 30 天 41 个人里 29 个最后选了“按商品退款”，夜里就把它挪到第一（ZS58）。<b>只在本来就搜得到的几条里挪</b>，不会冒出新的。</div></div></div></div>
+  ${cap('先后每晚按最近 30 天滚动：大家的习惯变了，排序跟着变。')}</div>
+ <div class="col"><div class="phone">${st()}<div class="ohead"><span>‹</span><b>订单详情</b><span class="sp"></span><span class="small">茶屿奶茶</span></div><div class="c-b" style="opacity:.45"><div class="ocard" style="height:200px"></div></div><div class="mask"></div>
+  <div class="hp" style="height:84%">${hph()}<div class="hpb">
+   ${me('能开发票吗')}${say('没找到能做这件事的地方，<b>已经帮你记下了</b>。也可以问问商家。')}
+   <div class="row small"><span class="muted">有用吗？</span> 👍 <span style="color:var(--brand);font-size:15px">👎</span></div>
+   <div class="wbox"><div class="small muted">哪里不对？点一下就行</div><div class="chips"><span class="chip p">不是这个</span><span class="chip">按钮不在那</span><span class="chip">看了还是不会</span><span class="chip">别的…</span></div></div>
+   <div class="note blue small">“开发票”这 7 天有 23 个顾客问过、谁也没找到 → 进了平台的“想要的功能”（图 07）。小河马不说“系统没有”，因为它不确定，只说记下了。</div>
+  </div><div class="hfoot">找不到？<a>问人工客服</a></div></div></div>
+  ${cap('👎 以后四个选项点一下就行：“按钮不在那”进给开发的改进单；“不是这个”让学到的东西记一次不好。<b>不弹窗、不打星、不发“学会了”的通知。</b>')}</div>
+</div>`
+
+// ===================== 04 平台后台 成长 =====================
+F[4] = () => `<h1 class="ttl">图 04 · 平台后台“系统 → 功能助手 → 成长”</h1>
+<p class="sub">新加的标签，放在“概况”后面。最上面是每周一更新的周报；中间是走势（12 周）；下面是这周学会和撤回了什么、要人看的事。平台不用做任何事，想管的话每一条都能点开、撤回、锁住。</p>
+<div class="adm">${asideAdm('helper')}<div class="amain">${admTop('<span class="abtn">全部端 ▾</span><span class="abtn">全部语言 ▾</span><span class="abtn">最近 12 周 ▾</span>')}${admTabs('成长')}
+ <div class="body">
+  <div class="wk"><b>本周（12-22 至 12-28）</b>　提问 24,310，<b>找到率 79%</b>（上周 76%）· 本地直接答 61%（上周 57%）· 问模型 9,480 次（−8%）· 花了 $3.12（−$0.29）　｜　学会 <b>41</b> 样（叫法 33 · 先后 6 · 答案 2），转正 18，撤回 <b style="color:#cf222e">3</b>，扣下 57　｜　体检 <span class="st ok">比上周好</span></div>
+  <div class="atiles" style="grid-template-columns:repeat(4,1fr)">
+   <div class="atile"><small>找到率（带我去走到最后一步）</small><b>79%</b> <em>↑ 3 个点</em>${spark([64, 66, 65, 68, 69, 70, 71, 72, 74, 75, 76, 79], 300, 56, '#1f7a4d', { mark: 6, markText: '开始自动学' })}</div>
+   <div class="atile"><small>本地直接答的比例（不问模型）</small><b>61%</b> <em>↑ 4 个点</em>${spark([49, 50, 50, 51, 51, 52, 53, 55, 56, 57, 57, 61], 300, 56, '#285b82', { mark: 6, markText: '开始自动学' })}</div>
+   <div class="atile"><small>每次提问平均花费</small><b>$0.00013</b> <em style="color:#1a7f37">↓ 9%</em>${spark([16.1, 16, 15.8, 15.9, 15.6, 15.5, 15.1, 14.6, 14.2, 14, 14.2, 12.8], 300, 56, '#c0782b', { mark: 6, markText: '开始自动学' })}</div>
+   <div class="atile"><small>没找到的问题（组）</small><b>38</b> <em style="color:#1a7f37">↓ 21 组</em>${spark([71, 74, 70, 72, 69, 66, 63, 58, 52, 47, 44, 38], 300, 56, '#a62721', { mark: 6, markText: '开始自动学' })}</div>
+  </div>
+  <div style="display:flex;gap:14px">
+   <div class="blk" style="flex:1.5"><div class="bh"><b>这周学会的</b><span class="muted small">共 41 样，按用了几次排</span><span class="sp"></span><span class="abtn">全部学到的 ›</span></div>
+    <table><tr><th>哪一样</th><th>说法 → 指向</th><th>端 · 语言</th><th>谁教的</th><th>状态</th><th>用了 · 不好</th></tr>
+    <tr><td>${stx('b', '叫法')}</td><td>餐盒费 → 税率、服务费、包装费和起送金额</td><td>商家 · 中文</td><td>4 人 · 4 个商户</td><td>${stx('y', '观察中 4/14 天')}</td><td>31 · 0</td></tr>
+    <tr><td>${stx('b', '叫法')}</td><td>出单 → 补打一张小票</td><td>商家 · 中文</td><td>6 人 · 5 个商户</td><td>${stx('ok', '已用上')}</td><td>58 · 1</td></tr>
+    <tr><td>${stx('b', '叫法')}</td><td>refund ng order → 给顾客退款（按商品）</td><td>商家 · 英文</td><td>3 人 · 3 个商户</td><td>${stx('y', '观察中 4/14 天')}</td><td>12 · 0</td></tr>
+    <tr><td>${stx('g', '先后')}</td><td>退钱 → 第一条改成“给顾客退款（按商品）”</td><td>商家 · 中文</td><td>41 人选过</td><td>${stx('ok', '已用上')}</td><td>96 · 2</td></tr>
+    <tr><td>${stx('b', '叫法')}</td><td>เปลี่ยนที่อยู่（泰语：改地址）→ 下单后改地址或电话</td><td>顾客 · 泰语</td><td>5 人 · 4 台设备</td><td>${stx('ok', '已用上')}</td><td>22 · 0</td></tr>
+    <tr><td>${stx('y', '答案')}</td><td>为什么顾客搜不到我的店 → 4 条</td><td>商家 · 中文</td><td>7 人 · 5 个商户</td><td>${stx('b', '试用中 A 18 · B 17')}</td><td>18 · 0</td></tr>
+    </table></div>
+   <div class="col" style="flex:1;gap:14px">
+    <div class="blk" style="width:100%"><div class="bh"><b>撤回的</b><span class="muted small">自动撤回，30 天内不再学</span></div>
+     <table><tr><td>${stx('b', '叫法')} 打包 → 取消已经接的订单</td><td class="small">观察期 2 次“不是这个”</td></tr>
+     <tr><td>${stx('y', '答案')} 顾客付不了款怎么办</td><td class="small">试用 20 次，找到率比照旧低 14 个点</td></tr>
+     <tr><td>${stx('b', '叫法')} 打烊 → 临时暂停接单</td><td class="small">第二次被撤回，以后不再自动学（ZS76）</td></tr></table></div>
+    <div class="blk" style="width:100%"><div class="bh"><b>要人看的（不急）</b></div><div style="padding:10px 12px;display:flex;flex-direction:column;gap:7px;line-height:1.55">
+     <div>🙋 想要的功能新多了 <b>2</b> 条：开发票（23 人）、打印杯贴（9 人） <span class="abtn">看看 ›</span></div>
+     <div>🔧 给开发的改进单新多了 <b>4</b> 条：“补打小票”带路在手机上断在第 2 步（7 人） <span class="abtn">看看 ›</span></div>
+     <div>🛡 扣下 1 组可疑的：“免费” → 平台服务费，12 个信号里 9 个是今天新注册的号 <span class="abtn">看看 ›</span></div></div></div>
+   </div>
+  </div>
+ </div></div></div>`
+
+// ===================== 05 学到的 + 来龙去脉 =====================
+F[5] = () => `<h1 class="ttl">图 05 · “学到的”列表和一条的来龙去脉</h1>
+<p class="sub">每一样学到的东西一行，写着状态、谁教的、用了以后怎么样。点开一行，右边抽屉里看全部来龙去脉：问法举例（打码后的，原话 30 天清空）、几种信号、八道检查每一道的结果、观察期，按钮“撤回 / 锁住”。</p>
+<div class="adm">${asideAdm('helper')}<div class="amain">${admTop()}${admTabs('成长')}
+ <div class="body" style="position:relative;min-height:760px">
+  <div class="row"><b style="font-size:15px">学到的</b><span class="sp"></span><span class="abtn">状态：全部 ▾</span><span class="abtn">哪一样：全部 ▾</span><span class="abtn">来源：全部 ▾</span><span class="abtn">🔍 搜说法</span></div>
+  <div class="blk" style="width:860px"><table><tr><th>哪一样</th><th>说法 → 指向</th><th>谁教的</th><th>状态</th><th>用了</th><th>不好</th></tr>
+   <tr style="background:#fff8e1"><td>${stx('b', '叫法')}</td><td>餐盒费 → 税率、服务费、包装费和起送金额</td><td>4 人 · 4 个商户</td><td>${stx('y', '观察中 4/14 天')}</td><td>31</td><td>0</td></tr>
+   <tr><td>${stx('b', '叫法')}</td><td>出单 → 补打一张小票</td><td>6 人 · 5 个商户</td><td>${stx('ok', '已用上')}</td><td>58</td><td>1</td></tr>
+   <tr><td>${stx('g', '经验')}</td><td>“顾客说收不到短信” → 短信通知</td><td>客服标的</td><td>${stx('ok', '已用上')}</td><td>9</td><td>0</td></tr>
+   <tr><td>${stx('b', '叫法')}</td><td>86 → 今天卖完了：标记售罄</td><td>—</td><td>${stx('g', '已并进目录')}</td><td>—</td><td>—</td></tr>
+   <tr><td>${stx('y', '提示')}</td><td>订单列表：找「补打一张小票」？在 订单详情</td><td>最难找第 2</td><td>${stx('ok', '已用上')}</td><td>说了 140</td><td>没理 52%</td></tr>
+   <tr><td>${stx('b', '叫法')}</td><td>免费 → 平台服务费</td><td>12 个信号</td><td>${stx('r', '扣下')}</td><td>—</td><td>—</td></tr>
+   <tr><td>${stx('b', '叫法')}</td><td>打包 → 取消已经接的订单</td><td>3 人 · 3 个商户</td><td>${stx('r', '已撤回')}</td><td>6</td><td>2</td></tr>
+   <tr><td>${stx('b', '叫法')}</td><td>结帐 → 结账</td><td>8 人 · 6 个商户</td><td>${stx('ok', '已用上')}</td><td>140</td><td>0</td></tr>
+   <tr><td>${stx('y', '答案')}</td><td>为什么顾客搜不到我的店 → 4 条</td><td>7 人 · 5 个商户</td><td>${stx('b', '试用中')}</td><td>18</td><td>0</td></tr>
+  </table></div>
+  <div class="drawer"><div class="row"><b style="font-size:16px">叫法：餐盒费</b><span class="sp"></span><span style="color:#57606a">×</span></div>
+   <div class="small muted">商家后台 · 中文 · 12-25 夜里学会 · 编号 L-1187</div>
+   <div class="dsec">指向</div><div class="dbox">税率、服务费、包装费和起送金额<br><span class="small muted">设置 › 税费和起送 · 目录 m.h.fees</span></div>
+   <div class="dsec">谁教的（4 人 · 4 个商户 · 没有反面信号）</div>
+   <table class="mt"><tr><td>${stx('ok', '强')}</td><td>“餐盒费在哪改” → 是这里</td><td class="muted">河马茶饮 · 12-22</td></tr>
+    <tr><td>${stx('b', '中')}</td><td>“餐盒费怎么收” → 走完带路</td><td class="muted">小町便当 · 12-24</td></tr>
+    <tr><td>${stx('ok', '强')}</td><td>“餐盒费改多少” → 是这里</td><td class="muted">老王牛肉面 · 12-25</td></tr>
+    <tr><td>${stx('g', '弱')}</td><td>打“餐盒费”没点 → 后来到了</td><td class="muted">阿明烧腊 · 12-23</td></tr></table>
+   <div class="small muted">问句是打码后的，30 天后清空，只留次数。</div>
+   <div class="dsec">八道检查</div>
+   <div class="chks">${chk(true, '够多人', '3 个以上的人、2 个以上商户')}${chk(true, '说法干净', '3 个字，没有数字、名字、禁用词')}${chk(true, '不抢', '没有别的条目叫“餐盒费”')}${chk(true, '测试句不掉', '330 + 412 句，前 3 条命中 96.1% → 96.2%')}${chk(true, '模型核一遍', 'Haiku 5.5：是')}${chk(true, '每晚上限', '当晚第 17 条 / 50')}${chk(true, '出力的人', '没有人这周超过 3 样')}${chk(true, '只学在哪', '不是钱和内容')}</div>
+   <div class="dsec">观察期（14 天或 30 次，先到算哪个）</div>
+   <div class="row" style="gap:18px"><div><b style="font-size:19px">31</b><br><span class="small muted">用了</span></div><div><b style="font-size:19px">28</b><br><span class="small muted">找到</span></div><div><b style="font-size:19px;color:#1a7f37">0</b><br><span class="small muted">不好</span></div><div class="small muted" style="flex:1">两次不好就自动撤回。用够 30 次了，明天夜里转正，变成一句测试句。</div></div>
+   <div class="row" style="margin-top:6px"><span class="abtn">撤回</span><span class="abtn">锁住（以后不自动撤回）</span><span class="sp"></span><span class="small muted">撤回以后 90 天不再自动学</span></div>
+  </div>
+ </div></div></div>`
+
+// ===================== 06 答案试用 =====================
+const abBar = (lab, a, b, unit = '%') => `<div class="abr"><span class="l">${lab}</span><div class="bars"><div><i style="width:${a * 2.6}px;background:#1f7a4d"></i><b>${a}${unit}</b></div><div><i style="width:${b * 2.6}px;background:#8a98a6"></i><b>${b}${unit}</b></div></div></div>`
+F[6] = () => `<h1 class="ttl">图 06 · 自动写的答案先试用：一半人看新的，一半人照旧</h1>
+<p class="sub">夜里写好的答案卡不直接给所有人。问到这组问题的人按提问编号分两半：A 看新答案，B 照旧。至少 20 次以后，A 的找到率不低于 B、“不好”不超过 1 次，就转正；A 有 2 次“不好”或者找到率低 10 个点以上，就撤回。用的人看不出自己在哪一半。</p>
+<div class="pair" style="gap:18px">
+ <div class="blk2" style="width:560px"><div class="bh"><b>夜里写的草稿（12-21）</b>${stx('b', '试用中 8/14 天')}</div><div style="padding:12px 14px;display:flex;flex-direction:column;gap:10px">
+  <div class="small muted">这一组：7 天里 7 个人、5 个商户问过意思相近的话</div>
+  <div class="qs"><span>为什么顾客搜不到我的店</span><span>顾客说找不到我们</span><span>商城里没有我的店</span><span>why customers can't find my store</span><span>店不显示</span></div>
+  <div class="small muted">他们后来分别在这几条里找到了（只有这些能放进答案，模型不能另挑）：</div>
+  <table class="mt"><tr><td>开始营业（新店从“筹备中”改成营业）</td><td class="muted">3 人</td></tr><tr><td>画配送范围</td><td class="muted">2 人</td></tr><tr><td>临时暂停接单</td><td class="muted">1 人</td></tr><tr><td>改店铺电话、营业时间、外卖和自取</td><td class="muted">1 人 + 客服标 1 次</td></tr></table>
+  <div class="dbox"><b>标题</b>　为什么顾客搜不到我的店<br><b>那句话</b>（Sonnet 5.6 写，≤ 60 字）　常见的有 4 个原因，一个一个看：店还在{1}、不在顾客的{2}里、{3}开着、{4}外。<br><b>指向</b>　{1}–{4} 就是上面 4 条，按找到的人数排</div>
+  <div class="chks">${chk(true, '那句话核对（ZS22）', '没有网址、电话、金额、承诺词，没有候选外的页面名')}${chk(true, '模型核一遍', '只说了这几条做法，没许诺、没说钱')}${chk(true, '不重复', '没有已有答案指向这几条')}${chk(true, '英文那句也写了', '其他 10 种语言走现有翻译')}</div>
+ </div></div>
+ <div class="blk2" style="width:520px"><div class="bh"><b>试用对比（到今天）</b></div><div style="padding:14px;display:flex;flex-direction:column;gap:12px">
+  <div class="row" style="gap:20px"><div><span class="lg" style="background:#1f7a4d"></span> A 看新答案 <b>18 次</b></div><div><span class="lg" style="background:#8a98a6"></span> B 照旧 <b>17 次</b></div></div>
+  ${abBar('找到率', 78, 47)}${abBar('点了 👍', 33, 12)}${abBar('转人工', 0, 18)}${abBar('换个说法又问', 6, 29)}
+  <div class="note ok small">A 还差 2 次到 20 次。现在：找到率比 B 高 31 个点，“不好”0 次 → 到 20 次就转正，所有人都看到。</div>
+  <div class="note gray small">问的人少的：14 天里 A 不到 20 次，没有“不好”、至少 5 次找到就转正；不然再试 14 天，还不够就撤回。</div>
+ </div></div>
+ <div class="col" style="gap:12px;width:400px"><div class="lab">撤回的例子</div>
+  <div class="blk2"><div class="bh"><b>顾客付不了款怎么办</b>${stx('r', '已撤回 12-27')}</div><div style="padding:10px 12px;line-height:1.6;font-size:12.5px">
+   指向：付款方式、店铺余额、联系商家<br>试用 20 次：A 找到率 35%，B 49%（<b style="color:#cf222e">低 14 个点</b>）<br>A 里 2 次转了人工<br><span class="muted">→ 自动撤回，30 天内不再写这一组；这组问题照旧进“没找到的问题”。客服在会话里标过几次“是故障”，进了改进单。</span></div></div>
+  <div class="note blue small">叫法、先后不用试用：它们只是让已有的条目被搜到、排前面，过了检查当晚就用上，靠观察期兜底（ZS73、ZS75）。</div>
+ </div>
+</div>`
+
+// ===================== 07 想要的功能 + 改进单 =====================
+F[7] = () => `<h1 class="ttl">图 07 · 学不会的交给人：想要的功能和给开发的改进单</h1>
+<p class="sub">小河马学不会两种事：系统里真的没有的（进“想要的功能”，给 brian 排开发），和要改代码才能好的（带路断了、按钮不在那、目录缺一条、该抄进测试集的句子，进每周的“改进单”）。都在“成长”标签里，不急，每周看一眼就行。</p>
+<div class="pair" style="gap:18px">
+ <div class="blk2" style="width:760px"><div class="bh"><b>想要的功能</b><span class="muted small">大家在找、目录里没有，按人数排</span><span class="sp"></span><span class="abtn">最近 30 天 ▾</span></div>
+  <table><tr><th>大家怎么问（打码后）</th><th>人</th><th>商户</th><th>端 · 哪种店</th><th>处理</th></tr>
+  <tr><td>能开发票吗 / 要收据 / official receipt</td><td>23</td><td>—</td><td>顾客</td><td><span class="abtn">记成“没有”</span> <span class="abtn p">排进开发</span></td></tr>
+  <tr><td>打印杯贴 / 奶茶标签 / cup sticker</td><td>9</td><td>6</td><td>商家 · 饮品</td><td><span class="abtn">记成“没有”</span> <span class="abtn p">排进开发</span></td></tr>
+  <tr><td>两张订单合起来送 / 拼一单送</td><td>7</td><td>5</td><td>商家 · 外卖</td><td>${stx('b', '已排进开发 12-20')}</td></tr>
+  <tr><td>员工工资怎么算 / 算提成</td><td>6</td><td>4</td><td>商家 · 理发、按摩</td><td><span class="abtn">记成“没有”</span> <span class="abtn">忽略</span></td></tr>
+  <tr><td>导出给会计 / 导出 BIR 报表</td><td>4</td><td>4</td><td>商家</td><td><span class="abtn">记成“没有”</span> <span class="abtn">忽略</span></td></tr></table>
+  <div style="padding:9px 12px;color:#57606a;font-size:12.5px;line-height:1.6">“记成‘没有’”：以后问这个直接说“现在没有这个功能”（一张“没有”卡）。“排进开发”：留在这里看着人数，功能上线、目录加了那一条以后自动消失。</div></div>
+ <div class="blk2" style="width:760px"><div class="bh"><b>给开发的改进单 · 12-28 这周</b><span class="sp"></span><span class="abtn p">复制成一段话</span></div>
+  <table><tr><th>一类</th><th>哪里</th><th>几个人</th><th>多半要怎么改</th><th></th></tr>
+  <tr><td>${stx('r', '带路断了')}</td><td>补打一张小票 · 第 2 步「打印小票」（手机）</td><td>7</td><td>手机上按钮收在“⋯”里，目录没先打开它</td><td><span class="abtn">改好了</span></td></tr>
+  <tr><td>${stx('r', '按钮不在那')}</td><td>临时暂停接单 · 第 1 步「暂停接单」</td><td>4</td><td>按钮挪到别的卡片里了，目录那一步还亮旧位置</td><td><span class="abtn">改好了</span></td></tr>
+  <tr><td>${stx('y', '目录缺一条')}</td><td>订单详情 · 「改备注」</td><td>5</td><td>大家没找到以后都去点了这里，目录里没有这条做法</td><td><span class="abtn">改好了</span></td></tr>
+  <tr><td>${stx('y', '最难找')}</td><td>补打一张小票（订单列表上问的占 81%）</td><td>63</td><td>在订单列表行上也放一个“打印”</td><td><span class="abtn">忽略</span></td></tr>
+  <tr><td>${stx('b', '测试句')}</td><td>12 句：“餐盒费在哪改”→ m.h.fees …</td><td>—</td><td>抄进 questions.json</td><td><span class="abtn">改好了</span></td></tr></table>
+  <div class="code" style="margin:10px 12px 12px;white-space:pre-wrap"><span class="c"># 功能助手改进单（12-22 至 12-28，平台后台复制）</span>
+1. 带路断了：m.h.order_print 第 2 步 anchor "ord-print" 手机上看不到（7 人）。手机上按钮收在“⋯”里，目录那一步先打开“⋯”。
+2. 按钮不在那：m.h.pause 第 1 步 anchor "set-pause"，4 人点了“按钮不在那”，多半是按钮挪了位置，核对页面上的 data-help。
+3. 目录缺一条：/merchant/orders 订单详情「改备注」（data-help 没有），5 人没找到后都去点了它。
+4. 测试句（抄进 internal/help/testdata/questions.json）：
+   {"q": "餐盒费在哪改", "side": "merchant", "want": ["m.h.fees"], "from": "learned"} …</div></div>
+</div>`
+
+// ===================== 08 客服顺手教 =====================
+F[8] = () => `<h1 class="ttl">图 08 · 平台客服顺手教：会话卡上点“答案是…”</h1>
+<p class="sub">从功能助手转过来的会话，卡上多一个“答案是…”。客服答完顺手点一下，选目录里的 1–3 条（就是功能助手的搜索），以后同样的问题小河马自己答。也可以点“系统没有这个功能”（进想要的功能）或“是故障”（进改进单，不学）。这是业内 KCS 的“干活时顺手写知识”。</p>
+<div class="pair" style="gap:18px">
+ <div class="adm" style="width:1060px">${asideAdm('support')}<div class="amain"><div class="top"><h2>平台客服</h2><span class="sp"></span><span class="abtn">我的会话 12</span></div>
+  <div style="display:flex;min-height:640px;border-top:1px solid #dcdfe4;margin-top:10px">
+   <div style="width:250px;border-right:1px solid #dcdfe4;font-size:12.5px">
+    <div class="cv on"><b>小町便当 Cebu 店 · Mei</b><small>[功能助手] · 10:31</small></div><div class="cv"><b>顾客 Ana</b><small>我的券怎么不能用 · 10:20</small></div><div class="cv"><b>阿明烧腊 · Rico</b><small>好的谢谢 · 09:58</small></div></div>
+   <div style="flex:1;padding:14px;display:flex;flex-direction:column;gap:10px;background:#fafbfc;position:relative">
+    <div class="hcard"><div class="small" style="color:#7a5a12">来自功能助手</div><div>在「订单列表」问：“<b>顾客说收不到短信</b>”</div><div class="small muted">助手给了：店铺公告、联系方式 · 模型说候选里没有合适的 · 👎 不是这个</div>
+     <div class="row" style="margin-top:6px"><span class="abtn p">答案是…</span><span class="abtn">系统没有这个功能</span><span class="abtn">是故障</span></div></div>
+    <div class="bub r">我们店有顾客说下单以后收不到短信</div>
+    <div class="bub l">您好，订单短信在 设置 › 短信通知 里打开，打开后顾客下单、接单、出发都会收到。</div>
+    <div class="pick"><div class="small muted" style="margin-bottom:6px">答案是…（选 1–3 条，按商家后台的目录）</div>
+     <div class="hsearch f" style="padding:6px 8px">🔍 短信<span class="caret"></span></div>
+     <div class="hlist" style="margin-top:6px">${hrow('✉', '<b>短信通知：发短信给顾客</b>', '设置 › 短信通知', 'sel')}${hrow('📣', '店铺公告', '设置 › 营业信息')}${hrow('☎', '联系方式（微信、WhatsApp…）', '设置 › 营业信息')}</div>
+     <div class="note ok small" style="margin-top:6px">回复里写了“设置 › 短信通知”，已经帮你认出来了，点一下就行。</div>
+     <div class="row" style="margin-top:6px;justify-content:flex-end"><span class="abtn">取消</span><span class="abtn p">好了</span></div></div>
+   </div></div></div></div>
+ <div class="col" style="width:420px;gap:12px">
+  <div class="blk2"><div class="bh"><b>点了“好了”以后</b></div><div style="padding:10px 12px;line-height:1.7;font-size:12.5px">
+   ✓ 这次提问记一个<b>强信号</b>：“顾客说收不到短信 → 短信通知”<br>
+   ✓ 平台客服标的，<b>一次就够</b>（平台自己的人），当晚照样过八道检查<br>
+   ✓ 学成“经验”：以后有人这样问，模型能看到这个例子<br>
+   ✓ 取出的说法“收不到短信”学成叫法要等到 3 人、2 个商户（顾客和商家各算各的）<br>
+   ✓ 14 天观察期照旧</div></div>
+  <div class="note gray small">“系统没有这个功能”：这组问题进想要的功能，小河马以后说“已经帮你记下了”。<br>“是故障”：不学，进给开发的改进单。</div>
+  <div class="note blue small">客服回复里写了路径（“设置 › 短信通知”）或贴了系统里的页面链接，就按它猜是哪一条，在选择框里先选好，客服点“好了”才算，不自动算。</div>
+ </div>
+</div>`
+
+// ===================== 09 防学坏 =====================
+const gcase = (title, why, rule, kind = 'r') => `<div class="gcase"><div class="row"><span class="st ${kind}">${kind === 'r' ? '拦下' : kind === 'y' ? '扣下' : '不学'}</span><b>${title}</b></div><div class="small">${why}</div><div class="small muted">${rule}</div></div>`
+F[9] = () => `<h1 class="ttl">图 09 · 自动把关：哪些会被拦下，怎么拦</h1>
+<p class="sub">人不一条一条审了，所以要比人更严：八道检查有一道不过就不学，记下原因（30 天后删）。下面是“扣下 / 拦下”里会出现的几种，都是能点开看来源的。教训来自微软 Tay（被一群人有组织地教坏）和 OWASP 的“数据投毒”。</p>
+<div class="gwrap">
+ ${gcase('“免费” → 平台服务费（12 个信号）', '9 个来自今天新注册的号，6 个来自同一个网络。', 'ZS70：一组信号里一半以上是注册不到 1 天的号或同一个网络 → 整组扣下，标红给平台看', 'y')}
+ ${gcase('“下架” → 删除商品（4 人 3 个商户）', '目录文件里“下架”已经是“下架商品”那一条的叫法。', 'ZS67：不和别人抢；目录文件和平台手动加的永远优先')}
+ ${gcase('“0917 555 0123 退款” → 给顾客退款', '取出的说法里有电话号码（打码后是 [PHONE_1]）。', 'ZS66：带打码记号、网址、邮箱、连着 3 个以上数字的不学')}
+ ${gcase('“珍珠奶茶下架” → 下架商品', '“珍珠奶茶”是这家店的商品名，去掉以后只剩“下架”，本来就有。', 'ZS57、ZS66：去掉这家店的商品名、分类名、店名、品牌名、人名', 'g')}
+ ${gcase('一句骂人话 → 取消已经接的订单', '在禁用词里。', 'ZS66：沿用二手和招聘的禁用词，加上消息助手的敏感词')}
+ ${gcase('“订单” → 补打一张小票（3 人 3 个商户）', '加上以后，测试句“订单在哪看”“找以前的订单”原来前 3 条找得到，现在找不到。', 'ZS68：测试句一句都不能掉（330 句 + 活的测试句）；能点开看是哪几句')}
+ ${gcase('“菜单” → 堂食下单（3 人 2 个商户）', '模型核对：“说‘菜单’的人多半是想改商品，不是开台点单”→ 不是。', 'ZS69：模型说“是”也要前面几道都过；说“不是”“说不准”就不学')}
+ ${gcase('“能退多少钱” → 答案卡', '说到钱和退款，只学叫法，不写答案卡。', 'ZS71：只学在哪、怎么做；答案卡那句话照 ZS22 不许有金额、承诺', 'g')}
+ ${gcase('张三一周给 7 样出了力', '他第 4 样起不算数，那几样就差了人数。', 'ZS70：一个账号一周最多给 3 样学到的东西出力', 'g')}
+ ${gcase('今晚第 51 条叫法', '全平台每晚叫法最多 50 条。', 'ZS70：按人数排，剩下的明天夜里再看', 'g')}
+</div>
+<div class="cap" style="width:1500px">另外几条兜底：每一样都有 14 天观察期，两次“不好”自动撤回（ZS75）；平台撤回或删掉的 90 天内不再自动学（ZS72）；能按来源（某个账号、某几天）整批撤回；设置里总开关一关，夜里只记不学，已经学会的能一键全部停用（不删）。<b>学的永远只是“说法 → 目录里已有的一条”，不会冒出目录里没有的页面和按钮。</b></div>`
+
+// ===================== 10 每周体检和设置 =====================
+F[10] = () => `<h1 class="ttl">图 10 · 每周一体检、先停一停，和设置里的“自动学”</h1>
+<p class="sub">每周一马尼拉早上 4 点，测试集（代码里 330 句 + 自动攒下的活测试句）和模型评测自动跑一遍，和上周比。任何一项差 2 个点以上，或者 5 句以上原来对的这周错了，就“先停一停”：夜里只记不学，学会的照常用，给平台发提醒，平台看过点“继续学”。下面是假如哪一周体检掉了的样子。</p>
+<div class="adm">${asideAdm('helper')}<div class="amain">${admTop()}${admTabs('成长')}
+ <div class="body">
+  <div class="banner">⏸ <b>自动学先停一停了（12-28 周一体检）</b>：本地搜索前 3 条命中 96.2% → 93.8%（−2.4 个点），7 句原来对的这周错了。学会的照常用，夜里只记不学。<span class="sp"></span><span class="abtn">看是哪几句 ›</span> <span class="abtn p">看过了，继续学</span></div>
+  <div style="display:flex;gap:14px">
+   <div class="blk" style="flex:1.2"><div class="bh"><b>体检记录</b><span class="muted small">自动跑的标“自动”，和“评测”标签里手动跑的放一起</span></div>
+    <table><tr><th>周一</th><th>测试句</th><th>本地前 3 条</th><th>模型答对</th><th>花费</th><th></th></tr>
+    <tr style="background:#fff5f5"><td>12-28 自动</td><td>330 + 427</td><td>93.8% <b style="color:#cf222e">−2.4</b></td><td>91.3% −0.4</td><td>$0.27</td><td>${stx('r', '先停一停')}</td></tr>
+    <tr><td>12-21 自动</td><td>330 + 371</td><td>96.2% +0.3</td><td>91.7% +0.6</td><td>$0.25</td><td>${stx('ok', '比上周好')}</td></tr>
+    <tr><td>12-14 自动</td><td>330 + 302</td><td>95.9% +0.5</td><td>91.1% +1.2</td><td>$0.23</td><td>${stx('ok', '比上周好')}</td></tr>
+    <tr><td>12-10 手动</td><td>330</td><td>95.4%</td><td>89.9%</td><td>$0.11</td><td>${stx('g', '平台点的')}</td></tr></table>
+    <div class="bh" style="border-top:1px solid #dcdfe4"><b>这周错了的 7 句</b><span class="muted small">每晚是一样一样试的，几样合在一起才让这几句掉了；每句写是哪几样</span></div>
+    <table><tr><td>“订单在哪看”</td><td class="muted">要 订单列表，现在第 1 条是“补打一张小票”</td><td>先后 L-1201 + 叫法 L-1196「单」 <span class="abtn">撤回这两样</span></td></tr>
+     <tr><td>“找以前的订单”</td><td class="muted">同上</td><td>先后 L-1201 + 叫法 L-1196 <span class="abtn">撤回这两样</span></td></tr>
+     <tr><td>“where are my orders”</td><td class="muted">同上（英文）</td><td>先后 L-1203 + L-1201 <span class="abtn">撤回这两样</span></td></tr>
+     <tr><td colspan="3" class="muted">… 还有 4 句</td></tr></table></div>
+   <div class="blk" style="flex:1"><div class="bh"><b>设置 · 自动学</b></div><div style="padding:12px 14px;display:flex;flex-direction:column;gap:9px;line-height:1.6">
+    <div><b>自动学</b> <span class="asw"></span>　<span class="muted small">关了以后夜里只记不学</span></div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px 18px">
+     <div>叫法 <span class="asw"></span></div><div>先后 <span class="asw"></span></div><div>答案和“你想做哪个？” <span class="asw"></span></div><div>经验（给模型的例子） <span class="asw"></span></div><div>自动提示 <span class="asw"></span></div><div>“刚才问的是这个吗？” <span class="asw"></span></div></div>
+    <div>自动学到的先给我看再用 <span class="asw off"></span>　<span class="muted small">默认关；打开后过了检查的先进“等你看”</span></div>
+    <div class="note gray small" style="line-height:1.8">几个人教过才学：叫法 <b>3</b> 人 <b>2</b> 个商户 · 先后 <b>5</b> 人 · 答案 <b>5</b> 人 <b>2</b> 个商户<br>每晚最多：叫法 <b>50</b> · 先后 <b>50</b> · 答案和选项 <b>5</b> · 提示 <b>3</b> · 一个账号一周 <b>3</b> 样<br>答案试用 <b>14</b> 天、至少 <b>20</b> 次 · 观察期 <b>14</b> 天或 <b>30</b> 次 · 两次不好撤回<br>每天几点学：<b>03:00</b>（马尼拉）· 体检：每周一 <b>04:00</b><br>模型在“消息助手 → 模型分工”配：核说法 Haiku 5.5 · 写答案 Sonnet 5.6</div>
+    <div class="row"><span class="abtn">一键停用全部自动学的（不删）</span><span class="sp"></span><span class="abtn p">保存</span></div></div></div>
+  </div>
+ </div></div></div>`
+
+document.getElementById('root').innerHTML = `<div class="frame show">${F[S]()}</div>`
+</script>
+</body></html>
