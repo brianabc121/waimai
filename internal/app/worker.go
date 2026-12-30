@@ -227,6 +227,7 @@ type Worker struct {
 	lastOpenAlerts   time.Time
 	lastThemeWatch   time.Time
 	lastHeat         time.Time
+	heat             heatRound
 	lastPostTags     time.Time
 	lastPostSimilar  time.Time
 	lastHeatNight    time.Time
@@ -611,7 +612,7 @@ func (w *Worker) tickSlow(ctx context.Context) {
 func (w *Worker) tickPlaza(ctx context.Context) {
 	a := w.app
 	if time.Since(w.lastHeat) > heatInterval {
-		w.runTask(ctx, "post_heat", a.RunPostHeat)
+		w.runTask(ctx, "post_heat", func(ctx context.Context) (int, error) { return w.heat.run(ctx, a) })
 		w.lastHeat = time.Now()
 	}
 	if time.Since(w.lastPostTags) > postTagInterval {

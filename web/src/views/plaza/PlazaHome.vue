@@ -77,7 +77,8 @@ const banner = computed(() => {
 // Posts gone from the lists meanwhile no longer count (listKeep.ts); nearAll
 // and farAll are all the server gave of each.
 // "推荐" is not read by how many were given: the server keeps what it found
-// for the reading and gives the next ten of it for its cursor (RC65).
+// for the reading and gives the next ten of it for its cursor (RC65). Nor is
+// "附近": its cursor says where the page before ended (PLAZA_PERF_DESIGN PF5).
 let seq = 0, given = 0, farGiven = 0, nearAll: FeedPost[] = [], farAll: FeedPost[] = [], cursor = '', loadedAt = 0
 async function load(reset: boolean) {
   const c = city.value

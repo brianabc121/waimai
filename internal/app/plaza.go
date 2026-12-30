@@ -508,7 +508,8 @@ type PlazaQuery struct {
 	Offset int
 	At     *LatLng
 	Lang   string
-	// Cursor: of 推荐, the pool the next ten come from (RC65); none starts one
+	// Cursor: of 推荐, the pool the next ten come from (RC65); of 附近, where
+	// the page before ended (nearCursor); none starts at the top
 	Cursor string
 	// Scope: of 热门, which of its three lists (RC33): city (the default),
 	// country, world
@@ -531,8 +532,8 @@ type PlazaPage struct {
 	// city takes posts from abroad
 	HotTab    bool     `json:"hot_tab,omitempty"`
 	HotScopes []string `json:"hot_scopes,omitempty"`
-	// of 推荐 (reco_feed.go): Cursor, to ask for the next ten with; LocalEnd:
-	// before the post at this place the city's own ran out, and what follows
+	// Cursor, to ask for the next page of 推荐 or 附近 with. LocalEnd, of 推荐
+	// (reco_feed.go): before the post at this place the city's own ran out, and what follows
 	// is from further away. The mixing goes by it; the page is not told, and
 	// shows nothing between the two (brian 2026-12-27: the reader is not to
 	// notice; the card RC11 had there is gone)
@@ -572,7 +573,8 @@ func (a *App) PlazaFeed(ctx context.Context, v PostViewer, plazaID int64, q Plaz
 	if !slices.Contains([]string{"", "near"}, q.Sort) || (q.Sort != "" && q.Tab != "new") {
 		return nil, ErrValidation("unknown sort")
 	}
-	if len(q.Cursor) > 64 {
+	// 推荐's is a number of 32 letters, 附近's names posts (nearCursor)
+	if len(q.Cursor) > plazaCursorMax || q.Tab != "new" && len(q.Cursor) > 64 {
 		return nil, ErrValidation("unknown cursor")
 	}
 	q.Q = strings.TrimSpace(q.Q)
@@ -656,6 +658,11 @@ func (a *App) PlazaFeed(ctx context.Context, v PostViewer, plazaID int64, q Plaz
 			}
 		}
 		return a.recoFeed(ctx, v, p, stores, rules, hr, q, out)
+	}
+	// 附近, the newest first, goes on from the last post shown (plaza_near.go);
+	// by offset, as the platform's keys read it, it is the list below
+	if q.Tab == "new" && !far && q.Sort == "" && q.Offset == 0 {
+		return a.plazaNear(ctx, v, p, stores, hr, q, out)
 	}
 	args := []any{plazaID, stores, p.Mode == "open", v.CustomerID, q.Topic, q.Q}
 	arg := func(x any) string { args = append(args, x); return fmt.Sprintf("$%d", len(args)) }
@@ -773,8 +780,18 @@ func (a *App) PlazaFeed(ctx context.Context, v PostViewer, plazaID int64, q Plaz
 	} else {
 		out.More = !complete
 	}
-	if err := a.dressPosts(ctx, v, ps, false); err != nil {
+	if err := a.plazaShow(ctx, v, p, hr, q, ps); err != nil {
 		return nil, err
+	}
+	out.Posts = postsOf(ps)
+	return out, nil
+}
+
+// plazaShow fills in what the posts of a page of 附近, 热门 or 更远的动态 show.
+func (a *App) plazaShow(ctx context.Context, v PostViewer, p *plazaInfo, hr HeatRules, q PlazaQuery, ps []*postRow) error {
+	hot, far := q.Tab == "hot", q.Far
+	if err := a.dressPosts(ctx, v, ps, false); err != nil {
+		return err
 	}
 	// where each is, and how far: from the reader, or for what is past the
 	// circle from the city's middle when the reader is not known (§6.3, §6.4)
@@ -800,8 +817,7 @@ func (a *App) PlazaFeed(ctx context.Context, v PostViewer, plazaID int64, q Plaz
 			r.Via = "near"
 		}
 	}
-	out.Posts = postsOf(ps)
-	return out, nil
+	return nil
 }
 
 // plazaOwnSQL: what is a city's own while it has no middle: its stores'
@@ -1028,49 +1044,79 @@ const plazaTopicSQL = `$5 = ''
 // What is from past the circle and what the accounts a reader follows wrote
 // are mixed into "推荐" alone, by its own rules (recoMix).
 func plazaAssemble(ps []*postRow, complete bool) []*postRow {
-	out := make([]*postRow, 0, len(ps))
-	var waiting []*postRow
-	fits := func(p *postRow) bool {
-		if p.brandID == 0 {
-			return true
-		}
-		n := 0
-		for _, o := range out[max(0, len(out)-(plazaStoreRun-1)):] {
-			if o.brandID != 0 {
-				n++
-			}
-		}
-		return n < plazaStoreMax
-	}
-	// those waiting go on as soon as they fit, the longest waiting first
-	release := func() {
-		for i := 0; i < len(waiting); {
-			if !fits(waiting[i]) {
-				i++
-				continue
-			}
-			w := waiting[i]
-			waiting = slices.Delete(waiting, i, i+1)
-			out = append(out, w)
-			i = 0
-		}
-	}
+	run := &plazaRun{}
 	for _, p := range ps {
-		release()
-		if fits(p) {
-			out = append(out, p)
+		run.step(p)
+	}
+	run.release()
+	if complete {
+		run.end()
+	}
+	return run.out
+}
+
+// plazaRun is that order as it is made, a post at a time.
+type plazaRun struct {
+	// before: of the last few posts of the page before, whether each was a store's
+	before  []bool
+	out     []*postRow
+	waiting []*postRow
+}
+
+func (r *plazaRun) fits(p *postRow) bool {
+	if p.brandID == 0 {
+		return true
+	}
+	n := 0
+	for _, store := range r.tail(len(r.out)) {
+		if store {
+			n++
+		}
+	}
+	return n < plazaStoreMax
+}
+
+// tail is whether each of the last few posts before the i-th of out was a
+// store's, those of the page before among them.
+func (r *plazaRun) tail(i int) []bool {
+	var t []bool
+	for _, o := range r.out[max(0, i-(plazaStoreRun-1)):i] {
+		t = append(t, o.brandID != 0)
+	}
+	if more := plazaStoreRun - 1 - len(t); more > 0 {
+		t = append(slices.Clone(r.before[max(0, len(r.before)-more):]), t...)
+	}
+	return t
+}
+
+// release: those waiting go on as soon as they fit, the longest waiting first.
+func (r *plazaRun) release() {
+	for i := 0; i < len(r.waiting); {
+		if !r.fits(r.waiting[i]) {
+			i++
 			continue
 		}
-		if waiting = append(waiting, p); len(waiting) >= plazaStoreWait {
-			out = append(out, waiting...)
-			waiting = nil
-		}
+		w := r.waiting[i]
+		r.waiting = slices.Delete(r.waiting, i, i+1)
+		r.out = append(r.out, w)
+		i = 0
 	}
-	release()
-	if complete {
-		out = append(out, waiting...)
+}
+
+func (r *plazaRun) step(p *postRow) {
+	r.release()
+	if r.fits(p) {
+		r.out = append(r.out, p)
+		return
 	}
-	return out
+	if r.waiting = append(r.waiting, p); len(r.waiting) >= plazaStoreWait {
+		r.end()
+	}
+}
+
+// end: those waiting go on whether they fit or not.
+func (r *plazaRun) end() {
+	r.out, r.waiting = append(r.out, r.waiting...), nil
 }
 
 // dressPlaza fills in what a post in the plaza shows: its city, the store a

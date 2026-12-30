@@ -143,10 +143,14 @@ func (a *App) PostMore(ctx context.Context, v PostViewer, id int64, offset int, 
 			WHERE s.who = ` + arg(fmt.Sprintf("c:%d", v.CustomerID)) + ` AND s.kind = 'open' AND s.day > current_date - ` + arg(rr.SeenDays) + `::int))`
 	}
 	in += `)`
-	// found: the first few, in an order, of what the reader may be shown;
-	// cond narrows it, with val as its $%d
-	found := func(order string, limit int, cond string, val ...any) ([]int64, error) {
-		ar := append([]any{}, args...)
+	// foundIn: the first few, in an order, of what the reader may be shown,
+	// of all there are or (ids) of these alone; cond narrows it, with val as its $%d
+	foundIn := func(ids []int64, order string, limit int, cond string, val ...any) ([]int64, error) {
+		ar := append(sqlArgs{}, args...)
+		from := `posts p`
+		if ids != nil {
+			from = plazaAmongSQL(ar.add(ids))
+		}
 		where := plazaWhere(in, "")
 		if len(val) > 0 {
 			ar = append(ar, val[0])
@@ -155,12 +159,15 @@ func (a *App) PostMore(ctx context.Context, v PostViewer, id int64, offset int, 
 		if cond != "" {
 			where += ` AND ` + cond
 		}
-		ar = append(ar, limit)
-		rows, err := a.DB.Query(ctx, `SELECT p.id FROM posts p WHERE `+where+` ORDER BY `+order+fmt.Sprintf(` LIMIT $%d`, len(ar)), ar...)
+		limitAt := ar.add(limit)
+		rows, err := a.DB.Query(ctx, `SELECT p.id FROM `+from+` WHERE `+where+` ORDER BY `+order+` LIMIT `+limitAt, ar...)
 		if err != nil {
 			return nil, err
 		}
 		return pgx.CollectRows(rows, pgx.RowTo[int64])
+	}
+	found := func(order string, limit int, cond string, val ...any) ([]int64, error) {
+		return foundIn(nil, order, limit, cond, val...)
 	}
 	const newest = `p.publish_at DESC, p.id DESC`
 	// the newest few of the same store and of the same writer: they come
@@ -176,8 +183,20 @@ func (a *App) PostMore(ctx context.Context, v PostViewer, id int64, offset int, 
 			return nil, err
 		}
 	}
-	// and the city's newest and hottest
-	ofNew, err := found(newest, postMoreNew, "")
+	// and the city's newest and hottest; the newest by windows of the
+	// newest there are whoever reads (PLAZA_PERF_DESIGN PF3)
+	var ofNew []int64
+	err = errPlazaWindows
+	if p.Center != nil {
+		err = (&plazaNewest{q: a.DB, p: p}).take(ctx, postMoreNew, func(ids []int64, n int) ([]int64, error) {
+			got, err := foundIn(ids, newest, n, "")
+			ofNew = append(ofNew, got...)
+			return got, err
+		})
+	}
+	if err == errPlazaWindows {
+		ofNew, err = found(newest, postMoreNew, "")
+	}
 	if err != nil {
 		return nil, err
 	}

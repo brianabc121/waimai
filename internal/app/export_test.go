@@ -1106,3 +1106,62 @@ func AIPicsForTest(ctx context.Context, r CommunityRules, shots [][]byte, all in
 	}
 	return said, pictures
 }
+
+// SetPlazaWindowForTest has the newest posts of a city looked at so many at
+// a time, and so many times at most (docs/PLAZA_PERF_DESIGN.md PF3; 0 times:
+// asked of all there are at once), until the function it answers with is called.
+func SetPlazaWindowForTest(size, times int) func() {
+	n, k := plazaWindow, plazaWindows
+	plazaWindow, plazaWindows = size, times
+	return func() { plazaWindow, plazaWindows = n, k }
+}
+
+// RecoFoundForTest is what "推荐" of a city finds for a reader before it is
+// mixed: each post with the place it was found in, in that order, and
+// whether there is more than was taken.
+func (a *App) RecoFoundForTest(ctx context.Context, v PostViewer, plazaID int64, q PlazaQuery) ([]string, bool, error) {
+	p, err := loadPlaza(ctx, a.DB, plazaID)
+	if err != nil {
+		return nil, false, err
+	}
+	stores, _, err := plazaStores(ctx, a.DB, plazaID)
+	if err != nil {
+		return nil, false, err
+	}
+	hr, err := readHeatRules(ctx, a.DB)
+	if err != nil {
+		return nil, false, err
+	}
+	rr, err := readRecoRules(ctx, a.DB)
+	if err != nil {
+		return nil, false, err
+	}
+	pool, err := a.recoFind(ctx, v, p, stores, hr, rr, q, nil, time.Now(), nil, nil)
+	if err != nil {
+		return nil, false, err
+	}
+	var out []string
+	for _, c := range pool.C {
+		out = append(out, fmt.Sprintf("%s %d %s %.3f", c.Src, c.ID, c.Ring, c.Q))
+	}
+	return out, pool.Capped, nil
+}
+
+// MakePlazaPicksForTest makes the lists shared by every reader, as the heat's run does.
+func (a *App) MakePlazaPicksForTest(ctx context.Context) error {
+	rr, err := readRecoRules(ctx, a.DB)
+	if err != nil {
+		return err
+	}
+	return a.makePlazaPicks(ctx, rr.PassViews)
+}
+
+// HeatOfDirtyForTest is the heat's run between two full ones: only the
+// posts something happened to.
+func (a *App) HeatOfDirtyForTest(ctx context.Context) (int, error) { return a.postHeat(ctx, false) }
+
+// HeatRoundsForTest is the worker's heat run, to be called turn by turn.
+func (a *App) HeatRoundsForTest() func(ctx context.Context) (int, error) {
+	h := &heatRound{}
+	return func(ctx context.Context) (int, error) { return h.run(ctx, a) }
+}

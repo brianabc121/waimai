@@ -46,7 +46,9 @@ func TestHQInterStore(t *testing.T) {
 		t.Fatalf("Makati took 300.00, BGC used 247.50 of it, A holds 52.50: %+v", r)
 	}
 	// a period across two months is not a month to mark
-	r, err = a.HQInterStoreOf(ctx, w.boss, "PHP", now.AddDate(0, -1, 0).Format("2006-01-02"), day)
+	// (from the last day of the month before: "a month ago" of 31 December is
+	// 1 December, the same month)
+	r, err = a.HQInterStoreOf(ctx, w.boss, "PHP", now.AddDate(0, 0, -now.Day()).Format("2006-01-02"), day)
 	noErr(t, err)
 	if r.Month != "" || r.CanSettle || r.Sum.Net != -5250 {
 		t.Fatalf("across two months: %+v", r)

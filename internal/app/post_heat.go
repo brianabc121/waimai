@@ -29,8 +29,12 @@ import (
 // before it is saved. No money, no balance.
 
 const (
-	// heatInterval is how often the heat is worked out (§16.2)
-	heatInterval = 5 * time.Minute
+	// heatInterval is how often the heat is worked out (§16.2): that of the
+	// posts something happened to, and every heatAllInterval that of all of
+	// them. A post nothing happened to loses 1.4% of its heat in an hour, all
+	// of them alike (docs/PLAZA_PERF_DESIGN.md PF6)
+	heatInterval    = 5 * time.Minute
+	heatAllInterval = time.Hour
 	// heatLiveDays: a post is worked out for this long whatever its heat,
 	// and after that for as long as it still has one (§7.3: no more back to
 	// nothing on the 30th day; what people did counts less by itself)
