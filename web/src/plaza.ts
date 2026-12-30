@@ -122,6 +122,8 @@ export function plazaFeed(id: number, q: { tab: string; topic: string; q: string
   const p = new URLSearchParams({ tab: q.tab, topic: q.topic, q: q.q, offset: cursor ? '0' : String(q.offset), lang: locale.value })
   if (q.far) p.set('far', '1')
   if (cursor) p.set('cursor', cursor)
+  // two of its batches of ten at a time: a phone shows ten in a screen and a half
+  if (q.tab === 'rec' && !q.far) p.set('sets', '2')
   if (q.scope && q.scope !== 'city' && q.tab === 'hot') p.set('scope', q.scope)
   if (q.sort && q.tab === 'new' && !q.far) p.set('sort', q.sort)
   const h = here()

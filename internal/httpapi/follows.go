@@ -35,7 +35,7 @@ func (s *Server) followRoutes(api, auth, admin *gin.RouterGroup) {
 	api.GET("/customer/follows", s.myFollows)
 	api.DELETE("/customer/fans/:handle", w, s.removeFan)
 	api.GET("/people/:handle/follows", s.personFollows)
-	api.GET("/plaza/following", s.following)
+	api.GET("/plaza/following", s.cdnImages, s.following)
 	api.GET("/plaza/following/strip", s.followingStrip)
 	api.POST("/plaza/following/seen", w, s.followingSeen)
 	// whom to follow (§11) and the accounts a search finds (GS47): for anyone

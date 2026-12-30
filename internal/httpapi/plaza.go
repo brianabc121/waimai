@@ -17,8 +17,8 @@ import (
 func (s *Server) plazaRoutes(api, admin *gin.RouterGroup) {
 	w := s.limit(s.publicWrites)
 	api.GET("/plaza/cities", s.plazaCities)
-	api.GET("/plaza/:id/feed", s.plazaFeed)
-	api.GET("/people/:handle", s.personPage)
+	api.GET("/plaza/:id/feed", s.cdnImages, s.plazaFeed)
+	api.GET("/people/:handle", s.cdnImages, s.personPage)
 	// tapping a picture (docs/PROFILE_MOMENTS_DESIGN.md §5, §6)
 	api.GET("/people/:handle/card", s.personCard)
 	api.GET("/stores/:slug/card", s.storeCard)
@@ -75,7 +75,7 @@ func (s *Server) plazaFeed(c *gin.Context) {
 	v := s.viewer(c)
 	out, err := s.App.PlazaFeed(c, v, id, app.PlazaQuery{Tab: c.Query("tab"), Topic: c.Query("topic"), Q: c.Query("q"),
 		Offset: offsetOf(c), At: position(c), Lang: v.Lang, Far: c.Query("far") == "1",
-		Cursor: c.Query("cursor"), Scope: c.Query("scope"), Sort: c.Query("sort")})
+		Cursor: c.Query("cursor"), Scope: c.Query("scope"), Sort: c.Query("sort"), Sets: int(min(queryInt(c, "sets"), 10))})
 	reply(c, out, err)
 }
 

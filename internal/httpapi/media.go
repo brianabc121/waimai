@@ -173,15 +173,18 @@ func (s *Server) image(c *gin.Context) {
 }
 
 // smallImage answers the small copy of a picture, for lists
-// (docs/PERFORMANCE_DESIGN.md P11). While there is none it is the picture
+// (docs/PERFORMANCE_DESIGN.md P11), or the middle one, for cards
+// (docs/PLAZA_PERF_DESIGN.md PF8). While there is none it is the picture
 // itself, asked for again before long.
-func (s *Server) smallImage(c *gin.Context) {
-	f, standIn, err := s.App.SmallImage(c, c.Param("token"))
-	if standIn {
-		sendFile(c, f, err, "public, max-age=600", "public, max-age=600")
-		return
+func (s *Server) smallImage(mid bool) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		f, standIn, err := s.App.SmallImage(c, c.Param("token"), mid)
+		if standIn {
+			sendFile(c, f, err, "public, max-age=600", "public, max-age=600")
+			return
+		}
+		sendFile(c, f, err, "public, max-age=31536000, immutable", "public, max-age=86400")
 	}
-	sendFile(c, f, err, "public, max-age=31536000, immutable", "public, max-age=86400")
 }
 
 func uploadActor(c *gin.Context, kind string) app.UploadActor {

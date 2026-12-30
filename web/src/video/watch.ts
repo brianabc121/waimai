@@ -6,15 +6,24 @@
 // Net is what a browser says of the connection; Safari and Firefox say nothing.
 export interface Net { saveData?: boolean; effectiveType?: string; downlink?: number }
 
-// smallFor: the copy at 480p is what "auto" starts with, when the reader asks
-// to save data or the network is not half as fast again as the video. Where
-// the browser does not say, it starts with the full one, and two stops lower it.
-export function smallFor(net: Net | undefined, bytes: number, secs: number): boolean {
-  if (!net) return false
-  if (net.saveData || ['slow-2g', '2g', '3g'].includes(net.effectiveType ?? '')) return true
+// startFor: what "auto" starts with. small: the copy at 480p, when the reader
+// asks to save data or the network is not half as fast again as the video.
+// try: the copy as well, where the browser does not say how fast the network
+// is (every iPhone): once it has played well for a while it changes to the
+// full one (rises). full: the full one, and two stops lower it.
+// (docs/PLAZA_PERF_DESIGN.md PF12)
+export type Start = 'full' | 'small' | 'try'
+export function startFor(net: Net | undefined, bytes: number, secs: number): Start {
+  if (net?.saveData || ['slow-2g', '2g', '3g'].includes(net?.effectiveType ?? '')) return 'small'
+  if (!net?.downlink) return 'try'
   const mbps = secs > 0 ? bytes * 8 / 1e6 / secs : 0
-  return !!net.downlink && net.downlink < mbps * 1.5
+  return net.downlink < mbps * 1.5 ? 'small' : 'full'
 }
+
+// rises: a video begun small for nothing being known of the network goes on
+// with the full one. smooth: the seconds it played since it last stopped;
+// ahead: what is loaded past where it is; left: what is left of it.
+export const rises = (smooth: number, ahead: number, left: number) => smooth >= 20 && left > 20 && ahead >= 10
 
 // Stalls counts the stops of a video while it plays: each short one is one,
 // each that lasts is two. Two of them, and the network is too slow for it.

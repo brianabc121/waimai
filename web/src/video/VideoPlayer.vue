@@ -15,9 +15,9 @@ import { locale, t } from '../i18n'
 import type { PostMedia } from '../posts'
 import { bytesText, clock } from './plan'
 import type { Talk } from './danmaku'
-import { autoSmall, pickQuality, quality, stalled, type Quality } from './quality'
+import { autoStart, carried, pickQuality, quality, stalled, type Quality } from './quality'
 import { plays, setTalk, talkOn } from './talk'
-import { STALLS } from './watch'
+import { rises, STALLS } from './watch'
 import './strings'
 
 // seek: play from here, a time pressed in a comment; its n changes with every
@@ -35,7 +35,8 @@ const speed = ref(1), menu = ref<'' | 'speed' | 'quality'>(''), bar = ref(true),
 const touched = ref(false), blocked = ref(false)
 
 // ---- the two files ----
-const low = ref(autoSmall(props.m.size ?? 0, props.m.secs ?? 0)), noSmall = ref(false), lowered = ref(false)
+const start = autoStart(props.m.size ?? 0, props.m.secs ?? 0)
+const low = ref(start !== 'full'), noSmall = ref(false), lowered = ref(false)
 const small = computed(() => !!props.m.small && !noSmall.value && (quality.value === 'small' || (quality.value === 'auto' && low.value)))
 const src = computed(() => props.m.url + (small.value ? '/small' : ''))
 const side = Math.min(props.m.w || 720, props.m.h || 720)
@@ -58,12 +59,26 @@ let stops = 0, soughtAt = 0, brief = 0, lasting = 0
 function calm() { clearTimeout(brief); clearTimeout(lasting) }
 function stop() {
   stops++
+  if (stops >= STALLS) trying = false
   if (stops < STALLS || quality.value !== 'auto' || small.value || !props.m.small || noSmall.value) return
   stalled(); low.value = lowered.value = true
   setTimeout(() => { lowered.value = false }, 6000)
 }
+// ---- begun small, for the browser does not say how fast the network is:
+// played well for a while, it goes on with the full one ----
+let trying = start === 'try', smooth = 0, tickAt = 0
+function better() {
+  const by = at.value - tickAt
+  tickAt = at.value
+  if (!trying || !small.value || quality.value !== 'auto') return
+  if (by > 0 && by < 2 * speed.value) smooth += by
+  if (!rises(smooth, loaded.value - at.value, long.value - at.value)) return
+  trying = low.value = false
+  carried()
+}
 function waits() {
   waiting.value = true
+  smooth = 0
   // the first picture and a place dragged to take their time
   const early = !at.value || v.value?.seeking || Date.now() - soughtAt < 3000
   calm()
@@ -105,6 +120,7 @@ function tick() {
   if (!v.value || seeking || back) return
   at.value = v.value.currentTime
   if (Math.abs(at.value - kept) > 5) { kept = at.value; keep() }
+  better()
   watched()
 }
 // half of it played, wherever: dragged to 8:00 of ten minutes, or gone on

@@ -93,6 +93,7 @@ var moveSources = []moveSource{
 	{"fee_qr", "fee_files", "id", "image", "object", "fee_qr", "'image/jpeg'", "0", "t.kind = 'qr'"},
 	{"pay_code", "store_pay_files", "id", "image", "object", "pay_code", "'image/jpeg'", "branch_id", "t.kind = 'code'"},
 	{"small", "image_smalls", "token", "content", "object", "small", "'image/jpeg'", "0", ""},
+	{"mid", "image_smalls", "token", "mid", "mid_object", "small", "'image/jpeg'", "0", ""},
 	{"pay_proof", "store_pay_files", "id", "image", "object", "pay_proof", "'image/jpeg'", "0", "t.kind = 'proof'"},
 }
 

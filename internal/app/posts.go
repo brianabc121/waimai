@@ -1071,12 +1071,112 @@ func customerFaces(ctx context.Context, q Querier, ids []int64) (map[int64]PostF
 // dressPosts fills in who wrote the posts, their cards as the reader sees
 // them now, the likes, and the first comments.
 func (a *App) dressPosts(ctx context.Context, v PostViewer, ps []*postRow, allComments bool) error {
+	return a.dressAs(ctx, v, ps, postDress{All: allComments})
+}
+
+// dressCards fills in of the posts what a card of the plaza's columns shows
+// (PlazaCard.vue), and no more: not who liked them, what was said under
+// them, how many kept them or the products tagged, which the post's own page
+// asks for when it is opened (docs/PLAZA_PERF_DESIGN.md PF10).
+func (a *App) dressCards(ctx context.Context, v PostViewer, ps []*postRow) error {
+	return a.dressAs(ctx, v, ps, postDress{Card: true})
+}
+
+// postDress is how much of the posts is filled in: All, with every comment;
+// Card, what a card shows alone.
+type postDress struct{ All, Card bool }
+
+// postCardText: so much of a post's words goes with its card. The card shows
+// two lines of them, or five where the words are all it has.
+const postCardText = 200
+
+// postDrawnKinds: the cards of a post its own card is drawn by; a store's
+// products and coupons are not drawn there (a coupon is a mark: Coupon)
+var postDrawnKinds = []string{"news", "meetup", "run", "gorder", "yp", "house"}
+
+// cardOnly takes from a post what its card does not show.
+func (p *postRow) cardOnly() {
+	if r := []rune(p.Body); len(r) > postCardText {
+		p.Body = strings.TrimRightFunc(string(r[:postCardText]), unicode.IsSpace) + "…"
+	}
+	if len(p.Media) > 0 {
+		m := p.Media[0]
+		p.Media = []PostMedia{{T: m.T, URL: m.URL, Poster: m.Poster, W: m.W, H: m.H, Secs: m.Secs, Way: m.Way}}
+	}
+	if p.Tag != nil {
+		s := p.Tag.Store
+		p.Tag = &PostTag{Store: CardView{K: s.K, ID: s.ID, State: s.State, Name: s.Name}, Items: []CardView{}}
+	}
+}
+
+// postTalk is what readers did with the posts of a list, which a card of the
+// plaza's columns does not show: how many kept each and whether the reader
+// did, who liked them, the first comments and how many more are folded.
+type postTalk struct {
+	saves    map[int64]int
+	saved    map[int64]bool
+	likers   map[int64][]string
+	comments map[int64][]PostComment
+	folded   map[int64]int
+}
+
+func (a *App) postTalkOf(ctx context.Context, v PostViewer, ids []int64, all bool) (*postTalk, error) {
+	// 收藏: how many kept each post, and whether the reader did
+	t := &postTalk{saves: map[int64]int{}, saved: map[int64]bool{}, likers: map[int64][]string{}}
+	if err := rowsEach(ctx, a.DB, `SELECT p.id, p.saves, $1::bigint <> 0 AND EXISTS (SELECT 1 FROM post_saves s WHERE s.post_id = p.id AND s.customer_id = $1)
+		FROM posts p WHERE p.id = ANY($2) AND (p.saves > 0)`, []any{v.CustomerID, ids}, func(r pgx.Rows) error {
+		var id int64
+		var n int
+		var mine bool
+		if err := r.Scan(&id, &n, &mine); err != nil {
+			return err
+		}
+		t.saves[id], t.saved[id] = n, mine
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	rows, err := a.DB.Query(ctx, `SELECT l.post_id, coalesce(nullif(c.nickname, ''), '食客') FROM (
+			SELECT post_id, customer_id, created_at, row_number() OVER (PARTITION BY post_id ORDER BY created_at) AS n
+			FROM post_likes k WHERE post_id = ANY($1)
+				-- a writer's list of likes does not name one blocked either way (L6)
+				AND NOT EXISTS (SELECT 1 FROM posts p JOIN customer_blocks b ON (b.customer_id = p.customer_id AND b.blocked_id = k.customer_id)
+					OR (b.customer_id = k.customer_id AND b.blocked_id = p.customer_id) WHERE p.id = k.post_id)) l
+			JOIN customers c ON c.id = l.customer_id
+		WHERE l.n <= $2 ORDER BY l.post_id, l.created_at`, ids, postLikerNames)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var id int64
+		var name string
+		if err := rows.Scan(&id, &name); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		t.likers[id] = append(t.likers[id], name)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	t.comments, t.folded, err = a.postComments(ctx, v, ids, all)
+	if err != nil {
+		return nil, err
+	}
+	return t, nil
+}
+
+func (a *App) dressAs(ctx context.Context, v PostViewer, ps []*postRow, how postDress) error {
 	if len(ps) == 0 {
 		return nil
 	}
 	var brands, people, ids []int64
 	var refs []CardRef
 	for _, p := range ps {
+		if how.Card {
+			p.cards = slices.DeleteFunc(slices.Clone(p.cards), func(r CardRef) bool { return !slices.Contains(postDrawnKinds, r.K) })
+		}
 		ids = append(ids, p.ID)
 		if p.brandID != 0 {
 			brands = append(brands, p.brandID)
@@ -1116,21 +1216,6 @@ func (a *App) dressPosts(ctx context.Context, v PostViewer, ps []*postRow, allCo
 			liked[id] = true
 		}
 	}
-	// 收藏: how many kept each post, and whether the reader did
-	saves, saved := map[int64]int{}, map[int64]bool{}
-	if err := rowsEach(ctx, a.DB, `SELECT p.id, p.saves, $1::bigint <> 0 AND EXISTS (SELECT 1 FROM post_saves s WHERE s.post_id = p.id AND s.customer_id = $1)
-		FROM posts p WHERE p.id = ANY($2) AND (p.saves > 0)`, []any{v.CustomerID, ids}, func(r pgx.Rows) error {
-		var id int64
-		var n int
-		var mine bool
-		if err := r.Scan(&id, &n, &mine); err != nil {
-			return err
-		}
-		saves[id], saved[id] = n, mine
-		return nil
-	}); err != nil {
-		return err
-	}
 	// whom of the writers the reader follows: people, and stores by the
 	// brand or its head office brand
 	followedPeople, followedBrands := map[int64]bool{}, map[int64]bool{}
@@ -1152,34 +1237,11 @@ func (a *App) dressPosts(ctx context.Context, v PostViewer, ps []*postRow, allCo
 			return err
 		}
 	}
-	likers := map[int64][]string{}
-	rows, err := a.DB.Query(ctx, `SELECT l.post_id, coalesce(nullif(c.nickname, ''), '食客') FROM (
-			SELECT post_id, customer_id, created_at, row_number() OVER (PARTITION BY post_id ORDER BY created_at) AS n
-			FROM post_likes k WHERE post_id = ANY($1)
-				-- a writer's list of likes does not name one blocked either way (L6)
-				AND NOT EXISTS (SELECT 1 FROM posts p JOIN customer_blocks b ON (b.customer_id = p.customer_id AND b.blocked_id = k.customer_id)
-					OR (b.customer_id = k.customer_id AND b.blocked_id = p.customer_id) WHERE p.id = k.post_id)) l
-			JOIN customers c ON c.id = l.customer_id
-		WHERE l.n <= $2 ORDER BY l.post_id, l.created_at`, ids, postLikerNames)
-	if err != nil {
-		return err
-	}
-	for rows.Next() {
-		var id int64
-		var name string
-		if err := rows.Scan(&id, &name); err != nil {
-			rows.Close()
+	talk := &postTalk{}
+	if !how.Card {
+		if talk, err = a.postTalkOf(ctx, v, ids, how.All); err != nil {
 			return err
 		}
-		likers[id] = append(likers[id], name)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return err
-	}
-	comments, folded, err := a.postComments(ctx, v, ids, allComments)
-	if err != nil {
-		return err
 	}
 	for _, p := range ps {
 		switch {
@@ -1195,17 +1257,17 @@ func (a *App) dressPosts(ctx context.Context, v PostViewer, ps []*postRow, allCo
 			}
 		}
 		p.Liked = liked[p.ID]
-		p.Saves, p.Saved = saves[p.ID], saved[p.ID]
+		p.Saves, p.Saved = talk.saves[p.ID], talk.saved[p.ID]
 		p.Followed = p.customerID != 0 && followedPeople[p.customerID] || p.customerID == 0 && followedBrands[p.brandID]
-		p.Likers = likers[p.ID]
+		p.Likers = talk.likers[p.ID]
 		if p.Likers == nil {
 			p.Likers = []string{}
 		}
-		p.Shown = comments[p.ID]
+		p.Shown = talk.comments[p.ID]
 		if p.Shown == nil {
 			p.Shown = []PostComment{}
 		}
-		p.Folded = folded[p.ID]
+		p.Folded = talk.folded[p.ID]
 		p.Mine = v.CustomerID != 0 && p.customerID == v.CustomerID || v.BranchID != 0 && p.branchID == v.BranchID && p.brandID != 0
 		p.NearOnly = p.Mine && p.nearOnly
 		// a store's post: its brand, which a customer may hide from the plaza (§8.5)
@@ -1213,7 +1275,15 @@ func (a *App) dressPosts(ctx context.Context, v PostViewer, ps []*postRow, allCo
 			p.BrandID = p.brandID
 		}
 	}
-	return a.dressPlaza(ctx, v, ps)
+	if err := a.dressPlaza(ctx, v, ps, how.Card); err != nil {
+		return err
+	}
+	if how.Card {
+		for _, p := range ps {
+			p.cardOnly()
+		}
+	}
+	return nil
 }
 
 // postComments reads the comments of posts in the order written: the first

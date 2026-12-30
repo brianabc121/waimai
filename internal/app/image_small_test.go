@@ -59,11 +59,20 @@ func TestSmallPictures(t *testing.T) {
 
 	url, err := a.AddImage(ctx, staff, s.branchID, big)
 	noErr(t, err)
-	f, standIn, err := a.SmallImage(ctx, token(url))
+	f, standIn, err := a.SmallImage(ctx, token(url), false)
 	noErr(t, err)
 	if standIn || widthOf(t, f.Data) != 320 || len(f.Data)*2 > len(big) {
 		t.Fatalf("a new picture's small copy: stand-in %v, %d bytes of %d", standIn, len(f.Data), len(big))
 	}
+	// and the middle one, for cards (docs/PLAZA_PERF_DESIGN.md PF8)
+	mid := func(what string, wide int, stand bool) {
+		t.Helper()
+		m, standIn, err := a.SmallImage(ctx, token(url), true)
+		if err != nil || standIn != stand || widthOf(t, m.Data) != wide {
+			t.Fatalf("%s: the middle copy %d wide, stand-in %v, %v", what, widthOf(t, m.Data), standIn, err)
+		}
+	}
+	mid("a new picture", 480, false)
 	// the picture itself is as it was
 	if full, err := a.Image(ctx, token(url)); err != nil || !bytes.Equal(full.Data, big) {
 		t.Fatalf("the picture changed: %v", err)
@@ -72,7 +81,7 @@ func TestSmallPictures(t *testing.T) {
 	// one from before there were small copies
 	_, err = a.DB.Exec(ctx, `DELETE FROM image_smalls WHERE token=$1`, token(url))
 	noErr(t, err)
-	f, standIn, err = a.SmallImage(ctx, token(url))
+	f, standIn, err = a.SmallImage(ctx, token(url), false)
 	noErr(t, err)
 	if !standIn || !bytes.Equal(f.Data, big) {
 		t.Fatal("without a small copy the picture itself should stand in")
@@ -80,9 +89,19 @@ func TestSmallPictures(t *testing.T) {
 	if n := allSmalls(t); n != 1 {
 		t.Fatalf("the worker made %d", n)
 	}
-	if f, standIn, err = a.SmallImage(ctx, token(url)); err != nil || standIn || widthOf(t, f.Data) != 320 {
+	if f, standIn, err = a.SmallImage(ctx, token(url), false); err != nil || standIn || widthOf(t, f.Data) != 320 {
 		t.Fatalf("the worker's small copy: %v, stand-in %v", err, standIn)
 	}
+
+	mid("made by the worker", 480, false)
+	// one that has the small copy only, from before there were middle ones
+	_, err = a.DB.Exec(ctx, `UPDATE image_smalls SET mid = NULL, mid_made = false WHERE token=$1`, token(url))
+	noErr(t, err)
+	mid("not made yet", 800, true)
+	if n := allSmalls(t); n != 1 {
+		t.Fatalf("the worker made %d middle copies", n)
+	}
+	mid("made after all", 480, false)
 
 	// small already, and one that cannot be drawn: the picture is used, for good
 	little, err := a.AddImage(ctx, staff, s.branchID, noisyJPEG(t, 300, 300))
@@ -90,23 +109,26 @@ func TestSmallPictures(t *testing.T) {
 	broken := append(append([]byte{}, big[:len(big)/3]...), 0xFF, 0xD9)
 	bad, err := a.AddImage(ctx, staff, s.branchID, broken)
 	noErr(t, err)
-	if f, standIn, err = a.SmallImage(ctx, token(little)); err != nil || standIn || widthOf(t, f.Data) != 300 {
+	if f, standIn, err = a.SmallImage(ctx, token(little), false); err != nil || standIn || widthOf(t, f.Data) != 300 {
 		t.Fatalf("a picture small already: %v, stand-in %v", err, standIn)
 	}
-	if f, standIn, err = a.SmallImage(ctx, token(bad)); err != nil || standIn || !bytes.Equal(f.Data, broken) {
+	if f, standIn, err = a.SmallImage(ctx, token(bad), false); err != nil || standIn || !bytes.Equal(f.Data, broken) {
 		t.Fatalf("a picture that cannot be drawn: %v, stand-in %v", err, standIn)
+	}
+	if f, standIn, err = a.SmallImage(ctx, token(little), true); err != nil || standIn || widthOf(t, f.Data) != 300 {
+		t.Fatalf("the middle copy of a picture small already: %v, stand-in %v", err, standIn)
 	}
 	if n := allSmalls(t); n != 0 {
 		t.Fatalf("the worker went at %d of them again", n)
 	}
-	_, _, err = a.SmallImage(ctx, strings.Repeat("0", 24))
+	_, _, err = a.SmallImage(ctx, strings.Repeat("0", 24), false)
 	wantCode(t, err, "NOT_FOUND")
 
 	// a photo of a post, and the picture gone
 	me := eater(t, s)
 	p, err := a.SavePostPhoto(ctx, me, app.Upload{Data: big}, 800, 600)
 	noErr(t, err)
-	if f, standIn, err = a.SmallImage(ctx, token(p.URL)); err != nil || standIn || widthOf(t, f.Data) != 320 {
+	if f, standIn, err = a.SmallImage(ctx, token(p.URL), false); err != nil || standIn || widthOf(t, f.Data) != 320 {
 		t.Fatalf("a post's photo: %v, stand-in %v", err, standIn)
 	}
 	_, err = a.DB.Exec(ctx, `DELETE FROM post_photos WHERE token=$1`, token(p.URL))
@@ -143,17 +165,22 @@ func TestSmallPicturesInTheStore(t *testing.T) {
 	little, err := a.AddImage(ctx, staff, s.branchID, noisyJPEG(t, 200, 200))
 	noErr(t, err)
 	for name, u := range map[string]string{"through": through, "direct": direct, "little": little} {
-		key := "p/" + token(u) + "-s.jpg"
-		body, err := m.Get(ctx, storage.Public, key, app.ImageMaxBytes, "")
-		if err != nil {
-			t.Fatalf("%s: %v", name, err)
-		}
-		if w := widthOf(t, body); (name == "little" && w != 200) || (name != "little" && w != 320) {
-			t.Fatalf("%s: %d wide", name, w)
-		}
-		f, standIn, err := a.SmallImage(ctx, token(u))
-		if err != nil || standIn || f.URL != "https://cdn.test/"+key {
-			t.Fatalf("%s: %+v, stand-in %v, %v", name, f, standIn, err)
+		for end, wide := range map[string]int{"-s.jpg": 320, "-m.jpg": 480} {
+			key := "p/" + token(u) + end
+			body, err := m.Get(ctx, storage.Public, key, app.ImageMaxBytes, "")
+			if err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+			if name == "little" {
+				wide = 200
+			}
+			if w := widthOf(t, body); w != wide {
+				t.Fatalf("%s: %s is %d wide", name, end, w)
+			}
+			f, standIn, err := a.SmallImage(ctx, token(u), end == "-m.jpg")
+			if err != nil || standIn || f.URL != "https://cdn.test/"+key {
+				t.Fatalf("%s: %+v, stand-in %v, %v", name, f, standIn, err)
+			}
 		}
 	}
 	if n := allSmalls(t); n != 0 {
@@ -163,8 +190,13 @@ func TestSmallPicturesInTheStore(t *testing.T) {
 	// The clean-up leaves the small copy of a picture in place, and takes it
 	// with the picture; brought back from the trash, the picture gets another.
 	small := func() string {
-		var state string
-		noErr(t, a.DB.QueryRow(ctx, `SELECT state FROM uploads WHERE key=$1 ORDER BY id DESC LIMIT 1`, "p/"+token(through)+"-s.jpg").Scan(&state))
+		var state, mid string
+		const of = `SELECT state FROM uploads WHERE key=$1 ORDER BY id DESC LIMIT 1`
+		noErr(t, a.DB.QueryRow(ctx, of, "p/"+token(through)+"-s.jpg").Scan(&state))
+		noErr(t, a.DB.QueryRow(ctx, of, "p/"+token(through)+"-m.jpg").Scan(&mid))
+		if mid != state || m.Has(storage.Public, "p/"+token(through)+"-m.jpg") != (mid == "ready") {
+			t.Fatalf("the small copy is %s, the middle one %s", state, mid)
+		}
 		return state
 	}
 	noErr(t, a.CleanUploads(ctx))
@@ -197,7 +229,7 @@ func TestFirstScreenAsksForSmallPictures(t *testing.T) {
 	_, err = a.DB.Exec(context.Background(), `UPDATE menu_items SET image_url=$2 WHERE branch_id=$1`, s.branchID, url)
 	noErr(t, err)
 	body := pageAt(t, a, "/mall/s/"+s.slug).Body
-	want := `srcset="https://order.test` + url + `/s 320w, https://order.test` + url + ` 800w" sizes="72px"`
+	want := `srcset="https://order.test` + url + `/s 320w, https://order.test` + url + `/m 480w" sizes="72px"`
 	if !strings.Contains(body, want) {
 		t.Fatalf("no %s in %s", want, body)
 	}
