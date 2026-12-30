@@ -112,14 +112,16 @@ export async function chosenCity(): Promise<PlazaCity | null> {
   return all.find(x => x.id === plaza.city) ?? (l.current?.open ? l.current : null)
 }
 // far: what is past the city's circle, in its country (PLAZA_RADIUS_DESIGN §6.4).
-// cursor: of "推荐", the reading the next ten belong to; scope: of "热门",
+// cursor: of "推荐", the reading the next ten belong to; of "附近", where the
+// page before ended (then not by offset); scope: of "热门",
 // which list; sort: of "附近", near for the nearest first
 export function plazaFeed(id: number, q: { tab: string; topic: string; q: string; offset: number; far?: boolean; cursor?: string; scope?: string; sort?: string }) {
   // the city read now: what is seen and opened is counted for it (postStats.ts)
   readingCity(id, here())
-  const p = new URLSearchParams({ tab: q.tab, topic: q.topic, q: q.q, offset: String(q.offset), lang: locale.value })
+  const cursor = q.far ? '' : q.cursor ?? ''
+  const p = new URLSearchParams({ tab: q.tab, topic: q.topic, q: q.q, offset: cursor ? '0' : String(q.offset), lang: locale.value })
   if (q.far) p.set('far', '1')
-  if (q.cursor && q.tab === 'rec') p.set('cursor', q.cursor)
+  if (cursor) p.set('cursor', cursor)
   if (q.scope && q.scope !== 'city' && q.tab === 'hot') p.set('scope', q.scope)
   if (q.sort && q.tab === 'new' && !q.far) p.set('sort', q.sort)
   const h = here()

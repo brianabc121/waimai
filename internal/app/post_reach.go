@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log"
 	"slices"
@@ -359,10 +360,81 @@ func scanHeatState(rows pgx.Rows, env *heatEnv) (*heatPost, error) {
 // last days; back to nothing those that are no longer there. Only what
 // changed is written; what happened to a post's tier and reach is noted,
 // and a writer is told when their post is read in more cities than before.
-// Answers how many posts changed. Run by the worker every five minutes.
+// Answers how many posts changed. The worker does this once an hour, and
+// between two of them only what something happened to (heatRound).
 func (a *App) RunPostHeat(ctx context.Context) (int, error) {
-	n, err := a.runHeat(ctx, nil)
+	return a.postHeat(ctx, true)
+}
+
+// heatRound is the worker's: when every post was last worked out, and by
+// which rules.
+type heatRound struct {
+	all time.Time
+	by  string
+}
+
+// run is the worker's turn, every five minutes (docs/PLAZA_PERF_DESIGN.md
+// PF6): the posts something happened to since the last one; all of them
+// every heatAllInterval, after a start, and once the rules changed or the
+// night worked out where the tiers start.
+func (h *heatRound) run(ctx context.Context, a *App) (int, error) {
+	by, err := a.heatBy(ctx)
 	if err != nil {
+		return 0, err
+	}
+	all := by != h.by || time.Since(h.all) > heatAllInterval
+	start := time.Now()
+	n, err := a.postHeat(ctx, all)
+	if err == nil && all {
+		h.all, h.by = start, by
+	}
+	return n, err
+}
+
+// heatBy is all that every post's heat is worked out by, put in one.
+func (a *App) heatBy(ctx context.Context) (string, error) {
+	hr, err := readHeatRules(ctx, a.DB)
+	if err != nil {
+		return "", err
+	}
+	cr, err := a.communityRules(ctx)
+	if err != nil {
+		return "", err
+	}
+	var night string
+	if err := a.DB.QueryRow(ctx, `SELECT coalesce((SELECT max(day)::text FROM heat_cutoffs), '') || ' ' || coalesce((SELECT max(day)::text FROM reco_baselines), '')`).
+		Scan(&night); err != nil {
+		return "", err
+	}
+	b, err := json.Marshal([]any{hr, cr, night})
+	return string(b), err
+}
+
+// postHeat works out every post, or only those something happened to, and
+// then what is made of all the heats.
+func (a *App) postHeat(ctx context.Context, all bool) (int, error) {
+	n := 0
+	// the marks are taken with it: a run that fails puts them back. One
+	// made meanwhile is the next run's
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		ids, err := heatDue(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if all {
+			ids = nil
+		}
+		n, err = a.runHeat(ctx, ids)
+		return err
+	})
+	if err != nil {
+		return n, err
+	}
+	rr, err := readRecoRules(ctx, a.DB)
+	if err != nil {
+		return n, err
+	}
+	if err := a.makePlazaPicks(ctx, rr.PassViews); err != nil {
 		return n, err
 	}
 	// what the heat was some hours ago, for the arrow of one that rises
@@ -376,8 +448,26 @@ func (a *App) RunPostHeat(ctx context.Context) (int, error) {
 	return n, a.closeTrials(ctx)
 }
 
-// runHeat is RunPostHeat for every post, or for only some (after the
-// platform did something to them by hand: they do not wait for the worker).
+// heatDue takes the marks of what happened (post_dirty) and answers with
+// the posts to work out: those, and all that are read further than their
+// city, wait to be, or are to go back at a time that is over.
+func heatDue(ctx context.Context, tx pgx.Tx) ([]int64, error) {
+	rows, err := tx.Query(ctx, `WITH d AS (DELETE FROM post_dirty RETURNING post_id)
+		SELECT post_id FROM d UNION SELECT id FROM posts WHERE reach_km > 0 UNION SELECT id FROM posts WHERE reach_wait <> ''
+		UNION SELECT id FROM posts WHERE reach_until IS NOT NULL AND reach_until <= now()`)
+	if err != nil {
+		return nil, err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if ids == nil {
+		ids = []int64{} // of none, not of all
+	}
+	return ids, err
+}
+
+// runHeat works out every post (nil), or only some: those something
+// happened to, or that the platform did something to by hand (they do not
+// wait for the worker).
 func (a *App) runHeat(ctx context.Context, only []int64) (int, error) {
 	rules, err := readHeatRules(ctx, a.DB)
 	if err != nil {

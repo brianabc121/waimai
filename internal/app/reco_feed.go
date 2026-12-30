@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"slices"
 	"sort"
 	"strconv"
@@ -692,28 +691,31 @@ func (a *App) recoFind(ctx context.Context, v PostViewer, p *plazaInfo, stores [
 			p.heat_views, p.heat_q, p.content_score, p.heat_tier, p.publish_at, p.life, p.lat, p.lng, coalesce(p.plaza_id, 0),
 			coalesce((SELECT z.country_code FROM plazas z WHERE z.id = p.plaza_id), ''), ` + trial(arg) + `, ` + recoSoonSQL + `, ` + postSpentSQL
 	}
-	// scan takes the rows of one place, limit of them at most: full when
-	// there were more, kept how many of them are left to be recommended
-	scan := func(src string, rows pgx.Rows, limit int) (full bool, kept int, err error) {
-		defer rows.Close()
-		n := 0
-		for rows.Next() {
-			var c recoCand
-			var spent bool
-			var brandID, customerID, plazaID int64
-			var views, q100, content, tier int
-			var at time.Time
-			var lat, lng *float64
-			var country string
-			if err := rows.Scan(&c.ID, &brandID, &customerID, &c.Ops, &c.Video, &c.Tag, &views, &q100, &content, &tier, &at, &c.Life, &lat, &lng,
-				&plazaID, &country, &c.Trial, &c.Soon, &spent); err != nil {
-				return false, 0, err
-			}
-			if n++; n > limit {
-				full = true
-				break
-			}
-			if spent {
+	// found is a post one of the places has, before it is told whether it is
+	// left to be recommended
+	type found struct {
+		recoCand
+		spent                      bool
+		brandID, customerID, plaza int64
+		views, q100, content, tier int
+		at                         time.Time
+		lat, lng                   *float64
+		country                    string
+	}
+	read := func(row pgx.CollectableRow) (f found, err error) {
+		err = row.Scan(&f.ID, &f.brandID, &f.customerID, &f.Ops, &f.Video, &f.Tag, &f.views, &f.q100, &f.content, &f.tier, &f.at, &f.Life, &f.lat, &f.lng,
+			&f.plaza, &f.country, &f.Trial, &f.Soon, &f.spent)
+		return f, err
+	}
+	// scan takes what one place has, limit of them at most: full when there
+	// were more, kept how many of them are left to be recommended
+	scan := func(src string, list []found, limit int) (full bool, kept int) {
+		if len(list) > limit {
+			full, list = true, list[:limit]
+		}
+		for _, f := range list {
+			c := f.recoCand
+			if f.spent {
 				continue
 			}
 			kept++
@@ -734,15 +736,15 @@ func (a *App) recoFind(ctx context.Context, v PostViewer, p *plazaInfo, stores [
 			if among != nil {
 				c.By, c.Seed = among.By, among.Seed
 			}
-			c.Src, c.Views, c.At = src, views, at.Unix()
-			c.Who = "c" + strconv.FormatInt(customerID, 10)
-			if c.Store = brandID != 0; c.Store {
-				c.Who = "b" + strconv.FormatInt(brandID, 10)
+			c.Src, c.Views, c.At = src, f.views, f.at.Unix()
+			c.Who = "c" + strconv.FormatInt(f.customerID, 10)
+			if c.Store = f.brandID != 0; c.Store {
+				c.Who = "b" + strconv.FormatInt(f.brandID, 10)
 			}
-			c.Q = rr.quality(views, q100, content, tier, rr.PassViews)
+			c.Q = rr.quality(f.views, f.q100, f.content, f.tier, rr.PassViews)
 			var pt *LatLng
-			if lat != nil && lng != nil {
-				pt = &LatLng{*lat, *lng}
+			if f.lat != nil && f.lng != nil {
+				pt = &LatLng{*f.lat, *f.lng}
 			}
 			c.Km = -1
 			if pt != nil && q.At != nil {
@@ -752,7 +754,7 @@ func (a *App) recoFind(ctx context.Context, v PostViewer, p *plazaInfo, stores [
 			case src == "city", src == "follow" && !farOf[c.ID]:
 				c.Ring = "city"
 			case circle:
-				if c.Ring = seenScope(p, plazaID, country, pt, hr.NearKm); c.Ring == "" || c.Ring == "city" {
+				if c.Ring = seenScope(p, f.plaza, f.country, pt, hr.NearKm); c.Ring == "" || c.Ring == "city" {
 					c.Ring = "country"
 				}
 			default:
@@ -766,35 +768,40 @@ func (a *App) recoFind(ctx context.Context, v PostViewer, p *plazaInfo, stores [
 			c.Trial = c.Trial && !plain && (c.local() || src == "trial")
 			pool.C = append(pool.C, c)
 		}
-		return full, kept, rows.Err()
+		return full, kept
 	}
-	find := func(src string, limit int, in func(cs *plazaParts, arg func(any) string) string, order string) error {
-		// a place the platform takes nothing from (RC76)
-		if limit <= 0 {
-			return nil
-		}
-		args := []any{p.ID, stores, p.Mode == "open", v.CustomerID, q.Topic, q.Q}
-		arg := func(x any) string { args = append(args, x); return fmt.Sprintf("$%d", len(args)) }
+	// look asks what a place has of all the posts there are, or (ids) of
+	// these alone: n of them from skip on, in the place's order
+	look := func(in func(cs *plazaParts, arg func(any) string) string, order string, ids []int64, skip, n int) ([]found, error) {
+		args := sqlArgs{p.ID, stores, p.Mode == "open", v.CustomerID, q.Topic, q.Q}
 		var c *plazaParts
 		if cs != nil {
-			c = cs.with(arg)
+			c = cs.with(args.add)
 		}
-		sel := cols(arg)
-		where := plazaWhere(`(`+in(c, arg)+` AND `+common(arg)+`)`, "")
-		query := `SELECT ` + sel + ` FROM posts p WHERE ` + where + ` ORDER BY ` + order + ` LIMIT ` + arg(limit+1) + ` OFFSET ` + arg(0)
+		sel := cols(args.add)
+		where := plazaWhere(`(`+in(c, args.add)+` AND `+common(args.add)+`)`, "")
+		from := `posts p`
+		if ids != nil {
+			from = plazaAmongSQL(args.add(ids))
+		}
+		rows, err := a.DB.Query(ctx, `SELECT `+sel+` FROM `+from+` WHERE `+where+` ORDER BY `+order+` LIMIT `+args.add(n)+` OFFSET `+args.add(skip), args...)
+		if err != nil {
+			return nil, err
+		}
+		return pgx.CollectRows(rows, read)
+	}
+	// take takes the first limit of a place, page(skip, n) being n of what it
+	// has from skip on
+	take := func(src string, limit int, page func(skip, n int) ([]found, error)) error {
 		// where most of what was found is coupons none of which is left, the
 		// next ones are read too: a city whose stores post a coupon a day
 		// has its older posts recommended all the same
 		for skip, kept := 0, 0; ; skip += limit {
-			args[len(args)-1] = skip
-			rows, err := a.DB.Query(ctx, query, args...)
+			list, err := page(skip, limit+1)
 			if err != nil {
 				return err
 			}
-			full, n, err := scan(src, rows, limit)
-			if err != nil {
-				return err
-			}
+			full, n := scan(src, list, limit)
 			if kept += n; !full {
 				return nil
 			}
@@ -803,6 +810,13 @@ func (a *App) recoFind(ctx context.Context, v PostViewer, p *plazaInfo, stores [
 				return nil
 			}
 		}
+	}
+	find := func(src string, limit int, in func(cs *plazaParts, arg func(any) string) string, order string) error {
+		// a place the platform takes nothing from (RC76)
+		if limit <= 0 {
+			return nil
+		}
+		return take(src, limit, func(skip, n int) ([]found, error) { return look(in, order, nil, skip, n) })
 	}
 	// the city's own: the newest, and where there are more than those the best of two weeks
 	own := func(c *plazaParts, arg func(any) string) string {
@@ -873,13 +887,67 @@ func (a *App) recoFind(ctx context.Context, v PostViewer, p *plazaInfo, stores [
 		pool.Capped = capped
 		return pool, nil
 	}
-	if err := find("city", rr.Take["city"], own, `p.publish_at DESC, p.id DESC`); err != nil {
-		return nil, err
+	// the newest of the city, by windows of the newest there are whoever
+	// reads (PLAZA_PERF_DESIGN PF3)
+	newest := &plazaNewest{q: a.DB, p: p}
+	if n := rr.Take["city"]; n > 0 {
+		const order = `p.publish_at DESC, p.id DESC`
+		var got []found
+		direct := !circle
+		if err := take("city", n, func(skip, n int) ([]found, error) {
+			if !direct {
+				err := newest.take(ctx, skip+n-len(got), func(ids []int64, n int) ([]int64, error) {
+					list, err := look(own, order, ids, 0, n)
+					got = append(got, list...)
+					out := make([]int64, len(list))
+					for i, f := range list {
+						out[i] = f.ID
+					}
+					return out, err
+				})
+				if err != nil && err != errPlazaWindows {
+					return nil, err
+				}
+				direct = err != nil
+			}
+			if direct {
+				return look(own, order, nil, skip, n)
+			}
+			return got[min(skip, len(got)):], nil
+		}); err != nil {
+			return nil, err
+		}
 	}
-	if pool.Capped {
-		if err := find("city", rr.Take["good"], func(c *plazaParts, arg func(any) string) string {
-			return `(` + own(c, arg) + ` AND p.publish_at > now() - interval '14 days')`
-		}, `(CASE WHEN p.heat_views >= `+strconv.Itoa(rr.PassViews)+` THEN p.heat_q ELSE 100 END) DESC, p.heat DESC, p.id DESC`); err != nil {
+	if n := rr.Take["good"]; n > 0 && pool.Capped {
+		good := func(c *plazaParts, arg func(any) string) string {
+			return `(` + own(c, arg) + ` AND p.publish_at > now() - interval '` + plazaGoodDays + ` days')`
+		}
+		order := plazaGoodOrder(strconv.Itoa(rr.PassViews))
+		var ids []int64
+		all := false
+		if circle && len(newest.first) > 0 {
+			var err error
+			if ids, all, err = plazaPicked(ctx, a.DB, "good", p); err != nil {
+				return nil, err
+			}
+			// and what went out since the list was made; none was made yet: of all there are
+			if len(ids) > 0 {
+				ids = append(ids, newest.first...)
+			} else {
+				ids = nil
+			}
+		}
+		if err := take("city", n, func(skip, n int) ([]found, error) {
+			if ids != nil {
+				list, err := look(good, order, ids, skip, n)
+				if err != nil || all || len(list) == n {
+					return list, err
+				}
+				// the reader has seen most of the list: of all there are
+				ids = nil
+			}
+			return look(good, order, nil, skip, n)
+		}); err != nil {
 			return nil, err
 		}
 	}
@@ -910,17 +978,17 @@ func (a *App) recoFind(ctx context.Context, v PostViewer, p *plazaInfo, stores [
 			// of them, what is in the plaza: what a store wrote for its own page
 			// alone, or that waits to be let in, is read on "关注". It would
 			// take a place here and not be shown (review bea0966 B55a-3)
-			args := []any{p.ID, stores, p.Mode == "open", v.CustomerID, q.Topic, q.Q, ids}
-			arg := func(x any) string { args = append(args, x); return fmt.Sprintf("$%d", len(args)) }
-			sel := cols(arg)
-			rows, err := a.DB.Query(ctx, `SELECT `+sel+` FROM posts p WHERE `+plazaWhere(`p.id = ANY($7::bigint[]) AND `+common(arg), ``)+`
+			args := sqlArgs{p.ID, stores, p.Mode == "open", v.CustomerID, q.Topic, q.Q, ids}
+			rows, err := a.DB.Query(ctx, `SELECT `+cols(args.add)+` FROM posts p WHERE `+plazaWhere(`p.id = ANY($7::bigint[]) AND `+common(args.add), ``)+`
 				ORDER BY array_position($7::bigint[], p.id)`, args...)
 			if err != nil {
 				return nil, err
 			}
-			if _, _, err := scan("follow", rows, len(ids)); err != nil {
+			list, err := pgx.CollectRows(rows, read)
+			if err != nil {
 				return nil, err
 			}
+			scan("follow", list, len(ids))
 		}
 	}
 	// from past the circle: only in a city with a middle that takes what is
