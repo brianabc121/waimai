@@ -185,7 +185,7 @@ func (a *App) RecordPostEvents(ctx context.Context, customerID int64, in PostEve
 	// post each reader was
 	nearKm := defaultHeatRules().NearKm
 	if in.City > 0 {
-		hr, err := readHeatRules(ctx, a.DB)
+		hr, err := a.heatRules(ctx)
 		if err != nil {
 			return err
 		}
@@ -194,7 +194,7 @@ func (a *App) RecordPostEvents(ctx context.Context, customerID int64, in PostEve
 	city := in.City
 	var reader *plazaInfo
 	if city > 0 {
-		z, err := loadPlaza(ctx, a.DB, city)
+		z, _, err := a.plazaCity(ctx, city)
 		switch {
 		case err == errPlazaNotFound:
 			city = 0
@@ -208,7 +208,7 @@ func (a *App) RecordPostEvents(ctx context.Context, customerID int64, in PostEve
 	// (PLAZA_RECO_DESIGN RC78): each thing once a day for a post, as it is counted
 	var rr RecoRules
 	if customerID > 0 {
-		if rr, err = readRecoRules(ctx, a.DB); err != nil {
+		if rr, err = a.recoRules(ctx); err != nil {
 			return err
 		}
 	}

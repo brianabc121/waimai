@@ -66,6 +66,9 @@ func (s *Server) runHeat(c *gin.Context) {
 		return
 	}
 	n, err := s.App.RunPostHeat(c)
+	if err == nil {
+		err = s.App.RecoPoolsOver(c)
+	}
 	reply(c, gin.H{"changed": n, "night": night}, err)
 }
 

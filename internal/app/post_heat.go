@@ -714,6 +714,7 @@ func (a *App) HeatRulesOf(ctx context.Context) (*HeatRulesPage, error) {
 // SaveHeatRules changes the heat's numbers; the next run of the worker
 // (five minutes at most) works every post out again by them.
 func (a *App) SaveHeatRules(ctx context.Context, actor AdminActor, r HeatRules) (HeatRules, error) {
+	defer a.PlazaChanged()
 	if err := r.check(); err != nil {
 		return r, err
 	}

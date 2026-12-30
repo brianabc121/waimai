@@ -900,6 +900,7 @@ var recoHandTravel = []string{"local", "country", "any"}
 // What is set by hand stays when the post is worked out again. Each change
 // is written to the platform's log.
 func (a *App) SaveRecoPost(ctx context.Context, actor AdminActor, id int64, in RecoPostIn, lang string) (*RecoPost, error) {
+	defer a.PlazaChanged()
 	if in.Travel != "" && !slices.Contains(recoHandTravel, in.Travel) {
 		return nil, ErrValidation("unknown travel")
 	}
@@ -1009,6 +1010,9 @@ func (a *App) SaveRecoPost(ctx context.Context, actor AdminActor, id int64, in R
 			if _, err := tx.Exec(ctx, `UPDATE posts SET tagged_at = NULL WHERE id=$1`, id); err != nil {
 				return err
 			}
+		}
+		if err := recoPoolsOver(ctx, tx, 0); err != nil {
+			return err
 		}
 		return adminAudit(ctx, tx, actor, "community.reco_post", "post", id, changes)
 	})

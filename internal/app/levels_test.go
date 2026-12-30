@@ -461,8 +461,14 @@ func TestLevelMonthlyReview(t *testing.T) {
 	need(t)
 	ctx, a := context.Background(), testApp
 	// three reviews a month apart, none of them 28 days after the one before
+	// and before them a day's run that is not a 1st's (on the last day of a
+	// month the next run is one)
+	day := levelClock(0)
+	if day.In(levels.Manila).Day() == 1 {
+		day = levelClock(1)
+	}
 	first := levelMonth(0, 0)
-	for m := first.In(levels.Manila).Month(); m == time.January || m == time.February; m = first.In(levels.Manila).Month() {
+	for m := first.In(levels.Manila).Month(); m == time.January || m == time.February || first.Before(day); m = first.In(levels.Manila).Month() {
 		first = first.AddDate(0, 1, 0)
 	}
 	month := func(n int) time.Time { return first.AddDate(0, n, 0) }
@@ -493,7 +499,7 @@ func TestLevelMonthlyReview(t *testing.T) {
 	noErr(t, err)
 
 	// a day's run that is not the 1st's reviews nobody
-	levelRunAt(t, levelClock(0), long, fresh, frozen)
+	levelRunAt(t, day, long, fresh, frozen)
 	if u := leveled(t, "a day's run", long, 3, 30); u.WarnAt != nil {
 		t.Fatalf("a day's run told them: %s", toJSON(t, u))
 	}

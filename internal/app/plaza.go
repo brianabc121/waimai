@@ -605,7 +605,7 @@ func (a *App) PlazaFeed(ctx context.Context, v PostViewer, plazaID int64, q Plaz
 	if err != nil {
 		return nil, err
 	}
-	p, err := loadPlaza(ctx, a.DB, plazaID)
+	p, stores, err := a.plazaCity(ctx, plazaID)
 	if err != nil {
 		return nil, err
 	}
@@ -615,7 +615,7 @@ func (a *App) PlazaFeed(ctx context.Context, v PostViewer, plazaID int64, q Plaz
 	if (p.Mode == "closed" || p.Open == "off") && !v.Platform {
 		return nil, errPlazaClosedOut
 	}
-	hr, err := readHeatRules(ctx, a.DB)
+	hr, err := a.heatRules(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -632,14 +632,10 @@ func (a *App) PlazaFeed(ctx context.Context, v PostViewer, plazaID int64, q Plaz
 	}
 	if v.CustomerID != 0 && q.Offset == 0 && q.Cursor == "" && !far {
 		// an account of the platform reading another city stays in its own (docs/OPS_API_DESIGN.md YY11)
-		if _, err := a.DB.Exec(ctx, `UPDATE community_profiles SET plaza_id=$2 WHERE customer_id=$1
+		if _, err := a.DB.Exec(ctx, `UPDATE community_profiles SET plaza_id=$2 WHERE customer_id=$1 AND plaza_id IS DISTINCT FROM $2
 			AND customer_id NOT IN (SELECT c.id FROM customers c WHERE c.id = $1 AND c.ops_at IS NOT NULL)`, v.CustomerID, plazaID); err != nil {
 			return nil, err
 		}
-	}
-	stores, _, err := plazaStores(ctx, a.DB, plazaID)
-	if err != nil {
-		return nil, err
 	}
 	// the lists of 热门 (RC33): a city that takes nothing from afar has its own alone
 	if hr.HotTab {
@@ -882,6 +878,12 @@ type plazaParts struct {
 	// posts from other countries at all (RC15, RC17)
 	langs    []string
 	abroadOK bool
+	// asked: inCircle, home, who and abroad were worked out once for each
+	// post already, and are columns of p (recoKnown.ask)
+	asked bool
+	// trial: the argument that has the numbers of the posts asked of for the
+	// places of the new ones on trial, where they are known ("": they are not)
+	trial string
 }
 
 // plazaClauses starts them for a city and a reader.
@@ -908,17 +910,26 @@ func (cs *plazaParts) with(arg func(any) string) *plazaParts {
 // inCircle: in the city's circle. One rule for what is in a circle
 // (circleKm, review 2e50bcc L04).
 func (cs *plazaParts) inCircle() string {
+	if cs.asked {
+		return `p.in_circle`
+	}
 	return circleSQL("p.lat", "p.lng", *cs.p.Center, float64(cs.p.RadiusKm), cs.arg)
 }
 
 // home: in the city's country (§6.6).
 func (cs *plazaParts) home() string {
+	if cs.asked {
+		return `p.at_home`
+	}
 	return `p.plaza_id IN (SELECT z.id FROM plazas z WHERE z.country_code = (SELECT x.country_code FROM plazas x WHERE x.id = $1))`
 }
 
 // who: a customer's where the country lets them write, a store's while it
 // is in the mall (the city's own stores are).
 func (cs *plazaParts) who() string {
+	if cs.asked {
+		return `p.who_ok`
+	}
 	return `((p.author = 'customer' AND $3) OR (p.author = 'brand' AND (p.branch_id = ANY($2)
 		OR p.branch_id IN (SELECT b.id FROM branches b WHERE ` + plazaStoreSQL + `))))`
 }
@@ -928,6 +939,9 @@ func (cs *plazaParts) who() string {
 func (cs *plazaParts) abroad() string {
 	if !cs.abroadOK {
 		return `false`
+	}
+	if cs.asked {
+		return `p.from_abroad`
 	}
 	return `(p.lang = ANY(` + cs.arg(cs.langs) + `) AND p.plaza_id IN (SELECT z.id FROM plazas z
 		WHERE z.country_code <> ` + cs.arg(cs.p.Country) + ` AND NOT z.country_code = ANY(` + cs.arg(cs.hr.outOff()) + `)))`

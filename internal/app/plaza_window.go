@@ -45,6 +45,8 @@ type plazaNewest struct {
 	p *plazaInfo
 	// after: where the last window ended (ID 0: at the newest)
 	after plazaKey
+	// since: only what went out after that (none: all there are)
+	since time.Time
 	// left: of the last window, what was not looked at yet; first: all of the first one
 	left, first []int64
 	reads       int
@@ -87,6 +89,9 @@ func (w *plazaNewest) read(ctx context.Context) error {
 	if w.after.ID != 0 {
 		at, id := args.add(w.after.At), args.add(w.after.ID)
 		then = ` AND i.publish_at <= ` + at + ` AND (i.publish_at, i.id) < (` + at + `, ` + id + `)`
+	}
+	if !w.since.IsZero() {
+		then += ` AND i.publish_at > ` + args.add(w.since)
 	}
 	n := args.add(plazaWindow)
 	rows, err := w.q.Query(ctx, `SELECT x.id, x.publish_at FROM `+from+` CROSS JOIN LATERAL (
@@ -191,17 +196,26 @@ func plazaPicked(ctx context.Context, q Querier, kind string, p *plazaInfo) (ids
 }
 
 // makePlazaPicks makes the lists anew: after the heat was worked out, for
-// what is good changes with it alone. Only what changed is written.
-func (a *App) makePlazaPicks(ctx context.Context, passViews int) error {
+// what is good, and what did well enough at home to travel (kind travel),
+// changes with it alone. Only what changed is written.
+func (a *App) makePlazaPicks(ctx context.Context, rr RecoRules) error {
 	_, err := a.DB.Exec(ctx, `WITH picked AS MATERIALIZED (
-			SELECT z.id AS plaza_id, x.id AS post_id FROM plazas z CROSS JOIN LATERAL (
+			SELECT 'good' AS kind, z.id AS plaza_id, x.id AS post_id FROM plazas z CROSS JOIN LATERAL (
 				SELECT p.id FROM posts p WHERE p.plaza_id = z.id AND p.status = 'published' AND p.plaza = 'in'
 					AND p.publish_at > now() - interval '`+plazaGoodDays+` days'
 				ORDER BY `+plazaGoodOrder(`$1::int`)+` LIMIT $2) x
+			UNION ALL
+			SELECT 'travel', z.id, x.id FROM plazas z CROSS JOIN LATERAL (
+				SELECT p.id FROM posts p WHERE p.plaza_id = z.id AND p.travel IN ('country', 'any') AND p.status = 'published' AND p.plaza = 'in'
+					AND p.publish_at > now() - interval '90 days' AND p.heat_views >= $1::int AND p.heat_q >= $3::int
+				ORDER BY p.heat_q DESC, p.heat DESC, p.id DESC LIMIT $2) x
 		), gone AS (
-			DELETE FROM plaza_picks g WHERE g.kind = 'good' AND NOT EXISTS (SELECT 1 FROM picked n WHERE n.plaza_id = g.plaza_id AND n.post_id = g.post_id)
+			DELETE FROM plaza_picks g WHERE NOT EXISTS (SELECT 1 FROM picked n WHERE n.kind = g.kind AND n.plaza_id = g.plaza_id AND n.post_id = g.post_id)
+		), made AS (
+			INSERT INTO community_settings (id, picks_at, picks_views, picks_q) VALUES (true, now(), $1::int, $3::int)
+			ON CONFLICT (id) DO UPDATE SET picks_at = excluded.picks_at, picks_views = excluded.picks_views, picks_q = excluded.picks_q
 		)
-		INSERT INTO plaza_picks (kind, plaza_id, post_id) SELECT 'good', n.plaza_id, n.post_id FROM picked n
-		ON CONFLICT DO NOTHING`, passViews, plazaPicksMax)
+		INSERT INTO plaza_picks (kind, plaza_id, post_id) SELECT n.kind, n.plaza_id, n.post_id FROM picked n
+		ON CONFLICT DO NOTHING`, rr.PassViews, plazaPicksMax, int(rr.PassQ*100))
 	return err
 }

@@ -1116,6 +1116,38 @@ func SetPlazaWindowForTest(size, times int) func() {
 	return func() { plazaWindow, plazaWindows = n, k }
 }
 
+// The lists of what may travel are made with the heat, of posts that go by
+// their numbers of then: tests write the numbers themselves, and have the
+// posts themselves asked unless they say otherwise (SetRecoTogetherForTest).
+// So do they have "推荐" found anew each time it is opened (SetRecoAgainForTest).
+func init() {
+	plazaPicksFor, recoReopen = 0, 0
+}
+
+// SetRecoAgainForTest has "推荐" opened again go on with what was found for
+// so long, until the function it answers with is called.
+func SetRecoAgainForTest(reopen time.Duration) func() {
+	d := recoReopen
+	recoReopen = reopen
+	return func() { recoReopen = d }
+}
+
+// SetRecoTogetherForTest has the places "推荐" finds its candidates in asked
+// all at once, of so many posts at the head of each (docs/PLAZA_PERF_DESIGN.md
+// PF13), going by the lists made with the heat or not; or (0) each by
+// itself, of all there are; until the function it answers with is called.
+func SetRecoTogetherForTest(lead int, lists bool) func() {
+	l, on, d := recoLead, recoTogether, plazaPicksFor
+	recoTogether = lead > 0
+	if lead > 0 {
+		recoLead = lead
+	}
+	if plazaPicksFor = 0; lists {
+		plazaPicksFor = time.Hour
+	}
+	return func() { recoLead, recoTogether, plazaPicksFor = l, on, d }
+}
+
 // RecoFoundForTest is what "推荐" of a city finds for a reader before it is
 // mixed: each post with the place it was found in, in that order, and
 // whether there is more than was taken.
@@ -1142,7 +1174,7 @@ func (a *App) RecoFoundForTest(ctx context.Context, v PostViewer, plazaID int64,
 	}
 	var out []string
 	for _, c := range pool.C {
-		out = append(out, fmt.Sprintf("%s %d %s %.3f", c.Src, c.ID, c.Ring, c.Q))
+		out = append(out, fmt.Sprintf("%s %d %s %.3f %v%s", c.Src, c.ID, c.Ring, c.Q, c.Trial, c.By))
 	}
 	return out, pool.Capped, nil
 }
@@ -1153,7 +1185,7 @@ func (a *App) MakePlazaPicksForTest(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return a.makePlazaPicks(ctx, rr.PassViews)
+	return a.makePlazaPicks(ctx, rr)
 }
 
 // HeatOfDirtyForTest is the heat's run between two full ones: only the

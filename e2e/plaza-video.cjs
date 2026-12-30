@@ -153,9 +153,12 @@ try {
   expect(JSON.stringify((await flying(anyone)).list.map(c => c.x)) === JSON.stringify(one.list.map(c => c.x)), 'paused, they stand still')
   // dragged on: what was written about 0:05 is there, at its second
   await anyone.locator(tid('player-seek')).fill('6')
-  await anyone.waitForFunction(() => [...document.querySelectorAll('[data-testid=player-talk] span')].some(e => e.textContent.startsWith('0:05') && e.getBoundingClientRect().left < 380))
+  // (they are put there anew as the seeking begins and once more as it ends: where it is is read as it is found)
+  const c = await (await anyone.waitForFunction(() => {
+    const e = [...document.querySelectorAll('[data-testid=player-talk] span')].find(e => e.textContent.startsWith('0:05')), r = e?.getBoundingClientRect()
+    return r && r.width > 0 && r.left < 380 && { x: r.left, y: r.top }
+  })).jsonValue()
   // a press on one is a press on the video
-  const c = await anyone.locator(`${tid('player-talk')} span`, { hasText: '0:05' }).boundingBox()
   await anyone.mouse.click(Math.min(380, c.x + 10), c.y + 8)
   await anyone.waitForFunction(() => { const v = document.querySelector('[data-testid=player-video]'); return !v.paused || v.ended })
   // off, and off it stays on this device; on again with the key

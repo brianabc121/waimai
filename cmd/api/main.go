@@ -42,6 +42,7 @@ func main() {
 		log.Print("WARNING: APP_SECRET is the development default.")
 	}
 
+	a.KeepPlaza(httpapi.KeepsPages(cfg))
 	go a.WatchSettings(ctx, log.Printf)
 
 	hub := httpapi.NewHub()

@@ -250,6 +250,7 @@ func (a *App) MeetupCountries(ctx context.Context) ([]MeetupCountry, error) {
 
 // SetMeetupCountry sets a country's switch: those there go on as they are.
 func (a *App) SetMeetupCountry(ctx context.Context, actor AdminActor, cc, mode string) error {
+	defer a.PlazaChanged()
 	cc = strings.ToUpper(strings.TrimSpace(cc))
 	if len(cc) != 2 || !slices.Contains([]string{"open", "stores", "off"}, mode) {
 		return ErrValidation("a country code and open, stores or off")

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"math"
 	"slices"
@@ -319,7 +320,9 @@ func (a *App) postSimilarAt(ctx context.Context, now time.Time, mode int) (int, 
 		// for anew had (either way round)
 		var redo []int64
 		if all {
-			if _, err := tx.Exec(ctx, `DELETE FROM post_similar`); err != nil {
+			// only what changed is written: from one day to the next that is
+			// a small part of them (docs/PLAZA_PERF_DESIGN.md PF16)
+			if pairs, err = simChanges(ctx, tx, pairs); err != nil {
 				return err
 			}
 			counted := map[int64]bool{}
@@ -372,6 +375,47 @@ func (a *App) postSimilarAt(ctx context.Context, now time.Time, mode int) (int, 
 		return err
 	})
 	return done, err
+}
+
+// simChanges takes out of post_similar what is not in pairs, which are all
+// there is to be, and answers with those of them that are not there yet, or
+// not with the same numbers.
+func simChanges(ctx context.Context, tx pgx.Tx, pairs []simPair) ([]simPair, error) {
+	order := func(a, b simPair) int { return cmp.Or(cmp.Compare(a.Post, b.Post), cmp.Compare(a.Other, b.Other)) }
+	slices.SortFunc(pairs, order)
+	var change []simPair
+	var posts, others []int64
+	i := 0
+	if err := rowsEach(ctx, tx, `SELECT post_id, other_id, sim, common FROM post_similar ORDER BY post_id, other_id`, nil, func(rows pgx.Rows) error {
+		var had simPair
+		var sim float32
+		if err := rows.Scan(&had.Post, &had.Other, &sim, &had.Common); err != nil {
+			return err
+		}
+		for ; i < len(pairs) && order(pairs[i], had) < 0; i++ {
+			change = append(change, pairs[i])
+		}
+		if i == len(pairs) || order(pairs[i], had) != 0 {
+			posts, others = append(posts, had.Post), append(others, had.Other)
+			return nil
+		}
+		if float32(pairs[i].Sim) != sim || pairs[i].Common != had.Common {
+			change = append(change, pairs[i])
+		}
+		i++
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	const step = 5000
+	for j := 0; j < len(posts); j += step {
+		end := min(j+step, len(posts))
+		if _, err := tx.Exec(ctx, `DELETE FROM post_similar s USING unnest($1::bigint[], $2::bigint[]) AS x(post_id, other_id)
+			WHERE s.post_id = x.post_id AND s.other_id = x.other_id`, posts[j:end], others[j:end]); err != nil {
+			return nil, err
+		}
+	}
+	return append(change, pairs[i:]...), nil
 }
 
 // ---- a reader's last few posts ----

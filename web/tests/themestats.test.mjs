@@ -10,13 +10,14 @@ globalThis.requestAnimationFrame = (fn) => setTimeout(fn, 0)
 const { endTheme, openTheme, themeAdded, themeBroke, themeCheckout, themeDrawn, themeFellBack } = await import('../src/themes/stats.ts')
 
 const body = (i) => JSON.parse(sent[i].init.body)
+// after the two frames themeDrawn waits for, however slow the machine (a fixed 10 ms is not)
+const frames = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))
 
 test('an open is told once, when it ends', async () => {
   openTheme('night', '1.2.0')
   themeAdded(); themeAdded(); themeCheckout()
   themeDrawn()
-  // after the two frames themeDrawn waits for, however slow the machine (a fixed 10 ms is not)
-  await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))
+  await frames()
   assert.equal(sent.length, 0, 'nothing while the page is on screen')
   endTheme()
   endTheme()
@@ -63,7 +64,7 @@ test('a store page opened after other pages of the app is timed from when it was
   const opened = performance.now()
   m.openTheme('mart', '1.0.0')
   m.themeDrawn()
-  await sleep(10)
+  await frames()
   m.endTheme()
   const ms = body(0).e[0].ms[0]
   assert.ok(ms < opened, `counted from the open (${ms} ms), not from the start of the tab ${Math.round(opened)} ms before`)
@@ -75,7 +76,7 @@ test('the page a tab starts with is timed from the tab’s start', async () => {
   const opened = performance.now()
   m.openTheme('mart', '1.0.0')
   m.themeDrawn()
-  await sleep(10)
+  await frames()
   m.endTheme()
   // sent in whole milliseconds: drawn within the same one, it can round to below the open
   assert.ok(body(0).e[0].ms[0] >= Math.round(opened))
@@ -89,11 +90,11 @@ test('a page drawn behind another tab is told without a time', async () => {
     sent.length = 0
     m.openTheme('mart', '1.0.0')
     m.themeDrawn()
-    await sleep(10)
+    await frames()
     // looked at only now: the frames come, minutes after it was drawn
     globalThis.document.visibilityState = 'visible'
     m.themeDrawn()
-    await sleep(10)
+    await frames()
     m.endTheme()
     assert.equal(sent.length, 1)
     assert.deepEqual(body(0).e[0].ms, [])

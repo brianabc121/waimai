@@ -53,3 +53,26 @@ func TestR13B10NginxLetsTheBigOpsCallsThrough(t *testing.T) {
 		}
 	}
 }
+
+// What readers saw of the plaza is reported at an address that ends as the
+// live streams' do, and does not take one of their places at Nginx
+// (docs/PLAZA_PERF_DESIGN.md PF16).
+func TestPlazaPerfNginxReportsApartFromStreams(t *testing.T) {
+	const file = "../../deploy/nginx.conf"
+	locs := nginxLocations(t, file)
+	conf, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for path, stream := range map[string]bool{"/api/v1/posts/events": false, "/api/v1/customer/events": true, "/api/v1/merchant/branches/3/events": true} {
+		l := nginxPick(locs, path)
+		block := string(conf)[strings.Index(string(conf), "location "+strings.TrimLeft(l.mod+" ", " ")+l.pattern+" {"):]
+		block = block[:strings.Index(block, "\n    }")]
+		if got := strings.Contains(block, "limit_conn sse"); got != stream {
+			t.Errorf("%s is under %s %s: counted among the live streams %v", path, l.mod, l.pattern, got)
+		}
+		if !stream && l.body < 10<<10 {
+			t.Errorf("%s takes %d bytes at most", path, l.body)
+		}
+	}
+}

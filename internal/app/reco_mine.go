@@ -293,7 +293,7 @@ func (a *App) SaveRecoMine(ctx context.Context, customerID int64, in RecoMineIn,
 			// nothing in them
 			return tasteForget(ctx, tx, customerID, true)
 		}
-		return nil
+		return recoPoolsOver(ctx, tx, customerID)
 	})
 	if err != nil {
 		return nil, err
@@ -393,6 +393,9 @@ func (a *App) RecoPick(ctx context.Context, customerID int64, ids []int, lang st
 			return err
 		}
 		rest := slices.DeleteFunc(slices.Clone(refs), func(id int64) bool { return slices.Contains(have, id) })
+		if err := recoPoolsOver(ctx, tx, customerID); err != nil {
+			return err
+		}
 		return tasteRefs(ctx, tx, rr, customerID, "tag", rest, rr.Acts["pick"], true)
 	})
 	if err != nil {
@@ -413,6 +416,9 @@ func (a *App) RecoDrop(ctx context.Context, customerID int64, kind string, id in
 		customerID, kind, id); err != nil {
 		return nil, err
 	}
+	if err := recoPoolsOver(ctx, a.DB, customerID); err != nil {
+		return nil, err
+	}
 	return a.RecoMineOf(ctx, customerID, lang)
 }
 
@@ -421,8 +427,10 @@ func (a *App) RecoUnmute(ctx context.Context, customerID int64, tagID int64, lan
 		if _, err := tx.Exec(ctx, `UPDATE customer_interests SET muted_until = NULL WHERE customer_id = $1 AND kind = 'tag' AND ref_id = $2`, customerID, tagID); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `DELETE FROM post_feedback WHERE customer_id = $1 AND kind = 'tag' AND tag_id = $2`, customerID, tagID)
-		return err
+		if _, err := tx.Exec(ctx, `DELETE FROM post_feedback WHERE customer_id = $1 AND kind = 'tag' AND tag_id = $2`, customerID, tagID); err != nil {
+			return err
+		}
+		return recoPoolsOver(ctx, tx, customerID)
 	})
 	if err != nil {
 		return nil, err
@@ -442,10 +450,12 @@ func (a *App) RecoUnquiet(ctx context.Context, customerID, id int64, lang string
 			}
 			return err
 		}
-		_, err := tx.Exec(ctx, `DELETE FROM post_feedback fb WHERE fb.customer_id = $1 AND fb.kind = 'author' AND fb.post_id IN (
+		if _, err := tx.Exec(ctx, `DELETE FROM post_feedback fb WHERE fb.customer_id = $1 AND fb.kind = 'author' AND fb.post_id IN (
 			SELECT p.id FROM posts p WHERE CASE WHEN $2 = 'b' THEN p.author = 'brand' AND p.brand_id = $3 ELSE p.author = 'customer' AND p.customer_id = $3 END)`,
-			customerID, kind, author)
-		return err
+			customerID, kind, author); err != nil {
+			return err
+		}
+		return recoPoolsOver(ctx, tx, customerID)
 	})
 	if err != nil {
 		return nil, err
@@ -524,6 +534,9 @@ func (a *App) PostFeedback(ctx context.Context, customerID, postID int64, kind s
 				}
 				return nil
 			}
+			return err
+		}
+		if err := recoPoolsOver(ctx, tx, customerID); err != nil {
 			return err
 		}
 		ak := "c"

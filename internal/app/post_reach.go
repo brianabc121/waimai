@@ -434,7 +434,7 @@ func (a *App) postHeat(ctx context.Context, all bool) (int, error) {
 	if err != nil {
 		return n, err
 	}
-	if err := a.makePlazaPicks(ctx, rr.PassViews); err != nil {
+	if err := a.makePlazaPicks(ctx, rr); err != nil {
 		return n, err
 	}
 	// what the heat was some hours ago, for the arrow of one that rises
@@ -881,6 +881,7 @@ var heatActionKinds = []string{"reach_hold", "reach_local", "heat_gamed"}
 // keeping local and "made up" are decisions the writer is told of with the
 // reason, and may appeal.
 func (a *App) SetPostReach(ctx context.Context, actor AdminActor, id int64, in ReachIn) error {
+	defer a.PlazaChanged()
 	in.Note = strings.TrimSpace(in.Note)
 	if len([]rune(in.Note)) > 300 {
 		return ErrValidation("the reason is at most 300 characters")
@@ -1026,6 +1027,9 @@ func (a *App) SetPostReach(ctx context.Context, actor AdminActor, id int64, in R
 				}
 			}
 		}
+		if err := recoPoolsOver(ctx, tx, 0); err != nil {
+			return err
+		}
 		return adminAudit(ctx, tx, actor, "community.heat_reach", "post", id,
 			map[string]any{"do": in.Do, "scope": in.Scope, "km": km, "days": in.Days, "until": until, "note": in.Note})
 	})
@@ -1137,11 +1141,11 @@ func (a *App) markFarPost(ctx context.Context, r *postRow, plazaID int64, at *La
 	if r.Status != "published" || r.lat == nil || r.lng == nil || r.reachKm <= 0 || r.PlazaID == 0 {
 		return nil
 	}
-	hr, err := readHeatRules(ctx, a.DB)
+	hr, err := a.heatRules(ctx)
 	if err != nil {
 		return err
 	}
-	z, err := loadPlaza(ctx, a.DB, plazaID)
+	z, _, err := a.plazaCity(ctx, plazaID)
 	if err == errPlazaNotFound {
 		return nil
 	}

@@ -54,6 +54,9 @@ func (s *Server) recoTags(c *gin.Context) {
 // posts that are out and not yet tagged.
 func (s *Server) runRecoTags(c *gin.Context) {
 	n, err := s.App.RunPostTags(c)
+	if err == nil {
+		err = s.App.RecoPoolsOver(c)
+	}
 	reply(c, gin.H{"tagged": n}, err)
 }
 
@@ -61,6 +64,9 @@ func (s *Server) runRecoTags(c *gin.Context) {
 // hour (the task post_similar; docs/PLAZA_RECO_DESIGN.md RC81).
 func (s *Server) runRecoSimilar(c *gin.Context) {
 	n, err := s.App.RunPostSimilar(c)
+	if err == nil {
+		err = s.App.RecoPoolsOver(c)
+	}
 	reply(c, gin.H{"counted": n}, err)
 }
 

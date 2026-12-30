@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/brianabc121/waimai/internal/app"
+	"github.com/brianabc121/waimai/internal/config"
 	"github.com/brianabc121/waimai/internal/keep"
 
 	"github.com/gin-gonic/gin"
@@ -41,6 +42,9 @@ func keepSeconds(seconds string) time.Duration {
 	}
 	return time.Duration(n) * time.Second
 }
+
+// KeepsPages says whether anything of a page is to be answered from memory.
+func KeepsPages(cfg config.Config) bool { return keepSeconds(cfg.PageCacheSeconds) > 0 }
 
 // answers keeps pages' answers as they are sent, by who asks and what for.
 type answers = keep.Store[json.RawMessage]
@@ -159,6 +163,7 @@ func (s *Server) forgetKeptOf(by []string) {
 func (s *Server) forgetAllKept() {
 	s.home.Forget(nil)
 	s.overviews.Forget(nil)
+	s.App.PlazaChanged()
 }
 
 // heard is told of the events of every process.

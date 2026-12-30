@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brianabc121/waimai/internal/app"
 	"github.com/brianabc121/waimai/internal/config"
 	"github.com/brianabc121/waimai/internal/httpapi"
 )
@@ -152,4 +153,42 @@ func TestKeptPages(t *testing.T) {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
+}
+
+// What every reading of the plaza asks for goes with the platform's kept
+// pages: whatever the platform changes, here or in another process, the next
+// reading asks the database (docs/PLAZA_PERF_DESIGN.md PF15).
+func TestPlazaRulesGoWithTheKeptPages(t *testing.T) {
+	ctx := context.Background()
+	// an app of its own, told to keep before anything reads of it
+	was := a
+	t.Cleanup(func() { a = was })
+	a = app.New(was.DB, "test-secret")
+	a.OTPDevEcho = true
+	a.KeepPlaza(true)
+	newFixture(t)
+	at(t, keepingServer(t))
+	var id int64
+	if err := a.DB.QueryRow(ctx, `INSERT INTO plazas (country_code, name, slug, center_lat, center_lng, open) VALUES ('PH', 'Kept', 'kept-' || extract(epoch FROM clock_timestamp())::bigint, 5, 119, 'on') RETURNING id`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = a.DB.Exec(ctx, `DELETE FROM plazas WHERE id = $1`, id) })
+	name := func() any {
+		return newClient(t).want(200, "", "GET", fmt.Sprintf("/plaza/%d/feed?tab=new", id), nil)["city"].(map[string]any)["name"]
+	}
+	if n := name(); n != "Kept" {
+		t.Fatalf("the city is %v", n)
+	}
+	if _, err := a.DB.Exec(ctx, `UPDATE plazas SET name = 'Renamed' WHERE id = $1`, id); err != nil {
+		t.Fatal(err)
+	}
+	if n := name(); n != "Kept" {
+		t.Fatalf("nothing is kept: the city is %v", n)
+	}
+	admin := adminClient(t)
+	bid := admin.want(200, "", "POST", "/admin/mall/banners", map[string]any{"title": "Something else", "active": false})["id"]
+	if n := name(); n != "Renamed" {
+		t.Fatalf("after a change by the platform the city is %v", n)
+	}
+	admin.want(200, "", "DELETE", fmt.Sprintf("/admin/mall/banners/%v", bid), nil)
 }
