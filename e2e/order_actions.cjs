@@ -215,6 +215,8 @@ await desk.click(tid('detail-more'))
 await desk.click(tid('assign-rider'))
 await desk.waitForSelector(`${tid('rider-list')} [data-rider=rider1]`)
 expect(await desk.locator(tid('detail-more')).evaluate(e => !e.parentElement.open), 'the menu is folded behind the dialog')
+// the focus goes into the dialog a frame after it shows; the key is only heard from there
+await desk.waitForSelector(`${tid('rider-list')}:focus`)
 await desk.keyboard.press('Escape')
 await desk.waitForSelector(tid('rider-list'), { state: 'detached' })
 expect(await desk.locator('#desk-order-detail').count() === 1, 'Esc closes the riders, not the order')

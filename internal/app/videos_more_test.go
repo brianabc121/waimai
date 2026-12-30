@@ -307,3 +307,67 @@ func TestVideoDanmaku(t *testing.T) {
 		t.Fatal("on unless switched off")
 	}
 }
+
+// A comment keeps the second of the video it was written at (docs/
+// VIDEO_DANMAKU_DESIGN.md DK16): not an answer, not past the end, not under a
+// post without a video, which are kept all the same; -1 stays among the
+// comments. Another video, and the seconds are gone.
+func TestCommentVideoAt(t *testing.T) {
+	useMem(t)
+	ctx, a := context.Background(), testApp
+	communityRules(t, func(r *app.CommunityRules) {
+		r.CommentGapSecs, r.NewHeld, r.Normal.Comments, r.New.Comments = 0, 0, 50, 50
+	})
+	s := newStore(t, false)
+	by, clip := sender(t, s), vidClip(t, 4)
+	long := func() int64 {
+		v, err := a.BeginStoreVideo(ctx, by, vidIn("copy", int64(len(clip)), 4, 1))
+		noErr(t, err)
+		sendPieces(t, by, v.ID, clip)
+		_, err = a.FinishVideo(ctx, by, v.ID, app.VideoSent{})
+		noErr(t, err)
+		noErr(t, a.RunJobs(ctx))
+		return v.ID
+	}
+	one, two := long(), long()
+	post := videoPost(t, s, "边看边写", one, nil)
+	words, err := a.CreatePosts(ctx, s.branchID, 0, app.PostIn{Body: "只有字"}, uniq("k"))
+	noErr(t, err)
+	ann := eater(t, s)
+	say := func(post int64, at *int, to int64) int64 {
+		t.Helper()
+		c, err := a.AddComment(ctx, ann, post, app.CommentIn{Body: letters(uniq("香")), VideoAt: at, ReplyTo: to})
+		noErr(t, err)
+		return c.ID
+	}
+	sec := func(n int) *int { return &n }
+	first := say(post, sec(2), 0)
+	want := map[int64]*int{first: sec(2), say(post, sec(0), 0): sec(0), say(post, sec(-1), 0): sec(-1), say(post, nil, 0): nil,
+		say(post, sec(4), 0): nil, say(post, sec(-2), 0): nil, say(post, sec(9999999999), 0): nil, say(post, sec(1), first): nil}
+	read := func(id int64, want map[int64]*int) {
+		t.Helper()
+		p, err := a.PostDetail(ctx, app.PostViewer{CustomerID: ann}, id)
+		noErr(t, err)
+		if len(p.Shown) != len(want) {
+			t.Fatalf("%d comments, want %d", len(p.Shown), len(want))
+		}
+		for _, c := range p.Shown {
+			if w := want[c.ID]; (w == nil) != (c.VideoAt == nil) || w != nil && *w != *c.VideoAt {
+				t.Fatalf("comment %d: %v, want %v", c.ID, c.VideoAt, w)
+			}
+		}
+	}
+	read(post, want)
+	plain := say(words.IDs[0], sec(1), 0)
+	read(words.IDs[0], map[int64]*int{plain: nil})
+	// its words changed, the same video: they stay
+	noErr(t, a.EditPost(ctx, s.branchID, post, app.PostIn{Body: "改了字", Media: []app.PostMedia{{T: "video", Video: one}}}))
+	read(post, want)
+	noErr(t, a.EditPost(ctx, s.branchID, post, app.PostIn{Body: "换了视频", Media: []app.PostMedia{{T: "video", Video: two}}}))
+	for id, w := range want {
+		if w != nil && *w >= 0 {
+			want[id] = nil
+		}
+	}
+	read(post, want)
+}

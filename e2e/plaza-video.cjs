@@ -3,7 +3,8 @@
 // the post is written, joined by the server and out by itself.
 // Files in the database to begin with: a video of a minute at most, made here
 // and sent through the server; a longer one asks for a part to be chosen. Its
-// comments fly over the top fifth of it (docs/VIDEO_DANMAKU_DESIGN.md).
+// comments fly over the top fifth of it, and one written while it plays at
+// that second (docs/VIDEO_DANMAKU_DESIGN.md).
 // Then an object store (MinIO): 75 seconds at 60 frames a second go in two
 // pieces; paused and gone on; the cover changed; posted before it is all
 // there ("视频准备中" in the list, on this computer's pill on another page),
@@ -167,6 +168,69 @@ try {
   expect(await flying(anyone) === null, 'off, it stays off')
   await anyone.keyboard.press('d')
   await anyone.waitForFunction(() => document.querySelectorAll('[data-testid=player-talk] span').length > 0)
+  // written while it plays: the second is kept, one's own flies at once with a frame of its own, and the comments say nothing of it
+  const second = (page) => page.evaluate(() => document.querySelector('[data-testid=player-video]').currentTime)
+  const kept = async (text) => (await api(fan, 'GET', `/posts/${told}`)).comments.find(c => c.body === text)?.video_at
+  await fan.goto(`${BASE}/p/${told}`)
+  await fan.locator(tid('player-big')).click()
+  await fan.waitForFunction(() => document.querySelector('[data-testid=player-video]').currentTime > 1.2)
+  await fan.locator(tid('detail-write')).click()
+  const chip = await fan.locator(tid('comment-fly')).innerText()
+  expect(/^会在 0:0[1-4] 飘过\s*✕$/.test(chip), 'it says when it flies: ' + chip)
+  await fan.fill(tid('comment-box'), '老板娘好热情')
+  await fan.locator(tid('comment-send')).click()
+  await fan.waitForFunction(() => [...document.querySelectorAll('[data-testid=player-talk] .mine')].some(e => e.textContent === '老板娘好热情' && e.getBoundingClientRect().left < 360))
+  await shot(fan, 'pv0-danmaku-mine')
+  expect(await kept('老板娘好热情') === Number(chip.match(/0:0(\d)/)[1]), 'the second it was opened at: ' + await kept('老板娘好热情'))
+  expect(await fan.getByText(/▶ ?0:/).count() === 0, 'no second among the comments')
+  // a press on it: among the comments only. A time in the words goes before the one it was opened at
+  await fan.locator(tid('player-seek')).fill('2')
+  await fan.locator(tid('detail-write')).click()
+  await fan.fill(tid('comment-box'), '0:07 收尾了')
+  expect(/0:07/.test(await fan.locator(tid('comment-fly')).innerText()), 'the time in the words')
+  await fan.locator(tid('comment-fly')).click()
+  expect(/只留在评论区/.test(await fan.locator(tid('comment-fly')).innerText()), 'it stays there only')
+  await fan.locator(tid('comment-send')).click()
+  await fan.waitForSelector(tid('comment-sheet'), { state: 'detached' })
+  expect(await kept('0:07 收尾了') === -1, 'kept among the comments: ' + await kept('0:07 收尾了'))
+  // others: at that second, with no frame
+  await anyone.reload()
+  await anyone.locator(tid('player-big')).click()
+  await anyone.waitForFunction(() => document.querySelector('[data-testid=player-video]').readyState > 1)
+  await anyone.locator(tid('player-seek')).fill('6')
+  await anyone.waitForFunction(() => [...document.querySelectorAll('[data-testid=player-talk] span')].some(e => e.textContent === '老板娘好热情'))
+  expect(await anyone.locator(`${tid('player-talk')} .mine`).count() === 0, 'the frame is for its writer')
+  expect(!(await flying(anyone)).list.some(c => c.s.includes('收尾')), 'the one kept back does not fly')
+  // a computer in full screen writes in the bar
+  const desk = watch(await (await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'zh-CN', deviceScaleFactor: 1, storageState: await fan.context().storageState() })).newPage())
+  await desk.goto(`${BASE}/p/${told}`)
+  await desk.locator(tid('player-big')).click()
+  expect(await desk.locator(tid('player-say')).count() === 0, 'there is a box beside it')
+  await desk.locator(tid('player-full')).click()
+  await desk.locator(tid('player-say')).fill('全屏里写的')
+  await desk.keyboard.press('Enter')
+  await desk.waitForFunction(() => [...document.querySelectorAll('[data-testid=player-talk] .mine')].some(e => e.textContent === '全屏里写的' && e.getBoundingClientRect().left < innerWidth - 40))
+  expect(await desk.evaluate(() => !!document.fullscreenElement) && await kept('全屏里写的') >= 0, 'written without leaving it')
+  await shot(desk, 'pv0-danmaku-full')
+  await desk.context().close()
+  // an iPhone gives a page no whole screen: the player fills it, and goes on
+  const apple = await open({ width: 390, height: 844 })
+  await apple.addInitScript(() => { delete Element.prototype.requestFullscreen; delete Element.prototype.webkitRequestFullscreen })
+  await apple.goto(`${BASE}/p/${told}`)
+  await apple.locator(tid('player-big')).click()
+  await apple.waitForFunction(() => document.querySelectorAll('[data-testid=player-talk] span').length > 0)
+  const before = await second(apple)
+  await apple.locator(tid('player-full')).click()
+  await apple.waitForFunction(() => { const r = document.querySelector('[data-testid=video-player]').getBoundingClientRect(); return r.left === 0 && r.top === 0 && r.width === innerWidth && r.height === innerHeight })
+  await apple.waitForFunction(() => { const b = document.querySelector('[data-testid=player-talk]').getBoundingClientRect(); return b.width === innerWidth && b.top > 100 && document.querySelectorAll('[data-testid=player-talk] span').length > 0 })
+  const big = await flying(apple)
+  expect(Math.abs(big.over) < 1.5 && Math.abs(big.high - 0.2) < 0.01 && big.t >= before, 'over the picture there too, and it went on: ' + JSON.stringify(big))
+  expect(await apple.evaluate(() => { const b = document.querySelector('[data-testid=player-full]').getBoundingClientRect(); return document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)?.closest('[data-testid=player-full]') !== null }), 'nothing of the page is over its bar')
+  await shot(apple, 'pv0-danmaku-iphone')
+  await apple.locator(tid('player-full')).click()
+  await apple.waitForFunction(() => document.querySelector('[data-testid=video-player]').getBoundingClientRect().height < innerHeight / 2 && !document.documentElement.style.overflow)
+  await apple.context().close()
+  step('written while it plays it flies at that second, at once for its writer; kept back with a press; in full screen on a computer from the bar; an iPhone\'s whole screen has them too')
   // the platform's switch takes them, and the button, away from everyone
   await admin.goto(BASE + '/admin/community/videos')
   await admin.uncheck(tid('vd-danmaku'))

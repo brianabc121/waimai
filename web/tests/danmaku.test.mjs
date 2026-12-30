@@ -65,6 +65,17 @@ test('no free row: three seconds late at most, or left out', () => {
   assert.ok(lay(Array.from({ length: 40 }, (_, i) => ({ id: i + 1, text: '没有时间 ' + i })), { secs: 20 }).list.length < 12)
 })
 
+test('one\'s own comes first, and waits for its row', () => {
+  const crowd = Array.from({ length: 30 }, (_, i) => ({ id: i + 1, text: '一二三四五六七八九十' + i, at: 10 }))
+  const p = lay([...crowd, { id: 99, text: '我写的', at: 10, mine: true }])
+  assert.equal(where(p, 99).start, 10)
+  // nothing free while two fly: later than three seconds, but there
+  const keep = [0, 1].map(row => ({ id: 200 + row, s: '长', w: 390, row, start: 10 }))
+  const late = where(lay([{ id: 99, text: '我写的', at: 10.5, mine: true }, { id: 98, text: '别人的', at: 10.5 }], { keep }), 99)
+  assert.ok(late.start > 13.5, String(late.start))
+  assert.equal(where(lay([{ id: 98, text: '别人的', at: 10.5 }], { keep }), 98), undefined)
+})
+
 test('watched faster they come at the same second and fly no faster', () => {
   const talk = [{ id: 1, text: '香', at: 10 }]
   const one = lay(talk), two = lay(talk, { rate: 2 })

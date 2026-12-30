@@ -831,6 +831,9 @@ func (a *App) EditCustomerPost(ctx context.Context, customerID, postID int64, in
 		// changed while hot, it goes back to its city (docs/PLAZA_HEAT_DESIGN.md
 		// §10); saved as it was, or with another topic only, it stays
 		// (review d70f746 B24-13)
+		if err := otherVideo(ctx, tx, postID, raw, media); err != nil {
+			return err
+		}
 		if in.Body != wasBody || !sameMedia(raw, media) {
 			if err := heatEdited(ctx, tx, postID); err != nil {
 				return err
