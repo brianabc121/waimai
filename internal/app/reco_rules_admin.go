@@ -344,6 +344,7 @@ func (a *App) RecoRulesOf(ctx context.Context) (*RecoRulesPage, error) {
 // wait for). What a reader's pool holds was found by the old ones and
 // lasts PoolMinutes at most.
 func (a *App) SaveRecoRules(ctx context.Context, actor AdminActor, in RecoRulesIn) (RecoRules, error) {
+	defer a.PlazaChanged()
 	r := in.RecoRules
 	if err := in.whole(); err != nil {
 		return r, err

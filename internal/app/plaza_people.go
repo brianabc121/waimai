@@ -315,8 +315,10 @@ func (a *App) Block(ctx context.Context, customerID int64, handle string, on boo
 		return ErrValidation("this is your own page")
 	}
 	if !on {
-		_, err := a.DB.Exec(ctx, `DELETE FROM customer_blocks WHERE customer_id=$1 AND blocked_id=$2`, customerID, id)
-		return err
+		if _, err := a.DB.Exec(ctx, `DELETE FROM customer_blocks WHERE customer_id=$1 AND blocked_id=$2`, customerID, id); err != nil {
+			return err
+		}
+		return recoPoolsOver(ctx, a.DB, customerID)
 	}
 	var n int
 	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM customer_blocks WHERE customer_id=$1`, customerID).Scan(&n); err != nil {
@@ -338,8 +340,10 @@ func (a *App) Block(ctx context.Context, customerID int64, handle string, on boo
 // HideBrand hides a store's posts from the customer in the plaza ("不看这家店"), or shows them again.
 func (a *App) HideBrand(ctx context.Context, customerID, brandID int64, on bool) error {
 	if !on {
-		_, err := a.DB.Exec(ctx, `DELETE FROM customer_hidden_brands WHERE customer_id=$1 AND brand_id=$2`, customerID, brandID)
-		return err
+		if _, err := a.DB.Exec(ctx, `DELETE FROM customer_hidden_brands WHERE customer_id=$1 AND brand_id=$2`, customerID, brandID); err != nil {
+			return err
+		}
+		return recoPoolsOver(ctx, a.DB, customerID)
 	}
 	tag, err := a.DB.Exec(ctx, `INSERT INTO customer_hidden_brands (customer_id, brand_id) SELECT $1, id FROM brands WHERE id=$2
 		ON CONFLICT DO NOTHING`, customerID, brandID)

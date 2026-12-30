@@ -90,22 +90,18 @@ func (a *App) PostMore(ctx context.Context, v PostViewer, id int64, offset int, 
 	if base.PlazaID == 0 || base.Status != "published" {
 		return out, nil
 	}
-	p, err := loadPlaza(ctx, a.DB, base.PlazaID)
+	p, stores, err := a.plazaCity(ctx, base.PlazaID)
 	if err == errPlazaNotFound || err == nil && (p.Mode == "closed" || p.Open == "off") && !v.Platform {
 		return out, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	hr, err := readHeatRules(ctx, a.DB)
+	hr, err := a.heatRules(ctx)
 	if err != nil {
 		return nil, err
 	}
-	rr, err := readRecoRules(ctx, a.DB)
-	if err != nil {
-		return nil, err
-	}
-	stores, _, err := plazaStores(ctx, a.DB, p.ID)
+	rr, err := a.recoRules(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -296,7 +292,7 @@ func (a *App) PostMore(ctx context.Context, v PostViewer, id int64, offset int, 
 		g := plazaGrid(*at)
 		reader = &g
 	case from != 0 && from != p.ID:
-		z, err := loadPlaza(ctx, a.DB, from)
+		z, _, err := a.plazaCity(ctx, from)
 		if err != nil && err != errPlazaNotFound {
 			return nil, err
 		}

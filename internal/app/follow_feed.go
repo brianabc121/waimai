@@ -208,7 +208,7 @@ const followMixMax = 20
 // it is from past the city (far): one in the city's circle, or of the city
 // itself where it has no middle, is not.
 func (a *App) followMix(ctx context.Context, customerID int64, p *plazaInfo, stores []int64) ([]*postRow, int, error) {
-	rules, err := readFollowRules(ctx, a.DB)
+	rules, err := a.followRules(ctx)
 	if err != nil || rules.Mix <= 0 || rules.MixHours <= 0 {
 		return nil, 0, err
 	}
@@ -336,7 +336,7 @@ func (a *App) followState(ctx context.Context, customerID int64) (seen *time.Tim
 // rules say and no further. More than three in a row of one account are
 // marked tucked away; the page shows "还有 N 条" in their place (GS28).
 func (a *App) Following(ctx context.Context, v PostViewer, q FollowingQuery) (*FollowingPage, error) {
-	rules, err := readFollowRules(ctx, a.DB)
+	rules, err := a.followRules(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -559,7 +559,7 @@ func (a *App) FollowingStrip(ctx context.Context, customerID int64) (*FollowStri
 	if customerID == 0 {
 		return out, nil
 	}
-	rules, err := readFollowRules(ctx, a.DB)
+	rules, err := a.followRules(ctx)
 	if err != nil {
 		return nil, err
 	}

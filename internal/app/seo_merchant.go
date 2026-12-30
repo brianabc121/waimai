@@ -325,6 +325,7 @@ type SEOCityIn struct {
 // show up there), or lets it in again; what changed is told to search
 // engines on the next run.
 func (a *App) SaveSEOCity(ctx context.Context, actor AdminActor, plazaID int64, in SEOCityIn) error {
+	defer a.PlazaChanged()
 	return a.inTx(ctx, func(tx pgx.Tx) error {
 		var market, plaza bool
 		err := tx.QueryRow(ctx, `SELECT seo_market_off, seo_plaza_off FROM plazas WHERE id=$1 FOR UPDATE`, plazaID).Scan(&market, &plaza)

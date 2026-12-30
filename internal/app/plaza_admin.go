@@ -236,6 +236,7 @@ var errPlazaSlugTaken = Err(http.StatusConflict, "PLAZA_SLUG_TAKEN", "another ci
 
 // SavePlaza names a city in each language and opens or closes it (§10.2).
 func (a *App) SavePlaza(ctx context.Context, actor AdminActor, id int64, in PlazaIn) error {
+	defer a.PlazaChanged()
 	in.Name = strings.TrimSpace(in.Name)
 	if in.Name == "" || utf8.RuneCountInString(in.Name) > 60 {
 		return ErrValidation("a city's name is 1 to 60 characters")
@@ -315,6 +316,7 @@ type PlazaStateIn struct {
 
 // SetPlazaState puts a city in a state (§12.4): normal, slow, strict, readonly.
 func (a *App) SetPlazaState(ctx context.Context, actor AdminActor, id int64, in PlazaStateIn) error {
+	defer a.PlazaChanged()
 	if !slices.Contains([]string{"normal", "slow", "strict", "readonly"}, in.State) {
 		return ErrValidation("unknown state")
 	}
@@ -346,6 +348,7 @@ var errPlazaMergeLooser = Err(http.StatusConflict, "PLAZA_MERGE_RESTRICTED",
 // The city stays as the platform made it: it is never merged into another
 // by itself (docs/PLAZA_RADIUS_DESIGN.md §5.3).
 func (a *App) MergePlazas(ctx context.Context, actor AdminActor, into int64, from []int64) error {
+	defer a.PlazaChanged()
 	if len(from) == 0 || len(from) > 50 || slices.Contains(from, into) {
 		return ErrValidation("choose the cities to merge into this one")
 	}
@@ -396,6 +399,7 @@ type PlazaPlaceIn struct {
 // SplitPlaza takes a city of the addresses out of a merged one into a city
 // of its own; the customers' posts written there stay where they were.
 func (a *App) SplitPlaza(ctx context.Context, actor AdminActor, id int64, in PlazaPlaceIn) (int64, error) {
+	defer a.PlazaChanged()
 	var newID int64
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		var n int
@@ -448,6 +452,7 @@ var phonePrefixRe = regexp.MustCompile(`^(\+[0-9]{1,4})?$`)
 // stores' posts only, or no plaza; an age above the platform's; the
 // numbers that may write.
 func (a *App) SavePlazaCountry(ctx context.Context, actor AdminActor, code string, in PlazaCountryIn) error {
+	defer a.PlazaChanged()
 	code = strings.ToUpper(strings.TrimSpace(code))
 	if !regexp.MustCompile(`^[A-Z]{2}$`).MatchString(code) {
 		return ErrValidation("unknown country")

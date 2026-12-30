@@ -126,6 +126,7 @@ func (a *App) FollowRulesOf(ctx context.Context) (*FollowRulesPage, error) {
 // (GS80, GS85). They count from the next follow on; nothing followed is
 // undone by a smaller number.
 func (a *App) SaveFollowRules(ctx context.Context, actor AdminActor, r FollowRules) (FollowRules, error) {
+	defer a.PlazaChanged()
 	if err := r.check(); err != nil {
 		return r, err
 	}

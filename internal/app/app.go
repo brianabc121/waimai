@@ -55,6 +55,8 @@ type App struct {
 	Secret []byte
 	// vault seals the stored sensitive data with DATA_KEY (vault.go)
 	vault *vault
+	// plaza is what every reading of the plaza asks for, in memory (plaza_kept.go)
+	plaza *plazaKept
 	// emptiedDone: this worker looked for the orders given back whole before
 	// 00402 (bookMerchantBalances)
 	emptiedDone int32 // atomic
@@ -176,6 +178,7 @@ func New(pool *pgxpool.Pool, secret string) *App {
 	a := &App{DB: pool, Secret: []byte(secret), SMS: LogSMS{}, mu: &sync.RWMutex{}, fixed: &sysFixCache{}, sales: newSales(), monthly: newMonthSales(), users: &userCache{}, helper: &helperPlatform{},
 		relayRT: newRelayRuntime(), media: media.Local{}}
 	a.UseDataKey("", "")
+	a.KeepPlaza(false)
 	return a
 }
 

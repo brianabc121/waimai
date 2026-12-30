@@ -244,6 +244,7 @@ func (in *RecoTagIn) clean() error {
 // order, and whether it is in use. Its code stays as it was made. A tag
 // switched off stays on the posts that have it; new posts do not get it.
 func (a *App) SaveRecoTag(ctx context.Context, actor AdminActor, id int, in RecoTagIn) (*RecoTag, error) {
+	defer a.PlazaChanged()
 	if err := in.clean(); err != nil {
 		return nil, err
 	}
@@ -322,6 +323,7 @@ func (a *App) recoTag(ctx context.Context, id int) (*RecoTag, error) {
 // the other (a post with both keeps the two shares as one), its words go to
 // the other, and it is off for good.
 func (a *App) MergeRecoTag(ctx context.Context, actor AdminActor, id, into int) error {
+	defer a.PlazaChanged()
 	return a.inTx(ctx, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('reco_tags'))`); err != nil {
 			return err

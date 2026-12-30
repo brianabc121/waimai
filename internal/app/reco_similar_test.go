@@ -97,6 +97,26 @@ func TestPostSimilar(t *testing.T) {
 	is("a new post", d, b, 0.7385, 3)
 	is("a new post and A", d, a, 0, 0)
 	is("what was counted before", a, b, 0.5854, 5)
+	// counted for all posts again: what is the same is not written again (PF16)
+	places := func() (all []string) {
+		t.Helper()
+		noErr(t, testApp.DB.QueryRow(ctx, `SELECT array_agg(post_id || '-' || other_id || ' ' || ctid ORDER BY post_id, other_id) FROM post_similar WHERE $1 IN (post_id, other_id)`, b).Scan(&all))
+		return all
+	}
+	run(1)
+	was := places()
+	run(1)
+	if now := places(); len(was) != 4 || !slices.Equal(now, was) {
+		t.Fatalf("counted again with nothing new: %v, was %v", now, was)
+	}
+	did(t, "like", d, p[1:2])
+	run(1)
+	// four of D's people, all of whom liked B: 4 ÷ √(4 × 5.5) = 0.8528
+	is("one more like", d, b, 0.8528, 4)
+	if now := places(); slices.Equal(now, was) || !slices.Equal(now[:1], was[:1]) {
+		t.Fatalf("one more like: %v, was %v", now, was)
+	}
+	tamper(t, `DELETE FROM post_likes WHERE post_id=$1 AND customer_id=$2`, d, p[1])
 	// a like taken back leaves no mark to count anew by: it has stopped
 	// counting by the day's first counting, which is of all posts
 	tamper(t, `DELETE FROM post_likes WHERE post_id=$1 AND customer_id=$2`, d, p[5])

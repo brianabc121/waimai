@@ -237,6 +237,7 @@ func autoMergeTx(ctx context.Context, tx pgx.Tx, countries []string) (int, error
 
 // AutoMergePlazas is the worker's turn of merging cities (§5.3).
 func (a *App) AutoMergePlazas(ctx context.Context) (int, error) {
+	defer a.PlazaChanged()
 	if err := a.syncPlazas(ctx); err != nil {
 		return 0, err
 	}
@@ -355,6 +356,7 @@ type PlazaCircleIn struct {
 
 // SavePlazaCircle sets where a city's middle is and how far it reaches.
 func (a *App) SavePlazaCircle(ctx context.Context, actor AdminActor, id int64, in PlazaCircleIn) error {
+	defer a.PlazaChanged()
 	if in.Center != nil && !validLatLng(*in.Center) {
 		return ErrValidation("a point on the map")
 	}

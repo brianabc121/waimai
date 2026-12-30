@@ -490,6 +490,7 @@ func (a *App) tagGrow(ctx context.Context) (*RecoGrowRun, error) {
 }
 
 func (a *App) tagGrowInto(ctx context.Context, run *RecoGrowRun) error {
+	defer a.PlazaChanged()
 	rr, err := readRecoRules(ctx, a.DB)
 	if err != nil {
 		return err
@@ -726,6 +727,7 @@ func (a *App) growAskModel(ctx context.Context, rules CommunityRules, tags []*Re
 // the new tag joins with a point for each of its words found, and the
 // shares are worked out again. nil: a tag took the code meanwhile.
 func (a *App) growMake(ctx context.Context, p *growProposal, fit []growFit, of RecoMadeOf) (*RecoTag, error) {
+	defer a.PlazaChanged()
 	names, err := json.Marshal(p.Names)
 	if err != nil {
 		return nil, err

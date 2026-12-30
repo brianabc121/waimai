@@ -110,6 +110,8 @@ func TestQueryCosts(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	guest := newClient(t)
+
 	base := fmt.Sprintf("/merchant/branches/%d", f.branchID)
 	day := time.Now().AddDate(0, 0, -30).Format(time.DateOnly)
 	for _, page := range []struct {
@@ -142,6 +144,15 @@ func TestQueryCosts(t *testing.T) {
 		{cust, "/plaza/100001/feed"},
 		{cust, "/plaza/100001/feed?q=lunch"},
 		{cust, "/plaza/100001/feed?tab=new"},
+		// one city among eighteen: the largest, a middling one and the least
+		// of them, read by one signed in (again too) and by one who is not
+		{cust, "/plaza/100001/feed?sets=2"},
+		{guest, "/plaza/100001/feed?sets=2"},
+		{cust, "/plaza/100002/feed?sets=2"},
+		{guest, "/plaza/100002/feed?tab=new"},
+		{cust, "/plaza/100018/feed?sets=2"},
+		{cust, "/plaza/100018/feed?tab=new"},
+		{guest, "/plaza/100010/feed?tab=hot"},
 		{cust, fmt.Sprintf("/posts/%d/more", postID)},
 		{cust, fmt.Sprintf("/posts/%d/more?offset=10&plaza=100001&lat=14.55&lng=121.02", postID)},
 		// what the platform looks up of "推荐" (while the city above is there:
@@ -165,7 +176,7 @@ func TestQueryCosts(t *testing.T) {
 		asked.mu.Lock()
 		asked.on, asked.all = true, nil
 		asked.mu.Unlock()
-		page.as.want(200, "", "GET", page.path, nil)
+		answer := page.as.want(200, "", "GET", page.path, nil)
 		asked.mu.Lock()
 		asked.on = false
 		asked.mu.Unlock()
@@ -183,6 +194,12 @@ func TestQueryCosts(t *testing.T) {
 		}
 		if seen == 0 {
 			t.Errorf("%s: no query seen", page.path)
+		}
+		// a page of the plaza with nothing on it says nothing of what it costs
+		if strings.Contains(page.path, "/feed") && !strings.Contains(page.path, "q=") {
+			if posts, _ := answer["posts"].([]any); len(posts) < 5 {
+				t.Errorf("%s: %d posts", page.path, len(posts))
+			}
 		}
 		t.Logf("%-70s %3d queries, the costliest %6.0f", page.path, seen, most)
 	}
@@ -264,6 +281,33 @@ func manyRows(t *testing.T, pool *pgxpool.Pool, branchID, orderID int64) {
 	run(`INSERT INTO posts (author, customer_id, plaza_id, plaza, body, status, lat, lng, publish_at, created_at)
 		SELECT 'customer', 100001 + i % 2000, 100001, 'in', 'Lunch number ' || i || ', the best in town', 'published', 14.55, 121.02,
 			now() - i * interval '3 minutes', now() - i * interval '3 minutes' FROM generate_series(1, 10000) i`)
+	// 17 cities more, nine of its country and eight of others, each with half
+	// as many posts as the one before, 8 at the least: with one city alone a
+	// plan that goes through every other city's posts looks like a good one
+	// (docs/PLAZA_PERF_DESIGN.md PF17)
+	run(`INSERT INTO plazas (id, country_code, name, slug, open, center_lat, center_lng, radius_km)
+		SELECT 100000 + i, CASE WHEN i <= 10 THEN 'PH' ELSE (ARRAY['TH', 'VN', 'MY', 'SG'])[1 + i % 4] END, 'City ' || i, 'cost' || i, 'on', 14.55 - i * 2.5, 121.02 - i, 100
+		FROM generate_series(2, 18) i`)
+	run(`INSERT INTO posts (author, customer_id, plaza_id, plaza, body, status, lang, lat, lng, publish_at, created_at)
+		SELECT 'customer', 100001 + k % 2000, z.id, 'in', 'Dinner number ' || k || ' of ' || z.name, 'published', 'en', z.center_lat, z.center_lng,
+			now() - k * interval '7 minutes', now() - k * interval '7 minutes'
+		FROM plazas z, LATERAL generate_series(1, greatest(8, 8000 >> (z.id - 100002)::int)) k WHERE z.id BETWEEN 100002 AND 100018`)
+	// a third may travel, half were met by enough readers to say how good
+	// they are, one in 200 is hot enough to be read further off
+	run(`UPDATE posts SET travel = CASE id % 9 WHEN 0 THEN 'country' WHEN 1 THEN 'any' WHEN 2 THEN 'any' ELSE 'local' END, life = 'ever',
+			heat_views = id % 60, heat_q = 60 + id * 7 % 120, heat = id % 90, reach_km = CASE WHEN id % 200 = 0 THEN 1500 ELSE 0 END
+		WHERE plaza_id BETWEEN 100001 AND 100018`)
+	// the lists the worker makes with the heat (makePlazaPicks)
+	run(`INSERT INTO plaza_picks (kind, plaza_id, post_id) SELECT 'good', z.id, x.id FROM plazas z, LATERAL (SELECT p.id FROM posts p
+		WHERE p.plaza_id = z.id ORDER BY CASE WHEN p.heat_views >= 30 THEN p.heat_q ELSE 100 END DESC, p.heat DESC, p.id DESC LIMIT 400) x WHERE z.id BETWEEN 100001 AND 100018`)
+	run(`INSERT INTO plaza_picks (kind, plaza_id, post_id) SELECT 'travel', z.id, x.id FROM plazas z, LATERAL (SELECT p.id FROM posts p
+		WHERE p.plaza_id = z.id AND p.travel IN ('country', 'any') AND p.heat_views >= 30 AND p.heat_q >= 100
+		ORDER BY p.heat_q DESC, p.heat DESC, p.id DESC LIMIT 400) x WHERE z.id BETWEEN 100001 AND 100018`)
+	run(`INSERT INTO community_settings (id, picks_at, picks_views, picks_q) VALUES (true, now(), 30, 100)
+		ON CONFLICT (id) DO UPDATE SET picks_at = EXCLUDED.picks_at, picks_views = EXCLUDED.picks_views, picks_q = EXCLUDED.picks_q`)
+	// (what a trigger keeps, switched off here)
+	run(`INSERT INTO plaza_spans (plaza_id, lat_min, lat_max, lng_min, lng_max) SELECT plaza_id, min(lat), max(lat), min(lng), max(lng) FROM posts
+		WHERE plaza_id BETWEEN 100001 AND 100018 GROUP BY plaza_id`)
 	// each about two of the things posts are about (docs/PLAZA_RECO_DESIGN.md §8.1)
 	run(`INSERT INTO post_tags (post_id, tag_id, w) SELECT p.id, g.id, 0.8 FROM posts p,
 		LATERAL (SELECT id FROM reco_tags ORDER BY id OFFSET p.id % 20 LIMIT 2) g WHERE p.plaza_id = 100001`)

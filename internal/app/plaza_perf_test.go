@@ -2,6 +2,7 @@ package app_test
 
 import (
 	"context"
+	"fmt"
 	"math/rand"
 	"slices"
 	"strings"
@@ -362,6 +363,101 @@ func TestRecoFoundByWindows(t *testing.T) {
 		WHERE plaza_id = $1 AND body LIKE '热闹 %' AND id % 9 <> 0`, b.home, b.bob)
 	noErr(t, err)
 	check("most of them seen")
+}
+
+// "推荐" finds the same posts in the same places and order asking of the
+// heads of all its places at once as asking each place of all there are: of
+// the city, hot from afar, of the country and the world, on trial, of the
+// followed, like what the reader liked; also where a head is too short for
+// a reader who has seen or blocked most of it (PF13).
+func TestRecoFoundTogether(t *testing.T) {
+	need(t)
+	ctx := context.Background()
+	b := newBusyCity(t, 700)
+	recoRulesAs(t, `{"take":{"city":60,"good":40,"hot":20,"country":25,"world":15,"trial":10}}`)
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		_, err := testApp.DB.Exec(ctx, sql, args...)
+		noErr(t, err)
+	}
+	// a city of another country, whose posts a reader of Chinese may read
+	far, fs := newPlace(t), newStore(t, false)
+	far.in(t, fs, 0)
+	far.mode(t, "open", "")
+	openCity(t, fs, far)
+	t.Cleanup(func() {
+		if _, err := testApp.DB.Exec(context.Background(), `DELETE FROM posts WHERE branch_id = $1 AND body LIKE '热闹 %'`, fs.branchID); err != nil {
+			t.Error(err)
+		}
+	})
+	exec(`INSERT INTO posts (author, branch_id, brand_id, body, status, plaza, plaza_id, lat, lng, lang, publish_at, created_at, heat, heat_views, heat_q, travel, reach_km)
+		SELECT 'brand', b.id, br.id, '热闹 外国 ' || g, 'published', 'in', $2, b.lat, b.lng, CASE WHEN g % 5 = 0 THEN 'fr' ELSE 'zh' END,
+			now() - g * interval '3 hours', now() - g * interval '3 hours', g % 11, 20 + (g * 13) % 60, 80 + (g * 41) % 160,
+			CASE WHEN g % 3 = 0 THEN 'country' ELSE 'any' END, CASE WHEN g % 10 = 0 THEN 20000 ELSE 0 END
+		FROM generate_series(1, 120) g, branches b JOIN brands br ON br.branch_id = b.id AND br.is_main WHERE b.id = $1`, fs.branchID, plazaOf(t, fs))
+	// in the country's cities: some hot, some that may travel, some on trial
+	exec(`UPDATE posts p SET lang = 'zh', travel = (ARRAY['local', 'country', 'any'])[1 + x.k % 3], reach_km = CASE x.k % 8 WHEN 0 THEN 400 WHEN 1 THEN 60 ELSE 0 END,
+			heat_views = CASE WHEN x.k % 4 = 0 THEN x.k % 25 ELSE p.heat_views END, publish_at = CASE WHEN x.k % 4 = 0 THEN now() - (x.k % 40) * interval '1 hour' ELSE p.publish_at END
+		FROM (SELECT o.id, substring(o.body FROM '[0-9]+')::int / 9 AS k FROM posts o JOIN plazas z ON z.id = o.plaza_id
+			WHERE o.body LIKE '热闹 %' AND z.country_code = (SELECT country_code FROM plazas WHERE id = $1)) x WHERE p.id = x.id`, b.home)
+	// bob follows a store and carl, and liked what others who liked posts of
+	// every place liked
+	_, err := testApp.FollowStore(ctx, b.bob, b.s.slug, "post", true)
+	noErr(t, err)
+	_, err = testApp.FollowPerson(ctx, b.bob, handleOf(t, b.carl), "post", true)
+	noErr(t, err)
+	exec(`WITH mine AS (INSERT INTO customer_recent_acts (customer_id, post_id, act) SELECT $1, max(id), 'like' FROM posts WHERE plaza_id = $2 AND status = 'published' RETURNING post_id)
+		INSERT INTO post_similar (post_id, other_id, sim, common) SELECT m.post_id, p.id, 0.1 + (p.id % 7) * 0.05, 3 FROM mine m, posts p
+		WHERE p.body LIKE '热闹 %' AND p.id % 13 = 0 AND p.id <> m.post_id AND p.status = 'published' AND p.publish_at > now() - interval '20 days'`, b.bob, b.home)
+	compare := func(what string, want []string, wantMore bool, got []string, more bool) {
+		t.Helper()
+		if slices.Equal(got, want) && more == wantMore {
+			return
+		}
+		i := 0
+		for i < min(len(got), len(want)) && got[i] == want[i] {
+			i++
+		}
+		t.Errorf("%s: %d found, more %v; want %d, %v; from the %d-th on %v, want %v", what, len(got), more, len(want), wantMore, i, got[i:min(i+3, len(got))], want[i:min(i+3, len(want))])
+	}
+	check := func(what string, lists, every bool) {
+		t.Helper()
+		for _, v := range []app.PostViewer{{}, {CustomerID: b.ann}, {CustomerID: b.bob}} {
+			for _, q := range []app.PlazaQuery{{Lang: "zh"}, {Lang: "zh", Topic: "show"}, {Lang: "zh", Q: "热闹 1"}} {
+				back := app.SetRecoTogetherForTest(0, false)
+				want, wantMore, err := testApp.RecoFoundForTest(ctx, v, b.home, q)
+				back()
+				noErr(t, err)
+				if every && v.CustomerID == b.bob && q.Topic+q.Q == "" {
+					for _, src := range []string{"city", "hot", "country", "world", "trial", "follow"} {
+						if !slices.ContainsFunc(want, func(s string) bool { return strings.HasPrefix(s, src+" ") }) {
+							t.Errorf("%s: nothing found of %q", what, src)
+						}
+					}
+					if !slices.ContainsFunc(want, func(s string) bool { return strings.HasSuffix(s, "alike") }) {
+						t.Errorf("%s: nothing found like what the reader liked", what)
+					}
+				}
+				for _, lead := range []int{600, 40, 7} {
+					back := app.SetRecoTogetherForTest(lead, lists)
+					got, more, err := testApp.RecoFoundForTest(ctx, v, b.home, q)
+					back()
+					noErr(t, err)
+					compare(fmt.Sprintf("%s: reader %d %+v, %d of each", what, v.CustomerID, q, lead), want, wantMore, got, more)
+				}
+			}
+		}
+	}
+	check("without the lists", false, true)
+	noErr(t, testApp.MakePlazaPicksForTest(ctx))
+	check("with the lists", true, true)
+	// bob saw all but every ninth of them
+	exec(`INSERT INTO post_seen (post_id, kind, who, day) SELECT id, 'open', 'c:' || $1::bigint::text, current_date FROM posts WHERE body LIKE '热闹 %' AND id % 9 <> 0
+		ON CONFLICT DO NOTHING`, b.bob)
+	check("most of them seen", true, false)
+	// none is taken from afar, nothing is found by its heat
+	recoRulesAs(t, `{"take":{"city":60,"good":0,"hot":0,"country":25,"world":0,"trial":10}}`)
+	check("some places closed", true, false)
 }
 
 // "更多推荐" under a post is the same list by the windows of the newest as
