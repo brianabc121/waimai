@@ -223,8 +223,12 @@ try {
   await owner.waitForSelector(tid('helper-fab'))
   await owner.hover(tid('helper-fab'))
   await owner.click(tid('helper-fab-x'))
+  // the row is there at once, the setting on its way: a page read again before
+  // it got there still had the button
+  const shut = owner.waitForResponse(r => r.request().method() === 'PUT' && new URL(r.url()).pathname.endsWith('/help/me'))
   await owner.click(tid('helper-close'))
   await owner.waitForSelector(tid('helper-off-row'))
+  expect((await shut).ok(), 'closed, kept on the server')
   await owner.reload()
   await owner.waitForSelector(tid('helper-off-row'))
   expect(await owner.locator(tid('helper-fab')).count() === 0, 'off after reloading')
