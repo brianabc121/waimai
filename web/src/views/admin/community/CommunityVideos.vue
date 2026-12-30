@@ -116,6 +116,7 @@ const tag = (v: VideoRow) => v.state === 'ready' ? ['pass', 'off'].includes(v.ve
         <h2>{{ t('cy.vd.r') }}</h2>
         <label class="line"><input v-model="r.off" type="checkbox" data-testid="vd-off" /> <span>{{ t('cy.vd.off') }} <small class="muted">{{ t('cy.vd.off_h') }}</small></span></label>
         <label class="line"><input v-model="r.small" type="checkbox" data-testid="vd-small" /> <span>{{ t('cy.vd.small') }} <small class="muted">{{ t('cy.vd.small_h') }}</small></span></label>
+        <label class="line"><input v-model="r.danmaku" type="checkbox" data-testid="vd-danmaku" /> <span>{{ t('cy.vd.danmaku') }} <small class="muted">{{ t('cy.vd.danmaku_h') }}</small></span></label>
         <template v-for="[g, nums] in GROUPS" :key="g">
         <h3>{{ t('cy.vd.g.' + g) }}</h3>
         <div class="grid">

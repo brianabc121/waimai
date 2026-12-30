@@ -77,13 +77,16 @@ type VideoRules struct {
 	RawGB int `json:"raw_gb"`
 	// Small: a copy at 480p is made of one of a minute and more, once it is out
 	Small bool `json:"small"`
+	// Danmaku: a post's comments fly over its video while it is watched
+	// (docs/VIDEO_DANMAKU_DESIGN.md §9)
+	Danmaku bool `json:"danmaku"`
 	// Chat: the videos of the chats (videos_chat.go)
 	Chat ChatVideoRules `json:"chat"`
 }
 
 func defaultVideoRules() VideoRules {
 	return VideoRules{MaxMins: media.LongMaxSec / 60, Side: 720, FPS: 30, Kbps: 2000, EverySecs: 10, StoreCount: 5, StoreMins: 120,
-		PersonCount: 3, PersonMins: 60, NewCount: 1, NewMins: 30, HeldFirst: 3, HeldMins: 10, PersonGB: 10, PlatformGB: 300, RawGB: media.LongRawMaxBytes >> 30, Small: true,
+		PersonCount: 3, PersonMins: 60, NewCount: 1, NewMins: 30, HeldFirst: 3, HeldMins: 10, PersonGB: 10, PlatformGB: 300, RawGB: media.LongRawMaxBytes >> 30, Small: true, Danmaku: true,
 		Chat: defaultChatVideoRules()}
 }
 

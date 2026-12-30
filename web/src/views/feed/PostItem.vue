@@ -124,7 +124,7 @@ const timed = computed(() => props.detail && !way.value ? video.value?.secs ?? 0
 const to = (at: number) => jump(p.value.id, at)
 // a video as it was taken, once that is known: 3:4 to 16:9
 const wide = computed(() => video.value?.w && video.value.h ? Math.min(Math.max(video.value.w / video.value.h, 0.75), 16 / 9) : 0)
-const view = (i: number) => { postEvent(p.value.id, 'open', props.src ?? ''); fx.view = { media: p.value.media, at: i } }
+const view = (i: number) => { postEvent(p.value.id, 'open', props.src ?? ''); fx.view = { media: p.value.media, at: i, post: p.value.id } }
 
 // cards: what they are now; a coupon is claimed right here
 const refs = computed(() => p.value.cards.map(v => ({ k: v.k, id: v.id, b: v.b })))

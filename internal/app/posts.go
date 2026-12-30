@@ -132,6 +132,10 @@ type FeedPost struct {
 	// Shown are the comments shown under it; Folded counts those the store folded
 	Shown  []PostComment `json:"comments"`
 	Folded int           `json:"folded"`
+	// Danmaku: read on its own, its comments fly over its video
+	// (docs/VIDEO_DANMAKU_DESIGN.md); not where they are off, nor when the
+	// platform switched that off
+	Danmaku bool `json:"danmaku,omitempty"`
 	// Mine: the reader wrote it
 	Mine bool `json:"mine,omitempty"`
 	// Followed: the reader follows who wrote it, a person or a store
@@ -1503,6 +1507,13 @@ func (a *App) PostDetailIn(ctx context.Context, v PostViewer, id, plazaID int64,
 	}
 	if err := a.dressPosts(ctx, v, []*postRow{p}, true); err != nil {
 		return nil, err
+	}
+	if p.CommentsOn && slices.ContainsFunc(p.Media, func(m PostMedia) bool { return m.T == "video" }) {
+		r, err := readVideoRules(ctx, a.DB)
+		if err != nil {
+			return nil, err
+		}
+		p.Danmaku = r.Danmaku
 	}
 	if plazaID != 0 {
 		if err := a.markFarPost(ctx, p, plazaID, at); err != nil {

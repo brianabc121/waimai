@@ -73,6 +73,8 @@ export interface FeedPost {
   // 收藏 (docs/PLAZA_RECO_DESIGN.md Q14): how many kept it, and whether the reader did
   saves?: number; saved?: boolean
   likers: string[]; comments: PostComment[]; folded: number; mine?: boolean
+  // read on its own: its comments fly over its video (docs/VIDEO_DANMAKU_DESIGN.md)
+  danmaku?: boolean
   // a post of an account of the platform: where it is from (docs/OPS_API_DESIGN.md YY36)
   src?: OpsSrc
   action?: PostAction; template?: string; brand_id?: number; card_refs?: CardRef[]

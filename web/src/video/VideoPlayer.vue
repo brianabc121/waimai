@@ -4,17 +4,21 @@
 // a long one goes on where one stopped. One with a copy at 480p is watched
 // from that on a slow network, or when the reader says so. Space and the
 // arrows work on a computer. An old iPhone goes full screen with its own player.
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { t } from '../i18n'
+// talk: the post's comments fly over the top fifth of the picture (弹幕,
+// docs/VIDEO_DANMAKU_DESIGN.md), and the bar has a button for that.
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { locale, t } from '../i18n'
 import type { PostMedia } from '../posts'
 import { bytesText, clock } from './plan'
+import type { Talk } from './danmaku'
 import { autoSmall, pickQuality, quality, stalled, type Quality } from './quality'
+import { setTalk, talkOn } from './talk'
 import { STALLS } from './watch'
 import './strings'
 
 // seek: play from here, a time pressed in a comment; its n changes with every
 // press. hold: the keys are its own from the start (a window on a computer)
-const props = defineProps<{ m: PostMedia; autoplay?: boolean; seek?: { at: number; n: number } | null; hold?: boolean }>()
+const props = defineProps<{ m: PostMedia; autoplay?: boolean; seek?: { at: number; n: number } | null; hold?: boolean; talk?: Talk[] | null }>()
 // failed: it cannot be played (the page asks whether it is there still)
 // half: played past its middle, once (认真看 of a post's video, docs/PLAZA_RECO_DESIGN.md §4)
 const emit = defineEmits<{ failed: []; half: [] }>()
@@ -127,6 +131,8 @@ function toggle() {
   if (!v.value) return
   if (v.value.paused) play(); else v.value.pause()
 }
+// the button in the middle goes away with the press: the keys stay the player's
+function begin() { toggle(); box.value?.focus({ preventScroll: true }) }
 function to(secs: number) { if (v.value) { soughtAt = Date.now(); playedAt = -1; v.value.currentTime = at.value = Math.max(0, Math.min(long.value - 0.1, secs)); show() } }
 let seeking = false
 function drag(e: Event) { seeking = true; at.value = Number((e.target as HTMLInputElement).value) }
@@ -145,6 +151,15 @@ function pickSpeed(s: number) { speed.value = s; menu.value = ''; if (v.value) v
 function again() { bad.value = false; back = { at: at.value, play: true }; v.value?.load() }
 // the copy cannot be read: the video itself
 function failed() { if (small.value) noSmall.value = true; else { bad.value = true; emit('failed') } }
+
+// ---- the comments over it: loaded once it plays and there are some ----
+const Danmaku = defineAsyncComponent(() => import('./DanmakuLayer.vue'))
+const flying = computed(() => talkOn.value && touched.value && !!props.talk?.length)
+// changed over to the other file, it is still at the second it was at
+const now = () => back ? at.value : v.value?.currentTime ?? 0
+// where they are called so, the button says it in a word; elsewhere a picture
+const WORDS: Record<string, string> = { zh: '弹', 'zh-Hant': '彈', ja: '弾' }
+const word = computed(() => WORDS[locale.value] ?? '')
 
 // the bar goes away while it plays, and comes back with a touch
 let hide = 0
@@ -170,6 +185,7 @@ function keys(e: KeyboardEvent) {
   else if (e.key === 'ArrowLeft') to(at.value - 10)
   else if (e.key === 'ArrowRight') to(at.value + 10)
   else if (e.key === 'f') fullscreen()
+  else if (props.talk && (e.key === 'd' || e.key === 'D')) setTalk(!talkOn.value)
   else return
   e.preventDefault(); e.stopPropagation()
 }
@@ -187,8 +203,9 @@ const line = computed(() => ({ '--at': pc(at.value), '--got': pc(Math.max(loaded
     <video ref="v" :src="src" :poster="m.poster" playsinline preload="metadata" :muted="muted" data-testid="player-video"
       @loadedmetadata="began" @timeupdate="tick" @progress="buffered" @play="playing = true" @pause="playing = false; calm(); keep()" @ended="ended"
       @waiting="waits" @playing="goes" @canplay="waiting = false" @error="failed" @click="tapped"></video>
+    <Danmaku v-if="flying && v" :video="v" :now="now" :list="talk!" :secs="long" :rate="speed" :moving="playing && !waiting" :w="m.w" :h="m.h" />
     <div v-if="bad" class="bad" role="alert"><span>{{ t('vdo.y.bad') }}</span><button type="button" @click="again">{{ t('vdo.y.again') }}</button></div>
-    <button v-else-if="!playing && (blocked || (!touched && !autoplay))" type="button" class="big" :aria-label="t('vdo.y.play')" data-testid="player-big" @click="toggle">▶</button>
+    <button v-else-if="!playing && (blocked || (!touched && !autoplay))" type="button" class="big" :aria-label="t('vdo.y.play')" data-testid="player-big" @click="begin">▶</button>
     <span v-else-if="waiting" class="spin" aria-hidden="true"></span>
     <div v-if="from" class="from" data-testid="player-from"><span>{{ t('vdo.y.from', { at: clock(from) }) }}</span><button type="button" @click="to(0); from = 0">{{ t('vdo.y.start') }}</button></div>
     <div v-else-if="lowered" class="from" role="status" data-testid="player-lowered">{{ t('vdo.q.down', { p: smallName }) }}</div>
@@ -200,6 +217,9 @@ const line = computed(() => ({ '--at': pc(at.value), '--got': pc(Math.max(loaded
         <button type="button" :aria-label="t(muted ? 'vdo.y.sound' : 'vdo.y.mute')" @click="muted = !muted">
           <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z" fill="currentColor" /><path v-if="muted" d="M16 9.5l5 5m0-5l-5 5" /><path v-else d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11" /></svg></button>
         <span class="time" data-testid="player-time">{{ clock(at) }} / {{ clock(long) }}</span>
+        <button v-if="talk" type="button" class="dan" :class="{ on: talkOn }" :aria-label="t('vdo.d')" :title="t('vdo.d')" :aria-pressed="talkOn" data-testid="player-talk-on" @click="setTalk(!talkOn)"><i>
+          <template v-if="word">{{ word }}</template>
+          <svg v-else viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h9M17 6h3M4 11h4M12 11h8M4 16h11" /></svg></i></button>
         <span class="sp">
           <button type="button" class="tag" :aria-label="t('vdo.y.speed')" :aria-expanded="menu === 'speed'" data-testid="player-speed" @click="menu = menu === 'speed' ? '' : 'speed'">{{ speed }}×</button>
           <span v-if="menu === 'speed'" class="menu"><button v-for="s in SPEEDS" :key="s" type="button" :class="{ on: s === speed }" :data-speed="s" @click="pickSpeed(s)">{{ s }}×</button></span>
@@ -216,15 +236,17 @@ const line = computed(() => ({ '--at': pc(at.value), '--got': pc(Math.max(loaded
 </template>
 
 <style scoped>
-.vy { position: relative; width: 100%; height: 100%; background: #000; overflow: hidden; outline: 0; display: grid; }
+.vy { position: relative; width: 100%; height: 100%; background: #000; overflow: hidden; outline: 0; display: grid; isolation: isolate; }
 .vy:focus-visible { box-shadow: inset 0 0 0 2px #f5cd6a; }
 video { width: 100%; height: 100%; object-fit: contain; display: block; min-height: 0; }
-.big { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 66px; height: 66px; border: 0; border-radius: 50%; background: rgba(0, 0, 0, .55); color: #fff; font-size: 24px; padding-inline-start: 6px; cursor: pointer; }
+/* over the bar, which reaches the middle of a wide video on a small phone */
+.big { z-index: 1; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 66px; height: 66px; border: 0; border-radius: 50%; background: rgba(0, 0, 0, .55); color: #fff; font-size: 24px; padding-inline-start: 6px; cursor: pointer; }
 .spin { position: absolute; top: 50%; left: 50%; width: 40px; height: 40px; margin: -20px; border-radius: 50%; border: 3px solid rgba(255, 255, 255, .3); border-top-color: #fff; animation: vy-spin 1s linear infinite; pointer-events: none; }
 @keyframes vy-spin { to { transform: rotate(360deg); } }
 .bad { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 10px; background: rgba(0, 0, 0, .75); color: #fff; padding: 20px; text-align: center; }
 .bad button, .from button { border: 1px solid rgba(255, 255, 255, .6); background: none; color: #fff; border-radius: 999px; padding: 5px 14px; font: inherit; font-size: 13px; cursor: pointer; }
-.from { position: absolute; top: 12px; inset-inline-start: 12px; max-width: calc(100% - 80px); display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; background: rgba(0, 0, 0, .68); color: #fff; border-radius: 14px; padding: 6px 12px; font-size: 13px; }
+/* over the bar, out of the way of the comments at the top (DK15) */
+.from { position: absolute; bottom: calc(90px + env(safe-area-inset-bottom)); inset-inline-start: 12px; max-width: calc(100% - 24px); box-sizing: border-box; display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; background: rgba(0, 0, 0, .68); color: #fff; border-radius: 14px; padding: 6px 12px; font-size: 13px; }
 .from button { padding: 1px 10px; }
 .bar { position: absolute; inset-inline: 0; bottom: 0; padding: 22px 12px calc(8px + env(safe-area-inset-bottom)); background: linear-gradient(transparent, rgba(0, 0, 0, .72)); color: #fff; transition: opacity .25s; }
 .quiet .bar:not(:focus-within) { opacity: 0; pointer-events: none; } .quiet { cursor: none; }
@@ -236,6 +258,9 @@ video { width: 100%; height: 100%; object-fit: contain; display: block; min-heig
 .row { display: flex; align-items: center; gap: 6px; }
 .row button { border: 0; background: none; color: #fff; cursor: pointer; min-width: 36px; height: 36px; display: inline-grid; place-items: center; padding: 0; font: inherit; }
 .time { flex: 1; font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; direction: ltr; }
+.dan i { font-style: normal; font-size: 14px; font-weight: 700; line-height: 1; width: 26px; height: 26px; box-sizing: border-box; display: grid; place-items: center; border: 1.5px solid #fff; border-radius: 6px; position: relative; opacity: .8; }
+.dan.on i { background: #f5cd6a; border-color: #f5cd6a; color: #3b1f14; opacity: 1; }
+.dan:not(.on) i::after { content: ""; position: absolute; left: -4px; right: -4px; top: 50%; height: 2px; margin-top: -1px; background: #fff; transform: rotate(-45deg); }
 .sp { position: relative; }
 .row .tag { border: 1px solid rgba(255, 255, 255, .7); border-radius: 6px; height: 26px; min-width: 42px; font-size: 13px; }
 .menu { position: absolute; bottom: 36px; inset-inline-end: 0; background: rgba(20, 14, 11, .94); border-radius: 10px; padding: 4px; display: grid; }
@@ -243,5 +268,7 @@ video { width: 100%; height: 100%; object-fit: contain; display: block; min-heig
 .menu.q button { display: flex; justify-content: space-between; align-items: baseline; gap: 22px; padding: 9px 14px; height: auto; text-align: start; font-size: 14px; }
 .menu.q b { font-weight: 500; } .menu.q small { color: rgba(255, 255, 255, .62); font-size: 12px; }
 .row .tag { padding: 0 7px; }
+/* a narrow phone: six buttons and the time in one row */
+@media (max-width: 420px) { .row { gap: 2px; } .row button { min-width: 33px; } .row .tag { min-width: 36px; padding: 0 5px; } }
 .menu button { padding: 0 16px; border-radius: 7px; } .menu button.on { background: rgba(245, 205, 106, .18); color: #f5cd6a; }
 </style>

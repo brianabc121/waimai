@@ -17,7 +17,8 @@ export const fx = reactive({
   report: null as null | { kind: 'post' | 'comment' | 'news_comment' | 'person'; id: number; handle?: string; media?: boolean },
   // the first time someone writes (§8.1): then is what they were doing
   gate: null as null | { age_min: number; then: () => void },
-  view: null as null | { media: PostMedia[]; at: number },
+  // post: whose they are, so that its comments fly over its video
+  view: null as null | { media: PostMedia[]; at: number; post?: number },
   // a time of its video pressed in a post or a comment: its player goes there
   seek: null as null | { post: number; at: number; n: number },
   note: '',

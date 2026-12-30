@@ -14,6 +14,7 @@ import { t } from '../../i18n'
 import type { FeedPost } from '../../posts'
 import { postEvent, type PostSrc } from '../../postStats'
 import { coverOf } from '../../plaza'
+import { talkOf } from '../../video/talk'
 import { wideVideo } from '../../video/watch'
 import { storePath } from '../../site'
 import { wayText } from '../../video/strings'
@@ -33,8 +34,9 @@ const film = computed(() => wideVideo(media.value))
 // opened here from a list it plays, and the keys are the player's
 const opened = computed(() => props.src !== 'detail')
 const seek = computed(() => fx.seek?.post === props.post.id ? fx.seek : null)
+const talk = computed(() => talkOf(props.post))
 const turn = (d: number) => { at.value = (at.value + d + media.value.length) % media.value.length }
-const zoom = () => { postEvent(props.post.id, 'open', props.src); fx.view = { media: media.value, at: at.value } }
+const zoom = () => { postEvent(props.post.id, 'open', props.src); fx.view = { media: media.value, at: at.value, post: props.post.id } }
 const order = () => { if (props.slug) { postEvent(props.post.id, 'enter', props.src); void router.push(storePath(props.slug)) } }
 </script>
 
@@ -44,7 +46,7 @@ const order = () => { if (props.slug) { postEvent(props.post.id, 'enter', props.
     <div class="pp-media" data-testid="post-media">
       <!-- one's own, not made yet -->
       <div v-if="waiting" class="pp-wait" data-testid="post-media-wait"><img v-if="coverOf(post)" :src="coverOf(post)!.url" alt="" /><span>{{ wayText(waiting) }}</span></div>
-      <VideoPlayer v-else-if="shown.t === 'video'" :key="shown.url" :m="shown" :autoplay="opened" :hold="opened" :seek="seek" @half="postEvent(post.id, 'read', src)" />
+      <VideoPlayer v-else-if="shown.t === 'video'" :key="shown.url" :m="shown" :autoplay="opened" :hold="opened" :seek="seek" :talk="talk" @half="postEvent(post.id, 'read', src)" />
       <button v-else type="button" class="pp-pic" :aria-label="t('pz.zoom')" @click="zoom"><img :src="shown.url" alt="" /></button>
       <template v-if="media.length > 1">
         <button type="button" class="pp-turn prev" aria-label="‹" data-testid="post-media-prev" @click="turn(-1)">‹</button>

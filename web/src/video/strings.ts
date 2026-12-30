@@ -131,6 +131,8 @@ extend({
   'vdo.y.seek': ['拖动进度', 'Seek'],
   'vdo.y.from': ['从上次看到的 {at} 接着看', 'Going on from {at}, where you stopped'],
   'vdo.y.start': ['从头看', 'From the start'],
+  // the comments flying over it (弹幕, docs/VIDEO_DANMAKU_DESIGN.md)
+  'vdo.d': ['弹幕', 'Comments over the video'],
   // which file is watched
   'vdo.q': ['清晰度', 'Quality'],
   'vdo.q.auto': ['自动', 'Auto'],

@@ -125,7 +125,7 @@ function controls() {
 }
 function comments() {
   $('count').textContent = `${F.list.length} 条评论`
-  $('list').innerHTML = [...F.list].reverse().map(c => `<div class="c ${c.own ? 'me' : ''}"><i style="background:${c.color}">${esc(c.who[0])}</i><div><small>${esc(c.who)}</small>${c.at === undefined ? '' : `<button type="button" data-at="${c.at}">▶ ${mm(c.at)}</button>`}<p>${esc(c.text)}</p></div></div>`).join('')
+  $('list').innerHTML = [...F.list].reverse().map(c => `<div class="c ${c.own ? 'me' : ''}"><i style="background:${c.color}">${esc(c.who[0])}</i><div><small>${esc(c.who)}</small><p>${esc(c.text)}</p></div></div>`).join('')
 }
 function size() {
   const k = Math.min(1, $('stage').clientWidth / F.w)
@@ -148,7 +148,6 @@ $('set').onclick = e => {
 }
 $('chip').onclick = e => { if (e.target.id === 'when') { noTime = !noTime; controls(); $('say').focus() } }
 $('say').onfocus = () => { if (at === null) { at = t; noTime = false; controls() } }
-$('list').onclick = e => { const b = e.target.closest('[data-at]'); if (b) { jump(Math.max(0, +b.dataset.at - .3)); playing = true; controls(); $('fit').scrollIntoView({ block: 'nearest' }) } }
 $('form').onsubmit = e => {
   e.preventDefault()
   const text = $('say').value.trim(); if (!text) return

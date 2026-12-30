@@ -261,3 +261,49 @@ func TestVideoSearched(t *testing.T) {
 		t.Fatalf("on the page itself: %s", h.Body)
 	}
 }
+
+// A post's comments fly over its video (docs/VIDEO_DANMAKU_DESIGN.md §9): the
+// post says so where it is read on its own, not where its comments are off,
+// not for one without a video, and nowhere once the platform switched it off.
+func TestVideoDanmaku(t *testing.T) {
+	useMem(t)
+	ctx, a := context.Background(), testApp
+	communityRules(t, nil)
+	s := newStore(t, false)
+	by, clip := sender(t, s), vidClip(t, 4)
+	v, err := a.BeginStoreVideo(ctx, by, vidIn("copy", int64(len(clip)), 4, 1))
+	noErr(t, err)
+	sendPieces(t, by, v.ID, clip)
+	_, err = a.FinishVideo(ctx, by, v.ID, app.VideoSent{})
+	noErr(t, err)
+	noErr(t, a.RunJobs(ctx))
+	off := false
+	open, shut := videoPost(t, s, "有评论", v.ID, nil), videoPost(t, s, "不让评论", v.ID, func(in *app.PostIn) { in.CommentsOn = &off })
+	words, err := a.CreatePosts(ctx, s.branchID, 0, app.PostIn{Body: "只有字"}, uniq("k"))
+	noErr(t, err)
+	flies := func(id int64) bool {
+		t.Helper()
+		p, err := a.PostDetail(ctx, app.PostViewer{}, id)
+		noErr(t, err)
+		return p.Danmaku
+	}
+	if !flies(open) || flies(shut) || flies(words.IDs[0]) {
+		t.Fatalf("on by itself: %v; comments off: %v; no video: %v", flies(open), flies(shut), flies(words.IDs[0]))
+	}
+	// a list does not have all the comments, and does not say so
+	feed, err := a.StoreFeed(ctx, s.slug, 0, app.PostViewer{}, 0)
+	noErr(t, err)
+	if slices.ContainsFunc(feed.Posts, func(p app.FeedPost) bool { return p.Danmaku }) {
+		t.Fatal("not in a list")
+	}
+	videoRules(t, func(r *app.VideoRules) { r.Danmaku = false })
+	if flies(open) {
+		t.Fatal("the platform switched it off")
+	}
+	// numbers saved before there was such a thing: it is on
+	_, err = a.DB.Exec(ctx, `UPDATE community_settings SET video_rules = video_rules - 'danmaku'`)
+	noErr(t, err)
+	if !flies(open) {
+		t.Fatal("on unless switched off")
+	}
+}
