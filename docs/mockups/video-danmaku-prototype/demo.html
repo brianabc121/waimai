@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>视频弹幕试玩</title>
+<meta name="claude:search" content="能动的弹幕样子：一段画出来的示意视频，评论从画面顶部五分之一飘过。可以播放、暂停、拖动、倍速，切换手机横拍、手机竖拍、电脑画面，换三种弹幕样子，开关弹幕，写一条评论看它飘出来。视频动态弹幕设计方案的原型，danmaku bullet comments demo。" />
+<style>
+* { box-sizing:border-box; min-width:0; }
+body { margin:0; color-scheme:light; background:#fff8ec; color:#3b1f14; font:16px/1.6 -apple-system,"PingFang SC","Noto Sans SC","Noto Sans CJK SC","Microsoft YaHei","WenQuanYi Zen Hei","Noto Color Emoji",sans-serif; overflow-x:clip; }
+header { background:#8f1d17; color:#fff; padding:16px 16px 14px; }
+header > div, main { max-width:1240px; margin:0 auto; }
+h1 { margin:0; font-size:21px; line-height:1.25; } header p { margin:3px 0 0; font-size:14px; color:#f7dcb0; }
+main { padding:16px; display:grid; gap:18px; }
+@media (min-width:1000px) { main { grid-template-columns:minmax(0,1fr) 360px; align-items:start; } }
+button, input { font:inherit; color:inherit; } button { cursor:pointer; } :focus-visible { outline:3px solid #e0a526; outline-offset:2px; }
+
+.stage { display:grid; justify-items:center; }
+.fit { position:relative; overflow:hidden; border-radius:12px; background:#000; }
+.box { position:absolute; left:0; top:0; transform-origin:0 0; overflow:hidden; background:#000; }
+.box .pic, .box .pic svg { position:absolute; inset:0; width:100%; height:100%; display:block; }
+.dmk { position:absolute; inset:0 0 auto 0; pointer-events:none; z-index:2; overflow:hidden; }
+.dmk span { position:absolute; left:0; top:0; white-space:pre; color:#fff; font-weight:500; will-change:transform; }
+.dmk.s-a span { text-shadow:0 0 2px rgba(0,0,0,.95), 0 0 2px rgba(0,0,0,.95), 0 1px 3px rgba(0,0,0,.8); }
+.dmk.s-b span { background:rgba(15,8,5,.5); border-radius:999px; padding:0 9px; }
+.dmk.s-c span { background:rgba(15,8,5,.5); border-radius:999px; padding:0 9px 0 2px; display:inline-flex; align-items:center; gap:5px; }
+.dmk i { font-style:normal; border-radius:50%; display:grid; place-items:center; font-weight:700; }
+.dmk span.mine { box-shadow:inset 0 0 0 1.5px #f5cd6a; border-radius:999px; padding:0 9px; background:rgba(15,8,5,.28); }
+.zone { position:absolute; inset:0 0 auto 0; z-index:1; border-bottom:2px dashed #ffd84d; background:rgba(255,216,77,.13); pointer-events:none; }
+.bar { position:absolute; inset:auto 0 0 0; z-index:3; padding:26px 12px 6px; background:linear-gradient(transparent, rgba(0,0,0,.75)); color:#fff; }
+.bar input { width:100%; margin:0; height:22px; accent-color:#f5cd6a; display:block; }
+.bar div { display:flex; align-items:center; gap:6px; font-size:13px; font-variant-numeric:tabular-nums; height:44px; } .bar div span { flex:1; white-space:nowrap; }
+.bar button { background:none; border:0; min-width:40px; height:44px; padding:0; display:grid; place-items:center; color:#fff; }
+.bar b { font-weight:600; border:1px solid rgba(255,255,255,.7); border-radius:6px; padding:0 8px; line-height:24px; }
+.bar .dan b { position:relative; width:28px; padding:0; border:1.5px solid #fff; opacity:.8; } .bar .dan b::after { content:""; position:absolute; left:-4px; right:-4px; top:50%; height:2px; margin-top:-1px; background:#fff; transform:rotate(-45deg); }
+.bar .dan[aria-pressed=true] b { background:#f5cd6a; border-color:#f5cd6a; color:#3b1f14; opacity:1; } .bar .dan[aria-pressed=true] b::after { display:none; }
+
+.write { display:flex; gap:8px; margin-top:12px; width:100%; max-width:940px; } .write input { flex:1; height:46px; border-radius:999px; border:1.5px solid #d9c3a4; background:#fff; padding:0 16px; font-size:16px; }
+.go { height:46px; border-radius:999px; border:0; background:#a02c20; color:#fff; padding:0 22px; font-weight:600; white-space:nowrap; }
+.chip { min-height:34px; margin-top:8px; width:100%; max-width:940px; font-size:14px; color:#7a4d00; } .chip button { background:#fdebc4; border:0; border-radius:999px; padding:4px 14px; min-height:34px; color:#7a4d00; font-weight:600; }
+.set { display:grid; gap:10px; width:100%; max-width:940px; margin-top:6px; } .set fieldset { border:0; margin:0; padding:0; display:flex; flex-wrap:wrap; gap:8px; align-items:center; } .set legend { float:left; width:52px; font-size:14px; color:#7b6657; padding:0; }
+.set button { border:1.5px solid #d9c3a4; background:#fff; border-radius:10px; min-height:44px; padding:0 14px; font-size:15px; } .set button[aria-pressed=true] { background:#8f1d17; border-color:#8f1d17; color:#fff; }
+.note { font-size:14px; color:#7b6657; margin:12px 0 0; width:100%; max-width:940px; min-height:44px; }
+
+aside { background:#fff; border-radius:14px; padding:4px 14px 10px; } aside h2 { font-size:16px; margin:12px 0 4px; }
+#list { max-height:560px; overflow-y:auto; } .c { display:flex; gap:10px; padding:9px 0; } .c > i { font-style:normal; width:32px; height:32px; border-radius:50%; color:#fff; display:grid; place-items:center; font-size:14px; flex:none; }
+.c small { color:#7b6657; font-size:13px; } .c p { margin:0; line-height:1.5; overflow-wrap:anywhere; } .c button { border:0; background:#fbe6df; color:#a02c20; border-radius:6px; font-size:13px; font-weight:700; padding:3px 9px; margin-left:6px; min-height:28px; font-variant-numeric:tabular-nums; }
+.c.me { background:#fff3d9; border-radius:10px; padding:9px 10px; }
+</style>
+</head>
+<body>
+<header><div><h1>视频动态弹幕，动手试试</h1><p>视频是画出来的示意，评论也是编的。弹幕怎么排、走多快，和方案里写的一样。</p></div></header>
+<main>
+  <section>
+    <div class="stage" id="stage"><div class="fit" id="fit"><div class="box" id="box">
+      <div class="pic" id="pic"></div><div class="zone" id="zone" hidden></div><div class="dmk" id="dmk" aria-hidden="true"></div>
+      <div class="bar"><input id="seek" type="range" min="0" step="0.1" aria-label="进度" />
+        <div><button id="play" aria-label="播放或暂停"></button><span id="time"></span><button id="dan" class="dan" aria-label="弹幕"><b>弹</b></button><button id="rate" aria-label="速度"><b>1×</b></button></div></div>
+    </div></div></div>
+    <form class="write" id="form"><input id="say" maxlength="300" placeholder="说点什么…" autocomplete="off" aria-label="写评论" /><button class="go">发送</button></form>
+    <div class="chip" id="chip"></div>
+    <div class="set" id="set"></div>
+    <p class="note" id="note" aria-live="polite"></p>
+  </section>
+  <aside><h2 id="count"></h2><div id="list"></div></aside>
+</main>
+<script src="../plaza-video-prototype/scenes.js"></script>
+<script src="engine.js"></script>
+<script src="data.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id)
+const esc = s => s.replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';')
+const mm = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
+const FILMS = {
+  wide: { name: '手机 · 横拍', w: 390, h: 219, secs: 200, from: 39, list: [...MAIN, ...MORE], cut: [[0, 'street'], [38, 'noodle'], [75, 'talk'], [89, 'street'], [120, 'sea'], [160, 'night']] },
+  tall: { name: '手机 · 竖拍', w: 390, h: 472, secs: 65, from: 14, list: TALL, cut: [[0, 'grill']] },
+  pc: { name: '电脑', w: 940, h: 529, secs: 200, from: 39, list: null, cut: null },
+}
+FILMS.pc.list = FILMS.wide.list; FILMS.pc.cut = FILMS.wide.cut
+const LOOKS = { a: '白字黑边', b: '半透明底', c: '带头像' }, RATES = [1, 1.25, 1.5, 2]
+const TIPS = {
+  wide: '画面 390 × 219，顶部 1/5 是 44 像素，14 号字刚好 2 行。', tall: '画面 390 × 472，顶部 1/5 是 94 像素，14 号字能放 4 行。', pc: '画面 940 × 529，顶部 1/5 是 106 像素，18 号字 3 行。屏幕窄的时候整个缩小给你看。',
+}
+let film = innerWidth >= 1000 ? 'pc' : 'wide', look = 'a', line = false, rate = 1, on = !matchMedia('(prefers-reduced-motion: reduce)').matches
+let F, t = 0, playing = true, p, at = null, noTime = false, dragging = false, scene = ''
+const spans = new Map()
+const cv = document.createElement('canvas').getContext('2d')
+const FONT = getComputedStyle(document.body).fontFamily
+const measure = (s, f, c) => { cv.font = `500 ${f}px ${FONT}`; return cv.measureText(s).width + (c.mine ? 18 : look === 'b' ? 18 : look === 'c' ? 36 : 0) }
+
+function clear() { for (const el of spans.values()) el.remove(); spans.clear() }
+function replan(keep = []) {
+  p = plan(F.list, { w: F.w, h: F.h, secs: F.secs, measure, rate, keep })
+  Object.assign($('dmk').style, { height: F.h / 5 + 'px', fontSize: p.font + 'px', lineHeight: p.line - (look === 'a' ? 0 : 3) + 'px' })
+  $('dmk').className = 'dmk s-' + look
+}
+function draw() {
+  const cut = F.cut.filter(([s]) => s <= t).pop()[1]
+  if (cut !== scene) { scene = cut; $('pic').innerHTML = shot(...SEQ2[cut]) }
+  const top = Math.max(0, (F.h / 5 - p.rows * p.line) / 2), now = new Set()
+  if (on) for (const c of shownAt(p, t, F.w)) {
+    now.add(c.ref)
+    let el = spans.get(c.ref)
+    if (!el) {
+      el = document.createElement('span')
+      if (c.mine) el.className = 'mine'
+      if (look === 'c' && !c.mine) { const i = document.createElement('i'); i.textContent = c.who[0]; Object.assign(i.style, { width: p.line - 5 + 'px', height: p.line - 5 + 'px', background: c.color, fontSize: p.font - 4 + 'px' }); el.append(i) }
+      el.append(c.s); $('dmk').append(el); spans.set(c.ref, el)
+    }
+    el.style.transform = `translate(${c.x}px,${top + c.row * p.line}px)`
+  }
+  for (const [k, el] of spans) if (!now.has(k)) { el.remove(); spans.delete(k) }
+  if (!dragging) $('seek').value = t
+  $('time').textContent = mm(t) + ' / ' + mm(F.secs)
+}
+const ICON = { play: '<path d="M8 5v14l11-7z"/>', pause: '<path d="M7 5h4v14H7zM13 5h4v14h-4z"/>' }
+function controls() {
+  $('play').innerHTML = `<svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor">${ICON[playing ? 'pause' : 'play']}</svg>`
+  $('dan').setAttribute('aria-pressed', on); $('rate').firstChild.textContent = rate + '×'; $('zone').hidden = !line
+  const row = (name, all, cur, key) => `<fieldset><legend>${name}</legend>${Object.entries(all).map(([k, v]) => `<button type="button" data-${key}="${k}" aria-pressed="${k === cur}">${v}</button>`).join('')}</fieldset>`
+  $('set').innerHTML = row('画面', Object.fromEntries(Object.entries(FILMS).map(([k, f]) => [k, f.name])), film, 'film') + row('样子', LOOKS, look, 'look') + row('范围', { line: '画出顶部 1/5 的线' }, line && 'line', 'line')
+  $('note').textContent = on ? TIPS[film] : '弹幕关了，画面干净，评论区还在。再点一下“弹”就回来。'
+  $('chip').innerHTML = at === null ? '边看边写，会记下你点开写的那一秒。' : noTime ? '<button type="button" id="when">只留在评论区，不飘。点一下改回来</button>' : `<button type="button" id="when">会在 ${mm(at)} 飘过　✕</button>`
+}
+function comments() {
+  $('count').textContent = `${F.list.length} 条评论`
+  $('list').innerHTML = [...F.list].reverse().map(c => `<div class="c ${c.own ? 'me' : ''}"><i style="background:${c.color}">${esc(c.who[0])}</i><div><small>${esc(c.who)}</small>${c.at === undefined ? '' : `<button type="button" data-at="${c.at}">▶ ${mm(c.at)}</button>`}<p>${esc(c.text)}</p></div></div>`).join('')
+}
+function size() {
+  const k = Math.min(1, $('stage').clientWidth / F.w)
+  Object.assign($('box').style, { width: F.w + 'px', height: F.h + 'px', transform: `scale(${k})` })
+  Object.assign($('fit').style, { width: F.w * k + 'px', height: F.h * k + 'px' }); $('zone').style.height = F.h / 5 + 'px'
+}
+function open(k) { film = k; F = FILMS[k]; t = F.from; at = null; scene = ''; $('seek').max = F.secs; clear(); size(); replan(); comments(); controls(); draw() }
+function jump(s) { t = s; clear(); draw() }
+
+$('play').onclick = () => { playing = !playing; controls() }
+$('pic').onclick = () => $('play').click()
+$('dan').onclick = () => { on = !on; controls(); draw() }
+$('rate').onclick = () => { rate = RATES[(RATES.indexOf(rate) + 1) % RATES.length]; clear(); replan(); controls() }
+$('seek').oninput = e => { dragging = true; jump(+e.target.value) }; $('seek').onchange = () => { dragging = false }
+$('set').onclick = e => {
+  const d = e.target.closest('button')?.dataset; if (!d) return
+  if (d.film) open(d.film)
+  if (d.look) { look = d.look; clear(); replan(); controls(); draw() }
+  if (d.line) { line = !line; controls() }
+}
+$('chip').onclick = e => { if (e.target.id === 'when') { noTime = !noTime; controls(); $('say').focus() } }
+$('say').onfocus = () => { if (at === null) { at = t; noTime = false; controls() } }
+$('list').onclick = e => { const b = e.target.closest('[data-at]'); if (b) { jump(Math.max(0, +b.dataset.at - .3)); playing = true; controls(); $('fit').scrollIntoView({ block: 'nearest' }) } }
+$('form').onsubmit = e => {
+  e.preventDefault()
+  const text = $('say').value.trim(); if (!text) return
+  // 评论记在点开写的那一秒；自己这一遍马上就看到它飘过去
+  const c = { who: '我', color: '#a02c20', text, at: noTime ? undefined : at ?? t, own: true, mine: true }
+  F.list.push(c)
+  if (!noTime) {
+    const flying = p.list.filter(x => x.start <= t)
+    const real = c.at; c.at = t; replan(flying); c.at = real
+    on = true
+  }
+  $('say').value = ''; $('say').blur(); at = null; noTime = false; playing = true; comments(); controls(); $('list').scrollTop = 0
+}
+addEventListener('keydown', e => {
+  if (e.target.matches('input:not([type=range])') || e.ctrlKey || e.metaKey || e.altKey) return
+  if (e.key === 'd' || e.key === 'D') $('dan').click()
+  if (e.key === ' ' && !e.target.closest('button')) { e.preventDefault(); $('play').click() }
+})
+addEventListener('resize', size)
+let was = performance.now()
+function tick(now) {
+  const d = Math.min(.1, (now - was) / 1000); was = now
+  if (playing && !dragging) { t += d * rate; if (t >= F.secs) { t = 0; clear(); for (const c of F.list) delete c.mine; replan() } draw() }
+  requestAnimationFrame(tick)
+}
+open(film); requestAnimationFrame(tick)
+}
+</script>
+</body>
+</html>
