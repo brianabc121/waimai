@@ -202,8 +202,12 @@ func TestDisciplineWarnings(t *testing.T) {
 	d, err = a.SaveStaffAction(ctx, f.mgr, f.s.branchID, d.ID, app.ActionInput{Level: "note", UserID: f.linID, RuleID: &att,
 		Facts: "12-02 迟到 12 分钟，12-05 迟到 25 分钟", Marks: lates, Expect: "按排班准时到店", Send: true}, now)
 	noErr(t, err)
-	exp := now.In(f.loc).AddDate(0, 6, 0).Format("2006-01-02")
-	if d.State != "effective" || d.Kind != "warning" || *d.ExpiresOn != exp || d.Rule == nil || d.Rule.No != 1 || d.Rule.ReadAt == nil ||
+	// the same day six months on, the month's last where it has none such (31 December: 30 June)
+	exp := now.In(f.loc).AddDate(0, 6, 0)
+	if exp.Day() != now.In(f.loc).Day() {
+		exp = exp.AddDate(0, 0, -exp.Day())
+	}
+	if d.State != "effective" || d.Kind != "warning" || *d.ExpiresOn != exp.Format("2006-01-02") || d.Rule == nil || d.Rule.No != 1 || d.Rule.ReadAt == nil ||
 		len(d.Marks) != 3 || d.CanEdit || !d.CanRevoke || !d.CanRefuse || pushes(t, f.linID, "sys.push.jg.note") != 1 {
 		t.Fatalf("sent %+v", d)
 	}

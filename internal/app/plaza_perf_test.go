@@ -230,6 +230,14 @@ func newBusyCity(t *testing.T, posts int) *busyCity {
 	openCity(t, s3, away)
 	b.ann, b.bob, b.carl = eater(t, b.s), eater(t, b.s), eater(t, b.s)
 	noErr(t, testApp.Block(ctx, b.ann, handleOf(t, b.carl), true))
+	// they go with the test: hundreds of posts next to nobody read would move
+	// where the tiers of a night start (TestHeatNight)
+	t.Cleanup(func() {
+		if _, err := testApp.DB.Exec(context.Background(), `DELETE FROM posts WHERE body LIKE '热闹 %'
+			AND (branch_id = ANY($1) OR customer_id = ANY($2))`, []int64{b.s.branchID, s2.branchID, s3.branchID}, []int64{b.ann, b.bob, b.carl}); err != nil {
+			t.Errorf("the busy city's posts: %v", err)
+		}
+	})
 	_, err := testApp.DB.Exec(ctx, `INSERT INTO posts (author, customer_id, branch_id, brand_id, body, status, plaza, plaza_id, topic, lat, lng, publish_at, created_at,
 			heat, heat_views, heat_q)
 		SELECT CASE WHEN x.w = 0 THEN 'brand' ELSE 'customer' END, CASE x.w WHEN 1 THEN $1::bigint WHEN 2 THEN $2 WHEN 3 THEN $3 END,

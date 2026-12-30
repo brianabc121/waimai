@@ -146,7 +146,10 @@ func TestPlatformFeeBalanceOverHTTP(t *testing.T) {
 	// the month's statement, written when the month is over, is its summary:
 	// it books nothing (the order is in the balance already) and none is
 	// marked paid one by one
-	_, err = a.DB.Exec(ctx, `UPDATE orders SET completed_at = completed_at - interval '1 month', created_at = created_at - interval '1 month' WHERE id = $1`, order)
+	// (the middle of the month before by the store's clock: a month before
+	// 0:30 on the 31st there is, for the database's clock, still this month)
+	_, err = a.DB.Exec(ctx, `UPDATE orders o SET completed_at = m.at, created_at = m.at FROM (
+		SELECT (date_trunc('month', now() AT TIME ZONE 'Asia/Manila') - interval '15 days') AT TIME ZONE 'Asia/Manila' AS at) m WHERE o.id = $1`, order)
 	noErr(t, err)
 	_, err = a.MakeSettlements(ctx)
 	noErr(t, err)
