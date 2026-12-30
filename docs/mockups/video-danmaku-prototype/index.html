@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>视频动态弹幕 · 效果图</title>
+<link rel="stylesheet" href="../plaza-heat-prototype/proto.css" />
+<link rel="stylesheet" href="../plaza-heat-prototype/radius.css" />
+<link rel="stylesheet" href="../plaza-heat-prototype/heat.css" />
+<link rel="stylesheet" href="../plaza-video-prototype/video.css" />
+<link rel="stylesheet" href="dm.css" />
+</head>
+<body>
+<div id="app"></div>
+<script src="../plaza-video-prototype/scenes.js"></script>
+<script src="engine.js"></script>
+<script src="data.js"></script>
+<script>
+// 视频动态弹幕 · 效果图原型。?s=1..7 每一张图。图里的动态、人名、数字都是示意；弹幕的位置是 engine.js 真算出来的。
+const ic = (d, s = 16, w = 2, fill = 'none') => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="${fill}" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`
+const I = {
+  pause: (s = 22) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="currentColor"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>`,
+  play: (s = 22) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>`,
+  sound: ic('<path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500z" fill="currentColor"/><path d="M15.500 9a4 4 0 0 1 0 6M18 6.500a7.500 7.500 0 0 1 0 11"/>', 21, 1.9),
+  full: ic('<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>', 20),
+  heart: ic('<path d="M12 20s-7-4.400-7-10a4 4 0 0 1 7-2.600A4 4 0 0 1 19 10c0 5.600-7 10-7 10z"/>', 20, 1.8), save: ic('<path d="M6.500 4.500h11V20l-5.500-3.600L6.500 20z"/>', 20, 1.8),
+  clock: ic('<circle cx="12" cy="12" r="8.500"/><path d="M12 7.500V12l3 2"/>', 14, 2.2),
+}
+const sbDark = `<div class="sb" style="background:#15100e"><span>18:43</span><span>5G ▮▮▮</span></div>`
+const phone = inner => `<div class="phone">${inner}</div>`
+const tag = t => `<span class="tagnew">${t}</span>`
+const col = (ph, cap) => `<div class="col">${ph}<div class="caption">${cap}</div></div>`
+const mm = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
+
+// 量字宽：和页面上画出来的一样
+const cv = document.createElement('canvas').getContext('2d')
+const FONT = '-apple-system,"PingFang SC","Noto Sans CJK SC","Microsoft YaHei","WenQuanYi Zen Hei","Noto Color Emoji",sans-serif'
+const measure = pad => (s, f, c) => { cv.font = `500 ${f}px ${FONT}`; return cv.measureText(s).width + (c.mine ? 18 : pad) }
+// 一层弹幕：第 t 秒的样子
+function layer(list, o) {
+  const st = o.style || 'a', pad = st === 'b' ? 18 : st === 'c' ? 36 : 0
+  const p = plan(list, { w: o.w, h: o.h, secs: o.secs || 200, measure: measure(pad) })
+  const top = Math.max(0, (o.h / 5 - p.rows * p.line) / 2)
+  return `<div class="dmk s-${st}" style="height:${o.h / 5}px;font-size:${p.font}px;line-height:${p.line - (st === 'a' ? 0 : 3)}px">${shownAt(p, o.t, o.w).map(c => `<span class="${c.mine ? 'mine' : ''}" style="transform:translate(${c.x.toFixed(1)}px,${(top + c.row * p.line).toFixed(1)}px)">${st === 'c' && !c.mine ? `<i style="width:${p.line - 5}px;height:${p.line - 5}px;background:${c.color};font-size:${p.font - 4}px">${c.who[0]}</i>` : ''}${c.s}</span>`).join('')}</div>`
+}
+const dan = (on, ring) => `<span class="dan ${on ? 'on' : 'off'} ${ring ? 'ringed' : ''}">弹</span>`
+const ctl = o => `<div class="vctl" style="${o.pad || ''}"><div class="sk"><i style="width:${o.t * 100 / o.secs}%"></i><em style="left:${o.t * 100 / o.secs}%"></em></div><div class="r1">${o.paused ? I.play() : I.pause()}${I.sound}<span class="t" style="${o.input ? 'flex:none' : ''}">${mm(o.t)} / ${mm(o.secs)}</span>${o.input ? `<span class="in">说点什么，会从这里飘过…<b>发送</b></span><span style="flex:1"></span>` : ''}${dan(o.on !== false, o.ring)}<span class="ch">1×</span>${o.tight ? '' : '<span class="ch">自动</span>'}${I.full}</div></div>`
+function vbox(o) {
+  return `<div class="vbox ${o.cls || ''}" style="width:${o.w}px;height:${o.h}px">${shot(...o.scene)}${o.on === false || !o.list ? '' : layer(o.list, o)}${o.zone ? `<div class="zone" style="height:${o.h / 5}px"><b style="font-size:${12 / (o.k || 1)}px;bottom:${-25 / (o.k || 1)}px">${o.zone}</b></div>` : ''}${o.ctl === false ? '' : ctl(o)}</div>`
+}
+const cmt = (c, x = '') => `<div class="cmt ${c.mine ? 'me' : ''}"><span class="av" style="background:${c.color}">${c.who[0]}</span><div><b>${c.who}</b>${c.at !== undefined ? `<span class="tm">${I.play(10)}${mm(c.at)}</span>` : ''}<small>${c.ago || ''}</small><p>${c.text}</p>${c.rep ? `<div class="rep"><b>${c.rep[0]}</b>：${c.rep[1]}</div>` : ''}</div>${x}</div>`
+const auth = `<div class="auth"><span class="av">阿</span><div><b>阿May</b><small>今天 17:40 · Binondo</small></div><span class="fo">+ 关注</span></div>`
+const SAY = '周六晚上带大家逛岷伦洛夜市，从面摊吃到烤串再到奶茶，每家花了多少都说清楚。'
+const wbar = (n = 128) => `<div class="wbar"><span class="ph2">说点什么…</span><span class="lk2">${I.heart}${n}</span><span class="lk2">${I.save}36</span></div>`
+
+// ---------- 01 ----------
+function board1() {
+  const im = (inner) => `<div class="im">${inner}</div>`
+  const box = (t, o = {}) => `<div style="position:absolute;inset:0">${vbox({ w: 303, h: 202, secs: 200, t, scene: SEQ2.noodle, list: o.list ?? MAIN, ctl: false, zone: o.zone, ...o })}</div>`
+  return `<div class="board"><h2>01 · 一张图看懂：评论还是那些评论，看视频的时候从画面顶上飘过去</h2>
+  <p class="lead">不另外做一套“发弹幕”。写一次评论，评论区里有，画面上也有</p>
+  <div class="f4">
+    <div class="fs"><h3><i>1</i>边看边写评论</h3>${im(box(43, { list: [] }) + `<div class="bubble">这个叉烧看着就香！<span class="tm">0:43</span></div>`)}<p>还是现在的“说点什么…”。看到第 43 秒点开写的，就<b>自动记下 0:43</b>，写的人什么都不用做。</p></div>
+    <div class="fs"><h3><i>2</i>别人看到这一秒</h3>${im(box(46.6, { zone: '画面顶部 1/5', list: MAIN.filter(c => c.at === 43) }))}<p>视频放到 0:43，这条评论从右边进来，<b>8 秒走到左边</b>。只在画面<b>顶部 1/5</b> 里走，下面五分之四一个字都没有。</p></div>
+    <div class="fs"><h3><i>3</i>慢、少、不重叠</h3>${im(box(47.4))}<p>所有弹幕一样快，所以不会追上、不会叠在一起。手机横视频<b>最多两行</b>，放不下的不硬挤，评论区里还在。</p></div>
+    <div class="fs"><h3><i>4</i>不想看，点一下</h3>${im(`<div style="position:absolute;inset:0">${vbox({ w: 303, h: 202, secs: 200, t: 47, scene: SEQ2.noodle, on: false, ring: true, list: MAIN, tight: true })}</div>`)}<p>播放条上多一个“<b>弹</b>”，点一下全部消失，<b>这台手机以后都记住</b>。再点一下回来。</p></div>
+  </div>
+  <div class="two">
+    <div class="box"><h4>每条评论从第几秒飘出来</h4><table class="vs"><thead><tr><th>评论是怎么写的</th><th>什么时候飘</th></tr></thead><tbody>
+      <tr><td>边看边写的</td><td>点开写的那一秒</td></tr>
+      <tr><td>字里写了时间<small>“08:20 那个看着好香”</small></td><td>就在 08:20<small>现在点它能跳过去，这个不变</small></td></tr>
+      <tr><td>没看视频就写的、以前写的</td><td>从视频开头起，每隔约 2.5 秒来一条，插进空着的地方<small>刚上线、评论少的时候，开头也有东西看</small></td></tr>
+    </tbody></table></div>
+    <div class="box"><h4>哪些飘，哪些不飘</h4><table class="vs"><tbody>
+      <tr><td><span class="y">飘</span></td><td>评论区里大家都看得到的评论；自己刚写的（只有自己看到金色的框）</td></tr>
+      <tr><td><span class="n">不飘</span></td><td>还在审核的、被商家折叠的、被平台拿掉的、你拉黑的人写的</td></tr>
+      <tr><td><span class="n">不飘</span></td><td>回复别人的评论：离开那条评论，单独飘过去看不懂</td></tr>
+      <tr><td>合成一条</td><td>15 秒内好几个人都写“哈哈哈”，只飘一条“哈哈哈 ×5”</td></tr>
+    </tbody></table></div>
+  </div></div>`
+}
+
+// ---------- 02 ----------
+function board2() {
+  const p1 = phone(sbDark + vbox({ w: 374, h: 210, secs: 200, t: 47, scene: SEQ2.noodle, list: MAIN }) + `<div class="pbd">${auth}<div class="say">${SAY}</div><div class="cnts"><span>128 赞</span><span>41 条评论</span></div>${LIST.slice(0, 5).map(c => cmt(c)).join('')}${wbar()}</div>`)
+  const p2 = phone(sbDark + vbox({ w: 374, h: 459, secs: 65, t: 23.4, scene: SEQ2.grill, list: TALL }) + `<div class="pbd">${auth}<div class="say">羊肉串 25 比索一串，老板是兰州人，辣子自己炒的。</div><div class="cnts"><span>86 赞</span><span>23 条评论</span></div>${TALL_LIST.map(c => cmt(c)).join('')}${wbar(86)}</div>`)
+  const p3 = phone(sbDark + vbox({ w: 374, h: 210, secs: 200, t: 47, scene: SEQ2.noodle, list: MAIN, on: false, ring: true }) + `<div class="pbd">${auth}<div class="say">${SAY}</div><div class="cnts"><span>128 赞</span><span>41 条评论</span></div>${LIST.slice(0, 5).map(c => cmt(c)).join('')}${wbar()}</div>`)
+  return `<div class="board"><h2>02 · 手机上看：只在画面顶部 1/5，白字带黑边</h2>
+  <p class="lead">点开视频动态就有，往下翻评论的时候视频还留在顶上，弹幕也照样走。点弹幕等于点视频（暂停、出播放条），不会误点</p>
+  <div class="phones">${col(p1, tag('横着拍的') + '顶部 1/5 是 42 像素，刚好两行，14 号字')}${col(p2, tag('竖着拍的') + '画面高，1/5 就高，能放四行')}${col(p3, tag('关掉以后') + '“弹”变灰带斜线，画面干净。评论区不受影响')}</div></div>`
+}
+
+// ---------- 03 ----------
+function board3() {
+  const kb = `<div class="kb"><div>${[...'qwertyuiop'].map(x => `<i>${x}</i>`).join('')}</div><div>${[...'asdfghjkl'].map(x => `<i>${x}</i>`).join('')}</div><div><i class="g">⇧</i>${[...'zxcvbnm'].map(x => `<i>${x}</i>`).join('')}<i class="g">⌫</i></div><div><i class="g">123</i><i class="w">空格</i><i class="g">发送</i></div></div>`
+  const under = `<div class="pbd">${auth}<div class="say">${SAY}</div><div class="cnts"><span>128 赞</span><span>41 条评论</span></div>${LIST.slice(0, 5).map(c => cmt(c)).join('')}${wbar()}</div>`
+  const p1 = phone(sbDark + `<div style="position:relative;z-index:7">${vbox({ w: 374, h: 210, secs: 200, t: 47, scene: SEQ2.noodle, list: MAIN })}</div>` + under + `<div class="mask"></div><div class="sheet2"><div class="ta">老板娘好热情，多给我一勺叉烧</div><div class="rw"><span class="flychip">${I.clock}会在 0:43 飘过 <u>✕</u></span><span style="margin-left:auto">14 / 300</span><span class="btn red">发送</span></div>${kb}</div>`)
+  const mine = { who: '我', color: '#a02c20', text: '老板娘好热情，多给我一勺叉烧', at: 43, ago: '刚刚', mine: true }
+  const p2 = phone(sbDark + vbox({ w: 374, h: 210, secs: 200, t: 55.6, scene: SEQ2.noodle, list: [...MAIN.filter(c => c.at === undefined || c.at < 50 || c.at > 57), { ...mine, at: 52.4 }] }) + `<div class="pbd">${auth}<div class="say">${SAY}</div><div class="cnts"><span>128 赞</span><span>42 条评论</span></div>${cmt(mine)}${LIST.slice(0, 4).map(c => cmt(c)).join('')}${wbar()}</div>`)
+  const p3 = phone(sbDark + vbox({ w: 374, h: 210, secs: 200, t: 85.2, scene: SEQ2.talk, list: MAIN }) + `<div class="pbd" style="padding-top:4px"><div class="cnts" style="padding-top:12px"><span>128 赞</span><span>42 条评论</span></div>${cmt(LIST[5])}${cmt(LIST[6])}${LIST.slice(0, 4).map(c => cmt(c)).join('')}${wbar()}</div>`)
+  return `<div class="board"><h2>03 · 写评论：和现在一样写，系统自己记下是第几秒</h2>
+  <p class="lead">打字的时候视频不停。评论的规矩一条不变：第一次要同意社区规则、有审核、有每天的条数、300 字以内</p>
+  <div class="phones">${col(p1, tag('正在写') + '“会在 0:43 飘过”是自动带上的，不想要就点 ✕，只留在评论区')}${col(p2, tag('发出去') + '自己这条马上飘过去，带金色的框，别人看不到这个框')}${col(p3, tag('评论区') + '边看边写的评论前面有 <span class="tm" style="margin:0">▶ 1:22</span>，点一下视频跳到那里，看得懂他在说什么')}</div></div>`
+}
+
+// ---------- 04 ----------
+function board4() {
+  const z = '画面顶部 1/5'
+  const S = (w, h, k, o) => `<div class="scaled" style="width:${w * k}px;height:${h * k}px"><div style="transform:scale(${k});transform-origin:0 0;width:${w}px">${vbox({ w, h, k, ...o })}</div></div>`
+  return `<div class="board"><h2>04 · 顶部 1/5 能放几行：按画面大小自己算，不用设</h2>
+  <p class="lead">黄色虚线是画面高度的五分之一，弹幕永远不出这一条。画面越大，字越大、行数越多；字号只有 14、18、24 三档</p>
+  <div class="sizes">
+    <div class="sz">${vbox({ cls: 'r', w: 390, h: 219, secs: 200, t: 47, scene: SEQ2.noodle, list: MAIN, zone: z })}<div class="nm"><b>手机 · 横着拍的</b>390 × 219，1/5 是 44 像素：14 号字，2 行</div>
+      <div style="height:6px"></div>${S(844, 390, 390 / 844, { secs: 200, t: 96, scene: SEQ2.street, list: MAIN, zone: z })}<div class="nm"><b>手机 · 横过来全屏</b>844 × 390，1/5 是 78 像素：18 号字，2 行</div></div>
+    <div class="sz">${vbox({ cls: 'r', w: 390, h: 472, secs: 65, t: 23.4, scene: SEQ2.grill, list: TALL, zone: z })}<div class="nm"><b>手机 · 竖着拍的</b>390 × 472，1/5 是 94 像素：14 号字，4 行</div></div>
+    <div class="sz">${S(940, 529, .6, { secs: 200, t: 47.5, scene: SEQ2.noodle, list: MAIN, zone: z })}<div class="nm"><b>电脑 · 广场大窗口（图是缩小的）</b>940 × 529，1/5 是 106 像素：18 号字，3 行</div>
+      <div style="height:2px"></div>${S(1920, 1080, .294, { secs: 200, t: 47.5, scene: SEQ2.street, list: MAIN, zone: z, ctl: false })}<div class="nm"><b>电脑 · 全屏（图是缩小的）</b>1920 × 1080，1/5 是 216 像素：24 号字，最多 6 行</div></div>
+  </div></div>`
+}
+
+// ---------- 05 ----------
+function board5() {
+  return `<div class="board"><h2>05 · 电脑上：大窗口照样飘，全屏的时候能直接写</h2>
+  <p class="lead">横着拍的视频打开是大窗口，左边视频、右边评论。全屏以后看不到评论区，所以播放条上多一个输入框</p>
+  <div class="pcs">
+    <div><div class="pwin"><div>${vbox({ w: 940, h: 529, secs: 200, t: 47.5, scene: SEQ2.noodle, list: MAIN })}<div style="padding:14px 18px 16px;font-size:15px;line-height:1.7">${SAY}最后一家要排队 20 分钟，值得！</div></div>
+      <div class="right">${auth}<div class="cnts"><span>128 赞</span><span>41 条评论</span></div>${LIST.slice(0, 6).map(c => cmt(c)).join('')}${wbar()}</div></div><div class="cap2">${tag('大窗口')}键盘多一个 D：开关弹幕。空格暂停、左右键 10 秒不变</div></div>
+    <div><div style="border-radius:14px;overflow:hidden;box-shadow:0 12px 34px rgba(0,0,0,.2)">${vbox({ w: 1420, h: 799, secs: 200, t: 47.5, scene: SEQ2.street, list: MAIN, input: true, pad: 'padding:40px 24px 14px' })}</div><div class="cap2">${tag('全屏')}在底下写，按回车就飘出去，也进评论区。输入框里打字的时候播放条不收起来</div></div>
+  </div></div>`
+}
+
+// ---------- 06 ----------
+function board6() {
+  const three = st => ['noodle', 'sea', 'night'].map(k => vbox({ cls: 'r', w: 400, h: 210, secs: 200, t: 47.6, scene: SEQ2[k], list: MAIN, style: st, ctl: false })).join('')
+  return `<div class="board"><h2>06 · 样子三选一（推荐第一种）</h2>
+  <p class="lead">同样几条评论，分别放在红亮、浅亮、暗的画面上看</p>
+  <div class="look3">
+    <div class="s1 best"><h3>白字黑边 <i>推荐</i></h3>${three('a')}<p>B 站、niconico 的老样子，大家都认得。最不挡画面，亮的、暗的底都看得清。</p></div>
+    <div class="s1"><h3>半透明底</h3>${three('b')}<p>每条带一块灰底，字最清楚，但一条一条的灰块比较抢眼，挡得多一些。</p></div>
+    <div class="s1"><h3>带头像</h3>${three('c')}<p>看得到是谁说的，热闹。占的地方最多，画面顶上会比较乱，名字也不一定想露在画面上。</p></div>
+  </div></div>`
+}
+
+// ---------- 07 ----------
+function board7() {
+  const f = (b, s, v, fresh) => `<div class="fr2 ${fresh ? 'fresh' : ''}"><div class="grow"><b>${b}</b><small>${s}</small></div>${v}</div>`
+  const row = (c, btn, cls = '') => `<div class="cmt ${cls}"><span class="av" style="background:${c.color}">${c.who[0]}</span><div><b>${c.who}</b>${c.at !== undefined ? `<span class="tm">${I.play(10)}${mm(c.at)}</span>` : ''}<p>${c.text}</p></div>${btn}</div>`
+  return `<div class="board"><h2>07 · 谁能管：平台一个总开关，商家用现在的“折叠”</h2>
+  <p class="lead">不加新的审核。评论怎么审，弹幕就怎么审：评论没出来，弹幕也没有</p>
+  <div class="mg">
+    <div class="apanel"><div class="hd">商家后台 · 店铺动态 · 评论<small>现在就有的页面</small></div><div class="in7"><div class="wrows">
+      ${row(LIST[0], '<span class="foldb">回复</span><span class="foldb">折叠</span><span class="foldb">举报</span>')}
+      ${row({ who: '路过的', color: '#7b7f87', text: '上次去等了四十分钟，气死', at: 31 }, '<span class="foldb r">已折叠 · 放出来</span>', 'gone')}
+      ${row(LIST[1], '<span class="foldb">回复</span><span class="foldb">折叠</span><span class="foldb">举报</span>')}</div>
+      <div style="font-size:14px;color:#4b5563;line-height:1.7;background:#faf3e8;border-radius:10px;padding:10px 14px"><b style="color:#1f2328">折叠了就不飘</b>：顾客在评论区还能点“查看”看到，画面上没有。<br><b style="color:#1f2328">关了评论就没有弹幕</b>：发动态时关掉“允许评论”，播放条上连“弹”也不出现。<br>顾客自己发的视频一样，能删掉自己视频下面的评论，删了就不飘。</div></div></div>
+    <div class="apanel"><div class="hd">平台后台 · 社区 · 视频<small>多一行</small></div><div class="in7">
+      ${f('最长几分钟', '顾客和商家一样', '<span class="v2">30 分钟</span>')}
+      ${f('留一份 480p', '网慢的时候自动换', '<span class="tog2"></span>')}
+      ${f('弹幕', '看视频时，评论从画面顶上飘过。关掉以后所有人都看不到，评论不受影响', '<span class="tog2"></span>', true)}
+      ${f('全部暂停发视频', '已经发出的不受影响', '<span class="tog2 off"></span>')}</div></div>
+  </div></div>`
+}
+const s = Number(new URLSearchParams(location.search).get('s') || 1)
+document.fonts.ready.then(() => { document.getElementById('app').innerHTML = [board1, board2, board3, board4, board5, board6, board7][s - 1](); document.body.dataset.ready = '1' })
+</script>
+</body>
+</html>
