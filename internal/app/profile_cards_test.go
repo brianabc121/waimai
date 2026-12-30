@@ -230,7 +230,8 @@ func TestSaveLook(t *testing.T) {
 	// a week old, the cover's picture stays; the other is cleaned away
 	_, err = testApp.DB.Exec(ctx, `UPDATE post_photos SET created_at = now() - interval '8 days' WHERE customer_id = ANY($1)`, []int64{ann, bob})
 	noErr(t, err)
-	noErr(t, testApp.Cleanup(ctx))
+	_, err = testApp.PostPicturesClean(ctx)
+	noErr(t, err)
 	var left []string
 	rows, err := testApp.DB.Query(ctx, `SELECT token FROM post_photos WHERE customer_id = ANY($1)`, []int64{ann, bob})
 	noErr(t, err)
