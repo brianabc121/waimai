@@ -1,18 +1,26 @@
 // Watching a post's video (src/video/watch.ts, docs/PLAZA_VIDEO_DESIGN.md §9).
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { smallFor, timesIn } from '../src/video/watch.ts'
+import { rises, startFor, timesIn } from '../src/video/watch.ts'
 
 const half = 1800, big = 470e6 // half an hour at 2.1 Mbps
 
 test('auto takes the copy at 480p on a slow network', () => {
-  assert.equal(smallFor(undefined, big, half), false, 'Safari says nothing: the full one')
-  assert.equal(smallFor({}, big, half), false)
-  assert.equal(smallFor({ saveData: true, effectiveType: '4g', downlink: 10 }, big, half), true, 'asked to save data')
-  assert.equal(smallFor({ effectiveType: '3g', downlink: 10 }, big, half), true)
-  assert.equal(smallFor({ effectiveType: '4g', downlink: 3 }, big, half), true, 'less than half as fast again')
-  assert.equal(smallFor({ effectiveType: '4g', downlink: 3.3 }, big, half), false)
-  assert.equal(smallFor({ effectiveType: '4g', downlink: 10 }, big, 0), false, 'its length not known')
+  assert.equal(startFor({ saveData: true, effectiveType: '4g', downlink: 10 }, big, half), 'small', 'asked to save data')
+  assert.equal(startFor({ saveData: true }, big, half), 'small', 'and nothing else said')
+  assert.equal(startFor({ effectiveType: '3g', downlink: 10 }, big, half), 'small')
+  assert.equal(startFor({ effectiveType: '4g', downlink: 3 }, big, half), 'small', 'less than half as fast again')
+  assert.equal(startFor({ effectiveType: '4g', downlink: 3.3 }, big, half), 'full')
+  assert.equal(startFor({ effectiveType: '4g', downlink: 10 }, big, 0), 'full', 'its length not known')
+})
+
+test('a browser that does not say how fast the network is starts with the copy, and goes up once it plays well', () => {
+  assert.equal(startFor(undefined, big, half), 'try', 'an iPhone')
+  assert.equal(startFor({}, big, half), 'try')
+  assert.equal(rises(19, 60, 600), false, 'not long enough yet')
+  assert.equal(rises(20, 60, 600), true)
+  assert.equal(rises(20, 4, 600), false, 'only just keeping up')
+  assert.equal(rises(40, 20, 20), false, 'nearly over')
 })
 
 const links = (text, secs = half) => timesIn(text, secs).filter(x => typeof x !== 'string').map(x => x.at)

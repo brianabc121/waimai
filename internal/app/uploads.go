@@ -752,6 +752,7 @@ var objectRefs = [][2]string{
 	{"videos", "small_object"},
 	{"video_sheets", "object"},
 	{"image_smalls", "object"},
+	{"image_smalls", "mid_object"},
 }
 
 // imageRefs lists every column that can hold the address of an uploaded

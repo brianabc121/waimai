@@ -46,6 +46,17 @@ func TestSmall(t *testing.T) {
 	if w, h, _ := size(out); w != 320 || h != 240 || len(out)*2 > len(big) {
 		t.Fatalf("small is %dx%d, %d bytes of %d", w, h, len(out), len(big))
 	}
+	// two at once: each as it is by itself
+	two, err := Copies(ctx, big, SmallWidth, MidWidth)
+	if err != nil || !bytes.Equal(two[0], out) {
+		t.Fatalf("two copies at once: %v", err)
+	}
+	if w, h, _ := size(two[1]); w != 480 || h != 360 {
+		t.Fatalf("the middle copy is %dx%d", w, h)
+	}
+	if two, err = Copies(ctx, draw(400, 300), SmallWidth, MidWidth); err != nil || two[0] == nil || two[1] != nil {
+		t.Fatalf("a picture 400 wide: %v", err)
+	}
 	// a phone's photo that says "turn me": 320 wide as it is shown, red on top
 	out, err = Small(ctx, withOrientation(big, 6, false))
 	if err != nil {

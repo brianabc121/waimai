@@ -228,7 +228,7 @@ func (a *App) OpsFeed(ctx context.Context, key *OpsKey, plazaID, as int64, tab s
 	if err != nil {
 		return nil, err
 	}
-	q := PlazaQuery{Tab: "new", Offset: offset, Lang: lang}
+	q := PlazaQuery{Tab: "new", Offset: offset, Lang: lang, Full: true}
 	switch tab {
 	case "", "latest":
 	case "hot":

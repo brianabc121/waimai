@@ -20,19 +20,25 @@ var pPost = need(app.PermPostWrite)
 func (s *Server) postRoutes(api, auth, admin *gin.RouterGroup) {
 	w := s.limit(s.publicWrites)
 	// customers: reading needs no sign-in, writing does
-	api.GET("/stores/:slug/posts", s.storeFeed)
-	api.GET("/posts/:id", s.postDetail)
+	api.GET("/stores/:slug/posts", s.cdnImages, s.storeFeed)
+	// ?edit=1: to be changed by who wrote it, with the pictures' addresses as
+	// they are saved back
+	api.GET("/posts/:id", func(c *gin.Context) {
+		if c.Query("edit") != "1" {
+			s.cdnImages(c)
+		}
+	}, s.postDetail)
 	api.GET("/posts/:id/translation", s.postTranslation("post"))
 	// "TA 的其他动态" under a post (docs/FOLLOW_DESIGN.md GS45)
-	api.GET("/posts/:id/others", s.postOthers)
+	api.GET("/posts/:id/others", s.cdnImages, s.postOthers)
 	// "更多推荐" under a post (docs/PLAZA_RECO_DESIGN.md RC70, RC71)
-	api.GET("/posts/:id/more", s.postMore)
+	api.GET("/posts/:id/more", s.cdnImages, s.postMore)
 	api.GET("/post-comments/:id/translation", s.postTranslation("comment"))
 	api.POST("/posts/:id/like", w, s.likePost)
 	// 收藏 (docs/PLAZA_RECO_DESIGN.md Q14, §16.4)
 	api.POST("/customer/posts/:id/save", w, s.savePost(true))
 	api.DELETE("/customer/posts/:id/save", w, s.savePost(false))
-	api.GET("/customer/saves", s.mySaves)
+	api.GET("/customer/saves", s.cdnImages, s.mySaves)
 	api.POST("/posts/:id/comments", w, s.addComment)
 	api.DELETE("/customer/post-comments/:id", w, s.deleteMyComment)
 	api.POST("/community/reports", s.limit(s.reportLimit), s.reportContent)

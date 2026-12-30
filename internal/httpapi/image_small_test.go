@@ -47,11 +47,13 @@ func TestSmallImageOverHTTP(t *testing.T) {
 	const forever = "public, max-age=31536000, immutable"
 	want(path, forever, "86400", false)
 	want(path+"/s", forever, "86400", true)
+	want(path+"/m", forever, "86400", true)
 	token := path[strings.LastIndex(path, "/")+1:]
 	if _, err := a.DB.Exec(context.Background(), `DELETE FROM image_smalls WHERE token=$1`, token); err != nil {
 		t.Fatal(err)
 	}
 	want(path+"/s", "public, max-age=600", "", false)
+	want(path+"/m", "public, max-age=600", "", false)
 	if st, h, _ := guest.raw("/images/" + strings.Repeat("0", 24) + "/s"); st != 404 || strings.HasPrefix(h.Get("Cache-Control"), "public") {
 		t.Fatalf("no such picture: %d %v", st, h)
 	}

@@ -21,7 +21,7 @@ import { canEdit, createPost, editMyPost, here, itemName, PHOTOS_MAX, plazaCitie
   type PlazaCity, type PostPhoto, type PostWhere, type TagOrder } from '../../plaza'
 import { listAddresses, type Address } from '../../addresses'
 import { mall } from '../../mall'
-import { POST_TEXT_MAX, postDetail, type PostMedia } from '../../posts'
+import { POST_TEXT_MAX, postToEdit, type PostMedia } from '../../posts'
 import { useOwnVideo } from '../../video/ours'
 import { clock } from '../../video/plan'
 import { job, mediaOf, oncemore, PERSON } from '../../video/send'
@@ -134,7 +134,7 @@ onMounted(async () => {
   void locate()
   if (editing.value) {
     try {
-      const p = await postDetail(Number(props.id))
+      const p = await postToEdit(Number(props.id))
       if (!canEdit(p)) { state.error = plazaError(new ApiError(409, 'EDIT_LATE', '')) }
       form.body = p.body
       form.topic = p.topic || 'show'

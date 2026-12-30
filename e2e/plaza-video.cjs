@@ -327,6 +327,18 @@ await reader.reload()
 await reader.waitForSelector(`${tid('player-quality')}[data-now=small]`)
 expect((await reader.innerText(tid('player-quality'))).trim() === '自动', 'by itself')
 step('a copy at 480p for a slow network: picked by hand it goes on from the same second, and "自动" takes it to save data')
+// an iPhone does not say how fast its network is: the lighter one first, and
+// once it has played well for twenty seconds the full one from where it is
+await reader.addInitScript(() => Object.defineProperty(navigator, 'connection', { value: undefined, configurable: true }))
+await reader.reload()
+await reader.waitForSelector(`${tid('player-quality')}[data-now=small]`)
+await reader.click(tid('player-big'))
+await reader.click(tid('player-speed'))
+await reader.locator('[data-speed="2"]').click()
+await reader.waitForFunction(() => document.querySelector('[data-testid=player-video]').videoHeight === 480)
+await reader.waitForSelector(`${tid('player-quality')}[data-now=full]`, { timeout: 45000 })
+await reader.waitForFunction(() => { const v = document.querySelector('[data-testid=player-video]'); return v.videoHeight === 540 && v.currentTime >= 20 && v.currentTime < 60 && !v.paused })
+step('where nothing is said of the network it starts at 480p, and goes up after twenty seconds without a stop')
 
 // ---- a part of it, and pieces kept while the browser is closed ----
 const mid = clip('mid.mp4', 64, '480x270', 60), other = clip('other.mp4', 5, '480x270', 60)

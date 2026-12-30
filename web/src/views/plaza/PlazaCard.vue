@@ -181,7 +181,7 @@ async function undo() {
     <div v-if="p.src?.ai" class="aim" data-testid="card-ai">{{ t('ops.src.ai_s') }}</div>
     <div class="by">
       <span class="av" :style="[p.author.color && !avatarOf(p.author) ? { background: p.author.color } : {}, lvRing(p.author.lv)]">
-        <img v-if="avatarOf(p.author)" :src="avatarOf(p.author)" alt="" loading="lazy" /><template v-else>{{ initial }}</template></span>
+        <img v-small="24" v-if="avatarOf(p.author)" :src="avatarOf(p.author)" alt="" loading="lazy" /><template v-else>{{ initial }}</template></span>
       <span class="nm">{{ name }}</span>
       <MerchantBadge v-if="p.author.kind === 'brand'" />
       <LevelBadge v-else :lv="p.author.lv" />

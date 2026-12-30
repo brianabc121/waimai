@@ -285,7 +285,7 @@ func (a *App) PostMore(ctx context.Context, v PostViewer, id int64, offset int, 
 		return nil, err
 	}
 	apart(ps)
-	if err := a.dressPosts(ctx, v, ps, false); err != nil {
+	if err := a.dressCards(ctx, v, ps); err != nil {
 		return nil, err
 	}
 	// where the reader is, as the plaza's lists have it: there, or, of one

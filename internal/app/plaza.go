@@ -519,7 +519,20 @@ type PlazaQuery struct {
 	// Far: what is past the city's circle, in its country, of the last 30
 	// days, nearest first ("更远的动态", PLAZA_RADIUS_DESIGN §6.4)
 	Far bool
+	// Sets: of 推荐, how many batches of RecoRules.Batch one page brings (0 is
+	// one, recoSetsMax at most): each is mixed as a batch of its own, and the
+	// page scrolls twice as far before it asks again (PLAZA_PERF_DESIGN PF11)
+	Sets int
+	// Full: the posts whole, with who liked them and what was said under
+	// them, for a caller that reads them; the page is given what its cards
+	// show (dressCards)
+	Full bool
 }
+
+// recoSetsMax: a page of "推荐" brings two batches at most.
+const recoSetsMax = 2
+
+func (q PlazaQuery) sets() int { return max(1, min(q.Sets, recoSetsMax)) }
 
 // PlazaPage is a page of the plaza.
 type PlazaPage struct {
@@ -790,7 +803,7 @@ func (a *App) PlazaFeed(ctx context.Context, v PostViewer, plazaID int64, q Plaz
 // plazaShow fills in what the posts of a page of 附近, 热门 or 更远的动态 show.
 func (a *App) plazaShow(ctx context.Context, v PostViewer, p *plazaInfo, hr HeatRules, q PlazaQuery, ps []*postRow) error {
 	hot, far := q.Tab == "hot", q.Far
-	if err := a.dressPosts(ctx, v, ps, false); err != nil {
+	if err := a.dressAs(ctx, v, ps, postDress{Card: !q.Full}); err != nil {
 		return err
 	}
 	// where each is, and how far: from the reader, or for what is past the
@@ -1121,7 +1134,9 @@ func (r *plazaRun) end() {
 
 // dressPlaza fills in what a post in the plaza shows: its city, the store a
 // customer tagged with the products they had, and until when they may change it.
-func (a *App) dressPlaza(ctx context.Context, v PostViewer, ps []*postRow) error {
+//
+// card: for a card of the columns, which names the store and not the products.
+func (a *App) dressPlaza(ctx context.Context, v PostViewer, ps []*postRow, card bool) error {
 	var refs []CardRef
 	plazas := map[int64]string{}
 	for _, p := range ps {
@@ -1142,7 +1157,7 @@ func (a *App) dressPlaza(ctx context.Context, v PostViewer, ps []*postRow) error
 	}
 	// the products are cards of the brand: of its main one, B is 0
 	mains := map[int64]bool{}
-	if len(refs) > 0 {
+	if len(refs) > 0 && !card {
 		var ids []int64
 		for _, r := range refs {
 			ids = append(ids, r.ID)
@@ -1160,7 +1175,7 @@ func (a *App) dressPlaza(ctx context.Context, v PostViewer, ps []*postRow) error
 		}
 	}
 	for _, p := range ps {
-		if p.tagBrandID == 0 {
+		if p.tagBrandID == 0 || card {
 			continue
 		}
 		b := p.tagBrandID

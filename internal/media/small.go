@@ -9,12 +9,15 @@ import (
 	xdraw "golang.org/x/image/draw"
 )
 
-// The small copy of a picture, for lists (docs/PERFORMANCE_DESIGN.md P11): a
-// phone shows a good about 100 points wide, 320 pixels at three to a point.
+// The small copies of a picture, for lists (docs/PERFORMANCE_DESIGN.md P11):
+// a phone shows a good about 100 points wide, 320 pixels at three to a point,
+// and a card of the plaza, two in a row, about 190: 480 pixels are two and a
+// half to a point (docs/PLAZA_PERF_DESIGN.md PF8).
 
 const (
-	// SmallWidth is how wide the copy is.
+	// SmallWidth and MidWidth are how wide the copies are.
 	SmallWidth   = 320
+	MidWidth     = 480
 	smallQuality = 75
 )
 
@@ -22,16 +25,35 @@ const (
 // answers nil when there is nothing to win: the picture is no wider, or the
 // copy is no lighter.
 func Small(ctx context.Context, in []byte) ([]byte, error) {
-	out, err := drawn(ctx, in, func(wide, high int) (int, int) {
-		if wide <= SmallWidth {
-			return 0, 0
-		}
-		return SmallWidth, max(1, (high*SmallWidth+wide/2)/wide)
-	})
-	if len(out) >= len(in) {
+	out, err := Copies(ctx, in, SmallWidth)
+	if err != nil {
 		return nil, err
 	}
-	return out, err
+	return out[0], nil
+}
+
+// Copies draws a JPEG again at each of some widths, as Small does at one; it
+// is read but once.
+func Copies(ctx context.Context, in []byte, widths ...int) ([][]byte, error) {
+	sizes := make([]drawSize, len(widths))
+	for i, w := range widths {
+		sizes[i] = func(wide, high int) (int, int) {
+			if wide <= w {
+				return 0, 0
+			}
+			return w, max(1, (high*w+wide/2)/wide)
+		}
+	}
+	out, err := drawnAs(ctx, in, sizes...)
+	if err != nil {
+		return nil, err
+	}
+	for i := range out {
+		if len(out[i]) >= len(in) {
+			out[i] = nil
+		}
+	}
+	return out, nil
 }
 
 // Fit draws a JPEG again no longer than side on its longer edge, the way up
@@ -50,9 +72,21 @@ func Fit(ctx context.Context, in []byte, side int) ([]byte, error) {
 	})
 }
 
-// drawn draws a JPEG again at the size that size says of it as it is shown
-// (0: as it is, nil is answered).
-func drawn(ctx context.Context, in []byte, size func(wide, high int) (int, int)) ([]byte, error) {
+// drawSize says how large a picture is drawn, of its size as it is shown (0:
+// as it is, nil is answered for it).
+type drawSize func(wide, high int) (int, int)
+
+// drawn draws a JPEG again at a size.
+func drawn(ctx context.Context, in []byte, size drawSize) ([]byte, error) {
+	out, err := drawnAs(ctx, in, size)
+	if err != nil {
+		return nil, err
+	}
+	return out[0], nil
+}
+
+// drawnAs draws a JPEG again at each of some sizes.
+func drawnAs(ctx context.Context, in []byte, sizes ...drawSize) ([][]byte, error) {
 	cfg, err := jpeg.DecodeConfig(bytes.NewReader(in))
 	if err != nil || cfg.Width < 1 || cfg.Height < 1 {
 		return nil, fail(CodeBad, "the picture cannot be read")
@@ -65,9 +99,21 @@ func drawn(ctx context.Context, in []byte, size func(wide, high int) (int, int))
 	if turn >= 5 { // shown on its side
 		wide, high = high, wide
 	}
-	w, h := size(wide, high)
-	if w < 1 || h < 1 {
-		return nil, nil
+	out := make([][]byte, len(sizes))
+	at := make([]image.Point, len(sizes))
+	some := false
+	for i, size := range sizes {
+		w, h := size(wide, high)
+		if w < 1 || h < 1 {
+			continue
+		}
+		if turn >= 5 {
+			w, h = h, w
+		}
+		at[i], some = image.Pt(w, h), true
+	}
+	if !some {
+		return out, nil
 	}
 	select {
 	case pictures <- struct{}{}:
@@ -79,16 +125,19 @@ func drawn(ctx context.Context, in []byte, size func(wide, high int) (int, int))
 	if err != nil {
 		return nil, fail(CodeBad, "the picture cannot be read")
 	}
-	if turn >= 5 {
-		w, h = h, w
+	for i, p := range at {
+		if p.X == 0 {
+			continue
+		}
+		dst := image.NewRGBA(image.Rect(0, 0, p.X, p.Y))
+		xdraw.CatmullRom.Scale(dst, dst.Bounds(), img, img.Bounds(), xdraw.Src, nil)
+		var b bytes.Buffer
+		if err := jpeg.Encode(&b, turned(dst, turn), &jpeg.Options{Quality: smallQuality}); err != nil {
+			return nil, err
+		}
+		out[i] = b.Bytes()
 	}
-	dst := image.NewRGBA(image.Rect(0, 0, w, h))
-	xdraw.CatmullRom.Scale(dst, dst.Bounds(), img, img.Bounds(), xdraw.Src, nil)
-	var out bytes.Buffer
-	if err := jpeg.Encode(&out, turned(dst, turn), &jpeg.Options{Quality: smallQuality}); err != nil {
-		return nil, err
-	}
-	return out.Bytes(), nil
+	return out, nil
 }
 
 // A post's pictures on one sheet, for a model to look at

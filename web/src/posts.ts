@@ -180,6 +180,9 @@ const readingAt = () => reading.city ? `plaza=${reading.city}${reading.at ? `&la
 export const postDetail = (id: number, plaza = false) =>
   get<FeedPost>(`/posts/${id}${plaza && readingAt() ? '?' + readingAt() : ''}`)
 // "TA 的其他动态" under a post (docs/FOLLOW_DESIGN.md GS45)
+// with its pictures' addresses as a form saves them back (a list and a post
+// being read have them at the CDN)
+export const postToEdit = (id: number) => get<FeedPost>(`/posts/${id}?edit=1`)
 export const postOthers = (id: number) => get<{ posts: FeedPost[] }>(`/posts/${id}/others`)
 // "更多推荐" under a post (docs/PLAZA_RECO_DESIGN.md RC70): ten at a time; sign_in: the rest is for those signed in (RC71).
 // A card more than 100 km from the reader does not say where it is.

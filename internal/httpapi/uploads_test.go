@@ -99,6 +99,22 @@ func TestDirectUploadOverHTTP(t *testing.T) {
 		t.Fatal("the merchant's menu should keep the address that is saved")
 	}
 
+	// So do a store's posts and each of them opened (docs/PLAZA_PERF_DESIGN.md
+	// PF9); asked for to be changed, a post has the address that is saved.
+	posts, err := a.CreatePosts(context.Background(), f.branchID, 0, app.PostIn{Body: "新到的茶", Media: []app.PostMedia{{T: "image", URL: url, W: 32, H: 24}}}, uniq("k"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	post := fmt.Sprintf("/posts/%d", posts.IDs[0])
+	for _, path := range []string{"/stores/" + f.slug + "/posts", post, post + "?plaza=1"} {
+		if page := read(newClient(t), path); !strings.Contains(page, `"https://cdn.test/p/`+token+`.jpg"`) || strings.Contains(page, url) {
+			t.Fatalf("%s should name the CDN: %s", path, page)
+		}
+	}
+	if page := read(newClient(t), post+"?edit=1"); !strings.Contains(page, `"`+url+`"`) || strings.Contains(page, "cdn.test") {
+		t.Fatalf("a post to be changed keeps its addresses: %s", page)
+	}
+
 	// Through the server, as before, the picture lands in the store too.
 	st, up := raw(t, owner, base+"/images", pic)
 	if st != 200 || len(up["url"].(string)) != len(url) {

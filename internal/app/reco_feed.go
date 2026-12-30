@@ -256,7 +256,7 @@ func (r *recoRun) pick(ctx context.Context) (int, error) {
 		}
 	}
 	var end int
-	r.picks, end = recoMix(rm, cands, was, rr.Batch, r.now, opt)
+	r.picks, end = recoMix(rm, cands, was, rr.Batch*r.q.sets(), r.now, opt)
 	// the place in this batch
 	if end >= 0 {
 		end -= len(was)
@@ -447,10 +447,10 @@ func (a *App) recoFeed(ctx context.Context, v PostViewer, p *plazaInfo, stores [
 		}
 	}
 	left := len(run.pool.C) - len(run.shown) - len(run.picks)
-	out.More = len(run.picks) == rr.Batch && left > 0 || run.pool.Capped && len(run.picks) > 0
+	out.More = len(run.picks) == rr.Batch*q.sets() && left > 0 || run.pool.Capped && len(run.picks) > 0
 	out.Cursor = token
 	out.Pick = q.Cursor == "" && !plain && run.tst != nil && run.tst.Ask
-	if err := a.dressPosts(ctx, v, ps, false); err != nil {
+	if err := a.dressAs(ctx, v, ps, postDress{Card: !q.Full}); err != nil {
 		return nil, err
 	}
 	var fresh []recoCand
