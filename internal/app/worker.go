@@ -157,6 +157,8 @@ var workerTasks = []struct {
 	// what the day before brought each writer, a line a day at most
 	// (docs/PLAZA_RECO_DESIGN.md RC74)
 	{"post_digest", postDigestInterval},
+	// the pictures and videos of posts nobody used, a week after (docs/PLAZA_PERF_DESIGN.md PF2)
+	{"post_pictures", postPicturesInterval},
 	// 用户等级: once a day everyone something changed for is worked out, on
 	// the 1st the month's review (docs/USER_LEVEL_DESIGN.md §7.2, DJ30)
 	{"level_daily", levelDailyInterval},
@@ -199,39 +201,40 @@ const relayCheckInterval = time.Minute
 
 // Worker is one running worker loop.
 type Worker struct {
-	app             *App
-	logf            func(string, ...any)
-	instance        string
-	hostname        string
-	embedded        bool
-	startedAt       time.Time
-	lastCleanup     time.Time
-	lastBooks       time.Time
-	lastStored      time.Time
-	lastNight       time.Time
-	lastAttribution time.Time
-	lastTrips       time.Time
-	lastDomains     time.Time
-	lastSmalls      time.Time
-	lastBatches     time.Time
-	lastRelays      time.Time
-	lastSEO         time.Time
-	lastNewsFetch   time.Time
-	lastNewsSweep   time.Time
-	lastNewsPush    time.Time
-	lastFx          time.Time
-	lastParcelWatch time.Time
-	lastChecklists  time.Time
-	lastOpenAlerts  time.Time
-	lastThemeWatch  time.Time
-	lastHeat        time.Time
-	lastPostTags    time.Time
-	lastPostSimilar time.Time
-	lastHeatNight   time.Time
-	lastTagGrow     time.Time
-	lastPostDigest  time.Time
-	lastFollows     time.Time
-	lastLevels      time.Time
+	app              *App
+	logf             func(string, ...any)
+	instance         string
+	hostname         string
+	embedded         bool
+	startedAt        time.Time
+	lastCleanup      time.Time
+	lastBooks        time.Time
+	lastStored       time.Time
+	lastNight        time.Time
+	lastAttribution  time.Time
+	lastTrips        time.Time
+	lastDomains      time.Time
+	lastSmalls       time.Time
+	lastBatches      time.Time
+	lastRelays       time.Time
+	lastSEO          time.Time
+	lastNewsFetch    time.Time
+	lastNewsSweep    time.Time
+	lastNewsPush     time.Time
+	lastFx           time.Time
+	lastParcelWatch  time.Time
+	lastChecklists   time.Time
+	lastOpenAlerts   time.Time
+	lastThemeWatch   time.Time
+	lastHeat         time.Time
+	lastPostTags     time.Time
+	lastPostSimilar  time.Time
+	lastHeatNight    time.Time
+	lastTagGrow      time.Time
+	lastPostDigest   time.Time
+	lastPostPictures time.Time
+	lastFollows      time.Time
+	lastLevels       time.Time
 }
 
 // NewWorker prepares a worker loop. embedded says that it runs inside the api process.
@@ -324,6 +327,7 @@ func (w *Worker) Tick(ctx context.Context) {
 	w.tickVideo(ctx)
 	w.tickJobs(ctx)
 	w.tickSlow(ctx)
+	w.tickPlaza(ctx)
 	w.tickBooks(ctx)
 	w.tickStored(ctx)
 	w.tickNight(ctx)
@@ -447,7 +451,7 @@ func (w *Worker) tickNight(ctx context.Context) {
 }
 
 // tickSlow is the loop of the housekeeping that may take a while; the
-// quick jobs have tickJobs, the money books tickBooks.
+// quick jobs have tickJobs, the plaza's work tickPlaza, the money books tickBooks.
 func (w *Worker) tickSlow(ctx context.Context) {
 	a := w.app
 	w.runTask(ctx, "assist_sweep", a.AssistSweep)
@@ -518,30 +522,6 @@ func (w *Worker) tickSlow(ctx context.Context) {
 	if time.Since(w.lastThemeWatch) > themeWatchInterval {
 		w.runTask(ctx, "theme_watch", a.ThemeWatch)
 		w.lastThemeWatch = time.Now()
-	}
-	if time.Since(w.lastHeat) > heatInterval {
-		w.runTask(ctx, "post_heat", a.RunPostHeat)
-		w.lastHeat = time.Now()
-	}
-	if time.Since(w.lastPostTags) > postTagInterval {
-		w.runTask(ctx, "post_tag", a.RunPostTags)
-		w.lastPostTags = time.Now()
-	}
-	if time.Since(w.lastPostSimilar) > postSimilarInterval {
-		w.runTask(ctx, "post_similar", a.RunPostSimilar)
-		w.lastPostSimilar = time.Now()
-	}
-	if time.Since(w.lastHeatNight) > heatNightInterval {
-		w.runTask(ctx, "heat_night", a.RunHeatNight)
-		w.lastHeatNight = time.Now()
-	}
-	if time.Since(w.lastTagGrow) > tagGrowInterval {
-		w.runTask(ctx, "tag_grow", a.RunTagGrow)
-		w.lastTagGrow = time.Now()
-	}
-	if time.Since(w.lastPostDigest) > postDigestInterval {
-		w.runTask(ctx, "post_digest", a.RunPostDigest)
-		w.lastPostDigest = time.Now()
 	}
 	if time.Since(w.lastFollows) > followSweepInterval {
 		w.runTask(ctx, "follow_sweep", a.FollowSweep)
@@ -624,6 +604,42 @@ func (w *Worker) tickSlow(ctx context.Context) {
 	}
 }
 
+// tickPlaza is the lane of the plaza's own work over many posts: their heat,
+// what they are about, which are alike, the pictures nobody uses. The first
+// round after a start held back the posts due, the meetups and the group
+// orders for more than a minute (docs/PLAZA_PERF_DESIGN.md PF7).
+func (w *Worker) tickPlaza(ctx context.Context) {
+	a := w.app
+	if time.Since(w.lastHeat) > heatInterval {
+		w.runTask(ctx, "post_heat", a.RunPostHeat)
+		w.lastHeat = time.Now()
+	}
+	if time.Since(w.lastPostTags) > postTagInterval {
+		w.runTask(ctx, "post_tag", a.RunPostTags)
+		w.lastPostTags = time.Now()
+	}
+	if time.Since(w.lastPostSimilar) > postSimilarInterval {
+		w.runTask(ctx, "post_similar", a.RunPostSimilar)
+		w.lastPostSimilar = time.Now()
+	}
+	if time.Since(w.lastHeatNight) > heatNightInterval {
+		w.runTask(ctx, "heat_night", a.RunHeatNight)
+		w.lastHeatNight = time.Now()
+	}
+	if time.Since(w.lastTagGrow) > tagGrowInterval {
+		w.runTask(ctx, "tag_grow", a.RunTagGrow)
+		w.lastTagGrow = time.Now()
+	}
+	if time.Since(w.lastPostDigest) > postDigestInterval {
+		w.runTask(ctx, "post_digest", a.RunPostDigest)
+		w.lastPostDigest = time.Now()
+	}
+	if time.Since(w.lastPostPictures) > postPicturesInterval {
+		w.runTask(ctx, "post_pictures", a.PostPicturesClean)
+		w.lastPostPictures = time.Now()
+	}
+}
+
 // Stop removes the heartbeat row, so that a worker that was shut down on
 // purpose does not show as lost.
 func (w *Worker) Stop() {
@@ -636,13 +652,13 @@ func (w *Worker) Stop() {
 
 // RunWorker loops until ctx is cancelled: the order timers and the heartbeat
 // in one loop, the quick jobs (texts, pushes, alerts) in another, the
-// housekeeping in a third, and the money books, the kept numbers, the
-// nightly checks, the long jobs and the media in their own.
+// housekeeping in a third, and the plaza's work, the money books, the kept
+// numbers, the nightly checks, the long jobs and the media in their own.
 func (a *App) RunWorker(ctx context.Context, logf func(string, ...any), embedded bool) {
 	w := a.NewWorker(logf, embedded)
 	defer w.Stop()
 	var lanes sync.WaitGroup
-	for _, tick := range []func(context.Context){w.tickJobs, w.tickSlow, w.tickBooks, w.tickStored, w.tickNight, w.tickLong, w.tickMedia, w.tickVideo, w.tickOps} {
+	for _, tick := range []func(context.Context){w.tickJobs, w.tickSlow, w.tickPlaza, w.tickBooks, w.tickStored, w.tickNight, w.tickLong, w.tickMedia, w.tickVideo, w.tickOps} {
 		lanes.Go(func() { loop(ctx, tick) })
 	}
 	loop(ctx, w.tickOrders)

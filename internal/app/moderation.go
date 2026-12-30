@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -2955,13 +2956,11 @@ func (a *App) ScanWords(ctx context.Context, actor AdminActor, ids []int64) (int
 }
 
 // communityCleanup is part of the daily clean-up: what was removed or
-// deleted is kept 90 days for the platform, then it is gone (Q30); a post's
-// video nobody used goes after a week.
+// deleted is kept 90 days for the platform, then it is gone (Q30). The
+// pictures and videos nobody used have a task of their own (PostPicturesClean).
 var communityCleanup = []string{
 	fmt.Sprintf(`DELETE FROM post_comments WHERE gone_at < now() - interval '%d days'`, postTrashDays),
 	fmt.Sprintf(`DELETE FROM posts WHERE gone_at < now() - interval '%d days'`, postTrashDays),
-	`DELETE FROM store_media m WHERE m.purpose = 'post' AND m.created_at < now() - interval '7 days'
-		AND NOT EXISTS (SELECT 1 FROM posts p WHERE p.media @> jsonb_build_array(jsonb_build_object('media', m.id)))`,
 	`DELETE FROM content_reports WHERE created_at < now() - interval '400 days'`,
 	// the raw marks behind the posts' numbers (post_stats.go); who opened
 	// and shared a post is kept for its heat and the heat's "试算" (post_heat.go)
@@ -2978,14 +2977,44 @@ var communityCleanup = []string{
 	// whom a store opened, kept the day only; how many, 90 days (docs/PROFILE_MOMENTS_DESIGN.md §8.4)
 	`DELETE FROM merchant_profile_seen WHERE day < current_date`,
 	`DELETE FROM merchant_profile_views WHERE day < current_date - 90`,
-	// a customer's picture no post, listing or message uses, a week after it was uploaded
-	`DELETE FROM post_photos ph WHERE ph.created_at < now() - interval '7 days'
-		AND NOT EXISTS (SELECT 1 FROM posts p WHERE p.media @> jsonb_build_array(jsonb_build_object('url', '` + imagePath + `' || ph.token)))
-		AND NOT EXISTS (SELECT 1 FROM market_listings l WHERE l.photos @> jsonb_build_array(jsonb_build_object('url', '` + imagePath + `' || ph.token)))
-		AND NOT EXISTS (SELECT 1 FROM house_listings h WHERE h.photos @> jsonb_build_array(jsonb_build_object('url', '` + imagePath + `' || ph.token))
-			OR h.plans @> jsonb_build_array(jsonb_build_object('url', '` + imagePath + `' || ph.token)))
-		AND NOT EXISTS (SELECT 1 FROM deal_messages m WHERE m.kind = 'photo' AND m.data->>'url' = '` + imagePath + `' || ph.token)
-		AND NOT EXISTS (SELECT 1 FROM community_profiles c WHERE c.cover = '` + imagePath + `' || ph.token)`,
+}
+
+// postPicturesInterval is how often the pictures and videos nobody uses are
+// looked for: they are kept a week in any case.
+const postPicturesInterval = 24 * time.Hour
+
+// postPicturesClean: a store's video of a post and a customer's picture that
+// no post, listing, home, message or page uses, a week after it was sent up.
+// Everything in use is listed once and the pictures are held against the
+// list: looking for each picture in all the posts took minutes with some
+// hundred thousand of them (docs/PLAZA_PERF_DESIGN.md PF2).
+var postPicturesClean = []string{
+	`WITH used AS MATERIALIZED (
+			SELECT m->>'media' AS id FROM posts p, jsonb_array_elements(p.media) m WHERE m ? 'media'
+		)
+		DELETE FROM store_media sm WHERE sm.purpose = 'post' AND sm.created_at < now() - interval '7 days'
+			AND NOT EXISTS (SELECT 1 FROM used u WHERE u.id = sm.id::text)`,
+	`WITH used AS MATERIALIZED (
+			SELECT m->>'url' AS url FROM posts p, jsonb_array_elements(p.media) m
+			UNION ALL SELECT m->>'url' FROM market_listings l, jsonb_array_elements(l.photos) m
+			UNION ALL SELECT m->>'url' FROM house_listings h, jsonb_array_elements(h.photos || h.plans) m
+			UNION ALL SELECT d.data->>'url' FROM deal_messages d WHERE d.kind = 'photo'
+			UNION ALL SELECT c.cover FROM community_profiles c WHERE c.cover <> ''
+		)
+		DELETE FROM post_photos ph WHERE ph.created_at < now() - interval '7 days'
+			AND NOT EXISTS (SELECT 1 FROM used u WHERE u.url = '` + imagePath + `' || ph.token)`,
+}
+
+// PostPicturesClean deletes them, a run a day.
+func (a *App) PostPicturesClean(ctx context.Context) (int, error) {
+	n := 0
+	var failed []error
+	for _, q := range postPicturesClean {
+		tag, err := a.DB.Exec(ctx, q)
+		n += int(tag.RowsAffected())
+		failed = append(failed, err)
+	}
+	return n, errors.Join(failed...)
 }
 
 // PublishDuePosts sends out the posts whose time came (§5.2).

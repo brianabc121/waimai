@@ -447,6 +447,7 @@ extend({
   'ad.task.heat_night': ['每天算热度的档位门槛和同类基准', 'Daily heat tier thresholds and averages'], 'ad.count.heat_night': ['算了 {n} 个国家', '{n} countries worked out'],
   'ad.task.tag_grow': ['每天看一遍要不要加新的兴趣分类', 'Daily look at whether new interest tags are due'], 'ad.count.tag_grow': ['加了 {n} 个分类', '{n} tags added'],
   'ad.task.post_digest': ['每天告诉发动态的人昨天多少人看到', 'Daily line to writers: who saw their posts yesterday'], 'ad.count.post_digest': ['告诉了 {n} 人', '{n} writers told'],
+  'ad.task.post_pictures': ['清理没人用的动态图片和视频', 'Pictures and videos of posts nobody uses, deleted'], 'ad.count.post_pictures': ['清理 {n} 个', '{n} deleted'],
   'ad.task.level_daily': ['用户等级每天计算（每月 1 号接着复核）', 'Customer levels worked out once a day (reviewed on the 1st)'], 'ad.count.level_daily': ['算了 {n} 人', '{n} worked out'],
   'ad.task.yp_sweep': ['黄页：门店那一条跟着店铺更新、问还在营业、到期收起来、过期的记录清掉', 'Directory: store entries kept up with their shops, keepers asked whether still open, unanswered ones folded, old marks dropped'], 'ad.count.yp_sweep': ['动了 {n} 条', '{n} changed'],
   'ad.task.ops_watch': ['运营号自动暂停（7 天里举报和拉黑太多）', 'Platform accounts paused by the watch (too many reports or blocks in 7 days)'], 'ad.count.ops_watch': ['暂停 {n} 个', '{n} paused'],

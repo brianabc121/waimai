@@ -220,39 +220,63 @@ func (a *App) RecordPostEvents(ctx context.Context, customerID int64, in PostEve
 		}
 	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
-		// passed: met in "推荐" and not opened; of them chased, those there
-		// for being like a post the reader just did something with; opened:
-		// what they did more with than meet it
-		var passed, chased, opened []int64
-		for id := range took {
-			opened = append(opened, id)
-		}
+		// the raw marks, in one statement and in the posts' order: many people
+		// meet the same new posts in the same minute, each batch in an order of
+		// its own, and written one by one two batches waited for each other
+		// (docs/PLAZA_PERF_DESIGN.md PF1)
+		var ids []int64
+		var kinds, scopes, vias []string
 		for _, e := range evs {
-			p, ok := posts[e.ID]
-			if !ok {
-				continue
+			if p, ok := posts[e.ID]; ok {
+				ids, kinds, vias = append(ids, e.ID), append(kinds, e.K), append(vias, e.Via)
+				scopes = append(scopes, seenScope(reader, p.plaza, p.country, p.at, nearKm))
 			}
-			// mix: in the plaza's "推荐" because the reader follows who wrote it
-			// (GS39): the plaza's own, and counted for the platform besides (GS84)
-			plaza := e.Src == "plaza" || e.Src == "person" || e.Src == "mix"
-			tag, err := tx.Exec(ctx, `INSERT INTO post_seen (post_id, kind, who, day, scope, via, city) VALUES ($1, $2, $3, current_date, $4, $5, $6) ON CONFLICT DO NOTHING`,
-				e.ID, e.K, who, seenScope(reader, p.plaza, p.country, p.at, nearKm), e.Via, city)
-			if err != nil {
+		}
+		if len(ids) == 0 {
+			return nil
+		}
+		// one there already: a view again that day, on another page, is told
+		// apart (one seen twice is not recommended again for a while,
+		// PLAZA_RECO_DESIGN RC52); opened again, once is all that counts, but
+		// for a reader who had what "推荐" remembers of them cleared in between,
+		// to whom it is the first time (RecoClear)
+		rows, err := tx.Query(ctx, `INSERT INTO post_seen (post_id, kind, who, day, scope, via, city)
+			SELECT e.id, e.k, $5, current_date, e.scope, e.via, $6 FROM unnest($1::bigint[], $2::text[], $3::text[], $4::text[]) AS e (id, k, scope, via)
+			ORDER BY e.id, e.k
+			ON CONFLICT (post_id, kind, who, day) DO UPDATE SET n = post_seen.n + 1
+				WHERE post_seen.kind = 'view' AND post_seen.n < 1000 OR post_seen.kind = 'open' AND $7 AND post_seen.forgot >= post_seen.n
+			RETURNING post_id, kind, xmax = 0`, ids, kinds, scopes, vias, who, city, customerID > 0)
+		if err != nil {
+			return err
+		}
+		// first: the first time that day; fresh: or as good as
+		first, fresh := map[key]bool{}, map[key]bool{}
+		for rows.Next() {
+			var k key
+			var isNew bool
+			if err := rows.Scan(&k.id, &k.kind, &isNew); err != nil {
+				rows.Close()
 				return err
 			}
-			fresh := tag.RowsAffected() == 1
-			if customerID > 0 && !fresh && e.K == "open" {
-				// opened again that day: once is all that counts, but for a
-				// reader who had what "推荐" remembers of them cleared in
-				// between, to whom it is the first time (RecoClear)
-				again, err := tx.Exec(ctx, `UPDATE post_seen SET n = n + 1 WHERE post_id = $1 AND kind = 'open' AND who = $2 AND day = current_date AND forgot >= n`, e.ID, who)
-				if err != nil {
-					return err
-				}
-				fresh = again.RowsAffected() == 1
+			first[k], fresh[k] = isNew, isNew || k.kind == "open"
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		// what is the reader's own comes first; the posts' numbers, which
+		// everyone who meets the same posts writes to, last (PF1)
+		if customerID > 0 {
+			// passed: met in "推荐" and not opened; of them chased, those there
+			// for being like a post the reader just did something with; opened:
+			// what they did more with than meet it
+			var passed, chased, opened []int64
+			for id := range took {
+				opened = append(opened, id)
 			}
-			if customerID > 0 && fresh {
+			for _, e := range evs {
 				switch {
+				case !fresh[key{e.ID, e.K}]:
 				case e.K != "view":
 					if err := tasteWrite(ctx, tx, rr, customerID, e.ID, e.K, rr.Acts[e.K]); err != nil {
 						return err
@@ -265,75 +289,166 @@ func (a *App) RecordPostEvents(ctx context.Context, customerID int64, in PostEve
 					}
 				}
 			}
-			if e.K == "view" && tag.RowsAffected() == 0 {
-				// seen again that day, on another page: one seen twice is not
-				// recommended again for a while (PLAZA_RECO_DESIGN RC52)
-				if _, err := tx.Exec(ctx, `UPDATE post_seen SET n = n + 1 WHERE post_id = $1 AND kind = 'view' AND who = $2 AND day = current_date AND n < 1000`, e.ID, who); err != nil {
-					return err
-				}
+			if err := tasteChased(ctx, tx, customerID, chased, opened); err != nil {
+				return err
 			}
-			if e.K == "share" || e.K == "read" {
-				continue
+			if err := tasteSkips(ctx, tx, rr, customerID, passed); err != nil {
+				return err
 			}
-			if tag.RowsAffected() == 1 {
-				one := func(k string, pz bool) int {
-					if e.K == k && (!pz || plaza) {
-						return 1
-					}
-					return 0
-				}
-				// seen on the page "关注": told apart from the plaza's (GS76)
-				fo := 0
-				if e.K == "view" && e.Src == "follow" {
-					fo = 1
-				}
-				if _, err := tx.Exec(ctx, `INSERT INTO post_stats_daily (post_id, day, views, opens, enters, pz_views, pz_opens, pz_enters, fo_views)
-					VALUES ($1, current_date, $2, $3, $4, $5, $6, $7, $8)
-					ON CONFLICT (post_id, day) DO UPDATE SET views = post_stats_daily.views + EXCLUDED.views,
-						opens = post_stats_daily.opens + EXCLUDED.opens, enters = post_stats_daily.enters + EXCLUDED.enters,
-						pz_views = post_stats_daily.pz_views + EXCLUDED.pz_views, pz_opens = post_stats_daily.pz_opens + EXCLUDED.pz_opens,
-						pz_enters = post_stats_daily.pz_enters + EXCLUDED.pz_enters, fo_views = post_stats_daily.fo_views + EXCLUDED.fo_views`,
-					e.ID, one("view", false), one("open", false), one("enter", false), one("view", true), one("open", true), one("enter", true), fo); err != nil {
-					return err
-				}
-				// and source by source, for the store (PLAZA_RECO_DESIGN §11)
-				if _, err := tx.Exec(ctx, `INSERT INTO post_src_daily (post_id, day, src, views, opens, enters) VALUES ($1, current_date, $2, $3, $4, $5)
-					ON CONFLICT (post_id, day, src) DO UPDATE SET views = post_src_daily.views + EXCLUDED.views,
-						opens = post_src_daily.opens + EXCLUDED.opens, enters = post_src_daily.enters + EXCLUDED.enters`,
-					e.ID, postSrcOf(e.Src, e.Via), one("view", false), one("open", false), one("enter", false)); err != nil {
-					return err
-				}
-				if e.Src == "mix" && (e.K == "view" || e.K == "open") {
-					if err := followMixSeen(ctx, tx, e.K); err != nil {
-						return err
-					}
-				}
-				// read on "关注", it is read wherever its writer is followed
-				// from: no city's numbers
-				if city > 0 && e.Src != "follow" {
-					if _, err := tx.Exec(ctx, `INSERT INTO post_city_daily (post_id, plaza_id, day, views, opens, enters) VALUES ($1, $2, current_date, $3, $4, $5)
-						ON CONFLICT (post_id, plaza_id, day) DO UPDATE SET views = post_city_daily.views + EXCLUDED.views,
-							opens = post_city_daily.opens + EXCLUDED.opens, enters = post_city_daily.enters + EXCLUDED.enters`,
-						e.ID, city, one("view", false), one("open", false), one("enter", false)); err != nil {
-						return err
-					}
-				}
-			}
-			if customerID > 0 && p.brand > 0 {
-				// the first touch of the day; a later one through the plaza says so
-				// where from: as the first touch of the day was
-				if _, err := tx.Exec(ctx, `INSERT INTO post_touches (customer_id, post_id, day, brand_id, plaza, src) VALUES ($1, $2, current_date, $3, $4, $5)
-					ON CONFLICT (customer_id, post_id, day) DO UPDATE SET plaza = post_touches.plaza OR EXCLUDED.plaza`,
-					customerID, e.ID, p.brand, plaza, postSrcOf(e.Src, e.Via)); err != nil {
-					return err
-				}
+			if err := postTouched(ctx, tx, customerID, evs, func(id int64) int64 { return posts[id].brand }); err != nil {
+				return err
 			}
 		}
-		if err := tasteChased(ctx, tx, customerID, chased, opened); err != nil {
+		var count []PostEvent
+		for _, e := range evs {
+			if first[key{e.ID, e.K}] {
+				count = append(count, e)
+			}
+		}
+		return postCounted(ctx, tx, count, city)
+	})
+}
+
+// inPlaza is whether a mark is the plaza's own rather than the store's page's.
+// mix: in the plaza's "推荐" because the reader follows who wrote it (GS39):
+// the plaza's own, and counted for the platform besides (GS84).
+func (e PostEvent) inPlaza() bool { return e.Src == "plaza" || e.Src == "person" || e.Src == "mix" }
+
+// counted is whether a store is told of it: who passed a post on and who
+// read it with care are for its heat only (postEventKinds).
+func (e PostEvent) counted() bool { return e.K == "view" || e.K == "open" || e.K == "enter" }
+
+// postTouched notes the customer's touches of posts of a brand (brandOf;
+// 0: none), for the orders that may follow: the first of the day, where from
+// as that one was; a later one through the plaza says so.
+func postTouched(ctx context.Context, tx pgx.Tx, customerID int64, evs []PostEvent, brandOf func(int64) int64) error {
+	var ids, brands []int64
+	var plaza []bool
+	var srcs []string
+	for _, e := range evs {
+		brand := brandOf(e.ID)
+		if !e.counted() || brand <= 0 {
+			continue
+		}
+		if i := slices.Index(ids, e.ID); i >= 0 {
+			plaza[i] = plaza[i] || e.inPlaza()
+			continue
+		}
+		ids, brands, plaza, srcs = append(ids, e.ID), append(brands, brand), append(plaza, e.inPlaza()), append(srcs, postSrcOf(e.Src, e.Via))
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	_, err := tx.Exec(ctx, `INSERT INTO post_touches (customer_id, post_id, day, brand_id, plaza, src)
+		SELECT $1, e.id, current_date, e.brand, e.plaza, e.src FROM unnest($2::bigint[], $3::bigint[], $4::bool[], $5::text[]) AS e (id, brand, plaza, src)
+		ORDER BY e.id
+		ON CONFLICT (customer_id, post_id, day) DO UPDATE SET plaza = post_touches.plaza OR EXCLUDED.plaza`, customerID, ids, brands, plaza, srcs)
+	return err
+}
+
+// postSums are numbers added up to be written in one statement: a line for
+// each post and source, counts[k][i] the k-th number of line i.
+type postSums struct {
+	at     map[string]int
+	ids    []int64
+	srcs   []string
+	counts [][]int32
+}
+
+func (s *postSums) add(id int64, src string, counts ...int32) {
+	if s.at == nil {
+		s.at, s.counts = map[string]int{}, make([][]int32, len(counts))
+	}
+	k := strconv.FormatInt(id, 10) + src
+	i, ok := s.at[k]
+	if !ok {
+		i = len(s.ids)
+		s.at[k], s.ids, s.srcs = i, append(s.ids, id), append(s.srcs, src)
+		for j := range counts {
+			s.counts[j] = append(s.counts[j], 0)
+		}
+	}
+	for j, n := range counts {
+		s.counts[j][i] += n
+	}
+}
+
+// postCounted adds marks, each the first of its kind of that person that
+// day, to the posts' numbers of the day: a statement for a table, in the
+// posts' order, always the same tables in the same order, so that batches
+// of the same posts wait for each other but never both ways (PF1).
+func postCounted(ctx context.Context, tx pgx.Tx, evs []PostEvent, city int64) error {
+	var all, bySrc, byCity postSums
+	mixViews, mixOpens := 0, 0
+	for _, e := range evs {
+		if !e.counted() {
+			continue
+		}
+		var view, open, enter, fo int32
+		switch e.K {
+		case "view":
+			view = 1
+			if e.Src == "follow" {
+				fo = 1 // seen on the page "关注": told apart from the plaza's (GS76)
+			}
+		case "open":
+			open = 1
+		default:
+			enter = 1
+		}
+		var pz int32
+		if e.inPlaza() {
+			pz = 1
+		}
+		all.add(e.ID, "", view, open, enter, view*pz, open*pz, enter*pz, fo)
+		bySrc.add(e.ID, postSrcOf(e.Src, e.Via), view, open, enter)
+		// read on "关注", it is read wherever its writer is followed from: no
+		// city's numbers
+		if city > 0 && e.Src != "follow" {
+			byCity.add(e.ID, "", view, open, enter)
+		}
+		if e.Src == "mix" {
+			mixViews, mixOpens = mixViews+int(view), mixOpens+int(open)
+		}
+	}
+	if len(all.ids) == 0 {
+		return nil
+	}
+	c := all.counts
+	if _, err := tx.Exec(ctx, `INSERT INTO post_stats_daily (post_id, day, views, opens, enters, pz_views, pz_opens, pz_enters, fo_views)
+		SELECT e.id, current_date, e.v, e.o, e.n, e.pv, e.po, e.pn, e.fv
+		FROM unnest($1::bigint[], $2::int[], $3::int[], $4::int[], $5::int[], $6::int[], $7::int[], $8::int[]) AS e (id, v, o, n, pv, po, pn, fv)
+		ORDER BY e.id
+		ON CONFLICT (post_id, day) DO UPDATE SET views = post_stats_daily.views + EXCLUDED.views,
+			opens = post_stats_daily.opens + EXCLUDED.opens, enters = post_stats_daily.enters + EXCLUDED.enters,
+			pz_views = post_stats_daily.pz_views + EXCLUDED.pz_views, pz_opens = post_stats_daily.pz_opens + EXCLUDED.pz_opens,
+			pz_enters = post_stats_daily.pz_enters + EXCLUDED.pz_enters, fo_views = post_stats_daily.fo_views + EXCLUDED.fo_views`,
+		all.ids, c[0], c[1], c[2], c[3], c[4], c[5], c[6]); err != nil {
+		return err
+	}
+	// and source by source, for the store (PLAZA_RECO_DESIGN §11)
+	c = bySrc.counts
+	if _, err := tx.Exec(ctx, `INSERT INTO post_src_daily (post_id, day, src, views, opens, enters)
+		SELECT e.id, current_date, e.src, e.v, e.o, e.n FROM unnest($1::bigint[], $2::text[], $3::int[], $4::int[], $5::int[]) AS e (id, src, v, o, n)
+		ORDER BY e.id, e.src
+		ON CONFLICT (post_id, day, src) DO UPDATE SET views = post_src_daily.views + EXCLUDED.views,
+			opens = post_src_daily.opens + EXCLUDED.opens, enters = post_src_daily.enters + EXCLUDED.enters`,
+		bySrc.ids, bySrc.srcs, c[0], c[1], c[2]); err != nil {
+		return err
+	}
+	if len(byCity.ids) > 0 {
+		c = byCity.counts
+		if _, err := tx.Exec(ctx, `INSERT INTO post_city_daily (post_id, plaza_id, day, views, opens, enters)
+			SELECT e.id, $2, current_date, e.v, e.o, e.n FROM unnest($1::bigint[], $3::int[], $4::int[], $5::int[]) AS e (id, v, o, n)
+			ORDER BY e.id
+			ON CONFLICT (post_id, plaza_id, day) DO UPDATE SET views = post_city_daily.views + EXCLUDED.views,
+				opens = post_city_daily.opens + EXCLUDED.opens, enters = post_city_daily.enters + EXCLUDED.enters`,
+			byCity.ids, city, c[0], c[1], c[2]); err != nil {
 			return err
 		}
-		return tasteSkips(ctx, tx, rr, customerID, passed)
-	})
+	}
+	// one line for the whole platform: the very last
+	return followMixSeen(ctx, tx, mixViews, mixOpens)
 }
 
 // AttributePostOrders gives the orders finished since the last run to the

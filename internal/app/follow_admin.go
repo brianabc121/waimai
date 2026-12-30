@@ -1200,15 +1200,14 @@ func followVisit(ctx context.Context, q Querier, customerID int64) error {
 	return err
 }
 
-// followMixSeen counts a post that "推荐" showed for a follow being seen
-// (view) or opened (open), once a reader a day (the caller saw to that).
-func followMixSeen(ctx context.Context, q Querier, kind string) error {
-	col := "mix_views"
-	if kind == "open" {
-		col = "mix_opens"
+// followMixSeen counts the posts that "推荐" showed for a follow being seen
+// (views) and opened (opens), once a reader a day (the caller saw to that).
+func followMixSeen(ctx context.Context, q Querier, views, opens int) error {
+	if views == 0 && opens == 0 {
+		return nil
 	}
-	_, err := q.Exec(ctx, `INSERT INTO follow_days (day, `+col+`) VALUES (current_date, 1)
-		ON CONFLICT (day) DO UPDATE SET `+col+` = follow_days.`+col+` + 1`)
+	_, err := q.Exec(ctx, `INSERT INTO follow_days (day, mix_views, mix_opens) VALUES (current_date, $1, $2)
+		ON CONFLICT (day) DO UPDATE SET mix_views = follow_days.mix_views + EXCLUDED.mix_views, mix_opens = follow_days.mix_opens + EXCLUDED.mix_opens`, views, opens)
 	return err
 }
 
