@@ -42,9 +42,9 @@ func main() {
 		log.Print("WARNING: APP_SECRET is the development default.")
 	}
 
+	a.KeepPlaza(httpapi.KeepsPages(cfg))
 	go a.WatchSettings(ctx, log.Printf)
 
-	a.KeepPlaza(httpapi.KeepsPages(cfg))
 	hub := httpapi.NewHub()
 	go hub.Listen(ctx, cfg.ListenDatabaseURL)
 	workerDone := make(chan struct{})

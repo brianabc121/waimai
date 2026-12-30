@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brianabc121/waimai/internal/app"
 	"github.com/brianabc121/waimai/internal/config"
 	"github.com/brianabc121/waimai/internal/httpapi"
 )
@@ -159,10 +160,14 @@ func TestKeptPages(t *testing.T) {
 // reading asks the database (docs/PLAZA_PERF_DESIGN.md PF15).
 func TestPlazaRulesGoWithTheKeptPages(t *testing.T) {
 	ctx := context.Background()
+	// an app of its own, told to keep before anything reads of it
+	was := a
+	t.Cleanup(func() { a = was })
+	a = app.New(was.DB, "test-secret")
+	a.OTPDevEcho = true
+	a.KeepPlaza(true)
 	newFixture(t)
 	at(t, keepingServer(t))
-	a.KeepPlaza(true)
-	t.Cleanup(func() { a.KeepPlaza(false) })
 	var id int64
 	if err := a.DB.QueryRow(ctx, `INSERT INTO plazas (country_code, name, slug, center_lat, center_lng, open) VALUES ('PH', 'Kept', 'kept-' || extract(epoch FROM clock_timestamp())::bigint, 5, 119, 'on') RETURNING id`).Scan(&id); err != nil {
 		t.Fatal(err)
