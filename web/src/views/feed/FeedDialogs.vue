@@ -6,7 +6,9 @@ import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { ApiError } from '../../api'
 import { pick, t } from '../../i18n'
 import { blockPerson, plazaError, reportPerson } from '../../plaza'
-import { addComment, COMMENT_MAX, joinCommunity, myCommunity, MEDIA_REASONS, PERSON_REASON, report, REPORT_REASONS } from '../../posts'
+import { addComment, COMMENT_MAX, joinCommunity, myCommunity, MEDIA_REASONS, PERSON_REASON, postDetail, report, REPORT_REASONS } from '../../posts'
+import type { Talk } from '../../video/danmaku'
+import { talkOf } from '../../video/talk'
 import VideoPlayer from '../../video/VideoPlayer.vue'
 import { blocked, fresh, fx, gateOr, note } from './feed'
 
@@ -100,9 +102,14 @@ async function sendReport() {
 const strip = ref<HTMLElement | null>(null)
 const viewer = ref<HTMLElement | null>(null)
 const at = ref(0)
+// a list has a few comments of each post only: all of them, to fly over its
+// video (docs/VIDEO_DANMAKU_DESIGN.md §4), are read with the post
+const talk = ref<Talk[] | null>(null)
 watch(() => fx.view, async v => {
+  talk.value = null
   if (!v) return
   at.value = v.at
+  if (v.post && v.media.some(m => m.t === 'video')) void postDetail(v.post).then(p => { if (fx.view === v) talk.value = talkOf(p) }, () => null)
   await nextTick()
   // Esc and the arrow keys work at once, without a click first (F11a-13)
   viewer.value?.focus({ preventScroll: true })
@@ -194,7 +201,7 @@ function keys(e: KeyboardEvent) {
     <button type="button" class="x" :aria-label="t('fd.close')" data-testid="media-close" @click="fx.view = null">✕</button>
     <div ref="strip" class="strip" @scroll.passive="scrolled">
       <div v-for="(m, i) in fx.view.media" :key="i" class="slide" @click.self="fx.view = null">
-        <VideoPlayer v-if="m.t === 'video'" class="vid" :m="m" :autoplay="i === fx.view.at" />
+        <VideoPlayer v-if="m.t === 'video'" class="vid" :m="m" :autoplay="i === fx.view.at" :talk="talk" />
         <img v-else :src="m.url" alt="" />
       </div>
     </div>

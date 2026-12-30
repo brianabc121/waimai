@@ -47,7 +47,7 @@ const ctl = o => `<div class="vctl" style="${o.pad || ''}"><div class="sk"><i st
 function vbox(o) {
   return `<div class="vbox ${o.cls || ''}" style="width:${o.w}px;height:${o.h}px">${shot(...o.scene)}${o.on === false || !o.list ? '' : layer(o.list, o)}${o.zone ? `<div class="zone" style="height:${o.h / 5}px"><b style="font-size:${12 / (o.k || 1)}px;bottom:${-25 / (o.k || 1)}px">${o.zone}</b></div>` : ''}${o.ctl === false ? '' : ctl(o)}</div>`
 }
-const cmt = (c, x = '') => `<div class="cmt ${c.mine ? 'me' : ''}"><span class="av" style="background:${c.color}">${c.who[0]}</span><div><b>${c.who}</b>${c.at !== undefined ? `<span class="tm">${I.play(10)}${mm(c.at)}</span>` : ''}<small>${c.ago || ''}</small><p>${c.text}</p>${c.rep ? `<div class="rep"><b>${c.rep[0]}</b>：${c.rep[1]}</div>` : ''}</div>${x}</div>`
+const cmt = (c, x = '') => `<div class="cmt ${c.mine ? 'me' : ''}"><span class="av" style="background:${c.color}">${c.who[0]}</span><div><b>${c.who}</b><small>${c.ago || ''}</small><p>${c.text}</p>${c.rep ? `<div class="rep"><b>${c.rep[0]}</b>：${c.rep[1]}</div>` : ''}</div>${x}</div>`
 const auth = `<div class="auth"><span class="av">阿</span><div><b>阿May</b><small>今天 17:40 · Binondo</small></div><span class="fo">+ 关注</span></div>`
 const SAY = '周六晚上带大家逛岷伦洛夜市，从面摊吃到烤串再到奶茶，每家花了多少都说清楚。'
 const wbar = (n = 128) => `<div class="wbar"><span class="ph2">说点什么…</span><span class="lk2">${I.heart}${n}</span><span class="lk2">${I.save}36</span></div>`
@@ -96,10 +96,9 @@ function board3() {
   const p1 = phone(sbDark + `<div style="position:relative;z-index:7">${vbox({ w: 374, h: 210, secs: 200, t: 47, scene: SEQ2.noodle, list: MAIN })}</div>` + under + `<div class="mask"></div><div class="sheet2"><div class="ta">老板娘好热情，多给我一勺叉烧</div><div class="rw"><span class="flychip">${I.clock}会在 0:43 飘过 <u>✕</u></span><span style="margin-left:auto">14 / 300</span><span class="btn red">发送</span></div>${kb}</div>`)
   const mine = { who: '我', color: '#a02c20', text: '老板娘好热情，多给我一勺叉烧', at: 43, ago: '刚刚', mine: true }
   const p2 = phone(sbDark + vbox({ w: 374, h: 210, secs: 200, t: 55.6, scene: SEQ2.noodle, list: [...MAIN.filter(c => c.at === undefined || c.at < 50 || c.at > 57), { ...mine, at: 52.4 }] }) + `<div class="pbd">${auth}<div class="say">${SAY}</div><div class="cnts"><span>128 赞</span><span>42 条评论</span></div>${cmt(mine)}${LIST.slice(0, 4).map(c => cmt(c)).join('')}${wbar()}</div>`)
-  const p3 = phone(sbDark + vbox({ w: 374, h: 210, secs: 200, t: 85.2, scene: SEQ2.talk, list: MAIN }) + `<div class="pbd" style="padding-top:4px"><div class="cnts" style="padding-top:12px"><span>128 赞</span><span>42 条评论</span></div>${cmt(LIST[5])}${cmt(LIST[6])}${LIST.slice(0, 4).map(c => cmt(c)).join('')}${wbar()}</div>`)
   return `<div class="board"><h2>03 · 写评论：和现在一样写，系统自己记下是第几秒</h2>
   <p class="lead">打字的时候视频不停。评论的规矩一条不变：第一次要同意社区规则、有审核、有每天的条数、300 字以内</p>
-  <div class="phones">${col(p1, tag('正在写') + '“会在 0:43 飘过”是自动带上的，不想要就点 ✕，只留在评论区')}${col(p2, tag('发出去') + '自己这条马上飘过去，带金色的框，别人看不到这个框')}${col(p3, tag('评论区') + '边看边写的评论前面有 <span class="tm" style="margin:0">▶ 1:22</span>，点一下视频跳到那里，看得懂他在说什么')}</div></div>`
+  <div class="phones">${col(p1, tag('正在写') + '“会在 0:43 飘过”是自动带上的，不想要就点 ✕，只留在评论区')}${col(p2, tag('发出去') + '自己这条马上飘过去，带金色的框，别人看不到这个框。评论区和现在一样，不写是第几秒')}</div></div>`
 }
 
 // ---------- 04 ----------
@@ -143,7 +142,7 @@ function board6() {
 // ---------- 07 ----------
 function board7() {
   const f = (b, s, v, fresh) => `<div class="fr2 ${fresh ? 'fresh' : ''}"><div class="grow"><b>${b}</b><small>${s}</small></div>${v}</div>`
-  const row = (c, btn, cls = '') => `<div class="cmt ${cls}"><span class="av" style="background:${c.color}">${c.who[0]}</span><div><b>${c.who}</b>${c.at !== undefined ? `<span class="tm">${I.play(10)}${mm(c.at)}</span>` : ''}<p>${c.text}</p></div>${btn}</div>`
+  const row = (c, btn, cls = '') => `<div class="cmt ${cls}"><span class="av" style="background:${c.color}">${c.who[0]}</span><div><b>${c.who}</b><p>${c.text}</p></div>${btn}</div>`
   return `<div class="board"><h2>07 · 谁能管：平台一个总开关，商家用现在的“折叠”</h2>
   <p class="lead">不加新的审核。评论怎么审，弹幕就怎么审：评论没出来，弹幕也没有</p>
   <div class="mg">

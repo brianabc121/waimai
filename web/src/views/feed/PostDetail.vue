@@ -16,6 +16,7 @@ import { postEvent, type PostSrc } from '../../postStats'
 import { storePath } from '../../site'
 import { tablet } from '../../wide'
 import VideoPlayer from '../../video/VideoPlayer.vue'
+import { talkOf } from '../../video/talk'
 import { wideVideo } from '../../video/watch'
 import PlazaPage from '../plaza/PlazaPage.vue'
 import FeedDialogs from './FeedDialogs.vue'
@@ -52,6 +53,7 @@ watch(() => props.id, async id => {
 const video = computed(() => { const m = post.value?.media[0]; return m?.t === 'video' && !(post.value?.status === 'preparing' && m.way) ? m : null })
 const shape = computed(() => video.value?.w && video.value.h ? Math.max(video.value.w / video.value.h, 0.8) : 16 / 9)
 const seek = computed(() => fx.seek && fx.seek.post === post.value?.id ? fx.seek : null)
+const talk = computed(() => talkOf(post.value))
 const slug = computed(() => post.value?.author.slug ?? '')
 // a customer's post comes from the plaza; a store's from its page
 const back = computed(() => post.value?.author.kind === 'customer' ? '/plaza' : slug.value ? storePath(slug.value) : '/')
@@ -73,7 +75,7 @@ function card(v: CardView) {
       <div class="pd-more wide"><PostMore :id="post.id" /></div>
     </template>
     <template v-else>
-      <div v-if="video" class="pd-video" :style="{ aspectRatio: String(shape) }"><VideoPlayer :key="video.url" :m="video" :autoplay="src !== 'detail'" :seek="seek" @half="postEvent(post.id, 'read', src)" /></div>
+      <div v-if="video" class="pd-video" :style="{ aspectRatio: String(shape) }"><VideoPlayer :key="video.url" :m="video" :autoplay="src !== 'detail'" :seek="seek" :talk="talk" @half="postEvent(post.id, 'read', src)" /></div>
       <div class="pd card" :class="{ under: video }"><PostItem :post="post" :slug="slug" detail :split="!!video" :src="src" @card="card" @gone="gone" /></div>
       <div class="pd-more"><PostMore :id="post.id" /></div>
       <div class="pd-bar">

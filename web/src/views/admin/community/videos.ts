@@ -11,6 +11,8 @@ export interface VideoRules {
   person_gb: number; platform_gb: number; raw_gb: number
   // a copy at 480p made of each
   small: boolean
+  // a post's comments fly over its video (docs/VIDEO_DANMAKU_DESIGN.md §9)
+  danmaku: boolean
   // the chats' videos (docs/CHAT_VIDEO_DESIGN.md §13)
   chat: ChatVideoRules
 }
@@ -77,6 +79,7 @@ extend({
   'cy.vd.today': ['最近 24 小时传了 {a}，上限 {b}', '{a} sent in the last 24 hours, of {b}'],
   'cy.vd.r': ['规则', 'Rules'],
   'cy.vd.off': ['暂停收新视频', 'Take no new videos'], 'cy.vd.off_h': ['已经发出去的不受影响', 'Those already out stay'],
+  'cy.vd.danmaku': ['弹幕', 'Comments over the video'], 'cy.vd.danmaku_h': ['看动态的视频时，评论从画面顶上飘过。关掉以后所有人都看不到，评论不受影响', 'While a post\'s video plays, its comments fly over the top of the picture. Off, nobody sees that; the comments stay'],
   'cy.vd.small': ['另外做一份 480p', 'Make a copy at 480p too'], 'cy.vd.small_h': ['给网慢的人看，30 分钟约 180 MB。发出去以后在服务器空闲时做', 'For slow networks, about 180 MB for half an hour. Made after the post is out, when the server is free'],
   'cy.vd.near': ['快到上限了：最近 24 小时传了 {a}，上限 {b}。到了上限，大家就发不了视频，要等前面的过 24 小时。看看下面是谁传得多，或者调高上限。', 'Near the limit: {a} sent in the last 24 hours, of {b}. Past it nobody can post a video until the first ones are 24 hours old. See below who sends most, or raise the limit.'],
   'cy.vu': ['用了多少', 'How much is used'], 'cy.vu.days': ['最近 {n} 天', 'Last {n} days'], 'cy.vu.h': ['{n} 小时', '{n} h'], 'cy.vu.m': ['{n} 分钟', '{n} min'],

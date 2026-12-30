@@ -2,7 +2,8 @@
 // one standard on this computer a minute at a time, sent piece by piece while
 // the post is written, joined by the server and out by itself.
 // Files in the database to begin with: a video of a minute at most, made here
-// and sent through the server; a longer one asks for a part to be chosen.
+// and sent through the server; a longer one asks for a part to be chosen. Its
+// comments fly over the top fifth of it (docs/VIDEO_DANMAKU_DESIGN.md).
 // Then an object store (MinIO): 75 seconds at 60 frames a second go in two
 // pieces; paused and gone on; the cover changed; posted before it is all
 // there ("视频准备中" in the list, on this computer's pill on another page),
@@ -111,6 +112,75 @@ await row(`短视频 ${stamp}`).waitFor()
 expect(await row(`短视频 ${stamp}`).getAttribute('data-status') === 'published', 'the short one is out at once')
 expect(await row(`短视频 ${stamp}`).locator('img').count() === 1, 'with a cover')
 step('with files in the database: a longer video asks for a part, one of 8 seconds goes out at once')
+// ---- its comments fly over the top fifth of it (弹幕, docs/VIDEO_DANMAKU_DESIGN.md) ----
+const flying = (page) => page.evaluate(() => {
+  const box = document.querySelector('[data-testid=player-talk]')
+  if (!box) return null
+  const v = document.querySelector('[data-testid=player-video]'), f = v.getBoundingClientRect(), b = box.getBoundingClientRect(), k = Math.min(f.width / v.videoWidth, f.height / v.videoHeight), h = v.videoHeight * k
+  return { t: v.currentTime, over: b.top - (f.top + (f.height - h) / 2), high: b.height / h, wide: b.width / (v.videoWidth * k), w: b.width,
+    list: [...box.children].map(e => { const r = e.getBoundingClientRect(); return { s: e.textContent, x: r.left - b.left, w: r.width, top: r.top - b.top, end: r.bottom - b.top, room: b.height, at: Number(e.dataset.at) } }) }
+})
+const rules = await api(admin, 'GET', '/admin/community/settings'), vrules = (await api(admin, 'GET', '/admin/community/video-rules')).rules
+await api(admin, 'PUT', '/admin/community/settings', { ...rules, ai_on: false, new_held: 0, comment_gap_secs: 0 })
+try {
+  const shop = await owner.evaluate(() => localStorage.getItem('branch_id'))
+  const told = (await api(owner, 'GET', `/merchant/branches/${shop}/posts?status=all`)).posts.find(p => p.body.includes(`短视频 ${stamp}`)).id
+  const fan = await open({ width: 390, height: 844 })
+  const phone = '+639' + String(Math.floor(Math.random() * 1e9)).padStart(9, '0')
+  const { dev_code } = await api(fan, 'POST', '/otp/request', { phone })
+  await api(fan, 'POST', '/otp/verify', { phone, code: dev_code })
+  await api(fan, 'POST', '/customer/community/join', { age_ok: true, rules_ok: true, nickname: `看客${stamp}`, age_min: 18 })
+  for (const body of ['这个看着好香', '想去', '想去！', '0:05 那一下是什么']) await api(fan, 'POST', `/posts/${told}/comments`, { body })
+  const anyone = await open({ width: 390, height: 844 })
+  await anyone.goto(`${BASE}/p/${told}`)
+  await anyone.waitForSelector(tid('player-video'))
+  expect(await anyone.locator(tid('player-talk')).count() === 0, 'nothing over it before it plays')
+  await anyone.locator(tid('player-big')).click()
+  await anyone.waitForFunction(() => document.querySelector('[data-testid=player-video]').currentTime > 4.6)
+  await anyone.evaluate(() => document.querySelector('[data-testid=player-video]').pause())
+  await anyone.waitForTimeout(300)
+  const one = await flying(anyone)
+  expect(Math.abs(one.over) < 1.5 && Math.abs(one.high - 0.2) < 0.01 && Math.abs(one.wide - 1) < 0.01, 'the top fifth of the picture: ' + JSON.stringify(one))
+  expect(one.list.some(c => c.s === '这个看着好香') && one.list.some(c => c.s === '想去 ×2'), 'the same words are one: ' + JSON.stringify(one.list))
+  for (const c of one.list) {
+    expect(c.top >= -0.5 && c.end <= c.room + 0.5, 'none lower than that: ' + JSON.stringify(c))
+    // eight seconds from the right edge to the left one, by the video's own time
+    expect(Math.abs(c.x - (one.w - Math.max(0, one.t - c.at) * one.w / 8)) < 16, 'where it is at this second: ' + JSON.stringify([one.t, c]))
+  }
+  await shot(anyone, 'pv0-danmaku')
+  await anyone.waitForTimeout(400)
+  expect(JSON.stringify((await flying(anyone)).list.map(c => c.x)) === JSON.stringify(one.list.map(c => c.x)), 'paused, they stand still')
+  // dragged on: what was written about 0:05 is there, at its second
+  await anyone.locator(tid('player-seek')).fill('6')
+  await anyone.waitForFunction(() => [...document.querySelectorAll('[data-testid=player-talk] span')].some(e => e.textContent.startsWith('0:05') && e.getBoundingClientRect().left < 380))
+  // a press on one is a press on the video
+  const c = await anyone.locator(`${tid('player-talk')} span`, { hasText: '0:05' }).boundingBox()
+  await anyone.mouse.click(Math.min(380, c.x + 10), c.y + 8)
+  await anyone.waitForFunction(() => { const v = document.querySelector('[data-testid=player-video]'); return !v.paused || v.ended })
+  // off, and off it stays on this device; on again with the key
+  await anyone.locator(tid('player-talk-on')).click()
+  await anyone.waitForSelector(tid('player-talk'), { state: 'detached' })
+  await anyone.reload()
+  await anyone.waitForSelector(`${tid('player-talk-on')}[aria-pressed=false]`)
+  await anyone.locator(tid('player-big')).click()
+  await anyone.waitForFunction(() => document.querySelector('[data-testid=player-video]').currentTime > 1)
+  expect(await flying(anyone) === null, 'off, it stays off')
+  await anyone.keyboard.press('d')
+  await anyone.waitForFunction(() => document.querySelectorAll('[data-testid=player-talk] span').length > 0)
+  // the platform's switch takes them, and the button, away from everyone
+  await admin.goto(BASE + '/admin/community/videos')
+  await admin.uncheck(tid('vd-danmaku'))
+  await admin.click(tid('vd-save'))
+  await admin.waitForSelector(tid('vd-saved'))
+  await anyone.reload()
+  await anyone.waitForSelector(tid('player-video'))
+  expect(await anyone.locator(tid('player-talk-on')).count() === 0, 'switched off by the platform, no button')
+  step('its comments fly over the top fifth: at their second, still while it is paused, off and on, and the platform\'s switch')
+  await fan.context().close(); await anyone.context().close()
+} finally {
+  await api(admin, 'PUT', '/admin/community/settings', rules)
+  await api(admin, 'PUT', '/admin/community/video-rules', vrules)
+}
 if (!S3) { console.log('skipped the rest: E2E_S3_ENDPOINT is not set'); await browser.close(); rmSync(files, { recursive: true }); return }
 
 // ---- an object store: half an hour, in pieces ----
