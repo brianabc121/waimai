@@ -78,6 +78,11 @@ func TestQueryCosts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// what the guesses are made with, as the database comes: a machine set up
+	// as docker-compose.yml has it guesses less than half of that
+	for k, v := range map[string]string{"random_page_cost": "4", "effective_cache_size": "4GB", "work_mem": "4MB"} {
+		cfg.ConnConfig.RuntimeParams[k] = v
+	}
 	asked := &askedQueries{}
 	cfg.ConnConfig.Tracer = asked
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)

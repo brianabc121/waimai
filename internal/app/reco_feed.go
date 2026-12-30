@@ -627,10 +627,28 @@ func indexOfPost(ps []*postRow, id int64) int {
 // (RC28, RC30): of a customer's, the first few of its day. The one place
 // that says it, for "推荐" and for what its writer is told (RC73).
 func recoTrialSQL(rr RecoRules, arg func(any) string) string {
-	return `(p.publish_at > now() - make_interval(hours => ` + arg(rr.TrialHours) + `::int) AND p.heat_views < ` + arg(rr.TrialViews) + `::int
-		AND p.ops_src IS NULL AND p.heat_gamed_at IS NULL AND p.reach_mode <> 'held'
-		AND (p.customer_id IS NULL OR (SELECT count(*) FROM posts o WHERE o.customer_id = p.customer_id AND o.plaza <> '' AND o.id < p.id
-			AND o.created_at >= date_trunc('day', p.created_at)) < ` + arg(rr.TrialADay) + `::int))`
+	return recoTrialAmongSQL(rr, arg, "")
+}
+
+// recoTrialAmongSQL is that where p is one of the posts of ids (an argument;
+// "" where they are not known): what else its writer wrote that day is then
+// counted for the new ones among them alone, once, not said to be needed of
+// every post there (docs/PERFORMANCE_DESIGN.md P18).
+func recoTrialAmongSQL(rr RecoRules, arg func(any) string, ids string) string {
+	hours, views, aDay := arg(rr.TrialHours)+`::int`, arg(rr.TrialViews)+`::int`, arg(rr.TrialADay)+`::int`
+	fresh := func(p string) string {
+		return p + `.publish_at > now() - make_interval(hours => ` + hours + `) AND ` + p + `.heat_views < ` + views
+	}
+	before := func(p string) string {
+		return `(SELECT count(*) FROM posts o WHERE o.customer_id = ` + p + `.customer_id AND o.plaza <> '' AND o.id < ` + p + `.id
+			AND o.created_at >= date_trunc('day', ` + p + `.created_at))`
+	}
+	first := before("p") + ` < ` + aDay
+	if ids != "" {
+		first = `p.id NOT IN (SELECT n.id FROM (SELECT * FROM posts m WHERE m.id = ANY(` + ids + `::bigint[]) AND m.customer_id IS NOT NULL
+			AND ` + fresh("m") + ` OFFSET 0) n WHERE ` + before("n") + ` >= ` + aDay + `)`
+	}
+	return `(` + fresh("p") + ` AND p.ops_src IS NULL AND p.heat_gamed_at IS NULL AND p.reach_mode <> 'held' AND (p.customer_id IS NULL OR ` + first + `))`
 }
 
 // recoFind finds the candidates of a reader's "推荐" of a city (§9.1), leaves
@@ -704,12 +722,12 @@ func (a *App) recoFind(ctx context.Context, v PostViewer, p *plazaInfo, stores [
 		}
 		return s
 	}
-	trial := func(arg func(any) string) string { return recoTrialSQL(rr, arg) }
-	cols := func(arg func(any) string) string {
+	// (ids: the argument with the numbers of all the posts read, if known)
+	cols := func(arg func(any) string, ids string) string {
 		return `p.id, coalesce(p.brand_id, 0), coalesce(p.customer_id, 0), p.ops_src IS NOT NULL, coalesce(p.media->0->>'t' = 'video', false),
 			coalesce((SELECT pt.tag_id FROM post_tags pt WHERE pt.post_id = p.id ORDER BY pt.w DESC, pt.tag_id LIMIT 1), 0),
 			p.heat_views, p.heat_q, p.content_score, p.heat_tier, p.publish_at, p.life, p.lat, p.lng, coalesce(p.plaza_id, 0),
-			coalesce((SELECT z.country_code FROM plazas z WHERE z.id = p.plaza_id), ''), ` + trial(arg) + `, ` + recoSoonSQL + `, ` + postSpentSQL
+			coalesce((SELECT z.country_code FROM plazas z WHERE z.id = p.plaza_id), ''), ` + recoTrialAmongSQL(rr, arg, ids) + `, ` + recoSoonSQL + `, ` + postSpentSQL
 	}
 	// found is a post one of the places has, before it is told whether it is
 	// left to be recommended
@@ -797,7 +815,8 @@ func (a *App) recoFind(ctx context.Context, v PostViewer, p *plazaInfo, stores [
 	if cs != nil && recoTogether {
 		known = newRecoKnown(func(ids []int64) (map[int64]found, error) {
 			args := sqlArgs{}
-			rows, err := a.DB.Query(ctx, `SELECT `+cols(args.add)+` FROM `+plazaAmongSQL(args.add(ids)), args...)
+			at := args.add(ids)
+			rows, err := a.DB.Query(ctx, `SELECT `+cols(args.add, at)+` FROM `+plazaAmongSQL(at), args...)
 			if err != nil {
 				return nil, err
 			}
@@ -825,7 +844,7 @@ func (a *App) recoFind(ctx context.Context, v PostViewer, p *plazaInfo, stores [
 		if cs != nil {
 			c = cs.with(args.add)
 		}
-		sel := cols(args.add)
+		sel := cols(args.add, "")
 		where := plazaWhere(`(`+pl.in(c, args.add)+` AND `+common(args.add)+`)`, "")
 		from := `posts p`
 		if ids != nil {
@@ -912,7 +931,11 @@ func (a *App) recoFind(ctx context.Context, v PostViewer, p *plazaInfo, stores [
 	// first hours: tried in the whole country, in the places kept for new
 	// posts (RC29)
 	onTrial := &recoPlace{flag: recoAtTrial, in: func(c *plazaParts, arg func(any) string) string {
-		return `(p.travel IN ('country', 'any') AND ` + trial(arg) + ` AND p.publish_at < now() - make_interval(hours => ` + arg(rr.TrialWiden) + `::int)
+		these := ""
+		if c.trial != "" {
+			these = `p.id = ANY(` + c.trial + `::bigint[]) AND `
+		}
+		return `(p.travel IN ('country', 'any') AND ` + these + recoTrialAmongSQL(rr, arg, c.trial) + ` AND p.publish_at < now() - make_interval(hours => ` + arg(rr.TrialWiden) + `::int)
 			AND ` + recoTravelOutSQL + ` AND p.lat IS NOT NULL AND NOT ` + c.inCircle() + ` AND ` + c.home() + ` AND ` + c.who() + `)`
 	}, order: `p.heat_views, p.id DESC`, cmp: freshFact}
 	outside := func(limitOf func(int) int) error {
@@ -947,7 +970,7 @@ func (a *App) recoFind(ctx context.Context, v PostViewer, p *plazaInfo, stores [
 		if len(ids) == 0 {
 			return nil
 		}
-		if err := known.ask(ctx, a.DB, cs, first(), common, [recoPlaces]*recoPlace{newestOwn, goodOwn, hotFar, ofCountry, ofWorld, onTrial}, rr.PassViews, ids); err != nil {
+		if err := known.ask(ctx, a.DB, cs, first(), common, [recoPlaces]*recoPlace{newestOwn, goodOwn, hotFar, ofCountry, ofWorld, onTrial}, rr.PassViews, ids, heads[onTrial]); err != nil {
 			return err
 		}
 		wanted := slices.DeleteFunc(slices.Clone(alike), func(id int64) bool {
@@ -1035,7 +1058,7 @@ func (a *App) recoFind(ctx context.Context, v PostViewer, p *plazaInfo, stores [
 		} else {
 			args := append(first(), follows)
 			var rows pgx.Rows
-			if rows, err = a.DB.Query(ctx, `SELECT `+cols(args.add)+` FROM posts p WHERE `+plazaWhere(`p.id = ANY($7::bigint[]) AND `+common(args.add), ``)+`
+			if rows, err = a.DB.Query(ctx, `SELECT `+cols(args.add, "$7")+` FROM posts p WHERE `+plazaWhere(`p.id = ANY($7::bigint[]) AND `+common(args.add), ``)+`
 				ORDER BY array_position($7::bigint[], p.id)`, args...); err == nil {
 				list, err = pgx.CollectRows(rows, read)
 			}

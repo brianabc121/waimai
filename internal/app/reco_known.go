@@ -202,13 +202,16 @@ func readRecoLeads(ctx context.Context, q Querier, cs *plazaParts, rr RecoRules)
 
 // ask asks of some posts what the reader may be shown of them, and which
 // places have them. base is what every place leaves out (over p); each place
-// is asked with the pieces of cs worked out once a post.
-func (k *recoKnown[R]) ask(ctx context.Context, q Querier, cs *plazaParts, args sqlArgs, base func(arg func(any) string) string, places [recoPlaces]*recoPlace, passViews int, ids []int64) error {
+// is asked with the pieces of cs worked out once a post. trial: those of
+// them that may be on trial; that takes a look at what else their writers
+// wrote, and none of the others is asked for it.
+func (k *recoKnown[R]) ask(ctx context.Context, q Querier, cs *plazaParts, args sqlArgs, base func(arg func(any) string) string, places [recoPlaces]*recoPlace, passViews int, ids, trial []int64) error {
 	ids = slices.DeleteFunc(slices.Clone(ids), func(id int64) bool { return k.asked[id] })
 	if len(ids) == 0 {
 		return nil
 	}
 	c := cs.with(args.add)
+	c.trial = args.add(append([]int64{}, trial...))
 	from := plazaAmongSQL(args.add(ids)) + ` WHERE ` + plazaWhere(base(args.add), "")
 	facts := c.inCircle() + ` AS in_circle, ` + c.home() + ` AS at_home, ` + c.who() + ` AS who_ok, ` + c.abroad() + ` AS from_abroad`
 	c.asked = true

@@ -236,9 +236,10 @@ func (a *App) PostMore(ctx context.Context, v PostViewer, id int64, offset int, 
 	// the keywords they share; how alike those who liked them make them;
 	// of the coupons none of which is left (RC26) the rows found are told
 	var order []int64
-	if err := rowsEach(ctx, a.DB, `SELECT p.id, `+postSpentSQL+` FROM posts p WHERE p.id = ANY($1::bigint[])
-		ORDER BY coalesce((SELECT sum(least(pt.w, bt.w)) FROM post_tags pt JOIN post_tags bt ON bt.tag_id = pt.tag_id AND bt.post_id = $2
-				WHERE pt.post_id = p.id), 0)
+	if err := rowsEach(ctx, a.DB, `SELECT p.id, `+postSpentSQL+` FROM posts p LEFT JOIN (SELECT pt.post_id, sum(least(pt.w, bt.w)) AS w
+			FROM post_tags pt JOIN post_tags bt ON bt.tag_id = pt.tag_id AND bt.post_id = $2 WHERE pt.post_id = ANY($1::bigint[]) GROUP BY pt.post_id) tags ON tags.post_id = p.id
+		WHERE p.id = ANY($1::bigint[])
+		ORDER BY coalesce(tags.w, 0)
 			+ CASE WHEN p.id = ANY($3::bigint[]) THEN $4::float8 ELSE 0 END
 			+ CASE WHEN p.id = ANY($5::bigint[]) THEN $6::float8 ELSE 0 END
 			+ CASE WHEN p.id = ANY($7::bigint[]) THEN least((SELECT count(*) FROM post_keywords pk JOIN post_keywords bk ON bk.kw_id = pk.kw_id AND bk.post_id = $2

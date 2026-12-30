@@ -881,6 +881,9 @@ type plazaParts struct {
 	// asked: inCircle, home, who and abroad were worked out once for each
 	// post already, and are columns of p (recoKnown.ask)
 	asked bool
+	// trial: the argument that has the numbers of the posts asked of for the
+	// places of the new ones on trial, where they are known ("": they are not)
+	trial string
 }
 
 // plazaClauses starts them for a city and a reader.
