@@ -21,6 +21,8 @@ export interface PostFace { kind: 'brand' | 'customer'; slug?: string; name: str
 export interface PostComment {
   id: number; post_id: number; parent_id?: number; author: PostFace; reply_to?: string; body: string; lang: string
   status: string; folded?: boolean; at: string; mine?: boolean
+  // the second of the post's video it was written at; -1: it does not fly over it
+  video_at?: number
 }
 // note: why, on what the platform decided about how far a post is read (reach_hold, reach_local, heat_gamed)
 export interface PostAction { id: number; kind: string; rule: number; at: string; appeal: string; appeal_until?: string; note?: string }
@@ -190,8 +192,9 @@ export const savePost = (id: number, on: boolean) =>
   (on ? post<{ saves: number; saved: boolean }>(`/customer/posts/${id}/save`, {}) : del<{ saves: number; saved: boolean }>(`/customer/posts/${id}/save`))
 export interface PostSave { id: number; at: string; post: FeedPost | null }
 export const mySaves = (offset = 0) => get<{ items: PostSave[]; more: boolean; total: number }>(`/customer/saves?offset=${offset}`)
-export const addComment = (id: number, body: string, replyTo = 0, anyway = false) =>
-  post<{ id: number; status: string }>(`/posts/${id}/comments`, { body, reply_to: replyTo, anyway })
+// videoAt: the second of the post's video it is written about; -1: not to fly over it
+export const addComment = (id: number, body: string, replyTo = 0, anyway = false, videoAt?: number) =>
+  post<{ id: number; status: string }>(`/posts/${id}/comments`, { body, reply_to: replyTo, anyway, video_at: videoAt })
 export const deleteMyComment = (id: number) => del(`/customer/post-comments/${id}`)
 export const translatePost = (kind: 'post' | 'comment', id: number, lang: string) =>
   get<{ text: string }>(`/${kind === 'post' ? 'posts' : 'post-comments'}/${id}/translation?lang=${lang}`)

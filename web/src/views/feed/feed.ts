@@ -7,11 +7,14 @@ import { ApiError } from '../../api'
 import type { Router } from 'vue-router'
 import { loadCustomer, loginRoute } from '../../customer'
 import { t } from '../../i18n'
-import { communityError, likePost, postDetail, savePost, type FeedPost, type PostComment, type PostMedia } from '../../posts'
+import { addComment, communityError, likePost, postDetail, savePost, type FeedPost, type PostComment, type PostMedia } from '../../posts'
+import { secondOf, sent } from '../../video/talk'
 
 export const fx = reactive({
-  // the box to write a comment, or an answer to one
-  write: null as null | { post: FeedPost; reply?: PostComment; slug: string },
+  // the box to write a comment, or an answer to one. at: the second of the
+  // post's video it was opened at; text: written over the video, and sent
+  // again from here, where what is asked first can be answered
+  write: null as null | { post: FeedPost; reply?: PostComment; slug: string; at?: number; text?: string },
   // handle: the writer, whom the reporter may block at the same time (a person: their page)
   // media: a post with pictures or a video, which may not be the writer's own
   report: null as null | { kind: 'post' | 'comment' | 'news_comment' | 'person'; id: number; handle?: string; media?: boolean },
@@ -113,8 +116,25 @@ function firstSave(): boolean {
 
 export async function writeComment(router: Router, p: FeedPost, slug: string, reply?: PostComment) {
   if (!p.comments_on) { note(t('fd.comments_off')); return }
+  const at = reply ? undefined : secondOf(p)
   if (!(await signedIn(router, slug))) return
-  fx.write = { post: p, reply, slug }
+  fx.write = { post: p, reply, slug, at }
+}
+
+// sayOver sends what was written over a video in full screen (docs/
+// VIDEO_DANMAKU_DESIGN.md DK19): '' when it is out, a word to show when it
+// waits; null when something is asked first or it did not go: the box, with
+// the words in it, opens once the full screen is left
+export async function sayOver(p: FeedPost, slug: string, text: string, at?: number): Promise<string | null> {
+  try {
+    const r = await addComment(p.id, text, 0, false, at)
+    sent(p, r.id)
+    await fresh(p)
+    return r.status === 'published' ? '' : t('fd.sent_check')
+  } catch {
+    fx.write = { post: p, slug, at, text }
+    return null
+  }
 }
 
 export async function reportIt(router: Router, kind: 'post' | 'comment' | 'news_comment' | 'person', id: number, slug = '', handle = '', media = false) {

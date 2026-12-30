@@ -99,7 +99,9 @@ export function plan(talk: Talk[], o: { w: number; h: number; secs: number; meas
     }
     return -1
   }
-  for (const c of list.filter(c => c.at !== undefined).sort((a, b) => a.at! - b.at!)) put(c, Math.max(0, Math.min(c.at!, o.secs - 1)), WAIT * rate)
+  // one's own first, and it waits for as long as it takes: its writer looks for it
+  const timed = list.filter(c => c.at !== undefined).sort((a, b) => Number(!!b.mine) - Number(!!a.mine) || a.at! - b.at!)
+  for (const c of timed) put(c, Math.max(0, Math.min(c.at!, o.secs - 1)), c.mine ? 60 : WAIT * rate)
   let next = Math.min(1, Math.max(0, o.secs - 1))
   for (const c of list) {
     if (c.at !== undefined) continue

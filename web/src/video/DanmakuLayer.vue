@@ -25,7 +25,10 @@ function measure(s: string, size: number, mine: boolean): number {
 // what is on it now
 const there = new Map<number, { el: HTMLElement; go: Animation; c: Flying; late: number }>()
 function drop(id: number) { const x = there.get(id); if (x) { x.go.cancel(); x.el.remove(); there.delete(id) } }
-function clear() { for (const id of [...there.keys()]) drop(id) }
+function clear() { for (const id of [...there.keys()]) drop(id); passed.clear() }
+// a comment come in lays the rows anew: one that would have been on its way
+// already does not turn up in the middle of the picture
+const passed = new Set<number>()
 
 const rtl = () => document.dir === 'rtl'
 const AHEAD = 0.6 // seconds before one comes in that it is put there
@@ -57,7 +60,7 @@ function draw() {
   }
   for (const c of p.list) {
     if (c.start > t + AHEAD * props.rate) break
-    if (!there.has(c.id) && t < c.start + flightOf(p, w, c)) put(c, t)
+    if (!there.has(c.id) && !passed.has(c.id) && t < c.start + flightOf(p, w, c)) put(c, t)
   }
 }
 
@@ -72,6 +75,7 @@ function lay(keep = false) {
   p = plan(props.list, { w, h, secs: props.secs, measure, rate: props.rate, keep: flying })
   font.value = p.font; line.value = p.line
   pad.value = Math.max(0, (h * SHARE - p.rows * p.line) / 2)
+  if (keep) { passed.clear(); const t = props.now(); for (const c of p.list) if (!there.has(c.id) && c.start < t - 0.5) passed.add(c.id) }
   draw()
 }
 function fit() {

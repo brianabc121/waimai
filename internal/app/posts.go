@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -243,6 +244,9 @@ type PostComment struct {
 	Folded   bool      `json:"folded,omitempty"` // by the store
 	At       time.Time `json:"at"`
 	Mine     bool      `json:"mine,omitempty"`
+	// VideoAt: the second of the post's video it was written about, when it
+	// flies over it; -1: it stays among the comments (docs/VIDEO_DANMAKU_DESIGN.md DK16)
+	VideoAt *int `json:"video_at,omitempty"`
 	// for the store: the customer may be reported
 	CustomerID int64 `json:"-"`
 }
@@ -772,6 +776,9 @@ func (a *App) EditPost(ctx context.Context, branchID, postID int64, in PostIn) e
 				return err
 			}
 		}
+		if err := otherVideo(ctx, tx, postID, wasMedia, media); err != nil {
+			return err
+		}
 		// one still waiting, set for another time or given a coupon: its
 		// groups are asked again for that day (review 21f1e0c B38-4)
 		if waiting && audience == "groups" {
@@ -1218,7 +1225,7 @@ func (a *App) postComments(ctx context.Context, v PostViewer, postIDs []int64, a
 		limit = 500
 	}
 	rows, err := a.DB.Query(ctx, `SELECT id, post_id, coalesce(parent_id, 0), coalesce(reply_to, 0), author, coalesce(customer_id, 0),
-			coalesce(brand_id, 0), body, lang, status, store_folded_at IS NOT NULL, created_at
+			coalesce(brand_id, 0), body, lang, status, store_folded_at IS NOT NULL, created_at, video_at
 		FROM (SELECT c.*, row_number() OVER (PARTITION BY post_id ORDER BY id) AS n FROM post_comments c
 			WHERE post_id = ANY($1) AND (status = 'published' OR (status IN ('checking', 'pending', 'folded') AND $2::bigint <> 0 AND customer_id = $2))
 			  AND (store_folded_at IS NULL OR $3)
@@ -1238,7 +1245,7 @@ func (a *App) postComments(ctx context.Context, v PostViewer, postIDs []int64, a
 	for rows.Next() {
 		var c raw
 		if err := rows.Scan(&c.ID, &c.PostID, &c.ParentID, &c.replyTo, &c.Author.Kind, &c.CustomerID, &c.brandID, &c.Body, &c.Lang,
-			&c.Status, &c.Folded, &c.At); err != nil {
+			&c.Status, &c.Folded, &c.At, &c.VideoAt); err != nil {
 			rows.Close()
 			return nil, nil, err
 		}
@@ -1854,6 +1861,48 @@ type CommentIn struct {
 	// Anyway: the writer saw the reminder (§8.4) and sends it as it is
 	Anyway bool   `json:"anyway"`
 	Lang   string `json:"lang"`
+	// VideoAt: the second of the post's video the writer was at; -1: not to
+	// fly over it
+	VideoAt *int `json:"video_at"`
+}
+
+// videoSecond is the second a comment is kept with: of a post with a video,
+// before its end, and not for an answer (DK16). Anything else is as if it had
+// not been said: the comment itself is what matters.
+func (in *CommentIn) videoSecond(media []byte) *int {
+	if in.VideoAt == nil || in.ReplyTo != 0 {
+		return nil
+	}
+	var list []PostMedia
+	_ = json.Unmarshal(media, &list)
+	for _, m := range list {
+		if m.T == "video" && *in.VideoAt >= -1 && *in.VideoAt < m.Secs {
+			return in.VideoAt
+		}
+	}
+	return nil
+}
+
+// otherVideo: a post has another video than it had, or none any more. The
+// seconds its comments were written at are of the one gone (DK16).
+func otherVideo(ctx context.Context, tx pgx.Tx, postID int64, kept []byte, media []PostMedia) error {
+	of := func(list []PostMedia) string {
+		for _, m := range list {
+			if m.T == "video" && m.Video != 0 {
+				return strconv.FormatInt(m.Video, 10)
+			} else if m.T == "video" {
+				return m.URL
+			}
+		}
+		return ""
+	}
+	var was []PostMedia
+	_ = json.Unmarshal(kept, &was)
+	if of(was) == "" || of(was) == of(media) {
+		return nil
+	}
+	_, err := tx.Exec(ctx, `UPDATE post_comments SET video_at=NULL WHERE post_id=$1 AND video_at >= 0`, postID)
+	return err
 }
 
 func (in *CommentIn) clean() error {
@@ -1937,9 +1986,10 @@ func (a *App) AddComment(ctx context.Context, customerID, postID int64, in Comme
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		var status, author string
 		var commentsOn bool
+		var media []byte
 		var postBranch, postCustomer, postPlazaID int64
-		err := tx.QueryRow(ctx, `SELECT status, author, comments_on, coalesce(branch_id, 0), coalesce(customer_id, 0), coalesce(plaza_id, 0)
-			FROM posts WHERE id=$1 FOR UPDATE`, postID).Scan(&status, &author, &commentsOn, &postBranch, &postCustomer, &postPlazaID)
+		err := tx.QueryRow(ctx, `SELECT status, author, comments_on, media, coalesce(branch_id, 0), coalesce(customer_id, 0), coalesce(plaza_id, 0)
+			FROM posts WHERE id=$1 FOR UPDATE`, postID).Scan(&status, &author, &commentsOn, &media, &postBranch, &postCustomer, &postPlazaID)
 		if isNoRows(err) || err == nil && status != "published" {
 			return errPostNotFound
 		}
@@ -2032,9 +2082,9 @@ func (a *App) AddComment(ctx context.Context, customerID, postID int64, in Comme
 		case a.aiReviewOn(rules):
 			status = "checking"
 		}
-		if err := tx.QueryRow(ctx, `INSERT INTO post_comments (post_id, parent_id, reply_to, author, customer_id, body, lang, status, held, same_key, chars)
-			VALUES ($1,$2,$3,'customer',$4,$5,$6,$7,$8,$9,$10) RETURNING id`, postID, parent, to, customerID, in.Body, in.Lang, status, held, key,
-			commentChars(in.Body)).Scan(&out.ID); err != nil {
+		if err := tx.QueryRow(ctx, `INSERT INTO post_comments (post_id, parent_id, reply_to, author, customer_id, body, lang, status, held, same_key, chars, video_at)
+			VALUES ($1,$2,$3,'customer',$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`, postID, parent, to, customerID, in.Body, in.Lang, status, held, key,
+			commentChars(in.Body), in.videoSecond(media)).Scan(&out.ID); err != nil {
 			return err
 		}
 		out.Status = status

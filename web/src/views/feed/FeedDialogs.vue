@@ -8,7 +8,8 @@ import { pick, t } from '../../i18n'
 import { blockPerson, plazaError, reportPerson } from '../../plaza'
 import { addComment, COMMENT_MAX, joinCommunity, myCommunity, MEDIA_REASONS, PERSON_REASON, postDetail, report, REPORT_REASONS } from '../../posts'
 import type { Talk } from '../../video/danmaku'
-import { talkOf } from '../../video/talk'
+import { clock } from '../../video/plan'
+import { named, sent, talkOf } from '../../video/talk'
 import VideoPlayer from '../../video/VideoPlayer.vue'
 import { blocked, fresh, fx, gateOr, note } from './feed'
 
@@ -18,8 +19,18 @@ const box = ref<HTMLTextAreaElement | null>(null)
 const gate = reactive({ age: false, rules: false, nickname: '', age_min: 16, error: '' })
 const kind = ref(false)
 watch(() => fx.write, async w => {
-  body.value = ''; error.value = ''
+  body.value = w?.text ?? ''; error.value = ''; only.value = false
   if (w) { await nextTick(); box.value?.focus() }
+  // written over the video, where something was asked first: here it can be answered
+  if (w?.text && fx.write === w) void sendComment()
+})
+// under a post whose video was played: the second it will fly over it at, the
+// one named in the words or the one the box was opened at; a press keeps it
+// among the comments only (docs/VIDEO_DANMAKU_DESIGN.md DK16)
+const only = ref(false)
+const second = computed(() => {
+  const w = fx.write
+  return w && !w.reply && w.post.danmaku ? named(w.post, body.value) ?? w.at : undefined
 })
 const replyName = computed(() => {
   const r = fx.write?.reply
@@ -38,7 +49,8 @@ async function sendComment(anyway = false) {
   if (!w || busy.value || !body.value.trim()) return
   busy.value = true; error.value = ''
   try {
-    const r = await addComment(w.post.id, body.value.trim(), w.reply?.id ?? 0, anyway)
+    const r = await addComment(w.post.id, body.value.trim(), w.reply?.id ?? 0, anyway, second.value !== undefined && only.value ? -1 : w.at)
+    if (!w.reply && !only.value) sent(w.post, r.id)
     fx.write = null; kind.value = false
     if (r.status !== 'published') note(t('fd.sent_check'))
     await fresh(w.post)
@@ -143,7 +155,9 @@ function keys(e: KeyboardEvent) {
           @keydown.enter.exact="enterSend"></textarea>
         <div v-if="error" class="banner bad small" data-testid="comment-error">{{ error }}</div>
         <div class="row">
-          <span class="small muted">{{ body.length }} / {{ COMMENT_MAX }}</span>
+          <button v-if="second !== undefined" type="button" class="fly" :class="{ only }" :aria-pressed="!only" data-testid="comment-fly" @click="only = !only; box?.focus()">
+            <template v-if="only">{{ t('vdo.d.only') }}</template><template v-else>{{ t('vdo.d.at', { at: clock(second) }) }}<i aria-hidden="true">✕</i></template></button>
+          <span class="small muted cnt">{{ body.length }} / {{ COMMENT_MAX }}</span>
           <button class="btn primary small" :disabled="busy || !body.trim()" data-testid="comment-send">{{ t('fd.send') }}</button>
         </div>
       </div>
@@ -219,6 +233,10 @@ function keys(e: KeyboardEvent) {
 .fdlg { z-index: 80; }
 .fdlg textarea { width: 100%; box-sizing: border-box; resize: vertical; font: inherit; font-size: 15px; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
 .fdlg .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; }
+/* when it flies over the video */
+.fly { border: 0; border-radius: 999px; background: #fdf1d3; color: #8a5a12; font: inherit; font-size: 13px; padding: 5px 12px; cursor: pointer; text-align: start; }
+.fly i { font-style: normal; opacity: .55; margin-inline-start: 8px; } .fly.only { background: #f1ebe2; color: var(--muted); }
+.fly + .cnt { margin-inline-start: auto; }
 .fdlg .sheet-foot.row { justify-content: flex-end; margin-top: 0; }
 .fdlg .banner { margin-top: 8px; }
 .rules { margin: 6px 0 8px; padding-inline-start: 20px; font-size: 14px; line-height: 1.6; }

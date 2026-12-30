@@ -133,6 +133,8 @@ extend({
   'vdo.y.start': ['从头看', 'From the start'],
   // the comments flying over it (弹幕, docs/VIDEO_DANMAKU_DESIGN.md)
   'vdo.d': ['弹幕', 'Comments over the video'],
+  'vdo.d.at': ['会在 {at} 飘过', 'Flies over at {at}'], 'vdo.d.only': ['只留在评论区', 'In the comments only'],
+  'vdo.d.say': ['说点什么，会从这里飘过…', 'Say something, it flies over from here…'],
   // which file is watched
   'vdo.q': ['清晰度', 'Quality'],
   'vdo.q.auto': ['自动', 'Auto'],
