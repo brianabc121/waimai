@@ -221,7 +221,7 @@ func TestBalanceSampleBS72_LoanThenFineOnThePayroll(t *testing.T) {
 	month := func(n int) (string, time.Time) {
 		at := time.Date(here.Year(), here.Month()+time.Month(n), 15, 12, 0, 0, 0, f.loc)
 		if n == 0 {
-			at = now
+			at = here // the store's month: a month's first hours in Manila are the month before by the UTC clock (CI, 2027-01-01 00:21)
 		}
 		return at.Format("2006-01"), at
 	}
