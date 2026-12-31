@@ -24,6 +24,17 @@ function later(e, job) {
   const quiet = Promise.resolve(job).catch(() => {})
   try { e.waitUntil(quiet) } catch { /* the event is over: it runs anyway */ }
 }
+// The one built file whose name stays from build to build (scripts/core.mjs).
+// A saved page needs the one it came with, so each of the two saved pages has
+// its own copy: a newer one, from another page opened after an update, would
+// not fit it. pageOf: which of them asks; null for a staff page, never kept.
+const CORE = '/assets/core.js'
+const coreOf = key => CORE + '?of=' + key
+async function pageOf(e) {
+  const c = e.clientId ? await self.clients.get(e.clientId) : undefined
+  const path = bare(new URL(c ? c.url : location.origin).pathname)
+  return isWork(path) ? '/work' : STAFF.test(path) ? null : CUSTOMER
+}
 // built files kept at most; the oldest go first (each build adds its own)
 const MAX_FILES = 400
 
@@ -36,7 +47,7 @@ self.addEventListener('activate', e => e.waitUntil((async () => {
 
 async function prune(cache) {
   const keys = await cache.keys()
-  const files = keys.filter(r => new URL(r.url).pathname.startsWith('/assets/'))
+  const files = keys.filter(r => new URL(r.url).pathname.startsWith('/assets/') && !r.url.includes(CORE))
   for (const r of files.slice(0, Math.max(0, files.length - MAX_FILES))) await cache.delete(r)
 }
 
@@ -88,6 +99,26 @@ self.addEventListener('fetch', e => {
     return
   }
   if (url.pathname.startsWith('/assets/')) {
+    // the newest when online, asked about each time as the browser does; the
+    // saved page's own when not
+    if (url.pathname === CORE) {
+      e.respondWith((async () => {
+        let res
+        try {
+          res = await fetch(req)
+        } catch (err) {
+          const saved = await pageOf(e).then(async key => key && (await caches.open(SHELL)).match(coreOf(key))).catch(() => undefined)
+          if (saved) return saved
+          throw err
+        }
+        if (res.ok) {
+          const copy = res.clone()
+          later(e, pageOf(e).then(async key => { if (key) await (await caches.open(SHELL)).put(coreOf(key), copy) }))
+        }
+        return res
+      })())
+      return
+    }
     // Built files carry a hash in their name, so a saved copy never goes stale.
     e.respondWith((async () => {
       let cache

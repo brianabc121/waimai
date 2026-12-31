@@ -161,6 +161,60 @@ func EntryIn(o *Overlay, side, id string) *Entry {
 	return nil
 }
 
+// JSONFor is JSONWith for a page in one language: of the texts of the app the
+// catalog names, that language's; the English, which stands in for one not
+// there; and the Chinese, which the owners search in whatever language the
+// page is in. All twelve are four fifths of the catalog, and a page shows one
+// (docs/MERCHANT_PERF_DESIGN.md SD6). What people call things (words) stays in
+// every language it is written in. "": all of it.
+func JSONFor(o *Overlay, side, lang string) ([]byte, string, error) {
+	b, v, err := JSONWith(o, side)
+	if err != nil || !oneOf[lang] {
+		return b, v, err
+	}
+	key := side + " " + lang
+	if k, ok := inLang.Load(key); ok && k.(langCopy).version == v {
+		return k.(langCopy).b, v, nil
+	}
+	var s Served
+	if err := json.Unmarshal(b, &s); err != nil {
+		return nil, "", fmt.Errorf("help: served %s: %w", side, err)
+	}
+	for k, t := range s.Texts {
+		s.Texts[k] = t.only(lang)
+	}
+	if b, err = json.Marshal(s); err != nil {
+		return nil, "", err
+	}
+	inLang.Store(key, langCopy{v, b})
+	return b, v, nil
+}
+
+// the copies JSONFor made, one for each side and language, the newest version's
+type langCopy struct {
+	version string
+	b       []byte
+}
+
+var inLang sync.Map
+
+// oneOf: the languages of the app (web/src/langs.ts)
+var oneOf = map[string]bool{"zh": true, "en": true, "zh-Hant": true, "th": true, "vi": true, "fr": true, "ar": true, "es": true, "ru": true, "ja": true, "my": true, "km": true}
+
+// only is the text in one language, the English and the Chinese.
+func (t Text) only(lang string) Text {
+	out := Text{}
+	for _, l := range []string{lang, "en", "zh"} {
+		if s, ok := t[l]; ok {
+			out[l] = s
+		}
+	}
+	if len(out) == 0 {
+		return t
+	}
+	return out
+}
+
 // JSONWith is a side's catalog as served with what the platform added, and
 // its version: the files' and the platform's.
 func JSONWith(o *Overlay, side string) ([]byte, string, error) {

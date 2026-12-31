@@ -84,7 +84,6 @@ export const pct = (bp: number) => `${bp % 100 ? (bp / 100).toFixed(2).replace(/
 
 extend({
   // the store: 市场营销 → 次卡
-  'pk.title': ['次卡 / 课包', 'Session cards'],
   'pk.sub': ['一次买、多次用：“剪发 10 次 ₱2,500”“瑜伽 20 节”。按储值的一种记账，结账时当付款方式用，订单金额不变', 'Bought once, used many times: "10 haircuts ₱2,500", "20 yoga classes". Kept like stored value and used as a way to pay at checkout; the order amount does not change'],
   'pk.off': ['平台还没在这个国家开放次卡。', 'Session cards are not open in this country yet.'],
   'pk.plans': ['在卖的卡', 'Cards on sale'], 'pk.new': ['新建次卡', 'New card'], 'pk.edit': ['修改', 'Edit'],
@@ -147,7 +146,6 @@ extend({
   'tip.refunded': ['已退回', 'Given back'], 'tip.remove': ['去掉', 'Remove'],
 
   // 财务 → 业绩提成
-  'pc.title': ['业绩提成', 'Commission'],
   'pc.sub': ['只出报表，不发钱、不进余额；按实收（扣掉活动、券、打折、抹零和改实收的分摊），不含税', 'A report only: nothing is paid or put in a balance. On what each line really brought in (after promotions, coupons, discounts, round-offs), less tax'],
   'pc.rules': ['提成规则', 'Rates'], 'pc.export': ['导出 Excel', 'Export Excel'],
   'pc.c.person': ['服务人员', 'Person'], 'pc.c.guests': ['服务人次', 'Guests'], 'pc.c.chosen': ['指定率', 'Asked for'],
@@ -172,7 +170,6 @@ extend({
   'pc.my_tips': ['小费 {amt}', 'Tips {amt}'],
 
   // 财务 → 对账
-  'ck.pt.pack': ['次卡', 'Session cards'],
   'pk.rc.sold': ['卖出 {n} 张', '{n} sold'],
   'pk.rc.used': ['{n} 单用卡抵 {v}（本金 {p}，次卡优惠 {d}）', '{n} orders paid {v} by card (principal {p}, card discount {d})'],
   'pk.rc.back': ['退卡 {n} 张，退出 {v}，扣回 {k}', '{n} given back, {v} paid back, {k} kept'],

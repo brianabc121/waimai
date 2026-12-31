@@ -5,7 +5,6 @@
 // states say what the platform's fees say (fw.p.*, fw.py.*): the same
 // accounts, the same screenshot, the same way of deciding.
 import { extend, has, t } from './i18n'
-import './tgNav'
 
 export interface TgWallet {
   merchant_id: number; merchant_name?: string; currency: string

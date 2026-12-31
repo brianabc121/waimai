@@ -124,7 +124,6 @@ export function runError(e: unknown): string {
 }
 
 extend({
-  'gr.nav': ['拼单', 'Group orders'],
   'gr.sub': ['大家各点各的、各付各的，到点一起做、一起送', 'Everyone orders and pays on their own; all are made and sent together'],
   'gr.head_n': ['进行中 {n}', '{n} open'],
   'gr.new': ['发起拼单', 'New group order'],

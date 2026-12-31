@@ -110,12 +110,7 @@ export const bonusRate = (x: { pay: number; bonus: number }) => x.pay > 0 ? Math
 
 extend({
   // the menu and permissions
-  'mk.nav': ['市场营销', 'Marketing'],
-  'mk.campaigns': ['营销活动', 'Campaigns'],
-  'sv.desk': ['会员充值', 'Top up'],
-  'rp.p.stored.topup': ['会员充值', 'Top up stored value'],
   'rp.d.stored.topup': ['在“会员充值”收款确认充值；超过店主设的金额要经理授权', 'Confirm top-ups at the counter; above the owner\'s limit a manager approves'],
-  'rp.p.stored.cashout': ['退储值、撤销充值', 'Pay back stored value'],
   'rp.d.stored.cashout': ['把顾客的储值退成现金，撤销当天收错的充值', 'Pay a customer\'s stored value back in money, undo a top-up taken by mistake today'],
   // the marketing page
   'sv.m.hint': ['充值送：顾客先充钱，本店送赠送金和券。充的钱是预收款，顾客消费时才算营业额。', 'Top up and get more: customers pay in advance and get a bonus and coupons. The money is paid in advance; it becomes takings as they order.'],
@@ -239,7 +234,6 @@ extend({
   'sv.q.back': ['回到店铺', 'Back to the store'],
   'sv.co.upsell': ['充 {pay} 送 {bonus}，充值后这一单就能用余额付', 'Pay {pay}, get {bonus} free, and use it on this order'],
   'sv.r.split': ['其中 {s} 是储值付的，退回顾客的储值（本金和赠送按原比例）', '{s} of it was paid from stored value and goes back to it (principal and bonus as paid)'],
-  'ck.pt.stored_value': ['储值', 'Stored value'],
   // reconciliation and bills
   'sv.rc.title': ['储值', 'Stored value'],
   'sv.rc.hint': ['充值是预收款，不算营业额；顾客用储值下单时才算。', 'Top-ups are money taken in advance, not takings; orders paid with them are.'],

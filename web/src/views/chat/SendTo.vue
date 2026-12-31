@@ -11,7 +11,10 @@ import { brandsHere, multiBrand } from '../../brands'
 import { cardKey, lookCards, NOTE_MAX, type CardRef, type CardView } from '../../cards'
 import { cardRecipients, defaultRules, PICK_MAX, quietText, sendCards, silentDays, skipOrder, type CardFilters, type CardRecipient, type CardSendOut } from '../../cardSends'
 import { newKey } from '../../api'
-import CardMessage from './CardMessage.vue'
+import { lazyPart } from '../../lazyPart'
+
+// what is on a card brings the directory, events, homes and more: down only where there is one
+const CardMessage = lazyPart(() => import('./CardMessage.vue'), 'card')
 
 const props = defineProps<{ bid: number; refs: CardRef[] }>()
 const emit = defineEmits<{ close: [] }>()

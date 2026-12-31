@@ -22,7 +22,7 @@ extend({
   'bk.guest_n': ['第 {n} 位', 'Guest {n}'], 'bk.guests_n': ['{n} 位', '{n} guests'], 'bk.guest_no': ['第几位', 'Which guest'],
   'bk.member_no': ['会员 {no}', 'Member {no}'], 'bk.arrived_at': ['{time} 到店', 'Arrived {time}'],
   'bk.estimate': ['预计', 'Estimate'], 'bk.paid': ['实收', 'Paid'], 'bk.no_money': ['不算钱', 'No charge'],
-  'bk.subtotal': ['项目合计', 'Subtotal'], 'bk.tax_in': ['含税 {amount}', 'Tax included {amount}'],
+  'bk.tax_in': ['含税 {amount}', 'Tax included {amount}'],
   'bk.taken': ['这个时间刚被约走了，请换一个时间。', 'This time was just taken. Please pick another.'],
   'bk.changed': ['订单刚被改过，已刷新，请再看一下。', 'The order just changed and was reloaded. Please check it again.'],
   'bk.too_early': ['开始时间过了 15 分钟才能标爽约。', 'A guest can be marked missed 15 minutes after the start.'],
@@ -59,7 +59,7 @@ extend({
   // checkout
   'bk.pay_title': ['结账 {no}', 'Check out {no}'], 'bk.coupons': ['优惠券', 'Coupons'], 'bk.pay_go': ['收款 {amount}', 'Take {amount}'],
   // calendar
-  'bk.cal.nav': ['预约日历', 'Booking calendar'], 'bk.cal.sub': ['每人一列，点空白处约或锁时间。', 'One column per person. Click a free spot to book or block it.'],
+  'bk.cal.sub': ['每人一列，点空白处约或锁时间。', 'One column per person. Click a free spot to book or block it.'],
   'bk.cal.list': ['订单列表', 'Order list'], 'bk.cal.locked': ['锁定', 'Blocked'], 'bk.cal.tidy': ['整理', 'Tidy'], 'bk.cal.wait': ['等候', 'waiting'],
   'bk.cal.by_staff': ['按{word}', 'By {word}'],
   'bk.cal.by_room': ['按房间', 'By room'],
@@ -71,7 +71,7 @@ extend({
   'bk.cal.lg.serving': ['服务中', 'In service'], 'bk.cal.lg.done': ['已完成', 'Done'], 'bk.cal.lg.late': ['迟到', 'Late'],
   'bk.cal.lg.stay': ['顾客等候，人可接别的', 'Guest waits, staff free'], 'bk.cal.lg.tidy': ['整理', 'Tidy'], 'bk.cal.lg.lock': ['锁定', 'Blocked'],
   // schedule
-  'bk.sch.nav': ['排班', 'Schedule'], 'bk.sch.sub': ['{word}每周几点上班、级别、房间和预约规则。', 'When each {word} works, their levels, rooms and booking rules.'],
+  'bk.sch.sub': ['{word}每周几点上班、级别、房间和预约规则。', 'When each {word} works, their levels, rooms and booking rules.'],
   'bk.sch.tab.week': ['每周排班', 'Weekly hours'], 'bk.sch.tab.people': ['{word}', '{word}'], 'bk.sch.tab.levels': ['级别', 'Levels'],
   'bk.sch.tab.rooms': ['房间和床位', 'Rooms and beds'], 'bk.sch.tab.rules': ['预约规则', 'Booking rules'],
   'bk.sch.bad_hours': ['时间写成 10:00-14:00 15:00-20:00 这样，空着就是休息。', 'Write hours like 10:00-14:00 15:00-20:00; empty means off.'],

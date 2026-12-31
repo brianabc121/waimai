@@ -19,7 +19,7 @@ import {
   storeHomePhase, storeHomeStats, storeHomeTalks, storeHomeToFeed, storeHomes, storeHomesError,
   type StoreHouse, type StoreHouseLicenses, type StoreHouseList, type StoreHouseStats, type StoreHouseTalk,
 } from '../../../storeHomes'
-import { homesBadge } from '../../../storeHomesNav'
+import { homesBadge } from '../../../officeNav'
 import { dealLast } from '../../../market'
 import { answerWant, keepHouse, moreError, wantBudget, wantShape, wantsForHome, type HouseWant } from '../../../homesMore'
 import '../../../officeStrings'

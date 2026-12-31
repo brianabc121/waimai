@@ -6,6 +6,7 @@ import { t } from '../i18n'
 import { reloadUser, session } from '../session'
 import '../approve'
 import './loginStrings'
+import '../officeNav'
 
 const emit = defineEmits<{ (e: 'close'): void }>()
 const pin = ref('')

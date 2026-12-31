@@ -585,6 +585,7 @@ export function lastLine(c: ChatThread, self: 'customer' | 'store'): string {
 }
 
 extend({
+  'ch.from_brand': ['顾客从这个品牌发来', 'Customer wrote to this brand'],
   'ch.title': ['消息', 'Messages'],
   'sp.title': ['平台客服', 'Platform support'], 'sp.online': ['在线客服', 'Chat with support'], 'sp.ava': ['客', 'S'],
   'sp.start': ['有什么问题，直接发消息给平台客服。', 'Write to platform support about anything.'],
@@ -597,10 +598,10 @@ extend({
   'ch.keep': ['聊天记录保留 180 天', 'Chats are kept for 180 days'],
   'ch.contact_store': ['联系商家', 'Contact store'], 'ch.contact_customer': ['联系顾客', 'Message customer'],
   'ch.input': ['输入消息…', 'Type a message…'], 'ch.input_desk': ['输入消息，回车发送…', 'Type a message, Enter to send…'],
-  'ch.send': ['发送', 'Send'], 'ch.read': ['已读', 'Read'], 'ch.sending': ['发送中…', 'Sending…'], 'ch.failed': ['没发出去，点这里重发', 'Not sent. Tap to retry'],
+  'ch.read': ['已读', 'Read'], 'ch.sending': ['发送中…', 'Sending…'], 'ch.failed': ['没发出去，点这里重发', 'Not sent. Tap to retry'],
   'ch.earlier': ['查看更早的消息', 'Earlier messages'], 'ch.start': ['有什么想问商家的，直接发消息。', 'Ask the store anything.'],
   'ch.start_desk': ['还没有消息。可以先给这位顾客发一条。', 'No messages yet. You can write first.'],
-  'ch.you': ['你：', 'You: '], 'ch.kind_image': ['[图片]', '[Picture]'], 'ch.kind_order': ['[订单]', '[Order]'], 'ch.kind_voice': ['[语音]', '[Voice message]'], 'ch.kind_video': ['[视频]', '[Video]'],
+  'ch.kind_image': ['[图片]', '[Picture]'], 'ch.kind_order': ['[订单]', '[Order]'], 'ch.kind_voice': ['[语音]', '[Voice message]'], 'ch.kind_video': ['[视频]', '[Video]'],
   'ch.q.eta': ['还要多久？', 'How much longer?'], 'ch.q.door': ['能帮我放门口吗？', 'Can you leave it at the door?'], 'ch.q.thanks': ['谢谢！', 'Thank you!'],
   'ch.q_hide': ['收起常用句', 'Hide these'],
   'ch.tr': ['翻译', 'Translate'], 'ch.tr_hide': ['隐藏译文', 'Hide translation'], 'ch.tr_wait': ['正在翻译…', 'Translating…'],
@@ -639,7 +640,6 @@ extend({
   'ch.quick_defaults': ['加入几条常用的', 'Add some common ones'], 'ch.auto_title': ['打烊自动回复', 'Automatic reply while closed'],
   'ch.auto_hint': ['不在营业时间收到顾客消息时，自动回这一句（同一位顾客 6 小时内只回一次）。', 'Sent when a customer writes outside opening hours (once in 6 hours per customer).'],
   'ch.auto_placeholder': ['留空就用默认的：现在不在营业时间，营业后会尽快回复您。', 'Leave empty for the standard sentence.'], 'ch.auto_manager': ['只有店长能改', 'Only a manager can change this'],
-  'ch.new_msg': ['有新的顾客消息', 'New message from a customer'], 'ch.new_msg_go': ['去查看', 'Open'],
   'ch.add': ['添加', 'Add'],
   'ch.q1': ['您好，已经收到您的消息，马上为您处理。', 'Hello, we got your message and are on it.'], 'ch.q2': ['您的餐正在制作中，请稍等。', 'Your order is being prepared.'],
   'ch.q3': ['骑手已经出发，很快送到。', 'The rider is on the way.'], 'ch.q4': ['不好意思让您久等了。', 'Sorry to keep you waiting.'],
@@ -662,7 +662,7 @@ extend({
   'ch.ai': ['AI 回复', 'AI reply'],
   'ch.ai_first': ['我是河马的 AI 助手，回答不对可以随时说“转人工”。', 'I am Hippo’s AI assistant. If my answer is not right, say “talk to a person” any time.'],
   'ch.ops': ['平台运营号', 'Platform account'],
-  'ch.guest': ['顾客', 'Customer'], 'ch.tail': ['尾号 {n}', 'ending {n}'], 'ch.orders_here': ['在本店下过 {n} 单', '{n} orders here'],
+  'ch.tail': ['尾号 {n}', 'ending {n}'], 'ch.orders_here': ['在本店下过 {n} 单', '{n} orders here'],
   'ch.customer': ['顾客', 'Customer'], 'ch.current_order': ['当前订单', 'Current order'], 'ch.recent_orders': ['最近订单', 'Recent orders'],
   'ch.open_order': ['打开订单 ›', 'Open order ›'], 'ch.no_orders': ['还没有订单', 'No orders yet'], 'ch.shared': ['全店共用一个收件箱，顾客只看到店名。', 'The whole store shares this inbox; customers see the store name only.'],
 })

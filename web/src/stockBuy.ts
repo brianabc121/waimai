@@ -97,7 +97,6 @@ export const orderPill = (s: string) => s === 'draft' ? 'info' : s === 'sent' ? 
 export const LANG_CHOICES = LANGS.map(l => ({ code: l.code, name: l.name }))
 
 extend({
-  'kc.n.buy': ['进货', 'Buying'],
   'kc.b.sub': ['向供应商订货、退回供应商；订货建议按预警量和标准量算，一个供应商一张', 'Order from suppliers and send goods back; suggestions follow the alert and par levels, one order per supplier'],
   'kc.b.v.suggest': ['订货建议', 'To order'],
   'kc.b.v.orders': ['订货单', 'Orders'],
@@ -180,7 +179,6 @@ extend({
   'kc.b.r.price_order': ['按订货单', 'As ordered'],
   'kc.b.r.fee': ['进货杂费（运费等，不摊进单价）', 'Delivery and other fees (not in the unit prices)'],
   'kc.b.r.photos': ['送货单 / 发票照片', 'Delivery note or invoice'],
-  'kc.b.r.photo_add': ['拍照', 'Take a photo'],
   'kc.b.r.up': ['贵了 {pct}', 'Up {pct}'],
   'kc.b.r.fix': ['更正', 'Correct'],
   'kc.b.r.fix_title': ['更正 {no}', 'Correct {no}'],

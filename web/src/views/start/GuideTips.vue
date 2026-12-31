@@ -13,7 +13,7 @@ import { post } from '../../api'
 import { anchorsOf, boxOf, TIPS, type TipSet } from '../../guide'
 import { catalog, stepWords, type Catalog } from '../../help/catalog'
 import HelpSpot from '../../help/HelpSpot.vue'
-import { t } from '../../i18n'
+import { shown, t } from '../../i18n'
 import { guide, loadGuide } from '../../onboarding'
 import { session } from '../../session'
 
@@ -55,6 +55,7 @@ function readCat() {
   void catalog('merchant').then(c => { if (c) { cat.value = c; since = Date.now() } })
 }
 watch([key, () => route.path], reset, { immediate: true })
+watch(shown, () => { if (cat.value) readCat() }) // its texts are of one language
 onBeforeUnmount(() => { clearInterval(timer); cancelAnimationFrame(frame) })
 
 // look starts the next set once one of its places is on the screen: the first

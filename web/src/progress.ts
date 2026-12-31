@@ -5,7 +5,6 @@ import { extend } from './i18n'
 import type { Order, OrderItem } from './types'
 
 extend({
-  'kp.nav': ['烹饪进度', 'Cooking progress'],
   'kp.tab.orders': ['按订单', 'By order'],
   'kp.tab.dishes': ['按商品', 'By item'],
   'kp.tab.done': ['已完成', 'Finished'],

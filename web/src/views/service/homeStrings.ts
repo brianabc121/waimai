@@ -45,7 +45,6 @@ extend({
   // 店铺活动
   'hv.free_fee': ['免上门费', 'Free home visit fee'],
   // 商家“上门行程”页
-  'hv.d.nav': ['上门行程', 'Home visits'],
   'hv.d.title': ['上门行程', 'Home visits'],
   'hv.d.sub': ['每单前后各留 {n} 分钟路程；求助会排在最上面', '{n} minutes on the way before and after each visit; calls for help come first'],
   'hv.d.not_left': ['还没出发', 'Not left yet'],

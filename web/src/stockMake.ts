@@ -22,7 +22,6 @@ export const yieldText = (bp: number) => (bp / 100).toFixed(1).replace(/\.0$/, '
 export const LOW_YIELD = 9000
 
 extend({
-  'kc.n.make': ['加工', 'Prep batches'],
   'kc.mk.sub': ['半成品选“管库存”的，做了一批就记一张加工单：扣用掉的原料、加做出的半成品，成本按用掉的原料算',
     'For prepared items kept in stock: each batch made takes what it used and adds what came out, at the cost of what was used'],
   'kc.mk.new': ['做了一批', 'Made a batch'],

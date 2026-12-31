@@ -14,7 +14,6 @@ import { customer, loginRoute } from '../../customer'
 import { ownSite, ownSlug } from '../../site'
 import CustomerFrame from '../me/CustomerFrame.vue'
 import CustomerTabs from '../me/CustomerTabs.vue'
-import CardMessage from '../chat/CardMessage.vue'
 import OfficialBadge from './OfficialBadge.vue'
 import OpsBadge from '../ops/OpsBadge.vue'
 import MerchantBadge from './MerchantBadge.vue'
@@ -38,6 +37,10 @@ import {
   INBOX_FILTERS, canArchive, canDelete, convId, convKey, inFilter, loadInbox, markRead, merchantRow, readAllInbox, rowLast, rowLink, rowMine, rowName, rowTag, setInboxPref, tagLabel, when,
   type Inbox, type InboxFilter, type InboxPrefIn, type InboxRow,
 } from '../../inbox'
+import { lazyPart } from '../../lazyPart'
+
+// what is on a card brings the directory, events, homes and more: down only where there is one
+const CardMessage = lazyPart(() => import('../chat/CardMessage.vue'), 'card')
 
 const route = useRoute(), router = useRouter()
 const box = ref<Inbox | null>(null), error = ref(''), ready = ref(false)

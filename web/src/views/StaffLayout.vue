@@ -1,82 +1,46 @@
 <script setup lang="ts">
-import '../riderChatDesk'
-import '../orderKind'
-import '../checkout'
+// The frame of the back office is on every one of its pages, so it brings no
+// page's words or code with it: what the menu says and its red numbers are in
+// officeNav.ts, a dialog comes down when it is opened (docs/MERCHANT_PERF_DESIGN.md
+// SD4; tests/officenav.test.mjs).
 import LangButton from './LangButton.vue'
-import '../bills'
-import '../fees'
-import '../tgNav'
-import '../credit'
-import './members/memberStrings'
-import './addresses/deliveryStrings'
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { get, post } from '../api'
 import { dropHere, keepHere } from '../presence'
 import { locale, setLocale, t } from '../i18n'
-import './service/homeStrings'
-import '../parcel'
-import './service/classStrings'
 import { can, currentRole, hqOfStore, logout, openHQ, reloadUser, sellsGoods, sellsParcel, sellsServices, session, setAdminView } from '../session'
-import '../hq'
-import './loginStrings'
-import './request/strings'
-import './rota/strings'
-import '../progress'
-import '../queue'
-import '../voids'
-import '../dispatch'
-import '../stats'
-import '../approve'
-import ApprovePinDialog from './ApprovePinDialog.vue'
 import { pagePerms } from '../perms'
 import { hireOnly as hireOnlyNow, hireOnlyPage, homesOnly as homesOnlyNow, homesOnlyPage, parcelOnly, storeShows } from '../help/reach'
 import HelperNav from '../help/HelperNav.vue'
 import HelperAsk from '../help/HelperAsk.vue'
 import { isDesk } from '../help/side'
 import { onReveal } from '../help/walk'
-import '../training'
 import { useShell } from '../shell'
 import { aboutOrders } from '../live'
 import { useBadges, type BadgePart, type Badges } from '../badges'
-import { intentName } from '../assist'
-import '../brands'
-import '../stored'
-import '../packs'
-import './service/venue'
-import '../cardSends'
-import '../groupRuns'
-import { postsNew } from '../posts'
-import { meetupsHereNew } from '../storeMeetups'
-import { ypFlagged } from '../storeYpNav'
-import { homesBadge } from '../storeHomesNav'
-import './groups/deskStrings'
-import './service/svcStrings'
-import './service/svcStrings2'
-import { hireNew } from '../hiring'
-import '../checklist'
-import '../stock'
-import '../stockBuy'
-import '../stockReport'
-import '../stockMake'
+import { hireNew, homesBadge, intentName, meetupsHereNew, postsNew, ypFlagged } from '../officeNav'
+import '../orderKind'
 import { OUTSIDE_COLOR, loadWorkShifts, workShifts } from '../workShifts'
-import ShiftCountSheet from './ShiftCountSheet.vue'
+import './parcel/parcelBrief'
 import PrepBanner from './prep/PrepBanner.vue'
 import FeeLockBar from './FeeLockBar.vue'
-import PhoneBindDialog from './prep/PhoneBindDialog.vue'
-import TwoStepDialog from './TwoStepDialog.vue'
-import './twoStepStrings'
-import './openapi/openApiStrings'
-import './signup/signupStrings'
-import GuideTips from './start/GuideTips.vue'
-import './start/startStrings'
 import { guide, loadGuide } from '../onboarding'
 import { loadMemberBrief, memberBrief, memberDay } from '../stickers'
 import { tones } from '../tones'
 import { todo } from '../help/todo'
 import { keepGet } from '../keep'
 
+const ApprovePinDialog = defineAsyncComponent(() => import('./ApprovePinDialog.vue'))
+const GuideTips = defineAsyncComponent(() => import('./start/GuideTips.vue'))
+const PhoneBindDialog = defineAsyncComponent(() => import('./prep/PhoneBindDialog.vue'))
+const ShiftCountSheet = defineAsyncComponent(() => import('./ShiftCountSheet.vue'))
+const TwoStepDialog = defineAsyncComponent(() => import('./TwoStepDialog.vue'))
+
 const router = useRouter(), route = useRoute()
+// the hints of the opening guide are fetched once a link asks for them (?guide=…)
+const guided = ref(false)
+watch(() => route.query.guide, g => { if (g) guided.value = true }, { immediate: true })
 // a page marked fresh is a page of its own for every address: a copy opened
 // from the manual's editor edits the copy (review 5b80f72 F09a-1). 'brand':
 // by the path and ?brand= only (the template pages: another channel, template
@@ -618,7 +582,7 @@ const myHQ = computed(() => viewing.value ? null : hqOfStore())
     <PhoneBindDialog v-if="phoneOpen" @close="phoneOpen = false" />
     <TwoStepDialog v-if="twoStepOpen" @close="twoStepOpen = false; reloadUser()" />
     <ShiftCountSheet v-if="counting" @close="counting = false" />
-    <GuideTips v-if="owner && session.branchId" />
+    <GuideTips v-if="guided && owner && session.branchId" />
   </div>
 </template>
 

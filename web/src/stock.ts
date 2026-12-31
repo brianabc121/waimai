@@ -363,13 +363,7 @@ export function wasteWhat(w: { item_name: string; portions: number | null; lines
 }
 
 extend({
-  'kc.nav': ['库存', 'Stock'],
-  'kc.n.home': ['库存总览', 'Stock overview'],
-  'kc.n.receive': ['收货入库', 'Goods in'],
-  'kc.n.moves': ['库存流水', 'Stock moves'],
-  'kc.n.templates': ['模板', 'Templates'],
-  'kc.n.count': ['盘点', 'Counts'],
-  'kc.n.settings': ['库存设置', 'Stock settings'],
+  'kc.b.r.photo_add': ['拍照', 'Take a photo'],
   'kc.sub': ['原料、包材和按件卖的商品，卖一份自动扣一份', 'Ingredients, packaging and items sold by the piece; every sale takes its share'],
   'kc.off.title': ['库存还没打开', 'Stock is not on yet'],
   'kc.off.body': ['打开后，按配方卖的商品下单就扣原料，原料不够自动售罄；按件限量的商品不打开也能用。', 'Once on, items sold by recipe take their ingredients when ordered and sell out when they run short. Items limited by the piece work either way.'],
@@ -544,7 +538,6 @@ extend({
   'kc.sl.link': ['挂到商品', 'Sell as an item'],
   'kc.err.STOCK_ITEM_OWN': ['这是别的商品自己的份数，不能拿来扣', 'That one is another item’s own count and cannot be taken from'],
   'kc.err.STOCK_SEMI_EXPAND': ['现做现扣的半成品没有账面，不能按件卖', 'A prepared item made as it is used has no stock level and cannot be sold by the piece'],
-  'kc.err.STOCK_LIMIT_RECIPE': ['这个商品按配方扣库存，在商品的“用料”里改', 'This item takes stock by recipe; change it under its stock settings'],
   'kc.err.ITEM_TAKES_STOCK': ['这个商品已经在扣库存了，到商品的“用料”里改', 'This item already takes stock; change it on the item’s stock settings'],
   'kc.us.recipe_hint': ['卖一份扣这些原料，可以按规格分别写', 'Each portion takes these; write them per size if they differ'],
   'kc.us.recipe_off': ['按配方扣要先打开库存', 'Turn stock on to take by recipe'],
@@ -751,7 +744,6 @@ extend({
   'kc.wk.count_none': ['没有分给你的盘点表', 'No count sheets for you'],
   'kc.wk.count_handed': ['“{name}”已经交上去了，等核对，现在不能再改', '“{name}” was handed in and waits to be checked; it cannot be changed now'],
   // waste (§11)
-  'kc.n.waste': ['损耗', 'Waste'],
   'kc.mv.waste': ['报损', 'Written off'],
   'kc.mv.waste_back': ['报损撤销', 'Write-off undone'],
   'kc.ws.new': ['报损', 'Write off'],

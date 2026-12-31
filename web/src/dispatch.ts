@@ -5,7 +5,6 @@ import type { Order, QueuedRider } from './types'
 import './riderSwap' // the trouble warning's text
 
 extend({
-  'dsp.nav': ['配送调度', 'Dispatch'],
   'dsp.title': ['配送调度', 'Dispatch'],
   'dsp.sub': ['备餐进度、派单与配送状态', 'Preparation, dispatch and delivery status'],
   'dsp.live': ['实时', 'Live'],

@@ -9,7 +9,6 @@ import { kbSources, sourceLine, type KBSource } from '../../assist'
 import { cardKey, cardLink, cardOpened, claimFromCard, keepChatLocation, lookCards, pasteTargets, unfurl, type CardMsg, type CardRef, type CardSide, type CardView, type PasteTarget, type Unfurled } from '../../cards'
 import { clipView, currentClip, dismissHere, rememberCard, type Clip } from '../../cardClip'
 import AssistCards from './AssistCards.vue'
-import CardMessage from './CardMessage.vue'
 import CardPicker from './CardPicker.vue'
 import LocationPick from './LocationPick.vue'
 import StickerBig from './StickerBig.vue'
@@ -50,6 +49,10 @@ import { useSeen } from '../../im/seen'
 import { nextWait } from '../../im/reconnect'
 import { later, useReactsNew } from '../../im/reactsNew'
 import { receiptLine, seenText } from '../../im/receipt'
+import { lazyPart } from '../../lazyPart'
+
+// what is on a card brings the directory, events, homes and more: down only where there is one
+const CardMessage = lazyPart(() => import('./CardMessage.vue'), 'card')
 
 const props = defineProps<{
   peer: string

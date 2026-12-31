@@ -16,6 +16,7 @@ import WalletDays from './WalletDays.vue'
 import '../walletLedger'
 import '../hqWallet'
 import '../deskCredit'
+import '../voids'
 
 const data = ref<BranchCredit | null>(null)
 const error = ref('')

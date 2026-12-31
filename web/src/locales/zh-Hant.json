@@ -25258,5 +25258,7 @@
 "ks.v.cancel":"{no}，取消了",
 "ks.v.no":"{n} 號",
 "ks.v.table":"{t} 號桌",
-"ks.v.more":"還有 {n} 單"
+"ks.v.more":"還有 {n} 單",
+"lz.again":"網路不好，正在重試…",
+"lz.reload":"一直沒下載下來，請重新整理頁面"
 }

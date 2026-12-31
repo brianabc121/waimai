@@ -130,7 +130,6 @@ extend({
   'sd.no_perm': ['按条件挑要有“定向发送”权限（店主、经理）', 'Sending by conditions needs the “Targeted sending” permission (owner, manager)'],
   'sd.e_paused': ['本店的定向发送已暂停', 'Your sending to conditions is paused'],
   // the "sent" page
-  'sd.nav': ['发送记录', 'Sent'],
   'sd.page_intro': ['“发给顾客”和定向发送的记录。“带来的订单”是点开卡片后 24 小时内在本店下的单，不一定是因为这张卡片。', 'What was sent with “Send to customers”. “Orders” are orders within 24 hours of opening the card, not necessarily because of it.'],
   'sd.empty': ['还没有发送记录。在商品、优惠、领券、充值送那里点“发给顾客”。', 'Nothing sent yet. Use “Send to customers” on a product, an offer, a coupon or a top-up.'],
   'sd.mode_pick': ['挑选顾客', 'Picked'],

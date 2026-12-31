@@ -23,16 +23,21 @@ export const adminScope = ref(false)
 export const shown = computed<Locale>(() => adminScope.value && locale.value !== 'zh' && locale.value !== 'en'
   ? (locale.value === 'zh-Hant' ? 'zh' : 'en') : locale.value)
 
-const loaders = import.meta.glob<{ default: Record<string, string> }>('./locales/[a-z]*.json')
+// Where each language's files are, told by the entry (main.ts). Not written
+// here: this file is in core.js, which would then change, for everyone, with
+// every translation corrected (scripts/core.mjs).
+type Texts = Record<string, string>
+export const langFiles = {
+  lists: '', // each language's list of its files ("th-1a2b3c4d …"), see scripts/texts.mjs
+  first: '', // the files every page needs ("0f3a9c.77b1d2")
+  whole: {} as Record<string, () => Promise<{ default: Texts }>>,
+}
 const texts: Partial<Record<Locale, Record<string, string>>> = {}
 // Corrections made in the back office (see the language page); they win over
 // the texts that ship with the build.
 const fixes: Partial<Record<Locale, Record<string, string>>> = {}
 
-// Filled in by the build: the folder of each language's files ("th-1a2b3c4d …"),
-// and which files every page needs.
-const DIRS = '__TEXTS_DIRS__'
-const wanted = new Set(['__TEXTS_FIRST__'])
+const wanted = new Set<string>()
 const using = new Set<Locale>()
 
 async function load(l: Locale) {
@@ -40,29 +45,37 @@ async function load(l: Locale) {
   if (l === 'zh' || l === 'en') return
   using.add(l)
   if (import.meta.env.DEV) return whole(l)
-  await Promise.all([...wanted].map(list => want(l, list)))
+  await Promise.all([langFiles.first, ...wanted].map(list => want(l, list)))
 }
 
 // whole loads a language in one piece: while developing, for the language
 // page, and when one of its files cannot be had.
 async function whole(l: Locale) {
-  const f = loaders[`./locales/${l}.json`]
+  const f = langFiles.whole[`./locales/${l}.json`]
   if (f) texts[l] = (await f()).default
 }
 
-// want loads some of a language's files ("3.17"), each once.
+// want loads some of a language's files ("0f3a9c.77b1d2"), each once.
 const got: Record<string, Promise<unknown>> = {}
 const want = (l: Locale, list: string) => Promise.all(list.split('.').map(n => got[l + n] ??= part(l, n)))
 async function part(l: Locale, n: string) {
-  const dir = DIRS.split(' ').find(d => d.startsWith(l + '-'))
   try {
-    const r = await fetch(`${import.meta.env.BASE_URL}assets/texts/${dir}/${n}.json`)
-    if (!r.ok) throw new Error('texts: ' + r.status)
-    const more = await r.json()
-    Object.assign(texts[l] ??= {}, more)
+    const hash = (await listOf(l))[n]
+    if (!hash) throw new Error('texts: no ' + n)
+    Object.assign(texts[l] ??= {}, await fetched(`${l}/${n}-${hash}`))
   } catch {
     await whole(l).catch(() => { delete got[l + n] }) // tried again with the next page
   }
+}
+// listOf is a language's list: which version of each of its files is the
+// newest. A file's name changes only when a text in it does.
+const lists: Partial<Record<Locale, Promise<Texts>>> = {}
+const listOf = (l: Locale) => lists[l] ??= fetched(langFiles.lists.split(' ').find(d => d.startsWith(l + '-')) ?? l)
+  .catch(e => { delete lists[l]; throw e })
+async function fetched(name: string): Promise<Texts> {
+  const r = await fetch(`${import.meta.env.BASE_URL}assets/texts/${name}.json`)
+  if (!r.ok) throw new Error('texts: ' + r.status)
+  return r.json()
 }
 
 // withTexts loads a page or a part of one together with its texts. The build
@@ -99,7 +112,6 @@ function apply(l: Locale) {
   html.lang = langInfo(l).tag
   html.dir = 'rtl' in langInfo(l) ? 'rtl' : 'ltr'
   html.dataset.lang = l
-  if (l === 'my' || l === 'km') void import('./fonts')
 }
 
 export async function initLocale() {
@@ -145,6 +157,10 @@ export const isZh = () => shown.value === 'zh' || shown.value === 'zh-Hant'
 
 // [zh, en]
 const dict: Record<string, [string, string]> = {
+  // in every kind of chat
+  'ch.send': ['发送', 'Send'],
+  'ch.guest': ['顾客', 'Customer'],
+  'ch.you': ['你：', 'You: '],
   delivery: ['外卖', 'Delivery'], pickup: ['自取', 'Pickup'],
   pick_order: ['点左边的订单查看详情', 'Choose an order on the left to see it'],
   nav_menu: ['导航', 'Menu'], nav_fold: ['收起导航', 'Hide navigation'], close: ['关闭', 'Close'],

@@ -68,7 +68,6 @@ export function deskStats(list: RiderMsg[]) {
 }
 
 extend({
-  'rcd.nav': ['骑手会话', 'Rider chats'],
   'rcd.sub': ['顾客和骑手关于订单的聊天，只能查看', 'What customers and riders wrote about orders, read only'],
   'rcd.readonly': ['只读：这是骑手和顾客的会话，商家不能在这里发消息。要联系顾客请用“客户消息”。', 'Read only: this is between the rider and the customer, and the store cannot write here. To reach the customer, use Customer messages.'],
   'rcd.search': ['订单号、顾客、骑手', 'Order number, customer, rider'],

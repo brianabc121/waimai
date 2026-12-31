@@ -12,7 +12,8 @@ import { meetupError } from '../../meetupError'
 import { communityError, REPORT_REASONS, storeReply } from '../../posts'
 import { latest } from '../../retry'
 import { session } from '../../session'
-import { STORE_MEETUP_TABS, meetupsHereNew, storeMeetups, storeMeetupsSeen, storeReportMeetup, type StoreMeetupTab } from '../../storeMeetups'
+import { STORE_MEETUP_TABS, storeMeetups, storeMeetupsSeen, storeReportMeetup, type StoreMeetupTab } from '../../storeMeetups'
+import { meetupsHereNew } from '../../officeNav'
 import '../../officeStrings'
 
 const bid = session.branchId!

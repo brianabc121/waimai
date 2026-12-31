@@ -38,7 +38,7 @@ func TestSecurityHeadersMatchNginx(t *testing.T) {
 	}
 	// every Nginx location that sets headers of its own includes them
 	conf, _ := os.ReadFile("../../deploy/nginx.conf")
-	for _, loc := range []string{"location /assets/ {", "location @spa {", "location / {"} {
+	for _, loc := range []string{"location /assets/ {", "location = /assets/core.js {", "location @spa {", "location / {"} {
 		i := strings.Index(string(conf), loc)
 		if i < 0 {
 			t.Fatalf("no %s in deploy/nginx.conf", loc)

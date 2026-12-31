@@ -18,7 +18,6 @@ import { clock } from '../../video/plan'
 import TimedText from '../../video/TimedText.vue'
 import { videoMoved } from '../../video/shown'
 import { wayText } from '../../video/strings'
-import CardMessage from '../chat/CardMessage.vue'
 import MerchantBadge from '../im/MerchantBadge.vue'
 import LevelBadge from '../../level/LevelBadge.vue'
 import OpsBadge from '../ops/OpsBadge.vue'
@@ -29,6 +28,10 @@ import { toClipboard } from '../../cardClip'
 import FollowButton from '../plaza/FollowButton.vue'
 import '../../follows'
 import '../../groupHome' // 群专享
+import { lazyPart } from '../../lazyPart'
+
+// what is on a card brings the directory, events, homes and more: down only where there is one
+const CardMessage = lazyPart(() => import('../chat/CardMessage.vue'), 'card')
 
 // src: where the post is shown, for what it brings (§5.3)
 // split: the pictures are shown beside it, large (PostPanes on a computer)

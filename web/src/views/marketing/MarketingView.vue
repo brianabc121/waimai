@@ -10,6 +10,7 @@ import ApproveDialog from '../ApproveDialog.vue'
 import SendTo from '../chat/SendTo.vue'
 import type { CardRef } from '../../cards'
 import '../../cardSends'
+import '../../checkout'
 import CampaignEditor from './CampaignEditor.vue'
 import CampaignCard from './CampaignCard.vue'
 import {

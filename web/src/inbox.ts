@@ -231,7 +231,6 @@ extend({
   'ix.go_support': ['联系平台客服', 'Platform support'], 'ix.go_support_s': ['退款、投诉找我们', 'Refunds and complaints'],
   'ix.none_filter': ['这里没有聊天', 'No chats here'],
   'ix.none_archived': ['没有归档的聊天', 'No archived chats'],
-  'ix.yesterday': ['昨天', 'Yesterday'],
   'ix.closed': ['已结束', 'Ended'],
   'ix.members': ['{n} 人', '{n} members'],
   'ix.deal': ['闲置', 'Second-hand'],

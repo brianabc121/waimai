@@ -37,6 +37,7 @@ export const pieces = (text: string): Piece[] => piecesBy(text, isOurs)
 export const hasLink = (text: string) => { LINK.lastIndex = 0; return LINK.test(text) }
 
 extend({
+  'ix.yesterday': ['昨天', 'Yesterday'],
   'ix.today': ['今天', 'Today'],
   'ix.new_line': ['以下是 {n} 条新消息', '{n} new messages'],
   'ix.new_line_1': ['以下是新消息', 'New messages'],

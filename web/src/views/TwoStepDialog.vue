@@ -8,6 +8,7 @@ import { ApiError, get, post } from '../api'
 import { t } from '../i18n'
 import BackupCodes from './BackupCodes.vue'
 import './twoStepStrings'
+import './loginStrings'
 
 const emit = defineEmits<{ (e: 'close'): void }>()
 
