@@ -5,6 +5,7 @@
 import { del, get, post, put } from './api'
 import { extend, t } from './i18n'
 import type { AssistCard } from './chat'
+import { intentName } from './officeNav'
 
 export interface AssistField { key: string; label: string; value: string; src: number[]; verified: boolean }
 export interface AssistNext { kind: 'open_order' | 'refund_item' | 'change_address' | 'reply' | 'call'; order?: string; order_id?: number }
@@ -105,8 +106,8 @@ export const forgetMyStore = (branchId: number) => del(`/customer/assistant-memo
 export const adminSupportAssistAct = (party: string, id: number, d: AssistDo, rating = '') => post<AssistCase>(`/admin/support/${party}/cases/${id}`, { do: d, rating })
 
 // The kinds of request, a store's (§5.3) then platform support's (§8.1).
+export { intentName }
 export const STORE_INTENTS = ['order_status', 'aftersale', 'change_order', 'product', 'booking', 'invoice', 'store_info', 'other']
-export const intentName = (k: string) => k ? t('ast.i.' + k) : ''
 // What a list row says of a conversation's latest inquiry, and its colour.
 export function assistTag(a: { status: string; intent: string; urgent: boolean; taken_by?: string } | undefined, kind = intentName): { text: string; cls: string } | null {
   if (!a) return null
@@ -139,16 +140,12 @@ extend({
   'ast.to_staff_text': ['我要找店员', 'I would like to talk to the staff'], 'ast.to_support_text': ['我要找人工客服', 'I would like to talk to a person'],
   'ast.privacy': ['部分回复由 AI 助手生成。', 'Some answers are written by an AI assistant.'],
   'ast.pick_order': ['点一张订单发给助手', 'Tap an order to send it'],
-  'ast.nav': ['消息助手', 'Message assistant'],
   // the store's desk (§7.1)
   'ast.st.active': ['助手接待中', 'Assistant on it'], 'ast.st.pending': ['待处理', 'To handle'],
   'ast.st.handling': ['处理中 · {name}', 'Handling · {name}'], 'ast.st.handling_any': ['处理中', 'Handling'],
   'ast.st.answered': ['助手已答复', 'Assistant answered'], 'ast.st.done': ['已处理', 'Done'],
   'ast.urgent': ['紧急', 'Urgent'], 'ast.normal': ['一般', 'Normal'],
   'ast.f_need': ['待处理需求', 'Requests'], 'ast.f_bot': ['助手接待中', 'With assistant'],
-  'ast.i.order_status': ['订单进度', 'Order status'], 'ast.i.aftersale': ['售后', 'After-sales'], 'ast.i.change_order': ['改单', 'Change an order'],
-  'ast.i.product': ['商品咨询', 'Products'], 'ast.i.booking': ['预订和大单', 'Bookings and large orders'], 'ast.i.invoice': ['发票', 'Invoices'],
-  'ast.i.store_info': ['门店信息', 'Store information'], 'ast.i.other': ['其他', 'Other'],
   'ast.r.confirmed': ['需求已问清', 'Request is clear'], 'ast.r.customer_request': ['顾客要找店员', 'Customer asked for staff'],
   'ast.r.staff': ['店员接手', 'Staff stepped in'], 'ast.r.sensitive': ['敏感话题', 'Sensitive topic'], 'ast.r.turns': ['问了太多轮', 'Too many turns'],
   'ast.r.no_reply': ['顾客没再回复', 'Customer went quiet'], 'ast.r.unsure': ['助手拿不准', 'Assistant unsure'],
@@ -175,7 +172,6 @@ extend({
   'ast.err_state': ['这条需求已经有人处理了，已刷新', 'Someone else already acted on this; refreshed'],
   'ast.history': ['历史需求', 'Earlier requests'], 'ast.taken_line': ['{name} 接手了，智能助手已停止', '{name} took over; the assistant stopped'],
   'ast.staff_line': ['店员接手了，智能助手已停止', 'The staff took over; the assistant stopped'],
-  'ast.toast': ['新的顾客需求：{kind}', 'New customer request: {kind}'], 'ast.toast_urgent': ['紧急顾客需求：{kind}', 'Urgent customer request: {kind}'],
   // the store's settings page (§7.4)
   'ast.s.sub': ['顾客发来消息时，智能助手先接待、问清需求，整理好再交给你。助手只读店铺资料、商品目录和订单状态，不会答应退款、优惠或改单。',
     'When a customer writes, the assistant answers first, asks what is needed and hands you a summary. It only reads the store, its products and order status, and never promises refunds, discounts or changes.'],

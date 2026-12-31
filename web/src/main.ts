@@ -1,4 +1,4 @@
-import { createApp } from 'vue'
+import { createApp, watch } from 'vue'
 import App from './App.vue'
 import { router } from './router'
 import { listenGo } from './swGo'
@@ -8,12 +8,20 @@ import { labelTables } from './tables'
 import { fitTexts } from './fit'
 import { fallBackToFull, vSmall } from './pics'
 import { watchStaleBuild } from './stale'
-import { initLocale } from './i18n'
+import { initLocale, langFiles, shown } from './i18n'
+import { lazy } from './lazy'
+import { dropFrame } from './frame'
 import { loadSite } from './site'
 import { noteCameFrom } from './cameFrom'
 import { keepToMessages, popped } from './imPop'
 
 watchStaleBuild(router)
+lazy.myanmar = () => import('myanmar-tools')
+lazy.leave = () => import('./views/work/leave')
+// where the languages' texts are, filled in by the build (scripts/texts.mjs)
+langFiles.lists = '__TEXTS_LISTS__'
+langFiles.first = '__TEXTS_FIRST__'
+langFiles.whole = import.meta.glob<{ default: Record<string, string> }>('./locales/[a-z]*.json')
 fallBackToFull(window)
 // before the address loses its utm_ part
 noteCameFrom()
@@ -30,7 +38,10 @@ if (!popped) void import('./homeApp').then(m => m.setupHomeApp(router))
 // a language other than Chinese or English loads its texts before the first paint
 // and the site (the mall or a store's own page) is known before the first route
 void Promise.all([initLocale(), loadSite()]).finally(() => {
+  // Burmese and Khmer: the site's own letters (fonts.ts)
+  watch(shown, l => { if (l === 'my' || l === 'km') void import('./fonts') }, { immediate: true })
   createApp(App).use(router).directive('small', vSmall).mount('#app')
+  dropFrame(router)
   labelTables(document.getElementById('app')!)
   fitTexts(document.getElementById('app')!)
 })

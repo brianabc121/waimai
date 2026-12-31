@@ -141,10 +141,24 @@ resetPay()
 // for the old bill. The cashier's own change (a void, the balance paid) is
 // not "changed" news: its version is taken as it comes (review 5b80f72 F02-31).
 let ownManifest = 0
-function own(b: Bill | Order) { ownManifest = 'order' in b ? b.order.manifest_version : b.manifest_version }
+// On a slow line the notice of the cashier's own change, and the bill read for
+// it, come before the answer: it looked like another device's, and the
+// discount chosen was gone. What went is put back once the answer says whose
+// change it was.
+let gone: { manifest: number; adjust: Adjust | null; totals: Totals | null; digits: string } | null = null
+function own(b: Bill | Order) {
+  ownManifest = 'order' in b ? b.order.manifest_version : b.manifest_version
+  const was = gone
+  gone = null
+  if (!was || was.manifest !== ownManifest || o.value.manifest_version !== ownManifest || adjust.value || pay.digits) return
+  adjust.value = was.adjust; adjTotals.value = was.totals; pay.digits = was.digits
+  if (error.value === t('bill_changed')) error.value = ''
+  void repreview()
+}
 watch(() => o.value.manifest_version, v => {
   if (!pay.manifest || v === pay.manifest) return
   if (v === ownManifest) { pay.manifest = v; void repreview(); return }
+  gone = { manifest: v, adjust: adjust.value, totals: adjTotals.value, digits: pay.digits }
   resetPay(); error.value = t('bill_changed')
 })
 // The discount chosen was worked out by the server for the bill as it was:

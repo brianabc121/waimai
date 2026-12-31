@@ -82,7 +82,6 @@ extend({
   'jy.cl.lost_refund': ['这票丢了，店铺赔付后已付的运费可以退回。', 'This shipment was lost. What you paid can be refunded once the claim is paid.'],
 
   // the store's claims page
-  'jy.n.claims': ['理赔', 'Claims'],
   'jy.cl.m.sub': ['顾客申请的丢件、破损、少件理赔。建议金额按线路规则算（保价按申报价值，没保价按运费倍数），赔多赔少要写理由。',
     'Claims customers asked for. The suggested amount follows the line’s rules (insured: the declared value; not insured: times the freight). Paying other than suggested needs a reason.'],
   'jy.cl.m.v.open': ['待处理', 'To decide'],

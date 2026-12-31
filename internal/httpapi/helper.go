@@ -51,7 +51,8 @@ func (s *Server) helperRoutes(api, auth *gin.RouterGroup) {
 
 // helperCatalog: a side's catalog with the platform's switches. It changes
 // only with a new build or a switch, so the browser asks with the ETag it
-// has and mostly gets 304.
+// has and mostly gets 304. ?lang= is the page's language: only its texts then
+// (help.JSONFor); without it every language's.
 func (s *Server) helperCatalog(c *gin.Context) {
 	side := c.Query("side")
 	// the platform's own pages, and what it wrote for its people, are for
@@ -63,7 +64,8 @@ func (s *Server) helperCatalog(c *gin.Context) {
 			return
 		}
 	}
-	b, version, err := s.App.HelperCatalog(c, side)
+	lang := c.Query("lang")
+	b, version, err := s.App.HelperCatalog(c, side, lang)
 	if err != nil {
 		fail(c, err)
 		return
@@ -75,7 +77,7 @@ func (s *Server) helperCatalog(c *gin.Context) {
 		return
 	}
 	th := sha256.Sum256(tips)
-	etag := fmt.Sprintf(`W/"%s-%t-%s-%t-%x"`, version, sw.On, sw.Look, sw.Teach, th[:4])
+	etag := fmt.Sprintf(`W/"%s-%s-%t-%s-%t-%x"`, version, lang, sw.On, sw.Look, sw.Teach, th[:4])
 	c.Header("ETag", etag)
 	c.Header("Cache-Control", "no-cache")
 	if c.GetHeader("If-None-Match") == etag {

@@ -197,7 +197,6 @@ export function whoText(c: Checklist, staff: CkPerson[]): string {
 }
 
 extend({
-  'dk.nav': ['每日清单', 'Daily checklists'],
   'dk.sub': ['写好每天要做的事，员工在工作台上一项项做，系统记谁、几点、有没有晚。', 'Write down what is done every day; staff tick it off on the workbench, and who, when and how late is kept.'],
   'dk.tab.today': ['今天', 'Today'],
   'dk.tab.lists': ['清单', 'Checklists'],
@@ -232,8 +231,6 @@ extend({
   'dk.sent_back': ['{who}打回：{why}', '{who} sent it back: {why}'],
   'dk.looked_ok': ['{who}看过，合格', '{who}: fine'],
   // the back office's "我的清单" drawer (§7.5)
-  'dk.desk.mine': ['我的清单', 'My checklist'],
-  'dk.desk.hint': ['发给你的清单在这里做；要拍照的项用手机扫码拍。', 'Do your checklists here; items with photos are taken on your phone by scanning the code.'],
   // the kitchen screen's line (§7.6)
   'dk.k.late': ['逾期', 'Overdue'],
   'dk.k.on_phone': ['请在自己手机的工作台上做（大屏大家共用，不知道是谁做的）', 'Do it on your own phone\'s workbench (the screen is shared, so it cannot tell who did it)'],

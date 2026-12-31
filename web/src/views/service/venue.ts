@@ -5,7 +5,6 @@ import { extend, money, t } from '../../i18n'
 import type { TimedPlan } from '../../service'
 
 extend({
-  'vn.nav': ['场地状态', 'Tables'],
   'vn.title': ['场地状态', 'Tables'],
   'vn.sub': ['点空台“开台”开始计时；结账时按块切，平时、高峰各算一行', 'Open a free table to start its clock; at the bill the time is cut into blocks, standard and peak a line each'],
   'vn.peak_from': ['{time} 起高峰价', 'Peak price from {time}'],

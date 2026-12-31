@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -47,6 +48,27 @@ func TestHelperCatalog(t *testing.T) {
 	}
 	if st, _ := etag("customer", tag); st != http.StatusNotModified {
 		t.Fatalf("again with its ETag: %d", st)
+	}
+	// a page's own language (docs/MERCHANT_PERF_DESIGN.md SD6): its texts, the
+	// English and the Chinese, and another ETag
+	all := anon.want(200, "", "GET", "/help/catalog?side=merchant", nil)
+	th := anon.want(200, "", "GET", "/help/catalog?side=merchant&lang=th", nil)
+	texts := func(m map[string]any) map[string]any { x, _ := m["texts"].(map[string]any); return x }
+	if len(texts(th)) != len(texts(all)) || len(texts(th)) < 100 || !reflect.DeepEqual(th["entries"], all["entries"]) {
+		t.Fatalf("in Thai: %d texts of %d", len(texts(th)), len(texts(all)))
+	}
+	for k, v := range texts(th) {
+		one, _ := v.(map[string]any)
+		whole, _ := texts(all)[k].(map[string]any)
+		if len(one) > 3 || one["th"] != whole["th"] || one["en"] != whole["en"] || one["zh"] != whole["zh"] {
+			t.Fatalf("%s in Thai: %v of %v", k, one, whole)
+		}
+	}
+	if len(texts(all)["fh.tip.m.import"].(map[string]any)) < 10 {
+		t.Fatal("without lang= it is every language")
+	}
+	if st, tag2 := etag("customer&lang=th", tag); st != 200 || tag2 == tag {
+		t.Fatalf("another language has its own ETag: %d %q", st, tag2)
 	}
 	// switched off on the customers' side, and the simple button for all: a new ETag
 	admin.want(200, "", "PUT", "/admin/settings", map[string]any{"values": map[string]string{"HELPER_CUSTOMER_ON": "false", "HELPER_LOOK": "plain"}})

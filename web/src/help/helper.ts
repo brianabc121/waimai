@@ -8,6 +8,7 @@
 // visitor's in this browser.
 import { reactive, watch } from 'vue'
 import { get, put } from '../api'
+import { shown } from '../i18n'
 import { customer, loadCustomer } from '../customer'
 import { session } from '../session'
 import type { Catalog } from './catalog'
@@ -164,6 +165,13 @@ export async function loadCat() {
   const c = await fetchCat(side)
   if (helper.side === side) { helper.cat = c; helper.noCat = !c }
 }
+
+// another language: the catalog brings the texts of one (catalog.ts); the one
+// there is stays until the new one has come
+watch(shown, () => {
+  const side = helper.side
+  if (side && helper.cat && fetchCat) void fetchCat(side).then(c => { if (c && helper.side === side) helper.cat = c })
+})
 
 // on: the platform has the helper for this side (ZS2): without it there is
 // no button, no 搜功能 box and no Ctrl K; before the catalog has come, as

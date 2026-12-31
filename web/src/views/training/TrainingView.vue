@@ -18,7 +18,6 @@ import './examStrings3'
 import './itemStrings'
 import './checkStrings'
 import './aiStrings'
-import '../../office.css'
 
 const route = useRoute(), router = useRouter()
 const bid = session.branchId!

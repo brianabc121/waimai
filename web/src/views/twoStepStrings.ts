@@ -3,8 +3,6 @@ import { extend } from '../i18n'
 
 extend({
   'ts.title': ['两步验证', 'Two-step sign-in'],
-  'ts.menu': ['两步验证', 'Two-step sign-in'],
-  'ts.suggest': ['建议开启', 'Recommended'],
   'ts.is_on': ['已开启', 'On'],
   'ts.is_off': ['未开启', 'Off'],
   'ts.what': ['开启后，登录时除了密码，还要输入手机验证器上的 6 位验证码。密码被别人知道了，没有你的手机也登录不了。', 'When it is on, each sign-in asks for the 6-digit code from the authenticator app on your phone as well as the password. Someone who learns your password cannot sign in without your phone.'],

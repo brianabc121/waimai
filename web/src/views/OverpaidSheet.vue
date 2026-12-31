@@ -12,6 +12,7 @@ import { can } from '../session'
 import type { Order } from '../types'
 import { methodText, overpaidErr } from '../overpaid'
 import ApproveDialog from './ApproveDialog.vue'
+import '../voids'
 
 const props = defineProps<{ orderId: number; publicNo: string; owed: number; currency: string; payType: string; method: string; branchId: number
   to?: 'customer' | 'courier' }>()

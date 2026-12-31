@@ -65,7 +65,6 @@ export interface StatsOverview {
 export { changePct, sharePct } from './statsMath'
 
 extend({
-  'tj.nav': ['店铺统计', 'Store statistics'],
   'tj.sub': ['{store} · 按门店当地时间', '{store} · in the store’s local time'],
   'tj.tab.overview': ['概况', 'Overview'],
   'tj.tab.waste': ['报损', 'Waste'],

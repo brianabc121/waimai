@@ -15,11 +15,14 @@ import './adminchats.css'
 import { fmtDate, fmtDateTime, qs } from './util'
 import { assistTag, intentName, type AssistCase } from '../../assist'
 import { cardKey, cardLine, lookCards, type CardMsg, type CardRef, type CardView } from '../../cards'
-import CardMessage from '../chat/CardMessage.vue'
 import LinkText from '../im/LinkText.vue'
 import StickerMsg from '../chat/StickerMsg.vue'
 import { stickerLine } from '../../stickers'
 import { orderNoText } from '../../orderNo'
+import { lazyPart } from '../../lazyPart'
+
+// what is on a card brings the directory, events, homes and more: down only where there is one
+const CardMessage = lazyPart(() => import('../chat/CardMessage.vue'), 'card')
 
 extend({
   'ax.search': ['搜索店名、顾客、手机号、订单编号或店内单号', 'Search store, customer, phone, order ID or store order no.'],

@@ -11,10 +11,13 @@ import { runTitle } from '../../runs'
 import { t } from '../../i18n'
 import { avatarOf } from '../../posts'
 import type { StickerSide } from '../../stickers'
-import CardMessage from '../chat/CardMessage.vue'
 import StickerMsg from '../chat/StickerMsg.vue'
 import MerchantBadge from '../im/MerchantBadge.vue'
 import MsgReacts from '../im/MsgReacts.vue'
+import { lazyPart } from '../../lazyPart'
+
+// what is on a card brings the directory, events, homes and more: down only where there is one
+const CardMessage = lazyPart(() => import('../chat/CardMessage.vue'), 'card')
 
 const props = defineProps<{ pick: HomePick; brand: string; logo?: string; side: StickerSide; pinned?: boolean }>()
 const emit = defineEmits<{ chat: []; card: [v: CardView] }>()

@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import '../riderChatDesk'
 import '../officeStrings'
+import '../reasonWords'
+import './chat/ccdStrings'
 import '../im/msgs'
 import { useNow } from '../now'
 import AddrText from './AddrText.vue'
@@ -28,13 +30,8 @@ import { can, sellsParcel, sellsServices, session } from '../session'
 import type { Adjust, AdjustPreview, DispatchBoard, Order, OrderHit, PayChoice, PayOptions, QueuedRider, RiderBarData, RiderInfo } from '../types'
 import OrdersRiderBar from './OrdersRiderBar.vue'
 import '../riderBarStrings'
-import AdjustSheet from './checkout/AdjustSheet.vue'
-import DispatchBack from './DispatchBack.vue'
-import SwapSheet from './SwapSheet.vue'
-import TroubleDesk from './TroubleDesk.vue'
 import { callOffNeeds, canCancelTable, canCook, canSetBags, canSwapRider, canUnpack, deleteStep, finishStep, tableSteps, type TableStep } from '../orderActions'
 import './dine/strings'
-import PayPicker from './checkout/PayPicker.vue'
 import { payText, pctText } from '../checkout'
 import { contactApps, contactName, contactPhone } from '../addresses'
 import { telHref } from '../dial'
@@ -47,10 +44,7 @@ import TotalsTable from './TotalsTable.vue'
 import PlatformBlock from './PlatformBlock.vue'
 import { changeOpen, changeShown, changesUnseen, changeWhat, riderNow, riderSwapOpen, riderWasName } from '../platformOrders'
 import './openapi/platformStrings'
-import ApproveDialog from './ApproveDialog.vue'
 import OrderCustomerTag from './im/OrderCustomerTag.vue'
-import CustomerCard from './chat/CustomerCard.vue'
-import CustomerMoments from './chat/CustomerMoments.vue'
 import type { CustomerCardData } from '../customerCard'
 import '../approve'
 import './manualStrings'
@@ -60,16 +54,11 @@ import { svcStatusText, svcTone } from '../service'
 import { shipStateText } from '../parcel'
 import './parcel/parcelStrings'
 import { addons, batchSource, batchTitle, itemsByBatch, pendingAddon, addonErr, presetSplit } from '../addon'
-import VoidSheet from './VoidSheet.vue'
-import RefundSheet from './RefundSheet.vue'
 import CreditSpend from './CreditSpend.vue'
-import ChangeWaySheet from './ChangeWaySheet.vue'
 import { balanceLine, creditPending, deskBalance, type DeskBalance } from '../deskCredit'
-import OverpaidSheet from './OverpaidSheet.vue'
 import { methodText } from '../overpaid'
 import '../credit'
 import '../addresses'
-import OrderLogSheet from './OrderLogSheet.vue'
 import OrderFee from './OrderFee.vue'
 import { copyText, voidMessage, voidNote, voidsOf } from '../voids'
 import type { OrderItem, OrderVoid } from '../types'
@@ -81,15 +70,9 @@ import FailInfo from './FailInfo.vue'
 import FailRecordTag from './FailRecordTag.vue'
 import { codeText } from '../deliveryFail'
 import './start/startStrings'
-import PostNudge from './feed/PostNudge.vue'
 import { lineTagRows, orderNoteText } from '../notes'
 import { dayOf } from './staff/time'
 import { tones } from '../tones'
-import OrderEditPanel from './OrderEditPanel.vue'
-import HandoffCheckSheet from './HandoffCheckSheet.vue'
-import ReasonSheet from './ReasonSheet.vue'
-import RiderPickSheet from './RiderPickSheet.vue'
-import FailCloseSheet from './FailCloseSheet.vue'
 import { reasonPicks, type ReasonKind } from '../reasonPicks'
 import { useHandoffCheck } from '../handoffStaff'
 import ChangeRequestBar from './ChangeRequestBar.vue'
@@ -98,6 +81,31 @@ import type { EditPart } from '../orderEdit'
 import { amountLine } from '../cashChange'
 import { cashTakeLine, tenderLine } from '../cash'
 import { doneChangeLine, riderChangeLine } from '../change'
+import { lazyPart, soon } from '../lazyPart'
+
+// The desk's dialogs come down when they are opened, the ones used most
+// beforehand on a computer (docs/MERCHANT_PERF_DESIGN.md SD5).
+const AdjustSheet = lazyPart(() => import('./checkout/AdjustSheet.vue'))
+const DispatchBack = lazyPart(() => import('./DispatchBack.vue'))
+const SwapSheet = lazyPart(() => import('./SwapSheet.vue'))
+const TroubleDesk = lazyPart(() => import('./TroubleDesk.vue'))
+const PayPicker = lazyPart(() => import('./checkout/PayPicker.vue'), 'tab')
+const ApproveDialog = lazyPart(() => import('./ApproveDialog.vue'))
+const CustomerCard = lazyPart(() => import('./chat/CustomerCard.vue'))
+const CustomerMoments = lazyPart(() => import('./chat/CustomerMoments.vue'))
+const VoidSheet = lazyPart(() => import('./VoidSheet.vue'))
+const RefundSheet = lazyPart(() => import('./RefundSheet.vue'))
+const ChangeWaySheet = lazyPart(() => import('./ChangeWaySheet.vue'))
+const OverpaidSheet = lazyPart(() => import('./OverpaidSheet.vue'))
+const OrderLogSheet = lazyPart(() => import('./OrderLogSheet.vue'))
+const PostNudge = lazyPart(() => import('./feed/PostNudge.vue'), 'quiet')
+const OrderEditPanel = lazyPart(() => import('./OrderEditPanel.vue'))
+const HandoffCheckSheet = lazyPart(() => import('./HandoffCheckSheet.vue'))
+const ReasonSheet = lazyPart(() => import('./ReasonSheet.vue'))
+const RiderPickSheet = lazyPart(() => import('./RiderPickSheet.vue'))
+const FailCloseSheet = lazyPart(() => import('./FailCloseSheet.vue'))
+soon(VoidSheet, RefundSheet, OrderEditPanel, PayPicker, AdjustSheet, RiderPickSheet, ReasonSheet)
+
 // a pushed order's line the platform named and we did not know (mockup 06)
 const unmatchedLine = (o: Order, it: OrderItem) => !!o.platform?.push?.unmatched.some(u => u.order_item_ids.includes(it.id))
 

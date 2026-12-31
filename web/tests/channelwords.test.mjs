@@ -6,8 +6,8 @@
 // channel says goes in src/plazaNav.ts.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync } from 'node:fs'
-import { dirname, join, relative, resolve } from 'node:path'
+import { join, relative, resolve } from 'node:path'
+import { broughtBy } from './brought.mjs'
 
 const src = resolve(import.meta.dirname, '../src')
 const own = {
@@ -19,28 +19,6 @@ const own = {
   'views/meetups/MeetupsHome.vue': 'meetups.ts',
 }
 const heavy = ['phoneMsg.ts', 'phone.ts']
-
-function importsOf(file) {
-  let s = readFileSync(file, 'utf8')
-  if (file.endsWith('.vue')) s = [...s.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map(m => m[1]).join('\n')
-  const out = []
-  for (const m of s.matchAll(/^\s*(?:import|export)\s+(type\s+)?([^'"]*?from\s*)?['"](\.[^'"]+)['"]/gm)) {
-    // types are gone once built
-    const names = /^\s*\{([\s\S]*?)\}\s*from/.exec(m[2] ?? '')?.[1].split(',').map(x => x.trim()).filter(Boolean)
-    if (m[1] || names?.length && names.every(x => x.startsWith('type '))) continue
-    const p = join(dirname(file), m[3])
-    const f = [p, p + '.ts', p + '/index.ts'].find(x => existsSync(x) && /\.(ts|vue)$/.test(x))
-    if (f) out.push(f)
-  }
-  return out
-}
-
-/** every file the page has from the start, and which one brought it */
-function broughtBy(page) {
-  const by = new Map([[page, null]])
-  for (const f of by.keys()) for (const g of importsOf(f)) if (!by.has(g)) by.set(g, f)
-  return by
-}
 
 for (const [page, mine] of Object.entries(own)) {
   test(`${page} brings no other channel's file`, () => {

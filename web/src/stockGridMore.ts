@@ -76,7 +76,6 @@ extend({
     'This was sent once before and is in the books as {no} ({at}); only its answer never arrived. The goods and quantities are the same, but a price, an amount, the reason or something else is not: the books have it as {no} says, the change is not in them, and it should not go in as another document. Correct {no}, or void it and enter it again'],
   'kc.gm.send_new': ['{no} 已经记过一张了。现在页面上的确实是另一批货，要按新的一张再记一次吗？', '{no} is in the books already. Is what is on the page really other goods, to be booked as a new document?'],
   'kc.gm.code_ph': ['可不填，如 R001', 'Optional, like R001'],
-  'kc.err.STOCK_CODE_TAKEN': ['编号 {code} 已经是“{name}”的', 'The code {code} is already on “{name}”'],
   'kc.op.e.item_code': ['编号最多 20 个字母或数字，不能有空格', 'A code is up to 20 letters or digits, without spaces'],
   'kc.op.e.code_taken': ['这个编号是别的库存品的', 'The code is another stock item’s'],
   'kc.op.e.code_differs': ['这个库存品已经有别的编号', 'The stock item has another code'],

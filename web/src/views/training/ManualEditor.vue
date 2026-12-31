@@ -16,7 +16,6 @@ import {
   type QKind, type TLibrary, type TManual, type TQuestion, type TQuiz, type TRule, type TStep, type TTable, type TTarget, type TVersion,
 } from '../../training'
 import LangsButton from '../LangsButton.vue'
-import '../../office.css'
 import './reader.css'
 import StepTable from './StepTable.vue'
 import StepPair from './StepPair.vue'

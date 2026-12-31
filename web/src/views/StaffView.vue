@@ -24,6 +24,8 @@ import '../stock'
 import '../stockReceive'
 import { STAFF_ACTS } from '../stockActs'
 import { hqError } from '../hq'
+import './loginStrings'
+import './twoStepStrings'
 
 const bid = session.branchId!
 const staff = ref<StaffMember[]>([])

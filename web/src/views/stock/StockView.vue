@@ -4,38 +4,42 @@
 // settings. Amounts show only to who may see costs (inventory.cost).
 import { computed, onMounted, ref, watch } from 'vue'
 import { latest } from '../../retry'
+import TplOffer from './TplOffer.vue'
 import { useRoute, useRouter } from 'vue-router'
 import { del, get, post, put } from '../../api'
 import { money, t, toMinor, whenText } from '../../i18n'
 import { can, currentRole, session } from '../../session'
 import { bookText, finePrice, haveOf, MOVE_KINDS, qtyNum, qtyText, stockError, toMilli, type CountPerson, type CountSheet, type InventorySettings, type StockABCRow,
   type StockCount, type StockCountBrief, type StockDoc, type StockItem, type StockMove, type StockOpening, type StockOverview, type StockBatch, type Waste, unitLabel } from '../../stock'
-import StockItemForm from './StockItemForm.vue'
-import StockSellSheet from './StockSellSheet.vue'
 import { reasonText, REJECT_CODES } from '../../stockReceive'
-import ReceiveForm from './ReceiveForm.vue'
-import ReceiptsPanel from './ReceiptsPanel.vue'
-import OpeningSheet from './OpeningSheet.vue'
-import RecipeSheet from './RecipeSheet.vue'
-import CountRun from './CountRun.vue'
-import CountReview from './CountReview.vue'
-import CountSheetForm from './CountSheetForm.vue'
 import { daysSince } from '../../stockCountLive'
-import WasteForm from './WasteForm.vue'
-import WastePanel from './WastePanel.vue'
-import BuyPanel from './BuyPanel.vue'
-import ReportPanel from './ReportPanel.vue'
-import MakePanel from './MakePanel.vue'
-import TransferPanel from './TransferPanel.vue'
-import TemplatesPanel from './TemplatesPanel.vue'
-import TplOffer from './TplOffer.vue'
-import StockOffSale from './StockOffSale.vue'
 import { GOODS_OFF_MAX } from '../../stockGoodsOff'
 import type { TransferPrefill } from '../../stockTransfer'
 import { batchFree, daysText, writeOff, type WastePrefill } from '../../stockExpiry'
 import '../../officeStrings'
 import '../../stockForce'
 import '../../stockTools'
+import { lazyPart } from '../../lazyPart'
+
+// a tab, or a dialog, comes down when it is opened (docs/MERCHANT_PERF_DESIGN.md SD5)
+const ReceiptsPanel = lazyPart(() => import('./ReceiptsPanel.vue'), 'tab')
+const WastePanel = lazyPart(() => import('./WastePanel.vue'), 'tab')
+const BuyPanel = lazyPart(() => import('./BuyPanel.vue'), 'tab')
+const ReportPanel = lazyPart(() => import('./ReportPanel.vue'), 'tab')
+const MakePanel = lazyPart(() => import('./MakePanel.vue'), 'tab')
+const TransferPanel = lazyPart(() => import('./TransferPanel.vue'), 'tab')
+const TemplatesPanel = lazyPart(() => import('./TemplatesPanel.vue'), 'tab')
+const StockOffSale = lazyPart(() => import('./StockOffSale.vue'), 'tab')
+const StockItemForm = lazyPart(() => import('./StockItemForm.vue'))
+const StockSellSheet = lazyPart(() => import('./StockSellSheet.vue'))
+const ReceiveForm = lazyPart(() => import('./ReceiveForm.vue'))
+const OpeningSheet = lazyPart(() => import('./OpeningSheet.vue'))
+const RecipeSheet = lazyPart(() => import('./RecipeSheet.vue'))
+const CountRun = lazyPart(() => import('./CountRun.vue'))
+const CountReview = lazyPart(() => import('./CountReview.vue'))
+const CountSheetForm = lazyPart(() => import('./CountSheetForm.vue'))
+const WasteForm = lazyPart(() => import('./WasteForm.vue'))
+
 
 const props = defineProps<{ tab?: 'home' | 'receive' | 'buy' | 'count' | 'waste' | 'make' | 'transfer' | 'templates' | 'moves' | 'report' | 'settings' | 'offsale' }>()
 const bid = session.branchId!
@@ -338,7 +342,7 @@ async function drop(kind: 'categories' | 'places', id: number) {
           <button data-help="stock-recipes" v-if="manage && ov?.settings.enabled && tab === 'home'" class="btn" data-testid="stock-recipes" @click="recipes = true; notice = ''">{{ t('kc.rs.btn') }}</button>
           <button data-help="stock-new" v-if="manage && tab === 'home'" class="btn primary" data-testid="stock-new" @click="edit(null)">＋ {{ t('kc.new') }}</button>
           <button data-help="stock-waste-new" v-if="tab === 'waste' && ov?.settings.enabled" class="btn primary" data-testid="stock-waste-new" @click="wasting = true; asked = { tpl: null, mark: null }; notice = ''">＋ {{ t('kc.ws.new') }}</button>
-          <button v-if="tab === 'templates' && ov?.settings.enabled && manage" class="btn primary" data-testid="tpl-new" @click="tpanel?.create()">＋ {{ t('kc.tp.new') }}</button>
+          <button v-if="tab === 'templates' && ov?.settings.enabled && manage" class="btn primary" :disabled="!tpanel" data-testid="tpl-new" @click="tpanel?.create()">＋ {{ t('kc.tp.new') }}</button>
         </div>
       </div>
       <nav class="ox-tabs">

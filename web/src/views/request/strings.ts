@@ -4,9 +4,6 @@
 import { extend } from '../../i18n'
 
 extend({
-  'rq.nav': ['申请审批', 'Requests'],
-  'rq.desk.mine': ['我的申请', 'My requests'],
-  'rq.desk.hint': ['你自己的请假、补卡和其他申请；经理的申请由店主批。', 'Your own leave, missed clockings and other requests; a manager\'s go to the owner.'],
   // one request
   'rq.b.hired': ['入职 {day}', 'Hired {day}'],
   'rq.b.filed_by': ['{name} 替他记下', 'written down by {name}'],

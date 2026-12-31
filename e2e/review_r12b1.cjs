@@ -316,6 +316,8 @@ try {
     // the line drops just as the discount is asked again
     let drop = true
     await owner.route('**/adjust-preview', r => drop ? r.abort() : r.continue())
+    // and the answer to the void comes after the notice of it: it is still the cashier's own change
+    await owner.route('**/bill-items/*/void', async r => { const x = await r.fetch(); await new Promise(y => setTimeout(y, 1500)); await r.fulfill({ response: x }) })
     const item = owner.locator(`${tid('dd-bill-item')}:has-text("卤肉饭")`).first()
     await item.click()
     if (!await owner.locator(tid('dd-void')).isVisible()) await item.click()

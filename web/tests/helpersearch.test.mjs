@@ -77,6 +77,22 @@ test('the common questions: at least 90% find their entry in the first three', (
   assert.ok(rate >= 0.9, `${(rate * 100).toFixed(1)}% found, misses:\n${misses.join('\n')}`)
 })
 
+// A page gets the names of its own language, the English and the Chinese
+// (docs/MERCHANT_PERF_DESIGN.md SD6): asked in that language it finds what
+// it would with all twelve, and in Chinese whatever language it is in.
+test('the names of one language are enough to find things in it', () => {
+  const { questions } = JSON.parse(readFileSync(new URL('../../internal/help/testdata/questions.json', import.meta.url), 'utf8'))
+  const cut = l => Object.fromEntries(Object.entries(texts).map(([k, x]) => [k, Object.fromEntries(Object.entries(x).filter(([y]) => y === l || y === 'en' || y === 'zh'))]))
+  const found = (c, x, lang) => search(c, x.q, { lang }).slice(0, 3).some(h => x.want.includes(h.e.id))
+  for (const lang of ['th', 'ar', 'ja', 'en']) {
+    const cats = {}, all = {}, some = cut(lang)
+    for (const x of questions.filter(x => x.lang === lang || x.lang === 'zh')) {
+      all[x.side] ??= cat(x.side); cats[x.side] ??= { ...cat(x.side), texts: some }
+      if (found(all[x.side], x, lang)) assert.ok(found(cats[x.side], x, lang), `a page in ${lang}, ${x.side} side: “${x.q}” is not found any more`)
+    }
+  }
+})
+
 test('the parts it is made of', () => {
   assert.equal(norm('  Opening-Hours？ '), 'opening hours')
   assert.equal(fit('营业时间', '营业时间'), 1)

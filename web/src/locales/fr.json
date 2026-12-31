@@ -25257,5 +25257,7 @@
  "ks.v.cancel":"{no}, annulée",
  "ks.v.no":"numéro {n}",
  "ks.v.table":"table {t}",
- "ks.v.more":"et {n} de plus"
+ "ks.v.more":"et {n} de plus",
+ "lz.again":"Mauvaise connexion, nouvel essai…",
+ "lz.reload":"Toujours rien : rechargez la page"
 }

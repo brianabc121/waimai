@@ -103,8 +103,12 @@ let before = 0 // the question before, in this panel: the next goes on from it (
 // the last question of this panel, sure ones too: 问人工客服 takes it along (ZS31)
 const last = { id: 0, q: '' }
 watch(q, v => { moved.value = false; if (v.trim() !== asked.value) answer.value = null })
+// Enter pressed while the catalog is still on its way: asked once it is here
+let early = ''
+watch(cat, c => { if (c && early && early === q.value.trim()) void askNow(); early = '' })
 async function askNow() {
   const text = q.value.trim()
+  if (!cat.value) early = text
   if (!text || !cat.value || asking.value) return
   const hs = raw.value
   const o = { q: text, page: route(), lang: shown.value, hits: hs, follows: before }

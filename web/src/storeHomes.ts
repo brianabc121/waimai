@@ -12,7 +12,6 @@ import type { DealView } from './jobs'
 import type { HousePin } from './market'
 import type { ModAction, PostFace } from './posts'
 import type { PostPhoto } from './plaza'
-import './storeHomesNav'
 
 export interface HouseAgentRow { id: number; name: string; role: string; no?: string }
 export interface HouseBrandRow { id: number; face: PostFace; no?: string }

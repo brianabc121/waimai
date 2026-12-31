@@ -91,7 +91,6 @@ extend({
   'vd.c.was': ['原 {s}', 'was {s}'],
   'vd.c.refund': ['商家已退款 {s}', 'The store refunded {s}'],
   // the void log
-  'vd.log.title': ['退货记录', 'Voids'],
   'vd.log.count': ['退货次数', 'Voids'],
   'vd.log.amount': ['退货金额', 'Voided'],
   'vd.log.wasted': ['其中损耗', 'Of which waste'],

@@ -4,7 +4,6 @@
 import { extend } from '../../i18n'
 
 extend({
-  'oa.nav': ['开放接口', 'Open API'],
   'oa.sub': ['让你自己的程序、外卖平台连上这家店 · 只有店主看得到这一页', 'Connect your own software and delivery platforms to this store · Only the owner sees this page'],
   'oa.tab.keys': ['密钥', 'Keys'],
   'oa.tab.records': ['调用记录', 'Call log'],

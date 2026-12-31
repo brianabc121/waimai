@@ -2,6 +2,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { toUnicode, fixZawgyi } from '../src/zawgyi.ts'
+import { lazy } from '../src/lazy.ts'
+
+lazy.myanmar = () => import('myanmar-tools') // as main.ts does
 
 test('Zawgyi is converted to Unicode, Unicode is kept', async () => {
   // coffee, Myanmar, fried rice, 2 chicken, typed in Zawgyi, and the Unicode forms

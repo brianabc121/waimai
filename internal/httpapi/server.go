@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -1006,7 +1007,14 @@ func (s *Server) static(r *gin.Engine) {
 		path := filepath.Clean("/" + c.Request.URL.Path)
 		clean := filepath.Join(dir, path)
 		if st, err := os.Stat(clean); err == nil && !st.IsDir() {
-			if strings.HasPrefix(path, "/assets/") {
+			if path == "/assets/core.js" {
+				// but for the one that keeps its name from build to build
+				// (web/scripts/core.mjs): asked about each time, by its size
+				// and time together, as Nginx does (a build can carry an
+				// older time than the one before it)
+				c.Header("Cache-Control", "no-cache")
+				c.Header("ETag", fmt.Sprintf(`"%x-%x"`, st.ModTime().Unix(), st.Size()))
+			} else if strings.HasPrefix(path, "/assets/") {
 				// built files carry a hash in their name and never change
 				c.Header("Cache-Control", "public, max-age=31536000, immutable")
 			} else {

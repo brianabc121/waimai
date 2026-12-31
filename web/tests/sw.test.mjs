@@ -19,7 +19,7 @@ function worker({ net, windows = [], putFails = false } = {}) {
   const cacheOf = name => {
     if (!store.has(name)) store.set(name, new Map())
     const m = store.get(name)
-    const k = r => typeof r === 'string' ? r : new URL(r.url).pathname
+    const k = r => typeof r === 'string' ? r : new URL(r.url).pathname + new URL(r.url).search
     return {
       async match(r) { const hit = m.get(k(r)); return hit && hit.clone() },
       async put(r, res) {
@@ -58,6 +58,7 @@ function worker({ net, windows = [], putFails = false } = {}) {
     navigator: {},
     clients: {
       async matchAll(o = {}) { return o.includeUncontrolled ? clients : clients.filter(c => !c.uncontrolled) },
+      async get(id) { return clients.find(c => c.id === id) },
       async openWindow(to) { acts.push('open'); opened.push(to) },
       async claim() {},
     },
@@ -74,11 +75,11 @@ function worker({ net, windows = [], putFails = false } = {}) {
 }
 
 // dispatch a fetch: the answer, or undefined when the worker leaves it alone
-async function go(w, path, mode = 'navigate') {
+async function go(w, path, mode = 'navigate', clientId = '') {
   let answer
   const waits = []
   w.handlers.fetch({
-    request: { method: 'GET', url: ORIGIN + path, mode },
+    request: { method: 'GET', url: ORIGIN + path, mode }, clientId,
     respondWith(p) { answer = p },
     waitUntil(p) { waits.push(p) },
   })
@@ -131,6 +132,30 @@ test('X1-5: without signal the saved page', async () => {
   online = false
   assert.match(await (await go(w, '/work')).text(), /saved/)
   await assert.rejects(go(w, '/me'), /offline/)
+})
+
+// docs/MERCHANT_PERF_DESIGN.md SD3: assets/core.js keeps its name from build
+// to build, so an older copy beside a newer page would not start, nor a newer
+// one beside an older saved page
+test('SD3: core.js from the network first; without signal the one the saved page came with', async () => {
+  let online = true, n = 1
+  const net = p => { if (!online) throw new TypeError('offline'); return p.startsWith('/assets/') ? new Response('core ' + n, { headers: { 'content-type': 'text/javascript' } }) : page(APP) }
+  const w = worker({ net, windows: [{ path: '/th/work' }, { path: '/me' }, { path: '/merchant/orders' }] })
+  const core = async who => (await go(w, '/assets/core.js', 'cors', who)).text()
+  assert.equal(await core('c0'), 'core 1')
+  n = 2
+  assert.equal(await core('c1'), 'core 2', 'the new build at once')
+  n = 3
+  assert.equal(await core('c2'), 'core 3')
+  online = false
+  assert.equal(await core('c0'), 'core 1', 'the workbench was not opened since: its page is of build 1')
+  assert.equal(await core('c1'), 'core 2')
+  await assert.rejects(core('c2'), /offline/, 'staff pages are not kept')
+  // files with a hash in the name are what they were
+  online = true
+  assert.equal(await (await go(w, '/assets/a-12345678.js', 'cors')).text(), 'core 3')
+  n = 4
+  assert.equal(await (await go(w, '/assets/a-12345678.js', 'cors')).text(), 'core 3')
 })
 
 test('X1-10: a reminder whose JSON is not an object still shows', async () => {
@@ -273,7 +298,7 @@ test('X1-15: a broken lang cookie does not stop the language being picked', asyn
   const boot = html.match(/<script>([\s\S]*?)<\/script>/)[1]
   const h = { lang: '', dir: '', attrs: {}, setAttribute(k, v) { this.attrs[k] = v } }
   const ctx = {
-    location: { pathname: '/mall', search: '' }, URLSearchParams,
+    location: { pathname: '/mall', search: '' }, URLSearchParams, addEventListener() {},
     document: { cookie: 'lang=%E0%A4%A', documentElement: h },
     localStorage: { getItem: () => null }, navigator: { languages: ['th-TH'] },
   }
@@ -288,4 +313,39 @@ test('X1-15: a broken lang cookie does not stop the language being picked', asyn
   assert.equal(readCookie(), 'th')
   delete globalThis.document
   delete globalThis.location
+})
+
+// docs/MERCHANT_PERF_DESIGN.md SD7 and SD3: the same script draws the grey
+// blocks of a staff page for who is signed in on this device, and loads the
+// page again, once, when its script and core.js are of two builds.
+test('SD7: the first script marks the staff pages and heals a page of two builds', () => {
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8')
+  const boot = html.match(/<script>([\s\S]*?)<\/script>/)[1]
+  const open = (pathname, kept = { session_user: '{}' }, innerWidth = 1440) => {
+    const at = {}, on = {}, tab = {}
+    let reloads = 0
+    vm.runInNewContext(boot, {
+      location: { pathname, search: '', reload() { reloads++ } }, URLSearchParams, innerWidth,
+      addEventListener: (type, fn) => { on[type] = fn },
+      sessionStorage: { getItem: k => tab[k] ?? null, setItem(k, v) { tab[k] = v } },
+      document: { cookie: 'lang=zh', documentElement: { setAttribute(k, v) { at[k] = v } } },
+      localStorage: { getItem: k => kept[k] ?? null }, navigator: { languages: ['zh-CN'] },
+    })
+    return { frame: at['data-frame'], error: message => { on.error({ message }); return reloads } }
+  }
+  const frame = (...a) => open(...a).frame
+  assert.equal(frame('/merchant/stock'), 'office')
+  assert.equal(frame('/zh-Hant/merchant'), 'office')
+  assert.equal(frame('/hq'), 'office')
+  assert.equal(frame('/merchant/stock', undefined, 390), 'phone')
+  assert.equal(frame('/merchant/stock', { session_user: '{}', 'nav_folded:store': '1' }), 'phone', 'the menu folded away')
+  assert.equal(frame('/hq', { session_user: '{}', 'nav_folded:store': '1' }), 'office')
+  assert.equal(frame('/th/work'), 'work')
+  assert.equal(frame('/kitchen'), 'kitchen')
+  for (const p of ['/', '/s/makati', '/mall', '/merchants', '/admin', '/login', '/me']) assert.equal(frame(p), undefined, p)
+  assert.equal(frame('/merchant/stock', {}), undefined, 'not signed in: the sign-in page comes')
+  const p = open('/merchant')
+  assert.equal(p.error('Uncaught TypeError: x is null'), 0)
+  assert.equal(p.error("Uncaught SyntaxError: The requested module './core.js' does not provide an export named 'x'"), 1)
+  assert.equal(p.error("SyntaxError: Importing binding name 'x' is not found."), 1, 'once')
 })

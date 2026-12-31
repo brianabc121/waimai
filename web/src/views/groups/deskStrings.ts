@@ -2,7 +2,6 @@
 import { extend } from '../../i18n'
 
 extend({
-  'grpd.nav': ['客户群', 'Groups'],
   'grpd.sub': ['店里所有人共用；顾客 @店铺会出现在“@我”', 'Shared by the whole store; a customer @-ing the store shows under “@me”'],
   'grpd.search': ['搜索群名', 'Search groups'],
   'grpd.f_all': ['全部', 'All'], 'grpd.f_at': ['@我', '@me'], 'grpd.f_reports': ['有举报', 'Reported'],

@@ -97,14 +97,11 @@ export const orderPill = (s: string) => s === 'draft' ? 'info' : s === 'sent' ? 
 export const LANG_CHOICES = LANGS.map(l => ({ code: l.code, name: l.name }))
 
 extend({
-  'kc.n.buy': ['进货', 'Buying'],
-  'kc.b.sub': ['向供应商订货、退回供应商；订货建议按预警量和标准量算，一个供应商一张', 'Order from suppliers and send goods back; suggestions follow the alert and par levels, one order per supplier'],
   'kc.b.v.suggest': ['订货建议', 'To order'],
   'kc.b.v.orders': ['订货单', 'Orders'],
   'kc.b.v.returns': ['退回供应商', 'Returns'],
   'kc.b.v.suppliers': ['供应商', 'Suppliers'],
   'kc.b.v.dues': ['欠供应商', 'Owed'],
-  'kc.b.market': ['菜市场 / 零买', 'Market / loose buys'],
   'kc.b.market_hint': ['没有固定供应商的东西，现结', 'For what has no supplier of its own; paid on the spot'],
   'kc.b.no_supplier': ['还没定供应商', 'No supplier yet'],
   'kc.b.terms_cash': ['现结', 'Paid on the spot'],
@@ -180,12 +177,10 @@ extend({
   'kc.b.r.price_order': ['按订货单', 'As ordered'],
   'kc.b.r.fee': ['进货杂费（运费等，不摊进单价）', 'Delivery and other fees (not in the unit prices)'],
   'kc.b.r.photos': ['送货单 / 发票照片', 'Delivery note or invoice'],
-  'kc.b.r.photo_add': ['拍照', 'Take a photo'],
   'kc.b.r.up': ['贵了 {pct}', 'Up {pct}'],
   'kc.b.r.fix': ['更正', 'Correct'],
   'kc.b.r.fix_title': ['更正 {no}', 'Correct {no}'],
   'kc.b.r.fix_hint': ['按实际的重新填一遍：原单冲掉、按新的再入一次，原单不改。7 天内可以更正。', 'Fill it in as it really was: the old one is reversed and this goes in again; the old one stays as it was. Possible for 7 days.'],
-  'kc.b.r.fixed': ['{no} 已更正为 {new}', '{no} is corrected by {new}'],
   'kc.b.r.corrects': ['更正 {no}', 'Corrects {no}'],
   'kc.b.r.corrected': ['已被 {no} 更正', 'Corrected by {no}'],
   'kc.b.r.from_order': ['来源 订货单 {no}', 'From order {no}'],
@@ -253,11 +248,6 @@ extend({
   'kc.b.d.k.supplier_return': ['退回', 'Sent back'],
   'kc.b.d.k.supplier_reverse': ['更正冲回', 'Corrected'],
   // settings and moves
-  'kc.set.price': ['进价提醒', 'Price alert'],
-  'kc.set.price_alert': ['比上次进价贵百分之几标黄', 'Mark a price up by this % on the last'],
-  'kc.set.price_hint': ['入库后推送给能看进价的人；设 0 不提醒', 'People who may see costs get a push after the goods are in; 0: no alert'],
-  'kc.mv.receive_back': ['入库更正冲回', 'Goods in corrected'],
-  'kc.mv.supplier_return': ['退回供应商', 'Sent back to supplier'],
   // paying suppliers
   'kc.b.d.k.pay': ['付款', 'Paid'],
   'kc.b.d.k.refund': ['供应商退钱', 'Money back'],
@@ -341,15 +331,6 @@ extend({
   // 一并入库
   'kc.b.r.from_buy': ['员工采购（一并入库）', 'A staff purchase (take in with it)'],
   'kc.b.r.buy_hint': ['钱照旧在员工往来，不记欠供应商', 'The money stays with the staff accounts; nothing owed to a supplier'],
-  'kc.err.SUPPLIER_DISCOUNT_OVER': ['折让不能超过欠款和进货额', 'A discount cannot be more than is owed'],
-  'kc.err.SUPPLIER_REFUND_OVER': ['退的钱不能超过供应商欠店里的', 'Money back cannot be more than the supplier owes the store'],
-  'kc.err.SUPPLIER_UNDO_LATE': ['只能在 7 天内撤销', 'Only within 7 days'],
-  'kc.err.PURCHASE_TAKEN_IN': ['这张采购的东西已经入库了', 'What this purchase bought is in already'],
-  'kc.err.BUY_PERSON': ['选店里的员工（不能是店主）', 'Pick someone of the staff (not the owner)'],
-  'kc.err.SUPPLIER_OWED': ['还欠这个供应商钱，先结清再停用', 'The store still owes this supplier; settle up first'],
-  'kc.err.SUPPLIER_ORDERS': ['发给这家供应商的订货单还没收完（{nos}），先收货或关闭订货单再停用', 'Orders sent to this supplier are not all in ({nos}); take them in or close them first'],
-  'kc.err.STOCK_FIX_LATE': ['入库单只能在 7 天内更正', 'A receipt can be corrected for 7 days only'],
-  'kc.err.STOCK_AMOUNT_BIG': ['第 {n} 行的金额太大了，检查单价和数量', 'Line {n}: the amount is too large; check the price and the quantity'],
 })
 // amountBig: STOCK_AMOUNT_BIG said with the row as the page numbers it (the
 // server counts the rows sent, and the empty ones were not; sentRows.ts).

@@ -110,10 +110,4 @@ extend({
   'kc.rv.pay_tick': ['收货时从钱箱付现结货款', 'Pays cash suppliers from the drawer on delivery'],
   'kc.rv.pay_limit': ['每次最多', 'Up to, each time'],
   'kc.rv.pay_tick_hint': ['只付现结的供应商、要拍收据，记进钱箱和交班点钞', 'Cash suppliers only, with a photo of the receipt; it goes into the drawer and the shift count'],
-  'kc.err.PRICE_REQUIRED': ['有一行没有单价：照送货单填单价或小计；送的要勾“送的，不要钱”', 'A line has no price: write the price or the amount on the delivery note; tick “Given, free” for goods given for nothing'],
-  'kc.err.PAY_PHOTO': ['从钱箱付了钱要拍收据', 'Take a photo of the receipt for money paid from the drawer'],
-  'kc.err.NOTE_PHOTO': ['有不对的，要拍送货单', 'Something is off: take a photo of the delivery note'],
-  'kc.err.REJECT_PHOTO': ['拒收的要拍一张照片', 'Take a photo of what is refused'],
-  'kc.err.PAY_NOT_TOTAL': ['要付这张单的全部金额', 'Pay the whole of this receipt'],
-  'kc.err.PAY_OVER_LIMIT': ['超过你每次能付的上限，让店主付', 'More than you may pay at a time: let the owner pay'],
 })

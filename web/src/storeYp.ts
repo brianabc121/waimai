@@ -9,7 +9,6 @@ import { del, get, newKey, post, put } from './api'
 import { extend } from './i18n'
 import type { PostMedia } from './posts'
 import type { YpFeed, YpFlags, YpHours, YpSaved, YpState } from './yp'
-import './storeYpNav'
 
 export interface YpStats { views: number; reveals: number; navs: number; asks: number; enters: number; orders: number }
 export interface StoreYp {
@@ -48,7 +47,7 @@ export const confirmStoreYp = (bid: number, code: string) => put(`${base(bid)}/y
 // 发到动态 after it was listed, once: the store's plaza post of the day (HY26)
 export const storeYpToFeed = (bid: number, code: string) => post<{ feed: 'in' | 'held' }>(`${base(bid)}/yp/${encodeURIComponent(code)}/feed`, {})
 export const settleStoreYpFlag = (bid: number, code: string, id: number) => put(`${base(bid)}/yp/${encodeURIComponent(code)}/flags/${id}`, {})
-export { ypFlagged } from './storeYpNav'
+export { ypFlagged } from './officeNav'
 // the link the store hands its regulars: the entry, its "推荐这家" at the bottom (HY46)
 export const recLink = (code: string) => `${location.origin}/directory/${code}?rec=1`
 

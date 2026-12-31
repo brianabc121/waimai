@@ -25257,5 +25257,7 @@
  "ks.v.cancel":"{no}, đã hủy",
  "ks.v.no":"số {n}",
  "ks.v.table":"bàn {t}",
- "ks.v.more":"còn {n} đơn nữa"
+ "ks.v.more":"còn {n} đơn nữa",
+ "lz.again":"Mạng yếu, đang thử lại…",
+ "lz.reload":"Vẫn chưa tải được, vui lòng tải lại trang"
 }

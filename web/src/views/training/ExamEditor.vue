@@ -14,7 +14,7 @@ import { errText, trainingBase, type TLibrary, type TRule, type TTarget } from '
 import { examErr, type ExamInput, type ExamManual, type TExam, type TExams } from './exams'
 import './examStrings'
 import './examStrings2'
-import '../../office.css'
+import './dueStrings' // the words of who and until when (trn.must.*)
 
 const props = defineProps<{ id: number }>() // 0: a new one
 const router = useRouter()

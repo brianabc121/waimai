@@ -10,10 +10,13 @@ import { convId, loadInbox, rowLink } from '../../inbox'
 import { findInConv, type ConvHit } from '../../im/find'
 import { cardKey, cardLink, claimFromCard, lookCards, readRefs, type CardRef, type CardView } from '../../cards'
 import MePage from '../me/MePage.vue'
-import CardMessage from '../chat/CardMessage.vue'
 import LinkText from './LinkText.vue'
 import MediaViewer, { type ViewPic } from './MediaViewer.vue'
 import './im.css'
+import { lazyPart } from '../../lazyPart'
+
+// what is on a card brings the directory, events, homes and more: down only where there is one
+const CardMessage = lazyPart(() => import('../chat/CardMessage.vue'), 'card')
 
 const props = defineProps<{ kind: string; id: string }>()
 const router = useRouter()

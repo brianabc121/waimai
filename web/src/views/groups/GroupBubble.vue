@@ -10,10 +10,11 @@ import { t } from '../../i18n'
 import { avatarOf } from '../../posts'
 import { deletedLine, groupImageUrl, quoteLine, whenShort, type GroupMsg } from '../../groups'
 import '../../groupHome' // the line of a post (gh.*)
+import '../../chat' // sending, failed (ch.*)
+import '../../riderChat' // a voice message gone (rc.gone)
 import { roleName, sysLine } from '../../ownGroups'
 import { textPieces } from '../../textPieces'
 import type { StickerSide, StickerView } from '../../stickers'
-import CardMessage from '../chat/CardMessage.vue'
 import StickerMsg from '../chat/StickerMsg.vue'
 import PerkCard from './PerkCard.vue'
 import OwnPollCard from './OwnPollCard.vue'
@@ -26,6 +27,10 @@ import ChatVideoMsg from '../../video/ChatVideoMsg.vue'
 import { clock } from '../../video/plan'
 import '../../video/chatStrings' // cv.*: a video's words
 import '../../im/receipt' // the words of reading (rcp.*)
+import { lazyPart } from '../../lazyPart'
+
+// what is on a card brings the directory, events, homes and more: down only where there is one
+const CardMessage = lazyPart(() => import('../chat/CardMessage.vue'), 'card')
 
 const props = defineProps<{
   m: GroupMsg

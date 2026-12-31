@@ -52,40 +52,45 @@ export interface Catalog {
 
 const KEY = 'hm.fh.cat.'
 const AGAIN = 30 * 60 * 1000 // ask again after half an hour
+// in memory by side and language: the catalog comes with the texts of the
+// page's language only (docs/MERCHANT_PERF_DESIGN.md SD6)
 const mem: Record<string, { cat: Catalog; at: number } | undefined> = {}
 const asking: Record<string, Promise<Catalog | null> | undefined> = {}
 
-function stored(side: string): { etag: string; cat: Catalog } | null {
+interface Stored { etag: string; cat: Catalog; lang?: string }
+function stored(side: string): Stored | null {
   try { return JSON.parse(localStorage.getItem(KEY + side) ?? 'null') } catch { return null }
 }
 
 // catalog is the side's catalog: from memory, else the browser's copy while
 // the server is asked, else the server. null when there is none to be had.
 export function catalog(side: string, fresh = false): Promise<Catalog | null> {
-  const m = mem[side]
+  const lang = shown.value, at = side + '.' + lang, m = mem[at]
   if (m && !fresh && Date.now() - m.at < AGAIN) return Promise.resolve(m.cat)
-  return asking[side] ??= ask(side).finally(() => { asking[side] = undefined })
+  return asking[at] ??= ask(side, lang).finally(() => { asking[at] = undefined })
 }
 
-async function ask(side: string): Promise<Catalog | null> {
-  const old = stored(side)
+async function ask(side: string, lang: string): Promise<Catalog | null> {
+  // the browser's copy, of this language; of another one only when the
+  // server cannot be asked: what is missing in it shows in English
+  const kept = stored(side), old = kept?.lang === lang ? kept : null
   try {
-    const r = await fetch('/api/v1/help/catalog?side=' + encodeURIComponent(side), {
+    const r = await fetch(`/api/v1/help/catalog?side=${encodeURIComponent(side)}&lang=${lang}`, {
       credentials: 'same-origin',
       headers: { 'X-Requested-With': 'waimai-web', ...(old?.etag ? { 'If-None-Match': old.etag } : {}) },
     })
-    if (r.status === 304 && old) return keep(side, old.cat, old.etag)
+    if (r.status === 304 && old) return keep(side, lang, old.cat, old.etag)
     if (!r.ok) return old?.cat ?? null
     const cat = await r.json() as Catalog
-    return keep(side, cat, r.headers.get('ETag') ?? '')
+    return keep(side, lang, cat, r.headers.get('ETag') ?? '')
   } catch {
-    return old?.cat ?? mem[side]?.cat ?? null
+    return old?.cat ?? mem[side + '.' + lang]?.cat ?? kept?.cat ?? null
   }
 }
 
-function keep(side: string, cat: Catalog, etag: string): Catalog {
-  mem[side] = { cat, at: Date.now() }
-  try { localStorage.setItem(KEY + side, JSON.stringify({ etag, cat })) } catch { /* full: memory will do */ }
+function keep(side: string, lang: string, cat: Catalog, etag: string): Catalog {
+  mem[side + '.' + lang] = { cat, at: Date.now() }
+  try { localStorage.setItem(KEY + side, JSON.stringify({ etag, cat, lang })) } catch { /* full: memory will do */ }
   return cat
 }
 

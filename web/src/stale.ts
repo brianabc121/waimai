@@ -10,7 +10,8 @@ const KEY = 'stale-reload-at'
 
 export function isChunkError(err: unknown): boolean {
   const m = String((err as { message?: string })?.message ?? err)
-  return /Failed to fetch dynamically imported module|error loading dynamically imported module|Importing a module script failed|Unable to preload CSS|Loading (CSS )?chunk .* failed/i.test(m)
+  // "does not provide an export": a page's file and core.js of two builds (scripts/core.mjs)
+  return /does not provide an export|Importing binding name|Failed to fetch dynamically imported module|error loading dynamically imported module|Importing a module script failed|Unable to preload CSS|Loading (CSS )?chunk .* failed/i.test(m)
 }
 
 export function reloadOnce(target?: string): boolean {
@@ -21,6 +22,17 @@ export function reloadOnce(target?: string): boolean {
   if (target && target !== location.pathname + location.search + location.hash) location.assign(target)
   else location.reload()
   return true
+}
+
+// replaced asks the server whether its page is still this one: the entry
+// script's name changes with every build. False when it does not answer.
+export async function replaced(): Promise<boolean> {
+  const mine = document.querySelector('script[type="module"][src*="/assets/"]')?.getAttribute('src')
+  if (!mine) return false
+  try {
+    const r = await fetch(location.href, { cache: 'no-store', credentials: 'same-origin', headers: { accept: 'text/html' } })
+    return r.ok && !(await r.text()).includes(mine)
+  } catch { return false }
 }
 
 export function watchStaleBuild(router: Router) {
@@ -34,7 +46,12 @@ export function watchStaleBuild(router: Router) {
   // Vite reports a failed load of a split file here; preventDefault keeps it
   // from also being thrown when the page is being reloaded anyway.
   window.addEventListener('vite:preloadError', e => {
-    if (reloadOnce(opening)) e.preventDefault()
+    if (opening) { if (reloadOnce(opening)) e.preventDefault(); return }
+    // A part of the page that is open, such as the dialog of a refund
+    // (lazyPart.ts, which tries again): someone may be in the middle of
+    // something, so the page is loaded again only when a newer version is
+    // out, not for a bad connection.
+    void replaced().then(yes => { if (yes) reloadOnce() })
   })
   // A screen whose file is gone: open that screen again on the new build.
   router.onError((err, to) => {

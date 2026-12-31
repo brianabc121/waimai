@@ -15,8 +15,9 @@ import { useRoute, useRouter } from 'vue-router'
 import { intlTag, t } from '../i18n'
 import { money } from '../moneyFmt'
 import { currentRole, session } from '../session'
+import { postsNew } from '../officeNav'
 import { brandsHere, multiBrand, useBrandPick } from '../brands'
-import { appealStore, communityError, deletePost, deleteStoreComment, foldComment, pinPost, postsNew, reachWords, REPORT_REASONS, reportComment, seenComments,
+import { appealStore, communityError, deletePost, deleteStoreComment, foldComment, pinPost, reachWords, REPORT_REASONS, reportComment, seenComments,
   storeComments, storePosts, storeReply, type FeedPost, type PostAction, type PostComment, type StorePostList } from '../posts'
 import BrandSeg from './brands/BrandSeg.vue'
 import PostCompose from './feed/PostCompose.vue'

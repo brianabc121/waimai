@@ -4,6 +4,7 @@ import type { BranchRole, Entry, HQRole, User } from './types'
 import { signOut } from './retry'
 import { t } from './i18n'
 import { signedOut } from './signedOut'
+import { lazy } from './lazy'
 import { photoKeysToDrop, photoTasks } from './views/work/photoKeys'
 import { opsKey } from './views/work/opqueue'
 
@@ -255,7 +256,7 @@ async function leave(): Promise<boolean> {
   } catch { /* private mode */ }
   let work: typeof import('./views/work/leave') | null = null
   if (photos || steps) {
-    work = await import('./views/work/leave').catch(() => null) ?? null
+    work = await lazy.leave().catch(() => null) ?? null
     // the page part did not load: no signal, or a newer version is out and
     // its file is gone (stale.ts). Photos of theirs would be deleted without
     // a word, so they stay signed in and try again (review bea0966

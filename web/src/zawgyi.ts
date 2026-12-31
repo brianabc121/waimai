@@ -3,6 +3,8 @@
 // writer's phone but turns into nonsense for everyone else. Whenever anyone
 // saves Burmese or sends it in a chat, Google's myanmar-tools model checks each
 // text and Zawgyi is converted to Unicode before it is sent.
+import { lazy } from './lazy.ts'
+
 const burmese = /[က-႟]/
 
 // Above this the model is sure the text is Zawgyi (Google's recommended cut-off).
@@ -23,7 +25,7 @@ function withBuffer<T>(make: () => T): T {
 
 // The model is about 90 KB, so it loads only when a write carries Burmese.
 function load(): Promise<Tools> {
-  return tools ??= import('myanmar-tools').then(mod => {
+  return tools ??= lazy.myanmar().then(mod => {
     const m = (mod as any).default ?? mod // CommonJS package
     const d = withBuffer(() => new m.ZawgyiDetector()), c = new m.ZawgyiConverter()
     return { detect: (s: string) => d.getZawgyiProbability(s), convert: (s: string) => c.zawgyiToUnicode(s) }

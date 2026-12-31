@@ -10,7 +10,6 @@ extend({
   'bk.c.minors': ['有未满 18 岁的客人，会有家长陪同', 'Someone under 18 is coming, with a parent'],
 
   // the service board (排钟板)
-  'bk.dk.title': ['排钟板', 'Service board'],
   'bk.dk.sub': ['谁在等、哪位{word}有空、房间怎样，一屏看完', 'Who is waiting, which {word} is free, how the rooms are: all on one screen'],
   'bk.dk.anyone': ['谁都行', 'Anyone'], 'bk.dk.asked_for': ['指定 {name}', 'Asked for {name}'], 'bk.dk.given': ['安排给 {name}', 'Given to {name}'],
   'bk.dk.gender_f': ['要女{word}', 'A female {word}'], 'bk.dk.gender_m': ['要男{word}', 'A male {word}'],

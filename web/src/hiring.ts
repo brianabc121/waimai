@@ -1,6 +1,5 @@
 // The store's side of 求职招聘 (docs/SECONDHAND_JOBS_DESIGN.md §7.2, §7.5):
 // "员工 → 招聘" with its jobs and applications, and the texts of those pages.
-import { ref } from 'vue'
 import { ApiError, del, get, newKey, post, put } from './api'
 import { extend, money, t } from './i18n'
 import { jobError, type DealSide, type DealView, type GigDate, type HireCategory, type HireIndustry, type JobDetail, type JobLang, type JobShift, type SeekerCard } from './jobs'
@@ -77,9 +76,6 @@ export const hireSeen = (bid: number) => post(hb(bid) + '/seen')
 export const hireActions = (bid: number) => get<{ actions: ModAction[] }>(hb(bid) + '/actions')
 export const hireAppeal = (bid: number, id: number, text: string) => post(hb(bid) + `/actions/${id}/appeal`, { text })
 
-// new applications, for the side bar
-export const hireNew = ref(0)
-
 export const blankJob = (f: JobForm): JobIn => ({
   brand_id: f.brand_ids[0] ?? 0, category: (f.categories.find(c => c.industry === f.industry) ?? f.categories[0])?.code ?? 'waiter', title: '', kind: 'full', headcount: 1, pay_min: 0, pay_max: 0,
   pay_unit: 'day', pay_note: '', shifts: [], hours_note: '', days_week: 0, hours_week: 0, perks: [], langs: [], experience: 'any', permit: '',
@@ -124,7 +120,6 @@ export function hireError(e: unknown): string {
 }
 
 extend({
-  'hr.nav': ['招聘', 'Hiring'],
   'hr.intro': ['给本店招人：发职位，附近找工作的人在商城“求职招聘”里看到；看投递、约面试，录用后直接加为员工。', 'Hire for this store: jobs show in the mall\'s Jobs channel; read applications, set interviews, and add who you hire as staff.'],
   'hr.tab.jobs': ['职位', 'Jobs'], 'hr.tab.apps': ['应聘', 'Applications'], 'hr.new': ['发职位', 'Post a job'],
   'hr.off_until': ['平台暂停了本店发职位，到 {day}。点单不受影响。', 'The platform stopped this store posting jobs until {day}. Ordering goes on.'],

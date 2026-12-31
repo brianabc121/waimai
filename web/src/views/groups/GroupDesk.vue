@@ -31,7 +31,6 @@ import { couponTitle } from '../../coupons'
 import '../../officeStrings'
 import BrandSeg from '../brands/BrandSeg.vue'
 import BrandTag from '../brands/BrandTag.vue'
-import CardMessage from '../chat/CardMessage.vue'
 import CardPicker from '../chat/CardPicker.vue'
 import StickerBig from '../chat/StickerBig.vue'
 import StickerLock from '../chat/StickerLock.vue'
@@ -54,6 +53,11 @@ import CustomerMoments from '../chat/CustomerMoments.vue'
 import '../chat/customercard.css'
 import type { CustomerCardData } from '../../customerCard'
 import { deskMoments, deskPick, pinGroupPost, type DeskMoments, type HomeItem } from '../../groupHome'
+import '../../riderChat'
+import { lazyPart } from '../../lazyPart'
+
+// what is on a card brings the directory, events, homes and more: down only where there is one
+const CardMessage = lazyPart(() => import('../chat/CardMessage.vue'), 'card')
 
 const route = useRoute(), router = useRouter()
 const bid = session.branchId!

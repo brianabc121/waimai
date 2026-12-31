@@ -4,7 +4,6 @@
 // what it brought, and customers' meetups held at the store (HZ49). The
 // host's tools (its list of people, checking in, calling off) are the
 // customer's with the store's path (meetups.ts, bid). Texts are hz.sm.*.
-import { ref } from 'vue'
 import { get, newKey, post, put } from './api'
 import { extend } from './i18n'
 import type { MeetupCard, MeetupGroupPeople, MeetupIn, SavedMeetup } from './meetups'
@@ -33,8 +32,7 @@ export const storeMeetupStats = (bid: number, id: number) => get<MeetupStats>(`$
 export const storeMeetupFeed = (bid: number, id: number) => post<{ feed: string }>(`${B(bid)}/${id}/feed`, {}, { 'Idempotency-Key': newKey() })
 export const storeReportMeetup = (bid: number, id: number, reason: string, note: string) =>
   post(`${B(bid)}/${id}/report`, { reason, note }, { 'Idempotency-Key': newKey() })
-// the dot on the menu (HZ49): customers' meetups at the store since it last looked
-export const meetupsHereNew = ref(0)
+// (the dot on the menu, HZ49, is officeNav.ts's meetupsHereNew: customers' meetups at the store since it last looked)
 // its group, the brand's (docs/MEETUP_GROUP_DESIGN.md HZ89)
 export const setStoreMeetupGroup = (bid: number, id: number, on: boolean, how: { ask?: boolean; hours?: number } = {}) =>
   post(`${B(bid)}/${id}/group`, { on, ...how }, { 'Idempotency-Key': newKey() })
@@ -45,7 +43,6 @@ export const storeDecideMeetupGroupAsk = (bid: number, id: number, rid: number, 
 export const storeMeetupsSeen = (bid: number) => post(`${S(bid)}/meetup-seen`, {})
 
 extend({
-  'hz.sm.nav': ['活动召集', 'Events'],
   'hz.sm.intro': ['大家到点一起来，人够了就办', 'People come together at a time; it is on once enough sign up'],
   'hz.sm.new': ['发起活动', 'Start an event'], 'hz.sm.edit': ['改活动', 'Change the event'], 'hz.sm.copy': ['复制一个', 'Copy'],
   'hz.sm.crumb': ['活动召集', 'Events'],

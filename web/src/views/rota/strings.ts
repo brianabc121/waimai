@@ -4,7 +4,6 @@
 import { extend } from '../../i18n'
 
 extend({
-  'ro.nav': ['排班', 'Rota'],
   'ro.sub': ['一周一张。用班次一点就排；请假批了自动盖上；空出来的班给同岗位的人顶。服务店的服务人员也排在这里，预约空档按这张表算。',
     'One sheet a week. Tap a shift to put someone on; approved leave shows by itself; a shift given up goes to someone of the post. People who serve guests are on it too, and bookings follow it.'],
   'ro.tab.week': ['这一周', 'This week'],
@@ -22,8 +21,6 @@ extend({
   'ro.legend_shifts': ['班次（设置 → 班次）：', 'Shifts (Settings → Shifts):'],
   'ro.legend_hours': ['营业时间：', 'Opening hours:'],
   'ro.hours': ['营业时间', 'Opening hours'],
-  'ro.all_day': ['全天', 'All day'],
-  'ro.next_day': ['次日 {at}', '{at} next day'],
   'ro.leave': ['请假', 'Leave'],
   'ro.open': ['空班', 'Open shift'],
   'ro.ask': ['请假待批', 'Leave asked'],
@@ -188,10 +185,6 @@ extend({
   'ro.att.legend_late': ['下划线：迟到或早退', 'Underlined: late or early'],
   'ro.att.legend_absent': ['排了班没来', 'On the rota, did not come'],
   // the work summaries
-  'ro.tally.leave': ['请假 {n} 天', 'Leave {n} d'],
-  'ro.tally.late': ['迟到 {n} 次', 'Late ×{n}'],
-  'ro.tally.early': ['早退 {n} 次', 'Early ×{n}'],
-  'ro.tally.absent': ['缺勤 {n} 次', 'Absent ×{n}'],
   'ro.tally.col': ['请假和考勤', 'Leave and attendance'],
   // errors
   'ro.e.NOT_FOUND': ['找不到这个人或这个班，可能刚被改过，刷新一下', 'Not found; it may have just changed. Refresh'],

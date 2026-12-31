@@ -66,7 +66,6 @@ export interface QueueScreen { id: number; name: string; mode: 'tea' | 'restaura
   pair_expires_at: string | null; created_at: string }
 
 extend({
-  'qu.nav': ['排队叫号', 'Queue'],
   'qu.sub': ['发号、叫号、入座、插队；有空桌时自动推荐该叫谁', 'Give numbers, call, seat and reorder; free tables suggest whom to call'],
   'qu.tab.line': ['排队叫号', 'Queue'],
   'qu.tab.pickup': ['取餐叫号', 'Pickup numbers'],
@@ -117,7 +116,6 @@ extend({
   'qu.soon': ['快空的桌', 'Freeing up soon'],
   'qu.no_free': ['现在没有空桌', 'No free tables now'],
   'qu.seats': ['{n} 座', '{n} seats'],
-  'qu.held': ['留给 {no}', 'Held for {no}'],
   'qu.dining': ['用餐 {n} 分钟', 'Dining {n} min'],
   'qu.sug': ['推荐 {no}：{n} 人，等了 {m} 分钟', 'Suggested {no}: {n} guests, waited {m} min'],
   'qu.sug_up': ['可升桌：{no} 等了 {m} 分钟，这桌型没人等', 'Upgrade: {no} waited {m} min and nobody waits for this size'],

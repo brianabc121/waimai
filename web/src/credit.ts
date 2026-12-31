@@ -52,9 +52,7 @@ export function creditErr(e: unknown): string {
 
 extend({
   // role permissions
-  'rp.p.wallet.refund': ['退到店铺余额', 'Refund into store balances'],
   'rp.d.wallet.refund': ['按商品退款时把钱存进顾客在本店的余额；超过店主设的限额要经理或店主授权', "Put a refund into the customer's balance at this store; above the owner's limits a manager or the owner approves"],
-  'rp.p.wallet.view': ['看店铺余额', 'See store balances'],
   'rp.d.wallet.view': ['看顾客在本店的余额、变动记录和提醒', 'See what customers hold here, the history and the alerts'],
   // the refund sheet
   'sc.r.dest': ['退到哪里', 'Where it goes'],
@@ -78,7 +76,6 @@ extend({
   'sc.s.balance': ['顾客在本店余额 {s}', 'Balance at this store {s}'],
   'sc.s.ok': ['用余额付款', 'Pay from the balance'], 'sc.s.done': ['已用店铺余额付 {s}', '{s} paid from the store balance'],
   // the store's page
-  'sc.p.title': ['店铺余额', 'Store balances'],
   'sc.p.hint': ['顾客在本店的余额是店铺欠顾客的钱：退款存进去，顾客下单时用掉。只能在本店用，不能提现。', 'Balances here are money the store owes customers: refunds go in, orders spend them. Only at this store, never paid out.'],
   'sc.p.owed': ['顾客余额合计', 'Customers hold'], 'sc.p.customers': ['{n} 位顾客', '{n} customers'],
   'sc.p.in': ['存入', 'Refunded in'], 'sc.p.used': ['已用', 'Spent'], 'sc.p.revoked': ['撤回', 'Revoked'],

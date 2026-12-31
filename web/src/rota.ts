@@ -1,6 +1,6 @@
 // The rota (docs/STAFF_REQUEST_DESIGN.md §6.2): the shapes the back office's
 // "员工 → 排班" and the workbench's "我的排班" read, and how a shift is said.
-import { has, t } from './i18n'
+import { extend, has, t } from './i18n'
 
 export interface RotaSpan { start: number; end: number; label: string; post: string }
 export interface RotaShift extends RotaSpan {
@@ -91,6 +91,12 @@ export function rotaError(e: unknown): string {
   return has(k) ? t(k) : err.message ?? String(e)
 }
 
+extend({
+  'ro.tally.leave': ['请假 {n} 天', 'Leave {n} d'],
+  'ro.tally.late': ['迟到 {n} 次', 'Late ×{n}'],
+  'ro.tally.early': ['早退 {n} 次', 'Early ×{n}'],
+  'ro.tally.absent': ['缺勤 {n} 次', 'Absent ×{n}'],
+})
 // What the work summaries add per person (§6.5, §6.9): days of leave in the
 // period and the times late, early, absent; only the ones that happened.
 export interface StaffTally { leave_days: number; late: number; early: number; absent: number }
@@ -102,3 +108,9 @@ export function tallyText(x: StaffTally): string {
   if (x.absent) parts.push(t('ro.tally.absent', { n: x.absent }))
   return parts.join(' · ')
 }
+
+// how a shift is said, wherever it is (the requests, the tables of the staff)
+extend({
+  'ro.all_day': ['全天', 'All day'],
+  'ro.next_day': ['次日 {at}', '{at} next day'],
+})

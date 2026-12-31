@@ -43,5 +43,4 @@ extend({
   'kc.wq.expiring': ['临期和过期', 'Near and past expiry'],
   'kc.wq.again': ['再报一笔', 'Write off another'],
   'kc.wq.ok': ['完成', 'Done'],
-  'kc.err.WASTE_UNDO_LATE': ['过了 10 分钟，要找经理撤销', 'Past 10 minutes: a manager undoes it'],
 })

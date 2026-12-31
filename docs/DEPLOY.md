@@ -246,6 +246,8 @@ docker compose ps
 
 迁移会自动执行。升级时接口会重启几秒钟，打开的页面会自动重连并刷新。旧接口收到停止信号后不再接新请求，但会等正在处理的请求（比如正在结账的）做完再退出，最多等 25 秒（`docker-compose.yml` 给 api 设了 `stop_grace_period: 30s`；自己写编排文件的话也要留够 30 秒）。尽量在非营业时间升级。
 
+**用了自己的 `deploy/nginx.conf` 的**（用仓库里的不用管，构建时一起换）：2026-12-31 起网页的公用程序固定叫 `/assets/core.js`，名字不随版本变，要单独一条 `location = /assets/core.js`，回 `Cache-Control: no-cache`，照仓库的 `deploy/nginx.conf` 加上。漏了它，这个文件会跟着别的文件一起被浏览器存一年，发版以后顾客和员工的旧文件配新页面，页面打不开；`deploy/security-headers.conf` 里内联脚本的哈希也要一起换。**放在多台服务器上的**，先把新的静态文件发到每一台，再切网页；前面挂了 CDN 的，`/assets/core.js` 设成不缓存，或发版后清掉这一个地址。
+
 **回滚**：数据库迁移只向前，不自动回退。如果新版本有问题，先 `git checkout` 回上一个版本并重新 `docker compose up -d --build`。如果新版本的迁移和旧代码不兼容，用升级前的备份恢复。
 
 **余额账本**（docs/BALANCE_CHECK.md）：顾客的退款余额、储值、平台余额都是钱，账本只能追加，只能通过数据库函数 `wallet_post_journal` 记账。不要用 SQL 直接改 `wallet_accounts`、`wallet_journals`、`wallet_postings`；要调整走商家后台的退款、撤回、退储值，或平台后台的调整。`APP_SECRET` 也用来给短信验证码做签名，换了以后没用完的余额验证码会失效（5 分钟内重发即可）。

@@ -1,7 +1,6 @@
 // Store posts and the community under them (docs/FEED_PLAZA_DESIGN.md):
 // what the pages read and send, and the texts customers and stores see.
 import type { OpsSrc, OpsTag } from './ops'
-import { ref } from 'vue'
 import { ApiError, del, get, newKey, post, put } from './api'
 import { extend, intlTag, t } from './i18n'
 import type { CardRef, CardView } from './cards'
@@ -251,8 +250,6 @@ export const foldComment = (bid: number, id: number, on: boolean) => post(`${bas
 export const deleteStoreComment = (bid: number, id: number) => del(`${base(bid)}/post-comments/${id}`)
 export const reportComment = (bid: number, id: number, reason: string, note: string) => post(`${base(bid)}/post-comments/${id}/report`, { reason, note })
 export const seenComments = (bid: number) => post(`${base(bid)}/post-seen`)
-// new comments under the store's posts, for the side bar
-export const postsNew = ref(0)
 export const storeActions = (bid: number) => get<{ actions: ModAction[] }>(`${base(bid)}/post-actions`)
 export const appealStore = (bid: number, id: number, text: string) => post(`${base(bid)}/post-actions/${id}/appeal`, { text })
 export const postNudge = (bid: number) => get<PostNudge>(`${base(bid)}/post-nudge`)
@@ -467,7 +464,6 @@ extend({
   'fd.ap.open': ['申诉审核中', 'Appeal being reviewed'], 'fd.ap.upheld': ['申诉未通过', 'Appeal turned down'], 'fd.ap.overturned': ['申诉通过，已恢复', 'Appeal upheld: undone'],
   'fd.lifted': ['已解除', 'Lifted'],
   // the store's page (§5)
-  'ps.nav': ['店铺动态', 'Store posts'],
   'ps.intro': ['像朋友圈一样发新品、特价和活动。顾客在点单页“动态”里看到，可以点赞和评论。', 'Post new items, specials and events like a moments feed. Customers see them under "Posts" on your page and can like and comment.'],
   'ps.new': ['发动态', 'New post'], 'ps.edit': ['编辑动态', 'Edit post'],
   'ps.brand': ['品牌', 'Brand'], 'ps.also': ['同时发到其他品牌（每个品牌各一条）', 'Also post to other brands (one each)'],

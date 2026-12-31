@@ -23,7 +23,7 @@ import '../../hqInterstore'
 import '../../hqSettings'
 // the words of 平台服务费 in the menu: it read "fw.nav" until the fee page was opened (review d70f746 F06…F09b-11)
 import '../../fees'
-import '../../tgNav'
+import '../../officeNav'
 import '../openapi/openApiStrings'
 import { useShell } from '../../shell'
 import FeeLockBar from '../FeeLockBar.vue'

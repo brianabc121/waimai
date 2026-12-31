@@ -68,7 +68,7 @@ func (f *learnFix) tipOf(entry string) (id int64, status, why, page string) {
 
 func (f *learnFix) catalog() string {
 	f.t.Helper()
-	b, _, err := f.a.HelperCatalog(f.ctx, "merchant")
+	b, _, err := f.a.HelperCatalog(f.ctx, "merchant", "")
 	noErr(f.t, err)
 	return string(b)
 }

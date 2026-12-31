@@ -8,7 +8,6 @@ import { currentRole } from './session'
 import type { BrandRef } from './types'
 
 extend({
-  'br.nav': ['品牌', 'Brands'],
   'br.title': ['品牌', 'Brands'],
   'br.sub': ['一个门店 = 一个厨房；下面挂一个堂食品牌和多个外卖品牌', 'One store is one kitchen, with one dine-in brand and several delivery brands'],
   'br.store_note': ['厨房、员工、桌台、骑手、钱箱、配送范围由各品牌共用', 'The kitchen, staff, tables, riders, cash drawer and delivery area are shared by the brands'],
@@ -65,7 +64,6 @@ extend({
   'sp.whole_store': ['整个门店', 'The whole store'],
   'as.about_brand': ['商家问的是这个品牌', 'The store is asking about this brand'],
   'as.brands': ['品牌', 'Brands'],
-  'ch.from_brand': ['顾客从这个品牌发来', 'Customer wrote to this brand'],
   'br.map_color': ['地址点按品牌上色（热力图按总单量）', 'Colour dots by brand (the heat is every brand)'],
   'br.platform_owe': ['平台应收', 'Platforms owe'],
   'br.pf_hint': ['每个品牌在外卖平台上是一家单独的店：平台店铺号、佣金、加价各填各的。手填的平台商品价只用于主品牌，其他品牌按品牌价加价。', 'Each brand is a shop of its own on the platforms, with its own shop ID, commission and markup. Platform prices typed by hand are the main brand\'s; other brands mark up their own prices.'],

@@ -88,6 +88,15 @@ done
 ok "compressed behind Caddy"
 curl -s "${caddy[@]}" "$web/$js" | cmp -s - "$tmp/html/$js.gz" || fail "$js is compressed at each request, not at the build"
 ok "scripts are sent as compressed at the build"
+# the shared code keeps its name from build to build: asked about each time,
+# and not sent again while it is the same (web/scripts/core.mjs)
+head=$(curl -s -o /dev/null -D - "${caddy[@]}" "$web/assets/core.js" | tr -d '\r')
+grep -qi '^cache-control: no-cache$' <<<"$head" || fail "browsers would keep an old assets/core.js"
+grep -qi '^content-security-policy: ' <<<"$head" || fail "assets/core.js lost the security headers"
+etag=$(sed -n 's/^etag: //Ip' <<<"$head")
+[ -n "$etag" ] && [ "$(status "${caddy[@]}" -H "If-None-Match: $etag" "$web/assets/core.js")" = 304 ] || fail "assets/core.js is sent again though it is the same"
+[ "$(status "$web/assets/gone-12345678.js")" = 404 ] || fail "a file of an earlier build is not a 404"
+ok "assets/core.js is asked about each time and sent once"
 [ -z "$(encoding "${caddy[@]}" "$web/api/v1/x/events")" ] || fail "the live stream is compressed (it would be held back)"
 ok "the live stream is not compressed"
 

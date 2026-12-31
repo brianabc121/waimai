@@ -53,14 +53,11 @@ export const bpSigned = (bp: number | null | undefined) =>
   bp == null ? '—' : (bp > 0 ? '+' : bp < 0 ? '−' : '') + (Math.abs(bp) / 100).toFixed(1) + '%'
 
 extend({
-  'kc.n.report': ['报表', 'Reports'],
-  'kc.rp.sub': ['两次盘点之间该用多少、实际用了多少、说不清的有多少；进销存、毛利、损耗、进价。只读，不改任何订单金额', 'What should have been used between two counts, what was used and what nobody can explain; stock flow, margins, waste, prices. Read only: no order amount changes'],
   'kc.rp.v.gap': ['理论 vs 实际', 'Should vs used'],
   'kc.rp.v.flow': ['进销存汇总', 'Stock flow'],
   'kc.rp.v.margin': ['商品成本和毛利', 'Cost and margin'],
   'kc.rp.v.waste': ['损耗', 'Waste'],
   'kc.rp.v.buy': ['进货和进价', 'Buying and prices'],
-  'kc.rp.export': ['导出 Excel', 'Export Excel'],
   'kc.rp.p.this_week': ['本周', 'This week'],
   'kc.rp.p.last_week': ['上周', 'Last week'],
   'kc.rp.p.this_month': ['本月', 'This month'],

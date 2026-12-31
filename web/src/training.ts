@@ -211,7 +211,6 @@ export function trText(r: TRead, key: string, orig: string | undefined, original
 }
 
 extend({
-  'trn.nav': ['培训手册', 'Training'],
   'trn.title': ['培训手册', 'Training manuals'],
   'trn.sub': ['把做法、流程和店规做成手册给员工看：文档、视频、一步一步的图文都可以。员工在工作台“学习”里看。',
     'Turn recipes, routines and house rules into manuals for your staff: documents, videos or step-by-step pictures. Staff read them under "Learn" on the workbench.'],

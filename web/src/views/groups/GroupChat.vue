@@ -27,7 +27,6 @@ import {
   leaveGroup, quoteLine, quoteOf, reactGroupMsg, recallGroupMsg, remindGroupPerk, reportInGroup, sendToGroup, speakLine, tapGroupMsg, unhideInGroup, voteGroupPoll, whyLine, type GroupMsg, type GroupSend,
   type GroupView, type PerkView,
 } from '../../groups'
-import CardMessage from '../chat/CardMessage.vue'
 import CardPicker from '../chat/CardPicker.vue'
 import StickerBig from '../chat/StickerBig.vue'
 import StickerPanel from '../chat/StickerPanel.vue'
@@ -70,6 +69,10 @@ import MsgMenu, { type MenuItem } from '../im/MsgMenu.vue'
 import { RECALL_MS } from '../../im/press'
 import { countReacts, useMsgActions, useUnsent } from '../../im/actions'
 import { sendKey } from '../../im/prefs'
+import { lazyPart } from '../../lazyPart'
+
+// what is on a card brings the directory, events, homes and more: down only where there is one
+const CardMessage = lazyPart(() => import('../chat/CardMessage.vue'), 'card')
 
 const props = defineProps<{ id: string }>()
 const route = useRoute(), router = useRouter()

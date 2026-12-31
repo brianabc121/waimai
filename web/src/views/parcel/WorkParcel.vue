@@ -13,6 +13,7 @@ import ParcelOrdersView from './ParcelOrdersView.vue'
 import ParcelBatchesView from './ParcelBatchesView.vue'
 import ParcelArrivalsView from './ParcelArrivalsView.vue'
 import '../../parcel'
+import '../../officeNav' // the names of its tabs, as in the desk's menu (jy.n.*)
 
 const props = defineProps<{ page: 'desk' | 'pack' | 'batches' | 'arrivals' }>()
 const router = useRouter()

@@ -33,13 +33,17 @@ export async function setupWorkbench() {
 
 // The first visit loads before the service worker is in charge, so hand it
 // the page and the files this visit used. After that it keeps them itself.
+// core.js keeps its name from build to build (scripts/core.mjs): always anew,
+// as this page's own (public/sw.js coreOf).
 async function saveShell() {
   try {
     await navigator.serviceWorker.ready
     const cache = await caches.open('work-shell-v1')
     const files = performance.getEntriesByType('resource').map(e => new URL(e.name))
       .filter(u => u.origin === location.origin && u.pathname.startsWith('/assets/')).map(u => u.pathname)
-    await Promise.all([cache.add('/work'), ...[...new Set(files)].map(async f => (await cache.match(f)) || cache.add(f))])
+    const core = '/assets/core.js'
+    const keepCore = async () => { const r = await fetch(core); if (r.ok) await cache.put(core + '?of=/work', r) }
+    await Promise.all([cache.add('/work'), keepCore(), ...[...new Set(files)].filter(f => f !== core).map(async f => (await cache.match(f)) || cache.add(f))])
   } catch { /* offline opening just will not work yet */ }
 }
 

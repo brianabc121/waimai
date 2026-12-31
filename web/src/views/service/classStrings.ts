@@ -27,7 +27,7 @@ extend({
   'cl.err.PACK_REFUNDED': ['扣次用的卡已经退了，不能撤销', 'The card this use came from was given back already'],
 
   // the store's timetable (商家“课表”)
-  'cl.d.nav': ['课表', 'Timetable'], 'cl.d.title': ['课表', 'Timetable'],
+  'cl.d.title': ['课表', 'Timetable'],
   'cl.d.sub': ['开课前 {wait} 小时候补截止，开课前 {late} 小时内取消算迟取消。', 'The waitlist closes {wait} h before a class. Cancelling within {late} h counts as late.'],
   'cl.d.deduct_on': ['迟取消和缺席扣一次卡。', 'A late cancel or a miss takes a use of the card.'],
   'cl.d.deduct_off': ['迟取消和缺席不扣卡。', 'A late cancel or a miss takes nothing.'],

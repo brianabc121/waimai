@@ -62,7 +62,6 @@ export interface FeePeriod {
 }
 
 extend({
-  'fw.nav': ['平台服务费', 'Platform service fee'],
   'fw.hint': ['顾客在商城下的单、用店铺链接下的单，订单完成后按费率记一笔平台服务费，先欠着，之后统一付给平台。这笔钱不从订单金额和营业额里扣；完成后退款，平台服务费按比例退回。',
     'Orders placed in the mall and through your store link owe the platform a service fee once they are completed. It is owed now and paid to the platform later; it is not taken off the order or your sales. A refund after completion gives the fee back in proportion.'],
   'fw.due': ['现在欠平台', 'Owed to the platform'], 'fw.prepaid': ['预存还有', 'Paid ahead'],

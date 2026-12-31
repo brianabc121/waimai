@@ -8,6 +8,7 @@ import { get } from '../api'
 import { latest } from '../retry'
 import { type FeePeriod } from '../fees'
 import { money, t } from '../i18n'
+import '../fees'
 
 const props = defineProps<{ bid: number; from: string; to: string }>()
 const p = ref<FeePeriod | null>(null)

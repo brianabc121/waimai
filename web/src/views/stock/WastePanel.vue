@@ -11,6 +11,7 @@ import { money, t, whenText } from '../../i18n'
 import { dayText } from '../../requests'
 import { qtyText, reasonName, stockError, wasteWhat, type VoidWaste, type Waste, type WasteList, type WasteReason, type WasteReport } from '../../stock'
 import '../../deliveryFail'
+import '../../riderSwap'
 
 const props = defineProps<{ base: string; cur: string; manage: boolean; limit: number | null }>()
 const emit = defineEmits<{ changed: [] }>()

@@ -5,17 +5,6 @@ import './parcelBrief'
 
 extend({
   // 后台左侧和岗位
-  'jy.n.desk': ['入库台', 'Intake desk'],
-  'jy.n.pack': ['打包台', 'Packing'],
-  'jy.n.orders': ['集运单', 'Shipments'],
-  'jy.n.batches': ['出货批次', 'Batches'],
-  'jy.n.arrivals': ['到货和取件', 'Arrivals and pickup'],
-  'jy.n.unknown': ['无主包裹', 'Unclaimed parcels'],
-  'jy.n.settings': ['集运设置', 'Parcel settings'],
-  'jy.post.warehouse': ['仓库', 'Warehouse'],
-  'jy.post.pickup_point': ['自提点', 'Pickup point'],
-  'jy.posts': ['集运岗位', 'Parcel posts'],
-  'jy.posts_hint': ['仓库：入库、打包、扫箱进批次；自提点：到货扫描、取件核销。只开岗位不开角色也能用这几页。', 'Warehouse: intake, packing, loading batches. Pickup point: arrivals and handing over. A post alone opens these pages.'],
 
   // 货物类型、问题、状态
   'jy.g.general': ['普货', 'General goods'],

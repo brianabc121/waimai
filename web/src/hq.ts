@@ -13,8 +13,6 @@ extend({
   'ls.role.finance': ['财务', 'Finance'],
   'ls.enter': ['进入门店', 'Go to a store'],
   'ls.enter_hint': ['进去是“{role}”身份，侧栏顶上点“返回总部”回来，不用再输密码', 'You go in as “{role}”; “Back to HQ” at the top of the menu brings you back, no password needed'],
-  'ls.back': ['返回总部', 'Back to HQ'],
-  'ls.from_hq': ['从总部进入', 'from HQ'],
   'ls.nav.home': ['首页', 'Home'],
   'ls.nav.stores': ['门店', 'Stores'],
   'ls.nav.staff': ['员工', 'Staff'],

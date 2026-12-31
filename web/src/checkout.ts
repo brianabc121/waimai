@@ -55,9 +55,11 @@ extend({
   'ck.pt.cash': ['现金', 'Cash'],
   'ck.pt.card': ['刷卡', 'Card'],
   'ck.pt.online': ['在线支付', 'Online'],
+  'ck.pt.stored_value': ['储值', 'Stored value'],
+  'ck.pt.pack': ['次卡', 'Session cards'],
+  'bk.subtotal': ['项目合计', 'Subtotal'],
   'ck.pt.platform': ['平台付款', 'Paid on the platform'],
   'ck.pt.store_credit': ['店铺余额', 'Store balance'], 'ck.pt.credit': ['店铺余额', 'Store balance'],
-  'rc.c.to_credit': ['其中 {v} 存入顾客店铺余额，没有付出现金', '{v} of it went into store balances; no money left the store'],
   'ck.no_channels': ['这家店还没有可用的在线方式，请在门店设置的“收款方式”里打开', 'No online methods are on. Turn them on under Settings > Payment methods.'],
   'ck.no_types': ['收款方式都关了，请在门店设置里打开', 'Every payment method is off. Turn one on in Settings.'],
   'ck.cod': ['货到付款', 'Cash on delivery'],
@@ -81,9 +83,7 @@ extend({
   'ck.save': ['保存', 'Save'],
   'ck.saved': ['已保存', 'Saved'],
   // role permissions
-  'rp.p.checkout.discount': ['结账优惠', 'Discounts at checkout'],
   'rp.d.checkout.discount': ['结账时打折、抹零、改实收；没有这项要经理授权码', 'Percentage off, round-off and setting the amount to pay; without it a manager approves'],
-  'rp.p.reconcile': ['对账', 'Reconciliation'],
   'rp.d.reconcile': ['收款汇总、在线支付核对、现金盘点、让利记录', 'Takings by method, online payment checks, cash count, discount log'],
 })
 
@@ -113,7 +113,6 @@ export function payText(o: { pay_type?: string; pay_method?: string; payment_met
 
 extend({
   // the reconciliation page (§8)
-  'rc.nav': ['对账', 'Reconciliation'],
   'rc.tab_sum': ['收款汇总', 'Takings'],
   'rc.tab_online': ['在线支付核对', 'Online payments'],
   'rc.tab_disc': ['让利记录', 'Discounts'],

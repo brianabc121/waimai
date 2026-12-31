@@ -15,7 +15,6 @@ extend({
   'lg.again': ['从员工工作台进入商家后台，请再输一次密码', 'To open the back office from the workbench, enter your password again.'],
   'lg.enter': ['进入', 'Open'],
   'lg.bad_password': ['密码不对', 'Wrong password'],
-  'lg.switch': ['切换身份', 'Switch identity'],
   'lg.admin_title': ['平台管理员后台', 'Platform admin'],
   'lg.admin_hint': ['仅限平台管理员登录', 'For platform administrators only'],
 })

@@ -4,17 +4,17 @@ import { extend, t } from './i18n'
 import './coupons'
 
 extend({
-  'bl.nav': ['账单', 'Bills'],
+  'rc.c.to_credit': ['其中 {v} 存入顾客店铺余额，没有付出现金', '{v} of it went into store balances; no money left the store'],
   'bl.tab_orders': ['订单明细', 'Orders'], 'bl.tab_sum': ['汇总', 'Summary'],
   'bl.p.today': ['今天', 'Today'], 'bl.p.yesterday': ['昨天', 'Yesterday'], 'bl.p.week': ['近 7 天', 'Last 7 days'],
   'bl.p.month': ['本月', 'This month'], 'bl.p.last_month': ['上月', 'Last month'], 'bl.p.custom': ['自选', 'Custom'],
   'bl.export': ['导出 Excel', 'Export to Excel'],
   'bl.hint': ['外卖、自取和服务订单，按下单日期算（服务订单按预约那天）。只有已完成（送达、已取餐、服务已结账）的订单计入合计；取消的单列出来方便对账，金额按 0 算。', 'Delivery, pickup and service orders by the day they were placed (a service order: the day booked for). Only completed orders (delivered, picked up, service paid) count in the totals; cancelled ones are listed for reference at 0.'],
-  'bl.f.all': ['全部订单', 'All orders'], 'bl.f.coupon': ['用了券的单', 'With a coupon'], 'bl.f.none': ['没有优惠的单', 'No discount'],
+  'bl.f.coupon': ['用了券的单', 'With a coupon'], 'bl.f.none': ['没有优惠的单', 'No discount'],
   'bl.no': ['订单号 / 时间', 'Order / time'], 'bl.type': ['方式', 'Type'], 'bl.food': ['商品原价', 'Food'], 'bl.fee': ['配送费', 'Delivery'],
   'bl.promo': ['活动', 'Promotion'], 'bl.store_coupon': ['商家券', 'Store coupons'], 'bl.fee_coupon': ['配送费券', 'Delivery coupon'],
   'bl.platform': ['平台券', 'Platform coupon'], 'bl.dp': ['外卖平台优惠', "Delivery app's discount"], 'bl.paid': ['顾客实付', 'Customer paid'], 'bl.takings': ['商家应收', 'Store takings'],
-  'bl.state': ['状态', 'Status'], 'bl.sum': ['合计（已完成 {n} 单）', 'Total ({n} completed)'],
+  'bl.sum': ['合计（已完成 {n} 单）', 'Total ({n} completed)'],
   'bl.st.completed': ['已完成', 'Completed'], 'bl.st.cancelled': ['已取消', 'Cancelled'], 'bl.st.failed': ['配送异常', 'Not delivered'], 'bl.st.open': ['进行中', 'In progress'],
   'bl.delivery': ['外卖', 'Delivery'], 'bl.pickup': ['自取', 'Pickup'], 'bl.visit': ['到店服务', 'In-store service'], 'bl.home': ['上门服务', 'Home service'],
   'bl.ok.goods': ['商品订单 {n} 单 {v}', 'Goods {n}, {v}'], 'bl.ok.service': ['服务订单 {n} 单 {v}', 'Services {n}, {v}'], 'bl.ok.parcel': ['集运单 {n} 单 {v}', 'Parcels {n}, {v}'],
