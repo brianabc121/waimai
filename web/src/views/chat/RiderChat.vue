@@ -15,7 +15,7 @@ import {
 } from '../../riderChat'
 import { callResult, calls, startCall } from '../../riderCall'
 import { askPage, popped } from '../../imPop'
-import { dropHere, keepHere } from '../../presence'
+import { dropHere, keepHere } from '../../here'
 import { locTitle, locWords, myPosition, type ChatLoc } from '../../locations'
 import { noteSent, seedStickers, stickerPicked, type StickerSide, type StickerView } from '../../stickers'
 import ChatReport from './ChatReport.vue'

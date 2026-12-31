@@ -470,7 +470,7 @@ func (a *App) assistStore(ctx context.Context, tx pgx.Tx, c *assistCase, text, e
 			}
 		}
 		if c.BranchID != 0 {
-			return notify(ctx, tx, Event{BranchID: c.BranchID})
+			return notify(ctx, tx, c.changed())
 		}
 		return nil
 	}
@@ -490,7 +490,7 @@ func (a *App) assistStore(ctx context.Context, tx pgx.Tx, c *assistCase, text, e
 			return err
 		}
 	}
-	return notify(ctx, tx, Event{BranchID: c.BranchID})
+	return notify(ctx, tx, c.changed())
 }
 
 // ---- the staff's card ----
@@ -575,14 +575,14 @@ func (a *App) runAssistSummary(ctx context.Context, j assistJob) error {
 			return err
 		}
 		if c.Kind == "store" {
-			if err := notify(ctx, tx, Event{BranchID: c.BranchID}); err != nil {
+			if err := notify(ctx, tx, c.changed()); err != nil {
 				return err
 			}
 			if status == casePending {
 				return enqueueAfter(ctx, tx, "assist_alert", assistJob{Case: c.ID}, assistAlert)
 			}
 		} else if c.BranchID != 0 {
-			return notify(ctx, tx, Event{BranchID: c.BranchID})
+			return notify(ctx, tx, c.changed())
 		}
 		return nil
 	})

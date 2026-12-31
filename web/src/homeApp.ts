@@ -10,7 +10,7 @@ import { inboxCount } from './inboxBadge'
 import { ding } from './im/prefs'
 import { me } from './views/me/me'
 import { customer, loadCustomer } from './customer'
-import { dropHere, keepHere } from './presence'
+import { dropHere, keepHere } from './here'
 
 extend({
   'hg.app': ['河马点餐', 'Hippo Order'],

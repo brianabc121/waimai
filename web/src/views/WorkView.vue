@@ -5,7 +5,7 @@
 import LangButton from './LangButton.vue'
 import HelperNav from '../help/HelperNav.vue'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import { dropHere, keepHere } from '../presence'
+import { dropHere, keepHere } from '../here'
 import { useRoute, useRouter } from 'vue-router'
 import { locale, pick, setLocale, t } from '../i18n'
 import { currentRole, identities, logout, session, type Identity } from '../session'

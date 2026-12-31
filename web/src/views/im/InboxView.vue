@@ -26,6 +26,7 @@ import { clip, clipView, currentClip, dropClip } from '../../cardClip'
 import { cardKey, lookCards, pasteTargets, type CardView, type PasteTarget } from '../../cards'
 import { inboxShown, setCount } from '../../inboxBadge'
 import { useUntold } from '../../im/heading'
+import { rowReads } from '../../im/rowReads'
 import type { ReadHint } from '../../im/notes'
 import '../../im/receipt'
 import { CACHE_CONVS, cached, draftOf, keep, onTouched } from '../../im/local'
@@ -68,26 +69,13 @@ async function load() {
   catch (e) { if (mine()) { error.value = describe(e); throw e } }
 }
 // A message changes one row, and one row is read (docs/IM_PERF_DESIGN.md
-// LT9). want gathers what the hints name for a moment and reads those rows
-// at once; without names, or with too many, the whole list. One read at a
-// time, and none beside a read of the whole list: the later of two drops the
-// earlier.
-const wanted = new Set<string>()
-let wantAll = false, gather = 0, reading = false
-function want(keys?: string[], ms = 600) {
-  if (keys) for (const k of keys) wanted.add(fullKey(k)); else wantAll = true
-  if (!gather && !reading) gather = window.setTimeout(readWanted, ms)
-}
-async function readWanted() {
-  gather = 0; reading = true
-  for (let w: unknown; w !== whole;) { w = whole; await w }
+// LT9, im/rowReads.ts).
+const rows = rowReads({
+  whole: () => whole, ready: () => fresh.value, all: () => live.refreshNow(), some: loadRows, most: INBOX_ROWS_MOST,
   // an order that moves on tells the notices: its row says so too
-  if (wanted.has('notices:0')) for (const r of all.value) if (r.active) wanted.add(convKey(r))
-  const keys = [...wanted], everything = wantAll || !fresh.value || keys.length > INBOX_ROWS_MOST
-  wanted.clear(); wantAll = false
-  try { if (everything || keys.length && !(await loadRows(keys))) await live.refreshNow() }
-  finally { reading = false; if (wanted.size || wantAll) gather = window.setTimeout(readWanted, 600) }
-}
+  more: wanted => { if (wanted.has('notices:0')) for (const r of all.value) if (r.active) wanted.add(convKey(r)) },
+})
+const want = (keys?: string[], ms?: number) => rows.want(keys?.map(fullKey), ms)
 // loadRows is false when the whole list has to be read instead
 async function loadRows(keys: string[]): Promise<boolean> {
   const mine = turns.refresh()
@@ -143,7 +131,7 @@ function onChat(e: Event) {
   want(r ? [convKey(r)] : undefined)
 }
 onMounted(() => window.addEventListener('live-chat', onChat))
-onBeforeUnmount(() => { window.removeEventListener('live-chat', onChat); window.clearTimeout(gather); ready.value = false })
+onBeforeUnmount(() => { window.removeEventListener('live-chat', onChat); rows.stop(); ready.value = false })
 // What no hint tells of: who is online, an order under way, a group's
 // everyday messages. Only of the rows on the screen.
 const root = ref<HTMLElement | null>(null)

@@ -1,5 +1,6 @@
 import { onBeforeUnmount, onMounted, onScopeDispose, ref } from 'vue'
 import { apiScope } from './api'
+import { carriedBy, notCarried, pageName, streamOpen } from './here'
 
 const inView = () => typeof document === 'undefined' || document.visibilityState === 'visible'
 
@@ -45,12 +46,12 @@ export const chatsTold = (by = '') => [...wells.values()].some(well => by ? well
 const behind = () => window.dispatchEvent(new Event('live-behind'))
 
 // what a 'live-refresh' was about: the orders or the customer's
-// conversations it named ("deal:12"), and the stream it came by
+// or the store's conversations it named ("deal:12"), and the stream it came by
 export interface LiveHint { orders?: number[]; convs?: string[]; from: string }
 
-// aboutOrders says that a 'live-refresh' was only about some orders: nothing
-// changed in the chats, the person's rights or the store
-export const aboutOrders = (e: Event) => !!(e as CustomEvent<{ orders?: number[] }>).detail?.orders?.length
+// aboutSome says that a 'live-refresh' was only about some orders or
+// conversations: nothing changed in the person's rights or the store
+export const aboutSome = (e: Event) => { const d = (e as CustomEvent<LiveHint>).detail; return !!(d?.orders?.length || d?.convs?.length) }
 
 // useLive keeps a screen in sync: an SSE stream delivers "refresh" hints and
 // the screen re-reads its snapshot. Hints can be lost, so it also polls slowly,
@@ -74,10 +75,11 @@ export const aboutOrders = (e: Event) => !!(e as CustomEvent<{ orders?: number[]
 // hint that names only orders is passed on and reads nothing here
 // (docs/MERCHANT_PERF_DESIGN.md SD15). `hint`: the name of a hint of its own
 // it also reads again at, one the store's other pages do not hear of.
-// `convs`: a hint that names the customer's conversations that changed is
-// given to it instead of reading everything; `about`: the page shows one
-// conversation, and a hint that names only others reads nothing
-// (docs/IM_PERF_DESIGN.md LT9). `whole`: how often a told screen reads
+// A hint that names conversations, the customer's or the store's ("deal:12",
+// "store:7"), says that nothing else changed, and most screens read nothing
+// for it. `convs`: they are given to this screen, which lists them; `about`:
+// it reads everything again when one of them is one it shows
+// (docs/IM_PERF_DESIGN.md LT8, LT9). `whole`: how often a told screen reads
 // everything all the same.
 export function useLive(url: () => string | null, refresh: () => Promise<void> | void,
   opt: { quiet?: boolean; every?: number; orders?: (ids: number[]) => Promise<void>; told?: boolean | (() => boolean); aside?: boolean; hint?: string;
@@ -102,6 +104,8 @@ export function useLive(url: () => string | null, refresh: () => Promise<void> |
   let owed = false
   // what this page was told so far, and whether the last heartbeat said that hints arrive
   let seen = 0, hears = false, chats = false
+  // the stream says for the page that it is in view (here.ts); when it last said anything
+  let page = false, spoke = 0
   // the stream is there and hints come by it
   const well = () => online.value && hears && Date.now() - heard < BEATS
   const upToDate = () => (typeof opt.told === 'function' ? opt.told() : opt.told) && well() && !error.value && Date.now() - began < (opt.whole ?? WHOLE)
@@ -157,7 +161,7 @@ export function useLive(url: () => string | null, refresh: () => Promise<void> |
   function connect() {
     const u = url()
     if (!u || stopped || es) return
-    es = new EventSource('/api/v1' + u + (apiScope.admin ? (u.includes('?') ? '&' : '?') + 'as=admin' : ''), { withCredentials: true })
+    es = new EventSource('/api/v1' + u + (u.includes('?') ? '&' : '?') + 'page=' + pageName + (apiScope.admin ? '&as=admin' : ''), { withCredentials: true })
     // The read and the stream start together, and something may change in
     // between: so the stream's opening reads again, unless the server says
     // that nothing changed since before the read began
@@ -169,8 +173,10 @@ export function useLive(url: () => string | null, refresh: () => Promise<void> |
       let s = 0
       try {
         const d = JSON.parse((e as MessageEvent).data)
-        s = d.unchanged_s ?? 0; chats = !!d.chats
+        s = d.unchanged_s ?? 0; chats = !!d.chats; page = !!d.page
       } catch { /* read again */ }
+      spoke = Date.now()
+      if (page) streamOpen()
       if ((running || !error.value) && began && Date.now() - began < s * 1000) relied = running
       else { void hinted(); if (chats) behind() }
       schedule()
@@ -183,14 +189,16 @@ export function useLive(url: () => string | null, refresh: () => Promise<void> |
       const next = n === seen + 1
       const ids = next && orders?.length ? orders : undefined, keys = next && convs?.length ? convs : undefined
       seen = n
+      if (!ids && !keys) void hinted()
+      if (ids && !opt.aside) void hinted(opt.orders && ids)
       if (keys && opt.convs && (!opt.quiet || inView())) opt.convs(keys)
-      else if (!(opt.aside && ids) && !(opt.about && keys && !keys.some(opt.about))) void hinted(opt.orders && ids)
+      else if (keys && (opt.convs || opt.about && keys.some(opt.about))) void hinted()
       window.dispatchEvent(new CustomEvent<LiveHint>('live-refresh', { detail: { orders: ids, convs: keys, from: u } }))
     })
     // the heartbeat: a hint that did not arrive is made up for now
     es.addEventListener('beat', e => {
       const b = told(e)
-      heard = Date.now()
+      heard = spoke = Date.now()
       hears = !!b.hears
       if (b.n === seen) return
       seen = b.n
@@ -234,6 +242,7 @@ export function useLive(url: () => string | null, refresh: () => Promise<void> |
 
   onMounted(() => {
     wells.set(me, () => chats && well() ? url() ?? '' : '')
+    carriedBy(me, () => page && online.value && Date.now() - spoke < BEATS)
     void run()
     connect()
     schedule()
@@ -242,7 +251,7 @@ export function useLive(url: () => string | null, refresh: () => Promise<void> |
   })
   onBeforeUnmount(() => {
     stopped = true
-    wells.delete(me)
+    wells.delete(me); notCarried(me)
     es?.close()
     window.clearTimeout(timer)
     document.removeEventListener('visibilitychange', onVisible)

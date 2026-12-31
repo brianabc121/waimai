@@ -565,7 +565,7 @@ func TestReviewR11B6OnePageAwayIsNotThePerson(t *testing.T) {
 	}
 	// the phone's page went without a word two minutes ago
 	here("phone", false)
-	_, err := a.DB.Exec(ctx, `UPDATE presence_pages SET seen_at = now() - interval '2 minutes' WHERE seat=$1 AND page='phone'`, seat)
+	_, err := a.DB.Exec(ctx, `UPDATE presence_pages SET seen_at = now() - interval '2 minutes' WHERE seat=$1 AND page=$1 || '/phone'`, seat)
 	noErr(t, err)
 	here("laptop", false)
 	here("laptop", true)

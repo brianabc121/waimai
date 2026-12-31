@@ -65,6 +65,7 @@ func main() {
 	if cfg.GeoTrustLocal {
 		server.Geo.TrustLocal()
 	}
+	go server.KeepPresent(ctx)
 	metricsDone := make(chan struct{})
 	go func() {
 		defer close(metricsDone)

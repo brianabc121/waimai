@@ -44,9 +44,13 @@ await page.waitForURL(u => u.pathname === '/chat/makati')
 await page.waitForSelector(tid('chat-pane') + '[data-state=on]')
 await page.waitForSelector(tid('chat-empty'))
 const hello = '你好，可以少放辣吗 ' + local.slice(-4)
+// the heading is read again after the message, before anybody of the store is
+// here: what tells the customer 店员在线 below is that their message was read
+const headed = page.waitForResponse(r => r.request().method() === 'GET' && /\/customer\/chats\/makati$/.test(r.url()), { timeout: 10000 })
 await page.fill(tid('chat-input'), hello)
 await page.click(tid('chat-send'))
 await page.waitForSelector(`${tid('chat-msg')}[data-mine=true][data-state=sent]`)
+await headed
 step('a customer logs in, opens the chat with a store and sends a message')
 
 // ---- the store's desk answers ----
@@ -84,7 +88,7 @@ step('the customer writes: the desk sees "顾客正在输入…" in the title an
 
 // 在线 both ways (docs/IM_UX_DESIGN.md §6.18): the customer's page is open, so
 // the desk sees 在线 and a green dot on the row; the desk is open, so the
-// customer sees 店员在线 (their page asks again every few seconds)
+// customer sees 店员在线 (their page asks again when the desk reads or writes)
 await desk.waitForSelector(`.ms-head ${tid('presence')}[data-online="1"]`, { timeout: 15000 })
 expect((await desk.textContent(`.ms-head ${tid('presence')}`)).trim() === '在线', 'the desk should read 在线')
 await desk.waitForSelector(`${rowSel} ${tid('chat-row-online')}`)

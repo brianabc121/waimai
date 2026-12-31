@@ -561,7 +561,7 @@ func (s *Server) customerEvents(c *gin.Context) {
 		fail(c, err)
 		return
 	}
-	s.Hub.serve(c, &subscription{order: o.ID})
+	s.Hub.serve(c, &subscription{order: o.ID, page: s.pageOfCustomer(c)})
 }
 
 // ---- auth ----
@@ -747,21 +747,24 @@ func (s *Server) listOrders(c *gin.Context) {
 
 // idsParam reads ?ids=1,2: the orders a hint named, to read again just those
 // (docs/PERFORMANCE_DESIGN.md P14); none: the whole list.
-func idsParam(c *gin.Context) ([]int64, bool) {
-	q := c.Query("ids")
+func idsParam(c *gin.Context) ([]int64, bool) { return numbersParam(c, "ids", changedMost) }
+
+// numbersParam reads up to most numbers of a parameter, "1,2".
+func numbersParam(c *gin.Context, name string, most int) ([]int64, bool) {
+	q := c.Query(name)
 	if q == "" {
 		return nil, true
 	}
 	parts := strings.Split(q, ",")
-	if len(parts) > changedMost {
-		fail(c, app.ErrValidation("too many ids"))
+	if len(parts) > most {
+		fail(c, app.ErrValidation("too many "+name))
 		return nil, false
 	}
 	ids := make([]int64, len(parts))
 	for i, p := range parts {
 		n, err := strconv.ParseInt(p, 10, 64)
 		if err != nil || n <= 0 {
-			fail(c, app.ErrValidation("ids must be numbers"))
+			fail(c, app.ErrValidation(name+" must be numbers"))
 			return nil, false
 		}
 		ids[i] = n
@@ -776,8 +779,9 @@ func (s *Server) branchEvents(c *gin.Context) {
 	}
 	// the hints with data are of what the person may see (review 2e50bcc M05)
 	sub := &subscription{branch: bid, typing: true, scoped: true,
-		chat: permError(c, bid, pChat) == nil, support: permError(c, bid, pSupport) == nil, hire: permError(c, bid, pHire) == nil, riderTalk: permError(c, bid, pRiderChat) == nil}
-	sub.brands, sub.user = myBrands(c, bid), currentUser(c).ID
+		chat: permError(c, bid, pChat) == nil, support: permError(c, bid, pSupport) == nil, hire: permError(c, bid, pHire) == nil, riderTalk: permError(c, bid, pRiderChat) == nil,
+		house: permError(c, bid, pHouse) == nil}
+	sub.brands, sub.user, sub.page = myBrands(c, bid), currentUser(c).ID, pageOfUser(c)
 	// whoever may read an order of the store may be told its number, and the
 	// kitchen, whose screen reads just the tickets that changed
 	sub.orders = permError(c, bid, pOrderRead) == nil || permError(c, bid, pKitchen) == nil
@@ -2133,7 +2137,7 @@ func (s *Server) riderTasks(c *gin.Context) {
 }
 
 func (s *Server) riderEvents(c *gin.Context) {
-	s.Hub.serve(c, &subscription{rider: currentUser(c).ID, typing: true})
+	s.Hub.serve(c, &subscription{rider: currentUser(c).ID, typing: true, page: pageOfUser(c)})
 }
 
 func (s *Server) riderAction(c *gin.Context) {

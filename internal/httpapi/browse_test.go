@@ -48,17 +48,16 @@ func TestBrowseLimit(t *testing.T) {
 	// from now on refused, on every page of the plaza's; another account at
 	// the same address is not, nor anybody anywhere else
 	put(true)
-	refused := false
-	for range 50 {
-		if status, _ := cust.do("GET", "/yp/categories", nil); status == http.StatusTooManyRequests {
-			refused = true
-			break
+	// (five a second still pass, so ask until one is refused)
+	for _, path := range []string{"/yp/categories", "/news/today"} {
+		status, out := 0, map[string]any(nil)
+		for i := 0; i < 50 && status != http.StatusTooManyRequests; i++ {
+			status, out = cust.do("GET", path, nil)
+		}
+		if status != http.StatusTooManyRequests || errCode(out) != "RATE_LIMITED" {
+			t.Fatalf("%s is not refused: %d %v", path, status, out)
 		}
 	}
-	if !refused {
-		t.Fatal("not refused")
-	}
-	cust.want(429, "RATE_LIMITED", "GET", "/news/today", nil)
 	other.want(200, "", "GET", "/yp/categories", nil)
 	newClient(t).want(200, "", "GET", "/yp/categories", nil)
 	cust.want(200, "", "GET", "/customer/session", nil)

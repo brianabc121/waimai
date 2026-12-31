@@ -47,7 +47,14 @@ func ConnectAPI(ctx context.Context, url string, max int, limit time.Duration, p
 		cfg.ConnConfig.RuntimeParams["statement_timeout"] = fmt.Sprint(limit.Milliseconds())
 		cfg.ConnConfig.Tracer = stopped{}
 		cfg.PrepareConn = func(ctx context.Context, c *pgx.Conn) (bool, error) {
-			return true, setLimit(ctx, c.PgConn(), limit)
+			if err := setLimit(ctx, c.PgConn(), limit); err != nil {
+				// It broke while it was told: whoever asked left at that
+				// moment, or the database had closed it. false: it is thrown
+				// away, never put back for the next one to get; who still
+				// waits is given another.
+				return false, ctx.Err()
+			}
+			return true, nil
 		}
 	})
 }

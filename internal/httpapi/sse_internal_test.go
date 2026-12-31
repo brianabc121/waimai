@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -284,6 +285,86 @@ func TestHubNamesTheConversations(t *testing.T) {
 	}
 }
 
+// docs/IM_PERF_DESIGN.md LT8: a store's page is told which of its
+// conversations changed, when its person may see that kind; the others are
+// told nothing, as nothing of theirs changed. Someone who works on some
+// brands only is not told whose conversation it is.
+func TestHubNamesTheStoresConversations(t *testing.T) {
+	h := NewHub()
+	defer h.Close()
+	owner := &subscription{branch: 1, scoped: true, orders: true, chat: true, support: true, hire: true, house: true}
+	brand := &subscription{branch: 1, scoped: true, chat: true, brands: []int64{4}}
+	hires := &subscription{branch: 1, scoped: true, hire: true}
+	cook := &subscription{branch: 1, scoped: true, orders: true}
+	screen, other := &subscription{branch: 1}, &subscription{branch: 2, scoped: true, chat: true}
+	all := []*subscription{owner, brand, hires, cook, screen, other}
+	for _, s := range all {
+		s.ch = make(chan struct{}, 1)
+		h.add(s)
+	}
+	told := func(s *subscription) string {
+		select {
+		case <-s.ch:
+			var x map[string]json.RawMessage
+			if err := json.Unmarshal(h.told(s), &x); err != nil {
+				t.Fatal(err)
+			}
+			delete(x, "n")
+			b, _ := json.Marshal(x)
+			return string(b)
+		default:
+			return "-"
+		}
+	}
+	for _, c := range []struct {
+		what string
+		evs  []app.Event
+		want string
+	}{
+		{"a customer's message", []app.Event{{BranchID: 1, Conv: "store:7"}}, `{"convs":["store:7"]} {"convs":["store:0"]} - - - -`},
+		{"two customers'", []app.Event{{BranchID: 1, Conv: "store:7"}, {BranchID: 1, Conv: "store:8"}, {BranchID: 1, Conv: "store:7"}}, `{"convs":["store:7","store:8"]} {"convs":["store:0"]} - - - -`},
+		{"the platform's", []app.Event{{BranchID: 1, Conv: "support"}}, `{"convs":["support"]} - - - - -`},
+		{"an applicant's", []app.Event{{BranchID: 1, Conv: "hiring:3"}}, `{"convs":["hiring:3"]} - {"convs":["hiring:3"]} - - -`},
+		{"about a home", []app.Event{{BranchID: 1, Conv: "house:3"}}, `{"convs":["house:3"]} - - - - -`},
+		{"an order and a message", []app.Event{{BranchID: 1, OrderID: 5}, {BranchID: 1, Conv: "store:7"}}, `{"convs":["store:7"],"orders":[5]} {} {} {"orders":[5]} {} -`},
+		{"the store itself", []app.Event{{BranchID: 1, Conv: "store:7"}, {BranchID: 1}}, `{} {} {} {} {} -`},
+	} {
+		for _, ev := range c.evs {
+			h.publish(ev, false)
+		}
+		var got []string
+		for _, s := range all {
+			got = append(got, told(s))
+		}
+		if g := strings.Join(got, " "); g != c.want {
+			t.Errorf("%s:\n got %s\nwant %s", c.what, g, c.want)
+		}
+	}
+}
+
+// docs/IM_PERF_DESIGN.md LT11: the pages whose streams are open, each once
+// however many streams it has, and gone with the last of them.
+func TestHubPages(t *testing.T) {
+	h := NewHub()
+	defer h.Close()
+	one, two, three := &subscription{customer: 5, page: "c5/a"}, &subscription{group: 9, page: "c5/a"}, &subscription{customer: 5, page: "c5/b"}
+	for _, s := range []*subscription{one, two, three, {branch: 1}} {
+		s.ch = make(chan struct{}, 1)
+		h.add(s)
+	}
+	is := func(want ...string) {
+		t.Helper()
+		if got := h.Pages(); !slices.Equal(got, want) {
+			t.Fatalf("pages %q, want %q", got, want)
+		}
+	}
+	is("c5/a", "c5/b")
+	h.remove(one)
+	is("c5/a", "c5/b")
+	h.remove(two)
+	is("c5/b")
+}
+
 // The first word of a stream says whether it tells of the conversations: a
 // page with one that does not ask by the clock (web/src/chat.ts, LT7).
 func TestHubSaysItTellsOfChats(t *testing.T) {
@@ -292,7 +373,8 @@ func TestHubSaysItTellsOfChats(t *testing.T) {
 	for _, c := range []struct {
 		sub  *subscription
 		want string
-	}{{&subscription{customer: 5, typing: true}, "event: ready\ndata: {\"chats\":true}"}, {&subscription{order: 7}, "event: ready\ndata: {}"}} {
+	}{{&subscription{customer: 5, typing: true}, "event: ready\ndata: {\"chats\":true}"}, {&subscription{order: 7}, "event: ready\ndata: {}"},
+		{&subscription{order: 7, page: "c5/a"}, "event: ready\ndata: {\"page\":true}"}} {
 		w := httptest.NewRecorder()
 		g, _ := gin.CreateTestContext(w)
 		ctx, stop := context.WithTimeout(context.Background(), 30*time.Millisecond)

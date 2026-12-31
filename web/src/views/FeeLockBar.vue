@@ -10,7 +10,7 @@ import { get } from '../api'
 import { type FeeLock, type FeeState, feeBarOf, hideKey } from '../feeBar'
 import { feeBarText } from '../feeLock'
 import { feeRefused } from '../feeRefused'
-import { aboutOrders } from '../live'
+import { aboutSome } from '../live'
 import { t } from '../i18n'
 import type { Badges } from '../badges'
 import { can, currentHQ, currentRole, hqCan, reloadUser, session } from '../session'
@@ -74,8 +74,8 @@ async function look() {
     if (locked !== !!lock.value) await reloadUser()
   } catch { /* the next look */ }
 }
-// (an order's own changes are left to the next look)
-const hint = (e: Event) => { if (!aboutOrders(e)) later() }
+// (an order's own changes, and a conversation's, are left to the next look)
+const hint = (e: Event) => { if (!aboutSome(e)) later() }
 onMounted(() => { window.addEventListener('live-refresh', hint); if (!props.ask) tick = window.setInterval(look, LOOK) })
 onBeforeUnmount(() => { window.removeEventListener('live-refresh', hint); clearTimeout(soon); clearInterval(tick) })
 

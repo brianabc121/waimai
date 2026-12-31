@@ -46,6 +46,7 @@ export interface ChatThread {
   seen?: DeskSeen // the store's list and pane (§6.1, §6.2)
   // the store's: the customer is an account of the platform (docs/OPS_API_DESIGN.md YY51), labelled whatever its label
   ops?: boolean
+  rank?: number // what goes before the time in the order of the store's list (im/deskRows.ts)
 }
 // id: the store's and the platform's pages only; a customer's knows the order by order_no (docs/ORDER_NO_DESIGN.md §5.2)
 export interface ChatOrder { id?: number; order_no: string; public_no: string; status: string; service_type: string; total: number; currency: string; created_at: string; open: boolean; done_at?: string; token?: string; store_name?: string
@@ -137,7 +138,12 @@ export const customerChatRead = (slug: string, to?: number) => post<ReadResult>(
 export const customerUnread = () => get<{ chats: number; support: number; notices: number; total: number }>('/customer/unread')
 export interface AssistNeeds { pending: number; urgent: number; latest: number; intent: string }
 export const storeChats = (bid: number, q: { q?: string; unread?: boolean; active?: boolean; brand?: number; need?: boolean; bot?: boolean; waiting?: boolean } = {}) =>
-  get<{ chats: ChatThread[]; unread: number; support_unread: number; needs?: AssistNeeds; waiting?: number }>(`/merchant/branches/${bid}/chats?q=${encodeURIComponent(q.q ?? '')}&unread=${q.unread ? 1 : ''}&active=${q.active ? 1 : ''}${q.brand ? '&brand=' + q.brand : ''}${q.need ? '&need=1' : ''}${q.bot ? '&bot=1' : ''}${q.waiting ? '&waiting=1' : ''}`)
+  get<{ chats: ChatThread[]; unread: number; needs?: AssistNeeds; waiting?: number }>(`/merchant/branches/${bid}/chats?q=${encodeURIComponent(q.q ?? '')}&unread=${q.unread ? 1 : ''}&active=${q.active ? 1 : ''}${q.brand ? '&brand=' + q.brand : ''}${q.need ? '&need=1' : ''}${q.bot ? '&bot=1' : ''}${q.waiting ? '&waiting=1' : ''}`)
+// storeChatRows reads the rows of these customers, and of whose orders these are, with the
+// numbers of the whole list (docs/IM_PERF_DESIGN.md LT8); up to DESK_ROWS_MOST of each
+export const DESK_ROWS_MOST = 40
+export const storeChatRows = (bid: number, customers: number[], orders: number[] = []) =>
+  get<{ chats: ChatThread[]; unread: number; needs?: AssistNeeds; waiting?: number }>(`/merchant/branches/${bid}/chats?` + [customers.length && 'c=' + customers, orders.length && 'o=' + orders].filter(Boolean).join('&'))
 export const storeChat = (bid: number, customerId: number) => get<StoreChat>(`/merchant/branches/${bid}/chats/${customerId}`)
 export const chatSetup = (bid: number) => get<ChatSetup>(`/merchant/branches/${bid}/chat-setup`)
 export const addQuickReply = (bid: number, body: string) => post<QuickReply>(`/merchant/branches/${bid}/chat-quick-replies`, { body })
@@ -208,6 +214,8 @@ const onMessage = new Set<Incoming>()
 type OnRead = (peer: string, to: number, self: boolean) => void
 const onRead = new Set<OnRead>()
 const onUpdate = new Set<Incoming>()
+// something was written in a conversation that is not open on this page
+const onOther = new Set<(peer: string) => void>()
 
 // cardsOf keeps the cards that have the shape the page shows; a picture only
 // from this site or https.
@@ -330,10 +338,12 @@ export function disconnect() {
 }
 
 // listen hears new messages, "read", and messages that changed (recalled,
-// reacted to).
-export function listen(message: Incoming, read: OnRead = () => {}, update: Incoming = () => {}): () => void {
-  onMessage.add(message); onRead.add(read); onUpdate.add(update)
-  return () => { onMessage.delete(message); onRead.delete(read); onUpdate.delete(update) }
+// reacted to), in the conversations open here; and which other conversation
+// was written in, whose messages are not read for it
+// (docs/IM_PERF_DESIGN.md LT8).
+export function listen(message: Incoming, read: OnRead = () => {}, update: Incoming = () => {}, other: (peer: string) => void = () => {}): () => void {
+  onMessage.add(message); onRead.add(read); onUpdate.add(update); onOther.add(other)
+  return () => { onMessage.delete(message); onRead.delete(read); onUpdate.delete(update); onOther.delete(other) }
 }
 
 export async function recall(side: Side, peer: string, id: string): Promise<void> {
@@ -369,8 +379,9 @@ export function describeChat(code: string): string {
 // server's number of the oldest message already shown.
 export async function history(branchId: Side, peer: string, before = 0): Promise<{ list: ChatMsg[]; end: boolean }> {
   await connect(branchId)
+  watch(peer) // before the answer: a message that comes meanwhile is of an open conversation
   const r = await get<{ list: Wire[]; end: boolean }>(msgsPath(branchId, peer) + query({ before, tl: trFor() })).catch(e => { throw ownError(e) })
-  noteSeq(peer, r.list); watch(peer)
+  noteSeq(peer, r.list)
   return { list: r.list.map(m => toMsg(m, chat.user)), end: r.end }
 }
 
@@ -483,14 +494,14 @@ async function ownSend(side: Side, peer: string, body: { text?: string; data?: s
 }
 
 // fetchNew reads what is new in a conversation and passes it on, one read at
-// a time for each conversation. One not open here: the lists only need to
-// hear of its latest message.
+// a time for each conversation.
 const busy = new Set<string>(), again = new Set<string>()
 function fetchNew(peer: string) {
   const at = own
   if (!at) return
   if (busy.has(peer)) { again.add(peer); return }
   busy.add(peer)
+  // not read yet (its first page is on its way): only the latest is passed on
   const after = seqs.get(peer) ?? 0
   get<{ list: Wire[] }>(msgsPath(at.side, peer) + query({ after: after || '', tl: trFor() })).then(r => {
     if (own !== at) return
@@ -509,7 +520,7 @@ function fetchNew(peer: string) {
 // this one. A page that has not got as far missed a hint and asks; one that
 // has need not ask by the clock (docs/IM_PERF_DESIGN.md LT7).
 export function caughtUp(peer: string, last: number) {
-  if (!watched.includes(peer)) return
+  if (!watched.includes(peer) || !seqs.has(peer)) return
   if (last <= (seqs.get(peer) ?? 0)) wholeAt.set(peer, Date.now())
   // asked once for each: a message the server does not give this side is no reason to ask for ever
   else if (askedFor.get(peer) !== last) { askedFor.set(peer, last); fetchNew(peer) }
@@ -566,6 +577,7 @@ function ownHints() {
     const h = (e as CustomEvent<{ u?: string; p?: string; r?: number; s?: boolean; g?: string; e?: string }>).detail
     if (!own || !h?.p || h.u !== chat.user) return
     if (h.r) { onRead.forEach(f => f(h.p!, Number(h.r), !!h.s)); if (h.s && h.g) closeNotes(h.g) }
+    else if (!watched.includes(h.p)) onOther.forEach(f => f(h.p!))
     else if (h.e) fetchOne(h.p, h.e)
     else fetchNew(h.p)
   })

@@ -78,3 +78,47 @@ func TestConnectAPIStopsQueries(t *testing.T) {
 		t.Fatalf("through a pooler: %v", err)
 	}
 }
+
+// A connection that broke while it was told its limit never goes back to the
+// pool: it was given out again and again, each time an error, and no request
+// was answered until the server had had a whole second of quiet.
+func TestConnectAPIDropsBroken(t *testing.T) {
+	url := os.Getenv("TEST_DATABASE_URL")
+	if url == "" {
+		t.Skip("TEST_DATABASE_URL not set")
+	}
+	ctx := context.Background()
+	p, err := ConnectAPI(ctx, url, 1, 10*time.Second, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	other, err := pgx.Connect(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close(ctx) //nolint:errcheck
+	one := func(ctx context.Context, what string) {
+		t.Helper()
+		if err := p.QueryRow(ctx, `SELECT 1`).Scan(new(int)); err != nil {
+			t.Fatalf("%s: %v", what, err)
+		}
+	}
+	// the database closed it: the one who finds out is given another
+	var pid int
+	if err := p.QueryRow(ctx, `SELECT pg_backend_pid()`).Scan(&pid); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := other.Exec(ctx, `SELECT pg_terminate_backend($1, 5000)`, pid); err != nil {
+		t.Fatal(err)
+	}
+	one(WithLimit(ctx, 0), "the one after the database closed it")
+	one(ctx, "the next one")
+	// whoever asked left while it was told, at any moment of it
+	for i := range 300 {
+		left, cancel := context.WithTimeout(WithLimit(ctx, time.Duration(i%2)*time.Second), time.Duration(i)*2*time.Microsecond)
+		_ = p.QueryRow(left, `SELECT 1`).Scan(new(int))
+		cancel()
+		one(ctx, "after one who left")
+	}
+}

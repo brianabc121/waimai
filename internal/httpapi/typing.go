@@ -104,5 +104,5 @@ func (s *Server) adminSupportTyping(c *gin.Context) {
 }
 
 func (s *Server) adminSupportEvents(c *gin.Context) {
-	s.Hub.serve(c, &subscription{platform: true, typing: true})
+	s.Hub.serve(c, &subscription{platform: true, typing: true, page: pageOfUser(c)})
 }

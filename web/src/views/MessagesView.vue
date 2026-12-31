@@ -5,13 +5,17 @@ import { useRoute, useRouter } from 'vue-router'
 import { money, t } from '../i18n'
 import { useLive } from '../live'
 import { can, currentRole, session } from '../session'
-import { addQuickReply, chat, chatCustomerOfOrder, chatSetup, clock, connect, day, deleteQuickReply, describeChat, lastLine, lastTick, listen, setAutoReply, storeChat, storeChatBlock, storeChatMark, storeChatRead, storeChatReadAll, storeChatReads, storeChats, storeChatSkip, type ChatOrder, type ChatSetup, type ChatThread, type DeskReads as DeskReadsData, type DeskSeen, type ReadMark, type StoreChat } from '../chat'
+import { addQuickReply, chat, chatCustomerOfOrder, chatSetup, clock, connect, day, deleteQuickReply, describeChat, lastLine, lastTick, setAutoReply, storeChat, storeChatBlock, storeChatMark, storeChatRead, storeChatReadAll, storeChatReads, storeChatRows, storeChats, DESK_ROWS_MOST, storeChatSkip, type ChatOrder, type ChatSetup, type ChatThread, type DeskReads as DeskReadsData, type DeskSeen, type ReadMark, type StoreChat } from '../chat'
 import RowTick from './im/RowTick.vue'
 import { waitingText, when } from '../im/receipt'
 import DeskReads from './im/DeskReads.vue'
 import { chatPush, disableChatPush, enableChatPush, setupChatPush } from '../webpush'
 import '../officeStrings'
 import ChatPane from './chat/ChatPane.vue'
+import { openTurns } from '../retry'
+import { useUntold } from '../im/heading'
+import { rowReads } from '../im/rowReads'
+import { mergeDesk } from '../im/deskRows'
 import { typingAt, typingIn, typingOf, typingText } from '../im/typing'
 import './chat/deskpage.css'
 import MemberTag from './chat/MemberTag.vue'
@@ -48,16 +52,70 @@ const me = computed(() => ({ uid: session.user!.id, name: session.user!.display_
 
 // one brand's conversations, or every brand's (docs/MULTI_BRAND_DESIGN.md §9)
 const { pick: brandPick } = useBrandPick('messages', brandsHere, true)
+const turns = openTurns()
+let whole: Promise<unknown> = Promise.resolve() // the latest read of the whole list
 async function load() {
-  const r = await storeChats(bid, { ...filter, brand: brandPick.value })
-  chats.value = r.chats; unread.value = r.unread; needs.value = r.needs ?? null; waiting.value = r.waiting ?? 0
+  const mine = turns.refresh(), got = storeChats(bid, { ...filter, brand: brandPick.value })
+  whole = got.catch(() => null)
+  const r = await got
+  if (!mine()) return
+  show(r.chats, r)
+  void loadCases()
+}
+function show(list: ChatThread[], r: Awaited<ReturnType<typeof storeChatRows>>) {
+  chats.value = list; unread.value = r.unread; needs.value = r.needs ?? null; waiting.value = r.waiting ?? 0
   // how many the assistant is talking to, for the tile when nobody is picked
   // (counted from the whole list only: under any filter the list is a part
   // of it, also under 已读未回 and 助手接待中; review 21f1e0c F10a-9)
-  if (!anyOn.value && !filter.q.trim()) bots.value = r.chats.filter(c => c.assist?.status === 'active' || c.assist?.status === 'confirming').length
-  void loadCases()
+  if (!anyOn.value && !filter.q.trim()) bots.value = list.filter(c => c.assist?.status === 'active' || c.assist?.status === 'confirming').length
 }
-const live = useLive(() => `/merchant/branches/${bid}/events`, load, { quiet: true, aside: true })
+// A message, a reading, an order that moves on: that conversation's row is
+// read, not the list of up to 300 (docs/IM_PERF_DESIGN.md LT8). With a
+// filter on, a search or a brand picked the whole list is: only the server
+// knows what is on it.
+const cust = (id: number) => `store:${id}`
+const rows = rowReads({
+  whole: () => whole, ready: () => !!chats.value && !anyOn.value && !filter.q.trim() && !brandPick.value,
+  all: () => live.refreshNow(), some: loadRows, most: DESK_ROWS_MOST,
+})
+const want = (id: number) => rows.want([cust(id)], 200)
+async function loadRows(keys: string[]): Promise<boolean> {
+  const of = (kind: string) => keys.filter(k => k.startsWith(kind + ':')).map(k => Number(k.slice(kind.length + 1)))
+  const customers = of('store'), orders = of('order'), mine = turns.refresh()
+  if (customers.includes(0)) return false // one of them, the server does not say which
+  try {
+    const r = await storeChatRows(bid, customers, orders)
+    if (!mine() || !chats.value) return true // a later list is there, or on its way
+    show(mergeDesk(chats.value, r.chats, customers), r)
+    if (customers.includes(current.value?.customer_id ?? 0)) void loadCases()
+    return true
+  } catch { return !mine() }
+}
+// an order's row is read when it is on the list; which conversation another
+// one belongs to is asked with the next look at the rows on the screen
+const ordersLater = new Set<number>()
+async function ordersMoved(ids: number[]) {
+  const on = new Map((chats.value ?? []).map(c => [c.order?.id, c.customer_id!]))
+  const named = ids.filter(id => on.has(id)).map(id => cust(on.get(id)!))
+  for (const id of ids) if (!on.has(id)) ordersLater.add(id)
+  if (named.length) rows.want(named)
+}
+const live = useLive(() => `/merchant/branches/${bid}/events`, load, {
+  quiet: true, told: true, orders: ordersMoved,
+  convs: keys => { const mine = keys.filter(k => k.startsWith('store:')); if (mine.length) rows.want(mine, 200) },
+})
+// What no hint tells of: who is online, how long a customer waits, an order
+// just placed. Once a minute, of the rows on the screen.
+const listBox = ref<HTMLElement | null>(null)
+useUntold(() => {
+  const seen = [...listBox.value?.querySelectorAll<HTMLElement>('.ms-row') ?? []]
+    .filter(el => { const b = el.getBoundingClientRect(); return b.bottom > 0 && b.top < window.innerHeight }).map(el => Number(el.dataset.customer))
+  const keys = [...new Set([selectedId.value, ...seen])].filter(Boolean).slice(0, 30).map(cust)
+  const orders = [...ordersLater].slice(-(DESK_ROWS_MOST - keys.length)).map(id => `order:${id}`)
+  ordersLater.clear()
+  if (keys.length + orders.length) rows.want([...keys, ...orders], 0)
+}, () => true)
+onBeforeUnmount(rows.stop)
 let typing = 0
 watch(() => filter.q, () => { clearTimeout(typing); typing = window.setTimeout(() => void live.refreshNow(), 250) })
 watch(() => [filter.unread, filter.active, filter.need, filter.bot, filter.waiting, brandPick.value], () => void live.refreshNow())
@@ -95,7 +153,7 @@ async function loadCases() {
   if (r && current.value?.customer_id === id) { cases.value = r.cases ?? []; casesFor = id }
 }
 const actCase = (id: number, d: AssistDo, rating = '', note = '') => storeAssistAct(bid, id, d, rating, note)
-function caseChanged() { void loadCases(); void live.refreshNow() }
+function caseChanged() { void loadCases(); if (current.value?.customer_id) want(current.value.customer_id) }
 async function showSource(id: string) {
   if (!(await pane.value?.highlight(id))) note.value = t('ast.no_src')
 }
@@ -163,7 +221,7 @@ async function seen(to: number, peer: string) {
   const id = paneOf.get(peer)
   if (!id || readOnly.value) return
   await storeChatRead(bid, id, to)
-  void live.refreshNow()
+  want(id)
 }
 
 // ---- who of the store saw it, 已读未回 (§6.1, §6.2) ----
@@ -176,7 +234,7 @@ const seenLine = computed(() => {
 async function skip(c: { customer_id?: number }) {
   rowMenu.value = null
   try { await storeChatSkip(bid, c.customer_id!) } catch (e) { error.value = (e as Error).message }
-  void live.refreshNow()
+  want(c.customer_id!)
 }
 // the panel beside the conversation: read again when someone read further
 const reads = ref<DeskReadsData | null>(null)
@@ -223,7 +281,7 @@ async function mark(c: { customer_id?: number; unread: number; marked?: ReadMark
       if (selectedId.value === id) await router.push({ query: {} })
     }
   } catch (e) { stay(); error.value = (e as Error).message }
-  void live.refreshNow()
+  want(id)
 }
 const seenWho = (s: DeskSeen) => s.by ? t('rcp.seen_who', { who: s.by }) : ''
 const markTitle = (m: ReadMark) => m.by ? t('rcp.marked_by', { who: m.by, t: when(m.at) }) : t('rcp.marked')
@@ -238,8 +296,8 @@ async function activity() {
   if (id) {
     const c = await storeChat(bid, id).catch(() => null)
     if (c && selectedId.value === id && current.value?.customer_id === id) current.value = c
+    want(id)
   }
-  void live.refreshNow()
 }
 
 async function block() {
@@ -284,27 +342,23 @@ async function fromOrder(orderId: number) {
   }
 }
 
-let stop = () => {}
 onMounted(async () => {
   void loadSetup()
   void setupChatPush('staff')
   if (Number(route.query.order)) void fromOrder(Number(route.query.order))
-  // a message, or a reading on either side: the list's numbers and ticks
-  stop = listen(() => void live.refreshNow(), () => void live.refreshNow())
   try { await connect(bid) } catch (e) {
     const code = (e as { code?: string }).code
     if (code === 'READ_ONLY') readOnly.value = true
     else error.value = describeChat(code ?? 'CHAT_DOWN')
   }
 })
-onBeforeUnmount(() => stop())
 
-// The list is refreshed on every event of the store, so it knows first when
-// the customer has read: the chat server's own receipt can be missed.
+// The conversation's row is read again when the customer has read, so the
+// list knows it too: the pane's own receipt can be missed.
 const peerReadId = computed(() => Math.max(chats.value?.find(c => c.customer_id === selectedId.value)?.peer_read_id ?? 0, current.value?.peer_read_id ?? 0))
 watch(() => [current.value?.id, seenLine.value?.id, seenLine.value?.at, peerReadId.value, current.value?.last_id,
   chats.value?.find(c => c.customer_id === selectedId.value)?.last_id], () => void loadReads())
-// online or how long ago, from the list too: it is read again every 30 seconds
+// online or how long ago, from the list too: its row is read again every minute
 const presence = computed(() => chats.value?.find(c => c.customer_id === selectedId.value)?.presence ?? current.value?.presence)
 const name = (c: { customer?: string }) => c.customer || t('ch.guest')
 // a row's and the title's words: the name, or the phone's last digits when there is none
@@ -350,7 +404,7 @@ const pushTitle = computed(() => t(chatPush.on ? 'ch.push_is_on' : chatPush.deni
       </div>
     </div>
   <div class="msgs dk-one" :class="{ picked: !!selectedId, info: !!current }" data-testid="messages-page">
-    <aside class="ms-list">
+    <aside ref="listBox" class="ms-list">
       <div class="ms-search"><label class="ox-search"><input v-model="filter.q" type="search" :placeholder="t('ch.search')" data-testid="chat-search" /></label></div>
       <DeskTabs :tabs="tabs" :on="tabOn" @pick="only" />
       <div v-if="multiBrand()" class="ms-brands"><BrandSeg v-model="brandPick" :brands="brandsHere()" all data-testid="chat-brand" /></div>

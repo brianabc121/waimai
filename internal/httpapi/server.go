@@ -585,7 +585,7 @@ func (s *Server) Router() *gin.Engine {
 	api := r.Group("/api/v1", csrf, func(c *gin.Context) {
 		c.Header("Cache-Control", "no-store")
 		c.Next()
-	})
+	}, s.customerSays)
 
 	// customer
 	api.GET("/config", s.publicConfig)
