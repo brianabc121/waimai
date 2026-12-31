@@ -132,6 +132,8 @@ await mine.waitFor()
 expect(!(await cust.locator(tid('feed-dot')).count()), 'the dot goes once the tab is open')
 expect((await mine.locator(tid('post-text')).innerText()).includes(`e2e${stamp}`), 'the text')
 expect(await mine.locator(`${tid('post-pics')} img`).count() === 1, 'the picture')
+// what a card looks like comes once a post has one, just after the words
+await mine.locator(tid('card-item')).waitFor()
 expect(await mine.locator(tid('card-item')).count() === 1, 'the product card')
 await mine.locator(tid('post-like')).click()
 await mine.locator(`${tid('post-like')}[aria-pressed=true]`).waitFor()
