@@ -274,6 +274,7 @@ async function deliver(m: ChatMsg) {
   } catch (e) {
     if (offline(e) && hold(m)) return
     m.state = 'failed'; m.error = (e as Error).message
+    emit('activity') // refused: what the heading says of writing here may be old
     if ((e as { code?: string }).code === 'CHAT_NEED_MEMBER') locking.value = true // a GIF without the membership: the same words as the lock (§7.2)
   }
 }
@@ -647,7 +648,7 @@ onMounted(() => {
     const m = w.conv === outKey() ? list.value.find(x => x.cid === w.cid) : undefined
     if (!m) return
     if (sent) { Object.assign(m, sent, { state: 'sent' }); emit('activity'); touched(); afterSend() }
-    else { m.state = 'failed'; m.error = why }
+    else { m.state = 'failed'; m.error = why; emit('activity') }
   })
   document.addEventListener('visibilitychange', onVisible)
   void load()

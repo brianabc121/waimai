@@ -1605,6 +1605,10 @@ func (a *App) AdminMuteCustomer(ctx context.Context, actor AdminActor, customerI
 		if tag.RowsAffected() == 0 {
 			return ErrNotFound
 		}
+		// their open chat puts the box away, or back, at once (docs/IM_PERF_DESIGN.md LT6)
+		if err := notify(ctx, tx, Event{CustomerID: customerID, Conv: "notices"}); err != nil {
+			return err
+		}
 		return adminAudit(ctx, tx, actor, map[bool]string{true: "chat.mute", false: "chat.unmute"}[muted], "customer", customerID, nil)
 	})
 }
