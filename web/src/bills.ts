@@ -18,7 +18,7 @@ extend({
   'bl.st.completed': ['已完成', 'Completed'], 'bl.st.cancelled': ['已取消', 'Cancelled'], 'bl.st.failed': ['配送异常', 'Not delivered'], 'bl.st.open': ['进行中', 'In progress'],
   'bl.delivery': ['外卖', 'Delivery'], 'bl.pickup': ['自取', 'Pickup'], 'bl.visit': ['到店服务', 'In-store service'], 'bl.home': ['上门服务', 'Home service'],
   'bl.ok.goods': ['商品订单 {n} 单 {v}', 'Goods {n}, {v}'], 'bl.ok.service': ['服务订单 {n} 单 {v}', 'Services {n}, {v}'], 'bl.ok.parcel': ['集运单 {n} 单 {v}', 'Parcels {n}, {v}'],
-  'bl.none': ['这段时间没有订单。', 'No orders in this period.'], 'bl.cut': ['只显示最近 {n} 单，全部请导出 Excel。', 'Showing the latest {n}; export to see all.'],
+  'bl.none': ['这段时间没有订单。', 'No orders in this period.'], 'bl.range': ['第 {a}–{b} 单，共 {n} 单', 'Orders {a}–{b} of {n}'],
   'bl.src.repurchase': ['复购礼券', 'Welcome-back'], 'bl.src.claim': ['店铺领券', 'Claimed'], 'bl.src.new_customer': ['平台新人券', 'Platform new-customer'],
   'bl.src.manual': ['平台发放', 'Given by the platform'], 'bl.src.follow': ['关注礼', 'Follower gift'],
   // every source a coupon on a bill may be of has a name: these four read as the bare key

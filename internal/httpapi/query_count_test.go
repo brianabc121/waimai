@@ -31,7 +31,7 @@ var queryLimits = map[string]int{
 	"menu numbers":         18,
 	"kitchen":              21, // +1: which orders were sent back to it (markSentBack, docs/ORDER_ACTIONS_DESIGN.md)
 	"dispatch":             37,
-	"bills":                3,
+	"bills":                4, // the sums are of the whole period, the orders of one page (docs/MERCHANT_PERF_DESIGN.md SD9)
 	"head office":          23,
 	"members":              4,
 }

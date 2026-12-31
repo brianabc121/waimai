@@ -174,7 +174,7 @@
  "bl.ok.service": "Dịch vụ {n} đơn {v}",
  "bl.ok.parcel": "Ký gửi {n} đơn {v}",
  "bl.none": "Không có đơn nào trong kỳ này.",
- "bl.cut": "Hiển thị {n} đơn mới nhất; hãy xuất file để xem tất cả.",
+ "bl.range":"Đơn {a}–{b} trên tổng {n}",
  "bl.src.repurchase": "Chào mừng quay lại",
  "bl.src.claim": "Đã nhận",
  "bl.src.new_customer": "Khách mới của nền tảng",

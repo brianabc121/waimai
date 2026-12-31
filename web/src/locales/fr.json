@@ -174,7 +174,7 @@
  "bl.ok.service": "Services {n}, {v}",
  "bl.ok.parcel": "Colis {n}, {v}",
  "bl.none": "Aucune commande sur cette période.",
- "bl.cut": "Affichage des {n} dernières ; exportez pour tout voir.",
+ "bl.range":"Commandes {a} à {b} sur {n}",
  "bl.src.repurchase": "Retour client",
  "bl.src.claim": "Récupéré",
  "bl.src.new_customer": "Nouveau client plateforme",

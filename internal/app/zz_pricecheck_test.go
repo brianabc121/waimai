@@ -2,8 +2,14 @@ package app_test
 
 import (
 	"context"
+	"reflect"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/brianabc121/waimai/internal/app"
 )
 
 // Runs after the other tests of the package (files go in name order) over
@@ -22,6 +28,45 @@ func TestPricingCheckOverAllOrders(t *testing.T) {
 		t.Errorf("only %d orders to check: run the whole package", n)
 	}
 	t.Logf("%d orders checked, %d broken", n, len(broken))
+}
+
+// The bill of every store read page by page: the sums on a page are what the
+// whole file's rows add up to, and the pages one after another are its rows
+// (docs/MERCHANT_PERF_DESIGN.md SD9) — with services, parcels, orders of
+// delivery platforms and platform fees, whatever the other tests made.
+func TestBillPagesOverAllStores(t *testing.T) {
+	need(t)
+	ctx, a := context.Background(), testApp
+	defer app.SetBillPage(7)()
+	from, to := time.Now().AddDate(0, 0, -300).Format(time.DateOnly), time.Now().AddDate(0, 0, 60).Format(time.DateOnly)
+	rows, err := a.DB.Query(ctx, `(SELECT branch_id FROM orders WHERE service_type <> 'dine_in' GROUP BY 1 ORDER BY count(*) DESC LIMIT 25)
+		UNION (SELECT branch_id FROM orders WHERE kind <> 'goods' GROUP BY 1 ORDER BY count(*) DESC LIMIT 25)
+		UNION (SELECT branch_id FROM orders WHERE order_type = 'platform' GROUP BY 1 ORDER BY count(*) DESC LIMIT 25)
+		UNION (SELECT o.branch_id FROM order_fees f JOIN orders o ON o.id = f.order_id GROUP BY 1 ORDER BY count(*) DESC LIMIT 25)`)
+	noErr(t, err)
+	stores, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	noErr(t, err)
+	orders := 0
+	for _, id := range stores {
+		file, err := a.BillsFile(ctx, id, nil, from, to, "")
+		noErr(t, err)
+		orders += len(file.Orders)
+		var all []app.BillOrder
+		for page := 1; ; page++ {
+			l, err := a.BillsPage(ctx, id, nil, from, to, "", page)
+			noErr(t, err)
+			if !reflect.DeepEqual(l.Sum, file.Sum) || l.Count != file.Count || l.Done != file.Done {
+				t.Fatalf("store %d page %d: %d of %d, %+v\nthe file: %d of %d, %+v", id, page, l.Done, l.Count, l.Sum, file.Done, file.Count, file.Sum)
+			}
+			if all = append(all, l.Orders...); len(l.Orders) < l.Size {
+				break
+			}
+		}
+		if len(all) != len(file.Orders) || len(all) > 0 && !reflect.DeepEqual(all, file.Orders) {
+			t.Fatalf("store %d: the pages have %d orders, the file %d, or others", id, len(all), len(file.Orders))
+		}
+	}
+	t.Logf("%d orders of %d stores", orders, len(stores))
 }
 
 // The store-credit books as a whole (docs/PRICING_CHECK.md §2, W1 and W2).

@@ -981,7 +981,7 @@ export interface BillOrder {
   platform_free: number; delivery_platform?: number; paid: number; takings: number; discounts: BillDiscount[]
   platform_fee?: number // what the order owes the platform now (docs/PLATFORM_FEE_DESIGN.md §4.6)
 }
-export interface BillList { timezone: string; from: string; to: string; currency: string; orders: BillOrder[]; sum: BillOrder; count: number; shown: number }
+export interface BillList { timezone: string; from: string; to: string; currency: string; orders: BillOrder[]; sum: BillOrder; count: number; done: number; shown: number; page: number; size: number }
 export interface Settlement {
   id: number; branch_id: number; store_name: string; store_slug: string; month: string; currency: string; orders: number; amount: number
   // a statement is the month's summary: its orders' amounts went into the

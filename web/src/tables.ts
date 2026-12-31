@@ -8,9 +8,13 @@ function label(table: HTMLTableElement) {
   const names = heads.map(h => (h.textContent ?? '').trim())
   for (const body of Array.from(table.tBodies)) {
     for (const row of Array.from(body.rows)) {
-      if (row.cells.length !== names.length) continue
-      for (let i = 0; i < names.length; i++) {
-        if (row.cells[i].dataset.label !== names[i]) row.cells[i].dataset.label = names[i]
+      const cells = Array.from(row.cells)
+      // a line of sums starts with a cell over several columns, its own words in it
+      if (row.classList.contains('sum') ? cells.reduce((n, c) => n + c.colSpan, 0) !== names.length : cells.length !== names.length) continue
+      let at = 0
+      for (const c of cells) {
+        if (c.colSpan === 1 && c.dataset.label !== names[at]) c.dataset.label = names[at]
+        at += c.colSpan
       }
     }
   }

@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"fmt"
+	"strconv"
 
 	"github.com/gin-gonic/gin"
 
@@ -40,11 +41,12 @@ func (s *Server) bills(c *gin.Context) {
 		return
 	}
 	if !wantsXLSX(c) {
-		l, err := s.App.Bills(c, bid, brands, from, to, c.Query("filter"))
+		page, _ := strconv.Atoi(c.Query("page"))
+		l, err := s.App.BillsPage(c, bid, brands, from, to, c.Query("filter"), page)
 		reply(c, l, err)
 		return
 	}
-	// the file has every order, not the page's first 2000
+	// the file has every order, not a page of them
 	l, err := s.App.BillsFile(c, bid, brands, from, to, c.Query("filter"))
 	if err != nil {
 		fail(c, err)
