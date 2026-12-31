@@ -29,6 +29,12 @@ const (
 	chatTextMax = 1000
 	// chatRate is how many messages one side may send in a conversation per minute.
 	chatRate = 20
+	// rateLook: how many of a conversation's last messages are looked at to
+	// count those one side wrote in the last minute, per message it may: the
+	// other side is held to as many, and the system says a few. Not the whole
+	// conversation, whose length would then be paid for with each message
+	// (docs/IM_PERF_DESIGN.md LT2)
+	rateLook = 5
 	// chatNewStores is how many stores a customer may write to for the first time per day.
 	chatNewStores = 20
 	// chatReachDays is how long after an order the store may write first.
@@ -1072,9 +1078,11 @@ func (a *App) chatCheck(ctx context.Context, h ChatIn) error {
 		return ErrValidation("the picture or the order does not belong to this conversation")
 	}
 	var recent int
-	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM chat_messages m JOIN chat_threads t ON t.id=m.thread_id
-		WHERE t.branch_id=$1 AND t.customer_id=$2 AND m.sender=$3 AND m.sent_at > now() - interval '1 minute'`,
-		m.branchID, m.customerID, m.sender).Scan(&recent); err != nil {
+	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM (SELECT m.sender, m.sent_at FROM chat_messages m
+			WHERE `+inThread("m.thread_id", `(SELECT t.id FROM chat_threads t WHERE t.branch_id=$1 AND t.customer_id=$2)`)+`
+			ORDER BY m.thread_id DESC, m.id DESC LIMIT $4) m
+		WHERE m.sender=$3 AND m.sent_at > now() - interval '1 minute'`,
+		m.branchID, m.customerID, m.sender, chatRate*rateLook).Scan(&recent); err != nil {
 		return err
 	}
 	if recent >= chatRate {

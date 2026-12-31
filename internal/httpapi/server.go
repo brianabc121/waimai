@@ -21,6 +21,7 @@ import (
 
 	"github.com/brianabc121/waimai/internal/app"
 	"github.com/brianabc121/waimai/internal/config"
+	"github.com/brianabc121/waimai/internal/db"
 	"github.com/brianabc121/waimai/internal/keep"
 )
 
@@ -163,6 +164,10 @@ func fail(c *gin.Context, err error) {
 	}
 	log.Printf("request %s %s %s failed: %v", rid, c.Request.Method, c.FullPath(), err)
 	c.Set(errorCodeKey, "INTERNAL")
+	if db.Stopped(err) {
+		// the back office's list of errors says so, and its front page counts them
+		c.Set(errorCodeKey, app.CodeDBTimeout)
+	}
 	c.Set(errorMessageKey, err.Error())
 	c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": gin.H{
 		"code": "INTERNAL", "message": openMessage(c, "INTERNAL", nil, "internal error"), "request_id": rid}})
@@ -565,7 +570,7 @@ func (s *Server) Router() *gin.Engine {
 	gin.SetMode(gin.ReleaseMode)
 	r := gin.New()
 	r.ContextWithFallback = true // lets handlers pass *gin.Context as the request context
-	r.Use(gin.Recovery(), requestID, s.securityHeaders, s.metrics, s.approvalBack)
+	r.Use(gin.Recovery(), requestID, s.securityHeaders, s.metrics, longQueries, s.approvalBack)
 	_ = r.SetTrustedProxies([]string{"127.0.0.1", "::1", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"})
 
 	r.GET("/healthz", func(c *gin.Context) { c.JSON(200, gin.H{"ok": true}) })

@@ -76,7 +76,8 @@ export interface Overview {
   now: string
   api: { state: Health; requests: number; error_rate: number; p95: number; instances: number }
   worker: { state: Health; online: number; failing_tasks: string[] }
-  db: { state: Health; ping_ms: number; in_use: number; max: number }
+  // stopped: requests of the last day whose query was stopped at its limit; hints: notifications a second
+  db: { state: Health; ping_ms: number; in_use: number; max: number; stopped: number; hints: number; hints_most: number }
   queue: { state: Health; pending: number; failed: number; oldest_wait_seconds: number }
   chat: { on: boolean; state: Health; error?: string }
   day: ApiTotals; orders_today: number; stores_open: number; stores_total: number

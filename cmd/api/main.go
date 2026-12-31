@@ -22,7 +22,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	pool, err := db.ConnectMax(ctx, cfg.DatabaseURL, cfg.DBMaxConns)
+	pool, err := db.ConnectAPI(ctx, cfg.DatabaseURL, cfg.DBMaxConns, db.APILimit, cfg.Pooled)
 	if err != nil {
 		log.Fatalf("database: %v", err)
 	}
@@ -51,7 +51,8 @@ func main() {
 	if cfg.EmbedWorker {
 		go func() {
 			defer close(workerDone)
-			a.RunWorker(ctx, log.Printf, true)
+			// its jobs take as long as they take, as in a process of their own
+			a.RunWorker(db.WithLimit(ctx, 0), log.Printf, true)
 		}()
 	} else {
 		close(workerDone)
@@ -59,6 +60,7 @@ func main() {
 
 	server := httpapi.NewServer(a, cfg, hub)
 	server.Metrics = a.NewMetrics(log.Printf)
+	server.Metrics.Hints = hub.Came
 	server.Geo = a.NewGeoTally(log.Printf)
 	if cfg.GeoTrustLocal {
 		server.Geo.TrustLocal()

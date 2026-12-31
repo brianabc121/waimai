@@ -316,7 +316,22 @@ type HealthDB struct {
 	PingMS int    `json:"ping_ms"`
 	InUse  int    `json:"in_use"`
 	Max    int    `json:"max"`
+	// Stopped: requests of the last 24 hours that failed because a query ran
+	// past its limit (db.APILimit, docs/IM_PERF_DESIGN.md LT4)
+	Stopped int `json:"stopped"`
+	// Hints: how many notifications a second the database sends now, and at
+	// most in the last 24 hours (each API process hears them all)
+	Hints     float64 `json:"hints"`
+	HintsMost float64 `json:"hints_most"`
 }
+
+// CodeDBTimeout marks a request in the list of errors whose query the
+// database stopped (db.Stopped); the caller is told INTERNAL.
+const CodeDBTimeout = "DB_TIMEOUT"
+
+// hintsMany: with so many notifications a second they are to be sent
+// together (docs/IM_PERF_DESIGN.md LT16).
+const hintsMany = 300
 
 type HealthQueue struct {
 	State             string `json:"state"`
@@ -410,6 +425,14 @@ func (a *App) AdminOverview(ctx context.Context) (*Overview, error) {
 	streams, err := a.apiStreams(ctx)
 	if err != nil {
 		return nil, err
+	}
+	if err := a.DB.QueryRow(ctx, `SELECT (SELECT count(*) FROM api_errors WHERE at > now() - interval '24 hours' AND code = $1),
+			coalesce(max(hints), 0), coalesce(max(hints_most), 0) FROM api_instances WHERE last_seen_at > now() - make_interval(secs => $2)`,
+		CodeDBTimeout, apiOffline.Seconds()).Scan(&out.DB.Stopped, &out.DB.Hints, &out.DB.HintsMost); err != nil {
+		return nil, err
+	}
+	if out.DB.Stopped > 0 || out.DB.Hints >= hintsMany {
+		out.DB.State = "warn"
 	}
 	out.API = HealthAPI{Requests: tot5.Requests, P95: tot5.P95, Instances: streams.Instances}
 	out.API.State, out.API.ErrorRate = apiHealth(tot5.Requests, tot5.C5, tot5.P95)

@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"fmt"
 	"math"
+	"net/http"
 	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
 
 	"github.com/brianabc121/waimai/internal/app"
+	"github.com/brianabc121/waimai/internal/db"
 	"github.com/brianabc121/waimai/internal/xlsx"
 )
 
@@ -17,6 +19,20 @@ import (
 // headers are in Chinese for ?lang=zh / zh-Hant, English otherwise.
 
 func wantsXLSX(c *gin.Context) bool { return c.Query("format") == "xlsx" }
+
+// longQueries gives the requests that go through a lot of rows by what they
+// are for more time in the database than db.APILimit
+// (docs/IM_PERF_DESIGN.md LT4): a list as a file (?format=xlsx, …/export,
+// …/template), an upload read into the menu (…-imports/…), and what the
+// platform's administrators set off by hand (a check of the books, a clean-up).
+func longQueries(c *gin.Context) {
+	route := c.FullPath()
+	if strings.Contains(c.Request.URL.RawQuery, "format=xlsx") || strings.HasSuffix(route, "/export") || strings.HasSuffix(route, "/template") ||
+		strings.Contains(route, "-imports/") || strings.HasPrefix(route, "/api/v1/admin/") && c.Request.Method != http.MethodGet {
+		c.Request = c.Request.WithContext(db.WithLimit(c.Request.Context(), db.ExportLimit))
+	}
+	c.Next()
+}
 
 // words picks the language of the headers.
 func words(c *gin.Context) func(zh, en string) string {

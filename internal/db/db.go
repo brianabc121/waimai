@@ -36,10 +36,15 @@ func Connect(ctx context.Context, url string) (*pgxpool.Pool, error) {
 // database's max_connections (docs/DEPLOY.md §10.5): a pool that could not
 // even fit alone is said in the log, once, at the start.
 func ConnectMax(ctx context.Context, url string, max int) (*pgxpool.Pool, error) {
+	return connect(ctx, url, max, func(*pgxpool.Config) {})
+}
+
+func connect(ctx context.Context, url string, max int, more func(*pgxpool.Config)) (*pgxpool.Pool, error) {
 	cfg, err := pgxpool.ParseConfig(url)
 	if err != nil {
 		return nil, err
 	}
+	more(cfg)
 	if !strings.Contains(url, "pool_max_conns") {
 		if max <= 0 {
 			max = DefaultMaxConns

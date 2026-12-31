@@ -65,6 +65,45 @@ type Metrics struct {
 	cells  map[metricKey]*metricCell
 	errors []APIError
 	sse    map[string]int // customer, table, store, rider
+
+	// Hints tells how many notifications (Event) this process has heard since
+	// it started; nil: it hears none. How many a second is written with the
+	// heartbeat, and the most of the last day: the database sends each at a
+	// commit, one after the other, so there is an end to them
+	// (docs/IM_PERF_DESIGN.md LT16).
+	Hints func() int64
+	hints hintRate
+}
+
+// hintRate works out how many notifications a second came, from how many
+// came in all; only Flush uses it.
+type hintRate struct {
+	n    int64
+	at   time.Time
+	most [24]struct { // of each hour of the last day
+		hour int64
+		rate float64
+	}
+}
+
+// now is the rate since the last call and the most of the last day.
+func (r *hintRate) now(n int64, at time.Time) (rate, most float64) {
+	if d := at.Sub(r.at).Seconds(); !r.at.IsZero() && d > 0 {
+		rate = float64(n-r.n) / d
+	}
+	r.n, r.at = n, at
+	hour := at.Unix() / 3600
+	if x := &r.most[hour%24]; x.hour != hour {
+		x.hour, x.rate = hour, rate
+	} else {
+		x.rate = max(x.rate, rate)
+	}
+	for _, x := range r.most {
+		if hour-x.hour < 24 {
+			most = max(most, x.rate)
+		}
+	}
+	return rate, most
 }
 
 func (a *App) NewMetrics(logf func(string, ...any)) *Metrics {
@@ -187,10 +226,14 @@ func (m *Metrics) Flush(ctx context.Context) error {
 			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, e.At, e.RequestID, e.Method, e.Route, e.Status, e.Code, e.DurationMS,
 			e.UserID, truncate(e.Message, 500))
 	}
-	b.Queue(`INSERT INTO api_instances (instance, hostname, started_at, last_seen_at, sse_customer, sse_table, sse_store, sse_rider)
-		VALUES ($1,$2,$3,now(),$4,$5,$6,$7)
-		ON CONFLICT (instance) DO UPDATE SET last_seen_at = now(), sse_customer=$4, sse_table=$5, sse_store=$6, sse_rider=$7`,
-		m.instance, m.hostname, m.startedAt, sse[0], sse[1], sse[2], sse[3])
+	var rate, most float64
+	if m.Hints != nil {
+		rate, most = m.hints.now(m.Hints(), time.Now())
+	}
+	b.Queue(`INSERT INTO api_instances (instance, hostname, started_at, last_seen_at, sse_customer, sse_table, sse_store, sse_rider, hints, hints_most)
+		VALUES ($1,$2,$3,now(),$4,$5,$6,$7,$8,$9)
+		ON CONFLICT (instance) DO UPDATE SET last_seen_at = now(), sse_customer=$4, sse_table=$5, sse_store=$6, sse_rider=$7, hints=$8, hints_most=$9`,
+		m.instance, m.hostname, m.startedAt, sse[0], sse[1], sse[2], sse[3], rate, most)
 	return m.app.DB.SendBatch(ctx, b).Close()
 }
 

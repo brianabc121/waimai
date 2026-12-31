@@ -141,10 +141,11 @@ func TestChatOwnEngine(t *testing.T) {
 		t.Fatalf("the copy keeps who wrote: %q %v", kept, err)
 	}
 	// earlier messages, before the one the page knows
-	page = wire(t, cust.want(200, "", "GET", "/customer/im/"+bIM+"/messages?before=s1", nil))
+	page = wire(t, cust.want(200, "", "GET", fmt.Sprintf("/customer/im/%s/messages?before=%d", bIM, int64(ans["seq"].(float64))), nil))
 	if len(page) != 1 || page[0]["clientMsgID"] != "w1" {
 		t.Fatalf("before: %v", page)
 	}
+	cust.want(422, "VALIDATION", "GET", "/customer/im/"+bIM+"/messages?before=s1", nil)
 
 	// read: the other side hears it
 	cust.want(200, "", "POST", "/customer/chats/"+f.slug+"/read", nil)

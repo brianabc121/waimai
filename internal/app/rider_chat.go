@@ -577,8 +577,9 @@ func (a *App) RiderChatSend(ctx context.Context, v RiderChatViewer, orderID int6
 			return err
 		}
 		var recent int
-		if err := tx.QueryRow(ctx, `SELECT count(*) FROM rider_messages WHERE order_id=$1 AND sender=$2
-			AND sent_at > now() - interval '1 minute'`, orderID, side).Scan(&recent); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM (SELECT m.sender, m.sent_at FROM rider_messages m
+				WHERE `+inThread("m.order_id", "$1")+` ORDER BY m.order_id DESC, m.id DESC LIMIT $3) m
+			WHERE m.sender=$2 AND m.sent_at > now() - interval '1 minute'`, orderID, side, riderChatRate*rateLook).Scan(&recent); err != nil {
 			return err
 		}
 		if recent >= riderChatRate {

@@ -29,6 +29,7 @@ const mark: Record<Health, string> = { ok: '✓', warn: '!', bad: '✕' }
 function wait(s: number): string {
   return s < 60 ? t('ad.n_seconds', { n: s }) : t('ad.n_minutes', { n: Math.floor(s / 60) })
 }
+const perSecond = (n: number) => (n < 10 ? Math.round(n * 10) / 10 : Math.round(n))
 // each card says in one line what its verdict is based on
 const cards = computed(() => {
   const v = o.value
@@ -41,8 +42,9 @@ const cards = computed(() => {
       why: dbDown ? t('ad.h.unknown') : v.worker.online === 0 ? t('ad.h.worker_none')
         : v.worker.failing_tasks.length ? t('ad.h.worker_failing', { tasks: v.worker.failing_tasks.map(k => t('ad.task.' + k)).join('、') })
           : t('ad.h.worker', { n: v.worker.online }) },
-    { key: 'db', name: t('ad.h.db_name'), to: '', state: v.db.state,
-      why: dbDown ? t('ad.h.db_down') : t('ad.h.db', { used: v.db.in_use, max: v.db.max, ms: v.db.ping_ms }) },
+    { key: 'db', name: t('ad.h.db_name'), to: v.db.stopped ? '/admin/api' : '', state: v.db.state,
+      why: dbDown ? t('ad.h.db_down') : v.db.stopped ? t('ad.h.db_stopped', { n: v.db.stopped })
+        : t('ad.h.db', { used: v.db.in_use, max: v.db.max, ms: v.db.ping_ms, hints: perSecond(v.db.hints), most: perSecond(v.db.hints_most) }) },
     { key: 'queue', name: t('ad.h.queue_name'), to: '/admin/worker', state: v.queue.state,
       why: dbDown ? t('ad.h.unknown') : v.queue.oldest_wait_seconds >= 60 ? t('ad.oldest_wait', { t: wait(v.queue.oldest_wait_seconds) })
         : v.queue.failed ? t('ad.h.queue_failed', { n: v.queue.failed }) : t('ad.none_waiting') },

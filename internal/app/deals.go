@@ -307,8 +307,9 @@ type DealIn struct {
 // dealRate keeps a side to so many messages a minute (§9).
 func dealRate(ctx context.Context, tx pgx.Tx, t *dealThread, side string, perMinute int) error {
 	var n int
-	if err := tx.QueryRow(ctx, `SELECT count(*) FROM deal_messages WHERE thread_id=$1 AND sender=$2 AND sent_at > now() - interval '1 minute'`,
-		t.ID, side).Scan(&n); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM (SELECT m.sender, m.sent_at FROM deal_messages m
+			WHERE `+inThread("m.thread_id", "$1")+` ORDER BY m.thread_id DESC, m.id DESC LIMIT $3) m
+		WHERE m.sender=$2 AND m.sent_at > now() - interval '1 minute'`, t.ID, side, perMinute*rateLook).Scan(&n); err != nil {
 		return err
 	}
 	if n >= perMinute {

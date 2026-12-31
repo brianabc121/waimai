@@ -236,9 +236,14 @@ var errAnswered = errors.New("answered")
 
 func (s *Server) imMessages(c *gin.Context, self, peer string) {
 	after, _ := strconv.ParseInt(c.Query("after"), 10, 64)
+	before, err := strconv.ParseInt(c.DefaultQuery("before", "0"), 10, 64)
+	if err != nil {
+		fail(c, app.ErrValidation("before is a message's number (seq)"))
+		return
+	}
 	// tl: the language the page reads the other side's words in (§6.13): the
 	// translations into it that were asked for come along
-	list, end, err := s.App.ChatMessages(c, self, peer, app.ChatQuery{Before: c.Query("before"), After: after, ID: c.Query("id"), Lang: c.Query("tl")})
+	list, end, err := s.App.ChatMessages(c, self, peer, app.ChatQuery{Before: before, After: after, ID: c.Query("id"), Lang: c.Query("tl")})
 	reply(c, gin.H{"list": list, "end": end}, err)
 }
 
