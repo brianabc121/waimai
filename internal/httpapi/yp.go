@@ -16,12 +16,11 @@ import (
 
 func (s *Server) ypRoutes(api, auth, admin *gin.RouterGroup) {
 	w := s.limit(s.publicWrites)
-	api.GET("/yp/home", s.limit(s.mallLimit), s.ypHome)
-	api.GET("/yp/mode", s.limit(s.mallLimit), s.ypMode)
+	api.GET("/yp/home", s.limit(s.mallLimit), s.cdnImages, s.ypHome)
 	api.GET("/yp/categories", s.limit(s.mallLimit), s.ypCategories)
-	api.GET("/yp/list", s.limit(s.mallLimit), s.ypList)
-	api.GET("/yp/search", s.limit(s.mallLimit), s.ypList)
-	api.GET("/yp/entries/:code", s.limit(s.mallLimit), s.ypPage)
+	api.GET("/yp/list", s.limit(s.mallLimit), s.cdnImages, s.ypList)
+	api.GET("/yp/search", s.limit(s.mallLimit), s.cdnImages, s.ypList)
+	api.GET("/yp/entries/:code", s.limit(s.mallLimit), s.cdnToRead, s.ypPage)
 	api.POST("/yp/entries/:code/reveal", w, s.ypReveal)
 	api.POST("/yp/entries/:code/hit", w, s.ypHit)
 	api.GET("/customer/yp/quota", s.ypQuota)
@@ -105,12 +104,6 @@ func (s *Server) ypRoutes(api, auth, admin *gin.RouterGroup) {
 func (s *Server) ypHome(c *gin.Context) {
 	out, err := s.App.YpHomeOf(c, s.viewer(c).CustomerID, queryInt(c, "plaza"), position(c))
 	reply(c, out, err)
-}
-
-// ypMode is the directory's mode in a country, for the plaza's bar.
-func (s *Server) ypMode(c *gin.Context) {
-	mode, err := s.App.YpModeOf(c, c.Query("country"))
-	reply(c, gin.H{"mode": mode}, err)
 }
 
 func (s *Server) ypCategories(c *gin.Context) {

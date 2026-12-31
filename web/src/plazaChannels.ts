@@ -5,32 +5,22 @@
 // meetups off there (docs/MEETUP_DESIGN.md HZ25, HZ62); 黄页 unless the
 // platform turned the directory off there (docs/YELLOW_PAGES_DESIGN.md HY1,
 // HY62); 房屋 unless the platform turned homes off there
-// (docs/HOMES_DESIGN.md FY1, FY72). Asked once per country
-// and place (the server keeps the answers ten minutes); until the answer
-// comes, both show, so the bar does not jump on a page load.
+// (docs/HOMES_DESIGN.md FY1, FY72). One small question a country, answered
+// from the server's memory (docs/PLAZA_CHANNELS_PERF_DESIGN.md SP1): asking
+// each channel took six, two of them working out a whole card. Until the
+// answer comes, all show, so the bar does not jump on a page load.
 import { reactive } from 'vue'
-import { jobsHome } from './jobs'
+import { get } from './api'
 import { mall } from './mall'
-import { marketHome } from './market'
-import { meetupList } from './meetups'
-import { newsOn } from './news'
-import { ypMode } from './yp'
-import { houseMode } from './homesNav'
 
-export const channels = reactive<{ news: boolean; market: boolean; jobs: boolean; events: boolean; yp: boolean; homes: boolean }>({ news: true, market: true, jobs: true, events: true, yp: true, homes: true })
-let asked = ''
+interface PlazaChannels { news: boolean; market: boolean; jobs: boolean; events: boolean; yp: boolean; homes: boolean }
+export const channels = reactive<PlazaChannels>({ news: true, market: true, jobs: true, events: true, yp: true, homes: true })
+let asked: string | undefined
 
 export function checkChannels(country?: string) {
-  const l = mall.loc
-  const cc = l?.region?.country_code || country || ''
-  const key = [cc, l?.lat?.toFixed(2), l?.lng?.toFixed(2)].join('|')
-  if (key === asked) return
-  asked = key
-  const lat = l?.lat ?? undefined, lng = l?.lng ?? undefined
-  void marketHome(lat, lng, cc || undefined).then(h => { if (asked === key) channels.market = h.on }).catch(() => null)
-  void jobsHome(lat, lng, cc || undefined).then(h => { if (asked === key) channels.jobs = h.on }).catch(() => null)
-  void newsOn(cc).then(on => { if (asked === key) channels.news = on }).catch(() => null)
-  if (cc) void meetupList({ country: cc }).then(l => { if (asked === key) channels.events = l.mode !== 'off' }).catch(() => null)
-  if (cc) void ypMode(cc).then(m => { if (asked === key) channels.yp = m !== 'off' }).catch(() => null)
-  if (cc) void houseMode(cc).then(m => { if (asked === key) channels.homes = m !== 'off' }).catch(() => null)
+  const cc = mall.loc?.region?.country_code || country || ''
+  if (cc === asked) return
+  asked = cc
+  void get<PlazaChannels>('/plaza/channels?country=' + encodeURIComponent(cc))
+    .then(on => { if (asked === cc) Object.assign(channels, on) }).catch(() => null)
 }

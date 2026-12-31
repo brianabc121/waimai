@@ -23,11 +23,7 @@ func (s *Server) postRoutes(api, auth, admin *gin.RouterGroup) {
 	api.GET("/stores/:slug/posts", s.cdnImages, s.storeFeed)
 	// ?edit=1: to be changed by who wrote it, with the pictures' addresses as
 	// they are saved back
-	api.GET("/posts/:id", func(c *gin.Context) {
-		if c.Query("edit") != "1" {
-			s.cdnImages(c)
-		}
-	}, s.postDetail)
+	api.GET("/posts/:id", s.cdnToRead, s.postDetail)
 	api.GET("/posts/:id/translation", s.postTranslation("post"))
 	// "TA 的其他动态" under a post (docs/FOLLOW_DESIGN.md GS45)
 	api.GET("/posts/:id/others", s.cdnImages, s.postOthers)

@@ -638,8 +638,8 @@ brian 的要求：
 
 ### 16.2 接口
 
-- 顾客：`GET /market/home`（频道卡数字）、`GET /market/listings?lat=&lng=|city=&cat=&q=&tab=&filter=&cursor=`、`GET /market/listings/:id`、`/customer/market/listings`（发、改、删、续期、预订、卖出、下架）、`POST /customer/market/listings/:id/want`
-- 求职：`GET /jobs/home`、`GET /jobs?lat=&lng=|city=&cat=&q=&sort=&filter=&cursor=`、`GET /jobs/:id`、`GET|PUT /customer/seeker-card`、`POST /customer/jobs/:id/apply`、`GET /customer/applications`、`POST /customer/applications/:id/withdraw|interview-reply|share-phone`
+- 顾客：~~`GET /market/home`（频道卡数字）~~（2026-12-31 删，频道开关并成 `GET /plaza/channels`，[PLAZA_CHANNELS_PERF_DESIGN.md](PLAZA_CHANNELS_PERF_DESIGN.md) SP1）、`GET /market/listings?lat=&lng=|city=&cat=&q=&tab=&filter=&cursor=`、`GET /market/listings/:id`、`/customer/market/listings`（发、改、删、续期、预订、卖出、下架）、`POST /customer/market/listings/:id/want`
+- 求职：~~`GET /jobs/home`~~（同上，已删）、`GET /jobs?lat=&lng=|city=&cat=&q=&sort=&filter=&cursor=`、`GET /jobs/:id`、`GET|PUT /customer/seeker-card`、`POST /customer/jobs/:id/apply`、`GET /customer/applications`、`POST /customer/applications/:id/withdraw|interview-reply|share-phone`
 - 会话：`GET /customer/deals`、`POST /customer/market/listings/:id/deal`（发起）、`GET|POST /customer/deals/:id/messages`、`/customer/deals/:id/block`、SSE `/customer/deals/stream`；门店侧 `/merchant/branches/:bid/deals…`
 - 商家：`/merchant/branches/:bid/hire/posts`（增删改、关闭、续期、已招满）、`/merchant/branches/:bid/hire/applications`（列表、看、状态、约面试、不合适、录用）、`POST …/applications/:id/staff`（按投递预填并新建员工，内部调现有 `CreateStaffBy`），权限 `hire.manage`
 - 平台：`/admin/market/categories`、`/admin/hire/categories`、`/admin/hire/branches`、`/admin/hire/min-wages`，审核走现有 `/admin/community/queue`（加种类筛选）
@@ -820,7 +820,7 @@ brian 2026-11-30 回“给我全部落实”：全部按推荐。
 页面和网址：
 
 - 顾客：`/market`（频道）、`/market/:id`（详情）、`/market/new` 和 `/market/:id/edit`（发布和编辑）、`/me/listings`（我的闲置，`?renew=` 打开续期提示）、`/me/deals/:id`（买卖会话）；“我的 → 消息”里列出买卖会话；个人主页有“在卖”。
-- 接口：公开的 `/market/home`、`/market/listings`、`/people/:handle/listings`；登录后的 `/customer/market/...`（表单、我的闲置、改状态、续期、一键下架、想要）、`/market/listings/:id/deal`（发起会话）、`/customer/deals/...`（会话、照片、约见面、已读、屏蔽、举报）。
+- 接口：公开的 ~~`/market/home`~~（已删）、`/market/listings`、`/people/:handle/listings`；登录后的 `/customer/market/...`（表单、我的闲置、改状态、续期、一键下架、想要）、`/market/listings/:id/deal`（发起会话）、`/customer/deals/...`（会话、照片、约见面、已读、屏蔽、举报）。
 - 文案前缀 `xz.`（`mk.` 已经被反馈页用了）。
 - 平台：频道设置（`/admin/channels`）加“二手闲置 开放 / 只看 / 关闭”、发闲置年龄、二手规则和分类；社区审核队列能处理闲置和买卖会话里的消息，看人页面可以“停用二手”1 天、7 天、30 天或永久，停用时在卖的全部下架。国家默认“只看”，平台打开后才能发。
 - 端到端测试 `e2e/market.cjs`：平台打开菲律宾 → 有订单的顾客从商城卡片进频道 → 补门槛 → 描述写微信被退回 → 发布、平台放行 → 别人搜索、想要、聊一聊 → 发链接被挡 → 提定金卖家看到提醒 → 卖家约见面、买家确认 → 卖家标记卖给他。

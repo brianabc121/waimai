@@ -379,6 +379,7 @@ var (
 // what it touches, a push) it goes to a reviewer first, and what is out
 // stays meanwhile. The answer is "published" or "review".
 func (a *App) UpdateNews(ctx context.Context, d NewsDesk, id int64, in NewsUpdateIn) (string, error) {
+	defer a.newsChanged()
 	in.Correction, in.Note = strings.TrimSpace(in.Correction), strings.TrimSpace(in.Note)
 	switch {
 	case runes(in.Correction) > 300 || runes(in.Note) > 300:
@@ -535,6 +536,7 @@ func (a *App) DiscardNewsPending(ctx context.Context, d NewsDesk, id int64) erro
 // rev is the save the page read: a 修改稿 it did not show is not written
 // over (review d70f746 B25…-12); without one (0) none is.
 func (a *App) RestoreNewsVersion(ctx context.Context, d NewsDesk, id, vid int64, rev int) error {
+	defer a.newsChanged()
 	return a.inTx(ctx, func(tx pgx.Tx) error {
 		n, err := loadNews(ctx, tx, id, true)
 		if err != nil {

@@ -56,7 +56,7 @@ async function copy(n: string) { await copyText(n); copied.value = n; setTimeout
 <template>
   <article v-ad-seen="e.ad?.token" class="ypi" :class="{ stale: e.stale, small, lit }" data-testid="yp-item" :data-code="e.code" :data-kind="e.kind" :data-ad="e.ad ? '1' : undefined">
     <component :is="still ? 'span' : RouterLink" :to="still ? undefined : to" class="ypi-face" :style="e.photo ? {} : { background: ypTone(e.category) }" aria-hidden="true" tabindex="-1" @click="opened">
-      <img v-if="e.photo" :src="e.photo" alt="" loading="lazy" decoding="async" /><i v-else>{{ ypIcon(e.category) }}</i>
+      <img v-if="e.photo" v-small="64" :src="e.photo" alt="" loading="lazy" decoding="async" /><i v-else>{{ ypIcon(e.category) }}</i>
       <b v-if="n" class="ypi-no" data-testid="yp-item-no">{{ n }}</b>
     </component>
     <div class="ypi-bd">

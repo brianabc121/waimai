@@ -505,11 +505,11 @@ func (a *App) HouseWants(ctx context.Context, q HouseWantQuery) (*HouseWantPage,
 		return nil, ErrValidation("offset out of range")
 	}
 	out := &HouseWantPage{Wants: []*HouseWant{}, Mode: "open"}
-	city, err := circleOf(ctx, a.DB, q.PlazaID)
+	city, err := a.circleKept(ctx, q.PlazaID)
 	if err != nil || city == nil {
 		return out, err
 	}
-	c, err := houseCountry(ctx, a.DB, city.Country)
+	c, err := a.houseCountryKept(ctx, city.Country)
 	if err != nil {
 		return nil, err
 	}

@@ -16,7 +16,7 @@ import (
 
 func (s *Server) meetupRoutes(api, admin *gin.RouterGroup) {
 	w := s.limit(s.publicWrites)
-	api.GET("/meetups", s.limit(s.mallLimit), s.meetupList)
+	api.GET("/meetups", s.limit(s.mallLimit), s.cdnImages, s.meetupList)
 	api.GET("/meetups/:code", s.limit(s.mallLimit), s.meetupPage)
 	api.GET("/customer/meetups/quota", s.meetupQuota)
 	api.GET("/customer/my-meetups", s.myMeetups)

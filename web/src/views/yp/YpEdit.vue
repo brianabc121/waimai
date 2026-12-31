@@ -132,7 +132,7 @@ onMounted(async () => {
   await cl
   if (!props.code) return
   try {
-    const x = await ypPage(props.code), m = x.mine
+    const x = await ypPage(props.code, true), m = x.mine
     if (!m) { error.value = t('yp.e.gone'); return }
     placeCC.value = x.country
     const topOf = cats.value.find(c => c.subs?.some(s => s.slug === m.category))

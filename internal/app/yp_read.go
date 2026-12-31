@@ -123,7 +123,7 @@ func (a *App) ypCityOf(ctx context.Context, plazaID int64, at *LatLng) (*ypCity,
 	if at != nil && !validLatLng(*at) {
 		at = nil
 	}
-	city, err := circleOf(ctx, a.DB, plazaID)
+	city, err := a.circleKept(ctx, plazaID)
 	if err != nil {
 		return nil, err
 	}
@@ -330,14 +330,17 @@ type YpHome struct {
 
 const ypHomeSize = 6
 
-// YpHomeOf reads the first page of the directory for the city.
+// YpHomeOf reads the first page of the directory for the city: what all its
+// readers see alike is kept (ypHomeOf), the cards are read each time, so that
+// one gone, or blocked by the reader, or who does not come as far as they
+// are, is not among them.
 func (a *App) YpHomeOf(ctx context.Context, viewer, plazaID int64, at *LatLng) (*YpHome, error) {
 	out := &YpHome{Mode: "open", Categories: []*YpCategory{}, New: []*YpCard{}, Top: []*YpCard{}, Hotlines: []*YpHotline{}}
-	yr, err := a.ypRules(ctx, a.DB)
+	yr, err := a.ypRulesKept(ctx)
 	if err != nil {
 		return nil, err
 	}
-	tops, cats, err := ypCategories(ctx, a.DB, false)
+	tops, cats, err := a.ypCategoriesKept(ctx, false)
 	if err != nil {
 		return nil, err
 	}
@@ -347,70 +350,40 @@ func (a *App) YpHomeOf(ctx context.Context, viewer, plazaID int64, at *LatLng) (
 		return out, err
 	}
 	out.Country = city.plaza.Country
-	if out.Mode, err = ypMode(ctx, a.DB, city.plaza.Country); err != nil || out.Mode == "off" {
+	land, err := a.landChannels(ctx, city.plaza.Country)
+	if out.Mode = land.yp; err != nil || out.Mode == "off" {
 		return out, err
 	}
-	if out.Hotlines, err = ypHotlinesOf(ctx, a.DB, city.plaza.Country, city.plaza.ID); err != nil {
+	k, err := a.ypHomeOf(ctx, city.plaza)
+	if err != nil {
 		return nil, err
 	}
-	args := []any{viewer}
+	out.Hotlines, out.Total, out.Categories = k.hotlines, k.total, ypCounted(tops, k.counts)
+	args := []any{viewer, slices.Concat(k.newest, k.top)}
 	arg := func(v any) string { args = append(args, v); return fmt.Sprintf("$%d", len(args)) }
-	where := ypLiveSQL + ` AND ` + ypReachSQL(city, false, arg)
-	rows, err := a.DB.Query(ctx, `SELECT e.category_id, e.extra_cats`+ypFrom+` WHERE `+where, args...)
+	rows, err := a.DB.Query(ctx, `SELECT `+ypCols+ypFrom+` WHERE e.id = ANY($2) AND `+ypLiveSQL+` AND `+ypReachSQL(city, false, arg), args...)
 	if err != nil {
 		return nil, err
 	}
-	type pair struct {
-		cat   int64
-		extra []int64
-	}
-	pairs, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (pair, error) {
-		var p pair
-		return p, r.Scan(&p.cat, &p.extra)
-	})
+	list, err := pgx.CollectRows(rows, scanYp)
 	if err != nil {
 		return nil, err
 	}
-	out.Total = len(pairs)
-	for _, p := range pairs {
-		topsOf := map[int64]bool{}
-		for _, id := range append([]int64{p.cat}, p.extra...) {
-			if c := cats[id]; c != nil {
-				c.Count++
-				topsOf[c.ParentID] = true
-			}
-		}
-		for id := range topsOf {
-			if t := cats[id]; t != nil {
-				t.Count++
-			}
-		}
+	by := map[int64]*ypRow{}
+	for _, e := range list {
+		by[e.ID] = e
 	}
 	now := time.Now()
-	base := len(args)
-	read := func(extra, order string) ([]*YpCard, error) {
-		rows, err := a.DB.Query(ctx, `SELECT `+ypCols+ypFrom+` WHERE `+where+extra+` ORDER BY `+order+fmt.Sprintf(` LIMIT %d`, ypHomeSize), args...)
-		// the next one's own numbers follow the city's
-		args = args[:base]
-		if err != nil {
-			return nil, err
+	cards := func(ids []int64) []*YpCard {
+		l := []*YpCard{}
+		for _, id := range ids {
+			if e := by[id]; e != nil && len(l) < ypHomeSize {
+				l = append(l, e.card(yr, cats, city.origin, now))
+			}
 		}
-		list, err := pgx.CollectRows(rows, scanYp)
-		if err != nil {
-			return nil, err
-		}
-		cards := make([]*YpCard, len(list))
-		for i, e := range list {
-			cards[i] = e.card(yr, cats, city.origin, now)
-		}
-		return cards, nil
+		return l
 	}
-	if out.New, err = read(` AND e.created_at > now() - make_interval(days => `+arg(yr.NewDays)+`)`, `e.created_at DESC, e.id DESC`); err != nil {
-		return nil, err
-	}
-	if out.Top, err = read(` AND p.likes > 0 AND NOT `+ypStaleSQL(yr, arg), ypRecSQL+` DESC, e.verified DESC, e.id DESC`); err != nil {
-		return nil, err
-	}
+	out.New, out.Top = cards(k.newest), cards(k.top)
 	return out, nil
 }
 
@@ -462,11 +435,11 @@ func (a *App) YpEntries(ctx context.Context, q YpQuery) (*YpList, error) {
 		return nil, ErrValidation("offset out of range")
 	}
 	out := &YpList{Entries: []*YpCard{}, Mode: "open"}
-	yr, err := a.ypRules(ctx, a.DB)
+	yr, err := a.ypRulesKept(ctx)
 	if err != nil {
 		return nil, err
 	}
-	_, cats, err := ypCategories(ctx, a.DB, false)
+	_, cats, err := a.ypCategoriesKept(ctx, false)
 	if err != nil {
 		return nil, err
 	}
@@ -486,7 +459,8 @@ func (a *App) YpEntries(ctx context.Context, q YpQuery) (*YpList, error) {
 	if err != nil || city == nil {
 		return out, err
 	}
-	if out.Mode, err = ypMode(ctx, a.DB, city.plaza.Country); err != nil || out.Mode == "off" {
+	land, err := a.landChannels(ctx, city.plaza.Country)
+	if out.Mode = land.yp; err != nil || out.Mode == "off" {
 		return out, err
 	}
 	s := strings.TrimSpace(q.Q)
@@ -803,18 +777,18 @@ func (a *App) YpByCode(ctx context.Context, viewer int64, code, lang string, at 
 			return nil, errYpNotFound
 		}
 	}
-	yr, err := a.ypRules(ctx, a.DB)
+	yr, err := a.ypRulesKept(ctx)
 	if err != nil {
 		return nil, err
 	}
-	_, cats, err := ypCategories(ctx, a.DB, true)
+	_, cats, err := a.ypCategoriesKept(ctx, true)
 	if err != nil {
 		return nil, err
 	}
 	var from *LatLng
 	if at != nil && validLatLng(*at) {
 		from = at
-	} else if c, err := circleOf(ctx, a.DB, e.PlazaID); err != nil {
+	} else if c, err := a.circleKept(ctx, e.PlazaID); err != nil {
 		return nil, err
 	} else if c != nil {
 		from = c.Center
@@ -917,7 +891,7 @@ func (a *App) RevealYp(ctx context.Context, customerID int64, code string) (*YpN
 	if !ypCodeOK(code) {
 		return nil, errYpNotFound
 	}
-	yr, err := a.ypRules(ctx, a.DB)
+	yr, err := a.ypRulesKept(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -1065,11 +1039,11 @@ func (a *App) MyYp(ctx context.Context, customerID int64, country string) (*YpMi
 	if err != nil {
 		return nil, err
 	}
-	yr, err := a.ypRules(ctx, a.DB)
+	yr, err := a.ypRulesKept(ctx)
 	if err != nil {
 		return nil, err
 	}
-	_, cats, err := ypCategories(ctx, a.DB, true)
+	_, cats, err := a.ypCategoriesKept(ctx, true)
 	if err != nil {
 		return nil, err
 	}
@@ -1141,11 +1115,11 @@ func (a *App) MyYp(ctx context.Context, customerID int64, country string) (*YpMi
 
 // viewYps reads entries' cards: an entry out, or the reader's own.
 func (a *App) viewYps(ctx context.Context, v CardViewer, cs []*CardView, _ string) error {
-	yr, err := a.ypRules(ctx, a.DB)
+	yr, err := a.ypRulesKept(ctx)
 	if err != nil {
 		return err
 	}
-	_, cats, err := ypCategories(ctx, a.DB, true)
+	_, cats, err := a.ypCategoriesKept(ctx, true)
 	if err != nil {
 		return err
 	}

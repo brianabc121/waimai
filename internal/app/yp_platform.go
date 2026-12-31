@@ -179,6 +179,7 @@ var errYpHotline = Err(http.StatusNotFound, "YP_HOTLINE_NOT_FOUND", "no such num
 
 // SaveYpHotline adds one of 常用电话 (id 0) or changes one.
 func (a *App) SaveYpHotline(ctx context.Context, actor AdminActor, id int64, in YpHotlineIn) (*YpHotline, error) {
+	defer a.PlazaChanged()
 	if err := in.clean(); err != nil {
 		return nil, err
 	}
@@ -258,6 +259,7 @@ func (a *App) CheckYpHotline(ctx context.Context, actor AdminActor, id int64) (*
 
 // DeleteYpHotline takes one of 常用电话 away.
 func (a *App) DeleteYpHotline(ctx context.Context, actor AdminActor, id int64) error {
+	defer a.PlazaChanged()
 	return a.inTx(ctx, func(tx pgx.Tx) error {
 		var phone string
 		err := tx.QueryRow(ctx, `DELETE FROM yp_hotlines WHERE id=$1 RETURNING phone`, id).Scan(&phone)

@@ -61,7 +61,6 @@ export function newsWhere(): string {
 export const newsHome = (q: { section: string; kind?: string; q: string; offset: number }, plazaID = plaza.city) =>
   get<NewsHome>(`/news/home?plaza=${plazaID || 0}&cc=${encodeURIComponent(mallCountry())}&section=${encodeURIComponent(q.section)}`
     + `&kind=${q.kind ?? ''}&q=${encodeURIComponent(q.q)}&offset=${q.offset}&${lang()}`)
-export const newsOn = (cc: string) => get<{ on: boolean }>(`/news/on?cc=${encodeURIComponent(cc)}`).then(r => r.on)
 export const newsDetail = (id: number) => get<NewsView>(`/news/${id}?${newsWhere()}&${lang()}`)
 // a story not out yet, by the link its editor made for 24 hours (docs/NEWS_DESK_DESIGN.md §8.3)
 export const newsPreview = (token: string) => get<NewsView>(`/news/preview/${encodeURIComponent(token)}?${lang()}`)

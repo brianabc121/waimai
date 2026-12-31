@@ -867,7 +867,7 @@ func (a *App) Meetups(ctx context.Context, q MeetupQuery) (*MeetupList, error) {
 		return nil, ErrValidation("offset out of range")
 	}
 	out := &MeetupList{Meetups: []*MeetupCard{}, Mode: "open"}
-	city, err := circleOf(ctx, a.DB, q.PlazaID)
+	city, err := a.circleKept(ctx, q.PlazaID)
 	if err != nil {
 		return nil, err
 	}
@@ -883,18 +883,22 @@ func (a *App) Meetups(ctx context.Context, q MeetupQuery) (*MeetupList, error) {
 		where += ` AND m.status IN ('open', 'on') AND m.ends_at > now()`
 	}
 	if city == nil && q.Country != "" {
-		if out.Mode, err = meetupMode(ctx, a.DB, strings.ToUpper(strings.TrimSpace(q.Country))); err != nil {
+		m, err := a.landChannels(ctx, q.Country)
+		if err != nil {
 			return nil, err
 		}
+		out.Mode = m.events
 	}
 	var from *LatLng
 	switch {
 	case city != nil:
 		where += ` AND m.country_code = ` + arg(city.Country) + ` AND ` + circleSQL("p.lat", "p.lng", *city.Center, float64(city.RadiusKm), arg)
 		from = city.origin(q.At)
-		if out.Mode, err = meetupMode(ctx, a.DB, city.Country); err != nil {
+		m, err := a.landChannels(ctx, city.Country)
+		if err != nil {
 			return nil, err
 		}
+		out.Mode = m.events
 	case q.PlazaID != 0:
 		where += ` AND m.plaza_id = ` + arg(q.PlazaID)
 		from = q.At

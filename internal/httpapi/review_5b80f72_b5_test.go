@@ -77,7 +77,7 @@ func TestForgetMemoriesBadBranch(t *testing.T) {
 func TestNaNIsNotAPlace(t *testing.T) {
 	c := newClient(t)
 	c.want(422, "VALIDATION", "GET", "/jobs?lat=NaN&lng=NaN", nil)
-	c.want(422, "VALIDATION", "GET", "/jobs/home?lat=NaN&lng=121", nil)
+	c.want(422, "VALIDATION", "GET", "/jobs?lat=NaN&lng=121", nil)
 }
 
 // B30-14: the checklist workbook is named by the days it holds, the last 7

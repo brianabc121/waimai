@@ -57,6 +57,8 @@ type App struct {
 	vault *vault
 	// plaza is what every reading of the plaza asks for, in memory (plaza_kept.go)
 	plaza *plazaKept
+	// channels: what its other channels ask for each time (plaza_channels.go)
+	channels *channelsKept
 	// emptiedDone: this worker looked for the orders given back whole before
 	// 00402 (bookMerchantBalances)
 	emptiedDone int32 // atomic

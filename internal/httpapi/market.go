@@ -1,8 +1,6 @@
 package httpapi
 
 import (
-	"strings"
-
 	"github.com/gin-gonic/gin"
 
 	"github.com/brianabc121/waimai/internal/app"
@@ -15,11 +13,10 @@ import (
 
 func (s *Server) marketRoutes(api, auth, admin *gin.RouterGroup) {
 	w := s.limit(s.publicWrites)
-	api.GET("/market/home", s.marketHome)
-	api.GET("/market/listings", s.marketListings)
-	api.GET("/market/listings/:id", s.marketListing)
+	api.GET("/market/listings", s.cdnImages, s.marketListings)
+	api.GET("/market/listings/:id", s.cdnImages, s.marketListing)
 	api.POST("/market/listings/:id/report", s.limit(s.reportLimit), s.reportListing)
-	api.GET("/people/:handle/listings", s.personListings)
+	api.GET("/people/:handle/listings", s.cdnImages, s.personListings)
 
 	api.GET("/customer/market/form", s.marketForm)
 	api.GET("/customer/market/listings", s.myListings)
@@ -57,11 +54,6 @@ func (s *Server) marketRoutes(api, auth, admin *gin.RouterGroup) {
 
 	admin.POST("/community/people/:id/market-off", s.marketOffCustomer)
 	admin.POST("/community/people/:id/market-on", s.marketOnCustomer)
-}
-
-func (s *Server) marketHome(c *gin.Context) {
-	out, err := s.App.MarketHomeOf(c, position(c), strings.ToUpper(c.Query("country")))
-	reply(c, out, err)
 }
 
 func (s *Server) marketListings(c *gin.Context) {

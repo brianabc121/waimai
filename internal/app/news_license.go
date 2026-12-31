@@ -108,6 +108,7 @@ type NewsLicenseIn struct {
 // SaveNewsLicense adds a licence (id 0) or changes one (§6.5); a licence
 // moved to end later than it ended is in force again.
 func (a *App) SaveNewsLicense(ctx context.Context, d NewsDesk, id int64, in NewsLicenseIn) (int64, error) {
+	defer a.newsChanged()
 	if !d.lead() {
 		return 0, errNewsLead
 	}
@@ -282,6 +283,7 @@ var newsTopicSlugRe = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 
 // SaveNewsTopic adds a topic (id 0) or changes one.
 func (a *App) SaveNewsTopic(ctx context.Context, d NewsDesk, id int64, in NewsTopic) (int64, error) {
+	defer a.newsChanged()
 	if !d.lead() {
 		return 0, errNewsLead
 	}

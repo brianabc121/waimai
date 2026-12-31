@@ -651,7 +651,6 @@ func (a *App) writePersonJob(ctx context.Context, customerID, jobID int64, in Pe
 	if err != nil {
 		return nil, err
 	}
-	forgetJobsHome()
 	return out, nil
 }
 
@@ -733,19 +732,16 @@ func (a *App) MyHiringJobOf(ctx context.Context, customerID, id int64) (*MyHirin
 
 func (a *App) SetMyJobPhase(ctx context.Context, customerID, jobID int64, phase string) error {
 	err := a.setJobPhase(ctx, Poster{CustomerID: customerID}, jobID, phase)
-	forgetJobsHome()
 	return err
 }
 
 func (a *App) RenewMyJob(ctx context.Context, customerID, jobID int64) error {
 	err := a.renewJob(ctx, Poster{CustomerID: customerID}, jobID)
-	forgetJobsHome()
 	return err
 }
 
 func (a *App) DeleteMyJob(ctx context.Context, customerID, jobID int64) error {
 	err := a.deleteJob(ctx, Poster{CustomerID: customerID}, jobID)
-	forgetJobsHome()
 	return err
 }
 
@@ -950,7 +946,6 @@ func (a *App) StopPersonHiring(ctx context.Context, actor AdminActor, customerID
 		}
 		return adminAudit(ctx, tx, actor, "hire.off_customer", "customer", customerID, map[string]any{"days": in.Days, "rule": in.Rule})
 	})
-	forgetJobsHome()
 	return err
 }
 
@@ -974,7 +969,6 @@ func (a *App) ResumePersonHiring(ctx context.Context, actor AdminActor, customer
 		}
 		return adminAudit(ctx, tx, actor, "hire.on_customer", "customer", customerID, nil)
 	})
-	forgetJobsHome()
 	return err
 }
 

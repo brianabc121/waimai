@@ -554,7 +554,7 @@ func (w *Worker) tickSlow(ctx context.Context) {
 		w.lastFx = time.Now()
 	}
 	if time.Since(w.lastCleanup) > cleanupInterval {
-		w.runTask(ctx, "cleanup", func(ctx context.Context) (int, error) { return 0, a.Cleanup(ctx) })
+		w.runTask(ctx, "cleanup", taskSteps(func(ctx context.Context) (int, error) { return 0, a.Cleanup(ctx) }, a.ClearMeetupAnswers))
 		w.runTask(ctx, "opening_reminders", a.RemindPreparing)
 		w.runTask(ctx, "new_stores", a.SweepNewStores)
 		w.runTask(ctx, "assist_nightly", a.AssistNightly)

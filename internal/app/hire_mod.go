@@ -144,7 +144,6 @@ func (a *App) jobOut(ctx context.Context, tx pgx.Tx, t *modTarget) error {
 		return nil
 	}
 	if t.CustomerID != 0 {
-		afterCommit(tx, forgetJobsHome)
 		return tell(ctx, tx, t.CustomerID, Message{Kind: "jobs", Title: "你的职位已通过审核", TitleEn: "Your job is up", Body: title, BodyEn: title,
 			Link: "/me/hiring", Key: "jobs.passed", Args: map[string]string{"title": title}})
 	}
@@ -567,7 +566,6 @@ func (a *App) StopHiring(ctx context.Context, actor AdminActor, branchID int64, 
 		if err := enqueue(ctx, tx, "community_store_note", storeNoteJob{BranchID: branchID, Text: text}); err != nil {
 			return err
 		}
-		afterCommit(tx, forgetJobsHome)
 		return adminAudit(ctx, tx, actor, "hire.off", "branch", branchID, in)
 	})
 }
@@ -588,7 +586,6 @@ func (a *App) ResumeHiring(ctx context.Context, actor AdminActor, branchID int64
 		if err := enqueue(ctx, tx, "community_store_note", storeNoteJob{BranchID: branchID, Text: "平台已恢复你的门店招聘：在招的职位重新显示，也可以发新职位了。"}); err != nil {
 			return err
 		}
-		afterCommit(tx, forgetJobsHome)
 		return adminAudit(ctx, tx, actor, "hire.on", "branch", branchID, nil)
 	})
 }
@@ -795,7 +792,6 @@ func (a *App) HireSweep(ctx context.Context) (int, error) {
 		return n, err
 	}
 	if len(ended) > 0 {
-		forgetJobsHome()
 	}
 	return n + gone, nil
 }
