@@ -140,13 +140,13 @@ async function answerViewing(vid: number, what: ViewingDo, when: string, why: st
         </router-link>
         <span v-else class="ava ph">{{ [...v.other.name][0] }}</span>
         <router-link v-if="house && !house.gone" :to="`/homes/${house.code}`" class="pin" data-testid="ldeal-pin" data-kind="house">
-          <img v-if="house.cover" :src="house.cover.url" alt="" />
+          <img v-if="house.cover" v-small="60" :src="house.cover.url" alt="" />
           <span class="grow"><b>{{ house.title }}</b>
             <span><em>{{ pinPrice(house) }}</em> <small class="ph" :data-phase="house.phase">{{ t('fy.pin.ph.' + house.phase) }}</small></span></span>
         </router-link>
         <span v-else-if="house" class="pin gone">{{ t('fy.pin.gone') }}</span>
         <router-link v-else-if="pin && !pin.gone" :to="`/market/${pin.id}`" class="pin" data-testid="ldeal-pin">
-          <img v-if="pin.cover" :src="pin.cover.url" alt="" />
+          <img v-if="pin.cover" v-small="60" :src="pin.cover.url" alt="" />
           <span class="grow"><b>{{ pin.title }}</b>
             <span><em :class="{ free: pin.free }">{{ priceText(pin) }}</em> <small class="ph" :data-phase="pin.phase">{{ pin.sold_to_me ? t('xz.sold_you') : phaseName(pin.phase) }}</small></span></span>
         </router-link>

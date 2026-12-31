@@ -19,7 +19,9 @@ interface Move {
 const move = ref<Move | null>(null)
 const error = ref(''), busy = ref(false), confirming = ref(false), typed = ref('')
 const size = (n: number) => n >= 1 << 30 ? (n / (1 << 30)).toFixed(1) + ' GB' : n >= 1 << 20 ? (n / (1 << 20)).toFixed(1) + ' MB' : Math.ceil(n / 1024) + ' KB'
-const kindName = (k: string) => t('ad.sf.kind.' + k) === 'ad.sf.kind.' + k ? k : t('ad.sf.kind.' + k)
+const named = (k: string) => t('ad.sf.kind.' + k) === 'ad.sf.kind.' + k ? k : t('ad.sf.kind.' + k)
+// the small copies of a kind of photo (stock_photo_small)
+const kindName = (k: string) => k.endsWith('_small') ? `${named(k.slice(0, -6))} · ${t('ad.sf.kind.small')}` : named(k)
 let timer = 0
 
 async function load() {

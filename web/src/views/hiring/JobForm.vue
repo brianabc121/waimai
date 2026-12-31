@@ -172,7 +172,7 @@ const brandName = (id: number) => props.form.brands.find((b, i) => props.form.br
         <small class="muted cnt">{{ j.body.length }} / 1000</small></label>
       <div class="f"><span>{{ t('hr.f.photos') }}</span>
         <div class="photos">
-          <span v-for="(p, i) in j.photos" :key="i" class="ph"><img :src="p.url" alt="" /><button type="button" @click="j.photos.splice(i, 1)">✕</button></span>
+          <span v-for="(p, i) in j.photos" :key="i" class="ph"><img v-small="84" :src="p.url" alt="" /><button type="button" @click="j.photos.splice(i, 1)">✕</button></span>
           <label v-if="j.photos.length < 6" class="ph add">{{ uploading ? t('hr.f.uploading') : '+ ' + t('hr.f.add_photo') }}
             <input type="file" accept="image/*" multiple hidden :disabled="uploading" @change="addPhotos" /></label>
         </div></div>

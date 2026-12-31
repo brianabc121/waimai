@@ -90,7 +90,7 @@ func (a *App) SharedStockPhoto(ctx context.Context, id int64, until, sig string)
 		}
 		return File{}, err
 	}
-	return a.StockPhotoFile(ctx, branchID, id)
+	return a.StockPhotoFile(ctx, branchID, id, false)
 }
 
 // SupplierDelivery is how a supplier delivered to a store in a month

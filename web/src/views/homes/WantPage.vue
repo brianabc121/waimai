@@ -122,7 +122,7 @@ async function share() { menu.value = false; await copyText(location.origin + '/
           <template v-else>
             <label v-for="h in fitting" :key="h.code" class="pick" :class="{ on: pickCode === h.code }" data-testid="want-pick" :data-code="h.code">
               <input v-model="pickCode" type="radio" :value="h.code" />
-              <span class="cv"><img v-if="h.cover" :src="h.cover.url" alt="" /></span><span class="grow"><b>{{ h.title }}</b></span>
+              <span class="cv"><img v-if="h.cover" v-small="52" :src="h.cover.url" alt="" /></span><span class="grow"><b>{{ h.title }}</b></span>
             </label>
             <input v-model="body" maxlength="200" :placeholder="t('fy.w.body_ph')" data-testid="want-answer-body" />
             <button type="button" class="btn primary block" :disabled="!pickCode || busy" data-testid="want-answer-send" @click="send">{{ t('fy.w.send') }}</button>

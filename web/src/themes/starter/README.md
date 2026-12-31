@@ -27,7 +27,7 @@
 - `Home.vue`：整页，只 import `@hm/theme` 和 `vue`。
 - `theme.json`、`presets/default.json`：模板说明和配色方案，格式见 `web/src/themes/theme.schema.json`。
 - `strings.json`：模板自己的文案，键以 `starter.` 开头，12 种语言都要有。
-- `screenshot.png`：1200×900 的效果截图，店主选模板时看。
+- `screenshot.webp`：1200×900 的效果截图，店主选模板时看。
 
 ## 改成自己的模板
 
@@ -38,4 +38,5 @@
 
 ## 版本
 
+- 0.2.2（商家端提速第三批，[MERCHANT_PERF_DESIGN.md](../../../../docs/MERCHANT_PERF_DESIGN.md) SD19）：效果图从 `screenshot.png` 换成 `screenshot.webp`，店主打开“模板”页少下载一半多；页面样子没变。
 - 0.2.1（代码审查 21f1e0c 第 5 批）：商品区块声明了 `section` 属性（原来没声明，页面上多出一个 `section="[object Object]"`；`make theme-new` 抄的就是这份）；吸顶的分类栏用 `top: var(--hm-top, 0px)`，加单提示条出现时让开它。

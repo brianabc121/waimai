@@ -2,16 +2,17 @@
 // One checklist (docs/CHECKLIST_DESIGN.md §5, mockup 03, 04): when, who, how
 // they are reminded on the left; the items, each with its own clock time
 // and its way of proving it, in the middle; what the phone shows on the right.
-import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, toRaw, watch } from 'vue'
-import { blob, del, get, post, put } from '../../api'
+import { computed, onMounted, reactive, ref, shallowRef, toRaw, watch } from 'vue'
+import { del, get, post, put } from '../../api'
 import { sendFile } from '../../directUpload'
 import { t } from '../../i18n'
 import { shrink } from '../../photo'
 import { session } from '../../session'
 import QRCode from 'qrcode'
-import { blankItem, CK_TPL_KINDS, ckError, hhmmToMin, minToHHMM, rangeText, retryPhoto, scanURL, whenText, type Checklist, type CkItem, type CkManualRef, type CkMethod, type CkPage, type CkTarget } from '../../checklist'
+import { blankItem, CK_TPL_KINDS, ckError, hhmmToMin, minToHHMM, rangeText, scanURL, whenText, type Checklist, type CkItem, type CkManualRef, type CkMethod, type CkPage, type CkTarget } from '../../checklist'
 import { readTimes } from '../../clockTimes'
 import LangsButton from '../LangsButton.vue'
+import StaffPic from '../StaffPic.vue'
 import './strings'
 import './strings2'
 import './strings3'
@@ -157,14 +158,6 @@ function setMethod(it: CkItem, m: CkMethod) { it.method = m; if (m === 'template
 const order = computed(() => c.items.map((it, i) => ({ it, i })).sort((a, b) => (a.it.at_min ?? 9999) - (b.it.at_min ?? 9999) || a.i - b.i))
 
 // reference photos: "this is how done looks"
-const refs = ref<Record<number, string>>({})
-async function refUrl(id: number) {
-  if (refs.value[id] !== undefined) return
-  refs.value[id] = ''
-  try { refs.value[id] = await blob(`${base}/checklist-refs/${id}`) } catch (e) { if (retryPhoto(e)) delete refs.value[id] /* else gone */ }
-}
-watch(() => c.items.flatMap(it => it.refs), ids => { for (const id of ids) void refUrl(id) }, { immediate: true })
-onBeforeUnmount(() => { for (const u of Object.values(refs.value)) if (u) URL.revokeObjectURL(u) })
 async function addRef(it: CkItem, e: Event) {
   const f = (e.target as HTMLInputElement).files?.[0]
   ;(e.target as HTMLInputElement).value = ''
@@ -367,7 +360,7 @@ async function remove() {
             </div>
             <div v-if="!tpl && (isOpen(it) || it.refs.length)" class="refs">
               <span class="small muted">{{ t('dk.f.refs') }}</span>
-              <span v-for="(r, k) in it.refs" :key="r" class="ref"><img :src="refs[r] || undefined" alt="" /><button :aria-label="t('dk.delete')" @click="it.refs.splice(k, 1)">×</button></span>
+              <span v-for="(r, k) in it.refs" :key="r" class="ref"><StaffPic :path="`${base}/checklist-refs/${r}`" zoom /><button :aria-label="t('dk.delete')" @click="it.refs.splice(k, 1)">×</button></span>
               <label v-if="it.refs.length < 3" class="btn small addref">＋<input type="file" accept="image/*" hidden @change="addRef(it, $event)" /></label>
             </div>
           </div>

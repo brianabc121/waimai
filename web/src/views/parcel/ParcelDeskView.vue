@@ -14,7 +14,7 @@ import { shrink } from '../../photo'
 import ScaleButton from './ScaleButton.vue'
 import { labelSettings, parcelLabel, printLabels } from './labels'
 import ParcelImportSheet from './ParcelImportSheet.vue'
-import { GOODS, PROBLEMS, goodsText, kg, myWarehouse, parcelBase, parcelStateText, pillTone, sides, staffPhoto,
+import { GOODS, PROBLEMS, goodsText, kg, myWarehouse, parcelBase, parcelStateText, pillTone, sides, parcelPhoto,
   type LabelResult, type MarkHint, type ParcelView, type ParcelWarehouse } from '../../parcel'
 
 const route = useRoute(), router = useRouter()
@@ -265,7 +265,7 @@ const day = (iso: string | null) => iso ? iso.slice(0, 10) : ''
                   <div v-if="p.problem_note" class="small bad-t">{{ p.problem_note }}</div>
                   <div v-if="p.claim_mark" class="small warn-t" data-testid="desk-claim">{{ t('jy.d.claim_by', { mark: p.claim_mark }) }}</div>
                   <a v-if="p.photo_link" class="small" :href="p.photo_link" target="_blank" rel="noopener noreferrer" data-testid="desk-photo-link">{{ t('jy.photo_link') }} ›</a>
-                  <div v-if="p.photos.length" class="thumbs"><a v-for="ph in p.photos" :key="ph.id" :href="staffPhoto(ph.id)" target="_blank" rel="noopener"><img :src="staffPhoto(ph.id)" alt="" loading="lazy" /></a></div>
+                  <div v-if="p.photos.length" class="thumbs"><a v-for="ph in p.photos" :key="ph.id" :href="parcelPhoto(ph.id, true)" target="_blank" rel="noopener"><img :src="parcelPhoto(ph.id)" alt="" loading="lazy" /></a></div>
                 </td>
                 <td class="acts-col">
                   <template v-if="!p.member_id && p.status !== 'forecast'">

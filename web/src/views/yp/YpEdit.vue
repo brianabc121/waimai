@@ -360,7 +360,7 @@ function next() { error.value = ''; if (step.value === 1 && ok1.value) step.valu
           <label class="fld"><span>{{ t('yp.f.intro') }}</span><textarea v-model="f.intro" rows="5" :maxlength="YP_INTRO_MAX" :placeholder="t('yp.f.intro_ph')" data-testid="yp-f-intro"></textarea></label>
           <div class="fld"><span>{{ t('yp.f.photos') }}</span>
             <div class="photos">
-              <div v-for="(p, i) in f.photos" :key="p.url" class="ph"><img :src="p.url" alt="" /><button type="button" class="x" @click="f.photos.splice(i, 1)">×</button></div>
+              <div v-for="(p, i) in f.photos" :key="p.url" class="ph"><img v-small="150" :src="p.url" alt="" /><button type="button" class="x" @click="f.photos.splice(i, 1)">×</button></div>
               <label v-if="f.photos.length + uploading < YP_PHOTOS_MAX" class="ph add"><input type="file" accept="image/*" multiple hidden data-testid="yp-f-photo" @change="addPhotos" />
                 <span>📷</span><small>{{ uploading ? t('loading') : t('yp.f.photo_add') }}</small></label>
             </div></div>

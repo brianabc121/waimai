@@ -173,7 +173,7 @@ func TestStockTransferShortAsked(t *testing.T) {
 		t.Fatalf("DB-0001 short: %+v", got)
 	}
 	// both stores see the photo
-	if _, err := a.StockPhotoFile(ctx, hq, got.Photos[0]); err != nil {
+	if _, err := a.StockPhotoFile(ctx, hq, got.Photos[0], false); err != nil {
 		t.Fatalf("总店 sees the photo: %v", err)
 	}
 	if c := counts(hq); c["transfer_short"] != 1 {

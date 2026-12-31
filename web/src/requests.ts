@@ -49,7 +49,7 @@ export interface AdvanceAsk { amount: number; repay: Repay; per_month: number; b
 export const receiptCats = ['food', 'supplies', 'transport', 'repair', 'other'] as const
 export type ReceiptCat = typeof receiptCats[number]
 export interface ReceiptIn { id?: number; amount: number; day: string; vendor: string; category: ReceiptCat }
-export interface StaffReceipt { id: number; amount: number; day: string; vendor: string; category: ReceiptCat; photo: boolean; ok: boolean | null; note: string; same: string[] }
+export interface StaffReceipt { id: number; amount: number; day: string; vendor: string; category: ReceiptCat; photo: boolean; photo_v?: number; ok: boolean | null; note: string; same: string[] }
 export type MoneyWay = 'cash' | 'bank' | 'owner'
 export interface StaffMove {
   id: number; user_id: number; user_name: string; request_id: number | null; request_no: string; kind: 'advance' | 'pay' | 'receive'

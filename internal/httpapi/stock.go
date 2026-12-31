@@ -333,8 +333,8 @@ func (s *Server) stockPhoto(c *gin.Context, bid int64) {
 	if !ok {
 		return
 	}
-	f, err := s.App.StockPhotoFile(c, bid, id)
-	sendPhoto(c, f, err)
+	f, err := s.App.StockPhotoFile(c, bid, id, askSmall(c))
+	sendStaffPhoto(c, f, err)
 }
 
 // stockWastes: mine, the person's own (the workbench)

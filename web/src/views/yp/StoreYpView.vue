@@ -307,7 +307,7 @@ const hoursText = (e: StoreYp) => {
               <label><span>{{ t('yp.sm.f.price') }}</span><input v-model="f.price_note" :maxlength="YP_PRICE_MAX" :placeholder="t('yp.sm.f.price_ph')" data-testid="store-yp-f-price" /></label>
               <div class="sy-row"><span>{{ t('yp.sm.f.photos') }}</span>
                 <div class="sy-pics">
-                  <div v-for="(p, i) in f.photos" :key="p.url" class="ph"><img :src="p.url" alt="" /><button type="button" class="x" :aria-label="t('yp.sm.delete')" @click="f.photos.splice(i, 1)">×</button></div>
+                  <div v-for="(p, i) in f.photos" :key="p.url" class="ph"><img v-small="64" :src="p.url" alt="" /><button type="button" class="x" :aria-label="t('yp.sm.delete')" @click="f.photos.splice(i, 1)">×</button></div>
                   <button v-if="f.photos.length + uploading < YP_PHOTOS_MAX" type="button" class="add" data-testid="store-yp-f-pic" @click="picInput?.click()">＋</button>
                   <small class="muted">{{ uploading ? t('yp.sm.uploading') : t('yp.sm.photos_max', { n: YP_PHOTOS_MAX }) }}</small>
                   <input ref="picInput" type="file" accept="image/*" multiple hidden @change="addPics" />

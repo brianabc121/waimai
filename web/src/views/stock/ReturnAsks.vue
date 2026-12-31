@@ -6,14 +6,15 @@
 // return form filled from it (what the supplier takes off by default so many
 // at the goods-in's price, to who sees costs); 不退，记报损 writes it off
 // (变质 unless another reason); 驳回 says why, the staff see it.
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { blob, get, newKey, post } from '../../api'
+import { computed, onMounted, ref } from 'vue'
+import { get, newKey, post } from '../../api'
 import { money, t, whenText } from '../../i18n'
 import { qtyNum, qtyText, reasonName, stockError, toMilli, type StockOverview, type WasteReason, unitLabel } from '../../stock'
 import type { Supplier } from '../../stockBuy'
 import type { ReturnAsk, ReturnAskList } from '../../stockReturnAsk'
 import '../../stockReturnAsk'
 import ReturnForm from './ReturnForm.vue'
+import StaffPic from '../StaffPic.vue'
 
 const props = defineProps<{ base: string; cur: string; overview: StockOverview; suppliers: Supplier[] }>()
 const emit = defineEmits<{ changed: []; notice: [string]; count: [number] }>()
@@ -26,20 +27,12 @@ async function load() {
     const r = await get<ReturnAskList>(`${props.base}/stock/return-requests`)
     asks.value = r.asks; error.value = ''
     emit('count', r.pending)
-    for (const a of r.asks) if (a.status === 'pending') for (const id of a.photos) void pic(id)
   } catch (e) { error.value = stockError(e) }
 }
 onMounted(load)
 defineExpose({ load })
 
-// the photos need the session
-const pics = ref<Record<number, string>>({})
-async function pic(id: number) {
-  if (pics.value[id]) return
-  try { pics.value[id] = await blob(`${props.base}/stock/photos/${id}`) } catch { /* gone */ }
-}
-onBeforeUnmount(() => { for (const u of Object.values(pics.value)) URL.revokeObjectURL(u) })
-const big = ref('')
+const photoPath = (id: number) => `${props.base}/stock/photos/${id}`
 
 const reasonText = (r: string) => t('kc.b.t.r.' + r)
 const qtyOf = (a: ReturnAsk) => qtyText(a.unit_qty, a.unit_name || a.unit)
@@ -101,7 +94,7 @@ const stPill = (s: string) => s === 'returned' ? 'ok' : s === 'rejected' ? 'bad'
           <div v-if="a.note" class="small note">“{{ a.note }}”</div>
         </div>
         <div class="row pics">
-          <img v-for="id in a.photos" :key="id" :src="pics[id]" alt="" class="ph" data-testid="return-ask-photo" @click="big = pics[id] ?? ''" />
+          <StaffPic v-for="id in a.photos" :key="id" :path="photoPath(id)" zoom class="ph" data-testid="return-ask-photo" />
         </div>
       </div>
       <div class="row acts">
@@ -157,7 +150,6 @@ const stPill = (s: string) => s === 'returned' ? 'ok' : s === 'rejected' ? 'bad'
         </div>
       </form>
     </div>
-    <div v-if="big" class="sheet-mask" @click="big = ''"><img :src="big" alt="" class="bigph" /></div>
   </section>
 </template>
 
@@ -172,5 +164,4 @@ const stPill = (s: string) => s === 'returned' ? 'ok' : s === 'rejected' ? 'bad'
 .acts { gap: 8px; justify-content: flex-end; }
 .done { gap: 8px; border-top: 1px dashed var(--line); padding-top: 6px; flex-wrap: wrap; }
 .stack { display: grid; gap: 10px; }
-.bigph { max-width: 92vw; max-height: 86vh; margin: auto; display: block; border-radius: 10px; }
 </style>

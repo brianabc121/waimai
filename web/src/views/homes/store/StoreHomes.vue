@@ -242,7 +242,7 @@ async function sendFit(w: HouseWant) {
               <tr v-for="h in rows" :key="h.code" :class="{ picked: picked.includes(h.code) }" data-testid="store-home" :data-code="h.code" :data-phase="h.phase" :data-status="h.status">
                 <td><input type="checkbox" :checked="picked.includes(h.code)" :aria-label="h.title" @change="pick(h.code)" /></td>
                 <td class="hm-home">
-                  <span class="cv"><img v-if="h.cover" :src="h.cover.url" alt="" loading="lazy" /></span>
+                  <span class="cv"><img v-if="h.cover" v-small="64" :src="h.cover.url" alt="" loading="lazy" /></span>
                   <span class="tx"><b>{{ h.title }}</b><small class="muted">{{ t('fy.tab.' + h.deal) }} · {{ housePrice(h) }} · {{ houseShape(h) }}</small>
                     <small v-if="h.unread" class="unr" data-testid="store-home-unread">{{ t('fy.sm.unread', { n: h.unread }) }}</small>
                     <small v-if="h.said_gone" class="gone" data-testid="store-home-said-gone">⚠ {{ t('fy.sm.said_gone') }}</small></span>

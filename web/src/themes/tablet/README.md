@@ -30,10 +30,11 @@
 - `Card.vue`：一张大图商品卡。
 - `theme.json`、`presets/*.json`：要和平台的模板清单（`internal/app/store_themes_builtin.go`）一致，`TestThemesMatchTheirFiles` 检查。
 - `strings.json`：模板自己的文案，12 种语言；“桌”“点单 / 已点”“必选”“本次下单”“下单送厨”等用平台文案。
-- `screenshot.png`：1200×900 平板横屏截图（平板预览，加了几件）。
+- `screenshot.webp`：1200×900 平板横屏截图（平板预览，加了几件）。
 
 在本机看：`make theme-lab` 后开 `/t/preview/t01~tablet?channel=ipad`（平板）或 `/t/t15~tablet`（扫码）。
 
 ## 版本
 
+- 1.0.2（商家端提速第三批，[MERCHANT_PERF_DESIGN.md](../../../../docs/MERCHANT_PERF_DESIGN.md) SD19）：效果图从 `screenshot.png` 换成 `screenshot.webp`，店主打开“模板”页少下载一半多；页面样子没变。
 - 1.0.1（代码审查 21f1e0c 第 5 批）：分类变了以后，滚到哪个分类照样高亮；点商品卡片或名字能打开商品详情（桌台外壳原来不理）。

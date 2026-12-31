@@ -275,7 +275,7 @@ web/src/themes/<key>/
   sections/*.vue    区块、拆出来的部件
   presets/*.json    配色方案（至少 1 个）
   strings.json      模板自己的文案，12 种语言（没有就写 {}）
-  screenshot.png    1200×900 的电脑版截图，店主选模板时看
+  screenshot.webp   1200×900 的电脑版截图（WebP，不超过 150 KB），店主选模板时看
   README.md         长什么样、设置、要准备的图、文件
 ```
 
@@ -420,7 +420,7 @@ web/src/themes/<key>/
 
 - import `@hm/theme`、`vue` 和自己文件夹以外的东西，或 `import()` 别处的文件；
 - `fetch`、`XMLHttpRequest`、`WebSocket`、`EventSource`、`sendBeacon`；`document.cookie`、`localStorage`（用 `remember`）、`sessionStorage`、`indexedDB`；`eval`、`new Function`；`v-html`、`innerHTML`；`window.location`、`window.open`、`postMessage`、Worker；
-- 外部网址、CSS `@import`、`@font-face`、字体文件；单张图超过 200 KB、所有图加起来超过 1 MB（`screenshot.png` 不算）；
+- 外部网址、CSS `@import`、`@font-face`、字体文件；单张图超过 200 KB、所有图加起来超过 1 MB（`screenshot.webp` 不算）；
 - 对价格做运算或比大小：`price`、`total`、`original`、`saved`、`gap`、`belowMin`、`threshold`、`fee` 这些字段后面跟 `+ - * / %` 或 `< >`（和 0 比、看有没有价格可以）；
 - 代码里直接写中文或成句的英文（放进 `strings.json`）；
 - 代码超过约 60 KB、样式超过约 30 KB（MB12，去掉空白和注释算）。
@@ -495,7 +495,7 @@ web/src/themes/<key>/
    }
    ```
 
-   `theme.json` 写 `"builtin": true`，再截一张 1200×900 的电脑版效果图换掉 `screenshot.png`。
+   `theme.json` 写 `"builtin": true`，再截一张 1200×900 的电脑版效果图，存成 WebP（质量 80，不超过 150 KB）换掉 `screenshot.webp`。
 8. **开 PR**：描述里写“模板检查”一节（贴 `make theme-check` 的输出）。CI 的 e2e 第 3 组会对改到的模板跑同样的检查，报告在这次运行的 `theme-report` 附件里。合并以后模板只是进了仓库，没有店能用：平台在后台“店铺模板”上传这次的报告（CI 附件 `theme-report` 的 zip）、看完六项人工检查点“通过”，挑几家店试用，再“上架”所有店才看得到（方案第 8.5、8.6、17.11 节）。已上架模板的新版本合并就生效，平台事后复核。
 
 模板加载不出来（3 秒）、加载失败、运行时出错，外壳都会换成经典，购物车不丢（方案第 9 节）；但这不是写错的借口，检查和审核会挡。

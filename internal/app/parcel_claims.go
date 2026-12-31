@@ -408,7 +408,7 @@ func (a *App) AddClaimPhoto(ctx context.Context, branchID, claimID int64, kind s
 	case n >= claimPhotosMax:
 		return Err(http.StatusConflict, "TOO_MANY_PHOTOS", "a claim keeps at most 6 photos")
 	}
-	f, err := a.place(ctx, "parcel_photo", branchID, up, jpegOnly)
+	f, err := a.placePhoto(ctx, "parcel_photo", branchID, up)
 	if err != nil {
 		return err
 	}
@@ -422,8 +422,8 @@ func (a *App) AddClaimPhoto(ctx context.Context, branchID, claimID int64, kind s
 		if n >= claimPhotosMax {
 			return Err(http.StatusConflict, "TOO_MANY_PHOTOS", "a claim keeps at most 6 photos")
 		}
-		_, err := tx.Exec(ctx, `INSERT INTO parcel_photos (branch_id, claim_id, kind, image, object) VALUES ($1,$2,$3,$4,$5)`,
-			branchID, claimID, kind, f.Data, f.Object)
+		_, err := tx.Exec(ctx, `INSERT INTO parcel_photos (branch_id, claim_id, kind, image, object, small, small_object) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+			branchID, claimID, kind, f.Data, f.Object, f.Small, f.SmallObject)
 		return err
 	})
 }

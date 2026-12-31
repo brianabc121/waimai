@@ -3,15 +3,17 @@
 // days, filtered by checklist, person and state; one opened on the right
 // with each item, its photos and what looks wrong; the photo wall to look
 // through many photos at once; the export, an item a row.
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { blob, get } from '../../api'
 import { locale, t } from '../../i18n'
 import { session } from '../../session'
-import { answerText, awayOf, ckError, hhmm, markName, retryPhoto, stateClass, type CkMark, type CkRecord, type CkRecords, type CkRun, type CkWallPhoto } from '../../checklist'
+import { answerText, awayOf, ckError, hhmm, markName, stateClass, type CkMark, type CkRecord, type CkRecords, type CkRun, type CkWallPhoto } from '../../checklist'
 import { addDays } from '../staff/time'
 import CkFlags from './CkFlags.vue'
 import CkReview from './CkReview.vue'
+import StaffPic from '../StaffPic.vue'
+import { staffPhoto } from '../../staffPhoto'
 import './strings'
 import './strings2'
 import './strings3'
@@ -67,15 +69,9 @@ const who = (r: CkRun) => (r.user_id ? [r.user_id] : r.doers.length ? r.doers : 
 // one time, on the right
 const sel = ref<CkRun | null>(null)
 async function openRun(id: number) {
-  try { sel.value = await get<CkRun>(`${base}/checklist-runs/${id}`); for (const m of sel.value.marks ?? []) for (const p of m.photos) void loadPhoto(p) } catch (e) { error.value = ckError(e) }
+  try { sel.value = await get<CkRun>(`${base}/checklist-runs/${id}`) } catch (e) { error.value = ckError(e) }
 }
-const urls = ref<Record<number, string>>({})
-async function loadPhoto(id: number) {
-  if (urls.value[id] !== undefined) return
-  urls.value[id] = ''
-  try { urls.value[id] = await blob(`${base}/checklist-photos/${id}`) } catch (e) { if (retryPhoto(e)) delete urls.value[id] /* else: kept its time */ }
-}
-onBeforeUnmount(() => { for (const u of Object.values(urls.value)) if (u) URL.revokeObjectURL(u) })
+const photoPath = (id: number) => `${base}/checklist-photos/${id}`
 const big = ref<string | null>(null)
 const markLine = (m: CkMark) => answerText(m)
 
@@ -105,7 +101,6 @@ async function loadWall(fresh = false) {
     if (n !== wallSeq) return
     wall.value = fresh ? w.photos : [...wall.value, ...w.photos]
     wallMore.value = w.more
-    for (const x of w.photos) void loadPhoto(x.id)
   } catch (e) {
     if (n !== wallSeq) return
     error.value = ckError(e)
@@ -197,7 +192,7 @@ const runPill = (r: CkRun) => r.state === 'late' ? t('dk.overdue_n', { n: r.late
         <p class="small muted">{{ t('dk.rec.wall_hint') }}</p>
         <div class="wallgrid">
           <button v-for="p in wall" :key="p.id" class="wph" :data-photo="p.id" @click="openRun(p.run_id); mode = 'list'">
-            <img :src="urls[p.id] || undefined" alt="" />
+            <StaffPic :path="photoPath(p.id)" />
             <span class="cap"><b>{{ p.item }}</b><br />{{ p.day.slice(5) }} {{ hhmm(p.taken_at, tz) }} · {{ p.by }}</span>
             <CkFlags :flags="p.flags" />
             <span v-if="p.review === 'redo'" class="rtag bad">{{ t('dk.st.returned') }}</span>
@@ -222,7 +217,7 @@ const runPill = (r: CkRun) => r.state === 'late' ? t('dk.overdue_n', { n: r.late
               <template v-if="m.via === 'desk'"> · {{ t('dk.rv.desk') }}</template>
               <template v-else-if="awayOf(m) !== null"> · {{ t('dk.away', { m: awayOf(m)! }) }}</template></div>
             <CkFlags :flags="m.flags" :offline="m.offline" />
-            <div v-if="m.photos.length" class="ckthumbs"><img v-for="id in m.photos" :key="id" :src="urls[id] || undefined" alt="" @click="big = urls[id] || null" /></div>
+            <div v-if="m.photos.length" class="ckthumbs"><StaffPic v-for="id in m.photos" :key="id" :path="photoPath(id)" @click="big = staffPhoto(photoPath(id), true)" /></div>
             <div v-if="m.purged" class="small muted">{{ t('dk.purged', { n: m.purged }) }}</div>
             <div v-if="m.review === 'redo'" class="small bad">{{ t('dk.sent_back', { who: m.review_by, why: m.review_note }) }}</div>
             <div v-else-if="m.review === 'ok'" class="small okc">✓ {{ t('dk.looked_ok', { who: m.review_by }) }}</div>

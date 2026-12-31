@@ -151,15 +151,15 @@ func TestChecklistDay(t *testing.T) {
 	// a photo of an item done stays
 	wantCode(t, a.DeleteChecklistPhoto(ctx, f.waiter, p1), "NOT_FOUND")
 	// the photos: the waiter's and the store's, not the cook's
-	if ph, err := a.WorkChecklistPhoto(ctx, f.waiter, p1); err != nil || len(ph.Data) != 2000 {
+	if ph, err := a.WorkChecklistPhoto(ctx, f.waiter, p1, false); err != nil || len(ph.Data) != 2000 {
 		t.Fatalf("waiter's photo: %d %v", len(ph.Data), err)
 	}
-	_, err = a.WorkChecklistPhoto(ctx, f.cook, p1)
+	_, err = a.WorkChecklistPhoto(ctx, f.cook, p1, false)
 	wantCode(t, err, "NOT_FOUND")
-	if ph, err := a.StoreChecklistPhoto(ctx, f.s.branchID, p1); err != nil || len(ph.Data) != 2000 {
+	if ph, err := a.StoreChecklistPhoto(ctx, f.s.branchID, p1, false); err != nil || len(ph.Data) != 2000 {
 		t.Fatalf("store's photo: %d %v", len(ph.Data), err)
 	}
-	_, err = a.StoreChecklistPhoto(ctx, other.branchID, p1)
+	_, err = a.StoreChecklistPhoto(ctx, other.branchID, p1, false)
 	wantCode(t, err, "NOT_FOUND")
 	_, err = a.DoChecklistMark(ctx, f.waiter, temp.ID, app.CkMarkInput{Text: "  "}, f.at(t, "09:12"))
 	wantCode(t, err, "VALIDATION")

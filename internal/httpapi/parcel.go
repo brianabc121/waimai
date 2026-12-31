@@ -276,8 +276,8 @@ func (s *Server) parcelRoutes(api, auth *gin.RouterGroup) {
 			if claim && !allowed(c, bid, pParcelClaims) {
 				return
 			}
-			f, err := s.App.StoreParcelPhoto(c, bid, id)
-			sendFile(c, f, err, "private, max-age=300", "private, no-store")
+			f, err := s.App.StoreParcelPhoto(c, bid, id, askSmall(c))
+			sendStaffPhoto(c, f, err)
 		}
 	}))
 
@@ -664,8 +664,8 @@ func (s *Server) myParcelPhoto(c *gin.Context) {
 		fail(c, err)
 		return
 	}
-	f, err := s.App.CustomerParcelPhoto(c, phone, id)
-	sendFile(c, f, err, "private, max-age=300", "private, no-store")
+	f, err := s.App.CustomerParcelPhoto(c, phone, id, askSmall(c))
+	sendStaffPhoto(c, f, err)
 }
 
 // parcelToken is the parcel order behind :token, for its own customer.

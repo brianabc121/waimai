@@ -18,7 +18,7 @@ interface PresetFile { key: string; name: Words; tokens: Record<string, string |
 const manifests = import.meta.glob<Manifest>('../../themes/*/theme.json', { eager: true, import: 'default' })
 const presets = import.meta.glob<PresetFile>('../../themes/*/presets/*.json', { eager: true, import: 'default' })
 const strings = import.meta.glob<Record<string, Words>>('../../themes/*/strings.json', { eager: true, import: 'default' })
-const shots = import.meta.glob<string>('../../themes/*/screenshot.png', { eager: true, import: 'default', query: '?url' })
+const shots = import.meta.glob<string>('../../themes/*/screenshot.webp', { eager: true, import: 'default', query: '?url' })
 
 const folder = (path: string) => path.split('/')[3] // ../../themes/<key>/…
 const byKey = <T>(files: Record<string, T>) => Object.fromEntries(Object.entries(files).map(([p, v]) => [folder(p), v]))

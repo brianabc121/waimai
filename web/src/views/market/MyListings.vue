@@ -98,7 +98,7 @@ async function allOff() {
       <div v-else class="mlist">
         <div v-for="l in list" :key="l.id" class="card ml" data-testid="my-listing" :data-id="l.id" :data-phase="l.phase">
           <router-link :to="`/market/${l.id}`" class="top">
-            <img v-if="l.cover" :src="l.cover.url" alt="" class="cv" /><span v-else class="cv"></span>
+            <img v-if="l.cover" v-small="76" :src="l.cover.url" alt="" class="cv" /><span v-else class="cv"></span>
             <span class="grow">
               <b class="ttl">{{ l.title }}</b>
               <em :class="{ free: l.free }">{{ priceText(l) }}</em>

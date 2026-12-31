@@ -12,13 +12,14 @@
 // money.
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { blob, get, newKey, post } from '../../api'
+import { get, newKey, post } from '../../api'
 import { money, t, whenText } from '../../i18n'
 import { qtyText, stockError, type StockOverview } from '../../stock'
 import { PERIODS } from '../../stockReport'
 import { shortOf, statusText, statusTone, TRANSIT_DAYS, type StoreList, type TransferDoc, type TransferList, type TransferPrefill } from '../../stockTransfer'
 import TransferForm from './TransferForm.vue'
 import TransferReceive from './TransferReceive.vue'
+import StaffPic from '../StaffPic.vue'
 
 // start: a transfer to begin from a template (a checklist item's, docs/INVENTORY_FORM_DESIGN.md §13.6)
 const props = defineProps<{ base: string; cur: string; overview: StockOverview; manage: boolean; start?: TransferPrefill | null }>()
@@ -58,12 +59,7 @@ const est = (d: TransferDoc, v: number | null | undefined) => v != null && d.est
 const sumAmt = (d: TransferDoc) => d.total != null ? ' · ' + est(d, d.total) : ''
 
 // ---- what came short: photos, the sending store's word, the head office's (G1) ----
-const pics = ref<Record<number, string>>({})
-watch(doc, async d => {
-  for (const id of d?.photos ?? []) {
-    if (!pics.value[id]) try { pics.value[id] = await blob(`${props.base}/stock/photos/${id}`) } catch { /* gone */ }
-  }
-}, { immediate: true })
+const photoPath = (id: number) => `${props.base}/stock/photos/${id}`
 const asking = computed(() => (list.value?.docs ?? []).filter(d => d.mine && d.loss_state === 'asked'))
 const lossText = (d: TransferDoc) => d.loss_state === 'asked' ? t('kc.tf.ls.asked', { store: d.from_name })
   : d.loss_state === 'agreed' ? t('kc.tf.ls.agreed', { store: d.from_name })
@@ -227,7 +223,7 @@ defineExpose({ load })
             <p v-if="doc.status === 'done' && doc.loss_total" class="small" data-testid="transfer-loss-by-text">
               {{ doc.loss_by === 'to' ? t('kc.tf.loss_to', { store: doc.to_name }) : t('kc.tf.loss_from', { store: doc.from_name }) }}</p>
             <div v-if="doc.photos?.length" class="pics" data-testid="transfer-pics"><span class="small muted">{{ t('kc.tf.photos') }}</span>
-              <img v-for="id in doc.photos" :key="id" :src="pics[id]" alt="" /></div>
+              <StaffPic v-for="id in doc.photos" :key="id" :path="photoPath(id)" zoom /></div>
             <div v-if="doc.loss_state" class="loss" :class="doc.loss_state" data-testid="transfer-loss-state" :data-state="doc.loss_state">
               <span>{{ lossText(doc) }}<span v-if="lossBy(doc)" class="small muted"> · {{ lossBy(doc) }}</span></span>
               <span v-if="doc.loss_state === 'asked' && doc.mine && manage" class="row btns">

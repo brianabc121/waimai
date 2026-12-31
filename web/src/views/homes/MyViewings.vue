@@ -77,7 +77,7 @@ const stateText = (v: HouseViewing) => v.state === 'cancelled' && v.cancel_by
     <div v-else-if="list && !rows.length" class="card empty" data-testid="viewings-none">{{ t('fy.mv.none') }}</div>
     <div v-for="v in rows" :key="v.id" class="card vr" :class="{ hot: v.id === saidId || v.id === cameId }" data-testid="viewing-row" :data-id="v.id" :data-state="v.state">
       <router-link :to="`/homes/${v.house.code}`" class="pin">
-        <span class="cv"><img v-if="v.house.cover" :src="v.house.cover.url" alt="" /></span>
+        <span class="cv"><img v-if="v.house.cover" v-small="60" :src="v.house.cover.url" alt="" /></span>
         <span class="tx"><b>{{ v.house.title }}</b><small>{{ pinPrice(v.house) }}</small></span>
       </router-link>
       <p class="ln"><b>{{ whenText(v.at) }}</b> · {{ t('fy.vc.n', { n: v.people }) }} · <span class="st" :class="v.state">{{ stateText(v) }}</span>

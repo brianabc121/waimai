@@ -94,6 +94,12 @@ var moveSources = []moveSource{
 	{"pay_code", "store_pay_files", "id", "image", "object", "pay_code", "'image/jpeg'", "branch_id", "t.kind = 'code'"},
 	{"small", "image_smalls", "token", "content", "object", "small", "'image/jpeg'", "0", ""},
 	{"mid", "image_smalls", "token", "mid", "mid_object", "small", "'image/jpeg'", "0", ""},
+	// the small copies of what staff photograph (staff_photos.go)
+	{"parcel_photo_small", "parcel_photos", "id", "small", "small_object", "parcel_photo", "'image/jpeg'", "branch_id", ""},
+	{"checklist_ref_small", "checklist_refs", "id", "small", "small_object", "checklist_ref", "'image/jpeg'", "branch_id", ""},
+	{"checklist_photo_small", "checklist_photos", "id", "small", "small_object", "checklist_photo", "'image/jpeg'", "branch_id", ""},
+	{"staff_receipt_small", "staff_receipts", "id", "small", "small_object", "staff_receipt", "'image/jpeg'", "branch_id", ""},
+	{"stock_photo_small", "stock_photos", "id", "small", "small_object", "stock_photo", "'image/jpeg'", "branch_id", ""},
 	{"pay_proof", "store_pay_files", "id", "image", "object", "pay_proof", "'image/jpeg'", "0", "t.kind = 'proof'"},
 }
 

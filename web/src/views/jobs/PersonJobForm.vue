@@ -172,7 +172,7 @@ const left = computed(() => Math.max(0, props.form.today_max - props.form.today)
       <small class="muted cnt">{{ j.body.length }} / 1000</small></label>
     <div class="fld col"><span>{{ t('hp.f.photos') }}</span>
       <div class="photos">
-        <span v-for="(p, i) in j.photos" :key="p.url" class="ph"><img :src="p.url" alt="" /><button type="button" class="x" @click="j.photos.splice(i, 1)">×</button></span>
+        <span v-for="(p, i) in j.photos" :key="p.url" class="ph"><img v-small="200" :src="p.url" alt="" /><button type="button" class="x" @click="j.photos.splice(i, 1)">×</button></span>
         <label v-if="j.photos.length + uploading < PHOTOS_MAX" class="ph add"><input type="file" accept="image/*" multiple hidden @change="addPhotos" /><span>📷</span><small>{{ uploading ? t('loading') : t('hr.f.add_photo') }}</small></label>
       </div>
       <small class="muted">{{ t('hp.f.photos_hint') }}</small></div>

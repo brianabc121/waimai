@@ -1564,7 +1564,7 @@ func (a *App) AddChecklistPhotoMeta(ctx context.Context, u *User, markID int64, 
 	if have >= m.maxPhotos {
 		return 0, errCkTooManyPhotos(m.maxPhotos)
 	}
-	f, err := a.place(ctx, "checklist_photo", branchID, up, jpegOnly)
+	f, err := a.placePhoto(ctx, "checklist_photo", branchID, up)
 	if err != nil {
 		return 0, err
 	}
@@ -1591,9 +1591,9 @@ func (a *App) AddChecklistPhotoMeta(ctx context.Context, u *User, markID int64, 
 		if err != nil {
 			return err
 		}
-		return tx.QueryRow(ctx, `INSERT INTO checklist_photos (mark_id, branch_id, user_id, image, object, taken_at, album, shot_at, phash, flags)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`, markID, branchID, u.ID, f.Data, f.Object, takenAt, album,
-			meta.ShotAt, meta.PHash, flags).Scan(&id)
+		return tx.QueryRow(ctx, `INSERT INTO checklist_photos (mark_id, branch_id, user_id, image, object, taken_at, album, shot_at, phash, flags, small, small_object)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`, markID, branchID, u.ID, f.Data, f.Object, takenAt, album,
+			meta.ShotAt, meta.PHash, flags, f.Small, f.SmallObject).Scan(&id)
 	})
 	return id, err
 }
@@ -1619,11 +1619,15 @@ func (a *App) DeleteChecklistPhoto(ctx context.Context, u *User, photoID int64) 
 	})
 }
 
+// ckSelfie: a photo of the person themself, which their colleagues may not
+// see, is not kept by a browser the next one signs in on.
+const ckSelfie = `(SELECT m.selfie FROM checklist_marks m WHERE m.id = p.mark_id)`
+
 var errCkNoPhoto = Err(http.StatusNotFound, "NOT_FOUND", "the photo is not there (it may have been kept its time and deleted)")
 
 // WorkChecklistPhoto answers a photo to someone who may do its time; a
 // photo of the person themself only to who took it (§15).
-func (a *App) WorkChecklistPhoto(ctx context.Context, u *User, photoID int64) (File, error) {
+func (a *App) WorkChecklistPhoto(ctx context.Context, u *User, photoID int64, small bool) (File, error) {
 	var branchID, checklistID int64
 	var user, by *int64
 	var selfie bool
@@ -1649,13 +1653,13 @@ func (a *App) WorkChecklistPhoto(ctx context.Context, u *User, photoID int64) (F
 			return File{}, errCkNoPhoto
 		}
 	}
-	return a.fileBy(ctx, errCkNoPhoto, `SELECT image, object FROM checklist_photos WHERE id=$1 AND purged_at IS NULL`, photoID)
+	return a.photoBy(ctx, errCkNoPhoto, small, ckSelfie, `SELECT %s FROM checklist_photos p WHERE p.id=$1 AND p.purged_at IS NULL`, photoID)
 }
 
 // StoreChecklistPhoto answers a photo to the store's back office (the route
 // checked "see the checklists"; the platform does not get here).
-func (a *App) StoreChecklistPhoto(ctx context.Context, branchID, photoID int64) (File, error) {
-	return a.fileBy(ctx, errCkNoPhoto, `SELECT image, object FROM checklist_photos WHERE id=$1 AND branch_id=$2 AND purged_at IS NULL`,
+func (a *App) StoreChecklistPhoto(ctx context.Context, branchID, photoID int64, small bool) (File, error) {
+	return a.photoBy(ctx, errCkNoPhoto, small, ckSelfie, `SELECT %s FROM checklist_photos p WHERE p.id=$1 AND p.branch_id=$2 AND p.purged_at IS NULL`,
 		photoID, branchID)
 }
 
@@ -1667,19 +1671,19 @@ func (a *App) AddChecklistRef(ctx context.Context, u *User, branchID int64, up U
 	if up.Token == "" && !isJPEG(up.Data, ProofMaxBytes) {
 		return 0, ErrValidation("the photo must be a JPEG of at most 600 KB")
 	}
-	f, err := a.place(ctx, "checklist_ref", branchID, up, jpegOnly)
+	f, err := a.placePhoto(ctx, "checklist_ref", branchID, up)
 	if err != nil {
 		return 0, err
 	}
 	var id int64
-	err = a.DB.QueryRow(ctx, `INSERT INTO checklist_refs (branch_id, image, object, created_by) VALUES ($1,$2,$3,$4) RETURNING id`,
-		branchID, f.Data, f.Object, u.ID).Scan(&id)
+	err = a.DB.QueryRow(ctx, `INSERT INTO checklist_refs (branch_id, image, object, created_by, small, small_object) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+		branchID, f.Data, f.Object, u.ID, f.Small, f.SmallObject).Scan(&id)
 	return id, err
 }
 
 // ChecklistRefFile answers a reference photo to anyone who works in a store
 // its checklist is for, or who uploaded it.
-func (a *App) ChecklistRefFile(ctx context.Context, u *User, refID int64) (File, error) {
+func (a *App) ChecklistRefFile(ctx context.Context, u *User, refID int64, small bool) (File, error) {
 	var branches []int64
 	var by *int64
 	err := a.DB.QueryRow(ctx, `SELECT f.created_by, ARRAY(SELECT cb.branch_id FROM checklist_items i
@@ -1700,7 +1704,7 @@ func (a *App) ChecklistRefFile(ctx context.Context, u *User, refID int64) (File,
 	if !ok {
 		return File{}, ErrNotFound
 	}
-	return a.fileBy(ctx, ErrNotFound, `SELECT image, object FROM checklist_refs WHERE id=$1`, refID)
+	return a.photoBy(ctx, ErrNotFound, small, "", `SELECT %s FROM checklist_refs p WHERE p.id=$1`, refID)
 }
 
 // PurgeChecklistPhotos deletes the photos kept longer than their store keeps
@@ -1710,7 +1714,7 @@ func (a *App) PurgeChecklistPhotos(ctx context.Context) (int, error) {
 	if a.uploadStore() == nil {
 		def = 30
 	}
-	tag, err := a.DB.Exec(ctx, `UPDATE checklist_photos p SET image=NULL, object=NULL, purged_at=now()
+	tag, err := a.DB.Exec(ctx, `UPDATE checklist_photos p SET image=NULL, object=NULL, small=NULL, small_object=NULL, purged_at=now()
 		WHERE p.purged_at IS NULL AND p.created_at < now() - make_interval(days =>
 			COALESCE((SELECT s.photo_days FROM checklist_settings s WHERE s.branch_id = p.branch_id), $1))`, def)
 	if err != nil {

@@ -4,6 +4,7 @@
 // every price (pricing.Freight); the pages only show it.
 import { has, pick, t } from './i18n'
 import { currentRole, session } from './session'
+import { staffPhoto } from './staffPhoto'
 import type { StoredBalance } from './stored'
 import type { AppliedCoupon, CouponChoice, PayChannel, ReviewSummary, Totals } from './types'
 import './views/parcel/parcelStrings'
@@ -162,9 +163,10 @@ export const myWarehouse = () => {
   const r = currentRole()
   return r?.role === 'staff' ? r.posts.find(p => p.kind === 'warehouse')?.warehouse_id ?? 0 : 0
 }
-// a photo of a parcel or a box, for the store or for its customer
-export const staffPhoto = (id: number) => `/api/v1${parcelBase()}/photos/${id}`
-export const myPhoto = (id: number) => `/api/v1/me/parcel-photos/${id}`
+// a photo of a parcel or a box, for the store or for its customer: its small
+// copy, or (full) the photo itself
+export const parcelPhoto = (id: number, full = false) => staffPhoto(`${parcelBase()}/photos/${id}`, full)
+export const myPhoto = (id: number, full = false) => `/api/v1/me/parcel-photos/${id}${full ? '' : '?small=1'}`
 
 export const GOODS = ['general', 'battery', 'liquid', 'powder', 'food', 'bulky', 'brand', 'medicine'] as const
 export const PROBLEMS = ['banned', 'damaged', 'missing', 'mismatch', 'confirm'] as const
