@@ -16,6 +16,11 @@ import BrandSeg from './brands/BrandSeg.vue'
 import BrandTag from './brands/BrandTag.vue'
 import MxIcon from './MxIcon.vue'
 import ZoneTag from './ZoneTag.vue'
+import CourierInfo from './CourierInfo.vue'
+import CourierHandSheet from './CourierHandSheet.vue'
+import DispatchCourier from './DispatchCourier.vue'
+import CourierFailSheet from './CourierFailSheet.vue'
+import { booked as courierBooked, packed as bagReady } from '../courierPickup'
 import OrderNoLine from './OrderNoLine.vue'
 import { orderNoDigits, orderNoText, readOrderNo } from '../orderNo'
 import { computed, nextTick, ref, watch } from 'vue'
@@ -23,7 +28,7 @@ import { ApiError, api, get, post } from '../api'
 import ItemRows from './ItemRows.vue'
 import { savedRows } from '../itemRows'
 import { staffWords } from '../itemWords'
-import { has, minutesSince, money, pick, reasonText, t, whenText } from '../i18n'
+import { has, minutesSince, money, pick, reasonText, t, toMinor, whenText } from '../i18n'
 import { useEvery, useLive } from '../live'
 import { mergeOrders } from '../orderMerge'
 import { can, sellsParcel, sellsServices, session } from '../session'
@@ -661,12 +666,36 @@ const finishOrder = (o: Order) => quick(async () => {
   }
   await openFinish(o)
 })
+// the courier on the order's card (docs/COURIER_PICKUP_DESIGN.md §5.2): handed the bag when it comes, edited, taken off
+// when it never came (nothing paid back, nothing was paid: PS13), brought back undelivered (SB1). The sheets are the
+// dispatch desk's.
+const courierSheet = ref<'' | 'hand' | 'edit' | 'fail'>('')
+// the courier brought it back: its job as it was when the sheet opened, the order drops it once it is ended
+const courierFailing = ref<{ o: Order; job: NonNullable<Order['courier']> } | null>(null)
+watch(courierSheet, w => { courierFailing.value = w === 'fail' && selected.value?.courier ? { o: selected.value, job: selected.value.courier } : null })
+watch(() => selected.value?.id, () => { courierSheet.value = '' })
+function courierSaid(msg: string) { courierSheet.value = ''; quickNote.value = msg; void refreshNow() }
+function courierOff(o: Order) {
+  const c = o.courier
+  if (!c || !courierBooked(c)) return
+  const s = prompt(t('dsp.cr.cancel_booked_q', { s: c.service, no: o.public_no }), (c.fee / 100).toFixed(2))
+  if (s === null) return
+  const fee = s.trim() === '' ? 0 : toMinor(s)
+  if (!Number.isFinite(fee) || fee < 0) { error.value = t('dsp.cr.bad_fee'); return }
+  void quick(async () => {
+    await post(`/merchant/orders/${o.id}/courier/cancel`, { job_id: c.id, fee })
+    quickNote.value = t('dsp.cr.cancelled', { no: o.public_no, s: c.service })
+    await refreshNow()
+  })
+}
 async function openFinish(o: Order) {
   const b = await deskOf(o), x = b.orders.find(k => k.id === o.id), c = b.couriers?.[String(o.id)]
+  // a courier written down and not here yet: the bag goes when it comes (PS13)
+  if (c && courierBooked(c)) { courierSheet.value = bagReady(o) ? 'hand' : ''; return }
   if (c) {
     const over = o.courier_over_owed ?? 0
     const q = [t('dsp.cr.delivered_q', { s: c.service, no: o.public_no }), over > 0 ? t('dsp.cr.over_q', { s: money(over, o.currency) }) : '']
-    if (confirm(q.filter(Boolean).join('\n'))) { await post(`/merchant/orders/${o.id}/courier/done`, {}); await refreshNow() }
+    if (confirm(q.filter(Boolean).join('\n'))) { await post(`/merchant/orders/${o.id}/courier/done`, { job_id: c.id }); await refreshNow() }
     return
   }
   if (x?.delivery) finishing.value = { id: o.id, riderId: x.delivery.rider_id, board: b }
@@ -934,7 +963,11 @@ function stepsOf(o: Order): Step[] | null {
     return out
   }
   const deliver: Step = { key: 'deliver', label: t('odx.deliver'), sub: '', state: '' }
-  if (f === 'awaiting_handoff') { deliver.state = 'cur'; deliver.sub = o.delivery ? t('f.awaiting_handoff') : t('odx.no_rider') }
+  if (f === 'awaiting_handoff') {
+    deliver.state = 'cur'
+    // a courier written down is coming for it (docs/COURIER_PICKUP_DESIGN.md §5.2)
+    deliver.sub = o.delivery ? t('f.awaiting_handoff') : courierBooked(o.courier) ? t('dsp.cr.state.booked') : t('odx.no_rider')
+  }
   else if (f === 'out_for_delivery') { deliver.state = 'cur'; deliver.sub = t('odx.left', { time: hm(o.handed_off_at, tz) }) }
   else if (f === 'arrived') { deliver.state = 'cur'; deliver.sub = t('f.arrived') }
   else if (f === 'delivery_failed') { deliver.state = 'bad'; deliver.sub = t('f.delivery_failed') }
@@ -946,7 +979,7 @@ function stepsOf(o: Order): Step[] | null {
 const detailSteps = computed(() => selected.value ? stepsOf(selected.value) : null)
 const sheetLayer = ref<HTMLElement | null>(null)
 const sheetOpen = computed(() => !!(adjFor.value || payFor.value || approving.value || reasonAsk.value || voidDone.value || editing.value || hc.sheet.value ||
-  finishing.value || reporting.value || swapping.value || assignFor.value ||
+  finishing.value || reporting.value || swapping.value || assignFor.value || (!!courierSheet.value && !!selected.value?.courier) || !!courierFailing.value ||
   (!!logFor.value && logFor.value === selected.value?.id) ||
   (selected.value && (voiding.value || spending.value || changeWay.value || refunding.value || overpaying.value || courierBacking.value || cardAt.value || cardMoments.value))))
 let detailOpener: HTMLButtonElement | null = null
@@ -1360,6 +1393,24 @@ const guideCard = computed(() => {
                 </div>
                 <div v-if="custBal && custBal.order === selected.id" class="small detail-balance" data-testid="od-balance">{{ balanceLine(custBal.b, selected.currency) }}</div>
               </section>
+              <!-- the outside courier written down for it or on the way with it (docs/COURIER_PICKUP_DESIGN.md §5.2) -->
+              <section v-if="selected.courier" class="detail-card detail-courier" data-testid="od-courier" :data-status="selected.courier.status">
+                <div class="detail-card-head"><h4>{{ t('dsp.cr.card') }}</h4>
+                  <span v-if="courierBooked(selected.courier)" class="tag info" data-testid="od-courier-state">{{ t('dsp.cr.state.booked') }}</span></div>
+                <CourierInfo :job="selected.courier" :order="selected" :now="now" :tz="selected.timezone" due>
+                  <template v-if="can('order.handle') && courierBooked(selected.courier)">
+                    <button type="button" class="btn small primary" :disabled="!bagReady(selected)" :title="bagReady(selected) ? undefined : t('dsp.cr.hand_no')"
+                      data-testid="od-courier-hand" @click="courierSheet = 'hand'">{{ t('dsp.cr.hand') }}</button>
+                    <button type="button" class="btn small" data-testid="od-courier-edit" @click="courierSheet = 'edit'">{{ t('oe.edit') }}</button>
+                    <button type="button" class="btn small" data-testid="od-courier-cancel" @click="courierOff(selected)">{{ t('dsp.cr.cancel') }}</button>
+                  </template>
+                  <template v-else-if="can('order.handle')">
+                    <button type="button" class="btn small primary" data-testid="od-courier-done" @click="openFinish(selected)">{{ t('dsp.cr.delivered') }}</button>
+                    <button type="button" class="btn small" data-testid="od-courier-fail" @click="courierSheet = 'fail'">{{ t('sb.cf.btn') }}</button>
+                    <button type="button" class="btn small" data-testid="od-courier-edit" @click="courierSheet = 'edit'">{{ t('oe.edit') }}</button>
+                  </template>
+                </CourierInfo>
+              </section>
             </div>
             <dl v-if="orderNoteText(selected) || selected.staff_note || noteEdit(selected)" class="detail-notes" :class="{ empty: !orderNoteText(selected) && !selected.staff_note }">
               <div v-if="orderNoteText(selected) || noteEdit(selected)" data-testid="ord-order-note" :data-empty="!orderNoteText(selected) || undefined"><dt>{{ t('order_note') }}</dt>
@@ -1603,6 +1654,12 @@ const guideCard = computed(() => {
       <RefundSheet v-if="refunding && selected" :order="selected" :branch-id="bid" @done="refunded" @close="refunding = false" />
       <OverpaidSheet v-if="overpaying && selected" :order-id="selected.id" :public-no="selected.public_no" :owed="selected.overpaid_owed ?? 0" :currency="selected.currency"
         :pay-type="selected.pay_type ?? ''" :method="selected.pay_method || selected.pay_type || ''" :branch-id="bid" @done="overpaidBack" @close="overpaying = false" />
+      <CourierHandSheet v-if="courierSheet === 'hand' && selected?.courier" :key="'ch' + selected.courier.id" :order="selected" :job="selected.courier"
+        @close="courierSheet = ''" @done="courierSaid" @refresh="refreshNow()" @edit="courierSheet = 'edit'" />
+      <DispatchCourier v-if="courierSheet === 'edit' && selected?.courier" :key="'ce' + selected.courier.id" :orders="[selected]" :job="selected.courier"
+        :currency="selected.currency" @close="courierSheet = ''" @done="courierSaid" @refresh="refreshNow()" />
+      <CourierFailSheet v-if="courierSheet === 'fail' && courierFailing" :key="'cf' + courierFailing.job.id" :order="courierFailing.o" :job="courierFailing.job"
+        :gone="selected?.courier?.id !== courierFailing.job.id" @close="courierSheet = ''" @done="courierSaid" />
       <OverpaidSheet v-if="courierBacking && selected" to="courier" :order-id="selected.id" :public-no="selected.public_no" :owed="selected.courier_over_owed ?? 0"
         :currency="selected.currency" pay-type="cash" method="cash" :branch-id="bid" @done="courierBack" @close="courierBacking = false" />
       <div v-if="voidDone" class="vdone-mask" @click.self="voidDone = null">
@@ -1795,6 +1852,7 @@ a.detail-step-sub:hover { text-decoration: underline; }
 .detail-notes .detail-changed { align-self: center; }
 .detail-cards { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 10px; }
 .detail-cards > :only-child { grid-column: 1 / -1; }
+.detail-courier { grid-column: 1 / -1; }
 .detail-card { display: grid; gap: 3px; align-content: start; padding: 10px 12px; border: 1px solid var(--detail-border); border-radius: 10px; background: #fff; }
 .detail-card-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-block-end: 2px; color: var(--detail-muted); font-size: 12px; font-weight: 650; }
 .detail-card-head h4 { font-size: inherit; font-weight: inherit; }

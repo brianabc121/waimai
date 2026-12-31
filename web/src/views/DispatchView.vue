@@ -28,6 +28,9 @@ import '../orderFields'
 import OrderEditPanel from './OrderEditPanel.vue'
 import DispatchBack from './DispatchBack.vue'
 import DispatchCourier from './DispatchCourier.vue'
+import CourierInfo from './CourierInfo.vue'
+import CourierHandSheet from './CourierHandSheet.vue'
+import { booked, courierDue, courierLate, packed as bagReady } from '../courierPickup'
 import CourierFailSheet from './CourierFailSheet.vue'
 import DispatchQueue from './DispatchQueue.vue'
 import ZoneTag from './ZoneTag.vue'
@@ -97,7 +100,8 @@ const atStore = computed(() => new Set(board.value?.at_store ?? []))
 // ---- the columns (§6) ----
 const col = (c: string) => orders.value.filter(o => { void now.value; return columnOf(o, Date.now()) === c })
 const isPlatform = (o: Order) => o.order_type === 'platform' && o.platform?.pickup === 'rider'
-const unassigned = (o: Order) => !o.delivery && !isPlatform(o) && o.fulfillment_status === 'awaiting_handoff'
+// a courier booked for it is coming (docs/COURIER_PICKUP_DESIGN.md §4): not the desk's to give a rider
+const unassigned = (o: Order) => !o.delivery && !isPlatform(o) && o.fulfillment_status === 'awaiting_handoff' && !bookedOf(o)
 const failed = (o: Order) => o.fulfillment_status === 'delivery_failed'
 const left = computed(() => col('left').sort((a, b) => at(a) - at(b)))
 const later = computed(() => col('later').sort((a, b) => new Date(a.release_at!).getTime() - new Date(b.release_at!).getTime()))
@@ -140,6 +144,8 @@ const right = computed(() => col('right'))
 const tripStart = (o: Order) => new Date(o.handed_off_at ?? o.delivery?.picked_up_at ?? o.created_at).getTime()
 // on the road, by rider, or by outside courier (§20; ids below 0): the one who left first on top
 const courierOf = (o: Order) => board.value?.couriers?.[String(o.id)]
+// the courier written down for it and coming for the bag, the order still at the counter (PS13)
+const bookedOf = (o: Order) => { const c = courierOf(o); return booked(c) ? c : undefined }
 type Group = { id: number; name: string; phone: string; orders: Order[]; courier?: string; fee: number }
 const groups = computed(() => {
   const m = new Map<string, Group>(), services: string[] = []
@@ -242,7 +248,7 @@ const riderOption = (r: QueuedRider) => [r.display_name, r.next ? t('dsp.r.next'
 
 // ---- giving packed orders to a rider (§7.1) ----
 const handles = computed(() => can('order.handle'))
-const pickable = (o: Order) => handles.value && o.fulfillment_status === 'awaiting_handoff' && !isPlatform(o)
+const pickable = (o: Order) => handles.value && o.fulfillment_status === 'awaiting_handoff' && !isPlatform(o) && !bookedOf(o)
 const picked = ref<number[]>([])
 watch(mid, l => { picked.value = picked.value.filter(id => l.some(o => o.id === id && pickable(o))) })
 const pickedOrders = computed(() => mid.value.filter(o => picked.value.includes(o.id)))
@@ -474,22 +480,29 @@ function courierDone(o: Order) {
   if (!confirm(q.filter(Boolean).join('\n'))) return
   void courierAct(o, 'done', { job_id: c.id }).then(ok => { if (ok && over > 0) say(t('dsp.cr.over_done', { no: o.public_no, s: money(over, o.currency) })) })
 }
+// a courier written down that never came ("没来取", docs/COURIER_PICKUP_DESIGN.md §3.3, PS13): taken off, the order
+// stays where it is, nothing paid back since nothing was paid, the customer never knew; what it charged, if anything
 function courierCancel(o: Order) {
-  const c = courierOf(o)
+  const c = bookedOf(o)
   if (!c) return
-  // what the courier paid as it left goes back to it: the order is unpaid again (§26)
-  const back = c.paid_in ? t('dsp.cr.cancel_back', { m: money(c.cash, o.currency) }) : ''
-  // no fee written down: nothing to ask, the fee stays 0
-  if (!c.fee) {
-    if (confirm([t('dsp.cr.cancel_q2', { s: c.service, no: o.public_no }), back].filter(Boolean).join('\n'))) void courierAct(o, 'cancel', { job_id: c.id })
-    return
-  }
-  const s = prompt([back, t('dsp.cr.cancel_q', { s: c.service, no: o.public_no })].filter(Boolean).join('\n'), (c.fee / 100).toFixed(2))
+  const s = prompt(t('dsp.cr.cancel_booked_q', { s: c.service, no: o.public_no }), (c.fee / 100).toFixed(2))
   if (s === null) return
-  const fee = toMinor(s)
+  const fee = s.trim() === '' ? 0 : toMinor(s)
   if (!Number.isFinite(fee) || fee < 0) { error.value = t('dsp.cr.bad_fee'); return }
-  void courierAct(o, 'cancel', { job_id: c.id, fee })
+  void courierAct(o, 'cancel', { job_id: c.id, fee }).then(ok => { if (ok) say(t('dsp.cr.cancelled', { no: o.public_no, s: c.service })) })
 }
+// the courier written down: called from a card still cooking too (Q2), edited (§3.3), handed the bag when it comes
+// (§3.4): the order and its courier as the board has them now
+const courierEditId = ref(0)
+const courierEdit = computed(() => { const o = orders.value.find(x => x.id === courierEditId.value); const c = o && courierOf(o); return o && c ? { o, c } : null })
+const handId = ref(0)
+const handing = computed(() => { const o = orders.value.find(x => x.id === handId.value); const c = o && bookedOf(o); return o && c ? { o, c } : null })
+function courierEdited(msg: string) { courierEditId.value = 0; say(msg); void refreshNow() }
+function handed(msg: string) { handId.value = 0; say(msg); void refreshNow() }
+// "等跑腿来取" on top of the middle column (Q6): one line a courier coming, the one called first on top
+const waiting = computed(() => [...left.value, ...mid.value].filter(o => bookedOf(o))
+  .sort((a, b) => new Date(bookedOf(a)!.created_at).getTime() - new Date(bookedOf(b)!.created_at).getTime()))
+const canCall = (o: Order) => handles.value && o.kind === 'goods' && !o.delivery && !isPlatform(o) && !courierOf(o)
 async function courierAct(o: Order, what: 'done' | 'cancel', body: Record<string, unknown>): Promise<boolean> {
   error.value = ''
   let ok = true
@@ -805,9 +818,18 @@ const when = (iso: string) => whenText(iso, tz.value)
                 <span v-if="isPlatform(o)" class="d-tg dk">{{ o.platform?.name }}</span>
                 <span v-if="o.delivery" class="d-tg blue" data-testid="dp-rider-kept">{{ t('dsp.rider_kept', { name: o.delivery.rider_name }) }}</span>
                 <button v-if="o.delivery && handles && o.delivery.status === 'assigned'" type="button" class="d-bk" data-testid="dp-unassign" @click="unassign(o)">{{ t('dsp.unassign') }}</button>
+                <!-- a courier takes a while to come: called while it is still cooking (docs/COURIER_PICKUP_DESIGN.md Q2) -->
+                <button v-if="canCall(o)" type="button" class="d-bk" data-testid="dp-courier-call" @click="courierForId = o.id">{{ t('dsp.cr.call') }}</button>
               </span>
               <span class="d-prog-t">{{ t('dsp.ready', { r: readyN(o), n: live(o).length }) }}</span>
               <progress v-if="live(o).length" class="d-progress" :value="readyN(o)" :max="live(o).length" :aria-label="t('dsp.ready', { r: readyN(o), n: live(o).length })"></progress>
+              <CourierInfo v-if="bookedOf(o)" class="d-cri" :job="bookedOf(o)!" :order="o" :now="now" :tz="tz">
+                <template v-if="handles">
+                  <button type="button" class="d-bk" disabled :title="t('dsp.cr.go_hand_no')" data-testid="dp-courier-hand">{{ t('dsp.cr.hand_no') }}</button>
+                  <button type="button" class="d-bk" data-testid="dp-courier-edit" @click="courierEditId = o.id">{{ t('dsp.cr.edit') }}</button>
+                  <button type="button" class="d-bk" data-testid="dp-courier-cancel" @click="courierCancel(o)">{{ t('dsp.cr.cancel') }}</button>
+                </template>
+              </CourierInfo>
             </div>
             <div v-if="board && !left.length" class="d-none">{{ t('dsp.empty') }}</div>
             <details v-if="later.length" class="d-later" data-testid="dp-later">
@@ -824,12 +846,24 @@ const when = (iso: string) => whenText(iso, tz.value)
             <span class="d-stage-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3 4 7.5v9L12 21l8-4.5v-9L12 3Zm0 9 8-4.5M12 12 4 7.5m8 4.5v9M8 5.2l8 4.5"/></svg></span>
             <div><h2>{{ t('dsp.c.mid') }} <span class="cnt">{{ mid.length }}</span></h2><small>{{ t('dsp.c.mid_sub') }}</small></div><span class="sp"></span>
             <button v-if="showPlatform" type="button" class="btn small" data-testid="dp-platform" @click="placing = true">＋ {{ t('dsp.platform_order') }}</button>
-            <button v-if="handles" type="button" class="btn small" :disabled="!picked.length" :title="t('dsp.cr.hint')" data-testid="dp-courier" @click="couriering = true">{{ t('dsp.cr.btn') }}</button></div>
+            <button v-if="handles" type="button" class="btn small" data-help="dsp-courier" :disabled="!picked.length" :title="t('dsp.cr.hint')" data-testid="dp-courier" @click="couriering = true">{{ t('dsp.cr.btn') }}</button></div>
           <div v-if="handles" class="d-select-bar">
             <label class="ck"><input type="checkbox" :checked="allPicked" :indeterminate="picked.length > 0 && !allPicked" :disabled="!mid.some(pickable)" data-testid="dp-pick-all" @change="toggleAll">{{ t('dsp.picked', { n: picked.length }) }}</label>
             <span>{{ t('dsp.unassigned_n', { n: unassignedCount }) }}</span>
           </div>
           <div class="d-body">
+            <!-- the couriers coming for a bag (docs/COURIER_PICKUP_DESIGN.md §4, Q6): one told at the counter whose it is -->
+            <div v-if="waiting.length" class="d-crw" data-testid="dp-courier-waiting">
+              <b>{{ t('dsp.cr.waiting') }} <span class="cnt">{{ waiting.length }}</span></b>
+              <div v-for="o in waiting" :key="'cw' + o.id" class="d-crw-r" :class="{ late: courierLate(o, bookedOf(o), now) }" :data-order="o.public_no" data-testid="dp-courier-waiting-row">
+                <span class="d-crw-w"><b>{{ bookedOf(o)!.service }}<template v-if="bookedOf(o)!.rider"> · {{ bookedOf(o)!.rider }}</template></b>
+                  → <b class="d-seq">{{ bagText(o) }}</b> {{ o.public_no }}
+                  <small class="muted">· {{ bagReady(o) ? t('dsp.cr.bags', { n: o.bags ?? 1 }) : t('dsp.cr.cooking') }} · {{ t('dsp.cr.booked_at', { time: hm(bookedOf(o)!.created_at, tz) }) }} · {{ t('dsp.cr.waited', { n: minsFrom(bookedOf(o)!.created_at, now) }) }}<template
+                    v-if="courierDue(o)"> · {{ t('dsp.cr.pay_first', { s: money(courierDue(o), o.currency) }) }}</template></small></span>
+                <button v-if="handles" type="button" class="d-bk ok" data-help="dsp-courier-hand" :disabled="!bagReady(o)" :title="bagReady(o) ? undefined : t('dsp.cr.hand_no')"
+                  data-testid="dp-courier-waiting-hand" @click="handId = o.id">{{ bagReady(o) ? t('dsp.cr.hand') : t('dsp.cr.hand_no') }}</button>
+              </div>
+            </div>
             <template v-for="(o, i) in mid" :key="o.id">
             <div v-if="runHead(o, i)" class="d-run" data-testid="dp-run" :data-run="runHead(o, i)!.id">
               <label class="ck"><input v-if="handles && runHead(o, i)!.block.some(pickable)" type="checkbox" :checked="blockPicked(runHead(o, i)!.block)" data-testid="dp-run-pick" @change="toggleBlock(runHead(o, i)!.block, $event)">{{ t('rk.pick') }}</label>
@@ -838,7 +872,8 @@ const when = (iso: string) => whenText(iso, tz.value)
               <small v-else-if="runHead(o, i)!.total > (board?.trip_max ?? 3)" class="muted">{{ t('rk.split') }}</small>
             </div>
               <div class="dr" :class="[late(o), { sel: picked.includes(o.id), fail: failed(o), chg: addrMarked(o) }]" :data-order="o.public_no" data-col="mid">
-                <span class="d-check"><input v-if="pickable(o)" type="checkbox" :checked="picked.includes(o.id)" :data-pick="o.public_no" :aria-label="o.public_no" @change="togglePick(o)"></span>
+                <span class="d-check"><input v-if="pickable(o)" type="checkbox" :checked="picked.includes(o.id)" :data-pick="o.public_no" :aria-label="o.public_no" @change="togglePick(o)"><span
+                  v-else-if="bookedOf(o)" class="d-crk" :title="t('dsp.cr.not_pick')" data-testid="dp-courier-nopick">🛵</span></span>
                 <div class="d-row-top">
                   <span class="d-no"><b class="d-seq" data-testid="dp-seq">{{ bagText(o) }}</b><i class="d-bd" :style="{ background: o.brand_color || '#c0392b' }"></i><router-link :to="{ path: '/merchant/orders', query: { order: o.id } }">{{ o.public_no }}</router-link>
                     <small v-if="o.kind === 'parcel'" class="d-tg blue">{{ t('dsp.parcel') }}</small></span>
@@ -865,6 +900,13 @@ const when = (iso: string) => whenText(iso, tz.value)
                   <template v-else><b class="d-money">{{ money(o.cash_due ?? o.due ?? 0, o.currency) }}</b><small>{{ t('dsp.h.due') }}</small></template></span>
                 </div>
                 <FailInfo v-if="failed(o)" :o="o" :now="now" class="d-fail" />
+                <CourierInfo v-if="bookedOf(o)" class="d-cri" :job="bookedOf(o)!" :order="o" :now="now" :tz="tz">
+                  <template v-if="handles">
+                    <button type="button" class="d-bk ok" data-testid="dp-courier-hand" @click="handId = o.id">{{ t('dsp.cr.hand') }}</button>
+                    <button type="button" class="d-bk" data-testid="dp-courier-edit" @click="courierEditId = o.id">{{ t('dsp.cr.edit') }}</button>
+                    <button type="button" class="d-bk" data-testid="dp-courier-cancel" @click="courierCancel(o)">{{ t('dsp.cr.cancel') }}</button>
+                  </template>
+                </CourierInfo>
                 <div v-if="changeOf(o) && !isPlatform(o)" class="d-cl" data-testid="dp-change" :data-change="shownChange(o)">
                   <span v-if="o.cash_tender">{{ t('rf.d.tender', { s: money(o.cash_tender, o.currency) }) }}</span>
                   <span class="d-cl-c">{{ t('rf.d.change_l') }}<input v-if="changeEdit === o.id && changeEditable(o)" v-model="typedChange[o.id]" class="d-cl-in"
@@ -882,12 +924,13 @@ const when = (iso: string) => whenText(iso, tz.value)
                   <template v-if="isPlatform(o)">{{ t('dsp.platform_rider') }}</template>
                   <template v-else-if="o.delivery">{{ o.delivery.rider_name }}
                     <small v-if="!failed(o)">{{ t('dsp.collect', { n: minsFrom(o.delivery.assigned_at, now) }) }} · <span :class="unseenAssign(o) ? 'bad' : o.delivery.seen_at ? 'ok' : ''">{{ o.delivery.seen_at ? t('dsp.seen') : t('dsp.unseen') }}</span></small></template>
+                  <template v-else-if="bookedOf(o)">{{ t('dsp.cr.state.booked') }}</template>
                   <template v-else-if="failed(o)">{{ o.courier_fail?.service || t('dsp.failed') }}</template>
                   <template v-else>{{ t('dsp.no_rider') }}</template>
                   <!-- a failed delivery: sent again (the rider it had, or the one picked), with a courier (SB2), or closed -->
                   <span v-if="failed(o) && handles" class="d-fa">
                     <button type="button" class="d-bk" data-testid="dp-redeliver" :disabled="!redeliverTo(o)" @click="redeliver(o)">{{ redeliverName(o) ? t('dsp.redeliver_to', { name: redeliverName(o) }) : t('dsp.redeliver') }}</button>
-                    <button type="button" class="d-bk" data-testid="dp-fail-courier" @click="courierForId = o.id">{{ t('dsp.cr.btn') }}</button>
+                    <button v-if="!courierOf(o)" type="button" class="d-bk" data-testid="dp-fail-courier" @click="courierForId = o.id">{{ t('dsp.cr.btn') }}</button>
                     <!-- a parcel shipment is sent again, not closed here (review 21f1e0c B37-4) -->
                     <button v-if="o.kind !== 'parcel'" type="button" class="d-bk" data-testid="dp-close-failed" @click="closeFailed(o)">{{ t('dsp.close_failed') }}</button>
                   </span>
@@ -1014,7 +1057,6 @@ const when = (iso: string) => whenText(iso, tz.value)
                   <template v-if="handles && courierOf(o)">
                     <button type="button" class="d-bk ok" data-testid="dp-courier-done" @click="courierDone(o)">{{ t('dsp.cr.delivered') }}</button>
                     <button type="button" class="d-bk bad" data-testid="dp-courier-fail" @click="courierBack = { o, job: courierOf(o)! }">{{ t('sb.cf.btn') }}</button>
-                    <button type="button" class="d-bk" data-testid="dp-courier-cancel" @click="courierCancel(o)">{{ t('dsp.cr.cancel') }}</button>
                   </template>
                 </div>
               </div>
@@ -1052,6 +1094,10 @@ const when = (iso: string) => whenText(iso, tz.value)
     <DispatchCourier v-if="couriering || courierFor" :orders="courierFor ? [courierFor] : pickedOrders" :currency="cur"
       :names="board?.courier_names ?? []" @close="couriering = false; courierForId = 0" @done="courierSent"
       @refresh="refreshNow()" />
+    <DispatchCourier v-if="courierEdit" :key="'ce' + courierEdit.c.id" :orders="[courierEdit.o]" :job="courierEdit.c" :currency="cur"
+      :names="board?.courier_names ?? []" @close="courierEditId = 0" @done="courierEdited" @refresh="refreshNow()" />
+    <CourierHandSheet v-if="handing" :key="'ch' + handing.c.id" :order="handing.o" :job="handing.c" @close="handId = 0" @done="handed"
+      @refresh="refreshNow()" @edit="courierEditId = handing.o.id; handId = 0" />
     <CourierFailSheet v-if="courierBack" :key="'cf' + courierBack.o.id" :order="courierBack.o" :job="courierBack.job"
       :gone="!!board && courierOf(courierBack.o)?.id !== courierBack.job.id" @close="courierBack = null" @done="courierBackDone" />
     <HandoffCheckSheet v-if="hc.sheet.value" :sheet="hc.sheet.value" @go="hc.go" @close="hc.close" />
@@ -1111,6 +1157,13 @@ const when = (iso: string) => whenText(iso, tz.value)
 .d-near { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; color: #1f5e3a; }
 .d-near i { font-style: normal; font-weight: 800; color: #fff; background: #2f8a55; border-radius: 50%; width: 18px; height: 18px; display: inline-grid; place-items: center; font-size: 11px; }
 .d-cr { font-size: 11.5px; color: var(--muted); }
+.d-cri { margin-top: 4px; }
+.d-crk { font-size: 14px; cursor: help; }
+.d-crw { border: 1px solid #b9d2ec; background: #f3f8fd; border-radius: 10px; padding: 6px 8px; display: grid; gap: 4px; margin-bottom: 8px; font-size: 13px; }
+.d-crw .cnt { font-weight: 700; color: #2f6fb0; }
+.d-crw-r { display: flex; gap: 8px; align-items: center; justify-content: space-between; border-top: 1px dashed #cfe0f1; padding-top: 4px; }
+.d-crw-r.late { background: #fff4d6; border-radius: 6px; }
+.d-crw-w { overflow-wrap: anywhere; }
 .d-cr a { color: var(--d-blue); }
 .d-gh.cr { background: #f3eee6; }
 /* a rider whose vehicle broke down (docs/RIDER_SWAP_DESIGN.md §4.2) */
@@ -1199,6 +1252,7 @@ const when = (iso: string) => whenText(iso, tz.value)
 .d-inline { padding: 2px 0; border: 0; background: none; font: inherit; font-size: 11.5px; font-weight: 700; color: var(--brand); cursor: pointer; }
 .d-inline:hover { text-decoration: underline; }
 .d-bk { font: inherit; font-size: 11.5px; border: 1px solid #e3d6c3; border-radius: 7px; padding: 2px 7px; background: #fff; white-space: nowrap; color: #5b4636; cursor: pointer; text-decoration: none; display: inline-block; }
+.d-bk:disabled { opacity: .55; cursor: not-allowed; }
 .d-rd { font-size: 12px; font-weight: 700; min-width: 0; }
 .d-rd small { display: block; font-weight: 500; font-size: 11px; color: var(--muted); }
 .d-rd.none { color: var(--d-bad); }
