@@ -91,10 +91,34 @@ type HeatPostDetail struct {
 	NextPeople int     `json:"next_people"`
 }
 
+// citySeen is what was seen of a post in one city.
+type citySeen struct {
+	plazaID              int64
+	views, opens, enters int
+}
+
+// citiesSeen reads that of all the posts at once (post_city_daily), the most
+// seen city of each first: a page of a store's posts asks once, not post by
+// post (docs/MERCHANT_PERF_DESIGN.md SD2).
+func (a *App) citiesSeen(ctx context.Context, postIDs []int64) (map[int64][]citySeen, error) {
+	out := map[int64][]citySeen{}
+	err := rowsEach(ctx, a.DB, `SELECT post_id, plaza_id, sum(views)::int, sum(opens)::int, sum(enters)::int FROM post_city_daily
+		WHERE post_id = ANY($1) GROUP BY post_id, plaza_id ORDER BY post_id, 3 DESC, plaza_id`, []any{postIDs}, func(rows pgx.Rows) error {
+		var post int64
+		var c citySeen
+		if err := rows.Scan(&post, &c.plazaID, &c.views, &c.opens, &c.enters); err != nil {
+			return err
+		}
+		out[post] = append(out[post], c)
+		return nil
+	})
+	return out, err
+}
+
 // postCities lists the cities a post is read in with what was seen in each
-// (post_city_daily): its own first, then those that read it from afar now,
-// the nearest first, then those that did before.
-func (a *App) postCities(ctx context.Context, book *cityBook, postID, plazaID int64, at *LatLng, reachKm int, lang string) ([]HeatCity, error) {
+// (citiesSeen): its own first, then those that read it from afar now, the
+// nearest first, then those that did before.
+func postCities(book *cityBook, seen []citySeen, plazaID int64, at *LatLng, reachKm int, lang string) []HeatCity {
 	out := []HeatCity{}
 	at2 := map[int64]int{}
 	add := func(z *plazaInfo, c HeatCity) {
@@ -108,26 +132,19 @@ func (a *App) postCities(ctx context.Context, book *cityBook, postID, plazaID in
 	for _, c := range book.far(plazaID, at, reachKm) {
 		add(c.plazaInfo, HeatCity{Now: true, Km: int(math.Round(c.km))})
 	}
-	err := rowsEach(ctx, a.DB, `SELECT plaza_id, sum(views)::int, sum(opens)::int, sum(enters)::int FROM post_city_daily WHERE post_id=$1
-		GROUP BY plaza_id ORDER BY 2 DESC, 1`, []any{postID}, func(rows pgx.Rows) error {
-		var id int64
-		var c HeatCity
-		if err := rows.Scan(&id, &c.Views, &c.Opens, &c.Enters); err != nil {
-			return err
-		}
-		i, ok := at2[id]
+	for _, c := range seen {
+		i, ok := at2[c.plazaID]
 		if !ok {
-			z := book.byID[id]
+			z := book.byID[c.plazaID]
 			if z == nil {
-				return nil
+				continue
 			}
 			add(z, HeatCity{})
-			i = at2[id]
+			i = at2[c.plazaID]
 		}
-		out[i].Views, out[i].Opens, out[i].Enters = c.Views, c.Opens, c.Enters
-		return nil
-	})
-	return out, err
+		out[i].Views, out[i].Opens, out[i].Enters = c.views, c.opens, c.enters
+	}
+	return out
 }
 
 // lines takes a heat apart by kind; the last one is 不感兴趣, with what it
@@ -248,9 +265,11 @@ func (a *App) HeatPostOf(ctx context.Context, id int64) (*HeatPostDetail, error)
 	if err != nil {
 		return nil, err
 	}
-	if out.CityList, err = a.postCities(ctx, book, id, ps[0].plazaID, ps[0].at, out.ReachKm, "zh"); err != nil {
+	seen, err := a.citiesSeen(ctx, []int64{id})
+	if err != nil {
 		return nil, err
 	}
+	out.CityList = postCities(book, seen[id], ps[0].plazaID, ps[0].at, out.ReachKm, "zh")
 	opens, far := 0, 0
 	for _, c := range out.CityList {
 		if opens += c.Opens; !c.Home {

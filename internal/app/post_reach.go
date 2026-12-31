@@ -1293,6 +1293,10 @@ func (a *App) storeReach(ctx context.Context, branchID int64, cr CommunityRules,
 	}); err != nil {
 		return err
 	}
+	seen, err := a.citiesSeen(ctx, ids)
+	if err != nil {
+		return err
+	}
 	for i, p := range ps {
 		if p.Status != "published" || p.Plaza != "in" || p.Audience == "groups" {
 			continue
@@ -1308,9 +1312,7 @@ func (a *App) storeReach(ctx context.Context, branchID int64, cr CommunityRules,
 		if p.lat != nil && p.lng != nil {
 			at = &LatLng{*p.lat, *p.lng}
 		}
-		if r.Cities, err = a.postCities(ctx, book, p.ID, p.PlazaID, at, p.reachKm, "zh"); err != nil {
-			return err
-		}
+		r.Cities = postCities(book, seen[p.ID], p.PlazaID, at, p.reachKm, "zh")
 		for _, c := range r.Cities {
 			if c.Now {
 				r.CityN++

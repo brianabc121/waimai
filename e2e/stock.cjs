@@ -169,6 +169,16 @@ await sold.first().waitFor()
 ok((await sold.first().locator(tid('move-qty')).innerText()).includes('-120 毫升'), 'the move takes 120 ml (毫升)')
 await shot(owner, 'k04-moves')
 step(`a customer buys a large milk tea (${tea.no}); its recipe takes 120 ml of milk, shown in the moves`)
+// the moves opened by their address, reloaded, and by a link with the item
+// (docs/MERCHANT_PERF_DESIGN.md SD1): not only by the tab
+await owner.goto(BASE + '/merchant/stock/moves')
+await sold.first().waitFor()
+await owner.reload()
+await sold.first().waitFor()
+await owner.goto(`${BASE}/merchant/stock/moves?item=${(await book('鲜奶')).id}`)
+await sold.first().waitFor()
+expect(await owner.locator(`${tid('stock-moves')} tbody tr:not(:has-text("鲜奶"))`).count(), 0, 'the link shows the milk only')
+step('库存流水 opened by its address, reloaded and by a link with the item has its moves')
 
 // ---- by the piece: the bottled water sells out by itself ----
 await owner.goto(BASE + '/merchant/menu')
