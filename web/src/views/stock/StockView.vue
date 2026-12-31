@@ -66,6 +66,7 @@ const moves = ref<StockMove[]>([])
 const kind = ref('')
 const mvItem = ref(Number(route.query.item) || 0)
 const more = ref(false)
+const movesTurn = latest()
 watch(tab, async () => {
   notice.value = ''
   if (tab.value === 'moves') void loadMoves(true)
@@ -253,7 +254,6 @@ watch([tab, () => route.query.new], () => {
 function noneToday() { wasting.value = false; asked.value = { tpl: null, mark: null }; notice.value = t('kc.tp.none_done') }
 
 // ---- moves ----
-const movesTurn = latest()
 async function loadMoves(fresh: boolean) {
   const before = fresh ? 0 : moves.value[moves.value.length - 1]?.id ?? 0
   const mine = movesTurn.next()

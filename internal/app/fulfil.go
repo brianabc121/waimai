@@ -1438,8 +1438,18 @@ func queryCash(ctx context.Context, q Querier, where string, args ...any) ([]*Ca
 	return out, rows.Err()
 }
 
+// ListCash is the newest 200: those still to check first. Each half takes its
+// own newest from an index, so that a year of checked cash is not sorted for
+// it (docs/MERCHANT_PERF_DESIGN.md SD2).
 func (a *App) ListCash(ctx context.Context, branchID int64) ([]*CashCollection, error) {
-	return queryCash(ctx, a.DB, `c.branch_id=$1 ORDER BY (c.reconcile_status='pending') DESC, c.created_at DESC LIMIT 200`, branchID)
+	return queryCash(ctx, a.DB, `c.id IN (SELECT x.id FROM (
+			(SELECT id, created_at, 0 AS checked FROM cash_collections WHERE branch_id=$1 AND reconcile_status = 'pending'
+				ORDER BY created_at DESC, id DESC LIMIT 200)
+			UNION ALL
+			(SELECT id, created_at, 1 FROM cash_collections WHERE branch_id=$1 AND reconcile_status <> 'pending'
+				ORDER BY created_at DESC, id DESC LIMIT 200)
+			ORDER BY checked, created_at DESC, id DESC LIMIT 200) x)
+		ORDER BY (c.reconcile_status='pending') DESC, c.created_at DESC, c.id DESC`, branchID)
 }
 
 func (a *App) CashBranch(ctx context.Context, id int64) (int64, error) {

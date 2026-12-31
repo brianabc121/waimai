@@ -1173,9 +1173,11 @@ type abcRow struct {
 func stockABC(ctx context.Context, q Querier, branchID int64) ([]abcRow, error) {
 	var rs []abcRow
 	var total int64
-	err := rowsEach(ctx, q, `SELECT s.id, COALESCE(-(SELECT sum(m.amount) FROM stock_moves m WHERE m.branch_id=$1 AND m.stock_item_id = s.id
-			AND m.kind IN ('sale', 'sale_back', 'void_waste', 'fail_waste') AND m.created_at > now() - interval '30 days'), 0) AS out
+	err := rowsEach(ctx, q, `SELECT s.id, COALESCE(-m.amount, 0) AS out
 		FROM stock_items s JOIN branches b ON b.merchant_id = s.merchant_id AND b.id = $1
+		LEFT JOIN (SELECT stock_item_id, sum(amount) AS amount FROM stock_moves WHERE branch_id=$1
+			AND kind IN ('sale', 'sale_back', 'void_waste', 'fail_waste') AND created_at > now() - interval '30 days'
+			GROUP BY stock_item_id) m ON m.stock_item_id = s.id
 		WHERE NOT s.archived AND NOT (s.class = 'semi' AND s.semi_mode = 'expand') ORDER BY out DESC, s.id`, []any{branchID},
 		func(r pgx.Rows) error {
 			var x abcRow
