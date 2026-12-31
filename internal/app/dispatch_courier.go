@@ -859,9 +859,21 @@ func couriersOn(ctx context.Context, q Querier, branchID int64) (map[int64]*Cour
 }
 
 // loadCouriers sets Courier on the orders an outside courier is booked for
-// or on the way with.
+// or on the way with. Only the store's accepted deliveries not delivered yet
+// can have one (courierOrderTx; closed, it is called off): no reading for
+// the others, a customer's new order or a table's (docs/PERFORMANCE_DESIGN.md
+// P17).
 func loadCouriers(ctx context.Context, q Querier, byID map[int64]*Order, ids []int64) error {
-	rows, err := q.Query(ctx, `SELECT `+courierCols+` FROM courier_jobs WHERE order_id = ANY($1) AND status IN ('booked','active')`, ids)
+	want := make([]int64, 0, len(ids))
+	for _, id := range ids {
+		if o := byID[id]; o != nil && o.AcceptanceStatus == "accepted" && o.ServiceType == "delivery" && o.FulfillmentStatus != "delivered" {
+			want = append(want, id)
+		}
+	}
+	if len(want) == 0 {
+		return nil
+	}
+	rows, err := q.Query(ctx, `SELECT `+courierCols+` FROM courier_jobs WHERE order_id = ANY($1) AND status IN ('booked','active')`, want)
 	if err != nil {
 		return err
 	}

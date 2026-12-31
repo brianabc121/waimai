@@ -320,6 +320,9 @@ var keyMoneyRoutes = map[string]bool{
 	"POST /api/v1/merchant/orders/:id/courier/hand":   true,
 	"POST /api/v1/merchant/orders/:id/courier/done":   true,
 	"POST /api/v1/merchant/orders/:id/courier/cancel": true,
+	// what was written down of the courier: its fee and who pays it
+	// (docs/COURIER_PICKUP_DESIGN.md §3.3, §14.1)
+	"PATCH /api/v1/merchant/orders/:id/courier": true,
 	// a courier that brought it back gets what it paid back (SB1)
 	"POST /api/v1/merchant/orders/:id/courier/fail": true,
 }

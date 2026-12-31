@@ -940,8 +940,13 @@ func (a *App) Dispatch(ctx context.Context, branchID int64) (*DispatchBoard, err
 	if b.Finish, err = a.boardFinish(ctx, branchID, orders, b.Change); err != nil {
 		return nil, err
 	}
-	if b.Couriers, err = couriersOn(ctx, a.DB, branchID); err != nil {
-		return nil, err
+	// the couriers booked or on the way: every one is on an order of the
+	// board (courierOrderTx), read with it (loadCouriers)
+	b.Couriers = map[int64]*CourierJob{}
+	for _, o := range orders {
+		if o.Courier != nil {
+			b.Couriers[o.ID] = o.Courier
+		}
 	}
 	if b.CourierNames, err = courierNames(ctx, a.DB, branchID); err != nil {
 		return nil, err
