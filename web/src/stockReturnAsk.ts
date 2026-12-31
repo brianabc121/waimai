@@ -67,7 +67,4 @@ extend({
   'kc.ra.bill_hint': ['默认 = 数量 × 那张入库单的单价；库存按当时的平均成本出库，两个数不一样时差额算进成本',
     "By default so many at the goods-in's price; the stock goes out at its average cost, and any difference counts as cost"],
   'kc.ra.no_buy': ['你可以确认店员的退货申请；自己开退回单要“进货和付款”权限', 'You may decide the staff’s asks; a return of your own needs “Buying and paying”'],
-  'kc.err.RETURN_ASK_MORE': ['超过了这次收的（减去已经申请的）', 'More than came, less what was asked already'],
-  'kc.err.RETURN_ASK_CLOSED': ['这张申请已经有人处理了', 'Someone decided this ask already'],
-  'kc.err.RETURN_ASK_VOIDED': ['这张入库单已经更正过，这张申请只能驳回，请按新的入库单重新申请', 'The receipt was corrected since; this ask can only be turned down. Ask again on the new receipt'],
 })

@@ -10,6 +10,8 @@ import { t } from '../../i18n'
 import { avatarOf } from '../../posts'
 import { deletedLine, groupImageUrl, quoteLine, whenShort, type GroupMsg } from '../../groups'
 import '../../groupHome' // the line of a post (gh.*)
+import '../../chat' // sending, failed (ch.*)
+import '../../riderChat' // a voice message gone (rc.gone)
 import { roleName, sysLine } from '../../ownGroups'
 import { textPieces } from '../../textPieces'
 import type { StickerSide, StickerView } from '../../stickers'

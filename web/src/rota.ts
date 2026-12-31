@@ -108,3 +108,9 @@ export function tallyText(x: StaffTally): string {
   if (x.absent) parts.push(t('ro.tally.absent', { n: x.absent }))
   return parts.join(' · ')
 }
+
+// how a shift is said, wherever it is (the requests, the tables of the staff)
+extend({
+  'ro.all_day': ['全天', 'All day'],
+  'ro.next_day': ['次日 {at}', '{at} next day'],
+})

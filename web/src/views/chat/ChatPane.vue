@@ -21,6 +21,7 @@ import { can } from '../../session'
 import { locError, type ChatLoc } from '../../locations'
 import type { BrandRef } from '../../types'
 import { layout, unreadFrom, PHOTO_MAX } from '../../im/msgs'
+import '../../im/find' // its words: a message found too far back
 import { useChatScroll } from '../../im/scroll'
 import { CACHE_MSGS, cached, draftOf, keep, setDraft, touched } from '../../im/local'
 import { heard, pinger } from '../../im/typing'

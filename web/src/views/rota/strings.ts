@@ -21,8 +21,6 @@ extend({
   'ro.legend_shifts': ['班次（设置 → 班次）：', 'Shifts (Settings → Shifts):'],
   'ro.legend_hours': ['营业时间：', 'Opening hours:'],
   'ro.hours': ['营业时间', 'Opening hours'],
-  'ro.all_day': ['全天', 'All day'],
-  'ro.next_day': ['次日 {at}', '{at} next day'],
   'ro.leave': ['请假', 'Leave'],
   'ro.open': ['空班', 'Open shift'],
   'ro.ask': ['请假待批', 'Leave asked'],

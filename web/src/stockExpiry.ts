@@ -35,7 +35,6 @@ extend({
   'kc.ex.held': ['另有 {n} 批已经写在等店长批的报损单里，没有再带进来', '{n} more batches are on a write-off waiting for a manager already, and are not on this one'],
   'kc.ex.waiting': ['报损待批 {qty}', '{qty} on a write-off to approve'],
   'kc.ex.waiting_all': ['报损待批', 'Write-off to approve'],
-  'kc.err.BATCH_HELD': ['“{name}”这一批已经写在等店长批的报损单 {no} 里了，还能报 {left}。等店长批了那张再报，或者把数量改小', 'This batch of “{name}” is on write-off {no}, which waits for a manager: {left} of it can still be written off. Wait for that one, or write less'],
   'kc.ex.batches': ['批次', 'Batches'],
   'kc.ex.no_date': ['没有日期', 'No date'],
   'kc.ex.from': ['来自 {no}', 'From {no}'],

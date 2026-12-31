@@ -9,6 +9,7 @@ import { bytesText } from './plan'
 import { onCellular } from './sender'
 import VideoPlayer from './VideoPlayer.vue'
 import './chatStrings'
+import '../chat' // ch.kind_video
 
 const props = defineProps<{ src: string; poster?: string; sec?: number; size?: number; w?: number; h?: number }>()
 const emit = defineEmits<{ close: []; gone: [] }>()

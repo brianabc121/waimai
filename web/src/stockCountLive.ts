@@ -64,5 +64,4 @@ extend({
   'kc.lv.g.by_item': ['每样按最近两次盘点', 'Each by its last two counts'],
   'kc.lv.g.by_two': ['两张盘点单之间', 'Between two counts'],
   'kc.lv.g.by_item_hint': ['轮着盘时没有两张都盘了全部的单子：每样按它自己最近两次盘点算，各行时间段不同，不算成本率', 'Counting in turn, no two counts have everything: each item is between its own last two counts; the spans differ, so there are no cost rates'],
-  'kc.err.COUNT_PARTS': ['这一样放在几处，要每处分开写', 'This item is kept in several places: write each place'],
 })

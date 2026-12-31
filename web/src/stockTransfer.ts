@@ -71,8 +71,6 @@ export function statusTone(d: TransferDoc): string {
 }
 
 extend({
-  'kc.n.transfer': ['调拨', 'Transfers'],
-  'kc.tf.sub': ['同一个老板的门店之间调货：调出店写调拨单发出 → 在途（调出店记“待扣减”）→ 对方确认收货才从调出店扣。按那一刻调出店的平均成本调，不加价', 'Goods between the owner’s stores: the sending store writes the transfer → on the way (held there, to deduct) → it leaves the sending store only when taken in, at its average cost then, no markup'],
   'kc.tf.new': ['新建调拨', 'New transfer'],
   'kc.tf.stores': ['全部门店', 'All stores'],
   'kc.tf.f.all': ['全部', 'All'],
@@ -89,7 +87,6 @@ extend({
   'kc.tf.st.short_n': ['已收 · {n} 样少了', 'Taken in · {n} short'],
   'kc.tf.st.voided': ['已撤回', 'Called back'],
   'kc.tf.late': ['{no} 在途 {n} 天还没收货（{from} 发出）。超过 3 天两边都会收到提醒', '{no} has been on the way {n} days (from {from}). Both stores are told after 3 days'],
-  'kc.tf.to_take': ['有 {n} 张调拨单等本店收货', '{n} transfer(s) to take in here'],
   'kc.tf.pick': ['点左边一张看明细', 'Pick one on the left to see it'],
   'kc.tf.doc': ['调拨单 {no}', 'Transfer {no}'],
   'kc.tf.step.send': ['发出', 'Sent'],
@@ -116,7 +113,6 @@ extend({
   'kc.tf.taken_ok': ['{no} 已收货', '{no} taken in'],
   'kc.tf.expires': ['到期 {day}', 'Expires {day}'],
   'kc.tf.form.to': ['调到哪家店', 'To store'],
-  'kc.tf.form.pick': ['选门店', 'Choose a store'],
   'kc.tf.form.need': ['选门店，至少写一行', 'Choose a store and write at least one line'],
   'kc.tf.form.send': ['发出', 'Send'],
   'kc.tf.form.hint': ['只能调到同币种的门店，最多发本店能用的。发出后本店记“待扣减”，账面不动，能用的少了；对方确认收货才从账面扣，按那一刻的平均成本', 'Only to a store of the same money, at most what this store has to use. Once sent it is held here (to deduct): the book stays, less is free to use; it leaves the book when the other store takes it in, at the average cost then'],
@@ -145,7 +141,6 @@ extend({
   'kc.tf.ls.decide_by': ['算 {store}', '{store} bears it'],
   'kc.tf.ls.decide_confirm': ['途中损耗定为算 {store}？定了不能再改', 'Put what was lost on {store}? It cannot be changed afterwards'],
   'kc.tf.ls.agree_confirm': ['认了 {no} 少收的？途中损耗算本店', 'Agree to what came short of {no}? This store bears it'],
-  'kc.tf.ls.wait': ['有 {n} 张调拨单少收了，等本店认', '{n} transfer(s) came short: this store is to agree'],
   'kc.tf.ls.answered': ['{no} 已回复', '{no} answered'],
   'kc.tf.ls.decided_ok': ['{no} 已定算谁的', '{no} decided'],
   'kc.tf.wk.title': ['调拨收货', 'Transfers to take in'],
@@ -163,13 +158,4 @@ extend({
   'kc.st2.here': ['本店', 'This store'],
   'kc.st2.off': ['没开库存', 'Stock off'],
   'kc.st2.hint': ['每家店按自己的日期算；损耗含算在这家店的途中损耗；成本率 = 销售成本 ÷ 销售额', 'Each store by its own days; waste includes what was lost on the way that it bears; cost rate = cost of sales ÷ sales'],
-  'kc.mv.transfer_out': ['调出', 'Sent to a store'],
-  'kc.mv.transfer_in': ['调入', 'From a store'],
-  'kc.rp.f.c.transfer': ['调入调出', 'Transfers'],
-  'kc.err.TRANSFER_CLOSED': ['这张调拨单已经收货或撤回了', 'This transfer was taken in or called back already'],
-  'kc.err.STORE_NO_STOCK': ['那家店还没打开库存', 'That store has not turned stock on'],
-  'kc.err.TRANSFER_CURRENCY': ['那家店的币种和本店不同，不能调货', 'That store keeps another money: goods cannot go there'],
-  'kc.err.TRANSFER_OVER': ['{name} 本店能用的只有 {have}，发不了 {want}。先记收货、做了一批或盘点', '{name}: this store has only {have} to use, not {want}. Take in, make a batch or count first'],
-  'kc.err.TRANSFER_PHOTO': ['少了要拍照：拍下收到的货再确认收货', 'Something came short: take a photo of what came first'],
-  'kc.err.TRANSFER_LOSS_CLOSED': ['这张调拨单已经回复过了', 'This was answered already'],
 })

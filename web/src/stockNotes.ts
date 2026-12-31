@@ -132,9 +132,4 @@ extend({
   'kc.nt.o.yes': ['按订货单收', 'Against the order'],
   'kc.nt.o.no': ['不按', 'No'],
   'kc.nt.o.gone': ['这张订货单已经收完或关掉了', 'That order is taken in or closed already'],
-  'kc.err.NOTE_OFF': ['票据识别没有打开', 'Reading notes is not on'],
-  'kc.err.NOTE_LIMIT': ['今天认票据的次数用完了，请照着照片手填', 'No more notes may be read today: fill it in from the photo'],
-  'kc.err.NOTE_USED': ['这张票据已经入过库了', 'This note was taken in already'],
-  'kc.err.NOTE_DUPLICATE': ['这张票据已经入过库了：{no}', 'This note was taken in already: {no}'],
-  'kc.err.NOTE_ADJUST': ['整单优惠比各行加起来还多，请看一下', 'The whole-note discount is more than the lines: check it'],
 })

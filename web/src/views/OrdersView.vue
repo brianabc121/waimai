@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import '../riderChatDesk'
 import '../officeStrings'
+import '../reasonWords'
+import './chat/ccdStrings'
 import '../im/msgs'
 import { useNow } from '../now'
 import AddrText from './AddrText.vue'

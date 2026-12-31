@@ -267,7 +267,4 @@ extend({
   'kc.tp.hq.own_copy_hint': ['复制成本店自己的模板，可以改；本店以后用自己这份，总部改了不跟着变', 'Copy it as this store’s own to change it; the store uses its own from then on, and the head office’s changes no longer reach it'],
   'kc.tp.hq.copied': ['复制好了，本店以后用自己这份，可以改', 'Copied: this store uses its own from now on, and can change it'],
   'kc.tp.hq.no_remind': ['总部模板不能开“到订货日提醒”，复制一份到本店再开', 'A head office template does not remind: copy it to the store to turn that on'],
-  'kc.err.HQ_STOCK_TEMPLATE': ['总部模板只有老板和总部管理员能改，要改点“复制一份”', 'Only the boss and head office administrators change a head office template: make a copy to change it'],
-  'kc.err.TEMPLATE_EXISTS': ['已经有同名的模板', 'There is a template by that name already'],
-  'kc.err.TEMPLATE_PAR': ['这样库存品还没设标准量：先设标准量，或者改成固定数', 'This stock item has no usual level: set one, or use a fixed number'],
 })

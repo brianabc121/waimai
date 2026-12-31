@@ -39,6 +39,9 @@ const orderNo = (await cust.locator(tid('order-no')).innerText()).trim()
 
 // ---- the grey blocks ----
 const desk = await open({ viewport: { width: 1440, height: 900 } })
+// a visitor who saves data: the desk does not bring the dialogs down by itself
+// after two seconds (lazyPart.ts soon), so what fails here is what was pressed
+await desk.context().addInitScript(() => Object.defineProperty(navigator, 'connection', { value: { saveData: true }, configurable: true }))
 const frames = []
 await desk.exposeFunction('sawFrame', f => frames.push(f))
 await desk.addInitScript(() => {
@@ -56,7 +59,7 @@ const answers = []
 desk.on('response', r => { if (new URL(r.url()).pathname === '/assets/core.js') answers.push(`${r.status()} ${r.headers()['cache-control']}`) })
 const part = '**/assets/OrderEditPanel-*.js'
 let fails = 0
-await desk.route(part, r => { fails++; return r.abort('connectionreset') }, { times: 2 })
+await desk.route(part, r => fails < 2 ? (fails++, r.abort('connectionreset')) : r.continue())
 const toOrder = async () => {
   await desk.click(`.ord:has-text("${orderNo}")`)
   await desk.waitForSelector(tid('oe-open-place'))

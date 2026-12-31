@@ -22,8 +22,6 @@ export const yieldText = (bp: number) => (bp / 100).toFixed(1).replace(/\.0$/, '
 export const LOW_YIELD = 9000
 
 extend({
-  'kc.mk.sub': ['半成品选“管库存”的，做了一批就记一张加工单：扣用掉的原料、加做出的半成品，成本按用掉的原料算',
-    'For prepared items kept in stock: each batch made takes what it used and adds what came out, at the cost of what was used'],
   'kc.mk.new': ['做了一批', 'Made a batch'],
   'kc.mk.semi': ['做的什么', 'Prepared item'],
   'kc.mk.batches': ['做了几批', 'Batches'],
@@ -64,12 +62,6 @@ extend({
   'kc.mk.need_batches': ['写做了几批', 'Write how many batches'],
   'kc.mk.need_used': ['写用掉了什么', 'Write what was used'],
   'kc.mk.no_cost': ['成本按用掉的原料算，后台能看', 'The cost is what was used; the back office sees it'],
-  'kc.mv.make_in': ['加工入库', 'Made'],
-  'kc.mv.make_out': ['加工用掉', 'Used to make'],
-  'kc.rp.f.c.make_in': ['加工入库', 'Made'],
-  'kc.rp.f.c.make_out': ['加工用掉', 'Used to make'],
-  'kc.err.STOCK_MAKE_NO_RECIPE': ['这个半成品还没写好“一批出多少、用什么”', 'Write what one batch makes and takes first'],
-  'kc.err.MAKE_TOO_LATE': ['加工单只能在 7 天内撤销', 'A batch can be undone for 7 days only'],
   'kc.it.semi_mode': ['怎么管', 'Kept how'],
   'kc.it.semi_mode.expand': ['不管库存：卖的时候按配比扣原料', 'Not kept: a sale takes what it is made of'],
   'kc.it.semi_mode.stock': ['管库存：做了一批才扣原料，卖的时候扣半成品自己', 'Kept in stock: a batch made takes its parts; a sale takes the item itself'],
