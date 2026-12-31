@@ -132,7 +132,8 @@ step('the owner starts a group order from "+": the form says what is missing, he
 // ---- a member: "[拼单]" on the list, the card, the page, the store's page, "加进拼单" ----
 await ben.goto(`${BASE}/messages`)
 const row = ben.locator(`.ib-row[data-kind=group][data-id="${gid}"]`)
-await row.waitFor()
+// the page shows the list it kept first, then the one of now
+await row.filter({ hasText: '[拼单]' }).waitFor()
 expect((await row.innerText()).includes('[拼单]') && (await row.innerText()).includes(store.branch.name), `the list says it is a group order: ${await row.innerText()}`)
 await row.click()
 await ben.waitForURL(u => u.pathname === `/groups/${gid}`)

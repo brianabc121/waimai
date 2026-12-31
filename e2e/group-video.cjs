@@ -114,7 +114,8 @@ step('“+” → 视频 in a group customers made: looked at, sent through the 
 
 await ben.goto(BASE + '/messages')
 const row = ben.locator(`.ib-row[data-kind=group][data-id="${gid}"]`)
-await row.waitFor()
+// the page shows the list it kept first, then the one of now
+await row.filter({ hasText: '[视频]' }).waitFor()
 expect((await row.innerText()).includes('[视频]'), 'his inbox says [视频]: ' + await row.innerText())
 await ben.goto(`${BASE}/groups/${gid}`)
 const hers = videos(ben, false).first()

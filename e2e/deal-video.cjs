@@ -120,7 +120,8 @@ step('a video picked in a private chat is looked at, sent through the server and
 // ---- Ben: covered, [视频] in his inbox, shown, played ----
 await ben.goto(BASE + '/messages')
 const row = ben.locator(`${tid('dm-row')}[data-id="${chat}"]`)
-await row.waitFor()
+// the page shows the list it kept first, then the one of now
+await row.filter({ hasText: '[视频]' }).waitFor()
 expect((await row.innerText()).includes('[视频]'), 'his inbox says [视频]: ' + await row.innerText())
 await row.click()
 await ben.waitForURL(u => u.pathname === `/me/chats/${chat}`)

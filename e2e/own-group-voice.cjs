@@ -124,7 +124,8 @@ step('the owner records with the round button: cancelled, nothing goes; sent, a 
 // ---- the other member: "[语音]" on the list, the red dot, playing it ----
 await ben.goto(`${BASE}/messages`)
 const row = ben.locator(`.ib-row[data-kind=group][data-id="${gid}"]`)
-await row.waitFor()
+// the page shows the list it kept first, then the one of now
+await row.filter({ hasText: '[语音]' }).waitFor()
 expect((await row.innerText()).includes('[语音]'), `the list says it is a voice message: ${await row.innerText()}`)
 await row.click()
 await ben.waitForURL(u => u.pathname === `/groups/${gid}`)
