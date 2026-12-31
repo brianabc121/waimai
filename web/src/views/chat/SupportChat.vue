@@ -68,6 +68,10 @@ async function seen(to: number) { await customerSupportRead(to); countSoon(); to
 const pane2 = inPane()
 useLive(() => pane2.value ? null : '/customer/events', () => {})
 const theyType = typingOf(() => 'support:0')
+// they read or write: they are here, whatever the heading was told before,
+// which could stand for two minutes (docs/IM_PERF_DESIGN.md §13)
+const there = () => { if (!info.value?.presence?.online) again() }
+watch(theyType, who => { if (who && who !== 'bot') there() })
 const ping = customerTyping('support', 0)
 // searching this conversation (§6.17)
 const searching = ref(route.query.search === '1'), note = ref('')
@@ -100,7 +104,7 @@ const card = ref(false)
     <div v-if="note" class="banner info" style="margin:12px" data-testid="chat-note">{{ note }}</div>
     <AssistBar v-if="info" :state="info.assist" support @staff="pane?.say(t('ast.to_support_text'), { ast: 'staff' })" />
     <ChatPane v-if="info" ref="pane" :peer="info.peer" self="customer" :peer-read-id="info.peer_read_id" :title="t('sp.title')" :unread="info.unread" draft-key="support:0" typing-key="support:0" :typing="ping" :find="found || undefined"
-      upload-path="/customer/support/images" :orders="info.orders" :empty-text="t('sp.start')" :bot-owner="t('sp.title')" @seen="seen" @activity="again" @order="o => o.token && router.push(`/o/${o.token}`)">
+      upload-path="/customer/support/images" :orders="info.orders" :empty-text="t('sp.start')" :bot-owner="t('sp.title')" @seen="seen" @activity="again" @there="there" @order="o => o.token && router.push(`/o/${o.token}`)">
       <template #top>
         <div class="ch-tip" data-testid="support-tip">{{ t('sp.tip') }}</div>
         <div v-if="info.assist?.on" class="ch-tip" data-testid="chat-privacy">{{ t(info.assist.remember ? 'ast.privacy_mem_support' : 'ast.privacy') }}</div>

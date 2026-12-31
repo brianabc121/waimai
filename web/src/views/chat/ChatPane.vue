@@ -98,7 +98,7 @@ function brandAt(i: number): BrandRef | null {
   }
   return props.brands.find(b => b.id === m.brand) ?? null
 }
-const emit = defineEmits<{ activity: []; order: [order: ChatOrder]; drafting: [on: boolean]; optout: [msg: string] }>()
+const emit = defineEmits<{ activity: []; there: []; order: [order: ChatOrder]; drafting: [on: boolean]; optout: [msg: string] }>()
 
 const list = ref<ChatMsg[]>([])
 // the store's desk: where the learnt pieces an assistant's message used came
@@ -638,7 +638,11 @@ onMounted(() => {
     scroll.arrived(m.mine)
     if (!m.mine) { seen(); heard(props.typingKey); if (props.self === 'customer') ding() }
     emit('activity'); touched()
-  }, (peer, to, self) => { if (peer === props.peer && !self) readTo.value = Math.max(readTo.value, to) }, (peer, m) => {
+  }, (peer, to, self) => {
+    if (peer !== props.peer || self) return
+    readTo.value = Math.max(readTo.value, to)
+    emit('there') // who reads is here
+  }, (peer, m) => {
     // recalled or reacted to: the server's copy replaces ours
     const i = peer === props.peer ? list.value.findIndex(x => x.id === m.id) : -1
     if (i >= 0) list.value[i] = { ...m, state: 'sent' }

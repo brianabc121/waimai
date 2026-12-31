@@ -105,6 +105,10 @@ const pane2 = inPane()
 useLive(() => pane2.value ? null : '/customer/events', () => {})
 const typingKey = computed(() => info.value?.thread_id ? `store:${info.value.thread_id}` : '')
 const theyType = typingOf(() => typingKey.value)
+// they read or write: they are here, whatever the heading was told before,
+// which could stand for two minutes (docs/IM_PERF_DESIGN.md §13)
+const there = () => { if (!info.value?.presence?.online) again() }
+watch(theyType, who => { if (who && who !== 'bot') there() })
 // searching this conversation (§6.17): from the title's magnifier, or the information page's "搜索聊天"
 const searching = ref(route.query.search === '1')
 const found = typeof route.query.find === 'string' ? route.query.find : ''
@@ -158,7 +162,7 @@ const card = ref(false)
     <div v-if="note" class="banner ok" style="margin:12px" data-testid="chat-note">{{ note }}</div>
     <ChatPane v-if="info" ref="pane" :peer="info.peer" self="customer" :peer-read-id="info.peer_read_id" :blocked="blocked" :title="name" :unread="info.unread" :draft-key="info.thread_id ? `store:${info.thread_id}` : `store:s:${info.slug}`"
       :typing-key="typingKey" :typing="typingAt(`/customer/chats/${slug}`)" :find="found || undefined"
-      :upload-path="`/customer/chats/${slug}/images`" :orders="info.orders" :brand="info.brand_id" :slug="info.slug" :card-brand="info.brand_id" :bot-owner="pick(info.store_name, info.store_name_en)" @seen="seen" @activity="again" @order="o => o.token && router.push(`/o/${o.token}`)" @optout="noMore">
+      :upload-path="`/customer/chats/${slug}/images`" :orders="info.orders" :brand="info.brand_id" :slug="info.slug" :card-brand="info.brand_id" :bot-owner="pick(info.store_name, info.store_name_en)" @seen="seen" @activity="again" @there="there" @order="o => o.token && router.push(`/o/${o.token}`)" @optout="noMore">
       <template #top>
         <div class="ch-tip" data-testid="chat-privacy">{{ t('ch.privacy') }}<template v-if="info.assist?.on">{{ t(info.assist.remember ? 'ast.privacy_mem' : 'ast.privacy') }}</template></div>
         <div v-if="!info.open_now" class="ch-tip warn" data-testid="chat-closed-note">{{ t('ch.closed_note') }}</div>
