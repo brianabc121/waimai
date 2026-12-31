@@ -357,3 +357,104 @@ func TestPresenceOfOrder(t *testing.T) {
 		t.Fatal("another store's order")
 	}
 }
+
+// TestPresenceByStream: while a page's event stream is open the server says
+// for it that it is in view, for as long as the page itself said so within
+// PresenceSaid; a page that went away is not brought back by its stream
+// (docs/IM_PERF_DESIGN.md LT11).
+func TestPresenceByStream(t *testing.T) {
+	s := newStore(t, true)
+	ctx, a := context.Background(), testApp
+	cid, _ := customer(t)
+	seat := app.CustomerSeat(cid)
+	phone, laptop := app.PageKey(seat, "phone"), app.PageKey(seat, "laptop")
+	here := func(seats []string, page string, away bool) {
+		t.Helper()
+		app.ForgetPresence()
+		noErr(t, a.HereOn(ctx, seats, page, away))
+	}
+	still := func(pages ...string) {
+		t.Helper()
+		noErr(t, a.StillHere(ctx, pages))
+	}
+	// everything of these seats was that long ago
+	pass := func(d time.Duration, seats ...string) {
+		t.Helper()
+		for _, q := range []string{`UPDATE presence SET seen_at = seen_at - $2::interval WHERE seat = ANY($1)`,
+			`UPDATE presence_pages SET seen_at = seen_at - $2::interval, said_at = said_at - $2::interval WHERE seat = ANY($1)`} {
+			_, err := a.DB.Exec(ctx, q, seats, d)
+			noErr(t, err)
+		}
+	}
+	online := func(what, seat string, want bool) {
+		t.Helper()
+		var on bool
+		noErr(t, a.DB.QueryRow(ctx, `SELECT COALESCE((SELECT NOT away AND seen_at > now() - make_interval(secs => $2) FROM presence WHERE seat=$1), false)`,
+			seat, app.PresenceOnline.Seconds()).Scan(&on))
+		if on != want {
+			t.Fatalf("%s: online %v, want %v", what, on, want)
+		}
+	}
+
+	still(phone)
+	online("a stream of a page that never said it is in view", seat, false)
+	here([]string{seat}, "phone", false)
+	for range 2 {
+		pass(80*time.Second, seat)
+		still(phone, app.PageKey(app.CustomerSeat(cid+1), "phone"))
+		online("the stream says it", seat, true)
+	}
+	pass(80*time.Second, seat)
+	still(phone)
+	online("80 seconds since, and the page silent for four minutes", seat, true)
+	pass(20*time.Second, seat)
+	still(phone)
+	online("the page silent for longer: the stream is not believed", seat, false)
+
+	// the page goes out of view, its stream stays open
+	here([]string{seat}, "phone", false)
+	here([]string{seat}, "phone", true)
+	still(phone)
+	online("away with the stream open", seat, false)
+	// one of two pages goes: the other's stream keeps the person there
+	here([]string{seat}, "phone", false)
+	here([]string{seat}, "laptop", false)
+	pass(80*time.Second, seat)
+	still(phone, laptop)
+	here([]string{seat}, "phone", true)
+	online("the laptop is still there", seat, true)
+	pass(80*time.Second, seat)
+	still(phone, laptop)
+	online("by its stream", seat, true)
+
+	// at the store the shared seats too, of what the person may answer
+	owner, desk, support := app.UserSeat(s.rider2), app.StoreSeat(s.branchID, app.DeskChat), app.StoreSeat(s.branchID, app.DeskSupport)
+	page := app.PageKey(owner, "office")
+	here(app.StaffSeats(s.rider2, s.branchID, true, true, false), "office", false)
+	pass(80*time.Second, owner, desk, support)
+	still(page)
+	pass(80*time.Second, owner, desk, support)
+	online("the store by its stream", desk, true)
+	// they may no longer answer the platform's messages
+	here(app.StaffSeats(s.rider2, s.branchID, true, false, false), "office", false)
+	pass(80*time.Second, owner, desk, support)
+	still(page)
+	online("the store", desk, true)
+	online("not for the platform's messages", support, false)
+	here(app.StaffSeats(s.rider2, s.branchID, true, false, false), "office", true)
+	pass(100*time.Second, owner, desk, support)
+	still(page)
+	online("the back office was closed", desk, false)
+
+	// a page's name is only its person's: nobody keeps, or ends, another's
+	if app.PageKey(desk, "office") != "" || app.PageKey(seat, "") != "" || app.PageKey(seat, string(make([]byte, 200))) != "" {
+		t.Fatal("a page without a person, a name, or with one too long")
+	}
+	other, _ := customer(t)
+	here([]string{seat}, "phone", false)
+	here([]string{app.CustomerSeat(other)}, "phone", true)
+	pass(80*time.Second, seat)
+	still(app.PageKey(app.CustomerSeat(other), "phone"))
+	pass(20*time.Second, seat)
+	online("another customer's page of the same name", seat, false)
+}

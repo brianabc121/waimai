@@ -127,7 +127,8 @@ step('the owner starts a poll from "+": the form says what is missing, a store s
 // ---- a member: "[投票]" on the list, votes, changes the vote ----
 await ben.goto(`${BASE}/messages`)
 const row = ben.locator(`.ib-row[data-kind=group][data-id="${gid}"]`)
-await row.waitFor()
+// the page shows the list it kept first, then the one of now
+await row.filter({ hasText: '[投票]' }).waitFor()
 expect((await row.innerText()).includes('[投票] 中午吃哪家'), `the list says it is a poll: ${await row.innerText()}`)
 await row.click()
 await ben.waitForURL(u => u.pathname === `/groups/${gid}`)

@@ -426,6 +426,7 @@ var chatCleanup = []string{
 	fmt.Sprintf(`DELETE FROM chat_images WHERE created_at < now() - interval '%d days'`, chatImageKeepDays),
 	fmt.Sprintf(`DELETE FROM chat_threads t WHERE t.last_at < now() - interval '%d days'
 		AND NOT EXISTS (SELECT 1 FROM chat_messages m WHERE m.thread_id=t.id)`, chatKeepDays),
+	`DELETE FROM presence_pages WHERE seen_at < now() - interval '1 day'`, // pages that went without a word (presence.go)
 	// reactions outlive no conversation: the longest kept is a reported one
 	fmt.Sprintf(`DELETE FROM msg_reactions WHERE at < now() - interval '%d days'`, chatKeepDays+chatReportKeepDays+30),
 }

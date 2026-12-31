@@ -89,7 +89,7 @@ func (a *App) ChatRecall(ctx context.Context, self, peer, id string) error {
 	if c.support {
 		table, threads = "support_messages", "support_threads"
 	}
-	var branch int64
+	var store Event
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		m, err := a.convMsg(ctx, tx, c, id, true, true)
 		if errors.Is(err, ErrNotFound) {
@@ -136,9 +136,9 @@ func (a *App) ChatRecall(ctx context.Context, self, peer, id string) error {
 			return err
 		}
 		if !c.support {
-			branch = c.branchID
+			store = storeChatEvent(c.branchID, c.customerID)
 		} else if k, id := imParty(c.party); k == "desk" {
-			branch = id
+			store = supportEvent(id)
 		}
 		return nil
 	})
@@ -146,8 +146,8 @@ func (a *App) ChatRecall(ctx context.Context, self, peer, id string) error {
 		return err
 	}
 	a.tellChange(ctx, c, id)
-	if branch != 0 {
-		_ = notify(ctx, a.DB, Event{BranchID: branch})
+	if store.BranchID != 0 {
+		_ = notify(ctx, a.DB, store)
 	}
 	return nil
 }

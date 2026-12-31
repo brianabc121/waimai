@@ -186,6 +186,34 @@ func TestInboxCountSame(t *testing.T) {
 	}
 }
 
+// hintsHeard listens to the hints; the answer gives those sent since the last call.
+func hintsHeard(t *testing.T) func() []app.Event {
+	t.Helper()
+	ctx, a := context.Background(), testApp
+	conn, err := pgx.Connect(ctx, os.Getenv("TEST_DATABASE_URL"))
+	noErr(t, err)
+	t.Cleanup(func() { _ = conn.Close(ctx) })
+	_, err = conn.Exec(ctx, "LISTEN "+app.NotifyChannel)
+	noErr(t, err)
+	return func() (out []app.Event) {
+		t.Helper()
+		_, err := a.DB.Exec(ctx, `SELECT pg_notify($1, '{"c":-1}')`, app.NotifyChannel)
+		noErr(t, err)
+		for {
+			wait, stop := context.WithTimeout(ctx, 5*time.Second)
+			n, err := conn.WaitForNotification(wait)
+			stop()
+			noErr(t, err)
+			var ev app.Event
+			noErr(t, json.Unmarshal([]byte(n.Payload), &ev))
+			if ev.CustomerID == -1 {
+				return out
+			}
+			out = append(out, ev)
+		}
+	}
+}
+
 // What happens in a conversation is told with its name, the one the inbox's
 // row has (a stream with a name has one row read, one without the whole
 // list), to each side its own; a notice is told too.
@@ -203,31 +231,17 @@ func TestCustomerHintsNamed(t *testing.T) {
 	_, err = a.DB.Exec(ctx, `UPDATE rider_threads SET customer_id=$2 WHERE order_id=$1`, o.ID, bob)
 	noErr(t, err)
 
-	conn, err := pgx.Connect(ctx, os.Getenv("TEST_DATABASE_URL"))
-	noErr(t, err)
-	defer conn.Close(ctx)
-	_, err = conn.Exec(ctx, "LISTEN "+app.NotifyChannel)
-	noErr(t, err)
+	heard := hintsHeard(t)
 	// what bob's and ann's streams were told since the last time
 	told := func() map[int64][]string {
 		t.Helper()
-		_, err := a.DB.Exec(ctx, `SELECT pg_notify($1, '{"c":-1}')`, app.NotifyChannel)
-		noErr(t, err)
 		out := map[int64][]string{}
-		for {
-			wait, stop := context.WithTimeout(ctx, 5*time.Second)
-			n, err := conn.WaitForNotification(wait)
-			stop()
-			noErr(t, err)
-			var ev app.Event
-			noErr(t, json.Unmarshal([]byte(n.Payload), &ev))
-			if ev.CustomerID == -1 {
-				return out
-			}
+		for _, ev := range heard() {
 			if (ev.CustomerID == ann || ev.CustomerID == bob) && ev.Typing == nil && ev.Chat == nil && !slices.Contains(out[ev.CustomerID], ev.Conv) {
 				out[ev.CustomerID] = append(out[ev.CustomerID], ev.Conv)
 			}
 		}
+		return out
 	}
 	rows := func(who int64) (keys []string) {
 		in, err := a.CustomerInbox(ctx, who, nil)

@@ -203,6 +203,9 @@ type ChatThread struct {
 	// Ops: the customer is an account of the platform, shown with its tag
 	// always on the store's side (docs/OPS_API_DESIGN.md YY51)
 	Ops bool `json:"ops,omitempty"`
+	// Rank is what goes before the time in the order of the store's list: a
+	// need the assistant gathered (urgent first), then an order under way
+	Rank int `json:"rank,omitempty"`
 }
 
 // threadBrand joins a conversation's brand (the main brand when it has none).
@@ -329,6 +332,11 @@ type ChatFilter struct {
 	Need, Bot bool
 	// Waiting: seen and not answered (已读未回, docs/READ_RECEIPT_DESIGN.md §6.2)
 	Waiting bool
+	// Customers and OfOrders narrow a store's list to the conversations with
+	// these customers, and with whose orders these are: a hint named them, or
+	// they are on the screen (docs/IM_PERF_DESIGN.md LT8). The rest of the
+	// filter holds all the same: one that does not come back is not on the list.
+	Customers, OfOrders []int64
 	Page
 }
 
@@ -339,7 +347,7 @@ func (a *App) scanStoreThread(ctx context.Context, rows pgx.Rows) (ChatThread, e
 	var sealed []byte
 	var mark markRow
 	err := rows.Scan(&t.ID, &t.BranchID, &t.CustomerID, &t.Customer, &t.PhoneTail, &t.LastKind, &t.LastText, &t.LastSender, &t.LastAt,
-		&t.Unread, &t.Count, &t.PeerReadID, &t.LastID, &oid, &no, &acc, &ful, &t.BrandID, &t.BrandName, &t.BrandColor, &sealed, &mark.at, &mark.by, &t.Lv, &t.Ops)
+		&t.Unread, &t.Count, &t.PeerReadID, &t.LastID, &oid, &no, &acc, &ful, &t.BrandID, &t.BrandName, &t.BrandColor, &sealed, &mark.at, &mark.by, &t.Lv, &t.Ops, &t.Rank)
 	if t.Ops {
 		t.PhoneTail = "" // ops:N, no number
 	}
@@ -353,7 +361,7 @@ const storeThreadCols = `t.id, t.branch_id, t.customer_id, ` + customerName + `,
 	t.last_sender, t.last_at, t.store_unread, t.msg_count, t.customer_read_id, COALESCE((SELECT max(lm.id) FROM chat_messages lm WHERE lm.thread_id = t.id), 0), ao.id, ao.public_no, ao.acceptance_status, ao.fulfillment_status,
 	COALESCE(tb.id, 0), COALESCE(tb.name, ''), COALESCE(tb.color, ''), t.last_sealed,
 	t.store_marked_at, (SELECT COALESCE(NULLIF(mu.display_name,''), mu.username, '') FROM users mu WHERE mu.id = t.store_marked_by),
-	customer_lv(t.customer_id), c.ops_at IS NOT NULL`
+	customer_lv(t.customer_id), c.ops_at IS NOT NULL, ao.rank`
 
 // StoreChats lists a store's conversations: the ones with an open order
 // first, then the latest.
@@ -379,6 +387,11 @@ func (a *App) StoreChats(ctx context.Context, branchID int64, f ChatFilter) ([]C
 		args = append(args, ids)
 		where += fmt.Sprintf(` AND t.id = ANY($%d)`, len(args))
 	}
+	if len(f.Customers)+len(f.OfOrders) > 0 {
+		args = append(args, f.Customers, f.OfOrders)
+		where += fmt.Sprintf(` AND (t.customer_id = ANY($%d::bigint[]) OR t.customer_id IN (SELECT o.customer_id FROM orders o WHERE o.id = ANY($%d::bigint[]) AND o.branch_id = $1))`,
+			len(args)-1, len(args))
+	}
 	open := activeOrders("")
 	if f.Brand != 0 {
 		args = append(args, f.Brand)
@@ -398,10 +411,11 @@ func (a *App) StoreChats(ctx context.Context, branchID int64, f ChatFilter) ([]C
 			customerName, n, phoneHas("c.phone", fmt.Sprintf("$%d", n+2)), n, n+1)
 	}
 	// which conversations first, then what the list shows of each (P18)
-	rows, err := a.DB.Query(ctx, `WITH shown AS MATERIALIZED (SELECT t.id AS thread_id, ao.id, ao.public_no, ao.acceptance_status, ao.fulfillment_status,
-				row_number() OVER (ORDER BY `+assistFirstOrder("store")+`, (ao.id IS NOT NULL) DESC, t.last_at DESC) AS n
+	rows, err := a.DB.Query(ctx, `WITH ranked AS (SELECT t.id AS thread_id, t.last_at, ao.id, ao.public_no, ao.acceptance_status, ao.fulfillment_status,
+				COALESCE(`+assistFirst("store")+`, 0) * 2 + (ao.id IS NOT NULL)::int AS rank
 			FROM chat_threads t JOIN customers c ON c.id=t.customer_id `+threadBrand+` `+open+`
-			WHERE `+where+` ORDER BY n LIMIT 300)
+			WHERE `+where+`),
+		shown AS MATERIALIZED (SELECT *, row_number() OVER (ORDER BY rank DESC, last_at DESC) AS n FROM ranked ORDER BY n LIMIT 300)
 		SELECT `+storeThreadCols+` FROM shown ao JOIN chat_threads t ON t.id = ao.thread_id JOIN customers c ON c.id=t.customer_id `+threadBrand+`
 		ORDER BY ao.n`, args...)
 	if err != nil {
@@ -722,7 +736,7 @@ func (a *App) ReadChat(ctx context.Context, side string, branchID, customerID, t
 		a.tellRead(ctx, me, peer, out.ReadID, fmt.Sprintf("chat-%d", threadID))
 	}
 	if out.moved || unmarked {
-		return out, notify(ctx, a.DB, Event{BranchID: branchID})
+		return out, notify(ctx, a.DB, storeChatEvent(branchID, customerID))
 	}
 	return out, nil
 }
@@ -764,7 +778,7 @@ func (a *App) MarkStoreChat(ctx context.Context, branchID, customerID, by int64,
 	if tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
-	return notify(ctx, a.DB, Event{BranchID: branchID})
+	return notify(ctx, a.DB, storeChatEvent(branchID, customerID))
 }
 
 // ReadAllStoreChats is "mark all read" on the store's list (§6.3): every
@@ -1332,7 +1346,7 @@ func (a *App) chatKeep(ctx context.Context, h ChatIn) (read int64, err error) {
 				return err
 			}
 		}
-		return notify(ctx, tx, Event{BranchID: m.branchID})
+		return notify(ctx, tx, storeChatEvent(m.branchID, m.customerID))
 	})
 	if err == nil && fresh && m.sender == "customer" && !gate.Took && !opsAcc {
 		a.chatAutoReply(ctx, m.branchID, m.customerID)

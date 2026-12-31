@@ -64,6 +64,9 @@ export function once<T = any>(path: string): Promise<T> {
   return p
 }
 
+// what else a request says (here.ts: that its page is in view), and that it did not arrive
+export const also = { headers: (_path: string): Record<string, string> => ({}), failed: () => {} }
+
 export async function api<T = any>(method: string, path: string, body?: unknown, headers: Record<string, string> = {}, why = true, head?: (h: Headers) => void): Promise<T> {
   if (method !== 'GET') reads.clear()
   if (method === 'GET') path = withParams(path, viewParams(path))
@@ -73,14 +76,16 @@ export async function api<T = any>(method: string, path: string, body?: unknown,
     if (z.converted.length) notice(t('zawgyi_converted', { text: z.converted[0].slice(0, 40) }))
   }
   let res: Response
+  const more = { ...also.headers(path), ...headers }
   try {
     res = await fetch('/api/v1' + path, {
       method,
       credentials: 'same-origin',
-      headers: { 'X-Requested-With': 'waimai-web', 'X-Session': apiScope.admin ? 'admin' : 'staff', 'X-Active': active(), ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}), ...headers },
+      headers: { 'X-Requested-With': 'waimai-web', 'X-Session': apiScope.admin ? 'admin' : 'staff', 'X-Active': active(), ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}), ...more },
       body: body !== undefined ? JSON.stringify(body) : undefined,
     })
   } catch {
+    if (more['X-Here']) also.failed()
     throw new ApiError(0, 'NETWORK', 'network error')
   } finally {
     if (method !== 'GET') reads.clear() // what was read while it was under way may be from before it

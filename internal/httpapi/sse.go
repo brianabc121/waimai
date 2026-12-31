@@ -8,6 +8,7 @@ import (
 	"log"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -30,7 +31,7 @@ type subscription struct {
 	changed []int64
 	all     bool
 	// convs: the same of a customer's conversations (app.Event.Conv), which
-	// every page of theirs may know
+	// every page of theirs may know, and of a store's (conv)
 	convs []string
 	// typing: the connection also hears "正在输入…" (app.Typing) and that
 	// a conversation has new messages (app.ChatHint), which only the sides
@@ -55,6 +56,8 @@ type subscription struct {
 	// with "平台消息", job applications with hiring.
 	scoped              bool
 	chat, support, hire bool
+	// house: the conversations about the store's homes (docs/HOMES_DESIGN.md FY52)
+	house bool
 	// riderTalk: they may read what customers and riders wrote to each other
 	riderTalk bool
 	brands    []int64
@@ -63,6 +66,10 @@ type subscription struct {
 	// with what they may hear now (codex review 08d6ec0 M07)
 	user int64
 	kick chan struct{}
+	// page: whose page this is and its name (app.PageKey); while the stream
+	// is open, a page in view need not say so all the time
+	// (docs/IM_PERF_DESIGN.md LT11)
+	page string
 	// n counts what this connection was told, and the messages that found no
 	// room, under the hub's lock: each refresh and each heartbeat says it, so
 	// that the page knows whether it missed one, and does not read again to
@@ -100,12 +107,12 @@ const changedMost = 20
 
 // note keeps what a page is to be told; the hub's lock is held.
 func (s *subscription) note(ev app.Event, all bool) {
-	if s.customer != 0 && !all && ev.Conv != "" {
-		if slices.Contains(s.convs, ev.Conv) {
+	if name := s.conv(ev); !all && name != "" {
+		if slices.Contains(s.convs, name) {
 			return
 		}
 		if len(s.convs) < changedMost {
-			s.convs = append(s.convs, ev.Conv)
+			s.convs = append(s.convs, name)
 			return
 		}
 	}
@@ -115,6 +122,40 @@ func (s *subscription) note(ev app.Event, all bool) {
 	case !slices.Contains(s.changed, ev.OrderID):
 		s.changed = append(s.changed, ev.OrderID)
 	}
+}
+
+// conv is what a page is told of the conversation a hint is about: its name;
+// "store:0", one of the store's with its customers, for those who work on
+// some brands only and may not know which.
+func (s *subscription) conv(ev app.Event) string {
+	switch {
+	case s.customer == 0 && s.branch == 0:
+		return ""
+	case s.branch != 0 && s.brands != nil && strings.HasPrefix(ev.Conv, "store:"):
+		return "store:0"
+	}
+	return ev.Conv
+}
+
+// mayRead says whether the conversation a hint of the store names is one
+// that this connection's person may see; a screen (the queue's, a table's)
+// sees none. For the others nothing changed: they read nothing again
+// (docs/IM_PERF_DESIGN.md LT8).
+func (s *subscription) mayRead(conv string) bool {
+	kind, _, _ := strings.Cut(conv, ":")
+	switch kind {
+	case "":
+		return true
+	case "store":
+		return s.chat
+	case "support":
+		return s.support
+	case "hiring":
+		return s.hire
+	case "house":
+		return s.house
+	}
+	return s.scoped
 }
 
 // told takes what the page is to be told: the orders or the conversations
@@ -142,7 +183,7 @@ func (s *subscription) matches(ev app.Event) bool {
 		return ev.Platform
 	}
 	if s.branch != 0 {
-		return s.branch == ev.BranchID
+		return s.branch == ev.BranchID && s.mayRead(ev.Conv)
 	}
 	if s.order != 0 {
 		return s.order == ev.OrderID
@@ -243,6 +284,20 @@ func (h *Hub) beat(s *subscription) string {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return fmt.Sprintf(`{"n":%d,"hears":%t}`, s.n, h.listening)
+}
+
+// Pages are the pages whose streams are open here (app.StillHere), each once.
+func (h *Hub) Pages() []string {
+	h.mu.Lock()
+	out := make([]string, 0, len(h.subs))
+	for s := range h.subs {
+		if s.page != "" {
+			out = append(out, s.page)
+		}
+	}
+	h.mu.Unlock()
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 // Came is how many notifications this process has heard since it started.
@@ -436,11 +491,13 @@ func (h *Hub) serve(c *gin.Context, sub *subscription) {
 		// Chats: this stream also tells of the conversations: web/src/chat.ts
 		// does not ask by the clock while it is well (docs/IM_PERF_DESIGN.md LT7)
 		Chats bool `json:"chats,omitempty"`
+		// Page: this stream says for its page that it is in view (web/src/here.ts)
+		Page bool `json:"page,omitempty"`
 	}
 	if h.unchanged(sub, time.Now()) {
 		ready.Unchanged = int(unchangedFor / time.Second)
 	}
-	ready.Chats = sub.typ != nil
+	ready.Chats, ready.Page = sub.typ != nil, sub.page != ""
 	first, _ := json.Marshal(ready)
 	_, _ = w.WriteString("retry: 3000\nevent: ready\ndata: " + string(first) + "\n\n")
 	w.Flush()

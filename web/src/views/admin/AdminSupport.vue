@@ -244,7 +244,7 @@ onMounted(async () => {
   void fromUsage()
   void load()
   // a message from anyone moves their conversation up
-  stop = listen(() => void load(), () => void load())
+  stop = listen(() => void load(), () => void load(), undefined, () => void load())
   timer = window.setInterval(() => { if (document.visibilityState === 'visible') void load() }, 20000)
   try { await connect('platform') } catch (e) { error.value = describeChat((e as { code?: string }).code ?? 'CHAT_DOWN') }
 })

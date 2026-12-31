@@ -1,10 +1,13 @@
-// The chats ask only for what changed (docs/IM_PERF_DESIGN.md LT6, LT7, LT9,
-// LT10): a page left open asks next to nothing; a message has the inbox read
-// that one row; the number on 消息 and the open chat are right after the
-// signal was gone; a message in a group is one request a member.
+// The chats ask only for what changed (docs/IM_PERF_DESIGN.md LT6 to LT11):
+// a page left open asks next to nothing, and its stream says that it is in
+// view; a message has the inbox read that one row, and the store's message
+// desk its one row, and nothing on the store's other pages; the number on
+// 消息 and the open chat are right after the signal was gone; a message in a
+// group is one request a member.
 // Usage: BASE_URL=http://localhost:8080 node e2e/chatquiet.cjs
 // (needs seed data and OTP_DEV_ECHO=true)
 const { chromium } = require('playwright')
+const { gzipSync } = require('zlib')
 
 ;(async () => {
 
@@ -19,17 +22,24 @@ const until = async (what, f, ms = 15000) => { const end = Date.now() + ms; for 
 const wait = ms => new Promise(r => setTimeout(r, ms))
 const phone = () => '9' + String(Math.floor(Math.random() * 1e9)).padStart(9, '0')
 
-// a page, and what it asked the server since asked.clear()
-async function open(viewport) {
-  const ctx = await browser.newContext({ viewport, serviceWorkers: 'block', ...opts })
-  const p = await ctx.newPage()
+// a page, and what it asked the server since none(); here: how often it said by
+// a request of its own that it is in view
+function watched(p) {
   p.on('pageerror', e => errors.push(`pageerror: ${e.stack || e.message}`))
-  p.asked = []
-  // the page says it is here, and its helper and pictures, are not this script's
-  p.on('request', r => { const [, path] = r.url().split('/api/v1'); if (path && !/\/presence|\/helper|\/events|\/images\//.test(path)) p.asked.push(r.method() + ' ' + decodeURIComponent(path)) })
+  p.asked = []; p.here = 0
+  // its helper and pictures are not this script's
+  p.on('request', r => {
+    const [, path] = r.url().split('/api/v1')
+    if (/\/presence$/.test(path)) p.here++
+    if (path && !/\/presence$|\/helper|\/events|\/images\//.test(path)) p.asked.push(r.method() + ' ' + decodeURIComponent(path))
+  })
   p.none = () => { p.asked.length = 0 }
   p.count = re => p.asked.filter(x => re.test(x)).length
   return p
+}
+async function open(viewport) {
+  const ctx = await browser.newContext({ viewport, serviceWorkers: 'block', ...opts })
+  return watched(await ctx.newPage())
 }
 const api = (p, method, path, body) => p.evaluate(async ([m, u, b]) => {
   const r = await fetch('/api/v1' + u, { method: m, credentials: 'include', headers: { 'X-Requested-With': 'waimai', 'Content-Type': 'application/json' }, body: b ? JSON.stringify(b) : undefined })
@@ -60,9 +70,7 @@ const says = (who, text) => api(desk, 'POST', `/merchant/branches/${store}/im/c_
 const inbox = await customer('/messages')
 const me = (await api(inbox, 'GET', '/customer/me')).id
 const slug = 'makati'
-const chat = await inbox.context().newPage()
-Object.assign(chat, { asked: [], none() { chat.asked.length = 0 }, count: re => chat.asked.filter(x => re.test(x)).length })
-chat.on('request', r => { const [, path] = r.url().split('/api/v1'); if (path && !/\/presence|\/helper|\/events|\/images\//.test(path)) chat.asked.push(r.method() + ' ' + decodeURIComponent(path)) })
+const chat = watched(await inbox.context().newPage())
 await chat.goto(BASE + '/chat/' + slug)
 await chat.waitForSelector(tid('chat-pane') + '[data-state=on]')
 await chat.fill(tid('chat-input'), '在吗')
@@ -71,13 +79,39 @@ await chat.waitForSelector(`${tid('chat-msg')}[data-mine=true][data-state=sent]`
 await inbox.waitForSelector(tid('chat-row'))
 step('a customer has the inbox open on one page and the chat with a store on another')
 
+// the store's message desk and its orders, beside it
+await desk.goto(BASE + '/merchant/messages')
+await desk.waitForSelector(tid('chat-row'))
+const orders = watched(await desk.context().newPage())
+await orders.goto(BASE + '/merchant/orders')
+await orders.waitForSelector(tid('orders-from'), { state: 'attached' })
+
 // the first heartbeat says that hints arrive; from then on nothing is asked by the clock
 await wait(24000)
 inbox.none(); chat.none()
-await wait(22000)
+await wait(24000)
 expect(inbox.asked.length === 0, 'the inbox left open asked: ' + inbox.asked)
 expect(chat.count(/\/customer\/(chats|im|inbox|unread|me)\b/) === 0, 'the chat left open asked: ' + chat.asked)
 step('left open, neither asks anything for as long as the server has nothing to say')
+expect(chat.here === 1 && inbox.here === 1 && desk.here <= 2, `said that they are in view: the chat ${chat.here}, the inbox ${inbox.here}, the desk ${desk.here} times`)
+expect((await api(desk, 'GET', `/merchant/branches/${store}/chats/${me}`)).presence?.online, 'the customer is online')
+step('each said once that it is in view; its stream goes on saying it')
+
+// ---- the store's side: a customer writes ----
+const sizes = []
+desk.on('response', async r => { if (/\/chats\?/.test(r.url())) sizes.push(gzipSync(await r.body().catch(() => '')).length) })
+await wait(1500)
+desk.none(); orders.none(); sizes.length = 0
+await chat.fill(tid('chat-input'), '可以快点吗')
+await chat.click(tid('chat-send'))
+await desk.waitForSelector(`${tid('chat-row')}[data-customer="${me}"]:has-text("可以快点吗")`)
+await wait(2500)
+expect(desk.count(/\/chats\?q=/) === 0 && desk.count(new RegExp(`/chats\\?c=${me}$`)) >= 1 && desk.count(/\/chats\?/) <= 2, 'a customer writes, the desk: ' + desk.asked)
+expect(sizes.length > 0 && Math.max(...sizes) < 1024, 'the row takes ' + sizes + ' bytes')
+expect(orders.asked.every(x => /\/badges\?|\/chat-alerts|\/unread/.test(x)), 'a customer writes, the orders page: ' + orders.asked)
+step('a customer writes: the message desk reads that one row, the orders page nothing')
+await orders.close()
+inbox.none(); chat.none()
 
 // ---- a message ----
 await says(me, '在的，您说')

@@ -1,16 +1,24 @@
 package httpapi
 
 import (
+	"context"
+	"log"
+	"strings"
+	"time"
+
 	"github.com/gin-gonic/gin"
 
 	"github.com/brianabc121/waimai/internal/app"
 )
 
 // 在线和多久前在线 (internal/app/presence.go, docs/IM_UX_DESIGN.md §6.18). A
-// page in view says so every 45 seconds, and {"away": true} when it goes out
-// of view, each time with its own name ("page"); the answer is always an
-// empty ok. Nothing comes back: what the
-// other side of a conversation sees comes with the conversation.
+// page in view says so, and {"away": true} when it goes out of view, each
+// time with its own name ("page"); the answer is always an empty ok. Nothing
+// comes back: what the other side of a conversation sees comes with the
+// conversation. A request the page makes anyway says so too with its name in
+// X-Here (a customer's, and the back office's numbers: storeBadges), and an
+// event stream opened with ?page= says it for as long as it is open
+// (docs/IM_PERF_DESIGN.md LT11).
 
 func (s *Server) presenceRoutes(api, auth, admin *gin.RouterGroup) {
 	api.POST("/customer/presence", s.customerHere)
@@ -22,6 +30,54 @@ func (s *Server) presenceRoutes(api, auth, admin *gin.RouterGroup) {
 	admin.POST("/presence", s.adminHere)
 	// the order popup: whether the customer has an account, and online or when
 	auth.GET("/merchant/branches/:bid/orders/:oid/presence", s.orderCustomerPresence)
+}
+
+// customerSays is before the customers' addresses: X-Here on a request says
+// that its page is in view.
+func (s *Server) customerSays(c *gin.Context) {
+	page := c.GetHeader("X-Here")
+	if page == "" || !strings.HasPrefix(c.FullPath(), "/api/v1/customer/") {
+		return
+	}
+	if cu, err := s.customer(c); err == nil {
+		if err := s.App.HereOn(c, []string{app.CustomerSeat(cu.ID)}, page, false); err != nil && c.Request.Context().Err() == nil {
+			log.Printf("presence: customer %d: %v", cu.ID, err)
+		}
+	}
+}
+
+// pageOfCustomer and pageOfUser are the page a stream is of, when it says so and
+// somebody is signed in.
+func (s *Server) pageOfCustomer(c *gin.Context) string {
+	if c.Query("page") == "" {
+		return ""
+	}
+	id := s.customerID(c)
+	if id == 0 {
+		return ""
+	}
+	return app.PageKey(app.CustomerSeat(id), c.Query("page"))
+}
+
+func pageOfUser(c *gin.Context) string {
+	return app.PageKey(app.UserSeat(currentUser(c).ID), c.Query("page"))
+}
+
+// KeepPresent says for the pages whose streams this server holds that they
+// are still there, until ctx ends.
+func (s *Server) KeepPresent(ctx context.Context) {
+	t := time.NewTicker(app.PresenceEvery)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			if err := s.App.StillHere(ctx, s.Hub.Pages()); err != nil && ctx.Err() == nil {
+				log.Printf("presence: %v", err)
+			}
+		}
+	}
 }
 
 func (s *Server) orderCustomerPresence(c *gin.Context) {

@@ -170,6 +170,15 @@ func (s *Server) storeChats(c *gin.Context) {
 	if queryInt(c, "brand") != 0 {
 		f.Brand, f.Brands = brands[0], myBrands(c, bid)
 	}
+	// ?c=1,2 and ?o=3,4: only the conversations with these customers, and
+	// with whose orders these are, with the numbers of the whole list beside
+	// them (docs/IM_PERF_DESIGN.md LT8)
+	if f.Customers, ok = numbersParam(c, "c", inboxRowsMost); !ok {
+		return
+	}
+	if f.OfOrders, ok = numbersParam(c, "o", inboxRowsMost); !ok {
+		return
+	}
 	chats, unread, err := s.App.StoreChats(c, bid, f)
 	var support int
 	if err == nil {

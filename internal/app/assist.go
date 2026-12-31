@@ -483,6 +483,15 @@ type assistCase struct {
 	PromoMentioned string
 }
 
+// changed is the hint to the store that its conversation shows this inquiry
+// anew: one with a customer, or the store's own with the platform.
+func (c *assistCase) changed() Event {
+	if c.Kind == "store" {
+		return storeChatEvent(c.BranchID, c.CustomerID)
+	}
+	return supportEvent(c.BranchID)
+}
+
 const assistCaseCols = `id, kind, thread_id, COALESCE(branch_id,0), COALESCE(brand_id,0), COALESCE(customer_id,0), party, status,
 	intent, urgent, lang, fields, answered, turns, waited, started_at, last_bot_at, summary, tier, tier_why, rolling_summary, rolling_upto,
 	promo_mentioned`
