@@ -205,13 +205,26 @@ func (a *App) postDeal(ctx context.Context, tx pgx.Tx, t *dealThread, m dealMsg)
 	return id, dealNotify(ctx, tx, t)
 }
 
+// storeDealEvent is the hint to a store that a conversation of one of its
+// jobs or homes changed.
+func storeDealEvent(branchID int64, kind string, threadID, applicationID int64) Event {
+	ev := Event{BranchID: branchID}
+	switch kind {
+	case "application":
+		ev.Conv = "hiring:" + idStr(applicationID)
+	case "house":
+		ev.Conv = "house:" + idStr(threadID)
+	}
+	return ev
+}
+
 // dealNotify tells both sides' pages that the conversation changed.
 func dealNotify(ctx context.Context, q Querier, t *dealThread) error {
 	if err := notify(ctx, q, Event{CustomerID: t.CustomerID, Conv: t.inboxConv(false)}); err != nil {
 		return err
 	}
 	if t.BranchID != 0 {
-		if err := notify(ctx, q, Event{BranchID: t.BranchID}); err != nil {
+		if err := notify(ctx, q, storeDealEvent(t.BranchID, t.Kind, t.ID, t.ApplicationID)); err != nil {
 			return err
 		}
 	}
@@ -729,14 +742,16 @@ func (a *App) MarkStoreDeal(ctx context.Context, branchID, threadID, by int64, u
 	if unread {
 		q = `UPDATE deal_threads SET other_marked_at=now(), other_marked_by=NULLIF($3::bigint, 0) WHERE id=$1 AND branch_id=$2`
 	}
-	tag, err := a.DB.Exec(ctx, q, threadID, branchID, by)
+	var kind string
+	var application *int64
+	err := a.DB.QueryRow(ctx, q+` RETURNING kind, application_id`, threadID, branchID, by).Scan(&kind, &application)
+	if isNoRows(err) {
+		return errDealNotFound
+	}
 	if err != nil {
 		return err
 	}
-	if tag.RowsAffected() == 0 {
-		return errDealNotFound
-	}
-	return notify(ctx, a.DB, Event{BranchID: branchID})
+	return notify(ctx, a.DB, storeDealEvent(branchID, kind, threadID, deref(application)))
 }
 
 // ReadAllStoreDeals is "全部标为已读" on the store's applications: every

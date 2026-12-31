@@ -395,7 +395,7 @@ func (a *App) supportKeep(ctx context.Context, h ChatIn) (read int64, err error)
 			}
 		}
 		if m.kind == "store" {
-			return notify(ctx, tx, Event{BranchID: m.id})
+			return notify(ctx, tx, supportEvent(m.id))
 		}
 		return nil
 	})
@@ -593,7 +593,7 @@ func (a *App) ReadSupport(ctx context.Context, party string, byPlatform bool, to
 		}
 	}
 	if out.moved && branch != nil {
-		return out, notify(ctx, a.DB, Event{BranchID: *branch})
+		return out, notify(ctx, a.DB, supportEvent(*branch))
 	}
 	return out, nil
 }

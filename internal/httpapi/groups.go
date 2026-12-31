@@ -284,7 +284,7 @@ func (s *Server) groupEvents(c *gin.Context) {
 		fail(c, err)
 		return
 	}
-	s.Hub.serve(c, &subscription{group: id, member: cu.ID})
+	s.Hub.serve(c, &subscription{group: id, member: cu.ID, page: s.pageOfCustomer(c)})
 }
 
 func (s *Server) groupSend(c *gin.Context) {
@@ -488,7 +488,7 @@ func (s *Server) createGroup(c *gin.Context) {
 
 func (s *Server) storeGroupEvents(c *gin.Context) {
 	if bid, ok := branchScope(c, pGroupDesk); ok {
-		s.Hub.serve(c, &subscription{groupBranch: bid})
+		s.Hub.serve(c, &subscription{groupBranch: bid, page: pageOfUser(c)})
 	}
 }
 

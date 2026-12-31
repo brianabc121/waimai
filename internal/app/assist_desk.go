@@ -82,9 +82,13 @@ func assistListFilter(kind string, need, bot bool) string {
 
 // assistFirstOrder puts the conversations with a need waiting first, the
 // urgent ones on top.
-func assistFirstOrder(kind string) string {
+func assistFirstOrder(kind string) string { return assistFirst(kind) + ` DESC NULLS LAST` }
+
+// assistFirst is 2 for an urgent need waiting in a conversation (t), 1 for
+// another, else NULL.
+func assistFirst(kind string) string {
 	return `(SELECT max(CASE WHEN ac.urgent THEN 2 ELSE 1 END) FROM assist_cases ac WHERE ac.kind='` + kind +
-		`' AND ac.thread_id=t.id AND ac.status='pending') DESC NULLS LAST`
+		`' AND ac.thread_id=t.id AND ac.status='pending')`
 }
 
 // AssistNeeds is the number of needs waiting at a store, for the menu and
@@ -324,7 +328,7 @@ func (a *App) ActOnAssistCase(ctx context.Context, kind string, branchID, caseID
 			return Err(http.StatusConflict, "ASSIST_STATE", "the inquiry has moved on")
 		}
 		if c.BranchID != 0 {
-			return notify(ctx, tx, Event{BranchID: c.BranchID})
+			return notify(ctx, tx, c.changed())
 		}
 		return nil
 	})

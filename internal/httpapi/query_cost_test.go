@@ -200,6 +200,7 @@ func TestQueryCosts(t *testing.T) {
 		{owner, base + "/chats"},
 		{owner, base + "/chats?active=1"},
 		{owner, base + "/chats?waiting=1"},
+		{owner, base + "/chats?c=1,2,3&o=1,2"},
 		{owner, atStore(longOne)},
 		{owner, up(atStore(longOne), middle["store"+longOne])},
 		{owner, atStore(longOne) + "?id=long-100001-900"},

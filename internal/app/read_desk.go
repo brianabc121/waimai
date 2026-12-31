@@ -207,7 +207,7 @@ func (a *App) SkipStoreChat(ctx context.Context, branchID, customerID int64) err
 	if tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
-	return notify(ctx, a.DB, Event{BranchID: branchID})
+	return notify(ctx, a.DB, storeChatEvent(branchID, customerID))
 }
 
 // SkipSupport is SkipStoreChat at the platform's support desk.

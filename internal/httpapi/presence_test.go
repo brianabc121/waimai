@@ -1,9 +1,14 @@
 package httpapi_test
 
 import (
+	"bufio"
 	"context"
+	"encoding/json"
 	"fmt"
+	"net/http"
+	"strings"
 	"testing"
+	"time"
 )
 
 // TestPresenceOverHTTP: the pages say they are in view, and the other side
@@ -83,4 +88,81 @@ func TestPresenceOverHTTP(t *testing.T) {
 	}
 	// the workbench
 	login(t, f.rider).want(200, "", "POST", "/work/presence", map[string]any{})
+}
+
+// TestPresenceByRequests: a request a customer's page makes anyway says that
+// it is in view, and a stream opened with the page's name says that the
+// server will go on saying it (docs/IM_PERF_DESIGN.md LT11).
+func TestPresenceByRequests(t *testing.T) {
+	f := newFixture(t)
+	cust, owner := verifiedCustomer(t), login(t, f.owner)
+	custID := int64(cust.want(200, "", "GET", "/customer/me", nil)["id"].(float64))
+	seat := fmt.Sprintf("c%d", custID)
+	pages := func() (n int, on bool) {
+		t.Helper()
+		if err := a.DB.QueryRow(context.Background(), `SELECT (SELECT count(*) FROM presence_pages WHERE page = $1 || '/pg1' AND seat = $1),
+			COALESCE((SELECT NOT away FROM presence WHERE seat = $1), false)`, seat).Scan(&n, &on); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	cust.want(200, "", "GET", "/customer/unread", nil)
+	if n, on := pages(); n != 0 || on {
+		t.Fatalf("a request that says nothing: %d, %v", n, on)
+	}
+	cust.want(200, "", "GET", "/customer/unread", nil, "X-Here", "pg1")
+	if n, on := pages(); n != 1 || !on {
+		t.Fatalf("a request of a page in view: %d, %v", n, on)
+	}
+	cust.want(200, "", "POST", "/customer/presence", map[string]any{"away": true, "page": "pg1"})
+	if n, on := pages(); n != 0 || on {
+		t.Fatalf("the page went: %d, %v", n, on)
+	}
+	// nobody signed in says nothing, and gets their answer all the same
+	newClient(t).want(200, "", "GET", "/customer/session", nil, "X-Here", "pg1")
+
+	ready := func(c *client, path string) (page any) {
+		t.Helper()
+		ctx, stop := context.WithTimeout(context.Background(), 3*time.Second)
+		defer stop()
+		req, _ := http.NewRequestWithContext(ctx, "GET", server.URL+"/api/v1"+path, nil)
+		req.Header.Set("X-Forwarded-For", c.ip)
+		for k, v := range c.cookies {
+			req.AddCookie(&http.Cookie{Name: k, Value: v})
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		for lines := bufio.NewScanner(resp.Body); lines.Scan(); {
+			if data, ok := strings.CutPrefix(lines.Text(), "data: "); ok {
+				var first map[string]any
+				if err := json.Unmarshal([]byte(data), &first); err != nil {
+					t.Fatal(err)
+				}
+				return first["page"]
+			}
+		}
+		t.Fatalf("%s: %d, and nothing said", path, resp.StatusCode)
+		return nil
+	}
+	oid, token := f.order(t, cust)
+	if _, err := a.DB.Exec(context.Background(), `UPDATE orders SET customer_id=$2 WHERE id=$1`, oid, custID); err != nil {
+		t.Fatal(err)
+	}
+	store := fmt.Sprintf("/merchant/branches/%d/events", f.branchID)
+	for _, c := range []struct {
+		who  *client
+		path string
+		want any
+	}{
+		{cust, "/customer/events", nil}, {cust, "/customer/events?page=pg1", true}, {cust, "/customer/orders/" + token + "/events?page=pg1", true},
+		{newClient(t), "/customer/orders/" + token + "/events?page=pg1", nil}, // whoever has the order's link
+		{owner, store, nil}, {owner, store + "?page=pg1", true}, {login(t, f.rider), "/rider/events?page=pg1", true},
+	} {
+		if got := ready(c.who, c.path); got != c.want {
+			t.Errorf("%s: the page is said by the stream: %v, want %v", c.path, got, c.want)
+		}
+	}
 }

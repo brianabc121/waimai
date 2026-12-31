@@ -10,10 +10,13 @@ import (
 )
 
 // 在线和多久前在线 (docs/IM_UX_DESIGN.md §6.18). A page of the site that is in
-// front of its person says so every 45 seconds, and once more when it goes
-// out of view; the other side of a one-to-one conversation then sees "在线",
-// or how long ago they were. Who is behind a page is a seat (the presence
-// table, migration 00306):
+// front of its person says so, and once more when it goes out of view; the
+// other side of a one-to-one conversation then sees "在线", or how long ago
+// they were. While the page's event stream is open the server that holds it
+// keeps the page there (StillHere), and the page itself says so again only
+// every few minutes, for a stream that was cut off without a word; a page
+// without a stream says so every 45 seconds (docs/IM_PERF_DESIGN.md LT11).
+// Who is behind a page is a seat (the presence table, migration 00306):
 //
 //	c<id>          a customer
 //	u<id>          a member of staff, a rider, an administrator
@@ -34,8 +37,18 @@ import (
 // read-only pages show none.
 
 // PresenceOnline is how long a page that said it is in view counts as there:
-// pages say so every 45 seconds.
+// pages say so every 45 seconds, or their streams for them (PresenceEvery).
 const PresenceOnline = 90 * time.Second
+
+// PresenceEvery is how often a server says it for the pages whose streams it
+// holds. PresenceSaid is how long it goes on doing so without a word of the
+// page itself, which says it every two and a half minutes at least
+// (web/src/here.ts): the phone may have lost its signal with the stream
+// looking open for a quarter of an hour.
+const (
+	PresenceEvery = 45 * time.Second
+	PresenceSaid  = 3 * time.Minute
+)
 
 // presenceGap: a seat that stays the same is written at most this often.
 const presenceGap = 20 * time.Second
@@ -124,6 +137,9 @@ func (a *App) HereOn(ctx context.Context, seats []string, page string, away bool
 		if s == "" || (away && !personalSeat(s)) {
 			continue
 		}
+		if personalSeat(s) {
+			own = append(own, s)
+		}
 		if v, ok := presenceWrote.Load(s); ok {
 			if m := v.(presenceMark); m.away == away && m.page == page && now.Sub(m.at) < presenceGap {
 				continue
@@ -131,9 +147,6 @@ func (a *App) HereOn(ctx context.Context, seats []string, page string, away bool
 		}
 		presenceWrote.Store(s, presenceMark{at: now, away: away, page: page})
 		write = append(write, s)
-		if personalSeat(s) {
-			own = append(own, s)
-		}
 	}
 	if len(write) == 0 {
 		return nil
@@ -142,13 +155,19 @@ func (a *App) HereOn(ctx context.Context, seats []string, page string, away bool
 		if page != "" && len(own) > 0 {
 			// the person's pages in view; those that went without a word are
 			// forgotten after PresenceOnline
-			q := `WITH gone AS (DELETE FROM presence_pages WHERE seat = ANY($1) AND seen_at < now() - make_interval(secs => $3))
-				INSERT INTO presence_pages (seat, page, seen_at) SELECT unnest($1::text[]), $2, now()
-				ON CONFLICT (seat, page) DO UPDATE SET seen_at = now()`
+			// and of a page all its seats: what its person may answer at the
+			// store may have changed since
+			key, silent := PageKey(own[0], page), PresenceOnline.Seconds()
+			var err error
 			if away {
-				q = `DELETE FROM presence_pages WHERE seat = ANY($1) AND (page = $2 OR seen_at < now() - make_interval(secs => $3))`
+				_, err = a.DB.Exec(ctx, `DELETE FROM presence_pages WHERE page = $1 OR seat = ANY($2) AND seen_at < now() - make_interval(secs => $3)`, key, own, silent)
+			} else {
+				_, err = a.DB.Exec(ctx, `WITH gone AS (DELETE FROM presence_pages WHERE page <> $1 AND seat = ANY($2) AND seen_at < now() - make_interval(secs => $3)),
+						other AS (DELETE FROM presence_pages WHERE page = $1 AND seat <> ALL($4))
+					INSERT INTO presence_pages (page, seat) SELECT $1, unnest($4::text[])
+					ON CONFLICT (page, seat) DO UPDATE SET seen_at = now(), said_at = now()`, key, own, silent, seats)
 			}
-			if _, err := a.DB.Exec(ctx, q, own, page, PresenceOnline.Seconds()); err != nil {
+			if err != nil {
 				return err
 			}
 		}
@@ -163,6 +182,30 @@ func (a *App) HereOn(ctx context.Context, seats []string, page string, away bool
 			presenceWrote.Delete(s)
 		}
 	}
+	return err
+}
+
+// PageKey is a page as the server knows it: whose it is (their own seat) and
+// the name it gives itself; "" without one.
+func PageKey(seat, page string) string {
+	if page == "" || len(page) > presencePageMax || !personalSeat(seat) {
+		return ""
+	}
+	return seat + "/" + page
+}
+
+// StillHere notes that these pages' streams are open: those in view that
+// said so themselves within PresenceSaid are still there. All in one
+// statement; a row another server is just writing is left to it.
+func (a *App) StillHere(ctx context.Context, pages []string) error {
+	if len(pages) == 0 {
+		return nil
+	}
+	_, err := a.DB.Exec(ctx, `WITH mine AS (SELECT page, seat FROM presence_pages WHERE page = ANY($1) AND said_at > now() - make_interval(secs => $2)
+				FOR UPDATE SKIP LOCKED),
+			kept AS (UPDATE presence_pages g SET seen_at = now() FROM mine m WHERE g.page = m.page AND g.seat = m.seat RETURNING g.seat),
+			seats AS (SELECT seat FROM presence WHERE seat IN (SELECT seat FROM kept) FOR UPDATE SKIP LOCKED)
+		UPDATE presence p SET seen_at = now(), away = false FROM seats s WHERE p.seat = s.seat`, pages, PresenceSaid.Seconds())
 	return err
 }
 

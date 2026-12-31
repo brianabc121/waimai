@@ -329,6 +329,9 @@ type Event struct {
 	// ("deal:12", "rider:<order's number>", "notices"): the inbox then reads
 	// that row alone, and pages of other conversations read nothing
 	// (docs/IM_PERF_DESIGN.md LT9). Empty: anything may have changed.
+	// With BranchID it is one of the store's conversations and nothing else
+	// ("store:<customer>", "support", "hiring:<application>", "house:<talk>",
+	// LT8): who may not see it, and the store's other pages, read nothing.
 	Conv string `json:"k,omitempty"`
 	// RiderTalk is the store whose customer and rider wrote to each other
 	// about OrderID: its read-only page of these conversations hears of it,
@@ -369,6 +372,15 @@ type Event struct {
 	// ForgetOf: the same of these people's and stores' pages only.
 	ForgetOf []string `json:"fo,omitempty"`
 }
+
+// storeChatEvent is the hint that one of the store's conversations with its
+// customers changed, or the assistant's inquiry in it (LT8).
+func storeChatEvent(branchID, customerID int64) Event {
+	return Event{BranchID: branchID, Conv: "store:" + idStr(customerID)}
+}
+
+// supportEvent is the same of the store's messages with the platform.
+func supportEvent(branchID int64) Event { return Event{BranchID: branchID, Conv: "support"} }
 
 // HintArea says what part of a store's work a Typing or Chat hint for the
 // store is about, so that only those allowed to see it hear it (review

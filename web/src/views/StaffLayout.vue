@@ -7,7 +7,7 @@ import LangButton from './LangButton.vue'
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { get, post } from '../api'
-import { dropHere, keepHere } from '../presence'
+import { dropHere, keepHere } from '../here'
 import { locale, setLocale, t } from '../i18n'
 import { can, currentRole, hqOfStore, logout, openHQ, reloadUser, sellsGoods, sellsParcel, sellsServices, session, setAdminView } from '../session'
 import { pagePerms } from '../perms'
@@ -17,7 +17,7 @@ import HelperAsk from '../help/HelperAsk.vue'
 import { isDesk } from '../help/side'
 import { onReveal } from '../help/walk'
 import { useShell } from '../shell'
-import { aboutOrders } from '../live'
+import { aboutSome, type LiveHint } from '../live'
 import { useBadges, type BadgePart, type Badges } from '../badges'
 import { hireNew, homesBadge, intentName, meetupsHereNew, postsNew, ypFlagged } from '../officeNav'
 import '../orderKind'
@@ -219,9 +219,15 @@ const requestsChanged = () => void count('requests')
 // a change of the store's role permissions or of this person's role comes as a
 // refresh of the store: re-read what this person may do
 let chatSoon = 0, permSoon = 0
+// a hint that names conversations moves the number of their kind alone (docs/IM_PERF_DESIGN.md LT8)
+const PART: Record<string, BadgePart> = { store: 'chat', support: 'chat', hiring: 'hires', house: 'homes' }
+const parts = new Set<BadgePart>()
 const countSoon = (e: Event) => {
-  if (aboutOrders(e)) return
-  clearTimeout(chatSoon); chatSoon = window.setTimeout(() => void count('chat', 'groups'), 400)
+  for (const c of (e as CustomEvent<LiveHint>).detail?.convs ?? []) { const p = PART[c.split(':')[0]]; if (p) parts.add(p) }
+  if (!aboutSome(e)) parts.add('chat').add('groups')
+  if (!parts.size) return
+  clearTimeout(chatSoon); chatSoon = window.setTimeout(() => { void count(...parts); parts.clear() }, 400)
+  if (aboutSome(e)) return
   clearTimeout(permSoon); permSoon = window.setTimeout(reloadUser, 1500)
 }
 // the running work shift under the role (docs/SHIFT_DESIGN.md §7); read again now and then, as shifts change with the clock
@@ -232,7 +238,7 @@ onMounted(() => { readShifts(); shiftTimer = window.setInterval(readShifts, 3000
 // while someone who answers them has the back office in view (the server
 // says which of the store's desks this person counts at)
 const herePath = computed(() => session.branchId ? `/merchant/branches/${session.branchId}/presence` : null)
-watch(herePath, (p, was) => { if (was) dropHere(was); keepHere(p, true) }, { immediate: true })
+watch(herePath, (p, was) => { if (was) dropHere(was); keepHere(p) }, { immediate: true })
 onBeforeUnmount(() => { if (herePath.value) dropHere(herePath.value) })
 onBeforeUnmount(() => window.clearInterval(shiftTimer))
 onMounted(() => { window.addEventListener('live-refresh', countSoon); window.addEventListener('requests-changed', requestsChanged) })

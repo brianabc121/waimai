@@ -6,15 +6,16 @@ import { registerHooks } from 'node:module'
 import { test } from 'node:test'
 
 const stub = { './api': 'export const apiScope = { admin: false }',
+  './here': 'export const pageName = "p1"; export const carriedBy = (s, well) => carried.set(s, well); export const notCarried = s => carried.delete(s); export const streamOpen = () => { opened++ }',
   vue: 'export const ref = v => ({ value: v }); export const onMounted = f => globalThis.mounted.push(f); export const onBeforeUnmount = f => globalThis.gone.push(f); export const onScopeDispose = () => {}' }
 registerHooks({ resolve: (name, ctx, next) => stub[name] ? { url: 'data:text/javascript,' + encodeURIComponent(stub[name]), shortCircuit: true } : next(name, ctx) })
 
-globalThis.mounted = []; globalThis.gone = []
+globalThis.mounted = []; globalThis.gone = []; globalThis.carried = new Map(); globalThis.opened = 0
 globalThis.window = Object.assign(new EventTarget(), { setTimeout: () => 0, clearTimeout: () => {} })
 globalThis.document = Object.assign(new EventTarget(), { visibilityState: 'visible' })
 globalThis.CustomEvent ??= class extends Event { constructor(t, o) { super(t); this.detail = o?.detail } }
 let stream
-globalThis.EventSource = class extends EventTarget { static CLOSED = 2; readyState = 1; constructor() { super(); stream = this } close() {} }
+globalThis.EventSource = class extends EventTarget { static CLOSED = 2; readyState = 1; constructor(url) { super(); stream = this; this.url = url } close() {} }
 let clock = 1_000_000
 Date.now = () => clock
 const { useLive } = await import('../src/live.ts')
@@ -189,4 +190,56 @@ test('a read that failed without signal goes again as the signal is back', async
   down = false; window.dispatchEvent(new Event('online')); await settle()
   assert.deepEqual(tried, ['failed', 'read'])
   assert.deepEqual(reads, [])
+})
+
+// ---- the store's conversations, and who is online (docs/IM_PERF_DESIGN.md LT8, LT11) ----
+
+test('a hint that names only conversations is nothing to a screen that shows none', async () => {
+  const reads = await open(r => ({ orders: async ids => { r.push(ids.join()) } }))
+  const hints = []
+  const hear = e => hints.push(e.detail)
+  window.addEventListener('live-refresh', hear)
+  says('refresh', { n: 1, convs: ['store:7'] }); await settle()
+  assert.deepEqual(reads, [], 'the orders did not change')
+  assert.deepEqual(hints.map(h => h.convs), [['store:7']], 'the menu beside it hears of it')
+  says('refresh', { n: 2, orders: [4], convs: ['store:7'] }); await settle()
+  assert.deepEqual(reads.splice(0), ['4'], 'and of the two only the order')
+  says('refresh', { n: 4, convs: ['store:7'] }); await settle()
+  assert.deepEqual(reads, ['all'], 'the third was lost')
+  window.removeEventListener('live-refresh', hear)
+})
+
+test('the message desk is given both: the orders, and the conversations', async () => {
+  const reads = await open(r => ({ orders: async ids => { r.push('orders ' + ids.join()) }, convs: keys => r.push('convs ' + keys.join()) }))
+  says('refresh', { n: 1, orders: [4], convs: ['store:7', 'store:9'] }); await settle()
+  assert.deepEqual(reads.sort(), ['convs store:7,store:9', 'orders 4'])
+})
+
+test('a screen without its own reading of orders reads everything for one, for a conversation nothing', async () => {
+  const reads = await open({})
+  says('refresh', { n: 1, convs: ['support'] }); await settle()
+  assert.deepEqual(reads, [])
+  says('refresh', { n: 2, orders: [4] }); await settle()
+  assert.deepEqual(reads, ['all'])
+})
+
+test('the stream carries the page while it is open and heard', async () => {
+  gone.splice(0).forEach(f => f()); carried.clear(); opened = 0
+  useLive(() => '/customer/events?x=1', async () => {}, {})
+  mounted.splice(0).forEach(f => f()); await settle()
+  const well = () => [...carried.values()].some(f => f())
+  assert.equal(stream.url, '/api/v1/customer/events?x=1&page=p1')
+  assert.equal(well(), false, 'not open yet')
+  says('ready', { page: true })
+  assert.equal(well(), true); assert.equal(opened, 1, 'and the page is told')
+  clock += 50_000
+  assert.equal(well(), false, 'silent for 50 seconds')
+  says('beat', { n: 0, hears: true })
+  assert.equal(well(), true)
+  stream.onerror()
+  assert.equal(well(), false, 'cut')
+  says('ready', {})
+  assert.equal(well(), false, 'nobody signed in: the server does not know whose page it is')
+  gone.splice(0).forEach(f => f())
+  assert.equal(carried.size, 0)
 })

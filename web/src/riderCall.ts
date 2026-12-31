@@ -214,17 +214,17 @@ async function ask() {
     take(r.call, r.last)
   } catch { /* asked again soon */ } finally { asking = false; schedule() }
 }
+// when to ask again. A call in progress is asked about every few seconds
+// (which also tells the server this page is still here); otherwise often only
+// while one may come and the page's stream, which tells of a call at once, is
+// not well (docs/IM_PERF_DESIGN.md LT10)
+const due = () => askedAt + (calls.call && calls.call.state !== 'ended' ? 3000 : !calls.enabled ? 30 * 60000 : chatsTold(riderChatLive(calls.side as RiderSide)) ? 10 * 60000
+  : watch && document.visibilityState === 'visible' ? 6000 : 60000)
 function schedule() {
   window.clearTimeout(timer)
   if (!calls.side) return
-  const live = calls.call && calls.call.state !== 'ended'
-  // a call in progress is asked about every few seconds (which also tells the
-  // server this page is still here); otherwise often only while one may come
-  // and the page's stream, which tells of a call at once, is not well
-  // (docs/IM_PERF_DESIGN.md LT10)
-  const wait = live ? 3000 : !calls.enabled ? 30 * 60000 : chatsTold(riderChatLive(calls.side)) ? 10 * 60000
-    : watch && document.visibilityState === 'visible' ? 6000 : 60000
-  timer = window.setTimeout(() => void ask(), Math.max(0, askedAt + wait - Date.now()))
+  // the stream may have got well since: then it is not time yet
+  timer = window.setTimeout(() => { if (Date.now() < due()) schedule(); else void ask() }, Math.max(0, due() - Date.now()))
 }
 // the stream may have missed one: asked at once while one may come
 const behind = () => { if (watch) void ask(); else schedule() }
