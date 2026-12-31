@@ -24,8 +24,10 @@ async function weigh({ path, lang, storageState }) {
   await page.goto(BASE + path, { waitUntil: 'load' })
   // the page is there once nothing more came for a second
   for (let n = -1; n !== got.length;) { n = got.length; await page.waitForTimeout(1000) }
-  const sum = { files: 0, files_kb: 0, pictures_kb: 0 }
+  const sum = { files: 0, files_kb: 0, pictures_kb: 0 }, counted = new Set()
   for (const r of got) {
+    if (counted.has(r.url())) continue // a part's file comes down once and is opened from the browser's cache (web/scripts/parts.mjs)
+    counted.add(r.url())
     const u = new URL(r.url()), res = await r.response()
     if (u.origin !== new URL(BASE).origin || !res || res.status() !== 200) continue
     const body = await res.body().catch(() => null)

@@ -1,7 +1,8 @@
 // The parts of a page that come down when they are first shown
 // (docs/MERCHANT_PERF_DESIGN.md SD3, SD5, SD7): on a bad connection the order
 // desk's edit dialog fails twice, says so in a small box and opens by itself,
-// the page still the one it was; after an update that took the old file away
+// the page still the one it was (scripts/parts.mjs: Chrome before 159 does not
+// ask again for a script that failed); after an update that took the old file away
 // the page is loaded again, once, and the dialog opens. The shared file whose
 // name stays, assets/core.js, is asked about each time and not sent again. A
 // staff page shows grey blocks until it is there, the sign-in page none.
@@ -58,8 +59,9 @@ expect(!frames.length, `the sign-in page has no grey blocks: ${frames}`)
 const answers = []
 desk.on('response', r => { if (new URL(r.url()).pathname === '/assets/core.js') answers.push(`${r.status()} ${r.headers()['cache-control']}`) })
 const part = '**/assets/OrderEditPanel-*.js'
-let fails = 0
+let fails = 0, looks = 0
 await desk.route(part, r => fails < 2 ? (fails++, r.abort('connectionreset')) : r.continue())
+await desk.route('**/assets/OrderEditPanel-*.css', r => looks < 1 ? (looks++, r.abort('connectionreset')) : r.continue()) // its looks once
 const toOrder = async () => {
   await desk.click(`.ord:has-text("${orderNo}")`)
   await desk.waitForSelector(tid('oe-open-place'))
@@ -77,6 +79,7 @@ await desk.click(tid('oe-open-place'))
 await desk.waitForSelector(`${tid('lazy-wait')}:has-text("正在重试")`)
 await desk.waitForSelector(tid('oe-panel'))
 expect(fails === 2 && await desk.evaluate(() => window.stillThisPage), `the same page after ${fails} failures`)
+expect(looks === 1 && await desk.evaluate(() => [...document.styleSheets].some(s => /OrderEditPanel/.test(s.href))), 'the dialog has its looks')
 expect(!(await desk.locator(tid('lazy-wait')).count()), 'the box is gone')
 step('a dialog that did not come down says so, tries again and opens; the page is not loaded again')
 

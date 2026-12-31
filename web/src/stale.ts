@@ -26,7 +26,7 @@ export function reloadOnce(target?: string): boolean {
 
 // replaced asks the server whether its page is still this one: the entry
 // script's name changes with every build. False when it does not answer.
-async function replaced(): Promise<boolean> {
+export async function replaced(): Promise<boolean> {
   const mine = document.querySelector('script[type="module"][src*="/assets/"]')?.getAttribute('src')
   if (!mine) return false
   try {
