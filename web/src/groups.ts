@@ -13,7 +13,8 @@ import type { GroupSys, OwnInfo, OwnMeetupInfo } from './ownGroups'
 import type { OwnPoll, OwnPollIn } from './ownPolls'
 import type { GOrderCard, GOrderIn } from './groupOrders'
 import { deviceID } from './postStats'
-import { stickerLine, type StickerView } from './stickers'
+import type { StickerView } from './stickers'
+import './stickers' // its words
 import { toUnicode } from './zawgyi'
 
 // admins: in a group customers made, only its owner and admins speak
@@ -362,23 +363,7 @@ export function whyLine(me: GroupMe): string {
   return t('grp.why.' + w)
 }
 export const speakLine = (s: Speak) => t('grp.speak.' + s)
-// lastLine is what a list shows of a group's last message
-export function groupLastLine(kind: string, text: string): string {
-  if (!kind) return t('grp.none_yet')
-  if (kind === 'recalled') return t('ix.recalled_tag')
-  // the last message, taken down by the store or the platform (review 5b80f72 B21-3)
-  if (kind === 'deleted') return t('grp.deleted')
-  if (kind.startsWith('sticker')) return stickerLine(kind, text)
-  if (kind === 'image') return t('grp.kind_image')
-  if (kind === 'voice') return t('grp.kind_voice')
-  if (kind === 'video') return t('grp.kind_video')
-  if (kind === 'poll') return t('grp.kind_poll') + (text ? ' ' + text : '')
-  if (kind === 'gorder') return t('grp.kind_gorder') + (text ? ' ' + text : '')
-  if (kind === 'cards') return t('grp.kind_cards') + (text ? ' ' + text : '')
-  if (kind === 'perk') return t('grp.kind_perk') + (text ? ' ' + text : '')
-  if (kind === 'post') return t('gh.kind_post') + (text ? ' ' + text : '')
-  return text
-}
+export { groupLastLine } from './im/rowTalk' // and its words: what a list says of a group
 // quoteOf is a message as an answer quotes it: a sticker's body is its
 // number, not words (review 5b80f72 F10b-11)
 export function quoteOf(m: GroupMsg): GroupQuote {
@@ -419,12 +404,10 @@ export function groupError(e: unknown): string {
 export const clientId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 10)
 
 extend({
-  'ug.tag': ['群聊', 'Group chat'], 'ug.folded': ['这条消息被举报了，等平台处理', 'This message was reported and waits for the platform'],
+  'ug.folded': ['这条消息被举报了，等平台处理', 'This message was reported and waits for the platform'],
   // ---- customers (§7, §8) ----
   'grp.title': ['粉丝群', 'Customer group'],
   'grp.deleted_admin': ['消息已被群主或管理员删除', 'Removed by the group’s owner or an admin'],
-  'grp.tag': ['粉丝群', 'Group'],
-  'grp.mark': ['群', 'G'],
   'grp.members': ['{n} 人', '{n} members'],
   'grp.speak.all': ['所有人可以说话', 'Everyone can speak'],
   'grp.speak.ordered': ['下过单的顾客可以说话', 'Customers who ordered can speak'],
@@ -432,7 +415,6 @@ extend({
   'grp.staff': ['店员', 'Staff'],
   'grp.owner': ['店主', 'Owner'],
   'grp.notice': ['公告', 'Notice'],
-  'grp.notice_new': ['[新公告]', '[New notice]'],
   'grp.welcome_tip': ['只有你看得到这条欢迎语', 'Only you see this welcome'],
   'grp.input': ['说点什么…', 'Say something…'],
   'grp.wait': ['{n} 秒后可以再发', 'You can send again in {n}s'],
@@ -455,7 +437,6 @@ extend({
   'grp.why.left': ['你已不在这个群里', 'You are no longer in this group'],
   'grp.pending': ['图片审核中，只有你看得到', 'Being checked: only you can see it'],
   'grp.folded': ['这条消息被举报了，其他人暂时看不到', 'This was reported; others cannot see it for now'],
-  'grp.deleted': ['一条消息已被撤下', 'A message was taken down'],
   'grp.deleted_staff': ['店员删除了一条消息', 'Staff deleted a message'],
   'grp.deleted_platform': ['一条消息因违反社区规范被删除', 'A message was removed for breaking the community rules'],
   'grp.deleted_self': ['消息已删除', 'Message deleted'],
@@ -529,13 +510,6 @@ extend({
   'grp.order_card': ['加入{name}，店里的优惠和新品第一时间知道', 'Join {name} to hear of offers and new items first'],
   'grp.order_card_x': ['不再显示', 'Hide'],
   // the list (§8.5)
-  'grp.alert.at': ['[有人@我]', '[You were mentioned]'],
-  'grp.alert.reply': ['[店员回复了你]', '[Staff replied to you]'],
-  'grp.none_yet': ['还没有消息', 'No messages yet'],
-  'grp.kind_image': ['[图片]', '[Picture]'], 'grp.kind_voice': ['[语音]', '[Voice message]'], 'grp.kind_video': ['[视频]', '[Video]'], 'grp.kind_poll': ['[投票]', '[Poll]'], 'grp.kind_gorder': ['[拼单]', '[Group order]'],
-  'grp.kind_cards': ['[卡片]', '[Card]'],
-  'grp.kind_perk': ['[福利]', '[Perk]'],
-  'grp.alert.rush': ['[抢券开始了]', '[Flash coupons are on]'],
   'grp.offer_mark': ['优惠', 'Offer'],
   // the joining gift (§7.3, §10.1)
   'grp.gift_offer': ['进群送 {what}', 'Join and get {what}'],

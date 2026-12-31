@@ -13,6 +13,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/brianabc121/waimai/internal/media"
 	"github.com/brianabc121/waimai/internal/storage"
 )
 
@@ -151,9 +152,12 @@ func openPieces(aead cipher.AEAD, what string, sealed []byte) ([]byte, error) {
 	return out, nil
 }
 
-// sealedReader reads a sealed file a piece at a time from where it is kept
+// sealedReader reads a sealed file some pieces at a time from where it is kept
 // (read: the sealed bytes from off, n of them), giving the file as it was:
-// what a player's ranges need.
+// what a player's ranges need. Every read from the bucket is a way there and
+// back, so one that goes on where the last ended takes twice as much, up to
+// aheadMost, and one elsewhere (the person moved along the video) begins
+// small again (docs/IM_PERF_DESIGN.md LT13).
 type sealedReader struct {
 	ctx  context.Context
 	a    *App
@@ -162,10 +166,20 @@ type sealedReader struct {
 	pos  int64
 	read func(off, n int64) ([]byte, error)
 	aead cipher.AEAD
-	// the piece opened last
-	at  int64
-	buf []byte
+	// the pieces read last: have of them from piece at on, sealed as they
+	// came; bit i of opened says that at+i was opened, where it lies
+	at, have int64
+	raw      []byte
+	opened   uint64
+	ahead    int64 // how many were asked for last
 }
+
+// aheadLeast and aheadMost are how many pieces are read at once: 256 KB, up
+// to 1 MB, which is also what each person watching takes of the memory.
+const (
+	aheadLeast = 4
+	aheadMost  = 16
+)
 
 // newSealedReader opens the reading of a sealed file of sealedSize bytes.
 func (a *App) newSealedReader(ctx context.Context, what string, sealedSize int64, read func(off, n int64) ([]byte, error)) (*sealedReader, error) {
@@ -184,7 +198,7 @@ func (a *App) newSealedReader(ctx context.Context, what string, sealedSize int64
 	if err != nil {
 		return nil, err
 	}
-	return &sealedReader{ctx: ctx, a: a, what: what, size: size, read: read, aead: aead, at: -1}, nil
+	return &sealedReader{ctx: ctx, a: a, what: what, size: size, read: read, aead: aead}, nil
 }
 
 func (r *sealedReader) Read(p []byte) (int, error) {
@@ -192,24 +206,46 @@ func (r *sealedReader) Read(p []byte) (int, error) {
 		return 0, io.EOF
 	}
 	i := r.pos / filePiece
-	if i != r.at {
-		n := filePieces(r.size)
-		l := min(filePiece, r.size-i*filePiece) + filePieceOver
-		piece, err := r.read(fileHead+i*(filePiece+filePieceOver), l)
-		if err != nil {
-			return 0, err
-		}
-		if int64(len(piece)) != l {
-			return 0, io.ErrUnexpectedEOF
-		}
-		if r.buf, err = r.aead.Open(r.buf[:0], piece[:12], piece[12:], pieceAAD(r.what, i, i == n-1)); err != nil {
-			return 0, fmt.Errorf("vault: %s does not open: %w", r.what, err)
-		}
-		r.at = i
+	piece, err := r.piece(i)
+	if err != nil {
+		return 0, err
 	}
-	k := copy(p, r.buf[r.pos-i*filePiece:])
+	k := copy(p, piece[r.pos-i*filePiece:])
 	r.pos += int64(k)
 	return k, nil
+}
+
+// piece is piece i as it was, read with those after it when it is not here.
+func (r *sealedReader) piece(i int64) ([]byte, error) {
+	n := filePieces(r.size)
+	sealed := func(i int64) int64 { return min(filePiece, r.size-i*filePiece) + filePieceOver }
+	if i < r.at || i >= r.at+r.have {
+		if r.have > 0 && i == r.at+r.have {
+			r.ahead = min(r.ahead*2, aheadMost)
+		} else {
+			r.ahead = aheadLeast
+		}
+		have := min(r.ahead, n-i)
+		l := (have-1)*(filePiece+filePieceOver) + sealed(i+have-1)
+		raw, err := r.read(fileHead+i*(filePiece+filePieceOver), l)
+		if err != nil {
+			return nil, err
+		}
+		if int64(len(raw)) != l {
+			return nil, io.ErrUnexpectedEOF
+		}
+		r.at, r.have, r.raw, r.opened = i, have, raw, 0
+	}
+	from := (i - r.at) * (filePiece + filePieceOver)
+	b := r.raw[from : from+sealed(i)]
+	if bit := uint64(1) << (i - r.at); r.opened&bit == 0 {
+		if _, err := r.aead.Open(b[12:12], b[:12], b[12:], pieceAAD(r.what, i, i == n-1)); err != nil {
+			r.have = 0 // what lies there now is nothing
+			return nil, fmt.Errorf("vault: %s does not open: %w", r.what, err)
+		}
+		r.opened |= bit
+	}
+	return b[12 : len(b)-(filePieceOver-12)], nil
 }
 
 func (r *sealedReader) Seek(offset int64, whence int) (int64, error) {
@@ -258,6 +294,40 @@ func (a *App) keepChatFile(ctx context.Context, k fileKey, kind string, up Uploa
 	return &placed{Object: &token, Size: len(up.Data)}, nil
 }
 
+// keptPicture is a picture of a conversation as it is kept: itself, and its
+// small copy when there is one.
+type keptPicture struct{ File, Small placed }
+
+// keepChatPicture is keepChatFile for a picture of a conversation (the row
+// token of table), with a copy 480 wide beside it, which the conversation
+// shows (docs/IM_PERF_DESIGN.md LT12).
+func (a *App) keepChatPicture(ctx context.Context, k fileKey, kind string, up Upload, branchID int64, table, token string) (*keptPicture, error) {
+	f, err := a.keepChatFile(ctx, k, kind, up, branchID, fileWhat(table, "file", token))
+	if err != nil {
+		return nil, err
+	}
+	p := &keptPicture{File: *f}
+	// what goes wrong from here on is no reason to refuse the picture: it is
+	// shown itself
+	if out, err := media.Copies(ctx, up.Data, media.MidWidth); err == nil && out[0] != nil {
+		if s, err := a.keepChatFile(ctx, k, kind, Upload{Data: out[0], By: up.By}, branchID, fileWhat(table, "small", token)); err == nil {
+			p.Small = *s
+		}
+	}
+	return p, nil
+}
+
+// pictureCols are the columns chatFileBy reads of a picture's row: the
+// picture, or (small) its small copy when there is one.
+func pictureCols(table string, small bool) string {
+	if !small {
+		return `'` + table + `', 'file', token, content, object`
+	}
+	const has = `(small IS NOT NULL OR small_object IS NOT NULL)`
+	return `'` + table + `', CASE WHEN ` + has + ` THEN 'small' ELSE 'file' END, token, CASE WHEN ` + has + ` THEN small ELSE content END,
+		CASE WHEN ` + has + ` THEN small_object ELSE object END`
+}
+
 // chatFileMax caps what is read of a sealed file in one piece (a picture, a
 // still): a video is read in ranges.
 const chatFileMax = 4 << 20
@@ -303,13 +373,14 @@ func (a *App) chatFileOf(ctx context.Context, what string, data []byte, object *
 	return File{Data: plain}, err
 }
 
-// chatFileBy runs a query that answers the table, the token, the bytes and
-// the object of one file, and opens it (col: file or poster).
-func (a *App) chatFileBy(ctx context.Context, col, query string, args ...any) (File, error) {
-	var table, token string
+// chatFileBy runs a query that answers the table, which file of the row (file,
+// small or poster), the token, the bytes and the object of one file, and
+// opens it.
+func (a *App) chatFileBy(ctx context.Context, query string, args ...any) (File, error) {
+	var table, col, token string
 	var data []byte
 	var object *string
-	err := a.DB.QueryRow(ctx, query, args...).Scan(&table, &token, &data, &object)
+	err := a.DB.QueryRow(ctx, query, args...).Scan(&table, &col, &token, &data, &object)
 	if isNoRows(err) {
 		return File{}, ErrNotFound
 	}
@@ -356,11 +427,11 @@ var chatFilePlaces = []struct {
 	table, kind string
 	cols        []chatFileCol
 }{
-	{"chat_images", "chat", []chatFileCol{{"file", "content", "object"}}},
-	{"support_images", "support", []chatFileCol{{"file", "content", "object"}}},
-	{"chat_group_images", "chat", []chatFileCol{{"file", "content", "object"}}},
+	{"chat_images", "chat", []chatFileCol{{"file", "content", "object"}, {"small", "small", "small_object"}}},
+	{"support_images", "support", []chatFileCol{{"file", "content", "object"}, {"small", "small", "small_object"}}},
+	{"chat_group_images", "chat", []chatFileCol{{"file", "content", "object"}, {"small", "small", "small_object"}}},
 	{"chat_media", "chat_video", []chatFileCol{{"file", "content", "object"}, {"poster", "poster", "poster_object"}}},
-	{"rider_media", "rider_media", []chatFileCol{{"file", "content", "object"}, {"poster", "poster", "poster_object"}}},
+	{"rider_media", "rider_media", []chatFileCol{{"file", "content", "object"}, {"poster", "poster", "poster_object"}, {"small", "small", "small_object"}}},
 }
 
 // keepFileSurvivors runs before data keys are destroyed, as keepSurvivors

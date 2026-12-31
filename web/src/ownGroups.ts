@@ -9,6 +9,7 @@
 import { ApiError, get, patch, post, upload } from './api'
 import { forever, groupError, whenShort, type GroupMe, type GroupWho } from './groups'
 import { extend, intlTag, t } from './i18n'
+import './im/rowTalk' // its words: what a list says of a group
 import { shrink } from './photo'
 import type { PostFace } from './posts'
 
@@ -262,9 +263,6 @@ export async function drawInvite(p: InviteCard): Promise<string> {
 }
 
 extend({
-  'ug.plus': ['新建', 'New'],
-  'ug.new_title': ['新建群聊', 'New group'],
-  'ug.new_sub': ['自己建群，发链接给朋友', 'Make a group, send friends the link'],
   'ug.name': ['群名称', 'Group name'],
   'ug.name_ph': ['比如：周五同事饭搭子', 'e.g. Friday lunch crew'],
   'ug.name_hint': ['不能用“官方、客服、平台、河马”这类词；群名像店铺的会先问你一次，免得群友误会', 'Words like “official”, “support”, “platform” or “Hippo” cannot be used. If the name reads like a store’s, you are asked once first'],
@@ -398,7 +396,6 @@ extend({
   'ug.offer_wait': ['等 {name} 接受转让', 'Waiting for {name} to accept'],
   'ug.offer_back': ['撤回', 'Take back'],
   'ug.offer_confirm': ['接受后你就是群主，要管好这个群。确定接受？', 'Once you accept you own the group and keep it in order. Accept?'],
-  'ug.row_requests': ['[{n} 人申请]', '[{n} asking]'],
   'ug.invite': ['邀请群友', 'Invite'],
   'ug.inv_new': ['群建好了。把链接或二维码发给朋友，他们自己点“加入”', 'The group is ready. Send friends the link or the QR code and they join themselves'],
   'ug.inv_scan': ['用手机相机或微信扫一扫，加入群聊', 'Scan with a phone camera or WeChat to join'],

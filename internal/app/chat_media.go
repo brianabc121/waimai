@@ -155,7 +155,7 @@ func (a *App) OpenChatMedia(ctx context.Context, token string) (*MediaFile, erro
 
 // ChatMediaPoster is the still picture of a video.
 func (a *App) ChatMediaPoster(ctx context.Context, token string) (File, error) {
-	return a.chatFileBy(ctx, "poster", `SELECT 'chat_media', token, poster, poster_object FROM chat_media
+	return a.chatFileBy(ctx, `SELECT 'chat_media', 'poster', token, poster, poster_object FROM chat_media
 		WHERE token=$1 AND (poster IS NOT NULL OR poster_object IS NOT NULL)`, token)
 }
 

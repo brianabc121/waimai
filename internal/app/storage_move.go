@@ -94,6 +94,12 @@ var moveSources = []moveSource{
 	{"pay_code", "store_pay_files", "id", "image", "object", "pay_code", "'image/jpeg'", "branch_id", "t.kind = 'code'"},
 	{"small", "image_smalls", "token", "content", "object", "small", "'image/jpeg'", "0", ""},
 	{"mid", "image_smalls", "token", "mid", "mid_object", "small", "'image/jpeg'", "0", ""},
+	// the small copies of the pictures of conversations (file_seal.go)
+	{"chat_small", "chat_images", "token", "small", "small_object", "chat", "'" + sealedMime + "'", "branch_id", ""},
+	{"group_small", "chat_group_images", "token", "small", "small_object", "chat", "'" + sealedMime + "'", "(SELECT g.branch_id FROM chat_groups g WHERE g.id = t.group_id)", ""},
+	{"support_small", "support_images", "token", "small", "small_object", "support", "'" + sealedMime + "'", "0", ""},
+	{"rider_media_small", "rider_media", "token", "small", "small_object", "rider_media", "'" + sealedMime + "'",
+		"(SELECT o.branch_id FROM orders o WHERE o.id = t.order_id)", ""},
 	// the small copies of what staff photograph (staff_photos.go)
 	{"parcel_photo_small", "parcel_photos", "id", "small", "small_object", "parcel_photo", "'image/jpeg'", "branch_id", ""},
 	{"checklist_ref_small", "checklist_refs", "id", "small", "small_object", "checklist_ref", "'image/jpeg'", "branch_id", ""},

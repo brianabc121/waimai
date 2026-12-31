@@ -116,7 +116,7 @@ const when = computed(() => cur.value?.at ? `${dayLabel(cur.value.at)} ${hm(cur.
         <button v-if="i < pics.length - 1" type="button" class="ixv-nav next" :aria-label="t('ix.next')" data-testid="viewer-next" @pointerdown.stop @click="go(1)">›</button>
       </div>
       <div v-if="pics.length > 1" class="ixv-thumbs">
-        <button v-for="(p, n) in pics" :key="p.key" type="button" :class="{ on: n === i }" :aria-label="`${n + 1}`" @click="i = n"><img :src="p.src" alt="" loading="lazy" /></button>
+        <button v-for="(p, n) in pics" :key="p.key" type="button" :class="{ on: n === i }" :aria-label="`${n + 1}`" @click="i = n"><img v-small="56" :src="p.src" alt="" loading="lazy" /></button>
       </div>
       <nav class="ixv-acts">
         <button type="button" data-testid="viewer-save" @click="save">

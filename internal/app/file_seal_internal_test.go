@@ -6,6 +6,7 @@ import (
 	"crypto/cipher"
 	"io"
 	"math/rand/v2"
+	"slices"
 	"testing"
 )
 
@@ -43,8 +44,8 @@ func TestSealedFilePieces(t *testing.T) {
 			t.Fatalf("%d bytes opened as another file", size)
 		}
 		// read in ranges, as a player asks
-		r := &sealedReader{what: what, size: int64(size), aead: aead, at: -1, read: func(off, n int64) ([]byte, error) {
-			return sealed[off:min(off+n, int64(len(sealed)))], nil
+		r := &sealedReader{what: what, size: int64(size), aead: aead, read: func(off, n int64) ([]byte, error) {
+			return bytes.Clone(sealed[off:min(off+n, int64(len(sealed)))]), nil
 		}}
 		if all, err := io.ReadAll(r); err != nil || !bytes.Equal(all, plain) {
 			t.Fatalf("%d bytes read through: %v", size, err)
@@ -93,4 +94,74 @@ func TestSealedFilePieces(t *testing.T) {
 			t.Fatalf("%d bytes taken for a sealed file", n)
 		}
 	}
+}
+
+// docs/IM_PERF_DESIGN.md LT13: a video read through asks where it is kept
+// for more and more at once, up to 1 MB; one moved along begins small again;
+// the pieces that came along are not asked for again.
+func TestSealedFileReadsAhead(t *testing.T) {
+	block, err := aes.NewCipher(randomBytes(32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	aead, err := cipher.NewGCM(block)
+	if err != nil {
+		t.Fatal(err)
+	}
+	what, plain := fileWhat("chat_media", "file", "abc"), randomBytes(20<<20)
+	sealed := fileKey{id: 7, aead: aead}.seal(what, plain)
+	var asked []int64 // pieces at each read
+	r := &sealedReader{what: what, size: int64(len(plain)), aead: aead, read: func(off, n int64) ([]byte, error) {
+		if (off-fileHead)%(filePiece+filePieceOver) != 0 || off+n > int64(len(sealed)) {
+			t.Fatalf("asked for %d from %d", n, off)
+		}
+		asked = append(asked, (n+filePiece)/(filePiece+filePieceOver))
+		return bytes.Clone(sealed[off : off+n]), nil
+	}}
+	check := func(what string, from, n int64, want ...int64) {
+		t.Helper()
+		asked = nil
+		if _, err := r.Seek(from, io.SeekStart); err != nil {
+			t.Fatal(err)
+		}
+		got := make([]byte, n)
+		if _, err := io.ReadFull(r, got); err != nil || !bytes.Equal(got, plain[from:from+n]) {
+			t.Fatalf("%s: %v, or other bytes", what, err)
+		}
+		if !slices.Equal(asked, want) {
+			t.Fatalf("%s: pieces asked for %v, want %v", what, asked, want)
+		}
+	}
+	const p = filePiece
+	check("the first bytes", 0, 2, 4)
+	check("the rest of what came along", 0, 4*p)
+	check("on, in order", 4*p, 20*p, 8, 16)
+	check("back within what is here", 13*p+5, 3*p)
+	check("moved along the video", 200*p+7, p, 4)
+	check("and on from there", 201*p, 8*p, 8)
+	check("back to the start", 0, 5*p, 4, 8)
+	check("the end", 319*p+9, p-9, 1)
+
+	r = &sealedReader{what: what, size: r.size, aead: aead, read: r.read}
+	asked = nil
+	if all, err := io.ReadAll(r); err != nil || !bytes.Equal(all, plain) {
+		t.Fatalf("read through: %v", err)
+	}
+	if len(asked) >= 30 || slices.Max(asked) > aheadMost {
+		t.Fatalf("20 MB took %d reads: %v", len(asked), asked)
+	}
+
+	// a piece broken where it is kept: an error there, each time, and what is
+	// before and after it opens
+	sealed[fileHead+2*(filePiece+filePieceOver)+100] ^= 1
+	r = &sealedReader{what: what, size: r.size, aead: aead, read: r.read}
+	for range 2 {
+		if _, err := r.Seek(p, io.SeekStart); err != nil {
+			t.Fatal(err)
+		}
+		if n, err := io.ReadFull(r, make([]byte, 2*p)); err == nil || n != p {
+			t.Fatalf("a broken piece: %d bytes, %v", n, err)
+		}
+	}
+	check("after the broken one", 3*p, p, 4)
 }

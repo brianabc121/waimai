@@ -280,6 +280,9 @@ func TestChatVideoSealed(t *testing.T) {
 	if st, _, _ := other.raw("/chat-media/" + token); st != 404 {
 		t.Fatalf("another customer: %d", st)
 	}
+	// a video is not kept by the browser, its still is (docs/IM_PERF_DESIGN.md LT12)
+	keptBy(t, owner, "/chat-media/"+token, "private, no-store")
+	keptBy(t, owner, "/chat-media/"+token+"/poster", "private, max-age=86400")
 
 	// a voice message goes to the bucket too, sealed, and plays the same
 	voice := recording(t, "-f", "lavfi", "-i", "sine=frequency=440:duration=2", "-c:a", "libopus", "voice.webm")
@@ -300,4 +303,6 @@ func TestChatVideoSealed(t *testing.T) {
 	if st, h, got := owner.raw("/chat-media/" + vtok); st != 200 || h.Get("Content-Type") != "audio/mp4" || len(got) < 8 || string(got[4:8]) != "ftyp" {
 		t.Fatalf("the voice message from the bucket: %d %s, %d bytes", st, h.Get("Content-Type"), len(got))
 	}
+	keptBy(t, owner, "/chat-media/"+vtok, "private, max-age=86400")
+	keptBy(t, adminClient(t), "/chat-media/"+vtok, "private, no-store")
 }

@@ -798,9 +798,15 @@ func (a *App) addRiderMedia(ctx context.Context, v RiderChatViewer, orderID int6
 	if v.RiderID != 0 {
 		who.ID = v.RiderID
 	}
-	file, err := a.keepChatFile(ctx, k, "rider_media", Upload{Data: content, By: who}, branchID, fileWhat("rider_media", "file", token))
-	if err != nil {
+	kept := &keptPicture{}
+	if up := (Upload{Data: content, By: who}); kind == "image" {
+		if kept, err = a.keepChatPicture(ctx, k, "rider_media", up, branchID, "rider_media", token); err != nil {
+			return "", err
+		}
+	} else if file, err := a.keepChatFile(ctx, k, "rider_media", up, branchID, fileWhat("rider_media", "file", token)); err != nil {
 		return "", err
+	} else {
+		kept.File = *file
 	}
 	still := &placed{}
 	if poster != nil {
@@ -812,9 +818,9 @@ func (a *App) addRiderMedia(ctx context.Context, v RiderChatViewer, orderID int6
 		if err := a.riderChatMayAdd(ctx, tx, v, orderID, kind, perHour); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `INSERT INTO rider_media (token, order_id, sender, kind, mime, size, sec, content, object, poster, poster_object, sealed_key)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`, token, orderID, v.side(), kind, mime, len(content), sec,
-			file.Data, file.Object, still.Data, still.Object, k.id)
+		_, err := tx.Exec(ctx, `INSERT INTO rider_media (token, order_id, sender, kind, mime, size, sec, content, object, poster, poster_object, sealed_key, small, small_object)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`, token, orderID, v.side(), kind, mime, len(content), sec,
+			kept.File.Data, kept.File.Object, still.Data, still.Object, k.id, kept.Small.Data, kept.Small.Object)
 		return err
 	})
 	return token, err
@@ -870,7 +876,7 @@ func (a *App) OpenRiderMedia(ctx context.Context, token string) (*MediaFile, err
 
 // RiderMediaPoster is the still picture of a video message.
 func (a *App) RiderMediaPoster(ctx context.Context, token string) ([]byte, error) {
-	f, err := a.chatFileBy(ctx, "poster", `SELECT 'rider_media', token, poster, poster_object FROM rider_media
+	f, err := a.chatFileBy(ctx, `SELECT 'rider_media', 'poster', token, poster, poster_object FROM rider_media
 		WHERE token=$1 AND (poster IS NOT NULL OR poster_object IS NOT NULL)`, token)
 	return f.Data, err
 }

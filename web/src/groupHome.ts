@@ -77,7 +77,6 @@ extend({
   // the line in the chat when the store posts to the group (§7.4)
   'gh.posted': ['{store}发了群动态', '{store} posted to the group'],
   'gh.see': ['看看', 'See'],
-  'gh.kind_post': ['[群动态]', '[Group post]'],
   // the join page (§7.8)
   'gh.preview_title': ['店铺最近的动态', 'The store’s latest posts'],
   'gh.preview_public': ['公开的', 'Public'],

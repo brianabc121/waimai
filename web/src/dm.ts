@@ -6,7 +6,8 @@
 import { ApiError, get, newKey, post } from './api'
 import { extend, t } from './i18n'
 import { jobError, type DealSide, type DealView } from './jobs'
-import { dealLast, type ListingPhoto } from './market'
+import type { ListingPhoto } from './market'
+import './market' // its words: a conversation's (dl.*)
 import { communityError, type PostFace } from './posts'
 
 // left: what may still be sent before the other answers, -1 once they have;
@@ -24,7 +25,7 @@ export interface DMRow {
 export interface PersonDM { can: boolean; why?: 'off' | 'meetup_pre' }
 
 const D = '/customer/dms'
-export const dmPath = (id: number) => `/me/chats/${id}`
+export { dmPath } from './im/rowTalk'
 export const dmSide = (id: number): DealSide => ({ base: `${D}/${id}` })
 // the chat with a person, begun if there is none: nothing is sent yet
 export const startDM = (handle: string) => post<{ id: number }>(D, { handle })
@@ -32,11 +33,6 @@ export const dmOf = (id: number, before = 0) => get<DMView>(`${D}/${id}` + (befo
 export const sendDMPhoto = (id: number, photo: ListingPhoto, clientId: string) =>
   post<{ id: number }>(`${D}/${id}/photo`, { photo, client_id: clientId }, { 'Idempotency-Key': newKey() })
 
-// the line of the inbox: the last message
-export function dmLast(r: DMRow): string {
-  if (r.last_text === '[recalled]') return t(r.last_sender === 'me' ? 'ix.recalled_me' : 'ix.recalled_them')
-  return (r.last_sender === 'me' ? t('ch.you') : '') + dealLast(r.last_text)
-}
 // why the box is closed, in words
 export function dmWaitText(v: Pick<DMView, 'wait' | 'first'>): string {
   return v.wait ? t('dm.w.' + v.wait, { n: v.first }) : ''
@@ -61,7 +57,6 @@ export function dmError(e: unknown): string {
 extend({
   'dm.title': ['私聊', 'Private chat'],
   'dm.go': ['私聊', 'Message'],
-  'dm.tag': ['私聊', 'Private chat'],
   'dm.off': ['TA 关闭了私聊', 'They take no private messages'],
   'dm.from_own': ['你们都在群聊“{name}”里', 'You are both in the group "{name}"'],
   'dm.from_follow': ['你们互相关注', 'You follow each other'],

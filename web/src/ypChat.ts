@@ -1,13 +1,14 @@
 // 站内咨询 of the directory (docs/YELLOW_PAGES_DESIGN.md HY13, §22.5): what
-// the conversation's page and the inbox need. Apart from yp.ts, so that the
+// the conversation's page needs. Apart from yp.ts, so that the
 // directory's lists do not carry the words of the jobs and of 二手闲置, whose
 // conversations these are like.
 import { ApiError, get, newKey, post } from './api'
 import { t } from './i18n'
 import { jobError, type DealSide, type DealView } from './jobs'
-import { dealLast, type ListingPhoto } from './market'
+import type { ListingPhoto } from './market'
+import './market' // its words: a conversation's (dl.*)
 import { communityError, type PostFace } from './posts'
-import type { YpCard, YpChatRow } from './yp'
+import type { YpCard } from './yp'
 import './yp'
 
 // 站内咨询 (HY13, §22.5): a conversation of an entry, the asker's and its
@@ -21,11 +22,6 @@ export const ypChatSide = (id: number): DealSide => ({ base: `${YC}/${id}` })
 export const ypChatOf = (id: number, before = 0) => get<YpChatView>(`${YC}/${id}` + (before ? `?before=${before}` : ''))
 export const sendYpChatPhoto = (id: number, photo: ListingPhoto, clientId: string) =>
   post<{ id: number }>(`${YC}/${id}/photo`, { photo, client_id: clientId }, { 'Idempotency-Key': newKey() })
-// the line of the inbox: the last message
-export function ypChatLast(r: YpChatRow): string {
-  if (r.last_text === '[recalled]') return t(r.last_sender === 'me' ? 'ix.recalled_me' : 'ix.recalled_them')
-  return (r.last_sender === 'me' ? t('ch.you') : '') + dealLast(r.last_text)
-}
 export function ypChatError(e: unknown): string {
   if (e instanceof ApiError) {
     const d = (e.details ?? {}) as Record<string, any>

@@ -233,7 +233,7 @@ async function setCountry(c: OwnCountryRow, e: Event) {
               <p v-if="r.note" class="small cyo-note">{{ r.note }}</p>
               <template v-if="r.kind === 'gmsg'">
                 <div v-if="r.body || r.image || r.msg_kind === 'voice'" class="cyo-msg" data-testid="cyo-msg">
-                  <a v-if="r.image" :href="r.image" target="_blank" rel="noopener"><img :src="r.image" alt="" loading="lazy" /></a>
+                  <a v-if="r.image" :href="r.image" target="_blank" rel="noopener"><img v-small.asis :src="r.image" alt="" loading="lazy" /></a>
                   <!-- a voice message someone reported: this one the platform may play -->
                   <audio v-if="r.voice" :src="r.voice" controls preload="none" data-testid="cyo-voice"></audio>
                   <span v-else-if="r.msg_kind === 'voice'">{{ t('ad.ug.voice_gone') }}</span>

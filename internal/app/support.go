@@ -667,12 +667,12 @@ func (a *App) AddSupportImage(ctx context.Context, party string, byPlatform bool
 	if err != nil {
 		return "", err
 	}
-	f, err := a.keepChatFile(ctx, k, "support", up, 0, fileWhat("support_images", "file", token))
+	f, err := a.keepChatPicture(ctx, k, "support", up, 0, "support_images", token)
 	if err != nil {
 		return "", err
 	}
-	_, err = a.DB.Exec(ctx, `INSERT INTO support_images (token, party, sender, content, object, sealed_key) VALUES ($1,$2,$3,$4,$5,$6)`,
-		token, party, side, f.Data, f.Object, k.id)
+	_, err = a.DB.Exec(ctx, `INSERT INTO support_images (token, party, sender, content, object, sealed_key, small, small_object) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+		token, party, side, f.File.Data, f.File.Object, k.id, f.Small.Data, f.Small.Object)
 	return token, err
 }
 

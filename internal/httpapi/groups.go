@@ -131,8 +131,7 @@ func (s *Server) storeGroupEntry(c *gin.Context) {
 }
 
 func (s *Server) groupImage(c *gin.Context) {
-	f, err := s.App.GroupImageFor(c, c.Param("token"), s.fileViewer(c))
-	sendFile(c, f, err, chatFileCache, chatFileCache)
+	s.sendChatPicture(c, s.App.GroupImageFor)
 }
 
 func (s *Server) myGroups(c *gin.Context) {

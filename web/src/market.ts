@@ -2,7 +2,7 @@
 // and send, the conversation of a listing, and their texts. Texts are [zh, en];
 // the other languages are in locales/. The prefix is xz. (mk. was taken).
 import { ApiError, del, get, newKey, post, put } from './api'
-import { dealMark } from './dealMark'
+import { dealLast, phaseName } from './im/rowTalk' // and its words: the lines of the inbox
 import { extend, intlTag, locale, money, t } from './i18n'
 import './im/msgs' // "已撤回"
 import './plazaNav' // the channel's name
@@ -129,7 +129,7 @@ export const replyMeet = (id: number, msg: number, ok: boolean) => post(`${D}/${
 // ---- words ----
 export const catName = (c: string) => t('xz.cat.' + c)
 export const condName = (c: string) => t('xz.cond.' + c)
-export const phaseName = (p: string) => t('xz.ph.' + p)
+export { dealLast, phaseName }
 export const priceText = (l: { free: boolean; price: number; currency: string }) => l.free ? t('xz.free') : money(l.price, l.currency)
 export const kmText = (km?: number) => km === undefined ? '' : `${km.toFixed(1)} km`
 export const dayText = (day: string) => new Date(day + 'T12:00:00').toLocaleDateString(intlTag(), { month: 'short', day: 'numeric' })
@@ -145,21 +145,6 @@ export function replyText(mins?: number): string {
   if (mins === undefined) return ''
   if (mins < 60) return t('xz.reply_mins', { n: Math.max(1, mins) })
   return t('xz.reply_hours', { n: Math.round(mins / 60) })
-}
-// dealLast: the last line of a conversation in a list ("[photo]" is a picture)
-// The server writes "[kind]" for a message that is not words; only those kinds
-// are markers. Anything else in brackets ("[OK]") is what someone wrote (F11b-15).
-// (which they are: dealMark.ts)
-export function dealLast(text: string): string {
-  switch (dealMark(text)) {
-    case 'photo': return t('dl.photo')
-    case 'video': return t('dl.video')
-    case 'meet': return t('dl.meet')
-    case 'viewing': return t('dl.viewing')
-    case 'recalled': return t('ix.recalled_tag')
-    case 'quiet': return ''
-    default: return text
-  }
 }
 // the cover keeps its shape, at most 4:5 tall
 export const coverRatio = (p?: ListingPhoto) => p && p.w && p.h ? Math.max(p.w / p.h, 0.8) : 1
@@ -228,9 +213,6 @@ extend({
   'xz.cat.home': ['生活杂物', 'Household'],
   'xz.cond.new': ['全新未拆封', 'New, unopened'], 'xz.cond.like_new': ['几乎全新', 'Like new'], 'xz.cond.light': ['轻微使用痕迹', 'Lightly used'],
   'xz.cond.worn': ['明显使用痕迹', 'Well used'], 'xz.cond.broken': ['有瑕疵或要修', 'Flawed or needs fixing'],
-  'xz.ph.selling': ['在卖', 'For sale'], 'xz.ph.reserved': ['已预订', 'Reserved'], 'xz.ph.sold': ['已卖出', 'Sold'],
-  'xz.ph.off': ['已下架', 'Taken off'], 'xz.ph.expired': ['已过期', 'Expired'], 'xz.ph.pending': ['审核中', 'Being checked'],
-  'xz.ph.removed': ['已被平台删除', 'Taken down'], 'xz.ph.folded': ['被举报，暂时隐藏', 'Hidden after reports'],
   // a listing (§6.2)
   'xz.detail': ['闲置详情', 'Listing'], 'xz.wants': ['{n} 人想要', '{n} want it'],
   'xz.posted': ['{day}发布', 'Listed {day}'], 'xz.updated': ['{day}更新', 'updated {day}'],
@@ -298,7 +280,7 @@ extend({
   'xz.sold_to': ['卖给了谁？', 'Who bought it?'], 'xz.sold_to_sub': ['从和你聊过的人里选', 'Pick from those who chatted with you'],
   'xz.sold_else': ['不是在这里卖的', 'Sold elsewhere'], 'xz.unread': ['{n} 条新消息', '{n} new'],
   // the conversation (§6.4)
-  'xz.deal': ['买卖会话', 'Chat'], 'xz.you_seller': ['你是卖家', 'You are the seller'],
+  'xz.deal': ['买卖会话', 'Chat'],
   'xz.gone': ['这件闲置已经没有了', 'This listing is gone'], 'xz.photo': ['照片', 'Picture'], 'xz.meet': ['约见面', 'Meet'],
   'xz.m.title': ['约见面', 'Meet'], 'xz.m.at': ['时间', 'When'], 'xz.m.place': ['地点', 'Where'],
   'xz.m.place_ph': ['公共场所的名字，例如一家店、商场门口', 'A public place, for example a shop or a mall entrance'],
@@ -311,7 +293,7 @@ extend({
   'dl.ev.off': ['卖家下架了这件闲置', 'The seller took it off'], 'dl.ev.meet_ok': ['确认了见面', 'Confirmed the meeting'],
   'dl.ev.meet_no': ['想换个见面时间', 'Asked for another time to meet'], 'dl.ev.expired': ['这件闲置已过期', 'This listing expired'],
   'dl.risk.fakebuyer': ['这是常见的假买家骗局：平台没有担保付款，也不会发收款链接；任何人要验证码都不要给。', 'A common fake-buyer scam: the platform holds no payments and sends no payment links; never give anyone a code.'],
-  'dl.photo': ['[照片]', '[Picture]'], 'dl.video': ['[视频]', '[Video]'], 'dl.meet': ['[约见面]', '[Meet]'], 'dl.viewing': ['[约看房]', '[Viewing]'], 'dl.them': ['对方', 'They'],
+  'dl.them': ['对方', 'They'],
   // reports (§8.5)
   'xz.r.banned': ['禁售品（药、烟酒、证件、卡、动物……）', 'Not allowed (medicine, alcohol, IDs, cards, animals…)'],
   'xz.r.fake': ['假货', 'Fake'], 'xz.r.untrue': ['价格或描述不实', 'Price or description untrue'], 'xz.r.sold': ['已经卖了还挂着', 'Already sold'],

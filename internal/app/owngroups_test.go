@@ -1130,12 +1130,12 @@ func TestOwnGroupPictures(t *testing.T) {
 
 	// the group alone opens it: no stranger, no store, and not the platform
 	for name, fv := range map[string]app.FileViewer{"the sender": {CustomerID: bob}, "a member": {CustomerID: ann}} {
-		if _, err := a.GroupImageFor(ctx, img.Token, fv); err != nil {
+		if _, err := a.GroupImageFor(ctx, img.Token, fv, false); err != nil {
 			t.Fatalf("%s opens the picture: %v", name, err)
 		}
 	}
 	for name, fv := range map[string]app.FileViewer{"a stranger": {CustomerID: old(t)}, "nobody": {}, "a store": {Staff: staff}, "the platform": {Platform: true}} {
-		if _, err := a.GroupImageFor(ctx, img.Token, fv); err == nil {
+		if _, err := a.GroupImageFor(ctx, img.Token, fv, false); err == nil {
 			t.Fatalf("%s opens a picture of an own group", name)
 		}
 	}
@@ -1153,7 +1153,7 @@ func TestOwnGroupPictures(t *testing.T) {
 	}
 	// anyone with its address sees it: the page of a link shows it
 	token := strings.TrimPrefix(url, "/api/v1/group-images/")
-	if _, err := a.GroupImageFor(ctx, token, app.FileViewer{}); err != nil {
+	if _, err := a.GroupImageFor(ctx, token, app.FileViewer{}, false); err != nil {
 		t.Fatalf("the group's picture, to the page of a link: %v", err)
 	}
 	info, err := a.OwnJoinInfoOf(ctx, ownLink(t, ann, gid), 0)
@@ -1168,7 +1168,7 @@ func TestOwnGroupPictures(t *testing.T) {
 	_, err = a.DB.Exec(ctx, `UPDATE chat_group_images SET created_at = now() - interval '100 days' WHERE token=$1`, token)
 	noErr(t, err)
 	noErr(t, a.Cleanup(ctx))
-	if _, err := a.GroupImageFor(ctx, token, app.FileViewer{}); err != nil {
+	if _, err := a.GroupImageFor(ctx, token, app.FileViewer{}, false); err != nil {
 		t.Fatalf("the group's picture after the cleaning: %v", err)
 	}
 	// so many pictures an hour
@@ -1183,7 +1183,7 @@ func TestOwnGroupPictures(t *testing.T) {
 	if v := groupPage(t, bob, gid); v.Group.Avatar != "" || len(v.Group.Faces) != 2 {
 		t.Fatalf("without a picture of its own: %+v", v.Group)
 	}
-	if _, err := a.GroupImageFor(ctx, token, app.FileViewer{CustomerID: ann}); err == nil {
+	if _, err := a.GroupImageFor(ctx, token, app.FileViewer{CustomerID: ann}, false); err == nil {
 		t.Fatal("the old picture is gone")
 	}
 }

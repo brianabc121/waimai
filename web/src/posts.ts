@@ -234,7 +234,7 @@ export function seenWords(p: MyHeatPost, h: { trial_views?: number; trial_hours?
 }
 export const myHeat = () => get<MyHeat>('/customer/community/heat')
 export const appealMine = (id: number, text: string) => post(`/customer/community/actions/${id}/appeal`, { text })
-export const avatarOf = (f: PostFace) => f.kind === 'brand' ? f.logo ?? '' : f.avatar && f.handle ? `/api/v1/people/${f.handle}/avatar` : ''
+export { avatarOf } from './face'
 
 // ---- the store ----
 const base = (bid: number) => `/merchant/branches/${bid}`

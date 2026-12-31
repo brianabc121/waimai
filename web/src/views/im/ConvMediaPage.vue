@@ -104,7 +104,7 @@ const hhmm = (iso: string) => new Date(iso).toLocaleString(intlTag(), { month: '
         <div v-if="tab === 'photo'" class="im-grid">
           <button v-for="h in m.hits" :key="h.msg" type="button" class="im-pic" data-testid="media-pic" :data-msg="h.msg" @click="open(h)">
             <video v-if="h.what === 'video'" :src="h.url" muted preload="metadata"></video>
-            <img v-else :src="h.url" alt="" loading="lazy" />
+            <img v-else v-small="130" :src="h.url" alt="" loading="lazy" />
             <i v-if="h.what === 'video'" aria-hidden="true">▶</i>
           </button>
         </div>

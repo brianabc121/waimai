@@ -173,7 +173,7 @@ const go = (to: string) => { void router.push(to) }
       <router-link v-if="media" class="ab-sec ab-media" :to="`/messages/media/${row.kind}/${convId(row)}`" data-testid="about-media">
         <span class="ab-row"><span>{{ t('ix.ab_media') }}</span><span class="muted">{{ total }} ›</span></span>
         <span v-if="media.latest.length" class="ab-thumbs">
-          <img v-for="h in media.latest.slice(0, side ? 4 : 5)" :key="h.msg" :src="h.url" alt="" loading="lazy" />
+          <img v-for="h in media.latest.slice(0, side ? 4 : 5)" :key="h.msg" v-small="80" :src="h.url" alt="" loading="lazy" />
         </span>
       </router-link>
 

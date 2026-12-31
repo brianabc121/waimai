@@ -225,6 +225,9 @@ func TestOwnGroupsOverHTTP(t *testing.T) {
 	}
 	if st, out := bob.postFile(msgs+"/images", tinyJPEG); st != 200 || out["token"] == "" {
 		t.Fatalf("a member's picture: %d %v", st, out)
+	} else {
+		keptBy(t, bob, fmt.Sprintf("/group-images/%s", out["token"]), "private, max-age=300")
+		keptBy(t, bob, fmt.Sprintf("/group-images/%s?small=1", out["token"]), "private, max-age=86400")
 	}
 
 	// handed over, and closed by the one it went to

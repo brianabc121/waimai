@@ -668,13 +668,13 @@ func TestGroupModeration(t *testing.T) {
 	// its address opens it for the group only (docs/SECURITY_DESIGN.md SEC-7)
 	for name, fv := range map[string]app.FileViewer{"the sender": {CustomerID: ann}, "a member": {CustomerID: bob},
 		"the store": {Staff: owner}, "the platform": {Platform: true}} {
-		if _, err := a.GroupImageFor(ctx, held.Token, fv); err != nil {
+		if _, err := a.GroupImageFor(ctx, held.Token, fv, false); err != nil {
 			t.Fatalf("%s opens the picture: %v", name, err)
 		}
 	}
-	_, err = a.GroupImageFor(ctx, held.Token, app.FileViewer{CustomerID: eater(t, s)})
+	_, err = a.GroupImageFor(ctx, held.Token, app.FileViewer{CustomerID: eater(t, s)}, false)
 	wantCode(t, err, "NOT_FOUND")
-	_, err = a.GroupImageFor(ctx, held.Token, app.FileViewer{})
+	_, err = a.GroupImageFor(ctx, held.Token, app.FileViewer{}, false)
 	wantCode(t, err, "NOT_FOUND")
 	caseOf := func(kind string, id int64) int64 {
 		t.Helper()

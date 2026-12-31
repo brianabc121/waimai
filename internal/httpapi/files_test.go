@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/brianabc121/waimai/internal/app"
 	"github.com/brianabc121/waimai/internal/storage"
 )
 
@@ -192,15 +193,55 @@ func TestFilesInObjectStore(t *testing.T) {
 	owner.want(401, "UNAUTHENTICATED", "GET", "/admin/storage/move", nil)
 	owner.want(401, "UNAUTHENTICATED", "POST", "/admin/storage/move/start", nil)
 	mv := admin.want(200, "", "GET", "/admin/storage/move", nil)
-	// 43 kinds of old file: the 29 of PR #468, the fee's two (the photo
+	// 47 kinds of old file: the 29 of PR #468, the fee's two (the photo
 	// of a transfer, the code to pay into) and a group order's two (the
 	// store's codes to pay into, a customer's photo of a transfer), a photo a
 	// customer pays with, the small and the middle copies of pictures, and the papers a
 	// flat's lister sends to be checked (house_doc, docs/HOMES_DESIGN.md §23.10),
-	// and the small copies of five kinds of photo staff take (staff_photos.go)
-	if mv["step"] == nil || len(mv["sources"].([]any)) != 43 || mv["observe_days"] != float64(14) {
+	// the small copies of five kinds of photo staff take (staff_photos.go), and
+	// those of the pictures of four kinds of conversation (file_seal.go)
+	if mv["step"] == nil || len(mv["sources"].([]any)) != 47 || mv["observe_days"] != float64(14) {
 		t.Fatalf("move: %v", mv)
 	}
 	admin.want(422, "VALIDATION", "POST", "/admin/storage/move/sideways", nil)
 	admin.want(422, "VALIDATION", "POST", "/admin/storage/move/clear", map[string]any{"confirm": "ok"})
+}
+
+// keptBy says how long the browser that showed a file of a conversation may
+// keep it.
+func keptBy(t *testing.T, c *client, path, want string) {
+	t.Helper()
+	if st, _, cache := noFollow(t, c, path); st != 200 || cache != want {
+		t.Fatalf("%s: %d, kept %q, want %q", path, st, cache, want)
+	}
+}
+
+// The pictures of a rider's chat: a small one is kept a day by the browser of
+// its two sides, the picture itself a few minutes, neither by the platform's.
+func TestRiderPictureKept(t *testing.T) {
+	f, ctx := newFixture(t), context.Background()
+	cust, admin := verifiedCustomer(t), adminClient(t)
+	id, token := f.order(t, cust)
+	staff := app.Actor{Type: "admin"}
+	if _, err := a.Accept(ctx, id, 0, staff); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.ReadyAll(ctx, id, 1, staff); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.AssignRider(ctx, id, f.riderID, staff); err != nil {
+		t.Fatal(err)
+	}
+	st, up := raw(t, cust, "/customer/rider-chat/"+token+"/images", append([]byte{0xFF, 0xD8, 0xFF, 0xE0}, make([]byte, 400)...))
+	if st != 200 {
+		t.Fatalf("the picture: %d %v", st, up)
+	}
+	pic := fmt.Sprintf("/rider-media/%s", up["token"])
+	keptBy(t, cust, pic, "private, max-age=300")
+	keptBy(t, cust, pic+"?small=1", "private, max-age=86400")
+	keptBy(t, admin, pic, "private, no-store")
+	keptBy(t, admin, pic+"?small=1", "private, no-store")
+	if st, _, _ := verifiedCustomer(t).raw(pic + "?small=1"); st != 404 {
+		t.Fatalf("another customer: %d", st)
+	}
 }

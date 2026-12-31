@@ -376,7 +376,7 @@ function key(e: KeyboardEvent) {
           <div class="bub" :class="{ gone: m.removed, tail: lay.tail[i] }">
             <template v-if="m.removed">{{ t('dl.removed') }}</template>
             <template v-else-if="m.kind === 'phone'">📞 {{ t('dl.phone', { phone: m.data.phone }) }}</template>
-            <button v-else-if="m.kind === 'photo'" type="button" class="pic" data-testid="deal-photo" @click="picAt = pics.findIndex(p => p.key === String(m.id))"><img :src="m.data.url" alt="" /></button>
+            <button v-else-if="m.kind === 'photo'" type="button" class="pic" data-testid="deal-photo" @click="picAt = pics.findIndex(p => p.key === String(m.id))"><img v-small.asis :src="m.data.url" alt="" /></button>
             <template v-else-if="m.kind === 'video'">
               <QuoteBlock v-if="m.reply" :name="quoteName(m.reply)" :text="quoteLine(m.reply)" :mine="m.mine" @go="m.reply && goQuote(m.reply)" />
               <ChatVideoMsg v-if="videoSrc(m) && !gone.has(m.id)" :src="videoSrc(m)" :poster="videoSrc(m) + '/poster'" :sec="m.data.sec" :size="m.data.size" :w="m.data.w" :h="m.data.h"

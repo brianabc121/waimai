@@ -7,7 +7,8 @@
 import { ApiError, get, newKey, post } from './api'
 import { extend, t } from './i18n'
 import { jobError, type DealSide, type DealView } from './jobs'
-import { dealLast, type ListingPhoto } from './market'
+import type { ListingPhoto } from './market'
+import './market' // its words: a conversation's (dl.*)
 import { communityError, type PostFace } from './posts'
 
 // human: a person of the platform answers now (the customer asked, or the
@@ -18,7 +19,7 @@ export interface OpsChatRow {
 }
 
 const O = '/customer/ops-chats'
-export const opsChatPath = (id: number) => `/me/ops-chats/${id}`
+export { opsChatPath } from './im/rowTalk'
 export const opsChatSide = (id: number): DealSide => ({ base: `${O}/${id}` })
 // the chat with an account, begun if there is none: nothing is sent yet
 export const startOpsChat = (handle: string) => post<{ id: number }>(O, { handle })
@@ -30,12 +31,6 @@ export async function opsChatsOff() {
   const { myPrivacy, savePrivacy } = await import('./plaza') // the inbox reads this file, not the plaza's
   const p = await myPrivacy()
   await savePrivacy({ ...p, ops_ok: false })
-}
-
-// the line of the inbox: the last message
-export function opsChatLast(r: OpsChatRow): string {
-  if (r.last_text === '[recalled]') return t(r.last_sender === 'me' ? 'ix.recalled_me' : 'ix.recalled_them')
-  return (r.last_sender === 'me' ? t('ch.you') : '') + dealLast(r.last_text)
 }
 
 export function opsChatError(e: unknown): string {

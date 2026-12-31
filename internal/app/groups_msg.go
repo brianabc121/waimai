@@ -1863,12 +1863,12 @@ func (a *App) CustomerGroupImage(ctx context.Context, customerID, groupID int64,
 	if err != nil {
 		return nil, err
 	}
-	f, err := a.keepChatFile(ctx, k, "chat", up, 0, fileWhat("chat_group_images", "file", out.Token))
+	f, err := a.keepChatPicture(ctx, k, "chat", up, 0, "chat_group_images", out.Token)
 	if err != nil {
 		return nil, err
 	}
-	if _, err := a.DB.Exec(ctx, `INSERT INTO chat_group_images (token, group_id, customer_id, content, object, review, review_note, sealed_key)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, out.Token, groupID, customerID, f.Data, f.Object, out.Review, note, k.id); err != nil {
+	if _, err := a.DB.Exec(ctx, `INSERT INTO chat_group_images (token, group_id, customer_id, content, object, review, review_note, sealed_key, small, small_object)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, out.Token, groupID, customerID, f.File.Data, f.File.Object, out.Review, note, k.id, f.Small.Data, f.Small.Object); err != nil {
 		return nil, err
 	}
 	return out, nil
@@ -1905,19 +1905,24 @@ func (a *App) StaffGroupImage(ctx context.Context, branchID int64, u *User, grou
 	if err != nil {
 		return nil, err
 	}
-	f, err := a.keepChatFile(ctx, k, "chat", up, 0, fileWhat("chat_group_images", "file", out.Token))
+	f, err := a.keepChatPicture(ctx, k, "chat", up, 0, "chat_group_images", out.Token)
 	if err != nil {
 		return nil, err
 	}
-	_, err = a.DB.Exec(ctx, `INSERT INTO chat_group_images (token, group_id, user_id, content, object, sealed_key) VALUES ($1,$2,$3,$4,$5,$6)`,
-		out.Token, groupID, u.ID, f.Data, f.Object, k.id)
+	_, err = a.DB.Exec(ctx, `INSERT INTO chat_group_images (token, group_id, user_id, content, object, sealed_key, small, small_object) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+		out.Token, groupID, u.ID, f.File.Data, f.File.Object, k.id, f.Small.Data, f.Small.Object)
 	return out, err
 }
 
 // GroupImageFile reads a group's picture by its token: the token is the
 // permission, given only to those who see the message.
 func (a *App) GroupImageFile(ctx context.Context, token string) (File, error) {
-	return a.chatFileBy(ctx, "file", `SELECT 'chat_group_images', token, content, object FROM chat_group_images WHERE token=$1`, token)
+	return a.groupImageFile(ctx, token, false)
+}
+
+// groupImageFile is GroupImageFile, or the picture's small copy (pictureCols).
+func (a *App) groupImageFile(ctx context.Context, token string, small bool) (File, error) {
+	return a.chatFileBy(ctx, `SELECT `+pictureCols("chat_group_images", small)+` FROM chat_group_images WHERE token=$1`, token)
 }
 
 const groupImagePrompt = `You check a picture a customer is about to send in a restaurant's customer group on a food ordering app. Most pictures are fine: food, drinks, the shop, a receipt with nothing private on it, a funny picture.
