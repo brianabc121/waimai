@@ -76,7 +76,7 @@ func TestChecklistDeskOnlyFromTheBackOffice(t *testing.T) {
 	owner, kitchen := login(t, f.owner), login(t, f.kitchen)
 	base := fmt.Sprintf("/merchant/branches/%d", f.branchID)
 	list := map[string]any{"name": "关门检查", "status": "on", "split": "shared", "days_kind": "daily",
-		"start_anchor": "fixed", "start_at": "00:00", "due_min": 1439, "close_min": 0, "grace_min": 10,
+		"start_anchor": "fixed", "start_at": "00:00", "due_min": 1439, "close_min": 120, "grace_min": 10,
 		"branches": []int64{f.branchID}, "targets": []map[string]any{{"kind": "all"}},
 		"items": []map[string]any{{"name": "关煤气", "method": "tick"}, {"name": "关灯", "method": "tick"}}}
 	owner.want(200, "", "POST", base+"/checklists", list)

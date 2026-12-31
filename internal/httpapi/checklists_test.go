@@ -36,7 +36,7 @@ func TestChecklistsOverHTTP(t *testing.T) {
 	// the order taker has neither permission by default
 	desk.want(403, "FORBIDDEN", "GET", base+"/checklists", nil)
 	list := map[string]any{"name": "开店检查", "icon": "🌅", "status": "on", "split": "shared", "days_kind": "daily",
-		"start_anchor": "fixed", "start_at": "00:00", "due_min": 1439, "close_min": 0, "grace_min": 10, "remind_at": true,
+		"start_anchor": "fixed", "start_at": "00:00", "due_min": 1439, "close_min": 120, "grace_min": 10, "remind_at": true,
 		"branches": []int64{f.branchID}, "targets": []map[string]any{{"kind": "custom", "name": "保洁"}},
 		"items": []map[string]any{
 			{"name": "拖地", "method": "tick"},
@@ -179,7 +179,7 @@ func TestChecklistChecksOverHTTP(t *testing.T) {
 	owner, desk, kitchen := login(t, f.owner), login(t, f.cashier), login(t, f.kitchen)
 	base := fmt.Sprintf("/merchant/branches/%d", f.branchID)
 	list := map[string]any{"name": "温度检查", "status": "on", "split": "shared", "days_kind": "daily",
-		"start_anchor": "fixed", "start_at": "00:00", "due_min": 1439, "close_min": 0, "grace_min": 10,
+		"start_anchor": "fixed", "start_at": "00:00", "due_min": 1439, "close_min": 120, "grace_min": 10,
 		"branches": []int64{f.branchID}, "targets": []map[string]any{{"kind": "all"}},
 		"items": []map[string]any{
 			{"name": "冷藏柜", "method": "number", "unit": "°C", "low": 0, "high": 5, "fixes": []string{"调低温度"}, "tell_boss": true},
@@ -265,7 +265,7 @@ func TestChecklistRecordsOverHTTP(t *testing.T) {
 	owner, desk, kitchen := login(t, f.owner), login(t, f.cashier), login(t, f.kitchen)
 	base := fmt.Sprintf("/merchant/branches/%d", f.branchID)
 	list := map[string]any{"name": "后门巡查", "status": "on", "split": "shared", "days_kind": "daily",
-		"start_anchor": "fixed", "start_at": "00:00", "due_min": 1439, "close_min": 0, "grace_min": 10,
+		"start_anchor": "fixed", "start_at": "00:00", "due_min": 1439, "close_min": 120, "grace_min": 10,
 		"branches": []int64{f.branchID}, "targets": []map[string]any{{"kind": "all"}},
 		"items": []map[string]any{{"name": "后门锁好", "method": "scan"}, {"name": "关灯", "method": "tick"}}}
 	c := owner.want(200, "", "POST", base+"/checklists", list)
