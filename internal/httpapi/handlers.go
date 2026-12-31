@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -772,10 +773,11 @@ func (s *Server) branchEvents(c *gin.Context) {
 	}
 	// the hints with data are of what the person may see (review 2e50bcc M05)
 	sub := &subscription{branch: bid, typing: true, scoped: true,
-		chat: permError(c, bid, pChat) == nil, support: permError(c, bid, pSupport) == nil, hire: permError(c, bid, pHire) == nil}
+		chat: permError(c, bid, pChat) == nil, support: permError(c, bid, pSupport) == nil, hire: permError(c, bid, pHire) == nil, riderTalk: permError(c, bid, pRiderChat) == nil}
 	sub.brands, sub.user = myBrands(c, bid), currentUser(c).ID
-	// whoever may read an order of the store may be told its number
-	sub.orders = permError(c, bid, pOrderRead) == nil
+	// whoever may read an order of the store may be told its number, and the
+	// kitchen, whose screen reads just the tickets that changed
+	sub.orders = permError(c, bid, pOrderRead) == nil || permError(c, bid, pKitchen) == nil
 	s.Hub.serve(c, sub)
 }
 
@@ -1133,6 +1135,34 @@ func (s *Server) adminMenu(c *gin.Context) {
 		return
 	}
 	c.JSON(200, m)
+}
+
+// storeSetup and goodNames are the short answers for pages that do not show
+// the items themselves (docs/MERCHANT_PERF_DESIGN.md SD11).
+func (s *Server) storeSetup(c *gin.Context) {
+	bid, ok := branchScope(c, pAny)
+	if !ok {
+		return
+	}
+	m, err := s.App.StoreSetup(c, bid)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, m)
+}
+
+func (s *Server) goodNames(c *gin.Context) {
+	bid, ok := branchScope(c, pAny)
+	if !ok {
+		return
+	}
+	cats, err := s.App.GoodNames(c, bid)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, gin.H{"categories": cats})
 }
 
 // optionalID reads :id when the route has one (PUT) and returns 0 otherwise (POST).
@@ -1905,7 +1935,13 @@ func (s *Server) kitchenBoard(c *gin.Context) {
 	if !ok {
 		return
 	}
-	orders, err := s.App.KitchenBoard(c, bid)
+	// ?ids=: just the orders a hint named, those of them still on the board
+	// (docs/MERCHANT_PERF_DESIGN.md SD14)
+	ids, ok := idsParam(c)
+	if !ok {
+		return
+	}
+	orders, err := s.App.KitchenBoard(c, bid, ids...)
 	if err != nil {
 		fail(c, err)
 		return
@@ -1922,19 +1958,24 @@ func (s *Server) kitchenBoard(c *gin.Context) {
 	// the packing counter says whether a delivery's rider is at the store
 	// (docs/KITCHEN_SCREEN_DESIGN.md KS25, Q14): the dispatch desk's word
 	in := []int64{}
-	for _, o := range orders {
-		if o.Delivery != nil && o.Delivery.RiderID != 0 {
-			if q, _, err := s.App.RiderQueue(c, bid); err == nil {
-				for _, r := range q {
-					if r.State == "in" {
-						in = append(in, r.ID)
-					}
+	ask := slices.ContainsFunc(orders, func(o *app.Order) bool { return o.Delivery != nil && o.Delivery.RiderID != 0 })
+	// one of those named has left the board: with its rider, it may be, who
+	// is then not at the store for the others
+	left := len(ids) > len(orders)
+	if ask || left {
+		if q, _, err := s.App.RiderQueue(c, bid); err == nil {
+			for _, r := range q {
+				if r.State == "in" {
+					in = append(in, r.ID)
 				}
 			}
-			break
 		}
 	}
-	c.JSON(200, gin.H{"orders": orders, "target_minutes": target, "riders_in": in})
+	out := gin.H{"orders": orders, "target_minutes": target}
+	if ids == nil || ask || left {
+		out["riders_in"] = in // else the screen keeps what it has
+	}
+	c.JSON(200, out)
 }
 
 func (s *Server) itemAction(c *gin.Context) {

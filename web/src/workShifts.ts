@@ -2,7 +2,7 @@
 // named stretches; orders, takings and attendance are told apart by them.
 // This file has the texts, the types and the state the back office shares.
 import { ref } from 'vue'
-import { get } from './api'
+import { once } from './api'
 import { extend, t } from './i18n'
 
 extend({
@@ -184,7 +184,7 @@ export const OUTSIDE_COLOR = '#8a7b6f'
 // Says whether it was read: the pages work without it, the form that changes it does not.
 export const workShifts = ref<WorkShiftSettings | null>(null)
 export async function loadWorkShifts(branchId: number): Promise<boolean> {
-  try { workShifts.value = await get<WorkShiftSettings>(`/merchant/branches/${branchId}/work-shifts`); return true } catch { return false }
+  try { workShifts.value = await once<WorkShiftSettings>(`/merchant/branches/${branchId}/work-shifts`); return true } catch { return false }
 }
 
 const mins = (s: string) => { const [h, m] = s.split(':').map(Number); return h * 60 + m }

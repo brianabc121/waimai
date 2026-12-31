@@ -19,6 +19,8 @@
 // one line.
 // Third batch: a sentence about an allergy is white on red with ⚠; read out
 // loud (off at first) says a new order and a rush.
+// What changed elsewhere reads just its ticket, and the whole board after a
+// line cut (docs/MERCHANT_PERF_DESIGN.md SD14).
 // Usage: BASE_URL=http://localhost:8080 node e2e/kitchen_screen.cjs   (needs seed data)
 const { chromium } = require('playwright')
 const { mkdirSync } = require('node:fs')
@@ -404,7 +406,24 @@ await kitchen.click('[data-testid=ks-set]')
 await kitchen.click('[data-testid=ks-settings] [data-set=voice] [data-v="0"]')
 await kitchen.click('[data-testid=ks-settings] [data-act=close]')
 step(`语音念出来 off at first; on, 试听 says 新外卖，12 号; then “${await said()}”`)
-await finish([D, E, F, G])
+
+// ---- what changed elsewhere reads just its ticket; after a line cut, all of it (docs/MERCHANT_PERF_DESIGN.md SD14) ----
+const asks = []
+kitchen.on('request', r => { const u = new URL(r.url()); if (u.pathname.endsWith(`/kitchen/branches/${bid}/board`)) asks.push(u.search || 'all') })
+const H = await place([{ item_id: item('卤肉饭'), qty: 1 }, { item_id: item('冰柠檬茶'), qty: 1 }], '沈')
+await ksTurnTo(kitchen, ticket(H))
+await api(desk, 'POST', `/merchant/order-items/${H.items.find(i => i.name === '卤肉饭').id}/rush`, {})
+await ticket(H).locator('[data-testid=ks-rush-flag]').waitFor()
+expect(asks.length > 0 && asks.every(q => q === `?ids=${H.id}`), `a new order and its rush read only its ticket: ${asks}`)
+asks.length = 0
+await kitchen.context().setOffline(true)
+const I = await place([{ item_id: item('卤肉饭'), qty: 1 }], '韩')
+await kitchen.waitForTimeout(500)
+await kitchen.context().setOffline(false)
+await ksTurnTo(kitchen, ticket(I))
+expect(asks.includes('all'), `once the line is back the whole board is read: ${asks}`)
+step(`${H.public_no} placed and rushed: only its ticket read; ${I.public_no} placed while the line was cut: the whole board read again, and it is there`)
+await finish([D, E, F, G, H, I])
 
 if (errors.length) throw new Error('page errors:\n' + errors.join('\n'))
 console.log('kitchen screen e2e passed')

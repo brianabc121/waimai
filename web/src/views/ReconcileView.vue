@@ -154,7 +154,7 @@ async function loadOnline() {
   const l = (await get<{ payments: Payment[] }>(`/merchant/branches/${bid}/reconcile/online?${q()}&channel=${filt.channel}&status=${filt.status}`)).payments
   if (fresh()) pays.value = l
 }
-onMounted(() => { choose('today'); void load() })
+onMounted(() => { choose('today') }) // the days set, the watch below reads them
 watch([from, to, tab, brandPick], () => { void load() })
 watch(filt, () => { void loadOnline().catch(e => (error.value = (e as Error).message)) })
 

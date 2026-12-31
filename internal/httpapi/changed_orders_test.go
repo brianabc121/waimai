@@ -63,6 +63,19 @@ func TestReadChangedOrders(t *testing.T) {
 			t.Fatalf("the rest of the board changed:\n%v\n%v", all, some)
 		}
 	}
+	// the kitchen's board is asked at its own address (docs/MERCHANT_PERF_DESIGN.md
+	// SD14); nobody drives, so nothing is said of who is at the store
+	board := fmt.Sprintf("/kitchen/branches/%d/board", f.branchID)
+	all, some := owner.want(200, "", "GET", board, nil), owner.want(200, "", "GET", board+"?ids="+fmt.Sprint(ids[1]), nil)
+	if got := at(some["orders"]); !reflect.DeepEqual(got, ids[1:2]) || !reflect.DeepEqual(some["orders"].([]any)[0], all["orders"].([]any)[1]) ||
+		some["target_minutes"] != all["target_minutes"] || some["riders_in"] != nil || all["riders_in"] == nil {
+		t.Fatalf("the kitchen, one order: %v", some)
+	}
+	// one that is not there: with it a rider may have left, so who is there is said
+	if some = owner.want(200, "", "GET", board+"?"+ask, nil); len(some["orders"].([]any)) != 1 || some["riders_in"] == nil {
+		t.Fatalf("the kitchen, one order and another store's: %v", some)
+	}
+	owner.want(422, "VALIDATION", "GET", board+"?ids=x", nil)
 	// gone from the list: it does not come back
 	owner.want(200, "", "POST", fmt.Sprintf("/merchant/orders/%d/cancel", ids[1]), map[string]any{"reason": "test"})
 	if got := at(owner.want(200, "", "GET", base+"/orders?scope=active&"+ask, nil)["orders"]); len(got) != 0 {
@@ -74,10 +87,11 @@ func TestReadChangedOrders(t *testing.T) {
 }
 
 // Whom a store's stream tells which order changed: those who may read the
-// store's orders. The rider and the customer hear a plain "read again".
+// store's orders, and the kitchen. The rider and the customer hear a plain
+// "read again".
 func TestStreamNamesOrdersToTheDesk(t *testing.T) {
 	f := newFixture(t)
-	owner, rider, cust := login(t, f.owner), login(t, f.rider), verifiedCustomer(t)
+	owner, kitchen, rider, cust := login(t, f.owner), login(t, f.kitchen), login(t, f.rider), verifiedCustomer(t)
 	id, token := f.order(t, cust)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
@@ -106,11 +120,13 @@ func TestStreamNamesOrdersToTheDesk(t *testing.T) {
 		return func() string { return next("refresh") }
 	}
 	desk := listen(owner, fmt.Sprintf("/merchant/branches/%d/events", f.branchID))
+	pass := listen(kitchen, fmt.Sprintf("/merchant/branches/%d/events", f.branchID))
 	road := listen(rider, fmt.Sprintf("/merchant/branches/%d/events", f.branchID))
 	home := listen(cust, "/customer/orders/"+token+"/events")
 	owner.want(200, "", "POST", fmt.Sprintf("/merchant/orders/%d/accept", id), map[string]any{})
-	if got := desk(); got != fmt.Sprintf(`{"n":1,"orders":[%d]}`, id) {
-		t.Errorf("the desk heard %s", got)
+	want := fmt.Sprintf(`{"n":1,"orders":[%d]}`, id)
+	if a, b := desk(), pass(); a != want || b != want {
+		t.Errorf("the desk heard %s, the kitchen %s", a, b)
 	}
 	if a, b := road(), home(); a != `{"n":1}` || b != `{"n":1}` {
 		t.Errorf("the rider heard %s, the customer %s", a, b)

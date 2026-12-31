@@ -72,22 +72,22 @@ async function loadBill(sessionId: number): Promise<boolean> {
   return true
 }
 const { online, refreshNow } = useLive(() => `${base}/events`, async () => {
-  const r = await get<{ tables: DiningTable[] }>(`${base}/tables`)
-  tables.value = r.tables
+  // the queue holds tables through the day: they come with the tables (review 5b80f72 F02-16)
+  const r = await get<{ tables: DiningTable[]; holds?: Record<string, string> }>(`${base}/tables?desk=1`)
+  tables.value = r.tables; holds.value = r.holds ?? {}
   loaded.value = true
   const tb = tables.value.find(x => x.id === sel.value)
   if (tb?.session && bill.value?.session_id === tb.session.id && bill.value.status === 'open') await loadBill(tb.session.id).catch(() => {})
   else if (tb?.session && bill.value?.session_id !== tb.session.id) await loadBill(tb.session.id).catch(() => {})
   else if (!tb?.session && screen.value === 'tables') bill.value = null
-  // the queue holds tables through the day: read them again (review 5b80f72 F02-16)
-  if (loadedDesk) void loadDesk(true)
 }, { quiet: true, told: true })
-let loadedDesk = false
+// what the desk offers to tap: the settings, what sells most, what staff often
+// write. Worked out of 30 days, so read as the page opens and after an order
+// sent from here, not at every notice (docs/MERCHANT_PERF_DESIGN.md SD16)
 async function loadDesk(quiet = false) {
   try {
-    const r = await get<{ presets: DinePresets; top: number[]; holds?: Record<string, string>; usual?: UsualNotes }>(`${base}/dine-desk`)
-    presets.value = r.presets; top.value = r.top; holds.value = r.holds ?? {}; usual.value = r.usual ?? {}
-    loadedDesk = true
+    const r = await get<{ presets: DinePresets; top: number[]; usual?: UsualNotes }>(`${base}/dine-desk`)
+    presets.value = r.presets; top.value = r.top; usual.value = r.usual ?? {}
   } catch (e) { if (!quiet) error.value = (e as Error).message }
 }
 onMounted(() => { void loadDesk(); void loadStaffMemory() })
@@ -209,6 +209,7 @@ function back() { screen.value = 'tables'; again.value = null; void refreshNow()
 function onSent(b: Bill, n: number) {
   bill.value = b
   flash(t('dd.sent_ok', { t: b.table_name, n }))
+  void loadDesk(true)
   if (!presets.value?.stay_after_send) back()
   else void refreshNow()
 }

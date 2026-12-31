@@ -52,6 +52,7 @@ const EVERY = 45000
 let path: string | null = null
 let timer: number | undefined
 let dropping: number | undefined // dropHere's moment of grace
+let carried = false // another request says it every so often (hereAs), so no timer here
 let wired = false
 let refused = '' // a path the server said no to: quiet until the page moves elsewhere
 
@@ -72,18 +73,20 @@ function send(p: string, away: boolean) {
   }).then(r => { if (r.status === 401 || r.status === 403 || r.status === 404) refused = p }, () => {})
 }
 
-function beat() {
+// now: also where another request says it every so often (at the start, and
+// after another page of the person's said "away")
+function beat(now = false) {
   window.clearTimeout(timer)
   if (!path || path === refused || document.visibilityState !== 'visible') return
-  send(path, false)
-  timer = window.setTimeout(beat, EVERY)
+  if (!carried || now) send(path, false)
+  if (!carried) timer = window.setTimeout(() => beat(), EVERY)
 }
 
 // Another tab of the same person may still be in view: a tab that goes away
 // tells the others, and one in view says "here" again a moment later, after
 // the "away" has landed.
 const tabs = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('hippo-here') : null
-if (tabs) tabs.onmessage = e => { if (e.data === path) window.setTimeout(beat, 1500) }
+if (tabs) tabs.onmessage = e => { if (e.data === path) window.setTimeout(() => beat(true), 1500) }
 
 function away() {
   window.clearTimeout(timer)
@@ -92,20 +95,23 @@ function away() {
 
 // keepHere keeps saying that this page's person is here, at the address of
 // their kind (the customer, a store's back office, the workbench, the
-// platform), while the page is in view; null stops (and says away).
-export function keepHere(p: string | null) {
+// platform), while the page is in view; null stops (and says away). With
+// `by`, a request the page makes now and then anyway says it (hereAs): this
+// only starts and ends it.
+export function keepHere(p: string | null, by = false) {
   window.clearTimeout(dropping)
   if (p === path) return
   if (path && path !== refused) { send(path, true); tabs?.postMessage(path) }
   path = p
+  carried = by
   refused = ''
   if (!wired && typeof document !== 'undefined') {
     wired = true
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') beat(); else away() })
     window.addEventListener('pagehide', away)
-    window.addEventListener('pageshow', () => beat())
+    window.addEventListener('pageshow', () => beat(true))
   }
-  beat()
+  beat(true)
 }
 
 // dropHere stops what keepHere(p) started, unless another page's part took
@@ -116,4 +122,10 @@ export function dropHere(p: string) {
   if (path !== p) return
   window.clearTimeout(dropping)
   dropping = window.setTimeout(() => { if (path === p) keepHere(null) }, 1000)
+}
+
+// hereAs is the header with which another request says that this page is here,
+// at the address keepHere keeps; none while the page is out of view.
+export function hereAs(p: string): Record<string, string> {
+  return p === path && p !== refused && document.visibilityState === 'visible' ? { 'X-Here': page } : {}
 }

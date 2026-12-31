@@ -49,7 +49,7 @@ function pl() {
 const rings = computed(() => drawn.value.map(z => ({ id: z.id, zone: z, ring: pl().ring(z.polygon) })))
 
 async function load() {
-  const m = await get(`/merchant/branches/${bid}/menu`)
+  const m = await get(`/merchant/branches/${bid}/setup`)
   branch.value = m.branch; zones.value = m.zones
 }
 

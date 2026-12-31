@@ -52,8 +52,10 @@ async function load() {
       if (range() !== asked) return
     }
     report.value = r; error.value = ''
-    if (who.value === null || !r.riders.some(x => x.id === who.value)) who.value = r.riders[0]?.id ?? null
-    await loadDetail()
+    const next = who.value !== null && r.riders.some(x => x.id === who.value) ? who.value : r.riders[0]?.id ?? null
+    // another rider: the watch below reads theirs
+    if (next !== who.value) who.value = next
+    else await loadDetail()
   } catch (e) { if (mine === seq) error.value = (e as Error).message }
 }
 let dseq = 0
@@ -68,7 +70,7 @@ async function loadDetail() {
     openDays.value = new Set(d.days.length ? [d.days[d.days.length - 1].day] : [])
   } catch (e) { if (mine === dseq) error.value = (e as Error).message }
 }
-onMounted(load)
+// the period bar sets the days as the page opens, and this reads them
 watch([from, to, shift], load)
 watch(who, loadDetail)
 

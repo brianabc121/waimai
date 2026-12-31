@@ -6,7 +6,7 @@ import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import ZoneTag from './ZoneTag.vue'
 import '../officeStrings'
-import { ApiError, get, patch, post, put } from '../api'
+import { ApiError, get, once, patch, post, put } from '../api'
 import { both, extend, money, pick, t, toMajor, toMinor } from '../i18n'
 import { can, currentRole, isOwner, reloadUser, session, storeCountry } from '../session'
 import { isPhoneCheck, phoneApiText } from '../phoneMsg'
@@ -114,8 +114,8 @@ extend({
 
 async function load() {
   if (!listing.value && can('mall')) void get(`/merchant/branches/${bid}/mall`).then(setListing).catch(() => null)
-  void get<StoreHQSettings>(`/merchant/branches/${bid}/hq-settings`).then(x => { hqs.value = x }).catch(() => null)
-  const m = await get(`/merchant/branches/${bid}/menu`)
+  void once<StoreHQSettings>(`/merchant/branches/${bid}/hq-settings`).then(x => { hqs.value = x }).catch(() => null)
+  const m = await get(`/merchant/branches/${bid}/setup`)
   const b: Branch = m.branch
   branch.value = b; zones.value = m.zones; stations.value = m.stations
   modes.value = b.service_modes?.length ? [...b.service_modes] : ['delivery', 'pickup']

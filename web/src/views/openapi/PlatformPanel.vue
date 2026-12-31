@@ -9,6 +9,7 @@ import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { ApiError, del, get, post, put } from '../../api'
 import { money, t, whenText } from '../../i18n'
 import { tick } from '../../tick'
+import type { GoodName, GoodNames } from '../../types'
 import './platformStrings'
 
 interface Binding {
@@ -26,7 +27,6 @@ interface Unmatched {
   lines: number; qty: number; orders: number; last_at: string
 }
 interface ItemMap { brand_id: number; brand: string; platform_id: number; platform: string; ref: string; item_id: number; item: string; code: string; by: string; created_at: string }
-interface Good { id: number; name: string; code: string }
 
 const props = defineProps<{ bid: number; twoStep: boolean; currency: string }>()
 const error = ref(''), notice = ref('')
@@ -72,7 +72,7 @@ function today(b: Binding) {
 
 // ---- 未对应商品 and the numbers known ----
 const unmatched = ref<Unmatched[]>([]), days = ref(30), maps = ref<ItemMap[]>([])
-const goods = ref<Good[]>([])
+const goods = ref<GoodName[]>([])
 const pick = reactive<Record<string, number>>({})
 const ukey = (u: Unmatched) => `${u.brand_id}:${u.platform_id}:${u.ref || 'n:' + u.name}`
 async function loadUnmatched() {
@@ -84,9 +84,8 @@ async function loadUnmatched() {
 }
 async function loadGoods() {
   try {
-    const r = await get<{ categories: { items: (Good & { kind?: string; archived?: boolean })[] }[] }>(`/merchant/branches/${props.bid}/menu`)
-    const seen = new Set<number>()
-    goods.value = r.categories.flatMap(c => c.items).filter(i => (i.kind ?? 'goods') === 'goods' && !i.archived && !seen.has(i.id) && seen.add(i.id))
+    const r = await get<{ categories: GoodNames[] }>(`/merchant/branches/${props.bid}/good-names`)
+    goods.value = r.categories.flatMap(c => c.items).filter(i => i.kind === 'goods')
   } catch { /* the select stays empty */ }
 }
 const busy = ref('')

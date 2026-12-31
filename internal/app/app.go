@@ -325,6 +325,10 @@ type Event struct {
 	// CustomerID is for what a customer hears about wherever they are on the
 	// site: a message or a call from the rider.
 	CustomerID int64 `json:"c,omitempty"`
+	// RiderTalk is the store whose customer and rider wrote to each other
+	// about OrderID: its read-only page of these conversations hears of it,
+	// its other pages do not (docs/MERCHANT_PERF_DESIGN.md SD12).
+	RiderTalk int64 `json:"rt,omitempty"`
 	// GroupID is for the pages of one customer group, GroupBranch for the
 	// store's group desk (docs/CUSTOMER_GROUP_DESIGN.md §17.1).
 	GroupID     int64 `json:"g,omitempty"`

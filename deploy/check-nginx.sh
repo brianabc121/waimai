@@ -17,7 +17,7 @@ clean() {
   rm -rf "$tmp"
 }
 trap clean EXIT
-fail() { echo "FAIL: $*"; docker logs --tail 20 "$id-web" 2>&1 || true; exit 1; }
+fail() { echo "FAIL: $*"; docker logs --tail 60 "$id-web" 2>&1 || true; exit 1; }
 ok() { echo "ok: $*"; }
 
 for _ in 1 2 3; do docker image inspect "$image" >/dev/null 2>&1 && break; docker pull -q "$image" || sleep 5; done

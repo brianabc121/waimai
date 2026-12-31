@@ -768,6 +768,8 @@ func (s *Server) Router() *gin.Engine {
 
 	// merchant configuration
 	auth.GET("/merchant/branches/:bid/menu", s.adminMenu)
+	auth.GET("/merchant/branches/:bid/setup", s.storeSetup)
+	auth.GET("/merchant/branches/:bid/good-names", s.goodNames)
 	auth.POST("/merchant/branches/:bid/categories", s.menuChanged, s.saveCategory)
 	auth.PUT("/merchant/branches/:bid/categories/:id", s.menuChanged, s.saveCategory)
 	auth.POST("/merchant/branches/:bid/items", s.menuChanged, s.saveItem)

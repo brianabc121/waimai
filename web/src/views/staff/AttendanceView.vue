@@ -50,7 +50,8 @@ const range = computed(() => !day.value ? ['', ''] : mode.value === 'day' ? [day
 // the wrong day). Only the last read counts.
 let guessed = '', seq = 0
 async function load() {
-  if (!day.value) { day.value = today.value; guessed = day.value }
+  // the watch below reads the day set here
+  if (!day.value) { day.value = guessed = today.value; return }
   const [from, to] = range.value
   const mine = ++seq
   try {
@@ -65,8 +66,8 @@ async function load() {
     data.value = d; error.value = ''
   } catch (e) { if (mine === seq) error.value = (e as Error).message }
 }
-onMounted(load)
 watch([mode, day], load)
+onMounted(load)
 // People at work keep counting: refresh every minute.
 useEvery(60000, load)
 

@@ -12,35 +12,48 @@ import { feeBarText } from '../feeLock'
 import { feeRefused } from '../feeRefused'
 import { aboutOrders } from '../live'
 import { t } from '../i18n'
+import type { Badges } from '../badges'
 import { can, currentHQ, currentRole, hqCan, reloadUser, session } from '../session'
 import { dayOf } from './staff/time'
 
 // store: a store's back office; hq: the head office; work: the workbench
-const props = defineProps<{ mode: 'store' | 'hq' | 'work' }>()
+// in a store's back office the state comes with the menu's numbers (`told`,
+// badges.ts), and `ask` asks for it now
+const props = defineProps<{ mode: 'store' | 'hq' | 'work'; told?: Badges['fees']; ask?: () => Promise<unknown> }>()
 const route = useRoute()
 
 const merchant = computed(() => props.mode === 'hq' ? currentHQ()?.merchant_id ?? 0 : currentRole()?.merchant_id ?? 0)
 const lock = computed<FeeLock | null>(() => (props.mode === 'hq' ? currentHQ()?.fee_lock : currentRole()?.fee_lock) ?? null)
 const sees = computed(() => props.mode === 'hq' ? !!currentHQ() : props.mode === 'store' && !!session.branchId && can('bills'))
-const path = computed(() => !sees.value ? null : props.mode === 'hq' ? `/hq/${merchant.value}/fees/state` : `/merchant/branches/${session.branchId}/fees/state`)
+const path = computed(() => !sees.value ? null : props.mode === 'hq' ? `/hq/${merchant.value}/fees/state` : null)
 
 const state = ref<FeeState | null>(null)
 let readAt = 0, soon = 0
 async function read() {
+  readAt = Date.now()
+  if (props.ask) { await props.ask(); return }
   const p = path.value
   if (!p) { state.value = null; return }
-  readAt = Date.now()
   try { const s = await get<FeeState>(p); if (p === path.value) state.value = s } catch { /* the bar keeps what it has */ }
 }
 // again when the store changes, when the sign-in says something else, when
 // a write was refused, on a hint of the stream, and on a new page if the
 // last read is a minute old
 const later = () => { clearTimeout(soon); soon = window.setTimeout(read, 2500) }
-watch(path, () => { state.value = null; void read() }, { immediate: true })
+watch(path, () => { state.value = null; if (!props.ask) void read() }, { immediate: true })
+watch(() => session.branchId, () => { state.value = null; if (props.ask) void read() })
+watch(() => props.told, v => {
+  if (!v) return
+  readAt = Date.now()
+  state.value = sees.value ? v.state ?? null : null
+  const locked = v.state?.locked ?? v.locked
+  if (locked !== undefined && locked !== !!lock.value) void reloadUser()
+})
 watch(() => [lock.value?.due, lock.value?.since, feeRefused.lock], later)
 watch(() => route.path, () => { if (Date.now() - readAt > 60000) void read() })
 // Most pages have no stream of their own and hear no hint: while the page
-// is in view the bar looks again every half minute, and has the sign-in
+// is in view the bar looks again every half minute (in a store's back office
+// the menu's numbers bring it), and has the sign-in
 // read again when that no longer says what the server does (stopped, or
 // working again)
 const LOOK = 30000
@@ -63,7 +76,7 @@ async function look() {
 }
 // (an order's own changes are left to the next look)
 const hint = (e: Event) => { if (!aboutOrders(e)) later() }
-onMounted(() => { window.addEventListener('live-refresh', hint); tick = window.setInterval(look, LOOK) })
+onMounted(() => { window.addEventListener('live-refresh', hint); if (!props.ask) tick = window.setInterval(look, LOOK) })
 onBeforeUnmount(() => { window.removeEventListener('live-refresh', hint); clearTimeout(soon); clearInterval(tick) })
 
 const bar = computed(() => feeBarOf(lock.value, state.value))

@@ -81,8 +81,7 @@ onMounted(async () => {
   // before the first shift starts, the running shift day is still yesterday's
   day.value = typeof route.query.day === 'string' && /^\d{4}-\d\d-\d\d$/.test(route.query.day) ? route.query.day
     : workShifts.value?.now?.shift_day ?? today.value
-  choose('month')
-  void load()
+  choose('month') // the days set, the watch below reads them
 })
 watch([day, from, to, mode, brandPick], () => { void load() })
 const setMode = (k: 'day' | 'range') => router.replace({ query: k === 'range' ? { mode: k } : {} })

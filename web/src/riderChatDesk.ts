@@ -9,8 +9,9 @@ export interface RiderChatRow {
   rider: string; rider_id: number; last_kind: string; last_text: string; last_sender: string; last_at: string
   count: number; state: 'delivering' | 'open' | 'closed'; closes_at: string | null; missed: number; reports: number
 }
-export interface RiderChatList { chats: RiderChatRow[]; total: number; riders?: { id: number; name: string }[]; reported: number }
-export interface RiderChatQuery { q?: string; state?: '' | 'active' | 'closed'; missed?: boolean; reported?: boolean; rider?: number; page?: number; brand?: number | null; branch_id?: number; page_size?: number }
+export interface RiderChatList { chats: RiderChatRow[]; total: number; riders?: { id: number; name: string }[]; reported: number
+  counts?: { active: number; closed: number; missed: number } }
+export interface RiderChatQuery { q?: string; state?: '' | 'active' | 'closed'; missed?: boolean; reported?: boolean; rider?: number; page?: number; brand?: number | null; branch_id?: number; page_size?: number; counts?: boolean }
 export interface RiderChatReportRow { id: number; reported_by: 'customer' | 'rider'; reason: string; detail: string; created_at: string; resolved_at: string | null }
 export interface AdminRiderChat extends RiderChat { branch_id: number; reports: RiderChatReportRow[]; chat_off: boolean }
 
@@ -25,6 +26,7 @@ function qs(f: RiderChatQuery): string {
   if (f.brand) p.set('brand', String(f.brand))
   if (f.branch_id) p.set('branch_id', String(f.branch_id))
   if (f.page_size) p.set('page_size', String(f.page_size))
+  if (f.counts) p.set('counts', '1')
   const s = p.toString()
   return s ? '?' + s : ''
 }

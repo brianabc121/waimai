@@ -51,8 +51,12 @@ export const aboutOrders = (e: Event) => !!(e as CustomEvent<{ orders?: number[]
 // reads only when the heartbeat says that a hint was missed, and every five
 // minutes. As a function: whether that holds of what it shows now. Leave it
 // out when not sure: the screen polls as before.
+// `aside`: the screen shows nothing of the orders (messages, checklists): a
+// hint that names only orders is passed on and reads nothing here
+// (docs/MERCHANT_PERF_DESIGN.md SD15). `hint`: the name of a hint of its own
+// it also reads again at, one the store's other pages do not hear of.
 export function useLive(url: () => string | null, refresh: () => Promise<void> | void,
-  opt: { quiet?: boolean; every?: number; orders?: (ids: number[]) => Promise<void>; told?: boolean | (() => boolean) } = {}) {
+  opt: { quiet?: boolean; every?: number; orders?: (ids: number[]) => Promise<void>; told?: boolean | (() => boolean); aside?: boolean; hint?: string } = {}) {
   const online = ref(true)
   const lastSync = ref<Date | null>(null)
   // what the latest read failed with; empty after a good one
@@ -138,7 +142,7 @@ export function useLive(url: () => string | null, refresh: () => Promise<void> |
       // the one before did not arrive: everything
       const ids = n === seen + 1 && orders?.length ? orders : undefined
       seen = n
-      void hinted(opt.orders && ids)
+      if (!opt.aside || !ids) void hinted(opt.orders && ids)
       window.dispatchEvent(new CustomEvent('live-refresh', { detail: { orders: ids } }))
     })
     // the heartbeat: a hint that did not arrive is made up for now
@@ -150,6 +154,7 @@ export function useLive(url: () => string | null, refresh: () => Promise<void> |
       seen = b.n
       void hinted()
     })
+    if (opt.hint) es.addEventListener(opt.hint, () => { void hinted() })
     // "正在输入…" carries its data and needs no read (im/typing.ts)
     es.addEventListener('typing', e => {
       try { window.dispatchEvent(new CustomEvent('live-typing', { detail: JSON.parse((e as MessageEvent).data) })) } catch { /* only a hint */ }

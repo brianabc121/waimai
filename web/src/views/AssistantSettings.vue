@@ -15,7 +15,7 @@ import KnowledgeTab from './assist/KnowledgeTab.vue'
 import WeeklyTab from './assist/WeeklyTab.vue'
 import { STORE_INTENTS, intentName, saveStoreAssistant, storeAssistTry, storeAssistant, storeAssistStats, storeMemoryPeople,
   type AssistFAQ, type AssistPlatform, type AssistSettings, type AssistStats, type AssistTryLine, type AssistTryOut, type MemoryPerson } from '../assist'
-import { get } from '../api'
+import { once } from '../api'
 import { fmtSetting, type StoreHQSettings } from '../hqSettings'
 
 const bid = session.branchId!
@@ -36,7 +36,7 @@ async function load() {
     set.value = r.settings; platform.value = r.platform; faqs.value = r.faqs ?? []
     kept.value = JSON.stringify(r.settings)
   } catch (e) { error.value = (e as Error).message }
-  hqs.value = await get<StoreHQSettings>(`/merchant/branches/${bid}/hq-settings`).catch(() => null)
+  hqs.value = await once<StoreHQSettings>(`/merchant/branches/${bid}/hq-settings`).catch(() => null)
   stats.value = await storeAssistStats(bid).catch(() => null)
 }
 onMounted(load)

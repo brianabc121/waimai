@@ -449,15 +449,19 @@ func (a *App) StaffHandoffChecked(ctx context.Context, orderID int64, typed stri
 // KitchenBoard returns accepted orders that have not left the store, plus
 // orders cancelled in the last 10 minutes after acceptance so that the kitchen
 // sees a "cancelled" notice instead of a ticket silently disappearing.
-func (a *App) KitchenBoard(ctx context.Context, branchID int64) ([]*Order, error) {
+func (a *App) KitchenBoard(ctx context.Context, branchID int64, ids ...int64) ([]*Order, error) {
+	only, args := "", []any{branchID}
+	if len(ids) > 0 {
+		only, args = ` AND o.id = ANY($2)`, append(args, ids)
+	}
 	// only goods orders are made in the kitchen: goods sold on a service
 	// order are handed over there and then (docs/ORDER_KIND_DESIGN.md K1)
 	orders, err := queryOrders(ctx, a.DB, `o.branch_id=$1 AND o.kind = 'goods' AND (
 		(o.acceptance_status='accepted' AND o.fulfillment_status IN ('none','awaiting_handoff','awaiting_pickup')
 			AND (o.release_at IS NULL OR o.release_at <= now()))
 		OR (o.acceptance_status='cancelled' AND o.accepted_at IS NOT NULL AND o.closed_at > now() - interval '10 minutes'
-			AND (o.release_at IS NULL OR o.release_at <= o.closed_at)))
-		ORDER BY o.accepted_at`, branchID)
+			AND (o.release_at IS NULL OR o.release_at <= o.closed_at)))`+only+`
+		ORDER BY o.accepted_at`, args...)
 	if err != nil {
 		return nil, err
 	}

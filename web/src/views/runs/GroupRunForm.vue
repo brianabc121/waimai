@@ -15,7 +15,7 @@ import { brandsHere, multiBrand } from '../../brands'
 import { addDays, atZone, dayLabel, dayOf, hm, todayIn } from '../../service'
 import type { DeliveryTerms } from '../../addresses'
 import type { Picked } from '../../picked'
-import type { Branch, Category, Item } from '../../types'
+import type { Branch, GoodName, GoodNames } from '../../types'
 import { codeName, editRun, getRun, payCodes, runError, runGoods, runOrders, runTitle, startRun, type GroupRun, type GroupRunIn, type PayCode, type RunMode } from '../../groupRuns'
 import { storeURL } from '../../site'
 import { listPlaces, type RunPlace } from '../../runPlaces'
@@ -28,7 +28,7 @@ const router = useRouter(), route = useRoute()
 const editing = computed(() => !!props.id)
 
 const branch = ref<Branch | null>(null)
-const goods = ref<Item[]>([])
+const goods = ref<GoodName[]>([])
 const codes = ref<PayCode[]>([])
 const was = ref<GroupRun | null>(null)
 const locked = ref(false)
@@ -122,9 +122,9 @@ watch(() => f.day, (d, old) => {
 
 onMounted(async () => {
   try {
-    const m = await get<{ branch: Branch; categories: Category[] }>(`/merchant/branches/${bid}/menu`)
+    const [m, g] = await Promise.all([get<{ branch: Branch }>(`/merchant/branches/${bid}/setup`), get<{ categories: GoodNames[] }>(`/merchant/branches/${bid}/good-names`)])
     branch.value = m.branch
-    goods.value = m.categories.flatMap(c => c.items).filter(i => i.published)
+    goods.value = g.categories.flatMap(c => c.items).filter(i => i.published)
     void payCodes(bid).then(c => { codes.value = c }).catch(() => null)
     places.value = await listPlaces(bid).catch(() => [])
     if (props.id) {
@@ -167,7 +167,7 @@ const found = computed(() => {
   return goods.value.filter(i => !had.has(i.id) && (!sold.value || sold.value.has(i.id)) && (!w || i.name.toLowerCase().includes(w) || i.name_en.toLowerCase().includes(w))).slice(0, 8)
 })
 const lockedItem = (id: number) => locked.value && !!was.value?.items.some(i => i.item_id === id)
-function addItem(i: Item) { f.items.push({ item_id: i.id, name: i.name, cap: '' }); q.value = '' }
+function addItem(i: GoodName) { f.items.push({ item_id: i.id, name: i.name, cap: '' }); q.value = '' }
 function dropItem(id: number) { f.items = f.items.filter(i => i.item_id !== id) }
 const picture = computed(() => {
   const first = f.some ? f.items[0] : null

@@ -2,7 +2,7 @@
 // data, search, typing suggestions, favourites, the stickers that messages
 // name, emoji, and the store membership's state that locks the GIFs.
 import { reactive } from 'vue'
-import { ApiError, del, get, post } from './api'
+import { ApiError, del, get, once, post } from './api'
 import { extend, intlTag, t } from './i18n'
 
 export interface StickerView {
@@ -163,7 +163,7 @@ export const emojiGroups: { key: string; list: string[] }[] = [
 export const memberBrief = reactive<{ bid: number; state: MembershipState | null; at: number }>({ bid: 0, state: null, at: 0 })
 export async function loadMemberBrief(bid: number, fresh = false): Promise<MembershipState | null> {
   if (!fresh && memberBrief.bid === bid && memberBrief.state && Date.now() - memberBrief.at < 300000) return memberBrief.state
-  const s = await get<MembershipState>(`/merchant/branches/${bid}/membership/brief`).catch(() => null)
+  const s = await once<MembershipState>(`/merchant/branches/${bid}/membership/brief`).catch(() => null)
   if (s) Object.assign(memberBrief, { bid, state: s, at: Date.now() })
   return s
 }

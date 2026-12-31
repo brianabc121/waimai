@@ -45,7 +45,7 @@ async function load() {
   }
 }
 let loadFailed = false
-const { refreshNow } = useLive(() => `${base}/events`, load, { quiet: true })
+const { refreshNow } = useLive(() => `${base}/events`, load, { quiet: true, aside: true })
 watch(day, (v, old) => { if (old) void refreshNow() })
 
 const tz = computed(() => board.value?.timezone ?? 'Asia/Manila')

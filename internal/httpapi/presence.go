@@ -57,15 +57,19 @@ func (s *Server) staffHere(c *gin.Context) {
 	if !ok || !bind(c, &in) {
 		return
 	}
+	reply(c, gin.H{"ok": true}, s.App.HereOn(c, s.staffSeats(c, bid), in.Page, in.Away))
+}
+
+// staffSeats are the seats of someone with a store's back office in view.
+func (s *Server) staffSeats(c *gin.Context, bid int64) []string {
 	u := currentUser(c)
-	seats := []string{app.UserSeat(u.ID)}
 	// the platform looking at a store's back office is not the store; nor is
 	// a workbench sign-in, which answers no messages (permError says no)
-	if u.RoleIn(bid) != "" {
-		may := func(p []string) bool { return permError(c, bid, p) == nil }
-		seats = app.StaffSeats(u.ID, bid, may(pChat), may(pSupport), may(pHire))
+	if u.RoleIn(bid) == "" {
+		return []string{app.UserSeat(u.ID)}
 	}
-	reply(c, gin.H{"ok": true}, s.App.HereOn(c, seats, in.Page, in.Away))
+	may := func(p []string) bool { return permError(c, bid, p) == nil }
+	return app.StaffSeats(u.ID, bid, may(pChat), may(pSupport), may(pHire))
 }
 
 func (s *Server) workHere(c *gin.Context) {
