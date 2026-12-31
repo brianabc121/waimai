@@ -9,7 +9,8 @@ import HiringDesk from './HiringDesk.vue'
 
 const props = defineProps<{ id: string }>()
 const desk = ref<InstanceType<typeof HiringDesk> | null>(null)
-useLive(() => '/customer/events', () => void desk.value?.load(), { quiet: true })
+useLive(() => '/customer/events', () => void desk.value?.load(),
+  { quiet: true, told: () => !desk.value?.error, whole: 2 * 60_000, about: c => c === `hiring:${Number(props.id)}` })
 </script>
 
 <template>

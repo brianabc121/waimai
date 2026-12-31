@@ -313,4 +313,6 @@ func TestOpsChatRefused(t *testing.T) {
 	r.ChatFirst = 0
 	_, err = a.AdminSaveOpsRules(ctx, opsAdmin(t), r)
 	wantCode(t, err, "VALIDATION")
+
+	inboxShaken(t, eve, app.InboxOps)
 }

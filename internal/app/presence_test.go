@@ -259,6 +259,10 @@ func TestPresenceRiderAndDeal(t *testing.T) {
 	if p := deal(seller); p == nil {
 		t.Fatal("the seller who blocked still sees the buyer")
 	}
+
+	inboxShaken(t, cid, app.InboxRider)
+	inboxShaken(t, buyer, app.InboxDeal)
+	inboxShaken(t, seller, app.InboxDeal)
 }
 
 // TestPresenceApplicants: a store's list of applications says whether each

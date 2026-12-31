@@ -34,7 +34,8 @@ onMounted(async () => {
   await load(); ready.value = true
   live.reconnect()
 })
-const live = useLive(() => ready.value ? '/customer/events' : null, load)
+// a hint about another conversation reads nothing here; one that is well is not asked by the clock (docs/IM_PERF_DESIGN.md LT7)
+const live = useLive(() => ready.value ? '/customer/events' : null, load, { quiet: true, told: () => !error.value, whole: 2 * 60_000, about: c => c === `yp:${id}` })
 
 const pic = computed(() => v.value ? avatarOf(v.value.other) : '')
 const writable = computed(() => !!v.value && v.value.open && !v.value.blocked && !v.value.blocked_me && !v.value.gone && !v.value.moved)

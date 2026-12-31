@@ -3,6 +3,8 @@ package httpapi_test
 import (
 	"context"
 	"fmt"
+	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -21,8 +23,25 @@ func TestCustomerInbox(t *testing.T) {
 		t.Helper()
 		in := c.want(200, "", "GET", "/customer/inbox"+q, nil)
 		var rows []map[string]any
+		byName := q + "?conv=notices&conv=dm:987654321"
+		if q != "" {
+			byName = q + "&conv=notices&conv=dm:987654321"
+		}
 		for _, r := range list(in, "rows") {
-			rows = append(rows, r.(map[string]any))
+			m := r.(map[string]any)
+			rows = append(rows, m)
+			key, _ := m["key"].(string)
+			if key == "" {
+				key = fmt.Sprintf("%.0f", m["id"])
+			}
+			byName += fmt.Sprintf("&conv=%s:%s", m["kind"], key)
+		}
+		// the rows by name and the number alone (docs/IM_PERF_DESIGN.md LT9)
+		if some := c.want(200, "", "GET", "/customer/inbox"+byName, nil); !reflect.DeepEqual(some, in) {
+			t.Fatalf("%s:\n%v\nthe whole list:\n%v", byName, some, in)
+		}
+		if u := c.want(200, "", "GET", "/customer/unread"+q, nil); u["total"] != in["unread"] {
+			t.Fatalf("the number alone%s: %v, the list's %v", q, u, in["unread"])
 		}
 		return in, rows
 	}
@@ -170,4 +189,13 @@ func TestCustomerInbox(t *testing.T) {
 		t.Fatalf("own page: %v", rows)
 	}
 	cust.want(404, "NOT_FOUND", "GET", "/customer/inbox?site=no-such-store-"+uniq("x"), nil)
+	cust.want(404, "NOT_FOUND", "GET", "/customer/unread?site=no-such-store-"+uniq("x"), nil)
+
+	// rows by name: someone else's are not there, a rider's of an order that is not theirs neither
+	if in := other.want(200, "", "GET", fmt.Sprintf("/customer/inbox?conv=store:%v&conv=rider:HM0000000000", fID), nil); len(list(in, "rows")) != 0 {
+		t.Fatalf("someone else's row: %v", in)
+	}
+	cust.want(422, "VALIDATION", "GET", "/customer/inbox?conv=store:abc", nil)
+	cust.want(422, "VALIDATION", "GET", "/customer/inbox?"+strings.Repeat("conv=dm:1&", 41), nil)
+	newClient(t).want(403, "PHONE_NOT_VERIFIED", "GET", "/customer/inbox?conv=support", nil)
 }

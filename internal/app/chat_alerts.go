@@ -176,7 +176,7 @@ func (a *App) pushCustomer(ctx context.Context, customerID int64, m PushMessage)
 		return nil
 	}
 	m.Icon = customerPushIcon
-	if u, err := a.inboxUnread(ctx, customerID); err == nil {
+	if u, err := a.inboxUnread(ctx, customerID, nil); err == nil {
 		m.Badge = &u.Total
 	}
 	var sent int

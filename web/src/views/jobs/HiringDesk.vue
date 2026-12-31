@@ -35,7 +35,7 @@ watch(() => props.id, () => {
   void load()
 })
 onMounted(load)
-defineExpose({ load })
+defineExpose({ load, error })
 
 const at = computed(() => hiringDeal(props.id))
 const card = computed(() => app.value?.card ?? null)

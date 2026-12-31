@@ -19,6 +19,7 @@ import { messageText, type Message } from './views/me/me'
 import './views/me/messageStrings' // the texts of the notices messageText reads: here and not in me.ts, see there
 import { ownSite, ownSlug } from './site'
 import type { Presence } from './presence'
+import { convId } from './im/inboxRows'
 import './cardSends' // the store's offer line
 
 // hiring: an application to the customer's own job (docs/OPEN_HIRING_DESIGN.md §9)
@@ -39,18 +40,19 @@ export interface InboxRow {
 export interface Inbox { rows: InboxRow[]; unread: number; archived_unread: number; pins: number }
 export interface InboxPrefIn { pin?: boolean; mute?: '8h' | '1w' | 'always' | 'off'; archive?: boolean; unread?: boolean; delete?: boolean }
 
+export { convId, convKey, fullKey, mergeInbox } from './im/inboxRows'
+
 // On a store's own page the inbox keeps to that store (§5.9).
 const site = () => ownSite() ? `?site=${encodeURIComponent(ownSlug())}` : ''
 export const loadInbox = () => get<Inbox>('/customer/inbox' + site())
-// convId is a conversation as the customer's pages and the server name it:
-// its number, or a rider chat's order number
-export const convId = (r: { id: number; key?: string }) => r.key || String(r.id)
+// loadInboxRows reads these rows alone (their convKey), with the numbers of
+// the whole list: the ones a hint named (docs/IM_PERF_DESIGN.md LT9). One
+// that does not come back is not on the list (any more).
+export const INBOX_ROWS_MOST = 40
+export const loadInboxRows = (keys: string[]) => get<Inbox>('/customer/inbox?' + [...(ownSite() ? [`site=${encodeURIComponent(ownSlug())}`] : []), ...keys.map(k => `conv=${encodeURIComponent(k)}`)].join('&'))
 export const setInboxPref = (r: InboxRow, body: InboxPrefIn) => put<Inbox>(`/customer/inbox/${r.kind}/${convId(r)}${site()}`, body)
 // 全部标为已读 (docs/READ_RECEIPT_DESIGN.md §9): the list in view, the archive or the rest
 export const readAllInbox = (archived: boolean) => post<Inbox>('/customer/inbox/read-all' + site(), { archived })
-
-// the key a conversation's draft is kept under on this device (im/local.ts)
-export const convKey = (r: Pick<InboxRow, 'kind' | 'id' | 'key'>) => `${r.kind}:${convId(r)}`
 
 export const INBOX_PIN_MAX = 3
 export type InboxFilter = 'all' | 'unread' | 'order' | 'group' | 'deal'

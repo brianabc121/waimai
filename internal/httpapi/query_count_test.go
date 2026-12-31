@@ -34,6 +34,9 @@ var queryLimits = map[string]int{
 	"bills":                4, // the sums are of the whole period, the orders of one page (docs/MERCHANT_PERF_DESIGN.md SD9)
 	"head office":          23,
 	"members":              4,
+	"the whole inbox":      15,
+	"a row of the inbox":   4,
+	"the number on 消息":     2,
 }
 
 // queryCount counts the statements sent for one request, by the request's context.
@@ -126,6 +129,10 @@ func TestQueryCounts(t *testing.T) {
 		// what docs/RECOMPUTE_DESIGN.md made one reading of all the stores, and
 		// of what is kept by member (CF12, CF5)
 		{"head office", func() { boss.want(200, "", "GET", fmt.Sprintf("/hq/%d/overview?period=month", mid), nil) }},
+		// what a message has the open pages read (docs/IM_PERF_DESIGN.md LT9)
+		{"the whole inbox", func() { cust.want(200, "", "GET", "/customer/inbox", nil) }},
+		{"a row of the inbox", func() { cust.want(200, "", "GET", "/customer/inbox?conv=notices", nil) }},
+		{"the number on 消息", func() { cust.want(200, "", "GET", "/customer/unread", nil) }},
 		{"members", func() { owner.want(200, "", "GET", base+"/member-list", nil) }},
 	}
 	// twice: what is kept for a while is there the second time

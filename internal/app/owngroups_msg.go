@@ -381,7 +381,7 @@ func (a *App) ownGroupSend(ctx context.Context, customerID, groupID int64, in Gr
 			}
 		}
 		for c := range told {
-			if err := notify(ctx, tx, Event{CustomerID: c}); err != nil {
+			if err := notify(ctx, tx, Event{CustomerID: c, Conv: inboxKey(InboxGroup, groupID)}); err != nil {
 				return err
 			}
 		}

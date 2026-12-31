@@ -886,13 +886,14 @@ type OpsChatRow struct {
 	otherID    int64
 }
 
-// MyOpsChats are the customer's conversations with accounts someone wrote in.
-func (a *App) MyOpsChats(ctx context.Context, customerID int64) ([]*OpsChatRow, error) {
+// MyOpsChats are the customer's conversations with accounts someone wrote
+// in; or only these.
+func (a *App) MyOpsChats(ctx context.Context, customerID int64, only ...int64) ([]*OpsChatRow, error) {
 	rows, err := a.DB.Query(ctx, `SELECT t.id, t.seller_id, t.last_text, t.last_sender, t.last_at, t.customer_unread, t.last_sealed,
 			EXISTS (SELECT 1 FROM customer_blocks k WHERE k.customer_id = $1 AND k.blocked_id = t.seller_id), c.closed_at IS NULL
 		FROM deal_threads t JOIN customers c ON c.id = t.seller_id
-		WHERE t.kind = 'ops' AND t.customer_id = $1 AND t.last_sender <> ''
-		ORDER BY t.last_at DESC LIMIT 200`, customerID)
+		WHERE t.kind = 'ops' AND t.customer_id = $1 AND t.last_sender <> ''`+onlyThese("t.id", 2)+`
+		ORDER BY t.last_at DESC LIMIT 200`, customerID, only)
 	if err != nil {
 		return nil, err
 	}

@@ -96,3 +96,97 @@ test('a screen not told of everything reads as before; one that rings read it al
   await see(true)
   assert.deepEqual(reads, ['7'])
 })
+
+// ---- the customer's conversations (docs/IM_PERF_DESIGN.md LT7, LT9) ----
+const { chatsTold } = await import('../src/live.ts')
+let behinds = 0
+window.addEventListener('live-behind', () => { behinds++ })
+async function open(opt) {
+  gone.splice(0).forEach(f => f())
+  document.visibilityState = 'visible'
+  const reads = []
+  useLive(() => '/customer/events', async () => { reads.push('all') }, { told: true, ...(typeof opt === 'function' ? opt(reads) : opt) })
+  mounted.splice(0).forEach(f => f())
+  await settle()
+  says('ready', { unchanged_s: 60, chats: true })
+  await settle()
+  reads.length = 0; behinds = 0
+  return reads
+}
+
+test('the inbox is given the conversations a hint names; a gap, and it reads everything', async () => {
+  const reads = await open(r => ({ convs: keys => r.push(keys.join()) }))
+  let hint
+  window.addEventListener('live-refresh', e => { hint = e.detail })
+  says('refresh', { n: 1, convs: ['deal:12', 'notices'] }); await settle()
+  assert.deepEqual(reads, ['deal:12,notices'])
+  assert.deepEqual(hint, { orders: undefined, convs: ['deal:12', 'notices'], from: '/customer/events' })
+  says('refresh', { n: 2 }); await settle()
+  assert.deepEqual(reads.splice(0), ['deal:12,notices', 'all'])
+  says('refresh', { n: 4, convs: ['deal:12'] }); await settle()
+  assert.deepEqual(reads, ['all'], 'the third was lost')
+  assert.equal(hint.convs, undefined, 'and nobody is told that it was only one')
+})
+
+test('an open conversation reads only what is about it', async () => {
+  const reads = await open({ quiet: true, about: c => c === 'dm:7' })
+  says('refresh', { n: 1, convs: ['deal:12', 'dm:70'] }); await settle()
+  assert.deepEqual(reads, [])
+  says('refresh', { n: 2, convs: ['deal:12', 'dm:7'] }); await settle()
+  says('refresh', { n: 3 }); await settle()
+  assert.deepEqual(reads, ['all', 'all'])
+})
+
+test('the chats are not asked by the clock while a stream that tells of them is well', async () => {
+  await open({})
+  assert.equal(chatsTold(), false, 'no heartbeat yet')
+  says('beat', { n: 0, hears: true })
+  assert.equal(chatsTold(), true)
+  assert.equal(chatsTold('/customer/events'), true)
+  assert.equal(chatsTold('/rider/events'), false, 'by that stream')
+  says('beat', { n: 0, hears: false })
+  assert.equal(chatsTold(), false, 'the server hears nothing')
+  says('beat', { n: 0, hears: true }); clock += 50_000
+  assert.equal(chatsTold(), false, 'no heartbeat for a while')
+  says('beat', { n: 0, hears: true }); stream.onerror()
+  assert.equal(chatsTold(), false, 'the line was cut')
+  // a queue screen's stream says nothing of chats
+  gone.splice(0).forEach(f => f())
+  useLive(() => '/queue/events', async () => {}, {})
+  mounted.splice(0).forEach(f => f()); await settle()
+  says('ready', {}); says('beat', { n: 0, hears: true })
+  assert.equal(chatsTold(), false)
+})
+
+test('a missed hint and a stream that comes back are told to the chats', async () => {
+  await open({})
+  says('beat', { n: 0, hears: true }); assert.equal(behinds, 0)
+  says('beat', { n: 1, hears: true }); assert.equal(behinds, 1)
+  clock += 90_000
+  says('ready', { unchanged_s: 60, chats: true }); assert.equal(behinds, 2, 'more may have happened than the server knows of')
+})
+
+test('`whole`: how old a told screen may get', async () => {
+  const reads = await open({ quiet: true, whole: 120_000 })
+  says('beat', { n: 0, hears: true })
+  await see(false); clock += 100_000; says('beat', { n: 0, hears: true }); await see(true)
+  assert.deepEqual(reads, [])
+  await see(false); clock += 30_000; says('beat', { n: 0, hears: true }); await see(true)
+  assert.deepEqual(reads, ['all'])
+})
+
+test('a read that failed without signal goes again as the signal is back', async () => {
+  let down = false
+  const reads = await open({})
+  gone.splice(0).forEach(f => f())
+  const tried = []
+  useLive(() => '/customer/events', async () => { tried.push(down ? 'failed' : 'read'); if (down) throw new Error('no signal') }, { told: true })
+  mounted.splice(0).forEach(f => f()); await settle()
+  assert.deepEqual(tried.splice(0), ['read'])
+  window.dispatchEvent(new Event('online')); await settle()
+  assert.deepEqual(tried, [], 'nothing was missed')
+  down = true; says('refresh', { n: 1 }); await settle()
+  down = false; window.dispatchEvent(new Event('online')); await settle()
+  assert.deepEqual(tried, ['failed', 'read'])
+  assert.deepEqual(reads, [])
+})

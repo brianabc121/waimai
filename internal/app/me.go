@@ -89,7 +89,7 @@ func (a *App) CustomerProfile(ctx context.Context, customerID int64) (*Profile, 
 	if err != nil {
 		return nil, err
 	}
-	u, err := a.inboxUnread(ctx, customerID)
+	u, err := a.inboxUnread(ctx, customerID, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -442,7 +442,11 @@ func tellID(ctx context.Context, q Querier, customerID int64, m Message) (int64,
 	var id int64
 	err := q.QueryRow(ctx, `INSERT INTO customer_messages (customer_id, kind, title, title_en, body, body_en, link, msg_key, msg_args)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`, customerID, m.Kind, m.Title, m.TitleEn, m.Body, m.BodyEn, m.Link, m.Key, args).Scan(&id)
-	return id, err
+	if err != nil {
+		return 0, err
+	}
+	// their inbox hears of it at once, and need not ask every half minute (docs/IM_PERF_DESIGN.md LT7)
+	return id, notify(ctx, q, Event{CustomerID: customerID, Conv: InboxNotices})
 }
 
 // tellOrder leaves a message about an order for the customer who placed it.

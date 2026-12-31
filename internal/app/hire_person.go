@@ -781,13 +781,13 @@ type HiringConv struct {
 }
 
 // MyHiringConvs are the conversations of the person's jobs, newest first;
-// those closed more than 30 days ago are left out.
-func (a *App) MyHiringConvs(ctx context.Context, customerID int64) ([]*HiringConv, error) {
+// those closed more than 30 days ago are left out. With ids, only those applications'.
+func (a *App) MyHiringConvs(ctx context.Context, customerID int64, only ...int64) ([]*HiringConv, error) {
 	rows, err := a.DB.Query(ctx, `SELECT x.id, x.status, x.post_id, p.title, coalesce(x.card->>'name', ''), t.id, t.other_unread, t.last_text, t.last_sender,
 			t.last_at, t.closes_at IS NULL OR t.closes_at > now(), t.last_sealed
 		FROM hire_applications x JOIN hire_posts p ON p.id = x.post_id JOIN deal_threads t ON t.application_id = x.id
-		WHERE x.poster_id=$1 AND (t.closes_at IS NULL OR t.closes_at > now() - interval '30 days')
-		ORDER BY t.last_at DESC LIMIT 200`, customerID)
+		WHERE x.poster_id=$1 AND `+dealListed+onlyThese("x.id", 2)+`
+		ORDER BY t.last_at DESC LIMIT 200`, customerID, only)
 	if err != nil {
 		return nil, err
 	}

@@ -1086,6 +1086,9 @@ func TestOwnGroupMessages(t *testing.T) {
 	if err == nil {
 		t.Fatal("an order's card in a group")
 	}
+
+	inboxShaken(t, bob, app.InboxGroup)
+	inboxShaken(t, ann, app.InboxGroup)
 }
 
 // Pictures (ZQ21): the model looks for sex and violence only; what it is

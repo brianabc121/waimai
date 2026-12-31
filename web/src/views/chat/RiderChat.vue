@@ -145,7 +145,8 @@ async function fromCache() {
 const signedIn = ref(props.side === 'rider')
 let live: ReturnType<typeof useLive> | null = null
 if (props.side === 'rider') live = useLive(() => riderChatLive('rider'), load)
-else live = useLive(() => signedIn.value ? riderChatLive('customer') : null, async () => { if (signedIn.value) await load() })
+else live = useLive(() => signedIn.value ? riderChatLive('customer') : null, async () => { if (signedIn.value) await load() },
+  { quiet: true, told: true, whole: 2 * 60_000, about: c => c === 'notices' || !info.value || c === `rider:${info.value.order_no}` })
 const failed = computed(() => !ready.value && live?.error.value ? live.error.value : '')
 
 // the rider's chat page is a page of the workbench of its own: while it is

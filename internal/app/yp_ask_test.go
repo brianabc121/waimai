@@ -157,6 +157,9 @@ func TestYpAsk(t *testing.T) {
 	}
 	_, err = testApp.StartYpAsk(ctx, old(t), shop.Code, app.DealIn{Body: "还开吗"})
 	wantCode(t, err, "YP_NOT_FOUND")
+
+	inboxShaken(t, keeper, app.InboxYp)
+	inboxShaken(t, asker, app.InboxYp)
 }
 
 // Who takes messages: an entry its keeper keeps; not one someone recommended

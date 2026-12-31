@@ -404,6 +404,9 @@ func TestPersonJobApplyInterviewHire(t *testing.T) {
 	if apps.Counts["all"] != 2 || apps.Counts["hired"] != 1 || apps.Counts["rejected"] != 1 {
 		t.Fatalf("counts %v", apps.Counts)
 	}
+
+	inboxShaken(t, who, app.InboxHiring)
+	inboxShaken(t, cust, app.InboxJob)
 }
 
 func TestPersonHiringStopsAndReports(t *testing.T) {

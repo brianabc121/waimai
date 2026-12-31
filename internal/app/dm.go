@@ -482,13 +482,14 @@ type DMRow struct {
 	otherID    int64
 }
 
-// MyDMs are a customer's private chats someone wrote in, newest first.
-func (a *App) MyDMs(ctx context.Context, customerID int64) ([]*DMRow, error) {
+// MyDMs are a customer's private chats someone wrote in, newest first; or
+// only these.
+func (a *App) MyDMs(ctx context.Context, customerID int64, only ...int64) ([]*DMRow, error) {
 	rows, err := a.DB.Query(ctx, `SELECT t.id, t.customer_id, t.seller_id, t.last_text, t.last_sender, t.last_at, t.customer_unread, t.other_unread, t.last_sealed,
 			EXISTS (SELECT 1 FROM customer_blocks k WHERE k.customer_id = $1 AND k.blocked_id = CASE WHEN t.customer_id = $1 THEN t.seller_id ELSE t.customer_id END),
 			EXISTS (SELECT 1 FROM customer_blocks k WHERE k.blocked_id = $1 AND k.customer_id = CASE WHEN t.customer_id = $1 THEN t.seller_id ELSE t.customer_id END)
-		FROM deal_threads t WHERE t.kind = 'member' AND (t.customer_id = $1 OR t.seller_id = $1) AND t.last_sender <> ''
-		ORDER BY t.last_at DESC LIMIT 200`, customerID)
+		FROM deal_threads t WHERE t.kind = 'member' AND (t.customer_id = $1 OR t.seller_id = $1) AND t.last_sender <> ''`+onlyThese("t.id", 2)+`
+		ORDER BY t.last_at DESC LIMIT 200`, customerID, only)
 	if err != nil {
 		return nil, err
 	}

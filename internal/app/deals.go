@@ -207,7 +207,7 @@ func (a *App) postDeal(ctx context.Context, tx pgx.Tx, t *dealThread, m dealMsg)
 
 // dealNotify tells both sides' pages that the conversation changed.
 func dealNotify(ctx context.Context, q Querier, t *dealThread) error {
-	if err := notify(ctx, q, Event{CustomerID: t.CustomerID}); err != nil {
+	if err := notify(ctx, q, Event{CustomerID: t.CustomerID, Conv: t.inboxConv(false)}); err != nil {
 		return err
 	}
 	if t.BranchID != 0 {
@@ -216,9 +216,30 @@ func dealNotify(ctx context.Context, q Querier, t *dealThread) error {
 		}
 	}
 	if t.SellerID != 0 {
-		return notify(ctx, q, Event{CustomerID: t.SellerID})
+		return notify(ctx, q, Event{CustomerID: t.SellerID, Conv: t.inboxConv(true)})
 	}
 	return nil
+}
+
+// inboxConv names the conversation as the inbox of one of its people does
+// (inbox.go): of the one who opened it, or of the other side.
+func (t *dealThread) inboxConv(other bool) string {
+	switch t.Kind {
+	case "listing", "house":
+		return inboxKey(InboxDeal, t.ID)
+	case "member":
+		return inboxKey(InboxDM, t.ID)
+	case "yp":
+		return inboxKey(InboxYp, t.ID)
+	case "ops":
+		return inboxKey(InboxOps, t.ID)
+	case "application":
+		if other {
+			return inboxKey(InboxHiring, t.ApplicationID)
+		}
+		return inboxKey(InboxJob, t.ApplicationID)
+	}
+	return ""
 }
 
 // DealMessage is one message as a side reads it.

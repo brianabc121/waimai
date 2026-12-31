@@ -1,18 +1,20 @@
 <script setup lang="ts">
 // The customer's chat with platform support.
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { loadCustomer, loginRoute } from '../../customer'
 import { t } from '../../i18n'
 import { cached, keep, touched } from '../../im/local'
+import { useHeading } from '../../im/heading'
 import { offline } from '../../im/outbox'
 import { aboutPath, inPane, showAbout } from '../../im/pane'
 import { customerTyping, typingOf, typingText } from '../../im/typing'
 import { useLive } from '../../live'
 import ConvFindBar from '../im/ConvFindBar.vue'
-import { customerSupport, customerSupportRead, type SupportChat } from '../../chat'
+import { caughtUp, customerSupport, customerSupportRead, type SupportChat } from '../../chat'
 import { setupChatPush } from '../../webpush'
-import { loadProfile, platformInfo, type PlatformInfo } from '../me/me'
+import { countSoon } from '../../inboxBadge'
+import { platformInfo, type PlatformInfo } from '../me/me'
 import ChatPane from './ChatPane.vue'
 import AssistBar from './AssistBar.vue'
 import OfficialBadge from '../im/OfficialBadge.vue'
@@ -27,8 +29,8 @@ const route = useRoute(), router = useRouter()
 const info = ref<SupportChat | null>(null), platform = ref<PlatformInfo | null>(null)
 const error = ref('')
 const pane = ref<InstanceType<typeof ChatPane> | null>(null)
-let soon = 0
-function again() { clearTimeout(soon); soon = window.setTimeout(() => void load(), 1500) }
+const heading = useHeading(() => load().then(() => { if (info.value) caughtUp(info.value.peer, info.value.last_id ?? 0) }), () => !!info.value?.orders.some(o => o.open))
+const again = () => heading.soon()
 
 async function load() {
   try {
@@ -42,7 +44,6 @@ async function load() {
     else if (!(offline(e) && info.value)) error.value = (e as Error).message
   }
 }
-let timer = 0
 onMounted(async () => {
   if (!(await loadCustomer())) { await router.replace(loginRoute(route.fullPath)); return }
   document.title = t('sp.title')
@@ -59,14 +60,10 @@ onMounted(async () => {
   const say = typeof route.query.say === 'string' ? route.query.say.slice(0, 500) : ''
   if (say && info.value) pane.value?.add(say)
   if (route.query.paste || route.query.say) void router.replace({ query: {} })
-  // asked again every few seconds: whether the platform has read (the chat
-  // server's own receipt can be missed)
-  timer = window.setInterval(() => { if (document.visibilityState === 'visible' && info.value) void load() }, 6000)
 })
-onBeforeUnmount(() => { clearInterval(timer); clearTimeout(soon) })
 const phone = computed(() => platform.value?.support_phone?.replace(/[^+\d]/g, '') ?? '')
 // (a failure goes back to the pane, which reports again: im/seen.ts)
-async function seen(to: number) { await customerSupportRead(to); void loadProfile(); touched() }
+async function seen(to: number) { await customerSupportRead(to); countSoon(); touched() }
 // "正在输入…" (§6.14): the platform, or its assistant thinking
 const pane2 = inPane()
 useLive(() => pane2.value ? null : '/customer/events', () => {})

@@ -325,6 +325,11 @@ type Event struct {
 	// CustomerID is for what a customer hears about wherever they are on the
 	// site: a message or a call from the rider.
 	CustomerID int64 `json:"c,omitempty"`
+	// Conv names what the customer's hint is about, as their inbox does
+	// ("deal:12", "rider:<order's number>", "notices"): the inbox then reads
+	// that row alone, and pages of other conversations read nothing
+	// (docs/IM_PERF_DESIGN.md LT9). Empty: anything may have changed.
+	Conv string `json:"k,omitempty"`
 	// RiderTalk is the store whose customer and rider wrote to each other
 	// about OrderID: its read-only page of these conversations hears of it,
 	// its other pages do not (docs/MERCHANT_PERF_DESIGN.md SD12).

@@ -205,6 +205,8 @@ func TestQueryCosts(t *testing.T) {
 		{owner, atStore(longOne) + "?id=long-100001-900"},
 		{cust, "/customer/inbox"},
 		{cust, "/customer/unread"},
+		{cust, "/customer/unread?site=" + f.slug},
+		{cust, "/customer/inbox?conv=notices&conv=support&conv=store:1&conv=group:1&conv=deal:1&conv=dm:1&conv=yp:1&conv=ops:1&conv=job:1&conv=hiring:1"},
 		{cust, "/customer/im/" + bIM + "/messages"},
 		{admin, atDesk(longOne)},
 		{admin, up(atDesk(longOne), middle["desk"+longOne])},

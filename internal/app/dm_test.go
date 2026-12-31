@@ -123,7 +123,7 @@ func TestMemberChat(t *testing.T) {
 	if bv.Left != -1 || bv.Wait != "" || len(bv.Messages) != 3 || bv.Messages[0].Mine || bv.Me != "other" {
 		t.Fatalf("the other's chat: %+v", bv)
 	}
-	u, err := a.CustomerUnread(ctx, bob)
+	u, err := a.CustomerUnread(ctx, bob, nil)
 	noErr(t, err)
 	if u.DMs != 3 || u.Deals != 0 {
 		t.Fatalf("the other's numbers: %+v", u)
@@ -180,6 +180,8 @@ func TestMemberChat(t *testing.T) {
 	if days < 178 || days > 180 {
 		t.Fatalf("kept %d days", days)
 	}
+
+	inboxShaken(t, bob, app.InboxDM)
 }
 
 // What stops it: the switch, leaving before an answer, a block either way,

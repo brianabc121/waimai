@@ -470,6 +470,7 @@ type SupportChat struct {
 	ThreadID   int64       `json:"thread_id"`
 	Unread     int         `json:"unread"`
 	PeerReadID int64       `json:"peer_read_id"` // the platform read up to this message
+	LastID     int64       `json:"last_id"`      // the last message's number (CustomerChat.LastID)
 	Orders     []ChatOrder `json:"orders"`
 	// Assist: whether the platform's assistant answers, and its inquiry
 	Assist *AssistState `json:"assist"`
@@ -494,8 +495,9 @@ func (a *App) SupportOf(ctx context.Context, party string, withTokens bool) (*Su
 			out.Orders[i].ID = 0 // a customer's page: no internal ids
 		}
 	}
-	err = a.DB.QueryRow(ctx, `SELECT id, party_unread, platform_read_id FROM support_threads WHERE party=$1`, party).
-		Scan(&out.ThreadID, &out.Unread, &out.PeerReadID)
+	err = a.DB.QueryRow(ctx, `SELECT id, party_unread, platform_read_id,
+			COALESCE((SELECT max(lm.id) FROM support_messages lm WHERE lm.thread_id = t.id), 0) FROM support_threads t WHERE party=$1`, party).
+		Scan(&out.ThreadID, &out.Unread, &out.PeerReadID, &out.LastID)
 	if err != nil && !isNoRows(err) {
 		return nil, err
 	}

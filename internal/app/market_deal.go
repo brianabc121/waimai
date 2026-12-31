@@ -612,18 +612,22 @@ type DealRow struct {
 	otherBrand int64
 }
 
+// dealListed: a conversation (t) closed for more than 30 days is on nobody's list.
+const dealListed = `(t.closes_at IS NULL OR t.closes_at > now() - interval '30 days')`
+
 // MyDeals are a customer's conversations of listings, buying and selling,
 // newest first; those closed more than 30 days ago are left out. With a
-// listing, only the seller's conversations of it (to pick whom it was sold to).
-func (a *App) MyDeals(ctx context.Context, customerID, listingID int64) ([]*DealRow, error) {
-	where := `(t.customer_id=$1 OR t.seller_id=$1) AND $2::bigint = 0 AND (t.closes_at IS NULL OR t.closes_at > now() - interval '30 days')`
+// listing, only the seller's conversations of it (to pick whom it was sold
+// to); with ids, only those.
+func (a *App) MyDeals(ctx context.Context, customerID, listingID int64, only ...int64) ([]*DealRow, error) {
+	where := `(t.customer_id=$1 OR t.seller_id=$1) AND $2::bigint = 0 AND ` + dealListed
 	if listingID != 0 {
 		where = `t.seller_id=$1 AND t.listing_id=$2`
 	}
 	rows, err := a.DB.Query(ctx, `SELECT t.id, t.customer_id, coalesce(t.seller_id, 0), t.last_text, t.last_sender, t.last_at, t.customer_unread, t.other_unread,
 			t.closes_at IS NULL OR t.closes_at > now(), t.customer_blocked_at IS NOT NULL, t.other_blocked_at IS NOT NULL, `+listingPinCols+`, t.last_sealed
 		FROM deal_threads t JOIN market_listings l ON l.id = t.listing_id
-		WHERE t.kind='listing' AND `+where+` ORDER BY t.last_at DESC LIMIT 200`, customerID, listingID)
+		WHERE t.kind='listing' AND `+where+onlyThese("t.id", 3)+` ORDER BY t.last_at DESC LIMIT 200`, customerID, listingID, only)
 	if err != nil {
 		return nil, err
 	}
@@ -658,7 +662,7 @@ func (a *App) MyDeals(ctx context.Context, customerID, listingID int64) ([]*Deal
 	}
 	if listingID == 0 {
 		// and the conversations of homes, in the same list (docs/HOMES_DESIGN.md §8)
-		houses, err := a.houseDeals(ctx, customerID)
+		houses, err := a.houseDeals(ctx, customerID, only...)
 		if err != nil {
 			return nil, err
 		}

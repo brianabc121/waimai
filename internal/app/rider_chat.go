@@ -717,10 +717,19 @@ func (a *App) RiderChatSend(ctx context.Context, v RiderChatViewer, orderID int6
 	return &out, nil
 }
 
+// inboxConv names the conversation as the customer's inbox does: by the
+// order's number, never by an internal id.
+func (t *riderThread) inboxConv() string {
+	if t.OrderNo == "" {
+		return ""
+	}
+	return InboxRider + ":" + t.OrderNo
+}
+
 // riderChatNotify tells the pages of both sides (and the order page) to read
 // again, and the store's page of these conversations.
 func riderChatNotify(ctx context.Context, q Querier, t *riderThread) error {
-	return notify(ctx, q, Event{OrderID: t.OrderID, CustomerID: t.CustomerID, RiderIDs: []int64{t.RiderID}, RiderTalk: t.BranchID})
+	return notify(ctx, q, Event{OrderID: t.OrderID, CustomerID: t.CustomerID, Conv: t.inboxConv(), RiderIDs: []int64{t.RiderID}, RiderTalk: t.BranchID})
 }
 
 // RiderChatRead moves the viewer's "read up to" forward to message to (0:
@@ -891,17 +900,21 @@ type RiderChatCard struct {
 	riderSeat string
 }
 
+// riderChatsWhere is which of someone's conversations about orders are on
+// their list; $2 is how long one stays open after its order, in seconds.
+const riderChatsWhere = `(t.msg_count > 0 OR t.ended_at IS NULL OR t.ended_at > now() - make_interval(secs => $2))`
+
 // RiderChats lists the viewer's conversations: the ones that are open or
-// have something written in them, newest first.
-func (a *App) RiderChats(ctx context.Context, v RiderChatViewer) ([]RiderChatCard, error) {
+// have something written in them, newest first; or only these orders'.
+func (a *App) RiderChats(ctx context.Context, v RiderChatViewer, only ...int64) ([]RiderChatCard, error) {
 	window := a.riderChatWindow()
 	where, arg := `t.customer_id=$1`, v.CustomerID
 	if v.side() == "rider" {
 		where, arg = `t.rider_id=$1`, v.RiderID
 	}
 	rows, err := a.DB.Query(ctx, `SELECT `+riderThreadCols+`, t.last_kind, t.last_text, t.last_sender, t.msg_count, t.last_sealed`+riderThreadFrom+`
-		WHERE `+where+` AND (t.msg_count > 0 OR t.ended_at IS NULL OR t.ended_at > now() - make_interval(secs => $2))
-		ORDER BY t.last_at DESC LIMIT 50`, arg, window.Seconds())
+		WHERE `+where+` AND `+riderChatsWhere+onlyThese("t.order_id", 3)+`
+		ORDER BY t.last_at DESC LIMIT 50`, arg, window.Seconds(), only)
 	if err != nil {
 		return nil, err
 	}

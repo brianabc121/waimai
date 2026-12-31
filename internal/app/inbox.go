@@ -7,6 +7,7 @@ import (
 	"slices"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -21,7 +22,9 @@ import (
 //
 // What counts in the red number is decided here and nowhere else (§5.4): the
 // "消息" tab, the mall's message button, /customer/unread and the profile
-// all ask CustomerInbox.
+// all ask it: inboxCount, which reads what counts and nothing else, by the
+// same rules (Inbox.add) and the same conditions as the lists. The two are
+// held together by inboxSame (inbox_same_test.go).
 
 // The kinds of conversation in the inbox, and the ids they go by.
 const (
@@ -154,21 +157,67 @@ func inboxPrefs(ctx context.Context, q Querier, customerID int64) (map[string]*i
 // CustomerInbox puts together everything the customer talks in. A scope
 // leaves out what does not belong to that store's own page.
 func (a *App) CustomerInbox(ctx context.Context, customerID int64, scope *InboxScope) (*Inbox, error) {
-	chats, err := a.CustomerChats(ctx, customerID)
+	return a.inboxOf(ctx, customerID, scope, nil)
+}
+
+// InboxRowsOf is CustomerInbox with the rows of these conversations alone:
+// the ones a hint said changed (docs/IM_PERF_DESIGN.md LT9). The numbers are
+// of the whole list. One that is not in the answer is not on the list (any
+// more).
+func (a *App) InboxRowsOf(ctx context.Context, customerID int64, scope *InboxScope, convs []InboxConv) (*Inbox, error) {
+	only := map[string][]int64{}
+	for _, c := range convs {
+		if !slices.Contains(only[c.Kind], c.ID) {
+			only[c.Kind] = append(only[c.Kind], c.ID)
+		}
+	}
+	in, err := a.inboxOf(ctx, customerID, scope, only)
 	if err != nil {
 		return nil, err
 	}
-	support, err := a.SupportThreadOf(ctx, CustomerParty(customerID))
+	all, err := a.inboxCount(ctx, customerID, scope)
 	if err != nil {
 		return nil, err
 	}
-	riders, err := a.RiderChats(ctx, RiderChatViewer{CustomerID: customerID})
-	if err != nil {
-		return nil, err
+	all.Rows = in.Rows
+	return all, nil
+}
+
+// InboxConv is one conversation of the inbox: what kind, and the number it
+// goes by there (a rider chat's is its order).
+type InboxConv struct {
+	Kind string
+	ID   int64
+}
+
+// inboxOf builds the inbox, or with only the rows of those conversations.
+func (a *App) inboxOf(ctx context.Context, customerID int64, scope *InboxScope, only map[string][]int64) (*Inbox, error) {
+	// asked: this kind is read at all
+	asked := func(kind string) bool { return only == nil || len(only[kind]) > 0 }
+	var chats []ChatThread
+	var support *ChatThread
+	var riders []RiderChatCard
+	var groups []MyGroup
+	var err error
+	if asked(InboxStore) {
+		if chats, err = a.CustomerChats(ctx, customerID, only[InboxStore]...); err != nil {
+			return nil, err
+		}
 	}
-	groups, err := a.MyGroups(ctx, customerID)
-	if err != nil {
-		return nil, err
+	if asked(InboxSupport) {
+		if support, err = a.SupportThreadOf(ctx, CustomerParty(customerID)); err != nil {
+			return nil, err
+		}
+	}
+	if asked(InboxRider) {
+		if riders, err = a.RiderChats(ctx, RiderChatViewer{CustomerID: customerID}, only[InboxRider]...); err != nil {
+			return nil, err
+		}
+	}
+	if asked(InboxGroup) {
+		if groups, err = a.MyGroups(ctx, customerID, only[InboxGroup]...); err != nil {
+			return nil, err
+		}
 	}
 	var deals []*DealRow
 	var jobs []*MyApplication
@@ -179,26 +228,40 @@ func (a *App) CustomerInbox(ctx context.Context, customerID int64, scope *InboxS
 	var notice *Message
 	var notices int
 	if scope == nil { // the mall's own: never on a store's page
-		if dms, err = a.MyDMs(ctx, customerID); err != nil {
-			return nil, err
+		if asked(InboxDM) {
+			if dms, err = a.MyDMs(ctx, customerID, only[InboxDM]...); err != nil {
+				return nil, err
+			}
 		}
-		if deals, err = a.MyDeals(ctx, customerID, 0); err != nil {
-			return nil, err
+		if asked(InboxDeal) {
+			if deals, err = a.MyDeals(ctx, customerID, 0, only[InboxDeal]...); err != nil {
+				return nil, err
+			}
 		}
-		if yps, err = a.MyYpAsks(ctx, customerID); err != nil {
-			return nil, err
+		if asked(InboxYp) {
+			if yps, err = a.MyYpAsks(ctx, customerID, only[InboxYp]...); err != nil {
+				return nil, err
+			}
 		}
-		if opsChats, err = a.MyOpsChats(ctx, customerID); err != nil {
-			return nil, err
+		if asked(InboxOps) {
+			if opsChats, err = a.MyOpsChats(ctx, customerID, only[InboxOps]...); err != nil {
+				return nil, err
+			}
 		}
-		if jobs, err = a.MyJobApplications(ctx, customerID); err != nil {
-			return nil, err
+		if asked(InboxJob) {
+			if jobs, err = a.MyJobApplications(ctx, customerID, only[InboxJob]...); err != nil {
+				return nil, err
+			}
 		}
-		if hiring, err = a.MyHiringConvs(ctx, customerID); err != nil {
-			return nil, err
+		if asked(InboxHiring) {
+			if hiring, err = a.MyHiringConvs(ctx, customerID, only[InboxHiring]...); err != nil {
+				return nil, err
+			}
 		}
-		if notice, notices, err = a.latestNotice(ctx, customerID); err != nil {
-			return nil, err
+		if asked(InboxNotices) {
+			if notice, notices, err = a.latestNotice(ctx, customerID); err != nil {
+				return nil, err
+			}
 		}
 	}
 	prefs, err := inboxPrefs(ctx, a.DB, customerID)
@@ -495,9 +558,122 @@ func (a *App) latestNotice(ctx context.Context, customerID int64) (*Message, int
 	return m, unread, err
 }
 
-// inboxUnread is what the badges count, from the inbox.
-func (a *App) inboxUnread(ctx context.Context, customerID int64) (*Unread, error) {
-	in, err := a.CustomerInbox(ctx, customerID, nil)
+// inboxCountSQL lists the conversations of customer $1 that count in some
+// number of the inbox: with something not read, marked unread or pinned. The
+// lists' own conditions and limits (what the list does not show does not
+// count), without names, pictures, last words and who is online. Each branch
+// gives: the kind, the conversation, when it was last written in, what it
+// adds to the red number (Inbox.add), when it goes into the archive by
+// itself, whether the other side wrote last, whether its order is under way,
+// the store and the brand.
+func inboxCountSQL(scoped bool) string {
+	brand, brandJoin := `0::bigint`, ``
+	if scoped {
+		brand, brandJoin = `COALESCE(tb.id, 0)`, threadBrand
+	}
+	sql := `SELECT r.kind, r.id, r.at, r.n, r.archive_at,
+		p.archived_at IS NOT NULL AND r.from_them AND CASE WHEN r.kind = '` + InboxStore + `' THEN EXISTS (SELECT 1 FROM chat_threads t JOIN orders o ON o.branch_id=t.branch_id AND o.customer_id=t.customer_id
+			WHERE t.id = r.id AND o.channel <> 'dine_in' AND ` + openOrder("o") + `) ELSE r.open END,
+		p.pinned_at, p.muted_until, p.archived_at, p.kept_at, coalesce(p.marked_unread, false)
+	FROM (
+		(SELECT '` + InboxStore + `' AS kind, t.id, t.last_at AS at, t.customer_unread::bigint AS n, NULL::timestamptz AS archive_at, t.last_sender = 'store' AS from_them, false AS open,
+				t.branch_id, ` + brand + ` AS brand_id
+			FROM chat_threads t JOIN branches b ON b.id=t.branch_id ` + brandJoin + ` WHERE ` + customerChatsWhere + ` ORDER BY t.last_at DESC LIMIT 200)
+		UNION ALL
+		(SELECT '` + InboxSupport + `', 0, t.last_at, t.party_unread, NULL, false, false, 0, 0 FROM support_threads t WHERE t.party=$2)
+		UNION ALL
+		(SELECT '` + InboxRider + `', t.order_id, t.last_at, t.customer_unread, t.ended_at + make_interval(secs => $3::float8 + $4::float8), t.last_sender <> 'customer',
+				t.ended_at IS NULL OR t.ended_at + make_interval(secs => $3) > now(), t.branch_id, 0
+			FROM rider_threads t WHERE t.customer_id=$1 AND ` + strings.ReplaceAll(riderChatsWhere, "$2", "$3") + ` ORDER BY t.last_at DESC LIMIT 50)
+		UNION ALL
+		(SELECT '` + InboxGroup + `', g.id, now(), CASE WHEN m.rush_at IS NOT NULL OR m.alert_seq > m.read_seq
+					AND EXISTS (SELECT 1 FROM chat_group_messages x WHERE x.group_id = g.id AND x.seq = m.alert_seq) THEN 1 ELSE 0 END,
+				NULL, false, false, g.branch_id, g.brand_id` + groupFrom + ` JOIN chat_group_members m ON m.group_id = g.id
+			WHERE m.customer_id=$1 AND m.left_at IS NULL AND b.deleted_at IS NULL ORDER BY coalesce(g.last_at, m.joined_at) DESC LIMIT 100)`
+	if !scoped {
+		sql += `
+		UNION ALL
+		(SELECT '` + InboxGroup + `', g.id, now(), CASE WHEN m.left_at IS NOT NULL THEN 0 ELSE greatest(
+					CASE WHEN m.notify_mode = 'all' OR m.notify_mode = '' AND g.members < $5 THEN ` + ownUnread + ` ELSE 0 END,
+					CASE WHEN m.alert_seq > m.read_seq AND EXISTS (SELECT 1 FROM chat_group_messages x WHERE x.group_id = g.id AND x.seq = m.alert_seq AND x.status = 'published') THEN 1 ELSE 0 END) END,
+				NULL, false, false, 0, 0 FROM chat_groups g JOIN chat_group_members m ON m.group_id = g.id
+			WHERE ` + ownListed("$6") + ` ORDER BY coalesce(g.last_at, m.joined_at) DESC LIMIT $7)
+		UNION ALL
+		(SELECT '` + InboxDeal + `', t.id, t.last_at, ` + myUnread + `, CASE WHEN t.closes_at <= now() THEN t.last_at END, false, false, 0, 0
+			FROM deal_threads t WHERE t.kind IN ('listing', 'house') AND (t.customer_id=$1 OR t.seller_id=$1) AND ` + dealListed + ` ORDER BY t.last_at DESC LIMIT 200)
+		UNION ALL
+		(SELECT '` + InboxDM + `', t.id, t.last_at, ` + myUnread + `, NULL, false, false, 0, 0
+			FROM deal_threads t WHERE t.kind = 'member' AND (t.customer_id=$1 OR t.seller_id=$1) AND t.last_sender <> '' ORDER BY t.last_at DESC LIMIT 200)
+		UNION ALL
+		(SELECT '` + InboxOps + `', t.id, t.last_at, t.customer_unread, NULL, false, false, 0, 0
+			FROM deal_threads t WHERE t.kind = 'ops' AND t.customer_id=$1 AND t.last_sender <> '' ORDER BY t.last_at DESC LIMIT 200)
+		UNION ALL
+		(SELECT '` + InboxYp + `', t.id, t.last_at, ` + myUnread + `, CASE WHEN NOT ` + ypAskOpen + ` THEN t.last_at END, false, false, 0, 0
+			FROM deal_threads t JOIN yp_entries e ON e.id = t.yp_entry_id JOIN posts p ON p.id = e.post_id
+			WHERE t.kind = 'yp' AND (t.customer_id=$1 OR t.seller_id=$1) AND ` + ypAskListed + ` ORDER BY t.last_at DESC LIMIT 200)
+		UNION ALL
+		(SELECT CASE WHEN t.id IS NULL THEN '' ELSE '` + InboxJob + `' END, x.id, t.last_at, t.customer_unread,
+				CASE WHEN x.status IN ('rejected', 'withdrawn', 'closed') THEN t.last_at END, false, false, 0, 0
+			FROM hire_applications x LEFT JOIN deal_threads t ON t.application_id = x.id
+			WHERE x.customer_id=$1 ORDER BY coalesce(t.last_at, x.created_at) DESC LIMIT 200)
+		UNION ALL
+		(SELECT '` + InboxHiring + `', x.id, t.last_at, t.other_unread, CASE WHEN x.status IN ('rejected', 'withdrawn', 'closed') THEN t.last_at END, false, false, 0, 0
+			FROM hire_applications x JOIN deal_threads t ON t.application_id = x.id
+			WHERE x.poster_id=$1 AND ` + dealListed + ` ORDER BY t.last_at DESC LIMIT 200)
+		UNION ALL
+		(SELECT '` + InboxNotices + `', 0, now(), (SELECT count(*) FROM customer_messages u WHERE u.customer_id=$1 AND u.read_at IS NULL), NULL, false, false, 0, 0
+			WHERE EXISTS (SELECT 1 FROM customer_messages u WHERE u.customer_id=$1))`
+	}
+	sql += `
+	) r LEFT JOIN inbox_prefs p ON p.customer_id=$1 AND p.kind = r.kind AND p.conv_id = r.id
+	WHERE r.kind <> '' AND (r.n > 0 OR p.marked_unread OR p.pinned_at IS NOT NULL)`
+	if scoped {
+		// a store's own page: that store's (brand's), and the platform
+		sql += ` AND CASE r.kind WHEN '` + InboxStore + `' THEN r.branch_id = $5 AND r.brand_id = $6 WHEN '` + InboxRider + `' THEN r.branch_id = $5
+			WHEN '` + InboxGroup + `' THEN r.brand_id = $6 ELSE true END`
+	}
+	return sql
+}
+
+// myUnread is what customer $1 has not read in a conversation (t) of two
+// customers, whichever side they are.
+const myUnread = `(CASE WHEN t.customer_id=$1 THEN t.customer_unread ELSE t.other_unread END)`
+
+var inboxCountAll, inboxCountScoped = inboxCountSQL(false), inboxCountSQL(true)
+
+// inboxCount is the inbox's numbers without its rows, in one query.
+func (a *App) inboxCount(ctx context.Context, customerID int64, scope *InboxScope) (*Inbox, error) {
+	sql, args := inboxCountAll, []any{customerID, CustomerParty(customerID), a.riderChatWindow().Seconds(), riderArchiveAfter.Seconds()}
+	if scope != nil {
+		sql, args = inboxCountScoped, append(args, scope.BranchID, scope.BrandID)
+	} else {
+		rules, err := a.ownRules(ctx)
+		if err != nil {
+			return nil, err
+		}
+		args = append(args, rules.NotifyAllMax, ownReadAfter.Seconds(), rules.MaxIn+ownListMore)
+	}
+	rows, err := a.DB.Query(ctx, sql, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	in, now := &Inbox{Rows: []*InboxRow{}, parts: map[string]int{}}, time.Now()
+	for rows.Next() {
+		r, p := &InboxRow{}, &inboxPref{}
+		var archiveAt *time.Time
+		if err := rows.Scan(&r.Kind, &r.ID, &r.At, &r.red, &archiveAt, &r.Active, &p.PinnedAt, &p.MutedUntil, &p.ArchivedAt, &p.KeptAt, &p.Marked); err != nil {
+			return nil, err
+		}
+		in.add(r, p, now, archiveAt, r.Active)
+	}
+	in.Rows = in.Rows[:0]
+	return in, rows.Err()
+}
+
+// inboxUnread is what the badges count; with a scope, on that store's own page.
+func (a *App) inboxUnread(ctx context.Context, customerID int64, scope *InboxScope) (*Unread, error) {
+	in, err := a.inboxCount(ctx, customerID, scope)
 	if err != nil {
 		return nil, err
 	}

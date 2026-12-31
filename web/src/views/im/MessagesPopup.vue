@@ -11,7 +11,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { extend, t } from '../../i18n'
 import { POP_HEARD, POP_NAME, POP_TYPE, closeMessages, imPop, place, popAt, type PopNote } from '../../imPop'
-import { countText, inboxCount, siteUnread } from '../../inboxBadge'
+import { countText, inboxCount, setCount } from '../../inboxBadge'
 import { startCall } from '../../riderCall'
 import { ownSite } from '../../site'
 import { me } from '../me/me'
@@ -63,11 +63,7 @@ function onNote(e: MessageEvent) {
   }
   const u = d.unread
   if (u && typeof u.total === 'number') {
-    if (ownSite()) siteUnread.value = u.total
-    else if (me.profile) {
-      me.profile.inbox_unread = u.total
-      if (typeof u.notices === 'number') { me.profile.unread = u.notices; me.profile.chat_unread = Math.max(0, u.total - u.notices) }
-    }
+    setCount(u.total, typeof u.notices === 'number' ? u.notices : undefined)
   }
 }
 

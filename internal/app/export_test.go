@@ -1218,3 +1218,11 @@ func (a *App) HeatRoundsForTest() func(ctx context.Context) (int, error) {
 func (a *App) BlurPoint(owner string, lat, lng float64) (float64, float64) {
 	return a.blurPoint(owner, lat, lng)
 }
+
+// Parts is the red number of the inbox by kind.
+func (in *Inbox) Parts() map[string]int { return in.parts }
+
+// TellForTest leaves a notice for a customer.
+func (a *App) TellForTest(ctx context.Context, customerID int64) error {
+	return a.inTx(ctx, func(tx pgx.Tx) error { return tell(ctx, tx, customerID, Message{Kind: "order", Title: "通知"}) })
+}

@@ -7,7 +7,6 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { openTurns } from '../../retry'
 import { useRoute, useRouter } from 'vue-router'
-import { connect, listen } from '../../chat'
 import { t } from '../../i18n'
 import { useLive } from '../../live'
 import { customer, loginRoute } from '../../customer'
@@ -25,7 +24,9 @@ import { flush, outbox } from '../../im/outbox'
 import { describe, loadProfile, me } from '../me/me'
 import { clip, clipView, currentClip, dropClip } from '../../cardClip'
 import { cardKey, lookCards, pasteTargets, type CardView, type PasteTarget } from '../../cards'
-import { siteUnread } from '../../inboxBadge'
+import { inboxShown, setCount } from '../../inboxBadge'
+import { useUntold } from '../../im/heading'
+import type { ReadHint } from '../../im/notes'
 import '../../im/receipt'
 import { CACHE_CONVS, cached, draftOf, keep, onTouched } from '../../im/local'
 import { typingIn, typingText } from '../../im/typing'
@@ -34,7 +35,7 @@ import { FIND_TYPES, searchInbox, snippet, type ConvHit, type FindType } from '.
 import '../../im/msgs' // its words: 我, [草稿]
 import './im.css'
 import {
-  INBOX_FILTERS, canArchive, canDelete, convId, convKey, inFilter, loadInbox, markRead, merchantRow, readAllInbox, rowLast, rowLink, rowMine, rowName, rowTag, setInboxPref, tagLabel, when,
+  INBOX_FILTERS, INBOX_ROWS_MOST, canArchive, canDelete, convId, convKey, fullKey, inFilter, loadInbox, loadInboxRows, markRead, merchantRow, mergeInbox, readAllInbox, rowLast, rowLink, rowMine, rowName, rowTag, setInboxPref, tagLabel, when,
   type Inbox, type InboxFilter, type InboxPrefIn, type InboxRow,
 } from '../../inbox'
 import { lazyPart } from '../../lazyPart'
@@ -57,13 +58,46 @@ const filter = ref<InboxFilter>('all'), q = ref('')
 // undone on screen by a reading begun before it, and a reading begun after
 // a row's change threw that change's answer away (review 21f1e0c F10a-12)
 const turns = openTurns()
+let whole: Promise<unknown> = Promise.resolve() // the latest read of the whole list
+// only useLive calls it (live.refreshNow): it reads again soon after one that failed
 async function load() {
   if (!ready.value) return
+  const mine = turns.refresh(), got = loadInbox()
+  whole = got.catch(() => null)
+  try { const r = await got; if (mine()) show(r) }
+  catch (e) { if (mine()) { error.value = describe(e); throw e } }
+}
+// A message changes one row, and one row is read (docs/IM_PERF_DESIGN.md
+// LT9). want gathers what the hints name for a moment and reads those rows
+// at once; without names, or with too many, the whole list. One read at a
+// time, and none beside a read of the whole list: the later of two drops the
+// earlier.
+const wanted = new Set<string>()
+let wantAll = false, gather = 0, reading = false
+function want(keys?: string[], ms = 600) {
+  if (keys) for (const k of keys) wanted.add(fullKey(k)); else wantAll = true
+  if (!gather && !reading) gather = window.setTimeout(readWanted, ms)
+}
+async function readWanted() {
+  gather = 0; reading = true
+  for (let w: unknown; w !== whole;) { w = whole; await w }
+  // an order that moves on tells the notices: its row says so too
+  if (wanted.has('notices:0')) for (const r of all.value) if (r.active) wanted.add(convKey(r))
+  const keys = [...wanted], everything = wantAll || !fresh.value || keys.length > INBOX_ROWS_MOST
+  wanted.clear(); wantAll = false
+  try { if (everything || keys.length && !(await loadRows(keys))) await live.refreshNow() }
+  finally { reading = false; if (wanted.size || wantAll) gather = window.setTimeout(readWanted, 600) }
+}
+// loadRows is false when the whole list has to be read instead
+async function loadRows(keys: string[]): Promise<boolean> {
   const mine = turns.refresh()
   try {
-    const r = await loadInbox()
-    if (mine()) show(r)
-  } catch (e) { if (mine()) error.value = describe(e) }
+    const got = await loadInboxRows(keys)
+    if (!mine() || !box.value) return true // a later list is there, or on its way
+    const r = mergeInbox(box.value, got, keys)
+    if (r) show(r)
+    return !!r
+  } catch { return !mine() }
 }
 // The list kept on this device shows at once, before the server answers
 // (§8): only the rows, not the numbers, which wait for the fresh list.
@@ -78,15 +112,13 @@ async function fromCache() {
 function show(r: Inbox) {
   box.value = r; error.value = ''; fresh.value = true
   void keep(cacheKey(), { ...r, rows: r.rows.slice(0, CACHE_CONVS + 1) })
-  if (ownSite()) siteUnread.value = r.unread
-  else if (me.profile) {
-    me.profile.inbox_unread = r.unread
-    const n = r.rows.find(x => x.kind === 'notices')
-    if (n) me.profile.unread = n.unread
-  }
+  setCount(r.unread, r.rows.find(x => x.kind === 'notices')?.unread)
 }
-const live = useLive(() => ready.value ? '/customer/events' : null, load)
-let stop = () => {}
+// While the list is on the page its number is the one on "消息" (inboxBadge.ts).
+// It reads in a tab nobody sees too: a number that goes up there rings
+// (homeApp.ts).
+onBeforeUnmount(inboxShown())
+const live = useLive(() => ready.value ? '/customer/events' : null, load, { told: true, convs: keys => want(keys) })
 onMounted(async () => {
   const p = await loadProfile()
   // without signal and no profile kept on this device yet (the first time
@@ -98,32 +130,48 @@ onMounted(async () => {
   void flush() // what waited for signal on this device goes out (§8)
   live.reconnect()
   await fromCache()
-  await load()
+  await live.refreshNow()
   void loadClip()
 })
-// a store's message moves its row to the top while the list is open: from
-// the first list (the live stream's first read can overtake the one above,
-// which then shows nothing)
-let hearing = false
-watch(() => !!box.value, on => {
-  if (!on || hearing) return
-  hearing = true
-  // a message, or a reading: the other side's (the ticks) or this customer's on another device (§9)
-  stop = listen(() => void load(), () => void load())
-  void connect().catch(() => null)
-})
-onBeforeUnmount(() => stop())
+// A store's or the platform's conversation: a message, one that changed, or
+// a reading, the other side's (the ticks) or this customer's on another
+// device (§9)
+function onChat(e: Event) {
+  const h = (e as CustomEvent<ReadHint>).detail
+  if (!h?.p || h.p.includes(':')) return // the others are named by the refresh hint
+  const r = all.value.find(x => x.store?.peer === h.p)
+  want(r ? [convKey(r)] : undefined)
+}
+onMounted(() => window.addEventListener('live-chat', onChat))
+onBeforeUnmount(() => { window.removeEventListener('live-chat', onChat); window.clearTimeout(gather); ready.value = false })
+// What no hint tells of: who is online, an order under way, a group's
+// everyday messages. Only of the rows on the screen.
+const root = ref<HTMLElement | null>(null)
+useUntold(() => {
+  const seen = new Set([...root.value?.querySelectorAll<HTMLElement>('.ib-list .ib-row[data-kind]') ?? []]
+    .filter(el => { const b = el.getBoundingClientRect(); return b.bottom > 0 && b.top < window.innerHeight }).map(el => `${el.dataset.kind}:${el.dataset.id}`))
+  const keys = all.value.filter(r => (r.presence || r.active || r.kind === 'group') && seen.has(convKey(r))).map(convKey).slice(0, 30)
+  if (keys.length) want(keys, 0)
+}, () => all.value.some(r => r.active && !r.archived))
 
 // On an iPad or a computer the list stays on the left while a conversation is
 // open on the right (MessagesLayout): the row open there is marked, and the
-// list reads itself again when that conversation is read or written in.
+// list reads that row again when the conversation is read or written in.
 const pane = inPane()
 const openPath = computed(() => pane.value ? route.path : '')
-let soonTimer = 0
-function soon() { window.clearTimeout(soonTimer); soonTimer = window.setTimeout(() => void load(), 700) }
-watch(openPath, (p, was) => { if (pane.value && p !== was) soon() })
-const untouch = onTouched(() => { if (pane.value) soon() })
-onBeforeUnmount(() => { untouch(); window.clearTimeout(soonTimer) })
+const rowsAt = (...paths: string[]) => all.value.filter(r => paths.includes(rowLink(r))).map(convKey)
+watch(openPath, (p, was) => { if (pane.value && p !== was) { const keys = rowsAt(p, was); if (keys.length) want(keys) } })
+// a group that talks is read all the time: its row every ten seconds then
+let groupAt = 0, groupTimer = 0
+const untouch = onTouched(() => {
+  if (!pane.value) return
+  const keys = rowsAt(openPath.value)
+  if (!keys.length) return want() // a conversation just begun has no row yet
+  if (!keys[0].startsWith('group:')) return want(keys)
+  if (groupTimer) return
+  groupTimer = window.setTimeout(() => { groupTimer = 0; groupAt = Date.now(); want(keys, 0) }, Math.max(600, groupAt + 10_000 - Date.now()))
+})
+onBeforeUnmount(() => { untouch(); window.clearTimeout(groupTimer) })
 
 const all = computed(() => box.value?.rows ?? [])
 // the conversation open on the right: its information beside it (§6.16)
@@ -148,7 +196,7 @@ const count = (f: InboxFilter) => here.value.filter(r => inFilter(r, f)).length
 // 全部标为已读 in the "未读" filter (docs/READ_RECEIPT_DESIGN.md §9), after asking
 async function readAll() {
   const n = shown.value.length
-  if (!n || !confirm(t('rcp.read_all_q', { n }))) return
+  if (!n || !confirm(t('rcp.read_everythingq', { n }))) return
   const mine = turns.open()
   try { const got = await readAllInbox(archived.value); if (mine()) show(got) } catch (e) { if (mine()) error.value = describe(e) }
 }
@@ -261,7 +309,7 @@ const isUnread = (r: InboxRow) => r.unread > 0 || r.marked
 async function toggleRead(r: InboxRow) {
   if (!isUnread(r)) return act(r, { unread: true })
   sheet.value = null; opened.value = ''
-  try { await markRead(r); await load() } catch (e) { say(describe(e)) }
+  try { await markRead(r); want([convKey(r)], 0) } catch (e) { say(describe(e)) }
 }
 function mute(r: InboxRow) {
   if (r.muted) return act(r, { mute: 'off' })
@@ -304,7 +352,7 @@ function back() { void router.replace('/messages') }
 </script>
 
 <template>
-  <div class="phone ibx warm" :class="{ 'in-pane': pane }" data-testid="inbox" :data-ready="fresh ? 'true' : null" :data-view="archived ? 'archived' : 'all'">
+  <div ref="root" class="phone ibx warm" :class="{ 'in-pane': pane }" data-testid="inbox" :data-ready="fresh ? 'true' : null" :data-view="archived ? 'archived' : 'all'">
    <CustomerFrame active="messages">
     <header class="ib-head">
       <div class="ib-bar">

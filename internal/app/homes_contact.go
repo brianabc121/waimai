@@ -231,13 +231,13 @@ func scanHousePin(r pgx.Row, pin *HousePin) error {
 
 // houseDeals are a customer's conversations of homes, asking and asked,
 // for MyDeals (market_deal.go).
-func (a *App) houseDeals(ctx context.Context, customerID int64) ([]*DealRow, error) {
+func (a *App) houseDeals(ctx context.Context, customerID int64, only ...int64) ([]*DealRow, error) {
 	rows, err := a.DB.Query(ctx, `SELECT t.id, t.customer_id, coalesce(t.seller_id, 0), t.last_text, t.last_sender, t.last_at, t.customer_unread, t.other_unread,
 			t.closes_at IS NULL OR t.closes_at > now(), t.customer_blocked_at IS NOT NULL, t.other_blocked_at IS NOT NULL, `+housePinCols+`, t.last_sealed,
 			CASE WHEN t.branch_id IS NOT NULL THEN coalesce(h.brand_id, 0) ELSE 0 END
 		FROM deal_threads t JOIN house_listings h ON h.id = t.house_id
-		WHERE t.kind='house' AND (t.customer_id=$1 OR t.seller_id=$1) AND (t.closes_at IS NULL OR t.closes_at > now() - interval '30 days')
-		ORDER BY t.last_at DESC LIMIT 200`, customerID)
+		WHERE t.kind='house' AND (t.customer_id=$1 OR t.seller_id=$1) AND `+dealListed+onlyThese("t.id", 2)+`
+		ORDER BY t.last_at DESC LIMIT 200`, customerID, only)
 	if err != nil {
 		return nil, err
 	}

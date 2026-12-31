@@ -16,6 +16,9 @@ export { leaveUnread } from './seenCore'
 
 export interface SeenOpts {
   every?: number // the least time between two reports, in milliseconds
+  // after the first report each waits `every`, for a request that goes
+  // anyway to take it along (take): a group's (docs/IM_PERF_DESIGN.md LT10)
+  lazy?: boolean
 }
 
 // a message still on its way carries a stand-in number near
@@ -38,6 +41,8 @@ export function useSeen(box: Ref<HTMLElement | null>, report: (to: number) => un
   // 21f1e0c F10a-1)
   const shown = new Set<HTMLElement>()
   const sent = told()
+  // noted: seen by somebody who looked, for a lazy page that is put away before its turn
+  let noted = 0
   let last = 0, timer = 0, again = 0, waited = 0, hover = false, born = pageBorn(), closed = false
   let io: IntersectionObserver | null = null, mo: MutationObserver | null = null, cur: HTMLElement | null = null
 
@@ -59,8 +64,10 @@ export function useSeen(box: Ref<HTMLElement | null>, report: (to: number) => un
   }
   function flush() {
     timer = 0
-    if (!attentive() || quiet(born)) return
-    const n = best()
+    if (attentive()) tell(best())
+  }
+  function tell(n: number) {
+    if (quiet(born)) return
     const back = sent.claim(n)
     if (!back) return
     last = Date.now()
@@ -84,8 +91,9 @@ export function useSeen(box: Ref<HTMLElement | null>, report: (to: number) => un
   }
   // poke: something may have come on screen; reported at most once in `every`
   function poke() {
+    if (opts.lazy && attentive()) noted = Math.max(noted, best())
     if (timer) return
-    timer = window.setTimeout(flush, Math.max(0, last + every - Date.now()))
+    timer = window.setTimeout(flush, opts.lazy && last ? every : Math.max(0, last + every - Date.now()))
   }
 
   function watchAll() {
@@ -130,7 +138,9 @@ export function useSeen(box: Ref<HTMLElement | null>, report: (to: number) => un
   }
   function enter() { hover = true; poke() }
   function leave() { hover = false }
-  const back = () => poke()
+  const back = () => {
+    if (opts.lazy && timer && document.visibilityState !== 'visible') { clearTimeout(timer); timer = 0; tell(noted) } else poke()
+  }
   // the window that gets the focus: this one, or the page this frame is in
   let top: Window = window
   try { if (window.top && window.top !== window && window.top.document) top = window.top } catch { /* another site's frame */ }
@@ -153,7 +163,15 @@ export function useSeen(box: Ref<HTMLElement | null>, report: (to: number) => un
   })
   return {
     // reset: another conversation, nothing reported in it yet
-    reset() { sent.reset(); born = pageBorn(); clearTimeout(timer); clearTimeout(again); timer = 0; start() },
+    reset() { sent.reset(); born = pageBorn(); last = noted = 0; clearTimeout(timer); clearTimeout(again); timer = 0; start() },
+    // take: what was seen and is not told yet, for a request that goes now
+    // and tells it; back() when that request failed
+    take(): { to: number; back: () => void } | null {
+      const n = attentive() && !quiet(born) ? best() : 0, undo = n ? sent.claim(n) : null
+      if (!undo) return null
+      clearTimeout(timer); timer = 0; last = Date.now()
+      return { to: n, back: () => { undo(); poke() } }
+    },
     // check: look again now (a message came, the list was read)
     check: poke,
   }
