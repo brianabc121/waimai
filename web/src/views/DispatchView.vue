@@ -1050,7 +1050,7 @@ const when = (iso: string) => whenText(iso, tz.value)
     </div>
 
     <DispatchCourier v-if="couriering || courierFor" :orders="courierFor ? [courierFor] : pickedOrders" :currency="cur"
-      :check="!!board?.handoff_check && !courierFor" :names="board?.courier_names ?? []" @close="couriering = false; courierForId = 0" @done="courierSent"
+      :names="board?.courier_names ?? []" @close="couriering = false; courierForId = 0" @done="courierSent"
       @refresh="refreshNow()" />
     <CourierFailSheet v-if="courierBack" :key="'cf' + courierBack.o.id" :order="courierBack.o" :job="courierBack.job"
       :gone="!!board && courierOf(courierBack.o)?.id !== courierBack.job.id" @close="courierBack = null" @done="courierBackDone" />

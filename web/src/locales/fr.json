@@ -17394,8 +17394,6 @@
  "hc.sh.ok": "Juste",
  "hc.sh.bags": "{n} sacs",
  "hc.sh.only_assign": "Attribuer sans partir ne demande rien : le livreur les saisit au retrait",
- "hc.sh.cr": "Le ticket du sac",
- "hc.sh.cr_sub": "3 derniers chiffres du n° de commande",
  "hc.st.bad": "Chiffres faux pour {seq} : regardez à nouveau les 3 gros chiffres du ticket",
  "hc.st.rider": "C’est le ticket de {other} (confiée à {name}), pas de {seq}",
  "hc.st.none": "C’est le ticket de {other} (sans livreur), pas de {seq}",

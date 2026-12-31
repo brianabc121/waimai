@@ -53,10 +53,6 @@ type CourierInput struct {
 	Rider    string `json:"rider"`
 	TrackURL string `json:"track_url"`
 	Fee      *int64 `json:"fee"`
-	// CheckDigits: the last 3 digits of the order number on the bag's
-	// ticket, typed as it is handed to the courier
-	// (docs/HANDOFF_CHECK_DESIGN.md §6.1).
-	CheckDigits string `json:"check_digits"`
 	// Due, when sent, is what the desk showed the courier hands over (in
 	// cash, LQ4): another amount now answers 409 AMOUNT_CHANGED and nothing
 	// is recorded (as a rider's delivery, LQ3).
@@ -153,11 +149,13 @@ func saidJob(job []int64) int64 {
 // that failed and is back at the store goes too (SB2,
 // docs/DELIVERY_FAIL_DESIGN.md §4.3, Q12): the rider who failed is off it,
 // the change they had for it still theirs to hand in (PS9).
+//
+// The ticket's 3 digits are not asked, even where the store checks them
+// before its riders leave (brian 2026-12-31, docs/HANDOFF_CHECK_DESIGN.md
+// §16): the courier the store called knows nothing of them, and the staff
+// give it the bag of the order they booked it for.
 func (a *App) HandToCourier(ctx context.Context, orderID int64, in CourierInput, actor Actor) (*Order, error) {
 	if err := in.check(); err != nil {
-		return nil, err
-	}
-	if err := a.staffCheck(ctx, []checkPick{{OrderID: orderID, Typed: in.CheckDigits}}, 0, true, actor); err != nil {
 		return nil, err
 	}
 	return a.command(ctx, orderID, func(tx pgx.Tx, o *lockedOrder) error {

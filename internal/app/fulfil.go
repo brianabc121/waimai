@@ -429,7 +429,7 @@ func (a *App) StaffHandoff(ctx context.Context, orderID int64, actor Actor) (*Or
 // the order number on the bag, typed by the staff (typed;
 // docs/HANDOFF_CHECK_DESIGN.md §6.1), unless its rider checked them.
 func (a *App) StaffHandoffChecked(ctx context.Context, orderID int64, typed string, actor Actor) (*Order, error) {
-	if err := a.staffCheck(ctx, []checkPick{{OrderID: orderID, Typed: typed}}, 0, false, actor); err != nil {
+	if err := a.staffCheck(ctx, []checkPick{{OrderID: orderID, Typed: typed}}, 0, actor); err != nil {
 		return nil, err
 	}
 	return a.command(ctx, orderID, func(tx pgx.Tx, o *lockedOrder) error {

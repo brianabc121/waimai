@@ -370,17 +370,10 @@ func TestCourierOverHTTP(t *testing.T) {
 	in := map[string]any{"service": "Lalamove", "rider": "Rico 0917 555 0101", "track_url": "https://share.lalamove.com/1", "fee": 9500}
 	url := func(id int64, s string) string { return fmt.Sprintf("/merchant/orders/%d/courier%s", id, s) }
 	kitchen.want(403, "FORBIDDEN", "POST", url(paid, ""), in)
-	// the bag's ticket first (docs/HANDOFF_CHECK_DESIGN.md §6.3)
-	desk.want(422, "CHECK_REQUIRED", "POST", url(paid, ""), in)
-	with := func(id int64) map[string]any {
-		m := map[string]any{"check_digits": ticketTail(a, ctx, id)}
-		for k, v := range in {
-			m[k] = v
-		}
-		return m
-	}
-	desk.want(422, "VALIDATION", "POST", url(paid, ""), map[string]any{"service": " ", "check_digits": ticketTail(a, ctx, paid)})
-	o := desk.want(200, "", "POST", url(paid, ""), with(paid))
+	// no ticket's digits for a courier, though the store checks them for its
+	// riders (brian 2026-12-31, docs/HANDOFF_CHECK_DESIGN.md §16)
+	desk.want(422, "VALIDATION", "POST", url(paid, ""), map[string]any{"service": " "})
+	o := desk.want(200, "", "POST", url(paid, ""), in)
 	if o["fulfillment_status"] != "out_for_delivery" {
 		t.Fatalf("handed %v", o["fulfillment_status"])
 	}
@@ -410,8 +403,10 @@ func TestCourierOverHTTP(t *testing.T) {
 		due = *uo.CashDue
 	}
 	withDue := func(d int64) map[string]any {
-		m := with(unpaid)
-		m["due"] = d
+		m := map[string]any{"due": d}
+		for k, v := range in {
+			m[k] = v
+		}
 		return m
 	}
 	desk.want(409, "AMOUNT_CHANGED", "POST", url(unpaid, ""), withDue(due-100))

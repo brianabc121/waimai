@@ -434,7 +434,7 @@ func TestPlatformStoreDeliveryCourier(t *testing.T) {
 	noErr(t, err)
 	seen := lastCallback(callbacksOf(t, p.ID, 0))
 
-	o, err := checkedCourier(a, ctx, id, lalamove("Rico 0917 555 0101", 9500), f.s.staff)
+	o, err := a.HandToCourier(ctx, id, lalamove("Rico 0917 555 0101", 9500), f.s.staff)
 	noErr(t, err)
 	checked(t, "KF-S9 交给外部跑腿", id)
 	if o.FulfillmentStatus != "out_for_delivery" || o.PaymentStatus != "paid" || o.Totals.Total != 32900 {

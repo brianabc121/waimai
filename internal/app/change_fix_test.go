@@ -658,7 +658,7 @@ func TestChangeWithAnOutsideCourier(t *testing.T) {
 	noErr(t, err)
 	o = z.packed(t, o)
 	fee := int64(9500)
-	o, err = checkedCourier(a, ctx, o.ID, app.CourierInput{Service: "Lalamove", Rider: "Rico", Fee: &fee}, z.staff)
+	o, err = a.HandToCourier(ctx, o.ID, app.CourierInput{Service: "Lalamove", Rider: "Rico", Fee: &fee}, z.staff)
 	noErr(t, err)
 	if o.PaymentStatus != "paid" || o.TenderChange != nil {
 		t.Fatalf("with the courier: %s, change %+v; hand-worked paid by the courier, nothing to store", o.PaymentStatus, o.TenderChange)
@@ -683,7 +683,7 @@ func TestChangeWithAnOutsideCourier(t *testing.T) {
 	o2, err = a.Accept(ctx, o2.ID, 0, z.staff)
 	noErr(t, err)
 	o2 = z.packed(t, o2)
-	_, err = checkedCourier(a, ctx, o2.ID, app.CourierInput{Service: "Lalamove", Rider: "Rico", Fee: &fee}, z.staff)
+	_, err = a.HandToCourier(ctx, o2.ID, app.CourierInput{Service: "Lalamove", Rider: "Rico", Fee: &fee}, z.staff)
 	noErr(t, err)
 	if customerMessages(t, z.cust, "store_change_courier") != 1 {
 		t.Fatal("told of cash that was to come back in cash anyway")

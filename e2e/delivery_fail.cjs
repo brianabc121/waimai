@@ -318,8 +318,7 @@ expect(c?.payment_status === 'unpaid', `cash on delivery: ${JSON.stringify(place
 await api(desk, 'POST', `/kitchen/orders/${c.id}/pack`, { bags: 1, manifest_version: c.manifest_version })
 c = await api(desk, 'GET', `/merchant/orders/${c.id}`)
 const cDue = c.cash_due ?? c.due
-c = await api(desk, 'POST', `/merchant/orders/${c.id}/courier`, { service: 'Lalamove', rider: 'Mark', fee: 9000, due: cDue,
-  check_digits: c.order_no.slice(-3) })
+c = await api(desk, 'POST', `/merchant/orders/${c.id}/courier`, { service: 'Lalamove', rider: 'Mark', fee: 9000, due: cDue })
 expect(!c.error && c.payment_status === 'paid', `with the courier, paid ${cDue}: ${JSON.stringify(c.error ?? c.payment_status)}`)
 await desk.goto(BASE + '/merchant/dispatch')
 const cRow = desk.locator(`[data-col=right][data-order="${c.public_no}"]`)
