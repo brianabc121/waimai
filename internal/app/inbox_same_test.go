@@ -81,7 +81,7 @@ func inboxLines(in *app.Inbox) string {
 }
 
 // inboxShaken changes what decides the numbers of this customer's inbox at
-// random, twenty times over, and asks inboxSame each time, also for the page
+// random, twenty times over or more, and asks inboxSame each time, also for the page
 // of each store they talk with. kinds: what must have been on the list, or
 // the test looked at nothing.
 func inboxShaken(t *testing.T, who int64, kinds ...string) {
@@ -139,7 +139,9 @@ func inboxShaken(t *testing.T, who int64, kinds ...string) {
 		}
 	}
 	look()
-	for range 20 {
+	// at least 20 times, and until both numbers were something: of one
+	// conversation the one in the archive has its luck to wait for
+	for i := 0; i < 20 || len(kinds) > 0 && (unread == 0 || archived == 0) && i < 400; i++ {
 		for _, sql := range shake {
 			_, err := a.DB.Exec(ctx, sql, who)
 			noErr(t, err)
