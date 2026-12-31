@@ -49,7 +49,9 @@ export interface HouseCard {
 // a home's mark (FY59): the title (title), a sublet's lease (lease), a store's mandate (mandate)
 export interface HousePapers { kind: 'title' | 'lease' | 'mandate'; at: string; until: string }
 // from: the place the distances are from (离公司, FY78)
-export interface HousePage { homes: HouseCard[]; more: boolean; next?: number; total: number; mode: HouseMode; currency?: string; from?: HousePlace }
+export interface HousePage { homes: HouseCard[]; more: boolean; next?: number; mode: HouseMode;
+  // how many are out; over: more than that. Of a search with the first page only
+  total: number; over?: boolean; currency?: string; from?: HousePlace }
 export interface HousesHome { mode: HouseMode; country?: string; currency?: string; rent: number; sale: number; biz: number }
 export interface HouseFee { how: string; amount?: number }
 export interface HouseAgentFee { how: string; tenths?: number; amount?: number; note?: string }
@@ -164,6 +166,8 @@ export const favHouse = (code: string, on: boolean) => put(one(code) + '/fav', {
 export const reportHouse = (code: string, reason: string, note: string) => post(one(code) + '/report', { reason, note })
 // a store's page (FY55): its brand's homes out, and its license number
 // seen: the brand's visits of 90 days and what those who went said (FY40)
+// how many homes, "1000+" when a search has more than are counted (Q2 of docs/PLAZA_CHANNELS_PERF_DESIGN.md)
+export const homesTotal = (p: { total: number; over?: boolean }) => t('fy.total', { n: p.over ? `${p.total}+` : p.total })
 export interface BrandHomes { homes: HouseCard[]; more: boolean; total: number; store_no?: HouseLicense; seen?: { viewings: number; said: number; same_pct: number } }
 export const brandHomes = (id: number, offset = 0) => get<BrandHomes>(`/homes/brands/${id}` + query({ ...at(), offset: offset || undefined }))
 // where: the home's point once it has one, whose country says the currency and the caps

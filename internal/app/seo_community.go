@@ -214,7 +214,7 @@ func (a *App) MarketCityPage(ctx context.Context, country, slug, cat string, pag
 		args = append(args, cat)
 		where += fmt.Sprintf(` AND l.category = $%d`, len(args)+2)
 	}
-	list, err := a.candidateListings(ctx, 0, nil, where, args...)
+	list, err := a.candidateListings(ctx, where, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -311,7 +311,7 @@ func (p *page) marketHome() (*PageHead, error) {
 	}
 	mall := a.mallOrigin(p.reqOrigin)
 	h := &PageHead{Status: http.StatusOK, Canonical: langURL(mall+"/market", p.urlLang), Lang: p.lang}
-	list, err := a.candidateListings(ctx, 0, nil, ` AND `+listingSEOSQL)
+	list, err := a.candidateListings(ctx, ` AND `+listingSEOSQL)
 	if err != nil {
 		return nil, err
 	}
@@ -478,7 +478,7 @@ func (p *page) listing(id int64) (*PageHead, error) {
 		h.OGImage = v.Pics[0]
 	}
 	if plazaID != 0 {
-		similar, err := a.candidateListings(ctx, 0, nil, ` AND `+listingSEOSQL+` AND l.plaza_id = $3 AND l.category = $4 AND l.id <> $5`, plazaID, d.Category, id)
+		similar, err := a.candidateListings(ctx, ` AND `+listingSEOSQL+` AND l.plaza_id = $3 AND l.category = $4 AND l.id <> $5`, plazaID, d.Category, id)
 		if err != nil {
 			return nil, err
 		}

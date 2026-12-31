@@ -22,6 +22,7 @@ import (
 const (
 	ypHomeKeep    = 5 * time.Minute
 	houseHomeKeep = time.Minute
+	jobIndsKeep   = time.Minute
 	newsHomeKeep  = 30 * time.Second
 )
 
@@ -35,6 +36,7 @@ type channelsKept struct {
 	// what a city's readers see alike
 	ypHomes    *keep.Store[*ypHomeKept]
 	houseHomes *keep.Store[houseCounts]
+	jobInds    *keep.Store[[]IndustryCount]
 	newsHomes  *keep.Store[*NewsHomePage]
 }
 
@@ -53,7 +55,7 @@ func keepChannels(on bool) *channelsKept {
 	return &channelsKept{lands: keep.New[landChannels](d(plazaKeep), 300), houseRules: keep.New[HouseRules](d(plazaKeep), 1),
 		houseLands: keep.New[*HouseCountry](d(plazaKeep), 300), ypRules: keep.New[YpRules](d(plazaKeep), 1), ypCats: keep.New[ypTree](d(plazaKeep), 2),
 		newsSecs: keep.New[[]NewsSection](d(plazaKeep), 1), ypHomes: keep.New[*ypHomeKept](d(ypHomeKeep), 500),
-		houseHomes: keep.New[houseCounts](d(houseHomeKeep), 500), newsHomes: keep.New[*NewsHomePage](d(newsHomeKeep), 1000)}
+		houseHomes: keep.New[houseCounts](d(houseHomeKeep), 500), jobInds: keep.New[[]IndustryCount](d(jobIndsKeep), 500), newsHomes: keep.New[*NewsHomePage](d(newsHomeKeep), 1000)}
 }
 
 func (k *channelsKept) forget() {
@@ -65,6 +67,7 @@ func (k *channelsKept) forget() {
 	k.newsSecs.Forget(nil)
 	k.ypHomes.Forget(nil)
 	k.houseHomes.Forget(nil)
+	k.jobInds.Forget(nil)
 	k.newsHomes.Forget(nil)
 }
 

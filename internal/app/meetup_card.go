@@ -28,10 +28,8 @@ func meetupCodeOK(s string) bool { return meetupCodeRe.MatchString(s) }
 const meetupOutSQL = `(p.meetup_id IS NULL AND p.shot_of IS NULL AND p.yp_id IS NULL OR p.plaza = 'in' AND ` + ypPostOutSQL + `) AND ` + houseOutSQL
 
 // ypPostOutSQL: a post (p) is no entry's of the directory, or its entry is
-// out, the directory not off in its country (HY62). The countries switched
-// off are read once for the whole question, not once for each post.
-const ypPostOutSQL = `(p.yp_id IS NULL OR coalesce((SELECT ype.country_code FROM yp_entries ype WHERE ype.id = p.yp_id AND ype.status = 'live'), '-')
-	NOT IN (SELECT '-' UNION ALL SELECT ypk.country_code FROM yp_countries ypk WHERE ypk.mode = 'off'))`
+// out, the directory not off in its country (HY62). As houseOutSQL.
+const ypPostOutSQL = `(p.yp_id IS NULL OR yp_post_out(p.yp_id))`
 
 // brandPublicSQL: a brand's post (p) is on the brand's own pages: its feed
 // and how many it counts, its card, its page for search engines, its groups'

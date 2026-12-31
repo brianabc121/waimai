@@ -17,11 +17,10 @@ import (
 
 // houseOutSQL: a post of a home (p) is seen while its home is out and can be
 // asked about (FY29): gone with it when it is rented or sold, taken off,
-// expired, held or taken down, or 房屋 is off in its country. The countries
-// switched off are read once for the whole question, not once for each post.
-const houseOutSQL = `(p.house_id IS NULL OR coalesce((SELECT hp.country_code FROM house_listings hp WHERE hp.id = p.house_id
-	AND hp.status = 'published' AND hp.phase IN ('open', 'talking') AND hp.expires_at > now()), '-')
-	NOT IN (SELECT '-' UNION ALL SELECT hpk.country_code FROM house_countries hpk WHERE hpk.mode = 'off'))`
+// expired, held or taken down, or 房屋 is off in its country. A function of
+// the database (00558): few posts are a home's, but written out here every
+// post read is guessed to look one up.
+const houseOutSQL = `(p.house_id IS NULL OR house_post_out(p.house_id))`
 
 // houseSendableSQL ($1 the home, $2 the store sending it, 0 any): a home
 // anyone can find now. A store sends its own only.

@@ -482,7 +482,7 @@ func TestFarListsPastTheCap(t *testing.T) {
 	farL, err := testApp.CreateListing(ctx, ann, in, uniq("k"))
 	noErr(t, err)
 	farJ := postJob(t, fs, waiterJob())
-	// then more in the circle than a list reads (4 listings, 2 jobs)
+	// then more in the circle than a list reads at once
 	for i := range 5 {
 		m.list(t, ann, fmt.Sprintf("近处的东西 %d", i))
 	}
@@ -491,7 +491,7 @@ func TestFarListsPastTheCap(t *testing.T) {
 		j.Title = fmt.Sprintf("服务员 %d", i)
 		postJob(t, ns, j)
 	}
-	defer app.SetCandidateCap(4)()
+	defer app.SetListChunk(1)()
 
 	lp, err := testApp.Listings(ctx, app.ListingQuery{PlazaID: city, Far: true})
 	noErr(t, err)

@@ -334,8 +334,8 @@ func TestTrainingFileJobRetried(t *testing.T) {
 	noErr(t, err)
 }
 
-// M22: more jobs in the circle than a list reads back: the kind of job, the
-// lowest pay and "best paid" still find the one asked for, and the
+// M22: more jobs in the circle than a list reads at once: the kind of job,
+// the lowest pay and "best paid" still find the one asked for, and the
 // industries count every job, not only those read.
 func TestJobsFilteredBeforeTheCap(t *testing.T) {
 	need(t)
@@ -351,7 +351,7 @@ func TestJobsFilteredBeforeTheCap(t *testing.T) {
 		j.Title = fmt.Sprintf("服务员 %d", i)
 		postJob(t, s, j)
 	}
-	defer app.SetCandidateCap(4)() // two jobs read back
+	defer app.SetListChunk(1)()
 	one := func(q app.JobQuery) *app.JobPage {
 		t.Helper()
 		q.PlazaID = city
@@ -373,7 +373,7 @@ func TestJobsFilteredBeforeTheCap(t *testing.T) {
 	for _, x := range jp.Inds {
 		n += x.N
 	}
-	if n != 4 || len(jp.Jobs) != 2 {
+	if n != 4 || len(jp.Jobs) != 4 {
 		t.Fatalf("counted %d of 4 (%+v), read %d", n, jp.Inds, len(jp.Jobs))
 	}
 }

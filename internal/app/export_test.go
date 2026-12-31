@@ -268,13 +268,16 @@ func (a *App) CircleHasAt(ctx context.Context, c LatLng, km float64, at LatLng) 
 	return known, row, circleKm(c, at) <= km, err
 }
 
-// SetCandidateCap makes the lists of the channels read at most n things
-// until the test ends.
-func SetCandidateCap(n int) func() {
-	old := candidateCap
-	candidateCap = n
-	return func() { candidateCap = old }
+// SetListChunk makes the first step of the lists of the channels read about n
+// things until the test ends, or with 0 has the area read whole at once.
+func SetListChunk(n int) func() {
+	old := listChunk
+	listChunk = n
+	return func() { listChunk = old }
 }
+
+// PerHour is what a job pays an hour.
+func PerHour(amount int64, unit string, gigHours int) float64 { return perHour(amount, unit, gigHours) }
 
 // PlazaGrid is where the plaza measures a reader from.
 func PlazaGrid(at LatLng) LatLng { return plazaGrid(at) }

@@ -11,7 +11,6 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"slices"
-	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -1097,39 +1096,23 @@ func (a *App) marketOffCountries(ctx context.Context) ([]string, error) {
 	return out, nil
 }
 
-// blockedSQL leaves out the listings of those the reader blocked or who
-// blocked the reader (§13: 拉黑通用); $2 is the reader.
-const blockedSQL = ` AND NOT EXISTS (SELECT 1 FROM customer_blocks k WHERE (k.customer_id = $2 AND k.blocked_id = l.customer_id)
-	OR (k.customer_id = l.customer_id AND k.blocked_id = $2))`
-
 // candidateCap is how many things a list of the channels reads at most.
-var candidateCap = 2000
+const candidateCap = 2000
 
-// candidateListings loads the live listings a place can see (near: where,
-// by circleKm's rule; nil anywhere), with their distance from near's point
-// when it looks within a circle.
-func (a *App) candidateListings(ctx context.Context, viewer int64, near *nearRule, where string, args ...any) ([]*ListingCard, error) {
+// candidateListings loads the live listings anywhere that pass where (its
+// arguments from $3), the last written first: a city's page for the search
+// engines. The channel's own list is read in steps (Listings).
+func (a *App) candidateListings(ctx context.Context, where string, args ...any) ([]*ListingCard, error) {
 	off, err := a.marketOffCountries(ctx)
 	if err != nil {
 		return nil, err
 	}
-	all := append([]any{off, viewer}, args...)
-	arg := func(x any) string { all = append(all, x); return fmt.Sprintf("$%d", len(all)) }
-	box, order := near.sql("l.shown_lat", "l.shown_lng", arg)
 	rows, err := a.DB.Query(ctx, `SELECT `+listingCardCols+` FROM market_listings l JOIN customers c ON c.id = l.customer_id AND c.closed_at IS NULL
-		WHERE `+listingLiveSQL+` AND l.country_code <> ALL($1)`+blockedSQL+box+where+` ORDER BY `+order+`l.id DESC LIMIT `+arg(candidateCap), all...)
+		WHERE `+listingLiveSQL+` AND l.country_code <> ALL($1)`+where+` ORDER BY l.id DESC LIMIT $2`, append([]any{off, candidateCap}, args...)...)
 	if err != nil {
 		return nil, err
 	}
-	list, err := pgx.CollectRows(rows, scanListingCard)
-	if err != nil || near == nil || near.far {
-		return list, err
-	}
-	for _, c := range list {
-		d := shownKm(near.at, c.shown[0], c.shown[1])
-		c.DistanceKm = &d
-	}
-	return list, nil
+	return pgx.CollectRows(rows, scanListingCard)
 }
 
 // ListingQuery is what the channel asks for (§6.1).
@@ -1184,12 +1167,119 @@ func (a *App) Listings(ctx context.Context, q ListingQuery) (*ListingPage, error
 	if km <= 0 || km > marketCityKm {
 		km = marketCityKm
 	}
-	where := ""
-	args := []any{}
-	arg := func(v any) string {
-		args = append(args, v)
-		return fmt.Sprintf("$%d", len(args)+2)
+	city, err := a.circleKept(ctx, q.PlazaID)
+	if err != nil {
+		return nil, err
 	}
+	off, err := a.marketOffCountries(ctx)
+	if err != nil {
+		return nil, err
+	}
+	country := ""
+	from := q.At
+	area := listArea{near: nearOf(q.At, km)}
+	if city != nil {
+		// in the city's country (§6.6); "附近" from the reader in its circle, else from its middle
+		country, from = city.Country, city.origin(q.At)
+		switch {
+		case q.Far:
+			// past the circle, the nearest first: what is in it does not crowd it out (review 2e50bcc M09)
+			area.near = &nearRule{at: *city.Center, km: city.RadiusKm, far: true, from: *from}
+		case q.DistKm > 0:
+			area.near = nearOf(from, km)
+		default:
+			area.near = nearOf(city.Center, city.RadiusKm)
+		}
+	}
+	tests := func(arg func(any) string) string {
+		where := listingTests(&q, arg) + ` AND l.country_code <> ALL(` + arg(off) + `)`
+		if country != "" {
+			where += ` AND l.country_code = ` + arg(country)
+		}
+		if q.Viewer != 0 {
+			where += blockedPeopleSQL("l.customer_id", arg(q.Viewer)+"::bigint")
+		}
+		return where
+	}
+	order := listOrder{key: newestKey}
+	if from != nil && (q.Tab != "new" || q.Far) {
+		order = listOrder{from: *from, byDist: true, key: func(p *listPick) float64 { return shownKm(*from, p.lat, p.lng) }}
+	} else if country != "" {
+		order.index = `coalesce(l.published_at, l.created_at) DESC`
+		order.only = func(arg func(any) string) string { return `l.country_code = ` + arg(country) }
+	}
+	var picks []listPick
+	if city != nil || !q.Far {
+		plain := q.Cat == "" && q.Tab != "free" && q.MinPrice <= 0 && q.MaxPrice <= 0 && q.Condition == "" && !q.Deliver && !q.Leaving && strings.TrimSpace(q.Q) == ""
+		if picks, _, err = listingTable.first(ctx, a.DB, area, order, tests, plain, q.Offset+marketPageSize+1); err != nil {
+			return nil, err
+		}
+	}
+	out := &ListingPage{Listings: []*ListingCard{}, Cats: slices.Clone(rules.MarketCategories), Market: "view"}
+	if city != nil {
+		c, err := a.channelCountry(ctx, city.Country)
+		if err != nil {
+			return nil, err
+		}
+		out.Market = c.Market
+	} else if q.At != nil {
+		if p, err := a.marketPlace(ctx, a.DB, *q.At); err == nil {
+			c, err := a.channelCountry(ctx, p.Country)
+			if err != nil {
+				return nil, err
+			}
+			out.Market = c.Market
+		} else if err != errMarketNoPlace {
+			return nil, err
+		}
+	}
+	if q.Offset >= len(picks) {
+		return out, nil
+	}
+	end := min(q.Offset+marketPageSize, len(picks))
+	out.More, out.Next = end < len(picks) && end < listDeepest, end
+	page := picks[q.Offset:end]
+	if out.Listings, err = a.listingCards(ctx, page, from); err != nil {
+		return nil, err
+	}
+	// ads on 附近 and a search in it, in the circle only (TG63, TG64)
+	if q.Ads && (q.Tab == "" || q.Tab == "near") && !q.Far && city != nil {
+		on, err := tgChannelOn(ctx, a.DB, city.Country, tgChMarket)
+		if err != nil {
+			return nil, err
+		}
+		if on {
+			// the promoted ones further down the list bid too (TG66)
+			p, err := tgPromotedNow(ctx, a.DB, tgChMarket, city.Country)
+			if err != nil {
+				return nil, err
+			}
+			further, err := listingTable.after(ctx, a.DB, area, order, func(arg func(any) string) string {
+				return tests(arg) + ` AND l.id = ANY(` + arg(p.ids) + `)`
+			}, page[len(page)-1])
+			if err != nil {
+				return nil, err
+			}
+			more, err := a.listingCards(ctx, further, from)
+			if err != nil {
+				return nil, err
+			}
+			if out.Listings, err = a.marketAds(ctx, city.Country, q, slices.Concat(out.Listings, more), len(out.Listings)); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return out, dressListings(ctx, a.DB, out.Listings)
+}
+
+// listingTable is what the list is read from (SP8).
+var listingTable = &listTable{from: "market_listings l", alias: "l",
+	phases: []string{`l.status = 'published' AND l.phase = 'selling'`, `l.status = 'published' AND l.phase = 'reserved'`},
+	lat:    "l.shown_lat", lng: "l.shown_lng", at: `coalesce(l.published_at, l.created_at)`, aux: `0::float8`, slack: 0.06}
+
+// listingTests are the tests of the channel's list and of what was asked for.
+func listingTests(q *ListingQuery, arg func(any) string) string {
+	where := ` AND l.expires_at > now() AND l.customer_id NOT IN (SELECT xc.id FROM customers xc WHERE xc.closed_at IS NOT NULL)`
 	if q.Cat != "" {
 		where += ` AND l.category = ` + arg(q.Cat)
 	}
@@ -1212,81 +1302,33 @@ func (a *App) Listings(ctx context.Context, q ListingQuery) (*ListingPage, error
 		where += ` AND l.leaving_on IS NOT NULL AND l.leaving_on >= current_date`
 	}
 	if s := strings.TrimSpace(q.Q); s != "" {
-		like := "%" + strings.ReplaceAll(strings.ReplaceAll(s, "%", ""), "_", "") + "%"
-		p := arg(like)
+		p := arg("%" + strings.ReplaceAll(strings.ReplaceAll(s, "%", ""), "_", "") + "%")
 		where += ` AND (l.title ILIKE ` + p + ` OR l.body ILIKE ` + p + `)`
 	}
-	city, err := a.circleKept(ctx, q.PlazaID)
+	return where + ` AND NOT EXISTS (SELECT 1 FROM customers c WHERE c.id = l.customer_id AND c.closed_at IS NOT NULL)`
+}
+
+// listingCards are the cards of what was picked, in its order, with how far
+// they are from a point.
+func (a *App) listingCards(ctx context.Context, picks []listPick, from *LatLng) ([]*ListingCard, error) {
+	if len(picks) == 0 {
+		return []*ListingCard{}, nil
+	}
+	rows, err := a.DB.Query(ctx, `SELECT `+listingCardCols+` FROM market_listings l WHERE l.id = ANY($1)`, pickedIDs(picks))
 	if err != nil {
 		return nil, err
 	}
-	var list []*ListingCard
-	switch {
-	case city == nil && q.Far:
-		list = []*ListingCard{}
-	case city == nil:
-		list, err = a.candidateListings(ctx, q.Viewer, nearOf(q.At, km).nearest(q.Tab != "new", q.At), where, args...)
-	default:
-		// in the city's country (§6.6); "附近" from the reader in its circle, else from its middle
-		where += ` AND l.country_code = ` + arg(city.Country)
-		from := city.origin(q.At)
-		switch {
-		case q.Far:
-			// past the circle, the nearest first: what is in it does not crowd it out (review 2e50bcc M09)
-			list, err = a.candidateListings(ctx, q.Viewer, &nearRule{at: *city.Center, km: city.RadiusKm, far: true, from: *from}, where, args...)
-		case q.DistKm > 0:
-			list, err = a.candidateListings(ctx, q.Viewer, nearOf(from, km).nearest(q.Tab != "new", from), where, args...)
-		default:
-			list, err = a.candidateListings(ctx, q.Viewer, nearOf(city.Center, city.RadiusKm).nearest(q.Tab != "new", from), where, args...)
-		}
-		for _, c := range list {
+	list, err := pgx.CollectRows(rows, scanListingCard)
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range list {
+		if from != nil {
 			d := shownKm(*from, c.shown[0], c.shown[1])
 			c.DistanceKm = &d
 		}
 	}
-	if err != nil {
-		return nil, err
-	}
-	sort.SliceStable(list, func(i, j int) bool {
-		x, y := list[i], list[j]
-		if (x.Phase == "reserved") != (y.Phase == "reserved") {
-			return y.Phase == "reserved"
-		}
-		if (q.Tab != "new" || q.Far) && x.DistanceKm != nil && y.DistanceKm != nil && *x.DistanceKm != *y.DistanceKm {
-			return *x.DistanceKm < *y.DistanceKm
-		}
-		return x.At.After(y.At)
-	})
-	out := &ListingPage{Listings: []*ListingCard{}, Cats: slices.Clone(rules.MarketCategories), Market: "view"}
-	if city != nil {
-		c, err := a.channelCountry(ctx, city.Country)
-		if err != nil {
-			return nil, err
-		}
-		out.Market = c.Market
-	} else if q.At != nil {
-		if p, err := a.marketPlace(ctx, a.DB, *q.At); err == nil {
-			c, err := a.channelCountry(ctx, p.Country)
-			if err != nil {
-				return nil, err
-			}
-			out.Market = c.Market
-		} else if err != errMarketNoPlace {
-			return nil, err
-		}
-	}
-	if q.Offset < len(list) {
-		end := min(q.Offset+marketPageSize, len(list))
-		out.Listings = list[q.Offset:end]
-		out.More, out.Next = end < len(list), end
-		// ads on 附近 and a search in it, in the circle only (TG63, TG64)
-		if q.Ads && (q.Tab == "" || q.Tab == "near") && !q.Far && city != nil {
-			if out.Listings, err = a.marketAds(ctx, city.Country, q, list[q.Offset:], end-q.Offset); err != nil {
-				return nil, err
-			}
-		}
-	}
-	return out, dressListings(ctx, a.DB, out.Listings)
+	return inPicked(picks, list, func(c *ListingCard) int64 { return c.ID }), nil
 }
 
 // ---- one listing ----

@@ -1049,7 +1049,7 @@ func (p *page) jobs() (*PageHead, error) {
 	}
 	mall := a.mallOrigin(p.reqOrigin)
 	h := &PageHead{Status: http.StatusOK, Canonical: langURL(mall+"/jobs", p.urlLang), Lang: p.lang}
-	list, err := a.candidateJobs(ctx, nil, "")
+	list, err := a.candidateJobs(ctx, "")
 	if err != nil {
 		return nil, err
 	}

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -348,9 +347,21 @@ const houseLiveSQL = `h.status = 'published' AND (h.phase IN ('open', 'talking')
 // as the lists do (review bea0966 B51a-5: a country switched off left every
 // link, and the numbers, open).
 const houseOpenSQL = `NOT EXISTS (SELECT 1 FROM house_countries k WHERE k.country_code = h.country_code AND k.mode = 'off')
-	AND (h.customer_id IS NULL OR EXISTS (SELECT 1 FROM customers c JOIN community_profiles cp ON cp.customer_id = c.id
+	AND ` + houseOwnersSQL
+
+// houseOwnersSQL is houseOpenSQL's but for the country.
+const houseOwnersSQL = `(h.customer_id IS NULL OR EXISTS (SELECT 1 FROM customers c JOIN community_profiles cp ON cp.customer_id = c.id
 		WHERE c.id = h.customer_id AND c.closed_at IS NULL AND cp.off_at IS NULL))
 	AND (h.branch_id IS NULL OR ` + houseStoreLiveSQL + `)`
+
+// houseOwnersGoneSQL is houseOwnersSQL for a list: the few people and
+// stores whose homes are not shown are asked for once, not each home's (who
+// put one up has a community profile: houseWriter).
+const houseOwnersGoneSQL = ` AND (h.customer_id IS NULL OR h.customer_id NOT IN (SELECT xc.id FROM customers xc WHERE xc.closed_at IS NOT NULL
+		UNION ALL SELECT xp.customer_id FROM community_profiles xp WHERE xp.off_at IS NOT NULL))
+	AND (h.branch_id IS NULL OR h.branch_id NOT IN (SELECT xb.id FROM branches xb JOIN merchants xm ON xm.id = xb.merchant_id
+			WHERE xb.deleted_at IS NOT NULL OR xm.deleted_at IS NOT NULL OR xm.status <> 'active' OR xb.house_off_until > now())
+		AND h.brand_id NOT IN (SELECT xr.id FROM brands xr WHERE xr.status <> 'active'))`
 
 // houseStoreLiveSQL: the store of a home (h) stands, and its brand, and the
 // platform did not stop it listing (FY68).
@@ -412,8 +423,12 @@ type HousePage struct {
 	More  bool         `json:"more"`
 	// Next: where the next page starts; an ad from further down makes a
 	// page one card longer, so it is not where the page ends (TG66)
-	Next  int `json:"next"`
-	Total int `json:"total"`
+	Next int `json:"next"`
+	// Total: how many there are out now, those rented or sold lately not
+	// counted; Over: more than houseTotalMost of a search. Of a search with
+	// the first page only
+	Total int  `json:"total"`
+	Over  bool `json:"over,omitempty"`
 	// Mode: open, view or off where the reader is
 	Mode     string `json:"mode"`
 	Currency string `json:"currency,omitempty"`
@@ -432,46 +447,88 @@ func (a *App) Houses(ctx context.Context, q HouseQuery) (*HousePage, error) {
 	if q.Offset < 0 || q.Offset > 3000 {
 		return nil, ErrValidation("offset out of range")
 	}
-	s, err := a.houseSearch(ctx, &q, false)
+	s, err := a.houseWhere(ctx, &q)
 	if err != nil {
 		return nil, err
 	}
 	out := &HousePage{Homes: []*HouseCard{}, Mode: s.mode, Currency: s.currency, From: s.place}
-	list := s.list
-	sort.SliceStable(list, func(i, j int) bool {
-		x, y := list[i], list[j]
-		if (x.Phase == "done") != (y.Phase == "done") {
-			return y.Phase == "done"
+	if s.city == nil || s.mode == "off" {
+		return out, nil
+	}
+	area := listArea{near: &nearRule{at: *s.city.Center, km: s.city.RadiusKm, far: q.Far, from: s.from}, box: q.Box}
+	if q.Box != nil {
+		area.near = nil
+	}
+	tests := func(arg func(any) string) string {
+		return ` AND h.country_code = ` + arg(s.city.Country) + houseFilterSQL(&q, arg) + houseListTests(q.Viewer, arg)
+	}
+	order := listOrder{from: s.from, only: func(arg func(any) string) string {
+		return `h.country_code = ` + arg(s.city.Country) + ` AND h.deal = ` + arg(houseDeal(q.Tab))
+	}}
+	switch {
+	case q.Sort == "near" || q.Far && q.Sort != "price_asc" && q.Sort != "price_desc":
+		order.byDist, order.key = true, func(p *listPick) float64 { return shownKm(s.from, p.lat, p.lng) }
+	case q.Sort == "price_asc":
+		order.index, order.key = `h.price`, func(p *listPick) float64 { return p.aux }
+	case q.Sort == "price_desc":
+		order.index, order.key = `h.price DESC`, func(p *listPick) float64 { return -p.aux }
+	default:
+		order.index, order.key = `coalesce(h.first_published_at, h.created_at) DESC`, newestKey
+	}
+	plain := q.plain()
+	// how many of a search there are is said once, with the first page
+	order.all = !plain && q.Offset == 0 && !q.Far
+	picks, all, err := houseTable(s.doneDays).first(ctx, a.DB, area, order, tests, plain, q.Offset+housePageSize+1)
+	if err != nil {
+		return nil, err
+	}
+	// how many there are to rent or buy: of the whole circle as the tabs say
+	// it (SP5), of a search up to houseTotalMost; past the circle nobody
+	// says it
+	switch {
+	case q.Far:
+	case plain && q.Box == nil:
+		n, err := a.houseCountsKept(ctx, s.city)
+		if err != nil {
+			return nil, err
 		}
-		switch q.Sort {
-		case "near":
-			if *x.DistanceKm != *y.DistanceKm {
-				return *x.DistanceKm < *y.DistanceKm
-			}
-		case "price_asc":
-			if x.Price != y.Price {
-				return x.Price < y.Price
-			}
-		case "price_desc":
-			if x.Price != y.Price {
-				return x.Price > y.Price
-			}
-		default:
-			if q.Far && *x.DistanceKm != *y.DistanceKm {
-				return *x.DistanceKm < *y.DistanceKm
-			}
+		out.Total = map[string]int{"rent": n.rent, "sale": n.sale, "biz": n.biz}[houseDeal(q.Tab)]
+	case q.Offset == 0:
+		out.Total, out.Over = min(all, houseTotalMost), all > houseTotalMost
+	}
+	if q.Offset >= len(picks) {
+		return out, nil
+	}
+	end := min(q.Offset+housePageSize, len(picks))
+	out.More, out.Next = end < len(picks) && end < listDeepest, end
+	page := picks[q.Offset:end]
+	if out.Homes, err = a.houseCards(ctx, page, s.from); err != nil {
+		return nil, err
+	}
+	// ads by the default order, in the circle only (TG63, TG64): not
+	// past it, nor in a part of the map
+	if q.Ads && (q.Sort == "" || q.Sort == "new") && !q.Far && q.Box == nil {
+		on, err := tgChannelOn(ctx, a.DB, s.city.Country, tgChHomes)
+		if err != nil {
+			return nil, err
 		}
-		return x.FirstAt.After(y.FirstAt)
-	})
-	out.Total = len(list)
-	if q.Offset < len(list) {
-		end := min(q.Offset+housePageSize, len(list))
-		out.Homes = list[q.Offset:end]
-		out.More, out.Next = end < len(list), end
-		// ads by the default order, in the circle only (TG63, TG64): not
-		// past it, nor in a part of the map
-		if q.Ads && (q.Sort == "" || q.Sort == "new") && !q.Far && q.Box == nil && s.country != "" {
-			if out.Homes, err = a.houseAds(ctx, s.country, houseDeal(q.Tab), q, list[q.Offset:], end-q.Offset); err != nil {
+		if on {
+			// the promoted ones further down the list bid too (TG66)
+			p, err := tgPromotedNow(ctx, a.DB, tgChHomes, s.city.Country)
+			if err != nil {
+				return nil, err
+			}
+			further, err := houseTable(s.doneDays).after(ctx, a.DB, area, order, func(arg func(any) string) string {
+				return tests(arg) + ` AND (h.id = ANY(` + arg(p.ids) + `) OR h.brand_id = ANY(` + arg(p.brands) + `))`
+			}, page[len(page)-1])
+			if err != nil {
+				return nil, err
+			}
+			more, err := a.houseCards(ctx, further, s.from)
+			if err != nil {
+				return nil, err
+			}
+			if out.Homes, err = a.houseAds(ctx, s.city.Country, houseDeal(q.Tab), q, slices.Concat(out.Homes, more), len(out.Homes)); err != nil {
 				return nil, err
 			}
 		}
@@ -479,19 +536,68 @@ func (a *App) Houses(ctx context.Context, q HouseQuery) (*HousePage, error) {
 	return out, dressHouses(ctx, a.DB, q.Viewer, out.Homes)
 }
 
-// houseFound is what a search of the channel read: the mode where it is,
-// its currency, the point distances are from and the homes, each with its
-// distance.
-type houseFound struct {
-	mode, currency, country string
-	place                   *HousePlace
-	list                    []*HouseCard
+// houseTotalMost is how many homes of a search are counted: past it "1000+"
+// (docs/PLAZA_CHANNELS_PERF_DESIGN.md Q2).
+const houseTotalMost = 1000
+
+// houseTable is what the list is read from (SP10); one rented or sold is
+// greyed so many days, after the rest.
+func houseTable(doneDays int) *listTable {
+	return &listTable{from: "house_listings h", alias: "h",
+		phases: []string{`h.status = 'published' AND h.phase IN ('open', 'talking')`,
+			`h.status = 'published' AND h.phase = 'done' AND h.done_at > now() - make_interval(days => ` + strconv.Itoa(doneDays) + `)`},
+		lat: "h.shown_lat", lng: "h.shown_lng", at: `coalesce(h.first_published_at, h.created_at)`, aux: `h.price::float8`, slack: 0.06}
 }
 
-// houseSearch reads the homes a query asks for (FY5): of the city's circle,
-// or past it (Far), or in a part of the map (Box); onMap only those out now
-// (one rented lately is not a pin), at most houseMapCap.
-func (a *App) houseSearch(ctx context.Context, q *HouseQuery, onMap bool) (*houseFound, error) {
+// houseListTests are houseLiveSQL's tests but the phases' own: the country
+// is looked at before (houseWhere).
+func houseListTests(viewer int64, arg func(any) string) string {
+	where := ` AND (h.phase = 'done' OR h.expires_at > now())` + houseOwnersGoneSQL
+	if viewer != 0 {
+		where += ` AND (h.customer_id IS NULL` + strings.Replace(blockedPeopleSQL("h.customer_id", arg(viewer)+"::bigint"), ` AND (`, ` OR (`, 1) + `)`
+	}
+	return where
+}
+
+// plain says whether nothing but the tab, the place and the order is asked for.
+func (q *HouseQuery) plain() bool {
+	return !(houseDeal(q.Tab) == "biz" && q.BizDeal != "") && len(q.Kinds) == 0 && q.MinPrice <= 0 && q.MaxPrice <= 0 && len(q.Beds) == 0 && q.BedsMin <= 0 &&
+		q.Furnish == "" && !q.Pets && !q.Cook && !q.Short && q.MoveBy == "" && !q.Video && !q.ForeignOK && !q.Checked && strings.TrimSpace(q.Q) == "" && q.since.IsZero()
+}
+
+// houseCards are the cards of what was picked, in its order, with how far
+// they are from a point.
+func (a *App) houseCards(ctx context.Context, picks []listPick, from LatLng) ([]*HouseCard, error) {
+	if len(picks) == 0 {
+		return []*HouseCard{}, nil
+	}
+	rows, err := a.DB.Query(ctx, `SELECT `+houseCardCols+` FROM house_listings h WHERE h.id = ANY($1)`, pickedIDs(picks))
+	if err != nil {
+		return nil, err
+	}
+	list, err := pgx.CollectRows(rows, scanHouseCard)
+	if err != nil {
+		return nil, err
+	}
+	for _, h := range list {
+		d := shownKm(from, h.shown[0], h.shown[1])
+		h.DistanceKm = &d
+	}
+	return inPicked(picks, list, func(h *HouseCard) int64 { return h.id }), nil
+}
+
+// houseSpot is where a query of the channel looks: the mode there, its
+// currency, the city whose circle it is (none, nothing is listed), the point
+// distances are from, and the place that is (FY78).
+type houseSpot struct {
+	mode, currency string
+	city           *plazaInfo
+	from           LatLng
+	place          *HousePlace
+	doneDays       int
+}
+
+func (a *App) houseWhere(ctx context.Context, q *HouseQuery) (*houseSpot, error) {
 	r, err := a.houseRulesKept(ctx)
 	if err != nil {
 		return nil, err
@@ -502,33 +608,26 @@ func (a *App) houseSearch(ctx context.Context, q *HouseQuery, onMap bool) (*hous
 	if q.Box != nil && !houseBoxOK(*q.Box) {
 		return nil, ErrValidation("the part of the map is too big, or not one")
 	}
-	args := []any{q.Viewer, r.DoneDays}
-	arg := func(v any) string { args = append(args, v); return fmt.Sprintf("$%d", len(args)) }
-	where := houseFilterSQL(q, arg)
-	if onMap {
-		where += ` AND h.phase IN ('open', 'talking')`
-	}
-	out := &houseFound{mode: "open", list: []*HouseCard{}}
-	city, err := a.circleKept(ctx, q.PlazaID)
-	if err != nil {
+	out := &houseSpot{mode: "open", doneDays: r.DoneDays}
+	if out.city, err = a.circleKept(ctx, q.PlazaID); err != nil {
 		return nil, err
 	}
-	if city == nil && q.At != nil {
+	if out.city == nil && q.At != nil {
 		cr, err := a.communityRules(ctx)
 		if err != nil {
 			return nil, err
 		}
-		if city, _, err = a.plazaAt(ctx, a.DB, cr, *q.At); err != nil {
+		if out.city, _, err = a.plazaAt(ctx, a.DB, cr, *q.At); err != nil {
 			return nil, err
 		}
-		if city != nil && city.Center == nil {
-			city = nil
+		if out.city != nil && out.city.Center == nil {
+			out.city = nil
 		}
 	}
-	if city == nil {
+	if out.city == nil {
 		return out, nil
 	}
-	c, err := a.houseCountryKept(ctx, city.Country)
+	c, err := a.houseCountryKept(ctx, out.city.Country)
 	if err != nil {
 		return nil, err
 	}
@@ -536,45 +635,54 @@ func (a *App) houseSearch(ctx context.Context, q *HouseQuery, onMap bool) (*hous
 	if c.Mode == "off" {
 		return out, nil
 	}
-	where += ` AND h.country_code = ` + arg(city.Country)
-	out.country = city.Country
-	from := city.origin(q.At)
+	out.from = *out.city.origin(q.At)
 	if q.From > 0 && q.Viewer > 0 {
 		if out.place, err = housePlaceOf(ctx, a.DB, q.Viewer, q.From); err != nil {
 			return nil, err
 		}
 		if out.place != nil {
-			from = &LatLng{out.place.Lat, out.place.Lng}
+			out.from = LatLng{out.place.Lat, out.place.Lng}
 		}
 	}
-	box, order := "", ""
-	switch {
-	case q.Box != nil:
-		box = houseBoxSQL(*q.Box, arg)
-	case q.Far:
-		box, order = (&nearRule{at: *city.Center, km: city.RadiusKm, far: true, from: *from}).sql("h.shown_lat", "h.shown_lng", arg)
-	default:
-		box, order = (&nearRule{at: *city.Center, km: city.RadiusKm}).sql("h.shown_lat", "h.shown_lng", arg)
+	return out, nil
+}
+
+// houseFound is what a search of the channel read whole: where it looked
+// and the homes, each with its distance.
+type houseFound struct {
+	*houseSpot
+	list []*HouseCard
+}
+
+// houseSearch reads all the homes a query asks for (FY5), the newest first:
+// of the city's circle, or in a part of the map (Box). onMap only those out
+// now (one rented lately is not a pin), at most houseMapCap; else those a
+// kept search tells of (homes_alerts.go). The channel's list is read in
+// steps (Houses).
+func (a *App) houseSearch(ctx context.Context, q *HouseQuery, onMap bool) (*houseFound, error) {
+	s, err := a.houseWhere(ctx, q)
+	if err != nil {
+		return nil, err
 	}
-	if !onMap {
-		// the order asked for is the one the homes are read in: past the most
-		// read, what is left out is the last of it, not the cheapest home for
-		// being an old one (review bea0966 B51a-15). As in Houses, those
-		// rented or sold lately come after the rest.
-		by := map[string]string{"price_asc": "h.price, ", "price_desc": "h.price DESC, "}[q.Sort]
-		if q.Sort == "near" {
-			by = circleDistSQL("h.shown_lat", "h.shown_lng", *from, arg) + ", "
-		}
-		if by != "" {
-			order = "(h.phase = 'done'), " + by
-		}
+	out := &houseFound{houseSpot: s, list: []*HouseCard{}}
+	if s.city == nil || s.mode == "off" {
+		return out, nil
 	}
+	args := []any{q.Viewer, s.doneDays}
+	arg := func(v any) string { args = append(args, v); return fmt.Sprintf("$%d", len(args)) }
+	where := houseFilterSQL(q, arg) + ` AND h.country_code = ` + arg(s.city.Country)
 	limit := candidateCap
 	if onMap {
+		where += ` AND h.phase IN ('open', 'talking')`
 		limit = houseMapCap + 1
 	}
-	rows, err := a.DB.Query(ctx, `SELECT `+houseCardCols+` FROM house_listings h WHERE `+houseLiveSQL+box+where+
-		` ORDER BY `+order+`coalesce(h.first_published_at, h.created_at) DESC LIMIT `+arg(limit), args...)
+	if q.Box != nil {
+		where += houseBoxSQL(*q.Box, arg)
+	} else {
+		where += (&nearRule{at: *s.city.Center, km: s.city.RadiusKm}).whereSQL("h.shown_lat", "h.shown_lng", arg)
+	}
+	rows, err := a.DB.Query(ctx, `SELECT `+houseCardCols+` FROM house_listings h WHERE `+houseLiveSQL+where+
+		` ORDER BY coalesce(h.first_published_at, h.created_at) DESC LIMIT `+arg(limit), args...)
 	if err != nil {
 		return nil, err
 	}
@@ -582,7 +690,7 @@ func (a *App) houseSearch(ctx context.Context, q *HouseQuery, onMap bool) (*hous
 		return nil, err
 	}
 	for _, h := range out.list {
-		d := shownKm(*from, h.shown[0], h.shown[1])
+		d := shownKm(s.from, h.shown[0], h.shown[1])
 		h.DistanceKm = &d
 	}
 	return out, nil
@@ -680,10 +788,6 @@ type HousesHome struct {
 
 // HousesHomeOf answers the channel's head: off hides it from the plaza's bar.
 func (a *App) HousesHomeOf(ctx context.Context, plazaID int64, at *LatLng) (*HousesHome, error) {
-	r, err := a.houseRulesKept(ctx)
-	if err != nil {
-		return nil, err
-	}
 	if at != nil && !validLatLng(*at) {
 		at = nil
 	}
@@ -715,20 +819,25 @@ func (a *App) HousesHomeOf(ctx context.Context, plazaID int64, at *LatLng) (*Hou
 	if c.Mode == "off" {
 		return out, nil
 	}
-	n, _, err := a.channels.houseHomes.Get(ctx, strconv.FormatInt(city.ID, 10), func(ctx context.Context) (houseCounts, error) { return a.houseCountsOf(ctx, r, city) })
+	n, err := a.houseCountsKept(ctx, city)
 	out.Rent, out.Sale, out.Biz = n.rent, n.sale, n.biz
 	return out, err
 }
 
-// houseCountsOf counts the homes out in a city, all readers' alike.
-func (a *App) houseCountsOf(ctx context.Context, r HouseRules, city *plazaInfo) (houseCounts, error) {
-	var n houseCounts
-	args := []any{int64(0), r.DoneDays, city.Country}
+// houseCountsKept is how many homes are out in a city by deal, all readers'
+// alike, for a minute (SP5).
+func (a *App) houseCountsKept(ctx context.Context, city *plazaInfo) (houseCounts, error) {
+	n, _, err := a.channels.houseHomes.Get(ctx, strconv.FormatInt(city.ID, 10), func(ctx context.Context) (houseCounts, error) { return a.houseCountsOf(ctx, city) })
+	return n, err
+}
+
+func (a *App) houseCountsOf(ctx context.Context, city *plazaInfo) (n houseCounts, err error) {
+	var args []any
 	arg := func(v any) string { args = append(args, v); return fmt.Sprintf("$%d", len(args)) }
 	in := circleSQL("h.shown_lat", "h.shown_lng", *city.Center, float64(city.RadiusKm), arg)
-	err := a.DB.QueryRow(ctx, `SELECT count(*) FILTER (WHERE h.deal = 'rent' AND h.phase <> 'done'), count(*) FILTER (WHERE h.deal = 'sale' AND h.phase <> 'done'),
-			count(*) FILTER (WHERE h.deal = 'biz' AND h.phase <> 'done')
-		FROM house_listings h WHERE `+houseLiveSQL+` AND h.country_code = $3 AND `+in, args...).Scan(&n.rent, &n.sale, &n.biz)
+	err = a.DB.QueryRow(ctx, `SELECT count(*) FILTER (WHERE h.deal = 'rent'), count(*) FILTER (WHERE h.deal = 'sale'), count(*) FILTER (WHERE h.deal = 'biz')
+		FROM house_listings h WHERE `+houseTable(0).phases[0]+` AND h.country_code = `+arg(city.Country)+` AND `+in+houseListTests(0, arg), args...).
+		Scan(&n.rent, &n.sale, &n.biz)
 	return n, err
 }
 
