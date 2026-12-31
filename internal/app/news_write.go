@@ -1284,6 +1284,7 @@ func (a *App) SaveNews(ctx context.Context, d NewsDesk, id int64, in NewsIn) (in
 // another device after the answer was lost here (NEWS_CHANGED, with its
 // number; review bea0966 B25…B32-9).
 func (a *App) SaveNewsKeyed(ctx context.Context, d NewsDesk, id int64, in NewsIn, key string) (int64, error) {
+	defer a.newsChanged()
 	if id != 0 || key == "" {
 		return a.SaveNews(ctx, d, id, in)
 	}
@@ -1620,6 +1621,7 @@ func (a *App) goOut(ctx context.Context, tx pgx.Tx, n *newsRow, reviewer int64) 
 // PublishNews sends a draft out now or at its time (Q6): a news that needs
 // a second editor goes to them instead (SubmitNews).
 func (a *App) PublishNews(ctx context.Context, d NewsDesk, id int64) (string, error) {
+	defer a.newsChanged()
 	var status string
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		n, _, review, err := a.newsReadyTx(ctx, tx, id)
@@ -1699,6 +1701,7 @@ type NewsApproveIn struct {
 
 // ApproveNewsAs is ApproveNews with what the reviewer chose.
 func (a *App) ApproveNewsAs(ctx context.Context, d NewsDesk, id int64, in NewsApproveIn) (string, error) {
+	defer a.newsChanged()
 	rev := in.Rev
 	if !d.lead() {
 		return "", errNewsLead
@@ -1828,6 +1831,7 @@ func (a *App) UnscheduleNews(ctx context.Context, d NewsDesk, id int64) error {
 // grey, the search engines are told. An editor takes down their own; one
 // who may review, anyone's.
 func (a *App) RemoveNews(ctx context.Context, d NewsDesk, id int64, reason string) error {
+	defer a.newsChanged()
 	reason = strings.TrimSpace(reason)
 	if reason == "" || runes(reason) > 200 {
 		return ErrValidation("say why it is taken down, in at most 200 characters")
@@ -1947,6 +1951,9 @@ func (a *App) PublishDueNews(ctx context.Context) (int, error) {
 		WHERE status='scheduled' AND publish_at <= now()`)
 	if err != nil {
 		return 0, err
+	}
+	if tag.RowsAffected() > 0 {
+		a.newsChanged()
 	}
 	return int(tag.RowsAffected()), nil
 }

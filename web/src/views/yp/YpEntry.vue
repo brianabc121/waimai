@@ -257,7 +257,7 @@ async function remove() {
         <img v-if="e.photos.length" :src="e.photos[photo]?.url" alt="" />
         <i v-else aria-hidden="true">{{ ypIcon(e.category) }}</i>
         <div v-if="e.photos.length > 1" class="thumbs">
-          <button v-for="(p, i) in e.photos" :key="p.url" type="button" :class="{ on: i === photo }" @click="photo = i"><img :src="p.url" alt="" loading="lazy" /></button>
+          <button v-for="(p, i) in e.photos" :key="p.url" type="button" :class="{ on: i === photo }" @click="photo = i"><img v-small="48" :src="p.url" alt="" loading="lazy" /></button>
         </div>
       </div>
 

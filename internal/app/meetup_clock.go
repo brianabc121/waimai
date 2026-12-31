@@ -101,13 +101,17 @@ func (a *App) RunMeetupClock(ctx context.Context) (int, error) {
 	if err != nil {
 		failed = append(failed, err)
 	}
-	// the answers to hosts' questions, 90 days after
+	return n, errors.Join(failed...)
+}
+
+// ClearMeetupAnswers forgets the answers to hosts' questions 90 days after a
+// meetup. With the worker's cleaning, not on each tick of the clock: it read
+// everybody who ever signed up every five seconds
+// (docs/PLAZA_CHANNELS_PERF_DESIGN.md SP6).
+func (a *App) ClearMeetupAnswers(ctx context.Context) (int, error) {
 	tag, err := a.DB.Exec(ctx, `UPDATE meetup_people x SET answers = NULL FROM meetups m
 		WHERE m.id = x.meetup_id AND x.answers IS NOT NULL AND coalesce(m.ended_at, m.ends_at) < now() - make_interval(days => $1)`, meetupAnswersDays)
-	if err != nil {
-		failed = append(failed, err)
-	}
-	return n + int(tag.RowsAffected()), errors.Join(failed...)
+	return int(tag.RowsAffected()), err
 }
 
 // closeMeetup is its deadline (HZ9, HZ19, HZ21): those waiting for the host

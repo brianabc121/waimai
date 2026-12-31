@@ -753,6 +753,5 @@ func (a *App) SaveHireTree(ctx context.Context, actor AdminActor, in HireTree) e
 		}
 		return adminAudit(ctx, tx, actor, "channels.hire_tree", "hire_category", 0, in)
 	})
-	forgetJobsHome()
 	return err
 }

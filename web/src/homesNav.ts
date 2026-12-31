@@ -3,7 +3,6 @@
 // gives 二手闲置 and 求职招聘 so seven channels fit one line. Kept apart
 // from homes.ts so the bar of every channel does not carry the channel's
 // words.
-import { get } from './api'
 import { extend, intlTag, t } from './i18n'
 import { money } from './moneyFmt'
 
@@ -33,8 +32,6 @@ export const houseCardTag = (h: HouseCardBit) => t('fy.pin.' + (h.deal === 'sale
 // its price: "₱38,000/月" for a month's rent
 export const houseCardPrice = (v: { price?: number; currency?: string; unit?: string }) =>
   v.price == null ? '' : v.unit === 'month' ? t('fy.pin.month', { p: money(v.price, v.currency ?? '') }) : money(v.price, v.currency ?? '')
-export const houseMode = (country: string) =>
-  get<{ mode: HouseMode }>('/homes/mode?country=' + encodeURIComponent(country)).then(r => r.mode)
 
 extend({
   'fy.nav': ['房屋', 'Homes'], 'fy.mine': ['我的房源', 'My homes'],

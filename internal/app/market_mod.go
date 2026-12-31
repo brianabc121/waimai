@@ -51,7 +51,6 @@ func setListingStatus(ctx context.Context, q Querier, t *modTarget, status strin
 		return err
 	}
 	t.Status = status
-	afterCommit(q, forgetMarketHome)
 	if status == "removed" || status == "deleted" {
 		_, err := q.Exec(ctx, `UPDATE deal_threads SET closes_at = now() + interval '30 days' WHERE listing_id=$1
 			AND (closes_at IS NULL OR closes_at > now() + interval '30 days')`, t.ID)
@@ -162,7 +161,6 @@ func (a *App) marketOff(ctx context.Context, tx pgx.Tx, actor AdminActor, custom
 			return 0, err
 		}
 	}
-	afterCommit(tx, forgetMarketHome)
 	id, err := a.recordAction(ctx, tx, actionIn{CaseID: caseID, Kind: "market_off", CustomerID: customerID, Rule: rule, Until: &until, Days: days,
 		Removed: len(ids), Note: note, By: actor.ID})
 	if err != nil {
@@ -265,7 +263,6 @@ func (a *App) MarketSweep(ctx context.Context) (int, error) {
 		}
 		n += len(list)
 		if len(list) > 0 {
-			afterCommit(tx, forgetMarketHome)
 		}
 		// "还在卖吗？" once a round of days
 		rows, err = tx.Query(ctx, `UPDATE market_listings SET reminded_at=now()

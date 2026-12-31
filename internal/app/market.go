@@ -17,8 +17,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
-
-	"github.com/brianabc121/waimai/internal/keep"
 )
 
 // 二手闲置 (docs/SECONDHAND_JOBS_DESIGN.md §6): a customer who has had an
@@ -772,7 +770,6 @@ func (a *App) writeListing(ctx context.Context, customerID, id int64, in Listing
 		if err := a.afterListingWrite(ctx, tx, rules, cr, id, customerID, status, chk); err != nil {
 			return err
 		}
-		afterCommit(tx, forgetMarketHome)
 		if idemKey != "" && old.status == "" {
 			return idemSave(ctx, tx, scope, idemKey, out)
 		}
@@ -862,7 +859,6 @@ func (a *App) SetListingPhase(ctx context.Context, customerID, id int64, in List
 				return err
 			}
 		}
-		afterCommit(tx, forgetMarketHome)
 		return nil
 	})
 	return err
@@ -949,7 +945,6 @@ func (a *App) RenewListing(ctx context.Context, customerID, id int64) error {
 		}
 		// its conversations that were to close stay open
 		_, err = tx.Exec(ctx, `UPDATE deal_threads SET closes_at = NULL WHERE listing_id=$1 AND closes_at > now()`, id)
-		afterCommit(tx, forgetMarketHome)
 		return err
 	})
 }
@@ -982,7 +977,6 @@ func (a *App) DeleteListing(ctx context.Context, customerID, id int64) error {
 				return err
 			}
 		}
-		afterCommit(tx, forgetMarketHome)
 		return nil
 	})
 }
@@ -1012,7 +1006,6 @@ func (a *App) TakeAllOff(ctx context.Context, customerID int64) (int, error) {
 		n = len(ids)
 		return nil
 	})
-	forgetMarketHome()
 	return n, err
 }
 
@@ -1223,7 +1216,7 @@ func (a *App) Listings(ctx context.Context, q ListingQuery) (*ListingPage, error
 		p := arg(like)
 		where += ` AND (l.title ILIKE ` + p + ` OR l.body ILIKE ` + p + `)`
 	}
-	city, err := circleOf(ctx, a.DB, q.PlazaID)
+	city, err := a.circleKept(ctx, q.PlazaID)
 	if err != nil {
 		return nil, err
 	}
@@ -1295,60 +1288,6 @@ func (a *App) Listings(ctx context.Context, q ListingQuery) (*ListingPage, error
 	}
 	return out, dressListings(ctx, a.DB, out.Listings)
 }
-
-// MarketHome is the channel's card in the mall (§5.1): how many things near,
-// how many given away, the newest pictures.
-type MarketHome struct {
-	On     bool        `json:"on"`
-	Market string      `json:"market"`
-	Count  int         `json:"count"`
-	Free   int         `json:"free"`
-	Covers []PostPhoto `json:"covers"`
-}
-
-var marketHomes = keep.New[*MarketHome](jobsHomeFor, 5000)
-
-// MarketHomeOf answers the card for a place; the numbers are kept ten minutes.
-func (a *App) MarketHomeOf(ctx context.Context, at *LatLng, country string) (*MarketHome, error) {
-	c, err := a.channelCountry(ctx, country)
-	if err != nil {
-		return nil, err
-	}
-	if c.Market == "off" {
-		return &MarketHome{Market: "off", Covers: []PostPhoto{}}, nil
-	}
-	key := c.Code
-	if at != nil {
-		key += fmt.Sprintf(":%.2f:%.2f", at[0], at[1])
-	}
-	out, _, err := marketHomes.Get(ctx, key, func(ctx context.Context) (*MarketHome, error) { return a.marketHome(ctx, at, c) })
-	return out, err
-}
-
-func (a *App) marketHome(ctx context.Context, at *LatLng, c ChannelCountry) (*MarketHome, error) {
-	// with no place, the country's: never the whole world's (review 5b80f72 B25-9)
-	where, args := "", []any{}
-	if at == nil {
-		where, args = ` AND l.country_code = $3`, append(args, c.Code)
-	}
-	list, err := a.candidateListings(ctx, 0, nearOf(at, marketNearKm), where, args...)
-	if err != nil {
-		return nil, err
-	}
-	out := &MarketHome{On: true, Market: c.Market, Count: len(list), Covers: []PostPhoto{}}
-	for _, l := range list {
-		if l.Free {
-			out.Free++
-		}
-		if len(out.Covers) < 3 && l.Cover != nil {
-			out.Covers = append(out.Covers, *l.Cover)
-		}
-	}
-	return out, nil
-}
-
-// forgetMarketHome drops the cached cards (a listing changed, and tests).
-func forgetMarketHome() { marketHomes.Forget(nil) }
 
 // ---- one listing ----
 

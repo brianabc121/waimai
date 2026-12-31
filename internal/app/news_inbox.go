@@ -238,7 +238,7 @@ func newsLeadDraft(l *NewsLead, secs []NewsSection) NewsIn {
 // WriteNewsLead starts a news from a lead ("写成新闻"): a draft with its
 // sources and their summaries; asked again, the same draft.
 func (a *App) WriteNewsLead(ctx context.Context, d NewsDesk, id int64) (int64, error) {
-	secs, err := a.NewsSections(ctx, false)
+	secs, err := a.newsSectionsOn(ctx)
 	if err != nil {
 		return 0, err
 	}

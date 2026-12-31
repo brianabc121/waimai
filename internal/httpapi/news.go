@@ -18,7 +18,6 @@ import (
 func (s *Server) newsRoutes(api, auth *gin.RouterGroup) {
 	w := s.limit(s.publicWrites)
 	api.GET("/news/home", s.newsHome)
-	api.GET("/news/on", s.newsOn)
 	api.GET("/news/author/:slug", s.newsAuthor)
 	api.GET("/news/pages/:which", s.newsTextPage)
 	api.GET("/news/:id", s.newsDetail)
@@ -135,11 +134,6 @@ func (s *Server) newsHome(c *gin.Context) {
 	out, err := s.App.NewsHome(c, s.newsViewer(c), app.NewsQuery{Section: c.Query("section"), Kind: c.Query("kind"), Q: c.Query("q"),
 		Offset: offsetOf(c)})
 	reply(c, out, err)
-}
-
-func (s *Server) newsOn(c *gin.Context) {
-	on, err := s.App.NewsOn(c, c.Query("cc"))
-	reply(c, gin.H{"on": on}, err)
 }
 
 func (s *Server) newsDetail(c *gin.Context) {

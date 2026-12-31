@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -491,7 +492,7 @@ type houseFound struct {
 // or past it (Far), or in a part of the map (Box); onMap only those out now
 // (one rented lately is not a pin), at most houseMapCap.
 func (a *App) houseSearch(ctx context.Context, q *HouseQuery, onMap bool) (*houseFound, error) {
-	r, err := houseRules(ctx, a.DB)
+	r, err := a.houseRulesKept(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -508,7 +509,7 @@ func (a *App) houseSearch(ctx context.Context, q *HouseQuery, onMap bool) (*hous
 		where += ` AND h.phase IN ('open', 'talking')`
 	}
 	out := &houseFound{mode: "open", list: []*HouseCard{}}
-	city, err := circleOf(ctx, a.DB, q.PlazaID)
+	city, err := a.circleKept(ctx, q.PlazaID)
 	if err != nil {
 		return nil, err
 	}
@@ -527,7 +528,7 @@ func (a *App) houseSearch(ctx context.Context, q *HouseQuery, onMap bool) (*hous
 	if city == nil {
 		return out, nil
 	}
-	c, err := houseCountry(ctx, a.DB, city.Country)
+	c, err := a.houseCountryKept(ctx, city.Country)
 	if err != nil {
 		return nil, err
 	}
@@ -679,14 +680,14 @@ type HousesHome struct {
 
 // HousesHomeOf answers the channel's head: off hides it from the plaza's bar.
 func (a *App) HousesHomeOf(ctx context.Context, plazaID int64, at *LatLng) (*HousesHome, error) {
-	r, err := houseRules(ctx, a.DB)
+	r, err := a.houseRulesKept(ctx)
 	if err != nil {
 		return nil, err
 	}
 	if at != nil && !validLatLng(*at) {
 		at = nil
 	}
-	city, err := circleOf(ctx, a.DB, plazaID)
+	city, err := a.circleKept(ctx, plazaID)
 	if err != nil {
 		return nil, err
 	}
@@ -706,7 +707,7 @@ func (a *App) HousesHomeOf(ctx context.Context, plazaID int64, at *LatLng) (*Hou
 	if city == nil {
 		return out, nil
 	}
-	c, err := houseCountry(ctx, a.DB, city.Country)
+	c, err := a.houseCountryKept(ctx, city.Country)
 	if err != nil {
 		return nil, err
 	}
@@ -714,13 +715,21 @@ func (a *App) HousesHomeOf(ctx context.Context, plazaID int64, at *LatLng) (*Hou
 	if c.Mode == "off" {
 		return out, nil
 	}
+	n, _, err := a.channels.houseHomes.Get(ctx, strconv.FormatInt(city.ID, 10), func(ctx context.Context) (houseCounts, error) { return a.houseCountsOf(ctx, r, city) })
+	out.Rent, out.Sale, out.Biz = n.rent, n.sale, n.biz
+	return out, err
+}
+
+// houseCountsOf counts the homes out in a city, all readers' alike.
+func (a *App) houseCountsOf(ctx context.Context, r HouseRules, city *plazaInfo) (houseCounts, error) {
+	var n houseCounts
 	args := []any{int64(0), r.DoneDays, city.Country}
 	arg := func(v any) string { args = append(args, v); return fmt.Sprintf("$%d", len(args)) }
 	in := circleSQL("h.shown_lat", "h.shown_lng", *city.Center, float64(city.RadiusKm), arg)
-	err = a.DB.QueryRow(ctx, `SELECT count(*) FILTER (WHERE h.deal = 'rent' AND h.phase <> 'done'), count(*) FILTER (WHERE h.deal = 'sale' AND h.phase <> 'done'),
+	err := a.DB.QueryRow(ctx, `SELECT count(*) FILTER (WHERE h.deal = 'rent' AND h.phase <> 'done'), count(*) FILTER (WHERE h.deal = 'sale' AND h.phase <> 'done'),
 			count(*) FILTER (WHERE h.deal = 'biz' AND h.phase <> 'done')
-		FROM house_listings h WHERE `+houseLiveSQL+` AND h.country_code = $3 AND `+in, args...).Scan(&out.Rent, &out.Sale, &out.Biz)
-	return out, err
+		FROM house_listings h WHERE `+houseLiveSQL+` AND h.country_code = $3 AND `+in, args...).Scan(&n.rent, &n.sale, &n.biz)
+	return n, err
 }
 
 // ---- a home's page (FY11–FY19) ----
@@ -1026,7 +1035,7 @@ func (a *App) houseOf(ctx context.Context, code string, viewer, store int64, at 
 	// what the same kind asks in its building (FY77), how far it is from
 	// where the reader often goes (FY78)
 	if d.Ended == "" {
-		hr, err := houseRules(ctx, a.DB)
+		hr, err := a.houseRulesKept(ctx)
 		if err != nil {
 			return nil, err
 		}

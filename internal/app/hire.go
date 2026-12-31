@@ -14,8 +14,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
-
-	"github.com/brianabc121/waimai/internal/keep"
 )
 
 // 求职招聘 (docs/SECONDHAND_JOBS_DESIGN.md §7): a store posts jobs for
@@ -1552,7 +1550,7 @@ func (a *App) Jobs(ctx context.Context, q JobQuery) (*JobPage, error) {
 		where += ` AND (j.title ILIKE ` + arg(like) + ` OR coalesce(b.name, j.poster_name) ILIKE $` + fmt.Sprint(len(args)+1) +
 			` OR EXISTS (SELECT 1 FROM brands x WHERE x.id = j.brand_id AND (x.name ILIKE $` + fmt.Sprint(len(args)+1) + ` OR x.name_en ILIKE $` + fmt.Sprint(len(args)+1) + `)))`
 	}
-	city, err := circleOf(ctx, a.DB, q.PlazaID)
+	city, err := a.circleKept(ctx, q.PlazaID)
 	if err != nil {
 		return nil, err
 	}
@@ -1664,84 +1662,6 @@ func (a *App) Jobs(ctx context.Context, q JobQuery) (*JobPage, error) {
 	}
 	return out, a.dressJobs(ctx, out.Jobs)
 }
-
-// JobsHome is the channel's card in the mall (§5.1): how many stores near
-// are hiring, the kinds most asked for, the best pay.
-type JobsHome struct {
-	On     bool     `json:"on"`
-	Stores int      `json:"stores"`
-	Jobs   int      `json:"jobs"`
-	Cats   []string `json:"cats"`
-	Top    *JobCard `json:"top,omitempty"`
-}
-
-// jobsHomeFor is how long the card's numbers are kept (§5.1: ten minutes).
-const jobsHomeFor = 10 * time.Minute
-
-var jobsHomes = keep.New[*JobsHome](jobsHomeFor, 5000)
-
-func (a *App) JobsHome(ctx context.Context, lat, lng *float64, country string) (*JobsHome, error) {
-	c, err := a.channelCountry(ctx, country)
-	if err != nil {
-		return nil, err
-	}
-	if !c.JobsOn {
-		return &JobsHome{Cats: []string{}}, nil
-	}
-	key := strings.ToUpper(country)
-	if lat != nil && lng != nil {
-		// cells of about a kilometre
-		key += fmt.Sprintf(":%.2f:%.2f", *lat, *lng)
-	}
-	out, _, err := jobsHomes.Get(ctx, key, func(ctx context.Context) (*JobsHome, error) { return a.jobsHome(ctx, lat, lng, c.Code) })
-	return out, err
-}
-
-func (a *App) jobsHome(ctx context.Context, lat, lng *float64, country string) (*JobsHome, error) {
-	// with no place, the country's: never the whole world's, in its many
-	// currencies (review 5b80f72 B25-9)
-	where, args := "", []any{}
-	if lat == nil || lng == nil {
-		where, args = ` AND `+jobCountrySQL+` = $2`, append(args, country)
-	}
-	list, err := a.candidateJobs(ctx, nearOf(latLngOf(lat, lng), hireNearKm), where, args...)
-	if err != nil {
-		return nil, err
-	}
-	out := &JobsHome{On: true, Cats: []string{}}
-	stores := map[int64]bool{}
-	cats := map[string]int{}
-	for _, j := range list {
-		// a person counts as one who is hiring, as a store does
-		stores[j.branchID-j.customerID] = true
-		cats[j.Category]++
-		if out.Top == nil || j.hour > out.Top.hour {
-			out.Top = j
-		}
-	}
-	out.Stores, out.Jobs = len(stores), len(list)
-	for k := range cats {
-		out.Cats = append(out.Cats, k)
-	}
-	sort.Slice(out.Cats, func(i, j int) bool {
-		if cats[out.Cats[i]] != cats[out.Cats[j]] {
-			return cats[out.Cats[i]] > cats[out.Cats[j]]
-		}
-		return out.Cats[i] < out.Cats[j]
-	})
-	if len(out.Cats) > 3 {
-		out.Cats = out.Cats[:3]
-	}
-	if out.Top != nil {
-		if err := a.dressJobs(ctx, []*JobCard{out.Top}); err != nil {
-			return nil, err
-		}
-	}
-	return out, nil
-}
-
-// forgetJobsHome drops the cached cards (tests, and a store's change).
-func forgetJobsHome() { jobsHomes.Forget(nil) }
 
 // JobDetail is one job (§7.3).
 type JobDetail struct {

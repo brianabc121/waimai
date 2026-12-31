@@ -199,6 +199,7 @@ func (a *App) HouseRulesOf(ctx context.Context) (HouseRules, error) { return hou
 
 // SaveHouseRules replaces the numbers.
 func (a *App) SaveHouseRules(ctx context.Context, actor AdminActor, r HouseRules) (HouseRules, error) {
+	defer a.PlazaChanged()
 	clean := func(l []string) []string {
 		out := []string{}
 		for _, w := range l {
@@ -297,15 +298,6 @@ func (c *HouseCountry) caps(rent int64) (advance, deposit int) {
 	return c.AdvanceMax, c.DepositMax
 }
 
-// HouseModeOf is the mode of homes in a country, for the plaza's bar (FY1).
-func (a *App) HouseModeOf(ctx context.Context, cc string) (string, error) {
-	c, err := houseCountry(ctx, a.DB, cc)
-	if err != nil {
-		return "", err
-	}
-	return c.Mode, nil
-}
-
 // HouseCountries lists the countries set, and those with homes up.
 func (a *App) HouseCountries(ctx context.Context) ([]*HouseCountry, error) {
 	rows, err := a.DB.Query(ctx, `SELECT k.cc, coalesce((SELECT count(*) FROM house_listings h WHERE h.country_code = k.cc
@@ -340,6 +332,7 @@ func (a *App) HouseCountries(ctx context.Context) ([]*HouseCountry, error) {
 
 // SaveHouseCountry sets a country's switch and caps.
 func (a *App) SaveHouseCountry(ctx context.Context, actor AdminActor, in HouseCountry) (*HouseCountry, error) {
+	defer a.PlazaChanged()
 	in.Code = strings.ToUpper(strings.TrimSpace(in.Code))
 	if in.AreaUnit == "" {
 		in.AreaUnit = "sqm"

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -167,11 +168,13 @@ func (a *App) NewsHome(ctx context.Context, v NewsViewer, q NewsQuery) (*NewsHom
 	}
 	out := &NewsHomePage{Sections: []NewsSectionTab{}, Flash: []NewsCard{}, Topics: []NewsTopicRef{}, Items: []NewsCard{}}
 	if v.PlazaID != 0 {
-		err := a.DB.QueryRow(ctx, `SELECT country_code, name FROM plazas WHERE id=$1`, v.PlazaID).Scan(&v.Country, &out.City)
-		if isNoRows(err) {
+		p, _, err := a.plazaCity(ctx, v.PlazaID)
+		if err == errPlazaNotFound {
 			v.PlazaID = 0
 		} else if err != nil {
 			return nil, err
+		} else {
+			v.Country, out.City = p.Country, p.Name
 		}
 	}
 	v.Country = strings.ToUpper(v.Country)
@@ -192,7 +195,18 @@ func (a *App) NewsHome(ctx context.Context, v NewsViewer, q NewsQuery) (*NewsHom
 			return nil, err
 		}
 	}
-	secs, err := a.NewsSections(ctx, false)
+	if q.Q != "" {
+		return a.readNewsHome(ctx, v, q, out)
+	}
+	// nothing on it is the reader's own: kept for all who read the same place
+	// in the same language (SP4)
+	key := strings.Join([]string{v.Country, strconv.FormatInt(v.PlazaID, 10), v.Lang, q.Section, q.Kind, strconv.Itoa(q.Offset)}, "|")
+	page, _, err := a.channels.newsHomes.Get(ctx, key, func(ctx context.Context) (*NewsHomePage, error) { return a.readNewsHome(ctx, v, q, out) })
+	return page, err
+}
+
+func (a *App) readNewsHome(ctx context.Context, v NewsViewer, q NewsQuery, out *NewsHomePage) (*NewsHomePage, error) {
+	secs, err := a.newsSectionsOn(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -595,11 +609,6 @@ func (a *App) ShareNews(ctx context.Context, id int64, way, code string) (string
 		return "", errNewsNotFound
 	}
 	return a.newsShared(ctx, a.DB, id, way, code)
-}
-
-// NewsOn says whether the news channel is open in a country (§5.1).
-func (a *App) NewsOn(ctx context.Context, country string) (bool, error) {
-	return a.newsOn(ctx, country)
 }
 
 // ---- 我的新闻 (§5.6) ----

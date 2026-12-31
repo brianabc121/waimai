@@ -371,10 +371,18 @@ func (s *NewsSection) shownIn(cc string) bool {
 	return s.Active && (len(s.Countries) == 0 || slices.Contains(s.Countries, cc))
 }
 
-// NewsSections are the sections in their order; all: the hidden ones too.
+// NewsSections are the sections in their order, with how many news each has;
+// all: the hidden ones too. Readers' pages take newsSectionsOn.
 func (a *App) NewsSections(ctx context.Context, all bool) ([]NewsSection, error) {
-	rows, err := a.DB.Query(ctx, `SELECT `+newsSectionCols+`,
-			(SELECT count(*) FROM news_articles n WHERE n.section_id = s.id AND n.status = 'published')
+	return a.readNewsSections(ctx, all, true)
+}
+
+func (a *App) readNewsSections(ctx context.Context, all, count bool) ([]NewsSection, error) {
+	n := `0`
+	if count {
+		n = `(SELECT count(*) FROM news_articles n WHERE n.section_id = s.id AND n.status = 'published')`
+	}
+	rows, err := a.DB.Query(ctx, `SELECT `+newsSectionCols+`, `+n+`
 		FROM news_sections s WHERE $1 OR s.active ORDER BY s.sort, s.id`, all)
 	if err != nil {
 		return nil, err
@@ -415,6 +423,7 @@ var newsSectionCodeRe = regexp.MustCompile(`^[a-z][a-z0-9-]{1,30}$`)
 // SaveNewsSection adds a section (id 0) or changes one. Only an editor who
 // may review, or an administrator, runs the sections (§6.10).
 func (a *App) SaveNewsSection(ctx context.Context, d NewsDesk, id int64, in NewsSection) (int64, error) {
+	defer a.PlazaChanged()
 	if !d.lead() {
 		return 0, errNewsLead
 	}

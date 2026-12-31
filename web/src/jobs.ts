@@ -54,7 +54,6 @@ export interface HireCategory {
   names: Record<string, string>
 }
 export interface HireTree { industries: HireIndustry[]; cats: HireCategory[] }
-export interface JobsHome { on: boolean; stores: number; jobs: number; cats: string[]; top?: JobCard }
 export interface SeekerExp { cat: string; span: string; note?: string }
 export interface SeekerCard {
   name: string; wants: string[]; kinds: string[]; days: number[]; parts: string[]; start_on: string
@@ -121,7 +120,6 @@ function query(a: Record<string, unknown>): string {
   const s = p.toString()
   return s ? '?' + s : ''
 }
-export const jobsHome = (lat?: number, lng?: number, country?: string) => get<JobsHome>('/jobs/home' + query({ lat, lng, country }))
 export const jobs = (a: JobAsk) => get<JobPage>('/jobs' + query({ ...a }))
 export const jobDetail = (id: number, lat?: number, lng?: number) => get<JobDetail>(`/jobs/${id}` + query({ lat, lng }))
 // merchant: what the page of a merchant who only hires says of it (§4.3); null for a store that sells

@@ -178,6 +178,7 @@ type NewsComplaintAction struct {
 // HandleNewsComplaint closes a complaint (§6.9). A copyright complaint that
 // held is counted on the news's sources (§4.6).
 func (a *App) HandleNewsComplaint(ctx context.Context, d NewsDesk, id int64, in NewsComplaintAction) error {
+	defer a.newsChanged()
 	if !d.lead() {
 		return errNewsLead
 	}
@@ -874,7 +875,7 @@ func (a *App) NewsList(ctx context.Context, lang string, q NewsListQuery) (*News
 		args = append(args, v)
 		return fmt.Sprintf("$%d", len(args))
 	}
-	secs, err := a.NewsSections(ctx, false)
+	secs, err := a.newsSectionsOn(ctx)
 	if err != nil {
 		return nil, err
 	}

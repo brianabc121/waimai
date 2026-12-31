@@ -22,10 +22,9 @@ var pHire = need(app.PermHireManage)
 
 func (s *Server) hireRoutes(api, auth, admin *gin.RouterGroup) {
 	w := s.limit(s.publicWrites)
-	api.GET("/jobs/home", s.jobsHome)
 	api.GET("/jobs/industries", s.jobIndustries)
-	api.GET("/jobs", s.jobs)
-	api.GET("/jobs/:id", s.jobDetail)
+	api.GET("/jobs", s.cdnImages, s.jobs)
+	api.GET("/jobs/:id", s.cdnImages, s.jobDetail)
 	api.GET("/stores/:slug/jobs", s.storeJobs)
 	api.POST("/jobs/:id/report", s.limit(s.reportLimit), s.reportJob)
 	api.GET("/customer/seeker-card", s.mySeekerCard)
@@ -118,15 +117,6 @@ func (s *Server) customerID(c *gin.Context) int64 {
 }
 
 // ---- anyone ----
-
-func (s *Server) jobsHome(c *gin.Context) {
-	lat, lng, ok := place(c)
-	if !ok {
-		return
-	}
-	out, err := s.App.JobsHome(c, lat, lng, strings.ToUpper(c.Query("country")))
-	reply(c, out, err)
-}
 
 func (s *Server) jobs(c *gin.Context) {
 	lat, lng, ok := place(c)

@@ -151,6 +151,7 @@ func (a *App) YpRulesOf(ctx context.Context) (YpRules, error) { return a.ypRules
 
 // SaveYpRules replaces the numbers.
 func (a *App) SaveYpRules(ctx context.Context, actor AdminActor, r YpRules) (YpRules, error) {
+	defer a.PlazaChanged()
 	clean := func(l []string) []string {
 		out := []string{}
 		for _, w := range l {
@@ -180,12 +181,6 @@ func (a *App) SaveYpRules(ctx context.Context, actor AdminActor, r YpRules) (YpR
 var ypModes = []string{"open", "view", "off"}
 
 // ypMode is the directory's switch in a country: open, view (read only), off.
-// YpModeOf is the directory's mode in a country, for the plaza's bar: open,
-// view or off (HY1, HY62).
-func (a *App) YpModeOf(ctx context.Context, cc string) (string, error) {
-	return ypMode(ctx, a.DB, cc)
-}
-
 func ypMode(ctx context.Context, q Querier, cc string) (string, error) {
 	cc = strings.ToUpper(strings.TrimSpace(cc))
 	if cc == "" {
@@ -224,6 +219,7 @@ func (a *App) YpCountries(ctx context.Context) ([]YpCountry, error) {
 
 // SetYpCountry switches the directory in one country.
 func (a *App) SetYpCountry(ctx context.Context, actor AdminActor, cc, mode string) error {
+	defer a.PlazaChanged()
 	cc = strings.ToUpper(strings.TrimSpace(cc))
 	if len(cc) != 2 || cc[0] < 'A' || cc[0] > 'Z' || cc[1] < 'A' || cc[1] > 'Z' {
 		return ErrValidation("not a country code")
@@ -386,6 +382,7 @@ func (in *YpCategoryIn) clean() error {
 // SaveYpCategory adds a category (id 0) or changes one; its slug is its
 // address in the city's pages (HY63), so it stays once entries use it.
 func (a *App) SaveYpCategory(ctx context.Context, actor AdminActor, id int64, in YpCategoryIn) (*YpCategory, error) {
+	defer a.PlazaChanged()
 	if err := in.clean(); err != nil {
 		return nil, err
 	}
@@ -461,6 +458,7 @@ func (a *App) SaveYpCategory(ctx context.Context, actor AdminActor, id int64, in
 
 // DeleteYpCategory takes away a category no entry was ever listed under.
 func (a *App) DeleteYpCategory(ctx context.Context, actor AdminActor, id int64) error {
+	defer a.PlazaChanged()
 	return a.inTx(ctx, func(tx pgx.Tx) error {
 		var used bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM yp_entries e JOIN yp_categories c ON c.id = e.category_id
@@ -491,7 +489,7 @@ func (a *App) YpCategoriesAll(ctx context.Context) ([]*YpCategory, error) {
 
 // YpCategoryTree is the categories one lists in and reads by (the platform's own hidden ones not).
 func (a *App) YpCategoryTree(ctx context.Context) ([]*YpCategory, error) {
-	top, _, err := ypCategories(ctx, a.DB, false)
+	top, _, err := a.ypCategoriesKept(ctx, false)
 	return top, err
 }
 

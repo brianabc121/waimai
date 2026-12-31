@@ -144,7 +144,7 @@ type OpsNewsSection struct {
 
 // OpsNewsSections lists the sections in use.
 func (a *App) OpsNewsSections(ctx context.Context) ([]OpsNewsSection, error) {
-	list, err := a.NewsSections(ctx, false)
+	list, err := a.newsSectionsOn(ctx)
 	if err != nil {
 		return nil, err
 	}

@@ -940,7 +940,7 @@ func (a *App) tagNewsLeads(ctx context.Context) (int, error) {
 		return 0, nil
 	}
 	leads = leads[:min(len(leads), newsTagSize(leads[0].Tries))]
-	secs, err := a.NewsSections(ctx, false)
+	secs, err := a.newsSectionsOn(ctx)
 	if err != nil {
 		return 0, err
 	}

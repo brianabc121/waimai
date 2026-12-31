@@ -325,8 +325,8 @@ const canRenew = computed(() => {
         </div>
         <div v-if="slides.length > 1" class="hp-thumbs">
           <button v-for="(s, i) in slides" :key="i" type="button" :class="{ on: i === at }" :aria-label="`${i + 1} / ${slides.length}`" data-testid="home-thumb" @click="at = i">
-            <img v-if="s.kind === 'photo'" :src="s.url" alt="" loading="lazy" />
-            <template v-else><img v-if="s.m.poster" :src="s.m.poster" alt="" loading="lazy" /><i>▶</i></template>
+            <img v-if="s.kind === 'photo'" v-small="72" :src="s.url" alt="" loading="lazy" />
+            <template v-else><img v-if="s.m.poster" v-small="72" :src="s.m.poster" alt="" loading="lazy" /><i>▶</i></template>
           </button>
         </div>
       </section>

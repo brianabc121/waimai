@@ -37,7 +37,6 @@ export interface ListingDetail extends ListingCard {
 }
 // next: where the next page starts (an ad from further down makes a page longer, TG66)
 export interface ListingPage { listings: ListingCard[]; more: boolean; cats: string[]; market: string; next?: number }
-export interface MarketHome { on: boolean; market: string; count: number; free: number; covers: ListingPhoto[] }
 export interface MarketForm {
   categories: string[]; conditions: string[]; currency: string; country: string; market: string
   need: string[]; age_min: number; phone_prefix?: string; stopped_until?: string; level: string
@@ -86,7 +85,6 @@ export interface ListingAsk {
   // ads by 附近 in the city (docs/LISTING_ADS_DESIGN.md TG63), and the ads of the pages before (TG67)
   ads?: 1; seen?: string
 }
-export const marketHome = (lat?: number, lng?: number, country?: string) => get<MarketHome>('/market/home' + query({ lat, lng, country }))
 export const listings = (a: ListingAsk) => get<ListingPage>('/market/listings' + query({ ...a }))
 export const listingDetail = (id: number, lat?: number, lng?: number) => get<ListingDetail>(`/market/listings/${id}` + query({ lat, lng }))
 export const reportListing = (id: number, reason: string, note: string) => post(`/market/listings/${id}/report`, { reason, note })

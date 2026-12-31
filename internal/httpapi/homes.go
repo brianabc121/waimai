@@ -18,9 +18,8 @@ import (
 func (s *Server) homesRoutes(api, admin *gin.RouterGroup) {
 	w := s.limit(s.publicWrites)
 	api.GET("/homes/home", s.limit(s.mallLimit), s.homesHome)
-	api.GET("/homes/mode", s.limit(s.mallLimit), s.homesMode)
-	api.GET("/homes/list", s.limit(s.mallLimit), s.homesList)
-	api.GET("/homes/one/:code", s.limit(s.mallLimit), s.homePage)
+	api.GET("/homes/list", s.limit(s.mallLimit), s.cdnImages, s.homesList)
+	api.GET("/homes/one/:code", s.limit(s.mallLimit), s.cdnImages, s.homePage)
 	api.POST("/homes/one/:code/reveal", w, s.homeReveal)
 	api.POST("/homes/one/:code/chat", w, s.homeChat)
 	api.PUT("/homes/one/:code/fav", w, s.homeFav)
@@ -54,12 +53,6 @@ func homeCode(c *gin.Context) string { return strings.ToUpper(c.Param("code")) }
 func (s *Server) homesHome(c *gin.Context) {
 	out, err := s.App.HousesHomeOf(c, queryInt(c, "plaza"), position(c))
 	reply(c, out, err)
-}
-
-// homesMode is the channel's mode in a country, for the plaza's bar.
-func (s *Server) homesMode(c *gin.Context) {
-	mode, err := s.App.HouseModeOf(c, strings.ToUpper(c.Query("country")))
-	reply(c, gin.H{"mode": mode}, err)
 }
 
 // splitQuery reads a list of words a query gives separated by commas.

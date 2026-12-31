@@ -2407,7 +2407,6 @@ func (a *App) DecideAppeal(ctx context.Context, actor AdminActor, actionID int64
 				if _, err := tx.Exec(ctx, `UPDATE moderation_actions SET lifted_at=now() WHERE id=$1`, actionID); err != nil {
 					return err
 				}
-				afterCommit(tx, forgetJobsHome)
 			}
 			if slices.Contains(heatActionKinds, kind) {
 				if err := heatAppealWon(ctx, tx, kind, tid); err != nil {

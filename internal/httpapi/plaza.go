@@ -17,6 +17,8 @@ import (
 func (s *Server) plazaRoutes(api, admin *gin.RouterGroup) {
 	w := s.limit(s.publicWrites)
 	api.GET("/plaza/cities", s.plazaCities)
+	// which channels a country has, for the bar (docs/PLAZA_CHANNELS_PERF_DESIGN.md SP1)
+	api.GET("/plaza/channels", s.plazaChannels)
 	api.GET("/plaza/:id/feed", s.cdnImages, s.plazaFeed)
 	api.GET("/people/:handle", s.cdnImages, s.personPage)
 	// tapping a picture (docs/PROFILE_MOMENTS_DESIGN.md §5, §6)
@@ -64,6 +66,11 @@ func position(c *gin.Context) *app.LatLng {
 func (s *Server) plazaCities(c *gin.Context) {
 	v := s.viewer(c)
 	out, err := s.App.PlazaCities(c, v.CustomerID, position(c), v.Lang)
+	reply(c, out, err)
+}
+
+func (s *Server) plazaChannels(c *gin.Context) {
+	out, err := s.App.PlazaChannelsOf(c, c.Query("country"))
 	reply(c, out, err)
 }
 

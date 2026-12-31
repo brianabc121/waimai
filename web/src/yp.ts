@@ -168,11 +168,11 @@ const at = () => {
   const l = mall.loc
   return l && l.lat != null && l.lng != null ? { lat: l.lat, lng: l.lng } : {}
 }
-export const ypMode = (country: string) => get<{ mode: YpMode }>('/yp/mode' + query({ country })).then(r => r.mode)
 export const ypHome = (plaza?: number) => get<YpHome>('/yp/home' + query({ plaza, ...at() }))
 export const ypCategories = () => get<{ categories: YpCategory[] }>('/yp/categories').then(r => r.categories)
 export const ypList = (a: YpAsk) => get<YpList>((a.q ? '/yp/search' : '/yp/list') + query({ ...at(), ...a }))
-export const ypPage = (code: string) => get<YpPage>(`/yp/entries/${encodeURIComponent(code)}` + query(at()))
+// edit: to be changed by who keeps it, the pictures' addresses as they are saved back
+export const ypPage = (code: string, edit = false) => get<YpPage>(`/yp/entries/${encodeURIComponent(code)}` + query({ ...at(), edit: edit ? 1 : undefined }))
 export const ypReveal = (code: string) => post<YpNumbers>(`/yp/entries/${encodeURIComponent(code)}/reveal`, {})
 export const ypQuota = (country = '') => get<YpQuota>(`${C}/quota` + query({ country }))
 export const myYp = (country = '') => get<{ entries: YpMineCard[]; quota: YpQuota }>(`${C}/mine` + query({ country }))

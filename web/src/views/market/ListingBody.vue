@@ -34,7 +34,7 @@ const menu = ref(false), reporting = ref(false), selling = ref(false), asking = 
 // "发到群聊" (docs/USER_GROUP_DESIGN.md §15): the listing's card, to a group the reader is in
 const SendToGroup = defineAsyncComponent(() => import('../groups/SendToGroup.vue'))
 const toGroup = ref(false)
-const slide = ref(0)
+const slide = ref(0), seenTo = ref(0)
 const first = ref(''), firstError = ref('')
 
 let seq = 0
@@ -46,7 +46,7 @@ async function load() {
   } catch (e) { if (n === seq) error.value = marketError(e) }
 }
 // the window goes to the one before or after: the same body, another listing
-watch(() => props.id, () => { it.value = null; slide.value = 0; menu.value = false; asking.value = false; void load() }, { immediate: true })
+watch(() => props.id, () => { it.value = null; slide.value = 0; seenTo.value = 0; menu.value = false; asking.value = false; void load() }, { immediate: true })
 defineExpose({ toggleMenu: () => { menu.value = !menu.value } })
 
 const live = computed(() => it.value?.phase === 'selling' || it.value?.phase === 'reserved')
@@ -74,6 +74,7 @@ function onScroll(e: Event) {
   const el = e.target as HTMLElement
   // right to left (Arabic) scrollLeft runs below zero (F11b-18)
   slide.value = Math.round(Math.abs(el.scrollLeft) / Math.max(1, el.clientWidth))
+  seenTo.value = Math.max(seenTo.value, slide.value)
 }
 const big = computed(() => it.value?.photo_list[Math.min(slide.value, (it.value?.photo_list.length ?? 1) - 1)])
 
@@ -156,12 +157,13 @@ async function remove() {
         <img v-if="big" :key="big.url" :src="big.url" alt="" class="lb-big" />
         <span v-if="it.photo_list.length > 1" class="count">{{ slide + 1 }} / {{ it.photo_list.length }}</span>
         <div v-if="it.photo_list.length > 1" class="lb-thumbs">
-          <button v-for="(p, i) in it.photo_list" :key="i" type="button" :class="{ on: i === slide }" :aria-label="`${i + 1} / ${it.photo_list.length}`" data-testid="listing-thumb" @click="slide = i"><img :src="p.url" alt="" loading="lazy" /></button>
+          <button v-for="(p, i) in it.photo_list" :key="i" type="button" :class="{ on: i === slide }" :aria-label="`${i + 1} / ${it.photo_list.length}`" data-testid="listing-thumb" @click="slide = i"><img v-small="60" :src="p.url" alt="" loading="lazy" /></button>
         </div>
       </div>
       <div v-else class="pics" data-testid="listing-detail" :data-id="it.id" :data-phase="it.phase">
         <div class="track" @scroll.passive="onScroll">
-          <img v-for="(p, i) in it.photo_list" :key="i" :src="p.url" alt="" :loading="i ? 'lazy' : 'eager'" />
+          <!-- the one shown and the next: the rest as they are swiped to -->
+          <img v-for="(p, i) in it.photo_list" :key="i" :src="i <= seenTo + 1 ? p.url : undefined" alt="" />
         </div>
         <span v-if="it.photo_list.length > 1" class="count">{{ slide + 1 }} / {{ it.photo_list.length }}</span>
       </div>

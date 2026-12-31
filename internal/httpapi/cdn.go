@@ -42,3 +42,11 @@ func (s *Server) cdnImages(c *gin.Context) {
 	w.ResponseWriter.Header().Set("Content-Length", strconv.Itoa(len(body)))
 	_, _ = w.ResponseWriter.Write(body)
 }
+
+// cdnToRead is cdnImages for a page its writer also changes from: with
+// ?edit=1 the addresses stay as they are saved back.
+func (s *Server) cdnToRead(c *gin.Context) {
+	if c.Query("edit") != "1" {
+		s.cdnImages(c)
+	}
+}

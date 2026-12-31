@@ -169,10 +169,19 @@ func TestYellowPagesOverHTTP(t *testing.T) {
 	if !seen {
 		t.Fatalf("the countries: %v", countries)
 	}
-	// the plaza's bar asks for the mode alone
-	if m := anon.want(200, "", "GET", "/yp/mode?country="+strings.ToLower(cc), nil); m["mode"] != "view" {
-		t.Fatalf("the mode: %v", m)
+	// the plaza's bar asks which channels a country has: one to look at only
+	// still shows, one put away does not
+	bar := func() map[string]any {
+		return anon.want(200, "", "GET", "/plaza/channels?country="+strings.ToLower(cc), nil)
 	}
+	if m := bar(); m["yp"] != true || m["homes"] != true || m["events"] != true || m["market"] == nil || m["jobs"] == nil || m["news"] == nil {
+		t.Fatalf("the bar: %v", m)
+	}
+	admin.want(200, "", "PUT", "/admin/community/yp-countries", map[string]any{"country_code": cc, "mode": "off"})
+	if m := bar(); m["yp"] != false || m["homes"] != true {
+		t.Fatalf("with the directory put away: %v", m)
+	}
+	admin.want(200, "", "PUT", "/admin/community/yp-countries", map[string]any{"country_code": cc, "mode": "view"})
 	if len(admin.want(200, "", "GET", "/admin/community/yp-categories", nil)["categories"].([]any)) < 12 {
 		t.Fatal("the platform's categories")
 	}

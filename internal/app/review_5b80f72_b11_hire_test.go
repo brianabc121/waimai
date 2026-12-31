@@ -96,30 +96,6 @@ func TestReviewB11WithdrawnStaysWithdrawn(t *testing.T) {
 	}
 }
 
-// B25-9: with no place, the mall's cards count the country's, not the
-// whole world's.
-func TestReviewB11HomeCardsByCountry(t *testing.T) {
-	need(t)
-	ctx := context.Background()
-	communityRules(t, nil)
-	channelRules(t, nil)
-	s := hiringStore(t, newHirePlace(), uniq("city"))
-	postJob(t, s, waiterJob())
-	m := newMarket(t)
-	m.list(t, m.seller(t), word("旧沙发"))
-	// a country nobody posts in
-	home, err := testApp.JobsHome(ctx, nil, nil, "QZ")
-	noErr(t, err)
-	if home.Jobs != 0 || home.Top != nil {
-		t.Fatalf("jobs: %+v", home)
-	}
-	mh, err := testApp.MarketHomeOf(ctx, nil, "QZ")
-	noErr(t, err)
-	if mh.Count != 0 {
-		t.Fatalf("things: %+v", mh)
-	}
-}
-
 // B25-12: the conversation of an application under way is not cleared at
 // its time, and one cleared opens again for the poster to deal with it.
 func TestReviewB11ApplicationThreadKept(t *testing.T) {

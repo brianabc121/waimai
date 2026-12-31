@@ -33,7 +33,7 @@ function opened() { if (props.h.ad && !props.still) adOpened(props.h.ad.token) }
     :data-ad="h.ad ? '1' : undefined">
     <span v-if="h.ad" class="hc-ad"><AdMark :ad="h.ad" /></span>
     <component :is="still ? 'span' : RouterLink" :to="still ? undefined : to" class="hc-pic" tabindex="-1" aria-hidden="true" @click="opened">
-      <img v-if="h.cover" :src="h.cover.url" alt="" loading="lazy" decoding="async" />
+      <img v-if="h.cover" v-small="300" :src="h.cover.url" alt="" loading="lazy" decoding="async" />
       <span v-else class="hc-none">🏠</span>
       <span v-if="h.photos" class="hc-chip l">▣ {{ t('fy.photos_n', { n: h.photos }) }}<template v-if="h.plans"> · {{ t('fy.plans') }}</template></span>
       <span v-if="h.video_secs" class="hc-chip r" data-testid="home-card-video">▶ {{ videoClock(h.video_secs) }}</span>
