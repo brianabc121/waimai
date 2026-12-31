@@ -26,8 +26,8 @@ function set(blocking: boolean) {
     <div class="head"><h2>{{ t('ad.bl.title') }}</h2>
       <div v-if="v" class="row">
         <span class="tag" :class="v.blocking ? 'ok' : 'warn'" data-testid="browse-state">{{ v.blocking ? t('ad.bl.on', { at: fmtDateTime(v.block_from) }) : t('ad.bl.trial', { at: fmtDateTime(v.block_from) }) }}</span>
-        <button v-if="v.blocking" class="sm" :disabled="busy" data-testid="browse-off" @click="set(false)">{{ t('ad.bl.off_btn') }}</button>
-        <button v-else class="sm" :disabled="busy" data-testid="browse-on" @click="set(true)">{{ t('ad.bl.on_btn') }}</button>
+        <button v-if="v.blocking" type="button" class="btn small" :disabled="busy" data-testid="browse-off" @click="set(false)">{{ t('ad.bl.off_btn') }}</button>
+        <button v-else type="button" class="btn small" :disabled="busy" data-testid="browse-on" @click="set(true)">{{ t('ad.bl.on_btn') }}</button>
       </div>
     </div>
     <p class="small muted bl-sub">{{ t('ad.bl.sub') }}</p>
@@ -50,5 +50,8 @@ function set(blocking: boolean) {
 </template>
 
 <style scoped>
-.bl-sub { margin: 0; padding: 0 16px 10px; }
+.bl-sub { margin: 0; padding: 10px 16px 0; }
+.card > .bl-sub:last-child { padding-bottom: 12px; }
+.bl-sub + .data { margin-top: 10px; }
+.data td.right { text-align: end; }
 </style>
