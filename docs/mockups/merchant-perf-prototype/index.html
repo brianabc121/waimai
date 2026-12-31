@@ -1,0 +1,108 @@
+<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>商家端提速 · 效果图</title>
+<!-- 方案 docs/MERCHANT_PERF_DESIGN.md 的效果图。界面都是真页面的截图：“现在”是主干 9e298e2a，“改后”是临时副本里真的改过的页面；img/ 里是截图。导出：node render.cjs -->
+<style>
+:root{--ink:#2b1a12;--muted:#75655a;--bg:#f7f1e7;--line:#e6d8c4;--now:#a59c90;--new:#257de0;--ok:#1d7a45;--okbg:#e2f4e8;--brand:#a02c20}
+*{box-sizing:border-box}
+body{margin:0;font-family:Inter,"WenQuanYi Zen Hei","Noto Sans CJK SC",sans-serif;color:var(--ink);background:var(--bg);font-size:15px}
+.frame{display:none;width:1400px;padding:30px 34px 28px;background:var(--bg)}
+.frame.show{display:block}
+h1,b,td.v,.big,.pill,.tag,.film .t{-webkit-text-stroke:.35px currentColor}small{-webkit-text-stroke:0}
+h1{font-size:27px;margin:0 0 6px;line-height:1.3}
+.sub{font-size:16px;color:var(--muted);margin:0 0 20px;line-height:1.6}
+.card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:18px 20px}
+.tag{display:inline-block;padding:4px 12px;border-radius:999px;font-weight:700;font-size:15px;background:#e9e3da;color:#5b5148}
+.tag.n{background:#e1edfb;color:#1557a8}
+.foot{font-size:14px;color:var(--muted);margin-top:16px;line-height:1.7}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:22px}
+.shot{width:100%;display:block;border:1px solid var(--line);border-radius:10px}
+.lab{display:flex;align-items:center;gap:10px;margin:0 0 10px;font-size:16px;line-height:1.5}
+/* film */
+.film{display:grid;grid-template-columns:150px repeat(7,1fr);gap:12px;align-items:center;margin-bottom:16px}
+.film img{width:100%;display:block;border:1px solid var(--line);border-radius:10px}
+.film .t{font-weight:700;font-size:17px;line-height:1.5}.film .t small{display:block;font-weight:400;font-size:14px;color:var(--muted);margin-top:4px}
+.film .hd{text-align:center;font-size:15px;color:var(--muted)}
+.film .hit{outline:4px solid var(--ok);outline-offset:-1px}
+.film .cell{position:relative}.film .cell b{position:absolute;left:50%;transform:translateX(-50%);bottom:12px;white-space:nowrap;background:var(--ok);color:#fff;border-radius:999px;padding:4px 12px;font-size:14px}
+/* bars */
+.bars{display:grid;grid-template-columns:330px 1fr;gap:0 18px;align-items:center}
+.bars .n{padding:11px 0;font-size:15.5px;border-top:1px solid #f0e8dc;height:62px;display:flex;align-items:center}
+.bars .b{border-top:1px solid #f0e8dc;height:62px;display:flex;flex-direction:column;justify-content:center;gap:2px}
+.bar{height:16px;border-radius:0 4px 4px 0;display:block;position:relative}.bar i{position:absolute;left:100%;margin-left:8px;top:-2px;font-style:normal;font-size:14px;white-space:nowrap;color:var(--ink)}
+.bar.a{background:var(--now)}.bar.z{background:var(--new)}
+.key{display:flex;gap:22px;font-size:15px;margin:0 0 12px}.key span::before{content:"";display:inline-block;width:14px;height:14px;border-radius:3px;margin-right:7px;vertical-align:-2px;background:var(--now)}.key span.z::before{background:var(--new)}
+/* kitchen */
+.ks{position:relative}.ks img{width:100%;display:block;border-radius:10px}.ks u{position:absolute;border-radius:9px;border:5px solid #f2a20c;box-shadow:0 0 0 2px #fff8;background:#f2a20c33}.ks u.g{border-color:#257de0;background:#257de026}
+.ks .dim{position:absolute;inset:0;background:#fff9;border-radius:10px}
+.big{font-size:34px;font-weight:700;margin:0}.big small{font-size:16px;font-weight:400;color:var(--muted);margin-left:8px}
+/* lanes */
+.lane{position:relative;height:44px;border-bottom:1px solid #efe6d8}.lane s{position:absolute;top:13px;width:13px;height:18px;border-radius:4px;background:var(--now);text-decoration:none}.lane.z s{background:var(--new)}
+.lrow{display:grid;grid-template-columns:150px 1fr 150px;gap:14px;align-items:center;font-size:15.5px}.lrow b{font-size:21px;text-align:right}
+.ax{display:flex;justify-content:space-between;font-size:13.5px;color:var(--muted)}
+/* sums */
+table{border-collapse:collapse;width:100%;font-size:17px}th{font-size:15px;color:var(--muted);font-weight:400;text-align:left;padding:8px 12px}td{border-top:1px solid #efe6d8;padding:14px 12px;vertical-align:middle}
+td.v{font-size:23px;font-weight:700;white-space:nowrap}td.v.o{color:#7d7368}td.v.z{color:#1557a8}td small{display:block;font-size:14px;color:var(--muted);margin-top:3px;font-weight:400}
+.pill{display:inline-block;background:var(--okbg);color:var(--ok);border-radius:999px;padding:4px 12px;font-weight:700;font-size:15px;white-space:nowrap}
+.pill.e{background:#f1ebe2;color:#6b5f54}
+.lb{position:relative;border-radius:10px;overflow:hidden}.lb .ov{position:absolute;inset:0;background:#17110ccc;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:10px;color:#fff;font-size:15px}.lb .ov img{width:46%;border-radius:8px}
+</style></head><body>
+
+<div class="frame" id="f1"><h1>一张图看完：改完以后差多少</h1><p class="sub">“量过”是在临时副本里真的改了再量的，“估”是算出来的。文件大小都是网上实际传的大小。</p>
+<div class="card"><table><tr><th style="width:36%">看哪里</th><th>现在</th><th>改后</th><th>怎么来的</th></tr>
+<tr><td>库存总览第一次打开<small>慢网手机：1.6 Mbps，处理器放慢 4 倍</small></td><td class="v o">6.0 秒</td><td class="v z">3.0 秒</td><td><span class="pill">量过</span></td></tr>
+<tr><td>订单台第一次打开<small>同样的慢网手机</small></td><td class="v o">7.3 秒</td><td class="v z">5.6 秒</td><td><span class="pill">量过</span></td></tr>
+<tr><td>打开一个最普通的后台页面要下的程序<small>退货记录页</small></td><td class="v o">638 KB</td><td class="v z">300 KB</td><td><span class="pill">量过</span></td></tr>
+<tr><td>商品管理 / 客户消息 / 优惠<small>去掉别的频道和没打开的标签页</small></td><td class="v o">898 / 920 / 798 KB</td><td class="v z">483 / 538 / 352 KB</td><td><span class="pill">量过</span></td></tr>
+<tr><td>每次发版，开着订单台的店员要重新下<small>最近 9 次真实改动的平均</small></td><td class="v o">775 KB</td><td class="v z">84 KB</td><td><span class="pill">量过</span></td></tr>
+<tr><td>账单选“本月”，页面一次要画多少东西<small>一家月销 5,107 单的店</small></td><td class="v o">3.4 万个</td><td class="v z">约 2 千个</td><td><span class="pill">量过</span></td></tr>
+<tr><td>来一条订单通知，后厨屏要下</td><td class="v o">16.4 KB</td><td class="v z">约 2 KB</td><td><span class="pill e">估</span></td></tr>
+<tr><td>骑手队列查一次数据库<small>订单台每 30 秒一次</small></td><td class="v o">43 毫秒</td><td class="v z">6.7 毫秒</td><td><span class="pill">量过</span></td></tr>
+<tr><td>骑手会话页开着，每分钟发请求</td><td class="v o">约 38 次</td><td class="v z">约 5 次</td><td><span class="pill e">估</span></td></tr></table></div></div>
+
+<div class="frame" id="f2"><h1>慢网手机第一次打开“库存总览”，每过一秒看到什么</h1><p class="sub">1.6 Mbps、延迟 150 毫秒、处理器放慢 4 倍。三行都是浏览器在这个网速下录下来的真画面，绿框是第一次看到东西的时候。</p>
+<div class="card"><div class="film"><span></span><span class="hd">第 1 秒</span><span class="hd">第 2 秒</span><span class="hd">第 3 秒</span><span class="hd">第 4 秒</span><span class="hd">第 5 秒</span><span class="hd">第 6 秒</span><span class="hd">第 7 秒</span></div>
+<div class="film" data-t="now"><div class="t">现在<small>下 837 KB，6 秒都是空白</small></div></div>
+<div class="film" data-t="new"><div class="t">拆小以后<small>下 342 KB，3 秒出内容</small></div></div>
+<div class="film" data-t="boot"><div class="t">再加“先出框架”<small>不到 1 秒就有框架，3 秒左右换成真内容</small></div></div></div>
+<p class="foot">第三行要你点头（问题 Q1）：框架是几个灰块，只有几百个字节，写在网页里，不用等程序下载。只给商家后台、后厨屏、员工工作台用，顾客端不变。</p></div>
+
+<div class="frame" id="f3"><h1>每次发版，开着订单台的店员要重新下多少</h1><p class="sub">拿 12 月 29 日到 31 日合并的 9 次真实改动，一次一次打包出来对比。现在不管改哪里，都等于全部重下。</p>
+<div class="card"><div class="key"><span>现在</span><span class="z">改后</span></div><div class="bars" id="bars"></div></div>
+<p class="foot">平均 775 KB 降到 84 KB。改后最少也有 42 KB，因为入口文件里写着所有页面的文件名，发一次版它就要换一次。数字是网上实际传的大小，中文界面。</p></div>
+
+<div class="frame" id="f4"><h1>账单：每页 100 单，合计放到最上面，按整段时间算</h1><p class="sub">同一家店、同一个月，5,107 单。左边是现在，右边是改后。</p>
+<div class="two"><div><p class="lab"><span class="tag">现在</span>一次给 2,000 单，其余不显示；合计在两千行的最下面</p><div style="position:relative"><img class="shot" src="img/bills-now.jpg"></div>
+<div class="card" style="margin-top:12px;padding:14px 18px"><b style="color:var(--brand)">最下面的合计只加了这 2,000 单</b><br><span style="font-size:15px">页面写商家应收 ₱595,611，同一个月的“汇总”标签写 ₱1,549,460。汇总和导出的 Excel 是对的；明细页上面只写“只显示最近 2000 单”，没说合计也只算这些。</span></div></div>
+<div><p class="lab"><span class="tag n">改后</span>先看到整月合计，下面一页一页翻</p><img class="shot" src="img/bills-new.jpg"><p class="lab" style="margin:12px 0 8px">页尾：</p><img class="shot" src="img/bills-foot.jpg"></div></div>
+<p class="foot">这一条要你定（问题 Q3）。碰到钱，按 PRICING_CHECK.md 验算后才合并。导出 Excel 不变，还是全部订单。</p></div>
+
+<div class="frame" id="f5"><h1>后厨屏：哪张票变了，就只更新哪一张</h1><p class="sub">屏幕样子不变，变的是每来一条订单通知，屏幕重新下载多少。</p>
+<div class="two"><div><p class="lab"><span class="tag">现在</span>#90043 变了，48 张票全部重新下载</p><div class="ks" id="k1"><img src="img/kitchen.jpg"></div><p class="big" style="margin-top:14px">16.4 KB<small>每条通知，连顺带读的岗位和清单</small></p></div>
+<div><p class="lab"><span class="tag n">改后</span>#90043 变了，只下载这一张</p><div class="ks" id="k2"><img src="img/kitchen.jpg"></div><p class="big" style="margin-top:14px;color:#1557a8">约 2 KB<small>估；和订单台现在的做法一样</small></p></div></div>
+<p class="foot">漏单不能出错，所以保留三道保险：断网重连后整块重读；通知的编号对不上就整块重读；平时每隔几分钟也整块核对一次。</p></div>
+
+<div class="frame" id="f6"><h1>每日清单照片墙：先下小图，点开才下原图</h1><p class="sub">照片是示例。样子不变，原图还在，点开看到的和现在一样清楚。</p>
+<div class="two"><div><p class="lab"><span class="tag">现在</span>一打开就下 30 张原图，下次打开再下一遍</p><img class="shot" src="img/wall.jpg"><p class="big" style="margin-top:14px">约 4.1 MB<small>每打开一次</small></p></div>
+<div><p class="lab"><span class="tag n">改后</span>先下看得见的小图，点开才下那一张原图</p><div class="lb"><img class="shot" src="img/wall.jpg"><div class="ov"><img src="img/photo.jpg"><span>原图 1280 × 960，约 140 KB</span></div></div><p class="big" style="margin-top:14px;color:#1557a8">约 0.5 MB<small>18 张小图；一天内再打开不用重下（问题 Q2）</small></p></div></div>
+<p class="foot">大小按 12 张示例照片算：原图平均 141 KB，480 宽的小图平均 29 KB。真手机拍的照片通常更大，差距也更大。</p></div>
+
+<div class="frame" id="f7"><h1>页面开着不动，一分钟发多少请求</h1><p class="sub">一个小方块是一次请求。标签页切到后台以后，现在和改后都不发。</p>
+<div class="card"><p class="lab" style="margin-bottom:4px"><b>骑手会话页</b></p><div id="l1"></div><p class="lab" style="margin:22px 0 4px"><b>其他普通页面</b></p><div id="l2"></div>
+<div class="lrow" style="margin-top:6px"><span></span><div class="ax"><span>0 秒</span><span>15 秒</span><span>30 秒</span><span>45 秒</span><span>60 秒</span></div><span></span></div></div>
+<p class="foot">骑手会话改后有新消息时照样马上显示，靠的是现有的实时通知；定时读只是保底。一家店开 5 个后台页面、每天 10 小时，公用的那几种请求从约 1.9 万次降到约 0.9 万次（估）。</p></div>
+
+<div class="frame" id="f8"><h1>顺手修：直接打开“库存流水”是空的</h1><p class="sub">从左侧菜单点、刷新、或者从商品的“看流水”链接进来，都会这样。数据没有丢，是页面读的时候出错了。</p>
+<div class="two"><div><p class="lab"><span class="tag">现在</span>写着“还没有流水”</p><img class="shot" src="img/moves-now.jpg"></div><div><p class="lab"><span class="tag n">改后</span>正常显示</p><img class="shot" src="img/moves-new.jpg"></div></div></div>
+
+<script>
+const q=new URLSearchParams(location.search).get('s')||1;document.getElementById('f'+q).classList.add('show')
+const hit={now:7,new:4,boot:1},say={now:'6 秒过后才有',new:'3 秒过后就有',boot:'框架先出来'}
+for(const r of document.querySelectorAll('.film[data-t]')){const t=r.dataset.t;for(let i=1;i<=7;i++)r.insertAdjacentHTML('beforeend',`<div class="cell"><img ${i===hit[t]?'class="hit"':''} src="img/film-${t}-${i}.jpg">${i===hit[t]?`<b>${say[t]}</b>`:''}</div>`)}
+const D=[['订单详情“更多”：改金额、换骑手…',783,272],['功能助手：自动提示、每周体检',774,42],['后厨屏第一批',774,42],['后厨屏第二批',774,42],['后厨屏第三批',774,42],['视频弹幕：看',774,42],['视频弹幕：写',774,130],['广场提速第一批（上）',774,42],['广场提速第一批（下）',774,101]]
+document.getElementById('bars').innerHTML=D.map(d=>`<div class="n">${d[0]}</div><div class="b"><span class="bar a" style="width:${d[1]/9}%"><i>${d[1]} KB</i></span><span class="bar z" style="width:${d[2]/9}%"><i>${d[2]} KB</i></span></div>`).join('')
+const T=[[12,101,385,337],[12,451,385,357],[409,101,385,315],[409,428,385,337],[806,101,385,315],[806,428,385,357],[1203,101,385,337],[1203,451,385,315]],box=(b,c='')=>`<u class="${c}" style="left:${b[0]/16}%;top:${b[1]/9}%;width:${b[2]/16}%;height:${b[3]/9}%"></u>`
+document.getElementById('k1').insertAdjacentHTML('beforeend',T.map(b=>box(b)).join(''));document.getElementById('k2').insertAdjacentHTML('beforeend',box(T[2],'g'))
+const lane=(n,c,xs,v)=>`<div class="lrow"><span>${n}</span><div class="lane ${c}">${xs.map(x=>`<s style="left:${x/60*98.4}%"></s>`).join('')}</div><b>${v}</b></div>`
+const com=[6,14,22.5,30.5,38.5,46.5],com2=[8,28,48],rc=[];for(let t=.5;t<58;t+=8)for(let k=0;k<4;k++)rc.push(t+k*.95)
+document.getElementById('l1').innerHTML=lane('现在','',[...rc,...com.map(x=>x+.0)].filter((x,i,a)=>true),'约 38 次')+lane('改后','z',[...com2,18,42],'约 5 次')
+document.getElementById('l2').innerHTML=lane('现在','',com,'约 6 次')+lane('改后','z',com2,'约 3 次')
+</script></body></html>
