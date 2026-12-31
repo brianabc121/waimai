@@ -283,7 +283,7 @@ const parcelNo = (id: number) => p.value.parcels.find(x => x.id === id)?.trackin
         {{ claim.method === 'balance' ? t('jy.cl.paid_balance', { amount: money(claim.amount, cur) }) : t('jy.cl.paid_offline', { amount: money(claim.amount, cur), way: t('jy.cl.way.' + (claim.offline_way || 'other')) }) }}
         <template v-if="claim.revoked"> · {{ t('jy.cl.revoked', { amount: money(claim.revoked, cur) }) }}</template></div>
       <div v-if="claim.reason && claim.status !== 'open'" class="small muted">{{ t('jy.cl.reason', { text: claim.reason }) }}</div>
-      <div v-if="claim.photos.length" class="phs"><a v-for="ph in claim.photos" :key="ph.id" :href="myPhoto(ph.id)" target="_blank" rel="noopener"><img :src="myPhoto(ph.id)" alt="" loading="lazy" /></a></div>
+      <div v-if="claim.photos.length" class="phs"><a v-for="ph in claim.photos" :key="ph.id" :href="myPhoto(ph.id, true)" target="_blank" rel="noopener"><img :src="myPhoto(ph.id)" alt="" loading="lazy" /></a></div>
       <label v-if="claim.status === 'open' && claim.kind !== 'lost' && claim.photos.length < 6" class="btn act" data-testid="parcel-claim-photo">{{ t('jy.cl.add_photo') }}
         <input type="file" accept="image/*" hidden :disabled="busy" @change="addClaimPhoto" /></label>
       <button v-if="claim.status === 'open'" class="btn act" :disabled="busy" data-testid="parcel-claim-withdraw" @click="withdrawClaim">{{ t('jy.cl.withdraw') }}</button>

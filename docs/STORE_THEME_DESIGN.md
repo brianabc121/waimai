@@ -192,7 +192,7 @@ web/src/themes/gallery/
   sections/           区块：Hero.vue、DealStrip.vue、CategoryChips.vue、ItemGrid.vue、ReviewQuote.vue……
   presets/            配色方案：milk.json、mint.json、cocoa.json（至少 1 个）
   strings.json        模板自己的文案，12 种语言
-  screenshot.png      1200×900，市场里的封面
+  screenshot.webp     1200×900，市场里的封面
   README.md           适合什么店、要几张图、各区块说明
 ```
 
@@ -285,7 +285,7 @@ web/src/themes/gallery/
 
 | # | 规则 | 怎么查 |
 |---|---|---|
-| MB1 | 主题包完整：`theme.json` 符合格式、有版本号、写明支持的渠道和店种、至少 1 个配色方案、截图 1200×900、README | 自动 |
+| MB1 | 主题包完整：`theme.json` 符合格式、有版本号、写明支持的渠道和店种、至少 1 个配色方案、截图 1200×900（2026-12-31 起是 WebP，不超过 150 KB）、README | 自动 |
 | MB2 | 只用 SDK：只能 `import` `@hm/theme` 和自己文件夹里的文件；不能 `fetch` / `XMLHttpRequest` / `WebSocket` / `EventSource`，不能碰 `document.cookie`、`localStorage`、`sessionStorage`、`indexedDB`（要记东西用 SDK 的 `remember`），不能 `eval` / `new Function`，不能 `v-html` / `innerHTML`，不能改 `window.location`（用 SDK 的 `go`） | 自动（ESLint 规则） |
 | MB3 | 不加载外部东西：代码和样式里不能有外部网址（图片、字体、脚本、样式表）；字体只用平台字体包；模板自带图片单张 ≤ 200 KB、合计 ≤ 1 MB | 自动 |
 | MB4 | **不算钱**：价格只经 `<HmMoney>` / `money()` 显示；不对价格类字段（`price`、`amount`、`total`、`value`、`threshold`……）做加减乘除和比大小；购物车总价只用 `cart.total`；测试时比对“页面上显示的购物车金额 = 平台报价接口的应付” | 自动（静态 + 渲染） |

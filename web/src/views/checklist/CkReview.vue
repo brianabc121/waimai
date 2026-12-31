@@ -3,10 +3,11 @@
 // the photos big, with the reference beside them; "fine" or "send it back"
 // with a reason and the minutes to redo it in; a line on an item missed.
 // The back office's "today" and the workbench's "全店" share it.
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { blob, post } from '../../api'
+import { computed, ref } from 'vue'
+import { post } from '../../api'
 import { t } from '../../i18n'
-import { answerText, awayOf, ckError, hhmm, rangeText, retryPhoto, stateClass, type CkMark, type CkRun } from '../../checklist'
+import { answerText, awayOf, ckError, hhmm, rangeText, stateClass, type CkMark, type CkRun } from '../../checklist'
+import StaffPic from '../StaffPic.vue'
 import './strings'
 import './strings2'
 
@@ -18,19 +19,7 @@ const busy = ref(false)
 
 // the photos: this item's, and those of the one it redoes (both stay, §9.2)
 const before = computed(() => props.mark.redo_of ? props.run.marks?.find(m => m.id === props.mark.redo_of) ?? null : null)
-const urls = ref<Record<string, string>>({})
-async function load(kind: 'photo' | 'ref', id: number) {
-  const k = kind + id
-  if (urls.value[k] !== undefined) return
-  urls.value[k] = ''
-  try { urls.value[k] = await blob(kind === 'photo' ? `${base}/checklist-photos/${id}` : `${base}/checklist-refs/${id}`) } catch (e) { if (retryPhoto(e)) delete urls.value[k] /* else purged */ }
-}
-watch(() => props.mark, m => {
-  for (const id of m.photos) void load('photo', id)
-  for (const id of m.refs) void load('ref', id)
-  for (const id of before.value?.photos ?? []) void load('photo', id)
-}, { immediate: true })
-onBeforeUnmount(() => { for (const u of Object.values(urls.value)) if (u) URL.revokeObjectURL(u) })
+const photoPath = (id: number) => `${base}/checklist-photos/${id}`, refPath = (id: number) => `${base}/checklist-refs/${id}`
 const big = ref(0)
 const shown = computed(() => props.mark.photos[big.value] ?? props.mark.photos[0])
 
@@ -69,16 +58,16 @@ const noteMissed = () => send({ note: missedNote.value.trim() }, t('dk.rv.note_d
       </div>
 
       <div v-if="mark.photos.length" class="stage">
-        <img :src="urls['photo' + shown] || undefined" alt="" data-testid="ck-review-photo" />
+        <StaffPic :path="photoPath(shown)" full data-testid="ck-review-photo" />
         <div v-if="mark.photos.length > 1" class="strip">
-          <button v-for="(id, i) in mark.photos" :key="id" :class="{ on: i === big }" @click="big = i"><img :src="urls['photo' + id] || undefined" alt="" /></button>
+          <button v-for="(id, i) in mark.photos" :key="id" :class="{ on: i === big }" @click="big = i"><StaffPic :path="photoPath(id)" /></button>
         </div>
       </div>
       <div v-if="mark.refs.length || before?.photos.length" class="side">
         <div v-if="mark.refs.length" class="refs"><span class="small muted">{{ t('dk.rv.ref') }}</span>
-          <img v-for="id in mark.refs" :key="id" :src="urls['ref' + id] || undefined" alt="" /></div>
+          <StaffPic v-for="id in mark.refs" :key="id" :path="refPath(id)" zoom /></div>
         <div v-if="before?.photos.length" class="refs"><span class="small muted">{{ t('dk.rv.before', { at: hhmm(before.done_at, tz) }) }}</span>
-          <img v-for="id in before.photos" :key="id" :src="urls['photo' + id] || undefined" alt="" /></div>
+          <StaffPic v-for="id in before.photos" :key="id" :path="photoPath(id)" zoom /></div>
       </div>
 
       <div class="facts small">

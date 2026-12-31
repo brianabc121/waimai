@@ -61,7 +61,7 @@ const stateText = (v: HouseViewing) => v.state === 'cancelled' && v.cancel_by
       <section v-if="rows.length" class="ox-panel sv">
         <div class="ox-panel-h"><b class="ox-strong">{{ t(h) }}</b><small class="muted">{{ rows.length }}</small></div>
         <div v-for="v in rows" :key="v.id" class="vr" data-testid="store-viewing" :data-id="v.id" :data-state="v.state">
-          <span class="cv"><img v-if="v.house.cover" :src="v.house.cover.url" alt="" /></span>
+          <span class="cv"><img v-if="v.house.cover" v-small="60" loading="lazy" :src="v.house.cover.url" alt="" /></span>
           <div class="tx">
             <b>{{ v.house.title }}</b><small class="muted">{{ pinPrice(v.house) }}<template v-if="v.agent"> · {{ t('fy.mv.agent', { n: v.agent }) }}</template></small>
             <p><b>{{ whenText(v.at) }}</b> · {{ t('fy.vc.n', { n: v.people }) }} · {{ v.who.name || '—' }} · <span class="st" :class="v.state">{{ stateText(v) }}</span></p>

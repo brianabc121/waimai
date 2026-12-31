@@ -783,7 +783,7 @@ func TestParcelUnknownNoPhotos(t *testing.T) {
 		t.Fatalf("unknown %+v", list)
 	}
 	for _, c := range []parcelCustomer{ann, bob} {
-		_, err := a.CustomerParcelPhoto(ctx, c.phone, photo)
+		_, err := a.CustomerParcelPhoto(ctx, c.phone, photo, false)
 		wantCode(t, err, "NOT_FOUND")
 	}
 	// asking again and again keeps one screenshot; the store's photos stay free
@@ -800,8 +800,8 @@ func TestParcelUnknownNoPhotos(t *testing.T) {
 	// given to Ann, it is hers to see
 	_, err = a.GiveParcel(ctx, s.branchID, v.ID, ann.mark, s.staff)
 	noErr(t, err)
-	_, err = a.CustomerParcelPhoto(ctx, ann.phone, photo)
+	_, err = a.CustomerParcelPhoto(ctx, ann.phone, photo, false)
 	noErr(t, err)
-	_, err = a.CustomerParcelPhoto(ctx, bob.phone, photo)
+	_, err = a.CustomerParcelPhoto(ctx, bob.phone, photo, false)
 	wantCode(t, err, "NOT_FOUND")
 }

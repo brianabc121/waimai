@@ -645,6 +645,9 @@ func (a *App) place(ctx context.Context, kind string, branchID int64, up Upload,
 type File struct {
 	Data []byte
 	URL  string
+	// of a photo staff took (staff_photos.go): its small copy; one that no
+	// browser is to keep
+	Small, Fresh bool
 }
 
 // privateReadTTL is how long the address of a private file is good for.
@@ -737,13 +740,18 @@ var objectRefs = [][2]string{
 	{"service_record_photos", "object"},
 	{"branch_licences", "photo_object"},
 	{"parcel_photos", "object"},
+	{"parcel_photos", "small_object"},
 	{"training_files", "object"},
 	{"training_files", "src_object"},
 	{"checklist_photos", "object"},
+	{"checklist_photos", "small_object"},
 	{"checklist_refs", "object"},
+	{"checklist_refs", "small_object"},
 	{"staff_request_files", "object"},
 	{"stock_photos", "object"},
+	{"stock_photos", "small_object"},
 	{"staff_receipts", "object"},
+	{"staff_receipts", "small_object"},
 	{"staff_action_files", "object"},
 	{"fee_files", "object"},
 	{"store_pay_files", "object"},

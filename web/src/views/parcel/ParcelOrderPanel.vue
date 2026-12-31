@@ -21,7 +21,7 @@ import { oldAddrText } from '../../orderEdit'
 import '../../orders'
 import ScaleButton from './ScaleButton.vue'
 import { boxLabel, labelSettings, printLabels } from './labels'
-import { NODES, extraName, goodsText, kg, levelText, lineName, nodeText, parcelBase, perText, sides, staffPhoto, trackOf, trackStatusText, type ParcelLevel, type ParcelLine, type ParcelSettings, type ReceiverID } from '../../parcel'
+import { NODES, extraName, goodsText, kg, levelText, lineName, nodeText, parcelBase, perText, sides, parcelPhoto, trackOf, trackStatusText, type ParcelLevel, type ParcelLine, type ParcelSettings, type ReceiverID } from '../../parcel'
 
 const props = defineProps<{ id: number; lines: ParcelLine[] }>()
 const emit = defineEmits<{ changed: [o: Order]; close: [] }>()
@@ -257,7 +257,7 @@ const tz = computed(() => o.value?.timezone)
             <td class="mono">…{{ x.tracking.slice(-6) }}</td>
             <td>{{ kg(x.weight_g) }}<div v-if="x.l" class="muted small">{{ sides(x) }}</div></td>
             <td class="small">{{ x.goods }}<template v-if="x.goods_type"> · {{ goodsText(x.goods_type) }}</template></td>
-            <td><a v-for="ph in x.photos" :key="ph.id" :href="staffPhoto(ph.id)" target="_blank" rel="noopener"><img class="thumb" :src="staffPhoto(ph.id)" alt="" loading="lazy" /></a></td>
+            <td><a v-for="ph in x.photos" :key="ph.id" :href="parcelPhoto(ph.id, true)" target="_blank" rel="noopener"><img class="thumb" :src="parcelPhoto(ph.id)" alt="" loading="lazy" /></a></td>
           </tr>
         </tbody>
       </table>
@@ -293,7 +293,7 @@ const tz = computed(() => o.value?.timezone)
               <td class="mono">{{ b.code }}</td>
               <td>{{ kg(b.weight_g) }} · {{ sides(b) }}<div class="muted small">{{ t('jy.volume_g') }} {{ kg(b.volume_g) }} · {{ t('jy.charge_g') }} {{ kg(b.charge_g) }}<template v-if="b.over"> · <b>{{ t('jy.over') }}</b></template></div></td>
               <td class="small">{{ b.shelf }}<template v-if="b.loaded_at"> ✓</template></td>
-              <td class="nowrap"><img v-for="ph in b.photos" :key="ph" class="thumb" :src="staffPhoto(ph)" alt="" loading="lazy" />
+              <td class="nowrap"><img v-for="ph in b.photos" :key="ph" class="thumb" :src="parcelPhoto(ph)" alt="" loading="lazy" />
                 <button class="btn small" :disabled="busy" @click="boxPhoto(b.id)">{{ t('jy.o.box_photo') }}</button></td>
             </tr>
           </tbody>

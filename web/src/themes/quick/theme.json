@@ -1,7 +1,7 @@
 {
   "$schema": "../theme.schema.json",
   "key": "quick",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "sdk": "^1.5",
   "name": {
     "zh": "速点",

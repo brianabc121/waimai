@@ -452,7 +452,7 @@ async function pickAvatar(e: Event) {
           <div class="fld"><span>{{ t('fy.f.photos', { min: form.photos_min, max: form.photos_max }) }}</span>
             <small class="muted">{{ t('fy.f.photos_hint') }}</small>
             <div class="photos" data-testid="home-f-photos">
-              <div v-for="(p, i) in f.photos" :key="p.url" class="ph"><img :src="p.url" alt="" />
+              <div v-for="(p, i) in f.photos" :key="p.url" class="ph"><img v-small="150" :src="p.url" alt="" />
                 <b v-if="i === 0" class="first">{{ t('fy.f.cover') }}</b>
                 <button v-else type="button" class="up" :aria-label="t('fy.f.cover')" @click="first(i)">↖</button>
                 <button type="button" class="x" :aria-label="t('fy.delete')" @click="drop('photos', i)">✕</button></div>
@@ -462,14 +462,14 @@ async function pickAvatar(e: Event) {
           </div>
           <div class="fld"><span>{{ t('fy.f.plans', { n: form.plans_max }) }}</span>
             <div class="photos">
-              <div v-for="(p, i) in f.plans" :key="p.url" class="ph"><img :src="p.url" alt="" /><button type="button" class="x" :aria-label="t('fy.delete')" @click="drop('plans', i)">✕</button></div>
+              <div v-for="(p, i) in f.plans" :key="p.url" class="ph"><img v-small="150" :src="p.url" alt="" /><button type="button" class="x" :aria-label="t('fy.delete')" @click="drop('plans', i)">✕</button></div>
               <label v-if="f.plans.length + sending.plans < form.plans_max" class="ph add"><input type="file" accept="image/*" multiple hidden data-testid="home-f-plan" @change="addPhotos($event, 'plans')" />
                 <span>📐</span><small>{{ sending.plans ? t('fy.f.uploading') : t('fy.f.add_plan') }}</small></label>
             </div>
           </div>
           <div v-if="presale" class="fld"><span>{{ t('fy.sm.f.renders', { n: sf?.renders_max ?? 10 }) }}</span>
             <div class="photos" data-testid="home-f-renders">
-              <div v-for="(p, i) in f.renders" :key="p.url" class="ph"><img :src="p.url" alt="" /><button type="button" class="x" :aria-label="t('fy.delete')" @click="drop('renders', i)">✕</button></div>
+              <div v-for="(p, i) in f.renders" :key="p.url" class="ph"><img v-small="150" :src="p.url" alt="" /><button type="button" class="x" :aria-label="t('fy.delete')" @click="drop('renders', i)">✕</button></div>
               <label v-if="f.renders.length + sending.renders < (sf?.renders_max ?? 10)" class="ph add"><input type="file" accept="image/*" multiple hidden data-testid="home-f-render" @change="addPhotos($event, 'renders')" />
                 <span>🏗</span><small>{{ sending.renders ? t('fy.f.uploading') : t('fy.sm.f.add_render') }}</small></label>
             </div>

@@ -89,7 +89,7 @@ function moveGoods(i: number, d: number) {
             <div class="small muted">{{ c.name }}</div>
             <label v-for="g in c.items" :key="g.id" class="row sf-goods" :data-goods="g.id">
               <input type="checkbox" :checked="picked.includes(g.id)" :disabled="!picked.includes(g.id) && picked.length >= mostItems" @change="toggleGoods(g.id)" />
-              <img v-if="g.image" :src="g.image" alt="" loading="lazy" /><span class="grow">{{ g.name }}</span>
+              <img v-if="g.image" v-small="40" :src="g.image" alt="" loading="lazy" /><span class="grow">{{ g.name }}</span>
             </label>
           </div>
           <p v-if="!found.length" class="small muted">{{ t('tm.bk.none_found') }}</p>

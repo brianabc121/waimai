@@ -178,7 +178,7 @@ expect(await asks.locator(tid('return-ask')).count(), 3, 'three asks')
 ok(!(await asks.innerText()).includes('₱'), 'no amounts for him')
 const row1 = asks.locator(`${tid('return-ask')}[data-ask="${a1.id}"]`)
 ok((await row1.innerText()).includes('压扁了') && (await row1.innerText()).includes(rk1.no), 'the note and the goods-in: ' + await row1.innerText())
-await row1.locator(`${tid('return-ask-photo')}[src^="blob:"]`).waitFor()
+await row1.locator(`${tid('return-ask-photo')}[src*="small=1"]`).waitFor()
 await shot(li, 'kra03-asks')
 step('李经理 sees only 退回供应商 under 进货: three asks, each with its goods-in, who, the note and the photo; no amounts, no return of his own')
 

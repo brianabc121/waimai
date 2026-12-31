@@ -84,7 +84,7 @@ const mineTab = computed(() => tab.value !== 'here')
       <div v-if="!list && !error" class="muted">{{ t('loading') }}</div>
       <div v-else-if="list && !list.length" class="ox-empty" data-testid="store-meetups-empty">{{ t('hz.sm.none.' + tab) }}</div>
       <div v-for="m in list ?? []" :key="m.id" class="mrow" data-testid="store-meetup" :data-id="m.id" :data-code="m.code" :data-phase="m.phase">
-        <span class="cv" :style="m.cover ? {} : { background: look(m).bg }"><img v-if="m.cover" :src="m.cover" alt="" loading="lazy" /><i v-else>{{ look(m).icon }}</i></span>
+        <span class="cv" :style="m.cover ? {} : { background: look(m).bg }"><img v-if="m.cover" v-small="72" :src="m.cover" alt="" loading="lazy" /><i v-else>{{ look(m).icon }}</i></span>
         <div class="main">
           <small class="when">{{ whenText(m) }}</small>
           <b class="tt">{{ m.title }}</b>

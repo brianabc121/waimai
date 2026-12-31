@@ -100,12 +100,18 @@ export function contrast(a, b) {
 export const PAIRS = [['ink', 'bg', 4.5], ['ink', 'surface', 4.5], ['muted', 'bg', 4.5], ['muted', 'surface', 4.5],
   ['on_brand', 'brand', 3], ['brand', 'surface', 3], ['accent', 'surface', 4.5]]
 
-// a PNG's size from its header
-function pngSize(file) {
+// a WebP's size from its header: photographs (VP8), lossless (VP8L), with more in it (VP8X)
+export function webpSize(file) {
   const b = readFileSync(file)
-  if (b.length < 24 || b.toString('ascii', 1, 4) !== 'PNG') return null
-  return { w: b.readUInt32BE(16), h: b.readUInt32BE(20) }
+  if (b.length < 30 || b.toString('ascii', 0, 4) !== 'RIFF' || b.toString('ascii', 8, 12) !== 'WEBP') return null
+  switch (b.toString('ascii', 12, 16)) {
+    case 'VP8 ': return { w: b.readUInt16LE(26) & 0x3fff, h: b.readUInt16LE(28) & 0x3fff }
+    case 'VP8L': { const n = b.readUInt32LE(21); return { w: (n & 0x3fff) + 1, h: ((n >>> 14) & 0x3fff) + 1 } }
+    case 'VP8X': return { w: b.readUIntLE(24, 3) + 1, h: b.readUIntLE(27, 3) + 1 }
+  }
+  return null
 }
+const SHOT_MAX = 150 * 1024
 
 // ---- one template ----
 
@@ -201,9 +207,13 @@ export function checkTheme(dir, opt = {}) {
     }
   }
   if (!existsSync(join(dir, 'README.md'))) bad('MB1', 'README.md is missing')
-  const shot = join(dir, 'screenshot.png')
-  if (!existsSync(shot)) bad('MB1', 'screenshot.png is missing')
-  else { const s = pngSize(shot); if (!s || s.w !== 1200 || s.h !== 900) bad('MB1', `screenshot.png is ${s ? `${s.w}×${s.h}` : 'not a PNG'}, not 1200×900`) }
+  const shot = join(dir, 'screenshot.webp')
+  if (!existsSync(shot)) bad('MB1', 'screenshot.webp is missing')
+  else {
+    const s = webpSize(shot), size = statSync(shot).size
+    if (!s || s.w !== 1200 || s.h !== 900) bad('MB1', `screenshot.webp is ${s ? `${s.w}×${s.h}` : 'not a WebP'}, not 1200×900`)
+    else if (size > SHOT_MAX) bad('MB1', `screenshot.webp is ${Math.round(size / 1024)} KB, over ${SHOT_MAX / 1024} KB: the market shows every template's`)
+  }
 
   // MB7: the template's words, in every language
   let strings = {}

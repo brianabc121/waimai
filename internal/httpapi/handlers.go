@@ -2717,6 +2717,22 @@ func sendPhoto(c *gin.Context, image app.File, err error) {
 	sendFile(c, image, err, "private, no-store", "private, no-store")
 }
 
+// askSmall says a page asks for the small copy of a photo (?small=1).
+func askSmall(c *gin.Context) bool { return c.Query("small") == "1" }
+
+// sendStaffPhoto answers a photo that staff took (docs/MERCHANT_PERF_DESIGN.md
+// SD17): the browser that showed it keeps its small copy a day, the photo
+// itself five minutes, one that is its owner's alone not at all.
+func sendStaffPhoto(c *gin.Context, f app.File, err error) {
+	cache := "private, max-age=300"
+	if f.Fresh {
+		cache = "private, no-store"
+	} else if f.Small {
+		cache = "private, max-age=86400"
+	}
+	sendFile(c, f, err, cache, "private, no-store")
+}
+
 func (s *Server) riderProofPhoto(c *gin.Context) {
 	id, ok := idParam(c, "id")
 	if !ok {

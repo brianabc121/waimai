@@ -30,7 +30,7 @@
 - `sections/MenuList.vue`：三种排法的商品列表（分类栏、商品行、加减按钮），两页共用；后台模板页的预览还用 `views/MenuList.vue`，第二批店主端换成真预览。
 - `theme.json`、`presets/*.json`：要和平台的模板清单（`internal/app/store_themes.go` 的 `Themes`）一致，`TestThemesMatchTheirFiles` 检查。
 - `strings.json`：经典没有自己的文案，全部用平台文案（`t()` 先找模板文案再找平台的）。
-- `screenshot.png`：1200×900 电脑版截图，店主选模板时看。
+- `screenshot.webp`：1200×900 电脑版截图，店主选模板时看。
 
 ## 和以前的店铺页
 
@@ -38,6 +38,7 @@
 
 ## 版本
 
+- 1.0.6（商家端提速第三批，[MERCHANT_PERF_DESIGN.md](../../../../docs/MERCHANT_PERF_DESIGN.md) SD19）：效果图从 `screenshot.png` 换成 `screenshot.webp`，店主打开“模板”页少下载一半多；页面样子没变。
 - 1.0.5（代码审查 d70f746 第 8 批）：给订单加单、在拼单里点东西时，顶上有平台的提示条，电脑上左边的分类栏不再比屏幕高出一截（最大高度减去 `--hm-top`）。
 - 1.0.4（提速，[PERFORMANCE_DESIGN.md](../../../../docs/PERFORMANCE_DESIGN.md) P11）：商品列表用小图。
 - 1.0.3（顾客评价页改版，[STORE_REVIEW_DESIGN.md](../../../../docs/STORE_REVIEW_DESIGN.md)）：“评价”标签换成卡片（SDK 1.2.1 的 `HmReviews` 改用配色变量）；这套模板的页面是商城的深红米金，所以在评价区外面包了一层 `.shop-reviews`，把 `--hm-surface` 等变量设成商城的颜色；电脑上评价不再套在整块米色面板里。

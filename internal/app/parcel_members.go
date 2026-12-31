@@ -846,7 +846,7 @@ func (a *App) claimPhoto(ctx context.Context, branchID, parcelID int64, up Uploa
 	if up.Token == "" && !isJPEG(up.Data, ProofMaxBytes) {
 		return ErrValidation("the photo must be a JPEG of at most 600 KB")
 	}
-	f, err := a.place(ctx, "parcel_claim", branchID, up, jpegOnly)
+	f, err := a.placePhoto(ctx, "parcel_claim", branchID, up)
 	if err != nil {
 		return err
 	}
@@ -854,8 +854,8 @@ func (a *App) claimPhoto(ctx context.Context, branchID, parcelID int64, up Uploa
 		if _, err := tx.Exec(ctx, `DELETE FROM parcel_photos WHERE parcel_id=$1 AND branch_id=$2 AND kind='claim'`, parcelID, branchID); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `INSERT INTO parcel_photos (branch_id, parcel_id, kind, image, object) VALUES ($1,$2,'claim',$3,$4)`,
-			branchID, parcelID, f.Data, f.Object)
+		_, err := tx.Exec(ctx, `INSERT INTO parcel_photos (branch_id, parcel_id, kind, image, object, small, small_object) VALUES ($1,$2,'claim',$3,$4,$5,$6)`,
+			branchID, parcelID, f.Data, f.Object, f.Small, f.SmallObject)
 		return err
 	})
 }

@@ -69,7 +69,7 @@ async function addPhoto(e: Event) {
           <small class="muted">{{ t(v.side === 'asker' ? 'yp.chat.asker' : 'yp.chat.keeper') }}</small></span>
       </div>
       <router-link v-if="!v.gone" :to="`/directory/${v.entry.code}`" class="card pin" data-testid="yc-entry">
-        <span class="pi" :style="v.entry.photo ? {} : { background: ypTone(v.entry.category) }"><img v-if="v.entry.photo" :src="v.entry.photo" alt="" /><i v-else>{{ ypIcon(v.entry.category) }}</i></span>
+        <span class="pi" :style="v.entry.photo ? {} : { background: ypTone(v.entry.category) }"><img v-if="v.entry.photo" v-small="44" :src="v.entry.photo" alt="" /><i v-else>{{ ypIcon(v.entry.category) }}</i></span>
         <span class="grow"><b>{{ v.entry.name }}</b><small class="muted">{{ [catName(v.entry.category), whereText({ ...v.entry, distance_km: undefined })].filter(Boolean).join(' · ') }}</small></span>
         <span class="go">›</span>
       </router-link>

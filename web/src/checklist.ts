@@ -1,7 +1,6 @@
 // The daily checklists (docs/CHECKLIST_DESIGN.md): what the back office and
 // the workbench share — the shapes the server answers, times in the store's
 // zone, and the words for states and ways of proving an item.
-import { tryAgainStatus } from './httpStatus'
 import { extend, t } from './i18n'
 import { clock } from './views/staff/time'
 
@@ -298,14 +297,6 @@ extend({
   'dk.flag.offline': ['离线补交', 'Sent later (offline)'],
   'dk.watched': ['经理会查看', 'The manager will look at it'],
 })
-
-// retryPhoto: a picture that could not be read for now (no signal, the
-// server's own trouble, too many at once) is read again next time; one
-// purged or not allowed is not (review 5b80f72 F09b-14).
-export function retryPhoto(e: unknown): boolean {
-  const status = (e as { status?: number })?.status
-  return typeof status !== 'number' || tryAgainStatus(status)
-}
 
 // errText words an error of these pages.
 export function ckError(e: unknown): string {

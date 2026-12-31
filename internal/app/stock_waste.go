@@ -1189,7 +1189,7 @@ func (a *App) AddStockPhoto(ctx context.Context, u *User, branchID int64, up Upl
 	if up.Token == "" && !isJPEG(up.Data, ProofMaxBytes) {
 		return 0, ErrValidation("the photo must be a JPEG of at most 600 KB")
 	}
-	f, err := a.place(ctx, "stock_photo", branchID, up, jpegOnly)
+	f, err := a.placePhoto(ctx, "stock_photo", branchID, up)
 	if err != nil {
 		return 0, err
 	}
@@ -1198,15 +1198,15 @@ func (a *App) AddStockPhoto(ctx context.Context, u *User, branchID int64, up Upl
 		by = &u.ID
 	}
 	var id int64
-	err = a.DB.QueryRow(ctx, `INSERT INTO stock_photos (branch_id, image, object, created_by) VALUES ($1,$2,$3,$4) RETURNING id`,
-		branchID, f.Data, f.Object, by).Scan(&id)
+	err = a.DB.QueryRow(ctx, `INSERT INTO stock_photos (branch_id, image, object, created_by, small, small_object) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+		branchID, f.Data, f.Object, by, f.Small, f.SmallObject).Scan(&id)
 	return id, err
 }
 
 // StockPhotoFile answers a photo of the store's.
-func (a *App) StockPhotoFile(ctx context.Context, branchID, id int64) (File, error) {
+func (a *App) StockPhotoFile(ctx context.Context, branchID, id int64, small bool) (File, error) {
 	// a transfer's photos (taken by the store taking it in) show to both its stores
-	return a.fileBy(ctx, ErrNotFound, `SELECT p.image, p.object FROM stock_photos p WHERE p.id=$1 AND (p.branch_id=$2
+	return a.photoBy(ctx, ErrNotFound, small, "", `SELECT %s FROM stock_photos p WHERE p.id=$1 AND (p.branch_id=$2
 		OR EXISTS (SELECT 1 FROM stock_docs d WHERE d.id = p.doc_id AND d.kind = 'transfer' AND $2 IN (d.branch_id, d.other_branch)))`, id, branchID)
 }
 

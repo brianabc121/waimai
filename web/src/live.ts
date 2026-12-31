@@ -50,7 +50,10 @@ export const aboutOrders = (e: Event) => !!(e as CustomEvent<{ orders?: number[]
 // it notifies the store, docs/RECOMPUTE_DESIGN.md §6.3). The slow poll then
 // reads only when the heartbeat says that a hint was missed, and every five
 // minutes. As a function: whether that holds of what it shows now. Leave it
-// out when not sure: the screen polls as before.
+// out when not sure: the screen polls as before. Such a screen also reads
+// nothing when its tab is back in view and it was told of everything
+// meanwhile (docs/MERCHANT_PERF_DESIGN.md SD20); a quiet one reads what it
+// left unread there: some orders, or everything.
 // `aside`: the screen shows nothing of the orders (messages, checklists): a
 // hint that names only orders is passed on and reads nothing here
 // (docs/MERCHANT_PERF_DESIGN.md SD15). `hint`: the name of a hint of its own
@@ -79,7 +82,15 @@ export function useLive(url: () => string | null, refresh: () => Promise<void> |
   let seen = 0, hears = false
   const upToDate = () => (typeof opt.told === 'function' ? opt.told() : opt.told) && online.value && !error.value && hears && Date.now() - heard < BEATS && Date.now() - began < WHOLE
 
-  async function hinted(ids?: number[]) { if (!opt.quiet || inView()) await run(ids) }
+  // what a quiet screen was told of in a tab nobody saw, and did not read
+  const left = new Set<number>()
+  let leftAll = false
+
+  async function hinted(ids?: number[]) {
+    if (!opt.quiet || inView()) await run(ids)
+    else if (ids) ids.forEach(id => left.add(id))
+    else leftAll = true
+  }
 
   async function run(ids?: number[]) {
     if (running) { // coalesce bursts; never run two reads at once
@@ -88,7 +99,7 @@ export function useLive(url: () => string | null, refresh: () => Promise<void> |
     }
     running = true
     if (owed || !opt.orders) ids = undefined
-    if (!ids) began = Date.now()
+    if (!ids) { began = Date.now(); leftAll = false; left.clear() }
     try {
       if (ids) await opt.orders!(ids)
       else { await refresh(); owed = false }
@@ -179,7 +190,12 @@ export function useLive(url: () => string | null, refresh: () => Promise<void> |
   // (a table tablet before pairing): try again now instead of waiting.
   function reconnect() { es?.close(); es = null; connect() }
 
-  const onVisible = () => { if (document.visibilityState === 'visible') void run() }
+  const onVisible = () => {
+    if (!inView()) return
+    const ids = [...left]
+    if (leftAll || ids.length > MOST || !upToDate()) void run()
+    else if (ids.length) { left.clear(); void run(ids) }
+  }
 
   onMounted(() => {
     void run()

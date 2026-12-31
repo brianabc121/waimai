@@ -4,15 +4,16 @@
 // needs a look and the photos just taken. A manager looks at a photo and
 // passes it or sends it back (§9.2); a time, or the whole day, is not done
 // (§6.3).
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { blob, del, get, post } from '../../api'
+import { computed, ref, watch } from 'vue'
+import { del, get, post } from '../../api'
 import { t } from '../../i18n'
 import { session } from '../../session'
 import { useLive } from '../../live'
-import { answerText, awayOf, ckAttention, ckError, hhmm, retryPhoto, markName, stateClass, type CkBoard, type CkMark, type CkPerson, type CkRun } from '../../checklist'
+import { answerText, awayOf, ckAttention, ckError, hhmm, markName, stateClass, type CkBoard, type CkMark, type CkPerson, type CkRun } from '../../checklist'
 import { addDays, hoursInto } from '../staff/time'
 import CkReview from './CkReview.vue'
 import CkFlags from './CkFlags.vue'
+import StaffPic from '../StaffPic.vue'
 import './strings'
 import './strings2'
 
@@ -136,19 +137,7 @@ async function remind(r: CkRun) {
   try { const x = await post<{ people: number }>(`${base}/checklist-runs/${r.id}/remind`); notice.value = t('dk.reminded', { n: x.people }) } catch (e) { error.value = ckError(e) }
 }
 
-// photos come through the server: kept as object addresses while the page is open
-const urls = ref<Record<number, string>>({})
-async function photo(id: number) {
-  if (urls.value[id] !== undefined) return
-  urls.value[id] = ''
-  try { urls.value[id] = await blob(`${base}/checklist-photos/${id}`) } catch (e) {
-    // no signal or the server's own trouble: tried again next time (review 5b80f72 F09b-14)
-    if (retryPhoto(e)) delete urls.value[id]
-  }
-}
-watch(() => board.value?.photos, ps => { for (const p of ps ?? []) void photo(p.id) })
-watch(sel, r => { for (const m of r?.marks ?? []) for (const id of m.photos) void photo(id) })
-onBeforeUnmount(() => { for (const u of Object.values(urls.value)) if (u) URL.revokeObjectURL(u) })
+const photoPath = (id: number) => `${base}/checklist-photos/${id}`
 const big = ref<number | null>(null)
 const reviewOf = (markID: number) => {
   for (const r of board.value?.runs ?? []) { const m = r.marks?.find(x => x.id === markID); if (m) return m.review }
@@ -194,7 +183,7 @@ const bigPhoto = computed(() => board.value?.photos.find(p => p.id === big.value
         </div>
         <div v-if="by === 'photos'" class="ckwallbig" data-testid="ck-wall">
           <button v-for="p in board.photos" :key="p.id" class="ckph" :data-photo="p.id" @click="lookPhoto(p.run_id, p.mark_id)">
-            <img :src="urls[p.id] || undefined" alt="" />
+            <StaffPic :path="photoPath(p.id)" />
             <span class="small"><b>{{ p.item }}</b> · {{ p.by }} {{ hhmm(p.taken_at, tz) }}</span>
             <i v-if="reviewOf(p.mark_id)" class="rv" :class="reviewOf(p.mark_id)">{{ reviewOf(p.mark_id) === 'ok' ? '✓' : '↺' }}</i></button>
           <p v-if="!board.photos.length" class="small muted">{{ t('dk.photos_none') }}</p>
@@ -235,7 +224,7 @@ const bigPhoto = computed(() => board.value?.photos.find(p => p.id === big.value
             <div class="grow"><div>{{ markName(m) }} <span v-if="m.at_time" class="small muted">{{ hhmm(m.at_time, tz) }}</span></div>
               <div v-if="markLine(m)" class="small" :class="{ abnt: m.abnormal }">{{ markLine(m) }}</div>
               <CkFlags :flags="m.flags" :offline="m.offline" />
-              <div v-if="m.photos.length" class="ckthumbs"><img v-for="id in m.photos" :key="id" :src="urls[id] || undefined" alt="" @click="look(sel, m)" /></div>
+              <div v-if="m.photos.length" class="ckthumbs"><StaffPic v-for="id in m.photos" :key="id" :path="photoPath(id)" @click="look(sel, m)" /></div>
               <div v-if="m.purged" class="small muted">{{ t('dk.purged', { n: m.purged }) }}</div>
               <div v-if="m.review === 'redo'" class="small bad">{{ t('dk.sent_back', { who: m.review_by, why: m.review_note }) }}</div>
               <div v-else-if="m.review === 'ok'" class="small okc">✓ {{ t('dk.looked_ok', { who: m.review_by }) }}</div>
@@ -273,7 +262,7 @@ const bigPhoto = computed(() => board.value?.photos.find(p => p.id === big.value
             <span class="grow"></span><button v-if="board.photos.length" class="btn link small" @click="by = 'photos'">{{ t('dk.photos_all') }}</button></div>
           <div class="ckwall">
             <button v-for="p in board.photos.slice(0, 12)" :key="p.id" class="ckph" :data-photo="p.id" @click="big = p.id">
-              <img :src="urls[p.id] || undefined" alt="" /><span class="small">{{ p.by }} {{ hhmm(p.taken_at, tz) }} · {{ p.item }}</span>
+              <StaffPic :path="photoPath(p.id)" /><span class="small">{{ p.by }} {{ hhmm(p.taken_at, tz) }} · {{ p.item }}</span>
               <i v-if="reviewOf(p.mark_id)" class="rv" :class="reviewOf(p.mark_id)">{{ reviewOf(p.mark_id) === 'ok' ? '✓' : '↺' }}</i></button>
           </div>
           <p v-if="!board.photos.length" class="small muted">{{ t('dk.photos_none') }}</p>
@@ -282,7 +271,7 @@ const bigPhoto = computed(() => board.value?.photos.find(p => p.id === big.value
     </div>
 
     <div v-if="bigPhoto" class="sheet-mask" @click.self="big = null">
-      <div class="ckbig"><img :src="urls[bigPhoto.id] || undefined" alt="" />
+      <div class="ckbig"><StaffPic :path="photoPath(bigPhoto.id)" full />
         <div class="row between"><span>{{ bigPhoto.list }} · {{ bigPhoto.item }} · {{ bigPhoto.by }} {{ hhmm(bigPhoto.taken_at, tz) }}</span>
           <span class="row gap"><button class="btn" @click="picked = bigPhoto.run_id; big = null">{{ t('dk.rv.open_run') }}</button>
             <button class="btn primary" data-testid="ck-big-look" @click="lookPhoto(bigPhoto.run_id, bigPhoto.mark_id); big = null">{{ t('dk.rv.look') }}</button></span></div></div>

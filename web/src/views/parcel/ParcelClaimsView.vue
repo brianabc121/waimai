@@ -12,7 +12,7 @@ import { get, newKey, post, upload } from '../../api'
 import { money, t, whenText } from '../../i18n'
 import { shopPhone } from '../../phoneText'
 import { shrink } from '../../photo'
-import { parcelBase, staffPhoto, type ParcelClaim } from '../../parcel'
+import { parcelBase, parcelPhoto, type ParcelClaim } from '../../parcel'
 
 const route = useRoute(), router = useRouter()
 const VIEWS = ['open', 'paid', 'refused', 'all'] as const
@@ -133,7 +133,7 @@ const tone = (s: string) => s === 'open' ? 'warn' : s === 'paid' ? 'ok' : 'bad'
         <div class="small"><b data-testid="claim-suggested">{{ t('jy.cl.suggested', { amount: m(cur.suggested) }) }}</b></div>
         <div class="small muted">{{ calcText(cur) }}</div>
         <div v-if="cur.photos.length" class="phs">
-          <a v-for="ph in cur.photos" :key="ph.id" :href="staffPhoto(ph.id)" target="_blank" rel="noopener" :title="ph.kind"><img :src="staffPhoto(ph.id)" alt="" loading="lazy" /></a>
+          <a v-for="ph in cur.photos" :key="ph.id" :href="parcelPhoto(ph.id, true)" target="_blank" rel="noopener" :title="ph.kind"><img :src="parcelPhoto(ph.id)" alt="" loading="lazy" /></a>
         </div>
 
         <!-- open: pay or refuse -->

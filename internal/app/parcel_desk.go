@@ -606,7 +606,7 @@ func (a *App) addParcelPhoto(ctx context.Context, branchID, parcelID int64, kind
 	if n >= parcelPhotosMax {
 		return Err(http.StatusConflict, "TOO_MANY_PHOTOS", "a parcel keeps at most 8 photos")
 	}
-	f, err := a.place(ctx, uploadKind, branchID, up, jpegOnly)
+	f, err := a.placePhoto(ctx, uploadKind, branchID, up)
 	if err != nil {
 		return err
 	}
@@ -616,8 +616,8 @@ func (a *App) addParcelPhoto(ctx context.Context, branchID, parcelID int64, kind
 				return err
 			}
 		}
-		_, err := tx.Exec(ctx, `INSERT INTO parcel_photos (branch_id, parcel_id, kind, image, object) VALUES ($1,$2,$3,$4,$5)`,
-			branchID, parcelID, kind, f.Data, f.Object)
+		_, err := tx.Exec(ctx, `INSERT INTO parcel_photos (branch_id, parcel_id, kind, image, object, small, small_object) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+			branchID, parcelID, kind, f.Data, f.Object, f.Small, f.SmallObject)
 		return err
 	})
 }
@@ -639,18 +639,18 @@ func (a *App) AddBoxPhoto(ctx context.Context, branchID, boxID int64, up Upload)
 	if n >= 4 {
 		return Err(http.StatusConflict, "TOO_MANY_PHOTOS", "a box keeps at most 4 photos")
 	}
-	f, err := a.place(ctx, "parcel_photo", branchID, up, jpegOnly)
+	f, err := a.placePhoto(ctx, "parcel_photo", branchID, up)
 	if err != nil {
 		return err
 	}
-	_, err = a.DB.Exec(ctx, `INSERT INTO parcel_photos (branch_id, box_id, kind, image, object) VALUES ($1,$2,'box',$3,$4)`,
-		branchID, boxID, f.Data, f.Object)
+	_, err = a.DB.Exec(ctx, `INSERT INTO parcel_photos (branch_id, box_id, kind, image, object, small, small_object) VALUES ($1,$2,'box',$3,$4,$5,$6)`,
+		branchID, boxID, f.Data, f.Object, f.Small, f.SmallObject)
 	return err
 }
 
 // StoreParcelPhoto answers a photo to the store it belongs to.
-func (a *App) StoreParcelPhoto(ctx context.Context, branchID, photoID int64) (File, error) {
-	return a.fileBy(ctx, errNoParcelPhoto, `SELECT image, object FROM parcel_photos WHERE id=$1 AND branch_id=$2`, photoID, branchID)
+func (a *App) StoreParcelPhoto(ctx context.Context, branchID, photoID int64, small bool) (File, error) {
+	return a.photoBy(ctx, errNoParcelPhoto, small, "", `SELECT %s FROM parcel_photos p WHERE p.id=$1 AND p.branch_id=$2`, photoID, branchID)
 }
 
 // ParcelPhotoOfClaim says a store's photo is of a claim (理赔): what came
@@ -669,13 +669,13 @@ func (a *App) ParcelPhotoOfClaim(ctx context.Context, branchID, photoID int64) (
 // parcels, boxes and claims (理赔) at the store the photo is of. A parcel
 // nobody's yet shows none: its label has someone else's name, phone and
 // tracking number (docs/SECURITY_DESIGN.md SEC-4).
-func (a *App) CustomerParcelPhoto(ctx context.Context, phone string, photoID int64) (File, error) {
-	return a.fileBy(ctx, errNoParcelPhoto, `SELECT f.image, f.object FROM parcel_photos f
-		LEFT JOIN parcels p ON p.id = f.parcel_id
-		LEFT JOIN parcel_boxes x ON x.id = f.box_id LEFT JOIN parcel_shipments s ON s.order_id = x.order_id
-		LEFT JOIN parcel_claims c ON c.id = f.claim_id LEFT JOIN parcel_shipments cs ON cs.order_id = c.order_id
-		WHERE f.id=$1 AND f.kind <> 'claim' AND EXISTS (SELECT 1 FROM store_members m
-			WHERE m.id = COALESCE(p.member_id, s.member_id, cs.member_id) AND m.branch_id = f.branch_id AND m.phone=$2)`,
+func (a *App) CustomerParcelPhoto(ctx context.Context, phone string, photoID int64, small bool) (File, error) {
+	return a.photoBy(ctx, errNoParcelPhoto, small, "", `SELECT %s FROM parcel_photos p
+		LEFT JOIN parcels k ON k.id = p.parcel_id
+		LEFT JOIN parcel_boxes x ON x.id = p.box_id LEFT JOIN parcel_shipments s ON s.order_id = x.order_id
+		LEFT JOIN parcel_claims c ON c.id = p.claim_id LEFT JOIN parcel_shipments cs ON cs.order_id = c.order_id
+		WHERE p.id=$1 AND p.kind <> 'claim' AND EXISTS (SELECT 1 FROM store_members m
+			WHERE m.id = COALESCE(k.member_id, s.member_id, cs.member_id) AND m.branch_id = p.branch_id AND m.phone=$2)`,
 		photoID, phone)
 }
 

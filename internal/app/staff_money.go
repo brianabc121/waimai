@@ -106,6 +106,7 @@ type StaffReceipt struct {
 	Vendor   string `json:"vendor"`
 	Category string `json:"category"`
 	Photo    bool   `json:"photo"`
+	PhotoV   int64  `json:"photo_v,omitempty"` // when it came in: part of its address, as one taken again keeps its id
 	OK       *bool  `json:"ok"`
 	Note     string `json:"note"`
 	// Same: other claims of the store with the same amount, day and shop,
@@ -369,16 +370,12 @@ func (a *App) AddReceiptPhoto(ctx context.Context, u *User, requestID, receiptID
 	if r.userID != u.ID || (r.kind != "expense" && r.kind != "purchase") {
 		return ErrNotFound
 	}
-	f, err := a.place(ctx, "staff_receipt", r.branchID, up, jpegOnly)
+	f, err := a.placePhoto(ctx, "staff_receipt", r.branchID, up)
 	if err != nil {
 		return err
 	}
-	body := f.Data
-	if body == nil && f.Object != nil {
-		body = a.objectBytes(ctx, *f.Object)
-	}
 	var hash *int64
-	if h, ok := photoHash(body); ok {
+	if h, ok := photoHash(f.body); ok {
 		hash = &h
 	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
@@ -392,8 +389,8 @@ func (a *App) AddReceiptPhoto(ctx context.Context, u *User, requestID, receiptID
 		if r.kind == "purchase" && (r.status != "approved" || r.settle != "") {
 			return ErrInvalidState("the receipts of this purchase were handed in")
 		}
-		tag, err := tx.Exec(ctx, `UPDATE staff_receipts SET image=$3, object=$4, photo_hash=$5 WHERE id=$2 AND request_id=$1`,
-			requestID, receiptID, f.Data, f.Object, hash)
+		tag, err := tx.Exec(ctx, `UPDATE staff_receipts SET image=$3, object=$4, photo_hash=$5, small=$6, small_object=$7, photo_at=clock_timestamp()
+			WHERE id=$2 AND request_id=$1`, requestID, receiptID, f.Data, f.Object, hash, f.Small, f.SmallObject)
 		if err != nil {
 			return err
 		}
@@ -406,13 +403,11 @@ func (a *App) AddReceiptPhoto(ctx context.Context, u *User, requestID, receiptID
 
 // ReceiptPhotoOf answers a receipt's photo to the person or whoever may see
 // the store's requests.
-func (a *App) ReceiptPhotoOf(ctx context.Context, u *User, receiptID int64) (File, error) {
+func (a *App) ReceiptPhotoOf(ctx context.Context, u *User, receiptID int64, small bool) (File, error) {
 	var branchID, owner int64
-	var data []byte
-	var object *string
-	err := a.DB.QueryRow(ctx, `SELECT r.branch_id, r.user_id, x.image, x.object FROM staff_receipts x
+	err := a.DB.QueryRow(ctx, `SELECT r.branch_id, r.user_id FROM staff_receipts x
 		JOIN staff_requests r ON r.id = x.request_id WHERE x.id=$1 AND (x.image IS NOT NULL OR x.object IS NOT NULL)`, receiptID).
-		Scan(&branchID, &owner, &data, &object)
+		Scan(&branchID, &owner)
 	if isNoRows(err) {
 		return File{}, errRqNoPhoto
 	}
@@ -422,7 +417,7 @@ func (a *App) ReceiptPhotoOf(ctx context.Context, u *User, receiptID int64) (Fil
 	if owner != u.ID && mayBoxRequests(u, branchID) != nil {
 		return File{}, errRqNoPhoto
 	}
-	return a.fileOf(ctx, data, object)
+	return a.photoBy(ctx, errRqNoPhoto, small, "", `SELECT %s FROM staff_receipts p WHERE p.id=$1`, receiptID)
 }
 
 // decideReceipts keeps an approver's word on each receipt (a receipt not
@@ -629,10 +624,10 @@ func (a *App) requestMoney(ctx context.Context, q Querier, r *requestRow, boss b
 	}
 	var mine []hashed
 	if err := rowsEach(ctx, q, `SELECT id, amount, to_char(day, 'YYYY-MM-DD'), vendor, category, image IS NOT NULL OR object IS NOT NULL,
-			ok, note, photo_hash FROM staff_receipts WHERE request_id=$1 ORDER BY sort, id`, []any{r.id}, func(row pgx.Rows) error {
+			ok, note, photo_hash, coalesce(extract(epoch FROM photo_at) * 1000, 0)::bigint FROM staff_receipts WHERE request_id=$1 ORDER BY sort, id`, []any{r.id}, func(row pgx.Rows) error {
 		var x StaffReceipt
 		var h *int64
-		if err := row.Scan(&x.ID, &x.Amount, &x.Day, &x.Vendor, &x.Category, &x.Photo, &x.OK, &x.Note, &h); err != nil {
+		if err := row.Scan(&x.ID, &x.Amount, &x.Day, &x.Vendor, &x.Category, &x.Photo, &x.OK, &x.Note, &h, &x.PhotoV); err != nil {
 			return err
 		}
 		x.Same = []string{}

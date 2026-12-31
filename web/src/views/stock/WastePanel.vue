@@ -6,10 +6,11 @@
 // who may see costs.
 import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
-import { ApiError, blob, del, get, post, put } from '../../api'
+import { ApiError, del, get, post, put } from '../../api'
 import { money, t, whenText } from '../../i18n'
 import { dayText } from '../../requests'
 import { qtyText, reasonName, stockError, wasteWhat, type VoidWaste, type Waste, type WasteList, type WasteReason, type WasteReport } from '../../stock'
+import StaffPic from '../StaffPic.vue'
 import '../../deliveryFail'
 import '../../riderSwap'
 
@@ -51,7 +52,7 @@ async function openAsked() {
     }
     askedFor.value = w
   }
-  if (open.value !== id) await show(w)
+  if (open.value !== id) show(w)
   await nextTick()
   document.querySelector(`[data-doc="${w.no}"]`)?.scrollIntoView({ block: 'center' })
 }
@@ -88,18 +89,8 @@ const rows = computed<Row[]>(() => {
 })
 const waiting = computed(() => (list.value?.wastes ?? []).filter(w => w.status === 'waiting'))
 const open = ref(0)
-const pics = reactive<Record<number, string>>({})
-async function show(w: Waste) {
-  open.value = open.value === w.id ? 0 : w.id
-  for (const id of w.photos) {
-    if (!pics[id]) try { pics[id] = await blob(`${props.base}/stock/waste-photos/${id}`) } catch { /* gone */ }
-  }
-}
-async function loadPics(ws: Waste[]) {
-  for (const w of ws) for (const id of w.photos.slice(0, 1)) {
-    if (!pics[id]) try { pics[id] = await blob(`${props.base}/stock/waste-photos/${id}`) } catch { /* gone */ }
-  }
-}
+const photoPath = (id: number) => `${props.base}/stock/waste-photos/${id}`
+const show = (w: Waste) => { open.value = open.value === w.id ? 0 : w.id }
 // a failed delivery's (送失败带回): why it was closed, whose side, what went back
 const failWhy = (o: NonNullable<Waste['order']>) => [o.code === 'other' ? (o.reason || t('sb.cl.code.other')) : t('sb.cl.code.' + o.code),
   o.fault ? t('sb.cl.f.' + o.fault) : ''].filter(Boolean).join(' · ')
@@ -140,7 +131,7 @@ async function archiveReason(r: WasteReason) {
 }
 const shown = computed(() => reasons.value.filter(r => !r.archived))
 const photoNames = computed(() => shown.value.filter(r => r.photo).map(reasonName).join('、') || '—')
-onMounted(async () => { await load(); await loadPics(waiting.value) })
+onMounted(load)
 </script>
 
 <template>
@@ -200,7 +191,7 @@ onMounted(async () => { await load(); await loadPics(waiting.value) })
                     <div v-for="(l, i) in r.w.lines" :key="i" class="row between small"><span>{{ l.name }}</span>
                       <span>{{ qtyText(l.unit_qty, l.unit_name) }}<span v-if="l.unit_name !== l.unit" class="muted"> = {{ qtyText(l.qty, l.unit) }}</span></span>
                       <span class="ox-money">{{ l.amount != null ? amt(l.amount) : '' }}</span></div>
-                    <div v-if="r.w.photos.length" class="pics"><img v-for="id in r.w.photos" :key="id" :src="pics[id]" alt="" /></div>
+                    <div v-if="r.w.photos.length" class="pics"><StaffPic v-for="id in r.w.photos" :key="id" :path="photoPath(id)" zoom /></div>
                     <div v-if="r.w.note" class="small">“{{ r.w.note }}”</div>
                     <div v-if="r.w.order" class="small" data-testid="waste-fail">{{ failWhy(r.w.order) }}<span v-if="r.w.order.rider" class="muted"> · {{ t('kc.ws.fail_rider', { name: r.w.order.rider }) }}</span>
                       <span v-if="putBack(r.w)" class="muted"> · {{ t('kc.ws.fail_put', { s: putBack(r.w) }) }}</span></div>
@@ -234,7 +225,7 @@ onMounted(async () => { await load(); await loadPics(waiting.value) })
           <div class="row between"><b>⚠ {{ t('kc.ws.wait_you', { no: w.no }) }}</b>
             <span v-if="limit" class="ox-pill warn">{{ t('kc.ws.over', { amount: amt(limit) }) }}</span></div>
           <div class="row wrow">
-            <img v-if="w.photos.length && pics[w.photos[0]]" :src="pics[w.photos[0]]" alt="" class="wph" />
+            <StaffPic v-if="w.photos.length" :path="photoPath(w.photos[0])" zoom class="wph" />
             <div class="grow"><b>{{ wasteWhat(w) }} · {{ reasonName(w.reason) }}<span v-if="w.total != null"> · {{ amt(w.total) }}</span></b>
               <div class="small muted">{{ w.by }} · {{ whenText(w.created_at) }}</div>
               <div v-if="w.note" class="small">“{{ w.note }}”</div></div>

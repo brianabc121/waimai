@@ -8,7 +8,7 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import QRCode from 'qrcode'
-import { blob, del, get, post } from '../../api'
+import { del, get, post } from '../../api'
 import { sendFile } from '../../directUpload'
 import { locale, t } from '../../i18n'
 import { can, currentRole, session } from '../../session'
@@ -21,6 +21,7 @@ import { watermark } from './proofPhoto'
 import { ckQueue, ownCkQueue, queueMark, queuedIn, sendCkQueue } from './ckOffline'
 import { dayOf, weekday } from '../staff/time'
 import CkReview from '../checklist/CkReview.vue'
+import StaffPic from '../StaffPic.vue'
 import './strings'
 import '../checklist/strings'
 import '../checklist/strings2'
@@ -284,20 +285,9 @@ function tap(m: CkMark) {
 function openSheet(m: CkMark) {
   sheet.value = m; text.value = m.status === 'done' ? m.text : ''; error.value = ''
   num.value = ''; answer.value = null; fix.value = null; skipping.value = false; skipText.value = ''
-  for (const id of [...m.refs, ...m.photos]) void loadPhoto(id, m.refs.includes(id) ? 'ref' : 'photo')
-  for (const id of returnedOf(m)?.photos ?? []) void loadPhoto(id, 'photo')
 }
 
-// photos
-const urls = ref<Record<string, string>>({})
-async function loadPhoto(id: number, kind: 'ref' | 'photo') {
-  const k = kind + id
-  if (urls.value[k] !== undefined) return
-  urls.value[k] = ''
-  try { urls.value[k] = await blob(kind === 'ref' ? `/work/checklist-refs/${id}` : `/work/checklist-photos/${id}`) } catch { /* gone */ }
-}
-watch(sheet, m => { for (const id of m?.photos ?? []) void loadPhoto(id, 'photo') })
-onBeforeUnmount(() => { for (const u of Object.values(urls.value)) if (u) URL.revokeObjectURL(u) })
+const photoPath = (id: number) => `/work/checklist-photos/${id}`, refPath = (id: number) => `/work/checklist-refs/${id}`
 const need = computed(() => sheet.value ? Math.max(0, sheet.value.min_photos - sheet.value.photos.length) : 0)
 async function shoot(e: Event, album: boolean) {
   const input = e.target as HTMLInputElement
@@ -328,16 +318,8 @@ const notice = ref('')
 async function showStore() {
   view.value = 'store'; closeRun(); notice.value = ''
   store.value = await get<CkBoard>(`/merchant/branches/${bid}/checklists/today`).catch(e => { error.value = ckError(e); return store.value })
-  for (const p of toLook.value) void loadStorePhoto(p.id)
 }
-const storeUrls = ref<Record<number, string>>({})
-async function loadStorePhoto(id: number) {
-  if (storeUrls.value[id] !== undefined) return
-  storeUrls.value[id] = ''
-  try { storeUrls.value[id] = await blob(`/merchant/branches/${bid}/checklist-photos/${id}`) } catch { /* gone */ }
-}
-watch(toLook, ps => { for (const p of ps) void loadStorePhoto(p.id) })
-onBeforeUnmount(() => { for (const u of Object.values(storeUrls.value)) if (u) URL.revokeObjectURL(u) })
+const storePhoto = (id: number) => `/merchant/branches/${bid}/checklist-photos/${id}`
 async function remindRun(r: CkRun) {
   error.value = ''; notice.value = ''
   try { const x = await post<{ people: number }>(`/merchant/branches/${bid}/checklist-runs/${r.id}/remind`); notice.value = t('dk.reminded', { n: x.people }) } catch (e) { error.value = ckError(e) }
@@ -478,7 +460,7 @@ async function dropPhoto(id: number) {
       <b class="small muted">{{ t('dk.w.to_look', { n: toLook.length }) }}</b>
       <div class="ckwall2">
         <button v-for="p in toLook" :key="p.id" class="ckph2" :data-photo="p.id" @click="lookAt(p.run_id, p.mark_id)">
-          <img :src="storeUrls[p.id] || undefined" alt="" /><span>{{ p.by }} {{ hhmm(p.taken_at, tz) }}</span></button>
+          <StaffPic :path="storePhoto(p.id)" /><span>{{ p.by }} {{ hhmm(p.taken_at, tz) }}</span></button>
       </div>
       <p v-if="store && !toLook.length" class="small muted center">{{ t('dk.w.to_look_none') }}</p>
     </div>
@@ -520,12 +502,12 @@ async function dropPhoto(id: number) {
             <span>📖</span><span class="grow"><b>{{ t('dk.how') }}</b><small>{{ sheet.how.step_no ? sheet.how.title + ' · ' + howText(sheet.how) : sheet.how.title }}</small></span><span class="rtl-flip">›</span></button>
           <div v-if="returnedOf(sheet)" class="ckback small" data-testid="ck-sent-back">
             <b>{{ t('dk.sent_back', { who: returnedOf(sheet)!.review_by, why: returnedOf(sheet)!.review_note }) }}</b>
-            <div v-if="returnedOf(sheet)!.photos.length" class="ph sm"><img v-for="id in returnedOf(sheet)!.photos" :key="id" :src="urls['photo' + id] || undefined" alt="" /></div>
+            <div v-if="returnedOf(sheet)!.photos.length" class="ph sm"><StaffPic v-for="id in returnedOf(sheet)!.photos" :key="id" :path="photoPath(id)" zoom /></div>
             <span class="muted">{{ t('dk.w.old_kept') }}</span></div>
           <div v-if="sheet.refs.length" class="stack0"><span class="small muted">{{ t('dk.w.refs') }}</span>
-            <div class="ph"><img v-for="id in sheet.refs" :key="id" :src="urls['ref' + id] || undefined" alt="" /></div></div>
+            <div class="ph"><StaffPic v-for="id in sheet.refs" :key="id" :path="refPath(id)" zoom /></div></div>
           <div v-if="sheet.photos.length" class="stack0"><span class="small muted">{{ t('dk.w.taken') }}</span>
-            <div class="ph"><span v-for="id in sheet.photos" :key="id" class="pp"><img :src="urls['photo' + id] || undefined" alt="" />
+            <div class="ph"><span v-for="id in sheet.photos" :key="id" class="pp"><StaffPic :path="photoPath(id)" zoom />
               <button v-if="sheet.status !== 'done'" :aria-label="t('dk.delete')" @click="dropPhoto(id)">×</button></span></div></div>
           <div v-if="sheet.purged" class="small muted">{{ t('dk.purged', { n: sheet.purged }) }}</div>
           <div v-if="error" class="banner bad small" data-testid="ck-sheet-error">{{ error }}</div>
@@ -559,7 +541,7 @@ async function dropPhoto(id: number) {
                 <div v-if="sheet.fixes.length" class="fixes"><button v-for="(f, i) in sheet.fixes" :key="i" :class="{ on: fix === i }" :data-fix="i" @click="fix = fix === i ? null : i">{{ f }}</button></div>
                 <textarea v-model="text" rows="2" maxlength="300" :placeholder="t('dk.w.abn_ph')" data-testid="ck-fix-text"></textarea>
                 <template v-if="sheet.method === 'okfail' && !desk">
-                  <div v-if="sheet.photos.length" class="ph sm"><span v-for="id in sheet.photos" :key="id" class="pp"><img :src="urls['photo' + id] || undefined" alt="" />
+                  <div v-if="sheet.photos.length" class="ph sm"><span v-for="id in sheet.photos" :key="id" class="pp"><StaffPic :path="photoPath(id)" zoom />
                     <button :aria-label="t('dk.delete')" @click="dropPhoto(id)">×</button></span></div>
                   <label v-if="sheet.photos.length < sheet.max_photos" class="btn block" :class="{ disabled: busy }">📷 {{ t('dk.w.abn_photo') }}
                     <input type="file" accept="image/*" capture="environment" hidden :disabled="busy" @change="shoot($event, false)" /></label></template>

@@ -158,7 +158,7 @@ const allMore = computed<Entry[]>(() => [
         <div v-if="recent && !recent.length" class="none">{{ t('cn.no_orders') }}</div>
         <div v-else-if="recent" class="panel olist">
           <router-link v-for="o in recent" :key="o.token" :to="`/o/${o.token}`" class="orow">
-            <img v-if="o.items[0]?.image_url" :src="o.items[0].image_url" alt="" />
+            <img v-if="o.items[0]?.image_url" v-small="44" :src="o.items[0].image_url" alt="" />
             <span v-else class="ph">{{ sn(o.store).slice(0, 1) }}</span>
             <span class="what"><b>{{ sn(o.store) }}</b>
               <small>{{ o.items.map(i => pick(i.name, i.name_en) + (i.qty > 1 ? ' ×' + i.qty : '')).join('、') }}</small></span>

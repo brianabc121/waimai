@@ -318,7 +318,7 @@ const groupsOf = (it: Item) => it.groups.filter(g => g.options.some(o => !o.sold
             <button class="person" :class="{ on: !pickedOf(g) }" data-testid="book-anyone" @click="setPerson(g, 0)">
               <span class="ph">?</span><span class="grow"><b>{{ t('bk.anyone') }}</b><small>{{ t('bk.c.anyone_hint') }}</small></span><span class="pr">{{ m(priceWith(g, null)) }}</span></button>
             <button v-for="p in peopleFor(g)" :key="p.id" class="person" :class="{ on: pickedOf(g) === p.id }" :data-testid="'book-person-' + p.name" @click="setPerson(g, p.id)">
-              <img v-if="p.photo" :src="p.photo" alt="" class="ph" /><span v-else class="ph">{{ p.name.slice(0, 1) }}</span>
+              <img v-if="p.photo" v-small="40" :src="p.photo" alt="" class="ph" /><span v-else class="ph">{{ p.name.slice(0, 1) }}</span>
               <span class="grow"><b>{{ p.name }}<span v-if="p.certified" class="cert">{{ t('bk.lc.certified') }}</span></b><small><template v-if="stars(p)"><span class="stars">{{ stars(p) }}</span> · </template><template v-if="p.level_name">{{ p.level_name }}</template><template v-if="p.tags.length"> · {{ p.tags.join(' / ') }}</template></small></span>
               <span class="pr">{{ m(priceWith(g, p)) }}</span></button>
           </div>

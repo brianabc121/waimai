@@ -181,7 +181,7 @@ async function publish() {
       <form v-else class="lform" data-testid="listing-form" @submit.prevent="publish">
         <div class="photos">
           <div v-for="(p, i) in f.photos" :key="p.url" class="ph" :class="{ cover: i === 0 }" data-testid="listing-photo">
-            <img :src="p.url" alt="" @click="first(i)" />
+            <img v-small="200" :src="p.url" alt="" @click="first(i)" />
             <button type="button" class="x" :aria-label="t('xz.delete')" @click="dropPhoto(i)">×</button>
           </div>
           <label v-if="f.photos.length + uploading < LISTING_PHOTOS_MAX" class="ph add" data-testid="listing-photo-add">

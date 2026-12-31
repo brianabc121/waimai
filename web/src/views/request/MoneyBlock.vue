@@ -7,16 +7,17 @@
 // A purchase (§7.3): the budget, how it is paid, where it stands, what was
 // spent, and the money paid to its supplier. The page does the moves:
 // paying, cancelling, "收到了", paying the supplier.
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { blob } from '../../api'
+import { computed, ref } from 'vue'
 import { money, t, whenText } from '../../i18n'
-import { dayText, type ReceiptCall, type StaffMove, type StaffRequest, type SupplierPay } from '../../requests'
+import { dayText, type ReceiptCall, type StaffMove, type StaffReceipt, type StaffRequest, type SupplierPay } from '../../requests'
+import StaffPic from '../StaffPic.vue'
+import { staffPhoto } from '../../staffPhoto'
 import './moneyStrings'
 
 // calls: the approver's word on each receipt, keyed by the receipt; the
 // page sends them with "批准"
 const props = defineProps<{ r: StaffRequest; side: 'office' | 'work'; calls?: Record<number, ReceiptCall>; busy?: boolean }>()
-const emit = defineEmits<{ pay: []; cancel: [move: StaffMove]; answer: [move: StaffMove, got: boolean]; shoot: [receipt: number, file: File, sent: () => void]
+const emit = defineEmits<{ pay: []; cancel: [move: StaffMove]; answer: [move: StaffMove, got: boolean]; shoot: [receipt: number, file: File]
   supplier: []; unsupplier: [pay: SupplierPay] }>()
 const office = computed(() => props.side === 'office')
 const cur = computed(() => props.r.money?.currency || props.r.currency)
@@ -38,30 +39,11 @@ function callOf(id: number): ReceiptCall | undefined {
 }
 const dueText = (v: number) => v < 0 ? t('jc.b.owes', { n: m(-v) }) : v > 0 ? t('jc.b.owed', { n: m(v) }) : t('jc.b.even')
 
-// the receipts' photos: fetched with the session, shown as object URLs
-const urls = ref<Record<number, string>>({})
-// A receipt shot again keeps its id: its picture is read again, not the one
-// kept here (review 5b80f72 F09b-6). It is read again when the page above
-// says the new photo is up (`sent`, below), not at the next change of the
-// request: a comment or another receipt read the request again while the
-// photo was still going up, the old picture was fetched once more as "the
-// new one", and it then stayed (review 21f1e0c F08+F09a+F09b-12).
-let alive = true
-async function loadPhoto(id: number, again = false) {
-  if (urls.value[id] && !again) return
-  const path = office.value ? `/merchant/branches/${props.r.branch_id}/receipts/${id}/photo` : `/work/receipts/${id}/photo`
-  try {
-    const u = await blob(path), old = urls.value[id]
-    if (!alive) { URL.revokeObjectURL(u); return }
-    urls.value[id] = u
-    if (old) URL.revokeObjectURL(old)
-  } catch { /* gone */ }
-}
-async function loadPhotos() {
-  for (const x of receipts.value) if (x.photo) await loadPhoto(x.id)
-}
-watch(receipts, loadPhotos, { immediate: true })
-onBeforeUnmount(() => { alive = false; for (const u of Object.values(urls.value)) URL.revokeObjectURL(u) })
+// The receipts' photos. One taken again keeps its receipt's id, and a browser
+// keeps the small copy a day: photo_v, when the photo came in, is in the
+// address, so the new one is asked for once it is up and not before (review
+// 5b80f72 F09b-6, 21f1e0c F08+F09a+F09b-12).
+const photoPath = (x: StaffReceipt) => `${office.value ? `/merchant/branches/${props.r.branch_id}` : '/work'}/receipts/${x.id}/photo?v=${x.photo_v ?? 0}`
 const big = ref<string | null>(null)
 // the person adds a photo to a receipt of a claim not decided yet
 const mayShoot = computed(() => !office.value && props.r.mine && (props.r.status === 'pending' || props.r.status === 'returned'))
@@ -69,8 +51,7 @@ function shoot(id: number, e: Event) {
   const input = e.target as HTMLInputElement
   const f = input.files?.[0]
   input.value = ''
-  // sent: called by the page above once the photo is up (or was refused)
-  if (f) emit('shoot', id, f, () => { if (alive) void loadPhoto(id, true) })
+  if (f) emit('shoot', id, f)
 }
 const moveState = (x: StaffMove) => x.cancelled_at ? 'cancelled' : x.kind === 'receive' ? '' : x.received_at ? 'got' : x.disputed_at ? 'disputed' : 'waiting'
 const mayAnswer = (x: StaffMove) => !office.value && props.r.mine && x.kind !== 'receive' && !x.received_at && !x.disputed_at && !x.cancelled_at
@@ -137,7 +118,7 @@ const against = computed(() => mo.value && props.r.kind === 'expense' && props.r
       <div class="row between"><b>{{ t('jc.b.receipts') }}</b>
         <span class="small" data-testid="rq-receipts-sum">{{ t('jc.b.sum', { sum: m(sum), ok: m(okSum) }) }}</span></div>
       <div v-for="x in receipts" :key="x.id" class="mb-r" :data-receipt="x.id" :class="{ off: (callOf(x.id)?.ok ?? x.ok) === false }">
-        <button v-if="urls[x.id]" class="mb-thumb" @click="big = urls[x.id]"><img :src="urls[x.id]" alt="" /></button>
+        <button v-if="x.photo" class="mb-thumb" @click="big = staffPhoto(photoPath(x), true)"><StaffPic :path="photoPath(x)" /></button>
         <span v-else class="mb-thumb none small muted">{{ t('jc.b.no_photo') }}</span>
         <div class="grow mb-r-t">
           <div class="row between"><b>{{ m(x.amount) }}</b><span class="small muted">{{ dayText(x.day) }}</span></div>

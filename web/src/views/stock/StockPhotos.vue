@@ -5,31 +5,19 @@
 // shows is always those ids: a photo of the list not taken here (the box
 // made again, a draft brought back) is fetched, one the parent took away
 // goes (review 5b80f72 F05b-2).
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { blob } from '../../api'
+import { computed, onBeforeUnmount, ref } from 'vue'
 import { t } from '../../i18n'
 import { shrink } from '../../photo'
 import { sendFile } from '../../directUpload'
 import { stockError } from '../../stock'
+import StaffPic from '../StaffPic.vue'
 
 const props = defineProps<{ base: string; modelValue: number[]; max?: number; label: string }>()
 const emit = defineEmits<{ 'update:modelValue': [number[]]; error: [string]; busy: [boolean] }>()
-const urls = ref<Record<number, string>>({})
+const urls = ref<Record<number, string>>({}) // of those taken here
 const shown = computed(() => props.modelValue.map(id => ({ id, url: urls.value[id] ?? '' })))
 const shooting = ref(false)
-const asked = new Set<number>()
-let gone = false
-watch(() => props.modelValue, ids => {
-  for (const id of ids) {
-    if (urls.value[id] || asked.has(id)) continue
-    asked.add(id)
-    blob(`${props.base}/stock/photos/${id}`)
-      .then(u => { if (gone) URL.revokeObjectURL(u); else urls.value[id] = u })
-      .catch(() => { /* shown blank, still to be taken away */ })
-  }
-}, { immediate: true })
 onBeforeUnmount(() => {
-  gone = true
   for (const u of Object.values(urls.value)) URL.revokeObjectURL(u)
 })
 
@@ -41,7 +29,6 @@ async function add(ev: Event) {
   try {
     const small = await shrink(file)
     const r = await sendFile<{ id: number }>(`${props.base}/stock/photos`, 'stock_photo', small)
-    asked.add(r.id)
     urls.value[r.id] = URL.createObjectURL(small)
     emit('update:modelValue', [...props.modelValue, r.id])
   } catch (e) { emit('error', stockError(e)) } finally { shooting.value = false; emit('busy', false) }
@@ -56,7 +43,7 @@ function drop(id: number) {
     <div class="photos">
       <span v-for="p in shown" :key="p.id" class="ph-wrap">
         <img v-if="p.url" :src="p.url" alt="" class="ph" data-testid="stock-photo" />
-        <span v-else class="ph" data-testid="stock-photo"></span>
+        <StaffPic v-else :path="`${base}/stock/photos/${p.id}`" zoom class="ph" data-testid="stock-photo" />
         <button type="button" class="x" :aria-label="t('delete')" @click="drop(p.id)">×</button></span>
       <label v-if="modelValue.length < (max ?? 3)" class="ph add" :class="{ busy: shooting }" :aria-label="t('kc.b.r.photo_add')">
         <input type="file" accept="image/*" capture="environment" data-testid="stock-photo-input" @change="add" />📷</label>

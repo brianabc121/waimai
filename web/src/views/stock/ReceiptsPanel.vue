@@ -6,13 +6,14 @@
 // whom, the owner); on the right what is to look at once (知道了), the text
 // with the photos' links to send the supplier, closing an order that will
 // not come; how each supplier delivered this month; the opening stocks.
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { blob, get, post } from '../../api'
+import { computed, onMounted, ref } from 'vue'
+import { get, post } from '../../api'
 import { money, t, whenText } from '../../i18n'
 import { can } from '../../session'
 import { qtyText, stockError, type StockDoc, type StockOverview } from '../../stock'
 import { docSupplier, pctUp } from '../../stockBuy'
 import { reasonText } from '../../stockReceive'
+import StaffPic from '../StaffPic.vue'
 import {
   docGift, docOff, docPills, inTab, inUnit, lookLines, payText, RECEIPT_TABS, supplierText, toLook,
   type ReceiptTab, type SupplierDelivery,
@@ -34,7 +35,6 @@ async function load() {
       get<{ docs: StockDoc[] }>(`${props.base}/stock/orders?open=1`).catch(() => ({ docs: [] as StockDoc[] }))])
     docs.value = r.docs; openings.value = o.docs; waiting.value = w.docs
     error.value = ''
-    for (const d of looks.value) void pictures(d)
     if (props.manage) await loadDeliveries()
   } catch (e) { error.value = stockError(e) }
 }
@@ -50,34 +50,9 @@ const tabN = (x: ReceiptTab) => x === 'all' ? docs.value.length : docs.value.fil
 // 更正 left on it (review 5b80f72 F05a-19)
 const openId = ref(0)
 const open = computed(() => openId.value ? docs.value.find(d => d.id === openId.value) ?? null : null)
-// each photo fetched once (one in flight is waited on, not fetched again)
-// and its object URL let go when the panel goes (F05a-17)
-const pics = ref<Record<number, string>>({})
-const fetching = new Map<number, Promise<void>>()
-let gone = false
-function picture(id: number): Promise<void> {
-  if (pics.value[id]) return Promise.resolve()
-  let p = fetching.get(id)
-  if (!p) {
-    p = blob(`${props.base}/stock/photos/${id}`)
-      .then(u => { if (gone) URL.revokeObjectURL(u); else pics.value[id] = u })
-      .catch(() => { /* gone */ })
-      .finally(() => fetching.delete(id))
-    fetching.set(id, p)
-  }
-  return p
-}
-async function pictures(d: StockDoc) {
-  for (const id of [...(d.photos ?? []), ...d.lines.flatMap(l => l.photos ?? []), ...(d.pay_photos ?? [])]) await picture(id)
-}
-onBeforeUnmount(() => {
-  gone = true
-  for (const u of Object.values(pics.value)) URL.revokeObjectURL(u)
-  pics.value = {}
-})
+const photoPath = (id: number) => `${props.base}/stock/photos/${id}`
 function show(d: StockDoc) {
   openId.value = openId.value === d.id ? 0 : d.id
-  if (open.value) void pictures(open.value)
 }
 const canFix = (d: StockDoc) => props.manage && d.status === 'posted' && !!d.fix_until && new Date(d.fix_until).getTime() > Date.now()
 const canUndo = (d: StockDoc) => props.manage && d.status === 'posted' && !!d.undo_until && new Date(d.undo_until).getTime() > Date.now()
@@ -183,12 +158,12 @@ async function loadDeliveries() {
                     <span>{{ qtyText(l.unit_qty, l.unit_name) }}<span v-if="l.unit_name !== l.unit" class="muted"> = {{ qtyText(l.qty, l.unit) }}</span>
                       <span v-if="l.price != null && costs" class="muted"> × {{ money(l.price, cur) }}</span></span>
                     <span class="ox-money">{{ l.amount != null ? money(l.amount, cur) : '' }}</span>
-                    <span v-if="l.photos?.length" class="pics wide"><img v-for="id in l.photos" :key="id" :src="pics[id]" alt="" /></span></div>
+                    <span v-if="l.photos?.length" class="pics wide"><StaffPic v-for="id in l.photos" :key="id" :path="photoPath(id)" zoom /></span></div>
                   <div v-if="open.fee" class="row between small"><span>{{ t('kc.b.r.fee_name') }}</span><span class="ox-money">{{ money(open.fee, cur) }}</span></div>
                   <div v-if="open.note" class="small muted">{{ open.note }}</div>
-                  <div v-if="open.photos?.length" class="pics"><img v-for="id in open.photos" :key="id" :src="pics[id]" alt="" /></div>
+                  <div v-if="open.photos?.length" class="pics"><StaffPic v-for="id in open.photos" :key="id" :path="photoPath(id)" zoom /></div>
                   <div v-if="open.pay_photos?.length" class="pics"><span class="small muted">{{ t('kc.rp.receipt_photo') }}</span>
-                    <img v-for="id in open.pay_photos" :key="id" :src="pics[id]" alt="" /></div>
+                    <StaffPic v-for="id in open.pay_photos" :key="id" :path="photoPath(id)" zoom /></div>
                   <div v-if="canFix(open)" class="row between small">
                     <span class="muted">{{ t('kc.b.r.fix_until', { when: whenText(open.fix_until!) }) }}</span>
                     <button class="btn small" data-act="fix" @click.stop="emit('fix', open!); notice = ''">{{ t('kc.b.r.fix') }}</button></div>
@@ -246,8 +221,8 @@ async function loadDeliveries() {
             <span class="small muted">{{ whenText(d.created_at) }} · {{ d.by }}</span></div>
           <div v-for="(x, k) in lookLines(d, cur)" :key="k" class="small lline" :class="x.kind">{{ x.text }}</div>
           <div class="pics">
-            <img v-for="id in d.lines.flatMap(l => l.photos ?? [])" :key="id" :src="pics[id]" :alt="t('kc.rp.photo')" />
-            <img v-for="id in d.pay_photos ?? []" :key="'p' + id" :src="pics[id]" :alt="t('kc.rp.receipt_photo')" /></div>
+            <StaffPic v-for="id in d.lines.flatMap(l => l.photos ?? [])" :key="id" :path="photoPath(id)" zoom :alt="t('kc.rp.photo')" />
+            <StaffPic v-for="id in d.pay_photos ?? []" :key="'p' + id" :path="photoPath(id)" zoom :alt="t('kc.rp.receipt_photo')" /></div>
           <div class="row acts">
             <button class="btn small primary" data-act="seen" @click="seen(d)">{{ docGift(d) && !docOff(d) ? t('kc.rp.ok') : t('kc.rp.seen') }}</button>
             <button v-if="docOff(d)" class="btn small" data-act="send" @click="send(d)">{{ t('kc.rp.send') }}</button>

@@ -181,8 +181,8 @@ func (s *Server) storeChecklistPhoto(c *gin.Context, bid int64) {
 	if !ok {
 		return
 	}
-	f, err := s.App.StoreChecklistPhoto(c, bid, id)
-	sendPhoto(c, f, err)
+	f, err := s.App.StoreChecklistPhoto(c, bid, id, askSmall(c))
+	sendStaffPhoto(c, f, err)
 }
 
 func (s *Server) addChecklistRef(c *gin.Context, bid int64) {
@@ -203,8 +203,8 @@ func (s *Server) checklistRef(c *gin.Context, bid int64) {
 	if !ok {
 		return
 	}
-	f, err := s.App.ChecklistRefFile(c, currentUser(c), id)
-	sendPhoto(c, f, err)
+	f, err := s.App.ChecklistRefFile(c, currentUser(c), id, askSmall(c))
+	sendStaffPhoto(c, f, err)
 }
 
 func (s *Server) checklistSettings(c *gin.Context, bid int64) {
@@ -403,8 +403,8 @@ func (s *Server) workChecklistPhoto(c *gin.Context) {
 	if !ok {
 		return
 	}
-	f, err := s.App.WorkChecklistPhoto(c, currentUser(c), id)
-	sendPhoto(c, f, err)
+	f, err := s.App.WorkChecklistPhoto(c, currentUser(c), id, askSmall(c))
+	sendStaffPhoto(c, f, err)
 }
 
 func (s *Server) workChecklistRef(c *gin.Context) {
@@ -412,8 +412,8 @@ func (s *Server) workChecklistRef(c *gin.Context) {
 	if !ok {
 		return
 	}
-	f, err := s.App.ChecklistRefFile(c, currentUser(c), id)
-	sendPhoto(c, f, err)
+	f, err := s.App.ChecklistRefFile(c, currentUser(c), id, askSmall(c))
+	sendStaffPhoto(c, f, err)
 }
 
 func (s *Server) skipChecklistMark(c *gin.Context) {

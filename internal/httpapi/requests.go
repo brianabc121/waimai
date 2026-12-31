@@ -389,8 +389,8 @@ func (s *Server) boxReceiptPhoto(c *gin.Context, bid int64) {
 	if !ok {
 		return
 	}
-	f, err := s.App.ReceiptPhotoOf(c, currentUser(c), id)
-	sendPhoto(c, f, err)
+	f, err := s.App.ReceiptPhotoOf(c, currentUser(c), id, askSmall(c))
+	sendStaffPhoto(c, f, err)
 }
 
 func (s *Server) payStaff(c *gin.Context, bid int64) {
@@ -456,8 +456,8 @@ func (s *Server) myReceiptPhoto(c *gin.Context) {
 	if !ok {
 		return
 	}
-	f, err := s.App.ReceiptPhotoOf(c, currentUser(c), id)
-	sendPhoto(c, f, err)
+	f, err := s.App.ReceiptPhotoOf(c, currentUser(c), id, askSmall(c))
+	sendStaffPhoto(c, f, err)
 }
 
 func (s *Server) myLedger(c *gin.Context) {

@@ -48,7 +48,7 @@ function go(staff = 0) {
       <h3>{{ book.staff_word || t('bk.staff_word') }}</h3>
       <div class="strip">
         <button v-for="p in book.staff" :key="p.id" class="person" :data-testid="'svc-person-' + p.name" @click="go(p.id)">
-          <img v-if="p.photo" :src="p.photo" alt="" /><span v-else class="ph">{{ p.name.slice(0, 1) }}</span>
+          <img v-if="p.photo" v-small="56" :src="p.photo" alt="" /><span v-else class="ph">{{ p.name.slice(0, 1) }}</span>
           <b>{{ p.name }}</b><small v-if="p.level_name">{{ p.level_name }}</small>
           <small v-if="p.stars" class="stars" data-testid="svc-person-stars">★ {{ p.stars.toFixed(1) }}</small><small v-if="p.certified" class="cert">{{ t('bk.lc.certified') }}</small></button>
       </div>
@@ -57,7 +57,7 @@ function go(staff = 0) {
     <section v-for="c in cats" :key="c.id" class="cat">
       <h3>{{ c.name_tr || c.name }}</h3>
       <button v-for="it in c.items" :key="it.id" class="svc" :class="{ on: picked.includes(it.id) }" :data-testid="'svc-item-' + it.name" @click="toggle(it)">
-        <img v-if="it.image_url" :src="it.image_url" alt="" />
+        <img v-if="it.image_url" v-small="52" :src="it.image_url" alt="" loading="lazy" />
         <span class="grow"><b>{{ lineName(it) }}</b>
           <small>{{ lengthText(mins(it)) }}<template v-if="it.description"> · {{ it.description_tr || it.description }}</template></small></span>
         <span class="pr">{{ priceText(it) }}</span>

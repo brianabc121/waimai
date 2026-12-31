@@ -34,10 +34,11 @@
 - `List.vue`：搜索、我常点、分类标签、商品行，两页共用。
 - `theme.json`、`presets/*.json`：要和平台的模板清单（`internal/app/store_themes_builtin.go`）一致，`TestThemesMatchTheirFiles` 检查。
 - `strings.json`：模板自己的文案，12 种语言；“营业中”“必选”“搜索商品”等用平台文案。
-- `screenshot.png`：1200×900 电脑版截图。
+- `screenshot.webp`：1200×900 电脑版截图。
 
 ## 版本
 
+- 1.0.5（商家端提速第三批，[MERCHANT_PERF_DESIGN.md](../../../../docs/MERCHANT_PERF_DESIGN.md) SD19）：效果图从 `screenshot.png` 换成 `screenshot.webp`，店主打开“模板”页少下载一半多；页面样子没变。
 - 1.0.4（代码审查 bea0966 第 10 批）：要 SDK 1.5。手机横过来、屏幕矮的时候，滚到哪个分类照样亮哪个（`useSight`；原来识别的那一段会变成空的，标签一直停在上次点的分类）。
 - 1.0.3（代码审查 d70f746 第 8 批）：要 SDK 1.3。顶上有平台的提示条时，点分类以后亮的是点的那个，不是前一个（`useTopBar`）；店里加了商品、页面重新读一次以后，排在最后的几个不再漏掉。
 - 1.0.1（代码审查 21f1e0c 第 5 批，要 SDK 1.2）：“常点”记满以后还会记新点的，每家店各记各的；搜索框里有字时点分类，先清掉搜索再跳过去（原来这个分类没有搜到的商品就没反应）；给订单加单时提示条不再盖住吸顶的栏。

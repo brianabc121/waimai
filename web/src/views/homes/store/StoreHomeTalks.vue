@@ -115,7 +115,7 @@ const ago = (iso: string) => new Date(iso).toLocaleString(undefined, { month: 'n
         <div v-else-if="list && !list.length" class="ox-empty" data-testid="store-talks-none">{{ t('fy.sm.t.none') }}</div>
         <div v-for="x in list ?? []" :key="x.id" class="trow" :class="{ on: openId === x.id }" data-testid="store-talk" :data-id="x.id" :data-unread="x.unread || null">
           <button type="button" class="hit" @click="openId = x.id">
-            <span class="cv"><img v-if="x.house.cover" :src="x.house.cover.url" alt="" loading="lazy" /></span>
+            <span class="cv"><img v-if="x.house.cover" v-small="52" :src="x.house.cover.url" alt="" loading="lazy" /></span>
             <span class="tx">
               <span class="l1"><b>{{ x.customer.name || '—' }}</b><i v-if="x.unread" class="num">{{ x.unread }}</i><i v-else-if="x.marked" class="num dot" data-testid="store-talk-marked"></i>
                 <small class="muted">{{ ago(x.last_at) }}</small></span>
@@ -132,7 +132,7 @@ const ago = (iso: string) => new Date(iso).toLocaleString(undefined, { month: 'n
         <div v-if="!open" class="ox-empty">{{ t('fy.sm.t.pick') }}</div>
         <template v-else>
           <div class="pin" data-testid="store-talk-home">
-            <span class="cv"><img v-if="open.house.cover" :src="open.house.cover.url" alt="" /></span>
+            <span class="cv"><img v-if="open.house.cover" v-small="52" :src="open.house.cover.url" alt="" /></span>
             <span class="tx"><b>{{ open.house.title }}</b><small class="muted">{{ housePrice(open.house) }} · {{ t('fy.sm.t.agent', { n: open.agent || '—' }) }}</small></span>
             <router-link v-if="!open.house.gone" :to="`/homes/${open.house.code}`" target="_blank" class="btn small">{{ t('fy.sm.t.open_home') }}</router-link>
           </div>

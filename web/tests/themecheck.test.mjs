@@ -61,7 +61,7 @@ test('MB1: the package', () => {
   assert.deepEqual(owner('{ "delivery": ["ink"] }'), ['MB1'])
   assert.deepEqual(rules(broken(edit => edit('theme.json', s => s.replace('"goods"', '"parcel"')))), ['MB1'])
   assert.deepEqual(rules(broken((edit, dir) => rmSync(join(dir, 'README.md')))), ['MB1'])
-  assert.deepEqual(rules(broken((edit, dir) => writeFileSync(join(dir, 'screenshot.png'), 'not a picture'))), ['MB1'])
+  assert.deepEqual(rules(broken((edit, dir) => writeFileSync(join(dir, 'screenshot.webp'), 'not a picture'))), ['MB1'])
   assert.deepEqual(rules(broken(edit => edit('presets/default.json', s => s.replace('"radius": 12', '"radius": "12px"')))), ['MB1'])
 })
 
