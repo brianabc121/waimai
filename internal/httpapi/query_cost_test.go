@@ -44,6 +44,26 @@ func (q *askedQueries) TraceQueryStart(ctx context.Context, _ *pgx.Conn, d pgx.T
 	}
 	return ctx
 }
+
+func (q *askedQueries) start() {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.on, q.all = true, nil
+}
+
+// stop is what was read since start: the SELECTs.
+func (q *askedQueries) stop() (reads []pgx.TraceQueryStartData) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.on = false
+	for _, x := range q.all {
+		word, _, _ := strings.Cut(strings.TrimSpace(x.SQL), " ")
+		if w := strings.ToUpper(word); w == "SELECT" || w == "WITH" {
+			reads = append(reads, x)
+		}
+	}
+	return reads
+}
 func (*askedQueries) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
 
 // those asked several at once are asked too
@@ -125,6 +145,7 @@ func TestQueryCosts(t *testing.T) {
 	owner.want(200, "", "POST", fmt.Sprintf("/merchant/orders/%d/accept", orderID), map[string]any{})
 	manyRows(t, pool, f.branchID, orderID)
 	plazaRows(t, pool)
+	longChats(t, pool, f.branchID)
 
 	// one of the city's posts, for what is read under it
 	var postID int64
@@ -140,7 +161,25 @@ func TestQueryCosts(t *testing.T) {
 
 	guest := newClient(t)
 
+	// the conversations: one of 1,700 messages and one of 60, at the store and
+	// at the platform's support (docs/IM_PERF_DESIGN.md LT5)
 	base := fmt.Sprintf("/merchant/branches/%d", f.branchID)
+	bIM := fmt.Sprintf("b_%d", f.branchID)
+	const longOne, shortOne = "c_100001", "c_100031"
+	middle := map[string]int64{} // the number of the message in the middle of each
+	for _, x := range []struct{ key, table, thread string }{
+		{"store" + longOne, "chat_messages", "SELECT id FROM chat_threads WHERE customer_id = 100001"}, {"store" + shortOne, "chat_messages", "SELECT id FROM chat_threads WHERE customer_id = 100031"},
+		{"desk" + longOne, "support_messages", "SELECT id FROM support_threads WHERE party = 'c_100001'"}, {"desk" + shortOne, "support_messages", "SELECT id FROM support_threads WHERE party = 'c_100031'"}} {
+		var id int64
+		if err := pool.QueryRow(ctx, `SELECT percentile_disc(0.7) WITHIN GROUP (ORDER BY id) FROM `+x.table+` WHERE thread_id = (`+x.thread+`)`).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		middle[x.key] = id
+	}
+	atStore := func(who string) string { return base + "/im/" + who + "/messages" }
+	atDesk := func(who string) string { return "/admin/support/" + who + "/messages" }
+	up := func(path string, seq int64) string { return fmt.Sprintf("%s?before=%d", path, seq) }
+
 	day := time.Now().AddDate(0, 0, -30).Format(time.DateOnly)
 	measureCosts(t, pool, asked, []costPage{
 		{owner, base + "/orders?scope=active"},
@@ -160,6 +199,16 @@ func TestQueryCosts(t *testing.T) {
 		{owner, base + "/member-list"},
 		{owner, base + "/chats"},
 		{owner, base + "/chats?active=1"},
+		{owner, base + "/chats?waiting=1"},
+		{owner, atStore(longOne)},
+		{owner, up(atStore(longOne), middle["store"+longOne])},
+		{owner, atStore(longOne) + "?id=long-100001-900"},
+		{cust, "/customer/inbox"},
+		{cust, "/customer/unread"},
+		{cust, "/customer/im/" + bIM + "/messages"},
+		{admin, atDesk(longOne)},
+		{admin, up(atDesk(longOne), middle["desk"+longOne])},
+		{admin, "/admin/support"},
 		{owner, base + "/bills?from=" + day + "&to=" + time.Now().Format(time.DateOnly)},
 		{owner, base + "/stock"},
 		{cust, "/stores/" + f.slug},
@@ -225,6 +274,44 @@ func TestQueryCosts(t *testing.T) {
 		{admin, "/admin/items?status=sold_out&q=rice"},
 		{admin, "/admin/chats"},
 	})
+	// What a reply and a page further up touch does not grow with the
+	// conversation: the guess is not enough to tell, as the query of before
+	// was guessed at 4,000 where long conversations are few, and took minutes
+	// (IM-1).
+	costs := func(c *client, method, path string, body any) int {
+		t.Helper()
+		asked.start()
+		c.want(200, "", method, path, body)
+		rows := 0
+		for _, q := range asked.stop() {
+			if cost := guessedCost(t, pool, q); cost > queryCostLimit {
+				t.Errorf("%s %s: a query guessed to cost %.0f, limit %d:\n%s", method, path, cost, queryCostLimit, strings.Join(strings.Fields(q.SQL), " "))
+			}
+			// (who is asking is looked up now and then only: not counted)
+			if strings.Contains(q.SQL, "_messages") {
+				rows += touchedRows(t, pool, q)
+			}
+		}
+		return rows
+	}
+	says := func(n int) map[string]any {
+		return map[string]any{"text": fmt.Sprintf("on its way %d", n), "client_id": fmt.Sprintf("cost-%d", n)}
+	}
+	for i, x := range []struct {
+		what        string
+		long, short int
+	}{
+		{"a store's reply", costs(owner, "POST", atStore(longOne), says(1)), costs(owner, "POST", atStore(shortOne), says(2))},
+		{"the platform's reply", costs(admin, "POST", atDesk(longOne), says(3)), costs(admin, "POST", atDesk(shortOne), says(4))},
+		{"a page further up at the store", costs(owner, "GET", up(atStore(longOne), middle["store"+longOne]), nil), costs(owner, "GET", up(atStore(shortOne), middle["store"+shortOne]), nil)},
+		{"a page further up at the platform", costs(admin, "GET", up(atDesk(longOne), middle["desk"+longOne]), nil), costs(admin, "GET", up(atDesk(shortOne), middle["desk"+shortOne]), nil)},
+	} {
+		t.Logf("%-35s %5d rows touched in a conversation of 1,700, %5d in one of 60", x.what, x.long, x.short)
+		// (the last hundred are looked at to count the last minute's; the short one has sixty)
+		if room := []int{60, 60, 10, 10}[i]; x.long > x.short+room || x.short > 300 {
+			t.Errorf("%s: %d rows touched in a conversation of 1,700 messages, %d in one of 60", x.what, x.long, x.short)
+		}
+	}
 	// the page for the search engines looks each thing for sale up in every
 	// city's circle, which costs more the more there are: read without them
 	if _, err := pool.Exec(ctx, `TRUNCATE market_listings CASCADE`); err != nil {
@@ -246,19 +333,10 @@ type costPage struct {
 func measureCosts(t *testing.T, pool *pgxpool.Pool, asked *askedQueries, pages []costPage) {
 	t.Helper()
 	for _, page := range pages {
-		asked.mu.Lock()
-		asked.on, asked.all = true, nil
-		asked.mu.Unlock()
+		asked.start()
 		answer := page.as.want(200, "", "GET", page.path, nil)
-		asked.mu.Lock()
-		asked.on = false
-		asked.mu.Unlock()
 		most, seen := 0.0, 0
-		for _, q := range asked.all {
-			word, _, _ := strings.Cut(strings.TrimSpace(q.SQL), " ")
-			if w := strings.ToUpper(word); w != "SELECT" && w != "WITH" {
-				continue
-			}
+		for _, q := range asked.stop() {
 			cost := guessedCost(t, pool, q)
 			seen, most = seen+1, max(most, cost)
 			if cost > queryCostLimit {
@@ -455,4 +533,71 @@ func plazaRows(t *testing.T, pool *pgxpool.Pool) {
 	run(`INSERT INTO meetup_people (meetup_id, customer_id, status) SELECT m.id, 100001 + (m.id * 7 + n * 13) % 2000, 'going' FROM meetups m, generate_series(1, 40) n WHERE m.id > 300000`)
 	run(`SET session_replication_role = DEFAULT`)
 	run(`ANALYZE`)
+}
+
+// touchedRows is how many rows the database reads for a query: those it
+// takes and those it throws away, each time over.
+func touchedRows(t *testing.T, pool *pgxpool.Pool, q pgx.TraceQueryStartData) int {
+	t.Helper()
+	var plan []byte
+	if err := pool.QueryRow(context.Background(), `EXPLAIN (ANALYZE, TIMING OFF, FORMAT JSON) `+q.SQL, q.Args...).Scan(&plan); err != nil {
+		t.Fatalf("%v\n%s", err, q.SQL)
+	}
+	type node struct {
+		Table   string  `json:"Relation Name"`
+		Rows    float64 `json:"Actual Rows"`
+		Loops   float64 `json:"Actual Loops"`
+		Dropped float64 `json:"Rows Removed by Filter"`
+		Plans   []node
+	}
+	var out []struct{ Plan node }
+	if err := json.Unmarshal(plan, &out); err != nil || len(out) != 1 {
+		t.Fatalf("%v: %s", err, plan)
+	}
+	n := 0.0
+	var walk func(x node)
+	walk = func(x node) {
+		if x.Table != "" {
+			n += (x.Rows + x.Dropped) * x.Loops
+		}
+		for _, y := range x.Plans {
+			walk(y)
+		}
+	}
+	walk(out[0].Plan)
+	return int(n)
+}
+
+// longChats gives thirty of the store's conversations 1,700 messages each,
+// and one 60, and twenty of the platform's the same: with all of them short
+// a query that goes through the conversation once for each of its messages
+// looks like a good one (docs/IM_PERF_DESIGN.md LT5).
+func longChats(t *testing.T, pool *pgxpool.Pool, branchID int64) {
+	t.Helper()
+	ctx := context.Background()
+	c, err := pool.Acquire(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Release()
+	for _, sql := range []string{
+		`SET session_replication_role = replica`,
+		`INSERT INTO chat_messages (thread_id, sender, staff_user_id, kind, body, im_msg_id, client_msg_id, sent_at)
+			SELECT t.id, CASE WHEN i % 2 = 0 THEN 'store' ELSE 'customer' END, CASE WHEN i % 2 = 0 THEN (SELECT min(id) FROM users) END, 'text', 'Message number ' || i,
+				'im-long-' || t.customer_id || '-' || i, 'long-' || t.customer_id || '-' || i, now() - (1701 - i) * interval '10 minutes'
+			FROM chat_threads t, LATERAL generate_series(1, CASE WHEN t.customer_id = 100031 THEN 60 ELSE 1700 END) i
+			WHERE t.customer_id BETWEEN 100001 AND 100031 ORDER BY i, t.id`,
+		`INSERT INTO support_threads (party, customer_id, last_at) SELECT 'c_' || c, c, now() - (c - 100000) * interval '1 hour' FROM generate_series(100001, 100031) c`,
+		`INSERT INTO support_messages (thread_id, sender, staff_user_id, kind, body, im_msg_id, client_msg_id, sent_at)
+			SELECT t.id, CASE WHEN i % 2 = 0 THEN 'platform' ELSE 'customer' END, CASE WHEN i % 2 = 0 THEN (SELECT min(id) FROM users) END, 'text', 'Message number ' || i,
+				'im-desk-' || t.customer_id || '-' || i, 'desk-' || t.customer_id || '-' || i, now() - (1701 - i) * interval '10 minutes'
+			FROM support_threads t, LATERAL generate_series(1, CASE WHEN t.customer_id = 100031 THEN 60 ELSE 1700 END) i
+			WHERE t.customer_id BETWEEN 100012 AND 100031 OR t.customer_id = 100001 ORDER BY i, t.id`,
+		`SET session_replication_role = DEFAULT`,
+		`ANALYZE`,
+	} {
+		if _, err := c.Exec(ctx, sql); err != nil {
+			t.Fatalf("%v\n%s", err, sql)
+		}
+	}
 }

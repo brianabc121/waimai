@@ -428,6 +428,8 @@ docker compose exec postgres psql -U waimai -c 'SHOW jit'    # 要显示 on
 
 **慢查询。** 平台后台“系统 → 慢查询”列出数据库花时间最多的 20 条查询，用来决定下一步优化哪里。它靠 PostgreSQL 自带的 `pg_stat_statements`：自带的容器已经打开；托管数据库要在控制台把 `pg_stat_statements` 加进 `shared_preload_libraries`（多数云厂商默认就有），重启数据库，再跑一次 `docker compose up -d migrate`。统计里只有查询的写法，具体的值都换成 `$1`、`$2`，不含顾客资料；没打开也不影响其他功能。同一页下面列出最大的 12 张数据表和一个月来长了多少；某张表比 `PG_CACHE_SIZE` 还大，或者单店、连锁、订单总数到了 docs/RECOMPUTE_DESIGN.md 写的条件，“Worker 和任务”页会提示。
 
+**查询时限。** 网站接口（api）的一条查询最多跑 30 秒，到点由数据库停下，免得一条跑飞的查询占住连接，拖得谁都打不开；导出文件和平台管理员手动点的操作放宽到 2 分钟。后台任务（worker）、升级和备份不受影响，也不用在数据库里另外设。被停下的在平台后台首页“数据库”那张卡上看得到次数，“API 监控 → 错误”里编号是 `DB_TIMEOUT`，日志里搜 `a query was stopped` 能看到是哪条查询，把它发给开发改（docs/IM_PERF_DESIGN.md LT4）。`DATABASE_URL` 经过事务级连接池时，进程自己不设时限，请在连接池里设（PgBouncer 的 `query_timeout`，注意它对 worker 也有效，别小于 600 秒）。
+
 ## 11. 常见问题
 
 | 现象 | 排查 |

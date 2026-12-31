@@ -254,8 +254,9 @@ func (a *App) supportCheck(ctx context.Context, h ChatIn) error {
 		}
 	}
 	var recent int
-	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM support_messages s JOIN support_threads t ON t.id=s.thread_id
-		WHERE t.party=$1 AND s.sender=$2 AND s.sent_at > now() - interval '1 minute'`, m.party, m.sender).Scan(&recent); err != nil {
+	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM (SELECT m.sender, m.sent_at FROM support_messages m
+			WHERE `+inThread("m.thread_id", `(SELECT t.id FROM support_threads t WHERE t.party=$1)`)+` ORDER BY m.thread_id DESC, m.id DESC LIMIT $3) m
+		WHERE m.sender=$2 AND m.sent_at > now() - interval '1 minute'`, m.party, m.sender, chatRate*rateLook).Scan(&recent); err != nil {
 		return err
 	}
 	if recent >= chatRate {

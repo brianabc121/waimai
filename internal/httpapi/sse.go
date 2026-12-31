@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -167,6 +168,9 @@ type Hub struct {
 	lately    []heardHint
 	dropped   time.Time
 	listening bool
+	// came counts the notifications that arrived, for the back office's
+	// front page (docs/IM_PERF_DESIGN.md LT4, LT16)
+	came atomic.Int64
 	// after quiet without a notification the listener asks whether its
 	// connection is alive, and gives it answer to say so
 	quiet, answer time.Duration
@@ -227,6 +231,9 @@ func (h *Hub) beat(s *subscription) string {
 	defer h.mu.Unlock()
 	return fmt.Sprintf(`{"n":%d,"hears":%t}`, s.n, h.listening)
 }
+
+// Came is how many notifications this process has heard since it started.
+func (h *Hub) Came() int64 { return h.came.Load() }
 
 func (h *Hub) listens(on bool) {
 	h.mu.Lock()
@@ -368,6 +375,7 @@ func (h *Hub) listenOnce(ctx context.Context, url string) error {
 		n, err := conn.WaitForNotification(wait)
 		done()
 		if n != nil {
+			h.came.Add(1)
 			var ev app.Event
 			if json.Unmarshal([]byte(n.Payload), &ev) == nil {
 				h.publish(ev, false)

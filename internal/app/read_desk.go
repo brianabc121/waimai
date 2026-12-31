@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // 聊天已读/未读第二批 (docs/READ_RECEIPT_DESIGN.md §6.1, §6.2): at a store,
@@ -60,16 +62,42 @@ type DeskSeen struct {
 // deskSeenSQL finds, in each conversation where says, the other side's last
 // message that asks for something (not a sticker, not taken back, not one
 // the message assistant took), and the team's first step that reached it.
+// Whether someone answered since is asked apart, of the few that may wait
+// (deskAnswered).
 func deskSeenSQL(d deskConv, where string) string {
-	return fmt.Sprintf(`SELECT t.id, x.id, x.sent_at, r.at, COALESCE(NULLIF(u.display_name,''), u.username, ''),
-			EXISTS (SELECT 1 FROM %[2]s a WHERE a.thread_id = t.id AND a.id > x.id AND %[4]s), t.%[5]s >= x.id
+	return fmt.Sprintf(`SELECT t.id, x.id, x.sent_at, r.at, COALESCE(NULLIF(u.display_name,''), u.username, ''), t.%[4]s >= x.id
 		FROM %[1]s t
 		CROSS JOIN LATERAL (SELECT m.id, m.sent_at FROM %[2]s m WHERE m.thread_id = t.id AND %[3]s AND NOT m.quiet
 			AND m.recalled_at IS NULL AND m.kind <> 'sticker' ORDER BY m.id DESC LIMIT 1) x
-		JOIN LATERAL (SELECT r.at, r.by_user FROM im_reads r WHERE r.kind = '%[6]s' AND r.thread_id = t.id AND r.side = '%[7]s'
+		JOIN LATERAL (SELECT r.at, r.by_user FROM im_reads r WHERE r.kind = '%[5]s' AND r.thread_id = t.id AND r.side = '%[6]s'
 			AND r.to_id >= x.id ORDER BY r.to_id, r.at LIMIT 1) r ON true
 		LEFT JOIN users u ON u.id = r.by_user
-		WHERE `, d.threads, d.msgs, d.theirs, d.ours, d.skip, d.kind, d.side) + where
+		WHERE `, d.threads, d.msgs, d.theirs, d.skip, d.kind, d.side) + where
+}
+
+// deskAnswered takes from waiting (by conversation: the message it may wait
+// on) those the team answered since. An EXISTS a row in deskSeenSQL asked it
+// of every conversation, the answered and the week-old ones too, and was
+// guessed at so much that the database compiled the query first
+// (docs/IM_PERF_DESIGN.md LT3).
+func (a *App) deskAnswered(ctx context.Context, d deskConv, waiting map[int64]*DeskSeen) error {
+	if len(waiting) == 0 {
+		return nil
+	}
+	threads, msgs := make([]int64, 0, len(waiting)), make([]int64, 0, len(waiting))
+	for id, s := range waiting {
+		threads, msgs = append(threads, id), append(msgs, s.ID)
+	}
+	rows, err := a.DB.Query(ctx, fmt.Sprintf(`SELECT w.thread FROM unnest($1::bigint[], $2::bigint[]) w(thread, msg)
+		CROSS JOIN LATERAL (SELECT 1 FROM %s a WHERE a.thread_id = w.thread AND a.id > w.msg AND %s LIMIT 1) y`, d.msgs, d.ours), threads, msgs)
+	if err != nil {
+		return err
+	}
+	answered, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	for _, id := range answered {
+		delete(waiting, id)
+	}
+	return err
 }
 
 // deskSeen is who saw the other side's last message in the conversations
@@ -81,24 +109,34 @@ func (a *App) deskSeen(ctx context.Context, d deskConv, b *Branch, where string,
 		return nil, err
 	}
 	defer rows.Close()
-	out := map[int64]*DeskSeen{}
+	out, waiting := map[int64]*DeskSeen{}, map[int64]*DeskSeen{}
 	now := time.Now()
 	for rows.Next() {
 		var id int64
 		var s DeskSeen
 		var sent time.Time
-		var answered, skipped bool
-		if err := rows.Scan(&id, &s.ID, &sent, &s.At, &s.By, &answered, &skipped); err != nil {
+		var skipped bool
+		if err := rows.Scan(&id, &s.ID, &sent, &s.At, &s.By, &skipped); err != nil {
 			return nil, err
 		}
-		if !answered && !skipped && now.Sub(sent) < waitWithin {
-			if n := openMinutes(b, s.At, now); n >= int(waitAfter/time.Minute) {
-				s.Waiting = n
-			}
-		}
 		out[id] = &s
+		// (openMinutes counts a minute that has begun)
+		if !skipped && now.Sub(sent) < waitWithin && now.Sub(s.At) > waitAfter-time.Minute {
+			waiting[id] = &s
+		}
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if err := a.deskAnswered(ctx, d, waiting); err != nil {
+		return nil, err
+	}
+	for _, s := range waiting {
+		if n := openMinutes(b, s.At, now); n >= int(waitAfter/time.Minute) {
+			s.Waiting = n
+		}
+	}
+	return out, nil
 }
 
 // openMinutes is how many minutes from from to to the store was open; the

@@ -20,7 +20,9 @@ func SetPoolWaits(open, push, stuckFor time.Duration) (back func()) {
 // around the metrics middleware.
 var (
 	RequestID = requestID
-	Fail      = fail
+	// LongQueries gives an export more time in the database (export.go)
+	LongQueries = longQueries
+	Fail        = fail
 )
 
 func (s *Server) MetricsMiddleware() gin.HandlerFunc { return s.metrics }

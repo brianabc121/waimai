@@ -13,6 +13,9 @@ type Config struct {
 	Addr              string
 	DatabaseURL       string
 	ListenDatabaseURL string // direct (non-pooled) connection: LISTEN and migrations
+	// Pooled: DATABASE_URL goes through a transaction-mode pooler (a direct
+	// address was given beside it)
+	Pooled bool
 	// DBMaxConns is how many connections each process (api, worker) may open
 	// (DB_MAX_CONNS, 20 when unset or not a number; docs/DEPLOY.md §10.5).
 	// pool_max_conns in DATABASE_URL wins over it.
@@ -423,7 +426,7 @@ func Load() Config {
 	// DIRECT_DATABASE_URL (older name: LISTEN_DATABASE_URL) is only needed when
 	// DATABASE_URL goes through a transaction-mode pooler.
 	c.ListenDatabaseURL = env("DIRECT_DATABASE_URL", env("LISTEN_DATABASE_URL", c.DatabaseURL))
-	if c.ListenDatabaseURL != c.DatabaseURL {
+	if c.Pooled = c.ListenDatabaseURL != c.DatabaseURL; c.Pooled {
 		c.DatabaseURL = PoolerSafe(c.DatabaseURL)
 	}
 	c.MigrateDatabaseURL = env("MIGRATE_DATABASE_URL", c.ListenDatabaseURL)

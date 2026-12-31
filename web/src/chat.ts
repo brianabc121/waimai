@@ -364,8 +364,8 @@ export function describeChat(code: string): string {
 }
 
 // history returns one page of a conversation, oldest first; `before` is the
-// id of the oldest message already shown.
-export async function history(branchId: Side, peer: string, before = ''): Promise<{ list: ChatMsg[]; end: boolean }> {
+// server's number of the oldest message already shown.
+export async function history(branchId: Side, peer: string, before = 0): Promise<{ list: ChatMsg[]; end: boolean }> {
   await connect(branchId)
   const r = await get<{ list: Wire[]; end: boolean }>(msgsPath(branchId, peer) + query({ before, tl: trFor() })).catch(e => { throw ownError(e) })
   noteSeq(peer, r.list); watch(peer)

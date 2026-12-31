@@ -214,10 +214,10 @@ function dropOut(m: ChatMsg) {
 let readingEarlier: Promise<void> | null = null
 function earlier(): Promise<void> {
   return readingEarlier ??= (async () => {
-    const first = list.value[0]
+    const first = list.value.find(m => m.seq)
     if (!first || end.value) return
     try {
-      const r = await history(props.branchId, props.peer, first.id)
+      const r = await history(props.branchId, props.peer, first.seq)
       list.value = [...r.list.filter(m => !list.value.some(x => x.id === m.id)), ...list.value]; end.value = r.end
     } catch (e) { error.value = (e as Error).message }
   })().finally(() => { readingEarlier = null })

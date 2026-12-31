@@ -243,15 +243,26 @@ func (c *chatConv) account(sender string) string {
 const chatPage = 30
 
 // ChatQuery is which messages a page asks for: the latest, those before the
-// message Before names (an id the page knows it by), those after the number
-// After, or the one message ID names (it changed: recalled, reacted to).
+// number Before, those after the number After, or the one message ID names
+// (it changed: recalled, reacted to).
 type ChatQuery struct {
-	Before string
+	Before int64
 	After  int64
 	ID     string
 	// Lang: show the translations into it of what the other side wrote, those
 	// the reader asked for ("": none, §6.13)
 	Lang string
+}
+
+// inThread keeps a query to one conversation when it takes the last (or
+// first) few of its messages, together with ORDER BY col, id. Said as
+// "col = thread" and ORDER BY id, the database may instead walk the messages
+// of all conversations by id until it has enough of this one's, which for a
+// short conversation is all of them; a range of one value and the order of
+// (thread, id) leave it only the index that has them side by side
+// (docs/IM_PERF_DESIGN.md LT1).
+func inThread(col, thread string) string {
+	return col + " >= " + thread + " AND " + col + " <= " + thread
 }
 
 // ChatMessages reads a page of the conversation between self and peer, oldest
@@ -261,15 +272,22 @@ func (a *App) ChatMessages(ctx context.Context, self, peer string, q ChatQuery) 
 	if err != nil {
 		return nil, false, err
 	}
-	msgs, kind := "chat_messages", "store"
-	table, where, args := "chat_messages m JOIN chat_threads t ON t.id=m.thread_id", "t.customer_id=$1 AND t.branch_id=$2", []any{c.customerID, c.branchID}
-	if k, _ := imParty(self); k == "customer" && !c.support {
-		// what came before the customer removed the conversation is gone for them
-		where += " AND m.sent_at > COALESCE(t.customer_hidden_at, '-infinity')"
+	// the conversation is looked up once, in a query of its own inside this
+	// one: its messages are then read off (thread_id, id) from either end,
+	// however many there are (inThread)
+	msgs, kind, args := "chat_messages", "store", []any{c.customerID, c.branchID}
+	thread := func(col string) string {
+		return `(SELECT t.` + col + ` FROM chat_threads t WHERE t.customer_id=$1 AND t.branch_id=$2)`
 	}
 	if c.support {
-		msgs, kind = "support_messages", "support"
-		table, where, args = "support_messages m JOIN support_threads t ON t.id=m.thread_id", "t.party=$1 AND $2::bigint = $2", []any{c.party, int64(0)}
+		msgs, kind, args = "support_messages", "support", []any{c.party}
+		thread = func(col string) string { return `(SELECT t.` + col + ` FROM support_threads t WHERE t.party=$1)` }
+	}
+	arg := func(v any) string { args = append(args, v); return "$" + strconv.Itoa(len(args)) }
+	table, where := msgs+" m", inThread("m.thread_id", thread("id"))
+	if k, _ := imParty(self); k == "customer" && !c.support {
+		// what came before the customer removed the conversation is gone for them
+		where += " AND m.sent_at > COALESCE(" + thread("customer_hidden_at") + ", '-infinity')"
 	}
 	cols := `m.id, COALESCE(NULLIF(m.client_msg_id, ''), m.im_msg_id), m.sender, m.kind, m.body, COALESCE(m.order_id, 0), m.sent_at, m.bot,
 		COALESCE(m.ex::text, ''), m.recalled_at IS NOT NULL,
@@ -288,21 +306,20 @@ func (a *App) ChatMessages(ctx context.Context, self, peer string, q ChatQuery) 
 	case q.ID != "":
 		// the message with that server id, else the first with that
 		// client id: either side makes its own, and a later copy of one
-		// does not stand for it (review 5b80f72 B19-6)
-		where += ` AND m.id = (SELECT x.id FROM ` + msgs + ` x WHERE x.thread_id = m.thread_id AND (x.client_msg_id = $3 OR x.im_msg_id = $3)
-			ORDER BY (x.im_msg_id = $3) DESC, x.id LIMIT 1)`
-		args = append(args, q.ID)
+		// does not stand for it (review 5b80f72 B19-6). The second is only
+		// looked for when the first finds none, and either once, not for
+		// each message of the conversation
+		id := arg(q.ID)
+		where += ` AND m.id = COALESCE((SELECT x.id FROM ` + msgs + ` x WHERE x.im_msg_id = ` + id + ` AND x.thread_id = ` + thread("id") + `),
+			(SELECT x.id FROM ` + msgs + ` x WHERE ` + inThread("x.thread_id", thread("id")) + ` AND x.client_msg_id = ` + id + ` ORDER BY x.thread_id, x.id LIMIT 1))`
 		limit = 1
 	case q.After > 0:
-		where += " AND m.id > $3"
-		args = append(args, q.After)
+		where += " AND m.id > " + arg(q.After)
 		order, limit = "ASC", 200
-	case q.Before != "":
-		where += ` AND m.id < COALESCE((SELECT x.id FROM ` + msgs + ` x
-			WHERE x.thread_id = m.thread_id AND (x.client_msg_id = $3 OR x.im_msg_id = $3) ORDER BY (x.im_msg_id = $3) DESC, x.id LIMIT 1), 0)`
-		args = append(args, q.Before)
+	case q.Before > 0:
+		where += " AND m.id < " + arg(q.Before)
 	}
-	rows, err := a.DB.Query(ctx, fmt.Sprintf(`SELECT %s FROM %s WHERE %s ORDER BY m.id %s LIMIT %d`, cols, table, where, order, limit+1), args...)
+	rows, err := a.DB.Query(ctx, fmt.Sprintf(`SELECT %s FROM %s WHERE %s ORDER BY m.thread_id %[4]s, m.id %[4]s LIMIT %[5]d`, cols, table, where, order, limit+1), args...)
 	if err != nil {
 		return nil, false, err
 	}
