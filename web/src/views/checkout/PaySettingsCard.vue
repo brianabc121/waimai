@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // The store's payment methods and discount reasons (docs/CHECKOUT_DISCOUNT_DESIGN.md §6.1).
 import { onMounted, reactive, ref } from 'vue'
-import { ApiError, get, put } from '../../api'
+import { ApiError, get, once, put } from '../../api'
 import { money, t } from '../../i18n'
 import '../../cash'
 import '../../change'
@@ -22,7 +22,7 @@ function load(o: PayOptions) {
 onMounted(async () => { try { load(await get<PayOptions>(`/merchant/branches/${props.branchId}/pay-options`)) } catch (e) { error.value = (e as Error).message } })
 // the head office may lock the payment methods (docs/CHAIN_DESIGN.md §13); the reasons stay the store's
 const locked = ref(false)
-onMounted(() => { void get<StoreHQSettings>(`/merchant/branches/${props.branchId}/hq-settings`).then(x => { locked.value = !!x.locks.pay }).catch(() => null) })
+onMounted(() => { void once<StoreHQSettings>(`/merchant/branches/${props.branchId}/hq-settings`).then(x => { locked.value = !!x.locks.pay }).catch(() => null) })
 function toggle(id: number) { f.off = f.off.includes(id) ? f.off.filter(x => x !== id) : [...f.off, id] }
 async function save() {
   error.value = ''; saved.value = false

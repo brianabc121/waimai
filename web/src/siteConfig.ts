@@ -2,7 +2,7 @@
 // sandbox), asked once a visit however many parts of the page want it.
 import { get } from './api'
 
-export interface SiteConfig { maps_key?: string; sandbox?: boolean; helper?: Record<string, boolean>; helper_look?: string }
+export interface SiteConfig { maps_key?: string; push_key?: string; sandbox?: boolean; helper?: Record<string, boolean>; helper_look?: string }
 let asked: Promise<SiteConfig> | null = null
 export function siteConfig(): Promise<SiteConfig> {
   // one that failed is asked again by the next

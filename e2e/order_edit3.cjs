@@ -39,8 +39,8 @@ async function login(page, user) {
   await page.waitForURL(u => !/\/login$/.test(u.pathname))
 }
 const shot = (page, name, full = false) => page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: full })
-const priceIs = (page, no, want) => page.waitForFunction(([no, want]) => [...document.querySelectorAll('.ord')].some(e => e.textContent.includes(no) &&
-  Number(e.querySelector('.order-amount')?.textContent.replace(/[^\d.]/g, '')) === want), [no, want], { timeout: 15000 })
+const priceIs = (page, row, want) => page.waitForFunction(([row, want]) =>
+  Number(document.querySelector(row)?.querySelector('.order-amount')?.textContent.replace(/[^\d.]/g, '')) === want, [row, want], { timeout: 15000 })
 
 // ---- the customer orders in 马卡蒂 CBD ----
 const cust = await open({ width: 390, height: 844 })
@@ -74,13 +74,18 @@ step('before the store accepts it: unit 8B → 10F and the note 少冰, at once'
 const desk = await open({ width: 1440, height: 900 })
 await login(desk, 'owner1')
 await desk.goto(BASE + '/merchant/orders')
-await desk.click(`.ord:has-text("${orderNo}")`)
+// its row by the order itself: the numbers begin again each day, and a run over midnight has yesterday's
+// Hippo-3 on the desk too (CI, 2026-12-31)
+await desk.waitForSelector(`.ord:has-text("${orderNo}")`)
+const orderID = Math.max(...await desk.locator(`.ord:has-text("${orderNo}")`).evaluateAll(l => l.map(e => Number(e.dataset.order))))
+const row = `.ord[data-order="${orderID}"]`
+await desk.click(row)
 await desk.waitForSelector('.detail:has-text("10F")')
-const before = amount(await desk.locator(`.ord:has-text("${orderNo}") .order-amount`).innerText())
+const before = amount(await desk.locator(`${row} .order-amount`).innerText())
 await desk.click('.detail button:has-text("接单")')
 await desk.waitForSelector(tid('oe-open-place'))
 // the customer's page asks once the store has the order: wait for it accepted
-await desk.waitForSelector(`.ord:has-text("${orderNo}"):has-text("已接单")`)
+await desk.waitForSelector(`${row}:has-text("已接单")`)
 step(`the desk sees 10F and accepts it (${before})`)
 
 // ---- after: a new address in another area is a request with the money ----
@@ -112,7 +117,7 @@ expect(!(await cust.locator(tid('act-self-edit')).count()), 'one request at a ti
 step(`the customer asks for 萨尔塞多村: ₱49 → ₱69, ${before} → ${before + 20}, waiting for the store`)
 
 // ---- the desk turns it down: too far ----
-await desk.waitForSelector(`.ord:has-text("${orderNo}") ${tid('change-request-tag')}`, { timeout: 15000 })
+await desk.waitForSelector(`${row} ${tid('change-request-tag')}`, { timeout: 15000 })
 await desk.waitForSelector(`${tid('change-request-zone')}:has-text("萨尔塞多村")`)
 const asked = await desk.locator(tid('change-request-money')).innerText()
 expect(asked.includes('69') && asked.includes(String(before + 20)), `the desk sees the money: ${asked}`)
@@ -168,7 +173,7 @@ await desk.route(slowAnswer, async r => {
 await desk.click(tid('change-request-accept'))
 await desk.waitForSelector(`${tid('oe-done')}:has-text("已同意")`)
 await desk.unroute(slowAnswer)
-await priceIs(desk, orderNo, before + 20)
+await priceIs(desk, row, before + 20)
 await desk.waitForSelector('.detail:has-text("3F")')
 step(`the desk accepts: the order goes to 萨尔塞多村 at ${before + 20}`)
 

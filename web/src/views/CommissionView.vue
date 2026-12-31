@@ -51,7 +51,7 @@ async function load() {
     if (!rules.value) rules.value = JSON.parse(JSON.stringify(x.settings))
   } catch (e) { if (fresh()) error.value = packErr(e) }
 }
-onMounted(() => { choose('month'); void load() })
+onMounted(() => { choose('month') }) // the days set, the watch below reads them
 watch([from, to], () => { void load() })
 
 const cur = computed(() => r.value?.currency ?? 'PHP')

@@ -49,7 +49,23 @@ if (typeof window !== 'undefined') {
 }
 const active = () => Date.now() - touched < 10 * 60 * 1000 ? '1' : '0'
 
+// once: what several parts of a page read as it opens (the frame, the page, a
+// card of it) is asked for one time: a read begun less than two seconds ago
+// answers whoever asks next. A write from this page ends that, so nobody is
+// given what was so before it (docs/MERCHANT_PERF_DESIGN.md SD10).
+const reads = new Map<string, { at: number; p: Promise<unknown> }>()
+export function once<T = any>(path: string): Promise<T> {
+  const had = reads.get(path)
+  if (had && Date.now() - had.at < 2000) return had.p as Promise<T>
+  const p = api<T>('GET', path)
+  const mine = { at: Date.now(), p }
+  reads.set(path, mine)
+  p.catch(() => { if (reads.get(path) === mine) reads.delete(path) }) // one that failed is asked again
+  return p
+}
+
 export async function api<T = any>(method: string, path: string, body?: unknown, headers: Record<string, string> = {}, why = true, head?: (h: Headers) => void): Promise<T> {
+  if (method !== 'GET') reads.clear()
   if (method === 'GET') path = withParams(path, viewParams(path))
   if (method !== 'GET' && body !== undefined) {
     const z = await fixZawgyi(path, body)
@@ -66,6 +82,8 @@ export async function api<T = any>(method: string, path: string, body?: unknown,
     })
   } catch {
     throw new ApiError(0, 'NETWORK', 'network error')
+  } finally {
+    if (method !== 'GET') reads.clear() // what was read while it was under way may be from before it
   }
   // what time the server has (serverClock.ts)
   heard(res.headers.get('Date'), res.headers.get('Age'))

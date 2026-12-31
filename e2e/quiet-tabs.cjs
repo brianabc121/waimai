@@ -107,8 +107,8 @@ for (let i = 1; i <= 3; i++) {
   await until('turn ' + i, () => deskAsked.count(/\/badges\?/) === 1)
   turns.push(new URL('http://x' + deskAsked.take().find(x => /\/badges\?/.test(x))).searchParams.get('parts'))
 }
-expect(turns[0] === 'chat' && turns[1] === 'chat' && turns[2] === 'chat,groups,checklists,requests,mine', 'the turns: ' + turns.join(' | '))
-step('one timer: the chats every 20 s, the groups, checklists and requests every minute')
+expect(turns[0] === 'chat' && turns[1] === 'chat,fees' && turns[2] === 'chat,groups,checklists,requests,mine', 'the turns: ' + turns.join(' | '))
+step('one timer: the chats every 20 s, the platform\'s fees every 40, the groups, checklists and requests every minute')
 
 // ---- out of sight ----
 await desk.mouse.click(700, 5) // sound needs a tap on the page first

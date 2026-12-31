@@ -57,10 +57,10 @@ async function loadOne() {
 }
 async function load() { await Promise.all([loadList(), loadOne()]) }
 onMounted(() => {
-  void load()
+  // the list itself is read by useLive as the page opens
   storeHomeLicenses(bid).then(l => { agents.value = l.agents }).catch(() => null)
 })
-useLive(() => `/merchant/branches/${bid}/events`, load, { quiet: true })
+useLive(() => `/merchant/branches/${bid}/events`, load, { quiet: true, aside: true })
 watch([code, agent], () => { void router.replace({ query: { ...route.query, code: code.value || undefined, agent: agent.value || undefined } }); void loadList() })
 watch(openId, id => { void router.replace({ query: { ...route.query, t: id || undefined } }); void loadOne().then(loadList) })
 

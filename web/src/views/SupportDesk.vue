@@ -29,7 +29,7 @@ async function load() {
   try { info.value = await storeSupport(bid) } catch (e) { error.value = (e as Error).message }
 }
 // the store's events also say when the platform has read or answered
-useLive(() => `/merchant/branches/${bid}/events`, load, { quiet: true })
+useLive(() => `/merchant/branches/${bid}/events`, load, { quiet: true, aside: true })
 onMounted(async () => {
   try { await connect(`desk:${bid}`) } catch (e) {
     const code = (e as { code?: string }).code

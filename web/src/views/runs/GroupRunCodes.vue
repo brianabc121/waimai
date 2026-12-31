@@ -45,7 +45,7 @@ async function load() {
 }
 onMounted(async () => {
   try {
-    const [m, d] = await Promise.all([get<{ branch: Branch }>(`/merchant/branches/${bid}/menu`), deskGroups(bid).catch(() => null)])
+    const [m, d] = await Promise.all([get<{ branch: Branch }>(`/merchant/branches/${bid}/setup`), deskGroups(bid).catch(() => null)])
     branch.value = m.branch
     groups.value = (d?.groups ?? []).filter(g => g.status === 'active' && !g.meetup) // a plan goes to none of a meetup's
     void payCodes(bid).then(c => { codes.value = c.filter(x => x.file_id) }).catch(() => null)

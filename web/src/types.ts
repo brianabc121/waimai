@@ -132,6 +132,9 @@ export interface LineNoteTag { id: number; group: string; name: string; group_tr
 // A note for the whole order as a store offers it: tags only, the words go
 // into the order's note.
 export interface OrderNote extends NoteGroup { modes: OrderNoteMode[] }
+// the goods by name alone, for pages that only pick one (GET …/good-names)
+export interface GoodName { id: number; code: string; name: string; name_en: string; price: number; kind: string; image_url: string; published: boolean }
+export interface GoodNames { id: number; name: string; name_en: string; items: GoodName[] }
 export interface Category { id: number; name: string; name_en: string; sort: number; required?: boolean; items: Item[]; name_tr?: string }
 // How many of an item may be bought: on one order, by one customer in a day.
 export interface ItemLimit { item_id: number; per_order?: number; per_day?: number }

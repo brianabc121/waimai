@@ -103,6 +103,14 @@ func TestQueryCosts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// and without autovacuum (once a minute): when it came by between two of the inserts below, the posts lay in
+	// another order on disk and the feed's costliest query was guessed at 11,450 instead of 8,880 (CI, 2026-12-31)
+	if _, err := pool.Exec(ctx, `DO $$ DECLARE r record; BEGIN
+		FOR r IN SELECT c.oid::regclass AS tbl FROM pg_class c WHERE c.relkind = 'r' AND c.relnamespace = 'public'::regnamespace LOOP
+			EXECUTE format('ALTER TABLE %s SET (autovacuum_enabled = false)', r.tbl);
+		END LOOP; END $$`); err != nil {
+		t.Fatal(err)
+	}
 	wasApp, wasServer := a, server
 	t.Cleanup(func() { a, server = wasApp, wasServer; pool.Close() })
 	a = app.New(pool, "test-secret")

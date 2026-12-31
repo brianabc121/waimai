@@ -70,7 +70,7 @@ const periodText = computed(() => preset.value === 'today' ? t('att.today') : pr
 const range = () => `from=${from.value}&to=${to.value}` + (shift.value ? `&shift=${encodeURIComponent(shift.value)}` : '')
 let seq = 0
 async function load() {
-  if (!from.value) choose('today')
+  if (!from.value) { choose('today'); return } // the watch below reads the days set here
   if (from.value > to.value) return
   const mine = ++seq, asked = range()
   try {
@@ -84,8 +84,11 @@ async function load() {
       if (range() !== asked) return
     }
     report.value = r; error.value = ''
-    if (who.value === null || !r.people.some(p => p.id === who.value)) who.value = r.people.find(p => p.id !== 0)?.id ?? r.people[0]?.id ?? null
-    await loadDetail()
+    const has = who.value !== null && r.people.some(p => p.id === who.value)
+    const next = has ? who.value : r.people.find(p => p.id !== 0)?.id ?? r.people[0]?.id ?? null
+    // another person: the watch below reads theirs
+    if (next !== who.value) who.value = next
+    else await loadDetail()
   } catch (e) { if (mine === seq) error.value = (e as Error).message }
 }
 let dseq = 0

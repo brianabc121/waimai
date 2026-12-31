@@ -3,7 +3,7 @@
 // done from the store's own data; this keeps what it last said, for the
 // guide page, the side menu and the order desk's card.
 import { reactive } from 'vue'
-import { get, post } from './api'
+import { once, post } from './api'
 import type { StorePrep } from './prep'
 
 export interface GuideStep {
@@ -24,7 +24,7 @@ export interface Onboarding {
 export const guide = reactive<{ branch: number; info: Onboarding | null }>({ branch: 0, info: null })
 
 export async function loadGuide(branch: number): Promise<Onboarding | null> {
-  const info = await get<Onboarding>(`/merchant/branches/${branch}/onboarding`).catch(() => null)
+  const info = await once<Onboarding>(`/merchant/branches/${branch}/onboarding`).catch(() => null)
   guide.branch = branch; guide.info = info
   return info
 }

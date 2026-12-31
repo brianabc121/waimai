@@ -45,6 +45,8 @@ type RiderChatFilter struct {
 	Missed   bool
 	Reported bool
 	RiderID  int64
+	// Counts: also how many of the store's (of Brands) are in each state
+	Counts bool
 	Page
 }
 
@@ -56,6 +58,17 @@ type RiderChatList struct {
 	Riders []RiderChatPeerRef `json:"riders,omitempty"`
 	// Reported counts the conversations with a complaint not dealt with yet.
 	Reported int `json:"reported"`
+	// Counts are of all the store's conversations, whatever the filter
+	// (RiderChatFilter.Counts).
+	Counts *RiderChatCounts `json:"counts,omitempty"`
+}
+
+// RiderChatCounts is how many conversations are going on (or still open),
+// are closed, and had a call nobody answered.
+type RiderChatCounts struct {
+	Active int `json:"active"`
+	Closed int `json:"closed"`
+	Missed int `json:"missed"`
 }
 
 // RiderChatPeerRef names a rider in a filter.
@@ -142,6 +155,18 @@ func (a *App) StoreRiderChats(ctx context.Context, f RiderChatFilter) (*RiderCha
 	out, err := a.riderChatList(ctx, f)
 	if err != nil {
 		return nil, err
+	}
+	if f.Counts {
+		n := RiderChatCounts{}
+		if err := a.DB.QueryRow(ctx, `SELECT count(*) FILTER (WHERE t.ended_at IS NULL OR t.ended_at > now() - make_interval(secs => $1::float8)),
+				count(*) FILTER (WHERE t.ended_at <= now() - make_interval(secs => $1::float8)),
+				count(*) FILTER (WHERE EXISTS (SELECT 1 FROM rider_messages m WHERE m.order_id=t.order_id AND m.kind='call' AND m.body IN ('missed','busy','cancelled')))
+			FROM rider_threads t JOIN orders o ON o.id=t.order_id
+			WHERE t.branch_id=$2 AND ($3::bigint[] IS NULL OR o.brand_id = ANY($3))`, a.riderChatWindow().Seconds(), f.BranchID, f.Brands).
+			Scan(&n.Active, &n.Closed, &n.Missed); err != nil {
+			return nil, err
+		}
+		out.Counts = &n
 	}
 	rows, err := a.DB.Query(ctx, `SELECT DISTINCT u.id, COALESCE(NULLIF(u.display_name, ''), u.username)
 		FROM (SELECT rider_id FROM rider_threads WHERE branch_id=$1 UNION SELECT r.rider_id FROM rider_thread_riders r JOIN rider_threads t ON t.order_id=r.order_id WHERE t.branch_id=$1) x

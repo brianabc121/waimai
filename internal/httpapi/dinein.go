@@ -25,6 +25,17 @@ func (s *Server) listTables(c *gin.Context) {
 		fail(c, err)
 		return
 	}
+	// the ordering desk, at each notice: the tables and which are held for a
+	// called queue number, nothing more (docs/MERCHANT_PERF_DESIGN.md SD16)
+	if c.Query("desk") == "1" {
+		holds, err := s.App.TableHolds(c, bid)
+		if err != nil {
+			fail(c, err)
+			return
+		}
+		c.JSON(200, gin.H{"tables": tables, "holds": holds})
+		return
+	}
 	recent, err := s.App.RecentBills(c, bid)
 	if err != nil {
 		fail(c, err)
@@ -516,19 +527,13 @@ func (s *Server) dineDesk(c *gin.Context) {
 		fail(c, err)
 		return
 	}
-	// Tables held for a called queue number (docs/QUEUE_DISPLAY_DESIGN.md §6.4).
-	holds, err := s.App.TableHolds(c, bid)
-	if err != nil {
-		fail(c, err)
-		return
-	}
 	// What staff often write by hand on each item (常写的).
 	usual, err := s.App.UsualNotes(c, bid)
 	if err != nil {
 		fail(c, err)
 		return
 	}
-	c.JSON(200, gin.H{"presets": p, "top": top, "holds": holds, "usual": usual})
+	c.JSON(200, gin.H{"presets": p, "top": top, "usual": usual})
 }
 
 func (s *Server) saveDinePresets(c *gin.Context) {

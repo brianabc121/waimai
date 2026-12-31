@@ -3,7 +3,7 @@
 // the merchant writes in, the languages customers get, whether translating
 // works, and the way to the table of all translations.
 import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { get, post, put } from '../api'
+import { once, post, put } from '../api'
 import { t } from '../i18n'
 import { LANGS } from '../langs'
 import { fmtDateTime } from './admin/util'
@@ -26,7 +26,7 @@ function take(m: LangsMeta) {
   if (m.pending) timer = window.setTimeout(() => { void load() }, 3000)
 }
 async function load() {
-  try { take(await get<LangsMeta>(`${props.base}/translations?scope=none`)) } catch (e) { error.value = (e as Error).message }
+  try { take(await once<LangsMeta>(`${props.base}/translations?scope=none`)) } catch (e) { error.value = (e as Error).message }
 }
 onMounted(load)
 onUnmounted(() => clearTimeout(timer))

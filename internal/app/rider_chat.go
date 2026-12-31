@@ -716,9 +716,10 @@ func (a *App) RiderChatSend(ctx context.Context, v RiderChatViewer, orderID int6
 	return &out, nil
 }
 
-// riderChatNotify tells the pages of both sides (and the order page) to read again.
+// riderChatNotify tells the pages of both sides (and the order page) to read
+// again, and the store's page of these conversations.
 func riderChatNotify(ctx context.Context, q Querier, t *riderThread) error {
-	return notify(ctx, q, Event{OrderID: t.OrderID, CustomerID: t.CustomerID, RiderIDs: []int64{t.RiderID}})
+	return notify(ctx, q, Event{OrderID: t.OrderID, CustomerID: t.CustomerID, RiderIDs: []int64{t.RiderID}, RiderTalk: t.BranchID})
 }
 
 // RiderChatRead moves the viewer's "read up to" forward to message to (0:

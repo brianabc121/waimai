@@ -392,6 +392,23 @@ await boss.locator(tid('rcd-welcome')).waitFor()
 await boss.locator(tid('rcd-tile-active')).waitFor() // the numbers are read after the page shows
 expect(await boss.locator(`${tid('rcd-welcome')} .dk-tile`).count() === 3, 'the empty side has three numbers')
 step('the owner opened the conversation from the order and read it; there is nowhere to write, and an order taker has no access')
+// a message while the page is open: the list says it at once, with one read of the
+// list; the order page of the same store reads nothing (docs/MERCHANT_PERF_DESIGN.md SD12)
+// the order page opened just now: one that has been open for five minutes reads everything again whatever happens
+await desk.goto(BASE + '/merchant/orders')
+await desk.waitForSelector('.ord')
+await desk.waitForTimeout(1500)
+const reads = []
+for (const [who, p] of [['boss', boss], ['desk', desk]]) p.on('request', r => {
+  const u = new URL(r.url())
+  if (/\/(orders|rider-chats)$/.test(u.pathname)) reads.push(`${who} ${u.pathname.split('/').pop()}`)
+})
+const later = '到路口了 ' + orderNo
+await rider.fill(tid('rc-input'), later)
+await rider.click(tid('rc-send'))
+await boss.locator(`${tid('rcd-row')}[data-order="${orderNo.replace(/^#/, '')}"]:has-text("${later}")`).waitFor({ timeout: 8000 })
+expect(reads.length && reads.every(r => r === 'boss rider-chats'), `only the rider chats page reads: ${reads}`)
+step('the rider wrote again: the list on the store\'s page says it at once, and the order page read nothing')
 
 // ---- the platform reads it, deals with the report and can stop the rider ----
 const plat = await open({ width: 1280, height: 800 })

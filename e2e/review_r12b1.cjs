@@ -89,7 +89,7 @@ const feeBook = async () => (await api(admin, 'GET', `/admin/fees/merchants/${mi
 
 try {
   // ---- a fee to waive: the demo store owes something ----
-  if ((await feeBook()).due < 100) await api(admin, 'POST', `/admin/fees/merchants/${mine}/adjust`, { currency: 'PHP', amount: 500, note: 'e2e：先欠一点' })
+  if (((await feeBook())?.due ?? 0) < 100) await api(admin, 'POST', `/admin/fees/merchants/${mine}/adjust`, { currency: 'PHP', amount: 500, note: 'e2e：先欠一点' })
 
   await part('流水 → 查找', async () => {
     await admin.goto(`${BASE}/admin/fees?tab=lines&merchant=${mine}&currency=PHP`)
@@ -208,19 +208,23 @@ try {
   })
 
   await part('账单 days', async () => {
-    let hold = null
+    let hold = null, late = false
     await admin.route('**/api/v1/admin/bills?**', async r => {
       const q = new URL(r.request().url()).searchParams
       const res = await r.fetch()
-      if (q.get('from').endsWith('-01') && q.get('to') !== q.get('from') && !hold) {
+      if (late && q.get('to') !== q.get('from') && !hold) {
         await new Promise(go => { hold = go })
         const j = await res.json()
         return r.fulfill({ response: res, json: { ...j, stores: [{ branch_id: 1, name: 'LATE', slug: 'late', currency: 'PHP', orders: 1, food: 1, merchant_discount: 0, platform_discount: 0, paid: 1 }] } })
       }
       return r.fulfill({ response: res })
     })
-    await admin.goto(`${BASE}/admin/bills`) // this month, held
-    await admin.waitForSelector(tid('admin-bills'))
+    // the last seven days, held: this month, which the page opens on, is today alone on its first day (CI, 2027-01-01)
+    const month = admin.waitForResponse(r => /\/admin\/bills\?/.test(r.url()))
+    await admin.goto(`${BASE}/admin/bills`)
+    await month
+    late = true
+    await admin.click('button:has-text("近 7 天")')
     for (let i = 0; !hold && i < 100; i++) await admin.waitForTimeout(50)
     const today = admin.waitForResponse(r => /\/admin\/bills\?/.test(r.url()))
     await admin.click('button:has-text("今天")')
@@ -233,7 +237,7 @@ try {
     const asked = admin.waitForRequest(r => /\/admin\/settlements\?q=/.test(r.url()))
     await admin.click(tid('abl-tab-settle'))
     await asked
-    step('账单: this month\'s answer, late, does not stand under 今天')
+    step('账单: the seven days\' answer, late, does not stand under 今天')
   })
 
   // ---- checkout, and the desk's 找零存余额 ----

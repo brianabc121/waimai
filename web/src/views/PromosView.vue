@@ -6,7 +6,7 @@ import { can, currentRole, sellsGoods, sellsHome, sellsParcel, sellsServices, se
 import './parcel/parcelBrief'
 import './service/homeStrings'
 import '../orderKind'
-import type { Category, Promotion, Totals } from '../types'
+import type { GoodNames, Promotion, Totals } from '../types'
 import { useRoute, useRouter } from 'vue-router'
 import CouponRules from './CouponRules.vue'
 import BrandSeg from './brands/BrandSeg.vue'
@@ -100,11 +100,11 @@ const isGift = (k: string) => k === 'dish_gift'
 const isCount = (k: string) => isLimit(k) || isGift(k)
 const isItemKind = (k: string) => isDish(k) || isLimit(k) || isGift(k)
 const pctKind = (k: string) => k === 'percent_off' || isDish(k)
-const menu = ref<Category[]>([])
+const menu = ref<GoodNames[]>([])
 const dishFilter = ref('')
 async function loadMenu() {
   if (menu.value.length) return
-  try { menu.value = (await get<{ categories: Category[] }>(`/merchant/branches/${bid}/menu`)).categories } catch (e) { error.value = (e as Error).message }
+  try { menu.value = (await get<{ categories: GoodNames[] }>(`/merchant/branches/${bid}/good-names`)).categories } catch (e) { error.value = (e as Error).message }
 }
 // The owner changing the kind in the form: not another promotion being put
 // in the form, which edit() does and which keeps the promotion's own numbers

@@ -51,7 +51,9 @@ type subscription struct {
 	// with "平台消息", job applications with hiring.
 	scoped              bool
 	chat, support, hire bool
-	brands              []int64
+	// riderTalk: they may read what customers and riders wrote to each other
+	riderTalk bool
+	brands    []int64
 	// user: whose back office it is; kick ends the stream when what they may
 	// do at the store changed (app.Event.Reauth), so that it is opened again
 	// with what they may hear now (codex review 08d6ec0 M07)
@@ -298,6 +300,16 @@ func (h *Hub) publish(ev app.Event, all bool) {
 			}
 		}
 		return
+	}
+	if ev.RiderTalk != 0 {
+		for s := range h.subs {
+			if s.riderTalk && s.branch == ev.RiderTalk && s.typ != nil {
+				select {
+				case s.typ <- sseData{name: "rider-chat", data: []byte("{}")}:
+				default: // the page also reads every half minute
+				}
+			}
+		}
 	}
 	for s := range h.subs {
 		if s.kick != nil && s.reauthed(ev) {

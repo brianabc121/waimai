@@ -2,7 +2,7 @@
 // "Languages" buttons and the settings card. Asked once per page and store,
 // and again after anything that may have changed it.
 import { reactive } from 'vue'
-import { get } from './api'
+import { once } from './api'
 
 export interface LangsMeta {
   menu_lang: string; menu_langs_off: string[]; provider: string; pending: boolean
@@ -28,7 +28,7 @@ export function langStatus(base: string): Status {
 export async function refreshLangStatus(base: string): Promise<LangsMeta | null> {
   const s = cache.get(base) ?? langStatus(base)
   try {
-    const m = await get<LangsMeta>(`${base}/translations?scope=none`)
+    const m = await once<LangsMeta>(`${base}/translations?scope=none`)
     noteLangStatus(base, m)
     return m
   } catch { return s.meta }

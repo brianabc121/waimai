@@ -19,6 +19,11 @@ import (
 
 const faultFeeMonth = "fee_month"
 
+// feeMonthGrace is how long after its last moment a month is over, like a
+// day (walletDayGrace): an entry is dated when its transaction began. A
+// variable for the tests, which run in a month's first hour too.
+var feeMonthGrace = walletDayGrace
+
 // feeMonthLock keeps two workers, and the platform's putting right, from
 // writing the kept months at once.
 const feeMonthLock = `SELECT pg_advisory_xact_lock(hashtext('fee_months'))`
@@ -57,13 +62,11 @@ func (a *App) CloseFeeMonths(ctx context.Context) (int, error) {
 		month   time.Time
 	}
 	var due []book
-	// a month is over a while after its last moment, like a day (walletDayGrace):
-	// an entry is dated when its transaction began
 	if err := rowsEach(ctx, a.DB, `SELECT k.id, k.over FROM (
 			SELECT w.id, (date_trunc('month', (now() - make_interval(secs => $1)) AT TIME ZONE z.tz) - interval '1 month')::date AS over
 			FROM wallet_accounts w CROSS JOIN LATERAL (SELECT `+feeBookZone("w.merchant_id")+` AS tz OFFSET 0) z
 			WHERE w.kind = 'fee_due') k LEFT JOIN fee_months_closed c ON c.account_id = k.id
-		WHERE c.month IS NULL OR c.month < k.over ORDER BY 1`, []any{walletDayGrace.Seconds()}, func(r pgx.Rows) error {
+		WHERE c.month IS NULL OR c.month < k.over ORDER BY 1`, []any{feeMonthGrace.Seconds()}, func(r pgx.Rows) error {
 		var b book
 		if err := r.Scan(&b.account, &b.month); err != nil {
 			return err

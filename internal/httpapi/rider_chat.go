@@ -334,7 +334,7 @@ func (s *Server) storeRiderChats(c *gin.Context) {
 		return
 	}
 	f := riderChatFilter(c)
-	f.BranchID, f.Brands = bid, brands
+	f.BranchID, f.Brands, f.Counts = bid, brands, c.Query("counts") == "1"
 	l, err := s.App.StoreRiderChats(c, f)
 	reply(c, l, err)
 }

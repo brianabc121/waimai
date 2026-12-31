@@ -13,6 +13,8 @@ import { ApiError, get, post } from '../../api'
 import { both, locale, pick, t, whenText } from '../../i18n'
 import { useEvery, useLive } from '../../live'
 import { useNow } from '../../now'
+import { mergeOrders } from '../../orderMerge'
+import { serverNow } from '../../serverClock'
 import { parts, screenState } from '../../retry'
 import { can, homeFor, session } from '../../session'
 import { pagePerms } from '../../perms'
@@ -80,10 +82,27 @@ async function readCk() {
 const out = ref<InstanceType<typeof KsExpo> | null>(null)
 const ridersIn = ref<number[]>([])
 let first = true
+interface Board { orders: Order[]; target_minutes?: number; riders_in?: number[] }
+// shown: a board read, the whole or with the tickets of some orders put in
+function show(list: Order[], b: Board) {
+  orders.value = list
+  if (b.target_minutes) target.value = b.target_minutes
+  if (b.riders_in) ridersIn.value = b.riders_in
+  out.value?.forget(new Set(list.map(o => o.id)))
+  ring()
+  first = false
+}
+// a hint that names the orders that changed reads just their tickets; all of
+// it is read as the screen opens, after a line cut, when a hint was missed
+// and every five minutes (docs/MERCHANT_PERF_DESIGN.md SD14)
+async function loadSome(ids: number[]) {
+  const b = await get<Board>(`/kitchen/branches/${bid}/board?ids=${ids.join(',')}`)
+  show(mergeOrders(orders.value, ids, b.orders, o => o.accepted_at), b)
+}
 const { online, lastSync, error: syncError, refreshNow } = useLive(() => bid && !blocked.value ? `/merchant/branches/${bid}/events` : null, async () => {
   void readCk()
   const r = await parts({
-    board: () => get<{ orders: Order[]; target_minutes?: number; riders_in?: number[] }>(`/kitchen/branches/${bid}/board`),
+    board: () => get<Board>(`/kitchen/branches/${bid}/board`),
     stations: () => get<{ stations: Station[] }>(`/merchant/branches/${bid}/stations`),
   })
   const s = r.values.stations
@@ -94,13 +113,8 @@ const { online, lastSync, error: syncError, refreshNow } = useLive(() => bid && 
   }
   const b = r.values.board
   if (!b) throw r.errors.board ?? new Error('board')
-  orders.value = b.orders
-  if (b.target_minutes) target.value = b.target_minutes
-  ridersIn.value = b.riders_in ?? []
-  out.value?.forget(new Set(b.orders.map(o => o.id)))
-  ring()
-  first = false
-}, { told: true })
+  show(b.orders, b)
+}, { told: true, orders: loadSome, every: 30000 })
 useEvery(60000, readCk) // soon turns late with the clock, which nobody tells of
 const screen = computed(() => screenState(lastSync.value ? lastSync.value.getTime() : null, !!syncError.value, slow.value, 90000))
 
@@ -118,7 +132,7 @@ const accepted = computed(() => orders.value.filter(o => o.acceptance_status ===
 const linesOf = (o: Order) => ticketLines(o, station.value)
 // a cancelled order stays (grey) until someone says got it, or for its 10 minutes
 const dismissed = reactive(new Set<number>())
-const cancelled = computed(() => orders.value.filter(o => o.acceptance_status === 'cancelled' && !dismissed.has(o.id)
+const cancelled = computed(() => orders.value.filter(o => o.acceptance_status === 'cancelled' && !dismissed.has(o.id) && serverNow(slow.value) - Date.parse(o.closed_at ?? '') < 600000
   && o.items.some(i => i.needs_prep && atStation(i, station.value))))
 // voids (docs/VOID_ITEM_DESIGN.md §8.3): one the kitchen had started waits for 知道了, one not started shows struck a minute
 const unacked = computed(() => orders.value.flatMap(o => (o.voids ?? []).filter(v => v.needs_ack && !v.ack_at).map(v => ({ o, v }))))

@@ -184,6 +184,8 @@ function onChats(r: NonNullable<Badges['chat']>) {
 // to the store's jobs (docs/SECONDHAND_JOBS_DESIGN.md §7.5), the store's
 // directory entries people said are wrong (docs/YELLOW_PAGES_DESIGN.md HY49)
 const groupAts = ref(0)
+// the platform's fees, for the bar over the pages
+const fees = ref<Badges['fees']>()
 // all the menu's numbers come in one request, the ones this person may see
 const count = useBadges(() => session.branchId, () => {
   const w: BadgePart[] = []
@@ -196,6 +198,7 @@ const count = useBadges(() => session.branchId, () => {
   if (can('hire.manage')) w.push('hires')
   if (can('post.write') && show('/merchant/yp')) w.push('yp')
   if (show('/merchant/homes')) w.push('homes')
+  w.push('fees')
   return w
 }, b => {
   if (b.chat) onChats(b.chat)
@@ -208,6 +211,7 @@ const count = useBadges(() => session.branchId, () => {
   if (b.hires != null) hireNew.value = b.hires
   if (b.yp != null) ypFlagged.value = b.yp
   if (b.homes) homesBadge.value = b.homes
+  if (b.fees) fees.value = b.fees
 })
 // 房源's red number: conversations not read and homes about to end (FY53)
 const homesNew = computed(() => homesBadge.value.unread + homesBadge.value.ending)
@@ -228,7 +232,7 @@ onMounted(() => { readShifts(); shiftTimer = window.setInterval(readShifts, 3000
 // while someone who answers them has the back office in view (the server
 // says which of the store's desks this person counts at)
 const herePath = computed(() => session.branchId ? `/merchant/branches/${session.branchId}/presence` : null)
-watch(herePath, (p, was) => { if (was) dropHere(was); keepHere(p) }, { immediate: true })
+watch(herePath, (p, was) => { if (was) dropHere(was); keepHere(p, true) }, { immediate: true })
 onBeforeUnmount(() => { if (herePath.value) dropHere(herePath.value) })
 onBeforeUnmount(() => window.clearInterval(shiftTimer))
 onMounted(() => { window.addEventListener('live-refresh', countSoon); window.addEventListener('requests-changed', requestsChanged) })
@@ -547,7 +551,7 @@ const myHQ = computed(() => viewing.value ? null : hqOfStore())
       <div v-if="chatNew" class="chat-toast" data-testid="chat-toast"><span>{{ t('ch.new_msg') }}</span>
         <router-link to="/merchant/messages" @click="chatNew = false">{{ t('ch.new_msg_go') }}</router-link>
         <button :aria-label="t('close')" @click="chatNew = false">×</button></div>
-      <FeeLockBar v-if="session.branchId" mode="store" />
+      <FeeLockBar v-if="session.branchId" mode="store" :told="fees" :ask="() => count('fees')" />
       <div v-if="viewing" class="banner info no-print" style="border-radius:0" data-testid="admin-viewing">
         {{ t('admin_viewing') }} <button class="btn small" style="margin-inline-start:8px" @click="backToAdmin">{{ t('admin_back') }}</button></div>
       <div v-if="memberSoon" class="banner warn no-print mb-banner" data-testid="membership-banner">

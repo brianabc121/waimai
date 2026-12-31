@@ -3,6 +3,8 @@ package httpapi_test
 import (
 	"context"
 	"fmt"
+	"net/http"
+	"reflect"
 	"testing"
 )
 
@@ -63,4 +65,72 @@ func TestStoreBadges(t *testing.T) {
 	// another store's people, and nobody signed in
 	login(t, other.owner).want(404, "NOT_FOUND", "GET", base+all, nil)
 	newClient(t).want(401, "UNAUTHENTICATED", "GET", base+all, nil)
+}
+
+// docs/MERCHANT_PERF_DESIGN.md SD13: the same request also brings what the
+// bar over the pages says of the platform's fees, says that its person is
+// here, and answers 304 while nothing changed.
+func TestStoreBadgesOneRequest(t *testing.T) {
+	f := newFixture(t)
+	owner, kitchen, admin, cust := login(t, f.owner), login(t, f.kitchen), adminClient(t), verifiedCustomer(t)
+	base := fmt.Sprintf("/merchant/branches/%d", f.branchID)
+
+	// the fees: how they stand for who sees the bills, as at their own
+	// address; for the others only whether the merchant can only look
+	state := owner.want(200, "", "GET", base+"/fees/state", nil)
+	if b := owner.want(200, "", "GET", base+"/badges?parts=fees", nil); !reflect.DeepEqual(b["fees"], map[string]any{"state": state}) {
+		t.Errorf("the owner's fees: %v, at their address %v", b, state)
+	}
+	if b := kitchen.want(200, "", "GET", base+"/badges?parts=fees", nil); !reflect.DeepEqual(b["fees"], map[string]any{"locked": false}) {
+		t.Errorf("the kitchen's fees: %v", b)
+	}
+
+	// 在线: the owner's page is in view; the platform's look at the store and
+	// a request that does not say so are not the store
+	online := func() any {
+		p, _ := cust.want(200, "", "GET", "/customer/chats/"+f.slug, nil)["presence"].(map[string]any)
+		return p["online"]
+	}
+	ownersTag := ""
+	here := func(c *client, page string) (status int, etag string) {
+		t.Helper()
+		req, _ := http.NewRequest("GET", server.URL+"/api/v1"+base+"/badges?parts=requests,fees", nil)
+		for k, v := range c.cookies {
+			req.AddCookie(&http.Cookie{Name: k, Value: v})
+		}
+		req.Header.Set("X-Forwarded-For", c.ip)
+		if c == admin {
+			req.Header.Set("X-Session", "admin")
+		}
+		if page != "" {
+			req.Header.Set("X-Here", page)
+		}
+		if c == owner && ownersTag != "" {
+			req.Header.Set("If-None-Match", ownersTag)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		if cc := resp.Header.Get("Cache-Control"); cc != "private, no-cache" {
+			t.Errorf("Cache-Control %q", cc)
+		}
+		return resp.StatusCode, resp.Header.Get("ETag")
+	}
+	st, tag := here(owner, "")
+	if st != 200 || tag == "" || online() != nil {
+		t.Fatalf("a request that says nothing: %d %q, online %v", st, tag, online())
+	}
+	if st, _ = here(admin, "p1"); st != 200 || online() != nil {
+		t.Fatalf("the platform's look: %d, online %v", st, online())
+	}
+	ownersTag = tag
+	if st, _ = here(owner, "p2"); st != 304 || online() != true {
+		t.Fatalf("nothing changed: %d, online %v", st, online())
+	}
+	ownersTag = `W/"another"`
+	if st, _ = here(owner, "p2"); st != 200 {
+		t.Fatalf("another answer than the browser has: %d", st)
+	}
 }

@@ -1,8 +1,9 @@
 <script setup lang="ts">
 // The store's "rider chats" page (docs/RIDER_CHAT_DESIGN.md §7): what
 // customers and riders wrote about the store's orders, read only. It rings
-// no bell and counts nothing unread; the page asks again every few seconds
-// while it is open.
+// no bell and counts nothing unread; the page reads again when one of them
+// wrote (the rider-chat hint) and every half minute while it is open
+// (docs/MERCHANT_PERF_DESIGN.md SD12).
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { day } from '../chat'
@@ -12,6 +13,7 @@ import type { RiderChat, RiderMsg } from '../riderChat'
 import { deskLastLine, deskStats, storeRiderChat, storeRiderChats, type RiderChatList, type RiderChatRow } from '../riderChatDesk'
 import { brandsHere, multiBrand, useBrandPick } from '../brands'
 import { latest } from '../retry'
+import { useLive } from '../live'
 import BrandSeg from './brands/BrandSeg.vue'
 import OxPager from './OxPager.vue'
 import RiderChatLog from './chat/RiderChatLog.vue'
@@ -48,11 +50,8 @@ function setTab(v: TabKey) { filter.state = v === 'active' || v === 'closed' ? v
 // the numbers: how many conversations are going on, had a call nobody
 // answered, are closed. On the empty side (nothing picked) each a tap to
 // list them; the missed ones also on the red pill in the title and on the
-// tab, which stay with a conversation open. So they are read again with the
-// list, every few seconds and whatever is open, and only the latest reading
-// lands: with a conversation open they stayed as they were at its opening,
-// and a slow answer for the brand picked before replaced the next brand's
-// (review 21f1e0c F10a-11). One row each: the number is its total
+// tab, which stay with a conversation open. So they come with the list,
+// whatever is open and whatever it is narrowed to (review 21f1e0c F10a-11)
 const counts = ref<{ active: number; missed: number; closed: number } | null>(null)
 const tabs = computed<DeskTab<TabKey>[]>(() => [
   { key: 'all', label: t('rcd.f_all'), testid: 'rcd-f-all' },
@@ -60,14 +59,6 @@ const tabs = computed<DeskTab<TabKey>[]>(() => [
   { key: 'missed', label: t('rcd.f_missed2'), n: counts.value?.missed, testid: 'rcd-f-missed' },
   { key: 'closed', label: t('rcd.f_closed'), testid: 'rcd-f-closed' },
 ])
-const countsRead = latest()
-async function loadCounts() {
-  const brand = brandPick.value, mine = countsRead.next()
-  try {
-    const [a, m, c] = await Promise.all([storeRiderChats(bid, { state: 'active', brand, page_size: 1 }), storeRiderChats(bid, { missed: true, brand, page_size: 1 }), storeRiderChats(bid, { state: 'closed', brand, page_size: 1 })])
-    if (mine()) counts.value = { active: a.total, missed: m.total, closed: c.total }
-  } catch { if (mine()) counts.value = null }
-}
 
 // only the latest reading lands: a slow one for words since changed is
 // dropped (review 5b80f72 F10a-19)
@@ -75,9 +66,10 @@ const listRead = latest()
 async function loadList() {
   const mine = listRead.next()
   try {
-    const got = await storeRiderChats(bid, { ...filter, brand: brandPick.value })
+    const got = await storeRiderChats(bid, { ...filter, brand: brandPick.value, counts: true })
     if (!mine()) return
     data.value = got
+    counts.value = got.counts ?? null
     error.value = ''
   } catch (e) { if (mine()) error.value = (e as Error).message }
 }
@@ -112,19 +104,13 @@ let qTimer: number | undefined
 watch(() => filter.q, () => { clearTimeout(qTimer); qTimer = window.setTimeout(firstPage, 300) })
 watch(() => [filter.state, filter.missed, filter.rider, brandPick.value], firstPage)
 watch(() => filter.page, () => void loadList())
-watch(selectedId, id => { infoOpen.value = false; void loadChat(true); if (!id) void loadCounts() })
-watch(brandPick, () => void loadCounts())
+watch(selectedId, id => { infoOpen.value = false; void loadChat(true); if (!id) void loadList() })
 
-let timer: number | undefined
-onMounted(() => {
-  document.title = t('rcd.nav')
-  void loadList(); void loadChat(true); void loadCounts()
-  timer = window.setInterval(() => {
-    if (document.hidden) return
-    void loadList(); void loadChat(); void loadCounts()
-  }, 8000)
-})
-onBeforeUnmount(() => { clearInterval(timer); clearTimeout(qTimer) })
+// a picked conversation is read by its own watcher; the first reading, each
+// hint and each half minute read the list and what is new in the open one
+useLive(() => `/merchant/branches/${bid}/events`, async () => { await Promise.all([loadList(), loadChat()]) }, { quiet: true, aside: true, hint: 'rider-chat' })
+onMounted(() => { document.title = t('rcd.nav') })
+onBeforeUnmount(() => clearTimeout(qTimer))
 
 // the customer's picture opens their card (docs/PROFILE_MOMENTS_DESIGN.md §8.1)
 const cc = ref<{ x: number; y: number } | null>(null), cm = ref<{ ours: boolean; card: CustomerCardData } | null>(null)

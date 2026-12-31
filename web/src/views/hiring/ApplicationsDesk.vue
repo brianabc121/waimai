@@ -57,7 +57,7 @@ watch(openId, id => {
   void router.replace({ query: { ...route.query, app: id || undefined } }); void loadOne().then(loadList)
 })
 onMounted(load)
-useLive(() => `/merchant/branches/${props.bid}/events`, load, { quiet: true })
+useLive(() => `/merchant/branches/${props.bid}/events`, load, { quiet: true, aside: true })
 
 const at = computed(() => storeDeal(props.bid, openId.value))
 

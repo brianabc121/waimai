@@ -3,7 +3,8 @@
 // The staff workbench has its own, fuller version (views/work/push.ts); both
 // use the same service worker and so the same subscription.
 import { reactive } from 'vue'
-import { del, get, post } from './api'
+import { del, post } from './api'
+import { siteConfig } from './siteConfig'
 
 export const chatPush = reactive({ supported: false, on: false, denied: false, busy: false })
 const KEYS = { customer: 'chat-push-device', staff: 'work-push-device' }
@@ -21,7 +22,7 @@ export async function setupChatPush(who: 'customer' | 'staff') {
   chatPush.supported = chatPush.on = false
   if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return
   try {
-    pushKey = (await get<{ push_key?: string }>('/config')).push_key || ''
+    pushKey = (await siteConfig()).push_key || ''
     if (!pushKey) return
     reg = await navigator.serviceWorker.register('/sw.js')
     chatPush.supported = true

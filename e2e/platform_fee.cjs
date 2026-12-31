@@ -112,6 +112,10 @@ try {
   // ---- the bill and the takings ----
   await owner.goto(BASE + '/merchant/bills')
   await owner.waitForSelector(tid('bill-table'))
+  // from the order's own day on: the page opens on this month, and a run over midnight on a month's last day
+  // has the order in the month before (CI, 2026-12-31)
+  await owner.click('.periods [data-preset=custom]')
+  await owner.locator('.periods .custom input').first().fill(new Date(o.created_at).toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' }))
   // by the order itself: the month's bill has a "Hippo-1" for every day (the numbers begin again each day),
   // and "Hippo-1" over its day "12-23" reads "Hippo-112-23" too
   const row = owner.locator(`${tid('bill-row')}[data-order="${o.id}"]`)
