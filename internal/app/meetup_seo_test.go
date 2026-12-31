@@ -63,7 +63,7 @@ func TestMeetupMapAndSEO(t *testing.T) {
 	out, err := testApp.Meetups(ctx, app.MeetupQuery{PlazaID: c.plaza, Map: true})
 	noErr(t, err)
 	pins := map[int64]*app.MeetupPin{}
-	for _, m := range out.Meetups {
+	for _, m := range out.Pins {
 		pins[m.ID] = m.Pin
 	}
 	if p := pins[free.ID]; p == nil || p.Lat != c.at[0] || p.Lng != c.at[1] || p.AreaM != 0 {
@@ -79,6 +79,15 @@ func TestMeetupMapAndSEO(t *testing.T) {
 	}
 	if pg := meetupPage(t, 0, home.Code); pg.At[0] != p.Lat || pg.At[1] != p.Lng {
 		t.Fatalf("the map and the page give the same point: %v %+v", pg.At, p)
+	}
+	if len(out.Meetups) != 0 || len(out.Pins) == 0 {
+		t.Fatalf("the map is given %d cards and %d pins", len(out.Meetups), len(out.Pins))
+	}
+	// a pin tapped: its card alone, never the link's by its code
+	tapped, err := testApp.Meetups(ctx, app.MeetupQuery{PlazaID: c.plaza, Codes: []string{home.Code, link.Code}})
+	noErr(t, err)
+	if len(tapped.Meetups) != 1 || tapped.Meetups[0].ID != home.ID || tapped.Meetups[0].PlaceName != "" || tapped.More {
+		t.Fatalf("the cards of the pins tapped: %+v", tapped.Meetups)
 	}
 	if card := listed(t, app.MeetupQuery{PlazaID: c.plaza}, free.ID); card == nil || card.Pin == nil {
 		t.Fatal("the list's cards have their pins too")

@@ -296,11 +296,10 @@ func TestR13TgYpHowFar(t *testing.T) {
 	noErr(t, err)
 	// 230 others of the category nearer the reader, nobody's (the same post's:
 	// a list asks only that it is out)
-	_, err = a.DB.Exec(ctx, `INSERT INTO yp_entries SELECT (jsonb_populate_record(e, jsonb_build_object('id', nextval('yp_entries_id_seq'),
-			'code', upper(substr(md5(e.code || n), 1, 8)), 'auto', false, 'branch_id', NULL, 'brand_id', NULL, 'store_slug', '',
-			'phones', '[]'::jsonb, 'phone_keys', '[]'::jsonb, 'name', '小店 ' || n, 'lat', $2::float8 + 0.0001 * n))).*
-		FROM yp_entries e, generate_series(1, 230) n WHERE e.code = $1`, ad.Code, c.at[0])
-	noErr(t, err)
+	var id int64
+	noErr(t, a.DB.QueryRow(ctx, `SELECT id FROM yp_entries WHERE code = $1`, ad.Code).Scan(&id))
+	copies(t, "yp_entries", id, 230, `jsonb_build_object('code', upper(substr(md5(l.code || n), 1, 8)), 'auto', false, 'branch_id', NULL, 'brand_id', NULL,
+		'store_slug', '', 'phones', '[]'::jsonb, 'phone_keys', '[]'::jsonb, 'name', '小店 ' || n, 'lat', `+fmt.Sprint(c.at[0])+` + 0.0001 * n)`)
 	q := app.YpQuery{PlazaID: c.plaza, At: &c.at, Category: ad.Category, Ads: true}
 	shown := func() (at, n int) {
 		list, err := a.YpEntries(ctx, q)

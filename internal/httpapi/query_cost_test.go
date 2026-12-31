@@ -174,6 +174,18 @@ func TestQueryCosts(t *testing.T) {
 		{cust, "/homes/list?plaza=100001&lat=14.55&lng=121.02&beds=2&ads=1"},
 		{cust, "/homes/list?plaza=100001&sort=price_asc&offset=100"},
 		{guest, "/homes/list?plaza=100018&sort=near&far=1"},
+		{guest, "/yp/home?plaza=100001"},
+		{guest, "/yp/list?plaza=100001"},
+		{cust, "/yp/list?plaza=100001&lat=14.55&lng=121.02&cat=food&ads=1"},
+		{cust, "/yp/list?plaza=100001&sort=rec&zh=1"},
+		{guest, "/yp/list?plaza=100001&sort=new&offset=100"},
+		{cust, "/yp/list?plaza=100001&lat=14.55&lng=121.02&q=917"},
+		{guest, "/yp/list?plaza=100018"},
+		{guest, "/meetups?plaza=100001"},
+		{cust, "/meetups?plaza=100001&lat=14.55&lng=121.02&sort=near"},
+		{cust, "/meetups?plaza=100001&map=1"},
+		{guest, "/plaza/following/suggest?plaza=100001"},
+		{cust, "/plaza/following/suggest?plaza=100001"},
 		// what the platform looks up of "推荐" (while the city above is there:
 		// a page further down has it joined to the one the seed made)
 		{admin, "/admin/community/reco/rules"},
@@ -368,8 +380,9 @@ func manyRows(t *testing.T, pool *pgxpool.Pool, branchID, orderID int64) {
 }
 
 // plazaRows fills the plaza's other pages (docs/PLAZA_CHANNELS_PERF_DESIGN.md
-// SP20): things for sale, homes and jobs, thousands in the first cities of
-// manyRows and a few in the last, up to 40 km from the middle of each.
+// SP20): things for sale, homes, jobs, shops of the directory and events,
+// thousands in the first cities of manyRows and a few in the last, up to
+// 40 km from the middle of each.
 func plazaRows(t *testing.T, pool *pgxpool.Pool) {
 	t.Helper()
 	ctx := context.Background()
@@ -399,6 +412,25 @@ func plazaRows(t *testing.T, pool *pgxpool.Pool) {
 		SELECT 100001 + k % 2000, 'person', 'Ann', 'published', 'open', z.country_code, (ARRAY['nanny', 'cook', 'waiter'])[1 + k % 3], 'Job number ' || k, CASE WHEN k % 2 = 0 THEN 'full' ELSE 'part' END, 1,
 			50000 + 100 * (k % 90), 50000 + 1000 * (k % 90), 'day', 'PHP', 'have', x.lat, x.lng, x.lat, x.lng, x.lat, x.lng, z.country_code, now() + interval '20 days', now() - k * interval '9 minutes' ` +
 		fmt.Sprintf(spread, 5000, 4000))
+	// each entry of the directory with its post, one in ten recommended by a
+	// reader, some of a customer's own; the events of forty people
+	run(`INSERT INTO yp_entries (id, code, kind, customer_id, category_id, extra_cats, name, intro, place_mode, visit_km, lat, lng, plaza_id, country_code, tz, langs, post_id, rec, rec_at, created_at)
+		SELECT x.id, 'Y' || lpad(x.id::text, 7, '0'), 'business', CASE WHEN x.k % 80 = 0 THEN 100001 + x.k % 2000 END, 1 + x.k % 40, CASE WHEN x.k % 5 = 0 THEN ARRAY[1 + (x.k + 9) % 40]::bigint[] ELSE '{}' END,
+			'Shop number ' || x.k, 'Open since 1990, near the station', CASE x.k % 6 WHEN 0 THEN 'visit' WHEN 1 THEN 'online' ELSE 'shop' END, CASE WHEN x.k % 12 = 0 THEN 20 END,
+			x.lat, x.lng, x.plaza, x.country_code, 'Asia/Manila', CASE WHEN x.k % 2 = 0 THEN '{zh,en}'::text[] ELSE '{en}' END, 1000000 + x.id, CASE WHEN x.k % 10 = 0 THEN 1 ELSE 0 END,
+			CASE WHEN x.k % 10 = 0 THEN now() END, now() - x.k * interval '11 minutes'
+		FROM (SELECT 200000 + row_number() OVER () AS id, z.id AS plaza, z.country_code, k, x.lat, x.lng ` + fmt.Sprintf(spread, 8000, 4000) + `) x`)
+	run(`INSERT INTO posts (id, author, customer_id, plaza_id, plaza, topic, body, status, lat, lng, yp_id, likes, publish_at, created_at)
+		SELECT e.post_id, CASE WHEN e.customer_id IS NULL THEN 'platform' ELSE 'customer' END, e.customer_id, e.plaza_id, '', 'yp', e.name, 'published', e.lat, e.lng, e.id, e.rec, e.created_at, e.created_at
+		FROM yp_entries e WHERE e.id > 200000`)
+	run(`INSERT INTO post_likes (post_id, customer_id) SELECT e.post_id, 100001 + e.id % 2000 FROM yp_entries e WHERE e.id > 200000 AND e.rec > 0`)
+	run(`INSERT INTO meetups (id, code, host_kind, customer_id, title, category, starts_at, ends_at, tz, place_kind, place_name, lat, lng, plaza_id, country_code, max_people, closes_at, going, post_id)
+		SELECT x.id, 'M' || lpad(x.id::text, 7, '0'), 'customer', 100001 + x.k % 40, 'Meetup number ' || x.k, (ARRAY['sport', 'food', 'hobby'])[1 + x.k % 3], now() + x.k * interval '1 hour',
+			now() + x.k * interval '1 hour' + interval '2 hours', 'Asia/Manila', 'public', 'The park', x.lat, x.lng, x.plaza, x.country_code, 50, now() + x.k * interval '1 hour' - interval '30 minutes', 41, 2000000 + x.id
+		FROM (SELECT 300000 + row_number() OVER () AS id, z.id AS plaza, z.country_code, k, x.lat, x.lng ` + fmt.Sprintf(spread, 300, 100) + `) x`)
+	run(`INSERT INTO posts (id, author, customer_id, plaza_id, plaza, topic, body, status, lat, lng, meetup_id, publish_at, created_at)
+		SELECT m.post_id, 'customer', m.customer_id, m.plaza_id, '', 'meetup', m.title, 'published', m.lat, m.lng, m.id, now() - interval '1 day', now() - interval '1 day' FROM meetups m WHERE m.id > 300000`)
+	run(`INSERT INTO meetup_people (meetup_id, customer_id, status) SELECT m.id, 100001 + (m.id * 7 + n * 13) % 2000, 'going' FROM meetups m, generate_series(1, 40) n WHERE m.id > 300000`)
 	run(`SET session_replication_role = DEFAULT`)
 	run(`ANALYZE`)
 }

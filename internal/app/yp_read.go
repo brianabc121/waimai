@@ -8,12 +8,14 @@ package app
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
 	"net/http"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -152,6 +154,11 @@ const ypLiveSQL = `e.status = 'live' AND p.status = 'published'
 	AND ($1::bigint = 0 OR e.customer_id IS NULL OR e.customer_id = $1 OR NOT EXISTS (SELECT 1 FROM customer_blocks k
 		WHERE (k.customer_id = $1 AND k.blocked_id = e.customer_id) OR (k.customer_id = e.customer_id AND k.blocked_id = $1)))`
 
+// ypOutSQL is ypLiveSQL of many entries at once, whoever reads: whose posts
+// are not out and who is switched off are few, and asked for once.
+const ypOutSQL = `e.status = 'live' AND e.post_id IS NOT NULL AND e.post_id NOT IN (SELECT x.id FROM posts x WHERE x.yp_id IS NOT NULL AND x.status <> 'published')
+	AND (e.customer_id IS NULL OR e.customer_id NOT IN (SELECT x.customer_id FROM community_profiles x WHERE x.off_at IS NOT NULL))`
+
 // ypReachSQL: an entry is seen in the city (HY2): a shop, and one who goes
 // to the whole city, in its circle; one who goes so far, when the reader is
 // that near the round shown on the map; one online in all the country; an
@@ -184,6 +191,33 @@ const ypRecSQL = `(SELECT coalesce(sum(CASE WHEN c.created_at < now() - interval
 const ypStaffSQL = `EXISTS (SELECT 1 FROM users u JOIN user_branch_roles ur ON ur.user_id = u.id JOIN branches ub ON ub.id = ur.branch_id
 		JOIN branches eb ON eb.id = e.branch_id
 	WHERE u.phone = c.phone AND u.phone <> '' AND u.deleted_at IS NULL AND ub.merchant_id = eb.merchant_id)`
+
+// ypRecount works out how much the entries of these posts are recommended,
+// kept with them (rec) so that a list by it need not count: whenever
+// somebody recommends or no longer does. ypRecsDue does it again each day,
+// for what time alone changes: a year gone by, an account now 30 days old.
+func ypRecount(ctx context.Context, q Querier, posts ...int64) error {
+	_, err := q.Exec(ctx, `UPDATE yp_entries e SET rec = `+ypRecSQL+`,
+		rec_at = CASE WHEN EXISTS (SELECT 1 FROM post_likes l WHERE l.post_id = e.post_id) THEN now() END WHERE e.post_id = ANY($1)`, posts)
+	return err
+}
+
+// ypRecsDue counts again those not counted for a day, the longest first.
+func (a *App) ypRecsDue(ctx context.Context) (int, error) {
+	n := 0
+	for {
+		tag, err := a.DB.Exec(ctx, `UPDATE yp_entries e SET rec = `+ypRecSQL+`,
+			rec_at = CASE WHEN EXISTS (SELECT 1 FROM post_likes l WHERE l.post_id = e.post_id) THEN now() END
+			WHERE e.id = ANY(ARRAY(SELECT d.id FROM yp_entries d WHERE d.rec_at < now() - interval '1 day' ORDER BY d.rec_at LIMIT 500 FOR UPDATE SKIP LOCKED))`)
+		if err != nil {
+			return n, err
+		}
+		n += int(tag.RowsAffected())
+		if tag.RowsAffected() < 500 {
+			return n, nil
+		}
+	}
+}
 
 // ypLikesSQL is how many recommend an entry (e, its post p): of a store's,
 // not its own staff (HY28).
@@ -463,107 +497,38 @@ func (a *App) YpEntries(ctx context.Context, q YpQuery) (*YpList, error) {
 	if out.Mode = land.yp; err != nil || out.Mode == "off" {
 		return out, err
 	}
-	s := strings.TrimSpace(q.Q)
-	args := []any{q.Viewer}
-	arg := func(v any) string { args = append(args, v); return fmt.Sprintf("$%d", len(args)) }
-	where := ypLiveSQL + ` AND ` + ypReachSQL(city, s != "", arg)
-	if cat != nil {
-		ids := []int64{cat.ID}
-		for _, c := range cats {
-			if c.ParentID == cat.ID {
-				ids = append(ids, c.ID)
-			}
-		}
-		p := arg(ids)
-		where += ` AND (e.category_id = ANY(` + p + `) OR e.extra_cats && ` + p + `::bigint[])`
+	tests, ok := ypListTests(&q, city, cats, cat)
+	if !ok {
+		return out, nil
 	}
-	if q.Zh {
-		where += ` AND e.langs && ` + arg(ypZhLangs) + `::text[]`
+	table, order := a.ypListTable(yr, &q, city)
+	size := ypPageSize
+	// ads by 离我近 (the default) and in a search by it (TG63, TG64)
+	ads := q.Ads && (q.Sort == "" || q.Sort == "near")
+	need := q.Offset + size + 1
+	if ads {
+		need += ypAdsFar
 	}
-	switch {
-	case q.Visit && q.Online:
-		where += ` AND e.place_mode IN ('visit', 'online')`
-	case q.Visit:
-		where += ` AND e.place_mode = 'visit'`
-	case q.Online:
-		where += ` AND e.place_mode = 'online'`
-	}
-	if q.Marked {
-		where += ` AND ` + ypMarkedSQL
-	}
-	if slices.Contains(ypKinds, q.Kind) {
-		where += ` AND e.kind = ` + arg(q.Kind)
-	}
-	if s != "" {
-		// a number: the shop or institution it is of, never a person's (HY8)
-		if ypDigitsRe.MatchString(s) {
-			if n, err := phoneOf(s, city.plaza.Country, phone.Business); err == nil {
-				where += ` AND e.kind <> 'person' AND e.held_at IS NULL AND e.phone_keys @> ARRAY[` + arg(n) + `]::text[]`
-			} else {
-				return out, nil
-			}
-		} else {
-			like := "%" + strings.ReplaceAll(strings.ReplaceAll(s, "%", ""), "_", "") + "%"
-			p := arg(like)
-			var ids []int64
-			low := strings.ToLower(s)
-			for _, c := range cats {
-				for _, n := range c.Names {
-					if n != "" && strings.Contains(strings.ToLower(n), low) {
-						ids = append(ids, c.ID)
-						break
-					}
-				}
-			}
-			if ids == nil {
-				ids = []int64{}
-			}
-			ip := arg(ids)
-			where += ` AND (e.name ILIKE ` + p + ` OR e.tagline ILIKE ` + p + ` OR e.intro ILIKE ` + p + ` OR e.address ILIKE ` + p +
-				` OR e.price_note ILIKE ` + p + ` OR e.category_id = ANY(` + ip + `) OR e.extra_cats && ` + ip + `::bigint[])`
-		}
-	}
-	// never paid to come first (HY6); not said to be there for long, last
-	order := ypStaleSQL(yr, arg) + `, `
-	switch q.Sort {
-	case "rec":
-		order += ypRecSQL + ` DESC, ` + ypMarkedSQL + ` DESC, e.id DESC`
-	case "new":
-		order += `e.created_at DESC, e.id DESC`
-	default:
-		// one who goes to people by the point its post shows (near it), online ones last
-		o := *city.origin
-		cos := ypCos(o[0])
-		order += `e.place_mode = 'online', (CASE WHEN e.place_mode = 'shop' THEN e.lat ELSE p.lat END - ` + arg(o[0]) + `::float8) ^ 2
-			+ ((CASE WHEN e.place_mode = 'shop' THEN e.lng ELSE p.lng END - ` + arg(o[1]) + `::float8) * ` + arg(cos) + `::float8) ^ 2, e.id DESC`
-	}
-	size, offset := ypPageSize, q.Offset
-	limit := fmt.Sprintf(` LIMIT %d OFFSET %d`, size+1, offset)
 	if q.Open {
-		limit = fmt.Sprintf(` LIMIT %d`, ypOpenMax)
+		need = ypOpenMax
 	}
-	rows, err := a.DB.Query(ctx, `SELECT `+ypCols+ypFrom+` WHERE `+where+` ORDER BY `+order+limit, args...)
-	if err != nil {
-		return nil, err
-	}
-	list, err := pgx.CollectRows(rows, scanYp)
+	plain := !q.Zh && !q.Open && !q.Visit && !q.Online && !q.Marked && q.Kind == ""
+	picks, _, err := table.first(ctx, a.DB, listArea{open: true}, order, tests, plain, need)
 	if err != nil {
 		return nil, err
 	}
 	now := time.Now()
-	var pool []*ypRow
 	if q.Open {
-		kept := list[:0]
-		for _, e := range list {
-			if o := e.open(now); o.State == "open" {
-				kept = append(kept, e)
-			}
+		if picks, err = a.ypOpenOf(ctx, picks, now); err != nil {
+			return nil, err
 		}
-		list = kept[min(offset, len(kept)):]
-		pool = list
 	}
-	if len(list) > size {
-		list, out.More = list[:size], true
+	picks = picks[min(q.Offset, len(picks)):]
+	out.More = len(picks) > size
+	page, further := picks[:min(size, len(picks))], picks[min(size, len(picks)):]
+	list, err := a.ypRowsOf(ctx, page, ``)
+	if err != nil {
+		return nil, err
 	}
 	card := func(e *ypRow) *YpCard {
 		c := e.card(yr, cats, city.origin, now)
@@ -573,19 +538,165 @@ func (a *App) YpEntries(ctx context.Context, q YpQuery) (*YpList, error) {
 	for _, e := range list {
 		out.Entries = append(out.Entries, card(e))
 	}
-	out.Next = offset + len(list)
-	// ads by 离我近 (the default) and in a search by it (TG63, TG64), from
-	// the entries the list has anyway (TG68)
-	if q.Ads && (q.Sort == "" || q.Sort == "near") && len(list) > 0 {
-		in := ypAdsIn{city: city, q: q, rows: list, cards: out.Entries, pool: pool, where: where, order: order, args: args, card: card}
-		if q.Open {
-			in.pool = slices.Clone(pool)
-		}
+	out.Next = q.Offset + len(page)
+	// from the entries the list has anyway (TG68)
+	if ads && len(list) > 0 {
+		in := ypAdsIn{city: city, q: q, rows: list, cards: out.Entries, further: further[:min(ypAdsFar, len(further))], card: card}
 		if out.Entries, err = a.ypAds(ctx, in); err != nil {
 			return nil, err
 		}
 	}
 	return out, nil
+}
+
+// ypListTable is what a list is read from and its order (HY6): never paid to
+// come first, not said to be there for long last. A category's entries and
+// those of a search are read whole, a few columns of each; the first ones
+// of all by an index, the nearest, the newest and the most recommended
+// (docs/PLAZA_CHANNELS_PERF_DESIGN.md SP11).
+func (a *App) ypListTable(r YpRules, q *YpQuery, city *ypCity) (*listTable, listOrder) {
+	stale := `(e.branch_id IS NULL AND e.confirmed_at < now() - make_interval(days => ` + strconv.Itoa(r.ConfirmDays+r.StaleDays) + `))`
+	t := &listTable{from: "yp_entries e", alias: "e", lat: "e.lat", lng: "e.lng", at: `'epoch'::timestamptz`, slack: marketBlurMax / 1000}
+	o := listOrder{only: func(arg func(any) string) string { return `e.country_code = ` + arg(city.plaza.Country) }}
+	// what comes last, of the entries of all; and of those read whole, told
+	// from aux
+	last := stale
+	switch q.Sort {
+	case "new":
+		t.at, t.aux = `e.created_at`, `CASE WHEN `+stale+` THEN 1 ELSE 0 END::float8`
+		t.group = func(p *listPick) int { return int(p.aux) }
+		o.key, o.index = newestKey, `e.created_at DESC`
+	case "rec":
+		// one with a mark first where as many recommend
+		t.aux = `(e.rec_rank + CASE WHEN ` + stale + ` THEN 1e9 ELSE 0 END)::float8`
+		t.group = func(p *listPick) int { return int(p.aux / 1e9) }
+		o.key, o.index = func(p *listPick) float64 { return -p.aux }, `e.rec_rank DESC`
+	default:
+		// one who goes to people 1, one online 2 and after all the others,
+		// long not said to be there 4 and last
+		t.aux = `(CASE e.place_mode WHEN 'shop' THEN 0 WHEN 'visit' THEN 1 ELSE 2 END + CASE WHEN ` + stale + ` THEN 4 ELSE 0 END)::float8`
+		t.group = func(p *listPick) int { return int(p.aux) / 2 }
+		from := *city.origin
+		cos := ypCos(from[0])
+		o.from, o.byDist = from, !q.Online
+		o.key = func(p *listPick) float64 {
+			lat, lng := p.lat, p.lng
+			if int(p.aux)%4 != 0 {
+				// never by where they start: by the point its post shows
+				lat, lng = a.blurPoint(fmt.Sprintf("yp:%d", p.id), lat, lng)
+			}
+			return math.Hypot(lat-from[0], (lng-from[1])*cos) * 111.32
+		}
+		last = `(e.place_mode = 'online' OR ` + stale + `)`
+	}
+	t.phases = []string{`e.status = 'live'`}
+	if q.Category == "" && strings.TrimSpace(q.Q) == "" {
+		t.phases = []string{`e.status = 'live' AND NOT ` + last, `e.status = 'live' AND ` + last}
+	} else {
+		o.byDist, o.index = false, ""
+	}
+	return t, o
+}
+
+// ypListTests are what an entry of a list must pass: that it is out, not
+// of one blocked either way, the city, the category, the filters (HY7), the
+// search (HY8). Not ok: a number nobody has.
+func ypListTests(q *YpQuery, city *ypCity, cats map[int64]*YpCategory, cat *YpCategory) (listTests, bool) {
+	s := strings.TrimSpace(q.Q)
+	number := ""
+	if ypDigitsRe.MatchString(s) {
+		// a number: the shop or institution it is of, never a person's (HY8)
+		var err error
+		if number, err = phoneOf(s, city.plaza.Country, phone.Business); err != nil {
+			return nil, false
+		}
+	}
+	return func(arg func(any) string) string {
+		where := ` AND ` + ypReachSQL(city, s != "", arg)
+		if cat != nil {
+			ids := []int64{cat.ID}
+			for _, c := range cats {
+				if c.ParentID == cat.ID {
+					ids = append(ids, c.ID)
+				}
+			}
+			p := arg(ids)
+			where += ` AND (e.category_id = ANY(` + p + `) OR e.extra_cats && ` + p + `::bigint[] AND e.extra_cats <> '{}')`
+		}
+		if q.Zh {
+			where += ` AND e.langs && ` + arg(ypZhLangs) + `::text[]`
+		}
+		switch {
+		case q.Visit && q.Online:
+			where += ` AND e.place_mode IN ('visit', 'online')`
+		case q.Visit:
+			where += ` AND e.place_mode = 'visit'`
+		case q.Online:
+			where += ` AND e.place_mode = 'online'`
+		}
+		if q.Marked {
+			where += ` AND ` + ypMarkedSQL
+		}
+		if slices.Contains(ypKinds, q.Kind) {
+			where += ` AND e.kind = ` + arg(q.Kind)
+		}
+		if number != "" {
+			where += ` AND e.kind <> 'person' AND e.held_at IS NULL AND e.phone_keys @> ARRAY[` + arg(number) + `]::text[]`
+		} else if s != "" {
+			ids := []int64{}
+			low := strings.ToLower(s)
+			for _, c := range cats {
+				for _, n := range c.Names {
+					if n != "" && strings.Contains(strings.ToLower(n), low) {
+						ids = append(ids, c.ID)
+						break
+					}
+				}
+			}
+			p := arg("%" + strings.ReplaceAll(strings.ReplaceAll(s, "%", ""), "_", "") + "%")
+			ip := arg(ids)
+			// words are its name, line, intro, address and price note in small letters
+			where += ` AND (e.words LIKE lower(` + p + `) OR e.category_id = ANY(` + ip + `) OR e.extra_cats && ` + ip + `::bigint[])`
+		}
+		where += ` AND ` + ypOutSQL
+		if q.Viewer != 0 {
+			where += ` AND (e.customer_id IS NULL` + strings.Replace(blockedPeopleSQL("e.customer_id", arg(q.Viewer)+"::bigint"), ` AND (`, ` OR (`, 1) + `)`
+		}
+		return where
+	}, true
+}
+
+// ypRowsOf reads the entries picked that pass where (its arguments from
+// $2), in their order.
+func (a *App) ypRowsOf(ctx context.Context, picks []listPick, where string, args ...any) ([]*ypRow, error) {
+	if len(picks) == 0 {
+		return nil, nil
+	}
+	rows, err := a.DB.Query(ctx, `SELECT `+ypCols+ypFrom+` WHERE e.id = ANY($1)`+where, append([]any{pickedIDs(picks)}, args...)...)
+	if err != nil {
+		return nil, err
+	}
+	list, err := pgx.CollectRows(rows, scanYp)
+	if err != nil {
+		return nil, err
+	}
+	return inPicked(picks, list, func(e *ypRow) int64 { return e.ID }), nil
+}
+
+// ypOpenOf keeps those of picks open now (HY7).
+func (a *App) ypOpenOf(ctx context.Context, picks []listPick, now time.Time) ([]listPick, error) {
+	open := map[int64]bool{}
+	err := rowsEach(ctx, a.DB, `SELECT id, tz, hours, rest_until, store_paused FROM yp_entries WHERE id = ANY($1)`, []any{pickedIDs(picks)}, func(r pgx.Rows) error {
+		var e ypRow
+		var hours []byte
+		if err := r.Scan(&e.ID, &e.TZ, &hours, &e.RestUntil, &e.StorePaused); err != nil {
+			return err
+		}
+		_ = json.Unmarshal(hours, &e.Hours)
+		open[e.ID] = e.open(now).State == "open"
+		return nil
+	})
+	return slices.DeleteFunc(picks, func(p listPick) bool { return !open[p.id] }), err
 }
 
 // ---- an entry's page (HY10–HY15) ----

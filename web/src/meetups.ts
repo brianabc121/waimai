@@ -34,6 +34,8 @@ export interface MeetupClass { session_id: number; name: string; price: number; 
 // the coupon checking in gives (HZ47); given: the one looking got it
 export interface MeetupCoupon { name: string; kind: string; value: number; threshold: number; currency: string; valid_days: number; given?: boolean }
 export interface MeetupPin { lat: number; lng: number; area_m?: number }
+// a meetup as the map draws it; its card is asked for when its pin is tapped
+export interface MeetupDot { id: number; code: string; category: string; phase: MeetupPhase; pin: MeetupPin }
 export interface MeetupFace extends PostFace { plus: number; hidden?: boolean }
 export interface MeetupStore { branch_id: number; brand_id: number; slug: string; name: string; logo?: string }
 export interface MeetupPage extends MeetupCard {
@@ -71,7 +73,7 @@ export interface MeetupShot {
   in_feed?: boolean; folded?: boolean; mine?: boolean
 }
 export interface MeetupCheckinCode { token: string; path: string; left: number; arrived: number; going: number }
-export interface MeetupList { meetups: MeetupCard[]; more: boolean; mode: 'open' | 'stores' | 'off' }
+export interface MeetupList { meetups: MeetupCard[]; pins?: MeetupDot[]; more: boolean; mode: 'open' | 'stores' | 'off' }
 export interface MeetupQuota {
   why?: '' | 'gate' | 'muted' | 'off' | 'paused' | 'closed' | 'blocked' | 'limit'; gate?: string[]; blocked_until?: string
   open: number; max: number; newbie: boolean; max_people: number; need_notes: boolean
@@ -110,8 +112,8 @@ export interface MeetupGroupJoined { group_id?: number; until?: string; asked?: 
 export interface MeetupAsk {
   lat?: number; lng?: number; plaza?: number; sort?: string; day?: string; cat?: string; free?: boolean; who?: string; open?: boolean
   past?: boolean; q?: string; offset?: number; country?: string
-  // the map's (HZ29): the first 150 at once
-  map?: boolean
+  // the map's (HZ29): the pins of the first 150 at once; codes: the cards of only these
+  map?: boolean; codes?: string
 }
 
 // HZ4; 商家活动 is a store's only (§9)

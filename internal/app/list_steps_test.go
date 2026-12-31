@@ -7,12 +7,13 @@ import (
 	"math"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/brianabc121/waimai/internal/app"
 )
 
-// The lists of 二手, 招聘 and 房屋 read in steps (docs/PLAZA_CHANNELS_PERF_DESIGN.md
-// SP8–SP10): by the index first and only as much as a page needs, they say
+// The lists of 二手, 招聘, 房屋 and 黄页 read in steps (docs/PLAZA_CHANNELS_PERF_DESIGN.md
+// SP8–SP11): by the index first and only as much as a page needs, they say
 // what reading the whole circle says.
 
 // copies puts n more rows like one into a table, each with what set says of
@@ -379,4 +380,203 @@ func TestJobsInSteps(t *testing.T) {
 			t.Fatalf("a %s of %v hours: %v an hour, not %v", unit, hours, kept, want)
 		}
 	}
+}
+
+func TestYpInSteps(t *testing.T) {
+	need(t)
+	ctx := context.Background()
+	c := ypCity(t)
+	owner := old(t)
+	first, err := c.ypShop(t, owner, nil)
+	noErr(t, err)
+	var id, extra int64
+	noErr(t, testApp.DB.QueryRow(ctx, `SELECT id, (SELECT id FROM yp_categories WHERE slug = 'hotpot-bbq') FROM yp_entries WHERE code = $1`, first.Code).Scan(&id, &extra))
+	// 180 more: every third in another category too, every fifth goes to
+	// people, every ninth is online, every twelfth not said to be there for
+	// two years, recommended 0 to 6 times, every fourth checked
+	copies(t, "yp_entries", id, 180, fmt.Sprintf(`jsonb_build_object('code', upper(substr(md5(l.code || n), 1, 8)), 'lat', `+scattered+`, 'lng', l.lng + ((n * 17) %% 31 - 15) * 0.01,
+		'name', CASE WHEN n %% 10 = 0 THEN 'Lao WANG ' ELSE '小店 ' END || n, 'price_note', CASE WHEN n %% 15 = 0 THEN 'Set MEAL 350' ELSE '' END, 'langs', CASE WHEN n %% 2 = 0 THEN '{zh}'::text[] ELSE '{en}' END,
+		'extra_cats', CASE WHEN n %% 3 = 0 THEN ARRAY[%d]::bigint[] ELSE '{}' END, 'place_mode', CASE WHEN n %% 9 = 0 THEN 'online' WHEN n %% 5 = 0 THEN 'visit' ELSE 'shop' END,
+		'confirmed_at', CASE WHEN n %% 12 = 0 THEN now() - interval '2 years' ELSE now() END, 'rec', n %% 7, 'verified', n %% 4 = 0, 'phones', '[]'::jsonb,
+		'hours', CASE WHEN n %% 6 = 0 THEN '{"mode": "ask"}'::jsonb ELSE l.hours END, 'created_at', now() - make_interval(mins => (n * 7) %% 181))`, "l.lat", extra))
+	at := app.LatLng{c.p.lat + 0.05, c.p.lng}
+	type entry struct {
+		code                string
+		stale, online, shop bool
+		rank, near          float64
+		made                int64
+	}
+	all := map[string]entry{}
+	rows, err := testApp.DB.Query(ctx, `SELECT e.id, e.code, e.confirmed_at < now() - interval '1 year', e.place_mode = 'online', e.place_mode = 'shop', e.rec * 2 + CASE WHEN e.verified THEN 1 ELSE 0 END,
+			e.lat, e.lng, e.created_at FROM yp_entries e WHERE e.post_id = $1`, first.PostID)
+	noErr(t, err)
+	for rows.Next() {
+		var e entry
+		var lat, lng float64
+		var made time.Time
+		var id int64
+		noErr(t, rows.Scan(&id, &e.code, &e.stale, &e.online, &e.shop, &e.rank, &lat, &lng, &made))
+		if !e.shop {
+			// one who goes to people comes by the point their post shows
+			lat, lng = testApp.BlurPoint(fmt.Sprintf("yp:%d", id), lat, lng)
+		}
+		x, y := lat-at[0], (lng-at[1])*math.Cos(at[0]*math.Pi/180)
+		e.near, e.made = x*x+y*y, made.UnixMicro()
+		all[e.code] = e
+	}
+	noErr(t, rows.Err())
+	last := func(b bool) int {
+		if b {
+			return 1
+		}
+		return 0
+	}
+	list := func(what string, q app.YpQuery) []entry {
+		t.Helper()
+		q.PlazaID, q.At = c.plaza, &at
+		return listPages(t, what, func(offset int) (out []entry, next int, more bool) {
+			q.Offset = offset
+			p, err := testApp.YpEntries(ctx, q)
+			noErr(t, err)
+			for _, x := range p.Entries {
+				out = append(out, all[x.Code])
+			}
+			return out, p.Next, p.More
+		})
+	}
+	n := func(what string, got []entry, want int) {
+		t.Helper()
+		if len(got) != want {
+			t.Fatalf("%s: %d, not %d", what, len(got), want)
+		}
+	}
+	nearest := func(x, y entry) int {
+		return cmp.Or(cmp.Compare(last(x.stale), last(y.stale)), cmp.Compare(last(x.online), last(y.online)), cmp.Compare(x.near, y.near))
+	}
+	newest := func(x, y entry) int {
+		return cmp.Or(cmp.Compare(last(x.stale), last(y.stale)), cmp.Compare(y.made, x.made))
+	}
+	best := func(x, y entry) int {
+		return cmp.Or(cmp.Compare(last(x.stale), last(y.stale)), cmp.Compare(y.rank, x.rank))
+	}
+	for _, cat := range []string{"", "food", "chinese-restaurant"} {
+		got := list("near in "+cat, app.YpQuery{Category: cat})
+		n("near in "+cat, got, 181)
+		inOrder(t, "near in "+cat, got, nearest)
+		got = list("newest in "+cat, app.YpQuery{Category: cat, Sort: "new"})
+		n("newest in "+cat, got, 181)
+		inOrder(t, "newest in "+cat, got, newest)
+		got = list("recommended in "+cat, app.YpQuery{Category: cat, Sort: "rec"})
+		n("recommended in "+cat, got, 181)
+		inOrder(t, "recommended in "+cat, got, best)
+	}
+	// by hand, of n from 1 to 180: 60 by 3; 20 by 9 online; 36 by 5, 4 of
+	// them by 45 and so online; 45 by 4 checked; 90 even (and the first)
+	// speak Chinese; 30 by 6 to be asked; 18 by 10 so named; 12 by 15 so priced
+	n("another category too", list("another category too", app.YpQuery{Category: "hotpot-bbq"}), 60)
+	n("online", list("online", app.YpQuery{Online: true}), 20)
+	n("goes to people", list("goes to people", app.YpQuery{Visit: true}), 32)
+	n("either", list("either", app.YpQuery{Visit: true, Online: true}), 52)
+	n("speaks Chinese", list("speaks Chinese", app.YpQuery{Zh: true}), 91)
+	n("with a mark", list("with a mark", app.YpQuery{Marked: true, Sort: "rec"}), 45)
+	n("open now", list("open now", app.YpQuery{Open: true}), 151)
+	n("a name, whatever its case", list("a name", app.YpQuery{Q: "lao wang"}), 18)
+	n("its price note", list("its price note", app.YpQuery{Q: "set meal", Sort: "new"}), 12)
+	n("its category's name", list("its category's name", app.YpQuery{Q: "火锅"}), 60)
+	n("no such thing", list("no such thing", app.YpQuery{Q: "修钢琴"}), 0)
+	// who blocked each other see nothing of each other, but one's own is one's own
+	reader := old(t)
+	_, err = testApp.DB.Exec(ctx, `INSERT INTO customer_blocks (customer_id, blocked_id) VALUES ($1, $2)`, owner, reader)
+	noErr(t, err)
+	n("to one they blocked", list("blocked", app.YpQuery{Viewer: reader}), 0)
+	n("to the keeper", list("the keeper", app.YpQuery{Viewer: owner}), 181)
+	// switched off, or its post taken off: gone from every order at once
+	for _, off := range []struct {
+		sql string
+		of  int64
+	}{{`UPDATE community_profiles SET off_at = CASE WHEN $2 THEN now() END WHERE customer_id = $1`, owner},
+		{`UPDATE posts SET status = CASE WHEN $2 THEN 'removed' ELSE 'published' END WHERE id = $1`, first.PostID}} {
+		tamper(t, off.sql, off.of, true)
+		for _, sort := range []string{"near", "new", "rec"} {
+			n("one gone by "+sort, list("gone", app.YpQuery{Sort: sort}), 0)
+		}
+		tamper(t, off.sql, off.of, false)
+	}
+	n("back", list("back", app.YpQuery{Sort: "new"}), 181)
+}
+
+// How much an entry is recommended is kept with it: right at once when
+// somebody recommends or takes it back, and counted again each day for what
+// time alone changes (SP11).
+func TestYpRecsKept(t *testing.T) {
+	need(t)
+	ctx := context.Background()
+	c := ypCity(t)
+	var shops []*app.SavedYp
+	for range 3 {
+		s, err := c.ypShop(t, old(t), nil)
+		noErr(t, err)
+		shops = append(shops, s)
+	}
+	recs := func() (out []float64) {
+		t.Helper()
+		for _, s := range shops {
+			var rec float64
+			noErr(t, testApp.DB.QueryRow(ctx, `SELECT rec FROM yp_entries WHERE code = $1`, s.Code).Scan(&rec))
+			out = append(out, rec)
+		}
+		return out
+	}
+	best := func() string {
+		t.Helper()
+		out, err := testApp.YpEntries(ctx, app.YpQuery{PlazaID: c.plaza, Sort: "rec"})
+		noErr(t, err)
+		return out.Entries[0].Code
+	}
+	like := func(who int64, i int, on bool) {
+		t.Helper()
+		_, err := testApp.LikePost(ctx, who, shops[i].PostID, on)
+		noErr(t, err)
+	}
+	want := func(what string, a, b, c float64) {
+		t.Helper()
+		if got := recs(); !slices.Equal(got, []float64{a, b, c}) {
+			t.Fatalf("%s: %v, not %v", what, got, []float64{a, b, c})
+		}
+	}
+	// 30 days with us counts one, one new half
+	ann, bob, young := old(t), old(t), pal(t)
+	like(ann, 1, true)
+	like(young, 2, true)
+	want("one, and one new", 0, 1, 0.5)
+	if best() != shops[1].Code {
+		t.Fatal("the most recommended comes first")
+	}
+	like(ann, 2, true)
+	want("two", 0, 1, 1.5)
+	if best() != shops[2].Code {
+		t.Fatal("another is the most recommended now")
+	}
+	like(ann, 2, false)
+	like(young, 2, false)
+	want("taken back", 0, 1, 0)
+	// time alone: a year old, 30 days with us: counted by the next sweep,
+	// but not within a day of the last count
+	like(bob, 0, true)
+	like(young, 0, true)
+	want("one, and one new again", 1.5, 1, 0)
+	tamper(t, `UPDATE post_likes SET created_at = now() - interval '366 days' WHERE customer_id = $1`, ann)
+	tamper(t, `UPDATE customers SET created_at = now() - interval '31 days' WHERE id = $1`, young)
+	_, err := testApp.SweepYp(ctx)
+	noErr(t, err)
+	want("counted today already", 1.5, 1, 0)
+	tamper(t, `UPDATE yp_entries SET rec_at = now() - interval '25 hours' WHERE rec_at IS NOT NULL AND post_id = ANY($1)`, []int64{shops[0].PostID, shops[1].PostID, shops[2].PostID})
+	_, err = testApp.SweepYp(ctx)
+	noErr(t, err)
+	want("a day later", 2, 0, 0)
+	// one who closed their account recommends nothing any more
+	noErr(t, testApp.CloseAccount(ctx, bob, "注销"))
+	_, err = testApp.SweepYp(ctx)
+	noErr(t, err)
+	want("one closed their account", 1, 0, 0)
 }

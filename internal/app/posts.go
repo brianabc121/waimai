@@ -1837,11 +1837,12 @@ func (a *App) LikePost(ctx context.Context, customerID, postID int64, on bool) (
 		return 0, err
 	}
 	var n int
+	entry := false // of the directory: its likes are its recommendations
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		var status string
 		var writer int64
-		if err := tx.QueryRow(ctx, `SELECT status, coalesce(customer_id, 0) FROM posts WHERE id=$1 FOR UPDATE`, postID).
-			Scan(&status, &writer); isNoRows(err) || status != "published" {
+		if err := tx.QueryRow(ctx, `SELECT status, coalesce(customer_id, 0), yp_id IS NOT NULL FROM posts WHERE id=$1 FOR UPDATE`, postID).
+			Scan(&status, &writer, &entry); isNoRows(err) || status != "published" {
 			if err == nil || isNoRows(err) {
 				return errPostNotFound
 			}
@@ -1919,6 +1920,10 @@ func (a *App) LikePost(ctx context.Context, customerID, postID int64, on bool) (
 		}
 		return tx.QueryRow(ctx, `SELECT likes FROM posts WHERE id=$1`, postID).Scan(&n)
 	})
+	if err == nil && entry {
+		// outside, for who changes an entry holds it before its post
+		err = ypRecount(ctx, a.DB, postID)
+	}
 	return n, err
 }
 

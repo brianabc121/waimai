@@ -506,19 +506,15 @@ func houseAdChecks(ctx context.Context, q Querier, ids []int64) (map[int64]int, 
 // ---- the directory's lists (黄页, §5.1) ----
 
 // ypAdsIn is a page of the directory as YpEntries read it: the natural
-// rows of the page and, of a list of those open now, all of them from the
-// page's first (pool); else how the list is read (where, order, args) to
-// find the promoted ones further down.
+// rows of the page, and the entries after it (further, ypAdsFar at most),
+// among which the promoted ones are looked for.
 type ypAdsIn struct {
-	city  *ypCity
-	q     YpQuery
-	rows  []*ypRow
-	cards []*YpCard
-	pool  []*ypRow
-	where string
-	order string
-	args  []any
-	card  func(*ypRow) *YpCard
+	city    *ypCity
+	q       YpQuery
+	rows    []*ypRow
+	cards   []*YpCard
+	further []listPick
+	card    func(*ypRow) *YpCard
 }
 
 // ypAdsFar is how far down the list, past the page, the promoted entries
@@ -530,47 +526,27 @@ const ypAdsFar = 200
 func (a *App) ypAds(ctx context.Context, x ypAdsIn) ([]*YpCard, error) {
 	seen := tgSeenCodes(x.q.Seen)
 	page := len(x.cards)
-	rows := x.pool[:min(len(x.pool), len(x.rows)+ypAdsFar)]
-	if x.pool == nil {
-		rows = slices.Clone(x.rows)
-		// the promoted ones further down: their places in the list
+	rows := slices.Clone(x.rows)
+	// the promoted ones further down, at their places in the list
+	p, err := tgPromotedNow(ctx, a.DB, tgChYp, x.city.plaza.Country)
+	if err != nil {
+		return nil, err
+	}
+	if !p.none() && len(x.further) > 0 {
 		at := map[int64]int{}
-		var ids []int64
-		err := rowsEach(ctx, a.DB, `SELECT x.id, x.pos FROM (SELECT e.id, e.brand_id, row_number() OVER (ORDER BY `+x.order+`) AS pos`+ypFrom+
-			` WHERE `+x.where+`) x WHERE x.pos > `+strconv.Itoa(x.q.Offset+len(x.rows))+` AND x.pos <= `+strconv.Itoa(x.q.Offset+len(x.rows)+ypAdsFar)+`
-				AND (x.brand_id IN (SELECT pl.brand_id FROM tg_plans pl
-				WHERE pl.channel = 'yp' AND pl.active AND pl.paused_at IS NULL)
-				OR x.id IN (SELECT b.target_id FROM tg_boosts b WHERE b.target_kind = 'yp' AND b.status = 'on' AND b.ends_at > now()))
-			ORDER BY x.pos`, x.args,
-			func(r pgx.Rows) error {
-				var id int64
-				var pos int
-				if err := r.Scan(&id, &pos); err != nil {
-					return err
-				}
-				at[id] = pos - 1 - x.q.Offset
-				ids = append(ids, id)
-				return nil
-			})
+		for i, f := range x.further {
+			at[f.id] = page + i
+		}
+		more, err := a.ypRowsOf(ctx, x.further, ` AND (e.brand_id = ANY($2) OR e.id = ANY($3))`, p.brands, p.ids)
 		if err != nil {
 			return nil, err
 		}
-		if len(ids) > 0 {
-			list, err := a.DB.Query(ctx, `SELECT `+ypCols+ypFrom+` WHERE e.id = ANY($1)`, ids)
-			if err != nil {
-				return nil, err
+		for _, e := range more {
+			k := at[e.ID]
+			for len(rows) <= k {
+				rows = append(rows, nil)
 			}
-			more, err := pgx.CollectRows(list, scanYp)
-			if err != nil {
-				return nil, err
-			}
-			for _, e := range more {
-				k := at[e.ID]
-				for len(rows) <= k {
-					rows = append(rows, nil)
-				}
-				rows[k] = e
-			}
+			rows[k] = e
 		}
 	}
 	now := time.Now()
@@ -586,7 +562,7 @@ func (a *App) ypAds(ctx context.Context, x ypAdsIn) ([]*YpCard, error) {
 	// the category may be promoted, the license looked at where it must be
 	// (§6.3), no report being looked at
 	ok := map[int64]bool{}
-	err := rowsEach(ctx, a.DB, `SELECT e.id FROM yp_entries e WHERE e.id = ANY($1) AND NOT `+ypCatsRuled(`'no', 'none'`)+`
+	err = rowsEach(ctx, a.DB, `SELECT e.id FROM yp_entries e WHERE e.id = ANY($1) AND NOT `+ypCatsRuled(`'no', 'none'`)+`
 			AND (NOT `+ypCatsRuled(`'review'`)+` OR `+ypLookedOK+`) AND NOT `+ypReportedSQL, []any{ids}, func(r pgx.Rows) error {
 		var id int64
 		if err := r.Scan(&id); err != nil {

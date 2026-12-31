@@ -2,6 +2,8 @@ package app_test
 
 import (
 	"context"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -161,5 +163,79 @@ func TestFollowSuggestAndSearch(t *testing.T) {
 	}
 	if found, err = a.FollowSearch(ctx, app.PostViewer{}, ""); err != nil || len(found.People)+len(found.Stores) != 0 {
 		t.Fatalf("a search for nothing: %+v, %v", found, err)
+	}
+}
+
+// Who writes in a city, and its new stores, are looked for once in ten
+// minutes (docs/PLAZA_CHANNELS_PERF_DESIGN.md SP13), and say what looking
+// anew says; what the reader or the one suggested does shows at once.
+func TestFollowSuggestKept(t *testing.T) {
+	a := need(t)
+	ctx := context.Background()
+	communityRules(t, func(r *app.CommunityRules) { r.PostGapMinutes, r.NewHeld, r.New.Posts, r.Normal.Posts = 0, 0, 100, 100 })
+	p := newPlace(t)
+	s, other, third := newStore(t, false), newStore(t, false), newStore(t, false)
+	p.in(t, s, 0)
+	p.in(t, third, 0.01)
+	p.in(t, other, 0.01)
+	p.mode(t, "open", "")
+	plaza := plazaOf(t, s)
+	_, err := a.DB.Exec(ctx, `UPDATE branches SET opened_at = now() - interval '90 days' WHERE id = ANY($1)`, []int64{s.branchID, third.branchID})
+	noErr(t, err)
+	write := func(likes int) int64 {
+		t.Helper()
+		who := eater(t, s)
+		post, err := customerPost(t, who, s, "城里的动态 "+word("fk"))
+		noErr(t, err)
+		postAt(t, post.ID, time.Hour)
+		tamper(t, `UPDATE posts SET likes = $2 WHERE id = $1`, post.ID, likes)
+		return who
+	}
+	bob, cat, dan, eve := write(9), write(7), write(5), write(3)
+	reader := eater(t, other)
+	ask := func(v app.PostViewer) string {
+		t.Helper()
+		out, err := a.FollowSuggest(ctx, v, plaza, 0)
+		noErr(t, err)
+		var keys []string
+		for _, r := range out.Rows {
+			keys = append(keys, r.Why+" "+r.Face.Handle+r.Face.Slug)
+		}
+		return fmt.Sprint(keys)
+	}
+	me, guest := app.PostViewer{CustomerID: reader}, app.PostViewer{}
+	mine, theirs := ask(me), ask(guest)
+	if !strings.HasPrefix(theirs, "[city "+handleOf(t, bob)+" new "+other.slug+" city "+handleOf(t, cat)) {
+		t.Fatalf("the city's own, a person and a store in turn: %s", theirs)
+	}
+	keptChannels(t)
+	if got := ask(me); got != mine {
+		t.Fatalf("kept %s, anew %s", got, mine)
+	}
+	if got := ask(guest); got != theirs {
+		t.Fatalf("kept %s, anew %s", got, theirs)
+	}
+	// followed, blocked, "不感兴趣", chose not to be suggested: gone at once
+	follow(t, reader, bob)
+	noErr(t, a.Block(ctx, reader, handleOf(t, cat), true))
+	noErr(t, a.FollowSuggestSkip(ctx, reader, "person", handleOf(t, dan)))
+	_, err = a.DB.Exec(ctx, `UPDATE community_profiles SET suggest_ok = false WHERE customer_id = $1`, eve)
+	noErr(t, err)
+	for _, who := range []int64{bob, cat, dan, eve} {
+		if got := ask(me); strings.Contains(got, handleOf(t, who)) {
+			t.Errorf("still suggested to the reader: %d in %s", who, got)
+		}
+	}
+	if got := ask(guest); !strings.Contains(got, handleOf(t, bob)) || strings.Contains(got, handleOf(t, eve)) {
+		t.Errorf("to one not signed in: %s", got)
+	}
+	// one who writes now waits for the ten minutes
+	late := write(20)
+	if got := ask(guest); strings.Contains(got, handleOf(t, late)) {
+		t.Errorf("looked for anew: %s", got)
+	}
+	a.KeepPlaza(true)
+	if got := ask(guest); !strings.Contains(got, handleOf(t, late)) {
+		t.Errorf("not looked for anew: %s", got)
 	}
 }
