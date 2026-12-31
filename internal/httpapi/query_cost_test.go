@@ -102,6 +102,7 @@ func TestQueryCosts(t *testing.T) {
 	orderID, _ := f.order(t, cust)
 	owner.want(200, "", "POST", fmt.Sprintf("/merchant/orders/%d/accept", orderID), map[string]any{})
 	manyRows(t, pool, f.branchID, orderID)
+	plazaRows(t, pool)
 
 	// one of the city's posts, for what is read under it
 	var postID int64
@@ -119,10 +120,7 @@ func TestQueryCosts(t *testing.T) {
 
 	base := fmt.Sprintf("/merchant/branches/%d", f.branchID)
 	day := time.Now().AddDate(0, 0, -30).Format(time.DateOnly)
-	for _, page := range []struct {
-		as   *client
-		path string
-	}{
+	measureCosts(t, pool, asked, []costPage{
 		{owner, base + "/orders?scope=active"},
 		{owner, base + "/orders?scope=history"},
 		{owner, base + "/orders?scope=history&q=917"},
@@ -160,6 +158,22 @@ func TestQueryCosts(t *testing.T) {
 		{guest, "/plaza/100010/feed?tab=hot"},
 		{cust, fmt.Sprintf("/posts/%d/more", postID)},
 		{cust, fmt.Sprintf("/posts/%d/more?offset=10&plaza=100001&lat=14.55&lng=121.02", postID)},
+		// the plaza's other pages (docs/PLAZA_CHANNELS_PERF_DESIGN.md SP20)
+		{guest, "/plaza/channels?country=PH"},
+		{guest, "/market/listings?plaza=100001"},
+		{cust, "/market/listings?plaza=100001&lat=14.55&lng=121.02&ads=1"},
+		{cust, "/market/listings?plaza=100001&tab=new&cat=phone"},
+		{cust, "/market/listings?plaza=100001&lat=14.55&lng=121.02&q=917"},
+		{guest, "/market/listings?plaza=100018&far=1"},
+		{guest, "/jobs?plaza=100001"},
+		{cust, "/jobs?plaza=100001&lat=14.55&lng=121.02&kind=part&ads=1"},
+		{cust, "/jobs?plaza=100001&sort=pay&cat=cook"},
+		{guest, "/jobs?plaza=100018&sort=new"},
+		{guest, "/homes/home?plaza=100001"},
+		{guest, "/homes/list?plaza=100001"},
+		{cust, "/homes/list?plaza=100001&lat=14.55&lng=121.02&beds=2&ads=1"},
+		{cust, "/homes/list?plaza=100001&sort=price_asc&offset=100"},
+		{guest, "/homes/list?plaza=100018&sort=near&far=1"},
 		// what the platform looks up of "推荐" (while the city above is there:
 		// a page further down has it joined to the one the seed made)
 		{admin, "/admin/community/reco/rules"},
@@ -176,8 +190,28 @@ func TestQueryCosts(t *testing.T) {
 		{admin, "/admin/items"},
 		{admin, "/admin/items?status=sold_out&q=rice"},
 		{admin, "/admin/chats"},
-		{admin, "/admin/seo"},
-	} {
+	})
+	// the page for the search engines looks each thing for sale up in every
+	// city's circle, which costs more the more there are: read without them
+	if _, err := pool.Exec(ctx, `TRUNCATE market_listings CASCADE`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `ANALYZE market_listings`); err != nil {
+		t.Fatal(err)
+	}
+	measureCosts(t, pool, asked, []costPage{{admin, "/admin/seo"}})
+}
+
+type costPage struct {
+	as   *client
+	path string
+}
+
+// measureCosts opens pages and says what the database guesses each query of
+// theirs to cost.
+func measureCosts(t *testing.T, pool *pgxpool.Pool, asked *askedQueries, pages []costPage) {
+	t.Helper()
+	for _, page := range pages {
 		asked.mu.Lock()
 		asked.on, asked.all = true, nil
 		asked.mu.Unlock()
@@ -201,6 +235,11 @@ func TestQueryCosts(t *testing.T) {
 			t.Errorf("%s: no query seen", page.path)
 		}
 		// a page of the plaza with nothing on it says nothing of what it costs
+		for path, list := range map[string]string{"/market/listings": "listings", "/jobs?": "jobs", "/homes/list": "homes"} {
+			if l, _ := answer[list].([]any); strings.HasPrefix(page.path, path) && len(l) < 5 && !strings.Contains(page.path, "q=") {
+				t.Errorf("%s: %d %s", page.path, len(l), list)
+			}
+		}
 		if strings.Contains(page.path, "/feed") && !strings.Contains(page.path, "q=") {
 			if posts, _ := answer["posts"].([]any); len(posts) < 5 {
 				t.Errorf("%s: %d posts", page.path, len(posts))
@@ -324,6 +363,42 @@ func manyRows(t *testing.T, pool *pgxpool.Pool, branchID, orderID int64) {
 	run(`INSERT INTO stock_items (id, merchant_id, class, name, unit) SELECT 100000 + i, b.merchant_id, 'raw', 'Flour ' || i, 'kg'
 		FROM branches b, generate_series(1, 500) i WHERE b.id = $1`, branchID)
 	run(`INSERT INTO recipe_lines (item_id, stock_item_id, qty) SELECT 100000 + i, 100001 + (i * 7 + k * 31) % 500, 1000 FROM generate_series(1, 300) i, generate_series(1, 5) k`)
+	run(`SET session_replication_role = DEFAULT`)
+	run(`ANALYZE`)
+}
+
+// plazaRows fills the plaza's other pages (docs/PLAZA_CHANNELS_PERF_DESIGN.md
+// SP20): things for sale, homes and jobs, thousands in the first cities of
+// manyRows and a few in the last, up to 40 km from the middle of each.
+func plazaRows(t *testing.T, pool *pgxpool.Pool) {
+	t.Helper()
+	ctx := context.Background()
+	c, err := pool.Acquire(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Release()
+	run := func(sql string) {
+		t.Helper()
+		if _, err := c.Exec(ctx, sql); err != nil {
+			t.Fatalf("%v\n%s", err, sql)
+		}
+	}
+	run(`SET session_replication_role = replica`)
+	const spread = `FROM plazas z, LATERAL generate_series(1, CASE z.id WHEN 100001 THEN %d ELSE greatest(8, %d >> (z.id - 100002)::int) END) k,
+		LATERAL (SELECT z.center_lat + ((k * 37) %% 71 - 35) * 0.01 lat, z.center_lng + ((k * 53) %% 73 - 36) * 0.01 lng) x WHERE z.id BETWEEN 100001 AND 100018`
+	run(`INSERT INTO market_listings (customer_id, status, phase, country_code, plaza_id, category, title, body, condition, currency, price, lat, lng, shown_lat, shown_lng, expires_at, published_at)
+		SELECT 100001 + k % 2000, 'published', CASE WHEN k % 30 = 0 THEN 'reserved' ELSE 'selling' END, z.country_code, z.id, (ARRAY['phone', 'furniture', 'home'])[1 + k % 3],
+			'Thing number ' || k, 'As good as new, to be fetched', 'light', 'PHP', 1000 * (1 + k % 500), x.lat, x.lng, x.lat, x.lng, now() + interval '20 days', now() - k * interval '3 minutes' ` +
+		fmt.Sprintf(spread, 10000, 8000))
+	run(`INSERT INTO house_listings (customer_id, status, phase, country_code, plaza_id, deal, kind, role, code, title, currency, price, size_sqm, beds, lat, lng, shown_lat, shown_lng, expires_at, first_published_at)
+		SELECT 100001 + k % 2000, 'published', 'open', z.country_code, z.id, CASE WHEN k % 4 = 0 THEN 'sale' ELSE 'rent' END, CASE WHEN k % 4 = 0 THEN 'ready' ELSE 'whole' END, 'owner', lpad((z.id % 100 * 10000 + k)::text, 8, 'H'), 'Home number ' || k,
+			'PHP', 100000 * (1 + k % 500), 20 + k % 100, k / 4 % 4, x.lat, x.lng, x.lat, x.lng, now() + interval '20 days', now() - k * interval '7 minutes' ` + fmt.Sprintf(spread, 6000, 4000))
+	run(`INSERT INTO hire_posts (customer_id, poster, poster_name, status, phase, country_code, category, title, kind, headcount, pay_min, pay_max, pay_unit, currency, permit,
+			place_lat, place_lng, pub_lat, pub_lng, at_lat, at_lng, at_country, expires_at, published_at)
+		SELECT 100001 + k % 2000, 'person', 'Ann', 'published', 'open', z.country_code, (ARRAY['nanny', 'cook', 'waiter'])[1 + k % 3], 'Job number ' || k, CASE WHEN k % 2 = 0 THEN 'full' ELSE 'part' END, 1,
+			50000 + 100 * (k % 90), 50000 + 1000 * (k % 90), 'day', 'PHP', 'have', x.lat, x.lng, x.lat, x.lng, x.lat, x.lng, z.country_code, now() + interval '20 days', now() - k * interval '9 minutes' ` +
+		fmt.Sprintf(spread, 5000, 4000))
 	run(`SET session_replication_role = DEFAULT`)
 	run(`ANALYZE`)
 }

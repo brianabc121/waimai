@@ -29,7 +29,7 @@ import { channelCity, type PlazaCity } from '../../plaza'
 import { wide } from '../../wide'
 import {
   HOUSE_BEDS, HOUSE_BIZ_DEALS, HOUSE_BIZ_KINDS, HOUSE_FURNISH, HOUSE_RENT_KINDS, HOUSE_SALE_KINDS, HOUSE_SORTS, HOUSE_TABS, favHouse, homesCityPath, homesError,
-  houseBedsOfSlug, houseCode, houseList, housesHome,
+  houseBedsOfSlug, houseCode, homesTotal, houseList, housesHome,
   type HouseAsk, type HouseCard, type HouseDeal, type HousesHome,
 } from '../../homes'
 import { adMore, adSeenCodes } from '../../tgAd'
@@ -51,7 +51,7 @@ const tabOf = (s?: string | null): HouseDeal | '' => s === 'sale' || s === 'biz'
 const given = props.deal ?? props.tab
 const tab = ref<HouseDeal>(tabOf(given) || (given === undefined && tabOf(kept)) || 'rent')
 const home = ref<HousesHome | null>(null)
-const list = ref<HouseCard[] | null>(null), more = ref(false), total = ref(0), mode = ref('open'), currency = ref('')
+const list = ref<HouseCard[] | null>(null), more = ref(false), total = ref<{ total: number; over?: boolean }>({ total: 0 }), mode = ref('open'), currency = ref('')
 const far = ref<HouseCard[]>([]), farMore = ref(false)
 const error = ref(''), busy = ref(false), typed = ref(''), q = ref(''), note = ref('')
 const showLoc = ref(false), showFilter = ref(false)
@@ -107,7 +107,8 @@ async function load(reset = true) {
     if (n !== seq) return
     list.value = reset ? r.homes : adMore(list.value ?? [], r.homes)
     next = r.next ?? list.value.length
-    more.value = r.more; total.value = r.total; mode.value = r.mode; currency.value = r.currency ?? ''
+    more.value = r.more; mode.value = r.mode; currency.value = r.currency ?? ''
+    if (reset) total.value = { total: r.total, over: r.over }
     fromName.value = r.from ? placeName(r.from) : ''
     // a map not shown now reads its pins again when it is: these are of the last search
     if (reset && mapOn.value) void loadMap()
@@ -287,7 +288,7 @@ const wanted = () => router.push('/homes/wanted')
       <button type="button" class="pzk-b" :class="{ on: extra }" data-testid="homes-filter" @click="showFilter = true">{{ t('fy.filters') }}<template v-if="extra"> {{ extra }}</template></button>
     </template>
     <template v-if="wide" #info>
-      <span class="h-total" data-testid="homes-total">{{ t('fy.total', { n: total }) }}<template v-if="city"> · {{ t('jb.city_km', { km: city.radius_km }) }}</template></span>
+      <span class="h-total" data-testid="homes-total">{{ homesTotal(total) }}<template v-if="city"> · {{ t('jb.city_km', { km: city.radius_km }) }}</template></span>
       <select v-model="f.sort" class="h-sort" :aria-label="t('fy.sort.new')" data-testid="homes-sort">
         <option v-for="s in sorts" :key="s.v" :value="s.v">{{ s.name }}</option>
       </select>
@@ -305,7 +306,7 @@ const wanted = () => router.push('/homes/wanted')
           <option v-for="s in sorts" :key="s.v" :value="s.v">{{ s.name }}</option>
         </select>
         <div class="pz-end">
-          <span data-testid="homes-total">{{ t('fy.total', { n: total }) }}</span>
+          <span data-testid="homes-total">{{ homesTotal(total) }}</span>
           <button v-if="key" type="button" class="pz-filter" :class="{ on: showMap }" :aria-pressed="showMap" data-testid="homes-map-toggle" @click="showMap = !showMap">
             <svg v-if="!showMap" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="m3.5 6.5 5-2 7 2.5 5-2v13l-5 2-7-2.5-5 2z" /><path d="M8.5 4.5v13M15.5 7v13" /></svg>
             {{ showMap ? t('fy.map.list') : t('fy.map.show') }}</button>

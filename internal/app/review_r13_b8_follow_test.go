@@ -430,9 +430,7 @@ func TestR13FollowedBrandsJob(t *testing.T) {
 	tamper(t, `UPDATE hire_posts SET status='published', published_at=now() - interval '1 hour' WHERE id=$1`, job.ID)
 	other, err := a.CreateBrand(ctx, m.s.branchID, m.s.staff, app.BrandInput{Name: "另一个牌子", Code: brandCode("OB"), Delivery: true, MallVisible: true})
 	noErr(t, err)
-	tamper(t, `INSERT INTO hire_posts SELECT (jsonb_populate_record(NULL::hire_posts, to_jsonb(h) || jsonb_build_object(
-			'id', nextval(pg_get_serial_sequence('hire_posts', 'id')), 'brand_id', $2::bigint, 'published_at', now() - make_interval(mins => i)))).*
-		FROM hire_posts h, generate_series(1, 35) i WHERE h.id = $1`, job.ID, other.ID)
+	copies(t, "hire_posts", job.ID, 35, `jsonb_build_object('brand_id', `+itoa(other.ID)+`, 'published_at', now() - make_interval(mins => n))`)
 	ann := eater(t, m.s)
 	_, err = a.FollowStore(ctx, ann, m.s.slug, "page", true)
 	noErr(t, err)

@@ -151,7 +151,8 @@ const told = []
 mei.on('request', r => { if (r.url().includes('/posts/events')) { try { told.push(...(JSON.parse(r.postData() ?? '{}').events ?? [])) } catch { /* not ours */ } } })
 await mei.goto(`${BASE}/p/${seed}`)
 await mei.waitForSelector(tid('post-like'))
-await mei.click(tid('post-like'))
+// the heart is red before the server has it: leaving at once would cancel it
+await Promise.all([mei.waitForResponse(r => r.url().includes(`/posts/${seed}/like`)), mei.click(tid('post-like'))])
 await mei.waitForSelector(`${tid('post-like')}[aria-pressed=true]`)
 await feed(mei)
 if (await mei.locator(tid('reco-ask')).count()) { await mei.click(tid('reco-ask-no')); await mei.waitForSelector(tid('reco-ask'), { state: 'detached' }) }

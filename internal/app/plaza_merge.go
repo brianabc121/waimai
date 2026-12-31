@@ -97,8 +97,6 @@ type nearRule struct {
 	km   int
 	far  bool
 	from LatLng
-	// byDist: within km too, the nearest to from first
-	byDist bool
 }
 
 func nearOf(at *LatLng, km int) *nearRule {
@@ -108,22 +106,13 @@ func nearOf(at *LatLng, km int) *nearRule {
 	return &nearRule{at: *at, km: km}
 }
 
-// nearest has what is within km read the nearest to from first: past the most
-// read, the farthest is left out and not the oldest (review bea0966 B51a-15).
-func (n *nearRule) nearest(on bool, from *LatLng) *nearRule {
-	if n != nil && on && from != nil {
-		n.byDist, n.from = true, *from
-	}
-	return n
-}
-
 // sql is the rule for a point's lat and lng columns, and what to order by first.
 func (n *nearRule) sql(lat, lng string, arg func(any) string) (where, order string) {
 	if n == nil {
 		return "", ""
 	}
 	where = n.whereSQL(lat, lng, arg)
-	if !n.far && !n.byDist {
+	if !n.far {
 		return where, ""
 	}
 	return where, circleDistSQL(lat, lng, n.from, arg) + `, `

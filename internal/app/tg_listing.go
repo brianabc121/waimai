@@ -54,6 +54,35 @@ func tgChannelOn(ctx context.Context, q Querier, country, channel string) (bool,
 	return on, err
 }
 
+// tgPromoted is what is promoted in a channel now: the listings by 推一推,
+// the brands with a plan on, and their stores (main: those whose first
+// brand it is).
+type tgPromoted struct{ ids, brands, stores, main []int64 }
+
+func (p *tgPromoted) none() bool { return len(p.ids) == 0 && len(p.brands) == 0 }
+
+func tgPromotedNow(ctx context.Context, q Querier, channel, country string) (*tgPromoted, error) {
+	p := &tgPromoted{ids: []int64{}, brands: []int64{}, stores: []int64{}, main: []int64{}}
+	err := q.QueryRow(ctx, `SELECT ARRAY(SELECT target_id FROM tg_boosts WHERE channel = $1 AND country_code = $2 AND status = 'on' AND ends_at > now())`,
+		channel, country).Scan(&p.ids)
+	if err != nil {
+		return nil, err
+	}
+	return p, rowsEach(ctx, q, `SELECT r.id, r.branch_id, r.is_main FROM tg_plans pl JOIN brands r ON r.id = pl.brand_id
+		WHERE pl.channel = $1 AND pl.active AND pl.paused_at IS NULL`, []any{channel}, func(r pgx.Rows) error {
+		var brand, store int64
+		var main bool
+		if err := r.Scan(&brand, &store, &main); err != nil {
+			return err
+		}
+		p.brands, p.stores = append(p.brands, brand), append(p.stores, store)
+		if main {
+			p.main = append(p.main, store)
+		}
+		return nil
+	})
+}
+
 // ListingAd is what a listing's card carries when it is an ad (TG69): the
 // token a click and a showing come back with, the kind of bid, and who
 // pays for it (为什么看到这个广告, TG71).

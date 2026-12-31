@@ -99,7 +99,8 @@ async function load(reset = true) {
     if (n !== seq) return
     list.value = reset ? p.jobs : adMoreBy(list.value ?? [], p.jobs, j => j.id)
     next = p.next ?? list.value.length
-    more.value = p.more; on.value = p.on; cats.value = p.cats; inds.value = p.inds ?? []
+    more.value = p.more; on.value = p.on; cats.value = p.cats
+    if (reset) inds.value = p.inds ?? []
     if (!p.more && !ask.km && city.value) {
       const f = await jobs(asked(0, true))
       if (n !== seq) return
