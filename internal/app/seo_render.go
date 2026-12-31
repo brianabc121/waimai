@@ -91,6 +91,9 @@ type fsJobPage struct {
 
 // fsPlace is a city page: a country's cities, a city's stores or jobs.
 type fsPlace struct {
+	// Everywhere: the latest of every city, where the page itself shows those
+	// around the reader, so the pictures here are only as large as they look
+	Everywhere  bool
 	Crumbs      []fsLink
 	H1, Intro   string
 	Note        string
@@ -105,7 +108,13 @@ type fsPlace struct {
 	Cities      []fsLink
 }
 
-type fsPlaceItem struct{ Name, Href, Img, Line, Price string }
+type fsPlaceItem struct{ Name, Href, Img, Line, Price, W string }
+
+// Shown is how wide the page itself shows the item's picture, as an img's
+// sizes: a browser that reads the first screen fetches the copy the page then
+// shows, not two (docs/PLAZA_CHANNELS_PERF_DESIGN.md SP16). It is the
+// v-small of the card in web/src/views.
+func (i fsPlaceItem) Shown() string { return firstOf(i.W, "56px") }
 
 // fsRank is a city page's list of stores (docs/GEO_DESIGN.md §6.7).
 type fsRank struct {
@@ -240,7 +249,7 @@ var fsPlaceTpl = fsTemplate("place", fsCrumbs+`
 {{if .Cats}}<ul class="fs-chips">{{range .Cats}}<li><a href="{{.Href}}">{{.Text}}</a></li>{{end}}</ul>{{end}}
 {{range .Lists}}<section class="fs-rank"><h2>{{.Title}}</h2><ol class="fs-links">{{range .Items}}<li><a href="{{.Href}}">{{.Name}}</a>{{if .Line}} · {{.Line}}{{end}}</li>{{end}}</ol><p class="fs-sub">{{.Note}}</p></section>
 {{end}}{{with .Report}}<p class="fs-text">{{$.ReportLabel}} · <a href="{{.Href}}">{{.Text}}</a></p>
-{{end}}{{if .Items}}<ul class="fs-cards">{{range .Items}}<li>{{if .Img}}<img src="{{.Img}}"{{with small .Img}} srcset="{{.}}" sizes="56px"{{end}} alt="" width="56" height="56" loading="lazy">{{end}}
+{{end}}{{if .Items}}<ul class="fs-cards">{{range $i, $x := .Items}}<li>{{if .Img}}<img src="{{.Img}}"{{with small .Img}} srcset="{{.}}" sizes="{{if $.Everywhere}}56px{{else}}{{$x.Shown}}{{end}}"{{end}} alt="" width="56" height="56"{{if gt $i 3}} loading="lazy"{{end}}>{{end}}
 <a href="{{.Href}}"><h2>{{.Name}}</h2></a>{{if .Line}}<p>{{.Line}}</p>{{end}}{{if .Price}}<p class="fs-price">{{.Price}}</p>{{end}}</li>{{end}}</ul>{{end}}
 {{if .None}}<p class="fs-text">{{.None}}</p>{{end}}
 {{if or .Prev .Next}}<nav class="fs-pager">{{with .Prev}}<a href="{{.Href}}" rel="prev">{{.Text}}</a>{{end}}{{with .Next}}<a href="{{.Href}}" rel="next">{{.Text}}</a>{{end}}</nav>{{end}}
@@ -257,7 +266,7 @@ var fsJobsTpl = fsTemplate("jobs", fsCrumbs+`
 <p>{{.Store}} · {{.Kind}}{{if .Place}} · {{.Place}}{{end}}</p><p class="fs-price">{{.Pay}}</p></li>{{end}}</ul>
 </main>`)
 
-var fsJobTpl = fsTemplate("job", fsCrumbs+fsFacts+`
+var fsJobTpl = fsTemplate("job", fsCrumbs+fsFacts+fsPics+`
 <main class="fs">
 {{template "crumbs" .Crumbs}}
 <h1>{{.Title}}</h1>
@@ -265,20 +274,20 @@ var fsJobTpl = fsTemplate("job", fsCrumbs+fsFacts+`
 <p class="fs-price">{{.Pay}}</p>
 {{template "facts" .Facts}}
 {{if .Body}}<section><h2>{{.BodyTag}}</h2><p class="fs-text fs-pre">{{.Body}}</p></section>{{end}}
-{{range .Photos}}<img class="fs-pic" src="{{.}}" alt="" loading="lazy">{{end}}
+{{template "thumbs" .Photos}}
 {{if .More}}<section><h2>{{.MoreLabel}}</h2><ul class="fs-links">{{range .More}}<li><a href="{{.Href}}">{{.Text}}</a></li>{{end}}</ul></section>{{end}}
 </main>`)
 
-var fsPostTpl = fsTemplate("post", `
+var fsPostTpl = fsTemplate("post", fsPics+`
 <main class="fs">
 <p class="fs-sub">{{if .Author.Href}}<a href="{{.Author.Href}}">{{.Author.Text}}</a>{{else}}{{.Author.Text}}{{end}} · <time>{{.At}}</time></p>
 <p class="fs-text fs-pre">{{.Body}}</p>
-{{with .Video}}<video class="fs-pic" src="{{.URL}}" poster="{{.Poster}}" controls playsinline preload="none"></video>{{else}}{{range .Pics}}<img class="fs-pic" src="{{.}}" alt="" loading="lazy">{{end}}{{end}}
+{{with .Video}}<video class="fs-pic" src="{{.URL}}" poster="{{.Poster}}" controls playsinline preload="none"></video>{{else}}{{template "pics" .Pics}}{{end}}
 {{with .About}}<p class="fs-sub">@ <a href="{{.Href}}">{{.Text}}</a></p>{{end}}
 <p class="fs-sub">{{.Likes}} · {{.Comments}}</p>
 </main>`)
 
-var fsListingTpl = fsTemplate("listing", fsCrumbs+fsFacts+`
+var fsListingTpl = fsTemplate("listing", fsCrumbs+fsFacts+fsPics+`
 <main class="fs">
 {{template "crumbs" .Crumbs}}
 <h1>{{.H1}}</h1>
@@ -286,11 +295,19 @@ var fsListingTpl = fsTemplate("listing", fsCrumbs+fsFacts+`
 {{if .Notice}}<p class="fs-notice">{{.Notice}}</p>{{end}}
 {{template "facts" .Facts}}
 {{if .Body}}<p class="fs-text fs-pre">{{.Body}}</p>{{end}}
-{{range .Pics}}<img class="fs-pic" src="{{.}}" alt="" loading="lazy">{{end}}
+{{template "pics" .Pics}}
 <p class="fs-sub">{{if .Seller.Href}}<a href="{{.Seller.Href}}">{{.Seller.Text}}</a>{{else}}{{.Seller.Text}}{{end}}</p>
-{{if .Similar}}<section><h2>{{.SimilarLabel}}</h2><ul class="fs-cards">{{range .Similar}}<li>{{if .Img}}<img src="{{.Img}}"{{with small .Img}} srcset="{{.}}" sizes="56px"{{end}} alt="" width="56" height="56" loading="lazy">{{end}}
+{{if .Similar}}<section><h2>{{.SimilarLabel}}</h2><ul class="fs-cards">{{range $x := .Similar}}<li>{{if .Img}}<img src="{{.Img}}"{{with small .Img}} srcset="{{.}}" sizes="{{$x.Shown}}"{{end}} alt="" width="56" height="56" loading="lazy">{{end}}
 <a href="{{.Href}}"><h2>{{.Name}}</h2></a>{{if .Line}}<p>{{.Line}}</p>{{end}}{{if .Price}}<p class="fs-price">{{.Price}}</p>{{end}}</li>{{end}}</ul></section>{{end}}
 </main>`)
+
+// fsPics are the pictures of one thing: the first as large as the page shows
+// it, and the others small, as the page asks for each only when it is turned
+// to (docs/PLAZA_CHANNELS_PERF_DESIGN.md SP16). Search engines read the full
+// address of each all the same.
+const fsPics = `{{define "thumb"}}<img class="fs-thumb" src="{{.}}"{{with small .}} srcset="{{.}}" sizes="72px"{{end}} alt="" width="72" height="72" loading="lazy">{{end}}
+{{define "thumbs"}}{{range .}}{{template "thumb" .}}{{end}}{{end}}
+{{define "pics"}}{{range $i, $u := .}}{{if $i}}{{template "thumb" $u}}{{else}}<img class="fs-pic" src="{{$u}}" alt="">{{end}}{{end}}{{end}}`
 
 // fsStyle is the first screen's look: the customer pages' deep red, beige
 // and gold, plainly.
@@ -308,6 +325,7 @@ const fsStyle = `<style data-p>
 .fs-price{color:#b0281c;font-weight:600;white-space:nowrap}
 .fs-links li,.fs-cards li{padding:6px 0;border-bottom:1px solid #efe5d3}.fs-cards p{margin:2px 0}
 .fs-chips{display:flex;flex-wrap:wrap;gap:8px}.fs-chips a{display:inline-block;padding:4px 12px;border:1px solid #8b2323;border-radius:16px;text-decoration:none}
+.fs-thumb{width:72px;height:72px;object-fit:cover;border-radius:8px;margin:4px 6px 4px 0}
 .fs-pic{display:block;max-width:100%;height:auto;border-radius:8px;margin:8px 0}
 .fs-cards li:has(img){display:grid;grid-template-columns:56px 1fr;column-gap:10px}.fs-cards li img{grid-row:span 3;border-radius:8px;object-fit:cover}
 .fs-cards h2{border:0;margin:0;padding:0;font-size:15px}.fs-pager{display:flex;gap:16px;margin:12px 0}

@@ -9,9 +9,8 @@ import { extend, has, intlTag, locale, t } from './i18n'
 import { communityError, type FeedPost, type PostFace, type PostMedia } from './posts'
 import type { PostPhoto } from './plaza'
 import { mall } from './mall'
-import { jobError, type DealSide, type DealView } from './jobs'
-import { dealLast, type ListingPhoto } from './market'
-import { isPhoneCheck, phoneApiText } from './phoneMsg'
+import './langNames'
+import './plazaNav' // the channel's name
 import { deviceID } from './postStats'
 import type { ListingAd } from './tgAd'
 import type { OpsSrc } from './ops'
@@ -202,41 +201,14 @@ export const askYpClaim = (code: string, a: { kind: 'photos' | 'appeal'; role: Y
 export const ypNumberCode = (code: string, phone: number) => post<{ sent: boolean; dev_code?: string }>(`${E(code)}/number-code`, { phone })
 export const complainYpNumber = (code: string, phone: number, otp: string) => post(`${E(code)}/number`, { phone, code: otp })
 
-// 站内咨询 (HY13, §22.5): a conversation of an entry, the asker's and its
-// keeper's, as a listing's (jobs/DealChat.vue). The first message opens it.
-// side: asker (who asks), keeper (whose entry it is); gone: the entry was
-// deleted or taken down; moved: another keeps it now than the one asked: the
-// conversation only read
-export interface YpChatView extends DealView { side: 'asker' | 'keeper'; entry: YpCard; other: PostFace; gone?: boolean; moved?: boolean }
+// 站内咨询 (HY13, §22.5): a conversation of an entry; its page is ypChat.ts
 export interface YpChatRow {
   id: number; side: 'asker' | 'keeper'; code: string; name: string; other: PostFace
   last_text: string; last_sender: 'me' | 'them' | ''; last_at: string; unread: number; open: boolean; blocked: boolean
 }
-const YC = '/customer/yp-asks'
 export const ypChatPath = (id: number) => `/me/yp-chats/${id}`
-export const ypChatSide = (id: number): DealSide => ({ base: `${YC}/${id}` })
 export const startYpChat = (code: string, body: string, clientId: string) =>
   post<{ id: number }>(`${E(code)}/ask`, { body, client_id: clientId }, { 'Idempotency-Key': newKey() })
-export const ypChatOf = (id: number, before = 0) => get<YpChatView>(`${YC}/${id}` + (before ? `?before=${before}` : ''))
-export const sendYpChatPhoto = (id: number, photo: ListingPhoto, clientId: string) =>
-  post<{ id: number }>(`${YC}/${id}/photo`, { photo, client_id: clientId }, { 'Idempotency-Key': newKey() })
-// the line of the inbox: the last message
-export function ypChatLast(r: YpChatRow): string {
-  if (r.last_text === '[recalled]') return t(r.last_sender === 'me' ? 'ix.recalled_me' : 'ix.recalled_them')
-  return (r.last_sender === 'me' ? t('ch.you') : '') + dealLast(r.last_text)
-}
-export function ypChatError(e: unknown): string {
-  if (e instanceof ApiError) {
-    const d = (e.details ?? {}) as Record<string, any>
-    switch (e.code) {
-      case 'YP_NO_ASK': return t('yp.chat.e.no_ask')
-      case 'YP_NOT_FOUND': return t('yp.e.gone')
-      case 'DAILY_LIMIT': if (d.what === 'yp_asks') return t('yp.chat.e.daily', { n: d.limit ?? 0 }); break
-      case 'MUTED': case 'COMMUNITY_OFF': case 'COMMUNITY_PAUSED': case 'WORDS_BLOCKED': return communityError(e)
-    }
-  }
-  return jobError(e)
-}
 export const YP_FLAG_REASONS: YpFlagReason[] = ['dead_number', 'closed', 'moved', 'wrong_address', 'wrong_hours', 'duplicate', 'other']
 export const YP_BAR_REASONS: YpFlagReason[] = ['dead_number', 'closed', 'moved']
 // the days a yellow bar's flags came, "12-20、12-22"
@@ -305,11 +277,20 @@ export function hoursLines(h: YpHours): { day: string; text: string }[] {
   return all.map((text, i) => ({ day: t('yp.day.' + i), text }))
 }
 
+// what a form that takes a number says: the words for one the server refused
+// need the rules of every country's numbers, 60 KB, so they are fetched only
+// then (docs/PLAZA_CHANNELS_PERF_DESIGN.md SP17)
+export async function ypFormError(e: unknown): Promise<string> {
+  if (e instanceof ApiError && e.code.startsWith('PHONE_')) {
+    const said = await import('./phoneMsg').then(m => m.phoneApiText(e), () => '')
+    if (said) return said
+  }
+  return ypError(e)
+}
 export function ypError(e: unknown): string {
   if (!(e instanceof ApiError)) return (e as Error)?.message ?? String(e)
   const d = (e.details ?? {}) as Record<string, any>
   const day = (v: unknown) => v ? new Date(String(v)).toLocaleString(intlTag()) : ''
-  if (isPhoneCheck(e.code)) return phoneApiText(e)
   switch (e.code) {
     case 'YP_NOT_FOUND': case 'NOT_FOUND': return t('yp.e.gone')
     case 'YP_CATEGORY': return t('yp.e.category')
@@ -369,7 +350,7 @@ export function ypError(e: unknown): string {
 
 extend({
   // the channel (HY1–HY9)
-  'yp.nav': ['黄页', 'Directory'], 'yp.page': ['黄页', 'Directory'], 'yp.mine': ['我的黄页', 'My listings'],
+  'yp.page': ['黄页', 'Directory'],
   'yp.title': ['{city} 附近的商家、服务和机构', 'Businesses, services and organisations near {city}'],
   'yp.title_here': ['附近的商家、服务和机构', 'Businesses, services and organisations nearby'],
   'yp.total': ['圈里 {n} 条', '{n} in this area'],

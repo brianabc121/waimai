@@ -127,7 +127,7 @@ func (p *page) meetupItem(m *meetupRow) fsPlaceItem {
 	item := fsPlaceItem{Name: m.Title, Href: p.local("/events/" + m.Code),
 		Line: strings.Join(nonEmpty(m.StartsAt.In(loc).Format("2006-01-02 15:04"), where, p.t("sys.seo.hz.cat."+m.Category)), " · ")}
 	if len(m.Photos) > 0 {
-		item.Img = p.abs(m.Photos[0].URL)
+		item.Img, item.W = p.abs(m.Photos[0].URL), "(min-width: 1024px) 300px, 130px"
 	}
 	return item
 }
@@ -227,7 +227,7 @@ func (p *page) meetup(code string) (*PageHead, error) {
 		// only for its groups, or being checked, hidden after reports: not shown here
 		return gonePage(http.StatusOK), nil
 	}
-	pg, err := a.meetupPage(ctx, CardViewer{Kind: "customer"}, id, code, p.lang, nil)
+	pg, err := a.meetupPage(ctx, CardViewer{Kind: "customer"}, m, code, p.lang, nil)
 	if err == errMeetupNotFound || err == errMeetupGroups {
 		return gonePage(http.StatusOK), nil
 	}
@@ -466,7 +466,7 @@ func (p *page) events(cc, slug string) (*PageHead, error) {
 		}
 		h.Title, h.Description = title+" - "+brand, seoClip(p.t("sys.seo.hz.desc"), p.lang)
 		h.SiteName, h.OGTitle, h.OGDescription, h.OGURL = brand, h.Title, h.Description, h.Canonical
-		v := fsPlace{Crumbs: crumbs[:1], H1: title, Intro: h.Description, CitiesLabel: p.t("sys.seo.by_city")}
+		v := fsPlace{Everywhere: true, Crumbs: crumbs[:1], H1: title, Intro: h.Description, CitiesLabel: p.t("sys.seo.by_city")}
 		for _, c := range listed {
 			v.Cities = append(v.Cities, fsLink{Text: c.nameIn(p.lang), Href: p.local(cityPath("events", c.Country, c.Slug, ""))})
 		}

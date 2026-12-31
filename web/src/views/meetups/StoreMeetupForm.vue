@@ -18,8 +18,9 @@ import { deskGroups, type GroupDeskItem } from '../../groups'
 import { intlTag, locale, t } from '../../i18n'
 import { mall, shortPlace } from '../../mall'
 import {
-  MEETUP_GROUP_HOURS, MEETUP_ITEMS_MAX, MEETUP_PHOTOS_MAX, STORE_MEETUP_CATS, askedAgain, catLook, catName, couponText, meetupError, ownMeetup, widerThan, type MeetupCard, type MeetupIn, type MeetupPhoto,
+  MEETUP_GROUP_HOURS, MEETUP_ITEMS_MAX, MEETUP_PHOTOS_MAX, STORE_MEETUP_CATS, askedAgain, catLook, catName, couponText, ownMeetup, widerThan, type MeetupCard, type MeetupIn, type MeetupPhoto,
 } from '../../meetups'
+import { meetupError } from '../../meetupError'
 import { clockOf, dayOf, minutesBetween } from '../../meetupWhen'
 import { money } from '../../moneyFmt'
 import type { Picked } from '../../picked'

@@ -12,9 +12,9 @@ import (
 // buildings' names and merging them are the platform's.
 
 func (s *Server) homesMapRoutes(api, admin *gin.RouterGroup) {
-	api.GET("/homes/map", s.limit(s.mallLimit), s.homesMap)
-	api.GET("/homes/buildings/:code", s.limit(s.mallLimit), s.homeBuilding)
-	api.GET("/homes/buildings/:code/homes", s.limit(s.mallLimit), s.homeBuildingHomes)
+	api.GET("/homes/map", s.browse, s.homesMap)
+	api.GET("/homes/buildings/:code", s.browse, s.homeBuilding)
+	api.GET("/homes/buildings/:code/homes", s.browse, s.homeBuildingHomes)
 
 	api.GET("/customer/homes/places", s.housePlaces)
 	api.PUT("/customer/homes/places/:slot", s.limit(s.publicWrites), s.saveHousePlace)

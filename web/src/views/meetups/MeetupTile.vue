@@ -36,7 +36,7 @@ const tint = (f: PostFace) => f.color && !avatarOf(f) ? { background: f.color } 
 <template>
   <RouterLink :to="meetupPath(m)" class="mt" :class="{ stopped }" data-testid="meetup-item" :data-code="m.code" :data-phase="m.phase">
     <span class="cv" :style="m.cover ? {} : { background: look.bg }">
-      <img v-small="320" v-if="m.cover" :src="m.cover" alt="" loading="lazy" decoding="async" /><i v-else aria-hidden="true">{{ look.icon }}</i>
+      <img v-small="300" v-if="m.cover" :src="m.cover" alt="" loading="lazy" decoding="async" /><i v-else aria-hidden="true">{{ look.icon }}</i>
       <em class="kind" :class="{ store: brand }">{{ kind }}</em>
       <em v-if="badge" class="badge" :class="{ mine: !!m.mine }" data-testid="meetup-item-badge">{{ badge }}</em>
     </span>

@@ -66,12 +66,16 @@ func position(c *gin.Context) *app.LatLng {
 func (s *Server) plazaCities(c *gin.Context) {
 	v := s.viewer(c)
 	out, err := s.App.PlazaCities(c, v.CustomerID, position(c), v.Lang)
+	if v.CustomerID == 0 {
+		s.briefly(c, out, err)
+		return
+	}
 	reply(c, out, err)
 }
 
 func (s *Server) plazaChannels(c *gin.Context) {
 	out, err := s.App.PlazaChannelsOf(c, c.Query("country"))
-	reply(c, out, err)
+	s.briefly(c, out, err)
 }
 
 func (s *Server) plazaFeed(c *gin.Context) {

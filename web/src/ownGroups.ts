@@ -262,7 +262,6 @@ export async function drawInvite(p: InviteCard): Promise<string> {
 }
 
 extend({
-  'ug.tag': ['群聊', 'Group chat'],
   'ug.plus': ['新建', 'New'],
   'ug.new_title': ['新建群聊', 'New group'],
   'ug.new_sub': ['自己建群，发链接给朋友', 'Make a group, send friends the link'],
@@ -379,7 +378,6 @@ extend({
   'ug.slow_tip': ['本群慢速 {n} 秒：每人每 {n} 秒发一条，群主和管理员不受限', 'Slow mode {n}s: each member sends one message every {n} seconds; the owner and admins are not limited'],
   'ug.leave_site': ['要打开站外的网页吗？\n{host}', 'Open this page outside the site?\n{host}'],
   // reports, the brakes and the platform's hand (§9, §10)
-  'ug.folded': ['这条消息被举报了，等平台处理', 'This message was reported and waits for the platform'],
   'ug.join_reported': ['最近有人举报这个群，进群前请多留意。', 'This group was reported lately. Take care before you join.'],
   'ug.e.GROUP_NO_JOIN': ['这个群暂时不进新人', 'This group is not taking new members for now'],
   'ug.e.LINK_STOPPED': ['你的邀请链接被暂停了：一小时内从这个链接进来的新账号太多。请群主或管理员重新打开。', 'Your invite link was paused: too many new accounts joined by it within an hour. Ask the owner or an admin to reopen it.'],

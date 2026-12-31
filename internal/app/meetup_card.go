@@ -130,17 +130,13 @@ func seesMeetup(ctx context.Context, q Querier, m *meetupRow, v CardViewer, code
 		return s, nil
 	}
 	if m.HostKind == "customer" {
-		// its host's community switched off: gone for whoever looks, signed in or not
+		// its host's community switched off: gone for whoever looks, signed
+		// in or not; or one of the two blocked the other
 		var hidden bool
-		if err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM community_profiles WHERE customer_id=$1 AND off_at IS NOT NULL)`,
-			m.CustomerID).Scan(&hidden); err != nil {
+		if err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM community_profiles WHERE customer_id=$1 AND off_at IS NOT NULL)
+			OR EXISTS (SELECT 1 FROM customer_blocks WHERE (customer_id=$1 AND blocked_id=$2) OR (customer_id=$2 AND blocked_id=$1))`,
+			m.CustomerID, v.CustomerID).Scan(&hidden); err != nil {
 			return nil, err
-		}
-		if !hidden && v.CustomerID != 0 {
-			var err error
-			if hidden, err = blockedEither(ctx, q, m.CustomerID, v.CustomerID); err != nil {
-				return nil, err
-			}
 		}
 		if hidden {
 			return s, nil
@@ -300,6 +296,12 @@ const meetupFaceMax = 5
 // dressMeetupCards fills in who hosts them, how many wait, some faces and the
 // one looking's own part.
 func dressMeetupCards(ctx context.Context, q Querier, rows []*meetupRow, cards []*MeetupCard, viewer int64) error {
+	return dressMeetupsHeld(ctx, q, rows, cards, viewer, nil)
+}
+
+// dressMeetupsHeld is dressMeetupCards for one that knows how many meetups
+// their hosts held; nil: asked here.
+func dressMeetupsHeld(ctx context.Context, q Querier, rows []*meetupRow, cards []*MeetupCard, viewer int64, held map[int64]int) error {
 	if len(rows) == 0 {
 		return nil
 	}
@@ -322,19 +324,41 @@ func dressMeetupCards(ctx context.Context, q Querier, rows []*meetupRow, cards [
 	// part: not everybody signed up to each, a big one has hundreds
 	faces := map[int64][]int64{}
 	all := slices.Clone(hosts)
+	// once over: how many went (checked in, with the host, when any did; else
+	// all going but those marked 没来, HZ71) and its 晒一晒 out (HZ31)
+	done := []int64{}
+	for i, m := range rows {
+		if cards[i].Phase == "done" {
+			done = append(done, m.ID)
+		}
+	}
 	err := rowsEach(ctx, q, `SELECT m.id, (SELECT count(*) FROM meetup_people x WHERE x.meetup_id = m.id AND x.status = 'wait'),
 			ARRAY(SELECT x.customer_id FROM meetup_people x WHERE x.meetup_id = m.id AND m.list_shown AND x.status = 'going' AND NOT x.hidden
 				ORDER BY x.asked_at, x.customer_id LIMIT $3),
-			coalesce((SELECT x.status FROM meetup_people x WHERE x.meetup_id = m.id AND x.customer_id = $2), '')
-		FROM meetups m WHERE m.id = ANY($1)`, []any{ids, viewer, meetupFaceMax}, func(r pgx.Rows) error {
+			coalesce((SELECT x.status FROM meetup_people x WHERE x.meetup_id = m.id AND x.customer_id = $2), ''),
+			CASE WHEN m.id = ANY($4) THEN coalesce((SELECT sum(1 + x.plus) FROM meetup_people x WHERE x.meetup_id = m.id AND x.status = 'going'
+				AND x.arrived_at IS NOT NULL), 0) ELSE 0 END,
+			CASE WHEN m.id = ANY($4) THEN coalesce((SELECT sum(1 + x.plus) FROM meetup_people x WHERE x.meetup_id = m.id AND x.status = 'going'
+				AND x.noshow_at IS NOT NULL AND x.noshow_state <> 'lifted'), 0) ELSE 0 END,
+			CASE WHEN m.id = ANY($4) THEN (SELECT count(*) FROM posts p WHERE p.shot_of = m.id AND p.status = 'published' AND NOT p.shot_folded) ELSE 0 END
+		FROM meetups m WHERE m.id = ANY($1)`, []any{ids, viewer, meetupFaceMax, done}, func(r pgx.Rows) error {
 		var id int64
-		var wait int
+		var wait, arrived, missed, shots int
 		var some []int64
 		var mine string
-		if err := r.Scan(&id, &wait, &some, &mine); err != nil {
+		if err := r.Scan(&id, &wait, &some, &mine, &arrived, &missed, &shots); err != nil {
 			return err
 		}
 		c := byID[id]
+		if c.Phase == "done" {
+			c.Went, c.ShotCount = max(c.Going-missed, 0), shots
+			if arrived > 0 {
+				c.Went = arrived
+				if c.HostKind == "customer" {
+					c.Went++
+				}
+			}
+		}
 		if c.Waiting = wait; viewer != 0 && c.Mine == "" {
 			c.Mine = mine
 		}
@@ -348,14 +372,14 @@ func dressMeetupCards(ctx context.Context, q Querier, rows []*meetupRow, cards [
 	if err != nil {
 		return err
 	}
-	held, err := hostsHeld(ctx, q, hosts)
-	if err != nil {
-		return err
+	if held == nil {
+		if held, err = hostsHeld(ctx, q, hosts); err != nil {
+			return err
+		}
 	}
 	if err := dressStoreCards(ctx, q, rows, cards); err != nil {
 		return err
 	}
-	done := []int64{}
 	for i, m := range rows {
 		c := cards[i]
 		if m.HostKind == "customer" {
@@ -364,41 +388,8 @@ func dressMeetupCards(ctx context.Context, q Querier, rows []*meetupRow, cards [
 		for _, id := range faces[m.ID] {
 			c.Faces = append(c.Faces, fs[id])
 		}
-		if c.Phase == "done" {
-			done = append(done, m.ID)
-		}
 	}
-	if len(done) == 0 {
-		return nil
-	}
-	// once over: how many went (checked in, with the host, when any did; else
-	// all going but those marked 没来, HZ71) and its 晒一晒 out (HZ31)
-	r, err := q.Query(ctx, `SELECT m.id,
-			coalesce((SELECT sum(1 + x.plus) FROM meetup_people x WHERE x.meetup_id = m.id AND x.status = 'going' AND x.arrived_at IS NOT NULL), 0),
-			coalesce((SELECT sum(1 + x.plus) FROM meetup_people x WHERE x.meetup_id = m.id AND x.status = 'going' AND x.noshow_at IS NOT NULL
-				AND x.noshow_state <> 'lifted'), 0),
-			(SELECT count(*) FROM posts p WHERE p.shot_of = m.id AND p.status = 'published' AND NOT p.shot_folded)
-		FROM meetups m WHERE m.id = ANY($1)`, done)
-	if err != nil {
-		return err
-	}
-	defer r.Close()
-	for r.Next() {
-		var id int64
-		var arrived, missed, shots int
-		if err := r.Scan(&id, &arrived, &missed, &shots); err != nil {
-			return err
-		}
-		c := byID[id]
-		c.Went, c.ShotCount = max(c.Going-missed, 0), shots
-		if arrived > 0 {
-			c.Went = arrived
-			if c.HostKind == "customer" {
-				c.Went++
-			}
-		}
-	}
-	return r.Err()
+	return nil
 }
 
 // hostsHeld: how many meetups each of these customers held to their end.
@@ -601,28 +592,24 @@ func (a *App) MeetupByCode(ctx context.Context, viewer int64, code, lang string,
 	if !meetupCodeOK(code) {
 		return nil, errMeetupNotFound
 	}
-	var id int64
-	err := a.DB.QueryRow(ctx, `SELECT id FROM meetups WHERE code=$1`, code).Scan(&id)
-	if isNoRows(err) {
-		return nil, errMeetupNotFound
-	}
+	m, err := meetupWhere(ctx, a.DB, `m.code=$1`, code, false)
 	if err != nil {
 		return nil, err
 	}
-	return a.meetupPage(ctx, CardViewer{Kind: "customer", CustomerID: viewer}, id, code, lang, at)
+	return a.meetupPage(ctx, CardViewer{Kind: "customer", CustomerID: viewer}, m, code, lang, at)
 }
 
 // MeetupByID is a meetup's page by its number: for its host, those in it,
 // a store it is at, the platform (a link's meetup needs its code otherwise).
 func (a *App) MeetupByID(ctx context.Context, v CardViewer, id int64, lang string) (*MeetupPage, error) {
-	return a.meetupPage(ctx, v, id, "", lang, nil)
-}
-
-func (a *App) meetupPage(ctx context.Context, v CardViewer, id int64, code, lang string, at *LatLng) (*MeetupPage, error) {
 	m, err := loadMeetup(ctx, a.DB, id, false)
 	if err != nil {
 		return nil, err
 	}
+	return a.meetupPage(ctx, v, m, "", lang, nil)
+}
+
+func (a *App) meetupPage(ctx context.Context, v CardViewer, m *meetupRow, code, lang string, at *LatLng) (*MeetupPage, error) {
 	s, err := seesMeetup(ctx, a.DB, m, v, code)
 	if err != nil {
 		return nil, err
@@ -633,11 +620,15 @@ func (a *App) meetupPage(ctx context.Context, v CardViewer, id int64, code, lang
 		}
 		return nil, errMeetupNotFound
 	}
-	card := m.card()
-	if err := dressMeetupCards(ctx, a.DB, []*meetupRow{m}, []*MeetupCard{card}, v.CustomerID); err != nil {
+	stats, held, err := meetupHostStats(ctx, a.DB, m)
+	if err != nil {
 		return nil, err
 	}
-	out := &MeetupPage{MeetupCard: *card, Intro: m.Intro, Photos: m.Photos, PlusMax: m.PlusMax, Questions: m.Questions,
+	card := m.card()
+	if err := dressMeetupsHeld(ctx, a.DB, []*meetupRow{m}, []*MeetupCard{card}, v.CustomerID, held); err != nil {
+		return nil, err
+	}
+	out := &MeetupPage{HostStats: stats, MeetupCard: *card, Intro: m.Intro, Photos: m.Photos, PlusMax: m.PlusMax, Questions: m.Questions,
 		ListShown: m.ListShown, EndWhy: m.EndWhy, EndNote: m.EndNote, Extended: m.Extended, Moves: m.Moves,
 		Plus: s.plus, Hidden: s.hidden, MovedOK: s.movedOK, People: []MeetupFace{}}
 	now := time.Now()
@@ -728,19 +719,6 @@ func (a *App) meetupPage(ctx context.Context, v CardViewer, id int64, code, lang
 			out.People = append(out.People, MeetupFace{PostFace: fs[o.id], Plus: o.plus, Hidden: o.hidden})
 		}
 	}
-	if m.HostKind == "customer" {
-		st := &MeetupHostStats{}
-		// those who went of each held (HZ71): checked in when any did, else going but those marked 没来
-		if err := a.DB.QueryRow(ctx, `SELECT count(*) FILTER (WHERE m.status='done'),
-				coalesce(sum((SELECT CASE WHEN bool_or(x.arrived_at IS NOT NULL) THEN sum(1 + x.plus) FILTER (WHERE x.arrived_at IS NOT NULL)
-						ELSE sum(1 + x.plus) FILTER (WHERE x.noshow_at IS NULL OR x.noshow_state = 'lifted') END
-					FROM meetup_people x WHERE x.meetup_id = m.id AND x.status = 'going')) FILTER (WHERE m.status='done'), 0),
-				count(*) FILTER (WHERE m.late_cancel)
-			FROM meetups m WHERE m.customer_id=$1`, m.CustomerID).Scan(&st.Held, &st.People, &st.LateCancels); err != nil {
-			return nil, err
-		}
-		out.HostStats = st
-	}
 	if s.host {
 		rows, err := a.DB.Query(ctx, `SELECT g.id, g.name FROM meetup_groups mg JOIN chat_groups g ON g.id = mg.group_id WHERE mg.meetup_id=$1 ORDER BY g.id`, m.ID)
 		if err != nil {
@@ -765,25 +743,31 @@ func (a *App) meetupPage(ctx context.Context, v CardViewer, id int64, code, lang
 			}
 		}
 	}
-	// its talk: the post and its comments, as the post's page has them
+	// its talk: its post's comments
 	if m.PostID != 0 {
-		rows, err := a.DB.Query(ctx, `SELECT `+postCols+` FROM posts p WHERE p.id=$1`, m.PostID)
-		if err != nil {
+		pv := PostViewer{CustomerID: v.CustomerID, BranchID: v.BranchID, Platform: s.platform, Lang: lang}
+		if out.Post, err = a.postUnder(ctx, pv, m.PostID, func(p *postRow, _ bool) bool { return p.Status != "deleted" || s.platform }); err != nil {
 			return nil, err
-		}
-		ps, err := pgx.CollectRows(rows, scanPost)
-		if err != nil {
-			return nil, err
-		}
-		if len(ps) == 1 && (ps[0].Status != "deleted" || s.platform) {
-			pv := PostViewer{CustomerID: v.CustomerID, BranchID: v.BranchID, Platform: s.platform, Lang: lang}
-			if err := a.dressPosts(ctx, pv, ps, true); err != nil {
-				return nil, err
-			}
-			out.Post = &ps[0].FeedPost
 		}
 	}
 	return out, nil
+}
+
+// meetupHostStats is what the meetup's host held before, and how many of
+// theirs as its card says it; none of a store's.
+func meetupHostStats(ctx context.Context, q Querier, m *meetupRow) (*MeetupHostStats, map[int64]int, error) {
+	if m.HostKind != "customer" {
+		return nil, nil, nil
+	}
+	st := &MeetupHostStats{}
+	// those who went of each held (HZ71): checked in when any did, else going but those marked 没来
+	err := q.QueryRow(ctx, `SELECT count(*) FILTER (WHERE m.status='done'),
+			coalesce(sum((SELECT CASE WHEN bool_or(x.arrived_at IS NOT NULL) THEN sum(1 + x.plus) FILTER (WHERE x.arrived_at IS NOT NULL)
+					ELSE sum(1 + x.plus) FILTER (WHERE x.noshow_at IS NULL OR x.noshow_state = 'lifted') END
+				FROM meetup_people x WHERE x.meetup_id = m.id AND x.status = 'going')) FILTER (WHERE m.status='done'), 0),
+			count(*) FILTER (WHERE m.late_cancel)
+		FROM meetups m WHERE m.customer_id=$1`, m.CustomerID).Scan(&st.Held, &st.People, &st.LateCancels)
+	return st, map[int64]int{m.CustomerID: st.Held}, err
 }
 
 // ---- the plaza's channel "活动" ----

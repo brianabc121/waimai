@@ -152,7 +152,7 @@ function applied(appID: number) {
 
         <div v-if="job.body" class="card"><h2>{{ t('jb.body') }}</h2><p class="body" :lang="job.lang || undefined">{{ job.body }}</p></div>
         <div v-if="job.photos.length" class="card"><h2>{{ t('jb.photos') }}</h2>
-          <div class="photos"><a v-for="(p, i) in job.photos" :key="i" :href="p.url" target="_blank" rel="noopener"><img :src="p.url" alt="" /></a></div></div>
+          <div class="photos"><a v-for="(p, i) in job.photos" :key="i" :href="p.url" target="_blank" rel="noopener"><img v-small="230" :src="p.url" alt="" loading="lazy" /></a></div></div>
 
         <div class="card promise" data-testid="job-promise"><b>🛡 {{ t('jb.promise') }}</b>
           <p>{{ promiseText(job.store) }}</p>

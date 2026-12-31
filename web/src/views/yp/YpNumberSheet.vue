@@ -4,7 +4,7 @@
 // numbers are hidden at once (号码核对中) and the platform takes it off.
 import { computed, reactive } from 'vue'
 import { t } from '../../i18n'
-import { complainYpNumber, ypError, ypNumberCode, type YpPage } from '../../yp'
+import { complainYpNumber, ypFormError, ypNumberCode, type YpPage } from '../../yp'
 import { useCodeWait } from './codeWait'
 
 const props = defineProps<{ e: YpPage }>()
@@ -21,7 +21,7 @@ async function sendCode() {
     const r = await ypNumberCode(props.e.code, f.phone)
     f.sent = true; f.code = r.dev_code ?? ''
     wait.sent(f.phone)
-  } catch (err) { f.error = ypError(err) }
+  } catch (err) { f.error = await ypFormError(err) }
   f.busy = false
 }
 // the code went to the wrong one: another number
@@ -33,7 +33,7 @@ async function go() {
   try {
     await complainYpNumber(props.e.code, f.phone, f.code.trim())
     emit('done', t('yp.num_done'))
-  } catch (err) { f.error = ypError(err) }
+  } catch (err) { f.error = await ypFormError(err) }
   f.busy = false
 }
 </script>

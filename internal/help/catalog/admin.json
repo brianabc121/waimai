@@ -2,7 +2,7 @@
   "side": "admin",
   "entries": [
     {"id": "a.p.dashboard", "kind": "page", "label": "ad.dashboard", "words": {"zh": ["总览", "平台概况", "今天多少单", "全平台数据"], "en": ["overview", "platform dashboard", "today on the platform"]}, "page": "/admin/dashboard", "nav": ["ad.g_monitor", "ad.dashboard"]},
-    {"id": "a.p.api", "kind": "page", "label": "ad.api", "words": {"zh": ["API 监控", "接口报错", "接口慢", "请求量"], "en": ["api monitor", "api errors", "slow requests"]}, "page": "/admin/api", "nav": ["ad.g_monitor", "ad.api"]},
+    {"id": "a.p.api", "kind": "page", "label": "ad.api", "words": {"zh": ["API 监控", "接口报错", "接口慢", "请求量", "广场限流", "谁刷得太快"], "en": ["api monitor", "api errors", "slow requests", "plaza reading limit"]}, "page": "/admin/api", "nav": ["ad.g_monitor", "ad.api"]},
     {"id": "a.p.worker", "kind": "page", "label": "ad.worker", "words": {"zh": ["后台任务", "任务失败", "worker", "定时任务"], "en": ["worker", "failed jobs", "background jobs", "scheduled tasks"]}, "page": "/admin/worker", "nav": ["ad.g_monitor", "ad.worker"]},
     {"id": "a.p.open_api", "kind": "page", "label": "ad.oa.nav", "words": {"zh": ["开放平台", "调用监控", "接口调用量", "webhook 失败"], "en": ["open api", "api calls", "partner calls", "webhook failures"]}, "page": "/admin/open-api", "nav": ["ad.g_open", "ad.oa.nav"]},
     {"id": "a.p.open_partners", "kind": "page", "label": "ad.op.nav", "words": {"zh": ["接入方", "开放平台密钥", "审核接入", "第三方应用"], "en": ["partners", "api keys", "third party apps"]}, "page": "/admin/open-partners", "nav": ["ad.g_open", "ad.op.nav"]},

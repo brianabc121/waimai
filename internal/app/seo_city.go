@@ -847,7 +847,7 @@ func (p *page) placePage(kind string, m []string) (*PageHead, error) {
 			href := p.local(fmt.Sprintf("/market/%d", l.ID))
 			item := fsPlaceItem{Name: l.Title, Href: href, Line: p.listingLine(l), Price: p.listingPrice(l)}
 			if l.Cover != nil {
-				item.Img = p.abs(l.Cover.URL)
+				item.Img, item.W = p.abs(l.Cover.URL), "230px"
 			}
 			v.Items = append(v.Items, item)
 			add(l.Title, mall+fmt.Sprintf("/market/%d", l.ID))

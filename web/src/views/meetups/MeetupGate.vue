@@ -4,7 +4,7 @@
 // the plaza's. Taken once; the page asks again after.
 import { onMounted, reactive } from 'vue'
 import { t } from '../../i18n'
-import { meetupError } from '../../meetups'
+import { meetupError } from '../../meetupError'
 import { joinCommunity, myCommunity } from '../../posts'
 import '../../market' // the gate's words (xz.g.*)
 

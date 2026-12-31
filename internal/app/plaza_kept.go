@@ -46,6 +46,7 @@ func (a *App) KeepPlaza(on bool) {
 	a.plaza = &plazaKept{heat: keep.New[HeatRules](d, 1), reco: keep.New[RecoRules](d, 1), follow: keep.New[FollowRules](d, 1),
 		tags: keep.New[[]*RecoTag](d, 1), cities: keep.New[keptCity](d, 2000), pools: keep.New[*recoPool](shared, 300)}
 	a.channels = keepChannels(on)
+	a.views.on.Store(on)
 }
 
 // PlazaChanged forgets it all. Deferred by what changes any of it, so that

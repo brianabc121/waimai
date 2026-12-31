@@ -415,6 +415,7 @@ export function groupError(e: unknown): string {
 export const clientId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 10)
 
 extend({
+  'ug.tag': ['群聊', 'Group chat'], 'ug.folded': ['这条消息被举报了，等平台处理', 'This message was reported and waits for the platform'],
   // ---- customers (§7, §8) ----
   'grp.title': ['粉丝群', 'Customer group'],
   'grp.deleted_admin': ['消息已被群主或管理员删除', 'Removed by the group’s owner or an admin'],

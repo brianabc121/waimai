@@ -834,10 +834,18 @@ func (e *ypRow) state() string {
 // is off in its country (HY62: the lists were empty, an old link still
 // opened; review bea0966 B52a-8, B52a-13).
 func ypShut(ctx context.Context, q Querier, e *ypRow) (bool, error) {
-	var shut bool
-	err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM community_profiles WHERE customer_id=$1 AND off_at IS NOT NULL)
-		OR EXISTS (SELECT 1 FROM yp_countries WHERE country_code=$2 AND mode='off')`, e.CustomerID, e.Country).Scan(&shut)
+	shut, _, err := ypShutTo(ctx, q, e, 0)
 	return shut, err
+}
+
+// ypShutTo is ypShut, and whether its keeper and the one looking blocked one
+// another, asked at once.
+func ypShutTo(ctx context.Context, q Querier, e *ypRow, viewer int64) (shut, blocked bool, err error) {
+	err = q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM community_profiles WHERE customer_id=$1 AND off_at IS NOT NULL)
+			OR EXISTS (SELECT 1 FROM yp_countries WHERE country_code=$2 AND mode='off'),
+		EXISTS (SELECT 1 FROM customer_blocks WHERE (customer_id=$1 AND blocked_id=$3) OR (customer_id=$3 AND blocked_id=$1))`,
+		e.CustomerID, e.Country, viewer).Scan(&shut, &blocked)
+	return shut, blocked, err
 }
 
 // YpByCode opens an entry's page: what is out for all; the keeper's own
@@ -861,8 +869,10 @@ func (a *App) YpByCode(ctx context.Context, viewer int64, code, lang string, at 
 	}
 	mine := e.keeps(viewer)
 	st := e.state()
+	var blocked bool
 	if !mine {
-		if shut, err := ypShut(ctx, a.DB, e); err != nil {
+		var shut bool
+		if shut, blocked, err = ypShutTo(ctx, a.DB, e, viewer); err != nil {
 			return nil, err
 		} else if shut {
 			return nil, errYpNotFound
@@ -878,15 +888,8 @@ func (a *App) YpByCode(ctx context.Context, viewer int64, code, lang string, at 
 	case st != "live":
 		return nil, errYpNotFound
 	}
-	if !mine && viewer != 0 && e.CustomerID != 0 {
-		var blocked bool
-		if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM customer_blocks WHERE (customer_id=$1 AND blocked_id=$2) OR (customer_id=$2 AND blocked_id=$1))`,
-			viewer, e.CustomerID).Scan(&blocked); err != nil {
-			return nil, err
-		}
-		if blocked {
-			return nil, errYpNotFound
-		}
+	if blocked {
+		return nil, errYpNotFound
 	}
 	yr, err := a.ypRulesKept(ctx)
 	if err != nil {
@@ -957,7 +960,7 @@ func (a *App) YpByCode(ctx context.Context, viewer int64, code, lang string, at 
 			return nil, err
 		}
 		out.Mine = m
-	} else if _, err := a.DB.Exec(ctx, `UPDATE yp_entries SET views = views + 1 WHERE id=$1`, e.ID); err != nil {
+	} else if err := a.countView(ctx, viewedYp, e.ID); err != nil {
 		return nil, err
 	}
 	if !mine {
@@ -971,17 +974,23 @@ func (a *App) YpByCode(ctx context.Context, viewer int64, code, lang string, at 
 		out.Appeal = viewer != 0 && ypAppealable(e)
 		out.Ask = ypAskable(e) && e.state() == "live"
 		if viewer != 0 {
-			if out.Asked, err = a.myYpClaim(ctx, a.DB, viewer, e.ID); err != nil {
-				return nil, err
-			}
-			if out.AskID, err = ypAskOf(ctx, a.DB, e, viewer); err != nil {
+			// what the reader has of it: a claim that waits, a conversation (ypAskOf)
+			if err := a.DB.QueryRow(ctx, `SELECT coalesce((SELECT kind FROM yp_claims WHERE entry_id=$1 AND customer_id=$2 AND status='pending'), ''),
+					coalesce((SELECT id FROM deal_threads WHERE kind='yp' AND yp_entry_id=$1 AND customer_id=$2 AND seller_id=$3), 0)`,
+				e.ID, viewer, e.CustomerID).Scan(&out.Asked, &out.AskID); err != nil {
 				return nil, err
 			}
 		}
 	}
 	if e.PostID != 0 && (st == "live" || mine) {
-		post, err := a.PostDetail(ctx, PostViewer{CustomerID: viewer, Lang: lang}, e.PostID)
-		if err != nil && err != errPostNotFound {
+		// whoever sees the entry sees its post once it is out (visiblePost)
+		post, err := a.postUnder(ctx, PostViewer{CustomerID: viewer, Lang: lang}, e.PostID, func(p *postRow, hidden bool) bool {
+			if viewer != 0 && p.customerID == viewer {
+				return p.Status != "deleted"
+			}
+			return p.Status == "published" && !hidden
+		})
+		if err != nil {
 			return nil, err
 		}
 		if post != nil {

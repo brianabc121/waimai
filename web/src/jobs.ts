@@ -8,7 +8,10 @@ import { extend, has, intlTag, isZh, money, pick, shown, t } from './i18n'
 import type { PostFace, PostMedia } from './posts'
 import type { ListingAd } from './tgAd'
 import { dayRuns, presetOf, startsNow } from './seekerCard'
+import { langName } from './langNames'
+export { langName }
 import { metresText } from './metres'
+import './plazaNav' // the channel's name
 
 export interface JobLang { code: string; level: 'speak' | 'fluent' }
 export interface JobShift { name: string; start: string; end: string }
@@ -201,7 +204,6 @@ export const indName = (i: string) => treeName('jb.ind.' + i, hireTree.value?.in
 // the industry of a kind of job ('' while the tree is not read)
 export const catIndustry = (c: string) => hireTree.value?.cats.find(x => x.code === c)?.industry ?? (HIRE_CATS.includes(c as any) ? 'food' : '')
 export const perkName = (p: string) => t('jb.perk.' + p)
-export const langName = (l: string) => t('jb.lang.' + l)
 export const kindName = (k: string) => t('jb.kind.' + k)
 export const statusName = (s: string) => t('jb.st.' + s)
 export const brandName = (f: PostFace) => pick(f.name, f.name_en || f.name)
@@ -366,32 +368,29 @@ export function jobError(e: unknown): string {
 
 extend({
   // the mall's channels (§5)
-  'jb.title': ['求职招聘', 'Jobs'], 'jb.nav': ['求职招聘', 'Jobs'], 'jb.ch_food': ['外卖', 'Food'],
+  'jb.title': ['求职招聘', 'Jobs'], 'jb.ch_food': ['外卖', 'Food'],
   'jb.home_n': ['附近 {stores} 家店在招', '{stores} stores hiring near you'],
   'jb.home_none': ['附近暂时没有职位', 'No jobs near you yet'],
   'jb.home_top': ['最高 {pay}', 'Up to {pay}'],
   // the channel (§7.3)
-  'jb.mine': ['我的求职', 'My jobs'],
-  'jb.near': ['附近', 'Near'], 'jb.range': ['范围 {km} km', 'Within {km} km'], 'jb.city': ['全城', 'Whole city'], 'jb.city_km': ['全城（{km} 公里）', 'Whole city ({km} km)'],
+  'jb.near': ['附近', 'Near'],
   'jb.search_ph': ['搜职位、店名', 'Search jobs or stores'],
-  'jb.all': ['全部', 'All'],
   'jb.sort.near': ['附近', 'Nearest'], 'jb.sort.new': ['最新', 'Newest'], 'jb.sort.pay': ['工资高', 'Best paid'],
-  'jb.filter': ['筛选', 'Filter'], 'jb.f.kind': ['类型', 'Type'], 'jb.f.min_pay': ['工资不低于', 'Pay at least'],
+  'jb.f.kind': ['类型', 'Type'], 'jb.f.min_pay': ['工资不低于', 'Pay at least'],
   'jb.f.pay_hint': ['按每月 26 天、每天 8 小时换算比较', 'Compared at 8 hours a day, 26 days a month'],
   'jb.f.perks': ['福利', 'Perks'], 'jb.f.lang': ['我会的语言', 'A language I speak'], 'jb.f.km': ['距离', 'Distance'],
-  'jb.f.reset': ['重置', 'Reset'], 'jb.f.show': ['看职位', 'Show jobs'],
+  'jb.f.show': ['看职位', 'Show jobs'],
   'jb.f.ind': ['行业', 'Industry'], 'jb.f.cat': ['岗位', 'Role'], 'jb.f.more': ['更多条件', 'More filters'],
   'jb.card_prompt': ['填好求职名片', 'Fill in your job card'], 'jb.card_prompt_sub': ['投递只要点一下，手机号默认不给店家', 'Apply with one tap; your phone stays private unless you share it'],
   'jb.card_go': ['去填写', 'Fill in'],
   'jb.none': ['附近暂时没有职位', 'No jobs here yet'], 'jb.none_filtered': ['没有符合条件的职位', 'No jobs match'],
-  'jb.end_near': ['附近 {km} km 就这些了', 'That is all within {km} km'], 'jb.see_city': ['看看全城', 'See the whole city'],
-  'jb.more': ['加载更多', 'Load more'], 'jb.off': ['你所在的国家暂时没有开放求职招聘', 'Jobs are not open in your country yet'],
-  'jb.no_loc': ['先选一个位置，才能看到附近的职位', 'Choose a place to see jobs near it'], 'jb.choose_loc': ['选择位置', 'Choose a place'],
+  'jb.end_near': ['附近 {km} km 就这些了', 'That is all within {km} km'],
+  'jb.off': ['你所在的国家暂时没有开放求职招聘', 'Jobs are not open in your country yet'],
+  'jb.no_loc': ['先选一个位置，才能看到附近的职位', 'Choose a place to see jobs near it'],
   'jb.cert': ['认证门店', 'Verified store'], 'jb.applied': ['已投递', 'Applied'], 'jb.full': ['已招满', 'Filled'], 'jb.closed': ['已关闭', 'Closed'],
   'jb.today': ['今天', 'Today'], 'jb.yesterday': ['昨天', 'Yesterday'], 'jb.days_ago': ['{n} 天前', '{n} days ago'],
   'jb.new_store': ['新店 · 开业 {n} 天', 'New store · open {n} days'],
   'jb.cert_long': ['认证门店：在平台真实营业 {time}，完成 {orders} 单', 'Verified store: on the platform {time}, {orders} orders done'],
-  'jb.years': ['{n} 年', '{n} years'], 'jb.months': ['{n} 个月', '{n} months'], 'jb.days': ['{n} 天', '{n} days'],
   'jb.per.hour': ['/时', '/hr'], 'jb.per.day': ['/天', '/day'], 'jb.per.month': ['/月', '/mo'],
   'jb.unit.hour': ['每时', 'Hourly'], 'jb.unit.day': ['每天', 'Daily'], 'jb.unit.month': ['每月', 'Monthly'],
   'jb.kind.full': ['全职', 'Full time'], 'jb.kind.part': ['兼职', 'Part time'], 'jb.kind.hourly': ['小时工', 'By the hour'],
@@ -404,10 +403,6 @@ extend({
   'jb.perk.insurance': ['按当地法律缴社保', 'Social insurance by law'],
   'jb.perk.sss': ['SSS', 'SSS'], 'jb.perk.philhealth': ['PhilHealth', 'PhilHealth'], 'jb.perk.pagibig': ['Pag-IBIG', 'Pag-IBIG'],
   'jb.perk.cpf': ['CPF', 'CPF'], 'jb.perk.epf': ['EPF', 'EPF'], 'jb.perk.socso': ['SOCSO', 'SOCSO'], 'jb.perk.super': ['养老金 Super', 'Super'], 'jb.perk.mpf': ['强积金 MPF', 'MPF'],
-  'jb.lang.zh': ['普通话', 'Mandarin'], 'jb.lang.yue': ['粤语', 'Cantonese'], 'jb.lang.nan': ['闽南话', 'Hokkien'], 'jb.lang.hak': ['客家话', 'Hakka'],
-  'jb.lang.en': ['英语', 'English'], 'jb.lang.tl': ['他加禄语', 'Tagalog'], 'jb.lang.th': ['泰语', 'Thai'], 'jb.lang.vi': ['越南语', 'Vietnamese'],
-  'jb.lang.ms': ['马来语', 'Malay'], 'jb.lang.id': ['印尼语', 'Indonesian'], 'jb.lang.km': ['高棉语', 'Khmer'], 'jb.lang.my': ['缅甸语', 'Burmese'],
-  'jb.lang.ja': ['日语', 'Japanese'], 'jb.lang.ko': ['韩语', 'Korean'],
   'jb.level.speak': ['会说', 'Speaks'], 'jb.level.fluent': ['流利', 'Fluent'],
   // a job (§7.3)
   'jb.detail': ['职位详情', 'Job'], 'jb.headcount': ['招 {n} 人', 'Hiring {n}'],
@@ -435,7 +430,7 @@ extend({
   'jb.apply_go': ['确认投递', 'Send'], 'jb.apply_done': ['已投递，店家看了会通知你', 'Sent. You will hear when the store reads it'],
   'jb.snapshot': ['店家拿到的是名片现在的样子，之后改名片不影响这次投递', 'The store gets your card as it is now; changing it later does not change this application'],
   // the job card (§7.4)
-  'jb.card': ['求职名片', 'Job card'], 'jb.card_none': ['还没有名片', 'No card yet'],
+  'jb.card_none': ['还没有名片', 'No card yet'],
   'jb.c.name': ['称呼', 'Name'], 'jb.c.name_ph': ['例如“小林”，不用真名', 'For example "Lin"; not your full name'],
   'jb.c.kinds': ['全职 / 兼职', 'Full or part time'], 'jb.c.start_on': ['哪天起能上岗', 'From'],
   'jb.c.area': ['想在哪一带', 'Where'], 'jb.c.area_ph': ['例如 Makati、马尼拉中国城', 'For example Makati, Binondo'],
@@ -471,7 +466,7 @@ extend({
   'jb.sc.back_apply': ['回去投递', 'Back to applying'],
   'jb.sc.use_here': ['用我的位置：{place}', 'Use where I am: {place}'],
   'jb.sc.use_here_hint': ['商城定位在这一带，点一下就填上', 'The marketplace has you here: tap to fill it in'],
-  'jb.sc.done': ['完成', 'Done'], 'jb.sc.chosen': ['已选 {n} / {max}', '{n} of {max}'], 'jb.sc.multi': ['可多选', 'Choose any'],
+  'jb.sc.chosen': ['已选 {n} / {max}', '{n} of {max}'], 'jb.sc.multi': ['可多选', 'Choose any'],
   'jb.sc.wants_sub': ['最多选 3 个。想换一个，先点掉一个已选的', 'Up to 3. To change one, tap a chosen one off first'],
   'jb.sc.wants_full': ['已经选满 3 个，其他岗位先变灰', '3 chosen: the others wait'],
   'jb.sc.sees': ['店家会看到：{text}', 'Stores see: {text}'],
@@ -566,9 +561,6 @@ extend({
   'dl.risk.papers': ['不要交出护照或证件原件。', 'Never hand over your passport or original papers.'],
   'dl.risk.place': ['面试和工作都只在这家店。换地方、出国、包机票的要警惕。', 'Interviews and work are at this store only. Watch out for another place, going abroad or free flights.'],
   'dl.tip_sent': ['对方收到了一条平台提醒：{tips}', 'They got a warning from the platform: {tips}'],
-  'dl.e.link': ['不能发链接', 'Links cannot be sent'], 'dl.e.soon': ['发得太快了，稍等一下再发', 'Too fast; wait a moment'],
-  'dl.e.closed': ['会话已关闭', 'The conversation is closed'], 'dl.e.blocked': ['对方已不再接收你的消息', 'They no longer take your messages'],
-  'dl.e.you_blocked': ['你屏蔽了对方，先取消屏蔽', 'You blocked them; unblock first'],
   // reports (§8.5)
   'jb.r.title': ['举报', 'Report'], 'jb.r.note_ph': ['补充说明（选填）', 'Anything to add (optional)'], 'jb.r.send': ['提交举报', 'Send'],
   'jb.r.done': ['已收到举报，平台会尽快处理', 'Thank you. We will look at it soon'],
@@ -577,8 +569,6 @@ extend({
   'jb.r.filled': ['已招满还挂着', 'Already filled'], 'jb.r.other': ['其他', 'Other'], 'jb.r.sexual': ['色情低俗', 'Sexual content'], 'jb.r.privacy': ['泄露隐私', 'Privacy'], 'jb.r.video': ['视频内容不当', 'The video is not fit to send'],
   // errors
   'jb.e.contact': ['不能写联系方式（{found}），店家和你在应聘会话里沟通', 'No contacts ({found}): the store talks to you in the application'],
-  'jb.e.words': ['有不允许的内容，请改一下', 'Something there is not allowed; please change it'],
-  'jb.e.reports': ['今天举报太多了，明天再来', 'Too many reports today; try tomorrow'],
   'jb.e.applies': ['今天最多投递 {n} 次，明天再投', 'You can apply {n} times a day; try again tomorrow'],
   'jb.e.need_card': ['先填好求职名片', 'Fill in your job card first'], 'jb.e.age': ['需要年满 {n} 岁才能投递', 'You need to be {n} or older to apply'],
   'jb.e.permit': ['这个岗位需要已有工作身份，请确认后再投', 'This job needs the right to work; tick it to apply'],

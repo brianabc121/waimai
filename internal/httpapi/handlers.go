@@ -158,13 +158,20 @@ func (s *Server) customerPhone(c *gin.Context) (string, error) {
 	return s.App.CustomerPhone(c, token)
 }
 
-// customer is the logged-in customer of this request.
+// customer is the logged-in customer of this request, asked for once.
 func (s *Server) customer(c *gin.Context) (*app.Customer, error) {
+	if cu, ok := c.Get(customerKey); ok {
+		return cu.(*app.Customer), nil
+	}
 	token, err := readCookie(c, customerCookie)
 	if err != nil || token == "" {
 		return nil, app.Err(http.StatusForbidden, "PHONE_NOT_VERIFIED", "verify your phone number first")
 	}
-	return s.App.CustomerBySession(c, token)
+	cu, err := s.App.CustomerBySession(c, token)
+	if err == nil {
+		c.Set(customerKey, cu)
+	}
+	return cu, err
 }
 
 func (s *Server) customerSession(c *gin.Context) {

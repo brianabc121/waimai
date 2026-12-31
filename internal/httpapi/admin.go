@@ -111,6 +111,8 @@ func (s *Server) adminRoutes(admin *gin.RouterGroup) {
 	admin.GET("/overview", s.adminOverview)
 	admin.GET("/metrics/api", s.adminAPIMetrics)
 	admin.GET("/metrics/errors", s.adminAPIErrors)
+	admin.GET("/browse-limit", s.browseLimit)
+	admin.PUT("/browse-limit", s.setBrowseLimit)
 	s.openAdminRoutes(admin)
 	s.partnerAdminRoutes(admin)
 	s.opsAdminRoutes(admin)

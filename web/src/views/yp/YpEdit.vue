@@ -21,7 +21,7 @@ import { chosenCity, postPhoto } from '../../plaza'
 import type { Picked } from '../../picked'
 import {
   YP_KINDS, YP_LANGS_MAX, YP_MESSENGERS, YP_NAME_MAX, YP_PHOTOS_MAX, YP_PRICE_MAX, YP_TAGLINE_MAX, YP_INTRO_MAX, YP_VISIT_KMS,
-  catName, createYp, editYp, langNameYp, ypCategories, ypError, ypPage, ypPhoneCheck, ypPhoneCode, ypQuota, ypSame,
+  catName, createYp, editYp, langNameYp, ypCategories, ypError, ypFormError, ypPage, ypPhoneCheck, ypPhoneCode, ypQuota, ypSame,
   type YpCard, type YpCategory, type YpHours, type YpIn, type YpKind, type YpPlace, type YpQuota, type YpSame,
 } from '../../yp'
 import MeetupGate from '../meetups/MeetupGate.vue'
@@ -149,7 +149,7 @@ onMounted(async () => {
     // the top's watcher empties these: set them after it ran
     setTimeout(() => { f.category = m.category; f.extra = [...m.extra] })
     for (const p of m.phones) if (p.ok) checked[p.n] = p.n
-  } catch (e) { error.value = ypError(e) }
+  } catch (e) { error.value = await ypFormError(e) }
 })
 
 async function sendCode(typed: string) {
@@ -164,14 +164,14 @@ async function sendCode(typed: string) {
     const r = await ypPhoneCode(p, country.value)
     c.sent = true; c.code = r.dev_code ?? ''
     wait.sent(k)
-  } catch (e) { c.error = ypError(e) }
+  } catch (e) { c.error = await ypFormError(e) }
   c.busy = false
 }
 async function checkCode(typed: string) {
   const p = typed.trim(), c = codes[codeKey(typed)]
   if (!p || !c?.code.trim() || c.busy) return
   c.busy = true; c.error = ''
-  try { checked[p] = await ypPhoneCheck(p, country.value, c.code.trim()); c.sent = false } catch (e) { c.error = ypError(e) }
+  try { checked[p] = await ypPhoneCheck(p, country.value, c.code.trim()); c.sent = false } catch (e) { c.error = await ypFormError(e) }
   c.busy = false
 }
 async function addPhotos(e: Event) {
@@ -239,7 +239,7 @@ async function publish() {
       void router.replace(`/directory/${out.code}`)
     }
   } catch (e) {
-    error.value = ypError(e)
+    error.value = await ypFormError(e)
     goHomes.value = e instanceof ApiError && e.code === 'YP_GO_HOMES'
     // the same key with other words: the try before was listed, its answer lost
     if (e instanceof ApiError && e.code === 'IDEMPOTENCY_CONFLICT') { error.value = t('yp.f.saved_before'); listedBefore.value = true; key = newKey() }

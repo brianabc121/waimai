@@ -774,16 +774,6 @@ func (a *App) AskYpClaim(ctx context.Context, customerID int64, code string, in 
 	return id, err
 }
 
-// myYpClaim is the kind of the customer's claim of an entry waiting on the platform.
-func (a *App) myYpClaim(ctx context.Context, q Querier, customerID, entryID int64) (string, error) {
-	var kind string
-	err := q.QueryRow(ctx, `SELECT kind FROM yp_claims WHERE entry_id=$1 AND customer_id=$2 AND status='pending'`, entryID, customerID).Scan(&kind)
-	if isNoRows(err) {
-		return "", nil
-	}
-	return kind, err
-}
-
 // AdminYpClaim is a claim as the platform's tab shows it: the entry, who
 // asks, and, for an appeal, who keeps it now and how they came to.
 type AdminYpClaim struct {

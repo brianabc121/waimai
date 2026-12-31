@@ -5,6 +5,7 @@ import { ApiError, del, get, newKey, post, put } from './api'
 import { dealMark } from './dealMark'
 import { extend, intlTag, locale, money, t } from './i18n'
 import './im/msgs' // "已撤回"
+import './plazaNav' // the channel's name
 import type { PostFace } from './posts'
 import type { DealMessage, DealView } from './jobs'
 import type { ListingAd } from './tgAd'
@@ -205,10 +206,10 @@ export function marketError(e: unknown): string {
 
 extend({
   // the mall's card and channel (§5, §6.1)
-  'xz.title': ['二手闲置', 'Second-hand'], 'xz.nav': ['二手闲置', 'Second-hand'],
+  'xz.title': ['二手闲置', 'Second-hand'],
   'xz.home_n': ['附近 {n} 件在卖', '{n} things near you'], 'xz.home_free': ['免费送 {n} 件', '{n} free'],
   'xz.home_none': ['发第一件闲置', 'List the first thing'],
-  'xz.mine': ['我的闲置', 'My listings'], 'xz.near': ['附近', 'Near'],
+  'xz.near': ['附近', 'Near'],
   'xz.search_ph': ['搜闲置，例如 沙发、婴儿车', 'Search, for example sofa, pram'],
   'xz.tab.near': ['附近', 'Nearest'], 'xz.tab.new': ['最新', 'Newest'], 'xz.tab.free': ['免费送', 'Free'],
   'xz.f.price': ['价格（{cur}）', 'Price ({cur})'], 'xz.f.min': ['最低', 'Min'], 'xz.f.max': ['最高', 'Max'],

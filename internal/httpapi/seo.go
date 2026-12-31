@@ -42,13 +42,13 @@ func (s *Server) seoRoutes(r *gin.Engine) {
 // the city pages (docs/SEO_DESIGN.md §8)
 func (s *Server) cityRoutes(api *gin.RouterGroup) {
 	api.GET("/mall/city", s.limit(s.mallLimit), s.cdnImages, s.cityPage("mall"))
-	api.GET("/jobs/city", s.limit(s.mallLimit), s.cityPage("jobs"))
+	api.GET("/jobs/city", s.browse, s.cityPage("jobs"))
 	// what the store's "商家" tab says first (docs/GEO_DESIGN.md §6.2, §6.3)
 	api.GET("/stores/:slug/facts", s.storeFacts)
-	api.GET("/market/city", s.limit(s.mallLimit), s.cdnImages, s.cityPage("market"))
+	api.GET("/market/city", s.browse, s.cdnImages, s.cityPage("market"))
 	api.GET("/mall/cities", func(c *gin.Context) {
 		l, err := s.App.CitiesList(c, c.Query("kind"), reqLang(c))
-		reply(c, l, err)
+		s.briefly(c, l, err)
 	})
 }
 

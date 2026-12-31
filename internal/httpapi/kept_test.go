@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -191,4 +192,52 @@ func TestPlazaRulesGoWithTheKeptPages(t *testing.T) {
 		t.Fatalf("after a change by the platform the city is %v", n)
 	}
 	admin.want(200, "", "DELETE", fmt.Sprintf("/admin/mall/banners/%v", bid), nil)
+}
+
+// What the plaza's pages ask for each time and hardly changes, the browser
+// keeps for a minute (docs/PLAZA_CHANNELS_PERF_DESIGN.md SP18): the same for
+// everyone only, so not the cities nor the news of one signed in; and nothing
+// where pages are not kept, as in the other tests.
+func TestBrieflyInTheBrowser(t *testing.T) {
+	get := func(c *client, path string) (string, string) {
+		t.Helper()
+		req, _ := http.NewRequest("GET", server.URL+"/api/v1"+path, nil)
+		req.Header.Set("X-Requested-With", "test")
+		for k, v := range c.cookies {
+			req.AddCookie(&http.Cookie{Name: k, Value: v})
+		}
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = res.Body.Close()
+		if res.StatusCode != 200 {
+			t.Fatalf("%s: %d", path, res.StatusCode)
+		}
+		return res.Header.Get("Cache-Control"), res.Header.Get("Vary")
+	}
+	same := []string{"/plaza/channels?country=PH", "/yp/categories", "/jobs/industries", "/mall/cities"}
+	own := []string{"/plaza/cities", "/news/home"}
+	anon, cust := newClient(t), verifiedCustomer(t)
+	for _, p := range append(own, same...) {
+		if cc, _ := get(anon, p); strings.Contains(cc, "max-age") {
+			t.Fatalf("%s: %q where nothing is kept", p, cc)
+		}
+	}
+	at(t, keepingServer(t))
+	for _, p := range append(own, same...) {
+		if cc, vary := get(anon, p); cc != "private, max-age=60" || !strings.Contains(vary, "Accept-Language") || !strings.Contains(vary, "Cookie") {
+			t.Fatalf("%s: %q, by %q", p, cc, vary)
+		}
+	}
+	for _, p := range same {
+		if cc, _ := get(cust, p); cc != "private, max-age=60" {
+			t.Fatalf("%s signed in: %q", p, cc)
+		}
+	}
+	for _, p := range own {
+		if cc, _ := get(cust, p); strings.Contains(cc, "max-age") {
+			t.Fatalf("%s signed in, which shows what is theirs: %q", p, cc)
+		}
+	}
 }

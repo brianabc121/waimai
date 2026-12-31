@@ -17,9 +17,9 @@ import (
 
 func (s *Server) homesRoutes(api, admin *gin.RouterGroup) {
 	w := s.limit(s.publicWrites)
-	api.GET("/homes/home", s.limit(s.mallLimit), s.homesHome)
-	api.GET("/homes/list", s.limit(s.mallLimit), s.cdnImages, s.homesList)
-	api.GET("/homes/one/:code", s.limit(s.mallLimit), s.cdnImages, s.homePage)
+	api.GET("/homes/home", s.browse, s.homesHome)
+	api.GET("/homes/list", s.browse, s.cdnImages, s.homesList)
+	api.GET("/homes/one/:code", s.browse, s.cdnImages, s.homePage)
 	api.POST("/homes/one/:code/reveal", w, s.homeReveal)
 	api.POST("/homes/one/:code/chat", w, s.homeChat)
 	api.PUT("/homes/one/:code/fav", w, s.homeFav)

@@ -46,6 +46,20 @@ func (q *askedQueries) TraceQueryStart(ctx context.Context, _ *pgx.Conn, d pgx.T
 }
 func (*askedQueries) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
 
+// those asked several at once are asked too
+func (q *askedQueries) TraceBatchStart(ctx context.Context, _ *pgx.Conn, d pgx.TraceBatchStartData) context.Context {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	for _, x := range d.Batch.QueuedQueries {
+		if q.on {
+			q.all = append(q.all, pgx.TraceQueryStartData{SQL: x.SQL, Args: x.Arguments})
+		}
+	}
+	return ctx
+}
+func (*askedQueries) TraceBatchQuery(context.Context, *pgx.Conn, pgx.TraceBatchQueryData) {}
+func (*askedQueries) TraceBatchEnd(context.Context, *pgx.Conn, pgx.TraceBatchEndData)     {}
+
 // TestQueryCosts opens the everyday pages in a database of its own that holds
 // one busy store, and asks the database what it guesses each query to cost.
 // Like the number of queries (TestQueryCounts), and unlike a time, that is the

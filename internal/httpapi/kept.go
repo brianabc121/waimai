@@ -46,6 +46,20 @@ func keepSeconds(seconds string) time.Duration {
 // KeepsPages says whether anything of a page is to be answered from memory.
 func KeepsPages(cfg config.Config) bool { return keepSeconds(cfg.PageCacheSeconds) > 0 }
 
+// briefly answers and lets the visitor's own browser keep the answer for as
+// long as public pages are kept, at most a minute, so that going from one of
+// the plaza's pages to the next does not ask the same again: the channels a
+// country has, the cities, the categories (docs/PLAZA_CHANNELS_PERF_DESIGN.md
+// SP18). Only for what is the same for everyone; signed in: not for a list
+// that shows what is theirs.
+func (s *Server) briefly(c *gin.Context, out any, err error) {
+	if d := min(keepSeconds(s.Cfg.PageCacheSeconds), time.Minute); err == nil && d > 0 {
+		c.Header("Cache-Control", "private, max-age="+strconv.Itoa(int(d.Seconds())))
+		c.Header("Vary", "Cookie, Accept-Language")
+	}
+	reply(c, out, err)
+}
+
 // answers keeps pages' answers as they are sent, by who asks and what for.
 type answers = keep.Store[json.RawMessage]
 

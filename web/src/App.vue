@@ -20,7 +20,7 @@ import { OVER_PATH, overFrom } from './plazaOverlay'
 import { storeKey } from './storeKey'
 import { viewAsk } from './viewReason'
 import { imPop, popped } from './imPop'
-import { get } from './api'
+import { siteConfig } from './siteConfig'
 import { feeRefused } from './feeRefused'
 import { chatVideoOn, videoOn } from './video/shown'
 import { sideOf } from './help/side'
@@ -56,7 +56,7 @@ onMounted(() => {
   else setTimeout(() => { settled.value = true }, 1200)
 })
 const sandbox = ref(false)
-get<{ sandbox?: boolean; helper?: Record<string, boolean>; helper_look?: string }>('/config').then(c => { sandbox.value = !!c.sandbox; helperOn.value = c.helper ?? {}; helperLook.value = c.helper_look ?? '' }, () => {})
+siteConfig().then(c => { sandbox.value = !!c.sandbox; helperOn.value = c.helper ?? {}; helperLook.value = c.helper_look ?? '' }, () => {})
 
 // the lists kept: the four channels of the plaza and a person's page
 const KEEP = ['PlazaHome', 'FollowingHome', 'NewsHome', 'MarketHome', 'JobsHome', 'PersonPage']

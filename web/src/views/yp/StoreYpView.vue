@@ -20,7 +20,7 @@ import {
 import { copyText } from '../../voids'
 import { HIRE_LANGS } from '../../jobs'
 import {
-  YP_INTRO_MAX, YP_LANGS_MAX, YP_NAME_MAX, YP_PHOTOS_MAX, YP_PRICE_MAX, YP_TAGLINE_MAX, catName, hoursText as fixHours, langNameYp, ypBarDays, ypCategories, ypDate, ypError,
+  YP_INTRO_MAX, YP_LANGS_MAX, YP_NAME_MAX, YP_PHOTOS_MAX, YP_PRICE_MAX, YP_TAGLINE_MAX, catName, hoursText as fixHours, langNameYp, ypBarDays, ypCategories, ypDate, ypError, ypFormError,
   type YpCard, type YpCatRef, type YpCategory,
 } from '../../yp'
 import { ApiError, newKey } from '../../api'
@@ -57,7 +57,7 @@ async function load() {
 }
 onMounted(load)
 function say(s: string, bad = false) { note.value = s; noteBad.value = bad; window.setTimeout(() => { if (note.value === s) note.value = '' }, 4000) }
-const oops = (e: unknown) => say(ypError(e), true)
+const oops = async (e: unknown) => say(await ypFormError(e), true)
 
 // ---- the form: the brand's own, or one of the others (editing) ----
 const editing = ref('') // the code of the entry in the form; '' the brand's own, 'new' a new one

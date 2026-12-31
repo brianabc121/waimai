@@ -17,9 +17,9 @@ import { loadCustomer, loginRoute } from '../../customer'
 import { intlTag, t } from '../../i18n'
 import { mall, mallCountry, regionName, shortPlace, start } from '../../mall'
 import { mapsKey } from '../../maps'
-import { MEETUP_CATS, MEETUP_DAYS, MEETUP_SORTS, catName, eventsCityPath, meetupError, meetupList, type MeetupAsk, type MeetupCard, type MeetupDot } from '../../meetups'
+import { MEETUP_CATS, MEETUP_DAYS, MEETUP_SORTS, catName, eventsCityPath, meetupList, type MeetupAsk, type MeetupCard, type MeetupDot } from '../../meetups'
 import { byDay, dateOf, weekdayOf } from '../../meetupWhen'
-import { channelCity, type PlazaCity } from '../../plaza'
+import { plazaError, channelCity, type PlazaCity } from '../../plaza'
 import { wide } from '../../wide'
 import MallLocation from '../mall/MallLocation.vue'
 import PlazaCities from '../plaza/PlazaCities.vue'
@@ -66,7 +66,7 @@ async function load(reset = true) {
     if (n !== seq) return
     list.value = reset ? p.meetups : [...(list.value ?? []), ...p.meetups]
     more.value = p.more; mode.value = p.mode
-  } catch (e) { if (n === seq) error.value = meetupError(e) }
+  } catch (e) { if (n === seq) error.value = plazaError(e) }
   if (n === seq) busy.value = false
   if (reset) void loadPins()
 }

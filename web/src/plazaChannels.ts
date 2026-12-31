@@ -16,10 +16,19 @@ import { mall } from './mall'
 interface PlazaChannels { news: boolean; market: boolean; jobs: boolean; events: boolean; yp: boolean; homes: boolean }
 export const channels = reactive<PlazaChannels>({ news: true, market: true, jobs: true, events: true, yp: true, homes: true })
 let asked: string | undefined
+let wait = 0
 
+// The country is known once the page has its city, a moment after it opens:
+// asking before that too made two questions of one. Where none comes, it is
+// asked all the same.
 export function checkChannels(country?: string) {
   const cc = mall.loc?.region?.country_code || country || ''
   if (cc === asked) return
+  clearTimeout(wait)
+  if (cc) ask(cc)
+  else if (asked === undefined) wait = window.setTimeout(ask, 2000, '')
+}
+function ask(cc: string) {
   asked = cc
   void get<PlazaChannels>('/plaza/channels?country=' + encodeURIComponent(cc))
     .then(on => { if (asked === cc) Object.assign(channels, on) }).catch(() => null)

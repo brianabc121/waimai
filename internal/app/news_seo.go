@@ -132,7 +132,7 @@ var fsNewsListTpl = fsTemplate("news-list", fsCrumbs+`
 {{template "crumbs" .Crumbs}}
 <h1>{{.H1}}</h1>
 <p class="fs-text">{{.Intro}}</p>
-{{if .Items}}<ul class="fs-cards">{{range .Items}}<li>{{if .Img}}<img src="{{.Img}}" alt="" width="96" height="54" loading="lazy">{{end}}
+{{if .Items}}<ul class="fs-cards">{{range $i, $x := .Items}}<li>{{if .Img}}<img src="{{.Img}}"{{with small .Img}} srcset="{{.}}" sizes="112px"{{end}} alt="" width="96" height="54"{{if gt $i 3}} loading="lazy"{{end}}>{{end}}
 <a href="{{.Href}}"><h2>{{.Title}}</h2></a><p>{{.Line}}</p>{{if .Dek}}<p>{{.Dek}}</p>{{end}}</li>{{end}}</ul>{{end}}
 {{if .None}}<p class="fs-text">{{.None}}</p>{{end}}
 {{if or .Prev .Next}}<nav class="fs-pager">{{with .Prev}}<a href="{{.Href}}" rel="prev">{{.Text}}</a>{{end}}{{with .Next}}<a href="{{.Href}}" rel="next">{{.Text}}</a>{{end}}</nav>{{end}}

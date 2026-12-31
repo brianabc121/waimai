@@ -5,7 +5,7 @@
 // closed or moved in 30 days hang the yellow bar.
 import { computed, reactive } from 'vue'
 import { t } from '../../i18n'
-import { YP_FLAG_REASONS, flagYp, ypError, type YpFlagReason, type YpHours, type YpPage } from '../../yp'
+import { YP_FLAG_REASONS, flagYp, ypFormError, type YpFlagReason, type YpHours, type YpPage } from '../../yp'
 
 const props = defineProps<{ e: YpPage }>()
 const emit = defineEmits<{ close: []; done: [note: string] }>()
@@ -27,7 +27,7 @@ async function send() {
   try {
     await flagYp(props.e.code, { reason: f.reason, note: f.note.trim(), address: f.reason === 'wrong_address' ? f.address.trim() : undefined, hours: hours() })
     emit('done', t('yp.flag_done'))
-  } catch (err) { f.error = ypError(err) }
+  } catch (err) { f.error = await ypFormError(err) }
   f.busy = false
 }
 </script>

@@ -26,7 +26,7 @@ import { storePath } from '../../site'
 import { copyText } from '../../voids'
 import { clientId } from '../../riderChat'
 import {
-  YP_MARKS, YP_REPORTS, catName, deleteYp, foldYpComment, hoursLines, langNameYp, openText, pauseYp, startYpChat, whereText, ypChatError, ypChatPath, ypDate, ypError, ypHit,
+  YP_MARKS, YP_REPORTS, catName, deleteYp, foldYpComment, hoursLines, langNameYp, openText, pauseYp, startYpChat, whereText, ypChatPath, ypDate, ypError, ypHit,
   hasNumbers, ypIcon, ypOpsFrom, ypPage, ypReveal, ypTone, type YpNumbers, type YpPage,
 } from '../../yp'
 import MeetupGate from '../meetups/MeetupGate.vue'
@@ -145,7 +145,7 @@ async function sendAsk() {
     ask.open = false; ask.body = ''
     void router.push(ypChatPath(r.id))
   } catch (err) {
-    if (err instanceof ApiError && err.code === 'COMMUNITY_GATE') { ask.open = false; gate.value = true } else ask.error = ypChatError(err)
+    if (err instanceof ApiError && err.code === 'COMMUNITY_GATE') { ask.open = false; gate.value = true } else ask.error = (await import('../../ypChat')).ypChatError(err)
   }
   ask.busy = false
 }

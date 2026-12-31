@@ -70,7 +70,8 @@ var opsCounts = map[string]string{
 	"news_write.go NewsDeskList":           "the desk's list: the comments waiting for an editor, the accounts' among them",
 	"plaza.go seenBefore":                  "the same words written before, by anyone: a copy is a copy",
 	"plaza_people.go CloseAccount":         "the account closing: what it wrote",
-	"posts.go postComments":                "the comments a store folded, as they show",
+	"posts.go postTalkOf":                  "the comments a store folded, as they show",
+	"posts.go postUnder":                   "the comments a store folded, as they show",
 	"posts.go StorePostBadge":              "the store's dot of comments to read: it reads the accounts' too, with their tag",
 	"posts.go StoreComment":                "the store's own comments, for its limit",
 }

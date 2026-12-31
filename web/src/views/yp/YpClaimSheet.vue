@@ -7,7 +7,7 @@
 // sent the same way.
 import { computed, reactive, ref } from 'vue'
 import { t } from '../../i18n'
-import { askYpClaim, claimYp, ypClaimCode, ypError, type YpPage, type YpRole } from '../../yp'
+import { askYpClaim, claimYp, ypClaimCode, ypFormError, type YpPage, type YpRole } from '../../yp'
 import { useCodeWait } from './codeWait'
 
 const props = defineProps<{ e: YpPage; appeal?: boolean }>()
@@ -25,7 +25,7 @@ async function sendCode() {
     const r = await ypClaimCode(props.e.code, f.phone)
     f.sent = true; f.code = r.dev_code ?? ''
     wait.sent(f.phone)
-  } catch (err) { f.error = ypError(err) }
+  } catch (err) { f.error = await ypFormError(err) }
   f.busy = false
 }
 // the code did not come, or the number is no longer theirs: another one
@@ -33,7 +33,7 @@ function other() { f.sent = false; f.code = ''; f.error = '' }
 async function claim() {
   if (!f.code.trim() || f.busy) return
   f.busy = true; f.error = ''
-  try { await claimYp(props.e.code, { role: f.role, phone: f.phone, code: f.code.trim() }); emit('done', t('yp.claim_done')) } catch (err) { f.error = ypError(err) }
+  try { await claimYp(props.e.code, { role: f.role, phone: f.phone, code: f.code.trim() }); emit('done', t('yp.claim_done')) } catch (err) { f.error = await ypFormError(err) }
   f.busy = false
 }
 async function sendAsk() {
@@ -42,7 +42,7 @@ async function sendAsk() {
   try {
     await askYpClaim(props.e.code, { kind: mode.value === 'appeal' ? 'appeal' : 'photos', role: f.role, phone: ask.phone.trim() || undefined, country: props.e.country, note: ask.note.trim() || undefined })
     ask.sent = true
-  } catch (err) { f.error = ypError(err) }
+  } catch (err) { f.error = await ypFormError(err) }
   f.busy = false
 }
 </script>

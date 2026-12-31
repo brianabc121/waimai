@@ -8,14 +8,10 @@
 import { computed, ref } from 'vue'
 import { customer, loginRoute } from '../../customer'
 import { t } from '../../i18n'
-// the menu's words live with each channel: load them all, the menu shows every channel
-import '../../jobs'
-import '../../market'
-import '../../meetups'
-import '../../news'
+// the menu's words: every channel's names (plazaNav.ts), never the channels themselves
+import '../../plazaNav'
 import '../../plaza'
 import '../../posts'
-import '../../yp'
 import '../../follows'
 import '../../homesNav'
 import { channels } from '../../plazaChannels'

@@ -13,8 +13,8 @@ import (
 
 func (s *Server) marketRoutes(api, auth, admin *gin.RouterGroup) {
 	w := s.limit(s.publicWrites)
-	api.GET("/market/listings", s.cdnImages, s.marketListings)
-	api.GET("/market/listings/:id", s.cdnImages, s.marketListing)
+	api.GET("/market/listings", s.browse, s.cdnImages, s.marketListings)
+	api.GET("/market/listings/:id", s.browse, s.cdnImages, s.marketListing)
 	api.POST("/market/listings/:id/report", s.limit(s.reportLimit), s.reportListing)
 	api.GET("/people/:handle/listings", s.cdnImages, s.personListings)
 
