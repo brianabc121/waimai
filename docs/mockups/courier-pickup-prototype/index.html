@@ -403,4 +403,66 @@ tr.hl td{background:#f6fbfe}
 <div class="cap" style="width:1180px"><b>和现在比：</b>现在“叫车、登记、交出”是同一下，单子马上算出发、记已付、通知顾客，跑腿其实还没到，打包的人在中栏也看不到它是谁的。改成登记和交出分开，中间多一个<b>“等跑腿来取”</b>，跑腿信息挂在单子上让打包的人看；钱和“已出发”都等真的交出才算。</div>
 </div>
 
+<!-- 08 the courier's fee, who pays it, what the courier hands over (v0.2) -->
+<div class="frame" id="f8">
+<h2 class="title">08 · 跑腿费、谁付、交出时实收多少（v0.2，brian 2026-12-31 补的）</h2>
+<p class="sub">登记时写跑腿费和谁付；打包的人在卡片上就看到要不要付、付多少。交出时货到付款的单先向跑腿收餐费，实收多少店员可以改。</p>
+<div class="pair">
+<div class="dlg" style="width:380px">
+  <h3>叫外部跑腿 · #4 MAK000004</h3>
+  <div><span class="lb">跑腿平台名称</span><div class="inp">Lalamove</div></div>
+  <div><span class="lb">骑手信息（可不填）</span><div class="inp">Rico 0917 555 0101 · NBC 1234</div></div>
+  <div class="new" style="display:grid;gap:6px;padding:6px;border-radius:9px"><span class="lb">跑腿费</span><div class="inp" style="width:150px">90</div>
+    <span class="lb">谁付跑腿费</span>
+    <div class="used" style="margin:0;flex-wrap:wrap"><span class="c on">店付现金（交出时给跑腿）</span><span class="c">店已在跑腿 App 付</span><span class="c">顾客付（跑腿到门口收）</span></div></div>
+  <div class="ocard"><div class="muted small">Dan Lim · <span class="due">门口要收 ₱300</span></div></div>
+  <div class="acts2"><span class="btn">取消</span><span class="btn p">登记，等跑腿来取</span></div>
+</div>
+<div class="dlg" style="width:410px">
+  <h3>交给跑腿 · #4 MAK000004</h3>
+  <div class="whobig"><span class="small muted">对一下来的人</span><b class="n">Lalamove</b><b style="font-size:16px">Rico 0917 555 0101 · NBC 1234</b></div>
+  <div class="moneybox new">
+    <div class="row small"><span>门口要收（顾客在门口付给跑腿）</span><span class="sp"></span><b>₱300.00</b></div>
+    <div class="row small"><span>跑腿费 · 店付现金</span><span class="sp"></span><b>− ₱90.00</b></div>
+    <span class="small">跑腿实际交给店里</span>
+    <div class="inp" style="font-size:20px;font-weight:800;color:#7a5200;width:170px">210.00</div>
+    <span class="small">先按“门口要收 − 跑腿费”填好，可以改。少交的部分记成店里付给跑腿的跑腿费（从钱箱出）；这单照旧记已付 ₱300（现金）。</span>
+  </div>
+  <div class="acts2"><span class="btn">取消</span><span class="btn crp big">收到 ₱210，交出</span></div>
+</div>
+<div class="dlg" style="width:360px">
+  <h3>交给跑腿 · #6 MAK000006</h3>
+  <div class="whobig"><span class="small muted">对一下来的人</span><b class="n">GrabExpress</b><b style="font-size:16px">Mark 0918 222 3344</b></div>
+  <div class="ocard"><div><span class="paid">已付</span> GCash，不用收餐费</div></div>
+  <div class="moneybox new">
+    <span class="small">店里付给跑腿（跑腿费 · 店付现金）</span>
+    <div class="inp" style="font-size:20px;font-weight:800;color:#7a5200;width:150px">80.00</div>
+    <span class="small">从钱箱拿给跑腿，记进对账“跑腿费（店付现金）”。</span>
+  </div>
+  <div class="acts2"><span class="btn">取消</span><span class="btn crp big">付了 ₱80，交出</span></div>
+</div>
+</div>
+<div class="pair" style="margin-top:14px">
+<div class="dlg" style="width:410px">
+  <h3>交给跑腿 · #9 MAK000009（顾客付跑腿费）</h3>
+  <div class="moneybox new">
+    <div class="row small"><span>门口要收（餐费）</span><span class="sp"></span><b>₱300.00</b></div>
+    <div class="row small"><span>跑腿费 ₱90 · 顾客付，跑腿到门口另向顾客收</span></div>
+    <span class="small">跑腿实际交给店里</span>
+    <div class="inp" style="font-size:20px;font-weight:800;color:#7a5200;width:170px">300.00</div>
+  </div>
+  <div class="acts2"><span class="btn">取消</span><span class="btn crp big">收到 ₱300，交出</span></div>
+</div>
+<div class="dlg" style="width:560px">
+  <h3>卡片和“等跑腿来取”那一条也写跑腿费</h3>
+  <div class="crb"><div class="l1"><span class="tag cr">跑腿</span><b class="who">Lalamove · Rico 0917 555 0101 · NBC 1234</b><span class="lnk">跟踪 ↗</span></div>
+    <div class="meta">12:31 叫车 · 等跑腿 9 分钟 · <b class="new" style="color:#7a5200;padding:0 4px;border-radius:5px">跑腿费 ₱90 · 店付现金</b> · 跑腿先交 ₱300</div></div>
+  <div class="crb"><div class="l1"><span class="tag cr">跑腿</span><b class="who">GrabExpress · Mark 0918 222 3344</b></div>
+    <div class="meta">12:36 叫车 · <b class="new" style="color:#4d6676;padding:0 4px;border-radius:5px">跑腿费 ₱80 · 顾客付</b> · 已付</div></div>
+  <div class="muted small">全部订单的“骑手”一栏、订单详情的跑腿卡片、出餐屏同样写。</div>
+</div>
+</div>
+<div class="cap" style="width:1190px"><b>v0.2：</b>跑腿费写在单子上，后面跟着<b>谁付</b>：店付现金（交出时打包的人给跑腿，或从跑腿交的餐费里扣）、店已在跑腿 App 付（钱箱不动）、顾客付（跑腿到门口另向顾客收，店里不付）。交出时货到付款的单先向跑腿收餐费，框里先填好“门口要收 − 店付现金的跑腿费”，<b>实收多少店员可以改</b>。订单照旧按门口要收记已付（现金，PS5）；交的比门口要收少的部分记成店里付给跑腿的跑腿费，从钱箱出，对账多一行“跑腿费（店付现金）”。</div>
+</div>
+
 </body></html>

@@ -4,7 +4,7 @@ const { chromium } = require('playwright')
 const out = path.join(__dirname, '../courier-pickup-screens')
 const names = {
   f1: '01-book-sheet', f2: '02-dispatch', f3: '03-hand-over', f4: '04-orders-list',
-  f5: '05-order-detail', f6: '06-kitchen-expo', f7: '07-flow',
+  f5: '05-order-detail', f6: '06-kitchen-expo', f7: '07-flow', f8: '08-fee-and-take',
 }
 ;(async () => {
   const b = await chromium.launch()
