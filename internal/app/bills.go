@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -79,9 +80,14 @@ type BillList struct {
 	To       string      `json:"to"`
 	Currency string      `json:"currency"`
 	Orders   []BillOrder `json:"orders"`
-	Sum      BillOrder   `json:"sum"` // completed orders only
-	Count    int         `json:"count"`
-	Shown    int         `json:"shown"` // the page's rows are cut at billPageRows
+	// Sum, Count and Done are of every order of the period that the filter
+	// lets through, whichever page Orders is (docs/MERCHANT_PERF_DESIGN.md SD9)
+	Sum   BillOrder `json:"sum"`   // completed orders only
+	Count int       `json:"count"` // orders
+	Done  int       `json:"done"`  // completed ones, those in Sum
+	Shown int       `json:"shown"` // the rows in Orders
+	Page  int       `json:"page"`  // from 1
+	Size  int       `json:"size"`  // rows a page; 0: all of them
 }
 
 // orderDoneSQL is "the order is completed": goods and parcels delivered or
@@ -132,24 +138,89 @@ func billDays(from, to string) error {
 	return nil
 }
 
-// Bills lists the orders of a period. filter: "" all, "coupon" any coupon,
-// "none" no discount at all, or one kind (promotion, store_free, ...).
-// brands narrows it to some of the store's brands (nil: the whole store).
-func (a *App) Bills(ctx context.Context, branchID int64, brands []int64, from, to, filter string) (*BillList, error) {
-	return a.bills(ctx, branchID, brands, from, to, filter, billPageRows)
+// billPageRows is how many orders a page of the bill has (a var for the
+// tests); billReadRows how many one read of the stable interface has at most
+// (its export has them all).
+var billPageRows = 100
+
+const billReadRows = 2000
+
+// BillsPage is a page of the bill, from 1, the newest orders first, with the
+// sums of the whole period. filter: "" all, "coupon" any coupon, "none" no
+// discount at all, or one kind (promotion, store_free, ...). brands narrows it
+// to some of the store's brands (nil: the whole store).
+func (a *App) BillsPage(ctx context.Context, branchID int64, brands []int64, from, to, filter string, page int) (*BillList, error) {
+	return a.bills(ctx, branchID, brands, from, to, filter, min(max(page, 1), 1_000_000), billPageRows)
 }
 
-// billPageRows is how many orders the page lists; the file has them all.
-const billPageRows = 2000
+// Bills is the first billReadRows orders of the period, for the stable
+// interface, with the sums of all of them.
+func (a *App) Bills(ctx context.Context, branchID int64, brands []int64, from, to, filter string) (*BillList, error) {
+	return a.bills(ctx, branchID, brands, from, to, filter, 1, billReadRows)
+}
 
 // BillsFile is Bills with every order of the period, for the Excel file:
 // its total row is of all of them, like the summary sheet beside it (review
-// 5b80f72 B30-9).
+// 5b80f72 B30-9). It adds up the rows it lists; a page's sums come from
+// billTotals. The two must agree (TestPricingSampleSDS1_BillPages).
 func (a *App) BillsFile(ctx context.Context, branchID int64, brands []int64, from, to, filter string) (*BillList, error) {
-	return a.bills(ctx, branchID, brands, from, to, filter, 0)
+	return a.bills(ctx, branchID, brands, from, to, filter, 1, 0)
 }
 
-func (a *App) bills(ctx context.Context, branchID int64, brands []int64, from, to, filter string, limit int) (*BillList, error) {
+// billTotals adds up every order of a bill, whatever page is looked at: how
+// many there are, how many are completed, and of those the money columns of
+// BillOrder. from is the FROM and WHERE of the bill's orders, with its args.
+func (a *App) billTotals(ctx context.Context, from string, args []any, out *BillList) error {
+	s := &out.Sum
+	if err := a.DB.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE x.done), COALESCE(sum(x.subtotal) FILTER (WHERE x.done), 0),
+			COALESCE(sum(x.delivery_fee) FILTER (WHERE x.done), 0), COALESCE(sum(x.total) FILTER (WHERE x.done), 0),
+			COALESCE(sum(x.total + x.platform_subsidy) FILTER (WHERE x.done), 0),
+			COALESCE(sum(x.platform_subsidy) FILTER (WHERE x.done AND x.dp), 0),
+			COALESCE(sum(f.fee) FILTER (WHERE x.done), 0)
+		FROM (SELECT o.id, o.subtotal, o.delivery_fee, o.total, o.platform_subsidy, o.order_type = 'platform' AS dp, `+billState+` = 'completed' AS done
+			`+from+`) x LEFT JOIN order_fees f ON f.order_id = x.id`, args...).
+		Scan(&out.Count, &out.Done, &s.Food, &s.DeliveryFee, &s.Paid, &s.Takings, &s.DeliveryPlatform, &s.PlatformFee); err != nil {
+		return err
+	}
+	if out.Done == 0 {
+		return nil
+	}
+	rows, err := a.DB.Query(ctx, `SELECT d.kind, sum(d.amount) FROM order_discounts d
+		WHERE d.order_id IN (SELECT o.id `+from+` AND `+orderDoneSQL+`) GROUP BY d.kind`, args...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var kind string
+		var amount int64
+		if err := rows.Scan(&kind, &amount); err != nil {
+			return err
+		}
+		s.takeOff(kind, amount)
+	}
+	return rows.Err()
+}
+
+// takeOff puts a discount in its column.
+func (o *BillOrder) takeOff(kind string, amount int64) {
+	switch kind {
+	case "promotion":
+		o.Promotion += amount
+	case "dish_promotion":
+		o.DishPromotion += amount
+	case CouponStoreFree:
+		o.StoreFree += amount
+	case CouponStoreThreshold:
+		o.StoreThreshold += amount
+	case CouponStoreDelivery:
+		o.StoreDelivery += amount
+	case CouponPlatformFree:
+		o.PlatformFree += amount
+	}
+}
+
+func (a *App) bills(ctx context.Context, branchID int64, brands []int64, from, to, filter string, page, size int) (*BillList, error) {
 	if err := billDays(from, to); err != nil {
 		return nil, err
 	}
@@ -169,18 +240,26 @@ func (a *App) bills(ctx context.Context, branchID int64, brands []int64, from, t
 	default:
 		return nil, ErrValidation("unknown filter")
 	}
+	of, args := `FROM orders o JOIN branches b ON b.id = o.branch_id
+		WHERE o.branch_id = $1 AND `+billKindsSQL+`
+			AND `+billOnDays("$2", "$3")+`
+			AND ($4::bigint[] IS NULL OR o.brand_id = ANY($4))`+cond, []any{branchID, from, to, brands}
+	out := &BillList{Timezone: b.Timezone, From: from, To: to, Currency: b.Currency, Orders: []BillOrder{}, Page: page, Size: size}
+	limit := ""
+	if size > 0 {
+		if err := a.billTotals(ctx, of, args, out); err != nil {
+			return nil, err
+		}
+		limit = fmt.Sprintf(" LIMIT %d OFFSET %d", size, (page-1)*size)
+	}
 	rows, err := a.DB.Query(ctx, `SELECT o.id, o.brand_id, o.order_no, o.public_no, o.created_at, `+billAtSQL+`, o.kind, o.service_type, `+billState+`,
 			o.subtotal, o.delivery_fee, o.total, o.platform_subsidy, o.order_type = 'platform',
 			COALESCE((SELECT f.fee FROM order_fees f WHERE f.order_id = o.id), 0)
-		FROM orders o JOIN branches b ON b.id = o.branch_id
-		WHERE o.branch_id = $1 AND `+billKindsSQL+`
-			AND `+billOnDays("$2", "$3")+`
-			AND ($4::bigint[] IS NULL OR o.brand_id = ANY($4))`+cond+`
-		ORDER BY `+billAtSQL+` DESC, o.id DESC`, branchID, from, to, brands)
+		`+of+`
+		ORDER BY `+billAtSQL+` DESC, o.id DESC`+limit, args...)
 	if err != nil {
 		return nil, err
 	}
-	out := &BillList{Timezone: b.Timezone, From: from, To: to, Currency: b.Currency, Orders: []BillOrder{}}
 	byID := map[int64]*BillOrder{}
 	var ids []int64
 	for rows.Next() {
@@ -191,10 +270,6 @@ func (a *App) bills(ctx context.Context, branchID int64, brands []int64, from, t
 			&total, &subsidy, &onPlatform, &o.PlatformFee); err != nil {
 			rows.Close()
 			return nil, err
-		}
-		out.Count++
-		if limit > 0 && len(out.Orders) >= limit {
-			continue
 		}
 		o.Discounts = []BillDiscount{}
 		if o.State == "completed" {
@@ -235,28 +310,19 @@ func (a *App) bills(ctx context.Context, branchID int64, brands []int64, from, t
 			if o.State != "completed" {
 				continue // given back, or nothing was collected
 			}
-			switch d.Kind {
-			case "promotion":
-				o.Promotion += d.Amount
-			case "dish_promotion":
-				o.DishPromotion += d.Amount
-			case CouponStoreFree:
-				o.StoreFree += d.Amount
-			case CouponStoreThreshold:
-				o.StoreThreshold += d.Amount
-			case CouponStoreDelivery:
-				o.StoreDelivery += d.Amount
-			case CouponPlatformFree:
-				o.PlatformFree += d.Amount
-			}
+			o.takeOff(d.Kind, d.Amount)
 		}
 		if err := drows.Err(); err != nil {
 			return nil, err
 		}
 	}
-	for i := range out.Orders {
-		if out.Orders[i].State == "completed" {
-			out.Sum.add(&out.Orders[i])
+	if size == 0 {
+		out.Count = len(out.Orders)
+		for i := range out.Orders {
+			if out.Orders[i].State == "completed" {
+				out.Done++
+				out.Sum.add(&out.Orders[i])
+			}
 		}
 	}
 	return out, nil

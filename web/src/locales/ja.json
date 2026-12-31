@@ -174,7 +174,7 @@
  "bl.ok.service": "サービス {n}件 {v}",
  "bl.ok.parcel": "転送 {n}件 {v}",
  "bl.none": "この期間の注文はありません。",
- "bl.cut": "最新の{n}件を表示しています。すべて見るには出力してください。",
+ "bl.range":"{n} 件中 {a}～{b} 件目",
  "bl.src.repurchase": "再来店",
  "bl.src.claim": "獲得済み",
  "bl.src.new_customer": "プラットフォーム新規顧客",

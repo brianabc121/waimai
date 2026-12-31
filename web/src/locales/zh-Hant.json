@@ -489,7 +489,7 @@
 "bl.ok.service":"服務訂單 {n} 單 {v}",
 "bl.ok.parcel":"集運單 {n} 單 {v}",
 "bl.none":"這段時間沒有訂單。",
-"bl.cut":"只顯示最近 {n} 單，全部請匯出 Excel。",
+"bl.range":"第 {a}–{b} 單，共 {n} 單",
 "bl.src.repurchase":"復購禮券",
 "bl.src.claim":"店鋪領券",
 "bl.src.new_customer":"平臺新人券",

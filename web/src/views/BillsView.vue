@@ -11,7 +11,7 @@ import { latest } from '../retry'
 import { sourceName } from '../bills'
 import '../fees'
 import { discountLabel, kindName } from '../coupons'
-import { locale, money, t } from '../i18n'
+import { intlTag, locale, money, t } from '../i18n'
 import { session } from '../session'
 import '../officeStrings'
 import type { BillList, BillOrder, BillSummary, MerchantWithdrawal } from '../types'
@@ -19,6 +19,7 @@ import { addDays, addMonths, clock, dayOf, monthEnd, monthStart } from './staff/
 import { brandById, brandsHere, multiBrand, useBrandPick } from '../brands'
 import BrandSeg from './brands/BrandSeg.vue'
 import BrandTag from './brands/BrandTag.vue'
+import OxPager from './OxPager.vue'
 
 const route = useRoute(), router = useRouter()
 const bid = session.branchId!
@@ -32,6 +33,15 @@ const setTab = (k: string) => router.replace({ query: k === 'summary' ? { tab: k
 const list = ref<BillList | null>(null)
 const sum = ref<BillSummary | null>(null)
 const error = ref(''), open = ref<number | null>(null)
+// 100 orders a page, the newest first; the sums on top are the whole period's
+// on every page (docs/MERCHANT_PERF_DESIGN.md SD9)
+const page = ref(1), pages = computed(() => list.value ? Math.max(1, Math.ceil(list.value.count / list.value.size)) : 1)
+const top = ref<HTMLElement | null>(null)
+async function turn(p: number) {
+  page.value = p; open.value = null
+  await load()
+  top.value?.scrollIntoView({ block: 'nearest' })
+}
 const settleOrders = ref<Record<number, BillOrder[]>>({})
 // the merchant's balance with the platform, per currency: nothing in it yet reads as 0 of the store's money
 const balanceRows = computed(() => sum.value?.balances?.length ? sum.value.balances
@@ -68,9 +78,11 @@ async function load() {
       return `from=${from.value}&to=${to.value}` + bq() !== q
     }
     if (tab.value === 'orders') {
-      const l = await get<BillList>(`/merchant/branches/${bid}/bills?${q}&filter=${filter.value}`)
+      const l = await get<BillList>(`/merchant/branches/${bid}/bills?${q}&filter=${filter.value}&page=${page.value}`)
       if (!fresh() || onZone(l.timezone)) return
       list.value = l
+      // the last page went while it was looked at (its orders are of another day now)
+      if (page.value > pages.value) { page.value = pages.value; return load() }
     } else {
       const s = await get<BillSummary>(`/merchant/branches/${bid}/bills/summary?${q}`)
       if (!fresh() || onZone(s.timezone)) return
@@ -78,16 +90,18 @@ async function load() {
     }
   } catch (e) { if (fresh()) error.value = (e as Error).message }
 }
-onMounted(() => { choose('month'); void load() })
-watch([from, to, filter, tab, brandPick], () => { void load() })
+choose('month') // before the watch below, which would read it a second time
+onMounted(() => { void load() })
+watch([from, to, filter, tab, brandPick], () => { page.value = 1; open.value = null; void load() })
 
 const cur = computed(() => list.value?.currency ?? sum.value?.currency ?? session.user?.roles.find(r => r.branch_id === bid)?.currency ?? 'PHP')
+const count = (n: number) => n.toLocaleString(intlTag())
 const m = (v: number) => v ? money(v, cur.value) : '—'
 const off = (v: number) => v ? '−' + money(v, cur.value) : '—'
 const exportHref = computed(() => `/api/v1/merchant/branches/${bid}/bills?from=${from.value}&to=${to.value}&filter=${filter.value}${bq()}&format=xlsx&lang=${locale.value}`)
 const storeCoupons = (o: BillOrder) => o.store_free + o.store_threshold
 // a delivery platform's own discount has a column only when some order of the period has one
-const hasDP = computed(() => !!list.value?.orders.some(o => o.delivery_platform))
+const hasDP = computed(() => !!list.value?.sum.delivery_platform || !!list.value?.orders.some(o => o.delivery_platform))
 // the platform's fee has a column once an order of the period owes one
 // (docs/PLATFORM_FEE_DESIGN.md §4.6); the amounts are the server's (FW10)
 const hasFee = computed(() => !!list.value?.sum.platform_fee || !!list.value?.orders.some(o => o.platform_fee))
@@ -136,8 +150,7 @@ async function showSettlement(id: number) {
     <div v-if="error" class="banner bad">{{ error }}</div>
 
     <template v-if="tab === 'orders' && list">
-      <div v-if="list.count > list.shown" class="banner warn">{{ t('bl.cut', { n: list.shown }) }}</div>
-      <div class="ox-panel">
+      <div ref="top" class="ox-panel">
       <p class="muted small" style="margin:0 0 10px">{{ t('bl.hint') }}</p>
       <div class="ox-scroll">
         <table class="data bill" data-testid="bill-table">
@@ -145,6 +158,15 @@ async function showSettlement(id: number) {
             <th class="r">{{ t('bl.promo') }}</th><th class="r">{{ t('bl.store_coupon') }}</th><th class="r">{{ t('bl.fee_coupon') }}</th>
             <th class="r">{{ t('bl.platform') }}</th><th v-if="hasDP" class="r" data-testid="bill-dp-col">{{ t('bl.dp') }}</th><th class="r">{{ t('bl.paid') }}</th><th class="r">{{ t('bl.takings') }}</th><th v-if="hasFee" class="r" data-testid="bill-fee-col">{{ t('fw.bl.col') }}</th><th>{{ t('bl.state') }}</th></tr></thead>
           <tbody>
+            <tr v-if="list.count" class="sum" data-testid="bill-sum">
+              <td colspan="2"><b>{{ t('bl.sum', { n: count(list.done) }) }}</b></td>
+              <td class="r">{{ m(list.sum.food) }}</td><td class="r">{{ m(list.sum.delivery_fee) }}</td>
+              <td class="r neg">{{ off(list.sum.promotion + (list.sum.dish_promotion ?? 0)) }}</td><td class="r neg">{{ off(storeCoupons(list.sum)) }}</td><td class="r neg">{{ off(list.sum.store_delivery) }}</td>
+              <td class="r plat">{{ list.sum.platform_free ? '+' + money(list.sum.platform_free, cur) : '—' }}</td>
+              <td v-if="hasDP" class="r plat">{{ list.sum.delivery_platform ? '+' + money(list.sum.delivery_platform, cur) : '—' }}</td>
+              <td class="r">{{ money(list.sum.paid, cur) }}</td><td class="r"><b>{{ money(list.sum.takings, cur) }}</b></td>
+              <td v-if="hasFee" class="r" data-testid="bill-fee-sum">{{ money(list.sum.platform_fee ?? 0, cur) }}</td><td></td>
+            </tr>
             <template v-for="o in list.orders" :key="o.id">
               <tr :class="{ off: o.state !== 'completed', has: o.discounts.length, opened: open === o.id }" data-testid="bill-row" :data-order="o.id"
                 @click="o.discounts.length && (open = open === o.id ? null : o.id)">
@@ -173,16 +195,11 @@ async function showSettlement(id: number) {
             </template>
             <tr v-if="!list.orders.length"><td :colspan="cols" class="ox-empty">{{ t('bl.none') }}</td></tr>
           </tbody>
-          <tfoot v-if="list.orders.length"><tr data-testid="bill-sum">
-            <td colspan="2"><b>{{ t('bl.sum', { n: list.orders.filter(o => o.state === 'completed').length }) }}</b></td>
-            <td class="r">{{ m(list.sum.food) }}</td><td class="r">{{ m(list.sum.delivery_fee) }}</td>
-            <td class="r neg">{{ off(list.sum.promotion + (list.sum.dish_promotion ?? 0)) }}</td><td class="r neg">{{ off(storeCoupons(list.sum)) }}</td><td class="r neg">{{ off(list.sum.store_delivery) }}</td>
-            <td class="r plat">{{ list.sum.platform_free ? '+' + money(list.sum.platform_free, cur) : '—' }}</td>
-            <td v-if="hasDP" class="r plat">{{ list.sum.delivery_platform ? '+' + money(list.sum.delivery_platform, cur) : '—' }}</td>
-            <td class="r">{{ money(list.sum.paid, cur) }}</td><td class="r"><b>{{ money(list.sum.takings, cur) }}</b></td>
-            <td v-if="hasFee" class="r" data-testid="bill-fee-sum">{{ money(list.sum.platform_fee ?? 0, cur) }}</td><td></td>
-          </tr></tfoot>
         </table>
+      </div>
+      <div v-if="list.count" class="billfoot">
+        <span class="small muted" data-testid="bill-range">{{ t('bl.range', { a: count((list.page - 1) * list.size + 1), b: count((list.page - 1) * list.size + list.shown), n: count(list.count) }) }}</span>
+        <OxPager :page="page" :pages="pages" testid="bill-pager" @go="turn" />
       </div>
       </div>
     </template>
@@ -283,6 +300,10 @@ async function showSettlement(id: number) {
 .r { text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .bill td, .bill th { white-space: nowrap; }
 .bill tr.has { cursor: pointer; } .bill tr.off td { color: var(--muted); } .bill tr.opened td { background: #fff8f1; }
+/* the sums of the whole period, on top of every page */
+.bill tr.sum td { font-weight: 700; background: #fdf3e3; }
+@media (max-width: 767px) { .bill tr.sum { background: #fdf3e3; border-radius: 10px; margin-bottom: 6px; } .bill tr.sum td { background: none; } }
+.billfoot { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin-top: 12px; }
 .neg { color: #b8392a; } .plat { color: #6d28d9; }
 .mb-now { font-size: 18px; font-variant-numeric: tabular-nums; }
 .owed { color: var(--bad, #b3261e); }

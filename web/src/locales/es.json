@@ -174,7 +174,7 @@
  "bl.ok.service": "Servicios {n}, {v}",
  "bl.ok.parcel": "Paquetes {n}, {v}",
  "bl.none": "No hay pedidos en este periodo.",
- "bl.cut": "Se muestran los últimos {n}; exporta para verlos todos.",
+ "bl.range":"Pedidos {a}–{b} de {n}",
  "bl.src.repurchase": "De regreso",
  "bl.src.claim": "Canjeado",
  "bl.src.new_customer": "Cliente nuevo de la plataforma",

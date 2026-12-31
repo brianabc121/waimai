@@ -262,7 +262,7 @@ func openBillSummaryOf(sum *app.BillSummary) any {
 
 // openReport is the report of a kind over the store's days from..to: what
 // its read answers under "data". all: every order of a bill, not the
-// page's first 2,000 (an export). rows counts a bill's orders.
+// first 2,000 (an export); the total is of all of them either way. rows counts a bill's orders.
 func (s *Server) openReport(ctx context.Context, kind string, bid int64, from, to, filter string, all bool) (data any, rows int, err error) {
 	switch kind {
 	case "bills":

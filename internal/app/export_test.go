@@ -270,6 +270,12 @@ func (a *App) CircleHasAt(ctx context.Context, c LatLng, km float64, at LatLng) 
 
 // SetListChunk makes the first step of the lists of the channels read about n
 // things until the test ends, or with 0 has the area read whole at once.
+func SetBillPage(n int) func() {
+	old := billPageRows
+	billPageRows = n
+	return func() { billPageRows = old }
+}
+
 func SetListChunk(n int) func() {
 	old := listChunk
 	listChunk = n
