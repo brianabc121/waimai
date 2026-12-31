@@ -149,7 +149,9 @@ export interface ShiftTakings {
     change_in?: number
     // money held beyond the takings: a prepaid order made smaller (P6) and what an
     // outside courier handed over beyond the amount (PS12), each less what went back
-    overpaid?: number; courier_over?: number }
+    overpaid?: number; courier_over?: number
+    // what the store paid outside couriers in cash at the counter, less what came back (PS13)
+    courier_fee?: number }
   stored?: { count: number; paid: number; change_in?: number; change_count?: number }
   // session cards sold and tips held for the staff (service orders): not takings
   packs?: { sold: number; sold_paid: number }; tips?: { count: number; total: number }

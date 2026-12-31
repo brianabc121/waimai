@@ -358,6 +358,10 @@ const crSheet = desk.locator(tid('dp-courier-sheet'))
 await crSheet.locator(tid('dp-courier-name')).fill('Move It')
 await crSheet.locator(tid('dp-courier-hand')).click()
 await crSheet.waitFor({ state: 'detached' })
+// written down, then handed over: no fee typed, it hands over all that is due
+const cHand = desk.locator(tid('courier-hand-sheet'))
+await cHand.locator(tid('courier-hand-go')).click()
+await cHand.waitFor({ state: 'detached' })
 c = await api(desk, 'GET', `/merchant/orders/${c.id}`)
 expect(c.fulfillment_status === 'out_for_delivery' && c.payment_status === 'paid' && !c.courier_fail,
   `with a courier again: ${c.fulfillment_status} ${c.payment_status}`)
@@ -419,6 +423,47 @@ await desk.locator(`${tid('stats-overview-items')} [data-item]`).first().waitFor
 await desk.locator(`${tid('stats-overview-channels')} [data-channel]`).first().waitFor()
 await desk.screenshot({ path: `${SHOTS}/sb-14-stats-overview.png`, fullPage: true })
 step(`店铺统计 · 概况: ${amt(ov.total)} from ${ov.count} orders, as the takings page; ${ov.fail_orders} failed to deliver`)
+
+// ---- the store paid the courier its fee in cash as it left (docs/COURIER_PICKUP_DESIGN.md §14.3, PS13, Q11 A):
+// brought back, the courier keeps its fee unless it is lowered; lowered, it gives back the difference ----
+const placed5 = await desk.evaluate(async ([bid, body]) => {
+  const r = await fetch(`/api/v1/merchant/branches/${bid}/staff-orders`, { method: 'POST', body: JSON.stringify(body),
+    headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'e2e', 'Idempotency-Key': 'sb5-' + Date.now() } })
+  return r.json()
+}, [bid, { member: { phone: '+639173' + String(Date.now()).slice(-6), source: 'wechat', name: 'E2E 跑腿费', address_line: 'Ayala Tower One',
+  lat: 14.5547, lng: 121.0244, pin_source: 'staff' }, service_type: 'delivery', accept: true, items: [{ item_id: water.id, qty: 1 }] }])
+let k = placed5.order
+expect(k?.payment_status === 'unpaid', `cash on delivery: ${JSON.stringify(placed5).slice(0, 300)}`)
+await api(desk, 'POST', `/kitchen/orders/${k.id}/pack`, { bags: 1, manifest_version: k.manifest_version })
+k = await api(desk, 'GET', `/merchant/orders/${k.id}`)
+const kDue = k.cash_due ?? k.due
+const kFee = Math.min(6000, Math.floor(kDue / 200) * 100)
+const kDay = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' })
+const reconK0 = await api(desk, 'GET', `/merchant/branches/${bid}/reconcile?from=${kDay}&to=${kDay}`)
+k = await api(desk, 'POST', `/merchant/orders/${k.id}/courier`, { service: 'Lalamove', rider: 'Nico', fee: kFee, fee_by: 'store_cash', hand: true,
+  due: kDue, fee_cash: kFee })
+expect(!k.error && k.payment_status === 'paid' && k.courier?.fee_cash === kFee, `handed, ${kFee} paid to the courier: ${JSON.stringify(k.error ?? k.courier)}`)
+await desk.goto(BASE + '/merchant/dispatch')
+const kRow = desk.locator(`[data-col=right][data-order="${k.public_no}"]`)
+await kRow.locator(tid('dp-courier-fail')).click()
+const kSheet = desk.locator(tid('cf-sheet'))
+await kSheet.locator(tid('cf-fee-cash')).filter({ hasText: amt(kFee) }).waitFor()
+// it keeps its fee: the store gives back all it paid in for the order
+await kSheet.locator(tid('cf-settle')).filter({ hasText: '店里还给跑腿' }).filter({ hasText: amt(kDue) }).waitFor()
+// lowered by 20.00: it gives that back, the store hands it 20.00 less
+await kSheet.locator(tid('cf-fee')).fill(String((kFee - 2000) / 100))
+await kSheet.locator(tid('cf-settle')).filter({ hasText: amt(kDue - 2000) }).waitFor()
+await kSheet.locator(`${tid('cf-code')}[data-code=refused]`).click()
+await desk.screenshot({ path: `${SHOTS}/sb-15-courier-fee-back.png` })
+await kSheet.locator(tid('cf-go')).click()
+await kSheet.waitFor({ state: 'detached' })
+k = await api(desk, 'GET', `/merchant/orders/${k.id}`)
+expect(k.fulfillment_status === 'delivery_failed' && k.payment_status === 'unpaid', `back: ${k.fulfillment_status} ${k.payment_status}`)
+const reconK1 = await api(desk, 'GET', `/merchant/branches/${bid}/reconcile?from=${kDay}&to=${kDay}`)
+expect((reconK1.cash.courier_fee ?? 0) - (reconK0.cash.courier_fee ?? 0) === kFee - 2000 &&
+  reconK1.cash.expected - reconK0.cash.expected === -(kFee - 2000),
+  `the drawer: fees in cash ${reconK0.cash.courier_fee} → ${reconK1.cash.courier_fee}, expected ${reconK0.cash.expected} → ${reconK1.cash.expected}`)
+step(`${k.public_no}: ${amt(kFee)} paid to the courier in cash, brought back with its fee lowered by 20: the drawer −${amt(kFee - 2000)} in all`)
 
 expect(!errors.length, 'errors on the pages:\n' + errors.join('\n'))
 await browser.close()

@@ -21,6 +21,8 @@ func drawerLabel(w func(zh, en string) string, kind string) string {
 		return w("预付单多收的现金（减已退的）", "Cash taken in advance beyond the orders (less given back)")
 	case "courier_over":
 		return w("跑腿多交的现金（减已退跑腿的）", "Handed over too much by couriers (less given back)")
+	case "courier_fee":
+		return w("跑腿费（店付现金，减跑腿退回的）", "Courier fees paid in cash at the counter (less given back)")
 	case "packs_in":
 		return w("次卡收的现金", "Cash for session cards")
 	case "packs_out":

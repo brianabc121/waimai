@@ -772,6 +772,40 @@ func (a *App) checkOrderAmounts(ctx context.Context, orderID int64) ([]string, e
 	if courierBack > 0 && !courierOverFinal(acceptance, fulfillment) {
 		fail("PS12 gave %d back to a courier of an order %s, %s", courierBack, acceptance, fulfillment)
 	}
+	// PS13 what the store paid a courier in cash at the counter as it left
+	// (docs/COURIER_PICKUP_DESIGN.md §14.2–14.4): its fee, when the store pays
+	// it in cash, until it comes back; then what it gave back is what the fee
+	// said then is less, and only a fee paid in cash comes back so
+	jobs, err := a.DB.Query(ctx, `SELECT id, status, fee_by, fee, fee_cash, fee_back FROM courier_jobs
+		WHERE order_id=$1 AND (fee_cash > 0 OR fee_back > 0) ORDER BY id`, orderID)
+	if err != nil {
+		return nil, err
+	}
+	for jobs.Next() {
+		var id, fee, paid, back int64
+		var status, by string
+		if err := jobs.Scan(&id, &status, &by, &fee, &paid, &back); err != nil {
+			jobs.Close()
+			return nil, err
+		}
+		ended := status == "failed" || status == "cancelled"
+		switch {
+		case status == "booked" || back > paid:
+			fail("PS13 courier %d %s paid %d at the counter, %d back", id, status, paid, back)
+		case by != "store_cash" && back != 0:
+			fail("PS13 courier %d paid %s gave back %d of what it kept at the counter", id, by, back)
+		case by == "store_cash" && !ended && fee != paid:
+			fail("PS13 courier %d %s paid %d in cash at the counter, its fee says %d", id, status, paid, fee)
+		case by == "store_cash" && ended && back != max(0, paid-fee):
+			fail("PS13 courier %d %s paid %d in cash, kept %d of it, gave back %d", id, status, paid, fee, back)
+		case !ended && back != 0:
+			fail("PS13 courier %d %s gave back %d", id, status, back)
+		}
+	}
+	jobs.Close()
+	if err := jobs.Err(); err != nil {
+		return nil, err
+	}
 	if topUp > 0 {
 		topUp = max(0, topUp-courierOver)
 	}

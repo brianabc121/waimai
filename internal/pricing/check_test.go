@@ -1257,6 +1257,15 @@ func TestPricingCheckSamples(t *testing.T) {
 		{"PS-S21 H GCash 付清先登记再交，256", Input{
 			Lines: []Line{{Key: "b", Amount: 20700}}, Fees: Fees{Delivery: 4900}},
 			want{total: 25600, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
+		// PS-S21 v0.2 (PS13, §14 Q10 A): what the store pays the courier at the counter is no part
+		// of the order: E2, L, L2, M are F 251.00 + 49.00 = 300.00 whatever the courier kept of it;
+		// H2 is B 207.00 + 49.00 = 256.00 with the store paying 80.00 besides.
+		{"PS-S21 E2、L、L2、M 店付跑腿费，订单还是 300", Input{
+			Lines: []Line{{Key: "f", Amount: 25100}}, Fees: Fees{Delivery: 4900}},
+			want{total: 30000, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
+		{"PS-S21 H2 GCash 付清、店付跑腿 80，订单还是 256", Input{
+			Lines: []Line{{Key: "b", Amount: 20700}}, Fees: Fees{Delivery: 4900}},
+			want{total: 25600, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
 		// SJ-S9 (rules SJ35, SJ45, SJ47, P6; review d70f746 B43-3): a run paid first, 15.00 of
 		// delivery each. D 150.00 + 90.00 + 15.00 = 255.00; E 180.00 + 15.00 = 195.00, the 50.00 of
 		// balance it takes moves no price; F and G 150.00 + 15.00 = 165.00 each.

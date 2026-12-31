@@ -41,7 +41,7 @@ interface Summary { timezone: string; from: string; to: string; currency: string
   // of total, what failed deliveries closed on the customer's side kept (SB4)
   fail_kept?: number
   cash: { counter: number; rider_collected: number; rider_returned: number; rider_earlier?: number; rider_pending: number; refunded: number; expected: number; top_up?: number; late_cash?: number; waived?: number; rider_short?: number
-    stored_in?: number; stored_out?: number; overpaid?: number; courier_over?: number; packs_in?: number; packs_out?: number; tips?: number; claims_out?: number
+    stored_in?: number; stored_out?: number; overpaid?: number; courier_over?: number; courier_fee?: number; packs_in?: number; packs_out?: number; tips?: number; claims_out?: number
     staff_out?: number; staff_in?: number; supplier_out?: number; supplier_in?: number
     // the riders' change float (LQ8): out of the drawer, back into it; what is out now and short, of any day
     float_out?: number; float_in?: number; float_owed?: number
@@ -354,6 +354,8 @@ const kindText = (e: Entry) => [e.percent_bp ? pctText(e.percent_bp) : '', e.mod
             <span><template v-for="(f, i) in sum.floats" :key="f.rider_id">{{ i ? '，' : '' }}{{ f.name }}<template v-if="f.out"> {{ m(f.out) }}</template><template v-if="f.gap"> {{ t('rf.r.gap', { s: m(f.gap) }) }}</template></template></span></div>
           <div v-if="sum.cash.overpaid" class="kv"><span>{{ t('op.rc.cash') }}</span><b :class="{ neg: sum.cash.overpaid < 0 }" data-testid="rc-cash-overpaid">{{ m(sum.cash.overpaid) }}</b></div>
           <div v-if="sum.cash.courier_over" class="kv"><span>{{ t('op.c.rc.cash') }}</span><b :class="{ neg: sum.cash.courier_over < 0 }" data-testid="rc-cash-courier-over">{{ m(sum.cash.courier_over) }}</b></div>
+          <!-- what the store paid outside couriers in cash at the counter, less what came back (PS13) -->
+          <div v-if="sum.cash.courier_fee" class="kv"><span>{{ t('op.c.rc.fee_cash') }}</span><b :class="{ neg: sum.cash.courier_fee > 0 }" data-testid="rc-cash-courier-fee">{{ m(-sum.cash.courier_fee) }}</b></div>
           <router-link class="small" to="/merchant/cash">{{ t('rc.to_cash') }} ›</router-link>
           <h2 style="margin-top:8px">{{ t('rc.count') }}</h2>
           <template v-if="from === to">

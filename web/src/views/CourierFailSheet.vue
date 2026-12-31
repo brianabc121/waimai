@@ -2,7 +2,10 @@
 // An outside courier that could not deliver brings the order back ("送失败带回", docs/DELIVERY_FAIL_DESIGN.md §4.5,
 // mockup 05, SB1): why (four reasons, words for "other"), what the courier paid as it left goes back to it (PS6),
 // its fee as typed when it left or changed now. The order is then a failed delivery like a rider's: the yellow card,
-// the customer told, the reminder; sent again, with a courier, or closed.
+// the customer told, the reminder; sent again, with a courier, or closed. What the store paid it in cash at the
+// counter as it left (fee_cash, docs/COURIER_PICKUP_DESIGN.md §14.3, PRICING_CHECK.md PS13, Q11 A) stays its own: its
+// fee unless the staff type less, the difference coming back (only a fee the store paid in cash); the sheet says
+// what changes hands now.
 import { computed, ref } from 'vue'
 import { ApiError, post } from '../api'
 import { money, t, toMinor } from '../i18n'
@@ -24,6 +27,11 @@ const fee = ref(props.job.fee ? (props.job.fee / 100).toFixed(2) : '')
 const feeMinor = computed(() => fee.value.trim() === '' ? 0 : toMinor(fee.value))
 const feeOk = computed(() => Number.isFinite(feeMinor.value) && feeMinor.value >= 0)
 const ready = computed(() => !!code.value && (code.value !== 'other' || !!words.value.trim()) && feeOk.value)
+// what of the cash paid at the counter comes back (as the server works it out, feeBack), and what changes hands now:
+// the store gives back what the courier paid in for the order, less that (below 0: the courier gives the store)
+const paidCash = computed(() => props.job.fee_cash ?? 0)
+const feeBack = computed(() => props.job.fee_by === 'store_cash' && feeOk.value ? Math.max(0, paidCash.value - feeMinor.value) : 0)
+const settle = computed(() => (props.job.paid_in ? props.job.cash : 0) - feeBack.value)
 const busy = ref(false)
 const error = ref('')
 
@@ -57,7 +65,12 @@ async function send() {
         </div>
         <input v-model="words" class="input" maxlength="200" :placeholder="code === 'other' ? t('sb.r.note_other') : t('sb.r.note')" data-testid="cf-words">
       </div>
-      <p class="cf-money" data-testid="cf-money">{{ job.paid_in ? t('sb.cf.money', { m: money(job.cash, order.currency) }) : t('sb.cf.no_money') }}</p>
+      <p v-if="paidCash > 0" class="cf-money" data-testid="cf-money">{{ job.paid_in ? t('sb.cf.unpaid') : '' }}{{ t('sb.cf.no_money') }}</p>
+      <p v-else class="cf-money" data-testid="cf-money">{{ job.paid_in ? t('sb.cf.money', { m: money(job.cash, order.currency) }) : t('sb.cf.no_money') }}</p>
+      <div v-if="paidCash > 0" class="cf-cash" data-testid="cf-fee-cash">
+        <span>{{ t(job.fee_by === 'store_cash' ? 'sb.cf.fee_cash' : 'sb.cf.kept', { s: money(paidCash, order.currency) }) }}</span>
+        <b v-if="settle" data-testid="cf-settle">{{ settle > 0 ? t('sb.cf.back', { s: money(settle, order.currency) }) : t('sb.cf.back_in', { s: money(-settle, order.currency) }) }}</b>
+      </div>
       <label class="cf-fee"><span class="cf-l">{{ t('sb.cf.fee') }}</span>
         <input v-model="fee" class="input" inputmode="decimal" placeholder="0.00" data-testid="cf-fee">
         <small class="muted">{{ t('sb.cf.fee_hint') }}</small></label>
@@ -81,6 +94,8 @@ async function send() {
 .cf-chip.on { border-color: #b3261e; color: #b3261e; background: #fdecea; font-weight: 700; }
 .input { width: 100%; box-sizing: border-box; }
 .cf-money { margin: 0; background: #fff4d6; color: #7a5200; border: 1px solid #f1d58a; border-radius: 10px; padding: 8px 10px; font-size: 13px; line-height: 1.5; }
+.cf-cash { display: grid; gap: 4px; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; font-size: 13px; line-height: 1.5; }
+.cf-cash b { font-size: 15px; }
 .cf-fee { display: grid; grid-template-columns: auto minmax(0, 140px) auto; gap: 8px; align-items: center; }
 .cf-fee .cf-l { margin: 0; }
 .row { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }

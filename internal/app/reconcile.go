@@ -255,6 +255,13 @@ type ReconCash struct {
 	// orders came to, less what of it went back to them from the drawer
 	// (ReconOverpaid.CourierIn, CourierOut; PS12).
 	CourierOver int64 `json:"courier_over"`
+	// CourierFee is what the store paid outside couriers in cash at the
+	// counter as they left with the orders (their fees, or what they kept of
+	// the money for the door: the orders are paid in full all the same), on
+	// the day handed over, less what of it they gave back when they came back
+	// with an order or were called off, on that day
+	// (docs/COURIER_PICKUP_DESIGN.md §14.2–14.4, PS13).
+	CourierFee int64 `json:"courier_fee"`
 	// PacksIn is cash taken for session cards, PacksOut cards given back in
 	// cash (BK6); Tips is cash tips less those given back in cash (G8).
 	PacksIn  int64 `json:"packs_in"`
@@ -360,8 +367,9 @@ type ReconClaims struct {
 
 // ReconCouriers is what outside couriers charged for the orders handed to
 // them in the period (docs/DISPATCH_DESIGN.md PS5), as the staff typed it:
-// for reference only. The store paid it in the courier's app, not from the
-// drawer; it is no part of the takings, the totals or the cash expected.
+// for reference only, no part of the takings, the totals or the cash
+// expected. What the store paid them in cash at the counter is the drawer's
+// on its own line (ReconCash.CourierFee, PS13).
 type ReconCouriers struct {
 	Count int   `json:"count"`
 	Fee   int64 `json:"fee"`
@@ -419,7 +427,7 @@ func (c ReconCash) Drawer() []DrawerLine {
 	return []DrawerLine{
 		{"counter", c.Counter}, {"rider_returned", c.RiderReturned}, {"change_in", c.ChangeIn}, {"refunded", -c.Refunded},
 		{"stored_in", c.StoredIn}, {"stored_out", -c.StoredOut}, {"overpaid", c.Overpaid}, {"courier_over", c.CourierOver},
-		{"packs_in", c.PacksIn}, {"packs_out", -c.PacksOut}, {"tips", c.Tips}, {"claims_out", -c.ClaimsOut},
+		{"courier_fee", -c.CourierFee}, {"packs_in", c.PacksIn}, {"packs_out", -c.PacksOut}, {"tips", c.Tips}, {"claims_out", -c.ClaimsOut},
 		{"staff_out", -c.StaffOut}, {"staff_in", c.StaffIn}, {"supplier_out", -c.SupplierOut}, {"supplier_in", c.SupplierIn},
 		{"float_out", -c.FloatOut}, {"float_in", c.FloatIn},
 	}
@@ -627,6 +635,16 @@ func (a *App) reconcile(ctx context.Context, branchID int64, brands []int64, w r
 		FROM courier_jobs j JOIN orders o ON o.id = j.order_id JOIN branches b ON b.id = j.branch_id
 		WHERE j.branch_id = $1 AND `+w.in("j.created_at")+` AND ($4::bigint[] IS NULL OR o.brand_id = ANY($4))`,
 		branchID, w.from, w.to, brands).Scan(&out.Couriers.Count, &out.Couriers.Fee); err != nil {
+		return nil, err
+	}
+	// what the store paid them in cash at the counter (PS13): out on the day
+	// handed over, what came back of it in on the day it did
+	if err := a.DB.QueryRow(ctx, `SELECT COALESCE(sum(j.fee_cash) FILTER (WHERE `+w.in("j.handed_at")+`), 0)
+			- COALESCE(sum(j.fee_back) FILTER (WHERE `+w.in("j.ended_at")+`), 0)
+		FROM courier_jobs j JOIN orders o ON o.id = j.order_id JOIN branches b ON b.id = j.branch_id
+		WHERE j.branch_id = $1 AND j.fee_cash > 0 AND (`+w.near("j.handed_at")+` OR `+w.near("j.ended_at")+`)
+			AND ($4::bigint[] IS NULL OR o.brand_id = ANY($4))`,
+		branchID, w.from, w.to, brands).Scan(&out.Cash.CourierFee); err != nil {
 		return nil, err
 	}
 	if out.Whole {
