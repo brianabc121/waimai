@@ -276,6 +276,13 @@ func SetBillPage(n int) func() {
 	return func() { billPageRows = old }
 }
 
+// SetFeeMonthGrace makes a month be over so long after its last moment.
+func SetFeeMonthGrace(d time.Duration) func() {
+	old := feeMonthGrace
+	feeMonthGrace = d
+	return func() { feeMonthGrace = old }
+}
+
 func SetListChunk(n int) func() {
 	old := listChunk
 	listChunk = n

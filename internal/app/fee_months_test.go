@@ -122,10 +122,22 @@ func TestBalanceSampleBS96_FeeMonthsKept(t *testing.T) {
 	if k := kept(); len(k) != 0 {
 		t.Fatalf("kept before it was time: %q", k)
 	}
-	_, err = a.CloseFeeMonths(ctx)
-	noErr(t, err)
 	lines := []string{month(2) + " fee_charge mall 1 1950", month(2) + " fee_charge web 1 195", month(2) + " fee_pay  1 -1000",
 		month(1) + " fee_return  1 -600", month(1) + " fee_waive  1 -150"}
+	// a month is over an hour after its last moment: until then only the one before is kept, and the page adds
+	// last month up live. The hour is set around now, as this runs in a month's first hour too (CI, 2027-01-01 00:53)
+	var sofar float64
+	noErr(t, a.DB.QueryRow(ctx, `SELECT extract(epoch FROM now() AT TIME ZONE 'Asia/Manila' - date_trunc('month', now() AT TIME ZONE 'Asia/Manila'))::float8`).Scan(&sofar))
+	t.Cleanup(app.SetFeeMonthGrace(time.Duration(sofar)*time.Second + time.Hour))
+	_, err = a.CloseFeeMonths(ctx)
+	noErr(t, err)
+	if k := kept(); !slices.Equal(k, lines[:3]) {
+		t.Fatalf("within the hour:\n got  %q\n want %q", k, lines[:3])
+	}
+	say("within the hour")
+	app.SetFeeMonthGrace(0)
+	_, err = a.CloseFeeMonths(ctx)
+	noErr(t, err)
 	if k := kept(); !slices.Equal(k, lines) {
 		t.Fatalf("the months over:\n got  %q\n want %q", k, lines)
 	}
