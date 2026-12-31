@@ -9,7 +9,7 @@ extend({
   'sq.no_seq': ['还没有序号', 'No number yet'],
   'sq.sort_seq': ['按序号', 'By number'],
   'sq.sort_new': ['按时间', 'By time'],
-  'sq.search': ['搜序号、订单号、电话', 'Number, order no. or phone'],
+  'sq.search': ['搜序号、订单号、电话、跑腿的名字或车牌', 'Number, order no., phone, courier or plate'],
   'sq.biz_day': ['营业日 {day}', 'Business day {day}'],
   'sq.set.seq_title': ['每日序号', 'Number of the day'],
   'sq.set.seq_hint': ['店里所有订单（各品牌、平台、商城、代客、堂食）共用一个序号 #1、#2……，接单时拿号，每天这个时间回到 #1；之前的单算前一天',

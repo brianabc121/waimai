@@ -843,7 +843,9 @@ export type RiderLane = 'out' | 'wait' | 'free' | 'off'
 export interface RiderBarOrder {
   id: number; public_no: string; day_seq?: number | null; seq_day?: string; seq_today?: boolean; brand_color: string
   zone_name: string; zone_color?: string; address_line: string; customer_name: string
-  status: 'assigned' | 'picked_up' | 'arrived' | 'courier'; courier?: string; repacking: boolean
+  // courier: out with an outside courier; courier_booked: one written down and not here yet, called at assigned_at
+  // (docs/COURIER_PICKUP_DESIGN.md §5.1); courier_rider: the rider as typed
+  status: 'assigned' | 'picked_up' | 'arrived' | 'courier' | 'courier_booked'; courier?: string; courier_rider?: string; repacking: boolean
   assigned_at: string | null; seen_at: string | null; picked_up_at: string | null; arrived_at: string | null; promise: string | null
 }
 // GET /merchant/branches/:bid/riders?bar=1: the riders in turn and what the bar needs besides

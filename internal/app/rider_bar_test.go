@@ -67,6 +67,13 @@ func TestRiderBar(t *testing.T) {
 	_, err = a.DB.Exec(ctx, `INSERT INTO courier_jobs (branch_id, order_id, service, fee, currency, handed_at) VALUES ($1, $2, 'Lalamove', 0, 'PHP', now())`,
 		s.branchID, oc.ID)
 	noErr(t, err)
+	// a courier written down for an order still cooking, not here yet
+	// (docs/COURIER_PICKUP_DESIGN.md §5.1): to collect
+	ob := s.place(t, "delivery", []app.QuoteLineInput{{ItemID: s.water, Qty: 1}})
+	ob, err = a.Accept(ctx, ob.ID, ob.Version, s.staff)
+	noErr(t, err)
+	_, err = a.BookCourier(ctx, ob.ID, app.CourierInput{Service: "GrabExpress", Rider: "Rico NBC 1234"}, s.staff)
+	noErr(t, err)
 	// today's rota: Late came on 26 minutes ago by it; Leave is on leave
 	// and has a shift later today; None has no shift today
 	var tz string
@@ -136,8 +143,12 @@ func TestRiderBar(t *testing.T) {
 	if r := by["R2"]; len(r.Orders) != 1 || r.Orders[0].ID != o2.ID || !r.Orders[0].Repacking {
 		t.Errorf("R2's order back in the kitchen: %+v", r.Orders)
 	}
-	if len(bar.Couriers) != 1 || bar.Couriers[0].ID != oc.ID || bar.Couriers[0].Courier != "Lalamove" || bar.Couriers[0].Status != "courier" {
+	if len(bar.Couriers) != 2 || bar.Couriers[0].ID != oc.ID || bar.Couriers[0].Courier != "Lalamove" || bar.Couriers[0].Status != "courier" ||
+		bar.Couriers[0].PickedUpAt == nil {
 		t.Errorf("out with a courier: %+v", bar.Couriers)
+	} else if c := bar.Couriers[1]; c.ID != ob.ID || c.Status != "courier_booked" || c.Courier != "GrabExpress" || c.CourierRider != "Rico NBC 1234" ||
+		c.AssignedAt == nil || c.PickedUpAt != nil {
+		t.Errorf("a courier coming for it: %+v", c)
 	}
 	if !bar.RotaKept || !bar.Delivers {
 		t.Errorf("the store keeps a rota this week and delivers: %v %v", bar.RotaKept, bar.Delivers)

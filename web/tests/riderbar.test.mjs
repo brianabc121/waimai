@@ -2,7 +2,7 @@
 // rider's name, and the tags on their orders. Now is 18:26 Manila time on 2026-12-18 (10:26 UTC).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { chipOf, counts, km, lanes, lines } from '../src/riderBar.ts'
+import { chipOf, counts, couriersComing, couriersOut, km, lanes, lines } from '../src/riderBar.ts'
 
 const now = Date.parse('2026-12-18T10:26:00Z')
 const tz = 'Asia/Manila'
@@ -37,6 +37,18 @@ test('on the road: who set out first comes first, one on another store last', ()
   assert.deepEqual(lines(away, now, true, tz), [{ k: 'elsewhere', v: { store: 'BGC 分店' }, mute: true }])
   const c = counts([jun, mark, away], [order(23, 'courier')], now)
   assert.equal(c.out, 3); assert.equal(c.outOrders, 5); assert.equal(c.late, 1); assert.equal(c.couriers, 1)
+})
+
+// docs/COURIER_PICKUP_DESIGN.md §5.1: a courier written down and not here yet goes in "to collect", how long since it
+// was called on its tag; not late (it has not left), not counted with the couriers on the road
+test('a courier coming for the bag', () => {
+  const coming = order(25, 'courier_booked', { courier: 'Lalamove', courier_rider: 'Rico', assigned_at: at(-9), picked_up_at: null, promise: at(-2) })
+  const x = chipOf(coming, now)
+  assert.equal(x.tag, 'coming'); assert.equal(x.n, 9)
+  const c = counts([], [order(23, 'courier'), coming], now)
+  assert.equal(c.couriers, 1); assert.equal(c.late, 0)
+  assert.deepEqual(couriersOut([order(23, 'courier'), coming]).map(o => o.id), [23])
+  assert.deepEqual(couriersComing([order(23, 'courier'), coming]).map(o => o.id), [25])
 })
 
 test('collecting, on the way back, off duty with an order', () => {
