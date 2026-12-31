@@ -32,7 +32,13 @@ func TestCashListTheNewest200(t *testing.T) {
 			CASE WHEN x.n % 7 = 0 OR x.n > 210 THEN NULL ELSE now() END, now() - (x.n / 20) * interval '1 hour'
 		FROM unnest($1::bigint[]) WITH ORDINALITY x(id, n)`, ids, s.branchID, s.rider1)
 	noErr(t, err)
-	t.Cleanup(func() { _, _ = testApp.DB.Exec(ctx, `DELETE FROM cash_collections WHERE order_id = ANY($1)`, ids) })
+	// orders without a dish: none may be left for the check of every order at
+	// the end of the run (zz_ledger_test.go, zz_pricecheck_test.go). Placing
+	// one writes its money events, which a delete does not take along
+	t.Cleanup(func() {
+		tamper(t, `WITH c AS (DELETE FROM cash_collections WHERE order_id = ANY($1)), e AS (DELETE FROM order_money_events WHERE order_id = ANY($1))
+			DELETE FROM orders WHERE id = ANY($1)`, ids)
+	})
 	rows, err := testApp.DB.Query(ctx, `SELECT id FROM cash_collections WHERE branch_id=$1
 		ORDER BY (reconcile_status = 'pending') DESC, created_at DESC, id DESC LIMIT 200`, s.branchID)
 	noErr(t, err)
