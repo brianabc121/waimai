@@ -70,6 +70,9 @@ func (s *Server) meetupList(c *gin.Context) {
 	q := app.MeetupQuery{Viewer: s.viewer(c).CustomerID, At: position(c), PlazaID: queryInt(c, "plaza"), Sort: c.Query("sort"),
 		Day: c.Query("day"), Category: c.Query("cat"), Free: c.Query("free") == "1", Who: c.Query("who"), Open: c.Query("open") == "1",
 		Past: c.Query("past") == "1", Q: app.SearchText(c.Query("q"), 60), Offset: offsetOf(c), Country: c.Query("country"), Map: c.Query("map") == "1"}
+	if codes := c.Query("codes"); codes != "" {
+		q.Codes = strings.Split(codes, ",")
+	}
 	out, err := s.App.Meetups(c, q)
 	reply(c, out, err)
 }

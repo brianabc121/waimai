@@ -40,14 +40,18 @@ type listTable struct {
 	aux string
 	// slack: how much nearer than it is, in kilometres, a row may be said to be
 	slack float64
+	// group, where it is set: which part of its phase a row is in, one after
+	// another, told from aux
+	group func(p *listPick) int
 }
 
 // listArea is where a list looks: near by circleKm's rule, or a part of the
-// map (box: south, west, north, east); neither, anywhere, among the last
-// candidateCap written.
+// map (box: south, west, north, east); open, wherever the tests say; none,
+// anywhere, among the last candidateCap written.
 type listArea struct {
 	near *nearRule
 	box  *[4]float64
+	open bool
 }
 
 // listOrder is the order of a list: by key, the smaller first, then the
@@ -109,7 +113,7 @@ func (t *listTable) first(ctx context.Context, q Querier, area listArea, o listO
 		}
 		var got []listPick
 		var enough bool
-		if i == 0 && !o.all && listChunk > 0 && area.near != nil && !area.near.far && (o.byDist || o.index != "") {
+		if i == 0 && !o.all && listChunk > 0 && (area.open || area.near != nil && !area.near.far) && (o.byDist || o.index != "") {
 			k := max(listChunk, 3*need)
 			if plain {
 				k = min(k, 2*need+20)
@@ -184,7 +188,7 @@ func (t *listTable) chunk(ctx context.Context, q Querier, area listArea, o listO
 		if o.byDist {
 			// all this near are read for certain; past it some may be missing
 			safe := safeKm(o.from, far)
-			if safe <= area.near.reach(o.from) {
+			if area.near == nil || safe <= area.near.reach(o.from) {
 				out = slices.DeleteFunc(out, func(p listPick) bool { return p.key >= safe-t.slack })
 				enough = len(out) >= need
 			}
@@ -265,7 +269,7 @@ func (t *listTable) read(ctx context.Context, q Querier, phase int, area listAre
 		sql += t.around(area, arg)
 	}
 	sql += ` AND ` + t.pass(area, tests, arg)
-	if area.near == nil && area.box == nil {
+	if area.near == nil && area.box == nil && !area.open {
 		sql += ` ORDER BY ` + t.alias + `.id DESC LIMIT ` + arg(candidateCap)
 	} else if k > 0 {
 		sql += ` ORDER BY ` + t.point() + ` <-> point(` + arg(o.from[1]) + `::float8, ` + arg(o.from[0]) + `::float8) LIMIT ` + arg(k)
@@ -276,6 +280,9 @@ func (t *listTable) read(ctx context.Context, q Querier, phase int, area listAre
 			return err
 		}
 		p.phase, p.key = phase, o.key(&p)
+		if t.group != nil {
+			p.phase += t.group(&p)
+		}
 		out = append(out, p)
 		return nil
 	})

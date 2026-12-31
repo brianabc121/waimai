@@ -624,6 +624,9 @@ func (a *App) ClaimYp(ctx context.Context, customerID int64, code string, in YpC
 			if _, err := tx.Exec(ctx, `UPDATE posts SET likes = (SELECT count(*) FROM post_likes WHERE post_id=$1) WHERE id=$1`, e.PostID); err != nil {
 				return err
 			}
+			if err := ypRecount(ctx, tx, e.PostID); err != nil {
+				return err
+			}
 		}
 		rows, err := tx.Query(ctx, `UPDATE yp_claims SET status='gone', decided_at=now() WHERE entry_id=$1 AND status='pending' AND kind='photos'
 			RETURNING customer_id`, e.ID)
@@ -961,6 +964,9 @@ func (a *App) DecideYpClaim(ctx context.Context, actor AdminActor, id int64, app
 				return err
 			}
 			if _, err := tx.Exec(ctx, `UPDATE posts SET likes = (SELECT count(*) FROM post_likes WHERE post_id=$1) WHERE id=$1`, e.PostID); err != nil {
+				return err
+			}
+			if err := ypRecount(ctx, tx, e.PostID); err != nil {
 				return err
 			}
 		}

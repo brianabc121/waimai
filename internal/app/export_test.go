@@ -1200,3 +1200,8 @@ func (a *App) HeatRoundsForTest() func(ctx context.Context) (int, error) {
 	h := &heatRound{}
 	return func(ctx context.Context) (int, error) { return h.run(ctx, a) }
 }
+
+// BlurPoint is the point shown of one who goes to people (blurPoint).
+func (a *App) BlurPoint(owner string, lat, lng float64) (float64, float64) {
+	return a.blurPoint(owner, lat, lng)
+}

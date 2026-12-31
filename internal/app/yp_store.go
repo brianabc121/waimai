@@ -1129,6 +1129,9 @@ func (a *App) ypMerge(ctx context.Context, tx pgx.Tx, from, into *ypRow) ([]int6
 		if _, err := tx.Exec(ctx, `UPDATE posts SET likes=0, comments=0 WHERE id=$1`, from.PostID); err != nil {
 			return nil, err
 		}
+		if err := ypRecount(ctx, tx, from.PostID, into.PostID); err != nil {
+			return nil, err
+		}
 	}
 	// a number said to be someone's own does not come along in its accounts
 	private, err := list(`UPDATE yp_number_complaints SET status='upheld', why='这一条并进了店铺的黄页，号码不再显示', decided_at=now()
@@ -1251,7 +1254,8 @@ func (a *App) SweepYp(ctx context.Context) (int, error) {
 	n, err := a.ypStoreSync(ctx, 0)
 	k, kerr := a.ypUpkeep(ctx)
 	m, merr := a.ypForget(ctx)
-	return n + k + m, errors.Join(err, kerr, merr)
+	_, rerr := a.ypRecsDue(ctx)
+	return n + k + m, errors.Join(err, kerr, merr, rerr)
 }
 
 // ---- the platform's map of shops to categories (HY45, HY59) ----

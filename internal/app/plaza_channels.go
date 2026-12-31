@@ -38,6 +38,7 @@ type channelsKept struct {
 	houseHomes *keep.Store[houseCounts]
 	jobInds    *keep.Store[[]IndustryCount]
 	newsHomes  *keep.Store[*NewsHomePage]
+	voices     *keep.Store[*cityVoices]
 }
 
 type ypTree struct {
@@ -55,9 +56,12 @@ func keepChannels(on bool) *channelsKept {
 	return &channelsKept{lands: keep.New[landChannels](d(plazaKeep), 300), houseRules: keep.New[HouseRules](d(plazaKeep), 1),
 		houseLands: keep.New[*HouseCountry](d(plazaKeep), 300), ypRules: keep.New[YpRules](d(plazaKeep), 1), ypCats: keep.New[ypTree](d(plazaKeep), 2),
 		newsSecs: keep.New[[]NewsSection](d(plazaKeep), 1), ypHomes: keep.New[*ypHomeKept](d(ypHomeKeep), 500),
-		houseHomes: keep.New[houseCounts](d(houseHomeKeep), 500), jobInds: keep.New[[]IndustryCount](d(jobIndsKeep), 500), newsHomes: keep.New[*NewsHomePage](d(newsHomeKeep), 1000)}
+		houseHomes: keep.New[houseCounts](d(houseHomeKeep), 500), jobInds: keep.New[[]IndustryCount](d(jobIndsKeep), 500), newsHomes: keep.New[*NewsHomePage](d(newsHomeKeep), 1000),
+		voices: keep.New[*cityVoices](d(cityVoicesKeep), 300)}
 }
 
+// forget forgets it all but voices: whether they may be suggested is asked
+// each time they are.
 func (k *channelsKept) forget() {
 	k.lands.Forget(nil)
 	k.houseRules.Forget(nil)
@@ -195,12 +199,12 @@ func (a *App) readYpHome(ctx context.Context, city *plazaInfo) (*ypHomeKept, err
 	if out.hotlines, err = ypHotlinesOf(ctx, a.DB, city.Country, city.ID); err != nil {
 		return nil, err
 	}
-	base := []any{int64(0)}
-	where := ypLiveSQL + ` AND ` + ypReachSQL(&ypCity{plaza: city, origin: city.Center}, false, func(v any) string {
+	var base []any
+	where := ` FROM yp_entries e WHERE ` + ypOutSQL + ` AND ` + ypReachSQL(&ypCity{plaza: city, origin: city.Center}, false, func(v any) string {
 		base = append(base, v)
 		return "$" + strconv.Itoa(len(base))
 	})
-	err = rowsEach(ctx, a.DB, `SELECT e.category_id, e.extra_cats, count(*)`+ypFrom+` WHERE `+where+` GROUP BY 1, 2`, base, func(r pgx.Rows) error {
+	err = rowsEach(ctx, a.DB, `SELECT e.category_id, e.extra_cats, count(*)`+where+` GROUP BY 1, 2`, base, func(r pgx.Rows) error {
 		var cat int64
 		var extra []int64
 		var n int
@@ -227,7 +231,7 @@ func (a *App) readYpHome(ctx context.Context, city *plazaInfo) (*ypHomeKept, err
 		return nil, err
 	}
 	read := func(more, order string, args []any) (ids []int64, err error) {
-		err = rowsEach(ctx, a.DB, `SELECT e.id`+ypFrom+` WHERE `+where+more+` ORDER BY `+order+` LIMIT `+strconv.Itoa(ypHomeSpare), args, func(r pgx.Rows) error {
+		err = rowsEach(ctx, a.DB, `SELECT e.id`+where+more+` ORDER BY `+order+` LIMIT `+strconv.Itoa(ypHomeSpare), args, func(r pgx.Rows) error {
 			var id int64
 			err := r.Scan(&id)
 			ids = append(ids, id)
@@ -241,7 +245,7 @@ func (a *App) readYpHome(ctx context.Context, city *plazaInfo) (*ypHomeKept, err
 		return nil, err
 	}
 	args = slices.Clone(base)
-	out.top, err = read(` AND p.likes > 0 AND NOT `+ypStaleSQL(yr, arg), ypRecSQL+` DESC, e.verified DESC, e.id DESC`, args)
+	out.top, err = read(` AND e.rec_at IS NOT NULL AND NOT `+ypStaleSQL(yr, arg), `e.rec DESC, e.verified DESC, e.id DESC`, args)
 	return out, err
 }
 

@@ -3,6 +3,7 @@ package app_test
 import (
 	"context"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -648,5 +649,41 @@ func TestMeetupPageBits(t *testing.T) {
 	noErr(t, testApp.DB.QueryRow(ctx, `SELECT msg_args FROM customer_messages WHERE customer_id=$1 AND msg_key='meetup.removed'`, bob).Scan(&args))
 	if args["rule"] != "3" {
 		t.Fatalf("the rule: %+v", args)
+	}
+}
+
+// A card shows the first few of those going that do not hide, however many
+// there are; none where the list is kept to those in it.
+func TestMeetupCardFaces(t *testing.T) {
+	need(t)
+	ctx := context.Background()
+	c := newMeetupCity(t)
+	m, err := c.start(t, meetupHost(t), func(in *app.MeetupIn) { in.MaxPeople = 10 })
+	noErr(t, err)
+	var going []string
+	for i := range 8 {
+		who := old(t)
+		_, err := testApp.JoinMeetup(ctx, who, m.ID, app.MeetupJoinIn{Hidden: i == 1})
+		noErr(t, err)
+		if i != 1 {
+			going = append(going, handleOf(t, who))
+		}
+	}
+	faces := func() (out []string) {
+		card := listed(t, app.MeetupQuery{PlazaID: c.plaza}, m.ID)
+		if card == nil || card.Going != 9 || card.Waiting != 0 || card.Mine != "" {
+			t.Fatalf("its card: %+v", card)
+		}
+		for _, f := range card.Faces {
+			out = append(out, f.Handle)
+		}
+		return out
+	}
+	if got := faces(); !slices.Equal(got, going[:5]) {
+		t.Fatalf("the first five not hiding: %v of %v", got, going)
+	}
+	tamper(t, `UPDATE meetups SET list_shown = false WHERE id = $1`, m.ID)
+	if got := faces(); len(got) != 0 {
+		t.Fatalf("its list is not shown: %v", got)
 	}
 }

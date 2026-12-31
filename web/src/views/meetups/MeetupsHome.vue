@@ -17,7 +17,7 @@ import { loadCustomer, loginRoute } from '../../customer'
 import { intlTag, t } from '../../i18n'
 import { mall, mallCountry, regionName, shortPlace, start } from '../../mall'
 import { mapsKey } from '../../maps'
-import { MEETUP_CATS, MEETUP_DAYS, MEETUP_SORTS, catName, eventsCityPath, meetupError, meetupList, type MeetupAsk, type MeetupCard } from '../../meetups'
+import { MEETUP_CATS, MEETUP_DAYS, MEETUP_SORTS, catName, eventsCityPath, meetupError, meetupList, type MeetupAsk, type MeetupCard, type MeetupDot } from '../../meetups'
 import { byDay, dateOf, weekdayOf } from '../../meetupWhen'
 import { channelCity, type PlazaCity } from '../../plaza'
 import { wide } from '../../wide'
@@ -39,7 +39,7 @@ const more = ref(false), busy = ref(false), error = ref(''), mode = ref<'open' |
 const showLoc = ref(false), showFilter = ref(false)
 const { list: cityList, city, choosing, init: initCity, pick } = channelCity()
 // the map: its key ('' for none), shown (once asked for), its pins, the one the list points at
-const key = ref(''), showMap = ref(false), pins = ref<MeetupCard[]>([]), hot = ref(0)
+const key = ref(''), showMap = ref(false), pins = ref<MeetupDot[]>([]), hot = ref(0)
 const mapOn = computed(() => !!key.value && showMap.value)
 const mapCenter = computed<[number, number] | null>(() => city.value?.center ?? (spot.value ? [spot.value.lat, spot.value.lng] : null))
 
@@ -77,8 +77,15 @@ async function loadPins() {
   const n = ++pinSeq
   try {
     const p = await meetupList({ ...asked(), map: true })
-    if (n === pinSeq) pins.value = p.meetups
+    if (n === pinSeq) pins.value = p.pins ?? []
   } catch { /* the list says what went wrong */ }
+}
+// the cards of the pins tapped: those the list has, the others asked for
+async function cardsOf(codes: string[]): Promise<MeetupCard[]> {
+  const got = new Map((list.value ?? []).map(m => [m.code, m]))
+  const miss = codes.filter(c => !got.has(c))
+  if (miss.length) for (const m of (await meetupList({ ...asked(), codes: miss.join(',') })).meetups) got.set(m.code, m)
+  return codes.flatMap(c => got.get(c) ?? [])
 }
 watch(() => [spot.value?.lat, spot.value?.lng, city.value?.id, ask.sort, ask.day, ask.cat, ask.free, ask.who, ask.open, ask.past, ask.q].join('|'), () => void load())
 watch(mapOn, on => { if (on) void loadPins() })
@@ -203,7 +210,7 @@ onMounted(async () => {
           </div>
           <button v-if="more" type="button" class="btn block" :disabled="busy" data-testid="meetups-more" @click="load(false)">{{ t('hz.more') }}</button>
         </div>
-        <div v-if="mapOn" class="mh-map"><MeetupMap :maps-key="key" :list="pins" :center="mapCenter" :hot="hot" /></div>
+        <div v-if="mapOn" class="mh-map"><MeetupMap :maps-key="key" :list="pins" :cards="cardsOf" :center="mapCenter" :hot="hot" /></div>
       </div>
     </template>
 

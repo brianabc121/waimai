@@ -676,7 +676,9 @@ func (a *App) CloseAccount(ctx context.Context, customerID int64, confirm string
 			`DELETE FROM yp_reveals WHERE customer_id=$1`,
 			`DELETE FROM yp_phone_checks WHERE customer_id=$1`,
 			`DELETE FROM yp_tries WHERE customer_id=$1`,
-			// what they liked
+			// what they liked; how much an entry of the directory is
+			// recommended is counted again by the next sweep (ypRecsDue)
+			`UPDATE yp_entries e SET rec_at='-infinity' FROM post_likes l WHERE l.post_id = e.post_id AND l.customer_id = $1`,
 			`UPDATE posts p SET likes = greatest(p.likes - 1, 0) FROM post_likes l WHERE l.post_id = p.id AND l.customer_id = $1`,
 			`DELETE FROM post_likes WHERE customer_id=$1`,
 			// and kept (review bea0966 B24-2, M3-7)

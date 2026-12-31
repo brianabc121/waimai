@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -40,12 +41,16 @@ type FollowSuggestions struct {
 	More bool               `json:"more"`
 }
 
-// realCommentsSQL: a post's (p) comments that are not an account of the
-// platform's. Nothing such an account does makes a suggestion: not what it
-// wrote, not whom it follows, not what it said under a post
-// (docs/OPS_API_DESIGN.md YY16).
-const realCommentsSQL = `greatest(p.comments - CASE WHEN p.comments = 0 THEN 0 ELSE (SELECT count(*) FROM post_comments oc
-	JOIN customers ox ON ox.id = oc.customer_id AND ox.ops_at IS NOT NULL WHERE oc.post_id = p.id AND oc.status = 'published') END, 0)`
+// cityPostScore is what a post (p) counts for whoever wrote it in the city:
+// its likes and its comments, but those an account of the platform's wrote
+// (oc). Nothing such an account does makes a suggestion: not what it wrote,
+// not whom it follows, not what it said under a post (docs/OPS_API_DESIGN.md
+// YY16).
+const (
+	cityPostScore  = `1 + p.likes + 3 * greatest(p.comments - coalesce(oc.n, 0), 0)`
+	opsCommentsSQL = `(SELECT oc.post_id, count(*) AS n FROM post_comments oc JOIN customers ox ON ox.id = oc.customer_id AND ox.ops_at IS NOT NULL
+		WHERE oc.status = 'published' GROUP BY oc.post_id) oc ON oc.post_id = p.id`
+)
 
 // suggestSkipped: the reader ($1) said "不感兴趣" to the person x, or to the
 // store br or one of its chain, in the days that holds.
@@ -56,6 +61,70 @@ const (
 		AND k.created_at > now() - make_interval(days => $3)
 		AND (kb.id = br.id OR (br.chain_brand_id IS NOT NULL AND kb.chain_brand_id = br.chain_brand_id)))`
 )
+
+// cityVoices are who a city's readers alike may be shown, the best first
+// (docs/PLAZA_CHANNELS_PERF_DESIGN.md SP13): the people and the stores that
+// wrote there lately, with many likes and comments, and its new stores.
+// Counting a month of a big city's posts takes long: kept for ten minutes.
+type cityVoices struct {
+	people, brands           []int64
+	peopleScore, brandsScore []float64
+	// fresh are the new stores' brands
+	fresh      []int64
+	freshScore []float64
+}
+
+const (
+	cityVoicesKeep = 10 * time.Minute
+	// cityVoicesMost of each are kept: ten times the most a reader is shown,
+	// for some are not for them (followed, blocked, "不感兴趣")
+	cityVoicesMost = 10 * followSuggestPool
+)
+
+func (a *App) cityVoicesOf(ctx context.Context, plazaID int64) (*cityVoices, error) {
+	v, _, err := a.channels.voices.Get(ctx, strconv.FormatInt(plazaID, 10), func(ctx context.Context) (*cityVoices, error) { return a.readCityVoices(ctx, plazaID) })
+	return v, err
+}
+
+func (a *App) readCityVoices(ctx context.Context, plazaID int64) (*cityVoices, error) {
+	stores, _, err := plazaStores(ctx, a.DB, plazaID)
+	if err != nil {
+		return nil, err
+	}
+	out := &cityVoices{people: []int64{}, brands: []int64{}, fresh: []int64{}, peopleScore: []float64{}, brandsScore: []float64{}, freshScore: []float64{}}
+	read := func(ids *[]int64, scores *[]float64, sql string, args ...any) error {
+		return rowsEach(ctx, a.DB, sql+` ORDER BY x.score DESC, x.id LIMIT `+strconv.Itoa(cityVoicesMost), args, func(r pgx.Rows) error {
+			var id int64
+			var score float64
+			err := r.Scan(&id, &score)
+			*ids, *scores = append(*ids, id), append(*scores, score)
+			return err
+		})
+	}
+	// only what is so for every reader is asked here, and asked again when
+	// they are shown: who changed their mind since is not
+	if err := read(&out.people, &out.peopleScore, `SELECT x.id, x.score FROM (SELECT p.customer_id AS id, sum(`+cityPostScore+`)::float8 AS score
+			FROM posts p LEFT JOIN `+opsCommentsSQL+` WHERE p.plaza_id = $1 AND p.plaza = 'in' AND p.publish_at > now() - interval '30 days' AND `+followPersonPostSQL+`
+			GROUP BY p.customer_id) x
+		JOIN community_profiles tp ON tp.customer_id = x.id JOIN customers cu ON cu.id = x.id
+		WHERE `+suggestedToAnySQL, plazaID); err != nil {
+		return nil, err
+	}
+	if err := read(&out.fresh, &out.freshScore, `SELECT x.id, x.score FROM (SELECT nb.id, extract(epoch FROM b.opened_at)::float8 AS score
+			FROM brands nb JOIN branches b ON b.id = nb.branch_id
+			WHERE b.id = ANY($1) AND nb.is_main AND nb.status = 'active' AND b.opened_at > now() - interval '30 days') x`, stores); err != nil {
+		return nil, err
+	}
+	return out, read(&out.brands, &out.brandsScore, `SELECT x.id, x.score FROM (SELECT p.brand_id AS id, sum(`+cityPostScore+`)::float8 AS score
+			FROM posts p LEFT JOIN `+opsCommentsSQL+` WHERE p.branch_id = ANY($1) AND p.plaza = 'in' AND p.publish_at > now() - interval '30 days' AND `+followBrandPostSQL+`
+			GROUP BY p.brand_id) x JOIN brands br ON br.id = x.id WHERE br.status = 'active' AND `+suggestableBrandSQL, stores)
+}
+
+// suggestedToAnySQL: the person (their account cu, their page tp) may be
+// suggested, whoever reads. An account of the platform is found by its name
+// or its posts, never suggested (YY16).
+const suggestedToAnySQL = `cu.closed_at IS NULL AND cu.ops_at IS NULL AND tp.off_at IS NULL AND tp.visibility <> 'self' AND tp.follow_ok AND tp.suggest_ok
+	AND ` + suggestablePersonSQL + ` `
 
 type suggested struct {
 	person, brand, branch int64
@@ -78,16 +147,16 @@ func (a *App) FollowSuggest(ctx context.Context, v PostViewer, plazaID int64, ro
 	}
 	out := &FollowSuggestions{Rows: []FollowSuggestion{}}
 	me := v.CustomerID
-	stores := []int64{}
+	city := &cityVoices{}
 	if plazaID != 0 {
 		p, err := loadPlaza(ctx, a.DB, plazaID)
 		if err != nil && err != errPlazaNotFound {
 			return nil, err
 		}
-		if p == nil || p.Mode == "closed" || p.Open == "off" {
-			plazaID = 0
-		} else if stores, _, err = plazaStores(ctx, a.DB, plazaID); err != nil {
-			return nil, err
+		if p != nil && p.Mode != "closed" && p.Open != "off" {
+			if city, err = a.cityVoicesOf(ctx, plazaID); err != nil {
+				return nil, err
+			}
 		}
 	}
 	var cs []*suggested
@@ -104,23 +173,18 @@ func (a *App) FollowSuggest(ctx context.Context, v PostViewer, plazaID int64, ro
 				WHERE m.customer_id = $1 AND m.status = 'published' AND m.created_at > now() - interval '90 days' AND p.customer_id IS NOT NULL
 				GROUP BY p.customer_id
 			UNION ALL
-			SELECT p.customer_id, 5, 'city', sum(1 + p.likes + 3 * `+realCommentsSQL+`)::float8 FROM posts p
-				WHERE $2::bigint <> 0 AND p.plaza_id = $2 AND p.plaza = 'in' AND p.publish_at > now() - interval '30 days' AND `+followPersonPostSQL+`
-				GROUP BY p.customer_id
+			SELECT v.id, 5, 'city', v.score FROM unnest($2::bigint[], $4::float8[]) v(id, score)
 		)
 		SELECT DISTINCT ON (c.id) c.id, c.why, c.pri, c.score, tp.bio, tp.followers,
 			EXISTS (SELECT 1 FROM customer_follows y WHERE y.follower_id = c.id AND y.target_id = $1)
 		FROM c JOIN community_profiles tp ON tp.customer_id = c.id JOIN customers cu ON cu.id = c.id
-		WHERE c.id <> $1 AND cu.closed_at IS NULL AND tp.off_at IS NULL AND tp.visibility <> 'self' AND tp.follow_ok AND tp.suggest_ok
-			-- an account of the platform is found by its name or its posts, never suggested (YY16)
-			AND cu.ops_at IS NULL
-			AND `+suggestablePersonSQL+`
+		WHERE c.id <> $1 AND `+suggestedToAnySQL+`
 			AND NOT EXISTS (SELECT 1 FROM customer_follows y WHERE y.follower_id = $1 AND y.target_id = c.id)
 			AND NOT EXISTS (SELECT 1 FROM customer_blocks k WHERE (k.customer_id = $1 AND k.blocked_id = c.id) OR (k.customer_id = c.id AND k.blocked_id = $1))
 			AND NOT `+personSkippedSQL+`
 			AND EXISTS (SELECT 1 FROM posts p WHERE p.customer_id = c.id AND `+followPersonPostSQL+`
 				AND (tp.visibility <> 'month' OR p.publish_at > now() - interval '30 days'))
-		ORDER BY c.id, c.pri, c.score DESC`, []any{me, plazaID, followSkipDays}, func(r pgx.Rows) error {
+		ORDER BY c.id, c.pri, c.score DESC`, []any{me, city.people, followSkipDays, city.peopleScore}, func(r pgx.Rows) error {
 		s := &suggested{}
 		cs = append(cs, s)
 		s.row.Can = "yes"
@@ -145,22 +209,19 @@ func (a *App) FollowSuggest(ctx context.Context, v PostViewer, plazaID int64, ro
 				WHERE l.customer_id = $1 AND l.created_at > now() - interval '90 days' AND p.brand_id IS NOT NULL AND p.customer_id IS NULL
 				GROUP BY p.brand_id
 			UNION ALL
-			SELECT nb.id, 4, 'new', extract(epoch FROM b.opened_at)::float8 FROM brands nb JOIN branches b ON b.id = nb.branch_id
-				WHERE b.id = ANY($4) AND nb.is_main AND b.opened_at > now() - interval '30 days'
+			SELECT v.id, 4, 'new', v.score FROM unnest($4::bigint[], $5::float8[]) v(id, score)
 			UNION ALL
-			SELECT p.brand_id, 5, 'city', sum(1 + p.likes + 3 * `+realCommentsSQL+`)::float8 FROM posts p
-				WHERE p.branch_id = ANY($4) AND p.plaza = 'in' AND p.publish_at > now() - interval '30 days' AND `+followBrandPostSQL+`
-				GROUP BY p.brand_id
+			SELECT v.id, 5, 'city', v.score FROM unnest($2::bigint[], $6::float8[]) v(id, score)
 		)
 		SELECT DISTINCT ON (br.id) br.id, br.branch_id, coalesce(br.chain_brand_id, 0), c.why, c.pri, c.score, `+storeFollowersSQL+`
 		FROM c JOIN brands br ON br.id = c.id JOIN branches b ON b.id = br.branch_id
-		WHERE $2::bigint >= 0 AND br.status = 'active' AND `+plazaStoreSQL+` AND `+suggestableBrandSQL+`
+		WHERE br.status = 'active' AND `+plazaStoreSQL+` AND `+suggestableBrandSQL+`
 			AND NOT ($1::bigint <> 0 AND `+favKept+`)
 			AND NOT EXISTS (SELECT 1 FROM customer_hidden_brands h WHERE h.customer_id = $1 AND h.brand_id = br.id)
 			AND NOT `+brandSkippedSQL+`
 			AND NOT EXISTS (SELECT 1 FROM moderation_actions ma WHERE ma.kind = 'plaza_pause' AND ma.branch_id = br.branch_id
 				AND ma.until > now() AND ma.lifted_at IS NULL AND ma.appeal <> 'overturned')
-		ORDER BY br.id, c.pri, c.score DESC`, []any{me, plazaID, followSkipDays, stores}, func(r pgx.Rows) error {
+		ORDER BY br.id, c.pri, c.score DESC`, []any{me, city.brands, followSkipDays, city.fresh, city.freshScore, city.brandsScore}, func(r pgx.Rows) error {
 		// person: for now the chain the store is of (below zero), or itself
 		s := &suggested{}
 		found = append(found, s)

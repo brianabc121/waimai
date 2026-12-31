@@ -82,7 +82,7 @@ const recoTravelOutSQL = `(p.reach_mode NOT IN ('local', 'held') AND p.heat_game
 // a meetup held today or tomorrow (§9.1).
 const recoSoonSQL = `((p.run_id IS NOT NULL AND EXISTS (SELECT 1 FROM group_runs gr WHERE gr.id = p.run_id AND gr.status = 'open' AND gr.closes_at > now() AND gr.closes_at <= now() + interval '24 hours'))
 	OR (p.gorder_id IS NOT NULL AND EXISTS (SELECT 1 FROM group_carts gc WHERE gc.id = p.gorder_id AND gc.status = 'open' AND gc.closes_at > now() AND gc.closes_at <= now() + interval '24 hours'))
-	OR (p.meetup_id IS NOT NULL AND EXISTS (SELECT 1 FROM meetups mu WHERE mu.id = p.meetup_id AND mu.status IN ('open', 'on') AND mu.ends_at > now() AND mu.starts_at <= now() + interval '48 hours')))`
+	OR (p.meetup_id IS NOT NULL AND p.meetup_id IN (SELECT mu.id FROM meetups mu WHERE mu.status IN ('open', 'on') AND mu.ends_at > now() AND mu.starts_at <= now() + interval '48 hours')))`
 
 // recoFeed is a batch of "推荐" (PlazaFeed with the tab rec): the first of a
 // reading when the page has no cursor, the next of its pool otherwise. A

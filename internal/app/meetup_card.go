@@ -318,42 +318,31 @@ func dressMeetupCards(ctx context.Context, q Querier, rows []*meetupRow, cards [
 			c.Mine = "host"
 		}
 	}
-	// waiting, faces (shown lists only, those not hiding), the one looking's part
-	r, err := q.Query(ctx, `SELECT x.meetup_id, x.customer_id, x.status, x.hidden, m.list_shown,
-			row_number() OVER (PARTITION BY x.meetup_id, x.status ORDER BY x.asked_at, x.customer_id)
-		FROM meetup_people x JOIN meetups m ON m.id = x.meetup_id
-		WHERE x.meetup_id = ANY($1) AND (x.status IN ('going', 'wait') OR x.customer_id = $2)`, ids, viewer)
-	if err != nil {
-		return err
-	}
+	// waiting, faces (shown lists only, those not hiding), the one looking's
+	// part: not everybody signed up to each, a big one has hundreds
 	faces := map[int64][]int64{}
-	for r.Next() {
-		var mid, cid int64
-		var status string
-		var hidden, shown bool
-		var n int
-		if err := r.Scan(&mid, &cid, &status, &hidden, &shown, &n); err != nil {
-			r.Close()
+	all := slices.Clone(hosts)
+	err := rowsEach(ctx, q, `SELECT m.id, (SELECT count(*) FROM meetup_people x WHERE x.meetup_id = m.id AND x.status = 'wait'),
+			ARRAY(SELECT x.customer_id FROM meetup_people x WHERE x.meetup_id = m.id AND m.list_shown AND x.status = 'going' AND NOT x.hidden
+				ORDER BY x.asked_at, x.customer_id LIMIT $3),
+			coalesce((SELECT x.status FROM meetup_people x WHERE x.meetup_id = m.id AND x.customer_id = $2), '')
+		FROM meetups m WHERE m.id = ANY($1)`, []any{ids, viewer, meetupFaceMax}, func(r pgx.Rows) error {
+		var id int64
+		var wait int
+		var some []int64
+		var mine string
+		if err := r.Scan(&id, &wait, &some, &mine); err != nil {
 			return err
 		}
-		c := byID[mid]
-		if status == "wait" {
-			c.Waiting++
+		c := byID[id]
+		if c.Waiting = wait; viewer != 0 && c.Mine == "" {
+			c.Mine = mine
 		}
-		if cid == viewer && viewer != 0 && c.Mine == "" {
-			c.Mine = status
-		}
-		if status == "going" && shown && !hidden && len(faces[mid]) < meetupFaceMax {
-			faces[mid] = append(faces[mid], cid)
-		}
-	}
-	r.Close()
-	if err := r.Err(); err != nil {
+		faces[id], all = some, append(all, some...)
+		return nil
+	})
+	if err != nil {
 		return err
-	}
-	all := slices.Clone(hosts)
-	for _, f := range faces {
-		all = append(all, f...)
 	}
 	fs, err := customerFaces(ctx, q, all)
 	if err != nil {
@@ -384,7 +373,7 @@ func dressMeetupCards(ctx context.Context, q Querier, rows []*meetupRow, cards [
 	}
 	// once over: how many went (checked in, with the host, when any did; else
 	// all going but those marked 没来, HZ71) and its 晒一晒 out (HZ31)
-	r, err = q.Query(ctx, `SELECT m.id,
+	r, err := q.Query(ctx, `SELECT m.id,
 			coalesce((SELECT sum(1 + x.plus) FROM meetup_people x WHERE x.meetup_id = m.id AND x.status = 'going' AND x.arrived_at IS NOT NULL), 0),
 			coalesce((SELECT sum(1 + x.plus) FROM meetup_people x WHERE x.meetup_id = m.id AND x.status = 'going' AND x.noshow_at IS NOT NULL
 				AND x.noshow_state <> 'lifted'), 0),
@@ -820,8 +809,11 @@ type MeetupQuery struct {
 	Offset int
 	// Country: where one is, for the mode when no city is asked (HZ62)
 	Country string
-	// Map: for the map (HZ29), the first meetupMapSize at once
+	// Map: for the map (HZ29), the first meetupMapSize at once, only what
+	// their pins need (Pins)
 	Map bool
+	// Codes: only these of them: those whose pin was tapped
+	Codes []string
 }
 
 // MeetupPin is a meetup on the channel's map: its point, or for a private
@@ -839,10 +831,22 @@ const meetupAreaM = 700
 // meetupMapSize: so many on the map at once, the soonest
 const meetupMapSize = 150
 
+// MeetupDot is a meetup as the map draws it: its card is asked for when its
+// pin is tapped (docs/PLAZA_CHANNELS_PERF_DESIGN.md SP14).
+type MeetupDot struct {
+	ID       int64      `json:"id"`
+	Code     string     `json:"code"`
+	Category string     `json:"category"`
+	Phase    string     `json:"phase"`
+	Pin      *MeetupPin `json:"pin"`
+}
+
 // MeetupList is a page of the channel.
 type MeetupList struct {
 	Meetups []*MeetupCard `json:"meetups"`
-	More    bool          `json:"more"`
+	// Pins: for the map, instead of the cards
+	Pins []*MeetupDot `json:"pins,omitempty"`
+	More bool         `json:"more"`
 	// Mode: open, stores, off in the city's country (HZ62)
 	Mode string `json:"mode"`
 }
@@ -955,8 +959,15 @@ func (a *App) Meetups(ctx context.Context, q MeetupQuery) (*MeetupList, error) {
 		order = `(p.lat - ` + arg(from[0]) + `::float8) ^ 2 + ((p.lng - ` + arg(from[1]) + `::float8) * cos(radians(p.lat))) ^ 2, m.starts_at, m.id`
 	}
 	size, offset := meetupPageSize, q.Offset
-	if q.Map {
+	switch {
+	case q.Map:
 		size, offset = meetupMapSize, 0
+	case len(q.Codes) > 0:
+		if len(q.Codes) > meetupMapSize {
+			return nil, ErrValidation("too many at once")
+		}
+		where += ` AND m.code = ANY(` + arg(q.Codes) + `)`
+		size, offset = len(q.Codes), 0
 	}
 	rows, err := a.DB.Query(ctx, `SELECT `+meetupCols+meetupFrom+` WHERE `+where+` ORDER BY `+order+
 		fmt.Sprintf(` LIMIT %d OFFSET %d`, size+1, offset), args...)
@@ -984,6 +995,13 @@ func (a *App) Meetups(ctx context.Context, q MeetupQuery) (*MeetupList, error) {
 			d := shownKm(*from, pin.Lat, pin.Lng)
 			cards[i].DistanceKm = &d
 		}
+	}
+	if q.Map {
+		out.Pins = make([]*MeetupDot, len(cards))
+		for i, c := range cards {
+			out.Pins[i] = &MeetupDot{ID: c.ID, Code: c.Code, Category: c.Category, Phase: c.Phase, Pin: c.Pin}
+		}
+		return out, nil
 	}
 	if err := dressMeetupCards(ctx, a.DB, list, cards, q.Viewer); err != nil {
 		return nil, err
