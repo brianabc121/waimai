@@ -4,8 +4,9 @@ import { apiScope } from './api'
 const inView = () => typeof document === 'undefined' || document.visibilityState === 'visible'
 
 // what a refresh and a heartbeat carry: how much this page was told so far;
-// the orders that changed, when nothing else did; whether hints arrive at all
-function told(e: Event): { n: number; orders?: number[]; hears?: boolean } {
+// the orders, or a customer's conversations, that changed, when nothing else
+// did; whether hints arrive at all
+function told(e: Event): { n: number; orders?: number[]; convs?: string[]; hears?: boolean } {
   try { return { n: 0, ...JSON.parse((e as MessageEvent).data) } } catch { return { n: 0 } }
 }
 
@@ -30,7 +31,22 @@ const MOST = 20
 // A screen whose stream says that it missed nothing reads everything again
 // this often all the same: for what only the clock changes, and for a change
 // nobody told of.
-const WHOLE = 5 * 60_000
+export const WHOLE = 5 * 60_000
+
+// The page's own streams that told of the chats and are well: online, with a
+// fresh heartbeat that says hints arrive. While there is one, nothing asks
+// for new messages by the clock (docs/IM_PERF_DESIGN.md LT7). In a tab the
+// browser put to sleep nothing is fresh, and everything is asked again.
+// `by`: that stream, for what it alone tells of (a rider's call).
+const wells = new Map<object, () => string>()
+export const chatsTold = (by = '') => [...wells.values()].some(well => by ? well() === by : !!well())
+// 'live-behind' is dispatched when this page may have missed a hint: the
+// heartbeat counted more than came, or the stream was away
+const behind = () => window.dispatchEvent(new Event('live-behind'))
+
+// what a 'live-refresh' was about: the orders or the customer's
+// conversations it named ("deal:12"), and the stream it came by
+export interface LiveHint { orders?: number[]; convs?: string[]; from: string }
 
 // aboutOrders says that a 'live-refresh' was only about some orders: nothing
 // changed in the chats, the person's rights or the store
@@ -58,8 +74,14 @@ export const aboutOrders = (e: Event) => !!(e as CustomEvent<{ orders?: number[]
 // hint that names only orders is passed on and reads nothing here
 // (docs/MERCHANT_PERF_DESIGN.md SD15). `hint`: the name of a hint of its own
 // it also reads again at, one the store's other pages do not hear of.
+// `convs`: a hint that names the customer's conversations that changed is
+// given to it instead of reading everything; `about`: the page shows one
+// conversation, and a hint that names only others reads nothing
+// (docs/IM_PERF_DESIGN.md LT9). `whole`: how often a told screen reads
+// everything all the same.
 export function useLive(url: () => string | null, refresh: () => Promise<void> | void,
-  opt: { quiet?: boolean; every?: number; orders?: (ids: number[]) => Promise<void>; told?: boolean | (() => boolean); aside?: boolean; hint?: string } = {}) {
+  opt: { quiet?: boolean; every?: number; orders?: (ids: number[]) => Promise<void>; told?: boolean | (() => boolean); aside?: boolean; hint?: string;
+    convs?: (keys: string[]) => void; about?: (conv: string) => boolean; whole?: number } = {}) {
   const online = ref(true)
   const lastSync = ref<Date | null>(null)
   // what the latest read failed with; empty after a good one
@@ -79,8 +101,11 @@ export function useLive(url: () => string | null, refresh: () => Promise<void> |
   // order, however well one of a few orders goes after it (review bea0966 F11b…-1)
   let owed = false
   // what this page was told so far, and whether the last heartbeat said that hints arrive
-  let seen = 0, hears = false
-  const upToDate = () => (typeof opt.told === 'function' ? opt.told() : opt.told) && online.value && !error.value && hears && Date.now() - heard < BEATS && Date.now() - began < WHOLE
+  let seen = 0, hears = false, chats = false
+  // the stream is there and hints come by it
+  const well = () => online.value && hears && Date.now() - heard < BEATS
+  const upToDate = () => (typeof opt.told === 'function' ? opt.told() : opt.told) && well() && !error.value && Date.now() - began < (opt.whole ?? WHOLE)
+  const me = {}
 
   // what a quiet screen was told of in a tab nobody saw, and did not read
   const left = new Set<number>()
@@ -124,6 +149,7 @@ export function useLive(url: () => string | null, refresh: () => Promise<void> |
       // a stream that went silent without the browser noticing: open it again
       if (online.value && heard && Date.now() - heard > SILENT) { online.value = false; heard = 0; reconnect() }
       if (!upToDate()) void hinted()
+      if (chats && !online.value) behind()
       schedule()
     }, online.value ? opt.every ?? (opt.orders ? 60000 : 30000) : 5000)
   }
@@ -141,20 +167,25 @@ export function useLive(url: () => string | null, refresh: () => Promise<void> |
       seen = 0
       hears = false
       let s = 0
-      try { s = JSON.parse((e as MessageEvent).data).unchanged_s ?? 0 } catch { /* read again */ }
+      try {
+        const d = JSON.parse((e as MessageEvent).data)
+        s = d.unchanged_s ?? 0; chats = !!d.chats
+      } catch { /* read again */ }
       if ((running || !error.value) && began && Date.now() - began < s * 1000) relied = running
-      else void hinted()
+      else { void hinted(); if (chats) behind() }
       schedule()
     })
     // the hint is also passed on to whatever else on the page counts things (the unread chats in the navigation)
     es.addEventListener('refresh', e => {
       if (heard) heard = Date.now()
-      const { n, orders } = told(e)
+      const { n, orders, convs } = told(e)
       // the one before did not arrive: everything
-      const ids = n === seen + 1 && orders?.length ? orders : undefined
+      const next = n === seen + 1
+      const ids = next && orders?.length ? orders : undefined, keys = next && convs?.length ? convs : undefined
       seen = n
-      if (!opt.aside || !ids) void hinted(opt.orders && ids)
-      window.dispatchEvent(new CustomEvent('live-refresh', { detail: { orders: ids } }))
+      if (keys && opt.convs && (!opt.quiet || inView())) opt.convs(keys)
+      else if (!(opt.aside && ids) && !(opt.about && keys && !keys.some(opt.about))) void hinted(opt.orders && ids)
+      window.dispatchEvent(new CustomEvent<LiveHint>('live-refresh', { detail: { orders: ids, convs: keys, from: u } }))
     })
     // the heartbeat: a hint that did not arrive is made up for now
     es.addEventListener('beat', e => {
@@ -164,6 +195,7 @@ export function useLive(url: () => string | null, refresh: () => Promise<void> |
       if (b.n === seen) return
       seen = b.n
       void hinted()
+      if (chats) behind()
     })
     if (opt.hint) es.addEventListener(opt.hint, () => { void hinted() })
     // "正在输入…" carries its data and needs no read (im/typing.ts)
@@ -197,17 +229,24 @@ export function useLive(url: () => string | null, refresh: () => Promise<void> |
     else if (ids.length) { left.clear(); void run(ids) }
   }
 
+  // the signal is back, and the latest read had failed without it
+  const onSignal = () => { if (error.value) void hinted() }
+
   onMounted(() => {
+    wells.set(me, () => chats && well() ? url() ?? '' : '')
     void run()
     connect()
     schedule()
     document.addEventListener('visibilitychange', onVisible)
+    window.addEventListener('online', onSignal)
   })
   onBeforeUnmount(() => {
     stopped = true
+    wells.delete(me)
     es?.close()
     window.clearTimeout(timer)
     document.removeEventListener('visibilitychange', onVisible)
+    window.removeEventListener('online', onSignal)
   })
   return { online, lastSync, error, refreshNow: () => run(), reconnect }
 }

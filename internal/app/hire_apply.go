@@ -636,10 +636,11 @@ func (a *App) scanMyApplications(ctx context.Context, rows pgx.Rows) ([]*MyAppli
 	return list, nil
 }
 
-// MyJobApplications lists the customer's applications, the latest talk first.
-func (a *App) MyJobApplications(ctx context.Context, customerID int64) ([]*MyApplication, error) {
+// MyJobApplications lists the customer's applications, the latest talk
+// first; or only these.
+func (a *App) MyJobApplications(ctx context.Context, customerID int64, only ...int64) ([]*MyApplication, error) {
 	rows, err := a.DB.Query(ctx, `SELECT `+myApplicationCols+` FROM hire_applications x LEFT JOIN deal_threads t ON t.application_id = x.id
-		WHERE x.customer_id=$1 ORDER BY coalesce(t.last_at, x.created_at) DESC LIMIT 200`, customerID)
+		WHERE x.customer_id=$1`+onlyThese("x.id", 2)+` ORDER BY coalesce(t.last_at, x.created_at) DESC LIMIT 200`, customerID, only)
 	if err != nil {
 		return nil, err
 	}

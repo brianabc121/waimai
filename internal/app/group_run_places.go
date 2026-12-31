@@ -567,14 +567,17 @@ func tellPlaceWatchers(ctx context.Context, tx pgx.Tx, runID, placeID int64) err
 	day, at, by := serve.In(loc).Format("01-02"), serve.In(loc).Format("15:04"), closes.In(loc).Format("15:04")
 	// the whole date: the page writes it the reader's way (review d70f746 F17-5: it read "Invalid Date")
 	args, _ := json.Marshal(map[string]string{"place": place, "brand": brand, "day": serve.In(loc).Format(time.DateOnly), "time": at, "closes": by})
-	tag, err := tx.Exec(ctx, `INSERT INTO customer_messages (customer_id, kind, title, title_en, body, body_en, link, msg_key, msg_args)
-		SELECT w.customer_id, 'community', $2, $3, $4, $5, $6, 'run.place', $7 FROM group_run_watchers w WHERE w.place_id=$1`, placeID,
+	// and their inboxes hear of it (tellID)
+	var told int
+	err = tx.QueryRow(ctx, `WITH i AS (INSERT INTO customer_messages (customer_id, kind, title, title_en, body, body_en, link, msg_key, msg_args)
+		SELECT w.customer_id, 'community', $2, $3, $4, $5, $6, 'run.place', $7 FROM group_run_watchers w WHERE w.place_id=$1 RETURNING customer_id)
+		SELECT count(pg_notify($8, json_build_object('c', i.customer_id, 'k', $9::text)::text)) FROM i`, placeID,
 		fmt.Sprintf("%s 有拼单了：%s %s 送到", place, day, at), fmt.Sprintf("Group order to %s: %s %s", place, day, at),
-		fmt.Sprintf("%s · %s 截单", brand, by), fmt.Sprintf("%s · orders close %s", brand, by), "/go/"+code, args)
+		fmt.Sprintf("%s · %s 截单", brand, by), fmt.Sprintf("%s · orders close %s", brand, by), "/go/"+code, args, NotifyChannel, InboxNotices).Scan(&told)
 	if err != nil {
 		return err
 	}
-	if tag.RowsAffected() == 0 {
+	if told == 0 {
 		return nil
 	}
 	return enqueue(ctx, tx, "run_place_push", runPlacePushJob{RunID: runID, PlaceID: placeID})

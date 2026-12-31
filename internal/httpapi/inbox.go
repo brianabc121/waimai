@@ -1,7 +1,9 @@
 package httpapi
 
 import (
+	"errors"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -74,25 +76,82 @@ func (s *Server) convMedia(c *gin.Context) {
 }
 
 // customerInbox: ?site=<slug> on a store's own page keeps to that store;
-// a change answers with the list as it is now.
+// a change answers with the list as it is now. With ?conv=<kind>:<id>, as
+// often as there are any, only those rows and the numbers of the whole list:
+// the ones a hint named (docs/IM_PERF_DESIGN.md LT9).
 func (s *Server) customerInbox(c *gin.Context) {
 	cu, ok := s.me(c)
 	if !ok {
 		return
 	}
+	if keys := c.QueryArray("conv"); len(keys) > 0 {
+		s.inboxRows(c, cu.ID, keys)
+		return
+	}
 	s.inbox(c, cu.ID)
 }
 
+// inboxScope is the store's own page ?site= names, or nil.
+func (s *Server) inboxScope(c *gin.Context) (*app.InboxScope, bool) {
+	slug := c.Query("site")
+	if slug == "" {
+		return nil, true
+	}
+	scope, err := s.App.InboxScopeOf(c, slug)
+	if err != nil {
+		fail(c, err)
+		return nil, false
+	}
+	return scope, true
+}
+
 func (s *Server) inbox(c *gin.Context, customerID int64) {
-	var scope *app.InboxScope
-	if slug := c.Query("site"); slug != "" {
-		var err error
-		if scope, err = s.App.InboxScopeOf(c, slug); err != nil {
-			fail(c, err)
-			return
-		}
+	scope, ok := s.inboxScope(c)
+	if !ok {
+		return
 	}
 	in, err := s.App.CustomerInbox(c, customerID, scope)
+	reply(c, in, err)
+}
+
+// inboxRowsMost is how many rows are read by name; a page with more to read
+// reads the whole list.
+const inboxRowsMost = 40
+
+func (s *Server) inboxRows(c *gin.Context, customerID int64, keys []string) {
+	if len(keys) > inboxRowsMost {
+		fail(c, app.ErrValidation("at most 40 conversations"))
+		return
+	}
+	scope, ok := s.inboxScope(c)
+	if !ok {
+		return
+	}
+	convs := make([]app.InboxConv, 0, len(keys))
+	for _, k := range keys {
+		kind, key, _ := strings.Cut(k, ":")
+		conv := app.InboxConv{Kind: kind}
+		if kind == app.InboxRider {
+			id, err := s.App.CustomerOrderOfNo(c, customerID, key)
+			if errors.Is(err, app.ErrNotFound) {
+				continue // not theirs, or gone: no row
+			}
+			if err != nil {
+				fail(c, err)
+				return
+			}
+			conv.ID = id
+		} else if key != "" {
+			id, err := strconv.ParseInt(key, 10, 64)
+			if err != nil {
+				fail(c, app.ErrValidation("bad id"))
+				return
+			}
+			conv.ID = id
+		}
+		convs = append(convs, conv)
+	}
+	in, err := s.App.InboxRowsOf(c, customerID, scope, convs)
 	reply(c, in, err)
 }
 
@@ -108,13 +167,9 @@ func (s *Server) customerInboxReadAll(c *gin.Context) {
 	if c.Request.ContentLength != 0 && !bind(c, &in) {
 		return
 	}
-	var scope *app.InboxScope
-	if slug := c.Query("site"); slug != "" {
-		var err error
-		if scope, err = s.App.InboxScopeOf(c, slug); err != nil {
-			fail(c, err)
-			return
-		}
+	scope, ok := s.inboxScope(c)
+	if !ok {
+		return
 	}
 	if _, err := s.App.ReadAllInbox(c, cu.ID, scope, in.Archived); err != nil {
 		fail(c, err)

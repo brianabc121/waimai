@@ -80,13 +80,19 @@ func (s *Server) chatAdminRoutes(auth, admin *gin.RouterGroup) {
 
 // ---- customer ----
 
+// customerUnread is the number on "messages" and nothing else; ?site=<slug>
+// on a store's own page (docs/IM_PERF_DESIGN.md LT9).
 func (s *Server) customerUnread(c *gin.Context) {
 	cu, err := s.customer(c)
 	if err != nil { // nobody is signed in: nothing is unread
 		c.JSON(200, app.Unread{})
 		return
 	}
-	u, err := s.App.CustomerUnread(c, cu.ID)
+	scope, ok := s.inboxScope(c)
+	if !ok {
+		return
+	}
+	u, err := s.App.CustomerUnread(c, cu.ID, scope)
 	reply(c, u, err)
 }
 

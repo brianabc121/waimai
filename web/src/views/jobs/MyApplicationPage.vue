@@ -40,7 +40,8 @@ onMounted(async () => {
   // heard nothing (the page only read itself every 30 s)
   live.reconnect()
 })
-const live = useLive(() => ready.value ? '/customer/events' : null, load, { quiet: true })
+// a hint about another conversation reads nothing here; one that is well is not asked by the clock (docs/IM_PERF_DESIGN.md LT7)
+const live = useLive(() => ready.value ? '/customer/events' : null, load, { quiet: true, told: () => !error.value, whole: 2 * 60_000, about: c => c === `job:${id}` })
 
 const STEPS = ['new', 'seen', 'talking', 'interview', 'hired']
 const step = computed(() => STEPS.indexOf(app.value?.status ?? ''))

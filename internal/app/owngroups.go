@@ -884,26 +884,36 @@ func ownGroupFaces(ctx context.Context, q Querier, gs []*chatGroup) ([]GroupFace
 	return out, nil
 }
 
+// ownUnread is how many messages of a group customers made (g) a member (m)
+// has not read, and ownListed which of customer $1's are on their list: the
+// ones they are in, and one that was closed for as long as it can be read
+// (after, the parameter with those seconds).
+const ownUnread = `(SELECT count(*) FROM chat_group_messages x WHERE x.group_id = g.id AND x.seq > m.read_seq AND x.status = 'published' AND x.kind <> 'sys'
+	AND x.customer_id IS DISTINCT FROM m.customer_id AND x.created_at >= m.joined_at - make_interval(days => g.new_see_days)
+	AND NOT EXISTS (SELECT 1 FROM chat_group_hides h WHERE h.group_id = g.id AND h.customer_id = m.customer_id AND h.hidden_id = x.customer_id))`
+
+func ownListed(after string) string {
+	return `g.kind = 'own' AND m.customer_id=$1
+		AND (m.left_at IS NULL OR (m.left_how = 'dissolved' AND g.dissolved_at > now() - make_interval(secs => ` + after + `)))`
+}
+
 // myOwnGroups are the own groups on a customer's list: those they are in,
 // and for a while those that were closed over them, to be read.
-func (a *App) myOwnGroups(ctx context.Context, customerID int64) ([]MyGroup, error) {
+func (a *App) myOwnGroups(ctx context.Context, customerID int64, only ...int64) ([]MyGroup, error) {
 	rules, err := a.ownRules(ctx)
 	if err != nil {
 		return nil, err
 	}
 	rows, err := a.DB.Query(ctx, `SELECT `+ownGroupCols+`, m.read_seq, m.alert_seq, m.notify_mode, m.left_at IS NOT NULL, m.joined_at,
 			coalesce(g.notice_at > coalesce(m.notice_seen_at, m.joined_at), false),
-			(SELECT count(*) FROM chat_group_messages x WHERE x.group_id = g.id AND x.seq > m.read_seq AND x.status = 'published' AND x.kind <> 'sys'
-				AND x.customer_id IS DISTINCT FROM m.customer_id AND x.created_at >= m.joined_at - make_interval(days => g.new_see_days)
-				AND NOT EXISTS (SELECT 1 FROM chat_group_hides h WHERE h.group_id = g.id AND h.customer_id = m.customer_id AND h.hidden_id = x.customer_id)),
+			`+ownUnread+`,
 			coalesce((SELECT CASE WHEN m.customer_id = ANY(x.mentions) OR x.at_all THEN 'at' ELSE 'reply' END FROM chat_group_messages x
 				WHERE x.group_id = g.id AND x.seq = m.alert_seq AND x.status = 'published'), ''),
 			CASE WHEN m.role <> 'member' AND m.left_at IS NULL THEN (SELECT count(*) FROM group_join_requests r
 				WHERE r.group_id = g.id AND r.status = 'pending' AND r.created_at > now() - make_interval(hours => $2)) ELSE 0 END
 		FROM chat_groups g JOIN chat_group_members m ON m.group_id = g.id
-		WHERE g.kind = 'own' AND m.customer_id=$1
-			AND (m.left_at IS NULL OR (m.left_how = 'dissolved' AND g.dissolved_at > now() - make_interval(secs => $3)))
-		ORDER BY coalesce(g.last_at, m.joined_at) DESC LIMIT $4`, customerID, rules.RequestHours, ownReadAfter.Seconds(), rules.MaxIn+ownListMore)
+		WHERE `+ownListed("$3")+onlyThese("g.id", 5)+`
+		ORDER BY coalesce(g.last_at, m.joined_at) DESC LIMIT $4`, customerID, rules.RequestHours, ownReadAfter.Seconds(), rules.MaxIn+ownListMore, only)
 	if err != nil {
 		return nil, err
 	}

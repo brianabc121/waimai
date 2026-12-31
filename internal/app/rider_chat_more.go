@@ -225,7 +225,7 @@ func (a *App) tellRiderChat(ctx context.Context, orderID int64) {
 		}
 		return
 	}
-	if err := notify(ctx, a.DB, Event{OrderID: t.OrderID, CustomerID: t.CustomerID, RiderIDs: []int64{t.RiderID}, RiderTalk: t.BranchID}); err != nil {
+	if err := notify(ctx, a.DB, Event{OrderID: t.OrderID, CustomerID: t.CustomerID, Conv: t.inboxConv(), RiderIDs: []int64{t.RiderID}, RiderTalk: t.BranchID}); err != nil {
 		log.Printf("rider chat: translation of order %d: %v", orderID, err)
 	}
 }

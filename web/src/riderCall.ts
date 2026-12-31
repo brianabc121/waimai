@@ -6,7 +6,8 @@
 import { reactive } from 'vue'
 import { ApiError, get, post } from './api'
 import { extend, t } from './i18n'
-import { mmss, type RiderSide } from './riderChat'
+import { chatsTold, type LiveHint } from './live'
+import { mmss, riderChatLive, type RiderSide } from './riderChat'
 import { native, platform, plugin } from './views/work/native'
 
 export interface Call {
@@ -202,10 +203,10 @@ function take(c: Call | null, last?: Call) {
   schedule()
 }
 
-let timer = 0, watch = false, asking = false
+let timer = 0, watch = false, asking = false, askedAt = 0
 async function ask() {
   if (!calls.side || asking) return
-  asking = true
+  asking = true; askedAt = Date.now()
   try {
     const known = calls.call?.id ?? 0
     const r = await get<Calls>(`${prefix()}${known ? `?id=${known}` : ''}`)
@@ -219,10 +220,24 @@ function schedule() {
   const live = calls.call && calls.call.state !== 'ended'
   // a call in progress is asked about every few seconds (which also tells the
   // server this page is still here); otherwise often only while one may come
-  const wait = live ? 3000 : !calls.enabled ? 10 * 60000 : watch && document.visibilityState === 'visible' ? 6000 : 60000
-  timer = window.setTimeout(() => void ask(), wait)
+  // and the page's stream, which tells of a call at once, is not well
+  // (docs/IM_PERF_DESIGN.md LT10)
+  const wait = live ? 3000 : !calls.enabled ? 30 * 60000 : chatsTold(riderChatLive(calls.side)) ? 10 * 60000
+    : watch && document.visibilityState === 'visible' ? 6000 : 60000
+  timer = window.setTimeout(() => void ask(), Math.max(0, askedAt + wait - Date.now()))
 }
-const hint = () => { holdAgain(); if (calls.side) void ask() }
+// the stream may have missed one: asked at once while one may come
+const behind = () => { if (watch) void ask(); else schedule() }
+// A call is told without a name, its order's conversation with one: a hint
+// that names only other conversations, or comes by a group's stream, says
+// nothing of calls (docs/IM_PERF_DESIGN.md LT10). In a group of 500 every
+// message had each member's page ask for calls.
+const hint = (e: Event) => {
+  holdAgain()
+  const h = (e as CustomEvent<LiveHint | undefined>).detail
+  if (!calls.side || h?.from?.includes('/groups/') || h?.convs && !h.convs.some(k => k.startsWith('rider:'))) return
+  void ask()
+}
 
 // watchCalls starts (or, with '', stops) looking for calls for whoever is signed in.
 export function watchCalls(side: RiderSide | '') {
@@ -230,10 +245,12 @@ export function watchCalls(side: RiderSide | '') {
   if (s === calls.side) return
   calls.side = s
   window.removeEventListener('live-refresh', hint)
+  window.removeEventListener('live-behind', behind)
   document.removeEventListener('visibilitychange', hint)
   window.clearTimeout(timer)
   if (!s) { if (calls.call) { quiet(); leave(); calls.call = null }; return }
   window.addEventListener('live-refresh', hint)
+  window.addEventListener('live-behind', behind)
   document.addEventListener('visibilitychange', hint)
   void ask()
 }

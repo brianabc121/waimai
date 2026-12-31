@@ -29,6 +29,9 @@ type subscription struct {
 	orders  bool
 	changed []int64
 	all     bool
+	// convs: the same of a customer's conversations (app.Event.Conv), which
+	// every page of theirs may know
+	convs []string
 	// typing: the connection also hears "正在输入…" (app.Typing) and that
 	// a conversation has new messages (app.ChatHint), which only the sides
 	// of a conversation may hear, not a queue screen or a table's page
@@ -91,12 +94,21 @@ func (s *subscription) mayHear(ev app.Event) bool {
 	return false
 }
 
-// changedMost is how many orders a page is told of at once; more, and it
-// reads its whole list.
+// changedMost is how many orders, or conversations, a page is told of at
+// once; more, and it reads its whole list.
 const changedMost = 20
 
 // note keeps what a page is to be told; the hub's lock is held.
 func (s *subscription) note(ev app.Event, all bool) {
+	if s.customer != 0 && !all && ev.Conv != "" {
+		if slices.Contains(s.convs, ev.Conv) {
+			return
+		}
+		if len(s.convs) < changedMost {
+			s.convs = append(s.convs, ev.Conv)
+			return
+		}
+	}
 	switch {
 	case all || !s.orders || ev.OrderID == 0 || len(s.changed) >= changedMost && !slices.Contains(s.changed, ev.OrderID):
 		s.all = true
@@ -105,22 +117,23 @@ func (s *subscription) note(ev app.Event, all bool) {
 	}
 }
 
-// told takes what the page is to be told: the orders that changed, or
-// nothing named when it is to read everything.
+// told takes what the page is to be told: the orders or the conversations
+// that changed, or nothing named when it is to read everything.
 func (h *Hub) told(s *subscription) []byte {
 	h.mu.Lock()
-	ids, all := s.changed, s.all
-	s.changed, s.all = nil, false
+	ids, convs, all := s.changed, s.convs, s.all
+	s.changed, s.convs, s.all = nil, nil, false
 	s.n++
 	n := s.n
 	h.mu.Unlock()
 	if all {
-		ids = nil
+		ids, convs = nil, nil
 	}
 	b, _ := json.Marshal(struct {
-		N      int64   `json:"n"`
-		Orders []int64 `json:"orders,omitempty"`
-	}{n, ids})
+		N      int64    `json:"n"`
+		Orders []int64  `json:"orders,omitempty"`
+		Convs  []string `json:"convs,omitempty"`
+	}{n, ids, convs})
 	return b
 }
 
@@ -418,11 +431,18 @@ func (h *Hub) serve(c *gin.Context, sub *subscription) {
 	w.Header().Set("Cache-Control", "no-cache, no-transform")
 	w.Header().Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
-	ready := "{}"
-	if h.unchanged(sub, time.Now()) {
-		ready = fmt.Sprintf(`{"unchanged_s":%d}`, int(unchangedFor/time.Second))
+	var ready struct {
+		Unchanged int `json:"unchanged_s,omitempty"`
+		// Chats: this stream also tells of the conversations: web/src/chat.ts
+		// does not ask by the clock while it is well (docs/IM_PERF_DESIGN.md LT7)
+		Chats bool `json:"chats,omitempty"`
 	}
-	_, _ = w.WriteString("retry: 3000\nevent: ready\ndata: " + ready + "\n\n")
+	if h.unchanged(sub, time.Now()) {
+		ready.Unchanged = int(unchangedFor / time.Second)
+	}
+	ready.Chats = sub.typ != nil
+	first, _ := json.Marshal(ready)
+	_, _ = w.WriteString("retry: 3000\nevent: ready\ndata: " + string(first) + "\n\n")
 	w.Flush()
 
 	beat := time.NewTicker(sseHeartbeat)

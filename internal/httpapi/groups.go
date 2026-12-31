@@ -38,6 +38,7 @@ func (s *Server) groupRoutes(api, auth, admin *gin.RouterGroup) {
 	api.PUT("/customer/groups/:id/messages/:seq/reaction", w, s.groupReact)
 	api.POST("/customer/groups/:id/images", w, s.groupImageUp)
 	api.POST("/customer/groups/:id/read", s.groupRead)
+	api.POST("/customer/groups/:id/news", s.groupNews)
 	api.POST("/customer/groups/:id/reacts-seen", s.groupReactsSeen)
 	api.POST("/customer/groups/:id/leave", w, s.groupLeave)
 	api.POST("/customer/groups/:id/notify", w, s.groupNotify)
@@ -178,11 +179,35 @@ func (s *Server) groupMoments(c *gin.Context) {
 	}
 }
 
-func (s *Server) groupPage(c *gin.Context) {
+// groupNews takes {"seq": …}, how far the member read, and answers like
+// groupPage with ?news=1: in a group that talks, one request where there
+// were two (docs/IM_PERF_DESIGN.md LT10).
+func (s *Server) groupNews(c *gin.Context) {
 	cu, id, ok := s.myGroup(c)
-	if !ok {
+	var in struct {
+		Seq int64 `json:"seq"`
+	}
+	if !ok || !bind(c, &in) {
 		return
 	}
+	if queryInt(c, "after") <= 0 || c.Query("news") != "1" {
+		fail(c, app.ErrValidation("after and news=1"))
+		return
+	}
+	if err := s.App.ReadGroup(c, cu.ID, id, in.Seq); err != nil {
+		fail(c, err)
+		return
+	}
+	s.groupOf(c, cu, id)
+}
+
+func (s *Server) groupPage(c *gin.Context) {
+	if cu, id, ok := s.myGroup(c); ok {
+		s.groupOf(c, cu, id)
+	}
+}
+
+func (s *Server) groupOf(c *gin.Context, cu *app.Customer, id int64) {
 	// a member's page after a hint: only what is new (§17.6)
 	// with what changed since the page last read (docs/IM_UX_DESIGN.md §6.8, §6.9)
 	// by the database's clock, which writes when a message changed (review 58fcf7d M27)

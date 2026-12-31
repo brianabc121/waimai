@@ -143,7 +143,11 @@ export const joinGroup = (code: string, source: string, move = false) =>
   post<{ group_id: number; already: boolean; gift?: GiftGot }>(`${C}/join`, { code, source, move, device: deviceID() })
 export const groupPage = (id: number, q: { after?: number; before?: number; since?: number } = {}) =>
   get<GroupView>(`${C}/${id}?after=${q.after ?? 0}&before=${q.before ?? 0}` + (q.after && q.since ? `&since=${q.since}` : ''))
-export const groupNews = (id: number, after: number, since = 0) => get<GroupNews>(`${C}/${id}?after=${after}&news=1` + (since ? `&since=${since}` : ''))
+// read: how far the member read, told along with it (docs/IM_PERF_DESIGN.md LT10)
+export const groupNews = (id: number, after: number, since = 0, read = 0) => {
+  const q = `?after=${after}&news=1` + (since ? `&since=${since}` : '')
+  return read ? post<GroupNews>(`${C}/${id}/news${q}`, { seq: read }) : get<GroupNews>(`${C}/${id}${q}`)
+}
 // taking back one's message within 15 minutes, and one's reaction ("" takes it back)
 export const recallGroupMsg = (id: number, seq: number) => post(`${C}/${id}/messages/${seq}/recall`)
 export const reactGroupMsg = (id: number, seq: number, emoji: string) => put(`${C}/${id}/messages/${seq}/reaction`, { emoji })

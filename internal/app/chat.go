@@ -242,15 +242,27 @@ func orderTag(id *int64, no, acceptance, fulfillment *string) *OrderTag {
 	return &OrderTag{ID: *id, PublicNo: *no, Status: DisplayStatus(*acceptance, *fulfillment)}
 }
 
-// CustomerChats lists the stores a customer has talked with.
-func (a *App) CustomerChats(ctx context.Context, customerID int64) ([]ChatThread, error) {
+// customerChatsWhere is which of customer $1's conversations with stores are
+// on their list.
+const customerChatsWhere = `t.customer_id=$1 AND b.deleted_at IS NULL AND (t.customer_hidden_at IS NULL OR t.last_at > t.customer_hidden_at)`
+
+// onlyThese narrows a list of the inbox to some of its conversations: the
+// ids in parameter n, or all of them when there are none (inbox.go).
+func onlyThese(col string, n int) string {
+	p := "$" + strconv.Itoa(n) + "::bigint[]"
+	return ` AND (` + p + ` IS NULL OR ` + col + ` = ANY(` + p + `))`
+}
+
+// CustomerChats lists the stores a customer has talked with, or only these
+// conversations of theirs.
+func (a *App) CustomerChats(ctx context.Context, customerID int64, only ...int64) ([]ChatThread, error) {
 	rows, err := a.DB.Query(ctx, `SELECT t.id, t.branch_id, CASE WHEN tb.is_main IS NOT FALSE THEN b.slug ELSE tb.slug END,
 			CASE WHEN tb.is_main IS NOT FALSE THEN b.name ELSE tb.name END, t.last_kind, t.last_text, t.last_sender, t.last_at,
 			t.customer_unread, t.msg_count, t.store_read_id, COALESCE((SELECT max(lm.id) FROM chat_messages lm WHERE lm.thread_id = t.id), 0), ao.id, ao.public_no, ao.acceptance_status, ao.fulfillment_status, COALESCE(tb.id, 0),
 			t.last_promo AND t.last_sender = 'store', t.last_sealed
 		FROM chat_threads t JOIN branches b ON b.id=t.branch_id `+threadBrand+` `+activeOrder+`
-		WHERE t.customer_id=$1 AND b.deleted_at IS NULL AND (t.customer_hidden_at IS NULL OR t.last_at > t.customer_hidden_at)
-		ORDER BY t.last_at DESC LIMIT 200`, customerID)
+		WHERE `+customerChatsWhere+onlyThese("t.id", 2)+`
+		ORDER BY t.last_at DESC LIMIT 200`, customerID, only)
 	if err != nil {
 		return nil, err
 	}
@@ -292,8 +304,9 @@ type Unread struct {
 	Total   int `json:"total"`
 }
 
-func (a *App) CustomerUnread(ctx context.Context, customerID int64) (*Unread, error) {
-	return a.inboxUnread(ctx, customerID)
+// CustomerUnread is that number; with a scope, a store's own page's.
+func (a *App) CustomerUnread(ctx context.Context, customerID int64, scope *InboxScope) (*Unread, error) {
+	return a.inboxUnread(ctx, customerID, scope)
 }
 
 // ChatFilter narrows a store's or the platform's list.
@@ -515,7 +528,10 @@ type CustomerChat struct {
 	Muted       bool   `json:"muted"`   // the platform stopped this customer from writing
 	ThreadID    int64  `json:"thread_id"`
 	PeerReadID  int64  `json:"peer_read_id"`
-	Quiet       bool   `json:"quiet"` // no reminders about this store's messages
+	// LastID is the last message's number: the page asks for messages only
+	// when it has not got as far (docs/IM_PERF_DESIGN.md LT7)
+	LastID int64 `json:"last_id"`
+	Quiet  bool  `json:"quiet"` // no reminders about this store's messages
 	// ReplyIn: how soon the store usually answers, "" for nothing to say (chat_reply_time.go)
 	ReplyIn string `json:"reply_in,omitempty"`
 	// Unread is how many of the store's messages the customer has not read:
@@ -564,9 +580,10 @@ func (a *App) CustomerChat(ctx context.Context, customerID int64, slug string) (
 		out.Orders[i].ID = 0
 	}
 	err = a.DB.QueryRow(ctx, `SELECT id, store_read_id, customer_quiet OR EXISTS (SELECT 1 FROM inbox_prefs p
-			WHERE p.customer_id=t.customer_id AND p.kind='store' AND p.conv_id=t.id AND p.muted_until > now()), customer_unread
+			WHERE p.customer_id=t.customer_id AND p.kind='store' AND p.conv_id=t.id AND p.muted_until > now()), customer_unread,
+			COALESCE((SELECT max(lm.id) FROM chat_messages lm WHERE lm.thread_id = t.id), 0)
 		FROM chat_threads t WHERE customer_id=$1 AND branch_id=$2`, customerID, b.ID).
-		Scan(&out.ThreadID, &out.PeerReadID, &out.Quiet, &out.Unread)
+		Scan(&out.ThreadID, &out.PeerReadID, &out.Quiet, &out.Unread, &out.LastID)
 	if err != nil && !isNoRows(err) {
 		return nil, err
 	}
@@ -1587,6 +1604,10 @@ func (a *App) AdminMuteCustomer(ctx context.Context, actor AdminActor, customerI
 		}
 		if tag.RowsAffected() == 0 {
 			return ErrNotFound
+		}
+		// their open chat puts the box away, or back, at once (docs/IM_PERF_DESIGN.md LT6)
+		if err := notify(ctx, tx, Event{CustomerID: customerID, Conv: "notices"}); err != nil {
+			return err
 		}
 		return adminAudit(ctx, tx, actor, map[bool]string{true: "chat.mute", false: "chat.unmute"}[muted], "customer", customerID, nil)
 	})

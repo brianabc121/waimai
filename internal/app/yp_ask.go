@@ -377,18 +377,24 @@ type YpAskRow struct {
 	otherID    int64
 }
 
+// ypAskOpen says whether a conversation (t) of an entry (e, its post p) can
+// be written in, ypAskListed whether it is on the lists of its two.
+const (
+	ypAskOpen   = `((t.closes_at IS NULL OR t.closes_at > now()) AND e.status <> 'deleted' AND p.status <> 'removed' AND e.customer_id IS NOT DISTINCT FROM t.seller_id)`
+	ypAskListed = `t.last_sender <> '' AND (e.status <> 'deleted' AND p.status <> 'removed' OR t.last_at > now() - interval '30 days')`
+)
+
 // MyYpAsks are a customer's conversations of entries, asking and asked,
 // someone wrote in, newest first; those of an entry gone more than 30 days
-// ago are left out.
-func (a *App) MyYpAsks(ctx context.Context, customerID int64) ([]*YpAskRow, error) {
+// ago are left out. With ids, only those.
+func (a *App) MyYpAsks(ctx context.Context, customerID int64, only ...int64) ([]*YpAskRow, error) {
 	rows, err := a.DB.Query(ctx, `SELECT t.id, t.customer_id, t.seller_id, e.code, e.name, t.last_text, t.last_sender, t.last_at, t.customer_unread, t.other_unread,
-			(t.closes_at IS NULL OR t.closes_at > now()) AND e.status <> 'deleted' AND p.status <> 'removed' AND e.customer_id IS NOT DISTINCT FROM t.seller_id,
+			`+ypAskOpen+`,
 			EXISTS (SELECT 1 FROM customer_blocks k WHERE k.customer_id = t.customer_id AND k.blocked_id = t.seller_id),
 			EXISTS (SELECT 1 FROM customer_blocks k WHERE k.customer_id = t.seller_id AND k.blocked_id = t.customer_id), t.last_sealed
 		FROM deal_threads t JOIN yp_entries e ON e.id = t.yp_entry_id JOIN posts p ON p.id = e.post_id
-		WHERE t.kind = 'yp' AND (t.customer_id = $1 OR t.seller_id = $1) AND t.last_sender <> ''
-			AND (e.status <> 'deleted' AND p.status <> 'removed' OR t.last_at > now() - interval '30 days')
-		ORDER BY t.last_at DESC LIMIT 200`, customerID)
+		WHERE t.kind = 'yp' AND (t.customer_id = $1 OR t.seller_id = $1) AND `+ypAskListed+onlyThese("t.id", 2)+`
+		ORDER BY t.last_at DESC LIMIT 200`, customerID, only)
 	if err != nil {
 		return nil, err
 	}

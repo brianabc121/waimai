@@ -186,7 +186,7 @@ const seenCtl = useSeen(box, to => {
   readSeen = to
   // not told: to be told again (im/seen.ts reports it once more)
   return groupRead(gid.value, to).then(touched, e => { if (readSeen === to) readSeen = was; throw e })
-}, { every: 10_000 })
+}, { every: 10_000, lazy: true })
 function markRead() { seenCtl.check() }
 // the store's desk saw up to this message: the member's own up to it are ✓✓ "店员看过" (§7)
 const storeRead = ref(0)
@@ -196,7 +196,8 @@ function receiptNote(m: GroupMsg): string {
 }
 
 // A hint brings only what is new (§17.6); the whole page is read again when
-// its state changed, and at least once a minute.
+// its state changed, and with a hint a minute after the last time; without
+// one every two minutes (docs/IM_PERF_DESIGN.md LT7).
 let state = '', fullAt = 0
 // when the page last read: what changed since (recalled, reacted to) comes with the news (docs/IM_UX_DESIGN.md §6.8, §6.9)
 let since = 0
@@ -211,8 +212,15 @@ async function load(hint = false) {
   if (!signedIn.value || !gid.value) return
   const first = !ready.value, g = gid.value, began = Date.now()
   if (hint && !first && state && lastSeq() > 0 && Date.now() - fullAt < 60_000) {
-    const n = await groupNews(gid.value, lastSeq(), since)
+    // how far they read goes along, instead of a request of its own
+    const told = seenCtl.take(), was = readSeen, read = told && told.to > readSeen ? told.to : 0
+    if (read) readSeen = read
+    const n = await groupNews(gid.value, lastSeq(), since, read).catch(e => {
+      if (g === gid.value) { if (read && readSeen === read) readSeen = was; told?.back() }
+      throw e
+    })
     if (g !== gid.value) return // another group opened meanwhile
+    if (read) touched()
     add(n.messages)
     if (n.messages.some(m => m.kind === 'post')) homeDot.value = true
     takeAway(n.gone); markFolded(n.folded)
@@ -267,7 +275,7 @@ async function fromCache() {
   seedStickers(side, kept.list.flatMap(m => m.sticker ? [m.sticker] : []))
   scroll.openAt()
 }
-const live = useLive(() => signedIn.value && gid.value ? groupLive(gid.value) : null, async () => { await load(true) })
+const live = useLive(() => signedIn.value && gid.value ? groupLive(gid.value) : null, async () => { await load(true) }, { told: true, whole: 2 * 60_000 })
 
 onMounted(async () => {
   if (!(await loadCustomer())) { await router.replace(loginRoute(route.fullPath)); return }

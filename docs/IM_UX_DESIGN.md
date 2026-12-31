@@ -13,6 +13,7 @@
 > - 代码审查 21f1e0c 第 8 批（2026-12-23，PR #624）：点浏览器提醒：窗口已经在那个地方、或提醒只说到应用首页时只把窗口调到前面；更具体的地方交给页面自己去，不整页重载（页面 1 秒没回应才整页跳）；提醒程序管不到的窗口直接开新窗口
 > - 聊天视频（[CHAT_VIDEO_DESIGN.md](CHAT_VIDEO_DESIGN.md)，2026-12-24，PR #701）：店铺聊天、客服里的视频保留改成平台定，默认 90 天（原来 30 天）；第 1 批下（PR #704）页面换成新的发视频：§6.12“30 秒以内”作废，选了先预览，在手机上压好一分钟一段经服务器传，最长 30 分钟（没配对象存储 1 分钟），对方看到“正在发送视频…”
 > - 代码审查 d70f746 第 6 批（2026-12-25，PR #748）：空的私聊重新打开时重新计时，发第一条不再报“会话不存在”；私聊、二手、招聘里一发就清空输入框，没发出去再放回来。
+> - 聊天提速（[IM_PERF_DESIGN.md](IM_PERF_DESIGN.md)，PR #881、#883）：开着不动的聊天页和收件箱不再定时重读，通知写明是哪个会话，只读那一行；未读数单独一条查询；粉丝群“读到哪了”跟着下一次取消息带上
 
 - v0.1（2026-11-30）：架构分析、业内调研、方案和效果图。**只有文档，没有改代码。** 第 14 节的问题等 brian 定。
 
@@ -678,7 +679,7 @@ brian 看了效果图 01 说“按照这种样式去优化，突出 IM 的功能
 
 - **接口**：`GET /customer/inbox`（店铺专属页面带 `?site=店铺`）；`PUT /customer/inbox/:kind/:id`，内容是 `pin`、`mute`（`8h`/`1w`/`always`/`off`）、`archive`、`unread`、`delete`。顾客自己的设置存在新表 `inbox_prefs`（迁移 00140），会话本身还在各自的表里。
 - **合成**：收件箱在 Go 里把现有的六个列表和最新一条通知合起来排，不是第 11 节说的一条 UNION 查询。一个顾客的会话就几十个，先这样；以后慢了再换成一条查询。
-- **红点一处算**：`/customer/me` 新加的 `inbox_unread`、`/customer/unread`、收件箱都调 `inboxUnread`。旧的 `chat_unread` 还在（商家和别的页面在用）。
+- **红点一处算**：`/customer/me` 新加的 `inbox_unread`、`/customer/unread`、收件箱都调 `inboxUnread`（2027-01-01 起它只数数字，不再把整个列表拼出来，规则仍是同一套，[IM_PERF_DESIGN.md](IM_PERF_DESIGN.md) LT9）。旧的 `chat_unread` 还在（商家和别的页面在用）。
 - **免打扰“一直”**存成 9999-12-31。店铺聊天页原来的“不再提醒这家店”就是它，两边互相同步；粉丝群设免打扰时顺带关掉群提醒。推送都走 `pushConv`，免打扰的会话不推。
 - **“官方”标识**按会话的种类出，不看名字和头像：收件箱里的平台客服、客服聊天页标题、商家后台“平台消息”都有。店铺或个人把名字改成“平台客服”也拿不到这个标识，鼠标放上去有一句说明。
 - **标为已读**会真的把那个会话读掉（调各自原来的“已读”接口），不只是去掉自己的记号。
@@ -753,7 +754,7 @@ brian 回“给我按照这个设计方案 全面落实代码”，Q1–Q26 全�
 - **系统自己发的消息不用一处处改**：消息助手、营销发送、关门自动回复、开店引导和会员到期的平台通知原来都调 `IM` 接口；现在用 `a.im()` 取当前的通道，选了本系统就是一个不连 OpenIM 的实现，消息照样过同一套规则。
 - **新迁移 00141**：`chat_messages`、`support_messages` 加 `ex`，存消息带的东西（哪位员工、品牌、助手的按钮和卡片）。两种通道都存，所以从 OpenIM 换过来以后，聊天页里的助手按钮和员工名字也在。迁移以前的老消息没有这些，老的助手消息显示成没有名字、没有按钮的助手消息。
 - **顾客删掉的店铺聊天**：本系统通道下，删掉以前的消息不再显示（WhatsApp 也是这样）；OpenIM 时还在。
-- **实时**：SSE 加 `chat` 事件 `{u: 谁的页面, p: 对方, r: 已读}`，和“正在输入”走同一路，只发给聊天页和收件箱的订阅。不带消息内容，页面收到后用 `after` 取新的；另外每 20 秒取一次最近打开的三个会话，防止漏掉提示。已读也是这个事件（`r`）。
+- **实时**：SSE 加 `chat` 事件 `{u: 谁的页面, p: 对方, r: 已读}`，和“正在输入”走同一路，只发给聊天页和收件箱的订阅。不带消息内容，页面收到后用 `after` 取新的；另外每 20 秒取一次最近打开的三个会话，防止漏掉提示（2027-01-01 起：心跳说漏了、断线重连、取失败才再取，没漏的 5 分钟核对一次，[IM_PERF_DESIGN.md](IM_PERF_DESIGN.md) LT7）。已读也是这个事件（`r`）。
 - **前端只改了 `web/src/chat.ts`**：登录返回 `engine: "own"` 时不加载 OpenIM 的 SDK，`history`、`sendText` 和发图片、订单、表情、卡片都走上面的接口，对外的函数一个没变，用到聊天的五个页面不用改。
 - **测试**：Go `TestChatOwnEngine`（开关、登录、发和读、去重、`before`/`after`、谁写的、已读提示、7 天订单、禁言、顾客和门店找客服、切回 OpenIM）。浏览器 `chat`、`support`、`stickers`、`cardsends`、`supportcards`、`assistant` 在本系统通道下跑过，CI 的 e2e 改成用本系统通道启动服务器，这六个都进了 CI。
 - **还没做**：OpenIM 下线（换过去 30 天没问题以后另开 PR，从 `docker-compose.yml` 拿掉 `im` 组）。
@@ -848,7 +849,7 @@ brian 要：电脑上点消息按钮默认弹出聊天小窗，再加一个“�
 - **存在哪**：新表 `presence`（迁移 00306），一行一个“座位”：`c<顾客号>`、`u<员工号>`（员工、骑手、管理员）、`b<门店号>.chat|support|hire`（店铺三个会话各一个，店员共用）、`p.support`（平台）。列只有 `seen_at` 和 `away`。在线 = `away` 为假且 `seen_at` 在 90 秒内。存数据库而不是实时通道的内存，所以多台服务器也对；同一个座位同一种状态 20 秒内只写一次（进程里记着），写库不多。顾客的开关是 `customers.online_hidden`。
 - **谁来报到**：`web/src/presence.ts` 的 `keepHere(地址)`：前台时立刻报一次、之后每 45 秒一次，`visibilitychange`/`pagehide` 时带 `away` 报“离开”（`fetch keepalive`，关页也送得出去）；`BroadcastChannel` 让同一浏览器别的标签页重新报到。顾客页由 `homeApp.ts` 管（登录了、在顾客页面），商家后台由 `StaffLayout.vue`，员工工作台 `WorkView.vue` 和骑手会话页 `RiderChat.vue`（会话页不在工作台框架里，自己报），平台后台 `AdminLayout.vue`。`dropHere` 等 1 秒再报离开：下一页接着用同一个地址（任务列表 → 会话页）就不报，免得“离开”和“在”同时发出、到达顺序颠倒。消息小窗（§12.8）的 iframe 不报，下面的页面报。
 - **接口**：`POST /customer/presence`、`/merchant/branches/:bid/presence`（店里的人才算店铺；按 chat/support/hire 三个权限各报各的座位）、`/work/presence`、`/admin/presence`（再加平台座位），都只收 `{away}`。管理员报到不带 `X-Active`，所以开着不动不会延长登录。
-- **怎么带给页面**：不另开接口，各会话原有的接口多一个 `presence: {online, seen_at, who}`（`who` 是 store 或 support 时前面加“店员”“客服”）：店铺聊天两边、商家会话列表每行、平台客服两边和列表每行、骑手会话两边、闲置和招聘会话、招聘应聘者列表每行（商家和个人，应聘者拉黑了对方就不给）、顾客收件箱每行（会话资料页也用它）。页面本来就定时重读（顾客聊天页 6 秒，商家和平台列表 20–30 秒，收件箱 30 秒），在线状态跟着更新，不加新的推送。隐藏、对等、拉黑都在后端判断（`internal/app/presence.go` 的 `customersPresence`、`dealOther`，骑手的 `riderPeerPresence`）。
+- **怎么带给页面**：不另开接口，各会话原有的接口多一个 `presence: {online, seen_at, who}`（`who` 是 store 或 support 时前面加“店员”“客服”）：店铺聊天两边、商家会话列表每行、平台客服两边和列表每行、骑手会话两边、闲置和招聘会话、招聘应聘者列表每行（商家和个人，应聘者拉黑了对方就不给）、顾客收件箱每行（会话资料页也用它）。页面本来就定时重读（顾客聊天页两分钟、有进行中的订单一分钟，收件箱同样、只读屏幕上那几行，[IM_PERF_DESIGN.md](IM_PERF_DESIGN.md) LT6、LT9；商家和平台列表 20–30 秒），在线状态跟着更新，不加新的推送。隐藏、对等、拉黑都在后端判断（`internal/app/presence.go` 的 `customersPresence`、`dealOther`，骑手的 `riderPeerPresence`）。
 - **订单详情弹窗的标签**：`GET /merchant/branches/:bid/orders/:oid/presence` 回 `{registered, presence}`，权限是看订单（`order.view`），品牌限制和“联系顾客”一样走 `ChatCustomerOfOrder`（只管某个品牌的店员看不到别的品牌的单）；`registered` 就是订单有没有 `customer_id`。不加进订单列表接口，弹窗打开才读。组件 `web/src/views/im/OrderCustomerTag.vue`，放在 `OrdersView.vue` 的“联系顾客”后面。开放接口的密钥一律不能调任何 `/presence` 接口（`keyNeverParts`，在线是给开着页面的人看的，不给程序批量查）。
 - **显示**：`web/src/views/im/PresenceText.vue`（标题栏那几个字，每 30 秒重算“X 分钟前”），列表绿点 `.ix-on`（样式在 `web/src/views/im/presence.css`，`im.css` 引入它）。文案前缀 `onl.`，消息设置开关 `mst.online`。
 - **测试**：`internal/app/presence_test.go`（店铺聊天两边、离开、90 秒、店铺共用座位、隐藏和对等、平台看隐藏的顾客、平台客服两边、收件箱、拉黑；骑手会话两边、商家只读页不显示、骑手拉黑顾客；闲置两边、隐藏的顾客也看不到对方、拉黑），`internal/httpapi/presence_test.go`（接口、后厨和管理员和别的店的人不算店铺在线），`TestPresenceApplicants`（应聘者列表、隐藏、拉黑），`TestPresenceOfOrder`（订单标签：没登录的单、在线、隐藏、别的店）和 `TestKeyNeverPresence`（密钥不能调），浏览器 `e2e/chat.cjs` 加了两步（两边看到在线、消息设置关掉后商家看不到、关掉另一个标签页还在线；会话资料页显示店员状态；订单详情弹窗的标签显示“在线”），`e2e/riderchat.cjs` 加了一步（骑手在会话页时两边都看到对方在线）。

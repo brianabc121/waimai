@@ -16,6 +16,7 @@ import { cardLine, readRefs, type CardRef } from './cards'
 import { stickerLine } from './stickers'
 import './im/msgs' // the words of a recalled message
 import { closeNotes } from './im/notes'
+import { WHOLE, chatsTold } from './live'
 
 export interface ChatLogin { user_id: string; voice?: boolean; video?: boolean; translate?: boolean }
 export interface OrderTag { id: number; public_no: string; status: string }
@@ -53,6 +54,7 @@ export interface CustomerChat {
   branch_id: number; slug: string; store_name: string; store_name_en: string; phone: string; open_now: boolean; open_time: string
   close_time?: string; address?: string; unread?: number
   peer: string; enabled: boolean; muted: boolean; thread_id: number; peer_read_id: number; orders: ChatOrder[]; quiet: boolean
+  last_id?: number // the last message's number (caughtUp)
   reply_in?: 'minutes' | 'hour' | 'hours' // how soon the store usually answers (§6.3, Q17)
   brand_id?: number; assist?: AssistState
   presence?: Presence // someone at the store who answers customers (§6.18)
@@ -154,7 +156,7 @@ export const storeChatSkip = (bid: number, customerId: number) => put(`/merchant
 export const storeChatReads = (bid: number, customerId: number) => get<DeskReads>(`/merchant/branches/${bid}/chats/${customerId}/reads`)
 
 // ---- platform support (the platform's shared inbox, p_1) ----
-export interface SupportChat { peer: string; thread_id: number; unread: number; peer_read_id: number; orders: ChatOrder[]; assist?: AssistState
+export interface SupportChat { peer: string; thread_id: number; unread: number; peer_read_id: number; last_id?: number; orders: ChatOrder[]; assist?: AssistState
   presence?: Presence } // an administrator (§6.18)
 export interface SupportRow {
   id: number; party: string; kind: 'customer' | 'store'; customer_id?: number; branch_id?: number; name: string; phone: string; phone_tail: string; merchant?: string
@@ -323,7 +325,7 @@ export function connect(side?: Side): Promise<void> {
 
 export function disconnect() {
   pending = null; wanted = ''
-  own = null; seqs.clear(); watched.length = 0
+  own = null; seqs.clear(); wholeAt.clear(); askedFor.clear(); watched.length = 0
   chat.state = 'off'; chat.user = ''; chat.refused = false
 }
 
@@ -459,7 +461,11 @@ function ownError(e: unknown): ApiError {
 const seqs = new Map<string, number>()
 const sentHere = new Set<string>()
 const watched: string[] = [] // the conversations opened lately, fetched now and then
+// when each was last known to be all here, and the message number a heading
+// already had it asked for
+const wholeAt = new Map<string, number>(), askedFor = new Map<string, number>()
 function noteSeq(peer: string, list: Wire[]) {
+  wholeAt.set(peer, Date.now())
   for (const m of list) if (m.seq > (seqs.get(peer) ?? 0)) seqs.set(peer, m.seq)
 }
 function watch(peer: string) {
@@ -494,7 +500,19 @@ function fetchNew(peer: string) {
       const msg = toMsg(w, chat.user)
       onMessage.forEach(f => f(peer, msg))
     }
-  }).catch(() => null).finally(() => { busy.delete(peer); if (again.delete(peer)) fetchNew(peer) })
+  // not read: something is there that this page has not got, and it asks
+  // again soon (ownHints), whatever the stream says
+  }).catch(() => { wholeAt.delete(peer); askedFor.delete(peer) }).finally(() => { busy.delete(peer); if (again.delete(peer)) fetchNew(peer) })
+}
+
+// caughtUp: a conversation's heading, just read, says its last message is
+// this one. A page that has not got as far missed a hint and asks; one that
+// has need not ask by the clock (docs/IM_PERF_DESIGN.md LT7).
+export function caughtUp(peer: string, last: number) {
+  if (!watched.includes(peer)) return
+  if (last <= (seqs.get(peer) ?? 0)) wholeAt.set(peer, Date.now())
+  // asked once for each: a message the server does not give this side is no reason to ask for ever
+  else if (askedFor.get(peer) !== last) { askedFor.set(peer, last); fetchNew(peer) }
 }
 
 // fetchOne reads a message that changed and passes it on
@@ -551,10 +569,20 @@ function ownHints() {
     else if (h.e) fetchOne(h.p, h.e)
     else fetchNew(h.p)
   })
-  window.setInterval(() => {
-    if (!own || document.visibilityState !== 'visible' || !onMessage.size) return
-    for (const p of watched) if (seqs.has(p)) fetchNew(p)
-  }, 20000)
+  // The conversations open here are asked for new messages when a hint may
+  // have been missed (live.ts), when no stream on the page tells of them,
+  // and every five minutes all the same (docs/IM_PERF_DESIGN.md LT7)
+  const inFront = () => own && document.visibilityState === 'visible' && onMessage.size > 0
+  const ask = (missed: boolean) => {
+    if (!inFront()) return
+    for (const p of watched) if (seqs.has(p) && (missed || !chatsTold() || Date.now() - (wholeAt.get(p) ?? 0) > WHOLE)) fetchNew(p)
+  }
+  let owed = false // missed while nobody looked
+  window.addEventListener('live-behind', () => { if (inFront()) ask(true); else owed = true })
+  // the signal is back: what came while it was gone could not be read
+  window.addEventListener('online', () => ask(false))
+  document.addEventListener('visibilitychange', () => { if (inFront()) { ask(owed); owed = false } })
+  window.setInterval(() => ask(false), 20000)
 }
 
 // ---- words ----

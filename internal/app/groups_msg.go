@@ -1684,7 +1684,7 @@ func (a *App) GroupStaffSend(ctx context.Context, branchID int64, u *User, group
 		}
 		// the customers told about it hear of it wherever they are on the site
 		for c := range told {
-			if err := notify(ctx, tx, Event{CustomerID: c}); err != nil {
+			if err := notify(ctx, tx, Event{CustomerID: c, Conv: inboxKey(InboxGroup, groupID)}); err != nil {
 				return err
 			}
 		}

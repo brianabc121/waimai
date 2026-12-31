@@ -7,6 +7,8 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -215,6 +217,91 @@ func TestHubNamesTheOrders(t *testing.T) {
 	h.publish(app.Event{}, true)
 	if got := told(desk); got != "{}" {
 		t.Errorf("after the listener was gone: %s", got)
+	}
+}
+
+// docs/IM_PERF_DESIGN.md LT9: a customer's page is told which conversations
+// changed, so that the inbox reads their rows and an open conversation only
+// itself; anything else, or too many, and it is a plain "read again".
+func TestHubNamesTheConversations(t *testing.T) {
+	h := NewHub()
+	defer h.Close()
+	cust, other, order, rider := &subscription{customer: 5}, &subscription{customer: 6}, &subscription{order: 7}, &subscription{rider: 3}
+	for _, s := range []*subscription{cust, other, order, rider} {
+		s.ch = make(chan struct{}, 1)
+		h.add(s)
+	}
+	told := func(s *subscription) string {
+		t.Helper()
+		select {
+		case <-s.ch:
+			var x map[string]json.RawMessage
+			if err := json.Unmarshal(h.told(s), &x); err != nil {
+				t.Fatal(err)
+			}
+			delete(x, "n")
+			b, _ := json.Marshal(x)
+			return string(b)
+		default:
+			return "nothing"
+		}
+	}
+	h.publish(app.Event{CustomerID: 5, Conv: "deal:12"}, false)
+	h.publish(app.Event{CustomerID: 5, Conv: app.InboxNotices}, false)
+	h.publish(app.Event{CustomerID: 5, Conv: "deal:12"}, false)
+	if got := told(cust); got != `{"convs":["deal:12","notices"]}` {
+		t.Errorf("the customer: %s", got)
+	}
+	if got := told(other); got != "nothing" {
+		t.Errorf("someone else: %s", got)
+	}
+	// a rider's conversation has an order and a rider too: their pages read again, and are given no name
+	h.publish(app.Event{CustomerID: 5, OrderID: 7, RiderIDs: []int64{3}, Conv: "rider:HM1"}, false)
+	if a, b, c := told(cust), told(order), told(rider); a != `{"convs":["rider:HM1"]}` || b != "{}" || c != "{}" {
+		t.Errorf("a rider's conversation: %s %s %s", a, b, c)
+	}
+	// a call has no name, whatever else was told: everything
+	h.publish(app.Event{CustomerID: 5, Conv: "deal:12"}, false)
+	h.publish(app.Event{CustomerID: 5, OrderID: 7}, false)
+	h.publish(app.Event{CustomerID: 5, Conv: "deal:13"}, false)
+	if got := told(cust); got != "{}" {
+		t.Errorf("with something unnamed: %s", got)
+	}
+	h.publish(app.Event{CustomerID: 5, Conv: "deal:13"}, false)
+	if got := told(cust); got != `{"convs":["deal:13"]}` {
+		t.Errorf("anew after that: %s", got)
+	}
+	for id := range changedMost + 1 {
+		h.publish(app.Event{CustomerID: 5, Conv: "group:" + strconv.Itoa(id)}, false)
+	}
+	if got := told(cust); got != "{}" {
+		t.Errorf("too many: %s", got)
+	}
+	h.publish(app.Event{CustomerID: 5, Conv: "deal:13"}, false)
+	h.publish(app.Event{}, true)
+	if got := told(cust); got != "{}" {
+		t.Errorf("after the listener was gone: %s", got)
+	}
+}
+
+// The first word of a stream says whether it tells of the conversations: a
+// page with one that does not ask by the clock (web/src/chat.ts, LT7).
+func TestHubSaysItTellsOfChats(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	h := NewHub()
+	for _, c := range []struct {
+		sub  *subscription
+		want string
+	}{{&subscription{customer: 5, typing: true}, "event: ready\ndata: {\"chats\":true}"}, {&subscription{order: 7}, "event: ready\ndata: {}"}} {
+		w := httptest.NewRecorder()
+		g, _ := gin.CreateTestContext(w)
+		ctx, stop := context.WithTimeout(context.Background(), 30*time.Millisecond)
+		g.Request = httptest.NewRequest("GET", "/api/v1/customer/events", nil).WithContext(ctx)
+		h.serve(g, c.sub)
+		stop()
+		if !strings.Contains(w.Body.String(), c.want+"\n") {
+			t.Errorf("%+v: %q", c.sub, w.Body.String())
+		}
 	}
 }
 

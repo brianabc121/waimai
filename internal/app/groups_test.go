@@ -491,7 +491,7 @@ func TestGroupSpeaking(t *testing.T) {
 	if len(mine) != 1 || mine[0].Alert != "at" || mine[0].Unread == 0 || !mine[0].NewNotice {
 		t.Fatalf("ann's list: %+v", mine)
 	}
-	u, err := a.CustomerUnread(ctx, ann)
+	u, err := a.CustomerUnread(ctx, ann, nil)
 	noErr(t, err)
 	if u.Groups != 1 {
 		t.Fatalf("badge: %+v", u)
@@ -501,7 +501,7 @@ func TestGroupSpeaking(t *testing.T) {
 		t.Fatalf("@ me: %+v", x)
 	}
 	noErr(t, a.ReadGroup(ctx, ann, gid, at.Seq))
-	if u, _ := a.CustomerUnread(ctx, ann); u.Groups != 0 {
+	if u, _ := a.CustomerUnread(ctx, ann, nil); u.Groups != 0 {
 		t.Fatalf("read: %+v", u)
 	}
 	if mine, _ := a.MyGroups(ctx, ann); mine[0].Alert != "" || mine[0].NewNotice {
@@ -564,6 +564,8 @@ func TestGroupSpeaking(t *testing.T) {
 	}
 	_, err = a.GroupOf(ctx, carol+1_000_000_000, gid, 0, 0, "zh")
 	wantCode(t, err, "NOT_MEMBER")
+
+	inboxShaken(t, ann, app.InboxGroup)
 }
 
 // The platform's countries (§12.6): staff only, own numbers only, closed.

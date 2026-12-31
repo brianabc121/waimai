@@ -1,11 +1,12 @@
 <script setup lang="ts">
 // The customer's chat with one store.
 import { storePath } from '../../site'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { loadCustomer, loginRoute } from '../../customer'
 import { pick, t } from '../../i18n'
 import { cached, keep, touched } from '../../im/local'
+import { useHeading } from '../../im/heading'
 import { offline } from '../../im/outbox'
 import { aboutPath, inPane, showAbout } from '../../im/pane'
 import { typingAt, typingOf, typingText } from '../../im/typing'
@@ -13,9 +14,9 @@ import MerchantBadge from '../im/MerchantBadge.vue'
 import PresenceText from '../im/PresenceText.vue'
 import { useLive } from '../../live'
 import ConvFindBar from '../im/ConvFindBar.vue'
-import { customerChat, customerChatHide, customerChatQuiet, customerChatRead, describeChat, type CustomerChat } from '../../chat'
+import { caughtUp, customerChat, customerChatHide, customerChatQuiet, customerChatRead, describeChat, type CustomerChat } from '../../chat'
 import { chatPush, enableChatPush, setupChatPush } from '../../webpush'
-import { loadProfile } from '../me/me'
+import { countSoon } from '../../inboxBadge'
 import ChatPane from './ChatPane.vue'
 import ChatReport from './ChatReport.vue'
 import StoreCard from '../profile/StoreCard.vue'
@@ -33,8 +34,9 @@ const error = ref(''), note = ref('')
 const menu = ref(false), reporting = ref(false)
 const pane = ref<InstanceType<typeof ChatPane> | null>(null)
 // read again soon after a message: the assistant's state moves with them
-let soon = 0
-function again() { clearTimeout(soon); soon = window.setTimeout(() => void customerChat(props.slug).then(v => { info.value = v }, () => null), 1500) }
+const heading = useHeading(() => customerChat(props.slug).then(v => { info.value = v; caughtUp(v.peer, v.last_id ?? 0) }, () => null),
+  () => !!info.value?.orders.some(o => o.open))
+const again = () => heading.soon()
 
 async function load() {
   try {
@@ -55,14 +57,7 @@ onMounted(async () => {
   if (info.value) document.title = pick(info.value.store_name, info.value.store_name_en)
   await nextTick()
   bring()
-  // Asked again every few seconds: whether the store has read (the chat
-  // server's own receipt can be missed), and whether writing is still allowed.
-  timer = window.setInterval(() => {
-    if (document.visibilityState === 'visible' && info.value) void customerChat(props.slug).then(v => { info.value = v }, () => null)
-  }, 6000)
 })
-let timer = 0
-onBeforeUnmount(() => { clearInterval(timer); clearTimeout(soon) })
 const blocked = computed(() => !info.value ? '' : info.value.muted ? describeChat('CHAT_MUTED') : !info.value.enabled ? describeChat('CHAT_CLOSED') : '')
 // a card brought here, waiting above the box until tapped (Q26): a product's
 // "contact the store" (?item=), or the card the customer copied (?paste=1)
@@ -76,7 +71,7 @@ function bring() {
 }
 // read up to the message the page saw (docs/READ_RECEIPT_DESIGN.md §4)
 // (a failure goes back to the pane, which reports again: im/seen.ts)
-async function seen(to: number) { await customerChatRead(props.slug, to); void loadProfile(); touched() }
+async function seen(to: number) { await customerChatRead(props.slug, to); countSoon(); touched() }
 // "no more" under one of the store's offers (docs/CARD_MESSAGE_DESIGN.md §8.3)
 async function noMore(msg: string) {
   const store = info.value ? pick(info.value.store_name, info.value.store_name_en) : ''

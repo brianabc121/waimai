@@ -73,6 +73,17 @@ func TestOwnGroupsOverHTTP(t *testing.T) {
 
 	// said in the group: a number and a link go out; the owner @s everyone
 	sent := bob.want(200, "", "POST", msgs+"/messages", map[string]any{"kind": "text", "body": "加我微信 abc12345 https://example.com"})
+	// what is new, and how far they read told along with it (docs/IM_PERF_DESIGN.md LT10)
+	news, seq := msgs+"/news?news=1&after=1", int64(sent["seq"].(float64))
+	got := ann.want(200, "", "POST", news, map[string]any{"seq": seq})
+	if ms := list(got, "messages"); len(ms) == 0 || ms[len(ms)-1].(map[string]any)["seq"] != sent["seq"] || got["state"] == "" {
+		t.Fatalf("the news: %v", got)
+	}
+	if me := ann.want(200, "", "GET", msgs, nil)["me"].(map[string]any); int64(me["read_seq"].(float64)) != seq {
+		t.Fatalf("how far they read: %v, want %d", me["read_seq"], seq)
+	}
+	ann.want(422, "VALIDATION", "POST", msgs+"/news", map[string]any{"seq": seq})
+	anon.want(403, "PHONE_NOT_VERIFIED", "POST", news, map[string]any{"seq": seq})
 	if sent["status"] != "published" {
 		t.Fatalf("sent: %v", sent)
 	}
