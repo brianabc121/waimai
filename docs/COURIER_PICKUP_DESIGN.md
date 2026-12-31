@@ -322,7 +322,7 @@ B：少收的部分算跑腿还欠店里：订单只记收到的那部分，差�
 
 ### 15.1 上批①（2026-12-31）
 
-- **表**：迁移 `00564_courier_pickup`：`courier_jobs.status` 加 `booked`；加 `handed_at`、`handed_by`、`fee_by`（`store_cash` / `store_app` / `customer`，默认 `store_cash`）；以前的跑腿单 `handed_at` 补成登记时间；约束 `courier_jobs_booked`（等来取的没交钱、没有 `handed_at`）、`courier_jobs_handed`（交出以后都有 `handed_at`）；唯一索引改成“登记或在路上”的一单只能一个。
+- **表**：迁移 `00566_courier_pickup`：`courier_jobs.status` 加 `booked`；加 `handed_at`、`handed_by`、`fee_by`（`store_cash` / `store_app` / `customer`，默认 `store_cash`）；以前的跑腿单 `handed_at` 补成登记时间；约束 `courier_jobs_booked`（等来取的没交钱、没有 `handed_at`）、`courier_jobs_handed`（交出以后都有 `handed_at`）；唯一索引改成“登记或在路上”的一单只能一个。
 - **接口**：`POST /merchant/orders/{id}/courier` 只登记（`BookCourier`），带 `hand: true` 和 `due` 就是“跑腿已经到了，直接交出”（`HandToCourier`，和以前一样）；`POST …/courier/hand`（`HandCourier`，带 `job_id`、`due`）交出；`PATCH …/courier`（`EditCourier`）改平台、骑手信息、跟踪链接、跑腿费、谁付。开放接口：交出算“动钱”，和以前的交跑腿一样要开“动钱”。
 - **规则**：登记了跑腿的单派自己的骑手、重新配送回 `HAS_COURIER`；有骑手接着的单不能登记（`HAS_RIDER`）；等来取的跑腿点送达、送失败回 `COURIER_NOT_HANDED`；“没来取”（`CourierCancel`）对等来取的只撤掉跑腿，不退钱、不通知顾客，订单状态不变；订单关闭时等来取的跑腿一起取消。登记、改跑腿、没来取都记订单记录（`courier.booked`、`courier.edited`、`courier.cancelled` 带 `booked`）。金额规则 PS13、样例 PS-S21、PRICING_CHECK 第 3 节第 187 格。
 - **订单 JSON** 多了 `courier`（登记或在路上的那个跑腿）：顾客、骑手、员工工作台看不到；后厨视图看不到钱（跑腿费、交的现金清零），出餐屏怎么显示跑腿费放到下批定。
