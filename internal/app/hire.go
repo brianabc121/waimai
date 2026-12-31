@@ -1823,7 +1823,7 @@ func (a *App) jobOf(ctx context.Context, id, customerID int64, lat, lng *float64
 		}
 	}
 	if count && d.Applied == nil && d.Phase == "open" {
-		_, _ = a.DB.Exec(ctx, `UPDATE hire_posts SET views = views + 1 WHERE id=$1`, id)
+		_ = a.countView(ctx, viewedHire, id)
 	}
 	return &d, nil
 }

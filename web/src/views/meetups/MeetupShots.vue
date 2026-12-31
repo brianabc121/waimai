@@ -5,7 +5,8 @@
 // does not fit: then only they and its writer see it.
 import { computed, ref } from 'vue'
 import { locale, t } from '../../i18n'
-import { askedAgain, foldShot, meetupError, shootMeetup, whenText, type MeetupPage, type MeetupPhoto, type MeetupShot } from '../../meetups'
+import { askedAgain, foldShot, shootMeetup, whenText, type MeetupPage, type MeetupPhoto, type MeetupShot } from '../../meetups'
+import { meetupError } from '../../meetupError'
 import { postPhoto } from '../../plaza'
 import { avatarOf, type PostFace } from '../../posts'
 import { newKey } from '../../api'

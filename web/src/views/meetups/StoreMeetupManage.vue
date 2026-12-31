@@ -9,9 +9,10 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { intlTag, t } from '../../i18n'
 import {
-  cancelMeetup, catLook, classFeeText, countText, couponText, extendMeetup, feeText, goAnyway, meetupDecide, meetupError, meetupPath, meetupPeople,
+  cancelMeetup, catLook, classFeeText, countText, couponText, extendMeetup, feeText, goAnyway, meetupDecide, meetupPath, meetupPeople,
   newMeetupLink, ownMeetup, progressText, phaseText, setMeetupCheckin, spanText, type MeetupGroupPeople, type MeetupPage, type MeetupPerson,
 } from '../../meetups'
+import { meetupError } from '../../meetupError'
 import { money } from '../../moneyFmt'
 import { avatarOf } from '../../posts'
 import { session } from '../../session'

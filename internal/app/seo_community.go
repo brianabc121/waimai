@@ -338,7 +338,7 @@ func (p *page) marketHome() (*PageHead, error) {
 	h1 := p.t("sys.seo.xz.title")
 	h.Title, h.Description = h1+" - "+brand, seoClip(p.t("sys.seo.market_desc"), p.lang)
 	h.SiteName, h.OGTitle, h.OGDescription, h.OGURL = brand, h.Title, h.Description, h.Canonical
-	v := fsPlace{Crumbs: []fsLink{{Text: p.t("sys.seo.ot.t.mall"), Href: p.local("/")}}, H1: h1, Intro: h.Description,
+	v := fsPlace{Everywhere: true, Crumbs: []fsLink{{Text: p.t("sys.seo.ot.t.mall"), Href: p.local("/")}}, H1: h1, Intro: h.Description,
 		CitiesLabel: p.t("sys.seo.by_city")}
 	cities, err := a.ListedCities(ctx, "market", p.lang)
 	if err != nil {
@@ -355,7 +355,7 @@ func (p *page) marketHome() (*PageHead, error) {
 	for _, l := range list {
 		item := fsPlaceItem{Name: l.Title, Href: p.local(fmt.Sprintf("/market/%d", l.ID)), Line: p.listingLine(l), Price: p.listingPrice(l)}
 		if l.Cover != nil {
-			item.Img = p.abs(l.Cover.URL)
+			item.Img, item.W = p.abs(l.Cover.URL), "230px"
 		}
 		v.Items = append(v.Items, item)
 	}
@@ -488,7 +488,7 @@ func (p *page) listing(id int64) (*PageHead, error) {
 			}
 			item := fsPlaceItem{Name: l.Title, Href: p.local(fmt.Sprintf("/market/%d", l.ID)), Line: p.listingLine(l), Price: p.listingPrice(l)}
 			if l.Cover != nil {
-				item.Img = p.abs(l.Cover.URL)
+				item.Img, item.W = p.abs(l.Cover.URL), "230px"
 			}
 			v.Similar = append(v.Similar, item)
 		}
@@ -637,7 +637,7 @@ func (p *page) postItem(x plazaPost) fsPlaceItem {
 	item := fsPlaceItem{Name: title, Href: p.local(fmt.Sprintf("/p/%d", x.ID)),
 		Line: strings.Join([]string{name, x.At.Format("2006-01-02"), p.t("sys.seo.fd.like") + " " + strconv.Itoa(x.Likes)}, " · ")}
 	if x.Pic != "" {
-		item.Img = p.abs(x.Pic)
+		item.Img, item.W = p.abs(x.Pic), "190px"
 	}
 	return item
 }
@@ -679,7 +679,7 @@ func (p *page) plaza(cc, slug string) (*PageHead, error) {
 		}
 		h.Title, h.Description = title+" - "+brand, seoClip(p.t("sys.seo.plaza_desc"), p.lang)
 		h.SiteName, h.OGTitle, h.OGDescription, h.OGURL = brand, h.Title, h.Description, h.Canonical
-		v := fsPlace{Crumbs: crumbs[:1], H1: title, Intro: h.Description, CitiesLabel: p.t("sys.seo.by_city")}
+		v := fsPlace{Everywhere: true, Crumbs: crumbs[:1], H1: title, Intro: h.Description, CitiesLabel: p.t("sys.seo.by_city")}
 		for _, c := range cities {
 			for _, x := range c.Cities {
 				v.Cities = append(v.Cities, fsLink{Text: x.Name, Href: p.local(x.Path)})

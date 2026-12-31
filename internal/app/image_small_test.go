@@ -234,3 +234,58 @@ func TestFirstScreenAsksForSmallPictures(t *testing.T) {
 		t.Fatalf("no %s in %s", want, body)
 	}
 }
+
+// A city page's pictures are asked for as large as the cards the page then
+// shows, the first four at once: a phone does not fetch each twice, once
+// small and once large. The page of every city's shows others than those once
+// it knows where the reader is, so they are asked for small; and of a home's
+// own pictures only the first is asked for large
+// (docs/PLAZA_CHANNELS_PERF_DESIGN.md SP16).
+func TestFirstScreenAsksForTheCardsPictures(t *testing.T) {
+	need(t)
+	a := seoApp(t)
+	h := newHomesCity(t)
+	houseRules(t, func(r *app.HouseRules) { r.NewDay = 20 })
+	for range 2 {
+		h.p.in(t, newStore(t, false), 0.01)
+	}
+	var last *app.SavedHouse
+	for range 6 {
+		who := h.lister(t)
+		last = h.listHome(t, who, h.homeIn(t, who))
+	}
+	_, slug := citySlug(t, h.s)
+	city := "/homes/rent/" + strings.ToLower(h.p.cc) + "/" + slug
+	pics := func(uri string) (out []string) {
+		t.Helper()
+		for _, x := range strings.SplitAfter(pageAt(t, a, uri).Body, ">") {
+			if i := strings.Index(x, "<img"); i >= 0 {
+				out = append(out, x[i:])
+			}
+		}
+		return out
+	}
+	list := pics(city)
+	if len(list) != 6 {
+		t.Fatalf("%s: %d pictures", city, len(list))
+	}
+	for i, x := range list {
+		if !strings.Contains(x, `sizes="300px"`) || !strings.Contains(x, "/m 480w") || strings.Contains(x, `loading="lazy"`) != (i > 3) {
+			t.Fatalf("%s, picture %d: %s", city, i, x)
+		}
+	}
+	for i, x := range pics("/homes") {
+		if !strings.Contains(x, `sizes="56px"`) {
+			t.Fatalf("every city's, picture %d: %s", i, x)
+		}
+	}
+	one := pics("/homes/" + last.Code)
+	if len(one) < 3 || strings.Contains(one[0], "srcset") || strings.Contains(one[0], "lazy") {
+		t.Fatalf("a home's own pictures: %v", one)
+	}
+	for _, x := range one[1:3] {
+		if !strings.Contains(x, `sizes="72px"`) || !strings.Contains(x, `loading="lazy"`) {
+			t.Fatalf("one turned to later: %s", x)
+		}
+	}
+}

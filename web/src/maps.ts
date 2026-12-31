@@ -5,7 +5,7 @@
 //   google - Google Maps JavaScript API, when GOOGLE_MAPS_API_KEY is a real key
 //   stub   - a tile-less grid, when the key is the word "stub" (tests, demos)
 import { fromScreen, parseLatLng, toScreen, world, type LatLng, type Pt, type View } from './geo'
-import { get } from './api'
+import { siteConfig } from './siteConfig'
 
 // A place offered to the customer. `at` is missing on a typed suggestion until
 // it is chosen: finding it costs a lookup, so `locate` fetches it on demand.
@@ -130,7 +130,7 @@ export interface MapAdapter {
 let keyPromise: Promise<string> | null = null
 // mapsKey is '' when the platform has no map key: map features stay off.
 export function mapsKey(): Promise<string> {
-  keyPromise ??= get<{ maps_key: string }>('/config').then(c => c.maps_key || '', () => '')
+  keyPromise ??= siteConfig().then(c => c.maps_key || '', () => '')
   return keyPromise
 }
 

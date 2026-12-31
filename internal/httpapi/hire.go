@@ -22,9 +22,9 @@ var pHire = need(app.PermHireManage)
 
 func (s *Server) hireRoutes(api, auth, admin *gin.RouterGroup) {
 	w := s.limit(s.publicWrites)
-	api.GET("/jobs/industries", s.jobIndustries)
-	api.GET("/jobs", s.cdnImages, s.jobs)
-	api.GET("/jobs/:id", s.cdnImages, s.jobDetail)
+	api.GET("/jobs/industries", s.browse, s.jobIndustries)
+	api.GET("/jobs", s.browse, s.cdnImages, s.jobs)
+	api.GET("/jobs/:id", s.browse, s.cdnImages, s.jobDetail)
 	api.GET("/stores/:slug/jobs", s.storeJobs)
 	api.POST("/jobs/:id/report", s.limit(s.reportLimit), s.reportJob)
 	api.GET("/customer/seeker-card", s.mySeekerCard)
@@ -158,7 +158,7 @@ func (s *Server) jobDetail(c *gin.Context) {
 // industries, the forms' two-level picker, the seeker card's tabs.
 func (s *Server) jobIndustries(c *gin.Context) {
 	tree, err := s.App.HireTreeOf(c, false)
-	reply(c, tree, err)
+	s.briefly(c, tree, err)
 }
 
 func (s *Server) storeJobs(c *gin.Context) {

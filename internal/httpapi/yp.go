@@ -16,11 +16,11 @@ import (
 
 func (s *Server) ypRoutes(api, auth, admin *gin.RouterGroup) {
 	w := s.limit(s.publicWrites)
-	api.GET("/yp/home", s.limit(s.mallLimit), s.cdnImages, s.ypHome)
-	api.GET("/yp/categories", s.limit(s.mallLimit), s.ypCategories)
-	api.GET("/yp/list", s.limit(s.mallLimit), s.cdnImages, s.ypList)
-	api.GET("/yp/search", s.limit(s.mallLimit), s.cdnImages, s.ypList)
-	api.GET("/yp/entries/:code", s.limit(s.mallLimit), s.cdnToRead, s.ypPage)
+	api.GET("/yp/home", s.browse, s.cdnImages, s.ypHome)
+	api.GET("/yp/categories", s.browse, s.ypCategories)
+	api.GET("/yp/list", s.browse, s.cdnImages, s.ypList)
+	api.GET("/yp/search", s.browse, s.cdnImages, s.ypList)
+	api.GET("/yp/entries/:code", s.browse, s.cdnToRead, s.ypPage)
 	api.POST("/yp/entries/:code/reveal", w, s.ypReveal)
 	api.POST("/yp/entries/:code/hit", w, s.ypHit)
 	api.GET("/customer/yp/quota", s.ypQuota)
@@ -108,7 +108,7 @@ func (s *Server) ypHome(c *gin.Context) {
 
 func (s *Server) ypCategories(c *gin.Context) {
 	list, err := s.App.YpCategoryTree(c)
-	reply(c, gin.H{"categories": list}, err)
+	s.briefly(c, gin.H{"categories": list}, err)
 }
 
 func (s *Server) ypList(c *gin.Context) {

@@ -17,25 +17,25 @@ import (
 
 func (s *Server) newsRoutes(api, auth *gin.RouterGroup) {
 	w := s.limit(s.publicWrites)
-	api.GET("/news/home", s.newsHome)
-	api.GET("/news/author/:slug", s.newsAuthor)
-	api.GET("/news/pages/:which", s.newsTextPage)
-	api.GET("/news/:id", s.newsDetail)
+	api.GET("/news/home", s.browse, s.newsHome)
+	api.GET("/news/author/:slug", s.browse, s.newsAuthor)
+	api.GET("/news/pages/:which", s.browse, s.newsTextPage)
+	api.GET("/news/:id", s.browse, s.newsDetail)
 	// a preview link (docs/NEWS_DESK_DESIGN.md §9): read only, not counted
-	api.GET("/news/preview/:token", s.newsPreview)
-	api.GET("/news/:id/comments", s.newsComments)
+	api.GET("/news/preview/:token", s.browse, s.newsPreview)
+	api.GET("/news/:id/comments", s.browse, s.newsComments)
 	api.POST("/news/:id/comments", w, s.addNewsComment)
 	api.PUT("/news/:id/like", w, s.likeNews)
 	api.PUT("/news/:id/save", w, s.keepNews)
 	api.POST("/news/:id/view", w, s.viewNews)
 	api.POST("/news/:id/share", s.limit(s.shareLimit), s.shareNews)
 	// the second batch (docs/NEWS_DESIGN.md §13): the lists, a translation, a complaint
-	api.GET("/news/list", s.newsList)
-	api.GET("/news/today", s.newsToday)
+	api.GET("/news/list", s.browse, s.newsList)
+	api.GET("/news/today", s.browse, s.newsToday)
 	api.POST("/news/shares/:code/signup", w, s.newsShareSignup)
 	api.POST("/news/:id/translate", w, s.translateNews)
 	api.POST("/news/:id/complaints", w, s.complainNews)
-	api.GET("/news-comments/:id/replies", s.newsCommentReplies)
+	api.GET("/news-comments/:id/replies", s.browse, s.newsCommentReplies)
 	api.PUT("/news-comments/:id/like", w, s.likeNewsComment)
 	api.DELETE("/customer/news-comments/:id", w, s.deleteMyNewsComment)
 	api.GET("/customer/news/saves", s.myNewsSaves)
@@ -131,8 +131,13 @@ func (s *Server) newsViewer(c *gin.Context) app.NewsViewer {
 }
 
 func (s *Server) newsHome(c *gin.Context) {
-	out, err := s.App.NewsHome(c, s.newsViewer(c), app.NewsQuery{Section: c.Query("section"), Kind: c.Query("kind"), Q: c.Query("q"),
+	v := s.newsViewer(c)
+	out, err := s.App.NewsHome(c, v, app.NewsQuery{Section: c.Query("section"), Kind: c.Query("kind"), Q: c.Query("q"),
 		Offset: offsetOf(c)})
+	if v.CustomerID == 0 {
+		s.briefly(c, out, err)
+		return
+	}
 	reply(c, out, err)
 }
 

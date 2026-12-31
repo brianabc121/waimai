@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { get } from '../../api'
 import { t } from '../../i18n'
+import BrowseLimitCard from './BrowseLimitCard.vue'
 import Pager from './Pager.vue'
 import Chart from './charts/Chart.vue'
 import { errorRateSeries, latencySeries, requestSeries } from './charts/series'
@@ -148,6 +149,7 @@ function showErrors(r: ApiRoute) { errRoute.value = r.route; errStatus.value = 0
         </table>
       </div>
       <Pager :total="errors.total" :page="errPage" :size="SIZE" @go="go"><span>{{ t('ad.auto_refresh') }}</span></Pager>
+      <BrowseLimitCard />
       <p class="small muted">{{ t('ad.api_foot') }}</p>
     </template>
   </div>

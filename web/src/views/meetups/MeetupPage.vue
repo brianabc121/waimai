@@ -23,9 +23,10 @@ import { t } from '../../i18n'
 import { tick } from '../../tick'
 import { mall } from '../../mall'
 import {
-  answerMove, catLook, catName, closesText, countText, couponText, feeText, gateAge, joinMeetup, joinMeetupGroup, leaveMeetup, leftText, meetupError, meetupHidden,
+  answerMove, catLook, catName, closesText, countText, couponText, feeText, gateAge, joinMeetup, joinMeetupGroup, leaveMeetup, leftText, meetupHidden,
   meetupInterest, meetupPage, phaseText, preUntilOf, progressText, seriesText, setAgainOff, soonText, spanText, whenText, withdrawMeetupGroupAsk, type MeetupPage,
 } from '../../meetups'
+import { meetupError } from '../../meetupError'
 import { money } from '../../moneyFmt'
 import { avatarOf, type PostFace } from '../../posts'
 import { storePath } from '../../site'
@@ -317,7 +318,7 @@ const againTell = async (on: boolean) => { const x = m.value; if (x) await act((
       <section v-if="m.intro || m.photos.length > 1" class="card">
         <h3>{{ t('hz.about') }}</h3>
         <p class="intro" data-testid="meetup-intro">{{ m.intro }}</p>
-        <div v-if="m.photos.length > 1" class="pics"><img v-for="p in m.photos.slice(1)" :key="p.url" :src="p.url" alt="" loading="lazy" /></div>
+        <div v-if="m.photos.length > 1" class="pics"><img v-for="p in m.photos.slice(1)" :key="p.url" v-small="230" :src="p.url" alt="" loading="lazy" /></div>
       </section>
 
       <section class="card">

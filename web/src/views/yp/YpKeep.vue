@@ -10,7 +10,7 @@ import { useRouter } from 'vue-router'
 import { ApiError } from '../../api'
 import { prettyPhone } from '../../dial'
 import { t } from '../../i18n'
-import { confirmYp, deleteYp, hoursText, settleYpFlag, ypBarDays, ypDate, ypError, ypPhoneCheck, ypPhoneCode, type YpPage } from '../../yp'
+import { confirmYp, deleteYp, hoursText, settleYpFlag, ypBarDays, ypDate, ypFormError, ypPhoneCheck, ypPhoneCode, type YpPage } from '../../yp'
 import { useCodeWait } from './codeWait'
 
 const props = defineProps<{ e: YpPage }>()
@@ -37,7 +37,7 @@ async function still() {
     if (err instanceof ApiError && err.code === 'YP_PHONE_UNCHECKED') {
       const ps = ((err.details as { phones?: string[] } | undefined)?.phones ?? [])
       Object.assign(code, { open: true, phones: ps, phone: ps[0] ?? '', sent: false, ok: false, code: '', error: '' })
-    } else error.value = ypError(err)
+    } else error.value = await ypFormError(err)
   }
   busy.value = false
 }
@@ -48,7 +48,7 @@ async function sendCode() {
     const r = await ypPhoneCode(code.phone, props.e.country)
     code.sent = true; code.code = r.dev_code ?? ''
     wait.sent(code.phone)
-  } catch (err) { code.error = ypError(err) }
+  } catch (err) { code.error = await ypFormError(err) }
   code.busy = false
 }
 function otherPhone() { code.sent = false; code.code = ''; code.error = '' }
@@ -61,16 +61,16 @@ async function checkCode() {
     await confirmYp(props.e.code)
     code.open = false
     emit('changed', t('yp.still_done'))
-  } catch (err) { code.error = ypError(err) }
+  } catch (err) { code.error = await ypFormError(err) }
   code.busy = false
 }
 async function closed() {
   if (!window.confirm(t('yp.closed_confirm'))) return
-  try { await deleteYp(props.e.code); void router.replace('/me/directory') } catch (err) { error.value = ypError(err) }
+  try { await deleteYp(props.e.code); void router.replace('/me/directory') } catch (err) { error.value = await ypFormError(err) }
 }
 async function settle(id: number, adopt: boolean) {
   error.value = ''
-  try { await settleYpFlag(props.e.code, id, adopt); emit('changed', '') } catch (err) { error.value = ypError(err) }
+  try { await settleYpFlag(props.e.code, id, adopt); emit('changed', '') } catch (err) { error.value = await ypFormError(err) }
 }
 </script>
 

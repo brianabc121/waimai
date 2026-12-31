@@ -5,6 +5,7 @@ import { del, get, post, put } from './api'
 import { extend, intlTag, locale, t } from './i18n'
 import { mallCountry } from './mall'
 import { plaza } from './plaza'
+import './plazaNav' // the channel's name
 import type { CardView } from './cards'
 import type { PostFace } from './posts'
 
@@ -173,10 +174,7 @@ export function newsError(e: unknown): string {
 }
 
 extend({
-  'nw.nav': ['新闻', 'News'],
-  'nw.title': ['河马新闻', 'Hippo News'],
   'nw.search_ph': ['搜新闻', 'Search news'],
-  'nw.mine': ['我的新闻', 'My news'],
   'nw.rec': ['推荐', 'For you'],
   'nw.flash': ['快讯', 'Briefs'],
   'nw.flash_more': ['更多快讯', 'More briefs'],
@@ -211,7 +209,6 @@ extend({
   'nw.note': ['本文由河马新闻编辑参考以上来源编写。', 'Written by Hippo News editors from the sources above.'],
   'nw.note_ai': ['本文由河马新闻编辑参考以上来源编写，AI 辅助翻译和整理。', 'Written by Hippo News editors from the sources above, with AI help in translating and organizing.'],
   'nw.related': ['相关新闻', 'Related news'],
-  'nw.policy': ['编辑方针', 'Editorial policy'],
   'nw.about': ['关于河马新闻', 'About Hippo News'],
   'nw.size': ['字号', 'Text size'],
   'nw.copy_link': ['复制链接', 'Copy link'],

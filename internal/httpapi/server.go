@@ -27,6 +27,8 @@ const (
 	staffCookie    = "sid"
 	adminCookie    = "sid_admin" // the platform's own sign-in (docs/STAFF_ACCESS_DESIGN.md §5.5)
 	customerCookie = "cs"
+	// customerKey is where a request keeps its customer (Server.customer)
+	customerKey = "customer"
 )
 
 type Server struct {
@@ -50,11 +52,12 @@ type Server struct {
 	// templates (docs/STORE_THEME_DESIGN.md §9); Run writes it.
 	ThemeStats *app.ThemeStats
 
-	publicWrites *limiter // quotes, orders
-	reportLimit  *limiter // reports against a store
-	leadLimit    *limiter // the website's form to join
-	helperLimit  *limiter // questions to the helper's model (docs/HELPER_DESIGN.md §16.3)
-	mallLimit    *limiter // marketplace listings
+	publicWrites *limiter    // quotes, orders
+	reportLimit  *limiter    // reports against a store
+	leadLimit    *limiter    // the website's form to join
+	helperLimit  *limiter    // questions to the helper's model (docs/HELPER_DESIGN.md §16.3)
+	mallLimit    *limiter    // marketplace listings
+	browsing     *browseGate // the plaza's pages
 	otpLimit     *limiter
 	loginLimit   *limiter
 	// Approval codes lock after five wrong tries each; this only stops floods.
@@ -108,6 +111,7 @@ func NewServer(a *app.App, cfg config.Config, hub *Hub) *Server {
 		leadLimit:   newLimiter(1, 5),
 		helperLimit: newLimiter(20, 10),
 		mallLimit:   newLimiter(120, 60),
+		browsing:    newBrowseGate(),
 		// Everyone who orders logs in, and many customers can share one
 		// address; the daily caps in RequestOTP are what limit the cost.
 		otpLimit:     newLimiter(20, 20),

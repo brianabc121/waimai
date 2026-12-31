@@ -41,6 +41,7 @@ import QuoteBlock from '../im/MsgQuote.vue'
 import MsgReacts from '../im/MsgReacts.vue'
 import { sendKey } from '../../im/prefs'
 import { viewingEvent, type ViewingDo } from '../../homesNav'
+import '../../market' // the words of a meeting and its place
 
 const props = defineProps<{
   deal: DealView; side: 'customer' | 'store'; at: DealSide

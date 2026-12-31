@@ -8,7 +8,8 @@
 // signed up, and not to put a private place's address here (HZ86).
 import { computed, ref } from 'vue'
 import { intlTag, t } from '../../i18n'
-import { keepMeetupGroup, leftText, meetupError, stayInMeetupGroup } from '../../meetups'
+import { keepMeetupGroup, leftText, stayInMeetupGroup } from '../../meetups'
+import { meetupError } from '../../meetupError'
 import { leaveGroup } from '../../groups'
 import type { OwnMeetupInfo } from '../../ownGroups'
 

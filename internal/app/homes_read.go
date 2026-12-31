@@ -230,12 +230,22 @@ func dressHouses(ctx context.Context, q Querier, viewer int64, list []*HouseCard
 			vids = append(vids, c.videos[0].ID)
 		}
 	}
-	rows, err := q.Query(ctx, `SELECT country_code FROM house_countries WHERE area_unit = 'sqft' AND country_code = ANY($1)`, countries)
-	if err != nil {
-		return err
-	}
-	feet, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
+	// where homes are measured in feet, and which the reader keeps
+	feet, favs := map[string]bool{}, map[int64]bool{}
+	if err := rowsEach(ctx, q, `SELECT country_code, 0 FROM house_countries WHERE area_unit = 'sqft' AND country_code = ANY($1)
+		UNION ALL SELECT '', house_id FROM house_favs WHERE customer_id=$2 AND house_id = ANY($3)`, []any{countries, viewer, homes}, func(r pgx.Rows) error {
+		var cc string
+		var id int64
+		if err := r.Scan(&cc, &id); err != nil {
+			return err
+		}
+		if id != 0 {
+			favs[id] = true
+		} else {
+			feet[cc] = true
+		}
+		return nil
+	}); err != nil {
 		return err
 	}
 	faces, err := customerFaces(ctx, q, people)
@@ -254,22 +264,8 @@ func dressHouses(ctx context.Context, q Querier, viewer int64, list []*HouseCard
 	if err != nil {
 		return err
 	}
-	favs := map[int64]bool{}
-	if viewer != 0 {
-		rows, err := q.Query(ctx, `SELECT house_id FROM house_favs WHERE customer_id=$1 AND house_id = ANY($2)`, viewer, homes)
-		if err != nil {
-			return err
-		}
-		ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
-		if err != nil {
-			return err
-		}
-		for _, id := range ids {
-			favs[id] = true
-		}
-	}
 	for _, c := range list {
-		if slices.Contains(feet, c.country) {
+		if feet[c.country] {
 			c.AreaUnit = "sqft"
 		}
 		c.Lister.Face = faces[c.Lister.id]
@@ -1001,25 +997,17 @@ func (a *App) houseOf(ctx context.Context, code string, viewer, store int64, at 
 	if !own {
 		// a store stopped, suspended or gone shows none of its homes, nor does
 		// a country with homes off
-		var live bool
-		if err := a.DB.QueryRow(ctx, `SELECT `+houseOpenSQL+` FROM house_listings h WHERE h.id=$1`, card.id).Scan(&live); err != nil {
+		var live, blocked bool
+		if err := a.DB.QueryRow(ctx, `SELECT `+houseOpenSQL+`,
+				EXISTS (SELECT 1 FROM customer_blocks b WHERE (b.customer_id=$2 AND b.blocked_id=h.customer_id) OR (b.customer_id=h.customer_id AND b.blocked_id=$2))
+			FROM house_listings h WHERE h.id=$1`, card.id, viewer).Scan(&live, &blocked); err != nil {
 			return nil, err
 		}
-		if !live {
+		if !live || blocked {
 			return nil, errHouseNotFound
 		}
 	}
-	if !own && card.Lister.id != 0 && viewer != 0 {
-		var blocked bool
-		if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM customer_blocks WHERE (customer_id=$1 AND blocked_id=$2) OR (customer_id=$2 AND blocked_id=$1))`,
-			viewer, card.Lister.id).Scan(&blocked); err != nil {
-			return nil, err
-		}
-		if blocked {
-			return nil, errHouseNotFound
-		}
-	}
-	c, err := houseCountry(ctx, a.DB, country)
+	c, err := a.houseCountryKept(ctx, country)
 	if err != nil {
 		return nil, err
 	}
@@ -1120,25 +1108,19 @@ func (a *App) houseOf(ctx context.Context, code string, viewer, store int64, at 
 	}
 	if card.Lister.id != 0 {
 		var joined time.Time
-		if err := a.DB.QueryRow(ctx, `SELECT c.created_at, (SELECT count(*) FROM house_listings WHERE customer_id = c.id AND published_at IS NOT NULL)
-			FROM customers c WHERE c.id=$1`, card.Lister.id).Scan(&joined, &card.Lister.Listed); err != nil {
+		if err := a.DB.QueryRow(ctx, `SELECT c.created_at, (SELECT count(*) FROM house_listings WHERE customer_id = c.id AND published_at IS NOT NULL),
+				`+houseListerMissedSQL("customer_id")+`
+			FROM customers c WHERE c.id=$1`, card.Lister.id).Scan(&joined, &card.Lister.Listed, &d.ListerMissed); err != nil {
 			return nil, err
 		}
 		card.Lister.Joined = &joined
 	}
 	if card.Lister.branch != 0 {
-		if err := a.houseStoreNos(ctx, card, c); err != nil {
+		if err := a.houseStoreNos(ctx, d, c); err != nil {
 			return nil, err
 		}
 	}
 	if d.Seen, err = houseSeenOf(ctx, a.DB, card.id); err != nil {
-		return nil, err
-	}
-	col, who := "customer_id", card.Lister.id
-	if card.Lister.branch != 0 {
-		col, who = "branch_id", card.Lister.branch
-	}
-	if d.ListerMissed, err = houseListerMissed(ctx, a.DB, col, who); err != nil {
 		return nil, err
 	}
 	// what the same kind asks in its building (FY77), how far it is from
@@ -1187,8 +1169,9 @@ func (a *App) houseOf(ctx context.Context, code string, viewer, store int64, at 
 			}
 		}
 		if d.Ended == "" {
+			// counted once a person: opened again, nothing is written
 			if _, err := a.DB.Exec(ctx, `WITH v AS (INSERT INTO house_views (house_id, customer_id) VALUES ($1, $2) ON CONFLICT DO NOTHING RETURNING 1)
-				UPDATE house_listings SET views = views + (SELECT count(*) FROM v) WHERE id=$1`, card.id, viewer); err != nil {
+				UPDATE house_listings SET views = views + 1 WHERE id=$1 AND EXISTS (SELECT 1 FROM v)`, card.id, viewer); err != nil {
 				return nil, err
 			}
 		}
@@ -1199,11 +1182,12 @@ func (a *App) houseOf(ctx context.Context, code string, viewer, store int64, at 
 // houseStoreNos fills in a store's numbers on its home's page (FY56): the
 // store's (its brand's) and that of who handles it, with where one looks
 // them up; and since when the store lists, and how many.
-func (a *App) houseStoreNos(ctx context.Context, card *HouseCard, c *HouseCountry) error {
-	l := &card.Lister
+func (a *App) houseStoreNos(ctx context.Context, d *HouseDetail, c *HouseCountry) error {
+	l := &d.HouseCard.Lister
 	var joined time.Time
-	if err := a.DB.QueryRow(ctx, `SELECT b.created_at, (SELECT count(*) FROM house_listings WHERE branch_id = b.id AND published_at IS NOT NULL)
-		FROM branches b WHERE b.id=$1`, l.branch).Scan(&joined, &l.Listed); err != nil {
+	if err := a.DB.QueryRow(ctx, `SELECT b.created_at, (SELECT count(*) FROM house_listings WHERE branch_id = b.id AND published_at IS NOT NULL),
+			`+houseListerMissedSQL("branch_id")+`
+		FROM branches b WHERE b.id=$1`, l.branch).Scan(&joined, &l.Listed, &d.ListerMissed); err != nil {
 		return err
 	}
 	l.Joined = &joined

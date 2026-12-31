@@ -39,6 +39,8 @@ type channelsKept struct {
 	jobInds    *keep.Store[[]IndustryCount]
 	newsHomes  *keep.Store[*NewsHomePage]
 	voices     *keep.Store[*cityVoices]
+	// since when readers over the limit are refused (browse_limit.go)
+	blockFrom *keep.Store[time.Time]
 }
 
 type ypTree struct {
@@ -57,7 +59,7 @@ func keepChannels(on bool) *channelsKept {
 		houseLands: keep.New[*HouseCountry](d(plazaKeep), 300), ypRules: keep.New[YpRules](d(plazaKeep), 1), ypCats: keep.New[ypTree](d(plazaKeep), 2),
 		newsSecs: keep.New[[]NewsSection](d(plazaKeep), 1), ypHomes: keep.New[*ypHomeKept](d(ypHomeKeep), 500),
 		houseHomes: keep.New[houseCounts](d(houseHomeKeep), 500), jobInds: keep.New[[]IndustryCount](d(jobIndsKeep), 500), newsHomes: keep.New[*NewsHomePage](d(newsHomeKeep), 1000),
-		voices: keep.New[*cityVoices](d(cityVoicesKeep), 300)}
+		voices: keep.New[*cityVoices](d(cityVoicesKeep), 300), blockFrom: keep.New[time.Time](d(plazaKeep), 1)}
 }
 
 // forget forgets it all but voices: whether they may be suggested is asked
@@ -73,6 +75,7 @@ func (k *channelsKept) forget() {
 	k.houseHomes.Forget(nil)
 	k.jobInds.Forget(nil)
 	k.newsHomes.Forget(nil)
+	k.blockFrom.Forget(nil)
 }
 
 // PlazaChannels says which of the plaza's channels a country has (SP1):

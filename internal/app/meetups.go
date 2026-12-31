@@ -1178,11 +1178,15 @@ func scanMeetup(r pgx.CollectableRow) (*meetupRow, error) {
 
 // loadMeetup reads a meetup; lock holds it for the transaction.
 func loadMeetup(ctx context.Context, q Querier, id int64, lock bool) (*meetupRow, error) {
-	sql := `SELECT ` + meetupCols + meetupFrom + ` WHERE m.id=$1`
+	return meetupWhere(ctx, q, `m.id=$1`, id, lock)
+}
+
+func meetupWhere(ctx context.Context, q Querier, where string, arg any, lock bool) (*meetupRow, error) {
+	sql := `SELECT ` + meetupCols + meetupFrom + ` WHERE ` + where
 	if lock {
 		sql += ` FOR UPDATE OF m`
 	}
-	rows, err := q.Query(ctx, sql, id)
+	rows, err := q.Query(ctx, sql, arg)
 	if err != nil {
 		return nil, err
 	}

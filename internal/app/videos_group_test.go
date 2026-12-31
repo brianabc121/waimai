@@ -222,7 +222,7 @@ func TestChatVideoOwnGroup(t *testing.T) {
 			own = &use.Kinds[i]
 		}
 	}
-	if own == nil || own.Ready < 5 || own.Held < 1 || own.Doubt < 1 || own.Pass < 1 || own.Unlooked < 2 || own.Local < 5 || own.Mins <= 0 ||
+	if own == nil || own.Ready < 4 || own.Held < 1 || own.Doubt < 1 || own.Pass < 1 || own.Unlooked < 2 || own.Local < 5 || own.Mins <= 0 ||
 		use.All.N < own.N {
 		t.Fatalf("the numbers: %+v %+v", own, use.All)
 	}

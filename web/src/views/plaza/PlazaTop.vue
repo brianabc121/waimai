@@ -16,7 +16,7 @@ import { computed } from 'vue'
 import { followDot } from '../../follows'
 import { t } from '../../i18n'
 import { channels } from '../../plazaChannels'
-import '../../yp'
+import '../../plazaNav'
 import '../../homesNav'
 import PlazaMine from './PlazaMine.vue'
 

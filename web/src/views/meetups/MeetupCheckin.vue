@@ -5,7 +5,8 @@
 // take one's own four digits, scanned or typed, or tick them on the list.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { intlTag, t } from '../../i18n'
-import { checkInPass, checkinCode, meetupDecide, meetupError, type MeetupCheckinCode, type MeetupPage, type MeetupPerson } from '../../meetups'
+import { checkInPass, checkinCode, meetupDecide, type MeetupCheckinCode, type MeetupPage, type MeetupPerson } from '../../meetups'
+import { meetupError } from '../../meetupError'
 import { clockOf } from '../../meetupWhen'
 import { avatarOf } from '../../posts'
 import { meetupQR } from './meetupPoster'

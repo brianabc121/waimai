@@ -14,7 +14,7 @@ import (
 var pHouse = need(app.PermHouseWrite)
 
 func (s *Server) homesStoreRoutes(api, auth, admin *gin.RouterGroup) {
-	api.GET("/homes/brands/:id", s.limit(s.mallLimit), s.brandHomes)
+	api.GET("/homes/brands/:id", s.browse, s.brandHomes)
 
 	b := "/merchant/branches/:bid/homes"
 	auth.GET(b+"/form", s.storeHomeForm)

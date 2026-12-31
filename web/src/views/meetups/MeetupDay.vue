@@ -5,7 +5,8 @@
 // it, being marked 没来 and saying why, once, within 7 days.
 import { computed, onMounted, ref, watch } from 'vue'
 import { intlTag, t } from '../../i18n'
-import { checkIn, meetupError, sayNoShow, whenText, type MeetupPage } from '../../meetups'
+import { checkIn, sayNoShow, whenText, type MeetupPage } from '../../meetups'
+import { meetupError } from '../../meetupError'
 import { clockOf } from '../../meetupWhen'
 import { meetupQR } from './meetupPoster'
 

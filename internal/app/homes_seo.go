@@ -153,7 +153,7 @@ func (p *page) houseItem(c *HouseCard, city *seoCity) fsPlaceItem {
 	it := fsPlaceItem{Name: c.Title, Href: p.local("/homes/" + c.Code), Price: p.housePrice(c.Price, c.Currency, c.Deal, c.BizDeal),
 		Line: strings.Join(nonEmpty(p.houseKindName(c.Deal, c.Kind, c.BizDeal), p.houseRooms(c), p.housePlace(c, city)), " · ")}
 	if c.Cover != nil && c.Cover.URL != "" {
-		it.Img = p.abs(c.Cover.URL)
+		it.Img, it.W = p.abs(c.Cover.URL), "300px"
 	}
 	return it
 }
@@ -265,7 +265,7 @@ type fsHouse struct {
 	Similar      []fsPlaceItem
 }
 
-var fsHouseTpl = fsTemplate("house", fsCrumbs+fsFacts+`
+var fsHouseTpl = fsTemplate("house", fsCrumbs+fsFacts+fsPics+`
 <main class="fs">
 {{template "crumbs" .Crumbs}}
 {{if .Hero}}<img class="fs-hero" src="{{.Hero}}" alt="" width="1280" height="720" fetchpriority="high">{{end}}
@@ -277,10 +277,10 @@ var fsHouseTpl = fsTemplate("house", fsCrumbs+fsFacts+`
 {{template "facts" .Facts}}
 {{with .Action}}<p class="fs-text"><a href="{{.Href}}">{{.Text}}</a></p>{{end}}
 {{if .Body}}<p class="fs-text fs-pre">{{.Body}}</p>{{end}}
-{{range .Pics}}<img class="fs-pic" src="{{.}}" alt="" loading="lazy">{{end}}
+{{template "thumbs" .Pics}}
 <p class="fs-sub">{{if .Seller.Href}}<a href="{{.Seller.Href}}">{{.Seller.Text}}</a>{{else}}{{.Seller.Text}}{{end}}</p>
 {{if .Note}}<p class="fs-sub">{{.Note}}</p>{{end}}
-{{if .Similar}}<section><h2>{{.SimilarLabel}}</h2><ul class="fs-cards">{{range .Similar}}<li>{{if .Img}}<img src="{{.Img}}"{{with small .Img}} srcset="{{.}}" sizes="56px"{{end}} alt="" width="56" height="56" loading="lazy">{{end}}
+{{if .Similar}}<section><h2>{{.SimilarLabel}}</h2><ul class="fs-cards">{{range $x := .Similar}}<li>{{if .Img}}<img src="{{.Img}}"{{with small .Img}} srcset="{{.}}" sizes="{{$x.Shown}}"{{end}} alt="" width="56" height="56" loading="lazy">{{end}}
 <a href="{{.Href}}"><h2>{{.Name}}</h2></a>{{if .Line}}<p>{{.Line}}</p>{{end}}{{if .Price}}<p class="fs-price">{{.Price}}</p>{{end}}</li>{{end}}</ul></section>{{end}}
 </main>`)
 
@@ -630,7 +630,7 @@ var fsBuildingTpl = fsTemplate("building", fsCrumbs+fsFacts+`
 <p class="fs-sub">{{.Sub}}</p>
 <p class="fs-text fs-glance">{{.Glance}}</p>
 {{if .Ranges}}<section><h2>{{.RangesLabel}}</h2>{{template "facts" .Ranges}}<p class="fs-sub">{{.AskNote}}</p></section>{{end}}
-<section><h2>{{.ItemsLabel}}</h2>{{if .Items}}<ul class="fs-cards">{{range .Items}}<li>{{if .Img}}<img src="{{.Img}}"{{with small .Img}} srcset="{{.}}" sizes="56px"{{end}} alt="" width="56" height="56" loading="lazy">{{end}}
+<section><h2>{{.ItemsLabel}}</h2>{{if .Items}}<ul class="fs-cards">{{range $i, $x := .Items}}<li>{{if .Img}}<img src="{{.Img}}"{{with small .Img}} srcset="{{.}}" sizes="{{$x.Shown}}"{{end}} alt="" width="56" height="56"{{if gt $i 3}} loading="lazy"{{end}}>{{end}}
 <a href="{{.Href}}"><h2>{{.Name}}</h2></a>{{if .Line}}<p>{{.Line}}</p>{{end}}{{if .Price}}<p class="fs-price">{{.Price}}</p>{{end}}</li>{{end}}</ul>{{else}}<p class="fs-text">{{.None}}</p>{{end}}</section>
 {{if .Near}}<section><h2>{{.NearLabel}}</h2><ul class="fs-links">{{range .Near}}<li><a href="{{.Href}}">{{.Name}}</a>{{if .Line}} · {{.Line}}{{end}}</li>{{end}}</ul></section>{{end}}
 </main>`)
@@ -883,7 +883,7 @@ func (p *page) homes(deal, cc, slug, beds string) (*PageHead, error) {
 		h1 := p.t("sys.seo.fy.h1")
 		h.Title, h.Description = h1+" - "+brand, seoClip(p.t("sys.seo.fy.desc"), p.lang)
 		h.SiteName, h.OGTitle, h.OGDescription, h.OGURL = brand, h.Title, h.Description, h.Canonical
-		v := fsPlace{Crumbs: crumbs[:1], H1: h1, Intro: h.Description, CitiesLabel: p.t("sys.seo.by_city")}
+		v := fsPlace{Everywhere: true, Crumbs: crumbs[:1], H1: h1, Intro: h.Description, CitiesLabel: p.t("sys.seo.by_city")}
 		for _, c := range listed {
 			for _, d := range houseDealKinds {
 				if n := seen.deal[c.ID][d]; n >= houseSEOCityMin {

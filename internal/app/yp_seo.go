@@ -314,12 +314,12 @@ func (p *page) ypItem(e *ypRow, cats map[int64]*YpCategory, city *seoCity) fsPla
 	}
 	for _, m := range e.Photos {
 		if m.T == "image" {
-			it.Img = p.abs(m.URL)
+			it.Img, it.W = p.abs(m.URL), "64px"
 			break
 		}
 	}
 	if it.Img == "" && e.Logo != "" {
-		it.Img = p.abs(e.Logo)
+		it.Img, it.W = p.abs(e.Logo), "64px"
 	}
 	return it
 }
@@ -342,7 +342,7 @@ type fsYp struct {
 	Similar      []fsPlaceItem
 }
 
-var fsYpTpl = fsTemplate("yp", fsCrumbs+fsFacts+`
+var fsYpTpl = fsTemplate("yp", fsCrumbs+fsFacts+fsPics+`
 <main class="fs">
 {{template "crumbs" .Crumbs}}
 {{if .Hero}}<img class="fs-hero" src="{{.Hero}}" alt="" width="1280" height="720" fetchpriority="high">{{end}}
@@ -356,10 +356,10 @@ var fsYpTpl = fsTemplate("yp", fsCrumbs+fsFacts+`
 {{template "facts" .Facts}}
 {{with .Action}}<p class="fs-text"><a href="{{.Href}}">{{.Text}}</a></p>{{end}}
 {{if .Body}}<p class="fs-text fs-pre">{{.Body}}</p>{{end}}
-{{range .Pics}}<img class="fs-pic" src="{{.}}" alt="" loading="lazy">{{end}}
+{{template "thumbs" .Pics}}
 <p class="fs-sub">{{.Recs}}</p>
 {{if .Note}}<p class="fs-sub">{{.Note}}</p>{{end}}
-{{if .Similar}}<section><h2>{{.SimilarLabel}}</h2><ul class="fs-cards">{{range .Similar}}<li>{{if .Img}}<img src="{{.Img}}"{{with small .Img}} srcset="{{.}}" sizes="56px"{{end}} alt="" width="56" height="56" loading="lazy">{{end}}
+{{if .Similar}}<section><h2>{{.SimilarLabel}}</h2><ul class="fs-cards">{{range $x := .Similar}}<li>{{if .Img}}<img src="{{.Img}}"{{with small .Img}} srcset="{{.}}" sizes="{{$x.Shown}}"{{end}} alt="" width="56" height="56" loading="lazy">{{end}}
 <a href="{{.Href}}"><h2>{{.Name}}</h2></a>{{if .Line}}<p>{{.Line}}</p>{{end}}{{if .Price}}<p>{{.Price}}</p>{{end}}</li>{{end}}</ul></section>{{end}}
 </main>`)
 
@@ -802,7 +802,7 @@ func (p *page) ypDirPage(cc, slug, catSlug string) (*PageHead, error) {
 		}
 		h.Title, h.Description = title+" - "+brand, seoClip(p.t("sys.seo.yp.desc"), p.lang)
 		h.SiteName, h.OGTitle, h.OGDescription, h.OGURL = brand, h.Title, h.Description, h.Canonical
-		v := fsPlace{Crumbs: crumbs[:1], H1: title, Intro: h.Description, CitiesLabel: p.t("sys.seo.by_city")}
+		v := fsPlace{Everywhere: true, Crumbs: crumbs[:1], H1: title, Intro: h.Description, CitiesLabel: p.t("sys.seo.by_city")}
 		for _, c := range listed {
 			v.Cities = append(v.Cities, fsLink{Text: c.nameIn(p.lang), Href: p.local(cityPath("directory", c.Country, c.Slug, ""))})
 		}

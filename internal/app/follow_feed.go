@@ -56,19 +56,28 @@ type followedAccount struct {
 // to see, nor one the platform keeps out of the plaza for now.
 func (a *App) followedOf(ctx context.Context, customerID int64) ([]*followedAccount, error) {
 	var out []*followedAccount
-	err := rowsEach(ctx, a.DB, `SELECT f.target_id, tp.visibility = 'month', f.starred, f.created_at, tp.tell_posted FROM customer_follows f
+	b := &pgx.Batch{}
+	askFollowed(b, customerID, &out)
+	return out, a.DB.SendBatch(ctx, b).Close()
+}
+
+// askFollowed asks for them with whatever else is in b, all at once.
+func askFollowed(b *pgx.Batch, customerID int64, out *[]*followedAccount) {
+	b.Queue(`SELECT f.target_id, tp.visibility = 'month', f.starred, f.created_at, tp.tell_posted FROM customer_follows f
 			JOIN community_profiles tp ON tp.customer_id = f.target_id JOIN customers c ON c.id = f.target_id
 		WHERE f.follower_id = $1 AND c.closed_at IS NULL AND tp.off_at IS NULL AND tp.visibility <> 'self'
 			AND NOT EXISTS (SELECT 1 FROM customer_blocks k WHERE (k.customer_id = $1 AND k.blocked_id = f.target_id)
-				OR (k.customer_id = f.target_id AND k.blocked_id = $1))`, []any{customerID}, func(r pgx.Rows) error {
-		f := &followedAccount{}
-		out = append(out, f)
-		return r.Scan(&f.person, &f.month, &f.starred, &f.at, &f.tells)
+				OR (k.customer_id = f.target_id AND k.blocked_id = $1))`, customerID).Query(func(rows pgx.Rows) error {
+		for rows.Next() {
+			f := &followedAccount{}
+			if err := rows.Scan(&f.person, &f.month, &f.starred, &f.at, &f.tells); err != nil {
+				return err
+			}
+			*out = append(*out, f)
+		}
+		return rows.Err()
 	})
-	if err != nil {
-		return nil, err
-	}
-	err = rowsEach(ctx, a.DB, `SELECT f.brand_id, f.starred, f.created_at, array_agg(ob.id) FROM customer_favorites f
+	b.Queue(`SELECT f.brand_id, f.starred, f.created_at, array_agg(ob.id) FROM customer_favorites f
 			JOIN brands fb ON fb.id = f.brand_id
 			JOIN brands ob ON ob.id = fb.id OR (fb.chain_brand_id IS NOT NULL AND ob.chain_brand_id = fb.chain_brand_id)
 			JOIN branches b ON b.id = ob.branch_id
@@ -76,12 +85,16 @@ func (a *App) followedOf(ctx context.Context, customerID int64) ([]*followedAcco
 			AND NOT EXISTS (SELECT 1 FROM customer_hidden_brands h WHERE h.customer_id = $1 AND h.brand_id = ob.id)
 			AND NOT EXISTS (SELECT 1 FROM moderation_actions ma WHERE ma.kind = 'plaza_pause' AND ma.branch_id = ob.branch_id
 				AND ma.until > now() AND ma.lifted_at IS NULL AND ma.appeal <> 'overturned')
-		GROUP BY f.brand_id, f.starred, f.created_at`, []any{customerID}, func(r pgx.Rows) error {
-		f := &followedAccount{}
-		out = append(out, f)
-		return r.Scan(&f.brand, &f.starred, &f.at, &f.outlets)
+		GROUP BY f.brand_id, f.starred, f.created_at`, customerID).Query(func(rows pgx.Rows) error {
+		for rows.Next() {
+			f := &followedAccount{}
+			if err := rows.Scan(&f.brand, &f.starred, &f.at, &f.outlets); err != nil {
+				return err
+			}
+			*out = append(*out, f)
+		}
+		return rows.Err()
 	})
-	return out, err
 }
 
 // followedIDs are the people, those of them read 30 days back only, and the
@@ -322,10 +335,12 @@ func (a *App) PostOthers(ctx context.Context, v PostViewer, id int64) ([]FeedPos
 	return postsOf(ps), nil
 }
 
+const followStateSQL = `SELECT follow_seen_at, following, followers FROM community_profiles WHERE customer_id=$1`
+
 // followState reads when the customer opened "关注" the last time and how
 // many accounts they follow.
 func (a *App) followState(ctx context.Context, customerID int64) (seen *time.Time, following, fans int, err error) {
-	err = a.DB.QueryRow(ctx, `SELECT follow_seen_at, following, followers FROM community_profiles WHERE customer_id=$1`, customerID).Scan(&seen, &following, &fans)
+	err = a.DB.QueryRow(ctx, followStateSQL, customerID).Scan(&seen, &following, &fans)
 	if isNoRows(err) {
 		return nil, 0, 0, nil
 	}
@@ -563,14 +578,22 @@ func (a *App) FollowingStrip(ctx context.Context, customerID int64) (*FollowStri
 	if err != nil {
 		return nil, err
 	}
-	seen, following, fans, err := a.followState(ctx, customerID)
-	if err != nil {
+	var seen *time.Time
+	var fs []*followedAccount
+	b := &pgx.Batch{}
+	b.Queue(followStateSQL, customerID).QueryRow(func(r pgx.Row) error {
+		err := r.Scan(&seen, &out.Following, &out.Fans)
+		if isNoRows(err) {
+			return nil
+		}
+		return err
+	})
+	askFollowed(b, customerID, &fs)
+	if err := a.DB.SendBatch(ctx, b).Close(); err != nil {
 		return nil, err
 	}
-	out.Following, out.Fans = following, fans
-	fs, err := a.followedOf(ctx, customerID)
-	if err != nil || len(fs) == 0 {
-		return out, err
+	if len(fs) == 0 {
+		return out, nil
 	}
 	people, month, brands := followedIDs(fs)
 	since := time.Now().AddDate(0, 0, -rules.FeedDays)

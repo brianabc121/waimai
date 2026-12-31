@@ -11,6 +11,7 @@ import { EXPERIENCE, HIRE_LANGS, JOB_KINDS, PAY_UNITS, catIcon, catName, gigText
 import { shortPlace } from '../../mall'
 import { money } from '../../moneyFmt'
 import { createPersonJob, editPersonJob, personHireCheck, personHireError, type PersonHireForm, type PersonJobIn } from '../../personHire'
+import '../../market' // the word for a picture that did not go up
 import { postPhoto } from '../../plaza'
 import PlacePicker from '../PlacePicker.vue'
 import type { Picked } from '../../picked'

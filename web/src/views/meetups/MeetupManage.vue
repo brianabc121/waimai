@@ -16,10 +16,11 @@ import { useRouter } from 'vue-router'
 import { t } from '../../i18n'
 import { tick } from '../../tick'
 import {
-  MEETUP_GROUP_HOURS, cancelMeetup, countText, decideMeetupGroupAsk, extendMeetup, goAnyway, leftText, meetupDecide, meetupError, meetupGroupAsks,
+  MEETUP_GROUP_HOURS, cancelMeetup, countText, decideMeetupGroupAsk, extendMeetup, goAnyway, leftText, meetupDecide, meetupGroupAsks,
   meetupGroupPeople, meetupPage, meetupPeople, meetupSeriesDo, newMeetupLink, ownMeetup, phaseText, progressText, setMeetupCheckin, setMeetupGroup, spanText,
   whenText, type MeetupGroupPeople, type MeetupGroupPerson, type MeetupPage, type MeetupPerson,
 } from '../../meetups'
+import { meetupError } from '../../meetupError'
 import { removeOwnMember, type OwnRequest } from '../../ownGroups'
 import { whenShort } from '../../groups'
 import { avatarOf } from '../../posts'

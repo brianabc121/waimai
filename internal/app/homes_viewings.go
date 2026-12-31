@@ -665,38 +665,32 @@ type HouseSeen struct {
 }
 
 func houseSeenOf(ctx context.Context, q Querier, houseID int64) (*HouseSeen, error) {
-	rows, err := q.Query(ctx, `SELECT f.answer, f.differs, f.note, f.reply, f.created_at, coalesce(nullif(c.nickname, ''), '食客')
+	out := &HouseSeen{}
+	// how many of all of them, not of those read (review bea0966 B51c-18)
+	rows, err := q.Query(ctx, `SELECT f.answer, f.differs, f.note, f.reply, f.created_at, coalesce(nullif(c.nickname, ''), '食客'),
+			count(*) OVER (), count(*) FILTER (WHERE f.answer='same') OVER ()
 		FROM house_feedback f JOIN customers c ON c.id = f.customer_id WHERE f.house_id=$1 AND f.answer IN ('same', 'differs')
 		ORDER BY f.created_at DESC LIMIT 50`, houseID)
 	if err != nil {
 		return nil, err
 	}
-	said, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (*HouseSaid, error) {
+	out.Said, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (*HouseSaid, error) {
 		s := &HouseSaid{}
 		var name string
-		err := r.Scan(&s.Answer, &s.Differs, &s.Note, &s.Reply, &s.At, &name)
+		err := r.Scan(&s.Answer, &s.Differs, &s.Note, &s.Reply, &s.At, &name, &out.Total, &out.Same)
 		if rs := []rune(name); len(rs) > 0 {
 			s.Who = string(rs[0])
 		}
 		return s, err
 	})
-	if err != nil {
-		return nil, err
-	}
-	// of all of them, not of those read (review bea0966 B51c-18)
-	out := &HouseSeen{Said: said}
-	err = q.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE answer='same') FROM house_feedback WHERE house_id=$1 AND answer IN ('same', 'differs')`, houseID).
-		Scan(&out.Total, &out.Same)
 	return out, err
 }
 
-// houseListerMissed says whether a lister did not come to two visits they
+// houseListerMissedSQL: whether the lister $1 did not come to two visits they
 // confirmed in 30 days (FY38: "发布人最近爽约过").
-func houseListerMissed(ctx context.Context, q Querier, col string, who int64) (bool, error) {
-	var n int
-	err := q.QueryRow(ctx, `SELECT count(*) FROM house_feedback f JOIN house_listings h ON h.id = f.house_id
-		WHERE h.`+col+`=$1 AND f.answer='missed' AND f.missed='they' AND f.created_at > now() - interval '30 days'`, who).Scan(&n)
-	return n >= 2, err
+func houseListerMissedSQL(col string) string {
+	return `(SELECT count(*) >= 2 FROM house_feedback f JOIN house_listings h ON h.id = f.house_id
+		WHERE h.` + col + ` = $1 AND f.answer='missed' AND f.missed='they' AND f.created_at > now() - interval '30 days')`
 }
 
 // ---- 有人说已经租出了 (FY50) ----

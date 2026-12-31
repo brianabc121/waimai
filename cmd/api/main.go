@@ -89,11 +89,18 @@ func main() {
 			defer close(themeDone)
 			server.ThemeStats.Run(ctx)
 		}()
+		// how often entries and jobs were opened (docs/PLAZA_CHANNELS_PERF_DESIGN.md SP19)
+		viewsDone := make(chan struct{})
+		go func() {
+			defer close(viewsDone)
+			a.RunViews(ctx, log.Printf)
+		}()
 		server.Metrics.Run(ctx)
 		<-geoDone
 		<-openDone
 		<-hookDone
 		<-themeDone
+		<-viewsDone
 	}()
 
 	srv := &http.Server{Addr: cfg.Addr, Handler: server.Router(), ReadHeaderTimeout: 10 * time.Second}

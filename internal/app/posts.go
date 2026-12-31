@@ -1160,11 +1160,64 @@ func (a *App) postTalkOf(ctx context.Context, v PostViewer, ids []int64, all boo
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	t.comments, t.folded, err = a.postComments(ctx, v, ids, all)
+	if t.comments, err = a.postComments(ctx, v, ids, all); err != nil {
+		return nil, err
+	}
+	t.folded = map[int64]int{}
+	return t, rowsEach(ctx, a.DB, `SELECT post_id, count(*) FROM post_comments WHERE post_id = ANY($1) AND `+postFoldedSQL+` GROUP BY post_id`,
+		[]any{ids}, func(r pgx.Rows) error {
+			var id int64
+			var n int
+			if err := r.Scan(&id, &n); err != nil {
+				return err
+			}
+			t.folded[id] = n
+			return nil
+		})
+}
+
+// postFoldedSQL: a comment out but folded by the store.
+const postFoldedSQL = `status = 'published' AND store_folded_at IS NOT NULL`
+
+// postUnder is the post under a page that is about something else, an entry's
+// or a meetup's: its comments, how many are folded, and whether the reader
+// likes it. Who wrote it, who likes it, who keeps it and whether the reader
+// follows its writer are on the post's own page (SP19). sees says whether the
+// page shows it at all; hidden: its writer's community is off, or one of the
+// two blocked the other. nil: it does not.
+func (a *App) postUnder(ctx context.Context, v PostViewer, id int64, sees func(p *postRow, hidden bool) bool) (*FeedPost, error) {
+	rows, err := a.DB.Query(ctx, `SELECT `+postCols+` FROM posts p WHERE p.id=$1`, id)
 	if err != nil {
 		return nil, err
 	}
-	return t, nil
+	p, err := pgx.CollectExactlyOneRow(rows, scanPost)
+	if isNoRows(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var hidden bool
+	if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM post_likes WHERE post_id=$1 AND customer_id=$2),
+			(SELECT count(*) FROM post_comments WHERE post_id=$1 AND `+postFoldedSQL+`),
+			EXISTS (SELECT 1 FROM community_profiles WHERE customer_id=$3 AND off_at IS NOT NULL)
+				OR EXISTS (SELECT 1 FROM customer_blocks WHERE (customer_id=$2 AND blocked_id=$3) OR (customer_id=$3 AND blocked_id=$2))`,
+		id, v.CustomerID, p.customerID).Scan(&p.Liked, &p.Folded, &hidden); err != nil {
+		return nil, err
+	}
+	if !sees(p, hidden) {
+		return nil, nil
+	}
+	said, err := a.postComments(ctx, v, []int64{id}, true)
+	if err != nil {
+		return nil, err
+	}
+	p.Shown, p.Cards, p.Likers = said[id], []CardView{}, []string{}
+	if p.Shown == nil {
+		p.Shown = []PostComment{}
+	}
+	p.Mine = v.CustomerID != 0 && p.customerID == v.CustomerID
+	return &p.FeedPost, nil
 }
 
 func (a *App) dressAs(ctx context.Context, v PostViewer, ps []*postRow, how postDress) error {
@@ -1289,7 +1342,7 @@ func (a *App) dressAs(ctx context.Context, v PostViewer, ps []*postRow, how post
 // postComments reads the comments of posts in the order written: the first
 // few of each, or all of them. A reader sees their own comments waiting
 // ("审核中"); a store's back office sees those it folded among the rest.
-func (a *App) postComments(ctx context.Context, v PostViewer, postIDs []int64, all bool) (map[int64][]PostComment, map[int64]int, error) {
+func (a *App) postComments(ctx context.Context, v PostViewer, postIDs []int64, all bool) (map[int64][]PostComment, error) {
 	limit := postShownComments
 	if all {
 		limit = 500
@@ -1304,7 +1357,7 @@ func (a *App) postComments(ctx context.Context, v PostViewer, postIDs []int64, a
 				WHERE (k.customer_id = $2 AND k.blocked_id = c.customer_id) OR (k.customer_id = c.customer_id AND k.blocked_id = $2)))) c
 		WHERE n <= $4 ORDER BY post_id, id`, postIDs, v.CustomerID, v.BranchID != 0 || v.Platform || all, limit, v.Platform)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	type raw struct {
 		PostComment
@@ -1317,7 +1370,7 @@ func (a *App) postComments(ctx context.Context, v PostViewer, postIDs []int64, a
 		if err := rows.Scan(&c.ID, &c.PostID, &c.ParentID, &c.replyTo, &c.Author.Kind, &c.CustomerID, &c.brandID, &c.Body, &c.Lang,
 			&c.Status, &c.Folded, &c.At, &c.VideoAt); err != nil {
 			rows.Close()
-			return nil, nil, err
+			return nil, err
 		}
 		if c.brandID != 0 {
 			brands = append(brands, c.brandID)
@@ -1328,7 +1381,7 @@ func (a *App) postComments(ctx context.Context, v PostViewer, postIDs []int64, a
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	// the names of those answered
 	var replyIDs []int64
@@ -1341,13 +1394,13 @@ func (a *App) postComments(ctx context.Context, v PostViewer, postIDs []int64, a
 	if len(replyIDs) > 0 {
 		rows, err := a.DB.Query(ctx, `SELECT id, coalesce(brand_id, 0), coalesce(customer_id, 0) FROM post_comments WHERE id = ANY($1)`, replyIDs)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		for rows.Next() {
 			var id, b, c int64
 			if err := rows.Scan(&id, &b, &c); err != nil {
 				rows.Close()
-				return nil, nil, err
+				return nil, err
 			}
 			replyWho[id] = [2]int64{b, c}
 			if b != 0 {
@@ -1358,16 +1411,16 @@ func (a *App) postComments(ctx context.Context, v PostViewer, postIDs []int64, a
 		}
 		rows.Close()
 		if err := rows.Err(); err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 	}
 	bf, err := brandFaces(ctx, a.DB, brands)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	cf, err := customerFaces(ctx, a.DB, people)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	out := map[int64][]PostComment{}
 	for _, c := range list {
@@ -1386,22 +1439,7 @@ func (a *App) postComments(ctx context.Context, v PostViewer, postIDs []int64, a
 		c.Mine = v.CustomerID != 0 && c.CustomerID == v.CustomerID
 		out[c.PostID] = append(out[c.PostID], c.PostComment)
 	}
-	folded := map[int64]int{}
-	rows, err = a.DB.Query(ctx, `SELECT post_id, count(*) FROM post_comments WHERE post_id = ANY($1) AND status = 'published'
-		AND store_folded_at IS NOT NULL GROUP BY post_id`, postIDs)
-	if err != nil {
-		return nil, nil, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var id int64
-		var n int
-		if err := rows.Scan(&id, &n); err != nil {
-			return nil, nil, err
-		}
-		folded[id] = n
-	}
-	return out, folded, rows.Err()
+	return out, nil
 }
 
 // FeedPage is a page of posts.
@@ -1817,7 +1855,7 @@ func (a *App) StorePostComments(ctx context.Context, branchID, postID int64) ([]
 	if !ok {
 		return nil, errPostNotFound
 	}
-	m, _, err := a.postComments(ctx, PostViewer{BranchID: branchID}, []int64{postID}, true)
+	m, err := a.postComments(ctx, PostViewer{BranchID: branchID}, []int64{postID}, true)
 	if err != nil {
 		return nil, err
 	}
