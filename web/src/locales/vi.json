@@ -17394,8 +17394,6 @@
  "hc.sh.ok": "Đúng",
  "hc.sh.bags": "{n} túi",
  "hc.sh.only_assign": "Chỉ giao việc thì không cần nhập: tài xế nhập khi lấy hàng",
- "hc.sh.cr": "Phiếu trên túi",
- "hc.sh.cr_sub": "3 số cuối của mã đơn",
  "hc.st.bad": "Số của {seq} không đúng: xem lại 3 số lớn trên phiếu",
  "hc.st.rider": "Đây là phiếu của {other} (đã giao cho {name}), không phải {seq}",
  "hc.st.none": "Đây là phiếu của {other} (chưa có tài xế), không phải {seq}",

@@ -61,7 +61,7 @@ const ready = await call('POST', `/kitchen/orders/${o.id}/pack`, { bags: 1, mani
 expect(ready.status === 200, 'packed: ' + JSON.stringify(ready.body))
 o = (await call('GET', `/merchant/orders/${o.id}`)).body
 const handed = o.cash_due ?? o.due
-const out = await call('POST', `/merchant/orders/${o.id}/courier`, { service: 'Lalamove', rider: 'Rico', fee: 0, due: handed, check_digits: o.order_no.slice(-3) })
+const out = await call('POST', `/merchant/orders/${o.id}/courier`, { service: 'Lalamove', rider: 'Rico', fee: 0, due: handed })
 expect(out.status === 200 && out.body.payment_status === 'paid' && !out.body.courier_over, 'with the courier, paid, nothing too much: ' + JSON.stringify(out.body).slice(0, 300))
 o = out.body
 step(`${o.public_no} left with a courier that handed over ${amt(handed)}`)

@@ -45,13 +45,6 @@ func checkedHandoff(a *app.App, ctx context.Context, orderID int64, actor app.Ac
 	return a.StaffHandoffChecked(ctx, orderID, ticketTail(a, ctx, orderID), actor)
 }
 
-// checkedCourier is the staff handing an order to a courier after typing
-// the last 3 digits on its bag's ticket (§6.1).
-func checkedCourier(a *app.App, ctx context.Context, orderID int64, in app.CourierInput, actor app.Actor) (*app.Order, error) {
-	in.CheckDigits = ticketTail(a, ctx, orderID)
-	return a.HandToCourier(ctx, orderID, in, actor)
-}
-
 func tailOf(o *app.Order) string { return o.OrderNo[len(o.OrderNo)-3:] }
 
 // notTail is 3 digits that end none of these orders' numbers.
@@ -691,4 +684,44 @@ func TestHandoffCheckStaff(t *testing.T) {
 	if w.FulfillmentStatus != "out_for_delivery" {
 		t.Fatalf("with the check off: %s", w.FulfillmentStatus)
 	}
+}
+
+// 交外部跑腿不用核对 (brian 2026-12-31, docs/HANDOFF_CHECK_DESIGN.md §16):
+// the courier the store called knows nothing of the ticket's 3 digits. With
+// the check on, an order handed to a courier goes without them and no try is
+// kept; the store's own riders still type them.
+func TestHandoffCheckCourierFree(t *testing.T) {
+	a, ctx := need(t), context.Background()
+	s := newStore(t, true)
+	o := s.packedFree(t)
+	checked(t, "courier free: packed", o.ID)
+	b, err := a.Dispatch(ctx, s.branchID)
+	noErr(t, err)
+	if !b.HandoffCheck {
+		t.Fatal("the store checks the ticket (the default)")
+	}
+	o, err = a.HandToCourier(ctx, o.ID, app.CourierInput{Service: "Lalamove", Rider: "Rico"}, s.staff)
+	noErr(t, err)
+	if o.FulfillmentStatus != "out_for_delivery" || o.Delivery != nil {
+		t.Fatalf("with the courier, no digits typed: %s %+v", o.FulfillmentStatus, o.Delivery)
+	}
+	if n, _ := checks(t, o.ID); n != 0 {
+		t.Fatalf("no try kept for a courier's bag: %d", n)
+	}
+	var lines int
+	noErr(t, a.DB.QueryRow(ctx, `SELECT count(*) FROM audit_logs WHERE order_id=$1 AND action LIKE 'handoff.check%'`, o.ID).Scan(&lines))
+	if lines != 0 {
+		t.Fatalf("no check on the order's record: %d lines", lines)
+	}
+	checked(t, "courier free: with the courier", o.ID)
+	o, err = a.CourierDone(ctx, o.ID, s.staff)
+	noErr(t, err)
+	checked(t, "courier free: delivered by the courier", o.ID)
+
+	// the store's own rider still types them
+	r := s.packedApart(t, s.rider1, o)
+	_, err = a.StaffHandoff(ctx, r.ID, s.staff)
+	wantCode(t, err, "CHECK_REQUIRED")
+	_, err = a.RiderPickup(ctx, r.Delivery.ID, s.rider1)
+	wantCode(t, err, "CHECK_REQUIRED")
 }

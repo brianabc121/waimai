@@ -85,7 +85,7 @@ func (a *App) BatchAssign(ctx context.Context, branchID int64, idemKey string, i
 		for i, p := range picks {
 			checks[i] = checkPick{OrderID: p.ID, Typed: p.CheckDigits}
 		}
-		if err := a.staffCheck(ctx, checks, in.RiderID, false, actor); err != nil {
+		if err := a.staffCheck(ctx, checks, in.RiderID, actor); err != nil {
 			return nil, err
 		}
 	}

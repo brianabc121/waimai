@@ -17395,8 +17395,6 @@
 "hc.sh.ok":"對了",
 "hc.sh.bags":"{n} 袋",
 "hc.sh.only_assign":"只派單不出發不用輸，騎手取餐時輸",
-"hc.sh.cr":"袋子上的小票",
-"hc.sh.cr_sub":"訂單編號後 3 位",
 "hc.st.bad":"{seq} 的號碼不對，再看一下小票上大字的 3 位",
 "hc.st.rider":"這是 {other} 的小票（派給了 {name}），不是 {seq}",
 "hc.st.none":"這是 {other} 的小票（還沒派騎手），不是 {seq}",

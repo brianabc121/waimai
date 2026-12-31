@@ -17394,8 +17394,6 @@
  "hc.sh.ok": "Correcto",
  "hc.sh.bags": "{n} bolsas",
  "hc.sh.only_assign": "Asignar sin salir no pide dígitos: el repartidor los escribe al recoger",
- "hc.sh.cr": "El ticket de la bolsa",
- "hc.sh.cr_sub": "Últimos 3 dígitos del n.º de pedido",
  "hc.st.bad": "Dígitos incorrectos para {seq}: mira otra vez los 3 dígitos grandes del ticket",
  "hc.st.rider": "Es el ticket de {other} (asignado a {name}), no de {seq}",
  "hc.st.none": "Es el ticket de {other} (aún sin repartidor), no de {seq}",

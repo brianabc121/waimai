@@ -758,32 +758,27 @@ func errCheckWait(until *time.Time) error {
 		map[string]any{"wait_until": until})
 }
 
-// staffCheck checks the digits staff typed from the bags they hand over
-// (§6.1, Q3): to a rider (rider: the one they go to, 0 the order's own) or
-// to an outside courier. An order that needs no check passes: not a
-// delivery of goods of a store that checks, not packed and waiting at the
-// counter, already checked by the rider it goes to, or one the hand-over
-// itself refuses (no rider yet, a rider when it goes with a courier).
+// staffCheck checks the digits staff typed from the bags they hand to a
+// rider (§6.1, Q3; rider: the one they go to, 0 the order's own). A bag
+// handed to an outside courier is not checked (brian 2026-12-31, §16). An
+// order that needs no check passes: not a delivery of goods of a store that
+// checks, not packed and waiting at the counter, already checked by the
+// rider it goes to, or one the hand-over itself refuses (no rider yet).
 //
 // Missing digits are CHECK_REQUIRED, naming the orders to type them for;
 // wrong ones CHECK_WRONG, naming the order and, at the back office, whose
 // bag it is (an open API key is told no more than wrong, §6.1); someone
 // waiting after checkTries wrong tries is CHECK_WAIT. Every try is kept,
 // right ones as the order's "核对小票通过".
-func (a *App) staffCheck(ctx context.Context, picks []checkPick, rider int64, courier bool, actor Actor) error {
-	how := toRider
-	if courier {
-		how = toCourier
-	}
-	return a.staffCheckAs(ctx, picks, rider, how, actor)
+func (a *App) staffCheck(ctx context.Context, picks []checkPick, rider int64, actor Actor) error {
+	return a.staffCheckAs(ctx, picks, rider, toRider, actor)
 }
 
 // what staff check a bag for
 type checkHow int
 
 const (
-	toRider   checkHow = iota // the hand-over to a rider
-	toCourier                 // the hand-over to an outside courier
+	toRider checkHow = iota // the hand-over to a rider
 	// one row of the desk's sheet, before the hand-over is sent (§6.1, 图
 	// 05): the try is kept, nothing else is done
 	sheetRow
@@ -805,7 +800,6 @@ func (a *App) staffCheckAs(ctx context.Context, picks []checkPick, rider int64, 
 	if len(picks) == 0 {
 		return nil
 	}
-	courier := how == toCourier
 	ids := make([]int64, len(picks))
 	typed := map[int64]string{}
 	for i, p := range picks {
@@ -831,11 +825,9 @@ func (a *App) staffCheckAs(ctx context.Context, picks []checkPick, rider int64, 
 		switch {
 		case how == sheetRow:
 			// every bag waiting at the counter is looked at
-		case courier && n.taskID != 0:
-			return nil // a rider of the store has it: the courier hand-over says so
-		case !courier && rider == 0 && n.taskID == 0:
+		case rider == 0 && n.taskID == 0:
 			return nil // no rider yet: the hand-over says so
-		case !courier && n.checked && (rider == 0 || rider == taskRider):
+		case n.checked && (rider == 0 || rider == taskRider):
 			return nil // the rider it goes to checked it already
 		}
 		n.tail, n.typed = noTail(no), typed[n.OrderID]

@@ -1,6 +1,7 @@
 // 出发前核对订单号 for the staff (docs/HANDOFF_CHECK_DESIGN.md §6.1, Q3, 图
-// 05): handing a delivery to its rider ("交给骑手", "派单并出发") or to a
-// courier, whoever does it types the last 3 digits on the bag's ticket. The
+// 05): handing a delivery to its rider ("交给骑手", "派单并出发"), whoever
+// does it types the last 3 digits on the bag's ticket (an outside courier's
+// bag is not checked: brian 2026-12-31, §16). The
 // hand-over is sent without digits first; when the server asks for them
 // (CHECK_REQUIRED, naming the orders) a sheet opens, a row for each bag, each
 // row checked as it is typed (POST /merchant/orders/:id/check), and "出发"
@@ -21,8 +22,6 @@ extend({
   'hc.sh.ok': ['对了', 'Right'],
   'hc.sh.bags': ['{n} 袋', '{n} bags'],
   'hc.sh.only_assign': ['只派单不出发不用输，骑手取餐时输', 'Assigning without sending needs no digits: the rider types them at pickup'],
-  'hc.sh.cr': ['袋子上的小票', "The bag's ticket"],
-  'hc.sh.cr_sub': ['订单编号后 3 位', 'Last 3 digits of the order no.'],
   'hc.st.bad': ['{seq} 的号码不对，再看一下小票上大字的 3 位', 'Wrong digits for {seq}: look again at the 3 big digits on the ticket'],
   'hc.st.rider': ['这是 {other} 的小票（派给了 {name}），不是 {seq}', 'That is the ticket of {other} (given to {name}), not {seq}'],
   'hc.st.none': ['这是 {other} 的小票（还没派骑手），不是 {seq}', 'That is the ticket of {other} (no rider yet), not {seq}'],

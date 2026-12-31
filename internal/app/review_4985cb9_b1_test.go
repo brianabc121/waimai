@@ -33,7 +33,7 @@ func TestPricingSamplePSS7_CourierNothingDue(t *testing.T) {
 			o.Totals.RoundOff, o.PaymentStatus, o.Due)
 	}
 	checked(t, "PS-S7 treated", o.ID)
-	o, err = checkedCourier(a, ctx, o.ID, lalamove("Rico", 9000), p.staff)
+	o, err = a.HandToCourier(ctx, o.ID, lalamove("Rico", 9000), p.staff)
 	noErr(t, err)
 	checked(t, "PS-S7 with the courier", o.ID)
 	// delivered by the courier: paid, nothing taken (it was NOT_PAID)
@@ -110,7 +110,7 @@ func TestReview4985CourierOfAClosedOrder(t *testing.T) {
 	o, err = a.Accept(ctx, o.ID, 0, p.staff)
 	noErr(t, err)
 	o = p.packed(t, o)
-	o, err = checkedCourier(a, ctx, o.ID, lalamove("Rico", 9000), p.staff)
+	o, err = a.HandToCourier(ctx, o.ID, lalamove("Rico", 9000), p.staff)
 	noErr(t, err)
 	checked(t, "C-5 with the courier", o.ID)
 
