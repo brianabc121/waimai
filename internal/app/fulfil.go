@@ -1596,6 +1596,10 @@ func (a *App) Redeliver(ctx context.Context, orderID, riderID int64, actor Actor
 		if o.Acceptance != "accepted" || o.Fulfillment != "delivery_failed" {
 			return ErrInvalidState("only a failed delivery can be sent out again")
 		}
+		// an outside courier is booked for it (docs/COURIER_PICKUP_DESIGN.md §4)
+		if err := courierBookedTx(ctx, tx, o.ID); err != nil {
+			return err
+		}
 		var ok bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM staff_posts p JOIN users u ON u.id = p.user_id
 			WHERE p.user_id=$1 AND p.branch_id=$2 AND p.kind='rider' AND u.active)`, riderID, o.BranchID).Scan(&ok); err != nil {

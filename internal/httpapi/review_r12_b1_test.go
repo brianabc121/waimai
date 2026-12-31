@@ -157,7 +157,7 @@ func TestReviewR12B1DrawerExportsAddUp(t *testing.T) {
 	base := fmt.Sprintf("/merchant/orders/%d", id)
 	desk.want(200, "", "POST", base+"/accept", map[string]any{})
 	packed(t, id)
-	desk.want(200, "", "POST", base+"/courier", map[string]any{"service": "Lalamove", "rider": "Rico", "fee": 0,
+	desk.want(200, "", "POST", base+"/courier", map[string]any{"service": "Lalamove", "rider": "Rico", "fee": 0, "hand": true,
 		"check_digits": ticketTail(a, ctx, id), "due": 11900})
 	owner.want(200, "", "POST", base+"/details", map[string]any{"address_line": "2 Near Rd", "zone_id": near, "delivery_fee": 2000,
 		"reason": "call"}, "Idempotency-Key", uniq("k"))

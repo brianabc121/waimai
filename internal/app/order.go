@@ -469,6 +469,10 @@ type Order struct {
 	// order is a failed delivery and the failure is the courier's (no rider
 	// task failed: the rider's is in Delivery).
 	CourierFail *CourierFailInfo `json:"courier_fail,omitempty"`
+	// Courier is the outside courier booked for the order or on the way
+	// with it (docs/COURIER_PICKUP_DESIGN.md §5, §10): who comes for the bag,
+	// for the packer to know. The store's pages only.
+	Courier *CourierJob `json:"courier,omitempty"`
 	// Swap is the order's latest change of rider on the road; Trouble the
 	// breakdown of the rider carrying it, not dealt with yet
 	// (docs/RIDER_SWAP_DESIGN.md §4.2, §4.7).
@@ -832,6 +836,9 @@ func queryOrders(ctx context.Context, q Querier, where string, args ...any) ([]*
 	}
 
 	if err := loadCourierFails(ctx, q, orders); err != nil {
+		return nil, err
+	}
+	if err := loadCouriers(ctx, q, byID, ids); err != nil {
 		return nil, err
 	}
 	if err := loadSwaps(ctx, q, byID, ids); err != nil {
@@ -1460,14 +1467,14 @@ func (a *App) closeOrder(ctx context.Context, tx pgx.Tx, o *lockedOrder, status,
 	} else if !isNoRows(err) {
 		return err
 	}
-	// an outside courier on the way with it is called off with it: its fee
-	// stays as typed (PS5, review 4985cb9 C-5)
+	// an outside courier booked for it or on the way with it is called off
+	// with it: its fee stays as typed (PS5, review 4985cb9 C-5)
 	var by *int64
 	if actor.Type == "staff" && actor.ID != 0 {
 		by = &actor.ID
 	}
 	courier, err := tx.Exec(ctx, `UPDATE courier_jobs SET status='cancelled', ended_at=now(), ended_by=$2
-		WHERE order_id=$1 AND status='active'`, o.ID, by)
+		WHERE order_id=$1 AND status IN ('booked','active')`, o.ID, by)
 	if err != nil {
 		return err
 	}

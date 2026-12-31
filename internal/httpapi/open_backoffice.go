@@ -317,6 +317,7 @@ var keyMoneyRoutes = map[string]bool{
 	// an order sent with an outside courier: what the courier charged is
 	// written down (docs/DISPATCH_DESIGN.md PS5, PS6)
 	"POST /api/v1/merchant/orders/:id/courier":        true,
+	"POST /api/v1/merchant/orders/:id/courier/hand":   true,
 	"POST /api/v1/merchant/orders/:id/courier/done":   true,
 	"POST /api/v1/merchant/orders/:id/courier/cancel": true,
 	// a courier that brought it back gets what it paid back (SB1)

@@ -38,7 +38,7 @@ func TestCourierHandedOverTooMuchOverHTTP(t *testing.T) {
 	base := fmt.Sprintf("/merchant/orders/%d", id)
 	desk.want(200, "", "POST", base+"/accept", map[string]any{})
 	packed(t, id)
-	o := desk.want(200, "", "POST", base+"/courier", map[string]any{"service": "Lalamove", "rider": "Rico", "fee": 0,
+	o := desk.want(200, "", "POST", base+"/courier", map[string]any{"service": "Lalamove", "rider": "Rico", "fee": 0, "hand": true,
 		"check_digits": ticketTail(a, ctx, id), "due": 11900})
 	if o["payment_status"] != "paid" || totalOf(o) != float64(11900) || o["courier_over"] != float64(0) {
 		t.Fatalf("with the courier: %v %v, too much %v; hand-worked paid 119.00, nothing too much", o["payment_status"], totalOf(o),

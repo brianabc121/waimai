@@ -348,6 +348,9 @@ func customerView(o *app.Order) *app.Order {
 	if f := o.CourierFail; f != nil {
 		f.Service, f.Rider, f.Reason, f.FailedBy, f.Fee, f.RemindAt = "", "", "", "", 0, nil
 	}
+	// nor the courier booked for it or on the way: the customer's page has
+	// no courier (docs/COURIER_PICKUP_DESIGN.md §7)
+	o.Courier = nil
 	// the store's number of the day is a pickup number: a delivery's
 	// customer has no use for it (docs/ORDER_SEQ_DESIGN.md §5.3)
 	if o.ServiceType == "delivery" {
@@ -948,6 +951,11 @@ func kitchenView(o *app.Order) *app.Order {
 	o.CreditWanted, o.CreditVerifyID = 0, 0
 	if o.CourierFail != nil {
 		o.CourierFail.Fee = 0
+	}
+	// the courier booked for it: who comes for the bag (the kitchen's pass,
+	// docs/COURIER_PICKUP_DESIGN.md §6); none of the money
+	if o.Courier != nil {
+		o.Courier.Cash, o.Courier.PaidIn, o.Courier.Fee = 0, false, 0
 	}
 	// of a change of rider the kitchen sees that the order is made again:
 	// not the customer's address, the riders' numbers or the digits of the
@@ -2059,6 +2067,7 @@ func (s *Server) packOrder(c *gin.Context) {
 // contact details once the task is over.
 func riderView(o *app.Order) *app.Order {
 	o.Cash = nil
+	o.Courier = nil
 	// the digits a bag is taken over by are read off its ticket, never told
 	// to a rider's phone (review 21f1e0c B37-6)
 	if o.Swap != nil {

@@ -585,6 +585,7 @@ func (s *Server) myServiceDay(c *gin.Context) {
 // too, as the rider's does after a delivery (docs/SECURITY_REVIEW_NEW_MODULES.md R5).
 func workerView(o *app.Order) *app.Order {
 	o.CustomerPhone, o.ContactPhone = "", ""
+	o.Courier = nil
 	o.ContactWechat, o.ContactTelegram, o.ContactLine, o.ContactWhatsapp = "", "", "", ""
 	over := o.Service != nil && (o.Service.Status == "to_pay" || o.Service.Status == "done")
 	if over {

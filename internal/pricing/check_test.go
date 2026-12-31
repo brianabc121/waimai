@@ -1244,6 +1244,19 @@ func TestPricingCheckSamples(t *testing.T) {
 		{"PS-S19 其实是 GCash 转的，不凑整", Input{
 			Lines: []Line{{Key: "f", Amount: 25140}}, Fees: Fees{Delivery: 4900}},
 			want{total: 30040, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
+		// PS-S21 (rules PS5, PS13; docs/COURIER_PICKUP_DESIGN.md, brian 2026-12-31): a courier written
+		// down while E is cooking moves no price: 251.00 + 49.00 = 300.00. B 207.00 added on before the
+		// courier comes, no second delivery fee: 251 + 207 + 49 = 507.00, what it hands over then. H
+		// 207.00 + 49.00 = 256.00 paid by GCash, booked first and handed over: the same 256.00.
+		{"PS-S21 E 登记跑腿，还是 300", Input{
+			Lines: []Line{{Key: "f", Amount: 25100}}, Fees: Fees{Delivery: 4900}},
+			want{total: 30000, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
+		{"PS-S21 E 跑腿来之前加 B，交出时收 507", Input{
+			Lines: []Line{{Key: "f", Amount: 25100}, {Key: "b", Amount: 20700}}, Fees: Fees{Delivery: 4900}},
+			want{total: 50700, disc: []int64{0, 0}, svcs: []int64{0, 0}, taxs: []int64{0, 0}}},
+		{"PS-S21 H GCash 付清先登记再交，256", Input{
+			Lines: []Line{{Key: "b", Amount: 20700}}, Fees: Fees{Delivery: 4900}},
+			want{total: 25600, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
 		// SJ-S9 (rules SJ35, SJ45, SJ47, P6; review d70f746 B43-3): a run paid first, 15.00 of
 		// delivery each. D 150.00 + 90.00 + 15.00 = 255.00; E 180.00 + 15.00 = 195.00, the 50.00 of
 		// balance it takes moves no price; F and G 150.00 + 15.00 = 165.00 each.
