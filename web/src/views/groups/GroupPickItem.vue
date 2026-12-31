@@ -44,7 +44,7 @@ const perkLine = computed(() => {
         <i v-if="pinned" class="gpi-pin">{{ t('gh.pinned') }}</i>
       </div>
       <p v-if="m.reply" class="gpi-quote" data-testid="gh-pick-quote">{{ m.reply.name }}：{{ quoteLine(m.reply) }}</p>
-      <div v-if="m.kind === 'image' && m.image" class="gpi-img"><button type="button" @click="emit('chat')"><img :src="groupImageUrl(m.image)" :alt="t('grp.kind_image')" loading="lazy" /></button></div>
+      <div v-if="m.kind === 'image' && m.image" class="gpi-img"><button type="button" @click="emit('chat')"><img v-small="250" :src="groupImageUrl(m.image)" :alt="t('grp.kind_image')" loading="lazy" /></button></div>
       <div v-else-if="m.kind === 'sticker'" class="gpi-stk"><StickerMsg :id="Number(m.body)" :side="side" :mine="false" /></div>
       <CardMessage v-else-if="m.kind === 'cards' && refs.length" class="gpi-cards" :refs="refs" :views="views" viewer="customer" :mine="false" @go="v => emit('card', v)" @claim="emit('chat')" />
       <div v-else-if="m.kind === 'perk'" class="gpi-perk"><p v-if="m.body">{{ m.body }}</p><b v-if="perkLine">{{ perkLine }}</b></div>

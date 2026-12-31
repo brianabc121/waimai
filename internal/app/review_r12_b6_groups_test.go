@@ -254,7 +254,7 @@ func TestReviewR12B6FilesOfAClosedGroup(t *testing.T) {
 	noErr(t, a.LeaveGroup(ctx, cat, gid))
 	noErr(t, a.DissolveOwnGroup(ctx, ann, gid))
 	opens := func(who int64) (bool, bool) {
-		_, e1 := a.GroupImageFor(ctx, img.Token, app.FileViewer{CustomerID: who})
+		_, e1 := a.GroupImageFor(ctx, img.Token, app.FileViewer{CustomerID: who}, false)
 		_, e2 := a.OpenChatMediaFor(ctx, voice, app.FileViewer{CustomerID: who})
 		// (the recording is a stand-in, kept unsealed: past the door it says so)
 		return e1 == nil, codeOf(e2) != "NOT_FOUND"

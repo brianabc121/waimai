@@ -205,7 +205,7 @@ function readLine(m: Line): string {
           <div v-for="m in detail.messages" :key="m.id" class="ax-msg" :class="[m.sender, { bot: m.bot, lit: lit === m.id }]" data-testid="ax-msg" :data-sender="m.sender" :data-bot="m.bot || null" :data-msg-id="m.id">
             <div class="bub"><LinkText v-if="m.kind === 'text'" :text="m.body" orders /><span v-else-if="m.kind === 'system'">{{ m.body }}</span>
               <span v-else-if="m.kind === 'quick'" data-testid="ax-quick">{{ t('ch.q.' + m.body) }}</span>
-              <a v-else-if="m.kind === 'image'" :href="m.body" target="_blank" rel="noopener" data-testid="ax-image"><img :src="m.body" alt="" @error="m.kind = 'system'; m.body = t('ax.img_gone')" /></a>
+              <a v-else-if="m.kind === 'image'" :href="m.body" target="_blank" rel="noopener" data-testid="ax-image"><img v-small.asis :src="m.body" alt="" @error="m.kind = 'system'; m.body = t('ax.img_gone')" /></a>
               <CardMessage v-else-if="m.kind === 'cards' && m.cards?.length" :refs="m.cards" :views="views" :info="m.msg ? infos[m.msg] : undefined" viewer="platform" :mine="m.sender === 'store'" small data-testid="ax-cards" />
               <audio v-else-if="m.kind === 'voice'" class="ax-audio" :src="m.body" controls preload="none" data-testid="ax-voice"></audio>
               <video v-else-if="m.kind === 'video'" class="ax-video" :src="m.body" :poster="m.body + '/poster'" controls playsinline preload="none" data-testid="ax-video"></video>

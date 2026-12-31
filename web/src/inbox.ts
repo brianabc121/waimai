@@ -6,14 +6,15 @@ import { get, post, put } from './api'
 import { extend, t, pick, intlTag } from './i18n'
 import { lastLine, lastTick, type ChatThread } from './chat'
 import { riderLastLine, type RiderChatCard } from './riderChat'
-import { groupLastLine, type MyGroup } from './groups'
-import { dealLast, phaseName, type DealRow } from './market'
+import type { MyGroup } from './groups'
+import type { DealRow } from './market'
 import './homesNav' // a home's conversation
-import { dmLast, dmPath, type DMRow } from './dm'
-import { ypChatPath, type YpChatRow } from './yp'
-import { ypChatLast } from './ypChat'
-import { opsChatLast, opsChatPath, type OpsChatRow } from './opsChat'
-import { brandName, statusName, type MyApplication } from './jobs'
+import type { DMRow } from './dm'
+import type { YpChatRow } from './yp'
+import type { OpsChatRow } from './opsChat'
+import type { MyApplication } from './jobs'
+// what the other channels say of their conversations: not from their own files, whose words are many
+import { brandName, dealLast, dmPath, groupLastLine, opsChatPath, phaseName, statusName, talkLast, ypChatPath } from './im/rowTalk'
 import type { HiringConv } from './personHire'
 import { messageText, type Message } from './views/me/me'
 import './views/me/messageStrings' // the texts of the notices messageText reads: here and not in me.ts, see there
@@ -95,14 +96,12 @@ export function rowLast(r: InboxRow): string {
     case 'store': case 'support': return r.store ? lastLine(r.store, 'customer') : ''
     case 'rider': return r.rider ? riderLastLine(r.rider, 'customer') : ''
     case 'group': return r.group ? groupLastLine(r.group.last_kind, r.group.last_text) : ''
-    case 'deal': return !r.deal ? '' : r.deal.last_text === '[recalled]' ? t(r.deal.last_sender === 'me' ? 'ix.recalled_me' : 'ix.recalled_them')
-      : (r.deal.last_sender === 'me' ? t('ch.you') : '') + dealLast(r.deal.last_text)
+    case 'deal': return r.deal ? talkLast(r.deal) : ''
     case 'job': return dealLast(r.job?.last_text ?? '')
-    case 'hiring': return !r.hiring ? '' : r.hiring.last_text === '[recalled]' ? t(r.hiring.last_sender === 'me' ? 'ix.recalled_me' : 'ix.recalled_them')
-      : (r.hiring.last_sender === 'me' ? t('ch.you') : '') + dealLast(r.hiring.last_text)
-    case 'dm': return r.dm ? dmLast(r.dm) : ''
-    case 'yp': return r.yp ? ypChatLast(r.yp) : ''
-    case 'ops': return r.ops ? opsChatLast(r.ops) : ''
+    case 'hiring': return r.hiring ? talkLast(r.hiring) : ''
+    case 'dm': return r.dm ? talkLast(r.dm) : ''
+    case 'yp': return r.yp ? talkLast(r.yp) : ''
+    case 'ops': return r.ops ? talkLast(r.ops) : ''
     case 'notices': return r.notice ? messageText(r.notice).title : ''
   }
 }

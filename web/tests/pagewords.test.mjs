@@ -53,3 +53,16 @@ test('a page with parts that come later has its own words', () => {
   }
   assert.deepEqual([...new Set(missing)], [])
 })
+
+// The inbox comes down without the channels whose conversations it lists
+// (docs/IM_PERF_DESIGN.md LT14), and yet has the words of their lines.
+test('the inbox comes without the channels, and with their words', () => {
+  const has = broughtBy(join(src, 'views/im/InboxView.vue')), all = new Set([...has.keys(), ...everywhere.keys()])
+  const channels = ['yp', 'jobs', 'market', 'homes', 'groups', 'ownGroups', 'posts', 'plaza', 'news', 'mall', 'maps', 'dm', 'opsChat'].filter(f => all.has(join(src, f + '.ts')))
+  assert.deepEqual(channels, [])
+  // what the dictionary's own file says of an import's errors, and what a conversation says of a home's visit: said elsewhere
+  const elsewhere = [/^i18n\.ts ie\./, /^homesNav\.ts dl\.ev\./]
+  const missing = []
+  for (const f of has.keys()) for (const k of says(f)) if (![...defs.get(k)].some(d => all.has(d)) && ![...fine, ...elsewhere].some(x => x.test(`${relative(src, f)} ${k}`))) missing.push(`${relative(src, f)} says '${k}', which only ${[...defs.get(k)].map(d => relative(src, d)).join(', ')} has`)
+  assert.deepEqual(missing, [])
+})

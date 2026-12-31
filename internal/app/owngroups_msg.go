@@ -559,14 +559,14 @@ func (a *App) ownGroupImage(ctx context.Context, g *chatGroup, customerID int64,
 	if err != nil {
 		return nil, err
 	}
-	f, err := a.keepChatFile(ctx, k, "chat", up, 0, fileWhat("chat_group_images", "file", out.Token))
+	f, err := a.keepChatPicture(ctx, k, "chat", up, 0, "chat_group_images", out.Token)
 	if err != nil {
 		return nil, err
 	}
 	// what the picture is, to know it again in another group (ZQ20)
-	if _, err := a.DB.Exec(ctx, `INSERT INTO chat_group_images (token, group_id, customer_id, content, object, review, review_note, sealed_key, used, print)
-		VALUES ($1,$2,$3,$4,$5,'pass',$6,$7,$8,$9)`, out.Token, g.ID, customerID, f.Data, f.Object, cutText(note, 300), k.id, avatar,
-		a.derive("group-picture:", up.Data)); err != nil {
+	if _, err := a.DB.Exec(ctx, `INSERT INTO chat_group_images (token, group_id, customer_id, content, object, review, review_note, sealed_key, used, print, small, small_object)
+		VALUES ($1,$2,$3,$4,$5,'pass',$6,$7,$8,$9,$10,$11)`, out.Token, g.ID, customerID, f.File.Data, f.File.Object, cutText(note, 300), k.id, avatar,
+		a.derive("group-picture:", up.Data), f.Small.Data, f.Small.Object); err != nil {
 		return nil, err
 	}
 	return out, nil

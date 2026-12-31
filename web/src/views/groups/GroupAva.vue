@@ -4,7 +4,8 @@
 // WeChat does. A fans' group has the brand's logo with "群": one look tells
 // the two apart.
 import { computed } from 'vue'
-import { avatarOf, type PostFace } from '../../posts'
+import { avatarOf } from '../../face'
+import type { PostFace } from '../../posts'
 
 const props = withDefaults(defineProps<{ name: string; avatar?: string; faces?: PostFace[]; size?: number }>(), { size: 44 })
 const cells = computed(() => (props.faces ?? []).slice(0, 9))

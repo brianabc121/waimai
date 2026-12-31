@@ -531,7 +531,7 @@ function goBack() {
                   :data-testid="lay.album[i].some(j => list[j].id === lastRead) ? 'rc-read' : undefined" />
               </div>
               <div v-else class="cp-bub">
-                <button v-if="m.kind === 'image'" type="button" class="cp-img" data-testid="rc-image" :aria-label="t('ch.kind_image')" @click="view(m.id)"><img :src="m.url" :alt="t('ch.kind_image')" @load="scroll.grew()" /></button>
+                <button v-if="m.kind === 'image'" type="button" class="cp-img" data-testid="rc-image" :aria-label="t('ch.kind_image')" @click="view(m.id)"><img v-small.asis :src="m.url" :alt="t('ch.kind_image')" @load="scroll.grew()" /></button>
                 <span v-else-if="(m.kind === 'voice' || m.kind === 'video') && (gone.has(m.id) || !m.url)" class="rc-gone" data-testid="rc-gone">{{ riderLine(m.kind, m.body) }} {{ t('rc.gone') }}</span>
                 <button v-else-if="m.kind === 'voice'" type="button" class="rc-voice" :class="{ on: playing === m.id }" :style="{ width: 76 + Math.min(m.sec ?? 0, 60) * 2 + 'px' }"
                   :aria-label="t(playing === m.id ? 'rc.stop' : 'rc.play')" data-testid="rc-voice" @click="play(m)">

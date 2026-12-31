@@ -153,7 +153,7 @@ const who = computed(() => sel.value ? sel.value.chat.person.name || '@' + sel.v
             <div v-else class="msg" :class="{ mine: m.mine }" :data-mid="m.id">
               <div class="bub"><span v-if="m.removed" class="muted" data-testid="occ-removed">{{ t('ad.ops.m.removed') }}</span>
                 <template v-else-if="m.recalled">{{ t('ad.ops.m.recalled') }}</template>
-                <a v-else-if="photo(m)" :href="photo(m)" target="_blank" rel="noopener" data-testid="occ-photo"><img :src="photo(m)" :alt="t('ad.ops.m.photo')" /></a>
+                <a v-else-if="photo(m)" :href="photo(m)" target="_blank" rel="noopener" data-testid="occ-photo"><img v-small.asis :src="photo(m)" :alt="t('ad.ops.m.photo')" /></a>
                 <video v-else-if="video(m)" :src="video(m)" :poster="video(m) + '/poster'" controls playsinline preload="none" data-testid="occ-video"></video>
                 <template v-else-if="m.kind === 'photo' || m.kind === 'video'">[{{ t('ad.ops.m.' + m.kind) }}]</template>
                 <template v-else>{{ m.body }}</template></div>

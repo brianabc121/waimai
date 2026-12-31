@@ -221,11 +221,11 @@ func TestReviewChatByDealings(t *testing.T) {
 		By: app.UploadActor{Type: "customer", ID: cid}})
 	noErr(t, err)
 	hDesk, tDesk := limitedStaff(t, b.store, b.hcd), limitedStaff(t, b.store, third.ID)
-	_, err = a.ChatImageFor(ctx, tok, app.FileViewer{Staff: hDesk})
+	_, err = a.ChatImageFor(ctx, tok, app.FileViewer{Staff: hDesk}, false)
 	noErr(t, err)
-	_, err = a.ChatImageFor(ctx, tok, app.FileViewer{Staff: tDesk})
+	_, err = a.ChatImageFor(ctx, tok, app.FileViewer{Staff: tDesk}, false)
 	wantCode(t, err, "NOT_FOUND")
-	_, err = a.ChatImageFor(ctx, tok, app.FileViewer{Staff: userByLogin(t, b.ownerName)})
+	_, err = a.ChatImageFor(ctx, tok, app.FileViewer{Staff: userByLogin(t, b.ownerName)}, false)
 	noErr(t, err)
 
 	for _, o := range []*app.Order{hOrder, mOrder} {

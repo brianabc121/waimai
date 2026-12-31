@@ -87,12 +87,13 @@ func (a *App) mayOpenChatImage(ctx context.Context, token string, v FileViewer) 
 	return errNotTheirFile
 }
 
-// ChatImageFor is ChatImage for someone who may open it.
-func (a *App) ChatImageFor(ctx context.Context, token string, v FileViewer) (File, error) {
+// ChatImageFor is ChatImage, or (small) the picture's small copy, for someone
+// who may open it.
+func (a *App) ChatImageFor(ctx context.Context, token string, v FileViewer, small bool) (File, error) {
 	if err := a.mayOpenChatImage(ctx, token, v); err != nil {
 		return File{}, err
 	}
-	return a.ChatImage(ctx, token)
+	return a.chatImage(ctx, token, small)
 }
 
 // mayOpenChatMedia: a voice message or a video, between whom it was recorded.
@@ -201,6 +202,15 @@ func (a *App) OpenRiderMediaFor(ctx context.Context, token string, v FileViewer)
 	return a.OpenRiderMedia(ctx, token)
 }
 
+// RiderSmallImageFor is the small copy of a picture (the picture itself when
+// it has none), for someone who may open it.
+func (a *App) RiderSmallImageFor(ctx context.Context, token string, v FileViewer) (File, error) {
+	if err := a.mayOpenRiderMedia(ctx, token, v); err != nil {
+		return File{}, err
+	}
+	return a.chatFileBy(ctx, `SELECT `+pictureCols("rider_media", true)+` FROM rider_media WHERE token=$1 AND kind='image'`, token)
+}
+
 // RiderMediaPosterFor is the still of a video, for someone who may open it.
 func (a *App) RiderMediaPosterFor(ctx context.Context, token string, v FileViewer) ([]byte, error) {
 	if err := a.mayOpenRiderMedia(ctx, token, v); err != nil {
@@ -211,8 +221,8 @@ func (a *App) RiderMediaPosterFor(ctx context.Context, token string, v FileViewe
 
 // GroupImageFor is a picture of a customer group: for its members (and the
 // one who sent it, before it was posted), the store's staff at the group
-// desk, the platform.
-func (a *App) GroupImageFor(ctx context.Context, token string, v FileViewer) (File, error) {
+// desk, the platform. small: its small copy.
+func (a *App) GroupImageFor(ctx context.Context, token string, v FileViewer, small bool) (File, error) {
 	var group, branch, brand int64
 	var sender *int64
 	var kind, avatar string
@@ -230,7 +240,7 @@ func (a *App) GroupImageFor(ctx context.Context, token string, v FileViewer) (Fi
 		// said in it are its members' alone, no store's; the platform opens
 		// only the picture of a message someone reported to it
 		if token == avatar {
-			return a.GroupImageFile(ctx, token)
+			return a.groupImageFile(ctx, token, small)
 		}
 		ok := v.CustomerID != 0 && sender != nil && *sender == v.CustomerID
 		if !ok && v.CustomerID != 0 {
@@ -247,7 +257,7 @@ func (a *App) GroupImageFor(ctx context.Context, token string, v FileViewer) (Fi
 		if !ok {
 			return File{}, errNotTheirFile
 		}
-		return a.GroupImageFile(ctx, token)
+		return a.groupImageFile(ctx, token, small)
 	}
 	// staff kept to some brands: the groups of those brands (as the groups'
 	// pages, and the rider chats' files: review 5b80f72 B19-13)
@@ -263,5 +273,5 @@ func (a *App) GroupImageFor(ctx context.Context, token string, v FileViewer) (Fi
 	if !ok {
 		return File{}, errNotTheirFile
 	}
-	return a.GroupImageFile(ctx, token)
+	return a.groupImageFile(ctx, token, small)
 }

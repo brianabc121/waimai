@@ -388,13 +388,13 @@ func TestGroupPicturesKeepToTheBrand(t *testing.T) {
 	noErr(t, err)
 	_, err = a.DB.Exec(ctx, `UPDATE user_branch_roles SET brand_ids=$3 WHERE branch_id=$1 AND user_id=$2`, s.branchID, cid, []int64{main})
 	noErr(t, err)
-	_, err = a.GroupImageFor(ctx, pic.Token, app.FileViewer{Staff: userByLogin(t, name)})
+	_, err = a.GroupImageFor(ctx, pic.Token, app.FileViewer{Staff: userByLogin(t, name)}, false)
 	wantCode(t, err, "NOT_FOUND")
 	_, err = a.DB.Exec(ctx, `UPDATE user_branch_roles SET brand_ids=$3 WHERE branch_id=$1 AND user_id=$2`, s.branchID, cid, []int64{hd.ID})
 	noErr(t, err)
-	_, err = a.GroupImageFor(ctx, pic.Token, app.FileViewer{Staff: userByLogin(t, name)})
+	_, err = a.GroupImageFor(ctx, pic.Token, app.FileViewer{Staff: userByLogin(t, name)}, false)
 	noErr(t, err)
-	_, err = a.GroupImageFor(ctx, pic.Token, app.FileViewer{Staff: owner})
+	_, err = a.GroupImageFor(ctx, pic.Token, app.FileViewer{Staff: owner}, false)
 	noErr(t, err)
 }
 

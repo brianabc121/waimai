@@ -1,6 +1,8 @@
 package httpapi
 
 import (
+	"context"
+	"net/http"
 	"strconv"
 	"strings"
 
@@ -95,6 +97,58 @@ func (s *Server) fileViewer(c *gin.Context) app.FileViewer {
 	return v
 }
 
-// chatFileCache: the files of conversations stay out of shared computers'
-// caches; a picture in the object store is a link good for a few minutes.
-const chatFileCache = "private, no-store"
+// How long the browser that showed a file of a conversation keeps it
+// (docs/IM_PERF_DESIGN.md LT12, Q1): a small picture (the still of a video
+// too) and a voice message a day, a picture opened large for a few minutes, a
+// video not at all. The platform's people look at other people's
+// conversations: nothing of them stays on their computers (SEC-8).
+const (
+	chatSmallCache = "private, max-age=86400"
+	chatWholeCache = "private, max-age=300"
+	chatNoCache    = "private, no-store"
+)
+
+func chatFileCache(v app.FileViewer, keep string) string {
+	if v.Platform {
+		return chatNoCache
+	}
+	return keep
+}
+
+// sendChatPicture answers a picture of a conversation, or with ?small=1 its
+// small copy.
+func (s *Server) sendChatPicture(c *gin.Context, open func(ctx context.Context, token string, v app.FileViewer, small bool) (app.File, error)) {
+	v, small, keep := s.fileViewer(c), c.Query("small") == "1", chatWholeCache
+	if small {
+		keep = chatSmallCache
+	}
+	f, err := open(c, c.Param("token"), v, small)
+	keep = chatFileCache(v, keep)
+	sendFile(c, f, err, keep, chatNoCache)
+}
+
+// sendChatFile answers a voice message, a video or a picture of a
+// conversation, sealed where it is kept: opened here, a piece at a time
+// (file_seal.go).
+func (s *Server) sendChatFile(c *gin.Context, open func(ctx context.Context, token string, v app.FileViewer) (*app.MediaFile, error)) {
+	v := s.fileViewer(c)
+	f, err := open(c, c.Param("token"), v)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	keep := chatNoCache
+	switch kind, _, _ := strings.Cut(f.Mime, "/"); kind {
+	case "audio":
+		keep = chatSmallCache
+	case "image":
+		keep = chatWholeCache
+	}
+	h := c.Writer.Header()
+	h.Set("Content-Type", f.Mime)
+	h.Set("Cache-Control", chatFileCache(v, keep))
+	h.Set("X-Content-Type-Options", "nosniff")
+	saveAs(c, f)
+	// ServeContent answers range requests, which audio and video players need
+	http.ServeContent(c.Writer, c.Request, "", f.Created, f)
+}

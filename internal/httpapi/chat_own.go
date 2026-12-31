@@ -3,7 +3,6 @@ package httpapi
 import (
 	"errors"
 	"fmt"
-	"net/http"
 	"strconv"
 
 	"github.com/gin-gonic/gin"
@@ -82,21 +81,7 @@ func (s *Server) imRecord(sides imSides, kind string) gin.HandlerFunc {
 	}
 }
 
-func (s *Server) chatMedia(c *gin.Context) {
-	f, err := s.App.OpenChatMediaFor(c, c.Param("token"), s.fileViewer(c))
-	if err != nil {
-		fail(c, err)
-		return
-	}
-	// sealed where it is kept: opened here, a piece at a time (file_seal.go)
-	h := c.Writer.Header()
-	h.Set("Content-Type", f.Mime)
-	h.Set("Cache-Control", chatFileCache)
-	h.Set("X-Content-Type-Options", "nosniff")
-	saveAs(c, f)
-	// ServeContent answers range requests, which audio players need
-	http.ServeContent(c.Writer, c.Request, "", f.Created, f)
-}
+func (s *Server) chatMedia(c *gin.Context) { s.sendChatFile(c, s.App.OpenChatMediaFor) }
 
 // saveAs: ?save=1 has a video of a conversation downloaded, to keep on the
 // phone (docs/CHAT_VIDEO_DESIGN.md §9.3, Q7); who may read it may keep it.
@@ -108,12 +93,9 @@ func saveAs(c *gin.Context, f *app.MediaFile) {
 }
 
 func (s *Server) chatMediaPoster(c *gin.Context) {
-	f, err := s.App.ChatMediaPosterFor(c, c.Param("token"), s.fileViewer(c))
-	if err != nil {
-		fail(c, err)
-		return
-	}
-	sendFile(c, f, nil, chatFileCache, chatFileCache)
+	v := s.fileViewer(c)
+	f, err := s.App.ChatMediaPosterFor(c, c.Param("token"), v)
+	sendFile(c, f, err, chatFileCache(v, chatSmallCache), chatNoCache)
 }
 
 // imSides works out, from the address and the sign-in, who is acting in

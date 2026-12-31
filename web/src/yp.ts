@@ -10,6 +10,7 @@ import { communityError, type FeedPost, type PostFace, type PostMedia } from './
 import type { PostPhoto } from './plaza'
 import { mall } from './mall'
 import './langNames'
+import './im/rowTalk' // its words: a conversation of an entry
 import './plazaNav' // the channel's name
 import { deviceID } from './postStats'
 import type { ListingAd } from './tgAd'
@@ -206,7 +207,7 @@ export interface YpChatRow {
   id: number; side: 'asker' | 'keeper'; code: string; name: string; other: PostFace
   last_text: string; last_sender: 'me' | 'them' | ''; last_at: string; unread: number; open: boolean; blocked: boolean
 }
-export const ypChatPath = (id: number) => `/me/yp-chats/${id}`
+export { ypChatPath } from './im/rowTalk'
 export const startYpChat = (code: string, body: string, clientId: string) =>
   post<{ id: number }>(`${E(code)}/ask`, { body, client_id: clientId }, { 'Idempotency-Key': newKey() })
 export const YP_FLAG_REASONS: YpFlagReason[] = ['dead_number', 'closed', 'moved', 'wrong_address', 'wrong_hours', 'duplicate', 'other']
@@ -761,7 +762,6 @@ extend({
   'yp.map_area': ['上门的不标点，只画服务范围', 'Those who come to you: only the area they cover, never a point'],
   'yp.map_none': ['这一页没有能标在地图上的', 'Nothing on this page goes on the map'],
   'yp.chat.title': ['黄页咨询', 'Directory chat'],
-  'yp.chat.tag': ['黄页咨询', 'Directory'],
   'yp.chat.asker': ['你在咨询这一条', 'You are asking about this listing'],
   'yp.chat.keeper': ['有人在咨询你登记的这一条', 'Someone is asking about your listing'],
   'yp.chat.moved': ['这一条黄页换了登记人：这个聊天只能看不能发，再咨询请到它的页面。', 'Someone else keeps this listing now: this chat can only be read. Ask again on its page.'],

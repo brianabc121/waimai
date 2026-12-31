@@ -4,6 +4,7 @@
 import { ref } from 'vue'
 import type { Presence } from './presence'
 import { ApiError, get, newKey, post, put } from './api'
+import { brandName, statusName } from './im/rowTalk' // and its words: the lines of the inbox
 import { extend, has, intlTag, isZh, money, pick, shown, t } from './i18n'
 import type { PostFace, PostMedia } from './posts'
 import type { ListingAd } from './tgAd'
@@ -205,8 +206,7 @@ export const indName = (i: string) => treeName('jb.ind.' + i, hireTree.value?.in
 export const catIndustry = (c: string) => hireTree.value?.cats.find(x => x.code === c)?.industry ?? (HIRE_CATS.includes(c as any) ? 'food' : '')
 export const perkName = (p: string) => t('jb.perk.' + p)
 export const kindName = (k: string) => t('jb.kind.' + k)
-export const statusName = (s: string) => t('jb.st.' + s)
-export const brandName = (f: PostFace) => pick(f.name, f.name_en || f.name)
+export { brandName, statusName }
 
 // The card's lines in words (docs/SEEKER_CARD_DESIGN.md §7): "周一至周六",
 // "中班、晚班", "马上能上岗" or "12月7日起", "厨师 6 年（茶餐厅）".
@@ -518,8 +518,6 @@ extend({
   // my applications (§7.4)
   'jb.my_apps': ['我的投递', 'My applications'], 'jb.no_apps': ['还没有投递过。去看看附近的职位吧。', 'No applications yet. Have a look at jobs near you.'],
   'jb.go_jobs': ['看看职位', 'See jobs'],
-  'jb.st.new': ['已投递', 'Sent'], 'jb.st.seen': ['已查看', 'Read'], 'jb.st.talking': ['沟通中', 'Talking'], 'jb.st.interview': ['约面试', 'Interview'],
-  'jb.st.hired': ['已录用', 'Hired'], 'jb.st.rejected': ['不合适', 'Not a match'], 'jb.st.withdrawn': ['已撤回', 'Withdrawn'], 'jb.st.closed': ['职位已关闭', 'Job closed'],
   'jb.steps': ['已投递,已查看,沟通中,约面试,已录用', 'Sent,Read,Talking,Interview,Hired'],
   'jb.withdraw': ['撤回投递', 'Withdraw'], 'jb.withdraw_confirm': ['撤回后店家那边显示“已撤回”，名片副本删除。确定撤回？', 'The store will see it withdrawn and your card copy is deleted. Withdraw?'],
   'jb.share_phone_now': ['把手机号给店家', 'Give the store my phone'], 'jb.phone_shared': ['手机号已给店家', 'The store has your phone'],
@@ -576,7 +574,7 @@ extend({
   'jb.e.gone': ['没有找到，可能已删除', 'Not found; it may have been removed'], 'jb.e.off': ['这里暂时没有开放求职招聘', 'Jobs are not open here yet'],
   'jb.e.no_interview': ['还没有面试邀请', 'There is no interview yet'], 'jb.e.phone_given': ['已经给过手机号了', 'You gave your phone already'],
   // "my messages" and "me"
-  'mm.kind_jobs': ['求职', 'Jobs'], 'dl.apps': ['应聘', 'Applications'],
+  'mm.kind_jobs': ['求职', 'Jobs'],
 
   // open to every industry (docs/OPEN_HIRING_DESIGN.md §5)
   'jb.ind.food': ['餐饮', 'Food & drink'], 'jb.ind.retail': ['零售超市', 'Retail'], 'jb.ind.domestic': ['家政保洁', 'Home help'],

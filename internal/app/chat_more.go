@@ -86,13 +86,13 @@ func (a *App) AddChatImage(ctx context.Context, side string, branchID, customerI
 	if err != nil {
 		return "", err
 	}
-	f, err := a.keepChatFile(ctx, k, "chat", up, 0, fileWhat("chat_images", "file", token))
+	f, err := a.keepChatPicture(ctx, k, "chat", up, 0, "chat_images", token)
 	if err != nil {
 		return "", err
 	}
-	tag, err := a.DB.Exec(ctx, `INSERT INTO chat_images (token, customer_id, branch_id, sender, content, object, sealed_key)
-		SELECT $1, c.id, b.id, $4, $5, $6, $7 FROM customers c, branches b WHERE c.id=$2 AND b.id=$3 AND b.deleted_at IS NULL`,
-		token, customerID, branchID, side, f.Data, f.Object, k.id)
+	tag, err := a.DB.Exec(ctx, `INSERT INTO chat_images (token, customer_id, branch_id, sender, content, object, sealed_key, small, small_object)
+		SELECT $1, c.id, b.id, $4, $5, $6, $7, $8, $9 FROM customers c, branches b WHERE c.id=$2 AND b.id=$3 AND b.deleted_at IS NULL`,
+		token, customerID, branchID, side, f.File.Data, f.File.Object, k.id, f.Small.Data, f.Small.Object)
 	if err != nil {
 		return "", err
 	}
@@ -114,8 +114,13 @@ func (a *App) CustomerChatImage(ctx context.Context, customerID int64, slug stri
 // ChatImage returns a picture by its token. The token is the permission: only
 // the two sides of the conversation (and the platform) ever see it.
 func (a *App) ChatImage(ctx context.Context, token string) (File, error) {
-	return a.chatFileBy(ctx, "file", `SELECT 'chat_images', token, content, object FROM chat_images WHERE token=$1
-		UNION ALL SELECT 'support_images', token, content, object FROM support_images WHERE token=$1 LIMIT 1`, token)
+	return a.chatImage(ctx, token, false)
+}
+
+// chatImage is ChatImage, or the picture's small copy (pictureCols).
+func (a *App) chatImage(ctx context.Context, token string, small bool) (File, error) {
+	return a.chatFileBy(ctx, `SELECT `+pictureCols("chat_images", small)+` FROM chat_images WHERE token=$1
+		UNION ALL SELECT `+pictureCols("support_images", small)+` FROM support_images WHERE token=$1 LIMIT 1`, token)
 }
 
 // ChatCustomerOfOrder says which customer an order of the store belongs to,

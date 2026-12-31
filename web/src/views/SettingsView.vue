@@ -8,6 +8,7 @@ import ZoneTag from './ZoneTag.vue'
 import '../officeStrings'
 import { ApiError, get, once, patch, post, put } from '../api'
 import { both, extend, money, pick, t, toMajor, toMinor } from '../i18n'
+import { stayAt } from '../stayAt'
 import { can, currentRole, isOwner, reloadUser, session, storeCountry } from '../session'
 import { isPhoneCheck, phoneApiText } from '../phoneMsg'
 import PhoneInput from './PhoneInput.vue'
@@ -131,7 +132,7 @@ async function load() {
 const route = useRoute()
 onMounted(async () => {
   await load()
-  if (/^#set-[a-z]+$/.test(route.hash)) { await nextTick(); document.querySelector(route.hash)?.scrollIntoView({ block: 'start' }) }
+  if (/^#set-[a-z]+$/.test(route.hash)) { await nextTick(); stayAt(document.querySelector(route.hash)) }
 })
 
 // the store's number, checked as the server does (PhoneInput)

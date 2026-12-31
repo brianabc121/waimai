@@ -231,7 +231,7 @@ IM_UX §6.12 当时定的是“群、闲置、应聘不开视频”，本方案�
 ### 9.3 读
 
 - 照现在的 `OpenChatMedia`：经过 api，先查是不是聊天里的人，再按块解密给出去；支持拖（`Range`），只读要看的那几块。
-- `Cache-Control: private, no-store`，不进 CDN，不进浏览器缓存。
+- `Cache-Control: private, no-store`，不进 CDN，不进浏览器缓存。（2027-01-01 起封面在看过的设备上留 1 天，视频照旧不留；连着看时一次取 256 KB 到 1 MB：[IM_PERF_DESIGN.md](IM_PERF_DESIGN.md) LT12、LT13。）
 - 保存到手机：同一个地址加 `?save=1`，返回下载头；也先查人，查看留痕照 SEC-8。
 
 ### 9.4 没配对象存储时（Q10）

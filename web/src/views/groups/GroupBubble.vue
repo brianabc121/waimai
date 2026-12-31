@@ -140,7 +140,7 @@ const tone = (s: string) => [...s].reduce((n, c) => n + c.charCodeAt(0), 0) % 6
             @gone="m.video.gone = true" />
         </template>
         <button v-else-if="m.kind === 'image' && m.image" type="button" class="gm-img" data-testid="gm-image" :aria-label="t('grp.kind_image')" @click.stop="m.image.startsWith('blob:') ? emit('pick') : emit('view')">
-          <img :src="m.image.startsWith('blob:') ? m.image : groupImageUrl(m.image)" :alt="t('grp.kind_image')" loading="lazy" /></button>
+          <img v-small.asis :src="m.image.startsWith('blob:') ? m.image : groupImageUrl(m.image)" :alt="t('grp.kind_image')" loading="lazy" /></button>
         <span v-else class="gm-text"><b v-if="m.at_all" class="gm-at" data-testid="gm-at-all">@{{ t('ug.everyone') }}</b><b v-if="m.at_store" class="gm-at">@{{ brand }}</b><b v-for="n in m.mentions ?? []" :key="n" class="gm-at">@{{ n }}</b><template v-if="links"><template v-for="(p, i) in textPieces(m.body ?? '')" :key="i"><a v-if="p.url" class="gm-link" :href="p.url" target="_blank" rel="noopener noreferrer nofollow" data-testid="gm-link" @click.stop.prevent="emit('link', p.url as string)">{{ p.t }}</a><template v-else>{{ p.t }}</template></template></template><template v-else>{{ m.body }}</template></span>
         <MsgMeta v-if="viewer === 'customer'" :over="m.kind === 'image' || (m.kind === 'video' && !!m.video?.src && !m.video.gone)" :at="m.sent_at"
           :tick="state === 'failed' ? 'failed' : state === 'sending' ? 'sending' : m.mine && m.status === 'published' ? (seen ? 'read' : 'sent') : ''" />

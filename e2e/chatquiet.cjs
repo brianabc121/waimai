@@ -1,9 +1,10 @@
-// The chats ask only for what changed (docs/IM_PERF_DESIGN.md LT6 to LT11):
+// The chats ask only for what changed (docs/IM_PERF_DESIGN.md LT6 to LT12):
 // a page left open asks next to nothing, and its stream says that it is in
 // view; a message has the inbox read that one row, and the store's message
 // desk its one row, and nothing on the store's other pages; the number on
 // 消息 and the open chat are right after the signal was gone; a message in a
-// group is one request a member.
+// group is one request a member. A conversation shows its pictures by their
+// small copies, and the picture itself when one is opened (LT12).
 // Usage: BASE_URL=http://localhost:8080 node e2e/chatquiet.cjs
 // (needs seed data and OTP_DEV_ECHO=true)
 const { chromium } = require('playwright')
@@ -155,6 +156,44 @@ await wait(1500)
 expect(inbox.count(/\/customer\/unread$/) === 1 && inbox.count(/\/customer\/(inbox|me)\b/) === 0, 'reading it: ' + inbox.asked)
 expect((await api(inbox, 'GET', '/customer/unread')).total === 0, 'read')
 step('a message read in the chat: the number alone is asked, once')
+
+// ---- pictures: the conversation shows the small copy of each (LT12) ----
+// a photo as a phone sends it, and one that is small already
+const photo = (w, h) => inbox.evaluate(async ([w, h, path]) => {
+  const c = Object.assign(document.createElement('canvas'), { width: w, height: h }), x = c.getContext('2d')
+  for (let i = 0; i < 900; i++) { x.fillStyle = `hsl(${Math.random() * 360} 60% 50%)`; x.fillRect(Math.random() * w, Math.random() * h, w / 12, h / 12) }
+  const body = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.85))
+  const r = await fetch('/api/v1' + path, { method: 'POST', credentials: 'include', headers: { 'X-Requested-With': 'waimai', 'Content-Type': 'image/jpeg' }, body })
+  if (!r.ok) throw new Error('picture ' + r.status + ' ' + await r.text())
+  return { size: body.size, token: (await r.json()).token }
+}, [w, h, `/customer/chats/${slug}/images`])
+const sent = []
+for (let i = 0; i < 8; i++) {
+  const p = i ? await photo(1600, 1200) : await photo(160, 120)
+  sent.push(p)
+  await api(inbox, 'POST', `/customer/im/b_${store}/messages`, { data: JSON.stringify({ t: 'image', token: p.token }), client_id: `pic-${Date.now()}-${i}` })
+  await says(me, `图${i + 1}收到`)
+}
+const album = watched(await inbox.context().newPage())
+const got = []
+album.on('response', async r => { if (/\/chat-images\//.test(r.url())) got.push({ url: r.url(), cache: r.headers()['cache-control'], size: (await r.body().catch(() => '')).length }) })
+await album.goto(BASE + '/chat/' + slug)
+const shown = album.locator(`${tid('chat-image')} img`)
+await until('the pictures drawn', () => shown.evaluateAll(l => l.length === 8 && l.every(i => i.complete && i.naturalWidth > 0)))
+await until('their sizes heard', () => got.length >= 8)
+const all = got.reduce((t, x) => t + x.size, 0), whole = sent.reduce((t, x) => t + x.size, 0)
+expect(got.length === 8 && got.every(x => /\?small=1$/.test(x.url)), 'the pictures asked for: ' + got.map(x => x.url))
+expect(all < 8 * 50 * 1024 && all * 3 < whole, `8 pictures took ${all} bytes of ${whole}`)
+expect(got.every(x => x.cache === 'private, max-age=86400'), 'kept: ' + got.map(x => x.cache))
+const wide = await shown.evaluateAll(l => l.map(i => [i.naturalWidth, Math.round(i.getBoundingClientRect().width)]))
+expect(wide[0][0] === 160 && wide[0][1] === 160 && wide.slice(1).every(([n, w]) => n === 480 && w === 220), 'how wide: ' + JSON.stringify(wide))
+got.length = 0
+await album.locator(tid('chat-image')).last().click()
+await album.waitForSelector(tid('viewer-img'))
+await until('the picture itself', () => got.some(x => !/small/.test(x.url) && x.size === sent[7].size))
+expect(await album.locator(tid('viewer-img')).evaluate(i => i.naturalWidth) === 1600, 'opened, the picture itself')
+await album.close()
+step(`eight pictures of ${Math.round(whole / 1024)} KB take ${Math.round(all / 1024)} KB in the conversation; opened, one is the picture itself`)
 
 // ---- a group: one request a member for each message ----
 const ann = await customer('/messages'), ben = await customer('/messages')

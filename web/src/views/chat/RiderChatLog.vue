@@ -61,7 +61,7 @@ watch(() => props.messages.length, n => {
         <small class="rcl-who">{{ who(m) }} · {{ clock(m.sent_at) }}<i v-if="m.recalled" class="rcl-rtag" data-testid="rcd-recalled">{{ t('ix.recalled_tag') }}</i></small>
         <div v-if="m.kind === 'sticker'" class="cp-stk" data-testid="rcd-sticker"><StickerMsg :id="Number(m.body)" :side="side" :mine="m.sender === 'rider'" /></div>
         <div v-else class="cp-bub">
-          <a v-if="m.kind === 'image'" class="cp-img" :href="m.url" target="_blank" rel="noopener"><img :src="m.url" :alt="t('ch.kind_image')" @load="toBottom" /></a>
+          <a v-if="m.kind === 'image'" class="cp-img" :href="m.url" target="_blank" rel="noopener"><img v-small.asis :src="m.url" :alt="t('ch.kind_image')" @load="toBottom" /></a>
           <span v-else-if="(m.kind === 'voice' || m.kind === 'video') && (gone.has(m.id) || !m.url)" class="rc-gone">{{ riderLine(m.kind, m.body) }} {{ t('rc.gone') }}</span>
           <button v-else-if="m.kind === 'voice'" type="button" class="rc-voice" :class="{ on: playing === m.id }" :aria-label="t(playing === m.id ? 'rc.stop' : 'rc.play')" data-testid="rcd-voice" @click="play(m)">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path v-if="playing === m.id" d="M7 6h4v12H7zM13 6h4v12h-4z" /><path v-else d="M8 5.500v13l10.500-6.500z" /></svg>

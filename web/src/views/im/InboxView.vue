@@ -18,8 +18,8 @@ import OpsBadge from '../ops/OpsBadge.vue'
 import MerchantBadge from './MerchantBadge.vue'
 import InstallBar from './InstallBar.vue'
 import GroupAva from '../groups/GroupAva.vue'
-import { avatarOf } from '../../posts'
-import '../../ownGroups' // its words (ug.*)
+import { avatarOf } from '../../face'
+import '../../im/rowTalk' // its words: the groups' (ug.*, grp.*)
 import { flush, outbox } from '../../im/outbox'
 import { describe, loadProfile, me } from '../me/me'
 import { clip, clipView, currentClip, dropClip } from '../../cardClip'
@@ -476,7 +476,7 @@ function back() { void router.replace('/messages') }
           </span>
           <span class="mid">
             <span class="nm"><b>{{ rowName(x.r) }}</b><OfficialBadge v-if="x.r.official" /><MerchantBadge v-else-if="merchantRow(x.r)" /></span>
-            <span class="last"><img v-if="x.h.url && x.h.what === 'image'" class="th" :src="x.h.url" alt="" loading="lazy" />
+            <span class="last"><img v-if="x.h.url && x.h.what === 'image'" class="th" v-small="60" :src="x.h.url" alt="" loading="lazy" />
               <template v-if="x.h.text && needle"><span v-if="x.h.mine">{{ t('ix.me') }}: </span>{{ snip(x.h).pre }}<mark class="ix-hit">{{ snip(x.h).hit }}</mark>{{ snip(x.h).post }}</template>
               <template v-else-if="x.h.text">{{ snip(x.h).pre }}</template>
               <template v-else>{{ hitWhat(x.h) }}</template></span>

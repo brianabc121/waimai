@@ -444,7 +444,7 @@ func TestOwnGroupPlatform(t *testing.T) {
 	_, err = a.AdminOwnContext(ctx, gid, bad.Seq)
 	wantCode(t, err, "NOT_REPORTED")
 	for name, token := range map[string]string{"a picture": img.Token, "another": img2.Token} {
-		_, err = a.GroupImageFor(ctx, token, app.FileViewer{Platform: true})
+		_, err = a.GroupImageFor(ctx, token, app.FileViewer{Platform: true}, false)
 		if err == nil {
 			t.Fatalf("the platform opened %s nobody reported", name)
 		}
@@ -506,13 +506,13 @@ func TestOwnGroupPlatform(t *testing.T) {
 		t.Fatalf("its record: %+v", view.Log)
 	}
 	// the reported picture opens for the platform; the one beside it does not
-	if _, err := a.GroupImageFor(ctx, img.Token, app.FileViewer{Platform: true}); err != nil {
+	if _, err := a.GroupImageFor(ctx, img.Token, app.FileViewer{Platform: true}, false); err != nil {
 		t.Fatalf("the platform opens the reported picture: %v", err)
 	}
-	if _, err := a.GroupImageFor(ctx, img2.Token, app.FileViewer{Platform: true}); err == nil {
+	if _, err := a.GroupImageFor(ctx, img2.Token, app.FileViewer{Platform: true}, false); err == nil {
 		t.Fatal("the platform opened a picture nobody reported")
 	}
-	if _, err := a.GroupImageFor(ctx, img.Token, app.FileViewer{Staff: staff}); err == nil {
+	if _, err := a.GroupImageFor(ctx, img.Token, app.FileViewer{Staff: staff}, false); err == nil {
 		t.Fatal("a store opened an own group's picture")
 	}
 	// around the reported message: the words, a picture only named

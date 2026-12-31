@@ -483,8 +483,7 @@ func (s *Server) storeChatImage(c *gin.Context) {
 }
 
 func (s *Server) chatImage(c *gin.Context) {
-	image, err := s.App.ChatImageFor(c, c.Param("token"), s.fileViewer(c))
-	sendFile(c, image, err, chatFileCache, chatFileCache)
+	s.sendChatPicture(c, s.App.ChatImageFor)
 }
 
 func (s *Server) chatSetup(c *gin.Context) {

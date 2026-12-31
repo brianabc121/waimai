@@ -243,29 +243,19 @@ func (s *Server) riderChatReport(c *gin.Context) {
 }
 
 func (s *Server) riderMedia(c *gin.Context) {
-	f, err := s.App.OpenRiderMediaFor(c, c.Param("token"), s.fileViewer(c))
-	if err != nil {
-		fail(c, err)
+	if c.Query("small") != "1" {
+		s.sendChatFile(c, s.App.OpenRiderMediaFor)
 		return
 	}
-	h := c.Writer.Header()
-	h.Set("Content-Type", f.Mime)
-	h.Set("Cache-Control", chatFileCache)
-	h.Set("X-Content-Type-Options", "nosniff")
-	saveAs(c, f)
-	// ServeContent answers range requests, which audio and video players need.
-	http.ServeContent(c.Writer, c.Request, "", f.Created, f)
+	v := s.fileViewer(c)
+	f, err := s.App.RiderSmallImageFor(c, c.Param("token"), v)
+	sendFile(c, f, err, chatFileCache(v, chatSmallCache), chatNoCache)
 }
 
 func (s *Server) riderMediaPoster(c *gin.Context) {
-	image, err := s.App.RiderMediaPosterFor(c, c.Param("token"), s.fileViewer(c))
-	if err != nil {
-		fail(c, err)
-		return
-	}
-	c.Header("Cache-Control", chatFileCache)
-	c.Header("X-Content-Type-Options", "nosniff")
-	c.Data(200, "image/jpeg", image)
+	v := s.fileViewer(c)
+	image, err := s.App.RiderMediaPosterFor(c, c.Param("token"), v)
+	sendFile(c, app.File{Data: image}, err, chatFileCache(v, chatSmallCache), chatNoCache)
 }
 
 // ---- voice calls ----

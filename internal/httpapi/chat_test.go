@@ -336,13 +336,21 @@ func TestChatCards(t *testing.T) {
 		if st, h, _ := who.raw("/chat-images/" + token); st != 200 || h.Get("Content-Type") != "image/jpeg" {
 			t.Fatalf("the picture is served to its sides: %d %v", st, h)
 		}
-		if _, _, cache := noFollow(t, who, "/chat-images/"+token); cache != "private, no-store" {
-			t.Fatalf("the picture stays out of shared caches: %q", cache)
+		// kept by the browser of its two sides alone, never the platform's
+		// (docs/IM_PERF_DESIGN.md LT12)
+		if who == admin {
+			keptBy(t, who, "/chat-images/"+token, "private, no-store")
+			keptBy(t, who, "/chat-images/"+token+"?small=1", "private, no-store")
+			continue
 		}
+		keptBy(t, who, "/chat-images/"+token, "private, max-age=300")
+		keptBy(t, who, "/chat-images/"+token+"?small=1", "private, max-age=86400")
 	}
 	for _, who := range []*client{newClient(t), other, kitchen} {
-		if st, _, _ := who.raw("/chat-images/" + token); st != 404 {
-			t.Fatalf("the picture to someone else: %d", st)
+		for _, q := range []string{"", "?small=1"} {
+			if st, h, _ := who.raw("/chat-images/" + token + q); st != 404 || !strings.Contains(h.Get("Cache-Control"), "no-store") {
+				t.Fatalf("the picture%s to someone else: %d %v", q, st, h)
+			}
 		}
 	}
 	row := list(owner.want(200, "", "GET", "/merchant/branches/"+bid+"/chats", nil), "chats")[0].(map[string]any)
