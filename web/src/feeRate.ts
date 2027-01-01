@@ -17,11 +17,14 @@ export interface SignupFee { mall_bp: number; web_bp: number; own_bp: number; fr
 // platform's fee (docs/PLATFORM_FEE_DESIGN.md §4.13): the rates; or, where
 // the platform charges nothing (a country made free to win its first
 // stores), that it is free, and from which day on the store's clock it is
-// charged again when that is saved already. None without the rates.
+// charged again when that is saved already, also where the store's own orders
+// are charged. None without the rates.
 export function signupFeeNote(f: SignupFee | null | undefined, tz: string): { key: string; vars: Record<string, string> } | null {
   if (!f) return null
   if (!f.mall_bp && !f.web_bp && !f.own_bp) {
     return f.free_until ? { key: 'su.fee_free_until', vars: { date: storeDay(f.free_until, tz) } } : { key: 'su.fee_free', vars: {} }
   }
+  // free on the mall and the store link, the store's own orders not: until when is said of this one too (review 1184f67 F18-6)
+  if (!f.mall_bp && !f.web_bp && f.free_until) return { key: 'su.fee_own_until', vars: { date: storeDay(f.free_until, tz), own: rateText(f.own_bp) } }
   return { key: f.own_bp ? 'su.fee_all' : 'su.fee', vars: { mall: rateText(f.mall_bp), web: rateText(f.web_bp), own: rateText(f.own_bp) } }
 }

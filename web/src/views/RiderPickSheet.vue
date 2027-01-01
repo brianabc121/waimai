@@ -15,8 +15,10 @@ defineProps<{
   // who has the order now, 0 for nobody
   current: number
   state: (r: QueuedRider) => string
+  // the list is on its way, or could not be read: not "no riders" (review 1184f67 F17-15)
+  missing?: '' | 'loading' | 'failed'
 }>()
-const emit = defineEmits<{ pick: [id: number]; close: [] }>()
+const emit = defineEmits<{ pick: [id: number]; close: []; retry: [] }>()
 
 const box = ref<HTMLElement | null>(null)
 onMounted(() => { void nextTick(() => requestAnimationFrame(() => box.value?.focus({ preventScroll: true }))) })
@@ -50,11 +52,14 @@ const initial = (name: string) => [...name.replace(/^骑手\s*/, '').trim()][0]?
             <span class="rp-face" aria-hidden="true">{{ initial(r.display_name) }}</span>
             <span class="rp-who">
               <span class="rp-name"><b>{{ r.display_name }}</b><span v-if="r.next" class="rp-next">{{ t('dsp.r.next') }}</span></span>
-              <small>{{ state(r) }}</small>
+              <small :class="{ bad: !!r.trouble }">{{ state(r) }}</small>
             </span>
             <MxIcon v-if="r.id === current" class="rp-tick" name="check" :size="18" />
           </button>
-          <p v-if="!riders.length" class="rp-none">{{ t('oq.no_riders') }}</p>
+          <p v-if="!riders.length && missing === 'loading'" class="rp-none" data-testid="rider-list-loading">{{ t('loading') }}</p>
+          <p v-else-if="!riders.length && missing" class="rp-none" role="alert" data-testid="rider-list-failed">{{ t('oq.riders_unread') }}
+            <button type="button" class="btn small" data-testid="rider-list-retry" @click="emit('retry')">{{ t('retry') }}</button></p>
+          <p v-else-if="!riders.length" class="rp-none">{{ t('oq.no_riders') }}</p>
         </div>
       </section>
     </div>
@@ -87,6 +92,7 @@ const initial = (name: string) => [...name.replace(/^骑手\s*/, '').trim()][0]?
 .rp-name { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 14.5px; }
 .rp-next { padding: 1px 8px; border-radius: 999px; background: #e5f4e9; color: #166345; font-size: 11.5px; font-weight: 650; }
 .rp-who small { color: var(--rp-muted); font-size: 12.5px; line-height: 1.4; }
+.rp-who small.bad { color: var(--bad, #b3261e); font-weight: 650; }
 .rp-tick { flex: none; color: var(--rp-accent); }
 .rp-none { margin: 0; padding: 18px 0; color: var(--rp-muted); font-size: 13.5px; text-align: center; }
 /* a phone: a sheet from the bottom */

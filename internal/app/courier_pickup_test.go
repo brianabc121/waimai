@@ -99,8 +99,8 @@ func TestPricingSamplePSS21_CourierBookedFirst(t *testing.T) {
 
 	// the platform changed the driver
 	job := oe.Courier.ID
-	oe, err = a.EditCourier(ctx, oe.ID, app.CourierEditInput{JobID: job, Service: "Lalamove", Rider: "Rico 0917 555 0101 · NBC 1234",
-		TrackURL: "https://share.lalamove.com/x", Fee: i64(9000), FeeBy: "store_cash"}, p.staff)
+	oe, err = a.EditCourier(ctx, oe.ID, app.CourierEditInput{JobID: job, Service: str("Lalamove"), Rider: str("Rico 0917 555 0101 · NBC 1234"),
+		TrackURL: str("https://share.lalamove.com/x"), Fee: i64(9000), FeeBy: str("store_cash")}, p.staff)
 	noErr(t, err)
 	if c := oe.Courier; c.Rider != "Rico 0917 555 0101 · NBC 1234" || c.Status != "booked" || oe.PaymentStatus != "unpaid" {
 		t.Fatalf("E's courier written again: %+v %s", c, oe.PaymentStatus)
@@ -296,12 +296,12 @@ func TestPricingSamplePSS21_CourierFeeCash(t *testing.T) {
 			start.Cash.CourierFee, e2.Cash.CourierFee, start.Cash.Expected, e2.Cash.Expected, start.Couriers.Fee, e2.Couriers.Fee)
 	}
 	// paid at the counter: its fee stays as paid; the driver may be written again
-	_, err = a.EditCourier(ctx, oe.ID, app.CourierEditInput{JobID: job, Service: "Lalamove", Rider: "Rico", Fee: i64(7000), FeeBy: "store_cash"}, p.staff)
+	_, err = a.EditCourier(ctx, oe.ID, app.CourierEditInput{JobID: job, Service: str("Lalamove"), Rider: str("Rico"), Fee: i64(7000), FeeBy: str("store_cash")}, p.staff)
 	wantCode(t, err, "COURIER_FEE_PAID")
-	_, err = a.EditCourier(ctx, oe.ID, app.CourierEditInput{JobID: job, Service: "Lalamove", Rider: "Rico", Fee: i64(9000), FeeBy: "store_app"}, p.staff)
+	_, err = a.EditCourier(ctx, oe.ID, app.CourierEditInput{JobID: job, Service: str("Lalamove"), Rider: str("Rico"), Fee: i64(9000), FeeBy: str("store_app")}, p.staff)
 	wantCode(t, err, "COURIER_FEE_PAID")
-	oe, err = a.EditCourier(ctx, oe.ID, app.CourierEditInput{JobID: job, Service: "Lalamove", Rider: "Rico · NBC 1234", Fee: i64(9000),
-		FeeBy: "store_cash"}, p.staff)
+	oe, err = a.EditCourier(ctx, oe.ID, app.CourierEditInput{JobID: job, Service: str("Lalamove"), Rider: str("Rico · NBC 1234"), Fee: i64(9000),
+		FeeBy: str("store_cash")}, p.staff)
 	noErr(t, err)
 	checked(t, "PS-S21 E2's driver written again", oe.ID)
 	oe, err = a.CourierDone(ctx, oe.ID, p.staff, job)

@@ -691,6 +691,7 @@ extend({
   'kc.ct.r.recount_tag': ['复盘', 'Again'],
   'kc.ws.asked_gone': ['要看的那张报损单找不到了', 'The write-off asked for is no longer there'],
   'kc.ct.r.kept': ['{n} 行还存在这台手机上、没交上去（原因见上面），不会丢，过一会儿自动再试', '{n} rows are still kept on this phone, not sent yet (see above). They are not lost and are tried again shortly'],
+  'kc.ct.r.slow': ['{n} 行还存在这台手机上、没交上去：网络没有回应。不会丢，10 秒后自动再试', '{n} rows are still kept on this phone, not sent yet: the line does not answer. They are not lost and are tried again in 10 seconds'],
   'kc.ct.r.offline': ['没网：写下的已存在这台手机上，联网后自动补交', 'Offline: what you wrote is kept on this phone and sent when back online'],
   'kc.ct.r.drop': ['作废这张', 'Drop this count'],
   'kc.ct.r.drop_confirm': ['作废 {no}？写下的数都不要了', 'Drop {no}? What was written is thrown away'],

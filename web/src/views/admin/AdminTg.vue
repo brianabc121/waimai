@@ -17,6 +17,7 @@ import { numberIn, pager } from '../../pager'
 import { latest, openTurns, stableKey } from '../../retry'
 import { type TgBoard, type TgLine, type TgRefund, type TgRefundList, type TgTopup, type TgTopupList, type TgWallet, tgSigned } from '../../tg'
 import { clock, dayOf, fromInput } from '../staff/time'
+import type { MerchantDetail } from './types'
 import { loadTgWaiting, monitor } from './monitor'
 
 // The back office is Chinese and English only.
@@ -120,7 +121,7 @@ async function showLines(w: TgWallet, again = false) {
   if (!again) error.value = ''
   try {
     const b = await get<TgBoard>(`/admin/tg/wallets?merchant_id=${w.merchant_id}&currency=${w.currency}`)
-    if (fresh()) open.value = { w: b.wallets[0] ?? w, lines: b.lines ?? [], more: !!b.lines_more }
+    if (fresh()) open.value = { w: b.wallets.find(x => x.currency === w.currency) ?? w, lines: b.lines ?? [], more: !!b.lines_more }
   } catch (e) { if (fresh()) error.value = (e as Error).message }
 }
 // the book goes on: a line an hour of clicks fills a page in eight days
@@ -152,7 +153,7 @@ async function newReceipt() {
   if (!id || !/^[A-Z]{3}$/.test(currency)) { error.value = t('ad.tg.e.new'); return }
   busy.value = true
   try {
-    const m = await get<{ id: number; name: string }>(`/admin/merchants/${id}`)
+    const { merchant: m } = await get<MerchantDetail>(`/admin/merchants/${id}`)
     openReceipt({ merchant_id: m.id, merchant_name: m.name, currency, available: 0, paid_in: 0, from_balance: 0, spent: 0, paid_back: 0 } as TgWallet)
   } catch (e) { error.value = (e as Error).message } finally { busy.value = false }
 }

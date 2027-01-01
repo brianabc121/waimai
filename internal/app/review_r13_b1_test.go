@@ -350,6 +350,25 @@ func TestBalanceSampleTgLateClick(t *testing.T) {
 	if l := tgcJournals(t, z); len(l) != 3 || l[1].Key != zb || l[1].After != 19920 || l[2].Key != zb+":2" || l[2].After != 19830 {
 		t.Fatalf("B-S106 Z's hour: %+v", l)
 	}
+	// the ":2" is which journal of the hour it is, no top-up's number (review
+	// 1184f67 B50a…-9); a top-up's line names its top-up
+	page, err := a.MyTgc(ctx, z, "PHP", app.TgBefore{})
+	noErr(t, err)
+	board, err := a.AdminTgWallets(ctx, "", x.merchantID, "PHP", 0)
+	noErr(t, err)
+	for _, l := range page.Lines {
+		if (l.Of != 0) != (l.Kind == "tgc_pay") {
+			t.Fatalf("B-S106 Z's line %s is of %d", l.Kind, l.Of)
+		}
+	}
+	for _, l := range board.Lines {
+		if (l.Of != 0) != (l.Kind == "tg_pay") {
+			t.Fatalf("B-S106 X's line %s is of %d", l.Kind, l.Of)
+		}
+	}
+	if len(page.Lines) != 3 || len(board.Lines) != 3 {
+		t.Fatalf("B-S106 %d and %d lines; three each", len(page.Lines), len(board.Lines))
+	}
 	walletClean(t)
 	// a key of another hour is caught, with a number or without
 	tamper(t, `UPDATE wallet_journals SET idem_key = replace(idem_key, $2, $3) WHERE idem_key = $1`, base+":2", hour.Format("T15"),

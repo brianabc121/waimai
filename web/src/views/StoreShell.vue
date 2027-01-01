@@ -408,7 +408,12 @@ async function account() {
   if (await loadCustomer()) ui.account = !ui.account
   else router.push(loginRoute(storePath(props.slug), props.slug))
 }
-async function logout() { if (await customerLogout()) ui.account = false }
+async function logout() {
+  if (!(await customerLogout())) return
+  ui.account = false
+  // the minimum order and delivery fee were those of the address of who left (review 1184f67 F01-8)
+  if (mapMode.value) { terms.value = null; await relocate() }
+}
 // Following the store (what "收藏" was, docs/FOLLOW_DESIGN.md GS3, GS50) needs
 // an account; how many follow it, anyone sees.
 // fansKnown: that number was read; until then the poster leaves it out

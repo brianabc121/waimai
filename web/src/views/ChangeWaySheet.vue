@@ -10,7 +10,7 @@ import { amountMinor } from '../amountText'
 import { ApiError, get, post } from '../api'
 import { money, t } from '../i18n'
 import { cashKeys, cashRule, type CashRule } from '../cash'
-import { apiChangeError, changeChoices, planError, type ChangeChoice, type ChangeRule, type ChangeTo } from '../change'
+import { apiChangeError, changeChoices, planError, wayOut, type ChangeChoice, type ChangeRule, type ChangeTo } from '../change'
 import { moneyShape } from '../moneyFmt'
 import { can } from '../session'
 import type { Order } from '../types'
@@ -61,7 +61,9 @@ const shown = computed<(ChangeChoice & { off?: boolean })[]>(() => !change.value
   ? [...ways.value].sort((a, b) => Number(b.to === 'credit') - Number(a.to === 'credit'))
   : [{ to: 'credit', back: 0, store: change.value, off: true }, { to: 'cash', back: change.value, store: 0 }])
 const label = (to: string) => t(to === 'credit' ? 'zl.d.h_store' : to === 'notes' ? 'zl.r.to_notes' : 'zl.mo.cash')
-const under = (c: ChangeChoice) => c.to === 'notes' ? t('zl.r.plan_notes', { b: m(c.back), s: m(c.store) }) : m(change.value)
+// what a way comes to, also one that cannot be done now (its plan says everything back in cash, review 1184f67 F18-3)
+const split = (c: ChangeChoice) => wayOut(c.to, change.value, v.value?.rule)
+const under = (c: ChangeChoice) => c.to === 'notes' ? t('zl.r.plan_notes', { b: m(split(c).back), s: m(split(c).store) }) : m(change.value)
 const off = computed(() => {
   if (!change.value || ways.value.length) return null
   const why = v.value?.rule?.why || 'country'
@@ -115,7 +117,7 @@ async function save() {
               <div class="cw-label">{{ t('zl.mo.label', { s: m(change) }) }}</div>
               <div class="cw-ways" role="group" :aria-label="t('zl.mo.label', { s: m(change) })" :data-change="change">
                 <button v-for="c in shown" :key="c.to" type="button" class="cw-way" :class="{ on: (picked?.to ?? 'cash') === c.to }" :disabled="c.off || !!c.err"
-                  :aria-pressed="(picked?.to ?? 'cash') === c.to" :data-testid="'change-way-' + c.to" :data-store="c.store" :data-back="c.back" @click="way = c.to">
+                  :aria-pressed="(picked?.to ?? 'cash') === c.to" :data-testid="'change-way-' + c.to" :data-store="split(c).store" :data-back="split(c).back" @click="way = c.to">
                   <b>{{ label(c.to) }}</b><small>{{ under(c) }}</small></button>
               </div>
               <div v-for="c in ways.filter(x => x.err).slice(0, 1)" :key="c.to" class="cw-note" data-testid="change-way-why">{{ planError(c, cur) }}</div>

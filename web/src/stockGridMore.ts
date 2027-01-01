@@ -46,18 +46,28 @@ export function clearDraft(kind: string, branch: number | string, ref: number | 
 // second press alone booked the same goods twice (review d70f746
 // F05a+F05b-11). The server used
 // to answer with the old document and the page said "已入库" of goods that
-// were in no book (review 21f1e0c F05a+F05b-3).
-export function sentBefore(e: unknown): string {
+// were in no book (review 21f1e0c F05a+F05b-3). One voided since (撤销,
+// 撤回, turned down) is in no book: that is said, whether or not anything was
+// changed, and the form takes a new key at once (sentGone); corrected since
+// (更正), the receipt standing for it is named (review 1184f67 F05a-4). A
+// return (TG-) is neither corrected nor voided: what may be done about its
+// amount is a move written in the supplier's book (F05a-5 there).
+export function sentBefore(e: unknown, kind?: 'return'): string {
   if (!(e instanceof ApiError) || e.code !== 'STOCK_DOC_SENT') return ''
   const at = new Date(String(e.details?.at ?? ''))
   const when = Number.isNaN(at.getTime()) ? '' : at.toLocaleString([], { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
-  return t(!e.details?.same_goods ? 'kc.gm.sent_before' : e.details.same_books === false ? 'kc.gm.sent_price' : 'kc.gm.sent_same', { no: String(e.details?.no ?? ''), at: when })
+  return t(e.details?.voided ? e.details.now_no ? 'kc.gm.sent_fixed' : 'kc.gm.sent_voided'
+    : !e.details?.same_goods ? 'kc.gm.sent_before' : e.details.same_books !== false ? 'kc.gm.sent_same' : kind === 'return' ? 'kc.gm.sent_bill' : 'kc.gm.sent_price',
+  { no: String(e.details?.no ?? ''), at: when, now: String(e.details?.now_no ?? '') })
 }
+// it went in and was voided since: nothing of it is in the books, so what is
+// on the page goes as a new document when pressed again, with nothing to confirm
+export const sentGone = (e: unknown) => e instanceof ApiError && !!e.details?.voided && !e.details.now_no
 // asked before what was sent once goes as another document
 export const sendAgain = (no: string) => confirm(t('kc.gm.send_new', { no }))
 // all of it is in the books: the draft kept of it is of no more use
 export const sentSame = (e: unknown) => e instanceof ApiError && !!e.details?.same_goods && e.details.same_books !== false
-export const sentNo = (e: unknown) => e instanceof ApiError ? String(e.details?.no ?? '') : ''
+export const sentNo = (e: unknown) => e instanceof ApiError ? String(e.details?.now_no ?? e.details?.no ?? '') : ''
 
 // ---- what the server says of the row's stock item (GET …/stock/items/:id/buying) ----
 export interface BuyingPrice { doc_no: string; at: string; supplier: string; unit_name: string; unit_qty: number; price: number }
@@ -74,6 +84,12 @@ extend({
     'This was sent once before and is in the books as {no} ({at}); only its answer never arrived. The goods and quantities are the same, so there is nothing more to send; for its photos, payment or note look at {no}'],
   'kc.gm.sent_price': ['这张单之前已经交过一次，记成了 {no}（{at}），只是那次的回应没收到。商品和数量一样，但单价、金额、原因或别的地方和那张不一样：账上还是按 {no} 记的，这次改的没有记上，也不要再交一张。请到 {no} 里更正，或撤销了重记',
     'This was sent once before and is in the books as {no} ({at}); only its answer never arrived. The goods and quantities are the same, but a price, an amount, the reason or something else is not: the books have it as {no} says, the change is not in them, and it should not go in as another document. Correct {no}, or void it and enter it again'],
+  'kc.gm.sent_bill': ['这张退货单之前已经交过一次，记成了 {no}（{at}），只是那次的回应没收到。商品和数量一样，但供应商认的金额、原因或别的地方和那张不一样：账上还是按 {no} 记的，这次改的没有记上，也不要再交一张。退货单交了不能改：供应商多认了的，到“供应商”里给这家记一笔折让；少认了的，下次收这家的货时把差额写进杂费',
+    'This return was sent once before and is in the books as {no} ({at}); only its answer never arrived. The goods and quantities are the same, but what the supplier takes off, the reason or something else is not: the books have it as {no} says, the change is not in them, and it should not go in as another document. A return sent cannot be changed: if the supplier takes off more, write the difference as a discount under Suppliers; if it takes off less, put the difference into the fees the next time goods of this supplier come in'],
+  'kc.gm.sent_voided': ['这张单之前已经交过一次，记成了 {no}（{at}），后来撤销了（或没有批准），现在账上没有这一笔。这次还没有交：页面上的内容要记的话，再点一次就按新的一张记',
+    'This was sent once before as {no} ({at}) and has been voided since (or was turned down): the books have nothing of it. Nothing was sent this time. To book what is on the page, press again and it goes as a new document'],
+  'kc.gm.sent_fixed': ['这张单之前已经交过一次，记成了 {no}（{at}），后来更正成了 {now}，账上按 {now} 记着。这次没有交。请先到单据里看一下 {now}；现在的内容确实是另一批货的话，再点一次，确认以后按新的一张交',
+    'This was sent once before as {no} ({at}) and was corrected to {now} since: the books have it as {now} says. Nothing was sent this time. Look at {now} among the documents first; if what is on the page really is other goods, press again and confirm, and it goes as a new document'],
   'kc.gm.send_new': ['{no} 已经记过一张了。现在页面上的确实是另一批货，要按新的一张再记一次吗？', '{no} is in the books already. Is what is on the page really other goods, to be booked as a new document?'],
   'kc.gm.code_ph': ['可不填，如 R001', 'Optional, like R001'],
   'kc.op.e.item_code': ['编号最多 20 个字母或数字，不能有空格', 'A code is up to 20 letters or digits, without spaces'],

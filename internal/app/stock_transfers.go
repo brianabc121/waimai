@@ -300,16 +300,29 @@ func stockDocSent(ctx context.Context, tx pgx.Tx, key *string, hash []byte, now 
 		return 0, nil
 	}
 	var id int64
-	var kind string
+	var kind, status string
 	var seq int
 	var was, books []byte
 	var at time.Time
-	err := tx.QueryRow(ctx, `SELECT id, kind, seq, idem_hash, idem_books, created_at FROM stock_docs WHERE idem=$1`, *key).
-		Scan(&id, &kind, &seq, &was, &books, &at)
+	err := tx.QueryRow(ctx, `SELECT id, kind, seq, status, idem_hash, idem_books, created_at FROM stock_docs WHERE idem=$1`, *key).
+		Scan(&id, &kind, &seq, &status, &was, &books, &at)
 	if isNoRows(err) {
 		return 0, nil
 	} else if err != nil {
 		return 0, err
+	}
+	if status == "voided" {
+		d := map[string]any{"doc_id": id, "no": docNo(kind, seq), "at": at, "voided": true, "same_goods": false, "same_books": false}
+		// a receipt corrected (更正): the one standing for it now
+		var now int
+		if err := tx.QueryRow(ctx, `WITH RECURSIVE c AS (SELECT id, seq, status FROM stock_docs WHERE corrects = $1
+			UNION ALL SELECT d.id, d.seq, d.status FROM stock_docs d JOIN c ON d.corrects = c.id) SELECT seq FROM c WHERE status <> 'voided' LIMIT 1`, id).
+			Scan(&now); err == nil {
+			d["now_no"] = docNo(kind, now)
+		} else if !isNoRows(err) {
+			return 0, err
+		}
+		return 0, ErrD(http.StatusConflict, "STOCK_DOC_SENT", "this was sent before and has been voided since: it is not in the books as it was sent", d)
 	}
 	if was != nil && !bytes.Equal(was, hash) {
 		// (a document of before idem_books was kept: not known, and not said)

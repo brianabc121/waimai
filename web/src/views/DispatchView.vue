@@ -30,7 +30,7 @@ import DispatchBack from './DispatchBack.vue'
 import DispatchCourier from './DispatchCourier.vue'
 import CourierInfo from './CourierInfo.vue'
 import CourierHandSheet from './CourierHandSheet.vue'
-import { booked, courierDue, courierLate, packed as bagReady } from '../courierPickup'
+import { booked, courierDue, courierError, courierLate, packed as bagReady } from '../courierPickup'
 import CourierFailSheet from './CourierFailSheet.vue'
 import DispatchQueue from './DispatchQueue.vue'
 import ZoneTag from './ZoneTag.vue'
@@ -384,7 +384,8 @@ async function act(o: Order, action: string, body: Record<string, unknown> = {})
   try {
     await post(`/merchant/orders/${o.id}/${action}`, { expected_version: o.version, ...body })
   } catch (e) {
-    error.value = e instanceof ApiError && e.code === 'VERSION_CONFLICT' ? t('conflict') : `${o.public_no}: ${(e as Error).message}`
+    error.value = e instanceof ApiError && e.code === 'VERSION_CONFLICT' ? t('conflict')
+      : `${o.public_no}: ${e instanceof ApiError && e.code === 'HAS_COURIER' ? courierError(e, o) : (e as Error).message}`
   }
   await refreshNow()
 }
@@ -499,6 +500,12 @@ const handId = ref(0)
 // the order's courier, whatever it is now: the board read again while the hand-over is on its way says it is out,
 // and the sheet must stay to say it was handed over
 const handing = computed(() => { const o = orders.value.find(x => x.id === handId.value); const c = o && courierOf(o); return o && c ? { o, c } : null })
+// that courier's run over, or another one called: a sheet left open for it closes and says so. Only hidden, it came up
+// by itself for the next courier of that order (review 1184f67 F14-3, F17-4)
+watch([() => handing.value?.c.id, () => courierEdit.value?.c.id], ([h, e], [wasH, wasE]) => {
+  if (wasH && h !== wasH && handId.value) { handId.value = 0; error.value = t('e.COURIER_ENDED') }
+  if (wasE && e !== wasE && courierEditId.value) { courierEditId.value = 0; error.value = t('e.COURIER_ENDED') }
+})
 function courierEdited(msg: string) { courierEditId.value = 0; say(msg); void refreshNow() }
 function handed(msg: string) { handId.value = 0; say(msg); void refreshNow() }
 // "等跑腿来取" on top of the middle column (Q6): one line a courier coming, the one called first on top
@@ -512,7 +519,7 @@ async function courierAct(o: Order, what: 'done' | 'cancel', body: Record<string
     await post(`/merchant/orders/${o.id}/courier/${what}`, body)
   } catch (e) {
     ok = false
-    error.value = `${o.public_no}: ${(e as Error).message}`
+    error.value = `${o.public_no}: ${courierError(e, o)}`
   }
   await refreshNow()
   return ok
@@ -909,7 +916,8 @@ const when = (iso: string) => whenText(iso, tz.value)
                     <button type="button" class="d-bk" data-testid="dp-courier-cancel" @click="courierCancel(o)">{{ t('dsp.cr.cancel') }}</button>
                   </template>
                 </CourierInfo>
-                <div v-if="changeOf(o) && !isPlatform(o)" class="d-cl" data-testid="dp-change" :data-change="shownChange(o)">
+                <!-- a courier carries no change of the store's: what is due it hands over at the counter (review 1184f67 F14-10) -->
+                <div v-if="changeOf(o) && !isPlatform(o) && !bookedOf(o)" class="d-cl" data-testid="dp-change" :data-change="shownChange(o)">
                   <span v-if="o.cash_tender">{{ t('rf.d.tender', { s: money(o.cash_tender, o.currency) }) }}</span>
                   <span class="d-cl-c">{{ t('rf.d.change_l') }}<input v-if="changeEdit === o.id && changeEditable(o)" v-model="typedChange[o.id]" class="d-cl-in"
                       :class="{ bad: badTyped(typedChange[o.id] ?? '', changeOf(o)!) }" inputmode="decimal" :aria-label="t('rf.d.edit')" data-testid="dp-change-in"
@@ -931,7 +939,7 @@ const when = (iso: string) => whenText(iso, tz.value)
                   <template v-else>{{ t('dsp.no_rider') }}</template>
                   <!-- a failed delivery: sent again (the rider it had, or the one picked), with a courier (SB2), or closed -->
                   <span v-if="failed(o) && handles" class="d-fa">
-                    <button type="button" class="d-bk" data-testid="dp-redeliver" :disabled="!redeliverTo(o)" @click="redeliver(o)">{{ redeliverName(o) ? t('dsp.redeliver_to', { name: redeliverName(o) }) : t('dsp.redeliver') }}</button>
+                    <button type="button" class="d-bk" data-testid="dp-redeliver" :disabled="!redeliverTo(o) || !!bookedOf(o)" :title="bookedOf(o) ? t('dsp.cr.not_pick') : undefined" @click="redeliver(o)">{{ redeliverName(o) ? t('dsp.redeliver_to', { name: redeliverName(o) }) : t('dsp.redeliver') }}</button>
                     <button v-if="!courierOf(o)" type="button" class="d-bk" data-testid="dp-fail-courier" @click="courierForId = o.id">{{ t('dsp.cr.btn') }}</button>
                     <!-- a parcel shipment is sent again, not closed here (review 21f1e0c B37-4) -->
                     <button v-if="o.kind !== 'parcel'" type="button" class="d-bk" data-testid="dp-close-failed" @click="closeFailed(o)">{{ t('dsp.close_failed') }}</button>

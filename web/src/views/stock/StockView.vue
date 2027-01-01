@@ -181,6 +181,13 @@ async function received(d: StockDoc) {
 // ---- buying (§9): orders waiting for goods, receipts against them, corrections ----
 const receiveOrder = ref<StockDoc | null>(null)
 const fixing = ref<StockDoc | null>(null)
+// one form at a time: on a slow line the page can still be pressed while the
+// form is on its way down, and an order's 收货 and then a receipt's 更正 opened
+// a correction of that receipt with the order's goods (review 1184f67 F05a-2)
+function openReceive(order: StockDoc | null, fix: StockDoc | null = null) {
+  receiveOrder.value = order; fixing.value = fix; receiving.value = !order && !fix
+  notice.value = ''
+}
 const bpanel = ref<InstanceType<typeof BuyPanel> | null>(null)
 // ---- counts (§10): the sheets, the counts, counting and checking ----
 const sheets = ref<CountSheet[]>([])
@@ -250,7 +257,7 @@ watch([tab, () => route.query.new], () => {
   const what = String(route.query.new ?? '')
   if (!what) return
   asked.value = { tpl: Number(route.query.tpl) || null, mark: Number(route.query.mark) || null }
-  if (tab.value === 'receive') receiving.value = true
+  if (tab.value === 'receive') openReceive(null)
   if (tab.value === 'waste') { wprefill.value = null; wasting.value = true }
   if (tab.value === 'transfer') tstart.value = { lines: [], tpl: asked.value.tpl }
   void router.replace({ query: {} })
@@ -337,7 +344,7 @@ async function drop(kind: 'categories' | 'places', id: number) {
       <div class="ox-head">
         <div><h1>{{ t('kc.n.' + tab) }}</h1><p class="ox-sub">{{ tab === 'offsale' ? t('kc.gx.sub') : tab === 'buy' ? t('kc.b.sub') : tab === 'report' ? t('kc.rp.sub') : tab === 'make' ? t('kc.mk.sub') : tab === 'transfer' ? t('kc.tf.sub') : tab === 'templates' ? t('kc.tp.sub') : t('kc.sub') }}</p></div>
         <div class="ox-acts">
-          <button data-help="stock-receive" v-if="tab === 'receive' || tab === 'home' || tab === 'buy'" class="btn" :class="{ primary: tab === 'receive' }" data-testid="stock-receive" @click="receiving = true; asked.tpl = null">＋ {{ t('kc.rc.new') }}</button>
+          <button data-help="stock-receive" v-if="tab === 'receive' || tab === 'home' || tab === 'buy'" class="btn" :class="{ primary: tab === 'receive' }" data-testid="stock-receive" @click="openReceive(null); asked.tpl = null">＋ {{ t('kc.rc.new') }}</button>
           <button data-help="stock-opening" v-if="manage && ov?.settings.enabled && (tab === 'home' || tab === 'receive')" class="btn" data-testid="stock-opening" @click="opening = true">{{ t('kc.op.btn') }}</button>
           <button data-help="stock-recipes" v-if="manage && ov?.settings.enabled && tab === 'home'" class="btn" data-testid="stock-recipes" @click="recipes = true; notice = ''">{{ t('kc.rs.btn') }}</button>
           <button data-help="stock-new" v-if="manage && tab === 'home'" class="btn primary" data-testid="stock-new" @click="edit(null)">＋ {{ t('kc.new') }}</button>
@@ -456,7 +463,7 @@ async function drop(kind: 'categories' | 'places', id: number) {
 
       <!-- goods in -->
       <ReceiptsPanel v-else-if="tab === 'receive' && ov" ref="rpanel" :base="base" :cur="cur" :overview="ov" :manage="manage"
-        @receive="d => { receiveOrder = d; notice = '' }" @fix="d => { fixing = d; notice = '' }" @changed="load" />
+        @receive="d => openReceive(d)" @fix="d => openReceive(null, d)" @changed="load" />
 
       <!-- counts -->
       <template v-else-if="tab === 'count' && ov?.settings.enabled">
@@ -508,7 +515,7 @@ async function drop(kind: 'categories' | 'places', id: number) {
 
       <!-- buying -->
       <BuyPanel v-else-if="tab === 'buy' && ov?.settings.enabled" ref="bpanel" :base="base" :cur="cur" :overview="ov"
-        @receive="d => { receiveOrder = d; notice = '' }" @changed="load" />
+        @receive="d => openReceive(d)" @changed="load" />
 
       <!-- moves -->
       <ReportPanel v-else-if="tab === 'report' && ov?.settings.enabled" :base="base" :cur="cur" :overview="ov" />

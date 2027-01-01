@@ -22,7 +22,7 @@ import StockItemForm from './StockItemForm.vue'
 import TplBar from './TplBar.vue'
 import { can } from '../../session'
 import { differs, fillQty, keepAsSent, offerTemplate, type StockTemplate, type TemplateFill, type TplUsed } from '../../stockTemplates'
-import { sendAgain, sentBefore, sentNo, sentSame } from '../../stockGridMore'
+import { sendAgain, sentBefore, sentGone, sentNo, sentSame } from '../../stockGridMore'
 
 // canNew: a new stock item may be made from the grid (inventory.manage)
 const props = defineProps<{ base: string; overview: StockOverview; stores: StockStore[]; prefill: TransferPrefill; canNew?: boolean; cur?: string }>()
@@ -106,7 +106,10 @@ async function save() {
     // in the books already under this key, not as it is now: said, and what is
     // on the page goes as a new document when pressed again and confirmed
     const was = sentBefore(e)
-    if (was) { error.value = was; sentAs = sentNo(e); if (sentSame(e)) tools.clearKept() }
+    if (was) {
+      error.value = was
+      if (sentGone(e)) { key = newKey(); tools.rekey() } else { sentAs = sentNo(e); if (sentSame(e)) tools.clearKept() }
+    }
   } finally { busy.value = false }
 }
 

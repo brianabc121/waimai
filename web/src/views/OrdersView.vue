@@ -20,7 +20,7 @@ import CourierInfo from './CourierInfo.vue'
 import CourierHandSheet from './CourierHandSheet.vue'
 import DispatchCourier from './DispatchCourier.vue'
 import CourierFailSheet from './CourierFailSheet.vue'
-import { booked as courierBooked, packed as bagReady } from '../courierPickup'
+import { booked as courierBooked, courierError, packed as bagReady } from '../courierPickup'
 import OrderNoLine from './OrderNoLine.vue'
 import { orderNoDigits, orderNoText, readOrderNo } from '../orderNo'
 import { computed, nextTick, ref, watch } from 'vue'
@@ -32,7 +32,7 @@ import { has, minutesSince, money, pick, reasonText, t, toMinor, whenText } from
 import { useEvery, useLive } from '../live'
 import { mergeOrders } from '../orderMerge'
 import { can, sellsParcel, sellsServices, session } from '../session'
-import type { Adjust, AdjustPreview, DispatchBoard, Order, OrderHit, PayChoice, PayOptions, QueuedRider, RiderBarData, RiderInfo } from '../types'
+import type { Adjust, AdjustPreview, DispatchBoard, Order, OrderHit, PayChoice, PayOptions, QueuedRider, RiderBarData } from '../types'
 import OrdersRiderBar from './OrdersRiderBar.vue'
 import '../riderBarStrings'
 import { callOffNeeds, canCancelTable, canCook, canSetBags, canSwapRider, canUnpack, deleteStep, finishStep, tableSteps, type TableStep } from '../orderActions'
@@ -265,6 +265,7 @@ const shown = computed(() => {
 // Riders come in the order to pick from: the next in turn first (docs/DISPATCH_DESIGN.md §7.2); with them what the
 // rider bar on top shows (docs/ORDERS_RIDER_BAR_DESIGN.md): the orders on their hands, today's rota, the couriers.
 const riders = ref<QueuedRider[]>([])
+const ridersMissing = ref<'' | 'loading' | 'failed'>('loading')
 const bar = ref<RiderBarData | null>(null)
 // who may see riders (§6): the rider list or handling orders; nobody else gets the bar
 const seesRiders = can('rider.view', 'order.handle')
@@ -273,8 +274,8 @@ async function loadRiders() {
   if (!seesRiders || document.visibilityState !== 'visible') return
   try {
     const r = await get<RiderBarData>(`/merchant/branches/${bid}/riders?bar=1`)
-    riders.value = r.riders; bar.value = r
-  } catch { /* the list of orders stands without the bar */ }
+    riders.value = r.riders; bar.value = r; ridersMissing.value = ''
+  } catch { if (!bar.value) ridersMissing.value = 'failed' /* the list of orders stands without the bar */ }
 }
 // the rider bar's pick narrows the list to that rider's orders, -1 to those out with outside couriers (§5)
 const riderFilter = ref(0)
@@ -352,14 +353,16 @@ useEvery(30000, loadRiders)
 // Orders split into baskets show which basket each dish goes in.
 const baskets = (o: Order) => o.items.some(i => i.basket > 1)
 const km = (m: number) => m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1)} km`
-// what a rider is doing: on duty or not, how far, how many on hand
-function riderState(r: RiderInfo) {
-  const parts = [!r.on_duty ? t('st.now.off_duty') : r.contact === 'lost' ? t('rd.lost') : r.contact === 'none' ? t('rd.no_position') : t('st.now.on_duty')]
+// what a rider is doing: on duty or not, how far, how many on hand; first the vehicle that broke down and the other
+// store they are out for, as on the dispatch desk (review 1184f67 F17-9: a packed order went to a rider who could not ride)
+function riderState(r: QueuedRider) {
+  const parts = [r.trouble ? r.elsewhere ? t('jj.q.trouble_at', { store: r.elsewhere }) : t('jj.q.trouble') : r.elsewhere ? t('dsp.r.elsewhere', { store: r.elsewhere }) : '',
+    !r.on_duty ? t('st.now.off_duty') : r.contact === 'lost' ? t('rd.lost') : r.contact === 'none' ? t('rd.no_position') : t('st.now.on_duty')]
   if (r.distance_m != null && r.contact === 'ok') parts.push(km(r.distance_m))
   if (r.active_deliveries) parts.push(t('rd.carrying', { n: r.active_deliveries }))
-  return parts.join(' · ')
+  return parts.filter(Boolean).join(' · ')
 }
-const riderLabel = (r: RiderInfo) => `${r.display_name} · ${riderState(r)}`
+const riderLabel = (r: QueuedRider) => `${r.display_name} · ${riderState(r)}`
 // Two minutes after assigning, a delivery the rider has not had on screen is flagged.
 const unread = (o: Order) => !!o.delivery && o.delivery.status === 'assigned' && !o.delivery.seen_at &&
   o.acceptance_status === 'accepted' && now.value - new Date(o.delivery.assigned_at).getTime() > 120000
@@ -451,7 +454,7 @@ async function act(o: Order, action: string, body: Record<string, unknown> = {},
     await post(`/merchant/orders/${o.id}/${action}`, { expected_version: o.version, ...body }, headers)
   } catch (e) {
     error.value = e instanceof ApiError && e.code === 'VERSION_CONFLICT' ? t('conflict')
-      : e instanceof ApiError && e.code === 'APPROVAL_INVALID' ? t('ap.used') : (e as Error).message
+      : e instanceof ApiError && e.code === 'APPROVAL_INVALID' ? t('ap.used') : e instanceof ApiError && e.code === 'HAS_COURIER' ? courierError(e, o) : (e as Error).message
   }
   await refreshNow()
 }
@@ -616,7 +619,10 @@ function aftersale(o: Order, status: 'resolved' | 'declined') {
 }
 const canCancel = (o: Order) => deskOrder(o) && o.acceptance_status === 'accepted' && ['none', 'awaiting_handoff', 'awaiting_pickup'].includes(o.fulfillment_status)
 // a rider only once it is packed (brian 2026-12-16, docs/DISPATCH_DESIGN.md §7.3)
-const canAssign = (o: Order) => can('order.handle') && o.service_type === 'delivery' && o.acceptance_status === 'accepted' && o.fulfillment_status === 'awaiting_handoff'
+const assignable = (o: Order) => can('order.handle') && o.service_type === 'delivery' && o.acceptance_status === 'accepted' && o.fulfillment_status === 'awaiting_handoff'
+// not one a courier is coming for (HAS_COURIER): said instead, as on the dispatch desk (review 1184f67 F17-14)
+const canAssign = (o: Order) => assignable(o) && !courierBooked(o.courier)
+const courierFirst = (o: Order) => assignable(o) && courierBooked(o.courier)
 const notPackedYet = (o: Order) => can('order.handle') && o.service_type === 'delivery' && o.acceptance_status === 'accepted' && o.fulfillment_status === 'none'
 // the rider given it, before they collect it, can be taken off (§8)
 const canUnassign = (o: Order) => can('order.handle') && o.acceptance_status === 'accepted' && o.delivery?.status === 'assigned'
@@ -659,9 +665,11 @@ const finishOrder = (o: Order) => quick(async () => {
   const step = finishStep(o)
   if (step === 'not_packed' || step === 'no_rider' || step === 'failed') { quickNote.value = t('oq.f.' + step); return }
   if (step === 'counter') {
-    if (confirm(t('oq.picked_q', { no: o.public_no }))) await act(o, 'handoff')
+    // the platform's own rider collects it: no customer comes, nothing is taken at the counter (review 1184f67 F14-9)
+    if (confirm(t(o.platform?.pickup === 'rider' ? 'oq.took_q' : 'oq.picked_q', { no: o.public_no }))) await act(o, 'handoff')
     return
   }
+  if (step === 'courier') { courierSheet.value = 'hand'; return }
   if (!can('delivery.dispatch')) { quickNote.value = t('oq.no_dispatch'); return }
   if (step === 'leave') {
     // it leaves first, its ticket checked as ever; not handed over, nothing is finished
@@ -679,12 +687,21 @@ const courierSheet = ref<'' | 'hand' | 'edit' | 'fail'>('')
 const courierFailing = ref<{ o: Order; job: NonNullable<Order['courier']> } | null>(null)
 watch(courierSheet, w => { courierFailing.value = w === 'fail' && selected.value?.courier ? { o: selected.value, job: selected.value.courier } : null })
 watch(() => selected.value?.id, () => { courierSheet.value = '' })
+// that courier's run over, or another one called: the sheet left open for it does not come up for the next one (review
+// 1184f67 F14-3)
+watch(() => selected.value?.courier?.id, (id, was) => {
+  if (!was || id === was || courierSheet.value !== 'hand' && courierSheet.value !== 'edit') return
+  courierSheet.value = ''; quickNote.value = t('e.COURIER_ENDED')
+})
 function courierSaid(msg: string) { courierSheet.value = ''; quickNote.value = msg; void refreshNow() }
 // "交给跑腿" on the list's row (§5.1): the same sheet without opening the order; "改跑腿" from it, the booking sheet
 const listCourier = ref<{ id: number; w: 'hand' | 'edit' } | null>(null)
 // found by its id alone once open: the list read again while the hand-over is on its way says the courier is out,
 // and the sheet must stay to say it was handed over (as the details' sheet does)
 const listCourierOrder = computed(() => { const x = listCourier.value; return x ? orders.value.find(o => o.id === x.id && o.courier) ?? null : null })
+watch(() => listCourierOrder.value?.courier?.id, (id, was) => {
+  if (was && id !== was && listCourier.value) { listCourier.value = null; error.value = t('e.COURIER_ENDED') }
+})
 const listHandable = (o: Order) => can('order.handle') && courierBooked(o.courier) && bagReady(o)
 // the helper's step points at the first row's "交给跑腿"
 const firstHand = computed(() => shown.value.find(listHandable)?.id ?? 0)
@@ -740,7 +757,7 @@ async function finishChanged() {
 }
 function finished(msg: string) { finishing.value = null; if (msg) quickDone.value = msg; void refreshNow() }
 
-const deleteWhy = (why: unknown) => ['left', 'done', 'failed', 'kept', 'owed', 'aftersale'].includes(String(why)) ? t('oq.d.' + why) : ''
+const deleteWhy = (why: unknown) => ['left', 'done', 'failed', 'kept', 'owed', 'transfer', 'aftersale'].includes(String(why)) ? t('oq.d.' + why) : ''
 async function sendDelete(o: Order, reason: string, headers?: Record<string, string>) {
   await quick(async () => {
     try {
@@ -1352,7 +1369,7 @@ const guideCard = computed(() => {
                   <option :value="0">—</option>
                   <option v-for="r in riders" :key="r.id" :value="r.id" :data-rider="r.username">{{ riderLabel(r) }}</option>
                 </select>
-                <button class="btn primary" :disabled="!(redeliverTo || selected.delivery?.rider_id)" @click="redeliver(selected)">{{ t('redeliver') }}</button>
+                <button class="btn primary" :disabled="!(redeliverTo || selected.delivery?.rider_id) || courierBooked(selected.courier)" :title="courierBooked(selected.courier) ? t('dsp.cr.not_pick') : undefined" @click="redeliver(selected)">{{ t('redeliver') }}</button>
               </div>
               <button v-if="selected.kind !== 'parcel'" class="btn danger" style="align-self:flex-start" @click="closeFailed(selected)">{{ t('close_failed') }}</button>
             </template>
@@ -1632,6 +1649,7 @@ const guideCard = computed(() => {
               <router-link data-help="ord-addon" v-if="canAdd(selected) && selected.addon?.open" class="btn link small" data-testid="addon-new" :to="{ path: '/merchant/order/delivery', query: { append: selected.id } }"
                 :title="t(selected.addon.repack ? 'ao.repack' : selected.platform?.pickup === 'rider' ? 'po.o.until_rider' : selected.service_type === 'pickup' ? 'ao.until_pickup' : 'ao.until_delivery')">{{ t('ao.btn') }}</router-link>
               <span v-if="notPackedYet(selected)" class="detail-later" data-testid="assign-after-pack">{{ t('assign_rider') }}<small>{{ t('dsp.after_pack') }}</small></span>
+              <span v-if="courierFirst(selected)" class="detail-later" data-testid="assign-courier-first">{{ t('assign_rider') }}<small>{{ t('dsp.cr.not_pick') }}</small></span>
               <button v-if="canAssign(selected)" type="button" class="btn link small" data-help="ord-rider" data-testid="assign-rider" @click="assigning = selected.id">{{ t(selected.delivery ? 'oq.rider' : 'assign_rider') }}</button>
               <button v-if="canSwapRider(selected) && can('order.handle')" type="button" class="btn link small" data-help="ord-to-counter" :disabled="quickBusy" data-testid="to-counter" @click="backToCounter(selected)">{{ t('oq.to_counter') }}</button>
               <button v-if="canUnpack(selected) && can('order.handle')" type="button" class="btn link small" data-help="ord-to-pack" :disabled="quickBusy" data-testid="to-pack" @click="backToPacking(selected)">{{ t('oq.to_pack') }}</button>
@@ -1719,7 +1737,7 @@ const guideCard = computed(() => {
       <FailCloseSheet v-if="closing" :key="'fc' + closing.id" :order="closing" @done="closeDone" @close="closing = null" />
       <OrderLogSheet v-if="selected && logFor === selected.id" :order="selected" @close="logFor = 0" />
       <RiderPickSheet v-if="assignFor" :title="t(assignFor.delivery ? 'oq.rider' : 'assign_rider')" :no="assignFor.public_no" :sub="contactName(assignFor)"
-        :riders="riders" :current="assignFor.delivery?.rider_id ?? 0" :state="riderState" @pick="id => assignFor && assign(assignFor, id)" @close="assigning = 0" />
+        :riders="riders" :current="assignFor.delivery?.rider_id ?? 0" :state="riderState" :missing="ridersMissing" @pick="id => assignFor && assign(assignFor, id)" @close="assigning = 0" @retry="loadRiders" />
       <ReasonSheet v-if="reasonAsk" :key="reasonAsk.kind + reasonAsk.no" :title="reasonAsk.title" :no="reasonAsk.no" :sub="reasonAsk.sub" :label="reasonAsk.label"
         :note="reasonAsk.note" :picks="reasonAsk.picks" :required="reasonAsk.required" :seen="reasonAsk.seen" :go-text="reasonAsk.goText" :tone="reasonAsk.tone"
         @done="reasonGiven" @close="reasonAsk = null" />

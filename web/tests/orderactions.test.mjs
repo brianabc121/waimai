@@ -25,6 +25,17 @@ test('finishing: by where the order is', () => {
   assert.equal(finishStep(o('none', { service_type: 'dine_in' })), '')
 })
 
+// docs/COURIER_PICKUP_DESIGN.md §5.2: packed (or back from a failed delivery) with a courier written down for it, it
+// goes to the courier; "assign a rider first" is what the server refuses (review 1184f67 F14-1)
+test('finishing: an outside courier is coming for it', () => {
+  const coming = { courier: { status: 'booked' } }
+  assert.equal(finishStep(o('awaiting_handoff', coming)), 'courier')
+  assert.equal(finishStep(o('delivery_failed', { ...coming, ...rider })), 'courier')
+  assert.equal(finishStep(o('none', coming)), 'not_packed')
+  assert.equal(finishStep(o('out_for_delivery', { courier: { status: 'active' } })), 'road')
+  assert.equal(finishStep(o('awaiting_handoff', { courier: null })), 'no_rider')
+})
+
 test('deleting: only what came to nothing; the rest says why', () => {
   assert.equal(deleteStep(o('none', { acceptance_status: 'cancelled' })), 'closed')
   assert.equal(deleteStep(o('none', { acceptance_status: 'rejected' })), 'closed')

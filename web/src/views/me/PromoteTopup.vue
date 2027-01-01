@@ -71,7 +71,12 @@ async function submit() {
     await sendTopup(body, keys.for(body))
     keys.done()
     emit('sent')
-  } catch (e) { if (refused(e)) { keys.done(); unsure = false } else unsure = true; error.value = tbError(e) } finally { busy.value = false }
+  } catch (e) {
+    // a refusal says nothing of the one before it whose answer was lost: that may be in, and the page is read again when
+    // this closes (review 1184f67 F25a-5)
+    if (refused(e)) keys.done(); else unsure = true
+    error.value = tbError(e)
+  } finally { busy.value = false }
 }
 </script>
 

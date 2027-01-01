@@ -23,4 +23,9 @@ test('free, and until when', () => {
   assert.deepEqual(signupFeeNote({ mall_bp: 0, web_bp: 0, own_bp: 0, free_until: '2027-06-30T16:00:00Z' }, 'Asia/Manila'),
     { key: 'su.fee_free_until', vars: { date: '2027-07-01' } })
   assert.equal(signupFeeNote({ mall_bp: 0, web_bp: 0, own_bp: 0, free_until: '2027-06-30T16:00:00Z' }, 'UTC').vars.date, '2027-06-30')
+  // the store's own orders charged 1% all along: the day the rest is charged again is said too, and the 1% (review
+  // 1184f67 F18-6: "0%, 0%, up to 1%", nothing of July)
+  assert.deepEqual(signupFeeNote({ mall_bp: 0, web_bp: 0, own_bp: 100, free_until: '2027-06-30T16:00:00Z' }, 'Asia/Manila'),
+    { key: 'su.fee_own_until', vars: { date: '2027-07-01', own: '1%' } })
+  assert.equal(signupFeeNote({ mall_bp: 0, web_bp: 0, own_bp: 100 }, 'Asia/Manila').key, 'su.fee_all')
 })

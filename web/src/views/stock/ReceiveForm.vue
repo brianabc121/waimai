@@ -40,7 +40,7 @@ import { spread } from '../../noteSpread'
 import NoteBox from './NoteBox.vue'
 import NotePic from './NotePic.vue'
 import { gridPrefer, setGridPrefer, useWide, type Cell, type GridCol } from '../../grid'
-import { sendAgain, sentBefore, sentNo, sentSame } from '../../stockGridMore'
+import { sendAgain, sentBefore, sentGone, sentNo, sentSame } from '../../stockGridMore'
 import { useGridTools } from '../../stockGridTools'
 import StockPick from './StockPick.vue'
 import StockPaste from './StockPaste.vue'
@@ -668,7 +668,10 @@ async function save() {
     // in the books already under this key, not as it is now: said, and what is
     // on the page goes as a new receipt when pressed again and confirmed
     const was = sentBefore(e)
-    if (was) { error.value = was; sentAs = sentNo(e); if (sentSame(e)) tools.clearKept() }
+    if (was) {
+      error.value = was
+      if (sentGone(e)) { key = newKey(); tools.rekey() } else { sentAs = sentNo(e); if (sentSame(e)) tools.clearKept() }
+    }
     // the number typed is of a note taken in already: said as the note's own (§7.4)
     if (e instanceof ApiError && e.code === 'NOTE_DUPLICATE' && note.value) {
       dupAt.value = { d: e.details as unknown as NoteDup, no: noteNo.value }

@@ -1071,7 +1071,8 @@ type TgLine struct {
 	Note      string    `json:"note"`
 	By        string    `json:"by,omitempty"`
 	At        time.Time `json:"at"`
-	// Of is the top-up, request or withdrawal it books (its key's number).
+	// Of is the top-up, request or withdrawal it books (its key's number); 0
+	// of an hour's clicks (TgcLine.Of).
 	Of int64 `json:"of"`
 }
 
@@ -1083,7 +1084,7 @@ const tgLinePage = 200
 func (a *App) tgLines(ctx context.Context, platform bool, merchantID int64, currency string, before int64) ([]TgLine, bool, error) {
 	out := []TgLine{}
 	err := rowsEach(ctx, a.DB, `SELECT p.id, j.id, j.kind, p.amount, p.balance_after, j.note, COALESCE(u.display_name, ''), j.created_at,
-			COALESCE(substring(j.idem_key from ':([0-9]+)$')::bigint, 0)
+			CASE WHEN j.kind = 'tg_charge' THEN 0 ELSE COALESCE(substring(j.idem_key from ':([0-9]+)$')::bigint, 0) END
 		FROM wallet_accounts w JOIN wallet_postings p ON p.account_id = w.id JOIN wallet_journals j ON j.id = p.journal_id
 		LEFT JOIN users u ON u.id = j.actor_id AND j.actor_type = 'admin'
 		WHERE w.merchant_id = $1 AND w.currency = $2 AND w.kind = 'tg_balance' AND ($3::bigint = 0 OR p.id < $3)

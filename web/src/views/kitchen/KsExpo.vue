@@ -87,7 +87,11 @@ const CourierHandSheet = defineAsyncComponent(() => import('../CourierHandSheet.
 const crHand = computed(() => can('order.handle') && can('order.read'))
 // the order as the desk reads it, its money with it: what the courier hands over is on the sheet
 const handing = ref<Order | null>(null)
-const handOpen = (o: Order) => props.run(async () => { handing.value = await get<Order>(`/merchant/orders/${o.id}`) })
+const handOpen = (o: Order) => props.run(async () => {
+  const now = await get<Order>(`/merchant/orders/${o.id}`), was = handing.value?.id === o.id ? handing.value.courier : undefined
+  // read again with the sheet open and that courier called off: the sheet stays, and says so (review 1184f67 F14-2)
+  handing.value = was && now.courier?.id !== was.id ? { ...now, courier: { ...was, status: 'cancelled' } } : now
+})
 const coming = (o: Order) => o.service_type === 'delivery' && !o.delivery && o.courier?.status === 'booked' ? o.courier : null
 const hm = (iso: string, tz?: string) => new Date(iso).toLocaleTimeString('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit' })
 // "12:31 叫车 · 等了 9 分钟 · 货到付款，跑腿先交钱"
@@ -185,7 +189,7 @@ const serve = (it: OrderItem) => props.run(() => post(`/merchant/bill-items/${it
       </div>
     </section>
     <HandoffCheckSheet v-if="hc.sheet.value" :sheet="hc.sheet.value" @go="hc.go" @close="hc.close" />
-    <CourierHandSheet v-if="handing?.courier?.status === 'booked'" :key="'kh' + handing.courier.id" :order="handing" :job="handing.courier" fresh
+    <CourierHandSheet v-if="handing?.courier" :key="'kh' + handing.courier.id" :order="handing" :job="handing.courier" fresh
       @close="handing = null" @done="handing = null; run(async () => {})" @refresh="handOpen(handing!)" />
   </div>
 </template>
