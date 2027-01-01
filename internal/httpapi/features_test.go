@@ -91,7 +91,7 @@ func TestFeatureOffOverHTTP(t *testing.T) {
 	key := newOpenCall(t, token)
 	feature("stock", false)
 	key.write(403, "FEATURE_OFF", "POST", fmt.Sprintf("/stores/%d/stock/wastes", f.branchID), map[string]any{}, "Idempotency-Key", uniq("idem"))
-	key.want(200, "", "GET", fmt.Sprintf("/stores/%d/stock", f.branchID))
+	key.want(200, "", "GET", fmt.Sprintf("/stores/%d/stock/moves", f.branchID))
 	feature("stock", true)
 	key.write(422, "VALIDATION", "POST", fmt.Sprintf("/stores/%d/stock/wastes", f.branchID), map[string]any{}, "Idempotency-Key", uniq("idem"))
 
