@@ -259,7 +259,8 @@ type ReconCash struct {
 	// counter as they left with the orders (their fees, or what they kept of
 	// the money for the door: the orders are paid in full all the same), on
 	// the day handed over, less what of it they gave back when they came back
-	// with an order or were called off, on that day
+	// with an order or were called off, and more what the store paid them
+	// besides then (a fee that went up), on that day
 	// (docs/COURIER_PICKUP_DESIGN.md §14.2–14.4, PS13).
 	CourierFee int64 `json:"courier_fee"`
 	// PacksIn is cash taken for session cards, PacksOut cards given back in
@@ -638,11 +639,12 @@ func (a *App) reconcile(ctx context.Context, branchID int64, brands []int64, w r
 		return nil, err
 	}
 	// what the store paid them in cash at the counter (PS13): out on the day
-	// handed over, what came back of it in on the day it did
+	// handed over, what came back of it in on the day it did, what was paid
+	// besides as the courier came back out on that day
 	if err := a.DB.QueryRow(ctx, `SELECT COALESCE(sum(j.fee_cash) FILTER (WHERE `+w.in("j.handed_at")+`), 0)
-			- COALESCE(sum(j.fee_back) FILTER (WHERE `+w.in("j.ended_at")+`), 0)
+			+ COALESCE(sum(j.fee_more - j.fee_back) FILTER (WHERE `+w.in("j.ended_at")+`), 0)
 		FROM courier_jobs j JOIN orders o ON o.id = j.order_id JOIN branches b ON b.id = j.branch_id
-		WHERE j.branch_id = $1 AND j.fee_cash > 0 AND (`+w.near("j.handed_at")+` OR `+w.near("j.ended_at")+`)
+		WHERE j.branch_id = $1 AND (j.fee_cash > 0 OR j.fee_more > 0) AND (`+w.near("j.handed_at")+` OR `+w.near("j.ended_at")+`)
 			AND ($4::bigint[] IS NULL OR o.brand_id = ANY($4))`,
 		branchID, w.from, w.to, brands).Scan(&out.Cash.CourierFee); err != nil {
 		return nil, err

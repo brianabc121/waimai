@@ -150,6 +150,7 @@ extend({
   'sb.d.record_kept': ['扣 {s}', 'kept {s}'],
   'sb.rc.kept': ['其中送失败扣下 {v}', 'Of which kept on failed deliveries: {v}'],
   // an outside courier that brought it back (§4.5, mockup 05)
+  'sb.cl.courier': ['这单登记了 {s} 来取：关闭后登记跟着撤掉，记得到跑腿平台的 App 里取消', '{s} was called for this order: closing takes that off here; remember to cancel it in the courier’s app too'],
   'sb.cf.btn': ['送失败带回', 'Brought back'],
   'sb.cf.title': ['{s} 送失败带回', '{s} brought it back'],
   'sb.cf.rider': ['骑手 {s}', 'Rider {s}'],
@@ -158,7 +159,8 @@ extend({
   'sb.cf.fee': ['跑腿费', 'Courier fee'],
   'sb.cf.fee_hint': ['没收就填 0', '0 if they charged nothing'],
   'sb.cf.unpaid': ['订单变回未付。', 'The order is unpaid again. '],
-  'sb.cf.fee_cash': ['交出时店里付给跑腿 {s}（店付现金）：跑腿费默认照收，改小就是跑腿退回一部分。', 'The store paid the courier {s} in cash at the hand-over: it keeps its fee unless you lower it, and gives back the difference.'],
+  'sb.cf.fee_cash': ['交出时店里付给跑腿 {s}（店付现金）：跑腿费默认照收；改小是跑腿退回一部分，改大是店里再付一部分。', 'The store paid the courier {s} in cash at the hand-over: it keeps its fee. Lower it and the courier gives back the difference; raise it and the store pays the difference now.'],
+  'sb.cf.more': ['这次店里再付跑腿 {s}：从钱箱出，算今天的。', 'The store pays the courier {s} more now: out of the drawer, counted today.'],
   'sb.cf.kept': ['交出时跑腿少交的 {s} 算跑腿的，不退。', 'The {s} the courier kept at the hand-over stays theirs.'],
   'sb.cf.back': ['店里还给跑腿 {s}', 'The store gives the courier {s}'],
   'sb.cf.back_in': ['跑腿还给店里 {s}', 'The courier gives the store {s}'],
@@ -240,8 +242,9 @@ export function failNow(o: Order): FailNow | null {
 }
 
 // overdue are the failed deliveries the store has let lie past its reminder
-// (§4.3, Q6): nothing closes them by itself.
+// (§4.3, Q6): nothing closes them by itself. One a new courier is coming for
+// is being seen to (docs/COURIER_PICKUP_DESIGN.md, review 1184f67 B34…-12).
 export const overdue = (orders: Order[], now: number) => orders.filter(o => {
   const r = at(failNow(o)?.remind_at)
-  return o.fulfillment_status === 'delivery_failed' && o.display_status !== 'cancelled' && !Number.isNaN(r) && r <= now
+  return o.fulfillment_status === 'delivery_failed' && o.display_status !== 'cancelled' && o.courier?.status !== 'booked' && !Number.isNaN(r) && r <= now
 })

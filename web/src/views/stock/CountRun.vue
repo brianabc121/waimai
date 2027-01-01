@@ -80,6 +80,7 @@ async function load() {
 onMounted(() => { void load(); window.addEventListener('online', flush) })
 onBeforeUnmount(() => {
   window.removeEventListener('online', flush); clearTimeout(again)
+  if (closed) return
   for (const k of waiting.keys()) keepOnPhone(k)
   // the box in hand is sent when it is left (send), and this leaves it
   if (act.value) keepOnPhone(act.value.key)
@@ -335,8 +336,13 @@ async function saveNow(l: Row): Promise<boolean> {
   if (closed || !editable(l)) return true
   if (!workOut(l)) return false
   const w: Kept = { ...joinCount(l, boxes[l.key] ?? {}), at: Date.now() }
-  const was = queue.value[l.key] ?? { qty: l.qty, typed: l.typed }
-  if (w.qty === was.qty && w.typed === was.typed) return true
+  // kept on the phone it is not on the server yet: it goes, as of when it was
+  // written. Compared with what is kept it was "the same" and never sent: put
+  // right while the number before it was on its way, the page showed 10 and
+  // the server had the 12 (review 1184f67 F05a-1).
+  const kept = queue.value[l.key]
+  if (!kept && w.qty === l.qty && w.typed === l.typed) return true
+  if (kept && w.qty === kept.qty && w.typed === kept.typed) w.at = kept.at
   try {
     await track(send(l.key, w))
     note.value = ''; error.value = ''
@@ -450,7 +456,7 @@ async function sendKept() {
   if (closed) return
   const n = Object.keys(queue.value).length
   if (n) {
-    if (late) note.value = t('kc.ct.r.kept', { n })
+    if (late) note.value = t('kc.ct.r.slow', { n })
     if (wait) again = window.setTimeout(() => void flush(), 10_000)
     return
   }
@@ -527,7 +533,7 @@ async function submit() {
   // what is still on its way, or kept on the phone, is not on the server
   // yet: said after a short wait, not waited for without end
   const drained = await inTime((async () => { while (sending.size) await Promise.allSettled([...sending]); await flushing; await flush() })(), HAND_WAIT)
-  if (drained === LATE || sending.size || Object.keys(queue.value).length) { error.value ||= t('kc.ct.r.offline'); return }
+  if (drained === LATE || sending.size || Object.keys(queue.value).length) { if (!error.value) error.value = keptWhy = t('kc.ct.r.offline'); return }
   const left = mine.value.length - done.value
   if (split.value && placesLeft.value > 0) {
     if (!confirm(t('kc.cr.submit_places', { n: placesLeft.value }))) return
@@ -542,6 +548,8 @@ async function drop() {
   if (!c.value || !confirm(t('kc.ct.r.drop_confirm', { no: c.value.no }))) return
   try {
     const v = await post<StockCount>(`${url.value}/void`, {})
+    // nothing of it is kept any more, the box in hand neither (review 1184f67 F05a-8)
+    closed = true
     queue.value = {}; localStorage.removeItem(QKEY)
     emit('done', v)
   } catch (e) { error.value = stockError(e) }

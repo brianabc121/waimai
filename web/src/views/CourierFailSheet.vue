@@ -4,14 +4,15 @@
 // its fee as typed when it left or changed now. The order is then a failed delivery like a rider's: the yellow card,
 // the customer told, the reminder; sent again, with a courier, or closed. What the store paid it in cash at the
 // counter as it left (fee_cash, docs/COURIER_PICKUP_DESIGN.md §14.3, PRICING_CHECK.md PS13, Q11 A) stays its own: its
-// fee unless the staff type less, the difference coming back (only a fee the store paid in cash); the sheet says
-// what changes hands now.
+// fee unless the staff type less, the difference coming back, or more, the store paying the difference now (only a
+// fee the store pays in cash); the sheet says what changes hands now.
 import { computed, ref } from 'vue'
 import { ApiError, post } from '../api'
 import { money, t, toMinor } from '../i18n'
 import type { CourierJob, Order } from '../types'
 import '../dispatch'
 import '../deliveryFail'
+import { courierError } from '../courierPickup'
 
 // gone: the board says this courier does not have the order any more. Another
 // desk wrote it down, and may have booked the next one: this sheet would have
@@ -31,7 +32,11 @@ const ready = computed(() => !!code.value && (code.value !== 'other' || !!words.
 // the store gives back what the courier paid in for the order, less that (below 0: the courier gives the store)
 const paidCash = computed(() => props.job.fee_cash ?? 0)
 const feeBack = computed(() => props.job.fee_by === 'store_cash' && feeOk.value ? Math.max(0, paidCash.value - feeMinor.value) : 0)
-const settle = computed(() => (props.job.paid_in ? props.job.cash : 0) - feeBack.value)
+// its fee typed higher than it was as it left (the way back too, or nothing was paid then): the store pays the
+// difference now, out of the drawer today (feeSettled; brian 2027-01-01, review 1184f67 F17-8). Left as it is, nothing:
+// the open API may have handed it over with a fee and not said what was paid
+const feeMore = computed(() => props.job.fee_by === 'store_cash' && feeOk.value ? Math.max(0, feeMinor.value - Math.max(props.job.fee, paidCash.value)) : 0)
+const settle = computed(() => (props.job.paid_in ? props.job.cash : 0) - feeBack.value + feeMore.value)
 const busy = ref(false)
 const error = ref('')
 
@@ -43,7 +48,7 @@ async function send() {
     emit('done', t('sb.cf.done', { no: props.order.public_no, s: props.job.service }))
   } catch (e) {
     // the reason is complete before anything is sent, so what the server finds wrong is the fee (review R11 F17-13)
-    error.value = e instanceof ApiError && e.code === 'VALIDATION' ? t('dsp.cr.bad_fee') : (e as Error).message
+    error.value = e instanceof ApiError && e.code === 'VALIDATION' ? t('dsp.cr.bad_fee') : courierError(e, props.order)
   } finally { busy.value = false }
 }
 </script>
@@ -65,11 +70,12 @@ async function send() {
         </div>
         <input v-model="words" class="input" maxlength="200" :placeholder="code === 'other' ? t('sb.r.note_other') : t('sb.r.note')" data-testid="cf-words">
       </div>
-      <p v-if="paidCash > 0" class="cf-money" data-testid="cf-money">{{ job.paid_in ? t('sb.cf.unpaid') : '' }}{{ t('sb.cf.no_money') }}</p>
+      <p v-if="paidCash > 0 || feeMore > 0" class="cf-money" data-testid="cf-money">{{ job.paid_in ? t('sb.cf.unpaid') : '' }}{{ t('sb.cf.no_money') }}</p>
       <p v-else class="cf-money" data-testid="cf-money">{{ job.paid_in ? t('sb.cf.money', { m: money(job.cash, order.currency) }) : t('sb.cf.no_money') }}</p>
-      <div v-if="paidCash > 0" class="cf-cash" data-testid="cf-fee-cash">
-        <span>{{ t(job.fee_by === 'store_cash' ? 'sb.cf.fee_cash' : 'sb.cf.kept', { s: money(paidCash, order.currency) }) }}</span>
-        <b v-if="settle" data-testid="cf-settle">{{ settle > 0 ? t('sb.cf.back', { s: money(settle, order.currency) }) : t('sb.cf.back_in', { s: money(-settle, order.currency) }) }}</b>
+      <div v-if="paidCash > 0 || feeMore > 0" class="cf-cash" data-testid="cf-fee-cash">
+        <span v-if="paidCash > 0">{{ t(job.fee_by === 'store_cash' ? 'sb.cf.fee_cash' : 'sb.cf.kept', { s: money(paidCash, order.currency) }) }}</span>
+        <span v-if="feeMore > 0" data-testid="cf-more">{{ t('sb.cf.more', { s: money(feeMore, order.currency) }) }}</span>
+        <b v-if="settle && settle !== feeMore" data-testid="cf-settle">{{ settle > 0 ? t('sb.cf.back', { s: money(settle, order.currency) }) : t('sb.cf.back_in', { s: money(-settle, order.currency) }) }}</b>
       </div>
       <label class="cf-fee"><span class="cf-l">{{ t('sb.cf.fee') }}</span>
         <input v-model="fee" class="input" inputmode="decimal" placeholder="0.00" data-testid="cf-fee">

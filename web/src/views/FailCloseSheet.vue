@@ -77,6 +77,13 @@ const pick = computed(() => {
 const planned = ref('')
 const fresh = computed(() => !!q.value && planned.value === pick.value)
 let asked = 0
+// read again: the order's version, then the plan. The plan alone let the next tap go with the old version, refused
+// once more (review 1184f67 F17-16)
+async function again() {
+  planError.value = ''
+  try { version.value = (await get<Order>(`/merchant/orders/${props.order.id}`)).version } catch (x) { planError.value = (x as Error).message; return }
+  await load(!q.value)
+}
 async function load(first: boolean) {
   const n = ++asked, p = first ? '' : pick.value
   planError.value = ''
@@ -170,7 +177,7 @@ async function go() {
       // looked at (review bea0966 F17+F01-7)
       error.value = t('conflict')
       planned.value = ''
-      try { version.value = (await get<Order>(`/merchant/orders/${props.order.id}`)).version; await load(false) } catch (x) { planError.value = (x as Error).message }
+      await again()
     }
     else if (e instanceof ApiError && has('sb.cl.err.' + e.code)) error.value = t('sb.cl.err.' + e.code)
     else error.value = (e as Error).message
@@ -274,10 +281,12 @@ async function go() {
         <p v-if="wastes" class="fc-note" data-testid="fc-doc-note">{{ t('sb.cl.doc_note', { no: order.public_no }) }}</p>
       </section>
       <p class="fc-sec fc-muted fc-after">{{ t('sb.cl.after') }}</p>
+      <!-- a courier written down for it: taken off with the order (CloseFailed), the staff call it off in its app -->
+      <p v-if="order.courier?.status === 'booked'" class="fc-note" data-testid="fc-courier">{{ t('sb.cl.courier', { s: order.courier.service }) }}</p>
 
       <p v-if="error" class="fc-error" role="alert" data-testid="fc-error">{{ error }}</p>
       <p v-if="planError" class="fc-error" role="alert" data-testid="fc-plan-error">{{ planError }}
-        <button type="button" class="btn small" data-testid="fc-plan-retry" @click="load(!q)">{{ t('retry') }}</button></p>
+        <button type="button" class="btn small" data-testid="fc-plan-retry" @click="again">{{ t('retry') }}</button></p>
       <footer class="fc-foot">
         <span class="fc-muted">{{ t('sb.cl.final') }}</span>
         <span class="fc-btns">

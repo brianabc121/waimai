@@ -282,9 +282,24 @@ func (a *App) CloseFailed(ctx context.Context, orderID int64, in CloseFailInput,
 				return err
 			}
 		}
-		if err := audit(ctx, tx, o.BranchID, o.ID, actor, "order.closed_after_failed_delivery", map[string]any{"reason": reason,
+		// a courier booked to bring it again is called off with it, as with
+		// any order that closes: it stayed "waiting for the courier" for
+		// good, with nothing left to say of it (review 1184f67 B34…-1)
+		var by *int64
+		if actor.ID != 0 {
+			by = &actor.ID
+		}
+		off, err := courierOffTx(ctx, tx, o.ID, by)
+		if err != nil {
+			return err
+		}
+		detail := map[string]any{"reason": reason,
 			"code": in.Code, "fault": in.Fault, "paid": paid, "kept": in.Kept, "kept_prepaid": kp, "kept_credit": kc,
-			"credit_back": credit - kc, "to_give_back": prepaid - kp, "waste_doc": doc, "waste_no": wasteNo, "wasted": wasted, "back": putBack(in.Back)}); err != nil {
+			"credit_back": credit - kc, "to_give_back": prepaid - kp, "waste_doc": doc, "waste_no": wasteNo, "wasted": wasted, "back": putBack(in.Back)}
+		if off {
+			detail["courier_cancelled"] = true
+		}
+		if err := audit(ctx, tx, o.BranchID, o.ID, actor, "order.closed_after_failed_delivery", detail); err != nil {
 			return err
 		}
 		if err := a.notifyCustomerWith(ctx, tx, o.ID, closeNews(paid, in.Kept), closeArgs(paid, in.Kept, currency)); err != nil {

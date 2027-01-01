@@ -959,7 +959,7 @@ func kitchenView(o *app.Order) *app.Order {
 	// the courier booked for it: who comes for the bag (the kitchen's pass,
 	// docs/COURIER_PICKUP_DESIGN.md §6); none of the money
 	if o.Courier != nil {
-		o.Courier.Cash, o.Courier.PaidIn, o.Courier.Fee, o.Courier.FeeCash, o.Courier.FeeBack = 0, false, 0, 0, 0
+		o.Courier.Cash, o.Courier.PaidIn, o.Courier.Fee, o.Courier.FeeCash, o.Courier.FeeBack, o.Courier.FeeMore = 0, false, 0, 0, 0, 0
 	}
 	// of a change of rider the kitchen sees that the order is made again:
 	// not the customer's address, the riders' numbers or the digits of the

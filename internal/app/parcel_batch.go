@@ -725,6 +725,11 @@ func (a *App) SendByCourier(ctx context.Context, branchID, orderID int64, in Las
 		if o.Payment != "paid" {
 			return Err(http.StatusConflict, "NOT_PAID", "a courier does not collect: have it paid first")
 		}
+		// an outside courier is booked for the boxes: it would come for a
+		// shipment gone (review 1184f67 B34…-5)
+		if err := courierBookedTx(ctx, tx, orderID); err != nil {
+			return err
+		}
 		// a rider given it lets it go (and is told); one who took the boxes
 		// already brings them (review 5b80f72 B15a-10)
 		var riders []int64

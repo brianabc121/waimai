@@ -87,6 +87,16 @@ func markDeleted(ctx context.Context, tx pgx.Tx, o *lockedOrder, reason string, 
 	case x.Aftersale != nil && x.Aftersale.Status == "open":
 		return errDelete("aftersale", "an after-sales request of this order is not answered")
 	}
+	// a member of a group order paid by transfer and the store has not said
+	// whether it arrived: once it says so, all of it is owed back, by an
+	// order nobody sees in the list (review 1184f67 B58…-2)
+	var waits bool
+	if err := tx.QueryRow(ctx, `SELECT `+runPayWaitsSQL+` FROM orders o WHERE o.id=$1`, o.ID).Scan(&waits); err != nil {
+		return err
+	}
+	if waits {
+		return errDelete("transfer", "the customer's transfer for this order is not checked yet")
+	}
 	var by *int64
 	if actor.Type == "staff" && actor.ID != 0 {
 		by = &actor.ID

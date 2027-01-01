@@ -86,7 +86,7 @@ async function save() {
     emit('done', d)
   } catch (e) {
     error.value = stockError(e)
-    const was = sentBefore(e)
+    const was = sentBefore(e, 'return')
     if (was) { error.value = was; sentAs = sentNo(e); if (sentSame(e)) tools.clearKept() }
   } finally { busy.value = false }
 }

@@ -9,7 +9,7 @@
 // store pays it, §14.2), the order paid then (cash). With job, the courier written down is edited (§3.3); paid at the
 // counter as it left (fee_cash, PS13), its fee and who pays stay. No ticket's 3 digits are asked
 // (docs/HANDOFF_CHECK_DESIGN.md §16).
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { ApiError, api, get, post } from '../api'
 import { money, t, toMinor } from '../i18n'
 import { shopPhone } from '../phoneText'
@@ -17,7 +17,7 @@ import { addrText } from '../place'
 import type { CourierFeeBy, CourierJob, Order } from '../types'
 import '../dispatch'
 import '../change'
-import { courierDue, packed } from '../courierPickup'
+import { courierDue, courierError, packed } from '../courierPickup'
 import ZoneTag from './ZoneTag.vue'
 import CourierHandSheet from './CourierHandSheet.vue'
 
@@ -37,12 +37,29 @@ const doorDue = courierDue
 const paidUp = (o: Order) => o.payment_status === 'paid' || (o.due ?? 0) <= 0
 const FEE_BY: CourierFeeBy[] = ['store_cash', 'store_app', 'customer']
 
-const j = props.job
-const service = ref(j?.service ?? '')
-const rider = ref(j?.rider ?? '')
-const fee = ref(j && j.fee ? (j.fee / 100).toFixed(2) : '')
-const feeBy = ref<CourierFeeBy>(j?.fee_by || 'store_cash')
-const track = ref(j?.track_url ?? '')
+const asText = (j?: CourierJob | null) => ({ service: j?.service ?? '', rider: j?.rider ?? '', fee: j?.fee ? (j.fee / 100).toFixed(2) : '',
+  fee_by: (j?.fee_by || 'store_cash') as CourierFeeBy, track_url: j?.track_url ?? '' })
+// what is written down of the courier, as the boxes were filled from it
+let was = asText(props.job)
+const service = ref(was.service)
+const rider = ref(was.rider)
+const fee = ref(was.fee)
+const feeBy = ref<CourierFeeBy>(was.fee_by)
+const track = ref(was.track_url)
+// Another desk writes the courier down again with this sheet open: the boxes not touched here follow, and only what was
+// changed here is sent. All five went with every save, the old ones over what had just been typed there (review 1184f67
+// F14-4). Paid at the counter meanwhile, the fee and who pays are what was paid (F14-6: they were shut with the old fee
+// in them, and every save was refused).
+watch(() => props.job, now => {
+  if (!now) return
+  const w = asText(now), paid = (now.fee_cash ?? 0) > 0
+  if (service.value === was.service) service.value = w.service
+  if (rider.value === was.rider) rider.value = w.rider
+  if (track.value === was.track_url) track.value = w.track_url
+  if (paid || fee.value === was.fee) fee.value = w.fee
+  if (paid || feeBy.value === was.fee_by) feeBy.value = w.fee_by
+  was = w
+})
 const error = ref('')
 const busy = ref(false)
 const copied = ref(false)
@@ -95,7 +112,9 @@ async function send(hand: boolean) {
   const body = { service: name.value, rider: rider.value.trim(), track_url: url, fee: feeMinor.value, fee_by: feeBy.value }
   try {
     if (props.job) {
-      await api('PATCH', `/merchant/orders/${o.id}/courier`, { ...body, job_id: props.job.id })
+      const old = { service: was.service, rider: was.rider, track_url: was.track_url, fee: was.fee ? toMinor(was.fee) : 0, fee_by: was.fee_by }
+      const changed = Object.fromEntries(Object.entries(body).filter(([k, v]) => v !== old[k as keyof typeof old]))
+      await api('PATCH', `/merchant/orders/${o.id}/courier`, { ...changed, job_id: props.job.id })
       emit('done', t('dsp.cr.edited', { no: o.public_no }))
     } else if (hand) {
       // written down first; the hand-over sheet then says what the courier hands over and what the store pays it
@@ -110,9 +129,8 @@ async function send(hand: boolean) {
     }
   } catch (e) {
     // the board is read again, and the sheet shows the order as it is now (F14-5)
-    if (e instanceof ApiError && e.code === 'AMOUNT_CHANGED') emit('refresh')
-    error.value = e instanceof ApiError && e.code === 'AMOUNT_CHANGED' ? t('dsp.bk.changed', { no: o.public_no })
-      : (e as Error).message
+    if (e instanceof ApiError && e.status === 409) emit('refresh')
+    error.value = courierError(e, o)
   } finally { busy.value = false }
 }
 </script>

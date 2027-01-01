@@ -59,8 +59,12 @@ async function load() {
     if (tab.value === 'bill') await loadBill()
   } catch (e) { if (fresh()) error.value = tbError(e) }
 }
+// one bill at a time counts: a slow one of the other currency covered the one picked since (review 1184f67 F25a-6)
+const bills = latest()
 async function loadBill() {
-  const b = await myBill(cur.value, month.value)
+  const mine = bills.next(), c = cur.value
+  const b = await myBill(c, month.value)
+  if (!mine() || c !== cur.value) return
   bill.value = b
   month.value = b.month
 }

@@ -910,7 +910,7 @@ export interface StoppedTry { at: string; by_type: 'rider' | 'staff' | 'key'; by
 // or what it kept of the money for the door, §14.2 PS13); fee_back: what of that came back (§14.3).
 export type CourierFeeBy = 'store_cash' | 'store_app' | 'customer'
 export interface CourierJob { id: number; order_id: number; service: string; rider: string; track_url: string; fee: number
-  fee_by: CourierFeeBy; paid_in: boolean; cash: number; fee_cash?: number; fee_back?: number
+  fee_by: CourierFeeBy; paid_in: boolean; cash: number; fee_cash?: number; fee_back?: number; fee_more?: number
   currency: string; status: 'booked' | 'active' | 'done' | 'cancelled' | 'failed'; fail_code?: string; note: string; created_at: string
   booked_by: string; handed_at: string | null; ended_at: string | null }
 // Another packed order nobody has, on the same way: the same area, or m metres apart (0 = no pin).

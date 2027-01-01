@@ -163,7 +163,7 @@ async function showLines(w: TgcWalletRow, again = false) {
   if (!again) error.value = ''
   try {
     const b = await get<TgcBoard>(tgcQuery('/admin/tgc/wallets', { customer_id: w.customer_id, currency: w.currency }))
-    if (fresh()) open.value = { w: b.wallets[0] ?? w, lines: b.lines ?? [], more: !!b.lines_more }
+    if (fresh()) open.value = { w: b.wallets.find(x => x.currency === w.currency) ?? w, lines: b.lines ?? [], more: !!b.lines_more }
   } catch (e) { if (fresh()) failed(e) }
 }
 // the book goes on past its first page

@@ -15,6 +15,7 @@ import '../handoffWords'
 import '../cash'
 import '../change'
 import '../orders'
+import '../dispatch'
 import MoneyLog from './MoneyLog.vue'
 import { foodText, kindText } from '../riderSwap'
 import type { OrderLogEntry } from '../types'
@@ -61,6 +62,7 @@ function who(e: OrderLogEntry): string {
 // a failed delivery closed: the portions put back into stock (§3.3 of FAIL_WASTE_STATS_DESIGN)
 const putN = (e: OrderLogEntry) => Object.values((e.detail?.back ?? {}) as Record<string, number>).reduce((s, n) => s + n, 0)
 const way = (v: unknown) => t('zl.f.way.' + (v === 'credit' || v === 'notes' ? v : 'cash'))
+const courierFee = (d: Record<string, unknown>) => t('dsp.cr.fee_line', { s: cash(Number(d.fee ?? 0)), by: t('dsp.cr.fee_by.' + (d.fee_by || 'store_cash')) })
 // what a step was about: a change of rider on the way (docs/RIDER_SWAP_DESIGN.md §4.8), an amount, a line taken off
 function swapLine(e: OrderLogEntry): string {
   const d = e.detail ?? {}
@@ -76,7 +78,15 @@ function swapLine(e: OrderLogEntry): string {
       : [t('jj.s.mode.meet'), d.float_with ? t('jj.l.float_with') : d.from_store ? t('jj.l.float_store') : '', d.told ? t('jj.l.told') : ''].filter(Boolean).join(' · ')
     case 'delivery.swapped': return d.meters != null ? t('jj.l.meters', { n: Number(d.meters) }) : ''
     case 'delivery.swap_cancelled': case 'delivery.swap_missed': return d.why ? t('jj.l.why.' + d.why) : ''
-    case 'cash.float_moved': return cash(Number(d.amount ?? 0))
+    case 'cash.float_moved': case 'courier.over_refunded': return cash(Number(d.amount ?? 0))
+    // which courier, and what of it was changed (docs/COURIER_PICKUP_DESIGN.md §5.2)
+    case 'courier.booked': return [d.service, d.rider, courierFee(d)].filter(Boolean).join(' · ')
+    case 'courier.edited': {
+      const was = (d.was ?? {}) as Record<string, unknown>
+      const diff = (a: unknown, b: unknown) => a === b ? '' : `${a || t('oe.empty')} → ${b || t('oe.empty')}`
+      return [diff(was.service, d.service), diff(was.rider, d.rider), diff(courierFee(was), courierFee(d)), diff(was.track_url, d.track_url) && t('dsp.cr.track_link')].filter(Boolean).join(' · ')
+    }
+    case 'courier.handed': case 'courier.done': case 'courier.cancelled': case 'courier.failed': return [d.service, d.rider].filter(Boolean).join(' · ')
   }
   return ''
 }

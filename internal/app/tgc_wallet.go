@@ -683,21 +683,28 @@ func (a *App) RevokeTgcTopup(ctx context.Context, actor AdminActor, id int64, no
 		// a request that waits to be paid back to this transfer's account has
 		// nowhere to go (TG95: only to an account that paid): it is turned
 		// down, and asked again it goes to the top-up confirmed last of those
-		// that stand (review bea0966 B50d-3)
+		// that stand (review bea0966 B50d-3). Of an account closed since, the platform asks for what is left and
+		// nothing else (tgcClosedBack), whichever transfer the request goes
+		// back to: it asks for less now, and a request for nothing goes, or
+		// it could be paid no more nor turned down (review 1184f67 B50a…-2)
 		var dropped int64
-		err = tx.QueryRow(ctx, `UPDATE tgc_refunds SET status = 'rejected', decided_by = $2, decided_at = clock_timestamp(), decide_note = $3
-			WHERE topup_id = $1 AND status = 'asked' RETURNING id`, id, actor.ID, tgcPayerGone).Scan(&dropped)
+		gone := tgcPayerGone
+		err = tx.QueryRow(ctx, `UPDATE tgc_refunds SET status = 'rejected', decided_by = $2, decided_at = clock_timestamp(),
+				decide_note = CASE WHEN topup_id = $1 THEN $3 ELSE $4 END
+			WHERE customer_id = $5 AND currency = $6 AND status = 'asked' AND (topup_id = $1
+				OR $7 <= 0 AND EXISTS (SELECT 1 FROM customers c WHERE c.id = $5 AND c.closed_at IS NOT NULL))
+			RETURNING id, decide_note`, id, actor.ID, tgcPayerGone, tgcNothingLeft, p.CustomerID, p.Currency, avail-*x).Scan(&dropped, &gone)
 		if err != nil && !isNoRows(err) {
 			return err
 		}
 		if dropped != 0 {
 			if err := adminAudit(ctx, tx, actor, "tgc.refund_rejected", "tgc_refund", dropped, map[string]any{"customer": p.CustomerID,
-				"note": tgcPayerGone, "topup": id}); err != nil {
+				"note": gone, "topup": id}); err != nil {
 				return err
 			}
-			if err := tgcClosedBack(ctx, tx, p.CustomerID, p.Currency); err != nil {
-				return err
-			}
+		}
+		if err := tgcClosedBack(ctx, tx, p.CustomerID, p.Currency); err != nil {
+			return err
 		}
 		if err := tgcTopupNote(ctx, tx, id); err != nil {
 			return err
@@ -719,11 +726,16 @@ func (a *App) RevokeTgcTopup(ctx context.Context, actor AdminActor, id int64, no
 // transfer whose account it was to go to is taken back.
 const tgcPayerGone = "要转回去的那笔充值已经撤销，请重新申请 / the transfer it was to go back to was taken back: ask again"
 
+// tgcNothingLeft is why the platform's request for a closed account goes when
+// the top-up taken back left nothing to pay back.
+const tgcNothingLeft = "充值撤销以后账上没有可以退的了 / nothing is left to pay back after a top-up was taken back"
+
 // tgcClosedBack asks for what came back to the 推广金 of an account closed
 // since (a payment back the bank returned, a click given back), or was left
 // by one of less than was asked, on the person's behalf, for they can sign in no more and the platform pays only
 // what was asked: to the account of the top-up confirmed last, all there is
-// to spare; one that waits already is raised to it. An open account's
+// to spare; one that waits already is changed to it (more came back, or a
+// top-up was taken back). An open account's
 // person asks when they like. The person is held (tgcPair) by the caller
 // (review bea0966 B50d-5).
 func tgcClosedBack(ctx context.Context, tx pgx.Tx, customerID int64, currency string) error {
@@ -1257,7 +1269,9 @@ type TgcLine struct {
 	Note      string    `json:"note"`
 	By        string    `json:"by,omitempty"`
 	At        time.Time `json:"at"`
-	// Of is the top-up, request or click it books (its key's number).
+	// Of is the top-up, request or click it books (its key's number); 0 of an
+	// hour's clicks (the number its key may end with is which journal of the
+	// hour it is: review 1184f67 B50a…-9).
 	Of int64 `json:"of"`
 }
 
@@ -1265,7 +1279,7 @@ type TgcLine struct {
 func (a *App) tgcLines(ctx context.Context, platform bool, customerID int64, currency string, before int64) ([]TgcLine, bool, error) {
 	out := []TgcLine{}
 	err := rowsEach(ctx, a.DB, `SELECT p.id, j.id, j.kind, p.amount, p.balance_after, j.note, COALESCE(u.display_name, ''), j.created_at,
-			COALESCE(substring(j.idem_key from ':([0-9]+)$')::bigint, 0)
+			CASE WHEN j.kind = 'tgc_charge' THEN 0 ELSE COALESCE(substring(j.idem_key from ':([0-9]+)$')::bigint, 0) END
 		FROM wallet_accounts w JOIN wallet_postings p ON p.account_id = w.id JOIN wallet_journals j ON j.id = p.journal_id
 		LEFT JOIN users u ON u.id = j.actor_id AND j.actor_type = 'admin'
 		WHERE w.customer_id = $1 AND w.currency = $2 AND w.kind = 'tgc_balance' AND ($3::bigint = 0 OR p.id < $3)

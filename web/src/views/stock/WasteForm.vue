@@ -28,7 +28,7 @@ import StockItemForm from './StockItemForm.vue'
 import TplBar from './TplBar.vue'
 import { can } from '../../session'
 import { differs, fillQty, keepAsSent, offerTemplate, type StockTemplate, type TemplateFill, type TplUsed } from '../../stockTemplates'
-import { sendAgain, sentBefore, sentNo, sentSame } from '../../stockGridMore'
+import { sendAgain, sentBefore, sentGone, sentNo, sentSame } from '../../stockGridMore'
 
 // prefill: lines to write off as they are, a batch each (临期和过期, §13);
 // overview (the back office): its categories for F7, a new stock item from
@@ -57,9 +57,13 @@ const preview = ref<WastePreview | null>(null)
 const error = ref('')
 const busy = ref(false)
 const shooting = ref(false)
-let key = newKey()
+// The goods as stock items and a good thrown away are two documents, each with
+// its own key: the draft kept of the first went on with the key the second
+// was sent with, and taken up again it was said to be in the books already
+// (review 1184f67 F05a-3).
+const keys = { stock: newKey(), item: newKey() }
 // the document in the books under this key when what is on the page is not what was sent then ('' none)
-let sentAs = ''
+const sentAs = { stock: '', item: '' }
 // the lines came written (临期和过期), not from the cells
 const pre = ref<WastePrefill | null>(props.prefill ?? null)
 
@@ -262,12 +266,13 @@ async function save() {
   if (!ready.value) { error.value = mode.value === 'item' ? t('kc.ws.pick_item') : t('kc.ws.need_line'); return }
   if (!f.reason_id) { error.value = t('kc.ws.need_reason'); return }
   if (reason.value?.photo && !photos.value.length) { error.value = t('kc.err.PHOTO_REQUIRED'); return }
-  if (sentAs) { if (!sendAgain(sentAs)) return; sentAs = ''; key = newKey(); tools.rekey() }
+  const way = mode.value
+  if (sentAs[way]) { if (!sendAgain(sentAs[way])) return; sentAs[way] = ''; keys[way] = newKey(); tools.rekey() }
   error.value = ''; busy.value = true
   try {
     const byTpl = mode.value === 'stock' ? used.value?.fill.template_id ?? null : null
     const w = await post<Waste>(`${props.base}/stock/wastes`, { ...body.value, reason_id: f.reason_id, note: f.note,
-      photo_ids: photos.value.map(p => p.id), template_id: byTpl }, { 'Idempotency-Key': key })
+      photo_ids: photos.value.map(p => p.id), template_id: byTpl }, { 'Idempotency-Key': keys[way] })
     tools.clearKept()
     const tpl = used.value?.tpl
     if (tpl && keepTpl.value && tplDiffers.value) {
@@ -286,7 +291,10 @@ async function save() {
     // in the books already under this key, not as it is now: said, and what is
     // on the page goes as a new document when pressed again and confirmed
     const was = sentBefore(e)
-    if (was) { error.value = was; sentAs = sentNo(e); if (sentSame(e)) tools.clearKept() }
+    if (was) {
+      error.value = was
+      if (sentGone(e)) { keys[way] = newKey(); tools.rekey() } else { sentAs[way] = sentNo(e); if (sentSame(e)) tools.clearKept() }
+    }
   } finally { busy.value = false }
 }
 
@@ -320,7 +328,7 @@ function again(p: WastePrefill | null = null) {
   f.lines = p?.lines.length ? p.lines.map(l => ({ stock_item_id: l.stock_item_id, unit_id: 0, qty: qtyNum(l.qty), batch_id: l.batch_id, expires_on: l.expires_on })) : [blank()]
   f.item_id = 0; f.choices = []; f.portions = '1'; f.note = ''; photos.value = []; laterReason = 0
   f.reason_id = p?.reason ? reasons.value.find(x => x.code === p.reason)?.id ?? 0 : 0
-  key = newKey()
+  keys.stock = newKey(); keys.item = newKey(); sentAs.stock = sentAs.item = ''
 }
 function close() { if (doneW.value) emit('done', doneNow.value!); else emit('close') }
 
@@ -403,7 +411,7 @@ const tools = useGridTools<Line, Kept>({
   // the row's buying is not shown here
   page: () => false, reload: () => emit('reload'), error,
   draft: {
-    kind: 'waste', ref: () => 0, on: () => page.value && mode.value === 'stock' && !props.prefill, own: () => mode.value === 'stock' && !props.prefill && !props.work, idem: () => key, reidem: k => { key = k; sentAs = '' },
+    kind: 'waste', ref: () => 0, on: () => page.value && mode.value === 'stock' && !props.prefill, own: () => mode.value === 'stock' && !props.prefill && !props.work, idem: () => keys.stock, reidem: k => { keys.stock = k; sentAs.stock = '' },
     snap: () => ({ reason_id: f.reason_id, note: f.note, lines: f.lines }),
     restore: d => { f.reason_id = d.reason_id; f.note = d.note; f.lines = d.lines.slice(0, MAX).map(l => ({ ...blank(), ...l })) },
     fits: d => !!d.lines?.some(l => l.stock_item_id),

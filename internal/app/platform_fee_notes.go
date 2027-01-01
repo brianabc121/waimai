@@ -305,11 +305,15 @@ func (a *App) feeRateNote(ctx context.Context, g *feeRateNews) (int, error) {
 			to       feeTerms
 			// uncapped: there is a most an order now, and none then
 			uncapped bool
-			kinds    []string
-			// the countries it is so in, and whether the merchant has a store
-			// in another: then the note names them
-			countries []string
-			some      bool
+			// the kinds of order it is for, and the countries it is so in for
+			// each: a note names kinds with the same countries alone, or it
+			// says 2% of the goods of one country and of the services of
+			// another (review 1184f67 B34…-10)
+			kinds []string
+			in    map[string][]string
+			// some: the merchant has a store in another country: then the
+			// note names the countries
+			some bool
 		}
 		var notes []*note
 		// each country of the merchant's stores by itself: what follows a rate
@@ -346,12 +350,12 @@ func (a *App) feeRateNote(ctx context.Context, g *feeRateNews) (int, error) {
 				if !slices.Contains(notes[i].kinds, kind) {
 					notes[i].kinds = append(notes[i].kinds, kind)
 				}
-				if !slices.Contains(notes[i].countries, country) {
-					notes[i].countries = append(notes[i].countries, country)
+				if !slices.Contains(notes[i].in[kind], country) {
+					notes[i].in[kind] = append(notes[i].in[kind], country)
 				}
 				return nil
 			}
-			n.kinds, n.countries = []string{kind}, []string{country}
+			n.kinds, n.in = []string{kind}, map[string][]string{kind: {country}}
 			notes = append(notes, &n)
 			return nil
 		})
@@ -373,18 +377,40 @@ func (a *App) feeRateNote(ctx context.Context, g *feeRateNews) (int, error) {
 			if n.ended {
 				how = g.what
 			}
-			var in []string
-			if n.some {
-				in = n.countries
-			}
-			if err := feeNoteTx(ctx, tx, n.merchant, feeRateText(how, g.source, n.kinds, in, n.to, n.uncapped, g.at, n.tz)); err != nil {
-				return err
+			for _, of := range feeKindsByCountry(n.kinds, n.in) {
+				var in []string
+				if n.some {
+					in = of.countries
+				}
+				if err := feeNoteTx(ctx, tx, n.merchant, feeRateText(how, g.source, of.kinds, in, n.to, n.uncapped, g.at, n.tz)); err != nil {
+					return err
+				}
 			}
 		}
 		told = len(whom)
 		return nil
 	})
 	return told, err
+}
+
+// feeKinds is some kinds of order and the countries one rate is for.
+type feeKinds struct{ kinds, countries []string }
+
+// feeKindsByCountry puts the kinds of order a rate is for together by the
+// countries it is so in: kinds with the same countries in one, each other one
+// by itself, so that what is said of the kinds and the countries holds of
+// every pair of them.
+func feeKindsByCountry(kinds []string, in map[string][]string) []feeKinds {
+	var out []feeKinds
+	for _, k := range kinds {
+		at := slices.Sorted(slices.Values(in[k]))
+		if i := slices.IndexFunc(out, func(x feeKinds) bool { return slices.Equal(x.countries, at) }); i >= 0 {
+			out[i].kinds = append(out[i].kinds, k)
+			continue
+		}
+		out = append(out, feeKinds{kinds: []string{k}, countries: at})
+	}
+	return out
 }
 
 var (

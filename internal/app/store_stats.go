@@ -596,9 +596,11 @@ func (a *App) StoreFailedStats(ctx context.Context, u *User, branchID int64, per
 		return nil, err
 	}
 	// the delivery orders that went out: taken by a rider, handed to a courier
+	// (on the day it took the bag: one only booked, that never came, took
+	// nothing out, review 1184f67 B34…-7)
 	if err := a.DB.QueryRow(ctx, `SELECT count(DISTINCT order_id) FROM (
 			SELECT order_id FROM delivery_tasks WHERE branch_id=$1 AND picked_up_at >= $2 AND picked_up_at < $3
-			UNION SELECT order_id FROM courier_jobs WHERE branch_id=$1 AND created_at >= $2 AND created_at < $3) x
+			UNION SELECT order_id FROM courier_jobs WHERE branch_id=$1 AND handed_at >= $2 AND handed_at < $3) x
 		WHERE true`+brandOrders(4, "x.order_id"),
 		branchID, p.from, p.to, brands).Scan(&r.Out); err != nil {
 		return nil, err
@@ -660,7 +662,7 @@ func (a *App) StoreFailedStats(ctx context.Context, u *User, branchID int64, per
 		o AS (SELECT rider_id, NULL::text AS service, count(*) AS n FROM delivery_tasks
 				WHERE branch_id=$1 AND picked_up_at >= $2 AND picked_up_at < $3`+brandOrders(4, "order_id")+` GROUP BY 1
 			UNION ALL SELECT NULL, service, count(DISTINCT order_id) FROM courier_jobs
-				WHERE branch_id=$1 AND created_at >= $2 AND created_at < $3`+brandOrders(4, "order_id")+` GROUP BY 2)
+				WHERE branch_id=$1 AND handed_at >= $2 AND handed_at < $3`+brandOrders(4, "order_id")+` GROUP BY 2)
 		SELECT CASE WHEN f.rider_id IS NULL THEN COALESCE(f.service, '') ELSE `+fmt.Sprintf(personName, "u")+` END,
 			CASE WHEN f.rider_id IS NULL THEN 'courier' ELSE 'rider' END,
 			f.n, COALESCE(o.n, 0)

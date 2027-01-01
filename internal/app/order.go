@@ -1473,18 +1473,17 @@ func (a *App) closeOrder(ctx context.Context, tx pgx.Tx, o *lockedOrder, status,
 	if actor.Type == "staff" && actor.ID != 0 {
 		by = &actor.ID
 	}
-	courier, err := tx.Exec(ctx, `UPDATE courier_jobs SET status='cancelled', ended_at=now(), ended_by=$2
-		WHERE order_id=$1 AND status IN ('booked','active')`, o.ID, by)
-	if err != nil {
-		return err
-	}
 	if _, err := tx.Exec(ctx, `UPDATE orders SET acceptance_status=$2, close_reason=$3, closed_at=now(),
 		version=version+1, manifest_version=manifest_version+1, updated_at=now() WHERE id=$1`,
 		o.ID, status, reason); err != nil {
 		return err
 	}
+	courier, err := courierOffTx(ctx, tx, o.ID, by)
+	if err != nil {
+		return err
+	}
 	detail := map[string]any{"reason": reason, "from": o.Acceptance}
-	if courier.RowsAffected() > 0 {
+	if courier {
 		detail["courier_cancelled"] = true
 	}
 	if paidBack {

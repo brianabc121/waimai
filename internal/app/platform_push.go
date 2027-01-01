@@ -986,7 +986,7 @@ func (a *App) pushResult(ctx context.Context, q Querier, p *OpenPartner, orderID
 		pp.our_total, o.total, o.currency, pp.unmatched_lines, pp.rider_status, pp.cancel_reason, pp.created_at, o.packed_at,
 		o.acceptance_status, o.fulfillment_status, o.packing_status, o.branch_id, pp.typed_first, o.day_seq,
 		o.platform_pickup, o.delivery_fee, pp.deliver_by, COALESCE(k.status, ''), COALESCE(u.display_name, c.service, ''),
-		phone_masked(COALESCE(u.phone, '')), COALESCE(k.assigned_at, c.created_at), COALESCE(k.picked_up_at, o.handed_off_at),
+		phone_masked(COALESCE(u.phone, '')), COALESCE(k.assigned_at, c.handed_at), COALESCE(k.picked_up_at, o.handed_off_at),
 		COALESCE(k.delivered_at, o.completed_at),
 		COALESCE(NULLIF(k.fail_code, ''), (SELECT j.fail_code FROM courier_jobs j WHERE j.order_id = o.id AND j.status = 'failed'
 			ORDER BY j.id DESC LIMIT 1), ''), c.service IS NOT NULL, COALESCE(c.track_url, ''),
@@ -995,7 +995,7 @@ func (a *App) pushResult(ctx context.Context, q Querier, p *OpenPartner, orderID
 		FROM platform_pushes pp JOIN orders o ON o.id = pp.order_id
 		LEFT JOIN delivery_tasks k ON k.order_id = o.id AND k.status <> 'cancelled' AND o.platform_pickup = 'store'
 		LEFT JOIN users u ON u.id = k.rider_id
-		LEFT JOIN LATERAL (SELECT j.service, j.track_url, j.created_at FROM courier_jobs j
+		LEFT JOIN LATERAL (SELECT j.service, j.track_url, j.handed_at FROM courier_jobs j
 			WHERE j.order_id = o.id AND j.status IN ('active', 'done') AND o.platform_pickup = 'store'
 			ORDER BY j.id DESC LIMIT 1) c ON k.id IS NULL
 		WHERE pp.order_id=$1 AND pp.partner_id=$2`, orderID, p.ID).

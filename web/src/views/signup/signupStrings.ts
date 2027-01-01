@@ -77,6 +77,9 @@ extend({
     'Platform service fee: none here for now, on orders customers place in the mall or through your store link. If that changes, the back office says so under Finance › Platform service fee at least 7 days ahead.'],
   'su.fee_free_until': ['平台服务费：本地区现在免收，顾客在商城下的单、用你的店铺链接下的单都不收。{date} 起恢复收费，到时的费率开店后在商家后台“财务 › 平台服务费”能看到。',
     'Platform service fee: none here for now, on orders customers place in the mall or through your store link. It is charged again from {date}; the rate then is under Finance › Platform service fee in the back office once the store is open.'],
+  // the same, where the store's own orders are charged already (review 1184f67 F18-6)
+  'su.fee_own_until': ['平台服务费：本地区现在免收，顾客在商城下的单、用你的店铺链接下的单都不收，店里自己下的单最高按 {own} 收。{date} 起商城和店铺链接的单恢复收费，到时的费率开店后在商家后台“财务 › 平台服务费”能看到。',
+    'Platform service fee: none here for now on orders customers place in the mall or through your store link, up to {own} on orders your own staff enter. Mall and store link orders are charged again from {date}; the rate then is under Finance › Platform service fee in the back office once the store is open.'],
   'su.approval_note': ['现在开始营业要平台同意：做好开店引导后点“申请开始营业”，平台看过就替你打开。', 'Opening needs the platform\'s agreement for now: finish the opening guide, ask to open, and the platform opens the store once it has looked.'],
   'su.e.limit': ['这个网络今天开店太多次了，请明天再试或联系我们', 'Too many stores were opened from this network today. Try tomorrow or contact us.'],
   'su.e.try_again': ['请稍后再试', 'Please try again'],
