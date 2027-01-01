@@ -57,7 +57,7 @@ var kitchenKeeps = []string{
 	"accept_deadline", "acceptance_status", "accepted_at", "addon", "adjust_departed", "adjust_open", "bags", "batches",
 	"branch_id", "brand_color", "brand_id", "brand_name", "changed", "channel", "check", "close_reason", "closed_at",
 	"completed_at", "courier_fail", "created_at", "currency", "customer_edits", "customer_name", "day_seq", "delivery",
-	"details_changed_at", "dine_source", "display_status", "fail_fault", "fail_record", "fulfillment_status", "group_cart_id",
+	"courier", "details_changed_at", "dine_source", "display_status", "fail_fault", "fail_record", "fulfillment_status", "group_cart_id",
 	"group_people", "group_run_id", "handed_off_at", "id", "items", "kind", "manifest_version", "note", "note_change",
 	"note_tags", "order_no", "order_source", "order_type", "packed_at", "packing_status", "parcel", "payment_method",
 	"payment_status", "placed_by", "platform", "public_no", "redeliver_asked_at", "release_at", "rider_chat", "run_mode", "run_no",

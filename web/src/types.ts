@@ -451,6 +451,8 @@ export interface Order {
   // the outside courier that brought a failed delivery back (docs/DELIVERY_FAIL_DESIGN.md §4.5): set while it is a
   // failed delivery the courier's; the customer gets only why and when
   courier_fail?: CourierFail
+  // the outside courier booked for it or on the way with it (docs/COURIER_PICKUP_DESIGN.md §5.2); the staff's only
+  courier?: CourierJob
   // a change of rider on the way (docs/RIDER_SWAP_DESIGN.md): the latest one, and the breakdown of the rider who
   // carries it now (not for the customer)
   swap?: SwapLine
@@ -900,9 +902,14 @@ export interface StoppedTry { at: string; by_type: 'rider' | 'staff' | 'key'; by
 // An order sent with an outside courier (§20, §23): the platform's name and who came for it as the staff typed
 // them; the fee (0 when not typed) is for reference only (PS5). paid_in: the courier handed the store what was to
 // collect at the door as it left, cash of it in cash (§26); called off, the courier has it back.
+// An outside courier on an order (docs/COURIER_PICKUP_DESIGN.md): booked, written down and coming for the bag (nothing
+// paid, the order still at the counter); active, handed the bag (handed_at, PS5). fee_by: who pays the courier's fee
+// (§14.1). booked_by: who wrote it down.
+export type CourierFeeBy = 'store_cash' | 'store_app' | 'customer'
 export interface CourierJob { id: number; order_id: number; service: string; rider: string; track_url: string; fee: number
-  paid_in: boolean; cash: number
-  currency: string; status: 'active' | 'done' | 'cancelled' | 'failed'; fail_code?: string; note: string; created_at: string; ended_at: string | null }
+  fee_by: CourierFeeBy; paid_in: boolean; cash: number
+  currency: string; status: 'booked' | 'active' | 'done' | 'cancelled' | 'failed'; fail_code?: string; note: string; created_at: string
+  booked_by: string; handed_at: string | null; ended_at: string | null }
 // Another packed order nobody has, on the same way: the same area, or m metres apart (0 = no pin).
 export interface NearOrder { with: number; no: string; zone: boolean; m: number }
 // How busy the store says it is: 0 quiet … 3 very busy, and the minutes each adds.

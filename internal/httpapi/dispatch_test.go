@@ -373,13 +373,34 @@ func TestCourierOverHTTP(t *testing.T) {
 	// no ticket's digits for a courier, though the store checks them for its
 	// riders (brian 2026-12-31, docs/HANDOFF_CHECK_DESIGN.md §16)
 	desk.want(422, "VALIDATION", "POST", url(paid, ""), map[string]any{"service": " "})
+	desk.want(422, "VALIDATION", "POST", url(paid, ""), map[string]any{"service": "Lalamove", "fee_by": "nobody"})
+	// written down first: the order stays at the counter, the courier on it
+	// for the packer (docs/COURIER_PICKUP_DESIGN.md §3, §10)
 	o := desk.want(200, "", "POST", url(paid, ""), in)
-	if o["fulfillment_status"] != "out_for_delivery" {
-		t.Fatalf("handed %v", o["fulfillment_status"])
+	cr, _ := o["courier"].(map[string]any)
+	if o["fulfillment_status"] != "awaiting_handoff" || cr == nil || cr["status"] != "booked" || cr["fee_by"] != "store_cash" ||
+		cr["booked_by"] == "" || cr["handed_at"] != nil {
+		t.Fatalf("booked %v %v", o["fulfillment_status"], cr)
 	}
+	job := cr["id"]
+	// the platform changed the driver: written down again; the packer pays nothing
+	desk.want(422, "VALIDATION", "PATCH", url(paid, ""), map[string]any{"job_id": job, "service": ""})
+	o = desk.want(200, "", "PATCH", url(paid, ""), map[string]any{"job_id": job, "service": "Lalamove",
+		"rider": "Rico 0917 555 0101 · NBC 1234", "track_url": "https://share.lalamove.com/1", "fee": 9500, "fee_by": "customer"})
+	if cr, _ = o["courier"].(map[string]any); cr["rider"] != "Rico 0917 555 0101 · NBC 1234" || cr["fee_by"] != "customer" ||
+		o["fulfillment_status"] != "awaiting_handoff" {
+		t.Fatalf("edited %v %v", o["fulfillment_status"], cr)
+	}
+	// it came: handed the bag, on the road; the same tap again does nothing more
+	kitchen.want(403, "FORBIDDEN", "POST", url(paid, "/hand"), map[string]any{"job_id": job})
+	o = desk.want(200, "", "POST", url(paid, "/hand"), map[string]any{"job_id": job})
+	if cr, _ = o["courier"].(map[string]any); o["fulfillment_status"] != "out_for_delivery" || cr["status"] != "active" || cr["handed_at"] == nil {
+		t.Fatalf("handed %v %v", o["fulfillment_status"], cr)
+	}
+	desk.want(200, "", "POST", url(paid, "/hand"), map[string]any{"job_id": job})
 	b := desk.want(200, "", "GET", board, nil)
 	j, _ := b["couriers"].(map[string]any)[fmt.Sprint(paid)].(map[string]any)
-	if j == nil || j["fee"].(float64) != 9500 || j["service"] != "Lalamove" || j["rider"] != "Rico 0917 555 0101" {
+	if j == nil || j["fee"].(float64) != 9500 || j["service"] != "Lalamove" || j["rider"] != "Rico 0917 555 0101 · NBC 1234" {
 		t.Fatalf("the board's couriers %v", b["couriers"])
 	}
 	if names, _ := b["courier_names"].([]any); len(names) != 1 || names[0] != "Lalamove" {
@@ -402,17 +423,27 @@ func TestCourierOverHTTP(t *testing.T) {
 	if uo.CashDue != nil {
 		due = *uo.CashDue
 	}
+	// written down only: nothing paid, nothing on the customer's page
+	o = desk.want(200, "", "POST", url(unpaid, ""), in)
+	if o["payment_status"] != "unpaid" || o["fulfillment_status"] != "awaiting_handoff" {
+		t.Fatalf("cash on delivery booked %v %v", o["payment_status"], o["fulfillment_status"])
+	}
+	if page := newClient(t).want(200, "", "GET", "/customer/orders/"+token, nil); page["courier"] != nil {
+		t.Fatalf("the customer sees the courier %v", page["courier"])
+	}
+	job = o["courier"].(map[string]any)["id"]
+	desk.want(409, "AMOUNT_CHANGED", "POST", url(unpaid, "/hand"), map[string]any{"job_id": job, "due": due - 100})
+	o = desk.want(200, "", "POST", url(unpaid, "/hand"), map[string]any{"job_id": job, "due": due})
+	if o["fulfillment_status"] != "out_for_delivery" || o["payment_status"] != "paid" || o["pay_type"] != "cash" {
+		t.Fatalf("cash on delivery handed %v %v %v", o["fulfillment_status"], o["payment_status"], o["pay_type"])
+	}
+	// at the counter already: written down and handed at once (Q5)
 	withDue := func(d int64) map[string]any {
-		m := map[string]any{"due": d}
+		m := map[string]any{"due": d, "hand": true}
 		for k, v := range in {
 			m[k] = v
 		}
 		return m
-	}
-	desk.want(409, "AMOUNT_CHANGED", "POST", url(unpaid, ""), withDue(due-100))
-	o = desk.want(200, "", "POST", url(unpaid, ""), withDue(due))
-	if o["fulfillment_status"] != "out_for_delivery" || o["payment_status"] != "paid" || o["pay_type"] != "cash" {
-		t.Fatalf("cash on delivery handed %v %v %v", o["fulfillment_status"], o["payment_status"], o["pay_type"])
 	}
 	b = desk.want(200, "", "GET", board, nil)
 	if j, _ := b["couriers"].(map[string]any)[fmt.Sprint(unpaid)].(map[string]any); j == nil || j["paid_in"] != true ||

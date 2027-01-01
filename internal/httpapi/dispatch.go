@@ -126,8 +126,10 @@ func (s *Server) dispatchBusy(c *gin.Context) {
 	reply(c, out, err)
 }
 
-// courierHand sends a packed order with an outside courier (PS5).
-func (s *Server) courierHand(c *gin.Context) {
+// courierBook writes down an outside courier booked for an order, or with
+// hand hands it the packed order at once (docs/COURIER_PICKUP_DESIGN.md §3,
+// §10; PS5).
+func (s *Server) courierBook(c *gin.Context) {
 	id, ok := s.orderScope(c, pDispatchAct)
 	if !ok {
 		return
@@ -136,7 +138,43 @@ func (s *Server) courierHand(c *gin.Context) {
 	if !bind(c, &in) {
 		return
 	}
-	o, err := s.App.HandToCourier(c, id, in, staffActor(c))
+	o, err := s.App.BookCourier(c, id, in, staffActor(c))
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, forKitchen(c, o.BranchID, o))
+}
+
+// courierHand: the courier booked for the order came for it (§3.4, PS5).
+func (s *Server) courierHand(c *gin.Context) {
+	id, ok := s.orderScope(c, pDispatchAct)
+	if !ok {
+		return
+	}
+	var in app.CourierHandInput
+	if c.Request.ContentLength != 0 && !bind(c, &in) {
+		return
+	}
+	o, err := s.App.HandCourier(c, id, in, staffActor(c))
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, forKitchen(c, o.BranchID, o))
+}
+
+// courierEdit writes down the courier's details again ("改跑腿", §3.3).
+func (s *Server) courierEdit(c *gin.Context) {
+	id, ok := s.orderScope(c, pDispatchAct)
+	if !ok {
+		return
+	}
+	var in app.CourierEditInput
+	if !bind(c, &in) {
+		return
+	}
+	o, err := s.App.EditCourier(c, id, in, staffActor(c))
 	if err != nil {
 		fail(c, err)
 		return

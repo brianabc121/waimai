@@ -64,7 +64,7 @@ func TestRiderBar(t *testing.T) {
 	oc := s.place(t, "delivery", []app.QuoteLineInput{{ItemID: s.water, Qty: 1}})
 	oc, err = a.Accept(ctx, oc.ID, oc.Version, s.staff)
 	noErr(t, err)
-	_, err = a.DB.Exec(ctx, `INSERT INTO courier_jobs (branch_id, order_id, service, fee, currency) VALUES ($1, $2, 'Lalamove', 0, 'PHP')`,
+	_, err = a.DB.Exec(ctx, `INSERT INTO courier_jobs (branch_id, order_id, service, fee, currency, handed_at) VALUES ($1, $2, 'Lalamove', 0, 'PHP', now())`,
 		s.branchID, oc.ID)
 	noErr(t, err)
 	// today's rota: Late came on 26 minutes ago by it; Leave is on leave

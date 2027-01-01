@@ -194,6 +194,10 @@ func (a *App) assignTx(ctx context.Context, tx pgx.Tx, o *lockedOrder, riderID i
 	if err := runReadyTx(ctx, tx, o.ID); err != nil {
 		return false, err
 	}
+	// an outside courier is booked for it (docs/COURIER_PICKUP_DESIGN.md §4)
+	if err := courierBookedTx(ctx, tx, o.ID); err != nil {
+		return false, err
+	}
 	var ok bool
 	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM staff_posts p JOIN users u ON u.id = p.user_id
 		WHERE p.user_id=$1 AND p.branch_id=$2 AND p.kind='rider' AND u.active)`, riderID, o.BranchID).Scan(&ok); err != nil {
@@ -936,8 +940,13 @@ func (a *App) Dispatch(ctx context.Context, branchID int64) (*DispatchBoard, err
 	if b.Finish, err = a.boardFinish(ctx, branchID, orders, b.Change); err != nil {
 		return nil, err
 	}
-	if b.Couriers, err = couriersOn(ctx, a.DB, branchID); err != nil {
-		return nil, err
+	// the couriers booked or on the way: every one is on an order of the
+	// board (courierOrderTx), read with it (loadCouriers)
+	b.Couriers = map[int64]*CourierJob{}
+	for _, o := range orders {
+		if o.Courier != nil {
+			b.Couriers[o.ID] = o.Courier
+		}
 	}
 	if b.CourierNames, err = courierNames(ctx, a.DB, branchID); err != nil {
 		return nil, err
