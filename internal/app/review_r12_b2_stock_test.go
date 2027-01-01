@@ -226,13 +226,14 @@ func TestReviewR12B2OpenedStoreKeepsTheChangeSwitch(t *testing.T) {
 	a := need(t)
 	ctx := context.Background()
 	c := newChain(t)
-	_, err := a.DB.Exec(ctx, `UPDATE branches SET change_credit=false, cash_rounding=false WHERE id=$1`, c.branchID)
+	_, err := a.DB.Exec(ctx, `UPDATE branches SET cash_rounding=false WHERE id=$1`, c.branchID)
 	noErr(t, err)
+	setFeature(t, c.branchID, "store_credit", false)
 	out, err := a.HQOpenStore(ctx, c.scope(t, c.boss), app.HQOpenInput{Name: "BGC 店", Modes: []string{"pickup"}, Place: manila(),
 		From: c.branchID, Copy: app.HQCopy{Settings: true}})
 	noErr(t, err)
 	var credit, round bool
-	noErr(t, a.DB.QueryRow(ctx, `SELECT change_credit, cash_rounding FROM branches WHERE id=$1`, out.BranchID).Scan(&credit, &round))
+	noErr(t, a.DB.QueryRow(ctx, `SELECT feature_on(id, 'store_credit'), cash_rounding FROM branches WHERE id=$1`, out.BranchID).Scan(&credit, &round))
 	if credit || round {
 		t.Fatalf("the new store: change into the balance %v, rounding %v; the old one had both off", credit, round)
 	}

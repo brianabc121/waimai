@@ -806,7 +806,7 @@ export interface BranchRole { branch_id: number; branch_name: string; slug: stri
   // the store's 进阶功能 (docs/MERCHANT_FEATURES_DESIGN.md §14, features.ts): off, the ones it has that are off;
   // none, the ones this kind of store does not have; fresh, turned on in the last 7 days; none at all for one
   // that only hires or lists homes (GJ20)
-  features?: { off: string[]; none: string[]; fresh: string[]; on: number; total: number } }
+  features?: { off: string[]; none: string[]; fresh: string[]; kept?: string[]; on: number; total: number } }
 // A brand of a store (docs/MULTI_BRAND_DESIGN.md).
 export interface BrandRef { id: number; name: string; code: string; color: string; is_main: boolean; dine_in: boolean; delivery: boolean; active: boolean }
 export interface Brand { id: number; branch_id: number; name: string; name_en: string; code: string; store_no: number; slug: string; dine_in: boolean; delivery: boolean; is_main: boolean; color: string; open_time: string; close_time: string; paused: boolean; mall_visible: boolean; status: 'active' | 'disabled'; sort: number; own_menu?: boolean; logo_url?: string; cover_url?: string; intro?: string; today?: { orders: number; total: number }

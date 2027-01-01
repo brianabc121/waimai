@@ -459,8 +459,7 @@ func TestPricingSampleZLS10_StaffOrder(t *testing.T) {
 		t.Fatal("ZL-S10: change stored under a number that is none")
 	}
 	// the store's switch off: the desk's quote says why, and placing it so is refused
-	_, err = a.DB.Exec(ctx, `UPDATE branches SET change_credit=false WHERE id=$1`, z.branchID)
-	noErr(t, err)
+	setFeature(t, z.branchID, "store_credit", false)
 	in.Member.Phone = freshPhone()
 	q, err = a.StaffQuote(ctx, z.branchID, in)
 	noErr(t, err)
@@ -568,13 +567,11 @@ func TestPricingSampleZLS11_AgreedAtTheDoor(t *testing.T) {
 	walletClean(t)
 
 	// the store's switch off: storing more than chosen is a new choice, refused; what was chosen before still goes
-	_, err = a.DB.Exec(ctx, `UPDATE branches SET change_credit=false WHERE id=$1`, z.branchID)
-	noErr(t, err)
+	setFeature(t, z.branchID, "store_credit", false)
 	o2 := z.out(t, z.one(t, 100000, "cash"))
 	_, err = a.RiderDeliverGiven(ctx, o2.Delivery.ID, z.rider1, app.DoorCash{Given: 100000, ChangeTo: "credit", Agreed: true}, 43000)
 	wantCode(t, err, "CHANGE_OFF")
-	_, err = a.DB.Exec(ctx, `UPDATE branches SET change_credit=true WHERE id=$1`, z.branchID)
-	noErr(t, err)
+	setFeature(t, z.branchID, "store_credit", true)
 	// a yes at the door to the notes back: 550.00 in notes, 20.00 stored
 	o2, err = a.RiderDeliverGiven(ctx, o2.Delivery.ID, z.rider1, app.DoorCash{Given: 100000, ChangeTo: "notes", Agreed: true}, 43000)
 	noErr(t, err)

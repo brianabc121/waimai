@@ -12,7 +12,7 @@ import { locale, setLocale, t } from '../i18n'
 import { can, currentRole, hqOfStore, logout, openHQ, reloadUser, sellsGoods, sellsParcel, sellsServices, session, setAdminView } from '../session'
 import { pagePerms } from '../perms'
 import { hireOnly as hireOnlyNow, hireOnlyPage, homesOnly as homesOnlyNow, homesOnlyPage, parcelOnly, storeShows } from '../help/reach'
-import { featureFresh, featureLink, featureOff, featureOn, featureSeen, pageFeature } from '../features'
+import { featureFresh, featureKept, featureLink, featureOn, featureSeen, pageFeature, pagesOff } from '../features'
 import HelperNav from '../help/HelperNav.vue'
 import HelperAsk from '../help/HelperAsk.vue'
 import { isDesk } from '../help/side'
@@ -126,7 +126,13 @@ watch(() => [route.path, currentRole()?.features?.fresh] as const, ([p]) => {
 }, { immediate: true })
 const feats = computed(() => currentRole()?.features ?? null)
 // a page of a feature that is off, opened by its address (GJ8)
-const featOff = computed(() => { const k = pageFeature(route.path); return k && featureOff(k) ? k : '' })
+const featOff = computed(() => pagesOff(pageFeature(route.path), route.path))
+// a page kept though its features are off, for the money still there (GJ7):
+// looked at and paid back, nothing new sold
+const featKept = computed(() => {
+  const ks = pageFeature(route.path).split('|').filter(Boolean)
+  return ks.length && !ks.some(featureOn) ? ks.find(featureKept) ?? '' : ''
+})
 // the helper's 看看在哪 and 带我去 (docs/HELPER_DESIGN.md ZS15, ZS16): the
 // group the page is in opens, and on a phone the drawer
 let unReveal: (() => void) | null = null
@@ -590,7 +596,12 @@ const myHQ = computed(() => viewing.value ? null : hqOfStore())
       <div v-else-if="featOff" class="page"><div class="banner warn" data-testid="feature-off" :data-feature="featOff">{{ t('gj.page_off', { name: featureName(featOff) }) }}
         <router-link v-if="owner" :to="featureLink(featOff)" data-testid="feature-off-open">{{ t('gj.page_open') }} ›</router-link>
         <template v-else>{{ t('gj.page_ask') }}</template></div></div>
-      <router-view v-else :key="viewKey" />
+      <template v-else>
+        <div v-if="featKept" class="banner info no-print mb-banner" data-testid="feature-kept" :data-feature="featKept">
+          <span class="grow">{{ t('gj.page_kept', { name: featureName(featKept) }) }}</span>
+          <router-link v-if="owner" :to="featureLink(featKept)" class="small" data-testid="feature-kept-open">{{ t('gj.page_open') }} ›</router-link></div>
+        <router-view :key="viewKey" />
+      </template>
     </main>
     <div v-if="opening" class="sheet-mask" @click.self="opening = false">
       <form class="sheet" data-testid="open-ordering-sheet" @submit.prevent="openOrdering">

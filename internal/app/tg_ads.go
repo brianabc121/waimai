@@ -752,6 +752,13 @@ type tgPlanOf struct{ brand, chain int64 }
 // office's page is served through: a new plan's store, whose day and
 // currency it keeps (the store again when the plan's was closed).
 func (a *App) saveTgPlan(ctx context.Context, user *User, b *Branch, of tgPlanOf, in TgPlanInput) error {
+	// 竞价推广 off: no plan of the store's own is set going; stopping and
+	// the 推广金 stay (F25, GJ7). A head office brand's is the head office's.
+	if in.Active && of.chain == 0 {
+		if err := needFeature(ctx, a.DB, b.ID, "tg"); err != nil {
+			return err
+		}
+	}
 	if in.Hours == nil {
 		in.Hours = [][]string{}
 	}

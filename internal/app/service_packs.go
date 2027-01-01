@@ -416,6 +416,10 @@ func (a *App) StartPackSale(ctx context.Context, branchID int64, in PackSaleInpu
 		if !on {
 			return errPacksOff()
 		}
+		// 次卡 off: no card is sold; those sold are used and paid back (F19, GJ7)
+		if err := needFeature(ctx, tx, branchID, "packs"); err != nil {
+			return err
+		}
 		if err := tx.QueryRow(ctx, `SELECT id, name, name_en, item_ids, uses, price, unit_value, valid_days FROM pack_plans
 			WHERE id=$1 AND branch_id=$2 AND status='on'`, in.PlanID, branchID).Scan(&plan.ID, &plan.Name, &plan.NameEn,
 			&plan.ItemIDs, &plan.Uses, &plan.Price, &plan.UnitValue, &plan.ValidDays); isNoRows(err) {

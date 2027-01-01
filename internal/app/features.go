@@ -83,14 +83,14 @@ var featureCatalog = []featureDef{
 	// 会员和营销
 	{Key: "members", No: 41, Group: "members", For: "members"},
 	{Key: "promos", No: 42, Group: "members", For: "any", Money: true, blocks: promosRunning},
-	{Key: "stored", No: 18, Group: "members", For: "goods_services", Money: true, Later: true, Requires: []string{"members"}},
-	{Key: "packs", No: 19, Group: "members", For: "services", Money: true, Later: true, Requires: []string{"members"}},
-	{Key: "store_credit", No: 20, Group: "members", For: "any", Money: true, Later: true},
+	{Key: "stored", No: 18, Group: "members", For: "goods_services", Money: true, Requires: []string{"members"}, blocks: storedGoing},
+	{Key: "packs", No: 19, Group: "members", For: "services", Money: true, Requires: []string{"members"}, blocks: packSalesGoing},
+	{Key: "store_credit", No: 20, Group: "members", For: "any", Money: true},
 	{Key: "item_promos", No: 21, Group: "members", For: "goods", Money: true, blocks: itemPromosRunning},
 	{Key: "card_sends", No: 22, Group: "members", For: "any", Requires: []string{"members"}, blocks: cardSendsGoing},
 	{Key: "groups", No: 23, Group: "members", For: "any", blocks: groupsActive},
 	{Key: "group_runs", No: 24, Group: "members", For: "goods", Money: true, blocks: groupRunsGoing},
-	{Key: "tg", No: 25, Group: "members", For: "any", Money: true, Later: true},
+	{Key: "tg", No: 25, Group: "members", For: "any", Money: true, blocks: tgPlansLive},
 	// 广场
 	{Key: "posts", No: 26, Group: "plaza", For: "any"},
 	{Key: "meetups", No: 27, Group: "plaza", For: "any", blocks: meetupsGoing},
@@ -184,21 +184,28 @@ type RoleFeatures struct {
 	None []string `json:"none"`
 	// Fresh: turned on in the last 7 days, the menu marks their pages 新 (§6)
 	Fresh []string `json:"fresh"`
+	// Kept: features of money that are off, whose pages stay while money
+	// is still there, to look at and pay back (GJ7; featureKeptSQL)
+	Kept  []string `json:"kept"`
 	On    int      `json:"on"`
 	Total int      `json:"total"`
 }
 
 // roleFeatures makes a role's RoleFeatures from the switchable features that
 // are off in the store (off) and how it sells; nil for one that only hires or
-// lists homes (GJ20).
+// lists homes (GJ20). kept: the features of money off with money still
+// there (featureKeptSQL).
 // hidden: the features the platform has closed to every store
 // (featureHidden), listed with None.
-func roleFeatures(modes []string, off, fresh, hidden []string) *RoleFeatures {
+func roleFeatures(modes []string, off, fresh, kept, hidden []string) *RoleFeatures {
 	st := featStoreOf(modes)
 	if st.slim {
 		return nil
 	}
-	out := &RoleFeatures{Off: []string{}, None: []string{}, Fresh: []string{}}
+	out := &RoleFeatures{Off: []string{}, None: []string{}, Fresh: []string{}, Kept: []string{}}
+	if kept != nil {
+		out.Kept = kept
+	}
 	for _, d := range featureCatalog {
 		if d.Later {
 			continue

@@ -66,7 +66,8 @@ const feats = (await api('GET', base + '/features')).body
 expect(feats.on === 0 && feats.total > 20, `a new store has every feature off: ${feats.on}/${feats.total}`)
 await page.locator(tid('nav-features-n'), { hasText: `0/${feats.total}` }).waitFor()
 for (const n of ['orders', 'settings', 'staff-row']) expect(await page.locator(tid('nav-' + n)).count() >= 1, `the basic menu has nav-${n}`)
-for (const n of ['stock', 'training', 'checklists', 'dispatch', 'queue', 'members', 'card-sends', 'riders', 'deco', 'stats', 'progress', 'open-api'])
+for (const n of ['stock', 'training', 'checklists', 'dispatch', 'queue', 'members', 'card-sends', 'riders', 'deco', 'stats', 'progress', 'open-api',
+  'marketing', 'topup', 'credit', 'tg'])
   expect(await page.locator(tid('nav-' + n)).count() === 0, `nav-${n} waits for its feature`)
 await shot('feat-01-basic-menu')
 step(`a store that signed up itself starts on the basics: the side menu has no page of a feature and ends with 进阶功能 0/${feats.total}`)
@@ -165,6 +166,23 @@ await running.waitFor()
 expect((await running.innerText()).includes('满100减10') && await pc.locator(tid('feature-off-go')).count() === 0, 'the card names the offer still running and does not turn it off')
 await shot('feat-05-promo-running')
 step('设个优惠 on the opening guide turns 优惠活动和券 on and goes to its page; with an offer running it cannot be turned off (409 FEATURE_IN_USE), and the card names the offer')
+
+// ---- 退款和找零存店铺余额 (F20): the pay settings say it; its one switch is on the features page ----
+await page.goto(BASE + '/merchant/settings#set-pay')
+const change = page.locator(`${tid('pay-set-change')}, ${tid('pay-set-change-none')}`)
+await change.first().waitFor()
+if (await page.locator(tid('pay-set-change')).count()) {
+  expect(await page.locator(tid('pay-set-change')).getAttribute('data-on') === 'false', 'keeping change as a balance starts off')
+  await page.click(tid('pay-set-change-feature'))
+  await page.waitForURL(u => u.pathname === '/merchant/features' && u.searchParams.get('f') === 'store_credit')
+}
+r = await api('PUT', base + '/pay-settings', { cash: true, card: true, off: [], reasons: [], cash_rounding: true, change_credit: true })
+expect(r.status === 200 && r.body.change_credit === false, 'the pay settings no longer switch it: ' + JSON.stringify(r.body))
+r = await api('POST', base + '/features/store_credit', { on: true })
+expect(r.status === 200, 'its switch: ' + JSON.stringify(r))
+r = await api('GET', base + '/pay-options')
+expect(r.body.change_credit === true, 'on: ' + JSON.stringify(r.body))
+step('退款和找零存店铺余额 starts off; the pay settings only say so and lead to its switch, which turns it on')
 
 await browser.close()
 if (errors.length) { console.error(errors.join('\n')); process.exit(1) }

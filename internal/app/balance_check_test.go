@@ -357,10 +357,14 @@ func TestBalanceSampleNewStoreStored(t *testing.T) {
 	in.Place = app.SignupPlace{CountryCode: "PH", Country: "Philippines", City: "Makati", Address: "1 Ayala", Lat: &lat, Lng: &lng}
 	out := signup(t, in)
 	owner := app.Actor{Type: "staff", ID: out.User.ID}
+	// a store that signs up starts basic: its owner turns 充值送 on first
+	// (docs/MERCHANT_FEATURES_DESIGN.md F18)
+	_, err := a.SetFeature(ctx, out.User, out.BranchID, "stored", true)
+	noErr(t, err)
 	noErr(t, a.SaveStoredCountry(ctx, app.AdminActor{ID: 1}, app.StoredCountry{CountryCode: "PH", Enabled: true, Cap: 5000000}))
 	noErr(t, a.AcceptStoredTerms(ctx, out.BranchID, owner))
 	campaign := app.StoredCampaignInput{Name: "充 500 送 50", Tiers: []app.StoredTierInput{{Pay: 50000, Bonus: 5000}}}
-	_, err := a.SaveStoredCampaign(ctx, out.BranchID, 0, campaign, owner)
+	_, err = a.SaveStoredCampaign(ctx, out.BranchID, 0, campaign, owner)
 	wantCode(t, err, "NEW_STORE_LIMIT")
 	cust, phone := customer(t)
 	_, err = a.CreateTopup(ctx, out.Slug, cust, app.TopupInput{Amount: 50000})
@@ -4052,5 +4056,310 @@ func TestBalanceSampleTgcBill(t *testing.T) {
 	}
 	_, err = a.MyTgcBill(ctx, mei, "PHP", "2026-13")
 	wantCode(t, err, "VALIDATION")
+	walletClean(t)
+}
+
+// keptOf is what the store's owner is told at sign-in of the features of
+// money that are off while money is still there (GJ7, featureKeptSQL).
+func keptOf(t *testing.T, s *store) []string {
+	t.Helper()
+	for _, r := range hireOwner(t, s).Roles {
+		if r.BranchID == s.branchID && r.Features != nil {
+			return r.Features.Kept
+		}
+	}
+	t.Fatalf("no features at the sign-in of store %d", s.branchID)
+	return nil
+}
+
+// B-S111 (docs/MERCHANT_FEATURES_DESIGN.md F18, GJ6, GJ7; W9, W15):
+// 充值送 turned off sells nothing new, and the stored value customers hold
+// pays, goes back and is paid out as before. The campaign of B-S1, pay
+// 1,000.00 get 200.00 and two coupons of 50.00:
+//
+//	a top-up waiting at the counter, the campaign on: not turned off
+//	paid in cash: principal +1,000.00, bonus +200.00; store_topup −1,000.00, store_bonus −200.00
+//	the campaign paused: turned off; a top-up, one at the counter, a new
+//	  campaign, the old one started again: all refused, nothing booked
+//	two chicken 338.00 − a coupon 50.00 = 288.00 from stored value, as B-S1:
+//	  bonus ⌊28800 × 20000 ÷ 120000⌋ = 48.00, principal 240.00; stored sales 288.00
+//	one chicken refunded (D7a): 288.00 − (169.00 − 50.00) = 169.00, all stored value (SV-S3):
+//	  principal ⌊16900 × 24000 ÷ 28800⌋ = ⌊14083.3⌋ = 140.83, bonus 169.00 − 140.83 = 28.17;
+//	  stored sales 288.00 − 169.00 = 119.00
+//	  left: principal 760.00 + 140.83 = 900.83, bonus 152.00 + 28.17 = 180.17
+//	paid out, the store's reason (B-S2): 900.83, nothing kept, 180.17 void
+//	the store: −1,000.00 − 200.00 + 119.00 + 900.83 + 180.17 = 0
+func TestBalanceSampleStoredOff(t *testing.T) {
+	s := newStoredStore(t)
+	plainStore(t, s.store)
+	ctx, a := context.Background(), testApp
+	cust, phone := customer(t)
+	system := &app.User{}
+
+	tp, err := a.CreateTopup(ctx, s.slug, cust, app.TopupInput{TierID: s.big})
+	noErr(t, err)
+	_, err = a.SetFeature(ctx, system, s.branchID, "stored", false)
+	featureInUse(t, err, "stored_campaigns_on", "topups_waiting")
+	tp, err = a.ConfirmTopup(ctx, s.branchID, tp.ID, app.TopupConfirm{PayType: "cash"}, s.owner)
+	noErr(t, err)
+	if tp.Status != "paid" || tp.Pay != 100000 || tp.Bonus != 20000 {
+		t.Fatalf("B-S111 top-up %+v", tp)
+	}
+	wantBooks(t, "B-S111 top-up", storeBooks(t, s.branchID), map[string]int64{"store_topup": -100000, "store_bonus": -20000})
+
+	noErr(t, a.SetStoredCampaignStatus(ctx, s.branchID, s.campaign, "paused", s.owner))
+	_, err = a.SetFeature(ctx, system, s.branchID, "stored", false)
+	noErr(t, err)
+	if k := keptOf(t, s.store); !slices.Contains(k, "stored") {
+		t.Fatalf("B-S111 the customer's stored value keeps the pages: %v", k)
+	}
+	_, err = a.CreateTopup(ctx, s.slug, cust, app.TopupInput{TierID: s.big})
+	wantCode(t, err, "FEATURE_OFF")
+	_, err = a.StartStaffTopup(ctx, s.branchID, app.TopupInput{Phone: phone, Amount: 50000}, s.owner)
+	wantCode(t, err, "FEATURE_OFF")
+	_, err = a.SaveStoredCampaign(ctx, s.branchID, 0, app.StoredCampaignInput{Name: "充 500 送 50",
+		Tiers: []app.StoredTierInput{{Pay: 50000, Bonus: 5000}}}, s.owner)
+	wantCode(t, err, "FEATURE_OFF")
+	wantCode(t, a.SetStoredCampaignStatus(ctx, s.branchID, s.campaign, "active", s.owner), "FEATURE_OFF")
+	if o, err := a.StoredOffers(ctx, s.slug, cust); err != nil || o.Enabled {
+		t.Fatalf("B-S111 the store page still sells top-ups: %+v %v", o, err)
+	}
+	wantBooks(t, "B-S111 turned off", storeBooks(t, s.branchID), map[string]int64{"store_topup": -100000, "store_bonus": -20000})
+
+	o, err := s.placeAs(t, phone, "pickup", []app.QuoteLineInput{{ItemID: s.chicken, Qty: 2, OptionIDs: []int64{s.spiceMild}}}, true, nil)
+	noErr(t, err)
+	if o.Totals.Total != 28800 || o.StoredBonusPaid != 4800 || o.StoredPrincipalPaid != 24000 {
+		t.Fatalf("B-S111 spend: total %d, bonus %d, principal %d; hand-worked 28800, 4800, 24000",
+			o.Totals.Total, o.StoredBonusPaid, o.StoredPrincipalPaid)
+	}
+	checked(t, "B-S111 paid from stored value, 充值送 off", o.ID)
+	o = finishPickup(t, o, s.staff)
+	wantBooks(t, "B-S111 spend", storeBooks(t, s.branchID), map[string]int64{"store_topup": -100000, "store_bonus": -20000,
+		"store_stored_sales": 28800})
+
+	rq, _, err := a.Refund(ctx, o.ID, app.RefundInput{Lines: refundLines(itemByName(o, "chicken").ID, 1), Reason: "x", Method: "现金"}, s.owner)
+	noErr(t, err)
+	if rq.Suggested != 16900 || rq.CashPart != 0 || rq.CreditPart != 16900 || rq.StoredPart != 16900 {
+		t.Fatalf("B-S111 refund %+v, hand-worked 16900, cash 0, all of it stored value", rq)
+	}
+	checked(t, "B-S111 one chicken refunded, 充值送 off", o.ID)
+	if bal := storedAt(t, cust, s.branchID); bal.Principal != 90083 || bal.Bonus != 18017 {
+		t.Fatalf("B-S111 left %+v, hand-worked 90083 + 18017", bal)
+	}
+	wantBooks(t, "B-S111 refund", storeBooks(t, s.branchID), map[string]int64{"store_topup": -100000, "store_bonus": -20000,
+		"store_stored_sales": 11900})
+
+	q, err := a.StoredCashout(ctx, s.branchID, cust, app.CashoutInput{Reason: "store", PayType: "cash", Consent: "in_person",
+		IdemKey: uniq("bs111")}, s.owner)
+	noErr(t, err)
+	if q.PaidOut != 90083 || q.Clawback != 0 || q.Bonus != 18017 {
+		t.Fatalf("B-S111 payback %+v, hand-worked paid 90083 kept 0 void 18017", q)
+	}
+	wantBooks(t, "B-S111 payback", storeBooks(t, s.branchID), map[string]int64{"store_topup": -100000, "store_bonus": -20000,
+		"store_stored_sales": 11900, "store_cashout": 90083, "store_bonus_void": 18017})
+	if k := keptOf(t, s.store); slices.Contains(k, "stored") {
+		t.Fatalf("B-S111 nothing held, yet the pages stay: %v", k)
+	}
+	walletClean(t)
+}
+
+// B-S112 (F20, GJ7; W15, W16): 退款和找零存店铺余额 turned off puts no new
+// money into a balance; the balance customers hold pays and comes back as
+// before. B-S3's orders:
+//
+//	A 338.00 in cash, one chicken 169.00 refunded into the balance while it is on:
+//	  balance 169.00; store_refund −169.00
+//	turned off (nothing keeps it on): the balance keeps the pages
+//	B tea + water 99.00 from the balance: balance 70.00; store_sales 99.00
+//	B's tea into the balance: refused, nothing booked
+//	B's tea refunded in money: all of it was balance, it goes back there:
+//	  balance 139.00; store_sales 30.00
+//	C 338.00 = balance 139.00 + cash 199.00: balance 0; store_sales 169.00
+//	the store: −169.00 + 169.00 = 0 = minus the customer's 0
+func TestBalanceSampleStoreCreditOff(t *testing.T) {
+	s := newStore(t, false)
+	plainStore(t, s)
+	ctx, a := context.Background(), testApp
+	cust, phone := customer(t)
+	owner := ownerOf(t, s.branchID)
+	two := []app.QuoteLineInput{{ItemID: s.chicken, Qty: 2, OptionIDs: []int64{s.spiceMild}}}
+
+	o, err := s.placeAs(t, phone, "pickup", two, false, nil)
+	noErr(t, err)
+	o = finishPickup(t, o, s.staff)
+	_, _, err = a.Refund(ctx, o.ID, app.RefundInput{Lines: refundLines(itemByName(o, "chicken").ID, 1), Reason: "x", Method: "现金",
+		ToCredit: true, Consent: "in_person"}, owner)
+	noErr(t, err)
+	checked(t, "B-S112 A refunded into the balance", o.ID)
+	wantBooks(t, "B-S112 A", storeBooks(t, s.branchID), map[string]int64{"store_refund": -16900})
+
+	_, err = a.SetFeature(ctx, &app.User{}, s.branchID, "store_credit", false)
+	noErr(t, err)
+	if k := keptOf(t, s); !slices.Contains(k, "store_credit") {
+		t.Fatalf("B-S112 the customer's balance keeps the pages: %v", k)
+	}
+	if p, err := a.PayOptions(ctx, s.branchID); err != nil || p.ChangeCredit {
+		t.Fatalf("B-S112 change still goes into a balance: %+v %v", p, err)
+	}
+
+	b, err := s.placeAs(t, phone, "pickup", []app.QuoteLineInput{{ItemID: s.tea, Qty: 1}, {ItemID: s.water, Qty: 1}}, true, nil)
+	noErr(t, err)
+	if b.Totals.Total != 9900 || b.CreditPaid != 9900 {
+		t.Fatalf("B-S112 B total %d paid from balance %d, hand-worked 9900", b.Totals.Total, b.CreditPaid)
+	}
+	checked(t, "B-S112 B paid from the balance, switched off", b.ID)
+	b = finishPickup(t, b, s.staff)
+	wantBooks(t, "B-S112 B", storeBooks(t, s.branchID), map[string]int64{"store_refund": -16900, "store_sales": 9900})
+	_, _, err = a.Refund(ctx, b.ID, app.RefundInput{Lines: refundLines(itemByName(b, "tea").ID, 1), Reason: "x", Method: "现金",
+		ToCredit: true, Consent: "in_person"}, owner)
+	wantCode(t, err, "FEATURE_OFF")
+	wantBooks(t, "B-S112 refused", storeBooks(t, s.branchID), map[string]int64{"store_refund": -16900, "store_sales": 9900})
+	rq, _, err := a.Refund(ctx, b.ID, app.RefundInput{Lines: refundLines(itemByName(b, "tea").ID, 1), Reason: "x", Method: "现金"}, owner)
+	noErr(t, err)
+	if rq.CashPart != 0 || rq.CreditPart != 6900 {
+		t.Fatalf("B-S112 B refund %+v, hand-worked cash 0, balance 6900", rq)
+	}
+	checked(t, "B-S112 B refunded, switched off", b.ID)
+	if c := creditAt(t, cust, s.branchID); c != 13900 {
+		t.Fatalf("B-S112 balance %d, hand-worked 13900", c)
+	}
+
+	c, err := s.placeAs(t, phone, "pickup", two, true, nil)
+	noErr(t, err)
+	if c.CreditPaid != 13900 {
+		t.Fatalf("B-S112 C paid from balance %d, hand-worked 13900", c.CreditPaid)
+	}
+	c = finishPickup(t, c, s.staff)
+	checked(t, "B-S112 C", c.ID)
+	wantBooks(t, "B-S112 C", storeBooks(t, s.branchID), map[string]int64{"store_refund": -16900, "store_sales": 16900})
+	if cr := creditAt(t, cust, s.branchID); cr != 0 {
+		t.Fatalf("B-S112 balance %d, hand-worked 0", cr)
+	}
+	if k := keptOf(t, s); slices.Contains(k, "store_credit") {
+		t.Fatalf("B-S112 nothing held, yet the pages stay: %v", k)
+	}
+	walletClean(t)
+}
+
+// B-S113 (F19, GJ6, GJ7; W21–W24): 次卡 turned off sells no new card; a
+// card sold is used, refunded and given back as before. B-S16's card
+// "剪发 10 次" 2,500.00, worth 300.00 a use:
+//
+//	a sale waiting for the customer's code: not turned off
+//	sold: card principal +2,500.00; store_pack_in −2,500.00
+//	turned off: another sale refused; the card keeps the pages
+//	a cut asked of Ken 450.00: the card pays 300.00 = 250.00 + 50.00, cash 150.00:
+//	  left 2,250.00, 9 uses; store_pack_sales +300.00, store_pack_discount −50.00
+//	the cut refunded (B-S18): 300.00 back to the card as a use, money 150.00:
+//	  2,500.00, 10 uses; store_pack_sales 0, store_pack_discount 0
+//	given back, the store's reason: 2,500.00 paid, nothing kept
+//	the store: −2,500.00 + 2,500.00 = 0
+func TestBalanceSamplePacksOff(t *testing.T) {
+	s := newPackShop(t)
+	ctx, a := context.Background(), testApp
+	system := &app.User{}
+	plan := s.plan(t, "剪发 10 次", s.cut, 10, 250000)
+	_, phone := customer(t)
+
+	st, err := a.StartPackSale(ctx, s.branchID, app.PackSaleInput{Phone: phone, PlanID: plan}, s.staff0())
+	noErr(t, err)
+	_, err = a.SetFeature(ctx, system, s.branchID, "packs", false)
+	featureInUse(t, err, "pack_sales_waiting")
+	p, err := a.ConfirmPackSale(ctx, s.branchID, st.Pack.ID, app.PackConfirm{PayType: "cash",
+		Verify: &app.CreditVerify{ID: st.Verify.ID, Code: st.Verify.DevCode}, IdemKey: uniq("pk")}, s.staff0())
+	noErr(t, err)
+	if p.Status != "active" || p.PrincipalLeft != 250000 || p.UsesLeft != 10 {
+		t.Fatalf("B-S113 sold %+v", p)
+	}
+	wantBooks(t, "B-S113 sold", storeBooks(t, s.branchID), map[string]int64{"store_pack_in": -250000})
+
+	_, err = a.SetFeature(ctx, system, s.branchID, "packs", false)
+	noErr(t, err)
+	if k := keptOf(t, s.store); !slices.Contains(k, "packs") {
+		t.Fatalf("B-S113 the card keeps the pages: %v", k)
+	}
+	_, other := customer(t)
+	_, err = a.StartPackSale(ctx, s.branchID, app.PackSaleInput{Phone: other, PlanID: plan}, s.staff0())
+	wantCode(t, err, "FEATURE_OFF")
+	wantBooks(t, "B-S113 turned off", storeBooks(t, s.branchID), map[string]int64{"store_pack_in": -250000})
+
+	o := s.visit(t, phone, s.at(1, 10, 0), map[int]int64{0: p.ID}, app.ServiceLineInput{Guest: 1, ItemID: s.cut, StaffID: s.staff["Ken"]})
+	if o.Totals.Total != 45000 || o.PackPaid != 30000 || o.PackPrincipalPaid != 25000 || o.PackDiscountPaid != 5000 || o.Due != 15000 {
+		t.Fatalf("B-S113 used: total %d, card %d (%d + %d), due %d", o.Totals.Total, o.PackPaid, o.PackPrincipalPaid,
+			o.PackDiscountPaid, o.Due)
+	}
+	if x := s.pack(t, p.ID); x.PrincipalLeft != 225000 || x.UsesLeft != 9 {
+		t.Fatalf("B-S113 after the use %+v", x)
+	}
+	wantBooks(t, "B-S113 used", storeBooks(t, s.branchID), map[string]int64{"store_pack_in": -250000,
+		"store_pack_sales": 30000, "store_pack_discount": -5000})
+
+	rq, _, err := a.Refund(ctx, o.ID, app.RefundInput{Lines: refundLines(o.Items[0].ID, 1), Reason: "不满意", Method: "现金"}, s.staff0())
+	noErr(t, err)
+	if rq.PackPart != 30000 || rq.Suggested != 15000 {
+		t.Fatalf("B-S113 refund %+v, hand-worked card 30000, money 15000", rq)
+	}
+	checked(t, "B-S113 the cut refunded, 次卡 off", o.ID)
+	if x := s.pack(t, p.ID); x.PrincipalLeft != 250000 || x.UsesLeft != 10 || x.Status != "active" {
+		t.Fatalf("B-S113 after the refund %+v", x)
+	}
+	wantBooks(t, "B-S113 refunded", storeBooks(t, s.branchID), map[string]int64{"store_pack_in": -250000})
+
+	got, err := a.RefundPack(ctx, s.branchID, p.ID, app.PackRefundInput{Reason: "store", PayType: "cash", Note: "不做了",
+		IdemKey: uniq("pr")}, ownerOf(t, s.branchID))
+	noErr(t, err)
+	if got.Paid != 250000 || got.Kept != 0 {
+		t.Fatalf("B-S113 given back %+v, hand-worked paid 250000 kept 0", got)
+	}
+	wantBooks(t, "B-S113 given back", storeBooks(t, s.branchID), map[string]int64{"store_pack_in": -250000, "store_pack_cashout": 250000})
+	if k := keptOf(t, s.store); slices.Contains(k, "packs") {
+		t.Fatalf("B-S113 no card, yet the pages stay: %v", k)
+	}
+	walletClean(t)
+}
+
+// B-S114 (F25, GJ6, GJ7; W73, W77): 竞价推广 turned off shows no new ad;
+// the 推广金 stays and is asked back as before.
+//
+//	500.00 received: tg_balance 500.00, tg_paid −500.00
+//	a plan bidding 3.00 on: not turned off; stopped: turned off
+//	the plan set going again: refused; the 推广金 keeps the pages
+//	500.00 asked back and sent: tg_balance 0, tg_out 500.00
+//	0 − 500.00 + 0 + 0 + 500.00 = 0
+func TestBalanceSampleTgOff(t *testing.T) {
+	tgAdsOn(t)
+	ctx, a := context.Background(), testApp
+	admin := adminActor(t)
+	s := tgShopAt(t, tgSpot(), 100, nil)
+	system := &app.User{}
+	s.fund(t, 50000)
+	s.bid(t, 300, 10000)
+	s.tg(t, "B-S114 500.00", tgAccts{Balance: 50000, Paid: -50000})
+
+	_, err := a.SetFeature(ctx, system, s.branchID, "tg", false)
+	featureInUse(t, err, "tg_plans_live")
+	_, err = a.StopTgPlan(ctx, s.owner, s.branchID, s.brand)
+	noErr(t, err)
+	_, err = a.SetFeature(ctx, system, s.branchID, "tg", false)
+	noErr(t, err)
+	_, err = a.SaveTgPlan(ctx, s.owner, s.branchID, s.brand, app.TgPlanInput{Active: true, DailyBudget: 10000, NearbyBid: 300})
+	wantCode(t, err, "FEATURE_OFF")
+	if k := keptOf(t, s.store); !slices.Contains(k, "tg") {
+		t.Fatalf("B-S114 the 推广金 keeps the pages: %v", k)
+	}
+	s.tg(t, "B-S114 turned off", tgAccts{Balance: 50000, Paid: -50000})
+
+	f, err := a.AskTgRefund(ctx, s.owner, s.branchID, uniq("f"), app.TgRefundAsk{Amount: 50000, SendTo: "BDO 林某 0012 3456 7890"})
+	noErr(t, err)
+	day := time.Now().In(time.FixedZone("PHT", 8*3600)).Format("2006-01-02")
+	f, err = a.PayTgRefund(ctx, admin, f.ID, app.TgRefundPay{PaidOn: day, TransferRef: "BDO-1140"}, uniq("p"))
+	noErr(t, err)
+	if f.Status != "paid" || f.Paid == nil || *f.Paid != 50000 {
+		t.Fatalf("B-S114 paid back: %+v", f)
+	}
+	s.tg(t, "B-S114 paid back", tgAccts{Paid: -50000, Out: 50000})
+	if k := keptOf(t, s.store); slices.Contains(k, "tg") {
+		t.Fatalf("B-S114 nothing held, yet the pages stay: %v", k)
+	}
 	walletClean(t)
 }

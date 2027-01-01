@@ -34,7 +34,8 @@ func init() { bookKinds[acctChange] = true }
 // balance at a store as things stand, and how much of it (LQ14, W60).
 type ChangeRule struct {
 	Allowed bool `json:"allowed"`
-	// Why not: country (not on there, or the store keeps another money), store (the store's switch), new_store,
+	// Why not: country (not on there, or the store keeps another money), store (the store has
+	// 退款和找零存店铺余额 off, docs/MERCHANT_FEATURES_DESIGN.md F20), new_store,
 	// frozen (the store's balances or this customer's), customer (nobody to
 	// store it for), cap (the customer holds all one may at a store).
 	Why string `json:"why,omitempty"`
@@ -73,7 +74,7 @@ func changeRuleOf(ctx context.Context, q Querier, branchID, customerID int64, ch
 	var storeOn, storeFrozen, stored, countryOn, notesOn, custFrozen bool
 	var cap, setMax, unit, held int64
 	var notes []int64
-	err := q.QueryRow(ctx, `SELECT upper(b.country_code), b.currency, b.change_credit, b.credit_frozen,
+	err := q.QueryRow(ctx, `SELECT upper(b.country_code), b.currency, feature_on(b.id, 'store_credit'), b.credit_frozen,
 			COALESCE(sc.enabled, false), COALESCE(sc.cap, 0),
 			COALESCE(r.change_credit, false), COALESCE(r.change_max, 0),
 			COALESCE(r.change_notes AND r.verified_at IS NOT NULL, false), COALESCE(r.notes, '{}'), COALESCE(r.min_unit, 1),

@@ -91,12 +91,26 @@ func groupRunsGoing(ctx context.Context, q Querier, branchID int64) ([]FeatureBl
 // off (GJ8), where the address does not say the feature: a basic page's
 // part of it, or a write two features share.
 func needFeature(ctx context.Context, q Querier, branchID int64, key string) error {
-	on, err := featureOn(ctx, q, branchID, key)
-	if err != nil {
+	on, err := featureLive(ctx, q, branchID, key)
+	if err != nil || on {
 		return err
 	}
-	if !on {
-		return ErrFeatureOff(key)
+	return ErrFeatureOff(key)
+}
+
+// featureLive says whether what belongs to a feature works at the store: it
+// is on, or the store has no 进阶功能 (one that only hires or lists homes,
+// GJ20), or is of a kind without such a feature (GJ2) and keeps what it
+// always had, as the back office's gate (User.FeatureOff) does.
+func featureLive(ctx context.Context, q Querier, branchID int64, key string) (bool, error) {
+	on, err := featureOn(ctx, q, branchID, key)
+	if err != nil || on {
+		return on, err
 	}
-	return nil
+	st, err := featStoreAt(ctx, q, branchID)
+	if err != nil {
+		return false, err
+	}
+	d, ok := featureOf(key)
+	return st.slim || !ok || !st.has(d), nil
 }

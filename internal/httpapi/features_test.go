@@ -21,13 +21,14 @@ func TestFeaturesOverHTTP(t *testing.T) {
 	desk.want(403, "OWNER_ONLY", "POST", page+"/queue", map[string]any{"on": false})
 	owner.want(422, "VALIDATION", "POST", page+"/queue", map[string]any{})
 	owner.want(404, "NOT_FOUND", "POST", page+"/nope", map[string]any{"on": true})
-	owner.want(404, "NOT_FOUND", "POST", page+"/stored", map[string]any{"on": false})
+	owner.want(404, "NOT_FOUND", "POST", page+"/requests", map[string]any{"on": false})
 
-	// 定向发送 brings 会员管理 with it, which waits for it
+	// 定向发送 brings 会员管理 with it, which waits for it (and for 充值送)
 	owner.want(200, "", "POST", page+"/card_sends", map[string]any{"on": false})
+	owner.want(200, "", "POST", page+"/stored", map[string]any{"on": false})
 	owner.want(200, "", "POST", page+"/members", map[string]any{"on": false})
 	got = owner.want(200, "", "POST", page+"/card_sends", map[string]any{"on": true})
-	if log := got["log"].([]any); len(log) != 4 || log[0].(map[string]any)["feature"] != "card_sends" ||
+	if log := got["log"].([]any); len(log) != 5 || log[0].(map[string]any)["feature"] != "card_sends" ||
 		log[1].(map[string]any)["feature"] != "members" || log[1].(map[string]any)["on"] != true {
 		t.Fatalf("log %v", got["log"])
 	}
@@ -126,4 +127,23 @@ func TestFeatureOffOverHTTP(t *testing.T) {
 	owner.want(403, "FEATURE_OFF", "POST", base+"/group-runs", map[string]any{})
 	owner.want(403, "FEATURE_OFF", "POST", base+"/run-places", map[string]any{})
 	feature("group_runs", true)
+
+	// 充值送 off (F18): no campaign made or started; the page is read
+	feature("stored", false)
+	owner.want(200, "", "GET", base+"/marketing", nil)
+	owner.want(403, "FEATURE_OFF", "POST", base+"/stored-campaigns", map[string]any{})
+	owner.want(403, "FEATURE_OFF", "POST", base+"/stored-campaigns/1/status", map[string]any{"status": "active"})
+	feature("stored", true)
+	// 竞价推广 off (F25): no plan set going, no 推广金 sent in; stopping,
+	// asking it back and the numbers stay (GJ7)
+	feature("tg", false)
+	owner.want(200, "", "GET", base+"/tg/plans", nil)
+	owner.want(403, "FEATURE_OFF", "PUT", base+"/tg/plans/1", map[string]any{"active": true})
+	owner.want(403, "FEATURE_OFF", "POST", base+"/tg/topups", map[string]any{})
+	for _, path := range []string{"/tg/plans/1/stop", "/tg/refunds"} {
+		if st, out := owner.do("POST", base+path, map[string]any{}); errCode(out) == "FEATURE_OFF" {
+			t.Fatalf("%s held while 竞价推广 is off: %d %v", path, st, out)
+		}
+	}
+	feature("tg", true)
 }

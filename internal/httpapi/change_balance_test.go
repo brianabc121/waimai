@@ -57,13 +57,16 @@ func TestChangeBalanceOverHTTP(t *testing.T) {
 		t.Fatalf("the country's rule %v; hand-worked on, 999.00 an order", r)
 	}
 
-	// the store's switch: on as it comes, left out it stays
+	// the store's switch, the 进阶功能 退款和找零存店铺余额 (docs/MERCHANT_FEATURES_DESIGN.md
+	// F20): on as it comes, switched on its page alone
 	opts := fmt.Sprintf("/merchant/branches/%d/pay-options", f.branchID)
 	set := fmt.Sprintf("/merchant/branches/%d/pay-settings", f.branchID)
+	feature := fmt.Sprintf("/merchant/branches/%d/features/store_credit", f.branchID)
 	if o := owner.want(200, "", "GET", opts, nil); o["change_credit"] != true || o["change_on"] != true || o["change_cap"] != float64(99900) {
 		t.Fatalf("pay options %v", o)
 	}
-	if o := owner.want(200, "", "PUT", set, map[string]any{"cash": true, "card": true, "off": []int64{}, "change_credit": false}); o["change_credit"] != false {
+	owner.want(200, "", "POST", feature, map[string]any{"on": false})
+	if o := owner.want(200, "", "GET", opts, nil); o["change_credit"] != false {
 		t.Fatalf("turned off: %v", o)
 	}
 	cust := verifiedCustomer(t)
@@ -75,10 +78,11 @@ func TestChangeBalanceOverHTTP(t *testing.T) {
 	if c := quote(cust)["change"].(map[string]any); c["allowed"] != false || c["why"] != "store" {
 		t.Fatalf("the switch off, the quote says %v", c)
 	}
-	if o := owner.want(200, "", "PUT", set, map[string]any{"cash": true, "card": true, "off": []int64{}}); o["change_credit"] != false {
-		t.Fatalf("left out: %v", o)
+	// the payments page no longer switches it
+	if o := owner.want(200, "", "PUT", set, map[string]any{"cash": true, "card": true, "off": []int64{}, "change_credit": true}); o["change_credit"] != false {
+		t.Fatalf("the payments page switched it: %v", o)
 	}
-	owner.want(200, "", "PUT", set, map[string]any{"cash": true, "card": true, "off": []int64{}, "change_credit": true})
+	owner.want(200, "", "POST", feature, map[string]any{"on": true})
 
 	// the customer's quote says the rule; nobody signed in has nobody to store it for
 	q := quote(cust)

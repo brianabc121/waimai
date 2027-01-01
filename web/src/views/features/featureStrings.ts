@@ -70,6 +70,10 @@ extend({
   'gj.b.item_promos_active': ['还有 {n} 个商品营销在进行：{items}。先停掉，不然关了以后顾客购物车里的价钱会变。', '{n} item offers still running: {items}. End them first, or the prices in customers’ baskets would change.'],
   'gj.b.group_runs_open': ['还有 {n} 个拼单在接单：{items}', '{n} group orders still taking orders: {items}'],
   'gj.b.run_plans_on': ['还有 {n} 个地点每周自动发拼单：{items}。先关掉每周自动发。', '{n} places start a group order every week by themselves: {items}. Turn their weekly plan off first.'],
+  'gj.b.stored_campaigns_on': ['还有 {n} 个充值送活动在进行：{items}。先结束活动；顾客已经充的钱照常能用、能退。', '{n} top-up offers still running: {items}. End them first; what customers topped up still pays and can be refunded.'],
+  'gj.b.topups_waiting': ['还有 {n} 笔会员充值在等付款：{items}。收好款，或等半小时后自己作废。', '{n} top-ups waiting for payment: {items}. Take the money, or they lapse after half an hour.'],
+  'gj.b.pack_sales_waiting': ['还有 {n} 张次卡在等付款：{items}。收好款或取消。', '{n} session cards waiting for payment: {items}. Take the money or cancel them first.'],
+  'gj.b.tg_plans_live': ['还有 {n} 个推广在投：{items}。先停掉；推广金余额照常在，账单里能看。', '{n} promotions still running: {items}. Stop them first; the promotion balance stays and shows on the bill.'],
   'gj.err.locked': ['总部锁了这一项，门店改不了。', 'The head office has locked this one.'],
   'gj.err.meet_place': ['先在配送地图上定好店铺位置。', 'Set where the store is on the delivery map first.'],
   // a page of a feature that is off (GJ8) and the helper (GJ13)
@@ -163,6 +167,18 @@ extend({
   'gj.d.group_runs': ['发一个拼单链接，一个公司、一栋楼的人各点各的，到点一起送。', 'Share a group order link: everyone in an office or a building orders their own, all brought together at the set time.'],
   'gj.u.group_runs': ['做公司团餐的', 'stores delivering office meals'],
   'gj.a.group_runs': ['市场营销 › 拼单，有拼单链接和二维码；小票上能印拼单码。', 'Marketing › Group orders, with their links and QR codes; the group order code can go on receipts.'],
+  'gj.d.stored': ['顾客先充钱，本店送赠送金和券。充的钱是预收款，顾客消费时才算营业额。', 'Customers pay in advance and get a bonus and coupons. The money is prepaid; it becomes takings as they order.'],
+  'gj.u.stored': ['回头客多的', 'stores with many regulars'],
+  'gj.a.stored': ['市场营销 › 营销活动；点单 › 会员充值；财务 › 店铺余额里的储值。要用会员管理，打开时一起打开。关掉后顾客已有的储值照常付款、照常退。', 'Marketing › Campaigns; Ordering › Top up; stored value in Finance › Store balances. Needs Members, which turns on with it. Turned off, stored value customers hold still pays and is refunded as before.'],
+  'gj.d.packs': ['卖次卡、课包：顾客先买几次，来一次扣一次。', 'Sell session cards: customers buy a number of visits ahead and use one each time.'],
+  'gj.u.packs': ['卖套餐卡的', 'stores selling session cards'],
+  'gj.a.packs': ['市场营销 › 次卡 / 课包；点单 › 会员充值里能卖次卡。要用会员管理，打开时一起打开。关掉后已买的卡照常用、照常退。', 'Marketing › Session cards; selling cards under Ordering › Top up. Needs Members, which turns on with it. Turned off, cards already sold are used and refunded as before.'],
+  'gj.d.store_credit': ['退款时能退到顾客的店铺余额；外卖货到付款“免找零”，找零存进余额，下次直接用。', 'Refund into the customer’s store balance, and on cash-on-delivery orders keep the change as balance for next time.'],
+  'gj.u.store_credit': ['常有零钱、小额退款的', 'stores with small change and small refunds'],
+  'gj.a.store_credit': ['退款多“存入顾客的店铺余额”；付款设置的“免找零”打开；财务 › 店铺余额。关掉后顾客已有的余额照常能用。', '“Into their store balance” when refunding; “Keep change as balance” in payment settings; Finance › Store balances. Turned off, balances customers hold still pay as before.'],
+  'gj.d.tg': ['在商城、广场出价排到前面，按点击扣推广金。', 'Bid to show first in the mall and the plaza, paying from a promotion balance per click.'],
+  'gj.u.tg': ['想在商城和广场多曝光的', 'stores wanting more views in the mall and the plaza'],
+  'gj.a.tg': ['市场营销 › 竞价推广：推广金、出价、数据。关掉后推广金余额照常在，能申请退回，账单里能看。', 'Marketing › Sponsored listings: balance, bids and numbers. Turned off, the promotion balance stays, can be asked back, and shows on the bill.'],
   // 4.6 plaza
   'gj.d.posts': ['像朋友圈一样把店里的新鲜事发到广场，看评论和粉丝。', 'Post the store’s news to the plaza like a feed, with comments and followers.'],
   'gj.u.posts': ['想经营粉丝的', 'stores building a following'],
@@ -210,7 +226,7 @@ const STEPS: Record<string, string> = {
   stock: 'm.h.stock_new m.h.recipe m.h.stock_opening', training: 'm.h.manual_new', checklists: 'm.h.checklist_new',
   rota: 'm.h.rota', hiring: 'm.h.job_new', roles: 'm.h.roles', groups: 'm.h.group_new', posts: 'm.h.post_new',
   brands: 'm.h.brand_add', decor: 'm.h.banner m.h.store_look', promos: 'm.h.promo_new m.h.coupon_back', item_promos: 'm.h.second_half',
-  group_runs: 'm.p.group_run_new',
+  group_runs: 'm.p.group_run_new', stored: 'm.h.topup_offer', packs: 'm.h.pack_new', tg: 'm.p.tg_plan',
 }
 export const FEATURE_STEPS: Record<string, string[]> = Object.fromEntries(Object.entries(STEPS).map(([k, v]) => [k, v.split(' ')]))
 
@@ -228,6 +244,8 @@ export const FEATURE_GO: Record<string, Go> = {
   meetups: { path: '/merchant/meetups' }, yp: { path: '/merchant/yp' }, homes: { path: '/merchant/homes' },
   decor: { path: '/merchant/templates' }, site_link: { path: '/merchant/site-link' }, brands: { path: '/merchant/brands' },
   assistant: { path: '/merchant/assistant' }, open_api: { path: '/merchant/open-api' },
+  stored: { path: '/merchant/marketing' }, packs: { path: '/merchant/packs' }, store_credit: { path: '/merchant/credit' },
+  tg: { path: '/merchant/tg' },
 }
 // 去处理: where what keeps a feature on is finished
 export const BLOCK_GO: Record<string, Go> = {
@@ -239,7 +257,9 @@ export const BLOCK_GO: Record<string, Go> = {
   domains: { path: '/merchant/site-link' }, brands_active: { path: '/merchant/brands' }, keys_live: { path: '/merchant/open-api' },
   promos_active: { path: '/merchant/promos' }, coupons_active: { path: '/merchant/promos', query: { tab: 'coupons' } },
   item_promos_active: { path: '/merchant/item-promos' }, group_runs_open: { path: '/merchant/group-runs' },
-  run_plans_on: { path: '/merchant/group-runs/places' },
+  run_plans_on: { path: '/merchant/group-runs/places' }, stored_campaigns_on: { path: '/merchant/marketing' },
+  topups_waiting: { path: '/merchant/order/topup' }, pack_sales_waiting: { path: '/merchant/packs' },
+  tg_plans_live: { path: '/merchant/tg', query: { tab: 'plan' } },
 }
 
 export interface Block { kind: string; count: number; items: string[]; notice?: boolean }

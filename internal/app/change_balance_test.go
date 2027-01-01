@@ -569,8 +569,7 @@ func TestPricingSampleZLS7_Limits(t *testing.T) {
 
 	// the store's switch off: no new choice; what was chosen before is still done
 	before := z.out(t, z.one(t, 100000, "credit"))
-	off := false
-	noErr(t, a.SavePaySettings(ctx, z.branchID, app.PaySettingsInput{Cash: true, Card: true, ChangeCredit: &off}, z.staff))
+	setFeature(t, z.branchID, "store_credit", false)
 	if r, err := a.ChangeRuleOf(ctx, z.branchID, z.cust); err != nil || r.Allowed || r.Why != "store" {
 		t.Fatalf("the switch off: %+v %v", r, err)
 	}
@@ -587,8 +586,7 @@ func TestPricingSampleZLS7_Limits(t *testing.T) {
 	noErr(t, err)
 	wantCash(t, "ZL-S7 chosen before the switch", before, 43000, 43000, 100000, 57000, 0, "credit")
 	checked(t, "ZL-S7 chosen before the switch went off", before.ID)
-	on := true
-	noErr(t, a.SavePaySettings(ctx, z.branchID, app.PaySettingsInput{Cash: true, Card: true, ChangeCredit: &on}, z.staff))
+	setFeature(t, z.branchID, "store_credit", true)
 
 	// the most a customer holds: 590.00 held (20.00 + 570.00), the cap set to 1,000.00 leaves room for 410.00
 	if b := storedAt(t, z.cust, z.branchID); b.Principal != 59000 {
@@ -773,8 +771,7 @@ func TestChangeWayAfterOrdering(t *testing.T) {
 	// the store's switch off: one who chose nothing has nothing to choose; one who chose to store may still take cash
 	kept, k := placed(100000, "credit")
 	token, o = placed(100000, "")
-	off := false
-	noErr(t, a.SavePaySettings(ctx, z.branchID, app.PaySettingsInput{Cash: true, Card: true, ChangeCredit: &off}, z.staff))
+	setFeature(t, z.branchID, "store_credit", false)
 	if p := z.page(t, token); p.ChangeOpen != nil {
 		t.Fatalf("the switch off, nothing chosen, yet a way is open: %+v", p.ChangeOpen)
 	}

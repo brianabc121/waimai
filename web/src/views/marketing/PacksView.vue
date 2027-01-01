@@ -8,6 +8,7 @@ import { ApiError, newKey } from '../../api'
 import { latest } from '../../retry'
 import { currencySymbol, money, pick, t, toMajor, toMinor, whenText } from '../../i18n'
 import { can, session } from '../../session'
+import { featureOn } from '../../features'
 import '../../officeStrings'
 import ApproveDialog from '../ApproveDialog.vue'
 import { useDesk } from '../service/desk'
@@ -136,7 +137,7 @@ const payTypes = ['cash', 'transfer', 'online', 'other']
       <div><h1>{{ t('pk.title') }}</h1><p class="ox-sub">{{ t('pk.sub') }}</p></div>
       <div class="ox-acts">
         <router-link v-if="can('stored.topup')" class="btn" to="/merchant/order/topup?tab=pack">{{ t('pk.d.tab_pack') }} ›</router-link>
-        <button data-help="pk-new" v-if="info?.enabled && can('promo')" class="btn primary" data-testid="pk-new" @click="edit()">＋ {{ t('pk.new') }}</button>
+        <button data-help="pk-new" v-if="info?.enabled && can('promo') && featureOn('packs')" class="btn primary" data-testid="pk-new" @click="edit()">＋ {{ t('pk.new') }}</button>
       </div>
     </div>
     <div v-if="error" class="banner bad" data-testid="pk-error" @click="error = ''">{{ error }}</div>
@@ -161,7 +162,7 @@ const payTypes = ['cash', 'transfer', 'online', 'other']
           <div class="small">{{ t('pk.per_use', { amt: m(perUse(p)) }) }}<template v-if="savePct(p)"> · <b class="save">{{ t('pk.save_pct', { pct: pct(savePct(p)) }) }}</b></template></div>
           <div class="small muted">{{ p.item_names.join(' / ') }}</div>
           <div class="small muted">{{ p.valid_days ? t('pk.days', { n: p.valid_days }) : t('pk.never') }} · {{ t('pk.sold', { n: p.sold, amt: m(p.principal) }) }}</div>
-          <button v-if="can('promo')" class="btn small" data-testid="pk-edit" @click="edit(p)">{{ t('pk.edit') }}</button>
+          <button v-if="can('promo') && featureOn('packs')" class="btn small" data-testid="pk-edit" @click="edit(p)">{{ t('pk.edit') }}</button>
         </div>
       </div>
     </section>

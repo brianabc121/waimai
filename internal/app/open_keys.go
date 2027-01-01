@@ -904,7 +904,7 @@ func (a *App) openCallerOf(ctx context.Context, k *OpenKey) (*OpenCaller, error)
 			&modes, &off); err != nil {
 			return nil, err
 		}
-		r.Features = roleFeatures(modes, off, nil, a.featureHidden())
+		r.Features = roleFeatures(modes, off, nil, nil, a.featureHidden())
 		if c.Timezone == "" {
 			c.Timezone = tz
 		}

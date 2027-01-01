@@ -72,7 +72,7 @@ function saved() { editing.value = undefined; notice.value = t('sv.m.saved'); vo
       <div><h1>{{ t('mk.campaigns') }}</h1><p class="ox-sub">{{ t('sv.m.hint') }}</p></div>
       <div class="ox-acts">
         <router-link v-if="can('promo') && featureOn('promos')" class="btn" to="/merchant/promos">{{ t('promos') }} ›</router-link>
-        <button data-help="mk-new" v-if="data?.enabled && data.terms_at && !data.hq && can('promo')" class="btn primary" data-testid="mk-new" @click="editing = null">＋ {{ t('sv.m.new') }}</button>
+        <button data-help="mk-new" v-if="data?.enabled && data.terms_at && !data.hq && can('promo') && featureOn('stored')" class="btn primary" data-testid="mk-new" @click="editing = null">＋ {{ t('sv.m.new') }}</button>
       </div>
     </div>
     <div v-if="error" class="banner bad" data-testid="mk-error">{{ error }}</div>
@@ -113,8 +113,8 @@ function saved() { editing.value = undefined; notice.value = t('sv.m.saved'); vo
         <CampaignCard v-for="c in data.campaigns" :key="c.id" :campaign="c" :currency="cur" :timezone="tz" :send="!data.hq && can('chat.reply')"
           @send="id => sendRefs = [{ k: 'tier', id }]">
           <template v-if="can('promo') && !data.hq">
-            <button class="btn small" data-testid="mk-edit" @click="editing = c">{{ t('sv.m.edit') }}</button>
-            <button v-if="c.state !== 'ended'" class="btn small" data-testid="mk-toggle" @click="toggle(c)">{{ t(c.status === 'active' ? 'sv.m.pause' : 'sv.m.resume') }}</button>
+            <button v-if="featureOn('stored')" class="btn small" data-testid="mk-edit" @click="editing = c">{{ t('sv.m.edit') }}</button>
+            <button v-if="c.state !== 'ended' && (c.status === 'active' || featureOn('stored'))" class="btn small" data-testid="mk-toggle" @click="toggle(c)">{{ t(c.status === 'active' ? 'sv.m.pause' : 'sv.m.resume') }}</button>
           </template>
         </CampaignCard>
         <p class="small muted" style="margin:10px 0 0">{{ t('sv.m.promos') }}</p>

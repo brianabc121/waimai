@@ -65,6 +65,17 @@ func storedRules(ctx context.Context, q Querier, b *Branch) (bool, int64, error)
 	return on, cap, err
 }
 
+// storedSells says whether the store sells stored value now: its country
+// has it and the store has 充值送 on (F18). What customers hold is spent
+// and paid back either way (GJ7).
+func storedSells(ctx context.Context, q Querier, b *Branch) (bool, error) {
+	on, _, err := storedRules(ctx, q, b)
+	if err != nil || !on {
+		return false, err
+	}
+	return featureLive(ctx, q, b.ID, "stored")
+}
+
 func errStoredOff() error {
 	return Err(http.StatusConflict, "STORED_OFF", "stored value is not available in this store's country")
 }
@@ -399,6 +410,10 @@ func (a *App) SaveStoredCampaign(ctx context.Context, branchID, id int64, in Sto
 	if !on {
 		return 0, errStoredOff()
 	}
+	// 充值送 off: no campaign written (F18, GJ8)
+	if err := needFeature(ctx, a.DB, branchID, "stored"); err != nil {
+		return 0, err
+	}
 	// the stores sharing one wallet top up by the head office's offers (W52)
 	if err := storeCampaignFree(ctx, a.DB, branchID); err != nil {
 		return 0, err
@@ -524,6 +539,10 @@ func (a *App) SetStoredCampaignStatus(ctx context.Context, branchID, id int64, s
 		return ErrValidation("status is active or paused")
 	}
 	if status == "active" {
+		// started again only while 充值送 is on (F18); paused, it stops
+		if err := needFeature(ctx, a.DB, branchID, "stored"); err != nil {
+			return err
+		}
 		if err := storeCampaignFree(ctx, a.DB, branchID); err != nil {
 			return err
 		}
@@ -621,7 +640,7 @@ func (a *App) StoredOffers(ctx context.Context, slug string, customerID int64) (
 	if out.Chain, err = chainWalletOf(ctx, a.DB, b.ID); err != nil {
 		return nil, err
 	}
-	if out.Enabled, _, err = storedRules(ctx, a.DB, b); err != nil {
+	if out.Enabled, err = storedSells(ctx, a.DB, b); err != nil {
 		return nil, err
 	}
 	terms, err := storedTermsAt(ctx, a.DB, b.ID)
@@ -775,6 +794,10 @@ func newTopup(ctx context.Context, tx pgx.Tx, b *Branch, brandID, customerID int
 	}
 	if !on {
 		return nil, errStoredOff()
+	}
+	// 充值送 off: no top-up is started, at the counter, online or by a key (F18, GJ7)
+	if err := needFeature(ctx, tx, b.ID, "stored"); err != nil {
+		return nil, err
 	}
 	if err := checkParcelStored(ctx, tx, b.ID); err != nil {
 		return nil, err

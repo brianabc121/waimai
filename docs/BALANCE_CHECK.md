@@ -19,6 +19,7 @@
 - 商家余额（docs/PLATFORM_FEE_DESIGN.md 第 13.6、13.7 节，brian 2026-12-24 定）：顾客用平台券减掉的钱是平台欠商户的，**订单一完成**，这张单的平台券补贴就记进商户的**商家余额**（`mb_balance`、`mb_coupon`、`mb_back`、`mb_paid`、`mb_fee`；每月的平台券月结单只是当月的汇总，用来对账，不入账），平台管理员从里面打款给商户或手动转去充平台服务费，记错了撤销；**订单完成以后又按商品退款，平台券不再补的那部分跟着退款从余额收回**（第 13.8 节，brian 2026-12-24 定；`returnOrderSubsidy`，表 `order_subsidy_returns`，`internal/app/voids.go` 的 `Refund`）；表 `merchant_withdrawals`、订单上的 `subsidy_booked`、`subsidy_statement_id`、`platform_settlements.booked_at`（只有改成按订单入账以前整张入账的月结单有值）；文件 `internal/app/merchant_balance.go`、`merchant_balance_check.go`、订单完成的六处（都走 `booksOnCompletion`）、`bills.go` 里写月结单的地方、`internal/httpapi/bills.go`、`web/src/views/admin/AdminBills.vue`、`web/src/views/BillsView.vue`、`web/src/views/RefundSheet.vue`（规则 W66、W70、W71、W72）。**商家余额和平台服务费是两本独立的账：任何改动都不能让它们自动互抵，钱从这边到那边只有管理员手动转这一条路。**
 - 推广金（docs/MALL_ADS_DESIGN.md 第 9 节，brian 2026-12-25 定“单独推广金”）：商户在商城竞价推广花的钱，是第三本账（`tg_balance`、`tg_paid`、`tg_from_mb`、`tg_spent`、`tg_out`；商家余额那边加 `mb_tg`），先充后用、永远不欠；进来只有线下转账（平台确认到账才记）和平台管理员手动从商家余额转，出去只有点击费（第二批：商城“附近的店”的广告，每个整点把上一小时的收费点击记一张）和退回；表 `tg_topups`、`tg_refunds`、`merchant_withdrawals` 里 `kind` = `tg` 的行、`tg_clicks`、`tg_day_spend`；文件 `internal/app/tg_wallet.go`、`tg_ads.go`、`tg_check.go`、`merchant_balance.go`、`internal/httpapi/tg.go`（规则 W70、W71、W73–W78）。**推广金、商家余额、平台服务费三本账之间没有任何自动抵扣；推广金和服务费之间连手动转的路都没有。**
 - 个人推广金（docs/LISTING_ADS_DESIGN.md 第 8.2 节，广场竞价推广第二批）：个人在房屋、二手、黄页“推一推”自己的条目花的钱，是第四本账，挂在顾客身上（`tgc_balance`、`tgc_paid`、`tgc_spent`、`tgc_out`），先充后用、永远不欠；进来只有线下转账（平台确认到账才记），出去只有点击费和退回（只退回最近一次确认的充值付款的那个账户）；表 `tgc_topups`、`tgc_refunds`、`tgc_limits`；推一推（第二批上②）的表 `tg_boosts`、`tgc_clicks`、`tgc_day_spend`、`tgc_shows`、`tgc_appeals`、`tgc_blocks`、`tgc_tells`；文件 `internal/app/tgc_wallet.go`、`tg_boost.go`、`tg_boost_ads.go`、`tgc_check.go`、`internal/httpapi/tgc.go`（规则 W80–W84）。**和商家推广金、商家余额、服务费、店铺余额、储值、次卡之间没有任何凭证。**
+- 进阶功能里动钱的开关（docs/MERCHANT_FEATURES_DESIGN.md 第 16、21.5 节）：充值送（F18）、次卡（F19）、退款和找零存店铺余额（F20，原来的 `branches.change_credit`）、竞价推广（F25）关掉以后只停新的，顾客和商户已有的钱照常付、退、看；关掉前查的（`internal/app/features_wallet.go`）和关着时留着的页面（登录的 `kept`）也算（样例 B-S111–B-S114）
 - 账户种类、凭证种类、记账规则表 `wallet_journal_rules`
 - 对账、账单里和余额、储值有关的数（钱箱里的储值现金、储值卡片）
 - 文件：`internal/app/wallet*.go`、`day_range.go`（余额账本、对账、服务费“哪几笔算哪一天”）、`stored.go`、`service_packs*.go`（次卡）、`class_forfeits.go` 和 `classes.go`（课程扣课包）、`voids.go`（退款拆分）、`me.go`、`me_admin.go`（平台钱包）、`reconcile.go`、`bills.go` 里的余额部分，`web/src/walletLedger.ts`、`stored.ts`、`credit.ts`
@@ -82,6 +83,7 @@ app 包的测试分成几组同时跑，每组一个自己的临时数据库，�
 | 按日期找凭证换了查法（docs/PERFORMANCE_DESIGN.md P10） | `internal/app/day_range_test.go`（`TestBalanceSampleBS90_TheStoresDay`、`TestOnDaysIsTheStoresDay`、`TestPricingSampleS79_FirstAndLastMomentOfADay`） | 第 4 节 B-S90 逐分相等：同一批凭证，店在基里巴斯、马尼拉、帕果帕果时分别只算在当地那一天，前后一天都是 0；不改记账，凭证和账户不变 |
 | 核对换了查法：一次查一批订单（docs/RECOMPUTE_DESIGN.md CF7） | `internal/app/wallet_orders_check_test.go`（`TestBalanceSampleBS91_OrdersCheckedTogether`、`TestBooksLaneHoldsNothingBack`）、`zz_pricecheck_test.go`（`TestBooksTogetherAsAlone`） | 第 4 节 B-S91 逐字相等：一批里坏了两张，只说那两张；把 app 包所有测试留下的订单用 26 种办法弄坏，一张一张查和一起查，每张单报的问题必须一字不差，22 条逐单规则每条都要报到；核对卡住时别的后台任务照跑；不改记账，凭证和账户不变 |
 | 过完月份的服务费月账单存下来，每小时核对从上次查到的地方接着算（docs/RECOMPUTE_DESIGN.md CF5、CF9、CF10） | `internal/app/fee_months_test.go`（`TestBalanceSampleBS96_FeeMonthsKept`、`TestFeeLinePages`、`TestHourlyCheckGoesOnFromBefore`、`TestFeeLineKindsAreTheBooks`）、`zz_pricecheck_test.go`（`TestFeeMonthsOverAll`） | 第 4 节 B-S96 逐分相等：三个月的月账单，存之前现算、存之后读存的，一字不差；改坏存的金额、笔数、多出一行都查得出，页面当场改回现算；所有测试留下的服务费账，存的每个月 = 账本现算，最近一个月的月底 = 现在欠的；店铺流水换了查法，150 家店的行和合计与按账户挑出来的一样；不改记账，凭证和账户不变 |
+| 进阶功能里动钱的开关（docs/MERCHANT_FEATURES_DESIGN.md 第 21.5 节）：充值送、退款和找零存余额、次卡、竞价推广关掉 | `internal/app/balance_check_test.go`（`TestBalanceSampleStoredOff`、`TestBalanceSampleStoreCreditOff`、`TestBalanceSamplePacksOff`、`TestBalanceSampleTgOff`）、`internal/httpapi/features_test.go`（`TestFeatureOffOverHTTP`） | 第 4 节 B-S111–B-S114 逐分相等；有在进行的、在等付款的关不掉（`FEATURE_IN_USE`）；关着卖新的、存新的、开新计划回 `FEATURE_OFF`，什么都不记；顾客已有的储值、余额、卡、商户的推广金照常付、退、退回；钱还在时登录的 `kept` 带着这一项，退完就没有；最后都 `walletClean` |
 | 接口 | `internal/httpapi/wallet_test.go`、`me_test.go`、`staff_money_test.go`、`staff_money2_test.go` | 流水、日终试算、权限、幂等键；员工付款收钱、往来账、收据照片；采购、付供应商、月结单、离职 |
 
 CI 每个 PR 都跑 `go test ./...`，上面的 Go 部分都在里面。app 包在 CI 上分三份跑（2026-12-28 起，见 PRICING_CHECK.md 第 1 节末），全账本检查在每一份的最后各跑一遍；`make balance-check` 照旧整包跑。
@@ -2240,6 +2242,65 @@ B-S96 先被另一个线程用了，这里接着用 B-S97。出价 3.00，每日
 | 又点冰沙 123.00，没付 | 456.00 + 123.00 = **579.00** | — | 620.00 | 124.00 | 456.00 |
 | 店员取消整桌 | **0** | `stored_return` 一张：本金 +380.00、赠送 +76.00，`store_stored_sales` +456.00 | **1,000.00** | **200.00** | **0** |
 | 再点一次取消 | 0 | — | 1,000.00 | 200.00 | 0 |
+
+### B-S111 充值送关着：不卖新的，老储值照常付、退、退储值（`TestBalanceSampleStoredOff`，凭证 `topup`、`stored_spend`、`stored_refund`、`stored_cashout`，规则 W9、W15；docs/MERCHANT_FEATURES_DESIGN.md F18、GJ6、GJ7、第 21.5 节）
+
+不加新凭证种类。门店不设税、服务费、包装费。充值送活动同 B-S1：充 1,000.00 送 200.00，这一档送两张 50.00 券。
+
+| 步骤 | 计算 | 本金 | 赠送 | 门店那边 |
+|---|---|---|---|---|
+| 顾客出示充值码，柜台还没收钱；活动进行中 | 关不掉：`FEATURE_IN_USE`，列出“充值送活动在进行”“充值在等付款” | 0 | 0 | 0 |
+| 收现金确认 | `topup` | **1,000.00** | **200.00** | `store_topup` −1,000.00、`store_bonus` −200.00 |
+| 暂停活动，再关 | 关掉；登录的 `kept` 有 `stored`（顾客还有储值） | 1,000.00 | 200.00 | 不变 |
+| 顾客再充、柜台给人充、新建活动、重新开始老活动 | 都是 `FEATURE_OFF`，什么都不记；店铺页不卖充值 | 1,000.00 | 200.00 | 不变 |
+| 两份鸡 338.00 − 券 50.00 = 288.00，全部用储值（同 B-S1） | 赠送 ⌊28800 × 20000 ÷ 120000⌋ = **48.00**，本金 **240.00** | 760.00 | 152.00 | `store_stored_sales` +288.00 |
+| 取走后退一份鸡（D7a） | 288.00 − (169.00 − 50.00) = **169.00**，全是储值（SV-S3）：本金 ⌊16900 × 24000 ÷ 28800⌋ = ⌊14083.3⌋ = **140.83**，赠送 169.00 − 140.83 = **28.17** | 760.00 + 140.83 = **900.83** | 152.00 + 28.17 = **180.17** | `store_stored_sales` 288.00 − 169.00 = **119.00** |
+| 门店原因退储值（同 B-S2） | 退全部本金 **900.83**，扣回 0，作废赠送 **180.17** | 0 | 0 | `store_cashout` +900.83、`store_bonus_void` +180.17 |
+
+- 门店那边：−1,000.00 − 200.00 + 119.00 + 900.83 + 180.17 = **0**（W15）；退完以后 `kept` 里没有 `stored`，最后 `walletClean` 全过
+
+### B-S112 退款和找零存店铺余额关着：不存新的，余额照常付、照常回余额（`TestBalanceSampleStoreCreditOff`，凭证 `refund`、`spend`，规则 W15、W16；F20、GJ7）
+
+不加新凭证种类。B-S3 的三张单，中间把这一项关掉。
+
+| 步骤 | 计算 | 退款余额 | `store_refund` | `store_sales` |
+|---|---|---|---|---|
+| A 单 338.00 付现金，退一份鸡 169.00 存进余额（还开着） | 全是现金那份 | **169.00** | −169.00 | 0 |
+| 关掉（没有要先处理的） | `kept` 有 `store_credit`；付款设置的“免找零”跟着关 | 169.00 | −169.00 | 0 |
+| B 单 茶 + 水 = 99.00，全部用余额 | spend 99.00 | 70.00 | −169.00 | 99.00 |
+| 退 B 单的茶，选“存入余额” | `FEATURE_OFF`，不记 | 70.00 | −169.00 | 99.00 |
+| 退 B 单的茶 69.00，选退钱 | 全是余额付的：现金那份 0，余额那份 69.00 回余额（老钱回原处，不是新存） | **139.00** | −169.00 | 30.00 |
+| C 单 338.00 = 余额 139.00 + 现金 199.00 | spend 139.00 | **0** | −169.00 | 169.00 |
+
+- 门店那边 −169.00 + 169.00 = 0 = 顾客手里 0 的负数（W15）；余额用完 `kept` 里没有 `store_credit`。“免找零”关着不能选存进余额（`CHANGE_OFF`）见 ZL-S7
+
+### B-S113 次卡关着：不卖新卡，老卡照常抵、退、退卡（`TestBalanceSamplePacksOff`，凭证 `pack_buy`、`pack_use`、`pack_return`、`pack_cashout`，规则 W21–W24；F19、GJ6、GJ7）
+
+不加新凭证种类。B-S16 的理发店和卡：“剪发 10 次” **2,500.00**，每次抵剪发的基础价 300.00（本金 250.00 + 优惠 50.00）。
+
+| 步骤 | 计算 | 卡上本金 / 次数 | `store_pack_in` | `store_pack_sales` | `store_pack_discount` |
+|---|---|---|---|---|---|
+| 柜台开始卖卡，顾客还没念验证码 | 关不掉：`FEATURE_IN_USE`，“次卡在等付款” | — | 0 | 0 | 0 |
+| 念对验证码，收现金 | `pack_buy` | **2,500.00 / 10** | −2,500.00 | 0 | 0 |
+| 关掉 | `kept` 有 `packs`；给另一位顾客卖卡 `FEATURE_OFF` | 2,500.00 / 10 | −2,500.00 | 0 | 0 |
+| 剪发指定 Ken 450.00，卡抵 300.00，现金 150.00 | `pack_use` | **2,250.00 / 9** | −2,500.00 | +300.00 | −50.00 |
+| 退这次剪发（同 B-S18） | 卡回 300.00（一次），退钱 450.00 − 300.00 = **150.00** | **2,500.00 / 10** | −2,500.00 | 0 | 0 |
+| 门店原因退卡 | 退剩余本金 **2,500.00**，扣回 0 | 0 | −2,500.00 | 0 | 0（`store_pack_cashout` +2,500.00） |
+
+- 门店那边 −2,500.00 + 2,500.00 = **0**；卡退了 `kept` 里没有 `packs`，`walletClean` 全过
+
+### B-S114 竞价推广关着：计划开不了，推广金照常退回（`TestBalanceSampleTgOff`，凭证 `tg_pay`、`tg_refund`，规则 W73、W77；F25、GJ6、GJ7）
+
+不加新凭证种类。
+
+| 步骤 | `tg_balance` | `tg_paid` | `tg_out` |
+|---|---|---|---|
+| 业务员当面收 500.00 | **500.00** | −500.00 | 0 |
+| 出价 3.00 的计划在投：关不掉（`FEATURE_IN_USE`，“推广在投”）；停投以后关掉 | 500.00 | −500.00 | 0 |
+| 让计划再开始投：`FEATURE_OFF`；`kept` 有 `tg` | 500.00 | −500.00 | 0 |
+| 申请退回 500.00，平台转账（停投、申请退回关着也能做） | **0** | −500.00 | **500.00** |
+
+- 0 − 500.00 + 0 + 0 + 500.00 = **0**（W73）；推广金没了 `kept` 里没有 `tg`，`walletClean` 全过
 
 ## 5. 运行时的保护（不靠测试也成立的）
 
