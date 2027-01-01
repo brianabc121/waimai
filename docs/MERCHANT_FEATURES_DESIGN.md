@@ -1,6 +1,6 @@
 # 商家端普通版和进阶功能（功能按需打开）设计方案 v0.2（2027-01-01）
 
-> **状态（2027-01-01）：部分落实** · 方案 PR #897 · v0.2 按 brian 的意思把普通版再砍到 12 页（第 2.5 节）· **brian 2027-01-01 回“可以 给我全部落实”：Q1–Q16 全按推荐** · 第一批上 PR #899（开关表、功能清单、开关接口、登录带上、老开关搬家）· 第一批中 PR #903（进阶功能页、菜单和页面跟着开关走、功能助手“没打开”、开店引导、12 种语言）· 第一批下 PR #904（关着的功能接口回 `FEATURE_OFF`、老开关的接口去掉、店铺装修关着用默认模板、功能助手目录的 `feature` 字段、`e2e/features.cjs`）· 第二批① PR #905（优惠活动和券、商品营销、拼单能开关，样例 GJ-S1、GJ-S2）· 第二批② PR #906（充值送、次卡、退款和找零存余额、竞价推广能开关，`branches.change_credit` 搬进开关表，余额样例 B-S111–B-S114） · 第二批③（申请审批和奖惩、班次、业绩提成能开关，`branches.work_shifts_on` 搬进开关表，余额样例 B-S115、金额样例 GJ-S3；动钱的 10 项都接上了）· 第二批④（总部设置下发“进阶功能”，打开 / 关闭 / 各店自己定、可锁，“骑手核对订单后 3 位”并进来，正在用的门店跳过；总部开的分店先是普通版；余额样例 B-S116）· 实现和方案不一样的地方见第 21 节，以第 21 节为准 · 全部文档见[总目录](README.md)
+> **状态（2027-01-01）：部分落实** · 方案 PR #897 · v0.2 按 brian 的意思把普通版再砍到 12 页（第 2.5 节）· **brian 2027-01-01 回“可以 给我全部落实”：Q1–Q16 全按推荐** · 第一批上 PR #899（开关表、功能清单、开关接口、登录带上、老开关搬家）· 第一批中 PR #903（进阶功能页、菜单和页面跟着开关走、功能助手“没打开”、开店引导、12 种语言）· 第一批下 PR #904（关着的功能接口回 `FEATURE_OFF`、老开关的接口去掉、店铺装修关着用默认模板、功能助手目录的 `feature` 字段、`e2e/features.cjs`）· 第二批① PR #905（优惠活动和券、商品营销、拼单能开关，样例 GJ-S1、GJ-S2）· 第二批② PR #906（充值送、次卡、退款和找零存余额、竞价推广能开关，`branches.change_credit` 搬进开关表，余额样例 B-S111–B-S114） · 第二批③ PR #907（申请审批和奖惩、班次、业绩提成能开关，`branches.work_shifts_on` 搬进开关表，余额样例 B-S115、金额样例 GJ-S3；动钱的 10 项都接上了）· 第二批④ PR #908（总部设置下发“进阶功能”，打开 / 关闭 / 各店自己定、可锁，“骑手核对订单后 3 位”并进来，正在用的门店跳过；总部开的分店先是普通版；余额样例 B-S116）· 实现和方案不一样的地方见第 21 节，以第 21 节为准 · 全部文档见[总目录](README.md)
 >
 > 会改到：[MERCHANT_SIGNUP_DESIGN.md](MERCHANT_SIGNUP_DESIGN.md)（开店引导的进阶步骤）、[HANDOFF_CHECK_DESIGN.md](HANDOFF_CHECK_DESIGN.md)（核对后 3 位默认关）、[STAFF_ACCESS_DESIGN.md](STAFF_ACCESS_DESIGN.md)（角色权限页只列打开了的功能）、[HELPER_DESIGN.md](HELPER_DESIGN.md)（功能助手多一种“没打开”）、[CHAIN_DESIGN.md](CHAIN_DESIGN.md) 24.20 节（设置下发多一项）、[INVENTORY_DESIGN.md](INVENTORY_DESIGN.md)（“打开库存”搬家）、[SHIFT_DESIGN.md](SHIFT_DESIGN.md)（班次开关搬家）。这些文档等落实时再改状态格。
 
@@ -573,7 +573,7 @@ F41、F42 放在“会员和营销”组最前面，其余新加的编在各组�
 - **金额验算**：[PRICING_CHECK.md](PRICING_CHECK.md) 样例 GJ-S1（有进行中的第二件半价关不掉；停了再关，新单四杯茶 254.63 → 335.78，老单不变）、GJ-S2（关掉优惠后顾客手上的满 100 减 20 店铺券照常抵，186.42），第 3 节第 192 格；`make pricing-check`、`make balance-check` 全过。
 - 测试：`internal/app/features_money_test.go`（`TestPricingSampleGJS1_ItemPromosOff`、`TestPricingSampleGJS2_PromosOffCouponKept`、`TestFeatureGroupRunsOff`）；`internal/httpapi/features_test.go` 的 `TestFeatureOffOverHTTP` 加优惠关着建满减、建券回 `FEATURE_OFF`，第二件半价照常能建，拼单关着建拼单、建地点回 `FEATURE_OFF`；`e2e/features.cjs` 加一步：开店引导“打开并去设置”打开优惠、建满减并开始，这时关不掉（409 `FEATURE_IN_USE`），卡片列出“满100减10”。
 
-### 21.5 第二批②：充值送、次卡、退款和找零存店铺余额、竞价推广能开关了
+### 21.5 第二批②（PR #906）：充值送、次卡、退款和找零存店铺余额、竞价推广能开关了
 
 - **四项接上**：F18 充值送（`stored`，要用会员）、F19 次卡 / 课包（`packs`，只有卖服务的店，要用会员）、F20 退款和找零存店铺余额（`store_credit`）、F25 竞价推广（`tg`）去掉 `Later`，自助注册的新店默认关。卖商品的店进阶页从 35 项变 **38 项**（消息助手总开关关着时 37 项）；还差第二批③的申请审批、班次、业绩提成。
 - **关掉前查什么**（GJ6）：充值送——店自己还在进行的充值送活动（进行中、没过期；总部的储值方案归总部）和柜台还在等付款的充值（半小时自己作废）；次卡——柜台还在等顾客念验证码的卖卡；竞价推广——店自己还在投的推广计划（总部品牌的计划归总部）。退款和找零存余额没有要先处理的。
@@ -591,7 +591,7 @@ F41、F42 放在“会员和营销”组最前面，其余新加的编在各组�
 - **余额验算**：[BALANCE_CHECK.md](BALANCE_CHECK.md) 样例 B-S111（充值送关着：老储值照常付 288.00、退一份鸡 169.00 回储值 140.83 + 28.17、门店原因退储值 900.83）、B-S112（退款存余额关着：退进余额被拒，余额照常付、余额那份照常回余额）、B-S113（次卡关着：卖新卡被拒，老卡照常抵、退款退回次数、退卡 2,500.00）、B-S114（竞价推广关着：计划开不了，推广金 500.00 照常退回）；`make balance-check` 全过。
 - 测试：`internal/app/balance_check_test.go`（`TestBalanceSampleStoredOff`、`TestBalanceSampleStoreCreditOff`、`TestBalanceSamplePacksOff`、`TestBalanceSampleTgOff`）；原来用 `SavePaySettings` 或直接改 `change_credit` 的测试改成开关；`internal/httpapi/features_test.go` 的 `TestFeatureOffOverHTTP` 加充值送关着建活动、竞价推广关着开计划和交推广金回 `FEATURE_OFF`，停投和申请退回不拦。
 
-### 21.6 第二批③：申请审批和奖惩、班次、业绩提成能开关了
+### 21.6 第二批③（PR #907）：申请审批和奖惩、班次、业绩提成能开关了
 
 - **三项接上**：F13 申请审批和奖惩（`requests`）、F14 班次和交班点钞（`work_shifts`）、F16 业绩提成（`commission`，只有卖服务的店）去掉 `Later`。第 17 节放第二批的动钱 10 项到这里都接上了，`Later` 字段删掉。卖商品的店进阶页是 **40 项**（消息助手总开关关着时 39 项），和第 4 节一样。自助注册的新店默认关；迁移前就有的店，申请审批、业绩提成照旧开着，班次照原来的开关。
 - **班次的开关搬进开关表**（迁移 **00576**）：原来“设置 → 班次”卡片上的“开启班次”就是这一项，现在只有进阶页一个开关（GJ21）。迁移时开着的店写一行“开”（来源“系统”），再删 `branches.work_shifts_on`。
@@ -614,7 +614,7 @@ F41、F42 放在“会员和营销”组最前面，其余新加的编在各组�
 - **金额验算**：[PRICING_CHECK.md](PRICING_CHECK.md) 样例 GJ-S3：总监剪发 450.00，含税 48.21，提成基数 401.79，要求指定 30% 得 120.54；关掉再打开报表不变，关着时工作台不列；第 3 节第 195 格。`make pricing-check` 全过。
 - 测试：`internal/app/balance_check_test.go`（`TestBalanceSampleRequestsOff`）、`features_staff_test.go`（`TestFeatureWorkShiftsOff`、`TestPricingSampleGJS3_CommissionOff`）；原来先在设置里开班次的测试改成开关；`internal/httpapi/features_test.go` 的 `TestFeatureOffOverHTTP` 加三项关着时写接口回 `FEATURE_OFF`、读照常。端到端：`e2e/workshifts.cjs` 先在进阶功能打开班次，收尾时把没点的班点完再关；`e2e/features.cjs` 加班次开、设时间、关；`e2e/settings-early.cjs`、`e2e/readonce.cjs` 先打开班次。
 
-### 21.7 第二批④：总部设置下发“进阶功能”和锁
+### 21.7 第二批④（PR #908，迁移 00577）：总部设置下发“进阶功能”和锁
 
 - **每个进阶功能是下发设置里的一项**：键 `f.<功能>`，值 `{on}`，和税率、营业时间一样选“锁定 / 建议 / 不管”。页面上单独一块“进阶功能”（图 07），每项选“打开 / 关闭 / 各店自己定”（各店自己定 = 不在模板里），选了打开或关闭才能勾锁；按进阶页的七组排，各店自己定的收起来，“其余 N 项各店自己定 · 展开”。“门店现在”写“n / m 家打开”（m 是有这项功能的门店数），上次下发跳过的门店标在这一行（“BGC 店上次跳过：还有 1 张盘点单没结束：PD-0108”）。平台整个关掉的功能（消息助手总开关关着）不出现在这一块。原来单独的一项 `handoff_check` 并进来成了 `f.handoff_check`（迁移 **00577** 改键名，模板、门店收到的、记录和快照一起改），“配送”那一组去掉，设置下发剩 15 项加进阶功能一块。
 - **下发时怎么开关**（`internal/app/features_hq.go`）：和店主自己在进阶页开关走同一个 `switchFeature`，来源记“总部”：
