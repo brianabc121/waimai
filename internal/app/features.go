@@ -284,6 +284,18 @@ func (u *User) FeatureOff(branchID int64, key string) bool {
 	return false
 }
 
+// FeatureAway says nothing of the feature shows in the store: it is off, or
+// this kind of store has none (GJ2), as the sign-in read it. The menu's red
+// numbers and the like do not count what is away (GJ19).
+func (u *User) FeatureAway(branchID int64, key string) bool {
+	for _, r := range u.Roles {
+		if r.BranchID == branchID {
+			return r.Features != nil && (slices.Contains(r.Features.Off, key) || slices.Contains(r.Features.None, key))
+		}
+	}
+	return false
+}
+
 // FeatureOn says whether the store has the feature on now (GJ8), for the
 // writes that name no store in their address: those of the workbench.
 func (a *App) FeatureOn(ctx context.Context, branchID int64, key string) (bool, error) {

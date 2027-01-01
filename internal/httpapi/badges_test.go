@@ -62,6 +62,27 @@ func TestStoreBadges(t *testing.T) {
 		t.Errorf("the kitchen's: %v", b)
 	}
 
+	// a feature off: its numbers are not counted (docs/MERCHANT_FEATURES_DESIGN.md §13, GJ19)
+	feat := fmt.Sprintf("/merchant/branches/%d/features/", f.branchID)
+	for _, k := range []string{"checklists", "posts"} {
+		owner.want(200, "", "POST", feat+k, map[string]any{"on": false})
+	}
+	b = owner.want(200, "", "GET", base+all, nil)
+	for _, p := range []string{"checklists", "mine", "comments"} {
+		if v, ok := b[p]; ok {
+			t.Errorf("%s of a feature off: %v", p, v)
+		}
+	}
+	if _, ok := b["meetups"]; !ok || len(b) != 6 {
+		t.Errorf("with 每日清单 and 店铺动态 off: %v", b)
+	}
+	for _, k := range []string{"checklists", "posts"} {
+		owner.want(200, "", "POST", feat+k, map[string]any{"on": true})
+	}
+	if b = owner.want(200, "", "GET", base+all, nil); len(b) != 9 {
+		t.Errorf("on again: %v", b)
+	}
+
 	// another store's people, and nobody signed in
 	login(t, other.owner).want(404, "NOT_FOUND", "GET", base+all, nil)
 	newClient(t).want(401, "UNAUTHENTICATED", "GET", base+all, nil)

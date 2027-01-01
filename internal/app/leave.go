@@ -843,7 +843,9 @@ func (a *App) grantLeaveAt(ctx context.Context, now time.Time) (int, error) {
 	}
 	var merchants []*row
 	err := rowsEach(ctx, a.DB, `SELECT m.id, (SELECT b.timezone FROM branches b WHERE b.merchant_id = m.id ORDER BY b.id LIMIT 1)
-		FROM merchants m WHERE EXISTS (SELECT 1 FROM leave_types t WHERE t.merchant_id = m.id AND t.active AND t.yearly IS NOT NULL)`,
+		FROM merchants m WHERE EXISTS (SELECT 1 FROM leave_types t WHERE t.merchant_id = m.id AND t.active AND t.yearly IS NOT NULL)
+			-- 申请审批 on in one of its stores (docs/MERCHANT_FEATURES_DESIGN.md GJ19)
+			AND EXISTS (SELECT 1 FROM branches b WHERE b.merchant_id = m.id AND b.deleted_at IS NULL AND feature_on(b.id, 'requests'))`,
 		nil, func(r pgx.Rows) error {
 			x := &row{}
 			if err := r.Scan(&x.merchantID, &x.tz); err != nil {

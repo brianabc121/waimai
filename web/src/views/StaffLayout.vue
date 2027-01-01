@@ -214,15 +214,18 @@ const groupAts = ref(0)
 // the platform's fees, for the bar over the pages
 const fees = ref<Badges['fees']>()
 // all the menu's numbers come in one request, the ones this person may see
+// of the features the store has on (docs/MERCHANT_FEATURES_DESIGN.md §13,
+// GJ19: the basics ask 客户消息 and 服务费 only)
 const count = useBadges(() => session.branchId, () => {
   const w: BadgePart[] = []
   if (can('chat.reply')) w.push('chat')
   if (can('chat.reply') && show('/merchant/groups')) w.push('groups')
-  if (can('checklist.view')) w.push('checklists')
-  if (can('request.approve', 'discipline.manage')) w.push('requests')
-  if (role.value && !session.user?.is_platform_admin) w.push('mine')
-  if (can('post.write')) w.push('comments', 'meetups')
-  if (can('hire.manage')) w.push('hires')
+  if (can('checklist.view') && featureOn('checklists')) w.push('checklists')
+  if (can('request.approve', 'discipline.manage') && featureOn('requests')) w.push('requests')
+  if (role.value && !session.user?.is_platform_admin && featureOn('checklists')) w.push('mine')
+  if (can('post.write') && featureOn('posts')) w.push('comments')
+  if (can('post.write') && featureOn('meetups')) w.push('meetups')
+  if (can('hire.manage') && featureOn('hiring')) w.push('hires')
   if (can('post.write') && show('/merchant/yp')) w.push('yp')
   if (show('/merchant/homes')) w.push('homes')
   w.push('fees')
@@ -244,6 +247,8 @@ const count = useBadges(() => session.branchId, () => {
 // 房源's red number: conversations not read and homes about to end (FY53)
 const homesNew = computed(() => homesBadge.value.unread + homesBadge.value.ending)
 const requestsChanged = () => void count('requests')
+// 每日清单 turned off meanwhile: 我的清单 goes with it (it is not asked any more)
+watch(() => featureOn('checklists'), on => { if (!on) ckMine.value = false })
 // a change of the store's role permissions or of this person's role comes as a
 // refresh of the store: re-read what this person may do
 let chatSoon = 0, permSoon = 0
@@ -258,10 +263,12 @@ const countSoon = (e: Event) => {
   if (aboutSome(e)) return
   clearTimeout(permSoon); permSoon = window.setTimeout(reloadUser, 1500)
 }
-// the running work shift under the role (docs/SHIFT_DESIGN.md §7); read again now and then, as shifts change with the clock
+// the running work shift under the role (docs/SHIFT_DESIGN.md §7); read again now and then, as shifts change with the clock;
+// not read while 班次 is off (docs/MERCHANT_FEATURES_DESIGN.md GJ19), read at once when it is turned on
 let shiftTimer = 0
-const readShifts = () => { if (session.branchId && role.value) void loadWorkShifts(session.branchId) }
+const readShifts = () => { if (session.branchId && role.value && featureOn('work_shifts')) void loadWorkShifts(session.branchId) }
 onMounted(() => { readShifts(); shiftTimer = window.setInterval(readShifts, 300000) })
+watch(() => featureOn('work_shifts'), on => { if (on) readShifts() })
 // 在线 (docs/IM_UX_DESIGN.md §6.18): the store's customers see "店员在线"
 // while someone who answers them has the back office in view (the server
 // says which of the store's desks this person counts at)

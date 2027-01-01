@@ -271,9 +271,12 @@ func (a *App) syncTrainingFor(ctx context.Context, u *User) error {
 // for every merchant with must manuals (or with people who had one), then
 // the reminder the day before and on the due day, in the store's day.
 func (a *App) TrainingDueSweep(ctx context.Context) (int, error) {
+	// the merchants with 培训手册 on in one of their stores (docs/MERCHANT_FEATURES_DESIGN.md GJ19)
 	rows, err := a.DB.Query(ctx, `SELECT DISTINCT m.merchant_id FROM training_manuals m
-		WHERE EXISTS (SELECT 1 FROM training_rules r WHERE r.manual_id = m.id AND r.must)
-			OR EXISTS (SELECT 1 FROM training_assignments x WHERE x.manual_id = m.id) ORDER BY 1`)
+		WHERE (EXISTS (SELECT 1 FROM training_rules r WHERE r.manual_id = m.id AND r.must)
+			OR EXISTS (SELECT 1 FROM training_assignments x WHERE x.manual_id = m.id))
+			AND EXISTS (SELECT 1 FROM branches b WHERE b.merchant_id = m.merchant_id AND b.deleted_at IS NULL AND feature_on(b.id, 'training'))
+		ORDER BY 1`)
 	if err != nil {
 		return 0, err
 	}
@@ -303,7 +306,7 @@ func (a *App) TrainingDueSweep(ctx context.Context) (int, error) {
 		reminded = 0
 		rows, err := tx.Query(ctx, `SELECT a.manual_id, a.user_id, m.title, a.due_on, (now() AT TIME ZONE b.timezone)::date
 			FROM training_assignments a JOIN training_manuals m ON m.id = a.manual_id JOIN branches b ON b.id = a.branch_id
-			WHERE a.due_on IS NOT NULL AND m.status = 'published' AND m.deleted_at IS NULL
+			WHERE a.due_on IS NOT NULL AND m.status = 'published' AND m.deleted_at IS NULL AND feature_on(a.branch_id, 'training')
 				AND a.due_on - (now() AT TIME ZONE b.timezone)::date BETWEEN 0 AND 1
 				AND a.reminded_on IS DISTINCT FROM (now() AT TIME ZONE b.timezone)::date
 				AND (a.told_at IS NULL OR a.told_at < now() - interval '12 hours')

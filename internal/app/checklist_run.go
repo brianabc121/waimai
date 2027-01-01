@@ -263,8 +263,9 @@ func ckNumber(slots []ckSlot, runs []ckHaveRun, now time.Time) []ckSlot {
 // every minute). It answers how many were made.
 func (a *App) PlanChecklists(ctx context.Context) (int, error) {
 	var branches []int64
+	// only the stores with 每日清单 on (docs/MERCHANT_FEATURES_DESIGN.md GJ19)
 	if err := a.DB.QueryRow(ctx, `SELECT ARRAY(SELECT DISTINCT cb.branch_id FROM checklist_branches cb
-		JOIN checklists c ON c.id = cb.checklist_id WHERE c.status='on')`).Scan(&branches); err != nil {
+		JOIN checklists c ON c.id = cb.checklist_id WHERE c.status='on' AND feature_on(cb.branch_id, 'checklists'))`).Scan(&branches); err != nil {
 		return 0, err
 	}
 	n := 0
