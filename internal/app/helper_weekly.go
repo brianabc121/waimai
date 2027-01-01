@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"net/http"
 	"slices"
 	"strconv"
 	"strings"
@@ -24,8 +23,8 @@ import (
 //     code and the live sentences (ZS62), the first one and the first three
 //     right, and the model's evaluation runs by itself (helper_eval.go,
 //     marked auto, its cost the evaluation's, not people's budget); either
-//     two points worse than the week before, or five sentences that were
-//     right and are not, and the learning stops for a while (frozen): the
+//     two points worse than the week before on the sentences both weeks
+//     have, or five sentences that were right and are not, and the learning stops for a while (frozen): the
 //     night only watches what is in use, the 成长 tab shows it in red, AI_ALERT_WEBHOOK
 //     hears it, until the platform says 看过了，继续学. The sentences lost are
 //     listed with the things learned since that lose them (each tried
@@ -48,6 +47,13 @@ const (
 	// the sentences lost that are listed, and the things learned tried for them
 	helperWeeklyLost     = 20
 	helperWeeklyCulprits = 60
+	// the model's evaluation: with more than one in so many failed it says
+	// nothing of the model; begun again that week, one of them, one cut off by
+	// a restart and one that found another running, so many times in all, so
+	// long after the one before began
+	helperEvalBroken = 5
+	helperEvalTries  = 3
+	helperEvalAgain  = time.Hour
 	// the list: so many people a week for a way that broke or a button not
 	// there; so many of the hardest and of the wishes, so many sentences
 	helperFixPeople = 3
@@ -70,7 +76,9 @@ type HelperWeekModel struct {
 	Choose int   `json:"choose"`
 	None   int   `json:"none"`
 	Wrong  int   `json:"wrong"`
-	Failed int   `json:"failed"`
+	// Failed: no answer came: neither right nor wrong, and not counted in
+	// the rates (review 1184f67 B57d-16)
+	Failed int `json:"failed"`
 	// Lost: right a week ago and not now
 	Lost int `json:"lost"`
 }
@@ -86,7 +94,8 @@ type HelperWeekLost struct {
 	Culprits []HelperWeekLearnt `json:"culprits"`
 }
 
-// HelperWeekLearnt is a thing learned, as the check names it.
+// HelperWeekLearnt is a thing learned, as the check names it; its status is
+// today's ("gone" when it is no more).
 type HelperWeekLearnt struct {
 	ID      int64            `json:"id"`
 	Kind    string           `json:"kind"`
@@ -97,24 +106,31 @@ type HelperWeekLearnt struct {
 
 // HelperWeekCheck is what the check found.
 type HelperWeekCheck struct {
-	Search HelperWeekSearch  `json:"search"`
+	Search HelperWeekSearch `json:"search"`
+	// Before, Same: the week before's search and this one's on the sentences
+	// both weeks have, which is what is compared; New: this one's on those
+	// added since. Each week adds live sentences, some of which nothing finds
+	// yet: they made the week look worse (review 1184f67 B57d-15)
 	Before *HelperWeekSearch `json:"before,omitempty"`
+	Same   *HelperWeekSearch `json:"same,omitempty"`
+	New    *HelperWeekSearch `json:"new,omitempty"`
 	// Lost: the first sentences lost; LostN all of them
 	Lost  []HelperWeekLost `json:"lost"`
 	LostN int              `json:"lost_n"`
 	// Model, ModelBefore: the evaluations, once this week's is done;
-	// ModelWhy: why there is none (no_model, running, failed)
+	// ModelWhy: why there is none: no_model, running (another one), stopped (a
+	// restart), errors (too many got no answer), failed
 	Model       *HelperWeekModel `json:"model,omitempty"`
 	ModelBefore *HelperWeekModel `json:"model_before,omitempty"`
 	ModelWhy    string           `json:"model_why,omitempty"`
 	// Worse: what came out worse: top1, top3, lost, model_right,
 	// model_wrong, model_lost
 	Worse []string `json:"worse"`
-	// Fixes: how many the week's list put down new
+	// Fixes: how many the list put down new this week
 	Fixes int `json:"fixes"`
-	// Hit: the sentences one of the first three found, for next week's
-	// (kept, not served)
-	Hit []string `json:"hit,omitempty"`
+	// Hit: each sentence and where of the first three it was found, from 1 (0
+	// not), for next week's (kept, not served)
+	Hit map[string]int `json:"hit,omitempty"`
 }
 
 // HelperWeekly is a Monday's check.
@@ -137,41 +153,97 @@ func helperWeekOf(t time.Time) time.Time {
 }
 
 // HelperWeeklyDue runs the week's check once, from Monday 04:00 in Manila
-// (a server down then runs it when it is up again that week).
+// (a server down then runs it when it is up again that week). One that did
+// not end, by a restart or an error, is begun again, three times at most; one
+// that finds a learning at work is, the next time the worker comes by (review
+// 1184f67 B57d-14: the row was there, and the week had no check).
 func (a *App) HelperWeeklyDue(ctx context.Context) (int, error) {
+	return a.helperWeeklyDue(ctx, time.Now())
+}
+
+func (a *App) helperWeeklyDue(ctx context.Context, now time.Time) (int, error) {
 	if a.helperCfg().HelperLearnOn == "false" {
 		return 0, nil
 	}
-	now := time.Now().In(manilaZone())
+	now = now.In(manilaZone())
 	monday := helperWeekOf(now)
 	if now.Before(monday.Add(helperWeeklyAt * time.Minute)) {
 		return 0, nil
 	}
+	day := monday.Format(time.DateOnly)
+	var did bool
+	if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM helper_learn_runs WHERE kind = 'weekly' AND day = $1 AND (ended_at IS NOT NULL OR tries >= $2))`,
+		day, helperLearnTries).Scan(&did); err != nil {
+		return 0, err
+	}
+	if did {
+		return 0, a.helperEvalDue(ctx, day)
+	}
+	fixes := 0
+	err := a.helperLearnAlone(ctx, func() error {
+		var id int64
+		err := a.DB.QueryRow(ctx, `INSERT INTO helper_learn_runs (kind, day) VALUES ('weekly', $1)
+			ON CONFLICT (kind, day) DO UPDATE SET started_at = now(), tries = helper_learn_runs.tries + 1
+				WHERE helper_learn_runs.ended_at IS NULL AND helper_learn_runs.tries < $2
+			RETURNING id`, day, helperLearnTries).Scan(&id)
+		if isNoRows(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		w, err := a.helperWeeklyRun(ctx, id)
+		if err != nil {
+			return err
+		}
+		fixes = w.Check.Fixes
+		return nil
+	})
+	if isCode(err, "HELPER_LEARNING") {
+		return 0, nil // when it is done
+	}
+	return fixes, err
+}
+
+// helperEvalDue begins the week's model evaluation again when it came to
+// nothing: cut off by a restart, mostly without an answer, or not begun as
+// another was running (review 1184f67 B57d-16, -18).
+func (a *App) helperEvalDue(ctx context.Context, day string) error {
+	if err := a.helperEvalCut(ctx); err != nil {
+		return err
+	}
 	var id int64
-	err := a.DB.QueryRow(ctx, `INSERT INTO helper_learn_runs (kind, day) VALUES ('weekly', $1) ON CONFLICT (kind, day) DO NOTHING RETURNING id`,
-		monday.Format(time.DateOnly)).Scan(&id)
+	err := a.DB.QueryRow(ctx, `SELECT r.id FROM helper_learn_runs r LEFT JOIN helper_evals e ON e.id = r.eval_id
+		WHERE r.kind = 'weekly' AND r.day = $1 AND r.ended_at IS NOT NULL AND r.checks->'model' IS NULL AND r.checks->>'model_why' IN ('running', 'stopped', 'errors', 'failed')
+			AND r.eval_tries < $2 AND (e.id IS NULL OR e.created_at < now() - $3::interval) AND NOT EXISTS (SELECT 1 FROM helper_evals WHERE status = 'running')`,
+		day, helperEvalTries, helperEvalAgain.String()).Scan(&id)
 	if isNoRows(err) {
-		return 0, nil
+		return nil
 	}
 	if err != nil {
-		return 0, err
+		return err
 	}
-	w, err := a.helperWeeklyRun(ctx, id)
-	if err != nil {
-		return 0, err
-	}
-	return w.Check.Fixes, nil
+	why := a.helperWeeklyEval(ctx, id)
+	_, err = a.DB.Exec(ctx, `UPDATE helper_learn_runs SET checks = CASE WHEN $2 = '' THEN checks - 'model_why' ELSE jsonb_set(checks, '{model_why}', to_jsonb($2::text)) END
+		WHERE id = $1 AND checks->'model' IS NULL`, id, why)
+	return err
 }
 
 // HelperWeeklyNow runs the check at once (the platform's 立刻体检一次, the
-// tests), as this week's.
-func (a *App) HelperWeeklyNow(ctx context.Context) (*HelperWeekly, error) {
-	var id int64
-	if err := a.DB.QueryRow(ctx, `INSERT INTO helper_learn_runs (kind, day) VALUES ('weekly', $1)
-		ON CONFLICT (kind, day) DO UPDATE SET started_at = now(), ended_at = NULL RETURNING id`, helperWeekOf(time.Now()).Format(time.DateOnly)).Scan(&id); err != nil {
-		return nil, err
-	}
-	return a.helperWeeklyRun(ctx, id)
+// tests), as this week's. Nothing is changed when a learning is at work: the
+// week's check done before was left as one that did not end (B57d-14).
+func (a *App) HelperWeeklyNow(ctx context.Context) (w *HelperWeekly, err error) {
+	err = a.helperLearnAlone(ctx, func() error {
+		var id int64
+		if err := a.DB.QueryRow(ctx, `INSERT INTO helper_learn_runs (kind, day) VALUES ('weekly', $1)
+			ON CONFLICT (kind, day) DO UPDATE SET started_at = now(), ended_at = NULL, tries = 1, eval_tries = 0 RETURNING id`,
+			helperWeekOf(time.Now()).Format(time.DateOnly)).Scan(&id); err != nil {
+			return err
+		}
+		w, err = a.helperWeeklyRun(ctx, id)
+		return err
+	})
+	return w, err
 }
 
 // helperSearchKey names a test sentence from one week to the next.
@@ -179,31 +251,8 @@ func helperSearchKey(q help.Question) string {
 	return q.Side + "|" + q.Lang + "|" + q.Q + "|" + strings.Join(q.Want, ",")
 }
 
-// helperFound3: one of the search's first three is a sentence's.
-func helperFound3(ov *help.Overlay, q help.Question) bool {
-	for _, f := range help.FindIn(ov, q.Side, q.Q, q.Lang, "", 3) {
-		if slices.Contains(q.Want, f.E.ID) {
-			return true
-		}
-	}
-	return false
-}
-
+// helperWeeklyRun does a week's check (helperLearnAlone holds the lock).
 func (a *App) helperWeeklyRun(ctx context.Context, id int64) (*HelperWeekly, error) {
-	conn, err := a.DB.Acquire(ctx)
-	if err != nil {
-		return nil, err
-	}
-	defer conn.Release()
-	var mine bool
-	if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock(hashtextextended($1, 0))`, helperLearnLock).Scan(&mine); err != nil {
-		return nil, err
-	}
-	if !mine {
-		return nil, Err(http.StatusConflict, "HELPER_LEARNING", "the helper is learning already")
-	}
-	defer conn.Exec(context.WithoutCancel(ctx), `SELECT pg_advisory_unlock(hashtextextended($1, 0))`, helperLearnLock) //nolint:errcheck // the session ends with it too
-
 	var day time.Time
 	var wasFrozen bool
 	var wasB []byte
@@ -236,6 +285,11 @@ func (a *App) helperWeeklyRun(ctx context.Context, id int64) (*HelperWeekly, err
 	// 1. the server's search on the code's sentences and the live ones
 	a.helperStale()
 	ov := a.helperOverlay(ctx)
+	if ov != nil {
+		if err := a.helperTestsGone(ctx, ov); err != nil {
+			return nil, err
+		}
+	}
 	qs, err := help.Questions()
 	if err != nil {
 		return nil, err
@@ -244,47 +298,40 @@ func (a *App) helperWeeklyRun(ctx context.Context, id int64) (*HelperWeekly, err
 	if err != nil {
 		return nil, err
 	}
-	qs = append(slices.Clone(qs), live...)
-	ch := HelperWeekCheck{Lost: []HelperWeekLost{}, Worse: []string{}}
-	keys := map[string]help.Question{}
-	for _, q := range qs {
+	ch := HelperWeekCheck{Lost: []HelperWeekLost{}, Worse: []string{}, Hit: map[string]int{}}
+	var asked []help.Question // each once
+	for _, q := range append(slices.Clone(qs), live...) {
 		k := helperSearchKey(q)
-		if _, dup := keys[k]; dup {
+		if _, twice := ch.Hit[k]; twice {
 			continue
 		}
-		keys[k] = q
-		ch.Search.N++
-		fs := help.FindIn(ov, q.Side, q.Q, q.Lang, "", 3)
-		for i, f := range fs {
-			if slices.Contains(q.Want, f.E.ID) {
-				if i == 0 {
-					ch.Search.Top1++
-				}
-				ch.Search.Top3++
-				ch.Hit = append(ch.Hit, k)
-				break
-			}
-		}
+		asked = append(asked, q)
+		ch.Hit[k] = help.RankOf(ov, q)
+		ch.Search.add(ch.Hit[k])
 	}
-	// 2. against the week before
+	// 2. against the week before, on the sentences both have
 	var lost []help.Question
 	if before != nil {
-		b := before.Search
-		ch.Before = &b
-		if points(ch.Search.Top1, ch.Search.N)-points(b.Top1, b.N) <= -helperWorsePoints {
-			ch.Worse = append(ch.Worse, "top1")
-		}
-		if points(ch.Search.Top3, ch.Search.N)-points(b.Top3, b.N) <= -helperWorsePoints {
-			ch.Worse = append(ch.Worse, "top3")
-		}
-		now := map[string]bool{}
-		for _, k := range ch.Hit {
-			now[k] = true
-		}
-		for _, k := range before.Hit {
-			if q, ok := keys[k]; ok && !now[k] {
+		ch.Before, ch.Same, ch.New = &HelperWeekSearch{}, &HelperWeekSearch{}, &HelperWeekSearch{}
+		for _, q := range asked {
+			k := helperSearchKey(q)
+			now := ch.Hit[k]
+			was, both := before.Hit[k]
+			if !both {
+				ch.New.add(now)
+				continue
+			}
+			ch.Before.add(was)
+			ch.Same.add(now)
+			if was > 0 && now == 0 {
 				lost = append(lost, q)
 			}
+		}
+		if points(ch.Same.Top1, ch.Same.N)-points(ch.Before.Top1, ch.Before.N) <= -helperWorsePoints {
+			ch.Worse = append(ch.Worse, "top1")
+		}
+		if points(ch.Same.Top3, ch.Same.N)-points(ch.Before.Top3, ch.Before.N) <= -helperWorsePoints {
+			ch.Worse = append(ch.Worse, "top3")
 		}
 		ch.LostN = len(lost)
 		if len(lost) >= helperWorseLost {
@@ -305,6 +352,7 @@ func (a *App) helperWeeklyRun(ctx context.Context, id int64) (*HelperWeekly, err
 	frozen := len(ch.Worse) > 0
 	b, _ := json.Marshal(ch)
 	if _, err := a.DB.Exec(ctx, `UPDATE helper_learn_runs SET checks = $2, frozen = frozen OR $3, ended_at = now(),
+		frozen_at = CASE WHEN $3 AND NOT frozen THEN now() ELSE frozen_at END,
 		resumed_at = CASE WHEN $3 AND NOT frozen THEN NULL ELSE resumed_at END WHERE id = $1`, id, b, frozen); err != nil {
 		return nil, err
 	}
@@ -330,6 +378,17 @@ func (a *App) helperWeeklyRun(ctx context.Context, id int64) (*HelperWeekly, err
 		}
 	}
 	return a.helperWeeklyOf(ctx, id)
+}
+
+// add counts a sentence found at a place of the first three (0: not).
+func (s *HelperWeekSearch) add(at int) {
+	s.N++
+	if at == 1 {
+		s.Top1++
+	}
+	if at > 0 {
+		s.Top3++
+	}
 }
 
 // points is a count of n in points of a hundred.
@@ -358,11 +417,13 @@ func (a *App) helperWeekLost(ctx context.Context, ov *help.Overlay, lost []help.
 		}
 		out[i] = l
 	}
-	// what the server's search reads of what was learned: the words and the
-	// orders (an answer is the model's, the evaluation's to judge)
+	// what the server's search reads of what was learned: the words, the
+	// orders and the answers. First those in use since; an order that is
+	// another now keeps the day it was first in use, so then the ones changed
+	// last (review 1184f67 B57d-20)
 	rows, err := a.DB.Query(ctx, `SELECT id, side, kind, phrase, status, entries FROM helper_learned
-		WHERE status IN ('watch', 'live') AND kind IN ('word', 'order') AND live_at >= $1
-		ORDER BY live_at DESC LIMIT $2`, since, helperWeeklyCulprits)
+		WHERE status IN ('watch', 'live') AND kind IN ('word', 'order', 'card', 'choose') AND (live_at >= $1 OR updated_at >= $1)
+		ORDER BY live_at >= $1 DESC NULLS LAST, updated_at DESC, id DESC LIMIT $2`, since, helperWeeklyCulprits)
 	if err != nil {
 		return nil, err
 	}
@@ -387,7 +448,7 @@ func (a *App) helperWeekLost(ctx context.Context, ov *help.Overlay, lost []help.
 			return nil, err
 		}
 		for i, q := range lost {
-			if q.Side != c.side || !helperFound3(without, q) {
+			if q.Side != c.side || help.RankOf(without, q) == 0 {
 				continue
 			}
 			t := HelperWeekLearnt{ID: c.id, Kind: c.kind, Phrase: c.phrase, Status: c.status, Entries: []HelperEntryRef{}}
@@ -415,17 +476,21 @@ func (a *App) helperWeeklyEval(ctx context.Context, runID int64) string {
 		return "no_model"
 	}
 	log.Printf("helper weekly: the evaluation: %v", err)
+	if _, err := a.DB.Exec(ctx, `UPDATE helper_learn_runs SET eval_tries = eval_tries + 1 WHERE id = $1`, runID); err != nil {
+		log.Printf("helper weekly: %v", err)
+	}
 	return "failed"
 }
 
 // helperEvalWeekly compares a weekly check's evaluation, once it is done,
-// with the one of the week before (ZS78), and stops the learning when it
-// came out worse.
+// with the last good one of a week before (ZS78), and stops the learning
+// when it came out worse. It may be done again: it says the same.
 func (a *App) helperEvalWeekly(ctx context.Context, evalID int64) error {
 	var runID int64
 	var b []byte
+	var day time.Time
 	var wasFrozen bool
-	err := a.DB.QueryRow(ctx, `SELECT id, checks, frozen FROM helper_learn_runs WHERE kind = 'weekly' AND eval_id = $1`, evalID).Scan(&runID, &b, &wasFrozen)
+	err := a.DB.QueryRow(ctx, `SELECT id, day, checks, frozen FROM helper_learn_runs WHERE kind = 'weekly' AND eval_id = $1`, evalID).Scan(&runID, &day, &b, &wasFrozen)
 	if isNoRows(err) {
 		return nil
 	}
@@ -440,49 +505,27 @@ func (a *App) helperEvalWeekly(ctx context.Context, evalID int64) error {
 	if err != nil {
 		return err
 	}
-	if now.Status != "done" {
+	ch.Model, ch.ModelWhy = nil, ""
+	ch.Worse = slices.DeleteFunc(ch.Worse, func(w string) bool { return strings.HasPrefix(w, "model_") })
+	m := helperWeekModelOf(now)
+	switch {
+	case now.Status == "failed" && now.Error == "stopped":
+		ch.ModelWhy = "stopped"
+	case now.Status != "done":
 		ch.ModelWhy = "failed"
-	} else {
-		ch.ModelWhy = ""
-		m := helperWeekModelOf(now)
+	case m.broken():
+		// the relay was down, not the model worse (review 1184f67 B57d-16)
+		ch.ModelWhy = "errors"
+	default:
 		ch.Model = &m
-		var prev int64
-		err := a.DB.QueryRow(ctx, `SELECT id FROM helper_evals WHERE auto AND status = 'done' AND id < $1 ORDER BY id DESC LIMIT 1`, evalID).Scan(&prev)
-		if err != nil && !isNoRows(err) {
+		if err := a.helperEvalAgainst(ctx, &ch, now, day); err != nil {
 			return err
-		}
-		if prev > 0 {
-			was, err := a.HelperEvalOf(ctx, prev)
-			if err != nil {
-				return err
-			}
-			p := helperWeekModelOf(was)
-			right := map[string]bool{}
-			for _, r := range was.Results {
-				if r.Right {
-					right[r.Side+"|"+r.Lang+"|"+r.Q] = true
-				}
-			}
-			for _, r := range now.Results {
-				if right[r.Side+"|"+r.Lang+"|"+r.Q] && !r.Right {
-					m.Lost++
-				}
-			}
-			ch.Model, ch.ModelBefore = &m, &p
-			if points(m.Right+m.Choose, m.N)-points(p.Right+p.Choose, p.N) <= -helperWorsePoints {
-				ch.Worse = append(ch.Worse, "model_right")
-			}
-			if points(m.Wrong, m.N)-points(p.Wrong, p.N) >= helperWorsePoints {
-				ch.Worse = append(ch.Worse, "model_wrong")
-			}
-			if m.Lost >= helperWorseLost {
-				ch.Worse = append(ch.Worse, "model_lost")
-			}
 		}
 	}
 	frozen := slices.ContainsFunc(ch.Worse, func(w string) bool { return strings.HasPrefix(w, "model_") })
 	nb, _ := json.Marshal(ch)
 	if _, err := a.DB.Exec(ctx, `UPDATE helper_learn_runs SET checks = $2, frozen = frozen OR $3,
+		frozen_at = CASE WHEN $3 AND NOT frozen THEN now() ELSE frozen_at END,
 		resumed_at = CASE WHEN $3 AND NOT frozen THEN NULL ELSE resumed_at END WHERE id = $1`, runID, nb, frozen); err != nil {
 		return err
 	}
@@ -491,6 +534,55 @@ func (a *App) helperEvalWeekly(ctx context.Context, evalID int64) error {
 	}
 	return nil
 }
+
+// helperEvalAgainst compares an evaluation with a week before's: the last
+// that was done and not mostly failed, never one of the same week (B57d-17:
+// pressed again the same Monday it was compared with that morning's, and
+// what came out worse was gone from the card).
+func (a *App) helperEvalAgainst(ctx context.Context, ch *HelperWeekCheck, now *HelperEval, day time.Time) error {
+	var prev int64
+	err := a.DB.QueryRow(ctx, `SELECT e.id FROM helper_learn_runs r JOIN helper_evals e ON e.id = r.eval_id
+		WHERE r.kind = 'weekly' AND r.day < $1 AND e.status = 'done' AND e.failed_n * $2 <= e.done ORDER BY r.day DESC LIMIT 1`, day, helperEvalBroken).Scan(&prev)
+	if isNoRows(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	was, err := a.HelperEvalOf(ctx, prev)
+	if err != nil {
+		return err
+	}
+	m, p := ch.Model, helperWeekModelOf(was)
+	right := map[string]bool{}
+	for _, r := range was.Results {
+		if r.Right {
+			right[r.Side+"|"+r.Lang+"|"+r.Q] = true
+		}
+	}
+	for _, r := range now.Results {
+		if right[r.Side+"|"+r.Lang+"|"+r.Q] && !r.Right && r.Kind != "failed" {
+			m.Lost++
+		}
+	}
+	ch.ModelBefore = &p
+	if points(m.Right+m.Choose, m.answered())-points(p.Right+p.Choose, p.answered()) <= -helperWorsePoints {
+		ch.Worse = append(ch.Worse, "model_right")
+	}
+	if points(m.Wrong, m.answered())-points(p.Wrong, p.answered()) >= helperWorsePoints {
+		ch.Worse = append(ch.Worse, "model_wrong")
+	}
+	if m.Lost >= helperWorseLost {
+		ch.Worse = append(ch.Worse, "model_lost")
+	}
+	return nil
+}
+
+// answered is how many got an answer.
+func (m HelperWeekModel) answered() int { return m.N - m.Failed }
+
+// broken: too many got none for it to say anything of the model.
+func (m HelperWeekModel) broken() bool { return m.N == 0 || m.Failed*helperEvalBroken > m.N }
 
 func helperWeekModelOf(e *HelperEval) HelperWeekModel {
 	return HelperWeekModel{EvalID: e.ID, N: e.Done, Right: e.Right, Choose: e.Choose, None: e.None, Wrong: e.Wrong, Failed: e.Failed}
@@ -523,15 +615,55 @@ func (a *App) helperFrozenAlert(ctx context.Context, worse []string) {
 // helperFrozen: a weekly check came out worse and the platform has not
 // said to go on (ZS78).
 func (a *App) helperFrozen(ctx context.Context) (bool, error) {
-	var f bool
-	err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM helper_learn_runs WHERE kind = 'weekly' AND frozen AND resumed_at IS NULL)`).Scan(&f)
+	f, _, err := a.helperFrozenFor(ctx)
 	return f, err
 }
 
-// HelperLearnResume is the platform's 看过了，继续学.
+// helperFrozenFor is whether the learning is stopped, and what had come out
+// worse in the checks that stopped it.
+func (a *App) helperFrozenFor(ctx context.Context) (bool, []string, error) {
+	rows, err := a.DB.Query(ctx, `SELECT checks->'worse' FROM helper_learn_runs WHERE kind = 'weekly' AND frozen AND resumed_at IS NULL ORDER BY day DESC`)
+	if err != nil {
+		return false, nil, err
+	}
+	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) ([]byte, error) {
+		var b []byte
+		return b, r.Scan(&b)
+	})
+	if err != nil {
+		return false, nil, err
+	}
+	why := []string{}
+	for _, b := range list {
+		var ws []string
+		_ = json.Unmarshal(b, &ws)
+		for _, w := range ws {
+			if !slices.Contains(why, w) {
+				why = append(why, w)
+			}
+		}
+	}
+	return len(list) > 0, why, nil
+}
+
+// HelperLearnResume is the platform's 看过了，继续学. The answers in trial go on
+// with the days they had left: none was given while the learning was stopped
+// (review 1184f67 B57d-10).
 func (a *App) HelperLearnResume(ctx context.Context, by int64) error {
-	_, err := a.DB.Exec(ctx, `UPDATE helper_learn_runs SET resumed_at = now(), resumed_by = $1 WHERE kind = 'weekly' AND frozen AND resumed_at IS NULL`, nullID(by))
-	return err
+	tx, err := a.DB.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `UPDATE helper_learned l SET trial_until = l.trial_until + (now() - GREATEST(COALESCE(l.trial_from, l.created_at), s.at))
+		FROM (SELECT min(frozen_at) AS at FROM helper_learn_runs WHERE kind = 'weekly' AND frozen AND resumed_at IS NULL) s
+		WHERE l.status = 'trial' AND s.at IS NOT NULL`); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE helper_learn_runs SET resumed_at = now(), resumed_by = $1 WHERE kind = 'weekly' AND frozen AND resumed_at IS NULL`, nullID(by)); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 // helperWeeklyOf is one check, without what it keeps for the next.
@@ -552,7 +684,41 @@ func (a *App) helperWeeklyOf(ctx context.Context, id int64) (*HelperWeekly, erro
 	if w.Check.Worse == nil {
 		w.Check.Worse = []string{}
 	}
-	return &w, nil
+	return &w, a.helperCulpritsNow(ctx, w.Check.Lost)
+}
+
+// helperCulpritsNow gives the things named what has become of them since:
+// one taken back kept its 撤回, which then said it cannot be (review 1184f67
+// F31-8).
+func (a *App) helperCulpritsNow(ctx context.Context, lost []HelperWeekLost) error {
+	var ids []int64
+	for _, l := range lost {
+		for _, c := range l.Culprits {
+			ids = append(ids, c.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	rows, err := a.DB.Query(ctx, `SELECT id, status FROM helper_learned WHERE id = ANY($1)`, ids)
+	if err != nil {
+		return err
+	}
+	now := map[int64]string{}
+	var id int64
+	var status string
+	if _, err := pgx.ForEachRow(rows, []any{&id, &status}, func() error { now[id] = status; return nil }); err != nil {
+		return err
+	}
+	for _, l := range lost {
+		for i := range l.Culprits {
+			c := &l.Culprits[i]
+			if c.Status = now[c.ID]; c.Status == "" {
+				c.Status = "gone"
+			}
+		}
+	}
+	return nil
 }
 
 // helperLastWeekly is the last check, nil before the first.
@@ -598,100 +764,126 @@ type fixCand struct {
 	detail                 map[string]any
 }
 
+// helperFixWho is one person of helper_asks or helper_walks.
+const helperFixWho = `count(DISTINCT COALESCE(account_kind || ':' || account_id, 'd:' || NULLIF(device, ''), 'x:' || id))`
+
+// helperFixOf joins x, what people did, to what the list last said of it: one
+// ignored is not listed, and does not keep the next from its place (review
+// 1184f67 B57d-31); one done counts what happened after it was marked so: it
+// came again the next Monday for what had happened before (B57d-21).
+func helperFixOf(kind string) string {
+	return ` LEFT JOIN (SELECT DISTINCT ON (side, key) side, key, status AS fix, updated_at AS fixed FROM helper_fixes WHERE kind = '` + kind + `'
+		ORDER BY side, key, week DESC, id DESC) f USING (side, key) WHERE (fix IS NULL OR fix = 'new' OR fix = 'done' AND x.at > fixed) `
+}
+
 // helperFixCands are what the week lists, of each kind.
 func (a *App) helperFixCands(ctx context.Context) ([]fixCand, error) {
 	var out []fixCand
-	const who = `count(DISTINCT COALESCE(account_kind || ':' || account_id, 'd:' || NULLIF(device, ''), 'x:' || id))`
-	list := func(kind, sql string) error {
-		rows, err := a.DB.Query(ctx, sql, helperFixPeople, helperFixList)
+	list := func(kind, what string) error {
+		rows, err := a.DB.Query(ctx, `SELECT side, entry, anchor, count(*), `+helperFixWho+` AS people FROM (`+what+`) x`+helperFixOf(kind)+`
+			GROUP BY 1, 2, 3 HAVING `+helperFixWho+` >= $1 ORDER BY 5 DESC, 2, 3 LIMIT $2`, helperFixPeople, helperFixList)
 		if err != nil {
 			return err
 		}
-		defer rows.Close()
-		for rows.Next() {
-			var side, entry, anchor string
-			var n, people int
-			if err := rows.Scan(&side, &entry, &anchor, &n, &people); err != nil {
-				return err
-			}
+		var side, entry, anchor string
+		var n, people int
+		_, err = pgx.ForEachRow(rows, []any{&side, &entry, &anchor, &n, &people}, func() error {
 			key := entry
 			if anchor != "" {
 				key += "|" + anchor
 			}
 			out = append(out, fixCand{kind: kind, side: side, key: key, entry: entry, people: people, detail: map[string]any{"anchor": anchor, "n": n}})
-		}
-		return rows.Err()
+			return nil
+		})
+		return err
 	}
-	if err := list("broken_step", `SELECT side, entry_id, anchor, count(*), `+who+` FROM helper_walks
-		WHERE created_at >= now() - interval '7 days' AND ended = 'missing' GROUP BY 1, 2, 3 HAVING `+who+` >= $1 ORDER BY 5 DESC, 2, 3 LIMIT $2`); err != nil {
+	if err := list("broken_step", `SELECT id, side, entry_id AS entry, anchor, entry_id || CASE WHEN anchor <> '' THEN '|' || anchor ELSE '' END AS key, account_kind, account_id, device, created_at AS at
+		FROM helper_walks WHERE created_at >= now() - interval '7 days' AND ended = 'missing'`); err != nil {
 		return nil, err
 	}
-	if err := list("no_button", `SELECT side, entries[1], '', count(*), `+who+` FROM helper_asks
-		WHERE created_at >= now() - interval '7 days' AND wrong = 'no_button' AND COALESCE(entries[1], '') <> '' GROUP BY 1, 2 HAVING `+who+` >= $1 ORDER BY 5 DESC, 2 LIMIT $2`); err != nil {
+	if err := list("no_button", `SELECT id, side, entries[1] AS entry, '' AS anchor, entries[1] AS key, account_kind, account_id, device, created_at AS at
+		FROM helper_asks WHERE created_at >= now() - interval '7 days' AND wrong = 'no_button' AND COALESCE(entries[1], '') <> ''`); err != nil {
 		return nil, err
 	}
-	hard, err := a.HelperHardest(ctx, 7, "")
+	// the hardest that so many people had to ask for (one person is no sign
+	// the button is in the wrong place): of the app's own, an answer of the
+	// platform's is no button to move (B57d-33)
+	rows, err := a.DB.Query(ctx, `SELECT side, key, count(*), `+helperFixWho+`, count(*) FILTER (WHERE result = 'found')
+		FROM (SELECT id, side, `+helperAbout+` AS key, account_kind, account_id, device, result, created_at AS at FROM helper_asks
+			WHERE created_at >= now() - interval '7 days') x`+helperFixOf("hard")+` AND key IS NOT NULL
+		GROUP BY 1, 2 HAVING `+helperFixWho+` >= $1 ORDER BY 4 DESC, 3 DESC, 2`, helperFixPeople)
 	if err != nil {
 		return nil, err
 	}
-	// the hardest that so many people had to ask for (one person is no
-	// sign the button is in the wrong place)
+	var hard []fixCand
+	var side, entry string
+	var n, people, found int
+	if _, err := pgx.ForEachRow(rows, []any{&side, &entry, &n, &people, &found}, func() error {
+		hard = append(hard, fixCand{kind: "hard", side: side, key: entry, entry: entry, people: people, detail: map[string]any{"asks": n, "found": found}})
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	ov := a.helperOverlay(ctx)
 	listed := 0
 	for _, h := range hard {
-		if listed >= helperFixList || h.People < helperFixPeople {
+		e := help.EntryIn(ov, h.side, h.entry)
+		if listed >= helperFixList {
 			break
 		}
+		if e == nil || e.Kind == help.KNone || help.PlatformN(h.side, h.entry) > 0 {
+			continue
+		}
 		listed++
-		out = append(out, fixCand{kind: "hard", side: h.Side, key: h.Entry, entry: h.Entry, people: h.People,
-			detail: map[string]any{"where": h.Where, "asks": h.Asks, "found": h.Found}})
+		h.detail["where"] = help.WhereOf(e, "zh")
+		out = append(out, h)
 	}
-	trows, err := a.DB.Query(ctx, `SELECT id, side, lang, q, want FROM helper_tests WHERE NOT in_file ORDER BY id DESC LIMIT $1`, helperFixTests)
+	// the live sentences to copy into questions.json, but for those it has
+	// (B57d-31)
+	rows, err = a.DB.Query(ctx, `SELECT x.id, side, x.lang, x.q, x.want FROM (SELECT id, id::text AS key, side, lang, q, want, created_at AS at FROM helper_tests WHERE NOT in_file) x`+
+		helperFixOf("test")+`ORDER BY x.id DESC`)
 	if err != nil {
 		return nil, err
 	}
-	for trows.Next() {
-		var id int64
-		var side, lang, q, want string
-		if err := trows.Scan(&id, &side, &lang, &q, &want); err != nil {
-			trows.Close()
-			return nil, err
+	var id int64
+	var lang, q, want string
+	listed = 0
+	if _, err := pgx.ForEachRow(rows, []any{&id, &side, &lang, &q, &want}, func() error {
+		if listed >= helperFixTests || help.HasQuestion(side, q) {
+			return nil
 		}
+		listed++
 		out = append(out, fixCand{kind: "test", side: side, key: strconv.FormatInt(id, 10), entry: want, detail: map[string]any{"q": q, "lang": lang}})
-	}
-	trows.Close()
-	if err := trows.Err(); err != nil {
+		return nil
+	}); err != nil {
 		return nil, err
 	}
-	wrows, err := a.DB.Query(ctx, `SELECT id, side, lang, phrase, people, stores, status FROM helper_wishes WHERE status IN ('new', 'planned')
-		ORDER BY people DESC, stores DESC, id LIMIT $1`, helperFixList)
+	rows, err = a.DB.Query(ctx, `SELECT x.id, side, x.lang, x.phrase, x.people, x.stores, x.status
+		FROM (SELECT id, id::text AS key, side, lang, phrase, people, stores, status, last_at AS at FROM helper_wishes WHERE status IN ('new', 'planned')) x`+
+		helperFixOf("wish")+`ORDER BY x.people DESC, x.stores DESC, x.id LIMIT $1`, helperFixList)
 	if err != nil {
 		return nil, err
 	}
-	for wrows.Next() {
-		var id int64
-		var side, lang, phrase, status string
-		var people float64
-		var stores int
-		if err := wrows.Scan(&id, &side, &lang, &phrase, &people, &stores, &status); err != nil {
-			wrows.Close()
-			return nil, err
-		}
-		out = append(out, fixCand{kind: "wish", side: side, key: strconv.FormatInt(id, 10), people: int(people + 0.5),
+	var phrase, status string
+	var wanted float64
+	var stores int
+	_, err = pgx.ForEachRow(rows, []any{&id, &side, &lang, &phrase, &wanted, &stores, &status}, func() error {
+		out = append(out, fixCand{kind: "wish", side: side, key: strconv.FormatInt(id, 10), people: int(wanted + 0.5),
 			detail: map[string]any{"phrase": phrase, "lang": lang, "stores": stores, "planned": status == "planned"}})
-	}
-	wrows.Close()
-	return out, wrows.Err()
+		return nil
+	})
+	return out, err
 }
 
 // helperFixesMake puts the week's list down (ZS64): a thing listed and not
 // done yet moves to this week; one done that comes again is listed again;
-// one ignored is not. It answers how many it put down new.
+// one ignored is not. It answers how many were put down new this week, by
+// this check and those before it (review 1184f67 B57d-32).
 func (a *App) helperFixesMake(ctx context.Context, week time.Time) (int, error) {
 	cands, err := a.helperFixCands(ctx)
 	if err != nil {
 		return 0, err
 	}
-	n := 0
 	for _, c := range cands {
 		if e := a.helperEntry(ctx, c.side, c.entry); e != nil {
 			c.detail["title"] = help.TitleOf(e, "zh")
@@ -705,21 +897,22 @@ func (a *App) helperFixesMake(ctx context.Context, week time.Time) (int, error) 
 		switch {
 		case isNoRows(err), err == nil && status == "done" && at.Before(week):
 			again := err == nil
-			tag, err := a.DB.Exec(ctx, `INSERT INTO helper_fixes (week, kind, side, key, entry_id, people, again, detail) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+			_, err := a.DB.Exec(ctx, `INSERT INTO helper_fixes (week, kind, side, key, entry_id, people, again, detail) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 				ON CONFLICT (kind, side, key, week) DO NOTHING`, week, c.kind, c.side, c.key, c.entry, c.people, again, d)
 			if err != nil {
-				return n, err
+				return 0, err
 			}
-			n += int(tag.RowsAffected())
 		case err != nil:
-			return n, err
+			return 0, err
 		case status == "new":
 			if _, err := a.DB.Exec(ctx, `UPDATE helper_fixes SET week = $2, people = $3, detail = $4, updated_at = now() WHERE id = $1`, id, week, c.people, d); err != nil {
-				return n, err
+				return 0, err
 			}
 		}
 	}
-	return n, nil
+	var n int
+	err = a.DB.QueryRow(ctx, `SELECT count(*) FROM helper_fixes WHERE week = $1 AND created_at >= $1::date::timestamp AT TIME ZONE 'Asia/Manila'`, week).Scan(&n)
+	return n, err
 }
 
 // HelperFixesOf is the list: what is not done yet, the newest week first,

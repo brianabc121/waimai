@@ -19,7 +19,7 @@ import { newsNow, newsSeen, words } from './tips'
 import { todo } from './todo'
 import type { Tip } from './idle'
 import { type Answer, ask, forgetTurns, from, going, keepTurn, told, toSupport, type Turn, turnsToday, type Wrong } from './ask'
-import { flushPicks, foundNow, missedNow, picked } from './signals'
+import { asNow, flushPicks, foundNow, missedNow, picked } from './signals'
 
 const emit = defineEmits<{ (e: 'close-ask'): void; (e: 'move', side: 'left' | 'right'): void }>()
 const router = useRouter()
@@ -154,7 +154,9 @@ function vote(v: 'up' | 'down') {
   other.value = false
   note.value = ''
   told(id, { feedback: again ? 'none' : v })
+  // 👎 taken back, or 👍 after it: it was the answer (review 1184f67 F31-16)
   if (v === 'down' && !again && asked.value) missedNow({ ask: id, q: asked.value, page: route(), lang: shown.value })
+  else if (again === (v === 'down') && a?.kind !== 'none') foundNow()
   if (a) { keepTurn({ q: asked.value, a, vote: voted.value }); turns.value = turnsToday() }
 }
 // 👎: 哪里不对 at a tap (docs/HELPER_GROW_DESIGN.md ZS54), 别的 in a few
@@ -268,13 +270,16 @@ const saidEntry = computed(() => said.go ? cat.value?.entries.find(e => e.id ===
 onBeforeUnmount(() => { said.text = ''; said.go = '' })
 // closed with words in the box and nothing of them pressed: a look-up that
 // found nothing (ZS51), the question asked if it was; ten minutes to find it
-// on one's own (ZS53)
+// on one's own (ZS53). As of the side and the page it was typed on: the panel
+// goes away after they did (F31-11)
+let typed = { as: asNow(), page: route() }
+watch(q, () => { typed = { as: asNow(), page: route() } })
 onBeforeUnmount(() => {
   const text = q.value.trim()
   if (text && !open.value && pickedQ.value !== text && !asking.value) {
     const ask = last.q === text ? last.id : 0
-    if (!ask) picked({ q: text, entry: '', rank: 0, page: route(), lang: shown.value })
-    missedNow({ ask, q: text, page: route(), lang: shown.value })
+    if (!ask) picked({ q: text, entry: '', rank: 0, page: typed.page, lang: shown.value }, typed.as)
+    missedNow({ ask, q: text, page: typed.page, lang: shown.value }, typed.as)
   }
   flushPicks()
 })

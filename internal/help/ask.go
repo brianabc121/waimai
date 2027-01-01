@@ -310,7 +310,8 @@ func FindIn(o *Overlay, side, q, lang, page string, max int) []Found {
 // PageOf is the title of the page entry a route is, in a language: what
 // 「订单详情」 the person asked on, for whoever reads the question later; ""
 // when no page entry is it. A page entry is at its page, or at its route
-// ("/o/:token").
+// ("/o/:token"): the one just so, before one it only fits (/homes/:code is
+// no /homes/:tab?).
 func PageOf(side, path, lang string) string {
 	s, err := Catalog(side)
 	if err != nil || path == "" {
@@ -322,7 +323,7 @@ func PageOf(side, path, lang string) string {
 		if e.Kind != "page" {
 			continue
 		}
-		if e.Page == path {
+		if e.Page == path || e.Route == path {
 			return TitleOf(e, lang)
 		}
 		if best == nil && e.Route != "" && routeRe(e.Route).MatchString(path) {
@@ -334,6 +335,29 @@ func PageOf(side, path, lang string) string {
 	}
 	return ""
 }
+
+// pageWords are the words with a digit in the catalogs' pages (/admin/i18n).
+var pageWords = sync.OnceValue(func() map[string]bool {
+	out := map[string]bool{}
+	for _, side := range Sides {
+		s, err := Catalog(side)
+		if err != nil {
+			continue
+		}
+		for _, e := range s.Entries {
+			for _, p := range strings.Split(e.Page, "/") {
+				if strings.ContainsAny(p, "0123456789") {
+					out[p] = true
+				}
+			}
+		}
+	}
+	return out
+})
+
+// PageWord: a word with a digit that is a page's own, and no secret of a
+// link (review 1184f67 B57a-11).
+func PageWord(w string) bool { return pageWords()[w] }
 
 // pieces are a question's grams without its little words.
 func pieces(s string) map[string]bool {

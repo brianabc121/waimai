@@ -16,6 +16,7 @@ const busy = ref(false), error = ref('')
 async function run() {
   if (busy.value) return
   busy.value = true
+  error.value = ''
   try {
     await post('/admin/helper/learn/weekly')
     emit('ran')
@@ -24,6 +25,7 @@ async function run() {
 async function withdraw(l: WeekLearnt) {
   if (busy.value || !confirm(t('ad.fh.wk.withdraw_q', { p: l.phrase }))) return
   busy.value = true
+  error.value = ''
   try {
     await post(`/admin/helper/learned/${l.id}/withdraw`)
     emit('ran')
@@ -31,19 +33,23 @@ async function withdraw(l: WeekLearnt) {
 }
 const c = computed(() => props.weekly?.check ?? null)
 interface Row { k: string; now: string; was: string; bad: boolean }
-const pt = (k: number, n: number) => points(k, n).toFixed(1) + '%'
+const pt = (k: number, n: number) => n > 0 ? points(k, n).toFixed(1) + '%' : '—'
+// those with no answer are neither right nor wrong (review 1184f67 B57d-16)
+const answered = (m: WeekModel) => m.n - m.failed
 const rows = computed<Row[]>(() => {
   const x = c.value
   if (!x) return []
-  const s: WeekSearch = x.search, b = x.before
+  // against the week before on the sentences both weeks have (B57d-15)
+  const b = x.before, s: WeekSearch = x.same?.n ? x.same : x.search
   const out: Row[] = [
     { k: 'top1', now: pt(s.top1, s.n), was: b ? pt(b.top1, b.n) : '—', bad: x.worse.includes('top1') },
     { k: 'top3', now: pt(s.top3, s.n), was: b ? pt(b.top3, b.n) : '—', bad: x.worse.includes('top3') },
   ]
   const m: WeekModel | undefined = x.model, mb = x.model_before
+  const waiting = x.model_why ? '—' : '…'
   if (m || mb) {
-    out.push({ k: 'model_right', now: m ? pt(m.right + m.choose, m.n) : '…', was: mb ? pt(mb.right + mb.choose, mb.n) : '—', bad: x.worse.includes('model_right') })
-    out.push({ k: 'model_wrong', now: m ? pt(m.wrong, m.n) : '…', was: mb ? pt(mb.wrong, mb.n) : '—', bad: x.worse.includes('model_wrong') })
+    out.push({ k: 'model_right', now: m ? pt(m.right + m.choose, answered(m)) : waiting, was: mb ? pt(mb.right + mb.choose, answered(mb)) : '—', bad: x.worse.includes('model_right') })
+    out.push({ k: 'model_wrong', now: m ? pt(m.wrong, answered(m)) : waiting, was: mb ? pt(mb.wrong, answered(mb)) : '—', bad: x.worse.includes('model_wrong') })
   }
   return out
 })
@@ -58,12 +64,14 @@ const rows = computed<Row[]>(() => {
     <div v-if="!weekly" class="muted small" data-testid="fh-weekly-none">{{ t('ad.fh.wk.none') }}</div>
     <template v-else-if="c">
       <div class="muted small">{{ t('ad.fh.wk.when', { d: weekly.day, at: weekly.ended_at ? fmtDateTime(weekly.ended_at) : '…' }) }}
-        {{ t('ad.fh.wk.n', { n: c.search.n }) }}</div>
+        {{ t('ad.fh.wk.n', { n: c.search.n }) }}
+        <span v-if="c.new?.n" data-testid="fh-weekly-new">{{ t('ad.fh.wk.new', { n: c.new.n, k: c.new.top3 }) }}</span></div>
       <table class="data">
         <thead><tr><th></th><th class="right">{{ t('ad.fh.wk.now') }}</th><th class="right">{{ t('ad.fh.wk.before') }}</th></tr></thead>
         <tbody><tr v-for="r in rows" :key="r.k" :data-testid="'fh-weekly-' + r.k"><td>{{ t('ad.fh.wk.k.' + r.k) }}</td>
           <td class="right"><b :class="{ 'fh-bad': r.bad }">{{ r.now }}</b></td><td class="right muted">{{ r.was }}</td></tr></tbody>
       </table>
+      <p v-if="c.model?.failed" class="muted small" data-testid="fh-weekly-model-failed">{{ t('ad.fh.wk.model_failed', { n: c.model.failed }) }}</p>
       <p v-if="c.model_why" class="muted small" data-testid="fh-weekly-model-why">{{ t('ad.fh.wk.model_why.' + c.model_why) }}</p>
       <p class="small" :class="c.worse.length ? 'fh-bad' : 'fh-good'" data-testid="fh-weekly-verdict">
         {{ c.worse.length ? t('ad.fh.wk.worse', { w: c.worse.map(w => t('ad.fh.wk.w.' + w)).join('、') }) : c.before ? t('ad.fh.wk.fine') : t('ad.fh.wk.first') }}</p>

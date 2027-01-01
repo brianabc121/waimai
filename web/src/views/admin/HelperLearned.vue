@@ -30,30 +30,49 @@ async function load() {
     if (n === turn) { list.value = v; error.value = '' }
   } catch (e) { if (n === turn) error.value = say(e) }
 }
-watch(() => [props.side, status.value, kind.value, lang.value], () => { open.value = null; void load() }, { immediate: true })
+// which one is open: what comes late of one pressed before is not put in its
+// place, 撤回 took back another (review 1184f67 F31-7)
+let seen = 0
+function shut() { seen++; open.value = null }
+watch(() => [props.side, status.value, kind.value, lang.value], () => { shut(); void load() }, { immediate: true })
+// reload: something else on the page changed what was learned (HelperGrow)
+async function reload() {
+  const x = open.value, n = seen
+  await load()
+  if (!x || n !== seen) return
+  const v = await get<LearnedOf>(`/admin/helper/learned/${x.id}`).catch(() => null)
+  if (v && n === seen) open.value = v
+}
+defineExpose({ load: reload })
 const total = computed(() => Object.values(list.value?.counts ?? {}).reduce((a, b) => a + b, 0))
 const langs = computed(() => [...new Set((list.value?.items ?? []).map(x => x.lang).concat(lang.value ? [lang.value] : []))].sort())
 
 async function show(x: Learned) {
-  if (open.value?.id === x.id) { open.value = null; return }
+  if (open.value?.id === x.id) { shut(); return }
+  const n = ++seen
   try {
-    open.value = await get<LearnedOf>(`/admin/helper/learned/${x.id}`)
+    const v = await get<LearnedOf>(`/admin/helper/learned/${x.id}`)
+    if (n !== seen) return
+    open.value = v
     // on a narrow screen it is under the list: brought to sight
     await nextTick()
     document.querySelector('[data-testid=fh-learned-of]')?.scrollIntoView({ block: 'nearest' })
-  } catch (e) { error.value = say(e) }
+  } catch (e) { if (n === seen) error.value = say(e) }
 }
 async function act(a: 'withdraw' | 'lock' | 'unlock' | 'restore' | 'use') {
   const x = open.value
-  if (!x || busy.value || (a === 'withdraw' && !confirm(t('ad.fh.l.withdraw_q')))) return
+  if (!x || busy.value || (a === 'withdraw' && !confirm(t('ad.fh.l.withdraw_q', { p: x.phrase })))) return
   busy.value = true
   note.value = ''
+  const n = ++seen
   try {
-    open.value = await post<LearnedOf>(`/admin/helper/learned/${x.id}/${a}`)
+    const v = await post<LearnedOf>(`/admin/helper/learned/${x.id}/${a}`)
+    if (n === seen) open.value = v
     // the phrase went to another entry while it waited: held, not in use
-    const held = a === 'use' && open.value.status === 'hold' ? t('ad.fh.l.not_used', { why: whyText(open.value) }) : ''
+    const held = a === 'use' && v.status === 'hold' ? t('ad.fh.l.not_used', { why: whyText(v) }) : ''
     if (!held) note.value = t('ad.fh.l.done.' + a)
     await load()
+    emit('ran')
     if (held) error.value = held
   } catch (e) { error.value = say(e) } finally { busy.value = false }
 }
@@ -64,7 +83,7 @@ async function runNow() {
   try {
     const r = await post<LearnRun>('/admin/helper/learn/run')
     note.value = t('ad.fh.l.ran', { n: learnedOf(r), h: heldOf(r) })
-    open.value = null
+    shut()
     await load()
     emit('ran')
   } catch (e) { error.value = say(e) } finally { busy.value = false }

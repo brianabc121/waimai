@@ -18,24 +18,32 @@ import { mayAsk, open, pageOf, PAGE_STAY, reached, short, stepsHere, TEACH_SHOW,
 import { bubble, quietNow } from './tips'
 import { onWalkEnd, walk } from './walk'
 
-const who = () => ({ side: helper.side, device: staff() ? '' : device(), branch_id: branchOf() })
+// As: whose words they are: the side, the person and the store when they were
+// typed. The panel goes away after the side did, and what was typed in the
+// back office was told as 我的工作台's (review 1184f67 F31-11)
+export interface As { base: string; who: string; side: string; device: string; branch_id: number }
+export const asNow = (): As => ({ base: base(), who: helper.who, side: helper.side, device: staff() ? '' : device(), branch_id: branchOf() })
+const body = (a: As) => ({ side: a.side, device: a.device, branch_id: a.branch_id })
 
 // ---- ZS51: typed, then pressed one (rank from 1; 0 an answer's card) or none ----
 export interface Pick { q: string; entry: string; rank: number; page: string; lang: string; taught?: 'yes' | 'no' | 'seen' }
-const queue: Pick[] = []
-export function picked(p: Pick) {
-  if (!helper.side || !p.q.trim()) return
+const queue: { p: Pick; as: As }[] = []
+export function picked(p: Pick, as = asNow()) {
+  if (!as.side || as.who !== helper.who || !p.q.trim()) return
   // the server hides a phone number or an address in it, then keeps 40 characters: cut here first, half of a
   // number would be none any more
-  queue.push({ ...p, q: [...p.q.trim()].slice(0, 200).join('') })
+  queue.push({ p: { ...p, q: [...p.q.trim()].slice(0, 200).join('') }, as })
   if (queue.length >= 10) flushPicks()
 }
 // flushPicks sends what is kept: when the panel closes, the page goes away
 // or ten are kept
 export function flushPicks() {
-  if (!queue.length || !helper.side) return
-  const picks = queue.splice(0, 20)
-  void lastWord('POST', base() + '/picks', { ...who(), picks }).catch(() => {})
+  const same = (a: As, b: As) => a.base === b.base && a.side === b.side && a.branch_id === b.branch_id
+  while (queue.length) {
+    const as = queue[0].as, n = queue.findIndex(x => !same(x.as, as))
+    const picks = queue.splice(0, Math.min(n < 0 ? queue.length : n, 20)).map(x => x.p)
+    void lastWord('POST', as.base + '/picks', { ...body(as), picks }).catch(() => {})
+  }
 }
 if (typeof window !== 'undefined') window.addEventListener('pagehide', flushPicks)
 
@@ -43,17 +51,19 @@ if (typeof window !== 'undefined') window.addEventListener('pagehide', flushPick
 let route = ''
 onWalkEnd(r => {
   if (!helper.side) return
-  void post(base() + '/walks', { ...who(), entry: r.entry.id, came: r.came, ask_id: r.ask, reached: r.reached, ended: r.ended, anchor: r.anchor, page: route })
+  void post(base() + '/walks', { ...body(asNow()), entry: r.entry.id, came: r.came, ask_id: r.ask, reached: r.reached, ended: r.ended, anchor: r.anchor, page: route })
     .catch(() => {})
 })
 
 // ---- ZS53: "刚才问的是这个吗？" ----
-let missed: Missed | null = null
-let touched = new Set<string>()
+type Mine = Missed & { as: As }
+let missed: Mine | null = null
+// touched: pressed since nothing was found, on the page touchedOn
+let touched = new Set<string>(), touchedOn = ''
 // the page entry where the person is now, opened by themselves, and since when
 let here: { e: Entry | null; at: number } = { e: null, at: 0 }
 // found, waiting for the next second to be asked or kept as seen
-let found: { m: Missed; e: Entry; at: number } | null = null
+let found: { m: Mine; e: Entry; at: number } | null = null
 // a busy moment (typing, a chime…) is waited out this long, then it is let go
 const WAIT = 60_000
 
@@ -62,6 +72,8 @@ const WAIT = 60_000
 // the next one about the words of the one before (review 1184f67 F31-1)
 watch([() => helper.side, () => helper.who], ([side, now], [sideWas, was]) => {
   if (!(sideWas && side !== sideWas || was && now !== was)) return
+  // the same person gone to another side: what they pressed is told as of the side it was on
+  if (now === was) flushPicks()
   queue.length = 0
   missed = found = null
   touched = new Set()
@@ -72,14 +84,16 @@ watch([() => helper.side, () => helper.who], ([side, now], [sideWas, was]) => {
 // missedNow: a look-up found nothing (the model said none, 👎, nothing
 // pressed); a later one in its place. Not on a device more than one person
 // uses, as the words looked up last (acts.ts)
-export function missedNow(m: Omit<Missed, 'at' | 'path'>) {
-  if (!m.q.trim() || shared()) return
-  missed = { ...m, path: location.pathname, at: Date.now() }
+// Nor of another side: what it has is not what was looked for there.
+export function missedNow(m: Omit<Missed, 'at' | 'path'>, as = asNow()) {
+  if (!m.q.trim() || shared() || as.side !== helper.side || as.who !== helper.who) return
+  missed = { ...m, as, path: location.pathname, at: Date.now() }
+  found = null // the one before is not asked about any more (review 1184f67 F31-15)
   touched = new Set()
   here = { e: null, at: 0 }
 }
 // foundNow: something was found after all (pressed, walked to)
-export function foundNow() { missed = null }
+export function foundNow() { missed = found = null }
 
 const usable = (): Entry[] => (helper.cat?.entries ?? []).filter(e => !reach(helper.side, e).why)
 // namesOf: the data-help names of what was pressed and of what it is in
@@ -104,9 +118,10 @@ export function pressedOn(el: Element | null) {
 // pageNow: another page (or tab); one 带我去 went to is not the person's own
 export function pageNow(path: string) {
   route = path
+  // pressed on this page still, when only its tab or its # is another (F31-13)
+  if (touchedOn !== location.pathname) { touchedOn = location.pathname; touched = new Set() }
   if (!open(missed, Date.now()) || !mineNow() || !missed) { here = { e: null, at: 0 }; return }
   here = { e: pageOf(usable(), location.pathname, new URLSearchParams(location.search), location.hash, missed.path), at: Date.now() }
-  touched = new Set()
 }
 function find(e: Entry) {
   if (!missed) return
@@ -115,11 +130,19 @@ function find(e: Entry) {
   here = { e: null, at: 0 }
 }
 
+// asked once a day of a person, whatever side they are on and whoever else
+// uses the device; kept here too where nothing can be stored (F31-14)
 const ASKED = 'hm.fh.teach.'
-const askedDay = () => { try { return localStorage.getItem(ASKED + helper.side) ?? '' } catch { return '' } }
-function taughtAs(m: Missed, e: Entry, answer: 'yes' | 'no' | 'seen') {
-  if (m.ask) void post(`${base()}/asks/${m.ask}/taught`, { entry: e.id, answer, device: staff() ? '' : device() }).catch(() => {})
-  else { picked({ q: m.q, entry: e.id, rank: 0, page: m.page, lang: m.lang, taught: answer }); flushPicks() }
+const askedHere = new Map<string, string>()
+const person = () => helper.who || 'visitor'
+const askedDay = () => { try { return localStorage.getItem(ASKED + person()) ?? askedHere.get(person()) ?? '' } catch { return askedHere.get(person()) ?? '' } }
+function askedOn(day: string) {
+  askedHere.set(person(), day)
+  try { localStorage.setItem(ASKED + person(), day) } catch { /* kept here */ }
+}
+function taughtAs(m: Mine, e: Entry, answer: 'yes' | 'no' | 'seen') {
+  if (m.ask) void post(`${m.as.base}/asks/${m.ask}/taught`, { entry: e.id, answer, device: m.as.device }).catch(() => {})
+  else { picked({ q: m.q, entry: e.id, rank: 0, page: m.page, lang: m.lang, taught: answer }, m.as); flushPicks() }
 }
 
 // tickTeach: a second has gone by; ok: the button is out and nothing else
@@ -127,6 +150,13 @@ function taughtAs(m: Missed, e: Entry, answer: 'yes' | 'no' | 'seen') {
 export function tickTeach(ok: boolean) {
   const now = Date.now()
   const b = bubble.teach
+  // nobody looks: the seconds do not count, on the page and of the question,
+  // and it is not asked (review 1184f67 F31-2)
+  if (document.visibilityState !== 'visible' || !document.hasFocus()) {
+    if (here.e) here.at = now
+    if (b) b.at = now
+    return
+  }
   if (b) {
     if (!b.answered && (!ok || !bubble.held && now - b.at >= TEACH_SHOW)) answerTeach('seen')
     return
@@ -139,7 +169,7 @@ export function tickTeach(ok: boolean) {
   if (why === 'busy' && now - found.at < WAIT) return
   found = null
   if (why) { taughtAs(m, e, 'seen'); return }
-  try { localStorage.setItem(ASKED + helper.side, day) } catch { /* asked once a page then */ }
+  askedOn(day)
   bubble.teach = { q: short(m.q), title: titleOf(helper.cat, e), at: now, answered: '', m, e }
 }
 
@@ -148,7 +178,7 @@ export function tickTeach(ok: boolean) {
 export function answerTeach(a: 'yes' | 'no' | 'seen') {
   const b = bubble.teach
   if (!b || b.answered) return
-  taughtAs(b.m, b.e, a)
+  taughtAs(b.m as Mine, b.e, a)
   if (a === 'seen') { bubble.teach = null; bubble.held = false; return }
   b.answered = a
   setTimeout(() => { if (bubble.teach === b) { bubble.teach = null; bubble.held = false } }, 1800)

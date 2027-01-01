@@ -276,6 +276,7 @@ function missLearn(l: MissLearn): string {
           <div class="fh-kpi"><small>{{ t('ad.fh.c.asks') }}</small><b>{{ p.asks }}</b></div>
           <div class="fh-kpi"><small>{{ t('ad.fh.c.sure') }}</small><span>{{ p.sure }}</span></div>
           <div class="fh-kpi"><small>{{ t('ad.fh.c.model') }}</small><span>{{ p.model }}</span></div>
+          <div v-if="p.card" class="fh-kpi"><small>{{ t('ad.fh.c.card') }}</small><span>{{ p.card }}</span></div>
           <div class="fh-kpi"><small>{{ t('ad.fh.c.found') }}</small><b>{{ pct(p.found, p.asks) }}</b></div>
           <div class="fh-kpi"><small>{{ t('ad.fh.c.support') }}</small><span>{{ p.support }}</span></div>
           <div class="fh-kpi"><small>{{ t('ad.fh.c.votes') }}</small><span>{{ p.up }} / {{ p.down }}</span></div>
@@ -288,12 +289,12 @@ function missLearn(l: MissLearn): string {
         <div v-for="part in [{ k: 'by_side', rows: ov.sides, name: sideName }, { k: 'by_lang', rows: ov.langs, name: langName }]" :key="part.k" class="card flush">
           <div class="head"><h3>{{ t('ad.fh.' + part.k) }} · {{ t('ad.fh.d' + ov.days) }}</h3></div>
           <table class="data" :data-testid="'fh-' + part.k">
-            <thead><tr><th></th><th class="right">{{ t('ad.fh.c.asks') }}</th><th class="right">{{ t('ad.fh.c.sure') }}</th><th class="right">{{ t('ad.fh.c.model') }}</th>
+            <thead><tr><th></th><th class="right">{{ t('ad.fh.c.asks') }}</th><th class="right">{{ t('ad.fh.c.sure') }}</th><th class="right">{{ t('ad.fh.c.model') }}</th><th class="right">{{ t('ad.fh.c.card') }}</th>
               <th class="right">{{ t('ad.fh.c.local') }}</th><th class="right">{{ t('ad.fh.c.none') }}</th><th class="right">{{ t('ad.fh.c.clicked') }}</th>
               <th class="right">{{ t('ad.fh.c.found') }}</th><th class="right">{{ t('ad.fh.c.support') }}</th><th class="right">{{ t('ad.fh.c.votes') }}</th></tr></thead>
             <tbody>
               <tr v-for="r in part.rows" :key="r.key"><td>{{ part.name(r.key) }}</td><td class="right">{{ r.asks }}</td><td class="right">{{ r.sure }}</td>
-                <td class="right">{{ r.model }}</td><td class="right">{{ r.local }}</td><td class="right">{{ r.none }}</td><td class="right">{{ r.clicked }}</td>
+                <td class="right">{{ r.model }}</td><td class="right">{{ r.card }}</td><td class="right">{{ r.local }}</td><td class="right">{{ r.none }}</td><td class="right">{{ r.clicked }}</td>
                 <td class="right">{{ pct(r.found, r.asks) }}</td><td class="right">{{ r.support }}</td><td class="right">{{ r.up }} / {{ r.down }}</td></tr>
             </tbody>
           </table>

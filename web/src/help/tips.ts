@@ -43,6 +43,8 @@ let lookPath = ''
 // from HelperStub's count: HelperRoot, and this with it, is loaded in a stop
 const clock: Clock = { act: stir.act, page: stir.page, back: 0 }
 let hiddenAt = 0
+// route: the page as the router names it (/o/:token, onRoute)
+let route = ''
 // spoke: one tip a stop on a page (ZS44): the next waits for a move
 let spoke = false
 
@@ -162,7 +164,7 @@ export function tick(ok: boolean) {
   const server = helper.side === 'customer' ? helper.prefs.facts ?? [] : helper.side === 'merchant' ? storeFacts() : []
   if (!server) return // asked; the next second
   const t = pick(forStore(cat.tips ?? []), m, {
-    path: location.pathname, day, holds: c => holds(c, server),
+    path: location.pathname, route, day, holds: c => holds(c, server),
     open: id => { const e = entryOf(id); return !!e && !reach(helper.side, e).why }, there,
   }, now)
   spoke = true
@@ -209,6 +211,8 @@ export function acted(move = false) {
 }
 // newPage: another page; its own stop and its own tip. A tab of the same
 // page (?tab=, #part) is the same page to 找什么 (ZS29).
+// onRoute: the page as the router names it, also the first
+export function onRoute(p: string) { route = p }
 export function newPage() {
   if (talkingNow()) end('ignored')
   clock.page = clock.act = Date.now()

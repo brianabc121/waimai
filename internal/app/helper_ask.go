@@ -185,25 +185,37 @@ const (
 
 var (
 	helperPagePart  = regexp.MustCompile(`^[a-z][a-z_-]{0,31}$`)
-	helperPageParam = regexp.MustCompile(`^:[a-z_]{1,20}$`)
+	helperPageParam = regexp.MustCompile(`^:[A-Za-z_]\w{0,19}[?*]?$`)
 )
 
 // helperPage is the page a question was asked on as it is kept, sent to the
-// model and written down with the call: the route (/o/:token), never the
-// address. What is no word of a route may be an order's or a ticket's secret
-// link (review bea0966 B57a-1: they went out as they were, and stayed).
+// model and written down with the call: the route as the catalog names it
+// (/o/:token, /mall/:cc/:city?), never the address. What is no word of a
+// route may be an order's or a ticket's secret link (review bea0966 B57a-1:
+// they went out as they were, and stayed). The router's parts keep their
+// names and whether they may be left out: different pages were kept as one
+// (/homes/:tab(sale|biz)? and /homes/:code(…) both as /homes/:id), and a tip
+// learned there was said on others or on none (review 1184f67 B57a-7, B57d-30).
 func helperPage(page string) string {
-	page, _, _ = strings.Cut(page, "?")
 	if !strings.HasPrefix(page, "/") || len(page) > 160 {
 		return ""
 	}
-	parts := strings.Split(page[1:], "/")
-	for i, p := range parts {
-		if p != "" && !helperPagePart.MatchString(p) && !helperPageParam.MatchString(p) {
-			parts[i] = ":id"
+	var out []string
+	for _, p := range strings.Split(help.Short(page)[1:], "/") {
+		if helperPageParam.MatchString(p) {
+			out = append(out, p)
+			continue
+		}
+		p, _, query := strings.Cut(p, "?")
+		if p != "" && !helperPagePart.MatchString(p) && !help.PageWord(p) {
+			p = ":id"
+		}
+		out = append(out, p)
+		if query {
+			break // an address, and what it was asked with
 		}
 	}
-	return "/" + strings.Join(parts, "/")
+	return "/" + strings.Join(out, "/")
 }
 
 // noControls is a text people wrote without what cannot be kept (a NUL: the
@@ -314,8 +326,12 @@ func (a *App) HelperAsk(ctx context.Context, w HelperAsker, in HelperAskIn) (*He
 	// where it finds nothing (docs/HELPER_GROW_DESIGN.md ZS63)
 	out.Noted = help.WishFor(ov, in.Side, veiled) != nil
 	// an answer the night wrote, in trial: half get it (ZS74)
-	if given, err := a.helperTrialGive(ctx, ov, in.Side, lang, veiled, out); err != nil || given {
-		return out, err
+	// (not the platform's own people trying it, who do not count in it:
+	// ZS65; review 1184f67 B57d-13)
+	if w.Kind != "admin" {
+		if given, err := a.helperTrialGive(ctx, ov, in.Side, lang, veiled, out); err != nil || given {
+			return out, err
+		}
 	}
 
 	cfg := a.helperCfg()
@@ -341,17 +357,7 @@ func (a *App) HelperAsk(ctx context.Context, w HelperAsker, in HelperAskIn) (*He
 	}
 	// and what people asked like it before wanted (docs/HELPER_GROW_DESIGN.md ZS60)
 	exps := a.helperExpFor(ctx, ov, in.Side, lang, veiled)
-	for _, x := range exps {
-		if slices.ContainsFunc(cands, func(e *help.Entry) bool { return e.ID == x.entry }) {
-			continue
-		}
-		e := help.EntryIn(ov, in.Side, x.entry)
-		if len(cands) >= helperMaxCands {
-			cands[len(cands)-1] = e // the last of the server's own
-		} else {
-			cands = append(cands, e)
-		}
-	}
+	cands = helperCandsWith(ov, in.Side, cands, exps)
 	if len(cands) == 0 {
 		// nothing to pick from: the model would say none
 		out.Kind = "none"
@@ -378,12 +384,14 @@ func (a *App) HelperAsk(ctx context.Context, w HelperAsker, in HelperAskIn) (*He
 	}
 
 	ask := helperAskOf(in.Side, lang, page, veiled, history, cands, in.Blocked)
+	var given []helperExp
 	for _, x := range exps {
 		if n := slices.IndexFunc(cands, func(e *help.Entry) bool { return e.ID == x.entry }); n >= 0 {
 			ask.Examples = append(ask.Examples, helperExample{Question: x.phrase, Wanted: n + 1})
+			given = append(given, x)
 		}
 	}
-	if err := a.helperExpUsed(ctx, exps); err != nil {
+	if err := a.helperExpUsed(ctx, given); err != nil {
 		return nil, err
 	}
 	got, why := a.askHelperModel(ctx, w, id, model, step, ask)
@@ -417,6 +425,33 @@ func (a *App) HelperAsk(ctx context.Context, w HelperAsker, in HelperAskIn) (*He
 	return out, err
 }
 
+// helperCandsWith puts the entries that people who asked alike wanted with the
+// candidates: where there are as many as there may be, in place of the last of
+// the search's own, one each, the most alike first. They all went to the last
+// place, each over the one before (review 1184f67 B57d-28).
+func helperCandsWith(ov *help.Overlay, side string, cands []*help.Entry, exps []helperExp) []*help.Entry {
+	wanted := func(e *help.Entry) bool {
+		return slices.ContainsFunc(exps, func(x helperExp) bool { return x.entry == e.ID })
+	}
+	for _, x := range exps {
+		if slices.ContainsFunc(cands, func(e *help.Entry) bool { return e.ID == x.entry }) {
+			continue
+		}
+		e := help.EntryIn(ov, side, x.entry)
+		if len(cands) < helperMaxCands {
+			cands = append(cands, e)
+			continue
+		}
+		for i := len(cands) - 1; i >= 0; i-- {
+			if !wanted(cands[i]) {
+				cands[i] = e
+				break
+			}
+		}
+	}
+	return cands
+}
+
 // helperModel is the model the helper asks, "" when none is to be: the
 // platform turned it off, or no line may take what people wrote (aiPrivate).
 func (a *App) helperModel(ctx context.Context, cfg *config.Config) (string, AssistStep, error) {
@@ -440,11 +475,16 @@ func (a *App) helperModel(ctx context.Context, cfg *config.Config) (string, Assi
 	return s.Model, s, nil
 }
 
+// helperPeoplesCalls: the calls of ai_calls that people's questions made: not
+// the evaluations' and the night's learning's (the day's budget and the
+// 概况 tab count the same; review 1184f67 B57a-2).
+const helperPeoplesCalls = `ref_kind NOT IN ('helper_eval', 'helper_learn')`
+
 // helperSpentToday is what the helper's model cost today.
 func (a *App) helperSpentToday(ctx context.Context) (float64, error) {
 	var f float64
 	// the platform's own evaluations (helper_eval.go) are not people's questions
-	err := a.DB.QueryRow(ctx, `SELECT COALESCE(sum(cost_usd), 0)::float8 FROM ai_calls WHERE feature='helper' AND ref_kind NOT IN ('helper_eval', 'helper_learn') AND created_at >= current_date`).Scan(&f)
+	err := a.DB.QueryRow(ctx, `SELECT COALESCE(sum(cost_usd), 0)::float8 FROM ai_calls WHERE feature='helper' AND `+helperPeoplesCalls+` AND created_at >= current_date`).Scan(&f)
 	return f, err
 }
 

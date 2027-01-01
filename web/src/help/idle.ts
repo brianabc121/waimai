@@ -4,7 +4,7 @@
 // a doze, looking for something (ZS29) and news once a week (ZS30). No browser, no
 // Vue: web/tests/helperidle.test.mjs runs it on a clock of its own; tips.ts
 // feeds it the page.
-import { pageRe } from './quiet.ts'
+import { pageIs } from './quiet.ts'
 
 export type Outcome = 'clicked' | 'ok' | 'ignored' | 'never'
 export interface Tip {
@@ -90,6 +90,7 @@ export function fresh(s: Seen | undefined, now: number, kind: Tip['kind'] = 'tri
 // Here: the page and the person, as tips.ts knows them
 export interface Here {
   path: string
+  route?: string // the router's name of it (/o/:token), when it is known
   day: string
   holds: (cond: string) => boolean // a condition of if / unless
   open: (go: string) => boolean // the person may use the entry (reach.ts)
@@ -112,7 +113,7 @@ export const newsLately = (tips: Tip[], m: Mine, now: number) =>
 // pick: the tip to say now, or none
 export function pick(tips: Tip[], m: Mine, h: Here, now: number): Tip | null {
   const lately = newsLately(tips, m, now)
-  const ok = (t: Tip) => t.kind !== 'stuck' && (!t.from || t.from <= h.day) && (!t.until || t.until >= h.day) && (!t.page || pageRe(t.page).test(h.path)) &&
+  const ok = (t: Tip) => t.kind !== 'stuck' && (!t.from || t.from <= h.day) && (!t.until || t.until >= h.day) && (!t.page || pageIs(t.page, h.path, h.route)) &&
     (t.kind !== 'news' || (!lately && isNews(t, h.day))) &&
     (t.if ?? []).every(h.holds) && !(t.unless ?? []).some(h.holds) &&
     (!t.go || h.open(t.go)) && fresh(m.seen[t.id], now) && h.there(t)

@@ -14,7 +14,7 @@ import { closeAs, hello, place, undoClose } from './acts'
 import { catalog, stepWords, txt } from './catalog'
 import { endWalk, firstHere, goOn, movedTo, next, takeMe, walk, walkHere } from './walk'
 import { localDay } from './idle'
-import { acted, bubble, button, end, hatOn, justWoke, newPage, placard, pressed, seen, tick, tipEntry, toPanel, words } from './tips'
+import { acted, bubble, button, end, hatOn, justWoke, newPage, onRoute, placard, pressed, seen, tick, tipEntry, toPanel, words } from './tips'
 import { answerTeach, flushPicks, pageNow, pressedOn, tickTeach } from './signals'
 import HelperPanel from './HelperPanel.vue'
 import HelperTip from './HelperTip.vue'
@@ -25,8 +25,9 @@ const route = useRoute()
 const router = useRouter()
 watch(() => route.path, p => setSide(sideOf(p)), { immediate: true })
 // another page: its own stop and its own tip (ZS44); found on one's own (ZS53)
+const routeNow = () => route.matched.slice(-1)[0]?.path ?? ''
 watch(() => route.fullPath, () => newPage())
-watch(() => route.fullPath, () => pageNow(route.matched.slice(-1)[0]?.path ?? ''), { immediate: true })
+watch(() => route.fullPath, () => { onRoute(routeNow()); pageNow(routeNow()) }, { immediate: true })
 // leaving the page ends a walk that is not going there (ZS17)
 watch(() => route.path, (p, old) => { if (old) movedTo(p) })
 

@@ -24,12 +24,13 @@ const E = [
 ]
 const id = e => e?.id ?? null
 
-test('a last step of its own counts on its page, wherever it is pressed from', () => {
+test('a last step of its own counts wherever it is pressed', () => {
   assert.equal(id(reached(E, ['ord-print'], new Set(['ord-print']), '/m/orders')), 'print')
   // the button inside a card named too: the names of what is around it
   assert.equal(id(reached(E, ['ord-print', 'ord-card'], new Set(['ord-print', 'ord-card']), '/m/orders')), 'print')
-  // another page: not this one's
-  assert.equal(reached(E, ['ord-print'], new Set(['ord-print']), '/m/settings'), null)
+  // on another page too: the customer's 取消 is how the orders page's how-to
+  // ends, and is on the order's own page (review 1184f67 F31-3)
+  assert.equal(id(reached(E, ['ord-print'], new Set(['ord-print']), '/m/orders/12')), 'print')
   // one with no page counts on any page
   assert.equal(id(reached(E, ['top-lang'], new Set(['top-lang']), '/m/orders')), 'anywhere')
   // not a last step
@@ -41,6 +42,8 @@ test('保存 several how-tos end on needs an earlier step of the one meant', () 
   assert.equal(id(reached(E, ['set-save'], new Set(['set-fees', 'set-save']), '/m/settings')), 'fees')
   // the one with most of its steps touched: 营业时间 has two
   assert.equal(id(reached(E, ['set-save'], new Set(['set-fees', 'set-phone', 'set-hours', 'set-save']), '/m/settings')), 'hours')
+  // on another page it is that page's 保存, whatever was touched
+  assert.equal(reached(E, ['set-save'], new Set(['set-fees', 'set-save']), '/m/orders'), null)
   // two as likely: none
   assert.equal(reached(E, ['set-save'], new Set(['set-fees', 'set-pause', 'set-save']), '/m/settings'), null)
 })
@@ -95,6 +98,11 @@ test('the real catalogs: every last step names a place, and a shared 保存 neve
       const got = reached(es, [lastOf(e)], new Set([lastOf(e)]), e.page ?? '/')
       if (shared) assert.equal(got, null, `${side} ${e.id}: ${lastOf(e)} is shared, pressed alone it is none`)
     }
+  }
+  // the customer's how-tos that start on 订单 and end on the order's page
+  const c = cat('customer')
+  for (const [a, want] of [['od-cancel', 'c.h.order_cancel'], ['od-aftersale', 'c.h.refund'], ['od-chat', 'c.h.contact_store'], ['od-edit', 'c.h.order_edit'], ['od-addon', 'c.h.add_items']]) {
+    assert.equal(id(reached(c, [a], new Set([a]), '/o/abc123')), want, a)
   }
   // 商家后台的“保存”: 外卖费 after its own step
   const m = cat('merchant'), fees = m.find(e => e.id === 'm.h.fees')

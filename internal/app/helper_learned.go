@@ -6,6 +6,8 @@ import (
 	"slices"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/brianabc121/waimai/internal/help"
 )
 
@@ -98,12 +100,17 @@ const helperLearnedCols = `l.id, l.side, l.lang, l.kind, l.phrase, l.entries, l.
 
 const helperLearnedFrom = ` FROM helper_learned l LEFT JOIN users u ON u.id = l.by_admin LEFT JOIN helper_cards c ON c.learned_id = l.id`
 
-func (a *App) scanLearned(ctx context.Context, r interface{ Scan(...any) error }) (*HelperLearnedOf, error) {
-	var x HelperLearnedOf
-	var entries []string
+// learnedRead is a thing learned as read, before what it refers to is looked up.
+type learnedRead struct {
+	HelperLearnedOf
+	entries []string
+}
+
+func scanLearned(r interface{ Scan(...any) error }) (*learnedRead, error) {
+	var x learnedRead
 	var ev, ch, trial, title, say []byte
 	var card int64
-	if err := r.Scan(&x.ID, &x.Side, &x.Lang, &x.Kind, &x.Phrase, &entries, &x.Status, &x.Why, &x.Red, &x.Locked, &ev, &x.Uses, &x.Good, &x.Bad, &x.Withdrawals,
+	if err := r.Scan(&x.ID, &x.Side, &x.Lang, &x.Kind, &x.Phrase, &x.entries, &x.Status, &x.Why, &x.Red, &x.Locked, &ev, &x.Uses, &x.Good, &x.Bad, &x.Withdrawals,
 		&x.LiveAt, &x.WatchUntil, &x.CoolUntil, &x.By, &x.CreatedAt, &x.UpdatedAt, &ch, &trial, &x.TrialUntil, &x.WaitUntil, &card, &title, &say); err != nil {
 		return nil, err
 	}
@@ -127,6 +134,17 @@ func (a *App) scanLearned(ctx context.Context, r interface{ Scan(...any) error }
 	if x.Side == "customer" {
 		x.Stores = e.Count.Devices
 	}
+	if x.Chose == nil {
+		x.Chose = map[string]float64{}
+	}
+	return &x, nil
+}
+
+// learnedRefs fills in what a thing learned refers to, by its name: after the
+// rows are read, with their connection given back. What an entry is called is
+// read from the base now and then, and each page of the list held one
+// connection and wanted a second (review 1184f67 B57a-9).
+func (a *App) learnedRefs(ctx context.Context, x *learnedRead) *HelperLearnedOf {
 	if x.Why != "" && x.Why == x.Checks.Conflict {
 		r := a.helperRef(ctx, x.Side, x.Why)
 		x.WhyEntry = &r
@@ -136,18 +154,15 @@ func (a *App) scanLearned(ctx context.Context, r interface{ Scan(...any) error }
 		x.WhyEntry = &r
 	}
 	x.Entries = []HelperEntryRef{}
-	for _, id := range entries {
+	for _, id := range x.entries {
 		x.Entries = append(x.Entries, a.helperRef(ctx, x.Side, id))
 	}
-	if x.Kind == "tip" && len(entries) > 0 {
-		if say, ok := help.AutoTipText(help.EntryOf(x.Side, entries[0])); ok {
+	if x.Kind == "tip" && len(x.entries) > 0 {
+		if say, ok := help.AutoTipText(help.EntryOf(x.Side, x.entries[0]), x.Phrase); ok {
 			x.Tip, x.TipID = say["zh"], help.AutoTipID(x.Side, x.ID)
 		}
 	}
-	if x.Chose == nil {
-		x.Chose = map[string]float64{}
-	}
-	return &x, nil
+	return &x.HelperLearnedOf
 }
 
 // HelperLearnedOfAll lists what was learned, the latest first: of a side,
@@ -163,17 +178,12 @@ func (a *App) HelperLearnedOfAll(ctx context.Context, side, status, lang, kind s
 	if err != nil {
 		return nil, err
 	}
-	for rows.Next() {
-		x, err := a.scanLearned(ctx, rows)
-		if err != nil {
-			rows.Close()
-			return nil, err
-		}
-		out.Items = append(out.Items, x.HelperLearned)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
+	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (*learnedRead, error) { return scanLearned(r) })
+	if err != nil {
 		return nil, err
+	}
+	for _, x := range list {
+		out.Items = append(out.Items, a.learnedRefs(ctx, x).HelperLearned)
 	}
 	crow, err := a.DB.Query(ctx, `SELECT status, count(*)::int FROM helper_learned WHERE ($1 = '' OR side = $1) AND ($2 = '' OR lang = $2) AND ($3 = '' OR kind = $3) GROUP BY 1`,
 		side, lang, kind)
@@ -194,13 +204,14 @@ func (a *App) HelperLearnedOfAll(ctx context.Context, side, status, lang, kind s
 
 // HelperLearnedOne is one thing with where it came from.
 func (a *App) HelperLearnedOne(ctx context.Context, id int64) (*HelperLearnedOf, error) {
-	x, err := a.scanLearned(ctx, a.DB.QueryRow(ctx, `SELECT `+helperLearnedCols+helperLearnedFrom+` WHERE l.id = $1`, id))
+	row, err := scanLearned(a.DB.QueryRow(ctx, `SELECT `+helperLearnedCols+helperLearnedFrom+` WHERE l.id = $1`, id))
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	}
 	if err != nil {
 		return nil, err
 	}
+	x := a.learnedRefs(ctx, row)
 	var ev learnEvidence
 	var raw []byte
 	if err := a.DB.QueryRow(ctx, `SELECT evidence FROM helper_learned WHERE id = $1`, id).Scan(&raw); err != nil {
