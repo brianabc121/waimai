@@ -1333,6 +1333,8 @@ const CustomerBalanceSheet = defineAsyncComponent(balanceSheet)
 const balOpen = ref(false)
 let balOpener: HTMLElement | null = null
 watch(balShown, on => { if (!on) balOpen.value = false; else if (can('wallet.view')) void balanceSheet().catch(() => {}) }) // there by the time it is pressed
+// The press leaves the cursor in the number (mousedown.prevent): left, the box may say something under it (no number
+// begins with 0982), the line of the balance moved down from under the finger and nothing opened.
 function openBalance(e: MouseEvent) { balOpener = e.currentTarget as HTMLElement; balOpen.value = true }
 function closeBalance() { balOpen.value = false; balOpener?.focus({ preventScroll: true }) }
 const creditOn = computed(() => useBal.value && !!bal.value && bal.value.balance > 0 && !appendId)
@@ -2157,7 +2159,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); clearTimeo
                 <!-- not what they usually order (brian 2026-12-29): that is on the members' page -->
                 <div v-if="stats?.last_at" class="muted small">{{ t('vo.last', { d: whenText(stats.last_at, store?.branch.timezone) }) }}</div>
                 <template v-if="balShown && bal">
-                  <button v-if="can('wallet.view')" type="button" class="small balline" data-testid="mo-balance" :title="t('sc.p.entries')" @click="openBalance">{{ balanceLine(bal, cur) }}<span aria-hidden="true">›</span></button>
+                  <button v-if="can('wallet.view')" type="button" class="small balline" data-testid="mo-balance" :title="t('sc.p.entries')" @mousedown.prevent @click="openBalance">{{ balanceLine(bal, cur) }}<span aria-hidden="true">›</span></button>
                   <div v-else class="small balline" data-testid="mo-balance">{{ balanceLine(bal, cur) }}</div>
                 </template>
               </div>
@@ -2170,7 +2172,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); clearTimeo
                   :label="t('vo.phone')" testid="mo-phone" :input-attrs="{ autocomplete: 'off' }" @result="r => phoneOk = !!r && !r.error" /></div>
               <!-- a found member has it on their card above -->
               <div v-if="balShown && bal && !(f.no && f.status !== 'temp')" class="sec"><span class="k"></span>
-                <button v-if="can('wallet.view')" type="button" class="small balline" data-testid="mo-balance" :title="t('sc.p.entries')" @click="openBalance">{{ balanceLine(bal, cur) }}<span aria-hidden="true">›</span></button>
+                <button v-if="can('wallet.view')" type="button" class="small balline" data-testid="mo-balance" :title="t('sc.p.entries')" @mousedown.prevent @click="openBalance">{{ balanceLine(bal, cur) }}<span aria-hidden="true">›</span></button>
                 <div v-else class="small balline" data-testid="mo-balance">{{ balanceLine(bal, cur) }}</div></div>
               <div v-if="phoneAccount" class="sec"><span class="k"></span><div class="small acctc" data-testid="mo-phone-account">ⓘ {{ t('vo.phone_account') }}</div></div>
               <div class="sec"><span class="k">{{ t('vo.name') }}</span><input v-model="f.name" class="inp" data-testid="mo-name" autocomplete="off" maxlength="80" :placeholder="t('vo.name_ph')" /></div>

@@ -75,9 +75,16 @@ func OwnWork(ctx context.Context) (done func()) {
 // still (the machine asleep), and every job after that failed until somebody
 // started it again (review 1184f67 B28b-1).
 func keepWork(own string, now time.Time) {
-	err := os.Chtimes(own, now, now)
+	root, err := os.OpenRoot(filepath.Dir(own)) // inside the folder only, as clearWork
+	if err != nil {
+		log.Printf("media: %s: %v", own, err)
+		return
+	}
+	defer root.Close()
+	name := filepath.Base(own)
+	err = root.Chtimes(name, now, now)
 	if errors.Is(err, fs.ErrNotExist) {
-		if err = os.Mkdir(own, 0o700); err == nil {
+		if err = root.Mkdir(name, 0o700); err == nil {
 			log.Printf("media: %s was cleared away and is made again", own)
 		}
 	}

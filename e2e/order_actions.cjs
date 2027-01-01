@@ -57,7 +57,8 @@ async function order() {
   await cust.waitForSelector('.item')
   await cust.click('.item:has-text("瓶装水") .stepper button.fill')
   await cust.click('.bottombar .btn.primary')
-  if (!known) await customerLogin(cust, null, { name: '四个按钮' })
+  // a number whose box says something once it is left (0982): the balance under it opens with the first press all the same
+  if (!known) await customerLogin(cust, '982' + String(Math.floor(Math.random() * 1e7)).padStart(7, '0'), { name: '四个按钮' })
   known = true
   await cust.waitForSelector('.totals')
   await cust.click('.bottombar .btn.primary')
