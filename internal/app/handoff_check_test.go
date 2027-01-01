@@ -446,9 +446,7 @@ func TestHandoffCheckSwitch(t *testing.T) {
 		t.Fatalf("printed: %+v", v.Check)
 	}
 
-	off := false
-	err = a.SetDispatchSettings(ctx, s.branchID, app.DispatchSettingsInput{HandoffCheck: &off}, s.staff)
-	noErr(t, err)
+	switchCheck(t, s.branchID, false)
 	if b, _ = a.Dispatch(ctx, s.branchID); b.HandoffCheck {
 		t.Fatal("turned off")
 	}
@@ -470,9 +468,7 @@ func TestHandoffCheckSwitch(t *testing.T) {
 	}
 
 	// a pickup order has no rider and nothing to check
-	on := true
-	err = a.SetDispatchSettings(ctx, s.branchID, app.DispatchSettingsInput{HandoffCheck: &on}, s.staff)
-	noErr(t, err)
+	switchCheck(t, s.branchID, true)
 	p := s.place(t, "pickup", []app.QuoteLineInput{{ItemID: s.water, Qty: 1}})
 	p, err = a.Accept(ctx, p.ID, p.Version, s.staff)
 	noErr(t, err)
@@ -668,9 +664,7 @@ func TestHandoffCheckStaff(t *testing.T) {
 	noErr(t, err)
 
 	// the check off: handed over as before
-	off := false
-	err = a.SetDispatchSettings(ctx, s.branchID, app.DispatchSettingsInput{HandoffCheck: &off}, s.staff)
-	noErr(t, err)
+	switchCheck(t, s.branchID, false)
 	w, err = a.StaffHandoff(ctx, w.ID, s.staff)
 	noErr(t, err)
 	if w.FulfillmentStatus != "out_for_delivery" {
@@ -716,4 +710,13 @@ func TestHandoffCheckCourierFree(t *testing.T) {
 	wantCode(t, err, "CHECK_REQUIRED")
 	_, err = a.RiderPickup(ctx, r.Delivery.ID, s.rider1)
 	wantCode(t, err, "CHECK_REQUIRED")
+}
+
+// switchCheck turns 骑手核对订单后 3 位 on or off as the store's owner does, on
+// the 进阶功能 page (F7 of docs/MERCHANT_FEATURES_DESIGN.md): the riders with
+// orders at the counter are told.
+func switchCheck(t *testing.T, branchID int64, on bool) {
+	t.Helper()
+	_, err := testApp.SetFeature(context.Background(), &app.User{}, branchID, "handoff_check", on)
+	noErr(t, err)
 }

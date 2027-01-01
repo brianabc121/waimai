@@ -12,7 +12,8 @@ func TestStockGridToolsOverHTTP(t *testing.T) {
 	f := newFixture(t)
 	owner := login(t, f.owner)
 	base := fmt.Sprintf("/merchant/branches/%d", f.branchID)
-	owner.want(200, "", "PUT", base+"/stock/settings", map[string]any{"enabled": true, "left_hint": 5})
+	owner.want(200, "", "POST", base+"/features/stock", map[string]any{"on": true})
+	owner.want(200, "", "PUT", base+"/stock/settings", map[string]any{"left_hint": 5})
 	code := uniq("G")
 	if len(code) > 20 {
 		code = code[len(code)-20:]

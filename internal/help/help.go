@@ -150,6 +150,11 @@ type Entry struct {
 	On []string `json:"on,omitempty"`
 	// Own: answered on a store's own site too (ZS33)
 	Own bool `json:"own,omitempty"`
+	// Feature: the advanced feature (进阶功能) it belongs to, the key of
+	// internal/app/features.go: the feature of its page (web/src/features.ts
+	// PAGES), or of the part of a basic page it is about; while that is off
+	// the helper says "没打开" (docs/MERCHANT_FEATURES_DESIGN.md §9, GJ13)
+	Feature string `json:"feature,omitempty"`
 }
 
 // Side is one side's catalog file.

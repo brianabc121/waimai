@@ -40,6 +40,16 @@ func TestStoreThemeOwner(t *testing.T) {
 		th.Tokens["on_brand"] != "#ffffff" || th.Tokens["accent"] != "#c2410c" {
 		t.Fatalf("the page's tokens: %+v", th.Tokens)
 	}
+	// 店铺装修 off (F31 of docs/MERCHANT_FEATURES_DESIGN.md): guests see the
+	// default template, and the look is kept for when it is on again
+	setFeature(t, s.branchID, "decor", false)
+	if th := page(); th.Preset != app.DefaultLook("delivery").Preset || th.Tokens["brand"] == "#1a5fb4" {
+		t.Fatalf("with 店铺装修 off: %+v", th)
+	}
+	setFeature(t, s.branchID, "decor", true)
+	if page().Tokens["brand"] != "#1a5fb4" {
+		t.Fatal("on again, the look is gone")
+	}
 
 	// colours too close are not published; the check says which and what instead
 	yellow := app.ThemeLook{Theme: "classic", Tokens: map[string]any{"brand": "#ffd43b"}}

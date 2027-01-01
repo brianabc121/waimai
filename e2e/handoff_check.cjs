@@ -63,7 +63,7 @@ const rider = riders.rider1
 const desk = await open('owner1', { width: 1280, height: 900 })
 const bid = String((await api(desk, 'GET', '/auth/me')).roles[0].branch_id)
 // on by default (Q11); a run that stopped half way may have left it off
-await api(desk, 'PUT', `/merchant/branches/${bid}/dispatch/settings`, { handoff_check: true })
+await api(desk, 'POST', `/merchant/branches/${bid}/features/handoff_check`, { on: true })
 const water = (await api(desk, 'GET', `/merchant/branches/${bid}/menu`)).categories.flatMap(c => c.items).find(i => i.name === '瓶装水')
 const place = async (n) => (await api(desk, 'POST', `/merchant/branches/${bid}/staff-orders`, {
   member: { phone: `+63919${uniq}`, source: 'wechat', name: `E2E 核对 ${n}`, address_line: `Tower ${uniq}, 6750 Ayala Ave`, address_unit: `${n}F`, lat: 14.5551, lng: 121.0248 },
@@ -227,7 +227,7 @@ try {
   expect(!(await rider.locator('[data-act=call]').count()), 'locked again at the counter')
   step('turned off in 进阶功能 from the dispatch settings: given is gone, no digits; on again and back at the counter, locked until they are typed')
 } finally {
-  await api(desk, 'PUT', `/merchant/branches/${bid}/dispatch/settings`, { handoff_check: true })
+  await api(desk, 'POST', `/merchant/branches/${bid}/features/handoff_check`, { on: true })
 }
 
 // ---- the desk (second batch): what it shows of the checks (§6.2, 图 05) ----

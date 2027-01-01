@@ -70,7 +70,8 @@ func TestStockSampleKCS11_ForceAndBag(t *testing.T) {
 	sys := app.Actor{Type: "system"}
 	s.pieceItem(t, "water", s.water, nil)
 	s.receive(t, "water", 1, 1200, "bag", 100, 1500)
-	_, err := a.SaveInventorySettings(ctx, s.branchID, app.InventorySettings{Enabled: true, LeftHint: 5,
+	switchStock(t, s.branchID, true)
+	_, err := a.SaveInventorySettings(ctx, s.branchID, app.InventorySettings{LeftHint: 5,
 		TakeoutExtras: []app.StockPart{{StockItemID: s.ids["bag"], Qty: milli}}}, sys)
 	noErr(t, err)
 	set, err := a.InventorySettings(ctx, s.branchID)
@@ -78,7 +79,8 @@ func TestStockSampleKCS11_ForceAndBag(t *testing.T) {
 	if len(set.TakeoutExtras) != 1 || set.TakeoutExtras[0].Name != "t-bag" || set.TakeoutExtras[0].Qty != milli {
 		t.Fatalf("the takeout extras: %+v", set.TakeoutExtras)
 	}
-	_, err = a.SaveInventorySettings(ctx, s.branchID, app.InventorySettings{Enabled: true, LeftHint: 5,
+	switchStock(t, s.branchID, true)
+	_, err = a.SaveInventorySettings(ctx, s.branchID, app.InventorySettings{LeftHint: 5,
 		TakeoutExtras: []app.StockPart{{StockItemID: s.ids["bag"], Qty: milli}, {StockItemID: s.ids["bag"], Qty: milli}}}, sys)
 	wantCode(t, err, "VALIDATION")
 
@@ -415,7 +417,8 @@ func TestStockAlerts(t *testing.T) {
 		t.Fatalf("one back reminder, with the platform: %v", back)
 	}
 	// turning stock off forgets what was sold out, and tells nothing
-	_, err = a.SaveInventorySettings(ctx, s.branchID, app.InventorySettings{Enabled: false, LeftHint: 5}, app.Actor{Type: "system"})
+	switchStock(t, s.branchID, false)
+	_, err = a.SaveInventorySettings(ctx, s.branchID, app.InventorySettings{LeftHint: 5}, app.Actor{Type: "system"})
 	noErr(t, err)
 	alerts(now)
 	var held int

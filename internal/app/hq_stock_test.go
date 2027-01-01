@@ -73,7 +73,8 @@ func TestHQStock(t *testing.T) {
 	}
 	var bgcSlug string
 	noErr(t, a.DB.QueryRow(ctx, `SELECT slug FROM branches WHERE id=$1`, bgc).Scan(&bgcSlug))
-	_, err := a.SaveInventorySettings(ctx, t3, app.InventorySettings{Enabled: true}, sys)
+	switchStock(t, t3, true)
+	_, err := a.SaveInventorySettings(ctx, t3, app.InventorySettings{}, sys)
 	noErr(t, err)
 
 	// the merchant's stock items (one list for the chain)
@@ -387,7 +388,8 @@ func TestHQStock(t *testing.T) {
 	cleanAt(t, "LS-S1c 新配方", t3)
 
 	// BGC starts managing inventory: the head office's recipe is taken there again
-	_, err = a.SaveInventorySettings(ctx, bgc, app.InventorySettings{Enabled: true}, sys)
+	switchStock(t, bgc, true)
+	_, err = a.SaveInventorySettings(ctx, bgc, app.InventorySettings{}, sys)
 	noErr(t, err)
 	if mode, _ := hqStockMode(t, mB.ID); mode != "recipe" || hqRecipeQty(t, mB.ID, ids["milk"], "大杯") != 130*milli {
 		t.Fatalf("BGC takes the recipe: %s", mode)

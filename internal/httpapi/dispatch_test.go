@@ -520,23 +520,19 @@ func TestReview4985DispatchOverHTTP(t *testing.T) {
 		}
 	}
 
-	b := owner.want(200, "", "GET", board, nil)
-	check := b["handoff_check"] == true
-	owner.want(422, "VALIDATION", "PUT", board+"/settings", map[string]any{"handoff_check": !check, "trip_max": 50})
+	// (the ticket's check was one of them, a feature now: docs/MERCHANT_FEATURES_DESIGN.md F7)
+	owner.want(422, "VALIDATION", "PUT", board+"/settings", map[string]any{"fail_wait": 20, "trip_max": 50})
 	owner.want(422, "VALIDATION", "PUT", board+"/settings", map[string]any{"trip_max": 4, "busy_minutes": []int{30, 0, 10, 20}})
-	b = owner.want(200, "", "GET", board, nil)
-	if b["trip_max"].(float64) != 3 || (b["handoff_check"] == true) != check {
-		t.Fatalf("refused, yet written: trip %v, check %v", b["trip_max"], b["handoff_check"])
+	b := owner.want(200, "", "GET", board, nil)
+	if b["trip_max"].(float64) != 3 || b["fail_wait"].(float64) == 20 {
+		t.Fatalf("refused, yet written: trip %v, wait %v", b["trip_max"], b["fail_wait"])
 	}
-	out := owner.want(200, "", "PUT", board+"/settings", map[string]any{"handoff_check": !check, "trip_max": 4,
+	owner.want(200, "", "PUT", board+"/settings", map[string]any{"fail_wait": 20, "trip_max": 4,
 		"busy_minutes": []int{-10, 0, 20, 40}})
-	if out["handoff_check"] != !check {
-		t.Fatalf("written: %v", out)
-	}
 	b = owner.want(200, "", "GET", board, nil)
 	if mins := b["busy"].(map[string]any)["minutes"].([]any); b["trip_max"].(float64) != 4 || mins[3].(float64) != 40 ||
-		(b["handoff_check"] == true) == check {
-		t.Fatalf("written: trip %v, busy %v, check %v", b["trip_max"], mins, b["handoff_check"])
+		b["fail_wait"].(float64) != 20 {
+		t.Fatalf("written: trip %v, busy %v, wait %v", b["trip_max"], mins, b["fail_wait"])
 	}
 }
 

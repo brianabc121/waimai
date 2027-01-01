@@ -16,7 +16,8 @@ func (s *stockStore) secondStore(t *testing.T, name string) int64 {
 	mid, _ := merchantOf(t, s.branchID)
 	b, err := testApp.CreateBranch(ctx, adminActor(t), mid, app.BranchInput{Name: name, Slug: uniq("b")})
 	noErr(t, err)
-	_, err = testApp.SaveInventorySettings(ctx, b, app.InventorySettings{Enabled: true, LeftHint: 5}, app.Actor{Type: "system"})
+	switchStock(t, b, true)
+	_, err = testApp.SaveInventorySettings(ctx, b, app.InventorySettings{LeftHint: 5}, app.Actor{Type: "system"})
 	noErr(t, err)
 	return b
 }

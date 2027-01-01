@@ -153,6 +153,47 @@ func WebCheck(web string) []string {
 			}
 		}
 	}
+	// 3c. the advanced features (docs/MERCHANT_FEATURES_DESIGN.md §9): every
+	// entry on a page of a feature (web/src/features.ts PAGES) says that
+	// feature, one on a basic page may name the feature of the part it is
+	// about, and every feature named is one of the features page (gj.d.<key>)
+	if f, err := os.ReadFile(filepath.Join(src, "features.ts")); err != nil {
+		add("features.ts: %v", err)
+	} else {
+		pages := FeaturePages(string(f))
+		if len(pages) == 0 {
+			add("features.ts: no PAGES found")
+		}
+		for _, fp := range pages {
+			if !known[fp[0]] {
+				add("features.ts: %s is not a route of the router", fp[0])
+			}
+			if !keys["gj.d."+fp[1]] {
+				add("features.ts %s: %q is not a feature of the features page (gj.d.%s)", fp[0], fp[1], fp[1])
+			}
+		}
+		for _, s := range sides {
+			for _, e := range s.Entries {
+				if s.Side != "merchant" {
+					if e.Feature != "" {
+						add("%s: feature %q on the %s side, which has no advanced features", e.ID, e.Feature, s.Side)
+					}
+					continue
+				}
+				path := e.Page
+				if path == "" {
+					path = e.Route
+				}
+				want := PageFeature(pages, path)
+				switch {
+				case want != "" && e.Feature != want:
+					add("%s: page %s belongs to the feature %q: say \"feature\": %q", e.ID, path, want, want)
+				case e.Feature != "" && !keys["gj.d."+e.Feature]:
+					add("%s: feature %q is not a feature of the features page (gj.d.%s)", e.ID, e.Feature, e.Feature)
+				}
+			}
+		}
+	}
 	// 4. the opening guide's tips are how-tos of the merchant side (web/src/guide.ts)
 	if g, err := os.ReadFile(filepath.Join(src, "guide.ts")); err != nil {
 		add("guide.ts: %v", err)
@@ -191,6 +232,39 @@ func WebCheck(web string) []string {
 	}
 	sort.Strings(bad)
 	return bad
+}
+
+// featurePagesRe: web/src/features.ts's PAGES, the pages of the features
+var (
+	featurePagesRe = regexp.MustCompile(`(?s)const PAGES: \[string, string\]\[\] = \[(.*?)\n\]`)
+	featurePageRe  = regexp.MustCompile(`\['(/[^']*)', '([a-z_]+)'\]`)
+)
+
+// FeaturePages reads web/src/features.ts's PAGES: [page, feature key].
+func FeaturePages(src string) [][2]string {
+	m := featurePagesRe.FindStringSubmatch(src)
+	if m == nil {
+		return nil
+	}
+	var out [][2]string
+	for _, p := range featurePageRe.FindAllStringSubmatch(m[1], -1) {
+		out = append(out, [2]string{p[1], p[2]})
+	}
+	return out
+}
+
+// PageFeature is features.ts's pageFeature: the feature of the page path
+// (or a page under it), "" for a basic page.
+func PageFeature(pages [][2]string, path string) string {
+	if i := strings.IndexAny(path, "?#"); i >= 0 {
+		path = path[:i]
+	}
+	for _, p := range pages {
+		if path == p[0] || strings.HasPrefix(path, p[0]+"/") {
+			return p[1]
+		}
+	}
+	return ""
 }
 
 // quietRe: the routes of web/src/help/quiet.ts's QUIET = [ ... ]

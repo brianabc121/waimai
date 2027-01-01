@@ -182,7 +182,10 @@ func seedStock(ctx context.Context, a *app.App, bid int64, tpls map[string]int64
 	five, many := int64(5), int64(500)
 	must(a.SaveItemStock(ctx, bid, bento, app.ItemStockInput{Mode: "count", Qty: &five, RefillTo: &five}, sys))
 	must(a.SaveItemStock(ctx, bid, water, app.ItemStockInput{Mode: "count", Qty: &many}, sys))
-	_, err := a.SaveInventorySettings(ctx, bid, app.InventorySettings{Enabled: true, LeftHint: 5}, sys)
+	// 库存 is a feature (docs/MERCHANT_FEATURES_DESIGN.md F17)
+	_, err := a.SetFeature(ctx, &app.User{}, bid, "stock", true)
+	must(err)
+	_, err = a.SaveInventorySettings(ctx, bid, app.InventorySettings{LeftHint: 5}, sys)
 	must(err)
 	const g = 1000 // a gram, a millilitre, a piece in thousandths
 	mk := func(class, name, unit string, units []app.StockUnit, parts []app.StockPart, batch int64) int64 {
@@ -295,12 +298,15 @@ func seedStore(ctx context.Context, a *app.App, slug, name, nameEn, owner string
 		TaxRateBP: 1200, TaxInclusive: true, ServiceChargeBP: 0, PackagingFee: 1000,
 		AcceptTimeoutMinutes: 10, DeliveryEnabled: true, PickupEnabled: true,
 		OpenTime: "00:00", CloseTime: "00:00", NotifySMS: true,
-		SchedulingEnabled: boolp(true), PrepMinutes: 30,
-		Notice: strp("有任何问题请联系门店，我们会第一时间为您解决。满 ₱500 免配送费，欢迎下单评价！"),
-		Intro:  strp(name + "，现点现做的台式小吃和饮品。"),
+		PrepMinutes: 30,
+		Notice:      strp("有任何问题请联系门店，我们会第一时间为您解决。满 ₱500 免配送费，欢迎下单评价！"),
+		Intro:       strp(name + "，现点现做的台式小吃和饮品。"),
 		// the address form asks for these two besides the phone
 		ContactFields: &[]string{"wechat", "telegram"},
 	})
+	must(err)
+	// 预约单 is a feature (docs/MERCHANT_FEATURES_DESIGN.md F4)
+	_, err = a.SetFeature(ctx, &app.User{}, bid, "scheduled", true)
 	must(err)
 
 	// The store is on the map and its delivery areas are drawn: the area of a

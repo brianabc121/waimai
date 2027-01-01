@@ -88,6 +88,21 @@ func TestEverySideLoads(t *testing.T) {
 }
 
 // The checks catch what they are there for: a test of the test.
+// the pages of the advanced features, as web/src/features.ts says them
+func TestFeaturePagesRead(t *testing.T) {
+	src := "const PAGES: [string, string][] = [\n  ['/merchant/stock', 'stock'], ['/merchant/staff/roles', 'roles'],\n  ['/merchant/queue', 'queue'],\n]\nconst X = [['/merchant/menu', 'menu']]"
+	pages := FeaturePages(src)
+	if len(pages) != 3 {
+		t.Fatalf("pages %v", pages)
+	}
+	for path, want := range map[string]string{"/merchant/stock": "stock", "/merchant/stock/counts?x=1": "stock", "/merchant/stocks": "",
+		"/merchant/staff/roles#a": "roles", "/merchant/staff": "", "/merchant/menu": "", "": ""} {
+		if got := PageFeature(pages, path); got != want {
+			t.Errorf("%s: %q, want %q", path, got, want)
+		}
+	}
+}
+
 func TestCheckCatches(t *testing.T) {
 	ok := Entry{ID: "m.p.menu", Kind: KPage, Label: "menu_admin", Page: "/merchant/menu",
 		Words: map[string][]string{"zh": {"商品", "上架", "改价格"}, "en": {"items", "publish", "price"}}}

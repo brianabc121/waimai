@@ -15,7 +15,8 @@ func TestStockReceiveCheckOverHTTP(t *testing.T) {
 	owner := login(t, f.owner)
 	base := fmt.Sprintf("/merchant/branches/%d", f.branchID)
 	work := fmt.Sprintf("/work/branches/%d", f.branchID)
-	owner.want(200, "", "PUT", base+"/stock/settings", map[string]any{"enabled": true, "left_hint": 5})
+	owner.want(200, "", "POST", base+"/features/stock", map[string]any{"on": true})
+	owner.want(200, "", "PUT", base+"/stock/settings", map[string]any{"left_hint": 5})
 	milk := owner.want(200, "", "POST", base+"/stock/items", map[string]any{"class": "raw", "name": uniq("t-鲜奶"), "unit": "ml"})
 	cups := owner.want(200, "", "POST", base+"/stock/items", map[string]any{"class": "raw", "name": uniq("t-杯子"), "unit": "pc"})
 	cash := owner.want(200, "", "POST", base+"/stock/suppliers", map[string]any{"name": uniq("t-菜市场"), "terms": "cash"})
@@ -24,7 +25,8 @@ func TestStockReceiveCheckOverHTTP(t *testing.T) {
 	if r := owner.want(200, "", "GET", base+"/stock/settings", nil)["reject_reasons"].([]any); len(r) != 4 || r[0] != "broken" {
 		t.Fatalf("the reasons to refuse: %v", r)
 	}
-	owner.want(200, "", "PUT", base+"/stock/settings", map[string]any{"enabled": true, "left_hint": 5,
+	owner.want(200, "", "POST", base+"/features/stock", map[string]any{"on": true})
+	owner.want(200, "", "PUT", base+"/stock/settings", map[string]any{"left_hint": 5,
 		"reject_reasons": []string{" 漏了 ", "broken", "漏了", ""}})
 	if r := owner.want(200, "", "GET", base+"/stock/settings", nil)["reject_reasons"].([]any); len(r) != 2 || r[0] != "漏了" || r[1] != "broken" {
 		t.Fatalf("the store's reasons: %v", r)
@@ -148,7 +150,8 @@ func TestStockReceiptsPageOverHTTP(t *testing.T) {
 	f := newFixture(t)
 	owner := login(t, f.owner)
 	base := fmt.Sprintf("/merchant/branches/%d", f.branchID)
-	owner.want(200, "", "PUT", base+"/stock/settings", map[string]any{"enabled": true, "left_hint": 5})
+	owner.want(200, "", "POST", base+"/features/stock", map[string]any{"on": true})
+	owner.want(200, "", "PUT", base+"/stock/settings", map[string]any{"left_hint": 5})
 	milk := owner.want(200, "", "POST", base+"/stock/items", map[string]any{"class": "raw", "name": uniq("t-鲜奶"), "unit": "ml"})
 	dairy := owner.want(200, "", "POST", base+"/stock/suppliers", map[string]any{"name": uniq("t-乳业"), "terms": "month", "terms_days": 30})
 	jpeg := append([]byte{0xFF, 0xD8, 0xFF, 0xE0}, bytes.Repeat([]byte{8}, 2000)...)

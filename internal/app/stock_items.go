@@ -137,9 +137,10 @@ func (a *App) InventorySettings(ctx context.Context, branchID int64) (InventoryS
 	return inventorySettings(ctx, a.DB, branchID)
 }
 
-// SaveInventorySettings turns inventory on or off and sets the hint. Turned
-// on the first time, the merchant gets the starter categories and stock
-// items of its kind of store (§19), in the store's language.
+// SaveInventorySettings sets the hint and the rest of 库存设置. Whether the
+// store keeps stock is a feature, switched on the 进阶功能 page only (F17 of
+// docs/MERCHANT_FEATURES_DESIGN.md): Enabled is not read; turned on the
+// first time, the starter categories and stock items come (stockOn).
 func (a *App) SaveInventorySettings(ctx context.Context, branchID int64, in InventorySettings, actor Actor) (InventorySettings, error) {
 	if in.LeftHint < 0 || in.LeftHint > 99 {
 		return InventorySettings{}, ErrValidation("left_hint is 0 to 99")
@@ -217,12 +218,6 @@ func (a *App) SaveInventorySettings(ctx context.Context, branchID int64, in Inve
 				waste_approve=COALESCE($7, inventory_settings.waste_approve), price_alert=COALESCE($8, inventory_settings.price_alert),
 				reject_reasons = CASE WHEN $9::text[] IS NULL THEN inventory_settings.reject_reasons ELSE NULLIF($9::text[], '{}') END`,
 			branchID, in.LeftHint, nullID(actor.ID), ex, in.CountAmount, in.CountPct, in.WasteApprove, in.PriceAlert, reasons); err != nil {
-			return err
-		}
-		// turned on, the starter stock items the first time and the head
-		// office's recipes (stockOn); turned off, not while a count or a
-		// transfer is open (GJ6)
-		if err := a.switchFeature(ctx, tx, branchID, "stock", in.Enabled, actor.ID, "owner"); err != nil {
 			return err
 		}
 		return branchChanged(ctx, tx, branchID)

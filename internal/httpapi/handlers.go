@@ -52,7 +52,7 @@ func (s *Server) storefront(c *gin.Context) {
 	// ?channel=qr|ipad: the table's menu and tablet are drawn with their own
 	// template (docs/STORE_THEME_DESIGN.md §11)
 	if ch := c.Query("channel"); ch != "" && ch != "delivery" {
-		if sf.Theme, err = s.App.StoreThemeFor(c, sf.Branch.ID, sf.Brand, ch); err != nil {
+		if sf.Theme, err = s.App.StoreThemeAt(c, sf.Branch, sf.Brand, ch); err != nil {
 			fail(c, err)
 			return
 		}
@@ -1598,7 +1598,6 @@ func (s *Server) saveSettings(c *gin.Context) {
 	if !bind(c, &in) {
 		return
 	}
-	in.ActorID = currentUser(c).ID
 	b, err := s.App.SaveSettings(c, bid, in)
 	if err != nil {
 		fail(c, err)

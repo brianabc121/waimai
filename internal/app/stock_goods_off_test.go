@@ -106,7 +106,8 @@ func TestStockGoodsUsingAndOff(t *testing.T) {
 	}
 
 	// inventory off: recipes are not taken, so only what is sold by the piece
-	_, err = a.SaveInventorySettings(ctx, s.branchID, app.InventorySettings{Enabled: false, LeftHint: 5}, sys)
+	switchStock(t, s.branchID, false)
+	_, err = a.SaveInventorySettings(ctx, s.branchID, app.InventorySettings{LeftHint: 5}, sys)
 	noErr(t, err)
 	if _, order := s.goodsUsing(t, "straw", "coconut"); len(order) != 1 || order[0] != "椰子水" {
 		t.Fatalf("inventory off: %v", order)

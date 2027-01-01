@@ -324,8 +324,7 @@ func TestRiderVerifyNotPacked(t *testing.T) {
 func TestRiderVerifyOff(t *testing.T) {
 	a, ctx := need(t), context.Background()
 	s := newStore(t, true)
-	off := false
-	noErr(t, a.SetDispatchSettings(ctx, s.branchID, app.DispatchSettingsInput{HandoffCheck: &off}, s.staff))
+	switchCheck(t, s.branchID, false)
 	o, cid := s.secretOrder(t, s.rider1)
 	checked(t, "given is gone", o.ID)
 	if o.FulfillmentStatus != "out_for_delivery" || o.Delivery.Status != "picked_up" {
@@ -482,8 +481,7 @@ func TestPricingSamplePSS22_GivenGoesRight(t *testing.T) {
 	_, err = a.UnassignRider(ctx, oe.ID, p.staff)
 	noErr(t, err)
 	sees("E taken off Jun", 60000, 0, 0, "unpaid", "awaiting_handoff")
-	off := false
-	noErr(t, a.SetDispatchSettings(ctx, p.branchID, app.DispatchSettingsInput{HandoffCheck: &off}, p.staff))
+	switchCheck(t, p.branchID, false)
 	given, err = a.AssignRider(ctx, oe.ID, p.rider1, p.staff)
 	noErr(t, err)
 	sees("E given where nothing is checked", 30000, 30000, 0, "unpaid", "out_for_delivery")

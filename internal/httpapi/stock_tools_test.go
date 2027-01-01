@@ -53,7 +53,8 @@ func TestStockToolsOverHTTP(t *testing.T) {
 	admin.want(404, "NOT_FOUND", "DELETE", "/admin/stock-templates/"+id, nil)
 
 	// reading a note: who takes goods in; off here (no picture model)
-	owner.want(200, "", "PUT", base+"/stock/settings", map[string]any{"enabled": true, "left_hint": 5})
+	owner.want(200, "", "POST", base+"/features/stock", map[string]any{"on": true})
+	owner.want(200, "", "PUT", base+"/stock/settings", map[string]any{"left_hint": 5})
 	if ov := owner.want(200, "", "GET", base+"/stock", nil); ov["invoice_read"] != false {
 		t.Fatalf("a note can be read with no picture model: %v", ov["invoice_read"])
 	}

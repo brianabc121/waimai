@@ -1044,13 +1044,11 @@ func setTripMaxTx(ctx context.Context, tx pgx.Tx, branchID int64, n int, actor A
 
 // DispatchSettingsInput is the owner's settings of the dispatch desk, any
 // of them: the most orders a trip holds before the desk warns (Q6), what
-// each level of busy adds (Q14), whether the ticket is checked.
+// each level of busy adds (Q14). Whether the ticket is checked is a feature,
+// switched on the 进阶功能 page only (F7 of docs/MERCHANT_FEATURES_DESIGN.md).
 type DispatchSettingsInput struct {
 	TripMax     *int  `json:"trip_max"`
 	BusyMinutes []int `json:"busy_minutes"`
-	// HandoffCheck: the ticket is checked before a delivery leaves
-	// (docs/HANDOFF_CHECK_DESIGN.md Q2).
-	HandoffCheck *bool `json:"handoff_check"`
 	// FailWait and FailRemind: the wait at the door, 3–30 minutes, and the
 	// reminder of a failed delivery, 5–60 (docs/DELIVERY_FAIL_DESIGN.md §6).
 	FailWait   *int `json:"fail_wait"`
@@ -1064,8 +1062,8 @@ type DispatchSettingsInput struct {
 // checked before any is written, so a refusal leaves every one as it was
 // (review 4985cb9 C-2).
 func (a *App) SetDispatchSettings(ctx context.Context, branchID int64, in DispatchSettingsInput, actor Actor) error {
-	if in.TripMax == nil && in.BusyMinutes == nil && in.HandoffCheck == nil && in.FailWait == nil && in.FailRemind == nil && in.SwapRemind == nil {
-		return ErrValidation("say trip_max, busy_minutes, handoff_check, fail_wait, fail_remind or swap_remind")
+	if in.TripMax == nil && in.BusyMinutes == nil && in.FailWait == nil && in.FailRemind == nil && in.SwapRemind == nil {
+		return ErrValidation("say trip_max, busy_minutes, fail_wait, fail_remind or swap_remind")
 	}
 	if n := in.SwapRemind; n != nil && (*n < SwapRemindMin || *n > SwapRemindMax) {
 		return ErrValidation(fmt.Sprintf("remind every %d to %d minutes", SwapRemindMin, SwapRemindMax))
@@ -1086,11 +1084,6 @@ func (a *App) SetDispatchSettings(ctx context.Context, branchID int64, in Dispat
 	return a.inTx(ctx, func(tx pgx.Tx) error {
 		if in.TripMax != nil {
 			if err := setTripMaxTx(ctx, tx, branchID, *in.TripMax, actor); err != nil {
-				return err
-			}
-		}
-		if in.HandoffCheck != nil {
-			if err := a.setHandoffCheckTx(ctx, tx, branchID, *in.HandoffCheck, actor); err != nil {
 				return err
 			}
 		}

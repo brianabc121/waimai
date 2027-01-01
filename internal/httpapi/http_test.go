@@ -947,7 +947,8 @@ func TestImportAndScheduleOverHTTP(t *testing.T) {
 	anon.want(422, "SCHEDULE_INVALID", "POST", "/stores/"+f1.slug+"/quotes", quote)
 	owner.want(200, "", "PUT", "/merchant/branches/"+b1+"/settings", map[string]any{"name": "H", "accept_timeout_minutes": 10,
 		"delivery_enabled": true, "pickup_enabled": true, "open_time": "00:00", "close_time": "00:00",
-		"scheduling_enabled": true, "prep_minutes": 45})
+		"prep_minutes": 45})
+	owner.want(200, "", "POST", "/merchant/branches/"+b1+"/features/scheduled", map[string]any{"on": true})
 	sf := anon.want(200, "", "GET", "/stores/"+f1.slug, nil)
 	slots := sf["slots"].([]any)
 	if len(slots) == 0 {

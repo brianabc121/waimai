@@ -13,7 +13,8 @@ func TestStockSellOverHTTP(t *testing.T) {
 	owner := login(t, f.owner)
 	desk := login(t, f.cashier)
 	base := fmt.Sprintf("/merchant/branches/%d", f.branchID)
-	owner.want(200, "", "PUT", base+"/stock/settings", map[string]any{"enabled": true, "left_hint": 5})
+	owner.want(200, "", "POST", base+"/features/stock", map[string]any{"on": true})
+	owner.want(200, "", "PUT", base+"/stock/settings", map[string]any{"left_hint": 5})
 
 	// who manages stock only
 	desk.want(403, "FORBIDDEN", "GET", base+"/stock/sell-goods?q=tea", nil)
@@ -60,7 +61,8 @@ func TestStockGoodsOffOverHTTP(t *testing.T) {
 	f := newFixture(t)
 	owner := login(t, f.owner)
 	base := fmt.Sprintf("/merchant/branches/%d", f.branchID)
-	owner.want(200, "", "PUT", base+"/stock/settings", map[string]any{"enabled": true, "left_hint": 5})
+	owner.want(200, "", "POST", base+"/features/stock", map[string]any{"on": true})
+	owner.want(200, "", "PUT", base+"/stock/settings", map[string]any{"left_hint": 5})
 	tab := owner.want(200, "", "PUT", fmt.Sprintf("%s/items/%d/stock", base, f.itemID), map[string]any{"mode": "count", "qty": 4})
 	sid := fmt.Sprint(tab["stock_item_id"])
 

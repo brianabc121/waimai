@@ -1246,3 +1246,6 @@ var (
 
 // SchemeAddedElsewhere is the same of one scheme by its name.
 func SchemeAddedElsewhere(theme, key string) bool { return schemeAddedElsewhere(theme, key) }
+
+// FeatureHidden is featureHidden: what the platform has closed to every store.
+func (a *App) FeatureHidden() []string { return a.featureHidden() }

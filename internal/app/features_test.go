@@ -31,9 +31,11 @@ func TestFeaturesOfASignedUpStore(t *testing.T) {
 	// a tea shop that delivers: 7 of 点单和订单, 5 of 配送, 6 of 员工 (申请审批、
 	// 班次 come later, 业绩提成 is a service store's), 库存, 3 of 会员和营销
 	// (the rest touch money), 5 of 广场, 5 of 店铺和接入
+	// 消息助手 only while the platform's switch is on (F34)
+	all := 32 - len(a.FeatureHidden())
 	f, err := a.FeaturesOf(ctx, bid)
 	noErr(t, err)
-	if f.Total != 32 || f.On != 0 || len(f.Log) != 0 {
+	if f.Total != all || f.On != 0 || len(f.Log) != 0 {
 		t.Fatalf("a new store has %d of %d on, %d switches", f.On, f.Total, len(f.Log))
 	}
 	if !slices.Equal(f.Groups, []string{"order", "delivery", "staff", "stock", "members", "plaza", "store"}) {
@@ -47,7 +49,7 @@ func TestFeaturesOfASignedUpStore(t *testing.T) {
 		wantCode(t, err, "NOT_FOUND")
 	}
 	r := out.User.Roles[0]
-	if r.Features == nil || r.Features.Total != 32 || r.Features.On != 0 || len(r.Features.Off) != 32 ||
+	if r.Features == nil || r.Features.Total != all || r.Features.On != 0 || len(r.Features.Off) != all ||
 		!slices.Contains(r.Features.Off, "handoff_check") || !slices.Contains(r.Features.Off, "members") {
 		t.Fatalf("the sign-in says %+v", r.Features)
 	}
@@ -134,7 +136,8 @@ func TestFeaturesOfAStoreMadeBefore(t *testing.T) {
 	owner := hireOwner(t, s)
 	f, err := a.FeaturesOf(ctx, s.branchID)
 	noErr(t, err)
-	if f.Total != 32 || f.On != 29 {
+	all := 32 - len(a.FeatureHidden())
+	if f.Total != all || f.On != all-3 {
 		t.Fatalf("%d of %d on", f.On, f.Total)
 	}
 	for _, k := range []string{"stock", "scheduled", "meet_spot"} {
@@ -142,7 +145,7 @@ func TestFeaturesOfAStoreMadeBefore(t *testing.T) {
 			t.Fatalf("%s is on", k)
 		}
 	}
-	if r := owner.Roles[0].Features; r == nil || r.On != 29 || !slices.Equal(r.Off, []string{"scheduled", "stock", "meet_spot"}) {
+	if r := owner.Roles[0].Features; r == nil || r.On != all-3 || !slices.Equal(r.Off, []string{"scheduled", "stock", "meet_spot"}) {
 		t.Fatalf("the sign-in says %+v", r)
 	}
 	// 见面点 only where the store is on the map
@@ -191,13 +194,6 @@ func TestFeaturesOfAStoreMadeBefore(t *testing.T) {
 	if len(c.Blocks) != 1 || c.Blocks[0].Kind != "stock_counts" || !slices.Equal(c.Blocks[0].Items, []string{"PD-0108"}) {
 		t.Fatalf("stock %+v", c)
 	}
-	// the inventory page's switch waits the same
-	inv, err := a.InventorySettings(ctx, s.branchID)
-	noErr(t, err)
-	inv.Enabled = false
-	_, err = a.SaveInventorySettings(ctx, s.branchID, inv, app.Actor{Type: "staff", ID: owner.ID})
-	wantCode(t, err, "FEATURE_IN_USE")
-
 	// what the head office set, the store cannot switch (GJ16)
 	_, err = a.DB.Exec(ctx, `INSERT INTO branch_features (branch_id, feature, enabled, locked, source) VALUES ($1, 'queue', true, true, 'hq')`, s.branchID)
 	noErr(t, err)

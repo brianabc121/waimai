@@ -102,8 +102,12 @@ func seedMall(ctx context.Context, a *app.App) {
 		_, err = a.SaveSettings(ctx, bid, app.SettingsInput{Name: s.name, NameEn: s.en, Address: address, Phone: "+63 2 8123 4567",
 			TaxRateBP: 1200, TaxInclusive: true, PackagingFee: 500, AcceptTimeoutMinutes: 10,
 			DeliveryEnabled: !s.pickupOnly, PickupEnabled: true, OpenTime: open, CloseTime: cls, NotifySMS: true,
-			SchedulingEnabled: boolp(s.open != ""), PrepMinutes: 30, Intro: strp(s.tagline)})
+			PrepMinutes: 30, Intro: strp(s.tagline)})
 		must(err)
+		if s.open != "" {
+			_, err = a.SetFeature(ctx, &app.User{}, bid, "scheduled", true)
+			must(err)
+		}
 		_, err = a.SaveLocation(ctx, bid, app.LocationInput{Lat: s.lat, Lng: s.lng, Address: address,
 			Region: &app.Region{CountryCode: "PH", Country: "Philippines", Province: "Metro Manila", City: s.city, District: s.district}})
 		must(err)

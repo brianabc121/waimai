@@ -97,6 +97,8 @@ export interface Reach { why: Why; perms: string[]; feature?: string }
 export interface Reachable {
   page?: string
   route?: string
+  // the advanced feature it belongs to (internal/help/help.go Entry.Feature)
+  feature?: string
   who?: { perm?: string[]; owner?: boolean; login?: boolean }
   for?: { kinds?: string[] }
 }
@@ -140,7 +142,7 @@ export function reach(side: string, e: Reachable): Reach {
   if (side !== 'merchant') return { why: '', perms: [] }
   if (path.startsWith('/merchant') || path === '/kitchen') {
     if (!kindShown(path) || KIND[path] && !KIND[path]()) return { why: 'kind', perms: [] }
-    const f = pageFeature(path)
+    const f = e.feature || pageFeature(path)
     if (f && featureNone(f)) return { why: 'kind', perms: [] }
     if (f && featureOff(f)) return { why: 'off', perms: [], feature: f }
     if (!permShown(path)) return { why: 'perm', perms: pagePerms(path) ?? [] }

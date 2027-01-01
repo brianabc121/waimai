@@ -17,7 +17,8 @@ func TestStockWasteOverHTTP(t *testing.T) {
 	desk := login(t, f.cashier)
 	base := fmt.Sprintf("/merchant/branches/%d", f.branchID)
 	work := fmt.Sprintf("/work/branches/%d", f.branchID)
-	owner.want(200, "", "PUT", base+"/stock/settings", map[string]any{"enabled": true, "left_hint": 5})
+	owner.want(200, "", "POST", base+"/features/stock", map[string]any{"on": true})
+	owner.want(200, "", "PUT", base+"/stock/settings", map[string]any{"left_hint": 5})
 	item := owner.want(200, "", "POST", base+"/stock/items", map[string]any{"class": "raw", "name": uniq("t-鲜奶"), "unit": "ml"})
 	// 2,000 ml at ₱0.10 a ml: 200.00
 	owner.want(200, "", "POST", base+"/stock/receipts", map[string]any{"supplier_name": "t",
@@ -101,7 +102,8 @@ func TestStockWasteOverHTTP(t *testing.T) {
 	level(1700000, 17000)
 
 	// the line at ₱50.00: 500 ml (50.00) is not over it, 600 ml and 700 ml wait
-	owner.want(200, "", "PUT", base+"/stock/settings", map[string]any{"enabled": true, "left_hint": 5, "waste_approve": 5000})
+	owner.want(200, "", "POST", base+"/features/stock", map[string]any{"on": true})
+	owner.want(200, "", "PUT", base+"/stock/settings", map[string]any{"left_hint": 5, "waste_approve": 5000})
 	at := kitchen.want(200, "", "POST", work+"/stock/wastes", milk(500, "botched"), "Idempotency-Key", uniq("w"))
 	w6 := kitchen.want(200, "", "POST", work+"/stock/wastes", milk(600, "botched"), "Idempotency-Key", uniq("w"))
 	w7 := kitchen.want(200, "", "POST", work+"/stock/wastes", milk(700, "botched"), "Idempotency-Key", uniq("w"))

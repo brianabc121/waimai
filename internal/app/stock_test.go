@@ -27,7 +27,8 @@ func stocked(t *testing.T) *stockStore {
 	s := &stockStore{store: newStore(t, false), ids: map[string]int64{}}
 	ctx, a := context.Background(), testApp
 	sys := app.Actor{Type: "system"}
-	_, err := a.SaveInventorySettings(ctx, s.branchID, app.InventorySettings{Enabled: true, LeftHint: 5}, sys)
+	switchStock(t, s.branchID, true)
+	_, err := a.SaveInventorySettings(ctx, s.branchID, app.InventorySettings{LeftHint: 5}, sys)
 	noErr(t, err)
 	mk := func(key, class, unit string, parts []app.StockPart, batch int64) {
 		id, err := a.SaveStockItem(ctx, s.branchID, 0, app.StockItemInput{Class: class, Name: "t-" + key, Unit: unit,
@@ -607,17 +608,28 @@ func TestStockStarter(t *testing.T) {
 	if before != pieces || pieces == 0 {
 		t.Fatalf("before stock is on: %d stock items, %d by the piece", before, pieces)
 	}
-	_, err := a.SaveInventorySettings(ctx, s.branchID, app.InventorySettings{Enabled: true, LeftHint: 5}, sys)
+	switchStock(t, s.branchID, true)
+	_, err := a.SaveInventorySettings(ctx, s.branchID, app.InventorySettings{LeftHint: 5}, sys)
 	noErr(t, err)
 	all, forItem, cats := count()
 	if forItem != pieces || all < pieces+5 || cats == 0 {
 		t.Fatalf("the starter set was not added: %d stock items, %d categories", all, cats)
 	}
 	for _, on := range []bool{false, true} {
-		_, err := a.SaveInventorySettings(ctx, s.branchID, app.InventorySettings{Enabled: on, LeftHint: 5}, sys)
+		switchStock(t, s.branchID, on)
+		_, err := a.SaveInventorySettings(ctx, s.branchID, app.InventorySettings{LeftHint: 5}, sys)
 		noErr(t, err)
 	}
 	if again, _, cats2 := count(); again != all || cats2 != cats {
 		t.Fatalf("turning it on again added more: %d → %d items, %d → %d categories", all, again, cats, cats2)
 	}
+}
+
+// switchStock turns 库存 on or off as the store's owner does on the 进阶功能
+// page (F17 of docs/MERCHANT_FEATURES_DESIGN.md): turned on the first time,
+// the starter stock items.
+func switchStock(t *testing.T, branchID int64, on bool) {
+	t.Helper()
+	_, err := testApp.SetFeature(context.Background(), &app.User{}, branchID, "stock", on)
+	noErr(t, err)
 }

@@ -383,6 +383,21 @@ func storeLook(ctx context.Context, q Querier, branchID, brandID int64, channel 
 	return l, whose, nil
 }
 
+// StoreThemeAt is StoreThemeFor the store as its guests see it: one with
+// 店铺装修 off shows the default template (F31 of
+// docs/MERCHANT_FEATURES_DESIGN.md), what it set up kept for when it is
+// turned on again.
+func (a *App) StoreThemeAt(ctx context.Context, b *Branch, brand *BrandRef, channel string) (*StoreTheme, error) {
+	if b.decor {
+		return a.StoreThemeFor(ctx, b.ID, brand, channel)
+	}
+	if err := validThemeChannel(channel); err != nil {
+		return nil, err
+	}
+	t := guestTheme(DefaultLook(channel), channel)
+	return &t, nil
+}
+
 // StoreThemeFor is what a guest's page on a channel is drawn with: the
 // store's, or a brand's of it (BrandRef.ID of a brand that is not the main one).
 func (a *App) StoreThemeFor(ctx context.Context, branchID int64, brand *BrandRef, channel string) (*StoreTheme, error) {

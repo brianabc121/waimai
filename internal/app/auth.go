@@ -278,7 +278,7 @@ func (a *App) loadUser(ctx context.Context, id int64) (*User, error) {
 			&r.HomesOnly, &modes, &r.Tables, &r.Classes, &r.stockTicked, &r.StockPayLimit, &locked, &off, &fresh); err != nil {
 			return nil, err
 		}
-		r.Features = roleFeatures(modes, off, fresh)
+		r.Features = roleFeatures(modes, off, fresh, a.featureHidden())
 		if locked {
 			feeLocked[r.MerchantID] = nil
 		}

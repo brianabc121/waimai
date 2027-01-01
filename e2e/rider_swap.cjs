@@ -90,7 +90,7 @@ await login(desk, 'owner1')
 const bid = String((await api(desk, 'GET', '/auth/me')).roles[0].branch_id)
 const board0 = await api(desk, 'GET', `/merchant/branches/${bid}/dispatch`)
 const checkWas = !!board0.handoff_check
-await api(desk, 'PUT', `/merchant/branches/${bid}/dispatch/settings`, { handoff_check: true })
+await api(desk, 'POST', `/merchant/branches/${bid}/features/handoff_check`, { on: true })
 const find = async no => (await api(desk, 'GET', `/merchant/branches/${bid}/orders`)).orders.find(x => x.public_no === no)
 let o = await find(orderNo)
 expect(o, `the desk sees ${orderNo}`)
@@ -286,7 +286,7 @@ await dl.locator(`${tid('dl-row')}[data-swapped=false]`).first().waitFor({ state
 await desk.screenshot({ path: `${SHOTS}/jj-11-delivered.png` })
 step(`${no2} delivered by ${r2.display_name}; 今天已送达 · 换过骑手 lists both`)
 
-await api(desk, 'PUT', `/merchant/branches/${bid}/dispatch/settings`, { handoff_check: checkWas })
+await api(desk, 'POST', `/merchant/branches/${bid}/features/handoff_check`, { on: checkWas })
 expect(!errors.length, 'page errors:\n' + errors.join('\n'))
 await browser.close()
 console.log('rider_swap: all good')

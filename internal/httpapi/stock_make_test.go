@@ -16,7 +16,8 @@ func TestStockMakeOverHTTP(t *testing.T) {
 	desk := login(t, f.cashier)
 	base := fmt.Sprintf("/merchant/branches/%d", f.branchID)
 	work := fmt.Sprintf("/work/branches/%d", f.branchID)
-	owner.want(200, "", "PUT", base+"/stock/settings", map[string]any{"enabled": true, "left_hint": 5})
+	owner.want(200, "", "POST", base+"/features/stock", map[string]any{"on": true})
+	owner.want(200, "", "PUT", base+"/stock/settings", map[string]any{"left_hint": 5})
 	rawName := uniq("t-生珍珠")
 	raw := owner.want(200, "", "POST", base+"/stock/items", map[string]any{"class": "raw", "name": rawName, "unit": "g"})
 	// 1,000 g at ₱0.12 a gram

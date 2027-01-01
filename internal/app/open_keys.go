@@ -885,10 +885,13 @@ func (a *App) openCallerOf(ctx context.Context, k *OpenKey) (*OpenCaller, error)
 	}
 	c := &OpenCaller{Key: k}
 	u := &User{ID: k.UserID, DisplayName: "接口：" + k.Name, Entry: EntryAPI, Roles: []BranchRole{}}
-	rows, err := a.DB.Query(ctx, `SELECT b.id, b.name, b.merchant_id, b.slug, b.currency, upper(b.country_code), b.timezone, m.name
+	// the features off, whose writes the key is refused as the back office
+	// is (docs/MERCHANT_FEATURES_DESIGN.md GJ8)
+	rows, err := a.DB.Query(ctx, `SELECT b.id, b.name, b.merchant_id, b.slug, b.currency, upper(b.country_code), b.timezone, m.name,
+		b.service_modes, ARRAY(SELECT f FROM unnest($3::text[]) f WHERE NOT feature_on(b.id, f))
 		FROM branches b JOIN merchants m ON m.id = b.merchant_id
 		WHERE b.merchant_id=$1 AND b.deleted_at IS NULL AND m.deleted_at IS NULL AND b.id = ANY($2)
-		ORDER BY b.id`, k.MerchantID, k.Reach)
+		ORDER BY b.id`, k.MerchantID, k.Reach, switchableKeys())
 	if err != nil {
 		return nil, err
 	}
@@ -896,9 +899,12 @@ func (a *App) openCallerOf(ctx context.Context, k *OpenKey) (*OpenCaller, error)
 	for rows.Next() {
 		r := BranchRole{Role: RoleAPI, Posts: []Post{}, Brands: []BrandRef{}, Perms: k.Perms, StockActs: []string{}}
 		var tz string
-		if err := rows.Scan(&r.BranchID, &r.BranchName, &r.MerchantID, &r.Slug, &r.Currency, &r.Country, &tz, &c.MerchantName); err != nil {
+		var modes, off []string
+		if err := rows.Scan(&r.BranchID, &r.BranchName, &r.MerchantID, &r.Slug, &r.Currency, &r.Country, &tz, &c.MerchantName,
+			&modes, &off); err != nil {
 			return nil, err
 		}
+		r.Features = roleFeatures(modes, off, nil, a.featureHidden())
 		if c.Timezone == "" {
 			c.Timezone = tz
 		}

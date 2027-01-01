@@ -50,8 +50,6 @@ func (s *Server) marketRoutes(api, auth, admin *gin.RouterGroup) {
 	api.POST("/market/reviews/:id/report", s.limit(s.reportLimit), s.reportReview)
 	api.POST("/customer/market/fill", w, s.fillListing)
 
-	auth.PUT("/merchant/branches/:bid/meet-spot", s.setMeetSpot)
-
 	admin.POST("/community/people/:id/market-off", s.marketOffCustomer)
 	admin.POST("/community/people/:id/market-on", s.marketOnCustomer)
 }
@@ -451,17 +449,6 @@ func (s *Server) fillListing(c *gin.Context) {
 	}
 	out, err := s.App.FillListing(c, cu.ID, in)
 	reply(c, out, err)
-}
-
-func (s *Server) setMeetSpot(c *gin.Context) {
-	bid, ok := branchScope(c, pSettings)
-	var in struct {
-		On bool `json:"on"`
-	}
-	if !ok || !bind(c, &in) {
-		return
-	}
-	reply(c, gin.H{"meet_spot": in.On}, s.App.SetMeetSpot(c, bid, currentUser(c).ID, in.On))
 }
 
 // listingThread is a second-hand conversation of the customer who asks.

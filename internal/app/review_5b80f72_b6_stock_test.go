@@ -16,7 +16,7 @@ func TestReviewB6StockSettingsKept(t *testing.T) {
 	ctx, a := context.Background(), testApp
 	was, err := a.InventorySettings(ctx, b.branchID)
 	noErr(t, err)
-	was.Enabled, was.LeftHint = true, 5
+	was.LeftHint = 5
 	was.TakeoutExtras = []app.StockPart{{StockItemID: b.ids["milk"], Qty: 10 * milli}}
 	_, err = a.SaveInventorySettings(ctx, b.branchID, was, b.oa)
 	noErr(t, err)
