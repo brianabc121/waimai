@@ -1,6 +1,7 @@
-// Work shifts in a real browser (docs/SHIFT_DESIGN.md §4): the owner switches
-// shifts on in the settings, sets the times, sees what cannot be saved and
-// when a change starts; the back office shows the running shift.
+// Work shifts in a real browser (docs/SHIFT_DESIGN.md §4): the owner turns
+// 班次 on on the features page (docs/MERCHANT_FEATURES_DESIGN.md F14), sets
+// the times in the settings, sees what cannot be saved and when a change
+// starts; the back office shows the running shift.
 // Usage: BASE_URL=http://localhost:8080 node e2e/workshifts.cjs   (needs seed data)
 const { chromium } = require('playwright')
 const { mkdirSync } = require('node:fs')
@@ -25,9 +26,27 @@ await owner.fill('input[type=password]', 'demo1234')
 await owner.click('button.primary')
 await owner.waitForURL(u => !/\/login$/.test(u.pathname))
 
+const bid = await owner.evaluate(() => Number(localStorage.getItem('branch_id') || 0))
+const api = (method, path, body) => owner.evaluate(async ([m, u, b]) => {
+  const r = await fetch('/api/v1' + u, { method: m, headers: { 'X-Requested-With': 'e2e', 'X-Session': 'staff', 'Content-Type': 'application/json' }, body: b ? JSON.stringify(b) : undefined })
+  return { status: r.status, body: await r.json().catch(() => ({})) }
+}, [method, path, body])
+const feature = async (on) => {
+  const r = await api('POST', `/merchant/branches/${bid}/features/work_shifts`, { on })
+  expect(r.status === 200, `班次 ${on ? 'on' : 'off'}: ` + JSON.stringify(r))
+}
+
+// off, the settings have no 班次; turned on, the card asks for the times
+await owner.goto(BASE + '/merchant/settings?lang=zh')
+await owner.locator('#set-pay').waitFor()
+expect(await owner.locator('[data-testid=work-shifts]').count() === 0, 'no 班次 in the settings while it is off')
+await feature(true)
 await owner.goto(BASE + '/merchant/settings?lang=zh')
 const card = owner.locator('[data-testid=work-shifts]')
 await card.waitFor()
+await card.locator('[data-testid=ws-first]').waitFor()
+expect(await card.locator('[data-testid=ws-on]').count() === 0, 'the card has no switch of its own')
+step('班次 is turned on on the features page; the settings card then asks for the times')
 await card.scrollIntoViewIfNeeded()
 const check = () => card.locator('[data-testid=ws-check]').innerText()
 const save = async (says) => {
@@ -40,7 +59,6 @@ const save = async (says) => {
 }
 
 // three shifts round the clock
-await card.locator('[data-testid=ws-on]').check()
 await card.locator('[data-testid=ws-preset-3]').click()
 expect((await check()).includes('24 小时都有班'), 'three shifts cover the day: ' + await check())
 expect(await card.locator('[data-testid=ws-bar] > div').count() === 3, 'the bar has three blocks')
@@ -55,8 +73,8 @@ expect(await owner.locator('[data-testid=ws-confirm]').count() === 0, 'nothing i
 step('overlapping shifts cannot be saved')
 
 await card.locator('[data-testid=ws-preset-3]').click()
-await save()
-expect((await card.locator('[data-testid=ws-state]').innerText()).includes('已开启'), 'the card says on')
+await save('现在这个班次日')
+expect(await card.locator('[data-testid=ws-first]').count() === 0, 'the times are set')
 await owner.waitForSelector('[data-testid=nav-shift]')
 const nav = await owner.locator('[data-testid=nav-shift]').innerText()
 expect(/早班|中班|晚班/.test(nav), 'the side bar shows the running shift: ' + nav)
@@ -84,8 +102,10 @@ step('the saved version is what the owner edits next')
 
 // Finance → shift report: the day with its shifts side by side, one shift's
 // details, the period with its chart, and the Excel file
-await owner.click('[data-testid=nav-fin]').catch(() => {})
-await owner.locator('[data-testid=nav-shifts]').waitFor()
+// 班次 just turned on: its group is open with 新 on the report
+const fin = owner.locator('[data-testid=nav-fin]')
+if (await fin.getAttribute('aria-expanded') !== 'true') await fin.click()
+await owner.locator('[data-testid=nav-shifts] .navnew').waitFor()
 await owner.goto(BASE + '/merchant/shifts?lang=zh')
 const table = owner.locator('[data-testid=wr-table]')
 await table.waitFor()
@@ -150,12 +170,33 @@ await owner.goto(BASE + '/merchant/settings?lang=zh')
 await card.waitFor()
 await card.locator('[data-testid=ws-row-1]').waitFor()
 
-// tidy up: off again, so that the other browser tests see the store as it was
-await card.locator('[data-testid=ws-on]').uncheck()
-await save('关闭')
-expect((await card.locator('[data-testid=ws-state]').innerText()).includes('未开启'), 'the card says off')
-expect((await card.locator('[data-testid=ws-pending]').innerText()).includes('关闭'), 'the end is announced')
-step('shifts are switched off from the next shift day')
+// tidy up: off again, so that the other browser tests see the store as it
+// was. The day's counting has begun, so a shift that ended without its
+// count is named first (which ones depends on the hour); counted, it turns
+// off: the shifts end with the next shift day, the pages hide at once
+let offRes = await api('POST', `/merchant/branches/${bid}/features/work_shifts`, { on: false })
+if (offRes.status === 409) {
+  const left = offRes.body.error?.details?.blocks?.find(b => b.kind === 'shift_counts_left')
+  expect(left && left.count > 0 && left.items.length === left.count, '班次 is held by the counts left only: ' + JSON.stringify(offRes.body))
+  for (const it of left.items) {
+    const [day, name] = [it.slice(0, 10), it.slice(11)]
+    const sheet = (await api('GET', `/merchant/branches/${bid}/shift-count?day=${day}`)).body.sheet
+    const sh = sheet.shifts.find(x => x.name === name)
+    expect(sh && !sh.count, `the shift left is on its sheet: ${it}`)
+    const put = await api('PUT', `/merchant/branches/${bid}/shift-count`, { day, shift_id: sh.id, counted: sh.expected, note: '' })
+    expect(put.status === 200, 'counted: ' + JSON.stringify(put))
+  }
+  step('班次 is not turned off while a shift of the day begun is not counted: ' + left.items.join(', '))
+  offRes = await api('POST', `/merchant/branches/${bid}/features/work_shifts`, { on: false })
+}
+expect(offRes.status === 200, '班次 off: ' + JSON.stringify(offRes))
+await owner.goto(BASE + '/merchant/settings?lang=zh')
+await owner.locator('#set-pay').waitFor()
+expect(await owner.locator('[data-testid=work-shifts]').count() === 0, 'the card is hidden')
+expect(await owner.locator('[data-testid=nav-shift]').count() === 0, 'and the running shift in the side bar')
+const ws = (await api('GET', `/merchant/branches/${bid}/work-shifts`)).body
+expect(ws.on === false && ws.next && ws.next.enabled === false, 'shifts stop with the next shift day: ' + JSON.stringify(ws.next))
+step('班次 turned off: from the next shift day, its card and bar hidden at once')
 
 await browser.close()
 if (errors.length) { console.error(errors.join('\n')); process.exit(1) }

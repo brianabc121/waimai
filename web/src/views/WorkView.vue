@@ -76,7 +76,7 @@ const rqTodo = ref(0)
 const jgOpen = ref<number | null>(Number(route.query.action) || null)
 const jgTodo = ref(0)
 onMounted(async () => {
-  if (!session.branchId || role.value?.role === 'owner') return
+  if (!session.branchId || role.value?.role === 'owner' || !featureOn('requests')) return
   const [rq, jg] = await Promise.all([get<{ todo: number }>(`/work/requests?branch=${session.branchId}`).catch(() => null),
     get<{ to_ack: number; unread: number }>(`/work/actions?branch=${session.branchId}`).catch(() => null)])
   rqTodo.value = rq?.todo ?? 0
@@ -191,7 +191,7 @@ const standalone = native || window.matchMedia('(display-mode: standalone)').mat
   <div class="phone wk" :data-identity="identity">
     <div class="topbar row between">
       <div><h1 style="font-size:18px">{{ t('wk.title') }}</h1>
-        <div class="small" style="opacity:.85">{{ session.user?.display_name }} · {{ role?.branch_name }}<template v-if="workShifts?.now">
+        <div class="small" style="opacity:.85">{{ session.user?.display_name }} · {{ role?.branch_name }}<template v-if="workShifts?.now && featureOn('work_shifts')">
           · <span data-testid="wk-shift">{{ workShifts.now.shift ? `${workShifts.now.shift.name} ${workShifts.now.shift.start}–${workShifts.now.shift.end}` : t('ws.outside') }}</span></template></div></div>
       <button v-if="ids.length > 1" class="idsw" data-testid="identity" @click="sheet = true">{{ t('wk.id.' + identity) }}</button>
       <span v-else-if="ids.length" class="idsw solo" data-testid="identity">{{ t('wk.id.' + identity) }}</span>
@@ -204,8 +204,8 @@ const standalone = native || window.matchMedia('(display-mode: standalone)').mat
     <div v-if="!hasTasks && !ck.any && tab !== 'learn'" v-show="ck.ready" class="section stack" data-testid="no-posts">
       <div class="card stack" style="text-align:center;padding:28px 18px">
         <h2>{{ t('wk.no_posts') }}</h2><p class="muted">{{ t('wk.no_posts_hint') }}</p></div>
-      <WorkRequests v-if="!isOwner" :open-id="rqOpen" />
-      <WorkDiscipline v-if="!isOwner" :open-id="jgOpen" />
+      <WorkRequests v-if="!isOwner && featureOn('requests')" :open-id="rqOpen" />
+      <WorkDiscipline v-if="!isOwner && featureOn('requests')" :open-id="jgOpen" />
       <WorkStockTodo v-if="role?.stock_daily" active @open="openStock" />
       <WorkStock v-if="role?.stock_daily" :open="stockOpen" @opened="stockOpen = null" />
       <button v-if="featureOn('training')" class="btn block" data-testid="no-posts-learn" @click="tab = 'learn'">{{ t('trn.learn') }}</button>
@@ -247,8 +247,8 @@ const standalone = native || window.matchMedia('(display-mode: standalone)').mat
 
       <div v-if="tab === 'me'" class="section stack" data-testid="me">
         <WorkStock v-if="role?.stock_daily" :open="stockOpen" @opened="stockOpen = null" />
-        <WorkRequests v-if="!isOwner" :open-id="rqOpen" @count="rqTodo = $event" />
-        <WorkDiscipline v-if="!isOwner" :open-id="jgOpen" @count="jgTodo = $event" />
+        <WorkRequests v-if="!isOwner && featureOn('requests')" :open-id="rqOpen" @count="rqTodo = $event" />
+        <WorkDiscipline v-if="!isOwner && featureOn('requests')" :open-id="jgOpen" @count="jgTodo = $event" />
         <WorkRota v-if="featureOn('rota')" :open-week="roWeek" />
         <div class="card stack">
           <div class="row between"><span class="muted">{{ t('display_name') }}</span><b>{{ session.user?.display_name }}</b></div>
@@ -258,7 +258,7 @@ const standalone = native || window.matchMedia('(display-mode: standalone)').mat
         </div>
         <button data-help="wk-certs" class="card row between wk-certs" data-testid="my-certs" @click="certs"><span>🏅 {{ t('exm.my.certs') }}</span><span class="rtl-flip muted">›</span></button>
         <MyShifts />
-        <MyCommission v-if="serves" />
+        <MyCommission v-if="serves && featureOn('commission')" />
         <div class="card stack">
           <div class="row between"><span>{{ t('wk.language') }}</span>
             <LangButton data-help="wk-lang" class="btn small" /></div>

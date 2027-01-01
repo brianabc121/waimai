@@ -946,7 +946,8 @@ func TestParcelOrderIsInTheShiftItIsPaidIn(t *testing.T) {
 	noErr(t, err)
 	loc, err := time.LoadLocation(b.Timezone)
 	noErr(t, err)
-	ws, err := a.SaveWorkShifts(ctx, s.branchID, app.WorkShiftInput{On: true, Shifts: []app.WorkShiftEntry{
+	setFeature(t, s.branchID, "work_shifts", true)
+	ws, err := a.SaveWorkShifts(ctx, s.branchID, app.WorkShiftInput{Shifts: []app.WorkShiftEntry{
 		{Name: "上午", Start: "00:00", End: "12:00"}, {Name: "下午", Start: "12:00", End: "00:00"}}}, s.staff)
 	noErr(t, err)
 	movePlan(t, ws.Current.ID, time.Now().In(loc).AddDate(0, 0, -10).Format("2006-01-02"))

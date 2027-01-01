@@ -287,7 +287,8 @@ func TestBalanceSampleUnderpaidRefund(t *testing.T) {
 func TestBalanceSampleShiftReport(t *testing.T) {
 	s := newStoredStore(t)
 	ctx, a := context.Background(), testApp
-	ws, err := a.SaveWorkShifts(ctx, s.branchID, app.WorkShiftInput{On: true, Shifts: []app.WorkShiftEntry{
+	setFeature(t, s.branchID, "work_shifts", true)
+	ws, err := a.SaveWorkShifts(ctx, s.branchID, app.WorkShiftInput{Shifts: []app.WorkShiftEntry{
 		{Name: "上午", Start: "00:00", End: "12:00"}, {Name: "下午", Start: "12:00", End: "00:00"}}}, s.staff)
 	noErr(t, err)
 	if ws.Now == nil || ws.Now.Shift == nil {
@@ -4360,6 +4361,148 @@ func TestBalanceSampleTgOff(t *testing.T) {
 	s.tg(t, "B-S114 paid back", tgAccts{Paid: -50000, Out: 50000})
 	if k := keptOf(t, s.store); slices.Contains(k, "tg") {
 		t.Fatalf("B-S114 nothing held, yet the pages stay: %v", k)
+	}
+	walletClean(t)
+}
+
+// blocksOf is what a refused switch-off lists: each block's first items by
+// its kind (FEATURE_IN_USE).
+func blocksOf(t *testing.T, err error) map[string][]string {
+	t.Helper()
+	var ae *app.Error
+	if !errors.As(err, &ae) || ae.Code != "FEATURE_IN_USE" {
+		t.Fatalf("want FEATURE_IN_USE, got %v", err)
+	}
+	c, _ := ae.Details.(*app.FeatureCheck)
+	if c == nil {
+		t.Fatalf("details %#v", ae.Details)
+	}
+	out := map[string][]string{}
+	for _, b := range c.Blocks {
+		out[b.Kind] = b.Items
+	}
+	return out
+}
+
+// B-S115 (docs/MERCHANT_FEATURES_DESIGN.md F13, GJ6, GJ7; W28–W32, W35,
+// W44): 申请审批和奖惩 is turned off only once nothing waits and the money
+// between the store and its people is settled; then the accounts read as
+// they were and nothing new is asked. Worked by hand:
+//
+//	小林 asks to borrow 500.00 (paid back in cash)   refused: requests_waiting [JK]
+//	the owner approves                             refused: requests_to_pay [JK]
+//	paid from the drawer   staff_advance 500.00    小林 −500.00  store_staff_cash +500.00
+//	                                               refused: staff_money_open [小林]
+//	阿成 fined 100.00 in cash on 收钱当面点清, to explain   refused: actions_waiting [FK-0001]
+//	explained, the owner keeps it  staff_fine 100.00  阿成 −100.00  store_staff_fine +100.00
+//	handed in              staff_receive 100.00    阿成    0.00  store_staff_cash +400.00
+//	小林 claims 200.00 (one receipt)               refused: requests_waiting [BX]
+//	approved, against what he owes  staff_expense 200.00  小林 −300.00  store_staff_cost −200.00
+//	he hands back 300.00   staff_receive 300.00    小林    0.00  store_staff_cash +100.00
+//
+// store: cash +100.00, cost −200.00, fine +100.00, together 0 = −(小林 + 阿成)
+// (W15). Nothing waits, nobody owes: turned off. A new request and asking to
+// call off 小林's approved day off are refused (FEATURE_OFF), nothing booked;
+// the accounts and 小林's own read as before.
+func TestBalanceSampleRequestsOff(t *testing.T) {
+	f := newRqFixture(t)
+	ctx, a, now := context.Background(), testApp, time.Now()
+	off := func() error {
+		_, err := a.SetFeature(ctx, f.owner, f.s.branchID, "requests", false)
+		return err
+	}
+	refused := func(step, kind string, items ...string) {
+		t.Helper()
+		got := blocksOf(t, off())
+		if !slices.Equal(got[kind], items) {
+			t.Fatalf("B-S115 %s: %s = %v, want %v (all %v)", step, kind, got[kind], items, got)
+		}
+	}
+
+	// a day off ten days ahead, approved: nothing waits for it
+	annual := f.typeID(t, "annual")
+	leave, err := a.NewRequest(ctx, f.lin, app.RequestInput{BranchID: f.s.branchID, Kind: "leave", Body: "回老家",
+		Leave: &app.LeaveAsk{TypeID: annual, Unit: "day", From: f.day(10), To: f.day(10)}}, now)
+	noErr(t, err)
+	_, err = a.DecideRequest(ctx, f.mgr, f.s.branchID, leave.ID, "approve", "", now)
+	noErr(t, err)
+
+	r := f.advance(t, f.lin, 50000, now)
+	refused("asked", "requests_waiting", r.No)
+	r, err = a.DecideRequest(ctx, f.owner, f.s.branchID, r.ID, "approve", "", now)
+	noErr(t, err)
+	refused("approved", "requests_to_pay", r.No)
+	staffChecked(t, "B-S115 approved")
+	f.pay(t, f.mgr, app.StaffMoveInput{RequestID: r.ID, Amount: 50000, Way: "cash"}, uniq("bs115"), now)
+	if d := staffDueOf(t, f.s.branchID, f.linID); d != -50000 {
+		t.Fatalf("B-S115 小林 after the borrowing: %d, hand-worked −500.00", d)
+	}
+	wantBooks(t, "B-S115 borrowing paid", staffBooks(t, f.s.branchID), map[string]int64{"store_staff_cash": 50000})
+	staffChecked(t, "B-S115 borrowing paid")
+	refused("paid", "staff_money_open", "小林")
+
+	rule := f.cashRule(t)
+	fine, err := f.give(f.owner, app.ActionInput{Kind: "fine", Level: "fine", UserID: f.chengID, RuleID: &rule, Amount: 10000, How: "cash"}, now)
+	noErr(t, err)
+	refused("the fine to explain", "actions_waiting", "FK-0001")
+	_, err = a.ExplainStaffAction(ctx, f.cheng, fine.ID, "找错了钱", now)
+	noErr(t, err)
+	v, err := a.ReviewStaffAction(ctx, f.owner, f.s.branchID, fine.ID, "keep", "", 0, now)
+	noErr(t, err)
+	if v.State != "effective" || !v.CanCollect || staffDueOf(t, f.s.branchID, f.chengID) != -10000 {
+		t.Fatalf("B-S115 the fine kept %+v, 阿成 %d, hand-worked −100.00", v, staffDueOf(t, f.s.branchID, f.chengID))
+	}
+	staffChecked(t, "B-S115 the fine kept")
+	if got := blocksOf(t, off())["staff_money_open"]; !slices.Equal(got, []string{"小林", "阿成"}) {
+		t.Fatalf("B-S115 the fine kept: owing %v", got)
+	}
+	_, err = a.ReceiveFromStaff(ctx, f.owner, f.s.branchID, app.StaffMoveInput{ActionID: fine.ID, Amount: 10000, Way: "cash"}, uniq("bs115"), now)
+	noErr(t, err)
+	wantBooks(t, "B-S115 the fine handed in", staffBooks(t, f.s.branchID), map[string]int64{"store_staff_cash": 40000, "store_staff_fine": 10000})
+	staffChecked(t, "B-S115 the fine handed in")
+	refused("the fine handed in", "staff_money_open", "小林")
+
+	c := f.claim(t, f.lin, []app.ReceiptIn{{Amount: 20000, Day: f.day(0), Vendor: "菜市场", Category: "food"}}, nil, now)
+	refused("the claim", "requests_waiting", c.No)
+	c, err = a.DecideRequest(ctx, f.mgr, f.s.branchID, c.ID, "approve", "", now)
+	noErr(t, err)
+	if c.Amount != 20000 || c.Money.ToPay != 0 || c.Money.Due != -30000 {
+		t.Fatalf("B-S115 the claim against what he owes: %+v money %+v, hand-worked −300.00", c, c.Money)
+	}
+	staffChecked(t, "B-S115 the claim approved")
+	refused("the claim approved", "staff_money_open", "小林")
+	_, err = a.ReceiveFromStaff(ctx, f.mgr, f.s.branchID, app.StaffMoveInput{UserID: f.linID, Amount: 30000, Way: "cash"}, uniq("bs115"), now)
+	noErr(t, err)
+	if staffDueOf(t, f.s.branchID, f.linID) != 0 || staffDueOf(t, f.s.branchID, f.chengID) != 0 {
+		t.Fatalf("B-S115 settled: 小林 %d, 阿成 %d", staffDueOf(t, f.s.branchID, f.linID), staffDueOf(t, f.s.branchID, f.chengID))
+	}
+	books := map[string]int64{"store_staff_cash": 10000, "store_staff_cost": -20000, "store_staff_fine": 10000}
+	wantBooks(t, "B-S115 settled", staffBooks(t, f.s.branchID), books)
+	staffChecked(t, "B-S115 settled")
+
+	ledger, err := a.StaffLedgerOf(ctx, f.owner, f.s.branchID)
+	noErr(t, err)
+	mine, err := a.MyLedger(ctx, f.lin, f.s.branchID, now)
+	noErr(t, err)
+	noErr(t, off())
+	var on bool
+	noErr(t, a.DB.QueryRow(ctx, `SELECT feature_on($1, 'requests')`, f.s.branchID).Scan(&on))
+	if on {
+		t.Fatal("B-S115 still on")
+	}
+	_, err = a.NewRequest(ctx, f.lin, app.RequestInput{BranchID: f.s.branchID, Kind: "advance",
+		Advance: &app.AdvanceAsk{Amount: 10000, Repay: "cash"}}, now)
+	wantCode(t, err, "FEATURE_OFF")
+	wantCode(t, a.AskRevoke(ctx, f.lin, leave.ID, "", "不去了", now), "FEATURE_OFF")
+	wantBooks(t, "B-S115 turned off", staffBooks(t, f.s.branchID), books)
+	staffChecked(t, "B-S115 turned off")
+	ledger2, err := a.StaffLedgerOf(ctx, f.owner, f.s.branchID)
+	noErr(t, err)
+	mine2, err := a.MyLedger(ctx, f.lin, f.s.branchID, now)
+	noErr(t, err)
+	if !reflect.DeepEqual(ledger, ledger2) || mine2.Due != 0 || len(mine2.Entries) != len(mine.Entries) || len(mine.Entries) != 3 ||
+		mine2.Entries[0].Kind != "staff_receive" || mine2.Entries[2].Kind != "staff_advance" {
+		t.Fatalf("B-S115 the accounts turned off: %+v, before %+v; 小林's %+v", ledger2, ledger, mine2)
 	}
 	walletClean(t)
 }

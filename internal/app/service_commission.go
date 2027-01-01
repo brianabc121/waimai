@@ -544,7 +544,9 @@ func (a *App) MyCommissionOf(ctx context.Context, userID int64, from, to string)
 	}
 	out := []MyCommission{}
 	var ids [][2]int64
-	if err := rowsEach(ctx, a.DB, `SELECT id, branch_id FROM service_staff WHERE user_id=$1 AND active ORDER BY branch_id, id`,
+	// the stores with 业绩提成 on (docs/MERCHANT_FEATURES_DESIGN.md F16)
+	if err := rowsEach(ctx, a.DB, `SELECT id, branch_id FROM service_staff WHERE user_id=$1 AND active
+		AND feature_on(branch_id, 'commission') ORDER BY branch_id, id`,
 		[]any{userID}, func(r pgx.Rows) error {
 			var x [2]int64
 			if err := r.Scan(&x[0], &x[1]); err != nil {

@@ -594,7 +594,8 @@ func TestRiderFloatInShifts(t *testing.T) {
 	br, err := a.BranchByID(ctx, g.branchID)
 	noErr(t, err)
 	loc, _ := time.LoadLocation(br.Timezone)
-	ws, err := a.SaveWorkShifts(ctx, g.branchID, app.WorkShiftInput{On: true, Shifts: []app.WorkShiftEntry{
+	setFeature(t, g.branchID, "work_shifts", true)
+	ws, err := a.SaveWorkShifts(ctx, g.branchID, app.WorkShiftInput{Shifts: []app.WorkShiftEntry{
 		{Name: "早班", Start: "00:00", End: "16:00"}, {Name: "晚班", Start: "16:00", End: "00:00"}}}, g.staff)
 	noErr(t, err)
 	day := ws.Now.ShiftDay

@@ -152,7 +152,8 @@ func TestReviewR12B1DrawerExportsAddUp(t *testing.T) {
 	noErr(t, err)
 	owner, desk := login(t, f.owner), login(t, f.cashier)
 	store := fmt.Sprintf("/merchant/branches/%d", f.branchID)
-	ws := owner.want(200, "", "PUT", store+"/work-shifts", map[string]any{"on": true, "shifts": []map[string]any{
+	owner.want(200, "", "POST", store+"/features/work_shifts", map[string]any{"on": true})
+	ws := owner.want(200, "", "PUT", store+"/work-shifts", map[string]any{"shifts": []map[string]any{
 		{"name": "早班", "start": "09:00", "end": "21:00"}, {"name": "晚班", "start": "21:00", "end": "09:00"}}})
 	id, _ := f.order(t, verifiedCustomer(t))
 	base := fmt.Sprintf("/merchant/orders/%d", id)

@@ -41,7 +41,8 @@ const PAGES: [string, string][] = [
   ['/merchant/dispatch', 'dispatch'], ['/merchant/rider-chats', 'rider_chat'], ['/merchant/addresses', 'delivery_stats'],
   ['/merchant/riders', 'riders'],
   ['/merchant/training', 'training'], ['/merchant/checklists', 'checklists'], ['/merchant/rota', 'rota'],
-  ['/merchant/hiring', 'hiring'], ['/merchant/staff/attendance', 'attendance'], ['/merchant/staff/kitchen', 'attendance'],
+  ['/merchant/hiring', 'hiring'], ['/merchant/requests', 'requests'], ['/merchant/shifts', 'work_shifts'], ['/merchant/commission', 'commission'],
+  ['/merchant/staff/attendance', 'attendance'], ['/merchant/staff/kitchen', 'attendance'],
   ['/merchant/staff/riders', 'attendance'], ['/merchant/staff/roles', 'roles'],
   ['/merchant/stock', 'stock'],
   ['/merchant/members', 'members'], ['/merchant/promos', 'promos'], ['/merchant/item-promos', 'item_promos'],
@@ -107,7 +108,8 @@ const PERMS: [string, string][] = [
   ['card.send', 'card_sends'], ['group.manage', 'groups|group_runs'], ['chat.rider_view', 'rider_chat'], ['store.design', 'decor'],
   ['post.write', 'posts'], ['house.write', 'homes'], ['staff.attendance', 'attendance'], ['staff.reports', 'attendance'],
   ['hire.manage', 'hiring'], ['training.', 'training'], ['checklist.', 'checklists'], ['rota.', 'rota'], ['inventory.', 'stock'],
-  ['brand.manage', 'brands'], ['promo', 'promos|item_promos'],
+  ['brand.manage', 'brands'], ['promo', 'promos|item_promos'], ['request.', 'requests'], ['staff.money', 'requests'],
+  ['discipline.manage', 'requests'], ['cash.count', 'work_shifts'],
 ]
 // a permission two features share (粉丝群 and 拼单 are group.manage's) is
 // listed while either is on

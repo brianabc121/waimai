@@ -19,7 +19,7 @@
 - 商家余额（docs/PLATFORM_FEE_DESIGN.md 第 13.6、13.7 节，brian 2026-12-24 定）：顾客用平台券减掉的钱是平台欠商户的，**订单一完成**，这张单的平台券补贴就记进商户的**商家余额**（`mb_balance`、`mb_coupon`、`mb_back`、`mb_paid`、`mb_fee`；每月的平台券月结单只是当月的汇总，用来对账，不入账），平台管理员从里面打款给商户或手动转去充平台服务费，记错了撤销；**订单完成以后又按商品退款，平台券不再补的那部分跟着退款从余额收回**（第 13.8 节，brian 2026-12-24 定；`returnOrderSubsidy`，表 `order_subsidy_returns`，`internal/app/voids.go` 的 `Refund`）；表 `merchant_withdrawals`、订单上的 `subsidy_booked`、`subsidy_statement_id`、`platform_settlements.booked_at`（只有改成按订单入账以前整张入账的月结单有值）；文件 `internal/app/merchant_balance.go`、`merchant_balance_check.go`、订单完成的六处（都走 `booksOnCompletion`）、`bills.go` 里写月结单的地方、`internal/httpapi/bills.go`、`web/src/views/admin/AdminBills.vue`、`web/src/views/BillsView.vue`、`web/src/views/RefundSheet.vue`（规则 W66、W70、W71、W72）。**商家余额和平台服务费是两本独立的账：任何改动都不能让它们自动互抵，钱从这边到那边只有管理员手动转这一条路。**
 - 推广金（docs/MALL_ADS_DESIGN.md 第 9 节，brian 2026-12-25 定“单独推广金”）：商户在商城竞价推广花的钱，是第三本账（`tg_balance`、`tg_paid`、`tg_from_mb`、`tg_spent`、`tg_out`；商家余额那边加 `mb_tg`），先充后用、永远不欠；进来只有线下转账（平台确认到账才记）和平台管理员手动从商家余额转，出去只有点击费（第二批：商城“附近的店”的广告，每个整点把上一小时的收费点击记一张）和退回；表 `tg_topups`、`tg_refunds`、`merchant_withdrawals` 里 `kind` = `tg` 的行、`tg_clicks`、`tg_day_spend`；文件 `internal/app/tg_wallet.go`、`tg_ads.go`、`tg_check.go`、`merchant_balance.go`、`internal/httpapi/tg.go`（规则 W70、W71、W73–W78）。**推广金、商家余额、平台服务费三本账之间没有任何自动抵扣；推广金和服务费之间连手动转的路都没有。**
 - 个人推广金（docs/LISTING_ADS_DESIGN.md 第 8.2 节，广场竞价推广第二批）：个人在房屋、二手、黄页“推一推”自己的条目花的钱，是第四本账，挂在顾客身上（`tgc_balance`、`tgc_paid`、`tgc_spent`、`tgc_out`），先充后用、永远不欠；进来只有线下转账（平台确认到账才记），出去只有点击费和退回（只退回最近一次确认的充值付款的那个账户）；表 `tgc_topups`、`tgc_refunds`、`tgc_limits`；推一推（第二批上②）的表 `tg_boosts`、`tgc_clicks`、`tgc_day_spend`、`tgc_shows`、`tgc_appeals`、`tgc_blocks`、`tgc_tells`；文件 `internal/app/tgc_wallet.go`、`tg_boost.go`、`tg_boost_ads.go`、`tgc_check.go`、`internal/httpapi/tgc.go`（规则 W80–W84）。**和商家推广金、商家余额、服务费、店铺余额、储值、次卡之间没有任何凭证。**
-- 进阶功能里动钱的开关（docs/MERCHANT_FEATURES_DESIGN.md 第 16、21.5 节）：充值送（F18）、次卡（F19）、退款和找零存店铺余额（F20，原来的 `branches.change_credit`）、竞价推广（F25）关掉以后只停新的，顾客和商户已有的钱照常付、退、看；关掉前查的（`internal/app/features_wallet.go`）和关着时留着的页面（登录的 `kept`）也算（样例 B-S111–B-S114）
+- 进阶功能里动钱的开关（docs/MERCHANT_FEATURES_DESIGN.md 第 16、21.5 节）：充值送（F18）、次卡（F19）、退款和找零存店铺余额（F20，原来的 `branches.change_credit`）、竞价推广（F25）关掉以后只停新的，顾客和商户已有的钱照常付、退、看；关掉前查的（`internal/app/features_wallet.go`）和关着时留着的页面（登录的 `kept`）也算（样例 B-S111–B-S114）；申请审批和奖惩（F13）要等申请、待付款、奖惩都处理完、员工往来账都清了才关得掉，关着时不能新申请、不记账，往来账照常读（`internal/app/features_staff.go`，样例 B-S115）
 - 账户种类、凭证种类、记账规则表 `wallet_journal_rules`
 - 对账、账单里和余额、储值有关的数（钱箱里的储值现金、储值卡片）
 - 文件：`internal/app/wallet*.go`、`day_range.go`（余额账本、对账、服务费“哪几笔算哪一天”）、`stored.go`、`service_packs*.go`（次卡）、`class_forfeits.go` 和 `classes.go`（课程扣课包）、`voids.go`（退款拆分）、`me.go`、`me_admin.go`（平台钱包）、`reconcile.go`、`bills.go` 里的余额部分，`web/src/walletLedger.ts`、`stored.ts`、`credit.ts`
@@ -84,6 +84,7 @@ app 包的测试分成几组同时跑，每组一个自己的临时数据库，�
 | 核对换了查法：一次查一批订单（docs/RECOMPUTE_DESIGN.md CF7） | `internal/app/wallet_orders_check_test.go`（`TestBalanceSampleBS91_OrdersCheckedTogether`、`TestBooksLaneHoldsNothingBack`）、`zz_pricecheck_test.go`（`TestBooksTogetherAsAlone`） | 第 4 节 B-S91 逐字相等：一批里坏了两张，只说那两张；把 app 包所有测试留下的订单用 26 种办法弄坏，一张一张查和一起查，每张单报的问题必须一字不差，22 条逐单规则每条都要报到；核对卡住时别的后台任务照跑；不改记账，凭证和账户不变 |
 | 过完月份的服务费月账单存下来，每小时核对从上次查到的地方接着算（docs/RECOMPUTE_DESIGN.md CF5、CF9、CF10） | `internal/app/fee_months_test.go`（`TestBalanceSampleBS96_FeeMonthsKept`、`TestFeeLinePages`、`TestHourlyCheckGoesOnFromBefore`、`TestFeeLineKindsAreTheBooks`）、`zz_pricecheck_test.go`（`TestFeeMonthsOverAll`） | 第 4 节 B-S96 逐分相等：三个月的月账单，存之前现算、存之后读存的，一字不差；改坏存的金额、笔数、多出一行都查得出，页面当场改回现算；所有测试留下的服务费账，存的每个月 = 账本现算，最近一个月的月底 = 现在欠的；店铺流水换了查法，150 家店的行和合计与按账户挑出来的一样；不改记账，凭证和账户不变 |
 | 进阶功能里动钱的开关（docs/MERCHANT_FEATURES_DESIGN.md 第 21.5 节）：充值送、退款和找零存余额、次卡、竞价推广关掉 | `internal/app/balance_check_test.go`（`TestBalanceSampleStoredOff`、`TestBalanceSampleStoreCreditOff`、`TestBalanceSamplePacksOff`、`TestBalanceSampleTgOff`）、`internal/httpapi/features_test.go`（`TestFeatureOffOverHTTP`） | 第 4 节 B-S111–B-S114 逐分相等；有在进行的、在等付款的关不掉（`FEATURE_IN_USE`）；关着卖新的、存新的、开新计划回 `FEATURE_OFF`，什么都不记；顾客已有的储值、余额、卡、商户的推广金照常付、退、退回；钱还在时登录的 `kept` 带着这一项，退完就没有；最后都 `walletClean` |
+| 进阶功能“申请审批和奖惩”关掉（docs/MERCHANT_FEATURES_DESIGN.md 第 21.6 节）：借钱、罚款、报销、还钱都清了才关 | `internal/app/balance_check_test.go`（`TestBalanceSampleRequestsOff`）、`internal/httpapi/features_test.go`（`TestFeatureOffOverHTTP`） | 第 4 节 B-S115 逐分相等；等人处理的申请、待付款、在走的奖惩、往来账不为 0 的人都让它关不掉（`FEATURE_IN_USE`，说出是哪张单、哪个人）；关着新申请、撤销请假、后台付钱收钱回 `FEATURE_OFF`，什么都不记；往来账照常读，和关前一样；每一步 `staffChecked`，最后 `walletClean` |
 | 接口 | `internal/httpapi/wallet_test.go`、`me_test.go`、`staff_money_test.go`、`staff_money2_test.go` | 流水、日终试算、权限、幂等键；员工付款收钱、往来账、收据照片；采购、付供应商、月结单、离职 |
 
 CI 每个 PR 都跑 `go test ./...`，上面的 Go 部分都在里面。app 包在 CI 上分三份跑（2026-12-28 起，见 PRICING_CHECK.md 第 1 节末），全账本检查在每一份的最后各跑一遍；`make balance-check` 照旧整包跑。
@@ -2301,6 +2302,26 @@ B-S96 先被另一个线程用了，这里接着用 B-S97。出价 3.00，每日
 | 申请退回 500.00，平台转账（停投、申请退回关着也能做） | **0** | −500.00 | **500.00** |
 
 - 0 − 500.00 + 0 + 0 + 500.00 = **0**（W73）；推广金没了 `kept` 里没有 `tg`，`walletClean` 全过
+
+### B-S115 申请审批和奖惩：账清了才关得掉，关着什么都不记（`TestBalanceSampleRequestsOff`，凭证 `staff_advance`、`staff_fine`、`staff_receive`、`staff_expense`，规则 W15、W28–W32、W35、W44；docs/MERCHANT_FEATURES_DESIGN.md F13、GJ6、GJ7、第 21.6 节）
+
+不加新凭证种类。店里有一条店规“收钱当面点清”；小林有一天年假批了（十天后），不算等人处理。每一步后面是这时关“申请审批和奖惩”的结果。
+
+| 步骤 | 小林 | 阿成 | `store_staff_cash` | `store_staff_fine` | `store_staff_cost` | 关掉 |
+|---|---|---|---|---|---|---|
+| 小林申请借 500.00（现金还） | 0 | 0 | 0 | 0 | 0 | 拒：等人处理（这张借款单） |
+| 店主批准 | 0 | 0 | 0 | 0 | 0 | 拒：待付款（这张借款单） |
+| 从钱箱付 500.00（`staff_advance`） | **−500.00** | 0 | **+500.00** | 0 | 0 | 拒：往来账没清（小林） |
+| 店主按店规罚阿成 100.00 现金，等他说明 | −500.00 | 0 | +500.00 | 0 | 0 | 拒：奖惩在走（FK-0001） |
+| 阿成说明，店主维持（`staff_fine`） | −500.00 | **−100.00** | +500.00 | **+100.00** | 0 | 拒：往来账没清（小林、阿成） |
+| 阿成交 100.00 现金（`staff_receive`） | −500.00 | **0** | **+400.00** | +100.00 | 0 | 拒：往来账没清（小林） |
+| 小林报销 200.00（一张小票），等审批 | −500.00 | 0 | +400.00 | +100.00 | 0 | 拒：等人处理（这张报销单） |
+| 经理批准，冲借款（`staff_expense`） | **−300.00** | 0 | +400.00 | +100.00 | **−200.00** | 拒：往来账没清（小林） |
+| 小林还 300.00 现金（`staff_receive`） | **0** | 0 | **+100.00** | +100.00 | −200.00 | **关掉** |
+| 关着：小林新申请借 100.00、申请撤销那天年假 | 0 | 0 | +100.00 | +100.00 | −200.00 | 都是 `FEATURE_OFF`，不记账 |
+
+- 店里 +100.00 + 100.00 − 200.00 = **0** = −（小林 0 + 阿成 0）（W15）；现金：付出 500.00，收回 100.00 + 300.00，净付出 100.00，就是报销的 200.00 减去罚款的 100.00
+- 关掉前后往来账（店主看的整张、小林自己的三条：还款、报销、借款）读出来一样；每一步 `staffChecked`，最后 `walletClean` 全过
 
 ## 5. 运行时的保护（不靠测试也成立的）
 

@@ -156,7 +156,7 @@ const rqBadge = ref(0), rqOpen = ref(false), rqTodo = ref(0), jgTodo = ref(0)
 const WorkRequests = defineAsyncComponent(() => import('./work/WorkRequests.vue'))
 // the person's warnings and the store's rules sit in the same drawer (§8)
 const WorkDiscipline = defineAsyncComponent(() => import('./work/WorkDiscipline.vue'))
-const rqMine = computed(() => !!role.value && role.value !== 'owner' && !session.user?.is_platform_admin && !!session.branchId)
+const rqMine = computed(() => !!role.value && role.value !== 'owner' && !session.user?.is_platform_admin && !!session.branchId && featureOn('requests'))
 function onCk(n: number, late: number) { ckLeft.value = n; ckLate.value = late }
 // a clock-on that did not go through says so: the button alone not moving
 // was read as clocked on (review 5b80f72 F03-18)
@@ -366,7 +366,7 @@ const myHQ = computed(() => viewing.value ? null : hqOfStore())
       <HelperNav v-if="!shell.narrow.value" part="search" />
       <button v-if="myHQ" class="hq-back" data-testid="nav-hq-back" @click="openHQ(myHQ.merchant_id)"><span class="rtl-flip">‹</span> {{ t('ls.back') }}</button>
       <div v-if="role && !viewing" class="shell-role" data-testid="nav-role"><span class="rtag" :class="role">{{ t('role.' + role) }}</span><span class="who">{{ session.user?.display_name }}<small v-if="currentRole()?.via" class="muted"> · {{ t('ls.from_hq') }}</small></span></div>
-      <component :is="mayCount ? 'button' : 'div'" v-if="workShifts?.now && !viewing" class="shell-shift" :class="{ act: mayCount }" data-testid="nav-shift"
+      <component :is="mayCount ? 'button' : 'div'" v-if="workShifts?.now && !viewing && featureOn('work_shifts')" class="shell-shift" :class="{ act: mayCount }" data-testid="nav-shift"
         :title="mayCount ? t('wc.title') : t('ws.now')" @click="mayCount && (counting = true)">
         <i :style="{ background: workShifts.now.shift?.color || OUTSIDE_COLOR }"></i>
         <span class="who">{{ workShifts.now.shift ? `${workShifts.now.shift.name} ${workShifts.now.shift.start}–${workShifts.now.shift.end}` : t('ws.outside') }}</span>
@@ -508,8 +508,8 @@ const myHQ = computed(() => viewing.value ? null : hqOfStore())
             <router-link v-if="show('/merchant/cash')" to="/merchant/cash" class="navsub" data-testid="nav-cash">{{ t('cash') }}</router-link>
             <router-link v-if="show('/merchant/bills')" to="/merchant/bills" class="navsub" data-testid="nav-bills">{{ t('bl.nav') }}</router-link>
             <router-link v-if="show('/merchant/reconcile')" to="/merchant/reconcile" class="navsub" data-testid="nav-reconcile">{{ t('rc.nav') }}</router-link>
-            <router-link v-if="show('/merchant/reconcile') && workShifts?.ever" to="/merchant/shifts" class="navsub" data-testid="nav-shifts">{{ t('wr.nav') }}</router-link>
-            <router-link v-if="show('/merchant/commission')" to="/merchant/commission" class="navsub" data-testid="nav-commission">{{ t('pc.title') }}</router-link>
+            <router-link v-if="show('/merchant/shifts') && workShifts?.ever" to="/merchant/shifts" class="navsub" data-testid="nav-shifts">{{ t('wr.nav') }}<i v-if="fresh('/merchant/shifts')" class="navnew">{{ t('gj.new') }}</i></router-link>
+            <router-link v-if="show('/merchant/commission')" to="/merchant/commission" class="navsub" data-testid="nav-commission">{{ t('pc.title') }}<i v-if="fresh('/merchant/commission')" class="navnew">{{ t('gj.new') }}</i></router-link>
             <router-link v-if="show('/merchant/credit')" to="/merchant/credit" class="navsub" data-testid="nav-credit">{{ t('sc.p.title') }}</router-link>
             <router-link v-if="show('/merchant/fees')" to="/merchant/fees" class="navsub" data-testid="nav-fees">{{ t('fw.nav') }}</router-link>
           </template>
@@ -532,7 +532,7 @@ const myHQ = computed(() => viewing.value ? null : hqOfStore())
           <router-link v-if="show('/merchant/training')" to="/merchant/training" :class="{ navsub: show('/merchant/staff') }" data-testid="nav-training">{{ t('trn.nav') }}<i v-if="fresh('/merchant/training')" class="navnew">{{ t('gj.new') }}</i></router-link>
           <router-link v-if="show('/merchant/checklists')" to="/merchant/checklists" class="navsub" data-testid="nav-checklists" @click="count('checklists')">{{ t('dk.nav') }}<i v-if="fresh('/merchant/checklists')" class="navnew">{{ t('gj.new') }}</i><span v-if="ckBadge" class="navnum" data-testid="nav-checklists-n">{{ ckBadge > 99 ? '99+' : ckBadge }}</span></router-link>
           <router-link v-if="show('/merchant/rota')" to="/merchant/rota" class="navsub" data-testid="nav-rota">{{ t('ro.nav') }}<i v-if="fresh('/merchant/rota')" class="navnew">{{ t('gj.new') }}</i></router-link>
-          <router-link v-if="show('/merchant/requests')" to="/merchant/requests" class="navsub" data-testid="nav-requests" @click="count('requests')">{{ t('rq.nav') }}<span v-if="rqBadge" class="navnum" data-testid="nav-requests-n">{{ rqBadge > 99 ? '99+' : rqBadge }}</span></router-link>
+          <router-link v-if="show('/merchant/requests')" to="/merchant/requests" class="navsub" data-testid="nav-requests" @click="count('requests')">{{ t('rq.nav') }}<i v-if="fresh('/merchant/requests')" class="navnew">{{ t('gj.new') }}</i><span v-if="rqBadge" class="navnum" data-testid="nav-requests-n">{{ rqBadge > 99 ? '99+' : rqBadge }}</span></router-link>
         </template>
         <router-link v-if="show('/merchant/brands')" to="/merchant/brands" data-testid="nav-brands">{{ t('br.nav') }}<i v-if="fresh('/merchant/brands')" class="navnew">{{ t('gj.new') }}</i></router-link>
         <div v-if="show('/merchant/settings')" class="navrow" data-testid="nav-settings-row">

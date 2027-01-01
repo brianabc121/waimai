@@ -205,7 +205,8 @@ func TestBalanceSampleSupplierPay(t *testing.T) {
 func TestPricingSampleKCS9_SupplierCashInShifts(t *testing.T) {
 	b := buying(t)
 	ctx, a := context.Background(), testApp
-	ws, err := a.SaveWorkShifts(ctx, b.branchID, app.WorkShiftInput{On: true, Shifts: []app.WorkShiftEntry{
+	setFeature(t, b.branchID, "work_shifts", true)
+	ws, err := a.SaveWorkShifts(ctx, b.branchID, app.WorkShiftInput{Shifts: []app.WorkShiftEntry{
 		{Name: "早班", Start: "00:00", End: "16:00"}, {Name: "晚班", Start: "16:00", End: "00:00"}}}, b.staff)
 	noErr(t, err)
 	day := ws.Now.ShiftDay

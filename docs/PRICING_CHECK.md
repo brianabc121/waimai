@@ -24,7 +24,7 @@
 - 外卖平台推单（`/platform/v1`）里由商家自己配送的单（`delivery.by = store`，`internal/app/platform_push.go`；规则 KF8、KF9，docs/PLATFORM_ORDER_CHANGES_DESIGN.md 第 5 节）：平台单从此可以有配送费；平台中途改这张单的地址和配送费（`PATCH /platform/v1/orders/{no}/delivery`，`internal/app/platform_push_edit.go`；规则 KF11，方案第 6 节）；平台中途改整张单（`PUT /platform/v1/orders/{no}`，`internal/app/platform_push_replace.go`；规则 KF10、KF13，方案第 7.1、7.2 节）和平台补款（`POST …/adjustments` 的 `kind = credit`，表 `platform_credits`；规则 KF12，方案第 7.3 节）
 - 商家拼单（`internal/app/group_runs.go`、`group_runs_order.go`、`group_runs_clock.go`、`group_runs_pay.go`；第 2.2q 节）：每人一张普通预约单，只换配送费和起送，到点一起接单或一起拒单；必须先付款的只管怎么付（收款码转账、余额够自动扣），不改金额
 - 等级券（docs/USER_LEVEL_DESIGN.md 第 8.2 节，`internal/app/levels_coupons.go`；规则 D17）：平台券的新来源（升级券、每月券），可以带门槛；用券怎么算一行不改，但谁拿到券、面额和门槛、冻结时作废都算“券”的改动
-- 进阶功能里动钱的开关（docs/MERCHANT_FEATURES_DESIGN.md 第 16 节、GJ6、GJ7；`internal/app/features_money.go`）：开关本身不改任何算法，但关掉“优惠活动和券”“商品营销”“拼单”前要先停掉进行中的，关掉以后新单按原价、老单和顾客手上的券照旧（样例 GJ-S1、GJ-S2，第 3 节第 192 格）；第二批② 的“充值送”“次卡”“退款和找零存店铺余额”“竞价推广”关掉以后，用老储值、老余额、老卡付的单和它们的退款照旧（退款只多一条：关着“退款和找零存店铺余额”时不能选存入余额；BALANCE_CHECK.md 样例 B-S111–B-S114，第 3 节第 193 格）
+- 进阶功能里动钱的开关（docs/MERCHANT_FEATURES_DESIGN.md 第 16 节、GJ6、GJ7；`internal/app/features_money.go`）：开关本身不改任何算法，但关掉“优惠活动和券”“商品营销”“拼单”前要先停掉进行中的，关掉以后新单按原价、老单和顾客手上的券照旧（样例 GJ-S1、GJ-S2，第 3 节第 192 格）；第二批② 的“充值送”“次卡”“退款和找零存店铺余额”“竞价推广”关掉以后，用老储值、老余额、老卡付的单和它们的退款照旧（退款只多一条：关着“退款和找零存店铺余额”时不能选存入余额；BALANCE_CHECK.md 样例 B-S111–B-S114，第 3 节第 194 格）；第二批③ 的“业绩提成”是报表，关掉再打开数字不变，关着时工作台不列这家店（样例 GJ-S3，第 3 节第 195 格），“申请审批和奖惩”“班次”不动订单金额
 - 任何直接改 `orders` 金额列、`order_items` 分摊列、`order_discounts`、`order_refunds`、`order_money_events` 的迁移或 SQL
 
 拿不准算不算，就当算。
@@ -816,6 +816,7 @@ R 这一组是最重要的：任何一条改金额的路径如果绕开了 `load
 | 192 | 进阶功能“优惠活动和券”“商品营销”“拼单”关掉（规则 GJ6、GJ7，样例 GJ-S1、GJ-S2，docs/MERCHANT_FEATURES_DESIGN.md 第 16 节）：有进行中的商品营销（第二件半价）时关不掉（`FEATURE_IN_USE`，列出“第二件半价”）；四杯茶 **254.63**；停掉再关 → 新单四杯茶 **335.78**，老单还是 254.63；不能新建、不能重新开始商品营销（`FEATURE_OFF`），满减照常能建。有进行中的满减和还在发的店铺领券时关不掉“优惠活动和券”；都停了再关 → 顾客手上没过期的满 100 减 20 店铺券照常抵，鸡 169.00 付 **186.42**，券变成已用；不能再建满减。有在接单的拼单时关不掉“拼单” | `TestPricingSampleGJS1_ItemPromosOff`、`TestPricingSampleGJS2_PromosOffCouponKept`、`TestFeatureGroupRunsOff`；httpapi `TestFeatureOffOverHTTP` |
 | 193 | 推广计划当天停了以后调高每天最多，只按在投的出价看够不够付一次（规则 TG40，审查 1184f67 B50a…-4，TG-S34）：没通过的词出 ₱50.00 不算，₱102.00 就接着投，不用等到 ₱149.00。不改订单金额，已经收的点击不变 | `TestR14TgDayGoesOnByTheBidsShown` |
 | 194 | 进阶功能“充值送”“次卡”“退款和找零存店铺余额”“竞价推广”关掉（规则 GJ6、GJ7，BALANCE_CHECK.md 样例 B-S111–B-S114，docs/MERCHANT_FEATURES_DESIGN.md 第 21.5 节）：金额算法不变。关着充值送：两份鸡 338.00 − 券 50.00 = **288.00** 照常全用储值付（本金 240.00、赠送 48.00），退一份鸡按 D7a 是 288.00 − 119.00 = **169.00**，全回储值（本金 140.83、赠送 28.17）；关着退款存余额：退款选“存入余额”回 `FEATURE_OFF`，选退钱时余额付的那份照常回余额（茶 69.00），付款选项的“免找零”跟着关（`CHANGE_OFF`，ZL-S7）；关着次卡：剪发指定 Ken **450.00** 照常卡抵 300.00、现金 150.00，退这一行退钱 **150.00**、卡回一次（同 S48） | `TestBalanceSampleStoredOff`、`TestBalanceSampleStoreCreditOff`、`TestBalanceSamplePacksOff`、`TestBalanceSampleTgOff`（每步 `checked`）；`TestPricingSampleZLS7_Limits`（ZL-S7）；httpapi `TestFeatureOffOverHTTP` |
+| 195 | 进阶功能“业绩提成”“申请审批和奖惩”“班次”关掉（规则 GJ6、GJ7，样例 GJ-S3，BALANCE_CHECK.md 样例 B-S115，docs/MERCHANT_FEATURES_DESIGN.md 第 21.6 节）：金额算法不变。业绩提成是报表：剪发指定 Ken **450.00**，含税 **48.21**，提成基数 **401.79**，30% 得 **120.54**；关掉后报表还是这些数，工作台“我的业绩”不列这家店，再打开照旧。申请审批和班次不动订单金额：班次关着新单不带班次，钱照旧 | `TestPricingSampleGJS3_CommissionOff`（每步 `checked`）、`TestBalanceSampleRequestsOff`、`TestFeatureWorkShiftsOff`；httpapi `TestFeatureOffOverHTTP` |
 
 ---
 
@@ -4129,6 +4130,15 @@ brian 2026-12-28 定：没核对面额表也能存。ZL-S1 的店，把菲律宾
 - 关“优惠活动和券”：拒绝（`FEATURE_IN_USE`，列出满减和还在发的店铺领券）；结束满减、停发领券后再关
 - 鸡 169.00 用那张券：商品 **149.00**；服务费 **7.45**；税 (149.00 + 10.00 + 7.45) × 12% = 19.974 → **19.97**（18.7702 / 1.1998 → 18.77 + 1.19，剩 1 分给包装费：18.77 / 1.20）；应付 **186.42**；券变成已用
 - 不能新建满减、不能重新开始结束了的（`FEATURE_OFF`）；商品营销是另一项，照常能建
+
+### GJ-S3 业绩提成关掉再打开，报表不变（`TestPricingCheckSamples`、`TestPricingCheckSamplesStaffAndCards`、真库测试 `TestPricingSampleGJS3_CommissionOff`，规则 GJ6、GJ7；docs/MERCHANT_FEATURES_DESIGN.md F16、第 21.6 节）
+
+理发店，税 12%（含在价里）；剪发类要求指定的 30%、谁都行的 20%；Ken 是总监，剪发 450.00。
+
+- 顾客约了指定 Ken 剪发，到店、付清 **450.00**；税 450.00 × 12 ÷ 112 = 48.2142… → **48.21**
+- 提成基数 450.00 − 48.21 = **401.79**（没有优惠、没有改实收，不用分摊）；要求指定 30%：401.79 × 30% = 120.537 → **120.54**
+- 关“业绩提成”：没有要先处理的，直接关；报表还是 Ken 401.79 / **120.54**，合计 120.54；Ken 的工作台“我的业绩”不列这家店
+- 再打开：报表照旧，工作台又列出这家店 120.54
 
 ## 5. 改动流程（每个涉及金额的 PR 都要做）
 

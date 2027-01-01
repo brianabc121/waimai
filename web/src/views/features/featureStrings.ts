@@ -74,6 +74,11 @@ extend({
   'gj.b.topups_waiting': ['还有 {n} 笔会员充值在等付款：{items}。收好款，或等半小时后自己作废。', '{n} top-ups waiting for payment: {items}. Take the money, or they lapse after half an hour.'],
   'gj.b.pack_sales_waiting': ['还有 {n} 张次卡在等付款：{items}。收好款或取消。', '{n} session cards waiting for payment: {items}. Take the money or cancel them first.'],
   'gj.b.tg_plans_live': ['还有 {n} 个推广在投：{items}。先停掉；推广金余额照常在，账单里能看。', '{n} promotions still running: {items}. Stop them first; the promotion balance stays and shows on the bill.'],
+  'gj.b.requests_waiting': ['还有 {n} 张申请没处理完：{items}。先批完；退回给员工的，请员工改好再交或撤回。', '{n} requests not finished: {items}. Decide them first; one sent back waits for the person to send it again or withdraw it.'],
+  'gj.b.actions_waiting': ['还有 {n} 张奖惩单没走完：{items}', '{n} warnings, fines or rewards still in progress: {items}'],
+  'gj.b.requests_to_pay': ['还有 {n} 张批了的借钱、报销、采购没付完：{items}', '{n} approved advances, expenses or purchases not all paid: {items}'],
+  'gj.b.staff_money_open': ['{n} 人的员工往来账没结清：{items}。先把钱付清或收回。', 'The staff accounts of {n} people are not settled: {items}. Pay or take back the money first.'],
+  'gj.b.shift_counts_left': ['交班点到一半：还有 {n} 个班结束了没点钞：{items}', 'Handover counts half done: {n} shifts ended without a count: {items}'],
   'gj.err.locked': ['总部锁了这一项，门店改不了。', 'The head office has locked this one.'],
   'gj.err.meet_place': ['先在配送地图上定好店铺位置。', 'Set where the store is on the delivery map first.'],
   // a page of a feature that is off (GJ8) and the helper (GJ13)
@@ -143,6 +148,18 @@ extend({
   'gj.d.roles': ['改店主、经理、接单员各能做什么。没打开时三个角色用默认权限。', 'Change what the owner, managers and order takers may do. Until then the three roles have the default permissions.'],
   'gj.u.roles': ['员工多、分工细的', 'stores with many staff and clear roles'],
   'gj.a.roles': ['员工页多“角色权限”。', 'A “Role permissions” tab on the Staff page.'],
+  'gj.d.requests': ['员工在工作台提请假、补卡、换班、加班、借钱、报销、采购、离职，经理和店主审批；还能发警告信、罚款单、奖励单。', 'Staff ask on the workbench for leave, missed clockings, swaps, overtime, advances, expenses, purchases or to leave, and managers and the owner decide; warnings, fines and rewards too.'],
+  'gj.u.requests': ['员工多、事情要留底的', 'stores with many staff who want things on record'],
+  'gj.a.requests': ['员工 › 申请审批：待我批、员工往来账、月结单、假期、奖惩、店规。借钱、报销、罚款记在员工往来账里；关掉前要先批完申请、把账结清。', 'Staff › Requests: to decide, staff accounts, the month’s sheet, leave, discipline, store rules. Advances, expenses and fines go on the staff accounts; before turning it off, decide what waits and settle the accounts.'],
+  'gj.w.requests': ['员工工作台“我的”里多“我的申请”和奖惩单。', '“My requests” and letters under Me on the staff workbench.'],
+  'gj.d.work_shifts': ['把一天分成早班、中班、晚班，订单和收款按班算，交班时点钞，看班次报表。', 'Split the day into shifts; orders and payments count by shift, the drawer is counted at handover, with a shift report.'],
+  'gj.u.work_shifts': ['分班交钱的', 'stores handing over money between shifts'],
+  'gj.a.work_shifts': ['设置 › 班次：先定好几个班、几点到几点；顶栏显示现在是哪个班，能交班点钞；财务 › 班次报表。关掉从下一个班次日起算，今天的班照常到结束。', 'Settings › Shifts: set the shifts and their times first; the top bar shows the shift now and counts the drawer at handover; Finance › Shift report. Turned off, it ends from the next shift day; today’s shifts run to their end.'],
+  'gj.w.work_shifts': ['员工工作台顶上显示现在是哪个班。', 'The staff workbench shows the shift now at the top.'],
+  'gj.d.commission': ['按服务分类设提成比例，自动算每个服务人员的业绩和提成。只出报表，不发钱。', 'Set commission rates by service category and see what each person earned. A report only; nothing is paid.'],
+  'gj.u.commission': ['按提成算工资的', 'stores paying by commission'],
+  'gj.a.commission': ['财务 › 业绩提成；服务人员在工作台“我的”里看自己的业绩。', 'Finance › Commission; service staff see their own under Me on the workbench.'],
+  'gj.w.commission': ['服务人员在工作台“我的”里看自己的业绩和预计提成。', 'Service staff see their performance and expected commission under Me on the workbench.'],
   // 4.4 stock
   'gj.d.stock': ['管原料：进货、盘点、损耗、调拨，按配方扣，卖完自动售罄。', 'Manage ingredients: buying, counts, waste and transfers, used by recipe and sold out when gone.'],
   'gj.u.stock': ['要管原料、算成本的', 'stores tracking ingredients and costs'],
@@ -216,7 +233,7 @@ extend({
 
 // the features whose card says what staff see (gj.w.*)
 export const STAFF_LINE: Record<string, true> = { kitchen_plus: true, handoff_check: true, rider_chat: true, training: true, checklists: true, rota: true,
-  attendance: true, stock: true }
+  attendance: true, stock: true, requests: true, work_shifts: true, commission: true }
 
 // 先做这几步: the helper's how-tos (internal/help/catalog/merchant.json), which
 // take the owner there and light up the button (§6)
@@ -227,6 +244,7 @@ const STEPS: Record<string, string> = {
   rota: 'm.h.rota', hiring: 'm.h.job_new', roles: 'm.h.roles', groups: 'm.h.group_new', posts: 'm.h.post_new',
   brands: 'm.h.brand_add', decor: 'm.h.banner m.h.store_look', promos: 'm.h.promo_new m.h.coupon_back', item_promos: 'm.h.second_half',
   group_runs: 'm.p.group_run_new', stored: 'm.h.topup_offer', packs: 'm.h.pack_new', tg: 'm.p.tg_plan',
+  work_shifts: 'm.p.set_shifts m.h.shift_count', commission: 'm.p.commission',
 }
 export const FEATURE_STEPS: Record<string, string[]> = Object.fromEntries(Object.entries(STEPS).map(([k, v]) => [k, v.split(' ')]))
 
@@ -245,7 +263,8 @@ export const FEATURE_GO: Record<string, Go> = {
   decor: { path: '/merchant/templates' }, site_link: { path: '/merchant/site-link' }, brands: { path: '/merchant/brands' },
   assistant: { path: '/merchant/assistant' }, open_api: { path: '/merchant/open-api' },
   stored: { path: '/merchant/marketing' }, packs: { path: '/merchant/packs' }, store_credit: { path: '/merchant/credit' },
-  tg: { path: '/merchant/tg' },
+  tg: { path: '/merchant/tg' }, requests: { path: '/merchant/requests' }, work_shifts: { path: '/merchant/settings', hash: '#set-shifts' },
+  commission: { path: '/merchant/commission' },
 }
 // 去处理: where what keeps a feature on is finished
 export const BLOCK_GO: Record<string, Go> = {
@@ -259,7 +278,9 @@ export const BLOCK_GO: Record<string, Go> = {
   item_promos_active: { path: '/merchant/item-promos' }, group_runs_open: { path: '/merchant/group-runs' },
   run_plans_on: { path: '/merchant/group-runs/places' }, stored_campaigns_on: { path: '/merchant/marketing' },
   topups_waiting: { path: '/merchant/order/topup' }, pack_sales_waiting: { path: '/merchant/packs' },
-  tg_plans_live: { path: '/merchant/tg', query: { tab: 'plan' } },
+  tg_plans_live: { path: '/merchant/tg', query: { tab: 'plan' } }, requests_waiting: { path: '/merchant/requests' },
+  actions_waiting: { path: '/merchant/requests', query: { tab: 'discipline' } }, requests_to_pay: { path: '/merchant/requests', query: { tab: 'topay' } },
+  staff_money_open: { path: '/merchant/requests', query: { tab: 'ledger' } }, shift_counts_left: { path: '/merchant/shifts' },
 }
 
 export interface Block { kind: string; count: number; items: string[]; notice?: boolean }

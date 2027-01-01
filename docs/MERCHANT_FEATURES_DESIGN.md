@@ -1,6 +1,6 @@
 # 商家端普通版和进阶功能（功能按需打开）设计方案 v0.2（2027-01-01）
 
-> **状态（2027-01-01）：部分落实** · 方案 PR #897 · v0.2 按 brian 的意思把普通版再砍到 12 页（第 2.5 节）· **brian 2027-01-01 回“可以 给我全部落实”：Q1–Q16 全按推荐** · 第一批上 PR #899（开关表、功能清单、开关接口、登录带上、老开关搬家）· 第一批中 PR #903（进阶功能页、菜单和页面跟着开关走、功能助手“没打开”、开店引导、12 种语言）· 第一批下 PR #904（关着的功能接口回 `FEATURE_OFF`、老开关的接口去掉、店铺装修关着用默认模板、功能助手目录的 `feature` 字段、`e2e/features.cjs`）· 第二批① PR #905（优惠活动和券、商品营销、拼单能开关，样例 GJ-S1、GJ-S2）· 第二批②（充值送、次卡、退款和找零存余额、竞价推广能开关，`branches.change_credit` 搬进开关表，余额样例 B-S111–B-S114）· 实现和方案不一样的地方见第 21 节，以第 21 节为准 · 全部文档见[总目录](README.md)
+> **状态（2027-01-01）：部分落实** · 方案 PR #897 · v0.2 按 brian 的意思把普通版再砍到 12 页（第 2.5 节）· **brian 2027-01-01 回“可以 给我全部落实”：Q1–Q16 全按推荐** · 第一批上 PR #899（开关表、功能清单、开关接口、登录带上、老开关搬家）· 第一批中 PR #903（进阶功能页、菜单和页面跟着开关走、功能助手“没打开”、开店引导、12 种语言）· 第一批下 PR #904（关着的功能接口回 `FEATURE_OFF`、老开关的接口去掉、店铺装修关着用默认模板、功能助手目录的 `feature` 字段、`e2e/features.cjs`）· 第二批① PR #905（优惠活动和券、商品营销、拼单能开关，样例 GJ-S1、GJ-S2）· 第二批② PR #906（充值送、次卡、退款和找零存余额、竞价推广能开关，`branches.change_credit` 搬进开关表，余额样例 B-S111–B-S114） · 第二批③（申请审批和奖惩、班次、业绩提成能开关，`branches.work_shifts_on` 搬进开关表，余额样例 B-S115、金额样例 GJ-S3；动钱的 10 项都接上了）· 实现和方案不一样的地方见第 21 节，以第 21 节为准 · 全部文档见[总目录](README.md)
 >
 > 会改到：[MERCHANT_SIGNUP_DESIGN.md](MERCHANT_SIGNUP_DESIGN.md)（开店引导的进阶步骤）、[HANDOFF_CHECK_DESIGN.md](HANDOFF_CHECK_DESIGN.md)（核对后 3 位默认关）、[STAFF_ACCESS_DESIGN.md](STAFF_ACCESS_DESIGN.md)（角色权限页只列打开了的功能）、[HELPER_DESIGN.md](HELPER_DESIGN.md)（功能助手多一种“没打开”）、[CHAIN_DESIGN.md](CHAIN_DESIGN.md) 24.20 节（设置下发多一项）、[INVENTORY_DESIGN.md](INVENTORY_DESIGN.md)（“打开库存”搬家）、[SHIFT_DESIGN.md](SHIFT_DESIGN.md)（班次开关搬家）。这些文档等落实时再改状态格。
 
@@ -101,7 +101,7 @@ brian 看了图 02 左边的菜单后又说（2027-01-01）：
 
 ### 2.4 只招人的商家、房产中介
 
-现在已经是精简后台（`hire_only`、`homes_only`，[OPEN_HIRING_DESIGN.md](OPEN_HIRING_DESIGN.md) 4.3 节、[HOMES_DESIGN.md](HOMES_DESIGN.md) FY55），**不变，也没有进阶功能页**（GJ20）。他们要开门做生意时，现在的“开通点单”按钮照旧，开通后就是普通版。
+现在已经是精简后台（`hire_only`、`homes_only`，[OPEN_HIRING_DESIGN.md](OPEN_HIRING_DESIGN.md) 4.3 节、[HOMES_DESIGN.md](HOMES_DESIGN.md) FY55），**不变，也没有进阶功能页**（GJ20）。他们要开门做生意时，现在的“开通点单”按钮照旧，开通后就是普通版（招聘照旧开着，见第 21.6 节）。
 
 ### 2.5 v0.2 又挪走了哪些（brian 2027-01-01 看图 02 后要的）
 
@@ -590,3 +590,26 @@ F41、F42 放在“会员和营销”组最前面，其余新加的编在各组�
 - **功能助手目录**：16 条带上 `feature`（充值送 4 条、次卡 3 条、竞价推广 8 条，店铺余额一条写 `stored|store_credit`）；`make help-check` 现在允许一条写整页的“两项”。
 - **余额验算**：[BALANCE_CHECK.md](BALANCE_CHECK.md) 样例 B-S111（充值送关着：老储值照常付 288.00、退一份鸡 169.00 回储值 140.83 + 28.17、门店原因退储值 900.83）、B-S112（退款存余额关着：退进余额被拒，余额照常付、余额那份照常回余额）、B-S113（次卡关着：卖新卡被拒，老卡照常抵、退款退回次数、退卡 2,500.00）、B-S114（竞价推广关着：计划开不了，推广金 500.00 照常退回）；`make balance-check` 全过。
 - 测试：`internal/app/balance_check_test.go`（`TestBalanceSampleStoredOff`、`TestBalanceSampleStoreCreditOff`、`TestBalanceSamplePacksOff`、`TestBalanceSampleTgOff`）；原来用 `SavePaySettings` 或直接改 `change_credit` 的测试改成开关；`internal/httpapi/features_test.go` 的 `TestFeatureOffOverHTTP` 加充值送关着建活动、竞价推广关着开计划和交推广金回 `FEATURE_OFF`，停投和申请退回不拦。
+
+### 21.6 第二批③：申请审批和奖惩、班次、业绩提成能开关了
+
+- **三项接上**：F13 申请审批和奖惩（`requests`）、F14 班次和交班点钞（`work_shifts`）、F16 业绩提成（`commission`，只有卖服务的店）去掉 `Later`。第 17 节放第二批的动钱 10 项到这里都接上了，`Later` 字段删掉。卖商品的店进阶页是 **40 项**（消息助手总开关关着时 39 项），和第 4 节一样。自助注册的新店默认关；迁移前就有的店，申请审批、业绩提成照旧开着，班次照原来的开关。
+- **班次的开关搬进开关表**（迁移 **00576**）：原来“设置 → 班次”卡片上的“开启班次”就是这一项，现在只有进阶页一个开关（GJ21）。迁移时开着的店写一行“开”（来源“系统”），再删 `branches.work_shifts_on`。
+  - 设置卡片只在开着时显示，只改时间：`PUT work-shifts` 不再收 `on`，关着回 `FEATURE_OFF`。从没设过时间的店打开后，卡片先提示“先定好几个班、几点到几点，保存后从现在这个班次日开始算”。
+  - 关掉：从下一个班次日起没有班次（和原来在卡片上关一样，记一个“关”的版本），今天这个班次日照常走完。顶栏的当前班次、设置卡、订单上的班次标签、考勤和工作汇总的按班次筛选、财务 → 班次报表马上藏起来。**这里和 [SHIFT_DESIGN.md](SHIFT_DESIGN.md) 不一样**：原来关掉后班次报表还能看，现在跟着开关藏（GJ5），打开就回来，数据都在。
+  - 再打开：最后一个开着的版本的时间从现在这个班次日起又生效，等着的“关”一并取消；从没设过时间的店先去设置里定时间。
+  - 总部开分店照抄班次开关（原来抄 `work_shifts_on`）。
+- **关掉前查什么**（GJ6，`internal/app/features_staff.go`）：
+  - 申请审批和奖惩：等人处理的申请（待审批、请假要撤销、采购要核对、退回给本人、换班等同事回复）、还在走流程的警告信和罚款单（等本人说明、等复核、等店主确认）、批了还没付完的钱（待付款）、员工往来账不为 0 或现金罚款没交齐的人。都处理完、账都清了才关得掉，所以关掉以后没有要“留着”的钱（没有 `kept`）。
+  - 班次：“没有点到一半的交班”按这样算：现在这个班次日和前一天（夜班第二天早上点）里，已经开始点钞的那天，有结束了却没点的班，列出“日期 班次名”。一天都没点的不算，点钞从来不是必须的（SHIFT_DESIGN 第 5.5 节）。
+  - 业绩提成：是报表，没有要先处理的。
+- **关掉以后**：
+  - 申请审批和奖惩：整页“申请审批”（申请、待付款、往来账、月结单、假期、奖惩、店规）和员工工作台的“我的申请”“奖惩”都藏起来。后台写接口回 `FEATURE_OFF`；员工工作台新申请、申请撤销请假也回 `FEATURE_OFF`：他工作的店都关着时按地址拦，只有某一家关着时应用层 `needFeature` 拦那一家。往来账照常能读，和关掉前一样（样例 B-S115）。
+  - 业绩提成：财务 → 业绩提成和工作台“我的业绩”藏起来，存提成比例回 `FEATURE_OFF`，工作台的业绩不列这家店（`MyCommissionOf`）。报表数字不变，打开后照旧（样例 GJ-S3）。
+- **只招人的店开通点单**（第 2.4 节、GJ20）：开通后是普通版，但**招聘照旧开着**（来源“系统”，不标“新”），它的招聘和应聘的人都在。原来申请审批还是“以后再开放”、一直显示，“员工”下面总有东西，招聘被关掉没人发现（`e2e/openhiring.cjs` 在这一批才挂出来）。
+- **按地址拦的**：`requests`、`request-settings`、`request-files`、`receipts`、`leave`、`leave-adjust`、`leave-types`、`staff-money`、`staff-ledger`、`payroll`、`staff-actions`、`action-files`、`discipline-settings`、`store-rules` 归申请审批，`work-shifts`、`shift-count`、`shift-report` 归班次，`commission` 归业绩提成，都从普通版名单挪进 `featureSegs`；员工工作台的 `requests`、`request-files`、`actions`、`store-rules` 进 `workSegs`。
+- **页面**：菜单“申请审批”跟申请审批，“班次报表”跟班次（还要设过时间），“业绩提成”跟业绩提成，刚打开时都标“新”。角色权限里申请、员工往来账、奖惩的权限跟申请审批，交班点钞跟班次。文案新加 22 条（3 个名字、5 条“关掉前”、12 条说明、设置卡 2 条），删掉卡片开关的 6 条，12 种语言。
+- **功能助手目录**：班次报表、交班点钞、设置 → 班次带 `work_shifts`，业绩提成带 `commission`，申请审批和申请附件带 `requests`。
+- **余额验算**：[BALANCE_CHECK.md](BALANCE_CHECK.md) 样例 B-S115：借 500.00、罚 100.00、报 200.00 冲借款、还 300.00，每一步都关不掉并说出卡在哪；账清了（店里现金 +100.00、费用 −200.00、罚款 +100.00，合计 0）才关掉，关掉后新申请、撤销请假被拒、不记账，往来账读出来和关掉前一样。`make balance-check` 全过。
+- **金额验算**：[PRICING_CHECK.md](PRICING_CHECK.md) 样例 GJ-S3：总监剪发 450.00，含税 48.21，提成基数 401.79，要求指定 30% 得 120.54；关掉再打开报表不变，关着时工作台不列；第 3 节第 195 格。`make pricing-check` 全过。
+- 测试：`internal/app/balance_check_test.go`（`TestBalanceSampleRequestsOff`）、`features_staff_test.go`（`TestFeatureWorkShiftsOff`、`TestPricingSampleGJS3_CommissionOff`）；原来先在设置里开班次的测试改成开关；`internal/httpapi/features_test.go` 的 `TestFeatureOffOverHTTP` 加三项关着时写接口回 `FEATURE_OFF`、读照常。端到端：`e2e/workshifts.cjs` 先在进阶功能打开班次，收尾时把没点的班点完再关；`e2e/features.cjs` 加班次开、设时间、关；`e2e/settings-early.cjs`、`e2e/readonce.cjs` 先打开班次。

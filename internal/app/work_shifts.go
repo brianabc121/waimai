@@ -61,8 +61,8 @@ type WorkShiftNow struct {
 
 // WorkShiftSettings is what the settings page and the back office's top bar read.
 type WorkShiftSettings struct {
-	// On is the owner's switch; Ever whether the store has had shifts at all
-	// (its reports stay readable after switching off).
+	// On: the store has 班次 on (docs/MERCHANT_FEATURES_DESIGN.md F14); Ever:
+	// it has had shifts at all (turned on, a store sets the times first).
 	On       bool   `json:"on"`
 	Ever     bool   `json:"ever"`
 	Timezone string `json:"timezone"`
@@ -72,9 +72,8 @@ type WorkShiftSettings struct {
 	Now     *WorkShiftNow  `json:"now"`
 }
 
-// WorkShiftInput is what the owner saves.
+// WorkShiftInput is what the owner saves: the shifts' times.
 type WorkShiftInput struct {
-	On     bool             `json:"on"`
 	Shifts []WorkShiftEntry `json:"shifts"`
 }
 
@@ -182,7 +181,7 @@ func workShiftCurrent(ctx context.Context, q Querier, branchID int64) (*WorkShif
 
 func workShiftSettings(ctx context.Context, q Querier, branchID int64) (*WorkShiftSettings, error) {
 	var s WorkShiftSettings
-	err := q.QueryRow(ctx, `SELECT work_shifts_on, timezone, EXISTS (SELECT 1 FROM work_shift_plans p WHERE p.branch_id = b.id AND p.enabled)
+	err := q.QueryRow(ctx, `SELECT feature_on(b.id, 'work_shifts'), timezone, EXISTS (SELECT 1 FROM work_shift_plans p WHERE p.branch_id = b.id AND p.enabled)
 		FROM branches b WHERE id=$1`, branchID).Scan(&s.On, &s.Timezone, &s.Ever)
 	if isNoRows(err) {
 		return nil, ErrNotFound
@@ -233,104 +232,119 @@ func sameWorkShifts(p *WorkShiftPlan, dayStart int, shifts []WorkShift) bool {
 	return true
 }
 
-// SaveWorkShifts switches shifts on or off, or changes their times
-// (docs/SHIFT_DESIGN.md §5.4). The past is never touched:
+// SaveWorkShifts changes the times of the store's shifts (docs/SHIFT_DESIGN.md
+// §5.4); whether it has shifts is the 进阶功能 page's switch (docs/
+// MERCHANT_FEATURES_DESIGN.md F14: workShiftsOn, workShiftsOff).
+func (a *App) SaveWorkShifts(ctx context.Context, branchID int64, in WorkShiftInput, actor Actor) (*WorkShiftSettings, error) {
+	if _, _, err := layoutWorkShifts(in.Shifts); err != nil {
+		return nil, err
+	}
+	var out *WorkShiftSettings
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		if err := setWorkShifts(ctx, tx, branchID, in.Shifts, true, actor); err != nil {
+			return err
+		}
+		var err error
+		out, err = workShiftSettings(ctx, tx, branchID)
+		return err
+	})
+	return out, err
+}
+
+// setWorkShifts puts shifts on with the times given, or off with none, in
+// the caller's transaction. The past is never touched:
 //   - switching on, when shifts are off, starts with the shift day that is
 //     running now (orders placed earlier that day stay without a shift);
 //   - new times, and switching off, start with the next shift day; the shift
 //     running now ends as it was set.
 //
-// A version saved earlier that is not in force yet is replaced.
-func (a *App) SaveWorkShifts(ctx context.Context, branchID int64, in WorkShiftInput, actor Actor) (*WorkShiftSettings, error) {
+// A version saved earlier that is not in force yet is replaced. held: times
+// are saved only while the store has 班次 on.
+func setWorkShifts(ctx context.Context, tx pgx.Tx, branchID int64, in []WorkShiftEntry, held bool, actor Actor) error {
+	on := len(in) > 0
 	var dayStart int
 	var shifts []WorkShift
-	if in.On {
+	if on {
 		var err error
-		if dayStart, shifts, err = layoutWorkShifts(in.Shifts); err != nil {
-			return nil, err
+		if dayStart, shifts, err = layoutWorkShifts(in); err != nil {
+			return err
 		}
 	}
-	var out *WorkShiftSettings
-	err := a.inTx(ctx, func(tx pgx.Tx) error {
-		var tz string
-		if err := tx.QueryRow(ctx, `SELECT timezone FROM branches WHERE id=$1 FOR UPDATE`, branchID).Scan(&tz); err != nil {
-			if isNoRows(err) {
-				return ErrNotFound
-			}
-			return err
+	var tz string
+	var live bool
+	if err := tx.QueryRow(ctx, `SELECT timezone, feature_on(id, 'work_shifts') FROM branches WHERE id=$1 FOR UPDATE`,
+		branchID).Scan(&tz, &live); err != nil {
+		if isNoRows(err) {
+			return ErrNotFound
 		}
-		cur, err := workShiftCurrent(ctx, tx, branchID)
-		if err != nil {
-			return err
-		}
-		// whatever was saved for later has not happened: the new save replaces it
-		if _, err := tx.Exec(ctx, `DELETE FROM work_shift_plans p USING branches b WHERE b.id = p.branch_id AND p.branch_id=$1
-			AND `+workShiftPlanStart+` > (now() AT TIME ZONE b.timezone)`, branchID); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `UPDATE branches SET work_shifts_on=$2 WHERE id=$1`, branchID, in.On); err != nil {
-			return err
-		}
-		running := cur != nil && cur.Enabled
-		var planID int64
-		var from string
-		switch {
-		case !in.On && !running, in.On && sameWorkShifts(cur, dayStart, shifts):
-			// nothing changes from here on
-		case !in.On:
-			err = tx.QueryRow(ctx, `INSERT INTO work_shift_plans (branch_id, effective_day, day_start_min, enabled, created_by)
-				SELECT $1, ((now() AT TIME ZONE $2) - make_interval(mins => p.day_start_min))::date + 1, p.day_start_min, false, NULLIF($4::bigint, 0)
-				FROM work_shift_plans p WHERE p.id=$3 RETURNING id, to_char(effective_day, 'YYYY-MM-DD')`,
-				branchID, tz, cur.ID, actor.ID).Scan(&planID, &from)
-		default:
-			// Today's shift day by the new times; a running version keeps today.
-			// Switching back on drops an "off" that started today, so that the
-			// shifts are back from now and not from tomorrow.
-			// floor: the new times never take a day already under way. While
-			// running, that is the running version's next shift day (by its
-			// own day start, review 5b80f72 B05-1); after an "off" dropped
-			// here, the day the "off" began (B05-4).
-			base := `((now() AT TIME ZONE $2) - make_interval(mins => $3))::date`
-			var floor *time.Time
-			if running {
-				base += ` + 1`
-				var next time.Time
-				if err := tx.QueryRow(ctx, `SELECT ((now() AT TIME ZONE $2) - make_interval(mins => day_start_min))::date + 1
-					FROM work_shift_plans WHERE id=$1`, cur.ID, tz).Scan(&next); err != nil {
-					return err
-				}
-				floor = &next
-			} else if cur != nil {
-				var off time.Time
-				err := tx.QueryRow(ctx, `DELETE FROM work_shift_plans WHERE id=$1 AND NOT enabled
-					AND effective_day >= ((now() AT TIME ZONE $2) - make_interval(mins => $3))::date RETURNING effective_day`,
-					cur.ID, tz, dayStart).Scan(&off)
-				if err == nil {
-					floor = &off
-				} else if !isNoRows(err) {
-					return err
-				}
-			}
-			err = tx.QueryRow(ctx, `INSERT INTO work_shift_plans (branch_id, effective_day, day_start_min, enabled, created_by)
-				VALUES ($1, GREATEST(`+base+`, COALESCE((SELECT max(effective_day) + 1 FROM work_shift_plans WHERE branch_id=$1), `+base+`), $5::date),
-					$3, true, NULLIF($4::bigint, 0)) RETURNING id, to_char(effective_day, 'YYYY-MM-DD')`,
-				branchID, tz, dayStart, actor.ID, floor).Scan(&planID, &from)
-			for i, s := range shifts {
-				if err != nil {
-					break
-				}
-				_, err = tx.Exec(ctx, `INSERT INTO work_shift_defs (plan_id, seq, name, color, start_off, end_off) VALUES ($1,$2,$3,$4,$5,$6)`,
-					planID, i+1, s.Name, s.Color, s.StartOff, s.EndOff)
-			}
-		}
-		if err != nil {
-			return err
-		}
-		if err := audit(ctx, tx, branchID, 0, actor, "work_shifts.saved", map[string]any{"on": in.On, "from": from, "shifts": in.Shifts}); err != nil {
-			return err
-		}
-		out, err = workShiftSettings(ctx, tx, branchID)
 		return err
-	})
-	return out, err
+	}
+	if held && !live {
+		return ErrFeatureOff("work_shifts")
+	}
+	cur, err := workShiftCurrent(ctx, tx, branchID)
+	if err != nil {
+		return err
+	}
+	// whatever was saved for later has not happened: the new save replaces it
+	if _, err := tx.Exec(ctx, `DELETE FROM work_shift_plans p USING branches b WHERE b.id = p.branch_id AND p.branch_id=$1
+		AND `+workShiftPlanStart+` > (now() AT TIME ZONE b.timezone)`, branchID); err != nil {
+		return err
+	}
+	running := cur != nil && cur.Enabled
+	var planID int64
+	var from string
+	switch {
+	case !on && !running, on && sameWorkShifts(cur, dayStart, shifts):
+		// nothing changes from here on
+	case !on:
+		err = tx.QueryRow(ctx, `INSERT INTO work_shift_plans (branch_id, effective_day, day_start_min, enabled, created_by)
+			SELECT $1, ((now() AT TIME ZONE $2) - make_interval(mins => p.day_start_min))::date + 1, p.day_start_min, false, NULLIF($4::bigint, 0)
+			FROM work_shift_plans p WHERE p.id=$3 RETURNING id, to_char(effective_day, 'YYYY-MM-DD')`,
+			branchID, tz, cur.ID, actor.ID).Scan(&planID, &from)
+	default:
+		// Today's shift day by the new times; a running version keeps today.
+		// Switching back on drops an "off" that started today, so that the
+		// shifts are back from now and not from tomorrow.
+		// floor: the new times never take a day already under way. While
+		// running, that is the running version's next shift day (by its
+		// own day start, review 5b80f72 B05-1); after an "off" dropped
+		// here, the day the "off" began (B05-4).
+		base := `((now() AT TIME ZONE $2) - make_interval(mins => $3))::date`
+		var floor *time.Time
+		if running {
+			base += ` + 1`
+			var next time.Time
+			if err := tx.QueryRow(ctx, `SELECT ((now() AT TIME ZONE $2) - make_interval(mins => day_start_min))::date + 1
+				FROM work_shift_plans WHERE id=$1`, cur.ID, tz).Scan(&next); err != nil {
+				return err
+			}
+			floor = &next
+		} else if cur != nil {
+			var off time.Time
+			err := tx.QueryRow(ctx, `DELETE FROM work_shift_plans WHERE id=$1 AND NOT enabled
+				AND effective_day >= ((now() AT TIME ZONE $2) - make_interval(mins => $3))::date RETURNING effective_day`,
+				cur.ID, tz, dayStart).Scan(&off)
+			if err == nil {
+				floor = &off
+			} else if !isNoRows(err) {
+				return err
+			}
+		}
+		err = tx.QueryRow(ctx, `INSERT INTO work_shift_plans (branch_id, effective_day, day_start_min, enabled, created_by)
+			VALUES ($1, GREATEST(`+base+`, COALESCE((SELECT max(effective_day) + 1 FROM work_shift_plans WHERE branch_id=$1), `+base+`), $5::date),
+				$3, true, NULLIF($4::bigint, 0)) RETURNING id, to_char(effective_day, 'YYYY-MM-DD')`,
+			branchID, tz, dayStart, actor.ID, floor).Scan(&planID, &from)
+		for i, s := range shifts {
+			if err != nil {
+				break
+			}
+			_, err = tx.Exec(ctx, `INSERT INTO work_shift_defs (plan_id, seq, name, color, start_off, end_off) VALUES ($1,$2,$3,$4,$5,$6)`,
+				planID, i+1, s.Name, s.Color, s.StartOff, s.EndOff)
+		}
+	}
+	if err != nil {
+		return err
+	}
+	return audit(ctx, tx, branchID, 0, actor, "work_shifts.saved", map[string]any{"on": on, "from": from, "shifts": in})
 }

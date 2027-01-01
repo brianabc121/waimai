@@ -35,9 +35,6 @@ type featureDef struct {
 	Group string
 	// Money: turning it off stops only what is new (GJ7, §16)
 	Money bool
-	// Later: switched from the second batch on (§17); until then the store
-	// has it wherever its kind of store does
-	Later bool
 	// For: which stores have it (GJ2), see featStore.has
 	For string
 	// Requires: turned on with it, and turned off only after it (GJ23)
@@ -72,10 +69,10 @@ var featureCatalog = []featureDef{
 	{Key: "training", No: 10, Group: "staff", For: "any", blocks: examsRunning},
 	{Key: "checklists", No: 11, Group: "staff", For: "any"},
 	{Key: "rota", No: 12, Group: "staff", For: "any"},
-	{Key: "requests", No: 13, Group: "staff", For: "any", Money: true, Later: true},
-	{Key: "work_shifts", No: 14, Group: "staff", For: "any", Money: true, Later: true},
+	{Key: "requests", No: 13, Group: "staff", For: "any", Money: true, blocks: staffRequestsOpen},
+	{Key: "work_shifts", No: 14, Group: "staff", For: "any", Money: true, blocks: shiftCountsLeft, on: workShiftsOn, off: workShiftsOff},
 	{Key: "hiring", No: 15, Group: "staff", For: "any", blocks: jobsHiring, off: closeStoreJobs},
-	{Key: "commission", No: 16, Group: "staff", For: "services", Money: true, Later: true},
+	{Key: "commission", No: 16, Group: "staff", For: "services", Money: true},
 	{Key: "attendance", No: 39, Group: "staff", For: "any"},
 	{Key: "roles", No: 40, Group: "staff", For: "any", blocks: rolesChanged},
 	// 库存
@@ -113,16 +110,14 @@ func featureOf(key string) (featureDef, bool) {
 	return featureCatalog[i], true
 }
 
-// SwitchableFeatures are the features a store switches now.
+// SwitchableFeatures are the features a store switches.
 func SwitchableFeatures() []string { return switchableKeys() }
 
-// switchableKeys are the features a store switches now.
+// switchableKeys are the features a store switches.
 func switchableKeys() []string {
 	out := []string{}
 	for _, d := range featureCatalog {
-		if !d.Later {
-			out = append(out, d.Key)
-		}
+		out = append(out, d.Key)
 	}
 	return out
 }
@@ -207,9 +202,6 @@ func roleFeatures(modes []string, off, fresh, kept, hidden []string) *RoleFeatur
 		out.Kept = kept
 	}
 	for _, d := range featureCatalog {
-		if d.Later {
-			continue
-		}
 		if !st.has(d) || slices.Contains(hidden, d.Key) {
 			if d.For != "members" || !st.parcel {
 				out.None = append(out.None, d.Key)
@@ -322,7 +314,7 @@ func (a *App) FeaturesOf(ctx context.Context, branchID int64) (*Features, error)
 	out := &Features{Groups: []string{}, Features: []FeatureState{}, Log: []FeatureLogRow{}}
 	keys, hidden := []string{}, a.featureHidden()
 	for _, d := range featureCatalog {
-		if !d.Later && st.has(d) && !slices.Contains(hidden, d.Key) {
+		if st.has(d) && !slices.Contains(hidden, d.Key) {
 			keys = append(keys, d.Key)
 		}
 	}
@@ -347,7 +339,7 @@ func (a *App) FeaturesOf(ctx context.Context, branchID int64) (*Features, error)
 		}
 		s.No, s.Group, s.Money = d.No, d.Group, d.Money
 		for _, r := range d.Requires {
-			if rd, _ := featureOf(r); !rd.Later && st.has(rd) {
+			if rd, _ := featureOf(r); st.has(rd) {
 				s.Requires = append(s.Requires, r)
 			}
 		}
@@ -401,7 +393,7 @@ func (a *App) FeatureOffCheck(ctx context.Context, branchID int64, key string) (
 
 func switchable(ctx context.Context, q Querier, branchID int64, key string) (featureDef, featStore, error) {
 	def, ok := featureOf(key)
-	if !ok || def.Later {
+	if !ok {
 		return def, featStore{}, ErrNotFound
 	}
 	st, err := featStoreAt(ctx, q, branchID)
@@ -417,7 +409,7 @@ func switchable(ctx context.Context, q Querier, branchID int64, key string) (fea
 func offCheck(ctx context.Context, q Querier, branchID int64, def featureDef, st featStore) (*FeatureCheck, error) {
 	out := &FeatureCheck{NeededBy: []string{}, Blocks: []FeatureBlock{}}
 	for _, d := range featureCatalog {
-		if d.Later || !st.has(d) || !slices.Contains(d.Requires, def.Key) {
+		if !st.has(d) || !slices.Contains(d.Requires, def.Key) {
 			continue
 		}
 		on, err := featureOn(ctx, q, branchID, d.Key)
@@ -483,7 +475,7 @@ func (a *App) switchFeature(ctx context.Context, tx pgx.Tx, branchID int64, key 
 	}
 	if on {
 		for _, r := range def.Requires {
-			if rd, _ := featureOf(r); rd.Later || !st.has(rd) {
+			if rd, _ := featureOf(r); !st.has(rd) {
 				continue
 			}
 			if err := a.switchFeature(ctx, tx, branchID, r, true, actorID, source); err != nil {

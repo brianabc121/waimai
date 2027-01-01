@@ -1,6 +1,7 @@
 <script setup lang="ts">
-// Store settings: work shifts (docs/SHIFT_DESIGN.md §4). Off by default; the
-// owner switches them on, names the shifts and sets their times. A change
+// Store settings: work shifts (docs/SHIFT_DESIGN.md §4). 班次 is switched on
+// the 进阶功能 page (docs/MERCHANT_FEATURES_DESIGN.md F14) and this card shows
+// while it is on: the owner names the shifts and sets their times. A change
 // never touches the past: it starts with the next shift day.
 import { computed, onMounted, reactive, ref } from 'vue'
 import { put } from '../api'
@@ -10,7 +11,7 @@ import { SHIFT_COLORS, endsNextDay, hhmm, layout, lengthText, loadWorkShifts, wo
 
 const props = defineProps<{ branchId: number }>()
 const owner = computed(() => isOwner())
-const f = reactive<{ on: boolean; shifts: ShiftEntry[] }>({ on: false, shifts: [] })
+const f = reactive<{ shifts: ShiftEntry[] }>({ shifts: [] })
 const error = ref('')
 const ok = ref(false)
 const asking = ref(false)
@@ -24,14 +25,13 @@ function preset(n: number) {
 }
 const fromPlan = (p: WorkShiftPlan): ShiftEntry[] => p.shifts.map(s => ({ name: s.name, color: s.color, start: s.start, end: s.end }))
 function fill(ws: WorkShiftSettings | null) {
-  f.on = !!ws?.on
   // what the owner saved last is what they edit: the waiting version, else the running one
   const p = ws?.next?.enabled ? ws.next : ws?.current?.enabled ? ws.current : null
   if (p) f.shifts = fromPlan(p)
   else preset(3)
 }
-// no form until the store's shifts are read: it said "off" meanwhile, and a
-// save switched the store's shifts off without asking
+// no form until the store's shifts are read: the times shown meanwhile were
+// the preset's, and a save put them in place of the store's
 const state = ref<'loading' | 'read' | 'failed'>('loading')
 async function read() {
   state.value = 'loading'
@@ -48,23 +48,21 @@ function add() {
 }
 // the running version is on: new times wait for the next shift day
 const running = computed(() => !!workShifts.value?.current?.enabled)
-const confirmText = computed(() => !f.on ? t('ws.confirm_off') : running.value ? t('ws.confirm_next') : t('ws.confirm_now'))
+const confirmText = computed(() => running.value ? t('ws.confirm_next') : t('ws.confirm_now'))
 const pending = computed(() => {
   const n = workShifts.value?.next
-  return n ? t(n.enabled ? 'ws.pending' : 'ws.pending_off', { day: n.effective_day, t: n.day_start }) : ''
+  return n?.enabled ? t('ws.pending', { day: n.effective_day, t: n.day_start }) : ''
 })
 
 function ask() {
   error.value = ''; ok.value = false
-  if (f.on && lay.value.error) { error.value = t(lay.value.error); return }
-  // switching off a store that never had shifts needs no question
-  if (!f.on && !running.value && !workShifts.value?.next) { void save(); return }
+  if (lay.value.error) { error.value = t(lay.value.error); return }
   asking.value = true
 }
 async function save() {
   asking.value = false
   try {
-    workShifts.value = await put<WorkShiftSettings>(`/merchant/branches/${props.branchId}/work-shifts`, { on: f.on, shifts: f.on ? f.shifts : [] })
+    workShifts.value = await put<WorkShiftSettings>(`/merchant/branches/${props.branchId}/work-shifts`, { shifts: f.shifts })
     fill(workShifts.value); ok.value = true
   } catch (e) { error.value = (e as Error).message }
 }
@@ -75,9 +73,7 @@ async function save() {
     <div class="ox-panel-h" style="margin:0">
       <h2>{{ t('ws.title') }}</h2>
       <template v-if="state === 'read'">
-        <span class="tag" :class="f.on ? 'ok' : ''" data-testid="ws-state">{{ t(f.on ? 'ws.on' : 'ws.off') }}</span>
         <span class="grow"></span>
-        <label class="check" style="margin:0"><input type="checkbox" v-model="f.on" :disabled="!owner" data-testid="ws-on" />{{ t('ws.on') }}</label>
         <button v-if="owner" class="btn primary" data-testid="ws-save">{{ t('save') }}</button>
       </template>
     </div>
@@ -87,9 +83,10 @@ async function save() {
     <div v-if="error" class="banner bad" data-testid="ws-error">{{ error }}</div>
     <div v-else-if="ok" class="banner ok">{{ t('saved') }}</div>
     <div v-if="pending" class="banner info" data-testid="ws-pending">{{ pending }}</div>
-    <p v-if="!owner" class="muted small" style="margin:0">{{ t('ws.owner_only') }}</p>
+    <p v-if="!owner" class="muted small" style="margin:0">{{ t('ws.owner_times') }}</p>
+    <p v-if="state === 'read' && !workShifts?.ever" class="ox-tip" style="margin:0" data-testid="ws-first">{{ t('ws.first') }}</p>
 
-    <template v-if="state === 'read' && f.on">
+    <template v-if="state === 'read'">
       <div class="row wrap" style="gap:8px;align-items:center">
         <h3 style="margin:0">{{ t('ws.times') }}</h3>
         <span class="grow"></span>
@@ -123,7 +120,6 @@ async function save() {
       <div v-else-if="gaps" class="banner info" data-testid="ws-check">{{ t('ws.gap', { t: gaps }) }}</div>
       <div v-else class="banner ok" data-testid="ws-check">✓ {{ t('ws.full') }}</div>
     </template>
-    <p v-else-if="state === 'read'" class="muted small" style="margin:0">{{ t('ws.note_off') }}</p>
 
     <div class="sheet-mask" v-if="asking" @click.self="asking = false">
       <div class="sheet center" data-testid="ws-confirm">

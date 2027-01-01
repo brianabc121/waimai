@@ -1174,6 +1174,11 @@ func (a *App) OpenOrdering(ctx context.Context, branchID int64, modes []string, 
 		if err := startModes(ctx, tx, branchID, clean); err != nil {
 			return err
 		}
+		// it begins basic (docs/MERCHANT_FEATURES_DESIGN.md §4, GJ20), but it
+		// was hiring: 招聘 stays on, with its jobs and their applicants
+		if err := a.switchFeature(ctx, tx, branchID, "hiring", true, 0, "system"); err != nil {
+			return err
+		}
 		if err := branchChanged(ctx, tx, branchID); err != nil {
 			return err
 		}

@@ -592,6 +592,10 @@ func TestPricingCheckSamples(t *testing.T) {
 		{"GJ-S2 关掉优惠后用手上的满100减20券 186.42", Input{Lines: []Line{{Key: "chicken", Amount: 16900}}, Fees: pickup,
 			Adjustments: []Adjustment{{Kind: "store_threshold", Stage: StageOrder, Amount: 2000}}},
 			want{goods: 2000, svc: 745, tax: 1997, total: 18642, disc: []int64{2000}, svcs: []int64{745}, taxs: []int64{1877}}},
+		// GJ-S3 (F16): a cut asked of Ken, director, 450.00, 12% tax included: 450.00 × 12 ÷ 112 =
+		// 48.2142… → 48.21. Its commission is TestPricingCheckSamplesStaffAndCards'.
+		{"GJ-S3 总监剪发 450.00，含税 48.21", Input{Lines: []Line{{Key: "cut", Amount: 45000}}, Fees: Fees{TaxRateBP: 1200, TaxInclusive: true}},
+			want{tax: 4821, total: 45000, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{4821}}},
 		// LQ-S12 a service of 180.00, 12% tax included (180.00 × 12 ÷ 112 = 19.2857 → 19.29),
 		// 179.60 typed at checkout (0.40 off), paid in cash to ₱1 down: 0.60 off, 179.00 paid;
 		// the tax stays 19.29 (C9, C11).
@@ -1377,6 +1381,13 @@ func TestPricingCheckSamplesStaffAndCards(t *testing.T) {
 	if !slices.Equal(shares, []int64{0, 0, 0}) || !slices.Equal(bases, []int64{88236, 21008, 33613}) ||
 		Commission(88236, 3000) != 26471 || Commission(21008, 3000) != 6302 || Commission(33613, 2000) != 6723 {
 		t.Fatalf("S50 G-S4: bases %v", bases)
+	}
+	// GJ-S3 (docs/MERCHANT_FEATURES_DESIGN.md F16): the cut of 450.00, tax 48.21, nothing off:
+	// base 450.00 − 48.21 = 401.79; asked 30%: 120.537 → 120.54. 业绩提成 turned off and on
+	// again, the report says the same.
+	bases, shares = StaffBases([]int64{45000}, []int64{4821}, 0, true)
+	if !slices.Equal(shares, []int64{0}) || !slices.Equal(bases, []int64{40179}) || Commission(40179, 3000) != 12054 {
+		t.Fatalf("GJ-S3: bases %v, commission %d", bases, Commission(40179, 3000))
 	}
 	// prices before tax: the tax is on top, the base is the net less its round-off share
 	bases, _ = StaffBases([]int64{10000, 5000}, []int64{1200, 600}, 300, false)
