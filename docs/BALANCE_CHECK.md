@@ -19,7 +19,7 @@
 - 商家余额（docs/PLATFORM_FEE_DESIGN.md 第 13.6、13.7 节，brian 2026-12-24 定）：顾客用平台券减掉的钱是平台欠商户的，**订单一完成**，这张单的平台券补贴就记进商户的**商家余额**（`mb_balance`、`mb_coupon`、`mb_back`、`mb_paid`、`mb_fee`；每月的平台券月结单只是当月的汇总，用来对账，不入账），平台管理员从里面打款给商户或手动转去充平台服务费，记错了撤销；**订单完成以后又按商品退款，平台券不再补的那部分跟着退款从余额收回**（第 13.8 节，brian 2026-12-24 定；`returnOrderSubsidy`，表 `order_subsidy_returns`，`internal/app/voids.go` 的 `Refund`）；表 `merchant_withdrawals`、订单上的 `subsidy_booked`、`subsidy_statement_id`、`platform_settlements.booked_at`（只有改成按订单入账以前整张入账的月结单有值）；文件 `internal/app/merchant_balance.go`、`merchant_balance_check.go`、订单完成的六处（都走 `booksOnCompletion`）、`bills.go` 里写月结单的地方、`internal/httpapi/bills.go`、`web/src/views/admin/AdminBills.vue`、`web/src/views/BillsView.vue`、`web/src/views/RefundSheet.vue`（规则 W66、W70、W71、W72）。**商家余额和平台服务费是两本独立的账：任何改动都不能让它们自动互抵，钱从这边到那边只有管理员手动转这一条路。**
 - 推广金（docs/MALL_ADS_DESIGN.md 第 9 节，brian 2026-12-25 定“单独推广金”）：商户在商城竞价推广花的钱，是第三本账（`tg_balance`、`tg_paid`、`tg_from_mb`、`tg_spent`、`tg_out`；商家余额那边加 `mb_tg`），先充后用、永远不欠；进来只有线下转账（平台确认到账才记）和平台管理员手动从商家余额转，出去只有点击费（第二批：商城“附近的店”的广告，每个整点把上一小时的收费点击记一张）和退回；表 `tg_topups`、`tg_refunds`、`merchant_withdrawals` 里 `kind` = `tg` 的行、`tg_clicks`、`tg_day_spend`；文件 `internal/app/tg_wallet.go`、`tg_ads.go`、`tg_check.go`、`merchant_balance.go`、`internal/httpapi/tg.go`（规则 W70、W71、W73–W78）。**推广金、商家余额、平台服务费三本账之间没有任何自动抵扣；推广金和服务费之间连手动转的路都没有。**
 - 个人推广金（docs/LISTING_ADS_DESIGN.md 第 8.2 节，广场竞价推广第二批）：个人在房屋、二手、黄页“推一推”自己的条目花的钱，是第四本账，挂在顾客身上（`tgc_balance`、`tgc_paid`、`tgc_spent`、`tgc_out`），先充后用、永远不欠；进来只有线下转账（平台确认到账才记），出去只有点击费和退回（只退回最近一次确认的充值付款的那个账户）；表 `tgc_topups`、`tgc_refunds`、`tgc_limits`；推一推（第二批上②）的表 `tg_boosts`、`tgc_clicks`、`tgc_day_spend`、`tgc_shows`、`tgc_appeals`、`tgc_blocks`、`tgc_tells`；文件 `internal/app/tgc_wallet.go`、`tg_boost.go`、`tg_boost_ads.go`、`tgc_check.go`、`internal/httpapi/tgc.go`（规则 W80–W84）。**和商家推广金、商家余额、服务费、店铺余额、储值、次卡之间没有任何凭证。**
-- 进阶功能里动钱的开关（docs/MERCHANT_FEATURES_DESIGN.md 第 16、21.5 节）：充值送（F18）、次卡（F19）、退款和找零存店铺余额（F20，原来的 `branches.change_credit`）、竞价推广（F25）关掉以后只停新的，顾客和商户已有的钱照常付、退、看；关掉前查的（`internal/app/features_wallet.go`）和关着时留着的页面（登录的 `kept`）也算（样例 B-S111–B-S114）；申请审批和奖惩（F13）要等申请、待付款、奖惩都处理完、员工往来账都清了才关得掉，关着时不能新申请、不记账，往来账照常读（`internal/app/features_staff.go`，样例 B-S115）；连锁总部在设置下发里把这些功能锁定打开或关闭（docs/MERCHANT_FEATURES_DESIGN.md 21.7 节，`internal/app/features_hq.go`）走的是同一个开关，正在用的门店跳过，也算（样例 B-S116）
+- 进阶功能里动钱的开关（docs/MERCHANT_FEATURES_DESIGN.md 第 16、21.5 节）：充值送（F18）、次卡（F19）、退款和找零存店铺余额（F20，原来的 `branches.change_credit`）、竞价推广（F25）关掉以后只停新的，顾客和商户已有的钱照常付、退、看；关掉前查的（`internal/app/features_wallet.go`）和关着时留着的页面（登录的 `kept`）也算（样例 B-S111–B-S114）；申请审批和奖惩（F13）要等申请、待付款、奖惩都处理完、员工往来账都清了才关得掉，关着时不能新申请、不记账，往来账照常读（`internal/app/features_staff.go`，样例 B-S115）；连锁总部在设置下发里把这些功能锁定打开或关闭（docs/MERCHANT_FEATURES_DESIGN.md 21.7 节，`internal/app/features_hq.go`）走的是同一个开关，正在用的门店跳过，也算（样例 B-S116）；平台让某项“不开放”并“一起关掉”（docs/MERCHANT_FEATURES_DESIGN.md 21.8 节，`internal/app/features_platform.go`）也是替各店按这个开关关，正在用的跳过、下次保存再试，重新开放时平台关掉的店再打开，也算（样例 B-S117）
 - 账户种类、凭证种类、记账规则表 `wallet_journal_rules`
 - 对账、账单里和余额、储值有关的数（钱箱里的储值现金、储值卡片）
 - 文件：`internal/app/wallet*.go`、`day_range.go`（余额账本、对账、服务费“哪几笔算哪一天”）、`stored.go`、`service_packs*.go`（次卡）、`class_forfeits.go` 和 `classes.go`（课程扣课包）、`voids.go`（退款拆分）、`me.go`、`me_admin.go`（平台钱包）、`reconcile.go`、`bills.go` 里的余额部分，`web/src/walletLedger.ts`、`stored.ts`、`credit.ts`
@@ -86,6 +86,7 @@ app 包的测试分成几组同时跑，每组一个自己的临时数据库，�
 | 进阶功能里动钱的开关（docs/MERCHANT_FEATURES_DESIGN.md 第 21.5 节）：充值送、退款和找零存余额、次卡、竞价推广关掉 | `internal/app/balance_check_test.go`（`TestBalanceSampleStoredOff`、`TestBalanceSampleStoreCreditOff`、`TestBalanceSamplePacksOff`、`TestBalanceSampleTgOff`）、`internal/httpapi/features_test.go`（`TestFeatureOffOverHTTP`） | 第 4 节 B-S111–B-S114 逐分相等；有在进行的、在等付款的关不掉（`FEATURE_IN_USE`）；关着卖新的、存新的、开新计划回 `FEATURE_OFF`，什么都不记；顾客已有的储值、余额、卡、商户的推广金照常付、退、退回；钱还在时登录的 `kept` 带着这一项，退完就没有；最后都 `walletClean` |
 | 进阶功能“申请审批和奖惩”关掉（docs/MERCHANT_FEATURES_DESIGN.md 第 21.6 节）：借钱、罚款、报销、还钱都清了才关 | `internal/app/balance_check_test.go`（`TestBalanceSampleRequestsOff`）、`internal/httpapi/features_test.go`（`TestFeatureOffOverHTTP`） | 第 4 节 B-S115 逐分相等；等人处理的申请、待付款、在走的奖惩、往来账不为 0 的人都让它关不掉（`FEATURE_IN_USE`，说出是哪张单、哪个人）；关着新申请、撤销请假、后台付钱收钱回 `FEATURE_OFF`，什么都不记；往来账照常读，和关前一样；每一步 `staffChecked`，最后 `walletClean` |
 | 总部设置下发“进阶功能”（docs/MERCHANT_FEATURES_DESIGN.md 第 21.7 节）：“退款和找零存店铺余额”锁定关闭下发到连锁两家店 | `internal/app/balance_check_test.go`（`TestBalanceSampleHQStoreCreditOff`）、`internal/app/features_hq_test.go`（`TestHQFeatures`） | 第 4 节 B-S116 逐分相等；下发不记账；锁了店主打不开（`FEATURE_LOCKED`）；顾客已有的余额照常付，退进余额回 `FEATURE_OFF`、不记账；正在用的门店跳过（库存有盘点单、会员管理被定向发送用着）；每一步 `checked`，最后 `walletClean` |
+| 平台“不开放”并“一起关掉”进阶功能（docs/MERCHANT_FEATURES_DESIGN.md 第 21.8 节）：充值送 | `internal/app/balance_check_test.go`（`TestBalanceSamplePlatformStoredOff`）、`internal/app/features_platform_test.go`（`TestPlatformFeatures`） | 第 4 节 B-S117 逐分相等；平台保存不记账；还有进行中活动的店跳过（`in_use`，说出是哪项），活动停了再保存就关；关着店主打不开（`FEATURE_CLOSED`）、卖新充值回 `FEATURE_OFF`；顾客已有的储值照常付、退回；重新开放时平台关掉的店再打开；每一步 `checked`，最后 `walletClean` |
 | 接口 | `internal/httpapi/wallet_test.go`、`me_test.go`、`staff_money_test.go`、`staff_money2_test.go` | 流水、日终试算、权限、幂等键；员工付款收钱、往来账、收据照片；采购、付供应商、月结单、离职 |
 
 CI 每个 PR 都跑 `go test ./...`，上面的 Go 部分都在里面。app 包在 CI 上分三份跑（2026-12-28 起，见 PRICING_CHECK.md 第 1 节末），全账本检查在每一份的最后各跑一遍；`make balance-check` 照旧整包跑。
@@ -2339,6 +2340,22 @@ B-S96 先被另一个线程用了，这里接着用 B-S97。出价 3.00，每日
 
 - 店里 −169.00 + 169.00 = **0** = −（顾客 0）（W15）；余额用完以后登录的 `kept` 里不再有这一项
 - 每一步 `checked`，最后 `walletClean` 全过
+
+### B-S117 平台不开放“充值送”并一起关掉：在用的跳过，旧储值照常付（`TestBalanceSamplePlatformStoredOff`，凭证 `topup`、`stored_spend`、`stored_cashout`，规则 W9、W15；F18、GJ6、GJ7、GJ18，docs/MERCHANT_FEATURES_DESIGN.md 第 21.8 节）
+
+不加新凭证种类。B-S111 的店和数字：门店不设税、服务费、包装费，充值送活动充 1,000.00 送 200.00（这一档送两张 50.00 券），两份鸡 338.00 − 券 50.00 = 288.00。和 B-S111 一样，只是关它的是平台“不开放：已打开的店一起关掉”。
+
+| 步骤 | 本金 | 赠送 | `store_topup` | `store_bonus` | `store_stored_sales` | `store_cashout` | `store_bonus_void` | 说明 |
+|---|---|---|---|---|---|---|---|---|
+| 顾客充 1,000.00 送 200.00 | **1,000.00** | **200.00** | **−1,000.00** | **−200.00** | 0 | 0 | 0 | `topup` |
+| 平台：充值送不开放，一起关掉 | 1,000.00 | 200.00 | −1,000.00 | −200.00 | 0 | 0 | 0 | 这家店跳过：`in_use`，充值送活动在进行（1 个）；还开着；不记账 |
+| 店主停掉活动，平台再保存一次 | 1,000.00 | 200.00 | −1,000.00 | −200.00 | 0 | 0 | 0 | 这家店关掉，记录来源“平台”、不写人名；`kept` 有 `stored`；店主打开回 `FEATURE_CLOSED`，卖新充值回 `FEATURE_OFF` |
+| 两份鸡 288.00 全用储值，取走 | **760.00** | **152.00** | −1,000.00 | −200.00 | **+288.00** | 0 | 0 | `stored_spend`：赠送 ⌊28800 × 20000 ÷ 120000⌋ = **48.00**，本金 **240.00** |
+| 平台重新开放充值送 | 760.00 | 152.00 | −1,000.00 | −200.00 | +288.00 | 0 | 0 | 平台关掉的，再打开（来源“平台”）；活动还是停着；不记账 |
+| 门店原因退储值 | **0** | **0** | −1,000.00 | −200.00 | +288.00 | **+760.00** | **+152.00** | `stored_cashout`：退全部本金 1,000.00 − 240.00 = **760.00**，扣回 0，作废赠送 200.00 − 48.00 = **152.00** |
+
+- 门店那边：−1,000.00 − 200.00 + 288.00 + 760.00 + 152.00 = **0**（W15）
+- 每一步 `checked`，最后 `walletClean` 全过；测试结束把平台设置改回开放、删掉平台那张表的行
 
 ## 5. 运行时的保护（不靠测试也成立的）
 

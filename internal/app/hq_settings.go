@@ -435,7 +435,7 @@ func (a *App) HQSettingsOf(ctx context.Context, s *HQScope) (*HQSettings, error)
 			skipped[l.Key] = append(skipped[l.Key], l)
 		}
 	}
-	hidden := a.featureHidden()
+	hidden := a.featureHidden(ctx)
 	for _, key := range hqSettingKeys {
 		row := HQSettingRow{Key: key, Stores: []HQSettingSpread{}, Skipped: skipped[key]}
 		if f := hqFeature(key); f != "" {
@@ -1102,6 +1102,12 @@ func checkHQSettings(ctx context.Context, q Querier, bad *[]string) error {
 	}); err != nil {
 		return err
 	}
+	// a feature the platform has closed may have been turned off for the
+	// store whatever the head office locks (§21.8 of MERCHANT_FEATURES_DESIGN)
+	closed, err := readPlatformFeatures(ctx, q)
+	if err != nil {
+		return err
+	}
 	for _, x := range rows {
 		now, err := storeSettingVals(ctx, q, x.branch)
 		if err != nil {
@@ -1112,7 +1118,7 @@ func checkHQSettings(ctx context.Context, q Querier, bad *[]string) error {
 				x.branch, x.name, x.key, x.value.json(), t.Value.json()))
 		}
 		has, ok := now[x.key]
-		if !ok && hqFeature(x.key) != "" {
+		if f := hqFeature(x.key); f != "" && (!ok || closed[f].closed) {
 			// a feature its kind of store no longer has (GJ2): nothing to lock
 			continue
 		}

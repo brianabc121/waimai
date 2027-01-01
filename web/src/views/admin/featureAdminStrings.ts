@@ -1,0 +1,35 @@
+// Texts of the platform's block of 进阶功能 and the merchant page's line
+// (docs/MERCHANT_FEATURES_DESIGN.md §11, §21.8), [zh, en]: gjp.*, ad.gj.*
+import { extend } from '../../i18n'
+
+extend({
+  'gjp.title': ['进阶功能', 'Advanced features'],
+  'gjp.sub': ['新店默认只有普通版。这里按经营方式勾新店一开张就打开的功能；不开放的功能，没打开的店在进阶功能页看不到、也打不开。改动立即生效，写进操作记录。',
+    'New stores start with the basics. Tick what a new store of each kind opens with. A feature not offered is not on the Advanced features page of a store that does not have it, and cannot be turned on. Changes apply at once and are recorded.'],
+  'gjp.c.feature': ['功能', 'Feature'], 'gjp.c.new': ['新店默认打开', 'New stores open with'], 'gjp.c.open': ['开放', 'Offered'],
+  'gjp.c.use': ['在用', 'In use'], 'gjp.c.30': ['最近 30 天', 'Last 30 days'],
+  'gjp.k.goods': ['卖商品', 'Goods'], 'gjp.k.services': ['卖服务', 'Services'], 'gjp.k.parcel': ['集运', 'Parcels'],
+  'gjp.o.open': ['开放', 'Offered'], 'gjp.o.keep': ['不开放：已打开的店照常用', 'Not offered: stores that have it keep it'],
+  'gjp.o.off': ['不开放：已打开的店一起关掉', 'Not offered: turned off for stores that have it'],
+  'gjp.use': ['{n} / {m} 家', '{n} of {m}'], 'gjp.30': ['开 {a} · 关 {b}', '+{a} · −{b}'],
+  'gjp.gone': ['平台总开关关着，各店都看不到', 'The platform switch is off: no store sees it'],
+  'gjp.money': ['动钱', 'Money'],
+  'gjp.off_warn': ['保存后替已打开的店关掉，和店主自己关一样：正在用的店先跳过；动钱的只停新的，顾客的钱照常能用、能退。改回“开放”时，这些店会自动打开回来。',
+    'On saving, it is turned off for the stores that have it, as their owners would: stores still using it are skipped; for money, only new ones stop and customers’ money stays usable and refundable. Offered again, those stores get it back.'],
+  'gjp.save': ['保存', 'Save'], 'gjp.saved': ['已保存', 'Saved'], 'gjp.updated': ['{who} 于 {time} 改过', 'Changed by {who} at {time}'],
+  'gjp.done_off': ['替 {n} 家店关掉了', 'Turned off for {n} stores'], 'gjp.done_on': ['{n} 家店打开回来了', 'Back on for {n} stores'],
+  'gjp.skipped': ['{n} 家店先跳过（照常用），处理完再保存一次：', '{n} stores skipped (they keep it); save again once they are done:'],
+  'gjp.why.in_use': ['还在用', 'still in use'], 'gjp.why.needed': ['{names} 要用到它', '{names} need it'], 'gjp.why.not_ready': ['还没准备好', 'not ready'],
+  'gjp.err.kind': ['这类店没有这项功能', 'This kind of store does not have this feature'],
+  'gjp.err.closed_new': ['不开放的功能不能给新店默认打开', 'A feature not offered cannot be on for new stores'],
+  'gjp.err.needs': ['「{a}」要用到「{b}」：新店默认打开「{a}」时，「{b}」不能不开放', '“{a}” needs “{b}”: “{b}” must be offered while new stores open with “{a}”'],
+  'gjp.stats_note': ['在用 = 打开了的店 / 有这项功能的店；最近 30 天只算店主和总部开关的次数，不算平台默认打开和平台关掉的。',
+    'In use = stores with it on / stores that have it; the last 30 days count switches by owners and head offices, not the platform’s.'],
+  'gjp.basic': ['从普通版开始', 'Begin on the basics'],
+  'gjp.basic_hint': ['勾上后门店只有普通版，加上“自助开店设置 → 进阶功能”里给新店默认打开的，别的店主在“进阶功能”页自己打开。不勾就全部功能都开着，像演示店。',
+    'Ticked, the store has the basics and what new stores open with under Self sign-up settings → Advanced features; the owner turns on the rest. Unticked, every feature is on, as in the demo stores.'],
+  'gjp.basic_branch': ['勾上后这家店只有普通版和给新店默认打开的；连锁总部下发过“进阶功能”的，再照总部的。不勾就全部功能都开着。',
+    'Ticked, the store has the basics and what new stores open with, then what the head office handed down. Unticked, every feature is on.'],
+  'ad.gj.row': ['进阶功能：{names}（{n}/{m}）', 'Advanced features: {names} ({n}/{m})'],
+  'ad.gj.none': ['进阶功能：只有普通版（0/{m}）', 'Advanced features: only the basics (0/{m})'],
+})

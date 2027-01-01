@@ -250,6 +250,11 @@ func (a *App) HQOpenStore(ctx context.Context, s *HQScope, in HQOpenInput) (*HQO
 		}
 		out.Slug, out.Currency = slug, cur
 		bid := out.BranchID
+		// what the platform has new stores of its kind open with (GJ18);
+		// what the store copied from has, and the hand-down, come over it
+		if err := a.newStoreFeatures(ctx, tx, bid); err != nil {
+			return err
+		}
 		// a store that takes parcels is not opened into a wallet shared by
 		// the chain (as SaveModes has it; review 5b80f72 B12b-7)
 		if err := parcelOwnWallet(ctx, tx, bid, in.Modes); err != nil {

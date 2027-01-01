@@ -16,7 +16,7 @@ import { catalog, titleOf, type Catalog, type Entry } from '../../help/catalog'
 import { takeMe } from '../../help/walk'
 
 interface FState { key: string; no: number; group: string; money?: boolean; requires?: string[]; on: boolean; locked?: boolean
-  source?: string; changed_at?: string; changed_by?: string }
+  closed?: boolean; source?: string; changed_at?: string; changed_by?: string }
 interface FLog { feature: string; on: boolean; source: string; by: string; at: string }
 interface Features { groups: string[]; features: FState[]; on: number; total: number; log: FLog[] }
 interface FCheck { needed_by: string[]; blocks: Block[] }
@@ -87,7 +87,8 @@ async function send(then?: Entry) {
     const err = e as ApiError
     // what stopped it, said again by the server (someone started a count meanwhile)
     if (err.code === 'FEATURE_IN_USE' || err.code === 'FEATURE_NEEDED') c.check = err.details as FCheck
-    else cardErr.value = err.code === 'FEATURE_LOCKED' ? t('gj.err.locked') : err.code === 'MEET_SPOT_NO_PLACE' ? t('gj.err.meet_place') : err.message
+    else cardErr.value = err.code === 'FEATURE_LOCKED' ? t('gj.err.locked') : err.code === 'FEATURE_CLOSED' ? t('gj.err.closed')
+      : err.code === 'MEET_SPOT_NO_PLACE' ? t('gj.err.meet_place') : err.message
   }
   busy.value = false
 }
@@ -115,6 +116,7 @@ const lockText = (f: FState) => t(f.on ? 'gj.locked_on' : 'gj.locked_off')
             <p>{{ t('gj.d.' + f.key) }}</p>
             <p class="muted small">{{ t('gj.fit', { who: t('gj.u.' + f.key) }) }}</p>
             <p v-if="f.locked" class="gj-lock small" data-testid="feature-locked">{{ lockText(f) }}</p>
+            <p v-if="f.closed" class="gj-lock small" data-testid="feature-closed">{{ t('gj.closed') }}</p>
             <p v-else-if="!owner && !f.on" class="muted small">{{ t('gj.ask_owner') }}</p>
             <router-link v-if="f.on && FEATURE_GO[f.key]" :to="FEATURE_GO[f.key]" class="small gj-go" data-testid="feature-go">{{ t('gj.go') }} ›</router-link>
           </div>

@@ -15,7 +15,24 @@ export interface AdminBranch {
   checklists?: number; checklist_rate?: number | null
   // stock on, and the merchant's stock items (docs/INVENTORY_DESIGN.md §19)
   stock_on?: boolean; stock_items?: number
+  // its 进阶功能 as its owner's back office has them, and the ones on (docs/MERCHANT_FEATURES_DESIGN.md §11);
+  // on the merchant's page only, none for one that only hires or lists homes
+  features?: import('../../types').BranchRole['features']; features_on?: string[]
 }
+// The platform's block of 进阶功能 (docs/MERCHANT_FEATURES_DESIGN.md §11, §21.8)
+export type StoreKind = 'goods' | 'services' | 'parcel'
+export interface PlatformFeature {
+  key: string; no: number; group: string; money?: boolean
+  // kinds: the kinds of store that have it; new_for: those a new store of opens with it
+  kinds: StoreKind[]; new_for: StoreKind[]
+  // closed: not offered; closed_off: turned off for the stores that have it; gone: the platform's own switch is off
+  closed: boolean; closed_off: boolean; gone?: boolean
+  stores: number; on: number; opened_30: number; closed_30: number
+}
+export interface PlatformSkip { key: string; branch_id: number; branch_name: string; merchant_name: string; why: 'in_use' | 'needed' | 'not_ready'
+  check?: { needed_by: string[]; blocks: { kind: string; count: number; items: string[] }[] } }
+export interface PlatformFeatures { groups: string[]; kinds: StoreKind[]; features: PlatformFeature[]; updated_at: string | null; updated_by: string
+  turned_off: number; turned_on: number; skipped: PlatformSkip[] }
 export interface MerchantUser {
   id: number; username: string; display_name: string; phone: string; active: boolean; last_login_at: string | null
   roles: { branch_id: number; branch_name: string; role: string }[]

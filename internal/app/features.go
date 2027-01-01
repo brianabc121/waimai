@@ -188,9 +188,9 @@ type RoleFeatures struct {
 // are off in the store (off) and how it sells; nil for one that only hires or
 // lists homes (GJ20). kept: the features of money off with money still
 // there (featureKeptSQL).
-// hidden: the features the platform has closed to every store
-// (featureHidden), listed with None.
-func roleFeatures(modes []string, off, fresh, kept, hidden []string) *RoleFeatures {
+// bars: what the platform keeps from stores (featureBars), listed with None
+// where the store does not have it on.
+func roleFeatures(modes []string, off, fresh, kept []string, bars featureBars) *RoleFeatures {
 	st := featStoreOf(modes)
 	if st.slim {
 		return nil
@@ -200,7 +200,7 @@ func roleFeatures(modes []string, off, fresh, kept, hidden []string) *RoleFeatur
 		out.Kept = kept
 	}
 	for _, d := range featureCatalog {
-		if !st.has(d) || slices.Contains(hidden, d.Key) {
+		if !st.has(d) || bars.hides(d.Key, !slices.Contains(off, d.Key)) {
 			if d.For != "members" || !st.parcel {
 				out.None = append(out.None, d.Key)
 			}
@@ -229,6 +229,9 @@ type FeatureState struct {
 	On       bool     `json:"on"`
 	// Locked: the head office locks it (GJ16, features_hq.go)
 	Locked bool `json:"locked,omitempty"`
+	// Closed: the platform no longer offers it (features_platform.go): the
+	// store keeps it, and once turned off cannot turn it on again
+	Closed bool `json:"closed,omitempty"`
 	// Source: who switched it last (owner, hq, platform, combo; system when
 	// it came from an old switch); empty when nobody did
 	Source    string     `json:"source,omitempty"`
@@ -255,16 +258,6 @@ type Features struct {
 }
 
 var errFeatureLocked = Err(http.StatusConflict, "FEATURE_LOCKED", "the head office set this feature for its stores")
-
-// featureHidden are the features no store sees while the platform has
-// closed them: 消息助手 while the platform's switch of the assistant is off
-// (F34).
-func (a *App) featureHidden() []string {
-	if !a.assistCfg().On {
-		return []string{"assistant"}
-	}
-	return nil
-}
 
 // ErrFeatureOff answers a write of the pages of a feature the store has off
 // (GJ8): its owner turns it on on the 进阶功能 page.
@@ -310,15 +303,16 @@ func (a *App) FeaturesOf(ctx context.Context, branchID int64) (*Features, error)
 		return nil, err
 	}
 	out := &Features{Groups: []string{}, Features: []FeatureState{}, Log: []FeatureLogRow{}}
-	keys, hidden := []string{}, a.featureHidden()
+	keys, bars := []string{}, a.featureBars(ctx)
 	for _, d := range featureCatalog {
-		if st.has(d) && !slices.Contains(hidden, d.Key) {
+		if st.has(d) {
 			keys = append(keys, d.Key)
 		}
 	}
 	states := map[string]FeatureState{}
+	// the platform's people are not named to the store
 	if err := rowsEach(ctx, a.DB, `SELECT k, feature_on($1, k), `+featureLockedSQL("$1", "k")+`, COALESCE(f.source, ''), f.changed_at,
-		COALESCE(u.display_name, '')
+		CASE WHEN f.source = 'platform' THEN '' ELSE COALESCE(u.display_name, '') END
 		FROM unnest($2::text[]) k LEFT JOIN branch_features f ON f.branch_id = $1 AND f.feature = k
 		LEFT JOIN users u ON u.id = f.changed_by`, []any{branchID, keys}, func(r pgx.Rows) error {
 		var s FeatureState
@@ -332,10 +326,11 @@ func (a *App) FeaturesOf(ctx context.Context, branchID int64) (*Features, error)
 	}
 	for _, d := range featureCatalog {
 		s, ok := states[d.Key]
-		if !ok {
+		// what the platform keeps from stores, where this one does not have it
+		if !ok || bars.hides(d.Key, s.On) {
 			continue
 		}
-		s.No, s.Group, s.Money = d.No, d.Group, d.Money
+		s.No, s.Group, s.Money, s.Closed = d.No, d.Group, d.Money, slices.Contains(bars.closed, d.Key)
 		for _, r := range d.Requires {
 			if rd, _ := featureOf(r); st.has(rd) {
 				s.Requires = append(s.Requires, r)
@@ -353,7 +348,8 @@ func (a *App) FeaturesOf(ctx context.Context, branchID int64) (*Features, error)
 	slices.SortStableFunc(out.Groups, func(x, y string) int {
 		return slices.Index(featureGroups, x) - slices.Index(featureGroups, y)
 	})
-	if err := rowsEach(ctx, a.DB, `SELECT l.feature, l.enabled, l.source, COALESCE(u.display_name, ''), l.created_at
+	if err := rowsEach(ctx, a.DB, `SELECT l.feature, l.enabled, l.source,
+		CASE WHEN l.source = 'platform' THEN '' ELSE COALESCE(u.display_name, '') END, l.created_at
 		FROM branch_feature_log l LEFT JOIN users u ON u.id = l.actor_id
 		WHERE l.branch_id = $1 ORDER BY l.id DESC LIMIT 50`, []any{branchID}, func(r pgx.Rows) error {
 		var l FeatureLogRow
@@ -444,7 +440,9 @@ func featureOn(ctx context.Context, q Querier, branchID int64, key string) (bool
 // needs it and for what is in use (409 FEATURE_NEEDED, FEATURE_IN_USE with
 // the FeatureCheck in details).
 func (a *App) SetFeature(ctx context.Context, u *User, branchID int64, key string, on bool) (*Features, error) {
-	if slices.Contains(a.featureHidden(), key) {
+	// one no store sees; one the platform has closed is not turned on
+	// (FEATURE_CLOSED, switchFeature)
+	if slices.Contains(a.featureBars(ctx).gone, key) {
 		return nil, ErrNotFound
 	}
 	if _, _, err := switchable(ctx, a.DB, branchID, key); err != nil {
@@ -494,11 +492,18 @@ func (a *App) switchFeature(ctx context.Context, tx pgx.Tx, branchID int64, key 
 	if now == on {
 		return nil
 	}
-	if locked && source != "hq" {
+	// the platform's 一起关掉 and its opening again go through (§21.8)
+	if locked && source != "hq" && source != "platform" {
 		return errFeatureLocked
 	}
-	actor := featureActor(actorID)
+	actor := featureActor(actorID, source)
 	if on {
+		// the platform keeps no store from what it has, only from turning it on
+		if closed, err := featureClosed(ctx, tx, key); err != nil {
+			return err
+		} else if closed {
+			return errFeatureClosed
+		}
 		if def.onCheck != nil {
 			if err := def.onCheck(ctx, tx, branchID); err != nil {
 				return err
@@ -530,9 +535,12 @@ func (a *App) switchFeature(ctx context.Context, tx pgx.Tx, branchID int64, key 
 	return nil
 }
 
-func featureActor(actorID int64) Actor {
+func featureActor(actorID int64, source string) Actor {
 	if actorID == 0 {
 		return Actor{Type: "system"}
+	}
+	if source == "platform" {
+		return Actor{Type: "admin", ID: actorID}
 	}
 	return Actor{Type: "staff", ID: actorID}
 }
@@ -554,7 +562,7 @@ func writeFeature(ctx context.Context, tx pgx.Tx, branchID int64, key string, on
 	if on {
 		action = "feature.on"
 	}
-	if err := audit(ctx, tx, branchID, 0, featureActor(actorID), action, map[string]any{"feature": key, "source": source}); err != nil {
+	if err := audit(ctx, tx, branchID, 0, featureActor(actorID, source), action, map[string]any{"feature": key, "source": source}); err != nil {
 		return err
 	}
 	// open back offices and workbenches read their menus again (GJ5)

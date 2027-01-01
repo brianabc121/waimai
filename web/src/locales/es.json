@@ -25697,5 +25697,7 @@
  "ls.sf.new_store":"Una tienda nueva empieza con lo básico y luego esta plantilla; una abierta como otra tienda copiando sus ajustes empieza como esa tienda.",
  "ls.st.why.in_use":"todavía en uso",
  "ls.st.why.needed":"{names} la necesitan",
- "ls.st.why.not_ready":"la tienda tiene que configurarla antes"
+ "ls.st.why.not_ready":"la tienda tiene que configurarla antes",
+ "gj.err.closed":"La plataforma no ofrece esta función por ahora.",
+ "gj.closed":"La plataforma ya no ofrece esta función: puedes seguir usándola; si la desactivas, no podrás volver a activarla."
 }

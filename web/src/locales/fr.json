@@ -25697,5 +25697,7 @@
  "ls.sf.new_store":"Une nouvelle boutique commence avec l’essentiel, puis ce modèle ; ouverte comme une autre boutique avec ses réglages copiés, elle commence comme elle.",
  "ls.st.why.in_use":"encore utilisée",
  "ls.st.why.needed":"{names} en ont besoin",
- "ls.st.why.not_ready":"la boutique doit d’abord la préparer"
+ "ls.st.why.not_ready":"la boutique doit d’abord la préparer",
+ "gj.err.closed":"La plateforme ne propose pas cette fonction pour le moment.",
+ "gj.closed":"La plateforme ne propose plus cette fonction : vous pouvez continuer à l’utiliser ; une fois désactivée, elle ne pourra plus être réactivée."
 }

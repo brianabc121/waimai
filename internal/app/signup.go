@@ -397,6 +397,10 @@ func (a *App) Signup(ctx context.Context, in SignupInput, verifiedPhone, ip stri
 			return err
 		}
 		out.Slug = slug
+		// and what the platform has new stores of its kind open with (GJ18)
+		if err := a.newStoreFeatures(ctx, tx, out.BranchID); err != nil {
+			return err
+		}
 		// a store that takes bookings starts with its industry's rules
 		// (docs/SERVICE_DESIGN.md §4): who guests may ask for, rooms to pick
 		if err := askHome(ctx, tx, out.BranchID, in.Modes); err != nil {
@@ -1177,6 +1181,10 @@ func (a *App) OpenOrdering(ctx context.Context, branchID int64, modes []string, 
 		// it begins basic (docs/MERCHANT_FEATURES_DESIGN.md §4, GJ20), but it
 		// was hiring: 招聘 stays on, with its jobs and their applicants
 		if err := a.switchFeature(ctx, tx, branchID, "hiring", true, 0, "system"); err != nil {
+			return err
+		}
+		// and what the platform has new stores of its kind open with (GJ18)
+		if err := a.newStoreFeatures(ctx, tx, branchID); err != nil {
 			return err
 		}
 		if err := branchChanged(ctx, tx, branchID); err != nil {

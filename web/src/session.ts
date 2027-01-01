@@ -16,9 +16,11 @@ export function adminView(): BranchRole | null {
   try { return JSON.parse(localStorage.getItem(VIEW_KEY) || 'null') } catch { return null }
 }
 
-export function setAdminView(b: { id: number; name: string; slug: string; currency: string; country_code?: string } | null) {
+// features: the store's 进阶功能, so that its menu is its owner's (docs/MERCHANT_FEATURES_DESIGN.md §11)
+export function setAdminView(b: { id: number; name: string; slug: string; currency: string; country_code?: string; features?: BranchRole['features'] } | null) {
   if (!b) { localStorage.removeItem(VIEW_KEY); return }
-  const role: BranchRole = { branch_id: b.id, branch_name: b.name, slug: b.slug, currency: b.currency, country: b.country_code?.toUpperCase() || undefined, role: 'owner', posts: [] }
+  const role: BranchRole = { branch_id: b.id, branch_name: b.name, slug: b.slug, currency: b.currency, country: b.country_code?.toUpperCase() || undefined, role: 'owner', posts: [],
+    features: b.features }
   localStorage.setItem(VIEW_KEY, JSON.stringify(role))
   localStorage.setItem('branch_id', String(b.id))
   session.loaded = false

@@ -162,6 +162,8 @@ type App struct {
 	helper *helperPlatform
 	// views adds up how often entries and jobs were opened (view_counts.go).
 	views *viewCounts
+	// platformFeats keeps the platform's settings of 进阶功能 (features_platform.go).
+	platformFeats *platformFeatureCache
 
 	// JobLease and JobRenewEvery override how long a claimed job is held and
 	// how often a running one renews; zero means the defaults. Tests shorten them.
@@ -179,7 +181,7 @@ func (a *App) forCustomer(b *Branch) *Branch {
 // New makes the App; the stored data is sealed with a master key made from
 // the secret until UseDataKey sets DATA_KEY.
 func New(pool *pgxpool.Pool, secret string) *App {
-	a := &App{DB: pool, Secret: []byte(secret), SMS: LogSMS{}, mu: &sync.RWMutex{}, fixed: &sysFixCache{}, sales: newSales(), monthly: newMonthSales(), users: &userCache{}, helper: &helperPlatform{}, views: &viewCounts{},
+	a := &App{DB: pool, Secret: []byte(secret), SMS: LogSMS{}, mu: &sync.RWMutex{}, fixed: &sysFixCache{}, sales: newSales(), monthly: newMonthSales(), users: &userCache{}, helper: &helperPlatform{}, views: &viewCounts{}, platformFeats: &platformFeatureCache{},
 		relayRT: newRelayRuntime(), media: media.Local{}}
 	a.UseDataKey("", "")
 	a.KeepPlaza(false)

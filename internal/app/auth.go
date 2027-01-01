@@ -259,7 +259,7 @@ func (a *App) loadUser(ctx context.Context, id int64) (*User, error) {
 		EXISTS (SELECT 1 FROM resource_kinds k WHERE k.branch_id = b.id AND k.timed IS NOT NULL AND NOT k.archived),
 		EXISTS (SELECT 1 FROM menu_items m WHERE m.branch_id = b.id AND m.book_shape = 'class' AND NOT m.archived), r.stock_acts,
 		r.stock_pay_limit, fee_locked(b.merchant_id) IS NOT NULL, ARRAY(SELECT k FROM unnest($2::text[]) k WHERE NOT feature_on(b.id, k)),
-		ARRAY(SELECT f.feature FROM branch_features f WHERE f.branch_id = b.id AND f.enabled AND f.source <> 'system'
+		ARRAY(SELECT f.feature FROM branch_features f WHERE f.branch_id = b.id AND f.enabled AND f.source NOT IN ('system', 'platform')
 			AND f.changed_at > now() - interval '7 days'), `+featureKeptSQL("b")+`
 		FROM user_branch_roles r
 		JOIN branches b ON b.id = r.branch_id JOIN merchants m ON m.id = b.merchant_id
@@ -278,7 +278,7 @@ func (a *App) loadUser(ctx context.Context, id int64) (*User, error) {
 			&r.HomesOnly, &modes, &r.Tables, &r.Classes, &r.stockTicked, &r.StockPayLimit, &locked, &off, &fresh, &kept); err != nil {
 			return nil, err
 		}
-		r.Features = roleFeatures(modes, off, fresh, kept, a.featureHidden())
+		r.Features = roleFeatures(modes, off, fresh, kept, a.featureBars(ctx))
 		if locked {
 			feeLocked[r.MerchantID] = nil
 		}
