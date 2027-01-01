@@ -163,9 +163,11 @@ func TestEvalOpenMoneyReports(t *testing.T) {
 	}
 	before := journals()
 
-	var from, to string
-	noErr(t, a.DB.QueryRow(ctx, `SELECT ((now() AT TIME ZONE timezone)::date - 1)::text, ((now() AT TIME ZONE timezone)::date + 1)::text
-		FROM branches WHERE id=$1`, f.branchID).Scan(&from, &to))
+	// yearFrom: the longest an export may ask, 366 days, to tomorrow (the
+	// year was once written out, and the test failed on the new year's day)
+	var from, to, yearFrom string
+	noErr(t, a.DB.QueryRow(ctx, `SELECT ((now() AT TIME ZONE timezone)::date - 1)::text, ((now() AT TIME ZONE timezone)::date + 1)::text,
+		((now() AT TIME ZONE timezone)::date + 1 - 365)::text FROM branches WHERE id=$1`, f.branchID).Scan(&from, &to, &yearFrom))
 	days := "?from=" + from + "&to=" + to
 	rep := "/stores/" + b + "/reports"
 	data := func(c *openCall, path string) map[string]any {
@@ -412,7 +414,7 @@ func TestEvalOpenMoneyReports(t *testing.T) {
 	}
 	newOpenCall(t, deskOnly).write(403, "FORBIDDEN", "POST", exports, map[string]any{"kind": "bills", "from": from, "to": to},
 		"Idempotency-Key", uniq("k"))
-	recon := ask(books, 202, "", map[string]any{"kind": "reconciliation", "from": "2026-01-01", "to": "2027-01-01"}) // 366 days: the longest
+	recon := ask(books, 202, "", map[string]any{"kind": "reconciliation", "from": yearFrom, "to": to}) // 366 days: the longest
 	shifts := ask(books, 202, "", map[string]any{"kind": "shifts", "from": shiftDay, "to": shiftDay})
 	bills.want(403, "FORBIDDEN", "GET", exports+"/"+recon["id"].(string))
 	bills.want(403, "FORBIDDEN", "GET", exports+"/"+recon["id"].(string)+"/file")

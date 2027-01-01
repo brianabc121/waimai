@@ -18,12 +18,15 @@ import { newTryLink, openStore, prep, restoreStore } from '../../prep'
 import { get, post } from '../../api'
 import { rateText } from '../../fees'
 import '../mapStrings'
-import { can, currentRole, session } from '../../session'
+import { can, currentRole, isOwner, reloadUser, session } from '../../session'
+import { featureOff } from '../../features'
+import { useRouter } from 'vue-router'
 import '../../officeNav'
 import { storeURL } from '../../site'
 import { tryLink } from '../../tryMode'
 
 const bid = session.branchId!
+const router = useRouter()
 const info = computed(() => guide.branch === bid ? guide.info : null)
 const error = ref(''), busy = ref(false)
 const openKey = ref('')
@@ -78,6 +81,15 @@ async function run(fn: () => Promise<unknown>) {
 }
 const later = (s: GuideStep) => run(() => skipStep(bid, s.key, !s.skipped))
 const confirm = (s: GuideStep) => run(() => ackStep(bid, s.key))
+// 设个优惠 leads on while 优惠活动和券 is off (docs/MERCHANT_FEATURES_DESIGN.md
+// F42): one tap turns it on and goes to its page; only the owner switches (GJ3)
+const TURNS_ON: Record<string, string> = { promo: 'promos' }
+const turnsOn = (key: string) => TURNS_ON[key] && featureOff(TURNS_ON[key]) && isOwner() ? TURNS_ON[key] : ''
+const turnOn = (s: GuideStep) => run(async () => {
+  await post(`/merchant/branches/${bid}/features/${TURNS_ON[s.key]}`, { on: true })
+  await reloadUser()
+  await router.push(stepLink(s.key)!)
+})
 const fold = () => run(() => dismissGuide(bid, !info.value?.dismissed))
 // the trade's usual rooms or services in one tap (docs/SERVICE_DESIGN.md §4)
 const examples = (what: string) => run(async () => { await post(`/merchant/branches/${bid}/service-examples`, { what }); await loadGuide(bid) })
@@ -305,7 +317,8 @@ async function poster() {
             <div class="small muted">{{ t('og.w.' + s.key) }}<template v-if="s.key === 'app'"> <a href="/work" target="_blank" rel="noopener">{{ workUrl }}</a></template></div></div>
           <div class="row st-more-btns" style="gap:6px;flex:none">
             <button v-if="s.confirm && !s.done" class="btn small" :disabled="busy" :data-testid="'start-confirm-' + s.key" @click="confirm(s)">{{ t('og.confirm') }}</button>
-            <router-link v-if="stepLink(s.key)" class="btn small" :to="stepLink(s.key)!">{{ t('og.go') }}</router-link>
+            <button v-if="turnsOn(s.key)" class="btn small" :disabled="busy" :data-testid="'start-on-' + s.key" @click="turnOn(s)">{{ t('gj.guide.on') }}</button>
+            <router-link v-else-if="stepLink(s.key)" class="btn small" :to="stepLink(s.key)!">{{ t('og.go') }}</router-link>
           </div>
         </div>
         <div v-if="feats" class="st-more" data-step="features">

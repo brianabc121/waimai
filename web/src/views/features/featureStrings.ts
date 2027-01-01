@@ -65,6 +65,11 @@ extend({
   'gj.b.domains': ['还有 {n} 个自己的域名在用：{items}。先解绑，不然顾客手上的链接会打不开。', '{n} own domains in use: {items}. Remove them first, or customers’ links stop working.'],
   'gj.b.brands_active': ['主品牌以外还有 {n} 个品牌在用：{items}', '{n} brands besides the main one in use: {items}'],
   'gj.b.keys_live': ['还有 {n} 个密钥能用：{items}', '{n} API keys still working: {items}'],
+  'gj.b.promos_active': ['还有 {n} 个活动在进行：{items}。先结束活动。', '{n} offers still running: {items}. End them first.'],
+  'gj.b.coupons_active': ['还有 {n} 种店铺券在发：{items}。先停发；已经发给顾客的券照常能用到期。', '{n} store coupons still given out: {items}. Stop them first; coupons customers already hold work until they expire.'],
+  'gj.b.item_promos_active': ['还有 {n} 个商品营销在进行：{items}。先停掉，不然关了以后顾客购物车里的价钱会变。', '{n} item offers still running: {items}. End them first, or the prices in customers’ baskets would change.'],
+  'gj.b.group_runs_open': ['还有 {n} 个拼单在接单：{items}', '{n} group orders still taking orders: {items}'],
+  'gj.b.run_plans_on': ['还有 {n} 个地点每周自动发拼单：{items}。先关掉每周自动发。', '{n} places start a group order every week by themselves: {items}. Turn their weekly plan off first.'],
   'gj.err.locked': ['总部锁了这一项，门店改不了。', 'The head office has locked this one.'],
   'gj.err.meet_place': ['先在配送地图上定好店铺位置。', 'Set where the store is on the delivery map first.'],
   // a page of a feature that is off (GJ8) and the helper (GJ13)
@@ -143,12 +148,21 @@ extend({
   'gj.d.members': ['会员列表、资料、地址、备注，记住熟客。', 'A list of members with their details, addresses and notes, to remember regulars.'],
   'gj.u.members': ['想记住熟客、做回头客的', 'stores that want regulars back'],
   'gj.a.members': ['左侧多“会员列表”一页。不打开也照常按会员号找顾客、自动建会员号。', 'A “Member list” page in the menu. Without it, orders still find and make member numbers.'],
+  'gj.d.promos': ['满减、折扣、免配送费和店铺优惠券，外卖、堂食分开设。', 'Spend-and-save, discounts, free delivery and store coupons, set apart for delivery and dine-in.'],
+  'gj.u.promos': ['想做满减、发券的（外卖店大多会开）', 'stores running offers or giving coupons (most delivery stores do)'],
+  'gj.a.promos': ['市场营销 › 优惠；顾客看到的店铺页多“优惠活动”。关掉后已经发给顾客的券照常能用到期。', 'Marketing › Offers; “Offers” on the store page customers see. Turned off, coupons customers hold still work until they expire.'],
+  'gj.d.item_promos': ['挑几样商品做单品活动：打折、第二件半价、买赠、每单或每天限购。', 'Offers on chosen items: a discount, the second at half price, a free gift, a limit per order or per day.'],
+  'gj.u.item_promos': ['做单品活动的', 'stores with offers on single items'],
+  'gj.a.item_promos': ['市场营销 › 商品营销。', 'Marketing › Item marketing.'],
   'gj.d.card_sends': ['挑一批顾客发优惠卡片，召回老客。', 'Send offer cards to a chosen group of customers to win them back.'],
   'gj.u.card_sends': ['要召回老客的', 'stores winning back old customers'],
   'gj.a.card_sends': ['市场营销 › 发送记录；会员列表里能挑人发。', 'Marketing › Sent; choosing members to send to in the Member list.'],
   'gj.d.groups': ['店铺自己的顾客群：进群礼、群专享券、抢券、投票、接龙。', 'The store’s own customer group: welcome gifts, group coupons, flash coupons, polls and sign-ups.'],
   'gj.u.groups': ['有固定熟客的', 'stores with regulars'],
   'gj.a.groups': ['消息 › 客户群；顾客看到的店铺页多“粉丝群”。', 'Messages › Groups; a “Customer group” on the store page customers see.'],
+  'gj.d.group_runs': ['发一个拼单链接，一个公司、一栋楼的人各点各的，到点一起送。', 'Share a group order link: everyone in an office or a building orders their own, all brought together at the set time.'],
+  'gj.u.group_runs': ['做公司团餐的', 'stores delivering office meals'],
+  'gj.a.group_runs': ['市场营销 › 拼单，有拼单链接和二维码；小票上能印拼单码。', 'Marketing › Group orders, with their links and QR codes; the group order code can go on receipts.'],
   // 4.6 plaza
   'gj.d.posts': ['像朋友圈一样把店里的新鲜事发到广场，看评论和粉丝。', 'Post the store’s news to the plaza like a feed, with comments and followers.'],
   'gj.u.posts': ['想经营粉丝的', 'stores building a following'],
@@ -195,11 +209,12 @@ const STEPS: Record<string, string> = {
   queue: 'm.h.queue_settings m.h.queue_screen', kitchen_plus: 'm.h.station_add m.h.station',
   stock: 'm.h.stock_new m.h.recipe m.h.stock_opening', training: 'm.h.manual_new', checklists: 'm.h.checklist_new',
   rota: 'm.h.rota', hiring: 'm.h.job_new', roles: 'm.h.roles', groups: 'm.h.group_new', posts: 'm.h.post_new',
-  brands: 'm.h.brand_add', decor: 'm.h.banner m.h.store_look',
+  brands: 'm.h.brand_add', decor: 'm.h.banner m.h.store_look', promos: 'm.h.promo_new m.h.coupon_back', item_promos: 'm.h.second_half',
+  group_runs: 'm.p.group_run_new',
 }
 export const FEATURE_STEPS: Record<string, string[]> = Object.fromEntries(Object.entries(STEPS).map(([k, v]) => [k, v.split(' ')]))
 
-type Go = { path: string; hash?: string }
+type Go = { path: string; hash?: string; query?: Record<string, string> }
 // 去设置: where a feature that is on is set up
 export const FEATURE_GO: Record<string, Go> = {
   platform: { path: '/merchant/settings', hash: '#set-platforms' }, queue: { path: '/merchant/queue' },
@@ -208,6 +223,7 @@ export const FEATURE_GO: Record<string, Go> = {
   riders: { path: '/merchant/riders' }, training: { path: '/merchant/training' }, checklists: { path: '/merchant/checklists' },
   rota: { path: '/merchant/rota' }, hiring: { path: '/merchant/hiring' }, attendance: { path: '/merchant/staff/attendance' },
   roles: { path: '/merchant/staff/roles' }, stock: { path: '/merchant/stock' }, members: { path: '/merchant/members' },
+  promos: { path: '/merchant/promos' }, item_promos: { path: '/merchant/item-promos' }, group_runs: { path: '/merchant/group-runs' },
   card_sends: { path: '/merchant/card-sends' }, groups: { path: '/merchant/groups' }, posts: { path: '/merchant/posts' },
   meetups: { path: '/merchant/meetups' }, yp: { path: '/merchant/yp' }, homes: { path: '/merchant/homes' },
   decor: { path: '/merchant/templates' }, site_link: { path: '/merchant/site-link' }, brands: { path: '/merchant/brands' },
@@ -221,6 +237,9 @@ export const BLOCK_GO: Record<string, Go> = {
   stock_transfers: { path: '/merchant/stock/transfer' }, card_sends: { path: '/merchant/card-sends' },
   groups_active: { path: '/merchant/groups' }, meetups_going: { path: '/merchant/meetups' }, homes_listed: { path: '/merchant/homes' },
   domains: { path: '/merchant/site-link' }, brands_active: { path: '/merchant/brands' }, keys_live: { path: '/merchant/open-api' },
+  promos_active: { path: '/merchant/promos' }, coupons_active: { path: '/merchant/promos', query: { tab: 'coupons' } },
+  item_promos_active: { path: '/merchant/item-promos' }, group_runs_open: { path: '/merchant/group-runs' },
+  run_plans_on: { path: '/merchant/group-runs/places' },
 }
 
 export interface Block { kind: string; count: number; items: string[]; notice?: boolean }
