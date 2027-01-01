@@ -1,6 +1,6 @@
 # 商家端普通版和进阶功能（功能按需打开）设计方案 v0.1（2027-01-01）
 
-> **状态（2027-01-01）：只有方案** · 方案 PR（见总目录）· 等 brian 看第 19 节 Q1–Q14 · 全部文档见[总目录](README.md)
+> **状态（2027-01-01）：只有方案** · 方案 PR #897 · 等 brian 看第 19 节 Q1–Q14 · 全部文档见[总目录](README.md)
 >
 > 会改到：[MERCHANT_SIGNUP_DESIGN.md](MERCHANT_SIGNUP_DESIGN.md)（开店引导的进阶步骤）、[HANDOFF_CHECK_DESIGN.md](HANDOFF_CHECK_DESIGN.md)（核对后 3 位默认关）、[STAFF_ACCESS_DESIGN.md](STAFF_ACCESS_DESIGN.md)（角色权限页只列打开了的功能）、[HELPER_DESIGN.md](HELPER_DESIGN.md)（功能助手多一种“没打开”）、[CHAIN_DESIGN.md](CHAIN_DESIGN.md) 24.20 节（设置下发多一项）、[INVENTORY_DESIGN.md](INVENTORY_DESIGN.md)（“打开库存”搬家）、[SHIFT_DESIGN.md](SHIFT_DESIGN.md)（班次开关搬家）。这些文档等落实时再改状态格。
 
