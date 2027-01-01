@@ -101,7 +101,7 @@ brian 看了图 02 左边的菜单后又说（2027-01-01）：
 
 ### 2.4 只招人的商家、房产中介
 
-现在已经是精简后台（`hire_only`、`homes_only`，[OPEN_HIRING_DESIGN.md](OPEN_HIRING_DESIGN.md) 4.3 节、[HOMES_DESIGN.md](HOMES_DESIGN.md) FY55），**不变，也没有进阶功能页**（GJ20）。他们要开门做生意时，现在的“开通点单”按钮照旧，开通后就是普通版。
+现在已经是精简后台（`hire_only`、`homes_only`，[OPEN_HIRING_DESIGN.md](OPEN_HIRING_DESIGN.md) 4.3 节、[HOMES_DESIGN.md](HOMES_DESIGN.md) FY55），**不变，也没有进阶功能页**（GJ20）。他们要开门做生意时，现在的“开通点单”按钮照旧，开通后就是普通版（招聘照旧开着，见第 21.6 节）。
 
 ### 2.5 v0.2 又挪走了哪些（brian 2027-01-01 看图 02 后要的）
 
@@ -606,6 +606,7 @@ F41、F42 放在“会员和营销”组最前面，其余新加的编在各组�
 - **关掉以后**：
   - 申请审批和奖惩：整页“申请审批”（申请、待付款、往来账、月结单、假期、奖惩、店规）和员工工作台的“我的申请”“奖惩”都藏起来。后台写接口回 `FEATURE_OFF`；员工工作台新申请、申请撤销请假也回 `FEATURE_OFF`：他工作的店都关着时按地址拦，只有某一家关着时应用层 `needFeature` 拦那一家。往来账照常能读，和关掉前一样（样例 B-S115）。
   - 业绩提成：财务 → 业绩提成和工作台“我的业绩”藏起来，存提成比例回 `FEATURE_OFF`，工作台的业绩不列这家店（`MyCommissionOf`）。报表数字不变，打开后照旧（样例 GJ-S3）。
+- **只招人的店开通点单**（第 2.4 节、GJ20）：开通后是普通版，但**招聘照旧开着**（来源“系统”，不标“新”），它的招聘和应聘的人都在。原来申请审批还是“以后再开放”、一直显示，“员工”下面总有东西，招聘被关掉没人发现（`e2e/openhiring.cjs` 在这一批才挂出来）。
 - **按地址拦的**：`requests`、`request-settings`、`request-files`、`receipts`、`leave`、`leave-adjust`、`leave-types`、`staff-money`、`staff-ledger`、`payroll`、`staff-actions`、`action-files`、`discipline-settings`、`store-rules` 归申请审批，`work-shifts`、`shift-count`、`shift-report` 归班次，`commission` 归业绩提成，都从普通版名单挪进 `featureSegs`；员工工作台的 `requests`、`request-files`、`actions`、`store-rules` 进 `workSegs`。
 - **页面**：菜单“申请审批”跟申请审批，“班次报表”跟班次（还要设过时间），“业绩提成”跟业绩提成，刚打开时都标“新”。角色权限里申请、员工往来账、奖惩的权限跟申请审批，交班点钞跟班次。文案新加 22 条（3 个名字、5 条“关掉前”、12 条说明、设置卡 2 条），删掉卡片开关的 6 条，12 种语言。
 - **功能助手目录**：班次报表、交班点钞、设置 → 班次带 `work_shifts`，业绩提成带 `commission`，申请审批和申请附件带 `requests`。

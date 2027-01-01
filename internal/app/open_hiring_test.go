@@ -190,6 +190,12 @@ func TestHireOnlyMerchant(t *testing.T) {
 		t.Fatalf("selling: %+v", b)
 	}
 	wantCode(t, a.OpenOrdering(ctx, out.BranchID, []string{"pickup"}, actor), "NOT_HIRE_ONLY")
+	// the basics and 招聘, which it was using (docs/MERCHANT_FEATURES_DESIGN.md §4)
+	f, err := a.FeaturesOf(ctx, out.BranchID)
+	noErr(t, err)
+	if f.On != 1 || !slices.ContainsFunc(f.Features, func(s app.FeatureState) bool { return s.Key == "hiring" && s.On }) {
+		t.Fatalf("selling, its 进阶功能: %d on %+v", f.On, f.Features)
+	}
 	var logged bool
 	noErr(t, a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM audit_logs WHERE branch_id=$1 AND action='store.open_ordering')`, out.BranchID).Scan(&logged))
 	if !logged {
