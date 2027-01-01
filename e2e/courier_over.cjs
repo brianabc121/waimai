@@ -128,9 +128,9 @@ await page.click(tid('overpaid-ok'))
 await page.waitForSelector(`${tid('courier-over-list')} .banner.ok`)
 text = await page.locator(`${tid('courier-over-list')} .banner.ok`).innerText()
 expect(text.includes('已记录退给跑腿') && text.includes(amt(400)), 'recorded on the cash page: ' + text)
-// the banner comes first, the list is read again after it (CashView gave): wait for the row to say what went back
-await line.filter({ hasText: '已退跑腿' }).waitFor()
-expect((await line.innerText()).includes(amt(lower - 400)), 'the rest is still listed: ' + await line.innerText())
+// it says so first, then reads the list again: wait for the sum itself (a "6"
+// anywhere in the line, the clock's too, used to do)
+await line.locator('td.num b').filter({ hasText: new RegExp(`^\\D*${amt(lower - 400).replace('.', '\\.')}$`) }).waitFor()
 step('the cash page lists it: 4.00 recorded as given back to the courier, 6.00 left')
 
 // ---- the reconciliation: apart from the takings, in the drawer until it went back ----

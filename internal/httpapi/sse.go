@@ -205,12 +205,78 @@ func (s *subscription) matches(ev app.Event) bool {
 	return false
 }
 
+// topic is what a connection hears about: one store, order, customer, group,
+// store's group desk or rider, or the platform's desk.
+type topic struct {
+	kind topicKind
+	id   int64
+}
+
+type topicKind byte
+
+const (
+	ofRider topicKind = iota
+	ofPlatform
+	ofBranch
+	ofOrder
+	ofCustomer
+	ofGroup
+	ofGroupBranch
+)
+
+// topic is the connection's, as matches reads its fields. They do not change
+// while it is with the hub.
+func (s *subscription) topic() topic {
+	switch {
+	case s.platform:
+		return topic{ofPlatform, 0}
+	case s.branch != 0:
+		return topic{ofBranch, s.branch}
+	case s.order != 0:
+		return topic{ofOrder, s.order}
+	case s.customer != 0:
+		return topic{ofCustomer, s.customer}
+	case s.group != 0:
+		return topic{ofGroup, s.group}
+	case s.groupBranch != 0:
+		return topic{ofGroupBranch, s.groupBranch}
+	}
+	return topic{ofRider, s.rider}
+}
+
+// near calls f with every connection an event may be for, each once: those of
+// the event's topics. matches still says whether it is.
+func (h *Hub) near(ev app.Event, f func(*subscription)) {
+	of := func(kind topicKind, id int64) {
+		for s := range h.by[topic{kind, id}] {
+			f(s)
+		}
+	}
+	if ev.Platform {
+		of(ofPlatform, 0)
+	}
+	for _, t := range [...]topic{{ofBranch, ev.BranchID}, {ofOrder, ev.OrderID}, {ofCustomer, ev.CustomerID},
+		{ofGroup, ev.GroupID}, {ofGroupBranch, ev.GroupBranch}} {
+		if t.id != 0 {
+			of(t.kind, t.id)
+		}
+	}
+	for i, r := range ev.RiderIDs {
+		if !slices.Contains(ev.RiderIDs[:i], r) {
+			of(ofRider, r)
+		}
+	}
+}
+
 // Hub fans refresh hints out to SSE connections. Hints carry no data but the
 // numbers of the orders that changed, for those who may see them: a hint can
 // be lost, so screens always re-read the snapshot and also poll slowly.
 type Hub struct {
 	mu   sync.Mutex
 	subs map[*subscription]struct{}
+	// by: the same connections by what they hear about, so that a hint finds
+	// its few among many without asking each (docs/IM_PERF_DESIGN.md LT15)
+	by map[topic]map[*subscription]struct{}
 	// heard is told of each event before the pages are, and that events may
 	// have been missed: what this process keeps of people is forgotten
 	// before a page asks again (app.HeardUsers)
@@ -259,8 +325,9 @@ func (h *Hub) keep(ev app.Event, all bool, now time.Time) {
 	if len(h.lately)-n >= latelyMost {
 		h.dropped, n = h.lately[n].at, n+1
 	}
-	h.lately = append(h.lately[:0], h.lately[n:]...)
-	h.lately = append(h.lately, heardHint{at: now, ev: ev, all: all})
+	// what is past is left behind, not the rest moved up for each hint: append
+	// moves them once its room is used up
+	h.lately = append(h.lately[n:], heardHint{at: now, ev: ev, all: all})
 }
 
 // unchanged says that this stream missed no hint in the last unchangedFor.
@@ -310,7 +377,7 @@ func (h *Hub) listens(on bool) {
 }
 
 func NewHub() *Hub {
-	return &Hub{subs: map[*subscription]struct{}{}, closing: make(chan struct{}), quiet: 15 * time.Second, answer: 5 * time.Second}
+	return &Hub{subs: map[*subscription]struct{}{}, by: map[topic]map[*subscription]struct{}{}, closing: make(chan struct{}), quiet: 15 * time.Second, answer: 5 * time.Second}
 }
 
 // Close ends the open streams: the server is shutting down, and the clients
@@ -326,14 +393,23 @@ func (h *Hub) tell(heard func(ev app.Event, missed bool)) {
 
 func (h *Hub) add(s *subscription) {
 	h.mu.Lock()
+	defer h.mu.Unlock()
 	h.subs[s] = struct{}{}
-	h.mu.Unlock()
+	t := s.topic()
+	if h.by[t] == nil {
+		h.by[t] = map[*subscription]struct{}{}
+	}
+	h.by[t][s] = struct{}{}
 }
 
 func (h *Hub) remove(s *subscription) {
 	h.mu.Lock()
+	defer h.mu.Unlock()
 	delete(h.subs, s)
-	h.mu.Unlock()
+	t := s.topic()
+	if delete(h.by[t], s); len(h.by[t]) == 0 {
+		delete(h.by, t)
+	}
 }
 
 // sseData is an event that carries its data: "typing" or "chat".
@@ -363,7 +439,7 @@ func (h *Hub) publish(ev app.Event, all bool) {
 		} else {
 			d.data, _ = json.Marshal(ev.Typing)
 		}
-		for s := range h.subs {
+		h.near(ev, func(s *subscription) {
 			if s.typ != nil && s.mayHear(ev) {
 				select {
 				case s.typ <- d:
@@ -373,12 +449,12 @@ func (h *Hub) publish(ev app.Event, all bool) {
 					}
 				}
 			}
-		}
+		})
 		return
 	}
 	if ev.RiderTalk != 0 {
-		for s := range h.subs {
-			if s.riderTalk && s.branch == ev.RiderTalk && s.typ != nil {
+		for s := range h.by[topic{ofBranch, ev.RiderTalk}] {
+			if s.riderTalk && s.typ != nil {
 				select {
 				case s.typ <- sseData{name: "rider-chat", data: []byte("{}")}:
 				default: // the page also reads every half minute
@@ -386,7 +462,7 @@ func (h *Hub) publish(ev app.Event, all bool) {
 			}
 		}
 	}
-	for s := range h.subs {
+	tell := func(s *subscription) {
 		if s.kick != nil && s.reauthed(ev) {
 			select {
 			case s.kick <- struct{}{}:
@@ -400,6 +476,13 @@ func (h *Hub) publish(ev app.Event, all bool) {
 			default: // a refresh is already pending for this connection
 			}
 		}
+	}
+	if !all {
+		h.near(ev, tell)
+		return
+	}
+	for s := range h.subs {
+		tell(s)
 	}
 }
 
