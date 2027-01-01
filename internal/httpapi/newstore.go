@@ -19,6 +19,10 @@ func (s *Server) newStoreRoutes(auth, admin *gin.RouterGroup) {
 	admin.GET("/signup-settings", s.adminSignupSettings)
 	admin.PUT("/signup-settings", s.adminSaveSignupSettings)
 	admin.GET("/signup-funnel", s.adminSignupFunnel)
+	// 进阶功能 of new stores, closed ones, how many use each
+	// (docs/MERCHANT_FEATURES_DESIGN.md §11, §21.8)
+	admin.GET("/features", s.adminFeatures)
+	admin.PUT("/features", s.adminSaveFeatures)
 	auth.POST("/merchant/branches/:bid/restore", s.restoreArchived)
 }
 
@@ -93,4 +97,26 @@ func (s *Server) restoreArchived(c *gin.Context) {
 	}
 	p, err := s.App.StorePrep(c, bid)
 	reply(c, p, err)
+}
+
+func (s *Server) adminFeatures(c *gin.Context) {
+	v, err := s.App.PlatformFeaturesOf(c)
+	reply(c, v, err)
+}
+
+func (s *Server) adminSaveFeatures(c *gin.Context) {
+	var in struct {
+		Features []app.PlatformFeatureInput `json:"features"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	v, err := s.App.SavePlatformFeatures(c, adminActor(c), in.Features)
+	if err == nil {
+		// the stores switched read their open-API answers again
+		for _, bid := range v.Touched {
+			s.ForgetOpenStore(bid)
+		}
+	}
+	reply(c, v, err)
 }

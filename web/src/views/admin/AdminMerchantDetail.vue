@@ -17,6 +17,8 @@ import './stickerAdminStrings'
 import './trainingAdminStrings'
 import './stockAdminStrings'
 import './chainAdminStrings'
+import './featureAdminStrings'
+import { featureName } from '../features/featureStrings'
 import type { MerchantTraining } from './trainingAdminStrings'
 import { sizeText } from '../../training'
 
@@ -59,20 +61,20 @@ const today = computed(() => { const o = d.value?.stats.orders_today ?? {}; retu
 const completion = computed(() => { const s = d.value?.stats; return s && s.orders_7d ? Math.round(s.completed_7d * 100 / s.orders_7d) : 0 })
 
 // ---- stores ----
-const blankBranch = () => ({ id: 0, name: '', name_en: '', slug: '', timezone: 'Asia/Manila', currency: 'PHP', country: '', address: '', phone: '', phone_ext: '', oldSlug: '' })
+const blankBranch = () => ({ id: 0, name: '', name_en: '', slug: '', timezone: 'Asia/Manila', currency: 'PHP', country: '', address: '', phone: '', phone_ext: '', oldSlug: '', basic: true })
 const br = reactive({ open: false, error: '', f: blankBranch() })
 function editBranch(b: AdminBranch | null) {
-  br.f = b ? { id: b.id, name: b.name, name_en: b.name_en, slug: b.slug, timezone: b.timezone, currency: b.currency, country: b.country_code, address: b.address, phone: b.phone, phone_ext: b.phone_ext ?? '', oldSlug: b.slug } : blankBranch()
+  br.f = b ? { id: b.id, name: b.name, name_en: b.name_en, slug: b.slug, timezone: b.timezone, currency: b.currency, country: b.country_code, address: b.address, phone: b.phone, phone_ext: b.phone_ext ?? '', oldSlug: b.slug, basic: false } : blankBranch()
   br.error = ''; br.open = true
 }
 // the store's number, checked as the server does (PhoneInput)
 const brPhone = ref<InstanceType<typeof PhoneInput> | null>(null)
 async function saveBranch() {
-  const { id, oldSlug, country, ...body } = br.f
+  const { id, oldSlug, country, basic, ...body } = br.f
   br.error = ''
   if (body.phone && brPhone.value && !brPhone.value.check()) return
   try {
-    await (id ? put(`/admin/branches/${id}`, body) : post(`/admin/merchants/${props.id}/branches`, body))
+    await (id ? put(`/admin/branches/${id}`, body) : post(`/admin/merchants/${props.id}/branches`, { ...body, basic }))
     br.open = false; await load()
   } catch (e) {
     if (e instanceof ApiError && isPhoneCheck(e.code) && brPhone.value) brPhone.value.showError(e.code, e.details)
@@ -86,6 +88,11 @@ function freezeCredits(b: AdminBranch, frozen: boolean) {
 }
 function removeBranch(b: AdminBranch) { if (confirm(t('ad.delete_branch_confirm', { name: b.name }))) void run(() => del(`/admin/branches/${b.id}`)) }
 function viewStore(b: AdminBranch) { setAdminView(b); location.href = '/merchant/orders' }
+// 进阶功能：库存、配送调度、培训手册（3/40）(docs/MERCHANT_FEATURES_DESIGN.md §11)
+function featuresLine(b: AdminBranch): string {
+  const on = b.features_on ?? [], m = b.features?.total ?? 0
+  return on.length ? t('ad.gj.row', { names: on.map(featureName).join('、'), n: on.length, m }) : t('ad.gj.none', { m })
+}
 const branchState = (b: AdminBranch) => b.paused ? ['warn', 'ad.b.paused'] : b.open_now ? ['ok', 'ad.b.open'] : ['', 'ad.b.closed']
 
 // ---- the chain (docs/CHAIN_DESIGN.md §15, Q3) ----
@@ -188,7 +195,8 @@ const rolesOf = (u: MerchantUser) => [...new Set(u.roles.map(r => r.role))]
             <th class="right">{{ t('ad.orders_today') }}</th><th class="right">{{ t('ad.items_on_sale') }}</th>
             <th class="right">{{ t('ad.checklists') }}</th><th class="right">{{ t('ad.kc.col') }}</th><th></th></tr></thead>
           <tbody>
-            <tr v-for="b in d.branches" :key="b.id" :data-branch="b.slug">
+            <template v-for="b in d.branches" :key="b.id">
+            <tr :data-branch="b.slug">
               <td class="bold">{{ b.name }}<div class="small muted" style="font-weight:400">{{ b.name_en }}</div></td>
               <td class="mono"><a :href="'/s/' + b.slug" target="_blank">/s/{{ b.slug }}</a></td>
               <td>{{ b.timezone }} · {{ b.currency }}</td>
@@ -206,6 +214,10 @@ const rolesOf = (u: MerchantUser) => [...new Set(u.roles.map(r => r.role))]
                 <button class="btn small danger" @click="removeBranch(b)">{{ t('delete') }}</button>
               </div></td>
             </tr>
+            <tr v-if="b.features" class="sub" data-testid="branch-features" :data-of="b.slug">
+              <td colspan="9" class="small muted">{{ featuresLine(b) }}</td>
+            </tr>
+            </template>
             <tr v-if="d.branches.length === 0"><td colspan="9" class="muted">{{ t('ad.empty') }}</td></tr>
           </tbody>
         </table>
@@ -322,6 +334,8 @@ const rolesOf = (u: MerchantUser) => [...new Set(u.roles.map(r => r.role))]
             <label class="field"><span>{{ t('address') }}</span><input v-model="br.f.address" name="address" /></label>
             <div class="pfield"><span>{{ t('phone') }}</span><PhoneInput ref="brPhone" v-model="br.f.phone" v-model:ext="br.f.phone_ext" use="business" :country="br.f.country || 'PH'"
               :label="t('phone')" :input-attrs="{ name: 'phone' }" testid="adm-branch-phone" /></div>
+            <label v-if="!br.f.id" class="row" style="gap:8px;align-items:flex-start;margin-top:10px"><input v-model="br.f.basic" type="checkbox" name="basic" data-testid="branch-basic" style="margin-top:3px" />
+              <span><b>{{ t('gjp.basic') }}</b><span class="small muted" style="display:block">{{ t('gjp.basic_branch') }}</span></span></label>
           </div>
           <div class="df"><button type="button" class="btn" @click="br.open = false">{{ t('cancel') }}</button><button class="btn primary">{{ t('save') }}</button></div>
         </form>

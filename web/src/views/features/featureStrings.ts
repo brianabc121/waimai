@@ -80,6 +80,8 @@ extend({
   'gj.b.staff_money_open': ['{n} 人的员工往来账没结清：{items}。先把钱付清或收回。', 'The staff accounts of {n} people are not settled: {items}. Pay or take back the money first.'],
   'gj.b.shift_counts_left': ['交班点到一半：还有 {n} 个班结束了没点钞：{items}', 'Handover counts half done: {n} shifts ended without a count: {items}'],
   'gj.err.locked': ['总部锁了这一项，门店改不了。', 'The head office has locked this one.'],
+  'gj.err.closed': ['平台暂时不开放这一项。', 'The platform does not offer this one for now.'],
+  'gj.closed': ['平台已暂停开放这一项：你的店可以照常用，关掉以后就不能再打开。', 'The platform no longer offers this one: keep using it; once turned off it cannot be turned on again.'],
   'gj.err.meet_place': ['先在配送地图上定好店铺位置。', 'Set where the store is on the delivery map first.'],
   // a page of a feature that is off (GJ8) and the helper (GJ13)
   // where a switch was before (GJ21)

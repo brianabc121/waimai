@@ -25697,5 +25697,7 @@
  "ls.sf.new_store":"Cửa hàng mới bắt đầu với bản cơ bản, rồi theo mẫu này; cửa hàng mở theo một cửa hàng khác và sao chép cài đặt thì bắt đầu giống cửa hàng đó.",
  "ls.st.why.in_use":"vẫn đang dùng",
  "ls.st.why.needed":"{names} cần nó",
- "ls.st.why.not_ready":"cửa hàng phải thiết lập trước"
+ "ls.st.why.not_ready":"cửa hàng phải thiết lập trước",
+ "gj.err.closed":"Nền tảng tạm thời không mở tính năng này.",
+ "gj.closed":"Nền tảng đã ngừng mở tính năng này: cửa hàng vẫn dùng bình thường; đã tắt thì không bật lại được."
 }

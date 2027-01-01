@@ -88,6 +88,11 @@ type NewMerchant struct {
 	// SelfGuide: the store starts getting ready and the owner goes through
 	// the opening guide and opens it (docs/MERCHANT_SIGNUP_DESIGN.md §6.3).
 	SelfGuide bool `json:"self_guide"`
+	// Basic: the store begins as the basic back office (普通版) with what the
+	// platform has new stores open with (docs/MERCHANT_FEATURES_DESIGN.md
+	// GJ1, GJ18, §21.8); the platform's form has it ticked. Left out, the
+	// store has every feature on as the demo stores do (Q13).
+	Basic bool `json:"basic"`
 }
 
 type MerchantSummary struct {
@@ -112,6 +117,8 @@ type BranchInput struct {
 	// Preparing: the store starts getting ready and its owner opens it
 	// (docs/MERCHANT_SIGNUP_DESIGN.md §6.3). Only when it is created.
 	Preparing bool `json:"preparing"`
+	// Basic: as NewMerchant.Basic. Only when it is created.
+	Basic bool `json:"basic"`
 }
 
 func (in *BranchInput) normalize() error {
@@ -157,9 +164,10 @@ func insertBranch(ctx context.Context, tx pgx.Tx, merchantID int64, in BranchInp
 	}
 	// A store the platform opens takes orders at once, unless the platform
 	// lets the owner open it after the opening guide (Preparing).
-	err = tx.QueryRow(ctx, `INSERT INTO branches (merchant_id, slug, name, name_en, timezone, currency, address, phone, phone_ext, opened_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$10, CASE WHEN $9 THEN NULL ELSE now() END) ON CONFLICT (slug) DO NOTHING RETURNING id`,
-		merchantID, in.Slug, in.Name, in.NameEn, in.Timezone, in.Currency, in.Address, in.Phone, in.Preparing, in.PhoneExt).Scan(&id)
+	err = tx.QueryRow(ctx, `INSERT INTO branches (merchant_id, slug, name, name_en, timezone, currency, address, phone, phone_ext, opened_at,
+		features_basic)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$10, CASE WHEN $9 THEN NULL ELSE now() END, $11) ON CONFLICT (slug) DO NOTHING RETURNING id`,
+		merchantID, in.Slug, in.Name, in.NameEn, in.Timezone, in.Currency, in.Address, in.Phone, in.Preparing, in.PhoneExt, in.Basic).Scan(&id)
 	if isNoRows(err) {
 		return 0, errSlugTaken
 	}
@@ -172,7 +180,7 @@ func createMerchant(ctx context.Context, tx pgx.Tx, in NewMerchant) (*MerchantSu
 		return nil, ErrValidation("merchant_name and branch_name are required")
 	}
 	br := BranchInput{Name: in.BranchName, NameEn: in.BranchNameEn, Slug: in.Slug, Timezone: in.Timezone, Currency: in.Currency,
-		Preparing: in.SelfGuide}
+		Preparing: in.SelfGuide, Basic: in.Basic}
 	if err := br.normalize(); err != nil {
 		return nil, err
 	}
@@ -213,13 +221,20 @@ func (a *App) CreateMerchant(ctx context.Context, in NewMerchant) (*MerchantSumm
 	return out, err
 }
 
-// AdminCreateMerchant is CreateMerchant performed by a platform administrator.
+// AdminCreateMerchant is CreateMerchant performed by a platform
+// administrator; a basic store gets what the platform has new stores open
+// with (docs/MERCHANT_FEATURES_DESIGN.md §11, §21.8).
 func (a *App) AdminCreateMerchant(ctx context.Context, actor AdminActor, in NewMerchant) (*MerchantSummary, error) {
 	var out *MerchantSummary
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		var err error
 		if out, err = createMerchant(ctx, tx, in); err != nil {
 			return err
+		}
+		if in.Basic {
+			if err := a.newStoreFeatures(ctx, tx, out.BranchID); err != nil {
+				return err
+			}
 		}
 		return adminAudit(ctx, tx, actor, "merchant.create", "merchant", out.MerchantID, map[string]any{
 			"name": out.MerchantName, "slug": out.Slug, "owner": strings.ToLower(strings.TrimSpace(in.Owner.Username))})
@@ -405,6 +420,11 @@ type AdminBranch struct {
 	// items the merchant has; never a price or a cost
 	StockOn    bool `json:"stock_on"`
 	StockItems int  `json:"stock_items"`
+	// Features: its 进阶功能 as its owner's back office has them, FeaturesOn
+	// the ones on in the page's order (docs/MERCHANT_FEATURES_DESIGN.md §11);
+	// on the merchant's page only, nil for one that only hires or lists homes
+	Features   *RoleFeatures `json:"features,omitempty"`
+	FeaturesOn []string      `json:"features_on,omitempty"`
 }
 
 const adminBranchCols = `b.id, b.merchant_id, m.name, b.slug, b.name, b.name_en, b.timezone, b.currency, b.country_code, b.address, b.phone, b.phone_ext,
@@ -527,6 +547,9 @@ func (a *App) GetMerchant(ctx context.Context, id int64) (*MerchantDetail, error
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if err := a.adminBranchFeatures(ctx, d.Branches); err != nil {
 		return nil, err
 	}
 
@@ -909,6 +932,11 @@ func (a *App) CreateBranch(ctx context.Context, actor AdminActor, merchantID int
 		}
 		if id, err = insertBranch(ctx, tx, merchantID, in); err != nil {
 			return err
+		}
+		if in.Basic {
+			if err := a.newStoreFeatures(ctx, tx, id); err != nil {
+				return err
+			}
 		}
 		// the merchant's bosses own the new store, its head office people
 		// reach it (docs/CHAIN_DESIGN.md §5.1)

@@ -117,6 +117,12 @@ func hqFeatureStops(ctx context.Context, q Querier, branchID int64, key string, 
 		return "", nil, err
 	}
 	if on {
+		// the platform keeps every store from turning it on (§21.8)
+		if closed, err := featureClosed(ctx, q, key); err != nil {
+			return "", nil, err
+		} else if closed {
+			return "closed", nil, nil
+		}
 		if def.onCheck == nil {
 			return "", nil, nil
 		}

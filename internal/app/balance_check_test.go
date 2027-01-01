@@ -4590,3 +4590,131 @@ func TestBalanceSampleHQStoreCreditOff(t *testing.T) {
 	}
 	walletClean(t)
 }
+
+// B-S117 (docs/MERCHANT_FEATURES_DESIGN.md §11, GJ18, GJ6, GJ7, §21.8; W15,
+// W16): the platform makes 充值送 not offered and turns it off for the
+// stores that have it (一起关掉), by the owner's own switch: a store with a
+// campaign running is skipped and tried again on the next save; once off,
+// the customer's stored value pays and is paid back as before, and the
+// owner cannot turn it on; offered again, the store is back on. B-S111's
+// store and numbers:
+//
+//	top-up 1,000.00 + bonus 200.00: store_topup −1,000.00, store_bonus −200.00
+//	一起关掉 with 充 1000 送 200 running: skipped (in use), still on
+//	the campaign paused, saved again: turned off, source platform
+//	two chickens 288.00 from stored value: bonus 288.00 × 200 / 1,200 = 48.00,
+//	  principal 240.00; store_stored_sales 288.00
+//	offered again: on again (the platform turned it off), nothing booked
+//	paid back: 1,000.00 − 240.00 = 760.00 in cash, 200.00 − 48.00 = 152.00 void
+//	the store: −1,000.00 − 200.00 + 288.00 + 760.00 + 152.00 = 0
+func TestBalanceSamplePlatformStoredOff(t *testing.T) {
+	s := newStoredStore(t)
+	plainStore(t, s.store)
+	ctx, a := context.Background(), testApp
+	admin := adminActor(t)
+	cust, phone := customer(t)
+	system := &app.User{}
+	t.Cleanup(func() {
+		_, _ = a.SavePlatformFeatures(ctx, admin, []app.PlatformFeatureInput{{Key: "stored"}})
+		_, _ = a.DB.Exec(ctx, `DELETE FROM platform_features`)
+		a.ForgetPlatformFeatures()
+	})
+	closeOff := func() *app.PlatformFeatures {
+		t.Helper()
+		p, err := a.SavePlatformFeatures(ctx, admin, []app.PlatformFeatureInput{{Key: "stored", Closed: true, ClosedOff: true}})
+		noErr(t, err)
+		return p
+	}
+	skipped := func(p *app.PlatformFeatures) *app.PlatformSkip {
+		for i, k := range p.Skipped {
+			if k.BranchID == s.branchID {
+				return &p.Skipped[i]
+			}
+		}
+		return nil
+	}
+	lastLog := func() app.FeatureLogRow {
+		t.Helper()
+		f, err := a.FeaturesOf(ctx, s.branchID)
+		noErr(t, err)
+		for _, l := range f.Log {
+			if l.Feature == "stored" {
+				return l
+			}
+		}
+		t.Fatal("B-S117 no line for 充值送 in the history")
+		return app.FeatureLogRow{}
+	}
+
+	tp, err := a.CreateTopup(ctx, s.slug, cust, app.TopupInput{TierID: s.big})
+	noErr(t, err)
+	_, err = a.ConfirmTopup(ctx, s.branchID, tp.ID, app.TopupConfirm{PayType: "cash"}, s.owner)
+	noErr(t, err)
+	wantBooks(t, "B-S117 top-up", storeBooks(t, s.branchID), map[string]int64{"store_topup": -100000, "store_bonus": -20000})
+
+	// 一起关掉 while 充 1000 送 200 runs: skipped, as the owner's switch would be
+	p := closeOff()
+	if k := skipped(p); k == nil || k.Why != "in_use" || k.Check == nil ||
+		!slices.ContainsFunc(k.Check.Blocks, func(b app.FeatureBlock) bool { return b.Kind == "stored_campaigns_on" && b.Count == 1 }) {
+		t.Fatalf("B-S117 the store with a campaign running: %+v", k)
+	}
+	if !slices.Contains(onKeys(t, a, s.branchID), "stored") {
+		t.Fatal("B-S117 skipped, yet turned off")
+	}
+	wantBooks(t, "B-S117 skipped", storeBooks(t, s.branchID), map[string]int64{"store_topup": -100000, "store_bonus": -20000})
+
+	// the campaign paused, the platform saves again: turned off for it
+	noErr(t, a.SetStoredCampaignStatus(ctx, s.branchID, s.campaign, "paused", s.owner))
+	p = closeOff()
+	if skipped(p) != nil || p.TurnedOff < 1 || slices.Contains(onKeys(t, a, s.branchID), "stored") {
+		t.Fatalf("B-S117 saved again: turned off %d, skipped %+v", p.TurnedOff, skipped(p))
+	}
+	if l := lastLog(); l.On || l.Source != "platform" || l.By != "" {
+		t.Fatalf("B-S117 the history %+v", l)
+	}
+	if k := keptOf(t, s.store); !slices.Contains(k, "stored") {
+		t.Fatalf("B-S117 the customer's stored value keeps the pages: %v", k)
+	}
+	_, err = a.SetFeature(ctx, system, s.branchID, "stored", true)
+	wantCode(t, err, "FEATURE_CLOSED")
+	_, err = a.CreateTopup(ctx, s.slug, cust, app.TopupInput{TierID: s.big})
+	wantCode(t, err, "FEATURE_OFF")
+	wantBooks(t, "B-S117 turned off", storeBooks(t, s.branchID), map[string]int64{"store_topup": -100000, "store_bonus": -20000})
+
+	o, err := s.placeAs(t, phone, "pickup", []app.QuoteLineInput{{ItemID: s.chicken, Qty: 2, OptionIDs: []int64{s.spiceMild}}}, true, nil)
+	noErr(t, err)
+	if o.Totals.Total != 28800 || o.StoredBonusPaid != 4800 || o.StoredPrincipalPaid != 24000 {
+		t.Fatalf("B-S117 spend: total %d, bonus %d, principal %d; hand-worked 28800, 4800, 24000",
+			o.Totals.Total, o.StoredBonusPaid, o.StoredPrincipalPaid)
+	}
+	checked(t, "B-S117 paid from stored value, 充值送 not offered", o.ID)
+	o = finishPickup(t, o, s.staff)
+	checked(t, "B-S117 picked up", o.ID)
+	wantBooks(t, "B-S117 spend", storeBooks(t, s.branchID), map[string]int64{"store_topup": -100000, "store_bonus": -20000,
+		"store_stored_sales": 28800})
+
+	// offered again: the platform turned it off here, so it is on again
+	p, err = a.SavePlatformFeatures(ctx, admin, []app.PlatformFeatureInput{{Key: "stored"}})
+	noErr(t, err)
+	if p.TurnedOn < 1 || !slices.Contains(onKeys(t, a, s.branchID), "stored") {
+		t.Fatalf("B-S117 offered again: turned on %d", p.TurnedOn)
+	}
+	if l := lastLog(); !l.On || l.Source != "platform" {
+		t.Fatalf("B-S117 the history %+v", l)
+	}
+	wantBooks(t, "B-S117 on again", storeBooks(t, s.branchID), map[string]int64{"store_topup": -100000, "store_bonus": -20000,
+		"store_stored_sales": 28800})
+
+	if bal := storedAt(t, cust, s.branchID); bal.Principal != 76000 || bal.Bonus != 15200 {
+		t.Fatalf("B-S117 left %+v, hand-worked 76000 + 15200", bal)
+	}
+	q, err := a.StoredCashout(ctx, s.branchID, cust, app.CashoutInput{Reason: "store", PayType: "cash", Consent: "in_person",
+		IdemKey: uniq("bs117")}, s.owner)
+	noErr(t, err)
+	if q.PaidOut != 76000 || q.Clawback != 0 || q.Bonus != 15200 {
+		t.Fatalf("B-S117 payback %+v, hand-worked paid 76000 kept 0 void 15200", q)
+	}
+	wantBooks(t, "B-S117 payback", storeBooks(t, s.branchID), map[string]int64{"store_topup": -100000, "store_bonus": -20000,
+		"store_stored_sales": 28800, "store_cashout": 76000, "store_bonus_void": 15200})
+	walletClean(t)
+}

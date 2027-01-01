@@ -1248,4 +1248,7 @@ var (
 func SchemeAddedElsewhere(theme, key string) bool { return schemeAddedElsewhere(theme, key) }
 
 // FeatureHidden is featureHidden: what the platform has closed to every store.
-func (a *App) FeatureHidden() []string { return a.featureHidden() }
+func (a *App) FeatureHidden() []string { return a.featureHidden(context.Background()) }
+
+// ForgetPlatformFeatures drops the kept platform_features (features_platform.go).
+func (a *App) ForgetPlatformFeatures() { a.platformFeaturesSaved() }

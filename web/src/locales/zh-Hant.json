@@ -25698,5 +25698,7 @@
 "ls.sf.new_store":"新開的分店先是普通版，再按這張模板；照著哪家店開並複製設定的，先和那家店一樣。",
 "ls.st.why.in_use":"還有正在用的",
 "ls.st.why.needed":"{names}要用到它",
-"ls.st.why.not_ready":"這家店要先設好才能開啟"
+"ls.st.why.not_ready":"這家店要先設好才能開啟",
+"gj.err.closed":"平臺暫時不開放這一項。",
+"gj.closed":"平臺已暫停開放這一項：你的店可以照常用，關掉以後就不能再開啟。"
 }

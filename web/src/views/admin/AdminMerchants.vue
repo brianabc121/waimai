@@ -8,8 +8,10 @@ import { t } from '../../i18n'
 import { prettyPhone } from '../../dial'
 import '../../phoneText'
 import './newStoreStrings'
+import './featureAdminStrings'
 import AdminNewStores from './AdminNewStores.vue'
 import AdminSignupSettings from './AdminSignupSettings.vue'
+import AdminFeatureSettings from './AdminFeatureSettings.vue'
 import MerchantEdit from './MerchantEdit.vue'
 import Pager from './Pager.vue'
 import { deleteMerchant, restoreMerchant, resumeMerchant, suspendMerchant } from './merchantActions'
@@ -46,7 +48,7 @@ async function act(fn: (m: MerchantRow) => Promise<boolean>, m: MerchantRow) {
 
 // ---- new merchant ----
 const blank = () => ({ merchant_name: '', contact_name: '', contact_phone: '', contact_phone_ext: '', note: '', branch_name: '', branch_name_en: '', slug: '',
-  timezone: 'Asia/Manila', currency: 'PHP', owner: { username: '', password: '', display_name: '' }, self_guide: false })
+  timezone: 'Asia/Manila', currency: 'PHP', owner: { username: '', password: '', display_name: '' }, self_guide: false, basic: true })
 const create = reactive({ open: false, error: '', f: blank() })
 function openCreate() { Object.assign(create, { open: true, error: '', f: blank() }) }
 // "Open it for them" from a lead (docs/MERCHANT_SIGNUP_DESIGN.md §9.1): the
@@ -89,7 +91,10 @@ function counted(c: Record<string, number>) { monitor.newStores = c.todo ?? 0 }
         :data-testid="'merchants-tab-' + v" @click="pickView(v)">{{ t('nsa.tab.' + v) }}<span v-if="v === 'new' && monitor.newStores" class="tabdot">{{ monitor.newStores }}</span></button>
     </div>
     <AdminNewStores v-if="view === 'new'" :new-days="newDays" @counts="counted" />
-    <AdminSignupSettings v-else-if="view === 'settings'" @saved="s => newDays = s.new_days" />
+    <template v-else-if="view === 'settings'">
+      <AdminSignupSettings @saved="s => newDays = s.new_days" />
+      <AdminFeatureSettings />
+    </template>
     <template v-else>
     <div class="row wrap">
       <input v-model="q" :placeholder="t('ad.search_merchants')" style="width:300px" data-testid="merchant-search" />
@@ -187,6 +192,8 @@ function counted(c: Record<string, number>) { monitor.newStores = c.todo ?? 0 }
           <label class="field"><span>{{ t('ad.initial_password') }}</span><input v-model="create.f.owner.password" name="password" type="password" required minlength="8" autocomplete="new-password" /></label>
           <label class="row" style="gap:8px;align-items:flex-start;margin-top:10px"><input v-model="create.f.self_guide" type="checkbox" name="self_guide" data-testid="merchant-self-guide" style="margin-top:3px" />
             <span><b>{{ t('ad.self_guide') }}</b><span class="small muted" style="display:block">{{ t('ad.self_guide_hint') }}</span></span></label>
+          <label class="row" style="gap:8px;align-items:flex-start;margin-top:10px"><input v-model="create.f.basic" type="checkbox" name="basic" data-testid="merchant-basic" style="margin-top:3px" />
+            <span><b>{{ t('gjp.basic') }}</b><span class="small muted" style="display:block">{{ t('gjp.basic_hint') }}</span></span></label>
         </div>
         <div class="df"><button type="button" class="btn" @click="create.open = false">{{ t('cancel') }}</button><button class="btn primary">{{ t('create') }}</button></div>
       </form>
