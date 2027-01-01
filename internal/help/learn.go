@@ -6,7 +6,9 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode"
+	"unicode/utf8"
 )
 
 // How the helper learns from people (docs/HELPER_GROW_DESIGN.md): the parts
@@ -141,16 +143,22 @@ func AnchorOK(s string) bool {
 // it (web/src/help/search.ts FILL_ZH, FILL_JA, FILL_EN), and the doing words
 // a phrase need not keep at its ends (改, change): "餐盒费在哪改" is 餐盒费.
 var (
-	fillZh = regexp.MustCompile(`需要怎么|应该怎么|该怎么|要怎么|要如何|怎么样|怎麼樣|怎么|怎麼|怎样|怎樣|如何|在哪里|在哪裡|在哪儿|在哪兒|在哪|哪里|哪裡|哪儿|哪兒|我想要|我想|我要|想要|能不能|可不可以|可以|能否|请问|請問|一下|一个|這個|这个|那个|那個|为什么|為什麼|是什么|是什麼|什么|什麼|在哪个|哪个|哪個|吗|嗎|呢|吧|啊|呀|的|了|得`)
+	fillZh = regexp.MustCompile(`目的|的士|了解|获得|獲得|取得|得分|吧台|吧檯|酒吧|网吧|網吧|需要怎么|应该怎么|该怎么|要怎么|要如何|怎么样|怎麼樣|怎么|怎麼|怎样|怎樣|如何|在哪里|在哪裡|在哪儿|在哪兒|在哪|哪里|哪裡|哪儿|哪兒|我想要|我想|我要|想要|能不能|可不可以|可以|能否|请问|請問|一下|一个|這個|这个|那个|那個|为什么|為什麼|是什么|是什麼|什么|什麼|在哪个|哪个|哪個|吗|嗎|呢|吧|啊|呀|的|了|得`)
 	fillJa = regexp.MustCompile(`してほしい|したいです|したい|ほしい|ください|どうやって|どうすれば|どこで|どこ|ですか|ますか|です|ます|する|には|では|を|が|は|の|に|で|と|へ|も`)
 	fillEn = map[string]bool{}
 	// the doing words at a phrase's ends: they say what to do to the thing,
 	// which the entry's steps say already
 	edgeZh = []string{"修改", "更改", "设置", "设定", "查看", "打开", "找到", "改", "设", "弄", "搞", "找", "看", "查", "开", "用", "做", "办", "加", "去"}
 	edgeEn = map[string]bool{}
-	marker = regexp.MustCompile(`\[[A-Z]+(?:_[A-Z]+)*_\d+\]`)
-	link   = regexp.MustCompile(`(?i)https?:|www\.|\.(com|net|org|ph|cn)\b|@`)
-	digits = regexp.MustCompile(`\d{3,}`)
+	// wholeFill: words with a little word of fillZh in them, kept whole
+	wholeFill = map[string]bool{}
+	// wholeStart, wholeEnd: words that start (or end) with a doing word of
+	// edgeZh and are about something (用户, 加盟, 费用); cutStart: where the
+	// doing word is one after all (改价格, 开发票)
+	wholeStart, wholeEnd, cutStart []string
+	marker                         = regexp.MustCompile(`\[[A-Z]+(?:_[A-Z]+)*_\d+\]`)
+	link                           = regexp.MustCompile(`(?i)https?:|www\.|\.(com|net|org|ph|cn)\b|@`)
+	digits                         = regexp.MustCompile(`\d{3,}`)
 )
 
 func init() {
@@ -159,6 +167,17 @@ func init() {
 		мой моя мои как где я мне хочу можно ли это в на и с к по tôi của sao thế nào ở đâu muốn cách này đó كيف أين أريد من في على إلى عن هل ما ماذا لي`) {
 		fillEn[w] = true
 	}
+	for _, w := range strings.Fields(`目的 的士 了解 获得 獲得 取得 得分 吧台 吧檯 酒吧 网吧 網吧`) {
+		wholeFill[w] = true
+	}
+	wholeStart = strings.Fields(`用户 用戶 用餐 用券 用法 用量 用品 用料 用工 用途 用语 加盟 加料 加单 加單 加价 加價 加班 加急 加密 加载 加热 加工 加购 加成
+		开关 開關 开店 開店 开票 開票 开业 開業 开门 開門 开始 開始 开台 開台 开桌 开通 開通 开启 開啟 开户 开单 開單 开支 開支 开销 开放 开发 開發 开奖 开会
+		查询 查詢 查账 查收 查重 看板 看台 找零 找钱 找不到 看不到 查不到 用不了 做法 做工 办公 辦公 办事 办卡 去向 去重 去皮 去掉 去除 去年 设备 设施 设计
+		改价 改價 改期 改签 改名 改单 改單 改成 改为 改為 改版 改动`)
+	wholeEnd = strings.Fields(`作用 费用 費用 使用 通用 专用 專用 试用 試用 信用 启用 啟用 停用 公用 共用 适用 適用 常用 商用 占用 食用 饮用 套用 引用 应用 應用 利用 备用 家用
+		附加 增加 添加 参加 參加 叠加 疊加 追加 另加 外加 公开 公開 离开 分开 分開 展开 重开 补开 检查 檢查 审查 抽查 调查 核查 巡查 盘查 复查 自查
+		代办 代辦 待办 待辦 主办 举办 补办 预设 预設 开设 假设 建设 现做 定做 代做 除去 过去 減去 减去 出去 进去 回去 寻找 查找`)
+	cutStart = strings.Fields(`改价格 改價格 改单价 改單價 改名字 改名称 改名稱 改期限 加单价 开发票 開發票`)
 	for _, w := range strings.Fields(`change set edit find open see view check use make turn add go`) {
 		edgeEn[w] = true
 	}
@@ -170,6 +189,9 @@ const (
 	phraseMinWide  = 2
 	phraseMaxWide  = 20
 	phraseMaxWords = 6
+	// PhraseMax: no phrase kept is longer, of any script (helper_learned,
+	// helper_exp, helper_tests)
+	PhraseMax = 60
 )
 
 // PhraseOf is the core of a question (ZS57): what it asks about, without the
@@ -180,24 +202,7 @@ func PhraseOf(q string, names []string) string {
 	if Veiled(q) {
 		return "" // something of the person's was in it (ZS66)
 	}
-	s := Plain(q)
-	for _, n := range names {
-		if n := Plain(n); n != "" && len([]rune(n)) >= 2 {
-			s = strings.ReplaceAll(s, n, " ")
-		}
-	}
-	s = fillZh.ReplaceAllString(s, " ")
-	s = fillJa.ReplaceAllString(s, " ")
-	var keep []string
-	for _, w := range strings.Fields(s) {
-		if fillEn[w] || little[w] {
-			continue
-		}
-		if isNumber(w) {
-			continue
-		}
-		keep = append(keep, w)
-	}
+	keep := coreOf(q, names)
 	// the doing words at the ends: of a spaced script as words, of the
 	// others off the first and last piece
 	edge := func(w string) bool { return edgeEn[w] || slices.Contains(edgeZh, w) }
@@ -214,6 +219,195 @@ func PhraseOf(q string, names []string) string {
 	return strings.Join(strings.Fields(strings.Join(keep, " ")), " ")
 }
 
+// coreOf are the pieces of a question without the store's own names and the
+// words every question says.
+func coreOf(q string, names []string) []string {
+	s := Plain(q)
+	for _, n := range names {
+		if n := Plain(n); n != "" && len([]rune(n)) >= 2 {
+			s = dropName(s, n)
+		}
+	}
+	s = fillZh.ReplaceAllStringFunc(s, func(m string) string {
+		if wholeFill[m] {
+			return m
+		}
+		return " "
+	})
+	s = fillJa.ReplaceAllString(s, " ")
+	var keep []string
+	for _, w := range strings.Fields(s) {
+		if fillEn[w] || little[w] || isNumber(w) {
+			continue
+		}
+		keep = append(keep, w)
+	}
+	return keep
+}
+
+// dropName takes a name out of a text. Where the name begins or ends with a
+// letter of a spaced script it is a word of its own there: a store that
+// sells "Ice" had "service price" cut to "serv pr" (review 1184f67 B57c-7).
+func dropName(s, n string) string {
+	first, _ := utf8.DecodeRuneInString(n)
+	last, _ := utf8.DecodeLastRuneInString(n)
+	var b strings.Builder
+	prev := rune(' ')
+	for {
+		i := strings.Index(s, n)
+		if i < 0 {
+			break
+		}
+		if i > 0 {
+			prev, _ = utf8.DecodeLastRuneInString(s[:i])
+		}
+		next := rune(' ')
+		if rest := s[i+len(n):]; rest != "" {
+			next, _ = utf8.DecodeRuneInString(rest)
+		}
+		if inWord(first) && inWord(prev) || inWord(last) && inWord(next) {
+			// part of another word: on from its next letter
+			k := i + utf8.RuneLen(first)
+			b.WriteString(s[:k])
+			prev, s = first, s[k:]
+			continue
+		}
+		b.WriteString(s[:i])
+		b.WriteByte(' ')
+		prev, s = ' ', s[i+len(n):]
+	}
+	b.WriteString(s)
+	return b.String()
+}
+
+// inWord: a letter or a digit of a script that writes its words apart.
+func inWord(r rune) bool {
+	return !wide(r) && (unicode.IsLetter(r) || unicode.IsDigit(r) || unicode.IsMark(r))
+}
+
+// ---- whether a question says a phrase ----
+
+// Said is what a question says, as a phrase learned is looked for in it:
+// without what every question says around it, as the phrase was taken out of
+// one. "退款的记录在哪" taught "退款 记录", which its own words, as they are,
+// never say (review 1184f67 B57c-5).
+type Said []saidBit
+
+// saidBit is a word of a spaced script, or a run of the others.
+type saidBit struct {
+	s    string
+	wide bool
+}
+
+// SaidOf reads a question.
+func SaidOf(q string) Said {
+	var out Said
+	for _, w := range coreOf(q, nil) {
+		var run []rune
+		on := false
+		flush := func() {
+			if len(run) == 0 {
+				return
+			}
+			if n := len(out); on && n > 0 && out[n-1].wide {
+				out[n-1].s += string(run) // what was between two of them is gone
+			} else {
+				out = append(out, saidBit{string(run), on})
+			}
+			run = run[:0]
+		}
+		for _, r := range w {
+			if x := wide(r); x != on {
+				flush()
+				on = x
+			}
+			run = append(run, r)
+		}
+		flush()
+	}
+	return out
+}
+
+// Has says whether the question says the phrase: a word of a spaced script
+// is a whole word of it, one or many ("tip" is not in "multiple",
+// "order" is in "orders"; B57c-6), the others are anywhere in a run.
+func (q Said) Has(phrase string) bool {
+	p := phraseSaid(phrase)
+	if len(p) == 0 {
+		return false
+	}
+	for i := 0; i+len(p) <= len(q); i++ {
+		ok := true
+		for k := range p {
+			a, b := p[k], q[i+k]
+			switch {
+			case a.wide != b.wide:
+				ok = false
+			case !a.wide:
+				ok = sameWord(a.s, b.s)
+			case len(p) == 1:
+				ok = strings.Contains(b.s, a.s)
+			case k == 0:
+				ok = strings.HasSuffix(b.s, a.s)
+			case k == len(p)-1:
+				ok = strings.HasPrefix(b.s, a.s)
+			default:
+				ok = a.s == b.s
+			}
+			if !ok {
+				break
+			}
+		}
+		if ok {
+			return true
+		}
+	}
+	return false
+}
+
+// phraseSaid keeps how a phrase learned reads: each question is looked
+// through for every order there is.
+func phraseSaid(p string) Said {
+	if x, ok := saidPhrases.Load(p); ok {
+		return x.(Said)
+	}
+	x := SaidOf(p)
+	saidPhrases.Store(p, x)
+	return x
+}
+
+var saidPhrases sync.Map
+
+// sameWord: a word of a phrase and one of a question: one or many of a
+// thing are the same; of a script whose endings change more (Russian,
+// Arabic) it may have two letters more.
+func sameWord(a, b string) bool {
+	if a == b {
+		return true
+	}
+	if r, _ := utf8.DecodeRuneInString(a); unicode.Is(unicode.Latin, r) {
+		return oneOfMany(a) == oneOfMany(b)
+	}
+	n := utf8.RuneCountInString(a)
+	return n >= 3 && strings.HasPrefix(b, a) && utf8.RuneCountInString(b)-n <= 2
+}
+
+// oneOfMany: fees and fee, branches and branch, categories and category.
+func oneOfMany(w string) string {
+	if len(w) < 4 || !strings.HasSuffix(w, "s") || strings.HasSuffix(w, "ss") || strings.HasSuffix(w, "us") || strings.HasSuffix(w, "is") {
+		return w
+	}
+	if x, ok := strings.CutSuffix(w, "ies"); ok && len(x) >= 2 {
+		return x + "y"
+	}
+	for _, e := range []string{"sses", "xes", "zes", "ches", "shes"} {
+		if strings.HasSuffix(w, e) {
+			return w[:len(w)-2]
+		}
+	}
+	return w[:len(w)-1]
+}
+
 // Veiled: a question with one of the placeholders a person's details were
 // hidden as ([PHONE_1]).
 func Veiled(q string) bool { return marker.MatchString(q) }
@@ -228,10 +422,14 @@ func isNumber(w string) bool {
 }
 
 // trimEdge takes a doing word off the start (or the end) of a piece of
-// Chinese, when two characters or more are left.
+// Chinese, when two characters or more are left and it is not the start (or
+// the end) of a word of its own: 用户名 is no 户名 (review 1184f67 B57c-21).
 func trimEdge(w string, start bool) string {
 	for changed := true; changed; {
 		changed = false
+		if wholeAt(w, start) {
+			break
+		}
 		for _, v := range edgeZh {
 			var rest string
 			var ok bool
@@ -249,6 +447,19 @@ func trimEdge(w string, start bool) string {
 	return w
 }
 
+// wholeAt: a piece starts (or ends) with a word one of whose characters is a
+// doing word.
+func wholeAt(w string, start bool) bool {
+	has := strings.HasPrefix
+	ws := wholeStart
+	if !start {
+		has, ws = strings.HasSuffix, wholeEnd
+	} else if slices.ContainsFunc(cutStart, func(x string) bool { return has(w, x) }) {
+		return false
+	}
+	return slices.ContainsFunc(ws, func(x string) bool { return has(w, x) })
+}
+
 // PhraseWhy says why a phrase may not be learned (ZS66), "" when it may:
 // a placeholder of something veiled in it, a link, an e-mail or an @, three
 // digits or more in a row, only the words every question says, too long or
@@ -263,6 +474,8 @@ func PhraseWhy(p string) string {
 		return "link"
 	case digits.MatchString(p):
 		return "digits"
+	case utf8.RuneCountInString(p) > PhraseMax:
+		return "long" // six long words; the tables keep no more (review 1184f67 B57c-1)
 	}
 	ws := strings.Fields(p)
 	if len(ws) == 0 {
@@ -367,10 +580,9 @@ func ordered(out []Found, q string, orders []Order) {
 	if len(orders) == 0 || len(out) < 2 {
 		return
 	}
-	pq := " " + Plain(q) + " "
+	said := SaidOf(q)
 	for _, o := range orders {
-		p := Plain(o.Phrase)
-		if p == "" || !strings.Contains(pq, p) {
+		if !said.Has(o.Phrase) {
 			continue
 		}
 		var at []int
@@ -432,8 +644,10 @@ type Count struct {
 }
 
 // CountVoices counts each person once by their strongest sign (their no
-// wins), a visitor half, a weak sign a third, and of those signed up less
-// than a day before one at most (ZS65).
+// wins, but not over the platform's support's mark on their question: that
+// one is the support's word, review 1184f67 B57c-11), a visitor half, a weak
+// sign a third, and of those signed up less than a day before one at most
+// (ZS65). The order they come in changes nothing.
 func CountVoices(vs []Voice) Count {
 	best := map[string]Voice{}
 	var order []string
@@ -446,15 +660,12 @@ func CountVoices(vs []Voice) Count {
 		case !ok:
 			order = append(order, v.Who)
 			best[v.Who] = v
+		case was.Support:
+		case v.Support:
+			best[v.Who] = v
 		case was.Strength == Against:
 		case v.Strength == Against || v.Strength > was.Strength:
-			v.Support = v.Support || was.Support
 			best[v.Who] = v
-		default:
-			if v.Support {
-				was.Support = true
-				best[v.Who] = was
-			}
 		}
 	}
 	var c Count
@@ -663,7 +874,7 @@ func (t *Tried) Lost(after *Overlay, phrase string) (lost []Question, was, now i
 	ps := pieces(phrase)
 	now = t.was
 	for i, q := range t.qs {
-		touched := false
+		touched := SaidOf(q.Q).Has(phrase)
 		for p := range pieces(q.Q) {
 			if ps[p] {
 				touched = true

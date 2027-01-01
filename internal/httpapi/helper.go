@@ -292,7 +292,10 @@ func (s *Server) customerHelperPicks(c *gin.Context) {
 // the back office. The platform's own side is for those who sign in to it (a
 // platform admin looking at a store asks on the store's side). A store's
 // people ask as of a store they work at, said or not: its limit of the day
-// went by what the page said (review bea0966 B57a-9).
+// went by what the page said (review bea0966 B57a-9). A chain's head office
+// people without a store of their own (its finance) ask as of the chain:
+// what three chains' finance taught was of no merchant (review 1184f67
+// B57c-20).
 func staffLooker(c *gin.Context, side string, branchID int64) (app.HelperAsker, bool) {
 	if side == "customer" || side == "admin" && staffKind(currentUser(c)) != "admin" {
 		fail(c, app.ErrValidation("the back office asks on its own side"))
@@ -301,6 +304,8 @@ func staffLooker(c *gin.Context, side string, branchID int64) (app.HelperAsker, 
 	w := staffAsker(c, branchID)
 	if u := currentUser(c); w.Kind == "staff" && w.BranchID == 0 && len(u.Roles) > 0 && (side == "merchant" || side == "work") {
 		w.BranchID = u.Roles[0].BranchID
+	} else if w.Kind == "staff" && w.BranchID == 0 && side == "hq" && len(u.HQ) > 0 {
+		w.MerchantID = u.HQ[0].MerchantID
 	}
 	return w, true
 }

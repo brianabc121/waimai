@@ -96,10 +96,9 @@ func (a *App) HelperGrowOf(ctx context.Context, side string) (*HelperGrow, error
 	if side != "" && !slices.Contains(help.Sides, side) {
 		return nil, ErrValidation("side is one of customer, merchant, hq, work, admin")
 	}
-	var monday time.Time
-	if err := a.DB.QueryRow(ctx, `SELECT date_trunc('week', now())::date`).Scan(&monday); err != nil {
-		return nil, err
-	}
+	// the weeks are Manila's, as the nights' days are (review 1184f67 B57c-24)
+	now := time.Now().In(manilaZone())
+	monday := time.Date(now.Year(), now.Month(), now.Day()-(int(now.Weekday())+6)%7, 0, 0, 0, 0, manilaZone())
 	from := monday.AddDate(0, 0, -7*(helperGrowWeeks-1))
 	out := &HelperGrow{Ended: map[string]int{}, Wrong: map[string]int{}, Taught: map[string]int{}, Broken: []HelperGrowRef{}, NoButton: []HelperGrowRef{}}
 	at := map[string]*HelperGrowWeek{}
@@ -133,7 +132,7 @@ func (a *App) HelperGrowOf(ctx context.Context, side string) (*HelperGrow, error
 		}
 		return rows.Err()
 	}
-	if err := each(`SELECT date_trunc('week', created_at)::date, count(*), count(*) FILTER (WHERE local_why = 'sure'),
+	if err := each(`SELECT date_trunc('week', created_at AT TIME ZONE 'Asia/Manila')::date, count(*), count(*) FILTER (WHERE local_why = 'sure'),
 			count(*) FILTER (WHERE result = 'found'), count(*) FILTER (WHERE via = 'model'), count(*) FILTER (WHERE `+helperMissed+`),
 			count(*) FILTER (WHERE taught = 'yes'), count(*) FILTER (WHERE taught = 'no'), count(*) FILTER (WHERE taught = 'seen'),
 			count(*) FILTER (WHERE wrong <> ''), count(*) FILTER (WHERE support_as <> '')
@@ -143,7 +142,7 @@ func (a *App) HelperGrowOf(ctx context.Context, side string) (*HelperGrow, error
 		}); err != nil {
 		return nil, err
 	}
-	if err := each(`SELECT date_trunc('week', created_at)::date, count(*) FILTER (WHERE taught = ''), count(*) FILTER (WHERE taught = '' AND entry_id = ''),
+	if err := each(`SELECT date_trunc('week', created_at AT TIME ZONE 'Asia/Manila')::date, count(*) FILTER (WHERE taught = ''), count(*) FILTER (WHERE taught = '' AND entry_id = ''),
 			count(*) FILTER (WHERE taught = 'yes'), count(*) FILTER (WHERE taught = 'no'), count(*) FILTER (WHERE taught = 'seen')
 		FROM helper_picks WHERE created_at >= $1 AND ($2 = '' OR side = $2) GROUP BY 1`,
 		func(w *HelperGrowWeek) []any {
@@ -151,7 +150,7 @@ func (a *App) HelperGrowOf(ctx context.Context, side string) (*HelperGrow, error
 		}); err != nil {
 		return nil, err
 	}
-	if err := each(`SELECT date_trunc('week', created_at)::date, count(*), count(*) FILTER (WHERE ended = 'done'), count(*) FILTER (WHERE ended = 'missing')
+	if err := each(`SELECT date_trunc('week', created_at AT TIME ZONE 'Asia/Manila')::date, count(*), count(*) FILTER (WHERE ended = 'done'), count(*) FILTER (WHERE ended = 'missing')
 		FROM helper_walks WHERE created_at >= $1 AND ($2 = '' OR side = $2) GROUP BY 1`,
 		func(w *HelperGrowWeek) []any { return []any{&w.Walks, &w.WalkDone, &w.WalkMissing} }); err != nil {
 		return nil, err
@@ -161,7 +160,7 @@ func (a *App) HelperGrowOf(ctx context.Context, side string) (*HelperGrow, error
 		for i := range out.Weeks {
 			out.Weeks[i].CostUSD = new(float64)
 		}
-		rows, err := a.DB.Query(ctx, `SELECT date_trunc('week', created_at)::date, COALESCE(sum(cost_usd), 0)::float8
+		rows, err := a.DB.Query(ctx, `SELECT date_trunc('week', created_at AT TIME ZONE 'Asia/Manila')::date, COALESCE(sum(cost_usd), 0)::float8
 			FROM ai_calls WHERE feature = 'helper' AND ref_kind <> 'helper_eval' AND created_at >= $1 GROUP BY 1`, from)
 		if err != nil {
 			return nil, err
@@ -288,30 +287,29 @@ func (a *App) HelperGrowOf(ctx context.Context, side string) (*HelperGrow, error
 
 // helperGrowLearned adds what each night learned to its week.
 func (a *App) helperGrowLearned(ctx context.Context, from time.Time, at map[string]*HelperGrowWeek) error {
-	rows, err := a.DB.Query(ctx, `SELECT date_trunc('week', day)::date, counts, held FROM helper_learn_runs WHERE kind = 'night' AND day >= $1`, from)
+	rows, err := a.DB.Query(ctx, `SELECT date_trunc('week', day)::date, counts FROM helper_learn_runs WHERE kind = 'night' AND day >= $1`, from.Format(time.DateOnly))
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var wk time.Time
-		var cb, hb []byte
-		if err := rows.Scan(&wk, &cb, &hb); err != nil {
+		var cb []byte
+		if err := rows.Scan(&wk, &cb); err != nil {
 			return err
 		}
 		w := at[wk.Format(time.DateOnly)]
 		if w == nil {
 			continue
 		}
-		var c, h map[string]int
+		var c map[string]int
 		_ = json.Unmarshal(cb, &c)
-		_ = json.Unmarshal(hb, &h)
 		w.Learned += c["word"] + c["order"] + c["card"] + c["tip"]
 		w.Promoted += c["promoted"] + c["live"]
 		w.Withdrawn += c["withdrawn"] + c["gone"]
-		for _, n := range h {
-			w.Held += n
-		}
+		// each thing held once, the night it was first: it is tried again every
+		// night (review 1184f67 B57c-25)
+		w.Held += c["held_new"]
 	}
 	return rows.Err()
 }

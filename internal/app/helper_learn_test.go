@@ -28,6 +28,10 @@ func newLearnFix(t *testing.T) *learnFix {
 	_, err := a.AdminSaveSettings(ctx, actor, map[string]string{"HELPER_MODEL": "stub", "HELPER_LEARN_ON": "", "HELPER_LEARN_LIMITS": "", "HELPER_LEARN_KINDS": ""})
 	noErr(t, err)
 	t.Cleanup(func() {
+		// a night writes a tip of what any of a test's questions come to: gone
+		// after, the other packages' tests have the catalog as the files have it
+		_, _ = a.DB.Exec(ctx, `DELETE FROM helper_learned WHERE kind = 'tip'`)
+		_, _ = a.DB.Exec(ctx, `UPDATE helper_platform SET v = v + 1 WHERE id = 1`)
 		_, _ = a.AdminSaveSettings(ctx, actor, map[string]string{"HELPER_MODEL": ""})
 	})
 	return &learnFix{t: t, a: a, ctx: ctx}

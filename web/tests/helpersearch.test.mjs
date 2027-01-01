@@ -5,7 +5,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { fit, isQuestion, matches, norm, onPage, search, sure } from '../src/help/search.ts'
+import { fit, isQuestion, matches, norm, onPage, search, sure, says } from '../src/help/search.ts'
 
 const texts = JSON.parse(readFileSync(new URL('../../internal/help/texts.json', import.meta.url), 'utf8'))
 const cat = side => ({ ...JSON.parse(readFileSync(new URL(`../../internal/help/catalog/${side}.json`, import.meta.url), 'utf8')), texts, on: true, look: 'pet', version: '' })
@@ -131,6 +131,36 @@ test('another language, and a curly apostrophe', () => {
     assert.deepEqual(search(kept, q, { lang: 'en' }).slice(0, 5).map(h => [h.e.id, h.score]), fresh(q), q)
   }
   for (const q of ['can’t add item', "can't add item", 'it doesn’t print', 'the shop won’t open']) assert.ok(isQuestion(q), q)
+})
+
+// A phrase learned is found in the question it was taken out of, and in no
+// other word (review 1184f67 B57c-5, -6): as the server has it
+// (internal/help/review_r14_b3_test.go TestR14SaidHas)
+test('a question says a phrase', () => {
+  for (const [q, p, want] of [
+    ['退款的记录在哪', '退款 记录', true],
+    ['退款记录在哪里看', '退款 记录', true],
+    ['退款的历史记录', '退款 记录', false],
+    ['how to change the delivery fee for a branch', 'delivery fee branch', true],
+    ['fees and taxes', 'fees taxes', true],
+    ['注文の履歴はどこ', '注文 履歴', true],
+    ['multiple branches', 'tip', false],
+    ['where is the tip', 'tip', true],
+    ['how to reorder', 'order', false],
+    ['border color', 'order', false],
+    ['my orders', 'order', true],
+    ['my order', 'orders', true],
+    ['branch categories', 'category', true],
+    ['all branches', 'branch', true],
+    ['外卖配送费设置', '配送费', true],
+    ['grab上的价格', 'grab', true],
+    ['grab上的价格', '上 价格', true],
+    ['目的地怎么改', '目的地', true],
+    ['где заказы', 'заказ', true],
+    ['где заказчик', 'заказ', false],
+    ['餐盒费', '', false],
+    ['', '餐盒费', false],
+  ]) assert.equal(says(q, p), want, `${q} · ${p}`)
 })
 
 // An order learned (docs/HELPER_GROW_DESIGN.md ZS58): in a question that says
