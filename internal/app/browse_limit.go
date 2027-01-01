@@ -18,8 +18,11 @@ import (
 const (
 	browseTrial = 7 * 24 * time.Hour
 	browseShown = 20
-	browseKeep  = 30 // days
 )
+
+// browseCleanup keeps who was over for 30 days: every night, not only when
+// someone is over again (review 1184f67 M3-11).
+const browseCleanup = `DELETE FROM browse_over WHERE day < now()::date - 30`
 
 // BrowseBlocking says whether readers over the limit are refused by now.
 func (a *App) BrowseBlocking(ctx context.Context) (bool, error) {
@@ -46,10 +49,6 @@ func (a *App) NoteBrowseOver(ctx context.Context, over map[string]int) error {
 	}
 	_, err := a.DB.Exec(ctx, `INSERT INTO browse_over (day, who, n) SELECT now()::date, x.who, x.n FROM unnest($1::text[], $2::int[]) x(who, n)
 		ON CONFLICT (day, who) DO UPDATE SET n = browse_over.n + excluded.n, last_at = now()`, who, n)
-	if err != nil {
-		return err
-	}
-	_, err = a.DB.Exec(ctx, `DELETE FROM browse_over WHERE day < now()::date - $1::int`, browseKeep)
 	return err
 }
 

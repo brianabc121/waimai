@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/brianabc121/waimai/internal/help"
 )
@@ -114,12 +113,9 @@ func (a *App) HelperPicks(ctx context.Context, w HelperAsker, in HelperPicksIn) 
 		if q == "" || p.Entry != "" && ids[p.Entry] == nil {
 			continue
 		}
-		if utf8.RuneCountInString(q) > helperMaxPickQ {
-			q = string([]rune(q)[:helperMaxPickQ])
-		}
 		langs = append(langs, helperLang(p.Lang))
 		pages = append(pages, helperPage(p.Page))
-		qs = append(qs, newAIVeil(words).hide(q))
+		qs = append(qs, newAIVeil(words).hideTo(q, helperMaxPickQ))
 		entries = append(entries, p.Entry)
 		ranks = append(ranks, int32(min(max(p.Rank, 0), 50)))
 		taught = append(taught, p.Taught)

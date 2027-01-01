@@ -1036,6 +1036,8 @@ func (a *App) Cleanup(ctx context.Context) error {
 		`DELETE FROM api_instances WHERE last_seen_at < now() - interval '1 day'`,
 		`DELETE FROM api_metrics WHERE bucket < now() - interval '7 days'`,
 		`DELETE FROM api_errors WHERE at < now() - interval '7 days'`,
+		// who read the plaza's pages too fast, addresses among them
+		browseCleanup,
 		`DELETE FROM rider_tracks WHERE at < now() - interval '7 days'`,
 		`DELETE FROM delivery_proofs WHERE created_at < now() - interval '30 days'`,
 		// door photos of addresses the customer deleted a month ago

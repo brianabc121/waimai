@@ -73,6 +73,8 @@ export interface TgPlansPage {
   blocked?: TgBlock | null
   // a pay-back waits for the platform: nothing that spends this credit shows until it is done or taken back (TG47)
   refunding?: boolean
+  // a head office person who looks after some of the stores: today's clicks and spend are those stores', the shows not given
+  some?: boolean
   // the floor in force at each kind of place (and homes, yp, jobs), null where the platform set none
   floors: Record<TgKind, TgFloor | null> & Partial<Record<'homes' | 'yp' | 'jobs', TgFloor | null>>
 }

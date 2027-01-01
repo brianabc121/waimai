@@ -179,7 +179,7 @@ func TestHelperAnswers(t *testing.T) {
 	if n < 0 || ws[n].People < 3 || ws[n].Stores < 3 || len(ws[n].Asked) == 0 {
 		t.Fatalf("the wishes: %+v", ws)
 	}
-	w, err := f.a.HelperWishAct(f.ctx, admin.ID, ws[n].ID, "none")
+	w, err := f.a.HelperWishAct(f.ctx, admin.ID, ws[n].ID, "none", "")
 	noErr(t, err)
 	if w.Status != "none_card" || w.Card == nil {
 		t.Fatalf("made none: %+v", w)
@@ -187,10 +187,10 @@ func TestHelperAnswers(t *testing.T) {
 	if got := f.ask("怎么导出" + wish); got.Noted {
 		t.Fatal("noted after the platform said none: its card says so")
 	}
-	if _, err := f.a.HelperWishAct(f.ctx, admin.ID, ws[n].ID, "none"); err == nil {
+	if _, err := f.a.HelperWishAct(f.ctx, admin.ID, ws[n].ID, "none", ""); err == nil {
 		t.Fatal("a second 没有 card")
 	}
-	if _, err := f.a.HelperWishAct(f.ctx, admin.ID, ws[n].ID, "later"); err == nil {
+	if _, err := f.a.HelperWishAct(f.ctx, admin.ID, ws[n].ID, "later", ""); err == nil {
 		t.Fatal("an act there is not")
 	}
 

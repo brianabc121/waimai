@@ -225,10 +225,22 @@ step('the address book opens from the page, and "my reviews" starts empty')
 
 // ---- logging out ----
 page.once('dialog', d => d.accept())
+// one of her saved addresses looked at the marketplace from, and the link of an
+// order as the site once kept it: neither is left for the next one on this
+// phone, also not on a page opened from here (review 1184f67 F01-3, F01-4)
+await page.goto(BASE + '/me')
+await page.evaluate(() => {
+  localStorage.setItem('mall_loc', JSON.stringify({ source: 'address', lat: 14.5547, lng: 121.0244, name: 'Ann 的家', address_id: 1, manual: true }))
+  localStorage.setItem('last-order:demo', 'token')
+})
 await page.goto(BASE + '/me/profile')
 await page.click(tid('profile-logout'))
 await page.waitForURL(u => u.pathname === '/me')
 await page.waitForSelector(tid('me-login'))
+await page.locator('nav.ctabs a[href="/"]').click()
+await page.waitForTimeout(800)
+const left = await page.evaluate(() => [localStorage.getItem('mall_loc') ?? '', localStorage.getItem('last-order:demo') ?? '', document.body.innerText.includes('Ann 的家') ? 'on the page' : ''].join(''))
+if (left.includes('Ann 的家') || left.includes('token') || left.includes('on the page')) throw new Error('left for the next person: ' + left)
 await page.goto(BASE + '/me/wallet/balance')
 await page.waitForURL(u => u.pathname === '/account/login')
 step('logging out ends it: the wallet asks for a login again')

@@ -102,7 +102,7 @@ func (a *App) cancelTable(ctx context.Context, tx pgx.Tx, s *lockedSession, o *l
 		return err
 	}
 	for _, id := range ids {
-		if _, err := a.voidLine(ctx, tx, id, VoidInput{Reason: reason, noPrice: true, tableOnly: true}, actor, canMade, false); err != nil {
+		if _, err := a.voidLine(ctx, tx, id, VoidInput{Reason: reason, noPrice: true, tableOnly: true, askGifts: true}, actor, canMade, false); err != nil {
 			return err
 		}
 	}

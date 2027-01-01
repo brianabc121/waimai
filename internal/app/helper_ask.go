@@ -232,6 +232,7 @@ func (a *App) HelperAsk(ctx context.Context, w HelperAsker, in HelperAskIn) (*He
 	if q == "" {
 		return nil, ErrValidation("say what you are looking for")
 	}
+	whole := q
 	if utf8.RuneCountInString(q) > helperMaxQ {
 		q = string([]rune(q)[:helperMaxQ])
 	}
@@ -255,7 +256,7 @@ func (a *App) HelperAsk(ctx context.Context, w HelperAsker, in HelperAskIn) (*He
 	if w.Kind == "customer" {
 		words = a.customerVeil(ctx, w.ID)
 	}
-	veiled := newAIVeil(words).hide(q)
+	veiled := newAIVeil(words).hideTo(whole, helperMaxQ)
 	history, follows, err := a.helperHistory(ctx, w, in.Follows)
 	if err != nil {
 		return nil, err
@@ -387,7 +388,9 @@ func (a *App) HelperAsk(ctx context.Context, w HelperAsker, in HelperAskIn) (*He
 	}
 	got, why := a.askHelperModel(ctx, w, id, model, step, ask)
 	if why == "failed" {
-		// no answer came: not one of their calls of today (review bea0966 B57a-17)
+		// no answer came and nothing was paid: not one of their calls of today
+		// (review bea0966 B57a-17); one that was paid for and read wrong is
+		// "dropped", and counts (review 1184f67 B57a-1)
 		if err := a.helperQuotaBack(ctx, w); err != nil {
 			return nil, err
 		}
@@ -655,7 +658,7 @@ type helperSaid struct {
 	Choices []int  `json:"choices"`
 }
 
-// askHelperModel asks; why is failed when no answer came back.
+// askHelperModel asks; why as callHelperModel's.
 func (a *App) askHelperModel(ctx context.Context, w HelperAsker, askID int64, model string, step AssistStep, ask helperAsk) (helperSaid, string) {
 	// realtime: they wait at the panel, ten seconds at most, and a busy pool
 	// lets a normal call wait for thirty (review bea0966 B57a-6)
@@ -674,7 +677,9 @@ func (a *App) askHelperModel(ctx context.Context, w HelperAsker, askID int64, mo
 }
 
 // callHelperModel asks the model, as the usage of ctx says who for; why
-// is "failed" when no answer came that reads.
+// is "failed" when no answer came, "dropped" when one came, was paid for,
+// and does not read. A caller who leaves meanwhile does not stop it: what it
+// costs is then known, and it counts (review 1184f67 B57a-1).
 func (a *App) callHelperModel(ctx context.Context, model string, step AssistStep, ask helperAsk) (helperSaid, string) {
 	var said helperSaid
 	if isStubModel(model) {
@@ -683,7 +688,7 @@ func (a *App) callHelperModel(ctx context.Context, model string, step AssistStep
 		return said, ""
 	}
 	b, _ := json.Marshal(ask)
-	cctx, cancel := context.WithTimeout(ctx, helperWait)
+	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), helperWait)
 	defer cancel()
 	max := step.MaxOut
 	if max == 0 {
@@ -691,11 +696,11 @@ func (a *App) callHelperModel(ctx context.Context, model string, step AssistStep
 	}
 	res, err := a.aiGateway().Call(cctx, aiRequest{Model: model, System: helperPrompt, Parts: []aiPart{{Text: string(b)}},
 		MaxTokens: max, Schema: helperSchema, SchemaName: "helper_answer", Effort: step.Effort, CacheSystem: true})
-	if err != nil || res.Stop == "refusal" || res.Stop == "max_tokens" {
+	if err != nil {
 		return said, "failed"
 	}
-	if json.Unmarshal([]byte(jsonObject(res.Text)), &said) != nil {
-		return said, "failed"
+	if res.Stop == "refusal" || res.Stop == "max_tokens" || json.Unmarshal([]byte(jsonObject(res.Text)), &said) != nil {
+		return said, "dropped"
 	}
 	return said, ""
 }
@@ -858,14 +863,11 @@ func (a *App) HelperAskResult(ctx context.Context, w HelperAsker, id int64, in H
 	if in.Feedback != "down" {
 		note = ""
 	} else if note != "" {
-		if utf8.RuneCountInString(note) > helperMaxNote {
-			note = string([]rune(note)[:helperMaxNote])
-		}
 		var words []veilWord
 		if w.Kind == "customer" {
 			words = a.customerVeil(ctx, w.ID)
 		}
-		note = newAIVeil(words).hide(strings.Join(strings.Fields(note), " "))
+		note = newAIVeil(words).hideTo(strings.Join(strings.Fields(note), " "), helperMaxNote)
 	}
 	// the note and what was wrong go with 👎: a vote again without them keeps
 	// them, any other vote clears them

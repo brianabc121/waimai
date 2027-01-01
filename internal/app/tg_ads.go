@@ -494,6 +494,9 @@ type TgPlansPage struct {
 	// plan that spends it shows until it is paid, refused or taken back
 	// (TG47)
 	Refunding bool `json:"refunding"`
+	// Some: a head office person who looks after some of the stores: today's
+	// clicks and spend are those stores', the shows are not given
+	Some bool `json:"some,omitempty"`
 }
 
 // TgBrandRef is a brand by its id and name (a head office brand's, on the
@@ -509,15 +512,16 @@ func (a *App) MerchantTgPlans(ctx context.Context, branchID int64) (*TgPlansPage
 	if err != nil {
 		return nil, err
 	}
-	return a.tgPlansPage(ctx, b, false)
+	return a.tgPlansPage(ctx, b, nil)
 }
 
 // tgPlansPage is a store's 推广计划 page (b's delivery brands of its own),
 // or its head office's (hq: the merchant's head office brands, each with
 // its one plan, served through the store b, §18.7). On the head office's
 // page a brand's brand_id, and its plan's, is the head office brand's.
-func (a *App) tgPlansPage(ctx context.Context, b *Branch, hq bool) (*TgPlansPage, error) {
+func (a *App) tgPlansPage(ctx context.Context, b *Branch, office *tgScope) (*TgPlansPage, error) {
 	var err error
+	hq := office != nil
 	out := &TgPlansPage{Currency: b.Currency, Timezone: b.Timezone, Country: b.CountryCode, Brands: []TgBrandPlan{}, Channels: []*TgPlan{},
 		Advertised: []TgBrandRef{}}
 	if out.On, err = tgOn(ctx, a.DB, b.CountryCode); err != nil {
@@ -610,6 +614,9 @@ func (a *App) tgPlansPage(ctx context.Context, b *Branch, hq bool) (*TgPlansPage
 		}
 		if hq {
 			p.BrandID = p.ChainBrandID
+			if office.some { // what follows counts their stores' alone
+				p.Spent, p.Clicks, p.Paid, p.Shows = 0, 0, 0, 0
+			}
 		}
 		plans = append(plans, p)
 		for i := range out.Brands {
@@ -621,6 +628,31 @@ func (a *App) tgPlansPage(ctx context.Context, b *Branch, hq bool) (*TgPlansPage
 	})
 	if err != nil {
 		return nil, err
+	}
+	if hq && office.some {
+		// of their stores, as their clicks and numbers are (HQTgData); how
+		// often a card was seen is not told apart by store (review 1184f67
+		// B50a-5)
+		out.Some = true
+		err := rowsEach(ctx, a.DB, `SELECT c.plan_id, count(*)::int, (count(*) FILTER (WHERE c.charged AND c.backed_at IS NULL))::int,
+				COALESCE(sum(c.price) FILTER (WHERE c.charged AND c.backed_at IS NULL), 0)::bigint
+			FROM tg_clicks c JOIN tg_plans p ON p.id = c.plan_id JOIN branches b ON b.id = p.branch_id
+			WHERE `+office.clicks(1)+` AND c.day = (now() AT TIME ZONE b.timezone)::date GROUP BY 1`, []any{office.id()}, func(r pgx.Rows) error {
+			var id, spent int64
+			var clicks, paid int
+			if err := r.Scan(&id, &clicks, &paid, &spent); err != nil {
+				return err
+			}
+			for _, p := range plans {
+				if p.ID == id {
+					p.Clicks, p.Paid, p.Spent = clicks, paid, spent
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
 	}
 	if !hq {
 		if err := rowsEach(ctx, a.DB, `SELECT `+tgPlanCols+tgPlanFrom+` WHERE p.branch_id = $1 AND p.chain_brand_id IS NULL AND p.channel <> 'mall'
@@ -2014,11 +2046,19 @@ func (s tgScope) clicks(n int) string {
 	if s.branch != 0 {
 		return fmt.Sprintf("c.branch_id = $%d AND p.chain_brand_id IS NULL", n)
 	}
-	return fmt.Sprintf("c.merchant_id = $%d AND p.chain_brand_id IS NOT NULL", n) + s.stores()
+	return fmt.Sprintf("c.merchant_id = $%d AND p.chain_brand_id IS NOT NULL", n) + s.stores("c")
 }
 
-// stores keeps a head office person to the clicks of their stores.
-func (s tgScope) stores() string {
+// every is the scope over every store: what an order is given to the last
+// click of (only then are those of their stores kept).
+func (s tgScope) every() tgScope {
+	s.some, s.only = false, nil
+	return s
+}
+
+// stores keeps a head office person to the clicks (c), or the orders, of
+// their stores.
+func (s tgScope) stores(of string) string {
 	if !s.some {
 		return ""
 	}
@@ -2026,7 +2066,7 @@ func (s tgScope) stores() string {
 	for i, id := range s.only {
 		ids[i] = strconv.FormatInt(id, 10)
 	}
-	return " AND c.branch_id = ANY('{" + strings.Join(ids, ",") + "}'::bigint[])"
+	return " AND " + of + ".branch_id = ANY('{" + strings.Join(ids, ",") + "}'::bigint[])"
 }
 
 // plans says a plan p, whose shows are read, is the scope's.

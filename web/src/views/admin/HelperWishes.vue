@@ -22,11 +22,15 @@ async function load() {
   } catch (e) { if (n === turn) error.value = (e as Error).message }
 }
 watch(() => [props.side, status.value], load, { immediate: true })
+// the title of the 没有 card, which everybody of that side reads: the phrase, or the platform's own words
+const none = ref<{ id: number; title: string } | null>(null)
+function askNone(w: Wish) { none.value = { id: w.id, title: w.lang === 'zh' ? [...w.phrase].slice(0, 40).join('') : '' } }
 async function act(w: Wish, a: 'none' | 'planned' | 'ignored' | 'new') {
-  if (busy.value || (a === 'none' && !confirm(t('ad.fh.wi.none_q')))) return
+  if (busy.value) return
   busy.value = true
   try {
-    await post<Wish>(`/admin/helper/wishes/${w.id}/${a}`)
+    await post<Wish>(`/admin/helper/wishes/${w.id}/${a}`, a === 'none' ? { title: none.value?.title.trim() } : undefined)
+    none.value = null
     await load()
   } catch (e) { error.value = (e as Error).message } finally { busy.value = false }
 }
@@ -59,11 +63,17 @@ const fmtN = (n: number) => String(Math.round(n * 10) / 10)
           <td class="fh-wish-acts">
             <span class="fh-chip" :class="'w-' + w.status" data-testid="fh-wish-status">{{ t('ad.fh.wi.st.' + w.status) }}</span>
             <template v-if="w.status === 'new'">
-              <button v-if="!w.card" class="btn small" :disabled="busy" data-testid="fh-wish-none" @click="act(w, 'none')">{{ t('ad.fh.wi.none') }}</button>
+              <button v-if="!w.card" class="btn small" :disabled="busy" data-testid="fh-wish-none" @click="askNone(w)">{{ t('ad.fh.wi.none') }}</button>
               <button class="btn small" :disabled="busy" data-testid="fh-wish-planned" @click="act(w, 'planned')">{{ t('ad.fh.wi.planned') }}</button>
               <button class="btn small link" :disabled="busy" data-testid="fh-wish-ignored" @click="act(w, 'ignored')">{{ t('ad.fh.wi.ignored') }}</button>
             </template>
             <button v-else class="btn small link" :disabled="busy" data-testid="fh-wish-undo" @click="act(w, 'new')">{{ t('ad.fh.wi.new') }}</button>
+            <form v-if="none && none.id === w.id && w.status === 'new'" class="fh-wish-none" @submit.prevent="act(w, 'none')">
+              <label class="small">{{ t('ad.fh.wi.none_t') }}<input v-model="none.title" maxlength="40" required data-testid="fh-wish-none-title"></label>
+              <p class="muted small">{{ t('ad.fh.wi.none_q') }}</p>
+              <button class="btn small primary" :disabled="busy || !none.title.trim()" data-testid="fh-wish-none-ok">{{ t('ad.fh.wi.none_ok') }}</button>
+              <button type="button" class="btn small link" :disabled="busy" @click="none = null">{{ t('cancel') }}</button>
+            </form>
             <div v-if="w.by" class="muted small">{{ t('ad.fh.wi.by', { u: w.by }) }}</div>
           </td>
         </tr></tbody>
@@ -78,6 +88,9 @@ const fmtN = (n: number) => String(Math.round(n * 10) / 10)
 .fh-wish-filter { padding-bottom: 8px; }
 .fh-wish-filter button.fh-chip { border: 0; cursor: pointer; }
 .fh-wish-list { overflow-x: auto; }
+.fh-wish-none { flex: 1 0 100%; margin-top: 4px; }
+.fh-wish-none input { display: block; width: 100%; min-width: 180px; margin-top: 2px; }
+.fh-wish-none p { margin: 4px 0; white-space: normal; }
 .fh-wish-acts { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }
 .fh-chip.w-new { background: #fff3d6; color: #8a5a12; } .fh-chip.w-planned { background: #e5eefb; color: #1f4f8f; }
 .fh-chip.w-none_card { background: #eef0f2; } .fh-chip.w-ignored { background: #eef0f2; color: #6b7280; }

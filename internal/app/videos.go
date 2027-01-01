@@ -1166,7 +1166,7 @@ func (a *App) VideoLocation(ctx context.Context, token, file string, who FileVie
 	}
 	var key, actor string
 	var actorID, branchID int64
-	var out, gone bool
+	var out, gone, home bool
 	// one whose posts were all taken down is not given out any more, but to
 	// the platform
 	err := a.DB.QueryRow(ctx, `SELECT u.key, v.actor_type, v.actor_id, coalesce(v.branch_id, 0),
@@ -1174,17 +1174,20 @@ func (a *App) VideoLocation(ctx context.Context, token, file string, who FileVie
 				OR EXISTS (SELECT 1 FROM house_listings h WHERE `+houseVideoIn+` AND h.status IN ('published', 'folded')) AND `+videoLetOut+`,
 			(EXISTS (SELECT 1 FROM posts WHERE `+postVideoID+` = v.id) OR EXISTS (SELECT 1 FROM house_listings h WHERE `+houseVideoIn+`))
 				AND NOT EXISTS (SELECT 1 FROM posts WHERE `+postVideoID+` = v.id AND status NOT IN ('deleted', 'removed'))
-				AND NOT EXISTS (SELECT 1 FROM house_listings h WHERE `+houseVideoIn+` AND h.status NOT IN ('deleted', 'removed'))
+				AND NOT EXISTS (SELECT 1 FROM house_listings h WHERE `+houseVideoIn+` AND h.status NOT IN ('deleted', 'removed')),
+			EXISTS (SELECT 1 FROM house_listings h WHERE `+houseVideoIn+` AND h.branch_id = v.branch_id)
 		FROM videos v JOIN uploads u ON u.token = v.`+videoFiles[file]+`
-		WHERE v.token=$1 AND v.use='post' AND u.state='ready' AND u.bucket='public'`, token).Scan(&key, &actor, &actorID, &branchID, &out, &gone)
+		WHERE v.token=$1 AND v.use='post' AND u.state='ready' AND u.bucket='public'`, token).Scan(&key, &actor, &actorID, &branchID, &out, &gone, &home)
 	if isNoRows(err) {
 		return "", errVideoNotFound
 	}
 	if err != nil {
 		return "", err
 	}
+	// the store's who looks after its posts, and of a home's video, its homes
+	// (their page lists it too: review 1184f67 B46-7)
 	theirs := actor == "customer" && who.CustomerID != 0 && who.CustomerID == actorID ||
-		actor == "staff" && who.staffMay(branchID, PermPostWrite)
+		actor == "staff" && (who.staffMay(branchID, PermPostWrite) || home && who.staffMay(branchID, PermHouseWrite))
 	if !out && !who.Platform && (gone || !theirs) {
 		return "", errVideoNotFound
 	}

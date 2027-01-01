@@ -866,6 +866,9 @@ func swapRiders(ctx context.Context, q Querier, branchID, riderID int64, queue [
 		}
 		c := SwapRider{RiderID: r.ID, Name: r.DisplayName, Phone: r.Phone, Next: r.Next, Carrying: r.Carrying,
 			Own: []SwapOwn{}, Drops: map[int64]SwapDrop{}}
+		if staffContactsOff(ctx) {
+			c.Phone = "" // no key reads a rider's number (review 1184f67 B37-3)
+		}
 		var from *LatLng
 		switch {
 		case r.State == "in":

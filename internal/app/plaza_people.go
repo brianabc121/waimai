@@ -716,6 +716,13 @@ func (a *App) CloseAccount(ctx context.Context, customerID int64, confirm string
 			// the helper's switch and place, and the tips they heard (docs/HELPER_DESIGN.md §16.1)
 			`DELETE FROM helper_prefs WHERE account_kind='customer' AND account_id=$1`,
 			`DELETE FROM helper_tip_seen WHERE account_kind='customer' AND account_id=$1`,
+			// what they asked it, typed and walked: as after 30 days (helperCleanup),
+			// the counts stay (review 1184f67 B57a-8)
+			`UPDATE helper_asks SET text_veiled='', say='', feedback_note='', account_kind=NULL, account_id=NULL, device='', net=''
+				WHERE account_kind='customer' AND account_id=$1`,
+			`UPDATE helper_picks SET q_veiled='', account_kind=NULL, account_id=NULL, device='', net='' WHERE account_kind='customer' AND account_id=$1`,
+			`UPDATE helper_walks SET account_kind=NULL, account_id=NULL, device='' WHERE account_kind='customer' AND account_id=$1`,
+			`DELETE FROM helper_ask_quota WHERE kind='c' AND who=$1::bigint::text`,
 			// the notes they wrote and kept to tap again (docs/NOTE_MEMORY_DESIGN.md §7)
 			`DELETE FROM note_memory WHERE owner_kind='customer' AND owner_id=$1`,
 			`DELETE FROM customer_sessions WHERE customer_id=$1`,

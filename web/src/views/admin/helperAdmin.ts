@@ -430,7 +430,8 @@ extend({
   'ad.fh.wi.where': ['端 · 问的页面', 'Side · page asked on'], 'ad.fh.wi.when': ['第一次 · 最近', 'First · last'], 'ad.fh.wi.act': ['处理', 'Done'],
   'ad.fh.wi.st.new': ['新的', 'New'], 'ad.fh.wi.st.none_card': ['记成“没有”', 'Marked “not there”'], 'ad.fh.wi.st.planned': ['排进开发', 'Planned'], 'ad.fh.wi.st.ignored': ['忽略', 'Ignored'],
   'ad.fh.wi.none': ['记成“没有”', 'Mark “not there”'], 'ad.fh.wi.planned': ['排进开发', 'Plan it'], 'ad.fh.wi.ignored': ['忽略', 'Ignore'], 'ad.fh.wi.new': ['恢复', 'Undo'],
-  'ad.fh.wi.none_q': ['记成“没有”？会写一张“没有”卡：问到的人看到“现在还没有这个功能，已经帮你记下了”。', 'Mark it “not there”? A “not there” card says to those who ask: “The app can’t do this yet. It has been noted.”'],
+  'ad.fh.wi.none_q': ['会写一张“没有”卡：问到的人看到这个标题和“现在还没有这个功能，已经帮你记下了”。这一端的人都看得到，标题里别写店名、人名和电话。', 'A “not there” card: those who ask see this title and “The app can’t do this yet. It has been noted.” Everybody of that side can read it: no store’s or person’s name and no phone number in the title.'],
+  'ad.fh.wi.none_t': ['“没有”卡的标题（中文）', 'The card’s title (in Chinese)'], 'ad.fh.wi.none_ok': ['写这张卡', 'Write the card'],
   'ad.fh.wi.card': ['“没有”卡：{t}', '“Not there” card: {t}'], 'ad.fh.wi.support': ['客服标了“系统没有”', 'The support marked “no such feature”'],
   'ad.fh.wi.by': ['{u} 处理', 'by {u}'],
   // a helper question taken to the platform's support (ZS55)
