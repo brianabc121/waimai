@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log"
 	"strings"
@@ -126,4 +127,14 @@ func (a *App) fxTellSoon(ctx context.Context, tx pgx.Tx, fix bool) error {
 		return nil
 	}
 	return enqueue(ctx, tx, "fx_tell", fxTellJob{Fix: fix})
+}
+
+// fxTellRun is that job.
+func (a *App) fxTellRun(ctx context.Context, payload []byte) error {
+	var p fxTellJob
+	if err := json.Unmarshal(payload, &p); err != nil {
+		return err
+	}
+	a.fxTellHeld(ctx, p.Fix)
+	return nil
 }
