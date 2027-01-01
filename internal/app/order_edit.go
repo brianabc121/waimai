@@ -1297,6 +1297,12 @@ func (a *App) pushRiderChange(ctx context.Context, tx pgx.Tx, riderID, orderID i
 			o.currency FROM orders o WHERE o.id=$1`, orderID).Scan(&no, &brand, &currency); err != nil {
 		return err
 	}
+	// the rider has not typed the digits yet: that it changed, not to what
+	// (docs/RIDER_VERIFY_DESIGN.md §3.2)
+	locked, err := riderLocked(ctx, tx, orderID, riderID)
+	if err != nil {
+		return err
+	}
 	title := "sys.push.rider.details_changed"
 	var collect int64
 	if money {
@@ -1318,6 +1324,8 @@ func (a *App) pushRiderChange(ctx context.Context, tx pgx.Tx, riderID, orderID i
 			if t, err := time.Parse(time.RFC3339, v); err == nil {
 				v = t.In(b.location()).Format("01-02 15:04")
 			}
+		} else if locked {
+			continue
 		}
 		if v != "" {
 			parts = append(parts, v)

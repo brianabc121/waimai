@@ -328,6 +328,11 @@ func customerView(o *app.Order) *app.Order {
 	o.FailFault, o.FailRecord = "", nil
 	if d := o.Delivery; d != nil {
 		d.FailReason, d.FailedBy, d.RemindAt, d.PhotoLater, d.Calls, d.Texts, d.WaitFor = "", "", nil, false, 0, 0, 0
+		// the rider is the customer's to reach once they are on the way;
+		// before that the store is (docs/RIDER_VERIFY_DESIGN.md §9)
+		if d.Status == "assigned" && o.Kind == app.KindGoods {
+			d.RiderPhone = ""
+		}
 	}
 	// a change of rider on the road: that it happens, who comes and when it
 	// should be there (docs/RIDER_SWAP_DESIGN.md §4.6); not the breakdown
@@ -797,7 +802,7 @@ func (s *Server) listRiders(c *gin.Context) {
 		return
 	}
 	c.JSON(200, gin.H{"riders": riders, "store": store, "couriers": bar.Couriers, "rota_kept": bar.RotaKept,
-		"delivers": bar.Delivers, "timezone": bar.Timezone})
+		"delivers": bar.Delivers, "timezone": bar.Timezone, "handoff_check": bar.HandoffCheck})
 }
 
 // ridersForKey takes the riders' phones and the names they sign in with off
@@ -1961,7 +1966,9 @@ func (s *Server) packOrder(c *gin.Context) {
 // ---- rider ----
 
 // riderView gives the rider what the delivery needs and hides the customer's
-// contact details once the task is over.
+// contact details once the task is over. Before it begins, while the order
+// waits for the digits of its ticket, App.ForRider took them off
+// (docs/RIDER_VERIFY_DESIGN.md §3.1).
 func riderView(o *app.Order) *app.Order {
 	o.Cash = nil
 	// the digits a bag is taken over by are read off its ticket, never told

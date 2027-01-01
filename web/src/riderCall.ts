@@ -48,6 +48,7 @@ export function callError(e: unknown): string {
   const code = e instanceof ApiError ? e.code : ''
   if (code === 'RIDER_CALL_BUSY' || code === 'RIDER_CALL_OFF' || code === 'RIDER_CALL_OVER') return t('rc.err_' + code)
   if (code === 'RIDER_CHAT_BLOCKED' || code === 'CHAT_MUTED') return t('rc.err_CALL_BLOCKED')
+  if (code === 'RIDER_CHAT_WAITING') return t('rc.waiting')
   if (code === 'RIDER_CHAT_CLOSED') return t('rc.closed')
   if (code === 'RIDER_CHAT_REPLACED') return t('rc.replaced')
   return t('rc.err_CALL_FAILED')

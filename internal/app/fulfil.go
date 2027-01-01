@@ -407,6 +407,7 @@ func (a *App) handoff(ctx context.Context, tx pgx.Tx, o *lockedOrder, actor Acto
 		version=version+1, updated_at=now() WHERE id=$1`, o.ID); err != nil {
 		return err
 	}
+	o.Fulfillment = "out_for_delivery"
 	if err := tripPickup(ctx, tx, riderID, o.BranchID, o.ID); err != nil {
 		return err
 	}
@@ -417,6 +418,21 @@ func (a *App) handoff(ctx context.Context, tx pgx.Tx, o *lockedOrder, actor Acto
 		return err
 	}
 	return notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: o.ID, RiderIDs: []int64{riderID}})
+}
+
+// departUnchecked: at a store that does not check the ticket an order given
+// to a rider has left with them, there is nothing to wait for
+// (docs/RIDER_VERIFY_DESIGN.md §5). At one that checks, and for parcels,
+// it waits at the counter.
+func (a *App) departUnchecked(ctx context.Context, tx pgx.Tx, o *lockedOrder, actor Actor) error {
+	if o.Kind != KindGoods || o.ServiceType != "delivery" {
+		return nil
+	}
+	var check bool
+	if err := tx.QueryRow(ctx, `SELECT handoff_check FROM branches WHERE id=$1`, o.BranchID).Scan(&check); err != nil || check {
+		return err
+	}
+	return a.handoff(ctx, tx, o, actor)
 }
 
 func (a *App) StaffHandoff(ctx context.Context, orderID int64, actor Actor) (*Order, error) {
@@ -948,17 +964,24 @@ func (a *App) riderCommand(ctx context.Context, taskID, riderID int64, fn func(t
 		if owner != riderID || status == "cancelled" {
 			return Err(http.StatusNotFound, "NOT_ASSIGNED", "this delivery is not assigned to you")
 		}
-		// Only someone who holds the rider post may deliver.
-		var rider bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM staff_posts WHERE user_id=$1 AND branch_id=$2 AND kind='rider')`,
-			riderID, o.BranchID).Scan(&rider); err != nil {
+		if err := mayDeliver(ctx, tx, riderID, o.BranchID); err != nil {
 			return err
-		}
-		if !rider {
-			return Err(http.StatusForbidden, "NOT_RIDER", "only a rider can deliver")
 		}
 		return fn(tx, o, status)
 	})
+}
+
+// mayDeliver: only someone who holds the rider post may deliver.
+func mayDeliver(ctx context.Context, tx pgx.Tx, riderID, branchID int64) error {
+	var rider bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM staff_posts WHERE user_id=$1 AND branch_id=$2 AND kind='rider')`,
+		riderID, branchID).Scan(&rider); err != nil {
+		return err
+	}
+	if !rider {
+		return Err(http.StatusForbidden, "NOT_RIDER", "only a rider can deliver")
+	}
+	return nil
 }
 
 func (a *App) RiderPickup(ctx context.Context, taskID, riderID int64) (*Order, error) {
@@ -966,10 +989,12 @@ func (a *App) RiderPickup(ctx context.Context, taskID, riderID int64) (*Order, e
 }
 
 // RiderPickupChecked is the rider taking the order out. In a store that
-// checks the ticket first (docs/HANDOFF_CHECK_DESIGN.md), the rider typed
-// its last 3 digits before (RiderCheckTask), or typed is what they typed on
-// a phone without signal, which checked them there: they are checked again
-// here (Q9), and wrong ones take nothing out.
+// checks the ticket (docs/HANDOFF_CHECK_DESIGN.md) the digits themselves are
+// the departure (RiderCheckTask, docs/RIDER_VERIFY_DESIGN.md §2); here typed
+// is what the rider typed on a phone without signal, which checked them
+// there: they are checked again (Q9), and wrong ones take nothing out.
+// Without digits it is an order of a store that does not check which came
+// back to the counter.
 func (a *App) RiderPickupChecked(ctx context.Context, taskID, riderID int64, typed string) (*Order, error) {
 	if typed != "" {
 		if _, err := a.riderCheckOffline(ctx, taskID, riderID, typed); err != nil {
@@ -1535,6 +1560,7 @@ func (a *App) Redeliver(ctx context.Context, orderID, riderID int64, actor Actor
 			redeliver_asked_at=NULL, version=version+1, updated_at=now() WHERE id=$1`, o.ID); err != nil {
 			return err
 		}
+		o.Fulfillment = "awaiting_handoff"
 		// the change of this delivery (PS8): the one who failed hands theirs
 		// in with what they hold; the same rider keeps it
 		if _, err := giveChangeTx(ctx, tx, o, riderID, nil, nil, false, actor); err != nil {
@@ -1555,6 +1581,9 @@ func (a *App) Redeliver(ctx context.Context, orderID, riderID int64, actor Actor
 				return err
 			}
 			riders = append(riders, prev)
+		}
+		if err := a.departUnchecked(ctx, tx, o, actor); err != nil {
+			return err
 		}
 		return notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: o.ID, RiderIDs: riders})
 	})

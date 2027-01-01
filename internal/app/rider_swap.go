@@ -353,8 +353,13 @@ func (a *App) RiderTakeovers(ctx context.Context, riderID int64) ([]SwapLine, er
 		return nil, err
 	}
 	for i := range out {
-		// the new rider checks the digits on the ticket: they are not told them
+		// the new rider checks the digits on the ticket: they are not told
+		// them, nor where it goes before they are right (then the order is
+		// among their own, docs/RIDER_VERIFY_DESIGN.md §3.2)
 		out[i].Tail = ""
+		if out[i].CheckOn {
+			out[i].Address = ""
+		}
 		if out[i].Status == "done" {
 			out[i].FromLat, out[i].FromLng, out[i].FromAt = nil, nil, nil
 		}

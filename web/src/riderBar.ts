@@ -7,9 +7,9 @@ export const LANES: RiderLane[] = ['out', 'wait', 'free', 'off']
 
 // a line after a rider's name: the text's key (orb.<k>) and its values; bad is red, mute grey
 export interface Line { k: string; v?: Record<string, string | number>; bad?: boolean; mute?: boolean }
-// an order's tag: at the door (door, n minutes), past the promise (late, n minutes over), packed and waiting for
-// the rider (packed), back in the kitchen after an add-on (repack)
-export interface Chip { o: RiderBarOrder; tag: '' | 'door' | 'late' | 'packed' | 'repack'; n: number }
+// an order's tag: at the door (door, n minutes), past the promise (late, n minutes over), waiting for the
+// rider to type the ticket's digits (verify; packed where nothing is checked), back in the kitchen after an add-on (repack)
+export interface Chip { o: RiderBarOrder; tag: '' | 'door' | 'late' | 'verify' | 'packed' | 'repack'; n: number }
 
 const mins = (iso: string | null | undefined, now: number) => iso ? Math.max(0, Math.floor((now - new Date(iso).getTime()) / 60000)) : 0
 const ms = (iso: string | null | undefined) => iso ? new Date(iso).getTime() : NaN
@@ -32,7 +32,7 @@ export const toCollect = (r: QueuedRider) => (r.orders ?? []).filter(o => o.stat
 export const isLate = (o: RiderBarOrder, now: number) => o.status !== 'assigned' && o.status !== 'arrived' && !!o.promise && now > ms(o.promise)
 
 export function chipOf(o: RiderBarOrder, now: number): Chip {
-  if (o.status === 'assigned') return { o, tag: o.repacking ? 'repack' : 'packed', n: 0 }
+  if (o.status === 'assigned') return { o, tag: o.repacking ? 'repack' : o.verify ? 'verify' : 'packed', n: 0 }
   if (o.status === 'arrived') return { o, tag: 'door', n: mins(o.arrived_at, now) }
   if (isLate(o, now)) return { o, tag: 'late', n: Math.max(1, mins(o.promise, now)) }
   return { o, tag: '', n: 0 }
@@ -76,14 +76,15 @@ export function lanes(riders: QueuedRider[], now: number): Record<RiderLane, Que
 }
 
 // the counts on the bar's head (§3.2)
-export interface Counts { on: number; all: number; out: number; outOrders: number; late: number; wait: number; free: number; off: number; couriers: number }
+export interface Counts { on: number; all: number; out: number; outOrders: number; late: number; wait: number; waitOrders: number; free: number; off: number; couriers: number }
 export function counts(riders: QueuedRider[], couriers: RiderBarOrder[], now: number): Counts {
-  const c: Counts = { on: 0, all: riders.length, out: 0, outOrders: 0, late: 0, wait: 0, free: 0, off: 0, couriers: couriers.length }
+  const c: Counts = { on: 0, all: riders.length, out: 0, outOrders: 0, late: 0, wait: 0, waitOrders: 0, free: 0, off: 0, couriers: couriers.length }
   for (const r of riders) {
     if (r.on_duty) c.on++
     const lane = r.lane ?? (r.on_duty ? 'free' : 'off')
     c[lane]++
     if (lane === 'out') c.outOrders += carried(r).length
+    c.waitOrders += toCollect(r).length
     c.late += carried(r).filter(o => isLate(o, now)).length
   }
   c.late += couriers.filter(o => isLate(o, now)).length

@@ -32,6 +32,14 @@ const watch = p => {
 }
 const opts = { locale: 'zh-CN', ignoreHTTPSErrors: process.env.E2E_INSECURE_TLS === '1' }
 const tid = id => `[data-testid=${id}]`
+// a filter of the desk's list: in the row, or under the button at its end when the row has no room
+const deskTab = async (desk, id) => {
+  await desk.locator(tid(id)).waitFor({ state: 'attached' })
+  await desk.waitForTimeout(300)   // the row measures its room
+  if (await desk.locator(tid(id)).isVisible()) return desk.click(tid(id))
+  await desk.click(tid('desk-tabs-more'))
+  await desk.click(tid(id + '-more'))
+}
 const step = s => console.log('✓ ' + s)
 const expect = (ok, what) => { if (!ok) throw new Error(what) }
 // a Philippine mobile number is 9 and nine digits; each customer of the test has their own,
@@ -131,7 +139,7 @@ try {
   watch(desk)
   await staffLogin(desk, 'owner1')
   await desk.goto(BASE + '/merchant/messages')
-  await desk.click(tid('chat-f-need'))
+  await deskTab(desk, 'chat-f-need')
   // the row is the customer's by their account: the last four digits a row shows are not one customer's
   // (another test's customer drew the same four once, PR #254)
   const me = await page.evaluate(() => fetch('/api/v1/customer/me').then(r => r.json()).then(m => m.id))
@@ -244,7 +252,7 @@ try {
   await bp.click(tid('chat-send'))
   await bp.waitForSelector(`${tid('assist-bar')}[data-state=handed]`, WAIT)
   await desk.goto(BASE + '/merchant/messages')
-  await desk.click(tid('chat-f-need'))
+  await deskTab(desk, 'chat-f-need')
   const backMe = await bp.evaluate(() => fetch('/api/v1/customer/me').then(r => r.json()).then(m => m.id))
   const brow = desk.locator(`${tid('chat-row')}[data-customer="${backMe}"]`)
   await brow.waitFor(WAIT)
@@ -349,7 +357,7 @@ try {
   await first.p.click(tid('chat-send'))
   await first.p.waitForSelector(`${tid('assist-bar')}[data-state=handed]`, WAIT)
   await desk.goto(BASE + '/merchant/messages')
-  await desk.click(tid('chat-f-need'))
+  await deskTab(desk, 'chat-f-need')
   const lrow = desk.locator(`${tid('chat-row')}[data-customer="${first.id}"]`)
   await lrow.waitFor(WAIT)
   await lrow.click()

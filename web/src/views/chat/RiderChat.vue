@@ -367,7 +367,7 @@ let draftTimer = 0
 watch(draft, v => { const k = info.value && props.side === 'customer' ? `rider:${convOf(info.value)}` : ''; if (!k) return; clearTimeout(draftTimer); draftTimer = window.setTimeout(() => setDraft(k, v), 300) })
 const blocked = computed(() => {
   const v = info.value
-  return !v || v.can_send ? '' : t(v.why === 'replaced' ? 'rc.replaced' : v.why === 'blocked' ? 'rc.blocked' : 'rc.closed')
+  return !v || v.can_send ? '' : t(v.why === 'waiting' ? 'rc.waiting' : v.why === 'replaced' ? 'rc.replaced' : v.why === 'blocked' ? 'rc.blocked' : 'rc.closed')
 })
 // ---- a message's menu, quoting, reactions and recalling (docs/IM_UX_DESIGN.md §6.6–§6.9) ----
 const can = computed(() => !!info.value?.can_send)

@@ -2,6 +2,7 @@
 // order is in, when it was promised, how late it is.
 import { extend, t } from './i18n'
 import type { Order, QueuedRider } from './types'
+import { withRider } from './riderVerify'
 import './riderSwap' // the trouble warning's text
 
 extend({
@@ -59,7 +60,7 @@ extend({
   'dsp.r.back_at': ['预计 {time} 回店', 'back about {time}'],
   'dsp.r.lost': ['定位断了 {n} 分钟', 'No position for {n} min'],
   'dsp.r.no_pos': ['没有定位', 'No position'],
-  'dsp.r.waiting': ['{n} 单等取餐', '{n} to collect'],
+  'dsp.r.waiting': ['{n} 单等验证', '{n} to check'],
   'dsp.r.off_n': ['没上班 {n}', 'Off duty {n}'],
   'dsp.r.off': ['没上班', 'Off duty'],
   // on a trip for another store they ride for (docs/ORDERS_RIDER_BAR_DESIGN.md Q9): not free here
@@ -70,9 +71,10 @@ extend({
   'dsp.c.left_sub': ['还在做', 'being made'],
   'dsp.c.left_hint': ['打包好了才能派骑手', 'A rider once it is packed'],
   'dsp.c.mid': ['等待配送', 'Waiting'],
-  'dsp.c.mid_sub': ['打包好了等骑手', 'packed, for a rider'],
+  'dsp.c.mid_sub': ['打包好了，还没派骑手', 'packed, no rider yet'],
   'dsp.c.right': ['配送中', 'Out for delivery'],
-  'dsp.c.right_sub': ['骑手在路上', 'riders on the road'],
+  'dsp.c.right_sub': ['已经派给骑手的单', 'given to a rider'],
+  'dsp.c.right_wait': ['等待验证 {n}', 'To check {n}'],
   'dsp.h.time': ['时间', 'Time'],
   'dsp.h.no': ['订单号', 'Order'],
   'dsp.h.zone': ['区域 · 进度 · 其他', 'Area · progress · other'],
@@ -90,9 +92,7 @@ extend({
   'dsp.rider_kept': ['已派 {name} · 等重新打包', '{name} has it · repacking'],
   'dsp.later': ['稍后的预约单 {n}', 'Scheduled for later: {n}'],
   'dsp.no_rider': ['没派', 'Unassigned'],
-  'dsp.collect': ['等取餐 {n} 分', 'to collect · {n} min'],
-  'dsp.seen': ['已看', 'Seen'],
-  'dsp.unseen': ['没看', 'Not seen'],
+  'dsp.left_n': ['已出发 {n} 分', 'Left {n} min ago'],
   'dsp.platform_rider': ['平台骑手来取', "Platform's rider"],
   'dsp.platform_due': ['平台单', 'Platform'],
   'dsp.platform_took': ['平台骑手已取走', 'Platform rider took it'],
@@ -152,10 +152,13 @@ extend({
   'dsp.parcel': ['集运', 'Parcel'],
   'dsp.platform_no': ['平台单号 {s}', 'Platform no. {s}'],
   'dsp.g.meta': ['{n} 单 · 出发 {m} 分', '{n} orders · left {m} min ago'],
+  // none of the rider's orders left yet; some did (docs/RIDER_VERIFY_DESIGN.md §6)
+  'dsp.g.wait': ['{n} 单 · 都在等验证', '{n} orders · all to check'],
+  'dsp.g.mix': ['路上 {a} 单 · 等验证 {b} 单', '{a} on the road · {b} to check'],
   'dsp.at_store': ['还在店里', 'Still at the store'],
   'dsp.tab.left': ['还在做 {n}', 'Making {n}'],
-  'dsp.tab.mid': ['等骑手 {n}', 'Waiting {n}'],
-  'dsp.tab.right': ['在路上 {n}', 'Out {n}'],
+  'dsp.tab.mid': ['待派 {n}', 'To assign {n}'],
+  'dsp.tab.right': ['骑手名下 {n}', 'With riders {n}'],
   // a rider back at the store, the cash they hold (§8, Q11, §19)
   'dsp.due_sum': ['门口要收合计 {s}', 'To collect {s}'],
   'dsp.bk.delivered': ['送到了', 'Delivered'],
@@ -247,13 +250,15 @@ extend({
   'dsp.recon.courier_hint': ['店里在跑腿 App 里付的，不算进任何合计，也不进钱箱', 'Paid in the courier apps: in no total and not in the drawer'],
 })
 
-// which column an order is in (§6): still being made, packed and waiting for
-// a rider (or come back), on the road
+// which column an order is in (§6): still being made; packed and nobody has
+// it (or come back); given to a rider, to check or on the road
+// (docs/RIDER_VERIFY_DESIGN.md §6)
 export type Column = 'left' | 'mid' | 'right' | 'later'
 export function columnOf(o: Order, now: number): Column | null {
   if (o.acceptance_status !== 'accepted') return null
   const f = o.fulfillment_status
   if (f === 'none') return o.release_at && new Date(o.release_at).getTime() > now ? 'later' : 'left'
+  if (withRider(o)) return 'right'
   if (f === 'awaiting_handoff' || f === 'delivery_failed' || f === 'awaiting_pickup') return 'mid'
   if (f === 'out_for_delivery' || f === 'arrived') return 'right'
   return null

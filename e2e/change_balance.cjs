@@ -62,7 +62,8 @@ await admin.waitForFunction(() => document.querySelector('[data-testid=cash-form
 await admin.waitForSelector(tid('cash-change'))
 const wasChecked = await admin.isChecked(tid('cash-verified'))
 if (!wasChecked) {
-  expect((await admin.locator(tid('cash-change-state')).innerText()).trim() === '未生效', 'not on before the table is checked')
+  // all of it is kept without the table too (brian 2026-12-28, docs/CHANGE_TO_BALANCE_DESIGN.md §14.2, 9)
+  expect((await admin.locator(tid('cash-change-state')).innerText()).trim() === '已生效', 'on before the table is checked')
   await admin.check(tid('cash-verified'))
 }
 await admin.check(tid('cash-change-on'))
@@ -174,7 +175,6 @@ expect(amounts(await card.locator(tid('rider-way-card')).innerText()).join() ===
   `the rider's card: ${await card.locator(tid('rider-way-card')).innerText()}`)
 await card.locator('[data-act=open]').click()
 await checkTicket(rider, order.order_no)
-await rider.click('[data-act=pickup]')
 await rider.click('[data-act=arrive]')
 await rider.waitForSelector('[data-act=deliver]')
 await rider.waitForSelector(tid('rider-way'))

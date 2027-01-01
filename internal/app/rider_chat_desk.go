@@ -68,7 +68,9 @@ func (a *App) riderChatList(ctx context.Context, f RiderChatFilter) (*RiderChatL
 	window := a.riderChatWindow()
 	args := []any{window.Seconds()}
 	arg := func(v any) string { args = append(args, v); return fmt.Sprintf("$%d", len(args)) }
-	where := `$1::float8 > 0` // the window is always an argument
+	// the window is always an argument; an order given to a rider who has
+	// not taken it out yet has no conversation (docs/RIDER_VERIFY_DESIGN.md §4)
+	where := `$1::float8 > 0 AND (t.msg_count > 0 OR NOT ` + threadAtCounter + `)`
 	if f.BranchID != 0 {
 		where += ` AND t.branch_id=` + arg(f.BranchID)
 	}
@@ -107,7 +109,7 @@ func (a *App) riderChatList(ctx context.Context, f RiderChatFilter) (*RiderChatL
 	rows, err := a.DB.Query(ctx, `SELECT t.order_id, o.public_no, t.branch_id, b.name, COALESCE(NULLIF(o.brand_name, ''), b.name), o.customer_name,
 			COALESCE(NULLIF(u.display_name, ''), u.username), t.rider_id, t.last_kind, t.last_text, t.last_sealed, t.last_sender, t.last_at, t.msg_count, t.ended_at,
 			(SELECT count(*) FROM rider_messages m WHERE m.order_id=t.order_id AND m.kind='call' AND m.body IN ('missed','busy','cancelled')),
-			(SELECT count(*) FROM rider_reports r WHERE r.order_id=t.order_id AND r.resolved_at IS NULL)`+from+`
+			(SELECT count(*) FROM rider_reports r WHERE r.order_id=t.order_id AND r.resolved_at IS NULL), `+threadAtCounter+from+`
 		ORDER BY (t.ended_at IS NULL OR t.ended_at > now() - make_interval(secs => $1)) DESC, t.last_at DESC
 		LIMIT `+fmt.Sprint(limit)+` OFFSET `+fmt.Sprint(offset), args...)
 	if err != nil {
@@ -117,10 +119,13 @@ func (a *App) riderChatList(ctx context.Context, f RiderChatFilter) (*RiderChatL
 		var c RiderChatRow
 		var ended *time.Time
 		var sealed []byte
+		var atCounter bool
 		err := r.Scan(&c.OrderID, &c.PublicNo, &c.BranchID, &c.Branch, &c.Store, &c.Customer, &c.Rider, &c.RiderID, &c.LastKind, &c.LastText,
-			&sealed, &c.LastSender, &c.LastAt, &c.Count, &ended, &c.Missed, &c.Reports)
+			&sealed, &c.LastSender, &c.LastAt, &c.Count, &ended, &c.Missed, &c.Reports, &atCounter)
 		c.LastText = a.lastWords(ctx, "rider_threads", c.OrderID, c.LastText, sealed)
 		switch {
+		case atCounter:
+			c.State = "closed"
 		case ended == nil:
 			c.State = "delivering"
 		case time.Now().Before(ended.Add(window)):

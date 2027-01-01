@@ -378,12 +378,13 @@ func (a *App) OrderAddressPhoto(ctx context.Context, orderID int64) (File, error
 		JOIN customer_addresses ad ON ad.id = p.address_id WHERE o.id=$1 AND ad.deleted_at IS NULL`, orderID)
 }
 
-// RiderAddressPhoto returns it to the rider carrying the order, and only until
-// the delivery is over.
+// RiderAddressPhoto returns it to the rider carrying the order, from the
+// digits typed at the counter (docs/RIDER_VERIFY_DESIGN.md §3.2) until the
+// delivery is over.
 func (a *App) RiderAddressPhoto(ctx context.Context, taskID, riderID int64) (File, error) {
 	return a.doorPhotoBy(ctx, `SELECT p.address_id, p.image, p.object FROM customer_address_photos p JOIN orders o ON o.address_id = p.address_id
-		JOIN delivery_tasks t ON t.order_id = o.id JOIN customer_addresses ad ON ad.id = p.address_id
-		WHERE t.id=$1 AND t.rider_id=$2 AND t.status NOT IN ('delivered', 'failed') AND ad.deleted_at IS NULL`, taskID, riderID)
+		JOIN delivery_tasks t ON t.order_id = o.id JOIN customer_addresses ad ON ad.id = p.address_id JOIN branches b ON b.id = o.branch_id
+		WHERE t.id=$1 AND t.rider_id=$2 AND t.status NOT IN ('delivered', 'failed') AND ad.deleted_at IS NULL AND NOT `+lockedSQL, taskID, riderID)
 }
 
 // addressOf loads an address for the customer who owns phone.

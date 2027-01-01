@@ -42,6 +42,8 @@ import { FAIL_CODES, clock as mmss, needsPhoto, needsWait, photoTaken, waitEnd }
 import { later, sendLater, sendPhoto } from './laterPhoto'
 import RiderTrouble from './RiderTrouble.vue'
 import RiderTakeover from './RiderTakeover.vue'
+import LockedCustomer from './LockedCustomer.vue'
+import LockIcon from './LockIcon.vue'
 import type { RiderTrouble as Trouble, SwapLine } from '../../riderSwap'
 
 const props = defineProps<{ tab: 'tasks' | 'done'; active: boolean }>()
@@ -155,32 +157,32 @@ async function act(o: Order, action: string, body: Record<string, unknown> = {})
   return ok
 }
 
-// ---- 出发前核对订单号 (docs/HANDOFF_CHECK_DESIGN.md §5) ----
-// An order at the counter of a store that checks: the rider types the last 3
-// digits of the order number on the bag's ticket before it leaves.
+// ---- 验证小票 (docs/HANDOFF_CHECK_DESIGN.md §5, docs/RIDER_VERIFY_DESIGN.md) ----
+// An order given to this rider at a store that checks is theirs at once, but
+// locked: the customer's details come with the last 3 digits of the order
+// number on the bag's ticket, and the right ones are the departure.
 const checking = (o: Order) => st(o) === 'assigned' && !!o.check
-// digits typed without signal that the phone's print took (Q9), by order:
-// they go with the pickup, which the server checks again
-const typedOff = reactive<Record<number, string>>({})
-const isChecked = (o: Order) => !!o.check?.checked || !!typedOff[o.id]
+// its details are not on this phone: not typed yet, or typed without signal
+// and the server not told yet
+const locked = (o: Order) => !!o.check
 // the bags at the counter: this rider's packed orders to check (§5.2)
 const counter = computed(() => current.value.filter(o => checking(o) && o.packing_status === 'packed'))
-const counterChecked = computed(() => counter.value.filter(isChecked))
 const seqOf = (h: HandoffOrder | Order) => runTag(h) || seqText(h) || h.public_no
-const goText = computed(() => {
-  const ok = counterChecked.value, bags = ok.reduce((n, o) => n + (o.bags ?? 0), 0)
-  if (ok.length < counter.value.length) return t('hc.go_some', { seqs: ok.map(seqOf).join('、') })
-  return ok.length > 1 ? t('hc.go_n', { n: ok.length, b: bags }) : t('hc.go_b', { b: bags })
-})
-const hc = reactive<{ msg: string; tone: '' | 'ok' | 'bad' | 'warn'; choose: HandoffOrder[]; digits: string; fails: number; wait: string; now: number; busy: boolean }>(
-  { msg: '', tone: '', choose: [], digits: '', fails: 0, wait: '', now: Date.now(), busy: false })
+const hm = (at: string, tz?: string) => whenText(at, tz).split(' ').pop() ?? ''
+// "大约 1.5 公里 · 18:20 前送到": all there is of where a locked order goes
+const aboutText = (o: Order) => [o.check?.distance_m ? t('hc.about', { n: o.check.distance_m / 1000 }) : '',
+  o.check?.promise ? t('hc.by', { time: hm(o.check.promise, o.timezone) }) : ''].filter(Boolean).join(' · ')
+const hc = reactive<{ msg: string; more: string; tone: '' | 'ok' | 'bad' | 'warn'; choose: HandoffOrder[]; digits: string; fails: number; wait: string; now: number; busy: boolean }>(
+  { msg: '', more: '', tone: '', choose: [], digits: '', fails: 0, wait: '', now: Date.now(), busy: false })
 const box = ref<InstanceType<typeof HandoffDigits> | null>(null)
 const waiting = computed(() => !!hc.wait && new Date(hc.wait).getTime() > hc.now)
 const waitText = computed(() => waitLeft(hc.wait, hc.now))
 const clock = setInterval(() => { if (hc.wait) hc.now = Date.now() }, 1000)
 onBeforeUnmount(() => clearInterval(clock))
 watch(openId, () => { hc.msg = ''; hc.tone = ''; hc.choose = []; hc.digits = '' })
-const say = (msg: string, tone: typeof hc.tone) => { hc.msg = msg; hc.tone = tone }
+const say = (msg: string, tone: typeof hc.tone, more = '') => { hc.msg = msg; hc.tone = tone; hc.more = more }
+// gone: which one, and how many bags it has
+const left = (h: HandoffOrder | Order) => say(t('hc.mine_ok', { seq: seqOf(h) }), 'ok', h.bags ? t('hc.mine_bags', { n: h.bags }) : '')
 // what the server said of the digits (§5.4)
 function told(res: HandoffCheckResult, o: Order | null) {
   hc.fails = res.fails
@@ -189,7 +191,7 @@ function told(res: HandoffCheckResult, o: Order | null) {
   if (res.choose?.length) { hc.choose = res.choose; return say(t('hc.choose', { list: res.choose.map(seqOf).join(' / ') }), 'warn') }
   if (res.checked) {
     if (o && res.checked.order_id !== o.id) return say(t('hc.mine_other', { other: seqOf(res.checked), seq: seqOf(o) }), 'warn')
-    return say(o ? t('hc.ok') : t('hc.mine_ok', { seq: seqOf(res.checked) }), 'ok')
+    return left(res.checked)
   }
   if (res.ok) return say('', '')
   const x = res.other
@@ -197,9 +199,14 @@ function told(res: HandoffCheckResult, o: Order | null) {
     : x.state === 'none' ? t('hc.bad.none', { seq: seqOf(x) }) : t('hc.bad.gone', { seq: seqOf(x) }), 'bad')
 }
 // Without signal the phone checks the digits with each order's print (Q9):
-// right or wrong only, not whose.
+// right or wrong only, not whose. Right, the order has left: the pickup with
+// its digits waits with the other steps, and the server checks them again.
+function goOff(o: Order, d: string) {
+  enqueue(o, 'pickup', { check_digits: d })
+  say(t('hc.offline_ok', { seq: seqOf(o) }), 'ok')
+}
 function checkHere(d: string, o: Order | null) {
-  const mineAll = current.value.filter(checking)
+  const mineAll = counter.value
   const hits = mineAll.filter(x => printOk(x.check?.print, d))
   const pick = o && hits.some(x => x.id === o.id) ? [o] : hits
   if (pick.length > 1) {
@@ -207,23 +214,27 @@ function checkHere(d: string, o: Order | null) {
     return say(t('hc.choose', { list: pick.map(seqOf).join(' / ') }), 'warn')
   }
   if (!pick.length) return say(t('hc.offline_bad'), 'bad')
-  typedOff[pick[0].id] = d
-  if (o && pick[0].id !== o.id) return say(t('hc.mine_other', { other: seqOf(pick[0]), seq: seqOf(o) }), 'warn')
-  say(t('hc.offline_ok'), 'ok')
+  goOff(pick[0], d)
+  if (o && pick[0].id !== o.id) say(t('hc.mine_other', { other: seqOf(pick[0]), seq: seqOf(o) }), 'warn')
 }
 // 3 digits typed: on a delivery's page (o) or on the list (null)
 async function typed(d: string, o: Order | null) {
   say('', ''); hc.choose = []; hc.digits = d; hc.busy = true; error.value = ''
   try {
     told(await post<HandoffCheckResult>(o ? `/rider/tasks/${o.delivery!.id}/check` : '/rider/check', { digits: d }), o)
-    void refreshNow()
-  } catch (e) {
-    const code = e instanceof ApiError ? e.code : ''
-    if (code === 'NETWORK') checkHere(d, o)
-    else say(code === 'NOTHING_TO_CHECK' ? t('hc.nothing') : code === 'NOT_ASSIGNED' ? t('wk.reassigned') : (e as Error).message, 'bad')
-  }
+    await refreshNow()
+  } catch (e) { refused(e, () => checkHere(d, o)) }
   hc.busy = false
-  box.value?.clear()
+  if (hc.tone === 'bad') box.value?.again()
+  else box.value?.clear()
+}
+function refused(e: unknown, offline: () => void) {
+  const code = e instanceof ApiError ? e.code : ''
+  if (code === 'NETWORK') return offline()
+  say(code === 'NOTHING_TO_CHECK' ? t('hc.nothing') : code === 'NOT_ASSIGNED' ? t('wk.reassigned') : code === 'NOT_RIDER' ? t('wk.only_rider')
+    // being packed again for dishes added (docs/RIDER_VERIFY_DESIGN.md §2)
+    : code === 'ITEMS_NOT_READY' ? t('not_packed') : (e as Error).message, 'bad')
+  void refreshNow()
 }
 // two of the rider's own orders end alike: the one they say they hold
 async function chose(h: HandoffOrder, o: Order | null) {
@@ -231,23 +242,9 @@ async function chose(h: HandoffOrder, o: Order | null) {
   hc.choose = []
   try {
     told(await post<HandoffCheckResult>(`/rider/tasks/${h.task_id}/check`, { digits: d }), o)
-    void refreshNow()
+    await refreshNow()
   } catch (e) {
-    if (e instanceof ApiError && e.code === 'NETWORK' && h.order_id) { typedOff[h.order_id] = d; say(t('hc.offline_ok'), 'ok') }
-    else say((e as Error).message, 'bad')
-  }
-}
-// out with what was checked: the pickup of each, as the old button did
-const pickBody = (o: Order) => typedOff[o.id] ? { check_digits: typedOff[o.id] } : {}
-async function pickup(o: Order) {
-  if (await act(o, 'pickup', pickBody(o))) delete typedOff[o.id]
-}
-async function goAll() {
-  // first, not once they are out: by then the rider may have typed the next bag's digits
-  say('', '')
-  for (const o of [...counterChecked.value]) {
-    if (!(await act(o, 'pickup', pickBody(o)))) break
-    delete typedOff[o.id]
+    refused(e, () => { const x = counter.value.find(c => c.id === h.order_id); if (x) goOff(x, d) })
   }
 }
 
@@ -481,7 +478,7 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
     <template v-if="cur">
       <div class="subbar row between" :data-task-page="st(cur)">
         <button class="back" data-testid="task-back" @click="back">‹ <template v-if="runTag(cur)">{{ runTag(cur) }} · </template><template v-else-if="cur.day_seq">{{ seqText(cur) }} · </template>{{ cur.public_no }} <i v-if="brandOf(cur)" class="wbrand" :style="{ background: brandOf(cur)!.color }">{{ brandOf(cur)!.name }}</i></button>
-        <span class="tag" :class="st(cur) === 'assigned' ? 'brand' : 'info'">{{ st(cur) === 'assigned' ? t('wk.to_pickup') : t('f.' + cur.fulfillment_status) }}</span>
+        <span class="tag" :class="checking(cur) ? 'warn' : st(cur) === 'assigned' ? 'brand' : 'info'" data-testid="task-state">{{ checking(cur) ? t('hc.todo') : st(cur) === 'assigned' ? t('wk.to_pickup') : t('f.' + cur.fulfillment_status) }}</span>
       </div>
       <div class="section stack">
         <div v-if="!online" class="banner warn">{{ t('offline') }}</div>
@@ -489,11 +486,15 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
         <div v-if="error" class="banner bad" data-testid="task-error">{{ error }}</div>
         <RiderTrouble ref="troubleBox" :trouble="trouble" :on-road="onRoad" :currency="cur.currency" :timezone="cur.timezone" :now="now"
           :card="!!cur.trouble" :button="false" @changed="refreshNow" @error="m => error = m" />
+        <div v-if="st(cur) === 'picked_up' && !locked(cur) && cur.delivery?.checked_at && cur.handed_off_at" class="banner ok" data-testid="hc-left">✓
+          <b>{{ t('hc.left_at', { time: hm(cur.handed_off_at, cur.timezone), n: cur.bags ?? 0 }) }}</b></div>
+        <div v-else-if="st(cur) === 'picked_up' && hc.msg" class="banner" :class="hc.tone" data-testid="hc-msg">{{ hc.msg }}</div>
         <OrderNoLine :no="cur.order_no" />
         <!-- at the counter: the last 3 digits are on the ticket only (docs/HANDOFF_CHECK_DESIGN.md Q7) -->
         <div v-if="!cur.order_no && cur.check" class="small" data-testid="order-id-masked"><span class="muted">{{ t('on.id') }}</span> <b class="hc-no">{{ maskedNo(cur.check.no_head) }}</b></div>
-        <!-- write to the customer: from the moment the order is this rider's -->
-        <router-link v-if="cur.rider_chat" class="btn block wk-chat" data-testid="rider-chat-open" :to="`/work/chat/${cur.id}`">
+        <!-- write to the customer: from the digits typed on (docs/RIDER_VERIFY_DESIGN.md §4), with the two other ways to reach
+             them; here for an order the store does not check and that waits at the counter, a parcel's for one -->
+        <router-link v-if="cur.rider_chat && st(cur) === 'assigned'" class="btn block wk-chat" data-testid="rider-chat-open" :to="`/work/chat/${cur.id}`">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 6.5A2.5 2.5 0 0 1 7 4h10a2.5 2.5 0 0 1 2.5 2.5v7A2.5 2.500 0 0 1 17 16h-5l-4.500 4v-4H7a2.500 2.500 0 0 1-2.500-2.500z" /></svg>
           {{ t('rc.contact_customer') }}<i v-if="cur.rider_chat.unread" class="wk-num" data-testid="rider-chat-unread">{{ cur.rider_chat.unread > 99 ? '99+' : cur.rider_chat.unread }}</i></router-link>
 
@@ -507,7 +508,9 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
             <div>{{ t('lq.rd.why', { s: cur.changed!.amount.why }) }}</div></div>
           <!-- a delivery platform's order is paid on the platform: its fee is none of the rider's to collect -->
           <div v-if="cur.changed!.money && cur.order_type !== 'platform'" class="small" data-testid="rider-fee-changed"><b>{{ t('oe.rd.money', { from: money(cur.changed!.money.fee_from, cur.currency), to: money(cur.changed!.money.fee_to, cur.currency) }) }}</b></div>
-          <button v-if="unseen(cur)" class="btn primary block" :disabled="seeing" data-testid="rider-changes-ok" @click="gotIt(cur)">{{ t('oe.rd.ok') }}</button>
+          <!-- what it changed to is locked with the rest: "知道了" comes with it -->
+          <div v-if="locked(cur)" class="small" data-testid="rider-changed-locked">{{ t('hc.lock') }}</div>
+          <button v-else-if="unseen(cur)" class="btn primary block" :disabled="seeing" data-testid="rider-changes-ok" @click="gotIt(cur)">{{ t('oe.rd.ok') }}</button>
           <span v-else class="small" data-testid="rider-changes-seen">✓ {{ t('oe.rd.seen') }}</span>
         </div>
 
@@ -515,6 +518,20 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
         <template v-if="st(cur) === 'assigned'">
           <div v-if="cur.packing_status !== 'packed'" class="banner warn">{{ t('not_packed') }}</div>
           <div v-else class="banner ok">{{ t('wk.packed_n', { n: cur.bags ?? 0 }) }}</div>
+          <!-- the ticket's last 3 digits: the right ones and it is on its way (docs/RIDER_VERIFY_DESIGN.md §8, mockup 3) -->
+          <template v-if="cur.check">
+            <div v-if="!cur.check.printed" class="banner warn small" data-testid="hc-not-printed">{{ t('hc.not_printed') }}</div>
+            <div class="card stack hc-card" :class="{ bad: hc.tone === 'bad' }" data-testid="hc-task">
+              <b>{{ t('hc.type_one', { seq: seqOf(cur) }) }}</b>
+              <HandoffDigits ref="box" :state="hc.tone === 'bad' ? 'bad' : ''" :disabled="waiting || hc.busy || cur.packing_status !== 'packed'" :label="t('hc.type_one', { seq: seqOf(cur) })" @done="d => typed(d, cur)" />
+              <div class="small muted">{{ t('hc.where') }} · {{ t('hc.opens') }}</div>
+              <div v-if="hc.msg" class="banner small" :class="hc.tone === 'ok' ? 'ok' : hc.tone === 'bad' ? 'bad' : 'warn'" data-testid="hc-msg">{{ hc.msg }}</div>
+              <div v-if="hc.choose.length" class="quick"><button v-for="h in hc.choose" :key="h.task_id" type="button" data-testid="hc-choose" @click="chose(h, cur)">{{ t('hc.choose_btn', { seq: seqOf(h) }) }}</button></div>
+              <div v-if="waiting" class="small hc-wait" data-testid="hc-wait">{{ t('hc.wait', { time: waitText }) }}</div>
+              <div v-else-if="hc.fails >= 2 && hc.tone === 'bad'" class="small muted">{{ t('hc.fails', { n: hc.fails }) }}</div>
+            </div>
+            <LockedCustomer :o="cur" :about="aboutText(cur)" />
+          </template>
           <div class="card"><div class="k">{{ t('wk.pickup_at') }}</div><b>{{ branchName }}</b>
             <div v-if="brandOf(cur)" class="small" data-testid="rider-pickup-brand">{{ t('wk.brand_bag') }} <i class="wbrand" :style="{ background: brandOf(cur)!.color }">{{ brandOf(cur)!.name }}</i></div></div>
           <div class="card"><div class="k">{{ t('wk.items') }} <span v-if="addons(cur).length" class="tag addon" data-testid="rider-addon">{{ t('ao.tag') }}</span></div>
@@ -522,30 +539,15 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
           <div class="card"><div class="k">{{ t('wk.payment') }}</div>
             <div class="row between"><span>{{ due(cur) ? t('wk.cod') : t('wk.prepaid') }}</span>
               <span v-if="due(cur)"><span v-if="was(cur)" class="small muted" data-testid="rider-was">{{ was(cur) }} </span><b class="amt">{{ money(collect(cur), cur.currency) }}</b></span><b v-else style="color:var(--ok)" data-testid="rider-no-cash">{{ t(cur.order_type === 'platform' ? 'wk.platform_paid' : 'wk.no_cash') }}</b></div></div>
-          <!-- the ticket's last 3 digits first (docs/HANDOFF_CHECK_DESIGN.md §5.3, mockup 03) -->
-          <template v-if="cur.check">
-            <div v-if="!cur.check.printed" class="banner warn small" data-testid="hc-not-printed">{{ t('hc.not_printed') }}</div>
-            <div class="card stack hc-card" data-testid="hc-task" :data-checked="isChecked(cur)">
-              <template v-if="!isChecked(cur)">
-                <b>{{ t('hc.type_one', { seq: seqOf(cur) }) }}</b>
-                <HandoffDigits ref="box" :state="hc.tone === 'bad' ? 'bad' : ''" :disabled="waiting || hc.busy" :label="t('hc.type_one', { seq: seqOf(cur) })" @done="d => typed(d, cur)" />
-                <div class="small muted">{{ t('hc.where') }}</div>
-              </template>
-              <b v-else class="hc-ok" data-testid="hc-ok">✓ {{ t('hc.ok') }}</b>
-              <div v-if="hc.msg" class="banner small" :class="hc.tone === 'ok' ? 'ok' : hc.tone === 'bad' ? 'bad' : 'warn'" data-testid="hc-msg">{{ hc.msg }}</div>
-              <div v-if="hc.choose.length" class="quick"><button v-for="h in hc.choose" :key="h.task_id" type="button" data-testid="hc-choose" @click="chose(h, cur)">{{ t('hc.choose_btn', { seq: seqOf(h) }) }}</button></div>
-              <div v-if="waiting" class="small hc-wait" data-testid="hc-wait">{{ t('hc.wait', { time: waitText }) }}</div>
-              <div v-else-if="hc.fails >= 2 && hc.tone === 'bad'" class="small muted">{{ t('hc.fails', { n: hc.fails }) }}</div>
-            </div>
-            <button class="btn primary block big" :disabled="cur.packing_status !== 'packed' || busy || !isChecked(cur)" data-act="pickup" @click="pickup(cur)">
-              {{ isChecked(cur) ? t('hc.go_b', { b: cur.bags ?? 0 }) : t('hc.first') }}</button>
-          </template>
-          <button v-else class="btn primary block big" :disabled="cur.packing_status !== 'packed' || busy" data-act="pickup" @click="act(cur, 'pickup')">{{ t('wk.confirm_pickup_n', { n: cur.bags ?? 0 }) }}</button>
+          <!-- a store that does not check: only an order that came back to the counter waits here -->
+          <button v-if="!cur.check" class="btn primary block big" :disabled="cur.packing_status !== 'packed' || busy" data-act="pickup" @click="act(cur, 'pickup')">{{ t('wk.confirm_pickup_n', { n: cur.bags ?? 0 }) }}</button>
         </template>
 
         <!-- on the way, then at the door -->
         <template v-else>
-          <div class="card stack">
+          <!-- typed without signal: the details come once the server was told -->
+          <LockedCustomer v-if="locked(cur)" :o="cur" :about="aboutText(cur)" offline />
+          <div v-else class="card stack">
             <div><b style="font-size:16px">{{ contactName(cur) }}</b> <span v-if="callPhone(cur)" class="muted" data-testid="rider-phone">{{ shopPhone(callPhone(cur)) }}</span>
               <span v-if="cur.contact_pin" class="tag" data-testid="rider-pin">{{ t('oa.p.o.pin', { pin: cur.contact_pin }) }}</span>
               <div v-if="cur.platform?.push?.deliver_by" class="small muted" data-testid="rider-deliver-by">{{ t('oa.p.o.deliver_by', { at: whenText(cur.platform.push.deliver_by, cur.timezone) }) }}</div>
@@ -558,6 +560,7 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
             <div class="row">
               <a class="btn grow" :href="mapUrl(cur)" target="_blank" rel="noopener" data-act="navigate">{{ t('navigate') }}</a>
               <a class="btn grow" :href="telHref(callPhone(cur))" data-act="call" @click="contact(cur, 'call')">{{ t('call') }}</a>
+              <router-link v-if="cur.rider_chat" class="btn grow" data-testid="rider-chat-open" :to="`/work/chat/${cur.id}`">{{ t('sb.r.text') }}<i v-if="cur.rider_chat.unread" class="wk-num" data-testid="rider-chat-unread">{{ cur.rider_chat.unread > 99 ? '99+' : cur.rider_chat.unread }}</i></router-link>
             </div>
             <div v-if="contactApps(cur).length || cur.address_photo" class="small" data-testid="rider-contact">
               <span v-for="c in contactApps(cur)" :key="c.field">{{ c.label }} <b>{{ c.value }}</b>　</span>
@@ -719,24 +722,23 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
           <div v-if="c.held" class="small muted" data-testid="rider-mycash-parts">{{ t('rf.my.parts', { t: money(c.taken, c.currency), f: money(c.float, c.currency) }) }}</div>
           <div v-if="c.short" class="small" style="color:var(--bad)" data-testid="rider-mycash-short">{{ mycash.length > 1 && !c.held ? c.branch + ' · ' : '' }}{{ t('rf.short', { s: money(c.short, c.currency) }) }}</div>
         </div>
-        <!-- at the counter: one box for every bag, then out with all of them (docs/HANDOFF_CHECK_DESIGN.md §5.2, mockup 02) -->
-        <div v-if="counter.length" class="card stack hc-card" data-testid="hc-counter">
-          <b>{{ t('hc.counter') }}</b>
-          <div v-for="o in counter" :key="o.id" class="row between hc-row" :data-hc="o.public_no" :data-checked="isChecked(o)">
+        <!-- the one that just left -->
+        <div v-if="hc.msg && hc.tone === 'ok'" class="banner ok" data-testid="hc-msg"><b>✓ {{ hc.msg }}</b><div v-if="hc.more">{{ hc.more }}</div></div>
+        <!-- at the counter: one box for every bag; each one checked is on its way (docs/RIDER_VERIFY_DESIGN.md §8, mockup 2) -->
+        <div v-if="counter.length" data-help="rd-verify" class="card stack hc-card" :class="{ bad: hc.tone === 'bad' }" data-testid="hc-counter">
+          <b>{{ counter.length < current.length ? t('hc.left', { n: counter.length }) : t('hc.counter') }}</b>
+          <div v-for="o in counter" :key="o.id" class="row between hc-row" :data-hc="o.public_no">
             <span><b class="rseq">{{ seqOf(o) }}</b><span class="small muted">{{ o.public_no }} · {{ o.bags ?? 0 }} {{ t('bags') }}</span>
               <span v-if="!o.check!.printed" class="small hc-warn"> · {{ t('hc.not_printed') }}</span></span>
-            <span class="tag" :class="isChecked(o) ? 'ok' : 'warn'">{{ isChecked(o) ? '✓ ' + t('hc.done') : t('hc.todo') }}</span>
+            <span class="tag warn">{{ t('hc.todo') }}</span>
           </div>
-          <template v-if="counter.some(o => !isChecked(o))">
-            <div class="small">{{ t('hc.type') }}</div>
-            <HandoffDigits ref="box" :state="hc.tone === 'bad' ? 'bad' : ''" :disabled="waiting || hc.busy" :label="t('hc.type')" @done="d => typed(d, null)" />
-            <div class="small muted">{{ t('hc.where') }}</div>
-          </template>
-          <div v-if="hc.msg" class="banner small" :class="hc.tone === 'ok' ? 'ok' : hc.tone === 'bad' ? 'bad' : 'warn'" data-testid="hc-msg">{{ hc.msg }}</div>
+          <div class="small">{{ t('hc.type') }}</div>
+          <HandoffDigits ref="box" :state="hc.tone === 'bad' ? 'bad' : ''" :disabled="waiting || hc.busy" :label="t('hc.type')" @done="d => typed(d, null)" />
+          <div class="small muted">{{ t('hc.where') }}</div>
+          <div v-if="hc.msg && hc.tone !== 'ok'" class="banner small" :class="hc.tone === 'bad' ? 'bad' : 'warn'" data-testid="hc-msg">{{ hc.msg }}</div>
           <div v-if="hc.choose.length" class="quick"><button v-for="h in hc.choose" :key="h.task_id" type="button" data-testid="hc-choose" @click="chose(h, null)">{{ t('hc.choose_btn', { seq: seqOf(h) }) }}</button></div>
           <div v-if="waiting" class="small hc-wait" data-testid="hc-wait">{{ t('hc.wait', { time: waitText }) }}</div>
           <div v-else-if="hc.fails >= 2 && hc.tone === 'bad'" class="small muted">{{ t('hc.fails', { n: hc.fails }) }}</div>
-          <button v-if="counterChecked.length" class="btn primary block big" :disabled="busy" data-testid="hc-go" @click="goAll">{{ goText }}</button>
         </div>
         <!-- failed: bring it back to the store (docs/DELIVERY_FAIL_DESIGN.md §4.1) -->
         <div v-for="o in carrying" :key="'b' + o.id" class="card stack wk-back" :data-back="o.public_no">
@@ -746,13 +748,14 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
           <div v-if="later.ids.includes(o.delivery!.id)" class="small muted" data-testid="rider-photo-later">{{ t('sb.r.photo_kept') }}</div>
         </div>
         <div v-if="!current.length && !carrying.length" class="card muted" data-testid="rider-empty">{{ t('no_tasks') }}</div>
-        <div v-for="o in current" :key="o.id" class="card stack" :class="{ fresh: st(o) === 'assigned' }" :data-delivery="o.public_no">
+        <div v-for="o in current" :key="o.id" class="card stack" :class="{ fresh: st(o) === 'assigned' && !locked(o), 'hc-wait-card': checking(o) }" :data-delivery="o.public_no" :data-locked="locked(o) ? 1 : 0">
           <div class="row between"><b class="no"><span v-if="o.day_seq" class="rseq" data-testid="rider-seq">{{ seqText(o) }}</span>{{ o.public_no }} <i v-if="brandOf(o)" class="wbrand" data-testid="rider-brand" :style="{ background: brandOf(o)!.color }">{{ brandOf(o)!.name }}</i> <span v-if="runTag(o)" class="tag warn" data-testid="rider-run">{{ runTag(o) }}</span> <span v-if="o.scheduled_for" class="tag info">{{ whenText(o.scheduled_for, o.timezone) }}</span>
             <span v-if="addons(o).length" class="tag addon">{{ t('ao.tag') }}</span></b>
-            <span class="tag" :class="st(o) === 'assigned' ? 'brand' : 'info'">{{ st(o) === 'assigned' ? t('wk.to_pickup') : t('f.' + o.fulfillment_status) }}</span></div>
+            <span class="tag" :class="checking(o) ? 'warn' : st(o) === 'assigned' ? 'brand' : 'info'">{{ checking(o) ? t('hc.todo') : st(o) === 'assigned' ? t('wk.to_pickup') : t('f.' + o.fulfillment_status) }}</span></div>
           <div v-if="st(o) === 'assigned'" class="line"><span class="pt s"></span><span>{{ branchName }} ·
             <b :style="{ color: o.packing_status === 'packed' ? 'var(--ok)' : 'var(--warn)' }">{{ o.packing_status === 'packed' ? `${t('p.packed')} ${o.bags ?? ''} ${t('bags')}` : t('not_packed') }}</b></span></div>
-          <div class="line"><span class="pt"></span><span><ZoneTag v-if="o.zone_name" :name="o.zone_name" :color="o.zone_color" /> <AddrText :o="o" />
+          <div v-if="locked(o)" class="line" data-testid="rider-about"><span class="pt"></span><span><ZoneTag v-if="o.zone_name" :name="o.zone_name" :color="o.zone_color" /> {{ aboutText(o) }}</span></div>
+          <div v-else class="line"><span class="pt"></span><span><ZoneTag v-if="o.zone_name" :name="o.zone_name" :color="o.zone_color" /> <AddrText :o="o" />
             <span v-if="addrChanged(o)" class="tag bad" data-testid="rider-addr-tag">{{ t('oe.tag.addr') }}</span>
             <span v-if="o.old_address" class="small muted wk-old"> {{ t('oe.old_addr') }}: <s>{{ oldAddrText(o) }}</s></span></span></div>
           <div v-if="unseen(o)" class="banner small" :class="addrChanged(o) ? 'bad' : 'warn'" data-testid="rider-changed-card">{{ t('oe.rd.bar', { fields: changedFields(o), time: changeTime(o) }) }}</div>
@@ -761,7 +764,18 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
           <div v-if="wayLine(o)" class="small" :style="{ color: o.tender_change?.why ? 'var(--warn)' : 'var(--brand-dark)' }" data-testid="rider-way-card">{{ wayLine(o) }}</div>
           <div v-else-if="said(o).text" class="small" :style="{ color: said(o).short ? 'var(--bad)' : 'var(--brand-dark)' }" data-testid="rider-tender-card">{{ said(o).text }}</div>
           <div v-if="o.delivery?.change" class="small muted" data-testid="rider-change-card">{{ t('rf.w.change', { s: money(o.delivery.change, o.currency) }) }}</div>
-          <button data-help="rd-open" class="btn block" :class="{ primary: st(o) === 'assigned' }" data-act="open" @click="open(o)">{{ st(o) === 'assigned' ? t('wk.go_pickup') : t('wk.continue') }}</button>
+          <button v-if="locked(o)" type="button" class="hc-lock" data-act="open" data-testid="rider-locked" @click="open(o)"><LockIcon />{{ checking(o) ? t('hc.lock') : t('hc.lock_off') }}<span class="hc-more">›</span></button>
+          <template v-else>
+            <template v-if="st(o) !== 'assigned'">
+              <div class="small" data-testid="rider-card-customer">{{ contactName(o) }}<template v-if="callPhone(o)"> · {{ shopPhone(callPhone(o)) }}</template></div>
+              <div class="row">
+                <a class="btn grow" :href="mapUrl(o)" target="_blank" rel="noopener" data-act="card-navigate">{{ t('navigate') }}</a>
+                <a class="btn grow" :href="telHref(callPhone(o))" data-act="card-call" @click="contact(o, 'call')">{{ t('call') }}</a>
+                <router-link v-if="o.rider_chat" class="btn grow" data-act="card-text" :to="`/work/chat/${o.id}`">{{ t('sb.r.text') }}<i v-if="o.rider_chat.unread" class="wk-num">{{ o.rider_chat.unread > 99 ? '99+' : o.rider_chat.unread }}</i></router-link>
+              </div>
+            </template>
+            <button data-help="rd-open" class="btn primary block" data-act="open" @click="open(o)">{{ st(o) === 'assigned' ? t('wk.go_pickup') : t('wk.continue') }}</button>
+          </template>
         </div>
       </template>
 
@@ -794,10 +808,13 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
 .wk-old.marked { color: inherit; }
 .wk-chat { display: flex; gap: 6px; align-items: center; justify-content: center; }
 .hc-card { border: 2px solid #f0d9b5; background: #fffaf2; }
+.hc-card.bad { border-color: #e5a29a; }
+.hc-wait-card { border-color: #f0c27a; background: #fffdf7; }
+.hc-lock { display: flex; gap: 8px; align-items: center; width: 100%; padding: 12px 14px; border: 0; border-radius: 10px; background: #f5efe6; color: #6b5330; font: inherit; font-weight: 700; text-align: start; cursor: pointer; }
+.hc-more { margin-inline-start: auto; font-weight: 400; }
 .hc-row { padding: 4px 0; border-bottom: 1px dashed #eadfcd; }
 .hc-row .rseq { font-size: 1.25em; }
 .hc-warn, .hc-wait { color: var(--bad); }
-.hc-ok { color: var(--ok); font-size: 16px; }
 .hc-no { font-variant-numeric: tabular-nums; letter-spacing: .02em; }
 .wk-wait { border: 2px solid #f0c27a; background: #fff8ec; }
 .wk-wait.over { border-color: #e5a29a; background: #fff3f1; }

@@ -356,8 +356,10 @@ export interface OrderCard {
 export interface Reorder { slug: string; service_type: 'delivery' | 'pickup'
   lines: { item_id: number; qty: number; option_ids: number[]; note: string; note_tag_ids?: number[]; basket: number }[]; missing: { name: string; name_en: string }[] }
 // what the rider's phone checks a ticket with (docs/HANDOFF_CHECK_DESIGN.md §5.1, §5.5): the order number
-// without its last 3 digits, a salt and hash of them for a phone without signal, checked, printed
-export interface RiderCheck { no_head: string; print: string; checked: boolean; printed: boolean }
+// without its last 3 digits, a salt and hash of them for a phone without signal, printed. An order that has it is
+// locked: the customer's details come once the digits are typed (docs/RIDER_VERIFY_DESIGN.md §3); until then about
+// how far it goes, to the half kilometre, and by when it was promised
+export interface RiderCheck { no_head: string; print: string; printed: boolean; distance_m?: number; promise?: string }
 // a customer's deliveries that failed through their fault in the last 30 days (docs/DELIVERY_FAIL_DESIGN.md §4.6)
 export interface FailRecord {
   n: number
@@ -839,6 +841,8 @@ export interface RiderBarOrder {
   id: number; public_no: string; day_seq?: number | null; seq_day?: string; seq_today?: boolean; brand_color: string
   zone_name: string; zone_color?: string; address_line: string; customer_name: string
   status: 'assigned' | 'picked_up' | 'arrived' | 'courier'; courier?: string; repacking: boolean
+  // theirs, waiting for the ticket's last 3 digits (docs/RIDER_VERIFY_DESIGN.md §6)
+  verify?: boolean
   assigned_at: string | null; seen_at: string | null; picked_up_at: string | null; arrived_at: string | null; promise: string | null
 }
 // GET /merchant/branches/:bid/riders?bar=1: the riders in turn and what the bar needs besides
@@ -846,6 +850,8 @@ export interface RiderBarData {
   riders: QueuedRider[]; couriers: RiderBarOrder[]; rota_kept: boolean; delivers: boolean
   // the store's time zone, for the times on the bar
   timezone?: string
+  // the store checks each ticket before an order leaves
+  handoff_check?: boolean
 }
 // The store's cash a rider holds at one store, on their own page (我的零钱 · 手里现金, LQ10): taken and not handed in
 // (in pending collections), the change float out, the two (held), and a float's gap still in their name (short).

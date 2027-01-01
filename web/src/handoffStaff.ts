@@ -20,7 +20,7 @@ extend({
   'hc.sh.n': ['{go}（{n}/{m} 已核对）', '{go} ({n}/{m} checked)'],
   'hc.sh.ok': ['对了', 'Right'],
   'hc.sh.bags': ['{n} 袋', '{n} bags'],
-  'hc.sh.only_assign': ['只派单不出发不用输，骑手取餐时输', 'Assigning without sending needs no digits: the rider types them at pickup'],
+  'hc.sh.only_assign': ['只派单不用输，骑手拿袋子时自己输', 'Assigning alone needs no digits: the rider types them when taking the bag'],
   'hc.sh.cr': ['袋子上的小票', "The bag's ticket"],
   'hc.sh.cr_sub': ['订单编号后 3 位', 'Last 3 digits of the order no.'],
   'hc.st.bad': ['{seq} 的号码不对，再看一下小票上大字的 3 位', 'Wrong digits for {seq}: look again at the 3 big digits on the ticket'],

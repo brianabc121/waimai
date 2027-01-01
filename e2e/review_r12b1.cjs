@@ -212,7 +212,7 @@ try {
     await admin.route('**/api/v1/admin/bills?**', async r => {
       const q = new URL(r.request().url()).searchParams
       const res = await r.fetch()
-      if (q.get('from').endsWith('-01') && q.get('to') !== q.get('from') && !hold) {
+      if (q.get('from').endsWith('-01') && !hold) {
         await new Promise(go => { hold = go })
         const j = await res.json()
         return r.fulfill({ response: res, json: { ...j, stores: [{ branch_id: 1, name: 'LATE', slug: 'late', currency: 'PHP', orders: 1, food: 1, merchant_discount: 0, platform_discount: 0, paid: 1 }] } })
@@ -222,18 +222,19 @@ try {
     await admin.goto(`${BASE}/admin/bills`) // this month, held
     await admin.waitForSelector(tid('admin-bills'))
     for (let i = 0; !hold && i < 100; i++) await admin.waitForTimeout(50)
-    const today = admin.waitForResponse(r => /\/admin\/bills\?/.test(r.url()))
-    await admin.click('button:has-text("今天")')
-    await today
+    // last month: on the 1st of a month 今天 is this month as well, and nothing is asked
+    const last = admin.waitForResponse(r => /\/admin\/bills\?/.test(r.url()))
+    await admin.click('button:has-text("上月")')
+    await last
     hold()
     await admin.waitForTimeout(600)
-    ok(!(await admin.locator(`${tid('abl-store')}:has-text("LATE")`).count()), 'the answer of the days chosen before stands under 今天')
+    ok(!(await admin.locator(`${tid('abl-store')}:has-text("LATE")`).count()), 'the answer of the days chosen before stands under 上月')
     await admin.unroute('**/api/v1/admin/bills?**')
     // the older statements: the name searched for goes to both lists
     const asked = admin.waitForRequest(r => /\/admin\/settlements\?q=/.test(r.url()))
     await admin.click(tid('abl-tab-settle'))
     await asked
-    step('账单: this month\'s answer, late, does not stand under 今天')
+    step('账单: this month\'s answer, late, does not stand under 上月')
   })
 
   // ---- checkout, and the desk's 找零存余额 ----

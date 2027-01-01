@@ -187,12 +187,17 @@ func TestOrderEditStaffDelivery(t *testing.T) {
 	if len(rows) != 2 || rows[1].riderID == nil || *rows[1].riderID != p.rider1 || rows[1].reason != "call" || rows[1].actorType != "staff" {
 		t.Fatalf("change rows %+v", rows)
 	}
-	var pushes int
-	noErr(t, a.DB.QueryRow(ctx, `SELECT count(*) FROM jobs WHERE kind='push' AND (payload->>'user_id')::bigint = $1
-		AND payload->'message'->>'title_key' = 'sys.push.rider.details_changed' AND payload->'message'->>'body' LIKE '%ring twice%'`,
-		p.rider1).Scan(&pushes))
-	if pushes != 1 {
-		t.Fatalf("rider pushes %d", pushes)
+	// told that it changed; to what only once they typed the ticket's digits
+	// (docs/RIDER_VERIFY_DESIGN.md §3.2)
+	pushes := func(what string) (n, with int) {
+		t.Helper()
+		noErr(t, a.DB.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE payload->'message'->>'body' LIKE '%' || $2 || '%') FROM jobs
+			WHERE kind='push' AND (payload->>'user_id')::bigint = $1 AND payload->'message'->>'title_key' = 'sys.push.rider.details_changed'`,
+			p.rider1, what).Scan(&n, &with))
+		return
+	}
+	if n, with := pushes("ring twice"); n != 1 || with != 0 {
+		t.Fatalf("rider pushes at the counter %d, %d with the note", n, with)
 	}
 	// the rider's task shows it until they open it
 	tasks, err := a.RiderTasks(ctx, p.rider1)
@@ -245,6 +250,9 @@ func TestOrderEditStaffDelivery(t *testing.T) {
 	wantCode(t, err, "EDIT_CLOSED")
 	o, err = a.EditOrderDetails(ctx, o.ID, "", app.OrderDetailsInput{CustomerName: sp("Ann Cruz"), Reason: "call"}, p.staff)
 	noErr(t, err)
+	if _, with := pushes("Ann Cruz"); with != 1 {
+		t.Fatalf("rider pushes on the way with the name: %d", with)
+	}
 	checked(t, "name changed on the way", o.ID)
 	w, err = a.OrderEditWindow(ctx, o.ID)
 	noErr(t, err)
