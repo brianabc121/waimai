@@ -14,9 +14,10 @@ export const ahead = (steps: Step[], k: number) => steps.filter((s, i) => i < k 
 // stands: it goes no further by itself for now: paused by hand, or all it may
 // make is made and it waits for the Wi-Fi. Nobody waits for that one (review
 // bea0966 F20…F13-7: with one kept for the Wi-Fi, every video after it said
-// "one before it", for hours).
-export const stands = (j: { step: Step; paused: boolean; hold: boolean; making: boolean }) =>
-  j.step === 'run' && (j.paused || j.hold && !j.making)
+// "one before it", for hours). Between two pieces it is not done yet (unmade;
+// review 1184f67 F20…-12: the next one began in each such gap).
+export const stands = (j: { step: Step; paused: boolean; hold: boolean; unmade: boolean }) =>
+  j.step === 'run' && (j.paused || j.hold && !j.unmade)
 
 // ---- what is no use asking again ----
 // The day's limits are said with 429 as a server too busy is; asked again

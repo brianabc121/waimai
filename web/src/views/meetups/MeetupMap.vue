@@ -9,6 +9,7 @@ import { computed, ref, watch } from 'vue'
 import { t } from '../../i18n'
 import type { LatLng, Pt } from '../../geo'
 import { catLook, catTint, type MeetupCard, type MeetupDot } from '../../meetups'
+import { plazaError } from '../../plaza'
 import { cluster } from '../addresses/heat'
 import MapCanvas from '../MapCanvas.vue'
 import MeetupItem from './MeetupItem.vue'
@@ -17,16 +18,22 @@ const props = defineProps<{ mapsKey: string; list: MeetupDot[]; cards: (codes: s
 
 const DEFAULT_CENTER: LatLng = [14.5547, 121.0244]
 const map = ref<InstanceType<typeof MapCanvas>>()
-// the pins tapped, and their cards once there
-const sel = ref<MeetupDot[] | null>(null), shown = ref<MeetupCard[]>([])
+// the pins tapped, and their cards once there; until then, and when they do
+// not come, it says so (review 1184f67 F20…-8: the pin only went small again)
+const sel = ref<MeetupDot[] | null>(null), shown = ref<MeetupCard[]>([]), said = ref(''), failed = ref(false)
 let seq = 0
 async function pick(ms: MeetupDot[]) {
   const n = ++seq
-  sel.value = ms; shown.value = []
-  const got = await props.cards(ms.map(m => m.code)).catch(() => [])
-  if (n !== seq) return
-  if (got.length) shown.value = got
-  else sel.value = null
+  sel.value = ms; shown.value = []; failed.value = false; said.value = ''
+  const slow = window.setTimeout(() => { if (n === seq) said.value = t('loading') }, 300)
+  try {
+    const got = await props.cards(ms.map(m => m.code))
+    if (n !== seq) return
+    shown.value = got
+    said.value = got.length ? '' : t('hz.ended') // over, or called off, since the pins were read
+  } catch (e) {
+    if (n === seq) { failed.value = true; said.value = plazaError(e) }
+  } finally { window.clearTimeout(slow) }
 }
 function close() { seq++; sel.value = null }
 
@@ -89,7 +96,11 @@ defineExpose({ fitAll })
       <template #ui>
         <div v-if="hasArea" class="mapc-float mm-note" data-testid="meetups-map-area-note">{{ t('hz.map.area') }}</div>
         <div v-if="!list.length" class="mapc-float mm-none" data-testid="meetups-map-none">{{ t('hz.map.none') }}</div>
-        <div v-if="sel && shown.length" class="mapc-float mm-card" data-testid="meetups-map-card" @click.stop>
+        <div v-if="sel && said" class="mapc-float mm-card mm-said" role="status" data-testid="meetups-map-said" @click.stop>
+          <span>{{ said }}</span><button v-if="failed" type="button" class="btn small" data-testid="meetups-map-retry" @click="pick(sel)">{{ t('retry') }}</button>
+          <button type="button" class="mm-x" :aria-label="t('close')" @click="close">✕</button>
+        </div>
+        <div v-else-if="sel && shown.length" class="mapc-float mm-card" data-testid="meetups-map-card" @click.stop>
           <div class="mm-head" :class="{ one: shown.length === 1 }"><b v-if="shown.length > 1">{{ t('hz.map.here', { n: shown.length }) }}</b>
             <button type="button" class="mm-x" :aria-label="t('close')" data-testid="meetups-map-close" @click="close">✕</button></div>
           <div class="mm-list"><MeetupItem v-for="m in shown" :key="m.id" :m="m" /></div>
@@ -111,6 +122,8 @@ defineExpose({ fitAll })
 /* one: only its ✕, over the card's corner */
 .mm-head.one { position: absolute; top: 4px; inset-inline-end: 4px; z-index: 1; padding: 0; }
 .mm-x { border: 0; background: rgba(255, 250, 242, .9); border-radius: 50%; font-size: 15px; color: var(--muted); cursor: pointer; width: 28px; height: 28px; padding: 0; }
+.mm-said { flex-direction: row; align-items: center; gap: 10px; padding: 8px 8px 8px 14px; font-size: 13.5px; }
+.mm-said span { flex: 1; min-width: 0; }
 .mm-list { display: grid; gap: 8px; overflow-y: auto; }
 @media (min-width: 768px) { .mm-card { inset-inline: auto 12px; width: min(380px, calc(100% - 24px)); } }
 </style>

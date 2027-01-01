@@ -202,7 +202,7 @@ func TestStorePosts(t *testing.T) {
 	wantCode(t, a.DeletePost(ctx, other.branchID, later.IDs[0]), "POST_NOT_FOUND")
 
 	// the store's own list, with the week
-	list, err := a.StorePosts(ctx, s.branchID, 0, "all", 0)
+	list, err := a.StorePosts(ctx, s.branchID, 0, nil, "all", 0)
 	noErr(t, err)
 	if len(list.Posts) != 1 || list.Week.Posts != 1 {
 		t.Fatalf("store list: %d posts, week %+v", len(list.Posts), list.Week)
@@ -586,7 +586,7 @@ func TestStorePostRemoved(t *testing.T) {
 	if notes != 1 {
 		t.Fatalf("the store is told: %d", notes)
 	}
-	list, err := a.StorePosts(ctx, s.branchID, 0, "removed", 0)
+	list, err := a.StorePosts(ctx, s.branchID, 0, nil, "removed", 0)
 	noErr(t, err)
 	if len(list.Posts) != 1 || list.Posts[0].Action == nil || list.Posts[0].Action.Rule != 6 || list.Posts[0].Action.Until == nil {
 		t.Fatalf("the store's list shows why: %+v", list.Posts)

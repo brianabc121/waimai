@@ -191,7 +191,7 @@ func TestStoreVideoSentAndOut(t *testing.T) {
 	// asked again it says how far it is
 	v, err = a.FinishVideo(ctx, by, v.ID, app.VideoSent{})
 	noErr(t, err)
-	list, err := a.StorePosts(ctx, s.branchID, 0, "held", 0)
+	list, err := a.StorePosts(ctx, s.branchID, 0, nil, "held", 0)
 	noErr(t, err)
 	if len(list.Posts) != 1 || list.Posts[0].Media[0].Way == nil || list.Posts[0].Media[0].Way.State != "joining" {
 		t.Fatalf("the store's list: %+v", list.Posts)

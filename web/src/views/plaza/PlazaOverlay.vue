@@ -8,6 +8,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { cardLink, type CardView } from '../../cards'
+import { holdPage } from '../../holdPage'
 import { t } from '../../i18n'
 import { closeOver, over, overAt, stepOver, type OverKind } from '../../plazaOverlay'
 import { communityError, postDetail, type FeedPost } from '../../posts'
@@ -64,11 +65,12 @@ function keys(e: KeyboardEvent) {
 const win = ref<HTMLElement | null>(null)
 let before: Element | null = null
 const root = document.documentElement
+let letGo: (() => void) | null = null
 onMounted(async () => {
   over.open = true
   before = document.activeElement
   const bar = window.innerWidth - root.clientWidth
-  root.style.overflow = 'hidden'
+  letGo = holdPage()
   if (bar > 0) root.style.paddingInlineEnd = `${bar}px`
   window.addEventListener('keydown', keys)
   void load()
@@ -77,7 +79,7 @@ onMounted(async () => {
 })
 onBeforeUnmount(() => {
   over.open = false
-  root.style.overflow = ''
+  letGo?.()
   root.style.paddingInlineEnd = ''
   window.removeEventListener('keydown', keys)
   if (before instanceof HTMLElement && document.contains(before)) before.focus({ preventScroll: true })

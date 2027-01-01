@@ -345,13 +345,15 @@ func tasteSkips(ctx context.Context, tx pgx.Tx, rr RecoRules, customerID int64, 
 // tags, when the reader takes to one of those very posts within the sitting:
 // the page tells of a card met a moment before it tells of its opening, and
 // a post opened after all broke the run (review bea0966 B24-5). The run
-// itself starts again with what the reader did (tastePoints).
+// itself starts again with what the reader did (tastePoints). Nothing is
+// given back to one who keeps no interests now (review 1184f67 B55b-2).
 func tasteUnskip(ctx context.Context, tx pgx.Tx, rr RecoRules, customerID, postID int64) error {
-	_, err := tx.Exec(ctx, `UPDATE customer_interests ci SET
+	_, err := tx.Exec(ctx, `WITH who AS (`+tasteWhoSQL+`)
+		UPDATE customer_interests ci SET
 			w_long = `+fadeSQL("ci.w_long", "$3")+` + `+fadeAtSQL("ci.skip_cut_long", "ci.skip_cut_at", "$3")+`,
 			w_recent = `+fadeSQL("ci.w_recent", "$4")+` + `+fadeAtSQL("ci.skip_cut_recent", "ci.skip_cut_at", "$4")+`,
 			skip_cut_at = NULL, skip_cut_posts = '{}', skip_cut_long = 0, skip_cut_recent = 0, updated_at = now()
-		WHERE ci.customer_id = $1 AND ci.kind = 'tag' AND ci.skip_cut_at > now() - make_interval(mins => $5::int) AND $2 = ANY(ci.skip_cut_posts)`,
+		FROM who WHERE ci.customer_id = who.id AND ci.kind = 'tag' AND ci.skip_cut_at > now() - make_interval(mins => $5::int) AND $2 = ANY(ci.skip_cut_posts)`,
 		customerID, postID, rr.LongDays, rr.RecentDays, rr.NowMinutes)
 	return err
 }

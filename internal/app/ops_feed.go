@@ -360,14 +360,20 @@ type OpsFollowState struct {
 
 // opsFollowRoom refuses a new follow past the account's numbers: so many a
 // day, so many at all (YY17); and any while the platform stopped following
-// for everyone (review bea0966 B54a-28).
-func opsFollowRoom(ctx context.Context, tx pgx.Tx, rules OpsRules, accountID int64) error {
+// for everyone (review bea0966 B54a-28). The pages of the account and of the
+// person it follows (0: a store) are locked first, and the account after: a
+// customer who follows the account this moment holds both pages and waits
+// for the account's row (review 1184f67 B55b-1).
+func opsFollowRoom(ctx context.Context, tx pgx.Tx, rules OpsRules, accountID, person int64) error {
 	fr, err := readFollowRules(ctx, tx)
 	if err != nil {
 		return err
 	}
 	if fr.Paused {
 		return errFollowPaused
+	}
+	if err := lockProfiles(ctx, tx, accountID, person); err != nil {
+		return err
 	}
 	if _, err := tx.Exec(ctx, `SELECT 1 FROM customers WHERE id=$1 FOR UPDATE`, accountID); err != nil {
 		return err
@@ -456,7 +462,7 @@ func (a *App) OpsFollowPerson(ctx context.Context, key *OpsKey, accountID int64,
 		case removed:
 			return Err(http.StatusForbidden, "OPS_REMOVED", "they took the account off their followers in the last 90 days")
 		}
-		if err := opsFollowRoom(ctx, tx, rules, o.ID); err != nil {
+		if err := opsFollowRoom(ctx, tx, rules, o.ID, id); err != nil {
 			return err
 		}
 		tag, err := tx.Exec(ctx, `INSERT INTO customer_follows (follower_id, target_id, source, by_ops) VALUES ($1,$2,'ops',true)
@@ -527,7 +533,7 @@ func (a *App) OpsFollowStore(ctx context.Context, key *OpsKey, accountID int64, 
 		if followed {
 			return nil
 		}
-		if err := opsFollowRoom(ctx, tx, rules, o.ID); err != nil {
+		if err := opsFollowRoom(ctx, tx, rules, o.ID, 0); err != nil {
 			return err
 		}
 		tag, err := tx.Exec(ctx, `INSERT INTO customer_favorites (customer_id, branch_id, brand_id, source, by_ops) VALUES ($1,$2,$3,'ops',true)

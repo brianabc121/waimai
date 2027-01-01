@@ -205,6 +205,11 @@ func (a *App) SavePrivacy(ctx context.Context, customerID int64, in Privacy) (*P
 		return nil, err
 	}
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		if in.OpsOK != nil && !*in.OpsOK {
+			if err := lockFollowsOf(ctx, tx, customerID, true); err != nil {
+				return err
+			}
+		}
 		if _, err := tx.Exec(ctx, `UPDATE community_profiles SET visibility=$2, show_city=$3, show_stores=$4, search_ok=coalesce($5, search_ok),
 			shops_see=coalesce($6, shops_see), dm_ok=coalesce($7, dm_ok), far_ok=coalesce($8, far_ok),
 			follow_ok=coalesce($9, follow_ok), lists_public=coalesce($10, lists_public), suggest_ok=coalesce($11, suggest_ok),
@@ -604,6 +609,10 @@ func (a *App) CloseAccount(ctx context.Context, customerID int64, confirm string
 	return a.inTx(ctx, func(tx pgx.Tx) error {
 		var phone string
 		var closed *time.Time
+		// the pages before the account, as whoever follows takes them
+		if err := lockFollowsOf(ctx, tx, customerID, false); err != nil {
+			return err
+		}
 		// an order of long ago nobody finished does not hold the account;
 		// a booking or a class's seat for a day to come does, however long
 		// ago it was made (review bea0966 B46…B48-10)

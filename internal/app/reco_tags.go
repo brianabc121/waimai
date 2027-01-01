@@ -3,7 +3,8 @@ package app
 import (
 	"context"
 	"encoding/json"
-	"log"
+	"errors"
+	"fmt"
 	"maps"
 	"math"
 	"slices"
@@ -663,7 +664,7 @@ func (a *App) tagPost(ctx context.Context, tx pgx.Tx, postID int64, said *aiTagg
 
 	if _, err := tx.Exec(ctx, `UPDATE posts SET travel = CASE WHEN travel_by IN ('admin', 'author') THEN travel ELSE $2 END,
 			travel_by = CASE WHEN travel_by IN ('admin', 'author') THEN travel_by ELSE $3 END,
-			life = CASE WHEN life_by_admin THEN life ELSE $4 END, content_score=$5, score_by_ai=$7, tagged_at=now(), tagged_by=$6, tag_said=$8 WHERE id=$1`,
+			life = CASE WHEN life_by_admin THEN life ELSE $4 END, content_score=$5, score_by_ai=$7, tagged_at=now(), tag_failed_at=NULL, tagged_by=$6, tag_said=$8 WHERE id=$1`,
 		postID, travel, tby, life, score, by, ai.Score >= 0, before); err != nil {
 		return err
 	}
@@ -903,7 +904,7 @@ func (a *App) keepKeywords(ctx context.Context, tx pgx.Tx, postID int64, pw post
 // change, after it.
 func recoEdited(ctx context.Context, tx pgx.Tx, postID int64) error {
 	// what the model said was of the post as it was
-	_, err := tx.Exec(ctx, `UPDATE posts SET tagged_at = NULL, tag_said = NULL,
+	_, err := tx.Exec(ctx, `UPDATE posts SET tagged_at = NULL, tag_failed_at = NULL, tag_said = NULL,
 			travel = CASE WHEN travel_by IN ('admin', 'author') THEN travel WHEN author = 'customer' AND topic = 'ask' THEN 'local_only' ELSE 'local' END,
 			travel_by = CASE WHEN travel_by IN ('admin', 'author') THEN travel_by ELSE 'rule' END
 		WHERE id=$1`, postID)
@@ -913,9 +914,12 @@ func recoEdited(ctx context.Context, tx pgx.Tx, postID int64) error {
 // RunPostTags works out the posts that are out and were not worked out
 // yet: new ones no model read, and ones changed since. Run by the worker
 // every minute; one the model reads later is worked out again by it. One
-// that cannot be worked out does not hold up those after it.
+// that cannot be worked out does not hold up those after it: it is tried
+// again behind those not tried yet, and the run says so as it ends, so the
+// platform sees the task failing (review 1184f67 B55b-4).
 func (a *App) RunPostTags(ctx context.Context) (int, error) {
-	rows, err := a.DB.Query(ctx, `SELECT id FROM posts WHERE tagged_at IS NULL AND status = 'published' ORDER BY id LIMIT $1`, recoTagBatch)
+	rows, err := a.DB.Query(ctx, `SELECT id FROM posts WHERE tagged_at IS NULL AND status = 'published'
+		ORDER BY tag_failed_at NULLS FIRST, id LIMIT $1`, recoTagBatch)
 	if err != nil {
 		return 0, err
 	}
@@ -924,6 +928,7 @@ func (a *App) RunPostTags(ctx context.Context) (int, error) {
 		return 0, err
 	}
 	done := 0
+	var failed []error
 	for _, id := range ids {
 		if err := a.inTx(ctx, func(tx pgx.Tx) error {
 			// the model may have got to it meanwhile
@@ -939,10 +944,13 @@ func (a *App) RunPostTags(ctx context.Context) (int, error) {
 			if ctx.Err() != nil {
 				return done, err
 			}
-			log.Printf("reco tags: post %d: %v", id, err)
+			failed = append(failed, fmt.Errorf("post %d: %w", id, err))
+			if _, err := a.DB.Exec(ctx, `UPDATE posts SET tag_failed_at = now() WHERE id=$1`, id); err != nil {
+				return done, errors.Join(append(failed, err)...)
+			}
 			continue
 		}
 		done++
 	}
-	return done, nil
+	return done, errors.Join(failed...)
 }

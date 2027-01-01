@@ -144,7 +144,7 @@ func (a *App) closeMeetup(ctx context.Context, id int64) error {
 			return err
 		}
 		// out of its group with it, whoever came in before signing up (HZ82)
-		if err := a.meetupGroupSyncAs(ctx, tx, id, "meetup", slices.Concat(pending, waiting)...); err != nil {
+		if err := a.meetupGroupSync(ctx, tx, id, slices.Concat(pending, waiting)...); err != nil {
 			return err
 		}
 		if m.Status == "on" {
@@ -201,7 +201,7 @@ func (a *App) closeMeetup(ctx context.Context, id int64) error {
 
 // setPeople moves those of a meetup in one status to another, and says who.
 func setPeople(ctx context.Context, tx pgx.Tx, id int64, from, to string) ([]int64, error) {
-	rows, err := tx.Query(ctx, `UPDATE meetup_people SET status=$3, updated_at=now() WHERE meetup_id=$1 AND status=$2 RETURNING customer_id`, id, from, to)
+	rows, err := tx.Query(ctx, `UPDATE meetup_people SET status=$3, by_clock=true, updated_at=now() WHERE meetup_id=$1 AND status=$2 RETURNING customer_id`, id, from, to)
 	if err != nil {
 		return nil, err
 	}

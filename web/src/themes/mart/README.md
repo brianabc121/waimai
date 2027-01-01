@@ -1,4 +1,4 @@
-# 超市货架（mart）1.0.2
+# 超市货架（mart）1.0.4
 
 平台自带的模板，给顾客是来“找东西”的店：超市、便利店、生鲜（`fit`：`mart`）。只用于外卖（[STORE_THEME_DESIGN.md](../../../../docs/STORE_THEME_DESIGN.md) 第 6.3 节第 5 套，效果图 11）。
 

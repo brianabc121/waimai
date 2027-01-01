@@ -151,7 +151,7 @@ const tone = (s: string) => [...s].reduce((n, c) => n + c.charCodeAt(0), 0) % 6
         <p data-testid="gm-video-why">{{ heldLine }}</p>
         <div class="gm-held-acts">
           <span v-if="held.appealed" data-testid="gm-video-appealed">{{ t('grp.v.appealed') }}</span>
-          <button v-else type="button" data-testid="gm-video-appeal" @click="emit('appeal')">{{ t('grp.v.appeal') }}</button>
+          <button v-else-if="!m.video?.gone" type="button" data-testid="gm-video-appeal" @click="emit('appeal')">{{ t('grp.v.appeal') }}</button>
           <button type="button" data-testid="gm-video-drop" @click="emit('drop')">{{ t('grp.v.drop') }}</button>
         </div>
         <small>{{ t('grp.v.only_you') }}</small>

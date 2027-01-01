@@ -24,12 +24,17 @@ const (
 	browseWrite = 30 * time.Second
 )
 
-// browseGate counts them, and holds who was over until they are written.
+// browseTick: how often it is looked whether there is something to write (a
+// variable for the tests)
+var browseTick = browseWrite
+
+// browseGate counts them, and holds who was over until they are written
+// (RunBrowse): by the clock, not as the next comes, or the last of them were
+// not seen before somebody else was over, or never (review 1184f67 B59-2).
 type browseGate struct {
 	accounts, addresses *limiter
 	mu                  sync.Mutex
 	over                map[string]int
-	wrote               time.Time
 }
 
 func newBrowseGate() *browseGate {
@@ -37,17 +42,51 @@ func newBrowseGate() *browseGate {
 		over: map[string]int{}}
 }
 
-// note counts one more over; what it answers is to be written now.
-func (g *browseGate) note(who string) map[string]int {
+// note counts so many more over.
+func (g *browseGate) note(who string, n int) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	g.over[who]++
-	if time.Since(g.wrote) < browseWrite {
-		return nil
-	}
+	g.over[who] += n
+}
+
+// take empties it.
+func (g *browseGate) take() map[string]int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
 	out := g.over
-	g.over, g.wrote = map[string]int{}, time.Now()
+	g.over = map[string]int{}
 	return out
+}
+
+// RunBrowse writes down who was over, until ctx is cancelled, then once more.
+func (s *Server) RunBrowse(ctx context.Context) {
+	tick := time.NewTicker(browseTick)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			last, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+			s.writeBrowse(last)
+			cancel()
+			return
+		case <-tick.C:
+			s.writeBrowse(ctx)
+		}
+	}
+}
+
+// writeBrowse writes those held; what could not be waits for the next time.
+func (s *Server) writeBrowse(ctx context.Context) {
+	over := s.browsing.take()
+	if len(over) == 0 {
+		return
+	}
+	if err := s.App.NoteBrowseOver(ctx, over); err != nil {
+		log.Printf("readers over the plaza's limit: %v", err)
+		for who, n := range over {
+			s.browsing.note(who, n)
+		}
+	}
 }
 
 func (s *Server) browse(c *gin.Context) {
@@ -59,11 +98,13 @@ func (s *Server) browse(c *gin.Context) {
 		c.Next()
 		return
 	}
-	if over := s.browsing.note(who); over != nil {
-		if err := s.App.NoteBrowseOver(context.WithoutCancel(c), over); err != nil {
-			log.Printf("readers over the plaza's limit: %v", err)
-		}
+	// a search engine reads as it likes (SP15), known by the addresses it
+	// publishes: the name alone is anyone's to write (review 1184f67 B59-7)
+	if s.Geo.SearchEngine(c.Request.UserAgent(), c.ClientIP()) {
+		c.Next()
+		return
 	}
+	s.browsing.note(who, 1)
 	if on, err := s.App.BrowseBlocking(c); err != nil {
 		log.Printf("the plaza's limit: %v", err)
 	} else if on {

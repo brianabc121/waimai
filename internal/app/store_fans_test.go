@@ -87,7 +87,7 @@ func TestStoreFans(t *testing.T) {
 	}
 
 	// the dot: gone once the list is read, back with the next follower
-	list, err := a.StorePosts(ctx, s.branchID, 0, "", 0)
+	list, err := a.StorePosts(ctx, s.branchID, 0, nil, "", 0)
 	noErr(t, err)
 	if list.Fans == nil || list.Fans.Followers != 2 || list.Fans.New != 2 || list.Week.Fans != 3 || list.Week.FansGone != 1 || list.LastWeek.Fans != 0 {
 		t.Fatalf("the posts' page says who follows: %+v, the week %+v", list.Fans, list.Week)
@@ -106,7 +106,7 @@ func TestStoreFans(t *testing.T) {
 	post := storePost(t, s, "给粉丝看的 "+word("sf"))
 	noErr(t, a.RecordPostEvents(ctx, ann, app.PostEventsIn{Events: []app.PostEvent{{ID: post, K: "view", Src: "follow"}}}))
 	noErr(t, a.RecordPostEvents(ctx, cat, app.PostEventsIn{Events: []app.PostEvent{{ID: post, K: "view", Src: "store"}, {ID: post, K: "open", Src: "follow"}}}))
-	list, err = a.StorePosts(ctx, s.branchID, 0, "", 0)
+	list, err = a.StorePosts(ctx, s.branchID, 0, nil, "", 0)
 	noErr(t, err)
 	if st := list.Posts[0].Stats; list.Posts[0].ID != post || st == nil || st.Views != 2 || st.FollowViews != 1 || st.Opens != 1 {
 		t.Fatalf("the post's numbers: %+v", list.Posts[0].Stats)

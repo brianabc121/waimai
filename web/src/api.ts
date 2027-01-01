@@ -64,8 +64,9 @@ export function once<T = any>(path: string): Promise<T> {
   return p
 }
 
-// what else a request says (here.ts: that its page is in view), and that it did not arrive
-export const also = { headers: (_path: string): Record<string, string> => ({}), failed: () => {} }
+// what else a request says (here.ts: that its page is in view), that it did
+// not arrive, and that it is answered or lost, with the headers it said it with
+export const also = { headers: (_path: string): Record<string, string> => ({}), failed: () => {}, landed: (_says: object) => {} }
 
 export async function api<T = any>(method: string, path: string, body?: unknown, headers: Record<string, string> = {}, why = true, head?: (h: Headers) => void): Promise<T> {
   if (method !== 'GET') reads.clear()
@@ -76,7 +77,7 @@ export async function api<T = any>(method: string, path: string, body?: unknown,
     if (z.converted.length) notice(t('zawgyi_converted', { text: z.converted[0].slice(0, 40) }))
   }
   let res: Response
-  const more = { ...also.headers(path), ...headers }
+  const says = also.headers(path), more = { ...says, ...headers }
   try {
     res = await fetch('/api/v1' + path, {
       method,
@@ -88,6 +89,7 @@ export async function api<T = any>(method: string, path: string, body?: unknown,
     if (more['X-Here']) also.failed()
     throw new ApiError(0, 'NETWORK', 'network error')
   } finally {
+    also.landed(says); also.landed(headers)
     if (method !== 'GET') reads.clear() // what was read while it was under way may be from before it
   }
   // what time the server has (serverClock.ts)

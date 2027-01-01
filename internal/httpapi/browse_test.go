@@ -5,6 +5,9 @@ import (
 	"fmt"
 	"net/http"
 	"testing"
+	"time"
+
+	"github.com/brianabc121/waimai/internal/httpapi"
 )
 
 // The plaza's pages are read so often a minute (docs/PLAZA_CHANNELS_PERF_DESIGN.md
@@ -18,7 +21,8 @@ func TestBrowseLimit(t *testing.T) {
 		t.Helper()
 		return admin.want(200, "", "PUT", "/admin/browse-limit", map[string]any{"blocking": blocking})
 	}
-	t.Cleanup(func() { put(false); _, _ = a.DB.Exec(ctx, `DELETE FROM browse_over`) })
+	stop := writeBrowse(20 * time.Millisecond)
+	t.Cleanup(func() { stop(); put(false); _, _ = a.DB.Exec(ctx, `DELETE FROM browse_over`) })
 	if out := put(false); out["blocking"] != false {
 		t.Fatalf("only written down: %v", out)
 	}
@@ -39,10 +43,11 @@ func TestBrowseLimit(t *testing.T) {
 		for range 20 {
 			cust.want(200, "", "GET", "/yp/categories", nil)
 		}
+		time.Sleep(50 * time.Millisecond)
 	}
 	out := admin.want(200, "", "GET", "/admin/browse-limit", nil)
 	most, _ := out["most"].([]any)
-	if out["accounts"] != 1.0 || out["addresses"] != 0.0 || len(most) != 1 || most[0].(map[string]any)["customer_id"] != float64(id) || out["n"] != 1.0 {
+	if out["accounts"] != 1.0 || out["addresses"] != 0.0 || len(most) != 1 || most[0].(map[string]any)["customer_id"] != float64(id) || out["n"] != float64(over()) {
 		t.Fatalf("who was over: %v", out)
 	}
 	// from now on refused, on every page of the plaza's; another account at
@@ -68,4 +73,78 @@ func TestBrowseLimit(t *testing.T) {
 	cust.want(200, "", "GET", "/yp/categories", nil)
 	// the platform's own
 	cust.want(401, "UNAUTHENTICATED", "GET", "/admin/browse-limit", nil)
+}
+
+// writeBrowse has who was over written down that often, until what it answers
+// is called, which waits for the last of them.
+func writeBrowse(every time.Duration) (stop func()) {
+	back := httpapi.BrowseEvery(every)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); httpSrv.RunBrowse(ctx) }()
+	return func() { cancel(); <-done; back() }
+}
+
+// B59-2: the last ones over are written down too: by the clock, and as the
+// server closes, not only as somebody else is over. B59-7: a search engine
+// reads on, when it is at an address it publishes.
+func TestBrowseLastOfThem(t *testing.T) {
+	ctx := context.Background()
+	admin := adminClient(t)
+	admin.want(200, "", "PUT", "/admin/browse-limit", map[string]any{"blocking": true})
+	geo := httpSrv.Geo
+	httpSrv.Geo = a.NewGeoTally(t.Logf)
+	t.Cleanup(func() {
+		httpSrv.Geo = geo
+		admin.want(200, "", "PUT", "/admin/browse-limit", map[string]any{"blocking": false})
+		_, _ = a.DB.Exec(ctx, `DELETE FROM browse_over`)
+	})
+	if err := httpSrv.Geo.Trust("Googlebot", "66.249.64.0/27"); err != nil {
+		t.Fatal(err)
+	}
+	stop := writeBrowse(time.Hour) // nothing by the clock
+	read := func(ip, ua string) (refused int) {
+		t.Helper()
+		for range 400 {
+			req, err := http.NewRequest("GET", server.URL+"/api/v1/yp/categories", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Header.Set("X-Forwarded-For", ip)
+			req.Header.Set("User-Agent", ua)
+			res, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = res.Body.Close()
+			if res.StatusCode == http.StatusTooManyRequests {
+				refused++
+			} else if res.StatusCode != 200 {
+				t.Fatalf("%s: %d", ip, res.StatusCode)
+			}
+		}
+		return refused
+	}
+	const google = "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)"
+	if n := read("66.249.64.5", google); n != 0 {
+		t.Fatalf("the search engine was refused %d times", n)
+	}
+	n := read("203.0.113.77", google) // its name, from elsewhere
+	if n == 0 {
+		t.Fatal("anybody with a search engine's name reads without a limit")
+	}
+	over := func(ip string) (n int) {
+		t.Helper()
+		if err := a.DB.QueryRow(ctx, `SELECT coalesce(sum(n), 0)::int FROM browse_over WHERE who = $1`, "ip:"+ip).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	stop()
+	if got := over("203.0.113.77"); got != n {
+		t.Fatalf("written down as the server closed: %d, want %d", got, n)
+	}
+	if got := over("66.249.64.5"); got != 0 {
+		t.Fatalf("the search engine is among those over: %d", got)
+	}
 }

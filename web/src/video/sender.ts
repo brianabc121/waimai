@@ -39,6 +39,8 @@ const blank = () => ({
   asked: false,
   // a piece of it is being made on this phone now
   making: false,
+  // pieces of it are still to be made here, and may be: also between two
+  unmade: false,
 })
 // where a customer's videos go; a store's go to /merchant/branches/7
 export const PERSON = '/customer'
@@ -111,6 +113,9 @@ export function newSender(o: SenderOpts = {}) {
   // ---- beginning and ending ----
   function stopAll() {
     run++
+    // one that failed half way was "being made" for good, and every other
+    // chat's video waited for it (review 1184f67 F20…-1)
+    job.making = job.unmade = false
     look?.end(); maker?.end(); look = maker = null
     for (const f of flying.values()) f.stop()
     flying = new Map(); ready.clear(); speed = []
@@ -399,10 +404,13 @@ export function newSender(o: SenderOpts = {}) {
 
   async function makeAll(me: number, list: number[]) {
     let side = job.room!.side, make = job.make!, lost = 0
+    job.unmade = list.length > 0
     for (const n of list) {
       for (let tries = 0; ;) {
         await gate(me, false)
-        while ([...ready.values()].filter(b => !(b instanceof File)).length >= WAITING_MOST) { await nextBell(); mine(me) }
+        // as many as the phone keeps: no more until some are sent
+        while ([...ready.values()].filter(b => !(b instanceof File)).length >= WAITING_MOST) { job.unmade = false; await nextBell(); mine(me) }
+        job.unmade = true
         // a phone makes one at a time: one that went on after a pause or for
         // the Wi-Fi takes turns with the one begun meanwhile (F20…F13-7)
         while (o.chat?.busy?.()) { await nextBell(); await gate(me, false) }
@@ -439,6 +447,7 @@ export function newSender(o: SenderOpts = {}) {
         } finally { if (me === run) job.making = false }
       }
     }
+    job.unmade = false
     maker?.end(); maker = null
   }
 

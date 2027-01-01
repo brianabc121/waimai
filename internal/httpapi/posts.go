@@ -330,7 +330,7 @@ func (s *Server) storePosts(c *gin.Context) {
 	if !ok {
 		return
 	}
-	out, err := s.App.StorePosts(c, bid, queryInt(c, "brand"), c.Query("status"), offsetOf(c))
+	out, err := s.App.StorePosts(c, bid, queryInt(c, "brand"), myBrands(c, bid), c.Query("status"), offsetOf(c))
 	reply(c, out, err)
 }
 

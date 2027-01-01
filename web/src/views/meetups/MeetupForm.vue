@@ -111,7 +111,7 @@ onMounted(async () => {
       // held again: all but its time
       starts: props.code ? localInput(s) : '', minutes: minutesBetween(x.starts_at, x.ends_at), place_kind: x.place_kind, place_name: x.place_name,
       place_line: x.place_line ?? '', at: x.place_kind === 'store' ? null : x.at, area: x.area, store_brand: x.store?.brand_id ?? 0,
-      max: x.max_people, min_on: !!x.min_people, min: (props.code ? x.min_people : x.min_own ?? x.min_people) ?? 3, plus_max: x.plus_max, close_minutes: minutesBetween(x.closes_at, x.starts_at),
+      max: x.max_people, min_on: !!(props.code ? x.min_people : x.min_own ?? x.min_people), min: (props.code ? x.min_people : x.min_own ?? x.min_people) ?? 3, plus_max: x.plus_max, close_minutes: minutesBetween(x.closes_at, x.starts_at),
       fee_kind: x.fee_kind === 'class' ? 'pay' : x.fee_kind, fee_text: x.fee_text ?? '', approve: x.approve, questions: [...x.questions],
       audience: x.audience, groups: (x.groups ?? []).map(g => g.id), to_feed: !!x.in_feed, words: x.post?.body ?? '', list_shown: x.list_shown, lang: x.lang ?? '',
       checkin: x.checkin, group: x.group_on, weeks: 0, go: props.code ? x.go_code ?? '' : '',

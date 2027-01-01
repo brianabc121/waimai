@@ -1092,9 +1092,20 @@ func (a *App) recoFind(ctx context.Context, v PostViewer, p *plazaInfo, stores [
 			return nil, err
 		}
 		if v.CustomerID != 0 {
+			// the last of its coupons taken since (review 1184f67 B59-4):
+			// asked of those with nothing but coupons
+			spent := map[int64]bool{}
+			if err := rowsEach(ctx, a.DB, `SELECT p.id FROM posts p WHERE p.id = ANY($1) AND `+postSpentSQL, []any{was}, func(r pgx.Rows) error {
+				var id int64
+				err := r.Scan(&id)
+				spent[id] = true
+				return err
+			}); err != nil {
+				return nil, err
+			}
 			pool.C = slices.DeleteFunc(pool.C, func(c recoCand) bool {
 				// seen since, or gone; or of someone past the city who is no longer followed
-				return known.facts[c.ID] == nil || c.Src == "follow" && !c.local() && !slices.Contains(follows, c.ID)
+				return known.facts[c.ID] == nil || spent[c.ID] || c.Src == "follow" && !c.local() && !slices.Contains(follows, c.ID)
 			})
 			// little of it is left
 			if len(pool.C)*2 < pool.Had || len(pool.C) < 2*rr.Batch {

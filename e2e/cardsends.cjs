@@ -73,6 +73,20 @@ expect((await a.locator(tid('card-loc')).last().innerText()).includes('能送到
 await a.screenshot({ path: `${SHOTS}/cardsends-location.png` })
 step('customer A sends "my location" to the store as a card')
 
+// ---- the last message a card whose code is slow: opened, all of it is on the screen (review 1184f67 F06…-4) ----
+const slow = await (await browser.newContext({ viewport: { width: 390, height: 400 }, ...opts, serviceWorkers: 'block', storageState: await a.context().storageState() })).newPage()
+watch(slow)
+let held = 0
+await slow.route(/\/assets\/CardMessage-[^/]*\.js/, async r => { held++; await new Promise(f => setTimeout(f, 1200)); await r.continue() })
+await slow.goto(BASE + '/chat/makati')
+await slow.waitForSelector(tid('chat-msg'))
+expect(!(await slow.locator(tid('card-loc')).count()) && held, 'the card is not drawn yet')
+await slow.waitForSelector(tid('card-loc'))
+await slow.waitForFunction(() => { const l = document.querySelector('[data-testid=chat-list]'); return l.scrollHeight > l.clientHeight + 100 && l.scrollHeight - l.scrollTop - l.clientHeight < 3 }, null, { timeout: 5000 })
+  .catch(async () => { throw new Error('below the screen: ' + await slow.evaluate(() => { const l = document.querySelector('[data-testid=chat-list]'); return [l.scrollHeight, l.scrollTop, l.clientHeight].join(' ') })) })
+await slow.context().close()
+step('opened with the card\'s code still on its way, the whole of it is on the screen')
+
 // ---- customer B only orders, for pickup ----
 const bNo = phoneNo()
 const b = await (await phone()).newPage()

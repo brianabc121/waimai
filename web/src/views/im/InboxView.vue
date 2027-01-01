@@ -184,7 +184,7 @@ const count = (f: InboxFilter) => here.value.filter(r => inFilter(r, f)).length
 // 全部标为已读 in the "未读" filter (docs/READ_RECEIPT_DESIGN.md §9), after asking
 async function readAll() {
   const n = shown.value.length
-  if (!n || !confirm(t('rcp.read_everythingq', { n }))) return
+  if (!n || !confirm(t('rcp.read_all_q', { n }))) return
   const mine = turns.open()
   try { const got = await readAllInbox(archived.value); if (mine()) show(got) } catch (e) { if (mine()) error.value = describe(e) }
 }

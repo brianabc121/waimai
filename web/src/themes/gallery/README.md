@@ -1,4 +1,4 @@
-# 大图橱窗（gallery）1.0.3
+# 大图橱窗（gallery）1.0.6
 
 平台自带的模板，给图比字重要的店：奶茶、甜品、烘焙、颜值高的餐厅（`fit`：`tea`、`bakery`）。外卖和扫码点单都能用（[STORE_THEME_DESIGN.md](../../../../docs/STORE_THEME_DESIGN.md) 第 6.3 节第 2 套，效果图 08）。
 

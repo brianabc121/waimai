@@ -25368,5 +25368,9 @@
  "ks.e.items":"Còn món chưa làm xong: đừng đóng gói",
  "ks.e.perm":"Tài khoản của bạn không làm được việc này: hãy hỏi quản lý",
  "ks.e.other":"Không thành công ({code}): hãy thử lại",
- "fy.ck.moved":"Đã lưu. Nhà nay ở chỗ khác: giấy tờ đã gửi và dấu xác minh không còn hiệu lực, hãy gửi lại"
+ "fy.ck.moved":"Đã lưu. Nhà nay ở chỗ khác: giấy tờ đã gửi và dấu xác minh không còn hiệu lực, hãy gửi lại",
+ "grpd.how.meetup":"không được tham gia sự kiện, tự động rời",
+ "grpd.how.meetup_pre":"không đăng ký sự kiện, tự động rời",
+ "grpd.src.meetup":"đăng ký sự kiện",
+ "grpd.src.meetup_pre":"vào nhóm trước khi đăng ký sự kiện"
 }

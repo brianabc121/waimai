@@ -1128,7 +1128,8 @@ func opsProfileOf(ctx context.Context, q Querier, s *personSeen) (*OpsProfile, e
 }
 
 // opsUnfollowAll ends the follows of the platform's accounts of a customer
-// who said no to them (YY18).
+// who said no to them (YY18). Their pages are locked already
+// (lockFollowsOf).
 func opsUnfollowAll(ctx context.Context, tx pgx.Tx, customerID int64) error {
 	rows, err := tx.Query(ctx, `DELETE FROM customer_follows WHERE target_id=$1 AND by_ops RETURNING follower_id`, customerID)
 	if err != nil {

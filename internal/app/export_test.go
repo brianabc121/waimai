@@ -721,12 +721,13 @@ func ForgetPresence() {
 func ForgetThemePresetAsk() {
 	themePresetsMu.Lock()
 	themePresetsLast = nil
+	clear(themePresetsUnknown)
 	themePresetsMu.Unlock()
 }
 
 // AskThemePresets is what a look naming a colour scheme this process does
 // not know does; it says whether they were read again.
-func AskThemePresets() bool { return schemeAddedElsewhere() }
+func AskThemePresets() bool { return readPresetsSince(themePresetsFrom.Load()) }
 
 // ExpandPDFStep puts a PDF's pages where its step is in a manual's draft.
 func (a *App) ExpandPDFStep(ctx context.Context, manualID, fileID int64, pages []int64) error {
@@ -1242,3 +1243,6 @@ var (
 	SendAlertForTest = sendAlert
 	YpSpansApartTest = ypSpansApart
 )
+
+// SchemeAddedElsewhere is the same of one scheme by its name.
+func SchemeAddedElsewhere(theme, key string) bool { return schemeAddedElsewhere(theme, key) }
