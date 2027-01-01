@@ -4,7 +4,7 @@
 // reload, ready-made sentences and pictures go through, and "read" shows.
 // Usage: BASE_URL=http://localhost:8080 node e2e/riderchat.cjs   (needs seed data and OTP_DEV_ECHO=true)
 const { chromium } = require('playwright')
-const { customerLogin, pickRider } = require('./lib.cjs')
+const { customerLogin, pickRider, checkTicket, customerOrderNo } = require('./lib.cjs')
 const { mkdirSync, readFileSync, mkdtempSync } = require('node:fs')
 const { execFileSync } = require('node:child_process')
 const { tmpdir } = require('node:os')
@@ -65,9 +65,21 @@ await desk.evaluate(async no => {
 }, orderNo)
 await desk.waitForSelector('[data-testid=assign-rider]', { state: 'attached' })
 await pickRider(desk, 'rider1')
+// the rider's at once, and neither side reaches the other before the ticket's digits (docs/RIDER_VERIFY_DESIGN.md §4)
+const rider = await open({ width: 390, height: 844 })
+await login(rider, 'rider1')
+await rider.waitForURL('**/work')
+const task = rider.locator(`[data-delivery="${orderNo}"]`)
+await task.and(rider.locator('[data-locked="1"]')).waitFor()
+await cust.reload()
+await cust.waitForSelector(tid('status'))
+expect(!(await cust.locator(tid('act-rider-chat')).count()), 'contact rider is offered before the rider typed the digits')
+await task.locator('[data-act=open]').click()
+expect(!(await rider.locator(tid('rider-chat-open')).count()), 'the rider can write to the customer before the digits')
+await checkTicket(rider, await customerOrderNo(cust))
 // the order page learns about it by itself
 await cust.locator(tid('act-rider-chat')).waitFor()
-step(`order ${orderNo} has a rider, and the customer's order page offers "contact rider"`)
+step(`order ${orderNo} has a rider; once they typed the digits the customer's order page offers "contact rider"`)
 
 // ---- the customer writes ----
 await cust.click(tid('act-rider-chat'))
@@ -83,12 +95,6 @@ await cust.locator(`${tid('rc-msg')}[data-state]`).waitFor({ state: 'detached' }
 step('the customer wrote to the rider')
 
 // ---- the rider sees it on the task and answers ----
-const rider = await open({ width: 390, height: 844 })
-await login(rider, 'rider1')
-await rider.waitForURL('**/work')
-const task = rider.locator(`[data-delivery="${orderNo}"]`)
-await task.waitFor()
-await task.locator('[data-act=open]').click()
 await rider.locator(tid('rider-chat-unread')).waitFor()
 expect((await rider.locator(tid('rider-chat-unread')).innerText()).trim() === '1', 'the task should show one unread message')
 await rider.click(tid('rider-chat-open'))

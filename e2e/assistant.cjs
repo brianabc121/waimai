@@ -33,6 +33,14 @@ const watch = p => {
 }
 const opts = { locale: 'zh-CN', ignoreHTTPSErrors: process.env.E2E_INSECURE_TLS === '1' }
 const tid = id => `[data-testid=${id}]`
+// a filter of the desk's list: in the row, or under the button at its end when the row has no room
+const deskTab = async (desk, id) => {
+  await desk.locator(tid(id)).waitFor({ state: 'attached' })
+  await desk.waitForTimeout(300)   // the row measures its room
+  if (await desk.locator(tid(id)).isVisible()) return desk.click(tid(id))
+  await desk.click(tid('desk-tabs-more'))
+  await desk.click(tid(id + '-more'))
+}
 const step = s => console.log('✓ ' + s)
 const expect = (ok, what) => { if (!ok) throw new Error(what) }
 // a Philippine mobile number is 9 and nine digits; each customer of the test has their own,

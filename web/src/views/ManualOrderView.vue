@@ -1326,6 +1326,15 @@ watch([() => f.phone, phoneOk, () => f.no], () => {
 })
 // shown once there is one, and to a registered customer also when it is nothing (brian 2026-12-28)
 const balShown = computed(() => !!bal.value && !appendId && (bal.value.balance > 0 || !!phoneAccount.value))
+// pressed, it opens what they topped up, spent and were refunded, as 余额 on the order details (brian 2026-12-29).
+// Only looked at: what the order pays from the balance stays as it was worked out
+const balanceSheet = () => import('./CustomerBalanceSheet.vue')
+const CustomerBalanceSheet = defineAsyncComponent(balanceSheet)
+const balOpen = ref(false)
+let balOpener: HTMLElement | null = null
+watch(balShown, on => { if (!on) balOpen.value = false; else if (can('wallet.view')) void balanceSheet().catch(() => {}) }) // there by the time it is pressed
+function openBalance(e: MouseEvent) { balOpener = e.currentTarget as HTMLElement; balOpen.value = true }
+function closeBalance() { balOpen.value = false; balOpener?.focus({ preventScroll: true }) }
 const creditOn = computed(() => useBal.value && !!bal.value && bal.value.balance > 0 && !appendId)
 // the pay list: -1 is the store balance first, then the rest at the door or counter
 const paySel = computed({
@@ -2145,10 +2154,12 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); clearTimeo
                   <span>{{ t('vo.month') }} <b>{{ stats.month }}</b></span><span>{{ t('vo.quarter') }} <b>{{ stats.quarter }}</b></span>
                   <span class="muted small">{{ t('vo.spent', { s: m(stats.spent) }) }}</span>
                   <FailRecordTag :record="stats.failed" :tz="store?.branch.timezone" /></div>
-                <div v-if="stats && (stats.last_at || stats.favorites.length)" class="muted small">
-                  <template v-if="stats.last_at">{{ t('vo.last', { d: whenText(stats.last_at, store?.branch.timezone) }) }}</template>
-                  <template v-if="stats.favorites.length"> · {{ t('vo.fav', { s: stats.favorites.join('、') }) }}</template></div>
-                <div v-if="balShown && bal" class="small balline" data-testid="mo-balance">{{ balanceLine(bal, cur) }}</div>
+                <!-- not what they usually order (brian 2026-12-29): that is on the members' page -->
+                <div v-if="stats?.last_at" class="muted small">{{ t('vo.last', { d: whenText(stats.last_at, store?.branch.timezone) }) }}</div>
+                <template v-if="balShown && bal">
+                  <button v-if="can('wallet.view')" type="button" class="small balline" data-testid="mo-balance" :title="t('sc.p.entries')" @click="openBalance">{{ balanceLine(bal, cur) }}<span aria-hidden="true">›</span></button>
+                  <div v-else class="small balline" data-testid="mo-balance">{{ balanceLine(bal, cur) }}</div>
+                </template>
               </div>
               <div v-else-if="memberMsg !== 'multiple'" class="member-hint muted small" :class="{ red: memberMsg === 'not_found' }" role="status" data-testid="mo-member-hint">
                 {{ memberHint }}</div>
@@ -2159,7 +2170,8 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); clearTimeo
                   :label="t('vo.phone')" testid="mo-phone" :input-attrs="{ autocomplete: 'off' }" @result="r => phoneOk = !!r && !r.error" /></div>
               <!-- a found member has it on their card above -->
               <div v-if="balShown && bal && !(f.no && f.status !== 'temp')" class="sec"><span class="k"></span>
-                <div class="small balline" data-testid="mo-balance">{{ balanceLine(bal, cur) }}</div></div>
+                <button v-if="can('wallet.view')" type="button" class="small balline" data-testid="mo-balance" :title="t('sc.p.entries')" @click="openBalance">{{ balanceLine(bal, cur) }}<span aria-hidden="true">›</span></button>
+                <div v-else class="small balline" data-testid="mo-balance">{{ balanceLine(bal, cur) }}</div></div>
               <div v-if="phoneAccount" class="sec"><span class="k"></span><div class="small acctc" data-testid="mo-phone-account">ⓘ {{ t('vo.phone_account') }}</div></div>
               <div class="sec"><span class="k">{{ t('vo.name') }}</span><input v-model="f.name" class="inp" data-testid="mo-name" autocomplete="off" maxlength="80" :placeholder="t('vo.name_ph')" /></div>
               <div class="sec"><span class="k">{{ t('vo.source') }} <i class="req">*</i></span>
@@ -2457,6 +2469,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); clearTimeo
 
     <AdjustSheet v-if="adjOpen" autocomplete="off" :currency="cur" :reasons="payOpts?.reasons" :initial="adjust" :bottom="isNarrow()" :preview="previewAdj"
       @close="adjOpen = false" @apply="setAdjust" />
+    <CustomerBalanceSheet v-if="balOpen && bal" :bid="bid" :balance="bal" :currency="cur" :timezone="store?.branch.timezone ?? 'UTC'" @close="closeBalance" />
     <ApproveDialog v-if="approving" autocomplete="off" :branch-id="bid" perm="checkout.discount" :what="t('ck.approve_what')" @approved="approved" @close="approving = false" />
     <div v-if="toast" class="toast">✓ {{ toast }}</div>
     <div v-if="done && appendId" class="sheet-mask center">
@@ -2739,6 +2752,11 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); clearTimeo
 /* the brand stays in sight while the form scrolls under it */
 .brand-group { position: sticky; inset-block-start: 0; z-index: 4; background: var(--paper); }
 .balline { color: var(--brand-dark); font-weight: 600; }
+/* the order details' green 余额 button */
+button.balline { display: inline-flex; align-items: center; align-self: flex-start; gap: 6px; max-width: 100%; margin-block-start: 3px; padding: 2px 11px; border: 1px solid #c9e6d5; border-radius: 14px;
+  background: #eef8f2; color: #166345; font-family: inherit; font-weight: 700; line-height: 1.5; text-align: start; cursor: pointer; font-variant-numeric: tabular-nums; }
+button.balline:hover { border-color: #24734a; background: #e1f2e8; }
+button.balline:focus-visible { outline: 2px solid #24734a; outline-offset: 2px; }
 .credit-ok { display: grid; gap: 4px; min-width: 0; }
 .credit-ok .row.wrap { flex-wrap: wrap; gap: 8px; }
 .inp.credit-code { width: 9em; flex: none; letter-spacing: .12em; }

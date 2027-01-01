@@ -6,6 +6,7 @@
 // Texts are [zh, en].
 import { get, post } from './api'
 import { extend, money, t } from './i18n'
+import { moneyShape } from './moneyFmt.ts'
 import type { ChainWallet } from './hqWallet'
 import type { CreditCodeSent } from './credit'
 import type { Order } from './types'
@@ -56,7 +57,11 @@ export function balanceLine(b: DeskBalance, currency: string): string {
   return b.balance > 0 ? `${line}（${parts}）` : line
 }
 
+// balancePlain is the balance as a bare number, for "余额:0" on the order details (brian 2026-12-29)
+export const balancePlain = (b: DeskBalance, currency: string): string => money(b.balance, currency).slice(moneyShape(currency).symbol.length)
+
 extend({
+  'bf.o.balance': ['余额:{n}', 'Balance: {n}'],
   'bf.m.balance': ['店铺余额 {s}', 'Store balance {s}'],
   'bf.m.balance_chain': ['店铺余额 {s}，{chain}全部门店通用', 'Store balance {s}, good at all {chain} stores'],
   // the delivery desk (§4.6)
