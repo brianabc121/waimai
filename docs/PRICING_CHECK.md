@@ -24,7 +24,7 @@
 - 外卖平台推单（`/platform/v1`）里由商家自己配送的单（`delivery.by = store`，`internal/app/platform_push.go`；规则 KF8、KF9，docs/PLATFORM_ORDER_CHANGES_DESIGN.md 第 5 节）：平台单从此可以有配送费；平台中途改这张单的地址和配送费（`PATCH /platform/v1/orders/{no}/delivery`，`internal/app/platform_push_edit.go`；规则 KF11，方案第 6 节）；平台中途改整张单（`PUT /platform/v1/orders/{no}`，`internal/app/platform_push_replace.go`；规则 KF10、KF13，方案第 7.1、7.2 节）和平台补款（`POST …/adjustments` 的 `kind = credit`，表 `platform_credits`；规则 KF12，方案第 7.3 节）
 - 商家拼单（`internal/app/group_runs.go`、`group_runs_order.go`、`group_runs_clock.go`、`group_runs_pay.go`；第 2.2q 节）：每人一张普通预约单，只换配送费和起送，到点一起接单或一起拒单；必须先付款的只管怎么付（收款码转账、余额够自动扣），不改金额
 - 等级券（docs/USER_LEVEL_DESIGN.md 第 8.2 节，`internal/app/levels_coupons.go`；规则 D17）：平台券的新来源（升级券、每月券），可以带门槛；用券怎么算一行不改，但谁拿到券、面额和门槛、冻结时作废都算“券”的改动
-- 进阶功能里动钱的开关（docs/MERCHANT_FEATURES_DESIGN.md 第 16 节、GJ6、GJ7；`internal/app/features_money.go`）：开关本身不改任何算法，但关掉“优惠活动和券”“商品营销”“拼单”前要先停掉进行中的，关掉以后新单按原价、老单和顾客手上的券照旧（样例 GJ-S1、GJ-S2，第 3 节第 192 格）；第二批② 的“充值送”“次卡”“退款和找零存店铺余额”“竞价推广”关掉以后，用老储值、老余额、老卡付的单和它们的退款照旧（退款只多一条：关着“退款和找零存店铺余额”时不能选存入余额；BALANCE_CHECK.md 样例 B-S111–B-S114，第 3 节第 194 格）；第二批③ 的“业绩提成”是报表，关掉再打开数字不变，关着时工作台不列这家店（样例 GJ-S3，第 3 节第 195 格），“申请审批和奖惩”“班次”不动订单金额
+- 进阶功能里动钱的开关（docs/MERCHANT_FEATURES_DESIGN.md 第 16 节、GJ6、GJ7；`internal/app/features_money.go`）：开关本身不改任何算法，但关掉“优惠活动和券”“商品营销”“拼单”前要先停掉进行中的，关掉以后新单按原价、老单和顾客手上的券照旧（样例 GJ-S1、GJ-S2，第 3 节第 192 格）；第二批② 的“充值送”“次卡”“退款和找零存店铺余额”“竞价推广”关掉以后，用老储值、老余额、老卡付的单和它们的退款照旧（退款只多一条：关着“退款和找零存店铺余额”时不能选存入余额；BALANCE_CHECK.md 样例 B-S111–B-S114，第 3 节第 194 格）；第二批③ 的“业绩提成”是报表，关掉再打开数字不变，关着时工作台不列这家店（样例 GJ-S3，第 3 节第 195 格），“申请审批和奖惩”“班次”不动订单金额；第二批④ 总部设置下发“进阶功能”（第 3 节第 196 格）只是换一条路开关，和店主自己开关走同一个 `switchFeature`，正在用的门店跳过；下发里的税率、服务费、包装费、起送不变，LS14 照查进阶功能（门店已经没有的功能不算）
 - 任何直接改 `orders` 金额列、`order_items` 分摊列、`order_discounts`、`order_refunds`、`order_money_events` 的迁移或 SQL
 
 拿不准算不算，就当算。
@@ -350,7 +350,7 @@ R 这一组是最重要的：任何一条改金额的路径如果绕开了 `load
 
 第四批下（连锁券）也**不改计价引擎、不另算钱**：总部发的券就是一个券批次（`coupon_batches.issuer='hq'`、`merchant_id`），顾客在一家适用门店领到（`issueCouponAt`），券记在那家店名下，下单时 `walletFor` 把这个老板同币种的连锁券和门店自己的券一起拿出来，`pickCoupons` 照第 2.2 节原样挑（一单每种一张、在活动后面、门槛按商品原小计），算钱、分摊、存快照、退券全不变。多出来的只有三件事：**在哪些店能用**按领券那一刻定（`customer_coupons.scope_branch_ids`，门店组展开成门店；`scope='all'` 是这个老板同币种的全部门店），**哪些品牌能用**（`main_brand`、`chain_brand_ids`，也抄在券上），和**谁出钱**（`customer_coupons.hq_funded`，领券时抄下来，下单时再抄到优惠行 `order_discounts.hq_funded`）。不在适用门店或品牌的店，券照样列出来但不能用（原因 `not_here`）。总张数、每人张数就是这个批次的，全连锁一起算。第 3 节第 52 格每张单 `checked`。
 
-第五批下①（设置下发）也**不改计价引擎**：税率、含税、服务费、包装费、起送金额、付款方式本来就是门店自己的设置（`branches` 的列和 `pay_settings`），下单时 `loadMoney` 读门店当时的设置、存进订单快照。总部只是换一种办法把这些设置写进去：总部定一份模板（每项锁定 / 建议 / 不管），点“下发”才写进同币种各店的设置，锁定的项门店改不了（`HQ_SETTING`）。下发前下的单读的是自己的快照，重放一分不变（LS7 同理）。新加的只是“锁定的设置门店确实没动”（LS14）。第五批下②（消息助手开关和总部通用问答）也不碰金额：消息助手开不开、什么时候接待是模板的第十二项，照 LS14 锁定、下发、核对；总部通用问答只是助手回答顾客时多读的一份资料，助手本来就不答应退款、优惠和改单，也不写订单。
+第五批下①（设置下发）也**不改计价引擎**：税率、含税、服务费、包装费、起送金额、付款方式本来就是门店自己的设置（`branches` 的列和 `pay_settings`），下单时 `loadMoney` 读门店当时的设置、存进订单快照。总部只是换一种办法把这些设置写进去：总部定一份模板（每项锁定 / 建议 / 不管），点“下发”才写进同币种各店的设置，锁定的项门店改不了（`HQ_SETTING`）。下发前下的单读的是自己的快照，重放一分不变（LS7 同理）。新加的只是“锁定的设置门店确实没动”（LS14）。2027-01-01 起进阶功能也是模板里的项（`f.<功能>`，打开或关闭，docs/MERCHANT_FEATURES_DESIGN.md 21.7 节），不算钱，同样照 LS14 锁定和核对；门店后来改了经营方式、已经没有这项功能的不算错。第五批下②（消息助手开关和总部通用问答）也不碰金额：消息助手开不开、什么时候接待是模板的第十二项，照 LS14 锁定、下发、核对；总部通用问答只是助手回答顾客时多读的一份资料，助手本来就不答应退款、优惠和改单，也不写订单。
 
 | 编号 | 规则 |
 |---|---|
@@ -817,6 +817,7 @@ R 这一组是最重要的：任何一条改金额的路径如果绕开了 `load
 | 193 | 推广计划当天停了以后调高每天最多，只按在投的出价看够不够付一次（规则 TG40，审查 1184f67 B50a…-4，TG-S34）：没通过的词出 ₱50.00 不算，₱102.00 就接着投，不用等到 ₱149.00。不改订单金额，已经收的点击不变 | `TestR14TgDayGoesOnByTheBidsShown` |
 | 194 | 进阶功能“充值送”“次卡”“退款和找零存店铺余额”“竞价推广”关掉（规则 GJ6、GJ7，BALANCE_CHECK.md 样例 B-S111–B-S114，docs/MERCHANT_FEATURES_DESIGN.md 第 21.5 节）：金额算法不变。关着充值送：两份鸡 338.00 − 券 50.00 = **288.00** 照常全用储值付（本金 240.00、赠送 48.00），退一份鸡按 D7a 是 288.00 − 119.00 = **169.00**，全回储值（本金 140.83、赠送 28.17）；关着退款存余额：退款选“存入余额”回 `FEATURE_OFF`，选退钱时余额付的那份照常回余额（茶 69.00），付款选项的“免找零”跟着关（`CHANGE_OFF`，ZL-S7）；关着次卡：剪发指定 Ken **450.00** 照常卡抵 300.00、现金 150.00，退这一行退钱 **150.00**、卡回一次（同 S48） | `TestBalanceSampleStoredOff`、`TestBalanceSampleStoreCreditOff`、`TestBalanceSamplePacksOff`、`TestBalanceSampleTgOff`（每步 `checked`）；`TestPricingSampleZLS7_Limits`（ZL-S7）；httpapi `TestFeatureOffOverHTTP` |
 | 195 | 进阶功能“业绩提成”“申请审批和奖惩”“班次”关掉（规则 GJ6、GJ7，样例 GJ-S3，BALANCE_CHECK.md 样例 B-S115，docs/MERCHANT_FEATURES_DESIGN.md 第 21.6 节）：金额算法不变。业绩提成是报表：剪发指定 Ken **450.00**，含税 **48.21**，提成基数 **401.79**，30% 得 **120.54**；关掉后报表还是这些数，工作台“我的业绩”不列这家店，再打开照旧。申请审批和班次不动订单金额：班次关着新单不带班次，钱照旧 | `TestPricingSampleGJS3_CommissionOff`（每步 `checked`）、`TestBalanceSampleRequestsOff`、`TestFeatureWorkShiftsOff`；httpapi `TestFeatureOffOverHTTP` |
+| 196 | 总部设置下发“进阶功能”（规则 LS14、GJ16，BALANCE_CHECK.md 样例 B-S116，docs/MERCHANT_FEATURES_DESIGN.md 第 21.7 节）：金额算法不变，下发的税率等设置照旧。总部把“退款和找零存店铺余额”锁定关闭下发：总店先退进余额的 **169.00** 照常付，茶 **69.00** + 水 **30.00** = **99.00** 全用余额，剩 **70.00**；两只鸡 **338.00** = 余额 **70.00** + 现金 **268.00**；退进余额被拒，单不变。锁了的门店打不开（`FEATURE_LOCKED`），库存有盘点单、会员管理被定向发送用着的门店跳过不硬关；LS14 查锁定的进阶功能门店就是那个值 | `TestBalanceSampleHQStoreCreditOff`（每步 `checked`）、`TestHQFeatures`（LS14 用 `CheckHQPrices`）、`TestHQStoreThemes`、`TestHQSettings`；httpapi `TestHQSettingsRoutes` |
 
 ---
 

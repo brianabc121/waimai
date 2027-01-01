@@ -612,7 +612,7 @@ async function setFailMinutes(key: 'fail_wait' | 'fail_remind') {
 // it is 进阶功能 F7, switched on its page (docs/MERCHANT_FEATURES_DESIGN.md GJ21);
 // a chain's head office may lock it for every store (设置下发)
 const hqLock = ref(false)
-void get<StoreHQSettings>(`/merchant/branches/${bid}/hq-settings`).then(x => { hqLock.value = !!x.locks?.handoff_check }).catch(() => null)
+void get<StoreHQSettings>(`/merchant/branches/${bid}/hq-settings`).then(x => { hqLock.value = !!x.locks?.['f.handoff_check'] }).catch(() => null)
 
 // what the desk shows of the checks (§6.2, 图 05): checked, waiting after 5 wrong tries, no ticket printed; the
 // bags stopped today; a bell for each new one

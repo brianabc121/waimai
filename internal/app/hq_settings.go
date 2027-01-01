@@ -31,18 +31,19 @@ import (
 const PermHQSettings = "hq.settings"
 
 // hqSettingKeys are the settings the head office can hand down, in the
-// page's order.
-var hqSettingKeys = []string{"tax", "service", "packaging", "min_order", "accept", "addon", "prep", "cook_target",
-	"kitchen_slow", "hours", "pay", "theme_delivery", "theme_qr", "theme_ipad", "handoff_check", "assist"}
+// page's order: the 进阶功能 (f.<feature>, features_hq.go) before the
+// message assistant, which is last.
+var hqSettingKeys = slices.Concat([]string{"tax", "service", "packaging", "min_order", "accept", "addon", "prep", "cook_target",
+	"kitchen_slow", "hours", "pay", "theme_delivery", "theme_qr", "theme_ipad"}, featureHQKeys(), []string{"assist"})
 
 // SettingValue is one setting's value; each key uses its own fields:
 // tax rate_bp + inclusive; service rate_bp; packaging, min_order amount (in
 // the head office's currency); accept, addon, prep, cook_target,
 // kitchen_slow minutes; hours open + close; pay cash + card + off (the online
 // methods turned off); assist on + when (the message assistant on or off,
-// and when it answers: instant, idle or closed; 第五批下②); handoff_check
-// on (the ticket checked before a delivery leaves,
-// docs/HANDOFF_CHECK_DESIGN.md §7); theme_delivery, theme_qr, theme_ipad
+// and when it answers: instant, idle or closed; 第五批下②); f.<feature>
+// on (a 进阶功能 on or off, features_hq.go; the ticket checked before a
+// delivery leaves is f.handoff_check); theme_delivery, theme_qr, theme_ipad
 // look (the store page's look on the way in, its picks left to each store:
 // store_themes_hq.go, docs/STORE_THEME_DESIGN.md §17.9).
 type SettingValue struct {
@@ -88,6 +89,12 @@ func cleanSetting(key string, v SettingValue) (SettingValue, error) {
 	bad := func(msg string) (SettingValue, error) {
 		return SettingValue{}, ErrD(http.StatusUnprocessableEntity, "VALIDATION", msg, map[string]any{"key": key})
 	}
+	if f := hqFeature(key); f != "" {
+		if _, ok := featureOf(f); !ok {
+			return bad("no such setting")
+		}
+		return SettingValue{On: ptr(v.On != nil && *v.On)}, nil
+	}
 	out := SettingValue{}
 	switch key {
 	case "tax", "service":
@@ -132,8 +139,6 @@ func cleanSetting(key string, v SettingValue) (SettingValue, error) {
 		default:
 			return bad("the assistant answers instant, idle or closed")
 		}
-	case "handoff_check":
-		out.On = ptr(v.On == nil || *v.On)
 	default:
 		if ch := themeKeyChannel(key); ch != "" {
 			return cleanThemeSetting(ch, v)
@@ -151,14 +156,14 @@ func storeSettingVals(ctx context.Context, q Querier, branchID int64) (map[strin
 	var pack, minOrder int64
 	var open, close string
 	var raw []byte
-	var assistOn, handoffCheck bool
+	var assistOn bool
 	var assistWhen string
 	// the assistant's switch as its page shows it: on, at once, until the store saves it
 	err := q.QueryRow(ctx, `SELECT b.tax_rate_bp, b.tax_inclusive, b.service_charge_bp, b.packaging_fee, b.min_order_amount,
 			b.accept_timeout_minutes, b.addon_confirm_minutes, b.prep_minutes, b.cook_target_minutes, b.kitchen_slow_minutes,
-			b.open_time, b.close_time, b.pay_settings, COALESCE(a.enabled, true), COALESCE(a.mode, 'instant'), feature_on(b.id, 'handoff_check')
+			b.open_time, b.close_time, b.pay_settings, COALESCE(a.enabled, true), COALESCE(a.mode, 'instant')
 		FROM branches b LEFT JOIN assist_settings a ON a.branch_id = b.id WHERE b.id=$1`, branchID).Scan(&tax, &incl, &service,
-		&pack, &minOrder, &accept, &addon, &prep, &cook, &slow, &open, &close, &raw, &assistOn, &assistWhen, &handoffCheck)
+		&pack, &minOrder, &accept, &addon, &prep, &cook, &slow, &open, &close, &raw, &assistOn, &assistWhen)
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	}
@@ -171,33 +176,44 @@ func storeSettingVals(ctx context.Context, q Querier, branchID int64) (map[strin
 	}
 	pay, _ := cleanSetting("pay", SettingValue{Cash: ps.Cash, Card: ps.Card, Off: ps.Off})
 	out := map[string]SettingValue{
-		"tax":           {RateBP: ptr(tax), Inclusive: ptr(incl)},
-		"service":       {RateBP: ptr(service)},
-		"packaging":     {Amount: ptr(pack)},
-		"min_order":     {Amount: ptr(minOrder)},
-		"accept":        {Minutes: ptr(accept)},
-		"addon":         {Minutes: ptr(addon)},
-		"prep":          {Minutes: ptr(prep)},
-		"cook_target":   {Minutes: ptr(cook)},
-		"kitchen_slow":  {Minutes: ptr(slow)},
-		"hours":         {Open: open, Close: close},
-		"pay":           pay,
-		"assist":        {On: ptr(assistOn), When: assistWhen},
-		"handoff_check": {On: ptr(handoffCheck)},
+		"tax":          {RateBP: ptr(tax), Inclusive: ptr(incl)},
+		"service":      {RateBP: ptr(service)},
+		"packaging":    {Amount: ptr(pack)},
+		"min_order":    {Amount: ptr(minOrder)},
+		"accept":       {Minutes: ptr(accept)},
+		"addon":        {Minutes: ptr(addon)},
+		"prep":         {Minutes: ptr(prep)},
+		"cook_target":  {Minutes: ptr(cook)},
+		"kitchen_slow": {Minutes: ptr(slow)},
+		"hours":        {Open: open, Close: close},
+		"pay":          pay,
+		"assist":       {On: ptr(assistOn), When: assistWhen},
 	}
 	for _, ch := range ThemeChannels {
 		if out[themeHQKey(ch)], err = storeThemeVal(ctx, q, branchID, ch); err != nil {
 			return nil, err
 		}
 	}
+	// the features the store has, on or off (a store has no setting of the others)
+	if err := featuresOfStore(ctx, q, branchID, out); err != nil {
+		return nil, err
+	}
 	return out, nil
 }
 
 // writeStoreSetting writes one handed-down setting into the store (mode:
 // lock or suggest).
-func writeStoreSetting(ctx context.Context, tx pgx.Tx, branchID int64, key, mode string, v SettingValue, actor Actor) error {
+func (a *App) writeStoreSetting(ctx context.Context, tx pgx.Tx, branchID int64, key, mode string, v SettingValue, actor Actor) error {
+	if f := hqFeature(key); f != "" {
+		// switched as the store's owner would, what it needs with it (the
+		// plan skipped it where that could not be)
+		return a.switchFeature(ctx, tx, branchID, f, *v.On, actor.ID, "hq")
+	}
 	if ch := themeKeyChannel(key); ch != "" {
-		return writeStoreTheme(ctx, tx, branchID, ch, mode, v, actor)
+		if err := writeStoreTheme(ctx, tx, branchID, ch, mode, v, actor); err != nil {
+			return err
+		}
+		return a.hqDecorOn(ctx, tx, branchID, actor)
 	}
 	var sql string
 	var args []any
@@ -229,18 +245,6 @@ func writeStoreSetting(ctx context.Context, tx pgx.Tx, branchID int64, key, mode
 		}
 		raw, _ := json.Marshal(PaySettings{Cash: v.Cash, Card: v.Card, Off: off})
 		sql, args = `pay_settings=$2`, []any{raw}
-	case "handoff_check":
-		// a feature of the store (docs/MERCHANT_FEATURES_DESIGN.md F7) that
-		// the hand-down locks; a store that has no delivery of its own keeps
-		// it as said, unseen
-		on, err := featureOn(ctx, tx, branchID, key)
-		if err != nil || on == *v.On {
-			return err
-		}
-		if err := writeFeature(ctx, tx, branchID, key, *v.On, actor.ID, "hq"); err != nil {
-			return err
-		}
-		return tellHandoffRiders(ctx, tx, branchID)
 	case "assist":
 		// the store's own assistant settings keep the rest (name, greeting, ...)
 		_, err := tx.Exec(ctx, `INSERT INTO assist_settings (branch_id, enabled, mode) VALUES ($1,$2,$3)
@@ -305,6 +309,10 @@ type HQSettingRow struct {
 	Mode   string            `json:"mode"`
 	Value  SettingValue      `json:"value"`
 	Stores []HQSettingSpread `json:"stores"`
+	// Group: a feature's group on the 进阶功能 page (f.<feature>)
+	Group string `json:"group,omitempty"`
+	// Skipped: the stores the last hand-down to every store skipped, and why
+	Skipped []HQSettingLine `json:"skipped,omitempty"`
 }
 
 // HQSettingStore is a store of the merchant; In: of the head office's
@@ -413,8 +421,31 @@ func (a *App) HQSettingsOf(ctx context.Context, s *HQScope) (*HQSettings, error)
 			}
 		}
 	}
+	lastID, _, last, err := lastHQSettings(ctx, a.DB, s.MerchantID)
+	if err != nil {
+		return nil, err
+	}
+	skipped := map[string][]HQSettingLine{}
+	if lastID > 0 {
+		lines, err := hqSettingLines(ctx, a.DB, lastID, "skipped")
+		if err != nil {
+			return nil, err
+		}
+		for _, l := range lines {
+			skipped[l.Key] = append(skipped[l.Key], l)
+		}
+	}
+	hidden := a.featureHidden()
 	for _, key := range hqSettingKeys {
-		row := HQSettingRow{Key: key, Stores: []HQSettingSpread{}}
+		row := HQSettingRow{Key: key, Stores: []HQSettingSpread{}, Skipped: skipped[key]}
+		if f := hqFeature(key); f != "" {
+			// one the platform has closed to every store is not on the page (F34)
+			if slices.Contains(hidden, f) {
+				continue
+			}
+			def, _ := featureOf(f)
+			row.Group = def.Group
+		}
 		for _, st := range out.Stores {
 			v, ok := now[st.BranchID][key]
 			if !ok {
@@ -444,10 +475,6 @@ func (a *App) HQSettingsOf(ctx context.Context, s *HQScope) (*HQSettings, error)
 			return nil, err
 		}
 		out.Country, out.Channels = po.Country, po.All
-	}
-	_, _, last, err := lastHQSettings(ctx, a.DB, s.MerchantID)
-	if err != nil {
-		return nil, err
 	}
 	out.Unpublished = !sameTemplate(tmpl, last)
 	err = rowsEach(ctx, a.DB, `SELECT p.id, p.created_at, COALESCE(NULLIF(u.display_name, ''), u.username, ''), p.stores, p.changed,
@@ -501,6 +528,9 @@ func (a *App) HQSaveSettings(ctx context.Context, s *HQScope, by *User, in []HQS
 			return err
 		}
 		tmpl[x.Key] = hqTmpl{Mode: x.Mode, Value: v}
+	}
+	if err := checkHQFeatureTemplate(tmpl); err != nil {
+		return err
 	}
 	if t, ok := tmpl["pay"]; ok && len(t.Value.Off) > 0 {
 		var n int
@@ -561,6 +591,9 @@ type HQSettingLine struct {
 	Why      string        `json:"why"`
 	Before   *SettingValue `json:"before"`
 	After    *SettingValue `json:"after"`
+	// Check: a feature skipped turning it off, what keeps it on there
+	// (why in_use, needed: features_hq.go)
+	Check *FeatureCheck `json:"check,omitempty"`
 }
 
 // HQSettingsPlan is the preview of a hand-down.
@@ -580,7 +613,8 @@ type HQSettingsPlan struct {
 // store changed since is kept unless override; settings no longer in the
 // template are released; opening hours a licence does not allow are
 // skipped, and so is a look whose template is not made for what the store
-// sells.
+// sells; a feature the store cannot switch as said is skipped, one it does
+// not have passed over (features_hq.go).
 func planSettings(ctx context.Context, q Querier, stores []HQSettingStore, tmpl map[string]hqTmpl, override bool) ([]HQSettingLine, error) {
 	lines := []HQSettingLine{}
 	for _, st := range stores {
@@ -605,13 +639,23 @@ func planSettings(ctx context.Context, q Querier, stores []HQSettingStore, tmpl 
 			}); err != nil {
 			return nil, err
 		}
-		for _, key := range hqSettingKeys {
-			now := cur[key]
+		// the features this hand-down turns off at the store, in the order it does
+		off := map[string]bool{}
+		for _, key := range hqPlanKeys() {
+			now, has := cur[key]
 			t, in := tmpl[key]
 			if !st.In {
 				in = false
 			}
 			l, had := last[key]
+			if !has {
+				// a feature this kind of store does not have (GJ2): passed
+				// over, let go if it had it
+				if had {
+					lines = append(lines, HQSettingLine{BranchID: st.BranchID, Name: st.Name, Key: key, Action: "released"})
+				}
+				continue
+			}
 			ln := HQSettingLine{BranchID: st.BranchID, Name: st.Name, Key: key, Mode: t.Mode, Before: ptr(now)}
 			switch {
 			case !in && !had:
@@ -624,6 +668,17 @@ func planSettings(ctx context.Context, q Querier, stores []HQSettingStore, tmpl 
 				ln.Action, ln.After = "same", ptr(t.Value)
 			default:
 				ln.Action, ln.After = "set", ptr(t.Value)
+				if f := hqFeature(key); f != "" {
+					why, c, err := hqFeatureStops(ctx, q, st.BranchID, f, *t.Value.On, off)
+					if err != nil {
+						return nil, err
+					}
+					if why != "" {
+						ln.Action, ln.Why, ln.After, ln.Check = "skipped", why, ptr(now), c
+					} else if !*t.Value.On {
+						off[f] = true
+					}
+				}
 				if key == "hours" {
 					if err := checkLicenceHours(ctx, q, st.BranchID, t.Value.Open, t.Value.Close); err != nil {
 						ln.Action, ln.Why, ln.After = "skipped", "licence", ptr(now)
@@ -710,6 +765,7 @@ func (a *App) HQSettingsPreview(ctx context.Context, s *HQScope, override bool) 
 	if err != nil {
 		return nil, err
 	}
+	sortHQLines(lines)
 	p := &HQSettingsPlan{Currency: cur, Lines: lines, Away: away}
 	p.Stores, p.Changed, p.Kept = countPlan(lines)
 	return p, nil
@@ -759,18 +815,20 @@ func (a *App) HQPublishSettings(ctx context.Context, s *HQScope, by *User, overr
 		}
 		out = &HQSettingsPlan{Currency: cur, Lines: lines, Away: away}
 		out.Stores, out.Changed, out.Kept = countPlan(lines)
-		id, err := writeSettingsHandDown(ctx, tx, s.MerchantID, cur, tmpl, override, nil, by.ID, lines, out.Stores, out.Changed)
+		id, err := a.writeSettingsHandDown(ctx, tx, s.MerchantID, cur, tmpl, override, nil, by.ID, lines, out.Stores, out.Changed)
 		if err != nil {
 			return err
 		}
+		sortHQLines(out.Lines)
 		return hqLog(ctx, tx, s.MerchantID, by.ID, "settings.published", map[string]any{"id": id, "stores": out.Stores,
 			"changed": out.Changed, "kept": out.Kept, "override": override})
 	})
 	return out, err
 }
 
-// writeSettingsHandDown records a hand-down and writes it into the stores.
-func writeSettingsHandDown(ctx context.Context, tx pgx.Tx, merchantID int64, currency string, tmpl map[string]hqTmpl,
+// writeSettingsHandDown records a hand-down and writes it into the stores,
+// in the order of its lines.
+func (a *App) writeSettingsHandDown(ctx context.Context, tx pgx.Tx, merchantID int64, currency string, tmpl map[string]hqTmpl,
 	override bool, forBranch *int64, by int64, lines []HQSettingLine, stores, changed int) (int64, error) {
 	var byID *int64
 	if by > 0 {
@@ -795,13 +853,23 @@ func writeSettingsHandDown(ctx context.Context, tx pgx.Tx, merchantID int64, cur
 		if l.After != nil {
 			after = ptr(l.After.json())
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO hq_setting_publish_lines (publish_id, branch_id, key, mode, action, why, before, after)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, id, l.BranchID, l.Key, l.Mode, l.Action, l.Why, before, after); err != nil {
+		var checks []byte
+		if l.Check != nil {
+			checks = jsonOf(l.Check)
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO hq_setting_publish_lines (publish_id, branch_id, key, mode, action, why, before, after, checks)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, id, l.BranchID, l.Key, l.Mode, l.Action, l.Why, before, after, checks); err != nil {
 			return 0, err
+		}
+		// a locked look already the store's: 店铺装修 on, which it shows with
+		if l.Action == "same" && l.Mode == "lock" && themeKeyChannel(l.Key) != "" {
+			if err := a.hqDecorOn(ctx, tx, l.BranchID, actor); err != nil {
+				return 0, err
+			}
 		}
 		switch l.Action {
 		case "set":
-			if err := writeStoreSetting(ctx, tx, l.BranchID, l.Key, l.Mode, *l.After, actor); err != nil {
+			if err := a.writeStoreSetting(ctx, tx, l.BranchID, l.Key, l.Mode, *l.After, actor); err != nil {
 				return 0, err
 			}
 			touched[l.BranchID] = append(touched[l.BranchID], l.Key)
@@ -833,7 +901,7 @@ func writeSettingsHandDown(ctx context.Context, tx pgx.Tx, merchantID int64, cur
 // hqSettingsForNewStore gives a store that opens the last hand-down (as
 // the goods: 新店直接拿总部的), its own settings copied from another store
 // or not.
-func hqSettingsForNewStore(ctx context.Context, tx pgx.Tx, merchantID, branchID, by int64) error {
+func (a *App) hqSettingsForNewStore(ctx context.Context, tx pgx.Tx, merchantID, branchID, by int64) error {
 	lastID, cur, snap, err := lastHQSettings(ctx, tx, merchantID)
 	if err != nil || lastID == 0 || len(snap) == 0 {
 		return err
@@ -852,7 +920,7 @@ func hqSettingsForNewStore(ctx context.Context, tx pgx.Tx, merchantID, branchID,
 		return err
 	}
 	stores, changed, _ := countPlan(lines)
-	_, err = writeSettingsHandDown(ctx, tx, merchantID, cur, snap, true, &branchID, by, lines, stores, changed)
+	_, err = a.writeSettingsHandDown(ctx, tx, merchantID, cur, snap, true, &branchID, by, lines, stores, changed)
 	return err
 }
 
@@ -878,12 +946,20 @@ func (a *App) HQSettingsPublished(ctx context.Context, s *HQScope, id int64) (*H
 	if err != nil {
 		return nil, err
 	}
-	err = rowsEach(ctx, a.DB, `SELECT l.branch_id, b.name, l.key, l.mode, l.action, l.why, l.before, l.after
-		FROM hq_setting_publish_lines l JOIN branches b ON b.id = l.branch_id WHERE l.publish_id=$1
-		ORDER BY l.branch_id, array_position($2::text[], l.key)`, []any{id, hqSettingKeys}, func(rw pgx.Rows) error {
+	r.Lines, err = hqSettingLines(ctx, a.DB, id, "")
+	return r, err
+}
+
+// hqSettingLines reads what a hand-down did, store by store in the page's
+// order; only what it did so (action) when one is given.
+func hqSettingLines(ctx context.Context, q Querier, id int64, action string) ([]HQSettingLine, error) {
+	out := []HQSettingLine{}
+	err := rowsEach(ctx, q, `SELECT l.branch_id, b.name, l.key, l.mode, l.action, l.why, l.before, l.after, l.checks
+		FROM hq_setting_publish_lines l JOIN branches b ON b.id = l.branch_id WHERE l.publish_id=$1 AND ($3 = '' OR l.action = $3)
+		ORDER BY l.branch_id, array_position($2::text[], l.key)`, []any{id, hqSettingKeys, action}, func(rw pgx.Rows) error {
 		var l HQSettingLine
-		var before, after []byte
-		if err := rw.Scan(&l.BranchID, &l.Name, &l.Key, &l.Mode, &l.Action, &l.Why, &before, &after); err != nil {
+		var before, after, checks []byte
+		if err := rw.Scan(&l.BranchID, &l.Name, &l.Key, &l.Mode, &l.Action, &l.Why, &before, &after, &checks); err != nil {
 			return err
 		}
 		for _, x := range []struct {
@@ -898,10 +974,16 @@ func (a *App) HQSettingsPublished(ctx context.Context, s *HQScope, id int64) (*H
 				*x.to = &v
 			}
 		}
-		r.Lines = append(r.Lines, l)
+		if checks != nil {
+			l.Check = &FeatureCheck{}
+			if err := json.Unmarshal(checks, l.Check); err != nil {
+				return err
+			}
+		}
+		out = append(out, l)
 		return nil
 	})
-	return r, err
+	return out, err
 }
 
 // ---------- the store's side ----------
@@ -1029,7 +1111,12 @@ func checkHQSettings(ctx context.Context, q Querier, bad *[]string) error {
 			*bad = append(*bad, fmt.Sprintf("LS14 store %d (%s): %s is locked at %s, the hand-down that locked it gave %s",
 				x.branch, x.name, x.key, x.value.json(), t.Value.json()))
 		}
-		if !sameSettingOf(x.key, now[x.key], x.value) {
+		has, ok := now[x.key]
+		if !ok && hqFeature(x.key) != "" {
+			// a feature its kind of store no longer has (GJ2): nothing to lock
+			continue
+		}
+		if !sameSettingOf(x.key, has, x.value) {
 			*bad = append(*bad, fmt.Sprintf("LS14 store %d (%s): the head office locks %s at %s, the store has %s",
 				x.branch, x.name, x.key, x.value.json(), now[x.key].json()))
 		}

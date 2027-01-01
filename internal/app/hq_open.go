@@ -234,13 +234,15 @@ func (a *App) HQOpenStore(ctx context.Context, s *HQScope, in HQOpenInput) (*HQO
 		}
 		has := func(m string) bool { return slices.Contains(in.Modes, m) }
 		// the same defaults as a store opened by sign-up (docs/MERCHANT_SIGNUP_DESIGN.md
-		// §5.5); not open to customers until its owner opens it
+		// §5.5); not open to customers until its owner opens it; the basics
+		// only (普通版), then what the head office hands down, its features
+		// too (docs/MERCHANT_FEATURES_DESIGN.md §10)
 		if err := tx.QueryRow(ctx, `INSERT INTO branches (merchant_id, slug, name, timezone, currency, address, phone,
 			tax_rate_bp, tax_inclusive, service_charge_bp, packaging_fee, min_order_amount, open_time, close_time,
 			delivery_enabled, pickup_enabled, notify_sms, lat, lng, country_code, country, province, city, district, postal_code,
-			menu_lang, store_code, store_no, business_type, service_modes, opened_at, try_nonce, phone_ext)
+			menu_lang, store_code, store_no, business_type, service_modes, opened_at, try_nonce, phone_ext, features_basic)
 			VALUES ($1,$2,$3,$4,$5,$6,$7, 0, true, 0, 0, 0, '10:00', '22:00', $8, $9, false, $10, $11, $12, $13, $14, $15, $16, $17,
-			$18, $19, $20, $21, $22, NULL, $23, $24) RETURNING id`,
+			$18, $19, $20, $21, $22, NULL, $23, $24, true) RETURNING id`,
 			s.MerchantID, slug, in.Name, tz, cur, address, in.Phone, has("delivery"), has("pickup"),
 			p.Lat, p.Lng, p.CountryCode, p.Country, p.Province, p.City, p.District, p.PostalCode, from.menuLang, code, storeNo,
 			from.businessType, in.Modes, randomBytes(16), in.PhoneExt).Scan(&out.BranchID); err != nil {
@@ -339,6 +341,10 @@ func (a *App) HQOpenStore(ctx context.Context, s *HQScope, in HQOpenInput) (*HQO
 				Manager: permsFor(conf, in.From, "manager")}); err != nil {
 				return err
 			}
+			// with the page they are changed on (角色权限, F40: GJ11)
+			if err := writeFeature(ctx, tx, bid, "roles", true, 0, "system"); err != nil {
+				return err
+			}
 		}
 		if in.Copy.Tables {
 			rows, err := tx.Query(ctx, `SELECT name, active, sort, area, seats FROM dining_tables WHERE branch_id=$1 ORDER BY sort, id`, in.From)
@@ -407,7 +413,7 @@ func (a *App) HQOpenStore(ctx context.Context, s *HQScope, in HQOpenInput) (*HQO
 			return err
 		}
 		// and the settings it last handed down, over those copied (§13)
-		if err := hqSettingsForNewStore(ctx, tx, s.MerchantID, bid, s.UserID); err != nil {
+		if err := a.hqSettingsForNewStore(ctx, tx, s.MerchantID, bid, s.UserID); err != nil {
 			return err
 		}
 		people := in.People
@@ -546,12 +552,13 @@ func copyStoreSettings(ctx context.Context, tx pgx.Tx, from, to int64) error {
 		WHERE n.id=$2`, from, to); err != nil {
 		return err
 	}
-	// and the switches of its pages that are features now (预约单, 分购物篮,
-	// 见面点, 找零存余额 of the payments page, 班次 without its times:
-	// docs/MERCHANT_FEATURES_DESIGN.md GJ21)
+	// and its 进阶功能: a store opened like another has what it has (one
+	// opened without its settings has the basics, docs/MERCHANT_FEATURES_DESIGN.md
+	// §10); those the new store does not have stay unseen
 	_, err := tx.Exec(ctx, `INSERT INTO branch_features (branch_id, feature, enabled, source)
-		SELECT $2, k, feature_on($1, k), 'system' FROM unnest(ARRAY['scheduled', 'baskets', 'meet_spot', 'store_credit', 'work_shifts']) k
-		ON CONFLICT (branch_id, feature) DO UPDATE SET enabled = EXCLUDED.enabled, changed_at = now(), source = 'system'`, from, to)
+		SELECT $2, k, feature_on($1, k), 'system' FROM unnest($3::text[]) k
+		ON CONFLICT (branch_id, feature) DO UPDATE SET enabled = EXCLUDED.enabled, changed_at = now(), source = 'system'`,
+		from, to, switchableKeys())
 	return err
 }
 

@@ -194,16 +194,7 @@ func TestFeaturesOfAStoreMadeBefore(t *testing.T) {
 	if len(c.Blocks) != 1 || c.Blocks[0].Kind != "stock_counts" || !slices.Equal(c.Blocks[0].Items, []string{"PD-0108"}) {
 		t.Fatalf("stock %+v", c)
 	}
-	// what the head office set, the store cannot switch (GJ16)
-	_, err = a.DB.Exec(ctx, `INSERT INTO branch_features (branch_id, feature, enabled, locked, source) VALUES ($1, 'queue', true, true, 'hq')`, s.branchID)
-	noErr(t, err)
-	_, err = a.SetFeature(ctx, owner, s.branchID, "queue", false)
-	wantCode(t, err, "FEATURE_LOCKED")
-	f, err = a.FeaturesOf(ctx, s.branchID)
-	noErr(t, err)
-	if q := featureState(t, f, "queue"); !q.On || !q.Locked || q.Source != "hq" {
-		t.Fatalf("queue %+v", q)
-	}
+	// what the head office locks the store cannot switch: TestHQFeatures (GJ16)
 }
 
 // 招聘 off closes the store's jobs hiring: the card says so, it does not stop

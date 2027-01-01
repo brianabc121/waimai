@@ -3,20 +3,23 @@
 // store settings, each locked, suggested or left to the stores, with what
 // the stores have now; the preview of a hand-down (what changes at each
 // store, the suggestions a store changed kept unless put back), the hand-down
-// and its records.
+// and its records. The 进阶功能 are settings too (f.<feature>: on or off,
+// docs/MERCHANT_FEATURES_DESIGN.md §10): a panel of their own, as the
+// store's page groups them.
 import { computed, onMounted, ref, watch } from 'vue'
-import { del, get, post, put } from '../../api'
+import { ApiError, del, get, post, put } from '../../api'
 import { t, toMajor, toMinor } from '../../i18n'
 import { currentHQ } from '../../session'
 import { hqErr } from '../../hqMenu'
 import { mark, markColor } from '../../hq'
 import { channelName } from '../../checkout'
-import { SETTING_GROUPS, THEME_KEYS, fmtSetting, themeChannel } from '../../hqSettings'
+import { SETTING_GROUPS, THEME_KEYS, fmtSetting, settingFeature, themeChannel } from '../../hqSettings'
+import { FEATURE_GROUPS } from '../../features'
+import { blockText, featureName } from '../features/featureStrings'
 import { themeShot } from '../themes/catalog'
 import type { ThemeLook } from '../../types'
 import type { HQAssistFAQ, HQAssistFAQs, HQSettingLine, HQSettingRecord, HQSettings, HQSettingsPlan, SettingKey, SettingMode, SettingValue } from '../../hqSettings'
 import '../../hqSettings'
-import '../../handoffWords' // what 出发前核对订单号 does, as on the store's own page
 import '../../assist' // the assistant's 立即接待 / 没人回复时接待 / 只在打烊时接待
 
 const hq = computed(() => currentHQ()!)
@@ -39,6 +42,7 @@ function toForm(key: SettingKey, mode: SettingMode, v: SettingValue): FormRow {
     on: v.on !== false, when: v.when ?? 'instant', look: v.look ?? null }
 }
 function toValue(r: FormRow): SettingValue {
+  if (settingFeature(r.key)) return { on: r.on }
   switch (r.key) {
     case 'tax': return { rate_bp: Math.round(r.pct * 100), inclusive: r.inclusive }
     case 'service': return { rate_bp: Math.round(r.pct * 100) }
@@ -46,7 +50,6 @@ function toValue(r: FormRow): SettingValue {
     case 'hours': return { open: r.open, close: r.close }
     case 'pay': return { cash: r.cash, card: r.card, off: r.off }
     case 'assist': return { on: r.on, when: r.when }
-    case 'handoff_check': return { on: r.on }
     case 'theme_delivery': case 'theme_qr': case 'theme_ipad': return r.look ? { look: r.look } : {}
     default: return { minutes: r.minutes }
   }
@@ -70,6 +73,45 @@ const row = (k: SettingKey) => form.value.find(r => r.key === k)!
 const spread = (k: SettingKey) => data.value?.rows.find(r => r.key === k)?.stores ?? []
 const nameOf = (id: number) => data.value?.stores.find(s => s.branch_id === id)?.name ?? `#${id}`
 const fmt = (k: SettingKey, v: SettingValue | null | undefined) => fmtSetting(k, v, cur.value, data.value?.channels ?? [])
+// a setting's name, a feature's as on the 进阶功能 page
+const nameOfKey = (k: SettingKey) => settingFeature(k) ? featureName(settingFeature(k)) : t('ls.st.k.' + k)
+// why a hand-down skipped a store: what is in use there, the features that need it
+function whyOf(l: HQSettingLine): string {
+  const c = l.check
+  const b = c?.blocks.find(x => !x.notice)
+  if (l.why === 'in_use' && b) return blockText(b)
+  if (l.why === 'needed' && c?.needed_by.length) return t('ls.st.why.needed', { names: c.needed_by.map(featureName).join('、') })
+  return l.why ? t('ls.st.why.' + l.why) : ''
+}
+
+// ---- 进阶功能 ----
+// the features some store of the head office has, or the template hands
+// down, by the groups of the store's page; those left to the stores folded
+const featureRows = computed(() => form.value.filter(r => settingFeature(r.key) && (r.mode || spread(r.key).length)))
+const groupOf = (k: SettingKey) => data.value?.rows.find(r => r.key === k)?.group ?? ''
+const featuresOpen = ref(false)
+const featureGroups = computed(() => FEATURE_GROUPS.map(g => ({ id: g,
+  rows: featureRows.value.filter(r => groupOf(r.key) === g && (featuresOpen.value || r.mode)) })).filter(g => g.rows.length))
+const featuresLeft = computed(() => featureRows.value.filter(r => !r.mode).length)
+// 打开 / 关闭 / 各店自己定, and the lock of one turned on or off
+const tmplOf = (r: FormRow) => r.mode ? (r.on ? 'on' : 'off') : ''
+function setTmpl(r: FormRow, v: string) {
+  if (!v) { r.mode = ''; return }
+  r.on = v === 'on'
+  if (!r.mode) r.mode = 'suggest'
+}
+const onAt = (k: SettingKey) => spread(k).filter(s => s.value.on).reduce((n, s) => n + s.branches.length, 0)
+const hasAt = (k: SettingKey) => spread(k).reduce((n, s) => n + s.branches.length, 0)
+const skippedOf = (k: SettingKey) => data.value?.rows.find(r => r.key === k)?.skipped ?? []
+// a template the server refuses for its features, said by their names
+function featureErr(e: unknown): string {
+  if (e instanceof ApiError && e.code === 'VALIDATION' && e.details?.needs) {
+    const needs = String(e.details.needs)
+    if (themeChannel(needs as SettingKey)) return t('ls.sf.decor')
+    return t('ls.sf.needs', { a: nameOfKey(String(e.details.key) as SettingKey), b: nameOfKey(needs as SettingKey) })
+  }
+  return hqErr(e, cur.value)
+}
 // the minutes each may take (as the store's settings page)
 const MIN_RANGE: Partial<Record<SettingKey, [number, number]>> = { accept: [1, 120], addon: [1, 60], prep: [5, 240], cook_target: [5, 90], kitchen_slow: [1, 120] }
 const WHEN = ['instant', 'idle', 'closed'] as const
@@ -106,7 +148,7 @@ async function save() {
     await put(`${base.value}/settings`, { rows: rows() })
     notice.value = t('ls.st.saved')
     await load()
-  } catch (e) { error.value = hqErr(e, cur.value) } finally { busy.value = false }
+  } catch (e) { error.value = featureErr(e) } finally { busy.value = false }
 }
 
 // the preview, then the hand-down
@@ -127,7 +169,7 @@ async function preview() {
       await load()
     }
     plan.value = await get<HQSettingsPlan>(`${base.value}/settings/preview${override.value ? '?override=1' : ''}`)
-  } catch (e) { plan.value = null; error.value = hqErr(e, cur.value) }
+  } catch (e) { plan.value = null; error.value = featureErr(e) }
 }
 // changed after a preview: that preview was of the template before, and is put away
 watch(form, () => { if (plan.value && JSON.stringify(rows()) !== stored.value) plan.value = null }, { deep: true })
@@ -212,7 +254,6 @@ const away = computed(() => (data.value?.stores ?? []).filter(s => !s.in))
                 <td :data-label="t('ls.st.c.setting')"><b>{{ t('ls.st.k.' + k) }}</b>
                   <div v-if="k === 'hours'" class="muted small">{{ t('ls.st.hours_hint') }}</div>
                   <div v-if="k === 'assist'" class="muted small">{{ t('ls.st.assist_hint') }}</div>
-                  <div v-if="k === 'handoff_check'" class="muted small">{{ t('hc.set.hint') }}</div>
                   <div v-if="themeChannel(k)" class="muted small">{{ t('ls.st.theme_hint') }}</div></td>
                 <td :data-label="t('ls.st.c.mode')">
                   <div class="seg" role="radiogroup">
@@ -245,7 +286,6 @@ const away = computed(() => (data.value?.stores ?? []).filter(s => !s.in))
                         <option v-for="w in WHEN" :key="w" :value="w">{{ t('ast.s.mode_' + w) }}</option>
                       </select>
                     </div>
-                    <label v-else-if="k === 'handoff_check'" class="check"><input v-model="row(k).on" type="checkbox" data-f="on" />{{ t('ls.st.v.on') }}</label>
                     <div v-else-if="themeChannel(k)" class="st-look">
                       <img v-if="row(k).look && themeShot(row(k).look!.theme)" :src="themeShot(row(k).look!.theme)" alt="" class="st-shot" :class="themeChannel(k)" />
                       <select :value="lookAt(k)" data-f="look" @change="pickLook(k, Number(($event.target as HTMLSelectElement).value))">
@@ -263,6 +303,44 @@ const away = computed(() => (data.value?.stores ?? []).filter(s => !s.in))
               </tr>
             </tbody>
           </table>
+        </div>
+      </section>
+
+      <section v-if="featureRows.length" class="ox-panel flush" data-group="features" data-testid="hq-sf">
+        <h2 class="st-h">{{ t('ls.sf.title') }}</h2>
+        <p class="muted small st-pad">{{ t('ls.sf.sub') }}</p>
+        <div class="ox-scroll">
+          <table class="data st-table sf-table">
+            <thead><tr><th>{{ t('ls.sf.c.feature') }}</th><th>{{ t('ls.sf.c.tmpl') }}</th><th>{{ t('ls.sf.c.lock') }}</th><th>{{ t('ls.sf.c.now') }}</th></tr></thead>
+            <tbody v-for="g in featureGroups" :key="g.id">
+              <tr class="sf-g"><td colspan="4">{{ t('gj.g.' + g.id) }}</td></tr>
+              <tr v-for="r in g.rows" :key="r.key" :data-key="r.key" :data-mode="r.mode || 'none'" data-testid="hq-sf-row">
+                <td :data-label="t('ls.sf.c.feature')"><b>{{ nameOfKey(r.key) }}</b></td>
+                <td :data-label="t('ls.sf.c.tmpl')">
+                  <select :value="tmplOf(r)" :disabled="!data.can_edit" data-f="tmpl" @change="setTmpl(r, ($event.target as HTMLSelectElement).value)">
+                    <option value="">{{ t('ls.sf.stores') }}</option>
+                    <option value="on">{{ t('ls.sf.on') }}</option>
+                    <option value="off">{{ t('ls.sf.off') }}</option>
+                  </select>
+                </td>
+                <td :data-label="t('ls.sf.c.lock')">
+                  <label class="check sf-lock" :class="{ on: r.mode === 'lock' }" :title="t('ls.sf.lock')">
+                    <input type="checkbox" :checked="r.mode === 'lock'" :disabled="!data.can_edit || !r.mode" data-f="lock"
+                      @change="r.mode = ($event.target as HTMLInputElement).checked ? 'lock' : 'suggest'" />🔒</label>
+                </td>
+                <td :data-label="t('ls.sf.c.now')" class="small" data-testid="hq-sf-now">
+                  <span>{{ t('ls.sf.now', { n: onAt(r.key), m: hasAt(r.key) }) }}</span>
+                  <span v-for="l in skippedOf(r.key)" :key="l.branch_id" class="ox-tag warn sf-skip" data-testid="hq-sf-skipped"
+                    :data-store="l.branch_id">{{ t('ls.sf.skipped', { name: l.name, why: whyOf(l) }) }}</span>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="row between st-pad sf-foot">
+          <span class="muted small">{{ t('ls.sf.new_store') }}</span>
+          <button v-if="featuresLeft || featuresOpen" type="button" class="btn link small" data-testid="hq-sf-more" @click="featuresOpen = !featuresOpen">
+            {{ featuresOpen ? t('ls.sf.hide') : t('ls.sf.more', { n: featuresLeft }) + ' · ' + t('ls.sf.show') }}</button>
         </div>
       </section>
 
@@ -341,11 +419,11 @@ const away = computed(() => (data.value?.stores ?? []).filter(s => !s.in))
               <thead><tr><th>{{ t('ls.st.c.setting') }}</th><th>{{ t('ls.st.c.before') }}</th><th>{{ t('ls.st.c.after') }}</th><th></th></tr></thead>
               <tbody>
                 <tr v-for="l in s.lines" :key="l.key" :data-key="l.key" :data-action="l.action" data-testid="hq-st-line">
-                  <td>{{ t('ls.st.k.' + l.key) }} <span v-if="l.mode === 'lock'" class="ox-tag">{{ t('ls.st.m.lock') }}</span></td>
+                  <td>{{ nameOfKey(l.key) }} <span v-if="l.mode === 'lock'" class="ox-tag">{{ t('ls.st.m.lock') }}</span></td>
                   <td>{{ fmt(l.key, l.before) }}</td>
                   <td>{{ fmt(l.key, l.after) }}</td>
                   <td><span class="ox-tag" :class="{ ok: l.action === 'set', warn: l.action === 'kept' || l.action === 'skipped' }">{{ t('ls.st.a.' + l.action) }}</span>
-                    <small v-if="l.why" class="muted"> {{ t('ls.st.why.' + l.why) }}</small></td>
+                    <small v-if="l.why" class="muted" data-testid="hq-st-why"> {{ whyOf(l) }}</small></td>
                 </tr>
               </tbody>
             </table>
@@ -390,6 +468,11 @@ const away = computed(() => (data.value?.stores ?? []).filter(s => !s.in))
 .seg button.on.lock { background: #8b1e1e; color: #fff; }
 .seg button:disabled { cursor: default; }
 .st-drawer { width: min(720px, 100vw); }
+.sf-g td { background: #fbf6ee; color: #6b5444; font-size: 12px; font-weight: 600; padding: 6px 16px; }
+.sf-lock { display: inline-flex; align-items: center; gap: 4px; opacity: .55; }
+.sf-lock.on { opacity: 1; }
+.sf-skip { margin-inline-start: 6px; white-space: normal; }
+.sf-foot { align-items: center; gap: 8px; padding-top: 8px; padding-bottom: 12px; }
 .st-store { display: grid; gap: 6px; }
 .st-store-h { display: flex; align-items: center; gap: 6px; }
 .mk.tiny { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 6px; color: #fff; font-size: 11px; vertical-align: middle; }

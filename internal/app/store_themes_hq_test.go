@@ -107,6 +107,10 @@ func TestHQStoreThemes(t *testing.T) {
 		Value: app.SettingValue{Look: from.Value.Look}}}), "VALIDATION") // starter is for delivery only
 	// picks given are dropped
 	given := look("欢迎光临", []any{101, 102}, 9)
+	// the look shows only with 店铺装修 on (docs/MERCHANT_FEATURES_DESIGN.md §10)
+	off := false
+	wantCode(t, a.HQSaveSettings(ctx, boss, c.boss, []app.HQSettingInput{{Key: "theme_delivery", Mode: "lock",
+		Value: app.SettingValue{Look: &given}}, {Key: "f.decor", Mode: "suggest", Value: app.SettingValue{On: &off}}}), "VALIDATION")
 	noErr(t, a.HQSaveSettings(ctx, boss, c.boss, []app.HQSettingInput{{Key: "theme_delivery", Mode: "lock",
 		Value: app.SettingValue{Look: &given}}}))
 	p, err = a.HQSettingsOf(ctx, boss)
@@ -131,8 +135,23 @@ func TestHQStoreThemes(t *testing.T) {
 	}
 	_, err = a.DB.Exec(ctx, `DELETE FROM jobs WHERE kind='translate_menu' AND payload->>'branch_id' = $1`, itoa(bgc))
 	noErr(t, err)
+	// 店铺装修 turned off at both: the look handed down turns it on again
+	setFeature(t, makati, "decor", false)
+	setFeature(t, bgc, "decor", false)
 	_, err = a.HQPublishSettings(ctx, boss, c.boss, false)
 	noErr(t, err)
+	for _, id := range []int64{makati, bgc} {
+		f, err := a.FeaturesOf(ctx, id)
+		noErr(t, err)
+		if d := featureState(t, f, "decor"); !d.On || !d.Locked {
+			t.Fatalf("店铺装修 at %d with the look locked: %+v", id, d)
+		}
+	}
+	_, err = a.SetFeature(ctx, c.boss, bgc, "decor", false)
+	wantCode(t, err, "FEATURE_LOCKED")
+	if f, err := a.FeaturesOf(ctx, salon); err != nil || featureState(t, f, "decor").Locked {
+		t.Fatalf("the salon skipped: 店铺装修 its own: %v", err)
+	}
 
 	// BGC: the head office's look, its own goods kept, its draft gone
 	ct := delivery(bgc)
