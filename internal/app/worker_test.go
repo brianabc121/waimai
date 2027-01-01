@@ -43,7 +43,7 @@ func TestWorkerHeartbeatAndTasks(t *testing.T) {
 	_, err = a.DB.Exec(ctx, `UPDATE staff_requests SET status='withdrawn' WHERE status='peer'`)
 	noErr(t, err)
 	// stores other tests left with stock on would tell of what sold out by their stock
-	_, err = a.DB.Exec(ctx, `UPDATE inventory_settings SET enabled=false WHERE enabled`)
+	_, err = a.DB.Exec(ctx, `UPDATE branch_features SET enabled=false WHERE feature='stock' AND enabled`)
 	noErr(t, err)
 	// orders other tests left waiting would be cancelled by the first tick
 	// once their time to accept is up, and a store that texts would text

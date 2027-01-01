@@ -309,8 +309,7 @@ func (a *App) ExpiryAlertsAt(ctx context.Context, now time.Time) (int, error) {
 func (a *App) expiryAlertsAt(ctx context.Context, now time.Time) (int, error) {
 	var branches []int64
 	if err := rowsEach(ctx, a.DB, `SELECT DISTINCT b.branch_id FROM stock_batches b
-		JOIN inventory_settings i ON i.branch_id = b.branch_id AND i.enabled
-		WHERE b.left_qty > 0 AND b.expires_on IS NOT NULL ORDER BY 1`, nil, func(r pgx.Rows) error {
+		WHERE b.branch_id IN `+stockStores+` AND b.left_qty > 0 AND b.expires_on IS NOT NULL ORDER BY 1`, nil, func(r pgx.Rows) error {
 		var id int64
 		err := r.Scan(&id)
 		branches = append(branches, id)

@@ -218,7 +218,7 @@ const swapCols = `s.id, s.trouble_id, s.branch_id, s.order_id, o.public_no, o.or
 	COALESCE((SELECT f.amount FROM rider_floats f WHERE f.order_id = s.order_id
 		AND f.rider_id = CASE WHEN s.status = 'done' AND s.mode = 'meet' AND f.moved_from = s.from_rider_id THEN s.to_rider_id ELSE s.from_rider_id END
 		AND (f.status = 'out' OR f.moved_from = s.from_rider_id) ORDER BY f.id DESC LIMIT 1), 0),
-	s.from_store, b.handoff_check AND o.kind = 'goods', s.told_customer, COALESCE(au.display_name, ''), s.arranged_at,
+	s.from_store, feature_on(b.id, 'handoff_check') AND o.kind = 'goods', s.told_customer, COALESCE(au.display_name, ''), s.arranged_at,
 	s.taken_at, s.taken_m, s.ended_at, s.end_note, s.lost_at, tr.kind, b.timezone, s.remake_old,
 	(SELECT d.seq FROM stock_docs d WHERE d.swap_id = s.id), o.currency`
 

@@ -413,8 +413,8 @@ func TestRiderSwapEdges(t *testing.T) {
 	f := newJJTrip(t)
 	g := f.gzShop
 	ctx, a := context.Background(), mapsOn()
-	_, err := a.DB.Exec(ctx, `UPDATE branches SET handoff_check = true WHERE id = $1`, g.branchID)
-	noErr(t, err)
+	setFeature(t, g.branchID, "handoff_check", true)
+	var err error
 
 	// Rommel carries nothing: nothing to hand over
 	_, err = a.ReportTrouble(ctx, f.rider2, uniq("k"), app.TroubleInput{Kind: "vehicle", PlaceNote: "x"})

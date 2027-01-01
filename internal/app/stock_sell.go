@@ -338,7 +338,7 @@ func orderExtras(ctx context.Context, tx pgx.Tx, orderID, branchID int64, servic
 		return nil, nil
 	}
 	var ex []byte
-	err := tx.QueryRow(ctx, `SELECT s.takeout_extras FROM inventory_settings s WHERE s.branch_id=$1 AND s.enabled
+	err := tx.QueryRow(ctx, `SELECT s.takeout_extras FROM inventory_settings s WHERE s.branch_id=$1 AND feature_on(s.branch_id, 'stock')
 		AND jsonb_array_length(s.takeout_extras) > 0
 		AND NOT EXISTS (SELECT 1 FROM stock_moves m WHERE m.order_id=$2 AND m.order_item_id IS NULL)`, branchID, orderID).Scan(&ex)
 	if isNoRows(err) {

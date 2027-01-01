@@ -135,7 +135,7 @@ const riderThreadCols = `t.order_id, t.branch_id, t.customer_id, t.rider_id, t.e
 	t.customer_read_id, t.rider_read_id, t.customer_blocked_at IS NOT NULL, t.rider_blocked_at IS NOT NULL,
 	o.public_no, COALESCE(NULLIF(o.brand_name, ''), b.name), o.customer_name, COALESCE(NULLIF(o.contact_phone, ''), o.customer_phone),
 	COALESCE(NULLIF(u.display_name, ''), u.username), u.phone, o.token_nonce, o.order_no,
-	(b.handoff_check AND o.kind = 'goods' AND EXISTS (SELECT 1 FROM delivery_tasks k WHERE k.order_id = o.id AND k.status = 'assigned'))`
+	(feature_on(b.id, 'handoff_check') AND o.kind = 'goods' AND EXISTS (SELECT 1 FROM delivery_tasks k WHERE k.order_id = o.id AND k.status = 'assigned'))`
 
 const riderThreadFrom = ` FROM rider_threads t JOIN orders o ON o.id = t.order_id JOIN branches b ON b.id = t.branch_id
 	JOIN users u ON u.id = t.rider_id `

@@ -317,7 +317,8 @@ func (s *store) placeFor(t *testing.T, phone, service string, scheduled *time.Ti
 func TestOrderEditCustomerToldAndTime(t *testing.T) {
 	s := newStore(t, true)
 	ctx, a := context.Background(), testApp
-	_, err := a.DB.Exec(ctx, `UPDATE branches SET notify_sms=true, scheduling_enabled=true, prep_minutes=30 WHERE id=$1`, s.branchID)
+	setFeature(t, s.branchID, "scheduled", true)
+	_, err := a.DB.Exec(ctx, `UPDATE branches SET notify_sms=true, prep_minutes=30 WHERE id=$1`, s.branchID)
 	noErr(t, err)
 	customerID, phone := customer(t)
 	o := s.placeFor(t, phone, "delivery", nil)

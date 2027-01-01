@@ -977,7 +977,7 @@ func (a *App) Dispatch(ctx context.Context, branchID int64) (*DispatchBoard, err
 	if b.Troubles, err = branchTroubles(ctx, a.DB, branchID); err != nil {
 		return nil, err
 	}
-	err = a.DB.QueryRow(ctx, `SELECT br.trip_max_orders, br.handoff_check, br.fail_wait_minutes, br.fail_remind_minutes, br.swap_remind_minutes,
+	err = a.DB.QueryRow(ctx, `SELECT br.trip_max_orders, feature_on(br.id, 'handoff_check'), br.fail_wait_minutes, br.fail_remind_minutes, br.swap_remind_minutes,
 			(SELECT count(*) FROM orders o WHERE o.branch_id = br.id AND o.acceptance_status = 'pending'
 				AND o.kind = 'goods' AND o.service_type <> 'dine_in' AND NOT `+runWaitingSQL+`)::int,
 			(SELECT count(*) FROM orders o WHERE o.branch_id = br.id AND `+deliveredWhere+`
@@ -1080,7 +1080,7 @@ func (a *App) SetDispatchSettings(ctx context.Context, branchID int64, in Dispat
 			}
 		}
 		if in.HandoffCheck != nil {
-			if err := setHandoffCheckTx(ctx, tx, branchID, *in.HandoffCheck, actor); err != nil {
+			if err := a.setHandoffCheckTx(ctx, tx, branchID, *in.HandoffCheck, actor); err != nil {
 				return err
 			}
 		}

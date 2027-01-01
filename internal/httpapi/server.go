@@ -930,6 +930,7 @@ func (s *Server) Router() *gin.Engine {
 	s.viewLogRoutes(admin)
 	s.parcelToolRoutes(auth)
 	s.permRoutes(auth)
+	s.featureRoutes(auth)
 	s.hqRoutes(auth)
 	s.trainingRoutes(auth)
 	s.trainingPlatformRoutes(auth, admin)

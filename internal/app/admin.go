@@ -415,7 +415,7 @@ const adminBranchCols = `b.id, b.merchant_id, m.name, b.slug, b.name, b.name_en,
 	(SELECT round(100.0 * count(*) FILTER (WHERE m.status = 'done') / NULLIF(count(*), 0))::int
 		FROM checklist_runs r JOIN checklist_marks m ON m.run_id = r.id
 		WHERE r.branch_id = b.id AND r.day >= current_date - 7 AND r.status IN ('done', 'late', 'missed') AND m.status IN ('done', 'missed')),
-	COALESCE((SELECT enabled FROM inventory_settings WHERE branch_id = b.id), false),
+	feature_on(b.id, 'stock'),
 	(SELECT count(*) FROM stock_items s WHERE s.merchant_id = b.merchant_id AND NOT s.archived AND s.for_item IS NULL AND s.for_hq_item IS NULL)`
 
 func scanAdminBranch(row interface{ Scan(...any) error }) (*AdminBranch, error) {

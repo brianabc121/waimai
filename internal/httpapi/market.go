@@ -461,7 +461,7 @@ func (s *Server) setMeetSpot(c *gin.Context) {
 	if !ok || !bind(c, &in) {
 		return
 	}
-	reply(c, gin.H{"meet_spot": in.On}, s.App.SetMeetSpot(c, bid, in.On))
+	reply(c, gin.H{"meet_spot": in.On}, s.App.SetMeetSpot(c, bid, currentUser(c).ID, in.On))
 }
 
 // listingThread is a second-hand conversation of the customer who asks.

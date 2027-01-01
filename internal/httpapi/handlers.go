@@ -1593,6 +1593,7 @@ func (s *Server) saveSettings(c *gin.Context) {
 	if !bind(c, &in) {
 		return
 	}
+	in.ActorID = currentUser(c).ID
 	b, err := s.App.SaveSettings(c, bid, in)
 	if err != nil {
 		fail(c, err)

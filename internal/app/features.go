@@ -1,0 +1,706 @@
+package app
+
+// 商家端普通版和进阶功能 (docs/MERCHANT_FEATURES_DESIGN.md): a store that
+// signs up has the basic back office (普通版, GJ1) and turns on what more it
+// wants, one feature at a time, on the 进阶功能 page. Whether a store has a
+// feature is kept in one place only, branch_features (GJ21), and read with
+// the SQL function feature_on(branch, key).
+
+import (
+	"context"
+	"net/http"
+	"slices"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// The groups of the page, in its order (§4).
+var featureGroups = []string{"order", "delivery", "staff", "stock", "members", "plaza", "store"}
+
+// FeatureBlock is something in use that keeps a feature from being turned
+// off (GJ6): what (Kind), how many, and the first few of them by name or
+// number. Notice ones do not keep it: turning it off does them (在招的职位
+// 一起下架).
+type FeatureBlock struct {
+	Kind   string   `json:"kind"`
+	Count  int      `json:"count"`
+	Items  []string `json:"items,omitempty"`
+	Notice bool     `json:"notice,omitempty"`
+}
+
+type featureDef struct {
+	Key   string
+	No    int // F1–F42 of §4
+	Group string
+	// Money: turning it off stops only what is new (GJ7, §16)
+	Money bool
+	// Later: switched from the second batch on (§17); until then the store
+	// has it wherever its kind of store does
+	Later bool
+	// For: which stores have it (GJ2), see featStore.has
+	For string
+	// Requires: turned on with it, and turned off only after it (GJ23)
+	Requires []string
+	// blocks are what is in use (GJ6, the 关掉前 of §4)
+	blocks func(ctx context.Context, q Querier, branchID int64) ([]FeatureBlock, error)
+	// onCheck refuses to turn it on
+	onCheck func(ctx context.Context, q Querier, branchID int64) error
+	// on and off run in the switch's transaction
+	on, off func(a *App, ctx context.Context, tx pgx.Tx, branchID int64, actor Actor) error
+	// hqKey: the head office's setting of it (设置下发) locks it
+	hqKey string
+}
+
+// featureCatalog is every feature, in the order of the page (§4).
+var featureCatalog = []featureDef{
+	// 点单和订单
+	{Key: "platform", No: 1, Group: "order", For: "goods", blocks: platformOrdersOpen},
+	{Key: "queue", No: 2, Group: "order", For: "goods_services", blocks: queueWaiting},
+	{Key: "kitchen_plus", No: 3, Group: "order", For: "goods", blocks: stationsActive},
+	{Key: "scheduled", No: 4, Group: "order", For: "goods"},
+	{Key: "baskets", No: 5, Group: "order", For: "goods"},
+	{Key: "voids_log", No: 36, Group: "order", For: "goods"},
+	{Key: "stats", No: 37, Group: "order", For: "any"},
+	// 配送
+	{Key: "dispatch", No: 6, Group: "delivery", For: "delivery"},
+	{Key: "handoff_check", No: 7, Group: "delivery", For: "goods_delivery", hqKey: "handoff_check", on: tellCheckRiders, off: tellCheckRiders},
+	{Key: "rider_chat", No: 8, Group: "delivery", For: "rider"},
+	{Key: "delivery_stats", No: 9, Group: "delivery", For: "goods_delivery"},
+	{Key: "riders", No: 38, Group: "delivery", For: "delivery"},
+	// 员工
+	{Key: "training", No: 10, Group: "staff", For: "any", blocks: examsRunning},
+	{Key: "checklists", No: 11, Group: "staff", For: "any"},
+	{Key: "rota", No: 12, Group: "staff", For: "any"},
+	{Key: "requests", No: 13, Group: "staff", For: "any", Money: true, Later: true},
+	{Key: "work_shifts", No: 14, Group: "staff", For: "any", Money: true, Later: true},
+	{Key: "hiring", No: 15, Group: "staff", For: "any", blocks: jobsHiring, off: closeStoreJobs},
+	{Key: "commission", No: 16, Group: "staff", For: "services", Money: true, Later: true},
+	{Key: "attendance", No: 39, Group: "staff", For: "any"},
+	{Key: "roles", No: 40, Group: "staff", For: "any", blocks: rolesChanged},
+	// 库存
+	{Key: "stock", No: 17, Group: "stock", For: "any", blocks: stockOpen, on: stockOn},
+	// 会员和营销
+	{Key: "members", No: 41, Group: "members", For: "members"},
+	{Key: "promos", No: 42, Group: "members", For: "any", Money: true, Later: true},
+	{Key: "stored", No: 18, Group: "members", For: "goods_services", Money: true, Later: true, Requires: []string{"members"}},
+	{Key: "packs", No: 19, Group: "members", For: "services", Money: true, Later: true, Requires: []string{"members"}},
+	{Key: "store_credit", No: 20, Group: "members", For: "any", Money: true, Later: true},
+	{Key: "item_promos", No: 21, Group: "members", For: "goods", Money: true, Later: true},
+	{Key: "card_sends", No: 22, Group: "members", For: "any", Requires: []string{"members"}, blocks: cardSendsGoing},
+	{Key: "groups", No: 23, Group: "members", For: "any", blocks: groupsActive},
+	{Key: "group_runs", No: 24, Group: "members", For: "goods", Money: true, Later: true},
+	{Key: "tg", No: 25, Group: "members", For: "any", Money: true, Later: true},
+	// 广场
+	{Key: "posts", No: 26, Group: "plaza", For: "any"},
+	{Key: "meetups", No: 27, Group: "plaza", For: "any", blocks: meetupsGoing},
+	{Key: "yp", No: 28, Group: "plaza", For: "any"},
+	{Key: "homes", No: 29, Group: "plaza", For: "any", blocks: homesListed},
+	{Key: "meet_spot", No: 30, Group: "plaza", For: "any", onCheck: meetSpotPlaced},
+	// 店铺和接入
+	{Key: "decor", No: 31, Group: "store", For: "any"},
+	{Key: "site_link", No: 32, Group: "store", For: "any", blocks: domainsInUse},
+	{Key: "brands", No: 33, Group: "store", For: "any", blocks: brandsActive},
+	{Key: "assistant", No: 34, Group: "store", For: "any"},
+	{Key: "open_api", No: 35, Group: "store", For: "any", blocks: keysLive},
+}
+
+func featureOf(key string) (featureDef, bool) {
+	i := slices.IndexFunc(featureCatalog, func(d featureDef) bool { return d.Key == key })
+	if i < 0 {
+		return featureDef{}, false
+	}
+	return featureCatalog[i], true
+}
+
+// switchableKeys are the features a store switches now.
+func switchableKeys() []string {
+	out := []string{}
+	for _, d := range featureCatalog {
+		if !d.Later {
+			out = append(out, d.Key)
+		}
+	}
+	return out
+}
+
+// featStore is what a store is, for which features it has (GJ2).
+type featStore struct {
+	goods, services, parcel, goodsDelivery, home bool
+	// slim: it only hires or lists homes, and has no features (GJ20)
+	slim bool
+}
+
+func featStoreOf(modes []string) featStore {
+	b := Branch{ServiceModes: modes}
+	s := featStore{slim: slices.Contains(modes, "hire") || slices.Contains(modes, "homes")}
+	if s.slim {
+		return s
+	}
+	s.goods, s.services, s.parcel, s.home = b.SellsGoods(), b.SellsServices(), b.SellsParcel(), b.SellsHome()
+	// a store that never said how it sells sells goods, delivered too
+	s.goodsDelivery = s.goods && (len(modes) == 0 || slices.Contains(modes, "delivery"))
+	return s
+}
+
+// has says the store has a feature that is for these stores.
+func (s featStore) has(def featureDef) bool {
+	if s.slim {
+		return false
+	}
+	switch def.For {
+	case "goods":
+		return s.goods
+	case "services":
+		return s.services
+	case "goods_services":
+		return s.goods || s.services
+	case "goods_delivery":
+		return s.goodsDelivery
+	case "delivery":
+		// one that only sends parcels brings boxes to the door with its riders
+		return s.goodsDelivery || s.parcel
+	case "rider":
+		// customers talk to the one on the way to their home as to a rider
+		return s.goodsDelivery || s.home
+	case "members":
+		// a parcel store's members are its customers' marks: always there
+		return (s.goods || s.services) && !s.parcel
+	}
+	return true
+}
+
+// RoleFeatures is a store's features for its back office (§14): the pages of
+// those in Off are hidden; On and Total count them for the menu's
+// "＋ 进阶功能 3/40".
+type RoleFeatures struct {
+	Off   []string `json:"off"`
+	On    int      `json:"on"`
+	Total int      `json:"total"`
+}
+
+// roleFeatures makes a role's RoleFeatures from the switchable features that
+// are off in the store (off) and how it sells; nil for one that only hires or
+// lists homes (GJ20).
+func roleFeatures(modes []string, off []string) *RoleFeatures {
+	st := featStoreOf(modes)
+	if st.slim {
+		return nil
+	}
+	out := &RoleFeatures{Off: []string{}}
+	for _, d := range featureCatalog {
+		if d.Later || !st.has(d) {
+			continue
+		}
+		out.Total++
+		if slices.Contains(off, d.Key) {
+			out.Off = append(out.Off, d.Key)
+		} else {
+			out.On++
+		}
+	}
+	return out
+}
+
+// FeatureState is one line of the 进阶功能 page.
+type FeatureState struct {
+	Key      string   `json:"key"`
+	No       int      `json:"no"`
+	Group    string   `json:"group"`
+	Money    bool     `json:"money,omitempty"`
+	Requires []string `json:"requires,omitempty"`
+	On       bool     `json:"on"`
+	// Locked: the head office set it (GJ16)
+	Locked bool `json:"locked,omitempty"`
+	// Source: who switched it last (owner, hq, platform, combo; system when
+	// it came from an old switch); empty when nobody did
+	Source    string     `json:"source,omitempty"`
+	ChangedAt *time.Time `json:"changed_at,omitempty"`
+	ChangedBy string     `json:"changed_by,omitempty"`
+}
+
+// FeatureLogRow is one switch (GJ17).
+type FeatureLogRow struct {
+	Feature string    `json:"feature"`
+	On      bool      `json:"on"`
+	Source  string    `json:"source"`
+	By      string    `json:"by"`
+	At      time.Time `json:"at"`
+}
+
+// Features is the 进阶功能 page (§5).
+type Features struct {
+	Groups   []string        `json:"groups"`
+	Features []FeatureState  `json:"features"`
+	On       int             `json:"on"`
+	Total    int             `json:"total"`
+	Log      []FeatureLogRow `json:"log"`
+}
+
+var errFeatureLocked = Err(http.StatusConflict, "FEATURE_LOCKED", "the head office set this feature for its stores")
+
+// featStoreAt reads how a store sells.
+func featStoreAt(ctx context.Context, q Querier, branchID int64) (featStore, error) {
+	var modes []string
+	err := q.QueryRow(ctx, `SELECT service_modes FROM branches WHERE id=$1 AND deleted_at IS NULL`, branchID).Scan(&modes)
+	if isNoRows(err) {
+		return featStore{}, ErrNotFound
+	}
+	return featStoreOf(modes), err
+}
+
+// FeaturesOf is the store's 进阶功能 page.
+func (a *App) FeaturesOf(ctx context.Context, branchID int64) (*Features, error) {
+	st, err := featStoreAt(ctx, a.DB, branchID)
+	if err != nil {
+		return nil, err
+	}
+	out := &Features{Groups: []string{}, Features: []FeatureState{}, Log: []FeatureLogRow{}}
+	keys := []string{}
+	for _, d := range featureCatalog {
+		if !d.Later && st.has(d) {
+			keys = append(keys, d.Key)
+		}
+	}
+	states := map[string]FeatureState{}
+	if err := rowsEach(ctx, a.DB, `SELECT k, feature_on($1, k), COALESCE(f.locked, false), COALESCE(f.source, ''), f.changed_at,
+		COALESCE(u.display_name, '')
+		FROM unnest($2::text[]) k LEFT JOIN branch_features f ON f.branch_id = $1 AND f.feature = k
+		LEFT JOIN users u ON u.id = f.changed_by`, []any{branchID, keys}, func(r pgx.Rows) error {
+		var s FeatureState
+		if err := r.Scan(&s.Key, &s.On, &s.Locked, &s.Source, &s.ChangedAt, &s.ChangedBy); err != nil {
+			return err
+		}
+		states[s.Key] = s
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	for _, d := range featureCatalog {
+		s, ok := states[d.Key]
+		if !ok {
+			continue
+		}
+		s.No, s.Group, s.Money = d.No, d.Group, d.Money
+		for _, r := range d.Requires {
+			if rd, _ := featureOf(r); !rd.Later && st.has(rd) {
+				s.Requires = append(s.Requires, r)
+			}
+		}
+		out.Features = append(out.Features, s)
+		out.Total++
+		if s.On {
+			out.On++
+		}
+		if !slices.Contains(out.Groups, d.Group) {
+			out.Groups = append(out.Groups, d.Group)
+		}
+	}
+	slices.SortStableFunc(out.Groups, func(x, y string) int {
+		return slices.Index(featureGroups, x) - slices.Index(featureGroups, y)
+	})
+	if err := rowsEach(ctx, a.DB, `SELECT l.feature, l.enabled, l.source, COALESCE(u.display_name, ''), l.created_at
+		FROM branch_feature_log l LEFT JOIN users u ON u.id = l.actor_id
+		WHERE l.branch_id = $1 ORDER BY l.id DESC LIMIT 50`, []any{branchID}, func(r pgx.Rows) error {
+		var l FeatureLogRow
+		if err := r.Scan(&l.Feature, &l.On, &l.Source, &l.By, &l.At); err != nil {
+			return err
+		}
+		out.Log = append(out.Log, l)
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// FeatureCheck is what turning a feature off would meet (§7): the features
+// on that need it (GJ23) and what is in use (GJ6).
+type FeatureCheck struct {
+	NeededBy []string       `json:"needed_by"`
+	Blocks   []FeatureBlock `json:"blocks"`
+}
+
+// Stops says something keeps the feature on.
+func (c *FeatureCheck) Stops() bool {
+	return len(c.NeededBy) > 0 || slices.ContainsFunc(c.Blocks, func(b FeatureBlock) bool { return !b.Notice })
+}
+
+// FeatureOffCheck is what the card of turning a feature off lists (图 04).
+func (a *App) FeatureOffCheck(ctx context.Context, branchID int64, key string) (*FeatureCheck, error) {
+	def, st, err := switchable(ctx, a.DB, branchID, key)
+	if err != nil {
+		return nil, err
+	}
+	return offCheck(ctx, a.DB, branchID, def, st)
+}
+
+func switchable(ctx context.Context, q Querier, branchID int64, key string) (featureDef, featStore, error) {
+	def, ok := featureOf(key)
+	if !ok || def.Later {
+		return def, featStore{}, ErrNotFound
+	}
+	st, err := featStoreAt(ctx, q, branchID)
+	if err != nil {
+		return def, st, err
+	}
+	if !st.has(def) {
+		return def, st, ErrNotFound
+	}
+	return def, st, nil
+}
+
+func offCheck(ctx context.Context, q Querier, branchID int64, def featureDef, st featStore) (*FeatureCheck, error) {
+	out := &FeatureCheck{NeededBy: []string{}, Blocks: []FeatureBlock{}}
+	for _, d := range featureCatalog {
+		if d.Later || !st.has(d) || !slices.Contains(d.Requires, def.Key) {
+			continue
+		}
+		on, err := featureOn(ctx, q, branchID, d.Key)
+		if err != nil {
+			return nil, err
+		}
+		if on {
+			out.NeededBy = append(out.NeededBy, d.Key)
+		}
+	}
+	if def.blocks != nil {
+		bs, err := def.blocks(ctx, q, branchID)
+		if err != nil {
+			return nil, err
+		}
+		for _, b := range bs {
+			if b.Count > 0 {
+				out.Blocks = append(out.Blocks, b)
+			}
+		}
+	}
+	return out, nil
+}
+
+// featureOn says whether the store has the feature now.
+func featureOn(ctx context.Context, q Querier, branchID int64, key string) (bool, error) {
+	var on bool
+	err := q.QueryRow(ctx, `SELECT feature_on($1, $2)`, branchID, key).Scan(&on)
+	return on, err
+}
+
+// SetFeature is the owner's switch on the 进阶功能 page (GJ3): turned on,
+// what it needs is turned on with it (GJ23); turned off, it waits for what
+// needs it and for what is in use (409 FEATURE_NEEDED, FEATURE_IN_USE with
+// the FeatureCheck in details).
+func (a *App) SetFeature(ctx context.Context, u *User, branchID int64, key string, on bool) (*Features, error) {
+	if _, _, err := switchable(ctx, a.DB, branchID, key); err != nil {
+		return nil, err
+	}
+	if err := a.inTx(ctx, func(tx pgx.Tx) error {
+		return a.switchFeature(ctx, tx, branchID, key, on, u.ID, "owner")
+	}); err != nil {
+		return nil, err
+	}
+	return a.FeaturesOf(ctx, branchID)
+}
+
+// switchFeature turns a feature of the store on or off in the caller's
+// transaction, with what it needs (on) and after what needs it (off).
+// Nothing is done when it is so already.
+func (a *App) switchFeature(ctx context.Context, tx pgx.Tx, branchID int64, key string, on bool, actorID int64, source string) error {
+	def, st, err := switchable(ctx, tx, branchID, key)
+	if err != nil {
+		return err
+	}
+	if on {
+		for _, r := range def.Requires {
+			if rd, _ := featureOf(r); rd.Later || !st.has(rd) {
+				continue
+			}
+			if err := a.switchFeature(ctx, tx, branchID, r, true, actorID, source); err != nil {
+				return err
+			}
+		}
+	}
+	// one switch of a store at a time, so that what is checked holds
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('branch_features:' || $1::bigint::text, 0))`, branchID); err != nil {
+		return err
+	}
+	var now, locked bool
+	if err := tx.QueryRow(ctx, `SELECT feature_on($1, $2), COALESCE((SELECT locked FROM branch_features WHERE branch_id=$1 AND feature=$2), false)`,
+		branchID, key).Scan(&now, &locked); err != nil {
+		return err
+	}
+	if now == on {
+		return nil
+	}
+	if locked && source != "hq" {
+		return errFeatureLocked
+	}
+	if def.hqKey != "" && source != "hq" {
+		if err := checkHQLocks(ctx, tx, branchID, map[string]SettingValue{def.hqKey: {On: ptr(on)}}); err != nil {
+			return err
+		}
+	}
+	actor := featureActor(actorID)
+	if on {
+		if def.onCheck != nil {
+			if err := def.onCheck(ctx, tx, branchID); err != nil {
+				return err
+			}
+		}
+	} else {
+		c, err := offCheck(ctx, tx, branchID, def, st)
+		if err != nil {
+			return err
+		}
+		if len(c.NeededBy) > 0 {
+			return ErrD(http.StatusConflict, "FEATURE_NEEDED", "turn off first the features that need it", c)
+		}
+		if c.Stops() {
+			return ErrD(http.StatusConflict, "FEATURE_IN_USE", "finish first what is in use", c)
+		}
+		if def.off != nil {
+			if err := def.off(a, ctx, tx, branchID, actor); err != nil {
+				return err
+			}
+		}
+	}
+	if err := writeFeature(ctx, tx, branchID, key, on, actorID, source); err != nil {
+		return err
+	}
+	if on && def.on != nil {
+		return def.on(a, ctx, tx, branchID, actor)
+	}
+	return nil
+}
+
+func featureActor(actorID int64) Actor {
+	if actorID == 0 {
+		return Actor{Type: "system"}
+	}
+	return Actor{Type: "staff", ID: actorID}
+}
+
+// writeFeature keeps that the store has the feature on or off, with its
+// record (GJ17). It checks nothing: switchFeature does, and the head office's
+// hand-down of the check of 3 digits, which its page locks.
+func writeFeature(ctx context.Context, tx pgx.Tx, branchID int64, key string, on bool, actorID int64, source string) error {
+	if _, err := tx.Exec(ctx, `INSERT INTO branch_features (branch_id, feature, enabled, changed_by, changed_at, source)
+		VALUES ($1, $2, $3, NULLIF($4::bigint, 0), now(), $5)
+		ON CONFLICT (branch_id, feature) DO UPDATE SET enabled = EXCLUDED.enabled, changed_by = EXCLUDED.changed_by,
+			changed_at = now(), source = EXCLUDED.source`, branchID, key, on, actorID, source); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO branch_feature_log (branch_id, feature, enabled, actor_id, source)
+		VALUES ($1, $2, $3, NULLIF($4::bigint, 0), $5)`, branchID, key, on, actorID, source); err != nil {
+		return err
+	}
+	action := "feature.off"
+	if on {
+		action = "feature.on"
+	}
+	if err := audit(ctx, tx, branchID, 0, featureActor(actorID), action, map[string]any{"feature": key, "source": source}); err != nil {
+		return err
+	}
+	// open back offices and workbenches read their menus again (GJ5)
+	return notify(ctx, tx, Event{BranchID: branchID, ReauthAll: true})
+}
+
+// the riders with orders at the counter show or hide the box of 3 digits
+func tellCheckRiders(_ *App, ctx context.Context, tx pgx.Tx, branchID int64, _ Actor) error {
+	return tellHandoffRiders(ctx, tx, branchID)
+}
+
+// ---- what is in use (GJ6) ----
+
+// countItems reads a count and the first five names of a list.
+func countItems(ctx context.Context, q Querier, kind, sql string, args ...any) ([]FeatureBlock, error) {
+	b := FeatureBlock{Kind: kind}
+	if err := q.QueryRow(ctx, `SELECT count(*), COALESCE((array_agg(x))[1:5], '{}') FROM (`+sql+`) t(x)`, args...).
+		Scan(&b.Count, &b.Items); err != nil {
+		return nil, err
+	}
+	return []FeatureBlock{b}, nil
+}
+
+// the platform orders entered these two days that are not done
+func platformOrdersOpen(ctx context.Context, q Querier, branchID int64) ([]FeatureBlock, error) {
+	return countItems(ctx, q, "platform_orders", `SELECT o.public_no FROM orders o WHERE o.branch_id = $1 AND o.platform_id IS NOT NULL
+		AND o.deleted_at IS NULL AND o.acceptance_status NOT IN ('rejected', 'cancelled')
+		AND o.fulfillment_status NOT IN ('delivered', 'picked_up', 'dined') AND o.created_at > now() - interval '2 days'
+		ORDER BY o.id`, branchID)
+}
+
+// the numbers waiting or called today
+func queueWaiting(ctx context.Context, q Querier, branchID int64) ([]FeatureBlock, error) {
+	return countItems(ctx, q, "queue_waiting", `SELECT letter || seq FROM queue_tickets WHERE branch_id = $1
+		AND biz_date = branch_biz_day($1, now()) AND status IN ('waiting', 'called') ORDER BY id`, branchID)
+}
+
+// the kitchen stations still in use
+func stationsActive(ctx context.Context, q Querier, branchID int64) ([]FeatureBlock, error) {
+	return countItems(ctx, q, "stations_active", `SELECT name FROM kitchen_stations WHERE branch_id = $1 AND active ORDER BY sort, id`, branchID)
+}
+
+// the exams someone is sitting now
+func examsRunning(ctx context.Context, q Querier, branchID int64) ([]FeatureBlock, error) {
+	return countItems(ctx, q, "exams_running", `SELECT e.title FROM training_exam_tries t JOIN training_exams e ON e.id = t.exam_id
+		WHERE e.branch_id = $1 AND t.submitted_at IS NULL AND t.deadline > now() ORDER BY t.id`, branchID)
+}
+
+// the store's jobs hiring: turning 招聘 off closes them (a notice)
+func jobsHiring(ctx context.Context, q Querier, branchID int64) ([]FeatureBlock, error) {
+	bs, err := countItems(ctx, q, "jobs_hiring", `SELECT title FROM hire_posts WHERE branch_id = $1 AND customer_id IS NULL
+		AND phase = 'open' AND status IN ('pending', 'published') ORDER BY id`, branchID)
+	for i := range bs {
+		bs[i].Notice = true
+	}
+	return bs, err
+}
+
+// closeStoreJobs closes the store's jobs hiring, as 停招 on each does.
+func closeStoreJobs(a *App, ctx context.Context, tx pgx.Tx, branchID int64, actor Actor) error {
+	var ids []int64
+	if err := rowsEach(ctx, tx, `SELECT id FROM hire_posts WHERE branch_id = $1 AND customer_id IS NULL AND phase = 'open'
+		AND status IN ('pending', 'published') ORDER BY id FOR UPDATE`, []any{branchID}, func(r pgx.Rows) error {
+		var id int64
+		if err := r.Scan(&id); err != nil {
+			return err
+		}
+		ids = append(ids, id)
+		return nil
+	}); err != nil || len(ids) == 0 {
+		return err
+	}
+	rules, err := a.channelRules(ctx)
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if _, err := tx.Exec(ctx, `UPDATE hire_posts SET phase = 'closed', closed_at = now(), updated_at = now() WHERE id = $1`, id); err != nil {
+			return err
+		}
+		if err := a.closeApplications(ctx, tx, rules, id); err != nil {
+			return err
+		}
+		if err := audit(ctx, tx, branchID, 0, actor, "hire.phase", map[string]any{"job_id": id, "phase": "closed", "why": "feature_off"}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// the roles whose permissions the owner changed: turned off, the page is
+// hidden, so they go back to the defaults first (F40)
+func rolesChanged(ctx context.Context, q Querier, branchID int64) ([]FeatureBlock, error) {
+	conf, err := branchPerms(ctx, q, []int64{branchID})
+	if err != nil {
+		return nil, err
+	}
+	b := FeatureBlock{Kind: "roles_changed", Items: []string{}}
+	for _, role := range []string{"manager", "cashier"} {
+		if p, ok := conf[permRow{branchID, role}]; ok && !slices.Equal(p, normalizePerms(role, DefaultPerms(role))) {
+			b.Count++
+			b.Items = append(b.Items, role)
+		}
+	}
+	return []FeatureBlock{b}, nil
+}
+
+// the counts going round and the transfers not taken in (F17)
+func stockOpen(ctx context.Context, q Querier, branchID int64) ([]FeatureBlock, error) {
+	out := []FeatureBlock{}
+	for _, k := range []struct{ kind, doc, where string }{
+		{"stock_counts", "count", `branch_id = $1 AND kind = 'count' AND status IN ('counting', 'submitted')`},
+		{"stock_transfers", "transfer", `$1 IN (branch_id, other_branch) AND kind = 'transfer' AND status = 'sent'`},
+	} {
+		b := FeatureBlock{Kind: k.kind, Items: []string{}}
+		if err := rowsEach(ctx, q, `SELECT seq FROM stock_docs WHERE `+k.where+` ORDER BY id`, []any{branchID}, func(r pgx.Rows) error {
+			var seq int
+			if err := r.Scan(&seq); err != nil {
+				return err
+			}
+			b.Count++
+			if len(b.Items) < 5 {
+				b.Items = append(b.Items, docNo(k.doc, seq))
+			}
+			return nil
+		}); err != nil {
+			return nil, err
+		}
+		out = append(out, b)
+	}
+	return out, nil
+}
+
+// stockOn: inventory from now (the day's report and the to-do count from
+// here), with the starter stock items the first time (§19) and the head
+// office's recipes (§7.7).
+func stockOn(a *App, ctx context.Context, tx pgx.Tx, branchID int64, actor Actor) error {
+	if _, err := tx.Exec(ctx, `INSERT INTO inventory_settings (branch_id, enabled_at, updated_by) VALUES ($1, now(), NULLIF($2::bigint, 0))
+		ON CONFLICT (branch_id) DO UPDATE SET enabled_at = now(), updated_by = EXCLUDED.updated_by, updated_at = now()`,
+		branchID, actor.ID); err != nil {
+		return err
+	}
+	if err := a.stockStarter(ctx, tx, branchID, actor); err != nil {
+		return err
+	}
+	return hqRecipesBack(ctx, tx, branchID)
+}
+
+// the card sends still going (F22)
+func cardSendsGoing(ctx context.Context, q Querier, branchID int64) ([]FeatureBlock, error) {
+	return countItems(ctx, q, "card_sends", `SELECT to_char(created_at, 'MM-DD HH24:MI') FROM card_sends WHERE branch_id = $1
+		AND status IN ('sending', 'paused') ORDER BY id`, branchID)
+}
+
+// the customer groups not dissolved (F23)
+func groupsActive(ctx context.Context, q Querier, branchID int64) ([]FeatureBlock, error) {
+	return countItems(ctx, q, "groups_active", `SELECT name FROM chat_groups WHERE branch_id = $1 AND status = 'active' ORDER BY id`, branchID)
+}
+
+// the store's meetups not over (F27)
+func meetupsGoing(ctx context.Context, q Querier, branchID int64) ([]FeatureBlock, error) {
+	return countItems(ctx, q, "meetups_going", `SELECT title FROM meetups WHERE host_kind = 'brand' AND branch_id = $1
+		AND status IN ('open', 'on') ORDER BY id`, branchID)
+}
+
+// the store's homes listed (F29)
+func homesListed(ctx context.Context, q Querier, branchID int64) ([]FeatureBlock, error) {
+	return countItems(ctx, q, "homes_listed", `SELECT code FROM house_listings WHERE branch_id = $1 AND customer_id IS NULL
+		AND status IN ('pending', 'published') ORDER BY id`, branchID)
+}
+
+// the store's own domains and those being bought (F32)
+func domainsInUse(ctx context.Context, q Querier, branchID int64) ([]FeatureBlock, error) {
+	return countItems(ctx, q, "domains", `SELECT domain FROM branch_domains WHERE branch_id = $1
+		AND status NOT IN ('failed', 'rejected') ORDER BY id`, branchID)
+}
+
+// the brands besides the main one still in use (F33)
+func brandsActive(ctx context.Context, q Querier, branchID int64) ([]FeatureBlock, error) {
+	return countItems(ctx, q, "brands_active", `SELECT name FROM brands WHERE branch_id = $1 AND NOT is_main AND status = 'active'
+		ORDER BY sort, id`, branchID)
+}
+
+// the keys that reach the store and work (F35)
+func keysLive(ctx context.Context, q Querier, branchID int64) ([]FeatureBlock, error) {
+	return countItems(ctx, q, "keys_live", `SELECT k.name FROM api_keys k JOIN branches b ON b.merchant_id = k.merchant_id
+		WHERE b.id = $1 AND k.revoked_at IS NULL AND k.paused_at IS NULL AND (k.expires_at IS NULL OR k.expires_at > now())
+		AND (k.all_branches OR $1 = ANY (k.branch_ids)) ORDER BY k.id`, branchID)
+}
+
+// a store is a place to meet only where it is on the map (F30)
+func meetSpotPlaced(ctx context.Context, q Querier, branchID int64) error {
+	var placed bool
+	if err := q.QueryRow(ctx, `SELECT lat IS NOT NULL AND lng IS NOT NULL FROM branches WHERE id=$1`, branchID).Scan(&placed); err != nil {
+		return err
+	}
+	if !placed {
+		return errMeetSpotPlace
+	}
+	return nil
+}
+
+// stockStores are the stores that keep stock, for the jobs that go over them
+// (GJ19): 库存's old switch was off by default, so only a store that turned
+// it on has it (as feature_on says).
+const stockStores = `(SELECT f.branch_id FROM branch_features f WHERE f.feature = 'stock' AND f.enabled)`
