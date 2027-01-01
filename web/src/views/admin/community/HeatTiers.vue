@@ -28,9 +28,10 @@ function add() {
   const last = props.tiers[props.tiers.length - 1]
   if (!last) { props.tiers.push({ scope: 'km', km: 100, heat: 100, people: 10, gate: 'auto' }); return }
   const scope: HeatScope = last.scope === 'km' ? 'country' : 'world'
-  const start = last.auto
-    ? { auto: true, pct: Math.max(1, Math.floor((last.pct ?? 2) / 2)), floor: (last.floor ?? 50) * 2 }
-    : { heat: (last.heat ?? 50) * 2 }
+  // the night's share is half of the last one's; of 1% there is no half, and it starts at a heat
+  const pct = Math.floor((last.pct ?? 2) / 2)
+  const start = last.auto && pct >= 1 ? { auto: true, pct, floor: (last.floor ?? 50) * 2 }
+    : { heat: ((last.auto ? last.floor : last.heat) ?? 50) * 2 }
   props.tiers.push({ scope, ...start, people: (last.people || 5) * 2, gate: 'review' })
 }
 function setScope(i: number, scope: HeatScope) {
@@ -49,6 +50,8 @@ function setAuto(i: number, auto: boolean) {
 // a tier reaches further than the one before: only another distance may
 // follow a distance (the server refuses 全国 after 全国, review bea0966 F30b-21)
 const shut = (i: number, scope: HeatScope) => i > 0 && (rank(scope) < rank(props.tiers[i - 1].scope) || (scope !== 'km' && scope === props.tiers[i - 1].scope))
+// no share is left for it under the one above
+const noAuto = (i: number) => !props.tiers[i].auto && autoPct(props.tiers, i) < 1
 const lastWorld = () => props.tiers[props.tiers.length - 1]?.scope === 'world'
 </script>
 
@@ -72,7 +75,7 @@ const lastWorld = () => props.tiers[props.tiers.length - 1]?.scope === 'world'
           <td>
             <div class="cell">
               <select :value="x.auto ? 'auto' : 'fixed'" :data-testid="`${tid}-start-${i}`" @change="setAuto(i, ($event.target as HTMLSelectElement).value === 'auto')">
-                <option value="auto">{{ t('cy.ht.st.auto') }}</option><option value="fixed">{{ t('cy.ht.st.fixed') }}</option>
+                <option value="auto" :disabled="noAuto(i)">{{ noAuto(i) ? t('cy.ht.st.auto_none') : t('cy.ht.st.auto') }}</option><option value="fixed">{{ t('cy.ht.st.fixed') }}</option>
               </select>
               <template v-if="x.auto">
                 <span>{{ t('cy.ht.t_pct') }}</span><input v-model.number="x.pct" type="number" class="narrow" :class="{ blank: badTier(x, 'pct') }" :min="TIER_RANGE.pct[0]" :max="TIER_RANGE.pct[1]" :data-testid="`${tid}-pct-${i}`" /><span>%</span>

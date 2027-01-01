@@ -25367,5 +25367,6 @@
  "ks.e.state":"Cette commande vient de changer et a été rechargée : regardez-la puis touchez",
  "ks.e.items":"Des articles ne sont pas encore prêts : n'emballez pas",
  "ks.e.perm":"Votre compte ne permet pas cela : voyez le responsable",
- "ks.e.other":"Échec ({code}) : réessayez"
+ "ks.e.other":"Échec ({code}) : réessayez",
+ "fy.ck.moved":"Enregistré. Le logement est maintenant ailleurs : les papiers envoyés et la marque ne comptent plus, renvoyez-les"
 }

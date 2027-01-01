@@ -351,7 +351,7 @@ func TestYpGuards(t *testing.T) {
 		t.Fatalf("own at once: %v", err)
 	}
 	newbie := pal(t)
-	q, err := testApp.YpQuotaOf(ctx, newbie, "")
+	q, err := testApp.YpQuotaOf(ctx, newbie, "", nil)
 	noErr(t, err)
 	if !q.Newbie || q.Max != 1 || !q.NeedNotes {
 		t.Fatalf("a new account: %+v", q)
@@ -460,7 +460,7 @@ func TestYpAdmin(t *testing.T) {
 	if _, err := c.ypShop(t, who, nil); ypCode(t, err) != "YP_BLOCKED" {
 		t.Fatalf("kept from listing: %v", err)
 	}
-	q, err := testApp.YpQuotaOf(ctx, who, "")
+	q, err := testApp.YpQuotaOf(ctx, who, "", nil)
 	noErr(t, err)
 	if q.Why != "blocked" || q.BlockedUntil == nil {
 		t.Fatalf("its quota: %+v", q)

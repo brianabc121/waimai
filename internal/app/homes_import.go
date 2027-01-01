@@ -116,6 +116,10 @@ var (
 	housePointRe = regexp.MustCompile(`(?:^|[^\d.\-])(-?\d{1,2}\.\d{3,})\s*,\s*(-?\d{1,3}\.\d{3,})(?:$|[^\d.]|\.(?:$|\D))`)
 	// a sum: figures, then 万, k or m, then at most the money's name. Any
 	// other word after it ("45000 monthly", "5%") makes it no sum (B51b-1)
+	// its thousands apart by dots, as Vietnam and Indonesia write: 15.000.000.
+	// One dot and three figures ("45.000") is forty-five or forty-five thousand
+	houseDotsRe   = regexp.MustCompile(`\d{1,3}(?:\.\d{3}){2,}`)
+	houseDotRe    = regexp.MustCompile(`^\d{1,3}\.\d{3}$`)
 	houseAmountRe = regexp.MustCompile(`^[^\d.\-+%]{0,6}(\d[\d,]*(?:\.\d+)?|\.\d+)\s*(万|k|m)?\s*(?:php|pesos?|比索|元|块|usd|dollars?|美元|₱|\$)?\.?$`)
 	// months of rent: "1个月", "1个月租金", "1.5 months rent", "one month's rent"
 	houseMonthsRe   = regexp.MustCompile(`^(\d+(?:\.\d+)?|半|一|两|二|三|half a|one|two|three)\s*(?:个月|月|months?|mos?\.?)(?:'s|’s|')?\s*(?:的)?(?:月租|租金|房租|(?:of )?(?:the )?rent)?$`)
@@ -688,9 +692,15 @@ func bareNumber(s string, units ...string) string {
 // "1850万" (ten thousands), "4.5k", "18.5m"; in minor units. With other
 // words after the figures it is no price: which one they mean is a guess
 // (review bea0966 B51b-1: the m of "45000 monthly" was read as a million).
+// "15.000.000" is fifteen million; "45.000" is not read, and the row says so
+// (review 1184f67 B51a-15: it was listed at 45).
 func houseAmount(s string) (int64, bool) {
-	m := houseAmountRe.FindStringSubmatch(strings.ToLower(strings.Join(strings.Fields(halfWidth(s)), " ")))
-	if m == nil {
+	s = strings.ToLower(strings.Join(strings.Fields(halfWidth(s)), " "))
+	if !strings.Contains(s, ",") {
+		s = houseDotsRe.ReplaceAllStringFunc(s, func(x string) string { return strings.ReplaceAll(x, ".", "") })
+	}
+	m := houseAmountRe.FindStringSubmatch(s)
+	if m == nil || m[2] == "" && houseDotRe.MatchString(m[1]) {
 		return 0, false
 	}
 	mul := map[string]float64{"": 1, "万": 1e4, "k": 1e3, "m": 1e6}[m[2]]

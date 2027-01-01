@@ -164,7 +164,7 @@ func (a *App) HouseSearches(ctx context.Context, customerID int64) ([]*HouseAler
 		return nil, err
 	}
 	for _, x := range list {
-		homes, err := a.houseAlertNew(ctx, customerID, x.Query.houseQuery(x.PlazaID), x.SeenAt)
+		homes, err := a.houseAlertNew(ctx, customerID, x.Query.houseQuery(x.PlazaID), x.SeenAt, time.Time{})
 		if err != nil {
 			return nil, err
 		}
@@ -173,11 +173,11 @@ func (a *App) HouseSearches(ctx context.Context, customerID int64) ([]*HouseAler
 	return list, nil
 }
 
-// houseAlertNew are the homes of a search first out after a time, the newest
-// first: all of them, not those on the channel's first page (review bea0966
+// houseAlertNew are the homes of a search first out after a time (and, when
+// there is one, not after until), the newest first: all of them, not those on the channel's first page (review bea0966
 // B51c-18: 45 new ones were told as 20).
-func (a *App) houseAlertNew(ctx context.Context, customerID int64, q HouseQuery, since time.Time) ([]*HouseCard, error) {
-	q.Viewer, q.since = customerID, since
+func (a *App) houseAlertNew(ctx context.Context, customerID int64, q HouseQuery, since, until time.Time) ([]*HouseCard, error) {
+	q.Viewer, q.since, q.until = customerID, since, until
 	s, err := a.houseSearch(ctx, &q, false)
 	if err != nil {
 		return nil, err
@@ -239,25 +239,21 @@ const houseAlertPage = 500
 
 // houseAlertRound tells the searches kept and the wants of homes new to
 // them (FY9, FY44), as if it were now: run with the homes' round. Each is
-// looked through up to the newest home there is (looked_at): what fits is
-// told, what does not is not read again for the same homes. seen_at is their
-// owner's, when they last opened it (SeeHouseSearch).
-func (a *App) houseAlertRound(ctx context.Context, now time.Time) (int, error) {
+// looked through up to a few minutes ago (looked_at): what fits is told, what
+// does not is not read again for the same homes. seen_at is their owner's,
+// when they last opened it (SeeHouseSearch).
+//
+// settle: a home's first_published_at is when its saving began, and it is
+// seen once that ends: of two saved at once the one begun first may be seen
+// last. Homes younger than settle are left for the next round, or the later
+// one was looked through and the other never told of (review 1184f67 B51a-10).
+func (a *App) houseAlertRound(ctx context.Context, now time.Time, settle time.Duration) (int, error) {
 	r, err := houseRules(ctx, a.DB)
 	if err != nil {
 		return 0, err
 	}
-	// the newest home of each country, read before anything is looked for:
-	// one out meanwhile is left for the next round
-	upto := map[string]time.Time{}
-	if err := rowsEach(ctx, a.DB, `SELECT country_code, max(first_published_at) FROM house_listings WHERE status='published' AND first_published_at IS NOT NULL GROUP BY 1`,
-		nil, func(r pgx.Rows) error {
-			var cc string
-			var at time.Time
-			err := r.Scan(&cc, &at)
-			upto[cc] = at
-			return err
-		}); err != nil {
+	var upto time.Time
+	if err := a.DB.QueryRow(ctx, `SELECT now() - $1::interval`, settle).Scan(&upto); err != nil {
 		return 0, err
 	}
 	n, err := a.houseSearchRound(ctx, now, r, upto)
@@ -285,7 +281,7 @@ func houseTellNow(now time.Time, r HouseRules, cc string, at LatLng, day *time.T
 // houseSearchRound tells the searches kept, those with a home of their
 // country first out since they were looked through, all of them page by page
 // (review bea0966 B51c-4: past 500 that nothing fitted, the rest never were).
-func (a *App) houseSearchRound(ctx context.Context, now time.Time, r HouseRules, upto map[string]time.Time) (int, error) {
+func (a *App) houseSearchRound(ctx context.Context, now time.Time, r HouseRules, upto time.Time) (int, error) {
 	type due struct {
 		id, customer, plaza int64
 		q                   HouseAlertQuery
@@ -301,7 +297,7 @@ func (a *App) houseSearchRound(ctx context.Context, now time.Time, r HouseRules,
 		rows, err := a.DB.Query(ctx, `SELECT a.id, a.customer_id, a.plaza_id, a.query, a.name, greatest(a.seen_at, a.looked_at), a.sent_day, a.sent_n
 			FROM house_alerts a JOIN plazas p ON p.id = a.plaza_id JOIN customers c ON c.id = a.customer_id AND c.closed_at IS NULL
 			WHERE a.id > $1 AND EXISTS (SELECT 1 FROM house_listings h WHERE h.status='published' AND h.country_code = p.country_code
-				AND h.first_published_at > greatest(a.seen_at, a.looked_at)) ORDER BY a.id LIMIT $2`, last, houseAlertPage)
+				AND h.first_published_at > greatest(a.seen_at, a.looked_at) AND h.first_published_at <= $3) ORDER BY a.id LIMIT $2`, last, houseAlertPage, upto)
 		if err != nil {
 			return n, err
 		}
@@ -331,12 +327,12 @@ func (a *App) houseSearchRound(ctx context.Context, now time.Time, r HouseRules,
 			if !ok {
 				continue
 			}
-			homes, err := a.houseAlertNew(ctx, d.customer, d.q.houseQuery(d.plaza), d.since)
+			homes, err := a.houseAlertNew(ctx, d.customer, d.q.houseQuery(d.plaza), d.since, upto)
 			if err != nil {
 				return n, err
 			}
 			if len(homes) == 0 {
-				if _, err := a.DB.Exec(ctx, `UPDATE house_alerts SET looked_at=greatest(looked_at, $2) WHERE id=$1`, d.id, upto[city.Country]); err != nil {
+				if _, err := a.DB.Exec(ctx, `UPDATE house_alerts SET looked_at=greatest(looked_at, $2) WHERE id=$1`, d.id, upto); err != nil {
 					return n, err
 				}
 				continue
@@ -347,8 +343,8 @@ func (a *App) houseSearchRound(ctx context.Context, now time.Time, r HouseRules,
 			}
 			link, told := fmt.Sprintf("/homes?alert=%d", d.id), false
 			err = a.inTx(ctx, func(tx pgx.Tx) error {
-				tag, err := tx.Exec(ctx, `UPDATE house_alerts SET looked_at=greatest(looked_at, $5, $6), sent_day=$2, sent_n=$3
-					WHERE id=$1 AND greatest(seen_at, looked_at)=$4`, d.id, today, sent, d.since, upto[city.Country], homes[0].FirstAt)
+				tag, err := tx.Exec(ctx, `UPDATE house_alerts SET looked_at=greatest(looked_at, $5), sent_day=$2, sent_n=$3
+					WHERE id=$1 AND greatest(seen_at, looked_at)=$4`, d.id, today, sent, d.since, upto)
 				if err != nil || tag.RowsAffected() == 0 {
 					return err
 				}
@@ -374,7 +370,7 @@ func (a *App) houseSearchRound(ctx context.Context, now time.Time, r HouseRules,
 
 // houseWantFitRound tells the wants still open of the new homes that fit
 // them (FY44), as houseSearchRound does the searches kept.
-func (a *App) houseWantFitRound(ctx context.Context, now time.Time, r HouseRules, upto map[string]time.Time) (int, error) {
+func (a *App) houseWantFitRound(ctx context.Context, now time.Time, r HouseRules, upto time.Time) (int, error) {
 	type want struct {
 		id, customer, plaza int64
 		code, deal, cc      string
@@ -391,8 +387,8 @@ func (a *App) houseWantFitRound(ctx context.Context, now time.Time, r HouseRules
 				greatest(w.seen_at, w.looked_at), w.sent_day, w.sent_n, w.country_code, w.lat, w.lng
 			FROM house_wants w JOIN customers c ON c.id = w.customer_id AND c.closed_at IS NULL
 			WHERE w.id > $1 AND `+houseWantLiveSQL+` AND w.plaza_id IS NOT NULL AND EXISTS (SELECT 1 FROM house_listings h WHERE h.status='published'
-				AND h.country_code = w.country_code AND h.deal = w.deal AND h.first_published_at > greatest(w.seen_at, w.looked_at)) ORDER BY w.id LIMIT $2`,
-			last, houseAlertPage)
+				AND h.country_code = w.country_code AND h.deal = w.deal AND h.first_published_at > greatest(w.seen_at, w.looked_at)
+				AND h.first_published_at <= $3) ORDER BY w.id LIMIT $2`, last, houseAlertPage, upto)
 		if err != nil {
 			return n, err
 		}
@@ -409,20 +405,20 @@ func (a *App) houseWantFitRound(ctx context.Context, now time.Time, r HouseRules
 			if !ok {
 				continue
 			}
-			homes, err := a.houseAlertNew(ctx, w.customer, houseWantQuery(w.plaza, w.deal, w.kinds, w.budget, w.beds), w.since)
+			homes, err := a.houseAlertNew(ctx, w.customer, houseWantQuery(w.plaza, w.deal, w.kinds, w.budget, w.beds), w.since, upto)
 			if err != nil {
 				return n, err
 			}
 			if len(homes) == 0 {
-				if _, err := a.DB.Exec(ctx, `UPDATE house_wants SET looked_at=greatest(looked_at, $2) WHERE id=$1`, w.id, upto[w.cc]); err != nil {
+				if _, err := a.DB.Exec(ctx, `UPDATE house_wants SET looked_at=greatest(looked_at, $2) WHERE id=$1`, w.id, upto); err != nil {
 					return n, err
 				}
 				continue
 			}
 			link, told := "/homes/wanted/"+w.code+"?fit=1", false
 			err = a.inTx(ctx, func(tx pgx.Tx) error {
-				tag, err := tx.Exec(ctx, `UPDATE house_wants SET looked_at=greatest(looked_at, $5, $6), sent_day=$2, sent_n=$3
-					WHERE id=$1 AND greatest(seen_at, looked_at)=$4`, w.id, today, sent, w.since, upto[w.cc], homes[0].FirstAt)
+				tag, err := tx.Exec(ctx, `UPDATE house_wants SET looked_at=greatest(looked_at, $5), sent_day=$2, sent_n=$3
+					WHERE id=$1 AND greatest(seen_at, looked_at)=$4`, w.id, today, sent, w.since, upto)
 				if err != nil || tag.RowsAffected() == 0 {
 					return err
 				}

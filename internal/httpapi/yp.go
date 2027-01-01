@@ -135,7 +135,7 @@ func (s *Server) ypReveal(c *gin.Context) {
 
 func (s *Server) ypQuota(c *gin.Context) {
 	if cu, ok := s.me(c); ok {
-		out, err := s.App.YpQuotaOf(c, cu.ID, c.Query("country"))
+		out, err := s.App.YpQuotaOf(c, cu.ID, c.Query("country"), position(c))
 		reply(c, out, err)
 	}
 }

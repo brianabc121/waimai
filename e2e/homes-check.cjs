@@ -268,6 +268,26 @@ expect((await card.innerText()).includes('产权已核验'), 'its card carries t
 await shot(pc, 'hcheck-08-filter')
 step('已核验 in the filters finds it, its card carrying the mark')
 
+// ---- its bedrooms put right keep the mark; another floor does not (FY59) ----
+async function change(what) {
+  await lin.goto(BASE + `/homes/${code}/edit`)
+  for (const n of [1, 2]) { await lin.waitForSelector(`${tid('home-form')}[data-step="${n}"]`); await lin.click(`${tid('home-f-next')}:not([disabled])`) }
+  await lin.waitForSelector(`${tid('home-form')}[data-step="3"]`)
+  await what()
+  await lin.click(tid('home-f-next'))
+  await lin.waitForSelector(`${tid('home-form')}[data-step="4"]`)
+  await lin.click(tid('home-f-publish'))
+  await lin.waitForURL(u => u.pathname === `/homes/${code}`)
+  await lin.waitForSelector(tid('home-page'))
+}
+await change(() => lin.fill(tid('home-f-beds'), '3'))
+expect(await lin.locator(`${tid('home-marks')} [data-mark=papers]`).count() === 1 && !(await lin.locator(tid('home-papers-gone')).count()), 'the mark stays with a bedroom more')
+await change(() => lin.selectOption(tid('home-f-band'), 'high'))
+expect((await lin.innerText(tid('home-papers-gone'))).includes('要重新交'), 'moved: the lister is told to send them again')
+expect(await lin.locator(`${tid('home-marks')} [data-mark=papers]`).count() === 0, 'and the mark is gone')
+await shot(lin, 'hcheck-09-moved')
+step('a bedroom more keeps the mark; moved to another floor the mark goes, and the lister is told to send the papers again')
+
 expect(!errors.length, 'no errors in the pages:\n' + errors.join('\n'))
 await browser.close()
 console.log('homes-check: all good')

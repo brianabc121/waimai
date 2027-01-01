@@ -94,9 +94,10 @@ export function tierOrder(tiers: Tier[]): number {
 // autoPct is the share a tier given back to the night starts from: half of
 // the nearest one above it that the night works out too, as a new tier's is
 // (15 − 5 for each row gave the third the second's own, and was refused:
-// review bea0966 F30b-23).
+// review bea0966 F30b-23). 0: the one above has the least there is, and no
+// tier below it can be the night's (review 1184f67 F26a-14).
 export function autoPct(tiers: Tier[], i: number): number {
-  for (let j = i - 1; j >= 0; j--) if (tiers[j].auto && (tiers[j].pct ?? 0) > 0) return Math.max(1, Math.floor(tiers[j].pct! / 2))
+  for (let j = i - 1; j >= 0; j--) if (tiers[j].auto && (tiers[j].pct ?? 0) > 0) return Math.floor(tiers[j].pct! / 2)
   return Math.max(1, 15 - i * 5)
 }
 

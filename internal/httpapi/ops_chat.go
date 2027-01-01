@@ -28,7 +28,12 @@ func (s *Server) opsChatRoutes(g *gin.RouterGroup) {
 }
 
 func (s *Server) opsStoreChats(c *gin.Context) {
-	l, more, err := s.App.OpsStoreChats(c, opsKeyOf(c), opsChatFilter(c))
+	f, err := opsChatFilter(c)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	l, more, err := s.App.OpsStoreChats(c, opsKeyOf(c), f)
 	reply(c, gin.H{"chats": l, "more": more}, err)
 }
 
@@ -71,15 +76,34 @@ func (s *Server) opsSendStoreChat(c *gin.Context) {
 	c.JSON(http.StatusCreated, out)
 }
 
-func opsChatFilter(c *gin.Context) app.OpsChatFilter {
+// opsChatFilter reads what a list of chats asks for. Where a page ends is two
+// together, the time and the chat: one that cannot be read, or one alone, is
+// said so, not left out (review 1184f67 B52b-9: a "+" in the time not
+// escaped gave the first page over and over).
+func opsChatFilter(c *gin.Context) (app.OpsChatFilter, error) {
 	f := app.OpsChatFilter{AccountID: queryInt(c, "account_id"), Unread: c.Query("unread") == "1" || c.Query("unread") == "true",
 		Human: c.Query("human"), Offset: int(queryInt(c, "offset")), BeforeID: queryInt(c, "before_id")}
-	f.Before, _ = time.Parse(time.RFC3339Nano, c.Query("before_at"))
-	return f
+	at, id := c.Query("before_at"), c.Query("before_id")
+	if at == "" && id == "" {
+		return f, nil
+	}
+	var err error
+	if f.Before, err = time.Parse(time.RFC3339Nano, at); err != nil {
+		return f, app.OpenFieldError("before_at", "the last chat's last_at, such as 2027-01-01T10:00:00Z (a + in it is written %2B), together with before_id")
+	}
+	if f.BeforeID <= 0 {
+		return f, app.OpenFieldError("before_id", "the last chat's id, together with before_at")
+	}
+	return f, nil
 }
 
 func (s *Server) opsChats(c *gin.Context) {
-	l, more, err := s.App.OpsChats(c, opsKeyOf(c), opsChatFilter(c))
+	f, err := opsChatFilter(c)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	l, more, err := s.App.OpsChats(c, opsKeyOf(c), f)
 	reply(c, gin.H{"chats": l, "more": more}, err)
 }
 
@@ -252,7 +276,12 @@ func (s *Server) opsChatAdminRoutes(admin *gin.RouterGroup) {
 }
 
 func (s *Server) adminOpsChats(c *gin.Context) {
-	l, more, err := s.App.AdminOpsChats(c, opsChatFilter(c))
+	f, err := opsChatFilter(c)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	l, more, err := s.App.AdminOpsChats(c, f)
 	reply(c, gin.H{"chats": l, "more": more}, err)
 }
 

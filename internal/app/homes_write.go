@@ -468,6 +468,11 @@ func houseKey(in *HouseIn) string {
 	return fmt.Sprintf("%s|%s|%s|%s|%d", base, normText(in.Tower), floor, in.Kind, in.Beds)
 }
 
+// housePlaceSQL is where a home is by its key, without its kind and its
+// bedrooms: what its papers are of. Two bedrooms put right to three are no
+// other home (review 1184f67 B51a-14: its papers went without a word).
+func housePlaceSQL(key string) string { return `regexp_replace(` + key + `, '\|[^|]*\|[^|]*$', '')` }
+
 // ---- who may list, and the form ----
 
 // houseWriter is a customer as the checks of homes see them.
@@ -709,6 +714,9 @@ type SavedHouse struct {
 	Code   string   `json:"code"`
 	Status string   `json:"status"`
 	Flags  []string `json:"flags"`
+	// PapersGone: the papers sent, or the mark they gave, were of another
+	// place: they are sent again (FY59)
+	PapersGone bool `json:"papers_gone,omitempty"`
 }
 
 // houseBy is who lists a home: a customer, their own (FY20); or a store,
@@ -938,17 +946,21 @@ func (a *App) writeHouse(ctx context.Context, by houseBy, code string, in HouseI
 			}
 		} else {
 			// the papers were of where it was (FY59): a home moved loses its mark
-			if _, err := tx.Exec(ctx, `UPDATE house_listings SET papers_ok_at = NULL, papers_kind = ''
-				WHERE id=$1 AND papers_ok_at IS NOT NULL AND house_key IS DISTINCT FROM $2`, old.id, key); err != nil {
+			moved := housePlaceSQL(`h.house_key`) + ` IS DISTINCT FROM ` + housePlaceSQL(`$2::text`)
+			marks, err := tx.Exec(ctx, `UPDATE house_listings h SET papers_ok_at = NULL, papers_kind = ''
+				WHERE h.id=$1 AND h.papers_ok_at IS NOT NULL AND `+moved, old.id, key)
+			if err != nil {
 				return err
 			}
 			// and papers not looked at yet were of the old place too: they are
 			// sent again (review bea0966 B51a-4: passed on a list opened
 			// before, the mark went to the new address)
-			if _, err := tx.Exec(ctx, `DELETE FROM house_checks c USING house_listings h WHERE h.id = c.house_id AND h.id = $1
-				AND c.status IN ('draft', 'pending') AND h.house_key IS DISTINCT FROM $2`, old.id, key); err != nil {
+			checks, err := tx.Exec(ctx, `DELETE FROM house_checks c USING house_listings h WHERE h.id = c.house_id AND h.id = $1
+				AND c.status IN ('draft', 'pending') AND `+moved, old.id, key)
+			if err != nil {
 				return err
 			}
+			out.PapersGone = marks.RowsAffected()+checks.RowsAffected() > 0
 			// so was the license to sell the platform looked up (FY58)
 			if _, err := tx.Exec(ctx, `UPDATE house_listings SET license_checked_at = NULL, license_checked_by = NULL
 				WHERE id=$1 AND license_checked_at IS NOT NULL AND (license_no <> $2 OR kind <> $3)`, old.id, in.LicenseNo, in.Kind); err != nil {
@@ -1152,7 +1164,8 @@ func (a *App) setHousePhase(ctx context.Context, by houseBy, code string, in Hou
 		if _, err := tx.Exec(ctx, `UPDATE house_listings SET phase=$2, updated_at=now(),
 				talking_until = CASE WHEN $2 = 'talking' THEN now() + make_interval(days => $3) END,
 				done_at = CASE WHEN $2 = 'done' THEN now() END, gone_at = CASE WHEN $2 = 'off' THEN now() ELSE gone_at END,
-				ended_at = CASE WHEN $2 IN ('done', 'off') THEN now() END
+				ended_at = CASE WHEN $2 IN ('done', 'off') THEN now() END,
+				said_gone_at = CASE WHEN $2 IN ('done', 'off') THEN NULL ELSE said_gone_at END
 			WHERE id=$1`, id, in.Phase, r.TalkingDays); err != nil {
 			return err
 		}

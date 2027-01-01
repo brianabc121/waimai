@@ -104,7 +104,7 @@ func (a *App) FeeTellPlatform(ctx context.Context) (int, error) {
 		parts = append(parts, fmt.Sprintf("待确认付款 %d 笔：%s", len(payments), strings.Join(l, "；")))
 	}
 	text := "河马点餐 平台服务费：" + strings.Join(parts, "。") + "。请到平台后台“平台服务费”处理。"
-	if a.tellWebhook(ctx, "fee alert", map[string]any{"text": text, "content": text, "kind": "platform_fee", "stopped": stops, "payments": payments}) {
+	if a.tellWebhook(ctx, "fee alert", text, map[string]any{"kind": "platform_fee", "stopped": stops, "payments": payments}) {
 		return len(stops) + len(payments), nil
 	}
 	// not taken: told again at the next round. The worker may be stopping,

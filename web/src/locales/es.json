@@ -25367,5 +25367,6 @@
  "ks.e.state":"Este pedido acaba de cambiar y se volvió a cargar: míralo y toca",
  "ks.e.items":"Falta terminar algunos productos: no lo empaques aún",
  "ks.e.perm":"Tu cuenta no puede hacer esto: pide ayuda al encargado",
- "ks.e.other":"No se pudo ({code}): inténtalo de nuevo"
+ "ks.e.other":"No se pudo ({code}): inténtalo de nuevo",
+ "fy.ck.moved":"Guardado. La vivienda está ahora en otro lugar: los papeles enviados y la marca ya no valen, envíalos de nuevo"
 }

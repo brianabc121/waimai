@@ -575,6 +575,12 @@ func (a *App) opsJobItemIn(ctx context.Context, key *OpsKey, j *OpsJob, it opsJo
 	in, cancel := context.WithTimeout(ctx, opsJobItemWait)
 	defer cancel()
 	err := a.opsJobItem(in, key, j, it)
+	var lost *opsNotKept
+	if errors.As(err, &lost) {
+		// written or refused, and only what came of it is not kept: never
+		// "too long", which says it was not written
+		return err
+	}
 	if err != nil && in.Err() != nil && ctx.Err() == nil {
 		return a.opsItemDone(ctx, j.ID, it.seq, "refused", nil, nil,
 			opsErrJSON(Err(http.StatusGatewayTimeout, "ITEM_SLOW", "the item took too long; send it again")), "", "")
@@ -723,9 +729,8 @@ func (a *App) opsJobYpItem(ctx context.Context, key *OpsKey, j *OpsJob, it opsJo
 	if saved.Status == "review" {
 		status = "checking"
 	}
-	_, err = a.DB.Exec(ctx, `UPDATE ops_job_items SET status=$3, object_id=$4, code=$5, at=now() WHERE job_id=$1 AND seq=$2`,
+	return a.opsItemKeep(ctx, `UPDATE ops_job_items SET status=$3, object_id=$4, code=$5, at=now() WHERE job_id=$1 AND seq=$2`,
 		j.ID, it.seq, status, saved.ID, saved.Code)
-	return err
 }
 
 // opsJobLeadItem pushes one of the news's leads, or checks it: one whose
@@ -748,13 +753,28 @@ func (a *App) opsJobLeadItem(ctx context.Context, key *OpsKey, j *OpsJob, it ops
 	if err != nil {
 		return a.opsItemResult(ctx, j.ID, it.seq, err, "", nil, nil, "", "")
 	}
-	_, err = a.DB.Exec(ctx, `UPDATE ops_job_items SET status='ok', object_id=$3, code=$4, at=now() WHERE job_id=$1 AND seq=$2`,
+	return a.opsItemKeep(ctx, `UPDATE ops_job_items SET status='ok', object_id=$3, code=$4, at=now() WHERE job_id=$1 AND seq=$2`,
 		j.ID, it.seq, out.LeadID, out.Status)
-	return err
 }
 
 func (a *App) opsItemDone(ctx context.Context, jobID int64, seq int, status string, postID *int64, at *time.Time, errJSON []byte, link, text string) error {
-	_, err := a.DB.Exec(ctx, `UPDATE ops_job_items SET status=$3, post_id=$4, publish_at=$5, error=$6, at=now(), url_print=$7, text_key=$8
+	return a.opsItemKeep(ctx, `UPDATE ops_job_items SET status=$3, post_id=$4, publish_at=$5, error=$6, at=now(), url_print=$7, text_key=$8
 		WHERE job_id=$1 AND seq=$2`, jobID, seq, status, postID, at, errJSON, link, text)
-	return err
+}
+
+// opsNotKept: what came of an item could not be kept.
+type opsNotKept struct{ error }
+
+func (e *opsNotKept) Unwrap() error { return e.error }
+
+// opsItemKeep keeps what came of an item, in a time of its own: the item
+// may have used all of its four minutes, and one written is not to be said
+// refused (review 1184f67 B52b-5).
+func (a *App) opsItemKeep(ctx context.Context, sql string, args ...any) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	if _, err := a.DB.Exec(ctx, sql, args...); err != nil {
+		return &opsNotKept{err}
+	}
+	return nil
 }
