@@ -53,6 +53,19 @@ test('a list that could not be read keeps what it showed and what it was asked w
   assert.equal(s.asked[2].q, 'a', 'more of the list on the screen')
 })
 
+test('every row dealt with and taken off: what is left is read from the start, as it was asked', async () => {
+  let status = 'asked'
+  const s = server(), p = make(s, () => status)
+  p.load(); s.asked[0].ok(rows([9, 8], true)); await settle()
+  p.list.value.rows = []
+  status = 'done' // chosen, not asked for yet
+  p.load(true)
+  assert.equal(s.asked.length, 2, 'it is asked for')
+  assert.deepEqual([s.asked[1].q, s.asked[1].before], ['asked', 0])
+  s.asked[1].ok(rows([7, 6], false)); await settle()
+  assert.deepEqual(ids(p), [7, 6])
+})
+
 test('nothing is read for filters that do not say it right', async () => {
   const s = server(), p = make(s, () => null)
   assert.equal(await p.load(), false)

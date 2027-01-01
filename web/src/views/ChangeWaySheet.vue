@@ -12,13 +12,13 @@ import { money, t } from '../i18n'
 import { cashKeys, cashRule, type CashRule } from '../cash'
 import { apiChangeError, changeChoices, planError, wayOut, type ChangeChoice, type ChangeRule, type ChangeTo } from '../change'
 import { moneyShape } from '../moneyFmt'
-import { can } from '../session'
+import { can, session } from '../session'
 import type { Order } from '../types'
 
 const props = defineProps<{ order: Order }>()
 const emit = defineEmits<{ done: [o: Order]; close: [] }>()
 
-interface StaffChange { open: boolean; due: number; cash_tender?: number; change_to: ChangeTo; rule: ChangeRule | null }
+interface StaffChange { open: boolean; why?: string; due: number; cash_tender?: number; change_to: ChangeTo; rule: ChangeRule | null }
 const v = ref<StaffChange | null>(null)
 // what the customer said they pay with when that is no longer enough
 const less = computed(() => v.value?.cash_tender && v.value.cash_tender < v.value.due ? v.value.due - v.value.cash_tender : 0)
@@ -37,7 +37,7 @@ async function load() {
     const r = await get<StaffChange>(`/merchant/orders/${props.order.id}/change-to`)
     // an amount below what is due now is no answer: it is asked again
     // (it read as "paid exactly", review d70f746 F18-18)
-    v.value = r; text.value = (r.cash_tender ?? 0) >= r.due ? String(r.cash_tender! / 100) : ''; way.value = r.change_to === 'notes' ? 'notes' : 'credit'
+    v.value = r; text.value = r.cash_tender && r.cash_tender >= r.due ? String(r.cash_tender / 100) : ''; way.value = r.change_to === 'notes' ? 'notes' : 'credit'
   } catch { failed.value = true; return }
   // on a computer ready to type in; on a phone the keyboard would hide the rest
   if (matchMedia('(pointer: fine)').matches) void nextTick(() => box.value?.select())
@@ -55,7 +55,8 @@ const keys = computed(() => v.value ? [v.value.due, ...cashKeys(v.value.due, tab
 const change = computed(() => v.value && tender.value > v.value.due ? tender.value - v.value.due : 0)
 const ways = computed(() => changeChoices(change.value, v.value?.rule))
 const picked = computed(() => ways.value.find(c => c.to === way.value && !c.err) ?? ways.value[0] ?? null)
-const same = computed(() => !!v.value && tender.value === (v.value.cash_tender ?? 0) && (picked.value?.to ?? 'cash') === v.value.change_to)
+// with no change of it the way kept stays as it is: only the amount counts (review 1184f67 F18-5)
+const same = computed(() => !!v.value && tender.value === (v.value.cash_tender ?? 0) && (!change.value || (picked.value?.to ?? 'cash') === v.value.change_to))
 // the balance first; where nothing may be stored now it stays there, grey, with why under it
 const shown = computed<(ChangeChoice & { off?: boolean })[]>(() => !change.value ? [] : ways.value.length
   ? [...ways.value].sort((a, b) => Number(b.to === 'credit') - Number(a.to === 'credit'))
@@ -68,7 +69,8 @@ const off = computed(() => {
   if (!change.value || ways.value.length) return null
   const why = v.value?.rule?.why || 'country'
   if (why === 'customer') return { text: t('zl.mo.need_phone') }
-  if (why === 'country') return { text: t('zl.s.why.country'), go: '/admin/pay-methods?tab=cash' }
+  // the platform's page is for the platform's own alone (review 1184f67 F18-4)
+  if (why === 'country') return { text: t('zl.s.why.country'), go: session.user?.is_platform_admin ? '/admin/pay-methods?tab=cash' : undefined }
   return { text: t(['store', 'new_store', 'frozen', 'cap'].includes(why) ? 'zl.s.why.' + why : 'zl.s.off'), go: why === 'store' && can('settings') ? '/merchant/settings#set-pay' : undefined }
 })
 
@@ -78,9 +80,15 @@ async function save() {
   try {
     emit('done', await post<Order>(`/merchant/orders/${props.order.id}/change-to`, { cash_tender: tender.value, change_to: picked.value?.to ?? 'cash' }))
   } catch (e) {
-    error.value = (e instanceof ApiError && apiChangeError(e.code, e.details, cur.value)) || (e as Error).message
-    // given to a rider meanwhile, or the rule changed: shown as it is now
-    if (e instanceof ApiError && e.code === 'CHANGE_WAY_CLOSED') await load()
+    error.value = e instanceof ApiError && e.code === 'TENDER_SHORT' ? t('cc.err.TENDER_SHORT', { s: m(Number((e.details as { due?: number } | undefined)?.due ?? 0)) })
+      : (e instanceof ApiError && apiChangeError(e.code, e.details, cur.value)) || (e as Error).message
+    // the amount, the rule or the order changed meanwhile: shown as it is now,
+    // with what they typed and picked still there (review 1184f67 F18-1)
+    if (e instanceof ApiError && e.status >= 400 && e.status < 500) {
+      const was = text.value, to = way.value
+      await load()
+      if (v.value?.open) { text.value = was; way.value = to } else if (!failed.value) error.value = '' // the sheet says why it is closed
+    }
   } finally { busy.value = false }
 }
 </script>
@@ -96,7 +104,7 @@ async function save() {
       <div class="cw-body">
         <div v-if="failed" class="banner bad row between">{{ t('zl.s.load_failed') }}<button type="button" class="btn small" @click="load">{{ t('retry') }}</button></div>
         <template v-else-if="v">
-          <div v-if="!v.open" class="banner warn small" data-testid="change-way-closed">{{ t('zl.s.closed') }}</div>
+          <div v-if="!v.open" class="banner warn small" data-testid="change-way-closed" :data-why="v.why">{{ t(v.why === 'paid' || v.why === 'over' || v.why === 'nothing' ? 'zl.s.' + v.why : 'zl.s.closed') }}</div>
           <template v-else>
             <div v-if="less" class="banner warn small" data-testid="change-way-short" :data-short="less">{{ t('cc.says_short', { s: m(v.cash_tender!), c: m(less) }) }}</div>
             <div>

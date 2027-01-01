@@ -12,7 +12,7 @@
 // (themes/ThemeDetail.vue), where it is seen with the store's own goods.
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { get, post, put } from '../api'
+import { ApiError, get, post, put } from '../api'
 import { latest } from '../retry'
 import { t, whenText } from '../i18n'
 import { session } from '../session'
@@ -168,7 +168,7 @@ async function restore(h: ThemeHistoryEntry) {
     await post(`/merchant/branches/${bid}/themes/${c.ct.channel}/history/${h.id}/restore${brandQ(c.brand)}`)
     await load()
     notice.value = t('tm.hist.restored')
-  } catch (e) { error.value = themeErr(e) }
+  } catch (e) { error.value = e instanceof ApiError && e.code === 'THEME_PRESET_GONE' ? t('tm.hist.preset_gone') : themeErr(e) }
   busy.value = false
 }
 </script>

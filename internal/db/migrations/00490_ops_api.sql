@@ -128,7 +128,7 @@ ALTER TABLE customers DROP CONSTRAINT customers_ops_phone, DROP COLUMN ops_key_i
     DROP COLUMN ops_note, DROP COLUMN ops_owner, DROP COLUMN ops_topic, DROP COLUMN ops_at;
 ALTER TABLE customers DROP CONSTRAINT customers_phone_e164;
 -- the platform's own accounts are closed ones to what came before
-UPDATE customers SET phone = 'closed:' || id WHERE phone ~ '^ops:';
+UPDATE customers SET phone = 'closed:' || id, closed_at = coalesce(closed_at, now()) WHERE phone ~ '^ops:';
 ALTER TABLE customers ADD CONSTRAINT customers_phone_e164 CHECK (phone ~ '^(\+[1-9][0-9]{6,14})?$' OR phone ~ '^closed:[0-9]+$');
 DROP INDEX open_api_requests_ops_idx;
 ALTER TABLE open_api_requests DROP COLUMN ops_key_id;

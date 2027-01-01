@@ -108,7 +108,7 @@ func sendTgBill(c *gin.Context, b *app.TgBill) {
 			money(r.Spent), b.Currency})
 	}
 	t := b.Total
-	total := []any{w("合计", "Total"), nil, nil, t.Shows, t.Clicks, t.Paid, money(t.Taken), money(t.Back), money(t.Spent), b.Currency}
+	total := []any{w("合计", "Total"), nil, nil, shows(b.Some, t.Shows), t.Clicks, t.Paid, money(t.Taken), money(t.Back), money(t.Spent), b.Currency}
 	rows = append(rows, total)
 	if b.Open {
 		rows = append(rows, []any{w("本月还没结束", "Month not over yet")})

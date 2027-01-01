@@ -111,7 +111,7 @@ const HandoffCheckSheet = lazyPart(() => import('./HandoffCheckSheet.vue'))
 const ReasonSheet = lazyPart(() => import('./ReasonSheet.vue'))
 const RiderPickSheet = lazyPart(() => import('./RiderPickSheet.vue'))
 const FailCloseSheet = lazyPart(() => import('./FailCloseSheet.vue'))
-soon(VoidSheet, RefundSheet, OrderEditPanel, PayPicker, AdjustSheet, RiderPickSheet, ReasonSheet)
+soon(VoidSheet, RefundSheet, OrderEditPanel, PayPicker, AdjustSheet, RiderPickSheet, ReasonSheet, ApproveDialog)
 
 // a pushed order's line the platform named and we did not know (mockup 06)
 const unmatchedLine = (o: Order, it: OrderItem) => !!o.platform?.push?.unmatched.some(u => u.order_item_ids.includes(it.id))
@@ -413,7 +413,12 @@ const pickedOrder = computed(() => orders.value.find(o => o.id === selectedId.va
   (found.value && found.value.id === selectedId.value ? found.value : null))
 // a service order or a shipment opens on its own page
 const selected = computed(() => pickedOrder.value && !ownPage(pickedOrder.value) ? pickedOrder.value : null)
-watch(pickedOrder, o => { const to = o && ownPage(o); if (to) { selectedId.value = null; void router.push(to) } }, { immediate: true })
+watch(pickedOrder, o => { const to = o && ownPage(o); if (to) {
+  selectedId.value = null
+  // come by its link (?order=, from a chat): the address in the history would
+  // send "back" here again and again (review 1184f67 F02-6)
+  void (Number(route.query.order) === o.id ? router.replace(to) : router.push(to))
+} }, { immediate: true })
 // the customer's card from "联系顾客" (docs/PROFILE_MOMENTS_DESIGN.md §8.1):
 // only for an order placed with an account, as the tag beside it found
 const regOf = ref<{ order: number; yes: boolean } | null>(null)
@@ -682,6 +687,9 @@ const changeRider = (o: Order) => quick(async () => {
   else reporting.value = { id: d.rider_id, name: d.rider_name }
 })
 function reported() { swapping.value = reporting.value?.id ?? 0; reporting.value = null; void refreshNow() }
+// its order is off the page (delivered meanwhile): the sheet is gone, and the page under it must not stay shut for it
+// (review 1184f67 F02-3)
+watch(() => !!selected.value, on => { if (!on) swapping.value = 0 })
 function swapped(msg: string) { swapping.value = 0; quickDone.value = msg; void refreshNow() }
 
 const finishOrder = (o: Order) => quick(async () => {
@@ -693,6 +701,7 @@ const finishOrder = (o: Order) => quick(async () => {
     return
   }
   if (step === 'courier') { courierSheet.value = 'hand'; return }
+  if (o.courier && !courierBooked(o.courier)) { await courierDone(o, o.courier); return }
   if (!can('delivery.dispatch')) { quickNote.value = t('oq.no_dispatch'); return }
   if (step === 'leave') {
     // it leaves first, its ticket checked as ever; not handed over, nothing is finished
@@ -748,16 +757,20 @@ function courierOff(o: Order) {
     await refreshNow()
   })
 }
+// an outside courier brought it: said from the order alone, so that who may hand orders over needs nothing of the
+// dispatch desk for it, and what goes wrong is said (review 1184f67 F02-1)
+async function courierDone(o: Order, c: NonNullable<Order['courier']>) {
+  const over = o.courier_over_owed ?? 0
+  const q = [t('dsp.cr.delivered_q', { s: c.service, no: o.public_no }), over > 0 ? t('dsp.cr.over_q', { s: money(over, o.currency) }) : '']
+  if (!confirm(q.filter(Boolean).join('\n'))) return
+  try { await post(`/merchant/orders/${o.id}/courier/done`, { job_id: c.id }) } finally { await refreshNow() }
+}
+const finishCourier = (o: Order) => quick(async () => { if (o.courier) await courierDone(o, o.courier) })
 async function openFinish(o: Order) {
   const b = await deskOf(o), x = b.orders.find(k => k.id === o.id), c = b.couriers?.[String(o.id)]
   // a courier written down and not here yet: the bag goes when it comes (PS13)
   if (c && courierBooked(c)) { courierSheet.value = bagReady(o) ? 'hand' : ''; return }
-  if (c) {
-    const over = o.courier_over_owed ?? 0
-    const q = [t('dsp.cr.delivered_q', { s: c.service, no: o.public_no }), over > 0 ? t('dsp.cr.over_q', { s: money(over, o.currency) }) : '']
-    if (confirm(q.filter(Boolean).join('\n'))) { await post(`/merchant/orders/${o.id}/courier/done`, { job_id: c.id }); await refreshNow() }
-    return
-  }
+  if (c) { await courierDone(o, c); return }
   if (x?.delivery) finishing.value = { id: o.id, riderId: x.delivery.rider_id, board: b }
 }
 // the sheet of the order's rider, with this order alone: what they hand in is its cash and change and what they held
@@ -832,8 +845,11 @@ const TABLE_STEP: Record<TableStep, { text: string; query: Record<string, string
 const stepTo = (o: Order, s: TableStep): RouteLocationRaw => ({ path: '/merchant/order/dine', query: { table: o.table_id, ...TABLE_STEP[s].query } })
 const restoreOrder = (o: Order) => quick(async () => {
   await post(`/merchant/orders/${o.id}/restore`, {})
-  selectedId.value = null
   quickDone.value = t('oq.restored_ok', { no: o.public_no })
+  // it stays open: back in the history, which has the newest 100, an older one is not seen (review 1184f67 B58-4)
+  found.value = await get<Order>(`/merchant/orders/${o.id}`).catch(() => null)
+  if (found.value) quickNote.value = quickDone.value
+  else selectedId.value = null
   await refreshNow()
 })
 // a step back (§9): from the road to waiting for its rider, the person asked whether the bag is back once the rider left;
@@ -1038,7 +1054,7 @@ function stepsOf(o: Order): Step[] | null {
 const detailSteps = computed(() => selected.value ? stepsOf(selected.value) : null)
 const sheetLayer = ref<HTMLElement | null>(null)
 const sheetOpen = computed(() => !!(adjFor.value || payFor.value || approving.value || reasonAsk.value || voidDone.value || editing.value || hc.sheet.value ||
-  finishing.value || reporting.value || swapping.value || assignFor.value || (!!courierSheet.value && !!selected.value?.courier) || !!courierFailing.value ||
+  finishing.value || reporting.value || (!!swapping.value && !!selected.value) || assignFor.value || (!!courierSheet.value && !!selected.value?.courier) || !!courierFailing.value ||
   !!listCourierOrder.value ||
   (!!logFor.value && logFor.value === selected.value?.id) || (!!balFor.value && balFor.value === selected.value?.id) ||
   (selected.value && (voiding.value || spending.value || changeWay.value || refunding.value || overpaying.value || courierBacking.value || cardAt.value || cardMoments.value))))
@@ -1133,7 +1149,7 @@ const guideCard = computed(() => {
         <div class="seg light">
           <button type="button" :class="{ on: scope === 'active' }" :aria-pressed="scope === 'active'" @click="setScope('active')">{{ t('active') }}<span v-if="scope === 'active' && pendingCount"> · {{ pendingCount }}</span></button>
           <button data-help="ord-history" type="button" :class="{ on: scope === 'history' }" :aria-pressed="scope === 'history'" @click="setScope('history')">{{ t('history') }}</button>
-          <button v-if="can('order.cancel')" type="button" :class="{ on: scope === 'deleted' }" :aria-pressed="scope === 'deleted'" data-testid="ord-deleted" @click="setScope('deleted')">{{ t('oq.deleted') }}</button>
+          <button v-if="can('order.cancel')" type="button" data-help="ord-deleted" :class="{ on: scope === 'deleted' }" :aria-pressed="scope === 'deleted'" data-testid="ord-deleted" @click="setScope('deleted')">{{ t('oq.deleted') }}</button>
         </div>
         <div class="order-date-filter">
           <label>{{ t('sc.p.from') }} <input v-model="dateFrom" type="date" :max="dateTo || undefined" data-testid="orders-from"></label>
@@ -1476,15 +1492,15 @@ const guideCard = computed(() => {
                   <span v-if="courierBooked(selected.courier)" class="tag info" data-testid="od-courier-state">{{ t('dsp.cr.state.booked') }}</span></div>
                 <CourierInfo :job="selected.courier" :order="selected" :now="now" :tz="selected.timezone" due>
                   <template v-if="can('order.handle') && courierBooked(selected.courier)">
-                    <button type="button" class="btn small primary" :disabled="!bagReady(selected)" :title="bagReady(selected) ? undefined : t('dsp.cr.hand_no')"
+                    <button type="button" class="btn small primary" data-help="ord-courier-give" :disabled="!bagReady(selected)" :title="bagReady(selected) ? undefined : t('dsp.cr.hand_no')"
                       data-testid="od-courier-hand" @click="courierSheet = 'hand'">{{ t('dsp.cr.hand') }}</button>
-                    <button type="button" class="btn small" data-testid="od-courier-edit" @click="courierSheet = 'edit'">{{ t('oe.edit') }}</button>
-                    <button type="button" class="btn small" data-testid="od-courier-cancel" @click="courierOff(selected)">{{ t('dsp.cr.cancel') }}</button>
+                    <button type="button" class="btn small" data-help="ord-courier-edit" data-testid="od-courier-edit" @click="courierSheet = 'edit'">{{ t('oe.edit') }}</button>
+                    <button type="button" class="btn small" data-help="ord-courier-off" data-testid="od-courier-cancel" @click="courierOff(selected)">{{ t('dsp.cr.cancel') }}</button>
                   </template>
                   <template v-else-if="can('order.handle')">
-                    <button type="button" class="btn small primary" data-testid="od-courier-done" @click="openFinish(selected)">{{ t('dsp.cr.delivered') }}</button>
-                    <button type="button" class="btn small" data-testid="od-courier-fail" @click="courierSheet = 'fail'">{{ t('sb.cf.btn') }}</button>
-                    <button type="button" class="btn small" data-testid="od-courier-edit" @click="courierSheet = 'edit'">{{ t('oe.edit') }}</button>
+                    <button type="button" class="btn small primary" data-help="ord-courier-done" :disabled="quickBusy" data-testid="od-courier-done" @click="finishCourier(selected)">{{ t('dsp.cr.delivered') }}</button>
+                    <button type="button" class="btn small" data-help="ord-courier-fail" data-testid="od-courier-fail" @click="courierSheet = 'fail'">{{ t('sb.cf.btn') }}</button>
+                    <button type="button" class="btn small" data-help="ord-courier-edit" data-testid="od-courier-edit" @click="courierSheet = 'edit'">{{ t('oe.edit') }}</button>
                   </template>
                 </CourierInfo>
               </section>
@@ -1694,7 +1710,7 @@ const guideCard = computed(() => {
               <button data-help="ord-cancel-go" v-else-if="canCancel(selected)" type="button" class="btn link small detail-cancel" :title="t('rp.need')" data-testid="cancel-locked" @click="cancelApproved(selected)">🔒 {{ t(selected.platform ? 'po.o.cancel' : 'cancel_order') }} · {{ t('ap.ask') }}</button>
               <button v-if="canCancelTable(selected) && can('order.cancel', 'table.use')" type="button" class="btn link small detail-cancel" data-help="ord-table-cancel" :disabled="quickBusy" :title="callOffNeeds(selected, can) ? t('rp.need') : undefined"
                 data-testid="table-cancel" @click="cancelTable(selected)"><template v-if="callOffNeeds(selected, can)">🔒 </template>{{ t('oq.t.cancel') }}<template v-if="callOffNeeds(selected, can)"> · {{ t('ap.ask') }}</template></button>
-              <button v-if="selected.deleted_at && can('order.cancel')" type="button" class="btn link small" :disabled="quickBusy" data-testid="quick-restore" @click="restoreOrder(selected)">{{ t('oq.restore') }}</button>
+              <button v-if="selected.deleted_at && can('order.cancel')" type="button" class="btn link small" data-help="ord-restore" :disabled="quickBusy" data-testid="quick-restore" @click="restoreOrder(selected)">{{ t('oq.restore') }}</button>
               <button v-else-if="deleteStep(selected) && can('order.cancel', 'order.handle')" type="button" class="btn link small detail-cancel" data-help="ord-delete" :disabled="quickBusy" data-testid="quick-delete" @click="deleteOrder(selected)">{{ t('oq.delete') }}</button>
             </div>
           </details>

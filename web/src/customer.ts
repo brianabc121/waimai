@@ -32,7 +32,7 @@ async function readCustomer(current: () => boolean): Promise<boolean> {
   if (!current()) return asking ?? customer.verified
   Object.assign(customer, { loaded: !off, verified: s.verified, phone: s.phone ?? '' })
   // another account than the one before, whose sign-in ran out: nothing of theirs stays
-  if (s.verified && s.phone && lastAccount() && lastAccount() !== s.phone) leaveNothing()
+  if (s.verified && s.phone && lastAccount() && lastAccount() !== s.phone) leaveNothing(s.phone)
   // the chats this device keeps are of this account (docs/IM_UX_DESIGN.md §8)
   if (s.verified && s.phone) signedIn(s.phone)
   // A new phone or browser opens in the language the account chose, unless
@@ -82,8 +82,11 @@ export function customerGone() {
 // the carts of the stores were for (the items stay) (review bea0966 F17+F01-9,
 // F31-4); the saved address the marketplace was looked at from, and the links
 // of their last orders that checkout used to keep (review 1184f67 F01-3, F01-4).
-function leaveNothing() {
+// `now` is who signed in after them: the number the login page just kept is
+// theirs (F01-6).
+function leaveNothing(now = '') {
   try {
+    const typed = localStorage.getItem('phone')
     for (const k of ['book-name', 'plaza-draft', 'phone', 'hm.fh.day.customer', 'hm.fh.recent.customer']) localStorage.removeItem(k)
     const at = localStorage.getItem('mall_loc') // mall.ts
     if (at) { let a; try { a = JSON.parse(at) } catch { /* not a place */ } if (a?.source === 'address') localStorage.removeItem('mall_loc') }
@@ -92,6 +95,7 @@ function leaveNothing() {
       if (!k.startsWith('cart:')) continue
       try { localStorage.setItem(k, JSON.stringify({ ...JSON.parse(localStorage.getItem(k) || '{}'), ...NOBODY })) } catch { localStorage.removeItem(k) }
     }
+    if (now && typed === now) localStorage.setItem('phone', typed)
   } catch { /* private window */ }
   signedOut('customer')
 }

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -50,6 +51,12 @@ func TestQueryLimit(t *testing.T) {
 	r.GET("/api/v1/admin/ai-usage/export", limit)
 	r.GET("/api/v1/admin/orders", limit)
 	r.POST("/api/v1/admin/wallet-check", limit)
+	// files with no word of it after the "?" (review 1184f67 B28b-5)
+	files := []string{"/api/v1/merchant/branches/:bid/stock/recipes/sheet", "/api/v1/merchant/branches/:bid/parcel/import/inbound",
+		"/api/v1/merchant/branches/:bid/parcel/import/steps", "/api/v1/merchant/branches/:bid/homes/import", "/api/v1/merchant/branches/:bid/stock/opening"}
+	for _, p := range files {
+		r.POST(p, limit)
+	}
 	r.GET("/api/v1/slow", func(c *gin.Context) {
 		httpapi.Fail(c, fmt.Errorf("read: %w", &pgconn.PgError{Code: "57014", Message: "canceling statement due to statement timeout"}))
 	})
@@ -74,6 +81,12 @@ func TestQueryLimit(t *testing.T) {
 	} {
 		if code, got := get(x[0], x[1]); code != 200 || got != x[2] {
 			t.Errorf("%s %s: %d %q, want %s", x[0], x[1], code, got, x[2])
+		}
+	}
+
+	for _, p := range files {
+		if code, got := get("POST", strings.Replace(p, ":bid", "1", 1)); code != 200 || got != "2min" {
+			t.Errorf("%s: %d %q, want 2min", p, code, got)
 		}
 	}
 

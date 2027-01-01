@@ -1072,7 +1072,14 @@ func (a *App) LiftTgcBlock(ctx context.Context, actor AdminActor, id int64, note
 		err := tx.QueryRow(ctx, `UPDATE tgc_blocks SET lifted_at = now(), lifted_by = $2, lift_note = $3 WHERE id = $1 AND lifted_at IS NULL
 			RETURNING customer_id`, id, actor.ID, note).Scan(&customer)
 		if isNoRows(err) {
-			return ErrNotFound
+			var n int
+			if err := tx.QueryRow(ctx, `SELECT count(*) FROM tgc_blocks WHERE id = $1`, id).Scan(&n); err != nil {
+				return err
+			}
+			if n == 0 {
+				return ErrNotFound
+			}
+			return Err(http.StatusConflict, "TG_LIFTED", "this was lifted already")
 		} else if err != nil {
 			return err
 		}

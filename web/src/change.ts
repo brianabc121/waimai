@@ -69,6 +69,10 @@ extend({
   'zl.s.no_change': ['刚好付清，没有找零', 'Paid exactly: no change'],
   'zl.s.closed': ['订单已经交给骑手了，零钱是按原来的给法备的。要改，先在配送调度把订单从骑手那里收回来；或者让骑手在门口按顾客说的办。',
     'The order is with a rider, who carries change for the way kept. To change it, take the order back from the rider on the dispatch page first, or let the rider do as the customer says at the door.'],
+  // the same sheet once the order is paid, over, or has nothing to take (review 1184f67 F18-1, F18-2)
+  'zl.s.paid': ['这单已经付清了，没有找零要改。', 'This order is paid: there is no change to set.'],
+  'zl.s.over': ['这单已经取消或拒单，没有找零要改。', 'This order was cancelled or rejected: there is no change to set.'],
+  'zl.s.nothing': ['骑手门口不用收钱，没有找零。', 'The rider takes nothing at the door, so there is no change.'],
   'zl.s.off': ['这单的找零现在不能存进余额', 'The change of this order cannot be kept as balance now'],
   // why it cannot, on the desk's sheet: rule.why
   'zl.s.why.country': ['还不能存余额：平台没在本国开通。', 'Not to the balance yet: the platform has it off in this country.'],

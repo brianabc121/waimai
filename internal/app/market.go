@@ -1305,7 +1305,7 @@ func listingTests(q *ListingQuery, arg func(any) string) string {
 		p := arg("%" + strings.ReplaceAll(strings.ReplaceAll(s, "%", ""), "_", "") + "%")
 		where += ` AND (l.title ILIKE ` + p + ` OR l.body ILIKE ` + p + `)`
 	}
-	return where + ` AND NOT EXISTS (SELECT 1 FROM customers c WHERE c.id = l.customer_id AND c.closed_at IS NOT NULL)`
+	return where
 }
 
 // listingCards are the cards of what was picked, in its order, with how far

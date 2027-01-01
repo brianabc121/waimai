@@ -462,6 +462,9 @@ func TestTgBoostRefusals(t *testing.T) {
 	}
 	tgc(t, "barred", cy, tgcAccts{Balance: 10000, Paid: -10000})
 	noErr(t, a.LiftTgcBlock(ctx, admin, blk.ID, "查过了，不是刷的"))
+	// a colleague did it first: said so (review 1184f67 F25a-10)
+	wantCode(t, a.LiftTgcBlock(ctx, admin, blk.ID, "查过了，不是刷的"), "TG_LIFTED")
+	wantCode(t, a.LiftTgcBlock(ctx, admin, 1<<50, "查过了，不是刷的"), "NOT_FOUND")
 	if w := why(things[2]); len(w) != 0 {
 		t.Fatalf("lifted: %v", w)
 	}

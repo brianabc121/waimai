@@ -14,7 +14,9 @@ import (
 // TestRollBackWithData: migrations go down over the rows that stopped them,
 // or were left without their rule, and up again (review bea0966 M3-13 to
 // M3-18): an appeal of a job's click, an account of the platform, a head
-// office's plan, a payment whose picture is gone.
+// office's plan, a payment whose picture is gone; and of review 1184f67 (M3-6
+// to M3-10) a home's post sent again, a transfer's photo sent in again, what
+// the helper wrote by itself.
 func TestRollBackWithData(t *testing.T) {
 	base := os.Getenv("TEST_DATABASE_URL")
 	if base == "" {
@@ -109,13 +111,44 @@ func TestRollBackWithData(t *testing.T) {
 		t.Fatalf("%s posts of a deleted entry", n)
 	}
 
+	// 00542: a home's post, deleted and sent again
+	run(`INSERT INTO house_listings (id, code, customer_id, role, deal, kind, lat, lng, shown_lat, shown_lng, size_sqm, price, currency, title, expires_at)
+			VALUES (1, 'AB12CD34', 1, 'owner', 'rent', 'whole', 14.5, 121, 14.5, 121, 40, 100, 'PHP', 'A home', now());
+		INSERT INTO posts (id, author, customer_id, status, house_id, body) VALUES (2, 'customer', 1, 'deleted', 1, 'x'), (3, 'customer', 1, 'published', 1, 'x')`)
+	// 00538: a photo whose first payment was taken back or turned down, in again
+	run(`INSERT INTO fee_files (id, merchant_id, kind, image) VALUES (1, 1, 'proof', 'x'), (2, 1, 'proof', 'y');
+		INSERT INTO fee_payments (id, merchant_id, branch_id, currency, source, amount, due_then, proof_file, status, decided_at)
+			VALUES (1, 1, 1, 'PHP', 'merchant', 100, 0, 1, 'withdrawn', now()), (2, 1, 1, 'PHP', 'merchant', 100, 0, 1, 'submitted', NULL);
+		INSERT INTO tg_topups (id, merchant_id, branch_id, currency, source, amount, proof_file, status, decided_at)
+			VALUES (1, 1, 1, 'PHP', 'merchant', 100, 2, 'rejected', now()), (2, 1, 1, 'PHP', 'merchant', 100, 2, 'submitted', NULL);
+		INSERT INTO fee_pay_accounts (id, country, currency, title) VALUES (1, 'PH', 'PHP', 'GCash');
+		INSERT INTO tgc_topups (id, customer_id, currency, amount, account_id, method, paid_at, ref_tail, payer, payer_tail, proof_file, status, decided_at)
+			VALUES (1, 1, 'PHP', 100, 1, 'GCash', now(), '123456', 'P', '1234', 2, 'rejected', now()),
+				(2, 1, 'PHP', 100, 1, 'GCash', now(), '123456', 'P', '1234', 2, 'submitted', NULL)`)
+	// 00550, 00549: a card and a word of the helper's own, and one of each by hand
+	run(`INSERT INTO helper_learned (id, side, lang, kind, phrase, status) VALUES (1, 'customer', 'zh', 'card', 'a', 'trial'), (2, 'customer', 'zh', 'word', 'b', 'live');
+		INSERT INTO helper_cards (side, kind, title, src, learned_id) VALUES ('customer', 'answer', '{"zh":"auto"}', 'auto', 1), ('customer', 'answer', '{"zh":"hand"}', 'admin', NULL);
+		INSERT INTO helper_words (side, entry_id, lang, word, src, learned_id) VALUES ('customer', 'c.p.home', 'zh', 'auto', 'auto', 2), ('customer', 'c.p.home', 'zh', 'hand', 'admin', NULL)`)
+
+	down(541)
+	if got := one(`SELECT string_agg(id || ':' || coalesce(house_id, 0), ' ' ORDER BY id) FROM posts`); got != "2:0 3:1" {
+		t.Fatalf("the home's posts: %s", got)
+	}
+	if got := one(`SELECT (SELECT string_agg(title->>'zh', ',') FROM helper_cards) || ' ' || (SELECT string_agg(word, ',') FROM helper_words)`); got != "hand hand" {
+		t.Fatalf("cards and words left: %s", got)
+	}
+	down(537)
+	if got := one(`SELECT (SELECT string_agg(id || ':' || coalesce(proof_file, 0), ' ' ORDER BY id) FROM fee_payments) || ', ' || (SELECT string_agg(id::text, ' ') FROM tg_topups)
+		|| ', ' || (SELECT string_agg(id::text, ' ') FROM tgc_topups)`); got != "1:0 2:1, 2, 2" {
+		t.Fatalf("the payments: %s", got)
+	}
 	// the words of a tag come back as they were, in their order
 	down(534)
 	if got, want := one(`SELECT array_to_string(words, ' ') FROM reco_tags WHERE code = 'kids'`), "育儿 孩子 宝宝 幼儿园 国际学校 上学 学校 辅导 奶粉 带娃"; got != want {
 		t.Fatalf("the words of kids: %s, not %s", got, want)
 	}
 	down(489)
-	if got := one(`SELECT phone FROM customers WHERE id = 2`); got != "closed:2" {
+	if got := one(`SELECT phone || (CASE WHEN closed_at IS NULL THEN ' open' ELSE '' END) FROM customers WHERE id = 2`); got != "closed:2" {
 		t.Fatalf("the platform's account: %s", got)
 	}
 	down(481)

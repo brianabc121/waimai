@@ -55,6 +55,13 @@ with_git() {
 }
 web() { cd "$WORK/web" && . /tmp/mods.sh; }
 log=$OUT/script.log
+# the settings a script knows; one it does not know was taken and forgotten, and nobody was told (review 1184f67 B33-9)
+case "$what" in
+  perf-pages) knows='NET LANG_CODE CPU V PASSWORD' ;; perf-open) knows='SECS HIDDEN PASSWORD' ;;
+  theme-check) knows='SINCE BASE QUICK' ;; theme-new) knows='KEY NAME NAME_EN' ;;
+  review-*) knows=${!var[*]} ;; *) knows='' ;;
+esac
+for k in "${!var[@]}"; do [[ " $knows " == *" $k "* ]] || { echo "$what 不认识 $k=…${knows:+，能写的有：$knows}"; usage; }; done
 run() {
   case "$what" in
     i18n|currency-names) web && node "scripts/$what.mjs" "${plain[@]}" ;;
@@ -63,13 +70,16 @@ run() {
     open-shapes)
       . /tmp/db.sh; psql -q -d postgres -c 'CREATE DATABASE waimai_test' || exit 1
       unset PGHOST PGUSER PGPASSWORD
+      touch /tmp/shapes-before; sleep 1
       # on a database of their own a few of the other tests fail, which is all right (Makefile)
-      TEST_DATABASE_URL='postgres://postgres:check@127.0.0.1:5432/waimai_test?sslmode=disable' UPDATE_OPEN_SHAPES=1 go test -count=1 -p 1 ./internal/httpapi/ || true ;;
+      TEST_DATABASE_URL='postgres://postgres:check@127.0.0.1:5432/waimai_test?sslmode=disable' UPDATE_OPEN_SHAPES=1 go test -count=1 -p 1 ./internal/httpapi/
+      # written at the end of the run: not when it did not get that far (it did not compile; review 1184f67 B33-4)
+      [ internal/httpapi/open_shapes.txt -nt /tmp/shapes-before ] || { echo "清单没有重新生成：测试没跑到最后（上面是原因）"; return 1; } ;;
     review-*)
       with_git || return 1; local a=(); for k in "${!var[@]}"; do a+=("$k=${var[$k]}"); done
       make "$what" "${a[@]}" ;;
     perf-*)
-      local a=(); for k in NET LANG_CODE CPU V SECS HIDDEN; do [ -z "${var[$k]}" ] || a+=("$k=${var[$k]}"); done
+      local a=(); for k in $knows; do [ -z "${var[$k]}" ] || a+=("$k=${var[$k]}"); done
       local f=pages; [ "$what" = perf-pages ] || f=open-pages
       env BASE_URL="${SHOP_URL:-http://host.docker.internal:8000}" "${a[@]}" node "scripts/perf/$f.cjs" "${plain[@]}" ;;
     theme-check)
@@ -90,7 +100,7 @@ run() {
   esac
 }
 start=$SECONDS
-echo "开始：$what ${words[*]}（日志 $LOGS/script.log）"
+echo "开始：$what ${words[*]/#PASSWORD=*/PASSWORD=…}（日志 $LOGS/script.log）"
 (run) > "$log" 2>&1; code=$?
 if [ "$(wc -l < "$log")" -gt 80 ]; then echo "（前面还有 $(($(wc -l < "$log") - 80)) 行，在 $LOGS/script.log）"; fi
 tail -80 "$log" | cut -c1-600

@@ -130,8 +130,8 @@ export interface MapAdapter {
 let keyPromise: Promise<string> | null = null
 // mapsKey is '' when the platform has no map key: map features stay off.
 export function mapsKey(): Promise<string> {
-  keyPromise ??= siteConfig().then(c => c.maps_key || '', () => '')
-  return keyPromise
+  // no answer is not "no key": the next one asks again (review 1184f67 F33-12)
+  return keyPromise ??= siteConfig().then(c => c.maps_key || '', () => { keyPromise = null; return '' })
 }
 
 // parseLatLng lives with the other pure geometry, where it is tested

@@ -5,7 +5,7 @@
 // own). So such a file asks here, and main.ts, which changes with every
 // update anyway, knows where things are.
 export const lazy = {} as {
-  /** the Zawgyi detector, about 90 KB (zawgyi.ts) */
+  /** the Zawgyi detector, about 90 KB (zawgyi.ts); asked again after it failed (bring.ts) */
   myanmar: () => Promise<unknown>
   /** what a rider's phone still keeps, before signing out (session.ts) */
   leave: () => Promise<typeof import('./views/work/leave')>

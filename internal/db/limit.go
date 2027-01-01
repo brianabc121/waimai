@@ -22,7 +22,7 @@ import (
 // take, and an export asks for ExportLimit with WithLimit.
 const (
 	APILimit    = 30 * time.Second
-	ExportLimit = 2 * time.Minute // the longest nginx waits for an answer (deploy/nginx.conf)
+	ExportLimit = 2 * time.Minute // nginx waits ten seconds more for an answer (deploy/nginx.conf, location /api/)
 )
 
 type limitKey struct{}

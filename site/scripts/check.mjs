@@ -31,15 +31,18 @@ console.log(`checked ${pages.length} pages: titles, descriptions and links are f
 // written nowhere (src/siteAddress.ts), nor is the ordering system's: one
 // that slips in fails the build.
 const hostOf = (u, d) => { try { return new URL(u || d).hostname } catch { return '' /* astro refused it already */ } }
+// the website's own, with its port: the ordering system may be tried out on
+// another port of the same machine (review 1184f67 X1-2)
+const self = (() => { try { return new URL(process.env.SITE_URL || 'https://example.com').host } catch { return '' } })()
 const site = hostOf(process.env.SITE_URL, 'https://example.com'), order = hostOf(process.env.ORDER_URL, 'https://order.example.com')
 const files = [...pages, ...['robots.txt', 'sitemap.xml', 'llms.txt'].map(n => join(dist, n))]
 const wrong = []
-// every address in a file, but for the two of the documents' own format
-const hosts = text => new Set([...text.matchAll(/https?:\/\/(\[[0-9a-f:]+\]|[a-z0-9.-]+)/gi)].map(m => m[1].toLowerCase()))
+// every address in a file with its port, but for the two of the documents' own format
+const hosts = text => new Map([...text.matchAll(/https?:\/\/(\[[0-9a-f:]+\]|[a-z0-9.-]+)(:[0-9]+)?/gi)].map(m => [(m[1] + (m[2] || '')).toLowerCase(), m[1].toLowerCase()]))
 for (const p of files) {
   const text = readFileSync(p, 'utf8'), at = '/' + relative(dist, p)
-  for (const h of hosts(text)) {
-    if (standInHost(site) && h === site) wrong.push(`${at}: says ${h}, and SITE_URL is not the website's own address`)
+  for (const [address, h] of hosts(text)) {
+    if (standInHost(site) && address === self) wrong.push(`${at}: says ${address}, and SITE_URL is not the website's own address`)
     else if (madeUpHost(h)) wrong.push(`${at}: says ${h}, which is nobody's address`)
   }
   if (standInHost(site) && p.endsWith('.html') && !/<meta name="robots" content="noindex"/.test(text)) wrong.push(`${at}: no noindex, and SITE_URL is not set`)

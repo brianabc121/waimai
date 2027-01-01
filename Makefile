@@ -22,7 +22,9 @@ balance-check: pricing-check
 # 从 httpapi 整包测试里 /open/v1 的真实回答重新写一遍，写完看一眼 git diff 再提交。需要 TEST_DATABASE_URL。
 # 在新库上单独跑 httpapi，有几个和开放接口无关的测试会挂（它们靠 app 包先建的数据），不影响清单；清单对不对由 CI 整轮核对。
 open-shapes:
+	@touch .open-shapes-before && sleep 1
 	-UPDATE_OPEN_SHAPES=1 go test -count=1 -p 1 ./internal/httpapi/
+	@[ internal/httpapi/open_shapes.txt -nt .open-shapes-before ]; s=$$?; rm -f .open-shapes-before; [ $$s = 0 ] || { echo "清单没有重新生成：测试没跑到最后（上面是原因）"; exit 1; }
 	git diff --stat -- internal/httpapi/open_shapes.txt
 
 # 对一个真实数据库（DATABASE_URL）做只读的逐单重放验算，默认最近 30 天，DAYS=0 为全部。

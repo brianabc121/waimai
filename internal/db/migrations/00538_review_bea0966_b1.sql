@@ -26,6 +26,15 @@ DROP INDEX tgc_topups_proof_once;
 CREATE UNIQUE INDEX tgc_topups_proof_once ON tgc_topups (proof_file) WHERE status NOT IN ('withdrawn', 'rejected');
 
 -- +goose Down
+-- A photo sent in again after its first payment was taken back or turned down
+-- (review 1184f67 M3-7). Nothing was booked for the first: it gives up its
+-- photo, and where a payment may not be without one, it goes.
+DELETE FROM tgc_topups p WHERE status IN ('withdrawn', 'rejected')
+    AND EXISTS (SELECT 1 FROM tgc_topups q WHERE q.proof_file = p.proof_file AND q.id > p.id);
+DELETE FROM tg_topups p WHERE status IN ('withdrawn', 'rejected')
+    AND EXISTS (SELECT 1 FROM tg_topups q WHERE q.proof_file = p.proof_file AND q.id > p.id);
+UPDATE fee_payments p SET proof_file = NULL WHERE status IN ('withdrawn', 'rejected')
+    AND EXISTS (SELECT 1 FROM fee_payments q WHERE q.proof_file = p.proof_file AND q.id > p.id);
 DROP INDEX tgc_topups_proof_once;
 CREATE UNIQUE INDEX tgc_topups_proof_once ON tgc_topups (proof_file);
 DROP INDEX tg_topups_proof_once;

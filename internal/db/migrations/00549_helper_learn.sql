@@ -86,6 +86,8 @@ CREATE TABLE helper_learn_runs (
 DROP TABLE helper_learn_runs;
 DROP TABLE helper_tests;
 DROP TABLE helper_exp;
+-- 机器学的叫法也不留，同 00550 的答案卡（review 1184f67 M3-8）
+DELETE FROM helper_words WHERE src = 'auto';
 ALTER TABLE helper_words DROP COLUMN learned_id;
 ALTER TABLE helper_words DROP COLUMN src;
 DROP TABLE helper_learned;

@@ -10,13 +10,14 @@ import { fallBackToFull, vSmall } from './pics'
 import { watchStaleBuild } from './stale'
 import { initLocale, langFiles, shown } from './i18n'
 import { lazy } from './lazy'
+import { brought } from './bring'
 import { dropFrame } from './frame'
 import { loadSite } from './site'
 import { noteCameFrom } from './cameFrom'
 import { keepToMessages, popped } from './imPop'
 
 watchStaleBuild(router)
-lazy.myanmar = () => import('myanmar-tools')
+lazy.myanmar = brought(() => import('myanmar-tools'))
 lazy.leave = () => import('./views/work/leave')
 // where the languages' texts are, filled in by the build (scripts/texts.mjs)
 langFiles.lists = '__TEXTS_LISTS__'

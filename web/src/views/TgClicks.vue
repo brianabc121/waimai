@@ -8,7 +8,7 @@
 // appealed within 30 days, once (TG38, §18.6 point 1): the platform's answer
 // shows on its row.
 import { computed, onMounted, reactive, ref } from 'vue'
-import { get, post } from '../api'
+import { ApiError, get, post } from '../api'
 import { money, t } from '../i18n'
 import { latest } from '../retry'
 import { type TgClick, type TgClickList, type TgPlansPage, hundredths, tgError, tgScore, tgSum } from '../tg'
@@ -78,7 +78,15 @@ async function appeal(c: TgClick) {
     if (list.value) list.value = { ...list.value, clicks: list.value.clicks.map(x => x.id === c.id ? r.click : x) }
     ap.id = 0; notice.value = t('tg.ap.sent')
   } catch (e) {
-    // the form stays under its row with what was written and why it was refused: the list is not read again under it
+    // appealed already (an answer that was lost), or given back meanwhile: no
+    // more to write, and the row shows how it is now (review 1184f67 F25a-9)
+    if (e instanceof ApiError && (e.code === 'TG_APPEALED' || e.code === 'TG_NOT_PAID')) {
+      ap.id = 0
+      await load()
+      error.value = tgError(e)
+      return
+    }
+    // else the form stays under its row with what was written and why it was refused: the list is not read again under it
     ap.error = tgError(e)
   } finally { ap.busy = false }
 }

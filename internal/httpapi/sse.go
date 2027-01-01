@@ -338,11 +338,19 @@ func (h *Hub) unchanged(s *subscription, now time.Time) bool {
 		return false
 	}
 	for _, x := range h.lately {
-		if now.Sub(x.at) <= unchangedFor && (x.all || s.matches(x.ev)) {
+		// (a rider's conversation names its store in RiderTalk, which matches
+		// does not look at: review 1184f67 B28b-4)
+		if now.Sub(x.at) <= unchangedFor && (x.all || s.matches(x.ev) || s.hearsRider(x.ev)) {
 			return false
 		}
 	}
 	return true
+}
+
+// hearsRider says the stream is told of ev, something new in a conversation
+// of a rider of its store.
+func (s *subscription) hearsRider(ev app.Event) bool {
+	return ev.RiderTalk != 0 && s.riderTalk && s.typ != nil && s.branch == ev.RiderTalk
 }
 
 // beat is the heartbeat's data: how much the page was told, and whether hints
@@ -454,10 +462,11 @@ func (h *Hub) publish(ev app.Event, all bool) {
 	}
 	if ev.RiderTalk != 0 {
 		for s := range h.by[topic{ofBranch, ev.RiderTalk}] {
-			if s.riderTalk && s.typ != nil {
+			if s.hearsRider(ev) {
 				select {
 				case s.typ <- sseData{name: "rider-chat", data: []byte("{}")}:
-				default: // the page also reads every half minute
+				default:
+					s.n++ // lost: the page reads again at the next heartbeat
 				}
 			}
 		}

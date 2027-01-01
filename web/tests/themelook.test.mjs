@@ -218,6 +218,16 @@ test('a setting’s change in the history, by the kind of setting', () => {
   assert.deepEqual(lookChanges(look({ version: '1.0.0' }), look({ version: '1.0.1', preset: 'teal' })), [{ kind: 'preset', preset: 'teal' }])
 })
 
+// review 1184f67 F15-1: the draft the server has with a setting the template
+// dropped is not the look cleaned of it, so it is written anew before publishing
+test('a draft with a setting the template dropped is not taken for the cleaned one', () => {
+  const kept = look({ settings: { layout: 'grid', old: true } })
+  const mine = filledLook(classic, cleanLook(classic, kept))
+  assert.equal(mine.settings.old, undefined)
+  assert.equal(sameLook(mine, filledLook(classic, kept)), false)
+  assert.equal(sameLook(mine, filledLook(classic, mine)), true)
+})
+
 // review bea0966 F15+F16-4: compared as they are written, a look with a
 // setting filled in at the end was another one, and "undo" stayed lit
 test('a look filled in is written as it is cleaned: in the template’s order', () => {

@@ -63,7 +63,9 @@
         // there, a second or two on a slow line (docs/MERCHANT_PERF_DESIGN.md
         // SD7; src/frame.ts takes them away). For who has signed in on this
         // device: anyone else gets the sign-in page, which looks different.
-        var f = location.pathname.replace(/^\/(zh-Hant|[a-z]{2})(?=\/)/, '').match(/^\/(merchant|hq|work|kitchen)(\/|$)/)
+        // Only a language goes off the front of the address: /hq is two
+        // letters as well (review 1184f67 X1-1).
+        var f = location.pathname.replace(/^\/(zh-Hant|zh|en|th|vi|fr|ar|es|ru|ja|my|km)(?=\/)/, '').match(/^\/(merchant|hq|work|kitchen)(\/|$)/)
         try {
           if (f && localStorage.getItem('session_user')) {
             f = { hq: 'office', merchant: 'office' }[f[1]] || f[1]
@@ -73,8 +75,9 @@
         // The page's script and assets/core.js of two builds (an update being
         // put on the server just then): nothing would start. Loaded again,
         // once in half a minute, as src/stale.ts does for a page already open.
+        // Said by Chrome, by Firefox, by Safari.
         addEventListener('error', function (e) {
-          if (!/does not provide an export|Importing binding name/.test(e.message || '')) return
+          if (!/does(?:n't| not) provide an export|Importing binding name/.test(e.message || '')) return
           try {
             var k = 'stale-reload-at'
             if (Date.now() - (Number(sessionStorage.getItem(k)) || 0) < 30000) return

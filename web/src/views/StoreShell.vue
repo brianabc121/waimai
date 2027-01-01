@@ -109,14 +109,19 @@ async function readGOrder() {
     gorderRead.value = true
   } catch (e) {
     if (!here()) return
-    // said once, not at every try
-    if (!gorderLost) toast(m ? m.gorderError(e) : t('load_failed'))
-    gorderLost = !refused(e)
+    // signed out: the order may take goods all the same, and is theirs to read
+    // once they are in again; they come back here (review 1184f67 F01-1)
+    if (e instanceof ApiError && e.code === 'PHONE_NOT_VERIFIED') { void router.replace(loginRoute(route.fullPath, props.slug)); return }
+    // too many at once is no answer either
+    const busy = e instanceof ApiError && e.status === 429, lost = busy || !refused(e)
+    // a lost answer is said once, not at every try; why the server turned it
+    // down is said also after one (review 1184f67 F01-2)
+    if (!lost || !gorderLost) toast(m ? m.gorderError(e) : t('load_failed'))
+    gorderLost = lost
     // only the answer was lost: asked again. One the server will not show
-    // (signed out, not theirs, gone) is read as far as it will be: it takes
-    // nothing, and the page says so rather than "loading" for good
-    // (review bea0966 F15+F16-1)
-    if (gorderLost) window.setTimeout(() => { if (here()) void readGOrder() }, 5000)
+    // (not theirs, gone) is read as far as it will be: it takes nothing, and
+    // the page says so rather than "loading" for good (review bea0966 F15+F16-1)
+    if (lost) window.setTimeout(() => { if (here()) void readGOrder() }, busy ? 15000 : 5000)
     else gorderRead.value = true
   }
 }
@@ -406,7 +411,8 @@ async function putGOrder() {
 // The account button: log in, or see who is logged in and log out.
 async function account() {
   if (await loadCustomer()) ui.account = !ui.account
-  else router.push(loginRoute(storePath(props.slug), props.slug))
+  // back to the group order or the run they were adding to
+  else router.push(loginRoute(gorderId || runCode ? route.fullPath : storePath(props.slug), props.slug))
 }
 async function logout() {
   if (!(await customerLogout())) return

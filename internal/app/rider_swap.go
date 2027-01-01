@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"math"
@@ -1641,24 +1642,34 @@ func (a *App) MissedSwap(ctx context.Context, swapID, riderID int64, why string)
 			return errRiderSwapGone
 		}
 		if why == "nobody" {
-			all, err := tx.Exec(ctx, `UPDATE rider_swaps SET lost_at = now() WHERE trouble_id = $1 AND to_rider_id = $2 AND status = 'going'`,
-				s.TroubleID, riderID)
-			if err != nil {
+			// it is so of every bag they went for: the desk reads the others
+			// again too, not this one alone (review bea0966 B37-1), and each
+			// order's own record says so (review 1184f67 B37-4)
+			type bag struct{ swap, order int64 }
+			var all []bag
+			if err := rowsEach(ctx, tx, `UPDATE rider_swaps SET lost_at = now() WHERE trouble_id = $1 AND to_rider_id = $2 AND status = 'going'
+					RETURNING id, order_id`, []any{s.TroubleID, riderID}, func(r pgx.Rows) error {
+				var b bag
+				err := r.Scan(&b.swap, &b.order)
+				all = append(all, b)
+				return err
+			}); err != nil {
 				return err
 			}
-			// it is so of every bag they went for: the desk reads the others
-			// again too, not this one alone (review bea0966 B37-1)
-			if all.RowsAffected() > 1 {
-				if err := notify(ctx, tx, Event{BranchID: o.BranchID}); err != nil {
+			slices.SortFunc(all, func(x, y bag) int { return cmp.Compare(x.order, y.order) })
+			for _, b := range all {
+				if err := audit(ctx, tx, o.BranchID, b.order, actor, "delivery.swap_missed", map[string]any{"rider_id": riderID,
+					"from_rider_id": s.FromRiderID, "swap_id": b.swap, "why": why}); err != nil {
+					return err
+				}
+				if err := bump(ctx, tx, b.order); err != nil {
 					return err
 				}
 			}
-			if err := audit(ctx, tx, o.BranchID, o.ID, actor, "delivery.swap_missed", map[string]any{"rider_id": riderID,
-				"from_rider_id": s.FromRiderID, "swap_id": s.ID, "why": why}); err != nil {
-				return err
-			}
-			if err := bump(ctx, tx, o.ID); err != nil {
-				return err
+			if len(all) > 1 {
+				if err := notify(ctx, tx, Event{BranchID: o.BranchID}); err != nil {
+					return err
+				}
 			}
 			return notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: o.ID, RiderIDs: []int64{s.FromRiderID, riderID}})
 		}

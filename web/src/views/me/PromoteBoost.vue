@@ -8,6 +8,7 @@
 // change the most a day and the bid, or stop it.
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
+import { ApiError } from '../../api'
 import { money, t, toMinor } from '../../i18n'
 import { refused, stableKey } from '../../retry'
 import {
@@ -64,10 +65,26 @@ function check(): boolean {
   if (bid.value > daily.value) { note.value = t('tb.e.bid_high'); return false }
   return true
 }
-async function act(f: () => Promise<unknown>, done: string) {
+async function act(go: () => Promise<unknown>, done: string) {
   if (busy.value) return
   busy.value = true; note.value = ''
-  try { await f(); await load(); note.value = done } catch (e) { note.value = tbError(e) } finally { busy.value = false }
+  try { await go(); await load(); note.value = done } catch (e) {
+    note.value = tbError(e)
+    // the floor or the least a day went up while the page was open: show them
+    // as they are now, so what they press next is what they read (review
+    // 1184f67 F25a-8)
+    if (e instanceof ApiError && (e.code === 'TG_BID_LOW' || e.code === 'TG_DAILY_LOW')) await again()
+  } finally { busy.value = false }
+}
+// again reads the offer alone: what they typed or chose stays, but a choice
+// that is no longer there
+async function again() {
+  try {
+    const o = await boostOffer(kind, ref_)
+    offer.value = o
+    if (!f.dailyOwn && !dailies.value.includes(f.daily)) f.daily = dailies.value[0]
+    if (!f.bidOwn) f.bidText = String(o.suggested / 100)
+  } catch { /* what was refused is said already */ }
 }
 function start() {
   if (!check()) return

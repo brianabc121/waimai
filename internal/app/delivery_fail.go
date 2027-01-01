@@ -120,7 +120,15 @@ func (a *App) RiderWait(ctx context.Context, taskID, riderID int64, at *time.Tim
 		}
 		// at a 商家拼单's place without having said so: its other bags are there
 		// too, and everyone is told (review d70f746 B37-2)
+		waits := orderNews{Args: []string{"n", strconv.Itoa(minutes)}}
 		if status == "picked_up" {
+			// the text of the wait first: a new store has so many a day, and
+			// those of the bags that arrived took the last (review 1184f67 B37-1)
+			waits.Only = "text"
+			if err := a.notifyCustomerWith(ctx, tx, o.ID, "rider_waiting", &waits); err != nil {
+				return err
+			}
+			waits.Only = "app"
 			if err := a.runArriveTx(ctx, tx, o, riderID); err != nil {
 				return err
 			}
@@ -128,7 +136,7 @@ func (a *App) RiderWait(ctx context.Context, taskID, riderID int64, at *time.Tim
 		// last: a phone shows the last of an order's news only, and how long
 		// the rider waits is what this customer has to know (review bea0966
 		// B37-2)
-		if err := a.notifyCustomerWith(ctx, tx, o.ID, "rider_waiting", &orderNews{Args: []string{"n", strconv.Itoa(minutes)}}); err != nil {
+		if err := a.notifyCustomerWith(ctx, tx, o.ID, "rider_waiting", &waits); err != nil {
 			return err
 		}
 		return notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: o.ID, RiderIDs: []int64{riderID}})

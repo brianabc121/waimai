@@ -262,8 +262,6 @@ func (a *App) MarketSweep(ctx context.Context) (int, error) {
 			}
 		}
 		n += len(list)
-		if len(list) > 0 {
-		}
 		// "还在卖吗？" once a round of days
 		rows, err = tx.Query(ctx, `UPDATE market_listings SET reminded_at=now()
 			WHERE phase IN ('selling', 'reserved') AND status='published' AND reminded_at IS NULL AND expires_at > now() AND expires_at <= now() + interval '3 days'

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"math"
 	"net/http"
 	"regexp"
@@ -1960,8 +1961,11 @@ func (a *App) LikePost(ctx context.Context, customerID, postID int64, on bool) (
 		return tx.QueryRow(ctx, `SELECT likes FROM posts WHERE id=$1`, postID).Scan(&n)
 	})
 	if err == nil && entry {
-		// outside, for who changes an entry holds it before its post
-		err = ypRecount(ctx, a.DB, postID)
+		// outside, for who changes an entry holds it before its post; the like
+		// is kept already, whatever becomes of the count (review 1184f67 B10-4)
+		if err := ypRecount(ctx, a.DB, postID); err != nil {
+			log.Printf("yellow pages: the likes of post %d: %v", postID, err)
+		}
 	}
 	return n, err
 }
