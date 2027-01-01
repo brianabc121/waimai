@@ -25359,5 +25359,13 @@
  "kc.gm.sent_bill":"Ce retour a déjà été envoyé une fois et il est enregistré sous {no} ({at}) ; seule la réponse n'est pas arrivée. Les articles et les quantités sont les mêmes, mais ce que le fournisseur déduit, le motif ou autre chose diffère : les comptes gardent ce que dit {no}, la modification n'y est pas, et il ne faut pas l'envoyer comme un autre document. Un retour envoyé ne se modifie pas : si le fournisseur déduit plus, notez la différence comme remise dans « Fournisseurs » ; s'il déduit moins, mettez-la dans les frais à la prochaine réception de ce fournisseur",
  "kc.gm.sent_voided":"Ce document a déjà été envoyé une fois sous {no} ({at}), puis annulé (ou refusé) : il n'y en a rien dans les comptes. Rien n'a été envoyé cette fois. Pour enregistrer ce qui est sur la page, appuyez de nouveau : il partira comme un nouveau document",
  "kc.gm.sent_fixed":"Ce document a déjà été envoyé une fois sous {no} ({at}), puis corrigé en {now} : les comptes suivent {now}. Rien n'a été envoyé cette fois. Regardez d'abord {now} parmi les documents ; si la page contient vraiment d'autres marchandises, appuyez de nouveau et confirmez : il partira comme un nouveau document",
- "su.fee_own_until":"Frais de service de la plateforme : aucun ici pour l’instant, ni sur les commandes passées dans le Mall ni sur celles passées via le lien de votre boutique ; jusqu’à {own} sur celles saisies par votre équipe. Les commandes du Mall et du lien sont de nouveau facturées à partir du {date} ; le taux d’alors se voit dans « Finances › Frais de service de la plateforme » de l’espace marchand une fois la boutique ouverte."
+ "su.fee_own_until":"Frais de service de la plateforme : aucun ici pour l’instant, ni sur les commandes passées dans le Mall ni sur celles passées via le lien de votre boutique ; jusqu’à {own} sur celles saisies par votre équipe. Les commandes du Mall et du lien sont de nouveau facturées à partir du {date} ; le taux d’alors se voit dans « Finances › Frais de service de la plateforme » de l’espace marchand une fois la boutique ouverte.",
+ "ks.v.add":"{no}, ajout",
+ "ks.v.back":"{no}, renvoyée à refaire",
+ "ks.s.voice_lack":"Cet appareil n'a pas de voix pour cette langue : rien n'est lu.",
+ "ks.e.net":"Pas de connexion : ce geste n'est pas enregistré, touchez à nouveau",
+ "ks.e.state":"Cette commande vient de changer et a été rechargée : regardez-la puis touchez",
+ "ks.e.items":"Des articles ne sont pas encore prêts : n'emballez pas",
+ "ks.e.perm":"Votre compte ne permet pas cela : voyez le responsable",
+ "ks.e.other":"Échec ({code}) : réessayez"
 }

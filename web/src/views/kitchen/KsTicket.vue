@@ -35,6 +35,8 @@ const props = defineProps<{
   lit?: 'on' | 'dim' | ''
   // just jumped to from the summary view
   flash?: boolean
+  // what was just changed and takes no tap for a moment: 'i' + a line, 'o' + this ticket (KitchenScreen's rest)
+  still: Set<string>
 }>()
 const emit = defineEmits<{ tap: [it: OrderItem]; more: [it: OrderItem]; readyAll: []; undoAll: []; dismiss: [] }>()
 
@@ -127,7 +129,7 @@ function click(it: OrderItem) {
       <span class="mk red" data-testid="kds-note-changed">{{ t('oe.k.note_changed') }}</span><s v-if="o.note_change.from" class="ks-was">{{ o.note_change.from }}</s></template></div>
     <template v-for="g in groups" :key="g.seq">
       <div v-if="dine" class="ks-round" data-line :data-cont-label="t('ks.cont', { no: label })">{{ t('ks.batch', { n: g.seq, t: g.at ? hhmm(g.at) : '' }) }}<span v-if="g.tags.length" class="ks-roundtags" data-testid="k-round"> · ※ <KsText :text="g.tags.join(' · ')" /></span></div>
-      <div v-for="it in g.lines" :key="it.id" class="ks-line" data-line :data-item="it.id" :data-name="it.name" :data-status="it.prep_status"
+      <div v-for="it in g.lines" :key="it.id" class="ks-line" data-line :data-item="it.id" :data-name="it.name" :data-status="it.prep_status" :data-still="still.has('i' + it.id) ? '' : undefined"
         :data-cont-label="t('ks.cont', { no: label })"
         :class="[it.prep_status, { made: madeBefore(o, it), noprep: !it.needs_prep, started: taps === 2 && it.prep_status === 'preparing' }]"
         @pointerdown="down(it, $event)" @pointerup="up" @pointerleave="up" @pointercancel="up" @click="click(it)" @contextmenu.prevent="up(); emit('more', it)">
@@ -159,8 +161,8 @@ function click(it: OrderItem) {
     <footer class="ks-ft">
       <span class="ks-meta">{{ meta }}</span>
       <button v-if="cancelled" class="ks-btn" data-act="cancel-ok" @click="emit('dismiss')">{{ t('ks.ok') }}</button>
-      <button v-else-if="anyOpen" class="ks-btn ok" data-act="ticket-ready" @click="emit('readyAll')">✓ {{ t('ks.done') }}</button>
-      <button v-else class="ks-btn" data-act="ticket-undo" @click="emit('undoAll')">↶ {{ t('ks.undo') }}</button>
+      <button v-else-if="anyOpen" class="ks-btn ok" data-act="ticket-ready" :disabled="still.has('o' + o.id)" @click="emit('readyAll')">✓ {{ t('ks.done') }}</button>
+      <button v-else class="ks-btn" data-act="ticket-undo" :disabled="still.has('o' + o.id)" @click="emit('undoAll')">↶ {{ t('ks.undo') }}</button>
     </footer>
   </article>
 </template>
@@ -175,7 +177,7 @@ function click(it: OrderItem) {
 .ks-tk.lit-dim { opacity: .38; }
 .ks-tk.flash { animation: ks-flash 1s ease 2; }
 @keyframes ks-flash { 50% { box-shadow: 0 0 0 5px #facc15; } }
-.ks-also { padding: .4em .7em; border-top: 1px solid var(--line); color: var(--sub); font-size: .82em; line-height: 1.4; break-inside: avoid; }
+.ks-also { position: relative; padding: .4em .7em; border-top: 1px solid var(--line); color: var(--sub); font-size: .82em; line-height: 1.4; break-inside: avoid; }
 .ks-hd { display: flex; align-items: center; gap: .5em; padding: .45em .7em; background: var(--ok); color: #fff; break-after: avoid; break-inside: avoid; }
 .t-warn .ks-hd { background: var(--warn); color: #2b1a00; }
 .t-late .ks-hd { background: var(--late); color: #fff; }
@@ -199,9 +201,9 @@ function click(it: OrderItem) {
 .ks-rt { font-size: .85em; }
 .ks-line { position: relative; display: flex; align-items: flex-start; gap: .55em; padding: .5em .4em .5em .7em; border-top: 1px solid var(--line); break-inside: avoid;
   cursor: pointer; -webkit-touch-callout: none; touch-action: manipulation; }
-.ks-line[data-cont]::before, .ks-round[data-cont]::before { content: attr(data-cont-label); position: absolute; inset-inline: 0; top: 0; transform: translateY(-100%);
+.ks-line[data-cont]::before, .ks-round[data-cont]::before, .ks-also[data-cont]::before { content: attr(data-cont-label); position: absolute; inset-inline: 0; top: 0; transform: translateY(-100%);
   padding: .2em .7em; background: var(--ok); color: #fff; font-size: .75em; font-weight: 700; }
-.ks-line[data-cont], .ks-round[data-cont] { margin-top: 1.6em; }
+.ks-line[data-cont], .ks-round[data-cont], .ks-also[data-cont] { margin-top: 1.6em; }
 .ks-q { flex: none; display: inline-grid; place-items: center; min-width: 1.7em; height: 1.7em; padding: 0 .3em; border-radius: 6px; background: var(--line); color: var(--fg);
   font-weight: 800; font-size: 1.05em; }
 .ks-q.many { background: #241a14; color: #fff; }
@@ -233,4 +235,5 @@ function click(it: OrderItem) {
 .ks-meta { flex: 1 1 auto; min-width: 0; font-size: .75em; color: var(--sub); overflow-wrap: anywhere; }
 .ks-btn { flex: none; border: 1px solid var(--line); background: var(--line); color: var(--fg); border-radius: 10px; padding: .45em .9em; font: inherit; font-weight: 800; cursor: pointer; min-height: 2.4em; }
 .ks-btn.ok { background: var(--green); border-color: var(--green); color: #fff; }
+.ks-btn:disabled { opacity: .5; cursor: default; }
 </style>

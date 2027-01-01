@@ -19,6 +19,11 @@
 // one line.
 // Third batch: a sentence about an allergy is white on red with ⚠; read out
 // loud (off at first) says a new order and a rush.
+// What the review of 1184f67 found (F32): two quick taps mark a ticket and do
+// not take it back; the ticks and bags of 打包核对 are kept over 制作; a number
+// in 汇总 turns to the right page, or scrolls to its ticket on a phone; the
+// pages turn with a good lit up; a station's screen says what has no station;
+// a tablet with a wrong clock counts right.
 // What changed elsewhere reads just its ticket, and the whole board after a
 // line cut (docs/MERCHANT_PERF_DESIGN.md SD14).
 // Usage: BASE_URL=http://localhost:8080 node e2e/kitchen_screen.cjs   (needs seed data)
@@ -94,6 +99,8 @@ expect(box.x === 0 && box.y === 0 && box.width === 1280 && box.height === 800, `
 expect(await kitchen.locator('.shell, [data-testid=nav-open]').count() === 0, 'no back-office or workbench menu around the screen')
 const ticket = (o) => kitchen.locator(`[data-testid=ks-ticket][data-no="${o.public_no}"]`)
 const line = (o, name) => ticket(o).locator(`.ks-line[data-name="${name}"]`)
+// a line that just changed takes no tap for a second: wait for it as a cook would
+const tap = async (l) => { await until('the line to take a tap', async () => await l.getAttribute('data-still') === null); await l.click() }
 await ticket(A).waitFor()
 await ticket(B).waitFor()
 expect(await ticket(A).getAttribute('data-tone') === 'ok', 'a new ticket is grey')
@@ -124,7 +131,7 @@ await until('the bottom bar to count one less', async () => await teas() === tea
 const board = async () => (await api(kitchen, 'GET', `/kitchen/branches/${bid}/board`)).orders
 const tea = (await board()).find(o => o.id === A.id).items.find(i => i.name === '冰柠檬茶')
 expect(tea.prep_status === 'ready', 'the server has the tea done')
-await line(A, '冰柠檬茶').click()
+await tap(line(A, '冰柠檬茶'))
 await ticket(A).locator('.ks-line[data-name="冰柠檬茶"]:not([data-status=ready])').waitFor()   // back to cooking
 step('a tap on the tea marks it done (the bottom bar counts one less); a second tap takes it back')
 
@@ -142,7 +149,7 @@ await kitchen.click('[data-testid=ks-menu] [data-act=start]')
 await ticket(A).locator('.ks-line[data-name="卤肉饭"][data-status=preparing]').waitFor()
 step('a long press on the rice opened its menu without marking it; 开始做 started it')
 
-await line(A, '冰柠檬茶').click()
+await tap(line(A, '冰柠檬茶'))
 await ticket(A).locator('.ks-line[data-name="冰柠檬茶"][data-status=ready]').waitFor()
 await line(A, '冰柠檬茶').locator('[data-act=line-more]').click()
 await kitchen.click('[data-testid=ks-menu] [data-act=undo]')
@@ -162,6 +169,25 @@ await until('taking it back opens every line again', async () => await ticket(A)
 await ticket(A).locator('[data-act=ticket-ready]').click()
 await ticket(A).waitFor({ state: 'detached', timeout: 8000 })
 step(`做好 under ${A.public_no} marked its three lines at once, turned green, came back with 撤回, and left 3 seconds after the second 做好`)
+
+// ---- two quick taps in the same place: the second does not take the first back (review 1184f67 F32-1) ----
+const T = await place([{ item_id: item('卤肉饭'), qty: 1 }, { item_id: item('冰柠檬茶'), qty: 1 }], '双')
+await ksTurnTo(kitchen, ticket(T))
+const twice = async (loc, changed) => {
+  const b = await loc.boundingBox(), x = b.x + b.width / 3, y = b.y + b.height / 2
+  await kitchen.mouse.click(x, y)
+  await changed.waitFor()
+  await kitchen.mouse.click(x, y)
+  await kitchen.waitForTimeout(700)
+}
+const undone = async (o) => (await board()).find(x => x.id === o.id).manifest_version
+const v0 = await undone(T)
+await twice(line(T, '冰柠檬茶'), ticket(T).locator('.ks-line[data-name="冰柠檬茶"][data-status=ready]'))
+expect(await line(T, '冰柠檬茶').getAttribute('data-status') === 'ready', 'the tea stays made')
+await twice(ticket(T).locator('[data-act=ticket-ready]'), ticket(T).locator('[data-act=ticket-undo]'))
+expect((await board()).find(x => x.id === T.id).items.every(i => i.prep_status === 'ready') && await undone(T) === v0, 'the whole ticket stays made, nothing was taken back')
+await ticket(T).waitFor({ state: 'detached', timeout: 8000 })
+step(`two quick taps on a line and on 做好 of ${T.public_no}: made, and not taken back by the second`)
 
 // ---- the settings: big type, three columns, dark, two taps; kept on reload ----
 const cols = () => kitchen.locator('.ks-board').evaluate(e => getComputedStyle(e).columnCount)
@@ -183,7 +209,7 @@ expect(await screen.evaluate(e => e.classList.contains('dark') && e.classList.co
 await ksTurnTo(kitchen, ticket(B))
 await line(B, '冰柠檬茶').click()
 await ticket(B).locator('.ks-line[data-name="冰柠檬茶"][data-status=preparing]').waitFor()
-await line(B, '冰柠檬茶').click()
+await tap(line(B, '冰柠檬茶'))
 await ticket(B).waitFor({ state: 'detached', timeout: 8000 })
 await kitchen.click('[data-testid=ks-set]')
 await kitchen.click('[data-testid=ks-settings] [data-set=font] [data-v=l]')
@@ -198,6 +224,21 @@ for (let i = 0; i < 8; i++) more.push(await place([{ item_id: item('卤肉饭'),
 await kitchen.setViewportSize({ width: 900, height: 620 })
 const last = more[more.length - 1]
 await ticket(last).waitFor()
+// a good lit up: its tickets may be on other pages, so the pages can still be turned (review 1184f67 F32-19)
+await kitchen.click('[data-testid=ks-todo] .ks-sum[data-name="卤肉饭"]')
+await kitchen.locator('[data-testid=ks-hl]').waitFor()
+await kitchen.locator('[data-testid=ks-next]').waitFor()
+await shot(kitchen, '04b-lit-pages')
+await kitchen.click('[data-testid=ks-hl-clear]')
+// an order that came while the summary was open: its number turns to the page it is on (F32-2)
+await kitchen.click('[data-testid=ks-day]')
+more.push(await place([{ item_id: item('卤肉饭'), qty: 1 }], '后'))
+const late = more[more.length - 1]
+await kitchen.locator(`[data-testid=ks-day-card][data-name="卤肉饭"] [data-act=day-go][data-order="${late.id}"]`).click()
+await until(`${late.public_no} flashes`, async () => /flash/.test(await ticket(late).getAttribute('class').catch(() => '') ?? ''))
+const lp = await ticket(late).getAttribute('data-page')
+expect(lp !== '0' && lp === await kitchen.locator('.ks-board').getAttribute('data-page'), `turned to page ${lp} where it is, not to ${await kitchen.locator('.ks-board').getAttribute('data-page')}`)
+for (let i = 0; i < 20 && await kitchen.locator('[data-testid=ks-prev]').count(); i++) { await kitchen.click('[data-testid=ks-prev]'); await kitchen.waitForTimeout(300) }
 await until('a second page', async () => (await ticket(last).getAttribute('data-page')) !== '0' && await kitchen.locator('[data-testid=ks-next]').count())
 const pg = (await kitchen.locator('[data-testid=ks-page]').innerText()).match(/(\d+)\s*\/\s*(\d+)/)
 expect(pg && Number(pg[2]) >= 2, `the bottom bar says which page: ${pg}`)
@@ -233,6 +274,15 @@ for (const [name, w, h] of [['tv', 1920, 1080], ['ipad', 1024, 768], ['phone', 3
   expect(top.width <= w + 1, `${name}: the top bar fits`)
   await shot(kitchen, `08-${name}`)
 }
+// on the phone the tickets are one column: a number in the summary scrolls to its ticket (review 1184f67 F32-12)
+await kitchen.click('[data-testid=ks-day]')
+await kitchen.locator(`[data-testid=ks-day-card][data-name="卤肉饭"] [data-act=day-go][data-order="${late.id}"]`).click()
+await until('the ticket in view', async () => {
+  const b = await ticket(late).boundingBox().catch(() => null)
+  return b && b.y >= 0 && b.y < 700
+})
+await shot(kitchen, '08b-phone-jump')
+step(`a number in 汇总 turned to the page of ${late.public_no}, which came while it was open, and on a phone scrolled to it; with a good lit up the pages still turn`)
 step('it fits 1920×1080, 1024×768 and 390×844 with no page scroll')
 
 // ---- leave the board as it was: the rest done ----
@@ -315,7 +365,15 @@ await finish([C])
 const pack = kitchen.locator(`[data-testid=ks-pack-card][data-k-order="${C.public_no}"]`)
 await pack.waitFor()
 expect(await pack.locator('[data-act=pack]').isDisabled(), 'not packed before every line is checked')
+expect((await pack.locator('[data-testid=ks-x-no]').innerText()).includes(C.public_no), 'the card says the order number under the day\'s')
 for (const box of await pack.locator('.ks-xck input').all()) await box.check()
+await pack.locator('.ks-xbags .fill').click()
+// over to 制作 and back: what was ticked and the bags are still there (review 1184f67 F32-7)
+await kitchen.click('[data-test=tab-cook]')
+await ticket(E).waitFor()
+await kitchen.click('[data-test=tab-out]')
+await pack.waitFor()
+expect(await pack.locator('.ks-xck input:checked').count() === 3 && await pack.locator('[data-testid=ks-bags]').innerText() === '2', 'the ticks and the bags are kept')
 await shot(kitchen, '14-out-pack')
 await pack.locator('[data-act=pack]').click()
 const hand = kitchen.locator(`[data-testid=ks-hand-card][data-k-order="${C.public_no}"]`)
@@ -337,7 +395,14 @@ await kitchen.locator('[data-testid=ks-cook-n]').waitFor()
 await until('the station as the title', async () => (await kitchen.locator('[data-testid=ks-title]').innerText()).includes('炸台'))
 expect(await screen.evaluate(e => e.classList.contains('dark')), 'a station screen is dark by itself (Q5)')
 expect(!(await kitchen.locator('[data-test=tab-out], [data-testid=ks-stations]').count()), 'no tabs and no stations to switch on a station screen')
+// a good no station has is on no station's screen: each says that there is one (review 1184f67 F32-15)
+const lone = (await board()).find(o => o.id === E.id).items[0]
+expect(!(await kitchen.locator('[data-testid=ks-unseen]').count()), 'every good has its station')
+await api(kitchen, 'POST', `/kitchen/items/${lone.id}/station`, { station_id: null, reason: 'e2e' })
+await until('未分 1', async () => /1/.test(await kitchen.locator('[data-testid=ks-unseen]').innerText().catch(() => '')))
 await shot(kitchen, '16-cook')
+await api(kitchen, 'POST', `/kitchen/items/${lone.id}/station`, { station_id: lone.station_id, reason: 'e2e' })
+await kitchen.locator('[data-testid=ks-unseen]').waitFor({ state: 'detached' })
 await kitchen.click('[data-testid=ks-set]')
 await kitchen.click('[data-testid=ks-settings] [data-set=kind] [data-v=expo]')
 await kitchen.click('[data-testid=ks-settings] [data-act=close]')
@@ -361,6 +426,20 @@ step(`on a phone the top bar is one line (${Math.round(topH)}px)`)
 
 // ======== third batch ========
 await kitchen.setViewportSize({ width: 1920, height: 1080 })
+// ---- a tablet 12 minutes fast: the timer counts on the server's clock (review 1184f67 F32-8) ----
+const fast = await kitchen.context().newPage()
+await fast.addInitScript(() => {
+  const D = Date, off = 12 * 60000
+  window.Date = class extends D { constructor(...a) { if (a.length) super(...a); else super(D.now() + off) } static now() { return D.now() + off } }
+})
+await fast.goto(BASE + '/kitchen')
+const K = await place([{ item_id: item('卤肉饭'), qty: 1 }], '快')
+const kt = fast.locator(`[data-testid=ks-ticket][data-no="${K.public_no}"]`)
+await kt.waitFor()
+const shown = await kt.locator('[data-testid=ks-timer]').innerText()
+expect(/^00:/.test(shown) && await kt.getAttribute('data-tone') === 'ok', `a new ticket starts at 00:00 on a tablet 12 minutes fast: ${shown}`)
+await fast.close()
+step(`on a tablet 12 minutes fast ${K.public_no} starts at ${shown.trim()}, grey`)
 // ---- an allergy: that sentence white on red with ⚠, on the ticket, the pass and the summary (KS8, Q7) ----
 const F = await place([{ item_id: item('盐酥鸡'), qty: 1, note: '少辣。花生过敏' }, { item_id: item('卤肉饭'), qty: 1 }], '冯')
 await ticket(F).waitFor()
@@ -423,7 +502,7 @@ await kitchen.context().setOffline(false)
 await ksTurnTo(kitchen, ticket(I))
 expect(asks.includes('all'), `once the line is back the whole board is read: ${asks}`)
 step(`${H.public_no} placed and rushed: only its ticket read; ${I.public_no} placed while the line was cut: the whole board read again, and it is there`)
-await finish([D, E, F, G, H, I])
+await finish([D, E, F, G, H, I, K])
 
 if (errors.length) throw new Error('page errors:\n' + errors.join('\n'))
 console.log('kitchen screen e2e passed')
