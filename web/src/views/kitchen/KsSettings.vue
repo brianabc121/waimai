@@ -3,7 +3,7 @@
 // screen does and which stations it shows, then how it looks; kept on the
 // device, each change at once. The cooking target is the store's, shown here.
 // How to set up the screens and which to buy (§12) at the foot.
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { locale, pick as pickName, t } from '../../i18n'
 import type { Station } from '../../types'
 import { darkOn, type KsSettings, type StationPick } from '../../kitchenScreen'
@@ -19,6 +19,8 @@ function toggle(v: number | null) {
   emit('pick', next.length ? next : 'all')
 }
 const on = (v: number | null) => props.pick !== 'all' && props.pick.includes(v)
+// the open ones, and a closed one this screen still shows, to take it out (review 1184f67 F32-27)
+const offered = computed(() => props.stations.filter(x => x.active || on(x.id)))
 const full = ref(!!document.fullscreenElement)
 async function toggleFull() {
   try {
@@ -29,7 +31,8 @@ async function toggleFull() {
 const s = props.set
 // 试听: what a new delivery sounds like on this device (KS22)
 const voiceOk = canSpeak()
-const tryVoice = () => say(t('ks.v.new', { kind: t('delivery'), no: t('ks.v.no', { n: 12 }) }), locale.value)
+const mute = ref(false)
+const tryVoice = () => { mute.value = !say(t('ks.v.new', { kind: t('delivery'), no: t('ks.v.no', { n: 12 }) }), locale.value) }
 </script>
 
 <template>
@@ -45,7 +48,7 @@ const tryVoice = () => say(t('ks.v.new', { kind: t('delivery'), no: t('ks.v.no',
       <div v-if="stations.length && s.kind !== 'expo'" class="ks-row"><span>{{ t('ks.s.sts') }}</span>
         <div class="ks-seg" data-set="stations">
           <button :class="{ on: pick === 'all' }" data-v="all" @click="emit('pick', 'all')">{{ t('ks.all_s') }}</button>
-          <button v-for="st in stations.filter(x => x.active)" :key="st.id" :class="{ on: on(st.id) }" :data-v="st.id" @click="toggle(st.id)">{{ pickName(st.name, st.name_en) }}</button>
+          <button v-for="st in offered" :key="st.id" :class="{ on: on(st.id) }" :data-v="st.id" @click="toggle(st.id)">{{ pickName(st.name, st.name_en) }}<template v-if="!st.active"> ({{ t('disabled') }})</template></button>
           <button :class="{ on: on(null) }" data-v="none" @click="toggle(null)">{{ t('ks.s.sts_none') }}</button>
         </div>
         <small class="ks-hint">{{ t('ks.s.sts_hint') }}</small></div>
@@ -69,6 +72,7 @@ const tryVoice = () => say(t('ks.v.new', { kind: t('delivery'), no: t('ks.v.no',
         <div v-if="voiceOk" class="ks-seg" data-set="voice"><button :class="{ on: !s.voice }" data-v="0" @click="s.voice = false">{{ t('ks.s.voice_off') }}</button><button :class="{ on: s.voice }" data-v="1" @click="s.voice = true; unlockVoice()">{{ t('ks.s.voice_on') }}</button>
           <button class="ks-try" data-act="voice-try" @click="tryVoice">🔊 {{ t('ks.s.voice_try') }}</button></div>
         <span v-else class="ks-hint">{{ t('ks.s.voice_none') }}</span></div>
+      <p v-if="mute" class="ks-hint bad" data-testid="ks-mute">{{ t('ks.s.voice_lack') }}</p>
       <p v-if="voiceOk" class="ks-hint">{{ t('ks.s.voice_h') }}</p>
       <p class="ks-hint">{{ t('ks.s.target', { n: target }) }}</p>
       <div class="ks-foot">
@@ -91,6 +95,7 @@ const tryVoice = () => say(t('ks.v.new', { kind: t('delivery'), no: t('ks.v.no',
 .ks-sh { display: flex; align-items: center; justify-content: space-between; font-size: 19px; }
 .ks-x { border: 0; background: none; font-size: 26px; line-height: 1; cursor: pointer; color: inherit; }
 .ks-hint { margin: 0; color: #7a6d60; font-size: 14px; line-height: 1.5; }
+.ks-hint.bad { color: #b42318; font-weight: 600; }
 .ks-row { display: grid; gap: 6px; }
 .ks-row > span { font-weight: 700; }
 .ks-seg { display: flex; flex-wrap: wrap; gap: 6px; }

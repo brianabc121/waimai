@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // The summary view (汇总, docs/KITCHEN_SCREEN_DESIGN.md KS20): instead of the
 // tickets, a card for each good still to make on this screen: how many in all,
-// by its choices (a line with a note of its own on a row of its own), and
+// by its choices (a line with a note of its own on a row of its own, a round's
+// or an order's note with the good), and
 // which tickets they are on; a number takes the screen back to its ticket.
 // Only to look at: things are made on the tickets (Q8).
 import { inject, ref, type Ref } from 'vue'
@@ -10,7 +11,8 @@ import type { DayCard } from '../../kitchenScreen'
 import KsText from './KsText.vue'
 import './ksStrings'
 
-defineProps<{ cards: DayCard[] }>()
+// never: nothing was read yet, so no cards is not "nothing to make"
+defineProps<{ cards: DayCard[]; never?: boolean }>()
 const emit = defineEmits<{ go: [order: number] }>()
 const sec = inject<Ref<number>>('ks-sec', ref(Date.now()))
 const mins = (since: number) => Math.max(0, Math.floor((sec.value - since) / 60000))
@@ -18,7 +20,7 @@ const mins = (since: number) => Math.max(0, Math.floor((sec.value - since) / 600
 
 <template>
   <div class="ks-day" data-testid="ks-day-view">
-    <div v-if="!cards.length" class="ks-dempty">{{ t('kitchen_empty') }}</div>
+    <div v-if="!cards.length && !never" class="ks-dempty">{{ t('kitchen_empty') }}</div>
     <div class="ks-dgrid">
       <section v-for="c in cards" :key="c.name" class="ks-dc" data-testid="ks-day-card" :data-name="c.name">
         <header><b>{{ c.name }}</b><span class="ks-dn" data-testid="ks-day-qty">{{ c.qty }}</span></header>

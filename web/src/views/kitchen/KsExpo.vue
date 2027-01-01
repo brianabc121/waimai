@@ -12,10 +12,11 @@
 // board carries no money: the amount is on the sheet), and "交给跑腿" with the
 // desk's sheet on the order read again with its money, for whoever may handle
 // orders and read them.
-import { computed, defineAsyncComponent, inject, reactive, ref, type Ref } from 'vue'
-import { both, pick, t } from '../../i18n'
+import { computed, defineAsyncComponent, inject, ref, type Ref } from 'vue'
+import { both, pick, t, whenText } from '../../i18n'
 import { can } from '../../session'
 import { seqText } from '../../seq'
+import { bagText, runTag } from '../../runTag'
 import { addons } from '../../addon'
 import { backHint, backTag } from '../../kitchenBack'
 import { orderNoteText } from '../../notes'
@@ -23,14 +24,17 @@ import { get, post } from '../../api'
 import { useHandoffCheck } from '../../handoffStaff'
 import HandoffCheckSheet from '../HandoffCheckSheet.vue'
 import type { Order, OrderItem, Station } from '../../types'
-import { clock, expoColumns, isOpen, lineBits, liveLines, stationDots, timerStart, tone } from '../../kitchenScreen'
+import { clock, expoColumns, isOpen, lineBits, liveLines, stationDots, timerStart, tone, type Checks } from '../../kitchenScreen'
 import KsText from './KsText.vue'
 import './ksStrings'
 
 const props = defineProps<{
   orders: Order[]
   run: (fn: () => Promise<unknown>) => Promise<void>
+  // nothing was read yet: an empty column is not "none"
   never: boolean
+  // the packer's ticks and bags: the screen's, which outlives the switch to 制作
+  checks: Checks
   target: number
   stations: Station[]
   ridersIn: number[]
@@ -40,12 +44,17 @@ const props = defineProps<{
 
 const sec = inject<Ref<number>>('ks-sec', ref(Date.now()))
 const cols = computed(() => expoColumns(props.orders))
-defineExpose({ counts: computed(() => ({ wait: cols.value.wait.length, pack: cols.value.pack.length, hand: cols.value.hand.length + cols.value.serve.length })),
-  // ticks of orders that left the screen are forgotten
-  forget(ids: Set<number>) { for (const id of Object.keys(checks)) if (!ids.has(Number(id))) delete checks[Number(id)] } })
+defineExpose({ counts: computed(() => ({ wait: cols.value.wait.length, pack: cols.value.pack.length, hand: cols.value.hand.length + cols.value.serve.length })) })
 
 const icon: Record<string, string> = { pickup: '🥡', delivery: '🛵', dine_in: '🍽' }
-const no = (o: Order) => o.service_type === 'dine_in' ? `${t('table')} ${o.table_name}` : seqText(o) || o.public_no
+// what a bag is called: its number in the 商家拼单, as large on its label,
+// else the day's (bagText, as the hand-over sheet calls it; review 1184f67
+// F32-13); under it the day's number when it is not the name, and the order's
+const no = (o: Order) => o.service_type === 'dine_in' ? `${t('table')} ${o.table_name}` : bagText(o) || o.public_no
+const sub = (o: Order) => [runTag(o) ? seqText(o) : '', bagText(o) ? o.public_no : ''].filter(Boolean).join(' · ')
+const due = (o: Order) => o.scheduled_for ? t('ks.sched', { t: whenText(o.scheduled_for, o.timezone).split(' ').pop() ?? '' }) : ''
+// an order in several baskets: each line says whose bag it goes in (F32-14)
+const baskets = (o: Order) => liveLines(o).some(i => i.basket > 1)
 const name = (x: { name: string; name_en: string }) => props.names === 'two' ? both(x.name, x.name_en) : pick(x.name, x.name_en)
 const bitWords = computed(() => ({ option: name, extra: (x: string) => t('ks.extra', { x }) }))
 const bits = (it: OrderItem) => lineBits(it, bitWords.value)
@@ -62,9 +71,8 @@ const missing = (o: Order) => liveLines(o).filter(isOpen)
 const rushed = (o: Order) => liveLines(o).some(i => isOpen(i) && i.rush_at)
 
 // 打包核对: the packer's ticks and bags, tied to the manifest version: any change to the order clears them
-const checks = reactive<Record<number, { manifest: number; ticked: Set<number>; bags: number }>>({})
 function check(o: Order) {
-  const c = checks[o.id]
+  const checks = props.checks, c = checks[o.id]
   if (!c || c.manifest !== o.manifest_version) checks[o.id] = { manifest: o.manifest_version, ticked: new Set(), bags: Math.max(1, o.bags ?? 1) }
   return checks[o.id]
 }
@@ -117,6 +125,7 @@ const serve = (it: OrderItem) => props.run(() => post(`/merchant/bill-items/${it
           <span class="ks-wmiss"><b v-if="rushed(o)" class="red">{{ t('ks.rush_s') }}</b>
             <span v-if="o.sent_back" class="mk purple" data-testid="k-back">↩ {{ backTag(o) }}</span>
             <span v-if="o.swap?.mode === 'remake'" class="mk red" data-testid="k-remake">{{ t('jj.k.remake_hint') }}</span>
+            <span v-if="due(o)" class="mk blue" data-testid="ks-sched">{{ due(o) }}</span>
             {{ t('ks.x.missing', { list: missing(o) }) }}</span>
           <span class="ks-wt">{{ clock(elapsed(o)) }}</span>
         </div>
@@ -129,7 +138,9 @@ const serve = (it: OrderItem) => props.run(() => post(`/merchant/bill-items/${it
         <div v-if="!cols.pack.length && !never" class="ks-xe">{{ t('ks.x.empty') }}</div>
         <div v-for="o in cols.pack" :key="o.id" class="ks-xk" :class="{ redo: addedTo(o), back: !!o.sent_back }" data-testid="ks-pack-card" :data-k-order="o.public_no">
           <header class="ks-xh ok"><b>{{ no(o) }}</b><span>{{ icon[o.service_type] }} {{ t(o.service_type) }}</span><span class="grow"></span><span class="ks-xt">{{ clock(elapsed(o)) }}</span></header>
-          <div v-if="o.sent_back || o.swap?.mode === 'remake'" class="ks-xm">
+          <div class="ks-xm">
+            <span v-if="due(o)" class="mk blue" data-testid="ks-sched">{{ due(o) }}</span>
+            <span v-if="sub(o)" class="ks-xsub" data-testid="ks-x-no">{{ sub(o) }}</span>
             <span v-if="o.sent_back" class="mk purple" data-testid="k-back">↩ {{ backTag(o) }}</span>
             <span v-if="o.swap?.mode === 'remake'" class="mk red" data-testid="k-remake">{{ t('jj.k.remake_hint') }}</span>
           </div>
@@ -139,7 +150,8 @@ const serve = (it: OrderItem) => props.run(() => post(`/merchant/bill-items/${it
           <label v-for="it in liveLines(o)" :key="it.id" class="ks-xck" :data-name="it.name">
             <input type="checkbox" :checked="check(o).ticked.has(it.id)" @change="tick(o, it)" />
             <span class="ks-xq">{{ it.qty }}</span>
-            <span class="ks-xn"><b>{{ name(it) }}</b> <span v-if="it.gift" class="gift-tag" data-testid="gift-tag">{{ t('gf.tag') }}</span>
+            <span class="ks-xn"><b><span v-if="baskets(o)" class="mk" data-testid="ks-basket">{{ t('basket_short', { n: it.basket }) }}</span>{{ name(it) }}</b> <span v-if="it.gift" class="gift-tag" data-testid="gift-tag">{{ t('gf.tag') }}</span>
+              <small v-if="it.round_tags?.length" class="red" data-testid="k-round">※ <KsText :text="it.round_tags.join(' · ')" /></small>
               <small v-if="bits(it).length" data-testid="line-notes"><span v-for="(b, i) in bits(it)" :key="i" :class="{ red: b.red }">{{ b.note && !b.allergy ? '✎ ' : '' }}<KsText :text="b.text" /> </span></small></span>
           </label>
           <div class="ks-xbags"><span>{{ t('bags') }}</span>
@@ -160,6 +172,7 @@ const serve = (it: OrderItem) => props.run(() => post(`/merchant/bill-items/${it
             <span class="ks-xwho">{{ o.service_type === 'pickup' ? o.customer_name : o.delivery ? `${t('rider')} ${o.delivery.rider_name}`
               : coming(o) ? t('ks.x.courier', { s: coming(o)!.service }) : t('ks.x.norider') }}</span>
           </header>
+          <div v-if="due(o) || sub(o)" class="ks-xm"><span v-if="due(o)" class="mk blue" data-testid="ks-sched">{{ due(o) }}</span><span v-if="sub(o)" class="ks-xsub" data-testid="ks-x-no">{{ sub(o) }}</span></div>
           <template v-if="o.service_type === 'pickup'">
             <div class="ks-xb"><span class="subc">{{ t('sq.seq') }}</span> <b data-testid="k-pickup-seq">{{ seqText(o) || '—' }}</b></div>
             <button class="ks-xgo on" data-act="handoff" @click="handoff(o)">{{ t('handoff_customer') }}</button>
@@ -180,7 +193,7 @@ const serve = (it: OrderItem) => props.run(() => post(`/merchant/bill-items/${it
           <header class="ks-xh blue"><b>{{ no(o) }}</b><span>🍽 {{ t('ks.x.serve') }}</span></header>
           <div v-for="it in toServe(o)" :key="it.id" class="ks-xs" :data-name="it.name">
             <span class="ks-xq">{{ it.qty }}</span>
-            <span class="ks-xn"><b>{{ name(it) }}</b> <span v-if="it.gift" class="gift-tag" data-testid="gift-tag">{{ t('gf.tag') }}</span>
+            <span class="ks-xn"><b><span v-if="it.rush_at" class="mk red" data-testid="k-rush">{{ t('ks.rush_s') }}</span>{{ name(it) }}<small v-if="it.base_name" data-testid="k-base-name">（{{ it.base_name }}）</small></b> <span v-if="it.gift" class="gift-tag" data-testid="gift-tag">{{ t('gf.tag') }}</span>
               <small v-if="it.round_tags?.length" class="red">※ <KsText :text="it.round_tags.join(' · ')" /></small>
               <small v-if="bits(it).length" data-testid="line-notes"><span v-for="(b, i) in bits(it)" :key="i" :class="{ red: b.red }">{{ b.note && !b.allergy ? '✎ ' : '' }}<KsText :text="b.text" /> </span></small></span>
             <button class="ks-xserve" data-act="serve" @click="serve(it)">{{ t('ks.x.serve') }}</button>
@@ -232,7 +245,8 @@ const serve = (it: OrderItem) => props.run(() => post(`/merchant/bill-items/${it
 .ks-xh.cr ~ .ks-xgo.on { background: #1f5a7e; }
 .ks-xt { font-family: ui-monospace, Menlo, monospace; font-weight: 700; font-size: 1.15em; }
 .ks-xwho { font-size: .9em; }
-.ks-xm { display: flex; gap: 4px; flex-wrap: wrap; padding: .4em .7em 0; }
+.ks-xm { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; padding: .4em .7em 0; }
+.ks-xsub { color: var(--sub); font-size: .85em; overflow-wrap: anywhere; }
 .ks-xhint { margin: .4em .7em 0; padding: .4em .6em; border-radius: 6px; background: #f1eafd; color: #4c1d95; font-size: .85em; font-weight: 650; }
 .ks-xwarn { margin: .45em .7em 0; padding: .35em .6em; border-radius: 6px; background: #fff1d6; color: #b45309; font-weight: 700; font-size: .9em; }
 .ks-xnote { margin: .45em .7em 0; padding: .35em .6em; border-radius: 6px; background: #fff2c4; color: #6b4a00; font-weight: 700; font-size: .9em; }
@@ -255,9 +269,10 @@ const serve = (it: OrderItem) => props.run(() => post(`/merchant/bill-items/${it
 .okc { color: #1e8e4e; }
 .subc { color: var(--sub); }
 .ks-xserve { flex: none; padding: .45em .9em; border: 0; border-radius: 8px; background: #1d5fbf; color: #fff; font-weight: 800; }
-.mk { display: inline-block; padding: 0 .4em; border-radius: 4px; font-size: .78em; font-weight: 800; color: #fff; background: #6b7280; margin-inline-end: .3em; }
+.mk { display: inline-block; padding: 0 .4em; line-height: 1.6; border-radius: 4px; font-size: .78em; font-weight: 800; color: #fff; background: #6b7280; margin-inline-end: .3em; }
 .mk.purple { background: #6d28d9; }
 .mk.red { background: #d92d20; }
+.mk.blue { background: #1d5fbf; }
 .gift-tag { font-size: .75em; }
 @media (max-width: 899px) {
   .ks-x { grid-template-columns: 1fr; height: auto; overflow: visible; }

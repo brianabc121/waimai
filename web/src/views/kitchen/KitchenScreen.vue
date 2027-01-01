@@ -22,9 +22,10 @@ import { keepJSON, keepSet } from '../../keep'
 import { tones } from '../../tones'
 import { say, unlockVoice } from './ksVoice'
 import { seqText } from '../../seq'
+import { orderNoteText } from '../../notes'
 import type { Order, OrderItem, OrderVoid, Station } from '../../types'
-import { COL_GAP, allDay, byDue, spokenNo, columns, darkOn, expoColumns, isOpen, lineBits, liveLines, readPick, readSettings, recallable, rushedAt, sameOrder, samePick,
-  summary, ticketLines, timerStart, tone, atStation, type StationPick } from '../../kitchenScreen'
+import { COL_GAP, allDay, byDue, spokenNo, columns, darkOn, expoColumns, goneHere, isOpen, lineBits, listener, nextAfter, readPick, readSettings, recallable, rushedAt, sameOrder, samePick,
+  sharedNotes, summary, ticketLines, timerStart, tone, atStation, unackedVoids, voidHere, type Checks, type StationPick } from '../../kitchenScreen'
 import KsTicket from './KsTicket.vue'
 import KsExpo from './KsExpo.vue'
 import KsDay from './KsDay.vue'
@@ -58,6 +59,11 @@ function setStation(v: StationPick) { station.value = v; page.value = 0; lit.val
 // the all-in-one screen switches between making and the pass; the others do one (§4.1)
 const side = ref<'cook' | 'out'>('cook')
 const cooking = computed(() => set.kind === 'cook' || (set.kind === 'all' && side.value === 'cook'))
+// whether the pass is on this screen; and what the screen looks out for now:
+// the stations picked while it shows the making, everything while it shows
+// the pass, which has no stations to pick (review 1184f67 F32-5)
+const pass = computed(() => set.kind !== 'cook')
+const here = computed<StationPick>(() => cooking.value ? station.value : 'all')
 // the summary view instead of the tickets (KS20)
 const view = ref<'tickets' | 'day'>('tickets')
 watch(cooking, c => { if (!c) view.value = 'tickets' })
@@ -67,9 +73,14 @@ const orders = ref<Order[]>([])
 const target = ref(15)
 const stations = ref<Station[]>([])
 const error = ref('')
-const sec = useNow(1000)
-provide('ks-sec', sec)
-const slow = useNow(5000)
+// The clocks. What the server wrote (when an order came, a good was made, a
+// void) is counted against the server's time as far as this device can tell:
+// a wall tablet 12 minutes fast showed every new ticket yellow (review
+// 1184f67 F32-8). What this page noted itself (the last read, a rush's line)
+// is counted on the device's own.
+const sec = useNow(1000), slow = useNow(5000)
+const secNow = computed(() => serverNow(sec.value)), slowNow = computed(() => serverNow(slow.value))
+provide('ks-sec', secNow)
 
 interface KitchenCk { name: string; list: string; post: string; clock: string; state: 'soon' | 'late' }
 const ckItems = ref<KitchenCk[]>([])
@@ -79,18 +90,28 @@ async function readCk() {
   const r = await get<{ items: KitchenCk[] }>(`/kitchen/branches/${bid}/checklists?lang=${locale.value}`).catch(() => null)
   if (r) ckItems.value = r.items
 }
-const out = ref<InstanceType<typeof KsExpo> | null>(null)
+// the packer's ticks and bags, kept here: on the all-in-one screen the pass
+// comes and goes with the switch on top (review 1184f67 F32-7)
+const checks = reactive<Checks>({})
 const ridersIn = ref<number[]>([])
-let first = true
 interface Board { orders: Order[]; target_minutes?: number; riders_in?: number[] }
 // shown: a board read, the whole or with the tickets of some orders put in
 function show(list: Order[], b: Board) {
+  const was = new Map(orders.value.map(o => [o.id, { open: openIds.value.has(o.id), lines: new Map(o.items.map(i => [i.id, i.prep_status])) }]))
   orders.value = list
   if (b.target_minutes) target.value = b.target_minutes
   if (b.riders_in) ridersIn.value = b.riders_in
-  out.value?.forget(new Set(list.map(o => o.id)))
+  // what just changed takes no tap for a moment
+  for (const o of list) {
+    const b4 = was.get(o.id)
+    if (!b4) continue
+    if (b4.open !== openIds.value.has(o.id)) rest('o' + o.id)
+    for (const i of o.items) if (b4.lines.has(i.id) && b4.lines.get(i.id) !== i.prep_status) rest('i' + i.id)
+  }
+  // ticks of orders that left the screen are forgotten
+  const ids = new Set(list.map(o => o.id))
+  for (const id of Object.keys(checks)) if (!ids.has(Number(id))) delete checks[Number(id)]
   ring()
-  first = false
 }
 // a hint that names the orders that changed reads just their tickets; all of
 // it is read as the screen opens, after a line cut, when a hint was missed
@@ -120,11 +141,14 @@ const screen = computed(() => screenState(lastSync.value ? lastSync.value.getTim
 
 async function run(fn: () => Promise<unknown>) {
   error.value = ''
-  try { await fn() } catch (e) {
-    error.value = e instanceof ApiError && e.code === 'MANIFEST_CHANGED' ? t('conflict') : (e as Error).message
-  }
+  try { await fn() } catch (e) { error.value = errText(e) }
   await refreshNow()
 }
+// why a tap did not go through, in the screen's language (the server's own
+// words are English; review 1184f67 F32-28)
+const ERRS: Record<string, string> = { NETWORK: 'ks.e.net', MANIFEST_CHANGED: 'conflict', INVALID_STATE: 'ks.e.state', NOT_FOUND: 'ks.e.state',
+  ITEMS_NOT_READY: 'ks.e.items', FORBIDDEN: 'ks.e.perm' }
+const errText = (e: unknown) => e instanceof ApiError ? t(ERRS[e.code] ?? 'ks.e.other', { code: e.code }) : (e as Error).message
 
 // ---- tickets ----
 const dine = (o: Order) => o.service_type === 'dine_in'
@@ -132,21 +156,24 @@ const accepted = computed(() => orders.value.filter(o => o.acceptance_status ===
 const linesOf = (o: Order) => ticketLines(o, station.value)
 // a cancelled order stays (grey) until someone says got it, or for its 10 minutes
 const dismissed = reactive(new Set<number>())
-const cancelled = computed(() => orders.value.filter(o => o.acceptance_status === 'cancelled' && !dismissed.has(o.id) && serverNow(slow.value) - Date.parse(o.closed_at ?? '') < 600000
-  && o.items.some(i => i.needs_prep && atStation(i, station.value))))
-// voids (docs/VOID_ITEM_DESIGN.md §8.3): one the kitchen had started waits for 知道了, one not started shows struck a minute
-const unacked = computed(() => orders.value.flatMap(o => (o.voids ?? []).filter(v => v.needs_ack && !v.ack_at).map(v => ({ o, v }))))
-const voidsOf = (o: Order): OrderVoid[] => (o.voids ?? []).filter(v => (v.needs_ack && !v.ack_at) || (!v.needs_ack && slow.value - new Date(v.at).getTime() < 60000))
-  .filter(v => station.value === 'all' || station.value.includes(v.station_id ?? null))
+const cancelled = computed(() => orders.value.filter(o => !dismissed.has(o.id) && goneHere(o, here.value, pass.value) && slowNow.value - Date.parse(o.closed_at ?? '') < 600000))
+// voids (docs/VOID_ITEM_DESIGN.md §8.3): one the kitchen had started waits for 知道了 on the screens of its station
+// (got it there, and it is gone everywhere: review 1184f67 F32-6), one not started shows struck a minute
+const active = computed(() => stations.value.filter(s => s.active).map(s => s.id))
+const unacked = computed(() => unackedVoids(orders.value).filter(x => voidHere(x.v, here.value, active.value)))
+const voidsOf = (o: Order): OrderVoid[] => (o.voids ?? []).filter(v => v.needs_ack ? !v.ack_at && voidHere(v, station.value, active.value)
+  : slowNow.value - new Date(v.at).getTime() < 60000 && (station.value === 'all' || station.value.includes(v.station_id ?? null)))
 const ack = (id: number) => run(() => post(`/kitchen/voids/${id}/ack`))
 
-// a ticket all made here turns green and leaves 3 seconds later (KS3)
+// a ticket all made here turns green and leaves 3 seconds later (KS3); one whose last good went to another station or
+// was taken off just leaves
+const madeHere = (o: Order) => linesOf(o).some(i => i.needs_prep && i.prep_status === 'ready')
 const openIds = computed(() => new Set(accepted.value.filter(o => linesOf(o).some(isOpen)).map(o => o.id)))
 const doneAt = reactive(new Map<number, number>())
 let wasOpen = new Set<number>(), wasStation: StationPick = station.value
 watch(openIds, now => {
   if (wasStation !== station.value) { wasStation = station.value; wasOpen = now; doneAt.clear(); return }
-  for (const id of wasOpen) if (!now.has(id) && accepted.value.some(o => o.id === id)) {
+  for (const id of wasOpen) if (!now.has(id) && accepted.value.some(o => o.id === id && madeHere(o))) {
     doneAt.set(id, Date.now())
     setTimeout(() => { if (!openIds.value.has(id)) doneAt.delete(id) }, 3000)
   }
@@ -157,7 +184,10 @@ watch(openIds, now => {
 interface Tk { o: Order; lines: OrderItem[]; start: number; rush: number | null; cancelled: boolean; done: boolean }
 const tickets = computed<Tk[]>(() => {
   const list: Tk[] = []
-  for (const o of cancelled.value) list.push({ o, lines: o.items.filter(i => atStation(i, station.value)), start: 0, rush: null, cancelled: true, done: false })
+  for (const o of cancelled.value) {
+    const lines = o.items.filter(i => atStation(i, station.value))
+    list.push({ o, lines: lines.length ? lines : o.items, start: 0, rush: null, cancelled: true, done: false })
+  }
   for (const o of accepted.value) {
     const lines = linesOf(o)
     const open = lines.some(isOpen)
@@ -167,12 +197,14 @@ const tickets = computed<Tk[]>(() => {
   return list.sort((a, b) => byDue({ id: a.o.id, cancelled: a.cancelled, rush: a.rush, start: a.start, seq: a.o.day_seq ?? 0 },
     { id: b.o.id, cancelled: b.cancelled, rush: b.rush, start: b.start, seq: b.o.day_seq ?? 0 }))
 })
-const late = computed(() => tickets.value.filter(k => !k.cancelled && !k.done && tone(slow.value - k.start, target.value) === 'late'))
+const late = computed(() => tickets.value.filter(k => !k.cancelled && !k.done && tone(slowNow.value - k.start, target.value) === 'late'))
 
 // the stations along the top: how many tickets have something for each (KS21)
 const ticketsAt = (v: StationPick) => accepted.value.filter(o => ticketLines(o, v).some(isOpen)).length
 const tabs = computed(() => stations.value.filter(s => s.active || ticketsAt([s.id]) > 0))
 const unassigned = computed(() => stations.value.length ? ticketsAt([null]) : 0)
+// a station's screen does not show what no station has: it says that there is some (review 1184f67 F32-15)
+const unseen = computed(() => set.kind === 'cook' && station.value !== 'all' && !station.value.includes(null) ? unassigned.value : 0)
 const isPick = (v: StationPick) => samePick(station.value, v)
 const PALETTE = ['#c2410c', '#b42318', '#1d4ed8', '#047857', '#7c3aed', '#a16207', '#0e7490', '#be185d']
 const marks = computed(() => new Map(stations.value.map((s, i) => [s.id, { short: [...pick(s.name, s.name_en)][0] ?? '', color: PALETTE[i % PALETTE.length] }])))
@@ -188,7 +220,7 @@ const openTickets = computed(() => tickets.value.filter(k => !k.cancelled && !k.
 
 // the summary view's cards, and one good lit up from the bottom bar (KS19, KS20)
 const dayWords = { name: goodName, label: (o: Order) => dine(o) ? `${t('table')} ${o.table_name}` : seqText(o) || o.public_no,
-  bits: (i: OrderItem) => lineBits(i, { option: x => pick(x.name, x.name_en), extra: x => t('ks.extra', { x }) }) }
+  bits: (i: OrderItem, o: Order) => [...lineBits(i, { option: x => pick(x.name, x.name_en), extra: x => t('ks.extra', { x }) }), ...sharedNotes(i, orderNoteText(o))] }
 const dayCards = computed(() => allDay(tickets.value.filter(k => !k.cancelled), dayWords))
 const lit = ref<string | null>(null)
 watch(todo, now => { if (lit.value && !now.some(x => x.name === lit.value)) lit.value = null })
@@ -199,15 +231,19 @@ const litText = computed(() => {
   if (c.rows.length === 1 && !c.rows[0].label) return `${c.name} ${c.qty}`
   return t('ks.hl', { name: c.name, n: c.qty, rows: c.rows.map(r => `${r.label || t('ks.hl_plain')} ${r.qty}`).join(' · ') })
 })
-// back from the summary view to a ticket: its page, and it flashes
+// back from the summary view to a ticket: its page, and it flashes. Which
+// page it is on is known once the tickets, not there until now, are measured:
+// measure() turns to it then (review 1184f67 F32-2)
 const flash = ref(0)
+let want = 0
 function goTo(id: number) {
   view.value = 'tickets'
-  void nextTick(() => requestAnimationFrame(() => {
-    page.value = pageOf.value.get(id) ?? 0
-    flash.value = id
-    setTimeout(() => { if (flash.value === id) flash.value = 0 }, 2200)
-  }))
+  want = id
+  remeasure()
+}
+function light(id: number) {
+  flash.value = id
+  setTimeout(() => { if (flash.value === id) flash.value = 0 }, 2200)
 }
 
 // on a screen of some stations, the rest of the order in a line (同单还有)
@@ -226,31 +262,47 @@ function recall(x: { lines: OrderItem[] }) {
   recallOpen.value = false
   void run(async () => { for (const it of x.lines) await post(`/kitchen/items/${it.id}/undo?via=board`) })
 }
-const agoMin = (at: number) => Math.max(0, Math.floor((slow.value - at) / 60000))
+const agoMin = (at: number) => Math.max(0, Math.floor((slowNow.value - at) / 60000))
 
 // the pass: what is waiting there (§10)
 const passCols = computed(() => expoColumns(orders.value))
 const passCount = computed(() => passCols.value.pack.length + passCols.value.hand.length + passCols.value.serve.length)
 
 // ---- the actions ----
+// A line or a ticket that is being changed, or just changed, takes no tap for
+// a second: two quick taps (gloves, grease) marked a ticket made and took it
+// back, the second landing on 撤回 where 做好 had been, and with two taps set
+// went from not started straight to made (review 1184f67 F32-1). Keys: 'i' +
+// a line, 'o' + a ticket.
+const still = reactive(new Set<string>())
+const resting = new Map<string, number>()
+function rest(key: string) {
+  still.add(key)
+  clearTimeout(resting.get(key))
+  resting.set(key, window.setTimeout(() => { resting.delete(key); still.delete(key) }, 1000))
+}
+async function press(key: string, fn: () => Promise<unknown>) {
+  if (still.has(key)) return
+  still.add(key)
+  await fn()
+  if (!resting.has(key)) still.delete(key)
+}
 const act = (it: OrderItem, a: string) => run(() => post(`/kitchen/items/${it.id}/${a}?via=board`))
 // a tap: done, or back (KS10); with two taps, started first (KS13)
 function tap(k: Tk, it: OrderItem) {
   if (k.cancelled || !it.needs_prep) return
-  if (it.prep_status === 'ready') return act(it, 'undo')
-  if (set.taps === 2 && it.prep_status === 'pending') return act(it, 'start')
-  return act(it, 'ready')
+  void press('i' + it.id, () => act(it, it.prep_status === 'ready' ? 'undo' : set.taps === 2 && it.prep_status === 'pending' ? 'start' : 'ready'))
 }
 // 做好: every line still to make on this ticket here, at once (KS11)
 function readyAll(k: Tk) {
   const items = k.lines.filter(isOpen).map(i => i.id)
-  if (items.length) void run(() => post(`/kitchen/orders/${k.o.id}/ready-lines?via=board`, { items, manifest_version: k.o.manifest_version }))
+  if (items.length) void press('o' + k.o.id, () => run(() => post(`/kitchen/orders/${k.o.id}/ready-lines?via=board`, { items, manifest_version: k.o.manifest_version })))
 }
 // 撤回 on a ticket just done: the lines made last (within a few seconds of each other)
 function undoAll(k: Tk) {
   const made = k.lines.filter(i => i.needs_prep && i.prep_status === 'ready' && i.ready_at)
   const last = Math.max(...made.map(i => new Date(i.ready_at!).getTime()))
-  void run(async () => { for (const it of made.filter(i => last - new Date(i.ready_at!).getTime() < 5000)) await post(`/kitchen/items/${it.id}/undo?via=board`) })
+  void press('o' + k.o.id, () => run(async () => { for (const it of made.filter(i => last - new Date(i.ready_at!).getTime() < 5000)) await post(`/kitchen/items/${it.id}/undo?via=board`) }))
 }
 
 // a line's menu (KS12)
@@ -293,39 +345,28 @@ function speak(kind: 'fresh' | 'rush' | 'void', lines: string[]) {
   for (const x of lines.slice(0, 3)) say(x, locale.value)
   if (lines.length > 3) say(t('ks.v.more', { n: lines.length - 3 }), locale.value)
 }
-let knownOrders = new Set<number>(), knownRush = new Set<string>(), knownVoids = new Set<number>(), knownCancel = new Set<number>()
 const rushes = ref<{ key: string; text: string; at: number }[]>([])
+const hear = listener()
 function ring() {
-  const open = new Set(accepted.value.filter(o => liveLines(o).some(i => isOpen(i) && atStation(i, station.value))).map(o => o.id))
-  const rushKeys = new Map<string, { o: Order; it: OrderItem }>()
-  for (const o of accepted.value) for (const it of linesOf(o)) if (isOpen(it) && it.rush_at) rushKeys.set(`${it.id}:${it.rush_at}`, { o, it })
-  const voids = new Set(unacked.value.map(x => x.v.id))
-  const gone = new Set(orders.value.filter(o => o.acceptance_status === 'cancelled').map(o => o.id))
-  if (!first) {
-    const newOrders = [...open].filter(id => !knownOrders.has(id))
-    if (newOrders.length) {
-      chime('fresh')
-      speak('fresh', newOrders.map(id => orders.value.find(o => o.id === id)).filter((o): o is Order => !!o)
-        .map(o => t('ks.v.new', { kind: t(o.service_type), no: spoken(o) })))
-    }
-    const fresh = [...rushKeys].filter(([key]) => !knownRush.has(key))
-    if (fresh.length) {
-      chime('rush')
-      for (const [key, { o, it }] of fresh) rushes.value.push({ key, at: Date.now(), text: t('ks.a.rush', { no: dine(o) ? `${t('table')} ${o.table_name}` : seqText(o) || o.public_no, name: goodName(it) }) })
-      speak('rush', [...new Set(fresh.map(([, { o }]) => t('ks.v.rush', { no: spoken(o) })))])
-    }
-    const newVoids = unacked.value.filter(x => !knownVoids.has(x.v.id)), newGone = orders.value.filter(o => gone.has(o.id) && !knownCancel.has(o.id))
-    if (newVoids.length || newGone.length) {
-      chime('void')
-      speak('void', [...new Set([...newVoids.map(x => t('ks.v.void', { no: spoken(x.o) })), ...newGone.map(o => t('ks.v.cancel', { no: spoken(o) }))])])
-    }
+  const news = hear(orders.value, here.value, pass.value, active.value)
+  if (news.fresh.length) {
+    chime('fresh')
+    speak('fresh', news.fresh.map(({ o, kind }) => kind === 'new' ? t('ks.v.new', { kind: t(o.service_type), no: spoken(o) }) : t('ks.v.' + kind, { no: spoken(o) })))
   }
-  knownOrders = new Set([...knownOrders, ...open]); knownRush = new Set(rushKeys.keys()); knownVoids = voids; knownCancel = gone
+  if (news.rush.length) {
+    chime('rush')
+    for (const { key, o, it } of news.rush) rushes.value.push({ key, at: Date.now(), text: t('ks.a.rush', { no: dayWords.label(o), name: goodName(it) }) })
+    speak('rush', [...new Set(news.rush.map(({ o }) => t('ks.v.rush', { no: spoken(o) })))])
+  }
+  if (news.voids.length || news.gone.length) {
+    chime('void')
+    speak('void', [...new Set([...news.voids.map(x => t('ks.v.void', { no: spoken(x.o) })), ...news.gone.map(o => t('ks.v.cancel', { no: spoken(o) }))])])
+  }
 }
 // a rush's line folds away after 30 seconds
 const rushNow = computed(() => rushes.value.filter(r => sec.value - r.at < 30000))
 watch(rushNow, now => { if (now.length !== rushes.value.length) rushes.value = now })
-const cancelText = (o: Order) => t('ks.a.cancel', { no: seqText(o) || (dine(o) ? `${t('table')} ${o.table_name}` : o.public_no) })
+const cancelText = (o: Order) => t('ks.a.cancel', { no: dayWords.label(o) })
 
 // ---- columns and pages (KS16–KS18) ----
 const area = ref<HTMLElement | null>(null), board = ref<HTMLElement | null>(null)
@@ -348,6 +389,7 @@ function measure(pass = 0) {
   if (list.value) {
     for (const el of b.querySelectorAll<HTMLElement>(':scope > [data-testid=ks-ticket]')) el.dataset.page = '0'
     pages.value = 1; pageOf.value = new Map(); page.value = 0
+    if (want) { showAt(want); want = 0 }
     return
   }
   const br = b.getBoundingClientRect()
@@ -374,7 +416,15 @@ function measure(pass = 0) {
   if (changed && pass < 3) { requestAnimationFrame(() => measure(pass + 1)); return }
   pageOf.value = at
   pages.value = Math.max(1, Math.floor((far - 1) / step.value) + 1)
+  if (want) { const p = at.get(want); if (p !== undefined) { page.value = p; light(want) } want = 0 }
   if (page.value > pages.value - 1) page.value = pages.value - 1
+}
+// on a phone the tickets are one column that scrolls (F32-12)
+function showAt(id: number) {
+  const a = area.value, el = a?.querySelector(`[data-testid=ks-ticket][data-id="${id}"]`)
+  if (!a || !el) return
+  a.scrollTo({ top: a.scrollTop + el.getBoundingClientRect().top - a.getBoundingClientRect().top, behavior: 'smooth' })
+  light(id)
 }
 const remeasure = () => void nextTick(() => requestAnimationFrame(() => measure()))
 watch([tickets, cols, () => set.font, () => set.names, areaW, areaH, cooking, view, () => station.value], remeasure, { flush: 'post' })
@@ -388,12 +438,15 @@ onMounted(() => {
 })
 onBeforeUnmount(() => { ro?.disconnect(); window.removeEventListener('click', unlock, true); window.removeEventListener('resize', onResize) })
 const later = computed(() => tickets.value.filter(k => (pageOf.value.get(k.o.id) ?? 0) > page.value).length)
+// the late ones, one page after another and round again; on a phone one ticket after another
+let lateAt = 0
 function toLate() {
-  const p = late.value.map(k => pageOf.value.get(k.o.id) ?? 0).find(p => p !== page.value)
-  if (p !== undefined) page.value = p
+  const ids = late.value.map(k => k.o.id)
+  if (list.value) { lateAt = ids[(ids.indexOf(lateAt) + 1) % ids.length]; showAt(lateAt) }
+  else page.value = nextAfter(ids.map(id => pageOf.value.get(id) ?? 0), page.value) ?? page.value
 }
 
-const clockText = computed(() => new Date(slow.value).toLocaleTimeString(locale.value, { hour: '2-digit', minute: '2-digit' }))
+const clockText = computed(() => new Date(slowNow.value).toLocaleTimeString(locale.value, { hour: '2-digit', minute: '2-digit' }))
 function back() { void router.push(session.user ? homeFor(session.user) : '/work') }
 </script>
 
@@ -413,6 +466,7 @@ function back() { void router.push(session.user ? homeFor(session.user) : '/work
           <button v-if="station !== 'all' && !tabs.some(st => isPick([st.id])) && !isPick([null])" class="on" data-station="some">{{ stationName }} <i>{{ openIds.size }}</i></button>
         </nav>
         <span v-else-if="set.kind === 'cook'" class="ks-chip on" data-testid="ks-cook-n">{{ t('ks.cook_n', { t: openTickets, q: todoQty }) }}</span>
+        <button v-if="unseen > 0" class="ks-chip none" data-testid="ks-unseen" :title="t('ks.s.sts_none')" @click="setOpen = true">{{ t('ks.none') }} <i>{{ unseen }}</i></button>
         <nav v-if="set.kind === 'all'" class="ks-tabs">
           <button :class="{ on: side === 'cook' }" data-test="tab-cook" @click="side = 'cook'">{{ t('ks.t.cook') }}</button>
           <button :class="{ on: side === 'out' }" data-test="tab-out" @click="side = 'out'">{{ t('ks.t.out') }} <i>{{ passCount }}</i></button>
@@ -456,17 +510,17 @@ function back() { void router.push(session.user ? homeFor(session.user) : '/work
       </div>
 
       <main ref="area" class="ks-area" :class="{ list: list && cooking && view === 'tickets', pass: !cooking }">
-        <KsDay v-if="cooking && view === 'day'" :cards="dayCards" @go="goTo" />
+        <KsDay v-if="cooking && view === 'day'" :cards="dayCards" :never="!lastSync" @go="goTo" />
         <template v-else-if="cooking">
-          <div v-if="!tickets.length && screen !== 'never'" class="ks-empty" data-testid="ks-empty">{{ t('kitchen_empty') }}</div>
+          <div v-if="!tickets.length && lastSync" class="ks-empty" data-testid="ks-empty">{{ t('kitchen_empty') }}</div>
           <div ref="board" class="ks-board" :style="boardStyle" :data-page="page">
             <KsTicket v-for="k in tickets" :key="k.o.id" :o="k.o" :lines="k.lines" :target="target" :show-stations="station === 'all' && stations.length > 0"
               :has-stations="stations.length > 0" :station-mark="stationMark" :names="set.names" :taps="set.taps" :done="k.done" :cancelled="k.cancelled"
-              :voids="voidsOf(k.o)" :void-alert="unacked.some(x => x.o.id === k.o.id)" :also="alsoText(k.o)" :lit="litOf(k)" :flash="flash === k.o.id"
+              :voids="voidsOf(k.o)" :void-alert="unacked.some(x => x.o.id === k.o.id)" :also="alsoText(k.o)" :lit="litOf(k)" :flash="flash === k.o.id" :still="still"
               @tap="it => tap(k, it)" @more="it => more(k, it)" @ready-all="readyAll(k)" @undo-all="undoAll(k)" @dismiss="dismissed.add(k.o.id)" />
           </div>
         </template>
-        <KsExpo v-else ref="out" :orders="orders" :run="run" :never="screen === 'never'" :target="target" :stations="stations" :riders-in="ridersIn"
+        <KsExpo v-else :orders="orders" :run="run" :never="!lastSync" :checks="checks" :target="target" :stations="stations" :riders-in="ridersIn"
           :station-mark="stationMark" :names="set.names" />
       </main>
 
@@ -479,7 +533,7 @@ function back() { void router.push(session.user ? homeFor(session.user) : '/work
           <span class="ks-lit" data-testid="ks-hl">{{ litText }}</span>
           <button class="ks-btn" data-testid="ks-hl-clear" @click="lit = null">{{ t('ks.hl_clear') }}</button>
         </template>
-        <template v-else-if="!list && pages > 1">
+        <template v-if="!list && pages > 1">
           <span class="ks-pg" data-testid="ks-page">{{ t('ks.page', { p: page + 1, n: pages }) }}<template v-if="later"> · {{ t('ks.more_n', { n: later }) }}</template></span>
           <button v-if="page > 0" class="ks-btn" data-testid="ks-prev" @click="page--">◀ {{ t('ks.prev') }}</button>
           <button v-if="page < pages - 1" class="ks-btn dark" data-testid="ks-next" @click="page++">{{ t('ks.next') }} ▶</button>
@@ -548,7 +602,7 @@ function back() { void router.push(session.user ? homeFor(session.user) : '/work
 .grow { flex: 1 1 auto; }
 .ks-chip { border: 0; border-radius: 999px; padding: 6px 12px; background: #2d353f; color: var(--bar-fg); font: inherit; font-weight: 600; cursor: pointer; white-space: nowrap; }
 .ks-chip.bad { background: #7a1d16; color: #ffd9d4; } .ks-chip.warn { background: #7a4a0a; color: #ffe2b0; }
-.ks-chip.on { background: #fff; color: #1d232b; }
+.ks-chip.on { background: #fff; color: #1d232b; } .ks-chip.none { background: #5a4a12; color: #ffe08a; }
 .ks-chip i { font-style: normal; font-weight: 500; opacity: .75; }
 .ks-counts { display: flex; gap: 6px; }
 .ks-ckw { position: relative; }
@@ -580,7 +634,9 @@ function back() { void router.push(session.user ? homeFor(session.user) : '/work
 .ks-empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--sub); font-size: 1.2em; }
 .ks-bot { flex: none; display: flex; align-items: center; gap: 10px; padding: 8px 14px; margin-top: 10px; background: var(--tk); border-top: 1px solid var(--line); font-size: 15px; min-height: 54px; }
 .ks-todo-h { color: var(--sub); white-space: nowrap; }
-.ks-todo { flex: 1 1 auto; display: flex; gap: 8px; overflow: hidden; min-width: 0; mask-image: linear-gradient(to right, #000 92%, transparent); }
+.ks-todo { flex: 1 1 0; display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; min-width: 90px; padding-inline-end: 6%; mask-image: linear-gradient(to right, #000 94%, transparent); }
+.ks-todo::-webkit-scrollbar { display: none; }
+[dir=rtl] .ks-todo { mask-image: linear-gradient(to left, #000 94%, transparent); }
 .ks-sum { flex: none; padding: 6px 12px; border-radius: 8px; border: 0; background: var(--line); color: var(--fg); font: inherit; font-weight: 600; white-space: nowrap; cursor: pointer; }
 .ks-sum.on { background: #facc15; color: #2b2017; }
 .ks-lit { color: #b45309; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 45%; }

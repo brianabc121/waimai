@@ -146,4 +146,13 @@ extend({
   'ks.v.no': ['{n} 号', 'number {n}'],
   'ks.v.table': ['{t} 号桌', 'table {t}'],
   'ks.v.more': ['还有 {n} 单', 'and {n} more'],
+  'ks.v.add': ['{no}，加单', '{no}, more added'],
+  'ks.v.back': ['{no}，退回重做', '{no}, sent back to make again'],
+  'ks.s.voice_lack': ['这台设备上没有这种语言的声音，念不出来。', 'This device has no voice for this language, so nothing is read out.'],
+  // why a tap did not go through
+  'ks.e.net': ['网络断了，刚才点的没存上，请再点一次', 'No connection: that tap was not saved, tap again'],
+  'ks.e.state': ['这张单刚变过，已刷新，请看一下再点', 'This order just changed and was read again: look at it, then tap'],
+  'ks.e.items': ['还有商品没做好，先别打包', 'Some goods are not made yet: do not pack it'],
+  'ks.e.perm': ['你的账号不能做这一步，请找店长', 'Your account cannot do this: ask the manager'],
+  'ks.e.other': ['没成功（{code}），请再试一次', 'It did not go through ({code}): try again'],
 })

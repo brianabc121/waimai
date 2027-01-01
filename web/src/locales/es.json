@@ -25359,5 +25359,13 @@
  "kc.gm.sent_bill":"Esta devolución ya se envió una vez y está registrada como {no} ({at}); solo que no llegó la respuesta de aquella vez. Los artículos y las cantidades son los mismos, pero lo que descuenta el proveedor, el motivo u otra cosa es distinto: en los libros sigue como dice {no}, el cambio no se registró y no debe enviarse como otro documento. Una devolución enviada no se cambia: si el proveedor descuenta más, anote la diferencia como descuento en «Proveedores»; si descuenta menos, póngala en los gastos la próxima vez que reciba mercancía suya",
  "kc.gm.sent_voided":"Este documento ya se envió una vez como {no} ({at}) y después se anuló (o se rechazó): en los libros no hay nada de él. Esta vez no se ha enviado. Para registrar lo que hay en la página, pulse otra vez y se enviará como documento nuevo",
  "kc.gm.sent_fixed":"Este documento ya se envió una vez como {no} ({at}) y después se corrigió a {now}: los libros están según {now}. Esta vez no se ha enviado. Mire primero {now} entre los documentos; si lo de la página es de verdad otra mercancía, pulse otra vez y confirme, y se enviará como documento nuevo",
- "su.fee_own_until":"Tarifa de servicio de la plataforma: aquí no se cobra por ahora, ni en los pedidos que los clientes hacen en el Mall ni en los hechos por el enlace de tu tienda; hasta {own} en los que registra tu personal. Los pedidos del Mall y del enlace se vuelven a cobrar desde el {date}; la tarifa de entonces se ve en «Finanzas › Tarifa de servicio de la plataforma» del panel una vez abierta la tienda."
+ "su.fee_own_until":"Tarifa de servicio de la plataforma: aquí no se cobra por ahora, ni en los pedidos que los clientes hacen en el Mall ni en los hechos por el enlace de tu tienda; hasta {own} en los que registra tu personal. Los pedidos del Mall y del enlace se vuelven a cobrar desde el {date}; la tarifa de entonces se ve en «Finanzas › Tarifa de servicio de la plataforma» del panel una vez abierta la tienda.",
+ "ks.v.add":"{no}, pidieron más",
+ "ks.v.back":"{no}, devuelto para rehacer",
+ "ks.s.voice_lack":"Este dispositivo no tiene voz para este idioma, así que no lee nada.",
+ "ks.e.net":"Sin conexión: ese toque no se guardó, toca otra vez",
+ "ks.e.state":"Este pedido acaba de cambiar y se volvió a cargar: míralo y toca",
+ "ks.e.items":"Falta terminar algunos productos: no lo empaques aún",
+ "ks.e.perm":"Tu cuenta no puede hacer esto: pide ayuda al encargado",
+ "ks.e.other":"No se pudo ({code}): inténtalo de nuevo"
 }

@@ -25359,5 +25359,13 @@
  "kc.gm.sent_bill":"Phiếu trả hàng này đã được gửi một lần trước đây và ghi thành {no} ({at}), chỉ là không nhận được phản hồi của lần đó. Hàng hóa và số lượng giống nhau nhưng số tiền nhà cung cấp chịu trừ, lý do hoặc thứ khác thì khác: sổ vẫn theo {no}, thay đổi lần này chưa được ghi, và đừng gửi thành một phiếu khác. Phiếu trả đã gửi không sửa được: nếu nhà cung cấp trừ nhiều hơn, ghi phần chênh là chiết khấu ở “Nhà cung cấp”; nếu trừ ít hơn, ghi phần chênh vào chi phí khác ở lần nhận hàng sau của họ",
  "kc.gm.sent_voided":"Phiếu này đã được gửi một lần trước đây và ghi thành {no} ({at}), sau đó đã bị hủy (hoặc không được duyệt), hiện trong sổ không có khoản này. Lần này chưa gửi: muốn ghi nội dung trên trang thì bấm lại lần nữa, sẽ gửi thành phiếu mới",
  "kc.gm.sent_fixed":"Phiếu này đã được gửi một lần trước đây và ghi thành {no} ({at}), sau đó được sửa thành {now}; sổ ghi theo {now}. Lần này chưa gửi. Hãy xem {now} trong danh sách chứng từ trước; nếu nội dung trên trang đúng là lô hàng khác, bấm lại lần nữa và xác nhận để gửi thành phiếu mới",
- "su.fee_own_until":"Phí dịch vụ nền tảng: khu vực này hiện không thu, cả đơn khách đặt trong Mall lẫn đơn qua liên kết cửa hàng của bạn; đơn do cửa hàng tự nhập tính tối đa {own}. Từ {date} đơn trong Mall và qua liên kết cửa hàng sẽ thu lại; mức phí khi đó xem ở “Tài chính › Phí dịch vụ nền tảng” trong trang quản lý sau khi mở cửa hàng."
+ "su.fee_own_until":"Phí dịch vụ nền tảng: khu vực này hiện không thu, cả đơn khách đặt trong Mall lẫn đơn qua liên kết cửa hàng của bạn; đơn do cửa hàng tự nhập tính tối đa {own}. Từ {date} đơn trong Mall và qua liên kết cửa hàng sẽ thu lại; mức phí khi đó xem ở “Tài chính › Phí dịch vụ nền tảng” trong trang quản lý sau khi mở cửa hàng.",
+ "ks.v.add":"{no}, gọi thêm",
+ "ks.v.back":"{no}, trả lại làm lại",
+ "ks.s.voice_lack":"Thiết bị này không có giọng đọc cho ngôn ngữ này nên không đọc được.",
+ "ks.e.net":"Mất mạng: lần chạm vừa rồi chưa lưu, hãy chạm lại",
+ "ks.e.state":"Đơn này vừa thay đổi và đã tải lại: xem rồi hãy chạm",
+ "ks.e.items":"Còn món chưa làm xong: đừng đóng gói",
+ "ks.e.perm":"Tài khoản của bạn không làm được việc này: hãy hỏi quản lý",
+ "ks.e.other":"Không thành công ({code}): hãy thử lại"
 }
