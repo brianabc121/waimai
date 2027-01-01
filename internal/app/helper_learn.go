@@ -1,10 +1,12 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
 	"log"
+	"maps"
 	"net/http"
 	"regexp"
 	"slices"
@@ -13,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 
@@ -191,6 +194,9 @@ const (
 	// find it (ZS56)
 	helperAgainSoon = 2 * time.Minute
 	helperAgainLate = 10 * time.Minute
+	// a look-up is told when the panel closes: of the same search as a
+	// question of the same words so soon before or after
+	helperSameSearch = 30 * time.Minute
 	// what is held is kept to be seen 30 days (§8); an automatic withdrawal
 	// cools 30 days, the platform's 90 (ZS72, ZS76)
 	helperHoldKept  = 30
@@ -237,18 +243,19 @@ func (a *App) helperLearnSignals(ctx context.Context) ([]learnSig, error) {
 		merchant                                             int64
 		at                                                   time.Time
 		next                                                 *time.Time
-		nextText, walked                                     string
+		nextText, nextFirst, walked, clicked                 string
 		done                                                 bool
 		joined                                               *time.Time
 	}
 	const who = `CASE WHEN a.account_id IS NOT NULL THEN a.account_kind || ':' || a.account_id ELSE 'd:' || a.device END`
 	rows, err := a.DB.Query(ctx, `WITH x AS (
-			SELECT a.*, `+who+` AS who, lead(a.created_at) OVER w AS next_at, lead(a.text_veiled) OVER w AS next_text
+			SELECT a.*, `+who+` AS who, lead(a.created_at) OVER w AS next_at, lead(a.text_veiled) OVER w AS next_text,
+				lead(COALESCE(a.entries[1], a.local[1])) OVER w AS next_first
 			FROM helper_asks a
 			WHERE a.created_at >= now() - $1::interval AND a.side IN ('customer', 'merchant', 'hq', 'work') AND (a.account_id IS NOT NULL OR a.device <> '')
 			WINDOW w AS (PARTITION BY a.side, `+who+` ORDER BY a.created_at, a.id))
 		SELECT x.id, x.side, x.lang, x.text_veiled, x.entries, x.local, x.support_entries, x.kind, x.result, x.feedback, x.taught, x.taught_entry, x.wrong, x.support_as,
-			x.who, x.device, x.net, x.account_id IS NULL, COALESCE(x.merchant_id, 0), x.created_at, x.next_at, COALESCE(x.next_text, ''),
+			x.who, x.device, x.net, x.account_id IS NULL, COALESCE(x.merchant_id, 0), x.created_at, x.next_at, COALESCE(x.next_text, ''), COALESCE(x.next_first, ''), x.clicked_entry,
 			COALESCE((SELECT w.entry_id FROM helper_walks w WHERE w.ask_id = x.id ORDER BY (w.ended = 'done') DESC, w.id DESC LIMIT 1), ''),
 			EXISTS (SELECT 1 FROM helper_walks w WHERE w.ask_id = x.id AND w.ended = 'done'),
 			CASE x.account_kind WHEN 'staff' THEN (SELECT u.created_at FROM users u WHERE u.id = x.account_id)
@@ -260,7 +267,7 @@ func (a *App) helperLearnSignals(ctx context.Context) ([]learnSig, error) {
 	asks, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (askRow, error) {
 		var x askRow
 		return x, r.Scan(&x.id, &x.side, &x.lang, &x.text, &x.entries, &x.local, &x.support, &x.kind, &x.result, &x.feedback, &x.taught, &x.taughtE, &x.wrong, &x.supp,
-			&x.who, &x.device, &x.net, &x.visitor, &x.merchant, &x.at, &x.next, &x.nextText, &x.walked, &x.done, &x.joined)
+			&x.who, &x.device, &x.net, &x.visitor, &x.merchant, &x.at, &x.next, &x.nextText, &x.nextFirst, &x.clicked, &x.walked, &x.done, &x.joined)
 	})
 	if err != nil {
 		return nil, err
@@ -356,14 +363,17 @@ func (a *App) helperLearnSignals(ctx context.Context) ([]learnSig, error) {
 				}
 			}
 		}
-		went := x.walked
-		if went == "" && len(shown) > 0 && (x.result == "clicked" || x.result == "found") {
+		// the one walked to, else the one 带我去 was pressed on; of several
+		// shown with neither told, none: the first of them was taken for it
+		// (review 1184f67 B57c-19)
+		went := firstNot(x.walked, x.clicked)
+		if went == "" && len(shown) == 1 && (x.result == "clicked" || x.result == "found") {
 			went = shown[0]
 		}
 		if went == "" || x.feedback == "down" {
 			continue
 		}
-		again := x.next != nil && x.next.Sub(x.at) <= helperAgainSoon && help.Norm(x.nextText) != help.Norm(x.text)
+		again := x.next != nil && x.next.Sub(x.at) <= helperAgainSoon && helperAskedAgain(x.text, x.nextText, helperFirst(shown), x.nextFirst)
 		switch {
 		case x.feedback == "up" && (x.done || x.result == "found"):
 			add(went, help.Strong, false)
@@ -398,6 +408,24 @@ func (a *App) helperLearnSignals(ctx context.Context) ([]learnSig, error) {
 		out = append(out, learnSig{side: x.side, lang: x.lang, phrase: phrase, entry: x.entry, v: v, pick: x.id, at: x.at, text: x.text})
 	}
 	return out, nil
+}
+
+// helperAskedAgain: the next question of a person asks the same thing in
+// other words: alike enough, or the search gave the same entry first. One
+// about something else says nothing of the answer to this one (ZS56, ZS75;
+// review 1184f67 B57c-10).
+func helperAskedAgain(text, next, first, nextFirst string) bool {
+	if next == "" || help.Norm(next) == help.Norm(text) {
+		return false
+	}
+	return first != "" && first == nextFirst || help.AlikeAny(next, text, help.PhraseOf(text, nil))
+}
+
+func helperFirst(xs []string) string {
+	if len(xs) == 0 {
+		return ""
+	}
+	return xs[0]
 }
 
 // helperVoice is a person as the signs count them (ZS65): a store's merchant
@@ -613,6 +641,8 @@ type HelperLearnRun struct {
 	Ended   *time.Time     `json:"ended_at"`
 	Counts  map[string]int `json:"counts"`
 	Held    map[string]int `json:"held"`
+	// before: what the day's earlier learnings had counted
+	before map[string]int
 }
 
 // HelperLearnDue runs the night's learning once a day, after HELPER_LEARN_AT
@@ -627,17 +657,23 @@ func (a *App) HelperLearnDue(ctx context.Context) (int, error) {
 	if now.Hour()*60+now.Minute() < at {
 		return 0, nil
 	}
-	var id int64
-	err := a.DB.QueryRow(ctx, `INSERT INTO helper_learn_runs (kind, day) VALUES ('night', $1) ON CONFLICT (kind, day) DO NOTHING RETURNING id`,
-		now.Format("2006-01-02")).Scan(&id)
-	if isNoRows(err) {
-		return 0, nil
+	run, err := a.helperLearnLocked(ctx, func() (int64, error) {
+		// one that began today and did not end failed, or the process went
+		// away under it (the lock is ours): again, three times at most
+		// (review 1184f67 B57c-3)
+		var id int64
+		err := a.DB.QueryRow(ctx, `INSERT INTO helper_learn_runs AS r (kind, day) VALUES ('night', $1)
+			ON CONFLICT (kind, day) DO UPDATE SET started_at = now(), tries = r.tries + 1 WHERE r.ended_at IS NULL AND r.tries < $2 RETURNING id`,
+			now.Format(time.DateOnly), helperLearnTries).Scan(&id)
+		if isNoRows(err) {
+			return 0, nil
+		}
+		return id, err
+	})
+	if isCode(err, "HELPER_LEARNING") {
+		return 0, nil // the platform's 立刻学一次 is at it
 	}
-	if err != nil {
-		return 0, err
-	}
-	run, err := a.helperLearnRun(ctx, id)
-	if err != nil {
+	if err != nil || run == nil {
 		return 0, err
 	}
 	return run.Counts["word"] + run.Counts["order"] + run.Counts["card"] + run.Counts["tip"], nil
@@ -646,18 +682,24 @@ func (a *App) HelperLearnDue(ctx context.Context) (int, error) {
 // HelperLearnNow runs the learning at once (the platform's 立刻学一次, the
 // tests), as tonight's.
 func (a *App) HelperLearnNow(ctx context.Context) (*HelperLearnRun, error) {
-	var id int64
-	if err := a.DB.QueryRow(ctx, `INSERT INTO helper_learn_runs (kind, day) VALUES ('night', $1)
-		ON CONFLICT (kind, day) DO UPDATE SET started_at = now(), ended_at = NULL RETURNING id`, time.Now().In(manilaZone()).Format("2006-01-02")).Scan(&id); err != nil {
-		return nil, err
-	}
-	return a.helperLearnRun(ctx, id)
+	return a.helperLearnLocked(ctx, func() (int64, error) {
+		var id int64
+		err := a.DB.QueryRow(ctx, `INSERT INTO helper_learn_runs (kind, day) VALUES ('night', $1)
+			ON CONFLICT (kind, day) DO UPDATE SET started_at = now(), ended_at = NULL, tries = 1 RETURNING id`, time.Now().In(manilaZone()).Format(time.DateOnly)).Scan(&id)
+		return id, err
+	})
 }
 
-// helperLearnLock: one learning at a time, the night's and the platform's.
-const helperLearnLock = "helper_learn"
+const (
+	// helperLearnLock: one learning at a time, the night's and the platform's.
+	helperLearnLock = "helper_learn"
+	// helperLearnTries: how often a day's learning is tried when it fails
+	helperLearnTries = 3
+)
 
-func (a *App) helperLearnRun(ctx context.Context, runID int64) (*HelperLearnRun, error) {
+// helperLearnLocked learns as the run that claim gives (0: none to do now),
+// while nobody else does.
+func (a *App) helperLearnLocked(ctx context.Context, claim func() (int64, error)) (*HelperLearnRun, error) {
 	conn, err := a.DB.Acquire(ctx)
 	if err != nil {
 		return nil, err
@@ -671,102 +713,212 @@ func (a *App) helperLearnRun(ctx context.Context, runID int64) (*HelperLearnRun,
 		return nil, Err(http.StatusConflict, "HELPER_LEARNING", "the helper is learning already")
 	}
 	defer conn.Exec(context.WithoutCancel(ctx), `SELECT pg_advisory_unlock(hashtextextended($1, 0))`, helperLearnLock) //nolint:errcheck // the session ends with it too
+	id, err := claim()
+	if err != nil || id == 0 {
+		return nil, err
+	}
+	run := &HelperLearnRun{ID: id, Counts: map[string]int{}, Held: map[string]int{}}
+	var before []byte
+	if err := a.DB.QueryRow(ctx, `SELECT counts FROM helper_learn_runs WHERE id = $1`, id).Scan(&before); err != nil {
+		return nil, err
+	}
+	_ = json.Unmarshal(before, &run.before)
+	frozen, err := a.helperLearnRun(ctx, run)
+	// what it did before it failed is kept too: the next try goes on from there
+	if kerr := a.helperLearnEnd(ctx, run, frozen, err == nil); err == nil {
+		err = kerr
+	}
+	if err != nil {
+		return nil, err
+	}
+	return run, nil
+}
 
+// helperLearnRun is a learning; true when only what was learned before was
+// looked after (ZS78).
+func (a *App) helperLearnRun(ctx context.Context, run *HelperLearnRun) (bool, error) {
 	cfg := a.helperCfg()
 	lim := helperLearnLimitsFor(cfg.HelperLearnLimits)
 	kinds, err := parseHelperLearnKinds(cfg.HelperLearnKinds)
 	if err != nil {
 		kinds, _ = parseHelperLearnKinds("")
 	}
-	run := &HelperLearnRun{ID: runID, Counts: map[string]int{}, Held: map[string]int{}}
-	// first what was learned before: the catalog moved on (ZS77), the watch (ZS75)
+	// first what was left waiting for a model that was never asked (B57c-2)
+	if err := a.helperLearnLoose(ctx); err != nil {
+		return false, err
+	}
+	// then what was learned before: the catalog moved on (ZS77), the watch (ZS75)
 	if err := a.helperLearnTidy(ctx, run); err != nil {
-		return nil, err
+		return false, err
 	}
 	if err := a.helperWatch(ctx, lim, run); err != nil {
-		return nil, err
+		return false, err
 	}
 	if err := a.helperTipWatch(ctx, lim, run); err != nil {
-		return nil, err
+		return false, err
 	}
 	// the weekly check came out worse (ZS78): only what was learned is
 	// watched, nothing new learned, until the platform says to go on
 	frozen, err := a.helperFrozen(ctx)
 	if err != nil {
-		return nil, err
+		return false, err
 	}
 	if frozen {
 		run.Counts["frozen"] = 1
 		if err := a.helperLearnSweep(ctx); err != nil {
-			return nil, err
+			return false, err
 		}
-		return a.helperLearnEnd(ctx, run, true)
+		return true, nil
 	}
 	// the answers in trial (ZS74), and what waited for the platform too long (ZS80)
 	if err := a.helperTrials(ctx, lim, run); err != nil {
-		return nil, err
+		return false, err
 	}
 	if err := a.helperWaitOver(ctx, run); err != nil {
-		return nil, err
+		return false, err
 	}
 	sigs, err := a.helperLearnSignals(ctx)
 	if err != nil {
-		return nil, err
+		return false, err
 	}
 	l := &learner{a: a, lim: lim, kinds: kinds, run: run}
 	if err := l.start(ctx); err != nil {
-		return nil, err
+		return false, err
 	}
 	if kinds["word"] {
 		if err := l.words(ctx, sigs); err != nil {
-			return nil, err
+			return false, err
 		}
 	}
 	if kinds["order"] {
 		if err := l.orders(ctx, sigs); err != nil {
-			return nil, err
+			return false, err
 		}
 	}
 	// the questions not found, as groups: answers to write (ZS59) and what
 	// people look for that is not here (ZS63)
 	groups, err := a.helperAskGroups(ctx, sigs)
 	if err != nil {
-		return nil, err
+		return false, err
 	}
 	if err := l.answers(ctx, groups); err != nil {
-		return nil, err
+		return false, err
 	}
 	if err := l.check(ctx); err != nil {
-		return nil, err
+		return false, err
 	}
 	if err := l.write(ctx); err != nil {
-		return nil, err
+		return false, err
+	}
+	// what neither was asked of, nor told that it failed, is held now
+	if err := a.helperLearnLoose(ctx); err != nil {
+		return false, err
 	}
 	// the tips it writes on the pages people ask on (ZS61)
 	if err := l.tips(ctx); err != nil {
-		return nil, err
+		return false, err
 	}
 	if kinds["exp"] {
 		if err := a.helperLearnExp(ctx, sigs, run); err != nil {
-			return nil, err
+			return false, err
 		}
 	}
 	if err := a.helperLearnTests(ctx, sigs, run); err != nil {
-		return nil, err
+		return false, err
 	}
 	if err := a.helperLearnSweep(ctx); err != nil {
-		return nil, err
+		return false, err
 	}
-	return a.helperLearnEnd(ctx, run, false)
+	return false, nil
 }
 
-// helperLearnEnd writes down what the night did.
-func (a *App) helperLearnEnd(ctx context.Context, run *HelperLearnRun, frozen bool) (*HelperLearnRun, error) {
-	counts, _ := json.Marshal(run.Counts)
-	held, _ := json.Marshal(run.Held)
-	err := a.DB.QueryRow(ctx, `UPDATE helper_learn_runs SET ended_at = now(), counts = $2, held = $3, frozen = $4 WHERE id = $1 RETURNING day::text, started_at, ended_at`,
-		run.ID, counts, held, frozen).Scan(&run.Day, &run.Started, &run.Ended)
-	return run, err
+// helperLearnEnd writes down what the learning did, with what the day's
+// earlier ones did (the platform's 立刻学一次 at noon took the night's away,
+// review 1184f67 B57c-22): the counts together, the held as they are now.
+// run.Counts is then all of this one, with what the model said of its things
+// meanwhile (helperCounted). done: it did not fail.
+func (a *App) helperLearnEnd(ctx context.Context, run *HelperLearnRun, frozen, done bool) error {
+	ctx = context.WithoutCancel(ctx)
+	tx, err := a.DB.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	var cb, hb []byte
+	if err := tx.QueryRow(ctx, `SELECT counts, held FROM helper_learn_runs WHERE id = $1 FOR UPDATE`, run.ID).Scan(&cb, &hb); err != nil {
+		return err
+	}
+	now, held := map[string]int{}, map[string]int{}
+	_ = json.Unmarshal(cb, &now)
+	_ = json.Unmarshal(hb, &held)
+	for k, n := range now {
+		if k != "frozen" && n != run.before[k] {
+			run.Counts[k] += n - run.before[k]
+		}
+	}
+	all := maps.Clone(run.Counts)
+	for k, n := range run.before {
+		if k != "frozen" {
+			all[k] += n
+		}
+	}
+	if !frozen && (done || len(run.Held) > 0) {
+		held = run.Held
+	}
+	counts, _ := json.Marshal(all)
+	hb, _ = json.Marshal(held)
+	if err := tx.QueryRow(ctx, `UPDATE helper_learn_runs SET ended_at = CASE WHEN $5 THEN now() END, counts = $2, held = $3, frozen = $4 WHERE id = $1 RETURNING day::text, started_at, ended_at`,
+		run.ID, counts, hb, frozen, done).Scan(&run.Day, &run.Started, &run.Ended); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// helperNight is the last learning, the one a thing learned is counted in.
+const helperNight = `(SELECT id FROM helper_learn_runs WHERE kind = 'night' ORDER BY day DESC, id DESC LIMIT 1)`
+
+// helperCounted counts a thing that passed every check as learned that
+// night: the model may say yes a day later (review 1184f67 B57c-8).
+func (a *App) helperCounted(ctx context.Context, id int64) error {
+	_, err := a.DB.Exec(ctx, `UPDATE helper_learn_runs r SET counts = jsonb_set(r.counts, ARRAY[x.k], to_jsonb(COALESCE((r.counts->>x.k)::int, 0) + 1))
+		FROM (SELECT CASE kind WHEN 'choose' THEN 'card' ELSE kind END AS k FROM helper_learned WHERE id = $1) x WHERE r.id = `+helperNight, id)
+	return err
+}
+
+// helperHeld counts a thing as held the first night it is, not every night
+// it is tried again (held_new, the weekly report's; B57c-25).
+func (a *App) helperHeld(ctx context.Context, id int64) error {
+	_, err := a.DB.Exec(ctx, `WITH h AS (UPDATE helper_learned SET held_at = now() WHERE id = $1 AND status = 'hold' AND held_at IS NULL RETURNING id)
+		UPDATE helper_learn_runs r SET counts = jsonb_set(r.counts, '{held_new}', to_jsonb(COALESCE((r.counts->>'held_new')::int, 0) + 1))
+		WHERE r.id = `+helperNight+` AND EXISTS (SELECT 1 FROM h)`, id)
+	return err
+}
+
+// helperLearnLoose holds what waits for a model's answer that will not come:
+// the learning that kept it failed before it asked, the batch was refused,
+// or the process went away. Nothing else took it on again: a thing being
+// checked is not learned afresh (review 1184f67 B57c-2). Called by the one
+// learning at work, before it asks anything and after.
+func (a *App) helperLearnLoose(ctx context.Context) error {
+	rows, err := a.DB.Query(ctx, `UPDATE helper_learned l SET status = 'hold', why = CASE WHEN l.kind IN ('card', 'choose') THEN 'write_failed' ELSE 'model_failed' END,
+			checks = CASE WHEN l.kind = 'tip' THEN l.checks WHEN l.kind IN ('card', 'choose') THEN l.checks || '{"write": "failed"}'::jsonb ELSE l.checks || '{"model": "failed"}'::jsonb END,
+			updated_at = now()
+		WHERE l.status = 'checking' AND NOT EXISTS (SELECT 1 FROM ai_batches b, jsonb_array_elements(b.items) i
+			WHERE b.status = 'sent' AND b.kind IN ('helper_learn', 'helper_card') AND (i->'ref'->>'id')::bigint = l.id)
+		RETURNING l.id`)
+	if err != nil {
+		return err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if err := a.helperHeld(ctx, id); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // learner is one night's learning.
@@ -917,13 +1069,18 @@ func (l *learner) words(ctx context.Context, sigs []learnSig) error {
 		cands = append(cands, wordCand{key: key, entry: k.entry, vs: vs, sigs: ss, c: c})
 	}
 	sort.Slice(cands, func(i, j int) bool {
-		if cands[i].c.People != cands[j].c.People {
-			return cands[i].c.People > cands[j].c.People
-		}
-		return cands[i].key.phrase < cands[j].key.phrase
+		// the same each time, whatever order the groups come in: a phrase as
+		// many say of two entries went to either (review 1184f67 B57c-23)
+		x, y := cands[i], cands[j]
+		return cmp.Or(cmp.Compare(y.c.People, x.c.People), cmp.Compare(y.c.Strong, x.c.Strong), cmp.Compare(x.key.phrase, y.key.phrase),
+			cmp.Compare(x.key.side, y.key.side), cmp.Compare(x.key.lang, y.key.lang), cmp.Compare(x.entry, y.entry)) < 0
 	})
 	n := 0
 	for _, cd := range cands {
+		if helperTooLong(cd.key.phrase) {
+			l.run.Held["long"]++
+			continue
+		}
 		if n >= l.lim.Words {
 			l.run.Held["limit"]++
 			continue // tomorrow
@@ -993,6 +1150,10 @@ func (l *learner) words(ctx context.Context, sigs []learnSig) error {
 	return nil
 }
 
+// helperTooLong: a phrase no table keeps, not even to say why it is not
+// learned: one long question ended the night (review 1184f67 B57c-1).
+func helperTooLong(phrase string) bool { return utf8.RuneCountInString(phrase) > help.PhraseMax }
+
 func firstNot(xs ...string) string {
 	for _, x := range xs {
 		if x != "ok" && x != "" {
@@ -1028,6 +1189,13 @@ func (l *learner) orders(ctx context.Context, sigs []learnSig) error {
 		if !active && !l.mayLearn(key) {
 			continue
 		}
+		// the week's limit is of what is learned anew (ZS70): those who taught
+		// one in use are still those who choose so, and it was one of their
+		// three (review 1184f67 B57c-4)
+		weekly := l.weekly
+		if active {
+			weekly = func(vs []help.Voice) []help.Voice { return vs }
+		}
 		// each person's last choice, of the strong and middling signs
 		type choice struct {
 			s  learnSig
@@ -1050,7 +1218,7 @@ func (l *learner) orders(ctx context.Context, sigs []learnSig) error {
 			byEntry[c.s.entry] = append(byEntry[c.s.entry], c.s.v)
 			chosen = append(chosen, c.s)
 		}
-		total := help.CountVoices(l.weekly(all))
+		total := help.CountVoices(weekly(all))
 		if total.People+1e-9 < float64(l.lim.OrderPeople) {
 			if active && !had.locked {
 				if err := a.helperWithdraw(ctx, had.id, "faded", false, 0); err != nil {
@@ -1062,7 +1230,7 @@ func (l *learner) orders(ctx context.Context, sigs []learnSig) error {
 		}
 		chose := map[string]float64{}
 		for e, vs := range byEntry {
-			chose[e] = help.CountVoices(l.weekly(vs)).People
+			chose[e] = help.CountVoices(weekly(vs)).People
 		}
 		base := l.ov.Without(k.side, k.lang, k.phrase)
 		var found []string
@@ -1101,11 +1269,15 @@ func (l *learner) orders(ctx context.Context, sigs []learnSig) error {
 		ev := evidenceOf(total, chosen, chose)
 		if active {
 			if !slices.Equal(had.entries, order) {
-				if err := a.helperReorder(ctx, had.id, order, ev); err != nil {
+				if err := a.helperReorder(ctx, had.id, order, &ev); err != nil {
 					return err
 				}
 				l.run.Counts["reordered"]++
 			}
+			continue
+		}
+		if helperTooLong(k.phrase) {
+			l.run.Held["long"]++
 			continue
 		}
 		if n >= l.lim.Orders {
@@ -1161,9 +1333,12 @@ func (l *learner) orders(ctx context.Context, sigs []learnSig) error {
 
 // hold keeps what did not pass, and why, for the platform to see (§8).
 func (l *learner) hold(ctx context.Context, k learnedKey, entries []string, why string, red bool, ev learnEvidence, ch learnChecks) error {
+	id, err := l.a.helperLearnedSave(ctx, k, entries, "hold", why, red, ev, ch)
+	if err != nil || id == 0 {
+		return err
+	}
 	l.run.Held[why]++
-	_, err := l.a.helperLearnedSave(ctx, k, entries, "hold", why, red, ev, ch)
-	return err
+	return l.a.helperHeld(ctx, id)
 }
 
 // pass: what passed the checks of the code goes to the model (ZS69), or is
@@ -1177,21 +1352,23 @@ func (l *learner) pass(ctx context.Context, k learnedKey, entries []string, ev l
 		// the tests' stand-in says yes to every check (§17.4)
 		ch.Model = "yes"
 		id, err := l.a.helperLearnedSave(ctx, k, entries, "checking", "", false, ev, ch)
-		if err != nil {
+		if err != nil || id == 0 {
 			return err
 		}
-		l.run.Counts[k.kind]++
 		return l.a.helperPassed(ctx, id)
 	}
 	ch.Model = "asking"
 	id, err := l.a.helperLearnedSave(ctx, k, entries, "checking", "", false, ev, ch)
-	if err != nil {
+	if err != nil || id == 0 {
 		return err
 	}
 	l.wait = append(l.wait, learnWait{id: id, side: k.side, lang: k.lang, kind: k.kind, phrase: k.phrase, entry: entries[0]})
 	return nil
 }
 
+// helperLearnedSave keeps a thing as the night found it; 0 when the platform
+// put it to use, or took it back, since the night looked: what it did stays
+// (review 1184f67 B57c-17).
 func (a *App) helperLearnedSave(ctx context.Context, k learnedKey, entries []string, status, why string, red bool, ev learnEvidence, ch learnChecks) (int64, error) {
 	evb, _ := json.Marshal(ev)
 	chb, _ := json.Marshal(ch)
@@ -1200,7 +1377,12 @@ func (a *App) helperLearnedSave(ctx context.Context, k learnedKey, entries []str
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 		ON CONFLICT (side, lang, kind, phrase, thing) DO UPDATE SET entries = EXCLUDED.entries, status = EXCLUDED.status, why = EXCLUDED.why,
 			red = EXCLUDED.red, evidence = EXCLUDED.evidence, checks = EXCLUDED.checks, updated_at = now()
+			WHERE helper_learned.status = 'hold' OR helper_learned.status = 'withdrawn' AND helper_learned.withdrawals < 2
+				AND (helper_learned.cool_until IS NULL OR helper_learned.cool_until < now())
 		RETURNING id`, k.side, k.lang, k.kind, k.phrase, k.thing, entries, status, why, red, evb, chb).Scan(&id)
+	if isNoRows(err) {
+		return 0, nil
+	}
 	return id, err
 }
 
@@ -1279,8 +1461,8 @@ func (l *learner) check(ctx context.Context) error {
 // helperLearnChecked: the model's answer to a thing waiting for it.
 func (a *App) helperLearnChecked(ctx context.Context, id int64, answer string) error {
 	if answer == "yes" {
-		_, err := a.DB.Exec(ctx, `UPDATE helper_learned SET checks = jsonb_set(checks, '{model}', '"yes"') WHERE id = $1 AND status = 'checking'`, id)
-		if err != nil {
+		tag, err := a.DB.Exec(ctx, `UPDATE helper_learned SET checks = jsonb_set(checks, '{model}', '"yes"') WHERE id = $1 AND status = 'checking'`, id)
+		if err != nil || tag.RowsAffected() == 0 {
 			return err
 		}
 		return a.helperPassed(ctx, id)
@@ -1289,76 +1471,102 @@ func (a *App) helperLearnChecked(ctx context.Context, id int64, answer string) e
 	if why == "" {
 		why = "model_failed" // asked again the next night
 	}
-	_, err := a.DB.Exec(ctx, `UPDATE helper_learned SET status = 'hold', why = $2, checks = jsonb_set(checks, '{model}', to_jsonb($3::text)), updated_at = now()
-		WHERE id = $1 AND status = 'checking'`, id, why, answer)
-	return err
+	if _, err := a.DB.Exec(ctx, `UPDATE helper_learned SET status = 'hold', why = $2, checks = jsonb_set(checks, '{model}', to_jsonb($3::text)), updated_at = now()
+		WHERE id = $1 AND status = 'checking'`, id, why, answer); err != nil {
+		return err
+	}
+	return a.helperHeld(ctx, id)
 }
 
 // helperPassed: a thing that passed every check is used (ZS73), or waits
 // for the platform's 用上 when it wants to see first (ZS80), 14 days at most.
 func (a *App) helperPassed(ctx context.Context, id int64) error {
 	if a.helperCfg().HelperLearnReview == "true" {
-		_, err := a.DB.Exec(ctx, `UPDATE helper_learned SET status = 'waiting', why = '', wait_until = now() + make_interval(days => $2), updated_at = now()
+		tag, err := a.DB.Exec(ctx, `UPDATE helper_learned SET status = 'waiting', why = '', wait_until = now() + make_interval(days => $2), held_at = NULL, updated_at = now()
 			WHERE id = $1 AND status = 'checking'`, id, helperWaitDays)
+		if err != nil || tag.RowsAffected() == 0 {
+			return err
+		}
+		return a.helperCounted(ctx, id)
+	}
+	used, err := a.helperLearnApply(ctx, id, nil)
+	if err != nil {
 		return err
 	}
-	return a.helperLearnApply(ctx, id)
+	if !used {
+		return a.helperHeld(ctx, id)
+	}
+	return a.helperCounted(ctx, id)
 }
 
 // helperLearnApply puts a thing that passed in use (ZS73): a word with the
 // platform's words, an order with the catalog; watched from now (ZS75). An
-// answer goes to its trial first (ZS74), unless the platform restores it.
-func (a *App) helperLearnApply(ctx context.Context, id int64) error {
+// answer goes to its trial first (ZS74), unless the platform restores it
+// (by: who; nil: the night or the platform's 用上). It says whether it was:
+// not one somebody took back or put to use meanwhile, nor a word given to
+// another entry since, which is held (one restored stays as it was, its
+// days of cooling too, and the platform is told; review 1184f67 B57c-26).
+func (a *App) helperLearnApply(ctx context.Context, id int64, by *int64) (bool, error) {
 	lim := helperLearnLimitsFor(a.helperCfg().HelperLearnLimits)
 	tx, err := a.DB.Begin(ctx)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer tx.Rollback(ctx)
+	from := []string{"checking", "waiting"}
+	if by != nil {
+		from = []string{"hold", "withdrawn"}
+	}
 	var side, lang, kind, phrase, status string
 	var entries []string
-	err = tx.QueryRow(ctx, `SELECT side, lang, kind, phrase, entries, status FROM helper_learned WHERE id = $1 AND status IN ('checking', 'hold', 'withdrawn', 'waiting') FOR UPDATE`, id).
+	err = tx.QueryRow(ctx, `SELECT side, lang, kind, phrase, entries, status FROM helper_learned WHERE id = $1 AND status = ANY($2) FOR UPDATE`, id, from).
 		Scan(&side, &lang, &kind, &phrase, &entries, &status)
 	if isNoRows(err) {
-		return nil
+		return false, nil
 	}
 	if err != nil {
-		return err
+		return false, err
 	}
 	if kind == "card" || kind == "choose" {
 		var card int64
 		if err := tx.QueryRow(ctx, `SELECT id FROM helper_cards WHERE learned_id = $1`, id).Scan(&card); isNoRows(err) {
-			return ErrValidation("this answer was never written")
+			return false, ErrValidation("this answer was never written")
 		} else if err != nil {
-			return err
+			return false, err
 		}
 		if status == "checking" || status == "waiting" {
 			if _, err := tx.Exec(ctx, `UPDATE helper_learned SET status = 'trial', why = '', trial = '{"round": 1}', trial_until = now() + make_interval(days => $2),
-				wait_until = NULL, updated_at = now() WHERE id = $1`, id, lim.TrialDays); err != nil {
-				return err
+				wait_until = NULL, held_at = NULL, updated_at = now() WHERE id = $1`, id, lim.TrialDays); err != nil {
+				return false, err
 			}
 			if err := a.helperSaved(ctx, tx); err != nil {
-				return err
+				return false, err
 			}
-			return a.helperCommit(ctx, tx)
+			return true, a.helperCommit(ctx, tx)
 		}
 	}
 	if kind == "word" {
 		// the platform may have given the phrase to another entry meanwhile
 		if e := help.SaysOf(a.helperOverlay(ctx), side, phrase); e != nil && e.ID != entries[0] {
-			_, err := tx.Exec(ctx, `UPDATE helper_learned SET status = 'hold', why = 'conflict', updated_at = now() WHERE id = $1`, id)
-			if err != nil {
-				return err
+			if by != nil {
+				return false, Err(http.StatusConflict, "HELPER_WORD_TAKEN", "the phrase leads to another entry now: "+help.TitleOf(e, "en"))
 			}
-			return tx.Commit(ctx)
+			// which one, as the night says it (B57c-27)
+			_, err := tx.Exec(ctx, `UPDATE helper_learned SET status = 'hold', why = $2, checks = jsonb_set(checks, '{conflict}', to_jsonb($2::text)), wait_until = NULL, updated_at = now() WHERE id = $1`, id, e.ID)
+			if err != nil {
+				return false, err
+			}
+			return false, tx.Commit(ctx)
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO helper_words (side, entry_id, lang, word, src, learned_id) VALUES ($1, $2, $3, $4, 'auto', $5)
 			ON CONFLICT (side, entry_id, lang, word) DO NOTHING`, side, entries[0], lang, phrase, id); err != nil {
-			return err
+			return false, err
 		}
+		// one the support or strong signs gave stays theirs: it does not go with
+		// the word when that is taken back (review 1184f67 B57c-12)
 		if _, err := tx.Exec(ctx, `INSERT INTO helper_tests (side, lang, q, want, src, learned_id) VALUES ($1, $2, $3, $4, 'learned', $5)
-			ON CONFLICT (side, lang, q, want) DO UPDATE SET src = 'learned', learned_id = EXCLUDED.learned_id`, side, lang, phrase, entries[0], id); err != nil {
-			return err
+			ON CONFLICT (side, lang, q, want) DO NOTHING`, side, lang, phrase, entries[0], id); err != nil {
+			return false, err
 		}
 	}
 	if kind == "tip" {
@@ -1367,24 +1575,26 @@ func (a *App) helperLearnApply(ctx context.Context, id int64) error {
 		tip := help.AutoTipID(side, id)
 		tag, err := tx.Exec(ctx, `DELETE FROM helper_tip_paused WHERE tip_id = $1`, tip)
 		if err != nil {
-			return err
+			return false, err
 		}
 		if tag.RowsAffected() > 0 {
 			if _, err := tx.Exec(ctx, `INSERT INTO helper_tip_counted (tip_id, since, shown_before, ignored_before)
 				SELECT $1, current_date, COALESCE(sum(shown), 0), COALESCE(sum(ignored), 0) FROM helper_tip_daily WHERE tip_id = $1 AND day = current_date
 				ON CONFLICT (tip_id) DO UPDATE SET since = EXCLUDED.since, shown_before = EXCLUDED.shown_before, ignored_before = EXCLUDED.ignored_before`, tip); err != nil {
-				return err
+				return false, err
 			}
 		}
 	}
 	if _, err := tx.Exec(ctx, `UPDATE helper_learned SET status = 'watch', why = '', live_at = now(), watch_until = now() + make_interval(days => $2),
-		uses = 0, good = 0, bad = 0, wait_until = NULL, updated_at = now() WHERE id = $1`, id, lim.WatchDays); err != nil {
-		return err
+		uses = 0, good = 0, bad = 0, wait_until = NULL, held_at = NULL, updated_at = now(),
+		cool_until = CASE WHEN $3::bigint IS NULL THEN cool_until END, by_admin = COALESCE($4, by_admin),
+		checks = CASE WHEN $3::bigint IS NULL THEN checks ELSE jsonb_set(checks, '{restored}', 'true') END WHERE id = $1`, id, lim.WatchDays, by, nullID(deref(by))); err != nil {
+		return false, err
 	}
 	if err := a.helperSaved(ctx, tx); err != nil {
-		return err
+		return false, err
 	}
-	return a.helperCommit(ctx, tx)
+	return true, a.helperCommit(ctx, tx)
 }
 
 // helperWithdraw takes a thing back (ZS75–ZS77): auto (it did badly) cools
@@ -1405,7 +1615,7 @@ func (a *App) helperWithdraw(ctx context.Context, id int64, why string, auto boo
 	tag, err := tx.Exec(ctx, `UPDATE helper_learned SET status = 'withdrawn', why = $2, locked = false,
 			withdrawals = withdrawals + CASE WHEN $3 THEN 1 ELSE 0 END,
 			cool_until = CASE WHEN $4 > 0 THEN now() + make_interval(days => $4) END, by_admin = COALESCE($5, by_admin), updated_at = now()
-		WHERE id = $1 AND status <> 'withdrawn'`, id, why, auto, cool, nullID(by))
+		WHERE id = $1 AND status <> 'withdrawn' AND NOT ($3 AND locked)`, id, why, auto, cool, nullID(by))
 	if err != nil {
 		return err
 	}
@@ -1424,15 +1634,19 @@ func (a *App) helperWithdraw(ctx context.Context, id int64, why string, auto boo
 	return a.helperCommit(ctx, tx)
 }
 
-// helperReorder: the people's choices changed (ZS58: the 30 days roll).
-func (a *App) helperReorder(ctx context.Context, id int64, order []string, ev learnEvidence) error {
-	evb, _ := json.Marshal(ev)
+// helperReorder: the people's choices changed (ZS58: the 30 days roll), or
+// the catalog dropped one of its entries (ev nil: who chose stays).
+func (a *App) helperReorder(ctx context.Context, id int64, order []string, ev *learnEvidence) error {
+	var evb []byte
+	if ev != nil {
+		evb, _ = json.Marshal(ev)
+	}
 	tx, err := a.DB.Begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback(ctx)
-	if _, err := tx.Exec(ctx, `UPDATE helper_learned SET entries = $2, evidence = $3, updated_at = now() WHERE id = $1`, id, order, evb); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE helper_learned SET entries = $2, evidence = COALESCE($3, evidence), updated_at = now() WHERE id = $1 AND status <> 'withdrawn'`, id, order, evb); err != nil {
 		return err
 	}
 	if err := a.helperSaved(ctx, tx); err != nil {
@@ -1445,7 +1659,9 @@ func (a *App) helperReorder(ctx context.Context, id int64, order []string, ev le
 
 // helperLearnTidy: a word the catalog's files now say themselves is merged
 // (and no longer the platform's); a thing whose entry the catalog dropped is
-// taken back.
+// taken back. The platform's own cards are entries as the files' are: an
+// order with one lost it every night and learned it again (review 1184f67
+// B57c-9).
 func (a *App) helperLearnTidy(ctx context.Context, run *HelperLearnRun) error {
 	rows, err := a.DB.Query(ctx, `SELECT id, side, lang, kind, phrase, entries FROM helper_learned WHERE status IN ('watch', 'live', 'checking', 'trial', 'waiting')`)
 	if err != nil {
@@ -1463,11 +1679,13 @@ func (a *App) helperLearnTidy(ctx context.Context, run *HelperLearnRun) error {
 	if err != nil {
 		return err
 	}
+	a.helperStale()
+	ov := a.helperOverlay(ctx)
 	for _, x := range list {
 		var gone bool
 		var kept []string
 		for _, e := range x.entries {
-			if help.EntryOf(x.side, e) != nil {
+			if help.EntryIn(ov, x.side, e) != nil {
 				kept = append(kept, e)
 			} else {
 				gone = true
@@ -1480,7 +1698,7 @@ func (a *App) helperLearnTidy(ctx context.Context, run *HelperLearnRun) error {
 			}
 			run.Counts["gone"]++
 		case x.kind == "order" && gone:
-			if err := a.helperReorder(ctx, x.id, kept, learnEvidence{}); err != nil {
+			if err := a.helperReorder(ctx, x.id, kept, nil); err != nil {
 				return err
 			}
 		case x.kind == "word" && helperFilesSay(x.side, x.entries[0], x.phrase):
@@ -1505,7 +1723,7 @@ func (a *App) helperMerged(ctx context.Context, id int64) error {
 		return err
 	}
 	defer tx.Rollback(ctx)
-	if _, err := tx.Exec(ctx, `UPDATE helper_learned SET status = 'merged', why = 'files', updated_at = now() WHERE id = $1`, id); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE helper_learned SET status = 'merged', why = 'files', updated_at = now() WHERE id = $1 AND status <> 'withdrawn'`, id); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM helper_words WHERE learned_id = $1`, id); err != nil {
@@ -1521,8 +1739,10 @@ func (a *App) helperMerged(ctx context.Context, id int64) error {
 
 // helperWatch counts how each thing in use did since: a question that says
 // its phrase and got its entry (an order: its first) is a use; 不是这个, 👎,
-// 是这里吗 不是, the support, or asking afresh within two minutes a bad one.
-// Two bad ones in the watch take it back, three in 30 days after it.
+// 是这里吗 不是, the support, or pressing nothing and asking the same in other
+// words within two minutes a bad one. Two bad ones in the watch take it back,
+// three in 30 days after it. A platform administrator trying it out is none
+// (ZS65; review 1184f67 B57c-18).
 func (a *App) helperWatch(ctx context.Context, lim HelperLearnLimits, run *HelperLearnRun) error {
 	rows, err := a.DB.Query(ctx, `SELECT l.id, l.side, l.lang, l.kind, l.phrase, l.entries, l.status, l.locked, l.live_at, l.watch_until, COALESCE(c.id, 0)
 		FROM helper_learned l LEFT JOIN helper_cards c ON c.learned_id = l.id
@@ -1557,27 +1777,32 @@ func (a *App) helperWatch(ctx context.Context, lim HelperLearnLimits, run *Helpe
 		}
 	}
 	type use struct {
-		side, text string
-		first, all []string
-		bad, good  bool
-		at         time.Time
+		side, who, text string
+		said            help.Said
+		first, all      []string
+		bad, good       bool
+		at              time.Time
 	}
 	const who = `CASE WHEN a.account_id IS NOT NULL THEN a.account_kind || ':' || a.account_id ELSE 'd:' || a.device END`
 	arows, err := a.DB.Query(ctx, `WITH x AS (
-			SELECT a.*, lead(a.created_at) OVER w AS next_at, lead(a.text_veiled) OVER w AS next_text FROM helper_asks a
-			WHERE a.created_at >= $1 AND a.text_veiled <> '' WINDOW w AS (PARTITION BY a.side, `+who+` ORDER BY a.created_at, a.id))
-		SELECT side, text_veiled, CASE WHEN via = 'local' THEN local ELSE entries END, taught, taught_entry, wrong, result, feedback, created_at,
-			next_at IS NOT NULL AND next_at <= created_at + $2::interval AND next_text <> text_veiled
+			SELECT a.*, `+who+` AS who, lead(a.created_at) OVER w AS next_at, lead(a.text_veiled) OVER w AS next_text, lead(COALESCE(a.entries[1], a.local[1])) OVER w AS next_first
+			FROM helper_asks a
+			WHERE a.created_at >= $1 AND a.text_veiled <> '' AND a.account_kind IS DISTINCT FROM 'admin'
+			WINDOW w AS (PARTITION BY a.side, `+who+` ORDER BY a.created_at, a.id))
+		SELECT side, COALESCE(who, ''), text_veiled, CASE WHEN via = 'local' THEN local ELSE entries END, taught, taught_entry, wrong, result, feedback, support_entries, created_at,
+			next_at IS NOT NULL AND next_at <= created_at + $2::interval, COALESCE(next_text, ''), COALESCE(next_first, '')
 		FROM x`, since, helperAgainSoon.String())
 	if err != nil {
 		return err
 	}
 	var uses []use
+	asked := map[string][]int{} // each person's questions, by their place in uses
 	for arows.Next() {
 		var u use
-		var taught, taughtE, wrong, result, feedback string
-		var again bool
-		if err := arows.Scan(&u.side, &u.text, &u.all, &taught, &taughtE, &wrong, &result, &feedback, &u.at, &again); err != nil {
+		var taught, taughtE, wrong, result, feedback, next, nextFirst string
+		var support []string
+		var soon bool
+		if err := arows.Scan(&u.side, &u.who, &u.text, &u.all, &taught, &taughtE, &wrong, &result, &feedback, &support, &u.at, &soon, &next, &nextFirst); err != nil {
 			arows.Close()
 			return err
 		}
@@ -1587,28 +1812,43 @@ func (a *App) helperWatch(ctx context.Context, lim HelperLearnLimits, run *Helpe
 		if taughtE != "" && taught == "no" {
 			u.all = append(u.all, taughtE)
 		}
-		u.text = " " + help.Plain(u.text) + " "
-		u.bad = wrong == "not_this" || feedback == "down" || result == "support" || taught == "no" || again && result != "found"
-		u.good = !u.bad && (result == "found" || result == "clicked" || taught == "yes")
+		again := soon && result == "" && helperAskedAgain(u.text, next, helperFirst(u.all), nextFirst)
+		u.said, u.text = help.SaidOf(u.text), help.Norm(u.text)
+		// taken to a person, who said it is this one after all: good (ZS55)
+		marked := len(u.first) > 0 && slices.Contains(support, u.first[0])
+		u.bad = wrong == "not_this" || feedback == "down" || result == "support" && !marked || taught == "no" || again
+		u.good = !u.bad && (result == "found" || result == "clicked" || taught == "yes" || marked)
+		asked[u.side+" "+u.who] = append(asked[u.side+" "+u.who], len(uses))
 		uses = append(uses, u)
 	}
 	arows.Close()
 	if err := arows.Err(); err != nil {
 		return err
 	}
-	prows, err := a.DB.Query(ctx, `SELECT side, q_veiled, entry_id, taught, created_at FROM helper_picks WHERE created_at >= $1 AND q_veiled <> '' AND entry_id <> ''`, since)
+	prows, err := a.DB.Query(ctx, `SELECT side, COALESCE(`+who+`, ''), q_veiled, entry_id, taught, created_at FROM helper_picks a
+		WHERE created_at >= $1 AND q_veiled <> '' AND entry_id <> '' AND account_kind IS DISTINCT FROM 'admin'`, since)
 	if err != nil {
 		return err
 	}
 	for prows.Next() {
 		var u use
 		var e, taught string
-		if err := prows.Scan(&u.side, &u.text, &e, &taught, &u.at); err != nil {
+		if err := prows.Scan(&u.side, &u.who, &u.text, &e, &taught, &u.at); err != nil {
 			prows.Close()
 			return err
 		}
-		u.text, u.all, u.first = " "+help.Plain(u.text)+" ", []string{e}, []string{e}
+		u.said, u.text, u.all, u.first = help.SaidOf(u.text), help.Norm(u.text), []string{e}, []string{e}
 		u.bad, u.good = taught == "no", taught != "no"
+		// the look-up the browser sends with a question of the same words: one
+		// use, not two (review 1184f67 B57c-28)
+		if i := slices.IndexFunc(asked[u.side+" "+u.who], func(i int) bool {
+			q := uses[i]
+			return taught == "" && strings.HasPrefix(q.text, u.text) && slices.Contains(q.all, e) && q.at.Sub(u.at).Abs() <= helperSameSearch
+		}); i >= 0 {
+			q := &uses[asked[u.side+" "+u.who][i]]
+			q.good = q.good || !q.bad
+			continue
+		}
 		uses = append(uses, u)
 	}
 	prows.Close()
@@ -1617,7 +1857,6 @@ func (a *App) helperWatch(ctx context.Context, lim HelperLearnLimits, run *Helpe
 	}
 	now := time.Now()
 	for _, x := range list {
-		p := help.Plain(x.phrase)
 		// an answer is used where it was given, whatever was asked
 		card := x.kind == "card" || x.kind == "choose"
 		want := ""
@@ -1628,7 +1867,7 @@ func (a *App) helperWatch(ctx context.Context, lim HelperLearnLimits, run *Helpe
 		}
 		var n, good, badIn, badAfter int
 		for _, u := range uses {
-			if u.side != x.side || u.at.Before(x.live) || !card && !strings.Contains(u.text, p) {
+			if u.side != x.side || u.at.Before(x.live) || !card && !u.said.Has(x.phrase) {
 				continue
 			}
 			got := u.all
@@ -1661,10 +1900,11 @@ func (a *App) helperWatch(ctx context.Context, lim HelperLearnLimits, run *Helpe
 			continue
 		}
 		if x.status == "watch" && (now.After(x.until) || n >= lim.WatchUses) {
-			if _, err := a.DB.Exec(ctx, `UPDATE helper_learned SET status = 'live', watch_until = LEAST(watch_until, now()), updated_at = now() WHERE id = $1`, x.id); err != nil {
+			tag, err := a.DB.Exec(ctx, `UPDATE helper_learned SET status = 'live', watch_until = LEAST(watch_until, now()), updated_at = now() WHERE id = $1 AND status = 'watch'`, x.id)
+			if err != nil {
 				return err
 			}
-			run.Counts["live"]++
+			run.Counts["live"] += int(tag.RowsAffected())
 		}
 	}
 	return nil
@@ -1736,7 +1976,9 @@ func (a *App) helperLearnTests(ctx context.Context, sigs []learnSig, run *Helper
 		if c.Support {
 			src = "support"
 		}
-		tag, err := a.DB.Exec(ctx, `INSERT INTO helper_tests (side, lang, q, want, src) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (side, lang, q, want) DO NOTHING`,
+		// the support's is theirs, also where the word learned of it came first
+		tag, err := a.DB.Exec(ctx, `INSERT INTO helper_tests (side, lang, q, want, src) VALUES ($1, $2, $3, $4, $5)
+			ON CONFLICT (side, lang, q, want) DO UPDATE SET src = 'support', learned_id = NULL WHERE EXCLUDED.src = 'support' AND helper_tests.src <> 'support'`,
 			k.side, k.lang, k.phrase, k.entry, src)
 		if err != nil {
 			return err
@@ -1777,7 +2019,11 @@ func (a *App) helperLiveTests(ctx context.Context) ([]help.Question, error) {
 func (a *App) helperLearnSweep(ctx context.Context) error {
 	for _, q := range []string{
 		`DELETE FROM helper_learned WHERE status = 'hold' AND updated_at < now() - make_interval(days => ` + strconv.Itoa(helperHoldKept) + `)`,
-		`UPDATE helper_learned SET evidence = evidence - 'who' WHERE evidence ? 'who' AND COALESCE(live_at, created_at) < now() - interval '30 days'`,
+		// of one learned afresh, from when it was: the days of its first time took
+		// who taught it away the same night, before it counted for their week
+		// (review 1184f67 B57c-16)
+		`UPDATE helper_learned SET evidence = evidence - 'who' WHERE evidence ? 'who'
+			AND CASE WHEN status IN ('hold', 'checking', 'waiting', 'trial') THEN updated_at ELSE COALESCE(live_at, created_at) END < now() - interval '30 days'`,
 		`DELETE FROM helper_exp WHERE COALESCE(last_used_at, created_at) < now() - make_interval(days => ` + strconv.Itoa(helperExpIdle) + `)`,
 		`DELETE FROM helper_exp WHERE id IN (SELECT id FROM (SELECT id, row_number() OVER (PARTITION BY side ORDER BY COALESCE(last_used_at, created_at) DESC, id DESC) n FROM helper_exp) x WHERE n > ` + strconv.Itoa(helperExpMax) + `)`,
 		`DELETE FROM helper_tests WHERE id IN (SELECT id FROM (SELECT id, row_number() OVER (PARTITION BY side ORDER BY (src = 'strong'), id DESC) n FROM helper_tests WHERE learned_id IS NULL) x WHERE n > ` + strconv.Itoa(helperTestsMax) + `)`,

@@ -174,14 +174,16 @@ func (l *learner) tips(ctx context.Context) error {
 			continue
 		}
 		id, err := a.helperLearnedSave(ctx, k, []string{e.ID}, "checking", "", false, ev, ch)
-		if err == nil {
+		if err == nil && id > 0 {
 			err = a.helperPassed(ctx, id)
 		}
 		if err != nil {
 			failed(h.Entry, err)
 			continue
 		}
-		l.run.Counts["tip"]++
+		if id == 0 {
+			continue
+		}
 		taken[k.side+" "+k.phrase] = true
 		wrote++
 	}
@@ -291,7 +293,7 @@ func (a *App) helperTipWatch(ctx context.Context, lim HelperLearnLimits, run *He
 			continue
 		}
 		if x.status == "watch" && (now.After(x.until) || x.shown >= lim.WatchUses) {
-			if _, err := a.DB.Exec(ctx, `UPDATE helper_learned SET status = 'live', watch_until = LEAST(watch_until, now()), updated_at = now() WHERE id = $1`, x.id); err != nil {
+			if _, err := a.DB.Exec(ctx, `UPDATE helper_learned SET status = 'live', watch_until = LEAST(watch_until, now()), updated_at = now() WHERE id = $1 AND status = 'watch'`, x.id); err != nil {
 				return err
 			}
 			run.Counts["live"]++

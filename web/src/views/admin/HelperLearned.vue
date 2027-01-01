@@ -50,8 +50,11 @@ async function act(a: 'withdraw' | 'lock' | 'unlock' | 'restore' | 'use') {
   note.value = ''
   try {
     open.value = await post<LearnedOf>(`/admin/helper/learned/${x.id}/${a}`)
-    note.value = t('ad.fh.l.done.' + a)
+    // the phrase went to another entry while it waited: held, not in use
+    const held = a === 'use' && open.value.status === 'hold' ? t('ad.fh.l.not_used', { why: whyText(open.value) }) : ''
+    if (!held) note.value = t('ad.fh.l.done.' + a)
     await load()
+    if (held) error.value = held
   } catch (e) { error.value = say(e) } finally { busy.value = false }
 }
 async function runNow() {
@@ -84,11 +87,17 @@ const cardSay = (x: Learned) => (x.card?.say.zh ?? x.card?.say.en ?? '').replace
 const whoOf = (x: Learned) => x.kind === 'order' ? t('ad.fh.l.chose', { p: fmtN(x.people) })
   : t(x.side === 'customer' ? 'ad.fh.l.who_c' : 'ad.fh.l.who', { p: fmtN(x.people), s: x.stores })
 const fmtN = (n: number) => String(Math.round(n * 10) / 10)
-const whyText = (x: { why?: string; why_entry?: { title: string } }) => x.why ? t('ad.fh.l.why.' + learnWhy(x.why), { e: x.why_entry?.title ?? x.why }) : ''
+// what held it or took it back; where that is another entry, by its name,
+// never by a code of ours ("conflict", "same": review 1184f67 F31-17)
+const whyText = (x: { why?: string; why_entry?: { title: string } }) => x.why ? whySays(x.why, x.why_entry?.title) : ''
+const whySays = (v: string, title?: string) => {
+  const k = learnWhy(v)
+  return title || k !== 'conflict' && k !== 'same' ? t('ad.fh.l.why.' + k, { e: title ?? '' }) : t(`ad.fh.l.why.${k}_any`)
+}
 const pointsTo = (x: Learned) => x.kind === 'order' ? t('ad.fh.l.first', { e: x.entries[0]?.title ?? '—' }) : x.entries.map(e => e.title).join('、')
 // a tip (第三批下, ZS61): its phrase is the page it is said on
 // an answer's checks say what it was checked as (§8, ZS71, ZS67)
-const whyOf = (x: LearnedOf, v: string) => v === 'same' || (x.checks.same && v === x.checks.same) ? t('ad.fh.l.why.same', { e: x.why_entry?.title ?? v }) : t('ad.fh.l.why.' + learnWhy(v), { e: x.why_entry?.title ?? v })
+const whyOf = (x: LearnedOf, v: string) => whySays(x.checks.same && v === x.checks.same ? 'same' : v, x.why_entry?.title)
 
 // each check of §8 as it said: [key, passed, what it says]; a check not
 // reached (held before it) says so
@@ -108,7 +117,7 @@ const checks = computed<Check[]>(() => {
   if (isCard(x)) {
     of('people', c.people, t('ad.fh.l.c.people_card', { p: fmtN(x.count.people), s: x.stores }))
     of('money', c.money ?? '', t('ad.fh.l.c.money_ok'))
-    of('same', c.same ? 'same' : c.money === 'ok' ? 'ok' : '', t('ad.fh.l.c.same_ok'))
+    of('same', c.same && c.same !== 'ok' ? 'same' : c.same === 'ok' || c.money === 'ok' ? 'ok' : '', t('ad.fh.l.c.same_ok'))
   } else of('people', c.people, x.kind === 'order' ? t('ad.fh.l.c.people_order', { p: fmtN(x.count.people) }) : t('ad.fh.l.c.people_ok', { p: fmtN(x.count.people), s: x.stores }))
   if (!isCard(x)) {
   of('phrase', c.phrase, t('ad.fh.l.c.phrase_ok'))
@@ -187,7 +196,7 @@ const heldOf = (r: LearnRun) => Object.values(r.held ?? {}).reduce((a, b) => a +
       <aside v-if="open" class="fh-learn-of" data-testid="fh-learned-of">
         <div class="row"><h3 class="grow">{{ t('ad.fh.l.k.' + open.kind) }}：{{ open.phrase }}</h3><button class="btn small link" @click="open = null">×</button></div>
         <div class="muted small">{{ t('ad.fh.side.' + open.side) }} · {{ langName(open.lang) }} · {{ t('ad.fh.l.since', { d: fmtDate(open.live_at ?? open.created_at) }) }} · #{{ open.id }}</div>
-        <div v-if="open.status === 'hold' || open.status === 'withdrawn'" class="banner" :class="open.red ? 'bad' : ''">{{ t('ad.fh.l.st.' + open.status) }}：{{ open.why === 'same' ? whyOf(open, 'same') : whyText(open) }}</div>
+        <div v-if="open.status === 'hold' || open.status === 'withdrawn'" class="banner" :class="open.red ? 'bad' : ''">{{ t('ad.fh.l.st.' + open.status) }}：{{ whyText(open) }}</div>
         <div v-if="open.status === 'waiting'" class="banner" data-testid="fh-learned-waiting"><b>{{ t('ad.fh.l.wait_h') }}</b> {{ t('ad.fh.l.wait_hint', { d: fmtDate(open.wait_until ?? null) }) }}</div>
         <template v-if="open.tip">
           <h4>{{ t('ad.fh.l.tip_h') }}</h4>

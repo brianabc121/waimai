@@ -139,7 +139,7 @@ func (o *Overlay) WithEntry(side string, e Entry) *Overlay {
 // many people later found each entry: the entries a fifth of them or more
 // found, the most found first; two to four of them, none found by three in
 // five, ask which one ("choose", ZS13); otherwise an "answer" of the first
-// three. "" when nobody found anything.
+// three. "" when nobody found anything, or none of it by a fifth of them.
 func CardShape(found map[string]float64) (string, []string) {
 	total := 0.0
 	for _, n := range found {
@@ -166,6 +166,9 @@ func CardShape(found map[string]float64) (string, []string) {
 		}
 		return xs[i].e < xs[j].e
 	})
+	if len(xs) == 0 {
+		return "", nil // six of them or more, each found by few (review 1184f67 B57c-15)
+	}
 	kind := "answer"
 	if len(xs) >= 2 && len(xs) <= 4 && xs[0].n/total+1e-9 < 0.6 {
 		kind = "choose"

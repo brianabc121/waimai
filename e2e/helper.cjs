@@ -287,6 +287,21 @@ try {
   await owner.waitForSelector(`${tid('helper-answer')}[data-kind="choose"]`)
   await owner.waitForSelector(`${tid('helper-down')}[aria-pressed="true"]`)
   step('closed and opened again: today’s questions, each opens its answer again without asking (§7.7)')
+  // 带我去 on the second of them tells which one it was (review 1184f67
+  // B57c-19): closed before the walk ends, the first would get the credit
+  const nth2 = await owner.locator(tid('helper-ans-hit')).nth(1).getAttribute('data-id')
+  await owner.locator(tid('helper-ans-hit')).nth(1).click()
+  await owner.waitForSelector(`${tid('helper-card')}[data-id="${nth2}"]`)
+  const pressed = owner.waitForRequest(r => /\/help\/asks\/\d+\/result$/.test(new URL(r.url()).pathname) && r.postDataJSON()?.result === 'clicked')
+  await owner.click(tid('helper-go'))
+  const toldOf = (await pressed).postDataJSON()
+  expect(toldOf.entry === nth2, `带我去 on the second answer says so: ${nth2}, told ${JSON.stringify(toldOf)}`)
+  await owner.goto(BASE + '/merchant/menu')
+  await owner.waitForSelector(tid('helper-fab'))
+  await owner.click(tid('helper-search-box'))
+  await owner.locator(tid('helper-today-q')).first().click()
+  await owner.waitForSelector(`${tid('helper-answer')}[data-kind="choose"]`)
+  step('带我去 from one of several answers tells which one it was')
   // 问人工客服 takes the question along (ZS31): 平台消息 shows the helper's card, and so does the platform
   await owner.click(tid('helper-human'))
   await owner.waitForURL(u => u.pathname === '/merchant/support')
@@ -416,6 +431,17 @@ try {
   const gone = await learned()
   expect(gone.status === 'withdrawn' && gone.why === 'admin' && Date.parse(gone.cool_until) > Date.now() + 80 * 86400000, `withdrawn for 90 days: ${JSON.stringify(gone)}`)
   expect(!(await api('GET', '/admin/helper/added?side=merchant')).words.some(w => w.word === '退钱给顾客'), 'its word is gone')
+  // the phrase another entry has by now is not put back, and the page says so
+  // (review 1184f67 B57c-26)
+  const other = got.entries[0].id === 'm.h.fees' ? 'm.h.pause' : 'm.h.fees'
+  const given = await api('POST', '/admin/helper/words', { side: 'merchant', entry: other, lang: 'zh', word: '退钱给顾客' })
+  await admin.click(tid('fh-learned-restore'))
+  await admin.waitForSelector('.fh-learned > .banner.bad')
+  const taken = await admin.locator('.fh-learned > .banner.bad').innerText()
+  expect(taken.includes('别的') && !/[a-z_]{4,}/i.test(taken), `not put back, said why: ${taken}`)
+  const still = await learned()
+  expect(still.status === 'withdrawn' && still.cool_until === gone.cool_until, `and its 90 days stay: ${JSON.stringify(still)}`)
+  await api('DELETE', '/admin/helper/words/' + given.id)
   step('learning: the support’s answer learned by 立刻学一次, watched, found first by the next search, where it came from on 成长, withdrawn for 90 days (ZS57, ZS72)')
   // ---- the platform's page (§13, 第四批上): what was asked, what was not found, made a word of ----
   await admin.goto(BASE + '/admin/helper')

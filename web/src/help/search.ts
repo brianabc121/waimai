@@ -197,16 +197,58 @@ export function search(cat: Catalog, query: string, opt: { lang: string; path?: 
   return hits.slice(0, opt.max ?? 8)
 }
 
+// said: what a question (or a phrase learned) says, as the server's
+// help.SaidOf reads it: the words of a spaced script one by one, what is
+// between the little words of the others together ("退款的记录" is 退款记录, as
+// the phrase "退款 记录" taken out of it; review 1184f67 B57c-5)
+const WIDE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Myanmar}\p{Script=Khmer}]/u
+const MORE_FILL = new Set(['and', 'or', 'we'])
+interface Bit { s: string; wide: boolean }
+function saidOf(s: string): Bit[] {
+  const out: Bit[] = []
+  for (const w of plain(norm(s)).split(' ')) {
+    if (!w || MORE_FILL.has(w)) continue
+    let inW = false
+    for (const c of w) {
+      const wide = WIDE.test(c), last = out[out.length - 1]
+      if (last && last.wide === wide && (wide || inW)) last.s += c
+      else out.push({ s: c, wide })
+      inW = true
+    }
+  }
+  return out
+}
+// one or many of a thing are the same word (fees, fee); of a script whose
+// endings change more it may have two letters more
+const one = (w: string) => w.length < 4 || !/s$/.test(w) || /(ss|us|is)$/.test(w) ? w
+  : /..ies$/.test(w) ? w.slice(0, -3) + 'y' : /(sses|xes|zes|ches|shes)$/.test(w) ? w.slice(0, -2) : w.slice(0, -1)
+const sameWord = (a: string, b: string) => a === b
+  || (/^\p{Script=Latin}/u.test(a) ? one(a) === one(b) : [...a].length >= 3 && b.startsWith(a) && [...b].length - [...a].length <= 2)
+// says: whether a question says a phrase: a word is a whole word of it
+// ("tip" is not in "multiple"; B57c-6), the others anywhere in a run
+export function says(q: string, phrase: string): boolean { return has(saidOf(q), saidOf(phrase)) }
+function has(q: Bit[], p: Bit[]): boolean {
+  if (!p.length) return false
+  for (let i = 0; i + p.length <= q.length; i++) {
+    if (p.every((a, k) => {
+      const b = q[i + k]
+      if (a.wide !== b.wide) return false
+      if (!a.wide) return sameWord(a.s, b.s)
+      return p.length === 1 ? b.s.includes(a.s) : k === 0 ? b.s.endsWith(a.s) : k === p.length - 1 ? b.s.startsWith(a.s) : a.s === b.s
+    })) return true
+  }
+  return false
+}
+
 // ordered: of what was found, the entries an order learned for a phrase of
 // the question names go in its order, in the places they had: nothing comes
 // up that was not found (docs/HELPER_GROW_DESIGN.md ZS58; the server's
 // help.FindIn does the same)
 export function ordered(hits: Hit[], q: string, orders?: Order[]) {
   if (!orders?.length || hits.length < 2) return
-  const pq = ' ' + plain(norm(q)) + ' '
+  const said = saidOf(q)
   for (const o of orders) {
-    const p = plain(norm(o.phrase))
-    if (!p || !pq.includes(p)) continue
+    if (!has(said, saidOf(o.phrase))) continue
     const at: number[] = []
     const es: Entry[] = []
     hits.forEach((h, i) => { if (o.entries.includes(h.e.id)) { at.push(i); es.push(h.e) } })

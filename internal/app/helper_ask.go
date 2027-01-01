@@ -837,6 +837,8 @@ func checkHelperSaid(s helperSaid, n int, lang string, cands []*help.Entry) stri
 type HelperAskResultIn struct {
 	Result   string `json:"result"`
 	Feedback string `json:"feedback"`
+	// Entry: with clicked, the one of the answer 带我去 was pressed on
+	Entry string `json:"entry"`
 	// Wrong: with 👎, what was wrong at a tap (docs/HELPER_GROW_DESIGN.md
 	// ZS54): not_this, no_button, unclear, other (Note says what)
 	Wrong string `json:"wrong"`
@@ -845,7 +847,10 @@ type HelperAskResultIn struct {
 	Device string `json:"device"`
 }
 
-const helperMaxNote = 200
+const (
+	helperMaxNote    = 200
+	helperMaxEntryID = 80
+)
 
 // HelperAskResult keeps it, on the person's own question of the last day.
 // A result only goes forward (clicked, then found); support stays.
@@ -858,6 +863,9 @@ func (a *App) HelperAskResult(ctx context.Context, w HelperAsker, id int64, in H
 	}
 	if in.Wrong != "" && (in.Feedback != "down" || !slices.Contains(help.WrongAs, in.Wrong)) {
 		return ErrValidation("wrong goes with 👎: not_this, no_button, unclear or other")
+	}
+	if in.Entry != "" && (in.Result != "clicked" || len(in.Entry) > helperMaxEntryID) {
+		return ErrValidation("entry goes with clicked")
 	}
 	note := strings.TrimSpace(noControls(in.Note))
 	if in.Feedback != "down" {
@@ -879,8 +887,9 @@ func (a *App) HelperAskResult(ctx context.Context, w HelperAsker, id int64, in H
 			feedback = CASE WHEN $6 = '' THEN feedback WHEN $6 = 'none' THEN '' ELSE $6 END,
 			feedback_note = CASE WHEN $6 = '' THEN feedback_note WHEN $6 = 'down' AND $7 = '' THEN feedback_note
 				WHEN $6 = 'down' THEN $7 ELSE '' END,
-			wrong = CASE WHEN $6 = '' THEN wrong WHEN $6 = 'down' AND $8 = '' THEN wrong WHEN $6 = 'down' THEN $8 ELSE '' END
-		WHERE id=$1 AND created_at > now() - interval '1 day' AND `+helperMine, id, w.Kind, w.ID, w.device(), in.Result, in.Feedback, note, in.Wrong)
+			wrong = CASE WHEN $6 = '' THEN wrong WHEN $6 = 'down' AND $8 = '' THEN wrong WHEN $6 = 'down' THEN $8 ELSE '' END,
+			clicked_entry = CASE WHEN $9 = ANY(entries) OR $9 = ANY(local) THEN $9 ELSE clicked_entry END
+		WHERE id=$1 AND created_at > now() - interval '1 day' AND `+helperMine, id, w.Kind, w.ID, w.device(), in.Result, in.Feedback, note, in.Wrong, in.Entry)
 	if err != nil {
 		return err
 	}

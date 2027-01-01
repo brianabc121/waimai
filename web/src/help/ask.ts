@@ -75,17 +75,18 @@ export async function ask(o: AskOpts): Promise<Answer> {
 // told back: clicked 带我去, found the place, 👍 👎 (none takes it back), with
 // 👎 what was wrong at a tap (docs/HELPER_GROW_DESIGN.md ZS54) and in words (ZS18)
 export type Wrong = 'not_this' | 'no_button' | 'unclear' | 'other'
-export function told(id: number, what: { result?: 'clicked' | 'found' | 'support'; feedback?: 'up' | 'down' | 'none'; wrong?: Wrong; note?: string }) {
+export function told(id: number, what: { result?: 'clicked' | 'found' | 'support'; entry?: string; feedback?: 'up' | 'down' | 'none'; wrong?: Wrong; note?: string }) {
   if (!id) return
   void post(`${base()}/asks/${id}/result`, { ...what, device: staff() ? '' : device() }).catch(() => {})
 }
 
 // the question the card on screen came from: its 带我去 is told as clicked,
-// and the walk's end as found
+// with the entry of the card (an answer may show several), and the walk's
+// end as found
 export const from = reactive({ id: 0, going: false })
-export function going() {
+export function going(entry: string) {
   if (!from.id) return
-  told(from.id, { result: 'clicked' })
+  told(from.id, { result: 'clicked', entry })
   from.going = true
 }
 // one ended before that was not (and another walk's end, a tip's, is not this

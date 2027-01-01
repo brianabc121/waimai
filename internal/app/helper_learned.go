@@ -27,7 +27,8 @@ type HelperLearned struct {
 	// it or took it back; Red: held as suspect (ZS70)
 	Status string `json:"status"`
 	Why    string `json:"why"`
-	// WhyEntry: held for leading to another entry already, that one
+	// WhyEntry: held for leading to another entry already, that one; for
+	// saying what a card says already, that card
 	WhyEntry    *HelperEntryRef `json:"why_entry,omitempty"`
 	Red         bool            `json:"red"`
 	Locked      bool            `json:"locked"`
@@ -128,6 +129,10 @@ func (a *App) scanLearned(ctx context.Context, r interface{ Scan(...any) error }
 	}
 	if x.Why != "" && x.Why == x.Checks.Conflict {
 		r := a.helperRef(ctx, x.Side, x.Why)
+		x.WhyEntry = &r
+	} else if x.Why == "same" && x.Checks.Same != "" && x.Checks.Same != "ok" {
+		// the card that says it already, by its title (review 1184f67 F31-17)
+		r := a.helperRef(ctx, x.Side, x.Checks.Same)
 		x.WhyEntry = &r
 	}
 	x.Entries = []HelperEntryRef{}
@@ -255,17 +260,14 @@ func (a *App) HelperLearnedAct(ctx context.Context, by, id int64, act string) (*
 		if _, err := a.DB.Exec(ctx, `UPDATE helper_learned SET by_admin = $2 WHERE id = $1`, id, nullID(by)); err != nil {
 			return nil, err
 		}
-		if err := a.helperLearnApply(ctx, id); err != nil {
+		if _, err := a.helperLearnApply(ctx, id, nil); err != nil {
 			return nil, err
 		}
 	case "restore":
 		if status != "withdrawn" && status != "hold" {
 			return nil, bad
 		}
-		if _, err := a.DB.Exec(ctx, `UPDATE helper_learned SET by_admin = $2, cool_until = NULL, checks = jsonb_set(checks, '{restored}', 'true') WHERE id = $1`, id, nullID(by)); err != nil {
-			return nil, err
-		}
-		if err := a.helperLearnApply(ctx, id); err != nil {
+		if _, err := a.helperLearnApply(ctx, id, &by); err != nil {
 			return nil, err
 		}
 	default:

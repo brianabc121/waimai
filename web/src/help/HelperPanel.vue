@@ -217,7 +217,7 @@ const canShow = computed(() => !!card.value && !card.value.r.why && !!card.value
 async function go() {
   const e = card.value?.e
   if (!e) return
-  going()
+  going(e.id)
   closePanel()
   await takeMe(e, router, came.value, from.id)
 }

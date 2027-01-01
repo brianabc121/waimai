@@ -364,13 +364,12 @@ func (l *learner) group(ctx context.Context, g *askGroup, names map[int64][]stri
 	*written++
 	ch.Write = "asking"
 	id, err := a.helperLearnedSave(ctx, key, entries, "checking", "", false, ev, ch)
-	if err != nil {
+	if err != nil || id == 0 {
 		return false, err
 	}
 	for _, w := range ev.Who {
 		l.week[w]++
 	}
-	l.run.Counts["card"]++
 	l.writes = append(l.writes, cardWrite{id: id})
 	return false, nil
 }
@@ -685,8 +684,10 @@ func stubCardSaid(r *helperCardRow) helperCardSaid {
 // helperCardHold holds an answer being written, with what its checks said.
 func (a *App) helperCardHold(ctx context.Context, id int64, why string, checks map[string]any) error {
 	b, _ := json.Marshal(checks)
-	_, err := a.DB.Exec(ctx, `UPDATE helper_learned SET status = 'hold', why = $2, checks = checks || $3::jsonb, updated_at = now() WHERE id = $1 AND status = 'checking'`, id, why, b)
-	return err
+	if _, err := a.DB.Exec(ctx, `UPDATE helper_learned SET status = 'hold', why = $2, checks = checks || $3::jsonb, updated_at = now() WHERE id = $1 AND status = 'checking'`, id, why, b); err != nil {
+		return err
+	}
+	return a.helperHeld(ctx, id)
 }
 
 // helperCardTitleBad says why a title the model wrote is not kept.
@@ -1015,12 +1016,19 @@ func (a *App) helperCardRegress(ctx context.Context, id int64) ([]help.Question,
 
 // helperWaitOver: what waited 14 days for the platform's 用上 goes (ZS80).
 func (a *App) helperWaitOver(ctx context.Context, run *HelperLearnRun) error {
-	tag, err := a.DB.Exec(ctx, `UPDATE helper_learned SET status = 'hold', why = 'unused', wait_until = NULL, updated_at = now() WHERE status = 'waiting' AND wait_until < now()`)
+	rows, err := a.DB.Query(ctx, `UPDATE helper_learned SET status = 'hold', why = 'unused', wait_until = NULL, updated_at = now() WHERE status = 'waiting' AND wait_until < now() RETURNING id`)
 	if err != nil {
 		return err
 	}
-	if n := int(tag.RowsAffected()); n > 0 {
-		run.Counts["unused"] += n
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		run.Counts["unused"]++
+		if err := a.helperHeld(ctx, id); err != nil {
+			return err
+		}
 	}
 	return nil
 }
