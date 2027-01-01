@@ -904,10 +904,11 @@ export interface StoppedTry { at: string; by_type: 'rider' | 'staff' | 'key'; by
 // collect at the door as it left, cash of it in cash (§26); called off, the courier has it back.
 // An outside courier on an order (docs/COURIER_PICKUP_DESIGN.md): booked, written down and coming for the bag (nothing
 // paid, the order still at the counter); active, handed the bag (handed_at, PS5). fee_by: who pays the courier's fee
-// (§14.1). booked_by: who wrote it down.
+// (§14.1). booked_by: who wrote it down. fee_cash: what the store paid it in cash at the counter as it left (its fee,
+// or what it kept of the money for the door, §14.2 PS13); fee_back: what of that came back (§14.3).
 export type CourierFeeBy = 'store_cash' | 'store_app' | 'customer'
 export interface CourierJob { id: number; order_id: number; service: string; rider: string; track_url: string; fee: number
-  fee_by: CourierFeeBy; paid_in: boolean; cash: number
+  fee_by: CourierFeeBy; paid_in: boolean; cash: number; fee_cash?: number; fee_back?: number
   currency: string; status: 'booked' | 'active' | 'done' | 'cancelled' | 'failed'; fail_code?: string; note: string; created_at: string
   booked_by: string; handed_at: string | null; ended_at: string | null }
 // Another packed order nobody has, on the same way: the same area, or m metres apart (0 = no pin).

@@ -33,6 +33,11 @@ import (
 // PaidIn: the courier handed the store what was to collect at the door as it
 // left with the order, Cash of it in cash (§26, brian 2026-12-21): the order
 // was paid then; called off, the courier has it back.
+// FeeCash is what the store paid the courier in cash at the counter as it
+// handed over the bag (docs/COURIER_PICKUP_DESIGN.md §14.2, Q10 A): its fee
+// from the drawer, or what it kept of the money for the door; the order is
+// paid in full all the same. FeeBack is what of it the courier gave back when
+// it came back with the order or was called off (§14.3, Q11 A).
 type CourierJob struct {
 	ID        int64      `json:"id"`
 	OrderID   int64      `json:"order_id"`
@@ -43,6 +48,8 @@ type CourierJob struct {
 	FeeBy     string     `json:"fee_by"`
 	PaidIn    bool       `json:"paid_in"`
 	Cash      int64      `json:"cash"`
+	FeeCash   int64      `json:"fee_cash"`
+	FeeBack   int64      `json:"fee_back"`
 	Currency  string     `json:"currency"`
 	Status    string     `json:"status"`
 	FailCode  string     `json:"fail_code,omitempty"`
@@ -76,9 +83,20 @@ type CourierInput struct {
 	// cash, LQ4) as it goes: another amount now answers 409 AMOUNT_CHANGED
 	// and nothing is recorded (as a rider's delivery, LQ3).
 	Due *int64 `json:"due"`
+	// FeeCash, with Hand: what the store pays the courier in cash at the
+	// counter (CourierHandInput.FeeCash).
+	FeeCash *int64 `json:"fee_cash"`
 }
 
 const courierFeeMax = 10_000_000
+
+// feeCashOK: what the store pays a courier at the counter is 0 or more.
+func feeCashOK(v *int64) error {
+	if v != nil && (*v < 0 || *v > courierFeeMax) {
+		return ErrValidation("what the store pays the courier is 0 or more")
+	}
+	return nil
+}
 
 func (in *CourierInput) check() error {
 	in.Service, in.Rider, in.TrackURL = strings.TrimSpace(in.Service), strings.TrimSpace(in.Rider), strings.TrimSpace(in.TrackURL)
@@ -99,6 +117,9 @@ func (in *CourierInput) check() error {
 	case !slices.Contains(CourierFeeBy, in.FeeBy):
 		return ErrValidation("fee_by is one of store_cash, store_app, customer")
 	}
+	if err := feeCashOK(in.FeeCash); err != nil {
+		return err
+	}
 	if in.Fee == nil {
 		// not typed: nothing to put in the reconciliation's reference line
 		zero := int64(0)
@@ -107,12 +128,12 @@ func (in *CourierInput) check() error {
 	return nil
 }
 
-const courierCols = `id, order_id, service, rider, track_url, fee, fee_by, paid_in, cash, currency, status, fail_code, note, created_at,
+const courierCols = `id, order_id, service, rider, track_url, fee, fee_by, paid_in, cash, fee_cash, fee_back, currency, status, fail_code, note, created_at,
 	COALESCE((SELECT u.display_name FROM users u WHERE u.id = courier_jobs.created_by), ''), handed_at, ended_at`
 
 func scanCourier(row pgx.Row) (*CourierJob, error) {
 	var j CourierJob
-	err := row.Scan(&j.ID, &j.OrderID, &j.Service, &j.Rider, &j.TrackURL, &j.Fee, &j.FeeBy, &j.PaidIn, &j.Cash, &j.Currency, &j.Status,
+	err := row.Scan(&j.ID, &j.OrderID, &j.Service, &j.Rider, &j.TrackURL, &j.Fee, &j.FeeBy, &j.PaidIn, &j.Cash, &j.FeeCash, &j.FeeBack, &j.Currency, &j.Status,
 		&j.FailCode, &j.Note, &j.CreatedAt, &j.BookedBy, &j.HandedAt, &j.EndedAt)
 	return &j, err
 }
@@ -249,7 +270,7 @@ func (a *App) BookCourier(ctx context.Context, orderID int64, in CourierInput, a
 				return nil
 			}
 			// booked before, at the counter now: it goes as booked
-			return a.handTx(ctx, tx, o, j, in.Due, actor)
+			return a.handTx(ctx, tx, o, j, in.Due, in.FeeCash, actor)
 		}
 		currency, err := courierOrderTx(ctx, tx, o)
 		if err != nil {
@@ -265,7 +286,7 @@ func (a *App) BookCourier(ctx context.Context, orderID int64, in CourierInput, a
 			return err
 		}
 		if in.Hand {
-			return a.handTx(ctx, tx, o, j, in.Due, actor)
+			return a.handTx(ctx, tx, o, j, in.Due, in.FeeCash, actor)
 		}
 		if _, err := tx.Exec(ctx, `UPDATE orders SET version=version+1, updated_at=now() WHERE id=$1`, o.ID); err != nil {
 			return err
@@ -277,6 +298,10 @@ func (a *App) BookCourier(ctx context.Context, orderID int64, in CourierInput, a
 		return notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: o.ID})
 	})
 }
+
+// errCourierFeePaid: the store paid the courier at the counter as it left
+// with the order (PS13); what it keeps of that is said when it comes back.
+var errCourierFeePaid = Err(http.StatusConflict, "COURIER_FEE_PAID", "the store paid this courier at the counter already")
 
 // errItemsNotReady: only a packed order goes with a courier.
 var errItemsNotReady = Err(http.StatusConflict, "ITEMS_NOT_READY", "only a packed order waiting for a rider goes with a courier")
@@ -293,16 +318,24 @@ func (a *App) HandToCourier(ctx context.Context, orderID int64, in CourierInput,
 // CourierHandInput: the courier booked for an order came for the bag
 // (docs/COURIER_PICKUP_DESIGN.md §3.4): JobID is the courier the desk had on
 // screen (0: whoever is booked), Due what it showed the courier hands over
-// (AMOUNT_CHANGED when that is not what is due now).
+// (AMOUNT_CHANGED when that is not what is due now). FeeCash is what the
+// store pays the courier in cash at the counter (docs/COURIER_PICKUP_DESIGN.md
+// §14.2, Q10 A): its fee when the store pays it in cash, or what the courier
+// keeps of the money for the door (Due less what it hands over); nil or 0:
+// nothing, the courier hands over Due.
 type CourierHandInput struct {
-	JobID int64  `json:"job_id"`
-	Due   *int64 `json:"due"`
+	JobID   int64  `json:"job_id"`
+	Due     *int64 `json:"due"`
+	FeeCash *int64 `json:"fee_cash"`
 }
 
 // HandCourier hands the packed order to the courier booked for it, come to
 // the counter (docs/COURIER_PICKUP_DESIGN.md §3.4, Q4): handTx. The same tap
 // again does nothing more.
 func (a *App) HandCourier(ctx context.Context, orderID int64, in CourierHandInput, actor Actor) (*Order, error) {
+	if err := feeCashOK(in.FeeCash); err != nil {
+		return nil, err
+	}
 	return a.command(ctx, orderID, func(tx pgx.Tx, o *lockedOrder) error {
 		if err := notDineIn(o); err != nil {
 			return err
@@ -320,7 +353,7 @@ func (a *App) HandCourier(ctx context.Context, orderID int64, in CourierHandInpu
 		if j.Status == "active" {
 			return nil
 		}
-		return a.handTx(ctx, tx, o, j, in.Due, actor)
+		return a.handTx(ctx, tx, o, j, in.Due, in.FeeCash, actor)
 	})
 }
 
@@ -337,7 +370,15 @@ func (a *App) HandCourier(ctx context.Context, orderID int64, in CourierHandInpu
 // before its riders leave (brian 2026-12-31, docs/HANDOFF_CHECK_DESIGN.md
 // §16): the courier the store called knows nothing of them, and the staff
 // give it the bag of the order they booked it for.
-func (a *App) handTx(ctx context.Context, tx pgx.Tx, o *lockedOrder, j *CourierJob, due *int64, actor Actor) error {
+//
+// feeCash is what the store pays the courier in cash at the counter
+// (docs/COURIER_PICKUP_DESIGN.md §14.2, PS13, Q10 A): its fee from the
+// drawer, or what it keeps of the money for the door, the staff's to say.
+// The order is paid in full all the same (the customer pays the courier all
+// of it at the door); what the store paid goes out of the drawer on its own
+// line (ReconCash.CourierFee). When the store pays the fee in cash, the fee
+// is what it paid.
+func (a *App) handTx(ctx context.Context, tx pgx.Tx, o *lockedOrder, j *CourierJob, due, feeCash *int64, actor Actor) error {
 	if o.Acceptance != "accepted" {
 		return ErrInvalidState("the order is closed")
 	}
@@ -396,17 +437,30 @@ func (a *App) handTx(ctx context.Context, tx pgx.Tx, o *lockedOrder, j *CourierJ
 	if actor.ID != 0 {
 		by = &actor.ID
 	}
-	if _, err := tx.Exec(ctx, `UPDATE courier_jobs SET status='active', handed_at=now(), handed_by=$2, paid_in=$3, cash=$4
-		WHERE id=$1`, j.ID, by, paidIn, cash); err != nil {
+	paid, fee := int64(0), j.Fee
+	if feeCash != nil {
+		paid = *feeCash
+		if j.FeeBy == "store_cash" {
+			fee = paid
+		}
+	}
+	if _, err := tx.Exec(ctx, `UPDATE courier_jobs SET status='active', handed_at=now(), handed_by=$2, paid_in=$3, cash=$4,
+		fee_cash=$5, fee=$6 WHERE id=$1`, j.ID, by, paidIn, cash, paid, fee); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE orders SET fulfillment_status='out_for_delivery', handed_off_at=now(),
 		version=version+1, updated_at=now() WHERE id=$1`, o.ID); err != nil {
 		return err
 	}
-	detail := map[string]any{"service": j.Service, "rider": j.Rider, "fee": j.Fee, "fee_by": j.FeeBy}
+	detail := map[string]any{"service": j.Service, "rider": j.Rider, "fee": fee, "fee_by": j.FeeBy}
 	if paidIn {
 		detail["paid_in"] = cash
+	}
+	if paid > 0 {
+		detail["fee_cash"] = paid
+	}
+	if fee != j.Fee {
+		detail["fee_was"] = j.Fee
 	}
 	if o.Fulfillment == "delivery_failed" {
 		detail["failed_before"] = true
@@ -471,6 +525,11 @@ func (a *App) EditCourier(ctx context.Context, orderID int64, in CourierEditInpu
 		}
 		if j.Service == c.Service && j.Rider == c.Rider && j.TrackURL == c.TrackURL && j.Fee == *c.Fee && j.FeeBy == c.FeeBy {
 			return nil
+		}
+		// paid at the counter as it left (PS13): what it was paid stays; less
+		// of it is said when it comes back (CourierFail, CourierCancel)
+		if j.FeeCash > 0 && (j.Fee != *c.Fee || j.FeeBy != c.FeeBy) {
+			return errCourierFeePaid
 		}
 		if _, err := tx.Exec(ctx, `UPDATE courier_jobs SET service=$2, rider=$3, track_url=$4, fee=$5, fee_by=$6 WHERE id=$1`,
 			j.ID, c.Service, c.Rider, c.TrackURL, *c.Fee, c.FeeBy); err != nil {
@@ -629,8 +688,9 @@ func (a *App) CourierCancel(ctx context.Context, orderID int64, fee *int64, note
 				return err
 			}
 		}
-		if _, err := tx.Exec(ctx, `UPDATE courier_jobs SET status='cancelled', fee=$2, note=$3, ended_at=now(), ended_by=$4
-			WHERE id=$1`, j.ID, newFee, note, actor.ID); err != nil {
+		back := feeBack(j, newFee)
+		if _, err := tx.Exec(ctx, `UPDATE courier_jobs SET status='cancelled', fee=$2, note=$3, fee_back=$5, ended_at=now(), ended_by=$4
+			WHERE id=$1`, j.ID, newFee, note, actor.ID, back); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE orders SET fulfillment_status='awaiting_handoff', handed_off_at=NULL,
@@ -641,6 +701,9 @@ func (a *App) CourierCancel(ctx context.Context, orderID int64, fee *int64, note
 		if j.PaidIn {
 			detail["paid_back"] = j.Cash
 		}
+		if back > 0 {
+			detail["fee_back"] = back
+		}
 		if err := audit(ctx, tx, o.BranchID, o.ID, actor, "courier.cancelled", detail); err != nil {
 			return err
 		}
@@ -649,6 +712,19 @@ func (a *App) CourierCancel(ctx context.Context, orderID int64, fee *int64, note
 		}
 		return notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: o.ID})
 	})
+}
+
+// feeBack is what of what the store paid the courier in cash at the counter
+// (FeeCash) it gives back, coming back with the order or called off once it
+// had it (docs/COURIER_PICKUP_DESIGN.md §14.3, PS13, Q11 A): it keeps its fee
+// (it made the trip) unless the staff say a smaller fee now; it gives back the
+// difference, into the drawer that day. Only a fee the store paid in cash
+// comes back this way: one paid in the courier's app is not the drawer's.
+func feeBack(j *CourierJob, fee int64) int64 {
+	if j.FeeBy != "store_cash" || j.FeeCash <= fee {
+		return 0
+	}
+	return j.FeeCash - fee
 }
 
 // CourierFailCodes are why an outside courier brought an order back: the
@@ -731,8 +807,9 @@ func (a *App) CourierFail(ctx context.Context, orderID int64, in CourierFailInpu
 				return err
 			}
 		}
-		if _, err := tx.Exec(ctx, `UPDATE courier_jobs SET status='failed', fail_code=$2, note=$3, fee=$4, ended_at=now(), ended_by=$5
-			WHERE id=$1`, j.ID, in.Code, in.Reason, fee, actor.ID); err != nil {
+		back := feeBack(j, fee)
+		if _, err := tx.Exec(ctx, `UPDATE courier_jobs SET status='failed', fail_code=$2, note=$3, fee=$4, fee_back=$6, ended_at=now(), ended_by=$5
+			WHERE id=$1`, j.ID, in.Code, in.Reason, fee, actor.ID, back); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE orders SET fulfillment_status='delivery_failed', fail_fault=$2, version=version+1,
@@ -745,6 +822,9 @@ func (a *App) CourierFail(ctx context.Context, orderID int64, in CourierFailInpu
 		detail := map[string]any{"service": j.Service, "rider": j.Rider, "code": in.Code, "reason": in.Reason, "fee": fee, "fee_was": j.Fee}
 		if j.PaidIn {
 			detail["paid_back"] = j.Cash
+		}
+		if back > 0 {
+			detail["fee_back"] = back
 		}
 		if err := audit(ctx, tx, o.BranchID, o.ID, actor, "courier.failed", detail); err != nil {
 			return err

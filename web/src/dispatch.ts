@@ -245,7 +245,7 @@ extend({
   'dsp.cr.bad_url': ['跟踪链接要以 https:// 开头', 'The tracking link starts with https://'],
   'dsp.cr.sent': ['{no} 交给 {s} 了', '{no} sent with {s}'],
   'dsp.cr.group': ['外部跑腿 · {s}', 'Courier · {s}'],
-  'dsp.cr.group_meta': ['{n} 单 · 跑腿费 {fee}（只记录）', '{n} · fee {fee} (record only)'],
+  'dsp.cr.group_meta': ['{n} 单 · 跑腿费 {fee}', '{n} · fee {fee}'],
   'dsp.cr.delivered': ['已送达', 'Delivered'],
   // the courier did not come for it or called it off (原来叫“取消了”; one that came back undelivered is 送失败带回, sb.cf.*)
   'dsp.cr.cancel': ['没来取', "Didn't come"],
@@ -278,14 +278,23 @@ extend({
   'dsp.cr.hand_title': ['交给跑腿 · {no}', 'Hand to courier · {no}'],
   'dsp.cr.who': ['该来的是', 'Who should come'],
   'dsp.cr.mismatch': ['名字或车牌对不上？先改跑腿信息，别交。', "Name or plate doesn't match? Edit the courier first, don't hand it over."],
-  'dsp.cr.hand_collect': ['门口要收，跑腿先交给店里', 'Due at the door: the courier pays the store first'],
+  'dsp.cr.hand_door': ['门口要收（顾客在门口付给跑腿）', 'Due at the door (the customer pays the courier)'],
+  'dsp.cr.hand_cash_fee': ['跑腿费 · 店付现金', 'Courier fee · store pays cash'],
+  'dsp.cr.hand_take': ['跑腿实际交给店里', 'The courier hands the store'],
+  'dsp.cr.hand_extra': ['店里另付给跑腿', 'The store pays the courier besides'],
+  'dsp.cr.hand_pay': ['店里付给跑腿', 'The store pays the courier'],
+  'dsp.cr.hand_out': ['店里付给跑腿 {s}：从钱箱出，对账记在“跑腿费（店付现金）”', 'The store pays the courier {s}: out of the drawer, under “Courier fees paid in cash”'],
+  'dsp.cr.hand_short': ['少收的 {s} 记成店里付给跑腿：从钱箱出，订单照旧按全额已付', 'The {s} not handed over counts as paid to the courier: out of the drawer, the order paid in full all the same'],
+  'dsp.cr.hand_go_paid': ['付了 {s}，交出', 'Paid {s}, hand over'],
+  'dsp.cr.hand_bad': ['跑腿交给店里的填 0 到 {s}', 'Type 0 to {s} for what the courier hands over'],
+  'dsp.cr.fee_paid': ['交出时店里已付 {s}，跑腿费和谁付不能再改；送失败带回时可以改小', 'The store paid {s} at the hand-over: the fee and who pays stay as they are; lower the fee when the courier brings the order back'],
   'dsp.cr.hand_paid': ['已付，不用收钱', 'Paid: nothing to collect'],
   'dsp.cr.hand_go_cash': ['收到 {s}，交出', 'Got {s}, hand over'],
   'dsp.cr.hand_go': ['交出', 'Hand over'],
   // the reconciliation (PS5)
   'dsp.recon.courier': ['外部跑腿费（参考）', 'Outside couriers (reference)'],
   'dsp.recon.courier_n': ['{n} 单', '{n} orders'],
-  'dsp.recon.courier_hint': ['店里在跑腿 App 里付的，不算进任何合计，也不进钱箱', 'Paid in the courier apps: in no total and not in the drawer'],
+  'dsp.recon.courier_hint': ['所有跑腿费都列在这里做参考，不算进任何合计；店里用现金付的另在“钱箱应有”里单列', 'Every courier fee, for reference: in no total. What the store paid in cash is on its own line in the drawer'],
 })
 
 // which column an order is in (§6): still being made, packed and waiting for

@@ -67,6 +67,7 @@ extend({
   'op.c.rc.out': ['已退跑腿', 'Given back to couriers'],
   'op.c.rc.owed': ['还要退跑腿 {s}（{n} 单）', 'Still to give back to couriers {s} ({n} orders)'],
   'op.c.rc.cash': ['跑腿多交 − 已退跑腿', 'Handed over too much by couriers less given back'],
+  'op.c.rc.fee_cash': ['跑腿费（店付现金）', 'Courier fees paid in cash'],
 })
 
 // methodText says how the money goes back: the way it came in.

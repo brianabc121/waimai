@@ -5,11 +5,12 @@
 // (§14.1). Written down, the order stays at the counter, nothing is paid and the customer is not told; the packer
 // hands the bag over when the courier comes (CourierHandSheet). An order still cooking can be booked too (Q2); one
 // packed with the courier already at the counter goes at once (Q5: "跑腿已经到了，直接交出"), cash on delivery too:
-// the courier hands the store what is to collect at the door, the card says how much, and the order is paid (cash).
-// With job, the courier written down is edited (§3.3). No ticket's 3 digits are asked (docs/HANDOFF_CHECK_DESIGN.md
-// §16).
+// it is written down and the hand-over sheet follows (what the courier hands the store at the counter and what the
+// store pays it, §14.2), the order paid then (cash). With job, the courier written down is edited (§3.3); paid at the
+// counter as it left (fee_cash, PS13), its fee and who pays stay. No ticket's 3 digits are asked
+// (docs/HANDOFF_CHECK_DESIGN.md §16).
 import { computed, ref } from 'vue'
-import { ApiError, api, post } from '../api'
+import { ApiError, api, get, post } from '../api'
 import { money, t, toMinor } from '../i18n'
 import { shopPhone } from '../phoneText'
 import { addrText } from '../place'
@@ -18,6 +19,7 @@ import '../dispatch'
 import '../change'
 import { courierDue, packed } from '../courierPickup'
 import ZoneTag from './ZoneTag.vue'
+import CourierHandSheet from './CourierHandSheet.vue'
 
 // names: the platforms this store typed before, the last first
 const props = defineProps<{ orders: Order[]; currency: string; names?: string[]; job?: CourierJob | null }>()
@@ -50,6 +52,17 @@ const used = computed(() => (props.names ?? []).filter(Boolean))
 const feeMinor = computed(() => fee.value.trim() === '' ? 0 : toMinor(fee.value))
 const feeOk = computed(() => Number.isFinite(feeMinor.value) && feeMinor.value >= 0)
 const ready = computed(() => !!order.value && !!name.value)
+// paid at the counter as it left: the fee and who pays stay (COURIER_FEE_PAID)
+const feePaid = computed(() => props.job?.fee_cash ?? 0)
+// written down just now, the courier at the counter: the hand-over sheet, with the order as the server has it now
+const handing = ref<{ order: Order; job: CourierJob } | null>(null)
+const bookedMsg = ref('')
+async function handRefresh() {
+  emit('refresh')
+  const h = handing.value
+  if (!h) return
+  try { const o = await get<Order>(`/merchant/orders/${h.order.id}`); if (o.courier) handing.value = { order: o, job: o.courier } } catch { /* the sheet says what it can */ }
+}
 // the bag can go now: packed (or a failed delivery back at the store)
 const canHand = computed(() => !!order.value && packed(order.value))
 // the customer pays the courier and the order charges its own delivery fee: they would pay twice (§14.1)
@@ -85,9 +98,12 @@ async function send(hand: boolean) {
       await api('PATCH', `/merchant/orders/${o.id}/courier`, { ...body, job_id: props.job.id })
       emit('done', t('dsp.cr.edited', { no: o.public_no }))
     } else if (hand) {
-      // due: what the card showed the courier hands over; another amount now is said, not recorded (LQ3)
-      await post(`/merchant/orders/${o.id}/courier`, { ...body, hand: true, due: doorDue(o) })
-      emit('done', t('dsp.cr.sent', { no: o.public_no, s: name.value }))
+      // written down first; the hand-over sheet then says what the courier hands over and what the store pays it
+      // (§14.2), and sends the amount it showed (another one now is said, not recorded: LQ3)
+      const now = await post<Order>(`/merchant/orders/${o.id}/courier`, body)
+      bookedMsg.value = t('dsp.cr.booked', { no: o.public_no, s: name.value })
+      if (now.courier) handing.value = { order: now, job: now.courier }
+      else emit('done', bookedMsg.value)
     } else {
       await post(`/merchant/orders/${o.id}/courier`, body)
       emit('done', t('dsp.cr.booked', { no: o.public_no, s: name.value }))
@@ -102,7 +118,9 @@ async function send(hand: boolean) {
 </script>
 
 <template>
-  <div class="d-mask" @click.self="shut">
+  <CourierHandSheet v-if="handing" :key="'ch' + handing.job.id" :order="handing.order" :job="handing.job" fresh
+    @close="emit('done', bookedMsg)" @done="m => emit('done', m)" @refresh="handRefresh" />
+  <div v-else class="d-mask" @click.self="shut">
     <div class="d-dlg cr" data-testid="dp-courier-sheet">
       <h3>{{ order ? t(job ? 'dsp.cr.edit_title' : 'dsp.cr.title', { no: order.public_no }) : t('dsp.cr.btn') }}</h3>
       <div v-if="error" class="banner bad" data-testid="dp-courier-error">{{ error }}</div>
@@ -118,10 +136,11 @@ async function send(hand: boolean) {
         <label><span class="cr-l">{{ t('dsp.cr.track') }}</span>
           <input v-model="track" class="input" maxlength="500" placeholder="https://" data-testid="dp-courier-track"></label>
         <label><span class="cr-l">{{ t('dsp.cr.fee') }}</span>
-          <input v-model="fee" class="input fee" inputmode="decimal" placeholder="0.00" data-testid="dp-courier-fee"></label>
+          <input v-model="fee" class="input fee" inputmode="decimal" placeholder="0.00" :disabled="feePaid > 0" data-testid="dp-courier-fee"></label>
         <div class="cr-by" role="radiogroup" :aria-label="t('dsp.cr.fee_by')"><span class="cr-l">{{ t('dsp.cr.fee_by') }}</span>
           <button v-for="b in FEE_BY" :key="b" type="button" role="radio" :aria-checked="feeBy === b" :class="{ on: feeBy === b }" :data-fee-by="b"
-            data-testid="dp-courier-fee-by" @click="feeBy = b">{{ t('dsp.cr.fee_by.' + b) }}</button></div>
+            :disabled="feePaid > 0" data-testid="dp-courier-fee-by" @click="feeBy = b">{{ t('dsp.cr.fee_by.' + b) }}</button></div>
+        <p v-if="feePaid > 0" class="cr-hint" data-testid="dp-courier-fee-paid">{{ t('dsp.cr.fee_paid', { s: money(feePaid, order.currency) }) }}</p>
         <p v-if="twice" class="d-alert warn" data-testid="dp-courier-twice">{{ t('dsp.cr.fee_twice', { s: money(twice, order.currency) }) }}</p>
         <div class="cr-card">
           <div><ZoneTag v-if="order.zone_name" class="d-zone" :name="order.zone_name" :color="order.zone_color" /> <b>{{ order.address_line }}</b><template v-if="order.address_unit"> · {{ t('of.address_unit') }} {{ order.address_unit }}</template></div>
@@ -177,6 +196,7 @@ label .input.fee { max-width: 160px; }
 .cr-by .cr-l { width: 100%; margin-bottom: 0; }
 .cr-by button { font: inherit; font-size: 13px; padding: 4px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: inherit; cursor: pointer; }
 .cr-by button.on { border-color: #2f6fb0; color: #2f6fb0; background: #eaf2fb; font-weight: 700; }
+.cr-by button:disabled { opacity: .55; cursor: not-allowed; }
 .d-due { font-size: 11.5px; font-weight: 700; color: #7a5200; background: #fff4d6; border-radius: 9px; padding: 0 7px; white-space: nowrap; }
 .lnk { justify-self: start; background: none; border: 0; padding: 0; color: var(--d-blue, #2f5f8a); font: inherit; font-size: 12.5px; cursor: pointer; }
 .d-alert.warn { margin: 0; background: #fff4d6; color: #7a5200; border-radius: 8px; padding: 6px 9px; font-size: 12.5px; }

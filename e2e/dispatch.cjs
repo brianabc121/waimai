@@ -416,16 +416,40 @@ const fv = fCash / 100
 const fShown = (Number.isInteger(fv) ? String(fv) : fv.toFixed(2)).replace(/\B(?=(\d{3})+(?!\d))/g, ',')
 expect(dueText.includes(`₱${fShown}`), `the card says the courier pays ${fCash} first: ${dueText}`)
 await cr.locator(tid('dp-courier-name')).fill('Move It')
+// its fee paid by the store in cash (the default): about half of what is due, in whole pesos
+const fFee = Math.max(100, Math.floor(fCash / 200) * 100)
+await cr.locator(tid('dp-courier-fee')).fill(String(fFee / 100))
 await desk.screenshot({ path: `${SHOTS}/dsp-10a-courier-cash.png` })
-// the courier is at the counter already: written down and handed over at once (Q5)
+const day = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' })
+const reconF0 = await api(desk, 'GET', `/merchant/branches/${bid}/reconcile?from=${day}&to=${day}`)
+// the courier is at the counter already (Q5): written down, then the hand-over sheet: it hands over what is due less
+// its fee, the store's to change (docs/COURIER_PICKUP_DESIGN.md §14.2, PS13)
 await cr.locator(tid('dp-courier-hand')).click()
 await cr.waitFor({ state: 'detached' })
+const fh = desk.locator(tid('courier-hand-sheet'))
+await fh.locator(`${tid('courier-hand-who')}:has-text("Move It")`).waitFor()
+expect(!(await fh.locator(tid('courier-hand-edit')).count()), 'written down just now: nothing to check it against')
+expect(await fh.locator(tid('courier-hand-cash-fee')).count() === 1, 'the fee the store pays in cash is taken off what the courier hands over')
+const take = (fCash - fFee) / 100
+expect(await fh.locator(tid('courier-hand-take')).inputValue() === take.toFixed(2), `the courier hands over ${fCash} less ${fFee} at first`)
+const takeShown = (Number.isInteger(take) ? String(take) : take.toFixed(2)).replace(/\B(?=(\d{3})+(?!\d))/g, ',')
+expect((await fh.locator(tid('courier-hand-go')).innerText()).includes(`₱${takeShown}`), 'the button says what the courier hands over')
+await fh.locator(tid('courier-hand-out')).waitFor()
+await desk.screenshot({ path: `${SHOTS}/dsp-10d-courier-take.png` })
+await fh.locator(tid('courier-hand-go')).click()
+await fh.waitFor({ state: 'detached' })
 await row(F).and(desk.locator('[data-col=right]')).waitFor()
 await desk.locator('[data-courier="Move It"]').waitFor()
 const fGone = await api(desk, 'GET', `/merchant/orders/${F.id}`)
 expect(fGone.payment_status === 'paid' && fGone.pay_type === 'cash', `${F.public_no} paid in cash as the courier left: ${fGone.payment_status} ${fGone.pay_type}`)
 b2 = await api(desk, 'GET', `/merchant/branches/${bid}/dispatch`)
-expect(b2.couriers[F.id] && b2.couriers[F.id].paid_in && b2.couriers[F.id].cash === fCash, `the courier paid ${fCash}: ${JSON.stringify(b2.couriers[F.id])}`)
+expect(b2.couriers[F.id] && b2.couriers[F.id].paid_in && b2.couriers[F.id].cash === fCash && b2.couriers[F.id].fee_cash === fFee &&
+  b2.couriers[F.id].fee === fFee, `the order paid ${fCash} in full, ${fFee} of it kept by the courier: ${JSON.stringify(b2.couriers[F.id])}`)
+// the drawer: what is due in, the fee out on its own line (PS13)
+const reconF1 = await api(desk, 'GET', `/merchant/branches/${bid}/reconcile?from=${day}&to=${day}`)
+expect((reconF1.cash.courier_fee ?? 0) - (reconF0.cash.courier_fee ?? 0) === fFee &&
+  reconF1.cash.expected - reconF0.cash.expected === fCash - fFee,
+  `the drawer: fees in cash ${reconF0.cash.courier_fee} → ${reconF1.cash.courier_fee}, expected ${reconF0.cash.expected} → ${reconF1.cash.expected}`)
 await desk.screenshot({ path: `${SHOTS}/dsp-11-courier-road.png` })
 // the couriers' apps say delivered: tap it, nothing more taken, no rider's cash for either
 for (const o of [E, F]) {
@@ -436,7 +460,7 @@ for (const o of [E, F]) {
 }
 expect(!(await api(desk, 'GET', `/merchant/branches/${bid}/cash-collections`)).collections.some(c => c.order_id === E.id || c.order_id === F.id),
   'no rider\'s cash for an order a courier took')
-step(`two picked: one at a time; ${E.public_no} (paid) written down with a typed platform and rider, fee ₱95 kept apart, edited, handed over when it came; ${F.public_no} (cash at the door) handed over at once, the courier paid the store first; both delivered with one tap`)
+step(`two picked: one at a time; ${E.public_no} (paid) written down with a typed platform and rider, fee ₱95 kept apart, edited, handed over when it came; ${F.public_no} (cash at the door) handed over at once, the courier paid the store what was due less its fee, paid out of the drawer; both delivered with one tap`)
 
 // ---- how busy the kitchen is: moves the time customers see, never the money (PS7) ----
 await settings.click()

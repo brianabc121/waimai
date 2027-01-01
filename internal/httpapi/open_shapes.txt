@@ -359,6 +359,7 @@
   $.cash.change_taken integer
   $.cash.claims_out integer
   $.cash.counter integer
+  $.cash.courier_fee integer
   $.cash.courier_over integer
   $.cash.expected integer
   $.cash.float_in integer
