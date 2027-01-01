@@ -611,7 +611,9 @@ func TestReviewR12B5GroupsStay(t *testing.T) {
 	ownRules(t, func(r *app.OwnRules) { r.MaxOwned = 20 })
 	host := meetupHost(t)
 	group := func() int64 {
-		id, err := testApp.CreateOwnGroup(ctx, host, app.OwnGroupIn{Name: "球友 " + wordOf("g", 4), Country: "PH", NotesOK: true})
+		// Anyway: wordOf spells with a–j, and a store of the test database
+		// (BGC) can sit inside it, asking LIKE_BRAND; that is tested elsewhere
+		id, err := testApp.CreateOwnGroup(ctx, host, app.OwnGroupIn{Name: "球友 " + wordOf("g", 4), Country: "PH", NotesOK: true, Anyway: true})
 		noErr(t, err)
 		return id
 	}
