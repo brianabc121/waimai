@@ -345,6 +345,10 @@ func (a *App) SavePromotion(ctx context.Context, branchID, id int64, in Promotio
 		in.BrandIDs = []int64{}
 	}
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		// 优惠活动和券 or 商品营销 off: no new one, none changed (GJ8)
+		if err := promoFeatureHeld(ctx, tx, branchID, in.Kind); err != nil {
+			return err
+		}
 		// a head office promotion's copy is the head office's to change, and
 		// the head office may keep the stores to its own (hq_promos.go)
 		if err := storePromoFree(ctx, tx, branchID, id, in.Kind); err != nil {
@@ -485,6 +489,11 @@ func (a *App) SetPromotionStatus(ctx context.Context, branchID, id int64, to str
 		// with the stores kept to the head office's promotions, theirs can
 		// be paused and ended, not started again
 		if to == "active" {
+			// started again only while its feature is on (GJ8); paused and
+			// ended, it stops
+			if err := promoFeatureHeld(ctx, tx, branchID, kind); err != nil {
+				return err
+			}
 			if err := storePromoFree(ctx, tx, branchID, 0, kind); err != nil {
 				return err
 			}

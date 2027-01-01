@@ -7,6 +7,7 @@
 // calendar sends it later (a group order only now).
 import { computed, ref, watch } from 'vue'
 import { money, t } from '../../i18n'
+import { featureOn } from '../../features'
 import { GIFT_KINDS, type PerkKind, type PerkRun } from '../../groups'
 import { listRuns, runTitle, runWhen, type GroupRun } from '../../groupRuns'
 import type { CardRef, CardView } from '../../cards'
@@ -100,7 +101,7 @@ function dropOption(i: number) { if (f.value.options.length > 2) f.value.options
           <input type="radio" name="pkf-run" :checked="f.run?.id === r.id" @change="pickRun(r)" />
           <span><b>{{ runTitle(r) }}</b><small>{{ runLine(r) }}</small></span>
         </label>
-        <div><router-link class="btn small" to="/merchant/group-runs/new" data-testid="pkf-run-new">＋ {{ t('grpd.run.new') }}</router-link></div>
+        <div v-if="featureOn('group_runs')"><router-link class="btn small" to="/merchant/group-runs/new" data-testid="pkf-run-new">＋ {{ t('grpd.run.new') }}</router-link></div>
       </div>
     </template>
 

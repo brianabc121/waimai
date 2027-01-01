@@ -28,7 +28,8 @@ const PAGES: [string, string][] = [
   ['/merchant/hiring', 'hiring'], ['/merchant/staff/attendance', 'attendance'], ['/merchant/staff/kitchen', 'attendance'],
   ['/merchant/staff/riders', 'attendance'], ['/merchant/staff/roles', 'roles'],
   ['/merchant/stock', 'stock'],
-  ['/merchant/members', 'members'], ['/merchant/card-sends', 'card_sends'], ['/merchant/groups', 'groups'],
+  ['/merchant/members', 'members'], ['/merchant/promos', 'promos'], ['/merchant/item-promos', 'item_promos'],
+  ['/merchant/card-sends', 'card_sends'], ['/merchant/groups', 'groups'], ['/merchant/group-runs', 'group_runs'],
   ['/merchant/posts', 'posts'], ['/merchant/meetups', 'meetups'], ['/merchant/yp', 'yp'], ['/merchant/homes', 'homes'],
   ['/merchant/media', 'decor'], ['/merchant/templates', 'decor'], ['/merchant/brands', 'brands'],
   ['/merchant/assistant', 'assistant'], ['/merchant/open-api', 'open_api'],
@@ -85,12 +86,14 @@ export function featureUnseen(key: string) {
 // only those of the features on, the rest keep their ticks (GJ11)
 const PERMS: [string, string][] = [
   ['order.progress', 'kitchen_plus'], ['order.platform', 'platform'], ['queue.', 'queue'], ['chat.assistant', 'assistant'],
-  ['card.send', 'card_sends'], ['group.manage', 'groups'], ['chat.rider_view', 'rider_chat'], ['store.design', 'decor'],
+  ['card.send', 'card_sends'], ['group.manage', 'groups|group_runs'], ['chat.rider_view', 'rider_chat'], ['store.design', 'decor'],
   ['post.write', 'posts'], ['house.write', 'homes'], ['staff.attendance', 'attendance'], ['staff.reports', 'attendance'],
   ['hire.manage', 'hiring'], ['training.', 'training'], ['checklist.', 'checklists'], ['rota.', 'rota'], ['inventory.', 'stock'],
-  ['brand.manage', 'brands'],
+  ['brand.manage', 'brands'], ['promo', 'promos|item_promos'],
 ]
+// a permission two features share (粉丝群 and 拼单 are group.manage's) is
+// listed while either is on
 export function permFeatureOn(code: string): boolean {
   const k = PERMS.find(([p]) => p.endsWith('.') ? code.startsWith(p) : code === p)?.[1]
-  return !k || featureOn(k)
+  return !k || k.split('|').some(featureOn)
 }

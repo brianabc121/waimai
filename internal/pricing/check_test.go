@@ -574,6 +574,24 @@ func TestPricingCheckSamples(t *testing.T) {
 			Lines: []Line{{Key: "chicken", Amount: 16900}, {Key: "gift", Amount: 0}},
 			Fees:  Fees{TaxRateBP: 1200, TaxInclusive: true, ServiceChargeBP: 500}},
 			want{svc: 845, tax: 1901, total: 17745, disc: []int64{0, 0}, svcs: []int64{845, 0}, taxs: []int64{1901, 0}}},
+		// GJ-S1 (docs/MERCHANT_FEATURES_DESIGN.md §16): a pickup of four teas, 276.00. With 第二件半价
+		// the second and the fourth are 34.50 off each: 207.00; 5% is 10.35; tax 12% of 207.00 + 10.00 +
+		// 10.35 = 227.35 is 27.282 → 27.28, by 217.35 / 10.00: 26.0801 / 1.1999 → 26.08 + 1.19, the cent to
+		// the packaging: 26.08 / 1.20. 254.63. Ended and 商品营销 turned off, the same four teas: 5% is
+		// 13.80; 12% of 299.80 is 35.976 → 35.98, by 289.80 / 10.00: 34.7799 / 1.2001 → 34.77 + 1.20, the
+		// cent to the tea: 34.78. 335.78.
+		{"GJ-S1 四杯茶第二件半价 254.63", Input{Lines: []Line{{Key: "tea", Amount: 27600}}, Fees: pickup, Adjustments: []Adjustment{
+			{Kind: "dish_second", Stage: StageItem, Amount: 6900, Lines: []string{"tea"}}}},
+			want{goods: 6900, svc: 1035, tax: 2728, total: 25463, disc: []int64{6900}, svcs: []int64{1035}, taxs: []int64{2608}}},
+		{"GJ-S1 商品营销关掉后的新单 335.78", Input{Lines: []Line{{Key: "tea", Amount: 27600}}, Fees: pickup},
+			want{svc: 1380, tax: 3598, total: 33578, disc: []int64{0}, svcs: []int64{1380}, taxs: []int64{3478}}},
+		// GJ-S2: 优惠活动和券 turned off, the store coupon "20.00 over 100.00" the customer holds still
+		// takes its money off a chicken of 169.00: 149.00; 5% is 7.45; 12% of 149.00 + 10.00 + 7.45 =
+		// 166.45 is 19.974 → 19.97, by 156.45 / 10.00: 18.7702 / 1.1998 → 18.77 + 1.19, the cent to the
+		// packaging: 18.77 / 1.20. 186.42.
+		{"GJ-S2 关掉优惠后用手上的满100减20券 186.42", Input{Lines: []Line{{Key: "chicken", Amount: 16900}}, Fees: pickup,
+			Adjustments: []Adjustment{{Kind: "store_threshold", Stage: StageOrder, Amount: 2000}}},
+			want{goods: 2000, svc: 745, tax: 1997, total: 18642, disc: []int64{2000}, svcs: []int64{745}, taxs: []int64{1877}}},
 		// LQ-S12 a service of 180.00, 12% tax included (180.00 × 12 ÷ 112 = 19.2857 → 19.29),
 		// 179.60 typed at checkout (0.40 off), paid in cash to ₱1 down: 0.60 off, 179.00 paid;
 		// the tax stays 19.29 (C9, C11).

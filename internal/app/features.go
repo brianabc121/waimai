@@ -82,14 +82,14 @@ var featureCatalog = []featureDef{
 	{Key: "stock", No: 17, Group: "stock", For: "any", blocks: stockOpen, on: stockOn},
 	// 会员和营销
 	{Key: "members", No: 41, Group: "members", For: "members"},
-	{Key: "promos", No: 42, Group: "members", For: "any", Money: true, Later: true},
+	{Key: "promos", No: 42, Group: "members", For: "any", Money: true, blocks: promosRunning},
 	{Key: "stored", No: 18, Group: "members", For: "goods_services", Money: true, Later: true, Requires: []string{"members"}},
 	{Key: "packs", No: 19, Group: "members", For: "services", Money: true, Later: true, Requires: []string{"members"}},
 	{Key: "store_credit", No: 20, Group: "members", For: "any", Money: true, Later: true},
-	{Key: "item_promos", No: 21, Group: "members", For: "goods", Money: true, Later: true},
+	{Key: "item_promos", No: 21, Group: "members", For: "goods", Money: true, blocks: itemPromosRunning},
 	{Key: "card_sends", No: 22, Group: "members", For: "any", Requires: []string{"members"}, blocks: cardSendsGoing},
 	{Key: "groups", No: 23, Group: "members", For: "any", blocks: groupsActive},
-	{Key: "group_runs", No: 24, Group: "members", For: "goods", Money: true, Later: true},
+	{Key: "group_runs", No: 24, Group: "members", For: "goods", Money: true, blocks: groupRunsGoing},
 	{Key: "tg", No: 25, Group: "members", For: "any", Money: true, Later: true},
 	// 广场
 	{Key: "posts", No: 26, Group: "plaza", For: "any"},

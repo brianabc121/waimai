@@ -4,6 +4,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { money, t, whenText } from '../../i18n'
 import { can, currentRole, session } from '../../session'
+import { featureOn } from '../../features'
 import { stableKey } from '../../retry'
 import '../../officeStrings'
 import ApproveDialog from '../ApproveDialog.vue'
@@ -70,7 +71,7 @@ function saved() { editing.value = undefined; notice.value = t('sv.m.saved'); vo
     <div class="ox-head">
       <div><h1>{{ t('mk.campaigns') }}</h1><p class="ox-sub">{{ t('sv.m.hint') }}</p></div>
       <div class="ox-acts">
-        <router-link v-if="can('promo')" class="btn" to="/merchant/promos">{{ t('promos') }} ›</router-link>
+        <router-link v-if="can('promo') && featureOn('promos')" class="btn" to="/merchant/promos">{{ t('promos') }} ›</router-link>
         <button data-help="mk-new" v-if="data?.enabled && data.terms_at && !data.hq && can('promo')" class="btn primary" data-testid="mk-new" @click="editing = null">＋ {{ t('sv.m.new') }}</button>
       </div>
     </div>

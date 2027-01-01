@@ -21,7 +21,7 @@ func TestFeaturesOverHTTP(t *testing.T) {
 	desk.want(403, "OWNER_ONLY", "POST", page+"/queue", map[string]any{"on": false})
 	owner.want(422, "VALIDATION", "POST", page+"/queue", map[string]any{})
 	owner.want(404, "NOT_FOUND", "POST", page+"/nope", map[string]any{"on": true})
-	owner.want(404, "NOT_FOUND", "POST", page+"/promos", map[string]any{"on": false})
+	owner.want(404, "NOT_FOUND", "POST", page+"/stored", map[string]any{"on": false})
 
 	// 定向发送 brings 会员管理 with it, which waits for it
 	owner.want(200, "", "POST", page+"/card_sends", map[string]any{"on": false})
@@ -108,4 +108,22 @@ func TestFeatureOffOverHTTP(t *testing.T) {
 	desk.want(200, "", "GET", base+"/queue", nil)
 	desk.want(403, "FEATURE_OFF", "POST", base+"/queue/pause", map[string]any{"paused": true})
 	feature("queue", true)
+
+	// 优惠活动和券 off (GJ8): its coupons and its offers held by their kind,
+	// 商品营销's not, the list still read
+	feature("promos", false)
+	owner.want(200, "", "GET", base+"/promotions", nil)
+	owner.want(403, "FEATURE_OFF", "POST", base+"/coupons/batches", map[string]any{})
+	offer := map[string]any{"name": "满300减30", "kind": "amount_off", "threshold": 30000, "value": 3000, "applies_pickup": true}
+	owner.want(403, "FEATURE_OFF", "POST", base+"/promotions", offer)
+	owner.want(200, "", "POST", base+"/promotions", map[string]any{"name": "第二件半价", "kind": "dish_second", "value": 5000,
+		"item_ids": []int64{f.itemID}, "applies_pickup": true})
+	feature("promos", true)
+	owner.want(200, "", "POST", base+"/promotions", offer)
+	// 拼单 off: none started, none changed
+	feature("group_runs", false)
+	owner.want(200, "", "GET", base+"/group-runs", nil)
+	owner.want(403, "FEATURE_OFF", "POST", base+"/group-runs", map[string]any{})
+	owner.want(403, "FEATURE_OFF", "POST", base+"/run-places", map[string]any{})
+	feature("group_runs", true)
 }

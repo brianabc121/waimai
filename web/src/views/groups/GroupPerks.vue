@@ -13,6 +13,7 @@ import { clientId, deskGroups, deskPerks, endGroupPerk, groupError, groupGift, p
 import { ApiError } from '../../api'
 import { money, t, toMajor, toMinor } from '../../i18n'
 import { session } from '../../session'
+import { featureOn } from '../../features'
 import '../../officeStrings'
 import BrandSeg from '../brands/BrandSeg.vue'
 import PerkCard from './PerkCard.vue'
@@ -24,7 +25,8 @@ import './deskStrings'
 const route = useRoute(), router = useRouter()
 const bid = session.branchId!
 type Tab = 'gift' | 'coupon' | 'rush' | 'poll' | 'run'
-const TABS: Tab[] = ['gift', 'coupon', 'rush', 'poll', 'run']
+// 拼单 as a perk: only while the store has 拼单 on (GJ15)
+const TABS: Tab[] = ['gift', 'coupon', 'rush', 'poll', ...(featureOn('group_runs') ? ['run' as const] : [])]
 const tab = ref<Tab>(TABS.includes(route.query.tab as Tab) ? route.query.tab as Tab : 'coupon')
 watch(tab, v => { checks.value = []; void router.replace({ query: { ...route.query, tab: v } }) })
 const { pick: brand } = useBrandPick('groups-perks', brandsHere)
