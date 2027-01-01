@@ -12,7 +12,9 @@
       "^site/(?:astro\\.config\\.mjs|vite\\.config\\.ts)$",
       "^deploy/",
       "^(?:Dockerfile|docker-compose\\.yml|Makefile)$",
-      "^\\.github/workflows/"
+      "^\\.github/workflows/",
+      "^web/scripts/(?:core|parts|precompress|texts)\\.mjs$",
+      "^scripts/check/"
     ],
     "exclude": [
       "_test\\.go$",
@@ -274,6 +276,15 @@
       ]
     },
     {
+      "code": "B59",
+      "title": "广场和子页面提速：先取编号再取内容、推荐候选存一份、10 分钟内接着用、频道开关、浏览限流、浏览数",
+      "level": "high",
+      "match": [
+        "^internal/app/(?:plaza_(?:kept|near|window|channels)|list_steps|browse_limit|view_counts|reco_again|reco_known)\\.go$",
+        "^internal/httpapi/browse\\.go$"
+      ]
+    },
+    {
       "code": "B55a",
       "title": "广场推荐（上）：推荐流、混排、冷启动、相似内容、推荐试算、查一查",
       "level": "high",
@@ -298,6 +309,24 @@
       "match": [
         "^internal/app/(?:follows|follow_[^/]*|store_fans)\\.go$",
         "^internal/httpapi/follow[^/]*\\.go$"
+      ]
+    },
+    {
+      "code": "B57c",
+      "title": "功能助手自己会成长（上）：记下查完之后做了什么、夜里学叫法和先后、过检查、撤回",
+      "level": "high",
+      "match": [
+        "^internal/app/helper_(?:learn|learned|grow|signals)\\.go$",
+        "^internal/help/(?:learn|grow)\\.go$"
+      ]
+    },
+    {
+      "code": "B57d",
+      "title": "功能助手自己会成长（下）：写答案和选项卡、一半人试用、自动提示、每周体检、周报和改进单",
+      "level": "high",
+      "match": [
+        "^internal/app/helper_(?:answers|autotip|exp|weekly)\\.go$",
+        "^internal/help/autotip\\.go$"
       ]
     },
     {
@@ -342,11 +371,11 @@
     },
     {
       "code": "B02",
-      "title": "下单、履约、加单、退货、堂食",
+      "title": "下单、履约、加单、退货、堂食、删除订单、取消整桌",
       "level": "high",
       "money": true,
       "match": [
-        "^internal/app/(?:order|fulfil|addon|voids|dinein|dinedesk|refund_audit|customer_orders|progress|kitchenreport|stations|desk_place)\\.go$"
+        "^internal/app/(?:order|fulfil|addon|voids|dinein|dinedesk|refund_audit|customer_orders|progress|kitchenreport|stations|desk_place|order_delete|table_cancel)\\.go$"
       ]
     },
     {
@@ -433,7 +462,7 @@
       "title": "账号、权限、两步验证、开店注册、平台后台（上）",
       "level": "high",
       "match": [
-        "^internal/app/(?:auth|perms|twostep|vault|staff|approvals|view_logs|file_seal|app|routes)\\.go$"
+        "^internal/app/(?:auth|perms|twostep|vault|staff|staff_photos|approvals|view_logs|file_seal|app|routes)\\.go$"
       ]
     },
     {
@@ -731,7 +760,7 @@
       "level": "medium",
       "match": [
         "^web/src/views/yp/",
-        "^web/src/(?:yp|storeYp\\w*)\\.ts$",
+        "^web/src/(?:yp\\w*|storeYp\\w*)\\.ts$",
         "^web/src/views/admin/community/(?:CommunityYp\\w*\\.vue|ypAdmin\\.ts)$"
       ]
     },
@@ -741,7 +770,7 @@
       "level": "medium",
       "match": [
         "^web/src/views/rates/",
-        "^web/src/rates\\w*\\.ts$",
+        "^web/src/rate\\w*\\.ts$",
         "^web/src/views/admin/(?:AdminRates\\.vue|fxStrings\\.ts)$"
       ]
     },
@@ -872,12 +901,12 @@
     },
     {
       "code": "F14",
-      "title": "配送调度、改资料、出发后改价和零钱、订单编号页面",
+      "title": "配送调度、改资料、出发后改价和零钱、订单编号、订单详情“更多”页面",
       "level": "high",
       "money": true,
       "match": [
-        "^web/src/(?:cash|cashChange|cashKeys|dispatch|orderEdit|orderEditCustomer|orderFields|orderNo|orderNoWords|riderFloat|seq|seqDay|seqWords)\\.ts$",
-        "^web/src/views/(?:Dispatch[^/]*|OrderEditPanel|OrderChangeLog|ChangeRequestBar|CustomerEditSheet|OrderNoLine)\\.vue$",
+        "^web/src/(?:cash|orderActions|cashChange|cashKeys|dispatch|orderEdit|orderEditCustomer|orderFields|orderNo|orderNoWords|riderFloat|seq|seqDay|seqWords)\\.ts$",
+        "^web/src/views/(?:Dispatch[^/]*|OrderEditPanel|OrderChangeLog|ChangeRequestBar|CustomerEditSheet|OrderNoLine|OrderLogSheet)\\.vue$",
         "^web/src/views/admin/(?:AdminCashRules|AdminOrders)\\.vue$",
         "^web/src/views/manual/ChangingAmount\\.vue$"
       ]
@@ -900,12 +929,32 @@
     },
     {
       "code": "F17",
-      "title": "送不到的外卖单、送失败、途中换骑手、出发前核对、骑手栏、店铺统计页面",
+      "title": "送不到的外卖单、送失败、跑腿来取、途中换骑手、出发前核对、骑手栏、店铺统计页面",
       "level": "high",
       "money": true,
       "match": [
-        "^web/src/(?:deliveryFail|handoffCheck|handoffStaff|handoffWords|riderBar|riderBarStrings|riderSwap|stats|reasonPicks|reasonWords|writeOff|failAlarm|swapPlan|statsMath|zoneColor|zoneTime)\\.ts$",
-        "^web/src/views/(?:CourierFailSheet|DeliveredSheet|FailAlarm|FailCloseSheet|FailInfo|FailRecordTag|HandoffCheckRow|HandoffCheckSheet|HandoffDigits|OrdersRiderBar|ReasonSheet|StatsView|SwapSheet|TroubleAlarm|TroubleDesk|ZoneTag)\\.vue$"
+        "^web/src/(?:deliveryFail|courierPickup|handoffCheck|handoffStaff|handoffWords|riderBar|riderBarStrings|riderSwap|stats|reasonPicks|reasonWords|writeOff|failAlarm|swapPlan|statsMath|zoneColor|zoneTime)\\.ts$",
+        "^web/src/views/(?:CourierFailSheet|CourierHandSheet|CourierInfo|RiderPickSheet|DeliveredSheet|FailAlarm|FailCloseSheet|FailInfo|FailRecordTag|HandoffCheckRow|HandoffCheckSheet|HandoffDigits|OrdersRiderBar|ReasonSheet|StatsView|SwapSheet|TroubleAlarm|TroubleDesk|ZoneTag)\\.vue$"
+      ]
+    },
+    {
+      "code": "F32",
+      "title": "后厨屏：三种屏、票、出餐屏、点一行做好、翻页、设置、语音",
+      "level": "high",
+      "match": [
+        "^web/src/views/kitchen/",
+        "^web/src/kitchen\\w*\\.ts$"
+      ]
+    },
+    {
+      "code": "F33",
+      "title": "全站提速的公用件：晚点下载的弹窗、在不在看、外壳和左侧菜单、分页、员工小图",
+      "level": "high",
+      "match": [
+        "^web/src/(?:here|lazy|lazyPart|pager|frame|stayAt|officeNav|plazaNav|platformPaths|siteConfig|takedownTarget|face|langNames|staffPhoto)\\.ts$",
+        "^web/src/LazyWait\\.vue$",
+        "^web/src/views/StaffPic\\.vue$",
+        "^web/scripts/"
       ]
     },
     {
@@ -1093,7 +1142,8 @@
         "^tools/",
         "^deploy/",
         "^(?:Dockerfile|docker-compose\\.yml|Makefile)$",
-        "^\\.github/"
+        "^\\.github/",
+        "^scripts/check/"
       ]
     }
   ]
