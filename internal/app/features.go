@@ -420,6 +420,11 @@ func (a *App) SetFeature(ctx context.Context, u *User, branchID int64, key strin
 // transaction, with what it needs (on) and after what needs it (off).
 // Nothing is done when it is so already.
 func (a *App) switchFeature(ctx context.Context, tx pgx.Tx, branchID int64, key string, on bool, actorID int64, source string) error {
+	// no person behind it (the demo data, a task): the system's, which the
+	// menu does not mark 新 (BranchRole.features.fresh)
+	if actorID == 0 && source == "owner" {
+		source = "system"
+	}
 	def, st, err := switchable(ctx, tx, branchID, key)
 	if err != nil {
 		return err
