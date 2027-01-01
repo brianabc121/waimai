@@ -30,7 +30,8 @@ func newSBShop(t *testing.T) *sbShop {
 		noErr(t, err)
 		s.stock[x[0]] = id
 	}
-	_, err := a.SaveInventorySettings(ctx, s.branchID, app.InventorySettings{Enabled: true,
+	switchStock(t, s.branchID, true)
+	_, err := a.SaveInventorySettings(ctx, s.branchID, app.InventorySettings{
 		TakeoutExtras: []app.StockPart{{StockItemID: s.stock["bag"], Qty: milli}}}, sys)
 	noErr(t, err)
 	noErr(t, a.SaveItemStock(ctx, s.branchID, s.tea, app.ItemStockInput{Mode: "recipe", Lines: []app.RecipeRow{

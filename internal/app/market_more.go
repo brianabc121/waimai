@@ -39,25 +39,6 @@ type MeetSpot struct {
 
 var errMeetSpotPlace = Err(http.StatusConflict, "MEET_SPOT_NO_PLACE", "set where the store is on the map first")
 
-// SetMeetSpot is the store's switch "做二手交易见面点": off by default, and
-// only for a store that is on the map.
-func (a *App) SetMeetSpot(ctx context.Context, branchID, actorID int64, on bool) error {
-	var placed bool
-	if err := a.DB.QueryRow(ctx, `SELECT lat IS NOT NULL AND lng IS NOT NULL FROM branches WHERE id=$1 AND deleted_at IS NULL`, branchID).Scan(&placed); err != nil {
-		if isNoRows(err) {
-			return ErrNotFound
-		}
-		return err
-	}
-	if on && !placed {
-		return errMeetSpotPlace
-	}
-	// 见面点 is a feature (docs/MERCHANT_FEATURES_DESIGN.md F30)
-	return a.inTx(ctx, func(tx pgx.Tx) error {
-		return a.switchFeature(ctx, tx, branchID, "meet_spot", on, actorID, "owner")
-	})
-}
-
 // meetSpotsNear are the open stores that are a place to meet within km of a
 // point, nearest first.
 func meetSpotsNear(ctx context.Context, q Querier, at LatLng, km float64, limit int) ([]MeetSpot, error) {

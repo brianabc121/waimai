@@ -103,6 +103,19 @@ func TestPromoMedia(t *testing.T) {
 	if len(sf.Media) != 2 || sf.Media[0].ID != vid.ID || sf.Media[1].ID != img.ID {
 		t.Fatalf("customers see %+v", sf.Media)
 	}
+	// 店铺装修 off (F31 of docs/MERCHANT_FEATURES_DESIGN.md): none shown, all kept
+	all, err := a.ListMedia(ctx, s.branchID)
+	noErr(t, err)
+	setFeature(t, s.branchID, "decor", false)
+	sf, err = a.Storefront(ctx, s.slug)
+	noErr(t, err)
+	if len(sf.Media) != 0 {
+		t.Fatalf("with 店铺装修 off customers see %+v", sf.Media)
+	}
+	if kept, err := a.ListMedia(ctx, s.branchID); err != nil || len(kept) != len(all) {
+		t.Fatalf("kept %d, %v", len(kept), err)
+	}
+	setFeature(t, s.branchID, "decor", true)
 
 	// Another store cannot touch them.
 	other := newStore(t, false)

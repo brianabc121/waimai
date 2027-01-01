@@ -49,7 +49,8 @@ func TestReviewR12B1KeyBodyReadAsTheHandlerDoes(t *testing.T) {
 	b := fmt.Sprint(f.branchID)
 	base := "/merchant/branches/" + b
 	work := "/work/branches/" + b
-	owner.want(200, "", "PUT", base+"/stock/settings", map[string]any{"enabled": true, "left_hint": 5})
+	owner.want(200, "", "POST", base+"/features/stock", map[string]any{"on": true})
+	owner.want(200, "", "PUT", base+"/stock/settings", map[string]any{"left_hint": 5})
 	item := owner.want(200, "", "POST", base+"/stock/items", map[string]any{"class": "raw", "name": uniq("r12-鲜奶"), "unit": "ml"})
 	sup := owner.want(200, "", "POST", base+"/stock/suppliers", map[string]any{"name": "鲜奶行", "terms": "month", "terms_days": 30,
 		"items": []map[string]any{{"stock_item_id": item["id"], "main": true}}})

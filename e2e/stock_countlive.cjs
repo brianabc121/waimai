@@ -86,7 +86,7 @@ const owner = await open({ width: 1440, height: 900 })
 await login(owner, OWNER)
 await owner.waitForURL(u => !u.pathname.startsWith('/login'))
 await owner.evaluate(() => localStorage.setItem('kc.grid', 'cards'))
-must(await api(owner, 'PUT', `${base}/stock/settings`, { enabled: true, left_hint: 5, waste_approve: 100 }), 'stock on, wastes over ₱1.00 wait')
+must(await api(owner, 'POST', `${base}/features/stock`, { on: true }), 'stock on, wastes over ₱1.00 wait'); must(await api(owner, 'PUT', `${base}/stock/settings`, { left_hint: 5, waste_approve: 100 }), 'stock on, wastes over ₱1.00 wait: settings')
 const mingID = must(await api(owner, 'POST', `${base}/staff`, { username: MING, password: 'demo1234', display_name: '阿明', role: 'staff' }), '阿明').id
 must(await api(owner, 'PATCH', `${base}/staff/${mingID}`, { stock_acts: ['view', 'waste', 'count'] }), '阿明 writes off and counts')
 const place = {}

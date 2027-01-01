@@ -64,13 +64,14 @@ func TestHQSettingsRoutes(t *testing.T) {
 		"tax_rate_bp": 0, "accept_timeout_minutes": 7, "open_time": "00:00", "close_time": "00:00"})
 	owner.want(200, "", "PUT", fmt.Sprintf("/merchant/branches/%d/settings", b2), map[string]any{"name": "Two",
 		"tax_rate_bp": 1200, "tax_inclusive": true, "accept_timeout_minutes": 9, "open_time": "00:00", "close_time": "00:00"})
-	// the check handed down off, and locked: the dispatch desk's switch cannot turn it on
+	// the check handed down off, and locked: its switch on the 进阶功能 page cannot turn it on
 	dsp := fmt.Sprintf("/merchant/branches/%d/dispatch", b2)
 	if d := owner.want(200, "", "GET", dsp, nil); d["handoff_check"] != false {
 		t.Fatalf("handed down off: %v", d["handoff_check"])
 	}
-	owner.want(409, "HQ_SETTING", "PUT", dsp+"/settings", map[string]any{"handoff_check": true})
-	owner.want(200, "", "PUT", dsp+"/settings", map[string]any{"handoff_check": false})
+	check := fmt.Sprintf("/merchant/branches/%d/features/handoff_check", b2)
+	owner.want(409, "HQ_SETTING", "POST", check, map[string]any{"on": true})
+	owner.want(200, "", "POST", check, map[string]any{"on": false})
 
 	// the area manager has no 下发设置; the platform reads and may not write
 	g := owner.want(200, "", "POST", base+"/groups", map[string]any{"name": "二店", "branches": []int64{b2}})

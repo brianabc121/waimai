@@ -1,0 +1,146 @@
+package httpapi
+
+import (
+	"slices"
+	"strings"
+
+	"github.com/gin-gonic/gin"
+
+	"github.com/brianabc121/waimai/internal/app"
+)
+
+// 关掉的功能后端也拦 (docs/MERCHANT_FEATURES_DESIGN.md GJ8, §13): a write of
+// the pages of a feature the store has off answers 403 FEATURE_OFF, the
+// stable API's too; reads stay, for what was done while it was on.
+
+// featureSegs: the first part of a store's back office address after
+// /merchant/branches/:bid/ → the feature whose pages make those writes.
+// Every part is here or in basicSegs (TestFeatureRoutesSorted).
+var featureSegs = map[string]string{
+	// 点单和订单
+	"platform-bindings": "platform", "platform-item-maps": "platform", "platform-orders": "platform",
+	"platform-pushes": "platform", "platform-unmatched": "platform", "platforms": "platform",
+	"queue":    "queue",
+	"stations": "kitchen_plus", "station-assignments": "kitchen_plus", "progress": "kitchen_plus",
+	"voids": "voids_log",
+	"stats": "stats",
+	// 配送
+	"dispatch":       "dispatch",
+	"rider-chats":    "rider_chat",
+	"delivery-stats": "delivery_stats", "customer-addresses": "delivery_stats",
+	// 员工
+	"training":   "training",
+	"checklists": "checklists", "checklist-manuals": "checklists", "checklist-marks": "checklists",
+	"checklist-photos": "checklists", "checklist-refs": "checklists", "checklist-runs": "checklists",
+	"checklist-settings": "checklists", "checklist-templates": "checklists",
+	"rota":       "rota",
+	"hire":       "hiring",
+	"attendance": "attendance",
+	"role-perms": "roles",
+	// 库存
+	"stock": "stock",
+	// 会员和营销
+	"card-sends": "card_sends", "card-picks": "card_sends", "card-recipients": "card_sends",
+	"groups": "groups", "group-bans": "groups", "group-codes": "groups", "group-gift": "groups",
+	"group-perks": "groups", "group-receipt": "groups", "group-schedules": "groups", "group-stats": "groups",
+	// 广场
+	"posts": "posts", "post-actions": "posts", "post-comments": "posts", "post-nudge": "posts",
+	"post-seen": "posts", "post-videos": "posts", "post-write": "posts", "fans": "posts", "follow-gift": "posts",
+	"meetups": "meetups", "meetup-picks": "meetups", "meetup-seen": "meetups",
+	"yp": "yp", "yp-claim": "yp", "yp-claimable": "yp",
+	"homes": "homes",
+	// 店铺和接入
+	"media": "decor", "media-order": "decor", "themes": "decor", "theme-fit": "decor", "theme-volunteer": "decor",
+	"domains": "site_link", "seo": "site_link",
+	"brands": "brands", "brand-code": "brands",
+	"assistant": "assistant", "assist-cases": "assistant",
+	"open-keys": "open_api", "webhooks": "open_api", "open-requests": "open_api", "open-usage": "open_api",
+}
+
+// basicSegs are the parts of the back office every store has: 普通版, and
+// what the features of the second batch use until they are switched too
+// (those that move money: 充值送, 次卡, 店铺余额, 商品营销, 优惠, 接龙, 推广,
+// 申请审批, 班次, 提成). Some are a feature's page but written from a basic
+// one as well: 会员 (外卖下单 adds and changes members), 骑手 (the riders'
+// bar over the orders).
+var basicSegs = []string{
+	"action-files", "address-hints", "address-parse", "approvals", "approvers", "badges", "bills", "booking-setup",
+	"booking-trust", "cash-collections", "categories", "chat-auto-reply", "chat-cards", "chat-location", "chat-order",
+	"chat-quick-replies", "chat-setup", "chat-unfurl", "chats", "classes", "commission", "coupons", "credit", "credit-code",
+	"credit-limits", "customer-auto", "customer-balance", "customer-card", "desk-zones", "dine-desk",
+	"discipline-settings", "events", "facts", "features", "fees", "good-names", "group-runs", "help", "home-day",
+	"home-help", "hq-settings", "im", "image-imports", "images", "imports", "items", "leave", "leave-adjust",
+	"leave-types", "licences", "location", "mall", "marketing", "member-list", "members", "membership", "menu",
+	"menu-imports", "menu-langs", "menu-order", "modes", "onboarding", "open", "open-ordering", "option-template-order",
+	"option-templates", "order-lookup", "order-numbering", "orders", "pack-lookup", "pack-plans", "packs", "parcel",
+	"pay-codes", "pay-files", "pay-options", "pay-settings", "payroll", "phone-account", "pictures", "post-names",
+	"prep", "presence", "profile-cards", "profile-forms", "promotion-trial", "promotions", "receipts", "reconcile",
+	"record-photos", "reports", "request-files", "request-settings", "requests", "restore", "riders", "rooms",
+	"run-code-receipt", "run-codes", "run-goods", "run-places", "service-board", "service-desk", "service-estimate",
+	"service-examples", "service-locks", "service-orders", "service-records", "service-slots", "service-staff",
+	"service-staff-order", "settings", "settlements", "setup", "shift-count", "shift-report", "site", "staff",
+	"staff-actions", "staff-ledger", "staff-levels", "staff-money", "staff-orders", "staff-quotes", "stickers",
+	"store-rules", "stored", "stored-campaigns", "support", "table-devices", "tables", "tg", "tips", "topups",
+	"translations", "trips", "uploads", "venues", "videos", "wallet-days", "wallet-ledger", "work-shifts",
+	"zone-batch", "zone-mode", "zone-order", "zones",
+}
+
+// openStore: the stable API's stores; of its writes only 库存's are a
+// feature's (the key of one with 开放接口 off is gone already, GJ6).
+const openStore = "/open/v1/stores/:store/"
+
+// routeFeature is the feature whose pages make the writes of a route, ""
+// for the basics.
+func routeFeature(route string) string {
+	if rest, ok := strings.CutPrefix(route, bo); ok {
+		seg, _, _ := strings.Cut(rest, "/")
+		return featureSegs[seg]
+	}
+	if rest, ok := strings.CutPrefix(route, openStore); ok && strings.HasPrefix(rest, "stock/") {
+		return "stock"
+	}
+	return ""
+}
+
+// featureHeld is permError's part of it: the write is of a feature the
+// store has off. A business with no features (only hires or lists homes,
+// GJ20) is not held.
+func featureHeld(c *gin.Context, u *app.User, branchID int64) error {
+	if !writes(c) {
+		return nil
+	}
+	if key := routeFeature(c.FullPath()); key != "" && u.FeatureOff(branchID, key) {
+		return app.ErrFeatureOff(key)
+	}
+	return nil
+}
+
+// workSegs: the workbench's writes of a feature, after /api/v1/work/. They
+// name no store: the person's are read from the sign-in.
+var workSegs = map[string]string{
+	"checklist-marks": "checklists", "checklist-photos": "checklists", "checklist-scan": "checklists",
+	"training": "training", "training-signoffs": "training", "exams": "training", "exam-tries": "training",
+	"practice": "training",
+}
+
+// workFeatureHeld is requireUser's part of it for the workbench: a write of
+// a feature that is off in every store the person works at. One store that
+// has it on lets the write through; which store it is about is checked
+// where it is made.
+func workFeatureHeld(c *gin.Context, u *app.User) error {
+	rest, ok := strings.CutPrefix(c.FullPath(), "/api/v1/work/")
+	if !ok || !writes(c) || len(u.Roles) == 0 {
+		return nil
+	}
+	seg, _, _ := strings.Cut(rest, "/")
+	key := workSegs[seg]
+	if key == "" {
+		return nil
+	}
+	for _, r := range u.Roles {
+		if r.Features == nil || !slices.Contains(r.Features.Off, key) {
+			return nil
+		}
+	}
+	return app.ErrFeatureOff(key)
+}

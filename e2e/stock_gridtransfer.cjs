@@ -84,7 +84,7 @@ async function ownerAt(branch, viewport) {
 }
 const hq = await ownerAt(hqID, { width: 1440, height: 900 })
 const bgc = await ownerAt(bgcID, { width: 1440, height: 900 })
-for (const b of [hqBase, bgcBase]) must(await api(hq, 'PUT', `${b}/stock/settings`, { enabled: true, left_hint: 5 }), 'stock on')
+for (const b of [hqBase, bgcBase]) { must(await api(hq, 'POST', `${b}/features/stock`, { on: true }), 'stock on'); must(await api(hq, 'PUT', `${b}/stock/settings`, { left_hint: 5 }), 'stock on: settings') }
 // pearls by the kg, BGC 店 keeping 8 kg; cups counted one by one
 const raw = must(await api(bgc, 'POST', `${bgcBase}/stock/items`, { class: 'raw', name: RAW, unit: 'g', code: `P${tag}`, par_qty: 8000 * M,
   units: [{ name: 'kg', factor: 1000 * M, buy_default: true }] }), 'the raw pearls').id

@@ -38,5 +38,9 @@ func (s *Server) setFeature(c *gin.Context, bid int64) {
 		return
 	}
 	out, err := s.App.SetFeature(c, currentUser(c), bid, c.Param("key"), *in.On)
+	if err == nil {
+		// the store's keys are held or let through at once (GJ8)
+		s.ForgetOpenStore(bid)
+	}
 	reply(c, out, err)
 }

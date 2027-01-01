@@ -103,7 +103,7 @@ func (s *Server) dispatchSettings(c *gin.Context) {
 		fail(c, err)
 		return
 	}
-	c.JSON(200, gin.H{"trip_max": in.TripMax, "busy_minutes": in.BusyMinutes, "handoff_check": in.HandoffCheck})
+	c.JSON(200, gin.H{"trip_max": in.TripMax, "busy_minutes": in.BusyMinutes})
 }
 
 // dispatchBusy says how busy the store is now (Q14): who runs the desk.

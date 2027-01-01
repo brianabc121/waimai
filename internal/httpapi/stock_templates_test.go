@@ -15,7 +15,8 @@ func TestStockTemplatesOverHTTP(t *testing.T) {
 	owner := login(t, f.owner)
 	base := fmt.Sprintf("/merchant/branches/%d", f.branchID)
 	work := fmt.Sprintf("/work/branches/%d", f.branchID)
-	owner.want(200, "", "PUT", base+"/stock/settings", map[string]any{"enabled": true, "left_hint": 5})
+	owner.want(200, "", "POST", base+"/features/stock", map[string]any{"on": true})
+	owner.want(200, "", "PUT", base+"/stock/settings", map[string]any{"left_hint": 5})
 	rice := owner.want(200, "", "POST", base+"/stock/items", map[string]any{"class": "raw", "name": uniq("t-米"), "unit": "g"})
 	var kid any
 	for _, x := range owner.want(200, "", "GET", base+"/staff", nil)["staff"].([]any) {

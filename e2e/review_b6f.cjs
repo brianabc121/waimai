@@ -122,7 +122,7 @@ const base = `/merchant/branches/${bid}`
 const owner = await open({ width: 1440, height: 900 })
 await login(owner, OWNER)
 await owner.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.startsWith('kc.draft.')) localStorage.removeItem(k) })
-must(await api(owner, 'PUT', `${base}/stock/settings`, { enabled: true, left_hint: 5, waste_approve: 0 }), 'stock on')
+must(await api(owner, 'POST', `${base}/features/stock`, { on: true }), 'stock on'); must(await api(owner, 'PUT', `${base}/stock/settings`, { left_hint: 5, waste_approve: 0 }), 'stock on: settings')
 const cola = must(await api(owner, 'POST', `${base}/stock/items`, { class: 'product', name: COLA, unit: 'pc',
   units: [{ name: BOX, factor: 12 * M, buy_default: true }] }), COLA).id
 const sugar = must(await api(owner, 'POST', `${base}/stock/items`, { class: 'raw', name: SUGAR, unit: 'g', units: [], unused: true }), SUGAR).id

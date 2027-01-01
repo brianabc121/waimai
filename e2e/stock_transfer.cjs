@@ -86,7 +86,7 @@ async function ownerAt(branch, viewport) {
 }
 const hq = await ownerAt(hqID, { width: 1440, height: 900 })
 const bgc = await ownerAt(bgcID, { width: 1440, height: 900 })
-for (const b of [hqBase, bgcBase]) must(await api(hq, 'PUT', `${b}/stock/settings`, { enabled: true, left_hint: 5 }), 'stock on')
+for (const b of [hqBase, bgcBase]) { must(await api(hq, 'POST', `${b}/features/stock`, { on: true }), 'stock on'); must(await api(hq, 'PUT', `${b}/stock/settings`, { left_hint: 5 }), 'stock on: settings') }
 const raw = must(await api(hq, 'POST', `${hqBase}/stock/items`, { class: 'raw', name: RAW, unit: 'g',
   units: [{ name: 'kg', factor: 1000 * M, buy_default: true }] }), 'the raw pearls').id
 must(await api(hq, 'POST', `${hqBase}/stock/receipts`, { supplier_name: 'E2E 干货', lines: [{ stock_item_id: raw, unit_qty: 10000 * M, amount: 120000 }] }), '总店 in')

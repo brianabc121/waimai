@@ -83,7 +83,7 @@ const work = `/work/branches/${bid}`
 const owner = await open({ width: 1440, height: 900 })
 await login(owner, OWNER)
 await owner.waitForURL(u => !u.pathname.startsWith('/login'))
-must(await api(owner, 'PUT', `${base}/stock/settings`, { enabled: true, left_hint: 5 }), 'stock on')
+must(await api(owner, 'POST', `${base}/features/stock`, { on: true }), 'stock on'); must(await api(owner, 'PUT', `${base}/stock/settings`, { left_hint: 5 }), 'stock on: settings')
 must(await api(owner, 'POST', `${base}/stock/items`, { class: 'raw', name: MILK, unit: 'ml', units: [{ name: '盒', factor: 1000 * M, buy_default: true }] }), 'the milk')
 const milk = must(await api(owner, 'GET', `${base}/stock`), 'the stock').items.find(x => x.name === MILK)
 const box = milk.units[0].id

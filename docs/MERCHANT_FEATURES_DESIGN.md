@@ -1,6 +1,6 @@
 # 商家端普通版和进阶功能（功能按需打开）设计方案 v0.2（2027-01-01）
 
-> **状态（2027-01-01）：部分落实** · 方案 PR #897 · v0.2 按 brian 的意思把普通版再砍到 12 页（第 2.5 节）· **brian 2027-01-01 回“可以 给我全部落实”：Q1–Q16 全按推荐** · 第一批上 PR #899（开关表、功能清单、开关接口、登录带上、老开关搬家）· 第一批中（进阶功能页、菜单和页面跟着开关走、功能助手“没打开”、开店引导、12 种语言）· 实现和方案不一样的地方见第 21 节，以第 21 节为准 · 全部文档见[总目录](README.md)
+> **状态（2027-01-01）：部分落实** · 方案 PR #897 · v0.2 按 brian 的意思把普通版再砍到 12 页（第 2.5 节）· **brian 2027-01-01 回“可以 给我全部落实”：Q1–Q16 全按推荐** · 第一批上 PR #899（开关表、功能清单、开关接口、登录带上、老开关搬家）· 第一批中（进阶功能页、菜单和页面跟着开关走、功能助手“没打开”、开店引导、12 种语言）· 第一批下（关着的功能接口回 `FEATURE_OFF`、老开关的接口去掉、店铺装修关着用默认模板、功能助手目录的 `feature` 字段、`e2e/features.cjs`）· 实现和方案不一样的地方见第 21 节，以第 21 节为准 · 全部文档见[总目录](README.md)
 >
 > 会改到：[MERCHANT_SIGNUP_DESIGN.md](MERCHANT_SIGNUP_DESIGN.md)（开店引导的进阶步骤）、[HANDOFF_CHECK_DESIGN.md](HANDOFF_CHECK_DESIGN.md)（核对后 3 位默认关）、[STAFF_ACCESS_DESIGN.md](STAFF_ACCESS_DESIGN.md)（角色权限页只列打开了的功能）、[HELPER_DESIGN.md](HELPER_DESIGN.md)（功能助手多一种“没打开”）、[CHAIN_DESIGN.md](CHAIN_DESIGN.md) 24.20 节（设置下发多一项）、[INVENTORY_DESIGN.md](INVENTORY_DESIGN.md)（“打开库存”搬家）、[SHIFT_DESIGN.md](SHIFT_DESIGN.md)（班次开关搬家）。这些文档等落实时再改状态格。
 
@@ -544,5 +544,18 @@ F41、F42 放在“会员和营销”组最前面，其余新加的编在各组�
 - **功能助手**（GJ13）：够不着的原因多一种“没打开”：面板说“「X」是进阶功能，还没打开。”，店主多一个按钮带到进阶页那一行；这类店没有的功能照“这类店没有”说。目录里“接受预约单”“打开库存”两条改成带到进阶页（锚点 `feat-lit`：`?f=` 亮出来的那一行的开关）；会员列表、送餐地址、店铺链接、配送地图的菜单路径跟着改；加一条“进阶功能”页。
 - **开店引导**（GJ14）：“接下来可以做”里属于进阶功能的步骤（挑模板、外卖平台、店铺动态、粉丝群、后厨工作台、每日清单）只在那一项开着时列；服务店的“发第一条动态”（不开张也行的一步）也一样，所以新的服务店引导少一步（按摩店 9 步变 8 步）。最后加一行不算进度的“看看进阶功能 · 已打开 n/m”，开张后的卡片下面加一句“生意稳定后，可以在进阶功能里打开……”。
 - **文案**：菜单、功能名和几句提示在 `web/src/officeNav.ts`（后台框架的文案，`tests/officenav.test.mjs` 管着），进阶页自己的在 `views/features/featureStrings.ts`，12 种语言都有；库存的“先在库存设置打开库存”改成“先在进阶功能里打开库存”。
-- **还没做（第一批下）**：后端按开关拦（关着的功能的接口回 403 `FEATURE_OFF`，开放接口也一样）；老开关的接口（设置里的 `scheduling_enabled` / `baskets_enabled`、`PUT …/meet-spot`、库存设置的 `enabled`、调度设置的 `handoff_check`）还能写，下一批收紧到只有店主或去掉；店铺装修关着时点单页用默认模板、不放宣传物料；平台总开关关着时藏消息助手；功能助手目录的 `feature` 字段和检查；`e2e/features.cjs`。
+- **当时还没做的**（后端按开关拦、老开关的接口、店铺装修关着时点单页、消息助手总开关、功能助手目录的 `feature` 字段、`e2e/features.cjs`）都在第一批下做了，见 21.3。
 - 测试：`internal/app/onboarding_test.go`（新店的“接下来可以做”只有员工、骑手、优惠、多语言，打开那几项后回来；服务店、计时场地、集运店的步骤）；端到端脚本跟着新菜单改：`pospages.cjs`、`members.cjs`、`deliverystats.cjs`、`review_b11f.cjs`、`handoff_check.cjs`（在进阶页关掉、打开核对后 3 位）、`market.cjs`（在进阶页打开见面点）、`signup.cjs`（新店的“接下来可以做”和“看看进阶功能”）。
+
+### 21.3 第一批下：关着的功能后端也拦、老开关去掉、功能助手目录和端到端
+
+- **后端拦**（GJ5、第 13 节）：`internal/httpapi/feature_gate.go` 把后台接口 `/merchant/branches/:bid/` 后面的第一段分到功能（`featureSegs`：外卖平台录单 `platform-*`、排队 `queue`、后厨分工 `stations` / `station-assignments` / `progress`、退货记录、店铺统计、配送调度、骑手会话、送餐地址、培训、清单、排班、招聘、考勤、角色权限、库存、定向发送、粉丝群（拼单 `group-runs` 除外）、店铺动态、活动召集、黄页、房源、店铺装修（物料、模板）、自己的域名和搜索引擎、多品牌、消息助手、开放接口），其余都列在 `basicSegs`。**写**（POST / PUT / PATCH / DELETE）碰到关着的功能回 403 `FEATURE_OFF`，`details.feature` 是功能的键；**读照旧**，关掉只是藏、数据还在，再打开原样回来。先查权限再查开关：没权限的人照旧先看到 `FORBIDDEN`。
+- **没拦的**：会员（外卖下单、会员充值这些普通版页面本来就会建会员）、骑手（普通版在全部订单上派单）、员工岗位、动钱的 10 项（第二批才能开关），还有进阶页自己的接口。
+- **新接口必须分类**：`internal/httpapi/feature_gate_internal_test.go` 的 `TestFeatureRoutesSorted` 查每个后台接口的第一段要么属于某个功能、要么在普通版名单里，两边都没有就挂；分到的功能必须是清单里能开关的。以后加后台接口，先想它属于哪一项。
+- **员工工作台**（`/api/v1/work/`）：清单打勾、拍照、扫码跟每日清单，学习、带教确认、考试、练习跟培训手册。一个人在几家店时，只有他所有有这项的店都关着才拦（哪家开着都得能用）。
+- **开放接口**：`/open/v1/stores/:store/stock/` 的写同样回 403 `FEATURE_OFF`（开放接口的其他部分都是普通版的）。密钥的调用方缓存 10 秒，店主开关时马上清掉这家店的缓存，打开后下一次请求就能写。开发者页错误码表加 `FEATURE_OFF`，变更记录加 2027-01-01 一条（库存设置不再读 `enabled`）。
+- **老开关去掉**（GJ21，第一批中已把入口挪到进阶页）：`PUT …/meet-spot` 删了；设置里的 `scheduling_enabled`、`baskets_enabled` 删了（带上也不理）；库存设置不再读 `enabled`；调度设置不再有 `handoff_check`（回的设置只有 `trip_max`、`busy_minutes`）。这五样现在只能在进阶页（`POST …/features/:key`）开关，所以测试和端到端脚本要打开库存、核对后 3 位、预约单时都改成调这个接口；演示数据也是（`cmd/seed` 给演示店打开预约单、给马卡蒂小馆打开库存）。
+- **店铺装修关着**：点单页、叫号屏、模板适配用平台默认模板，不放宣传物料（`StoreThemeAt`、`listMedia` 读 `feature_on(…, 'decor')`）；商家自己在后台还能看到原来的物料和模板，再打开原样回来。
+- **消息助手**：平台总开关关着时（`assistant` 没配好），进阶页不列这一项、登录带的 `features` 也不算它（卖商品的店这时是 31 项），`POST …/features/assistant` 回 404。
+- **功能助手目录**（GJ13）：`internal/help/catalog/merchant.json` 每条多一个 `feature`：在功能页面上的条目（`web/src/features.ts` 的 `PAGES`）必须写那一项，普通版页面上属于某项的那一块也写上（设置页的外卖平台、后厨工作台，商品表单的平台价、工作台、配方）；`make help-check` 查这两条和 `PAGES` 的网址都在路由里、键都是进阶页上的功能。网页的功能助手先看条目的 `feature`，没有再按页面算，所以问“配方”“平台价”时也会说“没打开”。“打开库存”“接受预约单”两条本身就是带到进阶页，不写 `feature`。
+- 测试：`internal/httpapi/features_test.go` 的 `TestFeatureOffOverHTTP`（库存关着读 200、写 403 `FEATURE_OFF`；接单员先看到 `FORBIDDEN`；打开后库存设置带 `enabled:false` 也不关；密钥写库存先 `FEATURE_OFF`、打开后马上能写；骑手培训关着练习回 `FEATURE_OFF`；排队关着暂停叫号回 `FEATURE_OFF`）、`TestFeatureRoutesSorted`、`internal/help` 的 `TestFeaturePagesRead`，店铺装修和物料的测试加了关着的情况；新端到端 `e2e/features.cjs`（CI 第 6 组）：自己注册的店菜单只有普通版和“进阶功能 0/31”，直接打开库存页看到提示、点过去那一行亮着，写库存 403；打开库存（卡片、菜单“新”、写得进去）、关掉（菜单没了、数据还在、开关记录两条）；打开定向发送连带打开会员列表，会员列表这时关不掉（409 `FEATURE_NEEDED`）。

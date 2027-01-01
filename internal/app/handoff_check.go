@@ -775,14 +775,6 @@ func (a *App) TicketPrinted(ctx context.Context, orderID int64) error {
 	})
 }
 
-// setHandoffCheckTx turns the store's check on or off (Q2). The riders with
-// orders at the counter hear of it: their phones show or hide the box.
-// It is a feature now (F7 of docs/MERCHANT_FEATURES_DESIGN.md), which a
-// chain's head office may lock for every store (§7, 设置下发).
-func (a *App) setHandoffCheckTx(ctx context.Context, tx pgx.Tx, branchID int64, on bool, actor Actor) error {
-	return a.switchFeature(ctx, tx, branchID, "handoff_check", on, actor.ID, "owner")
-}
-
 // tellHandoffRiders tells the riders with orders at the store's counter
 // that its check was turned on or off: a rider's phone hears only of what
 // names the rider. The head office's hand-down of the setting did not tell

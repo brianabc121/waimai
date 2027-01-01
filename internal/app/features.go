@@ -113,6 +113,9 @@ func featureOf(key string) (featureDef, bool) {
 	return featureCatalog[i], true
 }
 
+// SwitchableFeatures are the features a store switches now.
+func SwitchableFeatures() []string { return switchableKeys() }
+
 // switchableKeys are the features a store switches now.
 func switchableKeys() []string {
 	out := []string{}
@@ -188,7 +191,9 @@ type RoleFeatures struct {
 // roleFeatures makes a role's RoleFeatures from the switchable features that
 // are off in the store (off) and how it sells; nil for one that only hires or
 // lists homes (GJ20).
-func roleFeatures(modes []string, off, fresh []string) *RoleFeatures {
+// hidden: the features the platform has closed to every store
+// (featureHidden), listed with None.
+func roleFeatures(modes []string, off, fresh, hidden []string) *RoleFeatures {
 	st := featStoreOf(modes)
 	if st.slim {
 		return nil
@@ -198,7 +203,7 @@ func roleFeatures(modes []string, off, fresh []string) *RoleFeatures {
 		if d.Later {
 			continue
 		}
-		if !st.has(d) {
+		if !st.has(d) || slices.Contains(hidden, d.Key) {
 			if d.For != "members" || !st.parcel {
 				out.None = append(out.None, d.Key)
 			}
@@ -254,6 +259,43 @@ type Features struct {
 
 var errFeatureLocked = Err(http.StatusConflict, "FEATURE_LOCKED", "the head office set this feature for its stores")
 
+// featureHidden are the features no store sees while the platform has
+// closed them: 消息助手 while the platform's switch of the assistant is off
+// (F34).
+func (a *App) featureHidden() []string {
+	if !a.assistCfg().On {
+		return []string{"assistant"}
+	}
+	return nil
+}
+
+// ErrFeatureOff answers a write of the pages of a feature the store has off
+// (GJ8): its owner turns it on on the 进阶功能 page.
+func ErrFeatureOff(key string) *Error {
+	return ErrD(http.StatusForbidden, "FEATURE_OFF", "this store has this feature off: its owner turns it on in 进阶功能",
+		map[string]any{"feature": key})
+}
+
+// FeatureOff says the store has this feature and it is off (GJ8), as the
+// sign-in read it; false where the person has no role in the store, and in
+// a business that only hires or lists homes, which has no features (GJ20).
+func (u *User) FeatureOff(branchID int64, key string) bool {
+	for _, r := range u.Roles {
+		if r.BranchID == branchID {
+			return r.Features != nil && slices.Contains(r.Features.Off, key)
+		}
+	}
+	return false
+}
+
+// FeatureOn says whether the store has the feature on now (GJ8), for the
+// writes that name no store in their address: those of the workbench.
+func (a *App) FeatureOn(ctx context.Context, branchID int64, key string) (bool, error) {
+	var on bool
+	err := a.DB.QueryRow(ctx, `SELECT feature_on($1, $2)`, branchID, key).Scan(&on)
+	return on, err
+}
+
 // featStoreAt reads how a store sells.
 func featStoreAt(ctx context.Context, q Querier, branchID int64) (featStore, error) {
 	var modes []string
@@ -271,9 +313,9 @@ func (a *App) FeaturesOf(ctx context.Context, branchID int64) (*Features, error)
 		return nil, err
 	}
 	out := &Features{Groups: []string{}, Features: []FeatureState{}, Log: []FeatureLogRow{}}
-	keys := []string{}
+	keys, hidden := []string{}, a.featureHidden()
 	for _, d := range featureCatalog {
-		if !d.Later && st.has(d) {
+		if !d.Later && st.has(d) && !slices.Contains(hidden, d.Key) {
 			keys = append(keys, d.Key)
 		}
 	}
@@ -405,6 +447,9 @@ func featureOn(ctx context.Context, q Querier, branchID int64, key string) (bool
 // needs it and for what is in use (409 FEATURE_NEEDED, FEATURE_IN_USE with
 // the FeatureCheck in details).
 func (a *App) SetFeature(ctx context.Context, u *User, branchID int64, key string, on bool) (*Features, error) {
+	if slices.Contains(a.featureHidden(), key) {
+		return nil, ErrNotFound
+	}
 	if _, _, err := switchable(ctx, a.DB, branchID, key); err != nil {
 		return nil, err
 	}

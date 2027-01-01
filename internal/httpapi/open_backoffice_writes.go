@@ -180,7 +180,6 @@ var keyWrites = map[string]bool{
 	"PATCH /api/v1/merchant/branches/:bid/media/:id":                               true,
 	"DELETE /api/v1/merchant/branches/:bid/media/:id":                              true,
 	"POST /api/v1/merchant/branches/:bid/media/:id/poster":                         true,
-	"PUT /api/v1/merchant/branches/:bid/meet-spot":                                 true,
 	"POST /api/v1/merchant/branches/:bid/members":                                  true,
 	"PUT /api/v1/merchant/branches/:bid/members/:no":                               true,
 	"DELETE /api/v1/merchant/branches/:bid/members/:no/addresses/:aid":             true,

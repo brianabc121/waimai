@@ -16,7 +16,8 @@ func TestStockPurchaseOverHTTP(t *testing.T) {
 	owner := login(t, f.owner)
 	base := fmt.Sprintf("/merchant/branches/%d", f.branchID)
 	work := fmt.Sprintf("/work/branches/%d", f.branchID)
-	owner.want(200, "", "PUT", base+"/stock/settings", map[string]any{"enabled": true, "left_hint": 5})
+	owner.want(200, "", "POST", base+"/features/stock", map[string]any{"on": true})
+	owner.want(200, "", "PUT", base+"/stock/settings", map[string]any{"left_hint": 5})
 	item := owner.want(200, "", "POST", base+"/stock/items", map[string]any{"class": "raw", "name": uniq("t-鲜奶"), "unit": "ml"})
 	sup := owner.want(200, "", "POST", base+"/stock/suppliers", map[string]any{"name": "马尼拉乳业", "terms": "month", "terms_days": 30,
 		"lang": "zh", "items": []map[string]any{{"stock_item_id": item["id"], "name": "鲜奶 1L", "main": true}}})

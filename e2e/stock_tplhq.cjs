@@ -74,7 +74,7 @@ await owner.waitForURL('**/login/pick**')
 await owner.click(`${tid('pick-row')}[data-branch="${hqID}"]`)
 await owner.waitForURL(u => !u.pathname.startsWith('/login'))
 await owner.evaluate(() => { localStorage.setItem('kc.grid', '1'); for (const k of Object.keys(localStorage)) if (k.startsWith('kc.draft.')) localStorage.removeItem(k) })
-for (const b of [base, bgcBase, ortBase]) must(await api(owner, 'PUT', `${b}/stock/settings`, { enabled: true, left_hint: 5 }), 'stock on')
+for (const b of [base, bgcBase, ortBase]) { must(await api(owner, 'POST', `${b}/features/stock`, { on: true }), 'stock on'); must(await api(owner, 'PUT', `${b}/stock/settings`, { left_hint: 5 }), 'stock on: settings') }
 must(await api(owner, 'POST', `/hq/${m.merchant_id}/groups`, { name: GROUP, kind: 'area', branches: [bgcID] }), 'the group')
 // taro by the bag, BGC 店 keeping 5 (总店 none); straws by the pack
 const taro = must(await api(owner, 'POST', `${bgcBase}/stock/items`, { class: 'raw', name: TARO, unit: 'g', code: `T${tag}`, par_qty: 5000 * M,
