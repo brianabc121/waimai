@@ -26,15 +26,17 @@ export function pager<Q, L extends { more: boolean }, B extends string | number 
     if (more && (busy.value || !had || asked === null)) return false
     const q = more ? asked : o.ask()
     if (q === null) return false
+    // every row dealt with and taken off the list leaves none to go on from:
+    // what is left is then the first page, asked as the list was (review
+    // 1184f67 F25a-3)
     const before = more && had ? o.last(had) ?? 0 : 0
-    if (more && !before) return false
     const mine = ++seq, fresh = () => mine === seq
     busy.value = true
     try {
       const l = await o.read(q, before)
       if (!fresh()) return false
       asked = q
-      list.value = more && had ? o.join(had, l) : l
+      list.value = more && had && before ? o.join(had, l) : l
       return true
     } catch (e) {
       if (fresh()) o.failed(e)

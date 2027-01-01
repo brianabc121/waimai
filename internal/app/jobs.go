@@ -100,6 +100,9 @@ type orderNews struct {
 	// minutes the rider waits at the door, n; why a delivery failed, code,
 	// said in the reader's language as why; docs/DELIVERY_FAIL_DESIGN.md §4.2).
 	Args []string
+	// Only is "text" for the text alone and "app" for all but the text, where
+	// the one goes out before the other; empty: both.
+	Only string
 }
 
 // newsArgs are news.Args for a text in lang: a failed delivery's code is
@@ -199,7 +202,7 @@ func (a *App) notifyCustomerWith(ctx context.Context, tx pgx.Tx, orderID int64, 
 		}
 	}
 	// The customer's message box gets every update, whether or not the store texts.
-	if customerID != nil {
+	if customerID != nil && (news == nil || news.Only != "text") {
 		m := Message{Kind: "order", Title: sysTexts[key]["zh"], TitleEn: sysTexts[key]["en"], Body: store + " · " + publicNo,
 			Link: "/o/" + a.orderToken(nonce), Key: "order." + event, Args: map[string]string{"store": store, "no": publicNo}}
 		m.BodyEn = m.Body
@@ -268,7 +271,7 @@ func (a *App) notifyCustomerWith(ctx context.Context, tx pgx.Tx, orderID int64, 
 		}
 	}
 	// a new amount after the rider set off is no text of its own (docs/CASH_CHANGE_DESIGN.md §4.3)
-	if !enabled || event == "amount_changed" {
+	if !enabled || event == "amount_changed" || news != nil && news.Only == "app" {
 		return nil
 	}
 	// a new store's texts stop at its daily cap (docs/MERCHANT_SIGNUP_DESIGN.md §8.2)

@@ -332,6 +332,10 @@ func (in *CustomerPostIn) clean() error {
 	passed := in.NewsID != 0 || in.GoCode != "" || in.goKept || in.house
 	if in.house {
 		in.Topic = ""
+		// as when it was sent, and as a store's (review 1184f67 B10-3)
+		if utf8.RuneCountInString(in.Body) > houseFeedWords || len(in.Photos) > 0 || in.Video != nil {
+			return errPostHouse
+		}
 	}
 	if in.Body == "" && len(in.Photos) == 0 && in.Video == nil && !passed {
 		return ErrValidation("write something or add a picture")

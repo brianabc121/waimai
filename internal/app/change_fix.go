@@ -201,8 +201,13 @@ const withRiderSQL = `(EXISTS (SELECT 1 FROM delivery_tasks d WHERE d.order_id =
 // whether the desk may still change them (StaffSetChange: not once the
 // order is given to a rider), and the rule for the order's customer, as a
 // rider gets it (the most this order stores, not what the customer holds).
+//
+// Why says what closed it: "rider" (given to one), "paid", "over" (rejected
+// or cancelled, or no delivery of the store's own) or "nothing" (nothing
+// left to take at the door, review 1184f67 F18-2); none while it is open.
 type StaffChange struct {
 	Open       bool        `json:"open"`
+	Why        string      `json:"why,omitempty"`
 	Due        int64       `json:"due"`
 	CashTender *int64      `json:"cash_tender,omitempty"`
 	ChangeTo   string      `json:"change_to"`
@@ -231,11 +236,20 @@ func (a *App) StaffChange(ctx context.Context, orderID int64) (*StaffChange, err
 		if to != nil {
 			v.ChangeTo = *to
 		}
-		v.Open = service == "delivery" && orderType != TypePlatform && payment == "unpaid" && acceptance != "rejected" &&
-			acceptance != "cancelled" && !gone && (fulfillment == "none" || fulfillment == "awaiting_handoff")
 		if v.Due, err = cashDoorDue(ctx, tx, orderID); err != nil {
 			return err
 		}
+		switch { // as StaffSetChange refuses
+		case service != "delivery" || orderType == TypePlatform || acceptance == "rejected" || acceptance == "cancelled":
+			v.Why = "over"
+		case payment != "unpaid":
+			v.Why = "paid"
+		case gone || (fulfillment != "none" && fulfillment != "awaiting_handoff"):
+			v.Why = "rider"
+		case v.Due <= 0:
+			v.Why = "nothing"
+		}
+		v.Open = v.Why == ""
 		var c int64
 		if cust != nil {
 			c = *cust

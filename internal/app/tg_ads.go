@@ -328,11 +328,15 @@ func (a *App) SetTgFloor(ctx context.Context, actor AdminActor, in TgFloorInput)
 		raise := was != nil && (in.Floor > was.Floor || in.MinDaily > was.MinDaily)
 		if raise && in.StartsAt == nil {
 			at = now.Add(tgRaiseNotice)
-			// what is in force that day tells the stores what it was
-			if then, err := tgFloorAt(ctx, tx, in.CountryCode, in.Kind, &at); err != nil {
+			// what is in force that day tells the stores what it was, and
+			// whether it is higher at all: under one set to begin before it,
+			// they were told of a raise (review 1184f67 B50a-8)
+			then, err := tgFloorAt(ctx, tx, in.CountryCode, in.Kind, &at)
+			if err != nil {
 				return err
-			} else if then != nil && (in.Floor > then.Floor || in.MinDaily > then.MinDaily) {
-				was = then
+			}
+			if then != nil {
+				was, raise = then, in.Floor > then.Floor || in.MinDaily > then.MinDaily
 			}
 		}
 		if raise && at.Before(now.Add(tgRaiseNotice-time.Minute)) {
@@ -663,6 +667,10 @@ func (a *App) tgPlansPage(ctx context.Context, b *Branch, office *tgScope) (*TgP
 		}); err != nil {
 			return nil, err
 		}
+		// the overview says which bid is under the floor (review 1184f67 F25a-4)
+		if err := withTgBids(ctx, a.DB, out.Channels); err != nil {
+			return nil, err
+		}
 	}
 	if err := a.DB.QueryRow(ctx, `SELECT COALESCE(sum(p.daily_budget), 0)::bigint, COALESCE(min(`+tgLeastBid+`), 0)::bigint
 		FROM tg_plans p WHERE p.merchant_id = $1 AND p.currency = $2 AND `+tgSpending, b.MerchantID, b.Currency).Scan(&out.Budgets, &out.Least); err != nil {
@@ -916,7 +924,8 @@ func (a *App) saveTgPlan(ctx context.Context, user *User, b *Branch, of tgPlanOf
 
 // tgDayGoesOn lets a plan's day that stopped at its budget go on once the
 // budget is higher and what is left of it pays one click at the plan's
-// highest bid (TG40, review bea0966 B50a-1): saved again as it was, or
+// highest bid of those it is shown at (not a word refused or not looked at
+// yet: review 1184f67 B50a-4) (TG40, review bea0966 B50a-1): saved again as it was, or
 // raised by less than a click, the day stays stopped, or each save would
 // put the ad back at its place for one more click nobody pays. The plan's
 // bids are saved already.
@@ -926,7 +935,7 @@ func tgDayGoesOn(ctx context.Context, tx pgx.Tx, planID, was, budget int64) erro
 	}
 	_, err := tx.Exec(ctx, `UPDATE tg_day_spend d SET stopped = false FROM tg_plans p JOIN branches b ON b.id = p.branch_id
 		WHERE d.plan_id = $1 AND p.id = $1 AND d.day = (now() AT TIME ZONE b.timezone)::date AND d.stopped
-			AND d.spent + (SELECT max(x.bid) FROM tg_bids x WHERE x.plan_id = $1) <= $2`, planID, budget)
+			AND d.spent + (SELECT max(x.bid) FROM tg_bids x WHERE x.plan_id = $1 AND x.status = 'ok') <= $2`, planID, budget)
 	return err
 }
 

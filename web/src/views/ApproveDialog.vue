@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // A manager approves one action that the signed-in person's role may not do
 // (docs/STAFF_ACCESS_DESIGN.md §7): pick who approves, they enter their code.
-import { onMounted, ref } from 'vue'
+import { nextTick, onMounted, ref } from 'vue'
 import { ApiError, get, post } from '../api'
 import { t, whenText } from '../i18n'
 import '../approve'
@@ -14,11 +14,16 @@ const who = ref(0)
 const pin = ref('')
 const error = ref('')
 const busy = ref(false)
+const pinBox = ref<HTMLInputElement | null>(null)
 
 onMounted(async () => {
   try {
     list.value = (await get<{ approvers: Approver[] }>(`/merchant/branches/${props.branchId}/approvers?perm=${props.perm}`)).approvers
     who.value = list.value[0]?.id ?? 0
+    // ready for the code: the page that opened this could not find it while
+    // the dialog was still on its way (review 1184f67 F02-7)
+    await nextTick()
+    pinBox.value?.focus()
   } catch (e) { error.value = (e as Error).message; list.value = [] }
 })
 
@@ -49,7 +54,7 @@ async function go() {
           <input v-model="who" type="radio" :value="a.id" />{{ a.display_name }} <span class="rtag" :class="a.role">{{ t('role.' + a.role) }}</span></label>
       </div>
       <label class="field"><span>{{ t('ap.pin') }}</span>
-        <input v-model="pin" class="pininput" inputmode="numeric" :autocomplete="autocomplete ?? 'one-time-code'" maxlength="6" pattern="[0-9]{6}" required data-testid="approve-pin" /></label>
+        <input ref="pinBox" v-model="pin" class="pininput" inputmode="numeric" :autocomplete="autocomplete ?? 'one-time-code'" maxlength="6" pattern="[0-9]{6}" required data-testid="approve-pin" /></label>
     </template>
     <div v-if="error" class="banner bad" data-testid="approve-error">{{ error }}</div>
     <div class="row" style="justify-content:flex-end;gap:8px">

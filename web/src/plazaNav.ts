@@ -14,7 +14,7 @@ extend({
   'nw.title': ['河马新闻', 'Hippo News'],
   'xz.nav': ['二手闲置', 'Second-hand'], 'xz.mine': ['我的闲置', 'My listings'],
   'jb.nav': ['求职招聘', 'Jobs'], 'jb.mine': ['我的求职', 'My jobs'], 'jb.card': ['求职名片', 'Job card'],
-  'yp.nav': ['黄页', 'Directory'], 'yp.mine': ['我的黄页', 'My listings'],
+  'yp.nav': ['黄页', 'Directory'], 'yp.mine': ['我的黄页', 'My directory entries'],
   'jb.choose_loc': ['选择位置', 'Choose a place'], 'jb.see_city': ['看看全城', 'See the whole city'],
   'jb.range': ['范围 {km} km', 'Within {km} km'], 'jb.city': ['全城', 'Whole city'], 'jb.city_km': ['全城（{km} 公里）', 'Whole city ({km} km)'],
   'jb.filter': ['筛选', 'Filter'], 'jb.f.reset': ['重置', 'Reset'], 'jb.all': ['全部', 'All'], 'jb.more': ['加载更多', 'Load more'], 'jb.sc.done': ['完成', 'Done'],

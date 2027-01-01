@@ -6,6 +6,15 @@ import { lazy } from '../src/lazy.ts'
 
 lazy.myanmar = () => import('myanmar-tools') // as main.ts does
 
+// review 1184f67 F33-4; first here, as what came down once is kept
+test('a detector that did not come down is asked for again by the next text', async () => {
+  const had = lazy.myanmar
+  lazy.myanmar = async () => { throw new Error('no signal') }
+  assert.deepEqual(await fixZawgyi('/orders', 'ျမန္မာ'), { body: 'ျမန္မာ', converted: [] })
+  lazy.myanmar = had
+  assert.equal((await fixZawgyi('/orders', 'ျမန္မာ')).body, 'မြန်မာ')
+})
+
 test('Zawgyi is converted to Unicode, Unicode is kept', async () => {
   // coffee, Myanmar, fried rice, 2 chicken, typed in Zawgyi, and the Unicode forms
   const pairs = [['ေကာ္ဖီ', 'ကော်ဖီ'], ['ျမန္မာ', 'မြန်မာ'], ['ထမင္းေၾကာ္', 'ထမင်းကြော်'], ['ၾကက္သားထမင္းေၾကာ္', 'ကြက်သားထမင်းကြော်']]

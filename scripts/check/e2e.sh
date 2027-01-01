@@ -58,12 +58,15 @@ if [ "$want" = all ] || (cd e2e && grep -lq E2E_S3_ENDPOINT $pick); then
 fi
 
 # theme_check.cjs draws every template in full, some 12 minutes, unless it can tell from git what changed: here that is
-# what the code has that the last commit has not (every file from Windows counts as a program: fileMode)
+# what the code has that main had not when the branch left it, as for a pull request, the commits of the branch too
+# (review 1184f67 B33-6); without an origin/main, what the last commit has not. (Every file from Windows counts as a
+# program: fileMode.)
 if [ "$want" = all ] || grep -qx theme_check.cjs <<< "$pick"; then
   if (git config --global safe.directory '*' && git init -q . && git config core.autocrlf false && git config core.fileMode false &&
     git config user.name check &&
     git config user.email check@localhost && git remote add origin "file://$REPO/.git" && git config remote.origin.fetch HEAD &&
-    git fetch -q --no-tags --depth=1 && git reset -q --soft FETCH_HEAD && git add -A . &&
+    base=$(git -C "$REPO" merge-base HEAD origin/main 2>/dev/null || echo HEAD) && echo "since $base" &&
+    git fetch -q --no-tags --depth=1 --upload-pack='git -c uploadpack.allowAnySHA1InWant=true upload-pack' origin "$base" && git reset -q --soft FETCH_HEAD && git add -A . &&
     git commit -q --allow-empty -m changes) > "$OUT/e2e-git.log" 2>&1; then export GITHUB_EVENT_NAME=pull_request; fi
 fi
 

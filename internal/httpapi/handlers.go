@@ -1988,7 +1988,10 @@ func (s *Server) kitchenBoard(c *gin.Context) {
 	// one of those named has left the board: with its rider, it may be, who
 	// is then not at the store for the others
 	left := len(ids) > len(orders)
-	if ask || left {
+	// or the screen has a rider's order on it which was not named: one comes
+	// and goes without a word about the order (review 1184f67 B28b-2)
+	more := c.Query("riders") == "1"
+	if ask || left || more {
 		if q, _, err := s.App.RiderQueue(c, bid); err == nil {
 			for _, r := range q {
 				if r.State == "in" {
@@ -1998,7 +2001,7 @@ func (s *Server) kitchenBoard(c *gin.Context) {
 		}
 	}
 	out := gin.H{"orders": orders, "target_minutes": target}
-	if ids == nil || ask || left {
+	if ids == nil || ask || left || more {
 		out["riders_in"] = in // else the screen keeps what it has
 	}
 	c.JSON(200, out)

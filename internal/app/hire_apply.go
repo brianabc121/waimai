@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -806,8 +807,14 @@ func (a *App) ReplyInterview(ctx context.Context, customerID, id int64, in Inter
 		if err := tx.QueryRow(ctx, `SELECT interview_sealed FROM hire_applications WHERE id=$1`, id).Scan(&sealed); err != nil {
 			return err
 		}
+		// one that cannot be read now is not written over: the place and the
+		// one to ask for went with it (review 1184f67 B10-1)
 		what, private := privateWhat("hire_applications", "interview_sealed", id), map[string]any{}
-		_ = json.Unmarshal(a.withPrivate(ctx, what, nil, sealed), &private)
+		if s, err := a.openString(ctx, what, sealed); err != nil && !errors.Is(err, ErrSealedGone) {
+			return err
+		} else if s != "" {
+			_ = json.Unmarshal([]byte(s), &private)
+		}
 		private["reply_note"] = in.Note
 		if sealed, err = a.sealPrivate(ctx, what, private); err != nil {
 			return err

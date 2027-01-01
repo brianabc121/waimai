@@ -2,7 +2,8 @@
 
 > **状态（2026-12-29）：现行** · 和 2026-12-29 的本机改动一起上传 · 起因：几个 Claude 会话同时在 brian 的电脑（31.8 GB 内存）上直接跑测试和构建，内存占满，电脑卡死
 >
-> 后来改过：（还没有）
+> 后来改过：
+> - 代码审查 R14 第 8 批（2027-01-01，#902）：`perf-pages` 能写 `PASSWORD=`，不认识的设置说出来并停下；`open-shapes` 没把清单重写出来就报错；`e2e all` 和离开 main 时比（以前只看没提交的）；`check serial` 一律给 120 分钟；正在用的打包网页不会被清掉；分组验算中途停了会写原因，不再显示上一次的失败。
 
 **在 brian 的电脑上，测试、类型检查、构建、浏览器测试、前端开发服务器、项目里的小脚本都通过 local-runner 在 Docker 里跑，不直接运行 `npm test`、`vue-tsc`、`go test`、`npm run dev`、`node e2e/…`、`node web/scripts/…`、`docker compose up --build`。** 直接跑没有内存上限，也不排队。GitHub 的 CI 和云端会话不受这份限制。
 

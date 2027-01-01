@@ -132,5 +132,5 @@ export const changesText = (cs: LookChange[], theme: string) =>
 
 // an error of the owner's pages in words: a look the head office locks says
 // so, one the platform has no more too (review bea0966 B38…B36-12)
-const SAID = ['HQ_SETTING', 'THEME_PRESET_GONE', 'THEME_GONE']
+const SAID = ['HQ_SETTING', 'THEME_PRESET_GONE', 'THEME_GONE', 'THEME_CLOSED', 'THEME_KIND', 'NO_DRAFT']
 export const themeErr = (e: unknown): string => e instanceof ApiError && SAID.includes(e.code) ? t('tm.e.' + e.code) : (e as Error).message

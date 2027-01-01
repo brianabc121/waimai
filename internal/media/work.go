@@ -2,6 +2,7 @@ package media
 
 import (
 	"context"
+	"errors"
 	"io/fs"
 	"log"
 	"os"
@@ -52,9 +53,7 @@ func OwnWork(ctx context.Context) (done func()) {
 			case <-ctx.Done():
 				return
 			case now := <-t.C:
-				if err := os.Chtimes(own, now, now); err != nil {
-					log.Printf("media: %s: %v", own, err)
-				}
+				keepWork(own, now)
 				clearWork(dir, now)
 			}
 		}
@@ -68,6 +67,29 @@ func OwnWork(ctx context.Context) (done func()) {
 		if err != nil {
 			log.Printf("media: %s: %v", own, err)
 		}
+	}
+}
+
+// keepWork says on this process's folder that it is at work. One that is not
+// there is made again: another process took it for gone while this one stood
+// still (the machine asleep), and every job after that failed until somebody
+// started it again (review 1184f67 B28b-1).
+func keepWork(own string, now time.Time) {
+	root, err := os.OpenRoot(filepath.Dir(own)) // inside the folder only, as clearWork
+	if err != nil {
+		log.Printf("media: %s: %v", own, err)
+		return
+	}
+	defer root.Close()
+	name := filepath.Base(own)
+	err = root.Chtimes(name, now, now)
+	if errors.Is(err, fs.ErrNotExist) {
+		if err = root.Mkdir(name, 0o700); err == nil {
+			log.Printf("media: %s was cleared away and is made again", own)
+		}
+	}
+	if err != nil {
+		log.Printf("media: %s: %v", own, err)
 	}
 }
 

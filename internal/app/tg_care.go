@@ -301,13 +301,18 @@ func (a *App) ReportTgAd(ctx context.Context, in TgReportInput) error {
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('tg-report:' || $1::bigint, 0))`, c.Plan); err != nil {
 			return err
 		}
-		var seen bool
-		if err := tx.QueryRow(ctx, `SELECT COALESCE(bool_or(viewer = $1), false) OR count(*) FILTER (WHERE $3 <> '' AND net = $3) >= $4 FROM tg_reports
-				WHERE plan_id = $2 AND created_at > now() - interval '24 hours'`, viewer, c.Plan, net, tgReportsNet).Scan(&seen); err != nil {
+		var seen, enough bool
+		if err := tx.QueryRow(ctx, `SELECT COALESCE(bool_or(viewer = $1), false), count(*) FILTER (WHERE $3 <> '' AND net = $3) >= $4 FROM tg_reports
+				WHERE plan_id = $2 AND created_at > now() - interval '24 hours'`, viewer, c.Plan, net, tgReportsNet).Scan(&seen, &enough); err != nil {
 			return err
 		}
 		if seen {
 			return Err(http.StatusConflict, "TG_REPORTED", "you reported this ad today already")
+		}
+		// one more from a network that reported it enough does not count, and
+		// its sender, who never did, is not told so (review 1184f67 B50a-6)
+		if enough {
+			return nil
 		}
 		// the card's store and brand: an outlet's, of a head office brand's plan
 		// and its listing's, of a channel of the plaza (docs/LISTING_ADS_DESIGN.md §9.1)

@@ -37,10 +37,14 @@ const error = ref(''), open = ref<number | null>(null)
 // on every page (docs/MERCHANT_PERF_DESIGN.md SD9)
 const page = ref(1), pages = computed(() => list.value ? Math.max(1, Math.ceil(list.value.count / list.value.size)) : 1)
 const top = ref<HTMLElement | null>(null)
+// A page that could not be read leaves the number with the page on the
+// screen, and the next one begins at its first row (review 1184f67 F02-4, F02-5).
+let read = 1 // the page on the screen
 async function turn(p: number) {
   page.value = p; open.value = null
   await load()
-  top.value?.scrollIntoView({ block: 'nearest' })
+  if (page.value === p && error.value) { page.value = read; return }
+  top.value?.scrollIntoView({ block: 'start' })
 }
 const settleOrders = ref<Record<number, BillOrder[]>>({})
 // the merchant's balance with the platform, per currency: nothing in it yet reads as 0 of the store's money
@@ -81,6 +85,7 @@ async function load() {
       const l = await get<BillList>(`/merchant/branches/${bid}/bills?${q}&filter=${filter.value}&page=${page.value}`)
       if (!fresh() || onZone(l.timezone)) return
       list.value = l
+      read = page.value
       // the last page went while it was looked at (its orders are of another day now)
       if (page.value > pages.value) { page.value = pages.value; return load() }
     } else {

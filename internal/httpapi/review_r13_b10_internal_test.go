@@ -7,7 +7,45 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/brianabc121/waimai/internal/db"
 )
+
+// nginxWaits is how long Nginx waits for the answer under l.
+func nginxWaits(t *testing.T, conf string, l nginxLoc) time.Duration {
+	t.Helper()
+	head := "location " + strings.TrimLeft(l.mod+" ", " ") + l.pattern + " {"
+	i := strings.Index(conf, head)
+	if i < 0 {
+		t.Fatalf("no %s", head)
+	}
+	block := conf[i:]
+	block = block[:strings.Index(block, "\n    }")]
+	m := regexp.MustCompile(`proxy_read_timeout ([0-9]+)s;`).FindStringSubmatch(block)
+	if m == nil {
+		return time.Minute // Nginx's own
+	}
+	n, _ := strconv.Atoi(m[1])
+	return time.Duration(n) * time.Second
+}
+
+// Review 1184f67 B33-1: what may take ExportLimit in the database gets that
+// long from Nginx too, whichever location it is under.
+func TestR14NginxWaitsForExports(t *testing.T) {
+	const file = "../../deploy/nginx.conf"
+	locs := nginxLocations(t, file)
+	conf, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/api/v1/merchant/branches/3/orders", "/api/v1/merchant/branches/3/members/export", "/api/v1/merchant/branches/3/menu/template",
+		"/api/v1/merchant/branches/3/menu-imports/5/apply", "/api/v1/merchant/branches/3/stock/opening", "/api/v1/admin/wallet/checks",
+		"/api/v1/admin/themes/night/report"} {
+		if l := nginxPick(locs, path); nginxWaits(t, string(conf), l) < db.ExportLimit {
+			t.Errorf("%s: Nginx waits %s (location %s %s), the database works up to %s", path, nginxWaits(t, string(conf), l), l.mod, l.pattern, db.ExportLimit)
+		}
+	}
+}
 
 // B33-1: what the operations' API takes larger than 1 MB, or works on longer
 // than its other calls, gets through Nginx as large and as long.
@@ -18,21 +56,7 @@ func TestR13B10NginxLetsTheBigOpsCallsThrough(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wait := func(l nginxLoc) time.Duration {
-		head := "location " + strings.TrimLeft(l.mod+" ", " ") + l.pattern + " {"
-		i := strings.Index(string(conf), head)
-		if i < 0 {
-			t.Fatalf("no %s", head)
-		}
-		block := string(conf)[i:]
-		block = block[:strings.Index(block, "\n    }")]
-		m := regexp.MustCompile(`proxy_read_timeout ([0-9]+)s;`).FindStringSubmatch(block)
-		if m == nil {
-			return time.Minute // Nginx's own
-		}
-		n, _ := strconv.Atoi(m[1])
-		return time.Duration(n) * time.Second
-	}
+	wait := func(l nginxLoc) time.Duration { return nginxWaits(t, string(conf), l) }
 	for _, c := range [][3]string{
 		{"POST", "/ops/v1/jobs", "/ops/v1/jobs"},
 		{"POST", "/ops/v1/photos", "/ops/v1/photos"},

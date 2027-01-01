@@ -23,12 +23,14 @@ func wantsXLSX(c *gin.Context) bool { return c.Query("format") == "xlsx" }
 // longQueries gives the requests that go through a lot of rows by what they
 // are for more time in the database than db.APILimit
 // (docs/IM_PERF_DESIGN.md LT4): a list as a file (?format=xlsx, …/export,
-// …/template), an upload read into the menu (…-imports/…), and what the
-// platform's administrators set off by hand (a check of the books, a clean-up).
+// …/template), a file read in (…-imports/…, …/import, …/import/…), the
+// recipes and the opening stock as a file, and what the platform's
+// administrators set off by hand (a check of the books, a clean-up).
 func longQueries(c *gin.Context) {
 	route := c.FullPath()
 	if strings.Contains(c.Request.URL.RawQuery, "format=xlsx") || strings.HasSuffix(route, "/export") || strings.HasSuffix(route, "/template") ||
-		strings.Contains(route, "-imports/") || strings.HasPrefix(route, "/api/v1/admin/") && c.Request.Method != http.MethodGet {
+		strings.Contains(route, "-imports/") || strings.Contains(route+"/", "/import/") ||
+		strings.HasSuffix(route, "/stock/recipes/sheet") || strings.HasSuffix(route, "/stock/opening") || strings.HasPrefix(route, "/api/v1/admin/") && c.Request.Method != http.MethodGet {
 		c.Request = c.Request.WithContext(db.WithLimit(c.Request.Context(), db.ExportLimit))
 	}
 	c.Next()

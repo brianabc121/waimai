@@ -389,6 +389,10 @@ func TestPricingSampleZLS10_StaffOrder(t *testing.T) {
 	_, err = a.StaffSetChange(ctx, o.ID, app.StaffChangeInput{ChangeTo: "wallet"}, z.staff)
 	wantCode(t, err, "VALIDATION")
 	checked(t, "ZL-S10 the desk changed the way", o.ID)
+	// the sheet is open, and says why once it is not (review 1184f67 F18-1)
+	if v, err := a.StaffChange(ctx, o.ID); err != nil || !v.Open || v.Why != "" || v.Due != 43000 {
+		t.Fatalf("the sheet: %+v %v; hand-worked 430.00 to take", v, err)
+	}
 
 	// LQ15 on the desk: 50.00 of change to carry, 20.00 to store, the ₱500 note comes back
 	o = z.packed(t, o)
@@ -403,6 +407,9 @@ func TestPricingSampleZLS10_StaffOrder(t *testing.T) {
 	}
 	_, err = a.StaffSetChange(ctx, o.ID, app.StaffChangeInput{ChangeTo: "credit"}, z.staff)
 	wantCode(t, err, "CHANGE_WAY_CLOSED")
+	if v, err := a.StaffChange(ctx, o.ID); err != nil || v.Open || v.Why != "rider" {
+		t.Fatalf("the sheet, with a rider: %+v %v", v, err)
+	}
 	o, err = a.UnassignRider(ctx, o.ID, z.staff)
 	noErr(t, err)
 	o, err = a.StaffSetChange(ctx, o.ID, app.StaffChangeInput{CashTender: &tender, ChangeTo: "notes"}, z.staff)

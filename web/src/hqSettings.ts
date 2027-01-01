@@ -141,6 +141,7 @@ extend({
   'ls.st.read_only': ['只有管全部门店、有“下发设置”权限的人能改', 'Only someone with “Store settings” over every store changes these'],
   'ls.st.new_store': ['新开的门店直接拿最后一次下发的设置。', 'A store that opens gets the last hand-down.'],
   'ls.e.HQ_SETTING': ['总部锁定了这一项，门店改不了', 'The head office locks this setting: the store cannot change it'],
+  'ls.e.THEME_PRESET_GONE': ['平台已经不提供这个配色了，请换一个配色', 'The platform no longer offers this colour scheme. Please pick another'],
   'ls.e.HQ_SETTINGS_EMPTY': ['还没有要下发的设置', 'There is nothing to hand down yet'],
   // the store's pages
   'ls.st.locked': ['总部锁定', 'Head office'],

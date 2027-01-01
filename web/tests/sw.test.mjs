@@ -74,12 +74,13 @@ function worker({ net, windows = [], putFails = false } = {}) {
   return { handlers, clients, shown, opened, acts, html, store }
 }
 
-// dispatch a fetch: the answer, or undefined when the worker leaves it alone
-async function go(w, path, mode = 'navigate', clientId = '') {
+// dispatch a fetch: the answer, or undefined when the worker leaves it alone;
+// becomes: the window the page being opened will be
+async function go(w, path, mode = 'navigate', clientId = '', becomes = '') {
   let answer
   const waits = []
   w.handlers.fetch({
-    request: { method: 'GET', url: ORIGIN + path, mode }, clientId,
+    request: { method: 'GET', url: ORIGIN + path, mode }, clientId, resultingClientId: becomes,
     respondWith(p) { answer = p },
     waitUntil(p) { waits.push(p) },
   })
@@ -89,6 +90,7 @@ async function go(w, path, mode = 'navigate', clientId = '') {
 }
 
 const page = body => new Response(`<!doctype html><html><body>${body}</body></html>`, { headers: { 'content-type': 'text/html; charset=utf-8' } })
+const CORE_LINK = '<link rel="modulepreload" href="/assets/core.js">'
 const APP = '<div id="app"></div><script src="/assets/index-1.js"></script>'
 
 test('X1-3: a page of its own (/terms.html) does not take the place of the saved app', async () => {
@@ -139,11 +141,13 @@ test('X1-5: without signal the saved page', async () => {
 // one beside an older saved page
 test('SD3: core.js from the network first; without signal the one the saved page came with', async () => {
   let online = true, n = 1
-  const net = p => { if (!online) throw new TypeError('offline'); return p.startsWith('/assets/') ? new Response('core ' + n, { headers: { 'content-type': 'text/javascript' } }) : page(APP) }
+  const net = p => { if (!online) throw new TypeError('offline'); return p.startsWith('/assets/') ? new Response('core ' + n, { headers: { 'content-type': 'text/javascript' } }) : page(APP + CORE_LINK) }
   const w = worker({ net, windows: [{ path: '/th/work' }, { path: '/me' }, { path: '/merchant/orders' }] })
   const core = async who => (await go(w, '/assets/core.js', 'cors', who)).text()
+  await go(w, '/th/work', 'navigate', '', 'c0')
   assert.equal(await core('c0'), 'core 1')
   n = 2
+  await go(w, '/me', 'navigate', '', 'c1')
   assert.equal(await core('c1'), 'core 2', 'the new build at once')
   n = 3
   assert.equal(await core('c2'), 'core 3')
@@ -156,6 +160,41 @@ test('SD3: core.js from the network first; without signal the one the saved page
   assert.equal(await (await go(w, '/assets/a-12345678.js', 'cors')).text(), 'core 3')
   n = 4
   assert.equal(await (await go(w, '/assets/a-12345678.js', 'cors')).text(), 'core 3')
+})
+
+// review 1184f67 X1-3: the address of a store that is gone answers 404 with
+// the app's page, which is not kept: nor is its core.js, of a newer build
+test('R14 X1-3: a page and its core.js are kept together', async () => {
+  let online = true, n = 1, gone = false
+  const net = p => {
+    if (!online) throw new TypeError('offline')
+    if (p.startsWith('/assets/')) return new Response('core ' + n, { headers: { 'content-type': 'text/javascript' } })
+    const html = `<!doctype html><html><body>${APP}${CORE_LINK} build ${n}</body></html>`
+    return new Response(html, { status: gone ? 404 : 200, headers: { 'content-type': 'text/html; charset=utf-8' } })
+  }
+  for (const ids of [['c0', 'c1', 'c2'], ['', '', '']]) { // a browser that does not say which window it will be
+    online = true; n = 1; gone = false
+    const w = worker({ net, windows: [{ path: '/' }, { path: '/s/gone' }, { path: '/me' }] })
+    const core = async who => (await go(w, '/assets/core.js', 'cors', who)).text()
+    const saved = async () => {
+      online = false
+      const was = [(await (await go(w, '/')).text()).match(/build \d/)[0], await core('c0')]
+      online = true
+      return was
+    }
+    await go(w, '/', 'navigate', '', ids[0])
+    assert.equal(await w.html('/__customer'), undefined, 'not before its core.js')
+    await core('c0')
+    assert.deepEqual(await saved(), ['build 1', 'core 1'])
+    n = 2; gone = true
+    await go(w, '/s/gone', 'navigate', '', ids[1])
+    assert.equal(await core('c1'), 'core 2', 'the page itself has the new one')
+    assert.deepEqual(await saved(), ['build 1', 'core 1'])
+    gone = false
+    await go(w, '/me', 'navigate', '', ids[2])
+    await core('c2')
+    assert.deepEqual(await saved(), ['build 2', 'core 2'])
+  }
 })
 
 test('X1-10: a reminder whose JSON is not an object still shows', async () => {

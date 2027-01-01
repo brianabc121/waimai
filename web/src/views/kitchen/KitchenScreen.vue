@@ -117,7 +117,8 @@ function show(list: Order[], b: Board) {
 // it is read as the screen opens, after a line cut, when a hint was missed
 // and every five minutes (docs/MERCHANT_PERF_DESIGN.md SD14)
 async function loadSome(ids: number[]) {
-  const b = await get<Board>(`/kitchen/branches/${bid}/board?ids=${ids.join(',')}`)
+  const riders = orders.value.some(o => o.delivery?.rider_id) ? '&riders=1' : ''
+  const b = await get<Board>(`/kitchen/branches/${bid}/board?ids=${ids.join(',')}${riders}`)
   show(mergeOrders(orders.value, ids, b.orders, o => o.accepted_at), b)
 }
 const { online, lastSync, error: syncError, refreshNow } = useLive(() => bid && !blocked.value ? `/merchant/branches/${bid}/events` : null, async () => {

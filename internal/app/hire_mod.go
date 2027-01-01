@@ -791,8 +791,6 @@ func (a *App) HireSweep(ctx context.Context) (int, error) {
 	if err != nil {
 		return n, err
 	}
-	if len(ended) > 0 {
-	}
 	return n + gone, nil
 }
 

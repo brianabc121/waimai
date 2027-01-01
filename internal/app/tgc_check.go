@@ -395,7 +395,7 @@ func checkTgcClicks(ctx context.Context, q Querier) ([]string, error) {
 		if err := r.Scan(&id, &price, &booked, &bj, &n, &back); err != nil {
 			return err
 		}
-		fail("W81 click %d of %d (booked %v) given back: its journal %v, %d tgc_click_back of %d", id, price, booked, bj, n, back)
+		fail("W81 click %d of %d (booked %v) given back: its journal %v, %d tgc_click_back of %d", id, price, booked, ptrOr(bj), n, back)
 		return nil
 	})
 	if err != nil {
