@@ -24,6 +24,7 @@
 - 外卖平台推单（`/platform/v1`）里由商家自己配送的单（`delivery.by = store`，`internal/app/platform_push.go`；规则 KF8、KF9，docs/PLATFORM_ORDER_CHANGES_DESIGN.md 第 5 节）：平台单从此可以有配送费；平台中途改这张单的地址和配送费（`PATCH /platform/v1/orders/{no}/delivery`，`internal/app/platform_push_edit.go`；规则 KF11，方案第 6 节）；平台中途改整张单（`PUT /platform/v1/orders/{no}`，`internal/app/platform_push_replace.go`；规则 KF10、KF13，方案第 7.1、7.2 节）和平台补款（`POST …/adjustments` 的 `kind = credit`，表 `platform_credits`；规则 KF12，方案第 7.3 节）
 - 商家拼单（`internal/app/group_runs.go`、`group_runs_order.go`、`group_runs_clock.go`、`group_runs_pay.go`；第 2.2q 节）：每人一张普通预约单，只换配送费和起送，到点一起接单或一起拒单；必须先付款的只管怎么付（收款码转账、余额够自动扣），不改金额
 - 等级券（docs/USER_LEVEL_DESIGN.md 第 8.2 节，`internal/app/levels_coupons.go`；规则 D17）：平台券的新来源（升级券、每月券），可以带门槛；用券怎么算一行不改，但谁拿到券、面额和门槛、冻结时作废都算“券”的改动
+- 进阶功能里动钱的开关（docs/MERCHANT_FEATURES_DESIGN.md 第 16 节、GJ6、GJ7；`internal/app/features_money.go`）：开关本身不改任何算法，但关掉“优惠活动和券”“商品营销”“拼单”前要先停掉进行中的，关掉以后新单按原价、老单和顾客手上的券照旧（样例 GJ-S1、GJ-S2，第 3 节第 192 格）
 - 任何直接改 `orders` 金额列、`order_items` 分摊列、`order_discounts`、`order_refunds`、`order_money_events` 的迁移或 SQL
 
 拿不准算不算，就当算。
@@ -812,7 +813,8 @@ R 这一组是最重要的：任何一条改金额的路径如果绕开了 `load
 | 189 | 跑腿带回时跑腿费改大，多的当天从钱箱付；两个柜台说的不一样不丢（规则 PS5、PS6、PS13，样例 PS-S21 v0.3，审查 1184f67 第 1 批）。都是 300.00 货到付款。N 交出付 90.00、收 210.00，带回时跑腿费 150.00 → 再付 60.00，店里给跑腿 360.00，钱箱合计 **−150.00**；再点一次不多付；跨天：交出那天 −90.00、带回那天 −60.00。P 交出没付、收 300.00，带回时付 90.00 → 钱箱合计 **−90.00**；P2 不说跑腿费 → 一分不多付，合计 0。Q 在路上没来取、跑腿费 120.00 → 再付 30.00，合计 **−120.00**。R 店已在 App 付 90.00 改 150.00 → 钱箱不动。S 接口交出只写了跑腿费 90.00、没说付没付，带回时没改 → 0；S2 改 150.00 → 合计 **−60.00**。跑腿费、谁付、链接不一样的再登记回 `COURIER_ALREADY`，只改骑手信息别的不动，弹窗上的跑腿费或谁付过期了回 `COURIER_CHANGED`，交出后再按别的数交回 `COURIER_HANDED`，都不动钱；送失败的单登记了新跑腿再关闭，跑腿一起取消、没有退钱；登记了跑腿的包裹不能再交末端快递（`HAS_COURIER`）；送失败统计只数真的拿走的。检查会报：再付的和改大的不一致、改大了没记再付。每步 `checked` | `internal/app/review_r14_b1_test.go`（`TestPricingSamplePSS21_CourierFeeMore`、`…FeeMoreNextDay`、`TestCourierFeeMoreCheckReports`、`TestCourierSaidAgain`、`TestReviewR14B1ClosedWithACourierBooked`、`TestReviewR14B1ShipmentWithACourierBooked`）、`TestPricingCheckSamples`（PS-S21 v0.3）；页面 `web/tests/courierpickup.test.mjs`、e2e `courier_sheet.cjs` |
 | 190 | 库存单撤销以后用原来的键再交（规则 KC2、KC14，样例 KC-S40，审查 1184f67 F05a…-4）：报损 2,000 ml、190.00 撤销以后原样再交 → 说那张撤销了，账面仍 10,000 ml、**950.00**；换新键 → 8,000 ml、**760.00**。入库单更正过两次，原来的键再交 → 点名现在算数的那张。拼单订单的转账还没核对不能删（`ORDER_DELETE`、`transfer`）：255.00 确认到账以后是要退给顾客的，删了列表里就看不到 | `TestStockSampleKCS40_SentAgainAfterVoided`、`TestReviewR14B1NotDeletedWithATransferWaiting` |
 | 191 | 派给骑手的单，门口要收挪到右栏，钱不动（规则 PS1，样例 PS-S22，docs/RIDER_VERIFY_DESIGN.md 第 2、5、6 节）：E 300.00、G 300.00 货到付款、H 256.00 GCash 付清，都打包好 → 中栏 600.00、右栏 0；E、H 派给 Jun → 中栏 **300.00**、右栏 **300.00**（已付的 H 是 0），E 未付，营业额、柜台现金、钱箱应有、Jun 手里都不变；Jun 输对 E 的后 3 位出发 → 两个合计和钱都不变；撤回出发 → 不变；撤回派单 → 600.00、0；关掉“出发前核对订单号”，E 派给 Jun 就是出发 → 300.00、300.00；送达收 **300.00** → 右栏 0，营业额 **+300.00**，Jun 手里 300.00 | `TestPricingSamplePSS22_GivenGoesRight`、`TestRiderVerifyBoardSums`（真库） |
-| 192 | 推广计划当天停了以后调高每天最多，只按在投的出价看够不够付一次（规则 TG40，审查 1184f67 B50a…-4，TG-S34）：没通过的词出 ₱50.00 不算，₱102.00 就接着投，不用等到 ₱149.00。不改订单金额，已经收的点击不变 | `TestR14TgDayGoesOnByTheBidsShown` |
+| 192 | 进阶功能“优惠活动和券”“商品营销”“拼单”关掉（规则 GJ6、GJ7，样例 GJ-S1、GJ-S2，docs/MERCHANT_FEATURES_DESIGN.md 第 16 节）：有进行中的商品营销（第二件半价）时关不掉（`FEATURE_IN_USE`，列出“第二件半价”）；四杯茶 **254.63**；停掉再关 → 新单四杯茶 **335.78**，老单还是 254.63；不能新建、不能重新开始商品营销（`FEATURE_OFF`），满减照常能建。有进行中的满减和还在发的店铺领券时关不掉“优惠活动和券”；都停了再关 → 顾客手上没过期的满 100 减 20 店铺券照常抵，鸡 169.00 付 **186.42**，券变成已用；不能再建满减。有在接单的拼单时关不掉“拼单” | `TestPricingSampleGJS1_ItemPromosOff`、`TestPricingSampleGJS2_PromosOffCouponKept`、`TestFeatureGroupRunsOff`；httpapi `TestFeatureOffOverHTTP` |
+| 193 | 推广计划当天停了以后调高每天最多，只按在投的出价看够不够付一次（规则 TG40，审查 1184f67 B50a…-4，TG-S34）：没通过的词出 ₱50.00 不算，₱102.00 就接着投，不用等到 ₱149.00。不改订单金额，已经收的点击不变 | `TestR14TgDayGoesOnByTheBidsShown` |
 
 ---
 
@@ -4058,7 +4060,7 @@ brian 2026-12-28 定：没核对面额表也能存。ZL-S1 的店，把菲律宾
   - 调到 ₱20.40：20.40 ≤ 20.40，接着推。₱0.62 收 → **₱20.22**；再来 ₱0.50 → 20.72 > 20.40，不收、又停。
   - 整点记一张 `tgc_charge` 20.22：个人推广金 200.00 − 20.22 = **₱179.78**。
 
-### TG-S34 没通过的词不算在投的出价（规则 TG40；审查 R14 B50a…-4，真库测试 `TestR14TgDayGoesOnByTheBidsShown`，第 3 节第 192 格）
+### TG-S34 没通过的词不算在投的出价（规则 TG40；审查 R14 B50a…-4，真库测试 `TestR14TgDayGoesOnByTheBidsShown`，第 3 节第 193 格）
 
 每天最多 ₱100.00，附近 ₱3.00，搜索词 ₱50.00 被平台拒了（不投）。每次点击都按 ₱3.00 收。
 
@@ -4109,6 +4111,23 @@ brian 2026-12-28 定：没核对面额表也能存。ZL-S1 的店，把菲律宾
 - 对得上：635 + 138 + 30（三份包装费）− 50 − 20 − 15 = 718；718 + 15 = 733
 - Excel 自己把 4 行加起来，也是这些数；汇总：完成 3、取消 1、商家承担 70.00、平台承担 15.00、实付 718.00、应收 733.00
 - 只看用了券的：1 单，实付 104.00、应收 119.00；没有优惠的：2 单里完成 1 单，217.00；有活动的：397.00
+
+### GJ-S1 商品营销停了再关，新单按原价（`TestPricingCheckSamples`、真库测试 `TestPricingSampleGJS1_ItemPromosOff`，规则 GJ6、GJ7；docs/MERCHANT_FEATURES_DESIGN.md 第 16 节）
+
+自取，税 12%（不含），服务费 5%，包装费 10.00；茶 69.00，商品营销“第二件半价”。
+
+- 四杯茶 276.00，第 2、4 杯各减 34.50：商品 **207.00**；服务费 207.00 × 5% = **10.35**；税 (207.00 + 10.00 + 10.35) × 12% = 27.282 → **27.28**（按 217.35 / 10.00 分：26.0801 / 1.1999 → 26.08 + 1.19，剩 1 分给包装费：26.08 / 1.20）；应付 **254.63**
+- 这时关“商品营销”：拒绝（`FEATURE_IN_USE`，列出“第二件半价”），应付不变
+- 停掉活动再关：同样四杯茶 276.00，服务费 **13.80**，税 299.80 × 12% = 35.976 → **35.98**（34.7799 / 1.2001 → 34.77 + 1.20，剩 1 分给茶：34.78 / 1.20）；应付 **335.78**
+- 关之前那张单还是 **254.63**；不能新建、不能重新开始商品营销（`FEATURE_OFF`）
+
+### GJ-S2 关掉优惠活动和券，顾客手上的店铺券照常用（`TestPricingCheckSamples`、真库测试 `TestPricingSampleGJS2_PromosOffCouponKept`，规则 GJ6、GJ7）
+
+同上的店；顾客在店铺页领了一张“满 100 减 20”店铺券，店里还有“满 300 减 30”在进行。
+
+- 关“优惠活动和券”：拒绝（`FEATURE_IN_USE`，列出满减和还在发的店铺领券）；结束满减、停发领券后再关
+- 鸡 169.00 用那张券：商品 **149.00**；服务费 **7.45**；税 (149.00 + 10.00 + 7.45) × 12% = 19.974 → **19.97**（18.7702 / 1.1998 → 18.77 + 1.19，剩 1 分给包装费：18.77 / 1.20）；应付 **186.42**；券变成已用
+- 不能新建满减、不能重新开始结束了的（`FEATURE_OFF`）；商品营销是另一项，照常能建
 
 ## 5. 改动流程（每个涉及金额的 PR 都要做）
 

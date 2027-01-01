@@ -43,6 +43,12 @@ var featureSegs = map[string]string{
 	"card-sends": "card_sends", "card-picks": "card_sends", "card-recipients": "card_sends",
 	"groups": "groups", "group-bans": "groups", "group-codes": "groups", "group-gift": "groups",
 	"group-perks": "groups", "group-receipt": "groups", "group-schedules": "groups", "group-stats": "groups",
+	// 优惠活动和券: the coupons of the page (its promotions share their
+	// address with 商品营销's, and are held by their kind, promoFeatureHeld)
+	"coupons": "promos",
+	// 拼单
+	"group-runs": "group_runs", "run-codes": "group_runs", "run-goods": "group_runs", "run-places": "group_runs",
+	"run-code-receipt": "group_runs",
 	// 广场
 	"posts": "posts", "post-actions": "posts", "post-comments": "posts", "post-nudge": "posts",
 	"post-seen": "posts", "post-videos": "posts", "post-write": "posts", "fans": "posts", "follow-gift": "posts",
@@ -59,16 +65,16 @@ var featureSegs = map[string]string{
 
 // basicSegs are the parts of the back office every store has: 普通版, and
 // what the features of the second batch use until they are switched too
-// (those that move money: 充值送, 次卡, 店铺余额, 商品营销, 优惠, 接龙, 推广,
-// 申请审批, 班次, 提成). Some are a feature's page but written from a basic
-// one as well: 会员 (外卖下单 adds and changes members), 骑手 (the riders'
-// bar over the orders).
+// (those that move money: 充值送, 次卡, 店铺余额, 推广, 申请审批, 班次, 提成).
+// Some are a feature's page but written from a basic one as well: 会员
+// (外卖下单 adds and changes members), 骑手 (the riders' bar over the
+// orders); promotions are 优惠's and 商品营销's both, held by their kind.
 var basicSegs = []string{
 	"action-files", "address-hints", "address-parse", "approvals", "approvers", "badges", "bills", "booking-setup",
 	"booking-trust", "cash-collections", "categories", "chat-auto-reply", "chat-cards", "chat-location", "chat-order",
-	"chat-quick-replies", "chat-setup", "chat-unfurl", "chats", "classes", "commission", "coupons", "credit", "credit-code",
+	"chat-quick-replies", "chat-setup", "chat-unfurl", "chats", "classes", "commission", "credit", "credit-code",
 	"credit-limits", "customer-auto", "customer-balance", "customer-card", "desk-zones", "dine-desk",
-	"discipline-settings", "events", "facts", "features", "fees", "good-names", "group-runs", "help", "home-day",
+	"discipline-settings", "events", "facts", "features", "fees", "good-names", "help", "home-day",
 	"home-help", "hq-settings", "im", "image-imports", "images", "imports", "items", "leave", "leave-adjust",
 	"leave-types", "licences", "location", "mall", "marketing", "member-list", "members", "membership", "menu",
 	"menu-imports", "menu-langs", "menu-order", "modes", "onboarding", "open", "open-ordering", "option-template-order",
@@ -76,7 +82,7 @@ var basicSegs = []string{
 	"pay-codes", "pay-files", "pay-options", "pay-settings", "payroll", "phone-account", "pictures", "post-names",
 	"prep", "presence", "profile-cards", "profile-forms", "promotion-trial", "promotions", "receipts", "reconcile",
 	"record-photos", "reports", "request-files", "request-settings", "requests", "restore", "riders", "rooms",
-	"run-code-receipt", "run-codes", "run-goods", "run-places", "service-board", "service-desk", "service-estimate",
+	"service-board", "service-desk", "service-estimate",
 	"service-examples", "service-locks", "service-orders", "service-records", "service-slots", "service-staff",
 	"service-staff-order", "settings", "settlements", "setup", "shift-count", "shift-report", "site", "staff",
 	"staff-actions", "staff-ledger", "staff-levels", "staff-money", "staff-orders", "staff-quotes", "stickers",
@@ -89,9 +95,19 @@ var basicSegs = []string{
 // feature's (the key of one with 开放接口 off is gone already, GJ6).
 const openStore = "/open/v1/stores/:store/"
 
+// featureKept are the writes of a feature's pages that settle what was
+// done while it was on, and stay when it is off (GJ7): money the customers
+// paid for a group order is still taken or given back.
+var featureKept = []string{
+	"POST " + bo + "group-runs/:id/cancel", "POST " + bo + "group-runs/:id/orders/:oid/pay",
+}
+
 // routeFeature is the feature whose pages make the writes of a route, ""
 // for the basics.
-func routeFeature(route string) string {
+func routeFeature(method, route string) string {
+	if slices.Contains(featureKept, method+" "+route) {
+		return ""
+	}
 	if rest, ok := strings.CutPrefix(route, bo); ok {
 		seg, _, _ := strings.Cut(rest, "/")
 		return featureSegs[seg]
@@ -109,7 +125,7 @@ func featureHeld(c *gin.Context, u *app.User, branchID int64) error {
 	if !writes(c) {
 		return nil
 	}
-	if key := routeFeature(c.FullPath()); key != "" && u.FeatureOff(branchID, key) {
+	if key := routeFeature(c.Request.Method, c.FullPath()); key != "" && u.FeatureOff(branchID, key) {
 		return app.ErrFeatureOff(key)
 	}
 	return nil

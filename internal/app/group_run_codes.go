@@ -165,7 +165,9 @@ func (a *App) RunCodeReceipt(ctx context.Context, branchID, brandID int64) (*Run
 	}
 	var on bool
 	var code *string
-	if err := a.DB.QueryRow(ctx, `SELECT run_code_receipt, run_code FROM brands WHERE id=$1`, br.ID).Scan(&on, &code); err != nil {
+	// 拼单 turned off, the receipt has no code of it (GJ5)
+	if err := a.DB.QueryRow(ctx, `SELECT run_code_receipt AND feature_on(branch_id, 'group_runs'), run_code FROM brands WHERE id=$1`,
+		br.ID).Scan(&on, &code); err != nil {
 		return nil, err
 	}
 	if !on || code == nil || br.Status != "active" || !br.Delivery {

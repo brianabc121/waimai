@@ -29,10 +29,10 @@ func TestFeaturesOfASignedUpStore(t *testing.T) {
 	out := signup(t, signupInput(signupPhone()))
 	bid, owner := out.BranchID, out.User
 	// a tea shop that delivers: 7 of 点单和订单, 5 of 配送, 6 of 员工 (申请审批、
-	// 班次 come later, 业绩提成 is a service store's), 库存, 3 of 会员和营销
-	// (the rest touch money), 5 of 广场, 5 of 店铺和接入
+	// 班次 come later, 业绩提成 is a service store's), 库存, 6 of 会员和营销
+	// (充值送、次卡、店铺余额、推广 come later), 5 of 广场, 5 of 店铺和接入
 	// 消息助手 only while the platform's switch is on (F34)
-	all := 32 - len(a.FeatureHidden())
+	all := 35 - len(a.FeatureHidden())
 	f, err := a.FeaturesOf(ctx, bid)
 	noErr(t, err)
 	if f.Total != all || f.On != 0 || len(f.Log) != 0 {
@@ -41,7 +41,7 @@ func TestFeaturesOfASignedUpStore(t *testing.T) {
 	if !slices.Equal(f.Groups, []string{"order", "delivery", "staff", "stock", "members", "plaza", "store"}) {
 		t.Fatalf("groups %v", f.Groups)
 	}
-	for _, k := range []string{"promos", "stored", "requests", "work_shifts", "commission", "packs"} {
+	for _, k := range []string{"stored", "requests", "work_shifts", "commission", "packs"} {
 		if slices.ContainsFunc(f.Features, func(s app.FeatureState) bool { return s.Key == k }) {
 			t.Fatalf("%s is on the page", k)
 		}
@@ -136,7 +136,7 @@ func TestFeaturesOfAStoreMadeBefore(t *testing.T) {
 	owner := hireOwner(t, s)
 	f, err := a.FeaturesOf(ctx, s.branchID)
 	noErr(t, err)
-	all := 32 - len(a.FeatureHidden())
+	all := 35 - len(a.FeatureHidden())
 	if f.Total != all || f.On != all-3 {
 		t.Fatalf("%d of %d on", f.On, f.Total)
 	}

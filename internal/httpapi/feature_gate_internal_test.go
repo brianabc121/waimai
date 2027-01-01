@@ -64,13 +64,30 @@ func TestFeatureRoutesSorted(t *testing.T) {
 		}
 	}
 	// the stable API's 库存 is held too, its other writes are the basics'
-	if got := routeFeature("/open/v1/stores/:store/stock/receipts"); got != "stock" {
+	if got := routeFeature("POST", "/open/v1/stores/:store/stock/receipts"); got != "stock" {
 		t.Errorf("open stock: %q", got)
 	}
-	if got := routeFeature("/open/v1/stores/:store/members"); got != "" {
+	if got := routeFeature("POST", "/open/v1/stores/:store/members"); got != "" {
 		t.Errorf("open members: %q", got)
 	}
-	if got := routeFeature(bo + "features/:key"); got != "" {
+	if got := routeFeature("POST", bo+"features/:key"); got != "" {
 		t.Errorf("the switch itself: %q", got)
+	}
+	// what settles the money of before stays (GJ7), and is a route there is
+	routes := map[string]bool{}
+	for _, r := range s.Router().Routes() {
+		routes[r.Method+" "+r.Path] = true
+	}
+	for _, k := range featureKept {
+		if !routes[k] {
+			t.Errorf("featureKept: no route %s", k)
+		}
+		method, route, _ := strings.Cut(k, " ")
+		if got := routeFeature(method, route); got != "" {
+			t.Errorf("kept %s: %q", k, got)
+		}
+	}
+	if got := routeFeature("POST", bo+"group-runs/:id/close"); got != "group_runs" {
+		t.Errorf("a group order closed now: %q", got)
 	}
 }
