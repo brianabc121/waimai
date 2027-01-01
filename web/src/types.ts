@@ -806,7 +806,12 @@ export interface BranchRole { branch_id: number; branch_name: string; slug: stri
   // the store's 进阶功能 (docs/MERCHANT_FEATURES_DESIGN.md §14, features.ts): off, the ones it has that are off;
   // none, the ones this kind of store does not have; fresh, turned on in the last 7 days; none at all for one
   // that only hires or lists homes (GJ20)
-  features?: { off: string[]; none: string[]; fresh: string[]; kept?: string[]; on: number; total: number } }
+  features?: { off: string[]; none: string[]; fresh: string[]; kept?: string[]; on: number; total: number
+    // today's suggestion to tell the owner once on its page, or none worked out yet (§8.1, GJ9)
+    tip?: FeatureTip | null; tip_due?: boolean } }
+// FeatureTip is the system's one suggestion of the day (docs/MERCHANT_FEATURES_DESIGN.md §8.1)
+// (why: which reason, gjt.w.<why>; nums: its numbers)
+export interface FeatureTip { feature: string; why: string; nums: number[]; page: string; page_seen?: boolean }
 // A brand of a store (docs/MULTI_BRAND_DESIGN.md).
 export interface BrandRef { id: number; name: string; code: string; color: string; is_main: boolean; dine_in: boolean; delivery: boolean; active: boolean }
 export interface Brand { id: number; branch_id: number; name: string; name_en: string; code: string; store_no: number; slug: string; dine_in: boolean; delivery: boolean; is_main: boolean; color: string; open_time: string; close_time: string; paused: boolean; mall_visible: boolean; status: 'active' | 'disabled'; sort: number; own_menu?: boolean; logo_url?: string; cover_url?: string; intro?: string; today?: { orders: number; total: number }

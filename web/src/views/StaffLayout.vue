@@ -12,7 +12,8 @@ import { locale, setLocale, t } from '../i18n'
 import { can, currentRole, hqOfStore, logout, openHQ, reloadUser, sellsGoods, sellsParcel, sellsServices, session, setAdminView } from '../session'
 import { pagePerms } from '../perms'
 import { hireOnly as hireOnlyNow, hireOnlyPage, homesOnly as homesOnlyNow, homesOnlyPage, parcelOnly, storeShows } from '../help/reach'
-import { featureFresh, featureKept, featureLink, featureOn, featureSeen, pageFeature, pagesOff } from '../features'
+import { featureFresh, featureKept, featureLink, featureOn, featureSeen, featureTipHere, pageFeature, pagesOff } from '../features'
+import type { FeatureTip } from '../types'
 import HelperNav from '../help/HelperNav.vue'
 import HelperAsk from '../help/HelperAsk.vue'
 import { isDesk } from '../help/side'
@@ -34,6 +35,7 @@ import { keepGet } from '../keep'
 
 const ApprovePinDialog = defineAsyncComponent(() => import('./ApprovePinDialog.vue'))
 const GuideTips = defineAsyncComponent(() => import('./start/GuideTips.vue'))
+const FeatureTipBar = defineAsyncComponent(() => import('./features/FeatureTip.vue'))
 const PhoneBindDialog = defineAsyncComponent(() => import('./prep/PhoneBindDialog.vue'))
 const ShiftCountSheet = defineAsyncComponent(() => import('./ShiftCountSheet.vue'))
 const TwoStepDialog = defineAsyncComponent(() => import('./TwoStepDialog.vue'))
@@ -286,6 +288,17 @@ const officePage = computed(() => route.path === '/merchant' || route.path.start
 // in the menu while the store gets ready and for a month after opening, then
 // under the settings; kept fresh as the owner goes from page to page
 const owner = computed(() => role.value === 'owner' && !viewing.value)
+// 系统建议 (docs/MERCHANT_FEATURES_DESIGN.md §8.1, GJ9): none worked out for
+// the store today, the owner's back office asks once; the one to tell is
+// shown on its page (全部订单、商品、员工)
+watch(() => owner.value && !!currentRole()?.features?.tip_due, async due => {
+  const f = currentRole()?.features, bid = session.branchId
+  if (!due || !f || !bid) return
+  f.tip_due = false
+  const r = await post<{ tip: FeatureTip | null }>(`/merchant/branches/${bid}/features/tip`).catch(() => null)
+  if (r?.tip && !r.tip.page_seen && session.branchId === bid) f.tip = r.tip
+}, { immediate: true })
+const tipHere = computed(() => owner.value ? featureTipHere(route.path) : null)
 const myGuide = computed(() => owner.value && guide.branch === session.branchId ? guide.info : null)
 const guidePinned = computed(() => !!myGuide.value?.pinned)
 // 员工 and 设置 fold like the groups above. Folded, 员工 carries the numbers of
@@ -600,6 +613,7 @@ const myHQ = computed(() => viewing.value ? null : hqOfStore())
         <div v-if="featKept" class="banner info no-print mb-banner" data-testid="feature-kept" :data-feature="featKept">
           <span class="grow">{{ t('gj.page_kept', { name: featureName(featKept) }) }}</span>
           <router-link v-if="owner" :to="featureLink(featKept)" class="small" data-testid="feature-kept-open">{{ t('gj.page_open') }} ›</router-link></div>
+        <FeatureTipBar v-if="tipHere" :key="tipHere.feature" :tip="tipHere" />
         <router-view :key="viewKey" />
       </template>
     </main>

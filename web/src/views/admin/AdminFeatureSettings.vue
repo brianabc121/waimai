@@ -87,9 +87,9 @@ const whyText = (s: PlatformFeatures['skipped'][number]) => s.why === 'needed'
       <table class="data gjp-table">
         <thead><tr><th>{{ t('gjp.c.feature') }}</th>
           <th v-for="k in p.kinds" :key="k" class="center">{{ t('gjp.c.new') }}<div class="small muted">{{ t('gjp.k.' + k) }}</div></th>
-          <th>{{ t('gjp.c.open') }}</th><th class="right">{{ t('gjp.c.use') }}</th><th class="right">{{ t('gjp.c.30') }}</th></tr></thead>
+          <th>{{ t('gjp.c.open') }}</th><th class="right">{{ t('gjp.c.use') }}</th><th class="right">{{ t('gjp.c.30') }}</th><th class="right">{{ t('gjp.c.tips') }}</th></tr></thead>
         <tbody v-for="x in groups" :key="x.g">
-          <tr class="gjp-g"><td :colspan="p.kinds.length + 4">{{ t('gj.g.' + x.g) }}</td></tr>
+          <tr class="gjp-g"><td :colspan="p.kinds.length + 5">{{ t('gj.g.' + x.g) }}</td></tr>
           <tr v-for="f in x.list" :key="f.key" data-testid="gjp-row" :data-key="f.key" :data-open="lines[f.key].open">
             <td><b>{{ featureName(f.key) }}</b> <span v-if="f.money" class="tag">{{ t('gjp.money') }}</span>
               <div v-if="f.gone" class="small muted">{{ t('gjp.gone') }}</div>
@@ -103,6 +103,7 @@ const whyText = (s: PlatformFeatures['skipped'][number]) => s.why === 'needed'
             </select></td>
             <td class="right num" data-testid="gjp-use">{{ t('gjp.use', { n: f.on, m: f.stores }) }}</td>
             <td class="right num small" data-testid="gjp-30">{{ t('gjp.30', { a: f.opened_30, b: f.closed_30 }) }}</td>
+            <td class="right num small" data-testid="gjp-tips">{{ t('gjp.tips', { a: f.tips_30, b: f.looks_30, c: f.nos_30 }) }}</td>
           </tr>
         </tbody>
       </table>

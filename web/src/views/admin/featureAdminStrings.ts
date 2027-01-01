@@ -8,6 +8,8 @@ extend({
     'New stores start with the basics. Tick what a new store of each kind opens with. A feature not offered is not on the Advanced features page of a store that does not have it, and cannot be turned on. Changes apply at once and are recorded.'],
   'gjp.c.feature': ['功能', 'Feature'], 'gjp.c.new': ['新店默认打开', 'New stores open with'], 'gjp.c.open': ['开放', 'Offered'],
   'gjp.c.use': ['在用', 'In use'], 'gjp.c.30': ['最近 30 天', 'Last 30 days'],
+  'gjp.c.tips': ['30 天系统建议', 'Suggested (30 days)'],
+  'gjp.tips': ['建议 {a} · 看看 {b} · 不用了 {c}', '{a} · looked {b} · no {c}'],
   'gjp.k.goods': ['卖商品', 'Goods'], 'gjp.k.services': ['卖服务', 'Services'], 'gjp.k.parcel': ['集运', 'Parcels'],
   'gjp.o.open': ['开放', 'Offered'], 'gjp.o.keep': ['不开放：已打开的店照常用', 'Not offered: stores that have it keep it'],
   'gjp.o.off': ['不开放：已打开的店一起关掉', 'Not offered: turned off for stores that have it'],
