@@ -24,7 +24,10 @@ const tid = (id) => `[data-testid=${id}]`
 const wait = (ms) => new Promise(r => setTimeout(r, ms))
 const stamp = Date.now() % 1e6
 const MAKATI = { latitude: 14.5547, longitude: 121.0244 }
-const wanted = /favicon|Failed to load resource|net::ERR|dynamically imported module/
+// the last one: a file held back here (ypChat-) that Chrome then keeps as
+// failed; the chat's page is loaded again for it (src/stale.ts), and the
+// router says what it did not get before the page goes
+const wanted = /favicon|Failed to load resource|net::ERR|dynamically imported module|Couldn't resolve component "default" at "\/me\/yp-chats/
 async function open(viewport = { width: 1440, height: 900 }) {
   // no worker of the site between the page and the net: what is held back here is
   const ctx = await browser.newContext({ viewport, locale: 'zh-CN', timezoneId: 'Asia/Manila', serviceWorkers: 'block', geolocation: MAKATI, permissions: ['geolocation'] })
