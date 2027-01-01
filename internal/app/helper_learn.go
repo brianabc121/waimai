@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -463,6 +464,40 @@ func (a *App) helperAnyName(ctx context.Context, phrase string) (bool, error) {
 		OR EXISTS (SELECT 1 FROM menu_categories WHERE lower(name) = lower($1))
 		OR EXISTS (SELECT 1 FROM menu_items WHERE lower(name) = lower($1) OR lower(name_en) = lower($1))`, phrase).Scan(&yes)
 	return yes, err
+}
+
+// helperMayKeep is the check of a phrase before it is kept as experience or
+// a test sentence (ZS66): its form, whether it is just a name somebody gave
+// something (a customer's: a store's own names are off already), and the
+// banned words (review 1184f67 B57c-14).
+func (a *App) helperMayKeep(ctx context.Context, side, phrase string) (bool, error) {
+	if help.PhraseWhy(phrase) != "" || helperBanned(phrase) != "" {
+		return false, nil
+	}
+	if side != "customer" {
+		return true, nil
+	}
+	yes, err := a.helperAnyName(ctx, phrase)
+	return !yes, err
+}
+
+// helperNamesIn are the names of stores and brands in a text, the longest
+// first: a name in Latin letters as a word of its own, others of two
+// characters or more.
+func (a *App) helperNamesIn(ctx context.Context, text string) ([]string, error) {
+	rows, err := a.DB.Query(ctx, `SELECT n FROM (SELECT name AS n FROM merchants UNION SELECT name FROM branches UNION SELECT name_en FROM branches
+			UNION SELECT name FROM brands UNION SELECT name_en FROM brands UNION SELECT name FROM chain_brands) x
+		WHERE length(n) >= 2 AND strpos(lower($1), lower(n)) > 0 ORDER BY length(n) DESC, n`, text)
+	if err != nil {
+		return nil, err
+	}
+	all, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	return slices.DeleteFunc(all, func(n string) bool {
+		if !listLatin(strings.ToLower(n)) {
+			return false
+		}
+		return len(n) < 3 || !regexp.MustCompile(`(?i)\b`+regexp.QuoteMeta(n)+`\b`).MatchString(text)
+	}), err
 }
 
 // helperBanned says what a phrase is that may not be learned (ZS66): of the
@@ -1085,10 +1120,17 @@ func (l *learner) orders(ctx context.Context, sigs []learnSig) error {
 		if w := help.PhraseWhy(k.phrase); w != "" {
 			ch.Phrase = w
 		}
+		if k.side == "customer" {
+			if yes, err := l.a.helperAnyName(ctx, k.phrase); err != nil {
+				return err
+			} else if yes {
+				ch.Name = "name"
+			}
+		}
 		if w := helperBanned(k.phrase); w != "" {
 			ch.Banned = w
 		}
-		hold := firstNot(ch.People, ch.Phrase, ch.Banned)
+		hold := firstNot(ch.People, ch.Phrase, ch.Name, ch.Banned)
 		if hold == "" {
 			tr := l.tryOf(k.side)
 			o := &help.Order{Lang: k.lang, Phrase: k.phrase, Entries: order}
@@ -1640,10 +1682,12 @@ func (a *App) helperLearnExp(ctx context.Context, sigs []learnSig, run *HelperLe
 	ov := a.helperOverlay(ctx)
 	for k, vs := range groups {
 		c := help.CountVoices(vs)
-		if c.Strong == 0 || c.Against*3 >= c.For || c.New == c.For || help.PhraseWhy(k.phrase) != "" || helperBanned(k.phrase) != "" {
+		if c.Strong == 0 || c.Against*3 >= c.For || c.New == c.For || !helperLeadsOK(ov, k.side, k.phrase, k.entry) {
 			continue
 		}
-		if !helperLeadsOK(ov, k.side, k.phrase, k.entry) {
+		if ok, err := a.helperMayKeep(ctx, k.side, k.phrase); err != nil {
+			return err
+		} else if !ok {
 			continue
 		}
 		tag, err := a.DB.Exec(ctx, `INSERT INTO helper_exp (side, lang, phrase, entry_id, strength) VALUES ($1, $2, $3, $4, $5)
@@ -1680,10 +1724,12 @@ func (a *App) helperLearnTests(ctx context.Context, sigs []learnSig, run *Helper
 	ov := a.helperOverlay(ctx)
 	for k, vs := range groups {
 		c := help.CountVoices(vs)
-		if c.Against > 0 || !(c.Support || c.Strong >= 2) || help.PhraseWhy(k.phrase) != "" {
+		if c.Against > 0 || !(c.Support || c.Strong >= 2) || !helperLeadsOK(ov, k.side, k.phrase, k.entry) {
 			continue
 		}
-		if !helperLeadsOK(ov, k.side, k.phrase, k.entry) {
+		if ok, err := a.helperMayKeep(ctx, k.side, k.phrase); err != nil {
+			return err
+		} else if !ok {
 			continue
 		}
 		src := "strong"

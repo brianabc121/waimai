@@ -81,6 +81,16 @@ func (a *App) BatchAssign(ctx context.Context, branchID int64, idemKey string, i
 	}
 	// handed over at once: the staff check the ticket of every bag first (§6.1)
 	if in.Handoff {
+		// this store's orders only, before a digit is looked at: the check
+		// told of another store's bags and wrote its tries there (review
+		// 1184f67 B37-2)
+		var mine int
+		if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM orders WHERE id = ANY($1) AND branch_id = $2`, ids, branchID).Scan(&mine); err != nil {
+			return nil, err
+		}
+		if mine != len(ids) {
+			return nil, ErrNotFound
+		}
 		checks := make([]checkPick, len(picks))
 		for i, p := range picks {
 			checks[i] = checkPick{OrderID: p.ID, Typed: p.CheckDigits}

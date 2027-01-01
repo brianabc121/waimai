@@ -7,6 +7,7 @@ import { extend, locale, pick, t } from './i18n'
 import { mapsKey, placeName } from './maps'
 import type { ChainRef } from './mallBrand'
 import { metresText } from './metres'
+import { onSignedOut } from './signedOut'
 
 export interface MallCategory { id: number; code: string; name: string; name_en: string; name_tr?: string; icon: string; sort: number; active: boolean }
 export interface MallBanner { id: number; title: string; title_en: string; subtitle: string; subtitle_en: string; title_tr?: string; subtitle_tr?: string; link_slug: string; link_url: string; image_url: string; sort: number; active: boolean }
@@ -72,6 +73,8 @@ export function setLoc(l: MallLoc | null) {
   // for this visit (review 5b80f72 F11a-11)
   try { if (l) localStorage.setItem(KEY, JSON.stringify(l)); else localStorage.removeItem(KEY) } catch { /* kept for this visit only */ }
 }
+// one of the customer's saved addresses goes with them (review 1184f67 F01-3)
+onSignedOut(who => { if (who === 'customer' && mall.loc?.source === 'address') setLoc(null) })
 // The spot a new address or a map should start from, if one is known.
 export const mallSpot = (): { lat: number; lng: number } | null => {
   const l = read()

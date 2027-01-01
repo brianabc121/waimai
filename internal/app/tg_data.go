@@ -265,20 +265,23 @@ func (a *App) tgData(ctx context.Context, sc tgScope, b *Branch, brandID int64, 
 	// click before it, of every channel and up to a day after the stretch,
 	// and only then are the rows of the stretch and the channel asked for
 	// kept: else an order would be given to an older click, and counted in
-	// two stretches (review bea0966 B50b-3)
+	// two stretches (review bea0966 B50b-3). So too of the stores a head
+	// office person looks after: an order is given to the last click of every
+	// store, and theirs are the orders of their stores that a click there
+	// brought (review 1184f67 B50a-1)
 	start := time.Date(f.Year(), f.Month(), f.Day(), 0, 0, 0, 0, loc)
 	end := time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, loc).AddDate(0, 0, 1)
 	type click struct {
 		at time.Time
 		k  key
-		in bool // of the stretch, the channel, the brand asked for
+		in bool // of the stretch, the channel, the brand, the stores asked for
 	}
-	in := `c.day BETWEEN $2::date AND $3::date AND c.currency = $4 AND ($5 = '' OR c.channel = $5) AND ` + brand
+	in := `c.day BETWEEN $2::date AND $3::date AND c.currency = $4 AND ($5 = '' OR c.channel = $5) AND ` + brand + sc.stores("c")
 	clicks := map[string][]click{} // brand (a head office brand) and person → clicks, the oldest first
 	err = rowsEach(ctx, a.DB, `SELECT COALESCE(p.chain_brand_id, c.brand_id), c.viewer, c.created_at, c.day::text, c.kind, c.term, c.channel,
 			c.target_kind, COALESCE(c.target_id, 0), `+in+`
 		FROM tg_clicks c JOIN tg_plans p ON p.id = c.plan_id
-		WHERE `+sc.clicks(1)+` AND c.day BETWEEN $2::date AND $3::date + 1 AND c.viewer <> '' ORDER BY c.created_at, c.id`, args,
+		WHERE `+sc.every().clicks(1)+` AND c.day BETWEEN $2::date AND $3::date + 1 AND c.viewer <> '' ORDER BY c.created_at, c.id`, args,
 		func(r pgx.Rows) error {
 			var brand int64
 			var viewer string
@@ -332,7 +335,7 @@ func (a *App) tgData(ctx context.Context, sc tgScope, b *Branch, brandID int64, 
 		// office brands at any outlet
 		okey, oscope := "o.brand_id", "o.branch_id = $1"
 		if sc.branch == 0 {
-			okey, oscope = "obr.chain_brand_id", "ob.merchant_id = $1 AND obr.chain_brand_id IS NOT NULL"
+			okey, oscope = "obr.chain_brand_id", "ob.merchant_id = $1 AND obr.chain_brand_id IS NOT NULL"+sc.stores("o")
 		}
 		obrand := "true"
 		if brandID > 0 {

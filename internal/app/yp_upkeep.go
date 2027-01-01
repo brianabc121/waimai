@@ -924,7 +924,11 @@ func (a *App) DecideYpClaim(ctx context.Context, actor AdminActor, id int64, app
 			}
 			phones := []ypPhone{{N: ph}}
 			pj, _ := json.Marshal(phones)
-			if _, err := tx.Exec(ctx, `UPDATE yp_entries SET customer_id=$2, claimed_at=now(), phones=$3, phone_keys=$4, verified=false, held_at=NULL, updated_at=now()
+			// a number somebody says is their own stays off the page until the
+			// platform has looked: it may be its WhatsApp still (review
+			// 1184f67 B52b-8)
+			if _, err := tx.Exec(ctx, `UPDATE yp_entries SET customer_id=$2, claimed_at=now(), phones=$3, phone_keys=$4, verified=false,
+					held_at = CASE WHEN EXISTS (SELECT 1 FROM yp_number_complaints WHERE entry_id=$1 AND status='open') THEN held_at END, updated_at=now()
 				WHERE id=$1`, e.ID, customerID, pj, phoneKeys(phones)); err != nil {
 				return err
 			}

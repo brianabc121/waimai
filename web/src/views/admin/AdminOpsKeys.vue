@@ -65,9 +65,19 @@ function fill(k: OpsKey | null) {
     : { name: '', perms: [], scope: 'all', account_ids: [], plaza_ids: [], allowed_ips: '', days: 90, note: '', password: '' })
   dErr.value = ''; saved.value = ''; reason.value = ''
 }
+// The key asked for last is the one shown; and while something is being done
+// to a key it stays open until the answer, which may hold a secret shown this
+// once: that came under whichever key was open by then (review 1184f67 F26a-7)
+let picks = 0
+const begin = () => { picks++; busy.value = true }
 async function pick(id: number) {
+  if (busy.value) return
+  const n = ++picks
   creating.value = false; shown.value = null
-  try { sel.value = (await get<{ key: OpsKey }>(`/admin/ops/keys/${id}`)).key; fill(sel.value) } catch (e) { error.value = (e as Error).message; return }
+  let k: OpsKey
+  try { k = (await get<{ key: OpsKey }>(`/admin/ops/keys/${id}`)).key } catch (e) { if (n === picks) error.value = (e as Error).message; return }
+  if (n !== picks) return
+  sel.value = k; fill(k)
   if (route.query.id !== String(id)) void router.replace({ query: { id: String(id) } })
   resetHook()
 }
@@ -89,7 +99,7 @@ async function loadCallbacks() {
 async function saveHook(url: string, renew: boolean) {
   if (!sel.value) return
   if ((renew || !url) && !confirm(t(renew ? 'ad.ops.w.renew_q' : 'ad.ops.w.clear_q'))) return
-  busy.value = true; hookErr.value = ''
+  begin(); hookErr.value = ''
   try {
     const r = await put<{ key: OpsKey; secret: string }>(`/admin/ops/keys/${sel.value.id}/webhook`, { url, renew, password: f.password })
     sel.value = { ...sel.value, webhook_url: r.key.webhook_url, webhook_hint: r.key.webhook_hint }; hook.url = r.key.webhook_url ?? ''
@@ -111,8 +121,8 @@ async function openDoc() {
       ({ method: m.toUpperCase(), path: '/ops/v1' + path, perm: op['x-hippo-permission'] ?? '', summary: op.summary })))
   } catch (e) { error.value = (e as Error).message; docOpen.value = false }
 }
-function startNew() { sel.value = null; creating.value = true; shown.value = null; fill(null); resetHook(); void router.replace({ query: {} }) }
-function close() { sel.value = null; creating.value = false; void router.replace({ query: {} }) }
+function startNew() { picks++; sel.value = null; creating.value = true; shown.value = null; fill(null); resetHook(); void router.replace({ query: {} }) }
+function close() { picks++; sel.value = null; creating.value = false; void router.replace({ query: {} }) }
 const endsBy = computed(() => !creating.value && sel.value?.ends_by ? Date.parse(sel.value.ends_by) : Infinity)
 const body = () => ({
   name: f.name, perms: f.perms, note: f.note, password: f.password, scope: f.scope,
@@ -123,7 +133,7 @@ const body = () => ({
   expires_at: f.days ? new Date(Math.min(Date.now() + f.days * 86400000 - 60000, endsBy.value)).toISOString() : sel.value?.expires_at,
 })
 async function save() {
-  busy.value = true; dErr.value = ''; saved.value = ''
+  begin(); dErr.value = ''; saved.value = ''
   try {
     if (creating.value) {
       const r = await post<{ key: OpsKey; token: string }>('/admin/ops/keys', body())
@@ -143,7 +153,7 @@ async function renew() {
   const { old_until, hint } = sel.value
   const twice = !!old_until && Date.parse(old_until) > Date.now()
   if (!confirm(twice ? t('ad.ops.renew2_q', { at: fmtDateTime(old_until!), hint }) : t('ad.ops.renew_q'))) return
-  busy.value = true; dErr.value = ''
+  begin(); dErr.value = ''
   try {
     const r = await post<{ key: OpsKey; token: string }>(`/admin/ops/keys/${sel.value.id}/renew`, { password: f.password })
     sel.value = r.key; shown.value = { token: r.token, renewed: true }; f.password = ''; void load()
@@ -153,7 +163,7 @@ async function renew() {
 async function act(action: 'pause' | 'resume' | 'revoke') {
   if (!sel.value) return
   if (action === 'revoke' && !confirm(t('ad.ops.revoke_q', { name: sel.value.name }))) return
-  busy.value = true; dErr.value = ''
+  begin(); dErr.value = ''
   try {
     sel.value = (await post<{ key: OpsKey }>(`/admin/ops/keys/${sel.value.id}/${action}`, { reason: reason.value, password: f.password })).key
     reason.value = ''; f.password = ''; void load()
@@ -172,12 +182,12 @@ const toggle = (l: number[], id: number) => { const i = l.indexOf(id); if (i < 0
     <div v-if="error" class="banner bad">{{ error }}</div>
     <div class="card flush">
       <div class="head"><h2>{{ t('ad.ops.keys_nav') }} <span class="muted small">{{ t('ad.ops.keys_sub', { n: working, max }) }}</span></h2>
-        <button class="btn primary small" :disabled="working >= max" data-testid="ops-key-new" @click="startNew">＋ {{ t('ad.ops.new') }}</button></div>
+        <button class="btn primary small" :disabled="busy || working >= max" data-testid="ops-key-new" @click="startNew">＋ {{ t('ad.ops.new') }}</button></div>
       <table class="data" data-testid="ops-key-list">
         <thead><tr><th>{{ t('ad.ops.k.name') }}</th><th>{{ t('ad.ops.k.perms') }}</th><th>{{ t('ad.ops.k.scope') }}</th><th>{{ t('ad.ops.k.ips') }}</th>
           <th>{{ t('ad.ops.k.expires') }}</th><th>{{ t('ad.ops.k.last') }}</th><th>{{ t('ad.ops.k.state') }}</th></tr></thead>
         <tbody>
-          <tr v-for="k in list" :key="k.id" class="click" :class="{ on: sel?.id === k.id }" :data-key="k.name" @click="pick(k.id)">
+          <tr v-for="k in list" :key="k.id" :class="{ on: sel?.id === k.id, click: !busy }" :data-key="k.name" @click="pick(k.id)">
             <td><b>{{ k.name }}</b><div class="mono small muted">{{ k.hint }}</div></td>
             <td><span v-for="p in k.perms" :key="p" class="tag mono">{{ p }}</span></td>
             <td class="small">{{ scopeText(k) }}</td>
@@ -204,7 +214,7 @@ const toggle = (l: number[], id: number) => { const i = l.indexOf(id); if (i < 0
     <div v-if="sel || creating" class="card ok-form-card">
       <div class="head"><h2>{{ creating ? t('ad.ops.new') : t('ad.ops.settings', { name: sel!.name }) }}</h2>
         <span v-if="sel" class="tag" :class="tone(sel)">{{ stateText(sel) }}</span>
-        <span class="grow"></span><button class="btn small" @click="close">×</button></div>
+        <span class="grow"></span><button class="btn small" :disabled="busy" @click="close">×</button></div>
       <div v-if="sel?.paused_at" class="banner warn small" data-testid="ops-key-why">{{ t('ad.ops.why_paused', { at: fmtDateTime(sel.paused_at), why: sel.pause_reason ?? '' }) }}</div>
       <div v-if="sel?.revoked_at" class="banner bad small" data-testid="ops-key-why">{{ t('ad.ops.why_revoked', { at: fmtDateTime(sel.revoked_at), why: sel.revoke_reason ?? '' }) }}</div>
       <form class="okf" data-testid="ops-key-form" @submit.prevent="save">
@@ -244,7 +254,7 @@ const toggle = (l: number[], id: number) => { const i = l.indexOf(id); if (i < 0
         <div v-if="saved" class="banner ok small" data-testid="ops-key-saved">{{ saved }}</div>
         <div v-if="unscoped && !gone" class="banner warn small" data-testid="ops-key-unscoped">{{ t(f.scope === 'some' ? 'ad.ops.f.none_some' : 'ad.ops.f.none_city') }}</div>
         <div v-if="!gone" class="row"><span class="grow"></span>
-          <button type="button" class="btn" @click="close">{{ t('ad.ops.cancel') }}</button>
+          <button type="button" class="btn" :disabled="busy" @click="close">{{ t('ad.ops.cancel') }}</button>
           <button class="btn primary" :disabled="busy || !f.password || unscoped" data-testid="ops-key-save">{{ creating ? t('ad.ops.create') : t('ad.ops.save') }}</button></div>
       </form>
       <div v-if="sel && !gone" class="ok-acts">

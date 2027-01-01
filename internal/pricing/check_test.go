@@ -567,6 +567,13 @@ func TestPricingCheckSamples(t *testing.T) {
 		// ZT-S3 the 174.48 closed in cash (LQ-S10) was a card: the 0.48 is back on the bill.
 		{"ZT-S3 其实是刷卡，不凑整", Input{Lines: []Line{{Key: "p1", Amount: 17448}}},
 			want{total: 17448, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
+		// ZT-S4 a table of one chicken 169.00 with a free tea: 169.00 × 5% = 8.45, 177.45, of it
+		// 177.45 × 12 ÷ 112 = 19.0125 → 19.01 tax. The tea is made: who may not void made goods
+		// calls nothing off, still 177.45; with the word for it nothing is left to pay.
+		{"ZT-S4 送的茶做好了，没授权整桌不动 177.45", Input{
+			Lines: []Line{{Key: "chicken", Amount: 16900}, {Key: "gift", Amount: 0}},
+			Fees:  Fees{TaxRateBP: 1200, TaxInclusive: true, ServiceChargeBP: 500}},
+			want{svc: 845, tax: 1901, total: 17745, disc: []int64{0, 0}, svcs: []int64{845, 0}, taxs: []int64{1901, 0}}},
 		// LQ-S12 a service of 180.00, 12% tax included (180.00 × 12 ÷ 112 = 19.2857 → 19.29),
 		// 179.60 typed at checkout (0.40 off), paid in cash to ₱1 down: 0.60 off, 179.00 paid;
 		// the tax stays 19.29 (C9, C11).

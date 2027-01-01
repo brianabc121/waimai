@@ -680,9 +680,12 @@ type YpSameIn struct {
 // ypSame is what may be the same shop. To a customer (0: the platform, who
 // reads them all) never a person's services: whose a private number is, is
 // not told (HY8); one that is not out is said to be there, no more (review
-// bea0966 B52a-7). Their own they deleted these days are among them (HY55).
+// bea0966 B52a-7). Their own they deleted these days are among them (HY55);
+// one they recommended is theirs until somebody claims it: then whether it
+// was deleted is the other's to know (review 1184f67 B51a-9).
 func ypSame(ctx context.Context, q Querier, customerID int64, name string, phones []string, at *LatLng, except int64) ([]YpSame, error) {
 	args := []any{name, phones, except, customerID}
+	theirs := `(e.customer_id = $4 OR e.customer_id IS NULL AND e.added_by = $4)`
 	near := `$1::text IS NULL`
 	if at != nil && validLatLng(*at) {
 		arg := func(v any) string { args = append(args, v); return fmt.Sprintf("$%d", len(args)) }
@@ -691,12 +694,12 @@ func ypSame(ctx context.Context, q Querier, customerID int64, name string, phone
 	}
 	rows, err := q.Query(ctx, `SELECT e.code, e.name, e.kind, e.area,
 			e.claimed_at IS NOT NULL OR (e.customer_id IS NOT NULL AND e.added_by IS NULL) OR e.branch_id IS NOT NULL,
-			coalesce(e.customer_id = $4 OR e.added_by = $4, false), CASE WHEN e.phone_keys && $2::text[] THEN 'phone' ELSE 'name' END,
+			coalesce(`+theirs+`, false), CASE WHEN e.phone_keys && $2::text[] THEN 'phone' ELSE 'name' END,
 			e.status <> 'live' OR coalesce(p.status, '') <> 'published' OR EXISTS (SELECT 1 FROM yp_countries y WHERE y.country_code = e.country_code AND y.mode = 'off'),
 			e.status = 'deleted'
 		FROM yp_entries e LEFT JOIN posts p ON p.id = e.post_id
 		WHERE (e.status <> 'deleted' OR e.merged_into IS NULL AND e.updated_at > now() - interval '`+strconv.Itoa(ypSameDeletedDays)+` days'
-			AND (e.customer_id = $4 OR e.added_by = $4)) AND e.id <> $3 AND (e.phone_keys && $2::text[] OR (`+near+`))
+			AND `+theirs+`) AND e.id <> $3 AND (e.phone_keys && $2::text[] OR (`+near+`))
 			AND ($4 = 0 OR e.kind <> 'person' OR e.customer_id = $4)
 		ORDER BY e.phone_keys && $2::text[] DESC, e.id LIMIT 5`, args...)
 	if err != nil {

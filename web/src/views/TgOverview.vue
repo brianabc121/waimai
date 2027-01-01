@@ -149,12 +149,12 @@ async function stop(b: TgBrandPlan) {
         <div class="ox-panel card">
           <span class="l">{{ t('tg.o.paid') }}</span>
           <b class="v" data-testid="tg-o-paid">{{ paid }}</b>
-          <span class="s">{{ t('tg.o.free', { n: clicks - paid, s: shows }) }}</span>
+          <span class="s">{{ t('tg.o.free', { n: clicks - paid, s: page.some ? '—' : shows }) }}</span>
         </div>
         <div class="ox-panel card">
           <span class="l">{{ t('tg.o.avg') }}</span>
           <b class="v">{{ paid ? m(Math.round(spent / paid)) : '—' }}</b>
-          <span class="s">{{ t('tg.o.rate', { v: rate(clicks, shows) }) }}</span>
+          <span class="s">{{ t('tg.o.rate', { v: page.some ? '—' : rate(clicks, shows) }) }}</span>
         </div>
       </div>
 
@@ -172,7 +172,7 @@ async function stop(b: TgBrandPlan) {
                     <span v-if="b.plan.words?.length" class="where">{{ t('tg.o.words', { n: b.plan.words.length }) }}</span>
                     <span v-if="b.plan.services_bid" class="where">{{ t('tg.o.services_bid', { v: m(b.plan.services_bid) }) }}</span></td>
                   <td class="r">{{ m(b.plan.spent) }} / {{ m(b.plan.daily_budget) }}<div class="bar"><i :style="{ width: pct(b.plan.spent, b.plan.daily_budget) + '%' }"></i></div></td>
-                  <td class="r">{{ b.plan.shows }}</td>
+                  <td class="r">{{ page.some ? '—' : b.plan.shows }}</td>
                   <td class="r">{{ b.plan.paid }}</td>
                   <td class="r">{{ b.plan.paid ? m(Math.round(b.plan.spent / b.plan.paid)) : '—' }}</td>
                   <td class="small">{{ hours(b.plan.hours) }}</td>

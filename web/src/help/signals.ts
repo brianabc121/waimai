@@ -6,7 +6,9 @@
 // (taught.ts), the hippo asking once a day at most, five seconds, at a
 // moment the tips may speak (ZS40). HelperPanel.vue tells it the look-ups,
 // HelperRoot.vue the presses, the pages and the seconds.
+import { watch } from 'vue'
 import { lastWord, post } from '../api'
+import { shared } from './acts'
 import { base, branchOf, device, staff } from './ask'
 import { titleOf, type Entry } from './catalog'
 import { helper } from './helper'
@@ -23,7 +25,9 @@ export interface Pick { q: string; entry: string; rank: number; page: string; la
 const queue: Pick[] = []
 export function picked(p: Pick) {
   if (!helper.side || !p.q.trim()) return
-  queue.push({ ...p, q: [...p.q.trim()].slice(0, 40).join('') })
+  // the server hides a phone number or an address in it, then keeps 40 characters: cut here first, half of a
+  // number would be none any more
+  queue.push({ ...p, q: [...p.q.trim()].slice(0, 200).join('') })
   if (queue.length >= 10) flushPicks()
 }
 // flushPicks sends what is kept: when the panel closes, the page goes away
@@ -53,10 +57,23 @@ let found: { m: Missed; e: Entry; at: number } | null = null
 // a busy moment (typing, a chime…) is waited out this long, then it is let go
 const WAIT = 60_000
 
+// Nothing of one person is left for the next one on the device: signing out
+// goes to another page without loading the site again, and the hippo asked
+// the next one about the words of the one before (review 1184f67 F31-1)
+watch([() => helper.side, () => helper.who], ([side, now], [sideWas, was]) => {
+  if (!(sideWas && side !== sideWas || was && now !== was)) return
+  queue.length = 0
+  missed = found = null
+  touched = new Set()
+  here = { e: null, at: 0 }
+  bubble.teach = null
+}, { flush: 'sync' })
+
 // missedNow: a look-up found nothing (the model said none, 👎, nothing
-// pressed); a later one in its place
+// pressed); a later one in its place. Not on a device more than one person
+// uses, as the words looked up last (acts.ts)
 export function missedNow(m: Omit<Missed, 'at' | 'path'>) {
-  if (!m.q.trim()) return
+  if (!m.q.trim() || shared()) return
   missed = { ...m, path: location.pathname, at: Date.now() }
   touched = new Set()
   here = { e: null, at: 0 }

@@ -343,6 +343,29 @@ try {
   for (let i = 0; i < 20 && yesAfter === yesBefore; i++) { await owner.waitForTimeout(250); yesAfter = (await api('GET', '/admin/helper/grow?side=merchant')).weeks.at(-1).taught_yes }
   expect(yesAfter === yesBefore + 1, `是 is counted on 成长: ${yesBefore} → ${yesAfter}`)
   await owner.waitForSelector(tid('helper-teach-text'), { state: 'detached' })
+  // on a till: what the one before typed is not asked of the next one signed in
+  // there, the page never loaded again between them (review 1184f67 F31-1)
+  const till = await open({ width: 1280, height: 900 })
+  await till.clock.install()
+  await login(till, 'cashier1')
+  await till.click(tid('helper-search-box'))
+  await till.fill(tid('helper-q'), '商品分组要怎么多加一个')
+  await till.keyboard.press('Escape')
+  await till.waitForSelector(tid('helper-panel'), { state: 'detached' })
+  await till.evaluate(() => { window.__same = true })
+  await till.getByRole('button', { name: '退出', exact: true }).click()
+  await till.waitForURL(u => u.pathname === '/login')
+  await till.fill('input[autocomplete=username]', 'owner3')
+  await till.fill('input[type=password]', 'demo1234')
+  await till.click('button.primary')
+  await till.waitForURL(u => !/\/login/.test(u.pathname))
+  await till.click('a[href="/merchant/menu"]')
+  await till.waitForSelector('[data-help~="cat-new"]')
+  await till.clock.runFor(25_000) // stays on the page longer than it takes to ask
+  await till.waitForTimeout(300)
+  expect(await till.evaluate(() => window.__same === true), 'the page was not loaded again')
+  expect(await till.locator(tid('helper-teach-text')).count() === 0, 'the next person is not asked about the words of the one before')
+  await till.context().close()
   step('刚才问的是这个吗？: typed with nothing pressed, 新增分类 pressed on one’s own, the hippo asks, 是 is kept (ZS51, ZS53)')
   // ---- learning (docs/HELPER_GROW_DESIGN.md ZS57, ZS72, 第二批): the support's
   // 答案是… above is enough to learn "退钱给顾客" from; 立刻学一次 learns it (the

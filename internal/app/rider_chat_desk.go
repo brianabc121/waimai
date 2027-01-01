@@ -168,9 +168,13 @@ func (a *App) StoreRiderChats(ctx context.Context, f RiderChatFilter) (*RiderCha
 		}
 		out.Counts = &n
 	}
+	// the riders to pick from are those of the orders listed: of a person's
+	// own brands only (review 1184f67 B10-2)
 	rows, err := a.DB.Query(ctx, `SELECT DISTINCT u.id, COALESCE(NULLIF(u.display_name, ''), u.username)
-		FROM (SELECT rider_id FROM rider_threads WHERE branch_id=$1 UNION SELECT r.rider_id FROM rider_thread_riders r JOIN rider_threads t ON t.order_id=r.order_id WHERE t.branch_id=$1) x
-		JOIN users u ON u.id=x.rider_id ORDER BY 2`, f.BranchID)
+		FROM (SELECT t.rider_id FROM rider_threads t JOIN orders o ON o.id=t.order_id WHERE t.branch_id=$1 AND ($2::bigint[] IS NULL OR o.brand_id = ANY($2))
+			UNION SELECT r.rider_id FROM rider_thread_riders r JOIN rider_threads t ON t.order_id=r.order_id JOIN orders o ON o.id=t.order_id
+				WHERE t.branch_id=$1 AND ($2::bigint[] IS NULL OR o.brand_id = ANY($2))) x
+		JOIN users u ON u.id=x.rider_id ORDER BY 2`, f.BranchID, f.Brands)
 	if err != nil {
 		return nil, err
 	}

@@ -95,7 +95,13 @@ func (s *Server) adminHelperWishAct(c *gin.Context) {
 	if !ok {
 		return
 	}
-	out, err := s.App.HelperWishAct(c, currentUser(c).ID, id, c.Param("act"))
+	var in struct {
+		Title string `json:"title"` // of a 没有 card
+	}
+	if c.Request.ContentLength != 0 && !bind(c, &in) {
+		return
+	}
+	out, err := s.App.HelperWishAct(c, currentUser(c).ID, id, c.Param("act"), in.Title)
 	reply(c, out, err)
 }
 

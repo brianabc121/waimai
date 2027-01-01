@@ -127,7 +127,7 @@ const presencePageMax = 40
 // seconds when the laptop's tab was put away). A page with no name is told
 // from no other, as before.
 func (a *App) HereOn(ctx context.Context, seats []string, page string, away bool) error {
-	if len(page) > presencePageMax {
+	if !pageNamed(page) {
 		page = ""
 	}
 	now := time.Now()
@@ -188,10 +188,27 @@ func (a *App) HereOn(ctx context.Context, seats []string, page string, away bool
 // PageKey is a page as the server knows it: whose it is (their own seat) and
 // the name it gives itself; "" without one.
 func PageKey(seat, page string) string {
-	if page == "" || len(page) > presencePageMax || !personalSeat(seat) {
+	if !pageNamed(page) || !personalSeat(seat) {
 		return ""
 	}
 	return seat + "/" + page
+}
+
+// pageNamed says whether a page's own name is one that here.ts makes: letters
+// and digits. All the pages with a stream go to the database in one statement
+// (StillHere): a single name that is no text there, a zero byte from
+// "?page=%00", had everyone on this server read as away again and again
+// (review 1184f67 B38-1).
+func pageNamed(page string) bool {
+	if page == "" || len(page) > presencePageMax {
+		return false
+	}
+	for _, c := range []byte(page) {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'z') {
+			return false
+		}
+	}
+	return true
 }
 
 // StillHere notes that these pages' streams are open: those in view that

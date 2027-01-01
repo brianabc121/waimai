@@ -81,9 +81,12 @@ async function load(reset: boolean) {
   // one that failed is not asked again by itself: "更多" does (review bea0966 F30a-1)
   if (!state.error) void stillNear()
 }
+let stripSeq = 0
 async function loadStrip() {
+  const n = ++stripSeq
   try {
     const s = await followingStrip()
+    if (n !== stripSeq) return // of the one signed in before, or an older read
     strip.value = s
     // the one account looked at is gone from the row (let go, blocked): the whole list again
     if (ask.who && !s.accounts.some(a => a.who === ask.who)) ask.who = ''
@@ -156,7 +159,7 @@ const whose = () => customer.verified ? customer.phone || '?' : ''
 watch(whose, (now, was) => {
   if (!was && !state.needLogin) return // the one it was opened for, now known
   if (was) {
-    seq++
+    seq++; stripSeq++
     Object.assign(state, { posts: [], notes: [], next: '', busy: false, error: '', needLogin: false, done: false, following: 0 })
     Object.assign(ask, { filter: '', who: '' })
     strip.value = null; hadNotes.value = false; seenAt.value = 0; marked = 0; left = 0

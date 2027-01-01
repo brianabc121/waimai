@@ -149,6 +149,37 @@ func (v *aiVeil) hide(s string) string {
 	return s
 }
 
+// veilMax is the longest text hideTo reads.
+const veilMax = 2000
+
+// hideTo is hide of a text kept to max characters. The details go first:
+// cut first, the half of a number that is left is no number any more (review
+// 1184f67 B57c-13); and a placeholder is kept whole or not at all.
+func (v *aiVeil) hideTo(s string, max int) string {
+	rs := []rune(s)
+	long := len(rs) > veilMax
+	if long {
+		rs = rs[:veilMax]
+	}
+	out := []rune(v.hide(string(rs)))
+	if long && len(out) <= max+60 { // the end may be half of something
+		out = out[:len(out)-min(len(out), 60)]
+	}
+	if len(out) <= max {
+		return strings.TrimSpace(string(out))
+	}
+	cut := string(out[:max])
+	if i := strings.LastIndexByte(cut, '['); i >= 0 {
+		if m := veilMarkRe.FindString(string(out)[i:]); m != "" && i+len(m) > len(cut) {
+			cut = cut[:i]
+		}
+	}
+	return strings.TrimSpace(cut)
+}
+
+// veilMarkRe is a placeholder a text starts with.
+var veilMarkRe = regexp.MustCompile(`^\[[A-Z]+(?:_[A-Z]+)*_\d+\]`)
+
 // veilPhoneOK says a run of digits is a phone number: 9 to 13 digits in at
 // most four groups (15 and five after a +), not a date; or eight digits as
 // in Singapore and Hong Kong (9123 4567).

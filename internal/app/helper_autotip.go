@@ -2,9 +2,11 @@ package app
 
 import (
 	"context"
+	"log"
 	"slices"
 	"sort"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 
@@ -104,6 +106,8 @@ func (l *learner) tips(ctx context.Context) error {
 		}
 	}
 	need := help.Need{People: l.lim.CardPeople, Stores: l.lim.CardStores}
+	// one tip that cannot be kept is one tip less, not the end of the night
+	failed := func(entry string, err error) { log.Printf("helper learn: a tip of %s: %v", entry, err) }
 	looked, wrote := 0, 0
 	for _, h := range hard {
 		if looked >= helperTipHard {
@@ -133,6 +137,11 @@ func (l *learner) tips(ctx context.Context) error {
 			continue
 		}
 		top := pages[0]
+		// a page somebody made up, or none the catalog tells of: nowhere to
+		// say it (review 1184f67 B57d-23)
+		if utf8.RuneCountInString(top.page) > 60 || help.PageOf(h.Side, top.page, "zh") == "" {
+			continue
+		}
 		c := help.CountVoices(top.vs)
 		if c.People <= helperTipShare*total.People {
 			continue // asked on many pages: no one page to say it on
@@ -149,14 +158,14 @@ func (l *learner) tips(ctx context.Context) error {
 			}
 			ch.People = why
 			if err := l.hold(ctx, k, []string{e.ID}, why, red, ev, ch); err != nil {
-				return err
+				failed(h.Entry, err)
 			}
 			continue
 		}
 		if _, ok := help.AutoTipText(e); !ok {
 			ch.Phrase = "long"
 			if err := l.hold(ctx, k, []string{e.ID}, "long", false, ev, ch); err != nil {
-				return err
+				failed(h.Entry, err)
 			}
 			continue
 		}
@@ -165,11 +174,12 @@ func (l *learner) tips(ctx context.Context) error {
 			continue
 		}
 		id, err := a.helperLearnedSave(ctx, k, []string{e.ID}, "checking", "", false, ev, ch)
-		if err != nil {
-			return err
+		if err == nil {
+			err = a.helperPassed(ctx, id)
 		}
-		if err := a.helperPassed(ctx, id); err != nil {
-			return err
+		if err != nil {
+			failed(h.Entry, err)
+			continue
 		}
 		l.run.Counts["tip"]++
 		taken[k.side+" "+k.phrase] = true

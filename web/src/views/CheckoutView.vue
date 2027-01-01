@@ -183,7 +183,6 @@ function placed(token: string) {
   keys.done()
   // the order is placed: storage that is off must not stop the page going to it (F01-6)
   keepDrop(pendingName, 'session')
-  keepSet('last-order:' + props.slug, token)
   router.replace(`/o/${token}`)
 }
 // Before the customer orders anything else: did the unanswered request make

@@ -572,24 +572,28 @@ var streetRangeRe = regexp.MustCompile(`\d+\s*[-–—~～]\s*\d+`)
 
 // noStreetRange is an address with its buildings' numbers "from-to" said by
 // the first alone: two of one length, up to five digits, the second a
-// little after the first. A phone number in two halves is not one.
+// little after the first. A phone number in two halves is not one: nothing
+// is left out after a word of contact or an area code ("Tel 8123-8200", "02
+// 8123-8200": review 1184f67 B46-2).
 func noStreetRange(s string) string {
-	return streetRangeRe.ReplaceAllStringFunc(s, func(m string) string {
-		at := streetRangeRe.FindStringIndex(m)
-		if at == nil {
-			return m
-		}
-		ends := strings.FieldsFunc(m, func(r rune) bool { return r < '0' || r > '9' })
+	s = halfWidth(s)
+	var b strings.Builder
+	at := 0
+	for _, x := range streetRangeRe.FindAllStringIndex(s, -1) {
+		ends := strings.FieldsFunc(s[x[0]:x[1]], func(r rune) bool { return r < '0' || r > '9' })
 		if len(ends) != 2 || len(ends[0]) != len(ends[1]) || len(ends[0]) > 5 {
-			return m
+			continue
 		}
 		from, _ := strconv.Atoi(ends[0])
 		to, _ := strconv.Atoi(ends[1])
-		if to <= from || to-from > 200 {
-			return m
+		if to <= from || to-from > 200 || houseCallRe.MatchString(s[:x[0]]) || houseAskRe.MatchString(s[:x[0]]) {
+			continue
 		}
-		return ends[0]
-	})
+		b.WriteString(s[at:x[0]])
+		b.WriteString(ends[0])
+		at = x[1]
+	}
+	return b.String() + s[at:]
 }
 
 // saysAnew: the change makes the meetup say something else, or show other

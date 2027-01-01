@@ -112,7 +112,7 @@ func (a *App) TgEstimate(ctx context.Context, branchID, brandID int64, in TgPlan
 	if err != nil {
 		return nil, err
 	}
-	page, err := a.tgPlansPage(ctx, b, false)
+	page, err := a.tgPlansPage(ctx, b, nil)
 	if err != nil {
 		return nil, err
 	}

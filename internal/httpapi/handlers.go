@@ -720,6 +720,12 @@ func (s *Server) listOrders(c *gin.Context) {
 	if !ok {
 		return
 	}
+	// 已删除 is for who may cancel (docs/ORDER_ACTIONS_DESIGN.md §5); the page
+	// hid its button, and the list answered anyone who asked for it (review
+	// 1184f67 B58-3)
+	if c.Query("scope") == "deleted" && !allowed(c, bid, pCancel) {
+		return
+	}
 	ids, ok := idsParam(c)
 	if !ok {
 		return
@@ -957,8 +963,11 @@ func kitchenView(o *app.Order) *app.Order {
 		o.CourierFail.Fee = 0
 	}
 	// the courier booked for it: who comes for the bag (the kitchen's pass,
-	// docs/COURIER_PICKUP_DESIGN.md §6); none of the money
+	// docs/COURIER_PICKUP_DESIGN.md §6); none of the money, and not the link to
+	// follow them by: it shows where the customer lives, which the kitchen is
+	// not told either (review 1184f67 B28b-3)
 	if o.Courier != nil {
+		o.Courier.TrackURL = ""
 		o.Courier.Cash, o.Courier.PaidIn, o.Courier.Fee, o.Courier.FeeCash, o.Courier.FeeBack, o.Courier.FeeMore = 0, false, 0, 0, 0, 0
 	}
 	// of a change of rider the kitchen sees that the order is made again:

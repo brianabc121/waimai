@@ -96,7 +96,11 @@ type VoidInput struct {
 	// taken off, its stock and the kitchen dealt with, the amounts left
 	// alone and no customer told. voidID is the return it made.
 	noPrice bool
-	voidID  *int64
+	// askGifts: the gifts that go with what is taken off need the same word
+	// as any other dish when the kitchen already started them: a whole table
+	// called off changes nothing without it (ZT2; review 1184f67 B58-1)
+	askGifts bool
+	voidID   *int64
 }
 
 // VoidQuote is what a void would do, before it is done.
@@ -471,7 +475,7 @@ func (a *App) voidLine(ctx context.Context, tx pgx.Tx, itemID int64, in VoidInpu
 		}
 		for _, id := range sortedKeys(over) {
 			if _, err := a.voidLine(ctx, tx, id, VoidInput{Qty: over[id], Reason: reason, ReasonKind: in.ReasonKind,
-				cascade: true}, actor, true, false); err != nil {
+				cascade: true}, actor, canMade || !in.askGifts, false); err != nil {
 				return nil, err
 			}
 		}

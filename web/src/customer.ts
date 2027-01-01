@@ -79,11 +79,16 @@ export function customerGone() {
 // see: the name the last booking was made in (review R36), a post not sent
 // yet and the videos on their way (review d70f746 F22-14); the number the
 // login page starts with, what the helper was asked today, and who and where
-// the carts of the stores were for (the items stay) (review bea0966 F17+F01-9, F31-4).
+// the carts of the stores were for (the items stay) (review bea0966 F17+F01-9,
+// F31-4); the saved address the marketplace was looked at from, and the links
+// of their last orders that checkout used to keep (review 1184f67 F01-3, F01-4).
 function leaveNothing() {
   try {
     for (const k of ['book-name', 'plaza-draft', 'phone', 'hm.fh.day.customer', 'hm.fh.recent.customer']) localStorage.removeItem(k)
+    const at = localStorage.getItem('mall_loc') // mall.ts
+    if (at) { let a; try { a = JSON.parse(at) } catch { /* not a place */ } if (a?.source === 'address') localStorage.removeItem('mall_loc') }
     for (const k of Object.keys(localStorage)) {
+      if (k.startsWith('last-order:')) localStorage.removeItem(k)
       if (!k.startsWith('cart:')) continue
       try { localStorage.setItem(k, JSON.stringify({ ...JSON.parse(localStorage.getItem(k) || '{}'), ...NOBODY })) } catch { localStorage.removeItem(k) }
     }

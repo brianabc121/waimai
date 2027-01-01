@@ -571,7 +571,7 @@ R 这一组是最重要的：任何一条改金额的路径如果绕开了 `load
 | 编号 | 规则 |
 |---|---|
 | ZT1 | **取消整桌 = 整桌的菜一次退完**（`CancelTable`、`cancelTable`）：先退买的（赠品跟着走），全部退完后引擎算一次：小计、优惠、服务费、税、应付都是 0；金额流水**只有一条** `void` = −原应付；这次退的每条退菜记录都写“原应付 → 0”，之前单独退过的那几条不改。账单记“已取消”、原因是店员写的，桌台空出来，不算营业额、不进对账。只有还没结账的桌能取消；再点一次不变；和结账同时点，只有一个成 |
-| ZT2 | **报损和库存照退菜的规则**：没开始做的回库存；已经开始做的、上过桌的算报损，后厨看板提醒。有这种菜时要“退已做的商品”（`order.void`）权限或者经理对它的授权，没有就整张单什么都不动；只有“取消订单”的授权不够 |
+| ZT2 | **报损和库存照退菜的规则**：没开始做的回库存；已经开始做的、上过桌的算报损，后厨看板提醒。有这种菜时要“退已做的商品”（`order.void`）权限或者经理对它的授权，没有就整张单什么都不动；只有“取消订单”的授权不够。**跟着退掉的赠品一样算**：买的那行没开始做、送的已经做好，也要授权（审查 1184f67 B58-1，样例 ZT-S4）；单独退一行时跟着走的赠品照 D16，不另要授权 |
 | ZT3 | **余额付过的自动退回**（`settleTenders`）：应付变 0，用余额付的全部按原路退回那位顾客，一张凭证（BALANCE_CHECK.md ZT-S2） |
 | ZT4 | **删除、恢复堂食单不动钱**（`DeleteTable`、`RestoreOrder`）：还开着的桌先照 ZT1 取消，同一次提交；已取消、退过桌的直接删；结过账的算营业额，不能删（409 `ORDER_DELETE`，`done`） |
 | ZT5 | **更正堂食付款方式**（`SetOrderPayment`，只有已结账的）：现金改成刷卡、收款码等，凑整退回（LQ5），**实收改成应付 − 余额付的**（结账时存的是顾客给的面额，200.00 付 174.00；刷卡收的正好是账单，不找零）；钱箱应有跟着减。改回现金只改记录，不再凑整（同 LQ-S11） |
@@ -805,7 +805,7 @@ R 这一组是最重要的：任何一条改金额的路径如果绕开了 `load
 | 182 | 审查 R13 第 2 批：旧单子记错跑腿、收货改价再交、怪面额的找零、整晚复核、拼单还要退多少（规则 PS5、PS6、KC3、KC9、LQ14、P6）。不改计价引擎。第一个跑腿 Ben 送失败、第二个 Ana 已经交了 300.00，柜台乙还按 Ben 的旧单子确认：什么都不记，柜台现金仍 **+300.00**，跑腿费 90.00 + 60.00 = **150.00**（PS-S20，每步 `checked`）；收货单 95.00 的回应丢了、改成 90.00 再交：说清楚价钱和那张不一样，账上仍是 **95.00**（KC-S39）；最小的纸币都超过一百万的面额也凑得最多；45 张单里 22 张查不了、1 张差 1.00，整晚复核照样记下 23 张；取消的拼单上 160.00 退了 60.00 写“要退 **100.00**”，退完不写；取消每单封顶的预告写明“不再封顶” | `TestPricingSamplePSS20_SheetOfTheCourierBefore`、`TestR13CourierCalledOffTwice`、`TestStockSampleKCS39_SentAgainAtAnotherPrice`、`TestPricingCheckChange`、`TestR13NightOfUnreadableOrders`、`TestR13RunOwesBackWhatIsLeft`、`TestR13FeeRateLosesItsMost`；页面 `web/tests/changesplit.test.mjs`、`web/tests/countpad.test.mjs` |
 | 183 | 审查 R13 第 4 批：出价低于底价的预估、带来的订单只算一次、一个推广人先去掉不够格的再挑、推一推当天接着推（规则 TG17、TG26、TG51、TG68、TG80、TG88、TG89）。不改订单金额，已经收的点击不变；出价 ₱0.80、底价 ₱1.00 时问价是 ₱0.80 不是 ₱1.00（TG-S29），搜索底价 ₱2.00、出价 ₱1.80 的预估写不够、存不下（TG-S30）；1 日晚上和 2 日早上各点一次、2 日 10:00 下单 ₱179.00，只算给 2 日（TG-S31）；房屋底价 ₱2.00，两个品牌里出 ₱3.00、q 0.90 的那条出来、收 ₱2.00，推广金 ₱5.00 付不起 ₱6.00 的那条也一样，个人两条推一推一样（TG-S32）；每天最多 ₱20.00 收了 ₱19.60 停了，调到 ₱20.30 还停着、调到 ₱20.40 接着推，收到 ₱20.22（TG-S33）；国家只有搜索底价也能存搜索的计划 | `TestPricingCheckSamplesTg`（TG-S29）；`internal/app/review_r13_b4_tg_test.go`（`TestR13TgEstimateBelowFloor`、`TestR13TgOrderGivenOnce`、`TestR13TgOnlySearchFloor`）、`review_r13_b4_listing_test.go`（`TestR13TgBestOfThoseThatMay`）、`review_r13_b4_boost_test.go`（`TestR13TgDayRaised`，最后 `walletClean`） |
 | 184 | 平台服务费冷启动免费的提示（规则 FW2、FW10，[PLATFORM_FEE_DESIGN.md](PLATFORM_FEE_DESIGN.md) 第 13.10 节；不加规则、不加样例，订单金额和每张单的服务费都不变，只读费率）：商户单独的商城 0% 到第 30 天、链接 0% 到第 20 天 → 开店页和链接页的费率都是 0、免到第 20 天；只免商城单不算免费、没有日子。国家（在事务里存、最后撤销）只免链接单不算免费；两种都免、没存恢复的没有日子；商城单第 90 天回到平台的 5% → 免到第 90 天；菲律宾照旧 5%、0.5% | `TestPlatformFeeFreeUntil`；`web/tests/signupfee.test.mjs` |
-| 185 | 订单详情里取消整桌、删除堂食单、更正堂食付款方式（规则 ZT1–ZT5、LQ5，样例 ZT-S1、ZT-S3，BALANCE_CHECK.md ZT-S2；docs/ORDER_ACTIONS_DESIGN.md 第 12 节）：500.85 的一桌取消 → 应付 0、流水一条 −500.85，鸡（做好）、茶（在做）报损、限量菜没做回库存还能再卖；没有权限整单不动；带赠品的桌先退一杯茶 144.90 → 72.45，再取消 → 0，流水 −72.45，前一条退菜记录不变；没做的菜和瓶装水不要授权；空桌也能取消；结过账的、不是堂食的拒绝；取消和结账同时点十轮，每轮只成一个；删除 → 恢复金额不动 | `table_cancel_test.go`（`TestPricingSampleZTS1_CancelTable`、`TestCancelTableWhich`、`TestCancelTableWithGifts`、`TestCancelTableVersusClose`、`TestTableDeleteAndRestore`、`TestPricingSampleZTS3_TablePaymentPutRight`）、`internal/httpapi/table_cancel_test.go` |
+| 185 | 订单详情里取消整桌、删除堂食单、更正堂食付款方式（规则 ZT1–ZT5、LQ5，样例 ZT-S1、ZT-S3，BALANCE_CHECK.md ZT-S2；docs/ORDER_ACTIONS_DESIGN.md 第 12 节）：500.85 的一桌取消 → 应付 0、流水一条 −500.85，鸡（做好）、茶（在做）报损、限量菜没做回库存还能再卖；没有权限整单不动；带赠品的桌先退一杯茶 144.90 → 72.45，再取消 → 0，流水 −72.45，前一条退菜记录不变；没做的菜和瓶装水不要授权；空桌也能取消；结过账的、不是堂食的拒绝；取消和结账同时点十轮，每轮只成一个；删除 → 恢复金额不动 | `table_cancel_test.go`（`TestPricingSampleZTS1_CancelTable`、`TestCancelTableWhich`、`TestCancelTableWithGifts`、`TestR14TableWithAMadeGift`（样例 ZT-S4）、`TestCancelTableVersusClose`、`TestTableDeleteAndRestore`、`TestPricingSampleZTS3_TablePaymentPutRight`）、`internal/httpapi/table_cancel_test.go` |
 | 186 | 账单明细分页（规则 R、P12、FW11 不变，不加规则；样例 SD-S1，docs/MERCHANT_PERF_DESIGN.md SD9）：每页 100 单，合计按整段时间、整个筛选算，翻到哪一页都一样，也等于“汇总”标签和导出的 Excel；活动、两张券、取消、没有优惠的单各一张。以前一次给 2,000 单、合计只加这 2,000 单，超过的月份少算。最后再把所有测试建出来的店逐页读一遍，和 Excel 逐单、逐列对（`TestBillPagesOverAllStores`：服务单、集运单、外卖平台单、平台服务费都在里面） |
 | 187 | 先登记跑腿、跑腿到了再交出（规则 PS13、PS5、PS6，样例 PS-S21，docs/COURIER_PICKUP_DESIGN.md）：E 251.00 + 49.00 = 300.00 货到付款，还在做时登记 Lalamove 跑腿费 90.00（店付现金）→ 订单不动、未付、营业额柜台现金钱箱都不变，外部跑腿费（参考）多 1 条 90.00；同样的再点一次不重复，换个跑腿 `COURIER_ALREADY`；没打包好交出 `ITEMS_NOT_READY`，点送达、送失败 `COURIER_NOT_HANDED`；打包好后派 Jun → `HAS_COURIER`，中栏门口要收 300.00；加 B 207.00 → 507.00 未付，跑腿还在登记；改骑手信息不动钱；按 300.00 交出 → `AMOUNT_CHANGED`；按 507.00 交出 → 已付现金 507.00、跑腿 `paid_in` 507.00，营业额、柜台现金、钱箱应有各 +507.00；送达不再收。G 300.00 登记 GrabExpress（顾客付）60.00、没来取（跑腿费改 0）→ 未付、中栏等着、钱箱不变、外部跑腿费 −60.00，派 Jun；再登记 `HAS_RIDER`。H 256.00 GCash 付清：没打包好直接交出 `ITEMS_NOT_READY`，登记 → 打包 → 直接交出 → 在路上、已付、跑腿没交钱。K 登记后订单关闭 → 跑腿取消，交出 `INVALID_STATE`。每步 `checked` | `TestPricingSamplePSS21_CourierBookedFirst`、`TestPricingCheckSamples`（PS-S21 三条）；httpapi `TestCourierOverHTTP` |
 | 188 | 交出时店里付给跑腿的现金（规则 PS13、PS5、PS6，样例 PS-S21 v0.2，docs/COURIER_PICKUP_DESIGN.md 第 14 节 Q10、Q11）：E2 300.00 货到付款、Lalamove 90.00 店付现金，跑腿交 210.00 → 订单已付现金 300.00，营业额、柜台现金 +300.00，跑腿费（店付现金）+90.00，钱箱应有 +210.00，外部跑腿费（参考）+90.00；`fee_cash` −1 → `VALIDATION`；付过以后改跑腿费或谁付 → `COURIER_FEE_PAID`，只改骑手信息可以；送达不再动。H2 256.00 GCash 付清，店付 80.00 → 营业额、柜台现金不变，钱箱 −80.00。L 300.00、付 90.00、交 210.00 → 送失败、跑腿费照收 → 订单未付，营业额、柜台现金回到原样，钱箱合计 −90.00。L2 同样、跑腿费改 60.00 → 退回 30.00，钱箱合计 −60.00。M 300.00、顾客付 60.00、跑腿只交 280.00 → 跑腿费仍 60.00，`fee_cash` 20.00，钱箱 +280.00；在路上没来取 → 钱箱合计 −20.00（不退）。检查会报：店付现金的跑腿费和付的不一致、退回的不对。每步 `checked` | `TestPricingSamplePSS21_CourierFeeCash`、`TestCourierFeeCashCheckReports`、`TestPricingCheckSamples`（PS-S21 v0.2 两条）；httpapi `TestCourierOverHTTP` |
@@ -4059,6 +4059,14 @@ brian 2026-12-28 定：没核对面额表也能存。ZL-S1 的店，把菲律宾
 - 其实是刷卡：应付 **174.48**，凑整 0，实收 **174.48**，不找零，钱箱应有回到这桌之前（−174.00）
 - 又改回现金：应付还是 **174.48**，不再凑，钱箱应有 **+174.48**
 - 另一桌 378.00 给 400.00，其实是 GCash：应付、实收都是 **378.00**
+
+### ZT-S4 送的茶做好了，没授权整桌不动（`TestPricingCheckSamples`、真库测试 `TestR14TableWithAMadeGift`，规则 ZT2、D16）
+
+税 12%（已含），堂食服务费 5%；堂食活动买 1 份鸡送 1 杯茶。
+
+- 鸡 169.00 + 茶 0：服务费 169.00 × 5% = **8.45**，应付 **177.45**，其中税 177.45 × 12 ÷ 112 = 19.0125 → **19.01**
+- 后厨把送的茶做好了，鸡还没开始做。没有“退已做的商品”权限的人点取消整桌、点删除：都拒绝，应付还是 **177.45**，没有退货记录，版本号不变
+- 有权限（或者经理授权）再取消：应付 **0**，两条退货记录，鸡不算报损，茶算报损
 
 ### SD-S1 账单明细分两页，合计都是整段的（真库测试 `TestPricingSampleSDS1_BillPages`，docs/MERCHANT_PERF_DESIGN.md SD9）
 

@@ -197,17 +197,11 @@ func (l *learner) group(ctx context.Context, g *askGroup, names map[int64][]stri
 	a := l.a
 	// who asked it, and in what words
 	vs := make([]help.Voice, 0, len(g.rows))
-	langs, texts, pages := map[string]int{}, map[string]int{}, map[string]int{}
-	textOf := map[string]string{}
+	langs, pages := map[string]int{}, map[string]int{}
 	supportNone := false
 	for _, r := range g.rows {
 		vs = append(vs, r.v)
 		langs[r.lang]++
-		n := help.Norm(r.text)
-		texts[n]++
-		if _, ok := textOf[n]; !ok {
-			textOf[n] = r.text
-		}
 		if r.page != "" {
 			pages[r.page]++
 		}
@@ -217,16 +211,9 @@ func (l *learner) group(ctx context.Context, g *askGroup, names map[int64][]stri
 	}
 	asked := help.CountVoices(vs)
 	lang := mostOf(langs)
-	text := textOf[mostOf(texts)]
-	phrase := help.PhraseOf(text, nil)
-	if phrase == "" {
-		phrase = help.Plain(text)
-	}
-	if utf8.RuneCountInString(phrase) > 60 {
-		phrase = string([]rune(phrase)[:60])
-	}
-	if strings.TrimSpace(phrase) == "" {
-		return false, nil
+	text, phrase, err := l.groupSays(ctx, g, names)
+	if err != nil || phrase == "" {
+		return false, err
 	}
 	// what they found later: the entries of the catalog's files only
 	byEntry := map[string][]help.Voice{}
@@ -386,6 +373,69 @@ func (l *learner) group(ctx context.Context, g *askGroup, names map[int64][]stri
 	l.run.Counts["card"]++
 	l.writes = append(l.writes, cardWrite{id: id})
 	return false, nil
+}
+
+// groupSays is the question a group is known by, the one most of them asked,
+// and its phrase, kept after the questions' words are gone: without the
+// names of stores, goods and people, and by the checks of ZS66. Where that
+// one has something of a person's in it, a link, a number or a banned word,
+// the next; "" when none will do (review 1184f67 B57d-6).
+func (l *learner) groupSays(ctx context.Context, g *askGroup, names map[int64][]string) (text, phrase string, err error) {
+	n := map[string]int{}
+	var first []groupAsk
+	for _, r := range g.rows {
+		k := help.Norm(r.text)
+		if n[k]++; n[k] == 1 {
+			first = append(first, r)
+		}
+	}
+	sort.SliceStable(first, func(i, j int) bool { return n[help.Norm(first[i].text)] > n[help.Norm(first[j].text)] })
+	not := ""
+	for _, r := range first {
+		// too long or too short is no harm: it is not searched by
+		unsafe := func(s string) string {
+			if w := help.PhraseWhy(s); w == "veiled" || w == "link" || w == "digits" {
+				return w
+			}
+			return helperBanned(s)
+		}
+		if help.Veiled(r.text) || help.PhraseWhy(r.text) == "link" {
+			not = help.PhraseWhy(r.text)
+			continue
+		}
+		in, err := l.a.helperNamesIn(ctx, r.text)
+		if err != nil {
+			return "", "", err
+		}
+		p := help.PhraseOf(r.text, append(in, names[r.merchant]...))
+		if p == "" && len(in) == 0 {
+			p = help.Plain(r.text)
+		}
+		if utf8.RuneCountInString(p) > 60 {
+			p = string([]rune(p)[:60])
+		}
+		if p = strings.TrimSpace(p); p == "" {
+			not = "name"
+			continue
+		}
+		if w := unsafe(p); w != "" {
+			not = w
+			continue
+		}
+		if g.side == "customer" {
+			if yes, err := l.a.helperAnyName(ctx, p); err != nil {
+				return "", "", err
+			} else if yes {
+				not = "name"
+				continue
+			}
+		}
+		return r.text, p, nil
+	}
+	if not != "" {
+		l.run.Held[not]++
+	}
+	return "", "", nil
 }
 
 // wish keeps a group nobody found anything for (ZS63); true when it is new.
@@ -661,7 +711,7 @@ func helperCardTitleBad(lang, s string) string {
 	case helperPromiseRe.MatchString(s):
 		return "promise"
 	}
-	return ""
+	return helperBanned(s)
 }
 
 // helperCardWritten: what the model wrote of an answer is checked as the
@@ -700,6 +750,15 @@ func (a *App) helperCardWritten(ctx context.Context, id int64, said helperCardSa
 			s = helperSaid{Kind: "choose", Choices: n, Say: x.say}
 		}
 		bad := helperCardTitleBad(x.lang, x.title)
+		if bad == "" {
+			in, err := a.helperNamesIn(ctx, x.title)
+			if err != nil {
+				return err
+			}
+			if len(in) > 0 {
+				bad = "name"
+			}
+		}
 		if bad == "" {
 			bad = checkHelperSaid(s, len(cands), x.lang, cands)
 		}
@@ -1065,8 +1124,10 @@ func (a *App) HelperWishesOf(ctx context.Context, side, status string) ([]*Helpe
 var helperNoneSay = map[string]string{"zh": "现在还没有这个功能，已经帮你记下了。", "en": "The app can't do this yet. It has been noted."}
 
 // HelperWishAct is what the platform does to a wish: none (a 没有 card says
-// so from now on), planned, ignored, new.
-func (a *App) HelperWishAct(ctx context.Context, by, id int64, act string) (*HelperWish, error) {
+// so from now on, by the title the platform gave it: everybody of that side
+// reads it, so none of the questions' own words; review 1184f67 B57d-7),
+// planned, ignored, new.
+func (a *App) HelperWishAct(ctx context.Context, by, id int64, act, title string) (*HelperWish, error) {
 	w, err := a.scanWish(ctx, a.DB.QueryRow(ctx, `SELECT `+helperWishCols+` FROM helper_wishes w LEFT JOIN users u ON u.id = w.by_admin WHERE w.id = $1`, id))
 	if isNoRows(err) {
 		return nil, ErrNotFound
@@ -1081,16 +1142,18 @@ func (a *App) HelperWishAct(ctx context.Context, by, id int64, act string) (*Hel
 		if w.Card != nil {
 			return nil, ErrValidation("it has its 没有 card already")
 		}
-		title := w.Phrase
-		if len(w.Asked) > 0 {
-			title = w.Asked[0].Text
+		if title = strings.TrimSpace(title); title == "" && w.Lang == "zh" {
+			title = w.Phrase
 		}
-		if utf8.RuneCountInString(title) > helperMaxTitle {
-			title = string([]rune(title)[:helperMaxTitle])
+		if title == "" {
+			return nil, ErrValidation("a title in Chinese, please: it was asked in another language")
+		}
+		if bad := help.PhraseWhy(title); bad == "veiled" || bad == "link" || bad == "digits" || helperBanned(title) != "" {
+			return nil, ErrValidation("everybody reads the title: no phone number, link, number or banned word in it")
 		}
 		titles := map[string]string{"zh": title}
 		if w.Lang != "zh" {
-			titles[w.Lang] = title
+			titles[w.Lang] = w.Phrase
 		}
 		say := map[string]string{}
 		for k, v := range helperNoneSay {
