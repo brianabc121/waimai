@@ -24,8 +24,9 @@ func smallJPEG(t *testing.T) []byte {
 	return b.Bytes()
 }
 
-// riderChatOrder places a delivery order and hands it to rider1.
-func riderChatOrder(t *testing.T, s *store) (*app.Order, int64) {
+// atCounterOrder places a delivery order of a customer who signed in and
+// gives it to rider1; it waits at the counter.
+func atCounterOrder(t *testing.T, s *store) (*app.Order, int64) {
 	t.Helper()
 	ctx := context.Background()
 	o := s.place(t, "delivery", []app.QuoteLineInput{{ItemID: s.water, Qty: 1}})
@@ -43,6 +44,30 @@ func riderChatOrder(t *testing.T, s *store) (*app.Order, int64) {
 	o, err = testApp.AssignRider(ctx, o.ID, s.rider1, s.staff)
 	noErr(t, err)
 	return o, cid
+}
+
+// riderChatOrder is atCounterOrder on the road: its rider typed the ticket's
+// digits, which opens the conversation (docs/RIDER_VERIFY_DESIGN.md §4).
+func riderChatOrder(t *testing.T, s *store) (*app.Order, int64) {
+	t.Helper()
+	o, cid := atCounterOrder(t, s)
+	o, err := checkedPickup(testApp, context.Background(), o.Delivery.ID, s.rider1)
+	noErr(t, err)
+	return o, cid
+}
+
+// another gives an order on the road to another rider, who takes it out: it
+// comes back to the counter first.
+func another(t *testing.T, s *store, orderID, rider int64) *app.Order {
+	t.Helper()
+	ctx := context.Background()
+	_, err := testApp.UndoHandoff(ctx, orderID, s.staff)
+	noErr(t, err)
+	o, err := testApp.AssignRider(ctx, orderID, rider, s.staff)
+	noErr(t, err)
+	o, err = checkedPickup(testApp, ctx, o.Delivery.ID, rider)
+	noErr(t, err)
+	return o
 }
 
 func TestRiderChat(t *testing.T) {
@@ -143,8 +168,7 @@ func TestRiderChat(t *testing.T) {
 	}
 
 	// another rider takes over: the first one only reads what was written until then
-	o, err = a.AssignRider(ctx, o.ID, s.rider2, s.staff)
-	noErr(t, err)
+	o = another(t, s, o.ID, s.rider2)
 	_, err = a.RiderChatSend(ctx, r1, o.ID, app.RiderChatInput{Kind: "text", Text: "still me"})
 	wantCode(t, err, "RIDER_CHAT_REPLACED")
 	late, err := a.RiderChatSend(ctx, cu, o.ID, app.RiderChatInput{Kind: "quick", Code: "coming"})
@@ -172,8 +196,6 @@ func TestRiderChat(t *testing.T) {
 	}
 
 	// delivered: the conversation stays open for a while
-	_, err = checkedPickup(a, ctx, o.Delivery.ID, s.rider2)
-	noErr(t, err)
 	o, err = a.RiderDeliver(ctx, o.Delivery.ID, s.rider2, o.Totals.Total)
 	noErr(t, err)
 	v, err = a.RiderChat(ctx, cu, o.ID, 0)
@@ -216,7 +238,7 @@ func TestRiderChat(t *testing.T) {
 func TestRiderChatOnlyForOwnOrders(t *testing.T) {
 	s := newStore(t, true)
 	ctx := context.Background()
-	o, _ := riderChatOrder(t, s)
+	o, _ := atCounterOrder(t, s)
 	_, err := testApp.DB.Exec(ctx, `DELETE FROM rider_threads WHERE order_id=$1`, o.ID)
 	noErr(t, err)
 	_, err = testApp.DB.Exec(ctx, `UPDATE orders SET order_type='staff' WHERE id=$1`, o.ID)
@@ -471,17 +493,9 @@ func TestRiderChatByOrderNo(t *testing.T) {
 	if v.OrderID != 0 || v.OrderNo != o.OrderNo {
 		t.Fatalf("the customer's view: %d %q", v.OrderID, v.OrderNo)
 	}
-	// at the counter the rider has not the last 3 digits of it, which are
-	// on the bag's ticket (docs/HANDOFF_CHECK_DESIGN.md Q7); on the way the
-	// whole number
+	// on the way the rider has the whole number; at the counter there is no
+	// conversation (docs/RIDER_VERIFY_DESIGN.md §4)
 	r, err := a.RiderChat(ctx, app.RiderChatViewer{RiderID: s.rider1}, o.ID, 0)
-	noErr(t, err)
-	if r.OrderID != o.ID || r.OrderNo != "" {
-		t.Fatalf("the rider's view at the counter: %d %q", r.OrderID, r.OrderNo)
-	}
-	_, err = checkedPickup(a, ctx, o.Delivery.ID, s.rider1)
-	noErr(t, err)
-	r, err = a.RiderChat(ctx, app.RiderChatViewer{RiderID: s.rider1}, o.ID, 0)
 	noErr(t, err)
 	if r.OrderID != o.ID || r.OrderNo != o.OrderNo {
 		t.Fatalf("the rider's view on the way: %d %q", r.OrderID, r.OrderNo)

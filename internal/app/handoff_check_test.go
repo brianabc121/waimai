@@ -17,10 +17,11 @@ import (
 // digits of the order number on the bag's ticket before the delivery
 // leaves. No money moves here: the check only stands before the handover.
 
-// checkedPickup is the rider taking the order out after typing the ticket's
-// last 3 digits, as every store checks it (Q2): the tests of what comes
-// after the handover use it for the rider's pickup. A task that is not the
-// rider's, or not at the counter, is left to the pickup to refuse.
+// checkedPickup is the rider typing the ticket's last 3 digits, which takes
+// the order out (docs/RIDER_VERIFY_DESIGN.md §2), as every store checks it
+// (Q2): the tests of what comes after the handover use it for the rider's
+// pickup. A task that is not the rider's, or not at the counter, is left to
+// the pickup to refuse; of one that is out it answers the order.
 func checkedPickup(a *app.App, ctx context.Context, taskID, riderID int64) (*app.Order, error) {
 	var no string
 	if err := a.DB.QueryRow(ctx, `SELECT o.order_no FROM delivery_tasks t JOIN orders o ON o.id = t.order_id WHERE t.id=$1`,
@@ -115,7 +116,7 @@ func TestHandoffCheckRider(t *testing.T) {
 
 	// the phone does not show the last 3 digits before it leaves (Q7)
 	v := forRider(t, o.ID)
-	if v.OrderNo != "" || v.Check == nil || v.Check.NoHead != no[:17] || v.Check.Checked || v.Check.Printed || len(v.Check.Print) != 17 {
+	if v.OrderNo != "" || v.Check == nil || v.Check.NoHead != no[:17] || v.Check.Printed || len(v.Check.Print) != 17 {
 		t.Fatalf("the rider's view at the counter: %q %+v", v.OrderNo, v.Check)
 	}
 
@@ -144,9 +145,10 @@ func TestHandoffCheckRider(t *testing.T) {
 	if d := auditOf(t, o.ID, "handoff.checked"); d["typed"] != tailOf(o) {
 		t.Fatalf("the order's log: %+v", d)
 	}
+	// the right digits took it out: the whole number again
 	v = forRider(t, o.ID)
-	if v.Check == nil || !v.Check.Checked || v.Delivery.CheckedAt == nil {
-		t.Fatalf("checked: %+v", v.Check)
+	if v.FulfillmentStatus != "out_for_delivery" || v.OrderNo != no || v.Check != nil || v.Delivery.CheckedAt == nil {
+		t.Fatalf("on the way: %s %q %+v", v.FulfillmentStatus, v.OrderNo, v.Check)
 	}
 	// more than 3 digits, or letters, are no try at all
 	_, err = a.RiderCheckTask(ctx, task, s.rider1, "1234")
@@ -155,14 +157,11 @@ func TestHandoffCheckRider(t *testing.T) {
 	_, err = a.RiderCheckTask(ctx, task, s.rider2, tailOf(o))
 	wantCode(t, err, "NOT_ASSIGNED")
 
+	// the pickup of a phone that still sends one changes nothing
 	o, err = a.RiderPickup(ctx, task, s.rider1)
 	noErr(t, err)
 	if o.FulfillmentStatus != "out_for_delivery" {
 		t.Fatalf("out: %s", o.FulfillmentStatus)
-	}
-	// on its way: the whole number again
-	if v = forRider(t, o.ID); v.OrderNo != no || v.Check != nil {
-		t.Fatalf("on the way: %q %+v", v.OrderNo, v.Check)
 	}
 	// nothing more to check once it left
 	res, err = a.RiderCheckTask(ctx, task, s.rider1, notTail(o))
@@ -214,18 +213,18 @@ func TestHandoffCheckWhoseBag(t *testing.T) {
 	if d := auditOf(t, nobody.ID, "handoff.check_wrong"); d["for_order_id"] != float64(mine.ID) {
 		t.Fatalf("typed for: %+v", d)
 	}
-	// the rider's own other order, on this one's page: that one is checked
+	// the rider's own other order, on this one's page: that one goes
 	other := s.packedApart(t, s.rider1, mine, his, nobody)
 	res, err = a.RiderCheckTask(ctx, mine.Delivery.ID, s.rider1, tailOf(other))
 	noErr(t, err)
 	if res.OK || res.Checked == nil || res.Checked.OrderID != other.ID || res.Other != nil || res.Fails != 0 {
 		t.Fatalf("the rider's other order: %+v", res)
 	}
-	if v := forRider(t, other.ID); !v.Check.Checked {
-		t.Fatal("the other order is checked")
+	if v := forRider(t, other.ID); v.FulfillmentStatus != "out_for_delivery" {
+		t.Fatalf("the other order goes: %s", v.FulfillmentStatus)
 	}
-	if v := forRider(t, mine.ID); v.Check.Checked {
-		t.Fatal("this one is not")
+	if v := forRider(t, mine.ID); v.FulfillmentStatus != "awaiting_handoff" {
+		t.Fatalf("this one does not: %s", v.FulfillmentStatus)
 	}
 	// from the list, the right digits; the wrong tries before no longer count
 	res, err = a.RiderCheck(ctx, s.rider1, tailOf(mine))
@@ -233,6 +232,9 @@ func TestHandoffCheckWhoseBag(t *testing.T) {
 	if !res.OK || res.Checked == nil || res.Checked.OrderID != mine.ID {
 		t.Fatalf("from the list: %+v", res)
 	}
+	// two more at the counter, for the box on the list
+	twin1 := s.packedApart(t, s.rider1, mine, his, nobody, other)
+	twin2 := s.packedApart(t, s.rider1, mine, his, nobody, other, twin1)
 	res, err = a.RiderCheck(ctx, s.rider1, tailOf(his))
 	noErr(t, err)
 	if res.Fails != 1 {
@@ -249,16 +251,15 @@ func TestHandoffCheckWhoseBag(t *testing.T) {
 	}
 
 	// two of the rider's own end alike: which bag is it
-	twin := s.packedApart(t, s.rider1, mine, his, nobody, other)
-	sameTail(t, twin, mine)
-	res, err = a.RiderCheck(ctx, s.rider1, tailOf(mine))
+	sameTail(t, twin2, twin1)
+	res, err = a.RiderCheck(ctx, s.rider1, tailOf(twin1))
 	noErr(t, err)
 	if res.OK || len(res.Choose) != 2 || res.Fails != 0 {
 		t.Fatalf("two alike: %+v", res)
 	}
-	res, err = a.RiderCheckTask(ctx, twin.Delivery.ID, s.rider1, tailOf(mine))
+	res, err = a.RiderCheckTask(ctx, twin2.Delivery.ID, s.rider1, tailOf(twin1))
 	noErr(t, err)
-	if !res.OK || res.Checked.OrderID != twin.ID {
+	if !res.OK || res.Checked.OrderID != twin2.ID {
 		t.Fatalf("the one chosen: %+v", res)
 	}
 
@@ -364,6 +365,8 @@ func TestHandoffCheckCleared(t *testing.T) {
 	o := s.packed(t, s.rider1)
 	_, err := a.RiderCheckTask(ctx, o.Delivery.ID, s.rider1, tailOf(o))
 	noErr(t, err)
+	_, err = a.UndoHandoff(ctx, o.ID, s.staff)
+	noErr(t, err)
 	o, err = a.AssignRider(ctx, o.ID, s.rider2, s.staff)
 	noErr(t, err)
 	if o.Delivery.CheckedAt != nil {
@@ -419,8 +422,9 @@ func TestHandoffCheckOffline(t *testing.T) {
 	}
 }
 
-// The store's switch (Q2), the ticket printed (Q12), the conversation with
-// the customer (§5.1) and the orders that are never checked (Q4).
+// The store's switch (Q2), the ticket printed (Q12) and the orders that are
+// never checked (Q4). The conversation with the customer is
+// TestRiderVerifyOpensAndDeparts.
 func TestHandoffCheckSwitch(t *testing.T) {
 	a, ctx := need(t), context.Background()
 	s := newStore(t, true)
@@ -430,23 +434,11 @@ func TestHandoffCheckSwitch(t *testing.T) {
 		t.Fatal("on for every store")
 	}
 
-	o, _ := riderChatOrder(t, s)
-	v, err := a.RiderChat(ctx, app.RiderChatViewer{RiderID: s.rider1}, o.ID, 0)
-	noErr(t, err)
-	if v.OrderNo != "" {
-		t.Fatalf("the rider's conversation at the counter: %q", v.OrderNo)
-	}
+	o, _ := atCounterOrder(t, s)
 	desk, err := a.RiderChat(ctx, app.RiderChatViewer{BranchID: s.branchID}, o.ID, 0)
 	noErr(t, err)
-	if desk.OrderNo != o.OrderNo {
-		t.Fatal("the store sees it whole")
-	}
-	cards, err := a.RiderChats(ctx, app.RiderChatViewer{RiderID: s.rider1})
-	noErr(t, err)
-	for _, c := range cards {
-		if c.OrderID == o.ID && c.OrderNo != "" {
-			t.Fatalf("the rider's list: %q", c.OrderNo)
-		}
+	if desk.OrderNo != o.OrderNo || desk.Open {
+		t.Fatalf("the store sees it whole, and shut: %+v", desk)
 	}
 
 	noErr(t, a.TicketPrinted(ctx, o.ID))
@@ -473,7 +465,7 @@ func TestHandoffCheckSwitch(t *testing.T) {
 	if got.FulfillmentStatus != "out_for_delivery" {
 		t.Fatalf("out without a check: %s", got.FulfillmentStatus)
 	}
-	if v, err = a.RiderChat(ctx, app.RiderChatViewer{RiderID: s.rider1}, o.ID, 0); err != nil || v.OrderNo != o.OrderNo {
+	if v, err := a.RiderChat(ctx, app.RiderChatViewer{RiderID: s.rider1}, o.ID, 0); err != nil || v.OrderNo != o.OrderNo {
 		t.Fatalf("on the way: %q %v", v.OrderNo, err)
 	}
 
@@ -567,14 +559,14 @@ func TestHandoffCheckStaff(t *testing.T) {
 		t.Fatalf("kept as the staff's: %s", by)
 	}
 
-	// checked by its rider: the desk hands it over without typing
+	// taken out by its rider: the desk's hand-over a moment later is no error
 	mine := s.packedApart(t, s.rider1, his)
 	_, err = a.RiderCheckTask(ctx, mine.Delivery.ID, s.rider1, tailOf(mine))
 	noErr(t, err)
 	mine, err = a.StaffHandoff(ctx, mine.ID, s.staff)
 	noErr(t, err)
 	if mine.FulfillmentStatus != "out_for_delivery" {
-		t.Fatalf("checked by the rider: %s", mine.FulfillmentStatus)
+		t.Fatalf("taken out by the rider: %s", mine.FulfillmentStatus)
 	}
 
 	// 派单并出发: every bag typed in one sheet; one wrong hands none over

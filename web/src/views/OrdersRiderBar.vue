@@ -17,7 +17,9 @@ import type { Chip, Line } from '../riderBar'
 
 const props = defineProps<{ riders: QueuedRider[]; couriers: RiderBarOrder[]; rotaKept: boolean; tz?: string; now: number
   // the rider the list is narrowed to: 0 none, -1 the outside couriers
-  picked: number }>()
+  picked: number
+  // the store checks each ticket before an order leaves; not one that says it does not
+  checks?: boolean }>()
 const emit = defineEmits<{ pick: [id: number]; open: [id: number, el: HTMLElement] }>()
 
 // a phone: folded unless unfolded on this machine, one lane under another, off duty folded (§7)
@@ -35,6 +37,8 @@ function toggleFold() {
   try { localStorage.setItem('orb-fold', saved.value ? '1' : '0') } catch { /* this visit only */ }
 }
 
+// the lane of those who were given orders that have not left: to check, or to collect where nothing is checked
+const laneText = (l: RiderLane) => l === 'wait' && props.checks === false ? 'collect' : l
 const by = computed(() => lanes(props.riders, props.now))
 const c = computed(() => counts(props.riders, props.couriers, props.now))
 const out = computed(() => couriersOut(props.couriers))
@@ -88,7 +92,7 @@ function pick(id: number) { emit('pick', props.picked === id ? 0 : id) }
         <span class="orb-tot" data-testid="orb-total">{{ t('orb.total', { on: c.on, all: c.all }) }}</span>
         <span class="orb-cnt"><i class="out"></i>{{ t('orb.h.out', { n: c.out, m: c.outOrders }) }}</span>
         <span v-if="c.late" class="orb-cnt late" data-testid="orb-late">{{ t('orb.h.late', { n: c.late }) }}</span>
-        <span class="orb-cnt"><i class="wait"></i>{{ t('orb.h.wait', { n: c.wait }) }}</span>
+        <span class="orb-cnt"><i class="wait"></i><span data-testid="orb-h-wait">{{ t('orb.h.' + laneText('wait'), { n: c.wait, m: c.waitOrders }) }}</span></span>
         <span class="orb-cnt"><i class="free"></i>{{ t('orb.h.free', { n: c.free }) }}</span>
         <span class="orb-cnt"><i class="off"></i>{{ t('orb.h.off', { n: c.off }) }}</span>
       </template>
@@ -111,7 +115,7 @@ function pick(id: number) { emit('pick', props.picked === id ? 0 : id) }
               <span class="k"></span>{{ t('orb.lane.off') }}<small>{{ laneSub(l) }}</small>
               <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true">
                 <path :d="offOpen ? 'm6 15 6-6 6 6' : 'm6 9 6 6 6-6'" /></svg></button>
-            <template v-else><span class="k"></span>{{ t('orb.lane.' + l) }}<small>{{ laneSub(l) }}</small><span class="orb-hint">{{ t('orb.hint.' + l) }}</span></template>
+            <template v-else><span class="k"></span>{{ t('orb.lane.' + laneText(l)) }}<small>{{ laneSub(l) }}</small><span class="orb-hint">{{ t('orb.hint.' + laneText(l)) }}</span></template>
           </h3>
           <template v-if="laneShown(l)">
             <div v-for="r in rowsOf(l)" :key="r.id" class="orb-r" :class="{ on: picked === r.id, off: l === 'off' }" role="button" tabindex="0"
@@ -258,7 +262,7 @@ function pick(id: number) { emit('pick', props.picked === id ? 0 : id) }
 .orb-oc em { font-style: normal; font-size: 11px; font-weight: 700; border-radius: 4px; padding: 0 4px; }
 .orb-oc.door em { background: var(--ok-soft); color: var(--ok); }
 .orb-oc.late em { background: var(--bad-soft); color: var(--bad); }
-.orb-oc.packed em, .orb-oc.repack em, .orb-oc.coming em { background: var(--s-wait-bg); color: var(--s-wait); }
+.orb-oc.verify em, .orb-oc.packed em, .orb-oc.repack em, .orb-oc.coming em { background: var(--s-wait-bg); color: var(--s-wait); }
 .orb-oc.repack em { color: var(--bad); }
 .orb-oc.wait { border-color: #efd9b0; background: #fffaf0; }
 /* the card under an order's tag, with a mouse (§5); no money and no phone */

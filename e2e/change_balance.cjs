@@ -177,7 +177,6 @@ expect(amounts(await card.locator(tid('rider-way-card')).innerText()).join() ===
   `the rider's card: ${await card.locator(tid('rider-way-card')).innerText()}`)
 await card.locator('[data-act=open]').click()
 await checkTicket(rider, order.order_no)
-await rider.click('[data-act=pickup]')
 await rider.click('[data-act=arrive]')
 await rider.waitForSelector('[data-act=deliver]')
 await rider.waitForSelector(tid('rider-way'))

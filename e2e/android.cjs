@@ -181,12 +181,11 @@ const onApp = async f => {
 await sleep(3000)
 if (!(await app.evaluate(() => true).catch(() => false))) await retake()
 await onApp(() => app.locator(`[data-delivery="${orderNo}"] [data-act=open]`).click())
-// The rider types the last 3 digits on the ticket before "开始送餐".
+// The rider types the last 3 digits on the ticket: on the way (docs/RIDER_VERIFY_DESIGN.md).
 const ticketNo = await customerOrderNo(cust)
-await onApp(() => checkTicket(app, ticketNo))
-await onApp(() => app.waitForSelector('[data-act=pickup]:not([disabled])'))
+await onApp(() => app.locator('[data-testid=hc-task]').waitFor())
 await shot('a05-pickup')
-await onApp(() => app.click('[data-act=pickup]'))
+await onApp(() => checkTicket(app, ticketNo))
 await expectStatus('配送中')
 await cust.locator('[data-testid=tracking][data-has-position=true]').waitFor()
 await onApp(() => app.click('[data-act=arrive]'))

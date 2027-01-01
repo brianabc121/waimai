@@ -38,7 +38,11 @@ type RiderBarOrder struct {
 	CourierRider string `json:"courier_rider,omitempty"`
 	// Repacking: given to the rider, then back in the kitchen (an add-on,
 	// a dish made again) until it is packed again (docs/DISPATCH_DESIGN.md Q19).
-	Repacking  bool       `json:"repacking"`
+	Repacking bool `json:"repacking"`
+	// Verify: theirs and waiting for them to type the ticket's last 3 digits
+	// (docs/RIDER_VERIFY_DESIGN.md §6); false for a parcel, and where the
+	// store does not check.
+	Verify     bool       `json:"verify"`
 	AssignedAt *time.Time `json:"assigned_at"`
 	SeenAt     *time.Time `json:"seen_at"`
 	PickedUpAt *time.Time `json:"picked_up_at"`
@@ -75,6 +79,9 @@ type RiderBar struct {
 	Couriers []RiderBarOrder `json:"couriers"`
 	RotaKept bool            `json:"rota_kept"`
 	Delivers bool            `json:"delivers"`
+	// HandoffCheck: the store checks each ticket before an order leaves
+	// (出发前核对订单号).
+	HandoffCheck bool `json:"handoff_check"`
 	// Timezone: the store's, for the times on the bar. The page used the
 	// first order's, and with no order yet the viewer's own clock (review
 	// R11 F02-15).
@@ -181,6 +188,7 @@ func (a *App) RiderBar(ctx context.Context, branchID int64, riders []QueuedRider
 		assigned := d.AssignedAt
 		b.Status, b.AssignedAt, b.SeenAt, b.PickedUpAt, b.ArrivedAt = d.Status, &assigned, d.SeenAt, d.PickedUpAt, d.ArrivedAt
 		b.Repacking = d.Status == "assigned" && o.FulfillmentStatus == "none"
+		b.Verify = d.Status == "assigned" && !b.Repacking && o.Kind == "goods"
 		riders[i].Orders = append(riders[i].Orders, b)
 	}
 	// the store's trips not back yet: still at the counter, on the road, or
@@ -249,7 +257,8 @@ func (a *App) RiderBar(ctx context.Context, branchID int64, riders []QueuedRider
 	if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM rota_weeks w JOIN branches br ON br.id = w.branch_id
 			WHERE w.branch_id = $1 AND w.monday = date_trunc('week', now() AT TIME ZONE br.timezone)::date),
 		(SELECT delivery_enabled FROM branches WHERE id = $1),
-		(SELECT timezone FROM branches WHERE id = $1)`, branchID).Scan(&bar.RotaKept, &bar.Delivers, &bar.Timezone); err != nil {
+		(SELECT timezone FROM branches WHERE id = $1),
+		(SELECT handoff_check FROM branches WHERE id = $1)`, branchID).Scan(&bar.RotaKept, &bar.Delivers, &bar.Timezone, &bar.HandoffCheck); err != nil {
 		return nil, err
 	}
 	// a rider's orders: at the door first, then on the way by when they were
@@ -273,6 +282,9 @@ func (a *App) RiderBar(ctx context.Context, branchID int64, riders []QueuedRider
 	}
 	for i := range riders {
 		os := riders[i].Orders
+		for k := range os {
+			os[k].Verify = os[k].Verify && bar.HandoffCheck
+		}
 		sort.SliceStable(os, func(x, y int) bool {
 			if rank(os[x]) != rank(os[y]) {
 				return rank(os[x]) < rank(os[y])

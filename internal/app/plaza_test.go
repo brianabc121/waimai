@@ -39,8 +39,13 @@ func newPlace(t *testing.T) plazaPlace {
 			break
 		}
 	}
+	// The 26 codes come round again: a hot post an earlier test left in this
+	// country, read in the whole of it, was in this test's feed as well.
+	_, err := testApp.DB.Exec(context.Background(), `UPDATE posts SET reach_km = 0, reach_mode = 'auto'
+		WHERE reach_km > 0 AND plaza_id IN (SELECT id FROM plazas WHERE country_code = $1)`, cc)
+	noErr(t, err)
 	// the country's rules as a new one's, but its cities merge only when a test says (docs/PLAZA_RADIUS_DESIGN.md §5.3)
-	_, err := testApp.DB.Exec(context.Background(), `INSERT INTO plaza_countries (country_code, merge_km) VALUES ($1, 0)
+	_, err = testApp.DB.Exec(context.Background(), `INSERT INTO plaza_countries (country_code, merge_km) VALUES ($1, 0)
 		ON CONFLICT (country_code) DO UPDATE SET mode='open', age_min=NULL, phone_prefix='', radius_km=100, merge_km=0`, cc)
 	noErr(t, err)
 	t.Cleanup(func() {

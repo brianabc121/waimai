@@ -8,7 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"hash/fnv"
+	"maps"
+	"math"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/brianabc121/waimai/internal/orderno"
@@ -21,6 +24,11 @@ import (
 // delivery: a bag of another order, of another rider or of nobody yet is
 // stopped at the counter. It keeps riders from taking the wrong bag; it is
 // no lock against someone set on cheating (§9).
+//
+// docs/RIDER_VERIFY_DESIGN.md: an order given to a rider is theirs at once,
+// and the right digits are the departure itself, with no second step. Until
+// then their phone gets nothing of the customer (lockForRider), and the two
+// have no conversation (riderThread.atCounter).
 
 const (
 	// checkTries wrong tries in a row make the person wait checkWaitFor
@@ -30,7 +38,8 @@ const (
 )
 
 // RiderCheck is what the rider's phone gets of an order waiting at the
-// counter of a store that checks (§5.1, §5.5).
+// counter of a store that checks (§5.1, §5.5). An order that has it is
+// locked: the customer's details come once the digits are typed.
 type RiderCheck struct {
 	// NoHead is the order number without its last 3 digits, all the rider
 	// sees of it before they leave (Q7).
@@ -38,10 +47,15 @@ type RiderCheck struct {
 	// Print lets the phone check typed digits without signal (Q9): a salt
 	// and the hash of the salt and the digits (checkPrint).
 	Print string `json:"print"`
-	// Checked: this rider typed the right digits already.
-	Checked bool `json:"checked"`
 	// Printed: a ticket of the order was printed (Q12).
 	Printed bool `json:"printed"`
+	// DistanceM is about how far it is from the store, to the nearest half a
+	// kilometre and never less: with the delivery area all the rider sees of
+	// where it goes (docs/RIDER_VERIFY_DESIGN.md §3.1). None without a pin.
+	DistanceM int `json:"distance_m,omitempty"`
+	// Promise is when it was promised to the customer, as the dispatch desk
+	// has it: which of the bags at the counter goes first.
+	Promise *time.Time `json:"promise,omitempty"`
 }
 
 // HandoffCheckResult answers 3 digits typed before a delivery leaves.
@@ -132,7 +146,8 @@ func riderCheckable(o *Order) bool {
 
 // ForRider readies orders for their rider's phone (§5.1, Q7): an order
 // still at the counter of a store that checks loses the last 3 digits of
-// its number and gets what the phone checks typed digits with.
+// its number and everything of its customer (lockForRider), and gets what
+// the phone checks typed digits with.
 func (a *App) ForRider(ctx context.Context, orders ...*Order) error {
 	// and the rule for change stored at the door on the customer's yes
 	// (docs/CHANGE_TO_BALANCE_DESIGN.md §4.4)
@@ -152,28 +167,93 @@ func (a *App) ForRider(ctx context.Context, orders ...*Order) error {
 	if len(branches) == 0 {
 		return nil
 	}
-	rows, err := a.DB.Query(ctx, `SELECT id FROM branches WHERE id = ANY($1) AND handoff_check`, branches)
+	on := map[int64]*LatLng{}
+	err := rowsEach(ctx, a.DB, `SELECT id, lat, lng FROM branches WHERE id = ANY($1) AND handoff_check`, []any{branches}, func(r pgx.Rows) error {
+		var id int64
+		var lat, lng *float64
+		if err := r.Scan(&id, &lat, &lng); err != nil {
+			return err
+		}
+		on[id] = nil
+		if lat != nil && lng != nil {
+			on[id] = &LatLng{*lat, *lng}
+		}
+		return nil
+	})
 	if err != nil {
 		return err
 	}
-	ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
-	if err != nil {
-		return err
-	}
-	on := map[int64]bool{}
-	for _, id := range ids {
-		on[id] = true
-	}
+	locked := map[int64]*RiderCheck{}
 	for _, o := range orders {
-		if !riderCheckable(o) || !on[o.BranchID] {
+		store, checks := on[o.BranchID]
+		if !riderCheckable(o) || !checks {
 			continue
 		}
 		tail := noTail(o.OrderNo)
-		o.Check = &RiderCheck{NoHead: o.OrderNo[:len(o.OrderNo)-3], Print: a.checkPrint(o.ID, tail),
-			Checked: o.Delivery.CheckedAt != nil, Printed: o.TicketPrintedAt != nil}
-		o.OrderNo = ""
+		o.Check = &RiderCheck{NoHead: o.OrderNo[:len(o.OrderNo)-3], Print: a.checkPrint(o.ID, tail), Printed: o.TicketPrintedAt != nil}
+		if store != nil && o.DestLat != nil && o.DestLng != nil {
+			o.Check.DistanceM = roughly(metresBetween(*store, LatLng{*o.DestLat, *o.DestLng}))
+		}
+		lockForRider(o)
+		locked[o.ID] = o.Check
 	}
-	return nil
+	if len(locked) == 0 {
+		return nil
+	}
+	return rowsEach(ctx, a.DB, `SELECT o.id, `+promiseSQL+`
+		FROM orders o JOIN branches br ON br.id = o.branch_id LEFT JOIN delivery_zones z ON z.id = o.zone_id
+		WHERE o.id = ANY($1)`, []any{slices.Collect(maps.Keys(locked))}, func(r pgx.Rows) error {
+		var id int64
+		var at time.Time
+		if err := r.Scan(&id, &at); err != nil {
+			return err
+		}
+		locked[id].Promise = &at
+		return nil
+	})
+}
+
+// roughly is a distance to the nearest half a kilometre, half a kilometre
+// at least: how far, not where.
+func roughly(m float64) int {
+	return max(500, int(math.Round(m/500))*500)
+}
+
+// lockForRider takes off an order what its rider gets only once they typed
+// the digits of its ticket (docs/RIDER_VERIFY_DESIGN.md §3.1): who the
+// customer is and how to reach them, where they are, and what they wrote. A
+// new field of the order that says any of it belongs here too; which bag,
+// what is in it, the delivery area and what to take at the door stay.
+func lockForRider(o *Order) {
+	o.OrderNo = ""
+	o.CustomerName, o.CustomerPhone, o.CustomerPhoneRaw, o.ContactPin = "", "", "", ""
+	o.ContactPhone, o.ContactTitle, o.ContactWechat, o.ContactTelegram, o.ContactLine, o.ContactWhatsapp = "", "", "", "", "", ""
+	o.AddressLine, o.PlaceName, o.PlaceID, o.AddressUnit, o.AddressNote, o.AddressPhoto = "", "", "", "", "", false
+	o.DestLat, o.DestLng, o.ZoneDistanceM, o.OldAddress, o.RunTrip = nil, nil, nil, nil, nil
+	o.Note, o.StaffNote, o.PaymentNote, o.PayCheckNote, o.MemberNo = "", "", "", "", nil
+	o.Aftersale, o.ChangeRequest, o.RiderChat = nil, nil, nil
+	if o.Swap != nil {
+		o.Swap.Address = ""
+	}
+	// that the store changed the address or the name, not to what
+	if o.Changed != nil {
+		o.Changed.Diff = nil
+	}
+}
+
+// lockedSQL says, of an order o of a store b, whether the rider of the
+// argument has it and has not typed its digits, or no longer has it without
+// ever having had it on the road: what is sent to their phone names nothing
+// of the customer (§3.2).
+const lockedSQL = `(b.handoff_check AND o.kind = 'goods' AND o.service_type = 'delivery'
+	AND NOT EXISTS (SELECT 1 FROM delivery_tasks k WHERE k.order_id = o.id AND k.rider_id = $2 AND k.picked_up_at IS NOT NULL))`
+
+// riderLocked: lockedSQL for one order and rider.
+func riderLocked(ctx context.Context, q Querier, orderID, riderID int64) (bool, error) {
+	var locked bool
+	err := q.QueryRow(ctx, `SELECT `+lockedSQL+` FROM orders o JOIN branches b ON b.id = o.branch_id WHERE o.id = $1`,
+		orderID, riderID).Scan(&locked)
+	return locked, err
 }
 
 // ownTask is an order of the rider's waiting at the counter of a store
@@ -182,14 +262,13 @@ type ownTask struct {
 	HandoffOrder
 	branchID int64
 	tail     string
-	checked  bool
 }
 
 const handoffSeqCols = `o.public_no, o.day_seq, COALESCE(to_char(o.seq_day, 'YYYY-MM-DD'), ''),
 	COALESCE(o.seq_day = branch_biz_day(o.branch_id, now()), false), COALESCE(o.bags, 0), COALESCE(o.run_no, 0)`
 
 func ownCheckTasks(ctx context.Context, q Querier, riderID int64) ([]ownTask, error) {
-	rows, err := q.Query(ctx, `SELECT t.id, o.id, o.branch_id, o.order_no, t.checked_at IS NOT NULL, `+handoffSeqCols+`
+	rows, err := q.Query(ctx, `SELECT t.id, o.id, o.branch_id, o.order_no, `+handoffSeqCols+`
 		FROM delivery_tasks t JOIN orders o ON o.id = t.order_id JOIN branches b ON b.id = o.branch_id
 		WHERE t.rider_id = $1 AND t.status = 'assigned' AND o.kind = 'goods' AND o.service_type = 'delivery' AND b.handoff_check
 		ORDER BY o.created_at, o.id`, riderID)
@@ -201,7 +280,7 @@ func ownCheckTasks(ctx context.Context, q Querier, riderID int64) ([]ownTask, er
 	for rows.Next() {
 		var t ownTask
 		var no string
-		if err := rows.Scan(&t.TaskID, &t.OrderID, &t.branchID, &no, &t.checked,
+		if err := rows.Scan(&t.TaskID, &t.OrderID, &t.branchID, &no,
 			&t.PublicNo, &t.DaySeq, &t.SeqDay, &t.SeqToday, &t.Bags, &t.RunNo); err != nil {
 			return nil, err
 		}
@@ -388,8 +467,11 @@ func orWaiting(res *HandoffCheckResult, err error) (*HandoffCheckResult, error) 
 	return res, err
 }
 
-// checkOwn marks the rider's own order checked: the digits typed are its
-// ticket's. A task taken from them in between is NOT_ASSIGNED.
+// checkOwn is the rider leaving with their own order: the digits typed are
+// its ticket's, and that is the departure (docs/RIDER_VERIFY_DESIGN.md §2),
+// all in one transaction. A task taken from them in between is
+// NOT_ASSIGNED; an order that is being packed again ITEMS_NOT_READY, and the
+// try is not kept.
 func (a *App) checkOwn(ctx context.Context, t ownTask, riderID int64, typed string, offline bool) error {
 	actor := Actor{Type: "rider", ID: riderID}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
@@ -399,20 +481,19 @@ func (a *App) checkOwn(ctx context.Context, t ownTask, riderID int64, typed stri
 		}
 		var status string
 		var rider int64
-		var checked *time.Time
-		err = tx.QueryRow(ctx, `SELECT status, rider_id, checked_at FROM delivery_tasks WHERE id=$1 AND order_id=$2 FOR UPDATE`,
-			t.TaskID, o.ID).Scan(&status, &rider, &checked)
+		err = tx.QueryRow(ctx, `SELECT status, rider_id FROM delivery_tasks WHERE id=$1 AND order_id=$2 FOR UPDATE`,
+			t.TaskID, o.ID).Scan(&status, &rider)
 		if isNoRows(err) || (err == nil && (rider != riderID || status != "assigned")) {
 			return Err(http.StatusNotFound, "NOT_ASSIGNED", "this delivery is not assigned to you")
 		} else if err != nil {
 			return err
 		}
+		if err := mayDeliver(ctx, tx, riderID, o.BranchID); err != nil {
+			return err
+		}
 		if _, err := recordTry(ctx, tx, handoffTry{branchID: o.BranchID, orderID: o.ID, matchedID: o.ID, actor: actor,
 			typed: typed, ok: true, offline: offline}); err != nil {
 			return err
-		}
-		if checked != nil {
-			return nil
 		}
 		if _, err := tx.Exec(ctx, `UPDATE delivery_tasks SET checked_at=now(), checked_by=$2 WHERE id=$1`, t.TaskID, riderID); err != nil {
 			return err
@@ -420,7 +501,11 @@ func (a *App) checkOwn(ctx context.Context, t ownTask, riderID int64, typed stri
 		if err := audit(ctx, tx, o.BranchID, o.ID, actor, "handoff.checked", map[string]any{"typed": typed, "offline": offline}); err != nil {
 			return err
 		}
-		return notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: o.ID, RiderIDs: []int64{riderID}})
+		if err := a.handoff(ctx, tx, o, actor); err != nil {
+			return err
+		}
+		// a rider who sets off without clocking on is at work all the same
+		return autoClockOn(ctx, tx, riderID, o.BranchID)
 	})
 }
 
@@ -480,6 +565,7 @@ func (a *App) checkWrong(ctx context.Context, branches []int64, asked, branch in
 
 // RiderCheck checks digits typed on the rider's list (§5.2): they are
 // matched against every order of theirs waiting at a counter that checks.
+// The order they are of leaves with the rider (checkOwn).
 func (a *App) RiderCheck(ctx context.Context, riderID int64, typed string) (*HandoffCheckResult, error) {
 	tail := checkTail(typed)
 	if tail == "" {
@@ -519,9 +605,10 @@ func (a *App) RiderCheck(ctx context.Context, riderID int64, typed string) (*Han
 	return orWaiting(a.checkWrong(ctx, ownBranches(own), 0, own[0].branchID, actor, tail, false))
 }
 
-// RiderCheckTask checks digits typed on one delivery's page (§5.3). The
-// digits of another order of the rider's at the counter check that one
-// instead, which is no wrong try (§5.4).
+// RiderCheckTask checks digits typed on one delivery's page (§5.3): the
+// right ones and the order leaves with the rider. The digits of another
+// order of the rider's at the counter are the bag in their hand: that one
+// leaves instead, which is no wrong try (§5.4).
 func (a *App) RiderCheckTask(ctx context.Context, taskID, riderID int64, typed string) (*HandoffCheckResult, error) {
 	tail := checkTail(typed)
 	if tail == "" {

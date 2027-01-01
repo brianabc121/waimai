@@ -137,10 +137,9 @@ await rider.waitForSelector('[data-testid=duty][data-on=true]')
 // ---- no signal: pickup, arrival and delivery are kept on the phone ----
 const task = rider.locator(`[data-delivery="${orderNo}"]`)
 await task.locator('[data-act=open]').click()
-await checkTicket(rider, await customerOrderNo(cust))   // the ticket's last 3 digits (docs/HANDOFF_CHECK_DESIGN.md)
-await rider.waitForSelector('[data-act=pickup]:not([disabled])')
-if (await cust.locator('[data-testid=tracking]').count()) throw new Error('the customer must not see the rider before pickup')
-await rider.click('[data-act=pickup]')
+await rider.locator('[data-testid=hc-task]').waitFor()
+if (await cust.locator('[data-testid=tracking]').count()) throw new Error('the customer must not see the rider before the digits')
+await checkTicket(rider, await customerOrderNo(cust))   // the ticket's last 3 digits: on the way (docs/RIDER_VERIFY_DESIGN.md)
 await expectStatus('配送中')
 // On the way: the customer sees where the rider is.
 await cust.locator('[data-testid=tracking][data-has-position=true]').waitFor()
