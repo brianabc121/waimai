@@ -157,7 +157,6 @@ extend({
   // 出发前核对订单号 (docs/HANDOFF_CHECK_DESIGN.md §7)
   'ls.st.g.delivery': ['配送', 'Delivery'],
   'ls.st.k.handoff_check': ['出发前核对订单号', 'Check the order no. before leaving'],
-  'ls.st.handoff_hint': ['骑手和店员交单前输入小票上订单编号的后 3 位，防拿错单', 'Riders and staff type the last 3 digits of the order number on the ticket before a delivery leaves, so no bag goes to the wrong door'],
   // 店铺模板第二批下 (docs/STORE_THEME_DESIGN.md §17.9)
   'ls.st.g.theme': ['店铺页面模板', 'The store page\'s template'],
   'ls.st.theme_pick': ['“{row}”选了建议或锁定，还要在下拉框里选一个样子', '“{row}” is set to suggest or lock: pick the look to hand down'],

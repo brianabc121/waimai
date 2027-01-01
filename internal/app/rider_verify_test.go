@@ -379,3 +379,55 @@ func TestRiderVerifyBoardSums(t *testing.T) {
 		t.Fatalf("the finish: %+v", f)
 	}
 }
+
+// The store's page of the riders' conversations, its tabs and their numbers
+// say the same: an order not left yet has none, one taken back to the store
+// is closed until it leaves again (§4).
+func TestRiderVerifyDeskNumbers(t *testing.T) {
+	a, ctx := need(t), context.Background()
+	s := newStore(t, true)
+	o, _ := s.secretOrder(t, s.rider1)
+	see := func(what string, active, closed int) {
+		t.Helper()
+		for state, want := range map[string]int{"": active + closed, "active": active, "closed": closed} {
+			l, err := a.StoreRiderChats(ctx, app.RiderChatFilter{BranchID: s.branchID, State: state, Counts: true})
+			noErr(t, err)
+			if l.Total != want || len(l.Chats) != want || l.Counts.Active != active || l.Counts.Closed != closed {
+				t.Fatalf("%s, tab %q: %d of %d, numbers %+v; want %d", what, state, len(l.Chats), l.Total, *l.Counts, want)
+			}
+		}
+	}
+	see("given to a rider", 0, 0)
+	_, err := checkedPickup(a, ctx, o.Delivery.ID, s.rider1)
+	noErr(t, err)
+	see("on its way", 1, 0)
+	_, err = a.RiderChatSend(ctx, app.RiderChatViewer{RiderID: s.rider1}, o.ID, app.RiderChatInput{Kind: "text", Text: "coming"})
+	noErr(t, err)
+	_, err = a.UndoHandoff(ctx, o.ID, s.staff)
+	noErr(t, err)
+	see("taken back to the store", 0, 1)
+	_, err = checkedPickup(a, ctx, o.Delivery.ID, s.rider1)
+	noErr(t, err)
+	see("on its way again", 1, 0)
+}
+
+// Two people set off for one home visit: no rider's trip is kept of them,
+// and the one who does not have the conversation still reads it (§4).
+func TestRiderVerifyHomeVisitOfTwo(t *testing.T) {
+	s := newHomeShop(t)
+	ctx, a := context.Background(), testApp
+	o, err := s.bookAt(t, s.at(1, 10, 0), "home", s.at2(s.staff["Ann"]))
+	noErr(t, err)
+	_, err = a.RiderChat(ctx, app.RiderChatViewer{RiderID: s.users["Bea"]}, o.ID, 0)
+	wantCode(t, err, "NOT_FOUND")
+	noErr(t, a.HomeDepart(ctx, o.ID, s.users["Ann"], s.staff0()))
+	_, err = a.DB.Exec(ctx, `INSERT INTO rider_thread_riders (order_id, rider_id) VALUES ($1, $2)`, o.ID, s.users["Bea"])
+	noErr(t, err)
+	_, err = a.RiderChatSend(ctx, app.RiderChatViewer{RiderID: s.users["Ann"]}, o.ID, app.RiderChatInput{Kind: "text", Text: "on our way"})
+	noErr(t, err)
+	v, err := a.RiderChat(ctx, app.RiderChatViewer{RiderID: s.users["Bea"]}, o.ID, 0)
+	noErr(t, err)
+	if len(v.Messages) != 1 || v.CanSend {
+		t.Fatalf("the other person's view: %+v", v)
+	}
+}

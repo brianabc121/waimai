@@ -17486,7 +17486,6 @@
  "hc.by": "giao trước {time}",
  "ls.st.g.delivery": "Giao hàng",
  "ls.st.k.handoff_check": "Kiểm tra mã đơn trước khi đi",
- "ls.st.handoff_hint": "Tài xế và nhân viên nhập 3 số cuối của mã đơn trên phiếu trước khi đơn rời quán, tránh lấy nhầm",
  "dsp.r.elsewhere": "Đang giao cho {store}",
  "dsp.w.elsewhere": "{name} đang giao cho {store}; về rồi mới lấy.",
  "orb.title": "Tài xế",

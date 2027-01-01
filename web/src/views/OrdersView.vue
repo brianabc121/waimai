@@ -282,8 +282,10 @@ async function loadRiders() {
 // (docs/RIDER_VERIFY_DESIGN.md §6)
 const checks = computed(() => bar.value?.handoff_check !== false)
 const verifies = (o: Order) => toVerify(o, checks.value)
-// where a delivery is: with its rider and for how long, with no rider yet, or the state's own words
+// where a delivery is: with its rider and for how long, waiting for the courier written down for it
+// (docs/COURIER_PICKUP_DESIGN.md §5.2), with no rider yet, or the state's own words
 const whereText = (o: Order) => withRider(o) ? waitText(o, now.value, checks.value)
+  : courierBooked(o.courier) ? t('dsp.cr.state.booked')
   : o.fulfillment_status === 'awaiting_handoff' && !o.delivery ? t('odx.no_rider') : t('f.' + o.fulfillment_status)
 // the rider bar's pick narrows the list to that rider's orders, -1 to those out with outside couriers (§5)
 const riderFilter = ref(0)

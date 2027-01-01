@@ -17486,7 +17486,6 @@
  "hc.by": "avant {time}",
  "ls.st.g.delivery": "Livraison",
  "ls.st.k.handoff_check": "Vérifier le n° de commande avant le départ",
- "ls.st.handoff_hint": "Livreurs et employés saisissent les 3 derniers chiffres du n° de commande du ticket avant le départ, pour qu’aucun sac ne parte à la mauvaise porte",
  "dsp.r.elsewhere": "Livre pour {store}",
  "dsp.w.elsewhere": "{name} livre pour {store} ; récupère au retour.",
  "orb.title": "Livreurs",

@@ -229,9 +229,7 @@ func TestRiderPictureKept(t *testing.T) {
 	if _, err := a.ReadyAll(ctx, id, 1, staff); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.AssignRider(ctx, id, f.riderID, staff); err != nil {
-		t.Fatal(err)
-	}
+	f.leaves(t, id)
 	st, up := raw(t, cust, "/customer/rider-chat/"+token+"/images", append([]byte{0xFF, 0xD8, 0xFF, 0xE0}, make([]byte, 400)...))
 	if st != 200 {
 		t.Fatalf("the picture: %d %v", st, up)

@@ -77,13 +77,22 @@ type RiderChatPeerRef struct {
 	Name string `json:"name"`
 }
 
+// riderChatListed and riderChatOpen are, of a thread t of an order o at a
+// store b, whether the desk lists it and whether it is going on or still
+// open ($1: the window): an order given to a rider who has not taken it out
+// has no conversation yet, and one taken back to the store is closed until
+// it leaves again (docs/RIDER_VERIFY_DESIGN.md §4). The list, its two tabs
+// and their numbers all go by these.
+const (
+	riderChatListed = `(t.msg_count > 0 OR NOT ` + threadAtCounter + `)`
+	riderChatOpen   = `(NOT ` + threadAtCounter + ` AND (t.ended_at IS NULL OR t.ended_at > now() - make_interval(secs => $1::float8)))`
+)
+
 func (a *App) riderChatList(ctx context.Context, f RiderChatFilter) (*RiderChatList, error) {
 	window := a.riderChatWindow()
 	args := []any{window.Seconds()}
 	arg := func(v any) string { args = append(args, v); return fmt.Sprintf("$%d", len(args)) }
-	// the window is always an argument; an order given to a rider who has
-	// not taken it out yet has no conversation (docs/RIDER_VERIFY_DESIGN.md §4)
-	where := `$1::float8 > 0 AND (t.msg_count > 0 OR NOT ` + threadAtCounter + `)`
+	where := `$1::float8 > 0 AND ` + riderChatListed // the window is always an argument
 	if f.BranchID != 0 {
 		where += ` AND t.branch_id=` + arg(f.BranchID)
 	}
@@ -92,9 +101,9 @@ func (a *App) riderChatList(ctx context.Context, f RiderChatFilter) (*RiderChatL
 	}
 	switch f.State {
 	case "active":
-		where += ` AND (t.ended_at IS NULL OR t.ended_at > now() - make_interval(secs => $1))`
+		where += ` AND ` + riderChatOpen
 	case "closed":
-		where += ` AND t.ended_at <= now() - make_interval(secs => $1)`
+		where += ` AND NOT ` + riderChatOpen
 	}
 	if f.RiderID != 0 {
 		p := arg(f.RiderID)
@@ -123,7 +132,7 @@ func (a *App) riderChatList(ctx context.Context, f RiderChatFilter) (*RiderChatL
 			COALESCE(NULLIF(u.display_name, ''), u.username), t.rider_id, t.last_kind, t.last_text, t.last_sealed, t.last_sender, t.last_at, t.msg_count, t.ended_at,
 			(SELECT count(*) FROM rider_messages m WHERE m.order_id=t.order_id AND m.kind='call' AND m.body IN ('missed','busy','cancelled')),
 			(SELECT count(*) FROM rider_reports r WHERE r.order_id=t.order_id AND r.resolved_at IS NULL), `+threadAtCounter+from+`
-		ORDER BY (t.ended_at IS NULL OR t.ended_at > now() - make_interval(secs => $1)) DESC, t.last_at DESC
+		ORDER BY `+riderChatOpen+` DESC, t.last_at DESC
 		LIMIT `+fmt.Sprint(limit)+` OFFSET `+fmt.Sprint(offset), args...)
 	if err != nil {
 		return nil, err
@@ -163,11 +172,10 @@ func (a *App) StoreRiderChats(ctx context.Context, f RiderChatFilter) (*RiderCha
 	}
 	if f.Counts {
 		n := RiderChatCounts{}
-		if err := a.DB.QueryRow(ctx, `SELECT count(*) FILTER (WHERE t.ended_at IS NULL OR t.ended_at > now() - make_interval(secs => $1::float8)),
-				count(*) FILTER (WHERE t.ended_at <= now() - make_interval(secs => $1::float8)),
+		if err := a.DB.QueryRow(ctx, `SELECT count(*) FILTER (WHERE `+riderChatOpen+`), count(*) FILTER (WHERE NOT `+riderChatOpen+`),
 				count(*) FILTER (WHERE EXISTS (SELECT 1 FROM rider_messages m WHERE m.order_id=t.order_id AND m.kind='call' AND m.body IN ('missed','busy','cancelled')))
-			FROM rider_threads t JOIN orders o ON o.id=t.order_id
-			WHERE t.branch_id=$2 AND ($3::bigint[] IS NULL OR o.brand_id = ANY($3))`, a.riderChatWindow().Seconds(), f.BranchID, f.Brands).
+			FROM rider_threads t JOIN orders o ON o.id=t.order_id JOIN branches b ON b.id=t.branch_id
+			WHERE `+riderChatListed+` AND t.branch_id=$2 AND ($3::bigint[] IS NULL OR o.brand_id = ANY($3))`, a.riderChatWindow().Seconds(), f.BranchID, f.Brands).
 			Scan(&n.Active, &n.Closed, &n.Missed); err != nil {
 			return nil, err
 		}

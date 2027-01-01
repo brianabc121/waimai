@@ -230,7 +230,7 @@ func lockForRider(o *Order) {
 	o.ContactPhone, o.ContactTitle, o.ContactWechat, o.ContactTelegram, o.ContactLine, o.ContactWhatsapp = "", "", "", "", "", ""
 	o.AddressLine, o.PlaceName, o.PlaceID, o.AddressUnit, o.AddressNote, o.AddressPhoto = "", "", "", "", "", false
 	o.DestLat, o.DestLng, o.ZoneDistanceM, o.OldAddress, o.RunTrip = nil, nil, nil, nil, nil
-	o.Note, o.StaffNote, o.PaymentNote, o.MemberNo = "", "", "", nil
+	o.Note, o.StaffNote, o.PaymentNote, o.PayCheckNote, o.MemberNo = "", "", "", "", nil
 	o.Aftersale, o.ChangeRequest, o.RiderChat = nil, nil, nil
 	if o.Swap != nil {
 		o.Swap.Address = ""

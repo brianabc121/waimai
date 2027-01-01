@@ -17487,7 +17487,6 @@
 "hc.by":"{time} 前送到",
 "ls.st.g.delivery":"配送",
 "ls.st.k.handoff_check":"出發前核對訂單號",
-"ls.st.handoff_hint":"騎手和店員交單前輸入小票上訂單編號的後 3 位，防拿錯單",
 "dsp.r.elsewhere":"在 {store} 送單",
 "dsp.w.elsewhere":"{name} 正在給 {store} 送單，回來才能取。",
 "orb.title":"騎手",

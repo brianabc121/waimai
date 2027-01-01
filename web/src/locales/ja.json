@@ -17486,7 +17486,6 @@
  "hc.by": "{time} までに配達",
  "ls.st.g.delivery": "配達",
  "ls.st.k.handoff_check": "出発前の注文番号確認",
- "ls.st.handoff_hint": "配達員とスタッフは出発前に伝票の注文番号の下 3 桁を入力し、袋の取り違えを防ぎます",
  "dsp.r.elsewhere": "{store} の配達中",
  "dsp.w.elsewhere": "{name} は {store} の配達中です。戻ってから受け取ります。",
  "orb.title": "配達員",

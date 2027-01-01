@@ -177,10 +177,12 @@ func riderThreadFor(ctx context.Context, q Querier, v RiderChatViewer, orderID i
 		}
 		if t.RiderID != v.RiderID {
 			// one it was given to who never took it out has nothing to read:
-			// not the customer's name, not where it goes
-			err := q.QueryRow(ctx, `SELECT r.left_at FROM rider_thread_riders r WHERE r.order_id=$1 AND r.rider_id=$2
-				AND EXISTS (SELECT 1 FROM rider_trip_orders x JOIN rider_trips p ON p.id = x.trip_id
-					WHERE x.order_id = r.order_id AND p.rider_id = r.rider_id)`, orderID, v.RiderID).Scan(&t.leftAt)
+			// not the customer's name, not where it goes. Who goes to a home
+			// (上门服务) makes no rider's trip, and is on the conversation only
+			// from setting off on
+			err := q.QueryRow(ctx, `SELECT r.left_at FROM rider_thread_riders r JOIN orders o ON o.id = r.order_id WHERE r.order_id=$1 AND r.rider_id=$2
+				AND (o.service_type <> 'delivery' OR EXISTS (SELECT 1 FROM rider_trip_orders x JOIN rider_trips p ON p.id = x.trip_id
+					WHERE x.order_id = r.order_id AND p.rider_id = r.rider_id))`, orderID, v.RiderID).Scan(&t.leftAt)
 			if isNoRows(err) {
 				return nil, ErrNotFound
 			}
