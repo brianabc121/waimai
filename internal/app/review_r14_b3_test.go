@@ -533,7 +533,8 @@ func TestR14GrowWeek(t *testing.T) {
 func TestR14RestoreTaken(t *testing.T) {
 	f := newLearnFix(t)
 	admin := adminActor(t)
-	id, p := f.watched(f.learnWord("被别人占了"), r14Fees)
+	// (learned without its 了: forgotten after by what it is learned as)
+	id, p := f.watched(f.learnWord("被别人占")+"了", r14Fees)
 	_, err := f.a.HelperLearnedAct(f.ctx, admin.ID, id, "withdraw")
 	noErr(t, err)
 	wd, err := f.a.HelperAddWord(f.ctx, admin.ID, app.HelperWordIn{Side: "merchant", Entry: r14Pause, Lang: "zh", Word: p})
