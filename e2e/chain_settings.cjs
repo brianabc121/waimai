@@ -16,7 +16,11 @@
 // at BGC 店 the templates page marks it 总部统一 with no other template to
 // pick, and the editor keeps the colours and blocks as they are but lets
 // BGC 店 pick its own goods into the 推荐商品 block and publish them; any
-// other look is refused. The records, and a phone.
+// other look is refused. 商家端普通版和进阶功能第二批④ (docs/MERCHANT_FEATURES_DESIGN.md
+// §10): the 进阶功能 panel folds what is left to the stores; 排队叫号 locked
+// off and 会员管理 off, previewed (会员管理 skipped while 定向发送 needs it)
+// and handed down; at BGC 店 the 进阶功能 page greys 排队叫号 off and has
+// 店铺装修 locked on with the look. The records, and a phone.
 // Usage: BASE_URL=http://localhost:8080 node e2e/chain_settings.cjs   (needs seed data)
 const { chromium } = require('playwright')
 const { mkdirSync } = require('node:fs')
@@ -98,13 +102,13 @@ await boss.locator(tid('hq-home')).waitFor()
 await boss.click(tid('hq-nav-settings'))
 await boss.locator(tid('hq-settings')).waitFor()
 await boss.locator(`${tid('hq-st-row')}[data-key="assist"]`).waitFor()
-ok(await boss.locator(tid('hq-st-row')).count() === 16, `sixteen settings: ${await boss.locator(tid('hq-st-row')).count()}`)
+ok(await boss.locator(tid('hq-st-row')).count() === 15, `fifteen settings: ${await boss.locator(tid('hq-st-row')).count()}`)
 const rowOf = (k) => boss.locator(`${tid('hq-st-row')}[data-key="${k}"]`)
 const now = await text(boss, `${tid('hq-st-row')}[data-key="tax"] ${tid('hq-st-now')}`)
 ok(/0%（含税）/.test(now) && /10%（另加）/.test(now), `each store's tax now: ${now}`)
 ok(await boss.locator(`${tid('hq-st-records')} .ox-empty`).count() === 1, 'nothing handed down yet')
 await shot(boss, 'lsg01-page')
-step('下发设置: 16 项, 各店现在 (税率 0% 含税 · 1 家, 10% 另加 · 1 家), 还没下发过')
+step('下发设置: 15 项 (另有进阶功能一块), 各店现在 (税率 0% 含税 · 1 家, 10% 另加 · 1 家), 还没下发过')
 
 // ---- the template: tax, packaging and payment locked, the service charge suggested ----
 await rowOf('tax').locator('[data-mode="lock"]').click()
@@ -309,6 +313,52 @@ ok(classic.status === 409 && classic.body?.error?.code === 'HQ_SETTING', `anothe
 await boss.goto(BASE + '/merchant/templates?tab=market&channel=delivery')
 await boss.locator('[data-test=market-locked]').waitFor()
 step('BGC 店 模板: 外卖页面“总部统一”, 没有“换模板”, 扫码点单还是自己的; 装修页没有配色和文字, 区块不能排和关, 推荐商品里挑了自己的招牌炒饭并发布; 接口换经典报 HQ_SETTING; 模板市场提示总部统一了')
+
+// ---- 进阶功能 (docs/MERCHANT_FEATURES_DESIGN.md §10): 排队叫号 locked off, 会员管理 off ----
+await boss.goto(BASE + '/login/pick')
+await boss.click(tid('pick-hq'))
+await boss.locator(tid('hq-home')).waitFor()
+await boss.goto(BASE + '/hq/settings')
+await boss.locator(tid('hq-sf')).waitFor()
+const fRow = (k) => boss.locator(`${tid('hq-sf-row')}[data-key="f.${k}"]`)
+ok(await fRow('queue').count() === 0, 'features left to the stores are folded')
+await boss.click(tid('hq-sf-more'))
+await fRow('queue').waitFor()
+ok(/2 \/ 2 家打开/.test(await text(boss, `${tid('hq-sf-row')}[data-key="f.queue"] ${tid('hq-sf-now')}`)), 'both stores have the queue on')
+ok(await fRow('queue').locator('[data-f="lock"]').isDisabled(), 'nothing to lock while left to the stores')
+await fRow('queue').locator('[data-f="tmpl"]').selectOption('off')
+await fRow('queue').locator('[data-f="lock"]').check()
+await fRow('members').locator('[data-f="tmpl"]').selectOption('off')
+await boss.click(tid('hq-st-preview'))
+await boss.locator(tid('hq-st-drawer')).waitFor()
+ok(await line(bgcID, 'f.queue').getAttribute('data-action') === 'set' && /排队叫号/.test(await line(bgcID, 'f.queue').innerText()), 'BGC 店 queue turned off')
+ok(await line(mainID, 'f.members').getAttribute('data-action') === 'skipped' && /定向发送要用到它/.test(await line(mainID, 'f.members').innerText()),
+  `会员管理 skipped while 定向发送 needs it: ${await line(mainID, 'f.members').innerText()}`)
+await shot(boss, 'lsg13-features-preview')
+await boss.click(tid('hq-st-publish'))
+await boss.locator(tid('hq-st-record')).nth(4).waitFor()
+await fRow('members').waitFor()
+ok(await fRow('members').locator(tid('hq-sf-skipped')).count() === 2, 'both stores skipped for 会员管理, on the row')
+ok(/0 \/ 2 家打开/.test(await text(boss, `${tid('hq-sf-row')}[data-key="f.queue"] ${tid('hq-sf-now')}`)), 'the queue off at both')
+await shot(boss, 'lsg14-features')
+step('进阶功能: 各店自己定的收起来; 排队叫号 锁定关闭、会员管理 关闭; 预览 BGC 店 排队叫号 改, 会员管理 跳过“定向发送要用到它”; 下发后这一行标两家跳过, 排队叫号 0 / 2 家打开')
+
+// ---- at BGC 店: 排队叫号 greyed off, 店铺装修 on with the look the head office locks ----
+await boss.goto(BASE + '/login/pick')
+await boss.click(`${tid('pick-row')}[data-branch="${bgcID}"]`)
+await boss.waitForURL(u => u.pathname.startsWith('/merchant'))
+await boss.goto(BASE + '/merchant/features')
+const qRow = boss.locator(`${tid('feature-row')}[data-feature="queue"]`)
+await qRow.waitFor()
+ok(await qRow.getAttribute('data-on') === 'false' && /总部统一关闭/.test(await qRow.locator(tid('feature-locked')).innerText()), 'the queue locked off')
+ok(await qRow.locator(tid('feature-switch')).isDisabled(), 'its switch greyed')
+const dRow = boss.locator(`${tid('feature-row')}[data-feature="decor"]`)
+ok(/总部统一打开/.test(await dRow.locator(tid('feature-locked')).innerText()), '店铺装修 locked on: the look is the head office\'s')
+ok(await boss.locator(`${tid('feature-row')}[data-feature="members"] ${tid('feature-locked')}`).count() === 0, '会员管理 the store\'s own')
+const qOn = await api(boss, 'POST', `/merchant/branches/${bgcID}/features/queue`, { on: true })
+ok(qOn.status === 409 && qOn.body?.error?.code === 'FEATURE_LOCKED', `turning the queue on refused: ${JSON.stringify(qOn)}`)
+await shot(boss, 'lsg15-store-features')
+step('BGC 店 进阶功能: 排队叫号“总部统一关闭”开关灰着, 店铺装修“总部统一打开”(总部锁了外卖页面模板), 会员管理自己定; 接口打开排队叫号报 FEATURE_LOCKED')
 
 // ---- on a phone ----
 const phone = await signIn(OWNER, { width: 390, height: 844 })

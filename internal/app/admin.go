@@ -928,7 +928,7 @@ func (a *App) CreateBranch(ctx context.Context, actor AdminActor, merchantID int
 			return err
 		}
 		// and the settings it last handed down (§13)
-		if err := hqSettingsForNewStore(ctx, tx, merchantID, id, 0); err != nil {
+		if err := a.hqSettingsForNewStore(ctx, tx, merchantID, id, 0); err != nil {
 			return err
 		}
 		return adminAudit(ctx, tx, actor, "branch.create", "branch", id, in)

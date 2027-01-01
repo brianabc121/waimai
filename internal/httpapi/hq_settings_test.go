@@ -3,6 +3,7 @@ package httpapi_test
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 )
 
@@ -24,8 +25,14 @@ func TestHQSettingsRoutes(t *testing.T) {
 	owner := login(t, f.owner)
 
 	p := owner.want(200, "", "GET", base+"/settings", nil)
-	if len(p["rows"].([]any)) != 16 || p["can_edit"] != true || p["unpublished"] != false {
-		t.Fatalf("the page: %v", p)
+	settings := 0
+	for _, r := range p["rows"].([]any) {
+		if k := r.(map[string]any)["key"].(string); !strings.HasPrefix(k, "f.") {
+			settings++
+		}
+	}
+	if settings != 15 || len(p["rows"].([]any)) <= 15 || p["can_edit"] != true || p["unpublished"] != false {
+		t.Fatalf("the page: %d settings, %v", settings, p)
 	}
 	owner.want(409, "HQ_SETTINGS_EMPTY", "POST", base+"/settings/publish", map[string]any{})
 	owner.want(422, "VALIDATION", "PUT", base+"/settings", map[string]any{"rows": []map[string]any{
@@ -33,8 +40,9 @@ func TestHQSettingsRoutes(t *testing.T) {
 	owner.want(200, "", "PUT", base+"/settings", map[string]any{"rows": []map[string]any{
 		{"key": "tax", "mode": "lock", "value": map[string]any{"rate_bp": 1200, "inclusive": true}},
 		{"key": "accept", "mode": "suggest", "value": map[string]any{"minutes": 7}},
-		// the ticket checked before a delivery leaves, off for every store (docs/HANDOFF_CHECK_DESIGN.md §7)
-		{"key": "handoff_check", "mode": "lock", "value": map[string]any{"on": false}},
+		// the ticket checked before a delivery leaves, off for every store (docs/HANDOFF_CHECK_DESIGN.md §7),
+		// a 进阶功能 (docs/MERCHANT_FEATURES_DESIGN.md §10)
+		{"key": "f.handoff_check", "mode": "lock", "value": map[string]any{"on": false}},
 	}})
 	pv := owner.want(200, "", "GET", base+"/settings/preview", nil)
 	if pv["stores"].(float64) != 2 || len(pv["lines"].([]any)) != 6 {
@@ -70,7 +78,7 @@ func TestHQSettingsRoutes(t *testing.T) {
 		t.Fatalf("handed down off: %v", d["handoff_check"])
 	}
 	check := fmt.Sprintf("/merchant/branches/%d/features/handoff_check", b2)
-	owner.want(409, "HQ_SETTING", "POST", check, map[string]any{"on": true})
+	owner.want(409, "FEATURE_LOCKED", "POST", check, map[string]any{"on": true})
 	owner.want(200, "", "POST", check, map[string]any{"on": false})
 
 	// the area manager has no 下发设置; the platform reads and may not write

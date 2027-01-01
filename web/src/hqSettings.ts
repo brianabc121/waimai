@@ -2,14 +2,15 @@
 // template of store settings; each is locked (the store cannot change it),
 // suggested (written at the hand-down, the store may change it) or left to
 // the stores. Texts ([zh, en]; the other languages are in locales/), what the
-// pages read, and how a setting's value reads.
+// pages read, and how a setting's value reads. The 进阶功能 are settings too,
+// f.<feature>: {on} (docs/MERCHANT_FEATURES_DESIGN.md §10).
 import { extend, money, t } from './i18n'
 import { channelName } from './checkout'
 import type { PayChannel, ThemeLook } from './types'
 import { schemeName, themeName } from './views/themes/catalog'
 
 export type SettingKey = 'tax' | 'service' | 'packaging' | 'min_order' | 'accept' | 'addon' | 'prep' | 'cook_target' | 'kitchen_slow' | 'hours' | 'pay' | 'assist'
-  | 'handoff_check' | 'theme_delivery' | 'theme_qr' | 'theme_ipad'
+  | 'theme_delivery' | 'theme_qr' | 'theme_ipad' | `f.${string}`
 export type SettingMode = '' | 'lock' | 'suggest'
 export interface SettingValue {
   rate_bp?: number; inclusive?: boolean; amount?: number; minutes?: number; open?: string; close?: string
@@ -22,7 +23,17 @@ export interface SettingValue {
 }
 export const THEME_KEYS = ['theme_delivery', 'theme_qr', 'theme_ipad'] as const
 export const themeChannel = (k: SettingKey) => k.startsWith('theme_') ? k.slice(6) as 'delivery' | 'qr' | 'ipad' : null
-export interface HQSettingRow { key: SettingKey; mode: SettingMode; value: SettingValue; stores: { value: SettingValue; branches: number[] }[] }
+// the feature of a setting of the 进阶功能, '' for the others
+export const settingFeature = (k: SettingKey) => k.startsWith('f.') ? k.slice(2) : ''
+// what keeps a feature on at a store a hand-down skipped: what is in use
+// (GJ6) and the features on that need it (GJ23)
+export interface FeatureBlock { kind: string; count: number; items: string[]; notice?: boolean }
+export interface FeatureCheck { needed_by: string[]; blocks: FeatureBlock[] }
+export interface HQSettingRow {
+  key: SettingKey; mode: SettingMode; value: SettingValue; stores: { value: SettingValue; branches: number[] }[]
+  // a feature's group on the 进阶功能 page; the stores the last hand-down skipped
+  group?: string; skipped?: HQSettingLine[]
+}
 export interface HQSettingStore { branch_id: number; name: string; currency: string; in: boolean }
 export interface HQSettingPublish { id: number; at: string; by: string; stores: number; changed: number; override: boolean; for_branch: number | null; for_name: string }
 export interface HQSettings {
@@ -31,7 +42,7 @@ export interface HQSettings {
 }
 export interface HQSettingLine {
   branch_id: number; name: string; key: SettingKey; mode: SettingMode; action: 'set' | 'same' | 'kept' | 'released' | 'skipped'
-  why: string; before: SettingValue | null; after: SettingValue | null
+  why: string; before: SettingValue | null; after: SettingValue | null; check?: FeatureCheck
 }
 export interface HQSettingsPlan { currency: string; lines: HQSettingLine[]; stores: number; changed: number; kept: number; away: HQSettingStore[] }
 export interface HQSettingRecord extends HQSettingPublish { lines: HQSettingLine[] }
@@ -44,7 +55,6 @@ export const SETTING_GROUPS: { id: string; keys: SettingKey[] }[] = [
   { id: 'hours', keys: ['hours'] },
   { id: 'pay', keys: ['pay'] },
   { id: 'theme', keys: [...THEME_KEYS] },
-  { id: 'delivery', keys: ['handoff_check'] },
   { id: 'assist', keys: ['assist'] },
 ]
 
@@ -55,6 +65,7 @@ export interface HQAssistFAQs { faqs: HQAssistFAQ[]; max: number; can_edit: bool
 // how a value reads: 12%（含税）, ₱15, 20 分钟, 全天, 现金 · GCash
 export function fmtSetting(key: SettingKey, v: SettingValue | null | undefined, cur: string, channels: PayChannel[] = []): string {
   if (!v) return '—'
+  if (settingFeature(key)) return t(v.on ? 'ls.sf.on' : 'ls.sf.off')
   switch (key) {
     case 'tax': return `${(v.rate_bp ?? 0) / 100}%（${t(v.inclusive ? 'ls.st.v.incl' : 'ls.st.v.excl')}）`
     case 'service': return `${(v.rate_bp ?? 0) / 100}%`
@@ -66,7 +77,6 @@ export function fmtSetting(key: SettingKey, v: SettingValue | null | undefined, 
       return on.join(' · ') || '—'
     }
     case 'assist': return v.on === false ? t('ls.st.v.off') : t('ls.st.v.w.' + (v.when || 'instant'))
-    case 'handoff_check': return t(v.on === false ? 'ls.st.v.off' : 'ls.st.v.on')
     case 'theme_delivery': case 'theme_qr': case 'theme_ipad':
       return v.look ? `${themeName(v.look.theme)} · ${schemeName(v.look.theme, v.look.preset, themeChannel(key)!)}` : '—'
     default: return t('ls.st.v.min', { n: v.minutes ?? 0 })
@@ -155,9 +165,28 @@ extend({
   'ls.st.v.w.instant': ['开启 · 立即接待', 'On · right away'],
   'ls.st.v.w.idle': ['开启 · 没人回复时接待', 'On · when nobody answers'],
   'ls.st.v.w.closed': ['开启 · 只在打烊时接待', 'On · only while closed'],
-  // 出发前核对订单号 (docs/HANDOFF_CHECK_DESIGN.md §7)
-  'ls.st.g.delivery': ['配送', 'Delivery'],
-  'ls.st.k.handoff_check': ['出发前核对订单号', 'Check the order no. before leaving'],
+  // 进阶功能 (docs/MERCHANT_FEATURES_DESIGN.md §10): 出发前核对订单号 is one of them
+  'ls.sf.title': ['进阶功能', 'Advanced features'],
+  'ls.sf.sub': ['每项选“打开 / 关闭 / 各店自己定”，可以加锁。锁了的，门店进阶功能页上这一项变灰，门店改不了。“关闭”遇到门店还有正在用的，那家店跳过，不硬关。', 'For each: turn it on, off, or leave it to the stores; lock it if you like. A locked one is greyed out on the store’s Advanced features page and the store cannot change it. Turning one off skips a store where it is still in use; nothing is forced off.'],
+  'ls.sf.c.feature': ['功能', 'Feature'],
+  'ls.sf.c.tmpl': ['总部模板', 'Head office'],
+  'ls.sf.c.lock': ['锁', 'Lock'],
+  'ls.sf.c.now': ['门店现在', 'The stores now'],
+  'ls.sf.stores': ['各店自己定', 'Each store decides'],
+  'ls.sf.on': ['打开', 'On'],
+  'ls.sf.off': ['关闭', 'Off'],
+  'ls.sf.lock': ['锁定：门店改不了', 'Locked: the stores cannot change it'],
+  'ls.sf.now': ['{n} / {m} 家打开', '{n} of {m} stores on'],
+  'ls.sf.skipped': ['{name}上次跳过：{why}', '{name} skipped last time: {why}'],
+  'ls.sf.more': ['其余 {n} 项各店自己定', '{n} more left to each store'],
+  'ls.sf.show': ['展开', 'Show'],
+  'ls.sf.hide': ['收起', 'Hide'],
+  'ls.sf.needs': ['“{a}”打开要用到“{b}”，“{b}”不能关闭', '“{a}” needs “{b}”: “{b}” cannot be off'],
+  'ls.sf.decor': ['下发了店铺页面模板，“店铺装修”不能关闭：模板要打开它才显示', 'A store page template is handed down: “Store design” cannot be off, the template shows only with it'],
+  'ls.sf.new_store': ['新开的分店先是普通版，再按这张模板；照着哪家店开并复制设置的，先和那家店一样。', 'A new store starts with the basics, then this template; one opened like another store with its settings copied starts like that store.'],
+  'ls.st.why.in_use': ['还有正在用的', 'still in use'],
+  'ls.st.why.needed': ['{names}要用到它', '{names} need it'],
+  'ls.st.why.not_ready': ['这家店要先设好才能打开', 'the store has to set it up first'],
   // 店铺模板第二批下 (docs/STORE_THEME_DESIGN.md §17.9)
   'ls.st.g.theme': ['店铺页面模板', 'The store page\'s template'],
   'ls.st.theme_pick': ['“{row}”选了建议或锁定，还要在下拉框里选一个样子', '“{row}” is set to suggest or lock: pick the look to hand down'],

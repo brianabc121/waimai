@@ -4506,3 +4506,87 @@ func TestBalanceSampleRequestsOff(t *testing.T) {
 	}
 	walletClean(t)
 }
+
+// B-S116 (docs/MERCHANT_FEATURES_DESIGN.md §10, GJ16, GJ7; W15, W16): the
+// head office hands 退款和找零存店铺余额 down off and locked; as the
+// owner's own switch (B-S112), no new money goes into a balance and the
+// balance a customer holds pays as before. At Makati of the chain, B-S3's
+// goods:
+//
+//	A 338.00 in cash, one chicken 169.00 refunded into the balance while it is on:
+//	  balance 169.00; store_refund −169.00
+//	handed down off and locked at both stores (nothing keeps it on); the
+//	  owner cannot turn it on again; nothing booked
+//	B tea 69.00 + water 30.00 = 99.00 from the balance: balance 70.00; store_sales 99.00
+//	B's tea into the balance: refused, nothing booked
+//	C two chicken 338.00 = balance 70.00 + cash 268.00: balance 0; store_sales 99.00 + 70.00 = 169.00
+//	the store: −169.00 + 169.00 = 0 = minus the customer's 0
+func TestBalanceSampleHQStoreCreditOff(t *testing.T) {
+	c := newChain(t)
+	s := c.store
+	plainStore(t, s)
+	ctx, a := context.Background(), testApp
+	boss := c.scope(t, c.boss)
+	cust, phone := customer(t)
+	owner := ownerOf(t, s.branchID)
+	two := []app.QuoteLineInput{{ItemID: s.chicken, Qty: 2, OptionIDs: []int64{s.spiceMild}}}
+
+	o, err := s.placeAs(t, phone, "pickup", two, false, nil)
+	noErr(t, err)
+	o = finishPickup(t, o, s.staff)
+	_, _, err = a.Refund(ctx, o.ID, app.RefundInput{Lines: refundLines(itemByName(o, "chicken").ID, 1), Reason: "x", Method: "现金",
+		ToCredit: true, Consent: "in_person"}, owner)
+	noErr(t, err)
+	checked(t, "B-S116 A refunded into the balance", o.ID)
+	wantBooks(t, "B-S116 A", storeBooks(t, s.branchID), map[string]int64{"store_refund": -16900})
+
+	off := false
+	noErr(t, a.HQSaveSettings(ctx, boss, c.boss, []app.HQSettingInput{{Key: "f.store_credit", Mode: "lock", Value: app.SettingValue{On: &off}}}))
+	plan, err := a.HQPublishSettings(ctx, boss, c.boss, false)
+	noErr(t, err)
+	if plan.Stores != 2 || plan.Changed != 2 {
+		t.Fatalf("B-S116 handed down: %+v", plan)
+	}
+	_, err = a.SetFeature(ctx, c.boss, s.branchID, "store_credit", true)
+	wantCode(t, err, "FEATURE_LOCKED")
+	if k := keptOf(t, s); !slices.Contains(k, "store_credit") {
+		t.Fatalf("B-S116 the customer's balance keeps the pages: %v", k)
+	}
+	if p, err := a.PayOptions(ctx, s.branchID); err != nil || p.ChangeCredit {
+		t.Fatalf("B-S116 change still goes into a balance: %+v %v", p, err)
+	}
+	wantBooks(t, "B-S116 handed down", storeBooks(t, s.branchID), map[string]int64{"store_refund": -16900})
+
+	b, err := s.placeAs(t, phone, "pickup", []app.QuoteLineInput{{ItemID: s.tea, Qty: 1}, {ItemID: s.water, Qty: 1}}, true, nil)
+	noErr(t, err)
+	if b.Totals.Total != 9900 || b.CreditPaid != 9900 {
+		t.Fatalf("B-S116 B total %d paid from balance %d, hand-worked 9900", b.Totals.Total, b.CreditPaid)
+	}
+	checked(t, "B-S116 B paid from the balance, handed down off", b.ID)
+	b = finishPickup(t, b, s.staff)
+	wantBooks(t, "B-S116 B", storeBooks(t, s.branchID), map[string]int64{"store_refund": -16900, "store_sales": 9900})
+	_, _, err = a.Refund(ctx, b.ID, app.RefundInput{Lines: refundLines(itemByName(b, "tea").ID, 1), Reason: "x", Method: "现金",
+		ToCredit: true, Consent: "in_person"}, owner)
+	wantCode(t, err, "FEATURE_OFF")
+	checked(t, "B-S116 B, its refund into the balance refused", b.ID)
+	wantBooks(t, "B-S116 refused", storeBooks(t, s.branchID), map[string]int64{"store_refund": -16900, "store_sales": 9900})
+	if cr := creditAt(t, cust, s.branchID); cr != 7000 {
+		t.Fatalf("B-S116 balance %d, hand-worked 7000", cr)
+	}
+
+	cc, err := s.placeAs(t, phone, "pickup", two, true, nil)
+	noErr(t, err)
+	if cc.Totals.Total != 33800 || cc.CreditPaid != 7000 {
+		t.Fatalf("B-S116 C total %d paid from balance %d, hand-worked 33800 and 7000", cc.Totals.Total, cc.CreditPaid)
+	}
+	cc = finishPickup(t, cc, s.staff)
+	checked(t, "B-S116 C", cc.ID)
+	wantBooks(t, "B-S116 C", storeBooks(t, s.branchID), map[string]int64{"store_refund": -16900, "store_sales": 16900})
+	if cr := creditAt(t, cust, s.branchID); cr != 0 {
+		t.Fatalf("B-S116 balance %d, hand-worked 0", cr)
+	}
+	if k := keptOf(t, s); slices.Contains(k, "store_credit") {
+		t.Fatalf("B-S116 nothing held, yet the pages stay: %v", k)
+	}
+	walletClean(t)
+}

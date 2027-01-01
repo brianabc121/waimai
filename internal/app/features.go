@@ -45,8 +45,6 @@ type featureDef struct {
 	onCheck func(ctx context.Context, q Querier, branchID int64) error
 	// on and off run in the switch's transaction
 	on, off func(a *App, ctx context.Context, tx pgx.Tx, branchID int64, actor Actor) error
-	// hqKey: the head office's setting of it (设置下发) locks it
-	hqKey string
 }
 
 // featureCatalog is every feature, in the order of the page (§4).
@@ -61,7 +59,7 @@ var featureCatalog = []featureDef{
 	{Key: "stats", No: 37, Group: "order", For: "any"},
 	// 配送
 	{Key: "dispatch", No: 6, Group: "delivery", For: "delivery"},
-	{Key: "handoff_check", No: 7, Group: "delivery", For: "goods_delivery", hqKey: "handoff_check", on: tellCheckRiders, off: tellCheckRiders},
+	{Key: "handoff_check", No: 7, Group: "delivery", For: "goods_delivery", on: tellCheckRiders, off: tellCheckRiders},
 	{Key: "rider_chat", No: 8, Group: "delivery", For: "rider"},
 	{Key: "delivery_stats", No: 9, Group: "delivery", For: "goods_delivery"},
 	{Key: "riders", No: 38, Group: "delivery", For: "delivery"},
@@ -229,7 +227,7 @@ type FeatureState struct {
 	Money    bool     `json:"money,omitempty"`
 	Requires []string `json:"requires,omitempty"`
 	On       bool     `json:"on"`
-	// Locked: the head office set it (GJ16)
+	// Locked: the head office locks it (GJ16, features_hq.go)
 	Locked bool `json:"locked,omitempty"`
 	// Source: who switched it last (owner, hq, platform, combo; system when
 	// it came from an old switch); empty when nobody did
@@ -319,7 +317,7 @@ func (a *App) FeaturesOf(ctx context.Context, branchID int64) (*Features, error)
 		}
 	}
 	states := map[string]FeatureState{}
-	if err := rowsEach(ctx, a.DB, `SELECT k, feature_on($1, k), COALESCE(f.locked, false), COALESCE(f.source, ''), f.changed_at,
+	if err := rowsEach(ctx, a.DB, `SELECT k, feature_on($1, k), `+featureLockedSQL("$1", "k")+`, COALESCE(f.source, ''), f.changed_at,
 		COALESCE(u.display_name, '')
 		FROM unnest($2::text[]) k LEFT JOIN branch_features f ON f.branch_id = $1 AND f.feature = k
 		LEFT JOIN users u ON u.id = f.changed_by`, []any{branchID, keys}, func(r pgx.Rows) error {
@@ -487,8 +485,9 @@ func (a *App) switchFeature(ctx context.Context, tx pgx.Tx, branchID int64, key 
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('branch_features:' || $1::bigint::text, 0))`, branchID); err != nil {
 		return err
 	}
+	// what the head office locks, only its hand-down switches (GJ16)
 	var now, locked bool
-	if err := tx.QueryRow(ctx, `SELECT feature_on($1, $2), COALESCE((SELECT locked FROM branch_features WHERE branch_id=$1 AND feature=$2), false)`,
+	if err := tx.QueryRow(ctx, `SELECT feature_on($1, $2::text), `+featureLockedSQL("$1", "$2::text"),
 		branchID, key).Scan(&now, &locked); err != nil {
 		return err
 	}
@@ -497,11 +496,6 @@ func (a *App) switchFeature(ctx context.Context, tx pgx.Tx, branchID int64, key 
 	}
 	if locked && source != "hq" {
 		return errFeatureLocked
-	}
-	if def.hqKey != "" && source != "hq" {
-		if err := checkHQLocks(ctx, tx, branchID, map[string]SettingValue{def.hqKey: {On: ptr(on)}}); err != nil {
-			return err
-		}
 	}
 	actor := featureActor(actorID)
 	if on {
@@ -544,8 +538,7 @@ func featureActor(actorID int64) Actor {
 }
 
 // writeFeature keeps that the store has the feature on or off, with its
-// record (GJ17). It checks nothing: switchFeature does, and the head office's
-// hand-down of the check of 3 digits, which its page locks.
+// record (GJ17). It checks nothing: switchFeature does.
 func writeFeature(ctx context.Context, tx pgx.Tx, branchID int64, key string, on bool, actorID int64, source string) error {
 	if _, err := tx.Exec(ctx, `INSERT INTO branch_features (branch_id, feature, enabled, changed_by, changed_at, source)
 		VALUES ($1, $2, $3, NULLIF($4::bigint, 0), now(), $5)
