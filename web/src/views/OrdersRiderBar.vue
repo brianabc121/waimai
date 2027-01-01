@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // The rider bar on top of the orders page (docs/ORDERS_RIDER_BAR_DESIGN.md): the store's riders in four lanes (on
 // the road with the orders on their hands, to collect, free in turn, off duty with today's rota), the orders out
-// with outside couriers last on the road. It only shows: a rider picked narrows the order list below, an order's
+// with outside couriers last on the road, those written down and not here yet last in "to collect"
+// (docs/COURIER_PICKUP_DESIGN.md §5.1). It only shows: a rider picked narrows the order list below, an order's
 // tag opens the order. No money (§12).
 import '../riderBarStrings'
 import '../dispatch'
@@ -11,7 +12,7 @@ import { can } from '../session'
 import ZoneTag from './ZoneTag.vue'
 import { seqText } from '../seq'
 import type { QueuedRider, RiderBarOrder, RiderLane } from '../types'
-import { LANES, carried, chipOf, counts, hhmm, lanes, lines, riderColor, toCollect } from '../riderBar'
+import { LANES, carried, chipOf, counts, couriersComing, couriersOut, hhmm, lanes, lines, riderColor, toCollect } from '../riderBar'
 import type { Chip, Line } from '../riderBar'
 
 const props = defineProps<{ riders: QueuedRider[]; couriers: RiderBarOrder[]; rotaKept: boolean; tz?: string; now: number
@@ -36,6 +37,8 @@ function toggleFold() {
 
 const by = computed(() => lanes(props.riders, props.now))
 const c = computed(() => counts(props.riders, props.couriers, props.now))
+const out = computed(() => couriersOut(props.couriers))
+const coming = computed(() => couriersComing(props.couriers))
 // at most 4 riders a lane, the rest behind "还有 N 人" (§6), not kept
 const MAX = 4
 const more = ref<Partial<Record<RiderLane, boolean>>>({})
@@ -59,14 +62,17 @@ const onWay = (r: QueuedRider) => r.lane === 'out' ? carried(r) : (r.orders ?? [
 const later = (r: QueuedRider) => r.lane === 'out' ? toCollect(r) : []
 const laneSub = (l: RiderLane) => {
   const n = t('orb.people', { n: by.value[l].length })
-  return l === 'out' && props.couriers.length ? `${n} · ${t('orb.courier_n', { n: props.couriers.length })}` : n
+  const cr = l === 'out' ? out.value.length : l === 'wait' ? coming.value.length : 0
+  return cr ? `${n} · ${t('orb.courier_n', { n: cr })}` : n
 }
 // the outside couriers' line: which services, since the first went
 const courierLine = computed(() => {
-  const names = [...new Set(props.couriers.map(o => o.courier ?? ''))].filter(Boolean).join(' · ')
-  const first = Math.min(...props.couriers.map(o => o.picked_up_at ? new Date(o.picked_up_at).getTime() : Infinity))
+  const names = [...new Set(out.value.map(o => o.courier ?? ''))].filter(Boolean).join(' · ')
+  const first = Math.min(...out.value.map(o => o.picked_up_at ? new Date(o.picked_up_at).getTime() : Infinity))
   return first === Infinity ? names : t('orb.courier_line', { name: names, m: Math.max(0, Math.floor((props.now - first) / 60000)) })
 })
+// a courier coming: "#4 Lalamove · Rico", the rider's first word (the rest, the phone and the plate, on the card)
+const comingText = (o: RiderBarOrder) => [seqText(o) ? '' : o.public_no, o.courier, (o.courier_rider ?? '').trim().split(/\s+/)[0]].filter(Boolean).join(' · ')
 const tipWhen = (o: RiderBarOrder) => [o.promise ? t('orb.tip.promise', { time: hhmm(o.promise, props.tz) }) : '',
   o.picked_up_at ? t('orb.tip.left', { time: hhmm(o.picked_up_at, props.tz) }) : ''].filter(Boolean).join(' · ')
 const grey = (r: QueuedRider) => r.lane === 'off' || r.state === 'lost' || r.state === 'elsewhere'
@@ -140,20 +146,41 @@ function pick(id: number) { emit('pick', props.picked === id ? 0 : id) }
                 </div>
               </div>
             </div>
-            <div v-if="l === 'out' && couriers.length" class="orb-r" :class="{ on: picked === -1 }" role="button" tabindex="0" :aria-pressed="picked === -1"
+            <div v-if="l === 'out' && out.length" class="orb-r" :class="{ on: picked === -1 }" role="button" tabindex="0" :aria-pressed="picked === -1"
               data-testid="orb-couriers" @click="pick(-1)" @keydown.enter.self.prevent="pick(-1)" @keydown.space.self.prevent="pick(-1)">
               <span class="orb-av cr" aria-hidden="true"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <circle cx="6" cy="17" r="3" /><circle cx="18" cy="17" r="3" /><path d="M6 17 9 9h5l4 8M9 9 7 6H5M14 9l1-3h3" /></svg></span>
               <div class="orb-tx">
                 <div class="orb-nm"><b>{{ t('orb.couriers') }}</b><span class="orb-ln">{{ courierLine }}</span></div>
                 <div class="orb-chips">
-                  <button v-for="x in chipsOf(couriers)" :key="x.o.id" type="button" class="orb-oc" :class="x.tag" :data-order="x.o.id" data-testid="orb-order"
+                  <button v-for="x in chipsOf(out)" :key="x.o.id" type="button" class="orb-oc" :class="x.tag" :data-order="x.o.id" data-testid="orb-order"
                     @click.stop="emit('open', x.o.id, $event.currentTarget as HTMLElement)">
                     <span v-if="seqText(x.o)" class="sq">{{ seqText(x.o) }}</span><i class="bd" :style="{ background: x.o.brand_color || '#9ca3af' }"></i>{{ x.o.public_no }}<em v-if="x.tag">{{ tagText(x) }}</em>
                     <span class="orb-tip" role="tooltip">
                       <b>{{ [seqText(x.o), x.o.public_no, x.o.courier, tagText(x)].filter(Boolean).join(' · ') }}</b>
                       <span v-if="x.o.zone_name || x.o.address_line"><ZoneTag v-if="x.o.zone_name" :name="x.o.zone_name" :color="x.o.zone_color" /> {{ x.o.address_line }}</span>
                       <span v-if="tipWhen(x.o)" class="m">{{ tipWhen(x.o) }}</span>
+                      <span class="go">{{ t('orb.tip.open') }}</span>
+                    </span>
+                  </button>
+                </div>
+              </div>
+            </div>
+            <div v-if="l === 'wait' && coming.length" class="orb-r" :class="{ on: picked === -1 }" role="button" tabindex="0" :aria-pressed="picked === -1"
+              data-testid="orb-coming" @click="pick(-1)" @keydown.enter.self.prevent="pick(-1)" @keydown.space.self.prevent="pick(-1)">
+              <span class="orb-av cr in" aria-hidden="true"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="6" cy="17" r="3" /><circle cx="18" cy="17" r="3" /><path d="M6 17 9 9h5l4 8M9 9 7 6H5M14 9l1-3h3" /></svg></span>
+              <div class="orb-tx">
+                <div class="orb-nm"><b>{{ t('dsp.cr.state.booked') }}</b></div>
+                <div class="orb-chips">
+                  <button v-for="x in chipsOf(coming)" :key="x.o.id" type="button" class="orb-oc wait" :class="x.tag" :data-order="x.o.id" data-testid="orb-order"
+                    @click.stop="emit('open', x.o.id, $event.currentTarget as HTMLElement)">
+                    <span v-if="seqText(x.o)" class="sq">{{ seqText(x.o) }}</span><i class="bd" :style="{ background: x.o.brand_color || '#9ca3af' }"></i>{{ comingText(x.o) }}<em>{{ tagText(x) }}</em>
+                    <span class="orb-tip" role="tooltip">
+                      <b>{{ [seqText(x.o), x.o.public_no, x.o.courier, tagText(x)].filter(Boolean).join(' · ') }}</b>
+                      <span v-if="x.o.courier_rider" class="m">{{ x.o.courier_rider }}</span>
+                      <span v-if="x.o.zone_name || x.o.address_line"><ZoneTag v-if="x.o.zone_name" :name="x.o.zone_name" :color="x.o.zone_color" /> {{ x.o.address_line }}</span>
+                      <span v-if="x.o.promise" class="m">{{ t('orb.tip.promise', { time: hhmm(x.o.promise, tz) }) }}</span>
                       <span class="go">{{ t('orb.tip.open') }}</span>
                     </span>
                   </button>
@@ -209,6 +236,7 @@ function pick(id: number) { emit('pick', props.picked === id ? 0 : id) }
 .orb-r.off .orb-av { width: 22px; height: 22px; font-size: 11px; margin: 0; }
 .orb-av.g { filter: grayscale(1); opacity: .55; }
 .orb-av.cr { background: #5b6470; }
+.orb-av.cr.in { background: #2f6fb0; }
 .orb-tx { min-width: 0; flex: 1; }
 .orb-nm { display: flex; align-items: center; gap: 2px 6px; font-size: 13px; flex-wrap: wrap; }
 .orb-nm b { font-weight: 750; }
@@ -230,7 +258,7 @@ function pick(id: number) { emit('pick', props.picked === id ? 0 : id) }
 .orb-oc em { font-style: normal; font-size: 11px; font-weight: 700; border-radius: 4px; padding: 0 4px; }
 .orb-oc.door em { background: var(--ok-soft); color: var(--ok); }
 .orb-oc.late em { background: var(--bad-soft); color: var(--bad); }
-.orb-oc.packed em, .orb-oc.repack em { background: var(--s-wait-bg); color: var(--s-wait); }
+.orb-oc.packed em, .orb-oc.repack em, .orb-oc.coming em { background: var(--s-wait-bg); color: var(--s-wait); }
 .orb-oc.repack em { color: var(--bad); }
 .orb-oc.wait { border-color: #efd9b0; background: #fffaf0; }
 /* the card under an order's tag, with a mouse (§5); no money and no phone */

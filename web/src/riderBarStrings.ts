@@ -55,6 +55,8 @@ extend({
   'orb.c.late': ['超 {n} 分', '{n} min late'],
   'orb.c.packed': ['打包好了', 'Packed'],
   'orb.c.repack': ['等重新打包', 'Being repacked'],
+  // an outside courier written down, minutes since it was called (docs/COURIER_PICKUP_DESIGN.md §5.1)
+  'orb.c.coming': ['等 {n} 分', 'waiting {n} min'],
   'orb.tip.promise': ['{time} 前送到', 'Due by {time}'],
   'orb.tip.left': ['{time} 出发', 'Left {time}'],
   'orb.tip.open': ['点一下打开订单详情 ›', 'Click to open the order ›'],

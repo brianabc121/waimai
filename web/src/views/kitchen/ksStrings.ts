@@ -122,7 +122,14 @@ extend({
   'ks.x.in': ['在店里等', 'at the store'],
   'ks.x.away': ['还没到店', 'not at the store yet'],
   'ks.x.norider': ['还没派骑手', 'No rider yet'],
-  'ks.x.dispatch': ['在配送调度派骑手', 'Assign one on the dispatch desk'],
+  'ks.x.dispatch': ['在配送调度派骑手或叫跑腿', 'Assign a rider or call a courier on the dispatch desk'],
+  // an outside courier written down and coming for it (docs/COURIER_PICKUP_DESIGN.md §6)
+  'ks.x.courier': ['跑腿 {s}', 'Courier {s}'],
+  'ks.x.cr_none': ['司机还没定', 'Driver not known yet'],
+  'ks.x.cr_meta': ['{time} 叫车 · 等了 {n} 分钟', 'Called {time} · waited {n} min'],
+  'ks.x.cr_pay': ['货到付款，跑腿先交钱', 'Cash on delivery: the courier pays first'],
+  'ks.x.cr_hand': ['交给跑腿', 'Hand to courier'],
+  'ks.x.cr_desk': ['跑腿到了在配送调度或订单页交出', 'When the courier comes, hand it over on the dispatch desk or the order page'],
   'ks.x.serve': ['上桌', 'Serve'],
   'ks.x.empty': ['没有', 'None'],
   // third batch: reading out loud (KS22) and allergies (KS8)

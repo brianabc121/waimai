@@ -919,25 +919,6 @@ func courierPaysBack(ctx context.Context, tx pgx.Tx, orderID int64, actor Actor)
 	return err
 }
 
-// couriersOn are the couriers booked for a store's orders or on the way with
-// them, by order (Status says which).
-func couriersOn(ctx context.Context, q Querier, branchID int64) (map[int64]*CourierJob, error) {
-	rows, err := q.Query(ctx, `SELECT `+courierCols+` FROM courier_jobs WHERE branch_id=$1 AND status IN ('booked','active') ORDER BY id`, branchID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := map[int64]*CourierJob{}
-	for rows.Next() {
-		j, err := scanCourier(rows)
-		if err != nil {
-			return nil, err
-		}
-		out[j.OrderID] = j
-	}
-	return out, rows.Err()
-}
-
 // loadCouriers sets Courier on the orders an outside courier is booked for
 // or on the way with. Only the store's accepted deliveries not delivered yet
 // can have one (courierOrderTx; closed, it is called off): no reading for
