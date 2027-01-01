@@ -4,7 +4,7 @@ const { chromium } = require('playwright')
 const out = path.join(__dirname, '../merchant-features-screens')
 const names = {
   f0: '00-now-menu', f1: '01-basic-menu', f2: '02-features-page', f3: '03-turn-on', f4: '04-turn-off',
-  f5: '05-suggest', f6: '06-staff-side', f7: '07-hq', f8: '08-admin', f9: '09-phone', f10: '10-flow',
+  f5: '05-suggest', f6: '06-staff-side', f7: '07-hq', f8: '08-admin', f9: '09-phone', f10: '10-flow', f11: '11-settings',
 }
 ;(async () => {
   const b = await chromium.launch()
