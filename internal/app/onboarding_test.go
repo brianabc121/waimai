@@ -95,10 +95,18 @@ func TestOpeningGuide(t *testing.T) {
 	if g := stepOf(o, "goods"); g.Count != 1 || g.Need != 5 || g.Done {
 		t.Fatalf("goods %+v", g)
 	}
-	// a delivery store's next things: the look of its page, staff, riders,
-	// platforms, an offer, languages, the kitchen
-	if want := []string{"theme", "staff", "rider", "platforms", "promo", "post", "group", "translate", "kitchen", "checklist"}; !slices.Equal(keysOf(o.More), want) {
+	// a delivery store's next things: staff, riders, an offer, languages. The
+	// look of its page, platforms, posts, a group, the kitchen's stations and
+	// checklists are 进阶功能 a new store has off: they come once it turns
+	// them on (docs/MERCHANT_FEATURES_DESIGN.md GJ14)
+	if want := []string{"staff", "rider", "promo", "translate"}; !slices.Equal(keysOf(o.More), want) {
 		t.Fatalf("more %v", keysOf(o.More))
+	}
+	for _, f := range []string{"decor", "platform", "posts", "groups", "kitchen_plus", "checklists"} {
+		setFeature(t, out.BranchID, f, true)
+	}
+	if want := []string{"theme", "staff", "rider", "platforms", "promo", "post", "group", "translate", "kitchen", "checklist"}; !slices.Equal(keysOf(guideOf(t, out).More), want) {
+		t.Fatalf("more with the features on %v", keysOf(guideOf(t, out).More))
 	}
 	// the look: a draft is not a choice yet, publishing it is
 	noErr(t, a.SaveThemeDraft(ctx, out.BranchID, 0, "delivery", app.ThemeLook{Theme: "classic", Preset: "teal"}))
@@ -312,16 +320,18 @@ func TestOpeningGuideServiceStore(t *testing.T) {
 	in.Modes, in.BusinessType = []string{"visit"}, "massage"
 	out := signup(t, in)
 	o := guideOf(t, out)
-	if want := []string{"place", "images", "rooms", "services", "people", "rules", "post", "try", "open"}; !slices.Equal(keysOf(o.Steps), want) {
+	// a first post once 店铺动态 is on (GJ14)
+	if want := []string{"place", "images", "rooms", "services", "people", "rules", "try", "open"}; !slices.Equal(keysOf(o.Steps), want) {
 		t.Fatalf("steps %v", keysOf(o.Steps))
 	}
-	if !o.Modes.Visit || o.Modes.Goods || !stepOf(o, "place").Done || o.Done != 1 || o.Total != 9 {
+	if !o.Modes.Visit || o.Modes.Goods || !stepOf(o, "place").Done || o.Done != 1 || o.Total != 8 {
 		t.Fatalf("service guide %+v", o)
 	}
 	if want := []string{"images", "rooms", "services", "people", "rules"}; !slices.Equal(o.Missing, want) {
 		t.Fatalf("missing %v", o.Missing)
 	}
-	if slices.Contains(keysOf(o.More), "rider") || slices.Contains(keysOf(o.More), "kitchen") || !slices.Contains(keysOf(o.More), "theme") {
+	// no riders nor a kitchen; the look of its page once 店铺装修 is on (GJ14)
+	if slices.Contains(keysOf(o.More), "rider") || slices.Contains(keysOf(o.More), "kitchen") || slices.Contains(keysOf(o.More), "theme") {
 		t.Fatalf("more %v", keysOf(o.More))
 	}
 	actor := app.Actor{Type: "staff", ID: out.User.ID}
@@ -373,7 +383,7 @@ func TestOpeningGuideVenueAndCar(t *testing.T) {
 	in.Modes, in.BusinessType = []string{"visit"}, "venue"
 	out := signup(t, in)
 	o := guideOf(t, out)
-	if want := []string{"place", "images", "rooms", "services", "rules", "post", "try", "open"}; !slices.Equal(keysOf(o.Steps), want) {
+	if want := []string{"place", "images", "rooms", "services", "rules", "try", "open"}; !slices.Equal(keysOf(o.Steps), want) {
 		t.Fatalf("venue steps %v", keysOf(o.Steps))
 	}
 	actor := app.Actor{Type: "staff", ID: out.User.ID}
@@ -457,7 +467,8 @@ func TestOpeningGuideParcelStore(t *testing.T) {
 	if want := []string{"images", "warehouse", "lines", "handover"}; !slices.Equal(o.Missing, want) {
 		t.Fatalf("missing %v", o.Missing)
 	}
-	if slices.Contains(keysOf(o.More), "rider") || slices.Contains(keysOf(o.More), "kitchen") || !slices.Contains(keysOf(o.More), "theme") {
+	// no riders nor a kitchen; the look of its page once 店铺装修 is on (GJ14)
+	if slices.Contains(keysOf(o.More), "rider") || slices.Contains(keysOf(o.More), "kitchen") || slices.Contains(keysOf(o.More), "theme") {
 		t.Fatalf("more %v", keysOf(o.More))
 	}
 	owner := app.Actor{Type: "staff", ID: out.User.ID}

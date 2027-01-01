@@ -17,7 +17,8 @@ import { useLive } from '../live'
 import { mergeOrders } from '../orderMerge'
 import { useNow } from '../now'
 import { refused, stableKey } from '../retry'
-import { can, currentRole, session } from '../session'
+import { can, currentRole, isOwner, session } from '../session'
+import { featureLink } from '../features'
 import { tones } from '../tones'
 import type { BoardChange, CourierJob, DispatchBoard, Order, QueuedRider } from '../types'
 import { columnOf, hm, lateness, minsFrom, riderWarnings } from '../dispatch'
@@ -608,17 +609,10 @@ async function setFailMinutes(key: 'fail_wait' | 'fail_remind') {
 }
 
 // ---- the ticket checked before a delivery leaves (docs/HANDOFF_CHECK_DESIGN.md §7, Q2) ----
+// it is 进阶功能 F7, switched on its page (docs/MERCHANT_FEATURES_DESIGN.md GJ21);
 // a chain's head office may lock it for every store (设置下发)
 const hqLock = ref(false)
 void get<StoreHQSettings>(`/merchant/branches/${bid}/hq-settings`).then(x => { hqLock.value = !!x.locks?.handoff_check }).catch(() => null)
-async function toggleCheck() {
-  if (hqLock.value) return
-  const on = !board.value?.handoff_check
-  if (!on && !confirm(t('hc.set.off_q'))) return
-  error.value = ''
-  try { await api('PUT', `/merchant/branches/${bid}/dispatch/settings`, { handoff_check: on }) } catch (e) { error.value = (e as Error).message }
-  await refreshNow()
-}
 
 // what the desk shows of the checks (§6.2, 图 05): checked, waiting after 5 wrong tries, no ticket printed; the
 // bags stopped today; a bell for each new one
@@ -786,10 +780,10 @@ const when = (iso: string) => whenText(iso, tz.value)
                 <span class="muted small">{{ t('sb.d.remind_set', { n: board?.fail_remind ?? 15 }) }}</span>
                 <span class="muted small">{{ t('jj.d.remind_set', { n: board?.swap_remind ?? 5 }) }}</span>
               </template>
-              <button v-if="can('settings') && board" type="button" class="btn small" :class="{ 'd-hc-off': !board.handoff_check }"
-                :title="hqLock ? t('ls.st.locked_hint') : t('hc.set.hint')" :disabled="hqLock"
-                data-testid="dp-handoff-check" :data-on="board.handoff_check" @click="toggleCheck">{{ t('hc.set.btn', { s: t(board.handoff_check ? 'hc.set.on' : 'hc.set.off') }) }}<span
-                  v-if="hqLock" class="d-tg dk" style="margin-inline-start:4px" data-testid="dp-handoff-check-hq">{{ t('ls.st.locked') }}</span></button>
+              <router-link v-if="isOwner() && board" :to="featureLink('handoff_check')" class="btn small" :class="{ 'd-hc-off': !board.handoff_check }"
+                :title="hqLock ? t('ls.st.locked_hint') : t('hc.set.hint')"
+                data-testid="dp-handoff-check" :data-on="board.handoff_check">{{ t('hc.set.btn', { s: t(board.handoff_check ? 'hc.set.on' : 'hc.set.off') }) }} ›<span
+                  v-if="hqLock" class="d-tg dk" style="margin-inline-start:4px" data-testid="dp-handoff-check-hq">{{ t('ls.st.locked') }}</span></router-link>
               <span v-else-if="board" class="muted small" :title="t('hc.set.hint')">{{ t('hc.set.btn', { s: t(board.handoff_check ? 'hc.set.on' : 'hc.set.off') }) }}</span>
               <div class="d-busy" data-testid="dp-busy" :title="t('dsp.busy.hint')">
                 <span class="l">{{ t('dsp.busy') }}</span>

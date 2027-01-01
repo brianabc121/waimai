@@ -13,7 +13,7 @@ import { finePrice, reasonName, stockError, type StockOverview, type WasteReport
 import { bpSigned, bpText, PERIODS, type Period, type PriceRow, type StockBuyReport, type StockFlow, type StockGap, type StockMargin } from '../../stockReport'
 import '../../stockCountLive'
 import '../../stats'
-import { can } from '../../session'
+import { storeShows } from '../../help/reach'
 
 const props = defineProps<{ base: string; cur: string; overview: StockOverview }>()
 const route = useRoute()
@@ -331,7 +331,7 @@ defineExpose({ load })
 
     <!-- 损耗 -->
     <template v-else-if="view === 'waste' && waste">
-      <router-link v-if="can('report.view')" to="/merchant/stats?tab=waste" class="small tostats" data-testid="rw-stats">{{ t('tj.w.from_stock') }}</router-link>
+      <router-link v-if="storeShows('/merchant/stats')" to="/merchant/stats?tab=waste" class="small tostats" data-testid="rw-stats">{{ t('tj.w.from_stock') }}</router-link>
       <div class="ox-stats">
         <div class="ox-stat"><span class="l">{{ t('kc.rp.w.total') }}</span><b class="v red" data-testid="rw-total">{{ costs ? amt(waste.total) : waste.items.length }}</b>
           <span v-if="costs && waste.purchases" class="s">{{ t('kc.rp.w.share', { pct: (((waste.total ?? 0) * 100) / waste.purchases).toFixed(1) + '%' }) }}</span></div>

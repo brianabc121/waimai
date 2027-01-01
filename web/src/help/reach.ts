@@ -7,6 +7,7 @@ import { can, currentHQ, currentRole, hqCan, isOwner, sellsGoods, sellsHome, sel
 import type { BranchRole } from '../types'
 import { customer } from '../customer'
 import { pagePerms } from '../perms'
+import { featureNone, featureOff, featureShown, pageFeature } from '../features'
 
 const under = (list: string[], path: string) => list.some(x => path === x || path.startsWith(x + '/'))
 
@@ -59,8 +60,9 @@ export function permShown(path: string): boolean {
   return !p || can(...p)
 }
 
-// storeShows is the side menu's rule for a page.
-export const storeShows = (path: string) => kindShown(path) && permShown(path)
+// storeShows is the side menu's rule for a page: and the page's 进阶功能,
+// if it is one, is open (docs/MERCHANT_FEATURES_DESIGN.md GJ5)
+export const storeShows = (path: string) => kindShown(path) && featureShown(path) && permShown(path)
 
 // what a menu item needs besides the page's rule (views/StaffLayout.vue):
 // the store has that (KIND), or the person's role may do that (PERM)
@@ -87,9 +89,10 @@ const HQ: [string, string][] = [
 export const hqNeeds = (path: string) => HQ.find(([p]) => path === p || path.startsWith(p + '/'))?.[1] ?? ''
 
 // Why an entry is not open to the person (ZS19), '' when it is: perm (their
-// role may not), kind (the store does not do that), login (sign in first).
-export type Why = '' | 'perm' | 'kind' | 'login'
-export interface Reach { why: Why; perms: string[] }
+// role may not), kind (the store does not do that), login (sign in first),
+// off (a 进阶功能 not turned on, named in feature: GJ13).
+export type Why = '' | 'perm' | 'kind' | 'login' | 'off'
+export interface Reach { why: Why; perms: string[]; feature?: string }
 
 export interface Reachable {
   page?: string
@@ -137,6 +140,9 @@ export function reach(side: string, e: Reachable): Reach {
   if (side !== 'merchant') return { why: '', perms: [] }
   if (path.startsWith('/merchant') || path === '/kitchen') {
     if (!kindShown(path) || KIND[path] && !KIND[path]()) return { why: 'kind', perms: [] }
+    const f = pageFeature(path)
+    if (f && featureNone(f)) return { why: 'kind', perms: [] }
+    if (f && featureOff(f)) return { why: 'off', perms: [], feature: f }
     if (!permShown(path)) return { why: 'perm', perms: pagePerms(path) ?? [] }
     const more = PERM[path]
     if (more && !can(...more)) return { why: 'perm', perms: more }

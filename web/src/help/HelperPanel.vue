@@ -13,6 +13,9 @@ import './catalogStrings'
 import { closePanel, helper, loadCat, look, openPanel, said, visitor } from './helper'
 import { forget, recent, remember, resting, setLook, setTips, shared, unquiet } from './acts'
 import { reach, type Reach } from './reach'
+import { isOwner } from '../session'
+import { featureLink } from '../features'
+import { featureName } from '../officeNav'
 import { groupOf, onPage, search, sure, type Group } from './search'
 import { showWhere, takeMe } from './walk'
 import { newsNow, newsSeen, words } from './tips'
@@ -210,12 +213,18 @@ const card = computed(() => {
 const POSTS = ['kitchen', 'warehouse', 'pickup_point']
 const atHQ = computed(() => side.value === 'hq')
 const permNames = (r: Reach) => r.perms.filter(p => !POSTS.includes(p)).map(p => t((atHQ.value ? 'ls.perm.' : 'rp.p.') + p)).join(' / ')
-const why = (r: Reach) => r.why === 'login' ? t('fh.why.login') : r.why === 'kind' ? t('fh.why.kind')
+// a 进阶功能 not on yet (docs/MERCHANT_FEATURES_DESIGN.md GJ13): the owner turns it on there
+const why = (r: Reach) => r.why === 'off' ? t('gj.page_off', { name: featureName(r.feature ?? '') }) + (isOwner() ? '' : ' ' + t('gj.page_ask'))
+  : r.why === 'login' ? t('fh.why.login') : r.why === 'kind' ? t('fh.why.kind')
   : r.perms[0] === 'owner' ? t('fh.why.owner') : r.perms[0] === 'platform' ? t('fh.why.platform')
   : permNames(r) ? t(atHQ.value ? 'fh.why.perm_hq' : 'fh.why.perm', { perm: permNames(r) }) : t('fh.why.perm_any')
 const canGo = computed(() => !!card.value && !card.value.r.why && !!card.value.e.page)
 const canShow = computed(() => !!card.value && !card.value.r.why && !!card.value.e.page && (side.value === 'merchant' || side.value === 'hq' || side.value === 'admin') && !!card.value.e.nav?.length)
 
+function openFeature(key: string) {
+  closePanel()
+  void router.push(featureLink(key))
+}
 async function go() {
   const e = card.value?.e
   if (!e) return
@@ -349,6 +358,7 @@ function toGuide() {
           <button v-if="canGo" type="button" class="btn primary small" data-testid="helper-go" @click="go">{{ t('fh.go') }}</button>
           <button v-if="canShow" type="button" class="btn small" data-testid="helper-show" @click="where">{{ t('fh.show') }}</button>
           <button v-if="card.r.why === 'login'" type="button" class="btn primary small" data-testid="helper-login" @click="login">{{ t('fh.login') }}</button>
+          <button v-if="card.r.why === 'off' && isOwner()" type="button" class="btn primary small" data-testid="helper-feature" @click="openFeature(card.r.feature ?? '')">{{ t('gj.page_open') }}</button>
           <button v-if="card.r.why === 'perm' && card.r.perms[0] !== 'owner' && card.r.perms[0] !== 'platform'" type="button" class="btn small" data-testid="helper-copy" @click="copyForOwner">{{ t((copied ? 'fh.copied' : 'fh.copy') + (atHQ ? '_hq' : '')) }}</button>
         </div>
         <div v-if="related.length" class="fh-rel">

@@ -174,7 +174,13 @@ func (s featStore) has(def featureDef) bool {
 // those in Off are hidden; On and Total count them for the menu's
 // "＋ 进阶功能 3/40".
 type RoleFeatures struct {
-	Off   []string `json:"off"`
+	Off []string `json:"off"`
+	// None: switchable features this kind of store does not have at all
+	// (GJ2), whose pages are hidden too; a parcel store's members are not
+	// among them, they are its basics
+	None []string `json:"none"`
+	// Fresh: turned on in the last 7 days, the menu marks their pages 新 (§6)
+	Fresh []string `json:"fresh"`
 	On    int      `json:"on"`
 	Total int      `json:"total"`
 }
@@ -182,15 +188,24 @@ type RoleFeatures struct {
 // roleFeatures makes a role's RoleFeatures from the switchable features that
 // are off in the store (off) and how it sells; nil for one that only hires or
 // lists homes (GJ20).
-func roleFeatures(modes []string, off []string) *RoleFeatures {
+func roleFeatures(modes []string, off, fresh []string) *RoleFeatures {
 	st := featStoreOf(modes)
 	if st.slim {
 		return nil
 	}
-	out := &RoleFeatures{Off: []string{}}
+	out := &RoleFeatures{Off: []string{}, None: []string{}, Fresh: []string{}}
 	for _, d := range featureCatalog {
-		if d.Later || !st.has(d) {
+		if d.Later {
 			continue
+		}
+		if !st.has(d) {
+			if d.For != "members" || !st.parcel {
+				out.None = append(out.None, d.Key)
+			}
+			continue
+		}
+		if slices.Contains(fresh, d.Key) && !slices.Contains(off, d.Key) {
+			out.Fresh = append(out.Fresh, d.Key)
 		}
 		out.Total++
 		if slices.Contains(off, d.Key) {

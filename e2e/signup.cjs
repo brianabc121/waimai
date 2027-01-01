@@ -267,14 +267,18 @@ const linkFee = page.locator(tid('start-link-fee'))
 expect((await linkFee.innerText()).includes(pct(rates.web_bp)) && await linkFee.locator('a[href="/merchant/fees"]').count() === 1,
   'where the link is shared: its lower fee, and the way to the fee page')
 await shot('su10-opened', page)
-// "next you can": the look of the store's page is one of them, and a link to
-// a part of the settings lands on that part, not at the top of the page
+// "next you can": a new store is on the basics, so the look of its page and
+// the kitchen's stations wait until their 进阶功能 are on; 看看进阶功能 leads
+// there (docs/MERCHANT_FEATURES_DESIGN.md GJ14). A link to a part of the
+// settings lands on that part, not at the top of the page
 const more = page.locator(tid('start-more'))
-expect(await more.locator('[data-step=theme] a[href="/merchant/templates"]').count() === 1, 'choosing a template is among the next things')
-await more.locator('[data-step=kitchen] a').click()
-await page.waitForURL(u => u.pathname === '/merchant/settings' && u.hash === '#set-stations')
-await page.waitForFunction(() => { const r = document.querySelector('#set-stations')?.getBoundingClientRect(); return !!r && scrollY > 0 && r.top >= -4 && r.top < innerHeight - 80 })
-step('opening says the platform fee of mall and link orders; the next things lead to the template page and to the right part of the settings')
+expect(await more.locator('[data-step=theme], [data-step=kitchen]').count() === 0, 'no template nor kitchen stations among the next things of a store on the basics')
+expect(await more.locator(`[data-step=features] ${tid('start-features')}[href="/merchant/features"]`).count() === 1, '看看进阶功能 is among the next things')
+expect(await page.locator(tid('start-features-later')).count() === 1, 'the opened card says what can be turned on later')
+await more.locator('[data-step=translate] a').click()
+await page.waitForURL(u => u.pathname === '/merchant/settings' && u.hash === '#set-texts')
+await page.waitForFunction(() => { const r = document.querySelector('#set-texts')?.getBoundingClientRect(); return !!r && scrollY > 0 && r.top >= -4 && r.top < innerHeight - 80 })
+step('opening says the platform fee of mall and link orders; the next things lead to the advanced features and to the right part of the settings')
 await page.goto(BASE + '/merchant/orders')
 await page.waitForSelector('.ord, .empty, [data-testid=orders]', { timeout: 15000 }).catch(() => null)
 expect(!(await page.locator(tid('prep-banner')).count()), 'the bar is gone once open')

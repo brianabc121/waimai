@@ -32,6 +32,7 @@ import { has, minutesSince, money, pick, reasonText, t, toMinor, whenText } from
 import { useEvery, useLive } from '../live'
 import { mergeOrders } from '../orderMerge'
 import { can, sellsParcel, sellsServices, session } from '../session'
+import { storeShows } from '../help/reach'
 import type { Adjust, AdjustPreview, DispatchBoard, Order, OrderHit, PayChoice, PayOptions, QueuedRider, RiderBarData } from '../types'
 import OrdersRiderBar from './OrdersRiderBar.vue'
 import '../riderBarStrings'
@@ -1119,13 +1120,13 @@ const guideCard = computed(() => {
         <h1>{{ t('od.all_orders') }}</h1>
         <div class="row wrap orders-actions">
           <label data-help="ord-sound" class="check"><input type="checkbox" :checked="sound" @change="toggleSound" />{{ t('new_order_sound') }}</label>
-          <router-link v-if="can('delivery.dispatch')" class="btn small" to="/merchant/dispatch" data-testid="to-dispatch">{{ t('dsp.nav') }} ›</router-link>
+          <router-link v-if="storeShows('/merchant/dispatch')" class="btn small" to="/merchant/dispatch" data-testid="to-dispatch">{{ t('dsp.nav') }} ›</router-link>
           <router-link v-if="can('order.manual')" class="btn primary small" to="/merchant/order/delivery" data-testid="manual-order-new">{{ t('pos.new_delivery') }}</router-link>
         </div>
       </header>
       <!-- failed deliveries nobody has dealt with (docs/DELIVERY_FAIL_DESIGN.md §4.3) -->
       <FailAlarm :orders="orders.filter(deskOrder)" :now="now" :sound="sound" @go="o => (selectedId = o.id)" />
-      <TroubleAlarm :items="troubleItems" :now="now" :sound="sound" @go="() => $router.push('/merchant/dispatch')" />
+      <TroubleAlarm :items="troubleItems" :now="now" :sound="sound" @go="() => storeShows('/merchant/dispatch') && $router.push('/merchant/dispatch')" />
       <OrdersRiderBar v-if="showBar && bar" :riders="bar.riders" :couriers="bar.couriers" :rota-kept="bar.rota_kept" :tz="bar.timezone || orders[0]?.timezone" :checks="checks"
         :now="now" :picked="riderFilter" @pick="id => (riderFilter = id)" @open="openFromBar" />
       <div class="orders-toolbar">
@@ -1328,7 +1329,7 @@ const guideCard = computed(() => {
             <li v-for="s in detailSteps" :key="s.key" class="detail-step" :class="s.state" :data-step="s.key" :aria-current="s.state === 'cur' || s.state === 'wait' || s.state === 'bad' ? 'step' : undefined">
               <span class="detail-step-dot" aria-hidden="true"><MxIcon v-if="s.state === 'done'" name="check" :size="12" /></span>
               <span class="detail-step-label">{{ s.label }}</span>
-              <router-link v-if="s.key === 'cook' && s.count && scope === 'active' && can('order.progress')" class="detail-step-sub" :to="`/merchant/progress?order=${selected.id}`" data-testid="cp-order-link">{{ s.sub }} ›</router-link>
+              <router-link v-if="s.key === 'cook' && s.count && scope === 'active' && storeShows('/merchant/progress')" class="detail-step-sub" :to="`/merchant/progress?order=${selected.id}`" data-testid="cp-order-link">{{ s.sub }} ›</router-link>
               <span v-else-if="s.sub" class="detail-step-sub">{{ s.sub }}</span>
             </li>
           </ol>
@@ -1342,7 +1343,7 @@ const guideCard = computed(() => {
             <span v-if="selected.handed_off_at && selected.fulfillment_status !== 'awaiting_handoff'" class="muted small">{{ t('odx.left', { time: hm(selected.handed_off_at, selected.timezone) }) }}</span>
             <span class="detail-rider-links">
               <a v-if="selected.delivery.rider_phone" class="detail-link quiet" :href="telHref(selected.delivery.rider_phone)">{{ shopPhone(selected.delivery.rider_phone) }}</a>
-              <router-link v-if="can('chat.rider_view') && selected.delivery.rider_name" class="detail-link" data-testid="order-rider-chat" :to="{ path: '/merchant/rider-chats', query: { order: selected.id } }">
+              <router-link v-if="storeShows('/merchant/rider-chats') && selected.delivery.rider_name" class="detail-link" data-testid="order-rider-chat" :to="{ path: '/merchant/rider-chats', query: { order: selected.id } }">
                 <MxIcon name="chat" :size="14" />{{ t('rcd.open_chat') }}</router-link>
               <span v-if="selected.delivery.proof_at" data-testid="proof-row"><a class="detail-link quiet" :href="`/api/v1/merchant/orders/${selected.id}/proof`" target="_blank" rel="noopener">{{ t('rd.proof') }} · {{ whenText(selected.delivery.proof_at, selected.timezone) }}</a></span>
             </span>
@@ -1358,9 +1359,9 @@ const guideCard = computed(() => {
             <div v-if="failed(selected)" class="banner warn"><FailInfo :o="selected" :now="now" /></div>
             <!-- the rider's vehicle broke down on the way (docs/RIDER_SWAP_DESIGN.md §4.2) -->
             <div v-if="selected.swap?.status === 'going' && selected.swap.mode === 'meet'" class="banner warn" data-testid="order-swap">{{ kindText(selected.swap.kind) }} · {{ t('jj.d.wait_take', { name: selected.swap.to_name, time: hm(selected.swap.eta_meet, selected.timezone) }) }}
-              <router-link v-if="can('delivery.dispatch')" to="/merchant/dispatch">{{ t('dsp.nav') }} ›</router-link></div>
+              <router-link v-if="storeShows('/merchant/dispatch')" to="/merchant/dispatch">{{ t('dsp.nav') }} ›</router-link></div>
             <div v-else-if="selected.trouble" class="banner bad" data-testid="order-trouble">{{ t('rider') }} · {{ kindText(selected.trouble.kind) }}
-              <router-link v-if="can('delivery.dispatch')" to="/merchant/dispatch">{{ t('jj.d.go') }} ›</router-link></div>
+              <router-link v-if="storeShows('/merchant/dispatch')" to="/merchant/dispatch">{{ t('jj.d.go') }} ›</router-link></div>
             <div v-else-if="selected.swap?.status === 'done' && selected.swap.mode === 'meet'" class="banner info small" data-testid="order-swapped">{{ t('jj.d.taken_from', { name: selected.swap.from_name, time: hm(selected.swap.taken_at, selected.timezone) }) }}</div>
             <div v-else-if="selected.delivery?.fail_reason || selected.delivery?.fail_code" class="banner bad">{{ codeText(selected.delivery.fail_code, selected.delivery.fail_reason) || selected.delivery.fail_reason }}</div>
             <div v-if="selected.aftersale" class="banner stack" :class="selected.aftersale.status === 'open' ? 'warn' : 'info'" data-testid="aftersale-box">

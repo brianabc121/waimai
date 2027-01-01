@@ -5,6 +5,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { ApiError, get, post, put } from '../../api'
 import { t, whenText } from '../../i18n'
 import { isOwner, session } from '../../session'
+import { permFeatureOn } from '../../features'
 import StaffTabs from './StaffTabs.vue'
 import PermGrid, { type PermDef, type PermRole, type PermTable } from './PermGrid.vue'
 import '../../hqStaff'
@@ -23,6 +24,8 @@ const readOnly = computed(() => !!session.user?.is_platform_admin || hqLocked.va
 function set(tb: Table) { table.value = tb; cur.cashier = [...tb.cashier]; cur.manager = [...tb.manager] }
 onMounted(() => get<Table>(`/merchant/branches/${bid}/role-perms`).then(set).catch(e => (error.value = (e as Error).message)))
 
+// the permissions of the features on (docs/MERCHANT_FEATURES_DESIGN.md GJ11)
+const shown = computed(() => table.value?.catalog.filter(d => permFeatureOn(d.code)) ?? [])
 const base = computed<PermTable | null>(() => table.value ? { cashier: table.value.cashier, manager: table.value.manager } : null)
 function update(v: PermTable) { cur.cashier = v.cashier; cur.manager = v.manager }
 const changes = computed(() => (['cashier', 'manager'] as PermRole[]).reduce((n, r) =>
@@ -70,7 +73,7 @@ async function doCopy() {
       <div v-if="table?.hq" class="banner" :class="hqLocked ? 'warn' : 'info'" style="margin-bottom:12px" data-testid="perm-hq">
         {{ t(hqLocked ? 'rp.hq_locked' : 'rp.hq_own', { at: table.hq.pushed_at ? whenText(table.hq.pushed_at) : '' }) }}</div>
       <div v-if="table" class="card perm-card">
-        <PermGrid :catalog="table.catalog" :model-value="cur" :base="base" :read-only="readOnly"
+        <PermGrid :catalog="shown" :model-value="cur" :base="base" :read-only="readOnly"
           :cashier-count="table.cashier_count" :manager-count="table.manager_count" @update:model-value="update" />
         <div v-if="!readOnly" class="perm-foot">
           <span class="grow small muted" data-testid="perm-changes"><template v-if="changes"><span class="chgdot" style="margin:0 6px 0 0"></span>{{ t('rp.changes', { n: changes }) }}</template></span>
