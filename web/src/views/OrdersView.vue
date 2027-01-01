@@ -682,7 +682,9 @@ watch(() => selected.value?.id, () => { courierSheet.value = '' })
 function courierSaid(msg: string) { courierSheet.value = ''; quickNote.value = msg; void refreshNow() }
 // "交给跑腿" on the list's row (§5.1): the same sheet without opening the order; "改跑腿" from it, the booking sheet
 const listCourier = ref<{ id: number; w: 'hand' | 'edit' } | null>(null)
-const listCourierOrder = computed(() => { const x = listCourier.value; return x ? orders.value.find(o => o.id === x.id && courierBooked(o.courier)) ?? null : null })
+// found by its id alone once open: the list read again while the hand-over is on its way says the courier is out,
+// and the sheet must stay to say it was handed over (as the details' sheet does)
+const listCourierOrder = computed(() => { const x = listCourier.value; return x ? orders.value.find(o => o.id === x.id && o.courier) ?? null : null })
 const listHandable = (o: Order) => can('order.handle') && courierBooked(o.courier) && bagReady(o)
 // the helper's step points at the first row's "交给跑腿"
 const firstHand = computed(() => shown.value.find(listHandable)?.id ?? 0)
