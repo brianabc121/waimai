@@ -601,7 +601,7 @@ func (a *App) FxBackfillDue(ctx context.Context) (int, error) {
 	var lastOK *time.Time
 	var added string
 	if err := a.DB.QueryRow(ctx, `SELECT backfill_done, backfill_floor, last_ok_at, backfill_next > now(),
-			COALESCE((SELECT min(code) FROM fx_currencies WHERE history_due AND feed = 'auto'), '')
+			COALESCE((SELECT code FROM fx_currencies WHERE history_due AND feed = 'auto' ORDER BY history_tries, code LIMIT 1), '')
 		FROM fx_meta`).Scan(&done, &floor, &lastOK, &wait, &added); err != nil {
 		return 0, err
 	}
@@ -625,6 +625,11 @@ func (a *App) FxBackfillDue(ctx context.Context) (int, error) {
 		rows, err := arch.Range(ctx, to.AddDate(-fxHistoryYears, 0, 0), to, []string{added})
 		took := int(time.Since(start).Milliseconds())
 		if err != nil {
+			// the others have their turn before it is asked again (review
+			// 1184f67 B52b-7: one the source kept refusing held up the rest)
+			if _, e := a.DB.Exec(ctx, `UPDATE fx_currencies SET history_tries = history_tries + 1 WHERE code = $1`, added); e != nil {
+				return 0, e
+			}
 			return 0, a.fxBackfillFailed(ctx, arch, added, err, took)
 		}
 		n, err := a.fxKeepHistory(ctx, rows)
@@ -632,7 +637,7 @@ func (a *App) FxBackfillDue(ctx context.Context) (int, error) {
 			return n, err
 		}
 		a.fxRecordFetch(ctx, "backfill", arch.Kind(), true, len(rows), 0, added, "", took)
-		if _, err := a.DB.Exec(ctx, `UPDATE fx_currencies SET history_due = false WHERE code = $1`, added); err != nil {
+		if _, err := a.DB.Exec(ctx, `UPDATE fx_currencies SET history_due = false, history_tries = 0 WHERE code = $1`, added); err != nil {
 			return n, err
 		}
 		_, err = a.DB.Exec(ctx, `UPDATE fx_meta SET backfill_tries = 0, version = version + 1`)

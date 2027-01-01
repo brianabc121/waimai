@@ -6,6 +6,7 @@
 // The prices, deposits and 入住先付 are only shown: the platform takes no
 // money (§17.7), and the server sums them (HouseUpfront, per_sqm).
 import { ApiError, del, get, newKey, post, put } from './api'
+import { SQFT } from './homeSize'
 import { extend, intlTag, locale, t } from './i18n'
 import { LANGS } from './langs'
 import { mall } from './mall'
@@ -101,7 +102,7 @@ export interface HouseForm {
   need: string[]; age_min: number; stopped_until?: string; live: number; live_max: number; today: number; today_max: number; held: boolean
   new?: boolean // the account is new: live_max is a new one's
 }
-export interface SavedHouse { id: number; code: string; status: 'pending' | 'published'; flags: string[] }
+export interface SavedHouse { id: number; code: string; status: 'pending' | 'published'; flags: string[]; papers_gone?: boolean }
 export interface HouseAsk {
   plaza?: number; far?: boolean; tab?: HouseDeal; kind?: string; min_price?: number; max_price?: number; beds?: string
   furnish?: string; pets?: boolean; cook?: boolean; short?: boolean; move?: string; video?: boolean; foreign?: boolean; checked?: boolean
@@ -197,7 +198,6 @@ export const housePrice = (h: Pick<HouseCard, 'deal' | 'price' | 'currency' | 'b
   (h.biz_deal === 'transfer' && h.transfer_fee ? ' · ' + t('fy.transfer_fee', { p: money(h.transfer_fee, h.currency) }) : '')
 // a square metre in square feet, and a size as its country shows it (FY72):
 // "52㎡", "560 ft²"; the price of one of them
-export const SQFT = 10.7639
 export const houseSize = (h: { size_sqm: number; area_unit?: string }) =>
   h.area_unit === 'sqft' ? t('fy.sqft', { n: Math.round(h.size_sqm * SQFT) }) : t('fy.sqm', { n: +h.size_sqm.toFixed(1) })
 export const housePerUnit = (h: Pick<HouseCard, 'per_sqm' | 'currency' | 'area_unit'>) => !h.per_sqm ? ''
@@ -355,6 +355,7 @@ extend({
   'fy.pp.not': ['标记不代表平台担保，签约前请自己看房、看产权证、见房东本人', 'A mark is no guarantee: before you sign, see the home, the title and the owner yourself'],
   'fy.ck.btn': ['交资料核验', 'Get it verified'], 'fy.ck.btn.draft': ['核验资料没交完', 'Papers not sent'], 'fy.ck.btn.pending': ['核验中', 'Being verified'],
   'fy.ck.btn.refused': ['核验没通过', 'Not verified'],
+  'fy.ck.moved': ['改好了。房子的位置变了，之前交的核验资料和核验标记作废，要重新交', 'Saved. The home is somewhere else now: the papers sent and the mark no longer count, send them again'],
   'fy.updated_n': ['{n} 天前更新', 'Updated {n}d ago'], 'fy.updated_today': ['今天更新', 'Updated today'],
   'fy.move_now': ['现在能住', 'Ready now'], 'fy.move_on': ['{d} 可住', 'From {d}'],
   'fy.biz.rent': ['出租', 'For rent'], 'fy.biz.sale': ['出售', 'For sale'], 'fy.biz.transfer': ['转让', 'Lease handover'],

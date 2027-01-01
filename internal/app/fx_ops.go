@@ -251,6 +251,11 @@ func (a *App) FxOpsPush(ctx context.Context, key *OpsKey, in FxPushIn) (*FxPushO
 			VALUES ('push', $1, true, $2, $3, $4, $5)`, truncate(key.Name, 100), saved, held, note, key.ID); err != nil {
 			return err
 		}
+		if held > 0 {
+			if err := a.fxTellSoon(ctx, tx, false); err != nil {
+				return err
+			}
+		}
 		return opsLog(ctx, tx, opsAct{KeyID: key.ID, Action: "fx.push", Kind: "fx",
 			Detail: map[string]any{"day": day, "codes": codes, "saved": saved, "held": held, "note": note}})
 	})
@@ -266,9 +271,6 @@ func (a *App) FxOpsPush(ctx context.Context, key *OpsKey, in FxPushIn) (*FxPushO
 	}
 	if out.Saved > 0 {
 		fxForget()
-	}
-	if out.Held > 0 {
-		a.fxTellHeld(ctx, false)
 	}
 	return out, nil
 }
@@ -341,13 +343,15 @@ func (a *App) FxOpsFix(ctx context.Context, key *OpsKey, in FxFixIn) (*FxHeld, e
 			Scan(&id); err != nil {
 			return err
 		}
+		if err := a.fxTellSoon(ctx, tx, true); err != nil {
+			return err
+		}
 		return opsLog(ctx, tx, opsAct{KeyID: key.ID, Action: "fx.fix", Kind: "fx_held", ObjectID: id,
 			Detail: map[string]any{"ccy": c, "day": day, "per_usd": in.PerUSD, "reason": reason}})
 	})
 	if err != nil {
 		return nil, err
 	}
-	a.fxTellHeld(ctx, true)
 	return fxScanHeld(a.DB.QueryRow(ctx, `SELECT `+fxHeldCols+` FROM `+fxHeldFrom+` WHERE h.id=$1`, id))
 }
 

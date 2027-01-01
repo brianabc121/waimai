@@ -13,6 +13,7 @@ import { HIRE_LANGS } from '../../../jobs'
 import { parseLatLng } from '../../../maps'
 import type { Picked } from '../../../picked'
 import { YP_LANGS_MAX, YP_MESSENGERS, YP_VISIT_KMS, catName, langNameYp, type YpCategory, type YpHours } from '../../../yp'
+import { nextSpan, shownSpan } from '../../../ypSpans'
 import { createAdminYp, editAdminYp, type AdminYpEntryIn, type AdminYpPage } from './ypAdmin'
 
 const PlaceDesk = defineAsyncComponent(() => import('../../PlaceDesk.vue'))
@@ -31,7 +32,7 @@ const f = reactive({
   messengers: { ...Object.fromEntries(YP_MESSENGERS.map(k => [k, ''])), ...(e?.messengers ?? {}) } as Record<string, string>,
   place_mode: (e?.place_mode ?? 'shop') as AdminYpEntryIn['place_mode'], address: e?.address ?? '',
   at: e ? `${e.lat.toFixed(6)}, ${e.lng.toFixed(6)}` : '', visit_km: e?.visit_km ?? 0,
-  hours: (e ? (e.hours.mode === 'week' ? { mode: 'week', days: e.hours.days?.map(d => d.map(s => [s[0], s[1]] as [string, string])) ?? week() } : { mode: e.hours.mode, days: week() }) : { mode: 'week', days: week() }) as YpHours,
+  hours: (e ? (e.hours.mode === 'week' ? { mode: 'week', days: e.hours.days?.map(d => d.map(shownSpan)) ?? week() } : { mode: e.hours.mode, days: week() }) : { mode: 'week', days: week() }) as YpHours,
   langs: [...(e?.langs ?? ['zh', 'en'])], price_note: e?.price_note ?? '', note: '',
 })
 const busy = ref(false), error = ref(''), picking = ref(false)
@@ -116,7 +117,7 @@ async function save() {
             <div v-if="d.length" class="spans">
               <div v-for="(s, j) in d" :key="j" class="span" data-testid="cyf-span"><input v-model="s[0]" type="time" /><span>–</span><input v-model="s[1]" type="time" />
                 <button v-if="d.length > 1" type="button" class="btn link small" :aria-label="t('yp.f.span_del')" @click="d.splice(j, 1)">×</button></div>
-              <button v-if="d.length < 3" type="button" class="btn link small" data-testid="cyf-span-add" @click="d.push(['18:00', '21:00'])">＋ {{ t('yp.f.span_add') }}</button>
+              <button v-if="d.length < 3" type="button" class="btn link small" data-testid="cyf-span-add" @click="d.push(nextSpan(d))">＋ {{ t('yp.f.span_add') }}</button>
             </div>
           </div>
           <button type="button" class="btn small" @click="sameEvery">{{ t('ad.yp.pf.same_week') }}</button>

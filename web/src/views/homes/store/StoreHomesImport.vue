@@ -20,7 +20,12 @@ const good = computed(() => res.value ? res.value.rows.filter(r => r.result === 
 const turn = latest()
 // the rows a listing answered: a sheet goes in part by part (a request lists
 // for so long), and one cut short goes on from there
-const answered = ref<number[]>([]), toList = ref(0)
+const answered = ref<number[]>([])
+// those to list, of this go and the ones before it that were cut short: a
+// row with a fault, or out already, is answered too and is none of them
+// (review 1184f67 F26a-17: 12 of 8 done)
+const toList = ref<number[]>([])
+const listed = computed(() => toList.value.filter(n => answered.value.includes(n)).length)
 function took(r: HouseImport) {
   const old = res.value
   if (!old) { res.value = r; return }
@@ -31,7 +36,7 @@ function took(r: HouseImport) {
   res.value = { ...r, rows, counts }
 }
 async function list(f: File, mine: () => boolean) {
-  toList.value = good.value + answered.value.length
+  toList.value = [...new Set([...toList.value, ...(res.value?.rows ?? []).filter(r => r.result === 'new').map(r => r.row)])]
   for (;;) {
     const had = answered.value.length
     const r = await importHomes(props.bid, f, true, answered.value)
@@ -58,7 +63,7 @@ function pick(e: Event) {
   if (applying.value) { el.value = ''; return }
   file.value = el.files?.[0] ?? null
   el.value = ''
-  res.value = null; answered.value = []
+  res.value = null; answered.value = []; toList.value = []
   if (file.value) void send(false)
 }
 const tone = (r: string) => r === 'error' ? 'bad' : r === 'same' || r === 'held' ? 'warn' : 'ok'
@@ -78,7 +83,7 @@ const what = (r: HouseImportRow) => [r.biz_deal ? t('fy.biz.' + r.biz_deal) : r.
           <label class="btn small primary" :class="{ off: applying }"><input type="file" accept=".xlsx" hidden :disabled="applying" data-testid="homes-import-file" @change="pick" />{{ t('fy.im.choose') }}</label>
           <span v-if="file" class="small muted">{{ file.name }}</span>
         </div>
-        <div v-if="busy" class="muted small" data-testid="homes-import-busy">{{ !applying ? t('fy.im.reading') : answered.length ? t('fy.im.going_n', { n: answered.length, all: toList }) : t('fy.im.going') }}</div>
+        <div v-if="busy" class="muted small" data-testid="homes-import-busy">{{ !applying ? t('fy.im.reading') : answered.length ? t('fy.im.going_n', { n: listed, all: toList.length }) : t('fy.im.going') }}</div>
         <div v-if="error" class="banner bad" data-testid="homes-import-error">{{ error }}</div>
         <template v-if="res">
           <div class="hi-counts small" data-testid="homes-import-counts">

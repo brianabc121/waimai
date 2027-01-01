@@ -24,6 +24,7 @@ import {
   catName, createYp, editYp, langNameYp, ypCategories, ypError, ypFormError, ypPage, ypPhoneCheck, ypPhoneCode, ypQuota, ypSame,
   type YpCard, type YpCategory, type YpHours, type YpIn, type YpKind, type YpPlace, type YpQuota, type YpSame,
 } from '../../yp'
+import { nextSpan, shownSpan } from '../../ypSpans'
 import MeetupGate from '../meetups/MeetupGate.vue'
 import PlacePicker from '../PlacePicker.vue'
 import PlazaPage from '../plaza/PlazaPage.vue'
@@ -51,8 +52,6 @@ function notThese() { refused.value = [...new Set([...refused.value, ...same.val
 const shownSame = computed(() => same.value.filter(x => !x.hidden))
 const openSame = computed(() => shownSame.value.find(x => !x.deleted))
 const day = (): [string, string][] => [['09:00', '18:00']]
-// a time box has no 24:00: midnight, unless it opens at midnight too
-const shownSpan = (s: [string, string]): [string, string] => [s[0], s[1] === '24:00' && s[0] !== '00:00' ? '00:00' : s[1]]
 const f = reactive({
   own: route.query.add !== '1', kind: 'business' as YpKind, top: '', category: '', extra: [] as string[],
   name: '', phones: ['', ''], tagline: '', phones_shown: true,
@@ -191,8 +190,18 @@ function picked(p: Picked) {
   f.at = [p.lat, p.lng]
   if (f.place_mode === 'shop' && !f.address.trim()) f.address = (p.address || p.name || '').slice(0, 200)
   f.area = shortPlace(p.name || '').slice(0, 60)
-  if (p.region?.country_code) placeCC.value = p.region.country_code
   picking.value = false
+  void countryOf(f.at, p.region?.country_code)
+}
+// the country of the point picked: the map's word, else the server's, which
+// says by the city there as it will when the entry is saved. Left as it was,
+// the numbers were read as the last place's (review 1184f67 F26a-8).
+async function countryOf(at: [number, number], cc?: string) {
+  if (cc) { placeCC.value = cc; return }
+  try {
+    const q = await ypQuota('', at)
+    if (f.at === at && q.country) placeCC.value = q.country
+  } catch { /* the server says when it is saved */ }
 }
 function toggleLang(l: string) {
   f.langs = f.langs.includes(l) ? f.langs.filter(x => x !== l) : f.langs.length < YP_LANGS_MAX ? [...f.langs, l] : f.langs
@@ -203,7 +212,7 @@ function toggleExtra(s: string) {
 function sameEvery() { const d = f.hours.days?.[0] ?? []; f.hours.days = Array.from({ length: 7 }, () => d.map(s => [s[0], s[1]] as [string, string])) }
 function dayOpen(i: number, on: boolean) { if (f.hours.days) f.hours.days[i] = on ? day() : [] }
 // a day has three spans at most (lunch and dinner, HY19)
-function spanAdd(i: number) { const d = f.hours.days?.[i]; if (d && d.length < 3) d.push(['18:00', '21:00']) }
+function spanAdd(i: number) { const d = f.hours.days?.[i]; if (d && d.length < 3) d.push(nextSpan(d)) }
 
 function body(): YpIn {
   const h: YpHours = f.hours.mode === 'week' ? { mode: 'week', days: f.hours.days } : { mode: f.hours.mode }

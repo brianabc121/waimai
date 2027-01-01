@@ -1155,7 +1155,7 @@ type YpMine struct {
 
 // MyYp lists the customer's entries, and what they may list.
 func (a *App) MyYp(ctx context.Context, customerID int64, country string) (*YpMine, error) {
-	quota, err := a.YpQuotaOf(ctx, customerID, country)
+	quota, err := a.YpQuotaOf(ctx, customerID, country, nil)
 	if err != nil {
 		return nil, err
 	}

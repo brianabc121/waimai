@@ -431,3 +431,63 @@ func TestRiderVerifyHomeVisitOfTwo(t *testing.T) {
 		t.Fatalf("the other person's view: %+v", v)
 	}
 }
+
+// PS-S22 (rule PS1 in docs/PRICING_CHECK.md): an order given to a rider goes
+// to the riders' side of the desk with what is to take at its door, and no
+// money moves until it is delivered. Every number was worked out by hand
+// there: E and G are F 251.00 + 49.00 = 300.00, cash on delivery; H is B
+// 207.00 + 49.00 = 256.00 paid by GCash, nothing to take.
+func TestPricingSamplePSS22_GivenGoesRight(t *testing.T) {
+	p := newPSShop(t)
+	ctx, a := context.Background(), mapsOn()
+	oe := p.packed(t, p.staffOrder(t, p.cbd(), 0, app.StaffLine{ItemID: p.f, Qty: 1}))
+	og := p.packed(t, p.staffOrder(t, p.cbd(), 0, app.StaffLine{ItemID: p.f, Qty: 1}))
+	oh := p.packed(t, p.staffOrder(t, p.cbd(), p.gcash, app.StaffLine{ItemID: p.b, Qty: 1}))
+	if oe.Totals.Total != 30000 || og.Totals.Total != 30000 || oh.Totals.Total != 25600 || oh.PaymentStatus != "paid" {
+		t.Fatalf("E %d, G %d, H %d %s; hand-worked 300.00, 300.00, 256.00 paid", oe.Totals.Total, og.Totals.Total, oh.Totals.Total, oh.PaymentStatus)
+	}
+	was := reconToday(t, p.store)
+	sees := func(step string, mid, right, taken int64, paid, where string) {
+		t.Helper()
+		held, m, r := boardCash(t, p.branchID, p.rider1)
+		if m != mid || r != right || held != taken {
+			t.Fatalf("%s: waiting %d, with riders %d, Jun holds %d; hand-worked %d, %d, %d", step, m, r, held, mid, right, taken)
+		}
+		o, err := a.GetOrder(ctx, oe.ID)
+		noErr(t, err)
+		if o.PaymentStatus != paid || o.FulfillmentStatus != where || o.Totals.Total != 30000 {
+			t.Fatalf("%s: E %d %s %s; 300.00 %s %s", step, o.Totals.Total, o.PaymentStatus, o.FulfillmentStatus, paid, where)
+		}
+		now := reconToday(t, p.store)
+		if now.Total != was.Total+taken || now.Cash.Counter != was.Cash.Counter || now.Cash.Expected != was.Cash.Expected {
+			t.Fatalf("%s: takings %d → %d, counter %d → %d, drawer %d → %d; hand-worked +%d, the same, the same", step, was.Total, now.Total,
+				was.Cash.Counter, now.Cash.Counter, was.Cash.Expected, now.Cash.Expected, taken)
+		}
+		for _, id := range []int64{oe.ID, og.ID, oh.ID} {
+			checked(t, "PS-S22 "+step, id)
+		}
+	}
+	sees("packed, nobody has them", 60000, 0, 0, "unpaid", "awaiting_handoff")
+	given, err := a.AssignRider(ctx, oe.ID, p.rider1, p.staff)
+	noErr(t, err)
+	_, err = a.AssignRider(ctx, oh.ID, p.rider1, p.staff)
+	noErr(t, err)
+	sees("E and H given to Jun", 30000, 30000, 0, "unpaid", "awaiting_handoff")
+	_, err = checkedPickup(a, ctx, given.Delivery.ID, p.rider1)
+	noErr(t, err)
+	sees("E's digits right", 30000, 30000, 0, "unpaid", "out_for_delivery")
+	_, err = a.UndoHandoff(ctx, oe.ID, p.staff)
+	noErr(t, err)
+	sees("E taken back to the counter", 30000, 30000, 0, "unpaid", "awaiting_handoff")
+	_, err = a.UnassignRider(ctx, oe.ID, p.staff)
+	noErr(t, err)
+	sees("E taken off Jun", 60000, 0, 0, "unpaid", "awaiting_handoff")
+	off := false
+	noErr(t, a.SetDispatchSettings(ctx, p.branchID, app.DispatchSettingsInput{HandoffCheck: &off}, p.staff))
+	given, err = a.AssignRider(ctx, oe.ID, p.rider1, p.staff)
+	noErr(t, err)
+	sees("E given where nothing is checked", 30000, 30000, 0, "unpaid", "out_for_delivery")
+	_, err = a.RiderDeliver(ctx, given.Delivery.ID, p.rider1, 30000)
+	noErr(t, err)
+	sees("E delivered", 30000, 0, 30000, "paid", "delivered")
+}

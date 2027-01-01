@@ -4,7 +4,7 @@
 // home and on top of the news on a phone; card: the news' right column on a
 // computer, 人民币, 美元 and 港币 with "更多汇率". Nothing where the platform
 // turned the country's entry off (HL47); the page itself still opens.
-import { computed, onActivated, ref, watch } from 'vue'
+import { computed, onActivated, onDeactivated, ref, watch } from 'vue'
 import { t } from '../../i18n'
 import { boardQuery, ccyName, changeClass, changeText, loadBoard, pairPath, sig, unitText, type RateBoard, type RateRow } from '../../rates'
 
@@ -21,8 +21,9 @@ async function load() {
 // the rates page, the plaza city; and again when the page kept alive (the
 // news) is come back to
 watch(boardQuery.bind(null, undefined), load, { immediate: true })
-let first = true
-onActivated(() => { if (!first) void load(); first = false })
+let left = false
+onDeactivated(() => { left = true })
+onActivated(() => { if (left) void load(); left = false })
 const on = computed(() => !!board.value?.entry_on && !!board.value.hero)
 const rows = computed<RateRow[]>(() => {
   const b = board.value

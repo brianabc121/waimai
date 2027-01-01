@@ -406,6 +406,8 @@ func (a *App) runJob(ctx context.Context, j *claimedJob) error {
 			return err
 		}
 		return a.runHireNew(ctx, p)
+	case "fx_tell":
+		return a.fxTellRun(ctx, j.Payload)
 	case "community_store_note":
 		var p storeNoteJob
 		if err := json.Unmarshal(j.Payload, &p); err != nil {

@@ -25388,6 +25388,7 @@
  "ks.e.items":"Des articles ne sont pas encore prêts : n'emballez pas",
  "ks.e.perm":"Votre compte ne permet pas cela : voyez le responsable",
  "ks.e.other":"Échec ({code}) : réessayez",
+ "fy.ck.moved":"Enregistré. Le logement est maintenant ailleurs : les papiers envoyés et la marque ne comptent plus, renvoyez-les",
  "vf.wait":"En attente de la vérification du livreur",
  "vf.wait_n":"Vérification du livreur attendue · {n} min",
  "vf.short":"À vérifier",

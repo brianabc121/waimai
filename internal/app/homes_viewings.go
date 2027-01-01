@@ -977,10 +977,12 @@ func (a *App) houseViewingRound(ctx context.Context, tx pgx.Tx) (int, error) {
 }
 
 // houseGoneRound folds the homes whose yellow bar their lister left for
-// GoneDays (FY50): the platform sees them among the folded.
+// GoneDays (FY50): the platform sees them among the folded. One said to be
+// rented, sold or off since is answered already: it stays as it is (review
+// 1184f67 B51a-8).
 func (a *App) houseGoneRound(ctx context.Context, tx pgx.Tx, r HouseRules) (int, error) {
 	rows, err := tx.Query(ctx, `UPDATE house_listings SET status='folded', flags = array_append(array_remove(flags, 'gone'), 'gone'), updated_at=now()
-		WHERE status='published' AND said_gone_at IS NOT NULL AND said_gone_at <= now() - make_interval(days => $1)
+		WHERE status='published' AND phase IN ('open', 'talking') AND said_gone_at IS NOT NULL AND said_gone_at <= now() - make_interval(days => $1)
 		RETURNING coalesce(customer_id, 0), coalesce(branch_id, 0), title, code`, r.GoneDays)
 	if err != nil {
 		return 0, err

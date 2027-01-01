@@ -10,7 +10,6 @@ package app
 // back.
 
 import (
-	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -18,7 +17,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
-	"net/http"
 	"net/netip"
 	"sort"
 	"sync"
@@ -729,16 +727,8 @@ func (a *App) sendThemeAlerts(ctx context.Context) {
 			continue
 		}
 		text := "河马点餐 店铺模板告警：" + al.Text()
-		body, _ := json.Marshal(map[string]any{"text": text, "content": text, "theme_alert": al})
-		ok := false
-		if req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body)); err == nil {
-			req.Header.Set("Content-Type", "application/json")
-			if res, err := (&http.Client{Timeout: 10 * time.Second}).Do(req); err == nil {
-				res.Body.Close()
-				ok = res.StatusCode < 300
-			}
-		}
-		if !ok {
+		if err := sendAlert(ctx, url, text, map[string]any{"theme_alert": al}); err != nil {
+			log.Printf("theme alert %d: %v", al.ID, err)
 			if _, err := a.DB.Exec(ctx, `UPDATE theme_alerts SET sent_at = NULL WHERE id = $1`, al.ID); err != nil {
 				log.Printf("theme alert %d: %v", al.ID, err)
 			}

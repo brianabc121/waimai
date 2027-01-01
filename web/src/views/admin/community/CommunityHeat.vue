@@ -535,7 +535,7 @@ const who = (p: HeatPostRow | { store: boolean }) => p.store ? t('cy.ht.store') 
             </label>
             <label class="fld" :class="{ dim: !r.surge_people }">
               <span>{{ t('cy.ht.surge_cold') }}<small class="muted">{{ t('cy.ht.surge_cold_hint') }}</small></span>
-              <input v-model.number="r.surge_cold" type="number" :class="{ blank: badHeat(r, 'surge_cold') }" :min="heatRange('surge_cold')[0]" :max="heatRange('surge_cold')[1]" :disabled="!r.surge_people" data-testid="cyh-surge-cold" /><em>%</em>
+              <input v-model.number="r.surge_cold" type="number" :class="{ blank: !!r.surge_people && badHeat(r, 'surge_cold') }" :min="heatRange('surge_cold')[0]" :max="heatRange('surge_cold')[1]" :disabled="!r.surge_people" data-testid="cyh-surge-cold" /><em>%</em>
             </label>
             <label class="fld">
               <span>{{ t('cy.ht.mutual_people') }}<small class="muted">{{ t('cy.ht.mutual_people_hint') }}</small></span>
@@ -543,7 +543,7 @@ const who = (p: HeatPostRow | { store: boolean }) => p.store ? t('cy.ht.store') 
             </label>
             <label class="fld" :class="{ dim: !r.mutual_people }">
               <span>{{ t('cy.ht.mutual_share') }}<small class="muted">{{ t('cy.ht.mutual_share_hint') }}</small></span>
-              <input v-model.number="r.mutual_share" type="number" :class="{ blank: badHeat(r, 'mutual_share') }" :min="heatRange('mutual_share')[0]" :max="heatRange('mutual_share')[1]" :disabled="!r.mutual_people" data-testid="cyh-mutual-share" /><em>%</em>
+              <input v-model.number="r.mutual_share" type="number" :class="{ blank: !!r.mutual_people && badHeat(r, 'mutual_share') }" :min="heatRange('mutual_share')[0]" :max="heatRange('mutual_share')[1]" :disabled="!r.mutual_people" data-testid="cyh-mutual-share" /><em>%</em>
             </label>
             <p class="note small">{{ t('cy.ht.bait_words') }} <router-link to="/admin/community/words">{{ t('cy.words') }}</router-link></p>
           </div>

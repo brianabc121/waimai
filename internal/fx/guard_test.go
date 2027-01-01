@@ -38,6 +38,10 @@ func fxAllowed(rel string) bool {
 	return false
 }
 
+// fxHandedOn are the single names of the rates page used elsewhere: the
+// worker hands on the alert a key's push left, and gets no rate back.
+var fxHandedOn = map[string]string{"internal/app/jobs.go": "fxTellRun"}
+
 func TestOnlyTheRatesPageUsesTheRates(t *testing.T) {
 	root := filepath.Join("..", "..")
 	fset := token.NewFileSet()
@@ -127,7 +131,7 @@ func TestOnlyTheRatesPageUsesTheRates(t *testing.T) {
 			default:
 				return true
 			}
-			if declared[name] {
+			if declared[name] && fxHandedOn[x.rel] != name {
 				t.Errorf("%s: uses %s of the rates page: the rates are only for the rates page (HL45)", fset.Position(n.Pos()), name)
 			}
 			return true

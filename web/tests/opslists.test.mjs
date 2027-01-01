@@ -21,6 +21,13 @@ test('the first page read again keeps what was read further down, once', () => {
   assert.deepEqual(ids(firstAgain(rows(9, 8, 7, 6), rows(9, 7), true)), [9, 7, 6])
 })
 
+test('more came on top than a page holds: the list starts again at the page', () => {
+  // 100 to 51 were read; 101 to 170 came in, the page is 170 to 121
+  const run = (from, n) => rows(...Array.from({ length: n }, (_, i) => from - i))
+  assert.deepEqual(ids(firstAgain(run(100, 50), run(170, 50), true)), ids(run(170, 50)))
+  assert.deepEqual(ids(firstAgain(run(100, 50), run(140, 50), true)).length, 90)
+})
+
 test('a list by time: one that moved to the top is not kept at its old place too', () => {
   const at = (id, min) => ({ id, at: min })
   const older = (x, last) => x.at < last.at

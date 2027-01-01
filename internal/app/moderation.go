@@ -89,6 +89,8 @@ type modTarget struct {
 	Body  string
 	Media []PostMedia
 	At    time.Time
+	// hint: what the app itself knows of it, for the model that checks it
+	hint string
 	// sealed: a message's words, kept sealed in its table (chat_seal.go)
 	sealed      []byte
 	sealedTable string
@@ -437,6 +439,9 @@ func (a *App) aiReview(ctx context.Context, r CommunityRules, t *modTarget) aiVe
 		return v
 	}
 	parts := []aiPart{{Text: "Text:\n" + t.Body}}
+	if t.hint != "" {
+		parts = []aiPart{{Text: "The app says: " + t.hint}, parts[0]}
+	}
 	// the pictures go on one sheet, as many as it holds (§22.5); one by one
 	// (AIPicsApart) they are the first four, a video's cover among them
 	var shots [][]byte

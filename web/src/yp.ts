@@ -108,6 +108,7 @@ export interface YpQuota {
   own: number; max: number; newbie: boolean; adds_today: number; adds_day: number; adds: number; adds_max: number
   today: number; new_day: number; need_notes: boolean; mode: YpMode
   phone_max: number // how many entries one number may be on (HY20)
+  country?: string // of the point asked about
 }
 // hidden: one that is not out: only that it is there; deleted: the reader's own, deleted not long ago: listed again it is looked at first
 export interface YpSame { code: string; name: string; kind: YpKind; area: string; claimed: boolean; mine?: boolean; why: 'phone' | 'name'; hidden?: boolean; deleted?: boolean }
@@ -174,7 +175,8 @@ export const ypList = (a: YpAsk) => get<YpList>((a.q ? '/yp/search' : '/yp/list'
 // edit: to be changed by who keeps it, the pictures' addresses as they are saved back
 export const ypPage = (code: string, edit = false) => get<YpPage>(`/yp/entries/${encodeURIComponent(code)}` + query({ ...at(), edit: edit ? 1 : undefined }))
 export const ypReveal = (code: string) => post<YpNumbers>(`/yp/entries/${encodeURIComponent(code)}/reveal`, {})
-export const ypQuota = (country = '') => get<YpQuota>(`${C}/quota` + query({ country }))
+// at: in the country of that point, which the answer names
+export const ypQuota = (country = '', at?: [number, number]) => get<YpQuota>(`${C}/quota` + query({ country, lat: at?.[0], lng: at?.[1] }))
 export const myYp = (country = '') => get<{ entries: YpMineCard[]; quota: YpQuota }>(`${C}/mine` + query({ country }))
 export const createYp = (e: YpIn, key = newKey()) => post<YpSaved>(C, e, { 'Idempotency-Key': key })
 export const editYp = (code: string, e: YpIn) => put<YpSaved>(`${C}/${encodeURIComponent(code)}`, e)

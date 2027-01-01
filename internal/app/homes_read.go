@@ -411,6 +411,8 @@ type HouseQuery struct {
 	Seen []string
 	// since: only those out now that first went out after it (homes_alerts.go)
 	since time.Time
+	// until: and not after this (houseAlertRound)
+	until time.Time
 }
 
 // HousePage is a page of the channel.
@@ -734,6 +736,9 @@ func houseFilterSQL(q *HouseQuery, arg func(any) string) string {
 	}
 	if !q.since.IsZero() {
 		where += ` AND h.phase IN ('open', 'talking') AND h.first_published_at > ` + arg(q.since)
+	}
+	if !q.until.IsZero() {
+		where += ` AND h.first_published_at <= ` + arg(q.until)
 	}
 	if slices.Contains([]string{"full", "half", "none"}, q.Furnish) {
 		where += ` AND h.furnish = ` + arg(q.Furnish)

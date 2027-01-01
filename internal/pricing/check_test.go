@@ -1278,6 +1278,15 @@ func TestPricingCheckSamples(t *testing.T) {
 		{"PS-S21 N、P、Q、R 跑腿带回时店里再付，订单还是 300", Input{
 			Lines: []Line{{Key: "f", Amount: 25100}}, Fees: Fees{Delivery: 4900}},
 			want{total: 30000, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
+		// PS-S22 (rule PS1, docs/RIDER_VERIFY_DESIGN.md): giving an order to a rider, its ticket
+		// checked or taken back moves it on the desk and no price: F 251.00 + 49.00 = 300.00 for E
+		// and G, B 207.00 + 49.00 = 256.00 for H.
+		{"PS-S22 E、G 派给骑手，还是 300", Input{
+			Lines: []Line{{Key: "f", Amount: 25100}}, Fees: Fees{Delivery: 4900}},
+			want{total: 30000, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
+		{"PS-S22 H GCash 付清派给骑手，还是 256", Input{
+			Lines: []Line{{Key: "b", Amount: 20700}}, Fees: Fees{Delivery: 4900}},
+			want{total: 25600, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{0}}},
 		// SJ-S9 (rules SJ35, SJ45, SJ47, P6; review d70f746 B43-3): a run paid first, 15.00 of
 		// delivery each. D 150.00 + 90.00 + 15.00 = 255.00; E 180.00 + 15.00 = 195.00, the 50.00 of
 		// balance it takes moves no price; F and G 150.00 + 15.00 = 165.00 each.
