@@ -5,8 +5,9 @@
 // stopped, dragged or played faster, nothing else has to be kept.
 
 // Talk is a comment to fly. at: the second it was written about; without one
-// it goes after the start, one after another. mine: the reader's own.
-export interface Talk { id: number; text: string; at?: number; mine?: boolean }
+// it goes after the start, one after another. mine: the reader's own; just:
+// sent a moment ago, which goes at once (DK17).
+export interface Talk { id: number; text: string; at?: number; mine?: boolean; just?: boolean }
 // Flying is one with its place: start is the second of the video it comes in at
 export interface Flying { id: number; s: string; w: number; mine?: boolean; row: number; start: number }
 export interface Rows { font: number; line: number; rows: number }
@@ -70,8 +71,11 @@ export function together(list: Talk[]): (Talk & { n: number })[] {
 // plan gives each a row and a second. Those with a time come first; one that
 // finds no free row within three seconds is left out (it stays among the
 // comments). The rest fill what is free from the start on (DK4–DK6).
-// keep: those flying now stay where they are while a comment comes in.
-export function plan(talk: Talk[], o: { w: number; h: number; secs: number; measure: (s: string, font: number, mine: boolean) => number; rate?: number; keep?: Flying[] }): Plan {
+// keep: those flying now stay where they are while a comment comes in. from,
+// then: the second it is at; of those without a time gone ones (gone) are not
+// laid again and the others go on from there, not from the start: laid in
+// seconds that were over they never came (review 1184f67 F20…-4).
+export function plan(talk: Talk[], o: { w: number; h: number; secs: number; measure: (s: string, font: number, mine: boolean) => number; rate?: number; keep?: Flying[]; from?: number; gone?: Set<number> }): Plan {
   const { rows, font, line } = rowsOf(o.w, o.h), rate = o.rate ?? 1, keep = o.keep ?? []
   // pixels in a second of the video: played twice as fast, they go no faster
   const v = o.w / FLIGHT / rate
@@ -103,8 +107,12 @@ export function plan(talk: Talk[], o: { w: number; h: number; secs: number; meas
   const timed = list.filter(c => c.at !== undefined).sort((a, b) => Number(!!b.mine) - Number(!!a.mine) || a.at! - b.at!)
   for (const c of timed) put(c, Math.max(0, Math.min(c.at!, o.secs - 1)), c.mine ? 60 : WAIT * rate)
   let next = Math.min(1, Math.max(0, o.secs - 1))
+  if (o.from !== undefined) {
+    const loose = new Set(talk.filter(c => c.at === undefined).map(c => c.id))
+    next = Math.max(next, o.from, ...keep.filter(k => loose.has(k.id)).map(k => k.start + EVERY * rate))
+  }
   for (const c of list) {
-    if (c.at !== undefined) continue
+    if (c.at !== undefined || o.gone?.has(c.id)) continue
     const at = put(c, next, o.secs)
     if (at < 0) break
     next = at + EVERY * rate

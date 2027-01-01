@@ -1,4 +1,4 @@
-# 夜宵（night）1.0.4
+# 夜宵（night）1.0.6
 
 平台自带的模板，给烧烤、宵夜、小酒馆（`fit`：`full`、`quick`）。外卖和扫码点单都能用（[STORE_THEME_DESIGN.md](../../../../docs/STORE_THEME_DESIGN.md) 第 6.3 节第 6 套，效果图 12）。要 SDK 1.1（活动的每天时段 `daily`）。
 

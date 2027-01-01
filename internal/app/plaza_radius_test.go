@@ -149,7 +149,7 @@ func TestPlazaRadius(t *testing.T) {
 	if id := storePost(t, nomap, "没有位置"); plazaState(t, id) != "out" {
 		t.Fatal("a store not on the map: out of the plaza")
 	}
-	reach, err := testApp.StorePosts(ctx, nomap.branchID, 0, "", 0)
+	reach, err := testApp.StorePosts(ctx, nomap.branchID, 0, nil, "", 0)
 	noErr(t, err)
 	if reach.Reach == nil || reach.Reach.Located || reach.Reach.City == "" {
 		t.Fatalf("the store's page says it is not on the map: %+v", reach.Reach)

@@ -11,6 +11,7 @@
 // comment written in the bar in full screen on a computer (DK19); it answers
 // a word to show, or null when the page has something to ask first.
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { holdPage } from '../holdPage'
 import { locale, t } from '../i18n'
 import type { PostMedia } from '../posts'
 import { bytesText, clock } from './plan'
@@ -185,28 +186,31 @@ const written = () => v.value?.ended || at.value > long.value - 1 ? null : now()
 let gone: (() => void) | null = null
 watch(() => touched.value && !!props.talk, on => { gone?.(); gone = on ? plays(props.m.url, written) : null }, { immediate: true })
 
-// written over it in full screen on a computer: from the second of the first letter
+// written over it in full screen on a computer: from the second of the first
+// letter, which an input method has in the box before it is in words
 const words = ref(''), saying = ref(false), busy = ref(false), told = ref('')
 const mouse = matchMedia('(min-width: 900px) and (hover: hover)').matches
 const writes = computed(() => !!props.talk && !!props.say && full.value && mouse)
 let first: number | undefined
-function typed() {
-  if (!words.value) { first = undefined; return }
+function typed(e: Event) {
+  if (!(e.target as HTMLInputElement).value) { first = undefined; return }
   const s = written()
   if (first === undefined && s !== null) first = Math.floor(s)
 }
 async function sendWords() {
   const text = words.value.trim()
   if (!props.say || !text || busy.value) return
-  busy.value = true
-  const r = await props.say(text, first)
+  // out of the box at once: what is typed while it goes is the next one
+  const second = first
+  words.value = ''; first = undefined; busy.value = true
+  const r = await props.say(text, second)
   busy.value = false
-  words.value = ''; first = undefined
   if (r === null) { if (full.value) fullscreen(); return }
-  box.value?.focus({ preventScroll: true })
+  if (!words.value && !composing.value) box.value?.focus({ preventScroll: true })
   told.value = r
   if (r) setTimeout(() => { told.value = '' }, 4000)
 }
+const composing = ref(false) // an input method has begun a word that words does not have yet
 // Enter that only picks a word in an input method does not send
 function enterWords(e: KeyboardEvent) { if (e.isComposing || e.keyCode === 229) return; e.preventDefault(); void sendWords() }
 
@@ -225,18 +229,18 @@ function tapped() { if (matchMedia('(hover: none)').matches && playing.value && 
 // not moved in the page, so the video goes on.
 type Box = HTMLElement & { webkitRequestFullscreen?: () => void; showPopover?: () => void; hidePopover?: () => void }
 const filled = ref(false)
-let scrolls = ''
+let letGo: (() => void) | null = null
 function fill(on: boolean) {
-  const el = box.value as Box | null, page = document.documentElement
+  const el = box.value as Box | null
   if (on === filled.value) return
   if (on) {
     if (!el?.showPopover) { (v.value as (HTMLVideoElement & { webkitEnterFullscreen?: () => void }) | null)?.webkitEnterFullscreen?.(); return }
     el.setAttribute('popover', 'manual'); el.showPopover()
-    scrolls = page.style.overflow; page.style.overflow = 'hidden'
+    letGo = holdPage()
   } else {
     if (el?.isConnected) el.hidePopover?.()
     el?.removeAttribute('popover')
-    page.style.overflow = scrolls
+    letGo?.(); letGo = null
   }
   filled.value = full.value = on
 }
@@ -290,7 +294,7 @@ const line = computed(() => ({ '--at': pc(at.value), '--got': pc(Math.max(loaded
           <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z" fill="currentColor" /><path v-if="muted" d="M16 9.5l5 5m0-5l-5 5" /><path v-else d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11" /></svg></button>
         <span class="time" data-testid="player-time">{{ clock(at) }} / {{ clock(long) }}</span>
         <form v-if="writes" class="say" @submit.prevent="sendWords">
-          <input v-model="words" maxlength="300" :placeholder="t('vdo.d.say')" :aria-label="t('vdo.d.say')" enterkeyhint="send" data-testid="player-say" @input="typed" @focus="saying = true; show()" @blur="saying = false; show()" @keydown.stop @keydown.enter.exact="enterWords" />
+          <input v-model="words" maxlength="300" :placeholder="t('vdo.d.say')" :aria-label="t('vdo.d.say')" enterkeyhint="send" data-testid="player-say" @input="typed" @compositionstart="composing = true" @compositionend="composing = false" @focus="saying = true; show()" @blur="saying = false; show()" @keydown.stop @keydown.enter.exact="enterWords" />
           <button class="go" :disabled="busy || !words.trim()" data-testid="player-say-send">{{ t('fd.send') }}</button>
         </form>
         <button v-if="talk" type="button" class="dan" :class="{ on: talkOn }" :aria-label="t('vdo.d')" :title="t('vdo.d')" :aria-pressed="talkOn" data-testid="player-talk-on" @click="setTalk(!talkOn)"><i>

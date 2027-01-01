@@ -238,6 +238,12 @@ await owner.goto(`${BASE}/merchant/meetups/${sm.id}`)
 await owner.click(tid('sm-go'))
 await owner.locator(tid('sm-note'), { hasText: '已成行' }).waitFor()
 step('the feed that took no more says so; two going make a store\'s meetup on')
+// held again, it needs the six it was set to, not "none" as the two left it (review 1184f67 B46…-1)
+await owner.goto(`${BASE}/merchant/meetups/new?copy=${sm.id}`)
+await owner.waitForSelector(tid('smf-copy-note'))
+await owner.waitForTimeout(600)
+expect(await owner.isChecked(tid('smf-min-on')) && await owner.inputValue(tid('smf-min')) === '6', 'the fewest of the one copied')
+step('copied after it went on with two, it still needs the six it was set to')
 
 // ---- as it was ----
 if (rulesBefore.ai_on) await api(admin, 'PUT', '/admin/community/settings', rulesBefore)

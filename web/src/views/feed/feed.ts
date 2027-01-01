@@ -14,7 +14,7 @@ export const fx = reactive({
   // the box to write a comment, or an answer to one. at: the second of the
   // post's video it was opened at; text: written over the video, and sent
   // again from here, where what is asked first can be answered
-  write: null as null | { post: FeedPost; reply?: PostComment; slug: string; at?: number; text?: string },
+  write: null as null | { post: FeedPost; reply?: PostComment; slug: string; at?: number; text?: string; asked?: boolean; error?: unknown },
   // handle: the writer, whom the reporter may block at the same time (a person: their page)
   // media: a post with pictures or a video, which may not be the writer's own
   report: null as null | { kind: 'post' | 'comment' | 'news_comment' | 'person'; id: number; handle?: string; media?: boolean },
@@ -124,15 +124,25 @@ export async function writeComment(router: Router, p: FeedPost, slug: string, re
 // sayOver sends what was written over a video in full screen (docs/
 // VIDEO_DANMAKU_DESIGN.md DK19): '' when it is out, a word to show when it
 // waits; null when something is asked first or it did not go: the box, with
-// the words in it, opens once the full screen is left
+// the words in it, opens once the full screen is left. Only what is asked
+// there first sends it again by itself (asked): an answer lost on the way may
+// be of one that is out (review 1184f67 F20…-6), so it is looked for first.
 export async function sayOver(p: FeedPost, slug: string, text: string, at?: number): Promise<string | null> {
+  const had = new Set(p.comments.map(c => c.id))
   try {
     const r = await addComment(p.id, text, 0, false, at)
     sent(p, r.id)
     await fresh(p)
     return r.status === 'published' ? '' : t('fd.sent_check')
-  } catch {
-    fx.write = { post: p, slug, at, text }
+  } catch (e) {
+    const code = e instanceof ApiError ? e.code : ''
+    if (code === 'NETWORK') {
+      await fresh(p)
+      const out = p.comments.find(c => c.mine && !had.has(c.id) && c.body === text)
+      if (out) { sent(p, out.id); return out.status === 'published' ? '' : t('fd.sent_check') }
+    }
+    const asked = code === 'COMMUNITY_GATE' || code === 'KINDNESS'
+    fx.write = { post: p, slug, at, text, asked, error: asked ? undefined : e }
     return null
   }
 }

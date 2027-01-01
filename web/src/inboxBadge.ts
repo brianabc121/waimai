@@ -13,7 +13,7 @@ import { loadProfile, me } from './views/me/me'
 import { closeNotes, type ReadHint } from './im/notes'
 
 export const siteUnread = ref<number | null>(null)
-let readAt = 0, inboxes = 0, soon = 0
+let readAt = 0, inboxes = 0, soon = 0, reads = 0
 // inboxShown: the inbox is on the page from now until the answer is called
 export function inboxShown(): () => void {
   inboxes++
@@ -22,14 +22,16 @@ export function inboxShown(): () => void {
 }
 // setCount takes the number from whoever read it, notices the unread ones among it
 export function setCount(total: number, notices?: number) {
-  readAt = Date.now()
+  readAt = Date.now(); reads++
   if (ownSite()) siteUnread.value = total
   else if (me.profile) {
     me.profile.inbox_unread = total
     if (notices !== undefined) { me.profile.unread = notices; me.profile.chat_unread = Math.max(0, total - notices) }
   }
 }
-// refreshCount reads the number again, at most every 20 seconds.
+// refreshCount reads the number again, at most every 20 seconds. The answer
+// of an earlier reading that comes after a later one is dropped: the number
+// of before a conversation was read came back (review 1184f67 F06…-5).
 export async function refreshCount() {
   if (inboxes || Date.now() - readAt < 20000) return
   readAt = Date.now()
@@ -37,9 +39,10 @@ export async function refreshCount() {
     if (!(await loadProfile().catch(() => null))) return
     if (!ownSite()) return // the profile brought it
   }
+  const n = ++reads
   try {
     const u = await get<{ total: number; notices: number }>('/customer/unread' + (ownSite() ? `?site=${encodeURIComponent(ownSlug())}` : ''))
-    if (!inboxes) setCount(u.total, u.notices)
+    if (n === reads && !inboxes) setCount(u.total, u.notices)
   } catch { /* the number stays as it was */ }
 }
 // countSoon: something was read, here or on another page or device

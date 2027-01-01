@@ -9,6 +9,7 @@ import { money, t, mn, mt } from '../i18n'
 import type { Item } from '../types'
 import { copyCard } from '../cardClip'
 import { sawItem } from '../cardRecent'
+import { holdPage } from '../holdPage'
 import './storeStrings'
 import { blocks, hasChoices, rule, tagRule } from '../notes'
 
@@ -52,16 +53,15 @@ function go(i: number) {
 const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') emit('close') }
 // The store page behind stays still while the dish is open, so its scroll bar
 // does not show through and a swipe on the dish does not scroll the menu.
-let overflow = ''
+let letGo: (() => void) | null = null
 onMounted(() => {
   if (props.slug) sawItem(props.slug, props.item.id)
   addEventListener('keydown', onKey)
-  overflow = document.documentElement.style.overflow
-  document.documentElement.style.overflow = 'hidden'
+  letGo = holdPage()
 })
 onBeforeUnmount(() => {
   removeEventListener('keydown', onKey)
-  document.documentElement.style.overflow = overflow
+  letGo?.()
 })
 </script>
 

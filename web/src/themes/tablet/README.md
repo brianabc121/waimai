@@ -1,4 +1,4 @@
-# 平板点单（tablet）1.0.1
+# 平板点单（tablet）1.0.2
 
 平台自带的模板，给堂食桌上的平板和扫码点单：正餐、火锅（`fit`：`full`）。只用于桌台（平板 `ipad`、扫码 `qr` 两个渠道），没有外卖页（[STORE_THEME_DESIGN.md](../../../../docs/STORE_THEME_DESIGN.md) 第 6.3 节第 7 套，效果图 13）。要 SDK 1.1（桌台的 `<HmCartBar place="side">`）。
 

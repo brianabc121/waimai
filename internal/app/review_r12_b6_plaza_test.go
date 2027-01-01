@@ -174,7 +174,7 @@ func TestReviewR12B6KeptLocalIsOver(t *testing.T) {
 	noErr(t, a.SetPostReach(ctx, admin, post, app.ReachIn{Do: "local", Days: 1, Note: "和本地活动有关"}))
 	row := func() *app.FeedPost {
 		t.Helper()
-		list, err := a.StorePosts(ctx, s.branchID, 0, "", 0)
+		list, err := a.StorePosts(ctx, s.branchID, 0, nil, "", 0)
 		noErr(t, err)
 		for i := range list.Posts {
 			if list.Posts[i].ID == post {

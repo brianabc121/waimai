@@ -16,7 +16,7 @@ const flies = (c: PostComment) => !c.parent_id && !c.folded && c.video_at !== -1
 // such thing: its comments are off, or the platform switched it off
 export function talkOf(p: FeedPost | null | undefined): Talk[] | null {
   if (!p?.danmaku) return null
-  return p.comments.filter(flies).map(c => ({ id: c.id, text: c.body, at: said.get(c.id) ?? named(p, c.body) ?? c.video_at, mine: c.mine }))
+  return p.comments.filter(flies).map(c => ({ id: c.id, text: c.body, at: said.get(c.id) ?? named(p, c.body) ?? c.video_at, mine: c.mine, just: said.has(c.id) || undefined }))
 }
 
 const videoOf = (p: FeedPost) => p.media.find(m => m.t === 'video')
@@ -31,7 +31,7 @@ export function named(p: FeedPost, text: string): number | undefined {
 let player: { url: string; now: () => number | null } | null = null
 export function plays(url: string, now: () => number | null) {
   const me = player = { url, now }
-  return () => { if (player === me) player = null }
+  return () => { if (player === me) { player = null; said.clear() } }
 }
 export function secondOf(p: FeedPost): number | undefined {
   if (!p.danmaku || !player || player.url !== videoOf(p)?.url) return
@@ -39,11 +39,13 @@ export function secondOf(p: FeedPost): number | undefined {
   return at === null ? undefined : Math.floor(at)
 }
 // one's own just sent flies at once, not at the second it began to be written
-// (DK17); looked at again later, it is at that one
+// (DK17); once it has (flew), or the video is left, it is at that one, where
+// everybody else sees it (review 1184f67 F20…-10)
 const said = reactive(new Map<number, number>())
 export function sent(p: FeedPost, id: number) {
   if (p.danmaku && player && player.url === videoOf(p)?.url) { const at = player.now(); if (at !== null) said.set(id, at + 0.1) }
 }
+export function flew(id: number) { said.delete(id) }
 
 // on by itself, but not where the device asks for less motion (WCAG 2.2.2);
 // what the reader chose is kept on this device

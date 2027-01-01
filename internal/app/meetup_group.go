@@ -246,15 +246,12 @@ func (a *App) closeMeetupGroup(ctx context.Context, tx pgx.Tx, m *meetupRow, byU
 // up (going, waiting for a place or for the host) stays with no time on
 // them, and goes with a no from the host or no place at the deadline (HZ82);
 // one who did not sign up yet stays on their time.
+//
+// One not let in goes "removed" by the host's no, which counts among the
+// hosts who put them out (HZ88), or "meetup" by the clock's, which nobody
+// said (review bea0966 B46…B48-4): whichever it was, also where the group
+// was closed then and is opened again now (review 1184f67 B46-3).
 func (a *App) meetupGroupSync(ctx context.Context, tx pgx.Tx, meetupID int64, who ...int64) error {
-	return a.meetupGroupSyncAs(ctx, tx, meetupID, "removed", who...)
-}
-
-// meetupGroupSyncAs is meetupGroupSync, one not let in going from the group
-// as declined says: "removed" by the host's no, which counts among the hosts
-// who put them out (HZ88), or "meetup" by the clock's, which nobody said
-// (review bea0966 B46…B48-4).
-func (a *App) meetupGroupSyncAs(ctx context.Context, tx pgx.Tx, meetupID int64, declined string, who ...int64) error {
 	if len(who) == 0 {
 		return nil
 	}
@@ -268,8 +265,8 @@ func (a *App) meetupGroupSyncAs(ctx context.Context, tx pgx.Tx, meetupID int64, 
 			continue
 		}
 		var status string
-		var noGroup bool
-		err := tx.QueryRow(ctx, `SELECT status, no_group FROM meetup_people WHERE meetup_id=$1 AND customer_id=$2`, meetupID, c).Scan(&status, &noGroup)
+		var noGroup, byClock bool
+		err := tx.QueryRow(ctx, `SELECT status, no_group, by_clock FROM meetup_people WHERE meetup_id=$1 AND customer_id=$2`, meetupID, c).Scan(&status, &noGroup, &byClock)
 		if err != nil && !isNoRows(err) {
 			return err
 		}
@@ -319,7 +316,9 @@ func (a *App) meetupGroupSyncAs(ctx context.Context, tx pgx.Tx, meetupID int64, 
 			case "removed":
 				how = "removed"
 			case "declined":
-				how = declined
+				if how = "removed"; byClock {
+					how = "meetup"
+				}
 			}
 			if err := meetupLeave(ctx, tx, g, c, how, 0); err != nil {
 				return err

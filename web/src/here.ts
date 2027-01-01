@@ -34,9 +34,30 @@ export const notCarried = (stream: object) => { streams.delete(stream) }
 // still knows of, so one that was silent for a while says so itself first
 export function streamOpen() { if (path && Date.now() - said > ALONE - LOOK) say() }
 
+// What was said may land in another order than it went: an "away" still on
+// its way when the page comes back into view, a request that says "here"
+// when the page is put away. The server goes by what landed last, and a page
+// with a stream speaks again only minutes later (review 1184f67 B38-2,
+// F33-2). So each word knows after which change it went, and when one lands
+// that is of before the last change, what holds now is said once more.
+let turn = 0
+let last: string | null = null // the address last spoken of
+const words = new WeakMap<object, number>()
+function landed(at: number | undefined) {
+  if (at === undefined || at === turn) return
+  if (path && inView()) say()
+  else if (last && last !== refused) send(last, true)
+}
+
+// who the addresses are said by: the customer, the platform, or the staff,
+// who are one person in every store's back office and at the workbench
+const whose = (p: string) => p.startsWith('/customer/') ? 'customer' : p.startsWith('/admin/') ? 'platform' : 'staff'
+
 const inView = () => document.visibilityState === 'visible'
 
 function send(p: string, away: boolean) {
+  const at = turn
+  last = p
   // keepalive: the last word of a page that is closing still goes
   void fetch('/api/v1' + p, {
     method: 'POST', credentials: 'same-origin', keepalive: true,
@@ -46,6 +67,7 @@ function send(p: string, away: boolean) {
     headers: { 'X-Requested-With': 'waimai-web', 'X-Session': apiScope.admin ? 'admin' : 'staff', 'Content-Type': 'application/json' },
     body: JSON.stringify(away ? { away: true, page: pageName } : { page: pageName }),
   }).then(r => { if (r.status === 401 || r.status === 403 || r.status === 404) refused = p }, () => { if (!away) said = 0 })
+    .then(() => landed(at))
 }
 
 function say() {
@@ -63,6 +85,7 @@ if (tabs) tabs.onmessage = e => { if (e.data === path) window.setTimeout(say, 15
 
 function away() {
   said = 0
+  turn++
   if (path && path !== refused) { send(path, true); tabs?.postMessage(path) }
 }
 
@@ -72,14 +95,17 @@ function away() {
 export function keepHere(p: string | null) {
   window.clearTimeout(dropping)
   if (p === path) return
-  away()
+  // the same person somewhere else, another store say: "here" moves the page
+  // there, and an "away" beside it could land after it and take it off both
+  if (!p || !path || whose(p) !== whose(path)) away()
   path = p
+  turn++
   refused = ''
   if (!wired && typeof document !== 'undefined') {
     wired = true
-    document.addEventListener('visibilitychange', () => { if (inView()) say(); else away() })
+    document.addEventListener('visibilitychange', () => { if (!inView()) return away(); turn++; say() })
     window.addEventListener('pagehide', away)
-    window.addEventListener('pageshow', () => { if (!said) say() })
+    window.addEventListener('pageshow', () => { if (!said) { turn++; say() } })
   }
   window.clearInterval(timer)
   if (p) timer = window.setInterval(look, LOOK)
@@ -102,7 +128,10 @@ export function dropHere(p: string) {
 export function hereAs(p: string): Record<string, string> {
   if (p !== path || p === refused || !inView() || Date.now() - said < (carried() ? CARRIED - 50_000 : ALONE - LOOK)) return {}
   said = Date.now()
-  return { 'X-Here': pageName }
+  last = p
+  const says = { 'X-Here': pageName }
+  words.set(says, turn)
+  return says
 }
 
 // every request of a customer's page may say it (internal/httpapi/presence.go
@@ -110,3 +139,4 @@ export function hereAs(p: string): Record<string, string> {
 const CUSTOMER = '/customer/presence'
 also.headers = p => p.startsWith('/customer/') ? hereAs(CUSTOMER) : {}
 also.failed = () => { said = 0 }
+also.landed = says => landed(words.get(says))

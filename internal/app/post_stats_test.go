@@ -16,7 +16,7 @@ import (
 
 func postStats(t *testing.T, s *store, id int64) app.PostStats {
 	t.Helper()
-	l, err := testApp.StorePosts(context.Background(), s.branchID, 0, "", 0)
+	l, err := testApp.StorePosts(context.Background(), s.branchID, 0, nil, "", 0)
 	noErr(t, err)
 	for _, p := range l.Posts {
 		if p.ID == id {
@@ -141,7 +141,7 @@ func TestPostOrders(t *testing.T) {
 	if postStats(t, s, early).Orders != 0 {
 		t.Fatal("an order counts once, for the last post")
 	}
-	l, err := testApp.StorePosts(ctx, s.branchID, 0, "", 0)
+	l, err := testApp.StorePosts(ctx, s.branchID, 0, nil, "", 0)
 	noErr(t, err)
 	if l.Week.Orders != 1 || l.Week.Amount != total || l.Week.Views < 1 || l.Week.Posts != 2 {
 		t.Fatalf("the week: %+v", l.Week)
@@ -215,7 +215,7 @@ func TestWritePost(t *testing.T) {
 	ctx := context.Background()
 	communityRules(t, func(r *app.CommunityRules) { r.AIWriteModel, r.AIWriteDay = "stub", 2 })
 	s := newStore(t, false)
-	l, err := testApp.StorePosts(ctx, s.branchID, 0, "", 0)
+	l, err := testApp.StorePosts(ctx, s.branchID, 0, nil, "", 0)
 	noErr(t, err)
 	if !l.AIWrite {
 		t.Fatal("the store's list says writing help is there")

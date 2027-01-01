@@ -945,7 +945,7 @@ func TestReachMix(t *testing.T) {
 	did(t, "comment", sp, fans)
 	runHeat(t)
 	noErr(t, testApp.RecordPostEvents(ctx, bob, app.PostEventsIn{City: near, Events: []app.PostEvent{{ID: sp, K: "view", Src: "plaza"}, {ID: sp, K: "enter", Src: "plaza"}}}))
-	posts, err := testApp.StorePosts(ctx, s.branchID, 0, "", 0)
+	posts, err := testApp.StorePosts(ctx, s.branchID, 0, nil, "", 0)
 	noErr(t, err)
 	var mine *app.FeedPost
 	for i := range posts.Posts {
@@ -967,7 +967,7 @@ func TestReachMix(t *testing.T) {
 	}
 	// held by the platform: the store sees it, with why, and can appeal
 	noErr(t, testApp.SetPostReach(ctx, adminActor(t), sp, app.ReachIn{Do: "hold", Note: "像是广告"}))
-	posts, err = testApp.StorePosts(ctx, s.branchID, 0, "", 0)
+	posts, err = testApp.StorePosts(ctx, s.branchID, 0, nil, "", 0)
 	noErr(t, err)
 	for _, f := range posts.Posts {
 		if f.ID == sp && (f.HeatAction == nil || f.HeatAction.Kind != "reach_hold" || f.HeatAction.Note != "像是广告" || f.HeatAction.Until == nil || f.Reach.Stay != "held") {

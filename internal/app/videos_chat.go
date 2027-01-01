@@ -450,6 +450,11 @@ func (a *App) ChatVideoRoomOf(ctx context.Context, to ChatVideoTo) (*ChatVideoRo
 		return err
 	})
 	if errors.As(err, &shut) && shut.Status < http.StatusInternalServerError {
+		// the day's messages used up is not the conversation closed: it is
+		// said, with the number, once a video is begun (review 1184f67 B46-4)
+		if shut.Code == "DAILY_LIMIT" {
+			shut = nil
+		}
 		err = a.inTx(ctx, func(tx pgx.Tx) error {
 			var err error
 			key, err = a.chatVideoKey(ctx, tx, to)

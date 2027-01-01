@@ -54,8 +54,8 @@ func (s *Server) recoTags(c *gin.Context) {
 // posts that are out and not yet tagged.
 func (s *Server) runRecoTags(c *gin.Context) {
 	n, err := s.App.RunPostTags(c)
-	if err == nil {
-		err = s.App.RecoPoolsOver(c)
+	if over := s.App.RecoPoolsOver(c); err == nil {
+		err = over
 	}
 	reply(c, gin.H{"tagged": n}, err)
 }

@@ -132,7 +132,7 @@ func (a *App) HereOn(ctx context.Context, seats []string, page string, away bool
 	}
 	now := time.Now()
 	sweepPresenceMarks(now)
-	var write, own []string
+	var write, held, own []string
 	for _, s := range seats {
 		if s == "" || (away && !personalSeat(s)) {
 			continue
@@ -142,14 +142,29 @@ func (a *App) HereOn(ctx context.Context, seats []string, page string, away bool
 		}
 		if v, ok := presenceWrote.Load(s); ok {
 			if m := v.(presenceMark); m.away == away && m.page == page && now.Sub(m.at) < presenceGap {
+				held = append(held, s)
 				continue
 			}
 		}
-		presenceWrote.Store(s, presenceMark{at: now, away: away, page: page})
 		write = append(write, s)
+	}
+	// held back by what this server wrote a moment ago: another server may
+	// have heard the page say the other thing since, and the page speaks
+	// again only minutes later (review 1184f67 B38-3). Its rows tell.
+	if len(held) > 0 && page != "" && len(own) > 0 {
+		var rows int
+		if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM presence_pages WHERE page = $1 AND seat = ANY($2)`, PageKey(own[0], page), held).Scan(&rows); err != nil {
+			return err
+		}
+		if away && rows > 0 || !away && rows < len(held) {
+			write = append(write, held...)
+		}
 	}
 	if len(write) == 0 {
 		return nil
+	}
+	for _, s := range write {
+		presenceWrote.Store(s, presenceMark{at: now, away: away, page: page})
 	}
 	err := func() error {
 		if page != "" && len(own) > 0 {

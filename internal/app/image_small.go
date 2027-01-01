@@ -139,8 +139,10 @@ func (a *App) makeSmall(ctx context.Context, token string, body []byte) error {
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('image_small:' || $1::text))`, token); err != nil {
 			return err
 		}
-		var small, mid bool // it has them
-		if err := tx.QueryRow(ctx, `SELECT count(*) > 0, coalesce(bool_or(mid_made), false) FROM image_smalls WHERE token=$1`, token).Scan(&small, &mid); err != nil || mid {
+		var done bool             // it has both
+		var hasSmall, hasMid bool // a file of its own in the object store
+		if err := tx.QueryRow(ctx, `SELECT coalesce(bool_or(mid_made), false), coalesce(bool_or(object IS NOT NULL), false), coalesce(bool_or(mid_object IS NOT NULL), false)
+			FROM image_smalls WHERE token=$1`, token).Scan(&done, &hasSmall, &hasMid); err != nil || done {
 			return err
 		}
 		// Beside a picture in the object store, wherever new ones go now: a
@@ -167,20 +169,25 @@ func (a *App) makeSmall(ctx context.Context, token string, body []byte) error {
 				VALUES ($1,'small',$2,$3,$4,$5,'system',false,'ready',now())`, object, string(k.bucket), key, jpegOnly, len(copy))
 			return object, err
 		}
-		if !small {
+		if !hasSmall {
 			object, err := put("-s.jpg", copies[0])
 			if err != nil {
 				return err
 			}
-			if _, err := tx.Exec(ctx, `INSERT INTO image_smalls (token, object) VALUES ($1, $2)`, token, object); err != nil {
+			if _, err := tx.Exec(ctx, `INSERT INTO image_smalls (token, object) VALUES ($1, $2) ON CONFLICT (token) DO UPDATE SET object = EXCLUDED.object`, token, object); err != nil {
 				return err
 			}
 		}
-		object, err := put("-m.jpg", copies[1])
-		if err != nil {
-			return err
+		if !hasMid {
+			object, err := put("-m.jpg", copies[1])
+			if err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `UPDATE image_smalls SET mid_object = $2 WHERE token = $1`, token, object); err != nil {
+				return err
+			}
 		}
-		_, err = tx.Exec(ctx, `UPDATE image_smalls SET mid_object = $2, mid_made = true WHERE token = $1`, token, object)
+		_, err := tx.Exec(ctx, `UPDATE image_smalls SET mid_made = true WHERE token = $1`, token)
 		return err
 	})
 }
@@ -331,8 +338,10 @@ func (a *App) dropSmalls(ctx context.Context) error {
 			if err := tx.QueryRow(ctx, `UPDATE uploads SET state='deleted', deleted_at=now() WHERE id=$1 RETURNING token`, s.ID).Scan(&object); err != nil {
 				return err
 			}
-			// the line goes with the last of its files
-			if _, err := tx.Exec(ctx, `UPDATE image_smalls SET object = nullif(object, $2), mid_object = nullif(mid_object, $2) WHERE token=$1`, s.Token, object); err != nil {
+			// the line goes with the last of its files; with one of them it is
+			// not made: a picture brought back from the trash then has the other
+			// made again (review 1184f67 B38-5)
+			if _, err := tx.Exec(ctx, `UPDATE image_smalls SET object = nullif(object, $2), mid_object = nullif(mid_object, $2), mid_made = false WHERE token=$1`, s.Token, object); err != nil {
 				return err
 			}
 			_, err := tx.Exec(ctx, `DELETE FROM image_smalls WHERE token=$1 AND object IS NULL AND mid_object IS NULL`, s.Token)

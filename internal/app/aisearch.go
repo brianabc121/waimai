@@ -186,8 +186,14 @@ func (a *App) NewGeoTally(logf func(string, ...any)) *GeoTally {
 // geoBotLists are where the AIs that read a page for someone publish the
 // addresses they read from. The name in a User-Agent is anyone's to write:
 // a store's "AI 助手来过" counts a read only from one of these addresses,
-// and an AI without a list is counted for the platform only (R34).
+// and an AI without a list is counted for the platform only (R34). So do
+// the search engines: theirs read the plaza's lists without a limit
+// (SearchEngine).
 var geoBotLists = map[string]string{
+	"Googlebot":       "https://developers.google.com/static/crawling/ipranges/common-crawlers.json",
+	"Bingbot":         "https://www.bing.com/toolbox/bingbot.json",
+	"Applebot":        "https://search.developer.apple.com/applebot.json",
+	"DuckDuckBot":     "https://duckduckgo.com/duckduckbot.json",
 	"ChatGPT-User":    "https://openai.com/chatgpt-user.json",
 	"Claude-User":     "https://claude.com/crawling/bots.json",
 	"Perplexity-User": "https://www.perplexity.ai/perplexity-user.json",
@@ -252,6 +258,21 @@ func (g *GeoTally) trustedIP(bot, ip string) bool {
 		}
 	}
 	return false
+}
+
+// SearchEngine says a request is a search engine's crawler: by its name, and
+// from an address it publishes.
+func (g *GeoTally) SearchEngine(ua, ip string) bool {
+	if g == nil {
+		return false
+	}
+	bot := BotOf(ua)
+	if bot == nil || bot.Class != "index" {
+		return false
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.trustedIP(bot.Name, ip)
 }
 
 // forBrand says a read or a visit counts for the store's page: under the

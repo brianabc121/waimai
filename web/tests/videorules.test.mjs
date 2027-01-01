@@ -2,7 +2,7 @@
 // What a video on its way does next (src/video/rules.ts; review d70f746 F22).
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { ahead, isWifi, keptName, newAwake, noUse, readName, silent } from '../src/video/rules.ts'
+import { ahead, isWifi, keptName, newAwake, noUse, readName, silent, stands } from '../src/video/rules.ts'
 import { printOf } from '../src/video/print.ts'
 import { tidy } from '../src/video/plan.ts'
 
@@ -18,6 +18,17 @@ test('the queue: only what goes on by itself is waited for', () => {
   // for that one, and not for the third, which waits for it
   assert.equal(ahead(['wait', 'run', 'wait'], 0), 1)
   assert.equal(ahead(['wait', 'wait', 'wait'], 0), 0)
+})
+
+test('one stands aside for the next only once there is nothing of it to make', () => {
+  const j = { step: 'run', paused: false, hold: false, unmade: true }
+  assert.ok(!stands(j))
+  // kept for the Wi-Fi: its pieces are still made, also between two of them
+  // (review 1184f67 F20…-12: the next one began in each such gap)
+  assert.ok(!stands({ ...j, hold: true }))
+  assert.ok(stands({ ...j, hold: true, unmade: false }))
+  assert.ok(stands({ ...j, paused: true }))
+  assert.ok(!stands({ ...j, step: 'left', paused: true, unmade: false }))
 })
 
 test('no use asking again: a refusal, the day\'s limits; not a server too busy', () => {

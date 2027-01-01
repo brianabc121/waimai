@@ -162,11 +162,24 @@ const (
 
 // lockProfiles takes the rows of some customers' pages (0 is nobody), in one
 // order, for the rest of the transaction. Whoever changes who follows whom
-// takes them first, and a brand's row after them: two follows of one account
+// takes them first, before a row of customers and before a brand's: two follows of one account
 // at once, or an unfollow beside a follow, wait for each other and neither
 // stands in the other's way (review bea0966 B56-3).
 func lockProfiles(ctx context.Context, q Querier, ids ...int64) error {
 	_, err := q.Exec(ctx, `SELECT 1 FROM community_profiles WHERE customer_id = ANY($1) ORDER BY customer_id FOR NO KEY UPDATE`, ids)
+	return err
+}
+
+// lockFollowsOf is lockProfiles of a customer's page with those of all who
+// follow them or are followed by them (byOps: only the platform's accounts
+// that follow them): for what ends the whole of it, which would otherwise
+// take the follows first and the pages after, and its own customer's row
+// before either (review 1184f67 B55b-1, -5).
+func lockFollowsOf(ctx context.Context, tx pgx.Tx, customerID int64, byOps bool) error {
+	_, err := tx.Exec(ctx, `SELECT 1 FROM community_profiles WHERE customer_id = $1
+			OR customer_id IN (SELECT follower_id FROM customer_follows WHERE target_id = $1 AND (by_ops OR NOT $2))
+			OR NOT $2 AND customer_id IN (SELECT target_id FROM customer_follows WHERE follower_id = $1)
+		ORDER BY customer_id FOR NO KEY UPDATE`, customerID, byOps)
 	return err
 }
 
@@ -301,16 +314,11 @@ func (a *App) FollowPerson(ctx context.Context, customerID int64, handle, source
 			if err := lockProfiles(ctx, tx, customerID, id); err != nil {
 				return err
 			}
-			var from *int64
-			var at time.Time
-			err := tx.QueryRow(ctx, `DELETE FROM customer_follows WHERE follower_id=$1 AND target_id=$2 RETURNING src_post_id, created_at`, customerID, id).Scan(&from, &at)
-			if err != nil && !isNoRows(err) {
+			gone, err := endFollow(ctx, tx, customerID, id)
+			if err != nil {
 				return err
 			}
-			if err == nil {
-				if err := tasteUnfollowed(ctx, tx, customerID, "c", id, from, at); err != nil {
-					return err
-				}
+			if gone {
 				if err := logFollow(ctx, tx, customerID, id, 0, false, ""); err != nil {
 					return err
 				}
@@ -615,8 +623,8 @@ func (a *App) RemoveFan(ctx context.Context, customerID int64, handle string) er
 		if err := lockProfiles(ctx, tx, customerID, id); err != nil {
 			return err
 		}
-		tag, err := tx.Exec(ctx, `DELETE FROM customer_follows WHERE follower_id=$2 AND target_id=$1`, customerID, id)
-		if err != nil || tag.RowsAffected() == 0 {
+		gone, err := endFollow(ctx, tx, id, customerID)
+		if err != nil || !gone {
 			return err
 		}
 		if err := logFollow(ctx, tx, id, customerID, 0, false, "removed"); err != nil {
@@ -626,22 +634,46 @@ func (a *App) RemoveFan(ctx context.Context, customerID int64, handle string) er
 	})
 }
 
+// endFollow takes the follow of one customer by another away, with what it
+// had added to the follower's interests: whoever ends it, the follower by
+// pressing again, the other by taking them off the list or by blocking, and
+// a block by either (review 1184f67 B55b-6: only the first took it back).
+// Their pages are locked already. It says whether there was one.
+func endFollow(ctx context.Context, tx pgx.Tx, follower, target int64) (bool, error) {
+	var from *int64
+	var at time.Time
+	err := tx.QueryRow(ctx, `DELETE FROM customer_follows WHERE follower_id=$1 AND target_id=$2 RETURNING src_post_id, created_at`,
+		follower, target).Scan(&from, &at)
+	if isNoRows(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, tasteUnfollowed(ctx, tx, follower, "c", target, from, at)
+}
+
 // unfollowBoth ends the follows between two customers, both ways: one who
 // blocks the other follows them no more and is followed no more (GS5, GS68).
-func unfollowBoth(ctx context.Context, q Querier, a, b int64) error {
-	if err := lockProfiles(ctx, q, a, b); err != nil {
+func unfollowBoth(ctx context.Context, tx pgx.Tx, a, b int64) error {
+	if err := lockProfiles(ctx, tx, a, b); err != nil {
 		return err
 	}
-	tag, err := q.Exec(ctx, `DELETE FROM customer_follows WHERE (follower_id=$1 AND target_id=$2) OR (follower_id=$2 AND target_id=$1)`, a, b)
-	if err != nil || tag.RowsAffected() == 0 {
+	one, err := endFollow(ctx, tx, a, b)
+	if err != nil {
 		return err
 	}
-	return recountPeople(ctx, q, a, b)
+	other, err := endFollow(ctx, tx, b, a)
+	if err != nil || !one && !other {
+		return err
+	}
+	return recountPeople(ctx, tx, a, b)
 }
 
 // dropFollowsOf ends every follow of an account that closes (GS11, GS71):
 // who they follow, who follows them, the stores they keep, and the record
-// of it. The numbers of the others are counted again.
+// of it. The numbers of the others are counted again; the pages of all of
+// them are locked already (lockFollowsOf).
 func dropFollowsOf(ctx context.Context, tx pgx.Tx, customerID int64) error {
 	rows, err := tx.Query(ctx, `DELETE FROM customer_follows WHERE follower_id=$1 OR target_id=$1
 		RETURNING CASE WHEN follower_id=$1 THEN target_id ELSE follower_id END`, customerID)

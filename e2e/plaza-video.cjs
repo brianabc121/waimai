@@ -215,6 +215,30 @@ try {
   await desk.waitForFunction(() => [...document.querySelectorAll('[data-testid=player-talk] .mine')].some(e => e.textContent === '全屏里写的' && e.getBoundingClientRect().left < innerWidth - 40))
   expect(await desk.evaluate(() => !!document.fullscreenElement) && await kept('全屏里写的') >= 0, 'written without leaving it')
   await shot(desk, 'pv0-danmaku-full')
+  // what is typed while the one before is still going stays, and that one flies though its post is read again slowly (review 1184f67 F20…-2, -5)
+  const once = async (text) => (await api(fan, 'GET', `/posts/${told}`)).comments.filter(c => c.body === text).length
+  const reread = u => u.pathname.endsWith(`/api/v1/posts/${told}`)
+  await desk.route(reread, async r => { await new Promise(f => setTimeout(f, 1300)); await r.continue() })
+  const again = async () => {
+    await desk.locator(tid('player-seek')).fill('1')
+    await desk.evaluate(() => { const v = document.querySelector('[data-testid=player-video]'); if (v.paused) return v.play() })
+    await desk.locator(tid('player-say')).focus()
+  }
+  await again()
+  await desk.locator(tid('player-say')).fill('汤头真浓')
+  await desk.keyboard.press('Enter')
+  await desk.locator(tid('player-say')).pressSequentially('这家在哪')
+  await desk.waitForFunction(() => [...document.querySelectorAll('[data-testid=player-talk] .mine')].some(e => e.textContent === '汤头真浓' && e.getBoundingClientRect().left < innerWidth - 40))
+  expect(await desk.inputValue(tid('player-say')) === '这家在哪', 'typed while the first was sent: ' + await desk.inputValue(tid('player-say')))
+  await desk.unroute(reread)
+  // its answer lost: it is out, and not sent again (F20…-6)
+  const send = u => u.pathname.endsWith(`/api/v1/posts/${told}/comments`)
+  let sends = 0
+  await desk.route(send, async r => { sends++; await r.fetch(); await r.abort() })
+  await again()
+  await desk.keyboard.press('Enter')
+  await desk.waitForFunction(() => [...document.querySelectorAll('[data-testid=player-talk] .mine')].some(e => e.textContent === '这家在哪'))
+  expect(sends === 1 && await once('这家在哪') === 1 && await desk.locator(tid('comment-sheet')).count() === 0, `sent ${sends} times, there ${await once('这家在哪')} times`)
   await desk.context().close()
   // an iPhone gives a page no whole screen: the player fills it, and goes on
   const apple = await open({ width: 390, height: 844 })

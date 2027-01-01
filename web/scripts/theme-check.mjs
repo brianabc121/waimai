@@ -207,6 +207,10 @@ export function checkTheme(dir, opt = {}) {
     }
   }
   if (!existsSync(join(dir, 'README.md'))) bad('MB1', 'README.md is missing')
+  else {
+    const head = readFileSync(join(dir, 'README.md'), 'utf8').split('\n')[0]
+    if (!head.endsWith(` ${m.version}`) && !head.endsWith(`）${m.version}`)) bad('MB1', `README.md: its first line ends with "${head.slice(-8)}", the version is ${m.version}`)
+  }
   const shot = join(dir, 'screenshot.webp')
   if (!existsSync(shot)) bad('MB1', 'screenshot.webp is missing')
   else {
@@ -348,6 +352,7 @@ function savedNames(m) {
     out.add(`section ${id}`)
     settings(sec.settings, `section ${id} · `)
   }
+  for (const p of m.presets ?? []) out.add(`scheme ${p}`)
   return out
 }
 
@@ -364,7 +369,9 @@ export function checkVersion(dir, m, since, bad) {
   const rel = relative(top, dir).split(sep).join('/')
   let before
   try { before = JSON.parse(git(['show', `${since}:${rel}/theme.json`], top)) } catch { return } // new at since: nothing to compare
-  const changed = git(['diff', '--name-only', since, '--', rel], top).trim() || git(['ls-files', '--others', '--exclude-standard', '--', rel], top).trim()
+  // the README is not part of what the stores are drawn with
+  const files = [git(['diff', '--name-only', since, '--', rel], top), git(['ls-files', '--others', '--exclude-standard', '--', rel], top)].join('\n').split('\n')
+  const changed = files.some(f => f && f !== `${rel}/README.md`)
   if (changed && !later(m.version, before.version)) bad('MB14', `changed since ${since} but still version ${m.version}: raise it (${before.version} → a later one)`)
   else if (!changed && m.version !== before.version) bad('MB14', `version ${before.version} → ${m.version} with nothing changed`)
   if (later(before.version, m.version)) bad('MB14', `version ${m.version} is before ${before.version}`)

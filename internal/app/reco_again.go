@@ -79,7 +79,11 @@ func (r *recoRun) goOn(ctx context.Context, key string) error {
 		}
 	}
 	pool, err := a.recoFind(ctx, r.v, r.p, r.stores, r.hr, r.rr, r.q, saw, r.now, pool, nil)
-	r.pool = pool
+	if r.pool = pool; pool != nil {
+		// nor is it brought in again by being like what they just did
+		// something with, or once the pool is through (review 1184f67 B59-3)
+		r.before = append(r.before, saw...)
+	}
 	return err
 }
 

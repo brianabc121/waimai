@@ -55,8 +55,18 @@ type presetsRead struct {
 	done         chan struct{}
 }
 
+// themePresetsUnknown are the schemes asked for that were not among those
+// read (under themePresetsMu), each for themePresetsAfterBad: a store's look
+// may name one a later version of its template no longer has, and each guest
+// who opened its page had them all read again (review 1184f67 B38-6).
+var themePresetsUnknown = map[string]time.Time{}
+
+// themePresetsUnknownMax: how many are kept in mind.
+const themePresetsUnknownMax = 500
+
 // themePresetsAfterBad is how long this process does not go to the database
-// for a scheme not known after it could not read them.
+// for a scheme not known after it could not read them, and for the very one
+// that was not among them.
 const themePresetsAfterBad = 2 * time.Second
 
 // schemeAddedElsewhere reads the platform's schemes again for a look that
@@ -70,11 +80,32 @@ const themePresetsAfterBad = 2 * time.Second
 // B38…B36-8). When the database does not answer, all who wait are done with
 // the one reading that failed; they had queued, three seconds each, one after
 // the other (B38…B36-1). It says whether they were read.
-func schemeAddedElsewhere() bool {
-	a := themePresetsFrom.Load()
+func schemeAddedElsewhere(theme, key string) bool {
+	a, name := themePresetsFrom.Load(), theme+"/"+key
 	if a == nil {
 		return false
 	}
+	themePresetsMu.Lock()
+	none := time.Since(themePresetsUnknown[name]) < themePresetsAfterBad
+	themePresetsMu.Unlock()
+	if none || !readPresetsSince(a) {
+		return false
+	}
+	if d, ok := themeDef(theme); ok {
+		if _, ok := d.preset(key); !ok {
+			themePresetsMu.Lock()
+			if len(themePresetsUnknown) >= themePresetsUnknownMax {
+				clear(themePresetsUnknown)
+			}
+			themePresetsUnknown[name] = time.Now()
+			themePresetsMu.Unlock()
+		}
+	}
+	return true
+}
+
+// readPresetsSince reads them in a reading that began after this was asked.
+func readPresetsSince(a *App) bool {
 	asked := time.Now()
 	for {
 		themePresetsMu.Lock()

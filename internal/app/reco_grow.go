@@ -455,9 +455,12 @@ func growFailed(err error) string { return "error: " + cutText(err.Error(), 200)
 // the platform's page).
 func (a *App) RecoGrowNow(ctx context.Context, actor AdminActor) (*RecoGrowRun, error) {
 	run, err := a.tagGrow(ctx)
-	made := []string{}
+	made, retired := []string{}, []string{}
 	for _, m := range run.Made {
 		made = append(made, m.Code)
+	}
+	for _, m := range run.Retired {
+		retired = append(retired, m.Code)
 	}
 	if err != nil && len(made) == 0 && len(run.Retired) == 0 {
 		return nil, err
@@ -466,7 +469,7 @@ func (a *App) RecoGrowNow(ctx context.Context, actor AdminActor) (*RecoGrowRun, 
 	// asked for it has left the page
 	wctx, done := afterCancel(ctx)
 	defer done()
-	return run, errors.Join(err, adminAudit(wctx, a.DB, actor, "community.reco_grow", "reco_tags", 0, map[string]any{"made": made, "asked": run.Asked, "note": run.Note}))
+	return run, errors.Join(err, adminAudit(wctx, a.DB, actor, "community.reco_grow", "reco_tags", 0, map[string]any{"made": made, "retired": retired, "asked": run.Asked, "note": run.Note}))
 }
 
 // tagGrow is one look: the tags that grew and went cold are switched off,
@@ -477,16 +480,17 @@ func (a *App) RecoGrowNow(ctx context.Context, actor AdminActor) (*RecoGrowRun, 
 func (a *App) tagGrow(ctx context.Context) (*RecoGrowRun, error) {
 	run := &RecoGrowRun{Made: []RecoGrowMade{}, Dropped: []RecoGrowDropped{}, Retired: []RecoGrowMade{}, Hot: []RecoGrowHot{}}
 	err := a.tagGrowInto(ctx, run)
-	if err == nil {
-		return run, a.growKeep(ctx, run)
+	if err != nil && len(run.Made)+len(run.Retired) == 0 {
+		return run, err
 	}
-	if len(run.Made)+len(run.Retired) > 0 {
+	if err != nil {
 		run.Note = growFailed(err)
-		wctx, done := afterCancel(ctx)
-		defer done()
-		err = errors.Join(err, a.growKeep(wctx, run))
 	}
-	return run, err
+	// also where whoever asked left while the model was: that is no failure
+	// of the look, and what it switched off is off (review 1184f67 B59-5)
+	wctx, done := afterCancel(ctx)
+	defer done()
+	return run, errors.Join(err, a.growKeep(wctx, run))
 }
 
 func (a *App) tagGrowInto(ctx context.Context, run *RecoGrowRun) error {

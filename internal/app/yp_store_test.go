@@ -89,7 +89,7 @@ func TestYpStoreEntry(t *testing.T) {
 		t.Fatalf("its page: %+v", yp)
 	}
 	// its post is the entry's, not the store's feed's
-	posts, err := testApp.StorePosts(ctx, s.branchID, 0, "", 0)
+	posts, err := testApp.StorePosts(ctx, s.branchID, 0, nil, "", 0)
 	noErr(t, err)
 	for _, p := range posts.Posts {
 		if p.ID == own.PostID {

@@ -66,19 +66,24 @@ func main() {
 		server.Geo.TrustLocal()
 	}
 	go server.KeepPresent(ctx)
+	// What is counted in memory is written as long as requests are answered,
+	// and the last of it once those at work are done: not as the stop comes,
+	// 25 seconds of them before the end (review 1184f67 B59-6).
+	counting, stopCounting := context.WithCancel(context.WithoutCancel(ctx))
+	defer stopCounting()
 	metricsDone := make(chan struct{})
 	go func() {
 		defer close(metricsDone)
 		geoDone := make(chan struct{})
 		go func() {
 			defer close(geoDone)
-			server.Geo.Run(ctx)
+			server.Geo.Run(counting)
 		}()
 		// the open API's counts and request log (docs/OPEN_API_DESIGN.md §9.4)
 		openDone := make(chan struct{})
 		go func() {
 			defer close(openDone)
-			server.OpenStats.Run(ctx)
+			server.OpenStats.Run(counting)
 		}()
 		// the merchants' webhooks (§6.8): every API server sends a share
 		hookDone := make(chan struct{})
@@ -90,20 +95,27 @@ func main() {
 		themeDone := make(chan struct{})
 		go func() {
 			defer close(themeDone)
-			server.ThemeStats.Run(ctx)
+			server.ThemeStats.Run(counting)
 		}()
 		// how often entries and jobs were opened (docs/PLAZA_CHANNELS_PERF_DESIGN.md SP19)
 		viewsDone := make(chan struct{})
 		go func() {
 			defer close(viewsDone)
-			a.RunViews(ctx, log.Printf)
+			a.RunViews(counting, log.Printf)
 		}()
-		server.Metrics.Run(ctx)
+		// who reads the plaza's pages more often than the limit (SP15)
+		browseDone := make(chan struct{})
+		go func() {
+			defer close(browseDone)
+			server.RunBrowse(counting)
+		}()
+		server.Metrics.Run(counting)
 		<-geoDone
 		<-openDone
 		<-hookDone
 		<-themeDone
 		<-viewsDone
+		<-browseDone
 	}()
 
 	srv := &http.Server{Addr: cfg.Addr, Handler: server.Router(), ReadHeaderTimeout: 10 * time.Second}
@@ -127,6 +139,7 @@ func main() {
 	}
 	// ListenAndServe returns as soon as the shutdown starts: wait for it
 	<-shutdownDone
+	stopCounting()
 	// let the embedded worker sign off and the last counts be written before the pool closes
 	<-workerDone
 	<-metricsDone
