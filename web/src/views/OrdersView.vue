@@ -243,10 +243,12 @@ const shown = computed(() => {
   const orderDigits = orderNoDigits(q)
   // the outside courier's platform and rider as typed too: "我是 Rico", a plate (docs/COURIER_PICKUP_DESIGN.md §5.1)
   const bare = q.replace(/\s+/g, '')
+  // a phone by its digits only when no letters are typed: a plate "nbc1234" is not every phone with 1234 in it
+  const byDigits = digits.length >= 3 && !/\p{L}/u.test(q)
   const hit = (o: Order) => seqMatch(o, q) || [o.public_no, memberNo(o), o.customer_name, o.contact_phone, o.customer_phone, o.courier?.service, o.courier?.rider]
     .some(value => (value ?? '').toLowerCase().includes(q)) ||
     (bare.length >= 3 && !!o.courier?.rider && o.courier.rider.toLowerCase().replace(/\s+/g, '').includes(bare)) ||
-    (digits.length >= 3 && [o.contact_phone, o.customer_phone, o.courier?.rider].some(p => (p ?? '').replace(/\D/g, '').includes(digits))) ||
+    (byDigits && [o.contact_phone, o.customer_phone, o.courier?.rider].some(p => (p ?? '').replace(/\D/g, '').includes(digits))) ||
     (orderDigits.length >= 6 && (o.order_no ?? '').includes(orderDigits))
   const l = byType.value.filter(o => {
     if (shiftFilter.value && shiftKey(o) !== shiftFilter.value) return false
