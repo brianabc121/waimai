@@ -20,7 +20,9 @@ function input(e: Event) {
   if (d.length === 3) emit('done', d)
 }
 function clear() { v.value = ''; if (el.value) el.value.value = '' }
-defineExpose({ clear, focus: () => el.value?.focus() })
+// wrong digits stay to be seen; the next key starts over
+function again() { if (el.value) el.value.value = '' }
+defineExpose({ clear, again, focus: () => el.value?.focus() })
 </script>
 
 <template>

@@ -83,6 +83,9 @@ await desk.click(tid('nav-dlv'))
 await desk.click(tid('nav-dispatch'))
 await desk.waitForURL(u => u.pathname === '/merchant/dispatch')
 const row = (o) => desk.locator(`[data-order="${o.public_no}"]`)
+// with its rider: to check (yellow) or on the road (docs/RIDER_VERIFY_DESIGN.md §6)
+const toCheck = (o) => desk.locator(`[data-col=right][data-wait="1"][data-order="${o.public_no}"]:has(${tid('dp-hc-todo')}:has-text("等待骑手验证"))`)
+const onRoad = (o) => desk.locator(`[data-col=right][data-wait="0"][data-order="${o.public_no}"]`)
 await row(D).waitFor()
 expect(await row(D).getAttribute('data-col') === 'left', 'the lemon tea is still being made: left')
 expect(!(await row(D).locator('input[type=checkbox]').count()), 'no rider for an order not packed: no checkbox on the left')
@@ -199,12 +202,13 @@ await row(B).locator('input[type=checkbox]').check()
 await desk.locator(`${tid('dp-assign')}:has-text("派单 2")`).waitFor()
 await desk.click(tid('dp-assign'))
 await desk.locator(`${tid('dp-toast')}:has-text("2")`).waitFor()
-await row(A).locator('.d-rd:has-text("等取餐")').waitFor()
-await row(B).locator('.d-rd:has-text("等取餐")').waitFor()
+await toCheck(A).waitFor()
+await toCheck(B).waitFor()
+await desk.locator(`${tid('dp-wait-n')}[data-n]`).waitFor()
 const tasks = (await api(riders.rider1, 'GET', '/rider/tasks')).tasks
 expect([A, B].every(o => tasks.some(x => x.public_no === o.public_no)), 'rider1 has both on the phone')
 await desk.screenshot({ path: `${SHOTS}/dsp-02-assigned.png` })
-step(`${A.public_no} and ${B.public_no} given to rider1 in one tap`)
+step(`${A.public_no} and ${B.public_no} given to rider1 in one tap: under the rider at once, 等待骑手验证`)
 
 // ---- over the most a trip holds: a warning, not a stop ----
 await api(desk, 'PUT', `/merchant/branches/${bid}/dispatch/settings`, { trip_max: 2 })
@@ -219,19 +223,18 @@ await desk.screenshot({ path: `${SHOTS}/dsp-03-trip-warning.png` })
 // the rider is at the counter: assign and hand over at once, the bag's ticket typed first (docs/HANDOFF_CHECK_DESIGN.md §6.1)
 await desk.click(tid('dp-assign-go'))
 await checkSheet(desk, [C])
-await row(C).and(desk.locator('[data-col=right]')).waitFor()
+await onRoad(C).waitFor()
 await desk.locator(`[data-group="${tasks[0].delivery.rider_name}"]`).waitFor()
 step('a third order warns over 2 a trip, and goes out at once with "assign and hand over"')
 
 // ---- the rider has not left: the handover is taken back ----
 await row(C).locator(tid('dp-undo')).click()
-await row(C).and(desk.locator('[data-col=mid]')).waitFor()
-await row(C).locator('.d-rd:has-text("等取餐")').waitFor()
-step(`${C.public_no} taken back to the counter, still rider1's`)
+await toCheck(C).waitFor()
+step(`${C.public_no} taken back to the counter, still rider1's, to check again`)
 
 // ---- a rider taken off an order ----
 await row(B).locator(tid('dp-unassign')).click()
-await row(B).locator('.d-rd:has-text("没派")').waitFor()
+await row(B).and(desk.locator('[data-col=mid]')).locator('.d-rd:has-text("没派")').waitFor()
 expect(!(await api(riders.rider1, 'GET', '/rider/tasks')).tasks.some(x => x.public_no === B.public_no && x.delivery.status === 'assigned'), 'rider1 no longer has it')
 step(`${B.public_no} taken off rider1`)
 
@@ -250,7 +253,7 @@ const setOff = async (task, o) => {
 }
 const taskA = (await api(riders.rider1, 'GET', '/rider/tasks')).tasks.find(x => x.public_no === A.public_no).delivery.id
 await setOff(taskA, A)
-await row(A).and(desk.locator('[data-col=right]')).waitFor()
+await onRoad(A).waitFor()
 await desk.screenshot({ path: `${SHOTS}/dsp-04-on-the-road.png` })
 await row(A).locator(tid('dp-fail')).click()
 await desk.locator(tid('dp-fail-sheet')).waitFor()
@@ -265,7 +268,7 @@ step(`${A.public_no} reported failed for the rider: back in the middle, to send 
 // ---- second batch: rider1 back at the store, the desk confirms for them and takes the cash in ----
 const taskC = (await api(riders.rider1, 'GET', '/rider/tasks')).tasks.find(x => x.public_no === C.public_no).delivery.id
 await setOff(taskC, C)
-await row(C).and(desk.locator('[data-col=right]')).waitFor()
+await onRoad(C).waitFor()
 const cNow = (await api(desk, 'GET', `/merchant/branches/${bid}/dispatch`)).orders.find(o => o.id === C.id)
 expect(cNow.payment_status === 'unpaid' && cNow.due > 0, `${C.public_no} is cash on delivery`)
 await desk.locator(tid('dp-due-right')).waitFor()
@@ -301,10 +304,10 @@ step(`rider1 back: 完成 confirmed ${C.public_no} delivered; counted ₱1 over,
 
 // A goes out again with rider1
 await row(A).locator(tid('dp-redeliver')).click()
-await row(A).locator('.d-rd:has-text("等取餐")').waitFor()
+await toCheck(A).waitFor()
 const taskA2 = (await api(riders.rider1, 'GET', '/rider/tasks')).tasks.find(x => x.public_no === A.public_no).delivery.id
 await setOff(taskA2, A)
-await row(A).and(desk.locator('[data-col=right]')).waitFor()
+await onRoad(A).waitFor()
 // back again with A not delivered: 完成 at the top, rider1 picked, 没送到 (Q6); its change, if any, handed in
 await desk.locator(tid('dp-finish')).click()
 await desk.locator(`${tid('dp-finish-pop')} [data-rider="${tasks[0].delivery.rider_name}"]`).click()

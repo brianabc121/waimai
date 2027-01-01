@@ -32,7 +32,7 @@ export interface RiderChat {
   // order_id: not on the customer's side, which knows the order by order_no (docs/ORDER_NO_DESIGN.md §5.2)
   order_id: number; order_no: string; public_no: string; store: string; token?: string; side: RiderSide
   open: boolean; delivering: boolean; closes_at: string | null; can_send: boolean
-  why: '' | 'closed' | 'replaced' | 'blocked' | 'readonly'
+  why: '' | 'waiting' | 'closed' | 'replaced' | 'blocked' | 'readonly'
   peer: RiderPeer; customer?: RiderPeer; rider?: RiderPeer
   peer_read_id: number; unread: number; quick: string[]; window_hours: number; messages: RiderMsg[]
   translations?: Record<string, string> // of messages the page has already, by id
@@ -75,6 +75,7 @@ export const clientId = () => Date.now().toString(36) + Math.random().toString(3
 // riderChatError turns a refusal into words.
 export function riderChatError(e: unknown): string {
   const code = e instanceof ApiError ? e.code : ''
+  if (code === 'RIDER_CHAT_WAITING') return t('rc.waiting')
   if (code === 'RIDER_CHAT_CLOSED') return t('rc.closed')
   if (code === 'RIDER_CHAT_REPLACED') return t('rc.replaced')
   if (code === 'RIDER_CHAT_BLOCKED') return t('rc.undelivered')
@@ -180,6 +181,8 @@ extend({
   'rc.privacy': ['为了处理投诉，商家和平台可以查看这里的聊天记录。', 'The store and the platform can read this conversation to handle complaints.'],
   'rc.open_note': ['配送途中和送达后 {h} 小时内都可以在这里联系。', 'You can write here during the delivery and for {h} hours after it.'],
   'rc.closes': ['会话将在 {t} 关闭', 'This conversation closes at {t}'],
+  // the rider has not typed the ticket's digits yet (docs/RIDER_VERIFY_DESIGN.md §4)
+  'rc.waiting': ['骑手还没出发，出发后才能互相联系。有事请先联系店铺。', 'The rider has not left yet: you can message each other once they have. Until then, please contact the store.'],
   'rc.closed': ['会话已关闭，只能查看聊天记录', 'This conversation is closed. You can still read it.'],
   'rc.closed_short': ['会话已关闭', 'Conversation closed'], 'rc.none_yet': ['还没有消息', 'No messages yet'],
   'rc.replaced': ['这张订单已改派给其他骑手，只能查看之前的聊天记录', 'Another rider has this order now. You can read what was written before.'],

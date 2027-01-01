@@ -16,6 +16,7 @@ import { themeShot } from '../themes/catalog'
 import type { ThemeLook } from '../../types'
 import type { HQAssistFAQ, HQAssistFAQs, HQSettingLine, HQSettingRecord, HQSettings, HQSettingsPlan, SettingKey, SettingMode, SettingValue } from '../../hqSettings'
 import '../../hqSettings'
+import '../../handoffWords' // what 出发前核对订单号 does, as on the store's own page
 import '../../assist' // the assistant's 立即接待 / 没人回复时接待 / 只在打烊时接待
 
 const hq = computed(() => currentHQ()!)
@@ -211,7 +212,7 @@ const away = computed(() => (data.value?.stores ?? []).filter(s => !s.in))
                 <td :data-label="t('ls.st.c.setting')"><b>{{ t('ls.st.k.' + k) }}</b>
                   <div v-if="k === 'hours'" class="muted small">{{ t('ls.st.hours_hint') }}</div>
                   <div v-if="k === 'assist'" class="muted small">{{ t('ls.st.assist_hint') }}</div>
-                  <div v-if="k === 'handoff_check'" class="muted small">{{ t('ls.st.handoff_hint') }}</div>
+                  <div v-if="k === 'handoff_check'" class="muted small">{{ t('hc.set.hint') }}</div>
                   <div v-if="themeChannel(k)" class="muted small">{{ t('ls.st.theme_hint') }}</div></td>
                 <td :data-label="t('ls.st.c.mode')">
                   <div class="seg" role="radiogroup">

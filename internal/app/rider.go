@@ -300,7 +300,9 @@ type pushJob struct {
 }
 
 // pushRider enqueues a reminder for a rider in the caller's transaction, so
-// that it is only sent if the change commits.
+// that it is only sent if the change commits. It names where the order goes
+// only to the rider who took it out; before they typed its digits, or when
+// it is no longer theirs, the delivery area (docs/RIDER_VERIFY_DESIGN.md §3.2).
 func (a *App) pushRider(ctx context.Context, tx pgx.Tx, riderID, orderID int64, event string) error {
 	if _, ok := sysTexts["sys.push.rider."+event]; !ok || riderID == 0 {
 		return nil
@@ -309,15 +311,16 @@ func (a *App) pushRider(ctx context.Context, tx pgx.Tx, riderID, orderID int64, 
 	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM rider_devices WHERE user_id=$1)`, riderID).Scan(&has); err != nil || !has {
 		return err
 	}
-	var no, line, unit, brand string
+	var no, where, brand string
 	// a store with several brands: the rider knows the bag by its brand
-	if err := tx.QueryRow(ctx, `SELECT o.public_no, o.address_line, o.address_unit,
+	if err := tx.QueryRow(ctx, `SELECT o.public_no,
+			CASE WHEN `+lockedSQL+` THEN o.zone_name ELSE trim(o.address_line || ' ' || o.address_unit) END,
 			CASE WHEN (SELECT count(*) FROM brands x WHERE x.branch_id=o.branch_id) > 1 THEN o.brand_name ELSE '' END
-		FROM orders o WHERE o.id=$1`, orderID).
-		Scan(&no, &line, &unit, &brand); err != nil {
+		FROM orders o JOIN branches b ON b.id = o.branch_id WHERE o.id=$1`, orderID, riderID).
+		Scan(&no, &where, &brand); err != nil {
 		return err
 	}
-	body := strings.TrimSpace(strings.TrimSpace(brand+" "+no) + " " + strings.TrimSpace(line+" "+unit))
+	body := strings.TrimSpace(strings.TrimSpace(brand+" "+no) + " " + where)
 	return enqueue(ctx, tx, "push", pushJob{UserID: riderID, Message: PushMessage{
 		TitleKey: "sys.push.rider." + event, Body: body, Tag: fmt.Sprintf("order-%d", orderID), URL: "/work"}})
 }

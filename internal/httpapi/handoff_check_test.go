@@ -22,6 +22,19 @@ func checkedPickup(a *app.App, ctx context.Context, taskID, riderID int64) (*app
 	return a.RiderPickup(ctx, taskID, riderID)
 }
 
+// leaves has the store's rider set off with a packed order: from then on
+// they and the customer can write to each other (docs/RIDER_VERIFY_DESIGN.md §4).
+func (f *fixture) leaves(t *testing.T, orderID int64) {
+	t.Helper()
+	o, err := a.AssignRider(context.Background(), orderID, f.riderID, app.Actor{Type: "staff"})
+	if err == nil {
+		_, err = checkedPickup(a, context.Background(), o.Delivery.ID, f.riderID)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 // ticketTail is the last 3 digits of the order's number, as on its ticket.
 func ticketTail(a *app.App, ctx context.Context, orderID int64) string {
 	var no string

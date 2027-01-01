@@ -178,7 +178,8 @@ func (a *App) pushRiderMany(ctx context.Context, tx pgx.Tx, riderID int64, nos [
 // changed. The rider is given the order's change from the drawer (change
 // typed by the desk with the due it showed, or worked out, PS8); a rider it
 // is taken from hands theirs back (PS9). push: the rider hears about this
-// one order on the phone (a batch tells them once for all).
+// one order on the phone (a batch tells them once for all). At a store that
+// does not check the ticket the order leaves with it (departUnchecked).
 func (a *App) assignTx(ctx context.Context, tx pgx.Tx, o *lockedOrder, riderID int64, change, due *int64, actor Actor, push bool) (bool, error) {
 	if err := notDineIn(o); err != nil {
 		return false, err
@@ -281,6 +282,9 @@ func (a *App) assignTx(ctx context.Context, tx pgx.Tx, o *lockedOrder, riderID i
 		}
 	}
 	if err := a.pushRider(ctx, tx, prev, o.ID, "reassigned"); err != nil {
+		return false, err
+	}
+	if err := a.departUnchecked(ctx, tx, o, actor); err != nil {
 		return false, err
 	}
 	return true, notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: o.ID, RiderIDs: riders})
@@ -795,8 +799,9 @@ type DispatchBoard struct {
 	Stopped      []StoppedTry `json:"stopped"`
 	StoppedToday int          `json:"stopped_today"`
 	// DueMid and DueRight: what is to be collected at the door of the
-	// orders waiting for a rider and of those on the road, added up here
-	// (PS1): the page adds up no money.
+	// orders nobody has yet and of those given to a rider, waiting for them
+	// to type the digits or on the road (docs/RIDER_VERIFY_DESIGN.md §6),
+	// added up here (PS1): the page adds up no money.
 	DueMid   int64 `json:"due_mid"`
 	DueRight int64 `json:"due_right"`
 	// Couriers: the outside couriers on the way, by order (PS5); Near: the
@@ -907,6 +912,11 @@ func (a *App) Dispatch(ctx context.Context, branchID int64) (*DispatchBoard, err
 	for _, o := range orders {
 		switch o.FulfillmentStatus {
 		case "awaiting_handoff", "delivery_failed", "awaiting_pickup":
+			// given to a rider it stands under them, typed or not
+			if o.FulfillmentStatus == "awaiting_handoff" && o.Delivery != nil && o.Delivery.Status == "assigned" {
+				b.DueRight += boardDue(o)
+				continue
+			}
 			b.DueMid += boardDue(o)
 		case "out_for_delivery", "arrived":
 			b.DueRight += boardDue(o)

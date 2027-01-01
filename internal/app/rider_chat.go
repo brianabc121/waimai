@@ -43,6 +43,9 @@ var (
 	errRiderChatClosed   = Err(http.StatusForbidden, "RIDER_CHAT_CLOSED", "this conversation is closed")
 	errRiderChatReplaced = Err(http.StatusForbidden, "RIDER_CHAT_REPLACED", "another rider has this order now")
 	errRiderChatBlocked  = Err(http.StatusForbidden, "RIDER_CHAT_BLOCKED", "the message could not be delivered")
+	// the order is at the store: the two have no conversation before its
+	// rider typed the digits of its ticket (docs/RIDER_VERIFY_DESIGN.md §4)
+	errRiderChatWaiting = Err(http.StatusConflict, "RIDER_CHAT_WAITING", "the rider has not set off with this order yet")
 )
 
 // riderQuick are the ready-made sentences of each side. A message carries the
@@ -118,9 +121,9 @@ type riderThread struct {
 	RiderName, RiderPhone                  string
 	OrderNo                                string
 	nonce                                  []byte
-	// atCounter: the order waits at the counter of a store that checks the
-	// ticket before it leaves; its rider does not see the last 3 digits of
-	// its number yet (docs/HANDOFF_CHECK_DESIGN.md §5.1)
+	// atCounter: the order is at a store that checks the ticket before it
+	// leaves, still or again, whoever it is given to: the conversation is
+	// locked, for both sides (docs/RIDER_VERIFY_DESIGN.md §4)
 	atCounter bool
 	// for a rider who was replaced: when, and that they only read
 	leftAt *time.Time
@@ -128,14 +131,16 @@ type riderThread struct {
 }
 
 func (t *riderThread) open(window time.Duration) bool {
-	return t.EndedAt == nil || time.Now().Before(t.EndedAt.Add(window))
+	return !t.atCounter && (t.EndedAt == nil || time.Now().Before(t.EndedAt.Add(window)))
 }
+
+// threadAtCounter is riderThread.atCounter, of an order o of a store b.
+const threadAtCounter = `(feature_on(b.id, 'handoff_check') AND o.kind = 'goods' AND o.service_type = 'delivery' AND o.fulfillment_status IN ('none', 'awaiting_handoff'))`
 
 const riderThreadCols = `t.order_id, t.branch_id, t.customer_id, t.rider_id, t.ended_at, t.last_at, t.customer_unread, t.rider_unread,
 	t.customer_read_id, t.rider_read_id, t.customer_blocked_at IS NOT NULL, t.rider_blocked_at IS NOT NULL,
 	o.public_no, COALESCE(NULLIF(o.brand_name, ''), b.name), o.customer_name, COALESCE(NULLIF(o.contact_phone, ''), o.customer_phone),
-	COALESCE(NULLIF(u.display_name, ''), u.username), u.phone, o.token_nonce, o.order_no,
-	(feature_on(b.id, 'handoff_check') AND o.kind = 'goods' AND EXISTS (SELECT 1 FROM delivery_tasks k WHERE k.order_id = o.id AND k.status = 'assigned'))`
+	COALESCE(NULLIF(u.display_name, ''), u.username), u.phone, o.token_nonce, o.order_no, ` + threadAtCounter
 
 const riderThreadFrom = ` FROM rider_threads t JOIN orders o ON o.id = t.order_id JOIN branches b ON b.id = t.branch_id
 	JOIN users u ON u.id = t.rider_id `
@@ -167,8 +172,17 @@ func riderThreadFor(ctx context.Context, q Querier, v RiderChatViewer, orderID i
 			return nil, ErrNotFound
 		}
 	case "rider":
+		if t.RiderID == v.RiderID && t.atCounter {
+			return nil, errRiderChatWaiting
+		}
 		if t.RiderID != v.RiderID {
-			err := q.QueryRow(ctx, `SELECT left_at FROM rider_thread_riders WHERE order_id=$1 AND rider_id=$2`, orderID, v.RiderID).Scan(&t.leftAt)
+			// one it was given to who never took it out has nothing to read:
+			// not the customer's name, not where it goes. Who goes to a home
+			// (上门服务) makes no rider's trip, and is on the conversation only
+			// from setting off on
+			err := q.QueryRow(ctx, `SELECT r.left_at FROM rider_thread_riders r JOIN orders o ON o.id = r.order_id WHERE r.order_id=$1 AND r.rider_id=$2
+				AND (o.service_type <> 'delivery' OR EXISTS (SELECT 1 FROM rider_trip_orders x JOIN rider_trips p ON p.id = x.trip_id
+					WHERE x.order_id = r.order_id AND p.rider_id = r.rider_id))`, orderID, v.RiderID).Scan(&t.leftAt)
 			if isNoRows(err) {
 				return nil, ErrNotFound
 			}
@@ -259,7 +273,8 @@ type RiderChatView struct {
 	ClosesAt   *time.Time `json:"closes_at"`
 	CanSend    bool       `json:"can_send"`
 	// Why says what stops the viewer from writing: closed, replaced,
-	// blocked (they blocked the other side themselves) or "".
+	// blocked (they blocked the other side themselves), waiting (the order
+	// is at the store, its rider has not typed the digits) or "".
 	Why         string         `json:"why"`
 	Peer        RiderChatPeer  `json:"peer"`
 	Customer    *RiderChatPeer `json:"customer,omitempty"` // for the store's and the platform's read-only pages
@@ -298,7 +313,7 @@ type RiderChatView struct {
 // not someone who blocked them, not by a rider who was replaced.
 func (a *App) riderPeerPresence(ctx context.Context, t *riderThread, side string) (*Presence, error) {
 	switch {
-	case side == "customer" && t.RiderID != 0 && !t.RiderBlocked:
+	case side == "customer" && t.RiderID != 0 && !t.RiderBlocked && !t.atCounter:
 		return a.seatPresence(ctx, UserSeat(t.RiderID))
 	case side == "rider" && !t.former && !t.CustomerBlocked:
 		return a.customerPresence(ctx, t.CustomerID, presenceViewer{})
@@ -309,15 +324,12 @@ func (a *App) riderPeerPresence(ctx context.Context, t *riderThread, side string
 func (a *App) riderChatView(t *riderThread, v RiderChatViewer) *RiderChatView {
 	window := a.riderChatWindow()
 	out := &RiderChatView{OrderID: t.OrderID, OrderNo: t.OrderNo, PublicNo: t.PublicNo, Store: t.Store, Side: v.side(),
-		Open: t.open(window), Delivering: t.EndedAt == nil, WindowHours: int(window / time.Hour),
+		Open: t.open(window), Delivering: t.EndedAt == nil && !t.atCounter, WindowHours: int(window / time.Hour),
 		Quick: riderQuick[v.side()], Messages: []RiderMessage{}}
 	if out.Quick == nil {
 		out.Quick = []string{}
 	}
-	if out.Side == "rider" && t.atCounter {
-		out.OrderNo = ""
-	}
-	if t.EndedAt != nil {
+	if t.EndedAt != nil && !t.atCounter {
 		at := t.EndedAt.Add(window)
 		out.ClosesAt = &at
 	}
@@ -332,6 +344,8 @@ func (a *App) riderChatView(t *riderThread, v RiderChatViewer) *RiderChatView {
 		}
 		out.IBlocked = t.CustomerBlocked
 		switch {
+		case t.atCounter:
+			out.Why = "waiting"
 		case !out.Open:
 			out.Why = "closed"
 		case t.CustomerBlocked:
@@ -516,6 +530,8 @@ func (a *App) riderChatWritable(ctx context.Context, tx pgx.Tx, v RiderChatViewe
 	switch {
 	case t.former:
 		return nil, errRiderChatReplaced
+	case t.atCounter:
+		return nil, errRiderChatWaiting
 	case !t.open(a.riderChatWindow()):
 		return nil, errRiderChatClosed
 	case t.CustomerBlocked || t.RiderBlocked:
@@ -911,12 +927,14 @@ type RiderChatCard struct {
 const riderChatsWhere = `(t.msg_count > 0 OR t.ended_at IS NULL OR t.ended_at > now() - make_interval(secs => $2))`
 
 // RiderChats lists the viewer's conversations: the ones that are open or
-// have something written in them, newest first; or only these orders'.
+// have something written in them, newest first; or only these orders'. One of
+// an order at the store is not on its rider's list, nor on the customer's
+// before anything was written.
 func (a *App) RiderChats(ctx context.Context, v RiderChatViewer, only ...int64) ([]RiderChatCard, error) {
 	window := a.riderChatWindow()
-	where, arg := `t.customer_id=$1`, v.CustomerID
+	where, arg := `t.customer_id=$1 AND (t.msg_count > 0 OR NOT `+threadAtCounter+`)`, v.CustomerID
 	if v.side() == "rider" {
-		where, arg = `t.rider_id=$1`, v.RiderID
+		where, arg = `t.rider_id=$1 AND NOT `+threadAtCounter, v.RiderID
 	}
 	rows, err := a.DB.Query(ctx, `SELECT `+riderThreadCols+`, t.last_kind, t.last_text, t.last_sender, t.msg_count, t.last_sealed`+riderThreadFrom+`
 		WHERE `+where+` AND `+riderChatsWhere+onlyThese("t.order_id", 3)+`
@@ -936,7 +954,7 @@ func (a *App) RiderChats(ctx context.Context, v RiderChatViewer, only ...int64) 
 		}
 		c.LastText = a.lastWords(ctx, "rider_threads", t.OrderID, c.LastText, sealed)
 		c.OrderID, c.OrderNo, c.PublicNo, c.Store, c.LastAt, c.Open, c.BranchID = t.OrderID, t.OrderNo, t.PublicNo, t.Store, t.LastAt, t.open(window), t.BranchID
-		if t.EndedAt != nil {
+		if t.EndedAt != nil && !t.atCounter {
 			closed := t.EndedAt.Add(window)
 			c.ClosedAt = &closed
 		}
@@ -948,9 +966,6 @@ func (a *App) RiderChats(ctx context.Context, v RiderChatViewer, only ...int64) 
 			}
 		} else {
 			c.Peer, c.Unread = t.CustomerName, t.RiderUnread
-			if t.atCounter {
-				c.OrderNo = ""
-			}
 		}
 		out = append(out, c)
 	}
@@ -963,13 +978,16 @@ type RiderChatBrief struct {
 	Unread int  `json:"unread"`
 }
 
-// riderChatBriefs finds the conversations of orders for one side.
+// riderChatBriefs finds the conversations of orders for one side: none of
+// an order at the store.
 func (a *App) riderChatBriefs(ctx context.Context, side string, orderIDs []int64) (map[int64]*RiderChatBrief, error) {
 	out := map[int64]*RiderChatBrief{}
 	if len(orderIDs) == 0 {
 		return out, nil
 	}
-	rows, err := a.DB.Query(ctx, `SELECT order_id, ended_at, customer_unread, rider_unread FROM rider_threads WHERE order_id = ANY($1)`, orderIDs)
+	rows, err := a.DB.Query(ctx, `SELECT t.order_id, t.ended_at, t.customer_unread, t.rider_unread
+		FROM rider_threads t JOIN orders o ON o.id = t.order_id JOIN branches b ON b.id = t.branch_id
+		WHERE t.order_id = ANY($1) AND NOT `+threadAtCounter, orderIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -1045,6 +1063,9 @@ func (a *App) runRiderChatAlert(ctx context.Context, j riderChatAlertJob) error 
 	}
 	if err != nil {
 		return err
+	}
+	if t.atCounter {
+		return nil // taken back to the store since: it is read once the order leaves again
 	}
 	tag := fmt.Sprintf("rider-chat-%d", t.OrderID)
 	url := "/chat/rider/" + a.orderToken(t.nonce)
