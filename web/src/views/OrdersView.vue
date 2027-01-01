@@ -241,9 +241,14 @@ const shown = computed(() => {
   const q = search.value.trim().toLowerCase()
   const digits = q.replace(/\D/g, '')
   const orderDigits = orderNoDigits(q)
-  const hit = (o: Order) => seqMatch(o, q) || [o.public_no, memberNo(o), o.customer_name, o.contact_phone, o.customer_phone]
+  // the outside courier's platform and rider as typed too: "我是 Rico", a plate (docs/COURIER_PICKUP_DESIGN.md §5.1)
+  const bare = q.replace(/\s+/g, '')
+  // a phone by its digits only when no letters are typed: a plate "nbc1234" is not every phone with 1234 in it
+  const byDigits = digits.length >= 3 && !/\p{L}/u.test(q)
+  const hit = (o: Order) => seqMatch(o, q) || [o.public_no, memberNo(o), o.customer_name, o.contact_phone, o.customer_phone, o.courier?.service, o.courier?.rider]
     .some(value => (value ?? '').toLowerCase().includes(q)) ||
-    (digits.length >= 3 && [o.contact_phone, o.customer_phone].some(p => (p ?? '').replace(/\D/g, '').includes(digits))) ||
+    (bare.length >= 3 && !!o.courier?.rider && o.courier.rider.toLowerCase().replace(/\s+/g, '').includes(bare)) ||
+    (byDigits && [o.contact_phone, o.customer_phone, o.courier?.rider].some(p => (p ?? '').replace(/\D/g, '').includes(digits))) ||
     (orderDigits.length >= 6 && (o.order_no ?? '').includes(orderDigits))
   const l = byType.value.filter(o => {
     if (shiftFilter.value && shiftKey(o) !== shiftFilter.value) return false
@@ -675,6 +680,21 @@ const courierFailing = ref<{ o: Order; job: NonNullable<Order['courier']> } | nu
 watch(courierSheet, w => { courierFailing.value = w === 'fail' && selected.value?.courier ? { o: selected.value, job: selected.value.courier } : null })
 watch(() => selected.value?.id, () => { courierSheet.value = '' })
 function courierSaid(msg: string) { courierSheet.value = ''; quickNote.value = msg; void refreshNow() }
+// "交给跑腿" on the list's row (§5.1): the same sheet without opening the order; "改跑腿" from it, the booking sheet
+const listCourier = ref<{ id: number; w: 'hand' | 'edit' } | null>(null)
+// found by its id alone once open: the list read again while the hand-over is on its way says the courier is out,
+// and the sheet must stay to say it was handed over (as the details' sheet does)
+const listCourierOrder = computed(() => { const x = listCourier.value; return x ? orders.value.find(o => o.id === x.id && o.courier) ?? null : null })
+const listHandable = (o: Order) => can('order.handle') && courierBooked(o.courier) && bagReady(o)
+// the helper's step points at the first row's "交给跑腿"
+const firstHand = computed(() => shown.value.find(listHandable)?.id ?? 0)
+// "司机还没定 · 12:31 叫车 · 等了 9 分钟"
+function courierMeta(o: Order) {
+  const j = o.courier!, coming = courierBooked(j)
+  return [j.rider ? '' : t('dsp.cr.no_rider'), coming ? t('dsp.cr.booked_at', { time: hm(j.created_at, o.timezone) }) : '',
+    coming ? t('dsp.cr.waited', { n: Math.max(0, Math.floor((now.value - new Date(j.created_at).getTime()) / 60000)) }) : ''].filter(Boolean).join(' · ')
+}
+function listCourierSaid(msg: string) { listCourier.value = null; quickDone.value = msg; void refreshNow() }
 function courierOff(o: Order) {
   const c = o.courier
   if (!c || !courierBooked(c)) return
@@ -980,6 +1000,7 @@ const detailSteps = computed(() => selected.value ? stepsOf(selected.value) : nu
 const sheetLayer = ref<HTMLElement | null>(null)
 const sheetOpen = computed(() => !!(adjFor.value || payFor.value || approving.value || reasonAsk.value || voidDone.value || editing.value || hc.sheet.value ||
   finishing.value || reporting.value || swapping.value || assignFor.value || (!!courierSheet.value && !!selected.value?.courier) || !!courierFailing.value ||
+  !!listCourierOrder.value ||
   (!!logFor.value && logFor.value === selected.value?.id) ||
   (selected.value && (voiding.value || spending.value || changeWay.value || refunding.value || overpaying.value || courierBacking.value || cardAt.value || cardMoments.value))))
 let detailOpener: HTMLButtonElement | null = null
@@ -1086,7 +1107,7 @@ const guideCard = computed(() => {
           <button type="button" :class="{ on: sortSeq }" data-testid="ord-sort-seq" @click="setSort(true)">{{ t('sq.sort_seq') }}</button>
         </div>
         <input data-help="ord-search" v-model="search" class="order-search" type="search" maxlength="40" :aria-label="t('search')"
-          :placeholder="t('sq.search') + ' · ' + t('on.search')" data-testid="ord-search">
+          :placeholder="t('sq.search') + ' · ' + t('on.search')" :title="t('sq.search') + ' · ' + t('on.search')" data-testid="ord-search">
       </div>
       <div v-if="search.trim() || dateFrom || dateTo" class="onfind">
         <div v-if="noKind === 'wrong'" class="small" style="color:var(--bad)" data-testid="ono-wrong">{{ t('on.wrong') }}</div>
@@ -1180,7 +1201,15 @@ const guideCard = computed(() => {
                   <span v-if="!o.customer_name && !o.member_no && !o.contact_phone && !o.customer_phone">—</span>
                   <FailRecordTag :record="o.fail_record" :order-id="o.id" :tz="o.timezone" />
                 </td>
-                <td>{{ o.delivery?.rider_name || '—' }}</td>
+                <!-- an outside courier: the platform, the rider as typed, the tracking link, and while it is coming when it was
+                     called and how long ago (docs/COURIER_PICKUP_DESIGN.md §5.1, picture 04) -->
+                <td v-if="o.courier" class="order-courier" data-testid="ord-courier" :data-status="o.courier.status">
+                  <span class="order-cr-h"><span class="tag info">{{ t('dsp.cr.tag') }}</span><b>{{ o.courier.service }}</b></span>
+                  <span v-if="o.courier.rider" class="order-cr-rider">{{ o.courier.rider }}</span>
+                  <a v-if="o.courier.track_url" class="order-cr-lnk" :href="o.courier.track_url" target="_blank" rel="noopener noreferrer" @click.stop>{{ t('dsp.cr.track_link') }} ↗</a>
+                  <span v-if="courierBooked(o.courier) || !o.courier.rider" class="order-subtext" data-testid="ord-courier-meta">{{ courierMeta(o) }}</span>
+                </td>
+                <td v-else>{{ o.delivery?.rider_name || '—' }}</td>
                 <td class="order-address">
                   <ZoneTag v-if="o.zone_name" class="order-zone" :name="o.zone_name" :color="o.zone_color" />
                   <b v-else-if="dineIn(o) && o.table_name" data-testid="ord-table">{{ tableText(o) }}</b>
@@ -1200,7 +1229,8 @@ const guideCard = computed(() => {
                     <span v-if="unread(o)" class="tag bad" :data-unread="o.public_no">{{ t('rd.unread') }}</span>
                     <span class="tag" v-if="deskOrder(o) && o.acceptance_status === 'accepted'">{{ t('p.' + o.packing_status) }}</span>
                     <span v-if="scope === 'active' && !ownKind(o) && readyTag(o)" class="tag" :class="{ ok: readyTag(o)!.ready === readyTag(o)!.total }" data-testid="cp-order-tag">{{ t('kp.order_tag', { a: readyTag(o)!.ready, b: readyTag(o)!.total }) }}</span>
-                    <span class="tag" v-if="deskOrder(o) && o.acceptance_status === 'accepted'">{{ t('f.' + o.fulfillment_status) }}</span>
+                    <span v-if="courierBooked(o.courier)" class="tag info" data-testid="ord-courier-tag">{{ t('dsp.cr.state.booked') }}</span>
+                    <span class="tag" v-else-if="deskOrder(o) && o.acceptance_status === 'accepted'">{{ t('f.' + o.fulfillment_status) }}</span>
                     <span v-if="o.aftersale" class="tag" :class="o.aftersale.status === 'open' ? 'bad' : ''" data-testid="aftersale-tag">{{ t('as.d.' + o.aftersale.status) }}</span>
                     <span v-if="creditPending(o)" class="tag warn" data-testid="credit-pending-tag">{{ t('bf.pending', { s: money(o.credit_wanted ?? 0, o.currency) }) }}</span>
                     <span v-if="addons(o).length && o.service_type !== 'dine_in'" class="tag addon" data-testid="addon-tag">{{ t('ao.tag') }}<template v-if="addons(o).length > 1"> ×{{ addons(o).length }}</template></span>
@@ -1212,8 +1242,10 @@ const guideCard = computed(() => {
                     {{ t('oe.rq.tag', { n: leftMin(waitingRequest(o)!.expires_at) }) }}
                   </span>
                 </td>
-                <td><button type="button" class="btn small order-details" aria-haspopup="dialog"
-                  @click.stop="openOrder(o.id, $event)">{{ t('vo.line_details') }}</button></td>
+                <td><span class="order-ops"><button v-if="listHandable(o)" type="button" class="btn small order-cr-go" aria-haspopup="dialog" data-testid="ord-courier-hand"
+                  :data-help="o.id === firstHand ? 'ord-courier-hand' : undefined"
+                  @click.stop="listCourier = { id: o.id, w: 'hand' }">{{ t('dsp.cr.hand') }}</button><button type="button" class="btn small order-details" aria-haspopup="dialog"
+                  @click.stop="openOrder(o.id, $event)">{{ t('vo.line_details') }}</button></span></td>
               </tr>
               <tr v-if="shown.length === 0"><td class="orders-empty" colspan="8">{{ pickedName ? t('orb.empty', { name: pickedName }) : t('no_orders') }}</td></tr>
             </tbody>
@@ -1658,6 +1690,10 @@ const guideCard = computed(() => {
         @close="courierSheet = ''" @done="courierSaid" @refresh="refreshNow()" @edit="courierSheet = 'edit'" />
       <DispatchCourier v-if="courierSheet === 'edit' && selected?.courier" :key="'ce' + selected.courier.id" :orders="[selected]" :job="selected.courier"
         :currency="selected.currency" @close="courierSheet = ''" @done="courierSaid" @refresh="refreshNow()" />
+      <CourierHandSheet v-if="listCourierOrder && listCourier?.w === 'hand'" :key="'lh' + listCourierOrder.courier!.id" :order="listCourierOrder" :job="listCourierOrder.courier!"
+        @close="listCourier = null" @done="listCourierSaid" @refresh="refreshNow()" @edit="listCourier = { id: listCourierOrder.id, w: 'edit' }" />
+      <DispatchCourier v-if="listCourierOrder && listCourier?.w === 'edit'" :key="'le' + listCourierOrder.courier!.id" :orders="[listCourierOrder]" :job="listCourierOrder.courier!"
+        :currency="listCourierOrder.currency" @close="listCourier = null" @done="listCourierSaid" @refresh="refreshNow()" />
       <CourierFailSheet v-if="courierSheet === 'fail' && courierFailing" :key="'cf' + courierFailing.job.id" :order="courierFailing.o" :job="courierFailing.job"
         :gone="selected?.courier?.id !== courierFailing.job.id" @close="courierSheet = ''" @done="courierSaid" />
       <OverpaidSheet v-if="courierBacking && selected" to="courier" :order-id="selected.id" :public-no="selected.public_no" :owed="selected.courier_over_owed ?? 0"
@@ -1721,7 +1757,7 @@ const guideCard = computed(() => {
 .order-date-filter label { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 .order-date-filter input, .order-search { border: 1px solid var(--line); border-radius: 6px; background: var(--card);
   color: var(--ink); padding: 5px 8px; min-height: 32px; font: inherit; font-size: 13px; }
-.order-search { flex: 0 1 250px; min-width: 0; margin-inline-start: auto; }
+.order-search { flex: 0 1 380px; min-width: 0; margin-inline-start: auto; }
 .ord-brands { margin: 0; }
 .ottabs { display: flex; flex-wrap: wrap; gap: 6px; }
 .ottabs button { border: 1px solid var(--line); background: var(--card); border-radius: 999px; padding: 4px 12px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
@@ -1769,6 +1805,13 @@ const guideCard = computed(() => {
 .order-subtext { display: block; color: var(--muted); font-size: 11.5px; }
 .order-pending-addon { display: block; color: #8a5a12; margin-block-start: 4px; }
 .order-details { white-space: nowrap; }
+.order-ops { display: inline-flex; gap: 6px; align-items: center; }
+/* the outside courier on the row (docs/COURIER_PICKUP_DESIGN.md §5.1, picture 04) */
+.order-courier { min-width: 140px; max-width: 220px; }
+.order-cr-h { display: flex; align-items: center; gap: 5px; }
+.order-cr-rider { display: block; white-space: pre-line; overflow-wrap: anywhere; }
+.order-cr-lnk { font-size: 12px; color: #2f5f8a; white-space: nowrap; }
+.btn.order-cr-go { white-space: nowrap; background: #1f5a7e; border-color: #1f5a7e; color: #fff; }
 .orders-table .orders-empty { padding: 16px 12px; color: var(--muted); }
 .orders-grid-fill { --fill-first: var(--register-paper); --fill-second: var(--register-stripe);
   flex: 1 0 88px; min-width: var(--register-width); background:

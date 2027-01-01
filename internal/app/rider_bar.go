@@ -29,9 +29,13 @@ type RiderBarOrder struct {
 	AddressLine  string `json:"address_line"`
 	CustomerName string `json:"customer_name"`
 	// Status: assigned (given, not collected), picked_up, arrived (at the
-	// door); courier: out with an outside courier (Courier names it).
-	Status  string `json:"status"`
-	Courier string `json:"courier,omitempty"`
+	// door); courier: out with an outside courier (Courier names it);
+	// courier_booked: an outside courier written down and not here yet
+	// (docs/COURIER_PICKUP_DESIGN.md §5.1), in the "to collect" lane, called
+	// at AssignedAt. CourierRider: the rider as typed, to tell them apart.
+	Status       string `json:"status"`
+	Courier      string `json:"courier,omitempty"`
+	CourierRider string `json:"courier_rider,omitempty"`
 	// Repacking: given to the rider, then back in the kitchen (an add-on,
 	// a dish made again) until it is packed again (docs/DISPATCH_DESIGN.md Q19).
 	Repacking  bool       `json:"repacking"`
@@ -142,16 +146,21 @@ func (a *App) RiderBar(ctx context.Context, branchID int64, riders []QueuedRider
 			return nil, err
 		}
 	}
-	couriers, err := couriersOn(ctx, a.DB, branchID)
-	if err != nil {
-		return nil, err
-	}
 	for _, o := range orders {
-		if j := couriers[o.ID]; j != nil {
+		// the order's courier came with it (loadCouriers)
+		if j := o.Courier; j != nil {
 			b := barOrder(o, promise)
-			b.Status, b.Courier = "courier", j.Service
-			left := j.CreatedAt
-			b.PickedUpAt = &left
+			b.Status, b.Courier, b.CourierRider = "courier", j.Service, j.Rider
+			if j.Status == "booked" {
+				called := j.CreatedAt
+				b.Status, b.AssignedAt = "courier_booked", &called
+			} else {
+				left := j.CreatedAt
+				if j.HandedAt != nil {
+					left = *j.HandedAt
+				}
+				b.PickedUpAt = &left
+			}
 			bar.Couriers = append(bar.Couriers, b)
 			continue
 		}
@@ -276,10 +285,11 @@ func (a *App) RiderBar(ctx context.Context, branchID int64, riders []QueuedRider
 }
 
 // ordersOut are the store's orders on its riders' hands and with outside
-// couriers. The two are looked up apart: joined by OR, all the orders the
-// store ever had were read (docs/PERFORMANCE_DESIGN.md P6).
+// couriers, those written down and not here yet too. The two are looked up
+// apart: joined by OR, all the orders the store ever had were read
+// (docs/PERFORMANCE_DESIGN.md P6).
 func (a *App) ordersOut(ctx context.Context, branchID int64) ([]*Order, error) {
 	return queryOrders(ctx, a.DB, `o.branch_id=$1 AND o.id IN (
 		SELECT k.order_id FROM delivery_tasks k WHERE k.branch_id = $1 AND k.status IN ('assigned','picked_up','arrived')
-		UNION ALL SELECT c.order_id FROM courier_jobs c WHERE c.branch_id = $1 AND c.status = 'active') ORDER BY o.id`, branchID)
+		UNION ALL SELECT c.order_id FROM courier_jobs c WHERE c.branch_id = $1 AND c.status IN ('booked','active')) ORDER BY o.id`, branchID)
 }

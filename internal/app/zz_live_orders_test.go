@@ -46,6 +46,7 @@ func TestLiveOrdersAreTheSame(t *testing.T) {
 	}
 	// the stores with the most different orders, and every one with an
 	// after-sales request, a delivery on the way or an outside courier
+	// (written down and coming, or on the way: docs/COURIER_PICKUP_DESIGN.md §15.3)
 	stores := ids(`(SELECT branch_id AS id FROM orders WHERE created_at >= $1 GROUP BY 1
 			ORDER BY count(DISTINCT acceptance_status || fulfillment_status) DESC, count(*) DESC LIMIT 60)
 		UNION (SELECT o.branch_id FROM order_aftersales s JOIN orders o ON o.id = s.order_id
@@ -53,7 +54,7 @@ func TestLiveOrdersAreTheSame(t *testing.T) {
 		UNION (SELECT o.branch_id FROM delivery_tasks k JOIN orders o ON o.id = k.order_id
 			WHERE k.status IN ('assigned','picked_up','arrived') AND o.created_at >= $1 LIMIT 40)
 		UNION (SELECT o.branch_id FROM courier_jobs c JOIN orders o ON o.id = c.order_id
-			WHERE c.status = 'active' AND o.created_at >= $1 LIMIT 20)`, pkgStart)
+			WHERE c.status IN ('booked','active') AND o.created_at >= $1 LIMIT 20)`, pkgStart)
 	var active, out, done int
 	for _, b := range stores {
 		got, err := testApp.ListOrders(ctx, b, "active")
@@ -80,7 +81,7 @@ func TestLiveOrdersAreTheSame(t *testing.T) {
 		noErr(t, err)
 		if want := ids(`SELECT o.id FROM orders o WHERE o.branch_id = $1 AND (
 			EXISTS (SELECT 1 FROM delivery_tasks k WHERE k.order_id = o.id AND k.status IN ('assigned','picked_up','arrived'))
-			OR EXISTS (SELECT 1 FROM courier_jobs c WHERE c.order_id = o.id AND c.status = 'active'))`, b); !slices.Equal(of(bar), want) {
+			OR EXISTS (SELECT 1 FROM courier_jobs c WHERE c.order_id = o.id AND c.status IN ('booked','active')))`, b); !slices.Equal(of(bar), want) {
 			t.Errorf("store %d: out for delivery %v, want %v", b, of(bar), want)
 		}
 		out += len(bar)

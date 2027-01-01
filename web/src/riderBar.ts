@@ -9,7 +9,7 @@ export const LANES: RiderLane[] = ['out', 'wait', 'free', 'off']
 export interface Line { k: string; v?: Record<string, string | number>; bad?: boolean; mute?: boolean }
 // an order's tag: at the door (door, n minutes), past the promise (late, n minutes over), packed and waiting for
 // the rider (packed), back in the kitchen after an add-on (repack)
-export interface Chip { o: RiderBarOrder; tag: '' | 'door' | 'late' | 'packed' | 'repack'; n: number }
+export interface Chip { o: RiderBarOrder; tag: '' | 'door' | 'late' | 'packed' | 'repack' | 'coming'; n: number }
 
 const mins = (iso: string | null | undefined, now: number) => iso ? Math.max(0, Math.floor((now - new Date(iso).getTime()) / 60000)) : 0
 const ms = (iso: string | null | undefined) => iso ? new Date(iso).getTime() : NaN
@@ -29,10 +29,15 @@ export const carried = (r: QueuedRider) => (r.orders ?? []).filter(o => o.status
 export const toCollect = (r: QueuedRider) => (r.orders ?? []).filter(o => o.status === 'assigned')
 
 // past the time promised to the customer and not at the door yet
-export const isLate = (o: RiderBarOrder, now: number) => o.status !== 'assigned' && o.status !== 'arrived' && !!o.promise && now > ms(o.promise)
+export const isLate = (o: RiderBarOrder, now: number) => o.status !== 'assigned' && o.status !== 'arrived' && o.status !== 'courier_booked' &&
+  !!o.promise && now > ms(o.promise)
+// the outside couriers on the road, and those written down and not here yet (docs/COURIER_PICKUP_DESIGN.md §5.1)
+export const couriersOut = (os: RiderBarOrder[]) => os.filter(o => o.status !== 'courier_booked')
+export const couriersComing = (os: RiderBarOrder[]) => os.filter(o => o.status === 'courier_booked')
 
 export function chipOf(o: RiderBarOrder, now: number): Chip {
   if (o.status === 'assigned') return { o, tag: o.repacking ? 'repack' : 'packed', n: 0 }
+  if (o.status === 'courier_booked') return { o, tag: 'coming', n: mins(o.assigned_at, now) }
   if (o.status === 'arrived') return { o, tag: 'door', n: mins(o.arrived_at, now) }
   if (isLate(o, now)) return { o, tag: 'late', n: Math.max(1, mins(o.promise, now)) }
   return { o, tag: '', n: 0 }
@@ -78,7 +83,7 @@ export function lanes(riders: QueuedRider[], now: number): Record<RiderLane, Que
 // the counts on the bar's head (§3.2)
 export interface Counts { on: number; all: number; out: number; outOrders: number; late: number; wait: number; free: number; off: number; couriers: number }
 export function counts(riders: QueuedRider[], couriers: RiderBarOrder[], now: number): Counts {
-  const c: Counts = { on: 0, all: riders.length, out: 0, outOrders: 0, late: 0, wait: 0, free: 0, off: 0, couriers: couriers.length }
+  const c: Counts = { on: 0, all: riders.length, out: 0, outOrders: 0, late: 0, wait: 0, free: 0, off: 0, couriers: couriersOut(couriers).length }
   for (const r of riders) {
     if (r.on_duty) c.on++
     const lane = r.lane ?? (r.on_duty ? 'free' : 'off')

@@ -6,14 +6,20 @@
 // before 确认打包 (KS24, K03). 交出: the packed ones to hand to the customer
 // or the rider (whether the rider is at the store, Q14; the bag's ticket
 // typed first, docs/HANDOFF_CHECK_DESIGN.md), and the tables' goods to carry
-// out (KS25). Nothing is marked made here.
-import { computed, inject, reactive, ref, type Ref } from 'vue'
+// out (KS25). Nothing is marked made here. An outside courier written down
+// for it (docs/COURIER_PICKUP_DESIGN.md §6): blue, the rider as typed, large,
+// when it was called and, cash on delivery, that the courier pays first (the
+// board carries no money: the amount is on the sheet), and "交给跑腿" with the
+// desk's sheet on the order read again with its money, for whoever may handle
+// orders and read them.
+import { computed, defineAsyncComponent, inject, reactive, ref, type Ref } from 'vue'
 import { both, pick, t } from '../../i18n'
+import { can } from '../../session'
 import { seqText } from '../../seq'
 import { addons } from '../../addon'
 import { backHint, backTag } from '../../kitchenBack'
 import { orderNoteText } from '../../notes'
-import { post } from '../../api'
+import { get, post } from '../../api'
 import { useHandoffCheck } from '../../handoffStaff'
 import HandoffCheckSheet from '../HandoffCheckSheet.vue'
 import type { Order, OrderItem, Station } from '../../types'
@@ -76,6 +82,20 @@ const hc = useHandoffCheck()
 const handoff = (o: Order) => props.run(() => hc.withCheck({ title: t('hc.sh.hand_t', { name: o.delivery?.rider_name ?? '' }), go: t('handoff_rider') },
   d => post(`/merchant/orders/${o.id}/handoff`, d[o.id] ? { check_digits: d[o.id] } : {})))
 const riderIn = (o: Order) => !!o.delivery && props.ridersIn.includes(o.delivery.rider_id)
+// the courier coming for it: the desk's hand-over sheet, loaded when first opened
+const CourierHandSheet = defineAsyncComponent(() => import('../CourierHandSheet.vue'))
+const crHand = computed(() => can('order.handle') && can('order.read'))
+// the order as the desk reads it, its money with it: what the courier hands over is on the sheet
+const handing = ref<Order | null>(null)
+const handOpen = (o: Order) => props.run(async () => { handing.value = await get<Order>(`/merchant/orders/${o.id}`) })
+const coming = (o: Order) => o.service_type === 'delivery' && !o.delivery && o.courier?.status === 'booked' ? o.courier : null
+const hm = (iso: string, tz?: string) => new Date(iso).toLocaleTimeString('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit' })
+// "12:31 叫车 · 等了 9 分钟 · 货到付款，跑腿先交钱"
+function crMeta(o: Order) {
+  const j = o.courier!
+  return [t('ks.x.cr_meta', { time: hm(j.created_at, o.timezone), n: Math.max(0, Math.floor((sec.value - new Date(j.created_at).getTime()) / 60000)) }),
+    o.payment_status === 'paid' ? '' : t('ks.x.cr_pay')].filter(Boolean).join(' · ')
+}
 const toServe = (o: Order) => liveLines(o).filter(i => i.prep_status === 'ready')
 const serve = (it: OrderItem) => props.run(() => post(`/merchant/bill-items/${it.id}/serve`))
 </script>
@@ -131,9 +151,10 @@ const serve = (it: OrderItem) => props.run(() => post(`/merchant/bill-items/${it
       <div class="ks-xl">
         <div v-if="!cols.hand.length && !cols.serve.length && !never" class="ks-xe">{{ t('ks.x.empty') }}</div>
         <div v-for="o in cols.hand" :key="o.id" class="ks-xk" data-testid="ks-hand-card" :data-k-order="o.public_no">
-          <header class="ks-xh" :class="o.service_type === 'delivery' && !o.delivery ? 'gray' : 'ok'">
+          <header class="ks-xh" :class="coming(o) ? 'cr' : o.service_type === 'delivery' && !o.delivery ? 'gray' : 'ok'">
             <b>{{ no(o) }}</b><span>{{ icon[o.service_type] }} {{ t(o.service_type) }} · {{ t('ks.x.bags', { n: o.bags ?? 1 }) }}</span><span class="grow"></span>
-            <span class="ks-xwho">{{ o.service_type === 'pickup' ? o.customer_name : o.delivery ? `${t('rider')} ${o.delivery.rider_name}` : t('ks.x.norider') }}</span>
+            <span class="ks-xwho">{{ o.service_type === 'pickup' ? o.customer_name : o.delivery ? `${t('rider')} ${o.delivery.rider_name}`
+              : coming(o) ? t('ks.x.courier', { s: coming(o)!.service }) : t('ks.x.norider') }}</span>
           </header>
           <template v-if="o.service_type === 'pickup'">
             <div class="ks-xb"><span class="subc">{{ t('sq.seq') }}</span> <b data-testid="k-pickup-seq">{{ seqText(o) || '—' }}</b></div>
@@ -142,6 +163,12 @@ const serve = (it: OrderItem) => props.run(() => post(`/merchant/bill-items/${it
           <template v-else-if="o.delivery">
             <div class="ks-xb">{{ o.delivery.rider_name }} <b :class="riderIn(o) ? 'okc' : 'subc'" data-testid="ks-rider-in" :data-in="riderIn(o) ? '1' : '0'">{{ riderIn(o) ? t('ks.x.in') : t('ks.x.away') }}</b></div>
             <button class="ks-xgo on" data-testid="k-handoff" @click="handoff(o)">{{ t('handoff_rider') }}</button>
+          </template>
+          <template v-else-if="coming(o)">
+            <div class="ks-xb ks-xcr" data-testid="ks-courier"><b v-if="coming(o)!.rider">{{ coming(o)!.rider }}</b><span v-else class="subc">{{ t('ks.x.cr_none') }}</span></div>
+            <div class="ks-xb ks-xcm subc" data-testid="ks-courier-meta">{{ crMeta(o) }}</div>
+            <button v-if="crHand" class="ks-xgo on cr" data-testid="k-courier-hand" @click="handOpen(o)">{{ t('ks.x.cr_hand') }}</button>
+            <div v-else class="ks-xb subc">{{ t('ks.x.cr_desk') }}</div>
           </template>
           <div v-else class="ks-xb subc">{{ t('ks.x.dispatch') }}</div>
         </div>
@@ -158,6 +185,8 @@ const serve = (it: OrderItem) => props.run(() => post(`/merchant/bill-items/${it
       </div>
     </section>
     <HandoffCheckSheet v-if="hc.sheet.value" :sheet="hc.sheet.value" @go="hc.go" @close="hc.close" />
+    <CourierHandSheet v-if="handing?.courier?.status === 'booked'" :key="'kh' + handing.courier.id" :order="handing" :job="handing.courier" fresh
+      @close="handing = null" @done="handing = null; run(async () => {})" @refresh="handOpen(handing!)" />
   </div>
 </template>
 
@@ -193,6 +222,10 @@ const serve = (it: OrderItem) => props.run(() => post(`/merchant/bill-items/${it
 .ks-xh.ok { background: #1e8e4e; }
 .ks-xh.gray { background: #6b7280; }
 .ks-xh.blue { background: #1d5fbf; }
+.ks-xh.cr { background: #1f5a7e; }
+.ks-xcr b { font-size: 1.25em; margin: 0; overflow-wrap: anywhere; white-space: pre-line; }
+.ks-xcm { padding-top: .15em; font-size: .9em; }
+.ks-xh.cr ~ .ks-xgo.on { background: #1f5a7e; }
 .ks-xt { font-family: ui-monospace, Menlo, monospace; font-weight: 700; font-size: 1.15em; }
 .ks-xwho { font-size: .9em; }
 .ks-xm { display: flex; gap: 4px; flex-wrap: wrap; padding: .4em .7em 0; }

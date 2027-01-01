@@ -496,7 +496,9 @@ function courierCancel(o: Order) {
 const courierEditId = ref(0)
 const courierEdit = computed(() => { const o = orders.value.find(x => x.id === courierEditId.value); const c = o && courierOf(o); return o && c ? { o, c } : null })
 const handId = ref(0)
-const handing = computed(() => { const o = orders.value.find(x => x.id === handId.value); const c = o && bookedOf(o); return o && c ? { o, c } : null })
+// the order's courier, whatever it is now: the board read again while the hand-over is on its way says it is out,
+// and the sheet must stay to say it was handed over
+const handing = computed(() => { const o = orders.value.find(x => x.id === handId.value); const c = o && courierOf(o); return o && c ? { o, c } : null })
 function courierEdited(msg: string) { courierEditId.value = 0; say(msg); void refreshNow() }
 function handed(msg: string) { handId.value = 0; say(msg); void refreshNow() }
 // "等跑腿来取" on top of the middle column (Q6): one line a courier coming, the one called first on top
