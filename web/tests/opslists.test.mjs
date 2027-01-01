@@ -41,6 +41,9 @@ test('what is asked to be taken down: a comment by its number only', () => {
   assert.deepEqual(takedownTarget('post', 'https://site/en/p/123?x=5'), { id: 123 })
   assert.deepEqual(takedownTarget('post', '#45'), { id: 45 })
   assert.equal(takedownTarget('post', 'https://site/u/45'), null)
+  // review 1184f67 F33-11: 12 of 12abc, and 7 of a pick-up point's code, are no post
+  for (const v of ['https://site/p/12abc', 'https://site/go/p/7K2M', 'https://site/go/p/77']) assert.equal(takedownTarget('post', v), null, v)
+  assert.deepEqual(takedownTarget('post', 'https://site/p/123 看这条'), { id: 123 })
 })
 
 test('an account’s page cut in the middle of a letter is not read, and breaks nothing', () => {

@@ -143,6 +143,8 @@ async function decide(a: TgAppeal, ok: boolean) {
     okKeys.done()
     ad.id = 0
     if (appeals.value) appeals.value.appeals = appeals.value.appeals.filter(x => x.id !== r.appeal.id)
+    // the page is dealt with and there are more: bring them (review 1184f67 F25a-3)
+    if (appeals.value?.more && !appeals.value.appeals.length) void readAppeals(true)
     notice.value = t('ad.tgk.done')
   } catch (e) {
     if (await first(e, loadAppeals)) { okKeys.done(); ad.id = 0 } else ad.error = said(e)
@@ -174,6 +176,7 @@ async function handle(r: TgReport, pause: boolean) {
     rdKeys.done()
     rd.id = 0
     if (reports.value) reports.value.reports = reports.value.reports.filter(x => x.id !== r.id)
+    if (reports.value?.more && !reports.value.reports.length) void readReports(true)
     notice.value = t('ad.tgk.done')
   } catch (e) {
     if (await first(e, loadReports)) { rdKeys.done(); rd.id = 0 } else rd.error = said(e)

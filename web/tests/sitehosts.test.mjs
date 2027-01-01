@@ -16,5 +16,7 @@ test('real ones', () => {
 })
 test('example.com and its like alone are made up', () => {
   assert.ok(madeUpHost('order.example.com'))
+  assert.ok(madeUpHost('order.example.com.')) // review 1184f67 X1-5
+  assert.ok(!madeUpHost('example.com.ph.'))
   assert.ok(!madeUpHost('localhost') && !madeUpHost('myexample.com'))
 })

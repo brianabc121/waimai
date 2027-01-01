@@ -59,5 +59,7 @@ UPDATE helper_asks SET via = 'local' WHERE via = 'card';
 ALTER TABLE helper_asks DROP CONSTRAINT helper_asks_via_check;
 ALTER TABLE helper_asks ADD CONSTRAINT helper_asks_via_check CHECK (via IN ('local', 'model'));
 DROP INDEX helper_cards_learned;
+-- 机器写的答案卡不留：没有 src 就分不出来，会当成平台手写的给所有人看（review 1184f67 M3-8）
+DELETE FROM helper_cards WHERE src = 'auto';
 ALTER TABLE helper_cards DROP COLUMN learned_id;
 ALTER TABLE helper_cards DROP COLUMN src;

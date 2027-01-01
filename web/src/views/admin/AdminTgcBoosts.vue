@@ -59,6 +59,7 @@ extend({
   'ad.tgcb.e.TG_APPEAL_DECIDED': ['这条申诉已经处理过了，列表已刷新', 'This appeal was answered already: the list is fresh now'],
   'ad.tgcb.e.TG_NOT_PAID': ['这次点击没收钱或者已经退回了，列表已刷新', 'This click was not charged or was given back already: the list is fresh now'],
   'ad.tgcb.e.TG_BOOST_OFF': ['这个推一推已经停了，列表已刷新', 'This promotion has stopped already: the list is fresh now'],
+  'ad.tgcb.e.TG_LIFTED': ['已经解除了，列表已刷新', 'Lifted already: the list is fresh now'],
   'ad.tgcb.e.TG_BLOCKED': ['这个人已经在禁投中，先解除那一条', 'This person is barred already: lift that first'],
   'ad.tgcb.done': ['已记下', 'Recorded'],
 })

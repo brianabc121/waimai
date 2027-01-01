@@ -33,6 +33,15 @@ function run(cmd, args, log, opt = {}) {
   })
 }
 const logs = []
+// The log of it all, however it ends: stopped half way, by a line of the Makefile that changed or by psql, it says why, and
+// run.sh does not show what an earlier run left (review 1184f67 B33-5).
+let why = ''
+process.on('uncaughtException', (e) => { why = String(e?.stack || e); process.exit(1) })
+process.on('exit', () => {
+  const parts = logs.filter((l) => fs.existsSync(l)).map((l) => `\n===== ${l.split('/').pop()}\n${read(l)}`).join('')
+  fs.writeFileSync(`${OUT}/last.log`, parts + (why && `\nnot ok 中途停了：${why}\n`))
+  if (why) say(`中途停了：${why}`)
+})
 async function step(name, cmd, args, opt) {
   const log = `${OUT}/part-${name}.log`, from = Date.now()
   logs.push(log)
@@ -44,7 +53,7 @@ async function step(name, cmd, args, opt) {
 
 const lines = execFileSync('make', ['-n', '-f', 'Makefile.check', `${what}-check`], { encoding: 'utf8' }).split('\n').filter((l) => /\S/.test(l) && !l.startsWith('make'))
 const isApp = (l) => /^go test .*\.\/internal\/app\/\s*$/.test(l) && !l.includes('-run')
-if (lines.filter(isApp).length !== 1) { say(`Makefile 里“整包跑 internal/app”的那一行变了，拆不了组。先用 check serial，再改 scripts/check/parallel.mjs。\n${lines.join('\n')}`); process.exit(1) }
+if (lines.filter(isApp).length !== 1) { why = `Makefile 里“整包跑 internal/app”的那一行变了，拆不了组。先用 check serial，再改 scripts/check/parallel.mjs。\n${lines.join('\n')}`; process.exit(1) }
 const onDB = lines.filter((l) => l.includes('./internal/httpapi/'))
 const free = lines.filter((l) => !isApp(l) && !onDB.includes(l))
 
@@ -61,7 +70,6 @@ const others = []
 const bin = '/tmp/app.test', cwd = 'internal/app'
 const finish = async () => {
   await Promise.all(others)
-  fs.writeFileSync(`${OUT}/last.log`, logs.map((l) => `\n===== ${l.split('/').pop()}\n${read(l)}`).join(''))
   if (failed.length) { say(`\n没过的：\n  ${failed.join('\n  ')}`); process.exit(1) }
   process.exit(0)
 }

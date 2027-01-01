@@ -67,7 +67,10 @@ GO
     { echo "临时数据库的表没建好："; tail -20 "$OUT/last.log"; exit 1; }
   rm -rf cmd/zz-check-migrate
 fi
-sed 's/-timeout 40m/-timeout 120m/' Makefile > Makefile.check
+# whatever time the Makefile gives internal/app, twice that and more: this computer may be slower (review 1184f67 B33-2)
+sed -E 's/-timeout [0-9]+m/-timeout 120m/' Makefile > Makefile.check
+grep -q -- '-timeout 120m .*internal/app' Makefile.check || { echo "Makefile 里跑 internal/app 的那一行没有 -timeout 了，放宽不了时限：改 scripts/check/run.sh"; exit 1; }
+: > "$OUT/last.log"  # not what an earlier run said (B33-5)
 start=$(date +%s)
 echo "开始：$what（日志 $LOGS/last.log）"
 case "$what" in

@@ -60,7 +60,8 @@ const answers = []
 desk.on('response', r => { if (new URL(r.url()).pathname === '/assets/core.js') answers.push(`${r.status()} ${r.headers()['cache-control']}`) })
 const part = '**/assets/OrderEditPanel-*.js'
 let fails = 0, looks = 0
-await desk.route(part, r => fails < 2 ? (fails++, r.abort('connectionreset')) : r.continue())
+// first an error page in its place, which has a size as the file does (review 1184f67 F33-1), then no answer
+await desk.route(part, r => fails < 2 ? (fails++ ? r.abort('connectionreset') : r.fulfill({ status: 502, contentType: 'text/html', body: '<html><body>502 Bad Gateway</body></html>' })) : r.continue())
 await desk.route('**/assets/OrderEditPanel-*.css', r => looks < 1 ? (looks++, r.abort('connectionreset')) : r.continue()) // its looks once
 const toOrder = async () => {
   await desk.click(`.ord:has-text("${orderNo}")`)
@@ -82,6 +83,26 @@ expect(fails === 2 && await desk.evaluate(() => window.stillThisPage), `the same
 expect(looks === 1 && await desk.evaluate(() => [...document.styleSheets].some(s => /OrderEditPanel/.test(s.href))), 'the dialog has its looks')
 expect(!(await desk.locator(tid('lazy-wait')).count()), 'the box is gone')
 step('a dialog that did not come down says so, tries again and opens; the page is not loaded again')
+
+// ---- left while it is still on its way: nobody waits for it, so it is not asked for any more (review 1184f67 F33-6) ----
+{
+  const page = await desk.context().newPage()
+  page.on('pageerror', e => errors.push(`${page.url()}: ${e.message}`))
+  let asked = 0
+  await page.route(part, r => { asked++; return r.fulfill({ status: 502, contentType: 'text/html', body: '502' }) })
+  await page.goto(BASE + '/merchant/orders')
+  await page.click(`.ord:has-text("${orderNo}")`)
+  await page.click(tid('oe-open-place'))
+  await page.waitForSelector(`${tid('lazy-wait')}:has-text("正在重试")`)
+  await page.evaluate(() => { window.stillThisPage = true })
+  await page.evaluate(() => { history.pushState(history.state, '', '/merchant/menu'); dispatchEvent(new PopStateEvent('popstate', { state: history.state })) })
+  await page.waitForSelector(tid('lazy-wait'), { state: 'detached' })
+  const at = asked
+  await page.waitForTimeout(7000)
+  expect(asked <= at + 1 && await page.evaluate(() => window.stillThisPage), `a dialog nobody waits for is asked for ${asked - at} more times`)
+  await page.close()
+  step('a dialog left while it was on its way is not asked for any more')
+}
 
 // ---- an update while the page is open: its files are gone, the page names another script ----
 const updated = r => r.request().resourceType() === 'fetch' ? r.fulfill({ contentType: 'text/html', body: '<!doctype html><div id="app"></div><script type="module" src="/assets/index-00000000.js"></script>' }) : r.fallback()

@@ -28,6 +28,11 @@ function later(e, job) {
 // A saved page needs the one it came with, so each of the two saved pages has
 // its own copy: a newer one, from another page opened after an update, would
 // not fit it. pageOf: which of them asks; null for a staff page, never kept.
+// A page and its core.js are kept together: waiting has the pages that came
+// and whose core.js has not been asked for yet, by the window they are for.
+// Kept each by itself, a page that is not kept (a store that is gone, 404)
+// left its newer core.js beside the older page (review 1184f67 X1-3).
+const waiting = new Map()
 const CORE = '/assets/core.js'
 const coreOf = key => CORE + '?of=' + key
 async function pageOf(e) {
@@ -87,11 +92,16 @@ self.addEventListener('fetch', e => {
       // /terms.html opened from the app (review 5b80f72 X1-3).
       if (res.ok && !path.endsWith('.html') && (res.headers.get('content-type') || '').includes('text/html')) {
         const copy = res.clone()
+        const kept = copy.text().then(html => html.includes('<div id="app"')
+          ? { html, page: new Response(html, { status: copy.status, statusText: copy.statusText, headers: copy.headers }) } : null)
+        const who = e.resultingClientId || key
+        waiting.set(who, kept)
+        if (waiting.size > 20) waiting.delete(waiting.keys().next().value)
         later(e, (async () => {
-          const html = await copy.text()
-          if (!html.includes('<div id="app"')) return
-          const cache = await caches.open(SHELL)
-          await cache.put(key, new Response(html, { status: copy.status, statusText: copy.statusText, headers: copy.headers }))
+          const it = await kept
+          if (it && it.html.includes(CORE)) return // with its core.js, below
+          if (waiting.get(who) === kept) waiting.delete(who)
+          if (it) await (await caches.open(SHELL)).put(key, it.page)
         })())
       }
       return res
@@ -113,7 +123,15 @@ self.addEventListener('fetch', e => {
         }
         if (res.ok) {
           const copy = res.clone()
-          later(e, pageOf(e).then(async key => { if (key) await (await caches.open(SHELL)).put(coreOf(key), copy) }))
+          later(e, pageOf(e).then(async key => {
+            const who = waiting.has(e.clientId) ? e.clientId : key
+            const it = key && await waiting.get(who)
+            waiting.delete(who)
+            if (!it) return
+            const cache = await caches.open(SHELL)
+            await cache.put(coreOf(key), copy)
+            await cache.put(key, it.page)
+          }))
         }
         return res
       })())

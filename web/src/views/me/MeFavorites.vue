@@ -5,7 +5,7 @@
 // this device, "home" leads here too, so the page is open to someone who is
 // not logged in.
 import { storePath } from '../../site'
-import { computed, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { pick, t, sn } from '../../i18n'
 import CustomerTabs from './CustomerTabs.vue'
 import MeIntro from './MeIntro.vue'
@@ -32,15 +32,22 @@ watch(() => me.profile?.id, async id => {
   try { stores.value = await myStores() } catch (e) { error.value = describe(e) }
 }, { immediate: true })
 
+// one press at a time for a store, and the list says so at once: the coupon's
+// words may take a while to come (review 1184f67 F01-5)
+const turning = reactive(new Set<string>())
 async function toggle(s: MyStore) {
+  if (turning.has(s.slug)) return
   error.value = got.value = ''
+  turning.add(s.slug)
+  let gift: Awaited<ReturnType<typeof followStore>>['gift']
   try {
-    const on = !s.favorite, { gift } = await followStore(s.slug, on, 'store')
-    if (gift) got.value = await import('../../coupons').then(m => t('cb.fg.toast', { c: m.couponTitle(gift, gift.currency) }), () => t('cb.fg.got'))
+    const on = !s.favorite
+    gift = (await followStore(s.slug, on, 'store')).gift
     for (const x of stores.value ?? []) if (x === s || (s.chain && x.chain?.id === s.chain.id)) x.favorite = on
     if (me.profile) me.profile.favorites += on ? 1 : -1
-  }
-  catch (e) { error.value = followError(e) }
+  } catch (e) { error.value = followError(e); return } finally { turning.delete(s.slug) }
+  const g = gift
+  if (g) got.value = await import('../../coupons').then(m => t('cb.fg.toast', { c: m.couponTitle(g, g.currency) }), () => t('cb.fg.got'))
 }
 </script>
 

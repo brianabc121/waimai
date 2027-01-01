@@ -49,6 +49,7 @@ func tellEachAsked(h *Hub, ev app.Event, all bool) {
 			select {
 			case s.typ <- sseData{name: "rider-chat", data: []byte("{}")}:
 			default:
+				s.n++ // lost: the heartbeat's count says so (review 1184f67 B28b-4)
 			}
 		}
 		if s.kick != nil && s.reauthed(ev) {

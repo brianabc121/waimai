@@ -10,8 +10,10 @@ const KEY = 'stale-reload-at'
 
 export function isChunkError(err: unknown): boolean {
   const m = String((err as { message?: string })?.message ?? err)
-  // "does not provide an export": a page's file and core.js of two builds (scripts/core.mjs)
-  return /does not provide an export|Importing binding name|Failed to fetch dynamically imported module|error loading dynamically imported module|Importing a module script failed|Unable to preload CSS|Loading (CSS )?chunk .* failed/i.test(m)
+  // "does not provide an export" (Chrome), "doesn't provide an export"
+  // (Firefox), "Importing binding name" (Safari): a page's file and core.js of
+  // two builds (scripts/core.mjs; review 1184f67 X1-4). index.html looks for the same.
+  return /does(?:n't| not) provide an export|Importing binding name|Failed to fetch dynamically imported module|error loading dynamically imported module|Importing a module script failed|Unable to preload CSS|Loading (CSS )?chunk .* failed/i.test(m)
 }
 
 export function reloadOnce(target?: string): boolean {

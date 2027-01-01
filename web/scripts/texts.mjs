@@ -18,9 +18,11 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { fileKeys, LANGS, srcPath } from './i18n.mjs'
+import { fileKeys, LANGS, slashes, srcPath } from './i18n.mjs'
 
-const root = join(fileURLToPath(import.meta.url), '../../src')
+// with slashes as Vite's ids have them: on Windows no id began with it, and
+// the pages were built without their texts (review 1184f67 F33-9)
+const root = slashes(join(fileURLToPath(import.meta.url), '../../src'))
 const file = id => srcPath(id.split('?')[0])
 const hash = (s, n) => createHash('sha256').update(s).digest('hex').slice(0, n)
 const ASKED = /(["'`])__TEXTS_(\w+)__\1/g
@@ -93,7 +95,7 @@ export function splitTexts() {
         const i = targets.push(to?.id ?? '') - 1
         out = `${out.slice(0, n.start)}__withTexts(() => ${out.slice(n.start, n.end)}, "__TEXTS_${i}__")${out.slice(n.end)}`
       }
-      return { code: `import { withTexts as __withTexts } from ${JSON.stringify(join(root, 'i18n.ts'))};\n${out}`, map: null }
+      return { code: `import { withTexts as __withTexts } from ${JSON.stringify(root + '/i18n.ts')};\n${out}`, map: null }
     },
     renderChunk(code, _chunk, _options, { chunks }) {
       if (!code.includes('__TEXTS_')) return null
@@ -101,6 +103,7 @@ export function splitTexts() {
       return { code: code.replace(ASKED, (_, q, i) => JSON.stringify(plan.answers[i])), map: null }
     },
     generateBundle() {
+      if (!targets.length) this.error(`no import() under ${root} was given its texts: see scripts/texts.mjs`)
       for (const [fileName, source] of Object.entries(plan.files)) this.emitFile({ type: 'asset', fileName, source })
     },
   }

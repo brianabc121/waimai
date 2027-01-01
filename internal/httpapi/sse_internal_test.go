@@ -125,6 +125,18 @@ func TestHubSaysUnchanged(t *testing.T) {
 	if h.unchanged(two, time.Now()) {
 		t.Fatal("a new message is one")
 	}
+	// and so is one in a rider's conversation, for the store's page that hears
+	// of them (review 1184f67 B28b-4); one that could not be told is counted
+	desk, other := &subscription{branch: 1, riderTalk: true, typ: make(chan sseData)}, &subscription{branch: 3, riderTalk: true, typ: make(chan sseData)}
+	h.add(desk)
+	h.publish(app.Event{RiderTalk: 1}, false)
+	if h.unchanged(desk, time.Now()) || !h.unchanged(other, time.Now()) {
+		t.Fatal("a customer wrote to store 1's rider")
+	}
+	if desk.n != 1 {
+		t.Fatalf("the hint that had no room is counted %d times", desk.n)
+	}
+	h.remove(desk)
 	// it is forgotten after a while
 	later := time.Now().Add(unchangedFor + time.Second)
 	if !h.unchanged(one, later) || !h.unchanged(two, later) {

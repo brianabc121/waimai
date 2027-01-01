@@ -62,5 +62,8 @@ DROP FUNCTION house_feedback_gone();
 ALTER TABLE house_wants DROP COLUMN looked_at;
 ALTER TABLE house_alerts DROP COLUMN looked_at;
 DROP INDEX posts_house;
+-- a home's post that was deleted and sent again: the deleted one is no longer of the home (review 1184f67 M3-6)
+UPDATE posts p SET house_id = NULL WHERE house_id IS NOT NULL AND status = 'deleted'
+    AND EXISTS (SELECT 1 FROM posts q WHERE q.house_id = p.house_id AND q.id > p.id);
 CREATE UNIQUE INDEX posts_house ON posts (house_id) WHERE house_id IS NOT NULL;
 ALTER TABLE house_listings DROP COLUMN IF EXISTS ended_at;

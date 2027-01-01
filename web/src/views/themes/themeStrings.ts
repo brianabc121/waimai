@@ -227,6 +227,11 @@ extend({
   'tm.hq.lock_market': ['总部统一了“{channel}”的模板，不能换；可以看看，有喜欢的告诉总部。', 'The head office sets the template of “{channel}”: you can look, not change it. Tell the head office if you like one.'],
   'tm.hq.lock_use': ['总部统一了，不能换', 'Set by the head office'],
   'tm.e.HQ_SETTING': ['总部统一了这个入口的模板和配色，只能挑区块里放的商品、分类和图片', 'The head office sets this look: only the goods, category and pictures in the blocks are yours to pick'],
-  'tm.e.THEME_PRESET_GONE': ['平台已经不提供这一版用的配色，退不回去。可以选那个模板，再换一个配色', 'The platform no longer offers the colour scheme of this one, so it cannot be brought back. Pick its template with another colour scheme'],
+  'tm.e.THEME_PRESET_GONE': ['平台已经不提供这个配色了，请换一个配色', 'The platform no longer offers this colour scheme. Please pick another'],
+  'tm.e.THEME_CLOSED': ['平台没有给本店开放这套模板，请换一套', 'The platform has not opened this template to this store. Please pick another'],
+  'tm.e.THEME_KIND': ['这套模板不适合本店卖的东西，请换一套', 'This template is not made for what the store sells. Please pick another'],
+  'tm.e.NO_DRAFT': ['这份草稿已经不在了（发布过或者放弃了）。要发布现在的样子，再点一次“发布”', 'That draft is gone: it was published or thrown away. To publish how it looks now, press “Publish” again'],
+  // going back to one published before (review 1184f67 F15-3)
+  'tm.hist.preset_gone': ['平台已经不提供这一版用的配色，退不回去。可以选那个模板，再换一个配色', 'The platform no longer offers the colour scheme of this one, so it cannot be brought back. Pick its template with another colour scheme'],
   'tm.e.THEME_GONE': ['平台已经没有这一版用的模板、版本或配色，退不回去', 'The platform no longer has the template, version or colour scheme of this one, so it cannot be brought back'],
 })

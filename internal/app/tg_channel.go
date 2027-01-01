@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -236,10 +237,17 @@ func tgChannelPlans(ctx context.Context, q Querier, branchID int64, channel stri
 }
 
 // tgItemRows is the table of the store's listings in a channel (the live
-// ones and those the platform looks at first, the newest first).
+// ones and those the platform looks at first, the newest first): the newest
+// 200, with those its plans picked whichever they are. One picked that was
+// older than those read as gone while it was being shown (review 1184f67
+// B50a-7).
 func (a *App) tgItemRows(ctx context.Context, b *Branch, channel string, plans []*TgPlan) ([]TgItemRow, error) {
 	out := []TgItemRow{}
 	target := ""
+	picked := []string{}
+	for _, p := range plans {
+		picked = append(picked, p.Picked...)
+	}
 	switch channel {
 	case tgChHomes:
 		target = "house"
@@ -251,7 +259,7 @@ func (a *App) tgItemRows(ctx context.Context, b *Branch, channel string, plans [
 					AND 'report' = ANY(c.sources)),
 				(SELECT hb.house_off_until FROM branches hb WHERE hb.id = h.branch_id AND hb.house_off_until > now())
 			FROM house_listings h WHERE h.branch_id = $1 AND h.status IN ('pending', 'published') AND h.phase IN ('open', 'talking')
-				AND h.expires_at > now() ORDER BY h.id DESC LIMIT 200`, []any{b.ID}, func(r pgx.Rows) error {
+				AND h.expires_at > now() ORDER BY (h.code = ANY($2)) DESC, h.id DESC LIMIT 200`, []any{b.ID, picked}, func(r pgx.Rows) error {
 			var x TgItemRow
 			var deal, status, kind, role string
 			var gone, agent, licensed, reported bool
@@ -294,7 +302,8 @@ func (a *App) tgItemRows(ctx context.Context, b *Branch, channel string, plans [
 		}
 	case tgChYp:
 		target = "yp"
-		rows, err := a.DB.Query(ctx, `SELECT `+ypCols+ypFrom+` WHERE e.branch_id = $1 AND e.status IN ('live', 'paused') ORDER BY e.id DESC LIMIT 200`, b.ID)
+		rows, err := a.DB.Query(ctx, `SELECT `+ypCols+ypFrom+` WHERE e.branch_id = $1 AND e.status IN ('live', 'paused')
+			ORDER BY (e.code = ANY($2)) DESC, e.id DESC LIMIT 200`, b.ID, picked)
 		if err != nil {
 			return nil, err
 		}
@@ -371,7 +380,8 @@ func (a *App) tgItemRows(ctx context.Context, b *Branch, channel string, plans [
 				EXISTS (SELECT 1 FROM moderation_cases c WHERE c.target_kind = 'job' AND c.target_id = j.id AND c.status = 'open'
 					AND 'report' = ANY(c.sources))
 			FROM hire_posts j JOIN branches b ON b.id = j.branch_id WHERE j.branch_id = $1 AND j.poster = 'store'
-				AND j.status IN ('pending', 'published') AND j.phase = 'open' AND j.expires_at > now() ORDER BY j.id DESC LIMIT 200`, []any{b.ID},
+				AND j.status IN ('pending', 'published') AND j.phase = 'open' AND j.expires_at > now()
+			ORDER BY (j.id::text = ANY($2)) DESC, j.id DESC LIMIT 200`, []any{b.ID, picked},
 			func(r pgx.Rows) error {
 				var x TgItemRow
 				var status string
@@ -406,6 +416,7 @@ func (a *App) tgItemRows(ctx context.Context, b *Branch, channel string, plans [
 			}
 		}
 	}
+	slices.SortFunc(out, func(x, y TgItemRow) int { return cmp.Compare(y.id, x.id) })
 	ids := make([]int64, len(out))
 	for i := range out {
 		ids[i] = out[i].id

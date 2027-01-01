@@ -71,7 +71,7 @@ const en: Copy = {
     faqTitle: 'Questions',
     faq: [
       ['Do you need to approve my store?', 'No. You can use the back office as soon as you sign up. Once your items, delivery and payment methods are set, you open the store yourself and take orders.'],
-      ['Is it really free?', 'The core features are: delivery, pickup, dine-in, phone orders, kitchen, promotions, reconciliation and live chat cost nothing to use. The platform charges a service fee per order: 5% on orders customers place in the marketplace, 0.5% on orders placed through your store link, nothing on dine-in and orders your staff enter. A few features, such as GIFs in chat, need a store membership: ask us for the price. For your own brand, custom features or on-site help, ask us for a quote.'],
+      ['Is it really free?', 'The core features are: delivery, pickup, dine-in, phone orders, kitchen, promotions, reconciliation and live chat cost nothing to use. The platform charges a service fee per order: 5% on orders customers place in the marketplace, 0.5% on orders placed through your store link, nothing on dine-in and orders your staff enter. In some places it is lower or waived, and opening a store says so. A few features, such as GIFs in chat, need a store membership: ask us for the price. For your own brand, custom features or on-site help, ask us for a quote.'],
       ['Do I need to buy a POS terminal?', 'No. It runs in the browser on the phones, tablets and computers you have; the staff app is on Android and iPhone.'],
       ['Does it work in my country?', 'Yes. It uses the currency and phone codes of the country the store is in, customers see 12 languages, and owners and staff can use Chinese.'],
       ['Can it take orders from GrabFood, foodpanda and other platforms?', 'Taking platform orders is planned and needs your merchant authorization to switch on.'],
@@ -265,8 +265,8 @@ const en: Copy = {
     title: 'What is {brand}? | Fact sheet',
     description: '{brand} is an ordering system for Chinese restaurants abroad: delivery, pickup, dine-in and phone orders. Who it is for, what it does, what it does not do yet, pricing, countries and languages.',
     h1: '{brand}: the fact sheet',
-    updated: 'Updated 23 December 2026',
-    date: '2026-12-23',
+    updated: 'Updated 29 December 2026',
+    date: '2026-12-29',
     definition: '{brand} (河马点餐系统 in Chinese) is an ordering system for Chinese restaurants abroad: delivery, pickup, dine-in QR ordering and orders taken over WeChat or the phone all go into the same back office, the same kitchen and the same books. Core features are free; the platform charges a service fee per order: 5% on marketplace orders, 0.5% on store-link orders, nothing on orders the store\'s staff enter.',
     sections: [
       { h: 'Who it is for', list: ['Chinese restaurants, fast-food and snack shops, tea and coffee shops, bakeries and multi-store chains run abroad.', 'Chinese supermarkets and convenience stores too: the system calls everything "products".', 'Customers need no app: they open the store\'s address or the marketplace and order.'] },

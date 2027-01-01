@@ -9,47 +9,41 @@
 // nothing for a 'quiet' part, which the page does not miss. A download that
 // fails is tried again by itself; a file that is gone, because a newer
 // version is out, loads the page again (stale.ts).
-import { defineAsyncComponent, h, ref, type AsyncComponentLoader, type Component, type ComponentPublicInstance } from 'vue'
+import { defineAsyncComponent, h, onBeforeUnmount, onMounted, ref, type AsyncComponentLoader, type Component, type ComponentPublicInstance } from 'vue'
+import { brought } from './bring'
 import LazyWait from './LazyWait.vue'
 import { reloadOnce, replaced } from './stale'
 
 const loaders = new WeakMap<object, () => Promise<unknown>>()
 const AGAIN = [500, 1500, 3000, 5000]
 
-// bring downloads the files of a part, each till it has come once, before
-// import() is asked for them: what import() failed to get, many browsers do
-// not ask for again (scripts/parts.mjs, which calls this).
-const here = new Set<string>()
-const loaded = (file: string) => performance.getEntriesByName(new URL(file, location.href).href)
-  .some(e => (e as PerformanceResourceTiming).decodedBodySize > 0)
-async function bring(files: string[]) {
-  await Promise.all([...new Set(files)].map(async f => {
-    if (here.has(f) || f.endsWith('/core.js') || loaded(f)) return // core.js: the page itself runs on it
-    const r = await fetch(f)
-    if (!r.ok) throw new Error(`${r.status} for ${f}`)
-    await r.arrayBuffer()
-    here.add(f)
-  }))
-}
-const w = window as Window & { __bringPart?: typeof bring }
-const brought = <T>(load: () => T) => () => {
-  w.__bringPart = bring // for the import() in load, which is called before load returns
-  try { return load() } finally { w.__bringPart = undefined }
-}
-
 export function lazyPart<T extends Component = { new (): ComponentPublicInstance }>(load: AsyncComponentLoader<T>, as: 'sheet' | 'tab' | 'card' | 'quiet' = 'sheet'): T {
   const get = brought(load)
   const failed = ref(0)
+  // How many of it the page is waiting for now. Nobody waits once the dialog
+  // is closed or another page is open: it is not asked for again, nor the
+  // page loaded again under somebody's hands, till somebody opens it (review
+  // 1184f67 F33-6).
+  let waiting = 0, held: (() => void) | null = null
   const part = defineAsyncComponent<T>({
     loader: get,
     delay: 150,
-    loadingComponent: { render: () => as === 'quiet' ? null : h(LazyWait, { as, failed: failed.value }) },
+    loadingComponent: {
+      setup() {
+        onMounted(() => { waiting++; const go = held; held = null; go?.() })
+        onBeforeUnmount(() => { waiting-- })
+        return () => as === 'quiet' ? null : h(LazyWait, { as, failed: failed.value })
+      },
+    },
     onError(_e, again, _fail, n) {
       failed.value = n
-      // someone may be in the middle of something: the page is loaded again
-      // only when a newer version is out, not for a bad connection
-      void replaced().then(yes => { if (yes) reloadOnce() })
-      setTimeout(again, AGAIN[Math.min(n, AGAIN.length) - 1])
+      setTimeout(() => {
+        if (!waiting) { held = again; return }
+        // someone may be in the middle of something: the page is loaded again
+        // only when a newer version is out, not for a bad connection
+        if (n < 3 || n % 5 === 0) void replaced().then(yes => { if (yes && waiting) reloadOnce() })
+        again()
+      }, AGAIN[Math.min(n, AGAIN.length) - 1])
     },
   })
   loaders.set(part, get)
@@ -65,7 +59,8 @@ export function soon(...parts: Component[]) {
   const idle = window.requestIdleCallback ?? ((f: () => void) => setTimeout(f, 1500))
   const next = () => {
     const p = parts.shift()
-    if (p) idle(() => { void loaders.get(p)?.().then(next, () => {}) })
+    // one that did not come does not hold up the rest (review 1184f67 F33-8)
+    if (p) idle(() => { void loaders.get(p)?.().then(next, next) })
   }
   if (document.readyState === 'complete') setTimeout(next, 2000)
   else addEventListener('load', () => setTimeout(next, 2000), { once: true })

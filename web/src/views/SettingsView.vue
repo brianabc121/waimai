@@ -2,7 +2,7 @@
 import { storeURL } from '../site'
 import '../addon'
 import '../progress'
-import { computed, nextTick, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import ZoneTag from './ZoneTag.vue'
 import '../officeStrings'
@@ -130,10 +130,12 @@ async function load() {
 }
 // a link to a part of the page (#set-pictures): there once it is drawn
 const route = useRoute()
-onMounted(async () => {
-  await load()
+async function toPart() {
   if (/^#set-[a-z]+$/.test(route.hash)) { await nextTick(); stayAt(document.querySelector(route.hash)) }
-})
+}
+onMounted(async () => { await load(); await toPart() })
+// and one followed while the page is open (店铺资料 in the menu, review 1184f67 F33-13)
+watch(() => route.hash, toPart)
 
 // the store's number, checked as the server does (PhoneInput)
 const phoneBox = ref<InstanceType<typeof PhoneInput> | null>(null)

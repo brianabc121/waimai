@@ -75,6 +75,11 @@ func TestReadChangedOrders(t *testing.T) {
 	if some = owner.want(200, "", "GET", board+"?"+ask, nil); len(some["orders"].([]any)) != 1 || some["riders_in"] == nil {
 		t.Fatalf("the kitchen, one order and another store's: %v", some)
 	}
+	// the screen has a rider's order on it, not named: who is there is said
+	// again, for one goes and comes without a word (review 1184f67 B28b-2)
+	if some = owner.want(200, "", "GET", board+"?ids="+fmt.Sprint(ids[1])+"&riders=1", nil); len(some["orders"].([]any)) != 1 || some["riders_in"] == nil {
+		t.Fatalf("the kitchen, one order, with riders on the screen: %v", some)
+	}
 	owner.want(422, "VALIDATION", "GET", board+"?ids=x", nil)
 	// gone from the list: it does not come back
 	owner.want(200, "", "POST", fmt.Sprintf("/merchant/orders/%d/cancel", ids[1]), map[string]any{"reason": "test"})

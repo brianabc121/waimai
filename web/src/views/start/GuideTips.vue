@@ -52,7 +52,9 @@ const CAT_AGAIN = 5000
 let asked = 0
 function readCat() {
   asked = Date.now()
-  void catalog('merchant').then(c => { if (c) { cat.value = c; since = Date.now() } })
+  // one that comes after the language was changed again is not kept (review 1184f67 F02-8)
+  const lang = shown.value
+  void catalog('merchant').then(c => { if (c && lang === shown.value) { cat.value = c; since = Date.now() } })
 }
 watch([key, () => route.path], reset, { immediate: true })
 watch(shown, () => { if (cat.value) readCat() }) // its texts are of one language

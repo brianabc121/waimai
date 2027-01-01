@@ -372,7 +372,11 @@ async function publish() {
     notice.value = t('tm.ed.published')
   } catch (e) {
     if (e instanceof ApiError && e.code === 'THEME_CONTRAST' && dlg.check) dlg.check = { ...dlg.check, ok: false, findings: e.details as ThemeFinding[] }
-    else { error.value = themeErr(e); dlg.open = false }
+    else {
+      // no draft there any more: the next press keeps what is on the screen first
+      if (e instanceof ApiError && e.code === 'NO_DRAFT') draft.value = null
+      error.value = themeErr(e); dlg.open = false
+    }
   }
   dlg.busy = false
 }
@@ -383,8 +387,13 @@ async function discard() {
   dropping = true
   try {
     await chain
-    await post(`${base}/discard${brandQ}`)
+    let why: unknown = null
+    try { await post(`${base}/discard${brandQ}`) } catch (e) { why = e }
+    // thrown away and its answer lost on the way, or by what was sent as the
+    // page was put away (onHide): the draft is gone all the same, and the page
+    // went on as if it were there (review 1184f67 F15-2)
     await load()
+    if (why && ct.value?.draft) throw why
     take(ct.value!.published)
     savedAt.value = ''
     saveFailed = false

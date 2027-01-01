@@ -179,12 +179,12 @@ func TestR13TgOneNetwork(t *testing.T) {
 		t.Fatalf("one person's reports at once: %d kept", kept)
 	}
 	for i := range 6 {
-		err := a.ReportTgAd(ctx, app.TgReportInput{Token: s.token(201, 300, 0), Reason: "other", Device: uniq("dev"), IP: line(i)})
-		if i < 5 {
-			noErr(t, err)
-		} else {
-			wantCode(t, err, "TG_REPORTED")
-		}
+		noErr(t, a.ReportTgAd(ctx, app.TgReportInput{Token: s.token(201, 300, 0), Reason: "other", Device: uniq("dev"), IP: line(i)}))
+	}
+	// one network's sixth does not count, and its sender is not told "you reported this today": they never did
+	// (review 1184f67 B50a-6)
+	if n := countOf(t, `SELECT count(*) FROM tg_reports WHERE plan_id = $1`, s.plan); n != 1+5 {
+		t.Fatalf("%d reports kept of one person's and six of one network", n)
 	}
 	tgBookHour(t, s.merchantID)
 	walletClean(t)

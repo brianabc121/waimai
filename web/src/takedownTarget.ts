@@ -17,7 +17,9 @@ export function takedownTarget(kind: TakedownKind, raw: string): { id?: number; 
     try { h = decodeURIComponent(m ? m[1] : v.replace(/^@/, '')) } catch { return null }
     return /^[^\s/?#]{1,60}$/.test(h) ? { handle: h } : null
   }
-  const m = (kind === 'post' ? v.match(/\/p\/(\d+)/) : null) ?? v.match(/^[#＃]?\s*(\d+)$/)
-  const id = m ? Number(m[1]) : 0
+  // the number ends there, and is a post's: a code that begins with digits and
+  // a pick-up point's link (/go/p/…) are not (review 1184f67 F33-11)
+  const link = kind === 'post' ? [...v.matchAll(/(\/go)?\/p\/(\d+)(?=[/?#\s]|$)/g)].find(m => !m[1]) : undefined
+  const id = Number(link?.[2] ?? v.match(/^[#＃]?\s*(\d+)$/)?.[1] ?? 0)
   return id > 0 && Number.isSafeInteger(id) ? { id } : null
 }

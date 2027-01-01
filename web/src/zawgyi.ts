@@ -29,7 +29,10 @@ function load(): Promise<Tools> {
     const m = (mod as any).default ?? mod // CommonJS package
     const d = withBuffer(() => new m.ZawgyiDetector()), c = new m.ZawgyiConverter()
     return { detect: (s: string) => d.getZawgyiProbability(s), convert: (s: string) => c.zawgyiToUnicode(s) }
-  })
+    // one that did not come down is asked for again by the next text: kept, it
+    // left everything written till the page was loaded again in Zawgyi (review
+    // 1184f67 F33-4)
+  }).catch(e => { tools = null; throw e })
 }
 
 // Only plain objects and lists are gone through: a Date, or anything else
