@@ -823,14 +823,30 @@ func Lost(before, after *Overlay, side string, qs []Question) (lost []Question, 
 	return lost, was, now
 }
 
-func top3(o *Overlay, q Question) bool {
-	for _, f := range FindIn(o, q.Side, q.Q, q.Lang, "", 3) {
-		if slices.Contains(q.Want, f.E.ID) {
-			return true
+// RankOf is where the first of the search's first three that a sentence
+// wants is, from 1; 0 when none of them is.
+func RankOf(o *Overlay, q Question) int {
+	for i, f := range FindIn(o, q.Side, q.Q, q.Lang, "", 3) {
+		if q.Wants(f.E) {
+			return i + 1
 		}
 	}
-	return false
+	return 0
 }
+
+// Wants: an entry is one a sentence wants, or a card of the platform's (or
+// the helper's) that points to one: that is how a question is mended, and a
+// card that answers it was counted as the entry not found (review bea0966
+// B57b-7, 1184f67 B57d-19).
+func (q Question) Wants(e *Entry) bool {
+	if e == nil {
+		return false
+	}
+	return slices.Contains(q.Want, e.ID) ||
+		slices.ContainsFunc(e.Related, func(r string) bool { return slices.Contains(q.Want, r) }) && EntryOf(q.Side, e.ID) == nil
+}
+
+func top3(o *Overlay, q Question) bool { return RankOf(o, q) > 0 }
 
 // Without: a copy of what the platform added without the order of a phrase,
 // to see how the search does by itself.

@@ -74,8 +74,9 @@ func (f *learnFix) catalog() string {
 }
 
 // TestHelperAutoTip: seven staff of four merchants had to ask where
-// 补打一张小票 is, six of them on the order list: a tip is written for the
-// order list, in the catalog's own words, and said there; nobody hears it,
+// 补打一张小票 is, six of them on the messages (the order list has a tip of
+// the files that says it): a tip is written for the messages, in the
+// catalog's own words, and said there; nobody hears it,
 // ZS47 pauses it, and it is taken back; an entry asked for on many pages
 // gets none (ZS61).
 func TestHelperAutoTip(t *testing.T) {
@@ -91,21 +92,21 @@ func TestHelperAutoTip(t *testing.T) {
 	}
 	mark := uniq("自动提示")
 	f.forgetGrow(mark)
-	// 6 of 7 on the order list (6 > 7 × 0.5), one on the menu
-	f.answered(print, "/merchant/orders", mark, 6)
+	// 6 of 7 on the messages (6 > 7 × 0.5), one on the menu
+	f.answered(print, "/merchant/messages", mark, 6)
 	f.answered(print, "/merchant/menu", mark, 1)
 	// the photos: 3 on the menu, 3 on the items, 1 elsewhere: no page has
 	// more than half (3 of 7)
 	f.answered(menu, "/merchant/menu", mark, 3)
 	f.answered(menu, "/merchant/items", mark, 3)
-	f.answered(menu, "/merchant/orders", mark, 1)
+	f.answered(menu, "/merchant/messages", mark, 1)
 
 	r := f.run()
 	if r.Counts["tip"] < 1 {
 		t.Fatalf("no tip was written: %v %v", r.Counts, r.Held)
 	}
 	id, st, why, page := f.tipOf(print)
-	if st != "watch" || why != "" || page != "/merchant/orders" {
+	if st != "watch" || why != "" || page != "/merchant/messages" {
 		t.Fatalf("the tip: %q %q %q", st, why, page)
 	}
 	if id2, _, _, _ := f.tipOf(menu); id2 != 0 {
@@ -125,7 +126,7 @@ func TestHelperAutoTip(t *testing.T) {
 	// one tip a page: another night writes no second one
 	r = f.run()
 	var n int
-	noErr(t, f.a.DB.QueryRow(f.ctx, `SELECT count(*) FROM helper_learned WHERE kind = 'tip' AND side = 'merchant' AND phrase = '/merchant/orders'`).Scan(&n))
+	noErr(t, f.a.DB.QueryRow(f.ctx, `SELECT count(*) FROM helper_learned WHERE kind = 'tip' AND side = 'merchant' AND phrase = '/merchant/messages'`).Scan(&n))
 	if n != 1 || r.Counts["tip"] != 0 {
 		t.Errorf("tips on the page: %d, written %d", n, r.Counts["tip"])
 	}
@@ -168,7 +169,7 @@ func TestHelperAutoTipDone(t *testing.T) {
 	const print = "m.h.order_print"
 	mark := uniq("提示用完")
 	f.forgetGrow(mark)
-	f.answered(print, "/merchant/orders", mark, 5)
+	f.answered(print, "/merchant/messages", mark, 5)
 	f.run()
 	id, st, _, _ := f.tipOf(print)
 	if st != "watch" {
@@ -187,7 +188,7 @@ func TestHelperAutoTipDone(t *testing.T) {
 		t.Fatalf("a tip no longer wanted: %q %q %v %v", st, why, cool, r.Counts)
 	}
 	// asked for again: the same tip, learned again, counted afresh
-	f.answered(print, "/merchant/orders", mark, 5)
+	f.answered(print, "/merchant/messages", mark, 5)
 	f.run()
 	if id2, st, _, _ := f.tipOf(print); id2 != id || st != "watch" {
 		t.Errorf("the tip asked for again: %d %q", id2, st)
@@ -347,6 +348,8 @@ func TestHelperWeeklyModel(t *testing.T) {
 	}
 	was := eval(80, 10, 5, results(true))
 	now := eval(75, 10, 8, results(false))
+	_, err := f.a.DB.Exec(f.ctx, `INSERT INTO helper_learn_runs (kind, day, ended_at, checks, eval_id) VALUES ('weekly', current_date - 7, now(), '{"worse": []}', $1)`, was)
+	noErr(t, err)
 	var run int64
 	noErr(t, f.a.DB.QueryRow(f.ctx, `INSERT INTO helper_learn_runs (kind, day, ended_at, checks, eval_id) VALUES ('weekly', current_date, now(), '{"worse": []}', $1) RETURNING id`, now).Scan(&run))
 	noErr(t, f.a.HelperEvalWeeklyNow(f.ctx, now))
@@ -373,11 +376,14 @@ func TestHelperFixes(t *testing.T) {
 	mark := uniq("改进单")
 	f.forgetGrow(mark)
 	const print, station = "m.h.order_print", "m.h.station"
-	for i := 0; i < 3; i++ {
-		u, m := f.staff(false, 0)
+	breaks := func(u, m int64) {
 		_, err := f.a.DB.Exec(f.ctx, `INSERT INTO helper_walks (side, account_kind, account_id, merchant_id, entry_id, came, reached, steps, ended, anchor, page)
 			VALUES ('merchant', 'staff', $1, $2, $3, 'ask', 1, 3, 'missing', 'od.print', '/merchant/' || $4)`, u, m, print, mark)
 		noErr(t, err)
+	}
+	for i := 0; i < 3; i++ {
+		u, m := f.staff(false, 0)
+		breaks(u, m)
 		_, err = f.a.DB.Exec(f.ctx, `INSERT INTO helper_asks (side, account_kind, account_id, merchant_id, lang, page, text_veiled, via, kind, entries, wrong, net)
 			VALUES ('merchant', 'staff', $1, $2, 'zh', '/merchant/menu', $3, 'model', 'answer', $4, 'no_button', $5)`, u, m, mark, []string{station}, uniq("net"))
 		noErr(t, err)
@@ -430,7 +436,10 @@ func TestHelperFixes(t *testing.T) {
 	if err := f.a.HelperFixAct(f.ctx, 0, broken.ID, "fixed"); err == nil {
 		t.Error("an act of no kind")
 	}
-	// a week later: the way still breaks
+	// a week later: the way still breaks, for three more people
+	for i := 0; i < 3; i++ {
+		breaks(f.staff(false, 0))
+	}
 	_, err = f.a.DB.Exec(f.ctx, `UPDATE helper_fixes SET week = week - 7 WHERE id = $1`, broken.ID)
 	noErr(t, err)
 	_, err = f.a.HelperWeeklyNow(f.ctx)

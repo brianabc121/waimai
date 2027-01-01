@@ -146,6 +146,11 @@ func (l *learner) tips(ctx context.Context) error {
 		if c.People <= helperTipShare*total.People {
 			continue // asked on many pages: no one page to say it on
 		}
+		// the page itself, or a place of it, asked for on it: they are there
+		// (B57d-37); and a tip there is that says it already (B57d-38)
+		if e.Kind != help.KHowTo && e.IsAt(top.page) || help.TipAbout(l.ov, h.Side, top.page, e.ID, time.Now().In(manilaZone()).Format(time.DateOnly)) {
+			continue
+		}
 		k := learnedKey{side: h.Side, lang: "", kind: "tip", phrase: top.page, thing: e.ID}
 		if taken[k.side+" "+k.phrase] || !l.mayLearn(k) {
 			continue
@@ -162,7 +167,7 @@ func (l *learner) tips(ctx context.Context) error {
 			}
 			continue
 		}
-		if _, ok := help.AutoTipText(e); !ok {
+		if _, ok := help.AutoTipText(e, top.page); !ok {
 			ch.Phrase = "long"
 			if err := l.hold(ctx, k, []string{e.ID}, "long", false, ev, ch); err != nil {
 				failed(h.Entry, err)
@@ -325,7 +330,7 @@ func (a *App) helperAutoTips(ctx context.Context, ov *help.Overlay, skip int64) 
 	}
 	for _, x := range list {
 		e := help.EntryOf(x.side, x.entries[0])
-		say, ok := help.AutoTipText(e)
+		say, ok := help.AutoTipText(e, x.page)
 		if !ok {
 			continue
 		}

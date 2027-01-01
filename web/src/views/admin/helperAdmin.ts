@@ -10,7 +10,7 @@ export const SIDES: Side[] = ['customer', 'merchant', 'hq', 'work', 'admin']
 export const TIP_SIDES: Side[] = ['customer', 'merchant', 'hq', 'work']
 
 export interface Counts {
-  asks: number; sure: number; model: number; local: number; none: number; choose: number
+  asks: number; sure: number; model: number; card: number; local: number; none: number; choose: number
   clicked: number; found: number; support: number; up: number; down: number
 }
 export interface Period extends Counts { days: number; cost_usd: number }
@@ -34,7 +34,7 @@ export interface MissLearn { id?: number; kind?: LearnKind; status?: LearnStatus
 export interface Taught extends Ref { people: number; strong: number; mid: number; weak: number; against: number }
 // 成长 (docs/HELPER_GROW_DESIGN.md §12)
 export interface GrowWeek {
-  week: string; asks: number; sure: number; found: number; model: number; missed: number
+  week: string; asks: number; sure: number; found: number; model: number; card: number; missed: number
   taught_yes: number; taught_no: number; taught_seen: number; wrong: number; support: number
   picks: number; unpicked: number; walks: number; walk_done: number; walk_missing: number; cost_usd: number | null
   // 第三批下: what the nights learned (ZS79)
@@ -48,17 +48,18 @@ export interface Grow {
   learn_at: string; last_run: LearnRun | null
   // 第三批下: the weekly check (ZS78), whether it stopped the learning, the
   // wishes most wanted and the list's new things this week (ZS79)
-  weekly: Weekly | null; frozen: boolean; top_wishes: Wish[]; fixes_new: number
+  weekly: Weekly | null; frozen: boolean; frozen_why: WeekWorse[]; top_wishes: Wish[]; fixes_new: number
 }
 // the weekly check (docs/HELPER_GROW_DESIGN.md ZS78, 效果图 10)
 export interface WeekSearch { n: number; top1: number; top3: number }
 export interface WeekModel { eval_id: number; n: number; right: number; choose: number; none: number; wrong: number; failed: number; lost: number }
-export interface WeekLearnt { id: number; kind: LearnKind; phrase: string; status: LearnStatus; entries: Ref[] }
+export interface WeekLearnt { id: number; kind: LearnKind; phrase: string; status: LearnStatus | 'gone'; entries: Ref[] }
 export interface WeekLost { side: Side; lang: string; q: string; want: Ref[]; top: Ref[]; culprits: WeekLearnt[] }
 export type WeekWorse = 'top1' | 'top3' | 'lost' | 'model_right' | 'model_wrong' | 'model_lost'
 export interface WeekCheck {
-  search: WeekSearch; before?: WeekSearch; lost: WeekLost[]; lost_n: number
-  model?: WeekModel; model_before?: WeekModel; model_why?: '' | 'no_model' | 'running' | 'failed'; worse: WeekWorse[]; fixes: number
+  // before, same: the week before's and this one's of the sentences both have; new: of those added since
+  search: WeekSearch; before?: WeekSearch; same?: WeekSearch; new?: WeekSearch; lost: WeekLost[]; lost_n: number
+  model?: WeekModel; model_before?: WeekModel; model_why?: '' | 'no_model' | 'running' | 'stopped' | 'errors' | 'failed'; worse: WeekWorse[]; fixes: number
 }
 export interface Weekly { id: number; day: string; started_at: string; ended_at: string | null; check: WeekCheck; frozen: boolean; resumed_at: string | null; resumed_by: string }
 export interface LearnRun { id: number; day: string; started_at: string; ended_at: string | null; counts: Record<string, number>; held: Record<string, number> }
@@ -101,7 +102,7 @@ export interface LearnedOf extends Learned {
 // the entry the phrase leads to already
 export const LEARN_WHYS = ['week', 'against', 'suspect', 'devices', 'stores', 'people', 'empty', 'veiled', 'link', 'digits', 'little', 'long', 'name',
   'banned', 'sensitive', 'regress', 'no_model', 'model_no', 'model_unsure', 'model_failed', 'limit', 'admin', 'bad', 'faded', 'gone',
-  'money', 'same', 'write_failed', 'write_dropped', 'unused', 'trial_bad', 'trial_worse', 'trial_few', 'tip_paused', 'tip_done']
+  'money', 'same', 'write_failed', 'write_dropped', 'unused', 'trial_bad', 'trial_worse', 'trial_few', 'tip_paused', 'tip_done', 'frozen']
 export const learnWhy = (w: string) => LEARN_WHYS.includes(w) ? w : 'conflict'
 export interface Word { id: number; side: Side; entry: string; title: string; lang: string; word: string; by: string; created_at: string
   // src: the platform's, or learned (第二批), the thing it was learned as
@@ -306,7 +307,7 @@ extend({
   'ad.fh.l.by': ['{u} 改过 · {d}', 'Changed by {u} · {d}'],
   'ad.fh.l.withdraw': ['撤回', 'Withdraw'], 'ad.fh.l.lock': ['锁住（以后不自动撤回）', 'Lock (never withdrawn by itself)'], 'ad.fh.l.unlock': ['解锁', 'Unlock'],
   'ad.fh.l.restore': ['恢复使用', 'Use it'], 'ad.fh.l.act_hint': ['撤回以后 90 天不再自动学', 'Withdrawn, it is not learned again for 90 days'],
-  'ad.fh.l.withdraw_q': ['撤回这一样？撤回以后 90 天不再自动学。', 'Withdraw it? It is not learned again for 90 days.'],
+  'ad.fh.l.withdraw_q': ['撤回「{p}」？撤回以后 90 天不再自动学。', 'Withdraw “{p}”? It is not learned again for 90 days.'],
   'ad.fh.l.done.withdraw': ['撤回了', 'Withdrawn'], 'ad.fh.l.done.lock': ['锁住了', 'Locked'], 'ad.fh.l.done.unlock': ['解锁了', 'Unlocked'], 'ad.fh.l.done.restore': ['恢复使用了', 'In use'],
   'ad.fh.l.ran': ['学完了：学会 {n} 样，扣下 {h} 样。', 'Done: {n} learned, {h} held.'],
   'ad.fh.l.err.HELPER_WORD_TAKEN': ['没有恢复：这个说法现在已经是别的条目的叫法了。', 'Not restored: the phrase is another entry’s word now.'],
@@ -364,6 +365,7 @@ extend({
   'ad.fh.l.why.same': ['和「{e}」说的是同一件事', 'It says what “{e}” says'], 'ad.fh.l.why.same_any': ['和已有的一张卡说的是同一件事', 'It says what another card says'],
   'ad.fh.l.why.write_failed': ['写的时候出错', 'Writing it failed'], 'ad.fh.l.why.write_dropped': ['写的那句话没过关', 'What was written did not pass'],
   'ad.fh.l.why.unused': ['14 天没人点“用上”', 'Nobody pressed “Use it” in 14 days'],
+  'ad.fh.l.why.frozen': ['做好的时候自动学停着，继续学以后会再来', 'The learning was stopped when it was ready: it comes again once it goes on'],
   'ad.fh.l.why.trial_bad': ['试用时 A 有两次不好', 'Two bad ones of A in its trial'], 'ad.fh.l.why.trial_worse': ['试用时找到率比照旧的低', 'Found less often than before in its trial'],
   'ad.fh.l.why.trial_few': ['试了两轮问的人还是太少', 'Too few asked in two rounds of trial'],
   // 第三批下 (docs/HELPER_GROW_DESIGN.md ZS61, ZS64, ZS78, ZS79)
@@ -377,12 +379,12 @@ extend({
   'ad.fh.l.why.tip_paused': ['显示了很多次没人理，自动暂停了', 'Shown often and heard by nobody: paused by itself'],
   'ad.fh.l.why.tip_done': ['用了 30 天，那一页不再常问它，自动收起', 'In use 30 days, and its page no longer asks for it much: put away'],
   'ad.fh.e.auto': ['每周一体检', 'Weekly check'],
-  'ad.fh.g.k.sure': ['本地直接答', 'Answered at once'], 'ad.fh.g.k.model': ['问模型', 'Model asked'], 'ad.fh.g.k.cost': ['花了（上周 / 前一周）', 'Cost (last week / before)'],
+  'ad.fh.g.k.sure': ['本地直接答', 'Answered at once'], 'ad.fh.g.k.model': ['问模型', 'Model asked'], 'ad.fh.g.k.card': ['试用的答案答了', 'Answered by one in trial'], 'ad.fh.g.k.cost': ['花了（上周 / 前一周）', 'Cost (last week / before)'],
   'ad.fh.g.k.learned': ['学会', 'Learned'], 'ad.fh.g.k.promoted': ['转正', 'Everyone’s now'], 'ad.fh.g.k.withdrawn': ['撤回', 'Taken back'], 'ad.fh.g.k.held': ['扣下', 'Held'],
   'ad.fh.g.top_wishes': ['想要的功能前 5 条', 'The 5 most wanted'], 'ad.fh.g.fixes_new': ['改进单这周新多出来的', 'New on the list this week'], 'ad.fh.g.check': ['体检', 'The check'],
   // 每周一体检 (ZS78, 效果图 10)
   'ad.fh.wk.title': ['每周一体检', 'The weekly check'], 'ad.fh.wk.run': ['立刻体检一次', 'Check now'],
-  'ad.fh.wk.hint': ['每周一马尼拉时间 04:00 自动跑：本地搜索跑一遍代码里的测试句和活的测试句，模型评测也自动跑一次（花的钱记在评测里，不占每天的预算），和上周比。任何一项差 2 个点以上，或者上周对的这周有 5 句以上不对了，自动学就先停一停：已经学会的照常用，夜里不学新的，等平台点“看过了，继续学”。',
+  'ad.fh.wk.hint': ['每周一马尼拉时间 04:00 自动跑：本地搜索跑一遍代码里的测试句和活的测试句，模型评测也自动跑一次（花的钱记在评测里，不占每天的预算），和上周比（只比两周都有的句子）。任何一项差 2 个点以上，或者上周对的这周有 5 句以上不对了，自动学就先停一停：已经学会的照常用，夜里不学新的，等平台点“看过了，继续学”。',
     'Each Monday at 04:00 Manila: the server’s search on the code’s test sentences and the live ones, and the model’s evaluation by itself (its cost the evaluation’s, not the day’s budget), against the week before. Two points worse in anything, or five that were right and are not, and the learning stops for a while: what it learned stays in use, nothing new is learned by night, until the platform says to go on.'],
   'ad.fh.wk.none': ['还没体检过。', 'Not checked yet.'],
   'ad.fh.wk.when': ['{d} 那一周（{at}）', 'The week of {d} ({at})'], 'ad.fh.wk.n': ['· {n} 句测试句', '· {n} test sentences'],
@@ -390,8 +392,12 @@ extend({
   'ad.fh.wk.k.top1': ['本地搜索第一条就对', 'Search: the first right'], 'ad.fh.wk.k.top3': ['本地搜索前 3 条里有', 'Search: in the first three'],
   'ad.fh.wk.k.model_right': ['模型答对（含选项里有）', 'Model right (or among its choices)'], 'ad.fh.wk.k.model_wrong': ['模型答错', 'Model wrong'],
   'ad.fh.wk.model_why.no_model': ['现在不问模型，模型评测没跑。', 'No model is asked now: no evaluation.'],
-  'ad.fh.wk.model_why.running': ['已经有一次评测在跑，这周的模型评测没跑。', 'An evaluation was running: none this week.'],
-  'ad.fh.wk.model_why.failed': ['模型评测没跑完。', 'The evaluation did not finish.'],
+  'ad.fh.wk.new': ['· 新加的 {n} 句不拿来比，其中 {k} 句搜得到', '· {n} added since are not compared, {k} of them found'],
+  'ad.fh.wk.model_failed': ['模型有 {n} 句没答上来（出错），不算对也不算错。', 'The model gave no answer to {n} (errors): neither right nor wrong.'],
+  'ad.fh.wk.model_why.running': ['体检时已经有一次评测在跑，等它跑完会自动再跑。', 'Another evaluation was running: it runs by itself after that.'],
+  'ad.fh.wk.model_why.stopped': ['模型评测跑到一半被重启打断了，会自动再跑（一周最多 3 次）。', 'The evaluation was cut off by a restart: it runs again by itself (three times a week at most).'],
+  'ad.fh.wk.model_why.errors': ['模型评测有五分之一以上没答上来（多半是模型服务出故障），这次不算；过一小时自动再跑（一周最多 3 次）。', 'More than one in five got no answer (the model’s service was down, most likely), so it does not count: it runs again in an hour (three times a week at most).'],
+  'ad.fh.wk.model_why.failed': ['模型评测没跑完，会自动再跑（一周最多 3 次）。', 'The evaluation did not finish: it runs again by itself (three times a week at most).'],
   'ad.fh.wk.first': ['第一次体检，下周开始和上周比。', 'The first check: compared from next week.'],
   'ad.fh.wk.fine': ['和上周比没有变差。', 'No worse than the week before.'], 'ad.fh.wk.fine_short': ['没有变差', 'No worse'],
   'ad.fh.wk.worse': ['比上周差：{w}', 'Worse than the week before: {w}'],
@@ -400,6 +406,7 @@ extend({
   'ad.fh.wk.w.model_right': ['模型答对的少了', 'the model right less often'], 'ad.fh.wk.w.model_wrong': ['模型答错的多了', 'the model wrong more often'],
   'ad.fh.wk.w.model_lost': ['上周模型答对的有 5 句以上答错了', 'five or more the model had right are not'],
   'ad.fh.wk.frozen': ['自动学先停一停了：{w}。已经学会的照常用，夜里不学新的。看看下面体检里是哪几句。', 'The learning stopped for a while: {w}. What it learned stays in use; nothing new is learned by night. See which sentences in the check below.'],
+  'ad.fh.wk.frozen_any': ['自动学先停一停了。已经学会的照常用，夜里不学新的。', 'The learning stopped for a while. What it learned stays in use; nothing new is learned by night.'],
   'ad.fh.wk.resume': ['看过了，继续学', 'Seen it, go on learning'],
   'ad.fh.wk.lost': ['上周搜得到、这周搜不到的（{n} 句）', 'Found the week before, not now ({n})'],
   'ad.fh.wk.want': ['应该是：{w}', 'Should be: {w}'], 'ad.fh.wk.top': ['· 现在前 3 条：{w}', '· the first three now: {w}'],
@@ -458,6 +465,7 @@ extend({
   'ad.fh.tips_off': ['小河马的提示关着。', 'The hippo’s tips are off.'],
   // 概况
   'ad.fh.c.asks': ['提问', 'Questions'], 'ad.fh.c.sure': ['直接打开', 'Opened at once'], 'ad.fh.c.model': ['问了模型', 'Model answered'],
+  'ad.fh.c.card': ['试用的答案', 'An answer in trial'],
   'ad.fh.c.local': ['只按关键词', 'Words only'], 'ad.fh.c.none': ['没找到', 'Nothing found'], 'ad.fh.c.found': ['找到率', 'Found'],
   'ad.fh.c.clicked': ['点了带我去', 'Took me there'], 'ad.fh.c.support': ['转人工', 'To a person'], 'ad.fh.c.votes': ['👍 / 👎', '👍 / 👎'],
   'ad.fh.c.cost': ['模型花费', 'Model cost'], 'ad.fh.c.budget': ['每天预算 ${v}', 'Budget ${v} a day'],
@@ -552,3 +560,9 @@ extend({
   'ad.fh.h.new': ['加一个节日', 'Add a holiday'], 'ad.fh.h.days_hint': ['每年同一天写 MM-DD（12-25），农历这种每年不同的写日期（2027-02-06），逗号隔开', 'Every year MM-DD (12-25); ones that move as dates (2027-02-06); commas between'],
   'ad.fh.h.hat.santa': ['圣诞帽', 'Santa hat'], 'ad.fh.h.hat.party': ['派对帽', 'Party hat'],
 })
+
+// copyText: to the clipboard; false where the browser does not let it, or
+// has none (a page opened by http on the local network: review 1184f67 F31-19)
+export const copyText = async (s: string) => {
+  try { await navigator.clipboard.writeText(s); return true } catch { return false }
+}

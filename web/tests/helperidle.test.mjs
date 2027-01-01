@@ -9,7 +9,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { DAY, dozing, ended, fresh, fresh0, heard, holidayOf, isNews, limitsOf, localDay, looking, may, MIN, news, night, pick, said, stopped, unheard, WEEK } from '../src/help/idle.ts'
-import { pageRe, quietPage } from '../src/help/quiet.ts'
+import { pageIs, pageRe, quietPage, shortRoute } from '../src/help/quiet.ts'
 
 const T0 = Date.UTC(2026, 11, 25, 3, 0, 0)
 const LIM = { on: true, idle: 30, gap: 5, day: 5 }
@@ -33,6 +33,19 @@ test('quiet pages and the pages of tips', () => {
   assert.ok(!pageRe('/o/:token').test('/o/k3J9/append'))
   assert.ok(pageRe('/merchant/menu').test('/merchant/menu/'))
   assert.ok(!pageRe('/merchant/menu').test('/merchant/menus'))
+  // a part of the address that may be left out, there and not (review 1184f67 B57d-30)
+  assert.ok(pageRe('/me/store-credit/:bid?').test('/me/store-credit'))
+  assert.ok(pageRe('/me/store-credit/:bid?').test('/me/store-credit/7'))
+  assert.ok(!pageRe('/me/store-credit/:bid?').test('/me/store-credit/7/x'))
+  assert.equal(shortRoute('/homes/:tab(sale|biz)?'), '/homes/:tab?')
+  assert.equal(shortRoute('/homes/:code((?:H|B)\\w{6})'), '/homes/:code')
+  assert.equal(shortRoute('/mall/:cc([a-z]{2})/:city?'), '/mall/:cc/:city?')
+  // by the route one is on: a home's own page is not the list with a tab
+  assert.ok(pageIs('/homes/:tab?', '/homes', '/homes/:tab(sale|biz)?'))
+  assert.ok(!pageIs('/homes/:tab?', '/homes/H123456', '/homes/:code(H\\w+)'))
+  assert.ok(pageIs('/homes/:code', '/homes/H123456', '/homes/:code(H\\w+)'))
+  assert.ok(pageIs('/o/:token', '/o/k3J9'), 'the route not known: as the address fits')
+  assert.ok(pageIs('/merchant/menu', '/merchant/menu/', '/merchant/menu'))
   assert.equal(night(22), true); assert.equal(night(7), true); assert.equal(night(8), false); assert.equal(night(21), false)
   assert.equal(localDay(new Date(2026, 0, 5, 23, 59)), '2026-01-05')
 })

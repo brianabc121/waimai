@@ -1,6 +1,7 @@
 package help
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -73,14 +74,16 @@ var (
 // AutoTipMax is the most a tip says in Chinese (ZS41: 40 characters).
 const AutoTipMax = 40
 
-// AutoTipText is what the tip about an entry says in every language, and
-// false when even the short pattern is too long in Chinese.
-func AutoTipText(e *Entry) (Text, bool) {
+// AutoTipText is what the tip about an entry says on a page in every
+// language, and false when even the short pattern is too long in Chinese. On
+// the entry's own page it does not say where that is: who hears it is there
+// (review 1184f67 B57d-37).
+func AutoTipText(e *Entry, page string) (Text, bool) {
 	if e == nil {
 		return nil, false
 	}
 	pat := autoTipSay
-	if WhereOf(e, "zh") == "" || utf8.RuneCountInString(fillTip(autoTipSay["zh"], e, "zh")) > AutoTipMax {
+	if WhereOf(e, "zh") == "" || e.IsAt(page) || utf8.RuneCountInString(fillTip(autoTipSay["zh"], e, "zh")) > AutoTipMax {
 		pat = autoTipGo
 	}
 	if utf8.RuneCountInString(fillTip(pat["zh"], e, "zh")) > AutoTipMax {
@@ -93,6 +96,28 @@ func AutoTipText(e *Entry) (Text, bool) {
 		}
 	}
 	return out, out["zh"] != "" && out["en"] != ""
+}
+
+// IsAt: a page, as it is kept (/merchant/orders, /o/:token), is the entry's
+// own.
+func (e *Entry) IsAt(page string) bool {
+	own, _, _ := strings.Cut(e.Page, "?")
+	return page != "" && (own == page || e.Route != "" && Short(e.Route) == page)
+}
+
+// TipAbout: a tip of the files or of the platform's own says an entry on a
+// page already, or on every page of the side; paused by the platform too: it
+// did not want it said there (review 1184f67 B57d-38). Not one whose days
+// are over on the day.
+func TipAbout(o *Overlay, side, page, entry, day string) bool {
+	about := func(t Tip) bool {
+		return t.Go == entry && (t.Page == "" || t.Page == page || Short(t.Page) == page) && (t.Until == "" || t.Until >= day)
+	}
+	ts, err := TipsOf(side)
+	if err == nil && slices.ContainsFunc(ts, about) {
+		return true
+	}
+	return o != nil && slices.ContainsFunc(o.Tips[side], func(t Tip) bool { return AutoTipN(t.ID) == 0 && about(t) })
 }
 
 func fillTip(p string, e *Entry, lang string) string {

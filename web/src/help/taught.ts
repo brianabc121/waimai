@@ -27,8 +27,13 @@ export const lastOf = (e: Entry) => e.steps?.length ? e.steps[e.steps.length - 1
 // several entries end on (保存) needs an earlier step of the one meant
 // touched before (touched: every name pressed since nothing was found); the
 // one with the most of them, none when two are as likely.
+// A place only one entry of them all ends on is that one's wherever it is: a
+// customer's 取消订单 starts on 我的订单 and ends on the order's own page
+// (review 1184f67 F31-3).
 export function reached(entries: Entry[], names: string[], touched: Set<string>, path: string): Entry | null {
-  const here = entries.filter(e => e.steps?.length && (!e.page || e.page === path))
+  const all = entries.filter(e => e.steps?.length)
+  const only = (e: Entry) => all.filter(x => lastOf(x) === lastOf(e)).length === 1
+  const here = all.filter(e => !e.page || e.page === path || names.includes(lastOf(e)) && only(e))
   const ends = here.filter(e => names.includes(lastOf(e)))
   if (!ends.length) return null
   const shared = (e: Entry) => here.filter(x => lastOf(x) === lastOf(e)).length > 1

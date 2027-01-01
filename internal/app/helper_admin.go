@@ -32,6 +32,9 @@ type helperPlatform struct {
 	v  int64
 	ov *help.Overlay
 	at time.Time
+	// failed: when it could not be read last: everybody asking waited for a
+	// read of their own, one after the other (review 1184f67 B57a-4)
+	failed time.Time
 	// the experience the model is given (helper_exp.go), read once in a while
 	expMu sync.Mutex
 	exp   map[string][]helperExp
@@ -50,7 +53,7 @@ func (a *App) helperOverlay(ctx context.Context) *help.Overlay {
 	p := a.helper
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.ov != nil && time.Since(p.at) < helperLook {
+	if p.ov != nil && time.Since(p.at) < helperLook || time.Since(p.failed) < helperLook {
 		return p.ov
 	}
 	// read for everybody, not for the request that happens to come first: it
@@ -59,6 +62,7 @@ func (a *App) helperOverlay(ctx context.Context) *help.Overlay {
 	defer cancel()
 	var v int64
 	if err := a.DB.QueryRow(ctx, `SELECT v FROM helper_platform WHERE id = 1`).Scan(&v); err != nil {
+		p.failed = time.Now()
 		return p.ov
 	}
 	at := time.Now()
@@ -68,7 +72,8 @@ func (a *App) helperOverlay(ctx context.Context) *help.Overlay {
 	}
 	ov, err := a.readHelperOverlay(ctx)
 	if err != nil {
-		return p.ov // read again at the next ask
+		p.failed = time.Now()
+		return p.ov // read again in a while, or once something is saved
 	}
 	ov.Version = strconv.FormatInt(v, 10)
 	p.v, p.ov, p.at = v, ov, at
@@ -95,7 +100,7 @@ func (a *App) helperCommit(ctx context.Context, tx pgx.Tx) error {
 // helperStale: this process reads what the platform added at the next ask.
 func (a *App) helperStale() {
 	a.helper.mu.Lock()
-	a.helper.at = time.Time{}
+	a.helper.at, a.helper.failed = time.Time{}, time.Time{}
 	a.helper.mu.Unlock()
 }
 
@@ -230,10 +235,12 @@ func (a *App) helperEntry(ctx context.Context, side, id string) *help.Entry {
 type HelperCounts struct {
 	Asks int `json:"asks"`
 	// Sure: the browser's first hit answered it and opened at once; Model:
-	// the model answered; Local: the model was not asked (off, the limit,
+	// the model answered; Card: an answer the helper wrote, in trial, did
+	// (review 1184f67 B57a-10); Local: the model was not asked (off, the limit,
 	// the budget, it failed or what it said was dropped)
 	Sure  int `json:"sure"`
 	Model int `json:"model"`
+	Card  int `json:"card"`
 	Local int `json:"local"`
 	// None: the model found nothing among the candidates; Choose: it asked
 	// "你想做哪个？"
@@ -251,6 +258,7 @@ func (c *HelperCounts) add(o HelperCounts) {
 	c.Asks += o.Asks
 	c.Sure += o.Sure
 	c.Model += o.Model
+	c.Card += o.Card
 	c.Local += o.Local
 	c.None += o.None
 	c.Choose += o.Choose
@@ -302,7 +310,7 @@ func (a *App) HelperOverview(ctx context.Context, days int) (*HelperOverview, er
 	days = helperDays(days)
 	rows, err := a.DB.Query(ctx, `SELECT side, lang, local_why,
 			CASE WHEN created_at >= current_date THEN 1 WHEN created_at >= current_date - 6 THEN 7 ELSE 30 END,
-			count(*), count(*) FILTER (WHERE local_why = 'sure'), count(*) FILTER (WHERE via = 'model'),
+			count(*), count(*) FILTER (WHERE local_why = 'sure'), count(*) FILTER (WHERE via = 'model'), count(*) FILTER (WHERE via = 'card'),
 			count(*) FILTER (WHERE via = 'local' AND local_why IN ('off', 'limit', 'budget', 'failed', 'dropped')),
 			count(*) FILTER (WHERE kind = 'none'), count(*) FILTER (WHERE kind = 'choose'),
 			count(*) FILTER (WHERE result IN ('clicked', 'found')), count(*) FILTER (WHERE result = 'found'),
@@ -318,7 +326,7 @@ func (a *App) HelperOverview(ctx context.Context, days int) (*HelperOverview, er
 		var side, lang, why string
 		var bucket int
 		var c HelperCounts
-		if err := rows.Scan(&side, &lang, &why, &bucket, &c.Asks, &c.Sure, &c.Model, &c.Local, &c.None, &c.Choose, &c.Clicked, &c.Found, &c.Support, &c.Up, &c.Down); err != nil {
+		if err := rows.Scan(&side, &lang, &why, &bucket, &c.Asks, &c.Sure, &c.Model, &c.Card, &c.Local, &c.None, &c.Choose, &c.Clicked, &c.Found, &c.Support, &c.Up, &c.Down); err != nil {
 			return nil, err
 		}
 		for i := range out.Periods {
@@ -361,11 +369,12 @@ func (a *App) HelperOverview(ctx context.Context, days int) (*HelperOverview, er
 		})
 	}
 	// the people's questions, as the day's budget counts them
-	// (helperSpentToday): an evaluation says what it cost on its own page
+	// (helperSpentToday): an evaluation says what it cost on its own page, the
+	// night's learning in the weekly report
 	var c1, c7, c30 float64
 	if err := a.DB.QueryRow(ctx, `SELECT COALESCE(sum(cost_usd) FILTER (WHERE created_at >= current_date), 0)::float8,
 			COALESCE(sum(cost_usd) FILTER (WHERE created_at >= current_date - 6), 0)::float8, COALESCE(sum(cost_usd), 0)::float8
-		FROM ai_calls WHERE feature = 'helper' AND ref_kind <> 'helper_eval' AND created_at >= current_date - 29`).Scan(&c1, &c7, &c30); err != nil {
+		FROM ai_calls WHERE feature = 'helper' AND `+helperPeoplesCalls+` AND created_at >= current_date - 29`).Scan(&c1, &c7, &c30); err != nil {
 		return nil, err
 	}
 	out.Periods[0].CostUSD, out.Periods[1].CostUSD, out.Periods[2].CostUSD = c1, c7, c30
@@ -1176,17 +1185,25 @@ func (a *App) helperFill(ctx context.Context, before []map[string]string, made [
 	return out
 }
 
-// HelperSaveCard writes a card (id 0) or changes one.
-func (a *App) HelperSaveCard(ctx context.Context, by, id int64, in HelperCardIn) (*HelperCard, error) {
+// helperCardReady is a card checked and translated, to be put in a
+// transaction (helperCardPut).
+type helperCardReady struct {
+	in      HelperCardIn
+	made    []string
+	learned int64
+}
+
+// helperCardReady checks a card to write (id 0) or to change, and fills its
+// languages: before the transaction, a translation may take 20 seconds.
+func (a *App) helperCardReady(ctx context.Context, id int64, in HelperCardIn) (*helperCardReady, error) {
 	if err := cleanCard(&in); err != nil {
 		return nil, err
 	}
-	var made []string
+	c := &helperCardReady{}
 	var before []map[string]string
-	var learned int64
 	if id != 0 {
 		was := [2]map[string]string{}
-		err := a.DB.QueryRow(ctx, `SELECT title, say, made, COALESCE(learned_id, 0) FROM helper_cards WHERE id=$1 AND side=$2`, id, in.Side).Scan(&was[0], &was[1], &made, &learned)
+		err := a.DB.QueryRow(ctx, `SELECT title, say, made, COALESCE(learned_id, 0) FROM helper_cards WHERE id=$1 AND side=$2`, id, in.Side).Scan(&was[0], &was[1], &c.made, &c.learned)
 		if isNoRows(err) {
 			return nil, ErrNotFound
 		}
@@ -1195,50 +1212,70 @@ func (a *App) HelperSaveCard(ctx context.Context, by, id int64, in HelperCardIn)
 		}
 		before = was[:]
 	}
-	made = a.helperFill(ctx, before, made, helperText{"title", in.Title, helperMaxTitleOther}, helperText{"say", in.Say, helperMaxSayOther})
+	c.made = a.helperFill(ctx, before, c.made, helperText{"title", in.Title, helperMaxTitleOther}, helperText{"say", in.Say, helperMaxSayOther})
+	c.in = in
+	return c, nil
+}
+
+// helperCardPut writes a card that is ready (id 0), or changes one, and
+// answers its id.
+func (a *App) helperCardPut(ctx context.Context, tx pgx.Tx, by, id int64, c *helperCardReady) (int64, error) {
+	in := c.in
 	title, _ := json.Marshal(in.Title)
 	say, _ := json.Marshal(in.Say)
 	words, _ := json.Marshal(in.Words)
-	tx, err := a.DB.Begin(ctx)
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Rollback(ctx)
 	if id == 0 {
-		err = tx.QueryRow(ctx, `INSERT INTO helper_cards (side, kind, title, say, words, related, kinds, by_admin, made) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
-			in.Side, in.Kind, title, say, words, in.Related, in.Kinds, nullID(by), made).Scan(&id)
+		if err := tx.QueryRow(ctx, `INSERT INTO helper_cards (side, kind, title, say, words, related, kinds, by_admin, made) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+			in.Side, in.Kind, title, say, words, in.Related, in.Kinds, nullID(by), c.made).Scan(&id); err != nil {
+			return 0, err
+		}
 	} else {
 		// a card keeps its side: its id is in people's browsers by it. One the
 		// helper wrote that the platform changes is the platform's from now
 		// on, and what it was learned as is done (docs/HELPER_GROW_DESIGN.md ZS59)
-		var tag interface{ RowsAffected() int64 }
-		tag, err = tx.Exec(ctx, `UPDATE helper_cards SET kind=$3, title=$4, say=$5, words=$6, related=$7, kinds=$8, by_admin=$9, made=$10, src='admin', learned_id=NULL,
-			updated_at=now() WHERE id=$1 AND side=$2`, id, in.Side, in.Kind, title, say, words, in.Related, in.Kinds, nullID(by), made)
-		if err == nil && tag.RowsAffected() == 0 {
-			err = ErrNotFound
+		tag, err := tx.Exec(ctx, `UPDATE helper_cards SET kind=$3, title=$4, say=$5, words=$6, related=$7, kinds=$8, by_admin=$9, made=$10, src='admin', learned_id=NULL,
+			updated_at=now() WHERE id=$1 AND side=$2`, id, in.Side, in.Kind, title, say, words, in.Related, in.Kinds, nullID(by), c.made)
+		if err != nil {
+			return 0, err
 		}
-		if err == nil && learned > 0 {
-			_, err = tx.Exec(ctx, `UPDATE helper_learned SET status='merged', why='admin', locked=false, trial_until=NULL, wait_until=NULL, by_admin=$2, updated_at=now()
-				WHERE id=$1`, learned, nullID(by))
+		if tag.RowsAffected() == 0 {
+			return 0, ErrNotFound
 		}
-	}
-	if err != nil {
-		return nil, err
+		if c.learned > 0 {
+			if _, err := tx.Exec(ctx, `UPDATE helper_learned SET status='merged', why='admin', locked=false, trial_until=NULL, wait_until=NULL, by_admin=$2, updated_at=now()
+				WHERE id=$1`, c.learned, nullID(by)); err != nil {
+				return 0, err
+			}
+		}
 	}
 	var to []string
 	if in.Kind == "answer" {
 		to = in.Related
 	}
 	if err := helperHandled(ctx, tx, in.Asks, "card", to); err != nil {
+		return 0, err
+	}
+	return id, a.helperSaved(ctx, tx)
+}
+
+// HelperSaveCard writes a card (id 0) or changes one.
+func (a *App) HelperSaveCard(ctx context.Context, by, id int64, in HelperCardIn) (*HelperCard, error) {
+	ready, err := a.helperCardReady(ctx, id, in)
+	if err != nil {
 		return nil, err
 	}
-	if err := a.helperSaved(ctx, tx); err != nil {
+	tx, err := a.DB.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	if id, err = a.helperCardPut(ctx, tx, by, id, ready); err != nil {
 		return nil, err
 	}
 	if err := a.helperCommit(ctx, tx); err != nil {
 		return nil, err
 	}
-	cards, err := a.helperCards(ctx, in.Side)
+	cards, err := a.helperCards(ctx, ready.in.Side)
 	if err != nil {
 		return nil, err
 	}
@@ -1270,6 +1307,12 @@ func (a *App) HelperDropCard(ctx context.Context, by, id int64) error {
 		return err
 	}
 	defer tx.Rollback(ctx)
+	// a thing people want that it said 没有 of is new again: it stayed marked
+	// so without a card, and nobody was told it is noted any more (review
+	// 1184f67 B57a-12)
+	if _, err := tx.Exec(ctx, `UPDATE helper_wishes SET status = 'new', card_id = NULL, updated_at = now() WHERE card_id = $1 AND status = 'none_card'`, id); err != nil {
+		return err
+	}
 	tag, err := tx.Exec(ctx, `DELETE FROM helper_cards WHERE id = $1`, id)
 	if err != nil {
 		return err

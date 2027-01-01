@@ -21,12 +21,14 @@ import (
 type HelperGrowWeek struct {
 	Week string `json:"week"`
 	// Asks, Sure (the browser opened its card at once), Found (带我去 walked
-	// to its end), Model (the model was asked), Missed (not found, as the
-	// 没找到的问题 tab has them)
+	// to its end), Model (the model was asked), Card (an answer the helper
+	// wrote, in trial, was given), Missed (not found, as the 没找到的问题 tab
+	// has them)
 	Asks   int `json:"asks"`
 	Sure   int `json:"sure"`
 	Found  int `json:"found"`
 	Model  int `json:"model"`
+	Card   int `json:"card"`
 	Missed int `json:"missed"`
 	// "刚才问的是这个吗？" of the questions and of the look-ups
 	TaughtYes  int `json:"taught_yes"`
@@ -78,10 +80,13 @@ type HelperGrow struct {
 	LearnAt  string          `json:"learn_at"`
 	LastRun  *HelperLearnRun `json:"last_run"`
 	// the weekly check (ZS78): the last, and whether the learning stopped
-	// for a while (until the platform's 看过了，继续学); the report's (ZS79)
-	// wishes most wanted and how many the week's list put down new
+	// for a while (until the platform's 看过了，继续学), and what came out worse
+	// in the checks that stopped it: the last one may have been fine (review
+	// 1184f67 F31-18); the report's (ZS79) wishes most wanted and how many the
+	// week's list put down new
 	Weekly    *HelperWeekly `json:"weekly"`
 	Frozen    bool          `json:"frozen"`
+	FrozenWhy []string      `json:"frozen_why"`
 	TopWishes []*HelperWish `json:"top_wishes"`
 	FixesNew  int           `json:"fixes_new"`
 }
@@ -133,12 +138,12 @@ func (a *App) HelperGrowOf(ctx context.Context, side string) (*HelperGrow, error
 		return rows.Err()
 	}
 	if err := each(`SELECT date_trunc('week', created_at AT TIME ZONE 'Asia/Manila')::date, count(*), count(*) FILTER (WHERE local_why = 'sure'),
-			count(*) FILTER (WHERE result = 'found'), count(*) FILTER (WHERE via = 'model'), count(*) FILTER (WHERE `+helperMissed+`),
+			count(*) FILTER (WHERE result = 'found'), count(*) FILTER (WHERE via = 'model'), count(*) FILTER (WHERE via = 'card'), count(*) FILTER (WHERE `+helperMissed+`),
 			count(*) FILTER (WHERE taught = 'yes'), count(*) FILTER (WHERE taught = 'no'), count(*) FILTER (WHERE taught = 'seen'),
 			count(*) FILTER (WHERE wrong <> ''), count(*) FILTER (WHERE support_as <> '')
 		FROM helper_asks WHERE created_at >= $1 AND ($2 = '' OR side = $2) GROUP BY 1`,
 		func(w *HelperGrowWeek) []any {
-			return []any{&w.Asks, &w.Sure, &w.Found, &w.Model, &w.Missed, &w.TaughtYes, &w.TaughtNo, &w.TaughtSeen, &w.Wrong, &w.Support}
+			return []any{&w.Asks, &w.Sure, &w.Found, &w.Model, &w.Card, &w.Missed, &w.TaughtYes, &w.TaughtNo, &w.TaughtSeen, &w.Wrong, &w.Support}
 		}); err != nil {
 		return nil, err
 	}
@@ -265,7 +270,7 @@ func (a *App) HelperGrowOf(ctx context.Context, side string) (*HelperGrow, error
 	if out.Weekly, err = a.helperLastWeekly(ctx); err != nil {
 		return nil, err
 	}
-	if out.Frozen, err = a.helperFrozen(ctx); err != nil {
+	if out.Frozen, out.FrozenWhy, err = a.helperFrozenFor(ctx); err != nil {
 		return nil, err
 	}
 	wishes, err := a.HelperWishesOf(ctx, side, "")

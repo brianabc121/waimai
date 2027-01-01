@@ -9,7 +9,7 @@
 import { computed, ref, watch } from 'vue'
 import { get, post } from '../../api'
 import { t } from '../../i18n'
-import { FIX_KINDS, fixesMarkdown, type Fix, type Side } from './helperAdmin'
+import { copyText, FIX_KINDS, fixesMarkdown, type Fix, type Side } from './helperAdmin'
 
 const props = defineProps<{ side: Side | '' }>()
 const list = ref<Fix[] | null>(null), error = ref(''), busy = ref(false), note = ref(''), text = ref('')
@@ -36,7 +36,7 @@ async function act(f: Fix, a: 'done' | 'ignored' | 'new') {
 }
 async function copy() {
   text.value = fixesMarkdown(open.value)
-  const copied = await navigator.clipboard.writeText(text.value).then(() => true, () => false)
+  const copied = await copyText(text.value)
   note.value = t(copied ? 'ad.fh.fx.copied' : 'ad.fh.fx.not_copied', { n: open.value.length })
 }
 const d = (f: Fix, k: string) => String(f.detail[k] ?? '')

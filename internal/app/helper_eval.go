@@ -13,6 +13,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/brianabc121/waimai/internal/help"
 )
 
@@ -105,11 +107,25 @@ func scanHelperEval(r interface{ Scan(...any) error }, e *HelperEval, more ...an
 		&e.Right, &e.Choose, &e.None, &e.Wrong, &e.Failed, &e.Error, &e.CreatedAt, &e.FinishedAt, &e.CostUSD, &e.Calls, &e.Auto}, more...)...)
 }
 
-// helperEvalCut marks the runs cut off by a restart as failed.
+// helperEvalCut marks the runs cut off by a restart as failed, and tells the
+// weekly check one of them was for: it waited for its end for ever, and said
+// nothing came out worse (review 1184f67 B57d-18).
 func (a *App) helperEvalCut(ctx context.Context) error {
-	_, err := a.DB.Exec(ctx, `UPDATE helper_evals SET status = 'failed', error = 'stopped', finished_at = now()
-		WHERE status = 'running' AND created_at < now() - $1::interval`, helperEvalStale.String())
-	return err
+	rows, err := a.DB.Query(ctx, `UPDATE helper_evals SET status = 'failed', error = 'stopped', finished_at = now()
+		WHERE status = 'running' AND created_at < now() - $1::interval RETURNING id`, helperEvalStale.String())
+	if err != nil {
+		return err
+	}
+	cut, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		return err
+	}
+	for _, id := range cut {
+		if err := a.helperEvalWeekly(ctx, id); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // HelperEvalsOf is the evaluation's page.
@@ -222,10 +238,18 @@ func (a *App) helperStartEval(ctx context.Context, by, weekly int64) (*HelperEva
 	if ov != nil {
 		pv, _ = strconv.ParseInt(ov.Version, 10, 64)
 	}
+	// the run and the weekly check it is for are written together: one that
+	// began and was not its check's ran on with nobody waiting for it (review
+	// 1184f67 B57a-6)
+	tx, err := a.DB.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
 	var id int64
 	// one at a time: helper_evals_running says no to a second, begun in the
 	// same moment too (B57b-4)
-	err = a.DB.QueryRow(ctx, `INSERT INTO helper_evals (by_admin, model, catalog, platform_v, n, auto) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+	err = tx.QueryRow(ctx, `INSERT INTO helper_evals (by_admin, model, catalog, platform_v, n, auto) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
 		nullID(by), model, helperCatalogVersion(), pv, len(qs), weekly > 0).Scan(&id)
 	if isUnique(err, "helper_evals_running") {
 		return nil, errHelperEvalRunning
@@ -234,9 +258,12 @@ func (a *App) helperStartEval(ctx context.Context, by, weekly int64) (*HelperEva
 		return nil, err
 	}
 	if weekly > 0 {
-		if _, err := a.DB.Exec(ctx, `UPDATE helper_learn_runs SET eval_id = $2 WHERE id = $1`, weekly, id); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE helper_learn_runs SET eval_id = $2, eval_tries = eval_tries + 1 WHERE id = $1`, weekly, id); err != nil {
 			return nil, err
 		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
 	}
 	// its own context: the request's goes with the request
 	go a.runHelperEval(context.Background(), ov, id, by, model, step, qs)
@@ -339,7 +366,7 @@ func (a *App) runHelperEval(ctx context.Context, ov *help.Overlay, id, by int64,
 // platform's that points to one: that is how the platform mends a question,
 // and it counted against the helper (review bea0966 B57b-7).
 func evalWanted(ov *help.Overlay, r HelperEvalRow, x string) bool {
-	return slices.ContainsFunc(append(fileEntriesIn(ov, r.Side, x), x), func(e string) bool { return slices.Contains(r.Want, e) })
+	return slices.Contains(r.Want, x) || help.Question{Side: r.Side, Want: r.Want}.Wants(help.EntryIn(ov, r.Side, x))
 }
 
 // evalHelperQuestion asks one question as the helper would, with the

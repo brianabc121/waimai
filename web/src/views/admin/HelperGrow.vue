@@ -52,6 +52,7 @@ const report = computed<Line[]>(() => [
   line('found', w => rate(w.found, w.asks), true),
   line('sure', w => rate(w.sure, w.asks), true),
   line('model', w => w.model, false, -1),
+  line('card', w => w.card),
   line('missed', w => w.missed, false, -1),
   line('taught_yes', w => w.taught_yes),
   line('wrong', w => w.wrong, false, -1),
@@ -70,10 +71,18 @@ async function resume() {
   resuming.value = true
   try {
     await post('/admin/helper/learn/resume')
-    await load()
+    await changed()
   } catch (e) { error.value = (e as Error).message } finally { resuming.value = false }
 }
-const frozenWhy = computed(() => (g.value?.weekly?.check.worse ?? []).map(w => t('ad.fh.wk.w.' + w)).join('、'))
+const worseOf = (ws: string[] | undefined) => (ws ?? []).map(w => t('ad.fh.wk.w.' + w)).join('、')
+// what stopped it, of the check that did: the last one may be fine (review 1184f67 F31-18)
+const frozenWhy = computed(() => worseOf(g.value?.frozen_why))
+// something done on one card changes what the others show (F31-10)
+interface Card { load: () => Promise<void> }
+const learned = ref<Card | null>(null), wishes = ref<Card | null>(null), fixes = ref<Card | null>(null)
+async function changed(by: Card | null = null) {
+  await Promise.all([load(), ...[learned.value, wishes.value, fixes.value].filter(x => x && x !== by).map(x => x!.load())])
+}
 const weeks = computed(() => [...(g.value?.weeks ?? [])].reverse())
 const keysOf = (m: Record<string, number> | undefined) => Object.keys(m ?? {}).sort()
 // the banner: when it learns, and what the last learning did
@@ -95,7 +104,7 @@ const banner = computed(() => {
     <div v-if="error" class="banner bad">{{ error }}</div>
     <template v-if="g">
       <div v-if="g.frozen" class="banner bad fh-frozen" data-testid="fh-grow-frozen">
-        <span>{{ t('ad.fh.wk.frozen', { w: frozenWhy || t('ad.fh.wk.w.top3') }) }}</span>
+        <span>{{ frozenWhy ? t('ad.fh.wk.frozen', { w: frozenWhy }) : t('ad.fh.wk.frozen_any') }}</span>
         <button class="btn small" :disabled="resuming" data-testid="fh-grow-resume" @click="resume">{{ t('ad.fh.wk.resume') }}</button>
       </div>
       <div class="banner" data-testid="fh-grow-learning">{{ banner }}</div>
@@ -115,14 +124,14 @@ const banner = computed(() => {
             <div v-for="w in g.top_wishes" :key="w.id" class="small">{{ w.phrase }} <span class="muted">· {{ t('ad.fh.fx.people', { n: Math.round(w.people) }) }}</span></div></div>
           <div class="small" data-testid="fh-grow-r-fixes"><b>{{ t('ad.fh.g.fixes_new') }}</b> {{ g.fixes_new }}</div>
           <div class="small" data-testid="fh-grow-r-check"><b>{{ t('ad.fh.g.check') }}</b>
-            {{ !g.weekly ? t('ad.fh.wk.none') : g.weekly.check.worse.length ? t('ad.fh.wk.worse', { w: frozenWhy }) : t('ad.fh.wk.fine_short') }}</div>
+            {{ !g.weekly ? t('ad.fh.wk.none') : g.weekly.check.worse.length ? t('ad.fh.wk.worse', { w: worseOf(g.weekly.check.worse) }) : t('ad.fh.wk.fine_short') }}</div>
         </div>
       </div>
 
-      <HelperWeekly :weekly="g.weekly" @ran="load" />
-      <HelperLearned :side="side" @ran="load" />
-      <HelperWishes :side="side" />
-      <HelperFixes :key="g.weekly?.ended_at ?? ''" :side="side" />
+      <HelperWeekly :weekly="g.weekly" @ran="changed()" />
+      <HelperLearned ref="learned" :side="side" @ran="changed(learned)" />
+      <HelperWishes ref="wishes" :side="side" @ran="changed(wishes)" />
+      <HelperFixes ref="fixes" :side="side" />
 
       <div class="card flush">
         <div class="head"><h3>{{ t('ad.fh.g.weeks') }}</h3></div>

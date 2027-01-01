@@ -1,8 +1,15 @@
 package app
 
 import (
+	"context"
+	"encoding/json"
+	"net"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/brianabc121/waimai/internal/help"
 )
@@ -92,20 +99,122 @@ func TestStubHelper(t *testing.T) {
 // bea0966 B57a-1).
 func TestHelperPageKept(t *testing.T) {
 	for in, want := range map[string]string{
-		"/orders":                      "/orders",
-		"/o/:token":                    "/o/:token",
-		"/o/9f3cA81b27token":           "/o/:id",
-		"/q/t/K7x-22":                  "/q/t/:id",
-		"/news/preview/abc123def":      "/news/preview/:id",
-		"/merchant/orders/1532":        "/merchant/orders/:id",
-		"/merchant/item-promos":        "/merchant/item-promos",
-		"/o/9f3c?next=/me":             "/o/:id",
-		"/":                            "/",
-		"https://example.org/o/9f3c":   "",
-		"/" + strings.Repeat("a", 200): "",
+		"/orders":                 "/orders",
+		"/o/:token":               "/o/:token",
+		"/o/9f3cA81b27token":      "/o/:id",
+		"/q/t/K7x-22":             "/q/t/:id",
+		"/news/preview/abc123def": "/news/preview/:id",
+		"/merchant/orders/1532":   "/merchant/orders/:id",
+		"/merchant/item-promos":   "/merchant/item-promos",
+		"/o/9f3c?next=/me":        "/o/:id",
+		// the router's own, as the catalog names them: a part that may be left
+		// out, a part with a pattern, a word with a digit (review 1184f67
+		// B57a-7, -11, B57d-30)
+		"/me/store-credit/:bid?":        "/me/store-credit/:bid?",
+		"/homes/:tab(sale|biz)?":        "/homes/:tab?",
+		"/homes/:code(H[0-9a-z]{6})":    "/homes/:code",
+		"/mall/:cc([a-z]{2})/:city?":    "/mall/:cc/:city?",
+		"/files/:path(.*)*":             "/files/:path*",
+		"/admin/i18n":                   "/admin/i18n",
+		"/admin/i18n/7":                 "/admin/i18n/:id",
+		"/merchant/orders?order=9f3ca1": "/merchant/orders",
+		"/":                             "/",
+		"https://example.org/o/9f3c":    "",
+		"/" + strings.Repeat("a", 200):  "",
 	} {
 		if got := helperPage(in); got != want {
 			t.Errorf("%s: %q, want %q", in, got, want)
+		}
+	}
+}
+
+// Where there are as many entries for the model as there may be, those that
+// people who asked alike wanted go in place of the last of the search's own,
+// one each (review 1184f67 B57d-28, B57a-3: each went to the last place, over
+// the one before).
+func TestR14CandsWith(t *testing.T) {
+	c, err := help.Catalog("merchant")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cands []*help.Entry
+	for i := 0; i < helperMaxCands; i++ {
+		cands = append(cands, &c.Entries[i])
+	}
+	x := func(i int) helperExp { return helperExp{entry: c.Entries[i].ID} }
+	ids := func(es []*help.Entry) (out []string) {
+		for _, e := range es {
+			out = append(out, e.ID)
+		}
+		return out
+	}
+	// the last of the search's own is wanted too: it stays
+	got := ids(helperCandsWith(nil, "merchant", slices.Clone(cands), []helperExp{x(40), x(11), x(41)}))
+	want := ids(cands)
+	want[10], want[9] = c.Entries[40].ID, c.Entries[41].ID
+	if !slices.Equal(got, want) {
+		t.Errorf("twelve and two more:\n%v\n%v", got, want)
+	}
+	// room for them: after the search's own
+	got = ids(helperCandsWith(nil, "merchant", slices.Clone(cands[:3]), []helperExp{x(40), x(1)}))
+	if want := append(ids(cands[:3]), c.Entries[40].ID); !slices.Equal(got, want) {
+		t.Errorf("three and one: %v", got)
+	}
+}
+
+// What the platform added could not be read: the next to ask do not each wait
+// for a read of their own, one behind the other; it is read again in a while,
+// or once something is saved (review 1184f67 B57a-4).
+func TestR14OverlayNotRead(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	var tries atomic.Int32
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			tries.Add(1)
+			c.Close()
+		}
+	}()
+	pool, err := pgxpool.New(context.Background(), "postgres://u:p@"+l.Addr().String()+"/x?sslmode=disable")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	a := &App{DB: pool, helper: &helperPlatform{}}
+	if a.helperOverlay(context.Background()) != nil {
+		t.Fatal("read from nowhere")
+	}
+	once := tries.Load()
+	for i := 0; i < 5; i++ {
+		a.helperOverlay(context.Background())
+	}
+	if n := tries.Load(); once == 0 || n != once {
+		t.Errorf("read again by each: %d, then %d", once, n)
+	}
+	a.helperStale()
+	a.helperOverlay(context.Background())
+	if n := tries.Load(); n == once {
+		t.Error("not read again once something is saved")
+	}
+}
+
+// The model that checks a card reads what it wrote in both languages (review
+// 1184f67 B57d-35: the English was shown without anybody having read it).
+func TestR14CardCheckBoth(t *testing.T) {
+	b, err := json.Marshal((&helperCardRow{}).toCheck(nil, helperCardSaid{TitleZh: "补打小票", SayZh: "先看{1}。", TitleEn: "Print again", SayEn: "See {1}."}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range []string{`"title":"补打小票"`, `"say":"先看{1}。"`, `"title_en":"Print again"`, `"say_en":"See {1}."`} {
+		if !strings.Contains(string(b), w) {
+			t.Errorf("%s is not in %s", w, b)
 		}
 	}
 }

@@ -335,7 +335,18 @@ try {
   await hint.waitFor()
   expect((await hint.innerText()).includes('是这条吗'), 'the link in the reply is offered as an answer')
   await hint.click()
+  const marks = () => admin.evaluate(() => ([...document.querySelectorAll('[data-testid=card-helper-mark]')].pop()?.textContent?.match(/「/g) ?? []).length)
   await admin.waitForFunction(() => ([...document.querySelectorAll('[data-testid=card-helper-mark]')].pop()?.textContent?.match(/「/g) ?? []).length === 2)
+  // kept, it is not offered again; what the box had and was not kept is not what the card says (review 1184f67 F31-5, F31-6)
+  await hint.waitFor({ state: 'detached' })
+  await hcard.locator(tid('card-helper-answer')).click()
+  await hcard.locator('.hap-chip button').first().click()
+  expect(await hcard.locator('.hap-chip').count() === 1 && await marks() === 2, 'one taken out in the box: the card says what is kept')
+  await hcard.locator(tid('card-helper-answer')).click()
+  await hcard.locator(tid('card-helper-pick')).waitFor({ state: 'detached' })
+  await hcard.locator(tid('card-helper-answer')).click()
+  expect(await hcard.locator('.hap-chip').count() === 2, 'closed without 保存, the box begins again with what is kept')
+  await hcard.locator(tid('card-helper-answer')).click()
   step('问人工客服: 平台消息 opens with the question, where it was asked, what the helper gave and 👎; the platform sees it too, and marks the answer (ZS55)')
   // ---- "刚才问的是这个吗？" (docs/HELPER_GROW_DESIGN.md ZS53): typed, nothing
   // pressed, then found on one's own: the hippo asks once ----
@@ -347,7 +358,12 @@ try {
   await owner.fill(tid('helper-q'), '商品分组要怎么多加一个')
   await owner.keyboard.press('Escape')
   await owner.waitForSelector(tid('helper-panel'), { state: 'detached' })
+  // in a tab nobody looks at it does not ask (review 1184f67 F31-2)
+  await owner.evaluate(() => { Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true }) })
   await owner.click('[data-help~="cat-new"]')
+  await owner.waitForTimeout(2500)
+  expect(await owner.locator(tid('helper-teach-text')).count() === 0, 'not asked in a tab nobody looks at')
+  await owner.evaluate(() => { delete document.visibilityState })
   await owner.waitForSelector(tid('helper-teach-text'), { timeout: 5000 })
   const teach = await owner.locator(tid('helper-teach-text')).innerText()
   expect(teach.includes('商品分组要怎么多加一个') && teach.includes('是这个'), `the hippo asks: ${teach}`)
@@ -468,6 +484,12 @@ try {
   expect(await admin.locator(`${tid('fh-learn-kind')} option[value="tip"]`).count() === 1, 'tips among the kinds learned')
   // (the worker may have checked this week already, as the server came up)
   await api('PUT', '/admin/settings', { values: { HELPER_MODEL_ON: 'false' } })
+  // one that fails says so; the next that does not takes it away (review
+  // 1184f67 F31-9), and the cards beside are read again (F31-10)
+  await admin.route('**/admin/helper/learn/weekly', r => r.fulfill({ status: 409, contentType: 'application/json', body: '{"error":{"code":"HELPER_LEARNING","message":"the helper is learning already"}}' }), { times: 1 })
+  await admin.click(tid('fh-weekly-run'))
+  await admin.waitForSelector(`${tid('fh-weekly')} .banner.bad`)
+  const wishesAgain = admin.waitForResponse(r => r.url().includes('/admin/helper/wishes'))
   const [ran] = await Promise.all([
     admin.waitForResponse(r => r.url().endsWith('/admin/helper/learn/weekly') && r.request().method() === 'POST'),
     admin.click(tid('fh-weekly-run')),
@@ -475,6 +497,8 @@ try {
   const week = await ran.json()
   expect(ran.ok() && week.check.search.n >= 330 && week.check.search.top3 > 0, `the check at once: ${ran.status()} ${JSON.stringify(week.check?.search)}`)
   await api('PUT', '/admin/settings', { values: { HELPER_MODEL_ON: '' } })
+  await wishesAgain
+  await admin.waitForSelector(`${tid('fh-weekly')} .banner.bad`, { state: 'detached' })
   await admin.waitForSelector(`${tid('fh-weekly-run')}:not([disabled])`)
   await admin.waitForFunction(n => document.querySelector('[data-testid=fh-weekly]')?.textContent?.includes(n + ' 句测试句'), week.check.search.n)
   const verdict = await admin.locator(tid('fh-weekly-verdict')).innerText()
@@ -489,6 +513,22 @@ try {
     await admin.click(tid('fh-fixes-copy'))
     await admin.waitForSelector(tid('fh-fixes-text'))
     expect((await admin.locator(tid('fh-fixes-text')).inputValue()).startsWith('# 功能助手给开发的改进单'), 'the list as one text')
+    // a page with no clipboard (http on the local network) says it did not copy (review 1184f67 F31-19)
+    await admin.evaluate(() => { Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true }) })
+    await admin.click(tid('fh-fixes-copy'))
+    await admin.waitForFunction(() => document.querySelector('[data-testid=fh-fixes-note]')?.textContent?.includes('不让复制'))
+  }
+  // two lines pressed at once: the one pressed last is opened, whichever
+  // answer comes first (review 1184f67 F31-7)
+  const lrows = admin.locator(tid('fh-learned-row'))
+  if (await lrows.count() >= 2) {
+    let first = true
+    await admin.route(/\/admin\/helper\/learned\/\d+$/, async r => { if (first) { first = false; await new Promise(ok => setTimeout(ok, 900)) } await r.continue() })
+    await lrows.nth(0).click()
+    await lrows.nth(1).click()
+    await admin.waitForTimeout(1600)
+    await admin.unroute(/\/admin\/helper\/learned\/\d+$/)
+    expect(/\bsel\b/.test(await lrows.nth(1).getAttribute('class')) && !/\bsel\b/.test(await lrows.nth(0).getAttribute('class')), 'the one pressed last is open')
   }
   await shot(admin, 'fh9-grow-weekly')
   step('成长: what is kept, week by week, when it learns and what it learned last, and what people want that is not there; the weekly check and the list')

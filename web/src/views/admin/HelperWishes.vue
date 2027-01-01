@@ -11,6 +11,7 @@ import { fmtDate } from './util'
 import { WISH_STATUSES, type Side, type Wish, type WishStatus } from './helperAdmin'
 
 const props = defineProps<{ side: Side | '' }>()
+const emit = defineEmits<{ ran: [] }>()
 const list = ref<Wish[] | null>(null), status = ref<WishStatus | ''>('new')
 const error = ref(''), busy = ref(false)
 let turn = 0
@@ -22,6 +23,7 @@ async function load() {
   } catch (e) { if (n === turn) error.value = (e as Error).message }
 }
 watch(() => [props.side, status.value], load, { immediate: true })
+defineExpose({ load })
 // the title of the 没有 card, which everybody of that side reads: the phrase, or the platform's own words
 const none = ref<{ id: number; title: string } | null>(null)
 function askNone(w: Wish) { none.value = { id: w.id, title: w.lang === 'zh' ? [...w.phrase].slice(0, 40).join('') : '' } }
@@ -32,6 +34,7 @@ async function act(w: Wish, a: 'none' | 'planned' | 'ignored' | 'new') {
     await post<Wish>(`/admin/helper/wishes/${w.id}/${a}`, a === 'none' ? { title: none.value?.title.trim() } : undefined)
     none.value = null
     await load()
+    emit('ran')
   } catch (e) { error.value = (e as Error).message } finally { busy.value = false }
 }
 const fmtN = (n: number) => String(Math.round(n * 10) / 10)

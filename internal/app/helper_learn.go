@@ -222,7 +222,9 @@ type learnSig struct {
 	v                         help.Voice
 	ask, pick                 int64
 	at                        time.Time
-	// text: the question as kept (veiled), which groups it with the alike (ZS59)
+	// text: the question as kept (veiled), which groups it with the alike
+	// (ZS59); phrase is "" when it has nothing to learn a phrase from (a phone
+	// number in it): the group still knows that they found it (B57d-24)
 	text string
 }
 
@@ -322,9 +324,6 @@ func (a *App) helperLearnSignals(ctx context.Context) ([]learnSig, error) {
 	var out []learnSig
 	for _, x := range asks {
 		phrase := help.PhraseOf(x.text, names[x.merchant])
-		if phrase == "" {
-			continue
-		}
 		v := voice(x.side, x.who, x.device, x.net, x.visitor, x.merchant, x.at, x.joined)
 		add := func(entry string, s int, support bool) {
 			if entry == "" {
@@ -389,9 +388,6 @@ func (a *App) helperLearnSignals(ctx context.Context) ([]learnSig, error) {
 	}
 	for _, x := range picks {
 		phrase := help.PhraseOf(x.text, names[x.merchant])
-		if phrase == "" {
-			continue
-		}
 		v := voice(x.side, x.who, x.device, x.net, x.visitor, x.merchant, x.at, x.joined)
 		switch {
 		case x.taught == "yes":
@@ -697,22 +693,36 @@ const (
 	helperLearnTries = 3
 )
 
-// helperLearnLocked learns as the run that claim gives (0: none to do now),
-// while nobody else does.
-func (a *App) helperLearnLocked(ctx context.Context, claim func() (int64, error)) (*HelperLearnRun, error) {
+// helperLearnAlone does one learning, or one weekly check, while nobody else
+// is at either (409 HELPER_LEARNING).
+func (a *App) helperLearnAlone(ctx context.Context, do func() error) error {
 	conn, err := a.DB.Acquire(ctx)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer conn.Release()
 	var mine bool
 	if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock(hashtextextended($1, 0))`, helperLearnLock).Scan(&mine); err != nil {
-		return nil, err
+		return err
 	}
 	if !mine {
-		return nil, Err(http.StatusConflict, "HELPER_LEARNING", "the helper is learning already")
+		return Err(http.StatusConflict, "HELPER_LEARNING", "the helper is learning already")
 	}
 	defer conn.Exec(context.WithoutCancel(ctx), `SELECT pg_advisory_unlock(hashtextextended($1, 0))`, helperLearnLock) //nolint:errcheck // the session ends with it too
+	return do()
+}
+
+// helperLearnLocked learns as the run that claim gives (0: none to do now),
+// while nobody else does.
+func (a *App) helperLearnLocked(ctx context.Context, claim func() (int64, error)) (run *HelperLearnRun, err error) {
+	err = a.helperLearnAlone(ctx, func() error {
+		run, err = a.helperLearnClaimed(ctx, claim)
+		return err
+	})
+	return run, err
+}
+
+func (a *App) helperLearnClaimed(ctx context.Context, claim func() (int64, error)) (*HelperLearnRun, error) {
 	id, err := claim()
 	if err != nil || id == 0 {
 		return nil, err
@@ -777,10 +787,12 @@ func (a *App) helperLearnRun(ctx context.Context, run *HelperLearnRun) (bool, er
 	if err := a.helperWaitOver(ctx, run); err != nil {
 		return false, err
 	}
-	sigs, err := a.helperLearnSignals(ctx)
+	all, err := a.helperLearnSignals(ctx)
 	if err != nil {
 		return false, err
 	}
+	// those with a phrase teach; the groups of questions hear them all
+	sigs := slices.DeleteFunc(slices.Clone(all), func(s learnSig) bool { return s.phrase == "" })
 	l := &learner{a: a, lim: lim, kinds: kinds, run: run}
 	if err := l.start(ctx); err != nil {
 		return false, err
@@ -797,7 +809,7 @@ func (a *App) helperLearnRun(ctx context.Context, run *HelperLearnRun) (bool, er
 	}
 	// the questions not found, as groups: answers to write (ZS59) and what
 	// people look for that is not here (ZS63)
-	groups, err := a.helperAskGroups(ctx, sigs)
+	groups, err := a.helperAskGroups(ctx, all)
 	if err != nil {
 		return false, err
 	}
@@ -937,7 +949,8 @@ type learner struct {
 	step  AssistStep
 	wait  []learnWait
 	// the answers to write tonight (ZS59), the cards there are (the
-	// platform's and those learned in use or on their way) and the wishes
+	// platform's, those learned in use or on their way, and those not to be
+	// written again yet) and the wishes
 	writes []cardWrite
 	cards  []helperCardNow
 	wishes []helperWishNow
@@ -984,18 +997,20 @@ func (l *learner) tryOf(side string) *help.Tried {
 	return l.tried[side]
 }
 
-// mayLearn: a thing not learned before, or held, or withdrawn and cooled
-// (ZS76: a second automatic withdrawal is for good).
+// mayLearn: a thing not learned before, or held (one that waited 14 days for
+// the platform's 用上 cools too, review 1184f67 B57d-9), or withdrawn and
+// cooled (ZS76: a second automatic withdrawal is for good).
 func (l *learner) mayLearn(k learnedKey) bool {
 	r, ok := l.had[k]
 	if !ok {
 		return true
 	}
+	cooled := r.cool == nil || r.cool.Before(time.Now())
 	switch r.status {
 	case "hold":
-		return true
+		return cooled
 	case "withdrawn":
-		return r.withdrawals < 2 && (r.cool == nil || r.cool.Before(time.Now()))
+		return r.withdrawals < 2 && cooled
 	}
 	return false
 }
@@ -1377,7 +1392,7 @@ func (a *App) helperLearnedSave(ctx context.Context, k learnedKey, entries []str
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 		ON CONFLICT (side, lang, kind, phrase, thing) DO UPDATE SET entries = EXCLUDED.entries, status = EXCLUDED.status, why = EXCLUDED.why,
 			red = EXCLUDED.red, evidence = EXCLUDED.evidence, checks = EXCLUDED.checks, updated_at = now()
-			WHERE helper_learned.status = 'hold' OR helper_learned.status = 'withdrawn' AND helper_learned.withdrawals < 2
+			WHERE (helper_learned.status = 'hold' OR helper_learned.status = 'withdrawn' AND helper_learned.withdrawals < 2)
 				AND (helper_learned.cool_until IS NULL OR helper_learned.cool_until < now())
 		RETURNING id`, k.side, k.lang, k.kind, k.phrase, k.thing, entries, status, why, red, evb, chb).Scan(&id)
 	if isNoRows(err) {
@@ -1480,7 +1495,15 @@ func (a *App) helperLearnChecked(ctx context.Context, id int64, answer string) e
 
 // helperPassed: a thing that passed every check is used (ZS73), or waits
 // for the platform's 用上 when it wants to see first (ZS80), 14 days at most.
+// While the learning is stopped (ZS78) nothing new is used: an answer that
+// comes then, of a batch asked before, is held and learned again once the
+// platform says to go on (review 1184f67 B57d-10).
 func (a *App) helperPassed(ctx context.Context, id int64) error {
+	if frozen, err := a.helperFrozen(ctx); err != nil {
+		return err
+	} else if frozen {
+		return a.helperHoldFrozen(ctx, id)
+	}
 	if a.helperCfg().HelperLearnReview == "true" {
 		tag, err := a.DB.Exec(ctx, `UPDATE helper_learned SET status = 'waiting', why = '', wait_until = now() + make_interval(days => $2), held_at = NULL, updated_at = now()
 			WHERE id = $1 AND status = 'checking'`, id, helperWaitDays)
@@ -1497,6 +1520,14 @@ func (a *App) helperPassed(ctx context.Context, id int64) error {
 		return a.helperHeld(ctx, id)
 	}
 	return a.helperCounted(ctx, id)
+}
+
+// helperHoldFrozen holds a thing that passed while the learning is stopped.
+func (a *App) helperHoldFrozen(ctx context.Context, id int64) error {
+	if _, err := a.DB.Exec(ctx, `UPDATE helper_learned SET status = 'hold', why = 'frozen', updated_at = now() WHERE id = $1 AND status = 'checking'`, id); err != nil {
+		return err
+	}
+	return a.helperHeld(ctx, id)
 }
 
 // helperLearnApply puts a thing that passed in use (ZS73): a word with the
@@ -1535,7 +1566,7 @@ func (a *App) helperLearnApply(ctx context.Context, id int64, by *int64) (bool, 
 			return false, err
 		}
 		if status == "checking" || status == "waiting" {
-			if _, err := tx.Exec(ctx, `UPDATE helper_learned SET status = 'trial', why = '', trial = '{"round": 1}', trial_until = now() + make_interval(days => $2),
+			if _, err := tx.Exec(ctx, `UPDATE helper_learned SET status = 'trial', why = '', trial = '{"round": 1}', trial_from = now(), trial_until = now() + make_interval(days => $2),
 				wait_until = NULL, held_at = NULL, updated_at = now() WHERE id = $1`, id, lim.TrialDays); err != nil {
 				return false, err
 			}
@@ -1628,10 +1659,20 @@ func (a *App) helperWithdraw(ctx context.Context, id int64, why string, auto boo
 	if _, err := tx.Exec(ctx, `DELETE FROM helper_tests WHERE learned_id = $1`, id); err != nil {
 		return err
 	}
+	// and the model is no longer told of it, now and not after the next
+	// night's learning (ZS72; review 1184f67 B57d-29)
+	if _, err := tx.Exec(ctx, `DELETE FROM helper_exp x USING helper_learned l WHERE l.id = $1 AND l.kind = 'word'
+		AND x.side = l.side AND x.lang = l.lang AND x.phrase = l.phrase AND x.entry_id = l.entries[1]`, id); err != nil {
+		return err
+	}
 	if err := a.helperSaved(ctx, tx); err != nil {
 		return err
 	}
-	return a.helperCommit(ctx, tx)
+	if err := a.helperCommit(ctx, tx); err != nil {
+		return err
+	}
+	a.helperExpStale()
+	return nil
 }
 
 // helperReorder: the people's choices changed (ZS58: the 30 days roll), or
@@ -2012,6 +2053,33 @@ func (a *App) helperLiveTests(ctx context.Context) ([]help.Question, error) {
 		q.Want, q.From = []string{want}, "live"
 		return q, err
 	})
+}
+
+// helperTestsGone takes away the live sentences that want an entry there is
+// no more: nothing will find it again, and a week later each was one the
+// search "lost" (review 1184f67 B57d-22).
+func (a *App) helperTestsGone(ctx context.Context, ov *help.Overlay) error {
+	rows, err := a.DB.Query(ctx, `SELECT DISTINCT side, want FROM helper_tests`)
+	if err != nil {
+		return err
+	}
+	type wants struct{ side, entry string }
+	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (wants, error) {
+		var x wants
+		return x, r.Scan(&x.side, &x.entry)
+	})
+	if err != nil {
+		return err
+	}
+	for _, x := range list {
+		if help.EntryIn(ov, x.side, x.entry) != nil {
+			continue
+		}
+		if _, err := a.DB.Exec(ctx, `DELETE FROM helper_tests WHERE side = $1 AND want = $2`, x.side, x.entry); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // helperLearnSweep: what was held 30 days goes, who taught goes after 30

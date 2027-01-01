@@ -8,7 +8,7 @@ import { ApiError, get, post } from '../../api'
 import { t } from '../../i18n'
 import { usd } from './aiUsage'
 import { fmtDateTime } from './util'
-import { asTestLines, pct, type EvalRun, type Evals, type RealQuestion } from './helperAdmin'
+import { asTestLines, copyText, pct, type EvalRun, type Evals, type RealQuestion } from './helperAdmin'
 
 const page = ref<Evals | null>(null)
 const open = ref<EvalRun | null>(null)
@@ -26,7 +26,11 @@ async function load() {
     if (missed) { missed = false; error.value = '' }
     // a run going on: look again until it ends, and the one open with it
     const going = page.value.runs.find(r => r.status === 'running')
-    if (open.value && (open.value.status === 'running' || going?.id === open.value.id)) open.value = await get<EvalRun>(`/admin/helper/evals/${open.value.id}`)
+    const id = open.value?.id
+    if (open.value && (open.value.status === 'running' || going?.id === id)) {
+      const v = await get<EvalRun>(`/admin/helper/evals/${id}`)
+      if (open.value?.id === id) open.value = v // another may be open by now (review 1184f67 F31-20)
+    }
   } catch (e) { missed = true; error.value = say(e) }
   again()
 }
@@ -34,9 +38,14 @@ async function start() {
   busy.value = true; error.value = ''; note.value = ''
   try { open.value = await post<EvalRun>('/admin/helper/evals'); await load() } catch (e) { error.value = say(e) } finally { busy.value = false }
 }
+let seen = 0
 async function see(r: EvalRun) {
   error.value = ''
-  try { open.value = await get<EvalRun>(`/admin/helper/evals/${r.id}`) } catch (e) { error.value = say(e) }
+  const n = ++seen
+  try {
+    const v = await get<EvalRun>(`/admin/helper/evals/${r.id}`)
+    if (n === seen) open.value = v
+  } catch (e) { if (n === seen) error.value = say(e) }
 }
 const running = computed(() => page.value?.runs.find(r => r.status === 'running') ?? null)
 const rows = computed(() => (open.value?.results ?? []).filter(r => !onlyBad.value || !r.right))
@@ -48,7 +57,7 @@ async function copyReal() {
     const { questions } = await get<{ questions: RealQuestion[] }>('/admin/helper/questions')
     if (!questions.length) { note.value = t('ad.fh.e.real_none'); return }
     lines.value = asTestLines(questions)
-    const copied = await navigator.clipboard.writeText(lines.value).then(() => true, () => false)
+    const copied = await copyText(lines.value)
     note.value = t(copied ? 'ad.fh.e.copied' : 'ad.fh.e.not_copied', { n: questions.length })
   } catch (e) { error.value = say(e) }
 }
