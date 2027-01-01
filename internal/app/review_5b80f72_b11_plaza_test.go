@@ -353,7 +353,8 @@ func TestReviewB11OverviewOldOrders(t *testing.T) {
 	o, err := s.placeAs(t, phone, "pickup", []app.QuoteLineInput{{ItemID: s.tea, Qty: 1}}, false, nil)
 	noErr(t, err)
 	finishPickup(t, o, s.staff)
-	_, err = testApp.DB.Exec(ctx, `UPDATE orders SET created_at = now() - interval '45 days', completed_at = now() - interval '1 minute' WHERE id=$1`, o.ID)
+	// finished now, not a minute ago: that was last month in the month's first minute
+	_, err = testApp.DB.Exec(ctx, `UPDATE orders SET created_at = now() - interval '45 days', completed_at = now() WHERE id=$1`, o.ID)
 	noErr(t, err)
 	ov, err := testApp.CommunityOverview(ctx, "")
 	noErr(t, err)
