@@ -14,6 +14,7 @@ import { customerReasons, kindOf, splitList, voidErr } from '../voids'
 import ApproveDialog from './ApproveDialog.vue'
 import { storedErr } from '../stored'
 import { packErr } from '../packs'
+import { featureOn } from '../features'
 
 const props = defineProps<{ order: Order; branchId: number }>()
 const emit = defineEmits<{ (e: 'done', o: Order, amount: number): void; (e: 'close'): void }>()
@@ -46,7 +47,8 @@ const reason = computed(() => s.writing ? s.text.trim() : s.reason)
 const quote = ref<RefundQuote | null>(null)
 const error = ref('')
 const approving = ref('')
-const canCreditDest = computed(() => !!quote.value && props.order.order_type !== 'platform')
+// 退到店铺余额 while 退款和找零存店铺余额 is on (docs/MERCHANT_FEATURES_DESIGN.md F20)
+const canCreditDest = computed(() => !!quote.value && props.order.order_type !== 'platform' && featureOn('store_credit'))
 const needCode = computed(() => s.toCredit && !!quote.value && !quote.value.can_credit)
 
 // A quote on its way: the refund waits for it, so what goes is the amount

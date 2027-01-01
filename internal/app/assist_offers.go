@@ -211,7 +211,7 @@ func (a *App) assistOffersOf(ctx context.Context, w *assistWorld) ([]assistOffer
 	}
 
 	// top up and get more, when the store runs it
-	on, _, err := storedRules(ctx, a.DB, b)
+	on, err := storedSells(ctx, a.DB, b)
 	if err != nil {
 		return nil, err
 	}

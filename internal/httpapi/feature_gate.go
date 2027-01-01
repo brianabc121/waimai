@@ -46,6 +46,9 @@ var featureSegs = map[string]string{
 	// 优惠活动和券: the coupons of the page (its promotions share their
 	// address with 商品营销's, and are held by their kind, promoFeatureHeld)
 	"coupons": "promos",
+	// 充值送 (its top-ups are held by the app, the counter keeps what was
+	// begun: topups), 次卡 (its sales likewise: packs), 竞价推广
+	"stored-campaigns": "stored", "pack-plans": "packs", "tg": "tg",
 	// 拼单
 	"group-runs": "group_runs", "run-codes": "group_runs", "run-goods": "group_runs", "run-places": "group_runs",
 	"run-code-receipt": "group_runs",
@@ -65,10 +68,12 @@ var featureSegs = map[string]string{
 
 // basicSegs are the parts of the back office every store has: 普通版, and
 // what the features of the second batch use until they are switched too
-// (those that move money: 充值送, 次卡, 店铺余额, 推广, 申请审批, 班次, 提成).
-// Some are a feature's page but written from a basic one as well: 会员
-// (外卖下单 adds and changes members), 骑手 (the riders' bar over the
-// orders); promotions are 优惠's and 商品营销's both, held by their kind.
+// (申请审批, 班次, 提成). Some are a feature's page but written from a basic
+// one as well: 会员 (外卖下单 adds and changes members), 骑手 (the riders'
+// bar over the orders); promotions are 优惠's and 商品营销's both, held by
+// their kind; the counter's top-ups and cards (topups, packs) are held by
+// the app where one begins, what was begun is finished, paid back, undone;
+// 店铺余额 (credit, stored) is looked at and paid back whatever is on.
 var basicSegs = []string{
 	"action-files", "address-hints", "address-parse", "approvals", "approvers", "badges", "bills", "booking-setup",
 	"booking-trust", "cash-collections", "categories", "chat-auto-reply", "chat-cards", "chat-location", "chat-order",
@@ -78,7 +83,7 @@ var basicSegs = []string{
 	"home-help", "hq-settings", "im", "image-imports", "images", "imports", "items", "leave", "leave-adjust",
 	"leave-types", "licences", "location", "mall", "marketing", "member-list", "members", "membership", "menu",
 	"menu-imports", "menu-langs", "menu-order", "modes", "onboarding", "open", "open-ordering", "option-template-order",
-	"option-templates", "order-lookup", "order-numbering", "orders", "pack-lookup", "pack-plans", "packs", "parcel",
+	"option-templates", "order-lookup", "order-numbering", "orders", "pack-lookup", "packs", "parcel",
 	"pay-codes", "pay-files", "pay-options", "pay-settings", "payroll", "phone-account", "pictures", "post-names",
 	"prep", "presence", "profile-cards", "profile-forms", "promotion-trial", "promotions", "receipts", "reconcile",
 	"record-photos", "reports", "request-files", "request-settings", "requests", "restore", "riders", "rooms",
@@ -86,7 +91,7 @@ var basicSegs = []string{
 	"service-examples", "service-locks", "service-orders", "service-records", "service-slots", "service-staff",
 	"service-staff-order", "settings", "settlements", "setup", "shift-count", "shift-report", "site", "staff",
 	"staff-actions", "staff-ledger", "staff-levels", "staff-money", "staff-orders", "staff-quotes", "stickers",
-	"store-rules", "stored", "stored-campaigns", "support", "table-devices", "tables", "tg", "tips", "topups",
+	"store-rules", "stored", "support", "table-devices", "tables", "tips", "topups",
 	"translations", "trips", "uploads", "venues", "videos", "wallet-days", "wallet-ledger", "work-shifts",
 	"zone-batch", "zone-mode", "zone-order", "zones",
 }
@@ -97,9 +102,14 @@ const openStore = "/open/v1/stores/:store/"
 
 // featureKept are the writes of a feature's pages that settle what was
 // done while it was on, and stay when it is off (GJ7): money the customers
-// paid for a group order is still taken or given back.
+// paid for a group order is still taken or given back, 推广金 asked back.
 var featureKept = []string{
 	"POST " + bo + "group-runs/:id/cancel", "POST " + bo + "group-runs/:id/orders/:oid/pay",
+	// 推广金 is asked back, a plan stopped, a click disputed; estimating
+	// writes nothing
+	"POST " + bo + "tg/refunds", "POST " + bo + "tg/refunds/:id/withdraw", "POST " + bo + "tg/topups/:id/withdraw",
+	"POST " + bo + "tg/plans/:brand/stop", "POST " + bo + "tg/channels/:channel/brands/:brand/stop",
+	"POST " + bo + "tg/clicks/:id/appeal", "POST " + bo + "tg/plans/:brand/estimate",
 }
 
 // routeFeature is the feature whose pages make the writes of a route, ""

@@ -168,8 +168,10 @@ func WebCheck(web string) []string {
 			if !known[fp[0]] {
 				add("features.ts: %s is not a route of the router", fp[0])
 			}
-			if !keys["gj.d."+fp[1]] {
-				add("features.ts %s: %q is not a feature of the features page (gj.d.%s)", fp[0], fp[1], fp[1])
+			for _, k := range strings.Split(fp[1], "|") {
+				if !keys["gj.d."+k] {
+					add("features.ts %s: %q is not a feature of the features page (gj.d.%s)", fp[0], k, k)
+				}
 			}
 		}
 		for _, s := range sides {
@@ -186,10 +188,16 @@ func WebCheck(web string) []string {
 				}
 				want := PageFeature(pages, path)
 				switch {
-				case want != "" && e.Feature != want:
-					add("%s: page %s belongs to the feature %q: say \"feature\": %q", e.ID, path, want, want)
-				case e.Feature != "" && !keys["gj.d."+e.Feature]:
-					add("%s: feature %q is not a feature of the features page (gj.d.%s)", e.ID, e.Feature, e.Feature)
+				case want != "" && e.Feature != want && !slices.Contains(strings.Split(want, "|"), e.Feature):
+					// a page two features share ('stored|packs'): the entry says which of them it is about,
+					// or the two when it is about the whole page
+					add("%s: page %s belongs to the feature %q: say \"feature\": %q", e.ID, path, want, strings.Split(want, "|")[0])
+				case e.Feature != "":
+					for _, k := range strings.Split(e.Feature, "|") {
+						if !keys["gj.d."+k] {
+							add("%s: feature %q is not a feature of the features page (gj.d.%s)", e.ID, k, k)
+						}
+					}
 				}
 			}
 		}
@@ -237,7 +245,7 @@ func WebCheck(web string) []string {
 // featurePagesRe: web/src/features.ts's PAGES, the pages of the features
 var (
 	featurePagesRe = regexp.MustCompile(`(?s)const PAGES: \[string, string\]\[\] = \[(.*?)\n\]`)
-	featurePageRe  = regexp.MustCompile(`\['(/[^']*)', '([a-z_]+)'\]`)
+	featurePageRe  = regexp.MustCompile(`\['(/[^']*)', '([a-z_|]+)'\]`)
 )
 
 // FeaturePages reads web/src/features.ts's PAGES: [page, feature key].

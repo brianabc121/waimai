@@ -9,6 +9,7 @@ import { money, t, toMinor, whenText } from '../../i18n'
 import { shopPhone } from '../../phoneText'
 import { useRoute, useRouter } from 'vue-router'
 import { sellsServices, session, storeCountry } from '../../session'
+import { featureOn } from '../../features'
 import { isPhoneCheck } from '../../phoneMsg'
 import PhoneInput from '../PhoneInput.vue'
 import type { PayChoice, PayOptions } from '../../types'
@@ -25,9 +26,12 @@ import {
 } from '../../stored'
 
 const bid = session.branchId!
-// a store that sells services sells session cards at the same counter
+// a store that sells services sells session cards at the same counter,
+// each while its 进阶功能 is on (F18 充值送, F19 次卡)
 const route = useRoute(), router = useRouter()
-const tab = computed(() => sellsServices() && route.query.tab === 'pack' ? 'pack' : 'topup')
+const sellsTopups = computed(() => featureOn('stored'))
+const sellsPacks = computed(() => sellsServices() && featureOn('packs'))
+const tab = computed(() => sellsPacks.value && (route.query.tab === 'pack' || !sellsTopups.value) ? 'pack' : 'topup')
 const setTab = (x: string) => router.replace({ query: { ...route.query, tab: x === 'pack' ? 'pack' : undefined } })
 const ov = ref<StoredOverview | null>(null)
 const payOpts = ref<PayOptions | null>(null)
@@ -103,7 +107,7 @@ const ready = computed(() => !!sel.value && (sel.value.source !== 'staff' || ph.
   <div class="ox warm">
   <div class="page ox-page" data-testid="topup-desk">
     <div class="ox-head"><div><h1>{{ t('sv.desk') }}</h1><p class="ox-sub">{{ t(tab === 'pack' ? 'pk.d.hint' : 'sv.d.hint') }}</p></div></div>
-    <div v-if="sellsServices()" class="ox-tabs" role="tablist">
+    <div v-if="sellsPacks && sellsTopups" class="ox-tabs" role="tablist">
       <button role="tab" class="ox-tab" :class="{ on: tab === 'topup' }" :aria-selected="tab === 'topup'" data-testid="td-tab-topup" @click="setTab('topup')">{{ t('pk.d.tab_topup') }}</button>
       <button data-help="td-pack" role="tab" class="ox-tab" :class="{ on: tab === 'pack' }" :aria-selected="tab === 'pack'" data-testid="td-tab-pack" @click="setTab('pack')">{{ t('pk.d.tab_pack') }}</button>
     </div>

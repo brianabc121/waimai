@@ -1,6 +1,6 @@
 # 商家端普通版和进阶功能（功能按需打开）设计方案 v0.2（2027-01-01）
 
-> **状态（2027-01-01）：部分落实** · 方案 PR #897 · v0.2 按 brian 的意思把普通版再砍到 12 页（第 2.5 节）· **brian 2027-01-01 回“可以 给我全部落实”：Q1–Q16 全按推荐** · 第一批上 PR #899（开关表、功能清单、开关接口、登录带上、老开关搬家）· 第一批中 PR #903（进阶功能页、菜单和页面跟着开关走、功能助手“没打开”、开店引导、12 种语言）· 第一批下 PR #904（关着的功能接口回 `FEATURE_OFF`、老开关的接口去掉、店铺装修关着用默认模板、功能助手目录的 `feature` 字段、`e2e/features.cjs`）· 第二批①（优惠活动和券、商品营销、拼单能开关，样例 GJ-S1、GJ-S2）· 实现和方案不一样的地方见第 21 节，以第 21 节为准 · 全部文档见[总目录](README.md)
+> **状态（2027-01-01）：部分落实** · 方案 PR #897 · v0.2 按 brian 的意思把普通版再砍到 12 页（第 2.5 节）· **brian 2027-01-01 回“可以 给我全部落实”：Q1–Q16 全按推荐** · 第一批上 PR #899（开关表、功能清单、开关接口、登录带上、老开关搬家）· 第一批中 PR #903（进阶功能页、菜单和页面跟着开关走、功能助手“没打开”、开店引导、12 种语言）· 第一批下 PR #904（关着的功能接口回 `FEATURE_OFF`、老开关的接口去掉、店铺装修关着用默认模板、功能助手目录的 `feature` 字段、`e2e/features.cjs`）· 第二批① PR #905（优惠活动和券、商品营销、拼单能开关，样例 GJ-S1、GJ-S2）· 第二批②（充值送、次卡、退款和找零存余额、竞价推广能开关，`branches.change_credit` 搬进开关表，余额样例 B-S111–B-S114）· 实现和方案不一样的地方见第 21 节，以第 21 节为准 · 全部文档见[总目录](README.md)
 >
 > 会改到：[MERCHANT_SIGNUP_DESIGN.md](MERCHANT_SIGNUP_DESIGN.md)（开店引导的进阶步骤）、[HANDOFF_CHECK_DESIGN.md](HANDOFF_CHECK_DESIGN.md)（核对后 3 位默认关）、[STAFF_ACCESS_DESIGN.md](STAFF_ACCESS_DESIGN.md)（角色权限页只列打开了的功能）、[HELPER_DESIGN.md](HELPER_DESIGN.md)（功能助手多一种“没打开”）、[CHAIN_DESIGN.md](CHAIN_DESIGN.md) 24.20 节（设置下发多一项）、[INVENTORY_DESIGN.md](INVENTORY_DESIGN.md)（“打开库存”搬家）、[SHIFT_DESIGN.md](SHIFT_DESIGN.md)（班次开关搬家）。这些文档等落实时再改状态格。
 
@@ -560,7 +560,7 @@ F41、F42 放在“会员和营销”组最前面，其余新加的编在各组�
 - **功能助手目录**（GJ13）：`internal/help/catalog/merchant.json` 每条多一个 `feature`：在功能页面上的条目（`web/src/features.ts` 的 `PAGES`）必须写那一项，普通版页面上属于某项的那一块也写上（设置页的外卖平台、后厨工作台，商品表单的平台价、工作台、配方）；`make help-check` 查这两条和 `PAGES` 的网址都在路由里、键都是进阶页上的功能。网页的功能助手先看条目的 `feature`，没有再按页面算，所以问“配方”“平台价”时也会说“没打开”。“打开库存”“接受预约单”两条本身就是带到进阶页，不写 `feature`。
 - 测试：`internal/httpapi/features_test.go` 的 `TestFeatureOffOverHTTP`（库存关着读 200、写 403 `FEATURE_OFF`；接单员先看到 `FORBIDDEN`；打开后库存设置带 `enabled:false` 也不关；密钥写库存先 `FEATURE_OFF`、打开后马上能写；骑手培训关着练习回 `FEATURE_OFF`；排队关着暂停叫号回 `FEATURE_OFF`）、`TestFeatureRoutesSorted`、`internal/help` 的 `TestFeaturePagesRead`，店铺装修和物料的测试加了关着的情况；新端到端 `e2e/features.cjs`（CI 第 6 组）：自己注册的店菜单只有普通版和“进阶功能 0/31”，直接打开库存页看到提示、点过去那一行亮着，写库存 403；打开库存（卡片、菜单“新”、写得进去）、关掉（菜单没了、数据还在、开关记录两条）；打开定向发送连带打开会员列表，会员列表这时关不掉（409 `FEATURE_NEEDED`）。
 
-### 21.4 第二批①：优惠活动和券、商品营销、拼单能开关了
+### 21.4 第二批①（PR #905）：优惠活动和券、商品营销、拼单能开关了
 
 - **三项接上**：F42 优惠活动和券（`promos`）、F21 商品营销（`item_promos`）、F24 拼单（`group_runs`）去掉 `Later`，进阶页上能开关，自助注册的新店默认关。卖商品的店进阶页从 32 项变 **35 项**（消息助手总开关关着时 34 项）；还差第二批②③的 7 项（充值送、次卡、退款存余额、竞价推广、申请审批、班次、业绩提成），它们照旧显示。
 - **一个地址两个功能**：活动接口 `…/promotions` 是“优惠”和“商品营销”两页共用的，按活动种类分（`internal/app/features_money.go`）：作用在商品上的（第二件半价、指定商品打折、买赠、每单 / 每日限购，`isItemPromo`）归商品营销，其余（满减、折扣、免配送费……）归优惠活动和券。**新建、改、重新开始**一个活动时先看它那一项开没开，关着回 403 `FEATURE_OFF`（GJ8；`SavePromotion`、`SetPromotionStatus` 改成进行中）；暂停、结束照常能做。所以 `promotions` 这一段留在普通版名单里，不按地址拦。
@@ -572,3 +572,21 @@ F41、F42 放在“会员和营销”组最前面，其余新加的编在各组�
 - **功能助手目录**：15 条做法带上 `feature`（优惠 7 条、商品营销 5 条、拼单 3 条）。
 - **金额验算**：[PRICING_CHECK.md](PRICING_CHECK.md) 样例 GJ-S1（有进行中的第二件半价关不掉；停了再关，新单四杯茶 254.63 → 335.78，老单不变）、GJ-S2（关掉优惠后顾客手上的满 100 减 20 店铺券照常抵，186.42），第 3 节第 192 格；`make pricing-check`、`make balance-check` 全过。
 - 测试：`internal/app/features_money_test.go`（`TestPricingSampleGJS1_ItemPromosOff`、`TestPricingSampleGJS2_PromosOffCouponKept`、`TestFeatureGroupRunsOff`）；`internal/httpapi/features_test.go` 的 `TestFeatureOffOverHTTP` 加优惠关着建满减、建券回 `FEATURE_OFF`，第二件半价照常能建，拼单关着建拼单、建地点回 `FEATURE_OFF`；`e2e/features.cjs` 加一步：开店引导“打开并去设置”打开优惠、建满减并开始，这时关不掉（409 `FEATURE_IN_USE`），卡片列出“满100减10”。
+
+### 21.5 第二批②：充值送、次卡、退款和找零存店铺余额、竞价推广能开关了
+
+- **四项接上**：F18 充值送（`stored`，要用会员）、F19 次卡 / 课包（`packs`，只有卖服务的店，要用会员）、F20 退款和找零存店铺余额（`store_credit`）、F25 竞价推广（`tg`）去掉 `Later`，自助注册的新店默认关。卖商品的店进阶页从 35 项变 **38 项**（消息助手总开关关着时 37 项）；还差第二批③的申请审批、班次、业绩提成。
+- **关掉前查什么**（GJ6）：充值送——店自己还在进行的充值送活动（进行中、没过期；总部的储值方案归总部）和柜台还在等付款的充值（半小时自己作废）；次卡——柜台还在等顾客念验证码的卖卡；竞价推广——店自己还在投的推广计划（总部品牌的计划归总部）。退款和找零存余额没有要先处理的。
+- **关掉以后只停新的**（GJ7、第 16 节）：
+  - 充值送：顾客自己充、柜台充都回 403 `FEATURE_OFF`，不能新建、改、重新开始充值送活动；店铺页不再卖充值（`StoredOffers.enabled` 假），消息助手也不推荐。顾客已有的储值照常付款、按比例退回、退储值。平台国家开关和“我已了解，开通充值送”照旧要有，三样都满足才卖（`storedSells`）。
+  - 次卡：不能卖新卡（`StartPackSale` 回 `FEATURE_OFF`），不能新建、改卡种（`pack-plans` 按地址拦）；已卖的卡照常抵扣、退款退回次数、退卡。
+  - 退款和找零存余额：退款不能再选“存入顾客的店铺余额”（`Refund` 的 `to_credit` 回 `FEATURE_OFF`，退款弹窗不显示这一项）；外卖“免找零”跟着关（`CHANGE_OFF`，样例 ZL-S7）；顾客手上的余额照常付款，余额付的那份退款照常回余额（那是老钱，不是新存进去的）。
+  - 竞价推广：不能让计划开始投（商城和频道的计划 `active` 回 `FEATURE_OFF`），不能交新的推广金；停投、申请退回推广金和撤回、撤回充值、申诉点击、预估照常能做（`feature_gate.go` 的 `featureKept`）。推广金余额照常在，账单里能看。
+- **`branches.change_credit` 搬进开关表**（迁移 **00575**）：原来付款设置里的“免找零：找零存进余额”勾选框就是这一项，现在只有进阶页一个开关（GJ21）。迁移时没勾的店写一行“关”（来源“系统”），再删列。付款设置那一行只显示开没开，店主多一个“去进阶功能”的链接；`PUT pay-settings` 不再收 `change_credit`。总部开分店照抄开关：原来抄 `change_credit`，现在抄预约单、分购物篮、见面点、退款和找零存余额四项开关。
+- **钱还在，页面留着**（GJ7）：登录带上 `features.kept`（`featureKeptSQL`）：关着但还有钱的——充值送（顾客还有储值本金或赠送）、退款和找零存余额（顾客还有退款余额）、次卡（还有没用完的卡）、竞价推广（还有推广金）。这些页面照常显示（不标“新”），用来查、退。一个页面归两项的（会员充值 `stored|packs`、店铺余额 `stored|store_credit`）任一项开着或留着就显示。
+- **按地址拦的**：`stored-campaigns`（充值送）、`pack-plans`（次卡）、`tg`（竞价推广）从普通版名单挪进 `featureSegs`；充值 `topups`、退储值 `stored/…`、卡 `packs/…`、店铺余额 `credit/…` 留在普通版名单，因为动的是顾客已有的钱，要不要拦看上面各项（应用层 `needFeature`）。
+- **只招人、只发房源的店**（GJ20）：它们没有进阶功能，但竞价推广的招聘、房源频道照常能投。`needFeature` 改成问 `featureLive`：开着、这家店没有进阶功能、或者这类店本来就没有这一项，都算开着，和前端 `featureOn` 一样。
+- **页面**：菜单里“营销活动”跟充值送，“次卡 / 课包”跟次卡，“竞价推广”跟竞价推广，“会员充值”“店铺余额”跟两项；退款弹窗的“存入余额”跟退款和找零存余额。关着但因为钱还在留着的页面，顶上一条提示“没打开：这一页留着，已有的钱照常能查、能退”（店主多一个去打开的链接），卖新的按钮藏起来（新建、改、重新开始充值送活动，新建、改卡种）。会员充值只卖开着的那一项，两项都开着才有“充值 / 买次卡”标签；它只用来卖，钱还在也不因此留着（`features.ts` 的 `SELLS`）。新文案 23 条（4 个名字、4 条“关掉前”、12 条说明、“已打开 / 没打开”、留着的提示），12 种语言。
+- **功能助手目录**：16 条带上 `feature`（充值送 4 条、次卡 3 条、竞价推广 8 条，店铺余额一条写 `stored|store_credit`）；`make help-check` 现在允许一条写整页的“两项”。
+- **余额验算**：[BALANCE_CHECK.md](BALANCE_CHECK.md) 样例 B-S111（充值送关着：老储值照常付 288.00、退一份鸡 169.00 回储值 140.83 + 28.17、门店原因退储值 900.83）、B-S112（退款存余额关着：退进余额被拒，余额照常付、余额那份照常回余额）、B-S113（次卡关着：卖新卡被拒，老卡照常抵、退款退回次数、退卡 2,500.00）、B-S114（竞价推广关着：计划开不了，推广金 500.00 照常退回）；`make balance-check` 全过。
+- 测试：`internal/app/balance_check_test.go`（`TestBalanceSampleStoredOff`、`TestBalanceSampleStoreCreditOff`、`TestBalanceSamplePacksOff`、`TestBalanceSampleTgOff`）；原来用 `SavePaySettings` 或直接改 `change_credit` 的测试改成开关；`internal/httpapi/features_test.go` 的 `TestFeatureOffOverHTTP` 加充值送关着建活动、竞价推广关着开计划和交推广金回 `FEATURE_OFF`，停投和申请退回不拦。

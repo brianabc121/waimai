@@ -836,6 +836,13 @@ func (a *App) Refund(ctx context.Context, orderID int64, in RefundInput, actor A
 				return nil
 			}
 		}
+		// 退款存店铺余额 off: refunds go back the way they came or in cash;
+		// the balances are spent and paid back as before (F20, GJ7)
+		if in.ToCredit {
+			if err := needFeature(ctx, tx, o.BranchID, "store_credit"); err != nil {
+				return err
+			}
+		}
 		var isPlatform, serviceDone, parcelLost bool
 		if err := tx.QueryRow(ctx, `SELECT order_type = 'platform', kind = 'service' AND service_status = 'done',
 			kind = 'parcel' AND payment_status = 'paid' AND EXISTS (SELECT 1 FROM parcel_claims c WHERE c.order_id = o.id

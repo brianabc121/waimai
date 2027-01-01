@@ -561,6 +561,12 @@ func (a *App) SaveTgChannelPlan(ctx context.Context, user *User, branchID int64,
 	if err != nil {
 		return nil, err
 	}
+	// 竞价推广 off: no plan set going (F25, GJ7)
+	if in.Active {
+		if err := needFeature(ctx, a.DB, branchID, "tg"); err != nil {
+			return nil, err
+		}
+	}
 	if in.Hours == nil {
 		in.Hours = [][]string{}
 	}

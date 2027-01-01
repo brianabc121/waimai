@@ -9,15 +9,18 @@ import { channelName } from '../../checkout'
 import type { PayOptions } from '../../types'
 import type { StoreHQSettings } from '../../hqSettings'
 import '../../hqSettings'
+import { featureLink } from '../../features'
+import { isOwner } from '../../session'
+import '../../officeNav'
 
 const props = defineProps<{ branchId: number }>()
 const opts = ref<PayOptions | null>(null)
-const f = reactive({ cash: true, card: true, off: [] as number[], reasons: '', round: true, change: true })
+const f = reactive({ cash: true, card: true, off: [] as number[], reasons: '', round: true })
 const error = ref('')
 const saved = ref(false)
 function load(o: PayOptions) {
   opts.value = o
-  Object.assign(f, { cash: o.cash, card: o.card, off: [...o.off], reasons: (o.reasons ?? []).join('\n'), round: o.cash_rounding ?? true, change: o.change_credit ?? true })
+  Object.assign(f, { cash: o.cash, card: o.card, off: [...o.off], reasons: (o.reasons ?? []).join('\n'), round: o.cash_rounding ?? true })
 }
 onMounted(async () => { try { load(await get<PayOptions>(`/merchant/branches/${props.branchId}/pay-options`)) } catch (e) { error.value = (e as Error).message } })
 // the head office may lock the payment methods (docs/CHAIN_DESIGN.md §13); the reasons stay the store's
@@ -28,7 +31,7 @@ async function save() {
   error.value = ''; saved.value = false
   const reasons = f.reasons.split('\n').map(x => x.trim()).filter(Boolean).slice(0, 12)
   try {
-    load(await put<PayOptions>(`/merchant/branches/${props.branchId}/pay-settings`, { cash: f.cash, card: f.card, off: f.off, reasons, cash_rounding: f.round, change_credit: f.change }))
+    load(await put<PayOptions>(`/merchant/branches/${props.branchId}/pay-settings`, { cash: f.cash, card: f.card, off: f.off, reasons, cash_rounding: f.round }))
     saved.value = true
   } catch (e) {
     error.value = e instanceof ApiError && e.code === 'HQ_SETTING' ? t('ls.e.HQ_SETTING')
@@ -57,7 +60,9 @@ async function save() {
       <!-- change of a delivery kept as the customer's balance (docs/CHANGE_TO_BALANCE_DESIGN.md §4.11) -->
       <div v-if="f.cash" class="stack" style="gap:4px" data-testid="pay-set-change-box">
         <template v-if="opts.change_on">
-          <label class="check"><input v-model="f.change" type="checkbox" data-testid="pay-set-change" />{{ t('zl.set') }}</label>
+          <!-- switched with 退款和找零存店铺余额 (docs/MERCHANT_FEATURES_DESIGN.md F20) -->
+          <p class="row between" style="margin:0"><span data-testid="pay-set-change" :data-on="opts.change_credit ? 'true' : 'false'">{{ t('zl.set') }} · {{ t(opts.change_credit ? 'gj.is_on' : 'gj.is_off') }}</span>
+            <router-link v-if="isOwner()" :to="featureLink('store_credit')" class="small" data-testid="pay-set-change-feature">{{ t('gj.moved') }} ›</router-link></p>
           <div class="muted small">{{ t('zl.set_hint', { s: money(opts.change_cap ?? 0, opts.currency ?? '') }) }}</div>
         </template>
         <div v-else class="muted small" data-testid="pay-set-change-none">{{ t('zl.set_none') }}</div>

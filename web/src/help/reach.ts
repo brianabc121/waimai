@@ -7,7 +7,7 @@ import { can, currentHQ, currentRole, hqCan, isOwner, sellsGoods, sellsHome, sel
 import type { BranchRole } from '../types'
 import { customer } from '../customer'
 import { pagePerms } from '../perms'
-import { featureNone, featureOff, featureShown, pageFeature } from '../features'
+import { featureShown, pageFeature, pagesNone, pagesOff } from '../features'
 
 const under = (list: string[], path: string) => list.some(x => path === x || path.startsWith(x + '/'))
 
@@ -143,8 +143,8 @@ export function reach(side: string, e: Reachable): Reach {
   if (path.startsWith('/merchant') || path === '/kitchen') {
     if (!kindShown(path) || KIND[path] && !KIND[path]()) return { why: 'kind', perms: [] }
     const f = e.feature || pageFeature(path)
-    if (f && featureNone(f)) return { why: 'kind', perms: [] }
-    if (f && featureOff(f)) return { why: 'off', perms: [], feature: f }
+    if (f && pagesNone(f)) return { why: 'kind', perms: [] }
+    if (f && pagesOff(f, path)) return { why: 'off', perms: [], feature: pagesOff(f, path) }
     if (!permShown(path)) return { why: 'perm', perms: pagePerms(path) ?? [] }
     const more = PERM[path]
     if (more && !can(...more)) return { why: 'perm', perms: more }

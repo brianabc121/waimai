@@ -16,9 +16,25 @@ export const featureNone = (key: string) => !!currentRole()?.features?.none?.inc
 // (one that only hires or lists homes) and the platform looking at a store
 // have everything as it was
 export const featureOn = (key: string) => !featureOff(key) && !featureNone(key)
+// featureKept: a feature of money that is off, whose pages stay while money
+// is still there, to look at and pay back (GJ7: 店铺余额, 次卡, 推广金)
+export const featureKept = (key: string) => !!currentRole()?.features?.kept?.includes(key)
+// the pages that only sell (会员充值): what is kept is looked at and paid
+// back elsewhere, not there
+const SELLS = ['/merchant/order/topup']
+const sells = (path?: string) => !!path && SELLS.some(p => path === p || path.startsWith(p + '/'))
+// a page two features share says both, 'stored|packs': it shows while either
+// is on or kept
+const anyShown = (k: string, path?: string) => k.split('|').some(x => featureOn(x) || (!sells(path) && featureKept(x)))
+// pagesNone: this kind of store has none of the page's features
+export const pagesNone = (k: string) => k.split('|').every(featureNone)
+// pagesOff: the feature to turn on for a page of features all off (none
+// on, none kept), '' when it shows
+export const pagesOff = (k: string, path?: string) => anyShown(k, path) ? '' : k.split('|').find(featureOff) ?? ''
 
 // the pages of the features (§4; the part of a page that belongs to one asks
-// featureOn itself)
+// featureOn itself); 会员充值 sells 充值送 and 次卡, 店铺余额 keeps the
+// balances of 充值送 and of refunds and change
 const PAGES: [string, string][] = [
   ['/merchant/order/platform', 'platform'], ['/merchant/queue', 'queue'], ['/merchant/progress', 'kitchen_plus'],
   ['/merchant/voids', 'voids_log'], ['/merchant/stats', 'stats'],
@@ -29,6 +45,8 @@ const PAGES: [string, string][] = [
   ['/merchant/staff/riders', 'attendance'], ['/merchant/staff/roles', 'roles'],
   ['/merchant/stock', 'stock'],
   ['/merchant/members', 'members'], ['/merchant/promos', 'promos'], ['/merchant/item-promos', 'item_promos'],
+  ['/merchant/marketing', 'stored'], ['/merchant/order/topup', 'stored|packs'], ['/merchant/packs', 'packs'],
+  ['/merchant/credit', 'stored|store_credit'], ['/merchant/tg', 'tg'],
   ['/merchant/card-sends', 'card_sends'], ['/merchant/groups', 'groups'], ['/merchant/group-runs', 'group_runs'],
   ['/merchant/posts', 'posts'], ['/merchant/meetups', 'meetups'], ['/merchant/yp', 'yp'], ['/merchant/homes', 'homes'],
   ['/merchant/media', 'decor'], ['/merchant/templates', 'decor'], ['/merchant/brands', 'brands'],
@@ -40,7 +58,7 @@ export function pageFeature(path: string): string {
 // featureShown: the page's feature, if it has one, is open
 export function featureShown(path: string): boolean {
   const k = pageFeature(path)
-  return !k || featureOn(k)
+  return !k || anyShown(k, path)
 }
 
 // where a feature's switch is: the page, at that line
@@ -58,18 +76,18 @@ const seenKey = (key: string) => `${session.branchId ?? 0}:${key}`
 const seenTick = ref(0)
 export function featureFresh(path: string): boolean {
   void seenTick.value
-  const k = pageFeature(path)
-  return !!k && !!currentRole()?.features?.fresh?.includes(k) && !seen()[seenKey(k)]
+  const fresh = currentRole()?.features?.fresh ?? []
+  return pageFeature(path).split('|').some(k => !!k && fresh.includes(k) && !seen()[seenKey(k)])
 }
 export function featureSeen(path: string) {
-  const k = pageFeature(path)
-  if (!k || !currentRole()?.features?.fresh?.includes(k)) return
+  const fresh = currentRole()?.features?.fresh ?? []
+  const ks = pageFeature(path).split('|').filter(k => k && fresh.includes(k))
   const all = seen()
-  if (all[seenKey(k)]) return
+  if (!ks.some(k => !all[seenKey(k)])) return
   // forget what was seen more than a week ago: it is not fresh any more
   const week = Date.now() - 8 * 86400_000
   for (const [x, at] of Object.entries(all)) if (at < week) delete all[x]
-  all[seenKey(k)] = Date.now()
+  for (const k of ks) all[seenKey(k)] = Date.now()
   try { localStorage.setItem(SEEN, JSON.stringify(all)) } catch { /* private mode: it shows again */ }
   seenTick.value++
 }

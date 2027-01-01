@@ -80,8 +80,7 @@ func TestReviewR12B2ChosenBeforeTheSwitchWentOff(t *testing.T) {
 	ctx, a := context.Background(), mapsOn()
 	off := func(on bool) {
 		t.Helper()
-		_, err := a.DB.Exec(ctx, `UPDATE branches SET change_credit=$2 WHERE id=$1`, z.branchID, on)
-		noErr(t, err)
+		setFeature(t, z.branchID, "store_credit", on)
 	}
 	credit, notes, cash := z.one(t, 100000, "credit"), z.one(t, 100000, "notes"), z.one(t, 100000, "cash")
 	off(false)
