@@ -18,8 +18,11 @@ const look = computed(() => catLook(props.m.category))
 const stopped = computed(() => ['done', 'cancelled', 'removed', 'folded'].includes(props.m.phase))
 const brand = computed(() => props.m.host_kind === 'brand')
 const kind = computed(() => brand.value ? `${t('hz.store_mark')} · ${catName(props.m.category)}` : catName(props.m.category))
-// on the cover's corner: the one looking's place in it, else what stops it taking sign-ups
-const badge = computed(() => props.m.mine ? mineText(props.m) : props.m.phase === 'full' ? t('hz.ph.full') : phaseText(props.m))
+// on the cover's corner: the one looking's place in it, and under it what
+// stops it taking sign-ups, as the phone's row says both (HZ28; brian
+// 2027-01-01: who signed up is told too that it is closed or on)
+const phase = computed(() => props.m.phase === 'full' ? t('hz.ph.full') : phaseText(props.m))
+const badges = computed(() => [{ text: mineText(props.m), mine: true }, { text: phase.value, mine: false }].filter(b => b.text))
 // under the bar: how far it got; once over, how many went
 const note = computed(() => props.m.phase === 'done'
   ? [props.m.went ? t('hz.went', { n: props.m.went }) : '', props.m.shot_count ? t('hz.see_shots') : ''].filter(Boolean).join(' · ')
@@ -38,7 +41,7 @@ const tint = (f: PostFace) => f.color && !avatarOf(f) ? { background: f.color } 
     <span class="cv" :style="m.cover ? {} : { background: look.bg }">
       <img v-small="300" v-if="m.cover" :src="m.cover" alt="" loading="lazy" decoding="async" /><i v-else aria-hidden="true">{{ look.icon }}</i>
       <em class="kind" :class="{ store: brand }">{{ kind }}</em>
-      <em v-if="badge" class="badge" :class="{ mine: !!m.mine }" data-testid="meetup-item-badge">{{ badge }}</em>
+      <span v-if="badges.length" class="bs"><em v-for="b in badges" :key="b.text" class="badge" :class="{ mine: b.mine }" :data-testid="b.mine ? 'meetup-item-mine' : 'meetup-item-badge'">{{ b.text }}</em></span>
     </span>
     <span class="bd">
       <small class="when"><b v-if="soon" class="soon">{{ soon }}</b>{{ whenText(m) }}</small>
@@ -67,10 +70,13 @@ const tint = (f: PostFace) => f.color && !avatarOf(f) ? { background: f.color } 
   background-image: radial-gradient(rgba(255, 255, 255, .16) 1.2px, transparent 1.3px); background-size: 14px 14px; }
 .cv img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
 .cv i { font-style: normal; font-size: 52px; line-height: 1; filter: drop-shadow(0 3px 5px rgba(0, 0, 0, .22)); }
-.cv em { position: absolute; top: 10px; font-style: normal; font-size: 12px; font-weight: 700; line-height: 22px; padding: 0 8px; border-radius: 6px; white-space: nowrap; max-width: calc(50% - 14px); overflow: hidden; text-overflow: ellipsis; }
-.kind { inset-inline-start: 10px; color: var(--red-deep, #7a1f17); background: rgba(255, 250, 242, .94); box-shadow: 0 1px 3px rgba(0, 0, 0, .12); }
+.cv em { font-style: normal; font-size: 12px; font-weight: 700; line-height: 22px; padding: 0 8px; border-radius: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cv .kind { position: absolute; top: 10px; inset-inline-start: 10px; max-width: calc(50% - 14px); }
+.bs { position: absolute; top: 10px; inset-inline-end: 10px; max-width: calc(50% - 14px); display: flex; flex-direction: column; align-items: flex-end; gap: 5px; }
+.bs em { max-width: 100%; box-sizing: border-box; }
+.kind { color: var(--red-deep, #7a1f17); background: rgba(255, 250, 242, .94); box-shadow: 0 1px 3px rgba(0, 0, 0, .12); }
 .kind.store { background: var(--gold, #f4cf73); }
-.badge { inset-inline-end: 10px; color: #fff; background: rgba(40, 28, 20, .62); }
+.badge { color: #fff; background: rgba(40, 28, 20, .62); }
 .badge.mine { background: #23784b; }
 .bd { flex: 1; display: flex; flex-direction: column; gap: 5px; padding: 12px 14px 12px; min-width: 0; }
 .when { display: flex; align-items: center; gap: 6px; color: var(--red); font-weight: 700; font-size: 13px; min-width: 0; white-space: nowrap; overflow: hidden; }

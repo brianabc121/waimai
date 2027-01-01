@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"maps"
 	"net/http"
 	"slices"
@@ -507,13 +508,15 @@ func ypClaimNumber(e *ypRow, i int) (string, error) {
 const ypCodesEach = 10
 
 // ypSendCode texts a code to a number for the directory, CodesDay a day to
-// the number, ypCodesEach a day by the customer.
+// the number, ypCodesEach a day by the customer: of those that went out
+// (review 1184f67 B52b-6: the gateway down for ten minutes used up the day).
 func (a *App) ypSendCode(ctx context.Context, customerID int64, n, ip string) (string, error) {
 	yr, err := a.ypRules(ctx, a.DB)
 	if err != nil {
 		return "", err
 	}
-	return a.sendCode(ctx, n, ip, CodeYpPhone, func(tx pgx.Tx) error {
+	var try int64
+	dev, err := a.sendCode(ctx, n, ip, CodeYpPhone, func(tx pgx.Tx) error {
 		var today int
 		if err := tx.QueryRow(ctx, `SELECT count(*) FROM phone_verifications WHERE phone=$1 AND purpose=$2 AND NOT unsent
 			AND created_at > now() - interval '24 hours'`, n, CodeYpPhone).Scan(&today); err != nil {
@@ -535,9 +538,14 @@ func (a *App) ypSendCode(ctx context.Context, customerID int64, n, ip string) (s
 		if asked >= ypCodesEach {
 			return Err(http.StatusTooManyRequests, "YP_CODES_DAY", "you asked for too many codes today, please try again tomorrow")
 		}
-		_, err := tx.Exec(ctx, `INSERT INTO yp_tries (customer_id, kind) VALUES ($1, 'code')`, customerID)
-		return err
+		return tx.QueryRow(ctx, `INSERT INTO yp_tries (customer_id, kind) VALUES ($1, 'code') RETURNING id`, customerID).Scan(&try)
 	})
+	if err != nil && try != 0 {
+		if _, derr := a.DB.Exec(context.WithoutCancel(ctx), `DELETE FROM yp_tries WHERE id=$1`, try); derr != nil {
+			log.Printf("verification code: uncount the unsent: %v", derr)
+		}
+	}
+	return dev, err
 }
 
 // YpClaimCode texts a code to the entry's number for its claim (HY39), to

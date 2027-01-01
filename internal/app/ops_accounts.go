@@ -923,9 +923,18 @@ func (a *App) OpsAccountState(ctx context.Context, key *OpsKey, actor *AdminActo
 				// the watch counts again from now (YY24)
 				q, args = `UPDATE customers SET ops_paused_at = NULL, ops_pause_why = '', ops_paused_admin = false, ops_watch_from = CASE WHEN ops_watch_at IS NULL
 					THEN ops_watch_from ELSE now() END, ops_watch_at = NULL WHERE id=$1`, args[:1]
+				if key != nil {
+					// looked at again under the row: the back office may have
+					// stopped it since it was read (review 1184f67 B52b-11)
+					q += ` AND NOT ops_paused_admin AND ops_watch_at IS NULL`
+				}
 			}
-			if _, err := tx.Exec(ctx, q, args...); err != nil {
+			tag, err := tx.Exec(ctx, q, args...)
+			if err != nil {
 				return err
+			}
+			if tag.RowsAffected() == 0 {
+				return errOpsAccountStopped
 			}
 			if actor != nil {
 				if err := adminAudit(ctx, tx, *actor, "ops.account."+action, "customer", id, act.Detail); err != nil {
@@ -1119,7 +1128,8 @@ func opsProfileOf(ctx context.Context, q Querier, s *personSeen) (*OpsProfile, e
 }
 
 // opsUnfollowAll ends the follows of the platform's accounts of a customer
-// who said no to them (YY18).
+// who said no to them (YY18). Their pages are locked already
+// (lockFollowsOf).
 func opsUnfollowAll(ctx context.Context, tx pgx.Tx, customerID int64) error {
 	rows, err := tx.Query(ctx, `DELETE FROM customer_follows WHERE target_id=$1 AND by_ops RETURNING follower_id`, customerID)
 	if err != nil {

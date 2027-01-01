@@ -104,6 +104,7 @@ onMounted(async () => {
   const saved = typeof route.query.saved === 'string' ? route.query.saved : ''
   if (saved) {
     if (route.query.unfed) say(t('fy.sm.unfed'), true)
+    else if (route.query.papers) say(t('fy.ck.moved'), true)
     else say(route.query.held ? t('fy.sm.f.saved_review') : t('fy.sm.f.saved'))
     void router.replace({ query: {} })
   }

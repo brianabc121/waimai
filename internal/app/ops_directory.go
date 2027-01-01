@@ -394,7 +394,14 @@ func opsYpAgain(ctx context.Context, q Querier, p *opsYpPlan) (*OpsYpSaved, erro
 		return nil, nil
 	}
 	input, _ := json.Marshal(p.in)
-	return opsYpWas(ctx, q, `h.key_id = $1 AND h.ref = '' AND md5(h.input::text) = md5($2::jsonb::text)`, p.key.ID, input)
+	was, err := opsYpWas(ctx, q, `h.key_id = $1 AND h.ref = '' AND md5(h.input::text) = md5($2::jsonb::text)`, p.key.ID, input)
+	if err != nil || was == nil || was.Status != "deleted" {
+		return was, err
+	}
+	// it went into one deleted since: without a ref nothing says it is the
+	// same one, and it is put in anew (review 1184f67 B52b-4: a batch said ok
+	// and the directory had none)
+	return nil, nil
 }
 
 func opsYpSaved(ctx context.Context, q Querier, id int64) (*OpsYpSaved, error) {

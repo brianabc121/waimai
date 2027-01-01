@@ -721,12 +721,13 @@ func ForgetPresence() {
 func ForgetThemePresetAsk() {
 	themePresetsMu.Lock()
 	themePresetsLast = nil
+	clear(themePresetsUnknown)
 	themePresetsMu.Unlock()
 }
 
 // AskThemePresets is what a look naming a colour scheme this process does
 // not know does; it says whether they were read again.
-func AskThemePresets() bool { return schemeAddedElsewhere() }
+func AskThemePresets() bool { return readPresetsSince(themePresetsFrom.Load()) }
 
 // ExpandPDFStep puts a PDF's pages where its step is in a manual's draft.
 func (a *App) ExpandPDFStep(ctx context.Context, manualID, fileID int64, pages []int64) error {
@@ -1071,7 +1072,13 @@ func HashTokenOf(token string) []byte { return hashToken(token) }
 // it were then (homes_alerts.go); HouseQuietAt says whether then is night
 // at a place.
 func (a *App) HouseAlertRoundAt(ctx context.Context, now time.Time) (int, error) {
-	return a.houseAlertRound(ctx, now)
+	return a.houseAlertRound(ctx, now, 0)
+}
+
+// HouseAlertRoundSettled is the round as the worker runs it, with homes out
+// for less than settle left for the next.
+func (a *App) HouseAlertRoundSettled(ctx context.Context, now time.Time, settle time.Duration) (int, error) {
+	return a.houseAlertRound(ctx, now, settle)
 }
 
 func HouseQuietAt(now time.Time, cc string, lat, lng float64) bool {
@@ -1226,3 +1233,16 @@ func (in *Inbox) Parts() map[string]int { return in.parts }
 func (a *App) TellForTest(ctx context.Context, customerID int64) error {
 	return a.inTx(ctx, func(tx pgx.Tx) error { return tell(ctx, tx, customerID, Message{Kind: "order", Title: "通知"}) })
 }
+
+// what came of an item of a batch, and the alerts' ways (review 1184f67 b6)
+func (a *App) OpsItemDone(ctx context.Context, jobID int64, seq int, status string) error {
+	return a.opsItemDone(ctx, jobID, seq, status, nil, nil, nil, "", "")
+}
+
+var (
+	SendAlertForTest = sendAlert
+	YpSpansApartTest = ypSpansApart
+)
+
+// SchemeAddedElsewhere is the same of one scheme by its name.
+func SchemeAddedElsewhere(theme, key string) bool { return schemeAddedElsewhere(theme, key) }

@@ -262,7 +262,7 @@ DATABASE_URL=postgres://waimai_app:应用角色密码@postgres:5432/waimai?sslmo
 
 `migrate` 用 `MIGRATE_DATABASE_URL`（表的所有者）跑迁移，并给 `waimai_app` 设上密码、允许登录；`api`、`worker` 用 `DATABASE_URL`。用了托管数据库并且有 `DIRECT_DATABASE_URL` 时，它也换成 `waimai_app`，`MIGRATE_DATABASE_URL` 填所有者的直连地址。托管数据库不允许建角色时迁移会跳过这一步：请在数据库控制台手动建一个叫 `waimai_app` 的用户（密码和 `APP_DB_PASSWORD` 一样），再重跑 `docker compose up -d migrate`。`migrate` 每次跑完都会把这个角色该有的权限重新授一遍，所以后补的角色也能用；日志里看到 `waimai_app: rights granted` 就是授好了。如果控制台不让程序改密码，日志会提示，照提示在控制台把密码设成一样的即可。没改的话系统照样能用（触发器也会拦），但平台后台“余额账本”页会一直显示安全警告。
 
-*2）自动检查和告警*。后台任务每小时检查新记的账、每天检查全部账本，每家店过了当地午夜关一次账（日终试算）。结果在平台后台左侧“余额账本”，有问题显示红色数字。想在手机上收到提醒，在 `.env` 设 `WALLET_ALERT_WEBHOOK` 为企业微信/钉钉/Slack/Telegram 机器人的地址，出问题会推一条（6 小时内不重复）。收到后照 docs/BALANCE_CHECK.md 第 7 节处理。
+*2）自动检查和告警*。后台任务每小时检查新记的账、每天检查全部账本，每家店过了当地午夜关一次账（日终试算）。结果在平台后台左侧“余额账本”，有问题显示红色数字。想在手机上收到提醒，在 `.env` 设 `WALLET_ALERT_WEBHOOK` 为企业微信/钉钉/飞书/Slack/Telegram 机器人的地址，出问题会推一条（6 小时内不重复）。告警地址怎么填（这里、`FX_ALERT_WEBHOOK`、`AI_ALERT_WEBHOOK` 和“分流规则”都一样）：地址是企业微信、钉钉、飞书机器人的，系统自己认出来、按它们的格式发，对方没收下就不算发过；钉钉、飞书建机器人时安全设置选“关键词”，填“河马点餐”（每条都带这四个字；不支持“加签”）；Telegram 填 `https://api.telegram.org/bot<令牌>/sendMessage?chat_id=<群号>`；Slack、Discord 或自己的程序收到 `text` 和 `content` 两个字段。收到后照 docs/BALANCE_CHECK.md 第 7 节处理。
 
 每天凌晨 3 点（马尼拉时间）还会复核订单金额（最近两天动过的单，加历史的三十分之一）、验算存下来的合计数、看数据量有没有长到该优化的地步，结果都在平台后台“Worker 和任务”页顶上，也推到同一个地址；复核只读，不改订单。
 
@@ -694,7 +694,7 @@ base64 -w0 workbench.jks > workbench.jks.txt
 - 添加中转站时选接口格式，**优先选 Anthropic 兼容**（请求发到 `地址/v1/messages`）：能读 PDF，用量统计更全。选 OpenAI 兼容（`地址/v1/chat/completions`）的中转站不能读 PDF，商家上传 PDF 价目表时系统会绕开它，只走能读 PDF 的线路。地址带不带 `/v1` 都行，编辑框会显示“请求发到：……”，核对一下。中转站价格比官方便宜的，填“倍率”（例如 0.5），用量页的费用按官方价乘倍率估算。
 - 保存后点“**测试**”：每把密钥各问一次，读出中转站有哪些模型、能不能读 PDF、每分钟限额多少。“分流规则”底下的“模型和线路对照表”标出只有一个中转站能用、或者一个都没有的模型。
 - 平台后台“系统 > Token 用量”可以按中转站和密钥查，每一条调用都能看到走了哪条线路、换过几次、每次为什么换。
-- 想在出问题时收到通知，在“分流规则”填告警 Webhook（企业微信、钉钉、飞书、Slack 的机器人地址）：密钥被自动停用、某个模型没有线路时发一条，同一件事 6 小时最多一次，只发中转站名字和密钥后四位。
+- 想在出问题时收到通知，在“分流规则”填告警 Webhook（企业微信、钉钉、飞书、Slack 的机器人地址，怎么填见第 8 节“自动检查和告警”）：密钥被自动停用、某个模型没有线路时发一条，同一件事 6 小时最多一次，只发中转站名字和密钥后四位。
 - 老的单个中转站设置：以前在“密钥设置 > 模型接入”里填过的，升级后第一次启动会自动搬进池子，变成一个“主力”中转站（只搬一次）。环境变量 `AI_RELAY_PROTOCOL`、`AI_RELAY_BASE_URL`、`AI_RELAY_API_KEY`、`ANTHROPIC_API_KEY` 不搬，只在池子里一个中转站都没有时临时使用；加了中转站以后就不再用它们。分流规则也可以用变量给默认值：`AI_ROUTE_STRATEGY`（`smart` 默认 / `weighted` / `round_robin` / `least_used` / `fastest`）、`AI_ROUTE_STICKY`、`AI_ROUTE_MAX_SWITCH`、`AI_ROUTE_RATE_COOL`、`AI_ROUTE_ERROR_COOL`、`AI_ROUTE_RESERVE_REALTIME`、`AI_ROUTE_BUSY_AT`、`AI_ROUTE_MERCHANT_SHARE`、`AI_RELAY_CHECK_MINUTES`、`AI_MODEL_MISMATCH_ALERT`、`AI_ALERT_WEBHOOK`；页面上改过的以页面为准。
 - 每个 API 和 worker 进程最多 5 秒就同步一次线路状态（冷却、停用），所以一条线路在一个进程里限流，别的进程也会很快绕开它。
 - **商家上传的价目表图片和顾客发的文字会经过中转站再到模型服务商**，选中转站时请看它的数据保留政策。
@@ -1108,7 +1108,7 @@ crontab -e
 汇率页（docs/EXCHANGE_RATE_DESIGN.md）的数由 worker 每小时 5 分取一次（任务 `fx_fetch`），第一次取到以后再一年一年补 5 年历史（任务 `fx_backfill`，几分钟补完），要有 worker 在跑。**不用配置就能用**：默认读 Frankfurter 公共接口（`https://api.frankfurter.dev/v2`，免费、不要密钥，汇总各国央行公布的参考价），服务器要能访问外网。
 
 - 想换数据源，在平台后台“密钥设置 → 汇率页数据源”填（或 `.env`）：`FX_SOURCE=url` 加 `FX_SOURCE_URL=https://你部署的 Frankfurter/v2`（Frankfurter 是开源的，可以自己部署）；`FX_SOURCE=oxr` 加 `FX_OXR_APP_ID`（付费的 Open Exchange Rates，只用它的当天价，历史和央行价仍从 Frankfurter 取）。`FX_SOURCE=stub` 只给测试用，正式站不启动。
-- 想在手机上收到提醒，设 `FX_ALERT_WEBHOOK`（企业微信、飞书、Slack 机器人地址）：连续 6 小时取不到、有数跳得太多被扣下（主流货币 3%、其他 8%）、主流货币 4 个交易日没新数时推一条，同一种 6 小时内不重复。
+- 想在手机上收到提醒，设 `FX_ALERT_WEBHOOK`（企业微信、钉钉、飞书、Slack 机器人地址，怎么填见第 8 节“自动检查和告警”）：连续 6 小时取不到、有数跳得太多被扣下（主流货币 3%、其他 8%）、主流货币 4 个交易日没新数时推一条，同一种 6 小时内不重复。
 - 平台后台“系统 → 汇率”：看来源、上次和下次取数、扣下待确认的数（确认或丢弃）、取数记录，改币种的简称、说明、常用金额和开关，按国家改入口、常看的货币、用哪家央行的官方价、领保电话。**领保电话一个都没预填**，上线前按国家填上使馆领保电话和核对日期（没填的国家页面只写外交部 12308）。
 - 搜索引擎：`/rates`、`/rates/cny-php` 这类一对一页、`/rates/about` 由服务器出首屏（和别的公开页面一样走 `/__page`），**更新时换新的 `deploy/nginx.conf`**（公开页面那一条加了 `rates`），否则这几页只有空白的 index.html。站点地图多了 `/sitemap-rates.xml`（总索引里自动有）。
 - 汇率表只给汇率页看，不进任何算钱的地方（订单、余额、服务费、集运）。

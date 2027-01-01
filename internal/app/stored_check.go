@@ -147,7 +147,7 @@ func (a *App) tellFaults(ctx context.Context) error {
 		}
 	}
 	text := strings.Join(parts, "\n\n")
-	if !a.tellWebhook(ctx, "stored check", map[string]any{"text": text, "content": text, "kind": "stored_faults", "faults": open}) {
+	if !a.tellWebhook(ctx, "stored check", text, map[string]any{"kind": "stored_faults", "faults": open}) {
 		return nil
 	}
 	_, err = a.DB.Exec(ctx, `UPDATE stored_faults SET alerted_at = now() WHERE id = ANY($1)`, ids)

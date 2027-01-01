@@ -594,7 +594,7 @@ func TestHeatWhoCounts(t *testing.T) {
 	if h, _ := heatOf(t, sp); h != 8 { // 3.4 + 4 + 1 = 8.4
 		t.Fatalf("the store followed from its post: %d", h)
 	}
-	list, err := testApp.StorePosts(ctx, s.branchID, 0, "", 0)
+	list, err := testApp.StorePosts(ctx, s.branchID, 0, nil, "", 0)
 	noErr(t, err)
 	if len(list.Posts) != 1 || list.Posts[0].Heat != 8 {
 		t.Fatalf("the store's list: %+v", list.Posts)

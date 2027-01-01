@@ -1,4 +1,4 @@
-# 入门模板（starter）0.2.1
+# 入门模板（starter）0.2.2
 
 写新模板从这里开始：`make theme-new KEY=xxx NAME=名字` 把这个文件夹抄一份成 `web/src/themes/xxx/`，改好 `theme.json` 里的 `key`、`name`、版本。它不是给店主选的模板（`builtin: false`，平台的模板清单里没有它），只是一张最小的、能过 `make theme-check` 的店铺页。
 

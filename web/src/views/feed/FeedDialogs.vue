@@ -19,10 +19,10 @@ const box = ref<HTMLTextAreaElement | null>(null)
 const gate = reactive({ age: false, rules: false, nickname: '', age_min: 16, error: '' })
 const kind = ref(false)
 watch(() => fx.write, async w => {
-  body.value = w?.text ?? ''; error.value = ''; only.value = false
+  body.value = w?.text ?? ''; error.value = w?.error ? plazaError(w.error) : ''; only.value = false
   if (w) { await nextTick(); box.value?.focus() }
   // written over the video, where something was asked first: here it can be answered
-  if (w?.text && fx.write === w) void sendComment()
+  if (w?.asked && fx.write === w) void sendComment()
 })
 // under a post whose video was played: the second it will fly over it at, the
 // one named in the words or the one the box was opened at; a press keeps it

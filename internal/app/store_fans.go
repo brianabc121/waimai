@@ -142,9 +142,15 @@ func fanNumbers(ctx context.Context, q Querier, branchID int64, brands []int64) 
 	return
 }
 
-// storeFansNote is the line of the posts' page.
-func (a *App) storeFansNote(ctx context.Context, branchID, brandID int64) (*StoreFansNote, error) {
-	brands, err := a.fanBrands(ctx, branchID, brandID, nil)
+// storeFansNote is the line of the posts' page, of the brands the person
+// works on, as the page of followers that the line leads to and as what it
+// marks seen: of the whole store, its dot for a brand that is not theirs
+// never went (review 1184f67 B55b-3). None for a brand that is not theirs.
+func (a *App) storeFansNote(ctx context.Context, branchID, brandID int64, mine []int64) (*StoreFansNote, error) {
+	brands, err := a.fanBrands(ctx, branchID, brandID, mine)
+	if err == ErrNotFound {
+		return &StoreFansNote{}, nil
+	}
 	if err != nil {
 		return nil, err
 	}

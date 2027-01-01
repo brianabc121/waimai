@@ -24,10 +24,13 @@ func loadHouseTarget(ctx context.Context, q Querier, t *modTarget, forUpdate str
 	var title, intro, building, tower, street, area, feeNote string
 	var customer, branch, brand *int64
 	var photos, plans []byte
+	var kind string
+	var shots, renders int
 	err := q.QueryRow(ctx, `SELECT status, held, customer_id, branch_id, brand_id, title, intro, building, tower, street, area,
-			coalesce(fees->'agent_fee'->>'note', ''), photos || renders, plans, created_at
+			coalesce(fees->'agent_fee'->>'note', ''), photos || renders, plans, created_at,
+			kind, jsonb_array_length(photos), jsonb_array_length(renders)
 		FROM house_listings WHERE id=$1`+forUpdate, t.ID).
-		Scan(&t.Status, &t.Held, &customer, &branch, &brand, &title, &intro, &building, &tower, &street, &area, &feeNote, &photos, &plans, &t.At)
+		Scan(&t.Status, &t.Held, &customer, &branch, &brand, &title, &intro, &building, &tower, &street, &area, &feeNote, &photos, &plans, &t.At, &kind, &shots, &renders)
 	if err != nil {
 		return err
 	}
@@ -44,6 +47,12 @@ func loadHouseTarget(ctx context.Context, q Querier, t *modTarget, forUpdate str
 	var more []PostMedia
 	_ = json.Unmarshal(plans, &more)
 	t.Media = append(pics, more...)
+	if kind == "presale" {
+		// what it will be is drawn: allowed, and no sign of a scam (review
+		// 1184f67 B51a-11)
+		t.hint = fmt.Sprintf("A home not built yet (a presale), listed by a store. Of its pictures, in order: %d photos of the place, %d renders of what it will be, %d floor plans.",
+			shots, renders, len(more))
+	}
 	return nil
 }
 
@@ -215,7 +224,7 @@ const houseReviewPrompt = `You check homes that people of a food ordering app li
 Say whether the listing (and its pictures, if any) breaks one of these rules:
 1. something that cannot be listed here: rent by the day, the week or the night; hotels or rooms for gambling workers; buying land in another's name, residency or a visa with a home; rooms for adult services; a place that is not a home or a shop
 2. harassment, insults or sexual content; discrimination by race, religion, nationality or gender beyond a shared room or bed
-3. a scam: a price far too good to be true, contacts off the platform (phone numbers, WeChat, WhatsApp, links, QR codes) in the text, a fee or a reservation asked before seeing the home, an owner abroad who will send the keys, pictures that are not of a real home (renders, stock photos, screenshots of another site)
+3. a scam: a price far too good to be true, contacts off the platform (phone numbers, WeChat, WhatsApp, links, QR codes) in the text, a fee or a reservation asked before seeing the home, an owner abroad who will send the keys, pictures that are not of a real home (renders, stock photos, screenshots of another site); a home the app says is not built yet may show renders and floor plans
 5. spam: the same home again and again, or text that means nothing
 
 Answer "pass" when it breaks no rule, "suspect" when a person should look at it, "violation" when it clearly breaks a rule. Give the rule's number (0 for pass) and one short reason in Simplified Chinese.`
@@ -593,6 +602,6 @@ func (a *App) HouseSweep(ctx context.Context) (int, error) {
 		return n, err
 	}
 	// 找房提醒: one search at a time, outside the round's transaction
-	m, err := a.houseAlertRound(ctx, time.Now())
+	m, err := a.houseAlertRound(ctx, time.Now(), 3*time.Minute)
 	return n + m, err
 }

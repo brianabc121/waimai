@@ -4,6 +4,7 @@
 // computer), and "save" to keep it on the phone. A big one on mobile data
 // asks first, once a day if one says so.
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { holdPage } from '../holdPage'
 import { t } from '../i18n'
 import { bytesText } from './plan'
 import { onCellular } from './sender'
@@ -64,8 +65,9 @@ async function failed() {
 const box = ref<HTMLElement | null>(null)
 function keys(e: KeyboardEvent) { if (e.key === 'Escape') { e.preventDefault(); emit('close') } }
 // the player takes the keys itself (review d70f746 F22-19)
-onMounted(() => { if (asking.value) box.value?.focus(); document.documentElement.style.overflow = 'hidden' })
-onBeforeUnmount(() => { document.documentElement.style.overflow = '' })
+let letGo: (() => void) | null = null
+onMounted(() => { if (asking.value) box.value?.focus(); letGo = holdPage() })
+onBeforeUnmount(() => letGo?.())
 </script>
 
 <template>

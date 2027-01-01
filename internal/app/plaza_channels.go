@@ -95,9 +95,14 @@ type landChannels struct{ yp, events, homes string }
 // PlazaChannelsOf answers the plaza's bar; no country known, as in one
 // nothing is set for.
 func (a *App) PlazaChannelsOf(ctx context.Context, country string) (PlazaChannels, error) {
-	c, err := a.channelCountry(ctx, strings.TrimSpace(country))
-	if err != nil {
-		return PlazaChannels{}, err
+	c := defaultCountry("")
+	if country = strings.TrimSpace(country); country != "" {
+		// (channelCountry takes no country as the first market: a visitor
+		// from nowhere known is not in it, review 1184f67 B59-9)
+		var err error
+		if c, err = a.channelCountry(ctx, country); err != nil {
+			return PlazaChannels{}, err
+		}
 	}
 	m, err := a.landChannels(ctx, country)
 	return PlazaChannels{News: c.NewsOn, Market: c.Market != "off", Jobs: c.JobsOn,

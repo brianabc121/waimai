@@ -70,6 +70,28 @@ func TestHouseRefused(t *testing.T) {
 		{"not Chinese only, all are welcome", true},
 		{"不只租中国人", true},
 		{"non-POGO only", true},
+		// review 1184f67 B51a-13: the no at the end of the words, a word
+		// between it and them, and what comes after
+		{"日租、周租不接", true},
+		{"日租周租勿扰", true},
+		{"不接任何日租", true},
+		{"不做短期日租", true},
+		{"不接日租，周租，长租优先", true},
+		{"No POGO or staycation allowed", true},
+		{"no daily or weekly rent", true},
+		{"no daily/weekly rent, no POGO", true},
+		{"we do not accept pogo", true},
+		{"We don't accept POGO or staycation.", true},
+		{"POGO and staycation are not allowed", true},
+		{"No POGO, staycation allowed", false},
+		{"可日租和周租不接", false},
+		{"可日租，周租不接", false},
+		{"不接博彩公司，日租，长租都可以", false},
+		{"不接博彩公司，日租，1500 一晚", false},
+		{"No pets. We accept daily rent.", false},
+		{"Smoking not allowed daily rent 1500", false},
+		{"daily or weekly rent", false},
+		{"No smoking, daily or weekly rent OK", false},
 	} {
 		list := readList(r.withoutRefused(c.text))
 		got := append(append(wordsIn(list, r.BannedWords), wordsIn(list, r.DiscrimWords)...), wordsIn(list, r.GenderWords)...)
@@ -90,6 +112,10 @@ func TestHouseContactIn(t *testing.T) {
 		{"2027-01-15 起可入住"}, {"2027.1.15 起可入住"}, {"2027 年 1 月 15 日起"}, {"15/01/2027"}, {"2027-01-15"},
 		{"租金 25000-30000 可谈"}, {"月租25000", "52平，朝南"}, {"BGC 1634", "19-21 weekdays"}, {"总价 18500000"}, {"₱1850000"},
 		{"2027-01-15 到 2028-01-14"},
+		// review 1184f67 B51a-7, B51a-12
+		{"2027-01-15~2028-01-14"}, {"2027-01-15至2028-01-14"}, {"2027-01-15 2027-02-15"}, {"2027-01-15/2027-02-15/2027-03-15"},
+		{"20000-25000/25000-30000"}, {"1850000/2100000"}, {"月租 15.000.000"}, {"总价 18 500 000"}, {"15.000.000-18.000.000 đ"}, {"Rp 1.850.000.000"},
+		{"租期 2027.01-2027.12"}, {"2027年1月-2027年12月"}, {"2027-01 至 2027-12"},
 		{"价格咨询 25000-30000"}, {"total price 18500000"}, {"押金 2 个月，总价 81234000"}, {"1 car park, 1850000"},
 	} {
 		if got := houseContactIn(c...); got != "" {
@@ -101,6 +127,7 @@ func TestHouseContactIn(t *testing.T) {
 		// review 1184f67 B51a-6: a number that ends in 000 after a word of
 		// contact or the start of the number
 		"call 81234000", "viber 81234000", "微信 81234000", "WhatsApp 91234000", "qq 123456000", "电话：81234000", "联系 81234000",
+		"call 8.123.000", "微信 912 345 000", "电话 15.000.000", "+63 917 123 000", "917 123 456", "917.123.456", "1850000/0917 123 4567",
 		"看房打 0917 1234000", "WhatsApp +63 917 1234000", "(02) 81234000", "+65 91234000", "微信 20000-25000", "call 917 1234000"} {
 		if houseContactIn("两房一厅", c) == "" {
 			t.Errorf("%q went out", c)

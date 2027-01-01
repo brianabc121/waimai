@@ -103,7 +103,7 @@ func TestStorePostsAskTheCitiesOnce(t *testing.T) {
 		for range 2 {
 			q.n.Store(0)
 			q.cities.Store(0)
-			l, err := watched.StorePosts(ctx, s.branchID, 0, "", 0)
+			l, err := watched.StorePosts(ctx, s.branchID, 0, nil, "", 0)
 			noErr(t, err)
 			list = l.Posts
 		}

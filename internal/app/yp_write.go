@@ -96,7 +96,7 @@ func (h *YpHours) clean() error {
 		return ErrValidation("the hours of a week are seven days")
 	}
 	any := false
-	for _, d := range h.Days {
+	for i, d := range h.Days {
 		if len(d) > 3 {
 			return ErrValidation("three spans a day at most")
 		}
@@ -106,11 +106,53 @@ func (h *YpHours) clean() error {
 			}
 			any = true
 		}
+		h.Days[i] = ypSpansApart(d)
 	}
 	if !any {
 		return ErrValidation("say at least one day's hours, or choose another way")
 	}
 	return nil
+}
+
+// ypSpansApart are a day's spans, those that run into one another as one: the same one twice was listed twice (review 1184f67 F26a-13). One
+// that closes before it opens goes past midnight.
+func ypSpansApart(d [][2]string) [][2]string {
+	if len(d) < 2 {
+		return d
+	}
+	const day = 24 * 60
+	type span struct{ from, to int }
+	l := make([]span, len(d))
+	for i, s := range d {
+		l[i] = span{ypMinutes(s[0]), ypMinutes(s[1])}
+		if l[i].to <= l[i].from {
+			l[i].to += day
+		}
+	}
+	slices.SortFunc(l, func(a, b span) int { return a.from - b.from })
+	out := l[:1]
+	for _, s := range l[1:] {
+		if last := &out[len(out)-1]; s.from < last.to {
+			last.to = max(last.to, s.to)
+		} else {
+			out = append(out, s)
+		}
+	}
+	if len(out) == len(l) {
+		return d
+	}
+	res := make([][2]string, len(out))
+	for i, s := range out {
+		to := s.to
+		switch {
+		case to-s.from >= day:
+			return [][2]string{{"00:00", "24:00"}}
+		case to > day:
+			to -= day
+		}
+		res[i] = [2]string{fmt.Sprintf("%02d:%02d", s.from/60, s.from%60), fmt.Sprintf("%02d:%02d", to/60, to%60)}
+	}
+	return res
 }
 
 // openAt says whether it is open at t (in its own clock), and whether that is known.
@@ -772,6 +814,8 @@ type YpQuota struct {
 	NeedNotes bool `json:"need_notes"`
 	// Mode of the directory in the country: open, view, off
 	Mode string `json:"mode"`
+	// Country of the point asked about
+	Country string `json:"country,omitempty"`
 }
 
 func ypNewbie(r YpRules, w *writerState) bool {
@@ -839,12 +883,34 @@ func (a *App) ypQuota(ctx context.Context, q Querier, customerID int64, country 
 	return out, w, yr, nil
 }
 
-// YpQuotaOf answers what the customer may list, in a country when it is known.
-func (a *App) YpQuotaOf(ctx context.Context, customerID int64, country string) (*YpQuota, error) {
+// YpQuotaOf answers what the customer may list, in a country when it is
+// known; or in the country of a point, which the answer names: an entry put
+// there is of it (ypPlace).
+func (a *App) YpQuotaOf(ctx context.Context, customerID int64, country string, at *LatLng) (*YpQuota, error) {
 	if _, err := communityProfile(ctx, a.DB, customerID); err != nil {
 		return nil, err
 	}
+	if at != nil {
+		if err := a.syncPlazas(ctx); err != nil {
+			return nil, err
+		}
+		rules, err := a.communityRules(ctx)
+		if err != nil {
+			return nil, err
+		}
+		pl, _, err := a.plazaAt(ctx, a.DB, rules, *at)
+		if err != nil {
+			return nil, err
+		}
+		if pl == nil {
+			return nil, errPlazaUnknown
+		}
+		country = pl.Country
+	}
 	out, _, _, err := a.ypQuota(ctx, a.DB, customerID, strings.ToUpper(strings.TrimSpace(country)))
+	if err == nil && at != nil {
+		out.Country = country
+	}
 	return out, err
 }
 

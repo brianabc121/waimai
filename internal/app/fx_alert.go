@@ -1,35 +1,21 @@
 package app
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log"
-	"net/http"
-	"net/url"
 	"strings"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // 汇率页: telling the platform (docs/EXCHANGE_RATE_DESIGN.md §11.4, HL44).
-// FX_ALERT_WEBHOOK gets {"text", "content", "kind"} (WeCom, Feishu, Slack
-// and the like read one of the two), each kind at most once in 6 hours:
+// FX_ALERT_WEBHOOK gets it (alert_hook.go), each kind at most once in 6 hours:
 // no read for 6 hours, prices held back, a major money that stopped.
 
 const fxAlertEvery = 6 * time.Hour
-
-// fxAlertErr is what went wrong without the address: it carries the hook's
-// key, and the log is read by more than those who set it (review bea0966
-// B53-6).
-func fxAlertErr(err error) error {
-	var ue *url.Error
-	if errors.As(err, &ue) {
-		return ue.Err
-	}
-	return err
-}
 
 // fxAlert tells it, and says whether the hook took it. One that did not go
 // out is not one told: the kind's time is put back, and the next to come up
@@ -60,21 +46,8 @@ func (a *App) fxAlert(ctx context.Context, kind, text string) (sent bool) {
 			log.Printf("fx alert: %v", err)
 		}
 	}()
-	body, _ := json.Marshal(map[string]any{"text": text, "content": text, "kind": "fx_" + kind})
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, hook, bytes.NewReader(body))
-	if err != nil {
-		log.Printf("fx alert: %v", fxAlertErr(err))
-		return false
-	}
-	req.Header.Set("Content-Type", "application/json")
-	res, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
-	if err != nil {
-		log.Printf("fx alert: %v", fxAlertErr(err))
-		return false
-	}
-	res.Body.Close()
-	if res.StatusCode >= 300 {
-		log.Printf("fx alert: webhook answered %d", res.StatusCode)
+	if err := sendAlert(ctx, hook, text, map[string]any{"kind": "fx_" + kind}); err != nil {
+		log.Printf("fx alert: %v", err)
 		return false
 	}
 	return true
@@ -83,17 +56,20 @@ func (a *App) fxAlert(ctx context.Context, kind, text string) (sent bool) {
 // fxTellHeld tells of the prices waiting for a person the hook was not told
 // of: those that jumped, or the keys' reports (fix). Each read asks again,
 // so one the hook did not take, or that came within the 6 hours of another,
-// is told later, not never.
+// is told later, not never. It says how many are new, and how many wait in
+// all, as the platform's page does (review 1184f67 B52b-10).
 func (a *App) fxTellHeld(ctx context.Context, fix bool) {
 	if a.fxSetting("FX_ALERT_WEBHOOK") == "" {
 		return
 	}
 	var ids []int64
+	var all int
 	var ccy, day, key string
 	err := a.DB.QueryRow(ctx, `WITH w AS (SELECT h.id, h.ccy, h.day::text AS day, COALESCE(k.name, '') AS key
 			FROM fx_held h LEFT JOIN ops_keys k ON k.id = h.ops_key_id
 			WHERE h.status = 'pending' AND NOT h.told AND (h.kind = 'fix') = $1)
-		SELECT (SELECT array_agg(id) FROM w), ccy, day, key FROM w ORDER BY id DESC LIMIT 1`, fix).Scan(&ids, &ccy, &day, &key)
+		SELECT (SELECT array_agg(id) FROM w), (SELECT count(*) FROM fx_held WHERE status = 'pending'), ccy, day, key
+		FROM w ORDER BY id DESC LIMIT 1`, fix).Scan(&ids, &all, &ccy, &day, &key)
 	if err != nil {
 		if !isNoRows(err) {
 			log.Printf("fx alert: %v", err)
@@ -104,13 +80,13 @@ func (a *App) fxTellHeld(ctx context.Context, fix bool) {
 	if key != "" {
 		from = "接口（" + key + "）"
 	}
-	kind, text := "held", fmt.Sprintf("汇率页：有 %d 个汇率跳得太多，先扣下了，请到平台后台“系统 → 汇率 → 待确认”看一眼", len(ids))
+	kind, text := "held", fmt.Sprintf("汇率页：有 %d 个汇率跳得太多，先扣下了（待确认里共 %d 个），请到平台后台“系统 → 汇率 → 待确认”看一眼", len(ids), all)
 	if from != "" {
-		text = fmt.Sprintf("汇率页：%s推的汇率跳得太多，先扣下了（共 %d 个在等），请到平台后台“系统 → 汇率 → 待确认”看一眼", from, len(ids))
+		text = fmt.Sprintf("汇率页：%s推的汇率跳得太多，先扣下了（新的 %d 个，待确认里共 %d 个），请到平台后台“系统 → 汇率 → 待确认”看一眼", from, len(ids), all)
 	}
 	if fix {
 		kind = "fix"
-		text = fmt.Sprintf("汇率页：%s报 %s %s 的汇率不对（共 %d 个在等），请到平台后台“系统 → 汇率 → 待确认”看一眼", from, ccy, day, len(ids))
+		text = fmt.Sprintf("汇率页：%s报 %s %s 的汇率不对（新的 %d 个，待确认里共 %d 个），请到平台后台“系统 → 汇率 → 待确认”看一眼", from, ccy, day, len(ids), all)
 	}
 	if !a.fxAlert(ctx, kind, text) {
 		return
@@ -136,4 +112,29 @@ func (a *App) fxAlertStale(ctx context.Context) {
 		return
 	}
 	a.fxAlert(ctx, "stale", "汇率页：这些主流货币超过 4 个交易日没有新价："+strings.Join(stale, "、"))
+}
+
+// fxTellJob has the worker tell of what a key's push or report left waiting.
+type fxTellJob struct {
+	Fix bool `json:"fix"`
+}
+
+// fxTellSoon leaves the telling to the worker: a hook that takes the call
+// and never answers would use up the ten seconds the key's request has
+// (review 1184f67 B52b-2: a report was kept, and its key told of an error).
+func (a *App) fxTellSoon(ctx context.Context, tx pgx.Tx, fix bool) error {
+	if a.fxSetting("FX_ALERT_WEBHOOK") == "" {
+		return nil
+	}
+	return enqueue(ctx, tx, "fx_tell", fxTellJob{Fix: fix})
+}
+
+// fxTellRun is that job.
+func (a *App) fxTellRun(ctx context.Context, payload []byte) error {
+	var p fxTellJob
+	if err := json.Unmarshal(payload, &p); err != nil {
+		return err
+	}
+	a.fxTellHeld(ctx, p.Fix)
+	return nil
 }

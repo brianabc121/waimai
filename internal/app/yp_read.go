@@ -457,6 +457,8 @@ type YpList struct {
 
 const (
 	ypPageSize = 20
+	// ypDeepest: how far down the list goes
+	ypDeepest = 2000
 	// ypOpenMax: so many are read to keep those open now
 	ypOpenMax = 500
 )
@@ -465,7 +467,7 @@ var ypDigitsRe = regexp.MustCompile(`^\+?[\d\s\-()]{6,20}$`)
 
 // YpEntries lists the directory in the city: a category, a search.
 func (a *App) YpEntries(ctx context.Context, q YpQuery) (*YpList, error) {
-	if q.Offset < 0 || q.Offset > 2000 {
+	if q.Offset < 0 || q.Offset > ypDeepest {
 		return nil, ErrValidation("offset out of range")
 	}
 	out := &YpList{Entries: []*YpCard{}, Mode: "open"}
@@ -524,7 +526,8 @@ func (a *App) YpEntries(ctx context.Context, q YpQuery) (*YpList, error) {
 		}
 	}
 	picks = picks[min(q.Offset, len(picks)):]
-	out.More = len(picks) > size
+	// the last page there can be says there is no more (review 1184f67 B59-8)
+	out.More = len(picks) > size && q.Offset+size <= ypDeepest
 	page, further := picks[:min(size, len(picks))], picks[min(size, len(picks)):]
 	list, err := a.ypRowsOf(ctx, page, ``)
 	if err != nil {
@@ -1155,7 +1158,7 @@ type YpMine struct {
 
 // MyYp lists the customer's entries, and what they may list.
 func (a *App) MyYp(ctx context.Context, customerID int64, country string) (*YpMine, error) {
-	quota, err := a.YpQuotaOf(ctx, customerID, country)
+	quota, err := a.YpQuotaOf(ctx, customerID, country, nil)
 	if err != nil {
 		return nil, err
 	}

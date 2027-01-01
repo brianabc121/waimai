@@ -62,6 +62,8 @@ test('a tier given back to the night starts from half of the one above', () => {
   assert.equal(tierOrder([three[0], three[1], auto('world', autoPct(three, 2), 200, 50)]), 0)
   assert.equal(autoPct([fixed('km', 100, 10, 300), three[1]], 0), 15)
   assert.equal(autoPct([three[0], fixed('country', 100, 20), three[2]], 2), 7)
+  // the one above has 1%: there is nothing less to give
+  assert.equal(autoPct([three[0], auto('country', 1, 80, 20), three[2]], 2), 0)
 })
 test('a form that came back saved keeps what was typed meanwhile', () => {
   const sent = { batch: 5, like: 1, points: { open: 1, like: 3 }, tiers: [{ km: 1 }] }

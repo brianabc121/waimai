@@ -97,7 +97,9 @@ function take(p: RecoRulesPage, from?: Record<string, number | ''>) {
   const got = flatOf(p.rules)
   rr.flat = from ? typedSince<Record<string, number | ''>>({ ...rr.flat }, from, got) : { ...got }
   rr.page = p
-  rr.saved = got
+  // a copy: with nothing typed meanwhile the form is got itself, and a change
+  // in it was a change of what is saved too (review 1184f67 F26a-1)
+  rr.saved = { ...got }
 }
 let loading: Promise<void> | null = null
 // read each time the page is come to: another admin may have saved since,

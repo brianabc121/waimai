@@ -305,8 +305,9 @@ func TestReviewB12MoveNewStore(t *testing.T) {
 	noErr(t, err)
 	_, err = a.DB.Exec(ctx, `UPDATE file_move SET copied_at = now() - interval '10 days'`)
 	noErr(t, err)
-	// the copies' rows too (taken back after the test)
-	_, err = a.DB.Exec(ctx, `UPDATE uploads SET created_at = created_at - interval '10 days' WHERE actor_type='move' AND id > $1`, lastUpload)
+	// the copies' rows too, and those of the tests before this one: they took their copies back, but the rows stay
+	_, err = a.DB.Exec(ctx, `UPDATE uploads SET created_at = created_at - interval '10 days'
+		WHERE actor_type='move' AND created_at > now() - interval '10 days'`)
 	noErr(t, err)
 	v = runMove(t)
 	if v.CopiedAt == nil || time.Since(*v.CopiedAt) < 9*24*time.Hour {

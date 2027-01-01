@@ -1698,8 +1698,9 @@ type StorePostWeek struct {
 }
 
 // StorePosts lists a store's posts for its back office: every state, with
-// what the platform did and the appeal.
-func (a *App) StorePosts(ctx context.Context, branchID, brandID int64, status string, offset int) (*StorePostList, error) {
+// what the platform did and the appeal. mine are the brands the person works
+// on (nil: all), of whose followers the page speaks.
+func (a *App) StorePosts(ctx context.Context, branchID, brandID int64, mine []int64, status string, offset int) (*StorePostList, error) {
 	if offset < 0 || offset > 5000 {
 		return nil, ErrValidation("offset out of range")
 	}
@@ -1804,7 +1805,7 @@ func (a *App) StorePosts(ctx context.Context, branchID, brandID int64, status st
 	if err := a.storePostWeek(ctx, branchID, brandID, 14, 7, &out.LastWeek); err != nil {
 		return nil, err
 	}
-	if out.Fans, err = a.storeFansNote(ctx, branchID, brandID); err != nil {
+	if out.Fans, err = a.storeFansNote(ctx, branchID, brandID, mine); err != nil {
 		return nil, err
 	}
 	ids := make([]int64, len(out.Posts))

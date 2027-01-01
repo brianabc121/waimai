@@ -249,7 +249,7 @@ func TestR13B5FeedOfAHome(t *testing.T) {
 	wantCode(t, a.EditPost(ctx, bid, fed.PostID, app.PostIn{Body: strings.Repeat("好", 201)}), "HOUSE_POST")
 	noErr(t, a.EditPost(ctx, bid, fed.PostID, app.PostIn{Body: "今天可以看房"}))
 	noErr(t, a.EditPost(ctx, bid, fed.PostID, app.PostIn{Body: ""}))
-	list, err := a.StorePosts(ctx, bid, mainBrand(t, bid), "", 0)
+	list, err := a.StorePosts(ctx, bid, mainBrand(t, bid), nil, "", 0)
 	noErr(t, err)
 	i := slices.IndexFunc(list.Posts, func(p app.FeedPost) bool { return p.ID == fed.PostID })
 	if i < 0 || !list.Posts[i].House || len(list.Posts[i].Cards) != 1 || list.Posts[i].Cards[0].Code != flat.Code {

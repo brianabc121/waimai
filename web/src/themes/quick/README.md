@@ -1,4 +1,4 @@
-# 速点（quick）1.0.3
+# 速点（quick）1.0.5
 
 平台自带的模板，给老顾客多、商品多、要快的店：快餐、早餐、小吃档口（`fit`：`quick`）。外卖和扫码点单都能用（[STORE_THEME_DESIGN.md](../../../../docs/STORE_THEME_DESIGN.md) 第 6.3 节第 3 套，效果图 09）。
 

@@ -20,19 +20,22 @@ export interface RowReads {
 
 export function rowReads(o: RowReads) {
   const wanted = new Set<string>()
-  let everything = false, gather = 0, reading = false
+  let everything = false, gather = 0, reading = false, over = false
   function want(keys?: string[], ms = 600) {
+    if (over) return
     if (keys) for (const k of keys) wanted.add(k); else everything = true
     if (!gather && !reading) gather = window.setTimeout(read, ms)
   }
   async function read() {
     gather = 0; reading = true
     for (let w: unknown; w !== o.whole();) { w = o.whole(); await w }
+    if (over) return
     o.more?.(wanted)
     const keys = [...wanted], all = everything || !o.ready() || keys.length > o.most
     wanted.clear(); everything = false
     try { if (all || keys.length && !(await o.some(keys))) await o.all() }
-    finally { reading = false; if (wanted.size || everything) gather = window.setTimeout(read, 600) }
+    finally { reading = false; if (!over && (wanted.size || everything)) gather = window.setTimeout(read, 600) }
   }
-  return { want, stop: () => window.clearTimeout(gather) }
+  // stop: the page is closed, also with a read on its way (review 1184f67 F06…-7)
+  return { want, stop: () => { over = true; window.clearTimeout(gather) } }
 }

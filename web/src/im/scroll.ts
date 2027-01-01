@@ -11,6 +11,38 @@ export interface ScrollOpts {
   hasOlder?: () => boolean
 }
 
+// useGrown says when a line of a conversation got taller. A card has its
+// height only once its code is down, and another one once what is on it was
+// read: opened at the bottom, half of the last one stood below the screen
+// (review 1184f67 F06…-4).
+export function useGrown(box: Ref<HTMLElement | null>, grew: () => void) {
+  if (typeof ResizeObserver === 'undefined') return
+  const tall = new WeakMap<Element, number>()
+  const sizes = new ResizeObserver(es => {
+    let more = false
+    for (const e of es) {
+      const was = tall.get(e.target), now = e.contentRect.height
+      tall.set(e.target, now)
+      if (was !== undefined && now > was + 1) more = true // its first time is its coming in
+    }
+    if (more) grew()
+  })
+  const lines = new MutationObserver(ms => {
+    for (const m of ms) {
+      for (const n of m.removedNodes) if (n instanceof Element) sizes.unobserve(n)
+      for (const n of m.addedNodes) if (n instanceof Element) sizes.observe(n)
+    }
+  })
+  const end = () => { lines.disconnect(); sizes.disconnect() }
+  watch(box, el => {
+    end()
+    if (!el) return
+    for (const n of el.children) sizes.observe(n)
+    lines.observe(el, { childList: true })
+  }, { immediate: true })
+  onBeforeUnmount(end)
+}
+
 export function useChatScroll(box: Ref<HTMLElement | null>, opts: ScrollOpts = {}) {
   const atBottom = ref(true)
   const unseen = ref(0)       // messages of the other side that came while scrolled up
@@ -71,6 +103,7 @@ export function useChatScroll(box: Ref<HTMLElement | null>, opts: ScrollOpts = {
   }
   // grew: something at the end got taller (a picture loaded)
   function grew() { if (atBottom.value) toBottom() }
+  useGrown(box, grew)
 
   // openAt shows a conversation when it opens: at the element (the first new
   // message), else at the bottom
