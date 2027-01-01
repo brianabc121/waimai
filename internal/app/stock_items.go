@@ -83,19 +83,21 @@ func inventorySettings(ctx context.Context, q Querier, branchID int64) (Inventor
 		RejectReasons: slices.Clone(rejectReasonCodes)}
 	var extras []byte
 	var reasons []string
-	// whether it is on is the feature's (库存, F17 of docs/MERCHANT_FEATURES_DESIGN.md)
-	if err := q.QueryRow(ctx, `SELECT feature_on($1, 'stock')`, branchID).Scan(&s.Enabled); err != nil {
+	// whether it is on is the feature's (库存, F17 of docs/MERCHANT_FEATURES_DESIGN.md);
+	// one statement with the settings, a store without a row has the defaults
+	// above (the store page's count, internal/httpapi/query_count_test.go)
+	var set bool
+	var hint, cpct, alert int
+	var camt, wamt int64
+	err := q.QueryRow(ctx, `SELECT feature_on($1, 'stock'), s.branch_id IS NOT NULL, s.enabled_at, COALESCE(s.left_hint, 0),
+		COALESCE(s.takeout_extras, '[]'), COALESCE(s.count_amount, 0), COALESCE(s.count_pct, 0), COALESCE(s.waste_approve, 0),
+		COALESCE(s.price_alert, 0), s.reject_reasons
+		FROM (SELECT 1) one LEFT JOIN inventory_settings s ON s.branch_id = $1`, branchID).Scan(&s.Enabled, &set, &s.EnabledAt, &hint, &extras,
+		&camt, &cpct, &wamt, &alert, &reasons)
+	if err != nil || !set {
 		return s, err
 	}
-	err := q.QueryRow(ctx, `SELECT enabled_at, left_hint, takeout_extras, count_amount, count_pct, waste_approve,
-		price_alert, reject_reasons FROM inventory_settings WHERE branch_id=$1`, branchID).Scan(&s.EnabledAt, &s.LeftHint, &extras,
-		s.CountAmount, s.CountPct, s.WasteApprove, s.PriceAlert, &reasons)
-	if isNoRows(err) {
-		return s, nil
-	}
-	if err != nil {
-		return s, err
-	}
+	s.LeftHint, *s.CountAmount, *s.CountPct, *s.WasteApprove, *s.PriceAlert = hint, camt, cpct, wamt, alert
 	if len(reasons) > 0 {
 		s.RejectReasons = reasons
 	}
