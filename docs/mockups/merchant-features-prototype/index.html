@@ -1,0 +1,550 @@
+<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>商家端普通版和进阶功能 · 效果图</title><style>
+:root{--brand:#a02c20;--ink:#3b1f14;--muted:#7b6657;--line:#e6d8c4;--card:#fffdf9;--bg:#f7f1e7;--soft:#fbf7ef;--ok:#166345;--okbg:#e5f4e9;--warn:#754811;--warnbg:#f7e6c5;--bad:#a62721;--badbg:#fbe1dc;--blue:#285b82;--bluebg:#dcecfb;--nav:#1f2328;--navon:#2d333b;--navsub:#c9cdd3;--orange:#d9822b}
+*{box-sizing:border-box}
+body{margin:0;font-family:"WenQuanYi Zen Hei","Noto Sans CJK SC",sans-serif;color:var(--ink);background:#e9e2d6;font-size:13px}
+b,.b{-webkit-text-stroke:.35px currentColor;font-weight:700}
+.frame{display:flex;width:max-content;flex-direction:column;align-items:flex-start;padding:22px;background:var(--bg);margin-bottom:10px}
+.muted{color:var(--muted)}.small{font-size:12px}.sp{flex:1}.row{display:flex;gap:8px;align-items:center}.col{display:flex;flex-direction:column;gap:8px}
+.cap{background:#fff;border-radius:10px;padding:9px 13px;margin-top:14px;font-size:13px;line-height:1.65;color:#333;max-width:100%}
+.cap b{color:var(--brand)}
+.title{font-size:20px;margin:0 0 4px}.sub{color:var(--muted);margin:0 0 14px;font-size:12.5px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:4px;border:1px solid var(--line);background:#fff;border-radius:8px;padding:6px 12px;font-size:13px;-webkit-text-stroke:.3px currentColor;white-space:nowrap;color:var(--ink)}
+.btn.p{background:var(--brand);border-color:var(--brand);color:#fff}
+.btn.sm{padding:3px 9px;font-size:12px;border-radius:7px}
+.btn.link{border:0;background:none;color:var(--brand);padding:0}
+.tag{display:inline-block;border-radius:6px;padding:1px 7px;font-size:11.5px;white-space:nowrap}
+.tag.warn{background:var(--warnbg);color:var(--warn)}.tag.bad{background:var(--badbg);color:var(--bad)}.tag.ok{background:var(--okbg);color:var(--ok)}.tag.blue{background:var(--bluebg);color:var(--blue)}.tag.gray{background:#f1e9dd;color:#6d5a4a}
+.tag.money{background:#fdf0d8;color:#8a5a12;border:1px solid #edd3a1}
+.new{outline:2.5px dashed var(--orange);outline-offset:3px;border-radius:9px}
+.newl{display:inline-block;background:var(--orange);color:#fff;border-radius:4px;font-size:10.5px;padding:0 5px;margin-left:6px;vertical-align:1px;-webkit-text-stroke:0}
+/* back office frame */
+.office{display:flex;border-radius:12px;overflow:hidden;box-shadow:0 8px 26px rgba(60,30,10,.16);background:var(--bg)}
+.nav{width:208px;background:var(--nav);color:#fff;padding:14px 10px;flex:none;display:flex;flex-direction:column}
+.nav .brand{font-size:16px;padding:2px 8px 4px}.nav .who{font-size:11.5px;color:#a3a7af;padding:0 8px 10px}
+.nav .who i{font-style:normal;background:#3a4049;border-radius:5px;padding:0 6px;margin-right:5px;color:#fff}
+.nav .it{display:flex;align-items:center;padding:9px 10px;border-radius:8px;font-size:14px;-webkit-text-stroke:.35px currentColor}
+.nav .it .car{margin-left:auto;width:7px;height:7px;border-right:1.5px solid #8f949b;border-bottom:1.5px solid #8f949b;transform:rotate(45deg);margin-top:-4px}
+.nav .it .car.up{transform:rotate(-135deg);margin-top:3px}
+.nav .s{padding:8px 10px 8px 24px;font-size:13.5px;color:var(--navsub);border-radius:8px}
+.nav .on{background:var(--navon);box-shadow:inset 3px 0 0 #e0552b;color:#fff}
+.nav .num{margin-left:auto;background:#d23f31;color:#fff;border-radius:999px;font-size:11px;padding:0 6px;-webkit-text-stroke:0}
+.nav .plus{margin-top:10px;border:1px dashed #596069;border-radius:9px;padding:9px 10px;font-size:13.5px;color:#fff;display:flex;align-items:center;gap:6px}
+.nav .plus em{font-style:normal;margin-left:auto;color:#a3a7af;font-size:12px}
+.nav .foot{margin-top:14px;border-top:1px solid #343a42;padding-top:10px;font-size:12px;color:#a3a7af;padding-left:8px}
+.main{padding:20px 24px;flex:1;min-width:0}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.h1{font-size:22px;margin:0 0 4px;-webkit-text-stroke:.45px currentColor;font-weight:700;color:#2f1810}
+.tbl{width:100%;border-collapse:collapse;font-size:12.5px}
+.tbl th{font-weight:400;color:var(--muted);text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+.tbl td{padding:8px;border-bottom:1px solid #f0e6d7;vertical-align:middle}
+.sw{width:38px;height:22px;border-radius:999px;background:#d9cfc1;position:relative;flex:none;display:inline-block}
+.sw::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.2)}
+.sw.on{background:var(--ok)}.sw.on::after{left:19px}
+.sw.lock{opacity:.5}
+.dimbg{position:relative}
+.dimbg::after{content:"";position:absolute;inset:0;background:rgba(40,25,15,.42);border-radius:12px}
+.modal{background:#fff;border-radius:14px;box-shadow:0 14px 40px rgba(0,0,0,.28);padding:18px 20px;width:480px}
+.modal h3{margin:0 0 4px;font-size:18px}
+.mlist{margin:6px 0 0;padding:0;list-style:none}
+.mlist li{padding:6px 0 6px 22px;position:relative;line-height:1.5;border-bottom:1px dashed #efe4d3}
+.mlist li::before{content:"＋";position:absolute;left:2px;color:var(--ok);-webkit-text-stroke:.3px currentColor}
+.mlist.x li::before{content:"!";color:var(--bad);left:6px}
+.mlist.k li::before{content:"✓";color:var(--ok)}
+.steps{counter-reset:s;margin:6px 0 0;padding:0;list-style:none}
+.steps li{counter-increment:s;padding:7px 0 7px 30px;position:relative;border-bottom:1px dashed #efe4d3;display:flex;align-items:center;gap:8px}
+.steps li::before{content:counter(s);position:absolute;left:0;top:7px;width:20px;height:20px;border-radius:50%;background:var(--brand);color:#fff;font-size:12px;display:flex;align-items:center;justify-content:center}
+.sec{font-size:12.5px;color:var(--muted);margin:12px 0 2px;-webkit-text-stroke:.3px currentColor}
+.grp{margin-top:14px}
+.grp .gh{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.grp .gh b{font-size:15px}
+.frow{display:flex;align-items:center;gap:14px;padding:10px 14px;border-top:1px solid #f0e6d7}
+.frow:first-child{border-top:0}
+.frow .nm{width:168px;flex:none;font-size:14px;-webkit-text-stroke:.35px currentColor}
+.frow .ds{flex:1;line-height:1.5}
+.frow .fit{color:var(--muted);font-size:12px}
+.frow .go{width:70px;text-align:right;flex:none}
+.combo{flex:1;background:#fff;border:1px solid var(--line);border-radius:12px;padding:11px 13px;display:flex;flex-direction:column;gap:6px}
+.combo .ic{font-size:20px}
+.sug{display:flex;align-items:center;gap:12px;background:#fff7e8;border:1px solid #f0d39b;border-radius:12px;padding:11px 14px}
+.sug .ic{font-size:22px}
+.phone{width:390px;border-radius:28px;background:var(--bg);box-shadow:0 10px 30px rgba(60,30,10,.18);overflow:hidden;border:8px solid #222;position:relative}
+.phone .bar{background:var(--nav);color:#fff;padding:12px 14px;display:flex;align-items:center;gap:10px;font-size:15px}
+.wkbar{display:flex;background:#fff;border-top:1px solid var(--line)}
+.wkbar span{flex:1;text-align:center;padding:12px 0;color:var(--muted);font-size:13px}
+.wkbar span.on{color:var(--brand);-webkit-text-stroke:.35px currentColor}
+.box{border:1.5px solid var(--line);background:#fff;border-radius:12px;padding:10px 12px;text-align:center;line-height:1.45}
+.arrow{color:var(--muted);font-size:20px;text-align:center}
+.bubble{background:#fff;border:1px solid var(--line);border-radius:14px;padding:12px 14px;line-height:1.6;box-shadow:0 6px 16px rgba(60,30,10,.1)}
+.hippo{width:34px;height:34px;border-radius:50%;background:#e8d9c4;display:flex;align-items:center;justify-content:center;font-size:18px;flex:none}
+</style></head><body>
+
+<!-- 00 现在的菜单（真截图） -->
+<div class="frame" id="f0">
+  <p class="title b">现在：演示店店主的左侧菜单，全部展开</p>
+  <p class="sub">本地演示数据，owner1 打开 /merchant/orders，把每一组都点开（真截图，为了放得下切成三段并排）。16 个一级菜单、59 个页面。</p>
+  <div class="row" style="gap:18px;align-items:flex-start">
+    <div style="width:208px;border-radius:10px;overflow:hidden;background:var(--nav)"><img src="now-menu-1.png" style="width:208px;display:block"></div>
+    <div style="width:208px;border-radius:10px;overflow:hidden;background:var(--nav)"><img src="now-menu-2.png" style="width:208px;display:block"></div>
+    <div style="width:208px;border-radius:10px;overflow:hidden;background:var(--nav)"><img src="now-menu-3.png" style="width:208px;display:block"></div>
+    <div class="col" style="width:330px;gap:10px">
+      <div class="panel"><b style="font-size:15px">一家只做外卖的小店，注册完就看到</b>
+        <table class="tbl" style="margin-top:6px">
+          <tr><td>库存</td><td class="muted">10 页</td></tr>
+          <tr><td>市场营销</td><td class="muted">10 页</td></tr>
+          <tr><td>消息</td><td class="muted">5 页</td></tr>
+          <tr><td>员工</td><td class="muted">员工 + 5 页</td></tr>
+          <tr><td>财务</td><td class="muted">5 页</td></tr>
+          <tr><td>点单 / 订单 / 客户 / 配送 / 装修…</td><td class="muted">其余</td></tr>
+        </table></div>
+      <div class="panel"><b style="font-size:15px">流程和员工这边</b>
+        <ul class="mlist x" style="margin-top:4px">
+          <li>骑手出发前要输订单编号后 3 位（新店默认开）</li>
+          <li>角色权限页 73 项</li>
+          <li>员工工作台都有“学习”</li>
+          <li>订单页一打开，红点一次问 11 块</li>
+          <li>开关散在库存设置、设置页、调度设置……</li>
+        </ul></div>
+    </div>
+  </div>
+</div>
+
+<!-- 01 普通版菜单 -->
+<div class="frame" id="f1">
+  <p class="title b">普通版：新注册的外卖店，和打开了 4 个功能以后</p>
+  <p class="sub">左边（v0.2）：8 行、12 个页面，最下面固定“＋ 进阶功能 0/40”。右边：同一家店打开了配送调度、骑手核对后 3 位、培训手册、库存以后，菜单多出来的带“新”。</p>
+  <div class="row" style="gap:26px;align-items:flex-start">
+    <div class="office">
+      <div class="nav">
+        <div class="brand b">马卡蒂小馆</div><div class="who"><i>店主</i>Ana</div>
+        <div class="it">外卖下单</div>
+        <div class="it on">订单</div>
+        <div class="it">商品</div>
+        <div class="it">后厨</div>
+        <div class="it">消息<span class="car"></span></div>
+        <div class="it">财务<span class="car"></span></div>
+        <div class="it">员工</div>
+        <div class="it">设置</div>
+        <div class="plus new"><span style="font-size:16px">＋</span><b>进阶功能</b><em>0/40</em></div>
+        <div class="foot">上班 · 授权码 · 两步验证</div>
+      </div>
+      <div class="main" style="width:300px">
+        <div class="h1">全部订单</div>
+        <div class="small muted new" style="margin-top:8px;padding:6px 8px;border-radius:8px;white-space:nowrap">骑手：Juan 送餐中 · Ben 空闲 · Rey 没上班</div>
+        <div class="panel" style="margin-top:10px;line-height:2.1">
+          <div class="row"><span class="tag gray">#12</span> 外卖 · 待接单<span class="sp"></span><span class="btn sm p">接单</span></div>
+          <div class="row"><span class="tag gray">#11</span> 外卖 · 做好了<span class="sp"></span><span class="btn sm">交给骑手</span></div>
+          <div class="row"><span class="tag gray">#10</span> 自取 · 制作中</div>
+          <div class="row"><span class="tag gray">#9</span> 外卖 · 配送中 · Juan</div>
+        </div>
+        <p class="small muted" style="line-height:1.6;margin-top:10px">普通版在全部订单上直接“交给骑手 / 派单”，顶上的骑手栏看得到谁在送、谁空闲，不用骑手页和配送调度页。会员、优惠、店铺统计、退货记录都在进阶功能里。</p>
+      </div>
+    </div>
+    <div class="office">
+      <div class="nav">
+        <div class="brand b">马卡蒂小馆</div><div class="who"><i>店主</i>Ana</div>
+        <div class="it">外卖下单</div>
+        <div class="it">订单</div>
+        <div class="it">商品</div>
+        <div class="it">后厨</div>
+        <div class="it">消息<span class="car"></span></div>
+        <div class="it new" style="margin:4px 0">库存<span class="newl">新</span><span class="car"></span></div>
+        <div class="it new" style="margin:4px 0">配送调度<span class="newl">新</span></div>
+        <div class="it">财务<span class="car"></span></div>
+        <div class="it">员工<span class="car up"></span></div>
+        <div class="s">员工名单</div>
+        <div class="s new" style="margin:4px 0">培训手册<span class="newl">新</span></div>
+        <div class="it">设置</div>
+        <div class="plus"><span style="font-size:16px">＋</span><b>进阶功能</b><em>4/40</em></div>
+        <div class="foot">上班 · 授权码 · 两步验证</div>
+      </div>
+      <div class="main" style="width:300px">
+        <div class="h1">打开以后</div>
+        <ul class="mlist" style="margin-top:8px;font-size:12.5px">
+          <li>配送调度：多一行“配送调度”（“配送”组只有这一页，直接放一级）</li>
+          <li>骑手核对后 3 位：不多菜单，骑手出发前要输 3 位</li>
+          <li>培训手册：“员工”变成一组，多“培训手册”，员工工作台多“学习”</li>
+          <li>库存：多一组，商品多“用料”，工作台多“库存”</li>
+        </ul>
+        <p class="small muted" style="line-height:1.6;margin-top:10px">“新”字 7 天或点过一次就去掉。一组只有一页时直接放一级，多了才折叠。</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 02 进阶功能页 -->
+<div class="frame" id="f2">
+  <div class="office">
+    <div class="nav">
+      <div class="brand b">马卡蒂小馆</div><div class="who"><i>店主</i>Ana</div>
+      <div class="it">外卖下单</div><div class="it">订单</div><div class="it">商品</div><div class="it">后厨</div>
+      <div class="it">消息<span class="car"></span></div><div class="it">库存<span class="car"></span></div>
+      <div class="it">财务<span class="car"></span></div>
+      <div class="it">员工<span class="car"></span></div><div class="it">设置</div>
+      <div class="plus on" style="border-style:solid;border-color:#e0552b"><span style="font-size:16px">＋</span><b>进阶功能</b><em>3/40</em></div>
+    </div>
+    <div class="main" style="width:1000px">
+      <div class="h1">进阶功能</div>
+      <p class="sub" style="margin-bottom:12px">新店默认只有普通版。下面的功能都免费，按需要打开；关掉只是藏起来，数据留着，再打开原样回来。已打开 3 项。</p>
+      <div class="sug new"><span class="ic">💡</span><div class="sp" style="line-height:1.55"><b>建议打开：配送调度</b><br><span class="muted">最近 7 天每天约 42 张外卖单、5 个骑手上班。配送调度把等配送、配送中的单和排队的骑手放在一页，派单更快。</span></div><span class="btn p">看看</span><span class="btn">不用了</span></div>
+      <div class="sec">常用组合（一次打开几项，之后每项照样单独关）</div>
+      <div class="row new" style="gap:10px;align-items:stretch;margin-top:6px">
+        <div class="combo"><span class="ic">🛵</span><b>我有自己的骑手队伍</b><span class="small muted">配送调度 · 骑手位置 · 核对后 3 位 · 顾客联系骑手</span><span class="btn sm" style="align-self:flex-start">一次打开</span></div>
+        <div class="combo"><span class="ic">👥</span><b>员工多了要管</b><span class="small muted">培训手册 · 每日清单 · 排班 · 申请审批 · 考勤 · 角色权限</span><span class="btn sm" style="align-self:flex-start">一次打开</span></div>
+        <div class="combo"><span class="ic">📦</span><b>要管原料和成本</b><span class="small muted">库存（进货、盘点、损耗、成本）</span><span class="tag ok" style="align-self:flex-start">已打开</span></div>
+        <div class="combo"><span class="ic">💳</span><b>想多做回头客</b><span class="small muted">会员管理 · 优惠和券 · 充值送 · 定向发送 · 粉丝群</span><span class="btn sm" style="align-self:flex-start">一次打开</span></div>
+      </div>
+      <div class="grp"><div class="gh"><b>配送</b><span class="tag gray">已开 1 / 5</span></div>
+        <div class="panel" style="padding:0">
+          <div class="frow"><span class="nm">配送调度</span><span class="ds">左中右三栏：等配送、配送中、排队的骑手，一页派单<br><span class="fit">适合：同时三个以上骑手、外卖多</span></span><span class="go"></span><span class="sw"></span></div>
+          <div class="frow"><span class="nm">骑手核对订单后 3 位</span><span class="ds">骑手出发前输小票订单编号后 3 位，输对才能出发，防拿错单<br><span class="fit">适合：几个骑手同时取餐、拿错过单</span></span><span class="go"><span class="btn link small">去设置 ›</span></span><span class="sw on"></span></div>
+          <div class="frow"><span class="nm">顾客联系骑手</span><span class="ds">顾客在订单页给骑手发消息、语音、网络通话；店里能看骑手会话<br><span class="fit">适合：骑手多、顾客常找不到人</span></span><span class="go"></span><span class="sw"></span></div>
+          <div class="frow"><span class="nm">送餐地址统计</span><span class="ds">客户地址排行、地图和热力图，看生意从哪来<br><span class="fit">适合：想知道顾客在哪</span></span><span class="go"></span><span class="sw"></span></div>
+          <div class="frow new"><span class="nm">骑手位置</span><span class="ds">骑手页：谁在上班、在哪、身上带着哪几单（全部订单顶上的骑手栏普通版就有）<br><span class="fit">适合：骑手多、想看骑手在哪</span></span><span class="go"></span><span class="sw"></span></div>
+        </div></div>
+      <div class="grp"><div class="gh"><b>员工</b><span class="tag gray">已开 1 / 8</span></div>
+        <div class="panel" style="padding:0">
+          <div class="frow"><span class="nm">培训手册和考试</span><span class="ds">手册、商品做法卡、题库和考试；员工工作台多“学习”<br><span class="fit">适合：常招新人</span></span><span class="go"><span class="btn link small">去设置 ›</span></span><span class="sw on"></span></div>
+          <div class="frow"><span class="nm">每日清单</span><span class="ds">几点做什么、拍照留痕、逾期告诉经理<br><span class="fit">适合：开店收店要检查的</span></span><span class="go"></span><span class="sw"></span></div>
+          <div class="frow"><span class="nm">员工排班</span><span class="ds">排班表，和请假连着<br><span class="fit">适合：员工多、轮班的</span></span><span class="go"></span><span class="sw"></span></div>
+          <div class="frow"><span class="nm">申请审批和奖惩 <span class="tag money">动钱</span></span><span class="ds">请假、补卡、借钱、报销、采购；警告信、罚款、奖励<br><span class="fit">适合：员工多的</span></span><span class="go"></span><span class="sw"></span></div>
+          <div class="frow muted" style="justify-content:center;padding:8px">＋ 还有 4 项：班次和交班点钞、招聘、<span class="new" style="padding:0 4px;border-radius:5px">考勤和工作汇总、角色权限</span></div>
+        </div></div>
+      <div class="row" style="gap:12px;margin-top:14px;align-items:flex-start">
+        <div class="panel" style="flex:1;padding:10px 14px"><div class="row"><b>点单和订单</b><span class="tag gray">0 / 7</span></div><div class="small muted" style="margin-top:4px;line-height:1.6">外卖平台录单 · 排队叫号 · 后厨分工 · 预约单 · 分购物篮 · <span class="new" style="padding:0 3px;border-radius:5px">退货记录 · 店铺统计</span></div></div>
+        <div class="panel" style="flex:1;padding:10px 14px"><div class="row"><b>库存</b><span class="tag ok">1 / 1</span></div><div class="small muted" style="margin-top:4px;line-height:1.6">库存（原料、进货、盘点、损耗、成本）</div></div>
+        <div class="panel" style="flex:1;padding:10px 14px"><div class="row"><b>会员和营销</b><span class="tag gray">0 / 9</span></div><div class="small muted" style="margin-top:4px;line-height:1.6"><span class="new" style="padding:0 3px;border-radius:5px">会员管理 · 优惠活动和券</span> · 充值送 · 退款存余额 · 商品营销 · 定向发送 · 粉丝群 · 拼单 · 竞价推广</div></div>
+      </div>
+      <div class="row" style="gap:12px;margin-top:10px;align-items:flex-start">
+        <div class="panel" style="flex:1;padding:10px 14px"><div class="row"><b>广场</b><span class="tag gray">0 / 5</span></div><div class="small muted" style="margin-top:4px;line-height:1.6">店铺动态 · 活动召集 · 黄页 · 房源 · 二手见面点</div></div>
+        <div class="panel" style="flex:2;padding:10px 14px"><div class="row"><b>店铺和接入</b><span class="tag gray">0 / 5</span></div><div class="small muted" style="margin-top:4px;line-height:1.6">店铺装修（模板、宣传物料）· 自己的域名和搜索引擎 · 多品牌 · 消息助手（AI 先接待）· 开放接口</div></div>
+      </div>
+      <div class="row small muted" style="margin-top:12px">开关记录：Ana 今天 10:12 打开“库存” · Ana 昨天 18:40 打开“培训手册和考试” · 常用组合<span class="sp"></span><span class="btn link small">全部记录 ›</span></div>
+    </div>
+  </div>
+  <div class="cap">顶上“建议打开”一次只有一条；“常用组合”一次勾几项。每组一个面板，每项一行：名字、一句话做什么、<b>适合谁</b>、开关；已打开的多“去设置 ›”。标“动钱”的关掉时只停新的。经理和接单员打开这页是只读，开关换成“请店主打开”。</div>
+</div>
+
+<!-- 03 打开 -->
+<div class="frame" id="f3">
+  <div class="row" style="gap:26px;align-items:flex-start">
+    <div class="office dimbg" style="position:relative">
+      <div class="nav" style="height:640px">
+        <div class="brand b">马卡蒂小馆</div><div class="who"><i>店主</i>Ana</div>
+        <div class="it">外卖下单</div><div class="it">订单</div><div class="it">商品</div><div class="it">后厨</div><div class="it">消息<span class="car"></span></div>
+        <div class="it">财务<span class="car"></span></div><div class="it">员工</div><div class="it">设置</div>
+        <div class="plus"><span style="font-size:16px">＋</span><b>进阶功能</b><em>2/40</em></div>
+      </div>
+      <div class="main" style="width:640px"><div class="h1">进阶功能</div><div class="panel" style="height:520px;margin-top:10px"></div></div>
+      <div class="modal" style="position:absolute;left:250px;top:40px;z-index:2;width:520px">
+        <h3 class="b">打开“库存”</h3>
+        <p class="muted small" style="margin:0 0 6px">原料、包材和按件卖的商品，卖一份自动扣一份；原料不够自动售罄。</p>
+        <div class="sec">打开后会多出</div>
+        <ul class="mlist">
+          <li>左侧“库存”一组：总览、收货入库、进货、盘点、损耗、加工、调拨、模板、流水、报表、设置</li>
+          <li>商品编辑多一个“用料”：按件扣，或按配方扣原料</li>
+          <li>原料不够时商品自动售罄，顾客看到“仅剩 N 份”</li>
+        </ul>
+        <div class="sec">员工会看到</div>
+        <ul class="mlist">
+          <li>员工工作台多“库存”（收货、报损、盘点），看不到金额</li>
+          <li>经理要管库存：在 员工 → 角色权限 给经理打开“管理库存” <span class="btn link small">去给 ›</span></li>
+        </ul>
+        <div class="sec">先做这 3 步</div>
+        <ol class="steps">
+          <li>建库存品（原料、包材）<span class="sp"></span><span class="btn link small">带我去 ›</span></li>
+          <li>给商品挂用料<span class="sp"></span><span class="btn link small">带我去 ›</span></li>
+          <li>做一次期初盘点，填现在有多少<span class="sp"></span><span class="btn link small">带我去 ›</span></li>
+        </ol>
+        <div class="row" style="margin-top:14px;justify-content:flex-end"><span class="btn">取消</span><span class="btn">只打开</span><span class="btn p">打开并带我做第一步</span></div>
+      </div>
+    </div>
+    <div class="col" style="width:240px;gap:12px">
+      <div class="office"><div class="nav" style="width:230px">
+        <div class="it">消息<span class="car"></span></div>
+        <div class="it new" style="margin:4px 0">库存<span class="newl">新</span><span class="car up"></span></div>
+        <div class="s on">库存总览</div><div class="s">收货入库</div><div class="s">盘点</div><div class="s" style="color:#8f949b">…</div>
+        <div class="it">财务<span class="car"></span></div>
+      </div></div>
+      <div class="cap" style="margin-top:0">点<b>“打开并带我做第一步”</b>：马上生效，带到库存总览，亮出“新建库存品”按钮（开店引导现在的页面提示）。左侧“库存”带“新”7 天。</div>
+    </div>
+  </div>
+  <div class="cap">卡片写给店主看：<b>多出什么</b>（页面名）、<b>员工会看到什么</b>、<b>先做哪几步</b>。打开骑手核对后 3 位这种不多菜单的，卡片写“骑手每单出发前要输订单编号后 3 位；交给外部跑腿不用输”。</div>
+</div>
+
+<!-- 04 关掉 -->
+<div class="frame" id="f4">
+  <div class="row" style="gap:26px;align-items:flex-start">
+    <div class="modal">
+      <h3 class="b">关掉“配送调度”</h3>
+      <p class="muted small" style="margin:0 0 6px">关掉只是藏起来，调度设置和骑手排队的调整记录都留着。</p>
+      <div class="sec">关掉后</div>
+      <ul class="mlist k">
+        <li>左侧“配送调度”不显示，派单回到全部订单上“交给骑手 / 派单”</li>
+        <li>正在送的 3 单照常，在全部订单里看得到</li>
+        <li>员工的“派单”权限照样在全部订单里用</li>
+      </ul>
+      <p class="small muted" style="margin:12px 0 0">关掉后可以随时再打开，数据都在。</p>
+      <div class="row" style="margin-top:12px;justify-content:flex-end"><span class="btn">取消</span><span class="btn p">关掉</span></div>
+    </div>
+    <div class="modal" style="width:520px">
+      <h3 class="b">关掉“充值送” <span class="tag money" style="vertical-align:3px">动钱</span></h3>
+      <p class="muted small" style="margin:0 0 6px">还有正在用的，先处理完才能关：</p>
+      <ul class="mlist x new" style="padding:2px 6px">
+        <li class="row">“充 1000 送 100”还在进行，顾客现在还能充<span class="sp"></span><span class="btn sm">去结束 ›</span></li>
+      </ul>
+      <div class="sec">关掉以后</div>
+      <ul class="mlist k">
+        <li>不能再充值、不能再建充值活动；“点单 → 会员充值”不显示</li>
+        <li><b>38 位顾客已有的储值 ₱12,400</b>（本金 ₱11,200、赠送 ₱1,200）照常付款、照常退</li>
+        <li>财务 → 店铺余额一直显示，直到储值都用完或退完</li>
+      </ul>
+      <div class="row" style="margin-top:12px;justify-content:flex-end"><span class="btn">取消</span><span class="btn" style="color:#b7a99b;background:#f3ede4">关掉（先处理上面 1 项）</span></div>
+    </div>
+  </div>
+  <div class="cap">关掉 = <b>藏起来，不删数据</b>。“正在用”的挡住（在排的号、没结束的盘点、在进行的活动、在投的推广……），每条带去处理。<b>动钱的只停新的</b>：已有的储值、余额、次卡、推广金照常能用、能退、能查。金额是示意。</div>
+</div>
+
+<!-- 05 建议 -->
+<div class="frame" id="f5">
+  <div class="office">
+    <div class="nav" style="height:420px">
+      <div class="brand b">马卡蒂小馆</div><div class="who"><i>店主</i>Ana</div>
+      <div class="it">外卖下单</div><div class="it on">订单</div>
+      <div class="it">商品</div><div class="it">后厨</div><div class="it">消息<span class="car"></span></div><div class="it">财务<span class="car"></span></div><div class="it">员工</div><div class="it">设置</div>
+    </div>
+    <div class="main" style="width:900px">
+      <div class="row"><div class="h1">全部订单</div><span class="sp"></span><span class="btn sm">筛选</span></div>
+      <div class="sug new" style="margin-top:10px"><span class="ic">💡</span><div class="sp" style="line-height:1.55"><b>最近 7 天每天约 42 张外卖单、5 个骑手上班：试试配送调度</b><br><span class="muted">等配送、配送中的单和排队的骑手放在一页，谁该出发一眼就看到。普通版的派单方式照旧能用。</span></div><span class="btn p">看看</span><span class="btn">不用了</span></div>
+      <div class="panel" style="margin-top:10px">
+        <div class="row small muted" style="gap:20px"><span>送餐中 2</span><span>等取餐 1</span><span>空闲 2</span><span>没上班 1</span></div>
+        <table class="tbl" style="margin-top:8px">
+          <tr><th>序号</th><th>类型</th><th>顾客</th><th>金额</th><th>状态</th><th>骑手</th><th></th></tr>
+          <tr><td>#42</td><td>外卖</td><td>Grace · Rockwell</td><td>₱480</td><td><span class="tag warn">待接单</span></td><td></td><td><span class="btn sm p">接单</span></td></tr>
+          <tr><td>#41</td><td>外卖</td><td>Leo · Salcedo</td><td>₱325</td><td><span class="tag ok">做好了</span></td><td></td><td><span class="btn sm">交给骑手</span></td></tr>
+          <tr><td>#40</td><td>自取</td><td>Mia</td><td>₱190</td><td><span class="tag blue">制作中</span></td><td></td><td></td></tr>
+        </table>
+      </div>
+    </div>
+  </div>
+  <div class="cap">系统每天看一次最近 7 天的数据，满足条件就建议，<b>只建议不自动打开</b>。一次只显示一条：进阶功能页顶上一次、相关页面顶上一次。点“看看”进第 6 节的打开卡片；点“不用了”这一条 30 天不再提。只给店主看。数字是示意。</div>
+</div>
+
+<!-- 06 员工这边 -->
+<div class="frame" id="f6">
+  <div class="row" style="gap:22px;align-items:flex-start">
+    <div class="col" style="gap:8px">
+      <b>员工工作台（底栏）</b>
+      <div class="phone" style="width:300px;border-width:6px;border-radius:22px">
+        <div class="bar"><b>工作台</b><span class="sp"></span><span class="small">骑手 Juan</span></div>
+        <div style="height:120px;padding:12px" class="small muted">普通版：任务、已完成、我的</div>
+        <div class="wkbar"><span class="on">任务</span><span>已完成</span><span>我的</span></div>
+      </div>
+      <div class="phone" style="width:300px;border-width:6px;border-radius:22px">
+        <div class="bar"><b>工作台</b><span class="sp"></span><span class="small">骑手 Juan</span></div>
+        <div style="height:120px;padding:12px;line-height:1.6" class="small muted">打开每日清单、培训手册后多“清单”“学习”；打开核对后 3 位后，取餐时要输 3 位。</div>
+        <div class="wkbar new"><span class="on">任务</span><span>清单</span><span>已完成</span><span>学习</span><span>我的</span></div>
+      </div>
+    </div>
+    <div class="col" style="gap:8px;width:420px">
+      <b>员工 → 角色权限</b>
+      <div class="panel" style="padding:10px 0">
+        <table class="tbl">
+          <tr><th style="padding-left:14px">权限</th><th>接单员</th><th>经理</th></tr>
+          <tr><td colspan="3" class="b" style="padding-left:14px;background:#fbf5ec">订单</td></tr>
+          <tr><td style="padding-left:14px">看订单</td><td>✓</td><td>✓</td></tr>
+          <tr><td style="padding-left:14px">处理订单</td><td>✓</td><td>✓</td></tr>
+          <tr><td style="padding-left:14px">取消订单</td><td></td><td>✓</td></tr>
+          <tr><td colspan="3" class="b" style="padding-left:14px;background:#fbf5ec">员工</td></tr>
+          <tr><td style="padding-left:14px">管理培训手册</td><td></td><td>✓</td></tr>
+          <tr><td style="padding-left:14px">确认实操</td><td></td><td>✓</td></tr>
+        </table>
+        <div class="small muted new" style="margin:10px 14px 0;padding:6px 8px;line-height:1.6">角色权限本身是进阶功能；没打开时三个角色用默认权限。打开后只列普通版和已打开功能的权限（现在 73 项，普通版外卖店约 24 项）。关掉的功能的权限值留着，再打开原样回来。</div>
+      </div>
+    </div>
+    <div class="col" style="gap:8px;width:380px">
+      <b>功能助手（问一问）</b>
+      <div class="bubble" style="align-self:flex-end;background:#f5ece0">员工怎么学做奶茶？</div>
+      <div class="row" style="align-items:flex-start;gap:8px">
+        <div class="hippo">🦛</div>
+        <div class="bubble new"><b>培训手册是进阶功能，这家店还没打开。</b><br>打开后在 员工 → 培训手册 写做法卡，员工在工作台“学习”里看。<div class="row" style="margin-top:8px"><span class="btn sm p">去打开</span><span class="small muted">（店主才有这个按钮；别人看到“请店主在进阶功能里打开”）</span></div></div>
+      </div>
+    </div>
+  </div>
+  <div class="cap">一个开关管到员工这边：<b>工作台底栏</b>跟着功能出现；<b>角色权限页</b>只列打开了的；<b>功能助手</b>多一种原因“没打开”（现在有没权限、店不做这个、没登录三种）。</div>
+</div>
+
+<!-- 07 总部 -->
+<div class="frame" id="f7">
+  <div class="office">
+    <div class="nav" style="height:560px">
+      <div class="brand b">河马餐饮 · 总部</div><div class="who"><i>老板</i>Chen</div>
+      <div class="it">总部首页</div><div class="it">门店</div><div class="it">商品</div><div class="it">品牌</div><div class="it">活动</div><div class="it">员工</div><div class="it">财务</div>
+      <div class="it on">设置下发</div><div class="it">钱包</div>
+    </div>
+    <div class="main" style="width:960px">
+      <div class="h1">设置下发 → 进阶功能</div>
+      <p class="sub">每项选“打开 / 关闭 / 各店自己定”，可以加锁。锁了的，门店进阶功能页上变灰。“关闭”遇到门店还有正在用的，那家店跳过不硬关。</p>
+      <div class="panel new" style="padding:4px 0">
+        <table class="tbl">
+          <tr><th style="padding-left:14px">功能</th><th>总部模板</th><th>锁</th><th>门店现在</th></tr>
+          <tr><td style="padding-left:14px">配送调度</td><td><span class="btn sm">打开 ▾</span></td><td>🔒</td><td class="small">6 / 6 家打开</td></tr>
+          <tr><td style="padding-left:14px">骑手核对订单后 3 位</td><td><span class="btn sm">打开 ▾</span></td><td>🔒</td><td class="small">6 / 6</td></tr>
+          <tr><td style="padding-left:14px">库存</td><td><span class="btn sm">打开 ▾</span></td><td></td><td class="small">5 / 6 · <span class="tag warn">BGC 店跳过：盘点单 PD-0108 没结束</span></td></tr>
+          <tr><td style="padding-left:14px">培训手册和考试</td><td><span class="btn sm">打开 ▾</span></td><td>🔒</td><td class="small">6 / 6</td></tr>
+          <tr><td style="padding-left:14px">排队叫号</td><td><span class="btn sm">各店自己定 ▾</span></td><td></td><td class="small">2 / 6</td></tr>
+          <tr><td style="padding-left:14px">充值送（储值）</td><td><span class="btn sm">关闭 ▾</span></td><td>🔒</td><td class="small">0 / 6（用全连锁钱包，在总部卖）</td></tr>
+          <tr><td style="padding-left:14px muted">……其余 27 项</td><td class="muted small">各店自己定</td><td></td><td></td></tr>
+        </table>
+      </div>
+      <div class="row" style="margin-top:12px;justify-content:flex-end"><span class="btn">预览下发结果</span><span class="btn p">下发到 6 家门店</span></div>
+      <p class="small muted" style="margin-top:10px;line-height:1.6">原来单独的一项“骑手核对订单后 3 位”并进这里。新开的分店按这张模板；没有模板就是普通版。</p>
+    </div>
+  </div>
+</div>
+
+<!-- 08 平台 -->
+<div class="frame" id="f8">
+  <div class="office">
+    <div class="nav" style="height:600px;background:#17324a">
+      <div class="brand b">平台后台</div><div class="who"><i>管理员</i></div>
+      <div class="it">总览</div><div class="it on">商户</div><div class="s">新店巡检</div><div class="s on">自助开店设置</div><div class="it">订单</div><div class="it">储值</div><div class="it">密钥设置</div>
+    </div>
+    <div class="main" style="width:1000px">
+      <div class="h1">自助开店设置 → 新店默认打开的功能</div>
+      <p class="sub">按经营方式勾，出厂全部不勾（普通版）。“不开放”的项所有门店进阶页都不显示。右边是现在多少家店在用。</p>
+      <div class="panel new" style="padding:4px 0">
+        <table class="tbl">
+          <tr><th style="padding-left:14px">功能</th><th>卖商品</th><th>卖服务</th><th>集运</th><th>开放</th><th>在用的店</th><th>近 30 天</th></tr>
+          <tr><td style="padding-left:14px">配送调度</td><td>☐</td><td>—</td><td>☐</td><td>开放</td><td>38 家 · 12%</td><td class="small">开 9 · 关 1</td></tr>
+          <tr><td style="padding-left:14px">骑手核对订单后 3 位</td><td>☐</td><td>—</td><td>☐</td><td>开放</td><td>21 家 · 7%</td><td class="small">开 6 · 关 2</td></tr>
+          <tr><td style="padding-left:14px">排队叫号</td><td>☐</td><td>—</td><td>—</td><td>开放</td><td>64 家 · 20%</td><td class="small">开 15 · 关 0</td></tr>
+          <tr><td style="padding-left:14px">库存</td><td>☐</td><td>☐</td><td>—</td><td>开放</td><td>45 家 · 14%</td><td class="small">开 11 · 关 3</td></tr>
+          <tr><td style="padding-left:14px">培训手册和考试</td><td>☐</td><td>☐</td><td>☐</td><td>开放</td><td>52 家 · 16%</td><td class="small">开 8 · 关 0</td></tr>
+          <tr><td style="padding-left:14px">消息助手（AI 先接待）</td><td>☐</td><td>☐</td><td>☐</td><td><span class="tag gray">跟平台总开关</span></td><td>—</td><td></td></tr>
+          <tr><td style="padding-left:14px">房源</td><td>☐</td><td>—</td><td>—</td><td><span class="tag warn">不开放</span></td><td>—</td><td></td></tr>
+        </table>
+      </div>
+      <div class="row" style="gap:12px;margin-top:12px;align-items:flex-start">
+        <div class="panel" style="flex:1"><b>建议的效果</b><div class="small muted" style="margin-top:4px;line-height:1.7">配送调度：提示 120 次 · 点“看看” 34 · 打开 9<br>库存：提示 80 次 · 点“看看” 20 · 打开 11</div></div>
+        <div class="panel" style="flex:1"><b>商户详情多一行</b><div class="small" style="margin-top:4px;line-height:1.7">进阶功能：库存、配送调度、培训手册（3/40）</div></div>
+      </div>
+      <p class="small muted" style="margin-top:10px">数字是示意。</p>
+    </div>
+  </div>
+</div>
+
+<!-- 09 手机 -->
+<div class="frame" id="f9">
+  <div class="row" style="gap:26px;align-items:flex-start">
+    <div class="phone">
+      <div class="bar"><span>☰</span><b>进阶功能</b><span class="sp"></span><span class="small">3/40</span></div>
+      <div style="padding:12px 14px">
+        <div class="sug" style="padding:9px 11px"><span class="ic">💡</span><div class="sp small" style="line-height:1.5"><b>建议打开：配送调度</b><br><span class="muted">每天约 42 张外卖单</span></div><span class="btn sm p">看看</span></div>
+        <div class="row" style="margin:12px 0 6px"><b style="font-size:15px">配送</b><span class="tag gray">1 / 5</span></div>
+        <div class="panel" style="padding:0">
+          <div class="frow" style="padding:10px 12px;align-items:flex-start"><div class="ds"><b>配送调度</b><br><span class="small">三栏派单：等配送、配送中、骑手排队</span><br><span class="fit">适合：同时三个以上骑手</span></div><span class="sw"></span></div>
+          <div class="frow" style="padding:10px 12px;align-items:flex-start"><div class="ds"><b>骑手核对订单后 3 位</b><br><span class="small">输对 3 位才能出发，防拿错单</span><br><span class="btn link small">去设置 ›</span></div><span class="sw on"></span></div>
+          <div class="frow" style="padding:10px 12px;align-items:flex-start"><div class="ds"><b>顾客联系骑手</b><br><span class="small">顾客给骑手发消息、打网络电话</span></div><span class="sw"></span></div>
+          <div class="frow" style="padding:10px 12px;align-items:flex-start"><div class="ds"><b>送餐地址统计</b><br><span class="small">地址排行、地图和热力图</span></div><span class="sw"></span></div>
+          <div class="frow" style="padding:10px 12px;align-items:flex-start"><div class="ds"><b>骑手位置</b><br><span class="small">谁在上班、在哪、带着哪几单</span></div><span class="sw"></span></div>
+        </div>
+        <div class="panel" style="margin-top:10px;padding:10px 12px" ><div class="row"><b>员工</b><span class="tag gray">1 / 8</span><span class="sp"></span><span class="muted">›</span></div></div>
+        <div class="panel" style="margin-top:8px;padding:10px 12px" ><div class="row"><b>库存</b><span class="tag ok">1 / 1</span><span class="sp"></span><span class="muted">›</span></div></div>
+        <div class="panel" style="margin-top:8px;padding:10px 12px" ><div class="row"><b>会员和营销</b><span class="tag gray">0 / 9</span><span class="sp"></span><span class="muted">›</span></div></div>
+        <div class="panel" style="margin-top:8px;padding:10px 12px" ><div class="row"><b>点单和订单</b><span class="tag gray">0 / 7</span><span class="sp"></span><span class="muted">›</span></div></div>
+      </div>
+    </div>
+    <div class="phone" style="background:#6f6258">
+      <div class="bar"><span>☰</span><b>进阶功能</b></div>
+      <div style="height:150px"></div>
+      <div style="background:#fff;border-radius:18px 18px 0 0;padding:16px 16px 22px">
+        <h3 class="b" style="margin:0 0 4px;font-size:17px">打开“骑手核对订单后 3 位”</h3>
+        <div class="sec">打开后会多出</div>
+        <ul class="mlist" style="font-size:12.5px">
+          <li>骑手每单出发前要输小票订单编号后 3 位，输对才能出发</li>
+          <li>店员交给骑手时逐袋核对；小票后 3 位印大字</li>
+          <li>交给外部跑腿不用输</li>
+        </ul>
+        <div class="sec">先做这 1 步</div>
+        <ol class="steps" style="font-size:12.5px"><li>告诉骑手：取餐时看小票上印大字的那 3 位</li></ol>
+        <div class="col" style="margin-top:14px"><span class="btn p" style="padding:10px">打开</span><span class="btn" style="padding:10px">取消</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="cap">手机上一项一行，开关在右，“去设置”在一句话下面；已打开的那组默认展开，别的组点开。打开卡片从下面弹上来。</div>
+</div>
+
+<!-- 10 一个开关管哪些地方 -->
+<div class="frame" id="f10">
+  <p class="title b">一个开关管到底</p>
+  <p class="sub">全系统只有 branch_features 一个地方存“开没开”。功能清单在代码里一份（features.go），前后端都读它。</p>
+  <div class="row" style="gap:18px;align-items:center">
+    <div class="col" style="gap:10px;width:250px">
+      <div class="box"><b>店主</b> 在进阶功能页开关</div>
+      <div class="box"><b>总部</b> 设置下发（打开 / 关闭 / 可锁）</div>
+      <div class="box"><b>平台</b> 新店默认、不开放</div>
+      <div class="box"><b>常用组合</b> 一次勾几项</div>
+    </div>
+    <div class="arrow">→</div>
+    <div class="box new" style="width:220px;padding:18px 12px;border-color:#d9822b;background:#fff7ea"><b style="font-size:16px">branch_features</b><br><span class="small muted">门店 · 功能 · 开没开 · 锁 · 谁改的<br>每次开关记一条</span><div class="row" style="justify-content:center;margin-top:10px"><span class="sw on"></span><span class="small">库存</span></div></div>
+    <div class="arrow">→</div>
+    <div style="display:grid;grid-template-columns:repeat(2,250px);gap:10px">
+      <div class="box"><b>左侧菜单</b><br><span class="small muted">没打开的不显示、代码不下载</span></div>
+      <div class="box"><b>页面里的按钮</b><br><span class="small muted">筛选、标签、列、弹窗里的选项</span></div>
+      <div class="box"><b>员工工作台</b><br><span class="small muted">学习、清单、库存、申请、输 3 位</span></div>
+      <div class="box"><b>角色权限页</b><br><span class="small muted">只列打开了的，值留着</span></div>
+      <div class="box"><b>功能助手</b><br><span class="small muted">“没打开” + 去打开</span></div>
+      <div class="box"><b>开店引导</b><br><span class="small muted">进阶步骤只列打开了的</span></div>
+      <div class="box"><b>红点和后台任务</b><br><span class="small muted">只问、只扫打开了的门店</span></div>
+      <div class="box"><b>接口</b><br><span class="small muted">关掉的新建、修改回 FEATURE_OFF</span></div>
+    </div>
+  </div>
+  <div class="cap">关掉前先查“正在用的”（每项一条检查，写在 features.go 里），动钱的只停新的。原来散在库存设置、设置页、调度设置的开关都去掉，原地方只留详细设置。</div>
+</div>
+
+<!-- 11 v0.2：设置页进的三页，v0.1 和 v0.2 并排 -->
+<div class="frame" id="f11">
+  <p class="title b">v0.2：普通版再砍一轮</p>
+  <p class="sub">左边两列是 v0.1 和 v0.2 的普通版菜单（外卖 + 自取的店）；右边是设置页：店铺链接和二维码、配送范围、商家会员从这里进，不占左侧菜单。</p>
+  <div class="row" style="gap:22px;align-items:flex-start">
+    <div class="col" style="gap:6px"><b class="small">v0.1：12 行、20 页</b>
+      <div class="office"><div class="nav" style="width:190px">
+        <div class="it">外卖下单</div><div class="it">订单<span class="car up"></span></div><div class="s">全部订单</div><div class="s" style="text-decoration:line-through;color:#8f949b">退货记录</div>
+        <div class="it">商品</div><div class="it">后厨</div>
+        <div class="it">消息<span class="car up"></span></div><div class="s">客户消息</div><div class="s">平台消息</div>
+        <div class="it" style="text-decoration:line-through;color:#8f949b">会员</div><div class="it" style="text-decoration:line-through;color:#8f949b">优惠</div>
+        <div class="it">配送<span class="car up"></span></div><div class="s" style="text-decoration:line-through;color:#8f949b">骑手</div><div class="s" style="color:#8f949b">配送地图 → 设置</div>
+        <div class="it">财务<span class="car up"></span></div><div class="s">核款</div><div class="s">账单</div><div class="s">对账</div><div class="s">平台服务费</div>
+        <div class="it" style="text-decoration:line-through;color:#8f949b">店铺统计</div>
+        <div class="it">员工</div>
+        <div class="it">设置<span class="car up"></span></div><div class="s" style="color:#8f949b">店铺链接 → 设置</div><div class="s" style="color:#8f949b">商家会员 → 设置</div>
+        <div class="plus"><span style="font-size:16px">＋</span><b>进阶功能</b><em>0/33</em></div>
+      </div></div>
+    </div>
+    <div class="col" style="gap:6px"><b class="small">v0.2：8 行、12 页</b>
+      <div class="office"><div class="nav" style="width:190px">
+        <div class="it">外卖下单</div><div class="it">订单</div><div class="it">商品</div><div class="it">后厨</div>
+        <div class="it">消息<span class="car up"></span></div><div class="s">客户消息</div><div class="s">平台消息</div>
+        <div class="it">财务<span class="car up"></span></div><div class="s">核款</div><div class="s">账单</div><div class="s">对账</div><div class="s">平台服务费</div>
+        <div class="it">员工</div><div class="it on">设置</div>
+        <div class="plus new"><span style="font-size:16px">＋</span><b>进阶功能</b><em>0/40</em></div>
+      </div></div>
+      <div class="small muted" style="width:190px;line-height:1.6">划掉的 7 项进了进阶功能：退货记录、店铺统计、骑手位置、会员管理、优惠活动和券，还有员工页里的考勤、角色权限。</div>
+    </div>
+    <div class="main" style="width:560px;padding:0">
+      <div class="h1">设置</div>
+      <div class="panel new" style="margin-top:10px"><div class="row"><b>店铺链接</b><span class="sp"></span><span class="btn sm">复制链接</span><span class="btn sm p">二维码</span></div>
+        <div class="small muted" style="margin-top:6px">order.hippo.ph/s/makati-kitchen · 本店专属页面，网店订单从这里来</div></div>
+      <div class="panel" style="margin-top:10px"><b>经营方式</b><div class="small muted" style="margin-top:4px">外卖 · 自取</div></div>
+      <div class="panel" style="margin-top:10px"><b>店铺设置</b><div class="small muted" style="margin-top:4px">营业时间、起送价、包装费、备餐时间……</div></div>
+      <div class="panel" style="margin-top:10px;color:#8f949b;text-align:center;padding:8px">… 图片、收款、收款码、店铺资料、订单编号、多语言、商城展示 …</div>
+      <div class="panel new" style="margin-top:10px"><div class="row"><b>配送区</b><span class="sp"></span><span class="btn sm">配送地图 ›</span></div>
+        <div class="small muted" style="margin-top:6px">A 区 3 公里内 ₱49 · B 区 5 公里内 ₱79</div></div>
+      <div class="panel" style="margin-top:10px"><b>员工</b><div class="small muted" style="margin-top:4px">员工上下班、工作台</div></div>
+      <div class="row new small" style="margin-top:10px;padding:8px 12px;border-radius:10px"><span class="muted">商家会员（聊天动图等，线下开通）</span><span class="sp"></span><span class="btn link small">商家会员 ›</span></div>
+    </div>
+  </div>
+  <div class="cap">开店时设一次、平时很少进的三页不占菜单（GJ24）：店铺链接在设置页第一块（补“二维码”），配送范围在“配送区”点“配送地图”，商家会员在最下面一行。开店引导和功能助手照样带得过去。</div>
+</div>
+
+</body></html>
