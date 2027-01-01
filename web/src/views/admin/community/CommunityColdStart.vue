@@ -148,7 +148,10 @@ const gotRules = (r: OpsRules) => { read = { ...r }; Object.assign(rf, r); rules
 async function loadRules() {
   try { gotRules((await get<{ rules: OpsRules }>('/admin/ops/rules')).rules); rErr.value = '' } catch (e) { rErr.value = (e as Error).message }
 }
-watch(tab, v => { if (v === 'rules') void loadRules() })
+// what was changed here and not saved stays, as 推荐规则's does (review
+// 1184f67 F26a-11)
+const rulesTyped = () => !!rules.value && Object.entries(rf).some(([k, v]) => v !== read[k as keyof OpsRules])
+watch(tab, v => { if (v === 'rules' && !rulesTyped()) void loadRules() })
 async function saveRules() {
   rBusy.value = true; rErr.value = ''
   try {

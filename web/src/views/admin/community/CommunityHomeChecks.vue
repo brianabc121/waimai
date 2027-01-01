@@ -64,8 +64,10 @@ async function decide(c: AdminHouseCheck, ok: boolean) {
     await loadChecks()
   } catch (e) {
     fail(e)
-    // the home moved, or someone else answered: as it is now
-    if (e instanceof ApiError && e.status !== 0) { shut(); void loadChecks() }
+    // the home moved, or someone else answered: as it is now. Anything else
+    // (the server's trouble) keeps the photos open and the reason written
+    // (review 1184f67 F26a-9).
+    if (e instanceof ApiError && (e.code === 'HOUSE_CHECK_DECIDED' || e.code === 'HOUSE_CHECK_NOT_FOUND')) { shut(); void loadChecks() }
   }
   busy.value = false
 }

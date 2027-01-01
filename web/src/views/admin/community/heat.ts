@@ -416,7 +416,7 @@ extend({
   'cy.ht.sc.km': ['周边，多', 'Nearby, further by'],
   'cy.ht.sc.country': ['全国', 'The whole country'],
   'cy.ht.sc.world': ['各地（含国外）', 'Everywhere (abroad too)'],
-  'cy.ht.st.auto': ['每晚自动算', 'Every night'],
+  'cy.ht.st.auto': ['每晚自动算', 'Every night'], 'cy.ht.st.auto_none': ['每晚自动算（上一档已经是 1%，没有更小的了）', 'Every night (the tier above is 1% already)'],
   'cy.ht.st.fixed': ['固定', 'A heat'],
   'cy.ht.t_pct': ['排前', 'top'],
   'cy.ht.t_floor': ['不低于', 'at least'],

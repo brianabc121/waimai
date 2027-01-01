@@ -294,6 +294,8 @@ const canRenew = computed(() => {
         <div v-if="mine.post_id" class="feed-row"><router-link :to="`/p/${mine.post_id}`" class="lnk" data-testid="home-fed">📣 {{ t('fy.feed.see') }}</router-link></div>
         <template v-else-if="canFeed">
           <div v-if="route.query.unfed" class="banner small" data-testid="home-unfed">{{ t('fy.feed.failed') }}</div>
+          <div v-if="mine && route.query.papers" class="banner small" data-testid="home-papers-gone">{{ t('fy.ck.moved') }}
+            <router-link :to="`/me/homes/${h.code}/check`" class="lnk">{{ t('fy.ck.btn') }} ›</router-link></div>
           <button v-if="!feeding" type="button" class="btn small feed-b" data-testid="home-feed" @click="feeding = true">📣 {{ t('fy.feed.send') }}</button>
           <div v-else class="feed-row"><input v-model="feedWords" maxlength="200" :placeholder="t('fy.feed.words_ph')" data-testid="home-feed-words" />
             <button type="button" class="btn small primary" :disabled="busy" data-testid="home-feed-go" @click="toFeed">{{ t('fy.feed.go') }}</button></div>

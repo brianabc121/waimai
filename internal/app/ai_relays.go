@@ -1,7 +1,6 @@
 package app
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -286,25 +285,8 @@ func (a *App) alertKeyOff(keyID int64, state string) {
 }
 
 func (a *App) postAlert(ctx context.Context, url, text string, extra map[string]any) {
-	body := map[string]any{"text": text, "content": text}
-	for k, v := range extra {
-		body[k] = v
-	}
-	b, _ := json.Marshal(body)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(b))
-	if err != nil {
+	if err := sendAlert(ctx, url, text, extra); err != nil {
 		log.Printf("ai alert: %v", err)
-		return
-	}
-	req.Header.Set("Content-Type", "application/json")
-	res, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
-	if err != nil {
-		log.Printf("ai alert: %v", err)
-		return
-	}
-	res.Body.Close()
-	if res.StatusCode >= 300 {
-		log.Printf("ai alert: webhook answered %d", res.StatusCode)
 	}
 }
 

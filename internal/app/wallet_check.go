@@ -1,12 +1,9 @@
 package app
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
 	"log"
-	"net/http"
 	"os"
 	"strings"
 	"time"
@@ -507,7 +504,7 @@ func (a *App) walletAlarm(ctx context.Context, runID int64, bad []string) {
 		shown = shown[:10]
 	}
 	text := fmt.Sprintf("河马点餐：余额账本核对发现 %d 个问题（第 %d 次核对）\n%s", len(bad), runID, strings.Join(shown, "\n"))
-	if !a.tellWebhook(ctx, "wallet alarm", map[string]any{"text": text, "content": text, "problems": bad, "run": runID}) {
+	if !a.tellWebhook(ctx, "wallet alarm", text, map[string]any{"problems": bad, "run": runID}) {
 		return
 	}
 	if _, err := a.DB.Exec(ctx, `UPDATE wallet_check_runs SET alerted_at = now() WHERE id=$1`, runID); err != nil {
@@ -517,30 +514,13 @@ func (a *App) walletAlarm(ctx context.Context, runID int64, bad []string) {
 
 // tellWebhook posts to the platform's alert webhook (WALLET_ALERT_WEBHOOK) and
 // says whether it was taken; what goes wrong is logged under what.
-func (a *App) tellWebhook(ctx context.Context, what string, body map[string]any) bool {
-	url := a.walletAlertURL()
-	if url == "" {
+func (a *App) tellWebhook(ctx context.Context, what, text string, about map[string]any) bool {
+	hook := a.walletAlertURL()
+	if hook == "" {
 		return false
 	}
-	b, err := json.Marshal(body)
-	if err != nil {
+	if err := sendAlert(ctx, hook, text, about); err != nil {
 		log.Printf("%s: %v", what, err)
-		return false
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(b))
-	if err != nil {
-		log.Printf("%s: %v", what, err)
-		return false
-	}
-	req.Header.Set("Content-Type", "application/json")
-	res, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
-	if err != nil {
-		log.Printf("%s: %v", what, err)
-		return false
-	}
-	res.Body.Close()
-	if res.StatusCode >= 300 {
-		log.Printf("%s: webhook answered %d", what, res.StatusCode)
 		return false
 	}
 	return true

@@ -1,12 +1,10 @@
 package app
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"log"
-	"net/http"
 	"sort"
 	"strings"
 	"time"
@@ -315,21 +313,8 @@ func (a *App) sendOpenAlert(ctx context.Context, url string, al OpenAlert) {
 		return // another worker took it
 	}
 	text := "河马点餐 开放平台告警：" + al.Text()
-	body, _ := json.Marshal(map[string]any{"text": text, "content": text, "open_alert": al})
-	ok := false
-	if req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body)); err == nil {
-		req.Header.Set("Content-Type", "application/json")
-		if res, err := (&http.Client{Timeout: 10 * time.Second}).Do(req); err == nil {
-			res.Body.Close()
-			ok = res.StatusCode < 300
-			if !ok {
-				log.Printf("open alert %d: the webhook answered %d", al.ID, res.StatusCode)
-			}
-		} else {
-			log.Printf("open alert %d: %v", al.ID, err)
-		}
-	}
-	if !ok {
+	if err := sendAlert(ctx, url, text, map[string]any{"open_alert": al}); err != nil {
+		log.Printf("open alert %d: %v", al.ID, err)
 		// tried again at the next look
 		if _, err := a.DB.Exec(ctx, `UPDATE open_alerts SET sent_at = NULL WHERE id = $1`, al.ID); err != nil {
 			log.Printf("open alert %d: %v", al.ID, err)

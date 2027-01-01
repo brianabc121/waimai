@@ -20,8 +20,11 @@ const (
 	// a word in Chinese follows at once ("中介费无 日租1500" refuses the
 	// fee); one in Latin letters may have a space before it ("不接 POGO")
 	refuseBefore = `(?:不接受|不接待|不允许|不可以|不需要|不收取|不租给|不提供|不接|不做|不收|不租|不可|不能|不要|不用|不|禁止|严禁|谢绝|拒绝|没有|无|免)`
-	refuseGap    = `(?:不接受|不接待|不允许|不收取|不提供|不接|不做|不收|不租|不要|禁止|严禁|谢绝|拒绝|没有|无)[ \t]+`
-	refuseLatin  = `\b(?:strictly[ \t]+)?(?:no|not|non|never|without)\b(?:[ \t]+|-)(?:(?:for|to|any|an|a)[ \t]+)?`
+	// between the no and the word: "不接任何日租", "不做短期日租"
+	refuseAny   = `(?:任何形式的?|任何|任意|一切|所有|各种|短期的?|短租的?)?`
+	refuseGap   = `(?:不接受|不接待|不允许|不收取|不提供|不接|不做|不收|不租|不要|禁止|严禁|谢绝|拒绝|没有|无)[ \t]+`
+	refuseLatin = `\b(?:strictly[ \t]+)?(?:(?:no|not|non|never|without|cannot)\b|(?:do|does|is|are|ca|wo)n['’]?t\b)(?:[ \t]+|-)` +
+		`(?:(?:accept|accepting|allow|allowing|take|taking|offer|offering|do|doing|entertain|entertaining|provide|providing)[ \t]+)?(?:(?:for|to|any|an|a)[ \t]+){0,2}`
 	// "不限国籍", "not Chinese only": the only no of what is never written of
 	// the people. "Non Chinese only" still chooses them (B51a-5).
 	refusePeople = `(?:不|不是|没有)|\bnot[ \t]+(?:for[ \t]+)?`
@@ -29,7 +32,17 @@ const (
 	refuseAfter  = `(?:勿扰|勿来|免谈|除外|谢绝|不接受|不接待|不允许|不可以|不接|不做|不收|不租|不可|不要)` + refuseStop +
 		`|(?:(?:is|are)[ \t]+)?(?:strictly[ \t]+)?(?:not[ \t]+(?:allowed|accepted|welcome|permitted)|prohibited)\b`
 	refuseAnd = `[ \t]*(?:[、/,，]|和|或者?|及|与|跟|\bor\b|\band\b|\bnor\b)[ \t]*(?:\bor\b[ \t]*|\bnor\b[ \t]*|\bno\b[ \t]*)?`
-	refuseEnd = `[ \t]*(?:勿扰|免谈|谢绝|please\b|pls\b)?[ \t]*(?:$|[。.;；!！）)])`
+	// "不接日租，周租，长租优先": what comes after says it is for long stays
+	refuseLong = `[ \t]*[,，][ \t]*(?:(?:只|仅|限|只限|仅限)(?:接|做|收|租)?(?:长租|长住|年租)|长租(?:优先|为主|为佳)|` +
+		`(?:strictly[ \t]+)?(?:for[ \t]+)?long[ \t-]*(?:term|stay)(?:[ \t]+(?:lease|leases|rent|rental|rentals|stay|stays|tenants?))?[ \t]+(?:only|preferred)\b)`
+	// "No POGO or staycation allowed": joined by or, all of them are refused.
+	// After a comma alone ("No POGO, staycation allowed") the last is offered.
+	refuseOr = `[ \t]*(?:/|\bor\b|\bnor\b|或者?)[ \t]*(?:any[ \t]+)?`
+	refuseOK = `[ \t]*(?:(?:is|are|will[ \t]+be)[ \t]+)?(?:allowed|accepted|permitted|welcome|entertained)\b`
+	// words refused after them, together: "日租、周租不接", "日租周租勿扰"; after
+	// a comma the first may be offered ("可日租，周租不接")
+	refuseWith = `[ \t]*(?:[、/]|和|或者?|及|与|跟|\bor\b|\band\b)?[ \t]*`
+	refuseEnd  = `[ \t]*(?:勿扰|免谈|谢绝|please\b|pls\b)?[ \t]*(?:$|[。.;；!！）)])`
 )
 
 var (
@@ -38,6 +51,9 @@ var (
 	refuseValueRe = regexp.MustCompile(`:[ \t]*$`)
 	refuseNoneRe  = regexp.MustCompile(`^(?:无|免|没有)`)
 	refuseNoRe    = regexp.MustCompile(`^no\b`)
+	// what a list refused at its end cannot come after: "可日租和周租不接"
+	// offers the first
+	refuseMayRe   = regexp.MustCompile(`(?:可以?|能|接受?|支持|提供|有|做|收|\b(?:ok|okay|for|available|offers?|allow|accept|yes)[ \t:]*)[ \t]*$`)
 	refuseOfferRe = regexp.MustCompile(`^[ \t]*(?:(?:is|are)[ \t]+)?(?:(?:ok|okay|available|possible)\b|(?:at|for|from)?[ \t]*[₱$¥p]?[ \t]*\d)`)
 )
 
@@ -74,6 +90,26 @@ func houseAlts(lists ...[]string) (all, latin string) {
 		}
 		alts = append(alts, x)
 	}
+	// "no daily or weekly rent" names two of the words with their end said
+	// once (review 1184f67 B51a-13)
+	ends := map[string][]string{}
+	var order []string
+	for _, w := range words {
+		if p := strings.Fields(w); len(p) == 2 && listLatin(w) {
+			if ends[p[1]] == nil {
+				order = append(order, p[1])
+			}
+			ends[p[1]] = append(ends[p[1]], regexp.QuoteMeta(p[0]))
+		}
+	}
+	for _, e := range order {
+		if len(ends[e]) < 2 {
+			continue
+		}
+		one := `\b(?:` + strings.Join(ends[e], `|`) + `)\b`
+		x := one + `(?:` + refuseAnd + one + `)+[ \t-]*` + regexp.QuoteMeta(e) + `(?:es|s)?\b`
+		alts, lat = append([]string{x}, alts...), append([]string{x}, lat...)
+	}
 	return strings.Join(alts, `|`), strings.Join(lat, `|`)
 }
 
@@ -84,17 +120,24 @@ func houseAlts(lists ...[]string) (all, latin string) {
 // second. A list holds only what is never listed: "不接日租，只租中国人"
 // refuses the first and still chooses the people (review 1184f67 B51a-1).
 func (r HouseRules) withoutRefused(text string) string {
-	var pats []string
+	type pat struct {
+		re   string
+		last bool // the no comes after the words
+	}
+	var pats []pat
 	if all, latin := houseAlts(r.BannedWords); all != "" {
-		no := `(?:` + refuseBefore + `|` + refuseLatin + `)(?:` + all + `)`
+		no := `(?:` + refuseBefore + refuseAny + `|` + refuseLatin + `)(?:` + all + `)`
 		if latin != "" {
 			no = `(?:` + no + `|` + refuseGap + `(?:` + latin + `))`
 		}
 		// a list needs its end: what comes after it could be an offer
-		pats = append(pats, no+`(?:`+refuseAnd+`(?:`+all+`))+`+refuseEnd, no+`|(?:`+all+`)[ \t]*(?:`+refuseAfter+`)`)
+		pats = append(pats, pat{re: no + `(?:` + refuseAnd + `(?:` + all + `))+(?:` + refuseEnd + `|` + refuseLong + `)`},
+			pat{re: no + `(?:` + refuseAnd + `(?:` + all + `))*` + refuseOr + `(?:` + all + `)` + refuseOK},
+			pat{re: `(?:` + all + `)(?:` + refuseWith + `(?:` + all + `))+[ \t]*(?:` + refuseAfter + `)`, last: true},
+			pat{re: no + `|(?:` + all + `)[ \t]*(?:` + refuseAfter + `)`})
 	}
 	if all, _ := houseAlts(r.DiscrimWords, r.GenderWords); all != "" {
-		pats = append(pats, `(?:`+refusePeople+`)(?:`+all+`)`)
+		pats = append(pats, pat{re: `(?:` + refusePeople + `)(?:` + all + `)`})
 	}
 	if len(pats) == 0 {
 		return text
@@ -102,14 +145,14 @@ func (r HouseRules) withoutRefused(text string) string {
 	res := make([]*regexp.Regexp, len(pats))
 	for i, p := range pats {
 		var err error
-		if res[i], err = regexp.Compile(p); err != nil {
+		if res[i], err = regexp.Compile(p.re); err != nil {
 			return text
 		}
 	}
 	lines := strings.Split(halfWidth(text), "\n")
 	for i, l := range lines {
-		for _, re := range res {
-			l = cutRefused(re, l)
+		for n, re := range res {
+			l = cutRefused(re, l, pats[n].last)
 		}
 		lines[i] = l
 	}
@@ -117,12 +160,17 @@ func (r HouseRules) withoutRefused(text string) string {
 }
 
 // cutRefused puts a mark where re finds something refused, so that the
-// words on either side do not join.
-func cutRefused(re *regexp.Regexp, l string) string {
+// words on either side do not join. With the no last, the words are not all
+// refused when something before them offers the first.
+func cutRefused(re *regexp.Regexp, l string, last bool) string {
 	var b strings.Builder
 	at := 0
 	for _, m := range re.FindAllStringIndex(l, -1) {
-		if answers(l[:m[0]], l[m[0]:m[1]], l[m[1]:]) {
+		if last {
+			if refuseMayRe.MatchString(l[:m[0]]) {
+				continue
+			}
+		} else if answers(l[:m[0]], l[m[0]:m[1]], l[m[1]:]) {
 			continue
 		}
 		b.WriteString(l[at:m[0]])
@@ -140,14 +188,21 @@ func mapEach(l []string, f func(string) string) []string {
 	return out
 }
 
+const houseGroups = `[1-9]\d{0,2}(?:\.\d{3}){1,2}\.000|[1-9]\d{0,2}(?: \d{3}){1,2} 000`
+
 var (
 	// a day: 2027-01-15, 2027.1.15, 2027 年 1 月 15 日, 15/01/2027
 	houseDateRe = regexp.MustCompile(`(?:^|[^\d])(?:19|20)\d{2}\s?[-./年]\s?\d{1,2}\s?[-./月]\s?\d{1,2}(?:\s?日)?(?:$|[^\d])|(?:^|[^\d])\d{1,2}[-./]\d{1,2}[-./](?:19|20)\d{2}(?:$|[^\d])`)
+	// the months of a lease: 2027.01-2027.12, 2027-01 至 2027-12
+	houseMonthRangeRe = regexp.MustCompile(`(?:^|[^\d])(?:19|20)\d{2}\s?[-./年]\s?(?:0?[1-9]|1[0-2])\s?月?\s?(?:[-~–—至到]|to)\s?(?:19|20)\d{2}\s?[-./年]\s?(?:0?[1-9]|1[0-2])(?:$|[^\d])`)
 	// from one round price to another: 25000-30000
 	housePriceRangeRe = regexp.MustCompile(`(?:^|[^\d.+-])([1-9]\d{1,6}00)\s?[-~–—]\s?([1-9]\d{1,6}00)(?:$|[^\d-])`)
 	// a round sum of seven to nine figures: 1850000 (a phone number starts
 	// with 0 or +, or is longer)
-	houseSumRe = regexp.MustCompile(`(?:^|[^\d.+()-])[1-9]\d{3,5}000(?:$|[^\d(-])`)
+	// a round sum of a million and up, its thousands apart by dots (Vietnam,
+	// Indonesia) or spaces: 15.000.000, 18 500 000-20 000 000
+	houseGroupRe = regexp.MustCompile(`(?:^|[^\d.+()-])(?:` + houseGroups + `)(?:\s?[-~–—]\s?(?:` + houseGroups + `))?(?:$|[^\d(-])`)
+	houseSumRe   = regexp.MustCompile(`(?:^|[^\d.+()-])[1-9]\d{3,5}000(?:$|[^\d(-])`)
 )
 
 // What comes before a phone number that ends in 000: a word of contact
@@ -172,15 +227,24 @@ func houseContactIn(lines ...string) string {
 		if c := contactIn(s, true); c != "" {
 			return c
 		}
-		s = houseDateRe.ReplaceAllString(s, " ; ")
+		// again until nothing more is found: what stands between two days or two
+		// prices ("2027-01-15至2028-01-14") is the end of the first and the
+		// start of the second (review 1184f67 B51a-7)
+		for _, re := range []*regexp.Regexp{houseDateRe, houseMonthRangeRe} {
+			for was := ""; was != s; {
+				was, s = s, re.ReplaceAllString(s, " ; ")
+			}
+		}
 		s = cutSums(s, housePriceRangeRe, func(before string, m []string) bool {
 			lo, _ := strconv.Atoi(m[1])
 			hi, _ := strconv.Atoi(m[2])
 			return lo < hi && !houseCallRe.MatchString(before)
 		})
-		s = cutSums(s, houseSumRe, func(before string, _ []string) bool {
-			return !houseCallRe.MatchString(before) && !houseAskRe.MatchString(before)
-		})
+		for _, re := range []*regexp.Regexp{houseGroupRe, houseSumRe} {
+			s = cutSums(s, re, func(before string, _ []string) bool {
+				return !houseCallRe.MatchString(before) && !houseAskRe.MatchString(before)
+			})
+		}
 		if c := contactIn(s, false); c != "" {
 			return c
 		}
@@ -189,8 +253,18 @@ func houseContactIn(lines ...string) string {
 }
 
 // cutSums puts a mark in place of what re finds and sum says is money,
-// given what is written before it.
+// given what is written before it: again until nothing more is found.
 func cutSums(s string, re *regexp.Regexp, sum func(before string, m []string) bool) string {
+	for {
+		next := cutSumsOnce(s, re, sum)
+		if next == s {
+			return s
+		}
+		s = next
+	}
+}
+
+func cutSumsOnce(s string, re *regexp.Regexp, sum func(before string, m []string) bool) string {
 	var b strings.Builder
 	at := 0
 	for _, x := range re.FindAllStringSubmatchIndex(s, -1) {

@@ -536,7 +536,7 @@ func TestR13YpStopGoesWithTheNumber(t *testing.T) {
 	}
 	_, err = testApp.JoinCommunity(ctx, again, app.CommunityJoin{AgeOK: true, RulesOK: true})
 	noErr(t, err)
-	q, err := testApp.YpQuotaOf(ctx, again, "")
+	q, err := testApp.YpQuotaOf(ctx, again, "", nil)
 	noErr(t, err)
 	if q.BlockedUntil == nil || q.BlockedUntil.Before(time.Now().AddDate(100, 0, 0)) {
 		t.Fatalf("the stop went along: %+v", q)

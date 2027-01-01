@@ -26,10 +26,11 @@ import { job, oncemore, PERSON } from '../../video/send'
 import VideoCard from '../../video/VideoCard.vue'
 import {
   HOUSE_BIZ_DEALS, HOUSE_BIZ_KINDS, HOUSE_FEE_HOWS, HOUSE_FURNISH, HOUSE_INTRO_MAX, HOUSE_LANGS, HOUSE_MESSENGERS, HOUSE_RENT_KINDS, HOUSE_ROLES,
-  HOUSE_SALE_KINDS, HOUSE_STORE_ROLES, HOUSE_TITLE_MAX, HOUSE_VIDEO_NAMES, SQFT,
+  HOUSE_SALE_KINDS, HOUSE_STORE_ROLES, HOUSE_TITLE_MAX, HOUSE_VIDEO_NAMES,
   createHouse, editHouse, homesError, houseToFeed, houseForm, houseMoney, langLabel, monthly, myHouse,
   type HouseCard, type HouseDeal, type HouseForm, type HouseIn, type HouseVideo,
 } from '../../homes'
+import { sizeBox } from '../../homeSize'
 import { uploadPostImage } from '../feed/postUpload'
 import { saveAvatar } from '../me/me'
 import MeetupGate from '../meetups/MeetupGate.vue'
@@ -105,15 +106,11 @@ async function loadForm(keep = false): Promise<boolean> {
     return true
   } catch (e) { error.value = oops(e); return false }
 }
-// a size is typed in the country's unit and kept in square metres; one read
-// and not typed again goes back as it was
+// a size is typed in the country's unit and kept in square metres (homeSize.ts)
 const feet = computed(() => form.value?.area_unit === 'sqft')
-let sqm = 0, sizeWas = ''
-function sizeIn() {
-  if (!sqm || String(f.size) !== sizeWas) return
-  f.size = sizeWas = String(feet.value ? Math.round(sqm * SQFT) : sqm)
-}
-const sizeOut = () => sqm && String(f.size) === sizeWas ? sqm : feet.value ? Math.round(Number(f.size) / SQFT * 10) / 10 : Number(f.size)
+const box = sizeBox()
+const sizeIn = () => { f.size = String(box.unit(f.size, feet.value)) }
+const sizeOut = () => box.out(f.size)
 const minor = (s: string | number) => Math.round(Number(s || 0) * 100)
 const major = (n?: number | null) => n ? String(n / 100) : ''
 const yn = (b?: boolean | null) => b == null ? '' : b ? 'yes' : 'no'
@@ -128,7 +125,7 @@ async function loadHome() {
   Object.assign(f, {
     deal: h.deal, kind: h.kind, role: h.role, photos: h.photos, plans: h.plans, videos: h.videos,
     building: h.building, tower: h.tower, street: h.street, area: h.area, floor_band: h.floor_band, floor: h.floor == null ? '' : String(h.floor),
-    at: [h.lat, h.lng], beds: h.beds, baths: h.baths, size: sizeWas = String(sqm = h.size_sqm), furnish: h.furnish, items: h.items, amenities: h.amenities,
+    at: [h.lat, h.lng], beds: h.beds, baths: h.baths, size: box.read(h.size_sqm), furnish: h.furnish, items: h.items, amenities: h.amenities,
     cook: h.cook, pets: h.pets, mates: h.roommates ?? f.mates, price: major(h.price), advance: h.advance_months ?? 0, deposit: h.deposit_months ?? 0, fees,
     title_type: h.title_type, foreign_ok: h.foreign_ok, loan: h.loan, finish: h.finish, built_year: h.built_year ? String(h.built_year) : '', tax_note: h.tax_note,
     min_months: h.min_months ? String(h.min_months) : '', move_in: h.move_in && h.move_in.slice(0, 10) >= today() ? h.move_in.slice(0, 10) : '', view_times: h.view_times, langs: h.langs, title: h.title, intro: h.intro,
@@ -232,14 +229,16 @@ const ok2 = computed(() => f.photos.length + (presale.value ? f.renders.length :
 
 // ---- 3: where and the home ----
 async function pickedPlace(p: Picked) {
-  const was = f.at, before = form.value
+  const was = f.at, before = form.value, note = curNote.value
   f.at = [p.lat, p.lng]
   picking.value = false
   // a place whose country takes no homes, or whose settings did not come, is not taken
   if (!store && !(await loadForm(true))) { f.at = was; return }
   if (!store && form.value?.mode !== 'open') {
     error.value = t(form.value?.mode === 'view' ? 'fy.view_only' : 'fy.off')
-    f.at = was; form.value = before
+    // as it was: the size in its unit, and no word of another money
+    f.at = was; form.value = before; curNote.value = note
+    sizeIn()
     return
   }
   error.value = ''
@@ -361,7 +360,7 @@ async function publish() {
     if (toFeed.value && !editing.value) {
       try { if (b) await storeHomeToFeed(b, out.code); else await houseToFeed(out.code) } catch { unfed = true }
     }
-    const more = { ...out.status === 'pending' ? { held: '1' } : {}, ...unfed ? { unfed: '1' } : {} }
+    const more = { ...out.status === 'pending' ? { held: '1' } : {}, ...unfed ? { unfed: '1' } : {}, ...out.papers_gone ? { papers: '1' } : {} }
     if (b) void router.replace({ path: '/merchant/homes', query: { saved: out.code, ...more } })
     else void router.replace({ path: `/homes/${out.code}`, query: more })
   } catch (e) {
@@ -500,7 +499,7 @@ async function pickAvatar(e: Event) {
             </div>
             <label class="sub"><span>{{ t('fy.f.street') }}</span><input v-model="f.street" maxlength="120" data-testid="home-f-street" /></label>
             <div class="two">
-              <label class="sub"><span>{{ t('fy.f.band') }}</span><select v-model="f.floor_band"><option value="">{{ t('fy.f.unsaid') }}</option>
+              <label class="sub"><span>{{ t('fy.f.band') }}</span><select v-model="f.floor_band" data-testid="home-f-band"><option value="">{{ t('fy.f.unsaid') }}</option>
                 <option v-for="b in ['low', 'mid', 'high']" :key="b" :value="b">{{ t('fy.band.' + b) }}</option></select></label>
               <label class="sub"><span>{{ t('fy.f.floor_n') }}</span><input v-model="f.floor" type="number" min="-5" max="200" inputmode="numeric" /></label>
             </div>

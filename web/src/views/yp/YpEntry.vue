@@ -145,7 +145,11 @@ async function sendAsk() {
     ask.open = false; ask.body = ''
     void router.push(ypChatPath(r.id))
   } catch (err) {
-    if (err instanceof ApiError && err.code === 'COMMUNITY_GATE') { ask.open = false; gate.value = true } else ask.error = (await import('../../ypChat')).ypChatError(err)
+    if (err instanceof ApiError && err.code === 'COMMUNITY_GATE') { ask.open = false; gate.value = true } else {
+      // the words of the chat may not come either, the line being down
+      const m = await import('../../ypChat').catch(() => null)
+      ask.error = m ? m.ypChatError(err) : ypError(err)
+    }
   }
   ask.busy = false
 }
