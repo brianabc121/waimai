@@ -423,7 +423,7 @@ func (a *App) restoreOwnGroup(ctx context.Context, tx pgx.Tx, g *chatGroup) (boo
 		if err != nil {
 			return false, err
 		}
-		if err := a.meetupGroupSyncAs(ctx, tx, g.MeetupID, "meetup", people...); err != nil {
+		if err := a.meetupGroupSync(ctx, tx, g.MeetupID, people...); err != nil {
 			return false, err
 		}
 	}

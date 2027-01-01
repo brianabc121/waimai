@@ -16,6 +16,14 @@ func SetPoolWaits(open, push, stuckFor time.Duration) (back func()) {
 	return func() { openPoolWait, pushPoolWait, poolStuckFor = o, p, f }
 }
 
+// BrowseEvery sets how often who was over the plaza's limit is written down
+// (RunBrowse); the answer puts it back.
+func BrowseEvery(d time.Duration) (back func()) {
+	was := browseTick
+	browseTick = d
+	return func() { browseTick = was }
+}
+
 // Test hooks: the pieces a test needs to build a small router of its own
 // around the metrics middleware.
 var (

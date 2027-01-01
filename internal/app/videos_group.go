@@ -454,6 +454,7 @@ func (a *App) AppealGroupVideo(ctx context.Context, customerID, groupID, seq int
 		var raw []byte
 		err := tx.QueryRow(ctx, `SELECT m.id, coalesce(g.branch_id, 0), v.ai_rule, v.ai_reason, v.ai_marks
 			FROM chat_group_messages m JOIN chat_groups g ON g.id = m.group_id JOIN videos v ON v.chat_file = m.video
+				JOIN chat_media f ON f.token = m.video -- its days over, there is nothing to look at again (review 1184f67 B46-5)
 			WHERE m.group_id=$1 AND m.seq=$2 AND m.customer_id=$3 AND m.kind='video' AND m.status='pending' AND v.ai_verdict='violation'
 			FOR UPDATE OF m`, groupID, seq, customerID).Scan(&id, &branchID, &rule, &why, &raw)
 		if isNoRows(err) {

@@ -114,6 +114,38 @@ await v.click(tid('meetups-map-toggle'))
 await v.waitForSelector(tid('meetups-list'))
 step('a phone\'s 地图: the park\'s pin and card, the home only an area')
 
+// a pin whose card does not come says so and is tried again; one over since says that (review 1184f67 F20…-8)
+const far = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'zh-CN', timezoneId: 'Asia/Manila', serviceWorkers: 'block', geolocation: MAKATI, permissions: ['geolocation'] })
+const w = await far.newPage()
+let how = 'down'
+await w.route(u => u.pathname.endsWith('/api/v1/meetups'), async r => {
+  const q = new URL(r.request().url()).searchParams
+  if (q.get('codes')) return how === 'down' ? r.abort() : how === 'over' ? r.fulfill({ json: { meetups: [] } }) : r.continue()
+  if (q.get('map')) return r.continue()
+  // the list has them on a later page
+  const res = await r.fetch(), body = await res.json()
+  return r.fulfill({ response: res, json: { ...body, meetups: (body.meetups ?? []).filter(m => m.code !== park.code) } })
+})
+await w.goto(BASE + '/events')
+await w.waitForSelector(tid('meetups-search'))
+await w.fill(tid('meetups-search'), word)
+await w.press(tid('meetups-search'), 'Enter')
+await w.click(tid('meetups-map-toggle'))
+const pin = `${tid('meetup-pin')}[data-code="${park.code}"]`
+await w.click(pin)
+await w.waitForSelector(`${tid('meetups-map-said')} ${tid('meetups-map-retry')}`)
+await shot(w, 'hz-34-map-no-card')
+how = ''
+await w.click(tid('meetups-map-retry'))
+await w.waitForSelector(`${tid('meetups-map-card')} ${tid('meetup-item')}[data-code="${park.code}"]`)
+await w.click(tid('meetups-map-close'))
+how = 'over'
+await w.click(pin)
+await w.locator(tid('meetups-map-said'), { hasText: '已结束' }).waitFor()
+expect(!(await w.locator(tid('meetups-map-retry')).count()), 'nothing to try again')
+await far.close()
+step('a pin whose card does not come says so, and brings it when tried again')
+
 // ---- a computer: the city's own address, no map until 地图, then beside the list ----
 const pc = await open({ width: 1440, height: 900 })
 await pc.goto(BASE + `/events/ph/${makati.slug}`)
@@ -131,6 +163,20 @@ await pc.hover(`${tid('meetup-item')}[data-code="${park.code}"]`)
 await shot(pc, 'hz-33-map-pc')
 await pc.click(tid('meetups-map-toggle'))
 await pc.waitForSelector(tid('meetups-map'), { state: 'detached' })
+// its card says both what the reader is to it and that it takes no more sign-ups (brian 2027-01-01, review 1184f67 F20…-7)
+const both = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'zh-CN', timezoneId: 'Asia/Manila', serviceWorkers: 'block', geolocation: MAKATI, permissions: ['geolocation'] })
+const pb = await both.newPage()
+await pb.route(u => u.pathname.endsWith('/api/v1/meetups'), async r => {
+  const res = await r.fetch(), body = await res.json()
+  return r.fulfill({ response: res, json: { ...body, meetups: (body.meetups ?? []).map(m => m.code === park.code ? { ...m, mine: 'interested', phase: 'closed' } : m) } })
+})
+await pb.goto(BASE + `/events/ph/${makati.slug}`)
+const tile = pb.locator(`${tid('meetup-item')}[data-code="${park.code}"]`)
+await tile.locator(tid('meetup-item-mine')).waitFor()
+const says = [await tile.locator(tid('meetup-item-mine')).innerText(), await tile.locator(tid('meetup-item-badge')).innerText()]
+expect(says[0].includes('感兴趣') && says[1].includes('截止'), 'both on the card: ' + says)
+await shot(pb, 'hz-35-both-pc')
+await both.close()
 step('a computer: /events/ph/makati without the map, 地图 puts it beside the list and takes it away')
 
 // ---- read without scripts: Event for the park, noindex for the home ----

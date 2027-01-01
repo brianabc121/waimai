@@ -5,6 +5,7 @@
 // put there and those gone taken away. A press goes through to the video.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { flightOf, picture, plan, SHARE, FLIGHT, type Flying, type Plan, type Talk } from './danmaku'
+import { flew } from './talk'
 
 // now: the second the video is at; moving: it plays and does not wait
 const props = defineProps<{ video: HTMLVideoElement; now: () => number; list: Talk[]; secs: number; rate: number; moving: boolean; w?: number; h?: number }>()
@@ -29,6 +30,10 @@ function clear() { for (const id of [...there.keys()]) drop(id); passed.clear() 
 // a comment come in lays the rows anew: one that would have been on its way
 // already does not turn up in the middle of the picture
 const passed = new Set<number>()
+// one's own just sent: it goes from when it is here, which is after the post
+// was read again (review 1184f67 F20…-2)
+const came = new Map<number, number>()
+function over(id: number) { if (came.delete(id)) flew(id) }
 
 const rtl = () => document.dir === 'rtl'
 const AHEAD = 0.6 // seconds before one comes in that it is put there
@@ -53,7 +58,8 @@ function draw() {
   const t = props.now(), w = box.value.w
   if (!layer.value || !w) return
   for (const [id, x] of there) {
-    if (t >= x.c.start + flightOf(p, w, x.c) || t < x.c.start - AHEAD * props.rate * 2) { drop(id); continue }
+    if (t >= x.c.start + flightOf(p, w, x.c)) { drop(id); passed.add(id); over(id); continue }
+    if (t < x.c.start - AHEAD * props.rate * 2) { drop(id); continue }
     // the video went on without it, or it without the video
     const at = x.late + (t - x.c.start) * 1000 / props.rate
     if (Math.abs(Number(x.go.currentTime ?? 0) - at) > 200) x.go.currentTime = Math.max(0, at)
@@ -64,26 +70,48 @@ function draw() {
   }
 }
 
-// lay: the rows anew; what is flying stays where it is when only the comments
-// changed, and goes when its comment did
-function lay(keep = false) {
+// lay: the rows anew. "came": only the comments changed, what is flying stays
+// where it is, and goes when its comment did. "size": the picture is another
+// size; what is flying comes back at its second. In both, those gone stay
+// gone and those without a time go on from here. "new": from the start of it,
+// as where the video was dragged to.
+function lay(how: 'new' | 'came' | 'size' = 'new') {
   const { w, h } = box.value
   if (!w || !(props.secs > 0)) return
-  const ids = new Set(props.list.map(c => c.id))
+  const keep = how === 'came', on = how !== 'new'
+  const ids = new Set(props.list.map(c => c.id)), t = props.now()
+  const gone = new Set(on ? [...passed, ...p.list.filter(c => c.start < t - 0.5 && !there.has(c.id)).map(c => c.id)] : [])
+  const list = props.list.map(c => {
+    if (c.just && !came.has(c.id)) came.set(c.id, Math.max(c.at ?? 0, t + 0.1))
+    if (c.just) return { ...c, at: came.get(c.id) }
+    return how === 'size' && c.at === undefined && there.has(c.id) ? { ...c, at: there.get(c.id)!.c.start } : c
+  })
   const flying = keep ? [...there.values()].map(x => x.c).filter(c => ids.has(c.id)) : []
   if (keep) { for (const id of [...there.keys()]) if (!ids.has(id)) drop(id) } else clear()
-  p = plan(props.list, { w, h, secs: props.secs, measure, rate: props.rate, keep: flying })
+  p = plan(list, { w, h, secs: props.secs, measure, rate: props.rate, keep: flying, ...(on ? { from: t, gone } : {}) })
   font.value = p.font; line.value = p.line
   pad.value = Math.max(0, (h * SHARE - p.rows * p.line) / 2)
-  if (keep) { passed.clear(); const t = props.now(); for (const c of p.list) if (!there.has(c.id) && c.start < t - 0.5) passed.add(c.id) }
+  for (const id of gone) if (ids.has(id)) passed.add(id)
+  if (keep) for (const c of p.list) if (!there.has(c.id) && c.start < t - 0.5) passed.add(c.id)
   draw()
+}
+// pace: played faster or slower, each goes on from where it is on the picture
+// and as fast as before over it, and those gone stay gone (review 1184f67
+// F20…-9): only its seconds of the video are others.
+function pace(rate: number, was: number) {
+  const t = props.now()
+  for (const x of there.values()) {
+    x.c = { ...x.c, start: t - (t - x.c.start) * rate / was }
+    x.el.dataset.at = String(x.c.start)
+  }
+  lay('came')
 }
 function fit() {
   const v = props.video
   const b = picture(v.clientWidth, v.clientHeight, v.videoWidth || props.w || 0, v.videoHeight || props.h || 0)
   if (Math.abs(b.w - box.value.w) < 1 && Math.abs(b.h - box.value.h) < 1 && Math.abs(b.top - box.value.top) < 1 && Math.abs(b.left - box.value.left) < 1) return
   box.value = b
-  lay()
+  lay(p.list.length ? 'size' : 'new')
 }
 
 let timer = 0
@@ -93,10 +121,13 @@ function run() {
   draw()
   if (props.moving) timer = window.setInterval(draw, 250)
 }
-const sought = () => { clear(); draw() }
+// dragged elsewhere: all of them from the start of it, as they stood before
+// any came in; one's own that was on its way is at its second from now on
+const sought = () => { for (const id of [...there.keys()]) over(id); lay() }
 watch(() => props.moving, run)
-watch(() => props.list.map(c => `${c.id} ${c.at ?? ''} ${c.text}`).join('\n'), () => lay(true))
-watch(() => [props.rate, props.secs], () => lay())
+watch(() => props.list.map(c => `${c.id} ${c.just ? 'now' : c.at ?? ''} ${c.text}`).join('\n'), () => lay('came'))
+watch(() => props.rate, pace)
+watch(() => props.secs, () => lay())
 let sized: ResizeObserver | null = null
 onMounted(() => {
   family = getComputedStyle(layer.value!).fontFamily

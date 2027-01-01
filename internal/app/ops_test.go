@@ -626,7 +626,7 @@ func TestOpsNeverCounts(t *testing.T) {
 	post := storePost(t, s, fresh("限时折扣"))
 	numbers := func() (week, month int) {
 		t.Helper()
-		l, err := a.StorePosts(ctx, s.branchID, 0, "", 0)
+		l, err := a.StorePosts(ctx, s.branchID, 0, nil, "", 0)
 		noErr(t, err)
 		ov, err := a.CommunityOverview(ctx, "")
 		noErr(t, err)

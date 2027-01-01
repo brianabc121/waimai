@@ -113,3 +113,19 @@ test('never one over another', () => {
     }
   }
 })
+
+test('a comment that comes in while it plays: those without a time go on from there', () => {
+  // review 1184f67 F20…-4: laid from the start again, they were in seconds
+  // that were over, and never came
+  const old = [1, 2, 3, 4].map(id => ({ id, text: '老评论 ' + id }))
+  const first = lay(old)
+  const now = where(first, 2).start + 0.5
+  const gone = new Set([1]), keep = first.list.filter(c => c.id === 2)
+  const p = lay([...old, { id: 9, text: '刚来的' }], { from: now, keep, gone })
+  assert.equal(where(p, 1), undefined, 'one that went is not laid again')
+  assert.deepEqual(where(p, 2), keep[0], 'the one flying stays where it is')
+  for (const id of [3, 4, 9]) assert.ok(where(p, id).start >= now, `${id} at ${where(p, id).start}, now it is ${now}`)
+  assert.ok(where(p, 3).start > keep[0].start && where(p, 4).start > where(p, 3).start && where(p, 9).start > where(p, 4).start, 'one after another')
+  // one with a time of its own keeps it
+  assert.equal(where(lay([...old, { id: 8, text: '第十秒', at: 10 }], { from: now, keep, gone }), 8).start, 10)
+})

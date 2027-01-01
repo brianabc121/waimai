@@ -638,7 +638,7 @@ func (a *App) meetupDecide(ctx context.Context, h meetupHost, id int64, handle, 
 			if status != "pending" && status != "wait" {
 				return nil
 			}
-			if _, err := tx.Exec(ctx, `UPDATE meetup_people SET status='declined', updated_at=now() WHERE meetup_id=$1 AND customer_id=$2`, id, who); err != nil {
+			if _, err := tx.Exec(ctx, `UPDATE meetup_people SET status='declined', by_clock=false, updated_at=now() WHERE meetup_id=$1 AND customer_id=$2`, id, who); err != nil {
 				return err
 			}
 			// out of its group with it (HZ82)

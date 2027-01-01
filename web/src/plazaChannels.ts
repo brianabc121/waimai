@@ -8,7 +8,9 @@
 // (docs/HOMES_DESIGN.md FY1, FY72). One small question a country, answered
 // from the server's memory (docs/PLAZA_CHANNELS_PERF_DESIGN.md SP1): asking
 // each channel took six, two of them working out a whole card. Until the
-// answer comes, all show, so the bar does not jump on a page load.
+// answer comes, all show, so the bar does not jump on a page load. One that
+// did not come is asked for again by the next page that looks (review
+// 1184f67 F06…-3).
 import { reactive } from 'vue'
 import { get } from './api'
 import { mall } from './mall'
@@ -31,5 +33,5 @@ export function checkChannels(country?: string) {
 function ask(cc: string) {
   asked = cc
   void get<PlazaChannels>('/plaza/channels?country=' + encodeURIComponent(cc))
-    .then(on => { if (asked === cc) Object.assign(channels, on) }).catch(() => null)
+    .then(on => { if (asked === cc) Object.assign(channels, on) }, () => { if (asked === cc) asked = undefined })
 }

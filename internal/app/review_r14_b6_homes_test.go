@@ -86,6 +86,9 @@ func TestR14HomeSavedLate(t *testing.T) {
 	for _, x := range []*app.SavedHouse{late, seen} {
 		setHouse(t, x.Code, `first_published_at = first_published_at - interval '5 minutes'`)
 	}
+	// five minutes later, for the search too: another test's home of this country, a few minutes old, had it looked through
+	_, err = testApp.DB.Exec(ctx, `UPDATE house_alerts SET looked_at = looked_at - interval '5 minutes' WHERE id=$1`, alert.ID)
+	noErr(t, err)
 	_, err = testApp.HouseAlertRoundSettled(ctx, day, 3*time.Minute)
 	noErr(t, err)
 	if toldKey(t, seeker, "homes.alert") != 1 {

@@ -233,7 +233,7 @@ func (l *ThemeLook) normalize(channel string) error {
 	if _, ok := d.preset(l.Preset); !ok {
 		// one the platform added through another server since this one
 		// last read them?
-		if schemeAddedElsewhere() {
+		if schemeAddedElsewhere(l.Theme, l.Preset) {
 			d, _ = themeDef(l.Theme)
 		}
 		if _, ok := d.preset(l.Preset); !ok {

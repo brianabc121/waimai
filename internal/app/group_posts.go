@@ -201,12 +201,26 @@ func (a *App) pingPostGroups(ctx context.Context, tx pgx.Tx, postID int64) error
 	if err != nil {
 		return err
 	}
+	// the groups first, in order, as whoever posts to them now takes them: two
+	// posts going out at once each found the day's still to be had (review
+	// 1184f67 B38-4)
+	rows, err := tx.Query(ctx, `SELECT group_id FROM post_groups WHERE post_id=$1`, postID)
+	if err != nil {
+		return err
+	}
+	all, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		return err
+	}
+	if err := lockGroups(ctx, tx, all); err != nil {
+		return err
+	}
 	// asked again as it is sent: a group is told once a day, whatever the
 	// posts were promised when they were written (review 21f1e0c B38-4). One
 	// the store ticked that was promised none has it after all when the one
 	// it was promised to was taken down or moved: the day's went to nobody
 	// (review bea0966 B38…B36-11). What another waiting post holds stays its.
-	rows, err := tx.Query(ctx, `UPDATE post_groups pg SET pinged_at=now(), ping=true FROM chat_groups g JOIN branches b ON b.id = g.branch_id
+	rows, err = tx.Query(ctx, `UPDATE post_groups pg SET pinged_at=now(), ping=true FROM chat_groups g JOIN branches b ON b.id = g.branch_id
 		WHERE pg.post_id=$1 AND (pg.ping OR pg.want_ping) AND pg.pinged_at IS NULL AND g.id = pg.group_id AND g.status='active'
 			AND (SELECT count(*) FROM post_groups x WHERE x.group_id = pg.group_id
 				AND x.pinged_at >= date_trunc('day', now() AT TIME ZONE b.timezone) AT TIME ZONE b.timezone) < $2

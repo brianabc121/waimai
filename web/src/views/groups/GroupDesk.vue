@@ -11,6 +11,7 @@ import { cardKey, lookCards, type CardRef, type CardView } from '../../cards'
 import '../../chat'
 import type { DeskSeen, ReadMark } from '../../chat'
 import { seenText, waitingText, when } from '../../im/receipt'
+import { useGrown } from '../../im/scroll'
 import { leaveUnread, useSeen } from '../../im/seen'
 import { groupLines } from '../../im/groupLine'
 import { latest } from '../../retry'
@@ -120,7 +121,9 @@ const seenCtl = useSeen(box, to => {
   return g && msgsOf === g.id && talk.value ? deskRead(bid, g.id, to) : undefined
 }, { every: 5000 })
 function nearBottom() { const el = box.value; return !el || el.scrollHeight - el.scrollTop - el.clientHeight < 140 }
-function toBottom() { void nextTick(() => { if (box.value) box.value.scrollTop = box.value.scrollHeight }) }
+function toBottom() { stuck.value = true; void nextTick(() => { if (box.value) box.value.scrollTop = box.value.scrollHeight }) }
+const stuck = ref(true) // the reader is at the end: a card that gets its height keeps them there
+useGrown(box, () => { if (stuck.value) toBottom() })
 function merge(ms: GroupMsg[]) {
   seedStickers(side, ms.flatMap(m => m.sticker ? [m.sticker] : []))
   for (const m of ms) {
@@ -714,7 +717,7 @@ const editRefs = (k: 'notice_cards' | 'welcome_cards') => edit[k]
         <div v-if="cur.offers_paused_until && new Date(cur.offers_paused_until) > new Date()" class="gd-strip warn gd-banner">{{ t('grpd.offers_paused', { t: whenShort(cur.offers_paused_until) }) }}</div>
         <div v-if="note" class="gd-strip ok gd-banner" data-testid="gd-note" @click="note = ''">{{ note }}<span class="x" aria-hidden="true">×</span></div>
         <div v-if="!talk" class="ms-pick">{{ t('grpd.readonly') }}</div>
-        <div v-else ref="box" class="cp-list gd-list" data-testid="gd-list" @click.self="picked = 0">
+        <div v-else ref="box" class="cp-list gd-list" data-testid="gd-list" @scroll.passive="stuck = nearBottom()" @click.self="picked = 0">
           <button v-if="more" type="button" class="btn link small gd-older" data-testid="gd-older" @click="older">{{ t('grp.more') }}</button>
           <template v-for="(m, i) in msgs" :key="m.seq">
             <div v-if="stamp(i)" class="cp-day">{{ whenShort(m.sent_at) }}</div>

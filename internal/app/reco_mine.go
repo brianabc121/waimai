@@ -310,7 +310,7 @@ func tasteForget(ctx context.Context, tx pgx.Tx, customerID int64, muted bool) e
 	}
 	if muted {
 		if _, err := tx.Exec(ctx, `UPDATE customer_interests SET w_long = 0, w_recent = 0, now_w = 0, now_at = NULL, picked = false, skips = 0, now_skips = 0,
-				skip_at = NULL, fresh_run = 0, fresh_until = NULL, grew_at = NULL, created_at = now(), updated_at = now() WHERE customer_id = $1`, customerID); err != nil {
+				skip_at = NULL, skip_posts = '{}', skip_cut_at = NULL, skip_cut_posts = '{}', skip_cut_long = 0, skip_cut_recent = 0, fresh_run = 0, fresh_until = NULL, grew_at = NULL, created_at = now(), updated_at = now() WHERE customer_id = $1`, customerID); err != nil {
 			return err
 		}
 	}

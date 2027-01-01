@@ -222,11 +222,13 @@ func (n *nearRule) reach(from LatLng) float64 {
 }
 
 // whole are those of a phase that pass, all of the area read, a few columns
-// of each, and how many they are. Past the circle it is the country: the
-// nearest first there too, and how many is not known (-1).
+// of each, and how many they are. Past the circle it is the country: with
+// the nearest first, so many of the nearest there too, and how many is not
+// known (-1); by another order (the dearest first) all of it is read, as
+// what is nearest says nothing of what comes first (review 1184f67 B59-1).
 func (t *listTable) whole(ctx context.Context, q Querier, phase int, area listArea, o listOrder, tests listTests, need int) ([]listPick, int, error) {
 	k := 0 // all
-	if area.near != nil && area.near.far {
+	if area.near != nil && area.near.far && o.byDist {
 		k = max(listChunk, 2*need+60)
 	}
 	for {

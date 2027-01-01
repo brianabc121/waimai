@@ -8,6 +8,7 @@
 - 动手试改以后，报告里有几处要更正，写在第 2 节，以这份为准。
 - 改完几乎看不出来，只是更快、更省。**看得出不同的只有一处**：聊天图片先出小图，点开才下大图。
 - 相关：[PERFORMANCE_DESIGN.md](PERFORMANCE_DESIGN.md)（P1–P18）、[RECOMPUTE_DESIGN.md](RECOMPUTE_DESIGN.md)（CF15 心跳）、[MERCHANT_PERF_DESIGN.md](MERCHANT_PERF_DESIGN.md)（SD12、SD13、SD15、SD17）、[READ_RECEIPT_DESIGN.md](READ_RECEIPT_DESIGN.md)、[IM_UX_DESIGN.md](IM_UX_DESIGN.md)、[SECURITY_DESIGN.md](SECURITY_DESIGN.md)、[CHAT_VIDEO_DESIGN.md](CHAT_VIDEO_DESIGN.md)。
+- 代码审查 R14 第 7 批（#900）改的（2027-01-01）：LT11 的“我在”“离开”到的先后反了，页面马上再说一次；同一个人换门店不说“离开”；服务器跳过重复的“我在”之前先看库里那一行还在不在（开两台服务器也对）。最后一条是卡片的，卡片变高了接着滚到底；消息列表一次问不完的订单留到下一次。
 - 不涉及商品价格、订单金额和余额。
 
 brian 的要求：

@@ -91,7 +91,7 @@ onMounted(async () => {
         brand: x.brand_id || f.brand, category: x.category, photos: x.photos.map(p => ({ url: p.url, w: p.w ?? 0, h: p.h ?? 0 })), title: x.title, intro: x.intro,
         starts: editId.value ? localInput(new Date(x.starts_at)) : '', minutes: minutesBetween(x.starts_at, x.ends_at),
         place_kind: x.place_kind === 'public' ? 'public' : 'store', place_name: x.place_name, at: x.place_kind === 'public' ? x.at : null, area: x.area,
-        max: x.max_people, min_on: !!x.min_people, min: (editId.value ? x.min_people : x.min_own ?? x.min_people) ?? 3, plus_max: x.plus_max,
+        max: x.max_people, min_on: !!(editId.value ? x.min_people : x.min_own ?? x.min_people), min: (editId.value ? x.min_people : x.min_own ?? x.min_people) ?? 3, plus_max: x.plus_max,
         // a class closes as it starts; its copy is none, and closes as the form has it (review d70f746 F20-17)
         close_minutes: x.fee_kind === 'class' && !editId.value ? 120 : minutesBetween(x.closes_at, x.starts_at),
         // a copy is a new meetup: a class's session is one meetup's alone
