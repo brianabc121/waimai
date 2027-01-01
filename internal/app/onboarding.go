@@ -292,6 +292,29 @@ func guideSteps(b *Branch, d guideData, r onboardingRow) (steps, more []GuideSte
 	return steps, more, modes
 }
 
+// guideStepFeature: the steps of the guide that belong to a 进阶功能
+// (docs/MERCHANT_FEATURES_DESIGN.md GJ14): 接下来可以做 and the guide list them
+// only once it is on. None of them is needed to open.
+var guideStepFeature = map[string]string{"theme": "decor", "platforms": "platform", "post": "posts", "group": "groups",
+	"kitchen": "kitchen_plus", "checklist": "checklists"}
+
+func featureSteps(ctx context.Context, q Querier, branchID int64, more []GuideStep) ([]GuideStep, error) {
+	keys := []string{}
+	for _, s := range more {
+		if k, ok := guideStepFeature[s.Key]; ok {
+			keys = append(keys, k)
+		}
+	}
+	if len(keys) == 0 {
+		return more, nil
+	}
+	var off []string
+	if err := q.QueryRow(ctx, `SELECT ARRAY(SELECT k FROM unnest($2::text[]) k WHERE NOT feature_on($1, k))`, branchID, keys).Scan(&off); err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(more, func(s GuideStep) bool { k, ok := guideStepFeature[s.Key]; return ok && slices.Contains(off, k) }), nil
+}
+
 // parcelCheckStep is the platform's check of a forwarder: not needed to
 // open, needed to be in the mall and the comparison (docs/PARCEL_DESIGN.md §6.1).
 func parcelCheckStep(d guideData, step func(string, bool, bool) GuideStep) GuideStep {
@@ -375,6 +398,14 @@ func (a *App) Onboarding(ctx context.Context, branchID, userID int64) (*Onboardi
 	out := &Onboarding{Preparing: b.Preparing, OpenedAt: b.OpenedAt, Prep: prep, Dismissed: r.dismissed != nil, Seen: []string{}, HireOnly: b.HireOnly(),
 		HomesOnly: b.HomesOnly()}
 	out.Steps, out.More, out.Modes = guideSteps(b, d, r)
+	// a step of a 进阶功能 that is off is left out: of 接下来可以做, and a
+	// service store's first post, which is not needed to open (GJ14)
+	if out.More, err = featureSteps(ctx, a.DB, branchID, out.More); err != nil {
+		return nil, err
+	}
+	if out.Steps, err = featureSteps(ctx, a.DB, branchID, out.Steps); err != nil {
+		return nil, err
+	}
 	out.Missing = missingSteps(out.Steps)
 	out.Total = len(out.Steps)
 	for _, s := range out.Steps {

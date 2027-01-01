@@ -112,8 +112,17 @@ func TestFeaturesOfASignedUpStore(t *testing.T) {
 	// the sign-in counts them
 	_, u, err := a.Login(ctx, owner.Username, "password1")
 	noErr(t, err)
-	if r := u.Roles[0].Features; r.On != 2 || slices.Contains(r.Off, "stock") || !slices.Contains(r.Off, "members") {
+	if r := u.Roles[0].Features; r.On != 2 || slices.Contains(r.Off, "stock") || !slices.Contains(r.Off, "members") ||
+		!slices.Contains(r.Fresh, "stock") || !slices.Contains(r.Fresh, "handoff_check") {
 		t.Fatalf("the sign-in says %+v", r)
+	}
+	// what no person turned on (the demo data, a task) is not 新 on the menu
+	_, err = a.SetFeature(ctx, &app.User{}, bid, "queue", true)
+	noErr(t, err)
+	_, u, err = a.Login(ctx, owner.Username, "password1")
+	noErr(t, err)
+	if r := u.Roles[0].Features; r.On != 3 || slices.Contains(r.Off, "queue") || slices.Contains(r.Fresh, "queue") || !slices.Contains(r.Fresh, "stock") {
+		t.Fatalf("the system's switch: %+v", r)
 	}
 }
 

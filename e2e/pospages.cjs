@@ -41,10 +41,13 @@ const api = (page, method, url, body) => page.evaluate(async ([method, url, body
 }, [method, url, body])
 // the side menu: a column on a computer, a drawer behind ☰ on a tablet or a phone
 // Pages under a group may be folded away: open the group first.
-const GROUP = { 'nav-pos-dine': 'nav-pos', 'nav-pos-delivery': 'nav-pos', 'nav-members': 'nav-cm', 'nav-addresses': 'nav-cm',
+// 会员列表 is a line of its own, 送餐地址 under 配送 (docs/MERCHANT_FEATURES_DESIGN.md §4.2, §4.5)
+const GROUP = { 'nav-pos-dine': 'nav-pos', 'nav-pos-delivery': 'nav-pos', 'nav-addresses': 'nav-dlv',
   'nav-orders': 'nav-orders-fold', 'nav-messages': 'nav-msg', 'nav-support': 'nav-msg' }
 async function nav(page, id) {
   const head = GROUP[id] ? tid(GROUP[id]) : tid(id)
+  // the menu first (a column) or ☰ (a drawer): a look before the page is there says neither
+  await page.locator(`${head}:visible, ${tid('nav-open')}:visible`).first().waitFor()
   if (!(await page.locator(head).isVisible())) await page.click(tid('nav-open'))
   await page.locator(head).waitFor({ state: 'visible' })
   if (!(await page.locator(tid(id)).count())) await page.click(head)
@@ -74,21 +77,22 @@ for (const [name, opts] of sizes) {
   const ordersAt = initialMenu.indexOf('nav-orders-fold')
   expect(initialMenu.slice(ordersAt, ordersAt + 4).join(','), 'nav-orders-fold,nav-orders,nav-progress,nav-voids', `${name}: order list submenu`)
   await orderGroup.click()
-  for (const id of ['nav-orders', 'nav-pos-dine', 'nav-progress', 'nav-members', 'nav-messages', 'nav-media', 'nav-cash', 'nav-riders'])
+  for (const id of ['nav-orders', 'nav-pos-dine', 'nav-progress', 'nav-addresses', 'nav-messages', 'nav-media', 'nav-cash', 'nav-riders'])
     expect(await page.locator(tid(id)).count(), 0, `${name}: ${id} folded away`)
   await page.waitForTimeout(300)   // the drawer slides in
   await page.screenshot({ path: `${SHOTS}/fold-${name}-folded.png` })
   // 员工 and 设置 are pages with an arrow beside them: folded at first, the arrow opens them
-  for (const id of ['nav-hiring', 'nav-training', 'nav-checklists', 'nav-rota', 'nav-requests', 'nav-open-api', 'nav-membership'])
+  for (const id of ['nav-hiring', 'nav-training', 'nav-checklists', 'nav-rota', 'nav-requests', 'nav-open-api'])
     expect(await page.locator(tid(id)).count(), 0, `${name}: ${id} folded under 员工 or 设置`)
   for (const id of ['nav-staff-fold', 'nav-settings-fold'])
     expect(await page.locator(tid(id)).getAttribute('aria-expanded'), 'false', `${name}: ${id} starts folded`)
-  for (const id of ['nav-pos', 'nav-orders-fold', 'nav-cm', 'nav-msg', 'nav-deco', 'nav-fin', 'nav-dlv', 'nav-staff-fold', 'nav-settings-fold']) await page.click(tid(id))
+  for (const id of ['nav-pos', 'nav-orders-fold', 'nav-msg', 'nav-deco', 'nav-fin', 'nav-dlv', 'nav-staff-fold', 'nav-settings-fold']) await page.click(tid(id))
   expect(await page.locator(tid('nav-pos')).getAttribute('aria-expanded'), 'true', `${name}: 点单 opened`)
   const opened = await menu()
-  for (const want of ['nav-pos,nav-pos-dine,nav-pos-delivery', 'nav-orders-fold,nav-orders,nav-progress,nav-voids,nav-cm,nav-members,nav-addresses',
-    'nav-msg,nav-messages,nav-groups', 'nav-deco,nav-media,nav-templates', 'nav-fin,nav-cash,nav-bills,nav-reconcile', 'nav-dlv,nav-dispatch,nav-riders,nav-delivery-map',
-    'nav-staff-row,nav-hiring,nav-training,nav-checklists,nav-rota,nav-requests', 'nav-settings-row,nav-open-api,nav-membership']) {
+  // 店铺链接, 配送地图 and 商家会员 are in the settings (GJ24); ＋ 进阶功能 is the last line
+  for (const want of ['nav-pos,nav-pos-dine,nav-pos-delivery', 'nav-orders-fold,nav-orders,nav-progress,nav-voids,nav-members',
+    'nav-msg,nav-messages,nav-groups', 'nav-deco,nav-media,nav-templates', 'nav-fin,nav-cash,nav-bills,nav-reconcile', 'nav-dlv,nav-dispatch,nav-riders,nav-addresses',
+    'nav-staff-row,nav-hiring,nav-training,nav-checklists,nav-rota,nav-requests', 'nav-settings-row,nav-open-api']) {
     const first = want.split(',')[0], i = opened.indexOf(first)
     expect(opened.slice(i, i + want.split(',').length).join(','), want, `${name}: ${first} opened`)
   }
@@ -96,10 +100,12 @@ for (const [name, opts] of sizes) {
   expect([await label('nav-orders-fold'), await label('nav-orders')].join(','), '订单列表,全部订单', `${name}: order list names`)
   expect([await label('nav-pos'), await label('nav-pos-dine'), await label('nav-pos-delivery')].join(','), '点单,堂食下单,外卖下单', `${name}: 点单 names`)
   expect([await label('nav-msg'), await label('nav-messages'), await label('nav-support')].join(','), '消息,客户消息,平台消息', `${name}: 消息 names`)
-  expect([await label('nav-cm'), await label('nav-members'), await label('nav-addresses')].join(','), '客户管理,会员列表,送餐地址', `${name}: 客户管理 names`)
+  expect(await label('nav-members'), '会员列表', `${name}: 会员列表 name`)
   expect([await label('nav-deco'), await label('nav-media'), await label('nav-templates')].join(','), '店铺装修,宣传物料,模板', `${name}: 店铺装修 names`)
   expect([await label('nav-fin'), await label('nav-cash'), await label('nav-bills'), await label('nav-reconcile')].join(','), '财务,核款,账单,对账', `${name}: 财务 names`)
-  expect([await label('nav-dlv'), await label('nav-riders'), await label('nav-delivery-map')].join(','), '配送管理,骑手,配送地图', `${name}: 配送管理 names`)
+  expect([await label('nav-dlv'), await label('nav-riders'), await label('nav-addresses')].join(','), '配送管理,骑手,送餐地址', `${name}: 配送管理 names`)
+  expect(opened[opened.length - 1], 'nav-features', `${name}: ＋ 进阶功能 is the last line`)
+  expect((await label('nav-features')).replace(/\s+/g, ' ').startsWith('＋ 进阶功能'), true, `${name}: ＋ 进阶功能 with how many are on`)
   await page.waitForTimeout(300)   // the drawer slides in
   await page.screenshot({ path: `${SHOTS}/fold-${name}-open.png` })
   await page.click(tid('nav-deco'))
@@ -112,7 +118,7 @@ for (const [name, opts] of sizes) {
   await page.locator(`${tid('nav-open')}:visible, ${tid('nav-fin')}:visible`).first().waitFor()
   if (await page.locator(tid('nav-open')).isVisible()) await page.click(tid('nav-open'))
   await page.locator(tid('nav-bills')).waitFor({ state: 'visible' })
-  expect(await page.locator(`${tid('nav-pos-dine')}, ${tid('nav-members')}, ${tid('nav-messages')}, ${tid('nav-media')}`).count(), 0, `${name}: other groups stay folded`)
+  expect(await page.locator(`${tid('nav-pos-dine')}, ${tid('nav-addresses')}, ${tid('nav-messages')}, ${tid('nav-media')}`).count(), 0, `${name}: other groups stay folded`)
   await page.waitForTimeout(300)
   await page.screenshot({ path: `${SHOTS}/fold-${name}-bills.png` })
   // a page under 员工 opens 员工 by itself; 设置 stays folded

@@ -9,6 +9,7 @@ import { dropHere, keepHere } from '../here'
 import { useRoute, useRouter } from 'vue-router'
 import { locale, pick, setLocale, t } from '../i18n'
 import { currentRole, identities, logout, session, type Identity } from '../session'
+import { featureOn } from '../features'
 import type { Post } from '../types'
 import WorkRider from './work/WorkRider.vue'
 import WorkStore from './work/WorkStore.vue'
@@ -113,6 +114,8 @@ onMounted(async () => { serves.value = !!(await get<{ staff_ids: number[] }>('/w
 // with the exams to take (docs/TRAINING_EXAM_DESIGN.md §9): one line for both
 const learn = reactive({ left: 0, musts: 0, exams: 0, next: null as string | null, soon: false, shut: false })
 async function loadLearn() {
+  // 学习 is 进阶功能 F10 (docs/MERCHANT_FEATURES_DESIGN.md GJ12): not on, nothing to read
+  if (!featureOn('training')) return
   const s = await get<TShelf>(`/work/training?lang=${encodeURIComponent(locale.value)}`).catch(() => keptShelf())
   if (!s) return
   learn.musts = s.must_left ?? 0; learn.exams = s.exams_left ?? 0
@@ -129,7 +132,7 @@ watch(() => duty.on, (on, was) => { if (on && was === false && duty.loaded) { le
 // top once at work; no push, closed it is gone for the day
 const daily = ref<PDaily | null>(null)
 async function loadDaily() {
-  if (!duty.on) { daily.value = null; return }
+  if (!duty.on || !featureOn('training')) { daily.value = null; return }
   daily.value = (await get<{ daily: PDaily | null }>('/work/practice/daily').catch(() => null))?.daily ?? null
 }
 watch(() => [duty.on, duty.loaded] as const, () => { void loadDaily() }, { immediate: true })
@@ -196,7 +199,7 @@ const standalone = native || window.matchMedia('(display-mode: standalone)').mat
     <FeeLockBar mode="work" />
 
     <!-- mounted whatever the tab, so that its number and its reminders stay current -->
-    <WorkChecklist v-show="tab === 'checklist'" :active="tab === 'checklist'" :open-run="ckRun" :open-mark="ckMark" :scan="ckScan" @count="onCk" @any="ck.any = $event; ck.ready = true" />
+    <WorkChecklist v-if="featureOn('checklists')" v-show="tab === 'checklist'" :active="tab === 'checklist'" :open-run="ckRun" :open-mark="ckMark" :scan="ckScan" @count="onCk" @any="ck.any = $event; ck.ready = true" />
 
     <div v-if="!hasTasks && !ck.any && tab !== 'learn'" v-show="ck.ready" class="section stack" data-testid="no-posts">
       <div class="card stack" style="text-align:center;padding:28px 18px">
@@ -205,7 +208,7 @@ const standalone = native || window.matchMedia('(display-mode: standalone)').mat
       <WorkDiscipline v-if="!isOwner" :open-id="jgOpen" />
       <WorkStockTodo v-if="role?.stock_daily" active @open="openStock" />
       <WorkStock v-if="role?.stock_daily" :open="stockOpen" @opened="stockOpen = null" />
-      <button class="btn block" data-testid="no-posts-learn" @click="tab = 'learn'">{{ t('trn.learn') }}</button>
+      <button v-if="featureOn('training')" class="btn block" data-testid="no-posts-learn" @click="tab = 'learn'">{{ t('trn.learn') }}</button>
       <router-link v-if="office" class="btn block" to="/merchant/orders">{{ t('wk.back_office') }}</router-link>
       <button class="btn block" @click="out">{{ t('sign_out') }}</button>
     </div>
@@ -240,13 +243,13 @@ const standalone = native || window.matchMedia('(display-mode: standalone)').mat
       <WorkRider v-if="ids.includes('rider')" v-show="identity === 'rider' && (tab === 'tasks' || tab === 'done')" :tab="tab === 'done' ? 'done' : 'tasks'"
         :active="identity === 'rider'" @count="counts.rider = $event" />
 
-      <div v-if="tab === 'learn'" class="section" data-testid="learn"><MyLearning mode="work" @count="learn.left = $event" /></div>
+      <div v-if="tab === 'learn' && featureOn('training')" class="section" data-testid="learn"><MyLearning mode="work" @count="learn.left = $event" /></div>
 
       <div v-if="tab === 'me'" class="section stack" data-testid="me">
         <WorkStock v-if="role?.stock_daily" :open="stockOpen" @opened="stockOpen = null" />
         <WorkRequests v-if="!isOwner" :open-id="rqOpen" @count="rqTodo = $event" />
         <WorkDiscipline v-if="!isOwner" :open-id="jgOpen" @count="jgTodo = $event" />
-        <WorkRota :open-week="roWeek" />
+        <WorkRota v-if="featureOn('rota')" :open-week="roWeek" />
         <div class="card stack">
           <div class="row between"><span class="muted">{{ t('display_name') }}</span><b>{{ session.user?.display_name }}</b></div>
           <div v-if="ids.length" class="row between"><span class="muted">{{ t('wk.identity') }}</span><b>{{ t('wk.id.' + identity + '_long') }}</b></div>
@@ -280,9 +283,9 @@ const standalone = native || window.matchMedia('(display-mode: standalone)').mat
 
       <nav class="wk-tabs">
         <button v-if="hasTasks" :class="{ on: tab === 'tasks' }" data-testid="tab-tasks" @click="tab = 'tasks'">{{ t('wk.tab.tasks') }}<em v-if="counts[identity] + svcLeft + stockLeft">{{ counts[identity] + svcLeft + stockLeft }}</em></button>
-        <button data-help="wk-checklist" v-if="ck.any" :class="{ on: tab === 'checklist' }" data-testid="tab-checklist" @click="tab = 'checklist'">{{ t('dk.w.tab') }}<em v-if="ck.left" :class="{ late: ck.late }">{{ ck.left }}</em></button>
+        <button data-help="wk-checklist" v-if="ck.any && featureOn('checklists')" :class="{ on: tab === 'checklist' }" data-testid="tab-checklist" @click="tab = 'checklist'">{{ t('dk.w.tab') }}<em v-if="ck.left" :class="{ late: ck.late }">{{ ck.left }}</em></button>
         <button data-help="wk-done" v-if="hasTasks" :class="{ on: tab === 'done' }" data-testid="tab-done" @click="tab = 'done'">{{ t('wk.tab.done') }}</button>
-        <button data-help="wk-learn" :class="{ on: tab === 'learn' }" data-testid="tab-learn" @click="tab = 'learn'">{{ t('trn.learn') }}<em v-if="learn.left">{{ learn.left }}</em></button>
+        <button data-help="wk-learn" v-if="featureOn('training')" :class="{ on: tab === 'learn' }" data-testid="tab-learn" @click="tab = 'learn'">{{ t('trn.learn') }}<em v-if="learn.left">{{ learn.left }}</em></button>
         <button data-help="wk-me" :class="{ on: tab === 'me' }" data-testid="tab-me" @click="tab = 'me'">{{ t('wk.tab.me') }}<i v-if="rqTodo || jgTodo" class="wk-dot"></i></button>
       </nav>
     </template>

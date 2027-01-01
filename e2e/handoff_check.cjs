@@ -192,16 +192,19 @@ const d = await api(desk, 'GET', `/merchant/orders/${D.id}`)
 expect(d.delivery?.status === 'picked_up' && !!d.delivery.checked_at, `D went out checked once back online: ${JSON.stringify(d.delivery)}`)
 step(`no signal: …${tail(D)} checked on the phone, sent and checked again once back online, then the customer's details`)
 
-// ---- the dispatch desk turns it off (with a question) and on again ----
+// ---- the owner turns it off and on again in 进阶功能 ----
 let E
 try {
   await desk.goto(BASE + '/merchant/dispatch')
-  // the switch is in 调度设置 (docs/DISPATCH_DESIGN.md §22)
+  // 调度设置 says whether it is on and links to its switch (docs/MERCHANT_FEATURES_DESIGN.md GJ21)
   await desk.locator(`${tid('dp-settings')} > summary`).click()
-  const sw = desk.locator(tid('dp-handoff-check'))
-  await desk.locator(`${tid('dp-handoff-check')}[data-on=true]`).waitFor()
+  await desk.locator(`${tid('dp-handoff-check')}[data-on=true]`).click()
+  const row = desk.locator(`${tid('feature-row')}[data-feature=handoff_check]`)
+  const sw = row.locator(tid('feature-switch'))
+  await desk.locator(`${tid('feature-row')}[data-feature=handoff_check][data-on=true]`).waitFor()
   await sw.click()
-  await desk.locator(`${tid('dp-handoff-check')}[data-on=false]`).waitFor()
+  await desk.click(tid('feature-off-go'))
+  await desk.locator(`${tid('feature-row')}[data-feature=handoff_check][data-on=false]`).waitFor()
   await shot(desk, '07-dispatch-off')
   // off: an order leaves as soon as it is given, everything on the phone (docs/RIDER_VERIFY_DESIGN.md §5)
   E = await place(9)
@@ -215,13 +218,14 @@ try {
   expect((await api(desk, 'GET', `/merchant/orders/${E.id}`)).fulfillment_status === 'out_for_delivery', 'given is gone with the check off')
   expect((await rider.locator(tid('order-id')).innerText()).replace(/\D/g, '') === E.order_no, 'the full number with the check off')
   await sw.click()
-  await desk.locator(`${tid('dp-handoff-check')}[data-on=true]`).waitFor()
+  await desk.click(tid('feature-on-go'))
+  await desk.locator(`${tid('feature-row')}[data-feature=handoff_check][data-on=true]`).waitFor()
   // on again, and taken back to the counter: the same order is locked and waits for its digits
   await api(desk, 'POST', `/merchant/orders/${E.id}/undo-handoff`, {})
   await rider.locator(tid('hc-task')).waitFor()
   await rider.locator(tid('rider-locked-card')).waitFor()
   expect(!(await rider.locator('[data-act=call]').count()), 'locked again at the counter')
-  step('turned off at the dispatch desk after a question: given is gone, no digits; on again and back at the counter, locked until they are typed')
+  step('turned off in 进阶功能 from the dispatch settings: given is gone, no digits; on again and back at the counter, locked until they are typed')
 } finally {
   await api(desk, 'PUT', `/merchant/branches/${bid}/dispatch/settings`, { handoff_check: true })
 }

@@ -368,7 +368,6 @@ extend({
   'kc.off.title': ['库存还没打开', 'Stock is not on yet'],
   'kc.off.body': ['打开后，按配方卖的商品下单就扣原料，原料不够自动售罄；按件限量的商品不打开也能用。', 'Once on, items sold by recipe take their ingredients when ordered and sell out when they run short. Items limited by the piece work either way.'],
   'kc.off.go': ['打开库存', 'Turn stock on'],
-  'kc.off.ask': ['请店主或经理在“库存设置”里打开', 'Ask the owner or a manager to turn it on in Stock settings'],
   'kc.on.done': ['库存已打开，已按你的店加了常用的库存品，可以改', 'Stock is on. Common stock items for your kind of store were added; change them as you like'],
   'kc.st.items': ['库存品', 'Stock items'],
   'kc.st.low': ['低于提醒', 'Running low'],
@@ -569,7 +568,7 @@ extend({
   'kc.ts.add': ['加', 'Adds'],
   'kc.ts.adjust': ['调整 %', 'Changes by %'],
   'kc.ts.saved': ['选项用料已保存', 'Saved'],
-  'kc.ts.off': ['先在“库存设置”打开库存', 'Turn stock on in Stock settings first'],
+  'kc.ts.off': ['先在进阶功能里打开库存', 'Turn stock on in Advanced features first'],
   // the menu's 还能做
   'kc.mx.out': ['缺 {why}', 'Out of {why}'],
   'kc.mx.recipe': ['按配方', 'By recipe'],

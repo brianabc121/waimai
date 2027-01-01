@@ -88,13 +88,17 @@ await login(owner, 'owner1')
 const store = await api(owner, 'GET', '/stores/makati')
 const bid = store.branch.id
 const storeName = store.branch.name
-// the store offers its door as a place to meet (§6.5)
-await owner.goto(BASE + '/merchant/settings')
-await owner.waitForSelector(tid('meet-spot-card'))
-if (!(await owner.isChecked(tid('meet-spot-toggle')))) await owner.click(tid('meet-spot-toggle'))
-await owner.waitForFunction(() => document.querySelector('[data-testid=meet-spot-toggle]')?.checked === true)
-await owner.locator(tid('meet-spot-card')).screenshot({ path: `${SHOTS}/xz-b3-01-meet-spot.png` })
-step('the Makati store turns on "二手交易见面点" in its settings')
+// the store offers its door as a place to meet (§6.5): 进阶功能 F30 (docs/MERCHANT_FEATURES_DESIGN.md)
+await owner.goto(BASE + '/merchant/features?f=meet_spot')
+const spotRow = owner.locator(`${tid('feature-row')}[data-feature=meet_spot]`)
+await spotRow.waitFor()
+if ((await spotRow.getAttribute('data-on')) !== 'true') {
+  await spotRow.locator(tid('feature-switch')).click()
+  await owner.click(tid('feature-on-go'))
+}
+await owner.locator(`${tid('feature-row')}[data-feature=meet_spot][data-on=true]`).waitFor()
+await spotRow.screenshot({ path: `${SHOTS}/xz-b3-01-meet-spot.png` })
+step('the Makati store turns on "二手见面点" in 进阶功能')
 async function finish(no) {
   // the newest with that number: numbers start again each day (Manila time), so an
   // order of yesterday, made earlier in the same run, can carry it too
@@ -413,7 +417,7 @@ step('the community overview counts the second-hand market and the jobs')
 // put the country, the writing help and the place to meet back as they were
 if (phBefore) await api(admin, 'PUT', '/admin/channels/countries/PH', phBefore)
 await api(admin, 'PUT', '/admin/community/settings', community)
-await api(owner, 'PUT', `/merchant/branches/${bid}/meet-spot`, { on: false })
+await api(owner, 'POST', `/merchant/branches/${bid}/features/meet_spot`, { on: false })
 
 await browser.close()
 if (errors.length) { console.error(errors.join('\n')); process.exit(1) }

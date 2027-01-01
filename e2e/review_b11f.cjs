@@ -200,7 +200,7 @@ try {
       Storage.prototype.getItem = function (k) { if (String(k).startsWith('nav_folded:')) throw new DOMException('denied', 'SecurityError'); return was.call(this, k) }
     })
     await page.goto(BASE + '/merchant/orders')
-    await page.waitForSelector(tid('nav-cm'))
+    await page.waitForSelector(tid('nav-members'))
     step('后台: the browser refusing its storage, the menu still draws')
     await page.context().close()
   })

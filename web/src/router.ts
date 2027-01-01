@@ -373,6 +373,8 @@ export const router = createRouter({
         // 设置 → 开放接口 (docs/OPEN_API_DESIGN.md §5.2, §9.6)
         { path: 'open-api', component: () => import('./views/openapi/OpenApiView.vue') },
         { path: 'membership', component: () => import('./views/MembershipView.vue') },
+        // 进阶功能 (docs/MERCHANT_FEATURES_DESIGN.md §5)
+        { path: 'features', component: () => import('./views/features/FeaturesView.vue') },
       ],
     },
     // the kitchen screen takes the whole screen, without the workbench's menu (docs/KITCHEN_SCREEN_DESIGN.md §4.2)

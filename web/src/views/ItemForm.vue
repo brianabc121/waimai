@@ -6,6 +6,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, useId, w
 import { ApiError, get, post, put } from '../api'
 import { both, money, t, toMajor, toMinor } from '../i18n'
 import { can, currentRole } from '../session'
+import { featureOn } from '../features'
 import type { Item, OptionOverride, OptionTemplate, ServiceSpec, Station } from '../types'
 import { type BranchPlatform, platformName } from '../platforms'
 import '../optionTemplates'
@@ -132,7 +133,8 @@ function groupSummary(g: GroupForm) {
 // what the item takes from stock (docs/INVENTORY_DESIGN.md §6.3): the store's own back office
 const stockOn = computed(() => /^\/merchant\/branches\/\d+$/.test(props.base) && (can('menu.edit') || can('inventory.manage')))
 const stockRef = ref<InstanceType<typeof ItemStock> | null>(null)
-const trainingBid = computed(() => { const m = /^\/merchant\/branches\/(\d+)$/.exec(props.base); return m && can('training.manage') ? Number(m[1]) : 0 })
+// 做法卡 goes with 培训手册, the station with 后厨分工 (docs/MERCHANT_FEATURES_DESIGN.md GJ15)
+const trainingBid = computed(() => { const m = /^\/merchant\/branches\/(\d+)$/.exec(props.base); return m && can('training.manage') && featureOn('training') ? Number(m[1]) : 0 })
 
 // A service (docs/BOOKING_DESIGN.md §5.1): stock, sold out, the kitchen and
 // delivery mean nothing to it, so the form leaves them out; it is sold only in
@@ -362,7 +364,7 @@ async function save() {
               <input type="checkbox" :role="tabbed ? 'switch' : undefined" v-model="f.needs_prep" />
               <span>{{ t('needs_prep') }}</span><span v-if="tabbed" class="item-switch" aria-hidden="true"></span>
             </label>
-            <label class="field" v-if="f.needs_prep && stations.length"><span>{{ t('station') }}</span>
+            <label class="field" v-if="f.needs_prep && stations.length && featureOn('kitchen_plus')"><span>{{ t('station') }}</span>
               <select v-model="f.station_id">
                 <option :value="null">{{ t('unassigned') }}</option>
                 <option v-for="x in stations.filter(x => x.active || x.id === f.station_id)" :key="x.id" :value="x.id">{{ both(x.name, x.name_en) }}</option>

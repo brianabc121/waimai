@@ -8,7 +8,9 @@ import TplOffer from './TplOffer.vue'
 import { useRoute, useRouter } from 'vue-router'
 import { del, get, post, put } from '../../api'
 import { money, t, toMinor, whenText } from '../../i18n'
-import { can, currentRole, session } from '../../session'
+import { can, currentRole, isOwner, session } from '../../session'
+import { featureLink } from '../../features'
+import '../../officeNav'
 import { bookText, finePrice, haveOf, MOVE_KINDS, qtyNum, qtyText, stockError, toMilli, type CountPerson, type CountSheet, type InventorySettings, type StockABCRow,
   type StockCount, type StockCountBrief, type StockDoc, type StockItem, type StockMove, type StockOpening, type StockOverview, type StockBatch, type Waste, unitLabel } from '../../stock'
 import { reasonText, REJECT_CODES } from '../../stockReceive'
@@ -142,15 +144,6 @@ function goodsOff() {
   void router.push({ path: '/merchant/stock/offsale', query: { ids: [...picked.value].join(',') } })
 }
 const offIds = computed(() => String(route.query.ids ?? '').split(',').map(Number).filter(n => n > 0))
-
-async function enable(on: boolean) {
-  if (!ov.value) return
-  try {
-    await put(`${base}/stock/settings`, { ...ov.value.settings, enabled: on })
-    notice.value = on ? t('kc.on.done') : t('kc.set.saved')
-    await load()
-  } catch (e) { error.value = stockError(e) }
-}
 
 // ---- goods in (ReceiptsPanel, docs/INVENTORY_FORM_DESIGN.md §7) ----
 const receiving = ref(false)
@@ -362,8 +355,9 @@ async function drop(kind: 'categories' | 'places', id: number) {
 
       <div v-if="ov && !ov.settings.enabled && tab !== 'settings' && tab !== 'offsale'" class="ox-panel offbox" data-testid="stock-off">
         <b>{{ t('kc.off.title') }}</b><p class="small muted">{{ t('kc.off.body') }}</p>
-        <button data-help="stock-enable" v-if="manage" class="btn primary small" data-testid="stock-enable" @click="enable(true)">{{ t('kc.off.go') }}</button>
-        <span v-else class="small muted">{{ t('kc.off.ask') }}</span>
+        <!-- turned on in 进阶功能 only (docs/MERCHANT_FEATURES_DESIGN.md GJ21) -->
+        <router-link v-if="isOwner()" :to="featureLink('stock')" class="btn primary small" data-testid="stock-enable">{{ t('kc.off.go') }} ›</router-link>
+        <span v-else class="small muted">{{ t('gj.page_ask') }}</span>
       </div>
 
       <!-- overview -->
@@ -557,7 +551,8 @@ async function drop(kind: 'categories' | 'places', id: number) {
       <!-- settings -->
       <template v-else-if="tab === 'settings' && ov">
         <section class="ox-panel stack" data-testid="stock-settings">
-          <label class="check"><input type="checkbox" v-model="set.enabled" :disabled="!manage" data-testid="stock-set-enabled" />{{ t('kc.set.enabled') }}</label>
+          <p class="row between" style="margin:0"><b>{{ t('kc.nav') }}</b>
+            <router-link :to="featureLink('stock')" class="small" data-testid="stock-set-feature">{{ t('gj.moved') }} ›</router-link></p>
           <p class="small muted">{{ t('kc.set.enabled_hint') }}</p>
           <label class="field"><span>{{ t('kc.set.hint') }}</span>
             <input v-model.number="set.left_hint" type="number" min="0" max="99" :disabled="!manage" data-testid="stock-set-hint" />
