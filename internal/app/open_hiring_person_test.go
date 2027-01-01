@@ -316,7 +316,7 @@ func TestPersonJobApplyInterviewHire(t *testing.T) {
 	}
 
 	// an interview at a place to meet near the job
-	noErr(t, testApp.SetMeetSpot(ctx, m.s.branchID, true))
+	noErr(t, testApp.SetMeetSpot(ctx, m.s.branchID, 0, true))
 	spots, err := testApp.MyHiringMeetSpots(ctx, who, applied.ID)
 	noErr(t, err)
 	if !slices.ContainsFunc(spots, func(s app.MeetSpot) bool { return s.ID == m.s.branchID }) {

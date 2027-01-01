@@ -135,7 +135,7 @@ func (t *riderThread) open(window time.Duration) bool {
 }
 
 // threadAtCounter is riderThread.atCounter, of an order o of a store b.
-const threadAtCounter = `(b.handoff_check AND o.kind = 'goods' AND o.service_type = 'delivery' AND o.fulfillment_status IN ('none', 'awaiting_handoff'))`
+const threadAtCounter = `(feature_on(b.id, 'handoff_check') AND o.kind = 'goods' AND o.service_type = 'delivery' AND o.fulfillment_status IN ('none', 'awaiting_handoff'))`
 
 const riderThreadCols = `t.order_id, t.branch_id, t.customer_id, t.rider_id, t.ended_at, t.last_at, t.customer_unread, t.rider_unread,
 	t.customer_read_id, t.rider_read_id, t.customer_blocked_at IS NOT NULL, t.rider_blocked_at IS NOT NULL,

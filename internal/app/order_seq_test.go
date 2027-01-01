@@ -184,7 +184,8 @@ func TestOrderSeqConcurrentAccepts(t *testing.T) {
 func TestOrderSeqPreOrders(t *testing.T) {
 	ctx, a := context.Background(), testApp
 	s := newStore(t, true)
-	_, err := a.DB.Exec(ctx, `UPDATE branches SET scheduling_enabled=true, prep_minutes=30 WHERE id=$1`, s.branchID)
+	setFeature(t, s.branchID, "scheduled", true)
+	_, err := a.DB.Exec(ctx, `UPDATE branches SET prep_minutes=30 WHERE id=$1`, s.branchID)
 	noErr(t, err)
 	br, err := a.BranchByID(ctx, s.branchID)
 	noErr(t, err)

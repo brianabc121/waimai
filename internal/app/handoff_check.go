@@ -168,7 +168,7 @@ func (a *App) ForRider(ctx context.Context, orders ...*Order) error {
 		return nil
 	}
 	on := map[int64]*LatLng{}
-	err := rowsEach(ctx, a.DB, `SELECT id, lat, lng FROM branches WHERE id = ANY($1) AND handoff_check`, []any{branches}, func(r pgx.Rows) error {
+	err := rowsEach(ctx, a.DB, `SELECT id, lat, lng FROM branches WHERE id = ANY($1) AND feature_on(id, 'handoff_check')`, []any{branches}, func(r pgx.Rows) error {
 		var id int64
 		var lat, lng *float64
 		if err := r.Scan(&id, &lat, &lng); err != nil {
@@ -245,7 +245,7 @@ func lockForRider(o *Order) {
 // argument has it and has not typed its digits, or no longer has it without
 // ever having had it on the road: what is sent to their phone names nothing
 // of the customer (§3.2).
-const lockedSQL = `(b.handoff_check AND o.kind = 'goods' AND o.service_type = 'delivery'
+const lockedSQL = `(feature_on(b.id, 'handoff_check') AND o.kind = 'goods' AND o.service_type = 'delivery'
 	AND NOT EXISTS (SELECT 1 FROM delivery_tasks k WHERE k.order_id = o.id AND k.rider_id = $2 AND k.picked_up_at IS NOT NULL))`
 
 // riderLocked: lockedSQL for one order and rider.
@@ -270,7 +270,7 @@ const handoffSeqCols = `o.public_no, o.day_seq, COALESCE(to_char(o.seq_day, 'YYY
 func ownCheckTasks(ctx context.Context, q Querier, riderID int64) ([]ownTask, error) {
 	rows, err := q.Query(ctx, `SELECT t.id, o.id, o.branch_id, o.order_no, `+handoffSeqCols+`
 		FROM delivery_tasks t JOIN orders o ON o.id = t.order_id JOIN branches b ON b.id = o.branch_id
-		WHERE t.rider_id = $1 AND t.status = 'assigned' AND o.kind = 'goods' AND o.service_type = 'delivery' AND b.handoff_check
+		WHERE t.rider_id = $1 AND t.status = 'assigned' AND o.kind = 'goods' AND o.service_type = 'delivery' AND feature_on(b.id, 'handoff_check')
 		ORDER BY o.created_at, o.id`, riderID)
 	if err != nil {
 		return nil, err
@@ -618,7 +618,7 @@ func (a *App) RiderCheckTask(ctx context.Context, taskID, riderID int64, typed s
 	var status, no string
 	var on bool
 	err := a.DB.QueryRow(ctx, `SELECT o.id, o.branch_id, t.status, o.order_no,
-			b.handoff_check AND o.kind = 'goods' AND o.service_type = 'delivery'
+			feature_on(b.id, 'handoff_check') AND o.kind = 'goods' AND o.service_type = 'delivery'
 		FROM delivery_tasks t JOIN orders o ON o.id = t.order_id JOIN branches b ON b.id = o.branch_id
 		WHERE t.id = $1 AND t.rider_id = $2`, taskID, riderID).Scan(&orderID, &branchID, &status, &no, &on)
 	if isNoRows(err) {
@@ -724,7 +724,7 @@ func checkNeeded(ctx context.Context, tx pgx.Tx, o *lockedOrder, taskID int64) (
 		return false, nil
 	}
 	var need bool
-	err := tx.QueryRow(ctx, `SELECT b.handoff_check AND t.checked_at IS NULL FROM branches b, delivery_tasks t
+	err := tx.QueryRow(ctx, `SELECT feature_on(b.id, 'handoff_check') AND t.checked_at IS NULL FROM branches b, delivery_tasks t
 		WHERE b.id = $1 AND t.id = $2`, o.BranchID, taskID).Scan(&need)
 	return need, err
 }
@@ -777,25 +777,10 @@ func (a *App) TicketPrinted(ctx context.Context, orderID int64) error {
 
 // setHandoffCheckTx turns the store's check on or off (Q2). The riders with
 // orders at the counter hear of it: their phones show or hide the box.
-func setHandoffCheckTx(ctx context.Context, tx pgx.Tx, branchID int64, on bool, actor Actor) error {
-	var was bool
-	err := tx.QueryRow(ctx, `SELECT handoff_check FROM branches WHERE id=$1 FOR UPDATE`, branchID).Scan(&was)
-	if isNoRows(err) {
-		return ErrNotFound
-	} else if err != nil {
-		return err
-	}
-	// a chain's head office may lock it for every store (§7, 设置下发)
-	if err := checkHQLocks(ctx, tx, branchID, map[string]SettingValue{"handoff_check": {On: ptr(on)}}); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(ctx, `UPDATE branches SET handoff_check=$2 WHERE id=$1`, branchID, on); err != nil {
-		return err
-	}
-	if err := audit(ctx, tx, branchID, 0, actor, "dispatch.handoff_check", map[string]any{"on": on}); err != nil {
-		return err
-	}
-	return tellHandoffRiders(ctx, tx, branchID)
+// It is a feature now (F7 of docs/MERCHANT_FEATURES_DESIGN.md), which a
+// chain's head office may lock for every store (§7, 设置下发).
+func (a *App) setHandoffCheckTx(ctx context.Context, tx pgx.Tx, branchID int64, on bool, actor Actor) error {
+	return a.switchFeature(ctx, tx, branchID, "handoff_check", on, actor.ID, "owner")
 }
 
 // tellHandoffRiders tells the riders with orders at the store's counter
@@ -898,7 +883,7 @@ func (a *App) staffCheckAs(ctx context.Context, picks []checkPick, rider int64, 
 			t.checked_at IS NOT NULL, `+handoffSeqCols+`
 		FROM orders o JOIN branches b ON b.id = o.branch_id
 			LEFT JOIN delivery_tasks t ON t.order_id = o.id AND t.status = 'assigned'
-		WHERE o.id = ANY($1) AND b.handoff_check AND o.kind = 'goods' AND o.service_type = 'delivery'
+		WHERE o.id = ANY($1) AND feature_on(b.id, 'handoff_check') AND o.kind = 'goods' AND o.service_type = 'delivery'
 			AND o.acceptance_status = 'accepted' AND o.fulfillment_status = 'awaiting_handoff'
 			AND length(o.order_no) = $2
 		ORDER BY o.id`, []any{ids, orderno.Len}, func(r pgx.Rows) error {

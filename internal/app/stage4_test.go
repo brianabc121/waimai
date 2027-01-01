@@ -38,7 +38,7 @@ func TestScheduledOrders(t *testing.T) {
 	_, err = quoteAt(time.Now().Add(2 * time.Hour))
 	wantCode(t, err, "SCHEDULE_INVALID")
 
-	s.settings(t, func(in *app.SettingsInput) { in.SchedulingEnabled, in.PrepMinutes = true, 30 })
+	s.settings(t, func(in *app.SettingsInput) { in.SchedulingEnabled, in.PrepMinutes = ptr(true), 30 })
 	sf, err = a.Storefront(ctx, s.slug)
 	noErr(t, err)
 	now := time.Now()
@@ -128,7 +128,7 @@ func TestScheduledOrders(t *testing.T) {
 	// opening hours: closed now, open in a window three hours from now
 	open := now.In(manila).Add(3 * time.Hour)
 	s.settings(t, func(in *app.SettingsInput) {
-		in.SchedulingEnabled, in.PrepMinutes = true, 30
+		in.SchedulingEnabled, in.PrepMinutes = ptr(true), 30
 		in.OpenTime, in.CloseTime = open.Format("15:04"), open.Add(2*time.Hour).Format("15:04")
 	})
 	_, err = a.CreateQuote(ctx, s.slug, app.QuoteInput{ServiceType: "pickup", Items: tea}, "")
@@ -147,7 +147,7 @@ func TestScheduledOrders(t *testing.T) {
 	noErr(t, err)
 
 	// a paused store offers nothing
-	s.settings(t, func(in *app.SettingsInput) { in.SchedulingEnabled, in.Paused = true, true })
+	s.settings(t, func(in *app.SettingsInput) { in.SchedulingEnabled, in.Paused = ptr(true), true })
 	sf, err = a.Storefront(ctx, s.slug)
 	noErr(t, err)
 	if len(sf.Slots) != 0 {

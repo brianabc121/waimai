@@ -481,8 +481,7 @@ type hqChoiceAt struct {
 // stores manage inventory.
 func loadCopyStock(ctx context.Context, q Querier, b *hqBook) error {
 	b.invOn = map[int64]bool{}
-	if err := rowsEach(ctx, q, `SELECT s.branch_id FROM inventory_settings s JOIN branches b ON b.id = s.branch_id
-		WHERE b.merchant_id=$1 AND s.enabled`, []any{b.merchantID}, func(r pgx.Rows) error {
+	if err := rowsEach(ctx, q, `SELECT b.id FROM branches b WHERE b.merchant_id=$1 AND b.id IN `+stockStores, []any{b.merchantID}, func(r pgx.Rows) error {
 		var id int64
 		if err := r.Scan(&id); err != nil {
 			return err
@@ -762,9 +761,9 @@ type hqStockHere struct {
 func storeHQStock(ctx context.Context, tx pgx.Tx, branchID, itemID int64) (*hqStockHere, error) {
 	var hq bool
 	h := &hqStockHere{}
-	if err := tx.QueryRow(ctx, `SELECT i.hq_item_id IS NOT NULL, i.hq_stock, COALESCE(s.enabled, false), COALESCE(m.mode, ''),
+	if err := tx.QueryRow(ctx, `SELECT i.hq_item_id IS NOT NULL, i.hq_stock, feature_on(i.branch_id, 'stock'), COALESCE(m.mode, ''),
 			COALESCE(m.stock_item_id, 0), COALESCE(k.for_item = i.id, false)
-		FROM menu_items i LEFT JOIN inventory_settings s ON s.branch_id = i.branch_id
+		FROM menu_items i
 		LEFT JOIN menu_item_stock m ON m.item_id = i.id LEFT JOIN stock_items k ON k.id = m.stock_item_id
 		WHERE i.id=$1 AND i.branch_id=$2`, itemID, branchID).Scan(&hq, &h.mode, &h.invOn, &h.row, &h.stock, &h.own); err != nil {
 		return nil, wrap("stock: the item", err)

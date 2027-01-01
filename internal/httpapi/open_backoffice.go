@@ -69,6 +69,8 @@ var keyHQHeavy = []string{"/api/v1/hq/:mid/overview", "/api/v1/hq/:mid/sales", "
 var keyNeverParts = []string{
 	// the keys themselves and the owner's own
 	"/open-keys", "/open-usage", "/open-requests", "/role-perms", "/webhooks",
+	// which features the store has: its owner's (docs/MERCHANT_FEATURES_DESIGN.md GJ3)
+	"/features",
 	// live updates: a key gets webhooks and GET /open/v1/events
 	"/events",
 	// customers' and staff's chats: their words stay out of the API

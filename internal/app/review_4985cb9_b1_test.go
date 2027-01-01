@@ -228,7 +228,7 @@ func TestReview4985SettingsAtOnce(t *testing.T) {
 		t.Helper()
 		var n int
 		noErr(t, a.DB.QueryRow(ctx, `SELECT count(*) FROM audit_logs WHERE branch_id=$1
-			AND action IN ('dispatch.handoff_check', 'dispatch.trip_max', 'dispatch.busy_minutes')`, s.branchID).Scan(&n))
+			AND action IN ('feature.on', 'feature.off', 'dispatch.trip_max', 'dispatch.busy_minutes')`, s.branchID).Scan(&n))
 		return n
 	}
 	err := a.SetDispatchSettings(ctx, s.branchID, app.DispatchSettingsInput{HandoffCheck: boolp(false), TripMax: intp(50)}, s.staff)

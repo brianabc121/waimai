@@ -105,6 +105,10 @@ type BranchRole struct {
 	// paid on the spot from the drawer when taking its goods in, at most so
 	// much at a time (docs/INVENTORY_FORM_DESIGN.md §6, Q3)
 	StockPayLimit *int64 `json:"stock_pay_limit,omitempty"`
+	// Features: the store's advanced features (docs/MERCHANT_FEATURES_DESIGN.md
+	// §14): the pages, buttons and workbench tabs of those off are hidden.
+	// nil for a business that only hires or lists homes (GJ20).
+	Features *RoleFeatures `json:"features,omitempty"`
 }
 
 type User struct {
@@ -254,10 +258,10 @@ func (a *App) loadUser(ctx context.Context, id int64) (*User, error) {
 		b.service_modes,
 		EXISTS (SELECT 1 FROM resource_kinds k WHERE k.branch_id = b.id AND k.timed IS NOT NULL AND NOT k.archived),
 		EXISTS (SELECT 1 FROM menu_items m WHERE m.branch_id = b.id AND m.book_shape = 'class' AND NOT m.archived), r.stock_acts,
-		r.stock_pay_limit, fee_locked(b.merchant_id) IS NOT NULL
+		r.stock_pay_limit, fee_locked(b.merchant_id) IS NOT NULL, ARRAY(SELECT k FROM unnest($2::text[]) k WHERE NOT feature_on(b.id, k))
 		FROM user_branch_roles r
 		JOIN branches b ON b.id = r.branch_id JOIN merchants m ON m.id = b.merchant_id
-		WHERE r.user_id=$1 AND b.deleted_at IS NULL AND m.deleted_at IS NULL ORDER BY r.branch_id`, id)
+		WHERE r.user_id=$1 AND b.deleted_at IS NULL AND m.deleted_at IS NULL ORDER BY r.branch_id`, id, switchableKeys())
 	if err != nil {
 		return nil, err
 	}
@@ -266,12 +270,13 @@ func (a *App) loadUser(ctx context.Context, id int64) (*User, error) {
 	feeLocked := map[int64]*FeeLock{}
 	for rows.Next() {
 		r := BranchRole{Posts: []Post{}, Brands: []BrandRef{}}
-		var modes []string
+		var modes, off []string
 		var locked bool
 		if err := rows.Scan(&r.BranchID, &r.BranchName, &r.MerchantID, &r.Via, &r.Slug, &r.Currency, &r.Country, &r.Role, &r.Platforms, &r.BrandIDs, &r.Preparing, &r.HireOnly,
-			&r.HomesOnly, &modes, &r.Tables, &r.Classes, &r.stockTicked, &r.StockPayLimit, &locked); err != nil {
+			&r.HomesOnly, &modes, &r.Tables, &r.Classes, &r.stockTicked, &r.StockPayLimit, &locked, &off); err != nil {
 			return nil, err
 		}
+		r.Features = roleFeatures(modes, off)
 		if locked {
 			feeLocked[r.MerchantID] = nil
 		}

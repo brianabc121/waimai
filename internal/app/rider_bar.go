@@ -258,7 +258,7 @@ func (a *App) RiderBar(ctx context.Context, branchID int64, riders []QueuedRider
 			WHERE w.branch_id = $1 AND w.monday = date_trunc('week', now() AT TIME ZONE br.timezone)::date),
 		(SELECT delivery_enabled FROM branches WHERE id = $1),
 		(SELECT timezone FROM branches WHERE id = $1),
-		(SELECT handoff_check FROM branches WHERE id = $1)`, branchID).Scan(&bar.RotaKept, &bar.Delivers, &bar.Timezone, &bar.HandoffCheck); err != nil {
+		feature_on($1, 'handoff_check')`, branchID).Scan(&bar.RotaKept, &bar.Delivers, &bar.Timezone, &bar.HandoffCheck); err != nil {
 		return nil, err
 	}
 	// a rider's orders: at the door first, then on the way by when they were

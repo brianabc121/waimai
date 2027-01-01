@@ -57,7 +57,7 @@ type StockTodo struct {
 
 func stockEnabled(ctx context.Context, q Querier, branchID int64) (bool, error) {
 	var on bool
-	err := q.QueryRow(ctx, `SELECT COALESCE((SELECT enabled FROM inventory_settings WHERE branch_id=$1), false)`, branchID).Scan(&on)
+	err := q.QueryRow(ctx, `SELECT feature_on($1, 'stock')`, branchID).Scan(&on)
 	return on, err
 }
 
@@ -297,10 +297,9 @@ func (a *App) MakeEnough(ctx context.Context, u *User, branchID, itemID int64) e
 // Who manages the stock hears of the low ones from lowStockAt already.
 func (a *App) makeDueAt(ctx context.Context, now time.Time) (int, error) {
 	var branches []int64
-	if err := a.DB.QueryRow(ctx, `SELECT ARRAY(SELECT DISTINCT i.branch_id FROM inventory_settings i
-		JOIN branches b ON b.id = i.branch_id JOIN stock_items s ON s.merchant_id = b.merchant_id
-		WHERE i.enabled AND s.class='semi' AND s.semi_mode='stock' AND s.batch_qty > 0 AND NOT s.archived
-			AND EXISTS (SELECT 1 FROM user_branch_roles r WHERE r.branch_id = i.branch_id AND 'make' = ANY (r.stock_acts))
+	if err := a.DB.QueryRow(ctx, `SELECT ARRAY(SELECT DISTINCT b.id FROM branches b JOIN stock_items s ON s.merchant_id = b.merchant_id
+		WHERE b.id IN `+stockStores+` AND s.class='semi' AND s.semi_mode='stock' AND s.batch_qty > 0 AND NOT s.archived
+			AND EXISTS (SELECT 1 FROM user_branch_roles r WHERE r.branch_id = b.id AND 'make' = ANY (r.stock_acts))
 		ORDER BY 1)`).Scan(&branches); err != nil {
 		return 0, err
 	}

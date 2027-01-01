@@ -430,7 +430,7 @@ func (a *App) departUnchecked(ctx context.Context, tx pgx.Tx, o *lockedOrder, ac
 		return nil
 	}
 	var check bool
-	if err := tx.QueryRow(ctx, `SELECT handoff_check FROM branches WHERE id=$1`, o.BranchID).Scan(&check); err != nil || check {
+	if err := tx.QueryRow(ctx, `SELECT feature_on($1, 'handoff_check')`, o.BranchID).Scan(&check); err != nil || check {
 		return err
 	}
 	return a.handoff(ctx, tx, o, actor)

@@ -181,8 +181,8 @@ func TestR13B10StuckIsOneLine(t *testing.T) {
 func TestR13B10BagsOfARun(t *testing.T) {
 	r := newRunShop(t)
 	ctx, a := context.Background(), testApp
-	_, err := a.DB.Exec(ctx, `UPDATE branches SET handoff_check = true WHERE id = $1`, r.branchID)
-	noErr(t, err)
+	setFeature(t, r.branchID, "handoff_check", true)
+	var err error
 	for _, id := range []int64{r.rider1, r.rider2} {
 		_, err := a.SetDuty(ctx, id, true, "")
 		noErr(t, err)

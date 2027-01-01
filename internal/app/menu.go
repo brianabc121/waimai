@@ -781,8 +781,10 @@ type SettingsInput struct {
 	OpenTime             string `json:"open_time"`
 	CloseTime            string `json:"close_time"`
 	NotifySMS            bool   `json:"notify_sms"`
-	SchedulingEnabled    bool   `json:"scheduling_enabled"`
-	PrepMinutes          int    `json:"prep_minutes"` // 0 = keep the default of 30
+	// SchedulingEnabled turns 预约单 on or off (a feature, F4 of
+	// docs/MERCHANT_FEATURES_DESIGN.md); nil keeps it.
+	SchedulingEnabled *bool `json:"scheduling_enabled"`
+	PrepMinutes       int   `json:"prep_minutes"` // 0 = keep the default of 30
 	// 0 keeps what is set for these three.
 	KitchenSlowMinutes int `json:"kitchen_slow_minutes"`
 	DetourPercent      int `json:"detour_percent"`
@@ -791,12 +793,15 @@ type SettingsInput struct {
 	AddonConfirmMinutes int `json:"addon_confirm_minutes"`
 	// CookTargetMinutes: 0 keeps what is set.
 	CookTargetMinutes int `json:"cook_target_minutes"`
-	// The store page's notice, introduction and baskets; nil keeps what is set.
+	// The store page's notice, introduction and baskets (分购物篮, the
+	// feature F5); nil keeps what is set.
 	Notice         *string `json:"notice"`
 	Intro          *string `json:"intro"`
 	BasketsEnabled *bool   `json:"baskets_enabled"`
 	// Which of ContactFields the address form asks for; nil keeps what is set.
 	ContactFields *[]string `json:"contact_fields"`
+	// ActorID: who saves, for the features' record
+	ActorID int64 `json:"-"`
 }
 
 var hhmmRe = regexp.MustCompile(`^([01][0-9]|2[0-3]):[0-5][0-9]$`)
@@ -901,18 +906,30 @@ func (a *App) SaveSettings(ctx context.Context, branchID int64, in SettingsInput
 		tag, err = tx.Exec(ctx, `UPDATE branches SET name=$2, name_en=$3, address=$4, phone=$5, tax_rate_bp=$6,
 		tax_inclusive=$7, service_charge_bp=$8, packaging_fee=$9, min_order_amount=$10, accept_timeout_minutes=$11,
 		delivery_enabled=$12, pickup_enabled=$13, paused=$14, open_time=$15, close_time=$16, notify_sms=$17,
-		scheduling_enabled=$18, prep_minutes=$19, kitchen_slow_minutes=coalesce(nullif($20, 0), kitchen_slow_minutes),
-		detour_percent=coalesce(nullif($21, 0), detour_percent), detour_meters=coalesce(nullif($22, 0), detour_meters),
-		notice=coalesce($23, notice), intro=coalesce($24, intro), baskets_enabled=coalesce($25, baskets_enabled),
-		contact_fields=coalesce($26::text[], contact_fields),
-		addon_confirm_minutes=coalesce(nullif($27, 0), addon_confirm_minutes),
-		cook_target_minutes=coalesce(nullif($28, 0), cook_target_minutes), phone_ext=$29 WHERE id=$1`,
+		prep_minutes=$18, kitchen_slow_minutes=coalesce(nullif($19, 0), kitchen_slow_minutes),
+		detour_percent=coalesce(nullif($20, 0), detour_percent), detour_meters=coalesce(nullif($21, 0), detour_meters),
+		notice=coalesce($22, notice), intro=coalesce($23, intro),
+		contact_fields=coalesce($24::text[], contact_fields),
+		addon_confirm_minutes=coalesce(nullif($25, 0), addon_confirm_minutes),
+		cook_target_minutes=coalesce(nullif($26, 0), cook_target_minutes), phone_ext=$27 WHERE id=$1`,
 			branchID, in.Name, in.NameEn, in.Address, in.Phone, in.TaxRateBP, in.TaxInclusive, in.ServiceChargeBP,
 			in.PackagingFee, in.MinOrderAmount, in.AcceptTimeoutMinutes, in.DeliveryEnabled, in.PickupEnabled,
-			in.Paused, in.OpenTime, in.CloseTime, in.NotifySMS, in.SchedulingEnabled, in.PrepMinutes,
-			in.KitchenSlowMinutes, in.DetourPercent, in.DetourMeters, in.Notice, in.Intro, in.BasketsEnabled, contactFields, in.AddonConfirmMinutes,
+			in.Paused, in.OpenTime, in.CloseTime, in.NotifySMS, in.PrepMinutes,
+			in.KitchenSlowMinutes, in.DetourPercent, in.DetourMeters, in.Notice, in.Intro, contactFields, in.AddonConfirmMinutes,
 			in.CookTargetMinutes, in.PhoneExt)
-		return err
+		if err != nil || tag.RowsAffected() == 0 {
+			return err
+		}
+		// 预约单 and 分购物篮 are features (docs/MERCHANT_FEATURES_DESIGN.md GJ21)
+		for key, on := range map[string]*bool{"scheduled": in.SchedulingEnabled, "baskets": in.BasketsEnabled} {
+			if on == nil {
+				continue
+			}
+			if err := a.switchFeature(ctx, tx, branchID, key, *on, in.ActorID, "owner"); err != nil && err != ErrNotFound {
+				return err
+			}
+		}
+		return nil
 	})
 	if err != nil {
 		return nil, err

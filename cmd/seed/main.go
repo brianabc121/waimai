@@ -171,6 +171,8 @@ func intp(v int) *int { return &v }
 
 func strp(v string) *string { return &v }
 
+func boolp(v bool) *bool { return &v }
+
 // seedStock gives the demo store its inventory (docs/INVENTORY_DESIGN.md
 // §21.5): the bento limited to 5 a day and the bottled water by the piece,
 // the milk tea by its recipe (the cup sizes, less sugar, pearls) and a first
@@ -293,7 +295,7 @@ func seedStore(ctx context.Context, a *app.App, slug, name, nameEn, owner string
 		TaxRateBP: 1200, TaxInclusive: true, ServiceChargeBP: 0, PackagingFee: 1000,
 		AcceptTimeoutMinutes: 10, DeliveryEnabled: true, PickupEnabled: true,
 		OpenTime: "00:00", CloseTime: "00:00", NotifySMS: true,
-		SchedulingEnabled: true, PrepMinutes: 30,
+		SchedulingEnabled: boolp(true), PrepMinutes: 30,
 		Notice: strp("有任何问题请联系门店，我们会第一时间为您解决。满 ₱500 免配送费，欢迎下单评价！"),
 		Intro:  strp(name + "，现点现做的台式小吃和饮品。"),
 		// the address form asks for these two besides the phone

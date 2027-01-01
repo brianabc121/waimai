@@ -83,15 +83,21 @@ func inventorySettings(ctx context.Context, q Querier, branchID int64) (Inventor
 		RejectReasons: slices.Clone(rejectReasonCodes)}
 	var extras []byte
 	var reasons []string
-	err := q.QueryRow(ctx, `SELECT enabled, enabled_at, left_hint, takeout_extras, count_amount, count_pct, waste_approve,
-		price_alert, reject_reasons FROM inventory_settings WHERE branch_id=$1`, branchID).Scan(&s.Enabled, &s.EnabledAt, &s.LeftHint, &extras,
-		s.CountAmount, s.CountPct, s.WasteApprove, s.PriceAlert, &reasons)
-	if isNoRows(err) {
-		return s, nil
-	}
-	if err != nil {
+	// whether it is on is the feature's (库存, F17 of docs/MERCHANT_FEATURES_DESIGN.md);
+	// one statement with the settings, a store without a row has the defaults
+	// above (the store page's count, internal/httpapi/query_count_test.go)
+	var set bool
+	var hint, cpct, alert int
+	var camt, wamt int64
+	err := q.QueryRow(ctx, `SELECT feature_on($1, 'stock'), s.branch_id IS NOT NULL, s.enabled_at, COALESCE(s.left_hint, 0),
+		COALESCE(s.takeout_extras, '[]'), COALESCE(s.count_amount, 0), COALESCE(s.count_pct, 0), COALESCE(s.waste_approve, 0),
+		COALESCE(s.price_alert, 0), s.reject_reasons
+		FROM (SELECT 1) one LEFT JOIN inventory_settings s ON s.branch_id = $1`, branchID).Scan(&s.Enabled, &set, &s.EnabledAt, &hint, &extras,
+		&camt, &cpct, &wamt, &alert, &reasons)
+	if err != nil || !set {
 		return s, err
 	}
+	s.LeftHint, *s.CountAmount, *s.CountPct, *s.WasteApprove, *s.PriceAlert = hint, camt, cpct, wamt, alert
 	if len(reasons) > 0 {
 		s.RejectReasons = reasons
 	}
@@ -201,27 +207,23 @@ func (a *App) SaveInventorySettings(ctx context.Context, branchID int64, in Inve
 		if in.TakeoutExtras != nil {
 			ex, _ = json.Marshal(extras)
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO inventory_settings (branch_id, enabled, enabled_at, left_hint, takeout_extras, updated_by,
+		if _, err := tx.Exec(ctx, `INSERT INTO inventory_settings (branch_id, left_hint, takeout_extras, updated_by,
 				count_amount, count_pct, waste_approve, price_alert, reject_reasons)
-			VALUES ($1, $2, CASE WHEN $2 THEN now() END, $3, COALESCE($5::jsonb, '[]'), $4, COALESCE($6, 50000), COALESCE($7, 10), COALESCE($8, 50000), COALESCE($9, 10),
-				NULLIF($10::text[], '{}'))
-			ON CONFLICT (branch_id) DO UPDATE SET enabled=$2,
-				enabled_at = CASE WHEN $2 AND NOT inventory_settings.enabled THEN now() ELSE inventory_settings.enabled_at END,
-				left_hint=$3, takeout_extras=COALESCE($5::jsonb, inventory_settings.takeout_extras), updated_by=$4, updated_at=now(),
-				count_amount=COALESCE($6, inventory_settings.count_amount), count_pct=COALESCE($7, inventory_settings.count_pct),
-				waste_approve=COALESCE($8, inventory_settings.waste_approve), price_alert=COALESCE($9, inventory_settings.price_alert),
-				reject_reasons = CASE WHEN $10::text[] IS NULL THEN inventory_settings.reject_reasons ELSE NULLIF($10::text[], '{}') END`,
-			branchID, in.Enabled, in.LeftHint, nullID(actor.ID), ex, in.CountAmount, in.CountPct, in.WasteApprove, in.PriceAlert, reasons); err != nil {
+			VALUES ($1, $2, COALESCE($4::jsonb, '[]'), $3, COALESCE($5, 50000), COALESCE($6, 10), COALESCE($7, 50000), COALESCE($8, 10),
+				NULLIF($9::text[], '{}'))
+			ON CONFLICT (branch_id) DO UPDATE SET
+				left_hint=$2, takeout_extras=COALESCE($4::jsonb, inventory_settings.takeout_extras), updated_by=$3, updated_at=now(),
+				count_amount=COALESCE($5, inventory_settings.count_amount), count_pct=COALESCE($6, inventory_settings.count_pct),
+				waste_approve=COALESCE($7, inventory_settings.waste_approve), price_alert=COALESCE($8, inventory_settings.price_alert),
+				reject_reasons = CASE WHEN $9::text[] IS NULL THEN inventory_settings.reject_reasons ELSE NULLIF($9::text[], '{}') END`,
+			branchID, in.LeftHint, nullID(actor.ID), ex, in.CountAmount, in.CountPct, in.WasteApprove, in.PriceAlert, reasons); err != nil {
 			return err
 		}
-		if in.Enabled {
-			if err := a.stockStarter(ctx, tx, branchID, actor); err != nil {
-				return err
-			}
-			// the head office's recipes are taken here from now on (§7.7)
-			if err := hqRecipesBack(ctx, tx, branchID); err != nil {
-				return err
-			}
+		// turned on, the starter stock items the first time and the head
+		// office's recipes (stockOn); turned off, not while a count or a
+		// transfer is open (GJ6)
+		if err := a.switchFeature(ctx, tx, branchID, "stock", in.Enabled, actor.ID, "owner"); err != nil {
+			return err
 		}
 		return branchChanged(ctx, tx, branchID)
 	})

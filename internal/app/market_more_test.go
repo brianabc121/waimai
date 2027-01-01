@@ -39,9 +39,9 @@ func TestMarketMeetSpots(t *testing.T) {
 	far := newStore(t, false)
 	_, err = testApp.DB.Exec(ctx, `UPDATE branches SET lat=NULL, lng=NULL WHERE id=$1`, far.branchID)
 	noErr(t, err)
-	wantCode(t, testApp.SetMeetSpot(ctx, far.branchID, true), "MEET_SPOT_NO_PLACE")
+	wantCode(t, testApp.SetMeetSpot(ctx, far.branchID, 0, true), "MEET_SPOT_NO_PLACE")
 
-	noErr(t, testApp.SetMeetSpot(ctx, m.s.branchID, true))
+	noErr(t, testApp.SetMeetSpot(ctx, m.s.branchID, 0, true))
 	b, err := testApp.BranchByID(ctx, m.s.branchID)
 	noErr(t, err)
 	if !b.MeetSpot {
@@ -80,7 +80,7 @@ func TestMarketMeetSpots(t *testing.T) {
 	// a store that is not a place to meet is not named
 	_, err = testApp.ProposeMeet(ctx, bob, st.ID, app.MeetIn{At: time.Now().Add(3 * time.Hour), Spot: far.branchID})
 	wantCode(t, err, "VALIDATION")
-	noErr(t, testApp.SetMeetSpot(ctx, m.s.branchID, false))
+	noErr(t, testApp.SetMeetSpot(ctx, m.s.branchID, 0, false))
 }
 
 // Once it is sold to a buyer, each side reviews the other once, within 14 days.
