@@ -91,7 +91,8 @@ const boss = await open()
 await signIn(boss, OWNER)
 await boss.waitForURL('**/login/pick**')
 const store = `/merchant/branches/${bid}`
-must(await api(boss, 'PUT', store + '/work-shifts', { on: true, shifts: [
+must(await api(boss, 'POST', store + '/features/work_shifts', { on: true }), '班次 on')
+must(await api(boss, 'PUT', store + '/work-shifts', { shifts: [
   { name: '早班', color: '#2f7d5b', start: '09:00', end: '21:00' }, { name: '晚班', color: '#8f251b', start: '21:00', end: '09:00' }] }), 'the shifts')
 const cat = must(await api(boss, 'POST', store + '/categories', { name: '主食' }), 'a category').id
 const rice = must(await api(boss, 'POST', store + '/items', { category_id: cat, code: 'A01', name: '牛肉饭', price: 20000,
@@ -104,8 +105,7 @@ const chain = must(await api(boss, 'POST', `/hq/${mid}/brands`, { name: '好吃�
 await boss.click(`${tid('pick-row')}[data-branch="${bid}"]`)
 await boss.waitForURL(u => !u.pathname.startsWith('/login'))
 
-await early(boss, 'shifts', '/merchant/settings', store + '/work-shifts', tid('work-shifts'), ['ws-save', 'ws-on', 'ws-state'])
-ok(await boss.locator(tid('ws-on')).isChecked(), '班次 are on')
+await early(boss, 'shifts', '/merchant/settings', store + '/work-shifts', tid('work-shifts'), ['ws-save', 'ws-preset-2', 'ws-row-0'])
 expect(await boss.locator('[data-testid^="ws-row-"]').count(), 2, 'the shifts')
 // not read at all: said, and read again by hand
 const lost = r => r.request().method() === 'GET' ? r.fulfill({ status: 500, json: { error: { code: 'INTERNAL', message: 'down' } } }) : r.fallback()
@@ -116,8 +116,8 @@ expect(await boss.locator(tid('ws-save')).count(), 0, '保存 when the shifts co
 await boss.unroute('**/api/v1' + store + '/work-shifts', lost)
 await boss.locator(`${tid('ws-failed')} button`).click()
 await boss.locator(tid('ws-save')).waitFor()
-ok(await boss.locator(tid('ws-on')).isChecked(), '班次 on after 重试')
-step('设置 → 班次: no 保存 until the shifts are read; not read says so, 重试 reads them, still on')
+expect(await boss.locator('[data-testid^="ws-row-"]').count(), 2, 'the shifts after 重试')
+step('设置 → 班次: no 保存 until the shifts are read; not read says so, 重试 reads them, the times as saved')
 
 await early(boss, 'brandmenu', `/merchant/brand-menu/${brand}`, `${store}/brands/${brand}/menu`, tid('brand-menu'), ['bm-save', 'bm-own'])
 ok(await boss.locator(tid('bm-own')).isChecked(), 'the brand sells its own goods')

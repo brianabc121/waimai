@@ -211,7 +211,7 @@ const sections = computed(() => [
   { id: 'set-paycodes', label: t('gr.pk.title'), on: can('settings') },
   { id: 'set-facts', label: t('sfc.title'), on: can('settings') },
   { id: 'set-numbers', label: t('ot.set.title'), on: can('settings') },
-  { id: 'set-shifts', label: t('ws.title'), on: can('settings') },
+  { id: 'set-shifts', label: t('ws.title'), on: can('settings') && featureOn('work_shifts') },
   { id: 'set-platforms', label: t('pf.set.title'), on: can('settings') && featureOn('platform') },
   { id: 'set-texts', label: t('lg.set.title'), on: can('menu.translate') },
   { id: 'set-mall', label: t('mls.title'), on: !!listing.value && can('mall') },
@@ -321,7 +321,7 @@ function jump(id: string) { at.value = id; document.getElementById(id)?.scrollIn
     <div v-if="can('settings')" id="set-facts"><StoreFactsCard :branch-id="bid" /></div>
 
     <div v-if="can('settings')" id="set-numbers"><OrderNumberingCard :branch="branch" @saved="b => branch = b" /></div>
-    <div v-if="can('settings')" id="set-shifts"><WorkShiftsCard :branch-id="bid" /></div>
+    <div v-if="can('settings') && featureOn('work_shifts')" id="set-shifts"><WorkShiftsCard :branch-id="bid" /></div>
     <div v-if="can('settings') && featureOn('platform')" id="set-platforms"><PlatformsCard :branch-id="bid" /></div>
 
     <div v-if="can('menu.translate')" id="set-texts"><LangsCard ref="texts" :base="`/merchant/branches/${bid}`" /></div>

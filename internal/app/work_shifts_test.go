@@ -63,23 +63,42 @@ func TestWorkShiftSettings(t *testing.T) {
 		t.Fatalf("an order without shifts: %q %q", before.ShiftDay, before.ShiftName)
 	}
 
-	// what cannot be saved
-	save := func(on bool, shifts ...app.WorkShiftEntry) (*app.WorkShiftSettings, error) {
-		return a.SaveWorkShifts(ctx, s.branchID, app.WorkShiftInput{On: on, Shifts: shifts}, s.staff)
+	// 班次 is switched on the 进阶功能 page (docs/MERCHANT_FEATURES_DESIGN.md
+	// F14); the settings card saves the times while it is on
+	owner := userByLogin(t, s.ownerName)
+	onOff := func(on bool) *app.WorkShiftSettings {
+		t.Helper()
+		_, err := a.SetFeature(ctx, owner, s.branchID, "work_shifts", on)
+		noErr(t, err)
+		ws, err := a.WorkShifts(ctx, s.branchID)
+		noErr(t, err)
+		return ws
 	}
-	_, err = save(true, app.WorkShiftEntry{Name: "全天", Start: "08:00", End: "08:00"})
+	save := func(shifts ...app.WorkShiftEntry) (*app.WorkShiftSettings, error) {
+		return a.SaveWorkShifts(ctx, s.branchID, app.WorkShiftInput{Shifts: shifts}, s.staff)
+	}
+	// what cannot be saved
+	_, err = save(app.WorkShiftEntry{Name: "全天", Start: "08:00", End: "08:00"})
 	wantCode(t, err, "VALIDATION")
-	_, err = save(true, app.WorkShiftEntry{Name: "早班", Start: "08:00", End: "17:00"}, app.WorkShiftEntry{Name: "中班", Start: "16:00", End: "23:00"})
+	_, err = save(app.WorkShiftEntry{Name: "早班", Start: "08:00", End: "17:00"}, app.WorkShiftEntry{Name: "中班", Start: "16:00", End: "23:00"})
 	wantCode(t, err, "SHIFT_TIMES_OVERLAP")
-	_, err = save(true, app.WorkShiftEntry{Name: "早班", Start: "08:00", End: "20:00"}, app.WorkShiftEntry{Name: "晚班", Start: "20:00", End: "09:00"})
+	_, err = save(app.WorkShiftEntry{Name: "早班", Start: "08:00", End: "20:00"}, app.WorkShiftEntry{Name: "晚班", Start: "20:00", End: "09:00"})
 	wantCode(t, err, "SHIFT_TIMES_LONG")
-	_, err = save(true, app.WorkShiftEntry{Name: "早班", Start: "08:00", End: "12:00"}, app.WorkShiftEntry{Name: "早班", Start: "12:00", End: "20:00"})
+	_, err = save(app.WorkShiftEntry{Name: "早班", Start: "08:00", End: "12:00"}, app.WorkShiftEntry{Name: "早班", Start: "12:00", End: "20:00"})
 	wantCode(t, err, "VALIDATION")
-	_, err = save(true, app.WorkShiftEntry{Name: "早班", Start: "8:00", End: "12:00"}, app.WorkShiftEntry{Name: "晚班", Start: "12:00", End: "20:00"})
+	_, err = save(app.WorkShiftEntry{Name: "早班", Start: "8:00", End: "12:00"}, app.WorkShiftEntry{Name: "晚班", Start: "12:00", End: "20:00"})
 	wantCode(t, err, "VALIDATION")
 
+	// times are saved while 班次 is on; turned on, a store that never had
+	// shifts sets them first, and from then they run
+	_, err = save(threeShifts...)
+	wantCode(t, err, "FEATURE_OFF")
+	ws = onOff(true)
+	if !ws.On || ws.Ever || ws.Current != nil || ws.Now != nil {
+		t.Fatalf("on, no times yet: %+v", ws)
+	}
 	// switching on starts with the shift day that is running
-	ws, err = save(true, threeShifts...)
+	ws, err = save(threeShifts...)
 	noErr(t, err)
 	if !ws.On || !ws.Ever || ws.Current == nil || ws.Next != nil || ws.Now == nil || ws.Now.Shift == nil ||
 		ws.Current.EffectiveDay != ws.Now.ShiftDay || ws.Current.DayStart != "08:00" || len(ws.Current.Shifts) != 3 {
@@ -105,7 +124,7 @@ func TestWorkShiftSettings(t *testing.T) {
 	}
 
 	// the same times again change nothing
-	ws, err = save(true, threeShifts...)
+	ws, err = save(threeShifts...)
 	noErr(t, err)
 	if ws.Next != nil {
 		t.Fatalf("same times made a version: %+v", ws.Next)
@@ -113,9 +132,9 @@ func TestWorkShiftSettings(t *testing.T) {
 
 	// new times wait for the next shift day; saving again replaces what waits
 	first := ws.Current
-	_, err = save(true, app.WorkShiftEntry{Name: "白班", Start: "10:00", End: "22:00"}, app.WorkShiftEntry{Name: "夜班", Start: "22:00", End: "10:00"})
+	_, err = save(app.WorkShiftEntry{Name: "白班", Start: "10:00", End: "22:00"}, app.WorkShiftEntry{Name: "夜班", Start: "22:00", End: "10:00"})
 	noErr(t, err)
-	ws, err = save(true, app.WorkShiftEntry{Name: "早班", Start: "09:00", End: "21:00"}, app.WorkShiftEntry{Name: "晚班", Start: "21:00", End: "06:00"})
+	ws, err = save(app.WorkShiftEntry{Name: "早班", Start: "09:00", End: "21:00"}, app.WorkShiftEntry{Name: "晚班", Start: "21:00", End: "06:00"})
 	noErr(t, err)
 	if ws.Current == nil || ws.Current.ID != first.ID || ws.Next == nil || !ws.Next.Enabled || ws.Next.DayStart != "09:00" ||
 		ws.Next.EffectiveDay <= ws.Current.EffectiveDay || len(ws.Next.Shifts) != 2 || ws.Now.Shift == nil {
@@ -172,8 +191,7 @@ func TestWorkShiftSettings(t *testing.T) {
 	checked(t, "改下单时间后", o.ID)
 
 	// switching off also waits for the next shift day, and the past stays
-	ws, err = save(false)
-	noErr(t, err)
+	ws = onOff(false)
 	if ws.On || !ws.Ever || ws.Current == nil || ws.Current.ID != second.ID || ws.Next == nil || ws.Next.Enabled || ws.Next.DayStart != "09:00" {
 		t.Fatalf("switched off: %+v next %+v", ws, ws.Next)
 	}
@@ -183,25 +201,24 @@ func TestWorkShiftSettings(t *testing.T) {
 	wantShift(t, b, "2026-09-01 09:00", "", "")
 	wantShift(t, b, "2026-03-10 17:00", "2026-03-10", "中班") // the past is as it was
 
-	// off and nothing running: saving off again adds nothing
-	_, err = save(false)
-	noErr(t, err)
+	// off and nothing running: switching off again adds nothing
+	onOff(false)
 	noErr(t, a.DB.QueryRow(ctx, `SELECT count(*) FROM work_shift_plans WHERE branch_id=$1`, s.branchID).Scan(&plans))
 	if plans != 3 {
 		t.Fatalf("versions after off: %d", plans)
 	}
 
-	// switching on again, with the off in force, starts today
-	ws, err = save(true, threeShifts...)
-	noErr(t, err)
-	if !ws.On || ws.Now == nil || ws.Current == nil || !ws.Current.Enabled || ws.Current.EffectiveDay != ws.Now.ShiftDay || ws.Next != nil {
+	// switching on again, with the off in force, starts today with the
+	// times it had last
+	ws = onOff(true)
+	if !ws.On || ws.Now == nil || ws.Current == nil || !ws.Current.Enabled || ws.Current.EffectiveDay != ws.Now.ShiftDay || ws.Next != nil ||
+		ws.Current.DayStart != "09:00" || len(ws.Current.Shifts) != 2 || ws.Current.Shifts[1].End != "06:00" {
 		t.Fatalf("on again: %+v current %+v", ws, ws.Current)
 	}
 	third := ws.Current
 	// Off once more. Pretend the off began today and the shifts before it a
 	// month ago: switching on drops that off, so the shifts are back at once.
-	ws, err = save(false)
-	noErr(t, err)
+	ws = onOff(false)
 	movePlan(t, third.ID, "2026-10-01")
 	_, err = a.DB.Exec(ctx, `UPDATE work_shift_plans p SET effective_day = ((now() AT TIME ZONE b.timezone) - interval '8 hours')::date
 		FROM branches b WHERE b.id = p.branch_id AND p.id=$1`, ws.Next.ID)
@@ -211,8 +228,7 @@ func TestWorkShiftSettings(t *testing.T) {
 	if ws.Now != nil || ws.Current == nil || ws.Current.Enabled {
 		t.Fatalf("off in force: %+v", ws)
 	}
-	ws, err = save(true, threeShifts...)
-	noErr(t, err)
+	ws = onOff(true)
 	if ws.Now == nil || ws.Current == nil || !ws.Current.Enabled || ws.Current.EffectiveDay != ws.Now.ShiftDay || ws.Next != nil {
 		t.Fatalf("on the same day as the off: %+v current %+v", ws, ws.Current)
 	}
@@ -228,11 +244,12 @@ func TestWorkShiftEarlierStart(t *testing.T) {
 	s := newStore(t, true)
 	ctx := context.Background()
 	a := testApp
-	ws, err := a.SaveWorkShifts(ctx, s.branchID, app.WorkShiftInput{On: true, Shifts: []app.WorkShiftEntry{
+	setFeature(t, s.branchID, "work_shifts", true)
+	ws, err := a.SaveWorkShifts(ctx, s.branchID, app.WorkShiftInput{Shifts: []app.WorkShiftEntry{
 		{Name: "早班", Start: "09:00", End: "21:00"}, {Name: "晚班", Start: "21:00", End: "09:00"}}}, s.staff)
 	noErr(t, err)
 	first := ws.Current
-	ws, err = a.SaveWorkShifts(ctx, s.branchID, app.WorkShiftInput{On: true, Shifts: []app.WorkShiftEntry{
+	ws, err = a.SaveWorkShifts(ctx, s.branchID, app.WorkShiftInput{Shifts: []app.WorkShiftEntry{
 		{Name: "A", Start: "07:00", End: "19:00"}, {Name: "B", Start: "19:00", End: "07:00"}}}, s.staff)
 	noErr(t, err)
 	movePlan(t, first.ID, "2026-01-01")

@@ -1,6 +1,7 @@
 package httpapi_test
 
 import (
+	"context"
 	"fmt"
 	"testing"
 
@@ -21,7 +22,8 @@ func TestFeaturesOverHTTP(t *testing.T) {
 	desk.want(403, "OWNER_ONLY", "POST", page+"/queue", map[string]any{"on": false})
 	owner.want(422, "VALIDATION", "POST", page+"/queue", map[string]any{})
 	owner.want(404, "NOT_FOUND", "POST", page+"/nope", map[string]any{"on": true})
-	owner.want(404, "NOT_FOUND", "POST", page+"/requests", map[string]any{"on": false})
+	// 业绩提成 is a service store's: not on a goods store's page
+	owner.want(404, "NOT_FOUND", "POST", page+"/commission", map[string]any{"on": false})
 
 	// 定向发送 brings 会员管理 with it, which waits for it (and for 充值送)
 	owner.want(200, "", "POST", page+"/card_sends", map[string]any{"on": false})
@@ -146,4 +148,30 @@ func TestFeatureOffOverHTTP(t *testing.T) {
 		}
 	}
 	feature("tg", true)
+
+	// 申请审批和奖惩 off (F13): the lists and the accounts read, nothing
+	// filed, paid or taken back; the workbench's new request held too
+	feature("requests", false)
+	owner.want(200, "", "GET", base+"/requests", nil)
+	owner.want(200, "", "GET", base+"/staff-ledger", nil)
+	owner.want(403, "FEATURE_OFF", "POST", base+"/requests", map[string]any{})
+	owner.want(403, "FEATURE_OFF", "POST", base+"/staff-money/receive", map[string]any{})
+	owner.want(403, "FEATURE_OFF", "POST", base+"/staff-actions", map[string]any{})
+	rider.want(403, "FEATURE_OFF", "POST", "/work/requests", map[string]any{})
+	feature("requests", true)
+	if st, out := rider.do("POST", "/work/requests", map[string]any{}); errCode(out) == "FEATURE_OFF" {
+		t.Fatalf("on again: %d %v", st, out)
+	}
+	// 班次 was off by default in a store made before (§15): the settings
+	// read, no times saved
+	owner.want(200, "", "GET", base+"/work-shifts", nil)
+	owner.want(403, "FEATURE_OFF", "PUT", base+"/work-shifts", map[string]any{"shifts": []any{}})
+	// 业绩提成 (F16) is a service store's: its rates not saved while it is off
+	_, err := a.DB.Exec(context.Background(), `UPDATE branches SET service_modes = ARRAY['pickup', 'visit'] WHERE id = $1`, f.branchID)
+	noErr(t, err)
+	feature("commission", false)
+	owner.want(200, "", "GET", base+"/commission/settings", nil)
+	owner.want(403, "FEATURE_OFF", "PUT", base+"/commission/settings", map[string]any{"rules": []any{}})
+	feature("commission", true)
+	owner.want(200, "", "PUT", base+"/commission/settings", map[string]any{"rules": []any{}})
 }

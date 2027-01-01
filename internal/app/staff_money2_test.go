@@ -494,7 +494,8 @@ func TestBalanceSampleLeaving(t *testing.T) {
 func TestPricingSampleS62_PurchaseCashInShifts(t *testing.T) {
 	f := newRqFixture(t)
 	ctx, a := context.Background(), testApp
-	ws, err := a.SaveWorkShifts(ctx, f.s.branchID, app.WorkShiftInput{On: true, Shifts: []app.WorkShiftEntry{
+	setFeature(t, f.s.branchID, "work_shifts", true)
+	ws, err := a.SaveWorkShifts(ctx, f.s.branchID, app.WorkShiftInput{Shifts: []app.WorkShiftEntry{
 		{Name: "早班", Start: "00:00", End: "16:00"}, {Name: "晚班", Start: "16:00", End: "00:00"}}}, f.s.staff)
 	noErr(t, err)
 	day := ws.Now.ShiftDay

@@ -456,9 +456,8 @@ func TestReviewB5WorkShiftsNextDay(t *testing.T) {
 		VALUES ($1, (now() AT TIME ZONE 'UTC')::date - 3, $2, true) RETURNING id`, s.branchID, runStart).Scan(&plan))
 	_, err = a.DB.Exec(ctx, `INSERT INTO work_shift_defs (plan_id, seq, name, color, start_off, end_off) VALUES ($1, 1, '全天', '', 0, 1440)`, plan)
 	noErr(t, err)
-	_, err = a.DB.Exec(ctx, `UPDATE branches SET work_shifts_on=true WHERE id=$1`, s.branchID)
-	noErr(t, err)
-	ws, err := a.SaveWorkShifts(ctx, s.branchID, app.WorkShiftInput{On: true, Shifts: []app.WorkShiftEntry{
+	setFeature(t, s.branchID, "work_shifts", true)
+	ws, err := a.SaveWorkShifts(ctx, s.branchID, app.WorkShiftInput{Shifts: []app.WorkShiftEntry{
 		{Name: "早班", Start: hm(newStart), End: hm((newStart + 480) % 1440)},
 		{Name: "晚班", Start: hm((newStart + 480) % 1440), End: hm((newStart + 960) % 1440)}}}, s.staff)
 	noErr(t, err)
@@ -504,7 +503,8 @@ func TestReviewB5WorkShiftsBackOn(t *testing.T) {
 	_, err = a.DB.Exec(ctx, `INSERT INTO work_shift_plans (branch_id, effective_day, day_start_min, enabled) VALUES ($1, $2, $3, false)`,
 		s.branchID, offDay, oldStart)
 	noErr(t, err)
-	_, err = a.SaveWorkShifts(ctx, s.branchID, app.WorkShiftInput{On: true, Shifts: []app.WorkShiftEntry{
+	setFeature(t, s.branchID, "work_shifts", true)
+	_, err = a.SaveWorkShifts(ctx, s.branchID, app.WorkShiftInput{Shifts: []app.WorkShiftEntry{
 		{Name: "早班", Start: hm(newStart), End: hm((newStart + 480) % 1440)},
 		{Name: "晚班", Start: hm((newStart + 480) % 1440), End: hm((newStart + 960) % 1440)}}}, s.staff)
 	noErr(t, err)

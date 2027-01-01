@@ -22,6 +22,16 @@ await page.fill('input[autocomplete=username]', 'owner1')
 await page.fill('input[type=password]', 'demo1234')
 await page.click('button.primary')
 await page.waitForURL(u => /^\/merchant/.test(u.pathname))
+// 班次 is off in the demo store (docs/MERCHANT_FEATURES_DESIGN.md F14): on
+// for the shift report, off again at the end (it never had times, so
+// nothing else changes)
+const shifts = on => page.evaluate(async ([on]) => {
+  const bid = localStorage.getItem('branch_id')
+  const r = await fetch(`/api/v1/merchant/branches/${bid}/features/work_shifts`, { method: 'POST',
+    headers: { 'X-Requested-With': 'e2e', 'X-Session': 'staff', 'Content-Type': 'application/json' }, body: JSON.stringify({ on }) })
+  return r.status
+}, [on])
+expect(await shifts(true) === 200, '班次 on')
 
 let reads = [], last = 0
 page.on('request', r => {
@@ -55,6 +65,7 @@ step(`${pages.length} pages opened, each address read once`)
 expect(!whole.length, `the whole catalogue read on: ${whole.join(', ')}`)
 step('none of them reads the whole catalogue')
 
+expect(await shifts(false) === 200, '班次 off again')
 expect(!errors.length, errors.join('\n'))
 await browser.close()
 console.log('readonce: all good')

@@ -693,7 +693,7 @@ func loadRotaMins(ctx context.Context, q Querier, branchID int64) ([]RotaMin, er
 func rotaChoices(ctx context.Context, q Querier, b *Branch) ([]RotaChoice, error) {
 	out := []RotaChoice{}
 	var on bool
-	if err := q.QueryRow(ctx, `SELECT work_shifts_on FROM branches WHERE id=$1`, b.ID).Scan(&on); err != nil {
+	if err := q.QueryRow(ctx, `SELECT feature_on($1, 'work_shifts')`, b.ID).Scan(&on); err != nil {
 		return nil, err
 	}
 	if on {

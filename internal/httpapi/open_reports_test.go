@@ -38,7 +38,8 @@ func TestEvalOpenMoneyReports(t *testing.T) {
 	staff := app.Actor{Type: "staff", ID: 1}
 
 	// shifts on, so the shift report has columns
-	ws := owner.want(200, "", "PUT", "/merchant/branches/"+b+"/work-shifts", map[string]any{"on": true, "shifts": []map[string]any{
+	owner.want(200, "", "POST", "/merchant/branches/"+b+"/features/work_shifts", map[string]any{"on": true})
+	ws := owner.want(200, "", "PUT", "/merchant/branches/"+b+"/work-shifts", map[string]any{"shifts": []map[string]any{
 		{"name": "早班", "start": "09:00", "end": "21:00"}, {"name": "晚班", "start": "21:00", "end": "09:00"}}})
 	shiftDay := ws["now"].(map[string]any)["shift_day"].(string)
 

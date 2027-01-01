@@ -37,6 +37,17 @@ var featureSegs = map[string]string{
 	"hire":       "hiring",
 	"attendance": "attendance",
 	"role-perms": "roles",
+	// 申请审批和奖惩: the requests, the staff's money (paid out, handed back,
+	// the month's sheet), leave, the letters and the store's rules; turned
+	// off, nothing waits and nobody's account is open (GJ6), reads stay
+	"requests": "requests", "request-settings": "requests", "request-files": "requests", "receipts": "requests",
+	"leave": "requests", "leave-adjust": "requests", "leave-types": "requests",
+	"staff-money": "requests", "staff-ledger": "requests", "payroll": "requests",
+	"staff-actions": "requests", "action-files": "requests", "discipline-settings": "requests", "store-rules": "requests",
+	// 班次和交班点钞: the times (switched on the 进阶功能 page), the counts, the report
+	"work-shifts": "work_shifts", "shift-count": "work_shifts", "shift-report": "work_shifts",
+	// 业绩提成
+	"commission": "commission",
 	// 库存
 	"stock": "stock",
 	// 会员和营销
@@ -66,33 +77,31 @@ var featureSegs = map[string]string{
 	"open-keys": "open_api", "webhooks": "open_api", "open-requests": "open_api", "open-usage": "open_api",
 }
 
-// basicSegs are the parts of the back office every store has: 普通版, and
-// what the features of the second batch use until they are switched too
-// (申请审批, 班次, 提成). Some are a feature's page but written from a basic
-// one as well: 会员 (外卖下单 adds and changes members), 骑手 (the riders'
+// basicSegs are the parts of the back office every store has: 普通版. Some
+// are a feature's page but written from a basic one as well: 会员 (外卖下单 adds and changes members), 骑手 (the riders'
 // bar over the orders); promotions are 优惠's and 商品营销's both, held by
 // their kind; the counter's top-ups and cards (topups, packs) are held by
 // the app where one begins, what was begun is finished, paid back, undone;
 // 店铺余额 (credit, stored) is looked at and paid back whatever is on.
 var basicSegs = []string{
-	"action-files", "address-hints", "address-parse", "approvals", "approvers", "badges", "bills", "booking-setup",
+	"address-hints", "address-parse", "approvals", "approvers", "badges", "bills", "booking-setup",
 	"booking-trust", "cash-collections", "categories", "chat-auto-reply", "chat-cards", "chat-location", "chat-order",
-	"chat-quick-replies", "chat-setup", "chat-unfurl", "chats", "classes", "commission", "credit", "credit-code",
+	"chat-quick-replies", "chat-setup", "chat-unfurl", "chats", "classes", "credit", "credit-code",
 	"credit-limits", "customer-auto", "customer-balance", "customer-card", "desk-zones", "dine-desk",
-	"discipline-settings", "events", "facts", "features", "fees", "good-names", "help", "home-day",
-	"home-help", "hq-settings", "im", "image-imports", "images", "imports", "items", "leave", "leave-adjust",
-	"leave-types", "licences", "location", "mall", "marketing", "member-list", "members", "membership", "menu",
+	"events", "facts", "features", "fees", "good-names", "help", "home-day",
+	"home-help", "hq-settings", "im", "image-imports", "images", "imports", "items",
+	"licences", "location", "mall", "marketing", "member-list", "members", "membership", "menu",
 	"menu-imports", "menu-langs", "menu-order", "modes", "onboarding", "open", "open-ordering", "option-template-order",
 	"option-templates", "order-lookup", "order-numbering", "orders", "pack-lookup", "packs", "parcel",
-	"pay-codes", "pay-files", "pay-options", "pay-settings", "payroll", "phone-account", "pictures", "post-names",
-	"prep", "presence", "profile-cards", "profile-forms", "promotion-trial", "promotions", "receipts", "reconcile",
-	"record-photos", "reports", "request-files", "request-settings", "requests", "restore", "riders", "rooms",
+	"pay-codes", "pay-files", "pay-options", "pay-settings", "phone-account", "pictures", "post-names",
+	"prep", "presence", "profile-cards", "profile-forms", "promotion-trial", "promotions", "reconcile",
+	"record-photos", "reports", "restore", "riders", "rooms",
 	"service-board", "service-desk", "service-estimate",
 	"service-examples", "service-locks", "service-orders", "service-records", "service-slots", "service-staff",
-	"service-staff-order", "settings", "settlements", "setup", "shift-count", "shift-report", "site", "staff",
-	"staff-actions", "staff-ledger", "staff-levels", "staff-money", "staff-orders", "staff-quotes", "stickers",
-	"store-rules", "stored", "support", "table-devices", "tables", "tips", "topups",
-	"translations", "trips", "uploads", "venues", "videos", "wallet-days", "wallet-ledger", "work-shifts",
+	"service-staff-order", "settings", "settlements", "setup", "site", "staff",
+	"staff-levels", "staff-orders", "staff-quotes", "stickers",
+	"stored", "support", "table-devices", "tables", "tips", "topups",
+	"translations", "trips", "uploads", "venues", "videos", "wallet-days", "wallet-ledger",
 	"zone-batch", "zone-mode", "zone-order", "zones",
 }
 
@@ -147,6 +156,9 @@ var workSegs = map[string]string{
 	"checklist-marks": "checklists", "checklist-photos": "checklists", "checklist-scan": "checklists",
 	"training": "training", "training-signoffs": "training", "exams": "training", "exam-tries": "training",
 	"practice": "training",
+	// 我的申请 and 奖惩: a new request and a leave asked to be called off are
+	// held where they name their store (app: NewRequest, AskRevoke)
+	"requests": "requests", "request-files": "requests", "actions": "requests", "store-rules": "requests",
 }
 
 // workFeatureHeld is requireUser's part of it for the workbench: a write of

@@ -847,6 +847,10 @@ func (a *App) NewRequest(ctx context.Context, u *User, in RequestInput, now time
 	} else if role == "owner" {
 		return nil, errRqOwnerAsk
 	}
+	// 申请审批 off: nothing new is asked (docs/MERCHANT_FEATURES_DESIGN.md F13)
+	if err := needFeature(ctx, a.DB, in.BranchID, "requests"); err != nil {
+		return nil, err
+	}
 	b, err := loadRqBranch(ctx, a.DB, in.BranchID)
 	if err != nil {
 		return nil, err
@@ -2012,6 +2016,9 @@ func (a *App) AskRevoke(ctx context.Context, u *User, id int64, from, note strin
 		}
 		if r.revokeAsked != nil {
 			return ErrInvalidState("you asked already")
+		}
+		if err := needFeature(ctx, tx, r.branchID, "requests"); err != nil {
+			return err
 		}
 		l, err := loadLeaveRow(ctx, tx, r.id)
 		if err != nil {

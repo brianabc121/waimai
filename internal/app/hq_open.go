@@ -537,7 +537,7 @@ const storeSettings = `tax_rate_bp, tax_inclusive, service_charge_bp, packaging_
 	open_time, close_time, prep_minutes, zone_mode, zone_tolerance_m, kitchen_slow_minutes, detour_percent,
 	detour_meters, notice, intro, contact_fields, tagline, chat_enabled, chat_auto_reply_on, chat_auto_reply,
 	menu_langs_off, dine_presets, addon_confirm_minutes, cook_target_minutes, pay_settings, discount_reasons, queue_settings,
-	day_reset_time, credit_approve_over, credit_daily_limit, topup_approve_over, work_shifts_on, chat_reply_time,
+	day_reset_time, credit_approve_over, credit_daily_limit, topup_approve_over, chat_reply_time,
 	staff_langs, features, booking_settings, service_fee_on_service, pack_approve_over, parcel_settings, notify_sms,
 	day_reset_next, day_reset_from, cash_rounding`
 
@@ -547,9 +547,10 @@ func copyStoreSettings(ctx context.Context, tx pgx.Tx, from, to int64) error {
 		return err
 	}
 	// and the switches of its pages that are features now (预约单, 分购物篮,
-	// 见面点, 找零存余额 of the payments page: docs/MERCHANT_FEATURES_DESIGN.md GJ21)
+	// 见面点, 找零存余额 of the payments page, 班次 without its times:
+	// docs/MERCHANT_FEATURES_DESIGN.md GJ21)
 	_, err := tx.Exec(ctx, `INSERT INTO branch_features (branch_id, feature, enabled, source)
-		SELECT $2, k, feature_on($1, k), 'system' FROM unnest(ARRAY['scheduled', 'baskets', 'meet_spot', 'store_credit']) k
+		SELECT $2, k, feature_on($1, k), 'system' FROM unnest(ARRAY['scheduled', 'baskets', 'meet_spot', 'store_credit', 'work_shifts']) k
 		ON CONFLICT (branch_id, feature) DO UPDATE SET enabled = EXCLUDED.enabled, changed_at = now(), source = 'system'`, from, to)
 	return err
 }

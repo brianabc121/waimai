@@ -6,7 +6,8 @@
 // grows 库存 with 新 until its page is opened, the writes go through; turning
 // it off hides it again and the history says both. A feature that needs
 // another (发卡片 needs 会员列表) turns that one on too, and the one needed
-// cannot be turned off while the other is on.
+// cannot be turned off while the other is on. 班次 has no switch of its own
+// in the settings any more: on, its card sets the times; off, it hides.
 // Usage: BASE_URL=http://localhost:8080 node e2e/features.cjs
 //   (needs seed data, OTP_DEV_ECHO=true and GOOGLE_MAPS_API_KEY=stub)
 const { chromium } = require('playwright')
@@ -67,7 +68,7 @@ expect(feats.on === 0 && feats.total > 20, `a new store has every feature off: $
 await page.locator(tid('nav-features-n'), { hasText: `0/${feats.total}` }).waitFor()
 for (const n of ['orders', 'settings', 'staff-row']) expect(await page.locator(tid('nav-' + n)).count() >= 1, `the basic menu has nav-${n}`)
 for (const n of ['stock', 'training', 'checklists', 'dispatch', 'queue', 'members', 'card-sends', 'riders', 'deco', 'stats', 'progress', 'open-api',
-  'marketing', 'topup', 'credit', 'tg'])
+  'marketing', 'topup', 'credit', 'tg', 'requests', 'shifts', 'shift'])
   expect(await page.locator(tid('nav-' + n)).count() === 0, `nav-${n} waits for its feature`)
 await shot('feat-01-basic-menu')
 step(`a store that signed up itself starts on the basics: the side menu has no page of a feature and ends with 进阶功能 0/${feats.total}`)
@@ -183,6 +184,36 @@ expect(r.status === 200, 'its switch: ' + JSON.stringify(r))
 r = await api('GET', base + '/pay-options')
 expect(r.body.change_credit === true, 'on: ' + JSON.stringify(r.body))
 step('退款和找零存店铺余额 starts off; the pay settings only say so and lead to its switch, which turns it on')
+
+// ---- 班次和交班点钞 (F14): its switch is the features page's; the settings card sets the times ----
+expect(await page.locator(tid('work-shifts')).count() === 0, 'the settings have no 班次 while it is off')
+const two = { shifts: [{ name: '早班', start: '09:00', end: '21:00' }, { name: '晚班', start: '21:00', end: '09:00' }] }
+r = await api('PUT', base + '/work-shifts', two)
+expect(r.status === 403 && r.body.error?.details?.feature === 'work_shifts', 'no times while it is off: ' + JSON.stringify(r))
+r = await api('POST', base + '/features/work_shifts', { on: true })
+expect(r.status === 200, 'its switch: ' + JSON.stringify(r))
+await page.goto(BASE + '/merchant/settings#set-shifts')
+const wsCard = page.locator(tid('work-shifts'))
+await wsCard.locator(tid('ws-first')).waitFor()
+await wsCard.locator(tid('ws-preset-2')).click()
+await wsCard.locator(tid('ws-save')).click()
+await page.click(tid('ws-confirm-save'))
+await wsCard.locator('.banner.ok').waitFor()
+await page.locator(tid('nav-shift')).waitFor()
+await shot('feat-06-shifts')
+// off on its page: nothing counted, so nothing is half done
+await page.click(tid('nav-features'))
+await page.waitForURL(u => u.pathname === '/merchant/features')
+await row('work_shifts').locator(tid('feature-switch')).click()
+const wsOff = page.locator(tid('feature-off-card') + '[data-feature=work_shifts]')
+expect(await wsOff.locator(tid('feature-block')).count() === 0, 'nothing in use')
+await wsOff.locator(tid('feature-off-go')).click()
+await wsOff.waitFor({ state: 'detached' })
+await page.locator(tid('nav-shift')).waitFor({ state: 'detached' })
+await page.click(tid('nav-settings'))
+await change.first().waitFor()
+expect(await page.locator(tid('work-shifts')).count() === 0, 'off: the card hides at once')
+step('班次 starts off with no card in the settings; turned on, the card sets the times and the bar shows the shift; turned off, both hide')
 
 await browser.close()
 if (errors.length) { console.error(errors.join('\n')); process.exit(1) }

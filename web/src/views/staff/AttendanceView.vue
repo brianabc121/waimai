@@ -18,6 +18,7 @@ import { workShifts, type WorkShiftSpan } from '../../workShifts'
 import { leaveName } from '../../requests'
 import '../request/strings'
 import '../rota/strings'
+import { featureOn } from '../../features'
 
 interface Shift {
   id: number; user_id: number; day: string; started_at: string; ended_at: string | null; minutes: number
@@ -86,6 +87,7 @@ const minutes = (list: Shift[]) => live(list).reduce((n, s) => n + s.minutes, 0)
 const wsFilter = ref('')
 const wsNames = computed(() => {
   const names: string[] = []
+  if (!featureOn('work_shifts')) return names
   for (const x of workShifts.value?.current?.shifts ?? []) names.push(x.name)
   for (const s of data.value?.shifts ?? []) for (const x of s.work_shifts ?? []) if (!names.includes(x.name)) names.push(x.name)
   return names

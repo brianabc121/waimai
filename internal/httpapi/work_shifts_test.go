@@ -21,12 +21,15 @@ func TestWorkShiftsOverHTTP(t *testing.T) {
 	if ws := desk.want(200, "", "GET", url, nil); ws["on"] != false || ws["current"] != nil {
 		t.Fatalf("off by default: %v", ws)
 	}
-	body := map[string]any{"on": true, "shifts": []map[string]any{
+	body := map[string]any{"shifts": []map[string]any{
 		{"name": "早班", "start": "09:00", "end": "21:00"}, {"name": "晚班", "start": "21:00", "end": "09:00"}}}
 	desk.want(403, "OWNER_ONLY", "PUT", url, body)
 	mgr.want(403, "OWNER_ONLY", "PUT", url, body)
 	newClient(t).want(401, "UNAUTHENTICATED", "GET", url, nil)
-	owner.want(400, "SHIFT_TIMES_OVERLAP", "PUT", url, map[string]any{"on": true, "shifts": []map[string]any{
+	// the times are saved once 班次 is on (docs/MERCHANT_FEATURES_DESIGN.md F14)
+	owner.want(403, "FEATURE_OFF", "PUT", url, body)
+	owner.want(200, "", "POST", fmt.Sprintf("/merchant/branches/%d/features/work_shifts", f.branchID), map[string]any{"on": true})
+	owner.want(400, "SHIFT_TIMES_OVERLAP", "PUT", url, map[string]any{"shifts": []map[string]any{
 		{"name": "早班", "start": "09:00", "end": "21:00"}, {"name": "晚班", "start": "20:00", "end": "09:00"}}})
 	ws := owner.want(200, "", "PUT", url, body)
 	if ws["on"] != true || ws["current"] == nil || ws["now"] == nil {

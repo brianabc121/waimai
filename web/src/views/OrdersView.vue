@@ -89,6 +89,7 @@ import { amountLine } from '../cashChange'
 import { cashTakeLine, tenderLine } from '../cash'
 import { doneChangeLine, riderChangeLine } from '../change'
 import { lazyPart, soon } from '../lazyPart'
+import { featureOn } from '../features'
 
 // The desk's dialogs come down when they are opened, the ones used most
 // beforehand on a computer (docs/MERCHANT_PERF_DESIGN.md SD5).
@@ -220,7 +221,7 @@ const byBrand = computed(() => brandFilter.value && multiBrand() ? orders.value.
 const byType = computed(() => typeFilter.value ? byBrand.value.filter(o => allType(o) === typeFilter.value && (!dineFilter.value || o.dine_source === dineFilter.value)) : byBrand.value)
 // the shift tabs (docs/SHIFT_DESIGN.md §7): only when the listed orders have shifts; '-' is outside the shifts
 const shiftFilter = ref('')
-const shiftKey = (o: Order) => o.shift_day ? o.shift_name || '-' : ''
+const shiftKey = (o: Order) => o.shift_day && featureOn('work_shifts') ? o.shift_name || '-' : ''
 const shiftTabs = computed(() => {
   const m = new Map<string, { id: string; color: string; n: number }>()
   for (const o of byType.value) {
@@ -1243,7 +1244,7 @@ const guideCard = computed(() => {
                     <BrandTag :name="o.brand_name" :color="o.brand_color" />
                     <span class="tag ottag" :style="{ background: ownKind(o) ? typeColor[o.kind!] : colorOf(o) }" data-testid="ot-tag">{{ ownKind(o) ? allTypeText(allType(o)) : typeLabel(o) }}</span>
                     <span v-if="o.order_source" class="tag info" data-testid="by-staff-tag">{{ t('vo.tag', { s: srcText(o.order_source) }) }}</span>
-                    <span v-if="o.shift_day" class="tag ottag" :style="{ background: o.shift_color || OUTSIDE_COLOR }" data-testid="ws-tag">{{ o.shift_name || t('ws.outside') }}</span>
+                    <span v-if="o.shift_day && featureOn('work_shifts')" class="tag ottag" :style="{ background: o.shift_color || OUTSIDE_COLOR }" data-testid="ws-tag">{{ o.shift_name || t('ws.outside') }}</span>
                     <span v-if="o.group_cart_id" class="tag info" data-testid="gorder-tag">{{ t('ug.go.m_tag', { n: o.group_people ?? 1 }) }}</span>
                     <span v-if="addrMarked(o)" class="tag bad" data-testid="addr-changed-tag">{{ t('oe.tag.addr') }}<template v-if="riderUnseen(o)"> · {{ t('oe.rider_unseen') }}</template></span>
                     <span v-else-if="otherMarked(o)" class="tag warn" :data-testid="o.changed?.amount ? 'amount-changed-tag' : 'details-changed-tag'">{{ markText(o) }}<template v-if="riderUnseen(o)"> · {{ t('oe.rider_unseen') }}</template></span>
@@ -1334,7 +1335,7 @@ const guideCard = computed(() => {
             <span v-if="selected.order_source" data-testid="detail-order-source">{{ t('vo.tag', { s: srcText(selected.order_source) }) }}</span>
             <span v-else-if="!selected.platform">{{ typeLabel(selected) }}</span>
             <span><time :datetime="selected.created_at" data-testid="detail-ordered-at">{{ shortStamp(selected.created_at, selected.timezone, true) }}</time></span>
-            <span v-if="selected.shift_day"><span class="tag ottag" :style="{ background: selected.shift_color || OUTSIDE_COLOR }" :title="selected.shift_day" data-testid="ws-tag-detail">{{ selected.shift_name || t('ws.outside') }}</span></span>
+            <span v-if="selected.shift_day && featureOn('work_shifts')"><span class="tag ottag" :style="{ background: selected.shift_color || OUTSIDE_COLOR }" :title="selected.shift_day" data-testid="ws-tag-detail">{{ selected.shift_name || t('ws.outside') }}</span></span>
             <span v-if="selected.order_no" class="detail-no-at"><OrderNoLine class="detail-no" :no="selected.order_no" icon /></span>
           </div>
           <div v-if="selected.details_changed_at" class="small muted detail-reprint" data-testid="reprint-hint">🖨 {{ t('oe.reprint') }}</div>

@@ -22,17 +22,17 @@ func featureState(t *testing.T, f *app.Features, key string) app.FeatureState {
 }
 
 // A store that signs up has the basic back office (GJ1): every feature off,
-// the check of 3 digits too (Q8); the features of the second batch are not
-// on the page yet (§17).
+// the check of 3 digits too (Q8); the features of a service store are not
+// on its page (§17).
 func TestFeaturesOfASignedUpStore(t *testing.T) {
 	a, ctx := need(t), context.Background()
 	out := signup(t, signupInput(signupPhone()))
 	bid, owner := out.BranchID, out.User
-	// a tea shop that delivers: 7 of 点单和订单, 5 of 配送, 6 of 员工 (申请审批、
-	// 班次 come later, 业绩提成 is a service store's), 库存, 9 of 会员和营销
-	// (次卡 is a service store's), 5 of 广场, 5 of 店铺和接入
+	// a tea shop that delivers: 7 of 点单和订单, 5 of 配送, 8 of 员工 (业绩提成
+	// is a service store's), 库存, 9 of 会员和营销 (次卡 is a service store's),
+	// 5 of 广场, 5 of 店铺和接入
 	// 消息助手 only while the platform's switch is on (F34)
-	all := 38 - len(a.FeatureHidden())
+	all := 40 - len(a.FeatureHidden())
 	f, err := a.FeaturesOf(ctx, bid)
 	noErr(t, err)
 	if f.Total != all || f.On != 0 || len(f.Log) != 0 {
@@ -41,7 +41,7 @@ func TestFeaturesOfASignedUpStore(t *testing.T) {
 	if !slices.Equal(f.Groups, []string{"order", "delivery", "staff", "stock", "members", "plaza", "store"}) {
 		t.Fatalf("groups %v", f.Groups)
 	}
-	for _, k := range []string{"requests", "work_shifts", "commission", "packs"} {
+	for _, k := range []string{"commission", "packs"} {
 		if slices.ContainsFunc(f.Features, func(s app.FeatureState) bool { return s.Key == k }) {
 			t.Fatalf("%s is on the page", k)
 		}
@@ -129,23 +129,23 @@ func TestFeaturesOfASignedUpStore(t *testing.T) {
 }
 
 // A store made before keeps what it had (§15): every feature on but those
-// whose old switch was off by default (库存, 预约单, 见面点).
+// whose old switch was off by default (库存, 预约单, 见面点, 班次).
 func TestFeaturesOfAStoreMadeBefore(t *testing.T) {
 	a, ctx := need(t), context.Background()
 	s := newStore(t, true)
 	owner := hireOwner(t, s)
 	f, err := a.FeaturesOf(ctx, s.branchID)
 	noErr(t, err)
-	all := 38 - len(a.FeatureHidden())
-	if f.Total != all || f.On != all-3 {
+	all := 40 - len(a.FeatureHidden())
+	if f.Total != all || f.On != all-4 {
 		t.Fatalf("%d of %d on", f.On, f.Total)
 	}
-	for _, k := range []string{"stock", "scheduled", "meet_spot"} {
+	for _, k := range []string{"stock", "scheduled", "meet_spot", "work_shifts"} {
 		if featureState(t, f, k).On {
 			t.Fatalf("%s is on", k)
 		}
 	}
-	if r := owner.Roles[0].Features; r == nil || r.On != all-3 || !slices.Equal(r.Off, []string{"scheduled", "stock", "meet_spot"}) {
+	if r := owner.Roles[0].Features; r == nil || r.On != all-4 || !slices.Equal(r.Off, []string{"scheduled", "work_shifts", "stock", "meet_spot"}) {
 		t.Fatalf("the sign-in says %+v", r)
 	}
 	// 见面点 only where the store is on the map

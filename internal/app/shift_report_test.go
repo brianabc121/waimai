@@ -35,7 +35,8 @@ func newShiftStory(t *testing.T, shifts []app.WorkShiftEntry) *shiftStory {
 	noErr(t, err)
 	d := time.Now().In(loc).AddDate(0, 0, -3)
 	s.day, s.next, s.before = d.Format("2006-01-02"), d.AddDate(0, 0, 1).Format("2006-01-02"), d.AddDate(0, 0, -1).Format("2006-01-02")
-	ws, err := a.SaveWorkShifts(ctx, s.branchID, app.WorkShiftInput{On: true, Shifts: shifts}, s.staff)
+	setFeature(t, s.branchID, "work_shifts", true)
+	ws, err := a.SaveWorkShifts(ctx, s.branchID, app.WorkShiftInput{Shifts: shifts}, s.staff)
 	noErr(t, err)
 	movePlan(t, ws.Current.ID, d.AddDate(0, 0, -10).Format("2006-01-02"))
 
