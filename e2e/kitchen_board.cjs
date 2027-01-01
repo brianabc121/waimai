@@ -19,7 +19,7 @@ const browser = await chromium.launch()
 const ctx = await browser.newContext({ viewport: { width: 1920, height: 1080 }, locale: 'zh-CN', ignoreHTTPSErrors: process.env.E2E_INSECURE_TLS === '1' })
 const errors = [], bad = []
 const check = async (what, fn) => {
-  try { await fn(); console.log('✓ ' + what) } catch (e) { bad.push(what); console.log(`✗ ${what}\n    ${String(e.message).split('\n')[0]}`) }
+  try { await fn(); console.log('✓ ' + what) } catch (e) { bad.push(what); console.log(`✗ ${what}\n    ${String(e.message).split('\n').slice(0, 14).join('\n    ')}`) }
 }
 const expect = (ok, what) => { if (!ok) throw new Error(what) }
 const until = async (what, fn, ms = 5000) => {
@@ -82,7 +82,7 @@ async function open (more, pick, orders) {
   await page.goto(BASE + '/kitchen')
   await page.locator('[data-testid=kitchen-screen]').waitFor()
   if (!hang) await page.waitForTimeout(400)
-  await page.mouse.click(700, 26) // a touch lets it speak
+  await page.click('.ks-clock') // a touch lets it speak; the clock does nothing else
 }
 async function told (orders) {
   board = orders
