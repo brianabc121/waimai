@@ -477,7 +477,7 @@ func TestTenantIsolationAndRoles(t *testing.T) {
 	// does not show the last 3 digits of the number before then (Q7)
 	no := o["order_no"].(string)
 	mine := rider.want(200, "", "GET", "/rider/tasks", nil)["tasks"].([]any)[0].(map[string]any)
-	if chk, _ := mine["check"].(map[string]any); mine["order_no"] != "" || chk == nil || chk["no_head"] != no[:17] || chk["checked"] != false {
+	if chk, _ := mine["check"].(map[string]any); mine["order_no"] != "" || chk == nil || chk["no_head"] != no[:17] || mine["address_line"] != "" || mine["customer_phone"] != "" {
 		t.Fatalf("the rider's task at the counter: %v %v", mine["order_no"], mine["check"])
 	}
 	rider.want(409, "CHECK_REQUIRED", "POST", "/rider/tasks/"+taskID+"/pickup", nil)
@@ -489,6 +489,11 @@ func TestTenantIsolationAndRoles(t *testing.T) {
 	rider2.want(404, "NOT_ASSIGNED", "POST", "/rider/tasks/"+taskID+"/check", map[string]any{"digits": no[17:]})
 	if r := rider.want(200, "", "POST", "/rider/tasks/"+taskID+"/check", map[string]any{"digits": no[17:]}); r["ok"] != true {
 		t.Fatalf("right digits: %v", r)
+	}
+	// the right digits are the leaving (docs/RIDER_VERIFY_DESIGN.md); an app of before, which
+	// starts the delivery after them, is told the same again
+	if gone := rider.want(200, "", "GET", "/rider/tasks", nil)["tasks"].([]any)[0].(map[string]any); gone["order_no"] != no || gone["check"] != nil || gone["address_line"] == "" {
+		t.Fatalf("the right digits and not on the way: %v", gone)
 	}
 	if out := rider.want(200, "", "POST", "/rider/tasks/"+taskID+"/pickup", nil); out["order_no"] != no || out["check"] != nil {
 		t.Fatalf("on the way the number is whole again: %v %v", out["order_no"], out["check"])
@@ -942,7 +947,8 @@ func TestImportAndScheduleOverHTTP(t *testing.T) {
 	anon.want(422, "SCHEDULE_INVALID", "POST", "/stores/"+f1.slug+"/quotes", quote)
 	owner.want(200, "", "PUT", "/merchant/branches/"+b1+"/settings", map[string]any{"name": "H", "accept_timeout_minutes": 10,
 		"delivery_enabled": true, "pickup_enabled": true, "open_time": "00:00", "close_time": "00:00",
-		"scheduling_enabled": true, "prep_minutes": 45})
+		"prep_minutes": 45})
+	owner.want(200, "", "POST", "/merchant/branches/"+b1+"/features/scheduled", map[string]any{"on": true})
 	sf := anon.want(200, "", "GET", "/stores/"+f1.slug, nil)
 	slots := sf["slots"].([]any)
 	if len(slots) == 0 {

@@ -75,7 +75,7 @@ const owner = await open({ width: 1440, height: 900 })
 await login(owner, OWNER)
 await owner.waitForURL(u => !u.pathname.startsWith('/login'))
 await owner.evaluate(() => localStorage.setItem('kc.grid', 'cards'))
-must(await api(owner, 'PUT', `${base}/stock/settings`, { enabled: true, left_hint: 5 }), 'stock on')
+must(await api(owner, 'POST', `${base}/features/stock`, { on: true }), 'stock on'); must(await api(owner, 'PUT', `${base}/stock/settings`, { left_hint: 5 }), 'stock on: settings')
 const staff = {}
 for (const [user, name] of [[MING, '阿明'], [HONG, '小红']]) {
   const id = must(await api(owner, 'POST', `${base}/staff`, { username: user, password: 'demo1234', display_name: name, role: 'staff' }), name).id

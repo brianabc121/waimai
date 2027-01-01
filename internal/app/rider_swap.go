@@ -219,7 +219,7 @@ const swapCols = `s.id, s.trouble_id, s.branch_id, s.order_id, o.public_no, o.or
 	COALESCE((SELECT f.amount FROM rider_floats f WHERE f.order_id = s.order_id
 		AND f.rider_id = CASE WHEN s.status = 'done' AND s.mode = 'meet' AND f.moved_from = s.from_rider_id THEN s.to_rider_id ELSE s.from_rider_id END
 		AND (f.status = 'out' OR f.moved_from = s.from_rider_id) ORDER BY f.id DESC LIMIT 1), 0),
-	s.from_store, b.handoff_check AND o.kind = 'goods', s.told_customer, COALESCE(au.display_name, ''), s.arranged_at,
+	s.from_store, feature_on(b.id, 'handoff_check') AND o.kind = 'goods', s.told_customer, COALESCE(au.display_name, ''), s.arranged_at,
 	s.taken_at, s.taken_m, s.ended_at, s.end_note, s.lost_at, tr.kind, b.timezone, s.remake_old,
 	(SELECT d.seq FROM stock_docs d WHERE d.swap_id = s.id), o.currency`
 
@@ -360,8 +360,13 @@ func (a *App) RiderTakeovers(ctx context.Context, riderID int64) ([]SwapLine, er
 		return nil, err
 	}
 	for i := range out {
-		// the new rider checks the digits on the ticket: they are not told them
+		// the new rider checks the digits on the ticket: they are not told
+		// them, nor where it goes before they are right (then the order is
+		// among their own, docs/RIDER_VERIFY_DESIGN.md §3.2)
 		out[i].Tail = ""
+		if out[i].CheckOn {
+			out[i].Address = ""
+		}
 		if out[i].Status == "done" {
 			out[i].FromLat, out[i].FromLng, out[i].FromAt = nil, nil, nil
 		}

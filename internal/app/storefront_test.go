@@ -44,11 +44,9 @@ func TestBasketsAreKeptOnTheOrder(t *testing.T) {
 		Items: []app.QuoteLineInput{{ItemID: s.tea, Qty: 1, Basket: 5}}}, "")
 	wantCode(t, err, "VALIDATION")
 
-	// A store that turned baskets off gets everything in one.
-	off := false
-	set := app.SettingsInput{Name: "T", AcceptTimeoutMinutes: 10, DeliveryEnabled: true, PickupEnabled: true,
-		OpenTime: "00:00", CloseTime: "00:00", BasketsEnabled: &off}
-	b, err := a.SaveSettings(ctx, s.branchID, set)
+	// A store that turned baskets off (分购物篮, a feature) gets everything in one.
+	setFeature(t, s.branchID, "baskets", false)
+	b, err := a.BranchByID(ctx, s.branchID)
 	noErr(t, err)
 	if b.BasketsEnabled {
 		t.Fatal("baskets should be off")
@@ -58,10 +56,10 @@ func TestBasketsAreKeptOnTheOrder(t *testing.T) {
 			t.Fatalf("basket %d with baskets off", it.Basket)
 		}
 	}
-	// Settings saved without the new fields keep them.
-	set.BasketsEnabled = nil
+	// Settings saved keep the feature as it is.
 	notice := "  今天送饮料  "
-	set.Notice = &notice
+	set := app.SettingsInput{Name: "T", AcceptTimeoutMinutes: 10, DeliveryEnabled: true, PickupEnabled: true,
+		OpenTime: "00:00", CloseTime: "00:00", Notice: &notice}
 	b, err = a.SaveSettings(ctx, s.branchID, set)
 	noErr(t, err)
 	if b.BasketsEnabled || b.Notice != "今天送饮料" {

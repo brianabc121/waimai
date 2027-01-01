@@ -112,7 +112,7 @@ const owner = await open({ width: 1440, height: 900 })
 await login(owner, OWNER)
 await owner.waitForURL(u => !u.pathname.startsWith('/login'))
 await owner.evaluate(() => { localStorage.removeItem('kc.grid'); for (const k of Object.keys(localStorage)) if (k.startsWith('kc.draft.')) localStorage.removeItem(k) })
-must(await api(owner, 'PUT', `${base}/stock/settings`, { enabled: true, left_hint: 5, waste_approve: 0 }), 'stock on')
+must(await api(owner, 'POST', `${base}/features/stock`, { on: true }), 'stock on'); must(await api(owner, 'PUT', `${base}/stock/settings`, { left_hint: 5, waste_approve: 0 }), 'stock on: settings')
 const mingID = must(await api(owner, 'POST', `${base}/staff`, { username: MING, password: 'demo1234', display_name: '阿明', role: 'staff' }), '阿明').id
 must(await api(owner, 'PATCH', `${base}/staff/${mingID}`, { stock_acts: ['view', 'count'] }), '阿明 counts')
 const item = {}

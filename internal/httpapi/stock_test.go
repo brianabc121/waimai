@@ -24,13 +24,14 @@ func TestStockOverHTTP(t *testing.T) {
 
 	// the order taker has neither permission by default
 	desk.want(403, "FORBIDDEN", "GET", base+"/stock", nil)
-	desk.want(403, "FORBIDDEN", "PUT", base+"/stock/settings", map[string]any{"enabled": true, "left_hint": 5})
+	desk.want(403, "FORBIDDEN", "PUT", base+"/stock/settings", map[string]any{"left_hint": 5})
 
 	ov := owner.want(200, "", "GET", base+"/stock", nil)
 	if ov["settings"].(map[string]any)["enabled"] != false || ov["can_cost"] != true {
 		t.Fatalf("before it is on: %v", ov)
 	}
-	owner.want(200, "", "PUT", base+"/stock/settings", map[string]any{"enabled": true, "left_hint": 5})
+	owner.want(200, "", "POST", base+"/features/stock", map[string]any{"on": true})
+	owner.want(200, "", "PUT", base+"/stock/settings", map[string]any{"left_hint": 5})
 	item := owner.want(200, "", "POST", base+"/stock/items", map[string]any{"class": "raw", "name": "t-抹茶粉", "unit": "g",
 		"units": []map[string]any{{"name": "罐", "factor": 500000, "buy_default": true}}})
 	id := item["id"]
@@ -89,7 +90,8 @@ func TestStockForceOverHTTP(t *testing.T) {
 	f := newFixture(t)
 	owner := login(t, f.owner)
 	base := fmt.Sprintf("/merchant/branches/%d", f.branchID)
-	owner.want(200, "", "PUT", base+"/stock/settings", map[string]any{"enabled": true, "left_hint": 5})
+	owner.want(200, "", "POST", base+"/features/stock", map[string]any{"on": true})
+	owner.want(200, "", "PUT", base+"/stock/settings", map[string]any{"left_hint": 5})
 	owner.want(200, "", "PUT", fmt.Sprintf("%s/items/%d/stock", base, f.itemID), map[string]any{"mode": "count", "qty": 1})
 	quote := func(force bool) map[string]any {
 		return map[string]any{"service_type": "pickup", "force_stock": force,
@@ -125,7 +127,8 @@ func TestStockOpeningOverHTTP(t *testing.T) {
 	owner := login(t, f.owner)
 	desk := login(t, f.cashier)
 	base := fmt.Sprintf("/merchant/branches/%d", f.branchID)
-	owner.want(200, "", "PUT", base+"/stock/settings", map[string]any{"enabled": true, "left_hint": 5})
+	owner.want(200, "", "POST", base+"/features/stock", map[string]any{"on": true})
+	owner.want(200, "", "PUT", base+"/stock/settings", map[string]any{"left_hint": 5})
 
 	if st, h, body := owner.raw(base + "/stock/opening/template"); st != 200 || h.Get("Content-Type") != xlsx.ContentType || len(body) == 0 {
 		t.Fatalf("the template: %d %v", st, h)
@@ -179,7 +182,8 @@ func TestStockWorkbenchOverHTTP(t *testing.T) {
 	kitchen := login(t, f.kitchen)
 	base := fmt.Sprintf("/merchant/branches/%d", f.branchID)
 	work := fmt.Sprintf("/work/branches/%d", f.branchID)
-	owner.want(200, "", "PUT", base+"/stock/settings", map[string]any{"enabled": true, "left_hint": 5})
+	owner.want(200, "", "POST", base+"/features/stock", map[string]any{"on": true})
+	owner.want(200, "", "PUT", base+"/stock/settings", map[string]any{"left_hint": 5})
 	item := owner.want(200, "", "POST", base+"/stock/items", map[string]any{"class": "raw", "name": uniq("t-牛奶"), "unit": "ml",
 		"barcodes": []string{uniq("48")}})
 
@@ -302,7 +306,8 @@ func TestStockCountOverHTTP(t *testing.T) {
 	desk := login(t, f.cashier)
 	base := fmt.Sprintf("/merchant/branches/%d", f.branchID)
 	work := fmt.Sprintf("/work/branches/%d", f.branchID)
-	owner.want(200, "", "PUT", base+"/stock/settings", map[string]any{"enabled": true, "left_hint": 5})
+	owner.want(200, "", "POST", base+"/features/stock", map[string]any{"on": true})
+	owner.want(200, "", "PUT", base+"/stock/settings", map[string]any{"left_hint": 5})
 	item := owner.want(200, "", "POST", base+"/stock/items", map[string]any{"class": "raw", "name": uniq("t-糖"), "unit": "g"})
 	// 1,000 g at ₱0.10 a gram
 	owner.want(200, "", "POST", base+"/stock/receipts", map[string]any{"supplier_name": "t",

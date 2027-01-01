@@ -1,0 +1,111 @@
+package httpapi_test
+
+import (
+	"fmt"
+	"testing"
+
+	"github.com/brianabc121/waimai/internal/app"
+)
+
+// 进阶功能 (docs/MERCHANT_FEATURES_DESIGN.md §5–§7): the back office sees the
+// page, only the owner switches (GJ3); what is in use answers 409 with what.
+func TestFeaturesOverHTTP(t *testing.T) {
+	f := newFixture(t)
+	page := fmt.Sprintf("/merchant/branches/%d/features", f.branchID)
+	owner, desk := login(t, f.owner), login(t, f.cashier)
+
+	got := desk.want(200, "", "GET", page, nil)
+	if got["total"].(float64) < 30 || len(got["features"].([]any)) != int(got["total"].(float64)) {
+		t.Fatalf("page %v", got["total"])
+	}
+	desk.want(403, "OWNER_ONLY", "POST", page+"/queue", map[string]any{"on": false})
+	owner.want(422, "VALIDATION", "POST", page+"/queue", map[string]any{})
+	owner.want(404, "NOT_FOUND", "POST", page+"/nope", map[string]any{"on": true})
+	owner.want(404, "NOT_FOUND", "POST", page+"/promos", map[string]any{"on": false})
+
+	// 定向发送 brings 会员管理 with it, which waits for it
+	owner.want(200, "", "POST", page+"/card_sends", map[string]any{"on": false})
+	owner.want(200, "", "POST", page+"/members", map[string]any{"on": false})
+	got = owner.want(200, "", "POST", page+"/card_sends", map[string]any{"on": true})
+	if log := got["log"].([]any); len(log) != 4 || log[0].(map[string]any)["feature"] != "card_sends" ||
+		log[1].(map[string]any)["feature"] != "members" || log[1].(map[string]any)["on"] != true {
+		t.Fatalf("log %v", got["log"])
+	}
+	check := owner.want(200, "", "GET", page+"/members/off-check", nil)
+	if nb := check["needed_by"].([]any); len(nb) != 1 || nb[0] != "card_sends" {
+		t.Fatalf("off check %v", check)
+	}
+	owner.want(409, "FEATURE_NEEDED", "POST", page+"/members", map[string]any{"on": false})
+
+	// the sign-in tells the menus what is off
+	owner.want(200, "", "POST", page+"/voids_log", map[string]any{"on": false})
+	me := owner.want(200, "", "GET", "/auth/me", nil)
+	var off []any
+	for _, r := range me["roles"].([]any) {
+		if r := r.(map[string]any); r["branch_id"].(float64) == float64(f.branchID) {
+			off = r["features"].(map[string]any)["off"].([]any)
+		}
+	}
+	found := false
+	for _, k := range off {
+		found = found || k == "voids_log"
+	}
+	if !found {
+		t.Fatalf("off %v", off)
+	}
+}
+
+// 关掉的功能后端也拦 (docs/MERCHANT_FEATURES_DESIGN.md GJ8): the writes of a
+// feature the store has off answer 403 FEATURE_OFF, in the back office, on
+// the workbench and by a key, told only to one who may make them; what was
+// kept is still read, and the switch itself always answers.
+func TestFeatureOffOverHTTP(t *testing.T) {
+	f := newFixture(t)
+	owner, desk, rider := twoStepOwner(t, f), login(t, f.cashier), login(t, f.rider)
+	base := fmt.Sprintf("/merchant/branches/%d", f.branchID)
+	feature := func(key string, on bool) {
+		t.Helper()
+		owner.want(200, "", "POST", base+"/features/"+key, map[string]any{"on": on})
+	}
+	item := map[string]any{"class": "raw", "name": uniq("t-抹茶粉"), "unit": "g"}
+
+	// 库存 was off by default in a store made before (§15)
+	owner.want(200, "", "GET", base+"/stock", nil)
+	got := owner.want(403, "FEATURE_OFF", "POST", base+"/stock/items", item)
+	if d, _ := got["error"].(map[string]any)["details"].(map[string]any); d["feature"] != "stock" {
+		t.Fatalf("details %v", got)
+	}
+	// one who may not is told so first
+	desk.want(403, "FORBIDDEN", "POST", base+"/stock/items", item)
+	owner.want(403, "FEATURE_OFF", "PUT", base+"/stock/settings", map[string]any{"left_hint": 5})
+	feature("stock", true)
+	owner.want(200, "", "POST", base+"/stock/items", item)
+	// the stock settings no longer switch it
+	owner.want(200, "", "PUT", base+"/stock/settings", map[string]any{"enabled": false, "left_hint": 5})
+	if s := owner.want(200, "", "GET", base+"/stock/settings", nil); s["enabled"] != true {
+		t.Fatalf("settings %v", s)
+	}
+
+	// a key: the stable API's 库存 and the back office's own, off the same
+	_, token := newOpenKey(t, owner, f.branchID, map[string]any{"perms": []string{app.PermInventoryDaily, app.PermInventoryManage}})
+	key := newOpenCall(t, token)
+	feature("stock", false)
+	key.write(403, "FEATURE_OFF", "POST", fmt.Sprintf("/stores/%d/stock/wastes", f.branchID), map[string]any{}, "Idempotency-Key", uniq("idem"))
+	key.want(200, "", "GET", fmt.Sprintf("/stores/%d/stock/moves", f.branchID))
+	feature("stock", true)
+	key.write(422, "VALIDATION", "POST", fmt.Sprintf("/stores/%d/stock/wastes", f.branchID), map[string]any{}, "Idempotency-Key", uniq("idem"))
+
+	// the workbench: 培训 off in every store the rider works at
+	feature("training", false)
+	rider.want(403, "FEATURE_OFF", "POST", "/work/practice/answers", map[string]any{})
+	feature("training", true)
+	if st, out := rider.do("POST", "/work/practice/answers", map[string]any{}); errCode(out) == "FEATURE_OFF" {
+		t.Fatalf("on again: %d %v", st, out)
+	}
+
+	// 排队叫号 off: its page is read, its writes held
+	feature("queue", false)
+	desk.want(200, "", "GET", base+"/queue", nil)
+	desk.want(403, "FEATURE_OFF", "POST", base+"/queue/pause", map[string]any{"paused": true})
+	feature("queue", true)
+}

@@ -344,7 +344,7 @@ func (a *App) SaveStockTemplate(ctx context.Context, u *User, branchID, id int64
 			// the head office's: sending to any store but itself
 			if hq && *in.OtherBranch == branchID {
 				var on bool
-				if err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT enabled FROM inventory_settings WHERE branch_id=$1), false)`, branchID).Scan(&on); err != nil {
+				if err := tx.QueryRow(ctx, `SELECT feature_on($1, 'stock')`, branchID).Scan(&on); err != nil {
 					return err
 				}
 				if !on {

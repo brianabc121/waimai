@@ -57,8 +57,7 @@ func (a *App) orderDueAt(ctx context.Context, now time.Time) (int, error) {
 	var list []orderDue
 	if err := rowsEach(ctx, a.DB, `SELECT t.id, t.branch_id, t.name, s.id, s.name, s.order_before, s.deliver_days
 		FROM stock_templates t JOIN suppliers s ON s.id = t.supplier_id
-			JOIN inventory_settings st ON st.branch_id = t.branch_id AND st.enabled
-		WHERE t.kind = 'order' AND t.remind AND NOT t.archived AND NOT s.archived ORDER BY t.id`, nil, func(r pgx.Rows) error {
+		WHERE t.branch_id IN `+stockStores+` AND t.kind = 'order' AND t.remind AND NOT t.archived AND NOT s.archived ORDER BY t.id`, nil, func(r pgx.Rows) error {
 		var d orderDue
 		if err := r.Scan(&d.tpl, &d.branch, &d.name, &d.supplier, &d.supName, &d.before, &d.days); err != nil {
 			return err

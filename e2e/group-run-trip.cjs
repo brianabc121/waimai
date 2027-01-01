@@ -170,6 +170,9 @@ for (const x of mine1) {
   expect(c.ok !== false, 'the bag checks')
   await staff(riders.rider1, 'POST', `/rider/tasks/${x.delivery.id}/pickup`, {})
 }
+// where the group is handed out comes with the digits (docs/RIDER_VERIFY_DESIGN.md §3.1)
+expect(mine1.every(x => !x.run_trip), 'no place before the digits')
+mine1 = (await tasks('rider1')).filter(x => x.group_run_id === run.id)
 const ta = mine1.find(x => x.run_no === 1)
 expect(ta.run_trip && ta.run_trip.place === place && ta.run_trip.shelf === '一楼大堂前台左边' && ta.run_trip.wait === 5, 'the rider reads the trip: ' + JSON.stringify(ta.run_trip))
 await riders.rider1.goto(BASE + `/work?o=${ta.id}`)

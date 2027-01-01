@@ -43,7 +43,7 @@ var ckTplKinds = []string{"receive", "waste", "transfer"}
 // of its sheet handed in, or goods taken in, in the store since the time
 // started. on: the store keeps stock (else it is a tick).
 func ckStockDoc(ctx context.Context, tx pgx.Tx, m *ckMarkRow) (on bool, docID int64, no string, err error) {
-	if err = tx.QueryRow(ctx, `SELECT COALESCE((SELECT enabled FROM inventory_settings WHERE branch_id=$1), false)`, m.branchID).
+	if err = tx.QueryRow(ctx, `SELECT feature_on($1, 'stock')`, m.branchID).
 		Scan(&on); err != nil || !on {
 		return
 	}

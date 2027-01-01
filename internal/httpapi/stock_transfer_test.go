@@ -42,7 +42,8 @@ func TestStockTransferOverHTTP(t *testing.T) {
 	hq := fmt.Sprintf("/merchant/branches/%d", f.branchID)
 	bgc := fmt.Sprintf("/merchant/branches/%d", b2)
 	for _, b := range []string{hq, bgc} {
-		owner.want(200, "", "PUT", b+"/stock/settings", map[string]any{"enabled": true, "left_hint": 5})
+		owner.want(200, "", "POST", b+"/features/stock", map[string]any{"on": true})
+		owner.want(200, "", "PUT", b+"/stock/settings", map[string]any{"left_hint": 5})
 	}
 	pearl := owner.want(200, "", "POST", hq+"/stock/items", map[string]any{"class": "raw", "name": uniq("t-生珍珠"), "unit": "g"})
 	// 1,000 g at ₱0.12 a gram

@@ -402,8 +402,7 @@ func (a *App) hqTodos(ctx context.Context, stores []HQStore, u *User, period str
 	low := map[int64][]string{}
 	if err := rowsEach(ctx, a.DB, `SELECT l.branch_id, s.name FROM stock_levels l
 		JOIN stock_items s ON s.id = l.stock_item_id
-		JOIN inventory_settings i ON i.branch_id = l.branch_id AND i.enabled
-		WHERE l.branch_id = ANY($1) AND NOT s.archived AND NOT l.unused
+		WHERE l.branch_id = ANY($1) AND l.branch_id IN `+stockStores+` AND NOT s.archived AND NOT l.unused
 			AND ((l.alert_qty IS NOT NULL AND l.qty - l.held < l.alert_qty)
 				OR (l.alert_days IS NOT NULL AND l.daily_use > 0 AND l.qty - l.held < l.alert_days * l.daily_use))
 		ORDER BY l.qty - l.held, s.name`, []any{ids}, func(r pgx.Rows) error {

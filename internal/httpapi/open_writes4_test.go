@@ -32,7 +32,8 @@ func TestOpenStockWrites(t *testing.T) {
 	owner := twoStepOwner(t, f)
 	base := fmt.Sprintf("/merchant/branches/%d", f.branchID)
 	for _, b := range []int64{f.branchID, b2} {
-		owner.want(200, "", "PUT", fmt.Sprintf("/merchant/branches/%d/stock/settings", b), map[string]any{"enabled": true, "left_hint": 5})
+		owner.want(200, "", "POST", fmt.Sprintf("/merchant/branches/%d/features/stock", b), map[string]any{"on": true})
+		owner.want(200, "", "PUT", fmt.Sprintf("/merchant/branches/%d/stock/settings", b), map[string]any{"left_hint": 5})
 	}
 	milk := owner.want(200, "", "POST", base+"/stock/items", map[string]any{"class": "raw", "name": uniq("t-鲜奶"), "unit": "ml"})
 	milkID := fmt.Sprint(milk["id"])

@@ -464,7 +464,7 @@ R 这一组是最重要的：任何一条改金额的路径如果绕开了 `load
 
 | 编号 | 规则 |
 |---|---|
-| PS1 | **配送页不算钱**（`boardDue`、`doorDue`、`RiderCashHeld`）：每单“门口要收”= 订单的 `due`（应付 − 余额付的 − 次卡付的 − 已预付的），收现金按国家凑整后的数（`cash_due`，LQ4），已付的单是 0，外卖平台的单是 0（平台收）；栏底“门口要收合计”：中栏（`awaiting_handoff`、`delivery_failed`、`awaiting_pickup`）和右栏（`out_for_delivery`、`arrived`）各自每单相加（`due_mid`、`due_right`），后端算；“骑手手里现金”= 这个骑手在这家店还没核款（`pending`）的实收相加（`cash_held`），不管哪天收的，和核款页同一张表；零钱方案第三批上起再加上零钱在外（LQ10），收的那份另给 `cash_taken` |
+| PS1 | **配送页不算钱**（`boardDue`、`doorDue`、`RiderCashHeld`）：每单“门口要收”= 订单的 `due`（应付 − 余额付的 − 次卡付的 − 已预付的），收现金按国家凑整后的数（`cash_due`，LQ4），已付的单是 0，外卖平台的单是 0（平台收）；栏底“门口要收合计”：中栏（还没派骑手的 `awaiting_handoff`、`delivery_failed`、`awaiting_pickup`）和右栏（派给了骑手、在等验证的 `awaiting_handoff`，和 `out_for_delivery`、`arrived`；2026-12-29 起派了就算右栏，docs/RIDER_VERIFY_DESIGN.md 第 6 节，样例 PS-S22）各自每单相加（`due_mid`、`due_right`），后端算，派单、验证、撤回只挪栏、不动钱；“骑手手里现金”= 这个骑手在这家店还没核款（`pending`）的实收相加（`cash_held`），不管哪天收的，和核款页同一张表；零钱方案第三批上起再加上零钱在外（LQ10），收的那份另给 `cash_taken` |
 | PS2 | **店员替骑手确认送达**（`RiderBack`，`POST /merchant/branches/{bid}/riders/{rid}/back`，要“处理订单”权限）：骑手回到店里，店员一次确认骑手手里还没点送达的单，每单“送到了”（带现金实收或门口在线付）或“送失败带回”（必须写原因，走 `failTx`）。送到了的走 `deliverTx`，和骑手点送达一模一样（P1、P4、P6、P9、P13 照旧，预付单多扣的余额照样退回 `returnOverpaid`），只是：操作人记店员、审计带骑手；**现金记在送这单的骑手名下**（`cash_collections.rider_id` = 任务的骑手），收钱的日子按点的那一刻（P3）；**不记送达点**（骑手在店里，位置不是顾客门口，`dropPin` 不跑）。每单带店员看到的“门口要收”（`due`），和现在的（`doorDue`，同 LQ3；收现金按凑过的 `cashDoorDue`，门口在线付按没凑的）不一样回 409 `AMOUNT_CHANGED`（带这单、`expected` 和现在的 `due`），整批什么都不记；骑手不是这单的骑手回 `NOT_THEIRS`；骑手自己已经在手机上点了同样结果的单跳过，不重复记。整批一个事务，带 `Idempotency-Key`。**例外（代码审查 4985cb9 B2-1，brian 2026-12-17 定）**：收现金凑整时金额验算对不上的单（`MONEY_CHECK`，见 LQ5）只跳过这一单（每单一个保存点，回滚的只有它），其他单照记，回复 `skipped` 列出跳过的单（单号、`MONEY_CHECK`），同一个键再点回同样的 `skipped`；一批全是这种单回 409 `MONEY_CHECK` |
 | PS3 | **一键交回**（`HandIn`，`POST /merchant/branches/{bid}/riders/{rid}/hand-in`，要“核款”权限）：应交回 = 这个骑手在这家店所有还没核款的实收相加（PS1 收的那份 `cash_taken`，包括刚确认的；连零钱一起交见 LQ9）。店员填实交，**等于应交回才做**：每条记交回 = 实收（`reconciled`），按交回那一刻进钱箱（P3），审计每条带 `hand_in`，另记一条 `cash.hand_in`；**不相等回 409 `HAND_IN_DIFF`（带应交回、实交、差多少），什么都不改**，不自动分摊差额，到核款页一单一单记。少收的单（P2）照样交回实收的那份，差额之后在核款页“补收了 / 差额不收了”。骑手手里没有回 `NOTHING_HELD`。同一个 `Idempotency-Key` 再点回第一次的结果 |
 | PS4 | **撤回派单、撤回出发、改派、平台骑手取走不动钱**：都不写金额、现金、余额。撤回出发只在这单没有 `cash_collections`（还没在门口收过钱）时能做，否则 409 `COLLECTED`；骑手已经离店的，店员确认袋子拿回店里后也能退回待交骑手（`BackToCounter`，ORDER_ACTIONS_DESIGN.md 第 9 节，`TestOrderStepsBack`），同样不动钱；撤回出发后换人送，现金记在最后送达的骑手名下（样例 PS-S5） |
@@ -811,6 +811,7 @@ R 这一组是最重要的：任何一条改金额的路径如果绕开了 `load
 | 188 | 交出时店里付给跑腿的现金（规则 PS13、PS5、PS6，样例 PS-S21 v0.2，docs/COURIER_PICKUP_DESIGN.md 第 14 节 Q10、Q11）：E2 300.00 货到付款、Lalamove 90.00 店付现金，跑腿交 210.00 → 订单已付现金 300.00，营业额、柜台现金 +300.00，跑腿费（店付现金）+90.00，钱箱应有 +210.00，外部跑腿费（参考）+90.00；`fee_cash` −1 → `VALIDATION`；付过以后改跑腿费或谁付 → `COURIER_FEE_PAID`，只改骑手信息可以；送达不再动。H2 256.00 GCash 付清，店付 80.00 → 营业额、柜台现金不变，钱箱 −80.00。L 300.00、付 90.00、交 210.00 → 送失败、跑腿费照收 → 订单未付，营业额、柜台现金回到原样，钱箱合计 −90.00。L2 同样、跑腿费改 60.00 → 退回 30.00，钱箱合计 −60.00。M 300.00、顾客付 60.00、跑腿只交 280.00 → 跑腿费仍 60.00，`fee_cash` 20.00，钱箱 +280.00；在路上没来取 → 钱箱合计 −20.00（不退）。检查会报：店付现金的跑腿费和付的不一致、退回的不对。每步 `checked` | `TestPricingSamplePSS21_CourierFeeCash`、`TestCourierFeeCashCheckReports`、`TestPricingCheckSamples`（PS-S21 v0.2 两条）；httpapi `TestCourierOverHTTP` |
 | 189 | 跑腿带回时跑腿费改大，多的当天从钱箱付；两个柜台说的不一样不丢（规则 PS5、PS6、PS13，样例 PS-S21 v0.3，审查 1184f67 第 1 批）。都是 300.00 货到付款。N 交出付 90.00、收 210.00，带回时跑腿费 150.00 → 再付 60.00，店里给跑腿 360.00，钱箱合计 **−150.00**；再点一次不多付；跨天：交出那天 −90.00、带回那天 −60.00。P 交出没付、收 300.00，带回时付 90.00 → 钱箱合计 **−90.00**；P2 不说跑腿费 → 一分不多付，合计 0。Q 在路上没来取、跑腿费 120.00 → 再付 30.00，合计 **−120.00**。R 店已在 App 付 90.00 改 150.00 → 钱箱不动。S 接口交出只写了跑腿费 90.00、没说付没付，带回时没改 → 0；S2 改 150.00 → 合计 **−60.00**。跑腿费、谁付、链接不一样的再登记回 `COURIER_ALREADY`，只改骑手信息别的不动，弹窗上的跑腿费或谁付过期了回 `COURIER_CHANGED`，交出后再按别的数交回 `COURIER_HANDED`，都不动钱；送失败的单登记了新跑腿再关闭，跑腿一起取消、没有退钱；登记了跑腿的包裹不能再交末端快递（`HAS_COURIER`）；送失败统计只数真的拿走的。检查会报：再付的和改大的不一致、改大了没记再付。每步 `checked` | `internal/app/review_r14_b1_test.go`（`TestPricingSamplePSS21_CourierFeeMore`、`…FeeMoreNextDay`、`TestCourierFeeMoreCheckReports`、`TestCourierSaidAgain`、`TestReviewR14B1ClosedWithACourierBooked`、`TestReviewR14B1ShipmentWithACourierBooked`）、`TestPricingCheckSamples`（PS-S21 v0.3）；页面 `web/tests/courierpickup.test.mjs`、e2e `courier_sheet.cjs` |
 | 190 | 库存单撤销以后用原来的键再交（规则 KC2、KC14，样例 KC-S40，审查 1184f67 F05a…-4）：报损 2,000 ml、190.00 撤销以后原样再交 → 说那张撤销了，账面仍 10,000 ml、**950.00**；换新键 → 8,000 ml、**760.00**。入库单更正过两次，原来的键再交 → 点名现在算数的那张。拼单订单的转账还没核对不能删（`ORDER_DELETE`、`transfer`）：255.00 确认到账以后是要退给顾客的，删了列表里就看不到 | `TestStockSampleKCS40_SentAgainAfterVoided`、`TestReviewR14B1NotDeletedWithATransferWaiting` |
+| 191 | 派给骑手的单，门口要收挪到右栏，钱不动（规则 PS1，样例 PS-S22，docs/RIDER_VERIFY_DESIGN.md 第 2、5、6 节）：E 300.00、G 300.00 货到付款、H 256.00 GCash 付清，都打包好 → 中栏 600.00、右栏 0；E、H 派给 Jun → 中栏 **300.00**、右栏 **300.00**（已付的 H 是 0），E 未付，营业额、柜台现金、钱箱应有、Jun 手里都不变；Jun 输对 E 的后 3 位出发 → 两个合计和钱都不变；撤回出发 → 不变；撤回派单 → 600.00、0；关掉“出发前核对订单号”，E 派给 Jun 就是出发 → 300.00、300.00；送达收 **300.00** → 右栏 0，营业额 **+300.00**，Jun 手里 300.00 | `TestPricingSamplePSS22_GivenGoesRight`、`TestRiderVerifyBoardSums`（真库） |
 | 192 | 推广计划当天停了以后调高每天最多，只按在投的出价看够不够付一次（规则 TG40，审查 1184f67 B50a…-4，TG-S34）：没通过的词出 ₱50.00 不算，₱102.00 就接着投，不用等到 ₱149.00。不改订单金额，已经收的点击不变 | `TestR14TgDayGoesOnByTheBidsShown` |
 
 ---
@@ -3340,6 +3341,22 @@ PS-S13 的店（马卡蒂 CBD 配送费 49.00，不设税、服务费、包装�
 - N 同一次送失败再点一下：不再付
 - **N 跨天**（昨天交出、今天带回）：昨天的钱箱先是 300 − 90 = **+210.00**；带回后订单变回未付，那 300.00 从昨天拿掉（PS6 原来就这样），昨天 = **−90.00**；今天只有再付的 **−60.00**；两天合计 −150.00
 - 修之前 N 合计只记 −90.00，钱箱少 60.00 找不到原因
+
+### PS-S22 派给骑手就到右栏，钱不动（`TestPricingCheckSamples`、真库测试 `TestPricingSamplePSS22_GivenGoesRight`，规则 PS1；docs/RIDER_VERIFY_DESIGN.md，brian 2026-12-29）
+
+PS-S13 的店（马卡蒂 CBD 配送费 49.00，不设税、服务费、包装费，没有活动；现金表没核对，不凑整、不推算零钱）。F 251.00、B 207.00。
+
+- E、G：F，251 + 49 = **300.00** 货到付款；H：B，207 + 49 = **256.00** GCash 付清，门口要收 0
+
+| 步骤 | 中栏门口要收 | 右栏门口要收 | 订单 | 营业额、柜台现金、钱箱应有 | Jun 手里 |
+|---|---|---|---|---|---|
+| 三单都打包好，没派 | 300 + 300 + 0 = **600.00** | **0** | E、G 未付 | 不变 | 0 |
+| E、H 派给 Jun，等他输后 3 位 | G **300.00** | E 300 + H 0 = **300.00** | E 未付，等出发 | **不变** | 0 |
+| Jun 输对 E 的后 3 位，E 出发 | **300.00** | **300.00** | E 未付，配送中 | **不变** | 0 |
+| E 撤回出发（还在 Jun 名下） | **300.00** | **300.00** | E 未付 | 不变 | 0 |
+| E 撤回派单 | E 300 + G 300 = **600.00** | H **0** | E 未付 | 不变 | 0 |
+| 关掉“出发前核对订单号”，E 再派给 Jun | **300.00** | **300.00** | E 未付，派单就是配送中 | 不变 | 0 |
+| Jun 送达 E，收 **300.00** | **300.00** | H **0** | E 已付现金 300.00 | 营业额 **+300.00**；柜台现金、钱箱应有不变（还在骑手手里，P3） | **300.00** |
 
 ### S75 堂食店铺原因退货留下的满减，加单时不少（`TestPricingCheckSamples`、真库测试 `TestPricingSampleS75_TableKeptPromotionAddRound`，规则 D7c；brian 2026-12-22 定，审查 21f1e0c B01-1）
 

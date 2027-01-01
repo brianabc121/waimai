@@ -309,7 +309,8 @@ func TestHQPieceNotOfASemiMadeAsUsed(t *testing.T) {
 	c := newChain(t)
 	boss := c.scope(t, c.boss)
 	sys := app.Actor{Type: "system"}
-	_, err := a.SaveInventorySettings(ctx, c.branchID, app.InventorySettings{Enabled: true}, sys)
+	switchStock(t, c.branchID, true)
+	_, err := a.SaveInventorySettings(ctx, c.branchID, app.InventorySettings{}, sys)
 	noErr(t, err)
 	rice, err := a.SaveStockItem(ctx, c.branchID, 0, app.StockItemInput{Class: "raw", Name: "hq-米", Unit: "g"}, sys)
 	noErr(t, err)

@@ -156,7 +156,7 @@ func storeSettingVals(ctx context.Context, q Querier, branchID int64) (map[strin
 	// the assistant's switch as its page shows it: on, at once, until the store saves it
 	err := q.QueryRow(ctx, `SELECT b.tax_rate_bp, b.tax_inclusive, b.service_charge_bp, b.packaging_fee, b.min_order_amount,
 			b.accept_timeout_minutes, b.addon_confirm_minutes, b.prep_minutes, b.cook_target_minutes, b.kitchen_slow_minutes,
-			b.open_time, b.close_time, b.pay_settings, COALESCE(a.enabled, true), COALESCE(a.mode, 'instant'), b.handoff_check
+			b.open_time, b.close_time, b.pay_settings, COALESCE(a.enabled, true), COALESCE(a.mode, 'instant'), feature_on(b.id, 'handoff_check')
 		FROM branches b LEFT JOIN assist_settings a ON a.branch_id = b.id WHERE b.id=$1`, branchID).Scan(&tax, &incl, &service,
 		&pack, &minOrder, &accept, &addon, &prep, &cook, &slow, &open, &close, &raw, &assistOn, &assistWhen, &handoffCheck)
 	if isNoRows(err) {
@@ -230,7 +230,17 @@ func writeStoreSetting(ctx context.Context, tx pgx.Tx, branchID int64, key, mode
 		raw, _ := json.Marshal(PaySettings{Cash: v.Cash, Card: v.Card, Off: off})
 		sql, args = `pay_settings=$2`, []any{raw}
 	case "handoff_check":
-		sql, args = `handoff_check=$2`, []any{*v.On}
+		// a feature of the store (docs/MERCHANT_FEATURES_DESIGN.md F7) that
+		// the hand-down locks; a store that has no delivery of its own keeps
+		// it as said, unseen
+		on, err := featureOn(ctx, tx, branchID, key)
+		if err != nil || on == *v.On {
+			return err
+		}
+		if err := writeFeature(ctx, tx, branchID, key, *v.On, actor.ID, "hq"); err != nil {
+			return err
+		}
+		return tellHandoffRiders(ctx, tx, branchID)
 	case "assist":
 		// the store's own assistant settings keep the rest (name, greeting, ...)
 		_, err := tx.Exec(ctx, `INSERT INTO assist_settings (branch_id, enabled, mode) VALUES ($1,$2,$3)
@@ -240,13 +250,8 @@ func writeStoreSetting(ctx context.Context, tx pgx.Tx, branchID int64, key, mode
 	default:
 		return fmt.Errorf("no such setting %q", key)
 	}
-	if _, err := tx.Exec(ctx, `UPDATE branches SET `+sql+` WHERE id=$1`, append([]any{branchID}, args...)...); err != nil {
-		return err
-	}
-	if key == "handoff_check" {
-		return tellHandoffRiders(ctx, tx, branchID)
-	}
-	return nil
+	_, err := tx.Exec(ctx, `UPDATE branches SET `+sql+` WHERE id=$1`, append([]any{branchID}, args...)...)
+	return err
 }
 
 // hqTmpl is one setting of the template, or of a hand-down's snapshot.

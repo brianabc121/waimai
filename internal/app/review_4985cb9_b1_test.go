@@ -228,10 +228,11 @@ func TestReview4985SettingsAtOnce(t *testing.T) {
 		t.Helper()
 		var n int
 		noErr(t, a.DB.QueryRow(ctx, `SELECT count(*) FROM audit_logs WHERE branch_id=$1
-			AND action IN ('dispatch.handoff_check', 'dispatch.trip_max', 'dispatch.busy_minutes')`, s.branchID).Scan(&n))
+			AND action IN ('dispatch.fail_minutes', 'dispatch.trip_max', 'dispatch.busy_minutes')`, s.branchID).Scan(&n))
 		return n
 	}
-	err := a.SetDispatchSettings(ctx, s.branchID, app.DispatchSettingsInput{HandoffCheck: boolp(false), TripMax: intp(50)}, s.staff)
+	// (the ticket's check was a fourth, a feature now: docs/MERCHANT_FEATURES_DESIGN.md F7)
+	err := a.SetDispatchSettings(ctx, s.branchID, app.DispatchSettingsInput{FailWait: intp(20), TripMax: intp(50)}, s.staff)
 	wantCode(t, err, "VALIDATION")
 	err = a.SetDispatchSettings(ctx, s.branchID, app.DispatchSettingsInput{TripMax: intp(4), BusyMinutes: []int{30, 0, 10, 20}}, s.staff)
 	wantCode(t, err, "VALIDATION")
@@ -239,17 +240,17 @@ func TestReview4985SettingsAtOnce(t *testing.T) {
 	wantCode(t, err, "VALIDATION")
 	b, err := a.Dispatch(ctx, s.branchID)
 	noErr(t, err)
-	if !b.HandoffCheck || b.TripMax != app.TripMaxDefault || b.Busy.Minutes[0] != -15 || audits() != 0 {
-		t.Fatalf("refused, yet written: check %v, trip %d, busy %v, %d audits", b.HandoffCheck, b.TripMax, b.Busy.Minutes, audits())
+	if b.FailWait == 20 || b.TripMax != app.TripMaxDefault || b.Busy.Minutes[0] != -15 || audits() != 0 {
+		t.Fatalf("refused, yet written: wait %d, trip %d, busy %v, %d audits", b.FailWait, b.TripMax, b.Busy.Minutes, audits())
 	}
 	// all three right: all three written
-	err = a.SetDispatchSettings(ctx, s.branchID, app.DispatchSettingsInput{HandoffCheck: boolp(false), TripMax: intp(4),
+	err = a.SetDispatchSettings(ctx, s.branchID, app.DispatchSettingsInput{FailWait: intp(20), TripMax: intp(4),
 		BusyMinutes: []int{-10, 0, 20, 40}}, s.staff)
 	noErr(t, err)
 	b, err = a.Dispatch(ctx, s.branchID)
 	noErr(t, err)
-	if b.HandoffCheck || b.TripMax != 4 || b.Busy.Minutes[3] != 40 || audits() != 3 {
-		t.Fatalf("written: check %v, trip %d, busy %v, %d audits", b.HandoffCheck, b.TripMax, b.Busy.Minutes, audits())
+	if b.FailWait != 20 || b.TripMax != 4 || b.Busy.Minutes[3] != 40 || audits() != 3 {
+		t.Fatalf("written: wait %d, trip %d, busy %v, %d audits", b.FailWait, b.TripMax, b.Busy.Minutes, audits())
 	}
 }
 

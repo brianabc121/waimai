@@ -178,7 +178,8 @@ func (a *App) pushRiderMany(ctx context.Context, tx pgx.Tx, riderID int64, nos [
 // changed. The rider is given the order's change from the drawer (change
 // typed by the desk with the due it showed, or worked out, PS8); a rider it
 // is taken from hands theirs back (PS9). push: the rider hears about this
-// one order on the phone (a batch tells them once for all).
+// one order on the phone (a batch tells them once for all). At a store that
+// does not check the ticket the order leaves with it (departUnchecked).
 func (a *App) assignTx(ctx context.Context, tx pgx.Tx, o *lockedOrder, riderID int64, change, due *int64, actor Actor, push bool) (bool, error) {
 	if err := notDineIn(o); err != nil {
 		return false, err
@@ -281,6 +282,9 @@ func (a *App) assignTx(ctx context.Context, tx pgx.Tx, o *lockedOrder, riderID i
 		}
 	}
 	if err := a.pushRider(ctx, tx, prev, o.ID, "reassigned"); err != nil {
+		return false, err
+	}
+	if err := a.departUnchecked(ctx, tx, o, actor); err != nil {
 		return false, err
 	}
 	return true, notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: o.ID, RiderIDs: riders})
@@ -795,8 +799,9 @@ type DispatchBoard struct {
 	Stopped      []StoppedTry `json:"stopped"`
 	StoppedToday int          `json:"stopped_today"`
 	// DueMid and DueRight: what is to be collected at the door of the
-	// orders waiting for a rider and of those on the road, added up here
-	// (PS1): the page adds up no money.
+	// orders nobody has yet and of those given to a rider, waiting for them
+	// to type the digits or on the road (docs/RIDER_VERIFY_DESIGN.md §6),
+	// added up here (PS1): the page adds up no money.
 	DueMid   int64 `json:"due_mid"`
 	DueRight int64 `json:"due_right"`
 	// Couriers: the outside couriers on the way, by order (PS5); Near: the
@@ -907,6 +912,11 @@ func (a *App) Dispatch(ctx context.Context, branchID int64) (*DispatchBoard, err
 	for _, o := range orders {
 		switch o.FulfillmentStatus {
 		case "awaiting_handoff", "delivery_failed", "awaiting_pickup":
+			// given to a rider it stands under them, typed or not
+			if o.FulfillmentStatus == "awaiting_handoff" && o.Delivery != nil && o.Delivery.Status == "assigned" {
+				b.DueRight += boardDue(o)
+				continue
+			}
 			b.DueMid += boardDue(o)
 		case "out_for_delivery", "arrived":
 			b.DueRight += boardDue(o)
@@ -977,7 +987,7 @@ func (a *App) Dispatch(ctx context.Context, branchID int64) (*DispatchBoard, err
 	if b.Troubles, err = branchTroubles(ctx, a.DB, branchID); err != nil {
 		return nil, err
 	}
-	err = a.DB.QueryRow(ctx, `SELECT br.trip_max_orders, br.handoff_check, br.fail_wait_minutes, br.fail_remind_minutes, br.swap_remind_minutes,
+	err = a.DB.QueryRow(ctx, `SELECT br.trip_max_orders, feature_on(br.id, 'handoff_check'), br.fail_wait_minutes, br.fail_remind_minutes, br.swap_remind_minutes,
 			(SELECT count(*) FROM orders o WHERE o.branch_id = br.id AND o.acceptance_status = 'pending'
 				AND o.kind = 'goods' AND o.service_type <> 'dine_in' AND NOT `+runWaitingSQL+`)::int,
 			(SELECT count(*) FROM orders o WHERE o.branch_id = br.id AND `+deliveredWhere+`
@@ -1034,13 +1044,11 @@ func setTripMaxTx(ctx context.Context, tx pgx.Tx, branchID int64, n int, actor A
 
 // DispatchSettingsInput is the owner's settings of the dispatch desk, any
 // of them: the most orders a trip holds before the desk warns (Q6), what
-// each level of busy adds (Q14), whether the ticket is checked.
+// each level of busy adds (Q14). Whether the ticket is checked is a feature,
+// switched on the 进阶功能 page only (F7 of docs/MERCHANT_FEATURES_DESIGN.md).
 type DispatchSettingsInput struct {
 	TripMax     *int  `json:"trip_max"`
 	BusyMinutes []int `json:"busy_minutes"`
-	// HandoffCheck: the ticket is checked before a delivery leaves
-	// (docs/HANDOFF_CHECK_DESIGN.md Q2).
-	HandoffCheck *bool `json:"handoff_check"`
 	// FailWait and FailRemind: the wait at the door, 3–30 minutes, and the
 	// reminder of a failed delivery, 5–60 (docs/DELIVERY_FAIL_DESIGN.md §6).
 	FailWait   *int `json:"fail_wait"`
@@ -1054,8 +1062,8 @@ type DispatchSettingsInput struct {
 // checked before any is written, so a refusal leaves every one as it was
 // (review 4985cb9 C-2).
 func (a *App) SetDispatchSettings(ctx context.Context, branchID int64, in DispatchSettingsInput, actor Actor) error {
-	if in.TripMax == nil && in.BusyMinutes == nil && in.HandoffCheck == nil && in.FailWait == nil && in.FailRemind == nil && in.SwapRemind == nil {
-		return ErrValidation("say trip_max, busy_minutes, handoff_check, fail_wait, fail_remind or swap_remind")
+	if in.TripMax == nil && in.BusyMinutes == nil && in.FailWait == nil && in.FailRemind == nil && in.SwapRemind == nil {
+		return ErrValidation("say trip_max, busy_minutes, fail_wait, fail_remind or swap_remind")
 	}
 	if n := in.SwapRemind; n != nil && (*n < SwapRemindMin || *n > SwapRemindMax) {
 		return ErrValidation(fmt.Sprintf("remind every %d to %d minutes", SwapRemindMin, SwapRemindMax))
@@ -1076,11 +1084,6 @@ func (a *App) SetDispatchSettings(ctx context.Context, branchID int64, in Dispat
 	return a.inTx(ctx, func(tx pgx.Tx) error {
 		if in.TripMax != nil {
 			if err := setTripMaxTx(ctx, tx, branchID, *in.TripMax, actor); err != nil {
-				return err
-			}
-		}
-		if in.HandoffCheck != nil {
-			if err := setHandoffCheckTx(ctx, tx, branchID, *in.HandoffCheck, actor); err != nil {
 				return err
 			}
 		}

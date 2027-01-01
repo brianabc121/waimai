@@ -151,6 +151,20 @@ func (s *Server) ForgetOpenKey(keyID int64) {
 	}
 }
 
+// ForgetOpenStore drops what this process remembers of the keys that reach
+// a store, after one of its features was switched
+// (docs/MERCHANT_FEATURES_DESIGN.md GJ8); another process follows within
+// openCallerTTL.
+func (s *Server) ForgetOpenStore(branchID int64) {
+	s.open.mu.Lock()
+	defer s.open.mu.Unlock()
+	for h, c := range s.open.callers {
+		if c.caller == nil || c.caller.User == nil || c.caller.User.RoleIn(branchID) != "" {
+			delete(s.open.callers, h)
+		}
+	}
+}
+
 // limitTable is the rules, read again when older than a minute.
 func (s *Server) limitTable(ctx context.Context) *app.OpenLimitTable {
 	t := s.open.limits.Load()

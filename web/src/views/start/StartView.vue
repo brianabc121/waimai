@@ -18,7 +18,8 @@ import { newTryLink, openStore, prep, restoreStore } from '../../prep'
 import { get, post } from '../../api'
 import { rateText } from '../../fees'
 import '../mapStrings'
-import { can, session } from '../../session'
+import { can, currentRole, session } from '../../session'
+import '../../officeNav'
 import { storeURL } from '../../site'
 import { tryLink } from '../../tryMode'
 
@@ -64,6 +65,8 @@ const phoneMap = window.matchMedia('(max-width: 767px)').matches
 const drawElsewhere = computed(() => phoneMap && !pinOnly.value && !ho.value)
 const kind = computed(() => ({ hireOnly: ho.value, homesOnly: hm.value, services: svc.value, parcels: pcl.value, pinOnly: pinOnly.value || phoneMap }))
 const go = (key: string, again = false) => stepLink(key, again, kind.value)
+// 进阶功能 (docs/MERCHANT_FEATURES_DESIGN.md GJ14): a line to look at them, not a step
+const feats = computed(() => currentRole()?.features ?? null)
 const moreName = (s: GuideStep) => s.key === 'tables' ? t('og.s.tables_more') : t('og.s.' + s.key)
 const left = computed(() => info.value ? info.value.steps.filter(s => (s.required || ho.value) && !s.done).length : 0)
 const pct = computed(() => info.value ? Math.round(info.value.done / info.value.total * 100) : 0)
@@ -205,6 +208,8 @@ async function poster() {
             <button v-if="canShare" class="btn" @click="share">{{ t('og.share') }}</button>
           </div>
           <p class="small muted" style="margin:0">{{ t('og.wechat_hint') }}</p>
+          <p v-if="feats" class="small muted" style="margin:0" data-testid="start-features-later">{{ t('gj.guide.later') }}
+            <router-link to="/merchant/features">{{ t('gj.nav') }} ›</router-link></p>
           <p v-if="linkFee" class="small" style="margin:0" data-testid="start-link-fee">{{ linkFee }}
             <router-link v-if="can('bills')" to="/merchant/fees">{{ t('fw.nav') }} ›</router-link></p>
         </div>
@@ -292,7 +297,7 @@ async function poster() {
       </section>
 
       <!-- the next things worth doing -->
-      <section v-if="info.more.length" class="ox-panel" data-testid="start-more">
+      <section v-if="info.more.length || feats" class="ox-panel" data-testid="start-more">
         <div class="ox-panel-h"><h2>{{ t('og.more') }}</h2><span class="muted small">{{ t('og.more_hint') }}</span></div>
         <div v-for="s in info.more" :key="s.key" class="st-more" :class="{ done: s.done }" :data-step="s.key">
           <span class="st-dot small">{{ s.done ? '✓' : '·' }}</span>
@@ -302,6 +307,12 @@ async function poster() {
             <button v-if="s.confirm && !s.done" class="btn small" :disabled="busy" :data-testid="'start-confirm-' + s.key" @click="confirm(s)">{{ t('og.confirm') }}</button>
             <router-link v-if="stepLink(s.key)" class="btn small" :to="stepLink(s.key)!">{{ t('og.go') }}</router-link>
           </div>
+        </div>
+        <div v-if="feats" class="st-more" data-step="features">
+          <span class="st-dot small">＋</span>
+          <div class="grow st-more-text"><b>{{ t('gj.guide.look') }}</b>
+            <div class="small muted">{{ t('gj.guide.look_w', { n: feats.on, m: feats.total }) }}</div></div>
+          <router-link class="btn small" to="/merchant/features" data-testid="start-features">{{ t('og.go') }}</router-link>
         </div>
       </section>
     </template>

@@ -380,7 +380,8 @@ func TestStockSampleKCS18_ServiceCancelGivesBack(t *testing.T) {
 	s := newHairShop(t)
 	ctx, a := context.Background(), testApp
 	sys := app.Actor{Type: "system"}
-	_, err := a.SaveInventorySettings(ctx, s.branchID, app.InventorySettings{Enabled: true, LeftHint: 5}, sys)
+	switchStock(t, s.branchID, true)
+	_, err := a.SaveInventorySettings(ctx, s.branchID, app.InventorySettings{LeftHint: 5}, sys)
 	noErr(t, err)
 	on := true
 	bottle, err := a.SaveStockItem(ctx, s.branchID, 0, app.StockItemInput{Class: "product", Name: "洗发水", Unit: "pc", Stop: &on}, sys)

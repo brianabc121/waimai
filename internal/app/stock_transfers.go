@@ -169,8 +169,7 @@ func qtyWords(v int64, unit string) string {
 // otherStores are the merchant's other stores, with whether stock is on.
 func otherStores(ctx context.Context, q Querier, branchID int64) ([]StockStore, error) {
 	out := []StockStore{}
-	err := rowsEach(ctx, q, `SELECT b.id, b.name, COALESCE(i.enabled, false), b.currency FROM branches b
-		LEFT JOIN inventory_settings i ON i.branch_id = b.id
+	err := rowsEach(ctx, q, `SELECT b.id, b.name, feature_on(b.id, 'stock'), b.currency FROM branches b
 		WHERE b.merchant_id = (SELECT merchant_id FROM branches WHERE id=$1) AND b.id <> $1 AND b.deleted_at IS NULL
 		ORDER BY b.id`, []any{branchID}, func(r pgx.Rows) error {
 		var s StockStore

@@ -343,6 +343,17 @@ func allowed(c *gin.Context, branchID int64, perms []string) bool {
 var viewReads = map[string]bool{"POST " + bo + "customer-balance": true}
 
 func permError(c *gin.Context, branchID int64, perms []string) error {
+	if err := roleError(c, branchID, perms); err != nil {
+		return err
+	}
+	// a write of a feature the store has off (docs/MERCHANT_FEATURES_DESIGN.md
+	// GJ8), told only to one who may make it
+	return featureHeld(c, currentUser(c), branchID)
+}
+
+// roleError is permError's part of who may: the person's role and posts in
+// the store, the platform's view, a merchant that owes the platform.
+func roleError(c *gin.Context, branchID int64, perms []string) error {
 	u := currentUser(c)
 	role := u.RoleIn(branchID)
 	if role == "" && u.PlatformView() {
@@ -529,6 +540,10 @@ func (s *Server) requireUser(c *gin.Context) {
 	}
 	c.Set("user", u)
 	if !s.feeGate(c) {
+		return
+	}
+	if err := workFeatureHeld(c, u); err != nil {
+		fail(c, err)
 		return
 	}
 	if writes(c) {
@@ -930,6 +945,7 @@ func (s *Server) Router() *gin.Engine {
 	s.viewLogRoutes(admin)
 	s.parcelToolRoutes(auth)
 	s.permRoutes(auth)
+	s.featureRoutes(auth)
 	s.hqRoutes(auth)
 	s.trainingRoutes(auth)
 	s.trainingPlatformRoutes(auth, admin)

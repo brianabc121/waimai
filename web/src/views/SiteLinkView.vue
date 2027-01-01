@@ -10,8 +10,10 @@ import { del, get, post } from '../api'
 import { rateText } from '../fees'
 import { extend, intlTag, t } from '../i18n'
 import '../officeStrings'
-import { can, currentRole, session } from '../session'
+import { can, currentRole, isOwner, session } from '../session'
 import { site, storeURL } from '../site'
+import { featureLink, featureOn } from '../features'
+import { featureName } from '../officeNav'
 
 const SiteSEO = defineAsyncComponent(() => import('./SiteSEO.vue'))
 
@@ -62,6 +64,7 @@ const bid = session.branchId!
 // the tab is in the address, so the start page can link to "search engines"
 const route = useRoute(), router = useRouter()
 const tab = ref<'link' | 'seo'>(route.query.tab === 'seo' ? 'seo' : 'link')
+const domains = computed(() => featureOn('site_link'))
 watch(tab, v => { void router.replace({ query: { ...route.query, tab: v === 'seo' ? 'seo' : undefined } }) })
 const base = `/merchant/branches/${bid}`
 const links = ref<Links | null>(null)
@@ -114,10 +117,11 @@ const stClass = (s: string) => s === 'active' ? 'ok' : s === 'failed' || s === '
 
 <template>
   <div class="page ox-page stack" data-testid="site-link">
-    <nav class="ox-tabs" data-testid="sl-tabs">
+    <!-- own domains and the search engines are 进阶功能 F32; the link and its QR code are basic (docs/MERCHANT_FEATURES_DESIGN.md §4.7) -->
+    <nav v-if="domains" class="ox-tabs" data-testid="sl-tabs">
       <button v-for="x in (['link', 'seo'] as const)" :key="x" type="button" :class="{ on: tab === x }" :data-testid="'sl-tab-' + x" @click="tab = x">{{ t('sl.tab.' + x) }}</button>
     </nav>
-    <SiteSEO v-if="tab === 'seo'" />
+    <SiteSEO v-if="tab === 'seo' && domains" />
     <template v-else>
     <div class="ox-panel stack">
       <div class="ox-panel-h" style="margin:0"><h2>{{ t('sl.url') }}</h2></div>
@@ -139,6 +143,7 @@ const stClass = (s: string) => s === 'active' ? 'ok' : s === 'failed' || s === '
       </div>
     </div>
 
+    <template v-if="domains">
     <div class="grid2">
       <form class="ox-panel stack" data-testid="sl-own" @submit.prevent="addOwn">
         <h2 style="margin:0">{{ t('sl.own') }}</h2>
@@ -173,6 +178,9 @@ const stClass = (s: string) => s === 'active' ? 'ok' : s === 'failed' || s === '
         <button class="btn small" @click="remove(d)">{{ d.kind === 'buy' && d.status !== 'active' ? t('sl.withdraw') : t('sl.remove') }}</button>
       </div>
     </div>
+    </template>
+    <p v-else class="muted small" data-testid="sl-domains-off">{{ t('gj.page_off', { name: featureName('site_link') }) }}
+      <router-link v-if="isOwner()" :to="featureLink('site_link')">{{ t('gj.page_open') }} ›</router-link></p>
     </template>
   </div>
 </template>

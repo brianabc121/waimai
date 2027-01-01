@@ -383,13 +383,14 @@ func (a *App) Signup(ctx context.Context, in SignupInput, verifiedPhone, ip stri
 		}
 		// The store's defaults (§5.5): open 10:00 to 22:00, no tax, service
 		// charge, packaging fee or minimum, no texts to customers, and not
-		// open to customers yet.
+		// open to customers yet; the basic back office, its owner turns on
+		// more on the 进阶功能 page (docs/MERCHANT_FEATURES_DESIGN.md GJ1).
 		if err := tx.QueryRow(ctx, `INSERT INTO branches (merchant_id, slug, name, timezone, currency, address, phone,
 			tax_rate_bp, tax_inclusive, service_charge_bp, packaging_fee, min_order_amount, open_time, close_time,
 			delivery_enabled, pickup_enabled, notify_sms, lat, lng, country_code, country, province, city, district, postal_code,
-			menu_lang, store_code, store_no, business_type, service_modes, opened_at, try_nonce)
+			menu_lang, store_code, store_no, business_type, service_modes, opened_at, try_nonce, features_basic)
 			VALUES ($1,$2,$3,$4,$5,$6,'', 0, true, 0, 0, 0, '10:00', '22:00', $7, $8, false, $9, $10, $11, $12, $13, $14, $15, $16,
-			$17, $18, $19, $20, $21, NULL, $22) RETURNING id`,
+			$17, $18, $19, $20, $21, NULL, $22, true) RETURNING id`,
 			merchantID, slug, in.StoreName, tz, cur, address, has("delivery"), has("pickup"), p.Lat, p.Lng,
 			p.CountryCode, p.Country, p.Province, p.City, p.District, p.PostalCode, in.Lang, code, storeNo,
 			in.BusinessType, in.Modes, randomBytes(16)).Scan(&out.BranchID); err != nil {

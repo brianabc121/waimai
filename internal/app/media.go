@@ -189,9 +189,11 @@ func scanMedia(row pgx.Row) (*Media, error) {
 	return &m, nil
 }
 
+// listMedia: activeOnly, what guests see, which a store with 店铺装修 off
+// shows none of (F31 of docs/MERCHANT_FEATURES_DESIGN.md).
 func listMedia(ctx context.Context, q Querier, branchID int64, activeOnly bool) ([]Media, error) {
-	rows, err := q.Query(ctx, `SELECT `+mediaCols+` FROM store_media WHERE branch_id=$1 AND purpose='carousel' AND (active OR NOT $2)
-		ORDER BY sort, id`, branchID, activeOnly)
+	rows, err := q.Query(ctx, `SELECT `+mediaCols+` FROM store_media WHERE branch_id=$1 AND purpose='carousel'
+		AND (NOT $2 OR active AND feature_on($1, 'decor')) ORDER BY sort, id`, branchID, activeOnly)
 	if err != nil {
 		return nil, err
 	}

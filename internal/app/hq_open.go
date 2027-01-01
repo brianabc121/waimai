@@ -534,16 +534,23 @@ func (a *App) HQCopyPreview(ctx context.Context, s *HQScope, branchID int64) (*H
 // be kept as a balance are on the payments page like the ways to pay
 // (review d70f746 B01…B03-10).
 const storeSettings = `tax_rate_bp, tax_inclusive, service_charge_bp, packaging_fee, min_order_amount, accept_timeout_minutes,
-	open_time, close_time, scheduling_enabled, prep_minutes, zone_mode, zone_tolerance_m, kitchen_slow_minutes, detour_percent,
-	detour_meters, notice, intro, baskets_enabled, contact_fields, tagline, chat_enabled, chat_auto_reply_on, chat_auto_reply,
+	open_time, close_time, prep_minutes, zone_mode, zone_tolerance_m, kitchen_slow_minutes, detour_percent,
+	detour_meters, notice, intro, contact_fields, tagline, chat_enabled, chat_auto_reply_on, chat_auto_reply,
 	menu_langs_off, dine_presets, addon_confirm_minutes, cook_target_minutes, pay_settings, discount_reasons, queue_settings,
-	day_reset_time, credit_approve_over, credit_daily_limit, topup_approve_over, work_shifts_on, meet_spot, chat_reply_time,
+	day_reset_time, credit_approve_over, credit_daily_limit, topup_approve_over, work_shifts_on, chat_reply_time,
 	staff_langs, features, booking_settings, service_fee_on_service, pack_approve_over, parcel_settings, notify_sms,
 	day_reset_next, day_reset_from, cash_rounding, change_credit`
 
 func copyStoreSettings(ctx context.Context, tx pgx.Tx, from, to int64) error {
-	_, err := tx.Exec(ctx, `UPDATE branches n SET (`+storeSettings+`) = (SELECT `+storeSettings+` FROM branches s WHERE s.id=$1)
-		WHERE n.id=$2`, from, to)
+	if _, err := tx.Exec(ctx, `UPDATE branches n SET (`+storeSettings+`) = (SELECT `+storeSettings+` FROM branches s WHERE s.id=$1)
+		WHERE n.id=$2`, from, to); err != nil {
+		return err
+	}
+	// and the switches of its page that are features now (预约单, 分购物篮,
+	// 见面点: docs/MERCHANT_FEATURES_DESIGN.md GJ21)
+	_, err := tx.Exec(ctx, `INSERT INTO branch_features (branch_id, feature, enabled, source)
+		SELECT $2, k, feature_on($1, k), 'system' FROM unnest(ARRAY['scheduled', 'baskets', 'meet_spot']) k
+		ON CONFLICT (branch_id, feature) DO UPDATE SET enabled = EXCLUDED.enabled, changed_at = now(), source = 'system'`, from, to)
 	return err
 }
 

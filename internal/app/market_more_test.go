@@ -39,9 +39,9 @@ func TestMarketMeetSpots(t *testing.T) {
 	far := newStore(t, false)
 	_, err = testApp.DB.Exec(ctx, `UPDATE branches SET lat=NULL, lng=NULL WHERE id=$1`, far.branchID)
 	noErr(t, err)
-	wantCode(t, testApp.SetMeetSpot(ctx, far.branchID, true), "MEET_SPOT_NO_PLACE")
+	wantCode(t, meetSpot(t, far.branchID, true), "MEET_SPOT_NO_PLACE")
 
-	noErr(t, testApp.SetMeetSpot(ctx, m.s.branchID, true))
+	noErr(t, meetSpot(t, m.s.branchID, true))
 	b, err := testApp.BranchByID(ctx, m.s.branchID)
 	noErr(t, err)
 	if !b.MeetSpot {
@@ -80,7 +80,15 @@ func TestMarketMeetSpots(t *testing.T) {
 	// a store that is not a place to meet is not named
 	_, err = testApp.ProposeMeet(ctx, bob, st.ID, app.MeetIn{At: time.Now().Add(3 * time.Hour), Spot: far.branchID})
 	wantCode(t, err, "VALIDATION")
-	noErr(t, testApp.SetMeetSpot(ctx, m.s.branchID, false))
+	noErr(t, meetSpot(t, m.s.branchID, false))
+}
+
+// meetSpot turns 见面点 on or off, as the store's owner does on the 进阶功能
+// page (F30 of docs/MERCHANT_FEATURES_DESIGN.md)
+func meetSpot(t *testing.T, branchID int64, on bool) error {
+	t.Helper()
+	_, err := testApp.SetFeature(context.Background(), &app.User{}, branchID, "meet_spot", on)
+	return err
 }
 
 // Once it is sold to a buyer, each side reviews the other once, within 14 days.

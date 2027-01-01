@@ -146,8 +146,7 @@ func TestChecklistStockItems(t *testing.T) {
 	_, err = a.DoChecklistMark(ctx, worker, m["收货"].ID, app.CkMarkInput{}, time.Now())
 	wantCode(t, err, "STOCK_FIRST")
 	// a store without inventory: a tick
-	_, err = a.DB.Exec(ctx, `UPDATE inventory_settings SET enabled=false WHERE branch_id=$1`, s.branchID)
-	noErr(t, err)
+	setFeature(t, s.branchID, "stock", false)
 	if x := marks()["收货"]; x.Stock == nil || x.Stock.On {
 		t.Fatalf("off %+v", x.Stock)
 	}
@@ -156,6 +155,5 @@ func TestChecklistStockItems(t *testing.T) {
 	if x := marks()["收货"]; x.Status != "done" || x.Text != "" || x.Stock.DocID != nil {
 		t.Fatalf("a tick without stock %+v", x)
 	}
-	_, err = a.DB.Exec(ctx, `UPDATE inventory_settings SET enabled=true WHERE branch_id=$1`, s.branchID)
-	noErr(t, err)
+	setFeature(t, s.branchID, "stock", true)
 }

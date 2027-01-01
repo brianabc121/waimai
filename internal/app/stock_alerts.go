@@ -155,7 +155,7 @@ func (a *App) dailyUseAt(ctx context.Context, now time.Time) (int, error) {
 	}
 	var list []on
 	if err := rowsEach(ctx, a.DB, `SELECT s.branch_id, b.timezone, s.enabled_at, s.daily_on FROM inventory_settings s
-		JOIN branches b ON b.id = s.branch_id WHERE s.enabled ORDER BY s.branch_id`, nil, func(r pgx.Rows) error {
+		JOIN branches b ON b.id = s.branch_id WHERE s.branch_id IN `+stockStores+` ORDER BY s.branch_id`, nil, func(r pgx.Rows) error {
 		var x on
 		err := r.Scan(&x.branch, &x.tz, &x.since, &x.dailyOn)
 		list = append(list, x)
@@ -284,9 +284,8 @@ func (a *App) lowStockAt(ctx context.Context, now time.Time) (int, error) {
 	var order []int64
 	if err := rowsEach(ctx, a.DB, `SELECT l.branch_id, l.stock_item_id, s.name, b.timezone FROM stock_levels l
 		JOIN stock_items s ON s.id = l.stock_item_id
-		JOIN inventory_settings i ON i.branch_id = l.branch_id AND i.enabled
 		JOIN branches b ON b.id = l.branch_id
-		WHERE NOT s.archived AND NOT l.unused
+		WHERE l.branch_id IN `+stockStores+` AND NOT s.archived AND NOT l.unused
 			-- made as it is used, with no count of its own: never low (review 5b80f72 B06-14)
 			AND NOT (s.class = 'semi' AND s.semi_mode = 'expand')
 			AND ((l.alert_qty IS NOT NULL AND l.qty - l.held < l.alert_qty)
@@ -412,9 +411,8 @@ func (a *App) soldOutChangesAt(ctx context.Context, now time.Time) (int, error) 
 		on     bool
 	}
 	var branches []look
-	if err := rowsEach(ctx, a.DB, `SELECT b.id, COALESCE(i.enabled, false) FROM branches b
-		LEFT JOIN inventory_settings i ON i.branch_id = b.id
-		WHERE i.enabled OR EXISTS (SELECT 1 FROM stock_sold_out x WHERE x.branch_id = b.id) ORDER BY b.id`, nil,
+	if err := rowsEach(ctx, a.DB, `SELECT b.id, b.id IN `+stockStores+` FROM branches b
+		WHERE b.id IN `+stockStores+` OR EXISTS (SELECT 1 FROM stock_sold_out x WHERE x.branch_id = b.id) ORDER BY b.id`, nil,
 		func(r pgx.Rows) error {
 			var x look
 			err := r.Scan(&x.branch, &x.on)

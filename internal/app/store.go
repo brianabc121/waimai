@@ -130,6 +130,9 @@ type Branch struct {
 	BusyAdd int `json:"-"`
 	// tryNonce makes the link to try ordering while the store gets ready.
 	tryNonce []byte
+	// decor: 店铺装修 is on (F31 of docs/MERCHANT_FEATURES_DESIGN.md): off,
+	// guests see the default template and no promotional media
+	decor bool
 }
 
 // HireOnly says the merchant signed up only to hire (docs/OPEN_HIRING_DESIGN.md
@@ -228,13 +231,14 @@ func (b *Branch) checkSchedule(now, at time.Time) error {
 
 const branchCols = `id, merchant_id, slug, name, name_en, address, phone, phone_ext, timezone, currency, tax_rate_bp,
 	tax_inclusive, service_charge_bp, packaging_fee, min_order_amount, accept_timeout_minutes,
-	delivery_enabled, pickup_enabled, paused, open_time, close_time, notify_sms, scheduling_enabled, prep_minutes,
+	delivery_enabled, pickup_enabled, paused, open_time, close_time, notify_sms, feature_on(id, 'scheduled'), prep_minutes,
 	lat, lng, zone_mode, zone_tolerance_m, kitchen_slow_minutes, detour_percent, detour_meters,
-	notice, intro, baskets_enabled, country_code, country, province, city, district, postal_code, contact_fields,
+	notice, intro, feature_on(id, 'baskets'), country_code, country, province, city, district, postal_code, contact_fields,
 	menu_lang, menu_langs_off, addon_confirm_minutes, cook_target_minutes, (SELECT m.status = 'suspended' FROM merchants m WHERE m.id = branches.merchant_id),
-	store_code, day_reset_time, store_no, opened_at, business_type, service_modes, try_nonce, meet_spot,
+	store_code, day_reset_time, store_no, opened_at, business_type, service_modes, try_nonce, feature_on(id, 'meet_spot'),
 	booking_settings, service_fee_on_service, home_review, busy_minutes[busy_level + 1], COALESCE(day_reset_next, ''),
-	COALESCE(to_char(day_reset_from, 'YYYY-MM-DD'), ''), logo_url, cover_url, fee_locked(merchant_id) IS NOT NULL`
+	COALESCE(to_char(day_reset_from, 'YYYY-MM-DD'), ''), logo_url, cover_url, fee_locked(merchant_id) IS NOT NULL,
+	feature_on(id, 'decor')`
 
 func scanBranch(row interface{ Scan(...any) error }) (*Branch, error) {
 	var b Branch
@@ -245,7 +249,7 @@ func scanBranch(row interface{ Scan(...any) error }) (*Branch, error) {
 		&b.KitchenSlowMinutes, &b.DetourPercent, &b.DetourMeters, &b.Notice, &b.Intro, &b.BasketsEnabled,
 		&b.CountryCode, &b.Country, &b.Province, &b.City, &b.District, &b.PostalCode, &b.ContactFields, &b.MenuLang, &b.MenuLangsOff, &b.AddonConfirmMinutes, &b.CookTargetMinutes, &b.Suspended, &b.StoreCode, &b.DayResetTime, &b.StoreNo,
 		&b.OpenedAt, &b.BusinessType, &b.ServiceModes, &b.tryNonce, &b.MeetSpot, &b.BookingSettings, &b.ServiceFeeOnService, &b.HomeReview, &b.BusyAdd,
-		&b.DayResetNext, &b.DayResetFrom, &b.LogoURL, &b.CoverURL, &b.FeeLocked)
+		&b.DayResetNext, &b.DayResetFrom, &b.LogoURL, &b.CoverURL, &b.FeeLocked, &b.decor)
 	if err != nil {
 		if isNoRows(err) {
 			return nil, ErrNotFound
@@ -763,7 +767,7 @@ func (a *App) StorefrontFor(ctx context.Context, slug string, brandID int64, ser
 		return nil, err
 	}
 	ref := brand.Ref()
-	theme, err := a.StoreThemeFor(ctx, b.ID, &ref, "delivery")
+	theme, err := a.StoreThemeAt(ctx, b, &ref, "delivery")
 	if err != nil {
 		return nil, err
 	}

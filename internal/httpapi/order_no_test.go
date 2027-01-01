@@ -119,7 +119,7 @@ func TestCustomerRiderChatByOrderNo(t *testing.T) {
 	id, token := f.order(t, cust)
 	owner.want(200, "", "POST", fmt.Sprintf("/merchant/orders/%d/accept", id), map[string]any{"expected_version": 1})
 	o := packed(t, id)
-	owner.want(200, "", "POST", fmt.Sprintf("/merchant/orders/%d/assign-rider", id), map[string]any{"rider_id": f.riderID, "expected_version": o["version"]})
+	f.leaves(t, id)
 	no := o["order_no"].(string)
 	rider.want(200, "", "POST", fmt.Sprintf("/rider/chat/%d/messages", id), map[string]any{"kind": "text", "text": "到楼下了"})
 

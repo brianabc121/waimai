@@ -760,8 +760,7 @@ func loadMarks(ctx context.Context, q Querier, now time.Time, viewer int64, runs
 			m.unit, m.low, m.high, m.fixes, m.retest_min, m.skippable, m.skip_reasons, m.value, m.ok, m.abnormal, m.fix,
 			m.retest_of, m.redo_of, m.review, COALESCE(v.display_name, ''), m.review_at, m.review_note, m.flags, m.offline,
 			i.manual_id, i.manual_step, COALESCE(i.count_sheet, ''),
-			CASE WHEN m.method IN ('count', 'receive', 'template') THEN COALESCE((SELECT st.enabled FROM inventory_settings st
-				WHERE st.branch_id = r.branch_id), false) ELSE false END,
+			CASE WHEN m.method IN ('count', 'receive', 'template') THEN feature_on(r.branch_id, 'stock') ELSE false END,
 			CASE WHEN m.method = 'count' AND COALESCE(i.count_sheet, '') <> '' THEN (SELECT cs.id FROM count_sheets cs
 				WHERE cs.branch_id = r.branch_id AND cs.name = i.count_sheet AND NOT cs.archived ORDER BY cs.id LIMIT 1) END,
 			m.stock_doc_id, COALESCE(d.kind, ''), COALESCE(d.seq, 0), COALESCE(i.tpl_kind, ''), COALESCE(i.tpl_name, ''),

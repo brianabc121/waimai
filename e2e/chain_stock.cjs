@@ -82,7 +82,7 @@ const boss = await signIn(OWNER)
 await boss.waitForURL('**/login/pick**')
 const sT3 = `/merchant/branches/${t3}`
 const set = must(await api(boss, 'GET', `${sT3}/stock/settings`), 'T3 stock settings')
-must(await api(boss, 'PUT', `${sT3}/stock/settings`, { ...set, enabled: true }), 'T3 manages stock')
+must(await api(boss, 'POST', `${sT3}/features/stock`, { on: true }), 'T3 manages stock')
 const sid = {}
 for (const [k, name, cls, unit] of [['tea', '红茶叶', 'raw', 'g'], ['milk', '鲜奶', 'raw', 'ml'], ['pearl', '珍珠粒', 'raw', 'g'],
   ['lid', '杯盖', 'pack', 'pc']]) sid[k] = must(await api(boss, 'POST', `${sT3}/stock/items`, { class: cls, name, unit }), name).id

@@ -39,23 +39,6 @@ type MeetSpot struct {
 
 var errMeetSpotPlace = Err(http.StatusConflict, "MEET_SPOT_NO_PLACE", "set where the store is on the map first")
 
-// SetMeetSpot is the store's switch "做二手交易见面点": off by default, and
-// only for a store that is on the map.
-func (a *App) SetMeetSpot(ctx context.Context, branchID int64, on bool) error {
-	var placed bool
-	if err := a.DB.QueryRow(ctx, `SELECT lat IS NOT NULL AND lng IS NOT NULL FROM branches WHERE id=$1 AND deleted_at IS NULL`, branchID).Scan(&placed); err != nil {
-		if isNoRows(err) {
-			return ErrNotFound
-		}
-		return err
-	}
-	if on && !placed {
-		return errMeetSpotPlace
-	}
-	_, err := a.DB.Exec(ctx, `UPDATE branches SET meet_spot=$2 WHERE id=$1`, branchID, on)
-	return err
-}
-
 // meetSpotsNear are the open stores that are a place to meet within km of a
 // point, nearest first.
 func meetSpotsNear(ctx context.Context, q Querier, at LatLng, km float64, limit int) ([]MeetSpot, error) {
@@ -63,7 +46,9 @@ func meetSpotsNear(ctx context.Context, q Querier, at LatLng, km float64, limit 
 	dl := d / math.Max(math.Cos(at[0]*math.Pi/180), 0.1)
 	rows, err := q.Query(ctx, `SELECT b.id, b.name, b.address, b.slug, b.lat, b.lng FROM branches b
 		JOIN merchants m ON m.id = b.merchant_id AND m.status <> 'suspended'
-		WHERE b.meet_spot AND b.deleted_at IS NULL AND b.opened_at IS NOT NULL
+		-- 见面点 was off by default: only a store that turned it on has it (feature_on)
+		JOIN branch_features f ON f.branch_id = b.id AND f.feature = 'meet_spot' AND f.enabled
+		WHERE b.deleted_at IS NULL AND b.opened_at IS NOT NULL
 		  AND b.lat BETWEEN $1 AND $2 AND b.lng BETWEEN $3 AND $4`, at[0]-d, at[0]+d, at[1]-dl, at[1]+dl)
 	if err != nil {
 		return nil, err

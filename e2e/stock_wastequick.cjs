@@ -79,7 +79,7 @@ await login(owner, OWNER)
 await owner.waitForURL(u => !u.pathname.startsWith('/login'))
 // the write-off as a card: the cells, the amounts and the pin are the card's
 await owner.evaluate(() => { localStorage.setItem('kc.grid', 'cards'); for (const k of Object.keys(localStorage)) if (k.startsWith('kc.draft.')) localStorage.removeItem(k) })
-must(await api(owner, 'PUT', `${base}/stock/settings`, { enabled: true, left_hint: 5 }), 'stock on')
+must(await api(owner, 'POST', `${base}/features/stock`, { on: true }), 'stock on'); must(await api(owner, 'PUT', `${base}/stock/settings`, { left_hint: 5 }), 'stock on: settings')
 const ming = must(await api(owner, 'POST', `${base}/staff`, { username: MING, password: 'demo1234', display_name: '阿明', role: 'staff' }), '阿明')
 must(await api(owner, 'PATCH', `${base}/staff/${ming.id ?? ming.user_id}`, { stock_acts: ['view', 'receive', 'waste', 'count', 'make'] }), '阿明 does daily stock work')
 

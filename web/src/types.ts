@@ -359,8 +359,10 @@ export interface OrderCard {
 export interface Reorder { slug: string; service_type: 'delivery' | 'pickup'
   lines: { item_id: number; qty: number; option_ids: number[]; note: string; note_tag_ids?: number[]; basket: number }[]; missing: { name: string; name_en: string }[] }
 // what the rider's phone checks a ticket with (docs/HANDOFF_CHECK_DESIGN.md §5.1, §5.5): the order number
-// without its last 3 digits, a salt and hash of them for a phone without signal, checked, printed
-export interface RiderCheck { no_head: string; print: string; checked: boolean; printed: boolean }
+// without its last 3 digits, a salt and hash of them for a phone without signal, printed. An order that has it is
+// locked: the customer's details come once the digits are typed (docs/RIDER_VERIFY_DESIGN.md §3); until then about
+// how far it goes, to the half kilometre, and by when it was promised
+export interface RiderCheck { no_head: string; print: string; printed: boolean; distance_m?: number; promise?: string }
 // a customer's deliveries that failed through their fault in the last 30 days (docs/DELIVERY_FAIL_DESIGN.md §4.6)
 export interface FailRecord {
   n: number
@@ -800,7 +802,11 @@ export interface BranchRole { branch_id: number; branch_name: string; slug: stri
   // (docs/INVENTORY_FORM_DESIGN.md §12, Q15); paying cash suppliers from the drawer up to so much
   stock_daily?: boolean; stock_acts?: string[]; stock_pay_limit?: number
   // fee_lock: the store's merchant can only look for what it owes the platform (docs/PLATFORM_FEE_DESIGN.md §4.9)
-  fee_lock?: import('./feeBar').FeeLock }
+  fee_lock?: import('./feeBar').FeeLock
+  // the store's 进阶功能 (docs/MERCHANT_FEATURES_DESIGN.md §14, features.ts): off, the ones it has that are off;
+  // none, the ones this kind of store does not have; fresh, turned on in the last 7 days; none at all for one
+  // that only hires or lists homes (GJ20)
+  features?: { off: string[]; none: string[]; fresh: string[]; on: number; total: number } }
 // A brand of a store (docs/MULTI_BRAND_DESIGN.md).
 export interface BrandRef { id: number; name: string; code: string; color: string; is_main: boolean; dine_in: boolean; delivery: boolean; active: boolean }
 export interface Brand { id: number; branch_id: number; name: string; name_en: string; code: string; store_no: number; slug: string; dine_in: boolean; delivery: boolean; is_main: boolean; color: string; open_time: string; close_time: string; paused: boolean; mall_visible: boolean; status: 'active' | 'disabled'; sort: number; own_menu?: boolean; logo_url?: string; cover_url?: string; intro?: string; today?: { orders: number; total: number }
@@ -846,6 +852,8 @@ export interface RiderBarOrder {
   // courier: out with an outside courier; courier_booked: one written down and not here yet, called at assigned_at
   // (docs/COURIER_PICKUP_DESIGN.md §5.1); courier_rider: the rider as typed
   status: 'assigned' | 'picked_up' | 'arrived' | 'courier' | 'courier_booked'; courier?: string; courier_rider?: string; repacking: boolean
+  // theirs, waiting for the ticket's last 3 digits (docs/RIDER_VERIFY_DESIGN.md §6)
+  verify?: boolean
   assigned_at: string | null; seen_at: string | null; picked_up_at: string | null; arrived_at: string | null; promise: string | null
 }
 // GET /merchant/branches/:bid/riders?bar=1: the riders in turn and what the bar needs besides
@@ -853,6 +861,8 @@ export interface RiderBarData {
   riders: QueuedRider[]; couriers: RiderBarOrder[]; rota_kept: boolean; delivers: boolean
   // the store's time zone, for the times on the bar
   timezone?: string
+  // the store checks each ticket before an order leaves
+  handoff_check?: boolean
 }
 // The store's cash a rider holds at one store, on their own page (我的零钱 · 手里现金, LQ10): taken and not handed in
 // (in pending collections), the change float out, the two (held), and a float's gap still in their name (short).

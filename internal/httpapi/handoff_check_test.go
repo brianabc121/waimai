@@ -22,6 +22,19 @@ func checkedPickup(a *app.App, ctx context.Context, taskID, riderID int64) (*app
 	return a.RiderPickup(ctx, taskID, riderID)
 }
 
+// leaves has the store's rider set off with a packed order: from then on
+// they and the customer can write to each other (docs/RIDER_VERIFY_DESIGN.md §4).
+func (f *fixture) leaves(t *testing.T, orderID int64) {
+	t.Helper()
+	o, err := a.AssignRider(context.Background(), orderID, f.riderID, app.Actor{Type: "staff"})
+	if err == nil {
+		_, err = checkedPickup(a, context.Background(), o.Delivery.ID, f.riderID)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 // ticketTail is the last 3 digits of the order's number, as on its ticket.
 func ticketTail(a *app.App, ctx context.Context, orderID int64) string {
 	var no string
@@ -54,15 +67,16 @@ func TestHandoffCheckOverHTTP(t *testing.T) {
 	if b := desk.want(200, "", "GET", board, nil); b["handoff_check"] != true {
 		t.Fatalf("on for every store: %v", b["handoff_check"])
 	}
-	// the owner's, as the most a trip holds
-	desk.want(403, "FORBIDDEN", "PUT", board+"/settings", map[string]any{"handoff_check": false})
-	if r := owner.want(200, "", "PUT", board+"/settings", map[string]any{"handoff_check": false}); r["handoff_check"] != false {
-		t.Fatalf("turned off: %v", r)
-	}
+	// the owner's, on the 进阶功能 page (F7 of docs/MERCHANT_FEATURES_DESIGN.md)
+	feature := fmt.Sprintf("/merchant/branches/%d/features/handoff_check", f.branchID)
+	desk.want(403, "OWNER_ONLY", "POST", feature, map[string]any{"on": false})
+	owner.want(200, "", "POST", feature, map[string]any{"on": false})
 	if b := desk.want(200, "", "GET", board, nil); b["handoff_check"] != false {
 		t.Fatal("off on the board")
 	}
-	owner.want(200, "", "PUT", board+"/settings", map[string]any{"handoff_check": true})
+	// the dispatch settings no longer switch it
+	owner.want(422, "VALIDATION", "PUT", board+"/settings", map[string]any{"handoff_check": true})
+	owner.want(200, "", "POST", feature, map[string]any{"on": true})
 
 	id, _ := f.order(t, verifiedCustomer(t))
 	desk.want(200, "", "POST", fmt.Sprintf("/merchant/orders/%d/accept", id), map[string]any{})

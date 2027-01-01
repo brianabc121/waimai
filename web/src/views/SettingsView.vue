@@ -21,13 +21,15 @@ import './langsStrings'
 import PaySettingsCard from './checkout/PaySettingsCard.vue'
 import PayCodesCard from './runs/PayCodesCard.vue'
 import OrderNumberingCard from './OrderNumberingCard.vue'
-import MeetSpotCard from './MeetSpotCard.vue'
 import WorkShiftsCard from './WorkShiftsCard.vue'
 import '../workShifts'
 import PlatformsCard from './PlatformsCard.vue'
 import StoreFactsCard from './StoreFactsCard.vue'
 import StorePicturesCard from './StorePicturesCard.vue'
 import { fmtSetting } from '../hqSettings'
+import { featureOn } from '../features'
+import { storeShows } from '../help/reach'
+import '../stickers'
 import type { SettingKey, SettingValue, StoreHQSettings } from '../hqSettings'
 
 const bid = session.branchId!
@@ -39,8 +41,8 @@ const saved = ref(false)
 const texts = ref<InstanceType<typeof LangsCard> | null>(null)
 
 const s = reactive({ name: '', name_en: '', address: '', phone: '', phone_ext: '', tax: 12, tax_inclusive: true, service: 0, packaging: 0,
-  min_order: 0, accept_timeout_minutes: 10, addon_confirm_minutes: 5, cook_target_minutes: 15, delivery_enabled: true, pickup_enabled: true, paused: false, open_time: '00:00', close_time: '00:00', notify_sms: true, scheduling_enabled: false, prep_minutes: 30,
-  kitchen_slow_minutes: 15, detour_percent: 30, detour_km: 1, notice: '', intro: '', baskets_enabled: true, contact_fields: [] as string[] })
+  min_order: 0, accept_timeout_minutes: 10, addon_confirm_minutes: 5, cook_target_minutes: 15, delivery_enabled: true, pickup_enabled: true, paused: false, open_time: '00:00', close_time: '00:00', notify_sms: true, prep_minutes: 30,
+  kitchen_slow_minutes: 15, detour_percent: 30, detour_km: 1, notice: '', intro: '', contact_fields: [] as string[] })
 const st = reactive({ id: 0, name: '', name_en: '', active: true })
 
 // what the head office hands this store (docs/CHAIN_DESIGN.md §13): a
@@ -97,6 +99,8 @@ async function saveListing() {
   try { setListing(await put(`/merchant/branches/${bid}/mall`, ml)); mallSaved.value = true } catch (e) { mallError.value = (e as Error).message }
 }
 extend({
+  // 店铺链接's QR code and the rest of the page of the link (docs/MERCHANT_FEATURES_DESIGN.md GJ24)
+  'set.link_qr': ['二维码', 'QR code'],
   'mls.title': ['商城展示', 'Marketplace'], 'mls.hint': ['顾客在商城首页按自己的位置看到能送到的店。这里决定你的店在不在里面、显示什么。', 'Customers see the stores that deliver to them on the marketplace home page. Decide here whether yours is there and what it says.'],
   'mls.listed': ['在商城里展示', 'Show in the marketplace'], 'mls.listed_hint': ['关掉以后，顾客仍然可以用店铺链接直接下单', 'When off, customers can still order through the store link'],
   'mls.cats': ['店铺分类（最多选 2 个）', 'Categories (up to 2)'], 'mls.tagline': ['一句话介绍', 'Tagline'], 'mls.tagline_ph': ['例如：现煮牛肉面，每天现熬汤头', 'For example: beef noodles, broth made daily'],
@@ -124,9 +128,9 @@ async function load() {
     tax_inclusive: b.tax_inclusive, service: b.service_charge_bp / 100, packaging: toMajor(b.packaging_fee), min_order: toMajor(b.min_order_amount),
     accept_timeout_minutes: b.accept_timeout_minutes, addon_confirm_minutes: b.addon_confirm_minutes ?? 5, cook_target_minutes: b.cook_target_minutes ?? 15, delivery_enabled: b.delivery_enabled, pickup_enabled: b.pickup_enabled,
     paused: b.paused, open_time: b.open_time, close_time: b.close_time, notify_sms: b.notify_sms,
-    scheduling_enabled: b.scheduling_enabled, prep_minutes: b.prep_minutes,
+    prep_minutes: b.prep_minutes,
     kitchen_slow_minutes: b.kitchen_slow_minutes, detour_percent: b.detour_percent, detour_km: b.detour_meters / 1000,
-    notice: b.notice, intro: b.intro, baskets_enabled: b.baskets_enabled, contact_fields: [...(b.contact_fields ?? [])] })
+    notice: b.notice, intro: b.intro, contact_fields: [...(b.contact_fields ?? [])] })
 }
 // a link to a part of the page (#set-pictures): there once it is drawn
 const route = useRoute()
@@ -155,9 +159,9 @@ function saveSettings() {
   service_charge_bp: Math.round(s.service * 100), packaging_fee: toMinor(s.packaging), min_order_amount: toMinor(s.min_order),
   accept_timeout_minutes: s.accept_timeout_minutes, addon_confirm_minutes: s.addon_confirm_minutes, cook_target_minutes: s.cook_target_minutes, delivery_enabled: s.delivery_enabled, pickup_enabled: s.pickup_enabled,
   paused: s.paused, open_time: s.open_time, close_time: s.close_time, notify_sms: s.notify_sms,
-  scheduling_enabled: s.scheduling_enabled, prep_minutes: s.prep_minutes,
+  prep_minutes: s.prep_minutes,
   kitchen_slow_minutes: s.kitchen_slow_minutes, detour_percent: s.detour_percent, detour_meters: Math.round(s.detour_km * 1000),
-  notice: s.notice, intro: s.intro, baskets_enabled: s.baskets_enabled, contact_fields: s.contact_fields })).then(ok => {
+  notice: s.notice, intro: s.intro, contact_fields: s.contact_fields })).then(ok => {
     // the other languages follow a few seconds after the save
     if (ok) void texts.value?.load()
     return ok
@@ -208,12 +212,13 @@ const sections = computed(() => [
   { id: 'set-facts', label: t('sfc.title'), on: can('settings') },
   { id: 'set-numbers', label: t('ot.set.title'), on: can('settings') },
   { id: 'set-shifts', label: t('ws.title'), on: can('settings') },
-  { id: 'set-platforms', label: t('pf.set.title'), on: can('settings') },
+  { id: 'set-platforms', label: t('pf.set.title'), on: can('settings') && featureOn('platform') },
   { id: 'set-texts', label: t('lg.set.title'), on: can('menu.translate') },
   { id: 'set-mall', label: t('mls.title'), on: !!listing.value && can('mall') },
   { id: 'set-zones', label: t('zones'), on: can('delivery.map') },
-  { id: 'set-stations', label: t('stations'), on: can('settings') },
+  { id: 'set-stations', label: t('stations'), on: can('settings') && featureOn('kitchen_plus') },
   { id: 'set-staff', label: t('staff'), on: can('staff.view') },
+  { id: 'set-member', label: t('mbr.nav'), on: storeShows('/merchant/membership') },
 ].filter(x => x.on))
 const at = ref('set-link')
 function jump(id: string) { at.value = id; document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }
@@ -239,7 +244,8 @@ function jump(id: string) { at.value = id; document.getElementById(id)?.scrollIn
     <div class="ox-stack setmain">
     <section id="set-link" class="ox-panel stack">
       <div class="ox-panel-h" style="margin:0"><h2>{{ t('share_link') }}</h2></div>
-      <div class="linkrow"><a :href="link()" target="_blank">{{ link() }}</a><button type="button" class="btn small" @click="copyLink">{{ copied ? t('copied') : t('copy_link') }}</button></div>
+      <div class="linkrow"><a :href="link()" target="_blank">{{ link() }}</a><button type="button" class="btn small" @click="copyLink">{{ copied ? t('copied') : t('copy_link') }}</button>
+        <router-link v-if="storeShows('/merchant/site-link')" class="btn small" to="/merchant/site-link" data-help="set-link-qr" data-testid="set-link-qr">{{ t('set.link_qr') }} ›</router-link></div>
     </section>
 
     <form v-if="showModes" id="set-modes" class="ox-panel stack" data-testid="set-modes" @submit.prevent="saveModes">
@@ -295,8 +301,6 @@ function jump(id: string) { at.value = id; document.getElementById(id)?.scrollIn
         <label class="check" data-help="set-modes"><input type="checkbox" v-model="s.pickup_enabled" />{{ t('pickup') }}</label>
         <label class="check"><input data-help="set-pause" type="checkbox" v-model="s.paused" />{{ t('pause_orders') }}</label>
         <label class="check"><input data-help="set-sms" type="checkbox" v-model="s.notify_sms" />{{ t('notify_sms') }}</label>
-        <label class="check"><input data-help="set-sched" type="checkbox" v-model="s.scheduling_enabled" />{{ t('scheduling_enabled') }}</label>
-        <label class="check"><input type="checkbox" name="baskets_enabled" v-model="s.baskets_enabled" />{{ t('set.baskets') }}</label>
       </div>
       <fieldset data-help="set-contact" class="contact-fields" data-testid="contact-fields">
         <legend>{{ t('set.contact_fields') }}</legend>
@@ -318,8 +322,7 @@ function jump(id: string) { at.value = id; document.getElementById(id)?.scrollIn
 
     <div v-if="can('settings')" id="set-numbers"><OrderNumberingCard :branch="branch" @saved="b => branch = b" /></div>
     <div v-if="can('settings')" id="set-shifts"><WorkShiftsCard :branch-id="bid" /></div>
-    <div v-if="can('settings')" id="set-platforms"><PlatformsCard :branch-id="bid" /></div>
-    <div v-if="can('settings') && branch" id="set-meet"><MeetSpotCard :branch="branch" @saved="on => branch && (branch.meet_spot = on)" /></div>
+    <div v-if="can('settings') && featureOn('platform')" id="set-platforms"><PlatformsCard :branch-id="bid" /></div>
 
     <div v-if="can('menu.translate')" id="set-texts"><LangsCard ref="texts" :base="`/merchant/branches/${bid}`" /></div>
 
@@ -357,7 +360,7 @@ function jump(id: string) { at.value = id; document.getElementById(id)?.scrollIn
       <router-link class="btn" to="/merchant/delivery-map" data-testid="to-delivery-map">{{ t('delivery_map') }}</router-link>
     </div>
 
-    <div v-if="can('settings')" id="set-stations" class="ox-panel stack">
+    <div v-if="can('settings') && featureOn('kitchen_plus')" id="set-stations" class="ox-panel stack">
       <h2>{{ t('stations') }}</h2>
       <p class="muted small">{{ t('stations_hint') }}</p>
       <table class="data" v-if="stations.length">
@@ -379,6 +382,11 @@ function jump(id: string) { at.value = id; document.getElementById(id)?.scrollIn
     <div v-if="can('staff.view')" id="set-staff" class="ox-panel row between">
       <span><b>{{ t('staff') }}</b> <span class="muted small">{{ t('staff_moved') }}</span></span>
       <router-link class="btn" to="/merchant/staff">{{ t('staff') }}</router-link>
+    </div>
+    <!-- 商家会员: the platform's paid service, one line at the bottom (GJ24) -->
+    <div v-if="storeShows('/merchant/membership')" id="set-member" class="ox-panel row between" data-testid="set-membership">
+      <b>{{ t('mbr.nav') }}</b>
+      <router-link class="btn" to="/merchant/membership" data-help="set-membership">{{ t('mbr.nav') }} ›</router-link>
     </div>
   </div>
     </div>

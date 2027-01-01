@@ -548,9 +548,8 @@ func (a *App) supplierDueAt(ctx context.Context, now time.Time) (int, error) {
 	}
 	var list []acct
 	if err := rowsEach(ctx, a.DB, `SELECT w.branch_id, w.supplier_id, w.balance FROM wallet_accounts w
-		JOIN inventory_settings i ON i.branch_id = w.branch_id AND i.enabled
 		JOIN suppliers s ON s.id = w.supplier_id AND s.terms = 'month'
-		WHERE w.kind = 'supplier_due' AND w.balance > 0
+		WHERE w.branch_id IN `+stockStores+` AND w.kind = 'supplier_due' AND w.balance > 0
 			AND EXISTS (SELECT 1 FROM stock_docs d WHERE d.branch_id = w.branch_id AND d.supplier_id = w.supplier_id
 				AND d.kind = 'receive' AND d.status = 'posted' AND d.due_told_at IS NULL
 				AND d.created_at < $1::timestamptz - make_interval(days => s.terms_days - $2::int))

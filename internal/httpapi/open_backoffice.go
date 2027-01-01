@@ -69,6 +69,8 @@ var keyHQHeavy = []string{"/api/v1/hq/:mid/overview", "/api/v1/hq/:mid/sales", "
 var keyNeverParts = []string{
 	// the keys themselves and the owner's own
 	"/open-keys", "/open-usage", "/open-requests", "/role-perms", "/webhooks",
+	// which features the store has: its owner's (docs/MERCHANT_FEATURES_DESIGN.md GJ3)
+	"/features",
 	// live updates: a key gets webhooks and GET /open/v1/events
 	"/events",
 	// customers' and staff's chats: their words stay out of the API
@@ -121,7 +123,7 @@ var keyNoContacts = []string{
 	"attendance", "booking-setup", "brand-code", "brands", "categories", "checklist-manuals", "checklist-marks",
 	"checklist-photos", "checklist-refs", "checklist-runs", "checklist-settings", "checklist-templates", "checklists",
 	"dine-desk", "discipline-settings", "domains", "facts", "good-names", "images", "items", "leave-adjust", "leave-types",
-	"licences", "location", "mall", "media", "media-order", "meet-spot", "menu", "menu-imports", "menu-langs",
+	"licences", "location", "mall", "media", "media-order", "menu", "menu-imports", "menu-langs",
 	"menu-order", "modes", "onboarding", "open", "open-ordering", "option-template-order", "option-templates",
 	"order-numbering", "pack-plans", "pay-options", "pay-settings", "pictures", "platforms", "promotion-trial", "promotions",
 	"rota", "seo", "service-slots", "service-staff", "service-staff-order", "settings", "setup", "site", "staff",

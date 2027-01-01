@@ -111,7 +111,8 @@ func TestStockSampleKCS27_TakeoutBag(t *testing.T) {
 	ctx, a := context.Background(), testApp
 	sys := app.Actor{Type: "system"}
 	s.receive(t, "bag", 100, 1500, "tea", 1000, 12000)
-	_, err := a.SaveInventorySettings(ctx, s.branchID, app.InventorySettings{Enabled: true, LeftHint: 5,
+	switchStock(t, s.branchID, true)
+	_, err := a.SaveInventorySettings(ctx, s.branchID, app.InventorySettings{LeftHint: 5,
 		TakeoutExtras: []app.StockPart{{StockItemID: s.ids["bag"], Qty: milli}}}, sys)
 	noErr(t, err)
 	red := s.recipeItem(t, "红茶", 3000, app.RecipeRow{StockItemID: s.ids["tea"], Qty: 10 * milli})

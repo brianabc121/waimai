@@ -23,7 +23,7 @@ import CourierFailSheet from './CourierFailSheet.vue'
 import { booked as courierBooked, courierError, packed as bagReady } from '../courierPickup'
 import OrderNoLine from './OrderNoLine.vue'
 import { orderNoDigits, orderNoText, readOrderNo } from '../orderNo'
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, ref, watch } from 'vue'
 import { ApiError, api, get, post } from '../api'
 import ItemRows from './ItemRows.vue'
 import { savedRows } from '../itemRows'
@@ -32,6 +32,7 @@ import { has, minutesSince, money, pick, reasonText, t, toMinor, whenText } from
 import { useEvery, useLive } from '../live'
 import { mergeOrders } from '../orderMerge'
 import { can, sellsParcel, sellsServices, session } from '../session'
+import { storeShows } from '../help/reach'
 import type { Adjust, AdjustPreview, DispatchBoard, Order, OrderHit, PayChoice, PayOptions, QueuedRider, RiderBarData } from '../types'
 import OrdersRiderBar from './OrdersRiderBar.vue'
 import '../riderBarStrings'
@@ -60,7 +61,7 @@ import { shipStateText } from '../parcel'
 import './parcel/parcelStrings'
 import { addons, batchSource, batchTitle, itemsByBatch, pendingAddon, addonErr, presetSplit } from '../addon'
 import CreditSpend from './CreditSpend.vue'
-import { balanceLine, creditPending, deskBalance, type DeskBalance } from '../deskCredit'
+import { balancePlain, creditPending, deskBalance, type DeskBalance } from '../deskCredit'
 import { methodText } from '../overpaid'
 import '../credit'
 import '../addresses'
@@ -80,6 +81,7 @@ import { dayOf } from './staff/time'
 import { tones } from '../tones'
 import { reasonPicks, type ReasonKind } from '../reasonPicks'
 import { useHandoffCheck } from '../handoffStaff'
+import { toVerify, waitText, withRider } from '../riderVerify'
 import ChangeRequestBar from './ChangeRequestBar.vue'
 import { addrMarked, oldAddrText, otherMarked, riderUnseen } from '../orderEdit'
 import type { EditPart } from '../orderEdit'
@@ -277,6 +279,15 @@ async function loadRiders() {
     riders.value = r.riders; bar.value = r; ridersMissing.value = ''
   } catch { if (!bar.value) ridersMissing.value = 'failed' /* the list of orders stands without the bar */ }
 }
+// given to a rider and still at the counter: waiting for the ticket's digits, where the store checks them
+// (docs/RIDER_VERIFY_DESIGN.md §6)
+const checks = computed(() => bar.value?.handoff_check !== false)
+const verifies = (o: Order) => toVerify(o, checks.value)
+// where a delivery is: with its rider and for how long, waiting for the courier written down for it
+// (docs/COURIER_PICKUP_DESIGN.md §5.2), with no rider yet, or the state's own words
+const whereText = (o: Order) => withRider(o) ? waitText(o, now.value, checks.value)
+  : courierBooked(o.courier) ? t('dsp.cr.state.booked')
+  : o.fulfillment_status === 'awaiting_handoff' && !o.delivery ? t('odx.no_rider') : t('f.' + o.fulfillment_status)
 // the rider bar's pick narrows the list to that rider's orders, -1 to those out with outside couriers (§5)
 const riderFilter = ref(0)
 const courierIds = computed(() => new Set((bar.value?.couriers ?? []).map(o => o.id)))
@@ -421,8 +432,20 @@ watch(() => [selected.value?.id, regOf.value?.order === selected.value?.id && !!
   if (custBal.value?.order !== id) custBal.value = null
   if (!id || !yes || !o?.customer_phone || !can('order.handle', 'table.use', 'order.manual')) return
   const b = await deskBalance(bid, o.customer_phone, was?.[0] === id && was[2] !== paid).catch(() => null)
-  if (selected.value?.id === id) custBal.value = b ? { order: id, b } : null
+  if (selected.value?.id !== id) return
+  custBal.value = b ? { order: id, b } : null
+  if (b && can('wallet.view')) void balanceSheet().catch(() => {}) // there by the time 余额 is pressed
 })
+// 余额 on their card opens what they topped up, spent and were refunded (wallet.view, as 财务 → 店铺余额); what
+// they hold is looked up again with it, once a minute as above
+const balanceSheet = () => import('./CustomerBalanceSheet.vue')
+const CustomerBalanceSheet = defineAsyncComponent(balanceSheet)
+const balFor = ref(0)
+async function openBalance(o: Order) {
+  balFor.value = o.id
+  const b = await deskBalance(bid, o.customer_phone).catch(() => null)
+  if (b && custBal.value?.order === o.id) custBal.value = { order: o.id, b }
+}
 const custTap = computed(() => !!selected.value && regOf.value?.order === selected.value.id && regOf.value.yes)
 function openCustCard(e: Event) {
   const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
@@ -469,7 +492,7 @@ const hc = useHandoffCheck()
 async function handRider(o: Order) {
   error.value = ''
   try {
-    await hc.withCheck({ title: t('hc.sh.hand_t', { name: o.delivery?.rider_name ?? '' }), go: t('handoff_rider') },
+    await hc.withCheck({ title: t('vf.sheet_t', { name: o.delivery?.rider_name ?? '' }), go: t('hc.sh.go_out') },
       d => post(`/merchant/orders/${o.id}/handoff`, { expected_version: o.version, ...(d[o.id] ? { check_digits: d[o.id] } : {}) }))
   } catch (e) {
     error.value = e instanceof ApiError && e.code === 'VERSION_CONFLICT' ? t('conflict') : (e as Error).message
@@ -937,6 +960,9 @@ const overpaidHead = (o: Order) => t(o.acceptance_status === 'cancelled' ? 'op.o
   { s: money(o.overpaid_owed ?? 0, o.currency) })
 // a cancelled or rejected order came to nothing: all that was paid in advance goes back
 const closedOrder = (o: Order) => o.acceptance_status === 'cancelled' || o.acceptance_status === 'rejected'
+// the foot of the money card: green once paid, amber while there is money to take, plain when the order came to nothing
+const payTone = (o: Order) => o.payment_status === 'paid' ? 'paid' : closedOrder(o) ? '' : 'due'
+const payIcon = (o: Order) => o.pay_type === 'credit' ? 'wallet' : o.pay_type === 'cash' ? 'cash' : o.pay_type || o.payment_method === 'prepaid' ? 'card' : 'cash'
 const prepaidCost = (o: Order) => closedOrder(o) ? 0 : o.totals.total
 // what was done on one order is not shown on the next one opened (review
 // 5b80f72 F02-6: "paid from the balance" stayed on an unpaid order)
@@ -990,7 +1016,7 @@ const infoCards = computed(() => {
 })
 const detailTools = computed(() => !!selected.value && !!corner(selected.value))
 // one row of steps in place of the status in four places: taken, made, packed, on the way, there
-type Step = { key: string; label: string; sub: string; state: 'done' | 'cur' | 'bad' | ''; count?: boolean }
+type Step = { key: string; label: string; sub: string; state: 'done' | 'cur' | 'wait' | 'bad' | ''; count?: boolean }
 function stepsOf(o: Order): Step[] | null {
   if ((o.kind ?? 'goods') !== 'goods' || !['delivery', 'pickup', 'dine_in'].includes(o.service_type)) return null
   if (o.acceptance_status !== 'pending' && o.acceptance_status !== 'accepted') return null
@@ -1016,11 +1042,7 @@ function stepsOf(o: Order): Step[] | null {
     return out
   }
   const deliver: Step = { key: 'deliver', label: t('odx.deliver'), sub: '', state: '' }
-  if (f === 'awaiting_handoff') {
-    deliver.state = 'cur'
-    // a courier written down is coming for it (docs/COURIER_PICKUP_DESIGN.md §5.2)
-    deliver.sub = o.delivery ? t('f.awaiting_handoff') : courierBooked(o.courier) ? t('dsp.cr.state.booked') : t('odx.no_rider')
-  }
+  if (f === 'awaiting_handoff') { deliver.state = withRider(o) ? 'wait' : 'cur'; deliver.sub = withRider(o) ? t(verifies(o) ? 'vf.wait' : 'vf.collect') : whereText(o) }
   else if (f === 'out_for_delivery') { deliver.state = 'cur'; deliver.sub = t('odx.left', { time: hm(o.handed_off_at, tz) }) }
   else if (f === 'arrived') { deliver.state = 'cur'; deliver.sub = t('f.arrived') }
   else if (f === 'delivery_failed') { deliver.state = 'bad'; deliver.sub = t('f.delivery_failed') }
@@ -1034,7 +1056,7 @@ const sheetLayer = ref<HTMLElement | null>(null)
 const sheetOpen = computed(() => !!(adjFor.value || payFor.value || approving.value || reasonAsk.value || voidDone.value || editing.value || hc.sheet.value ||
   finishing.value || reporting.value || (!!swapping.value && !!selected.value) || assignFor.value || (!!courierSheet.value && !!selected.value?.courier) || !!courierFailing.value ||
   !!listCourierOrder.value ||
-  (!!logFor.value && logFor.value === selected.value?.id) ||
+  (!!logFor.value && logFor.value === selected.value?.id) || (!!balFor.value && balFor.value === selected.value?.id) ||
   (selected.value && (voiding.value || spending.value || changeWay.value || refunding.value || overpaying.value || courierBacking.value || cardAt.value || cardMoments.value))))
 let detailOpener: HTMLButtonElement | null = null
 let sheetOpener: HTMLElement | null = null
@@ -1072,7 +1094,7 @@ function onDetailEscape() {
   else if (detailActions.value?.open) closeDetailActions(true)
   else closeOrder()
 }
-watch(() => selected.value?.id, () => { logFor.value = 0 })
+watch(() => selected.value?.id, () => { logFor.value = 0; balFor.value = 0 })
 watch(() => selected.value?.id, (id, previous) => {
   if (id) detailClose.value?.focus({ preventScroll: true })
   else if (previous && !sheetOpen.value) detailOpener?.focus({ preventScroll: true })
@@ -1114,14 +1136,14 @@ const guideCard = computed(() => {
         <h1>{{ t('od.all_orders') }}</h1>
         <div class="row wrap orders-actions">
           <label data-help="ord-sound" class="check"><input type="checkbox" :checked="sound" @change="toggleSound" />{{ t('new_order_sound') }}</label>
-          <router-link v-if="can('delivery.dispatch')" class="btn small" to="/merchant/dispatch" data-testid="to-dispatch">{{ t('dsp.nav') }} ›</router-link>
+          <router-link v-if="storeShows('/merchant/dispatch')" class="btn small" to="/merchant/dispatch" data-testid="to-dispatch">{{ t('dsp.nav') }} ›</router-link>
           <router-link v-if="can('order.manual')" class="btn primary small" to="/merchant/order/delivery" data-testid="manual-order-new">{{ t('pos.new_delivery') }}</router-link>
         </div>
       </header>
       <!-- failed deliveries nobody has dealt with (docs/DELIVERY_FAIL_DESIGN.md §4.3) -->
       <FailAlarm :orders="orders.filter(deskOrder)" :now="now" :sound="sound" @go="o => (selectedId = o.id)" />
-      <TroubleAlarm :items="troubleItems" :now="now" :sound="sound" @go="() => $router.push('/merchant/dispatch')" />
-      <OrdersRiderBar v-if="showBar && bar" :riders="bar.riders" :couriers="bar.couriers" :rota-kept="bar.rota_kept" :tz="bar.timezone || orders[0]?.timezone"
+      <TroubleAlarm :items="troubleItems" :now="now" :sound="sound" @go="() => storeShows('/merchant/dispatch') && $router.push('/merchant/dispatch')" />
+      <OrdersRiderBar v-if="showBar && bar" :riders="bar.riders" :couriers="bar.couriers" :rota-kept="bar.rota_kept" :tz="bar.timezone || orders[0]?.timezone" :checks="checks"
         :now="now" :picked="riderFilter" @pick="id => (riderFilter = id)" @open="openFromBar" />
       <div class="orders-toolbar">
         <div class="seg light">
@@ -1207,7 +1229,7 @@ const guideCard = computed(() => {
             </thead>
             <tbody>
               <tr v-for="(o, oi) in shown" :key="o.id" :data-help="oi === 0 ? 'ord-card' : undefined" :data-order="o.id" class="ord"
-                :class="{ sel: o.id === selectedId, pend: o.acceptance_status === 'pending' }" @click="openOrder(o.id, $event)">
+                :class="{ sel: o.id === selectedId, pend: o.acceptance_status === 'pending', wait: withRider(o) }" @click="openOrder(o.id, $event)">
                 <td class="order-time">
                   <time :datetime="o.created_at" data-testid="ord-time"><span class="order-clock">{{ placedAt(o).clock }}</span><span class="order-date">{{ placedAt(o).date }}</span></time>
                   <span v-if="scope === 'active' && deskOrder(o)" class="order-subtext">{{ t('waiting') }} {{ waited(o) }} {{ t('min') }}</span>
@@ -1242,7 +1264,7 @@ const guideCard = computed(() => {
                   <a v-if="o.courier.track_url" class="order-cr-lnk" :href="o.courier.track_url" target="_blank" rel="noopener noreferrer" @click.stop>{{ t('dsp.cr.track_link') }} ↗</a>
                   <span v-if="courierBooked(o.courier) || !o.courier.rider" class="order-subtext" data-testid="ord-courier-meta">{{ courierMeta(o) }}</span>
                 </td>
-                <td v-else>{{ o.delivery?.rider_name || '—' }}</td>
+                <td v-else>{{ o.delivery?.rider_name || '—' }}<span v-if="verifies(o)" class="order-verify">{{ t('vf.short') }}</span></td>
                 <td class="order-address">
                   <ZoneTag v-if="o.zone_name" class="order-zone" :name="o.zone_name" :color="o.zone_color" />
                   <b v-else-if="dineIn(o) && o.table_name" data-testid="ord-table">{{ tableText(o) }}</b>
@@ -1263,7 +1285,7 @@ const guideCard = computed(() => {
                     <span class="tag" v-if="deskOrder(o) && o.acceptance_status === 'accepted'">{{ t('p.' + o.packing_status) }}</span>
                     <span v-if="scope === 'active' && !ownKind(o) && readyTag(o)" class="tag" :class="{ ok: readyTag(o)!.ready === readyTag(o)!.total }" data-testid="cp-order-tag">{{ t('kp.order_tag', { a: readyTag(o)!.ready, b: readyTag(o)!.total }) }}</span>
                     <span v-if="courierBooked(o.courier)" class="tag info" data-testid="ord-courier-tag">{{ t('dsp.cr.state.booked') }}</span>
-                    <span class="tag" v-else-if="deskOrder(o) && o.acceptance_status === 'accepted'">{{ t('f.' + o.fulfillment_status) }}</span>
+                    <span class="tag" :class="{ wait: withRider(o) }" v-else-if="deskOrder(o) && o.acceptance_status === 'accepted'" data-testid="ord-where">{{ whereText(o) }}</span>
                     <span v-if="o.aftersale" class="tag" :class="o.aftersale.status === 'open' ? 'bad' : ''" data-testid="aftersale-tag">{{ t('as.d.' + o.aftersale.status) }}</span>
                     <span v-if="creditPending(o)" class="tag warn" data-testid="credit-pending-tag">{{ t('bf.pending', { s: money(o.credit_wanted ?? 0, o.currency) }) }}</span>
                     <span v-if="addons(o).length && o.service_type !== 'dine_in'" class="tag addon" data-testid="addon-tag">{{ t('ao.tag') }}<template v-if="addons(o).length > 1"> ×{{ addons(o).length }}</template></span>
@@ -1320,22 +1342,24 @@ const guideCard = computed(() => {
         <div class="detail-scroll">
           <!-- where the order is: one line of steps instead of four places (mockup 01, problem 1) -->
           <ol v-if="detailSteps" class="detail-steps" data-testid="detail-steps">
-            <li v-for="s in detailSteps" :key="s.key" class="detail-step" :class="s.state" :data-step="s.key" :aria-current="s.state === 'cur' || s.state === 'bad' ? 'step' : undefined">
+            <li v-for="s in detailSteps" :key="s.key" class="detail-step" :class="s.state" :data-step="s.key" :aria-current="s.state === 'cur' || s.state === 'wait' || s.state === 'bad' ? 'step' : undefined">
               <span class="detail-step-dot" aria-hidden="true"><MxIcon v-if="s.state === 'done'" name="check" :size="12" /></span>
               <span class="detail-step-label">{{ s.label }}</span>
-              <router-link v-if="s.key === 'cook' && s.count && scope === 'active' && can('order.progress')" class="detail-step-sub" :to="`/merchant/progress?order=${selected.id}`" data-testid="cp-order-link">{{ s.sub }} ›</router-link>
+              <router-link v-if="s.key === 'cook' && s.count && scope === 'active' && storeShows('/merchant/progress')" class="detail-step-sub" :to="`/merchant/progress?order=${selected.id}`" data-testid="cp-order-link">{{ s.sub }} ›</router-link>
               <span v-else-if="s.sub" class="detail-step-sub">{{ s.sub }}</span>
             </li>
           </ol>
-          <div v-if="selected.delivery" class="detail-rider-row" data-testid="detail-rider">
+          <div v-if="selected.delivery" class="detail-rider-row" :class="{ wait: withRider(selected) }" data-testid="detail-rider">
             <span class="detail-rider-icon" aria-hidden="true"><MxIcon name="bike" :size="16" /></span>
             <span><span class="muted">{{ t('rider') }}</span> <b>{{ selected.delivery.rider_name }}</b></span>
-            <span v-if="!detailSteps" class="tag">{{ t('f.' + selected.fulfillment_status) }}</span>
+            <span v-if="withRider(selected)" class="tag wait" data-testid="detail-verify">{{ whereText(selected) }}</span>
+            <span v-else-if="!detailSteps" class="tag">{{ whereText(selected) }}</span>
+            <span v-if="withRider(selected)" class="muted small" data-testid="detail-given">{{ t('vf.given', { time: hm(selected.delivery.assigned_at, selected.timezone) }) }}<template v-if="!unread(selected)"> · {{ t(selected.delivery.seen_at ? 'vf.seen' : 'vf.unseen') }}</template></span>
             <span v-if="unread(selected)" class="tag bad" data-testid="rider-unread">{{ t('rd.unread') }}</span>
             <span v-if="selected.handed_off_at && selected.fulfillment_status !== 'awaiting_handoff'" class="muted small">{{ t('odx.left', { time: hm(selected.handed_off_at, selected.timezone) }) }}</span>
             <span class="detail-rider-links">
               <a v-if="selected.delivery.rider_phone" class="detail-link quiet" :href="telHref(selected.delivery.rider_phone)">{{ shopPhone(selected.delivery.rider_phone) }}</a>
-              <router-link v-if="can('chat.rider_view') && selected.delivery.rider_name" class="detail-link" data-testid="order-rider-chat" :to="{ path: '/merchant/rider-chats', query: { order: selected.id } }">
+              <router-link v-if="storeShows('/merchant/rider-chats') && selected.delivery.rider_name" class="detail-link" data-testid="order-rider-chat" :to="{ path: '/merchant/rider-chats', query: { order: selected.id } }">
                 <MxIcon name="chat" :size="14" />{{ t('rcd.open_chat') }}</router-link>
               <span v-if="selected.delivery.proof_at" data-testid="proof-row"><a class="detail-link quiet" :href="`/api/v1/merchant/orders/${selected.id}/proof`" target="_blank" rel="noopener">{{ t('rd.proof') }} · {{ whenText(selected.delivery.proof_at, selected.timezone) }}</a></span>
             </span>
@@ -1351,9 +1375,9 @@ const guideCard = computed(() => {
             <div v-if="failed(selected)" class="banner warn"><FailInfo :o="selected" :now="now" /></div>
             <!-- the rider's vehicle broke down on the way (docs/RIDER_SWAP_DESIGN.md §4.2) -->
             <div v-if="selected.swap?.status === 'going' && selected.swap.mode === 'meet'" class="banner warn" data-testid="order-swap">{{ kindText(selected.swap.kind) }} · {{ t('jj.d.wait_take', { name: selected.swap.to_name, time: hm(selected.swap.eta_meet, selected.timezone) }) }}
-              <router-link v-if="can('delivery.dispatch')" to="/merchant/dispatch">{{ t('dsp.nav') }} ›</router-link></div>
+              <router-link v-if="storeShows('/merchant/dispatch')" to="/merchant/dispatch">{{ t('dsp.nav') }} ›</router-link></div>
             <div v-else-if="selected.trouble" class="banner bad" data-testid="order-trouble">{{ t('rider') }} · {{ kindText(selected.trouble.kind) }}
-              <router-link v-if="can('delivery.dispatch')" to="/merchant/dispatch">{{ t('jj.d.go') }} ›</router-link></div>
+              <router-link v-if="storeShows('/merchant/dispatch')" to="/merchant/dispatch">{{ t('jj.d.go') }} ›</router-link></div>
             <div v-else-if="selected.swap?.status === 'done' && selected.swap.mode === 'meet'" class="banner info small" data-testid="order-swapped">{{ t('jj.d.taken_from', { name: selected.swap.from_name, time: hm(selected.swap.taken_at, selected.timezone) }) }}</div>
             <div v-else-if="selected.delivery?.fail_reason || selected.delivery?.fail_code" class="banner bad">{{ codeText(selected.delivery.fail_code, selected.delivery.fail_reason) || selected.delivery.fail_reason }}</div>
             <div v-if="selected.aftersale" class="banner stack" :class="selected.aftersale.status === 'open' ? 'warn' : 'info'" data-testid="aftersale-box">
@@ -1455,8 +1479,12 @@ const guideCard = computed(() => {
                 <div v-if="selected.service_type !== 'dine_in' && !selected.platform" class="detail-links">
                   <router-link class="detail-link" data-testid="order-chat" :to="{ path: '/merchant/messages', query: { order: selected.id } }"><MxIcon name="chat" :size="14" />{{ t('ch.contact_customer') }}</router-link>
                   <OrderCustomerTag :bid="bid" :order="selected.id" @got="(yes: boolean) => regOf = { order: selected!.id, yes }" />
+                  <template v-if="custBal && custBal.order === selected.id">
+                    <button v-if="can('wallet.view')" type="button" class="detail-balance" data-help="ord-balance" data-testid="od-balance" :title="t('sc.p.entries')" @click="openBalance(selected)">
+                      {{ t('bf.o.balance', { n: balancePlain(custBal.b, selected.currency) }) }}<span aria-hidden="true">›</span></button>
+                    <span v-else class="detail-balance" data-testid="od-balance">{{ t('bf.o.balance', { n: balancePlain(custBal.b, selected.currency) }) }}</span>
+                  </template>
                 </div>
-                <div v-if="custBal && custBal.order === selected.id" class="small detail-balance" data-testid="od-balance">{{ balanceLine(custBal.b, selected.currency) }}</div>
               </section>
               <!-- the outside courier written down for it or on the way with it (docs/COURIER_PICKUP_DESIGN.md §5.2) -->
               <section v-if="selected.courier" class="detail-card detail-courier" data-testid="od-courier" :data-status="selected.courier.status">
@@ -1477,6 +1505,7 @@ const guideCard = computed(() => {
                 </CourierInfo>
               </section>
             </div>
+            <p v-if="verifies(selected)" class="small muted detail-sees" data-testid="detail-sees">{{ t('vf.store_sees', { name: selected.delivery?.rider_name ?? '' }) }}</p>
             <dl v-if="orderNoteText(selected) || selected.staff_note || noteEdit(selected)" class="detail-notes" :class="{ empty: !orderNoteText(selected) && !selected.staff_note }">
               <div v-if="orderNoteText(selected) || noteEdit(selected)" data-testid="ord-order-note" :data-empty="!orderNoteText(selected) || undefined"><dt>{{ t('order_note') }}</dt>
                 <dd>{{ orderNoteText(selected) || t('oe.no_note') }}</dd>
@@ -1577,14 +1606,18 @@ const guideCard = computed(() => {
               <div v-if="selected.totals.adj_percent_bp || selected.totals.adj_mode" class="row between adjrow" data-testid="adj-row">
                 <span class="muted">{{ t('ck.adj') }}</span><span>{{ adjText(selected) }}</span>
               </div>
-              <div class="detail-pay">
+              <!-- how it is paid and whether it is: the foot of the money card, amber until paid, green once it is
+                   (brian 2026-12-29); what else there is to know of the payment on lines under it -->
+              <div class="detail-pay" :class="payTone(selected)" data-testid="detail-pay">
                 <div class="detail-pay-head">
-                  <span class="tag" :class="selected.payment_status === 'paid' ? 'ok' : 'warn'">{{ t(selected.payment_status) }}</span>
-                  <span v-if="selected.payment_status === 'paid' && selected.pay_type" data-testid="pay-row">{{ payText(selected) }}
-                    <span v-if="selected.pay_check" class="tag" :class="selected.pay_check === 'ok' ? 'ok' : 'bad'">{{ t('rc.check_tag', { s: t('rc.st.' + selected.pay_check) }) }}</span>
-                    <template v-if="selected.pay_check_note"> · {{ selected.pay_check_note }}</template></span>
-                  <span v-else-if="selected.payment_method || selected.pay_type === 'platform'">{{ selected.pay_type === 'platform' ? t('ck.pt.platform') : t(selected.payment_method) }}</span>
+                  <span class="detail-pay-icon"><MxIcon :name="payIcon(selected)" :size="17" /></span>
+                  <span v-if="selected.payment_status === 'paid' && selected.pay_type" class="detail-pay-how" data-testid="pay-row">{{ payText(selected) }}</span>
+                  <span v-else-if="selected.payment_method || selected.pay_type === 'platform'" class="detail-pay-how">{{ selected.pay_type === 'platform' ? t('ck.pt.platform') : t(selected.payment_method) }}</span>
+                  <b class="detail-pay-state">{{ t(selected.payment_status) }}</b>
                 </div>
+                <div v-if="selected.payment_status === 'paid' && selected.pay_type && (selected.pay_check || selected.pay_check_note)" class="small" data-testid="pay-check">
+                  <span v-if="selected.pay_check" class="tag" :class="selected.pay_check === 'ok' ? 'ok' : 'bad'">{{ t('rc.check_tag', { s: t('rc.st.' + selected.pay_check) }) }}</span>
+                  {{ selected.pay_check_note }}</div>
                 <div v-if="selected.changed?.amount" class="small" data-testid="amount-changed">{{ amountLine(selected.changed.amount, selected.currency) }}
                   · {{ t('lq.l.why', { s: selected.changed.amount.why }) }}</div>
                 <div v-if="cashTakeLine(selected)" class="small detail-cash" data-testid="order-cash-due">{{ cashTakeLine(selected) }}</div>
@@ -1681,7 +1714,7 @@ const guideCard = computed(() => {
               <button v-else-if="deleteStep(selected) && can('order.cancel', 'order.handle')" type="button" class="btn link small detail-cancel" data-help="ord-delete" :disabled="quickBusy" data-testid="quick-delete" @click="deleteOrder(selected)">{{ t('oq.delete') }}</button>
             </div>
           </details>
-          <span v-if="!detailSteps" class="detail-fulfillment muted">{{ t('p.' + selected.packing_status) }} · {{ t('f.' + selected.fulfillment_status) }}</span>
+          <span v-if="!detailSteps" class="detail-fulfillment muted">{{ t('p.' + selected.packing_status) }} · {{ whereText(selected) }}</span>
           <div class="detail-footer-actions">
             <!-- dishes, the check-out and moving are at the table -->
             <router-link v-if="dineIn(selected) && selected.acceptance_status === 'accepted' && selected.fulfillment_status !== 'dined' && can('table.use')"
@@ -1691,7 +1724,7 @@ const guideCard = computed(() => {
               <button class="btn primary small" data-help="ord-accept" data-testid="order-accept" @click="act(selected, 'accept')">{{ t('accept') }}</button>
             </template>
             <template v-else-if="selected.acceptance_status === 'accepted'">
-              <button v-if="selected.fulfillment_status === 'awaiting_handoff' && selected.delivery" class="btn primary small" data-testid="handoff-rider" @click="handRider(selected)">{{ t('handoff_rider') }}</button>
+              <button v-if="selected.fulfillment_status === 'awaiting_handoff' && selected.delivery" class="btn primary small" data-help="ord-verify" data-testid="handoff-rider" @click="handRider(selected)">{{ t(verifies(selected) ? 'vf.for_rider' : 'handoff_rider') }}</button>
               <span v-if="selected.fulfillment_status === 'awaiting_pickup' && selected.platform?.pickup === 'rider' && riderNow(selected)" class="small hand-to"
                 data-testid="hand-to">{{ t('oa.p.o.hand_to', { name: riderNow(selected) }) }}<template v-if="riderWasName(selected)"> · <b style="color:var(--bad)"
                   data-testid="hand-not">{{ t('oa.p.o.swap_note', { was: riderWasName(selected) }) }}</b></template></span>
@@ -1752,6 +1785,8 @@ const guideCard = computed(() => {
       <HandoffCheckSheet v-if="hc.sheet.value" :sheet="hc.sheet.value" @go="hc.go" @close="hc.close" />
       <FailCloseSheet v-if="closing" :key="'fc' + closing.id" :order="closing" @done="closeDone" @close="closing = null" />
       <OrderLogSheet v-if="selected && logFor === selected.id" :order="selected" @close="logFor = 0" />
+      <CustomerBalanceSheet v-if="selected && balFor === selected.id && custBal?.order === selected.id" :bid="bid" :balance="custBal.b" :currency="selected.currency"
+        :timezone="selected.timezone" @close="balFor = 0" />
       <RiderPickSheet v-if="assignFor" :title="t(assignFor.delivery ? 'oq.rider' : 'assign_rider')" :no="assignFor.public_no" :sub="contactName(assignFor)"
         :riders="riders" :current="assignFor.delivery?.rider_id ?? 0" :state="riderState" :missing="ridersMissing" @pick="id => assignFor && assign(assignFor, id)" @close="assigning = 0" @retry="loadRiders" />
       <ReasonSheet v-if="reasonAsk" :key="reasonAsk.kind + reasonAsk.no" :title="reasonAsk.title" :no="reasonAsk.no" :sub="reasonAsk.sub" :label="reasonAsk.label"
@@ -1815,6 +1850,7 @@ const guideCard = computed(() => {
 .orders-table :is(tbody th, td) { border-block-end: 1px solid var(--line); }
 .ord { cursor: pointer; background: var(--register-paper); }
 .ord:nth-child(even) { background: var(--register-stripe); }
+.ord.wait { background: #fffaeb; }
 .ord:hover { background: #fcf1e4; }
 .ord.sel { background: #f8e7db; }
 .ord.pend > :first-child, .ord.sel > :first-child { box-shadow: inset 3px 0 0 var(--brand); }
@@ -1836,6 +1872,8 @@ const guideCard = computed(() => {
 .order-tags { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
 .order-id .order-tags { margin-block-start: 4px; }
 .order-seqday { display: block; color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.order-verify { display: block; color: #8a5a00; font-size: 11.5px; font-weight: 700; }
+.tag.wait { background: #fdeec8; color: #8a5a00; }
 .order-subtext { display: block; color: var(--muted); font-size: 11.5px; }
 .order-pending-addon { display: block; color: #8a5a12; margin-block-start: 4px; }
 .order-details { white-space: nowrap; }
@@ -1890,21 +1928,26 @@ const guideCard = computed(() => {
 .detail-step { flex: 1; min-width: 0; position: relative; display: grid; justify-items: center; text-align: center; }
 .detail-step::before { content: ''; position: absolute; inset-block-start: 10px; inset-inline-end: 50%; width: 100%; height: 2px; background: #ddd3c8; }
 .detail-step:first-child::before { display: none; }
-.detail-step.done::before, .detail-step.cur::before, .detail-step.bad::before { background: var(--detail-accent); }
+.detail-step.done::before, .detail-step.wait::before, .detail-step.cur::before, .detail-step.bad::before { background: var(--detail-accent); }
 .detail-step-dot { position: relative; z-index: 1; width: 22px; height: 22px; border-radius: 50%; border: 2px solid #d4c8bb; background: var(--detail-paper);
   display: grid; place-items: center; color: #fff; }
 .detail-step.done .detail-step-dot { background: var(--detail-accent); border-color: var(--detail-accent); }
 .detail-step-dot svg { stroke-width: 3; }
 .detail-step.cur .detail-step-dot, .detail-step.bad .detail-step-dot { border-color: var(--detail-accent); box-shadow: 0 0 0 4px rgba(149, 60, 39, .14); }
 .detail-step.cur .detail-step-dot::after, .detail-step.bad .detail-step-dot::after { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--detail-accent); }
+.detail-step.wait .detail-step-dot { border-color: #d08a1d; box-shadow: 0 0 0 4px #fdeec8; }
 .detail-step-label { margin-block-start: 5px; font-size: 13px; font-weight: 650; color: #a3958a; white-space: nowrap; }
 .detail-step.done .detail-step-label { color: var(--ink); }
 .detail-step.cur .detail-step-label, .detail-step.bad .detail-step-label { color: var(--detail-accent); font-weight: 800; }
+.detail-step.wait .detail-step-label { color: #8a5a00; font-weight: 800; }
 .detail-step-sub { max-width: 100%; font-size: 11.5px; color: var(--detail-muted); font-variant-numeric: tabular-nums; overflow-wrap: normal; }
 .detail-step.cur .detail-step-sub, .detail-step.bad .detail-step-sub { color: var(--detail-accent); font-weight: 650; }
+.detail-step.wait .detail-step-sub { color: #8a5a00; font-weight: 650; }
 a.detail-step-sub { color: inherit; text-decoration: none; }
 a.detail-step-sub:hover { text-decoration: underline; }
 .detail-rider-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; padding: 9px 20px; border-block-end: 1px solid var(--detail-border); font-size: 13px; }
+.detail-sees { margin: 8px 0 0; }
+.detail-rider-row.wait { background: #fffaeb; }
 .detail-rider-icon { width: 28px; height: 28px; border-radius: 50%; background: #e8ded2; display: grid; place-items: center; color: #5b4636; }
 .detail-rider-row b { font-size: 14px; }
 .detail-rider-links { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin-inline-start: auto; }
@@ -2011,8 +2054,19 @@ a.detail-step-sub:hover { text-decoration: underline; }
 .detail-money .adjrow { margin-block-start: 6px; }
 .adjrow span:last-child { color: var(--detail-amber); text-align: end; }
 .credit-pending { color: #8a5a12; font-weight: 600; }
-.detail-pay { display: grid; gap: 4px; margin-block-start: 8px; padding: 7px 9px; border: 1px solid var(--detail-border); border-radius: 8px; background: #fff; color: #4b3f37; font-size: 12.5px; }
-.detail-pay-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 7px; }
+/* how it is paid, across the foot of the money card: the way on the left, paid or not under the amounts on the right */
+.detail-pay { --pay-bg: var(--detail-quiet); --pay-line: var(--detail-border); --pay-ink: #6b5d53;
+  display: grid; gap: 7px; margin: 10px -14px -12px; padding: 10px 14px; border-block-start: 1px solid var(--pay-line); border-radius: 0 0 11px 11px;
+  background: var(--pay-bg); color: #4b3f37; font-size: 12.5px; }
+.detail-pay.due { --pay-bg: #fef6e4; --pay-line: var(--detail-amber-line); --pay-ink: var(--detail-warn); }
+.detail-pay.paid { --pay-bg: #eef8f2; --pay-line: #c9e6d5; --pay-ink: var(--detail-ok); }
+.detail-pay-head { display: flex; align-items: center; gap: 9px; }
+.detail-pay-icon { flex: none; width: 30px; height: 30px; border: 1px solid var(--pay-line); border-radius: 9px; background: #fff; color: var(--pay-ink); display: grid; place-items: center; }
+.detail-pay-how { flex: 1; min-width: 0; color: var(--ink); font-size: 13.5px; font-weight: 700; line-height: 1.35; }
+.detail-pay-state { flex: none; max-width: 50%; display: inline-flex; align-items: center; gap: 6px; color: var(--pay-ink); font-size: 13.5px; font-weight: 800; line-height: 1.35; }
+.detail-pay-state::before { content: ''; flex: none; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.detail-pay > .small { line-height: 1.45; }
+.detail-pay-head + .small { padding-block-start: 8px; border-block-start: 1px solid var(--pay-line); }
 .refunds { border-top: 1px dashed var(--line); padding-top: 8px; }
 
 /* buttons only at the bottom: what cannot be done yet is grey with why beside it, the next step last */
@@ -2037,7 +2091,11 @@ a.detail-step-sub:hover { text-decoration: underline; }
 .detail-action-list .btn:hover { background: var(--detail-quiet); }
 .detail-action-list .detail-cancel { border-block-start: 1px solid var(--detail-border); color: var(--detail-accent); border-radius: 0 0 6px 6px; margin-block-start: 3px; }
 .detail-action-list .detail-cancel + .detail-cancel { border-block-start: 0; margin-block-start: 0; }
-.detail-balance { color: #166345; font-weight: 650; }
+.detail-balance { display: inline-flex; align-items: center; gap: 5px; padding: 1px 9px; border: 1px solid #c9e6d5; border-radius: 999px; background: #eef8f2;
+  color: #166345; font: inherit; font-size: 12px; font-weight: 700; line-height: 18px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+button.detail-balance { cursor: pointer; }
+button.detail-balance:hover { border-color: #24734a; background: #e1f2e8; }
+button.detail-balance:focus-visible { outline: 2px solid #24734a; outline-offset: 2px; }
 .order-sheet-layer { position: relative; z-index: 52; }
 .tag.addon { background: #fff1e0; color: #b45309; border-color: #f5c48a; }
 @media (max-width: 767px) {

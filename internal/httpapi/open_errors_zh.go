@@ -30,6 +30,7 @@ var openErrorZh = map[string]string{
 	"KEY_NOT_ALLOWED/unlisted":  "后台同款的这个写接口还没有对密钥开放：用 /open/v1，或在后台操作",
 	"KEY_NOT_ALLOWED/read_only": "这把密钥是只读的：只能读（GET），不能改任何东西",
 	"CUSTOMER_CONTACTS_OFF":     "要看或按手机号找顾客，密钥要开“顾客联系方式”",
+	"FEATURE_OFF":               "门店在“进阶功能”里关着这项功能：店主打开后就能用",
 	"FEE_LOCKED":                "商户欠平台服务费到了上限，现在只能查看：店主付清后自动恢复",
 	"API_MONEY_CAP":             "超过这把密钥今天动钱的上限",
 	"NOT_FOUND":                 "没有这个对象，或者不在密钥能碰的门店里",

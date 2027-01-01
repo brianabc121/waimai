@@ -406,9 +406,7 @@ func TestStockWasteRules(t *testing.T) {
 	wantCode(t, err, "VALIDATION")
 
 	// inventory off: no waste
-	set.Enabled = false
-	_, err = a.SaveInventorySettings(ctx, s.branchID, set, sys)
-	noErr(t, err)
+	switchStock(t, s.branchID, false)
 	_, err = a.CreateWaste(ctx, nil, s.branchID, other, uniq("k"), sys)
 	wantCode(t, err, "INVENTORY_OFF")
 }

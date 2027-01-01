@@ -88,9 +88,7 @@ func TestRiderTalkHint(t *testing.T) {
 	if _, err := a.ReadyAll(context.Background(), id, 1, staff); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.AssignRider(context.Background(), id, f.riderID, staff); err != nil {
-		t.Fatal(err)
-	}
+	f.leaves(t, id)
 	time.Sleep(200 * time.Millisecond) // the hints of all that are past
 
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)

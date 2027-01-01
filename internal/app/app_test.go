@@ -629,3 +629,12 @@ func TestOTP(t *testing.T) {
 	_, err = a.CustomerPhone(ctx, "bogus")
 	wantCode(t, err, "PHONE_NOT_VERIFIED")
 }
+
+// setFeature turns a feature of a store on or off as the 进阶功能 page keeps
+// it (docs/MERCHANT_FEATURES_DESIGN.md §14), without what the switch checks.
+func setFeature(t *testing.T, branchID int64, key string, on bool) {
+	t.Helper()
+	_, err := testApp.DB.Exec(context.Background(), `INSERT INTO branch_features (branch_id, feature, enabled, source)
+		VALUES ($1, $2, $3, 'system') ON CONFLICT (branch_id, feature) DO UPDATE SET enabled = EXCLUDED.enabled`, branchID, key, on)
+	noErr(t, err)
+}
