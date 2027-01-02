@@ -34,6 +34,8 @@ extend({
   'mst.tr': ['翻译成', 'Translate into'],
   'mst.tr_page': ['跟随页面语言', 'The page’s language'],
   'mst.tr_hint': ['长按店铺或客服用别的语言写的消息，点“翻译”，下面就加一行这种语言的译文。', 'Long-press a message from a store or support in another language and pick “Translate” to see its translation in this one.'],
+  'mst.telegram': ['Telegram 机器人', 'Telegram bot'],
+  'mst.telegram_hint': ['在这里和 Telegram 用户聊天', 'Chat with people on Telegram from here'],
   'mst.enter': ['回车键发送', 'Enter sends'],
   'mst.enter_hint': ['关掉后回车换行，点发送键才发出', 'When off, Enter starts a new line and the send button sends'],
   // one switch for being seen online and when one read (docs/READ_RECEIPT_DESIGN.md §11, Q3)
@@ -135,6 +137,10 @@ async function clearDevice() {
         <input type="checkbox" :key="'mst-online' + redrawn" class="switch" :checked="set.show_online" :disabled="busy" data-testid="mst-online" @change="showOnline(on($event))" /></label>
     </div>
     <p class="note mst-note">{{ t('mst.tr_hint') }}</p>
+    <!-- a bot of one's own, for people on Telegram (docs/TELEGRAM_DESIGN.md HT1) -->
+    <div class="card me-rows">
+      <router-link class="mst-on" to="/me/telegram" data-help="mst-telegram" data-testid="mst-telegram"><span class="grow">{{ t('mst.telegram') }}<small>{{ t('mst.telegram_hint') }}</small></span><span class="muted">›</span></router-link>
+    </div>
 
     <template v-if="set">
       <h3 class="mst-h">{{ t('mst.h_follow') }}</h3>

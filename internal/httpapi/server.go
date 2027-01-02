@@ -92,6 +92,8 @@ type Server struct {
 	// balanceAskLimit: the desk asking a number's store balance, or closing
 	// its standing yes, per person (review 21f1e0c B31+B32-10)
 	balanceAskLimit *limiter
+	// teleLimit: the keys of Telegram bots tried, per address; each asks Telegram
+	teleLimit *limiter
 	// beaconLimit: the store pages' template counts, per address (a page
 	// sends when it is left, or every minute with something to tell)
 	beaconLimit *limiter
@@ -138,6 +140,7 @@ func NewServer(a *app.App, cfg config.Config, hub *Hub) *Server {
 		OpenStats:       a.NewOpenStats(log.Printf),
 		ThemeStats:      a.NewThemeStats(log.Printf),
 		beaconLimit:     newLimiter(120, 60),
+		teleLimit:       newLimiter(10, 10),
 		open:            newOpenGate(),
 	}
 	s.Webhooks = newWebhookSender(s)
@@ -703,6 +706,7 @@ func (s *Server) Router() *gin.Engine {
 	// merchant order desk
 	auth.GET("/merchant/branches/:bid/orders", s.listOrders)
 	auth.GET("/merchant/branches/:bid/order-lookup", s.orderLookup)
+	auth.GET("/merchant/branches/:bid/chats/of-orders", s.ordersUnread)
 	auth.GET("/merchant/branches/:bid/events", s.branchEvents)
 	auth.GET("/merchant/branches/:bid/riders", s.listRiders)
 	auth.GET("/merchant/orders/:id", s.getOrder)
@@ -969,6 +973,7 @@ func (s *Server) Router() *gin.Engine {
 	s.groupRunRoutes(auth)
 	s.ownGroupRoutes(api, admin)
 	s.contactRoutes(api)
+	s.telegramRoutes(r, api, auth, admin)
 	s.meetupRoutes(api, admin)
 	s.ypRoutes(api, auth, admin)
 	s.homesRoutes(api, admin)

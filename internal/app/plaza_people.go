@@ -680,6 +680,10 @@ func (a *App) CloseAccount(ctx context.Context, customerID int64, confirm string
 		if err := dropFollowsOf(ctx, tx, customerID); err != nil {
 			return err
 		}
+		// their Telegram bot and its conversations (telegram_admin.go)
+		if err := a.dropTelegramOf(ctx, tx, customerID); err != nil {
+			return err
+		}
 		for _, q := range []string{
 			// their videos on their way, and what the file was called
 			`UPDATE videos SET state='failed', error='cancelled', touched_at=now() WHERE actor_type='customer' AND actor_id=$1 AND state NOT IN ('ready', 'failed')`,

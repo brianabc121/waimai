@@ -160,6 +160,10 @@ export const router = createRouter({
         { path: '/me/yp-chats/:id(\\d+)', component: () => import('./views/yp/YpChatPage.vue'), props: true },
         // a conversation with an account of the platform (docs/OPS_API_DESIGN.md YY51)
         { path: '/me/ops-chats/:id(\\d+)', component: () => import('./views/ops/OpsChatPage.vue'), props: true },
+        // one's Telegram bot, its links, and a conversation with someone on Telegram (docs/TELEGRAM_DESIGN.md)
+        { path: '/me/telegram', component: () => import('./views/telegram/MeTelegram.vue') },
+        { path: '/me/telegram/links', component: () => import('./views/telegram/MeTelegramLinks.vue') },
+        { path: '/me/telegram/:id(\\d+)', component: () => import('./views/telegram/TgChatPage.vue'), props: true },
         { path: '/me/jobs/:id(\\d+)', component: () => import('./views/jobs/MyApplicationPage.vue'), props: true },
         // one applicant to a person's job (docs/OPEN_HIRING_DESIGN.md §9)
         { path: '/me/hiring/a/:id(\\d+)', component: () => import('./views/jobs/HiringApplicant.vue'), props: true },
@@ -245,6 +249,9 @@ export const router = createRouter({
     { path: '/go/:code', component: () => import('./views/groups/GroupOrderLink.vue'), props: true },
     // a store's saved place by its lasting code: the runs there (docs/MERCHANT_GROUP_ORDER_DESIGN.md SJ32)
     { path: '/go/p/:code', component: () => import('./views/runs/PlacePage.vue'), props: true },
+    // what a bot of ours keeps of who writes to it, and a store's link for them (docs/TELEGRAM_DESIGN.md HT21, §7)
+    { path: '/tg/privacy', component: () => import('./views/telegram/TgPrivacy.vue') },
+    { path: '/tg/link/:code', component: () => import('./views/telegram/TgLink.vue'), props: true },
     { path: '/me/help', component: () => import('./views/me/MeHelp.vue') },
     {
       path: '/merchant', component: () => import('./views/StaffLayout.vue'), meta: { staff: true },
@@ -285,6 +292,7 @@ export const router = createRouter({
         { path: 'addresses', component: () => import('./views/CustomerAddressesView.vue') },
         { path: 'tables', component: () => import('./views/TablesView.vue') },
         { path: 'messages', component: () => import('./views/MessagesView.vue') },
+        { path: 'telegram', component: () => import('./views/telegram/TgStore.vue') },
         { path: 'groups', component: () => import('./views/groups/GroupDesk.vue') },
         // the perks a group gets, and the calendar of what is sent when with the groups' numbers (§9.5, §9.6, §10)
         { path: 'groups/perks', component: () => import('./views/groups/GroupPerks.vue') },
@@ -451,6 +459,7 @@ export const router = createRouter({
         { path: 'chats', component: () => import('./views/admin/AdminChats.vue'), meta: { title: 'ad.chats' } },
         { path: 'rider-chats', component: () => import('./views/admin/AdminRiderChats.vue'), meta: { title: 'ad.chats' } },
         { path: 'card-sends', component: () => import('./views/admin/AdminCardSends.vue'), meta: { title: 'ad.cs.nav' } },
+        { path: 'telegram', component: () => import('./views/admin/AdminTelegram.vue'), meta: { title: 'ad.tele.nav' } },
         // the community under store posts (docs/FEED_PLAZA_DESIGN.md §11)
         { path: 'community', component: () => import('./views/admin/community/CommunityQueue.vue'), meta: { title: 'cy.queue' } },
         { path: 'community/people', component: () => import('./views/admin/community/CommunityPeople.vue'), meta: { title: 'cy.people' } },

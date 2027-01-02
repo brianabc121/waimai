@@ -20,8 +20,11 @@ import ChatReport from '../chat/ChatReport.vue'
 import OfficialBadge from './OfficialBadge.vue'
 import MerchantBadge from './MerchantBadge.vue'
 import PresenceText from './PresenceText.vue'
+import { lazyPart } from '../../lazyPart'
 import './im.css'
 
+// its words are many: down only for a conversation with someone on Telegram
+const TgAbout = lazyPart(() => import('../telegram/TgAbout.vue'), 'card')
 // id: the conversation as convId names it (a rider chat: its order's number)
 const props = defineProps<{ kind: string; id: string; side?: boolean }>()
 const emit = defineEmits<{ close: [] }>()
@@ -49,7 +52,7 @@ async function load() {
     if (!row.value) { gone.value = true; return }
     const r = row.value
     const [m] = await Promise.all([
-      r.kind === 'notices' ? null : convMedia(r.kind, convId(r)).catch(() => null),
+      r.kind === 'notices' || r.kind === 'telegram' ? null : convMedia(r.kind, convId(r)).catch(() => null),
       r.kind === 'store' && r.store?.slug ? customerChat(r.store.slug).then(v => { if (mine()) store.value = v }, () => null) : null,
       r.kind === 'store' && r.store?.slug ? storeCard(r.store.slug).then(v => { if (mine()) feed.value = v }, () => null) : null,
       // only what the conversation is about: no messages (after the last there can be)
@@ -136,7 +139,17 @@ const go = (to: string) => { void router.push(to) }
 </script>
 
 <template>
-  <div class="ix-about" :class="{ side }" data-testid="conv-about" :data-kind="kind">
+  <!-- someone on Telegram: what the bot knows of them (docs/TELEGRAM_DESIGN.md, mockup 04) -->
+  <TgAbout v-if="kind === 'telegram'" base="/customer/telegram" :id="Number(id)" side="customer" :column="side" @close="emit('close')">
+    <section v-if="row" class="ab-sec">
+      <label class="ab-row ab-switch"><span>{{ t('ix.ab_mute') }}</span>
+        <input type="checkbox" role="switch" :checked="muted" :disabled="busy" data-testid="about-mute" @change="pref({ mute: muted ? 'off' : 'always' })" /></label>
+      <label class="ab-row ab-switch"><span>{{ t('ix.ab_pin') }}</span>
+        <input type="checkbox" role="switch" :checked="row.pinned" :disabled="busy" data-testid="about-pin" @change="pref({ pin: !row.pinned })" /></label>
+      <button v-if="canDelete(row)" type="button" class="ab-row bad" data-testid="about-delete" @click="remove"><span>{{ t('ix.ab_delete') }}</span><span class="muted">{{ t('ix.ab_only_me') }}</span></button>
+    </section>
+  </TgAbout>
+  <div v-else class="ix-about" :class="{ side }" data-testid="conv-about" :data-kind="kind">
     <button v-if="side" type="button" class="ab-x" :aria-label="t('close')" :title="t('close')" data-testid="conv-about-close" @click="emit('close')">×</button>
     <div v-if="error" class="banner bad">{{ error }}</div>
     <div v-if="note" class="banner ok" data-testid="conv-about-note">{{ note }}</div>

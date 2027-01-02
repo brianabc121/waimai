@@ -39,6 +39,11 @@ func (s *Server) badges() map[string]badge {
 			if err != nil {
 				return nil, err
 			}
+			// and what the customers on Telegram wrote (docs/TELEGRAM_DESIGN.md)
+			onTelegram, err := s.App.TelegramUnread(c, app.TelegramOwner{BranchID: bid})
+			if err != nil {
+				return nil, err
+			}
 			// what the message assistant wrote up: none while it is off
 			var needs *app.AssistNeeds
 			if !currentUser(c).FeatureAway(bid, "assistant") {
@@ -46,7 +51,7 @@ func (s *Server) badges() map[string]badge {
 					return nil, err
 				}
 			}
-			return gin.H{"unread": unread, "support_unread": support, "needs": needs}, nil
+			return gin.H{"unread": unread, "support_unread": support, "telegram_unread": onTelegram, "needs": needs}, nil
 		}},
 		"groups": {pGroupDesk, "groups", func(c *gin.Context, bid int64) (any, error) {
 			return s.App.StoreGroupBadge(c, bid, currentUser(c))

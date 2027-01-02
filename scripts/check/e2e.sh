@@ -79,7 +79,7 @@ group() {
   export DATABASE_URL BASE_URL=http://localhost:$port; DATABASE_URL=$(url "g$n")
   # the feature helper's button stays out of the other scripts' way: e2e/helper.cjs turns it on and back off
   ADDR=127.0.0.1:$port MEDIA_URL=http://127.0.0.1:8090 STATIC_DIR=web/dist EMBED_WORKER=true OTP_DEV_ECHO=true GOOGLE_MAPS_API_KEY=stub \
-    MENU_VISION_MODEL=stub FX_SOURCE=stub SEO_NOINDEX=false PAGE_CACHE_SECONDS=0 NEWS_FETCH_LOCAL=true GEO_TRUST_LOCAL=true WEBHOOK_LOCAL=true \
+    MENU_VISION_MODEL=stub FX_SOURCE=stub SEO_NOINDEX=false PAGE_CACHE_SECONDS=0 NEWS_FETCH_LOCAL=true GEO_TRUST_LOCAL=true WEBHOOK_LOCAL=true TELEGRAM_API=http://127.0.0.1:8099 \
     THEME_DEV=true CF_IPCOUNTRY_TRUSTED=true HELPER_CUSTOMER_ON=false HELPER_MERCHANT_ON=false HELPER_WORK_ON=false HELPER_ADMIN_ON=false \
     LIVEKIT_URL=ws://127.0.0.1:7880 LIVEKIT_API_KEY=e2e LIVEKIT_API_SECRET=e2e-secret-e2e-secret-e2e-secret-0001 ./bin/api > "$api" 2>&1 &
   local pid=$!

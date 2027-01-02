@@ -19,6 +19,7 @@ import CustomerTabs from '../me/CustomerTabs.vue'
 import OfficialBadge from './OfficialBadge.vue'
 import OpsBadge from '../ops/OpsBadge.vue'
 import MerchantBadge from './MerchantBadge.vue'
+import TgBadge from '../telegram/TgBadge.vue'
 import InstallBar from './InstallBar.vue'
 import GroupAva from '../groups/GroupAva.vue'
 import { avatarOf } from '../../face'
@@ -238,7 +239,8 @@ async function readAll() {
   const mine = turns.open()
   try { const got = await readAllInbox(archived.value); if (mine()) show(got) } catch (e) { if (mine()) error.value = describe(e) }
 }
-const chips = computed(() => INBOX_FILTERS.filter(f => f === 'all' || f === 'unread' || f === 'order' || count(f) > 0))
+// Telegram: for whoever has a bot there, or has conversations of one (docs/TELEGRAM_DESIGN.md HT8)
+const chips = computed(() => INBOX_FILTERS.filter(f => f === 'all' || f === 'unread' || f === 'order' || count(f) > 0 || (f === 'telegram' && !archived.value && !!box.value?.telegram && box.value.telegram !== 'none')))
 const chipNum = (f: InboxFilter) => f === 'unread' || (f === 'order' && filter.value === 'order') ? count(f) : 0
 watch(archived, () => { filter.value = 'all'; q.value = ''; opened.value = '' })
 
@@ -278,8 +280,8 @@ const snip = (h: ConvHit) => snippet(h.text ?? '', needle.value)
 const keyOf = (r: InboxRow) => `${r.kind}-${convId(r)}`
 const num = (n: number) => n > 99 ? '99+' : String(n)
 // the test ids the list had before, kept for each kind
-const TID: Record<InboxRow['kind'], string> = { store: 'chat-row', support: 'chat-row-support', rider: 'rider-chat-row', group: 'group-row', deal: 'listing-chat-row', job: 'job-chat-row', hiring: 'hiring-chat-row', dm: 'dm-row', yp: 'yp-chat-row', ops: 'ops-chat-row', notices: 'notices-row' }
-const UNREAD_TID: Record<InboxRow['kind'], string> = { store: 'chat-row-unread', support: 'chat-row-unread', rider: 'rider-chat-row-unread', group: 'group-row-unread', deal: 'listing-chat-unread', job: 'job-chat-unread', hiring: 'hiring-chat-unread', dm: 'dm-row-unread', yp: 'yp-chat-unread', ops: 'ops-chat-unread', notices: 'notices-unread' }
+const TID: Record<InboxRow['kind'], string> = { store: 'chat-row', support: 'chat-row-support', rider: 'rider-chat-row', group: 'group-row', deal: 'listing-chat-row', job: 'job-chat-row', hiring: 'hiring-chat-row', dm: 'dm-row', yp: 'yp-chat-row', ops: 'ops-chat-row', telegram: 'tele-chat-row', notices: 'notices-row' }
+const UNREAD_TID: Record<InboxRow['kind'], string> = { store: 'chat-row-unread', support: 'chat-row-unread', rider: 'rider-chat-row-unread', group: 'group-row-unread', deal: 'listing-chat-unread', job: 'job-chat-unread', hiring: 'hiring-chat-unread', dm: 'dm-row-unread', yp: 'yp-chat-unread', ops: 'ops-chat-unread', telegram: 'tele-chat-unread', notices: 'notices-unread' }
 function initial(s: string) { return [...(s || '·')][0] }
 
 // ---- opening, the swipe, the long press ----
@@ -411,6 +413,7 @@ function back() { if (sect.value === 'strangers') go('chats'); else void router.
       <div v-if="plusOpen" class="ib-plus-mask" @click="plusOpen = false">
         <div class="ib-plus-menu" role="menu" data-testid="inbox-plus-menu">
           <router-link to="/groups/new" role="menuitem" data-testid="inbox-new-group"><b>{{ t('ug.new_title') }}</b><small>{{ t('ug.new_sub') }}</small></router-link>
+          <router-link v-if="box?.telegram === 'none'" to="/me/telegram" role="menuitem" data-testid="inbox-plus-telegram" data-help="tele-plus"><b>{{ t('tele.plus') }}</b><small>{{ t('tele.plus_s') }}</small></router-link>
           <router-link to="/me/support/chat" role="menuitem" data-testid="inbox-plus-support"><b>{{ t('ix.go_support') }}</b></router-link>
         </div>
       </div>
@@ -433,6 +436,7 @@ function back() { if (sect.value === 'strangers') go('chats'); else void router.
 
     <div v-if="!outbox.online" class="ib-offline" role="status" data-testid="inbox-offline">{{ t('ix.offline') }}</div>
     <div v-else-if="error" class="banner bad ib-err">{{ error }}</div>
+    <router-link v-if="sect === 'chats' && !archived && (box?.telegram === 'bad_token' || box?.telegram === 'stopped')" to="/me/telegram" class="ib-tele" role="status" data-testid="inbox-telegram-bad">{{ t(box.telegram === 'stopped' ? 'tele.stopped_bar' : 'tele.bad_bar') }}<span aria-hidden="true">›</span></router-link>
     <InstallBar v-if="me.profile && !archived && !needle && sect === 'chats'" />
 
     <main v-if="sect !== 'chats' && ready" class="ib-list">
@@ -500,6 +504,7 @@ function back() { if (sect.value === 'strangers') go('chats'); else void router.
             <template v-else-if="r.kind === 'dm'"><img v-if="r.dm && avatarOf(r.dm.other)" :src="avatarOf(r.dm.other)" alt="" /><template v-else>{{ initial(rowName(r)) }}</template></template>
             <template v-else-if="r.kind === 'yp'"><img v-if="r.yp && avatarOf(r.yp.other)" :src="avatarOf(r.yp.other)" alt="" /><template v-else>{{ initial(rowName(r)) }}</template></template>
             <template v-else-if="r.kind === 'ops'"><img v-if="r.ops && avatarOf(r.ops.other)" :src="avatarOf(r.ops.other)" alt="" /><template v-else>{{ initial(rowName(r)) }}</template></template>
+            <TgBadge v-else-if="r.kind === 'telegram'" :name="rowName(r)" :size="48" />
             <svg v-else-if="r.kind === 'notices'" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z" /><path d="M10 20a2 2 0 0 0 4 0" /></svg>
             <template v-else>{{ initial(rowName(r)) }}</template>
             <i v-if="r.presence?.online" class="ix-on" data-testid="inbox-online" aria-hidden="true"></i>
@@ -537,6 +542,7 @@ function back() { if (sect.value === 'strangers') go('chats'); else void router.
           <span class="ava" :class="'a-' + x.r.kind" :style="x.r.kind === 'store' && x.r.face?.color && !x.r.face.logo ? { background: x.r.face.color } : undefined">
             <img v-small="60" v-if="x.r.kind === 'store' && x.r.face?.logo" :src="x.r.face.logo" alt="" />
             <template v-else-if="x.r.kind === 'support'">{{ t('sp.ava') }}</template>
+            <TgBadge v-else-if="x.r.kind === 'telegram'" :name="rowName(x.r)" :size="48" />
             <template v-else>{{ initial(rowName(x.r)) }}</template>
           </span>
           <span class="mid">
@@ -672,6 +678,8 @@ function back() { if (sect.value === 'strangers') go('chats'); else void router.
 .ava.a-support { background: radial-gradient(circle at 35% 30%, #b83a2b, #8f251b); color: var(--gold); box-shadow: inset 0 0 0 2px var(--gold); }
 .ava .sh { position: absolute; inset-inline-end: -2px; bottom: -2px; width: 18px; height: 18px; border-radius: 50%; background: var(--gold); color: var(--red-deep); display: grid; place-items: center; border: 2px solid var(--paper); font-style: normal; }
 .ava.a-own { background: none; border-radius: 12px; }
+.ava.a-telegram { background: none; }
+.ib-tele { display: flex; gap: 10px; align-items: center; justify-content: space-between; padding: 10px 16px; background: #fff3c4; color: #6b4e00; font-size: 13px; line-height: 1.5; text-decoration: none; border-bottom: 1px solid #ecd98f; }
 .ib-plus { border: 0; cursor: pointer; }
 .ib-plus-mask { position: fixed; inset: 0; z-index: 40; }
 .ib-plus-menu { position: absolute; top: 50px; inset-inline-end: 12px; min-width: 200px; background: #2f1d16; color: #fff6e3; border-radius: 12px; padding: 6px; display: grid; box-shadow: 0 10px 28px rgba(40, 20, 10, .35); }
@@ -695,6 +703,7 @@ function back() { if (sect.value === 'strangers') go('chats'); else void router.
 .tg { font-size: 11.5px; color: #8a6d4f; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .tg em { font-style: normal; background: #f6e6c8; color: #8a5a00; border-radius: 4px; padding: 0 5px; margin-inline-end: 4px; }
 .tg em.t-rider { background: #e3f1ea; color: #0f5132; }
+.tg em.t-telegram { background: #e1f1fa; color: #14618c; }
 .tg em.t-promo { background: #fdecea; color: #b42318; }
 .tg em.t-deal, .tg em.t-job, .tg em.t-hiring { background: #eceef1; color: #6b7280; }
 .side { display: grid; justify-items: end; gap: 4px; flex: none; align-self: stretch; align-content: center; }

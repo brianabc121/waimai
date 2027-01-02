@@ -35,7 +35,7 @@ var queryLimits = map[string]int{
 	"head office":          23,
 	"members":              4,
 	"the whole inbox":      16, // +1: who waits under 陌生消息 (inboxStrangers, docs/CONTACTS_DESIGN.md §6)
-	"a row of the inbox":   5, // +1: the same line, told again with the row that changed
+	"a row of the inbox":   5,  // +1: the same line, told again with the row that changed
 	"the number on 消息":     2,
 }
 

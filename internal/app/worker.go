@@ -176,6 +176,11 @@ var workerTasks = []struct {
 	{"ops_jobs", workerTick},
 	// the platform's accounts reported or blocked too much, paused (docs/OPS_API_DESIGN.md YY24)
 	{"ops_watch", cleanupInterval},
+	// Telegram: a lane of its own (telegram_run.go), which notes what it did
+	// once a minute
+	{"telegram_send", telegramNoteEvery},
+	{"telegram_files", telegramNoteEvery},
+	{"telegram_poll", telegramNoteEvery},
 }
 
 // levelDailyInterval is how often the worker looks whether the day's run
@@ -670,6 +675,7 @@ func (a *App) RunWorker(ctx context.Context, logf func(string, ...any), embedded
 	for _, tick := range []func(context.Context){w.tickJobs, w.tickSlow, w.tickPlaza, w.tickBooks, w.tickStored, w.tickNight, w.tickLong, w.tickMedia, w.tickVideo, w.tickOps} {
 		lanes.Go(func() { loop(ctx, tick) })
 	}
+	lanes.Go(func() { w.runTelegram(ctx) })
 	loop(ctx, w.tickOrders)
 	lanes.Wait()
 }
