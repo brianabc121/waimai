@@ -1397,16 +1397,6 @@ func (a *App) OrderByToken(ctx context.Context, token string) (*Order, error) {
 	if o.Gift, err = orderGift(ctx, a.DB, o.ID); err != nil {
 		return nil, err
 	}
-	// with 客户端下单 off the customer adds nothing to it; the staff still do
-	if o.Addon != nil && o.Addon.Open && o.Addon.CustomerLeft > 0 {
-		on, err := featureLive(ctx, a.DB, o.BranchID, "online_orders")
-		if err != nil {
-			return nil, err
-		}
-		if !on {
-			o.Addon.CustomerLeft = 0
-		}
-	}
 	return o, nil
 }
 

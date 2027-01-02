@@ -85,6 +85,7 @@ func TestOnlineOrdersOff(t *testing.T) {
 	// the order placed before: the customer adds nothing, the staff do
 	again, err := a.OrderByToken(ctx, tok)
 	noErr(t, err)
+	noErr(t, a.CustomerOrderView(ctx, again))
 	if again.Addon == nil || again.Addon.CustomerLeft != 0 {
 		t.Fatalf("the customer's own page still offers 加单: %+v", again.Addon)
 	}
