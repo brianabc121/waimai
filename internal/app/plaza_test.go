@@ -26,9 +26,14 @@ type plazaPlace struct {
 
 func newPlace(t *testing.T) plazaPlace {
 	t.Helper()
-	n := seq.Add(1)
-	// fake countries (X?) so the rules of a country are the test's own
-	cc := fmt.Sprintf("X%c", 'A'+byte(n%26))
+	// fake countries (X?) so the rules of a country are the test's own; XK
+	// is Kosovo, a real one with its own money (EUR, since #845): a home
+	// there was priced in euros and TestR13BuildingPageCountsWhatItLists,
+	// which looks for "$", failed one run in 26
+	cc := fmt.Sprintf("X%c", 'A'+byte(seq.Add(1)%26))
+	for app.CurrencyOf(cc) != "" {
+		cc = fmt.Sprintf("X%c", 'A'+byte(seq.Add(1)%26))
+	}
 	// somewhere in the southern ocean, a new spot each run: old runs' stores stay in the database.
 	// Away from the stores already in the country: an earlier test's city
 	// 100 km off was in this one's circle and its jobs were counted here.
