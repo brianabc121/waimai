@@ -45,7 +45,8 @@ const sub = computed(() => {
       if (r.boxCC && r.boxCC < r.cc && r.cc === p.min_cc) return t('jy.h.cc_min', { cc: cbm(r.boxCC), min: cbm(r.cc) })
       return r.boxCC && r.boxCC !== r.cc ? `${cbm(r.boxCC)} · ${t('jy.h.charged', { kg: cbm(r.cc) })}` : cbm(r.cc)
     }
-    return r.chargeG != null ? t('jy.h.charged', { kg: kg(r.chargeG) }) : ''
+    // by weight: what it is charged as, and which of the two weights that comes from (or the line's least)
+    return r.chargeG != null ? t(r.least ? 'jy.h.w_least' : r.by === 'volume' ? 'jy.h.w_vol' : 'jy.h.w_act', { kg: kg(r.chargeG) }) : ''
   }
   return props.pc ? '' : headline.value
 })

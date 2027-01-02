@@ -90,9 +90,11 @@ export interface ParcelMine { store: ParcelStoreInfo; parcels: ParcelView[] }
 // no photos: the outside of a parcel mostly shows its label (SEC-4)
 export interface UnknownParcel { id: number; stored_at: string; courier: string; last4: string; weight_g: number; claimed: boolean }
 // a store's lines priced for a parcel the customer describes on its page (GET /stores/:slug/parcel/quote)
-export interface LineQuote { line_id: number; charge_g: number; cc?: number; box_cc?: number; freight: number; fixed: number; total: number; too_big?: boolean }
-// sized: the customer gave the three sides (without them a line by volume has no estimate of the parcel)
-export interface StoreQuote { assumed: boolean; sized: boolean; quotes: LineQuote[] }
+// volume_g: the box's volume weight on the line; by: which of the two weights counts ("volume", "weight"); least: the line's least raised it
+export interface LineQuote { line_id: number; charge_g: number; cc?: number; box_cc?: number; volume_g?: number; by?: string; least?: boolean
+  freight: number; fixed: number; total: number; too_big?: boolean }
+// sized: the customer gave the three sides (without them a line by volume has no estimate of the parcel); weight_g, l, w, h, cc: the box as priced
+export interface StoreQuote { assumed: boolean; sized: boolean; weight_g: number; l?: number; w?: number; h?: number; cc?: number; quotes: LineQuote[] }
 export interface ParcelEstimate { line_id: number; charge_g: number; freight: number; surcharge: number; fixed: number; storage: number; total: number; takes: boolean; problem?: string }
 export interface ParcelStoreBrief { slug: string; name: string; mark: string; counts: Record<string, number>; shipments: number }
 export interface ForecastInput { tracking: string; courier: string; goods: string; qty: number; goods_type: string; value_cny: number; note: string; want_photo: boolean }

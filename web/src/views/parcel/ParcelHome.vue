@@ -3,14 +3,15 @@
 // §23, effect pictures parcel-store-style 02 and 03): first what a parcel of
 // the weight picked costs on each line and how long it takes (the server's
 // reference prices, or its quote for a weight and size the customer types:
-// the comparison's own function), then four steps for a first timer, the
+// the comparison's own function, with the volume weight beside the weight and
+// the heavier marked: ParcelSizeCard), then four steps for a first timer, the
 // rules as tiles that open, the pickup points and the reviews. A customer who
 // has joined sees the mark and the warehouse address first, to copy.
 // On a computer the store's page has two columns: the lines, the steps and
 // the rules on the left; joining (or the address), the points and the
 // reviews on the right, staying in view. The member's page shows it under
 // "lines", without joining. The pages never work out a price.
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { get } from '../../api'
 import { money, t } from '../../i18n'
 import { withTry } from '../../tryMode'
@@ -20,9 +21,10 @@ import { mapsKey } from '../../maps'
 import { staticMap } from '../../locations'
 import { cbm, days, departText, extraName, goodsText, kg, lineName, nextText, perText, refLabel, ruleName, statsText,
   type ParcelLine, type ParcelPoint, type ParcelStoreInfo, type StoreQuote, GOODS } from '../../parcel'
-import { WEIGHTS, parseSize, pickRows, splitSides, topLine } from './parcelPick'
+import { MAX_KG, MAX_SIDE, WEIGHTS, parseSize, pickRows, topLine } from './parcelPick'
 import ParcelLineRow from './ParcelLineRow.vue'
 import ParcelRuleBlock from './ParcelRuleBlock.vue'
+import ParcelSizeCard from './ParcelSizeCard.vue'
 
 // join: the store's own page, which leads to joining; chat: where "问商家"
 // goes; storeName: the name as the store's page shows it, in the reader's language
@@ -47,7 +49,7 @@ watch(() => [props.slug, !!props.info] as const, async ([slug], was) => {
 }, { immediate: true })
 function otherStore() {
   loaded.value = null; error.value = ''
-  quoteTurn.next(); quote.value = null; asked.value = ''; ownErr.value = ''; ownBusy.value = false
+  own.value = blank(); noQuote(); ownErr.value = ''
   open.value = null; rule.value = ''
 }
 const cur = computed(() => s.value?.currency ?? 'PHP')
@@ -72,25 +74,47 @@ const rows = computed(() => {
 // 10 kg picked since, and a refusal left the 3 kg prices beside its error
 // (review 21f1e0c F08+F09a+F09b-8).
 const quoteTurn = latest()
-function pickW(g: number) { quoteTurn.next(); ownBusy.value = false; w.value = g; quote.value = null; asked.value = ''; ownErr.value = '' }
-const own = ref({ kg: '', sides: '', l: '', w: '', h: '' })
+const blank = () => ({ kg: '', l: '', w: '', h: '' })
+const own = ref(blank())
 const ownOpen = ref(false), ownErr = ref(''), ownBusy = ref(false)
-// estimate asks the server for the parcel typed: on a computer the sides are one box
-async function estimate(oneBox: boolean) {
+let timer: ReturnType<typeof setTimeout> | undefined
+function noQuote() { clearTimeout(timer); quoteTurn.next(); ownBusy.value = false; quote.value = null; asked.value = '' }
+onBeforeUnmount(() => { clearTimeout(timer); quoteTurn.next() })
+// a weight tapped is the parcel's weight: the sides typed stay with it
+function pickW(g: number) { w.value = g; own.value.kg = '' }
+const tapped = (g: number) => w.value === g && !own.value.kg.trim()
+// What the customer types is priced as they type, a moment after the last
+// key, so the volume weight is there before they look for a button; 估一下
+// (and Enter) asks at once and says what is missing. Numbers that cannot be
+// priced yet, two sides of three, take the prices of the ones before away.
+watch([own, w], () => {
+  const p = parseSize(own.value.kg, own.value.l, own.value.w, own.value.h)
   ownErr.value = ''
-  const o = own.value, sides = oneBox ? splitSides(o.sides) : [o.l, o.w, o.h]
-  const p = sides ? parseSize(o.kg, sides[0], sides[1], sides[2]) : 'sides'
-  if (typeof p === 'string') { ownErr.value = t('jy.h.own_err_' + p); return }
-  const q = new URLSearchParams()
-  if (Number(p.kg) > 0) q.set('kg', p.kg)
-  if (Number(p.l) > 0) { q.set('l', p.l); q.set('w', p.w); q.set('h', p.h) }
+  if (typeof p === 'string') {
+    noQuote()
+    if (p !== 'empty' && p !== 'sides') ownErr.value = why(p)
+    return
+  }
+  clearTimeout(timer); quoteTurn.next(); ownBusy.value = true
+  timer = setTimeout(() => void estimate(), 400)
+}, { deep: true })
+const why = (p: string) => t('jy.h.own_err_' + p, { kg: MAX_KG.toLocaleString(), cm: MAX_SIDE })
+// estimate asks the server for the parcel typed: without a weight, at the one tapped above
+async function estimate() {
+  clearTimeout(timer)
+  ownErr.value = ''
+  const p = parseSize(own.value.kg, own.value.l, own.value.w, own.value.h)
+  if (typeof p === 'string') { ownErr.value = why(p); return }
+  const typedKg = Number(p.kg) > 0 ? p.kg : String(w.value / 1000), sized = Number(p.l) > 0
+  const q = new URLSearchParams({ kg: typedKg })
+  if (sized) { q.set('l', p.l); q.set('w', p.w); q.set('h', p.h) }
   const mine = quoteTurn.next()
   ownBusy.value = true
   try {
     const r = await get<StoreQuote>(withTry(props.slug, `/stores/${props.slug}/parcel/quote?${q}`))
     if (!mine()) return
     quote.value = r
-    asked.value = [Number(p.kg) > 0 ? kg(Math.round(Number(p.kg) * 1000)) : '', Number(p.l) > 0 ? `${p.l}×${p.w}×${p.h} cm` : ''].filter(Boolean).join(' · ')
+    asked.value = [kg(Math.round(Number(typedKg) * 1000)), sized ? `${p.l}×${p.w}×${p.h} cm` : ''].filter(Boolean).join(' · ')
   } catch (e) {
     if (!mine()) return
     quote.value = null; asked.value = ''
@@ -98,6 +122,7 @@ async function estimate(oneBox: boolean) {
   }
   ownBusy.value = false
 }
+const SIDES = ['l', 'w', 'h'] as const
 
 // ---- a line, opened ----
 const open = ref<ParcelLine | null>(null)
@@ -160,17 +185,21 @@ async function copy(text: string, what: string) {
           <h3 v-else data-testid="ph-est-title">{{ quote ? t('jy.h.est_own', { what: asked }) : t('jy.h.est_q', { w: kg(w) }) }}</h3>
           <div class="wts">
             <span v-if="pc" class="lbl">{{ t('jy.h.how_heavy') }}</span>
-            <button v-for="g in WEIGHTS" :key="g" type="button" class="wt" :class="{ on: !quote && w === g }" :aria-pressed="!quote && w === g" data-testid="ph-w" :data-g="g" @click="pickW(g)">{{ kg(g) }}</button>
-            <button v-if="!pc" type="button" class="wt own" :class="{ on: !!quote }" data-testid="ph-own" @click="ownOpen = true">{{ quote ? asked : t('jy.h.own') }}</button>
-            <form v-else class="owninl" @submit.prevent="estimate(true)">
-              <span class="lbl">{{ t('jy.h.own_or') }}</span>
-              <input v-model="own.kg" inputmode="decimal" :placeholder="t('jy.h.own_kg_ph')" :aria-label="t('jy.h.own_kg')" data-testid="ph-own-kg" />
-              <input v-model="own.sides" class="sides" :placeholder="t('jy.h.own_sides_ph')" :aria-label="t('jy.h.own_size')" data-testid="ph-own-sides" />
-              <button class="btn small" :disabled="ownBusy" data-testid="ph-own-go">{{ t('jy.h.own_go') }}</button>
-            </form>
+            <button v-for="g in WEIGHTS" :key="g" type="button" class="wt" :class="{ on: tapped(g) }" :aria-pressed="tapped(g)" data-testid="ph-w" :data-g="g" @click="pickW(g)">{{ kg(g) }}</button>
+            <button v-if="!pc" type="button" class="wt own" :class="{ on: !!quote }" data-testid="ph-own" @click="ownOpen = true">{{ t('jy.h.own') }}</button>
+            <label v-else class="ownkg"><span>{{ t('jy.h.own_or') }}</span>
+              <span class="dim" :class="{ on: own.kg.trim() }"><input v-model="own.kg" inputmode="decimal" autocomplete="off" :placeholder="t('jy.h.own_kg')" :aria-label="t('jy.h.own_kg') + ' kg'" data-testid="ph-own-kg" @keydown.enter.prevent="estimate()" /><em>kg</em></span></label>
           </div>
+          <form v-if="pc" class="wts sides" @submit.prevent="estimate()">
+            <span class="lbl">{{ t('jy.h.how_big') }}</span>
+            <template v-for="(k, i) in SIDES" :key="k"><i v-if="i" aria-hidden="true">×</i>
+              <label class="dim"><span>{{ t('jy.h.side_' + k) }}</span><input v-model="own[k]" inputmode="decimal" autocomplete="off" :data-testid="'ph-own-' + k" /><em>cm</em></label></template>
+            <button class="btn small" data-testid="ph-own-go">{{ t('jy.h.own_go') }}</button>
+            <button v-if="quote" type="button" class="linkish" data-testid="ph-own-clear" @click="own = blank()">{{ t('jy.sh.clear') }}</button>
+          </form>
           <p v-if="pc && ownErr" class="err small" data-testid="ph-own-err">{{ ownErr }}</p>
-          <p v-if="pc && quote" class="small asked">{{ t('jy.h.est_own', { what: asked }) }}<button type="button" class="linkish" @click="pickW(w)">{{ t('jy.sh.clear') }}</button></p>
+          <ParcelSizeCard v-if="(pc || quote?.sized) && s.lines.length" :quote="quote" :lines="s.lines" :busy="ownBusy" />
+          <button v-if="!pc && quote" type="button" class="linkish clr" data-testid="ph-own-clear" @click="own = blank()">{{ t('jy.h.sz_clear') }}</button>
           <p v-if="!s.lines.length" class="muted small">{{ t('jy.h.no_lines') }}</p>
           <div v-else class="ltable">
             <div v-if="pc" class="th"><span></span><span>{{ t('jy.h.th_line') }}</span><span>{{ quote ? t('jy.h.th_price_own') : t('jy.h.th_price', { w: kg(w) }) }}</span><span>{{ t('jy.h.th_time') }}</span><span>{{ t('jy.h.th_goods') }}</span><span></span></div>
@@ -344,19 +373,18 @@ async function copy(text: string, what: string) {
 
     <!-- the parcel, typed (a phone) -->
     <div v-if="ownOpen && s" class="sheet-mask" @click.self="ownOpen = false">
-      <form class="sheet" data-testid="ph-own-sheet" @submit.prevent="estimate(false)">
+      <form class="sheet" data-testid="ph-own-sheet" @submit.prevent="estimate()">
         <div class="sheet-head row between"><b>{{ t('jy.h.own_title') }}</b><button type="button" class="btn link" :aria-label="t('close')" @click="ownOpen = false">×</button></div>
         <div class="sheet-body">
           <div class="ownf card-in">
-            <label class="fr"><span>{{ t('jy.h.own_kg') }}</span><input v-model="own.kg" inputmode="decimal" data-testid="ph-own-kg" /><em>kg</em></label>
-            <div class="fr"><span>{{ t('jy.h.own_size') }}</span>
-              <input v-model="own.l" inputmode="decimal" :aria-label="t('jy.h.own_size') + ' 1'" data-testid="ph-own-l" /><i>×</i>
-              <input v-model="own.w" inputmode="decimal" :aria-label="t('jy.h.own_size') + ' 2'" data-testid="ph-own-w" /><i>×</i>
-              <input v-model="own.h" inputmode="decimal" :aria-label="t('jy.h.own_size') + ' 3'" data-testid="ph-own-h" /><em>cm</em></div>
-            <p class="small muted">{{ t('jy.h.own_hint') }}</p>
+            <label class="fr"><span>{{ t('jy.h.own_kg') }}</span><span class="dim"><input v-model="own.kg" inputmode="decimal" autocomplete="off" :placeholder="String(w / 1000)" data-testid="ph-own-kg" /><em>kg</em></span></label>
+            <div class="fr">
+              <template v-for="(k, i) in SIDES" :key="k"><i v-if="i" aria-hidden="true">×</i>
+                <label class="dim up"><span>{{ t('jy.h.side_' + k) }} cm</span><input v-model="own[k]" inputmode="decimal" autocomplete="off" :data-testid="'ph-own-' + k" /></label></template></div>
           </div>
           <p v-if="ownErr" class="err small" data-testid="ph-own-err">{{ ownErr }}</p>
-          <button class="btn primary block" :disabled="ownBusy" data-testid="ph-own-go">{{ t('jy.h.own_go') }}</button>
+          <ParcelSizeCard :quote="quote" :lines="s.lines" :busy="ownBusy" class="szc" />
+          <button class="btn primary block" data-testid="ph-own-go">{{ t('jy.h.own_go') }}</button>
           <div v-if="quote" class="ltable card-in" data-testid="ph-own-rows">
             <ParcelLineRow v-for="x in rows" :key="x.l.id" :l="x.l" :r="x.r" :cur="cur" quoted tag="div" />
           </div>
@@ -383,6 +411,7 @@ async function copy(text: string, what: string) {
 .tg.no { text-decoration: line-through; opacity: .55; }
 .muted { color: var(--muted); }
 .err { color: var(--bad, #c0392b); margin: 0; }
+.linkish.clr { justify-self: start; margin: 0; font-size: 13px; }
 .linkish { border: 0; background: none; padding: 0; margin-inline-start: 8px; color: var(--red); font: inherit; cursor: pointer; }
 
 /* the weights */
@@ -437,7 +466,7 @@ async function copy(text: string, what: string) {
 /* a phone: ask and join, at the foot */
 .joinbar { position: sticky; bottom: calc(var(--tabbar-h, 0px) + env(safe-area-inset-bottom) + 8px); z-index: 5; display: flex; gap: 10px; padding: 8px; margin: 0 -4px; border-radius: 16px; background: rgba(255, 250, 242, .96); box-shadow: 0 -2px 14px rgba(90, 40, 15, .1); }
 .joinbar .ask { flex: none; display: inline-flex; align-items: center; gap: 5px; border-radius: 999px; background: #fffaf2; border-color: #d9c7ae; }
-.joinbar .cta { flex: 1; border-radius: 999px; font-weight: 700; font-size: 15px; background: var(--red); border-color: var(--red); }
+.joinbar .cta { flex: 1; min-width: 0; white-space: normal; line-height: 1.25; border-radius: 999px; font-weight: 700; font-size: 15px; background: var(--red); border-color: var(--red); }
 
 /* sheets */
 .card-in { background: #fff; border-radius: 12px; padding: 4px 12px; border: 1px solid #f1e6d6; }
@@ -455,10 +484,18 @@ async function copy(text: string, what: string) {
 .sheet-body > .card-in, .sheet-body > .btn, .sheet-body > .ltable, .sheet-body > .err { margin-bottom: 10px; }
 .ownf { padding: 8px 12px; display: grid; gap: 8px; }
 .fr { display: flex; align-items: center; gap: 6px; }
-.fr > span { flex: none; width: 3.5em; font-size: 14px; }
-.fr input { flex: 1; min-width: 0; width: 0; border: 1px solid #e3d3bb; border-radius: 10px; padding: 8px 10px; font: inherit; }
-.fr i, .fr em { font-style: normal; color: var(--muted); }
-.ownf p { margin: 0; }
+.fr > span:first-child { flex: none; min-width: 3em; max-width: 30%; font-size: 14px; }
+.fr i, .fr em, .sides > i { font-style: normal; color: var(--muted); }
+/* one number in a box, with what it is before it and its unit after */
+.dim { flex: 1; min-width: 0; display: flex; align-items: center; gap: 5px; border: 1px solid #e3d3bb; border-radius: 10px; padding: 0 10px; background: #fff; cursor: text; }
+.dim:focus-within { border-color: var(--red); box-shadow: 0 0 0 1px var(--red); }
+.dim > span, .dim em { flex: none; font-style: normal; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.dim input { flex: 1; min-width: 0; width: 100%; border: 0; outline: 0; box-shadow: none; background: none; padding: 8px 0; font: inherit; font-variant-numeric: tabular-nums; }
+/* the three sides on a phone: what it is above the number, so a long word leaves the number its room */
+.dim.up { flex-direction: column; align-items: stretch; gap: 0; padding: 5px 10px 0; }
+.dim.up > span { overflow: hidden; text-overflow: ellipsis; }
+.dim.up input { padding: 2px 0 6px; font-size: 17px; }
+.sheet-body > .szc { margin-bottom: 10px; }
 
 /* a computer: two columns; joining, the points and the reviews stay in view */
 .ph-home.pc { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 20px; align-items: start; }
@@ -470,12 +507,13 @@ async function copy(text: string, what: string) {
 .pc .wts { gap: 8px; flex-wrap: wrap; }
 .pc .wts .lbl { font-weight: 700; margin-inline-end: 4px; }
 .pc .wt { flex: none; padding: 7px 20px; font-size: 15px; }
-.owninl { display: flex; align-items: center; gap: 8px; margin-inline-start: 12px; }
-.owninl .lbl { color: var(--muted); font-weight: 400 !important; white-space: nowrap; }
-.owninl input { width: 92px; border: 1px solid #e3d3bb; border-radius: 10px; padding: 7px 10px; font: inherit; font-size: 14px; background: #fff; }
-.owninl input.sides { width: 130px; }
-.owninl .btn { border-radius: 999px; border-color: var(--red); color: var(--red); background: #fff; font-weight: 600; }
-.asked { margin: 0; }
+.ownkg { display: flex; align-items: center; gap: 8px; margin-inline-start: 8px; }
+.ownkg > span:first-child { color: var(--muted); white-space: nowrap; }
+.ownkg .dim { flex: none; width: 120px; }
+.ownkg .dim.on { border-color: var(--red); }
+.sides .dim { flex: none; }
+.sides .dim input { width: 52px; }
+.sides .btn { border-radius: 999px; border-color: var(--red); color: var(--red); background: #fff; font-weight: 600; margin-inline-start: 4px; }
 .pc .th { display: grid; grid-template-columns: 36px minmax(0, 1.6fr) minmax(0, .9fr) minmax(0, 1.1fr) minmax(0, 1fr) 16px; gap: 12px; padding: 6px 8px 10px; font-size: 13px; color: var(--muted); border-bottom: 1px solid #eadfce; }
 .pc .th > :nth-child(2) { grid-column: 1 / 3; }
 .pc .th > :first-child { display: none; }
