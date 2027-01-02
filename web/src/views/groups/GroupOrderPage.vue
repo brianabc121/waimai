@@ -108,7 +108,7 @@ async function rename() {
 
       <!-- the order, once placed -->
       <div v-if="v.order" class="card gop-order" data-testid="gop-order">
-        <div class="row between"><b>{{ t('ug.go.order_no', { no: v.order.public_no }) }}</b><span class="ug-tag" data-testid="gop-order-status">{{ t('s.' + v.order.status) }}</span></div>
+        <div class="row between"><b>{{ t('ug.go.order_no', { no: v.order.public_no }) }}</b><span class="ug-tag" data-testid="gop-order-status">{{ t(v.order.awaiting_payer && v.order.status === 'pending_acceptance' ? 'ug.go.waits_payer' : 's.' + v.order.status) }}</span></div>
         <div v-if="!hidden" class="gop-sum"><span>{{ t('ug.go.order_total', { amt: money(v.order.total, cur) }) }}</span>
           <span v-if="v.order.refunded" data-testid="gop-refunded">{{ t('ug.go.refunded', { amt: money(v.order.refunded, cur) }) }}</span></div>
         <p v-if="dead" class="small muted" data-testid="gop-dead">{{ t('ug.go.dead') }}</p>

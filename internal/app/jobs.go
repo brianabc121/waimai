@@ -168,6 +168,13 @@ func (a *App) notifyCustomerWith(ctx context.Context, tx pgx.Tx, orderID int64, 
 	if _, ok := sysTexts[key]; !ok {
 		return nil
 	}
+	// what is given back is a friend's who paid it: they hear of it too
+	// (docs/PAY_FOR_ME_DESIGN.md DF12)
+	if payerNews(event) {
+		if err := a.payerTold(ctx, tx, orderID, "pay_ask_back"); err != nil {
+			return err
+		}
+	}
 	var enabled bool
 	var branchID int64
 	var store, phone, publicNo, pickupCode, lang string

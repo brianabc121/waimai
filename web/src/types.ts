@@ -347,6 +347,8 @@ export interface OrderCard {
   token: string; order_no: string; public_no: string; store: OrderStore; service_type: 'delivery' | 'pickup'; display_status: string
   // the order is a group order the customer placed for a group of theirs (docs/USER_GROUP_DESIGN.md §11.2): its number, the group's name
   group_order?: number; group_name?: string
+  // it waits for a friend to pay, the store does not have it yet (docs/PAY_FOR_ME_DESIGN.md)
+  awaiting_payer?: boolean
   created_at: string; timezone: string; total: number; currency: string; item_count: number
   items: { name: string; name_en: string; name_tr?: string; qty: number; image_url: string }[]
   can_review: boolean; reviewed: boolean; aftersale: '' | 'open' | 'resolved' | 'declined'
@@ -447,6 +449,8 @@ export interface Order {
   acceptance_status: string; packing_status: string; fulfillment_status: string; payment_status: string
   // a friend pays it (docs/PAY_FOR_ME_DESIGN.md): waiting for one, not to be accepted yet; how far it is (the store's views)
   awaiting_payer?: boolean; pay_ask?: import('./payAsk').DeskPayAsk
+  // and as the one who placed it sees it, on their page of the order (pay_asks_page.go)
+  friend_pay?: import('./payFor').FriendPay
   display_status: string; close_reason: string; bags: number | null; version: number; manifest_version: number
   // a failed delivery (docs/DELIVERY_FAIL_DESIGN.md §4.2–§4.6): whose fault the store takes it to be, when the
   // customer asked for it again, the customer's failed deliveries of the last 30 days (the store's views)
@@ -750,6 +754,8 @@ export interface Quote { id: string; currency: string; service_type: string; zon
   desk?: { credit_pays: number; credit_wanted: number; collect: number; cash_collect: number; fee_due: number; other_discount: number }
   // the logged-in customer's balance at this store, and how much of it would pay this order
   store_credit?: number; credit?: number
+  // a friend may be asked to pay it: till when one placed now would wait, or why there is no time (docs/PAY_FOR_ME_DESIGN.md §4.1)
+  friend_pay?: { until?: string; why?: string }
   // the part of store_credit that is stored-value bonus; the rest is cash (docs/BALANCE_FIRST_DESIGN.md §4.1)
   store_credit_bonus?: number
   // the balance is a chain's shared wallet, good at all its stores (docs/CHAIN_DESIGN.md §9.2)

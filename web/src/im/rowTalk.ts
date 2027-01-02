@@ -27,6 +27,7 @@ export function dealLast(text: string): string {
     case 'video': return t('dl.video')
     case 'meet': return t('dl.meet')
     case 'viewing': return t('dl.viewing')
+    case 'payask': return t('grp.kind_payask')
     case 'recalled': return t('ix.recalled_tag')
     case 'quiet': return ''
     default: return text
@@ -50,6 +51,7 @@ export function groupLastLine(kind: string, text: string): string {
   if (kind === 'video') return t('grp.kind_video')
   if (kind === 'poll') return t('grp.kind_poll') + (text ? ' ' + text : '')
   if (kind === 'gorder') return t('grp.kind_gorder') + (text ? ' ' + text : '')
+  if (kind === 'payask') return t('grp.kind_payask')
   if (kind === 'cards') return t('grp.kind_cards') + (text ? ' ' + text : '')
   if (kind === 'perk') return t('grp.kind_perk') + (text ? ' ' + text : '')
   if (kind === 'post') return t('gh.kind_post') + (text ? ' ' + text : '')
@@ -83,7 +85,7 @@ extend({
   'grp.none_yet': ['还没有消息', 'No messages yet'], 'grp.deleted': ['一条消息已被撤下', 'A message was taken down'],
   'grp.kind_image': ['[图片]', '[Picture]'], 'grp.kind_voice': ['[语音]', '[Voice message]'], 'grp.kind_video': ['[视频]', '[Video]'],
   'grp.kind_poll': ['[投票]', '[Poll]'], 'grp.kind_gorder': ['[拼单]', '[Group order]'], 'grp.kind_cards': ['[卡片]', '[Card]'],
-  'grp.kind_perk': ['[福利]', '[Perk]'], 'gh.kind_post': ['[群动态]', '[Group post]'],
+  'grp.kind_perk': ['[福利]', '[Perk]'], 'grp.kind_payask': ['[付款申请]', '[Payment request]'], 'gh.kind_post': ['[群动态]', '[Group post]'],
   // the "+" of the inbox
   'ug.plus': ['新建', 'New'], 'ug.new_title': ['新建群聊', 'New group'],
   'ug.new_sub': ['自己建群，发链接给朋友', 'Make a group, send friends the link'],

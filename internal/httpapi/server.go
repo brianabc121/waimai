@@ -642,6 +642,7 @@ func (s *Server) Router() *gin.Engine {
 	api.POST("/customer/orders/:token/aftersale", s.limit(s.publicWrites), s.customerAftersale)
 	api.POST("/customer/orders/:token/cancel", s.limit(s.publicWrites), s.customerCancel)
 	s.customerRunPayRoutes(api)
+	s.payAskRoutes(api)
 	s.runPlaceRoutes(api)
 	api.POST("/customer/orders/:token/redeliver", s.limit(s.publicWrites), s.customerRedeliver)
 	api.POST("/customer/orders/:token/change-to", s.limit(s.publicWrites), s.customerChangeTo)

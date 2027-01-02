@@ -22,8 +22,8 @@ import (
 // it here and say why in the pull request; when it needs fewer, lower it.
 var queryLimits = map[string]int{
 	"store page":           31,
-	"quote":                39,
-	"the customer's order": 25,
+	"quote":                40, // +1: whether a friend may pay it (payAskReady, docs/PAY_FOR_ME_DESIGN.md §4.1)
+	"the customer's order": 28, // +3: who looks at it, whether a friend pays it or was asked to, and whether one may be (friendPayOf, docs/PAY_FOR_ME_DESIGN.md §4.3)
 	"the customer's list":  8,
 	"who is signed in":     8,
 	"order desk":           22, // +1: the outside courier booked or on the way (loadCouriers, docs/COURIER_PICKUP_DESIGN.md §5); +1: which orders a friend pays, all of the list in one (deskPayAsks, docs/PAY_FOR_ME_DESIGN.md §7)

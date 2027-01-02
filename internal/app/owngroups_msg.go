@@ -27,7 +27,8 @@ type GroupSys struct {
 	// Type: create (Who made the group), join (Who came, by By's link),
 	// owner (Who owns it now), name (By named it Text); in a 粉丝群, of a
 	// 商家拼单 sent to it: run_closed (Text: how many orders), run_failed,
-	// run_cancelled, run_arrived (Text: the place)
+	// run_cancelled, run_arrived (Text: the place); payask_paid (By paid the
+	// order of Who, Text: how much)
 	Type string `json:"type"`
 	By   string `json:"by,omitempty"`
 	Who  string `json:"who,omitempty"`
@@ -213,7 +214,18 @@ func (a *App) ownGroupSend(ctx context.Context, customerID, groupID int64, in Gr
 			}
 		}
 		var cards []CardRef
-		if in.Kind == "cards" {
+		var ask *payAsk
+		if in.ask != nil {
+			// one made for a meetup is of people who hardly know each other
+			if g.MeetupID != 0 {
+				return errCardNotHere
+			}
+			if ask, err = in.ask.begin(ctx, tx, 0, groupID); err != nil || ask == nil {
+				msgID = in.ask.there // sent before
+				return err
+			}
+			cards, lastKind = []CardRef{{K: "payask", ID: ask.id}}, "payask"
+		} else if in.Kind == "cards" {
 			if cards, err = a.ownCardsOK(ctx, tx, in.Cards); err != nil {
 				return err
 			}
@@ -289,6 +301,11 @@ func (a *App) ownGroupSend(ctx context.Context, customerID, groupID int64, in Gr
 			return err
 		}
 		msgID = id
+		if ask != nil {
+			if err := in.ask.sent(ctx, tx, ask, 0, 0, groupID, id); err != nil {
+				return err
+			}
+		}
 		if in.Kind == "video" && in.video.doubt() {
 			// out, and the platform looks at it after (先看画面: the model was not sure)
 			if err := groupVideoCase(ctx, tx, in.video, id, customerID, 0); err != nil {

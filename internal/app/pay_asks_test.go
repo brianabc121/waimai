@@ -25,9 +25,6 @@ type payShop struct {
 func newPayShop(t *testing.T) *payShop {
 	t.Helper()
 	r := newRunShop(t)
-	was := app.PayAskOn
-	app.PayAskOn = true
-	t.Cleanup(func() { app.PayAskOn = was })
 	s := &payShop{runShop: r, gcash: r.payCode(t)}
 	// somebody listens to its orders
 	_, err := testApp.DB.Exec(context.Background(), `INSERT INTO webhook_endpoints (merchant_id, url, secret, secret_last4, types, all_branches, created_by)
@@ -628,9 +625,6 @@ func TestBalanceSampleBS123_RefusedTakesNothing(t *testing.T) {
 func TestBalanceSampleBS124_StoredValuePaysForAFriend(t *testing.T) {
 	ts := tierStore(t, 50000, 5000)
 	ctx, a := context.Background(), testApp
-	was := app.PayAskOn
-	app.PayAskOn = true
-	t.Cleanup(func() { app.PayAskOn = was })
 	s := &payShop{runShop: &runShop{store: ts.store, owner: userByLogin(t, ts.ownerName)}}
 	plainStore(t, ts.store)
 	s.gcash = s.payCode(t)
@@ -704,11 +698,17 @@ func TestBalanceSampleBS125_FriendPaysAGroupOrder(t *testing.T) {
 	k := asking{id: p.OrderID, token: p.AccessToken, code: p.PayCode}
 	checked(t, "DF-S8 asked", k.id)
 	g.want(t, "DF-S8 asked", cart, 16600, 19600, 10600)
+	if !g.page(t, g.bob, cart).Order.AwaitingPayer {
+		t.Fatal("the group order's page does not say that it waits for a friend to pay")
+	}
 
 	noErr(t, s.pays(t, k, jie, 46800))
 	checked(t, "DF-S8 paid", k.id)
 	s.has(t, "DF-S8 paid", jie, 15200)
 	g.want(t, "DF-S8 paid", cart, 16600, 19600, 10600)
+	if g.page(t, g.bob, cart).Order.AwaitingPayer {
+		t.Fatal("paid, and the group order's page still waits")
+	}
 	o, err := a.Accept(ctx, k.id, 0, s.staff)
 	noErr(t, err)
 	_, err = a.VoidLine(ctx, itemByName(o, "珍珠奶茶").ID, app.VoidInput{ReasonKind: "store", Reason: "卖完了"}, s.staff, true)
@@ -730,11 +730,7 @@ func TestPayAskRefusedAndLimits(t *testing.T) {
 	zhou, zhouPhone := customer(t)
 	other, _ := customer(t)
 
-	app.PayAskOn = false
-	_, err := s.first(t, zhouPhone, "delivery", nil)
-	wantCode(t, err, "PAY_ASK_OFF")
-	app.PayAskOn = true
-	_, err = a.DB.Exec(ctx, `UPDATE store_pay_codes SET file_id = file_id WHERE branch_id=$1`, s.branchID)
+	_, err := a.DB.Exec(ctx, `UPDATE store_pay_codes SET file_id = file_id WHERE branch_id=$1`, s.branchID)
 	noErr(t, err)
 
 	// closing in 25 minutes it waits until then; in 5 minutes there is no time

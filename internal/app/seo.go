@@ -67,7 +67,7 @@ func (a *App) hostOrigin(site *Site, host, reqOrigin string) string {
 // (§5.1, §9.2): ordering, orders, sign-in, the back offices, anything with
 // a token in its address; and whom one follows: 关注, its lists and a
 // person's lists (docs/FOLLOW_DESIGN.md GS87). deploy/nginx.conf has the same list.
-var privatePage = regexp.MustCompile(`^/(merchant|admin|kitchen|work|rider|login|signup|account|me|messages|orders|checkout|o|t|q|screen|ipad|chat|g|j|groups|ticket|go|group-orders)(/|$)|^/(mall/)?s/[^/]+/checkout|^/market/(new|[0-9]+/edit)(/|$)|^/plaza/(write|edit|following)(/|$)|^/events/(new|[A-Za-z0-9]{8}/(edit|manage))(/|$)|^/homes/(new|wanted|[A-Za-z0-9]{8}/edit)(/|$)|^/u/[^/]+/follows(/|$)|^/news/preview/|^/directory/(new|search|[A-Za-z0-9]{8}/edit)(/|$)`)
+var privatePage = regexp.MustCompile(`^/(merchant|admin|kitchen|work|rider|login|signup|account|me|messages|orders|checkout|o|t|q|screen|ipad|chat|g|j|groups|ticket|go|group-orders|pay)(/|$)|^/(mall/)?s/[^/]+/checkout|^/market/(new|[0-9]+/edit)(/|$)|^/plaza/(write|edit|following)(/|$)|^/events/(new|[A-Za-z0-9]{8}/(edit|manage))(/|$)|^/homes/(new|wanted|[A-Za-z0-9]{8}/edit)(/|$)|^/u/[^/]+/follows(/|$)|^/news/preview/|^/directory/(new|search|[A-Za-z0-9]{8}/edit)(/|$)`)
 
 func PrivatePage(path string) bool {
 	_, rest := splitLang(path)
@@ -116,7 +116,9 @@ func (a *App) Robots(ctx context.Context, host, reqOrigin string) (string, error
 	return b.String(), nil
 }
 
-// robotsPrivate are privatePage as robots.txt writes it.
+// robotsPrivate are privatePage as robots.txt writes it. Not /pay/: chat apps
+// that obey robots.txt read a payment link for its preview
+// (docs/PAY_FOR_ME_DESIGN.md §4); the page itself says noindex.
 // A word that is also the start of a public page (/me and /media, /o and
 // /orders) is written twice: the page itself ($) and what is under it (/).
 var robotsPrivate = []string{"/merchant", "/admin", "/kitchen", "/work", "/rider", "/login", "/signup", "/account$", "/account/", "/me$", "/me/", "/messages",

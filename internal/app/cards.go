@@ -110,6 +110,9 @@ var cardKinds = map[string]bool{
 	// (docs/OPS_API_DESIGN.md YY35): its two currencies in its number
 	// (ratePairID), never a price (HL45); never sent in a chat
 	"fx": true,
+	// a request to pay an order (docs/PAY_FOR_ME_DESIGN.md DF2): sent by
+	// SendPayAsk alone, into a group customers made, and read as it is now
+	"payask": true,
 }
 
 // ratePairID is a pair of currencies as a card's number: each one's three
@@ -426,6 +429,8 @@ type CardView struct {
 	Where string `json:"where,omitempty"`
 	// a customer's location (§9): gone once cleared, CreatedAt says when it was sent
 	Loc *ChatLocation `json:"loc,omitempty"`
+	// a request to pay an order (docs/PAY_FOR_ME_DESIGN.md §5), as it is now
+	Ask *PayAskCard `json:"ask,omitempty"`
 	// a listing (Where is its area, Status its phase) and a job (Price to
 	// Value a Unit, JobKind full, part or hourly)
 	Free    bool   `json:"free,omitempty"`
@@ -519,7 +524,7 @@ func (a *App) cardViewsAll(ctx context.Context, v CardViewer, refs []CardRef, la
 		{"group", a.viewGroupCards}, {"listing", a.viewListings}, {"job", a.viewJobs}, {"news", a.viewNews},
 		{"svc", a.viewServiceCards}, {"meetup", a.viewMeetups}, {"yp", a.viewYps}, {"house", a.viewHouses},
 		{"helper", a.viewHelperCards},
-		{"fx", viewRatePairs},
+		{"fx", viewRatePairs}, {"payask", a.viewPayAsks},
 	}
 	for _, s := range steps {
 		if cs := byKind[s.k]; len(cs) > 0 {

@@ -7,7 +7,7 @@
 // answered yet, 陌生消息 (docs/CONTACTS_DESIGN.md §6, mockup 02), is first
 // told of: who they are, and to be taken, let be or blocked. Hints of new messages come over the
 // customer's stream; the page reads itself again.
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { intlTag, t } from '../../i18n'
 import { useLive } from '../../live'
@@ -22,8 +22,11 @@ import { aboutPath, showAbout } from '../../im/pane'
 import { cached, keep, touched } from '../../im/local'
 import MePage from '../me/MePage.vue'
 import { lazyPart } from '../../lazyPart'
+import '../../im/payTool'
 
 const PersonCard = lazyPart(() => import('../profile/PersonCard.vue'))
+// 让 TA 付款 (docs/PAY_FOR_ME_DESIGN.md §4.2): down only once it is asked for
+const PayAskOrders = defineAsyncComponent(() => import('../payfor/PayAskOrders.vue'))
 
 const props = defineProps<{ id: string }>()
 const router = useRouter()
@@ -61,6 +64,7 @@ const deal = computed(() => v.value?.text_only ? { ...v.value, video: false } : 
 const wait = computed(() => v.value && !blocked.value ? dmWaitText(v.value) : '')
 const left = computed(() => v.value && writable.value && v.value.left >= 0 ? v.value.left : -1)
 const empty = computed(() => !!v.value && !v.value.messages.length)
+const asking = ref(false)
 const say = (s: string) => { note.value = s; window.setTimeout(() => { note.value = '' }, 3200) }
 
 // ---- someone who is no contact ----
@@ -156,11 +160,13 @@ async function addPhoto(e: Event) {
         <p v-if="writable && v.text_only" class="left small muted" data-testid="dm-text-only">{{ t('dm.text_only') }}</p>
         <div v-else-if="writable" class="tools">
           <label class="tool" data-testid="dm-photo"><input type="file" accept="image/*" hidden data-testid="dm-photo-input" :disabled="busy" @change="addPhoto" />🖼 <span>{{ t('dm.photo') }}</span></label>
+          <button v-if="v.other.handle" data-help="dm-payask" type="button" class="tool" data-testid="dm-payask" @click="asking = true">💰 <span>{{ t('dfc.plus') }}</span></button>
         </div>
       </div>
       <p v-if="!stranger" class="small muted pr">{{ t('dm.safety') }}</p>
     </template>
     <PersonCard v-if="card && v?.other.handle" :handle="v.other.handle" :name="v.other.name" :avatar="v.other.avatar" @close="card = false; load()" @note="say" />
+    <PayAskOrders v-if="asking && v" :to="{ handle: v.other.handle }" :name="name" @close="asking = false" @sent="load" />
     <div v-if="note" class="lnote" role="status" data-testid="dm-note">{{ note }}</div>
   </MePage>
 </template>

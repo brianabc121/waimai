@@ -426,7 +426,8 @@ func (s *Server) withBoot(c *gin.Context, page string) string {
 
 // visitorLang is the language a page without one in its address is shown
 // in, by index.html's rules: the link's ?lang=, the cookie the visitor's
-// choice is kept in, the browser's languages, else English.
+// choice is kept in, the browser's languages; "" when nothing says so (chat
+// apps reading a link), which is English on nearly every page.
 func visitorLang(c *gin.Context, uri string) string {
 	if u, err := url.Parse(uri); err == nil {
 		if l := u.Query().Get("lang"); app.IsLang(l) {
@@ -439,7 +440,7 @@ func visitorLang(c *gin.Context, uri string) string {
 	if l := app.LangFromHeader(c.GetHeader("Accept-Language")); l != "" {
 		return l
 	}
-	return "en"
+	return ""
 }
 
 // pageHeaders are those of every page of the app: never kept (a new build

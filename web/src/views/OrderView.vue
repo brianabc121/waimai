@@ -64,6 +64,8 @@ const ReviewSheet = defineAsyncComponent(() => import('./review/ReviewSheet.vue'
 const ReviewRemoveSheet = defineAsyncComponent(() => import('./review/ReviewRemoveSheet.vue'))
 // Only orders of a store's 拼单 download its card (docs/MERCHANT_GROUP_ORDER_DESIGN.md SJ21–SJ24, SJ45).
 const OrderRun = defineAsyncComponent(() => import('./runs/OrderRun.vue'))
+// Only orders a friend may pay, or pays, download this (docs/PAY_FOR_ME_DESIGN.md §4).
+const OrderFriendPay = defineAsyncComponent(() => import('./payfor/OrderFriendPay.vue'))
 
 const props = defineProps<{ token: string }>()
 const router = useRouter()
@@ -72,7 +74,7 @@ const order = ref<Order | null>(null)
 const missing = ref(false)
 const error = ref('')
 
-const { online } = useLive(() => `/customer/orders/${props.token}/events`, async () => {
+async function load() {
   try {
     const o = await get<Order>(`/customer/orders/${props.token}`)
     // Never let a slower, older response overwrite a newer state.
@@ -81,8 +83,15 @@ const { online } = useLive(() => `/customer/orders/${props.token}/events`, async
     if (e instanceof ApiError && e.status === 404) missing.value = true
     throw e
   }
+}
+const { online } = useLive(() => `/customer/orders/${props.token}/events`, load, {
 // a booking's times and a group order's others change by the clock and with no hint for this order
-}, { quiet: true, told: () => order.value?.kind === 'goods' && !order.value.run })
+// who looked at a request to pay it is told with no hint either
+quiet: true, told: () => order.value?.kind === 'goods' && !order.value.run && !order.value.friend_pay?.ask })
+
+const reread = () => void load().catch(() => undefined)
+// it waits for a friend to pay: nobody at the store has it yet
+const waitsFriend = computed(() => !!order.value?.awaiting_payer && !!order.value.friend_pay && !closedStatus(order.value.display_status))
 
 const status = computed(() => order.value?.display_status ?? '')
 // a service order has its own top (docs/ORDER_KIND_DESIGN.md §7.3)
@@ -362,6 +371,7 @@ async function copyNo() {
           <template v-else>
           <ServiceOrderCard v-if="isSvc" :order="order" :token="token" :chat="true" @changed="order = $event" />
           <OrderCardsBox v-if="isSvc && ['pending', 'booked', 'arrived', 'in_service'].includes(order.service!.status)" :token="token" :name="order.customer_name" />
+          <OrderFriendPay v-else-if="waitsFriend" :order="order" :token="token" :store="order.brand_name || storeName" :open="!!route.query.ask" @changed="order = $event" @moved="reread" @cancel="cancel" />
           <section v-else class="od-card od-now" :class="{ closed, done: finished }" data-testid="order-state">
             <div class="od-state">
               <span class="od-stateic" aria-hidden="true"><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path :d="stateIcon" /></svg></span>
@@ -420,6 +430,9 @@ async function copyNo() {
 
           <div v-if="!online" class="banner warn">{{ t('offline') }}</div>
           <div v-if="error" class="banner bad">{{ error }}</div>
+
+          <!-- a friend may pay what is left of it, or did -->
+          <OrderFriendPay v-if="order.friend_pay && !waitsFriend" :order="order" :token="token" :store="order.brand_name || storeName" :open="!!route.query.ask" @changed="order = $event" @moved="reread" />
 
           <!-- a store's 拼单: its 取餐号, where it is, and paying first -->
           <OrderRun v-if="order.run" :order="order" :token="token" @update="o => { if (!order || o.version >= order.version) order = o }" />

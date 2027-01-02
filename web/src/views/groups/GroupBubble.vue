@@ -8,6 +8,7 @@ import { computed } from 'vue'
 import { cardKey, type CardView } from '../../cards'
 import { t } from '../../i18n'
 import { avatarOf } from '../../posts'
+import type { PayAskCard as Ask } from '../../payFor'
 import { deletedLine, groupImageUrl, quoteLine, whenShort, type GroupMsg } from '../../groups'
 import '../../groupHome' // the line of a post (gh.*)
 import '../../chat' // sending, failed (ch.*)
@@ -31,6 +32,7 @@ import { lazyPart } from '../../lazyPart'
 
 // what is on a card brings the directory, events, homes and more: down only where there is one
 const CardMessage = lazyPart(() => import('../chat/CardMessage.vue'), 'card')
+const PayAskCard = lazyPart(() => import('../payfor/PayAskCard.vue'), 'card')
 
 const props = defineProps<{
   m: GroupMsg
@@ -53,7 +55,8 @@ const props = defineProps<{
 // post: the line telling of the store's post to the group was tapped (docs/PROFILE_MOMENTS_DESIGN.md §7.4)
 // refuse: its writer's "不同意" to the store picking it (精华, §7.5)
 // appeal, drop: of the reader's own video the model kept from the group (docs/CHAT_VIDEO_DESIGN.md §11)
-const emit = defineEmits<{ appeal: []; drop: []; link: [url: string]; pick: []; go: [v: CardView]; claim: [v: CardView]; sticker: [v: StickerView]; who: [e: MouseEvent]; perk: [what: string, arg?: unknown]; poll: [what: string, arg?: unknown]; gorder: [what: 'open' | 'due']; view: []; react: [emoji: string]; reedit: []; post: [id: number]; refuse: [] }>()
+// ask: the request to pay on it changed; without one, it is to be read again (docs/PAY_FOR_ME_DESIGN.md §5)
+const emit = defineEmits<{ ask: [c?: Ask]; appeal: []; drop: []; link: [url: string]; pick: []; go: [v: CardView]; claim: [v: CardView]; sticker: [v: StickerView]; who: [e: MouseEvent]; perk: [what: string, arg?: unknown]; poll: [what: string, arg?: unknown]; gorder: [what: 'open' | 'due']; view: []; react: [emoji: string]; reedit: []; post: [id: number]; refuse: [] }>()
 
 const staff = computed(() => props.m.who.kind === 'staff')
 // the customer's own on the right; at the desk and on the platform, the staff's
@@ -105,6 +108,11 @@ const tone = (s: string) => [...s].reduce((n, c) => n + c.charCodeAt(0), 0) % 6
       <div v-if="m.kind === 'sticker'" class="gm-stk" data-testid="gm-sticker" @click="emit('pick')">
         <StickerMsg :id="Number(m.body)" :side="side" :mine="right" @open="v => emit('sticker', v)" />
       </div>
+      <!-- a friend asked to pay an order; the platform reads a reported one as words -->
+      <div v-else-if="m.kind === 'cards' && refs[0]?.k === 'payask' && viewer === 'customer'" class="gm-poll" @click="emit('pick')">
+        <PayAskCard :c="m.cards?.[0]?.ask" @changed="c => emit('ask', c)" /></div>
+      <div v-else-if="m.kind === 'cards' && refs[0]?.k === 'payask'" class="gm-bub" role="button" tabindex="0" @click="emit('pick')" @keydown.enter="emit('pick')">
+        <span class="gm-text">{{ t('grp.kind_payask') }} {{ m.cards?.[0]?.name }} {{ m.cards?.[0]?.ask?.note }}</span></div>
       <CardMessage v-else-if="m.kind === 'cards' && refs.length" class="gm-cards" :refs="refs" :views="views" :viewer="viewer" :mine="right" :busy="busy"
         @click="emit('pick')" @go="v => emit('go', v)" @claim="v => emit('claim', v)" />
       <template v-else-if="m.kind === 'perk'">

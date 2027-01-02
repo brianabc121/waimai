@@ -73,6 +73,9 @@ type PageHead struct {
 	// settings were when it was made: a page kept for a while is made again
 	// once they change (review 2e50bcc M06; PageCurrent).
 	person, privacy string
+	// now: the page is never kept, it is made again each time (a payment
+	// link, which its owner may change at any moment)
+	now bool
 }
 
 // OGArticle is what a news page tells chat apps and search engines about
@@ -101,11 +104,12 @@ func (a *App) personPrivacy(ctx context.Context, handle string) (string, error) 
 }
 
 // PageCurrent says whether a page kept since it was made may still be
-// served: a person's page only while their settings are as they were then.
+// served: a person's page only while their settings are as they were then, a
+// payment link never.
 // It reads the database, so every server of the site agrees.
 func (a *App) PageCurrent(ctx context.Context, h *PageHead) bool {
 	if h == nil || h.person == "" {
-		return true
+		return h == nil || !h.now
 	}
 	now, err := a.personPrivacy(ctx, h.person)
 	return err == nil && now == h.privacy
@@ -121,7 +125,7 @@ var (
 	postPath = regexp.MustCompile(`^/p/([0-9]+)/?$`)
 	// publicPagePath are the pages PageHead answers, with or without a
 	// language; deploy/nginx.conf sends the same ones to /__page.
-	publicPagePath = regexp.MustCompile(`^(/(zh-Hant|zh|en|th|vi|fr|ar|es|ru|ja|my|km))?(/((mall/)?s/[^/]+(/offers)?|offers|jobs(/[0-9]+)?|p/[0-9]+|mall/[a-z]{2}(/[a-z0-9-]+(/[a-z0-9_-]+)?)?|mall/b/[a-z0-9-]+|jobs/[a-z]{2}/[a-z0-9-]+(/[a-z0-9_-]+)?|market(/[0-9]+|/[a-z]{2}/[a-z0-9-]+(/[a-z0-9_-]+)?)?|plaza(/[a-z]{2}/[a-z0-9-]+)?|u/[a-z0-9]{3,40}|news(/[0-9]+|/author/[a-z0-9-]+|/about|/policy|/topic/[a-z0-9-]+|/china|/world|/[a-z]{2}(/[a-z0-9-]+)?)?|ship(/[a-z]{2})?|services|events(/[A-Za-z0-9]{8}|/[a-z]{2}/[a-z0-9-]+)?|homes(/[A-Za-z0-9]{8}|/b/[A-Za-z0-9]{8}|/(rent|sale|biz)/[a-z]{2}/[a-z0-9-]+(/(studio|1br|2br|3br))?)?|rates(/about|/[a-zA-Z]{3}-[a-zA-Z]{3})?|directory(/[A-Za-z0-9]{8}|/[a-z]{2}/[a-z0-9-]+(/[a-z][a-z0-9-]{1,30})?)?)?/?)?$`)
+	publicPagePath = regexp.MustCompile(`^(/(zh-Hant|zh|en|th|vi|fr|ar|es|ru|ja|my|km))?(/((mall/)?s/[^/]+(/offers)?|offers|jobs(/[0-9]+)?|p/[0-9]+|mall/[a-z]{2}(/[a-z0-9-]+(/[a-z0-9_-]+)?)?|mall/b/[a-z0-9-]+|jobs/[a-z]{2}/[a-z0-9-]+(/[a-z0-9_-]+)?|market(/[0-9]+|/[a-z]{2}/[a-z0-9-]+(/[a-z0-9_-]+)?)?|plaza(/[a-z]{2}/[a-z0-9-]+)?|u/[a-z0-9]{3,40}|pay/[a-z0-9]{16}|news(/[0-9]+|/author/[a-z0-9-]+|/about|/policy|/topic/[a-z0-9-]+|/china|/world|/[a-z]{2}(/[a-z0-9-]+)?)?|ship(/[a-z]{2})?|services|events(/[A-Za-z0-9]{8}|/[a-z]{2}/[a-z0-9-]+)?|homes(/[A-Za-z0-9]{8}|/b/[A-Za-z0-9]{8}|/(rent|sale|biz)/[a-z]{2}/[a-z0-9-]+(/(studio|1br|2br|3br))?)?|rates(/about|/[a-zA-Z]{3}-[a-zA-Z]{3})?|directory(/[A-Za-z0-9]{8}|/[a-z]{2}/[a-z0-9-]+(/[a-z][a-z0-9-]{1,30})?)?)?/?)?$`)
 	// shipPath is 寄快递, the comparison of forwarders (docs/PARCEL_DESIGN.md §4.1), for a country or all
 	shipPath = regexp.MustCompile(`^/ship(/([a-z]{2}))?/?$`)
 )
@@ -142,6 +146,7 @@ type page struct {
 	urlLang   string // the language in the address; "" for none
 	rest      string // the path without it
 	lang      string // the language the page is shown in
+	unsaid    bool   // nothing said which: a chat app reading a link, mostly
 }
 
 // PageHead is the head of the public page at uri (a path with its query) on
@@ -181,12 +186,14 @@ func (a *App) PageHead(ctx context.Context, reqOrigin, host, uri, visitorLang st
 	// 黄页 (docs/YELLOW_PAGES_DESIGN.md §14)
 	yp := ypPagePath.FindStringSubmatch(rest)
 	yd := ypDirPath.FindStringSubmatch(rest)
+	// 让 TA 帮忙付款 (docs/PAY_FOR_ME_DESIGN.md §4; pay_asks_seo.go)
+	fp := payAskPagePath.FindStringSubmatch(rest)
 	// 房屋 (docs/HOMES_DESIGN.md §15; homes_seo.go)
 	hp := housePagePath.FindStringSubmatch(rest)
 	hb := houseBuildingPath.FindStringSubmatch(rest)
 	hc := homesPath.FindStringSubmatch(rest)
 	if m == nil && jm == nil && pm == nil && !jobs && mp == nil && jp == nil && !market && kp == nil && lm == nil && zp == nil && up == nil && nw == nil && sp == nil && !services && bm == nil &&
-		ep == nil && ec == nil && xr == nil && yp == nil && yd == nil && hp == nil && hb == nil && hc == nil {
+		ep == nil && ec == nil && xr == nil && yp == nil && yd == nil && hp == nil && hb == nil && hc == nil && fp == nil {
 		return nil, nil
 	}
 	site, err := a.SiteFor(ctx, host)
@@ -198,6 +205,7 @@ func (a *App) PageHead(ctx context.Context, reqOrigin, host, uri, visitorLang st
 	if p.lang == "" {
 		p.lang = visitorLang
 	}
+	p.unsaid = p.lang == ""
 	if !IsLang(p.lang) {
 		p.lang = "en"
 	}
@@ -263,6 +271,9 @@ func (a *App) PageHead(ctx context.Context, reqOrigin, host, uri, visitorLang st
 	case yd != nil:
 		kind = "plaza"
 		h, err = p.ypDirPage(yd[2], yd[3], yd[5])
+	case fp != nil:
+		kind = "other"
+		h, err = p.payAsk(fp[1])
 	case hp != nil:
 		kind = "plaza"
 		h, err = p.house(hp[1])

@@ -14,13 +14,13 @@ const go = new RegExp(/var privatePage = regexp\.MustCompile\(`([^`]+)`\)/.exec(
 const nginx = [...file('deploy/nginx.conf').matchAll(/^\s*"~(\^\(\/\(zh-Hant[^"]+)"\s+"noindex, nofollow";/gm)].map(m => new RegExp(m[1]))
 
 const PRIVATE = ['/merchant', '/merchant/orders', '/admin/stores', '/kitchen', '/work', '/login', '/signup', '/me', '/me/orders', '/messages/s/ab',
-  '/orders', '/checkout', '/o/tok', '/t/tok', '/q/ab', '/g/tok', '/groups/4', '/ticket/x', '/go/x', '/group-orders/7', '/s/ab/checkout',
+  '/orders', '/checkout', '/o/tok', '/t/tok', '/q/ab', '/g/tok', '/groups/4', '/ticket/x', '/go/x', '/group-orders/7', '/pay/abcd2345abcd2345', '/s/ab/checkout',
   '/mall/s/ab/checkout', '/market/new', '/market/12/edit', '/plaza/write', '/plaza/edit/4', '/plaza/following', '/events/new', '/events/ABCD2345/edit',
   '/events/ABCD2345/manage', '/homes/new', '/homes/wanted', '/homes/ABCD2345/edit', '/u/9/follows', '/news/preview/tok', '/directory/new',
   '/directory/search', '/directory/ABCD2345/edit']
 const PUBLIC = ['/', '/mall/s/ab', '/s/ab', '/market', '/market/12', '/plaza', '/plaza/42', '/plaza/ph/makati', '/events', '/events/ABCD2345', '/homes',
   '/homes/ph', '/homes/ABCD2345', '/u/9', '/news', '/news/12', '/directory', '/directory/ph', '/directory/ABCD2345', '/rates', '/jobs', '/menu', '/ordering',
-  '/meals', '/offers']
+  '/meals', '/offers', '/payments']
 
 test('the three lists are read', () => {
   assert.ok(nginx.length >= 8, `${nginx.length} lines of nginx.conf`)
