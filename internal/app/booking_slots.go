@@ -742,6 +742,9 @@ type SlotsInput struct {
 	// Where is visit or home (the people who go to homes, and the way there
 	// and back, §5.9).
 	Where string `json:"where"`
+	// first stops at the first day with times free, at so many of them (0
+	// all): what a card says (soonest).
+	first int
 }
 
 // starts lists the start times of a day in the store's steps.
@@ -785,17 +788,20 @@ func (a *App) slots(ctx context.Context, q Querier, b *Branch, in SlotsInput, cu
 	if err := bk.checkLines(in.Lines); err != nil {
 		return nil, err
 	}
-	out := make([]SlotDay, in.Days)
-	for d := range out {
-		out[d] = bk.slotDay(first, d, earliest, latest, in.Lines, false)
+	out := []SlotDay{}
+	for d := range in.Days {
+		out = append(out, bk.slotDay(first, d, earliest, latest, in.Lines, in.first))
+		if in.first > 0 && len(out[d].Times) > 0 {
+			break
+		}
 	}
 	return out, nil
 }
 
 // slotDay is the times the services can start at, d days after first, not
-// before earliest (and for customers not after latest); firstOnly stops at
-// the first one.
-func (bk *bookBook) slotDay(first time.Time, d int, earliest, latest time.Time, lines []ServiceLineInput, firstOnly bool) SlotDay {
+// before earliest (and for customers not after latest); most stops at
+// so many of them (0 all).
+func (bk *bookBook) slotDay(first time.Time, d int, earliest, latest time.Time, lines []ServiceLineInput, most int) SlotDay {
 	day := bk.dayOf(first.AddDate(0, 0, d).Add(12 * time.Hour))
 	sd := SlotDay{Day: day.Format("2006-01-02"), Times: []string{}}
 	works := false
@@ -806,7 +812,7 @@ func (bk *bookBook) slotDay(first time.Time, d int, earliest, latest time.Time, 
 		works = true
 		if _, ok := bk.plan(t, lines); ok {
 			sd.Times = append(sd.Times, t.In(bk.loc).Format("15:04"))
-			if firstOnly {
+			if len(sd.Times) == most {
 				break
 			}
 		}

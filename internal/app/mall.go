@@ -188,6 +188,8 @@ type MallList struct {
 	Stores []MallStore    `json:"stores"`
 	// Frequent are the slugs, among Stores, the customer keeps or ordered from.
 	Frequent []string `json:"frequent"`
+	// Services is how many stores of 到店服务 a search finds.
+	Services int `json:"services,omitempty"`
 }
 
 // A store that signed up itself is listed only with what a listing needs
@@ -901,31 +903,34 @@ type mallShown struct {
 // mallDishNames adds the names in the reader's language, of the dishes shown
 // only.
 func (a *App) mallDishNames(ctx context.Context, named map[int64][]mallShown, lang string) error {
-	if len(named) == 0 {
+	return itemNamesIn(ctx, a.DB, slices.Collect(maps.Keys(named)), lang, func(id int64, name string) {
+		for _, d := range named[id] {
+			d.s.Dishes[d.at].NameTr = name
+		}
+	})
+}
+
+// itemNamesIn tells set the items' names in the reader's language, English
+// when it has none; an item whose store writes in that language is not told.
+func itemNamesIn(ctx context.Context, q Querier, ids []int64, lang string, set func(id int64, name string)) error {
+	if len(ids) == 0 {
 		return nil
 	}
-	rows, err := a.DB.Query(ctx, `SELECT i.id, COALESCE(t.text, en.text)
+	return rowsEach(ctx, q, `SELECT i.id, COALESCE(t.text, en.text)
 		FROM menu_items i JOIN branches b ON b.id = i.branch_id AND b.menu_lang <> $2
 		LEFT JOIN content_translations t ON t.entity='item' AND t.entity_id=i.id AND t.field='name'
 			AND t.lang = CASE WHEN $2 = ANY(b.menu_langs_off) THEN 'en' ELSE $2 END AND `+transShownSQL("t", "i.name", "b.menu_lang")+`
 		LEFT JOIN content_translations en ON en.entity='item' AND en.entity_id=i.id AND en.field='name'
 			AND en.lang = 'en' AND b.menu_lang <> 'en' AND `+transShownSQL("en", "i.name", "b.menu_lang")+`
-		WHERE i.id = ANY($1) AND COALESCE(t.text, en.text) IS NOT NULL`, slices.Collect(maps.Keys(named)), lang)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	for rows.Next() {
+		WHERE i.id = ANY($1) AND COALESCE(t.text, en.text) IS NOT NULL`, []any{ids, lang}, func(r pgx.Rows) error {
 		var id int64
 		var name string
-		if err := rows.Scan(&id, &name); err != nil {
+		if err := r.Scan(&id, &name); err != nil {
 			return err
 		}
-		for _, d := range named[id] {
-			d.s.Dishes[d.at].NameTr = name
-		}
-	}
-	return rows.Err()
+		set(id, name)
+		return nil
+	})
 }
 
 // mallBrandItems is what each brand with its own menu sells, by item.

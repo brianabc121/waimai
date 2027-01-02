@@ -533,6 +533,14 @@ func (a *App) mallURLs(ctx context.Context, origin string) ([]smURL, error) {
 		}
 		places = append(places, smURL{Loc: origin + "/ship", Alts: alternates(origin+"/ship", indexLangs(codes, nil))})
 	}
+	// 到店服务 (seo_services.go), while there is a store to book
+	services, in, err := a.serviceStores(ctx, 1, "")
+	if err != nil {
+		return nil, err
+	}
+	if len(services) > 0 {
+		places = append(places, smURL{Loc: origin + "/services", Alts: alternates(origin+"/services", indexLangs(in, nil))})
+	}
 	return append([]smURL{home}, places...), nil
 }
 

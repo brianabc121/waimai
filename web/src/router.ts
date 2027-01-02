@@ -101,6 +101,8 @@ export const router = createRouter({
     { path: '/me/store-credit/:bid?', component: () => import('./views/me/MeStoreCredit.vue'), props: true },
     { path: '/me/coupons', component: () => import('./views/me/MeOffers.vue') },
     // 寄快递: choosing a forwarder for a country (docs/PARCEL_DESIGN.md §4.1)
+    // 到店服务: the stores that take bookings (docs/MALL_LISTS_DESIGN.md)
+    { path: '/services', component: () => import('./views/mall/ServicesView.vue') },
     { path: '/ship/:cc([a-z]{2})?', component: () => import('./views/parcel/ShipView.vue'), props: true },
     // 我的集运 (docs/PARCEL_DESIGN.md §4.3–§4.6)
     { path: '/me/parcels', component: () => import('./views/parcel/MyParcelsView.vue') },

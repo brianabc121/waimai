@@ -98,15 +98,15 @@ func (a *App) bookingSoon(ctx context.Context, b *Branch, now time.Time) (*Booki
 			items = append(items, it)
 		}
 	}
-	long := func(it *Item) int { return it.Service.DurDo + it.Service.DurWait + it.Service.DurDo2 }
+	// (as the marketplace's list orders them, so both say the same time)
 	sort.Slice(items, func(i, j int) bool {
-		if x, y := long(items[i]), long(items[j]); x != y {
-			return x < y
+		if x, y := items[i], items[j]; shorter(x, y) || shorter(y, x) {
+			return shorter(x, y)
 		}
 		return items[i].ID < items[j].ID
 	})
 	line := func(it *Item, staff int64) ([]ServiceLineInput, bool) {
-		l := []ServiceLineInput{{Guest: 1, ItemID: it.ID, StaffID: staff}}
+		l := []ServiceLineInput{{Guest: 1, ItemID: it.ID, OptionIDs: bookPreset(it), StaffID: staff}}
 		return l, bk.checkLines(l) == nil
 	}
 
@@ -121,7 +121,7 @@ func (a *App) bookingSoon(ctx context.Context, b *Branch, now time.Time) (*Booki
 		}
 		days, free := make([]SoonDay, soonDays), false
 		for d := range days {
-			sd := bk.slotDay(first, d, earliest, latest, l, true)
+			sd := bk.slotDay(first, d, earliest, latest, l, 1)
 			days[d] = SoonDay{Day: sd.Day, Full: sd.Full}
 			if len(sd.Times) > 0 {
 				days[d].First, free = sd.Times[0], true
@@ -149,7 +149,7 @@ func (a *App) bookingSoon(ctx context.Context, b *Branch, now time.Time) (*Booki
 				continue
 			}
 			for d := 0; d < soonDays && next == ""; d++ {
-				if sd := bk.slotDay(first, d, earliest, latest, l, true); len(sd.Times) > 0 {
+				if sd := bk.slotDay(first, d, earliest, latest, l, 1); len(sd.Times) > 0 {
 					next = sd.Day + " " + sd.Times[0]
 				}
 			}

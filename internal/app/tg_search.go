@@ -612,12 +612,16 @@ func (a *App) tgServiceAds(ctx context.Context, country string, cards []MallServ
 		if !ok || !s.Visit {
 			continue
 		}
-		if s.NextFree == "" {
-			f, err := a.firstFree(ctx, s.branch, s.item)
+		if len(s.Times) == 0 {
+			at := shortest(slices.DeleteFunc(slices.Clone(s.items), func(it *Item) bool { return !atTime(it) || !it.Service.at(WhereVisit) }))
+			if at == nil || !s.branch.takesOrders() {
+				continue
+			}
+			f, err := a.soonest(ctx, s.branch, at, WhereVisit)
 			if err != nil {
 				return cards, err
 			}
-			if f.at == "" {
+			if f.day == "" {
 				continue
 			}
 		}
