@@ -37,7 +37,7 @@ import { shareUrl } from '../share'
 import './parcel/parcelBrief'
 import type { ParcelStoreInfo } from '../parcel'
 import type { BookingSoon, StoreBooking } from '../service'
-import { emptyPick, pickQuery } from './service/svcLook'
+import { pickOf, pickQuery } from './service/svcLook'
 import { helper } from '../help/helper'
 import { topLine } from './parcel/parcelPick'
 import { SHELL, active, type ShellApi, type ShellBooking, type ShellParcel, type ShellRun, type ShellUi } from '../themes/sdk/shell'
@@ -283,9 +283,9 @@ watch(svcOn, async on => {
 watch(svcOn, v => { helper.tuck = v }, { immediate: true })
 onUnmounted(() => { helper.tuck = false })
 const booking = reactive({
-  on: svcOn, info: binfo, failed: bfail, soon: bsoon, pick: emptyPick(),
+  on: svcOn, info: binfo, failed: bfail, soon: bsoon, pick: pickOf(props.slug),
   can: computed(() => !soon.value && !store.value?.branch.paused),
-  go: () => { void router.push({ path: bookPath(props.slug), query: pickQuery(booking.pick) }) },
+  go: (more = false) => { void router.push({ path: bookPath(props.slug), query: pickQuery(booking.pick, more) }) },
 }) as unknown as ShellBooking
 
 // the brand's posts: a dot on the tab for one this customer has not seen

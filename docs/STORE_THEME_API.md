@@ -123,7 +123,7 @@ import { HmPage, HmStatusBar, HmCartBar, HmLangButton, HmImg, HmMoney, HmAdd } f
 | `t(key, vars?)` | 文案：先找模板自己的 `strings.json`，再找平台的；`{name}` 换成 `vars.name` |
 | `remember(key, value?)` | 在顾客这台设备上记一点东西（例如上次选的分类），每个值 2 KB 以内；不给 `value` 是读。每套模板、每家店各记各的（SDK 1.2 起按店分开，原来用同一套模板的店共用一份） |
 | `oftenRead(kept)` / `oftenBump(counts, id, most)` / `oftenOrder(counts)` / `oftenText(counts)` | “常买”“常点”这类货架用（SDK 1.2）：`oftenRead(remember('usual') ?? '')` 读出每个商品点过几次，`oftenBump` 给一个商品加一次、最多留 `most` 个（满了去掉点得最少、最久没点的，刚点的不会被挤掉），`oftenOrder` 按点得多少排出商品编号，`oftenText` 变回文字交给 `remember` 存。照 mart 的 `state.ts` 用 |
-| `SDK_VERSION` | `'1.7.0'` |
+| `SDK_VERSION` | `'1.8.0'` |
 | `ThemeError` | SDK 抛的错：`code` 和顾客语言的 `text`，只显示 `text` |
 
 ### 4.5 平台组件
@@ -151,7 +151,7 @@ import { HmPage, HmStatusBar, HmCartBar, HmLangButton, HmImg, HmMoney, HmAdd } f
 | `<HmGroupEntry/>` | 可选 | 粉丝群入口，没有群不显示 |
 | `<HmJobs/>` | 可选 | 本店在招，没有职位不显示 |
 | `<HmBooking query?/>` | 服务店必用 | 服务店的项目、技师、两条评价和到店须知，预约本身是平台的；`kinds` 写了 `service` 的模板要放。`query` 是搜索框里的字（SDK 1.7，按项目和技师的名字、说明、擅长找）；点“全部评价”时发 `reviews` 事件，模板切到评价 |
-| `<HmBookingBar place?/>` | 服务店必用 | SDK 1.7。选了什么、预计多少钱、“选时间”。`place="bottom"`（默认）是屏幕底部的一条，选了项目才有；`"side"` 是电脑（1,024 像素起）上项目旁边的卡片，一直在。两个都放，平台按宽度只画一个 |
+| `<HmBookingBar place?/>` | 服务店必用 | SDK 1.7。选了什么、预计多少钱、“选时间”。`place="bottom"`（默认）是屏幕底部的一条，选了项目才有；`"side"` 是电脑（1,024 像素起）上项目旁边的卡片，一直在，里面直接选谁做、哪天几点，看到价钱后点“去确认”（SDK 1.8）；卡片会随内容变高，吸顶的写法见第 10 节 SDK 1.8 的 `--hm-side`。两个都放，平台按宽度只画一个 |
 | `<HmBookingSoon/>` | 服务店推荐 | SDK 1.7。“最早可约”一排日期（手机、平板；电脑上在 `<HmBookingBar place="side">` 里）。没有约时间的项目、有课表的店不画 |
 | `<HmPhotos/>` | 可选 | SDK 1.7。店铺照片和宣传物料不自动轮播：手机能左右滑，平板和电脑并排最多三张，点开看大图；没有就用封面图，也没有就不画 |
 | `<HmParcelHome/>` | 只给经典 | 集运店首页 |
@@ -417,7 +417,7 @@ web/src/themes/<key>/
 | `data-hm="cat-items" :data-id="c.id"` | 分类下商品的外框（点分类时滚到这里） | 推荐，第三批渲染测试用 |
 | `data-hm="cart"`、`"bill"`、`"round"` | 购物车条、已点、这一轮（平台组件自带） | — |
 
-**页面结构**：`<main>` 里放商品；导航用 `<nav>`；不要盖住 `<HmStatusBar>` 和 `<HmCartBar>`；手机底部有平台导航，底部留白写 `calc(96px + var(--tabs, 0px))`（SDK 1.2 起 `--tabs` 在每种外观下都有值，原来 `look="brand"` 下是 0，轻提示和购物篮弹层被底部导航压住）；自己吸顶的栏写 `top: var(--hm-top, 0px)`（SDK 1.2）：顾客给订单加单时页面顶上有一条平台的提示条，`--hm-top` 是它的高度，平时是 0；手机 360–430、平板 768–1024、电脑 1280 以上都要好看；阿拉伯文时整页从右到左（用 `margin-inline-start` 这类写法，不写死 left/right）。
+**页面结构**：`<main>` 里放商品；导航用 `<nav>`；不要盖住 `<HmStatusBar>` 和 `<HmCartBar>`；手机底部有平台导航，底部留白写 `calc(96px + var(--tabs, 0px))`（SDK 1.2 起 `--tabs` 在每种外观下都有值，原来 `look="brand"` 下是 0，轻提示和购物篮弹层被底部导航压住）；自己吸顶的栏写 `top: var(--hm-top, 0px)`（SDK 1.2）：顾客给订单加单时页面顶上有一条平台的提示条，`--hm-top` 是它的高度，平时是 0；服务店旁边的“预约”卡片可能比屏幕高，用 `--hm-side`（SDK 1.8，第 10 节写法）让它的按钮停在看得见的地方；手机 360–430、平板 768–1024、电脑 1280 以上都要好看；阿拉伯文时整页从右到左（用 `margin-inline-start` 这类写法，不写死 left/right）。
 
 **分类导航跟着当前分类走**：只改导航自己的 `scrollLeft` / `scrollTop`，别对导航里的按钮用 `scrollIntoView`：Chrome 153 会把键盘 Tab 的起点挪到那个按钮，第一下 Tab 跳过“跳到商品”（MB10 会挡）。点了分类滚到那一段商品，用 `scrollIntoView` 没问题。
 
@@ -529,6 +529,7 @@ web/src/themes/<key>/
 - SDK 1.5.1（修问题，代码审查 1184f67 第 8 批）：`useSight()` 在比顶上的栏加 60 像素还矮的窗口里（手机横过来、键盘弹着），顶上让出位置，那条带子还是 60 像素高；原来高度变成 0，滚动时哪个分类都不亮。模板不用改。
 - SDK 1.6（客户端下单的开关，[MERCHANT_FEATURES_DESIGN.md](MERCHANT_FEATURES_DESIGN.md) 第 22.4 节）。**新加的**：`useStore().lookOnly`，商家关了“客户端下单”，顾客只能看商品。这时 `<HmAdd>` 什么都不画，`<HmCartBar>` 底部不画、旁边（`place="side"`）改成“本店不接网上下单”和店铺电话，`<HmStatusBar>` 写提示，`useCart().add()` 只弹一句提示。用 `<HmAdd>` 的模板不用改；自己画加号或直接调 `useCart().add()` 的看 `lookOnly` 藏起来：经典的商品行（1.0.7）、速点的“常点”（1.0.6）。
 - SDK 1.7（服务店的店铺页改版，[SERVICE_STORE_STYLE_DESIGN.md](SERVICE_STORE_STYLE_DESIGN.md)）。**新加的**：`useBooking()`、`<HmBookingBar>`、`<HmBookingSoon>`、`<HmPhotos>`，`<HmBooking>` 多了 `query` 和 `reviews`。**变的**：`<HmBooking>` 里面换成项目卡片（同一个项目的几个时长合成一张）、项目详情和技师详情，选了的东西改由 `<HmBookingBar>` 显示，所以写了 `service` 的模板两个都要放；它的各段之间留了空，模板给页面底色就行。只卖商品的模板不用改。经典 1.1.0。
+- SDK 1.8（服务店电脑上的“预约”卡片，[SERVICE_STORE_STYLE_DESIGN.md](SERVICE_STORE_STYLE_DESIGN.md) FD18）。**变的**：`<HmBookingBar place="side">` 里面能选技师、日期和时间，显示后端算好的总价，按钮从“选时间”改成“去确认”；没选够也能按，会说还差什么。**新加的**：CSS 变量 `--hm-side`，这张卡片现在多高（像素，没有卡片时没有这个变量）。卡片可能比屏幕高，所以旁边这一栏不要写死 `max-height` 再自己滚动，照经典写 `top: min(12px + var(--hm-top, 0px), 100vh - 12px - var(--hm-side, 0px))`：先跟着页面往上走，底部的按钮露出来就停住。没用 `place="side"` 的模板不用改。经典 1.1.1。
 - 要删或改意思：先在 SDK 里标“将废弃”（检查时出黄色提示），这份文档写清楚换成什么，**留 6 个月**，再在下一个主版本删。
 - **模板的版本号（MB14，`make theme-check` 查）**：文件夹里改了什么都要升版本号：修问题升修订号（1.0.0 → 1.0.1），加设置、加区块（新区块默认关）升次版本号（1.0 → 1.1）；删设置、删下拉选项、删区块、删配色方案（店主可能存过）是主版本。只改 `README.md` 不用升；它第一行写的版本号要和 `theme.json` 一样（MB1 查，#900）。
 - **平台自带的模板不在原文件夹里出主版本**：部署包里每套模板只有一份代码，已经在用的店会马上换成新代码、存的设置对不上。要出主版本就另起一套新的 key（比如 `night2`），旧的留着，店主在市场里自己换（[STORE_THEME_DESIGN.md](STORE_THEME_DESIGN.md) 第 17.11 节）。`theme.json` 的 `migrate`（旧设置怎么搬）现在平台不会搬，留空 `{}`。

@@ -1,4 +1,4 @@
-# 经典（classic）1.1.0
+# 经典（classic）1.1.1
 
 平台自带的第一套店铺模板，也是兜底模板：店主没选过模板时用它；别的模板 3 秒没加载出来、加载失败或运行出错时，外壳都退回它（[STORE_THEME_DESIGN.md](../../../../docs/STORE_THEME_DESIGN.md) 第 9 节）。所以它要支持所有店：商品店、服务店（预约）、集运店（`kinds` 里的 `parcel` 只有经典支持）。
 
@@ -39,6 +39,7 @@
 
 ## 版本
 
+- 1.1.1（服务店第二批，[SERVICE_STORE_STYLE_DESIGN.md](../../../../docs/SERVICE_STORE_STYLE_DESIGN.md) FD18，要 SDK 1.8）：电脑上右边“预约”那块能选人选时间，比窗口高的时候跟着页面往上走，停在“去确认”看得见的地方（用 `--hm-side` 算），不再是块里面自己滚。
 - 1.1.0（服务店的店铺页改版，[SERVICE_STORE_STYLE_DESIGN.md](../../../../docs/SERVICE_STORE_STYLE_DESIGN.md) 第一批，要 SDK 1.7）：服务店换了店铺头、“最早可约”、项目和技师的卡片，搜索框能搜项目和技师，标签“服务”改叫“项目”。只卖商品的店和集运店不变；店铺页的设置没变。
 - 1.0.7（客户端下单的开关，[MERCHANT_FEATURES_DESIGN.md](../../../../docs/MERCHANT_FEATURES_DESIGN.md) 第 22.4 节，要 SDK 1.6）：商家关了“客户端下单”，店铺页只看商品，商品行上没有加号和“选规格”，点商品照样看详情；扫码点单和平板不受影响。
 - 1.0.6（商家端提速第三批，[MERCHANT_PERF_DESIGN.md](../../../../docs/MERCHANT_PERF_DESIGN.md) SD19）：效果图从 `screenshot.png` 换成 `screenshot.webp`，店主打开“模板”页少下载一半多；页面样子没变。

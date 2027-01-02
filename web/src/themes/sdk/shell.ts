@@ -42,8 +42,8 @@ export interface ShellBooking {
   pick: BookPick
   // it takes bookings now (not getting ready to open, not paused)
   can: boolean
-  // to the booking page with what was picked
-  go: () => void
+  // to the booking page with what was picked; more: one more guest joins
+  go: (more?: boolean) => void
 }
 
 // A table's page (the qr and ipad channels, views/TableShell.vue): the round

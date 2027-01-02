@@ -8,7 +8,8 @@ import CustomerNav from './CustomerNav.vue'
 import MeSide from './MeSide.vue'
 import { loadProfile, me } from './me'
 
-defineProps<{ active: 'home' | 'plaza' | 'messages' | 'orders' | 'me' }>()
+// solo: a page that is not one of "me" (booking at a store) goes without the list
+defineProps<{ active: 'home' | 'plaza' | 'messages' | 'orders' | 'me'; solo?: boolean }>()
 // the bar and the side show who is logged in, also on pages that do not load it themselves
 onMounted(() => { if (!me.profile && window.matchMedia('(min-width: 768px)').matches) void loadProfile().catch(() => null) })
 // in the messages' two halves the bar is already above and the inbox on the left
@@ -21,8 +22,8 @@ const LevelCheer = defineAsyncComponent(() => import('../../level/LevelCheer.vue
   <slot v-if="pane" />
   <template v-else>
     <CustomerNav :active="active" />
-    <div class="cframe">
-      <MeSide />
+    <div class="cframe" :class="{ solo }">
+      <MeSide v-if="!solo" />
       <div class="cf-main"><slot /></div>
     </div>
     <LevelCheer v-if="me.profile?.lv_cheer" />
@@ -36,5 +37,6 @@ const LevelCheer = defineAsyncComponent(() => import('../../level/LevelCheer.vue
 }
 @media (min-width: 1024px) {
   .cframe { max-width: 1240px; padding: 20px 24px 0; display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 24px; align-items: start; }
+  .cframe.solo { max-width: 1048px; display: block; }
 }
 </style>

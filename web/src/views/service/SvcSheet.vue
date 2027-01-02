@@ -10,7 +10,9 @@ import LookSheet from './LookSheet.vue'
 import { lengthGroup, lensOf, withLen, type Len, type PickedLine, type SvcCard } from './svcLook'
 import { lenIds, lenMins, lenText, lineOf, minsOf, priceText } from './svcWords'
 
-const props = defineProps<{ card: SvcCard; start: PickedLine; line?: PickedLine; currency: string; book: StoreBooking | null; word: string; canBook: boolean }>()
+const props = defineProps<{ card: SvcCard; start: PickedLine; line?: PickedLine; currency: string; book: StoreBooking | null; word: string; canBook: boolean
+  // plain: on the booking page, which has the people on it
+  plain?: boolean }>()
 const emit = defineEmits<{ close: []; pick: [l: PickedLine]; drop: []; person: [p: PublicStaff] }>()
 
 const at = ref((props.line ?? props.start).item_id)
@@ -31,7 +33,7 @@ const byLength = computed(() => lengthGroup(it.value)?.id)
 const groups = computed(() => it.value.groups.filter(g => !(lens.value[0]?.opt && g.id === byLength.value) && g.options.some(o => !o.sold_out)))
 const about = computed(() => it.value.description_tr || it.value.description)
 const more = computed(() => it.value.details_tr || it.value.details || '')
-const people = computed(() => (it.value.service?.staff_need ?? 1) > 0 ? (props.book?.staff ?? []).filter(p => canServe(it.value, p.id)) : [])
+const people = computed(() => !props.plain && (it.value.service?.staff_need ?? 1) > 0 ? (props.book?.staff ?? []).filter(p => canServe(it.value, p.id)) : [])
 const rooms = computed(() => (props.book?.room_kinds ?? []).filter(k => it.value.service?.room_kinds.includes(k.id)).map(k => pick(k.name, k.name_en)))
 const facts = computed(() => [props.card.sold ? t('bk.s.times', { n: props.card.sold }) : '', rooms.value.join(' / '),
   (it.value.service?.staff_need ?? 1) > 1 ? t('bk.s.two', { n: it.value.service!.staff_need, word: props.word }) : ''].filter(Boolean).join(' · '))

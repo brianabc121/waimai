@@ -454,10 +454,16 @@ func (bk *bookBook) plan(t time.Time, lines []ServiceLineInput) ([]*planLine, bo
 		}
 		taken = nil
 	}
-	for _, p := range out {
-		if !bk.placeStaff(p, day, &taken) {
-			return nil, false
+	// those asked for first: "anyone" for one guest must not take the person
+	// another guest asked for
+	for _, asked := range []bool{true, false} {
+		for _, p := range out {
+			if (p.in.StaffID != 0) == asked && !bk.placeStaff(p, day, &taken) {
+				return nil, false
+			}
 		}
+	}
+	for _, p := range out {
 		if !bk.home && p.res == nil && p.sharedWith < 0 && !p.in.keepRoom && len(p.item.Service.RoomKinds) > 0 {
 			if !bk.placeRoom(p, &taken) {
 				return nil, false
@@ -742,9 +748,27 @@ type SlotsInput struct {
 	// Where is visit or home (the people who go to homes, and the way there
 	// and back, §5.9).
 	Where string `json:"where"`
+	// People, guests only: also the first time each person could take each
+	// guest (docs/SERVICE_STORE_STYLE_DESIGN.md FD12).
+	People bool `json:"people"`
 	// first stops at the first day with times free, at so many of them (0
 	// all): what a card says (soonest).
 	first int
+}
+
+// PersonSlot is the first time a person could take a guest's services, in
+// the guest's days; ID 0 is anyone. Next is "2006-01-02 15:04" in the
+// store's time, "" when they have none.
+type PersonSlot struct {
+	Guest int    `json:"guest"`
+	ID    int64  `json:"id"`
+	Next  string `json:"next"`
+}
+
+// Slots is the free times, and each person's first when they were asked for.
+type Slots struct {
+	Days   []SlotDay    `json:"days"`
+	People []PersonSlot `json:"people,omitempty"`
 }
 
 // starts lists the start times of a day in the store's steps.
@@ -761,6 +785,16 @@ func (bk *bookBook) starts(day time.Time) []time.Time {
 
 // slots works out the free times of in.Days days from in.From.
 func (a *App) slots(ctx context.Context, q Querier, b *Branch, in SlotsInput, customer bool) ([]SlotDay, error) {
+	in.People = false
+	s, err := a.slotsAnd(ctx, q, b, in, customer)
+	if err != nil {
+		return nil, err
+	}
+	return s.Days, nil
+}
+
+// slotsAnd is slots, and each person's first when they are asked for.
+func (a *App) slotsAnd(ctx context.Context, q Querier, b *Branch, in SlotsInput, customer bool) (*Slots, error) {
 	loc := b.location()
 	first, err := time.ParseInLocation("2006-01-02", in.From, loc)
 	if err != nil {
@@ -788,14 +822,73 @@ func (a *App) slots(ctx context.Context, q Querier, b *Branch, in SlotsInput, cu
 	if err := bk.checkLines(in.Lines); err != nil {
 		return nil, err
 	}
-	out := []SlotDay{}
+	out := &Slots{Days: []SlotDay{}}
 	for d := range in.Days {
-		out = append(out, bk.slotDay(first, d, earliest, latest, in.Lines, in.first))
-		if in.first > 0 && len(out[d].Times) > 0 {
+		out.Days = append(out.Days, bk.slotDay(first, d, earliest, latest, in.Lines, in.first))
+		if in.first > 0 && len(out.Days[d].Times) > 0 {
 			break
 		}
 	}
+	if in.People && customer {
+		out.People = bk.firstOf(first, in.Days, earliest, latest, in.Lines)
+	}
 	return out, nil
+}
+
+// peopleTries is how many times one request tries a person at a time of day
+// while it looks for each person's first (R3: one request never takes
+// seconds of the server). Past it the rest are left out: the page then says
+// nothing of when they are free.
+const peopleTries = 20000
+
+// firstOf finds, for each guest, the first time each person who does one of
+// their services could take them, the others' choices as they are. What a
+// person does not do is done by anyone.
+func (bk *bookBook) firstOf(first time.Time, days int, earliest, latest time.Time, lines []ServiceLineInput) []PersonSlot {
+	out, left := []PersonSlot{}, peopleTries
+	for g := 1; g <= guestsOf(lines); g++ {
+		for _, id := range append([]int64{0}, bk.onlineStaff()...) {
+			ls, does, cost := slices.Clone(lines), id == 0, 0
+			for i := range ls {
+				if ls[i].Guest == g {
+					ls[i].StaffID, ls[i].Staff2ID = 0, 0
+					if it := bk.items[ls[i].ItemID]; id != 0 && it.Service.StaffNeed > 0 && it.canDo(id) {
+						ls[i].StaffID, does = id, true
+					}
+				}
+				if ls[i].StaffID != 0 {
+					cost++
+				} else {
+					cost += len(bk.staff)
+				}
+			}
+			if !does {
+				continue
+			}
+			p := PersonSlot{Guest: g, ID: id}
+			for d := 0; d < days && p.Next == ""; d++ {
+				if left -= cost * len(bk.starts(bk.dayOf(first.AddDate(0, 0, d).Add(12*time.Hour)))); left < 0 {
+					return out
+				}
+				if sd := bk.slotDay(first, d, earliest, latest, ls, 1); len(sd.Times) > 0 {
+					p.Next = sd.Day + " " + sd.Times[0]
+				}
+			}
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// onlineStaff are the people guests may ask for, in the store's order.
+func (bk *bookBook) onlineStaff() []int64 {
+	var out []int64
+	for _, s := range bk.staff {
+		if s.Online && (!bk.home || s.HomeOK) {
+			out = append(out, s.ID)
+		}
+	}
+	return out
 }
 
 // slotDay is the times the services can start at, d days after first, not
@@ -821,8 +914,8 @@ func (bk *bookBook) slotDay(first time.Time, d int, earliest, latest time.Time, 
 	return sd
 }
 
-// BookingSlots is the free times on a store's page.
-func (a *App) BookingSlots(ctx context.Context, slug string, in SlotsInput) ([]SlotDay, error) {
+// BookingSlots is the free times on a store's page, and who is free when.
+func (a *App) BookingSlots(ctx context.Context, slug string, in SlotsInput) (*Slots, error) {
 	b, err := branchBySlug(ctx, a.DB, slug)
 	if err != nil {
 		return nil, err
@@ -831,7 +924,7 @@ func (a *App) BookingSlots(ctx context.Context, slug string, in SlotsInput) ([]S
 		return nil, ErrNotFound
 	}
 	in.Skip = 0
-	return a.slots(ctx, a.DB, b, in, true)
+	return a.slotsAnd(ctx, a.DB, b, in, true)
 }
 
 // StaffSlots is the free times as the store's staff see them (no lead

@@ -14,7 +14,8 @@ import { loadProfile, me } from './me'
 // what was sent before (.side) on the right; "narrow" keeps a short form
 // readable. A phone always shows one column.
 // active: the tab of the bottom bar the page belongs to
-const props = withDefaults(defineProps<{ title: string; open?: boolean; back?: string; layout?: 'one' | 'two' | 'split' | 'narrow'; active?: 'home' | 'plaza' | 'messages' | 'orders' | 'me' }>(), { open: false, back: '/me', layout: 'one', active: 'me' })
+// solo: without the list of "me" on a computer, so the way back stays (backText: in words)
+const props = withDefaults(defineProps<{ title: string; open?: boolean; back?: string; layout?: 'one' | 'two' | 'split' | 'narrow'; active?: 'home' | 'plaza' | 'messages' | 'orders' | 'me'; solo?: boolean; backText?: string }>(), { open: false, back: '/me', layout: 'one', active: 'me' })
 const route = useRoute(), router = useRouter()
 const ready = ref(props.open)
 
@@ -27,11 +28,11 @@ function goBack() { if (window.history.state?.back) router.back(); else void rou
 </script>
 
 <template>
-  <div class="phone mepage warm">
-    <CustomerFrame :active="active">
+  <div class="phone mepage warm" :class="{ solo }">
+    <CustomerFrame :active="active" :solo="solo">
       <header class="mp-bar">
         <button :aria-label="t('back')" data-testid="me-back" @click="goBack">
-          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5-7 7 7 7" /></svg></button>
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5-7 7 7 7" /></svg><span v-if="backText" class="bt">{{ backText }}</span></button>
         <b>{{ title }}</b>
         <span class="right"><slot name="right" /></span>
       </header>
@@ -79,6 +80,9 @@ function goBack() { if (window.history.state?.back) router.back(); else void rou
 .me-toast { position: fixed; left: 50%; bottom: calc(var(--tabbar-h) + 32px); transform: translateX(-50%); background: rgba(0,0,0,.8); color: #fff; padding: 7px 14px; border-radius: 999px; font-size: 13px; z-index: 90; white-space: nowrap; }
 .me-stars i { font-style: normal; color: #e3d6c3; font-size: 13px; } .me-stars i.on { color: #e9a92b; }
 
+/* the way back says where to, where there is room */
+.mp-bar .bt { display: none; }
+
 /* an iPad or a computer: the red bar is the top bar above (CustomerNav); the
    page's own bar becomes its heading */
 @media (min-width: 768px) {
@@ -87,6 +91,8 @@ function goBack() { if (window.history.state?.back) router.back(); else void rou
   .mp-bar > button { color: var(--ink); height: 36px; width: 36px; margin-inline-start: -8px; border-radius: 50%; }
   .mp-bar > button:hover { background: var(--gold-soft); }
   .mp-bar > b { text-align: start; font-size: 20px; }
+  .mp-bar > button:has(.bt) { width: auto; border-radius: 9px; padding: 0 10px 0 4px; margin-inline-end: 8px; display: inline-flex; align-items: center; gap: 2px; color: var(--red); font-weight: 600; font-size: 14px; }
+  .mp-bar .bt { display: inline; }
   .mp-bar .right { padding-inline-end: 0; }
   .mp-bar .right .btn.link { color: var(--red); }
   .mp-body { padding: 0; gap: 12px; }
@@ -99,7 +105,7 @@ function goBack() { if (window.history.state?.back) router.back(); else void rou
 }
 /* a computer: the side list is the way back */
 @media (min-width: 1024px) {
-  .mp-bar > button { display: none; }
+  .mepage:not(.solo) .mp-bar > button { display: none; }
   .mp-body.l-split { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); grid-auto-flow: row dense; align-items: start; }
   .mp-body.l-split > :not(.main):not(.side) { grid-column: 1 / -1; }
   .mp-body.l-split > .main { grid-column: 1; }
