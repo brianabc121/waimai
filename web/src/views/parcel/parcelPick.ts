@@ -45,7 +45,9 @@ export interface PickRow {
 // a side, which is only the line's least, and that read "about ₱90" with the
 // "cheapest" mark for 20 kg of nobody knows what size (review 21f1e0c
 // F08+F09a+F09b-4). It shows its reference price, as when a weight is tapped.
-export function pickRows(lines: PickLine[], g: number, quotes?: PickQuote[] | null, sized = true): PickRow[] {
+// out: lines that do not take what the customer sends; they keep their price
+// and are neither the cheapest nor the quickest of anything.
+export function pickRows(lines: PickLine[], g: number, quotes?: PickQuote[] | null, sized = true, out: number[] = []): PickRow[] {
   const rows: PickRow[] = lines.map(l => {
     const byVolume = l.plan.calc === 'volume'
     const row: PickRow = { id: l.id, total: null, byVolume, tooBig: false, cheapest: false, fastest: false }
@@ -66,7 +68,7 @@ export function pickRows(lines: PickLine[], g: number, quotes?: PickQuote[] | nu
     if (r) { row.total = r.total; row.chargeG = g } else row.tooBig = true
     return row
   })
-  const priced = rows.filter(r => r.total != null)
+  const priced = rows.filter(r => r.total != null && !out.includes(r.id))
   if (priced.length < 2) return rows
   // the cheapest: only when some other line costs more (ties: the first)
   const low = Math.min(...priced.map(r => r.total!))

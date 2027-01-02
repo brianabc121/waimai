@@ -7,36 +7,23 @@
 // nothing is worked out here. Without a size it says what typing one shows.
 import { computed } from 'vue'
 import { t } from '../../i18n'
-import { cbm, kg, lineName, type ParcelLine, type StoreQuote } from '../../parcel'
-import { weightGroups, type WeightGroup } from './parcelPick'
+import { lineName, type ParcelLine, type StoreQuote } from '../../parcel'
+import { num, sizeWords, volumeText as volume } from './sizeWords'
 
 const props = defineProps<{ quote: StoreQuote | null; lines: ParcelLine[]; busy?: boolean }>()
-const num = (n: number) => n.toLocaleString()
 const q = computed(() => props.quote?.sized ? props.quote : null)
 const cc = computed(() => q.value?.cc ?? 0)
-const split = computed(() => weightGroups(props.lines, q.value?.quotes ?? []))
-// a volume of a few cubic centimetres is no "0 m³"
-const volume = (v: number) => v < 1000 ? `${num(v)} cm³` : cbm(v)
-// two weights that differ by grams only show their grams: "5 kg is more than 5 kg" says nothing
-const grams = (a: number, b: number) => a !== b && kg(a) === kg(b)
-const close = computed(() => split.value.groups.some(g => grams(g.volumeG, q.value!.weight_g)))
-const w3 = (g: number) => close.value ? `${(g / 1000).toLocaleString(undefined, { maximumFractionDigits: 3 })} kg` : kg(g)
+const split = computed(() => sizeWords(q.value ?? { assumed: false, sized: false, weight_g: 0, quotes: [] }, props.lines))
+const w3 = (g: number) => split.value.w3(g)
 // a volume weight a tile, one for each divisor the store's lines have
 const tiles = computed(() => split.value.groups.filter(g => g.divisor > 0))
-const names = (ids: number[]) => ids.map(id => lineName(props.lines.find(l => l.id === id))).join(' · ')
+// lines of several stores (寄快递) may share a name: once is enough
+const names = (ids: number[]) => [...new Set(ids.map(id => lineName(props.lines.find(l => l.id === id))))].join(' · ')
 const byWeight = computed(() => split.value.groups.some(g => g.by === 'weight'))
-// "heavier" only where there is another weight to be heavier than
-const heavier = (g: WeightGroup) => g.divisor > 0 && g.volumeG !== q.value!.weight_g
-const weightMark = computed(() => t(split.value.groups.some(g => g.by === 'weight' && heavier(g)) ? 'jy.h.sz_heavier' : 'jy.h.sz_used'))
-function says(g: WeightGroup): string {
-  const v = w3(g.volumeG), w = w3(q.value!.weight_g)
-  if (!g.divisor) return t('jy.h.sz_no_volw', { w })
-  if (g.by === 'volume') return q.value!.weight_g ? t('jy.h.sz_by_vol', { v, w }) : t('jy.h.sz_only_vol', { v })
-  return t(heavier(g) ? 'jy.h.sz_by_act' : 'jy.h.sz_same', { v, w })
-}
+const weightMark = computed(() => t(split.value.groups.some(g => g.by === 'weight' && split.value.heavier(g)) ? 'jy.h.sz_heavier' : 'jy.h.sz_used'))
 // one sentence for the lines that count alike, named when there is more than one
 const words = computed(() => {
-  const s = split.value, out = s.groups.map(g => ({ who: names(g.ids), text: says(g) }))
+  const s = split.value, out = s.groups.map(g => ({ who: names(g.ids), text: s.says(g) }))
   if (s.byVolume.length) out.push({ who: names(s.byVolume), text: t('jy.h.sz_by_cc', { cc: volume(cc.value) }) })
   return out
 })
@@ -52,7 +39,7 @@ const words = computed(() => {
       <div data-testid="ph-size-weight" :class="{ on: byWeight }"><span>{{ t('jy.h.sz_act') }}</span><b>{{ q.weight_g ? w3(q.weight_g) : '—' }}</b>
         <small>{{ t('jy.h.sz_act_d') }}</small><i v-if="byWeight">{{ weightMark }}</i></div>
     </div>
-    <p v-for="x in words" :key="x.who" data-testid="ph-size-says"><b v-if="words.length > 1">{{ x.who }}</b>{{ x.text }}</p>
+    <p v-for="x in words" :key="x.who + x.text" data-testid="ph-size-says"><b v-if="words.length > 1">{{ x.who }}</b>{{ x.text }}</p>
     <p class="dim">{{ t('jy.h.sz_note') }}</p>
   </div>
   <p v-else class="szh" data-testid="ph-size-hint">{{ t('jy.h.sz_hint') }}</p>
