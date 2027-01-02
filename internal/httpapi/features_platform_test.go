@@ -35,8 +35,8 @@ func TestPlatformFeaturesOverHTTP(t *testing.T) {
 	if r := line(out, "own_riders"); fmt.Sprint(r["new_for"]) != "[goods parcel]" || r["closed"] != false {
 		t.Fatalf("own riders out of the box: %v", r)
 	}
-	// and orders at the table, by scanning and by the staff, for new stores that sell goods (§22.2)
-	for _, k := range []string{"dine_orders", "scan_orders", "delivery_orders", "online_orders"} {
+	// and 让 TA 帮忙付款 (docs/PAY_FOR_ME_DESIGN.md Q11) and orders at the table, by scanning and by the staff, for new stores that sell goods (§22.2)
+	for _, k := range []string{"dine_orders", "scan_orders", "delivery_orders", "online_orders", "pay_ask"} {
 		if o := line(out, k); fmt.Sprint(o["new_for"]) != "[goods]" || o["closed"] != false {
 			t.Fatalf("%s out of the box: %v", k, o)
 		}
@@ -61,7 +61,7 @@ func TestPlatformFeaturesOverHTTP(t *testing.T) {
 	for _, b := range d["branches"].([]any) {
 		br := b.(map[string]any)
 		on := fmt.Sprint(br["features_on"])
-		if on != "[dine_orders scan_orders delivery_orders online_orders own_riders staff queue]" || br["features"].(map[string]any)["on"].(float64) != 7 {
+		if on != "[dine_orders scan_orders delivery_orders online_orders own_riders staff queue pay_ask]" || br["features"].(map[string]any)["on"].(float64) != 8 {
 			t.Fatalf("store %v: 进阶功能 %s %v", br["name"], on, br["features"])
 		}
 	}
