@@ -64,7 +64,8 @@ func TestLiveOrdersAreTheSame(t *testing.T) {
 				AND o.fulfillment_status NOT IN ('delivered','picked_up'))
 				OR EXISTS (SELECT 1 FROM order_aftersales s WHERE s.order_id = o.id AND s.status = 'open'))
 			AND NOT (o.group_run_id IS NOT NULL AND o.acceptance_status = 'pending'
-				AND EXISTS (SELECT 1 FROM group_runs gr WHERE gr.id = o.group_run_id AND gr.status = 'open'))`, b)
+				AND EXISTS (SELECT 1 FROM group_runs gr WHERE gr.id = o.group_run_id AND gr.status = 'open'))
+			AND NOT o.awaiting_payer`, b)
 		if !slices.Equal(of(got), want) {
 			t.Errorf("store %d: on the desk %v, want %v", b, of(got), want)
 		}

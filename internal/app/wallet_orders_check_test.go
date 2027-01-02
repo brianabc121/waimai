@@ -156,6 +156,9 @@ func booksOf(ctx context.Context, t *testing.T, tx pgx.Tx, ids []int64, batch in
 // the books say the same of every order whether it is checked with the others
 // or alone. A sum taken over the wrong order's lines would show here.
 func booksTogetherAsAlone(t *testing.T) {
+	// W85 and W86 are of an order a friend paid: there is one, whichever
+	// part of the package's tests ran before
+	friendPaysOne(t)
 	brokenBooks(t, func(ctx context.Context, tx pgx.Tx) {
 		var ids []int64
 		noErr(t, tx.QueryRow(ctx, `SELECT array_agg(x.id ORDER BY x.id) FROM (SELECT DISTINCT o.id FROM wallet_journals j

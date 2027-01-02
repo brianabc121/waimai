@@ -129,6 +129,18 @@ func (s *payShop) pays(t *testing.T, k asking, friend, amount int64) error {
 	return err
 }
 
+// friendPaysOne leaves an order a friend paid from their balance, for the
+// checks over all orders (booksTogetherAsAlone).
+func friendPaysOne(t *testing.T) {
+	t.Helper()
+	s := newPayShop(t)
+	_, phone := customer(t)
+	jie, _ := s.holds(t, 62000)
+	k := s.mustFirst(t, phone)
+	noErr(t, s.pays(t, k, jie, 46900))
+	checked(t, "paid by a friend", k.id)
+}
+
 // sends is a friend transferring to the store's code and saying so.
 func (s *payShop) sends(t *testing.T, k asking, friend int64, amount *int64) error {
 	t.Helper()
