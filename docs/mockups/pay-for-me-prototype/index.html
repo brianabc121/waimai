@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>让 TA 帮忙付款 · 效果图</title>
+<link rel="stylesheet" href="../user-group-prototype/desk.css" />
+<link rel="stylesheet" href="../user-group-prototype/pm.css" />
+<link rel="stylesheet" href="../user-group-prototype/ug.css" />
+<link rel="stylesheet" href="../merchant-group-order-prototype/mgo.css" />
+<link rel="stylesheet" href="pfm.css" />
+</head>
+<body>
+<div id="app"></div>
+<script>
+// 让 TA 帮忙付款（docs/PAY_FOR_ME_DESIGN.md）· 效果图原型。?s=1..8 每一张图。
+// 示意：小周在马卡蒂小馆点了卤肉饭 ₱150、牛肉面 ₱180、珍珠奶茶 ₱90，配送费 ₱49，应付 ₱469，请阿杰帮忙付。
+// 店名、人名、价格、单号、收款账号都是示意，二维码不是真码。
+const P = n => `../../../web/public/demo/${n}.jpg`
+const bg = n => `style="background-image:url(${P(n)})"`
+const sv = (d, s = 16, w = 2) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`
+const I = {
+  search: (s = 16) => sv('<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/>', s, 2),
+  dots: (s = 18) => sv('<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>', s, 2.6),
+  smile: (s = 22) => sv('<circle cx="12" cy="12" r="8.5"/><path d="M8.5 14.5a4.2 4.2 0 0 0 7 0"/><path d="M9 9.8h.01M15 9.8h.01" stroke-width="2.4"/>', s, 1.8),
+  mic: (s = 22) => sv('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/>', s, 1.9),
+  plus: (s = 22) => sv('<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>', s, 1.8),
+  back: (s = 22) => sv('<path d="m15 5-7 7 7 7"/>', s, 2.4),
+  wifi: (s = 15) => sv('<path d="M2 9a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M12 19.5h.01"/>', s, 2.2),
+  share: (s = 18) => sv('<circle cx="6" cy="12" r="2.5"/><circle cx="17" cy="6" r="2.5"/><circle cx="17" cy="18" r="2.5"/><path d="m8.2 10.8 6.6-3.6M8.2 13.2l6.6 3.6"/>', s, 1.9),
+  copy: (s = 18) => sv('<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>', s, 1.9),
+  dl: (s = 18) => sv('<path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/>', s, 1.9),
+  people: (s = 18) => sv('<circle cx="9" cy="8.5" r="3.2"/><path d="M3 19a6 6 0 0 1 12 0"/><circle cx="17" cy="9.5" r="2.6"/><path d="M16 14.2A5 5 0 0 1 21 19"/>', s, 1.9),
+  chat: (s = 18) => sv('<path d="M4 5h16v11H9l-5 4z"/>', s, 1.9),
+  info: (s = 15) => sv('<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>', s, 2.2),
+  lock: (s = 13) => sv('<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/>', s, 2),
+  cart: (s = 22) => sv('<path d="M3 4h2.5l2.2 11h10.6L20.5 8H7"/><circle cx="9.5" cy="19" r="1.4"/><circle cx="17" cy="19" r="1.4"/>', s, 1.9),
+  check: (s = 14) => sv('<path d="m5 12.5 4.5 4.5L19 7.5"/>', s, 2.6),
+  chev: (s = 14) => sv('<path d="m9 6 6 6-6 6"/>', s, 2.4),
+  clock: (s = 14) => sv('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>', s, 2.2),
+  pin: (s = 16) => sv('<path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>', s, 1.9),
+  moto: (s = 14) => sv('<circle cx="6" cy="17" r="3"/><circle cx="18" cy="17" r="3"/><path d="M9 17h6l-3-7H8M14 7h3l1 4M15 10l-3 7"/>', s, 1.9),
+  user: (s = 16) => sv('<circle cx="12" cy="8.5" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/>', s, 2),
+  bag: (s = 22) => sv('<path d="M6 8h12l-1 12H7z"/><path d="M9 8a3 3 0 0 1 6 0"/>', s, 1.9),
+  print: (s = 16) => sv('<path d="M7 9V4h10v5M7 17H5a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-2"/><rect x="7" y="14" width="10" height="6"/>', s, 1.9),
+  cam: (s = 16) => sv('<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>', s, 1.9),
+  bell: (s = 16) => sv('<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20a2 2 0 0 0 4 0"/>', s, 1.9),
+  gift: (s = 16) => sv('<rect x="4" y="9" width="16" height="11" rx="1"/><path d="M12 9v11M4 13h16M12 9c-2-4-6-4-6-1.5S10 9 12 9c2 0 6 0 6-1.5S14 5 12 9"/>', s, 1.8),
+}
+const board = (title, lead, inner) => `<div class="board"><h2>${title}</h2><p class="lead">${lead}</p>${inner}</div>`
+
+const U = {
+  jie: { name: '阿杰', c: '#2f6b4f', l: '杰' },
+  maria: { name: 'Maria', c: '#7a4a8c', l: 'M' },
+  lina: { name: 'Lina', c: '#b5532a', l: 'L' },
+  me: { name: '小周', c: '#3b5b8c', l: '周' },
+  ken: { name: 'Ken', c: '#4f6d7a', l: 'K' },
+}
+const av = (u, cls = '', st = '') => `<span class="av ${cls}" style="background:${u.c};${st}">${u.l}</span>`
+const bav = (cls = '', g = false) => `<span class="bav ${cls}">马${g ? '<i class="g">群</i>' : ''}</span>`
+const sbar = (cls = 'qibao', t = '10:22') => `<div class="cbar-s ${cls}"><span>${t}</span><span style="display:flex;gap:6px;align-items:center">${I.wifi()}<span style="width:24px;height:11px;border:1.5px solid currentColor;border-radius:3px;display:inline-block;position:relative"><i style="position:absolute;inset:1.5px;right:5px;background:currentColor;border-radius:1px"></i></span></span></div>`
+const phone = (inner, cap, home = 'dk') => `<div class="colc"><div class="cphone"><div class="cscreen">${inner}<span class="homebar ${home}"></span></div></div>${cap ? `<div class="cap">${cap}</div>` : ''}</div>`
+const wbar = (t, r = '', cls = 'cream', time = '10:22') => `${sbar(cls, time)}<div class="wbar"><span class="ic">${I.back()}</span><b>${t}</b>${r}</div>`
+
+// 示意二维码（不是真码）
+function qr(seed = 7) {
+  let s = seed, cells = ''
+  const N = 29, rnd = () => (s = (s * 16807) % 2147483647) / 2147483647
+  const finder = (x, y) => `<rect x="${x}" y="${y}" width="7" height="7" fill="#2f1810"/><rect x="${x + 1}" y="${y + 1}" width="5" height="5" fill="#fff"/><rect x="${x + 2}" y="${y + 2}" width="3" height="3" fill="#2f1810"/>`
+  const inF = (x, y) => (x < 8 && y < 8) || (x > N - 9 && y < 8) || (x < 8 && y > N - 9)
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (!inF(x, y) && rnd() > 0.52) cells += `<rect x="${x}" y="${y}" width="1" height="1" fill="#2f1810"/>`
+  const c = `<rect x="11.5" y="11.5" width="6" height="6" rx="1.2" fill="#fff"/>`
+  return `<svg viewBox="0 0 ${N} ${N}" shape-rendering="crispEdges">${cells}${finder(0, 0)}${finder(N - 7, 0)}${finder(0, N - 7)}${c}</svg>`
+}
+
+Object.assign(I, {
+  hand: (s = 18) => sv('<path d="M4 13.5 7 11h4l2 1.6h3.2a1.6 1.6 0 0 1 0 3.2H12"/><path d="m16.5 13 3-2.6a1.5 1.5 0 0 1 2 2.2L17 17.5l-4 1.5H8l-4-1.5z"/><circle cx="13.5" cy="6" r="2.8"/>', s, 1.8),
+  wallet: (s = 18) => sv('<path d="M4 7.5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M4 7.5 15 4v3.5M20 12h-4a1.6 1.6 0 0 0 0 3.2h4"/>', s, 1.8),
+  link: (s = 18) => sv('<path d="M10 14a4 4 0 0 0 6 .4l3-3a4 4 0 0 0-5.6-5.6L12 7.2"/><path d="M14 10a4 4 0 0 0-6-.4l-3 3a4 4 0 0 0 5.6 5.6L12 16.8"/>', s, 1.9),
+  arrow: (s = 20) => sv('<path d="M4 12h15M13 6l6 6-6 6"/>', s, 2.2),
+  x: (s = 18) => sv('<path d="M6 6l12 12M18 6 6 18"/>', s, 2.2),
+  cash: (s = 18) => sv('<rect x="3" y="6.5" width="18" height="11" rx="1.6"/><circle cx="12" cy="12" r="2.6"/>', s, 1.8),
+  shield: (s = 16) => sv('<path d="M12 3.5 5 6v5.5c0 4.3 2.9 7.6 7 9 4.1-1.4 7-4.7 7-9V6z"/><path d="M12 8.5v4M12 15.5h.01"/>', s, 2),
+  img: (s = 20) => sv('<rect x="4" y="5" width="16" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m5 17 5-4 3 2.4L16 12l4 4"/>', s, 1.8),
+})
+const AMT = '₱469'
+const bar = (t, time = '11:42', r = '<span class="ic"></span>') => `<div class="qibao">${sbar('', time)}<div class="p-bar"><span class="ic">${I.back()}</span><b>${t}</b>${r}</div></div>`
+const gav = () => `<span class="gav g2"><i style="background:${U.jie.c}">杰</i><i style="background:${U.maria.c}">M</i><i style="background:${U.lina.c}">L</i><i style="background:${U.me.c}">周</i></span>`
+const ths = `<span class="ths"><span class="th" ${bg('braised-pork-rice')}></span><span class="th" ${bg('beef-noodle-soup')}></span><span class="th" ${bg('bubble-milk-tea')}></span></span>`
+
+// 聊天里的付款申请卡：st 状态，who 看卡片的人（me 请求人 / ta 朋友 / grp 群友）
+function card(st, who = 'ta') {
+  const H = {
+    wait: ['', '请你帮忙付款', '还剩 28:14'], mine: ['', '请 TA 帮忙付款', '还剩 28:14'], paying: ['amber', '阿杰正在付', '还剩 26:02'],
+    check: ['amber', '商家在核对', '刚刚交了截图'], ok: ['ok', '阿杰已付', '11:46'], okm: ['ok', 'Maria 已付', '11:47'],
+  }[st]
+  const foot = {
+    wait: '<div class="bts"><span>这次不了</span><span class="pri">帮 TA 付</span></div>',
+    mine: '<div class="bts one"><span>看进度、换人付</span></div>',
+    paying: '<div class="st">阿杰点了“我来付”，替 TA 留 10 分钟。</div>',
+    ok: '<div class="st">付给了马卡蒂小馆，店铺已经开始做。</div>',
+    okm: '<div class="st">Maria 付好了，别人不用再付。</div>',
+  }[st] || ''
+  return `<span class="p-card ${H[0]}"><span class="hd">${st.startsWith('ok') ? I.check(15) : I.hand(17)}${H[1]}<small>${H[2]}</small></span><span class="bd">
+    <span class="ln">${ths}<span><b>马卡蒂小馆</b><small>卤肉饭、牛肉面等 3 件</small></span></span>
+    <span class="mny"><span>${st.startsWith('ok') ? '付了' : '要付'}</span><b>${AMT}</b></span>${foot}</span></span>`
+}
+const gm = (u, inner, me = false, nm = true) => `<div class="gm ${me ? 'me' : ''}" style="max-width:92%">${av(u)}<div>${!me && nm ? `<span class="nm">${u.name}</span>` : ''}${inner}</div></div>`
+const inbox = `<div class="gbox"><span class="ic">${I.smile()}</span><span class="in">写消息…</span><span class="ic">${I.mic()}</span><span class="ic">${I.plus()}</span></div>`
+
+// ================= 第 1 张：结算时选“让 TA 帮忙付款” =================
+function s1() {
+  const a = `${bar('结算')}<div class="pg"><div class="pgb">
+    <div class="card"><h5>马卡蒂小馆 <small>3 件</small></h5><div class="m-money">
+      <div><span>卤肉饭 ×1</span><span>₱150</span></div><div><span>牛肉面 ×1</span><span>₱180</span></div><div><span>珍珠奶茶 ×1</span><span>₱90</span></div>
+      <div><span>配送费</span><span>₱49</span></div><div class="t"><span>应付</span><span style="color:var(--red);font-size:19px">${AMT}</span></div></div></div>
+    <div class="card"><h5>付款方式</h5><div class="p-way">
+      <div><i></i><span><b>货到付款</b><small>骑手送到时付现金</small></span><span></span></div>
+      <div><i></i><span><b>店铺余额</b><small>现在 ₱0</small></span><span></span></div>
+      <div class="on"><i></i><span><b>让 TA 帮忙付款<em class="p-new">新</em></b><small>发给朋友，TA 付了店铺才开始做</small></span><span class="r">${I.hand(22)}</span></div></div>
+      <div class="p-see"><div class="y"><b>TA 看得到</b>你的昵称和头像、店名、商品、金额</div><div class="n"><b>TA 看不到</b>你的地址、电话、备注、骑手在哪</div></div></div>
+    </div><div class="m-bot"><div class="l">应付<br><b>${AMT}</b></div><span class="cbtn pri">提交，选谁来付</span></div></div>`
+
+  const p = (on, ic, n, s) => `<div class="${on ? 'on' : ''}">${ic}<span><b>${n}</b><small>${s}</small></span><i class="rd"></i></div>`
+  const app = (t, c, l) => `<span><i style="background:${c}">${l}</i>${t}</span>`
+  const b = `${bar('结算')}<div class="pg"><div class="pgb" style="opacity:.5"><div class="card"><h5>马卡蒂小馆 <small>3 件</small></h5></div></div></div><div class="mask"></div>
+    <div class="sheet" style="gap:10px"><span class="grip"></span><h4>请谁帮忙付 ${AMT}？</h4>
+      <div class="isearch" style="margin:0">${I.search(15)}搜昵称或群名</div>
+      <span class="p-lb">最近聊过的朋友</span>
+      <div class="p-pick">${p(true, av(U.jie), '阿杰', '互相关注 · 昨天聊过')}${p(false, av(U.maria), 'Maria', '互相关注 · 周三聊过')}</div>
+      <span class="p-lb">我的群（群里谁先付都行）</span>
+      <div class="p-pick">${p(false, gav(), '周五饭搭子', '自建群 · 4 人')}</div>
+      <div class="inp" style="font-size:14px">发工资前最后一顿，江湖救急 <span class="c">13/50</span></div>
+      <span class="cbtn pri">发给阿杰</span>
+      <span class="p-lb" style="text-align:center">或者发到别的地方</span>
+      <div class="p-apps">${app('微信', '#3aa757', '微')}${app('WhatsApp', '#2a9d6a', 'W')}${app('LINE', '#37b24d', 'L')}${app('复制链接', '#8a7a6c', I.link(20))}${app('二维码', '#8a7a6c', '码')}</div>
+    </div>`
+
+  const c = `${bar('订单 #1532', '11:43')}<div class="pg"><div class="pgb">
+    <div class="p-wait"><span class="ring"><b>28:14</b></span><h4>等阿杰付 ${AMT}</h4><small>阿杰付好，店铺才开始做。<br>12:12 前没人付，订单自动取消，不用给钱。</small></div>
+    <div class="card"><div class="m-steps"><div class="done"><i></i><span>已经发给阿杰<small>“发工资前最后一顿，江湖救急”</small></span><time>11:42</time></div><div class="now"><i></i><span>等阿杰付款<small>阿杰 1 分钟前看过</small></span><time></time></div><div><i></i><span>店铺接单、开始做</span><time></time></div><div><i></i><span>送到你手上</span><time></time></div></div></div>
+    <div class="p-acts">
+      <div class="p-act">${I.share()}<span><b>再发给别人</b><small>谁先付算谁，只收一次钱</small></span><span class="r">${I.chev()}</span></div>
+      <div class="p-act">${I.cash()}<span><b>不等了，我自己付</b><small>改成货到付款，店铺马上开始做</small></span><span class="r">${I.chev()}</span></div>
+      <div class="p-act bad">${I.x()}<span><b>取消订单</b><small>券和活动名额退回给你</small></span><span class="r">${I.chev()}</span></div></div>
+  </div></div>`
+  return board('小周：结算时选“让 TA 帮忙付款”，直接发给聊天里的朋友',
+    '小周点了 ₱150 + ₱180 + ₱90，配送费 ₱49，应付 ₱469。付款方式多一项，不用出 App、不用复制链接；店铺没有上传收款码时不显示这一项。',
+    `<div class="phones3">${phone(a, '① 结算页：付款方式多一项“让 TA 帮忙付款”，写清楚朋友看得到什么、看不到什么')}${phone(b, '② 选发给谁：最近聊过的、互相关注的、自己的群；写一句话；也能发到微信、WhatsApp 或出二维码')}${phone(c, '③ 等 TA 付：30 分钟倒计时，随时能换人、自己付、取消。店铺这时候还不响铃')}</div>`)
+}
+
+// ================= 第 2 张：聊天里的付款申请 =================
+function s2() {
+  const head = (t, s, ic) => `<div class="qibao">${sbar('', '11:43')}<div class="cbar"><span class="ic">${I.back()}</span>${ic}<span class="t"><b>${t}</b><small>${s}</small></span><span class="ic">${I.dots()}</span></div></div>`
+  const a = `${head('阿杰', '在线', av(U.jie))}<div class="gchat"><span class="gday">今天</span>
+    ${gm(U.jie, '<span class="bb">中午吃啥</span>')}${gm(U.me, '<span class="bb">点了马卡蒂小馆，钱包空了哈哈</span>', true)}
+    ${gm(U.me, '<span class="bb">发工资前最后一顿，江湖救急</span>', true)}${gm(U.me, card('mine'), true)}</div>${inbox}`
+  const b = `${head('小周', '在线', av(U.me))}<div class="gchat"><span class="gday">今天</span>
+    ${gm(U.jie, '<span class="bb">中午吃啥</span>', true)}${gm(U.me, '<span class="bb">点了马卡蒂小馆，钱包空了哈哈</span>')}
+    ${gm(U.me, '<span class="bb">发工资前最后一顿，江湖救急</span>')}${gm(U.me, card('wait'))}
+    <span class="gsys">先确认是你认识的人。钱付给店铺，不是付给对方</span></div>${inbox}`
+  const c = `${head('周五饭搭子', '4 人', gav())}<div class="gchat"><span class="gday">今天</span>
+    ${gm(U.me, '<span class="bb">哪位好心人先垫一下，下午请奶茶</span>')}${gm(U.me, card('okm'))}
+    <span class="gsys">Maria 帮小周付了 ₱469</span>${gm(U.lina, '<span class="bb">手慢了 😂</span>')}${gm(U.maria, '<span class="bb">奶茶记得啊</span>')}
+    ${gm(U.jie, '<span class="bb">我都还没看到</span>', true)}</div>${inbox}`
+  const st = (c, t, d) => `<div class="${c}"><b>${t}</b><small>${d}</small></div>`
+  return board('聊天里的付款申请：一张卡片，点开就能付',
+    '卡片只记“哪一张申请”，金额、商品、状态每次显示都从订单现查，谁也改不了、伪造不了。付好、过期、取消以后，已经发出去的每一张卡片自己变。',
+    `<div class="phones3">${phone(a, '① 小周这边：卡片写还剩多久，点开看进度、换人付')}${phone(b, '② 阿杰这边：直接“帮 TA 付”，不方便点“这次不了”，小周马上知道，好换人')}${phone(c, '③ 发到自己的群：谁先付算谁。Maria 付好后卡片变绿，别人点不了付款')}</div>
+    <div class="p-states">${st('', '等你付', '倒计时；“帮 TA 付”“这次不了”')}${st('am', '阿杰正在付', '点了“我来付”留 10 分钟，别人先等等，免得两个人都转了账')}${st('am', '商家在核对', '转账截图交了，等店员点“已收款”')}${st('ok', '已付', '谁付的、几点付的')}${st('gr', '不用付了', '小周取消了，或者改成自己付')}${st('gr', '过期了', '30 分钟没人付，订单取消，没有收钱')}</div>`)
+}
+
+// ================= 第 3 张：朋友付款 =================
+function s3() {
+  const it = (i, n, p) => `<div class="p-it"><span class="th" ${bg(i)}></span><span>${n}</span><span class="sp"></span><span class="amt">₱${p}</span></div>`
+  const top = (t, time = '11:44') => `<div class="qibao">${sbar('', time)}<div class="p-bar"><span class="ic">${I.back()}</span><b>${t}</b><span class="ic">${I.dots()}</span></div><div class="p-who">${av(U.me)}<b>小周请你帮忙付款</b><q>发工资前最后一顿，江湖救急</q></div></div>`
+  const a = `${top('帮 TA 付款')}<div class="pg up"><div class="p-body">
+    <div class="card"><div class="p-sum"><span><small>付给马卡蒂小馆</small><br><b class="v">${AMT}</b></span><small>还剩 27:05</small></div>
+      ${it('braised-pork-rice', '卤肉饭 ×1', 150)}${it('beef-noodle-soup', '牛肉面 ×1', 180)}${it('bubble-milk-tea', '珍珠奶茶 ×1', 90)}
+      <div class="p-it"><span style="color:var(--muted)">配送费</span><span class="sp"></span><span class="amt">₱49</span></div></div>
+    <div class="card"><h5>怎么付</h5><div class="p-way">
+      <div class="on"><i></i><span><b>用我在这家店的余额</b><small>有 ₱620，付完剩 ₱151，立刻到账</small></span><span class="r">${I.wallet(20)}</span></div>
+      <div><i></i><span><b>扫店铺收款码转账</b><small>GCash、Maya · 付完传截图，店铺核对</small></span><span class="r">${I.cam(20)}</span></div></div></div>
+    <div class="warn">${I.shield(16)}<span><b>先确认是你认识的人。</b>钱付给店铺；以后退款也只退给你，不会退给小周。</span></div>
+    </div><div class="m-bot"><span class="cbtn" style="padding:0 16px">这次不了</span><span class="cbtn pri wide">用余额付 ${AMT}</span></div></div>`
+
+  const b = `${bar('扫码转账', '11:45')}<div class="pg"><div class="pgb">
+    <div class="p-hold">${I.clock(15)}<span>已经替你留着，<b>9:32</b> 内付完，别人不会重复付</span></div>
+    <div class="card"><div class="p-sum"><span><small>请转</small><br><b class="v">${AMT}</b></span><span class="chips2"><span class="on">GCash</span><span>Maya</span></span></div>
+      <div class="p-code"><span class="qr">${qr(19)}</span><span class="tx"><b>马卡蒂小馆</b>收款人 J*** D.<br>0917 *** 2288<br><span class="lnk">存二维码到相册</span><br><span class="lnk">复制金额</span></span></div></div>
+    <div class="card"><h5>付款截图 <small>必须传</small></h5><div class="p-shot"><span class="pic">GCash</span><span><b>截图.jpg</b><small>只有店铺看得到，90 天后删除</small></span><span class="lnk">换一张</span></div>
+      <div class="inp ph" style="font-size:14px">交易号（选填）</div></div>
+    </div><div class="m-bot"><div class="l">店铺核对到账后<br>才算付好</div><span class="cbtn pri">付好了，交给店铺</span></div></div>`
+
+  const c = `${bar('帮 TA 付款', '11:46')}<div class="pg"><div class="pgb">
+    <div class="p-wait ok"><span class="tick">${I.check(32)}</span><h4>付好了，小周有饭吃了</h4><span class="big">${AMT}</span><small>付给马卡蒂小馆 · 用店铺余额 · 11:46</small></div>
+    <div class="card"><div class="p-duo" style="gap:8px">${av(U.me, '', 'width:34px;height:34px;font-size:14px')}<span><b style="color:#2f1810">小周</b><br><span style="font-size:13.5px">谢谢阿杰！下午请你喝奶茶 🧋</span></span></div></div>
+    <div class="card"><h5>这张单 <small>只显示大概进度</small></h5><div class="m-steps"><div class="done"><i></i><span>你付好了</span><time>11:46</time></div><div class="now"><i></i><span>店铺在做</span><time></time></div><div><i></i><span>送到了</span><time></time></div></div></div>
+    <div class="card"><div class="kv3"><span>要是退款</span><b>退到你的店铺余额，我们会通知你</b><span>在哪再看</span><b>我的订单 › 帮 TA 付的</b></div></div>
+    <span class="cbtn">回到和小周的聊天</span></div></div>`
+  return board('阿杰：打开就能付，余额一键付，或者扫店铺收款码转账',
+    '现在系统没有接在线支付，所以两种付法都用现成的：自己在这家店的余额立刻到账；转账走店铺收款码，传截图，店员核对到账。以后接了在线支付，这里多一行就行。',
+    `<div class="phones3">${phone(a, '① 看清是谁、付给谁、买了什么，再选怎么付。余额不够付整单时余额那一行点不了')}${phone(b, '② 扫店铺收款码：点进来替他留 10 分钟，金额变了不让交，截图只有店铺看得到')}${phone(c, '③ 付好了：小周能一键道谢；阿杰只看到大概进度，看不到送去哪')}</div>`)
+}
+
+// ================= 第 4 张：已经下单、没人付、付好了 =================
+function s4() {
+  const a = `${bar('订单 #1541', '12:08')}<div class="pg"><div class="pgb">
+    <div class="card"><div class="ostat"><i class="dt"></i><b style="font-size:16px;color:#2f1810">店铺在做</b></div><div class="tip">预计 12:35 送到</div></div>
+    <div class="card"><h5>付款 <small>货到付款</small></h5><div class="p-sum"><span><small>还没付</small><br><b class="v">${AMT}</b></span></div>
+      <span class="cbtn pri">${I.hand(18)}让 TA 帮忙付款</span>
+      <div class="tip">朋友付好，骑手就<b>不收你钱</b>。没人付也没关系，照旧货到付款，不耽误做单。</div></div>
+    <div class="card"><h5>商品 <small>3 件</small></h5><div class="m-money"><div><span>卤肉饭 ×1</span><span>₱150</span></div><div><span>牛肉面 ×1</span><span>₱180</span></div><div><span>珍珠奶茶 ×1</span><span>₱90</span></div><div><span>配送费</span><span>₱49</span></div></div></div>
+    <div class="nopull">${I.info(16)}<span>骑手取走前都能找人付；骑手出发以后就不能了，免得门口又收一次。</span></div>
+    </div></div>`
+  const b = `${bar('订单 #1532', '11:58')}<div class="pg"><div class="pgb" style="opacity:.55"><div class="p-wait"><span class="ring"><b>13:40</b></span><h4>等人付 ${AMT}</h4></div></div></div><div class="mask"></div>
+    <div class="sheet"><span class="grip"></span><div class="p-duo" style="justify-content:center">${av(U.jie)}</div><h4>阿杰这次不方便</h4><div class="nonote" style="margin-top:-6px">还剩 13:40，换个办法</div>
+      <div class="p-acts"><div class="p-act">${I.share()}<span><b>发给别人</b><small>Maria、周五饭搭子，或者发到微信</small></span><span class="r">${I.chev()}</span></div>
+      <div class="p-act">${I.cash()}<span><b>我自己付</b><small>改成货到付款，店铺马上开始做</small></span><span class="r">${I.chev()}</span></div>
+      <div class="p-act bad">${I.x()}<span><b>取消订单</b><small>不用给钱</small></span><span class="r">${I.chev()}</span></div></div></div>`
+  const c = `${bar('订单 #1532', '11:47')}<div class="pg"><div class="pgb">
+    <div class="p-wait ok"><span class="p-duo">${av(U.jie)}${I.arrow()}${av(U.me)}</span><h4>阿杰帮你付了 ${AMT}</h4><small>店铺已经收到，开始做了</small></div>
+    <div class="card"><h5>谢谢 TA</h5><div class="chips2"><span class="on">谢谢阿杰！</span><span>下次我请</span><span>奶茶安排上</span><span>自己写一句</span></div></div>
+    <div class="card"><div class="m-steps"><div class="done"><i></i><span>阿杰付好了</span><time>11:46</time></div><div class="done"><i></i><span>店铺接单</span><time>11:47</time></div><div class="now"><i></i><span>店铺在做<small>预计 12:20 送到</small></span><time></time></div><div><i></i><span>送到你手上</span><time></time></div></div></div>
+    <div class="card"><div class="kv3"><span>付款</span><b>${AMT} · 阿杰帮付</b><span>骑手收钱</span><b>₱0</b><span>要是退款</span><b>退给阿杰，不退给你</b></div></div>
+    </div></div>`
+  return board('已经下的单也能找人付；TA 不方便就换人；付好了道声谢',
+    '两个时机：结算时就找人付（付了才做），或者货到付款的单下了以后再找人付（不耽误做单）。到店付的自取单也一样，取走前都能找人付。',
+    `<div class="phones3">${phone(a, '① 货到付款的单，订单页多一个“让 TA 帮忙付款”；没人付就照旧骑手收')}${phone(b, '② 朋友点了“这次不了”，马上告诉小周，给三条路')}${phone(c, '③ 付好了：写清谁付的、骑手不再收钱、退款退给谁')}</div>`)
+}
+
+// ================= 第 5 张：发到别的软件、没登录打开 =================
+function s5() {
+  const app = (t, c, l) => `<span><i style="background:${c}">${l}</i>${t}</span>`
+  const a = `${bar('发到别的地方')}<div class="pg"><div class="pgb">
+    <div class="qrcard"><b>请你帮忙付 ${AMT}</b><small>小周 · 马卡蒂小馆 · 3 件</small><span class="qr">${qr(23)}</span><small>12:12 前有效 · 用相机或任何扫码软件扫</small></div>
+    <div class="card"><div class="p-apps">${app('微信', '#3aa757', '微')}${app('WhatsApp', '#2a9d6a', 'W')}${app('LINE', '#37b24d', 'L')}${app('Messenger', '#3b6fe0', 'M')}${app('更多', '#8a7a6c', I.dots(18))}</div></div>
+    <div class="card"><h5>链接</h5><div class="inp" style="font-size:13px">67891.abcfood.com/pay/7Kq2…<span class="c lnk">复制</span></div></div>
+    <div class="nopull">${I.info(16)}<span>拿到链接的人都能看到商品和金额，只发给你认识的人。付好或者到点以后链接就没用了。</span></div>
+    <span class="cbtn">换一个链接（旧的马上作废）</span></div></div>`
+  const b = `${sbar('cream', '11:43')}<div class="x-head">${I.back()}<b>表姐</b></div><div class="x-chat">
+    <span class="x-b o">吃了没</span><span class="x-b">还没，帮我付一下午饭，晚上还你</span>
+    <span class="x-link"><span class="im" ${bg('beef-noodle-soup')}></span><span class="tx"><b>小周请你帮忙付 ₱469</b><span>马卡蒂小馆 · 卤肉饭、牛肉面等 3 件</span><small>河马点餐 · 12:12 前有效</small></span></span>
+    <span class="x-b o">等我两分钟</span></div>`
+  const c = `<div class="qibao">${sbar('', '11:45')}<div class="p-bar"><span class="ic"></span><b>帮 TA 付款</b><span class="ic"></span></div><div class="p-who">${av(U.me)}<b>小周请你帮忙付款</b><q>马卡蒂小馆 · ${AMT}</q></div></div><div class="pg up"><div class="p-body">
+    <div class="card"><div class="p-sum"><span><small>付给马卡蒂小馆</small><br><b class="v">${AMT}</b></span><small>还剩 26:40</small></div><div class="p-it">${ths}<span>卤肉饭、牛肉面、珍珠奶茶</span></div></div>
+    <div class="card"><h5>先用手机号登录</h5><div class="inp">+63 <span style="margin-left:10px">918 555 0142</span></div><div class="inp ph">验证码<span class="c lnk">48 秒后重发</span></div>
+      <span class="cbtn pri">登录，去付款</span>
+      <div class="tip">为什么要登录：要是这张单退款，钱要<b>退回给你</b>，也好通知你。不会拿你的号码做别的。</div></div>
+    <div class="warn">${I.shield(16)}<span><b>不认识小周？别付。</b>也不要在这里输银行密码，我们从来不问。</span></div>
+    <div class="report2">不认识对方 · <u>举报</u></div></div></div>`
+  return board('朋友不在这里？发到微信、WhatsApp，或者让 TA 扫码',
+    '付款页不登录就能看清是谁、付给哪家店、多少钱；要付的时候才用手机号登录。付款页只在我们自己的网址上，不跳别的网站、不问银行卡。',
+    `<div class="phones3">${phone(a, '① 二维码、链接、分享到别的软件；发错了能换链接')}${phone(b, '② 别的聊天软件里显示店名、商品、金额和几点前有效（示意）')}${phone(c, '③ 没有账号的朋友：手机号加验证码，登录完接着付')}</div>`)
+}
+
+// ================= 第 6 张：商家后台 =================
+function s6() {
+  const nav = `<div class="nav"><div class="store">马卡蒂小馆</div><div class="who"><i>店主</i> owner1 · Makati</div>
+    <a class="on">订单</a><a class="sub" style="color:#fff;font-weight:700">全部订单</a><a class="sub">后厨进度</a><a class="sub">退货记录</a><a>点单</a><a>消息</a><a>客户管理</a><a>商品</a><a>店铺装修</a><a>市场营销</a><a>财务</a><a>配送管理</a><a>员工</a><a>设置</a></div>`
+  const row = (no, t, who, it, due, pay, st, op, cls = '') => `<tr class="${cls}"><td><b>${no}</b><small>${t}</small></td><td>${who}</td><td>${it}</td><td class="num"><b>₱${due}</b></td><td>${pay}</td><td>${st}</td><td>${op}</td></tr>`
+  const list = `<div class="m-box" style="padding:0;overflow:hidden"><div class="tabs"><span class="on">全部 <b class="qt">28</b></span><span>待接单 <b>2</b></span><span>制作中 <b class="qt">6</b></span><span>配送中 <b class="qt">4</b></span><span>等人付款 <b class="qt">1</b></span><span>已完成</span></div>
+    <table class="m-tb"><thead><tr><th>订单</th><th>顾客</th><th>商品</th><th class="num">应付</th><th>付款</th><th>状态</th><th>操作</th></tr></thead><tbody>
+    ${row('#1534', '11:52', 'Lina', '鸡排便当 ×1', 209, '<span class="m-tag pf">代付 · 等核对</span><small>Ken 转账 GCash</small>', '<span class="m-tag red">待接单</span>', '<span class="btn pri">看截图</span>', 'on')}
+    ${row('#1533', '11:50', 'Ana', '牛肉面 ×2', 409, '<span class="m-tag am">货到付款</span>', '<span class="m-tag red">待接单</span>', '<span class="btn pri">接单</span>')}
+    ${row('#1532', '11:42', '小周', '卤肉饭 ×1、牛肉面 ×1、珍珠奶茶 ×1', 469, '<span class="m-tag pf">代付 · 阿杰</span><small>余额已付 11:46</small>', '<span class="m-tag bl">制作中</span>', '<span class="btn">详情</span>')}
+    ${row('#1531', '11:40', 'Jay', '珍珠奶茶 ×2', 229, '<span class="m-tag gr">等人付款</span><small>还剩 18 分钟</small>', '<span class="m-tag gr">还不用做</span>', '<span class="btn link">详情</span>', 'wait')}
+    ${row('#1529', '11:31', '雨桐', '卤肉饭 ×2', 349, '<span class="m-tag am">货到付款</span><small>在找人代付</small>', '<span class="m-tag bl">制作中</span>', '<span class="btn">详情</span>')}
+    ${row('#1527', '11:20', '波波', '盐酥鸡 ×1、地瓜薯条 ×1', 259, '<span class="m-tag pf">代付 · Mia</span><small>GCash 已收款</small>', '<span class="m-tag ok">配送中</span>', '<span class="btn">详情</span>')}
+    </tbody></table>
+    <div class="m-hint" style="padding:12px 14px"><b>等人付款</b>的单灰着、不响铃、不能接，到点没人付自己取消。朋友付好（或交了转账截图）那一刻才响铃、进“待接单”。</div></div>`
+  const claim = `<div class="m-box"><h3>#1534 · Lina <span class="m-tag pf">代付</span><small style="margin-left:auto">自动取消还剩 4:20</small></h3>
+    <div class="m-sum"><div><span>鸡排便当 ×1</span><b>₱160</b></div><div><span>配送费</span><b>₱49</b></div><div><span><b>应付</b></span><b style="color:var(--brand)">₱209</b></div></div>
+    <div class="d-claim"><div class="r2"><div class="d-shot"><div class="t">GCash</div><div class="b"><span>已转出</span><b>₱209.00</b><span>给 J*** D.</span><span>11:53</span><span>Ref 9021 4478</span></div></div>
+      <div class="m-kv" style="align-content:start"><span>谁付的</span><b>Ken <small style="color:var(--muted);font-weight:400">帮 Lina 付</small></b><span>要收</span><b>₱209.00</b><span>转到</span><b>GCash J*** D.</b><span>交易号</span><b>9021 4478</b><span>几点交的</span><b>11:53</b></div></div>
+      <div class="m-amb">${I.info(15)}<span>先在自己的 GCash 里看到这笔 ₱209 <b>真的到账</b>，再点已收款。截图能做假。</span></div>
+      <div class="m-acts"><span class="btn ok" style="flex:1;height:38px;font-size:14px">${I.check(15)}已收款，接单</span><span class="btn" style="height:38px">没收到</span></div></div>
+    <div class="m-hint">点“没收到”：告诉 Ken 和 Lina，Ken 可以重新传一次；Lina 也可以换人或自己付。</div>
+    <div class="m-box" style="box-shadow:none;background:#fff;padding:11px 13px"><h3 style="font-size:14px">要是退款</h3><div class="m-hint">这张单的钱是 <b>Ken</b> 付的：退款按原路转回给 <b>Ken</b>，或者退进 <b>Ken</b> 在本店的余额。退款页不会出现“退给 Lina”。</div></div></div>`
+  return board('商家后台：全部订单里看得出是谁帮谁付，转账的先核对再接单',
+    '店铺照旧接单做单，只多一个紫色“代付”标签和付款人的名字。余额付的已经到账，直接接单；转账付的看截图、核对到账，再“已收款，接单”。',
+    `<div class="screenwrap" style="width:max-content;margin:0 auto"><div class="desk" style="height:740px;width:1680px">${nav}<div class="main"><div class="phead"><h1>全部订单</h1><span class="sub">今天 28 单 · 代付 5 单</span><span class="sp"></span><span class="hbtn">设置 › 收款码</span><span class="hbtn">让 TA 帮忙付款 <span class="on">开着</span></span></div><div class="d-wrap">${list}${claim}</div></div></div></div>`)
+}
+
+// ================= 第 7 张：退款 =================
+function s7() {
+  const a = `${bar('订单 #1532', '12:01')}<div class="pg"><div class="pgb">
+    <div class="card"><h5>珍珠奶茶卖完了</h5><div class="tip">店铺退了这一件，其他两件照做。</div>
+      <div class="calc"><div><span>原来应付</span><span>₱469</span></div><div><span class="m">珍珠奶茶 ×1</span><span class="m">−₱90</span></div><div class="t"><span>现在应付</span><span>₱379</span></div></div></div>
+    <div class="card"><div class="p-duo" style="justify-content:center"><span class="bav" style="width:42px;height:42px">马</span>${I.arrow()}${av(U.jie, '', 'width:42px;height:42px')}</div>
+      <div style="text-align:center;font-size:15px;color:#2f1810"><b>₱90 已经退给阿杰</b></div><div class="nonote">谁付的退给谁。这张单是阿杰付的，所以不退给你。</div></div>
+    <div class="card"><div class="m-steps"><div class="done"><i></i><span>阿杰付好了 ₱469</span><time>11:46</time></div><div class="done"><i></i><span>退给阿杰 ₱90</span><time>12:01</time></div><div class="now"><i></i><span>店铺在做</span><time></time></div><div><i></i><span>送到你手上</span><time></time></div></div></div>
+    <span class="cbtn">想换别的？另外再点一单</span></div></div>`
+  const pd = (i, t, s, m, r) => `<div class="p-paid"><span class="th" ${bg(i)}></span><span><b>${t}</b><small>${s}</small></span><span class="mm">${m}${r ? `<small>${r}</small>` : ''}</span></div>`
+  const b = `${bar('我的订单', '12:02')}<div class="p-tabs"><span>商品订单</span><span>服务订单</span><span class="on">帮 TA 付的</span></div><div class="pg" style="background:none"><div class="pgb">
+    <div class="card"><h5>这个月 <small>帮 3 个人付了 ₱1,047，退回 ₱90</small></h5>
+      ${pd('beef-noodle-soup', '帮小周付的', '马卡蒂小馆 · 今天 11:46<br>店铺在做 · 余额付', '₱469', '退回 ₱90')}
+      ${pd('fried-combo', '帮表妹付的', '马卡蒂小馆 · 周四<br>已送到 · GCash', '₱379', '')}
+      ${pd('iced-lemon-tea', '帮 Ken 付的', '巷口茶铺 · 周二<br>已取走 · 余额付', '₱199', '')}</div>
+    <div class="nopull">${I.info(16)}<span>这里只有你帮别人付的单。看得到店名、商品、金额和大概进度，看不到送到哪。</span></div></div></div>`
+  const c = `${bar('帮小周付的', '12:02')}<div class="pg"><div class="pgb">
+    <div class="p-wait ok" style="padding:13px"><small>退回你的店铺余额</small><span class="big">₱90</span><small>马卡蒂小馆 · 12:01 · 珍珠奶茶卖完了<br>现在余额 ₱241</small></div>
+    <div class="card"><h5>你一共付了</h5><div class="calc"><div><span>11:46 店铺余额付</span><span>₱469</span></div><div><span class="m">12:01 退回</span><span class="m">−₱90</span></div><div class="t"><span>实际付了</span><span>₱379</span></div></div></div>
+    <div class="card"><div class="m-money"><div><span>卤肉饭 ×1</span><span>₱150</span></div><div><span>牛肉面 ×1</span><span>₱180</span></div><div><span><s>珍珠奶茶 ×1</s></span><span><s>₱90</s></span></div><div><span>配送费</span><span>₱49</span></div></div></div>
+    <div class="card"><div class="srow" style="border-top:0;padding:2px 0">订单进度<span class="r">店铺在做</span></div><div class="srow" style="padding-bottom:2px">钱有问题<span class="r">联系店铺 ${I.chev()}</span></div></div></div></div>`
+  return board('退款：谁付的退给谁，两边都看得到',
+    '奶茶卖完退 ₱90：钱是阿杰付的，所以回到阿杰的店铺余额（₱620 − ₱469 + ₱90 = ₱241），小周只收到通知。转账付的由店铺转回给阿杰，或者退进阿杰的余额。',
+    `<div class="phones3">${phone(a, '① 小周的订单页：少了哪件、退了多少、退给谁')}${phone(b, '② 阿杰的“我的订单”多一栏“帮 TA 付的”')}${phone(c, '③ 点开一笔：付了多少、退回多少、实际付了多少')}</div>`)
+}
+
+// ================= 第 8 张：流程图 =================
+function s8() {
+  const b = (c, t, d) => `<div class="f-b ${c}"><b>${t}</b>${d}</div>`
+  return board('从发申请到付好、退款：谁在做什么',
+    '上面两行是两个时机，下面三格是没付成怎么办、钱归谁、谁看得到什么。',
+    `<div class="f-wrap">
+    <div class="f-row"><div class="f-hd"><b>结算时找人付</b>付了才开始做</div>${b('', '① 小周提交订单', '价格、券、活动照常算好锁住；订单是“等人付款”，店铺不响铃')}${b('', '② 发给朋友', '私聊、自己的群、微信、WhatsApp、二维码；30 分钟有效')}${b('b', '③ 阿杰点“帮 TA 付”', '替他留 10 分钟；金额和订单对不上就不让付')}${b('y', '④ 余额付 / 转账付', '余额：立刻算付好。<br>转账：交截图，店员核对到账')}${b('g end', '⑤ 响铃、接单、开始做', '从这一刻算接单时限；骑手不收钱')}</div>
+    <div class="f-row"><div class="f-hd"><b>下单后找人付</b>不耽误做单</div>${b('', '① 货到付款、到店付的单', '店铺照常接单、做单')}${b('', '② 订单页点“让 TA 帮忙付款”', '骑手出发前、顾客取走前都行')}${b('b', '③ 朋友付', '付法一样')}${b('g', '④ 付好了', '订单变“已付”，骑手、柜台不再收钱')}${b('y end', '没人付', '照旧货到付款、到店付。截图还没核对的，店员先看完再让骑手走')}</div>
+    <div class="f-3"><div class="f-box"><h4>没付成怎么办</h4><table><tr><td>朋友点“这次不了”</td><td>马上告诉小周，换人或自己付</td></tr><tr><td>点了“我来付”又没付</td><td>10 分钟后放开，别人能付</td></tr><tr><td>店员点“没收到”</td><td>告诉两边，能重新传</td></tr><tr><td>30 分钟没人付</td><td>取消，券和名额退回</td></tr><tr><td>取消以后钱才到</td><td>店员点“已收款”，提示退给付款人</td></tr></table></div>
+    <div class="f-box"><h4>钱和好处归谁</h4><table><tr><td>付多少</td><td>整单，一个人一次付清</td></tr><tr><td>退款、多收的钱</td><td><em>退给付款的人</em></td></tr><tr><td>付好以后还想加</td><td>另外再下一单</td></tr><tr><td>券、活动、限购、成长值、评价</td><td>算小周的</td></tr><tr><td>平台服务费</td><td>照旧按这张单算</td></tr></table></div>
+    <div class="f-box"><h4>谁看得到什么</h4><table><tr><td>付款的朋友</td><td>昵称头像、店名、商品、金额、大概进度、退款</td></tr><tr><td>付款的朋友<em>看不到</em></td><td>地址、电话、备注、骑手位置</td></tr><tr><td>小周</td><td>谁付的、几点付的；看不到转账截图</td></tr><tr><td>店铺</td><td>谁帮谁付、截图和交易号</td></tr></table></div></div></div>`)
+}
+
+const screens = [s1, s2, s3, s4, s5, s6, s7, s8]
+const n = Number(new URLSearchParams(location.search).get('s') || 1)
+document.getElementById('app').innerHTML = screens[n - 1]()
+</script>
+</body>
+</html>
