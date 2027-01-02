@@ -1,6 +1,6 @@
 # 到店服务商家：店铺页和预约页的展示优化 · 设计方案 v0.1（2027-01-02）
 
-> **状态（2027-01-02）：只有方案**，等 brian 看效果图后定（第 9 节 Q1–Q6）· 全部文档见[总目录](README.md)
+> **状态（2027-01-02）：只有方案**（PR #915），等 brian 看效果图后定（第 9 节 Q1–Q6）· 全部文档见[总目录](README.md)
 >
 > 会改到：[SERVICE_DESIGN.md](SERVICE_DESIGN.md)、[BOOKING_DESIGN.md](BOOKING_DESIGN.md)（店铺页和预约页的样子）、[STORE_THEME_DESIGN.md](STORE_THEME_DESIGN.md)（经典模板的店铺头）。约的规则、价钱、订单都不变。
 
