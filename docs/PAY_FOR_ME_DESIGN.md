@@ -1,6 +1,6 @@
 # 让 TA 帮忙付款：把付款申请发给聊天里的朋友 设计方案 v0.1（2027-01-02）
 
-> **状态（2027-01-02）：落实中，第一批（后端）已写**。brian 2027-01-02 定：第 14 节 Q1–Q11 全部按推荐，分三批落实。第一批只有后端和验算，顾客和店铺还看不到（`PayAskOn` 是关的），第三批最后打开。做的时候和方案不一样的地方写在第 15 节。动钱：规则见 [PRICING_CHECK.md](PRICING_CHECK.md) 第 2.2u 节、[BALANCE_CHECK.md](BALANCE_CHECK.md) W85、W86。
+> **状态（2027-01-02）：落实中，第一批（后端，PR #927）已写**。brian 2027-01-02 定：第 14 节 Q1–Q11 全部按推荐，分三批落实。第一批只有后端和验算，顾客和店铺还看不到（`PayAskOn` 是关的），第三批最后打开。做的时候和方案不一样的地方写在第 15 节。动钱：规则见 [PRICING_CHECK.md](PRICING_CHECK.md) 第 2.2u 节、[BALANCE_CHECK.md](BALANCE_CHECK.md) W85、W86。
 >
 > 用到的现成东西：店铺收款码和转账截图（[MERCHANT_GROUP_ORDER_DESIGN.md](MERCHANT_GROUP_ORDER_DESIGN.md) 第 8.1 节 SJ44–SJ47）、店铺余额付款（[BALANCE_FIRST_DESIGN.md](BALANCE_FIRST_DESIGN.md)）、群友私聊和自建群（[USER_GROUP_DESIGN.md](USER_GROUP_DESIGN.md)）、消息卡片（[CARD_MESSAGE_DESIGN.md](CARD_MESSAGE_DESIGN.md)）。
 
@@ -298,7 +298,7 @@ W57（顾客自己发起的只动自己账户）和 W58（一张单一位顾客�
 
 ## 15. 实现记录
 
-### 15.1 第一批：后端（2027-01-02）
+### 15.1 第一批：后端（2027-01-02，PR #927）
 
 迁移 `00587_pay_for_me.sql`，代码 `internal/app/pay_asks.go`，收款码、截图、店员说到账没有和必须先付款的商家拼单共用 `group_runs_pay.go` 里的同一套函数。页面、接口、通知都还没有，开关 `PayAskOn` 关着。
 
