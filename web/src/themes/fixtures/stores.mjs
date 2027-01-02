@@ -266,9 +266,9 @@ export function fixtureStore(id) {
 // (GET /stores/:slug/booking and /booking/soon; docs/SERVICE_STORE_STYLE_DESIGN.md)
 export function fixtureBooking(s) {
   const person = (id, name, o) => ({ id, name, photo: '', level_id: 0, level_name: '', bio: '', tags: [], certified: false, stars: 0, reviews: 0, ...o })
-  return { staff_word: '', timezone: s.branch.timezone, levels: [], room_kinds: [], card_for: '', licensed: [], promotions: [],
+  return { staff_word: '', timezone: s.branch.timezone, levels: [], room_kinds: [], card_for: '', licensed: [], promotions: [], venues: [],
     staff: [person(1, 'Amy', { level_name: '总监', tags: ['短发', '染发'], stars: 4.9, reviews: 14, bio: '做了十年，擅长短发。' }), person(2, 'Ben', { tags: ['男士'] }), person(3, '一个名字特别特别长的发型师', {})],
-    settings: { ...(s.branch.booking_settings ?? {}), visit: true, home: false } }
+    settings: { ...(s.branch.booking_settings ?? {}), visit: true, home: false, home_fee: [0, 0] } }
 }
 export function fixtureSoon(s, now = new Date()) {
   const first = s.categories.flatMap(c => c.items).find(i => i.kind === 'service')

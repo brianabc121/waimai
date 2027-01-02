@@ -59,6 +59,9 @@ try {
   await cust.click(tid('login-send'))
   await cust.waitForURL(u => u.pathname === '/mall/s/clean')
   await cust.waitForSelector(tid('store-services'))
+  // where it comes, and from how much: said before there is an address
+  await cust.waitForSelector(tid('home-area'))
+  expect(/₱100/.test(await cust.locator(tid('home-area')).innerText()) && /Makati/.test(await cust.locator(tid('store-area')).innerText()), 'the fee for coming and the city are on the page')
   await cust.click(tid('svc-item-日常保洁'))
   await cust.click(tid('book-go'))
   await cust.waitForURL(u => /\/mall\/s\/clean\/book$/.test(u.pathname))
@@ -93,6 +96,24 @@ try {
   await cust.waitForSelector(tid('svc-home'))
   const orderUrl = cust.url()
   step(`booked 日常保洁 at home with Rosa on ${day}: ₱900 with the fee`)
+
+  // next time the store's page says at once that it comes to that address, and a computer has the price with the fee
+  await cust.setViewportSize({ width: 1440, height: 900 })
+  await cust.goto(BASE + '/mall/s/clean')
+  await cust.waitForSelector(`${tid('home-at')}[data-ok=true]`)
+  expect(/能上门.*₱100/.test(await cust.locator(tid('home-at')).innerText()), 'it comes there, for ₱100')
+  await cust.click(tid('svc-item-日常保洁'))
+  await cust.locator(`${tid('book-side')} ${tid('book-time')}`).first().click()
+  await cust.waitForSelector(tid('book-side-fee'))
+  const side = minor(await cust.locator(tid('book-side-total')).innerText())
+  expect(side === 90000, `the panel's price holds the fee for coming, got ${side}`)
+  await cust.click(tid('book-go'))
+  await cust.waitForURL(u => u.pathname.endsWith('/book') && u.searchParams.get('addr') && u.searchParams.get('where') === 'home')
+  await cust.waitForSelector(tid('book-home-fee'))
+  await shot(cust, 'home-1b-again')
+  await cust.setViewportSize({ width: 390, height: 844 })
+  await cust.goto(orderUrl)
+  step('the store page says it comes to the address kept, with the fee in the price')
 
   // ---- Rosa sets off, arrives, calls for help ----
   const rosa = await open({ width: 390, height: 844 }, { permissions: ['geolocation'], geolocation: { latitude: 14.6, longitude: 121.1 } })

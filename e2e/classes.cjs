@@ -71,11 +71,17 @@ async function guest(name) {
   return page
 }
 // a class on the store's page, by its name and its start
+// the timetable shows a day at a time: the one of the strip
+const openDay = async (page, day) => { await page.click(`${tid('sc-day')}[data-day="${day}"]`); await page.waitForSelector(`${tid('sc-day')}.on[data-day="${day}"]`) }
 const classCard = (page, name, at) => page.locator(`${tid('sc-class')}[data-name="${name}"]`).filter({ hasText: at })
 
 try {
   // ---- a customer books a seat ----
   const a = await guest(A)
+  // the first day with a class to take is open; a day with none cannot be
+  expect(await a.locator(`${tid('sc-day')}.on`).getAttribute('data-day') === tomorrow, 'tomorrow is the first day with classes')
+  expect(await a.locator(tid('sc-day')).count() === 7, 'a week of days')
+  expect((await a.locator('.shoptabs .on').innerText()).startsWith('课表'), 'the tab is the timetable')
   const flow = classCard(a, '流瑜伽团课', '10:30').first()
   await flow.waitFor()
   expect(/剩 \d+ 个名额/.test(await flow.innerText()), 'the seats left are shown')
@@ -133,12 +139,16 @@ try {
 
   // ---- full, the waitlist, a seat given up ----
   await a.reload()
+  await openDay(a, later)
   const one = classCard(a, '流瑜伽团课', '14:00')
   await one.waitFor()
+  // one seat left is said in red
+  expect(await one.locator(`${tid('sc-left')}.red`).count() === 1, 'few seats left stand out')
   expect(/扣一次卡/.test(await a.locator(`${tid('store-classes')} .rule`).innerText()), 'the rule says a use is taken')
   await one.locator(tid('sc-book')).click()
   await one.locator(`${tid('sc-mine')}[data-status=booked]`).waitFor()
   const b = await guest(B)
+  await openDay(b, later)
   const full = classCard(b, '流瑜伽团课', '14:00')
   await full.locator(tid('sc-wait')).click()
   await full.locator(`${tid('sc-mine')}[data-status=waitlist]`).waitFor()
@@ -149,6 +159,7 @@ try {
   await one.locator(tid('sc-give-up')).click()
   await a.waitForSelector(`${tid('sc-note')}:has-text("已取消")`)
   await b.reload()
+  await openDay(b, later)
   await classCard(b, '流瑜伽团课', '14:00').locator(`${tid('sc-mine')}[data-status=booked]`).waitFor()
   await desk.goto(BASE + '/merchant/classes?day=' + later)
   await desk.locator(`${tid('cl-session')}[data-time="14:00"]`).click()

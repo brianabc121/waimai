@@ -53,11 +53,17 @@ export interface PublicStaff { id: number; name: string; photo: string; level_id
   // goes to homes (§5.9)
   home_ok?: boolean }
 export interface PublicRoom { id: number; name: string; name_en: string; capacity: number; fee: number }
+// a kind of table charged by the time (G6): how many there are, how many nobody is on now, and the plan one opened now is charged by
+export interface PublicVenue { id: number; name: string; name_en: string; capacity: number; count: number; free: number; plan: TimedPlan }
 export interface StoreBooking {
   staff_word: string; timezone: string; staff: PublicStaff[]; levels: StaffLevel[]; room_kinds: PublicRoom[]
   settings: { confirm: boolean; slot_min: number; lead_min: number; ahead_days: number; change_min: number; chosen_fee: number; gender_pick: boolean; room_pick: boolean; notice: string; minors_parent: boolean
     // where the guest can book (§5.9): at the store, at home; the way kept, how soon a home visit
-    visit: boolean; home: boolean; home_trip: number; home_lead_min: number }
+    visit: boolean; home: boolean; home_trip: number; home_lead_min: number
+    // the least and the most of the fee for coming (G7), by the store's areas
+    home_fee: [number, number] }
+  // the tables, rooms and courts charged by the time
+  venues: PublicVenue[]
   // the licences the platform checked; what each service is for when the store keeps cards about pets or cars
   licensed: string[]; card_for: '' | 'pet' | 'car'
   // the store's offers on bookings, running now

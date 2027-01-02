@@ -133,6 +133,49 @@ func tableLines(o *app.Order) []string {
 
 func eqStrings(a, b []string) bool { return fmt.Sprint(a) == fmt.Sprint(b) }
 
+// What guests are told an hour costs (docs/SERVICE_STORE_STYLE_DESIGN.md
+// FD23) is what a table opened now is charged by: three tables, 90.00 a
+// half hour, 120.00 in the peak from 40 minutes after opening; 104 minutes
+// are 2 of each.
+func TestVenuePrices(t *testing.T) {
+	now := minuteNow()
+	opened := now.Add(-104 * time.Minute)
+	s := newVenueShop(t, opened.Add(40*time.Minute))
+	ctx := context.Background()
+	info := func() *app.StoreBooking {
+		t.Helper()
+		b, err := testApp.StoreBookingInfo(ctx, s.slug, "zh")
+		noErr(t, err)
+		return b
+	}
+	b := info()
+	if len(b.Venues) != 1 || b.Venues[0].ID != s.kind || b.Venues[0].Name != "台球桌" || b.Venues[0].Count != 3 || b.Venues[0].Free != 3 {
+		t.Fatalf("venues %+v", b.Venues)
+	}
+	p := b.Venues[0].Plan
+	if p.BlockMin != 30 || p.Price != 9000 || p.PeakPrice != 12000 || p.MinBlocks != 1 || p.GraceMin != 5 || len(p.Peaks) != 1 {
+		t.Fatalf("the plan told %+v", p)
+	}
+	o := s.open(t, "台球1")
+	if v := info().Venues[0]; v.Count != 3 || v.Free != 2 {
+		t.Fatalf("with one table open %+v", v)
+	}
+	backdate(t, o.ID, opened)
+	noErr(t, s.timed(t, o, "stop", ""))
+	checked(t, "told and charged", o.ID)
+	want := []string{fmt.Sprintf("台费（平时 30 分钟）×2@%d", p.Price), fmt.Sprintf("台费（高峰 30 分钟）×2@%d", p.PeakPrice)}
+	if got := tableLines(s.order(t, o.ID)); !eqStrings(got, want) {
+		t.Fatalf("charged %v, told %v", got, want)
+	}
+	// a changed price is told at once; a table taken away is not counted
+	s.setPlan(t, &app.TimedPlan{BlockMin: 60, Price: 20000, MinBlocks: 2})
+	_, err := testApp.DB.Exec(ctx, `UPDATE resources SET active=false WHERE id=$1`, s.rooms["台球3"])
+	noErr(t, err)
+	if v := info().Venues; len(v) != 1 || v[0].Count != 2 || v[0].Plan.Price != 20000 || v[0].Plan.BlockMin != 60 || v[0].Plan.MinBlocks != 2 {
+		t.Fatalf("after the change %+v", v)
+	}
+}
+
 // S51 G-S3: a table opened 104 minutes ago, the peak from 40 minutes after
 // it opened, two drinks: 2 × 90.00 + 2 × 120.00 + 2 × 60.00 = 540.00, tax
 // 57.86 (19.29 / 25.71 / 12.86).

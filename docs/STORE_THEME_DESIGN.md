@@ -18,6 +18,7 @@
 > - SDK 1.6（2027-01-02，PR #914，[MERCHANT_FEATURES_DESIGN.md](MERCHANT_FEATURES_DESIGN.md) 第 22.4 节）：商家关了“客户端下单”，店铺页只看商品，`useStore().lookOnly` 是真的，平台的加号、购物车条、提示条跟着变；经典 1.0.7（商品行）、速点 1.0.6（“常点”）自己藏起来
 > - SDK 1.7（2027-01-02，[SERVICE_STORE_STYLE_DESIGN.md](SERVICE_STORE_STYLE_DESIGN.md) 第一批）：服务店的店铺头、最早可约、项目和技师换了样子，模板多了 `useBooking()`、`<HmBookingBar>`、`<HmBookingSoon>`、`<HmPhotos>`；经典 1.1.0
 > - SDK 1.8（2027-01-02，同一份方案第二批）：电脑上项目旁边的“预约”卡片里直接选技师和时间、看总价，按钮改成“去确认”；新变量 `--hm-side` 是卡片的高度；经典 1.1.1
+> - SDK 1.9（2027-01-02，同一份方案第三批）：课表按天切、计时场地写价钱和现在空几张、只上门的店先看能不能上门，`useBooking()` 多了 `tab`、`timed`、`chosenFee`、`area`、`homeFee`；经典 1.1.2
 >
 > 还没做：设置种类里的颜色 `color`（以后要用再加）
 

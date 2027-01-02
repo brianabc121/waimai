@@ -44,10 +44,26 @@ async function login(page, user) {
   }
   await page.waitForURL(u => !/\/login$/.test(u.pathname))
 }
+const store = async () => (await (await fetch(BASE + '/api/v1/stores/pool/booking')).json()).venues
 const state = (page, name) => page.locator(table(name)).getAttribute('data-state')
 const waitState = (page, name, s) => page.waitForSelector(`${table(name)}[data-state="${s}"]`)
 
 try {
+  // ---- what a guest sees: the tables with their price, and how many are free ----
+  const guest = await open({ width: 390, height: 844 })
+  await guest.goto(BASE + '/mall/s/pool')
+  const card = guest.locator(`${tid('venue-kind')}[data-name="台球桌"]`)
+  await card.waitFor()
+  expect(/6 张.*每 30 分钟/.test(await card.innerText()), 'six tables by the half hour')
+  expect(minor(await card.locator(tid('venue-price')).innerText()) === 9000 && minor(await card.locator(tid('venue-peak')).innerText()) === 12000, '₱90, ₱120 at peak')
+  expect(/每天 18:00–02:00/.test(await card.innerText()), 'when the peak is')
+  expect((await store()).find(v => v.name === '台球桌').free === 5, 'table 1 is on, five are free')
+  expect((await guest.locator(tid('venue-ask')).getAttribute('href')) === '/chat/pool', 'not booked online: the guest asks the store')
+  expect(!(await guest.locator(tid('venue-book')).count()), 'nothing to book')
+  expect((await guest.locator('.shoptabs .on').innerText()).startsWith('场地'), 'the tab is the tables')
+  await shot(guest, 'venues-0-store')
+  step('the store page shows the tables, their price and how many are free')
+
   const desk = await open({ width: 1440, height: 900 })
   await login(desk, 'owner12')
   // under 服务订单 in the menu
@@ -116,6 +132,32 @@ try {
   expect(await desk.locator(tid('sch-kind-timed')).count() === 2, 'two kinds charged by the time')
   await shot(desk, 'venues-5-kinds')
   step('Schedule → Rooms and beds shows each kind\'s time price')
+
+  // ---- the owner lets guests book the tables online ----
+  const online = on => desk.evaluate(async on => {
+    const h = { 'X-Requested-With': 'e2e', 'X-Session': 'staff', 'Content-Type': 'application/json' }
+    const me = await (await fetch('/api/v1/auth/me', { headers: h })).json()
+    const bid = JSON.stringify(me).match(/"branch_id":(\d+)/)[1]
+    const menu = await (await fetch(`/api/v1/merchant/branches/${bid}/menu`, { headers: h })).json()
+    const it = menu.categories.flatMap(c => c.items.map(i => ({ ...i, category_id: c.id }))).find(i => i.name === '台球桌')
+    const r = await fetch(`/api/v1/merchant/branches/${bid}/items/${it.id}`, { method: 'PUT', headers: h, body: JSON.stringify({ ...it, service: { ...it.service, online_bookable: on } }) })
+    return r.ok ? '' : r.status + ' ' + await r.text()
+  }, on)
+  let bad = await online(true)
+  expect(!bad, 'online booking on: ' + bad)
+  await guest.reload()
+  await card.locator(tid('venue-book')).click()
+  await guest.waitForURL(u => u.pathname === '/mall/s/pool/book')
+  await guest.locator(`${tid('book-day')}:not([disabled])`).nth(1).click()
+  await guest.locator(tid('book-time')).first().click()
+  await guest.waitForSelector(tid('book-total'))
+  const booked = minor(await guest.locator(tid('book-total')).innerText())
+  // an hour is two blocks, each ₱90 or at peak ₱120
+  expect([18000, 21000, 24000].includes(booked), `an hour by the plan told, got ${booked}`)
+  await shot(guest, 'venues-5b-book')
+  bad = await online(false)
+  expect(!bad, 'online booking off again: ' + bad)
+  step('with online booking on, 约时间 books an hour at the price told')
 
   const phone = await open({ width: 390, height: 844 })
   await login(phone, 'owner12')

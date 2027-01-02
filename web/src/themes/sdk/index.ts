@@ -27,7 +27,7 @@ import './strings'
 import { ThemeError, type ChannelInfo, type Deal, type Entry, type ItemDeal, type Media, type PageSection, type StoreFacts, type StoreInfo, type TableInfo, type ThemeCategory, type ThemeItem, type Tokens } from './types'
 
 export * from './types'
-export const SDK_VERSION = '1.8.0'
+export const SDK_VERSION = '1.9.0'
 
 // ---- reading the store ----
 
@@ -258,12 +258,28 @@ export function useBooking() {
       .filter(i => i.kind === 'service' && i.service?.online_bookable && !i.sold_out && i.service.book_shape !== 'class').length),
     // what the store calls its people: 技师, 发型师, 教练
     word: computed(() => info.value?.staff_word || platformT('bk.staff_word')),
+    // what its services' tab is called: 项目, 课表 for one with classes, 场地 for one that charges by the time (SDK 1.9)
+    tab: computed(() => {
+      const l = sh.store.value.categories.flatMap(c => c.items).filter(i => i.kind === 'service'), any = (k: string) => l.some(i => i.service?.book_shape === k)
+      return platformT(any('class') ? 'bk.s.tab_classes' : any('timed') && !l.some(i => i.service?.book_shape !== 'timed' && i.service?.online_bookable) ? 'bk.s.tab_tables' : 'bk.s.tab')
+    }),
+    // it has tables, rooms or courts charged by the time used (SDK 1.9)
+    timed: computed(() => !!info.value?.venues.length),
     // its trade: 按摩足疗; '' for one that says nothing
     trade: computed(() => { const k = br.value.business_type ?? ''; return k && k !== 'service' && k !== 'other' && has('su.t.' + k) ? platformT('su.t.' + k) : '' }),
     // the platform checked its licence; guests may ask for a man or a woman
     licensed: computed(() => !!info.value?.licensed.length),
     genderPick: computed(() => !!info.value?.settings.gender_pick),
+    // what asking for someone adds, as money; '' for nothing (SDK 1.9)
+    chosenFee: computed(() => { const f = info.value?.settings.chosen_fee; return f && info.value!.staff.length ? fmtMoney(f, sh.currency.value) : '' }),
     atStore, atHome: computed(() => info.value?.settings.home ?? (br.value.service_modes ?? []).includes('home')),
+    // for one that only comes to homes: where it goes ("服务 Makati 一带"), and the fee for coming ("上门费 ₱100 起"; '' not known) (SDK 1.9)
+    area: computed(() => !atStore.value && br.value.city ? platformT('bk.h.area', { city: br.value.city }) : ''),
+    homeFee: computed(() => {
+      const f = info.value?.settings.home_fee
+      if (atStore.value || !f || !info.value!.settings.home) return ''
+      return !f[1] ? platformT('bk.h.no_fee') : platformT(f[0] === f[1] ? 'bk.h.fee' : 'bk.h.fee_from', { amt: fmtMoney(f[0], sh.currency.value) })
+    }),
     // its offers on bookings, in short: 满 ₱500 减 ₱50
     deals: computed(() => (info.value?.promotions ?? []).map(p => promoLabel(p, sh.currency.value))),
     // how far it is from the place the customer chose in the marketplace ("1.2 公里"; '' not known), and the way there

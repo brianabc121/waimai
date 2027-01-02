@@ -33,6 +33,22 @@ type StoreBooking struct {
 	// Promotions are the store's offers on bookings running now, as the
 	// storefront gives those on goods (docs/SERVICE_STORE_STYLE_DESIGN.md FD2).
 	Promotions []Promotion `json:"promotions"`
+	// Venues are the tables, rooms and courts charged by the time, with the
+	// plan a table opened now is charged by (G6): a guest sees what an hour
+	// costs before coming (docs/SERVICE_STORE_STYLE_DESIGN.md FD23).
+	Venues []PublicVenue `json:"venues"`
+}
+
+// PublicVenue is a kind of table as guests see it: how many there are, how
+// many nobody is on now, and how the time is charged.
+type PublicVenue struct {
+	ID       int64      `json:"id"`
+	Name     string     `json:"name"`
+	NameEn   string     `json:"name_en"`
+	Capacity int        `json:"capacity"`
+	Count    int        `json:"count"`
+	Free     int        `json:"free"`
+	Plan     *TimedPlan `json:"plan"`
 }
 
 // PublicStaff is a person as guests see them.
@@ -86,6 +102,9 @@ type PublicRules struct {
 	Home        bool `json:"home"`
 	HomeTrip    int  `json:"home_trip"`
 	HomeLeadMin int  `json:"home_lead_min"`
+	// HomeFee is the least and the most of the fee for coming, by the store's
+	// areas (G7): told before the guest has an address (FD21).
+	HomeFee [2]int64 `json:"home_fee"`
 }
 
 // staffWord is the store's word for its people in a language.
@@ -108,13 +127,17 @@ func (a *App) StoreBookingInfo(ctx context.Context, slug, lang string) (*StoreBo
 		return nil, err
 	}
 	set := b.booking()
-	out := &StoreBooking{StaffWord: staffWord(b, lang), Timezone: b.Timezone, Staff: []PublicStaff{}, RoomKinds: []PublicRoom{},
+	out := &StoreBooking{StaffWord: staffWord(b, lang), Timezone: b.Timezone, Staff: []PublicStaff{}, RoomKinds: []PublicRoom{}, Venues: []PublicVenue{},
 		Settings: PublicRules{Confirm: set.Confirm, SlotMin: set.SlotMin, LeadMin: set.LeadMin, AheadDays: set.AheadDays,
 			ChangeMin: set.ChangeMin, ChosenFee: set.ChosenFee, GenderPick: set.GenderPick, RoomPick: set.RoomPick, Notice: set.Notice,
 			MinorsParent: set.MinorsParent, HomeTrip: set.HomeTrip, HomeLeadMin: set.HomeLeadMin}}
 	out.Settings.Visit = whereOpen(ctx, a.DB, b, false) == nil
 	if err := whereOpen(ctx, a.DB, b, true); err == nil {
 		out.Settings.Home = true
+		if err := a.DB.QueryRow(ctx, `SELECT COALESCE(min(fee), 0), COALESCE(max(fee), 0) FROM delivery_zones
+			WHERE branch_id=$1 AND active AND polygon IS NOT NULL`, b.ID).Scan(&out.Settings.HomeFee[0], &out.Settings.HomeFee[1]); err != nil {
+			return nil, err
+		}
 	} else if !isCode(err, "HOME_UNAVAILABLE") && !isCode(err, "HOME_UNDER_REVIEW") {
 		return nil, err
 	}
@@ -169,14 +192,29 @@ func (a *App) StoreBookingInfo(ctx context.Context, slug, lang string) (*StoreBo
 	if err != nil {
 		return nil, err
 	}
+	timed := []*ResourceKind{}
 	for _, k := range kinds {
 		online := false
 		for _, r := range k.Resources {
 			online = online || (r.Online && r.Active)
 		}
+		if k.Timed != nil && k.activeCount() > 0 {
+			timed = append(timed, k)
+		}
 		if online {
 			out.RoomKinds = append(out.RoomKinds, PublicRoom{ID: k.ID, Name: k.Name, NameEn: k.NameEn, Capacity: k.Capacity, Fee: k.Fee})
 		}
+	}
+	if len(timed) == 0 {
+		return out, nil
+	}
+	free, err := a.freeTables(ctx, b.ID, timed, time.Now())
+	if err != nil {
+		return nil, err
+	}
+	for _, k := range timed {
+		out.Venues = append(out.Venues, PublicVenue{ID: k.ID, Name: k.Name, NameEn: k.NameEn, Capacity: k.Capacity,
+			Count: k.activeCount(), Free: free[k.ID], Plan: k.Timed})
 	}
 	return out, nil
 }

@@ -750,36 +750,59 @@ func (a *App) venueNow(ctx context.Context, s *MallService, now time.Time) error
 	if !v.Open {
 		v.OpensAt, v.Tomorrow = b.OpenTime, now.In(b.location()).Format("15:04") >= b.OpenTime
 	}
-	taken := map[int64]bool{}
-	use, err := tablesInUse(ctx, a.DB, b.ID, 0)
+	free, err := a.freeTables(ctx, b.ID, s.kinds, now)
 	if err != nil {
 		return err
+	}
+	for _, k := range s.kinds {
+		v.Tables += k.activeCount()
+		v.Free += free[k.ID]
+	}
+	s.Venue = v
+	return nil
+}
+
+// freeTables counts, by kind, a place's tables nobody is on now and none is
+// booked for now: the marketplace's card and the store's page say the same.
+func (a *App) freeTables(ctx context.Context, branchID int64, kinds []*ResourceKind, now time.Time) (map[int64]int, error) {
+	taken := map[int64]bool{}
+	use, err := tablesInUse(ctx, a.DB, branchID, 0)
+	if err != nil {
+		return nil, err
 	}
 	for _, u := range use {
 		taken[u.res] = true
 	}
 	// booked for now, its guest not here yet
 	if err := rowsEach(ctx, a.DB, `SELECT resource_id FROM service_busy WHERE branch_id = $1 AND resource_id IS NOT NULL AND during @> $2::timestamptz`,
-		[]any{b.ID, now}, func(r pgx.Rows) error {
+		[]any{branchID, now}, func(r pgx.Rows) error {
 			var id int64
 			err := r.Scan(&id)
 			taken[id] = true
 			return err
 		}); err != nil {
-		return err
+		return nil, err
 	}
-	for _, k := range s.kinds {
+	out := map[int64]int{}
+	for _, k := range kinds {
 		for _, r := range k.Resources {
-			if !r.Active {
-				continue
-			}
-			if v.Tables++; !taken[r.ID] {
-				v.Free++
+			if r.Active && !taken[r.ID] {
+				out[k.ID]++
 			}
 		}
 	}
-	s.Venue = v
-	return nil
+	return out, nil
+}
+
+// activeCount is how many tables of a kind are in use by the store at all.
+func (k *ResourceKind) activeCount() int {
+	n := 0
+	for _, r := range k.Resources {
+		if r.Active {
+			n++
+		}
+	}
+	return n
 }
 
 // mallServiceNames writes the cards' two lines and everything else in the

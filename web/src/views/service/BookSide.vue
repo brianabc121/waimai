@@ -9,12 +9,13 @@ import { money, t } from '../../i18n'
 import { atZone, canServe, hm, lineName, listPrice, todayIn, type BookingSoon, type PublicStaff, type StoreBooking } from '../../service'
 import { tryToken } from '../../tryMode'
 import type { Item, Storefront } from '../../types'
+import HomeWhere from './HomeWhere.vue'
 import SoonDays from './SoonDays.vue'
 import WhenPick from './WhenPick.vue'
 import WhoStrip from './WhoStrip.vue'
 import { daysAhead, usePrice, useTimes } from './bookForm'
 import { cardName, lengthGroup, type BookPick } from './svcLook'
-import { dayName, extraOf, lenText, listed, minsOf } from './svcWords'
+import { dayName, extraOf, isTable, lenText, minsOf, priceText, sumText, timesText } from './svcWords'
 
 const props = defineProps<{ store: Storefront; slug: string; info: StoreBooking | null; soon: BookingSoon | null; pick: BookPick; canBook: boolean }>()
 const emit = defineEmits<{ go: [more?: boolean] }>()
@@ -22,6 +23,8 @@ const byId = computed(() => new Map(props.store.categories.flatMap(c => c.items)
 const cur = computed(() => props.store.branch.currency), tz = computed(() => props.store.branch.timezone), today = computed(() => todayIn(tz.value))
 const rows = computed(() => props.pick.lines.filter(l => byId.value.has(l.item_id)).map(l => ({ l, it: byId.value.get(l.item_id)! })))
 const home = computed(() => !!props.info && !props.info.settings.visit)
+// (the first free times are the services'; with classes too, their timetable says the days)
+const classes = computed(() => [...byId.value.values()].some(i => i.service?.book_shape === 'class'))
 const word = computed(() => props.info?.staff_word || t('bk.staff_word'))
 /* eslint-disable vue/no-mutating-props -- the pick is shared by the blocks of the page */
 const pk = props.pick
@@ -48,9 +51,9 @@ const fee = computed(() => props.info?.settings.chosen_fee ?? 0)
 const lines = computed(() => rows.value.map(r => ({ guest: 1, item_id: r.l.item_id, option_ids: r.l.option_ids, staff_id: pk.staff && serves(r.it, pk.staff) ? pk.staff : 0 })))
 const times = useTimes(() => props.slug, () => rows.value.length && props.info ? { lines: lines.value, where: home.value ? 'home' : 'visit', tz: tz.value, days: daysAhead(props.info.settings.ahead_days) } : null, pk)
 const { days, people: nexts, loading, gone, first, settled } = times
-// (a home visit's price needs the address: the booking page's)
-const { estimate, error } = usePrice(() => props.slug, () => settled.value && pk.time && !home.value
-  ? { start: atZone(pk.day, pk.time, tz.value), lines: lines.value, try: tryToken(props.slug) || undefined } : null, () => home.value)
+// (a home visit's price needs the address: theirs chosen above, or on the booking page)
+const { estimate, error } = usePrice(() => props.slug, () => settled.value && pk.time && (!home.value || pk.addr)
+  ? { start: atZone(pk.day, pk.time, tz.value), lines: lines.value, ...(home.value ? { where: 'home', address_id: pk.addr } : {}), try: tryToken(props.slug) || undefined } : null, () => home.value)
 const offs = computed(() => { const e = estimate.value; return !e ? [] : [...e.dish_discounts.map(d => ({ name: lineName(d), v: d.amount })),
   ...(e.totals.discount ? [{ name: e.totals.promotion_name ? lineName({ name: e.totals.promotion_name, name_en: e.totals.promotion_name_en ?? '' }) : t('bk.c.offer'), v: e.totals.discount }] : [])] })
 const fees = computed(() => estimate.value?.lines.filter(l => l.kind === 'fee') ?? [])
@@ -79,14 +82,15 @@ function go() {
 <template>
   <section ref="panel" class="side" data-testid="book-side">
     <h3>{{ t('bk.c.title') }}</h3>
+    <HomeWhere v-if="home" :store="store" :slug="slug" :info="info" :soon="soon" :pick="pick" side class="where" />
     <p v-if="!rows.length" class="muted" :class="{ ask: nudge }">{{ t('bk.s.side_empty') }}</p>
     <div v-for="r in rows" :key="r.it.id" class="ln" data-testid="book-side-line">
       <span class="grow"><b>{{ cardName(lineName(r.it), minsOf(r.it)) }}</b><small>{{ lenText(minsOf(r.it, r.l.option_ids)) }}<template v-if="chosen(r.it, r.l.option_ids)"> · {{ chosen(r.it, r.l.option_ids) }}</template></small></span>
-      <span class="pr">{{ money(listed(r.it, r.l.option_ids), cur) }}</span>
+      <span class="pr">{{ priceText(r.it, cur, r.l.option_ids) }}</span>
       <button type="button" class="x" :aria-label="t('bk.s.drop')" @click="drop(r.it.id)">✕</button></div>
-    <SoonDays v-if="!rows.length" :slug="slug" :soon="soon" :info="info" :timezone="tz" :pick="pick" grid class="part" />
-    <template v-else>
-      <button type="button" class="more" :disabled="!canBook" data-testid="book-side-more" @click="emit('go', true)">{{ t('bk.add_guest') }}</button>
+    <SoonDays v-if="!rows.length && !classes" :slug="slug" :soon="soon" :info="info" :timezone="tz" :pick="pick" grid class="part" />
+    <template v-if="rows.length">
+      <button v-if="!rows.every(r => isTable(r.it))" type="button" class="more" :disabled="!canBook" data-testid="book-side-more" @click="emit('go', true)">{{ t('bk.add_guest') }}</button>
       <div v-if="people.length" class="part">
         <h4>{{ word }}<small v-if="same && !fee">{{ t('bk.p.same') }}</small></h4>
         <WhoStrip grid :people="people" :on="pk.staff" :next="id => nexts.get('1.' + id)" :today="today" :currency="cur" :price="same ? undefined : priceOf" @pick="pk.staff = $event" />
@@ -103,10 +107,11 @@ function go() {
       <p v-if="times.error.value || error" class="ask" data-testid="book-side-error">{{ times.error.value || error }}</p>
       <template v-if="rows.length">
         <div class="tot"><span class="grow"><template v-if="estimate">{{ dayName(pk.day, today) }} {{ hm(estimate.start, tz) }}–{{ hm(estimate.end, tz) }}</template><template v-else>{{ t('bk.estimate') }} · {{ lenText(mins) }}</template></span>
-          <b data-testid="book-side-total">{{ money(estimate ? estimate.totals.total : priceOf(person ?? null), cur) }}</b></div>
-        <p v-for="(f, i) in fees" :key="'f' + i" class="sm"><span class="grow">{{ lineName(f) }}</span>{{ money(f.line_total, cur) }}</p>
+          <b data-testid="book-side-total">{{ estimate ? money(estimate.totals.total, cur) : sumText(priceOf(person ?? null), rows.map(r => r.it), cur) }}</b></div>
+        <p v-for="(f, i) in fees" :key="'f' + i" class="sm"><span class="grow">{{ lineName(f) }}{{ timesText(f) }}</span>{{ money(f.line_total, cur) }}</p>
+        <p v-if="estimate?.home" class="sm" data-testid="book-side-fee"><span class="grow">{{ t('hv.fee') }}</span>{{ money(estimate.totals.delivery_fee, cur) }}</p>
         <p v-for="(o, i) in offs" :key="'o' + i" class="sm gold"><span class="grow">{{ o.name }}</span>−{{ money(o.v, cur) }}</p>
-        <p class="muted">{{ home ? t('bk.p.home_fee') : estimate ? t('bk.c.pay_at_store') : t('bk.s.side_note') }}</p>
+        <p class="muted">{{ home ? t(estimate ? 'hv.pay_after' : 'bk.p.home_fee') : estimate ? t('bk.c.pay_at_store') : t('bk.s.side_note') }}</p>
       </template>
       <p v-if="nudge && need" class="ask" role="alert" data-testid="book-side-need">{{ t('bk.p.need', { what: need }) }}</p>
       <button type="button" class="btn primary block big" :disabled="!canBook" data-testid="book-go" @click="go">{{ t('bk.p.go') }}</button>
@@ -124,7 +129,7 @@ h3 { margin: 0 0 9px; font-size: 16px; } h4 { margin: 0 0 8px; font-size: 14px; 
 .pr { color: var(--red, var(--brand)); font-weight: 700; white-space: nowrap; }
 .x { border: 0; background: none; color: var(--muted); width: 26px; height: 26px; cursor: pointer; font-size: 13px; }
 .more { border: 0; background: none; padding: 2px 0; font: inherit; font-size: 13px; font-weight: 600; color: var(--brand); cursor: pointer; }
-.part { margin-top: 14px; } .nudge { margin-inline: -8px; padding: 8px; border-radius: 12px; background: #fff1ec; }
+.where { margin-bottom: 14px; } .part { margin-top: 14px; } .nudge { margin-inline: -8px; padding: 8px; border-radius: 12px; background: #fff1ec; }
 .ask { margin: 0 0 7px; font-size: 13px; color: var(--red, var(--brand)); font-weight: 600; }
 .ft { position: sticky; bottom: 0; margin: 14px -16px 0; padding: 11px 16px 15px; border-top: 1px solid #efe3d1; border-radius: 0 0 14px 14px; background: var(--paper, #fff); }
 .tot { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; } .tot b { font-size: 20px; color: var(--red, var(--brand)); white-space: nowrap; }
