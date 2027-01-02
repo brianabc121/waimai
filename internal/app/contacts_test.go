@@ -412,6 +412,19 @@ func TestStrangersLeave(t *testing.T) {
 	}
 }
 
+// pushTo keeps what goes to one device.
+type pushTo struct {
+	fakePush
+	token string
+}
+
+func (p *pushTo) Send(ctx context.Context, d app.Device, m app.PushMessage) error {
+	if d.Token != p.token {
+		return nil
+	}
+	return p.fakePush.Send(ctx, d, m)
+}
+
 // The reminder: once a day at most, never at night, and a month of waiting
 // is an end.
 func TestStrangersTold(t *testing.T) {
@@ -421,10 +434,11 @@ func TestStrangersTold(t *testing.T) {
 	ann, bob, cat := old(t), old(t), old(t)
 	gid := ownGroup(t, bob)
 	comeIn(t, gid, bob, ann, cat)
-	_, err := a.DB.Exec(ctx, `INSERT INTO customer_devices (customer_id, token, lang) VALUES ($1, $2, 'zh')`, bob, uniq("push-token"))
+	// the sweep is of everyone: whom other tests left waiting is told too, and is not looked at
+	web := &pushTo{token: uniq("push-token")}
+	_, err := a.DB.Exec(ctx, `INSERT INTO customer_devices (customer_id, token, lang) VALUES ($1, $2, 'zh')`, bob, web.token)
 	noErr(t, err)
 	noErr(t, a.RunJobs(ctx))
-	web := &fakePush{}
 	a.Push = map[string]app.PushSender{"web": web}
 	defer func() { a.Push = nil }()
 	sweep := func(at time.Time) []app.PushMessage {
