@@ -325,6 +325,7 @@ onActivated(() => { if (shown) void mine(); shown = true })
     </div>
     <CityLinks kind="jobs" />
 
+    <template #cities><PlazaCities v-if="choosing && cityList" :list="cityList" :chosen="city?.id ?? 0" @pick="pickCity" @close="choosing = false" /></template>
     <template #after>
       <div v-if="showPost" class="sheet-mask jfilt" @click.self="showPost = false">
         <div class="sheet" data-testid="jobs-post-sheet">
@@ -382,7 +383,6 @@ onActivated(() => { if (shown) void mine(); shown = true })
         </form>
       </div>
       <MallLocation v-if="showLoc" @close="showLoc = false" />
-      <PlazaCities v-if="choosing && cityList" :list="cityList" :chosen="city?.id ?? 0" @pick="pickCity" @close="choosing = false" />
     </template>
   </PlazaFrame>
 </template>

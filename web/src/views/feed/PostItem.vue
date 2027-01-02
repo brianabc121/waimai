@@ -116,6 +116,8 @@ const video = computed(() => p.value.media.find(m => m.t === 'video'))
 // one's own post whose video is on its way: how far it is, read again as it goes on
 const way = computed(() => p.value.mine && p.value.status === 'preparing' ? video.value?.way : undefined)
 watch(videoMoved, () => { if (way.value) void fresh(p.value) })
+// it may have moved on while this post was being read
+onMounted(() => { if (way.value && videoMoved.value) void fresh(p.value) })
 const cover = computed(() => coverOf(p.value)?.url ?? '')
 const grid = computed(() => pics.value.length === 1 ? 'one' : pics.value.length === 2 || pics.value.length === 4 ? 'two' : 'three')
 const oneRatio = computed(() => {

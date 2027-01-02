@@ -116,6 +116,11 @@ try {
   await cust.locator(`${tid('helper-hit')}[data-id="c.p.plaza"]`).click()
   await cust.click(tid('helper-go'))
   await cust.waitForURL(u => u.pathname === '/plaza')
+  // a visitor whose city is not known is asked for it first, over the whole
+  // page and the hippo (docs/PLAZA_RADIUS_DESIGN.md §14.4): closed, it is there again
+  await cust.waitForSelector('[data-testid=plaza][data-city], [data-testid=plaza-cities]')
+  if (await cust.locator(tid('plaza-cities')).count()) await cust.click(tid('cities-close'))
+  await cust.waitForSelector(tid('plaza-cities'), { state: 'detached' })
   step('it answers on every key, says why, and 带我去 goes to the page')
 
   // the customer's how-tos (first batch, second half): the steps in the page's

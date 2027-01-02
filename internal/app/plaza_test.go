@@ -156,6 +156,11 @@ func TestPlazaCities(t *testing.T) {
 	if c := city(nil); c == nil || !c.Open {
 		t.Fatalf("three stores open the city: %+v", c)
 	}
+	// named for one language: the only city of the addresses in it has that name too
+	noErr(t, testApp.SavePlaza(ctx, admin, id, app.PlazaIn{Name: p.city, Names: map[string]string{"en": p.city, "th": "เมือง"}, Open: "auto"}))
+	if l, err := testApp.PlazaCities(ctx, 0, &app.LatLng{p.lat, p.lng}, "th"); err != nil || l.Here == nil || l.Here.Name != "เมือง" || l.Here.City != p.city || l.Here.Stores != 3 {
+		t.Fatalf("its name in Thai: %+v %v", l.Here, err)
+	}
 	// where the customer is: the city of the nearest store
 	list, err := testApp.PlazaCities(ctx, 0, &app.LatLng{p.lat + 0.005, p.lng}, "en")
 	noErr(t, err)
@@ -179,8 +184,23 @@ func TestPlazaCities(t *testing.T) {
 	if c := city(nil); c == nil || c.Name != "大马尼拉" || c.Stores != 4 {
 		t.Fatalf("named and merged: %+v", c)
 	}
+	// each city of the addresses by its province with its own stores, the
+	// busiest first; the plaza's name is none of theirs (§14.4)
+	if c := city(nil); len(c.Spots) != 2 || c.Spots[0] != (app.PlazaSpot{Province: "P", City: p.city, Name: p.city, Stores: 3}) ||
+		c.Spots[1] != (app.PlazaSpot{Province: "P", City: p.city + "-2", Name: p.city + "-2", Stores: 1}) {
+		t.Fatalf("the cities of the addresses: %+v", c.Spots)
+	}
+	// the one the customer is in, by the nearest store
+	list, err = testApp.PlazaCities(ctx, 0, &app.LatLng{p.lat + 0.101, p.lng}, "zh")
+	noErr(t, err)
+	if list.Here == nil || list.Here.City != p.city+"-2" || list.Current == nil || list.Current.ID != id || len(list.Current.Spots) != 2 {
+		t.Fatalf("the city of the addresses they are in: %+v of %+v", list.Here, list.Current)
+	}
 	list, err = testApp.PlazaCities(ctx, 0, nil, "en")
 	noErr(t, err)
+	if list.Here != nil {
+		t.Fatalf("nobody's position known: %+v", list.Here)
+	}
 	found := false
 	for _, c := range list.Countries {
 		for _, x := range c.Cities {
