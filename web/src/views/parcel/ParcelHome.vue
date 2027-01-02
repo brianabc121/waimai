@@ -12,6 +12,7 @@
 // reviews on the right, staying in view. The member's page shows it under
 // "lines", without joining. The pages never work out a price.
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { get } from '../../api'
 import { money, t } from '../../i18n'
 import { withTry } from '../../tryMode'
@@ -25,6 +26,8 @@ import { MAX_KG, MAX_SIDE, WEIGHTS, parseSize, pickRows, topLine } from './parce
 import ParcelLineRow from './ParcelLineRow.vue'
 import ParcelRuleBlock from './ParcelRuleBlock.vue'
 import ParcelSizeCard from './ParcelSizeCard.vue'
+import ParcelSteps from './ParcelSteps.vue'
+import { readBox, readGoods, tappedKg } from './shipList'
 
 // join: the store's own page, which leads to joining; chat: where "问商家"
 // goes; storeName: the name as the store's page shows it, in the reader's language
@@ -62,10 +65,19 @@ const warehouses = computed(() => [...new Set((s.value?.lines ?? []).map(l => l.
 
 // ---- the weight picked, or the parcel described ----
 const w = ref(5000)
+// Opened from the comparison with the parcel priced there (?kg=5&l=60&w=50&h=40
+// &goods=battery&line=12, docs/MALL_LISTS_DESIGN.md §4.4): the same parcel is
+// priced here at once, the line tapped stands out, and a line that does not
+// take what the customer sends says so.
+const route = useRoute()
+const came = props.join ? readBox(route.query) : null
+const hitLine = came ? Number(route.query.line) || 0 : 0
+const sends = came ? readGoods(route.query).filter(g => g !== 'general') : []
+const notTaken = (l: ParcelLine) => sends.filter(g => !l.goods.includes(g))
 // the server's quote for the parcel the customer described, and that parcel in words
 const quote = ref<StoreQuote | null>(null), asked = ref('')
 const rows = computed(() => {
-  const lines = s.value?.lines ?? [], r = pickRows(lines, w.value, quote.value?.quotes, quote.value ? quote.value.sized : true)
+  const lines = s.value?.lines ?? [], r = pickRows(lines, w.value, quote.value?.quotes, quote.value ? quote.value.sized : true, lines.filter(l => notTaken(l).length).map(l => l.id))
   return lines.map((l, i) => ({ l, r: r[i] }))
 })
 // The quote on the page is the last thing asked for: a weight picked after
@@ -76,6 +88,11 @@ const rows = computed(() => {
 const quoteTurn = latest()
 const blank = () => ({ kg: '', l: '', w: '', h: '' })
 const own = ref(blank())
+if (came) {
+  if (WEIGHTS.includes(Number(came.kg) * 1000)) w.value = Number(came.kg) * 1000
+  else own.value.kg = came.kg
+  Object.assign(own.value, { l: came.l, w: came.w, h: came.h })
+}
 const ownOpen = ref(false), ownErr = ref(''), ownBusy = ref(false)
 let timer: ReturnType<typeof setTimeout> | undefined
 function noQuote() { clearTimeout(timer); quoteTurn.next(); ownBusy.value = false; quote.value = null; asked.value = '' }
@@ -123,6 +140,8 @@ async function estimate() {
   ownBusy.value = false
 }
 const SIDES = ['l', 'w', 'h'] as const
+// a parcel that is no weight to tap: its price asked for before anything is touched
+if (came && !tappedKg(came)) void estimate()
 
 // ---- a line, opened ----
 const open = ref<ParcelLine | null>(null)
@@ -201,9 +220,9 @@ async function copy(text: string, what: string) {
           <ParcelSizeCard v-if="(pc || quote?.sized) && s.lines.length" :quote="quote" :lines="s.lines" :busy="ownBusy" />
           <button v-if="!pc && quote" type="button" class="linkish clr" data-testid="ph-own-clear" @click="own = blank()">{{ t('jy.h.sz_clear') }}</button>
           <p v-if="!s.lines.length" class="muted small">{{ t('jy.h.no_lines') }}</p>
-          <div v-else class="ltable">
+          <div v-else class="ltable" :class="{ busy: ownBusy }">
             <div v-if="pc" class="th"><span></span><span>{{ t('jy.h.th_line') }}</span><span>{{ quote ? t('jy.h.th_price_own') : t('jy.h.th_price', { w: kg(w) }) }}</span><span>{{ t('jy.h.th_time') }}</span><span>{{ t('jy.h.th_goods') }}</span><span></span></div>
-            <ParcelLineRow v-for="x in rows" :key="x.l.id" :l="x.l" :r="x.r" :cur="cur" :pc="pc" :quoted="!!quote" @click="open = x.l" />
+            <ParcelLineRow v-for="x in rows" :key="x.l.id" :l="x.l" :r="x.r" :cur="cur" :pc="pc" :quoted="!!quote" :hit="x.l.id === hitLine" :not="notTaken(x.l)" @click="open = x.l" />
           </div>
           <p class="note"><span aria-hidden="true">ⓘ</span>{{ t('jy.h.est_note') }}</p>
         </section>
@@ -211,16 +230,7 @@ async function copy(text: string, what: string) {
         <!-- a first timer: four steps -->
         <section v-if="join && !me" class="card" data-testid="ph-steps">
           <h3>{{ t('jy.h.steps') }}</h3>
-          <ol class="steps4">
-            <li v-for="(k, i) in ['s1', 's2', 's3', 's4']" :key="k"><span class="ic"><i>{{ i + 1 }}</i>
-              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-                <path v-if="k === 's1'" d="M8.5 14.5a4.5 4.5 0 1 1 3.2-1.3L20 21m-4-4 2-2" />
-                <path v-else-if="k === 's2'" d="M5 8h14l-1.2 12H6.2zM9 8V6.5a3 3 0 0 1 6 0V8" />
-                <path v-else-if="k === 's3'" d="M4 8h3l1.5-2h7L17 8h3v11H4zM12 16.5a3 3 0 1 0 0-6 3 3 0 0 0 0 6z" />
-                <path v-else d="M2.5 6.5h11v9h-11zM13.5 9.5h4l3 3v3h-7M6.5 19.3a1.8 1.8 0 1 0 0-3.6 1.8 1.8 0 0 0 0 3.6zM17 19.3a1.8 1.8 0 1 0 0-3.6 1.8 1.8 0 0 0 0 3.6z" />
-              </svg></span>
-              <b>{{ t('jy.h.' + k) }}</b><span>{{ k === 's4' ? lastStep : t('jy.h.' + k + 'd') }}</span></li>
-          </ol>
+          <ParcelSteps :last="lastStep" :pc="pc" />
         </section>
 
         <!-- the rules: tiles that open on a phone, three cards on a computer -->
@@ -420,18 +430,10 @@ async function copy(text: string, what: string) {
 .wt.on { background: var(--red); color: #fff; border-color: var(--red); }
 .wt.own { flex: 1.3; color: var(--muted); font-weight: 400; border-style: dashed; overflow: hidden; text-overflow: ellipsis; }
 .wt.own.on { color: #fff; font-weight: 600; border-style: solid; }
-.ltable { display: grid; }
+.ltable { display: grid; transition: opacity .15s; }
+.ltable.busy { opacity: .55; }
 .note { display: flex; gap: 6px; align-items: flex-start; margin: 0; font-size: 12px; line-height: 1.5; color: #8a6d4f; padding: 7px 10px; border-radius: 10px; background: rgba(251, 231, 179, .45); border: 1px dashed #e7c98e; }
 .note > span { color: #c9962b; }
-
-/* four steps along a dashed line */
-.steps4 { list-style: none; margin: 4px 0 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; position: relative; }
-.steps4::before { content: ''; position: absolute; inset-inline: 12%; top: 20px; border-top: 1.5px dashed #e3c78e; }
-.steps4 li { display: grid; justify-items: center; text-align: center; gap: 4px; font-size: 12px; line-height: 1.35; position: relative; z-index: 1; }
-.steps4 .ic { width: 40px; height: 40px; border-radius: 50%; background: #fff3d6; color: var(--red); display: grid; place-items: center; box-shadow: inset 0 0 0 1.5px #ecc97a; position: relative; }
-.steps4 .ic i { position: absolute; top: -4px; inset-inline-end: -6px; font-style: normal; width: 17px; height: 17px; border-radius: 50%; background: var(--red); color: #fff; font-size: 11px; font-weight: 700; display: grid; place-items: center; }
-.steps4 b { font-size: 13px; }
-.steps4 span { color: var(--muted); }
 
 /* the rules as tiles */
 .tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
@@ -517,11 +519,6 @@ async function copy(text: string, what: string) {
 .pc .th { display: grid; grid-template-columns: 36px minmax(0, 1.6fr) minmax(0, .9fr) minmax(0, 1.1fr) minmax(0, 1fr) 16px; gap: 12px; padding: 6px 8px 10px; font-size: 13px; color: var(--muted); border-bottom: 1px solid #eadfce; }
 .pc .th > :nth-child(2) { grid-column: 1 / 3; }
 .pc .th > :first-child { display: none; }
-.pc .steps4 { margin-top: 10px; }
-.pc .steps4 .ic { width: 52px; height: 52px; }
-.pc .steps4::before { top: 26px; }
-.pc .steps4 b { font-size: 15px; }
-.pc .steps4 li { font-size: 13px; gap: 6px; }
 .rules3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; align-items: start; }
 .rules3 .card { align-content: start; }
 .tiles3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }

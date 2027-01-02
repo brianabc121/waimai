@@ -119,3 +119,16 @@ test('only a weight given: a line by volume has no estimate, and is not the chea
   const big = pickRows([bulky], 5000, [{ line_id: 3, charge_g: 0, cc: 100000, total: 0, too_big: true }], false)
   assert.ok(big[0].tooBig); assert.equal(big[0].total, null)
 })
+
+test('a line that does not take the goods keeps its price, and no mark', () => {
+  // air (1) does not take food: of sea and a dearer, slower one only sea is compared
+  const slow = { ...sea, id: 4, days_min: 30, days_max: 40, refs: [{ g: 5000, total: 60000 }] }
+  const [a, s, c] = pickRows([air, sea, slow], 5000, null, true, [1])
+  assert.equal(a.total, 126000); assert.ok(!a.cheapest && !a.fastest)
+  assert.ok(s.cheapest && s.fastest)
+  assert.ok(!c.cheapest && !c.fastest)
+  // the cheapest one out: nothing left to compare
+  const rows = pickRows([air, sea], 5000, null, true, [2])
+  assert.equal(rows[1].total, 47500)
+  assert.ok(rows.every(r => !r.cheapest && !r.fastest))
+})

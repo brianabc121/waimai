@@ -219,9 +219,9 @@ func TestReviewR11B7LeastIsNotAnEstimate(t *testing.T) {
 	line := func(id int64, calc string) *ParcelLine {
 		return &ParcelLine{ID: id, Plan: pricing.LinePlan{Calc: calc}}
 	}
-	sea := &ShipOffer{Line: line(1, pricing.CalcVolume), Total: 90000, From: true, id: 1, days: 20}
-	air := &ShipOffer{Line: line(2, pricing.CalcTiers), Total: 190000, id: 2, days: 20}
-	air2 := &ShipOffer{Line: line(3, pricing.CalcTiers), Total: 210000, id: 3, days: 20}
+	sea := &ShipOffer{Line: line(1, pricing.CalcVolume), LineQuote: LineQuote{Total: 90000}, From: true, id: 1, days: 20}
+	air := &ShipOffer{Line: line(2, pricing.CalcTiers), LineQuote: LineQuote{Total: 190000}, id: 2, days: 20}
+	air2 := &ShipOffer{Line: line(3, pricing.CalcTiers), LineQuote: LineQuote{Total: 210000}, id: 3, days: 20}
 	offs := []*ShipOffer{sea, air2, air}
 	rankOffers(offs, "price")
 	if offs[0] != air || offs[1] != air2 || offs[2] != sea {
@@ -236,7 +236,7 @@ func TestReviewR11B7LeastIsNotAnEstimate(t *testing.T) {
 		t.Errorf("a price not known is between the best and the worst: sea %v, air %v, air2 %v", sea.score, air.score, air2.score)
 	}
 	// only lines by volume: no fault, their order by the least
-	only := []*ShipOffer{{Line: line(5, pricing.CalcVolume), Total: 200, From: true, id: 5}, {Line: line(4, pricing.CalcVolume), Total: 100, From: true, id: 4}}
+	only := []*ShipOffer{{Line: line(5, pricing.CalcVolume), LineQuote: LineQuote{Total: 200}, From: true, id: 5}, {Line: line(4, pricing.CalcVolume), LineQuote: LineQuote{Total: 100}, From: true, id: 4}}
 	rankOffers(only, "")
 	rankOffers(only, "price")
 	if only[0].id != 4 {
