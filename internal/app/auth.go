@@ -628,6 +628,9 @@ func createUser(ctx context.Context, tx pgx.Tx, in NewUser, branchID int64) (int
 		}
 		_, err = tx.Exec(ctx, `INSERT INTO staff_posts (user_id, branch_id, kind) VALUES ($1,$2,'packing')`, id, branchID)
 	case "rider":
+		if err = ownRidersOn(ctx, tx, branchID); err != nil {
+			return 0, err
+		}
 		_, err = tx.Exec(ctx, `INSERT INTO staff_posts (user_id, branch_id, kind) VALUES ($1,$2,'rider')`, id, branchID)
 	default:
 		err = setPosts(ctx, tx, id, branchID, in.Posts)

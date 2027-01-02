@@ -37,6 +37,16 @@ func onKeys(t *testing.T, a *app.App, branchID int64) []string {
 	return out
 }
 
+// resetPlatformFeatures puts the platform's block back as the migrations
+// left it, for the tests that follow: 配送 opens with new stores that
+// deliver (docs/MERCHANT_FEATURES_DESIGN.md §22.3)
+func resetPlatformFeatures(ctx context.Context, a *app.App) {
+	_, _ = a.DB.Exec(ctx, `DELETE FROM platform_features WHERE feature <> 'own_riders'`)
+	_, _ = a.DB.Exec(ctx, `INSERT INTO platform_features (feature, new_for) VALUES ('own_riders', '{goods,parcel}')
+		ON CONFLICT (feature) DO UPDATE SET new_for = EXCLUDED.new_for, closed = false, closed_off = false`)
+	a.ForgetPlatformFeatures()
+}
+
 func featureListed(f *app.Features, key string) bool {
 	return slices.ContainsFunc(f.Features, func(s app.FeatureState) bool { return s.Key == key })
 }
@@ -45,8 +55,7 @@ func TestPlatformFeatures(t *testing.T) {
 	a, ctx := need(t), context.Background()
 	admin := adminActor(t)
 	t.Cleanup(func() {
-		_, _ = a.DB.Exec(ctx, `DELETE FROM platform_features`)
-		a.ForgetPlatformFeatures()
+		resetPlatformFeatures(ctx, a)
 	})
 	save := func(in ...app.PlatformFeatureInput) *app.PlatformFeatures {
 		t.Helper()
@@ -76,6 +85,10 @@ func TestPlatformFeatures(t *testing.T) {
 	if c := platformLine(t, before, "commission"); !slices.Equal(c.Kinds, []string{"services"}) {
 		t.Fatalf("commission %+v", c)
 	}
+	// 配送: new stores that deliver open with their own riders (§22.3)
+	if r := platformLine(t, before, "own_riders"); !slices.Equal(r.NewFor, []string{"goods", "parcel"}) || r.Closed {
+		t.Fatalf("own riders %+v", r)
+	}
 
 	// new goods stores open with 排队叫号 and 定向发送 (and 会员管理, which it
 	// needs) and 见面点, service stores with 业绩提成; 见面点 is not ready in a
@@ -89,15 +102,15 @@ func TestPlatformFeatures(t *testing.T) {
 	}
 
 	tea := signup(t, signupInput(signupPhone()))
-	if got := onKeys(t, a, tea.BranchID); !slices.Equal(got, []string{"queue", "members", "card_sends", "meet_spot"}) {
+	if got := onKeys(t, a, tea.BranchID); !slices.Equal(got, []string{"queue", "own_riders", "members", "card_sends", "meet_spot"}) {
 		t.Fatalf("a new tea shop has %v", got)
 	}
 	f, err := a.FeaturesOf(ctx, tea.BranchID)
 	noErr(t, err)
-	if s := featureState(t, f, "queue"); s.Source != "platform" || s.ChangedBy != "" || len(f.Log) != 4 || f.Log[0].Source != "platform" {
+	if s := featureState(t, f, "queue"); s.Source != "platform" || s.ChangedBy != "" || len(f.Log) != 5 || f.Log[0].Source != "platform" {
 		t.Fatalf("queue %+v, log %+v", s, f.Log)
 	}
-	if r := tea.User.Roles[0].Features; r.On != 4 || len(r.Fresh) != 0 {
+	if r := tea.User.Roles[0].Features; r.On != 5 || len(r.Fresh) != 0 {
 		t.Fatalf("the sign-in: %d on, %v marked new", r.On, r.Fresh)
 	}
 	// one that only hired and starts selling gets them too, with 招聘
@@ -127,12 +140,12 @@ func TestPlatformFeatures(t *testing.T) {
 	if got := onKeys(t, a, full.BranchID); len(got) < 30 {
 		t.Fatalf("the platform's merchant not begun basic has %d on", len(got))
 	}
-	if got := onKeys(t, a, m.BranchID); !slices.Equal(got, []string{"queue", "members", "card_sends"}) {
+	if got := onKeys(t, a, m.BranchID); !slices.Equal(got, []string{"queue", "own_riders", "members", "card_sends"}) {
 		t.Fatalf("the platform's merchant has %v", got)
 	}
 	two, err := a.CreateBranch(ctx, admin, m.MerchantID, app.BranchInput{Name: "P2", Slug: uniq("pf2"), Basic: true})
 	noErr(t, err)
-	if got := onKeys(t, a, two); !slices.Equal(got, []string{"queue", "members", "card_sends"}) {
+	if got := onKeys(t, a, two); !slices.Equal(got, []string{"queue", "own_riders", "members", "card_sends"}) {
 		t.Fatalf("the platform's second store has %v", got)
 	}
 	old := newStore(t, false)
@@ -143,7 +156,7 @@ func TestPlatformFeatures(t *testing.T) {
 	// the merchant's page of the platform: its store's 进阶功能
 	d, err := a.GetMerchant(ctx, m.MerchantID)
 	noErr(t, err)
-	if b := d.Branches[0]; !slices.Equal(b.FeaturesOn, []string{"queue", "members", "card_sends"}) || b.Features == nil || b.Features.On != 3 {
+	if b := d.Branches[0]; !slices.Equal(b.FeaturesOn, []string{"queue", "own_riders", "members", "card_sends"}) || b.Features == nil || b.Features.On != 4 {
 		t.Fatalf("the merchant's page: %v %+v", b.FeaturesOn, b.Features)
 	}
 
@@ -205,7 +218,7 @@ func TestPlatformFeatures(t *testing.T) {
 	if i < 0 || p.Skipped[i].Why != "needed" || !slices.Equal(p.Skipped[i].Check.NeededBy, []string{"card_sends"}) || p.TurnedOff < 1 {
 		t.Fatalf("turned off %d, skipped %+v", p.TurnedOff, p.Skipped)
 	}
-	if got := onKeys(t, a, m.BranchID); !slices.Equal(got, []string{"queue"}) {
+	if got := onKeys(t, a, m.BranchID); !slices.Equal(got, []string{"queue", "own_riders"}) {
 		t.Fatalf("the platform's merchant has %v", got)
 	}
 	if got := onKeys(t, a, tea.BranchID); !slices.Contains(got, "members") {
@@ -232,7 +245,7 @@ func TestPlatformFeatures(t *testing.T) {
 	if p.TurnedOn < 2 {
 		t.Fatalf("turned back on %d", p.TurnedOn)
 	}
-	if got := onKeys(t, a, m.BranchID); !slices.Equal(got, []string{"queue", "members"}) {
+	if got := onKeys(t, a, m.BranchID); !slices.Equal(got, []string{"queue", "own_riders", "members"}) {
 		t.Fatalf("the platform's merchant has %v", got)
 	}
 	if got := onKeys(t, a, tea.BranchID); !slices.Contains(got, "members") || slices.Contains(got, "card_sends") {

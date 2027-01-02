@@ -25736,5 +25736,13 @@
  "gj.d.kitchen":"La pantalla de cocina: la cocina marca los platos listos y el empaquetado empaqueta, con puestos de cocina y empaquetado en el espacio de trabajo. Desactivada, basta con «Listo» en la página de pedidos para entregar un pedido.",
  "gj.u.kitchen":"tiendas con la cocina separada del mostrador y muchos pedidos",
  "gj.a.kitchen":"Una página «Cocina» en el menú; los pedidos se marcan listos en la pantalla de cocina en vez de en la página de pedidos; los platos para comer aquí se sirven cuando la cocina los marca listos.",
- "gj.w.kitchen":"El personal de los puestos de cocina y empaquetado recibe sus comandas en el espacio de trabajo."
+ "gj.w.kitchen":"El personal de los puestos de cocina y empaquetado recibe sus comandas en el espacio de trabajo.",
+ "gj.f.own_riders":"Reparto (repartidores propios)",
+ "gj.r.no_rider":"Todavía no se ha dado a un mensajero: no se puede terminar. Elige primero «Mensajero» y entrégaselo cuando llegue.",
+ "gj.d.own_riders":"Reparto con los repartidores del local: la barra de repartidores sobre los pedidos, dar pedidos a un repartidor, el puesto «Repartidor» y los repartidores tomando pedidos en el puesto de trabajo. Apagado, los pedidos a domicilio van con un mensajero externo; zonas y tarifas de envío se mantienen.",
+ "gj.u.own_riders":"locales con repartidores propios",
+ "gj.a.own_riders":"La barra de repartidores sobre los pedidos y repartidores a quienes dar pedidos; un puesto «Repartidor» en la página de Personal. El despacho, la comprobación de 3 dígitos, los chats y la ubicación de repartidores necesitan esto activado.",
+ "gj.w.own_riders":"El personal del puesto repartidor toma y entrega pedidos en el puesto de trabajo.",
+ "gj.b.rider_orders":"{n} pedidos están con repartidores: {items}. Entrégalos o recupéralos primero en el pedido.",
+ "gj.b.rider_floats":"{items} aún llevan cambio del local ({n}). Recupéralo primero en la barra de repartidores."
 }

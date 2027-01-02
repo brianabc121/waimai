@@ -868,6 +868,8 @@ export interface RiderBarData {
   timezone?: string
   // the store checks each ticket before an order leaves
   handoff_check?: boolean
+  // the courier platforms the store typed before, the last first (叫跑腿)
+  courier_names?: string[]
 }
 // The store's cash a rider holds at one store, on their own page (我的零钱 · 手里现金, LQ10): taken and not handed in
 // (in pending collections), the change float out, the two (held), and a float's gap still in their name (short).

@@ -31,7 +31,7 @@ type FeatureBlock struct {
 
 type featureDef struct {
 	Key   string
-	No    int // F1–F42 of §4
+	No    int // F1–F45 of §4 and §22
 	Group string
 	// Money: turning it off stops only what is new (GJ7, §16)
 	Money bool
@@ -62,11 +62,15 @@ var featureCatalog = []featureDef{
 	{Key: "voids_log", No: 36, Group: "order", For: "goods"},
 	{Key: "stats", No: 37, Group: "order", For: "any"},
 	// 配送
-	{Key: "dispatch", No: 6, Group: "delivery", For: "delivery"},
-	{Key: "handoff_check", No: 7, Group: "delivery", For: "goods_delivery", on: tellCheckRiders, off: tellCheckRiders},
-	{Key: "rider_chat", No: 8, Group: "delivery", For: "rider"},
+	// 配送 (F45, brian 2027-01-02): the store's own riders, the rider bar over
+	// the orders, giving them orders and their workbench. Off, a delivery goes
+	// by an outside courier (叫跑腿 is basic, §22.3)
+	{Key: "own_riders", No: 45, Group: "delivery", For: "delivery", blocks: ridersOut},
+	{Key: "dispatch", No: 6, Group: "delivery", For: "delivery", Requires: []string{"own_riders"}},
+	{Key: "handoff_check", No: 7, Group: "delivery", For: "goods_delivery", Requires: []string{"own_riders"}, on: tellCheckRiders, off: tellCheckRiders},
+	{Key: "rider_chat", No: 8, Group: "delivery", For: "rider", Requires: []string{"own_riders"}},
 	{Key: "delivery_stats", No: 9, Group: "delivery", For: "goods_delivery"},
-	{Key: "riders", No: 38, Group: "delivery", For: "delivery"},
+	{Key: "riders", No: 38, Group: "delivery", For: "delivery", Requires: []string{"own_riders"}},
 	// 员工
 	{Key: "training", No: 10, Group: "staff", For: "any", blocks: examsRunning},
 	{Key: "checklists", No: 11, Group: "staff", For: "any"},
@@ -621,6 +625,19 @@ func platformOrdersOpen(ctx context.Context, q Querier, branchID int64) ([]Featu
 func queueWaiting(ctx context.Context, q Querier, branchID int64) ([]FeatureBlock, error) {
 	return countItems(ctx, q, "queue_waiting", `SELECT letter || seq FROM queue_tickets WHERE branch_id = $1
 		AND biz_date = branch_biz_day($1, now()) AND status IN ('waiting', 'called') ORDER BY id`, branchID)
+}
+
+// the store's riders still out with its orders (given one, on the way, at
+// the door) and the change they took along: brought back first (§22.3)
+func ridersOut(ctx context.Context, q Querier, branchID int64) ([]FeatureBlock, error) {
+	out, err := countItems(ctx, q, "rider_orders", `SELECT o.public_no FROM delivery_tasks d JOIN orders o ON o.id = d.order_id
+		WHERE d.branch_id = $1 AND d.status IN ('assigned', 'picked_up', 'arrived') ORDER BY d.id`, branchID)
+	if err != nil {
+		return nil, err
+	}
+	floats, err := countItems(ctx, q, "rider_floats", `SELECT u.display_name FROM rider_floats f JOIN users u ON u.id = f.rider_id
+		WHERE f.branch_id = $1 AND f.status = 'out' ORDER BY f.id`, branchID)
+	return append(out, floats...), err
 }
 
 // the kitchen stations still in use

@@ -164,7 +164,8 @@ func TestHQFeatures(t *testing.T) {
 	noErr(t, err)
 	f, err := a.FeaturesOf(ctx, opened.BranchID)
 	noErr(t, err)
-	if f.On != 1 || !featureState(t, f, "scheduled").On || !featureState(t, f, "queue").Locked {
+	// 配送 opens with a new store that delivers (§22.3)
+	if f.On != 2 || !featureState(t, f, "scheduled").On || !featureState(t, f, "own_riders").On || !featureState(t, f, "queue").Locked {
 		ons := []string{}
 		for _, x := range f.Features {
 			if x.On {
