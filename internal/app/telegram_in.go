@@ -30,6 +30,9 @@ const (
 	// beyond teleFloodAt they are not taken in at all
 	teleQuietAt = 20
 	teleFloodAt = 120
+	// teleAutoAt: what the bot says by itself to one person in a minute; a
+	// command sent again and again has no more answers
+	teleAutoAt = 5
 	// teleAwayEvery: how often someone is told that the owner is away
 	teleAwayEvery = 24 * time.Hour
 )
@@ -153,6 +156,11 @@ func (a *App) teleWrite(ctx context.Context, tx pgx.Tx, c *teleChat, m teleMsg) 
 
 // teleSay queues what the bot says by itself: a greeting, that it is away.
 func (a *App) teleSay(ctx context.Context, tx pgx.Tx, c *teleChat, auto, words string) error {
+	var lately int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM (SELECT sent_at, data FROM telegram_messages WHERE chat_id=$1 ORDER BY id DESC LIMIT 20) x
+		WHERE sent_at > now() - interval '1 minute' AND data ? 'auto'`, c.ID).Scan(&lately); err != nil || lately >= teleAutoAt {
+		return err
+	}
 	_, err := a.teleWrite(ctx, tx, c, teleMsg{Sender: "me", Kind: "text", Words: words, Lang: c.Lang, Data: map[string]any{"auto": auto}, State: "sending", Quiet: true})
 	return err
 }
@@ -232,8 +240,13 @@ func (a *App) teleMessage(ctx context.Context, tx pgx.Tx, b *teleBot, m *telegra
 	if !m.Chat.Private() || m.From == nil || m.From.IsBot {
 		return nil
 	}
+	word, rest, _ := strings.Cut(strings.TrimSpace(m.Text), " ")
+	word, _, _ = strings.Cut(word, "@")
+	// what we have of someone is theirs to delete, also when nothing else of
+	// theirs comes in (HT22, /tg/privacy)
+	forget := word == "/delete"
 	var banned bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM telegram_bans WHERE tg_user_id=$1)`, m.From.ID).Scan(&banned); err != nil || banned {
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM telegram_bans WHERE tg_user_id=$1)`, m.From.ID).Scan(&banned); err != nil || banned && !forget {
 		return err
 	}
 	lang := teleLang(m.From.Language)
@@ -244,11 +257,12 @@ func (a *App) teleMessage(ctx context.Context, tx pgx.Tx, b *teleBot, m *telegra
 	if err != nil {
 		return err
 	}
+	if forget {
+		return a.teleForget(ctx, tx, b, c)
+	}
 	if c.Blocked != nil {
 		return nil // the owner wants none of it, and they are not told
 	}
-	word, rest, _ := strings.Cut(strings.TrimSpace(m.Text), " ")
-	word, _, _ = strings.Cut(word, "@")
 	if m.WriteAccess != nil && m.WriteAccess.Inviter != nil {
 		// the owner asked them in, in Telegram
 		if err := teleCame(ctx, tx, c, "invite", 0, ""); err != nil {
@@ -264,8 +278,6 @@ func (a *App) teleMessage(ctx context.Context, tx pgx.Tx, b *teleBot, m *telegra
 		return a.teleGreet(ctx, tx, b, c)
 	case "/privacy":
 		return a.teleSay(ctx, tx, c, "privacy", a.telePrivacyLine(ctx, tx, lang))
-	case "/delete":
-		return a.teleForget(ctx, tx, b, c)
 	}
 	if b.State == "paused" {
 		if c.AwayTold != nil && time.Since(*c.AwayTold) < teleAwayEvery {
@@ -662,8 +674,14 @@ func (a *App) teleFile(ctx context.Context, id int64) error {
 		return err
 	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `UPDATE telegram_messages SET file_state=$2, file_id='', file_next=NULL, data=(data - 'raw') || $3::jsonb,
-			state=CASE WHEN sender='me' AND $2='gone' THEN 'failed' ELSE state END, why=CASE WHEN sender='me' AND $2='gone' THEN $4 ELSE why END WHERE id=$1`, id, state, b, why); err != nil {
+		tag, err := tx.Exec(ctx, `UPDATE telegram_messages SET file_state=$2, file_id='', file_next=NULL, data=(data - 'raw') || $3::jsonb,
+			state=CASE WHEN sender='me' AND $2='gone' THEN 'failed' ELSE state END, why=CASE WHEN sender='me' AND $2='gone' THEN $4 ELSE why END WHERE id=$1`, id, state, b, why)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			// deleted while its file was on the way: that goes too
+			_, err := tx.Exec(ctx, `DELETE FROM telegram_files WHERE token=$1`, token)
 			return err
 		}
 		if sender == "me" {

@@ -46,6 +46,8 @@ type teleFake struct {
 	next  int64
 	// answer: what a request gets instead of its answer; 0 as usual, -1 no answer at all
 	answer func(c teleCall) (code int, desc string, retry int)
+	// during: what happens here while a file is being fetched
+	during func()
 }
 
 // teleApp is an app of the test's own that talks to a Telegram of its own.
@@ -89,6 +91,9 @@ func (f *teleFake) bot(prefix string) (token string, b *teleFakeBot) {
 func (f *teleFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if p, ok := strings.CutPrefix(r.URL.Path, "/file/bot"); ok {
 		_, name, _ := strings.Cut(p, "/")
+		if f.during != nil {
+			f.during()
+		}
 		f.mu.Lock()
 		b := f.files[name]
 		f.mu.Unlock()
@@ -545,6 +550,26 @@ func TestTelegramReceive(t *testing.T) {
 	}
 	_, err = a.SendTelegram(ctx, ann, samID, app.TelegramSend{Kind: "text", Body: "x"})
 	wantCode(t, err, "TG_BLOCKED")
+	// what they wrote before is still theirs to delete; asked over and over,
+	// the bot answers five times a minute at most
+	goOut(t, a)
+	f.sent("")
+	for range 8 {
+		sam.write("/delete")
+	}
+	hear(t, a, bot)
+	goOut(t, a)
+	for _, m := range teleOpen(t, a, ann, samID).Messages {
+		if m.Sender == "them" {
+			t.Fatalf("blocked, and what they wrote cannot be deleted: %+v", m)
+		}
+	}
+	if n := len(f.sent("sendMessage")); n == 0 || n > 5 {
+		t.Fatalf("/delete eight times: %d answers", n)
+	}
+	if l := teleList(t, a, ann, "blocked"); len(l) != 1 {
+		t.Fatalf("still blocked: %+v", l)
+	}
 
 	// paused: told once a day
 	noErr(t, a.SaveTelegram(ctx, ann, app.TelegramPatch{Paused: &yes}))
@@ -856,6 +881,22 @@ func TestTelegramFiles(t *testing.T) {
 	noErr(t, a.DB.QueryRow(ctx, `SELECT substring(content for 3) FROM telegram_files WHERE token=$1`, token).Scan(&head))
 	if len(head) == 3 && head[0] == 0xff && head[1] == 0xd8 {
 		t.Fatal("a picture in the open")
+	}
+
+	// one deleted while it was being fetched leaves no file behind
+	lin.put("message", map[string]any{"photo": []map[string]any{{"file_id": "pic", "width": 640, "height": 480}}})
+	hear(t, a, bot)
+	f.during = func() {
+		f.during = nil
+		_, err := a.DB.Exec(ctx, `DELETE FROM telegram_messages WHERE chat_id=$1 AND file_state='wait'`, id)
+		noErr(t, err)
+	}
+	_, err = a.TeleFilesDue(ctx)
+	noErr(t, err)
+	var left int
+	noErr(t, a.DB.QueryRow(ctx, `SELECT count(*) FROM telegram_files WHERE chat_id=$1`, id).Scan(&left))
+	if f.during != nil || left != 1 {
+		t.Fatalf("the file of a message that is gone: %d files", left)
 	}
 
 	// ours
