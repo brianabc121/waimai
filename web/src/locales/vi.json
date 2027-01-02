@@ -25736,5 +25736,13 @@
  "gj.d.kitchen":"Màn hình bếp: bếp bấm làm xong, quầy đóng gói bấm đóng mấy túi, bàn làm việc của nhân viên có vị trí bếp và đóng gói. Không bật thì bấm “Đã làm xong” ở trang đơn hàng là giao được.",
  "gj.u.kitchen":"quán có bếp tách khỏi quầy và nhiều đơn",
  "gj.a.kitchen":"Menu bên trái có thêm trang “Bếp”; nút “Đã làm xong” ở trang đơn hàng chuyển sang bấm trên màn hình bếp; món ăn tại chỗ phải được bếp làm xong mới mang ra bàn.",
- "gj.w.kitchen":"Nhân viên ở vị trí bếp và đóng gói nhận phiếu trên bàn làm việc."
+ "gj.w.kitchen":"Nhân viên ở vị trí bếp và đóng gói nhận phiếu trên bàn làm việc.",
+ "gj.f.own_riders":"Giao hàng (tài xế của quán)",
+ "gj.r.no_rider":"Chưa giao cho tài xế ngoài nên chưa thể hoàn tất. Chọn “Gọi tài xế ngoài” trước, rồi giao khi họ đến.",
+ "gj.d.own_riders":"Tài xế của quán tự giao: thanh tài xế trên trang đơn, giao đơn cho tài xế, vị trí “Tài xế”, tài xế nhận đơn trên bàn làm việc. Khi tắt, đơn giao đi bằng tài xế ngoài; khu vực và phí giao giữ nguyên.",
+ "gj.u.own_riders":"quán có tài xế riêng",
+ "gj.a.own_riders":"Thanh tài xế trên trang đơn và giao đơn cho tài xế; vị trí “Tài xế” ở trang Nhân viên. Điều phối, kiểm 3 số, trò chuyện với tài xế và vị trí tài xế cần bật mục này trước.",
+ "gj.w.own_riders":"Nhân viên ở vị trí tài xế nhận và giao đơn trên bàn làm việc.",
+ "gj.b.rider_orders":"Còn {n} đơn đang ở tay tài xế: {items}. Giao xong hoặc lấy lại trong đơn trước.",
+ "gj.b.rider_floats":"{items} vẫn cầm tiền thối của quán ({n} khoản). Thu lại ở thanh tài xế trên trang đơn trước."
 }

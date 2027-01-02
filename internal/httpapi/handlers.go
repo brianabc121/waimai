@@ -824,7 +824,7 @@ func (s *Server) listRiders(c *gin.Context) {
 		return
 	}
 	c.JSON(200, gin.H{"riders": riders, "store": store, "couriers": bar.Couriers, "rota_kept": bar.RotaKept,
-		"delivers": bar.Delivers, "timezone": bar.Timezone, "handoff_check": bar.HandoffCheck})
+		"delivers": bar.Delivers, "timezone": bar.Timezone, "handoff_check": bar.HandoffCheck, "courier_names": bar.CourierNames})
 }
 
 // ridersForKey takes the riders' phones and the names they sign in with off

@@ -114,6 +114,12 @@ extend({
   'gj.u.stats': ['想看生意走势的', 'stores watching how business goes'],
   'gj.a.stats': ['左侧多“店铺统计”一页。', 'A “Store statistics” page in the menu.'],
   // 4.2 delivery
+  'gj.d.own_riders': ['店里自己的骑手送外卖：订单页顶上的骑手栏、派给骑手、员工岗位“骑手”、骑手在员工工作台接单。不打开时外卖单叫跑腿送，配送区和配送费照旧。', 'Deliveries by the store’s own riders: the rider bar over the orders, giving orders to riders, the “Rider” post, riders taking orders on the staff workbench. Off, deliveries go by an outside courier; delivery areas and fees stay.'],
+  'gj.u.own_riders': ['有自己骑手的店', 'stores with riders of their own'],
+  'gj.a.own_riders': ['订单页顶上多骑手栏，订单里能派骑手；员工页多“骑手”岗位。配送调度、核对后 3 位、骑手会话、骑手位置要先打开这一项。', 'The rider bar over the orders and riders to give orders to; a “Rider” post on the Staff page. Dispatch, the 3-digit check, rider chats and rider positions need this on.'],
+  'gj.w.own_riders': ['骑手岗位的员工在工作台上接单、送单。', 'Staff at the rider post take and deliver orders on the workbench.'],
+  'gj.b.rider_orders': ['还有 {n} 张单在骑手手上：{items}。先送完，或者在订单里撤回。', '{n} orders are with riders: {items}. Deliver them or take them back first.'],
+  'gj.b.rider_floats': ['{items} 身上还带着店里的零钱（{n} 笔）。先在订单页的骑手栏收回。', '{items} still carry the store’s change ({n}). Take it back on the rider bar first.'],
   'gj.d.dispatch': ['三栏看待配送、等骑手、配送中的单，骑手排队派单。', 'Three columns for orders to send, waiting for a rider and on the way, with the riders in a queue.'],
   'gj.u.dispatch': ['同时有三个以上骑手、外卖多的', 'stores with three or more riders at once'],
   'gj.a.dispatch': ['配送管理 › 配送调度（含骑手排队和调度设置）。', 'Delivery › Dispatch, with the rider queue and the dispatch settings.'],
@@ -238,7 +244,7 @@ extend({
 
 
 // the features whose card says what staff see (gj.w.*)
-export const STAFF_LINE: Record<string, true> = { kitchen: true, kitchen_plus: true, handoff_check: true, rider_chat: true, training: true, checklists: true, rota: true,
+export const STAFF_LINE: Record<string, true> = { own_riders: true, kitchen: true, kitchen_plus: true, handoff_check: true, rider_chat: true, training: true, checklists: true, rota: true,
   attendance: true, stock: true, requests: true, work_shifts: true, commission: true }
 
 // 先做这几步: the helper's how-tos (internal/help/catalog/merchant.json), which
@@ -250,7 +256,7 @@ const STEPS: Record<string, string> = {
   rota: 'm.h.rota', hiring: 'm.h.job_new', roles: 'm.h.roles', groups: 'm.h.group_new', posts: 'm.h.post_new',
   brands: 'm.h.brand_add', decor: 'm.h.banner m.h.store_look', promos: 'm.h.promo_new m.h.coupon_back', item_promos: 'm.h.second_half',
   group_runs: 'm.p.group_run_new', stored: 'm.h.topup_offer', packs: 'm.h.pack_new', tg: 'm.p.tg_plan',
-  work_shifts: 'm.p.set_shifts m.h.shift_count', commission: 'm.p.commission',
+  work_shifts: 'm.p.set_shifts m.h.shift_count', commission: 'm.p.commission', own_riders: 'm.h.staff_add m.h.assign_rider',
 }
 export const FEATURE_STEPS: Record<string, string[]> = Object.fromEntries(Object.entries(STEPS).map(([k, v]) => [k, v.split(' ')]))
 
@@ -259,7 +265,7 @@ type Go = { path: string; hash?: string; query?: Record<string, string> }
 export const FEATURE_GO: Record<string, Go> = {
   platform: { path: '/merchant/settings', hash: '#set-platforms' }, queue: { path: '/merchant/queue' },
   kitchen: { path: '/kitchen' }, kitchen_plus: { path: '/merchant/settings', hash: '#set-stations' }, voids_log: { path: '/merchant/voids' }, stats: { path: '/merchant/stats' },
-  dispatch: { path: '/merchant/dispatch' }, rider_chat: { path: '/merchant/rider-chats' }, delivery_stats: { path: '/merchant/addresses' },
+  own_riders: { path: '/merchant/staff' }, dispatch: { path: '/merchant/dispatch' }, rider_chat: { path: '/merchant/rider-chats' }, delivery_stats: { path: '/merchant/addresses' },
   riders: { path: '/merchant/riders' }, training: { path: '/merchant/training' }, checklists: { path: '/merchant/checklists' },
   rota: { path: '/merchant/rota' }, hiring: { path: '/merchant/hiring' }, attendance: { path: '/merchant/staff/attendance' },
   roles: { path: '/merchant/staff/roles' }, stock: { path: '/merchant/stock' }, members: { path: '/merchant/members' },
@@ -274,7 +280,7 @@ export const FEATURE_GO: Record<string, Go> = {
 }
 // 去处理: where what keeps a feature on is finished
 export const BLOCK_GO: Record<string, Go> = {
-  platform_orders: { path: '/merchant/orders' }, queue_waiting: { path: '/merchant/queue' },
+  platform_orders: { path: '/merchant/orders' }, rider_orders: { path: '/merchant/orders' }, rider_floats: { path: '/merchant/orders' }, queue_waiting: { path: '/merchant/queue' },
   stations_active: { path: '/merchant/settings', hash: '#set-stations' }, exams_running: { path: '/merchant/training' },
   roles_changed: { path: '/merchant/staff/roles' }, stock_counts: { path: '/merchant/stock/count' },
   stock_transfers: { path: '/merchant/stock/transfer' }, card_sends: { path: '/merchant/card-sends' },

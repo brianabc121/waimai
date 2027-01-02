@@ -311,7 +311,8 @@ export function identities(): Identity[] {
   const out: Identity[] = []
   // the kitchen and the packing counter are 厨房's (docs/MERCHANT_FEATURES_DESIGN.md §22)
   if (!currentRole()?.features?.off.includes('kitchen') && posts.some(p => p.kind === 'station' || p.kind === 'packing')) out.push('store')
-  if (posts.some(p => p.kind === 'rider')) out.push('rider')
+  // the store's own riders are 配送's (§22.3)
+  if (!currentRole()?.features?.off.includes('own_riders') && posts.some(p => p.kind === 'rider')) out.push('rider')
   return out
 }
 

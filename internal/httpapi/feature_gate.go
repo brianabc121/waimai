@@ -24,7 +24,9 @@ var featureSegs = map[string]string{
 	"stations": "kitchen_plus", "station-assignments": "kitchen_plus", "progress": "kitchen_plus",
 	"voids": "voids_log",
 	"stats": "stats",
-	// 配送
+	// 配送: the store's own riders (the rider bar's back, hand-in, change
+	// and breakdowns), the dispatch desk, their chats, the addresses
+	"riders":         "own_riders",
 	"dispatch":       "dispatch",
 	"rider-chats":    "rider_chat",
 	"delivery-stats": "delivery_stats", "customer-addresses": "delivery_stats",
@@ -78,8 +80,7 @@ var featureSegs = map[string]string{
 }
 
 // basicSegs are the parts of the back office every store has: 普通版. Some
-// are a feature's page but written from a basic one as well: 会员 (外卖下单 adds and changes members), 骑手 (the riders'
-// bar over the orders); promotions are 优惠's and 商品营销's both, held by
+// are a feature's page but written from a basic one as well: 会员 (外卖下单 adds and changes members); promotions are 优惠's and 商品营销's both, held by
 // their kind; the counter's top-ups and cards (topups, packs) are held by
 // the app where one begins, what was begun is finished, paid back, undone;
 // 店铺余额 (credit, stored) is looked at and paid back whatever is on.
@@ -95,7 +96,7 @@ var basicSegs = []string{
 	"option-templates", "order-lookup", "order-numbering", "orders", "pack-lookup", "packs", "parcel",
 	"pay-codes", "pay-files", "pay-options", "pay-settings", "phone-account", "pictures", "post-names",
 	"prep", "presence", "profile-cards", "profile-forms", "promotion-trial", "promotions", "reconcile",
-	"record-photos", "reports", "restore", "riders", "rooms",
+	"record-photos", "reports", "restore", "rooms",
 	"service-board", "service-desk", "service-estimate",
 	"service-examples", "service-locks", "service-orders", "service-records", "service-slots", "service-staff",
 	"service-staff-order", "settings", "settlements", "setup", "site", "staff",
@@ -127,6 +128,11 @@ var featureKept = []string{
 // round: only with 厨房 off (app.MadeHere)
 const kitchenRoutes = "/api/v1/kitchen/"
 
+// riderOrderRoutes: an order given to one of the store's riders, taken off
+// them, back to the counter, sent again, failed on their way (配送, §22.3).
+// 叫跑腿 and giving the bag to the courier are the basics'
+var riderOrderRoutes = []string{"assign-rider", "unassign", "undo-handoff", "redeliver", "staff-fail"}
+
 // routeFeature is the feature whose pages make the writes of a route, ""
 // for the basics.
 func routeFeature(method, route string) string {
@@ -135,6 +141,9 @@ func routeFeature(method, route string) string {
 	}
 	if strings.HasPrefix(route, kitchenRoutes) || route == "/api/v1/merchant/orders/:id/back-to-kitchen" {
 		return "kitchen"
+	}
+	if rest, ok := strings.CutPrefix(route, "/api/v1/merchant/orders/:id/"); ok && slices.Contains(riderOrderRoutes, rest) {
+		return "own_riders"
 	}
 	if rest, ok := strings.CutPrefix(route, bo); ok {
 		seg, _, _ := strings.Cut(rest, "/")
@@ -190,4 +199,31 @@ func workFeatureHeld(c *gin.Context, u *app.User) error {
 		}
 	}
 	return app.ErrFeatureOff(key)
+}
+
+// riderSegs: the workbench rider's writes of 配送 (§22.3): a task (picked
+// up, at the door, delivered, failed), the ticket's 3 digits, a breakdown
+// and taking over another's bags. Going on and off duty, where they are,
+// their chats with customers (closed 3 hours after a delivery) stay:
+// clocking off always works.
+var riderSegs = []string{"tasks", "check", "trouble", "swaps"}
+
+// riderFeatureHeld is requireUser's part of it for the workbench's rider:
+// held when every store the person works at has its own riders off or has
+// none.
+func riderFeatureHeld(c *gin.Context, u *app.User) error {
+	rest, ok := strings.CutPrefix(c.FullPath(), "/api/v1/rider/")
+	if !ok || !writes(c) || len(u.Roles) == 0 {
+		return nil
+	}
+	seg, _, _ := strings.Cut(rest, "/")
+	if !slices.Contains(riderSegs, seg) {
+		return nil
+	}
+	for _, r := range u.Roles {
+		if r.Features == nil || !slices.Contains(r.Features.Off, "own_riders") && !slices.Contains(r.Features.None, "own_riders") {
+			return nil
+		}
+	}
+	return app.ErrFeatureOff("own_riders")
 }
