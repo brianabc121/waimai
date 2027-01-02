@@ -1,7 +1,9 @@
 <script setup lang="ts">
 // The tables of a store: managers add them (name, area, seats) and pair
 // tablets; everyone sees which are in use and the bills closed today. Opening,
-// ordering and payment are on the dine-in desk (代客下单 > 堂食).
+// ordering and payment are on the dine-in desk (代客下单 > 堂食); without
+// 堂食下单 (docs/MERCHANT_FEATURES_DESIGN.md §22.2) that desk has no ordering and
+// is opened from here only.
 import { seqText } from '../seq'
 import { useNow } from '../now'
 import { computed, reactive, ref, watch } from 'vue'
@@ -11,6 +13,7 @@ import { ApiError, get, post, put } from '../api'
 import { money, minutesSince, t } from '../i18n'
 import { useLive } from '../live'
 import { can, currentRole, session } from '../session'
+import { featureOn } from '../features'
 import type { Bill, DiningTable } from '../types'
 import BillLines from './BillLines.vue'
 import TotalsTable from './TotalsTable.vue'
@@ -21,6 +24,8 @@ const bid = session.branchId!
 const role = currentRole()!
 const manager = can('table.manage')
 const cur = role.currency
+// 扫码下单 off: the codes and the tables' tablets are put away
+const scan = computed(() => featureOn('scan_orders'))
 
 const tables = ref<DiningTable[]>([])
 const recent = ref<Bill[]>([])
@@ -116,7 +121,7 @@ async function setActive(tb: DiningTable, active: boolean) {
       <div><h1>{{ t('tables') }}</h1><p class="ox-sub">{{ t('ox.tb.sub') }}</p></div>
       <div class="ox-acts">
         <button v-if="manager" class="btn" data-test="new-table" data-help="tbl-new" @click="startEdit(null)">＋ {{ t('new_table') }}</button>
-        <router-link class="btn primary" to="/merchant/order/dine" data-test="to-desk">{{ t('dd.go_desk') }}</router-link>
+        <router-link class="btn primary" to="/merchant/order/dine" data-test="to-desk" data-help="tbl-desk">{{ featureOn('dine_orders') ? t('dd.go_desk') : t('gj.o.go_desk') }}</router-link>
       </div>
     </div>
     <div v-if="!online" class="banner warn">{{ t('offline') }}</div>
@@ -163,7 +168,8 @@ async function setActive(tb: DiningTable, active: boolean) {
               <div class="small muted">{{ t('n_guests', { n: tb.session.guests }) }} · {{ waited(tb.session.opened_at) }} {{ t('min') }}</div>
               <div class="small"><span v-if="tb.session.unserved" class="tag warn">{{ t('not_served_n', { n: tb.session.unserved }) }}</span></div>
             </template>
-            <div class="tc-foot"><button data-help="tbl-qr" class="op red gear" @click.stop="openSetup(tb)">{{ t('qr_code') }}</button></div>
+            <div class="tc-foot"><button v-if="scan" data-help="tbl-qr" class="op red gear" @click.stop="openSetup(tb)">{{ t('qr_code') }}</button>
+              <button v-else-if="manager" class="op red gear" data-testid="table-setup" @click.stop="openSetup(tb)">{{ t('settings') }}</button></div>
           </div>
         </div>
       </section>
@@ -229,6 +235,7 @@ async function setActive(tb: DiningTable, active: boolean) {
       <div class="sheet center">
         <div class="sheet-head row between"><h2>{{ t('table') }} {{ setup.table.name }}</h2><button class="btn link" @click="setup.table = null">✕</button></div>
         <div class="sheet-body stack">
+          <template v-if="scan">
           <div class="row top" style="gap:14px">
             <img :src="setup.qr" alt="QR" width="160" height="160" data-help="tbl-qr-img" />
             <div class="stack grow">
@@ -247,6 +254,7 @@ async function setActive(tb: DiningTable, active: boolean) {
             <div class="small">{{ t('pair_hint', { url: ipadUrl }) }}</div>
           </div>
           <button data-help="tbl-pair" class="btn" data-test="pair-tablet" @click="pairTablet">{{ t('pair_tablet') }}</button>
+          </template>
           <div class="row" v-if="manager" style="gap:8px">
             <button class="btn small" data-test="edit-table" @click="startEdit(setup.table); setup.table = null">{{ t('dd.edit_table') }}</button>
             <button class="btn small" :disabled="!!setup.table.session && setup.table.active" @click="setActive(setup.table, !setup.table.active)">{{ setup.table.active ? t('disable') : t('enable') }}</button>

@@ -4,6 +4,7 @@
 // which look it has. Kept in the browser (localStorage) with its ETag, so the
 // helper answers at once and offline; asked again once in a while.
 import { has, shown, t } from '../i18n'
+import { featureOff } from '../features'
 import type { Reachable } from './reach'
 import type { Holiday, Limits, Tip } from './idle'
 
@@ -143,4 +144,10 @@ export function stepWords(cat: Catalog | null, s: Step): string {
   return x.replace('{b}', b)
 }
 // where an entry is, by the side menu: 商品管理 › 选项模板
-export const pathOf = (cat: Catalog | null, e: Entry) => (e.nav ?? []).map(k => named(cat, k)).filter((x, i, a) => a.indexOf(x) === i)
+export const pathOf = (cat: Catalog | null, e: Entry) => navOf(e).map(k => named(cat, k)).filter((x, i, a) => a.indexOf(x) === i)
+// the dine-in desk without 堂食下单 (docs/MERCHANT_FEATURES_DESIGN.md §22.2) has
+// no menu item of its own: it is opened from 桌台
+const DESK = '/merchant/order/dine'
+const deskMoved = (page?: string) => page === DESK && featureOff('dine_orders')
+export const navOf = (e: Entry) => deskMoved(e.page) ? ['tables'] : e.nav ?? []
+export const menuPage = (page: string) => deskMoved(page) ? '/merchant/tables' : page

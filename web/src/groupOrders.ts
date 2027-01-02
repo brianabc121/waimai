@@ -115,6 +115,7 @@ export function gorderError(e: unknown, cur?: string): string {
     if (s !== key) return s
     if (e.code === 'ITEM_UNAVAILABLE') return t('unavailable')
     if (e.code === 'STORE_CLOSED') return t('closed')
+    if (e.code === 'ONLINE_OFF') return t('sf.look_only')
   }
   return ownError(e)
 }

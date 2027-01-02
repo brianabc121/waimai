@@ -15,6 +15,7 @@ import { blocks, hasChoices, rule, tagRule } from '../notes'
 
 const props = defineProps<{
   item: Item; currency: string; canOrder: boolean; qty: number
+  look?: boolean // the store takes no orders online
   slug?: string; brand?: number; store?: string // the store and brand the product is shown as
   chat?: string // where "contact the store" leads, when chat is set up
 }>()
@@ -122,6 +123,7 @@ onBeforeUnmount(() => {
         <div class="foot">
           <div class="fprice"><span class="price">{{ money(item.price, currency) }}</span></div>
           <span v-if="!canOrder" class="tag">{{ t('sold_out') }}</span>
+          <span v-else-if="look" class="small muted" data-testid="dish-look-only">{{ t('sf.look_only') }}</span>
           <button v-else-if="hasChoices(item)" class="btn primary" data-testid="dish-choose" @click="emit('add')">
             {{ t('choose') }}<span v-if="qty"> · {{ qty }}</span></button>
           <span v-else-if="qty" class="stepper">

@@ -50,6 +50,7 @@ extend({
   'ao.m.round_tags': ['整轮要求（后厨看得到）', 'For the whole batch (the kitchen sees it)'],
   'ao.err.ADDON_CLOSED': ['这张单已经出店，不能再加单', 'This order has left the store; no more items can be added'],
   'ao.err.QUOTE_CHANGED': ['金额变了，请看一下新金额再确认', 'The amount changed: check it and confirm again'],
+  'ao.err.ONLINE_OFF': ['本店不接网上下单，要加商品请联系店家', 'No online orders here: contact the store to add to it'],
   'ao.err.ADDON_PENDING': ['上一次加的商品商家还没确认', 'The store has not answered your last add-on yet'],
   'ao.err.ADDON_LIMIT': ['这张单不能再加单了', 'This order cannot take more add-ons'],
   'ao.err.ADDON_DECIDED': ['这次加单已经处理过或已失效', 'This add-on was already answered or has expired'],

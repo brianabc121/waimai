@@ -37,6 +37,7 @@ export interface Branch {
   country_code: string; country: string; province: string; city: string; district: string; postal_code: string
   // a place for neighbours to meet for second-hand sales (docs/SECONDHAND_JOBS_DESIGN.md §6.5)
   meet_spot?: boolean
+  online_off?: boolean // 客户端下单 off: customers look, and order with the staff (docs/MERCHANT_FEATURES_DESIGN.md §22.4)
 }
 export interface Station { id: number; name: string; name_en: string; active: boolean; sort: number; item_count: number; open_tasks: number }
 export type LatLngPair = [number, number]

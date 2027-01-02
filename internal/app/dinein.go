@@ -23,7 +23,9 @@ import (
 
 var (
 	ErrSessionClosed = Err(http.StatusConflict, "TABLE_SESSION_CLOSED", "this table has been closed, please scan the code again")
-	errTableNotOpen  = Err(http.StatusConflict, "TABLE_NOT_OPEN", "this table is not open yet, please ask the staff")
+	// 扫码下单 off (docs/MERCHANT_FEATURES_DESIGN.md §22.2): the guests ask the staff
+	errScanOff      = Err(http.StatusConflict, "SCAN_OFF", "this store takes orders at the table from its staff, not by scanning")
+	errTableNotOpen = Err(http.StatusConflict, "TABLE_NOT_OPEN", "this table is not open yet, please ask the staff")
 )
 
 const (
@@ -367,6 +369,15 @@ func (a *App) openTableTx(ctx context.Context, tx pgx.Tx, tableID int64, guests 
 		if b.Suspended {
 			return errStoreClosed
 		}
+		// nobody could order at it: neither the staff (堂食下单) nor the guests
+		// (扫码下单), docs/MERCHANT_FEATURES_DESIGN.md §22.2
+		var orders bool
+		if err := tx.QueryRow(ctx, `SELECT feature_on($1, 'dine_orders') OR feature_on($1, 'scan_orders')`, branchID).Scan(&orders); err != nil {
+			return err
+		}
+		if !orders {
+			return ErrFeatureOff("dine_orders")
+		}
 		// no new table while the merchant can only look for its fees (FW13)
 		if err := feeLockedStore(ctx, tx, b); err != nil {
 			return err
@@ -579,6 +590,15 @@ func (a *App) AddBatch(ctx context.Context, sessionID int64, source, idemKey str
 		// Guests order at the table once the store is open (docs/MERCHANT_SIGNUP_DESIGN.md §6.1).
 		if source != "staff" && b.Preparing {
 			return errOpeningSoon
+		}
+		if source != "staff" {
+			var scan bool
+			if err := tx.QueryRow(ctx, `SELECT feature_on($1, 'scan_orders')`, b.ID).Scan(&scan); err != nil {
+				return err
+			}
+			if !scan {
+				return errScanOff
+			}
 		}
 		lines, subtotal, err := priceLines(ctx, tx, b.ID, "dine_in", in.Items)
 		if err != nil {
@@ -1028,8 +1048,15 @@ type TableAccess struct {
 // nothing to join: staff open the table first.
 func (a *App) ExchangeTableCode(ctx context.Context, code string) (string, error) {
 	var nonce []byte
-	var preparing bool
-	err := a.DB.QueryRow(ctx, `SELECT s.token_nonce, b.opened_at IS NULL FROM dining_tables t
+	var preparing, scan bool
+	err := a.DB.QueryRow(ctx, `SELECT feature_on(branch_id, 'scan_orders') FROM dining_tables WHERE qr_token=$1 AND active`, code).Scan(&scan)
+	if err != nil && !isNoRows(err) {
+		return "", err
+	}
+	if err == nil && !scan {
+		return "", errScanOff
+	}
+	err = a.DB.QueryRow(ctx, `SELECT s.token_nonce, b.opened_at IS NULL FROM dining_tables t
 		JOIN dining_sessions s ON s.table_id = t.id AND s.status='open' JOIN branches b ON b.id = t.branch_id
 		WHERE t.qr_token=$1 AND t.active`, code).Scan(&nonce, &preparing)
 	if err == nil && preparing {
@@ -1055,10 +1082,11 @@ func (a *App) ExchangeTableCode(ctx context.Context, code string) (string, error
 func (a *App) AccessByToken(ctx context.Context, token string) (*TableAccess, error) {
 	acc := TableAccess{Mode: "qr"}
 	var status string
-	err := a.DB.QueryRow(ctx, `SELECT s.id, s.order_id, s.status, s.branch_id, b.slug, b.name, t.name
+	var scan bool
+	err := a.DB.QueryRow(ctx, `SELECT s.id, s.order_id, s.status, s.branch_id, b.slug, b.name, t.name, feature_on(s.branch_id, 'scan_orders')
 		FROM dining_sessions s JOIN dining_tables t ON t.id = s.table_id JOIN branches b ON b.id = s.branch_id
 		WHERE s.access_token_hash=$1`, hashToken(token)).
-		Scan(&acc.SessionID, &acc.OrderID, &status, &acc.BranchID, &acc.Slug, &acc.StoreName, &acc.TableName)
+		Scan(&acc.SessionID, &acc.OrderID, &status, &acc.BranchID, &acc.Slug, &acc.StoreName, &acc.TableName, &scan)
 	if isNoRows(err) {
 		return nil, ErrSessionClosed
 	} else if err != nil {
@@ -1066,6 +1094,9 @@ func (a *App) AccessByToken(ctx context.Context, token string) (*TableAccess, er
 	}
 	if status != "open" {
 		return nil, ErrSessionClosed
+	}
+	if !scan {
+		return nil, errScanOff
 	}
 	return &acc, nil
 }
@@ -1133,15 +1164,19 @@ func (a *App) RevokeDevice(ctx context.Context, branchID, deviceID int64) error 
 func (a *App) AccessByDevice(ctx context.Context, token string) (*TableAccess, error) {
 	acc := TableAccess{Mode: "ipad"}
 	var sid, oid *int64
-	err := a.DB.QueryRow(ctx, `SELECT d.branch_id, b.slug, b.name, t.name, s.id, s.order_id
+	var scan bool
+	err := a.DB.QueryRow(ctx, `SELECT d.branch_id, b.slug, b.name, t.name, s.id, s.order_id, feature_on(d.branch_id, 'scan_orders')
 		FROM table_devices d JOIN dining_tables t ON t.id = d.table_id JOIN branches b ON b.id = d.branch_id
 		LEFT JOIN dining_sessions s ON s.table_id = t.id AND s.status='open'
 		WHERE d.token_hash=$1 AND d.revoked_at IS NULL AND t.active`, hashToken(token)).
-		Scan(&acc.BranchID, &acc.Slug, &acc.StoreName, &acc.TableName, &sid, &oid)
+		Scan(&acc.BranchID, &acc.Slug, &acc.StoreName, &acc.TableName, &sid, &oid, &scan)
 	if isNoRows(err) {
 		return nil, Err(http.StatusUnauthorized, "DEVICE_NOT_PAIRED", "this tablet is not paired with a table")
 	} else if err != nil {
 		return nil, err
+	}
+	if !scan {
+		return nil, errScanOff // the tablet waits, paired as it is, till it is on again
 	}
 	if sid != nil {
 		acc.SessionID, acc.OrderID = *sid, *oid

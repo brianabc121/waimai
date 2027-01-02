@@ -65,7 +65,7 @@ const base = `/merchant/branches/${bid}`
 // ---- the basics: the menu has no page of a feature ----
 const feats = (await api('GET', base + '/features')).body
 // (what a new store starts with: the switches that only put away what every store had before, GJ28)
-const START = ['own_riders']
+const START = ['dine_orders', 'scan_orders', 'delivery_orders', 'online_orders', 'own_riders', 'staff']
 const on = feats.features.filter(f => f.on).map(f => f.key)
 expect(on.join() === START.join() && feats.on === START.length && feats.total > 20, `a new store has every other feature off: ${on}`)
 await page.locator(tid('nav-features-n'), { hasText: `${START.length}/${feats.total}` }).waitFor()

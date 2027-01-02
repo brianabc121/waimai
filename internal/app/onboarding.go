@@ -296,9 +296,14 @@ func guideSteps(b *Branch, d guideData, r onboardingRow) (steps, more []GuideSte
 // (docs/MERCHANT_FEATURES_DESIGN.md GJ14): 接下来可以做 and the guide list them
 // only once it is on. None of them is needed to open.
 var guideStepFeature = map[string]string{"theme": "decor", "platforms": "platform", "post": "posts", "group": "groups",
-	"kitchen": "kitchen_plus", "checklist": "checklists", "rider": "own_riders"}
+	"kitchen": "kitchen_plus", "checklist": "checklists", "rider": "own_riders",
+	"staff": "staff", "app": "staff"}
 
 func featureSteps(ctx context.Context, q Querier, branchID int64, more []GuideStep) ([]GuideStep, error) {
+	// one that only hires or lists homes has no 进阶功能 (GJ20): its steps stay
+	if st, err := featStoreAt(ctx, q, branchID); err != nil || st.slim {
+		return more, err
+	}
 	keys := []string{}
 	for _, s := range more {
 		if k, ok := guideStepFeature[s.Key]; ok {

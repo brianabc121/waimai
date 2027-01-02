@@ -1050,6 +1050,10 @@ func (a *App) SaveModes(ctx context.Context, branchID int64, modes []string, act
 		return nil, err
 	}
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
+		was, err := featStoreAt(ctx, tx, branchID)
+		if err != nil {
+			return err
+		}
 		tag, err := tx.Exec(ctx, `UPDATE branches SET service_modes=$2 WHERE id=$1 AND NOT service_modes && ARRAY['hire', 'homes']
 			AND deleted_at IS NULL`, branchID, clean)
 		if err != nil {
@@ -1073,6 +1077,9 @@ func (a *App) SaveModes(ctx context.Context, branchID int64, modes []string, act
 			return err
 		}
 		if err := startModes(ctx, tx, branchID, clean); err != nil {
+			return err
+		}
+		if err := a.newModeFeatures(ctx, tx, branchID, was); err != nil {
 			return err
 		}
 		if err := branchChanged(ctx, tx, branchID); err != nil {
@@ -1186,6 +1193,15 @@ func (a *App) OpenOrdering(ctx context.Context, branchID int64, modes []string, 
 		// and what the platform has new stores of its kind open with (GJ18)
 		if err := a.newStoreFeatures(ctx, tx, branchID); err != nil {
 			return err
+		}
+		// the people it has go on signing in: 员工 on, whatever new stores
+		// start with (GJ31)
+		if people, err := staffSigningIn(ctx, tx, branchID); err != nil {
+			return err
+		} else if people[0].Count > 0 {
+			if err := a.staffOn(ctx, tx, branchID, 0, "system"); err != nil {
+				return err
+			}
 		}
 		if err := branchChanged(ctx, tx, branchID); err != nil {
 			return err

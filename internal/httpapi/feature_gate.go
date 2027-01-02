@@ -20,6 +20,8 @@ var featureSegs = map[string]string{
 	// 点单和订单
 	"platform-bindings": "platform", "platform-item-maps": "platform", "platform-orders": "platform",
 	"platform-pushes": "platform", "platform-unmatched": "platform", "platforms": "platform",
+	// 外卖下单: an order staff make for a customer, and its price before
+	"staff-orders": "delivery_orders", "staff-quotes": "delivery_orders",
 	"queue":    "queue",
 	"stations": "kitchen_plus", "station-assignments": "kitchen_plus", "progress": "kitchen_plus",
 	"voids": "voids_log",
@@ -100,7 +102,7 @@ var basicSegs = []string{
 	"service-board", "service-desk", "service-estimate",
 	"service-examples", "service-locks", "service-orders", "service-records", "service-slots", "service-staff",
 	"service-staff-order", "settings", "settlements", "setup", "site", "staff",
-	"staff-levels", "staff-orders", "staff-quotes", "stickers",
+	"staff-levels", "stickers",
 	"stored", "support", "table-devices", "tables", "tips", "topups",
 	"translations", "trips", "uploads", "venues", "videos", "wallet-days", "wallet-ledger",
 	"zone-batch", "zone-mode", "zone-order", "zones",
@@ -133,6 +135,17 @@ const kitchenRoutes = "/api/v1/kitchen/"
 // 叫跑腿 and giving the bag to the courier are the basics'
 var riderOrderRoutes = []string{"assign-rider", "unassign", "undo-handoff", "redeliver", "staff-fail"}
 
+// staffOrderRoutes: what staff add for a customer to an order (外卖下单's
+// 加单) or a table (堂食下单's rounds), §22.2. A guest's round at the table
+// (扫码下单, app.AddBatch) and a customer's own 加单 are theirs, not these
+var staffOrderRoutes = map[string]string{
+	"/api/v1/merchant/orders/:id/append":          "delivery_orders",
+	"/api/v1/merchant/orders/:id/append/quote":    "delivery_orders",
+	"/api/v1/merchant/table-sessions/:id/batches": "dine_orders",
+	// a table's own tablet is for the guests to order on
+	"/api/v1/merchant/tables/:id/devices": "scan_orders",
+}
+
 // routeFeature is the feature whose pages make the writes of a route, ""
 // for the basics.
 func routeFeature(method, route string) string {
@@ -141,6 +154,9 @@ func routeFeature(method, route string) string {
 	}
 	if strings.HasPrefix(route, kitchenRoutes) || route == "/api/v1/merchant/orders/:id/back-to-kitchen" {
 		return "kitchen"
+	}
+	if key := staffOrderRoutes[route]; key != "" {
+		return key
 	}
 	if rest, ok := strings.CutPrefix(route, "/api/v1/merchant/orders/:id/"); ok && slices.Contains(riderOrderRoutes, rest) {
 		return "own_riders"

@@ -79,7 +79,7 @@ func TestHQFeatures(t *testing.T) {
 		}
 	}
 	want := func(stock string) []string {
-		return []string{"f.queue set ", "f.scheduled set ", "f.handoff_check set ", stock, "f.members skipped needed", "f.stored set "}
+		return []string{stock, "f.queue set ", "f.scheduled set ", "f.handoff_check set ", "f.members skipped needed", "f.stored set "}
 	}
 	if !slices.Equal(got[makati], want("f.stock same ")) || !slices.Equal(got[bgc], want("f.stock skipped in_use")) ||
 		plan.Stores != 2 || plan.Changed != 8 {
@@ -130,7 +130,7 @@ func TestHQFeatures(t *testing.T) {
 	for _, r := range p.Rows {
 		rows[r.Key] = r
 	}
-	if r := rows["f.stock"]; r.Group != "stock" || r.Mode != "lock" || len(r.Skipped) != 1 || r.Skipped[0].BranchID != bgc ||
+	if r := rows["f.stock"]; r.Group != "main" || r.Mode != "lock" || len(r.Skipped) != 1 || r.Skipped[0].BranchID != bgc ||
 		r.Skipped[0].Check == nil || r.Skipped[0].Check.Blocks[0].Items[0] != "PD-0108" {
 		t.Fatalf("the stock row: %+v", r)
 	}
@@ -164,8 +164,8 @@ func TestHQFeatures(t *testing.T) {
 	noErr(t, err)
 	f, err := a.FeaturesOf(ctx, opened.BranchID)
 	noErr(t, err)
-	// 配送 opens with a new store that delivers (§22.3)
-	if f.On != 2 || !featureState(t, f, "scheduled").On || !featureState(t, f, "own_riders").On || !featureState(t, f, "queue").Locked {
+	// 堂食、扫码、外卖下单 and 配送、客户端下单、员工 open with a new store that sells goods and delivers (§22.2–§22.5)
+	if f.On != 7 || !featureState(t, f, "scheduled").On || !featureState(t, f, "own_riders").On || !featureState(t, f, "delivery_orders").On || !featureState(t, f, "dine_orders").On || !featureState(t, f, "scan_orders").On || !featureState(t, f, "queue").Locked {
 		ons := []string{}
 		for _, x := range f.Features {
 			if x.On {

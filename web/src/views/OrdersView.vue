@@ -1018,7 +1018,7 @@ const detailActions = ref<HTMLDetailsElement | null>(null)
 // the order whose log is up (OrderLogSheet, from 更多)
 const logFor = ref(0)
 const detailOptions = computed(() => !!selected.value && (can('order.view') || canCancel(selected.value) ||
-  canRecordPay(selected.value) || canAdjust(selected.value) || canChangeWay(selected.value) || canSpendCredit(selected.value) || canAssign(selected.value) || canUnassign(selected.value) || (canAdd(selected.value) && !!selected.value.addon?.open) ||
+  canRecordPay(selected.value) || canAdjust(selected.value) || canChangeWay(selected.value) || canSpendCredit(selected.value) || canAssign(selected.value) || canUnassign(selected.value) || (canAdd(selected.value) && !!selected.value.addon?.open && featureOn('delivery_orders')) ||
   (can('table.use') && !!tableSteps(selected.value).length) || canCancelTable(selected.value) ||
   (can('order.handle') && !!(finishStep(selected.value) || deleteStep(selected.value)))))
 // ---- the order details (docs/mockups/order-detail-screens) ----
@@ -1162,7 +1162,7 @@ const guideCard = computed(() => {
         <div class="row wrap orders-actions">
           <label data-help="ord-sound" class="check"><input type="checkbox" :checked="sound" @change="toggleSound" />{{ t('new_order_sound') }}</label>
           <router-link v-if="storeShows('/merchant/dispatch')" class="btn small" to="/merchant/dispatch" data-testid="to-dispatch">{{ t('dsp.nav') }} ›</router-link>
-          <router-link v-if="can('order.manual')" class="btn primary small" to="/merchant/order/delivery" data-testid="manual-order-new">{{ t('pos.new_delivery') }}</router-link>
+          <router-link v-if="can('order.manual') && featureOn('delivery_orders')" class="btn primary small" to="/merchant/order/delivery" data-testid="manual-order-new">{{ t('pos.new_delivery') }}</router-link>
         </div>
       </header>
       <!-- failed deliveries nobody has dealt with (docs/DELIVERY_FAIL_DESIGN.md §4.3) -->
@@ -1720,7 +1720,7 @@ const guideCard = computed(() => {
                 (selected.credit_paid ?? 0) > 0 ? t('bf.d.more', { s: money(selected.totals.total - (selected.credit_paid ?? 0), selected.currency) }) : t('sc.s.btn') }}</button>
               <button v-if="canSwapRider(selected) && can('order.handle')" type="button" class="btn link small" data-help="ord-swap" :disabled="quickBusy" data-testid="quick-rider" @click="changeRider(selected)">{{ t('oq.rider') }}</button>
               <button v-if="finishStep(selected) && can('order.handle')" type="button" class="btn link small" data-help="ord-finish" :disabled="quickBusy" data-testid="quick-finish" @click="finishOrder(selected)">{{ t('oq.finish') }}</button>
-              <router-link data-help="ord-addon" v-if="canAdd(selected) && selected.addon?.open" class="btn link small" data-testid="addon-new" :to="{ path: '/merchant/order/delivery', query: { append: selected.id } }"
+              <router-link data-help="ord-addon" v-if="canAdd(selected) && selected.addon?.open && featureOn('delivery_orders')" class="btn link small" data-testid="addon-new" :to="{ path: '/merchant/order/delivery', query: { append: selected.id } }"
                 :title="t(selected.addon.repack ? 'ao.repack' : selected.platform?.pickup === 'rider' ? 'po.o.until_rider' : selected.service_type === 'pickup' ? 'ao.until_pickup' : 'ao.until_delivery')">{{ t('ao.btn') }}</router-link>
               <span v-if="notPackedYet(selected)" class="detail-later" data-testid="assign-after-pack">{{ t('assign_rider') }}<small>{{ t(featureOn('kitchen') ? 'dsp.after_pack' : 'gj.k.after_made') }}</small></span>
               <span v-if="courierFirst(selected)" class="detail-later" data-testid="assign-courier-first">{{ t('assign_rider') }}<small>{{ t('dsp.cr.not_pick') }}</small></span>

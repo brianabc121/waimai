@@ -53,6 +53,7 @@ extend({
   // the mall's own rule, each reason it leaves a store out (review 5b80f72 B28b-9)
   'adm.st_unlicensed': ['平台要求的证件还没审核', 'A licence the platform asks for is not checked'],
   'adm.st_no_service': ['外卖和自取都关了', 'Neither delivery nor pickup'],
+  'adm.st_online_off': ['商家关了客户端下单', 'Online orders turned off by the store'],
   'adm.st_no_card': ['没有在商城展示的外卖品牌', 'No delivery brand shown in the mall'],
   'ad.title': ['平台管理后台', 'Platform admin'], 'ad.product': ['外卖点餐系统', 'Waimai'],
   'ad.g_monitor': ['监控', 'Monitoring'], 'ad.g_merchants': ['商家', 'Merchants'], 'ad.g_system': ['系统', 'System'],

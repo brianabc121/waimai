@@ -157,6 +157,30 @@ func featureClosed(ctx context.Context, q Querier, key string) (bool, error) {
 // open with (GJ18), with what those need (GJ23); the store begins basic
 // (features_basic). Features the platform keeps from stores are left off.
 func (a *App) newStoreFeatures(ctx context.Context, tx pgx.Tx, branchID int64) error {
+	return a.defaultFeatures(ctx, tx, branchID, func(featureDef) bool { return true })
+}
+
+// newModeFeatures does the same for a store that begins to sell in a way it
+// did not (a salon that takes deliveries on, §22.4): what applied to it
+// before stays as it is, and so does what it was switched once.
+func (a *App) newModeFeatures(ctx context.Context, tx pgx.Tx, branchID int64, was featStore) error {
+	var basic bool
+	if err := tx.QueryRow(ctx, `SELECT features_basic FROM branches WHERE id=$1`, branchID).Scan(&basic); err != nil || !basic {
+		return err // the others have them on anyway
+	}
+	set := map[string]bool{}
+	if err := rowsEach(ctx, tx, `SELECT feature FROM branch_features WHERE branch_id=$1`, []any{branchID}, func(r pgx.Rows) error {
+		var k string
+		err := r.Scan(&k)
+		set[k] = true
+		return err
+	}); err != nil {
+		return err
+	}
+	return a.defaultFeatures(ctx, tx, branchID, func(d featureDef) bool { return !was.has(d) && !set[d.Key] })
+}
+
+func (a *App) defaultFeatures(ctx context.Context, tx pgx.Tx, branchID int64, which func(featureDef) bool) error {
 	st, err := featStoreAt(ctx, tx, branchID)
 	if err != nil || st.slim {
 		return err
@@ -169,7 +193,7 @@ func (a *App) newStoreFeatures(ctx context.Context, tx pgx.Tx, branchID int64) e
 	kinds := kindsOf(st)
 	for _, d := range featureCatalog {
 		p, ok := rows[d.Key]
-		if !ok || p.closed || slices.Contains(bars.gone, d.Key) || !st.has(d) ||
+		if !ok || p.closed || slices.Contains(bars.gone, d.Key) || !st.has(d) || !which(d) ||
 			!slices.ContainsFunc(p.newFor, func(k string) bool { return slices.Contains(kinds, k) }) {
 			continue
 		}
