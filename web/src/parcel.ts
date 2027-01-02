@@ -53,14 +53,17 @@ export interface ParcelRuleSet { ban: ParcelRuleItem[]; limit: ParcelRuleItem[];
 export interface ParcelRule { id: number; country_code: string; kind: 'ban' | 'limit'; goods: string; name: string; name_en: string; note: string; note_en: string; sort: number; active: boolean }
 export interface StoreParcelRule { id: number; name: string; note: string; sort: number }
 export interface ShipPoint { name: string; address: string; hours: string; distance_m: number | null }
-export interface ShipOffer {
+// with the whole estimate (LineQuote): the price and how the box was counted, as on the store's own page
+export interface ShipOffer extends LineQuote {
   slug: string; store: string; logo: string; currency: string; rating: number; reviews: number; checked: boolean; new: boolean; shipped_90: number
-  line: ParcelLine; charge_g: number; cc?: number; freight: number; fixed: number; total: number; too_big?: boolean
+  line: ParcelLine
   // from: a line by volume and no size given: total is the line's least, not an estimate of this parcel
   from?: boolean
   door: { fee_from: number } | null; covers?: boolean; point: ShipPoint | null
 }
-export interface ShipList { country: string; offers: ShipOffer[]; rules: ParcelRuleSet; assumed: boolean; countries: { code: string; stores: number }[] }
+// modes: what each way of sending offers, before one is picked; price: the least any of its lines costs, none when nothing can be estimated
+export interface ShipMode { mode: string; lines: number; days_min: number; days_max: number; price?: number; currency?: string }
+export interface ShipList extends QuotedBox { country: string; offers: ShipOffer[]; rules: ParcelRuleSet; modes: ShipMode[]; countries: { code: string; stores: number }[] }
 export interface ParcelExtra { id: number; name: string; name_en: string; price: number; per: 'order' | 'box' | 'parcel'; line_ids: number[]; active: boolean; sort: number }
 export interface ParcelPoint { id: number; name: string; address: string; lat: number | null; lng: number | null; hours: string; phone: string; phone_ext?: string; keep_days: number; active: boolean; sort: number }
 
@@ -90,9 +93,12 @@ export interface ParcelMine { store: ParcelStoreInfo; parcels: ParcelView[] }
 // no photos: the outside of a parcel mostly shows its label (SEC-4)
 export interface UnknownParcel { id: number; stored_at: string; courier: string; last4: string; weight_g: number; claimed: boolean }
 // a store's lines priced for a parcel the customer describes on its page (GET /stores/:slug/parcel/quote)
-export interface LineQuote { line_id: number; charge_g: number; cc?: number; box_cc?: number; freight: number; fixed: number; total: number; too_big?: boolean }
-// sized: the customer gave the three sides (without them a line by volume has no estimate of the parcel)
-export interface StoreQuote { assumed: boolean; sized: boolean; quotes: LineQuote[] }
+// volume_g: the box's volume weight on the line; by: which of the two weights counts ("volume", "weight"); least: the line's least raised it
+export interface LineQuote { line_id: number; charge_g: number; cc?: number; box_cc?: number; volume_g?: number; by?: string; least?: boolean
+  freight: number; fixed: number; total: number; too_big?: boolean }
+// sized: the customer gave the three sides (without them a line by volume has no estimate of the parcel); weight_g, l, w, h, cc: the box as priced
+export interface QuotedBox { assumed: boolean; sized: boolean; weight_g: number; l?: number; w?: number; h?: number; cc?: number }
+export interface StoreQuote extends QuotedBox { quotes: LineQuote[] }
 export interface ParcelEstimate { line_id: number; charge_g: number; freight: number; surcharge: number; fixed: number; storage: number; total: number; takes: boolean; problem?: string }
 export interface ParcelStoreBrief { slug: string; name: string; mark: string; counts: Record<string, number>; shipments: number }
 export interface ForecastInput { tracking: string; courier: string; goods: string; qty: number; goods_type: string; value_cny: number; note: string; want_photo: boolean }
@@ -222,16 +228,41 @@ function trackNote(node: string, note: string): string {
 
 // statsText is a line's real times: "中位 8 天 · 准时 92%", or "新线路" under 20 shipments
 export const statsText = (s: LineStats | undefined) => s?.median != null ? t('jy.st.median', { n: Math.round(s.median * 10) / 10, pct: s.on_time ?? 0 }) : t('jy.st.new')
-// nextText: "周二出发，周一 18:00（北京时间）前付款": on the warehouse's clock, as the server wrote it
-export function nextText(d: Departure | undefined): string {
-  if (!d) return ''
-  const wd = (ymd: string) => t('jy.wd.' + new Date(ymd.slice(0, 10) + 'T00:00:00Z').getUTCDay())
-  const clock = d.pay_by.slice(11, 16), beijing = d.pay_by.endsWith('+08:00')
-  return t('jy.st.next', { on: wd(d.on), by: `${wd(d.pay_by)} ${clock}${beijing ? t('jy.st.beijing') : ''}` })
+// departDay, payBy: the day a departure leaves and the time to pay by, on the
+// warehouse's clock as the server wrote it; whose clock that is, is said
+// only to a reader whose own shows another time (docs/MALL_LISTS_DESIGN.md §4.3)
+const weekdayOf = (ymd: string) => t('jy.wd.' + new Date(ymd.slice(0, 10) + 'T00:00:00Z').getUTCDay())
+export const departDay = (d: Departure) => weekdayOf(d.on)
+export function payBy(d: Departure): string {
+  const zone = /([+-])(\d\d):(\d\d)$/.exec(d.pay_by)
+  const there = zone ? (zone[1] === '-' ? -1 : 1) * (Number(zone[2]) * 60 + Number(zone[3])) : 0
+  const same = -new Date(d.pay_by).getTimezoneOffset() === there
+  return `${weekdayOf(d.pay_by)} ${d.pay_by.slice(11, 16)}${same ? '' : there === 480 ? t('jy.st.beijing') : ` (UTC${zone?.[0] ?? ''})`}`
 }
+// paid: a text with such a time in it; after a full-width bracket there is no space ("周一 18:00（北京时间）前付款")
+export const paid = (key: string, args: Record<string, string>) => t(key, args).replace('） ', '）')
+// nextText: "周二出发，周一 18:00 前付款"
+export const nextText = (d: Departure | undefined): string => d ? paid('jy.st.next', { on: departDay(d), by: payBy(d) }) : ''
 // tierText: "≤10 kg ₱95/kg · ≤30 kg ₱85/kg · >30 kg ₱75/kg"
 export const tierText = (tiers: Tier[], m: (v: number) => string) =>
   tiers.map((x, i) => `${x.upto_g ? '≤' + kg(x.upto_g) : '>' + kg(tiers[i - 1]?.upto_g ?? 0)} ${m(x.per_kg)}/kg`).join(' · ')
+// planHead is a line's price list in one go: the first weight, the cheapest tier, or by volume
+export function planHead(p: LinePlan, m: (v: number) => string): string {
+  if (p.calc === 'first_extra') return t('jy.h.first', { price: m(p.first_price), kg: kg(p.first_g) })
+  if (p.calc === 'tiers') return t('jy.h.per_kg_from', { price: m(Math.min(...p.tiers.map(x => x.per_kg))) })
+  return `${m(p.cbm_price)}/m³`
+}
+// planText is the whole price list in a line, for a computer's table
+export function planText(p: LinePlan, m: (v: number) => string): string {
+  const out = [planHead(p, m)]
+  if (p.calc === 'first_extra') out.push(t('jy.h.extra', { kg: kg(p.extra_g), price: m(p.extra_price) }))
+  else if (p.calc === 'tiers') {
+    out.length = 0
+    if (p.min_g) out.push(t('jy.h.min', { kg: kg(p.min_g) }))
+    out.push(tierText(p.tiers, m))
+  } else if (p.min_cc) out.push(t('jy.h.min', { kg: cbm(p.min_cc) }))
+  return out.join(' · ')
+}
 // refLabel: a reference price's box, "2 kg" or "0.5 m³"
 export const refLabel = (r: LineRef) => r.cc ? cbm(r.cc) : kg(r.g)
 export const ruleName = (r: ParcelRuleItem) => pick(r.name, r.name_en || r.name)

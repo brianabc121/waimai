@@ -109,7 +109,8 @@ for (let i = 0; i < 2; i++) {
   await owner.waitForSelector(tid('post-compose'), { timeout: 5000 })
 }
 await owner.unrouteAll({ behavior: 'ignoreErrors' })
-await owner.click(tid('video-drop'))
+// (taken off the card at once, told to the server after: leaving before it knows, the next one finds this one still on its way)
+await Promise.all([owner.waitForResponse(x => x.request().method() === 'DELETE' && /\/videos\/\d+$/.test(x.url())), owner.click(tid('video-drop'))])
 step('the bar at the bottom opens the writing again after it was closed (F22-31)')
 
 // a cover of one's own: its upload fails, it is said, and tried again

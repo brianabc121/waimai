@@ -669,6 +669,10 @@ func (m *orderMoney) withExtra(extra []QuoteLine) []moneyLine {
 // another area (docs/ORDER_EDIT_DESIGN.md GZ1, GZ9).
 func saveMoney(ctx context.Context, tx pgx.Tx, b *Branch, orderID int64, p *priced, manifest bool) error {
 	t := p.Totals
+	// what a friend paid, or is paying, is all it comes to (DF10)
+	if err := payAskKeeps(ctx, tx, orderID, t.Total); err != nil {
+		return err
+	}
 	var promoID *int64
 	if p.Promo != nil && t.PromotionDiscount > 0 && p.Promo.Kind != KindPlatformMerchantPromo {
 		promoID = &p.Promo.ID

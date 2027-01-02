@@ -77,9 +77,16 @@ const gf = reactive({ on: false, kind: 'store_free' as GroupGift['kind'], value:
 // A gift saved with a value of 0 is free delivery (store_delivery, 0): it
 // reads 0, not the 20 an unset gift starts with (review 5b80f72 F10b-3: it
 // came back as 20, and the next save made it "20 off the delivery fee").
-async function loadGift() {
+// The form is there once its brand's gift is read, and what is typed in it
+// stays: shown before, a slow answer put it back to the gift as saved, and
+// 保存 wrote that, or the form's own first numbers over the brand's gift.
+const giftOf = ref<number | null>(null)
+async function loadGift(saved = false) {
+  const b = brand.value
   try {
-    const g = gift.value = await groupGift(bid, brand.value)
+    const g = await groupGift(bid, b)
+    if (b !== brand.value || (giftOf.value === b && !saved)) return
+    gift.value = g; giftOf.value = b
     Object.assign(gf, { on: g.on, kind: g.kind || 'store_free', value: g.kind ? toMajor(g.value) : 20, threshold: toMajor(g.threshold), days: g.valid_days || 7, total: g.total ?? '' })
   } catch (e) { error.value = groupError(e) }
 }
@@ -89,7 +96,7 @@ async function saveGift() {
     await saveGroupGift(bid, { brand_id: brand.value, on: gf.on, kind: gf.kind, value: toMinor(gf.value), threshold: gf.kind === 'store_free' ? 0 : toMinor(gf.threshold),
       valid_days: Number(gf.days), total: gf.total === '' ? null : Number(gf.total) })
     note.value = t('grpd.pk.gift_saved')
-    await loadGift()
+    await loadGift(true)
   } catch (e) { error.value = groupError(e) }
 }
 
@@ -173,7 +180,8 @@ const statePill: Record<string, string> = { ok: 'ok', early: 'info', gone: 'warn
 
     <div class="gpk-cols">
       <!-- the joining gift -->
-      <form v-if="tab === 'gift'" class="ox-panel gpk-form" data-testid="gpk-gift" @submit.prevent="saveGift">
+      <div v-if="tab === 'gift' && giftOf !== brand" class="ox-panel muted">{{ error ? '' : t('loading') }}</div>
+      <form v-else-if="tab === 'gift'" class="ox-panel gpk-form" data-testid="gpk-gift" @submit.prevent="saveGift">
         <label class="chk"><input v-model="gf.on" type="checkbox" data-testid="gpk-gift-on" /> <b>{{ t('grpd.pk.gift_on') }}</b></label>
         <p class="small muted">{{ t('grpd.pk.gift_h') }}</p>
         <div class="pkf">

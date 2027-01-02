@@ -46,9 +46,7 @@ const (
 // posts are the topic "store", and "deal" too when they carry offers.
 var customerTopics = []string{"show", "ask", "new", "deal"}
 
-// "run" (拼单) is the posts of group orders that still take people
-// (docs/MERCHANT_GROUP_ORDER_DESIGN.md GC9).
-var plazaTopics = []string{"", "video", "show", "ask", "new", "deal", "store", "run"}
+var plazaTopics = []string{"", "video", "show", "ask", "new", "deal", "store"}
 
 // plazaStoreSQL is a store (b) shown in a city of the plaza and counted in it.
 const plazaStoreSQL = `b.deleted_at IS NULL AND b.opened_at IS NOT NULL AND b.mall_listed AND NOT b.mall_hidden
@@ -287,9 +285,34 @@ type PlazaCity struct {
 	// Places: the cities of the addresses merged into it, when more than one
 	// ("含 Makati、Pasay 等 12 个市", found by any of them; §5.5)
 	Places []string `json:"places,omitempty"`
+	// Spots: the cities of the addresses its stores are in, the busiest first:
+	// what the customers' picker lists under the province (§14.4)
+	Spots []PlazaSpot `json:"spots,omitempty"`
 	// Center: its middle, where the map of a new address goes when the city is
 	// chosen there (docs/ADDRESS_PICK_DESIGN.md 5.5)
 	Center *LatLng `json:"center,omitempty"`
+}
+
+// PlazaSpot is a city of the addresses in a city of the plaza (§14.4).
+type PlazaSpot struct {
+	// Province is as the addresses have it, "" where they have none (Singapore)
+	Province string `json:"province"`
+	// City is as the addresses have it: with Province, which one it is
+	City string `json:"city"`
+	// Name is what the customer reads: the plaza's own name in their language
+	// where the two are the same place, else City
+	Name   string `json:"name"`
+	Stores int    `json:"stores"`
+}
+
+// spotName is what a city of the addresses in this one is called in a
+// language: the plaza's own name when it is the only one or has the same
+// name, so "马卡蒂" stays so; the others are as the addresses write them.
+func (p *plazaInfo) spotName(city string, only bool, lang string) string {
+	if only || strings.EqualFold(city, p.Name) || strings.EqualFold(city, p.Names["en"]) {
+		return p.nameIn(lang)
+	}
+	return city
 }
 
 func (p *plazaInfo) city(r CommunityRules, lang string) PlazaCity {
@@ -358,8 +381,10 @@ type PlazaCityList struct {
 	Countries []PlazaCountry `json:"countries"`
 	Current   *PlazaCity     `json:"current"`
 	// By: how the city was found: position, order, last, or "" (choose one)
-	By     string `json:"by"`
-	Paused bool   `json:"paused,omitempty"`
+	By string `json:"by"`
+	// Here: the city of the addresses the customer is in, when their position says it
+	Here   *PlazaSpot `json:"here,omitempty"`
+	Paused bool       `json:"paused,omitempty"`
 }
 
 // PlazaCities lists the cities with stores, by country (§10.3), and finds
@@ -386,6 +411,16 @@ func (a *App) PlazaCities(ctx context.Context, customerID int64, at *LatLng, lan
 	if err != nil {
 		return nil, err
 	}
+	spots, err := plazaSpots(ctx, a.DB)
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range all {
+		for i := range spots[p.ID] {
+			s := &spots[p.ID][i]
+			s.Name = p.spotName(s.City, len(spots[p.ID]) == 1, lang)
+		}
+	}
 	byID := map[int64]*plazaInfo{}
 	for _, p := range all {
 		byID[p.ID] = p
@@ -397,18 +432,44 @@ func (a *App) PlazaCities(ctx context.Context, customerID int64, at *LatLng, lan
 		}
 		c := &out.Countries[len(out.Countries)-1]
 		x := p.city(rules, lang)
-		x.Places = places[p.ID]
+		x.Places, x.Spots = places[p.ID], spots[p.ID]
 		c.Cities = append(c.Cities, x)
 	}
-	id, by, err := a.customerPlaza(ctx, a.DB, customerID, at)
+	id, by, here, err := a.customerSpot(ctx, a.DB, customerID, at)
 	if err != nil {
 		return nil, err
 	}
 	if p := byID[id]; p != nil && p.Mode != "closed" {
 		c := p.city(rules, lang)
+		c.Spots = spots[id]
 		out.Current, out.By = &c, by
+		if i := slices.IndexFunc(c.Spots, func(s PlazaSpot) bool { return s.Province == here.Province && s.City == here.City }); by == "position" && i >= 0 {
+			out.Here = &c.Spots[i]
+		}
 	}
 	return out, nil
+}
+
+// plazaSpots are the cities of the addresses with stores customers see, by
+// city of the plaza, the busiest first (§14.4): their stores add up to the
+// plaza's. Name is the caller's to fill.
+func plazaSpots(ctx context.Context, q Querier) (map[int64][]PlazaSpot, error) {
+	rows, err := q.Query(ctx, `SELECT pc.plaza_id, pc.province, pc.city, count(*) FROM branches b JOIN `+plazaCityOf+`
+		WHERE `+plazaStoreSQL+` GROUP BY 1, 2, 3 ORDER BY 1, 4 DESC, 3, 2`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64][]PlazaSpot{}
+	for rows.Next() {
+		var id int64
+		var s PlazaSpot
+		if err := rows.Scan(&id, &s.Province, &s.City, &s.Stores); err != nil {
+			return nil, err
+		}
+		out[id] = append(out[id], s)
+	}
+	return out, rows.Err()
 }
 
 // plazaPlaces are the cities of the addresses with a store of each city
@@ -435,38 +496,46 @@ func plazaPlaces(ctx context.Context, q Querier) (map[int64][]string, error) {
 
 // customerPlaza finds the city a customer is in (§10.3).
 func (a *App) customerPlaza(ctx context.Context, q Querier, customerID int64, at *LatLng) (int64, string, error) {
+	id, by, _, err := a.customerSpot(ctx, q, customerID, at)
+	return id, by, err
+}
+
+// customerSpot is customerPlaza with the city of the addresses they are in:
+// the nearest store's, told by their position alone.
+func (a *App) customerSpot(ctx context.Context, q Querier, customerID int64, at *LatLng) (int64, string, PlazaSpot, error) {
+	var here PlazaSpot
 	if at != nil && validLatLng(*at) {
 		reach := plazaNearKm / 111.32
 		lngReach := reach / math.Max(0.2, math.Cos(at[0]*math.Pi/180))
 		var id int64
-		err := q.QueryRow(ctx, `SELECT pc.plaza_id FROM branches b JOIN `+plazaCityOf+`
+		err := q.QueryRow(ctx, `SELECT pc.plaza_id, pc.province, pc.city FROM branches b JOIN `+plazaCityOf+`
 			WHERE `+plazaStoreSQL+` AND b.lat BETWEEN $1 AND $2 AND b.lng BETWEEN $3 AND $4
 			ORDER BY power(b.lat - $5, 2) + power((b.lng - $6) * $7, 2), b.id LIMIT 1`,
-			at[0]-reach, at[0]+reach, at[1]-lngReach, at[1]+lngReach, at[0], at[1], math.Cos(at[0]*math.Pi/180)).Scan(&id)
+			at[0]-reach, at[0]+reach, at[1]-lngReach, at[1]+lngReach, at[0], at[1], math.Cos(at[0]*math.Pi/180)).Scan(&id, &here.Province, &here.City)
 		if err == nil {
-			return id, "position", nil
+			return id, "position", here, nil
 		}
 		if !isNoRows(err) {
-			return 0, "", err
+			return 0, "", here, err
 		}
 	}
 	if customerID == 0 {
-		return 0, "", nil
+		return 0, "", here, nil
 	}
 	var id int64
 	err := q.QueryRow(ctx, `SELECT pc.plaza_id FROM orders o JOIN branches b ON b.id = o.branch_id JOIN `+plazaCityOf+`
 		WHERE o.customer_id=$1 ORDER BY o.created_at DESC LIMIT 1`, customerID).Scan(&id)
 	if err == nil {
-		return id, "order", nil
+		return id, "order", here, nil
 	}
 	if !isNoRows(err) {
-		return 0, "", err
+		return 0, "", here, err
 	}
 	err = q.QueryRow(ctx, `SELECT plaza_id FROM community_profiles WHERE customer_id=$1 AND plaza_id IS NOT NULL`, customerID).Scan(&id)
 	if isNoRows(err) {
-		return 0, "", nil
+		return 0, "", here, nil
 	}
-	return id, "last", err
+	return id, "last", here, err
 }
 
 // plazaStores are the stores of a city, and the middle of them.
@@ -711,7 +780,7 @@ func (a *App) PlazaFeed(ctx context.Context, v PostViewer, plazaID int64, q Plaz
 	}
 	if hot {
 		// the platform's accounts' posts are not in 热门 (docs/OPS_API_DESIGN.md YY39);
-		// nor what is over: a group order closed, a meetup held (RC26)
+		// nor what is over: a meetup held, coupons all claimed (RC26)
 		in += ` AND p.heat >= ` + arg(heatHotMin) + ` AND p.ops_src IS NULL AND NOT ` + postOverSQL
 	}
 	// the customer's own posts waiting for their video, or to be checked, show
@@ -964,17 +1033,15 @@ func (cs *plazaParts) world() string {
 	return `(p.reach_km >= ` + cs.arg(heatWorldKm) + ` AND p.ops_src IS NULL AND (` + cs.home() + ` OR ` + cs.abroad() + `))`
 }
 
-// postOverSQL: a post (p) of something that is over (RC26): a group order
-// closed, a meetup held or called off, a coupon none of which is left.
+// postOverSQL: a post (p) of something that is over (RC26): a meetup held
+// or called off, a coupon none of which is left.
 // Its heat goes on; it is no longer among what is hot or recommended.
 const postOverSQL = `(` + postClosedSQL + ` OR ` + postSpentSQL + `)`
 
-// postClosedSQL: a post (p) of a group order closed, or of a meetup held or
-// called off. Written as the lists of what is still open, which the database
-// reads once, not as a look for every post (docs/PERFORMANCE_DESIGN.md P18).
-const postClosedSQL = `((p.run_id IS NOT NULL AND p.run_id NOT IN (SELECT gr.id FROM group_runs gr WHERE gr.status = 'open' AND gr.closes_at > now()))
-	OR (p.gorder_id IS NOT NULL AND p.gorder_id NOT IN (SELECT gc.id FROM group_carts gc WHERE gc.status = 'open' AND gc.closes_at > now()))
-	OR (p.meetup_id IS NOT NULL AND p.meetup_id NOT IN (SELECT mu.id FROM meetups mu WHERE mu.status IN ('open', 'on') AND mu.ends_at > now())))`
+// postClosedSQL: a post (p) of a meetup held or called off. Written as the
+// list of what is still open, which the database reads once, not as a look
+// for every post (docs/PERFORMANCE_DESIGN.md P18).
+const postClosedSQL = `(p.meetup_id IS NOT NULL AND p.meetup_id NOT IN (SELECT mu.id FROM meetups mu WHERE mu.status IN ('open', 'on') AND mu.ends_at > now()))`
 
 // postSpentSQL: a post (p) with coupons and nothing else, none of which is
 // left. It opens the post's cards, so a list of many posts asks it of the
@@ -1049,13 +1116,11 @@ const plazaNamedSQL = `SELECT br.id FROM brands br JOIN branches b ON b.id = br.
 	WHERE strpos(lower(CASE WHEN br.is_main AND br.chain_brand_id IS NULL THEN b.name || ' ' || b.name_en ELSE br.name || ' ' || br.name_en END), lower($6)) > 0`
 
 // plazaTopicSQL picks a topic ($5): a store's post is "store", and "deal"
-// with offers on it, and "new" from a store open less than 30 days; "run"
-// a post, a store's or a customer's, of a group order one may still join.
+// with offers on it, and "new" from a store open less than 30 days.
 const plazaTopicSQL = `$5 = ''
 	OR ($5 = 'store' AND p.author = 'brand')
 	OR ($5 = 'video' AND p.media->0->>'t' = 'video')
-	OR (p.author = 'customer' AND p.topic = $5 AND $5 <> 'run')
-	OR ($5 = 'run' AND ` + plazaRunLiveSQL + `)
+	OR (p.author = 'customer' AND p.topic = $5)
 	OR ($5 = 'deal' AND p.author = 'brand' AND (p.cards @> '[{"k":"coupon"}]' OR p.cards @> '[{"k":"promo"}]' OR p.template = 'special'))
 	OR ($5 = 'new' AND p.author = 'brand' AND EXISTS (SELECT 1 FROM branches b WHERE b.id = p.branch_id AND b.opened_at > now() - interval '30 days'))`
 
@@ -1403,15 +1468,9 @@ func storePlazaRule(ctx context.Context, q Querier, rules CommunityRules, branch
 // post is read where the store is (PLAZA_RADIUS_DESIGN §7, Q7).
 func (a *App) storeToPlaza(ctx context.Context, tx pgx.Tx, rules CommunityRules, postID, branchID int64) error {
 	// a group's own post never goes to the plaza (PROFILE_MOMENTS_DESIGN §11.2)
-	var public, run bool
-	if err := tx.QueryRow(ctx, `SELECT audience = 'public', run_id IS NOT NULL FROM posts WHERE id=$1`, postID).Scan(&public, &run); err != nil || !public {
+	var public bool
+	if err := tx.QueryRow(ctx, `SELECT audience = 'public' FROM posts WHERE id=$1`, postID).Scan(&public); err != nil || !public {
 		return err
-	}
-	// a store's one post of the day; its posts of runs have a room of their
-	// own (docs/MERCHANT_GROUP_ORDER_DESIGN.md GC2)
-	room := 1
-	if run {
-		room = runPlazaDay
 	}
 	plazaID, err := branchPlaza(ctx, tx, branchID)
 	if err != nil {
@@ -1422,9 +1481,9 @@ func (a *App) storeToPlaza(ctx context.Context, tx pgx.Tx, rules CommunityRules,
 	var lat, lng *float64
 	var city string
 	if err := tx.QueryRow(ctx, `SELECT b.lat, b.lng, b.city, `+plazaDaySQL+`,
-			(SELECT count(*) FROM posts x WHERE x.branch_id = b.id AND x.id <> $3 AND x.plaza IN ('in', 'held') AND x.status NOT IN ('deleted', 'removed')
-				AND x.meetup_id IS NULL AND x.plaza_day = `+plazaDaySQL+` AND (x.run_id IS NOT NULL) = $4) >= $5
-		FROM branches b WHERE b.id = $1`, branchID, rules.PlazaDayHour, postID, run, room).Scan(&lat, &lng, &city, &day, &taken); err != nil {
+			EXISTS (SELECT 1 FROM posts x WHERE x.branch_id = b.id AND x.id <> $3 AND x.plaza IN ('in', 'held') AND x.status NOT IN ('deleted', 'removed')
+				AND x.meetup_id IS NULL AND x.plaza_day = `+plazaDaySQL+`)
+		FROM branches b WHERE b.id = $1`, branchID, rules.PlazaDayHour, postID).Scan(&lat, &lng, &city, &day, &taken); err != nil {
 		return err
 	}
 	paused, held, err := storePlazaRule(ctx, tx, rules, branchID)

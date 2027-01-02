@@ -25,6 +25,8 @@ const MAY = {
   'views/DishDetail.vue': { '.dish': '弹窗' },
   'views/MediaCropper.vue': { '.cropper': '弹窗' },
   'views/mall/MallLocation.vue': { '.mpick': '弹窗' },
+  'views/plaza/PlazaCities.vue': { '.cz-pop': '弹窗', '.cz-sheet .cz': '弹窗' },
+  'views/service/PhotoBox.vue': { '.fr': '弹窗' },
   'views/CheckoutView.vue': { '.co .co-barwrap > div': '手机和 iPad 的底栏' },
   'views/groups/GroupHome.vue': { '.gh-body': '聊天里的群主页' },
   'views/jobs/SeekerCardPage.vue': { '.sk': '填表，右边看效果', '.sk-none': '填表' },
@@ -40,7 +42,7 @@ const MAY = {
 // table's tablet, the sign-up of a store, the developers' documents
 const NOT_OURS = [/^themes\/(tablet|fixtures)\//, /^views\/(queue|signup|developers)\//, /^views\/homes\/store\//]
 // what draws the top bar or the frame under it: it takes the width from pageWidth.css
-const FRAMES = ['views/me/CustomerNav.vue', 'views/me/CustomerFrame.vue', 'views/plaza/PlazaFrame.vue', 'views/plaza/PlazaPage.vue', 'views/mall/MallHome.vue', 'views/im/MessagesLayout.vue', 'views/rates/rates.css']
+const FRAMES = ['views/me/CustomerNav.vue', 'views/me/CustomerFrame.vue', 'views/plaza/PlazaFrame.vue', 'views/plaza/PlazaPage.vue', 'views/mall/MallTop.vue', 'views/mall/MallHome.vue', 'views/mall/ServicesView.vue', 'views/parcel/ShipView.vue', 'views/im/MessagesLayout.vue', 'views/rates/rates.css']
 
 // ---- the customer's files: what the routes before the staff's lead to, and
 // the store's templates. A new page needs no line here ----

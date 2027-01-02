@@ -97,7 +97,8 @@ func (a *App) OpenOrders(ctx context.Context, q OpenOrderQuery) ([]*Order, map[i
 		args = append(args, v)
 		return "$" + strconv.Itoa(len(args))
 	}
-	where := `o.branch_id = $1`
+	// one a friend of the customer pays first is not the store's yet (DF3)
+	where := `o.branch_id = $1 AND NOT o.awaiting_payer`
 	if len(q.Statuses) > 0 {
 		where += ` AND (` + displayStatusSQL + `) = ANY(` + arg(q.Statuses) + `)`
 	}

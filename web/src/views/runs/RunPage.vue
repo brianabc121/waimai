@@ -12,7 +12,6 @@ import { money, t, whenText } from '../../i18n'
 import { storePath } from '../../site'
 import { runLeft, runNeeds, runOpen, runTitle, type RunPublic } from '../../runs'
 import { serverNow } from '../../serverClock'
-import { canPostToPlaza, plazaWritePath } from '../../plazaRuns'
 
 const props = defineProps<{ run: RunPublic }>()
 const route = useRoute(), router = useRouter()
@@ -97,8 +96,6 @@ function goBack() { if (window.history.state?.back) router.back(); else void rou
         <p v-if="!customer.verified" class="small muted rnp-hint">{{ t('rn.login_h') }}</p>
       </template>
       <router-link :to="storePath(r.slug)" class="btn block rnp-store-link" data-testid="rnp-store">{{ t('rn.store') }}</router-link>
-      <!-- passed on to the plaza (GC3): on the platform's address, where the plaza is -->
-      <router-link v-if="open && canPostToPlaza()" :to="plazaWritePath(r.code)" class="small rnp-place" data-testid="rnp-to-plaza">📣 {{ t('gc.to_plaza') }} · {{ t('gc.to_plaza_h') }}</router-link>
       <router-link v-if="r.place_code" :to="{ path: `/go/p/${r.place_code}`, query: { stay: '1' } }" class="small rnp-place" data-testid="rnp-place">🔔 {{ t('rn.pl.place_link', { place: r.place_name ?? '' }) }}</router-link>
     </div>
     <div class="card rnp-list" data-testid="rnp-list">

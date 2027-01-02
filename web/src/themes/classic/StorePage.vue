@@ -9,11 +9,12 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import {
   money, onShowCategory, openItem, pickOutlet, share, login, showDeals, t,
-  useCart, useCatalog, useChannel, useCustomer, useDeals, useEntry, useFacts, useFeed, useMedia, useParcel, useSettings, useStore, useStoredOffer,
-  HmAccountMenu, HmBooking, HmCartBar, HmCoupons, HmFeed, HmGroupEntry, HmJobs, HmLangButton, HmLink, HmMedia, HmPage,
-  HmParcelHome, HmReportLink, HmReviews, HmSkipLink, HmStatusBar, type ThemeItem,
+  useBooking, useCart, useCatalog, useChannel, useCustomer, useDeals, useEntry, useFacts, useFeed, useMedia, useParcel, useSettings, useStore, useStoredOffer,
+  HmAccountMenu, HmBooking, HmBookingBar, HmBookingSoon, HmCartBar, HmCoupons, HmFeed, HmGroupEntry, HmJobs, HmLangButton, HmLink, HmMedia, HmPage,
+  HmParcelHome, HmPhotos, HmReportLink, HmReviews, HmSkipLink, HmStatusBar, type ThemeItem,
 } from '@hm/theme'
 import MenuList from './sections/MenuList.vue'
+import ServiceHead from './sections/ServiceHead.vue'
 
 const store = useStore()
 const channel = useChannel()
@@ -26,6 +27,7 @@ const feed = useFeed()
 const stored = useStoredOffer()
 const facts = useFacts()
 const parcel = useParcel()
+const booking = useBooking()
 const settings = useSettings()
 // promotional pictures and videos, else the cover: the same 16:9 frame in every store
 const media = useMedia()
@@ -37,6 +39,12 @@ const tab = ref<'menu' | 'reviews' | 'feed' | 'info'>(entry.tab === 'feed' ? 'fe
 const sells = computed(() => store.value.sells)
 const side = ref(entry.side)
 const onSvc = computed(() => sells.value.services && (!sells.value.goods || (side.value || (sells.value.servicesFirst ? 'svc' : 'goods')) === 'svc'))
+// a store people book first has a head of its own, and its services a panel
+// beside them on a computer (docs/SERVICE_STORE_STYLE_DESIGN.md FD2, FD16, FD18)
+const svcHead = computed(() => sells.value.services && !parcel.only && (!sells.value.goods || sells.value.servicesFirst))
+const svcPage = computed(() => tab.value === 'menu' && onSvc.value)
+// few services are all in sight on a phone: nothing to search (FD11)
+const fewSvc = computed(() => svcHead.value && !sells.value.goods && booking.services < 10)
 // the brand's posts (docs/FEED_PLAZA_DESIGN.md §6): no tab without any, a dot for one not seen here
 const feedDot = ref(tab.value !== 'feed' && feed.unseen)
 watch(tab, v => { if (v === 'feed') feedDot.value = false })
@@ -73,6 +81,7 @@ async function toggleSearch() {
   query.value = ''
   if (searching.value) { tab.value = 'menu'; await nextTick(); searchBox.value?.focus() }
 }
+const searchText = computed(() => onSvc.value ? t('bk.s.search', { word: booking.word }) : t('sf.search'))
 const shownCats = computed(() => catalog.search(query.value))
 
 // ---- a required category the cart still lacks ----
@@ -112,10 +121,11 @@ const barOn = computed(() => !(tab.value === 'menu' && (onSvc.value || parcel.on
 </script>
 
 <template>
-  <HmPage class="phone wide shop" :class="{ solo: tab !== 'menu' || onSvc, parcel: parcel.only, rv: tab === 'reviews' }">
+  <HmPage class="phone wide shop" :class="{ solo: tab !== 'menu' || (onSvc && !booking.services), svcs: svcPage, parcel: parcel.only, rv: tab === 'reviews' }">
     <HmSkipLink to="hm-goods" @click="skipToGoods" />
-    <div class="hero" :class="{ media: media.length || store.cover }">
-    <div v-if="media.length" class="hero-media"><HmMedia /><i class="lip"></i></div>
+    <div class="hero" :class="{ media: media.length || store.cover, svc: svcHead }">
+    <div v-if="svcHead && (media.length || store.cover)" class="hero-media"><HmPhotos /><i class="lip"></i></div>
+    <div v-else-if="media.length" class="hero-media"><HmMedia /><i class="lip"></i></div>
     <div v-else-if="store.cover" class="hero-media"><div class="still" data-testid="hero-cover"><img :src="store.cover" alt="" fetchpriority="high" /></div><i class="lip"></i></div>
     <!-- the store card -->
     <header class="shophead">
@@ -124,8 +134,8 @@ const barOn = computed(() => !(tab.value === 'menu' && (onSvc.value || parcel.on
         <HmLink v-if="channel.inMall" to="mall" class="ico" :aria-label="t('ml.back_mall')" :title="t('ml.back_mall')" data-testid="back-mall">
           <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m14.5 5-7 7 7 7" /></svg><span class="lbl">{{ t('ml.back_mall') }}</span></HmLink>
         <span class="grow"></span>
-        <button v-if="!parcel.only" class="ico search" :class="{ on: searching }" :aria-label="t('sf.search')" data-testid="search-toggle" @click="toggleSearch">
-          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5" /><path d="m15.5 15.5 5 5" /></svg><span class="lbl">{{ t('sf.search') }}</span></button>
+        <button v-if="!parcel.only" class="ico search" :class="{ on: searching, few: fewSvc }" :aria-label="searchText" data-testid="search-toggle" @click="toggleSearch">
+          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5" /><path d="m15.5 15.5 5 5" /></svg><span class="lbl">{{ searchText }}</span></button>
         <button v-if="channel.inMall" class="ico" :class="{ fav: me.favorite }" :aria-label="t(me.favorite ? 'mf.faved' : 'mf.fav')" :aria-pressed="me.favorite" data-testid="favorite" @click="me.toggleFavorite()">
           <svg viewBox="0 0 24 24" width="24" height="24" :fill="me.favorite ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.500l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.8-5.2 2.8 1-5.8-4.3-4.1 5.9-.900z" /></svg></button>
         <button class="ico" :aria-label="t('sf.share')" data-testid="share" @click="share()">
@@ -138,7 +148,12 @@ const barOn = computed(() => !(tab.value === 'menu' && (onSvc.value || parcel.on
         <HmLangButton class="lang" />
       </div>
       <!-- the store's name, offers and notice; beside the pictures on a computer -->
-      <div class="idwrap">
+      <div v-if="svcHead" class="idwrap"><ServiceHead :bare="!media.length && !store.cover" @reviews="tab = 'reviews'" />
+        <HmLink v-if="stored.on" class="svbar" to="offers" data-testid="offers-bar">
+          <span class="svtag">{{ t('sv.c.topup') }}</span>
+          <span class="grow">{{ stored.best ? t('sv.c.bar', { pay: money(stored.best.pay), bonus: money(stored.best.bonus) }) : stored.name }}</span>
+          <span class="more">{{ t('sv.c.title') }} ›</span></HmLink></div>
+      <div v-else class="idwrap">
       <div class="ident">
         <img v-if="store.logo" :src="store.logo" alt="" class="logo" />
         <div v-else class="logo ph">{{ name.slice(0, 1) }}</div>
@@ -191,8 +206,10 @@ const barOn = computed(() => !(tab.value === 'menu' && (onSvc.value || parcel.on
     </div>
     </div>
 
+    <div v-if="svcHead && booking.services && !searching" class="soonwrap"><HmBookingSoon /></div>
+
     <nav class="shoptabs">
-      <button :class="{ on: tab === 'menu' }" data-tab="menu" @click="tab = 'menu'">{{ parcel.only ? t('jy.nav') : sells.services && !sells.goods ? t('bk.c.tab_services') : t('sf.tab_menu') }}</button>
+      <button :class="{ on: tab === 'menu' }" data-tab="menu" @click="tab = 'menu'">{{ parcel.only ? t('jy.nav') : sells.services && !sells.goods ? booking.tab : t('sf.tab_menu') }}</button>
       <button :class="{ on: tab === 'reviews' }" data-tab="reviews" @click="tab = 'reviews'">{{ t('sf.tab_reviews') }}<small v-if="store.rating?.count">{{ store.rating.count }}</small></button>
       <button v-if="feed.count" :class="{ on: tab === 'feed' }" data-tab="feed" data-testid="tab-feed" @click="tab = 'feed'">{{ t('fd.tab') }}<i v-if="feedDot" class="dot" data-testid="feed-dot"></i></button>
       <button :class="{ on: tab === 'info' }" data-tab="info" @click="tab = 'info'">{{ t('sf.tab_store') }}</button>
@@ -243,7 +260,7 @@ const barOn = computed(() => !(tab.value === 'menu' && (onSvc.value || parcel.on
     <div v-else id="hm-goods" class="menuwrap">
       <HmStatusBar part="state" />
       <div class="pre" v-if="searching">
-        <input ref="searchBox" v-model="query" type="search" class="searchbox" :placeholder="t('sf.search')" data-testid="search-box" />
+        <input ref="searchBox" v-model="query" type="search" class="searchbox" :placeholder="searchText" data-testid="search-box" />
       </div>
       <HmStatusBar part="note" />
       <!-- a store that only forwards parcels: its lines, rules, real times (docs/PARCEL_DESIGN.md §4.2) -->
@@ -255,7 +272,7 @@ const barOn = computed(() => !(tab.value === 'menu' && (onSvc.value || parcel.on
         <button role="tab" :aria-selected="onSvc" :class="{ on: onSvc }" data-testid="side-svc" @click="side = 'svc'">{{ t('bk.c.side_svc') }}</button>
         <button role="tab" :aria-selected="!onSvc" :class="{ on: !onSvc }" data-testid="side-goods" @click="side = 'goods'">{{ t('bk.c.side_goods') }}</button>
       </div></div>
-      <HmBooking v-if="onSvc" />
+      <HmBooking v-if="onSvc" :query="searching ? query : ''" @reviews="tab = 'reviews'" />
       <template v-else-if="!parcel.only">
       <p v-if="query.trim() && !shownCats.length" class="muted" style="text-align:center;padding:36px 0;margin:0">{{ t('sf.search_none') }}</p>
       <MenuList ref="menu" :categories="shownCats" :layout="layout" :qty-of="cart.qtyOf" :deal-of="dealOf" stats
@@ -265,13 +282,15 @@ const barOn = computed(() => !(tab.value === 'menu' && (onSvc.value || parcel.on
     </div>
 
     <!-- the cart beside the goods on a computer; smaller screens use the bar below -->
-    <aside class="sidecart" v-if="tab === 'menu' && !onSvc && !parcel.only" data-testid="side-cart">
+    <aside v-if="svcPage && booking.services" class="sidecart"><HmBookingBar place="side" /></aside>
+    <aside class="sidecart" v-else-if="tab === 'menu' && !onSvc && !parcel.only" data-testid="side-cart">
       <HmCartBar place="side" />
     </aside>
     </div>
 
     <!-- the cart bar: what the cart costs now, what it would have cost, the offer it earns and the next one -->
     <HmCartBar v-if="barOn" place="bottom" />
+    <HmBookingBar v-if="svcPage" place="bottom" />
   </HmPage>
 </template>
 <style scoped>
@@ -453,6 +472,40 @@ const barOn = computed(() => !(tab.value === 'menu' && (onSvc.value || parcel.on
 
   /* the cart (HmCartBar's side card) */
   .sidecart { display: block; position: sticky; top: calc(12px + var(--hm-top, 0px)); align-self: start; margin-top: -64px; }
+}
+/* a store people book (docs/SERVICE_STORE_STYLE_DESIGN.md): its sections on
+   the beige, a band between them on a phone, cards on a computer; its
+   pictures on the left of its card there, what it says on the right */
+.soonwrap { background: var(--paper); margin-top: 8px; padding: 11px 14px 12px; }
+.soonwrap:empty { display: none; }
+.shop.svcs .menuwrap { background: var(--bg); }
+.shop.svcs .pre { background: var(--paper); padding-bottom: 10px; }
+.hero.svc .hero-media { --promo-foot: 26px; }
+@media (max-width: 767.98px) {
+  .shop.svcs { padding-bottom: calc(20px + var(--tabs)); --menu-pad: 0px; }
+  .hero.svc .shophead { border-radius: 0; gap: 8px; } .hero.svc:not(.media) .shophead { padding-top: 6px; }
+  .soonwrap + .shoptabs, .hero.svc + .shoptabs { margin-top: 8px; border-radius: 0; }
+  .ico.search.few { display: none; }
+}
+@media (min-width: 768px) {
+  .hero.svc { background: none; border: 0; box-shadow: none; padding: 0; margin-top: 8px; grid-template-columns: auto minmax(0, 1fr); column-gap: 0; }
+  .hero.svc::before { content: ''; grid-column: 1 / -1; grid-row: 2; background: var(--paper); border: 1px solid #efe3d1; border-radius: 16px; box-shadow: 0 2px 12px rgba(59, 31, 20, .05); }
+  .hero.svc .tools { border: 0; margin-bottom: 0; padding-bottom: 8px; position: relative; z-index: 6; }
+  .hero.svc .hero-media { grid-column: 1; width: clamp(300px, 51vw, calc(var(--hm-page-w) / 2)); margin: 16px 0 16px 16px; border-radius: 0; overflow: visible; --promo-foot: 10px; }
+  .hero.svc .hero-media:has(.n1) { width: clamp(260px, 36vw, 420px); } .hero.svc .hero-media:has(.n2) { width: clamp(300px, 46vw, 560px); }
+  .hero.svc .idwrap { grid-column: 2; padding: 20px 24px; position: relative; } .hero.svc:not(.media) .idwrap { grid-column: 1 / -1; }
+  [dir="rtl"] .hero.svc .hero-media { margin: 16px 16px 16px 0; }
+  .soonwrap { margin: 16px var(--gut) 0; border: 1px solid #efe3d1; border-radius: 14px; padding: 13px 18px 15px; }
+  .shop.svcs .shop-main { border-radius: 0; overflow: visible; }
+  .shop.svcs .shoptabs { border-radius: 14px; }
+  .shop.svcs .shop-cols { margin-top: 12px; }
+}
+@media (min-width: 1024px) {
+  .soonwrap { display: none; }
+  .shop.svcs .shop-main { background: none; border: 0; }
+  .shop.svcs .pre { background: none; }
+  /* taller than the window it goes up with the page until its foot is in sight, and stays there */
+  .shop.svcs .sidecart { margin-top: -62px; top: min(12px + var(--hm-top, 0px), 100vh - 12px - var(--hm-side, 0px)); }
 }
 /* as wide as every page (docs/PAGE_WIDTH.md): a wider cart, three dishes to a row */
 @media (min-width: 1600px) {

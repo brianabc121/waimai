@@ -8,8 +8,8 @@ import (
 )
 
 // The rules on the orders a balance touched (docs/BALANCE_CHECK.md §3, W3–W13
-// of docs/REFUND_BALANCE_DESIGN.md §11, W22, W55–W58, FW3–FW7, W64, W70,
-// W72), checked by make pricing-check, cmd/pricecheck and every night.
+// of docs/REFUND_BALANCE_DESIGN.md §11, W22, W55–W58, W85, W86, FW3–FW7,
+// W64, W70, W72), checked by make pricing-check, cmd/pricecheck and every night.
 //
 // Each check reads its figures for a batch of orders with a few statements
 // and then judges every order on its own. One order is a batch of one: the
@@ -64,7 +64,7 @@ func checkOrdersBooks(ctx context.Context, q Querier, ids []int64, bad orderProb
 	return checkOrdersSubsidy(ctx, q, ids, bad)
 }
 
-// checkOrderCredit checks W3–W13, W22 and W55–W58 on one order; an error
+// checkOrderCredit checks W3–W13, W22, W55–W58, W85 and W86 on one order; an error
 // reading is reported as a broken rule, so that nothing is skipped silently.
 func checkOrderCredit(ctx context.Context, q Querier, orderID int64) []string {
 	p := orderProblems{}
@@ -197,6 +197,7 @@ func checkOrdersCredit(ctx context.Context, q Querier, ids []int64, bad orderPro
 // they were its guest (W57); what the staff paid from it, the customer gave
 // their code, their pay code or their standing yes for (W55), and what the
 // staff took under a standing yes stayed under its cap and was told (W56).
+// Of an order a friend paid, W85 and W86.
 func checkOrdersPayer(ctx context.Context, q Querier, ids []int64, bad orderProblems) error {
 	payers := make(map[int64]int64, len(ids)) // 0: the order names nobody
 	named := func(orderID int64) string {
@@ -265,6 +266,44 @@ func checkOrdersPayer(ctx context.Context, q Querier, ids []int64, bad orderProb
 				OR NOT EXISTS (SELECT 1 FROM table_guests g WHERE g.session_id = s.id AND g.customer_id = j.actor_id
 					AND g.first_at <= j.created_at))
 		GROUP BY j.order_id`, "W57 %d payments from a phone at a table that was not open, or by someone not at it"); err != nil {
+		return err
+	}
+	// W85 of a delivery or a pickup, a customer who pays from their balance is
+	// the one who placed it, or a friend asked to pay it, who paid what the
+	// asking says to the cent (docs/PAY_FOR_ME_DESIGN.md DF6, DF7)
+	if err := rowsEach(ctx, q, `SELECT j.order_id, j.actor_id, -sum(p.amount), COALESCE((SELECT sum(k.paid_amount) FROM pay_asks k
+				WHERE k.order_id = j.order_id AND k.paid_by = j.actor_id AND k.paid_how = 'credit'), 0)
+		FROM wallet_journals j JOIN orders o ON o.id = j.order_id AND o.service_type IN ('delivery', 'pickup')
+			JOIN wallet_postings p ON p.journal_id = j.id JOIN wallet_accounts w ON w.id = p.account_id AND w.customer_id IS NOT NULL
+		WHERE j.order_id = ANY($1) AND j.kind IN ('spend', 'stored_spend') AND j.actor_type = 'customer'
+			AND j.actor_id IS DISTINCT FROM o.customer_id
+		GROUP BY j.order_id, j.actor_id ORDER BY 1, 2`, []any{ids}, func(r pgx.Rows) error {
+		var id, cust, spent, asked int64
+		if err := r.Scan(&id, &cust, &spent, &asked); err != nil {
+			return err
+		}
+		if spent != asked {
+			bad.fail(id, "W85 customer %d, who did not place it, paid %d from their balance; the asking they paid says %d", cust, spent, asked)
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	// W86 an order a friend paid moves the friend's balance alone: whatever
+	// anybody else's paid of it before went back to them (DF9), and nothing
+	// it gives back is theirs (DF12)
+	if err := rowsEach(ctx, q, `SELECT j.order_id, w.customer_id, sum(p.amount) FROM wallet_journals j
+			JOIN orders o ON o.id = j.order_id AND o.payer_customer_id IS NOT NULL
+			JOIN wallet_postings p ON p.journal_id = j.id JOIN wallet_accounts w ON w.id = p.account_id
+		WHERE j.order_id = ANY($1) AND w.kind IN ('store_credit', 'stored_principal', 'stored_bonus') AND w.customer_id <> o.payer_customer_id
+		GROUP BY j.order_id, w.customer_id HAVING sum(p.amount) <> 0 ORDER BY 1, 2`, []any{ids}, func(r pgx.Rows) error {
+		var id, cust, amount int64
+		if err := r.Scan(&id, &cust, &amount); err != nil {
+			return err
+		}
+		bad.fail(id, "W86 an order a friend paid moved customer %d's balance by %d", cust, amount)
+		return nil
+	}); err != nil {
 		return err
 	}
 	// W55 a balance paid on the staff's say has the customer's word for it:

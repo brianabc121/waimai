@@ -20,7 +20,7 @@ import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMoun
 import { addPage } from '../../im/pageMerge'
 import { useRoute, useRouter } from 'vue-router'
 import { t } from '../../i18n'
-import { chooseCity, plaza, plazaCities, plazaError, plazaFeed, plazaPath, PLAZA_TOPICS, topicName, type HotScope, type PlazaCity, type PlazaCityList } from '../../plaza'
+import { chooseCity, plaza, plazaCities, plazaError, plazaFeed, plazaPath, PLAZA_TOPICS, seenAs, topicAsked, topicName, type HotScope, type PlazaCity, type PlazaCityList } from '../../plaza'
 import { keepOrder } from '../../listOrder'
 import type { FeedPost } from '../../posts'
 import FeedDialogs from '../feed/FeedDialogs.vue'
@@ -44,7 +44,7 @@ const city = ref<PlazaCity | null>(null)
 const choosing = ref(false)
 // q: a search sent here from another channel's bar (关注)
 // scope: which list of 热门; sort: 附近 the newest ('') or the nearest first
-const ask = reactive({ tab: String(route.query.tab || 'rec'), topic: String(route.query.topic || ''), q: String(route.query.q || '').trim().slice(0, 40),
+const ask = reactive({ tab: String(route.query.tab || 'rec'), topic: topicAsked(route.query.topic), q: String(route.query.q || '').trim().slice(0, 40),
   scope: 'city' as HotScope, sort: '' as '' | 'near' })
 const typed = ref(ask.q)
 const state = reactive({ posts: [] as FeedPost[], more: false, busy: false, error: '', paused: false, done: false })
@@ -147,8 +147,8 @@ watch(() => [ask.tab, ask.topic, ask.q, ask.scope, ask.sort].join('|'), () => { 
 
 function pickCity(c: PlazaCity) {
   choosing.value = false
-  chooseCity(c.id)
-  city.value = c
+  chooseCity(c)
+  city.value = seenAs(c, cities.value)
   if (props.cc && c.slug) void router.replace({ path: plazaPath(c), query: route.query })
   void load(true)
 }
@@ -160,7 +160,7 @@ function named(l: PlazaCityList) {
 }
 watch(() => [props.cc, props.city].join('/'), () => {
   const c = cities.value && named(cities.value)
-  if (c && c.id !== city.value?.id) { chooseCity(c.id); city.value = c; void load(true) }
+  if (c && c.id !== city.value?.id) { chooseCity(c); city.value = seenAs(c, cities.value); void load(true) }
 })
 
 onMounted(async () => {
@@ -173,9 +173,9 @@ onMounted(async () => {
     // the city in the address, else the one chosen here before, else
     // where the customer is (§10.3)
     const at = named(l)
-    if (at) chooseCity(at.id)
+    if (at) chooseCity(at)
     const c = at ?? all.find(x => x.id === plaza.city) ?? (l.current?.open ? l.current : null)
-    if (c) { city.value = c; await load(true) } else choosing.value = true
+    if (c) { city.value = seenAs(c, l); await load(true) } else choosing.value = true
   } catch (e) { state.error = plazaError(e) }
 })
 
@@ -210,7 +210,7 @@ onActivated(async () => {
   // come back by a link that asks for a topic or a tab: that one
   const q = route.query
   if (seenAt && route.fullPath !== seenAt) {
-    if (typeof q.topic === 'string' && q.topic !== ask.topic) ask.topic = q.topic
+    if (typeof q.topic === 'string' && topicAsked(q.topic) !== ask.topic) ask.topic = topicAsked(q.topic)
     if (typeof q.tab === 'string' && q.tab !== ask.tab) ask.tab = q.tab
     if (typeof q.q === 'string' && q.q.trim() && q.q.trim() !== ask.q) { typed.value = q.q.trim().slice(0, 40); ask.q = typed.value }
   }
@@ -297,7 +297,7 @@ async function write() {
     </div>
     <!-- the people and the stores a search finds, over the posts it finds (GS47) -->
     <FollowFound v-if="ask.q && city" :q="ask.q" @found="accounts = $event" />
-    <div v-if="!city && !choosing && !state.error" class="pz-empty">{{ t('pz.pick_hint') }}
+    <div v-if="!city && !state.error" class="pz-empty">{{ t('pz.pick_hint') }}
       <div class="acts"><button type="button" class="btn primary" @click="choosing = true">{{ t('pz.choose_city') }}</button></div></div>
     <div v-else-if="state.done && !state.busy && !state.posts.length && !(ask.q && accounts)" class="pz-empty" data-testid="plaza-empty">
       <template v-if="ask.q || ask.tab === 'hot'"><p class="quiet">{{ ask.q ? t('pz.none_q') : t('pz.none_hot') }}</p></template>
@@ -330,8 +330,8 @@ async function write() {
       <button type="button" class="pz-fab" data-testid="plaza-write" @click="write">
         <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z" /><path d="m13.5 6.5 4 4" /></svg>{{ t('pz.write') }}</button>
     </template>
+    <template #cities><PlazaCities v-if="choosing && cities" :list="cities" :chosen="city?.id ?? 0" @pick="pickCity" @close="choosing = false" /></template>
     <template #after>
-      <PlazaCities v-if="choosing && cities" :list="cities" :chosen="city?.id ?? 0" @pick="pickCity" @close="choosing = false" />
       <RecoDialogs />
       <FeedDialogs />
     </template>

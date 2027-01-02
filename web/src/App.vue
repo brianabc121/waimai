@@ -59,8 +59,8 @@ onMounted(() => {
 const sandbox = ref(false)
 siteConfig().then(c => { sandbox.value = !!c.sandbox; helperOn.value = c.helper ?? {}; helperLook.value = c.helper_look ?? '' }, () => {})
 
-// the lists kept: channels of the plaza, those one follows and a person's page
-const KEEP = ['PlazaHome', 'FollowingHome', 'NewsHome', 'MarketHome', 'JobsHome', 'PersonPage']
+// the lists kept: channels of the plaza, those one follows, a person's page, and the marketplace's 到店服务 and 寄快递
+const KEEP = ['PlazaHome', 'FollowingHome', 'NewsHome', 'MarketHome', 'JobsHome', 'PersonPage', 'ServicesView', 'ShipView']
 // those kept for the way back only, and read anew when come to by a link (visits.ts)
 const BACK = ['HomesHome', 'HomesWanted', 'HomeBuilding', 'MeetupsHome', 'NewsList', 'YpHome', 'YpList']
 const KEPT = [...KEEP, ...BACK]

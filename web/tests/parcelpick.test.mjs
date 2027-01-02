@@ -1,7 +1,7 @@
 // Run with: node --test tests/parcelpick.test.mjs
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { WEIGHTS, parseSize, pickRows, splitSides, topLine } from '../src/views/parcel/parcelPick.ts'
+import { WEIGHTS, parseSize, pickRows, topLine, weightGroups } from '../src/views/parcel/parcelPick.ts'
 
 // 鹏程集运's three lines with the reference prices the server sends (hand-worked in
 // internal/app/parcel_market_test.go TestParcelCompareRanks): air 300 + 120 a 0.5 kg,
@@ -69,16 +69,35 @@ test('what the customer typed', () => {
   assert.equal(parseSize('-1', '', '', ''), 'number')
 })
 
-test('one box of sides on a computer', () => {
-  assert.deepEqual(splitSides('40×30×25'), ['40', '30', '25'])
-  assert.deepEqual(splitSides(' 40 x 30 X 25.5 '), ['40', '30', '25.5'])
-  assert.deepEqual(splitSides('40*30*25'), ['40', '30', '25'])
-  assert.deepEqual(splitSides('40 30 25'), ['40', '30', '25'])
-  // a comma stays a decimal point
-  assert.deepEqual(splitSides('40,5×30×25'), ['40,5', '30', '25'])
-  assert.deepEqual(splitSides(''), ['', '', ''])
-  assert.equal(splitSides('40×30'), null)
-  assert.equal(splitSides('40×30×25×2'), null)
+test('more than the server prices is said on the page, in the reader\'s language', () => {
+  assert.equal(parseSize('2', '301', '30', '25'), 'long')
+  // a side rounds up to whole centimetres first, as the server rounds it
+  assert.equal(parseSize('2', '300.5', '30', '25'), 'long')
+  assert.deepEqual(parseSize('2', '300', '30', '25'), { kg: '2', l: '300', w: '30', h: '25' })
+  assert.equal(parseSize('1000.1', '', '', ''), 'heavy')
+  assert.deepEqual(parseSize('1000', '', '', ''), { kg: '1000', l: '', w: '', h: '' })
+  // before the other sides are typed too
+  assert.equal(parseSize('', '400', '', ''), 'long')
+})
+
+test('the volume weight and which weight counts, one group a divisor', () => {
+  // 3.6 kg, 40 × 30 × 25 = 30,000 cm³ (hand-worked): ÷ 6000 = 5 kg, heavier; ÷ 10000 = 3 kg, lighter; no divisor: the weight
+  const line = (id, calc, divisor) => ({ id, plan: { calc, divisor } })
+  const lines = [line(1, 'first_extra', 6000), line(2, 'tiers', 10000), line(3, 'volume', 0), line(4, 'tiers', 6000), line(5, 'tiers', 0), line(6, 'tiers', 6000)]
+  const quotes = [{ line_id: 1, charge_g: 5000, volume_g: 5000, by: 'volume', total: 1 }, { line_id: 2, charge_g: 4000, volume_g: 3000, by: 'weight', total: 1 },
+    { line_id: 3, charge_g: 0, cc: 100000, box_cc: 30000, total: 1 }, { line_id: 4, charge_g: 5000, volume_g: 5000, by: 'volume', total: 1 },
+    { line_id: 5, charge_g: 4000, by: 'weight', total: 1 }]
+  assert.deepEqual(weightGroups(lines, quotes), { byVolume: [3], groups: [
+    { divisor: 6000, volumeG: 5000, by: 'volume', ids: [1, 4] },
+    { divisor: 10000, volumeG: 3000, by: 'weight', ids: [2] },
+    { divisor: 0, volumeG: 0, by: 'weight', ids: [5] }] }) // line 6 has no quote: left out
+})
+
+test('a row says which weight it was charged by', () => {
+  const [a, s] = pickRows([air, sea], 5000, [{ line_id: 1, charge_g: 5000, volume_g: 5000, by: 'volume', total: 126000 },
+    { line_id: 2, charge_g: 3000, volume_g: 500, by: 'weight', least: true, total: 28500 }])
+  assert.equal(a.by, 'volume'); assert.ok(!a.least)
+  assert.equal(s.by, 'weight'); assert.ok(s.least); assert.equal(s.chargeG, 3000)
 })
 
 test('only a weight given: a line by volume has no estimate, and is not the cheapest', () => {
@@ -99,4 +118,17 @@ test('only a weight given: a line by volume has no estimate, and is not the chea
   // a box no line takes stays "too big" with or without a size
   const big = pickRows([bulky], 5000, [{ line_id: 3, charge_g: 0, cc: 100000, total: 0, too_big: true }], false)
   assert.ok(big[0].tooBig); assert.equal(big[0].total, null)
+})
+
+test('a line that does not take the goods keeps its price, and no mark', () => {
+  // air (1) does not take food: of sea and a dearer, slower one only sea is compared
+  const slow = { ...sea, id: 4, days_min: 30, days_max: 40, refs: [{ g: 5000, total: 60000 }] }
+  const [a, s, c] = pickRows([air, sea, slow], 5000, null, true, [1])
+  assert.equal(a.total, 126000); assert.ok(!a.cheapest && !a.fastest)
+  assert.ok(s.cheapest && s.fastest)
+  assert.ok(!c.cheapest && !c.fastest)
+  // the cheapest one out: nothing left to compare
+  const rows = pickRows([air, sea], 5000, null, true, [2])
+  assert.equal(rows[1].total, 47500)
+  assert.ok(rows.every(r => !r.cheapest && !r.fastest))
 })

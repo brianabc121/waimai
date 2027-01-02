@@ -71,7 +71,7 @@ func TestRecoScore(t *testing.T) {
 	if sa, sb := r.score(a, now), r.score(b, now); !near(sa, 1.926) || !near(sb, 0.951) {
 		t.Fatalf("A %v (1.926), B %v (0.951)", sa, sb)
 	}
-	// a group order of the city that closes today: 1.3 times
+	// a meetup of the city held today: 1.3 times
 	a.Soon = true
 	if s := r.score(a, now); !near(s, 2.504) {
 		t.Fatalf("A about to close: %v (2.504)", s)

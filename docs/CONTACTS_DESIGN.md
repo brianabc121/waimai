@@ -146,7 +146,7 @@
 
 ## 12. 做出来的样子（2027-01-03）
 
-**表**（迁移 `00582_contacts.sql`）
+**表**（迁移 `00591_contacts.sql`）
 
 - `customer_contacts`：`owner_id`、`person_id`、`state`（`added` 自己加的，`hidden` 互相关注但移出了，空的只写了备注）、`remark`。主键是自己的编号，不是两个人，以后要放“不是我们顾客的人”（Telegram 来的）时 `person_id` 可以留空。
 - `deal_threads` 加 `other_accepted_at`、`other_ignored_at`；以前对方回过的老会话当作已接受。

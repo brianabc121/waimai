@@ -9,10 +9,10 @@ extend({
   'gj.title': ['进阶功能', 'Advanced features'],
   'gj.sub': ['新店默认只有普通版。下面的功能都免费，按需要打开；关掉只是藏起来，数据留着。', 'New stores start with the basics. Everything below is free: turn on what you need. Turning one off only hides it; the data stays.'],
   'gj.read_only': ['只有店主能打开或关掉，你可以先看看有哪些。', 'Only the owner can turn these on or off. You can look through them.'],
+  'gj.g.main': ['主要模块', 'Main modules'],
   'gj.g.order': ['点单和订单', 'Ordering and orders'],
   'gj.g.delivery': ['配送', 'Delivery'],
   'gj.g.staff': ['员工', 'Staff'],
-  'gj.g.stock': ['库存', 'Stock'],
   'gj.g.members': ['会员和营销', 'Members and marketing'],
   'gj.g.plaza': ['广场', 'Plaza'],
   'gj.g.store': ['店铺和接入', 'Store and connections'],
@@ -64,7 +64,9 @@ extend({
   'gj.b.homes_listed': ['还有 {n} 套房源在架：{items}', '{n} homes still listed: {items}'],
   'gj.b.domains': ['还有 {n} 个自己的域名在用：{items}。先解绑，不然顾客手上的链接会打不开。', '{n} own domains in use: {items}. Remove them first, or customers’ links stop working.'],
   'gj.b.brands_active': ['主品牌以外还有 {n} 个品牌在用：{items}', '{n} brands besides the main one in use: {items}'],
-  'gj.b.keys_live': ['还有 {n} 个密钥能用：{items}', '{n} API keys still working: {items}'],
+  'gj.b.keys_live': ['关掉后，{n} 个密钥马上连不上这家店：{items}。密钥留着，再打开照常能用。', 'Once it is off, {n} keys no longer reach this store: {items}. They are kept and work again when you turn it on.'],
+  'gj.b.hooks_live': ['关掉后，{n} 个 Webhook 地址不再收到这家店的事件：{items}', 'Once it is off, {n} webhook addresses get no more events of this store: {items}'],
+  'gj.b.shops_bound': ['{items} 推来的单照常进来。要断开，先在“开放接口 › 外卖平台接入”解绑再关。', 'Orders from {items} still come in. To stop them, unbind them under Open API › Delivery platforms before turning this off.'],
   'gj.b.promos_active': ['还有 {n} 个活动在进行：{items}。先结束活动。', '{n} offers still running: {items}. End them first.'],
   'gj.b.coupons_active': ['还有 {n} 种店铺券在发：{items}。先停发；已经发给顾客的券照常能用到期。', '{n} store coupons still given out: {items}. Stop them first; coupons customers already hold work until they expire.'],
   'gj.b.item_promos_active': ['还有 {n} 个商品营销在进行：{items}。先停掉，不然关了以后顾客购物车里的价钱会变。', '{n} item offers still running: {items}. End them first, or the prices in customers’ baskets would change.'],
@@ -93,6 +95,19 @@ extend({
   'gj.d.queue': ['顾客扫码或拿纸质号排队，门口的屏幕叫号。', 'Customers take a number by QR code or on paper, and a screen at the door calls them.'],
   'gj.u.queue': ['奶茶咖啡店、门口常排队的饭店', 'tea and coffee shops, restaurants with a line at the door'],
   'gj.a.queue': ['点单 › 排队叫号；叫号屏；顾客扫码取号的页面。', 'Ordering › Queue; the calling screen; the page customers take a number on.'],
+  'gj.d.dine_orders': ['店员在桌台替客人点单、加单。不打开时客人扫桌上的码自己点，开台、看单、上桌、退货、结账在桌台页。', 'Staff take and add to orders at the table. Off, guests order by the code on the table, and tables are opened, served, voided and checked out from Tables.'],
+  'gj.u.dine_orders': ['店员在桌边点单的饭店', 'restaurants where staff take the order at the table'],
+  'gj.a.dine_orders': ['点单 › 堂食下单；桌台账单里能加单、再来一份。', 'Ordering › Dine-in order; items can be added from a table’s bill.'],
+  'gj.d.scan_orders': ['客人用手机扫桌上的码，或在桌上的平板自己点单。不打开时扫码会提示找店员点单，桌台页不显示二维码和平板配对。', 'Guests order with their phone by the code on the table, or on the table’s tablet. Off, the code tells them to order with the staff, and Tables shows no codes or tablets.'],
+  'gj.u.scan_orders': ['想让客人自己点、少用人的堂食店', 'dine-in stores where guests order for themselves'],
+  'gj.a.scan_orders': ['桌台页每张桌有二维码和平板配对；客人扫码就能点单、加单。', 'A code and tablet pairing for every table on Tables; guests scan to order and add.'],
+  'gj.d.delivery_orders': ['店员替顾客下外卖单和自取单（电话、微信来的），也能替顾客加单。顾客自己在网上下的单不受影响。', 'Staff enter delivery and pickup orders for customers (by phone or chat) and add to them. Orders customers place online are not affected.'],
+  'gj.u.delivery_orders': ['常接电话、微信订单的店', 'stores that take orders by phone or chat'],
+  'gj.a.delivery_orders': ['点单 › 外卖下单；订单页的“新建外卖单”；订单里能替顾客加单。', 'Ordering › Delivery order; a new delivery order from the order page; adding to an order for the customer.'],
+  'gj.d.online_orders': ['顾客在店铺页、商城自己下外卖单和自取单。不打开时顾客只能看商品，商城不列本店，店员照样能替顾客下单。', 'Customers place delivery and pickup orders on your store page and in the mall. Off, they can only look at the goods and the mall does not list the store; staff still take orders for them.'],
+  'gj.u.online_orders': ['想让顾客自己在网上下单的', 'stores whose customers order online themselves'],
+  'gj.a.online_orders': ['店铺页能下单，商城里能找到本店；新单进“订单”页等你接单。', 'Customers can order on the store page and find the store in the mall; new orders wait on the order page.'],
+  'gj.b.group_carts_open': ['关掉后，顾客正在拼的 {n} 个拼单就下不了单了。', 'The {n} group orders customers have going can no longer be placed once it is off.'],
   'gj.d.kitchen': ['后厨屏：后厨点做好、打包台点打包几袋，员工工作台有后厨和打包岗位。不打开时，在订单页点“做好了”就能交出去。', 'The kitchen screen: the kitchen marks dishes ready and the packing counter packs, with kitchen and packing posts on the staff workbench. Off, “Mark ready” on the order page is enough to hand an order over.'],
   'gj.u.kitchen': ['后厨和前台分开、单多的', 'stores with a kitchen apart from the counter and many orders'],
   'gj.a.kitchen': ['左侧多“后厨”一页；订单页的“做好了”换成在后厨屏上按；堂食的商品要后厨做好才能上桌。', 'A “Kitchen” page in the menu; orders are marked ready on it instead of on the order page; dine-in dishes are served once the kitchen marks them ready.'],
@@ -114,6 +129,17 @@ extend({
   'gj.u.stats': ['想看生意走势的', 'stores watching how business goes'],
   'gj.a.stats': ['左侧多“店铺统计”一页。', 'A “Store statistics” page in the menu.'],
   // 4.2 delivery
+  'gj.d.own_riders': ['店里自己的骑手送外卖：订单页顶上的骑手栏、派给骑手、员工岗位“骑手”、骑手在员工工作台接单。不打开时外卖单叫跑腿送，配送区和配送费照旧。', 'Deliveries by the store’s own riders: the rider bar over the orders, giving orders to riders, the “Rider” post, riders taking orders on the staff workbench. Off, deliveries go by an outside courier; delivery areas and fees stay.'],
+  'gj.u.own_riders': ['有自己骑手的店', 'stores with riders of their own'],
+  'gj.a.own_riders': ['订单页顶上多骑手栏，订单里能派骑手；员工页多“骑手”岗位。配送调度、核对后 3 位、骑手会话、骑手位置要先打开这一项。', 'The rider bar over the orders and riders to give orders to; a “Rider” post on the Staff page. Dispatch, the 3-digit check, rider chats and rider positions need this on.'],
+  'gj.w.own_riders': ['骑手岗位的员工在工作台上接单、送单。', 'Staff at the rider post take and deliver orders on the workbench.'],
+  'gj.d.staff': ['给员工开账号：左侧“员工”页加人、定岗位、停用，员工用自己的账号登录后台或员工工作台。不打开时只有店主自己用，左侧没有“员工”页。', 'Accounts for your staff: add people, set their posts and disable them on the Staff page; they sign in to the back office or the workbench with their own account. When off, only the owner uses the system and there is no Staff page.'],
+  'gj.u.staff': ['除了店主还有别人要登录的', 'stores where people besides the owner sign in'],
+  'gj.a.staff': ['左侧多“员工”一页，能给员工开账号、定岗位。配送、培训手册、每日清单、员工排班、申请审批、考勤、角色权限要先打开这一项。', 'A “Staff” page in the menu, to open accounts and set posts. Own riders, training, checklists, rota, requests, attendance and role permissions need it.'],
+  'gj.b.staff_active': ['还有 {n} 位员工能登录：{items}。先在员工页停用他们。', '{n} staff can still sign in: {items}. Disable them on the Staff page first.'],
+  'gj.b.open_tables': ['还有 {n} 张桌开着：{items}。先结账或退桌。', '{n} tables are still open: {items}. Check them out or let them go first.'],
+  'gj.b.rider_orders': ['还有 {n} 张单在骑手手上：{items}。先送完，或者在订单里撤回。', '{n} orders are with riders: {items}. Deliver them or take them back first.'],
+  'gj.b.rider_floats': ['{items} 身上还带着店里的零钱（{n} 笔）。先在订单页的骑手栏收回。', '{items} still carry the store’s change ({n}). Take it back on the rider bar first.'],
   'gj.d.dispatch': ['三栏看待配送、等骑手、配送中的单，骑手排队派单。', 'Three columns for orders to send, waiting for a rider and on the way, with the riders in a queue.'],
   'gj.u.dispatch': ['同时有三个以上骑手、外卖多的', 'stores with three or more riders at once'],
   'gj.a.dispatch': ['配送管理 › 配送调度（含骑手排队和调度设置）。', 'Delivery › Dispatch, with the rider queue and the dispatch settings.'],
@@ -231,14 +257,14 @@ extend({
   'gj.d.assistant': ['AI 先接待顾客消息，问清楚需求再交给店员。', 'AI answers customers’ messages first and hands clear requests to staff.'],
   'gj.u.assistant': ['消息多、回不过来的', 'stores with more messages than they can answer'],
   'gj.a.assistant': ['消息 › 消息助手。', 'Messages › Message assistant.'],
-  'gj.d.open_api': ['用密钥和 Webhook 接自己的收银、ERP。', 'Connect your own POS or ERP with API keys and webhooks.'],
+  'gj.d.open_api': ['让自己的收银、ERP 用密钥和 Webhook 连上这家店。默认关着；关着时哪个密钥都连不上。', 'Connects your own POS or ERP to this store with keys and webhooks. Off by default; while it is off no key reaches the store.'],
   'gj.u.open_api': ['要接自己系统的', 'stores connecting their own systems'],
-  'gj.a.open_api': ['设置 › 开放接口。', 'Settings › Open API.'],
+  'gj.a.open_api': ['设置 › 开放接口：建密钥、加 Webhook、接外卖平台、看调用记录。', 'Settings › Open API: make keys, add webhooks, connect delivery apps, see the calls.'],
 })
 
 
 // the features whose card says what staff see (gj.w.*)
-export const STAFF_LINE: Record<string, true> = { kitchen: true, kitchen_plus: true, handoff_check: true, rider_chat: true, training: true, checklists: true, rota: true,
+export const STAFF_LINE: Record<string, true> = { own_riders: true, kitchen: true, kitchen_plus: true, handoff_check: true, rider_chat: true, training: true, checklists: true, rota: true,
   attendance: true, stock: true, requests: true, work_shifts: true, commission: true }
 
 // 先做这几步: the helper's how-tos (internal/help/catalog/merchant.json), which
@@ -250,7 +276,8 @@ const STEPS: Record<string, string> = {
   rota: 'm.h.rota', hiring: 'm.h.job_new', roles: 'm.h.roles', groups: 'm.h.group_new', posts: 'm.h.post_new',
   brands: 'm.h.brand_add', decor: 'm.h.banner m.h.store_look', promos: 'm.h.promo_new m.h.coupon_back', item_promos: 'm.h.second_half',
   group_runs: 'm.p.group_run_new', stored: 'm.h.topup_offer', packs: 'm.h.pack_new', tg: 'm.p.tg_plan',
-  work_shifts: 'm.p.set_shifts m.h.shift_count', commission: 'm.p.commission',
+  work_shifts: 'm.p.set_shifts m.h.shift_count', commission: 'm.p.commission', own_riders: 'm.h.staff_add m.h.assign_rider',
+  dine_orders: 'm.h.open_table', staff: 'm.h.staff_add', scan_orders: 'm.h.table_add m.h.table_qr', delivery_orders: 'm.h.phone_order', online_orders: 'm.h.store_link',
 }
 export const FEATURE_STEPS: Record<string, string[]> = Object.fromEntries(Object.entries(STEPS).map(([k, v]) => [k, v.split(' ')]))
 
@@ -258,8 +285,9 @@ type Go = { path: string; hash?: string; query?: Record<string, string> }
 // 去设置: where a feature that is on is set up
 export const FEATURE_GO: Record<string, Go> = {
   platform: { path: '/merchant/settings', hash: '#set-platforms' }, queue: { path: '/merchant/queue' },
+  dine_orders: { path: '/merchant/order/dine' }, scan_orders: { path: '/merchant/tables' }, delivery_orders: { path: '/merchant/order/delivery' }, online_orders: { path: '/merchant/settings', hash: '#set-link' },
   kitchen: { path: '/kitchen' }, kitchen_plus: { path: '/merchant/settings', hash: '#set-stations' }, voids_log: { path: '/merchant/voids' }, stats: { path: '/merchant/stats' },
-  dispatch: { path: '/merchant/dispatch' }, rider_chat: { path: '/merchant/rider-chats' }, delivery_stats: { path: '/merchant/addresses' },
+  staff: { path: '/merchant/staff' }, own_riders: { path: '/merchant/staff' }, dispatch: { path: '/merchant/dispatch' }, rider_chat: { path: '/merchant/rider-chats' }, delivery_stats: { path: '/merchant/addresses' },
   riders: { path: '/merchant/riders' }, training: { path: '/merchant/training' }, checklists: { path: '/merchant/checklists' },
   rota: { path: '/merchant/rota' }, hiring: { path: '/merchant/hiring' }, attendance: { path: '/merchant/staff/attendance' },
   roles: { path: '/merchant/staff/roles' }, stock: { path: '/merchant/stock' }, members: { path: '/merchant/members' },
@@ -274,12 +302,13 @@ export const FEATURE_GO: Record<string, Go> = {
 }
 // 去处理: where what keeps a feature on is finished
 export const BLOCK_GO: Record<string, Go> = {
-  platform_orders: { path: '/merchant/orders' }, queue_waiting: { path: '/merchant/queue' },
+  open_tables: { path: '/merchant/tables' }, staff_active: { path: '/merchant/staff' },
+  platform_orders: { path: '/merchant/orders' }, rider_orders: { path: '/merchant/orders' }, rider_floats: { path: '/merchant/orders' }, queue_waiting: { path: '/merchant/queue' },
   stations_active: { path: '/merchant/settings', hash: '#set-stations' }, exams_running: { path: '/merchant/training' },
   roles_changed: { path: '/merchant/staff/roles' }, stock_counts: { path: '/merchant/stock/count' },
   stock_transfers: { path: '/merchant/stock/transfer' }, card_sends: { path: '/merchant/card-sends' },
   groups_active: { path: '/merchant/groups' }, meetups_going: { path: '/merchant/meetups' }, homes_listed: { path: '/merchant/homes' },
-  domains: { path: '/merchant/site-link' }, brands_active: { path: '/merchant/brands' }, keys_live: { path: '/merchant/open-api' },
+  domains: { path: '/merchant/site-link' }, brands_active: { path: '/merchant/brands' },
   promos_active: { path: '/merchant/promos' }, coupons_active: { path: '/merchant/promos', query: { tab: 'coupons' } },
   item_promos_active: { path: '/merchant/item-promos' }, group_runs_open: { path: '/merchant/group-runs' },
   run_plans_on: { path: '/merchant/group-runs/places' }, stored_campaigns_on: { path: '/merchant/marketing' },

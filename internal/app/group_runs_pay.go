@@ -298,16 +298,114 @@ func runPayOf(ctx context.Context, q Querier, orderID int64) (*RunPay, error) {
 	}
 	p.Ways = []RunPayWay{}
 	if !p.Paid && live {
-		ways, err := runPayWays(ctx, q, branchID)
-		if err != nil {
+		if p.Ways, err = customerPayWays(ctx, q, branchID); err != nil {
 			return nil, err
-		}
-		for _, w := range ways {
-			p.Ways = append(p.Ways, RunPayWay{ChannelID: w.ChannelID, Name: w.Name, Names: w.Names, IconURL: w.IconURL,
-				Holder: w.Holder, Account: w.Account, Pic: w.FileID})
 		}
 	}
 	return &p, nil
+}
+
+// customerPayWays are the store's ways as a customer who transfers to it
+// reads them: of an order of a run paid first, and of one a friend pays
+// (pay_asks.go).
+func customerPayWays(ctx context.Context, q Querier, branchID int64) ([]RunPayWay, error) {
+	ways, err := runPayWays(ctx, q, branchID)
+	if err != nil {
+		return nil, err
+	}
+	out := []RunPayWay{}
+	for _, w := range ways {
+		out = append(out, RunPayWay{ChannelID: w.ChannelID, Name: w.Name, Names: w.Names, IconURL: w.IconURL,
+			Holder: w.Holder, Account: w.Account, Pic: w.FileID})
+	}
+	return out, nil
+}
+
+// payCodeFile is the picture of the code a store put up for one of its ways.
+func (a *App) payCodeFile(ctx context.Context, branchID, channelID int64) (File, error) {
+	return a.fileBy(ctx, ErrNotFound, `SELECT f.image, f.object FROM store_pay_codes c JOIN store_pay_files f ON f.id = c.file_id
+		WHERE c.branch_id=$1 AND c.channel_id=$2`, branchID, channelID)
+}
+
+// clean trims the reference and says when it is too long.
+func (in *RunPayIn) clean() error {
+	in.Ref = strings.TrimSpace(in.Ref)
+	if utf8.RuneCountInString(in.Ref) > payRefMax {
+		return ErrValidation("the reference is at most 40 characters")
+	}
+	return nil
+}
+
+// sendClaim writes down the transfer of amount the customer says they made
+// for the order (locked): to one of the ways, with a screenshot of theirs
+// not sent before. One waits for the store at a time.
+func sendClaim(ctx context.Context, tx pgx.Tx, orderID, branchID, customerID, amount int64, ways []RunPayWay, in RunPayIn) (int64, error) {
+	i := slices.IndexFunc(ways, func(w RunPayWay) bool { return w.ChannelID == in.ChannelID })
+	if i < 0 {
+		return 0, ErrValidation("choose one of the store's ways to pay")
+	}
+	var ok bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM store_pay_files f WHERE f.id=$1 AND f.branch_id=$2 AND f.kind='proof'
+			AND f.customer_id=$3 AND NOT EXISTS (SELECT 1 FROM order_pay_claims c WHERE c.file_id = f.id))`,
+		in.ProofID, branchID, customerID).Scan(&ok); err != nil {
+		return 0, err
+	}
+	if !ok {
+		return 0, ErrValidation("send the screenshot of the transfer first")
+	}
+	var id int64
+	err := tx.QueryRow(ctx, `INSERT INTO order_pay_claims (order_id, branch_id, channel_id, method, amount, ref, file_id, customer_id)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`, orderID, branchID, in.ChannelID, ways[i].Name, amount, in.Ref, in.ProofID, customerID).Scan(&id)
+	if isUnique(err, "order_pay_claims_waiting") {
+		return 0, errRunPayWait
+	}
+	return id, err
+}
+
+// check is what a store's word on a transfer must say.
+func (in *RunPayDecision) check() error {
+	if in.Claim == 0 {
+		return ErrValidation("say which transfer it is")
+	}
+	if in.OK == nil {
+		return ErrValidation("say whether it came")
+	}
+	return nil
+}
+
+// waitingClaim is the transfer of an order (locked) the store answers:
+// the one it looked at, not one sent since.
+func waitingClaim(ctx context.Context, tx pgx.Tx, orderID, claim int64) (*PayClaim, error) {
+	c, err := scanPayClaim(tx.QueryRow(ctx, `SELECT `+payClaimCols+` FROM order_pay_claims c
+		WHERE c.order_id=$1 AND c.status='submitted' FOR UPDATE`, orderID))
+	if err != nil {
+		return nil, err
+	}
+	if c == nil {
+		return nil, ErrInvalidState("there is no transfer to look at")
+	}
+	if c.ID != claim {
+		return nil, ErrD(http.StatusConflict, "RUN_PAY_OTHER", "the customer sent another transfer since: look at that one", map[string]any{"claim": c.ID})
+	}
+	return c, nil
+}
+
+// answerClaim writes the store's word on a transfer; one that came pays the
+// order as a staff order marked as paid is (payment_method prepaid, P6):
+// the way it came, what was sent.
+func answerClaim(ctx context.Context, tx pgx.Tx, orderID int64, c *PayClaim, came bool, by int64) error {
+	status := "refused"
+	if came {
+		status = "confirmed"
+		if _, err := tx.Exec(ctx, `UPDATE orders SET payment_status='paid', pay_type='online', pay_method=$2, pay_channel_id=$3,
+			amount_received=$4, payment_note=$5, payment_method='prepaid', version=version+1, updated_at=now() WHERE id=$1`,
+			orderID, c.Method, c.ChannelID, c.Amount, c.Ref); err != nil {
+			return err
+		}
+	}
+	_, err := tx.Exec(ctx, `UPDATE order_pay_claims SET status=$2, decided_at=now(), decided_by=NULLIF($3::bigint, 0) WHERE id=$1`,
+		c.ID, status, by)
+	return err
 }
 
 // runPayOrder is the order behind a customer's link, of a run paid first,
@@ -341,8 +439,7 @@ func (a *App) RunPayCode(ctx context.Context, token string, customerID, channelI
 	if p == nil || !slices.ContainsFunc(p.Ways, func(w RunPayWay) bool { return w.ChannelID == channelID }) {
 		return File{}, ErrNotFound
 	}
-	return a.fileBy(ctx, ErrNotFound, `SELECT f.image, f.object FROM store_pay_codes c JOIN store_pay_files f ON f.id = c.file_id
-		WHERE c.branch_id=$1 AND c.channel_id=$2`, branchID, channelID)
+	return a.payCodeFile(ctx, branchID, channelID)
 }
 
 // AddRunPayProof keeps the screenshot of a transfer the customer of an
@@ -399,9 +496,8 @@ type RunPayIn struct {
 // (review d70f746 B43-20: they waited for each other); closeRun waits for
 // no order behind the run's.
 func (a *App) ClaimRunPay(ctx context.Context, token string, customerID int64, in RunPayIn) (*Order, error) {
-	in.Ref = strings.TrimSpace(in.Ref)
-	if utf8.RuneCountInString(in.Ref) > payRefMax {
-		return nil, ErrValidation("the reference is at most 40 characters")
+	if err := in.clean(); err != nil {
+		return nil, err
 	}
 	orderID, runID, branchID, err := runPayOrder(ctx, a.DB, token, customerID)
 	if err != nil {
@@ -438,24 +534,7 @@ func (a *App) ClaimRunPay(ctx context.Context, token string, customerID int64, i
 		if in.Amount != nil && *in.Amount != p.Due {
 			return ErrD(http.StatusConflict, "PAY_CHANGED", "what is left to pay changed, please look again", map[string]any{"due": p.Due})
 		}
-		i := slices.IndexFunc(p.Ways, func(w RunPayWay) bool { return w.ChannelID == in.ChannelID })
-		if i < 0 {
-			return ErrValidation("choose one of the store's ways to pay")
-		}
-		var ok bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM store_pay_files f WHERE f.id=$1 AND f.branch_id=$2 AND f.kind='proof'
-				AND f.customer_id=$3 AND NOT EXISTS (SELECT 1 FROM order_pay_claims c WHERE c.file_id = f.id))`,
-			in.ProofID, branchID, customerID).Scan(&ok); err != nil {
-			return err
-		}
-		if !ok {
-			return ErrValidation("send the screenshot of the transfer first")
-		}
-		if _, err := tx.Exec(ctx, `INSERT INTO order_pay_claims (order_id, branch_id, channel_id, method, amount, ref, file_id, customer_id)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, orderID, branchID, in.ChannelID, p.Ways[i].Name, p.Due, in.Ref, in.ProofID, customerID); err != nil {
-			if isUnique(err, "order_pay_claims_waiting") {
-				return errRunPayWait
-			}
+		if _, err := sendClaim(ctx, tx, orderID, branchID, customerID, p.Due, p.Ways, in); err != nil {
 			return err
 		}
 		if err := bump(ctx, tx, orderID); err != nil {
@@ -495,11 +574,8 @@ type RunPayDecision struct {
 // that came all the same is taken down on it as paid in advance, so the
 // pages show it to give back (P6, SJ47; review d70f746 B43-3).
 func (a *App) DecideRunPay(ctx context.Context, branchID, runID, orderID int64, in RunPayDecision, u *User) (*Order, error) {
-	if in.Claim == 0 {
-		return nil, ErrValidation("say which transfer it is")
-	}
-	if in.OK == nil {
-		return nil, ErrValidation("say whether it came")
+	if err := in.check(); err != nil {
+		return nil, err
 	}
 	came := *in.OK
 	actor := staffActor(u)
@@ -521,42 +597,28 @@ func (a *App) DecideRunPay(ctx context.Context, branchID, runID, orderID int64, 
 		if groupMayUse(u, branchID, r.brandID) != nil {
 			return ErrNotFound
 		}
-		c, err := scanPayClaim(tx.QueryRow(ctx, `SELECT `+payClaimCols+` FROM order_pay_claims c
-			WHERE c.order_id=$1 AND c.status='submitted' FOR UPDATE`, orderID))
+		closed := o.Acceptance == "rejected" || o.Acceptance == "cancelled"
+		if o.Acceptance != "pending" && !closed {
+			return ErrInvalidState("there is no transfer to look at")
+		}
+		c, err := waitingClaim(ctx, tx, orderID, in.Claim)
 		if err != nil {
 			return err
 		}
-		closed := o.Acceptance == "rejected" || o.Acceptance == "cancelled"
-		if c == nil || o.Acceptance != "pending" && !closed {
-			return ErrInvalidState("there is no transfer to look at")
-		}
-		if c.ID != in.Claim {
-			return ErrD(http.StatusConflict, "RUN_PAY_OTHER", "the customer sent another transfer since: look at that one", map[string]any{"claim": c.ID})
-		}
-		status := "refused"
-		if came {
-			status = "confirmed"
-			if !closed {
-				var due int64
-				if err := tx.QueryRow(ctx, `SELECT `+runDueSQL+` FROM orders o WHERE o.id=$1`, orderID).Scan(&due); err != nil {
-					return err
-				}
-				// the transfer was for what was left then; the order may not
-				// have changed since (no lines are added to it, SJ46). A
-				// closed order comes to nothing: what came goes back whole
-				if due != c.Amount {
-					return ErrD(http.StatusConflict, "PAY_CHANGED", "the order changed after the transfer: say it did not come and ask for the rest",
-						map[string]any{"due": due, "claim": c.Amount})
-				}
-			}
-			if _, err := tx.Exec(ctx, `UPDATE orders SET payment_status='paid', pay_type='online', pay_method=$2, pay_channel_id=$3,
-				amount_received=$4, payment_note=$5, payment_method='prepaid', version=version+1, updated_at=now() WHERE id=$1`,
-				orderID, c.Method, c.ChannelID, c.Amount, c.Ref); err != nil {
+		if came && !closed {
+			var due int64
+			if err := tx.QueryRow(ctx, `SELECT `+runDueSQL+` FROM orders o WHERE o.id=$1`, orderID).Scan(&due); err != nil {
 				return err
 			}
+			// the transfer was for what was left then; the order may not
+			// have changed since (no lines are added to it, SJ46). A
+			// closed order comes to nothing: what came goes back whole
+			if due != c.Amount {
+				return ErrD(http.StatusConflict, "PAY_CHANGED", "the order changed after the transfer: say it did not come and ask for the rest",
+					map[string]any{"due": due, "claim": c.Amount})
+			}
 		}
-		if _, err := tx.Exec(ctx, `UPDATE order_pay_claims SET status=$2, decided_at=now(), decided_by=NULLIF($3::bigint, 0) WHERE id=$1`,
-			c.ID, status, actor.ID); err != nil {
+		if err := answerClaim(ctx, tx, orderID, c, came, actor.ID); err != nil {
 			return err
 		}
 		if err := bump(ctx, tx, orderID); err != nil {

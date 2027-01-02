@@ -138,7 +138,7 @@ Glints 做的就是东南亚，卡片和店长直聘几乎一样，说明这种�
 
 | 文件 | 内容 |
 |---|---|
-| `internal/db/migrations/00581_jobs_fit.sql` | 收藏、提醒、第一次回复的时间、“先问一句”的状态 `asking` |
+| `internal/db/migrations/00590_jobs_fit.sql` | 收藏、提醒、第一次回复的时间、“先问一句”的状态 `asking` |
 | `internal/app/hire_fit.go`、`hire_map.go`、`hire_alerts.go`、`hire_ask.go` | 对一对、来没来过、收藏；地图和短工日历；提醒；先问一句 |
 | `web/src/jobFit.ts` | 一共多少、对上几项、日历分组 |
 | `web/src/views/jobs/` | 列表 `JobsHome`、`JobItem`、`JobWant`、`JobInds`；详情 `JobBody`、`JobTiles`、`JobMatch`、`JobWhere`、`JobHirer`、`JobAsk`、`JobSteps`、`JobMore`、`JobFav`；`JobsMap`、`JobsCalendar` |

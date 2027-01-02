@@ -100,7 +100,7 @@ func TestR14TgPickedBehindTheNewest(t *testing.T) {
 	old, id := g.home(t, h, 1, 3000000, 1, 100, 100)
 	// 205 more like it
 	tamper(t, `INSERT INTO house_listings SELECT (jsonb_populate_record(h, jsonb_build_object('id', nextval(pg_get_serial_sequence('house_listings', 'id')),
-		'code', 'T' || upper(substr(md5(random()::text || n), 1, 7)), 'idem_key', md5(random()::text || n)))).* FROM house_listings h, generate_series(1, 205) n WHERE h.id = $1`, id)
+		'code', 'T' || lpad(upper(to_hex(h.id % 4096 * 65536 + n)), 7, '0'), 'idem_key', md5(random()::text || n)))).* FROM house_listings h, generate_series(1, 205) n WHERE h.id = $1`, id)
 	_, err := a.SaveTgChannelPlan(ctx, g.owner, g.s.branchID, "homes", g.brand, app.TgChannelPlanInput{Active: true, DailyBudget: 30000,
 		Bids: map[string]int64{"homes_rent": 300}, ItemsMode: "picked", Items: []string{old}})
 	noErr(t, err)

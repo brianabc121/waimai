@@ -6,6 +6,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { intlTag, t } from '../../i18n'
 import { blankJob, deleteJob, hireActions, hireAppeal, hireError, hireForm, hireSeen, jobInOf, jobPhase, renewJob, storeJobList, type JobForm, type JobIn, type StoreJob } from '../../hiring'
+import { clearBadge } from '../../badges'
 import { hireNew } from '../../officeNav'
 import { catName, payText } from '../../jobs'
 import type { ModAction } from '../../posts'
@@ -35,7 +36,7 @@ async function load() {
 }
 onMounted(async () => {
   await load()
-  void hireSeen(bid).catch(() => null); hireNew.value = 0
+  clearBadge('hires', hireNew, hireSeen(bid))
 })
 const waiting = computed(() => (jobs.value ?? []).reduce((n, j) => n + j.waiting, 0))
 const off = computed(() => form.value?.off_forever ? t('hr.off_forever') : form.value?.off_until ? t('hr.off_until', { day: day(form.value.off_until) }) : '')

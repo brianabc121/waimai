@@ -2,7 +2,7 @@
 // docs/ORDER_KIND_DESIGN.md): the shapes the server sends, and small helpers
 // the back office, the customer's booking pages and the workbench share.
 // Every amount comes from the server; nothing here works out money.
-import type { AppliedCoupon, CouponChoice, Item, LineOption, Order, OrderItem, Totals } from './types'
+import type { AppliedCoupon, CouponChoice, Item, LineOption, Order, OrderItem, Promotion, Totals } from './types'
 import type { PackChoice } from './packs'
 import { pick, t } from './i18n'
 import './views/service/svcStrings'
@@ -53,14 +53,25 @@ export interface PublicStaff { id: number; name: string; photo: string; level_id
   // goes to homes (§5.9)
   home_ok?: boolean }
 export interface PublicRoom { id: number; name: string; name_en: string; capacity: number; fee: number }
+// a kind of table charged by the time (G6): how many there are, how many nobody is on now, and the plan one opened now is charged by
+export interface PublicVenue { id: number; name: string; name_en: string; capacity: number; count: number; free: number; plan: TimedPlan }
 export interface StoreBooking {
   staff_word: string; timezone: string; staff: PublicStaff[]; levels: StaffLevel[]; room_kinds: PublicRoom[]
   settings: { confirm: boolean; slot_min: number; lead_min: number; ahead_days: number; change_min: number; chosen_fee: number; gender_pick: boolean; room_pick: boolean; notice: string; minors_parent: boolean
     // where the guest can book (§5.9): at the store, at home; the way kept, how soon a home visit
-    visit: boolean; home: boolean; home_trip: number; home_lead_min: number }
+    visit: boolean; home: boolean; home_trip: number; home_lead_min: number
+    // the least and the most of the fee for coming (G7), by the store's areas
+    home_fee: [number, number] }
+  // the tables, rooms and courts charged by the time
+  venues: PublicVenue[]
   // the licences the platform checked; what each service is for when the store keeps cards about pets or cars
   licensed: string[]; card_for: '' | 'pet' | 'car'
+  // the store's offers on bookings, running now
+  promotions?: Promotion[]
 }
+// the first free times before anything is picked (docs/SERVICE_STORE_STYLE_DESIGN.md FD3, FD7): each
+// day's first for the store's shortest service (item_id; 0 none), each person's "2027-01-02 17:15"
+export interface BookingSoon { item_id: number; days: { day: string; first: string; full: boolean }[]; staff: { id: number; next: string }[] }
 export interface SlotDay { day: string; times: string[]; full: boolean }
 export interface ServiceLineInput {
   guest: number; guest_name?: string; item_id: number; option_ids: number[]; note_tag_ids?: number[]; note?: string
@@ -285,16 +296,6 @@ export interface BranchLicence {
   branch_id?: number; store_name?: string; store_slug?: string; merchant?: string; rule?: LicenceRule; industry?: string; store_city?: string; reviewed_by?: string
 }
 export interface LicenceNeed { rule: LicenceRule; licence: BranchLicence | null }
-
-// ---- the marketplace's 到店服务 ----
-export interface MallService {
-  slug: string; name: string; name_en: string; name_tr?: string; logo_url: string; cover_url: string; tagline: string; industry: string
-  city: string; district: string; currency: string; distance_m: number | null; rating: number | null; rating_default?: boolean; reviews: number
-  from_price: number; staff: number; next_free: string; next_day: string; today: boolean; licensed: string[]
-  home: boolean; visit: boolean
-  // a card at a place for ads (docs/MALL_ADS_DESIGN.md §18.4 point 6)
-  ad?: { token: string; kind?: 'services'; term?: string }
-}
 
 // the answer a card question has, as text
 export function answerText(q: FormQuestion, a: Answer | undefined): string {

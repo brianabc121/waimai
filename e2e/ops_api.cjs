@@ -215,11 +215,12 @@ step('Ann turns off 平台运营号可以评论、关注和私聊我: the next c
 // ---- 记录, and the emergency switch ----
 await admin.click(tid('ocs-log-of'))
 const logRows = admin.locator(`${tid('ocs-log')} tr[data-action]`)
+const logged = async (a) => admin.locator(`${tid('ocs-log')} tr[data-action="${a}"]`).count()
 await until('the log shows only this account', async () => {
   const ids = await logRows.evaluateAll(l => l.map(r => r.dataset.account))
-  return ids.length > 0 && ids.every(x => x === String(acct.id))
+  // (the list read with the page, before the label was changed, can have this account alone too)
+  return ids.length > 0 && ids.every(x => x === String(acct.id)) && await logged('account.update') > 0
 })
-const logged = async (a) => admin.locator(`${tid('ocs-log')} tr[data-action="${a}"]`).count()
 expect(await logged('comment.create') === 1, 'the log has the comment')
 expect(await logged('account.create') === 1, 'the log has the account made')
 expect(await logged('account.update') === 1, 'the log has the label changed')

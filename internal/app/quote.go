@@ -672,6 +672,9 @@ func (a *App) CreateQuote(ctx context.Context, slug string, in QuoteInput, phone
 		return nil, err
 	}
 	in.BrandID = br.ID
+	if b.OnlineOff {
+		return nil, errOnlineOff
+	}
 	if err := a.forCustomers(b, in.Try); err != nil {
 		return nil, err
 	}

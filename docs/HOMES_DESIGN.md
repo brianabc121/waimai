@@ -86,7 +86,7 @@ brian 2026-12-25 的原话：“再给我为 广场页面 新增一个房屋租�
 | 二手闲置（`market_listings`、[SECONDHAND_JOBS_DESIGN.md](SECONDHAND_JOBS_DESIGN.md)） | 一件一条、价钱只是展示、到期“还在卖吗”、在卖 / 已预留 / 已卖；自动检查：新卖家、价格偏低（同类中位数）、同一张图、词库 | 房源的结构和检查照这个做，另建 `home_listings`（字段差太多）；“同一张图”改用感知哈希（和每日清单、表情同一套），重新压过的图也认得出 |
 | 二手买卖会话（`deal_threads`、`deal_messages`） | 话术识别插提醒卡、链接不发出、风险分、能发视频（[CHAT_VIDEO_DESIGN.md](CHAT_VIDEO_DESIGN.md) 第 25 节） | “聊一聊”是一种新会话 `home`；话术词库加租房的（定金、预约费、人在国外……） |
 | 广场长视频（`videos`、[PLAZA_VIDEO_DESIGN.md](PLAZA_VIDEO_DESIGN.md)） | 先在手机上统一格式、一分钟一段直传对象存储、最长 30 分钟、480p 副本、AI 看画面；所有人能发（顾客要配了对象存储） | 看房视频直接用，算每天的视频条数；没配对象存储时商家最多 60 秒、顾客不能发视频（和广场一样） |
-| 广场帖子（`posts`，举报、审核、防刷屏） | 活动、拼单、黄页都是“帖子上挂东西”（`meetup_id`、`run_id`、`gorder_id`、`yp_id`） | 每套房源背后一条帖子（`posts.home_id`），审核、举报、处理、申诉走帖子那一套；**评论关掉**；勾了“同时发到动态”才进动态流（FY29） |
+| 广场帖子（`posts`，举报、审核、防刷屏） | 活动、拼单、黄页都是“帖子上挂东西”（`meetup_id`、`yp_id`；拼单的 `run_id`、`gorder_id` 2027-01-02 去掉了） | 每套房源背后一条帖子（`posts.home_id`），审核、举报、处理、申诉走帖子那一套；**评论关掉**；勾了“同时发到动态”才进动态流（FY29） |
 | 黄页（[YELLOW_PAGES_DESIGN.md](YELLOW_PAGES_DESIGN.md)） | “房产住宿”大类里有“房产中介（先审）”；Q8 定了“租房不进黄页，以后单独出方案” | 就是这份方案；黄页的房产中介条目加“看他在租在卖的房”，房源上的中介能点到它的黄页 |
 | 只招人的商家（[OPEN_HIRING_DESIGN.md](OPEN_HIRING_DESIGN.md)，`service_modes = ['hire']`） | 不在商城卖东西的公司也能自助开店 | 照这个加“房产中介”：`service_modes = ['homes']`，只发房源、不进商城（FY55） |
 | 地址库（`address_book`，[ADDRESS_UNIT_DESIGN.md](ADDRESS_UNIT_DESIGN.md) 楼栋一节） | 每栋楼一条（楼栋算地址、不算门牌），地图选点先推荐地址库 | 发布时选楼盘就是选地址库里的楼；第三批的**楼盘页**按它聚合（FY75） |

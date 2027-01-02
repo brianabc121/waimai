@@ -66,7 +66,15 @@ const name = `福利群 e2e${stamp}`
 const gid = (await api(owner, 'POST', `/merchant/branches/${bid}/groups`, { name, speak: 'all', slow_secs: 0, is_default: true })).id
 const desk = await api(owner, 'GET', `/merchant/branches/${bid}/groups`)
 const code = desk.groups.find(g => g.id === gid).code
+// the gift's settings come late: no form to fill in till they are there
+let giftNow
+const giftHeld = new Promise(r => { giftNow = r })
+const giftAsked = owner.waitForRequest(r => r.method() === 'GET' && r.url().includes('/group-gift'))
+await owner.route(/\/group-gift(\?|$)/, async r => { await giftHeld; await r.continue() }, { times: 1 })
 await owner.goto(BASE + '/merchant/groups/perks?tab=gift')
+await giftAsked
+expect(await owner.locator(tid('gpk-gift')).count() === 0, 'the gift\'s form waits for its settings')
+giftNow()
 await owner.waitForSelector(tid('gpk-gift'))
 await owner.check(tid('gpk-gift-on'))
 await owner.fill(tid('gpk-gift-value'), '20')

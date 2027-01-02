@@ -546,6 +546,10 @@ func (s *Server) requireUser(c *gin.Context) {
 		fail(c, err)
 		return
 	}
+	if err := riderFeatureHeld(c, u); err != nil {
+		fail(c, err)
+		return
+	}
 	if writes(c) {
 		defer s.App.StaffWriting(u)()
 		defer s.forgetKept(c, u)

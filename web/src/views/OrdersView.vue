@@ -296,7 +296,8 @@ const riderMatch = (o: Order) => !riderFilter.value ||
   (riderFilter.value === -1 ? courierIds.value.has(o.id) : o.delivery?.rider_id === riderFilter.value)
 const pickedName = computed(() => riderFilter.value > 0 ? riders.value.find(r => r.id === riderFilter.value)?.display_name ?? '' : '')
 // the bar is the store's riders now (§6, Q8): in history too; not for a store that does not deliver
-const showBar = computed(() => !!bar.value && bar.value.delivers)
+// the store's own riders are 配送's (docs/MERCHANT_FEATURES_DESIGN.md §22.3): off, no bar
+const showBar = computed(() => !!bar.value && bar.value.delivers && featureOn('own_riders'))
 // ?order=ID opens that order (from the cooking progress page)
 const route = useRoute()
 const selectedId = ref<number | null>(Number(route.query.order) || null)
@@ -648,7 +649,7 @@ function aftersale(o: Order, status: 'resolved' | 'declined') {
 }
 const canCancel = (o: Order) => deskOrder(o) && o.acceptance_status === 'accepted' && ['none', 'awaiting_handoff', 'awaiting_pickup'].includes(o.fulfillment_status)
 // a rider only once it is packed (brian 2026-12-16, docs/DISPATCH_DESIGN.md §7.3)
-const assignable = (o: Order) => can('order.handle') && o.service_type === 'delivery' && o.acceptance_status === 'accepted' && o.fulfillment_status === 'awaiting_handoff'
+const assignable = (o: Order) => featureOn('own_riders') && can('order.handle') && o.service_type === 'delivery' && o.acceptance_status === 'accepted' && o.fulfillment_status === 'awaiting_handoff'
 // not one a courier is coming for (HAS_COURIER): said instead, as on the dispatch desk (review 1184f67 F17-14)
 const canAssign = (o: Order) => assignable(o) && !courierBooked(o.courier)
 const courierFirst = (o: Order) => assignable(o) && courierBooked(o.courier)
@@ -663,7 +664,16 @@ async function made(o: Order) {
   finally { quickBusy.value = false }
   await refreshNow()
 }
-const notPackedYet = (o: Order) => can('order.handle') && o.service_type === 'delivery' && o.acceptance_status === 'accepted' && o.fulfillment_status === 'none'
+const notPackedYet = (o: Order) => featureOn('own_riders') && can('order.handle') && o.service_type === 'delivery' && o.acceptance_status === 'accepted' && o.fulfillment_status === 'none'
+// 叫跑腿 (basic, §22.3; docs/COURIER_PICKUP_DESIGN.md §3): a delivery of the store's own with no rider of the store on it
+// and no courier yet, cooking (Q2), packed or back undelivered; the dispatch desk's sheet
+const canCallCourier = (o: Order) => can('order.handle') && o.service_type === 'delivery' && (o.kind ?? 'goods') === 'goods' && !o.deleted_at &&
+  !(o.order_type === 'platform' && o.platform?.pickup === 'rider') && o.acceptance_status === 'accepted' &&
+  ['none', 'awaiting_handoff', 'delivery_failed'].includes(o.fulfillment_status) && (!o.delivery || o.delivery.status === 'failed') && !o.courier
+const calling = ref(0)
+const callingFor = computed(() => selected.value && calling.value === selected.value.id && canCallCourier(selected.value) ? selected.value : null)
+watch(callingFor, o => { if (!o) calling.value = 0 })
+function courierCalled(msg: string) { calling.value = 0; courierSaid(msg) }
 // the rider given it, before they collect it, can be taken off (§8)
 const canUnassign = (o: Order) => can('order.handle') && o.acceptance_status === 'accepted' && o.delivery?.status === 'assigned'
 
@@ -706,7 +716,10 @@ function swapped(msg: string) { swapping.value = 0; quickDone.value = msg; void 
 
 const finishOrder = (o: Order) => quick(async () => {
   const step = finishStep(o)
-  if (step === 'not_packed' || step === 'no_rider' || step === 'failed') { quickNote.value = t('oq.f.' + step); return }
+  if (step === 'not_packed' || step === 'no_rider' || step === 'failed') {
+    // no riders of the store's own: the courier, 叫跑腿 (§22.3)
+    quickNote.value = t(step === 'no_rider' && !featureOn('own_riders') ? 'gj.r.no_rider' : 'oq.f.' + step); return
+  }
   if (step === 'counter') {
     // the platform's own rider collects it: no customer comes, nothing is taken at the counter (review 1184f67 F14-9)
     if (confirm(t(o.platform?.pickup === 'rider' ? 'oq.took_q' : 'oq.picked_q', { no: o.public_no }))) await act(o, 'handoff')
@@ -1005,7 +1018,7 @@ const detailActions = ref<HTMLDetailsElement | null>(null)
 // the order whose log is up (OrderLogSheet, from 更多)
 const logFor = ref(0)
 const detailOptions = computed(() => !!selected.value && (can('order.view') || canCancel(selected.value) ||
-  canRecordPay(selected.value) || canAdjust(selected.value) || canChangeWay(selected.value) || canSpendCredit(selected.value) || canAssign(selected.value) || canUnassign(selected.value) || (canAdd(selected.value) && !!selected.value.addon?.open) ||
+  canRecordPay(selected.value) || canAdjust(selected.value) || canChangeWay(selected.value) || canSpendCredit(selected.value) || canAssign(selected.value) || canUnassign(selected.value) || (canAdd(selected.value) && !!selected.value.addon?.open && featureOn('delivery_orders')) ||
   (can('table.use') && !!tableSteps(selected.value).length) || canCancelTable(selected.value) ||
   (can('order.handle') && !!(finishStep(selected.value) || deleteStep(selected.value)))))
 // ---- the order details (docs/mockups/order-detail-screens) ----
@@ -1066,7 +1079,7 @@ function stepsOf(o: Order): Step[] | null {
 const detailSteps = computed(() => selected.value ? stepsOf(selected.value) : null)
 const sheetLayer = ref<HTMLElement | null>(null)
 const sheetOpen = computed(() => !!(adjFor.value || payFor.value || approving.value || reasonAsk.value || voidDone.value || editing.value || hc.sheet.value ||
-  finishing.value || reporting.value || (!!swapping.value && !!selected.value) || assignFor.value || (!!courierSheet.value && !!selected.value?.courier) || !!courierFailing.value ||
+  finishing.value || reporting.value || (!!swapping.value && !!selected.value) || assignFor.value || (!!courierSheet.value && !!selected.value?.courier) || !!courierFailing.value || !!callingFor.value ||
   !!listCourierOrder.value ||
   (!!logFor.value && logFor.value === selected.value?.id) || (!!balFor.value && balFor.value === selected.value?.id) ||
   (selected.value && (voiding.value || spending.value || changeWay.value || refunding.value || overpaying.value || courierBacking.value || cardAt.value || cardMoments.value))))
@@ -1149,7 +1162,7 @@ const guideCard = computed(() => {
         <div class="row wrap orders-actions">
           <label data-help="ord-sound" class="check"><input type="checkbox" :checked="sound" @change="toggleSound" />{{ t('new_order_sound') }}</label>
           <router-link v-if="storeShows('/merchant/dispatch')" class="btn small" to="/merchant/dispatch" data-testid="to-dispatch">{{ t('dsp.nav') }} ›</router-link>
-          <router-link v-if="can('order.manual')" class="btn primary small" to="/merchant/order/delivery" data-testid="manual-order-new">{{ t('pos.new_delivery') }}</router-link>
+          <router-link v-if="can('order.manual') && featureOn('delivery_orders')" class="btn primary small" to="/merchant/order/delivery" data-testid="manual-order-new">{{ t('pos.new_delivery') }}</router-link>
         </div>
       </header>
       <!-- failed deliveries nobody has dealt with (docs/DELIVERY_FAIL_DESIGN.md §4.3) -->
@@ -1416,7 +1429,7 @@ const guideCard = computed(() => {
               <span v-if="selected.release_at"> · {{ t('kitchen_from') }} {{ whenText(selected.release_at, selected.timezone) }}</span></div>
             <template v-if="failed(selected)">
               <div class="banner warn">{{ t('failed_hint') }}</div>
-              <div class="row wrap">
+              <div v-if="featureOn('own_riders')" class="row wrap">
                 <select :value="redeliverTo || selected.delivery?.rider_id || 0" :aria-label="t('choose_rider')" style="flex:1 1 160px" @change="redeliverTo = Number(($event.target as HTMLSelectElement).value)">
                   <option :value="0">—</option>
                   <option v-for="r in riders" :key="r.id" :value="r.id" :data-rider="r.username">{{ riderLabel(r) }}</option>
@@ -1707,7 +1720,7 @@ const guideCard = computed(() => {
                 (selected.credit_paid ?? 0) > 0 ? t('bf.d.more', { s: money(selected.totals.total - (selected.credit_paid ?? 0), selected.currency) }) : t('sc.s.btn') }}</button>
               <button v-if="canSwapRider(selected) && can('order.handle')" type="button" class="btn link small" data-help="ord-swap" :disabled="quickBusy" data-testid="quick-rider" @click="changeRider(selected)">{{ t('oq.rider') }}</button>
               <button v-if="finishStep(selected) && can('order.handle')" type="button" class="btn link small" data-help="ord-finish" :disabled="quickBusy" data-testid="quick-finish" @click="finishOrder(selected)">{{ t('oq.finish') }}</button>
-              <router-link data-help="ord-addon" v-if="canAdd(selected) && selected.addon?.open" class="btn link small" data-testid="addon-new" :to="{ path: '/merchant/order/delivery', query: { append: selected.id } }"
+              <router-link data-help="ord-addon" v-if="canAdd(selected) && selected.addon?.open && featureOn('delivery_orders')" class="btn link small" data-testid="addon-new" :to="{ path: '/merchant/order/delivery', query: { append: selected.id } }"
                 :title="t(selected.addon.repack ? 'ao.repack' : selected.platform?.pickup === 'rider' ? 'po.o.until_rider' : selected.service_type === 'pickup' ? 'ao.until_pickup' : 'ao.until_delivery')">{{ t('ao.btn') }}</router-link>
               <span v-if="notPackedYet(selected)" class="detail-later" data-testid="assign-after-pack">{{ t('assign_rider') }}<small>{{ t(featureOn('kitchen') ? 'dsp.after_pack' : 'gj.k.after_made') }}</small></span>
               <span v-if="courierFirst(selected)" class="detail-later" data-testid="assign-courier-first">{{ t('assign_rider') }}<small>{{ t('dsp.cr.not_pick') }}</small></span>
@@ -1737,6 +1750,8 @@ const guideCard = computed(() => {
             </template>
             <template v-else-if="selected.acceptance_status === 'accepted'">
               <button v-if="madeHere(selected)" class="btn primary small" data-help="ord-made" data-testid="order-made" :disabled="quickBusy" @click="made(selected)">{{ t('gj.k.made') }}</button>
+              <button v-if="canCallCourier(selected)" class="btn small" :class="{ primary: !featureOn('own_riders') && !madeHere(selected) }" data-help="ord-courier-call"
+                data-testid="order-courier-call" @click="calling = selected.id">{{ t('dsp.cr.call') }}</button>
               <button v-if="selected.fulfillment_status === 'awaiting_handoff' && selected.delivery" class="btn primary small" data-help="ord-verify" data-testid="handoff-rider" @click="handRider(selected)">{{ t(verifies(selected) ? 'vf.for_rider' : 'handoff_rider') }}</button>
               <span v-if="selected.fulfillment_status === 'awaiting_pickup' && selected.platform?.pickup === 'rider' && riderNow(selected)" class="small hand-to"
                 data-testid="hand-to">{{ t('oa.p.o.hand_to', { name: riderNow(selected) }) }}<template v-if="riderWasName(selected)"> · <b style="color:var(--bad)"
@@ -1768,6 +1783,8 @@ const guideCard = computed(() => {
         :pay-type="selected.pay_type ?? ''" :method="selected.pay_method || selected.pay_type || ''" :branch-id="bid" @done="overpaidBack" @close="overpaying = false" />
       <CourierHandSheet v-if="courierSheet === 'hand' && selected?.courier" :key="'ch' + selected.courier.id" :order="selected" :job="selected.courier"
         @close="courierSheet = ''" @done="courierSaid" @refresh="refreshNow()" @edit="courierSheet = 'edit'" />
+      <DispatchCourier v-if="callingFor" :key="'cc' + callingFor.id" :orders="[callingFor]" :currency="callingFor.currency" :names="bar?.courier_names ?? []"
+        @close="calling = 0" @done="courierCalled" @refresh="refreshNow()" />
       <DispatchCourier v-if="courierSheet === 'edit' && selected?.courier" :key="'ce' + selected.courier.id" :orders="[selected]" :job="selected.courier"
         :currency="selected.currency" @close="courierSheet = ''" @done="courierSaid" @refresh="refreshNow()" />
       <CourierHandSheet v-if="listCourierOrder && listCourier?.w === 'hand'" :key="'lh' + listCourierOrder.courier!.id" :order="listCourierOrder" :job="listCourierOrder.courier!"

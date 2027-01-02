@@ -2,6 +2,7 @@ package app_test
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -115,6 +116,31 @@ func TestParcelCompare(t *testing.T) {
 		t.Fatalf("the table for every country: %d banned, %d limited", len(l.Rules.Ban), len(l.Rules.Limit))
 	}
 
+	// The ways of sending, summed up (LB9): two lines by air, 7–10 days, from
+	// B's 610.00; four by sea, from 285.00. Picking one of them, or the order,
+	// changes the list and not these.
+	wantModes := func(l *app.ShipList, want string) {
+		t.Helper()
+		got := []string{}
+		for _, m := range l.Modes {
+			price := "none"
+			if m.Price != nil {
+				price = fmt.Sprint(*m.Price)
+			}
+			got = append(got, fmt.Sprintf("%s %d %d-%d %s", m.Mode, m.Lines, m.DaysMin, m.DaysMax, price))
+		}
+		if g := strings.Join(got, ", "); g != want {
+			t.Fatalf("the ways of sending: %q, want %q", g, want)
+		}
+	}
+	wantModes(l, "air 2 7-10 61000, sea 4 7-10 28500")
+	l, err = a.ShipCompare(ctx, app.ShipQuery{Country: "QZ", WeightG: 2500, Mode: "sea"})
+	noErr(t, err)
+	if len(l.Offers) != 4 {
+		t.Fatalf("by sea: %v", offerKeys(l))
+	}
+	wantModes(l, "air 2 7-10 61000, sea 4 7-10 28500")
+
 	// nothing given: 1 kg is priced (300.00 on A's air line)
 	l, err = a.ShipCompare(ctx, app.ShipQuery{Country: "QZ", Mode: "air"})
 	noErr(t, err)
@@ -139,6 +165,7 @@ func TestParcelCompare(t *testing.T) {
 	if len(l.Offers) != 0 {
 		t.Fatalf("duties included: %v", offerKeys(l))
 	}
+	wantModes(l, "") // the switches count, unlike the way picked
 	l, err = a.ShipCompare(ctx, app.ShipQuery{Country: "QZ", Door: true, At: &app.LatLng{14.30, 120.98}})
 	noErr(t, err)
 	if len(l.Offers) != 6 || *l.Offers[0].Covers {
@@ -188,6 +215,12 @@ func TestParcelCompare(t *testing.T) {
 //	  air  300.00 + ⌈(5,000 − 1,000) ÷ 500⌉ × 120.00 = 300.00 + 8 × 120.00 = 1,260.00
 //	  sea  5,000 g, up to 10 kg at 95.00: 5 × 95.00 = 475.00
 //	  bulky 30,000 cm³ = 0.03 m³ < the least 0.10 m³: 0.10 × 9,000.00 = 900.00
+//	8 kg, the same box: 8,000 g > the volume weight 5,000 g, so the weight counts
+//	  air  300.00 + ⌈(8,000 − 1,000) ÷ 500⌉ × 120.00 = 300.00 + 14 × 120.00 = 1,980.00
+//	  sea  8 × 95.00 = 760.00
+//	0.8 kg, 20 × 15 × 10 cm = 3,000 cm³: volume weight 3,000 × 1000 ÷ 6000 = 500 g
+//	< 800 g, the weight counts, rounded up to 1,000 g
+//	  air  the first 1 kg 300.00; sea 1,000 g raised to the least 3 kg: 3 × 95.00 = 285.00
 //	31 kg, no sides:
 //	  air  300.00 + 60 × 120.00 = 7,500.00, over 30 kg a box: + 500.00 = 8,000.00
 //	  sea  over 30 kg at 75.00: 31 × 75.00 = 2,325.00
@@ -220,6 +253,54 @@ func TestParcelStoreQuote(t *testing.T) {
 	if bulky.CC != 100000 || bulky.BoxCC != 30000 || bulky.Total != 90000 {
 		t.Fatalf("bulky %+v, hand-worked 0.03 m³ counted as 0.10 m³, 900.00", bulky)
 	}
+	// how it was counted, for the page to show: the box, its volume, its volume weight and which of the two weights counts
+	if q.WeightG != 3600 || q.L != 40 || q.W != 30 || q.H != 25 || q.CC != 30000 {
+		t.Fatalf("the box %+v, want 3,600 g, 40 × 30 × 25, 30,000 cm³", q)
+	}
+	for _, id := range []int64{s.air, s.sea} {
+		if x := by[id]; x.VolumeG != 5000 || x.By != "volume" || x.Least {
+			t.Fatalf("line %d %+v, want 5,000 g of volume weight to count", id, x)
+		}
+	}
+	if bulky.VolumeG != 0 || bulky.By != "" || bulky.Least {
+		t.Fatalf("bulky %+v: a line by volume weighs nothing", bulky)
+	}
+
+	// heavier than its volume weight: the weight counts
+	q, err = a.QuoteParcelStore(ctx, s.slug, "", 8000, 40, 30, 25)
+	noErr(t, err)
+	for _, x := range q.Quotes {
+		by[x.LineID] = x
+	}
+	if x := by[s.air]; x.VolumeG != 5000 || x.By != "weight" || x.Least || x.ChargeG != 8000 || x.Total != 198000 {
+		t.Fatalf("8 kg by air %+v, hand-worked 1,980.00 by the weight", x)
+	}
+	if x := by[s.sea]; x.By != "weight" || x.Total != 76000 {
+		t.Fatalf("8 kg by sea %+v, hand-worked 760.00", x)
+	}
+
+	// small and light: the weight counts, the sea's least raises it
+	q, err = a.QuoteParcelStore(ctx, s.slug, "", 800, 20, 15, 10)
+	noErr(t, err)
+	for _, x := range q.Quotes {
+		by[x.LineID] = x
+	}
+	if x := by[s.air]; q.CC != 3000 || x.VolumeG != 500 || x.By != "weight" || x.Least || x.ChargeG != 1000 || x.Total != 30000 {
+		t.Fatalf("0.8 kg by air %+v of %d cm³, hand-worked 300.00", x, q.CC)
+	}
+	if x := by[s.sea]; x.VolumeG != 500 || !x.Least || x.ChargeG != 3000 || x.Total != 28500 {
+		t.Fatalf("0.8 kg by sea %+v, hand-worked the least 3 kg 285.00", x)
+	}
+
+	// only the sides: no weight is said, the volume weight counts
+	q, err = a.QuoteParcelStore(ctx, s.slug, "", 0, 40, 30, 25)
+	noErr(t, err)
+	for _, x := range q.Quotes {
+		by[x.LineID] = x
+	}
+	if x := by[s.air]; q.WeightG != 0 || q.Assumed || x.By != "volume" || x.Total != 126000 {
+		t.Fatalf("only the sides: %+v, air %+v", q, x)
+	}
 
 	q, err = a.QuoteParcelStore(ctx, s.slug, "", 31000, 0, 0, 0)
 	noErr(t, err)
@@ -235,8 +316,11 @@ func TestParcelStoreQuote(t *testing.T) {
 	// only a weight: the quote says no size was given, so the page shows the
 	// line by volume its reference price and no estimate (review 21f1e0c
 	// F08+F09a+F09b-4)
-	if q.Sized || q.Assumed {
-		t.Fatalf("31 kg and no size: sized %v assumed %v", q.Sized, q.Assumed)
+	if q.Sized || q.Assumed || q.WeightG != 31000 || q.CC != 0 || q.L != 0 {
+		t.Fatalf("31 kg and no size: %+v", q)
+	}
+	if x := by[s.air]; x.VolumeG != 0 || x.By != "weight" {
+		t.Fatalf("31 kg and no size: air %+v, want no volume weight", x)
 	}
 
 	q, err = a.QuoteParcelStore(ctx, s.slug, "", 0, 0, 0, 0)
@@ -247,22 +331,56 @@ func TestParcelStoreQuote(t *testing.T) {
 	if !q.Assumed || by[s.air].Total != 30000 || by[s.sea].Total != 28500 {
 		t.Fatalf("nothing given: %+v", q)
 	}
-	// the store's page and the comparison agree: the same 3.6 kg box on /ship
+	// The store's page and the comparison agree on every line of the same box:
+	// the weight charged, which weight it is, the least, the volume and the
+	// price (docs/MALL_LISTS_DESIGN.md §4.4: a line tapped in the comparison
+	// opens the store at that price). 5 kg with no size, 5 kg in the 60 × 50 ×
+	// 40 cm of S71, 3.6 kg and 0.8 kg as above, and only the sides.
 	shipCountry(t, "QY")
 	sc := shipShop(t, "QY")
-	l, err := a.ShipCompare(ctx, app.ShipQuery{Country: "QY", WeightG: 3600, L: 40, W: 30, H: 25})
-	noErr(t, err)
-	q, err = a.QuoteParcelStore(ctx, sc.slug, "", 3600, 40, 30, 25)
-	noErr(t, err)
-	for _, x := range q.Quotes {
+	for _, b := range [][4]int64{{5000, 0, 0, 0}, {5000, 60, 50, 40}, {3600, 40, 30, 25}, {800, 20, 15, 10}, {0, 40, 30, 25}, {0, 0, 0, 0}} {
+		l, err := a.ShipCompare(ctx, app.ShipQuery{Country: "QY", WeightG: b[0], L: b[1], W: b[2], H: b[3]})
+		noErr(t, err)
+		q, err = a.QuoteParcelStore(ctx, sc.slug, "", b[0], b[1], b[2], b[3])
+		noErr(t, err)
+		if len(l.Offers) != 3 || len(q.Quotes) != 3 || l.QuotedBox != q.QuotedBox {
+			t.Fatalf("%v: %v, the box %+v and %+v", b, offerKeys(l), l.QuotedBox, q.QuotedBox)
+		}
 		for _, o := range l.Offers {
-			if o.Line.ID == x.LineID && (o.Total != x.Total || o.ChargeG != x.ChargeG) {
-				t.Fatalf("line %d: the page %+v, the comparison %d", x.LineID, x, o.Total)
+			i := slices.IndexFunc(q.Quotes, func(x app.LineQuote) bool { return x.LineID == o.Line.ID })
+			if i < 0 || q.Quotes[i] != o.LineQuote {
+				t.Fatalf("%v, line %d: the comparison %+v, the page %+v", b, o.Line.ID, o.LineQuote, q.Quotes)
+			}
+			// a weight tapped is the store page's reference price: the same again
+			for _, r := range o.Line.Refs {
+				if b[1] == 0 && r.G > 0 && r.G == b[0] && r.Total != o.Total {
+					t.Fatalf("%v, line %d: the reference price %d, the comparison %d", b, o.Line.ID, r.Total, o.Total)
+				}
 			}
 		}
 	}
-	if len(l.Offers) != 3 {
-		t.Fatalf("comparison %v", offerKeys(l))
+	// hand-worked, 5 kg: air 300.00 + 8 × 120.00 = 1,260.00, sea 5 × 95.00 = 475.00;
+	// 60 × 50 × 40 cm: 120,000 ÷ 6 = 20,000 g of volume weight:
+	// air 300.00 + 38 × 120.00 = 4,860.00, sea (up to 30 kg at 85.00) 20 × 85.00 = 1,700.00,
+	// bulky 0.12 m³ × 9,000.00 = 1,080.00
+	l, err := a.ShipCompare(ctx, app.ShipQuery{Country: "QY", WeightG: 5000})
+	noErr(t, err)
+	if o := offerOf(t, l, sc.slug, "空运普货"); o.Total != 126000 || o.VolumeG != 0 || o.By != "weight" || l.Sized || l.CC != 0 {
+		t.Fatalf("5 kg by air %+v of %+v", o.LineQuote, l.QuotedBox)
+	}
+	if o := offerOf(t, l, sc.slug, "海运普货"); o.Total != 47500 {
+		t.Fatalf("5 kg by sea %+v", o.LineQuote)
+	}
+	l, err = a.ShipCompare(ctx, app.ShipQuery{Country: "QY", WeightG: 5000, L: 60, W: 50, H: 40})
+	noErr(t, err)
+	if o := offerOf(t, l, sc.slug, "空运普货"); o.Total != 486000 || o.VolumeG != 20000 || o.ChargeG != 20000 || o.By != "volume" || l.CC != 120000 {
+		t.Fatalf("60 × 50 × 40 by air %+v of %+v", o.LineQuote, l.QuotedBox)
+	}
+	if o := offerOf(t, l, sc.slug, "海运普货"); o.Total != 170000 || o.VolumeG != 20000 {
+		t.Fatalf("60 × 50 × 40 by sea %+v", o.LineQuote)
+	}
+	if o := offerOf(t, l, sc.slug, "海运大件"); o.Total != 108000 || o.CC != 120000 || o.BoxCC != 120000 || o.By != "" {
+		t.Fatalf("60 × 50 × 40 by volume %+v", o.LineQuote)
 	}
 
 	_, err = a.QuoteParcelStore(ctx, s.slug, "", 1000, 40, 0, 0)

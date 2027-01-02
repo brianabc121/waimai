@@ -13,6 +13,7 @@ import { communityError, REPORT_REASONS, storeReply } from '../../posts'
 import { latest } from '../../retry'
 import { session } from '../../session'
 import { STORE_MEETUP_TABS, storeMeetups, storeMeetupsSeen, storeReportMeetup, type StoreMeetupTab } from '../../storeMeetups'
+import { clearBadge } from '../../badges'
 import { meetupsHereNew } from '../../officeNav'
 import '../../officeStrings'
 
@@ -31,7 +32,7 @@ async function load() {
     if (!mine()) return
     list.value = r.meetups
     meetupsHereNew.value = r.here_new
-    if (tab.value === 'here' && r.here_new) { void storeMeetupsSeen(bid).catch(() => null); meetupsHereNew.value = 0 }
+    if (tab.value === 'here' && r.here_new) clearBadge('meetups', meetupsHereNew, storeMeetupsSeen(bid))
   } catch (e) { if (mine()) error.value = meetupError(e) }
 }
 onMounted(load)

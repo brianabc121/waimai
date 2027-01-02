@@ -24,6 +24,8 @@
 // there is something new (gold on the red bar of a phone, GS22).
 // The content takes the whole width under them. The button to write is a
 // floating button on a phone and an iPad.
+// The cities to choose from (#cities, PlazaCities) open under the city on a
+// computer and over the page from below on a phone (PLAZA_RADIUS_DESIGN §14.4).
 import { computed, onMounted, watch } from 'vue'
 import { customer, loginRoute } from '../../customer'
 import { checkFollowDot, followDot } from '../../follows'
@@ -74,6 +76,7 @@ watch(() => [props.country, mall.loc?.lat, mall.loc?.lng, mall.loc?.region?.coun
           </form>
         </template>
         <template v-if="$slots.act" #act><slot name="act" /></template>
+        <template #cities><slot name="cities" /></template>
       </PlazaTop>
       <div v-if="$slots.sort || $slots.tools || $slots.info || whereNote" class="pz-row2" data-testid="plaza-row2">
         <slot name="sort" />
@@ -132,6 +135,7 @@ watch(() => [props.country, mall.loc?.lat, mall.loc?.lng, mall.loc?.region?.coun
       <slot />
     </main>
     <slot name="act" />
+    <slot name="cities" />
     <slot name="after" />
     <CustomerTabs active="plaza" />
   </div>

@@ -6,6 +6,8 @@ import { inject, shallowRef, type ComputedRef, type InjectionKey, type Ref } fro
 import type { Sums } from '../../cartSums'
 import type { CartLine, cart as cartState } from '../../cart'
 import type { ParcelStoreInfo } from '../../parcel'
+import type { BookingSoon, StoreBooking } from '../../service'
+import type { BookPick } from '../../views/service/svcLook'
 import type { StoredOffers } from '../../stored'
 import type { Bill, Category, Item, NoteGroup, Order, Promotion, Storefront, TableCredit } from '../../types'
 import type { Channel, Entry, StoreFacts } from './types'
@@ -28,6 +30,20 @@ export interface ShellParcel {
   kpis: { v: string; k: string }[]
   // its people are resting: joining and forecasting go on
   restOff: boolean
+}
+
+// A store that takes bookings (docs/SERVICE_STORE_STYLE_DESIGN.md): its people
+// and rules, the first free times, and what the customer has picked, which
+// <HmBooking>, <HmBookingSoon> and <HmBookingBar> share
+export interface ShellBooking {
+  on: boolean
+  info: StoreBooking | null; failed: boolean
+  soon: BookingSoon | null
+  pick: BookPick
+  // it takes bookings now (not getting ready to open, not paused)
+  can: boolean
+  // to the booking page with what was picked; more: one more guest joins
+  go: (more?: boolean) => void
 }
 
 // A table's page (the qr and ipad channels, views/TableShell.vue): the round
@@ -118,6 +134,8 @@ export interface ShellApi {
   missing: ComputedRef<Category[]>
   blocked: ComputedRef<boolean>
   canOrder: ComputedRef<boolean>
+  // the store takes no orders online at all (客户端下单 off); never at a table
+  lookOnly: ComputedRef<boolean>
   soon: ComputedRef<boolean>
   ahead: ComputedRef<boolean>
   ui: ShellUi
@@ -135,6 +153,8 @@ export interface ShellApi {
   logout: () => void
   report: () => void
   parcel: ShellParcel
+  // absent on a table's page
+  booking?: ShellBooking
   stored: Ref<StoredOffers | null>
   feedUnseen: Ref<boolean>
   facts: Ref<StoreFacts | null>

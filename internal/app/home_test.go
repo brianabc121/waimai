@@ -335,9 +335,18 @@ func TestPricingSampleS52_HomeCleaning(t *testing.T) {
 func TestHomeVisitRules(t *testing.T) {
 	s := newHomeShop(t)
 	ctx, a := context.Background(), testApp
+	// the fee told before there is an address is the areas' (docs/SERVICE_STORE_STYLE_DESIGN.md FD21)
+	info, err := a.StoreBookingInfo(ctx, s.slug, "zh")
+	noErr(t, err)
+	if !info.Settings.Home || info.Settings.HomeFee != [2]int64{10000, 10000} {
+		t.Fatalf("told before the address: %+v", info.Settings)
+	}
 	ann := s.staff["Ann"]
 	o, err := s.bookAt(t, s.at(1, 10, 0), "home", s.at2(ann))
 	noErr(t, err)
+	if o.Totals.DeliveryFee != info.Settings.HomeFee[0] {
+		t.Fatalf("told %d, charged %d", info.Settings.HomeFee[0], o.Totals.DeliveryFee)
+	}
 	if w := trips(t, o.ID, ann); !sameSpans(w, [2]time.Time{s.at(1, 9, 30), s.at(1, 10, 0)}, [2]time.Time{s.at(1, 12, 0), s.at(1, 12, 30)}) {
 		t.Fatalf("the way kept %v", w)
 	}

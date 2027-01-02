@@ -6,7 +6,7 @@ import { loadCustomer } from './customer'
 import { extend, locale, pick, t } from './i18n'
 import { mapsKey, placeName } from './maps'
 import type { ChainRef } from './mallBrand'
-import type { MallService } from './service'
+import type { MallServiceList } from './views/mall/serviceList'
 import { metresText } from './metres'
 import { onSignedOut } from './signedOut'
 
@@ -164,17 +164,14 @@ export function mallStores(loc: MallLoc, ask: MallAsk = {}): Promise<MallList> {
   })
 }
 
-// “到店服务”: the stores that take bookings there, all of them or the nearest
-// few (limit) with how many there are; q: those a search finds
-// (docs/BOOKING_DESIGN.md §13).
-export interface MallServiceList { stores: MallService[]; total: number }
-export function mallServices(loc: MallLoc, ask: { industry?: string; q?: string; limit?: number } = {}): Promise<MallServiceList> {
+// The nearest few (limit) of “到店服务” with how many there are; q: of those a
+// search finds (docs/BOOKING_DESIGN.md §13). The whole list is ServicesView's.
+export function mallServices(loc: MallLoc, ask: { q?: string; limit: number }): Promise<MallServiceList> {
   const p = new URLSearchParams()
   if (loc.source === 'region' && loc.region) { p.set('country', loc.region.country_code); p.set('city', loc.region.city) }
   else { p.set('lat', String(loc.lat)); p.set('lng', String(loc.lng)) }
-  if (ask.industry) p.set('industry', ask.industry)
   if (ask.q) p.set('q', ask.q)
-  if (ask.limit) p.set('limit', String(ask.limit))
+  p.set('limit', String(ask.limit))
   return get<MallServiceList>('/mall/services?' + p.toString())
 }
 
@@ -196,6 +193,7 @@ export const mallName = (h: MallHome | null) => h?.name || t('ml.brand')
 extend({
   'ml.brand': ['外卖商城', 'Food Market'], 'ml.search_ph': ['搜索店铺或商品', 'Search stores or items'], 'ml.search': ['搜索', 'Search'],
   'ml.messages': ['消息', 'Messages'], 'ml.locating': ['正在定位…', 'Finding you…'], 'ml.choose_loc': ['选择位置', 'Choose a place'],
+  'bk.ms.title': ['到店服务', 'Services nearby'],
   'ml.here': ['当前位置', 'Current location'], 'ml.all': ['全部', 'All'],
   'ml.frequent': ['常点的店', 'Your stores'], 'ml.nearby': ['附近的店', 'Stores near you'], 'ml.nearby_n': ['{n} 家可配送', '{n} deliver here'],
   'ml.no_delivery': ['暂不配送', 'No delivery'], 'ml.pickup_ok': ['自取', 'Pickup'],

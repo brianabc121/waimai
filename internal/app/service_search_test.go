@@ -44,7 +44,7 @@ func TestServiceSearchFacts(t *testing.T) {
 		days, err := a.BookingSlots(ctx, s.slug, app.SlotsInput{From: s.day(0).Format("2006-01-02"), Days: 7, Where: "visit",
 			Lines: []app.ServiceLineInput{{Guest: 1, ItemID: s.cut}}})
 		noErr(t, err)
-		for _, d := range days {
+		for _, d := range days.Days {
 			if len(d.Times) > 0 {
 				return d.Day + " " + d.Times[0]
 			}
@@ -178,7 +178,7 @@ func TestServiceSearchClasses(t *testing.T) {
 		Lines: []app.ServiceLineInput{{Guest: 1, ItemID: s.cut}}})
 	noErr(t, err)
 	next := ""
-	for _, d := range days {
+	for _, d := range days.Days {
 		if len(d.Times) > 0 {
 			next = d.Day + " " + d.Times[0]
 			break

@@ -88,10 +88,15 @@ func whereOpen(ctx context.Context, q Querier, b *Branch, home bool) error {
 	} else if !on {
 		return errHomeOff
 	}
-	if watchedIndustry(b.BusinessType) && b.HomeReview != "approved" {
+	if !homeReviewed(b) {
 		return errHomeReview
 	}
 	return nil
+}
+
+// homeReviewed: for massage at home, the platform checked the store.
+func homeReviewed(b *Branch) bool {
+	return !watchedIndustry(b.BusinessType) || b.HomeReview == "approved"
 }
 
 // homePlace is where a home visit is, and what coming there costs.

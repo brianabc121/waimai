@@ -208,6 +208,7 @@ onMounted(async () => {
       <button type="button" class="pz-fab" data-testid="yp-new" @click="create(true)">
         <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M12 5v14M5 12h14" /></svg>{{ t('yp.new') }}</button>
     </template>
+    <template #cities><PlazaCities v-if="choosing && cityList" :list="cityList" :chosen="city?.id ?? 0" @pick="pickCity" @close="choosing = false" /></template>
     <template #after>
       <div v-if="showFilter" class="sheet-mask yfilt" @click.self="showFilter = false">
         <form class="sheet" data-testid="yp-filter-sheet" @submit.prevent="showFilter = false">
@@ -225,7 +226,6 @@ onMounted(async () => {
         </form>
       </div>
       <MallLocation v-if="showLoc" @close="showLoc = false" />
-      <PlazaCities v-if="choosing && cityList" :list="cityList" :chosen="city?.id ?? 0" @pick="pickCity" @close="choosing = false" />
     </template>
   </PlazaFrame>
 </template>

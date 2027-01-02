@@ -60,6 +60,8 @@ function go(s: HQStore) {
 const OPS = [{ key: 'stock', path: '/merchant/stock/transfer?view=stores' }, { key: 'training', path: '/merchant/training' },
   { key: 'checklists', path: '/merchant/checklists?scope=all' }]
 const opsRole = computed(() => (session.user?.roles ?? []).find(r => r.role !== 'staff' && hq.value?.branches.includes(r.branch_id)) ?? null)
+// 开放接口 opens in the first store that has 商家 API on, and hides while none has (GJ32)
+const apiRole = computed(() => (session.user?.roles ?? []).find(r => r.role === 'owner' && hq.value?.branches.includes(r.branch_id) && !r.features?.off.includes('open_api')) ?? null)
 const enterRole = computed(() => t('role.' + (hq.value?.role === 'boss' ? 'owner' : 'manager')))
 function closeMenu(e: MouseEvent) { if (!(e.target as HTMLElement).closest('.hq-enter')) menu.value = false }
 onMounted(() => document.addEventListener('click', closeMenu))
@@ -144,8 +146,8 @@ async function out() { if (!(await logout())) return; session.loaded = true; rou
           <router-link v-if="hqCan('hq.settings')" to="/hq/settings" data-testid="hq-nav-settings">{{ t('ls.nav.hq_settings') }}</router-link>
           <router-link v-if="hqCan('hq.wallet')" to="/hq/wallet" data-testid="hq-nav-wallet">{{ t('ls.nav.wallet') }}</router-link>
           <!-- the keys are the merchant's, made on a store's page; the boss ticks the head office's work there (open API §5.2) -->
-          <a v-if="hq?.role === 'boss' && opsRole" href="#" data-testid="hq-nav-open-api" :title="t('ls.nav.ops_hint', { store: opsRole.branch_name })"
-            @click.prevent="enterStore(opsRole, '/merchant/open-api')">{{ t('oa.nav') }} <small class="hq-ext">›</small></a>
+          <a v-if="hq?.role === 'boss' && apiRole" href="#" data-testid="hq-nav-open-api" :title="t('ls.nav.ops_hint', { store: apiRole.branch_name })"
+            @click.prevent="enterStore(apiRole, '/merchant/open-api')">{{ t('oa.nav') }} <small class="hq-ext">›</small></a>
         </template>
         <!-- shared by the stores already (§5.3): they open in a store, on every store -->
         <template v-if="opsRole">

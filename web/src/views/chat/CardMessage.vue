@@ -19,7 +19,6 @@ import { catLook, countText, phaseText, placeText, progressText, whenText } from
 import { catName, openText, whereText, ypIcon, ypTone } from '../../yp'
 import { houseCardPrice, houseCardShape, houseCardTag } from '../../homesNav'
 // a group order on a post in the plaza: only posts carry one
-const RunPostCard = defineAsyncComponent(() => import('../runs/RunPostCard.vue'))
 // the platform's 答案是… on a helper question (docs/HELPER_GROW_DESIGN.md ZS55)
 const HelperAnswerPick = defineAsyncComponent(() => import('../admin/HelperAnswerPick.vue'))
 
@@ -254,7 +253,6 @@ const svcStatus = (v: CardView) => v.status?.startsWith('svc_') ? t('bk.st.' + v
           </span>
         </button>
         <!-- a group order on a post in the plaza (docs/MERCHANT_GROUP_ORDER_DESIGN.md GC7) -->
-        <RunPostCard v-else-if="v.k === 'run' || v.k === 'gorder'" :v="v" :customer="viewer === 'customer'" @go="go(v)" />
         <!-- a store's job -->
         <button v-else-if="v.k === 'job'" type="button" class="cm-card cm-promo cm-job" :class="{ off: v.state !== 'ok' }" data-testid="card-job" :data-state="v.state" @click="go(v)">
           <i class="badge">{{ t('cm.kind_job').replace(/[[\]]/g, '') }}</i>

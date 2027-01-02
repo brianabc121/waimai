@@ -4616,8 +4616,7 @@ func TestBalanceSamplePlatformStoredOff(t *testing.T) {
 	system := &app.User{}
 	t.Cleanup(func() {
 		_, _ = a.SavePlatformFeatures(ctx, admin, []app.PlatformFeatureInput{{Key: "stored"}})
-		_, _ = a.DB.Exec(ctx, `DELETE FROM platform_features`)
-		a.ForgetPlatformFeatures()
+		resetPlatformFeatures(ctx, a)
 	})
 	closeOff := func() *app.PlatformFeatures {
 		t.Helper()

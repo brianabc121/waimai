@@ -38,7 +38,8 @@ const seen = ref(seenNews())
 
 const regions = (() => { try { return new Intl.DisplayNames([intlTag()], { type: 'region' }) } catch { return null } })()
 const countryName = (cc?: string) => { if (!cc) return ''; try { return regions?.of(cc) ?? cc } catch { return cc } }
-const where = computed(() => home.value?.city || countryName(home.value?.country) || t('pz.choose_city'))
+// by the name of the city chosen, as on the other channels (docs/PLAZA_RADIUS_DESIGN.md §14.4)
+const where = computed(() => (home.value?.city && plaza.spot?.id === home.value.plaza_id && plaza.spot.name) || home.value?.city || countryName(home.value?.country) || t('pz.choose_city'))
 const rec = computed(() => !ask.section && !ask.kind && !ask.q)
 
 // given: how many the server gave so far, which is where the next page
@@ -71,7 +72,7 @@ watch(() => [ask.section, ask.kind, ask.q].join('|'), () => {
 
 function pickCity(c: PlazaCity) {
   choosing.value = false
-  chooseCity(c.id)
+  chooseCity(c)
   void load(true)
 }
 async function openCities() {
@@ -192,10 +193,7 @@ const country = computed(() => (home.value?.country || '').toLowerCase())
       <button v-if="state.more" type="button" class="btn" :disabled="state.busy" data-testid="news-more" @click="load(false)">{{ t('fd.more') }}</button>
       <span v-else-if="state.items.length > 8" class="muted small">{{ t('nw.end') }}</span>
     </div>
-
-    <template #after>
-      <PlazaCities v-if="choosing && cities" :list="cities" :chosen="plaza.city" @pick="pickCity" @close="choosing = false" />
-    </template>
+    <template #cities><PlazaCities v-if="choosing && cities" :list="cities" :chosen="home?.plaza_id ?? plaza.city" @pick="pickCity" @close="choosing = false" /></template>
   </PlazaFrame>
 </template>
 

@@ -19,6 +19,9 @@ export interface StoreInfo {
   phone: string
   currency: string
   timezone: string
+  // lookOnly (SDK 1.6): the store takes no orders online; the goods are to
+  // look at, <HmAdd> and the cart bar show nothing, <HmStatusBar> says so
+  lookOnly: boolean
   // open: takes orders now or for later (openNow tells them apart); preparing:
   // getting ready to open; paused: not taking orders for now
   status: 'open' | 'closed' | 'paused' | 'preparing'

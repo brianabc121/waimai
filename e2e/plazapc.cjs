@@ -102,9 +102,26 @@ for (const id of ['plaza-city', 'plaza-ch-feed', 'plaza-ch-news', 'plaza-search'
 expect(await pc.locator(`${top} ${tid('plaza-ch-feed')}.on`).count() === 1, '动态 is lit')
 const row2 = tid('plaza-row2')
 expect(await pc.locator(`${row2} [data-tab=new]`).count() === 1 && await pc.locator(`${row2} [data-topic]`).count() > 0, 'the sort and the topics in the second row')
+expect(await pc.locator('[data-topic=run]').count() === 0, 'no topic 拼单: group orders are not in the plaza (brian 2027-01-02)')
 expect((await pc.locator(tid('plaza-city-note')).innerText()).includes('100'), 'the second row says: 100 km')
 expect(await pc.locator(`${tid('plaza-cards')} .pcol`).count() === 5, 'five columns at 1440')
 await shot(pc, 'pzpc-01-feed')
+// the cities open under their button, the search ready to type in; Esc, a
+// press beside them and the button itself close them (PLAZA_RADIUS_DESIGN §14.4)
+const cities = pc.locator(tid('plaza-cities'))
+for (const shut of [() => pc.keyboard.press('Escape'), () => pc.mouse.click(1400, 600), () => pc.click(tid('plaza-city'))]) {
+  await pc.click(tid('plaza-city'))
+  await cities.waitFor()
+  await shut()
+  await cities.waitFor({ state: 'detached' })
+}
+await pc.click(tid('plaza-city'))
+await pc.waitForFunction(() => document.activeElement?.dataset.testid === 'cities-search')
+const [under, over] = [await pc.locator(tid('plaza-city')).boundingBox(), await cities.boundingBox()]
+expect(over.y >= under.y + under.height && over.width < 720 && Math.abs(over.x - under.x) < 2, 'a window under the button, not a page')
+await shot(pc, 'pzpc-01a-cities')
+await pc.click(tid('cities-close'))
+step('the cities open in a window under their button and close with Esc, a press beside it, or the button')
 // "我的 ▾": one menu for every channel; Esc closes it
 await pc.click(tid('plaza-me'))
 await pc.waitForSelector(tid('plaza-me-menu'))

@@ -11,13 +11,11 @@ import type { CardView } from '../../cards'
 import { houseCardPrice, houseCardTag } from '../../homesNav'
 import { intlTag, t } from '../../i18n'
 import { catLook, whenText } from '../../meetups'
-import { coverOf } from '../../plaza'
+import { coverOf, WRITE_TOPICS } from '../../plaza'
 import '../../plazaNav'
-import '../../plazaRuns'
 import { vPostSeen } from '../../postStats'
 import type { FeedPost, PostMedia } from '../../posts'
 import { albumDays } from '../../profile'
-import { runTitle } from '../../runs'
 import { clock } from '../../video/plan'
 import '../../video/strings'
 import { tablet } from '../../wide'
@@ -34,7 +32,7 @@ const upright = (m: PostMedia) => !!m.w && !!m.h && m.h > m.w
 const shape = (m: PostMedia) => m.w && m.h ? Math.min(2.6, Math.max(.56, m.w / m.h)) : 4 / 3
 // how wide a picture is shown, for the copy of it to fetch (pics.ts)
 const across = (n: number, m?: PostMedia) => !tablet.value ? 104 : n > 1 ? [0, 0, 337, 285, 215][n] : Math.round((m && m.t === 'video' && upright(m) ? 340 : 240) * (m ? shape(m) : 1))
-const TOPICS = ['show', 'ask', 'new', 'deal', 'run']
+const TOPICS: readonly string[] = WRITE_TOPICS
 const hour = (p: FeedPost) => new Date(p.at).toLocaleTimeString(intlTag(), { hour: '2-digit', minute: '2-digit' })
 const waits = (p: FeedPost) => p.status === 'published' ? '' : t(p.status !== 'preparing' ? 'ps.st.checking' : video(p)?.way?.state === 'failed' ? 'vdo.s.failed' : 'ps.st.preparing')
 // what it is about, before its words: the store ordered from, the event it shows
@@ -47,12 +45,11 @@ interface Passed { what: string; title: string; sub?: string; pic?: string; icon
 function passed(p: FeedPost): Passed | null {
   if (p.media.length) return null
   const is = (k: CardView['k']) => p.cards.find(c => c.k === k)
-  const meetup = is('meetup')?.meetup, yp = is('yp'), house = is('house'), news = is('news'), go = is('run') ?? is('gorder')
+  const meetup = is('meetup')?.meetup, yp = is('yp'), house = is('house'), news = is('news')
   if (meetup) return { what: t('hz.nav'), title: meetup.title, sub: whenText(meetup), pic: meetup.cover, icon: catLook(meetup.category).icon, tone: catLook(meetup.category).bg }
   if (yp) return { what: t('yp.nav'), title: yp.name ?? '', sub: yp.yp?.tagline, pic: yp.pic, icon: yp.yp ? ypIcon(yp.yp.category) : '📒', tone: yp.yp ? ypTone(yp.yp.category) : undefined }
   if (house) return { what: house.house ? houseCardTag(house.house) : t('fy.nav'), title: house.name ?? '', sub: house.state === 'ok' ? houseCardPrice(house) : undefined, pic: house.pic, icon: '🏠' }
   if (news) return { what: t('nw.title'), title: news.name ?? '', pic: news.state === 'ok' ? news.pic : undefined }
-  if (go) return { what: t('gc.kind'), title: go.run ? runTitle(go.run, go.run.timezone) : go.store || go.gorder?.store || '', pic: go.run?.pic || go.logo || go.gorder?.logo }
   return null
 }
 // "Aujourd’hui" and "Сегодня" in the column "今天" stands in: as large as the longest word goes in, not cut in two

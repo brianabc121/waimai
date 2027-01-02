@@ -125,8 +125,7 @@ func TestFeatureCombos(t *testing.T) {
 	a, ctx := need(t), context.Background()
 	admin := adminActor(t)
 	t.Cleanup(func() {
-		_, _ = a.DB.Exec(ctx, `DELETE FROM platform_features`)
-		a.ForgetPlatformFeatures()
+		resetPlatformFeatures(ctx, a)
 	})
 	tea := signup(t, signupInput(signupPhone()))
 	bid, owner := tea.BranchID, tea.User
@@ -161,7 +160,8 @@ func TestFeatureCombos(t *testing.T) {
 	noErr(t, err)
 	r, err := a.TurnOnCombo(ctx, owner, bid, "staff")
 	noErr(t, err)
-	if len(r.Skipped) != 0 || r.On != 5 {
+	// with 堂食、扫码、外卖、客户端下单 and 配送, which the store opened with (§22.2–§22.5)
+	if len(r.Skipped) != 0 || r.On != 11 {
 		t.Fatalf("the staff set: %d on, skipped %+v", r.On, r.Skipped)
 	}
 	for _, k := range []string{"training", "checklists", "requests", "attendance", "roles"} {
@@ -182,12 +182,12 @@ func TestFeatureCombos(t *testing.T) {
 	// 想多做回头客: 充值送 needs 会员管理, on with it; again, nothing more
 	r, err = a.TurnOnCombo(ctx, owner, bid, "regulars")
 	noErr(t, err)
-	if r.On != 10 || len(r.Skipped) != 0 {
+	if r.On != 16 || len(r.Skipped) != 0 {
 		t.Fatalf("the regulars set: %d on, skipped %+v", r.On, r.Skipped)
 	}
 	r, err = a.TurnOnCombo(ctx, owner, bid, "regulars")
 	noErr(t, err)
-	if r.On != 10 {
+	if r.On != 16 {
 		t.Fatalf("again: %d on", r.On)
 	}
 	_, err = a.TurnOnCombo(ctx, owner, bid, "everything")

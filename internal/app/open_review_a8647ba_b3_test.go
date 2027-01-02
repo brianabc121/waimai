@@ -23,6 +23,7 @@ func openKeyFor(t *testing.T, s *store) (*app.User, *app.OpenKey, string) {
 	t.Helper()
 	u := ownerUser(t, s.ownerName)
 	u.TwoStep = true
+	openAPIOn(t, s.branchID)
 	k, token, err := testApp.CreateOpenKey(context.Background(), u, s.branchID, app.OpenKeyInput{Name: uniq("k"),
 		BranchIDs: []int64{s.branchID}, Perms: []string{"order.view", "menu.edit"}, Password: "password1"})
 	noErr(t, err)

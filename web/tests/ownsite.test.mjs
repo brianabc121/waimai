@@ -16,7 +16,7 @@ test('so are the directory, the homes and the rates', () => {
 })
 // review 1184f67 F33-3: every forwarder's prices on one store's page, each link of them back to its home
 test('so are the forwarders and the jobs a person posts', () => {
-  for (const p of ['/ship', '/ship/ph', '/me/hiring', '/me/hiring/12']) assert.ok(platformPage(p), p)
+  for (const p of ['/ship', '/services', '/ship/ph', '/me/hiring', '/me/hiring/12']) assert.ok(platformPage(p), p)
   for (const p of ['/me/parcels', '/me/parcels/ab', '/me/jobs', '/me/viewings', '/shipping']) assert.ok(!platformPage(p), p)
 })
 test('an event, an entry or a home by itself opens where it is', () => {

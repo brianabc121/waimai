@@ -102,6 +102,22 @@ func openDeliveries(ctx context.Context, tx pgx.Tx, userID, branchID int64) (int
 	return n, err
 }
 
+// ownRidersOn refuses a rider of the store's own where 配送 is off
+// (docs/MERCHANT_FEATURES_DESIGN.md §22.3): FEATURE_OFF.
+// A store that does not deliver has no such switch (GJ2): as it was.
+func ownRidersOn(ctx context.Context, q Querier, branchID int64) error {
+	if _, _, err := switchable(ctx, q, branchID, "own_riders"); err == ErrNotFound {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	on, err := featureOn(ctx, q, branchID, "own_riders")
+	if err == nil && !on {
+		err = ErrFeatureOff("own_riders")
+	}
+	return err
+}
+
 // setPosts replaces a person's posts in a branch. The rider post cannot be
 // taken away while they still carry deliveries.
 func setPosts(ctx context.Context, tx pgx.Tx, userID, branchID int64, posts []PostInput) error {
@@ -156,12 +172,19 @@ func setPosts(ctx context.Context, tx pgx.Tx, userID, branchID int64, posts []Po
 			return ErrValidation("station not found in this branch")
 		}
 	}
-	if !rider {
-		var had bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM staff_posts WHERE user_id=$1 AND branch_id=$2 AND kind='rider')`,
-			userID, branchID).Scan(&had); err != nil {
+	var had bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM staff_posts WHERE user_id=$1 AND branch_id=$2 AND kind='rider')`,
+		userID, branchID).Scan(&had); err != nil {
+		return err
+	}
+	// a new rider only where the store has its own riders (配送, §22.3);
+	// one there already keeps the post till it is taken off
+	if rider && !had {
+		if err := ownRidersOn(ctx, tx, branchID); err != nil {
 			return err
 		}
+	}
+	if !rider {
 		if had {
 			if n, err := openDeliveries(ctx, tx, userID, branchID); err != nil {
 				return err
@@ -354,6 +377,9 @@ func (a *App) CreateStaffBy(ctx context.Context, branchID int64, in NewUser, by 
 		// a new store has a cap on its staff (docs/MERCHANT_SIGNUP_DESIGN.md §8.2)
 		if by != nil {
 			if _, err := tx.Exec(ctx, `SELECT 1 FROM branches WHERE id=$1 FOR UPDATE`, branchID); err != nil {
+				return err
+			}
+			if err := needFeature(ctx, tx, branchID, "staff"); err != nil {
 				return err
 			}
 			if err := checkNewStoreStaff(ctx, tx, branchID); err != nil {
@@ -557,6 +583,12 @@ func (a *App) UpdateStaff(ctx context.Context, branchID, userID int64, in StaffP
 			}
 		}
 		changed := map[string]any{"user_id": userID}
+		// 员工 off: nobody is let in again, and an owner does not become staff
+		if in.Active != nil && *in.Active && !cur.active || in.Role != nil && *in.Role != cur.role && *in.Role != "owner" {
+			if err := needFeature(ctx, tx, branchID, "staff"); err != nil {
+				return err
+			}
+		}
 		if in.Role != nil && *in.Role != cur.role {
 			if cur.via != "" {
 				if err := hqRowHere(ctx, tx, branchID, userID); err != nil {

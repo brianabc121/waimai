@@ -30,7 +30,7 @@ extend({
   'su.t.photo': ['摄影写真', 'Photo studio'], 'su.t.car': ['洗车汽车美容', 'Car wash & detailing'],
   'su.t.venue': ['台球 KTV 场地', 'Billiards, karaoke & courts'], 'su.t.repair': ['维修安装', 'Repairs & installation'],
   'su.t.fitness': ['健身瑜伽舞蹈', 'Gym, yoga & dance'], 'su.t.tutor': ['补习培训', 'Tutoring'], 'su.t.education': ['其他教育', 'Other schools'],
-  'su.t.domestic': ['家政保洁', 'Home cleaning'], 'su.t.service': ['其他服务', 'Other services'],
+  'su.t.domestic': ['家政保洁', 'Home cleaning & help'], 'su.t.service': ['其他服务', 'Other services'],
   'su.modes': ['经营方式（可多选）', 'How you sell (choose any)'],
   'su.m.delivery': ['外卖配送', 'Delivery'], 'su.m.delivery_sub': ['自己的骑手送，按配送范围收配送费', 'Your own riders, with a fee by delivery area'],
   'su.m.pickup': ['到店自取', 'Pickup'], 'su.m.pickup_sub': ['顾客线上点单，到店拿', 'Customers order online and collect'],
@@ -140,8 +140,11 @@ extend({
   'op.link_note': ['换了以后旧链接就不能下单了。', 'The old link stops working once you make a new one.'],
   // the store's page while it gets ready
   'sf.soon': ['即将开业', 'Opening soon'],
+  'sf.look_only': ['本店不接网上下单', 'No online orders'],
+  'sf.look_only_hint': ['可以先看商品，要买请到店，或者打电话、发消息给店家。', 'Look around here; to order, come by, call or message the store.'],
   'sf.soon_hint': ['本店正在筹备，开业后就能下单。', 'This store is getting ready. You can order once it opens.'],
   'sf.try_mode': ['试单模式：这是你的店，只有你能看到，可以正常下单。', 'Trial mode: this is your store and only you can order now.'],
+  'tb.scan_off': ['本店没有开扫码点单，请找店员点单。', 'This store does not take orders by scanning. Please order with the staff.'],
   'tb.soon': ['本店即将开业，开业后才能扫码使用。', 'This store opens soon. Scanning works once it opens.'],
   // every industry, and a business that only hires (docs/OPEN_HIRING_DESIGN.md §4.3)
   'su.industry': ['行业', 'Industry'], 'su.ind_more': ['更多 {n} 个', '{n} more'],

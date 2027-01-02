@@ -121,7 +121,7 @@ var (
 	postPath = regexp.MustCompile(`^/p/([0-9]+)/?$`)
 	// publicPagePath are the pages PageHead answers, with or without a
 	// language; deploy/nginx.conf sends the same ones to /__page.
-	publicPagePath = regexp.MustCompile(`^(/(zh-Hant|zh|en|th|vi|fr|ar|es|ru|ja|my|km))?(/((mall/)?s/[^/]+(/offers)?|offers|jobs(/[0-9]+)?|p/[0-9]+|mall/[a-z]{2}(/[a-z0-9-]+(/[a-z0-9_-]+)?)?|mall/b/[a-z0-9-]+|jobs/[a-z]{2}/[a-z0-9-]+(/[a-z0-9_-]+)?|market(/[0-9]+|/[a-z]{2}/[a-z0-9-]+(/[a-z0-9_-]+)?)?|plaza(/[a-z]{2}/[a-z0-9-]+)?|u/[a-z0-9]{3,40}|news(/[0-9]+|/author/[a-z0-9-]+|/about|/policy|/topic/[a-z0-9-]+|/china|/world|/[a-z]{2}(/[a-z0-9-]+)?)?|ship(/[a-z]{2})?|events(/[A-Za-z0-9]{8}|/[a-z]{2}/[a-z0-9-]+)?|homes(/[A-Za-z0-9]{8}|/b/[A-Za-z0-9]{8}|/(rent|sale|biz)/[a-z]{2}/[a-z0-9-]+(/(studio|1br|2br|3br))?)?|rates(/about|/[a-zA-Z]{3}-[a-zA-Z]{3})?|directory(/[A-Za-z0-9]{8}|/[a-z]{2}/[a-z0-9-]+(/[a-z][a-z0-9-]{1,30})?)?)?/?)?$`)
+	publicPagePath = regexp.MustCompile(`^(/(zh-Hant|zh|en|th|vi|fr|ar|es|ru|ja|my|km))?(/((mall/)?s/[^/]+(/offers)?|offers|jobs(/[0-9]+)?|p/[0-9]+|mall/[a-z]{2}(/[a-z0-9-]+(/[a-z0-9_-]+)?)?|mall/b/[a-z0-9-]+|jobs/[a-z]{2}/[a-z0-9-]+(/[a-z0-9_-]+)?|market(/[0-9]+|/[a-z]{2}/[a-z0-9-]+(/[a-z0-9_-]+)?)?|plaza(/[a-z]{2}/[a-z0-9-]+)?|u/[a-z0-9]{3,40}|news(/[0-9]+|/author/[a-z0-9-]+|/about|/policy|/topic/[a-z0-9-]+|/china|/world|/[a-z]{2}(/[a-z0-9-]+)?)?|ship(/[a-z]{2})?|services|events(/[A-Za-z0-9]{8}|/[a-z]{2}/[a-z0-9-]+)?|homes(/[A-Za-z0-9]{8}|/b/[A-Za-z0-9]{8}|/(rent|sale|biz)/[a-z]{2}/[a-z0-9-]+(/(studio|1br|2br|3br))?)?|rates(/about|/[a-zA-Z]{3}-[a-zA-Z]{3})?|directory(/[A-Za-z0-9]{8}|/[a-z]{2}/[a-z0-9-]+(/[a-z][a-z0-9-]{1,30})?)?)?/?)?$`)
 	// shipPath is 寄快递, the comparison of forwarders (docs/PARCEL_DESIGN.md §4.1), for a country or all
 	shipPath = regexp.MustCompile(`^/ship(/([a-z]{2}))?/?$`)
 )
@@ -171,6 +171,7 @@ func (a *App) PageHead(ctx context.Context, reqOrigin, host, uri, visitorLang st
 	up := personPath.FindStringSubmatch(rest)
 	nw := newsPagePath.FindStringSubmatch(rest)
 	sp := shipPath.FindStringSubmatch(rest)
+	services := strings.TrimSuffix(rest, "/") == "/services"
 	bm := brandPagePath.FindStringSubmatch(rest)
 	// 活动召集 (docs/MEETUP_DESIGN.md §11)
 	ep := meetupPagePath.FindStringSubmatch(rest)
@@ -184,7 +185,7 @@ func (a *App) PageHead(ctx context.Context, reqOrigin, host, uri, visitorLang st
 	hp := housePagePath.FindStringSubmatch(rest)
 	hb := houseBuildingPath.FindStringSubmatch(rest)
 	hc := homesPath.FindStringSubmatch(rest)
-	if m == nil && jm == nil && pm == nil && !jobs && mp == nil && jp == nil && !market && kp == nil && lm == nil && zp == nil && up == nil && nw == nil && sp == nil && bm == nil &&
+	if m == nil && jm == nil && pm == nil && !jobs && mp == nil && jp == nil && !market && kp == nil && lm == nil && zp == nil && up == nil && nw == nil && sp == nil && !services && bm == nil &&
 		ep == nil && ec == nil && xr == nil && yp == nil && yd == nil && hp == nil && hb == nil && hc == nil {
 		return nil, nil
 	}
@@ -241,6 +242,9 @@ func (a *App) PageHead(ctx context.Context, reqOrigin, host, uri, visitorLang st
 	case sp != nil:
 		kind = "ship"
 		h, err = p.ship(sp[2])
+	case services:
+		kind = "services"
+		h, err = p.serviceList()
 	case bm != nil:
 		kind = "brand"
 		h, err = p.chainBrand(bm[1])
@@ -1560,7 +1564,7 @@ func (p *page) storeLD(h *PageHead, b *pageBrand, sf *Storefront, facts *StoreFa
 	if br.PickupEnabled {
 		modes = append(modes, "http://purl.org/goodrelations/v1#DeliveryModePickUp")
 	}
-	if len(modes) > 0 && b.indexable() {
+	if len(modes) > 0 && b.indexable() && !br.OnlineOff {
 		st["potentialAction"] = map[string]any{"@type": "OrderAction", "deliveryMethod": modes,
 			"target": map[string]any{"@type": "EntryPoint", "urlTemplate": url,
 				"actionPlatform": []string{"https://schema.org/DesktopWebPlatform", "https://schema.org/MobileWebPlatform"}}}

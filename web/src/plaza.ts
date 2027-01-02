@@ -14,9 +14,14 @@ import { reading, readingCity } from './postStats'
 
 // radius_km: the city is read with what is this far from its middle (docs/PLAZA_RADIUS_DESIGN.md §5.2)
 // places: the cities of the addresses merged into it, when more than one (§5.5)
-export interface PlazaCity { id: number; name: string; country: string; stores: number; open: boolean; mode: 'open' | 'stores' | 'closed'; state: string; age_min: number; phone?: string; slug: string; radius_km: number; places?: string[]; center?: [number, number] }
+export interface PlazaCity { id: number; name: string; country: string; stores: number; open: boolean; mode: 'open' | 'stores' | 'closed'; state: string; age_min: number; phone?: string; slug: string; radius_km: number; places?: string[]; center?: [number, number]
+  // spots: the cities of the addresses its stores are in, the busiest first, each with its province
+  // (§14.4); spot: the one of them it is looked at by, whose name is then the city's
+  spots?: PlazaSpot[]; spot?: PlazaSpot }
+export interface PlazaSpot { province: string; city: string; name: string; stores: number }
 export interface PlazaCountry { code: string; cities: PlazaCity[] }
-export interface PlazaCityList { countries: PlazaCountry[]; current: PlazaCity | null; by: '' | 'position' | 'order' | 'last'; paused?: boolean }
+// here: the city of the addresses the customer is in, when their position says it
+export interface PlazaCityList { countries: PlazaCountry[]; current: PlazaCity | null; by: '' | 'position' | 'order' | 'last'; here?: PlazaSpot; paused?: boolean }
 // hot_tab: the city has the tab "热门" (docs/PLAZA_HEAT_DESIGN.md §7.2), and
 // hot_scopes its lists: the city's, the country's, everywhere's
 // (docs/PLAZA_RECO_DESIGN.md RC33). Of "推荐": cursor, what the next ten are
@@ -39,8 +44,6 @@ export interface CustomerPostIn {
   near_only?: boolean
   // a news passed on (docs/NEWS_DESIGN.md §5.5)
   news_id?: number
-  // a group order passed on, by its link's code (docs/MERCHANT_GROUP_ORDER_DESIGN.md GC3, GC4)
-  go_code?: string
 }
 export interface PersonPage {
   handle: string; name: string; avatar: boolean; city?: string; posts: number; likes: number; hidden: boolean
@@ -73,8 +76,9 @@ export interface Privacy { visibility: 'all' | 'month' | 'self'; show_city: bool
 export interface BlockList { people: { handle: string; name: string; avatar: boolean; at: string }[]; brands: { id: number; store: PostFace; at: string }[] }
 
 // the topics of the plaza (§7.2): "" is all of them, "store" the stores' posts
-// "run": the posts of group orders one may still join (docs/MERCHANT_GROUP_ORDER_DESIGN.md GC9)
-export const PLAZA_TOPICS = ['', 'video', 'show', 'ask', 'new', 'deal', 'store', 'run'] as const
+export const PLAZA_TOPICS = ['', 'video', 'show', 'ask', 'new', 'deal', 'store'] as const
+// the topic a link asks for; one the plaza has no more ("run", 拼单, till 2027-01) is 全部
+export const topicAsked = (k: unknown) => (PLAZA_TOPICS as readonly unknown[]).includes(k) ? String(k) : ''
 // what a customer picks when writing
 export const WRITE_TOPICS = ['show', 'ask', 'new', 'deal'] as const
 export const PHOTOS_MAX = 9
@@ -90,13 +94,41 @@ const at = () => { const h = here(); return h ? `lat=${h[0]}&lng=${h[1]}` : '' }
 const lang = () => `lang=${encodeURIComponent(locale.value)}`
 
 // ---- the city the customer looks at: chosen here, kept on this device ----
-const KEY = 'plaza_city'
-export const plaza = reactive<{ city: number }>({ city: (() => { try { return Number(localStorage.getItem(KEY)) || 0 } catch { return 0 } })() })
+const KEY = 'plaza_city', SPOT = 'plaza_spot'
+// Several cities of the addresses are one city of the plaza (Makati, Pasay):
+// which of them was chosen is kept too, for its name alone (§14.4). name: as
+// every language writes it, "" when it goes by the plaza's own name
+interface ChosenSpot { id: number; province: string; city: string; name: string }
+function keptSpot(): ChosenSpot | null {
+  try {
+    const s = JSON.parse(localStorage.getItem(SPOT) || 'null')
+    return s && typeof s.id === 'number' && typeof s.city === 'string' ? { id: s.id, province: String(s.province ?? ''), city: s.city, name: String(s.name ?? '') } : null
+  } catch { return null }
+}
+export const plaza = reactive<{ city: number; spot: ChosenSpot | null }>({ city: (() => { try { return Number(localStorage.getItem(KEY)) || 0 } catch { return 0 } })(), spot: keptSpot() })
 readingCity(plaza.city)
-export function chooseCity(id: number) {
-  plaza.city = id
-  readingCity(id, here())
-  try { localStorage.setItem(KEY, String(id)) } catch { /* a private window */ }
+export function chooseCity(c: PlazaCity) {
+  // opened by its address or the like, with none of its cities said: the one chosen before stays
+  if (c.spot) plaza.spot = { id: c.id, province: c.spot.province, city: c.spot.city, name: c.spot.name === c.spot.city ? c.spot.name : '' }
+  else if (plaza.spot?.id !== c.id) plaza.spot = null
+  plaza.city = c.id
+  readingCity(c.id, here())
+  try {
+    localStorage.setItem(KEY, String(c.id))
+    if (plaza.spot) localStorage.setItem(SPOT, JSON.stringify(plaza.spot)); else localStorage.removeItem(SPOT)
+  } catch { /* a private window */ }
+}
+// a city of the plaza under the name it is looked at by: the city of the
+// addresses chosen here, else the one the customer is in, else its own name
+export function seenAs(c: PlazaCity, l: PlazaCityList | null): PlazaCity {
+  const k = plaza.spot
+  const s = (k?.id === c.id && c.spots?.find(x => x.province === k.province && x.city === k.city)) || (l?.by === 'position' && l.current?.id === c.id ? l.here : undefined)
+  return s ? { ...c, name: s.name, spot: s } : c
+}
+// the city read: the one chosen on this device, else where the customer is
+function readCity(l: PlazaCityList): PlazaCity | null {
+  const c = l.countries.flatMap(x => x.cities).find(x => x.open && x.id === plaza.city) ?? (l.current?.open ? l.current : null)
+  return c && seenAs(c, l)
 }
 
 // a city's own address (docs/SEO_DESIGN.md §8.7)
@@ -108,9 +140,7 @@ export const plazaCities = () => get<PlazaCityList>(`/plaza/cities?${at()}&${lan
 let citiesOnce: Promise<PlazaCityList> | null = null
 export async function chosenCity(): Promise<PlazaCity | null> {
   citiesOnce ??= plazaCities().catch(e => { citiesOnce = null; throw e })
-  const l = await citiesOnce
-  const all = l.countries.flatMap(c => c.cities).filter(c => c.open)
-  return all.find(x => x.id === plaza.city) ?? (l.current?.open ? l.current : null)
+  return readCity(await citiesOnce)
 }
 // far: what is past the city's circle, in its country (PLAZA_RADIUS_DESIGN §6.4).
 // cursor: of "推荐", the reading the next ten belong to; of "附近", where the
@@ -156,12 +186,11 @@ export function channelCity() {
     try {
       const l = await plazaCities()
       list.value = l
-      const all = l.countries.flatMap(c => c.cities).filter(c => c.open)
-      city.value = all.find(x => x.id === plaza.city) ?? (l.current?.open ? l.current : null)
+      city.value = readCity(l)
     } catch { /* the channel reads around the reader then */ }
     return city.value
   }
-  function pick(c: PlazaCity) { chooseCity(c.id); city.value = c; choosing.value = false }
+  function pick(c: PlazaCity) { chooseCity(c); city.value = seenAs(c, list.value); choosing.value = false }
   return { list, city, choosing, init, pick }
 }
 
@@ -271,7 +300,6 @@ extend({
   'pz.topic.new': ['新店', 'New places'], 'pz.topic.deal': ['优惠', 'Deals'], 'pz.topic.store': ['商家动态', 'From stores'],
   // a meetup's post (docs/MEETUP_DESIGN.md HZ13)
   'pz.topic.meetup': ['活动', 'Events'],
-  'pz.topic.run': ['拼单', 'Group orders'],
   'pz.search': ['搜索', 'Search'], 'pz.search_ph': ['搜店名、商品、话题', 'Stores, items or topics'],
   'pz.choose_city': ['选择城市', 'Choose a city'],
   'pz.write': ['发言', 'Post'],
@@ -291,10 +319,6 @@ extend({
   'pz.slow': ['{city} 广场发言变慢了，请慢慢聊', 'The {city} plaza is slowed down for now'],
   // the cities (§10.3)
   'pz.cities': ['切换城市', 'Choose a city'],
-  'pz.city_search': ['搜城市', 'Find a city'],
-  'pz.current': ['当前', 'Current'],
-  'pz.here': ['当前位置', 'Where you are'],
-  'pz.here_in': ['属于 {city}', 'In {city}'],
   'pz.stores_n': ['{n} 家店', '{n} stores'],
   'pz.soon': ['即将开放', 'Coming soon'],
   'pz.only_stores': ['只开放商家动态', 'Stores only'],

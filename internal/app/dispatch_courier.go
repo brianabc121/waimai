@@ -487,6 +487,10 @@ func (a *App) handTx(ctx context.Context, tx pgx.Tx, o *lockedOrder, j *CourierJ
 	if err != nil {
 		return err
 	}
+	// a friend's transfer is looked at before the courier pays for it
+	if err := payAskLeaves(ctx, tx, o.ID); err != nil {
+		return err
+	}
 	if err := a.endPendingAddons(ctx, tx, o.ID, "expired"); err != nil {
 		return err
 	}

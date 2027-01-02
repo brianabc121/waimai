@@ -20,11 +20,15 @@ var featureSegs = map[string]string{
 	// 点单和订单
 	"platform-bindings": "platform", "platform-item-maps": "platform", "platform-orders": "platform",
 	"platform-pushes": "platform", "platform-unmatched": "platform", "platforms": "platform",
+	// 外卖下单: an order staff make for a customer, and its price before
+	"staff-orders": "delivery_orders", "staff-quotes": "delivery_orders",
 	"queue":    "queue",
 	"stations": "kitchen_plus", "station-assignments": "kitchen_plus", "progress": "kitchen_plus",
 	"voids": "voids_log",
 	"stats": "stats",
-	// 配送
+	// 配送: the store's own riders (the rider bar's back, hand-in, change
+	// and breakdowns), the dispatch desk, their chats, the addresses
+	"riders":         "own_riders",
 	"dispatch":       "dispatch",
 	"rider-chats":    "rider_chat",
 	"delivery-stats": "delivery_stats", "customer-addresses": "delivery_stats",
@@ -78,8 +82,7 @@ var featureSegs = map[string]string{
 }
 
 // basicSegs are the parts of the back office every store has: 普通版. Some
-// are a feature's page but written from a basic one as well: 会员 (外卖下单 adds and changes members), 骑手 (the riders'
-// bar over the orders); promotions are 优惠's and 商品营销's both, held by
+// are a feature's page but written from a basic one as well: 会员 (外卖下单 adds and changes members); promotions are 优惠's and 商品营销's both, held by
 // their kind; the counter's top-ups and cards (topups, packs) are held by
 // the app where one begins, what was begun is finished, paid back, undone;
 // 店铺余额 (credit, stored) is looked at and paid back whatever is on.
@@ -95,18 +98,19 @@ var basicSegs = []string{
 	"option-templates", "order-lookup", "order-numbering", "orders", "pack-lookup", "packs", "parcel",
 	"pay-codes", "pay-files", "pay-options", "pay-settings", "phone-account", "pictures", "post-names",
 	"prep", "presence", "profile-cards", "profile-forms", "promotion-trial", "promotions", "reconcile",
-	"record-photos", "reports", "restore", "riders", "rooms",
+	"record-photos", "reports", "restore", "rooms",
 	"service-board", "service-desk", "service-estimate",
 	"service-examples", "service-locks", "service-orders", "service-records", "service-slots", "service-staff",
 	"service-staff-order", "settings", "settlements", "setup", "site", "staff",
-	"staff-levels", "staff-orders", "staff-quotes", "stickers",
+	"staff-levels", "stickers",
 	"stored", "support", "table-devices", "tables", "tips", "topups",
 	"translations", "trips", "uploads", "venues", "videos", "wallet-days", "wallet-ledger",
 	"zone-batch", "zone-mode", "zone-order", "zones",
 }
 
 // openStore: the stable API's stores; of its writes only 库存's are a
-// feature's (the key of one with 开放接口 off is gone already, GJ6).
+// feature's. A store with 商家 API off is not reached by a key at all
+// (app.OpenCaller, GJ32).
 const openStore = "/open/v1/stores/:store/"
 
 // featureKept are the writes of a feature's pages that settle what was
@@ -127,6 +131,22 @@ var featureKept = []string{
 // round: only with 厨房 off (app.MadeHere)
 const kitchenRoutes = "/api/v1/kitchen/"
 
+// riderOrderRoutes: an order given to one of the store's riders, taken off
+// them, back to the counter, sent again, failed on their way (配送, §22.3).
+// 叫跑腿 and giving the bag to the courier are the basics'
+var riderOrderRoutes = []string{"assign-rider", "unassign", "undo-handoff", "redeliver", "staff-fail"}
+
+// staffOrderRoutes: what staff add for a customer to an order (外卖下单's
+// 加单) or a table (堂食下单's rounds), §22.2. A guest's round at the table
+// (扫码下单, app.AddBatch) and a customer's own 加单 are theirs, not these
+var staffOrderRoutes = map[string]string{
+	"/api/v1/merchant/orders/:id/append":          "delivery_orders",
+	"/api/v1/merchant/orders/:id/append/quote":    "delivery_orders",
+	"/api/v1/merchant/table-sessions/:id/batches": "dine_orders",
+	// a table's own tablet is for the guests to order on
+	"/api/v1/merchant/tables/:id/devices": "scan_orders",
+}
+
 // routeFeature is the feature whose pages make the writes of a route, ""
 // for the basics.
 func routeFeature(method, route string) string {
@@ -135,6 +155,12 @@ func routeFeature(method, route string) string {
 	}
 	if strings.HasPrefix(route, kitchenRoutes) || route == "/api/v1/merchant/orders/:id/back-to-kitchen" {
 		return "kitchen"
+	}
+	if key := staffOrderRoutes[route]; key != "" {
+		return key
+	}
+	if rest, ok := strings.CutPrefix(route, "/api/v1/merchant/orders/:id/"); ok && slices.Contains(riderOrderRoutes, rest) {
+		return "own_riders"
 	}
 	if rest, ok := strings.CutPrefix(route, bo); ok {
 		seg, _, _ := strings.Cut(rest, "/")
@@ -190,4 +216,31 @@ func workFeatureHeld(c *gin.Context, u *app.User) error {
 		}
 	}
 	return app.ErrFeatureOff(key)
+}
+
+// riderSegs: the workbench rider's writes of 配送 (§22.3): a task (picked
+// up, at the door, delivered, failed), the ticket's 3 digits, a breakdown
+// and taking over another's bags. Going on and off duty, where they are,
+// their chats with customers (closed 3 hours after a delivery) stay:
+// clocking off always works.
+var riderSegs = []string{"tasks", "check", "trouble", "swaps"}
+
+// riderFeatureHeld is requireUser's part of it for the workbench's rider:
+// held when every store the person works at has its own riders off or has
+// none.
+func riderFeatureHeld(c *gin.Context, u *app.User) error {
+	rest, ok := strings.CutPrefix(c.FullPath(), "/api/v1/rider/")
+	if !ok || !writes(c) || len(u.Roles) == 0 {
+		return nil
+	}
+	seg, _, _ := strings.Cut(rest, "/")
+	if !slices.Contains(riderSegs, seg) {
+		return nil
+	}
+	for _, r := range u.Roles {
+		if r.Features == nil || !slices.Contains(r.Features.Off, "own_riders") && !slices.Contains(r.Features.None, "own_riders") {
+			return nil
+		}
+	}
+	return app.ErrFeatureOff("own_riders")
 }

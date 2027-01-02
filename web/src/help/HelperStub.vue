@@ -71,6 +71,7 @@ const style = computed(() => ({ [at.value]: '16px', bottom: `calc(${base() + nea
 // on a phone it slips half behind the edge after 4 seconds (ZS6), as HelperRoot's does
 const half = ref(false)
 const halfTimer = window.setTimeout(() => { half.value = near.narrow }, 4000)
+watch(() => helper.tuck, v => { if (v) half.value = window.innerWidth < 720 }, { immediate: true })
 
 // what the person does on the page ends a stop, as in HelperRoot (tips.ts acted)
 const STOP = 10_000
@@ -112,7 +113,7 @@ onBeforeUnmount(() => {
 <template>
   <component :is="Root" v-if="Root" />
   <div v-else-if="helper.side" ref="root" class="fh-root no-print">
-    <button v-if="show" type="button" class="fh-fab" :class="[at, { pet: look() === 'pet', half }]" :style="style"
+    <button v-if="show" type="button" class="fh-fab" :class="[at, { pet: look() === 'pet', half, tuck: helper.tuck }]" :style="style"
       :aria-label="t('fh.name')" data-testid="helper-fab" @pointerenter="load" @pointerdown="hold" @focus="load" @click="openPanel()">
       <svg v-if="look() === 'pet'" viewBox="0 0 64 64" class="hippo" aria-hidden="true" focusable="false" v-html="STILL" />
       <svg v-else viewBox="0 0 24 24" class="fh-icon" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -132,6 +133,8 @@ onBeforeUnmount(() => {
 .fh-fab.pet .hippo { width: 50px; height: 50px; overflow: visible; display: block; }
 .fh-fab.half.right { transform: translateX(60%); opacity: .7; }
 .fh-fab.half.left { transform: translateX(-60%); opacity: .7; }
+/* clear of the buttons at the end of a service's card (FD10) */
+.fh-fab.half.tuck.right { transform: translateX(94%); } .fh-fab.half.tuck.left { transform: translateX(-94%); }
 .fh-x { position: absolute; top: -7px; inset-inline-start: -7px; width: 20px; height: 20px; border-radius: 50%; background: #fff; color: #6b4a3a; font-size: 14px; line-height: 20px;
   box-shadow: 0 1px 4px rgba(0, 0, 0, .25); opacity: 0; transition: opacity .15s; }
 .fh-fab:hover .fh-x { opacity: 1; }

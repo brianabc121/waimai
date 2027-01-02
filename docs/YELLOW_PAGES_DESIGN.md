@@ -80,7 +80,7 @@ brian 2026-12-25 的原话：“再给我为平台的广场页面 新增一个�
 | 已有 | 情况 | 这次怎么用 |
 |---|---|---|
 | 广场五个频道（[FEED_PLAZA_DESIGN.md](FEED_PLAZA_DESIGN.md)、[PLAZA_PC_DESIGN.md](PLAZA_PC_DESIGN.md) 第 21 节、[MEETUP_DESIGN.md](MEETUP_DESIGN.md) HZ25） | 动态 · 活动 · 新闻 · 二手闲置 · 求职招聘；电脑版频道放顶上（`PlazaTop.vue`），手机红色顶栏一行能左右滑；按国家开关（`plazaChannels.ts`） | 加第六个“黄页”，同一个顶栏、同一个城市圈（[PLAZA_RADIUS_DESIGN.md](PLAZA_RADIUS_DESIGN.md)） |
-| 广场帖子（`posts`、`post_comments`、`post_likes`、举报、审核、防刷屏） | 评论、点赞、举报、折叠、审核队列、社区资料、新号先审都现成；活动、拼单都是“帖子上挂卡片”（`posts.meetup_id`、`run_id`、`gorder_id`） | **每条黄页背后一条帖子**（`posts.yp_id`），推荐就是点赞、评论就是帖子评论；平时不进动态流，登记时勾了“同时发到动态”才进（HY26） |
+| 广场帖子（`posts`、`post_comments`、`post_likes`、举报、审核、防刷屏） | 评论、点赞、举报、折叠、审核队列、社区资料、新号先审都现成；活动、拼单都是“帖子上挂卡片”（`posts.meetup_id`；拼单的 `run_id`、`gorder_id` 2027-01-02 去掉了） | **每条黄页背后一条帖子**（`posts.yp_id`），推荐就是点赞、评论就是帖子评论；平时不进动态流，登记时勾了“同时发到动态”才进（HY26） |
 | 二手买卖会话（`deal_threads`、`deal_messages`） | 买家和卖家站内聊天，话术识别插提醒卡、链接不发出、风险分 | “站内咨询”是一种新的会话 `yp`（HY13） |
 | 店铺资料、品牌、分类（`store_categories`）、营业时间、筹备中 / 营业 | 商城和店铺页都在用 | 平台门店自动的那一条从这里读、跟着同步（HY45） |
 | 一店多品牌（[MULTI_BRAND_DESIGN.md](MULTI_BRAND_DESIGN.md)） | 外卖品牌各有品牌页 | 每个品牌各一条（Google 也允许同一地址的独立品牌各一条） |

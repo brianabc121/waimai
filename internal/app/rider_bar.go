@@ -86,6 +86,9 @@ type RiderBar struct {
 	// first order's, and with no order yet the viewer's own clock (review
 	// R11 F02-15).
 	Timezone string `json:"timezone"`
+	// CourierNames: the courier platforms this store typed before, the last
+	// first, for 叫跑腿 on the order page (docs/MERCHANT_FEATURES_DESIGN.md §22.3)
+	CourierNames []string `json:"courier_names"`
 }
 
 // barOrder is an order as the bar shows it.
@@ -123,6 +126,10 @@ func laneOf(r *QueuedRider) string {
 // reads the orders out with outside couriers.
 func (a *App) RiderBar(ctx context.Context, branchID int64, riders []QueuedRider) (*RiderBar, error) {
 	bar := &RiderBar{Couriers: []RiderBarOrder{}}
+	var err error
+	if bar.CourierNames, err = courierNames(ctx, a.DB, branchID); err != nil {
+		return nil, err
+	}
 	ids := make([]int64, len(riders))
 	at := map[int64]int{}
 	for i, r := range riders {

@@ -64,14 +64,17 @@ const base = `/merchant/branches/${bid}`
 
 // ---- the basics: the menu has no page of a feature ----
 const feats = (await api('GET', base + '/features')).body
-expect(feats.on === 0 && feats.total > 20, `a new store has every feature off: ${feats.on}/${feats.total}`)
-await page.locator(tid('nav-features-n'), { hasText: `0/${feats.total}` }).waitFor()
+// (what a new store starts with: the switches that only put away what every store had before, GJ28)
+const START = ['dine_orders', 'scan_orders', 'delivery_orders', 'online_orders', 'own_riders', 'staff']
+const on = feats.features.filter(f => f.on).map(f => f.key)
+expect(on.join() === START.join() && feats.on === START.length && feats.total > 20, `a new store has every other feature off: ${on}`)
+await page.locator(tid('nav-features-n'), { hasText: `${START.length}/${feats.total}` }).waitFor()
 for (const n of ['orders', 'settings', 'staff-row']) expect(await page.locator(tid('nav-' + n)).count() >= 1, `the basic menu has nav-${n}`)
 for (const n of ['stock', 'training', 'checklists', 'dispatch', 'queue', 'members', 'card-sends', 'riders', 'deco', 'stats', 'progress', 'open-api',
   'marketing', 'topup', 'credit', 'tg', 'requests', 'shifts', 'shift'])
   expect(await page.locator(tid('nav-' + n)).count() === 0, `nav-${n} waits for its feature`)
 await shot('feat-01-basic-menu')
-step(`a store that signed up itself starts on the basics: the side menu has no page of a feature and ends with 进阶功能 0/${feats.total}`)
+step(`a store that signed up itself starts on the basics: the side menu has no page of a feature and ends with 进阶功能 ${START.length}/${feats.total}`)
 
 // ---- a page of a feature that is off, and the server ----
 await page.goto(BASE + '/merchant/stock')
@@ -98,7 +101,7 @@ await shot('feat-03-on-card')
 await onCard.locator(tid('feature-on-only')).click()
 await onCard.waitFor({ state: 'detached' })
 await page.locator(tid('feature-row') + '[data-feature=stock][data-on=true]').waitFor()
-await page.locator(tid('nav-features-n'), { hasText: `1/${feats.total}` }).waitFor()
+await page.locator(tid('nav-features-n'), { hasText: `${START.length + 1}/${feats.total}` }).waitFor()
 await page.locator(tid('nav-stock') + ' .navnew').waitFor()
 r = await api('POST', base + '/stock/items', item)
 expect(r.status === 200, 'once on, the write goes through: ' + JSON.stringify(r))
@@ -120,7 +123,7 @@ await offCard.waitFor({ state: 'detached' })
 await page.locator(tid('feature-row') + '[data-feature=stock][data-on=false]').waitFor()
 await page.locator(tid('nav-stock')).waitFor({ state: 'detached' })
 const log = page.locator(tid('features-log') + ' li')
-await page.waitForFunction(() => document.querySelectorAll('[data-testid=features-log] li').length === 2)
+await page.waitForFunction(n => document.querySelectorAll('[data-testid=features-log] li').length === n, START.length + 2)
 expect((await log.nth(0).innerText()).includes('关掉了「库存」') && (await log.nth(1).innerText()).includes('打开了「库存」'), 'the history, newest first')
 r = await api('GET', base + '/stock')
 expect(r.status === 200 && JSON.stringify(r.body).includes(item.name), 'what was made stays while it is off')

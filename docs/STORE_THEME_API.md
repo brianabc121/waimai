@@ -70,9 +70,10 @@ import { HmPage, HmStatusBar, HmCartBar, HmLangButton, HmImg, HmMoney, HmAdd } f
 | `useEntry()` | 可选 | `{tab: ''\|'feed', side: ''\|'svc'\|'goods'}`：从“动态”链接、“预约服务”链接进来的 |
 | `useStoredOffer()` | 可选 | `{on, name, best: {pay, bonus}}`：储值活动（这位顾客还能充、又送钱的档位里最划算的一档；没有送钱的档位时 `best` 是 `null`，写活动名 `name`），**不含顾客余额** |
 | `useFacts()` | 可选 | `{facts, load()}`：店铺事实（一句话介绍 + 菜系、人均、设施、付款方式这类），要显示时先调 `load()` |
+| `useBooking()` | 服务店推荐 | SDK 1.7。店铺头要说的：`{on, services, word, trade, licensed, genderPick, atStore, atHome, deals, distance, directions, tab, timed, chosenFee, area, homeFee}`：现在能不能约、几个约时间的项目、店里怎么叫服务人员（技师、发型师）、行业、执照核对过没有、能不能选男女、到店还是上门、对预约生效的活动（写好的短句，如“9折”）、离顾客选过的位置多远（不知道是空）、导航链接。SDK 1.9 的五项：第一个标签叫什么（“项目”“课表”“场地”）、有没有按时间收费的场地、指定要加多少（不收是空）、只上门的店服务哪一带和上门费（写好的短句，不是这种店是空）。项目、价钱和预约还是 `<HmBooking>` 的 |
 | `useParcel()` | 只给经典 | 集运店的线路、自提点、估价（集运店只用经典模板，方案 Q9） |
 
-**以后加（SDK 1.x 只加不删）**：评价、领券、粉丝群、连锁分店、招聘、预约的数据函数（草稿里的 `useReviews`、`useCoupons`、`useGroup`、`useOutlets`、`useJobs`、`useBooking`）。第一版先用平台现成的块（4.5）；要自己画的模板出来时再加。
+**以后加（SDK 1.x 只加不删）**：评价、领券、粉丝群、连锁分店、招聘的数据函数（草稿里的 `useReviews`、`useCoupons`、`useGroup`、`useOutlets`、`useJobs`）。第一版先用平台现成的块（4.5）；要自己画的模板出来时再加。
 
 ### 4.2 购物车 `useCart()`（必用）
 
@@ -122,7 +123,7 @@ import { HmPage, HmStatusBar, HmCartBar, HmLangButton, HmImg, HmMoney, HmAdd } f
 | `t(key, vars?)` | 文案：先找模板自己的 `strings.json`，再找平台的；`{name}` 换成 `vars.name` |
 | `remember(key, value?)` | 在顾客这台设备上记一点东西（例如上次选的分类），每个值 2 KB 以内；不给 `value` 是读。每套模板、每家店各记各的（SDK 1.2 起按店分开，原来用同一套模板的店共用一份） |
 | `oftenRead(kept)` / `oftenBump(counts, id, most)` / `oftenOrder(counts)` / `oftenText(counts)` | “常买”“常点”这类货架用（SDK 1.2）：`oftenRead(remember('usual') ?? '')` 读出每个商品点过几次，`oftenBump` 给一个商品加一次、最多留 `most` 个（满了去掉点得最少、最久没点的，刚点的不会被挤掉），`oftenOrder` 按点得多少排出商品编号，`oftenText` 变回文字交给 `remember` 存。照 mart 的 `state.ts` 用 |
-| `SDK_VERSION` | `'1.6.0'` |
+| `SDK_VERSION` | `'1.10.0'` |
 | `ThemeError` | SDK 抛的错：`code` 和顾客语言的 `text`，只显示 `text` |
 
 ### 4.5 平台组件
@@ -149,7 +150,10 @@ import { HmPage, HmStatusBar, HmCartBar, HmLangButton, HmImg, HmMoney, HmAdd } f
 | `<HmFeed/>` | 可选 | 店铺动态 |
 | `<HmGroupEntry/>` | 可选 | 粉丝群入口，没有群不显示 |
 | `<HmJobs/>` | 可选 | 本店在招，没有职位不显示 |
-| `<HmBooking/>` | 服务店必用 | 预约服务（选项目、时间、人），预约本身是平台的；`kinds` 写了 `service` 的模板要放 |
+| `<HmBooking query?/>` | 服务店必用 | 服务店的课表、计时场地、项目、技师、两条评价和到店须知（按行业排先后），预约本身是平台的；`kinds` 写了 `service` 的模板要放。`query` 是搜索框里的字（SDK 1.7，按项目和技师的名字、说明、擅长找）；点“全部评价”时发 `reviews` 事件，模板切到评价 |
+| `<HmBookingBar place?/>` | 服务店必用 | SDK 1.7。选了什么、预计多少钱、“选时间”。`place="bottom"`（默认）是屏幕底部的一条，选了项目才有；`"side"` 是电脑（1,024 像素起）上项目旁边的卡片，一直在，里面直接选谁做、哪天几点，看到价钱后点“去确认”（SDK 1.8）；卡片会随内容变高，吸顶的写法见第 10 节 SDK 1.8 的 `--hm-side`。两个都放，平台按宽度只画一个 |
+| `<HmBookingSoon/>` | 服务店推荐 | SDK 1.7。“最早可约”一排日期（手机、平板；电脑上在 `<HmBookingBar place="side">` 里）。没有约时间的项目、有课表的店不画；只上门的店在这个位置画“上门到哪里”：能不能到、上门费、最早哪天（SDK 1.9） |
+| `<HmPhotos/>` | 可选 | SDK 1.7。店铺照片和宣传物料不自动轮播：手机能左右滑，平板和电脑并排最多三张，点开看大图；没有就用封面图，也没有就不画 |
 | `<HmParcelHome/>` | 只给经典 | 集运店首页 |
 
 `HmMedia` 到 `HmParcelHome` 是平台现成的块：经典模板靠它们做到和改版前一模一样；新模板可以直接用，也可以等 SDK 加了数据函数以后自己画。
@@ -200,6 +204,7 @@ interface StoreInfo {
   timezone: string             // 'Asia/Manila'
   status: 'open' | 'closed' | 'paused' | 'preparing'   // open：现在能下单或能预订（openNow 区分）
   openNow: boolean
+  lookOnly: boolean            // 商家关了“客户端下单”（SDK 1.6）：顾客只能看商品，没有加号和购物车；status 这时按营业时间写 open / closed
   hours: { open: string; close: string }               // '10:00'、'22:00'，按门店时区；关门早于开门是到第二天
   services: { delivery: boolean; pickup: boolean; dineIn: boolean }
   canSchedule: boolean         // 能预订以后的时间
@@ -368,7 +373,7 @@ web/src/themes/<key>/
 
 在 `<HmPage>` 里面是 CSS 变量：`--hm-bg`、`--hm-surface`、`--hm-ink`、`--hm-muted`、`--hm-line`、`--hm-brand`、`--hm-on-brand`、`--hm-accent`、`--hm-radius`（带 `px`）、`--hm-font`（字体组换成设备上有的字体，不下载字体；`system` 就是平台的字体，带缅文、高棉文）、`--hm-density`（`compact` 0.85、`normal` 1、`airy` 1.2，乘间距用：`gap: calc(12px * var(--hm-density))`）。模板的样式只用这些变量和自己的布局，不写死颜色（模板自带的插画除外）。
 
-**页面多宽**也是一个变量，`--hm-page-w`（SDK 1.6）：电脑上内容的宽度，和平台别的页面一样（1600 以上是窗口宽减 96、最多 1680，更窄时 1192，[PAGE_WIDTH.md](PAGE_WIDTH.md)）。模板不写自己的页面宽度：一块内容写 `max-width: calc(var(--hm-page-w) + 32px); margin: 0 auto; padding: 0 16px`；底色铺满窗口的一条写 `padding-inline: max(16px, calc((100% - var(--hm-page-w)) / 2))`。1600 以上一行多放一列，不要把卡片拉大。手机和平板上它比屏幕宽，不起作用，照自己的排。
+**页面多宽**也是一个变量，`--hm-page-w`（SDK 1.10）：电脑上内容的宽度，和平台别的页面一样（1600 以上是窗口宽减 96、最多 1680，更窄时 1192，[PAGE_WIDTH.md](PAGE_WIDTH.md)）。模板不写自己的页面宽度：一块内容写 `max-width: calc(var(--hm-page-w) + 32px); margin: 0 auto; padding: 0 16px`；底色铺满窗口的一条写 `padding-inline: max(16px, calc((100% - var(--hm-page-w)) / 2))`。1600 以上一行多放一列，不要把卡片拉大。手机和平板上它比屏幕宽，不起作用，照自己的排。
 
 **对比度**（MB11，`make theme-check` 算每个配色方案）：
 
@@ -414,7 +419,7 @@ web/src/themes/<key>/
 | `data-hm="cat-items" :data-id="c.id"` | 分类下商品的外框（点分类时滚到这里） | 推荐，第三批渲染测试用 |
 | `data-hm="cart"`、`"bill"`、`"round"` | 购物车条、已点、这一轮（平台组件自带） | — |
 
-**页面结构**：`<main>` 里放商品；导航用 `<nav>`；不要盖住 `<HmStatusBar>` 和 `<HmCartBar>`；手机底部有平台导航，底部留白写 `calc(96px + var(--tabs, 0px))`（SDK 1.2 起 `--tabs` 在每种外观下都有值，原来 `look="brand"` 下是 0，轻提示和购物篮弹层被底部导航压住）；自己吸顶的栏写 `top: var(--hm-top, 0px)`（SDK 1.2）：顾客给订单加单时页面顶上有一条平台的提示条，`--hm-top` 是它的高度，平时是 0；手机 360–430、平板 768–1024、电脑 1280 以上都要好看；阿拉伯文时整页从右到左（用 `margin-inline-start` 这类写法，不写死 left/right）。
+**页面结构**：`<main>` 里放商品；导航用 `<nav>`；不要盖住 `<HmStatusBar>` 和 `<HmCartBar>`；手机底部有平台导航，底部留白写 `calc(96px + var(--tabs, 0px))`（SDK 1.2 起 `--tabs` 在每种外观下都有值，原来 `look="brand"` 下是 0，轻提示和购物篮弹层被底部导航压住）；自己吸顶的栏写 `top: var(--hm-top, 0px)`（SDK 1.2）：顾客给订单加单时页面顶上有一条平台的提示条，`--hm-top` 是它的高度，平时是 0；服务店旁边的“预约”卡片可能比屏幕高，用 `--hm-side`（SDK 1.8，第 10 节写法）让它的按钮停在看得见的地方；手机 360–430、平板 768–1024、电脑 1280 以上都要好看；阿拉伯文时整页从右到左（用 `margin-inline-start` 这类写法，不写死 left/right）。
 
 **分类导航跟着当前分类走**：只改导航自己的 `scrollLeft` / `scrollTop`，别对导航里的按钮用 `scrollIntoView`：Chrome 153 会把键盘 Tab 的起点挪到那个按钮，第一下 Tab 跳过“跳到商品”（MB10 会挡）。点了分类滚到那一段商品，用 `scrollIntoView` 没问题。
 
@@ -450,7 +455,7 @@ web/src/themes/<key>/
 | `GET /mall/b/{slug}` | 可选 | `pickOutlet()` | 连锁品牌的分店 |
 | `GET /stores/{slug}/facts` | 可选 | `useFacts` | 店铺事实（GEO） |
 | `GET /stores/{slug}/jobs` | 可选 | `<HmJobs>` | 返回 `{jobs, merchant}` |
-| `GET /stores/{slug}/booking`、`/classes` | 可选（服务店必用） | `<HmBooking>` | 返回 `{days}` |
+| `GET /stores/{slug}/booking`、`/booking/soon`、`/classes` | 可选（服务店必用） | `<HmBooking>`、`<HmBookingSoon>`、`useBooking` | 店里怎么约、有哪些人、计时场地的价钱和现在空几张、上门费的范围；接下来 7 天每天最早几点、每个人最早几点（60 秒内是同一份）；课表 |
 | `GET /queue/{slug}` | 可选 | — | 排队取号，第一版模板不放 |
 | `POST /stores/{slug}/quotes` | 平台保留 | `useCart` 的数字（同一套规则） | 报价，结算页下单前算钱 |
 | `POST /stores/{slug}/orders`、`GET …/orders/placed` | 平台保留 | `useCart().checkout()` | 下单 |
@@ -524,7 +529,11 @@ web/src/themes/<key>/
 - SDK 1.4（关注功能，[FOLLOW_DESIGN.md](FOLLOW_DESIGN.md) GS3、GS50、GS53）。**新加的**：`useCustomer().followers`（这家店有多少粉丝，连锁品牌是各分店加起来；没登录也有）。**改的叫法**：“收藏”改叫“关注”，`favorite`、`toggleFavorite()` 名字和用法不变，关注以后这家店的新动态出现在顾客广场的“关注”里；经典模板那颗星的说明跟着平台文案改了，大图橱窗出 1.0.3 改自己的那一句。`<HmFeed>` 第一页顶上多一行数字“粉丝 · 动态 · 获赞”（接口 `GET /api/stores/:slug/posts` 第一页多一个 `numbers`）。模板不用改；想写“1,280 粉丝”的用 `followers`，`theme.json` 的 `sdk` 写 `^1.3`。
 - SDK 1.5（代码审查 bea0966 第 10 批，大图橱窗、超市货架、夜宵、速点、品牌故事都跟着出了修订版）。**新加的**：`useSight(top, share)`，算“滚到哪个分类亮哪个”的 `rootMargin`，屏幕矮时至少留 60 像素；这几套模板原来自己拿 `useTopBar()` 拼的那一句换成它。`useTopBar()` 照旧。
 - SDK 1.5.1（修问题，代码审查 1184f67 第 8 批）：`useSight()` 在比顶上的栏加 60 像素还矮的窗口里（手机横过来、键盘弹着），顶上让出位置，那条带子还是 60 像素高；原来高度变成 0，滚动时哪个分类都不亮。模板不用改。
-- SDK 1.6（电脑端页面宽度统一，[PAGE_WIDTH.md](PAGE_WIDTH.md)，7 套外卖模板都跟着出了修订版）。**新加的**：CSS 变量 `--hm-page-w`，电脑上内容的宽度，见第 6.3 节。**跟着变的**：加单横条、“去结算”提示条里的字和页面对齐。点单平板的模板是整屏的，不用它。
+- SDK 1.6（客户端下单的开关，[MERCHANT_FEATURES_DESIGN.md](MERCHANT_FEATURES_DESIGN.md) 第 22.4 节）。**新加的**：`useStore().lookOnly`，商家关了“客户端下单”，顾客只能看商品。这时 `<HmAdd>` 什么都不画，`<HmCartBar>` 底部不画、旁边（`place="side"`）改成“本店不接网上下单”和店铺电话，`<HmStatusBar>` 写提示，`useCart().add()` 只弹一句提示。用 `<HmAdd>` 的模板不用改；自己画加号或直接调 `useCart().add()` 的看 `lookOnly` 藏起来：经典的商品行（1.0.7）、速点的“常点”（1.0.6）。
+- SDK 1.7（服务店的店铺页改版，[SERVICE_STORE_STYLE_DESIGN.md](SERVICE_STORE_STYLE_DESIGN.md)）。**新加的**：`useBooking()`、`<HmBookingBar>`、`<HmBookingSoon>`、`<HmPhotos>`，`<HmBooking>` 多了 `query` 和 `reviews`。**变的**：`<HmBooking>` 里面换成项目卡片（同一个项目的几个时长合成一张）、项目详情和技师详情，选了的东西改由 `<HmBookingBar>` 显示，所以写了 `service` 的模板两个都要放；它的各段之间留了空，模板给页面底色就行。只卖商品的模板不用改。经典 1.1.0。
+- SDK 1.8（服务店电脑上的“预约”卡片，[SERVICE_STORE_STYLE_DESIGN.md](SERVICE_STORE_STYLE_DESIGN.md) FD18）。**变的**：`<HmBookingBar place="side">` 里面能选技师、日期和时间，显示后端算好的总价，按钮从“选时间”改成“去确认”；没选够也能按，会说还差什么。**新加的**：CSS 变量 `--hm-side`，这张卡片现在多高（像素，没有卡片时没有这个变量）。卡片可能比屏幕高，所以旁边这一栏不要写死 `max-height` 再自己滚动，照经典写 `top: min(12px + var(--hm-top, 0px), 100vh - 12px - var(--hm-side, 0px))`：先跟着页面往上走，底部的按钮露出来就停住。没用 `place="side"` 的模板不用改。经典 1.1.1。
+- SDK 1.9（各行业先看什么，[SERVICE_STORE_STYLE_DESIGN.md](SERVICE_STORE_STYLE_DESIGN.md) FD20–FD23）。**新加的**：`useBooking()` 的 `tab`、`timed`、`chosenFee`、`area`、`homeFee`。**变的**：`<HmBooking>` 里课表按天切，按时间收费的场地写出价钱和现在空几张，理发、美甲的人卡上写他做主要项目多少钱；只上门的店，`<HmBookingSoon>` 画“上门到哪里”。店铺头自己写地址的模板，只上门的店地址是空的，用 `area` 和 `homeFee` 补上；标签写死“项目”的改用 `tab`。不改也能用。经典 1.1.2。
+- SDK 1.10（电脑端页面宽度统一，[PAGE_WIDTH.md](PAGE_WIDTH.md)，7 套外卖模板都跟着出了修订版）。**新加的**：CSS 变量 `--hm-page-w`，电脑上内容的宽度，见第 6.3 节。**跟着变的**：加单横条、“去结算”提示条里的字和页面对齐。点单平板的模板是整屏的，不用它。
 - 要删或改意思：先在 SDK 里标“将废弃”（检查时出黄色提示），这份文档写清楚换成什么，**留 6 个月**，再在下一个主版本删。
 - **模板的版本号（MB14，`make theme-check` 查）**：文件夹里改了什么都要升版本号：修问题升修订号（1.0.0 → 1.0.1），加设置、加区块（新区块默认关）升次版本号（1.0 → 1.1）；删设置、删下拉选项、删区块、删配色方案（店主可能存过）是主版本。只改 `README.md` 不用升；它第一行写的版本号要和 `theme.json` 一样（MB1 查，#900）。
 - **平台自带的模板不在原文件夹里出主版本**：部署包里每套模板只有一份代码，已经在用的店会马上换成新代码、存的设置对不上。要出主版本就另起一套新的 key（比如 `night2`），旧的留着，店主在市场里自己换（[STORE_THEME_DESIGN.md](STORE_THEME_DESIGN.md) 第 17.11 节）。`theme.json` 的 `migrate`（旧设置怎么搬）现在平台不会搬，留空 `{}`。

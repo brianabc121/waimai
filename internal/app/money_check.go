@@ -39,6 +39,11 @@ func (a *App) CheckOrderMoney(ctx context.Context, orderID int64) ([]string, err
 	}
 	bad = append(bad, more...)
 	more, err = a.checkGroupRun(ctx, orderID)
+	if err != nil {
+		return nil, err
+	}
+	bad = append(bad, more...)
+	more, err = a.checkPayAsk(ctx, orderID)
 	return append(bad, more...), err
 }
 
@@ -163,6 +168,99 @@ func (a *App) checkRunPay(ctx context.Context, orderID int64, r *runRow, status 
 		if spent < total {
 			fail("SJ47: accepted unpaid: it came to %d, balances paid %d and no transfer was seen", total, spent)
 		}
+	}
+	return bad, nil
+}
+
+// checkPayAsk checks an order a friend pays (让 TA 帮忙付款) against DF3,
+// DF6–DF8, DF10, DF12 and DF13 of docs/PRICING_CHECK.md §2.2u: it waits for
+// one exactly while its asking is open with nothing to look at; the one it
+// names as its payer is who paid its asking, never who placed it; it never
+// comes to more than they paid; what they paid is what it took in, the way
+// they paid it, and nothing else was paid of it.
+func (a *App) checkPayAsk(ctx context.Context, orderID int64) ([]string, error) {
+	var bad []string
+	fail := func(f string, v ...any) { bad = append(bad, fmt.Sprintf(f, v...)) }
+	var customer, payer, creditOf, total, credit, pack, received, topup, kept int64
+	var waiting, closed bool
+	var status, payment, method, payType, changeTo string
+	var tender *int64
+	var asks, first, unseen, paid int
+	if err := a.DB.QueryRow(ctx, `SELECT COALESCE(o.customer_id, 0), COALESCE(o.payer_customer_id, 0), COALESCE(o.credit_customer_id, 0),
+			o.total, o.credit_paid, o.pack_paid, COALESCE(o.amount_received, 0), o.topup_cash, o.fail_kept, o.awaiting_payer,
+			o.acceptance_status IN ('cancelled', 'rejected'), o.acceptance_status, o.payment_status, o.payment_method, o.pay_type,
+			o.cash_tender, COALESCE(o.change_to, ''),
+			(SELECT count(*) FROM pay_asks p WHERE p.order_id = o.id)::int,
+			(SELECT count(*) FROM pay_asks p WHERE p.order_id = o.id AND p.status = 'open' AND p.timing = 'first')::int,
+			(SELECT count(*) FROM order_pay_claims c WHERE c.order_id = o.id AND c.status = 'submitted')::int,
+			(SELECT count(*) FROM pay_asks p WHERE p.order_id = o.id AND p.paid_by IS NOT NULL)::int
+		FROM orders o WHERE o.id=$1`, orderID).Scan(&customer, &payer, &creditOf, &total, &credit, &pack, &received, &topup, &kept, &waiting,
+		&closed, &status, &payment, &method, &payType, &tender, &changeTo, &asks, &first, &unseen, &paid); err != nil {
+		return nil, err
+	}
+	if want := first == 1 && unseen == 0; waiting != want {
+		fail("DF3: waits for a friend to pay it: %v, with %d open askings to pay first and %d transfers to look at", waiting, first, unseen)
+	}
+	if first > 0 && status != "pending" {
+		fail("DF3: %s with an asking to pay first still open", status)
+	}
+	if asks == 0 && payer == 0 {
+		return bad, nil
+	}
+	if (payer != 0) != (paid == 1) || paid > 1 {
+		fail("DF12: the order names customer %d as its payer, %d of its askings are paid", payer, paid)
+	}
+	if payer == 0 || paid != 1 {
+		return bad, nil
+	}
+	var by, amount, seen, sender int64
+	var how string
+	var confirmed int
+	if err := a.DB.QueryRow(ctx, `SELECT p.paid_by, p.paid_how, p.paid_amount, COALESCE(c.amount, 0), COALESCE(c.customer_id, 0),
+			(SELECT count(*) FROM order_pay_claims x WHERE x.order_id = p.order_id AND x.status = 'confirmed')::int
+		FROM pay_asks p LEFT JOIN order_pay_claims c ON c.id = p.claim_id AND c.order_id = p.order_id AND c.status = 'confirmed'
+		WHERE p.order_id=$1 AND p.paid_by IS NOT NULL`, orderID).Scan(&by, &how, &amount, &seen, &sender, &confirmed); err != nil {
+		return nil, err
+	}
+	if by != payer || payer == customer {
+		fail("DF12: customer %d paid the asking, the order of customer %d names %d", by, customer, payer)
+	}
+	if !closed && total > amount {
+		fail("DF10: the order comes to %d, its friend paid %d", total, amount)
+	}
+	if creditOf != 0 && creditOf != payer {
+		fail("DF12: customer %d's balance pays an order customer %d paid", creditOf, payer)
+	}
+	switch how {
+	case "credit":
+		if confirmed != 0 || method == "prepaid" {
+			fail("DF6: paid from a balance, and %d transfers seen (%s)", confirmed, method)
+		}
+		if !closed && credit != total {
+			fail("DF7: the friend's balance pays %d of %d", credit, total)
+		}
+		if received != 0 {
+			fail("DF13: paid from a friend's balance, and %d taken besides", received)
+		}
+	case "transfer":
+		if confirmed != 1 || seen != amount || sender != payer {
+			fail("DF8: %d transfers seen, that of customer %d of %d; the asking says %d by customer %d", confirmed, sender, seen, amount, payer)
+		}
+		if method != "prepaid" || payType != "online" || payment != "paid" || received != amount {
+			fail("DF8: a transfer of %d was seen, the order took in %d (%s, %s, %s)", amount, received, method, payType, payment)
+		}
+		if credit != 0 {
+			fail("DF6: paid by a transfer, and %d from a balance besides", credit)
+		}
+	}
+	if pack != 0 || topup != 0 {
+		fail("DF13: a friend paid it, and %d was taken in cash, %d from cards", topup, pack)
+	}
+	if !closed && (tender != nil || changeTo != "") {
+		fail("DF13: a friend paid it, and it says how it pays at the door")
+	}
+	if kept > amount {
+		fail("DF10: %d kept of what the friend paid, %d", kept, amount)
 	}
 	return bad, nil
 }

@@ -424,6 +424,7 @@ onActivated(async () => {
     </div>
     <CityLinks kind="jobs" />
 
+    <template #cities><PlazaCities v-if="choosing && cityList" :list="cityList" :chosen="city?.id ?? 0" @pick="pickCity" @close="choosing = false" /></template>
     <template #after>
       <div v-if="showPost" class="sheet-mask jfilt" @click.self="showPost = false">
         <div class="sheet" data-testid="jobs-post-sheet">
@@ -483,7 +484,6 @@ onActivated(async () => {
       <ApplySheet v-if="applying" :job="applying" @close="applying = null" @done="sent(applying!.id)" />
       <div v-if="note" class="jnote" role="status" data-testid="jobs-note">{{ note }}</div>
       <MallLocation v-if="showLoc" @close="showLoc = false" />
-      <PlazaCities v-if="choosing && cityList" :list="cityList" :chosen="city?.id ?? 0" @pick="pickCity" @close="choosing = false" />
     </template>
   </PlazaFrame>
 </template>

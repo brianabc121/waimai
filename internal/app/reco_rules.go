@@ -64,7 +64,7 @@ type RecoRules struct {
 	Dist    map[string]float64 `json:"dist"`
 	CloseKm float64            `json:"close_km"`
 	CloseBy float64            `json:"close_by"`
-	// SoonBy: a group order or a meetup of the city that ends within a day
+	// SoonBy: a meetup of the city held today or tomorrow (recoSoonSQL)
 	SoonBy float64 `json:"soon_by"`
 	// the mixing (§9.3): of one account AuthorOf20 in any twenty; of one tag
 	// TagRun in a row, VideoRun videos in a row; FirstStores stores' posts

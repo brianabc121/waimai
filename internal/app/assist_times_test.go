@@ -37,7 +37,7 @@ func TestAssistantFreeTimes(t *testing.T) {
 		days, err := a.BookingSlots(ctx, s.slug, app.SlotsInput{From: d, Days: 1, Lines: []app.ServiceLineInput{{Guest: 1, ItemID: item, StaffID: staff}}})
 		noErr(t, err)
 		in := []string{}
-		for _, x := range days {
+		for _, x := range days.Days {
 			for _, hm := range x.Times {
 				if hm >= from && hm < to {
 					in = append(in, x.Day+" "+hm)

@@ -102,10 +102,26 @@ const desk = await open({ width: 1440, height: 900 })
 await login(desk, OWNER)
 let token = '', keyId = 0
 
+// 商家 API 的开关 (docs/MERCHANT_FEATURES_DESIGN.md §22.6): in 进阶功能 › 主要模块, off until the owner turns it on
+const apiRow = desk.locator(`.gj-group[data-group="main"] ${tid('feature-row')}[data-feature="open_api"]`)
+await part('商家 API is off till the owner turns it on', async () => {
+  await desk.goto(BASE + '/merchant/features')
+  await apiRow.waitFor()
+  expect(await apiRow.getAttribute('data-on'), 'false', '商家 API of a store that never switched it')
+  expect((await apiRow.locator('b').textContent()).trim(), '商家 API（开放接口）', 'its name')
+  expect(await desk.locator(tid('nav-open-api')).count() + await desk.locator(tid('nav-settings-fold')).count(), 0, 'nothing of it in the menu')
+  await shot(desk, 'oap00-switch-off')
+  await apiRow.locator(tid('feature-switch')).click()
+  const card = desk.locator(tid('feature-on-card') + '[data-feature="open_api"]')
+  await card.locator(tid('feature-on-go')).click()
+  await card.waitFor({ state: 'detached' })
+  await desk.locator(`${tid('feature-row')}[data-feature="open_api"][data-on="true"]`).waitFor()
+  step('进阶功能 › 主要模块 has 商家 API（开放接口）, off; the owner turns it on')
+})
+
 await part('two-step sign-in first, then a key shown once', async () => {
   await desk.goto(BASE + '/merchant/settings')
-  // 设置 starts folded: its arrow shows 开放接口 under it
-  await desk.click(tid('nav-settings-fold'))
+  // 设置 opens by itself while 开放接口 is new
   await desk.click(tid('nav-open-api'))
   await desk.waitForURL('**/merchant/open-api')
   await desk.locator(tid('oa-two-step')).waitFor()
@@ -182,6 +198,24 @@ await part('the key reads orders, is refused members, and the calls are in the l
     return n && Number(n.replace(/,/g, '')) >= 2 ? n : null
   })
   step(`orders 200, members 403, both in 调用记录 (4xx picks the refusal, its request id); ${quarter} counted this 15 minutes`)
+})
+
+await part('商家 API off: the key reaches the store no more; on again, the same key works', async () => {
+  await desk.goto(BASE + '/merchant/features')
+  await apiRow.locator(tid('feature-switch')).click()
+  const card = desk.locator(tid('feature-off-card') + '[data-feature="open_api"]')
+  const said = card.locator(`${tid('feature-block')}[data-kind="keys_live"]`)
+  await said.waitFor()
+  if (!(await said.textContent()).includes(KEY)) throw new Error('the card names the key: ' + await said.textContent())
+  await shot(desk, 'oap04b-switch-off-card')
+  await card.locator(tid('feature-off-go')).click()
+  await card.waitFor({ state: 'detached' })
+  await desk.locator(tid('nav-open-api')).waitFor({ state: 'detached' })
+  const held = await call(token, `/stores/${bid}/orders`)
+  expect(`${held.status} ${held.body?.error?.code} ${held.body?.error?.details?.feature}`, '403 FEATURE_OFF open_api', 'the key while it is off')
+  must(await api(desk, 'POST', `/merchant/branches/${bid}/features/open_api`, { on: true }), 'on again')
+  expect((await call(token, `/stores/${bid}/orders`)).status, 200, 'the same key once it is on')
+  step('turned off, its card names the key, the menu loses 开放接口 and the key answers 403 FEATURE_OFF; on again, the same key works')
 })
 
 await part('the platform sees the key, pauses it and limits it', async () => {
@@ -360,6 +394,11 @@ await part('the boss of a chain gives a key head office work', async () => {
   await desk.click(tid('oa-new'))
   const form = desk.locator(tid('oa-form'))
   await form.locator(tid('oa-f-hq')).waitFor()
+  // the second store has 商家 API off: ticked, the form says the key does not reach it
+  expect(await form.locator(tid('oa-f-api-off')).count(), 0, 'nothing said of the store that has it on')
+  await form.locator(tid('oa-f-all')).click()
+  if (!(await form.locator(tid('oa-f-api-off')).textContent()).includes('二店')) throw new Error('the form names the store that has it off')
+  await form.locator(tid('oa-f-all')).click()
   await form.locator(tid('oa-f-name')).fill(`${KEY} 总部`)
   await form.locator('[data-perm="menu.edit"] input').check()
   await form.locator('[data-hq="hq.items"] input').check()

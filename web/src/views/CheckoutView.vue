@@ -214,6 +214,7 @@ function describe(e: unknown): string {
     case 'OUT_OF_ZONE': return mapMode.value ? t('ad.cannot') : t('choose_zone')
     case 'ADDRESS_NOT_FOUND': return t('co.address_gone')
     case 'STORE_CLOSED': return t('closed')
+    case 'ONLINE_OFF': return t('sf.look_only_hint')
     case 'STORE_OPENING_SOON': return t('sf.soon_hint')
     case 'SCHEDULE_INVALID': return t('schedule_invalid')
     case 'RELAY_FULL': return e.details?.left ? t('co.e.RELAY_FULL', { n: e.details.left }) : t('co.e.RELAY_FULL_0')

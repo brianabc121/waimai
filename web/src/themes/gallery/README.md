@@ -46,7 +46,7 @@
 
 ## 版本
 
-- 1.0.7（电脑端统一宽度，[PAGE_WIDTH.md](../../../../docs/PAGE_WIDTH.md)）：要 SDK 1.6。电脑上的内容宽度用 `--hm-page-w`，跟全站一样；窗口宽 1600 起商品一行 5 个。手机和平板不变。
+- 1.0.7（电脑端统一宽度，[PAGE_WIDTH.md](../../../../docs/PAGE_WIDTH.md)）：要 SDK 1.10。电脑上的内容宽度用 `--hm-page-w`，跟全站一样；窗口宽 1600 起商品一行 5 个。手机和平板不变。
 - 1.0.6（商家端提速第三批，[MERCHANT_PERF_DESIGN.md](../../../../docs/MERCHANT_PERF_DESIGN.md) SD19）：效果图从 `screenshot.png` 换成 `screenshot.webp`，店主打开“模板”页少下载一半多；页面样子没变。
 - 1.0.5（代码审查 bea0966 第 10 批）：要 SDK 1.5。手机横过来、屏幕矮的时候，滚到哪个分类照样亮哪个（`useSight`；原来识别的那一段会变成空的，标签一直停在上次点的分类）。
 - 1.0.4（关注功能，[FOLLOW_DESIGN.md](../../../../docs/FOLLOW_DESIGN.md) GS3）：顶上那颗心的说明从“收藏这家店”改成“关注这家店”（12 种语言），按钮和接口不变。

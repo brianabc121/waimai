@@ -77,6 +77,7 @@ extend({
   'cl.c.title': ['课表', 'Timetable'], 'cl.c.this_week': ['本周', 'This week'], 'cl.c.next_week': ['下一周', 'Next week'],
   'cl.c.rule': ['开课前 {late} 小时内取消算迟取消。', 'Giving up within {late} h of a class counts as late.'],
   'cl.c.rule_deduct': ['迟取消和缺席会扣一次卡。', 'A late cancel or a miss takes a use of your card.'],
+  'cl.c.n': ['{n} 节', '{n} classes'], 'cl.c.no': ['没课', 'None'],
   'cl.c.cancelled': ['已取消', 'Cancelled'],
   'cl.c.wait_pos': ['候补第 {n} 位', 'Number {n} on the waitlist'],
   'cl.c.left': ['剩 {n} 个名额', '{n} seats left'],

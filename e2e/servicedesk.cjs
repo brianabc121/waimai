@@ -7,7 +7,9 @@
 // calls the number (the guest's phone shows it) and starts it: the person is
 // serving, and today's record is written on the order. The customer then books
 // online, fills in the health card on the order page and finds it under "my
-// cards"; the marketplace's "到店服务" lists the spa. The platform asks
+// cards"; the marketplace's "到店服务" lists the spa with its services and
+// free times, by kind and by a search, and a time tapped is picked on the
+// booking page. The platform asks
 // Philippine massage stores for a licence: the spa leaves the marketplace,
 // sends its licence number, the platform accepts it and the spa is back.
 // Late in the evening a walk-in's service would run past midnight, past
@@ -195,6 +197,39 @@ try {
   expect(await mallHas(), 'the spa is in 到店服务')
   await shot(cust, 'svcdesk-5-mall')
   step('the marketplace lists the spa under 到店服务')
+
+  // its card: the shortest service first, and the times it is free (docs/MALL_LISTS_DESIGN.md)
+  const spaCard = cust.locator(`${tid('mall-service')}[data-slug="spa"]`)
+  const firstLine = await flat(spaCard.locator(tid('mall-service-line')).first())
+  expect(/肩颈放松 30 分钟 ₱300/.test(firstLine), 'the spa\'s first line: ' + firstLine)
+  // a place with tables is there too, with nothing to book
+  await cust.click('[data-testid="svc-kinds"] [data-industry="venue"]')
+  await spaCard.waitFor({ state: 'detached' })   // the list before stays until the answer comes
+  await cust.waitForSelector(`${tid('mall-service')}[data-slug="pool"]`)
+  expect(/不用约，直接去/.test(await flat(cust.locator(`${tid('mall-service')}[data-slug="pool"] ${tid('mall-service-strip')}`))), 'the billiard hall says: just walk in')
+  await cust.goBack()   // the kind is in the address: one page, so back is the mall's home
+  await cust.waitForSelector(tid('mall-cat-services'))
+  step('到店服务 by kind: the billiard hall is listed, no booking needed')
+
+  // the mall's own search says 到店服务 has some; there the service found is marked and first
+  await cust.fill(tid('mall-search'), '推拿')
+  await cust.press(tid('mall-search'), 'Enter')
+  await cust.click(tid('mall-svc-found'))
+  await cust.waitForSelector(`${tid('mall-service')}[data-slug="spa"] mark:has-text("推拿")`)
+  expect(/全身推拿/.test(await flat(spaCard.locator(tid('mall-service-line')).first())), 'the service found is the first line')
+  await shot(cust, 'svcdesk-5b-search')
+  // a time tapped: the booking page has the service and the time; back, the list as it was
+  const slot = spaCard.locator(tid('mall-service-time')).first()
+  const at = (await slot.innerText()).trim()
+  await slot.click()
+  await cust.waitForSelector(tid('book-estimate'))
+  // (the steps done are a row each: the time's says from when to when)
+  await cust.locator(tid('book-when-done'), { hasText: `${at}–` }).waitFor()
+  expect(/全身推拿/.test(await flat(cust.locator(tid('book-line')).first())), 'and the service of the line')
+  await cust.goBack()
+  await cust.waitForSelector(`${tid('mall-service')}[data-slug="spa"] mark:has-text("推拿")`)
+  expect(new URL(cust.url()).pathname === '/services' && await cust.inputValue(tid('mall-search')) === '推拿', 'back on the list with the search: ' + cust.url())
+  step('the mall\'s search finds the service; a time on the card opens the booking page with both picked; back keeps the list')
 
   // ---- licences: the platform asks, the store sends, the platform accepts ----
   admin = await open({ width: 1280, height: 860 })

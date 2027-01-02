@@ -43,11 +43,13 @@ type AddonState struct {
 	Open bool `json:"open"`
 	// Why is the reason it is closed: handed_off, closed, dine_in,
 	// run_closed (the 商家拼单 it is of took its last order), run_paid (of a
-	// 商家拼单 paid first, it is paid or its transfer is being looked at).
+	// 商家拼单 paid first, it is paid or its transfer is being looked at),
+	// awaiting_payer, paid_by_friend (docs/PAY_FOR_ME_DESIGN.md DF3, DF10).
 	Why string `json:"why,omitempty"`
 	// Repack is true when the order is packed: adding means packing again.
 	Repack bool `json:"repack"`
-	// CustomerLeft is how many more add-ons the customer may make.
+	// CustomerLeft is how many more add-ons the customer may make; none on
+	// their own page with 客户端下单 off.
 	CustomerLeft int `json:"customer_left"`
 	// Pending is an add-on of the customer's waiting for the store.
 	Pending bool `json:"pending"`
@@ -98,6 +100,16 @@ func addonState(ctx context.Context, q Querier, o *lockedOrder) (*AddonState, er
 			} else if err != nil {
 				return nil, err // a fault of ours is not "it is paid" (review d70f746 B01…-9)
 			}
+		}
+	}
+	// nothing is added to an order a friend pays first or paid (DF3, DF10)
+	if open {
+		var paid, waits bool
+		if err := q.QueryRow(ctx, `SELECT payer_customer_id IS NOT NULL, awaiting_payer FROM orders WHERE id=$1`, o.ID).Scan(&paid, &waits); err != nil {
+			return nil, err
+		}
+		if paid || waits {
+			open, why = false, payAddonWhy(paid)
 		}
 	}
 	st := &AddonState{Open: open, Why: why, Repack: o.Packing == "packed"}
@@ -296,6 +308,12 @@ func quoteAddon(ctx context.Context, q Querier, b *Branch, o *lockedOrder, in Ad
 	st, err := addonState(ctx, q, o)
 	if err != nil {
 		return nil, err
+	}
+	switch st.Why { // a friend pays the order as it is (DF3, DF10)
+	case payAddonWhy(true):
+		return nil, errPaidByFriend
+	case payAddonWhy(false):
+		return nil, errPayAskWaits
 	}
 	return &AddonQuote{Currency: b.Currency, Lines: lines, Subtotal: sub, Before: before.Totals, After: after.Totals,
 		Extra: after.Totals.Total - m.Total, PromoUp: after.Totals.PromotionDiscount > m.PromoAmount, State: st}, nil
@@ -578,6 +596,9 @@ func (a *App) placeAddon(ctx context.Context, orderID int64, source, idemKey str
 			return errStoreClosed
 		}
 		customer := source == "customer"
+		if customer && b.OnlineOff {
+			return errOnlineOff
+		}
 		q, err := quoteAddon(ctx, tx, b, o, in, customer)
 		if err != nil {
 			return err
@@ -694,6 +715,9 @@ func (a *App) CustomerAddonQuote(ctx context.Context, token string, in AddonInpu
 	b, o, err := a.addonOrder(ctx, a.DB, id)
 	if err != nil {
 		return nil, err
+	}
+	if b.OnlineOff {
+		return nil, errOnlineOff
 	}
 	for i := range in.Items {
 		in.Items[i].repeat = false
@@ -1014,6 +1038,9 @@ func loadBatches(ctx context.Context, q Querier, byID map[int64]*Order, ids []in
 		open, why := addonOpen(lo)
 		if w := runWhy[o.ID]; open && w != "" {
 			open, why = false, w
+		}
+		if open && (o.AwaitingPayer || o.PayerCustomerID != 0) {
+			open, why = false, payAddonWhy(o.PayerCustomerID != 0)
 		}
 		st := &AddonState{Open: open, Why: why, Repack: o.PackingStatus == "packed", ConfirmMinutes: minutes[o.ID]}
 		used := 0

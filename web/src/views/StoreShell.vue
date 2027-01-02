@@ -5,7 +5,7 @@
 // through the SDK (themes/sdk). The template decides only how the page looks.
 // A template that does not come within 3 seconds, or breaks while drawing,
 // gives way to the classic one, with the same data and the same cart (§9).
-import { ownSite, checkoutPath, storePath } from '../site'
+import { bookPath, ownSite, checkoutPath, storePath } from '../site'
 import { canonical, pageTitle } from '../seo'
 import { computed, defineAsyncComponent, onMounted, onUnmounted, provide, reactive, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -36,8 +36,11 @@ import '../media'
 import { shareUrl } from '../share'
 import './parcel/parcelBrief'
 import type { ParcelStoreInfo } from '../parcel'
+import type { BookingSoon, StoreBooking } from '../service'
+import { pickOf, pickQuery } from './service/svcLook'
+import { helper } from '../help/helper'
 import { topLine } from './parcel/parcelPick'
-import { SHELL, active, type ShellApi, type ShellParcel, type ShellRun, type ShellUi } from '../themes/sdk/shell'
+import { SHELL, active, type ShellApi, type ShellBooking, type ShellParcel, type ShellRun, type ShellUi } from '../themes/sdk/shell'
 import type { RunPublic, RunStrip } from '../runs'
 import type { StoreFacts } from '../themes/sdk/types'
 import { HmPage } from '../themes/sdk'
@@ -268,6 +271,23 @@ const parcel = reactive({
   restOff: computed(() => parcelOnly.value && !soon.value && (!!store.value?.branch.paused || !store.value?.branch.open_now)),
 }) as unknown as ShellParcel
 
+// A store that takes bookings: its people and rules are read with the page,
+// the first free times after them (a hint: without them the page only says
+// less, docs/SERVICE_STORE_STYLE_DESIGN.md §7).
+const binfo = ref<StoreBooking | null>(null), bfail = ref(false), bsoon = ref<BookingSoon | null>(null)
+watch(svcOn, async on => {
+  if (!on || binfo.value) return
+  void get<BookingSoon>(`/stores/${props.slug}/booking/soon`).catch(() => null).then(r => { bsoon.value = r ?? { item_id: 0, days: [], staff: [] } })
+  try { binfo.value = await get<StoreBooking>(`/stores/${props.slug}/booking`) } catch { bfail.value = true }
+})
+watch(svcOn, v => { helper.tuck = v }, { immediate: true })
+onUnmounted(() => { helper.tuck = false })
+const booking = reactive({
+  on: svcOn, info: binfo, failed: bfail, soon: bsoon, pick: pickOf(props.slug),
+  can: computed(() => !soon.value && !store.value?.branch.paused),
+  go: (more = false) => { void router.push({ path: bookPath(props.slug), query: pickQuery(booking.pick, more) }) },
+}) as unknown as ShellBooking
+
 // the brand's posts: a dot on the tab for one this customer has not seen
 const feedUnseen = ref(false)
 // what the page says about the store first, the same words search engines
@@ -479,7 +499,9 @@ const soon = computed(() => !!store.value?.branch.preparing && !store.value.try_
 const hireOnly = computed(() => !!store.value?.branch.service_modes?.includes('hire'))
 // so does a real estate agent: its card and homes (docs/HOMES_DESIGN.md FY55)
 const homesOnly = computed(() => !!store.value?.branch.service_modes?.includes('homes'))
-const canOrder = computed(() => !!store.value && !soon.value && !store.value.branch.paused &&
+// 客户端下单 off: the page is to look at; customers order with the store's staff (docs/MERCHANT_FEATURES_DESIGN.md §22.4)
+const lookOnly = computed(() => !!store.value?.branch.online_off)
+const canOrder = computed(() => !!store.value && !soon.value && !lookOnly.value && !store.value.branch.paused &&
   (runCode ? runTakes.value : !!appendTok || !!gorderId || store.value.branch.open_now || store.value.slots.length > 0))
 const ahead = computed(() => canOrder.value && !runCode && !store.value!.branch.open_now)
 
@@ -491,7 +513,7 @@ const goStart = reactive({ open: false, busy: false, error: '', mine: [] as impo
 const canGroup = computed(() => {
   const s = store.value
   return !!s && !gorderId && !appendTok && !runCode && !s.preview && !s.try_mode && !hireOnly.value && !homesOnly.value && !parcelOnly.value && goodsOn.value && !!s.brand?.id &&
-    !soon.value && !s.branch.paused && s.branch.open_now && (s.branch.delivery_enabled || s.branch.pickup_enabled)
+    !soon.value && !lookOnly.value && !s.branch.paused && s.branch.open_now && (s.branch.delivery_enabled || s.branch.pickup_enabled)
 })
 const goFixed = computed(() => store.value?.brand ? { id: store.value.brand.id, name: pick(store.value.branch.name, store.value.branch.name_en),
   pic: store.value.logo || undefined, delivery: store.value.branch.delivery_enabled, pickup: store.value.branch.pickup_enabled } : null)
@@ -584,6 +606,7 @@ const blocked = computed(() => gorderId ? !gorder.open.value || hasUnavailable.v
 function add(id: number) {
   const it = items.value.get(id)
   if (!it || !orderable(it)) return
+  if (lookOnly.value) { toast(t('sf.look_only_hint')); return }
   if (!hasChoices(it)) { addLine(it, [], 1, ''); return }
   ui.choose = it
 }
@@ -625,10 +648,10 @@ const api: ShellApi = {
   gorder,
   run: runShell,
   cart, items, currency: cur, orderable, qtyOf, add, dec, show,
-  promos, livePromos, sums, minimum, hasUnavailable, missing, blocked, canOrder, soon, ahead,
+  promos, livePromos, sums, minimum, hasUnavailable, missing, blocked, canOrder, soon, lookOnly, ahead,
   ui, checkout, toRequired, onCategory: fn => { showCategory = fn },
   favorite, followers, toggleFavorite, share, account, logout: () => { void logout() }, report: () => { ui.report = true },
-  parcel, stored, feedUnseen, facts, loadFacts: () => { void loadFacts() },
+  parcel, booking, stored, feedUnseen, facts, loadFacts: () => { void loadFacts() },
   entry: { tab: route.query.tab === 'feed' ? 'feed' : '', side: route.query.side === 'goods' ? 'goods' : route.query.side === 'svc' || route.query.tab === 'classes' ? 'svc' : '' },
   theme: computed(() => theme.value?.key ?? CLASSIC.key),
   strings: computed(() => theme.value?.strings ?? {}),

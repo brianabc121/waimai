@@ -2,7 +2,7 @@
   "$schema": "../theme.schema.json",
   "key": "story",
   "version": "1.0.6",
-  "sdk": "^1.6",
+  "sdk": "^1.10",
   "name": {
     "zh": "品牌故事",
     "en": "Story"

@@ -152,6 +152,12 @@ await shot(ann, 'hz-05-channel-list')
 await item.click()
 await ann.waitForSelector(tid('meetup-page'))
 expect((await ann.innerText(tid('meetup-count'))).includes('1/6'), 'its host counts')
+// signing up stays at the end of the page, not floating over it (docs/MEETUP_DESIGN.md §20.11)
+expect(await ann.evaluate(() => {
+  scrollTo(0, 0)
+  const acts = document.querySelector('[data-testid=meetup-acts]'), cards = [...document.querySelectorAll('[data-testid=meetup-page] > .card')]
+  return acts.getBoundingClientRect().top >= Math.max(...cards.map(c => c.getBoundingClientRect().bottom))
+}), 'signing up comes after the last card')
 await ann.click(tid('meetup-join'))
 await signIn(ann)
 await ann.waitForURL(u => u.pathname === `/events/${code}`)

@@ -6061,6 +6061,48 @@
   "my": "ဤနေရာတွင် စစ်ဆေးပြီးသော ပို့ဆောင်သူ မရှိသေးပါ။",
   "km": "មិនទាន់មានអ្នកផ្តល់សេវាដែលបានត្រួតពិនិត្យនៅទីនេះទេ។"
  },
+ "sys.seo.services_h1": {
+  "zh": "到店服务：附近可以预约的店",
+  "en": "Book local services: hair, nails, massage and more",
+  "zh-Hant": "到店服務：附近可以預約的店",
+  "th": "จองบริการใกล้คุณ: ทำผม ทำเล็บ นวด และอื่นๆ",
+  "vi": "Đặt lịch dịch vụ gần bạn: làm tóc, làm móng, massage",
+  "fr": "Réserver un service à proximité : coiffure, ongles, massage",
+  "ar": "احجز خدمات قريبة: شعر وأظافر وتدليك والمزيد",
+  "es": "Reserva servicios cercanos: peluquería, uñas, masajes y más",
+  "ru": "Запись на услуги рядом: стрижка, ногти, массаж",
+  "ja": "近くのサービスを予約：ヘア、ネイル、マッサージなど",
+  "my": "အနီးရှိ ဝန်ဆောင်မှု ချိန်းဆိုရန် - ဆံပင်၊ လက်သည်း၊ နှိပ်နယ်",
+  "km": "កក់សេវានៅជិត៖ សក់ ក្រចក ម៉ាស្សា និងច្រើនទៀត"
+ },
+ "sys.seo.services_desc": {
+  "zh": "美发、美甲、按摩足疗、健身课、家政上门、台球 KTV：看服务、时长、价钱和今天能约的时间，挑好时间在线预约，再到店或等上门。",
+  "en": "Hair, nails, massage, fitness classes, home cleaning, billiards and karaoke: see services, how long they take, prices and today's free times, book online, then go or have someone come to you.",
+  "zh-Hant": "美髮、美甲、按摩足療、健身課、家政上門、台球 KTV：看服務、時長、價錢和今天能約的時間，挑好時間線上預約，再到店或等上門。",
+  "th": "ทำผม ทำเล็บ นวด คลาสออกกำลังกาย แม่บ้านถึงบ้าน บิลเลียดและคาราโอเกะ: ดูบริการ ระยะเวลา ราคา และเวลาว่างวันนี้ จองออนไลน์แล้วไปที่ร้านหรือรอที่บ้าน",
+  "vi": "Làm tóc, làm móng, massage, lớp thể dục, dọn nhà, bi-a và karaoke: xem dịch vụ, thời gian, giá và giờ trống hôm nay, đặt lịch trực tuyến rồi đến tiệm hoặc chờ tại nhà.",
+  "fr": "Coiffure, ongles, massage, cours de sport, ménage à domicile, billard et karaoké : consultez les prestations, durées, prix et créneaux du jour, réservez en ligne, puis venez ou recevez chez vous.",
+  "ar": "شعر وأظافر وتدليك وحصص رياضية وتنظيف منزلي وبلياردو وكاريوكي: اطّلع على الخدمات ومدتها وأسعارها والأوقات المتاحة اليوم، واحجز عبر الإنترنت ثم اذهب أو انتظر في منزلك.",
+  "es": "Peluquería, uñas, masajes, clases de fitness, limpieza a domicilio, billar y karaoke: mira servicios, duración, precios y horas libres de hoy, reserva en línea y ve, o espera en casa.",
+  "ru": "Стрижка, ногти, массаж, занятия фитнесом, уборка на дому, бильярд и караоке: услуги, длительность, цены и свободное время на сегодня. Запишитесь онлайн и приходите или ждите мастера дома.",
+  "ja": "ヘア、ネイル、マッサージ、フィットネス、家事代行、ビリヤードやカラオケ。メニュー、所要時間、料金、今日の空き時間を見て、オンラインで予約。来店も出張も。",
+  "my": "ဆံပင်၊ လက်သည်း၊ နှိပ်နယ်၊ ကြံ့ခိုင်ရေးအတန်း၊ အိမ်သန့်ရှင်းရေး၊ ဘိလိယက်နှင့် ကာရာအိုကေ - ဝန်ဆောင်မှု၊ ကြာချိန်၊ ဈေးနှုန်းနှင့် ယနေ့ အားသည့်အချိန်ကို ကြည့်ပြီး အွန်လိုင်းမှ ချိန်းပါ၊ ဆိုင်သို့သွားပါ သို့မဟုတ် အိမ်တွင် စောင့်ပါ။",
+  "km": "សក់ ក្រចក ម៉ាស្សា ថ្នាក់ហាត់ប្រាណ សម្អាតផ្ទះ បៀយ៉ា និងខារ៉ាអូខេ៖ មើលសេវា រយៈពេល តម្លៃ និងម៉ោងទំនេរថ្ងៃនេះ កក់តាមអនឡាញ រួចទៅហាង ឬរង់ចាំនៅផ្ទះ។"
+ },
+ "sys.seo.services_none": {
+  "zh": "还没有可以预约的店。",
+  "en": "No stores take bookings yet.",
+  "zh-Hant": "還沒有可以預約的店。",
+  "th": "ยังไม่มีร้านที่รับจอง",
+  "vi": "Chưa có tiệm nào nhận đặt lịch.",
+  "fr": "Aucune adresse ne prend encore de réservations.",
+  "ar": "لا توجد متاجر تقبل الحجوزات بعد.",
+  "es": "Aún no hay tiendas que acepten reservas.",
+  "ru": "Пока нет мест с записью.",
+  "ja": "予約を受け付けるお店はまだありません。",
+  "my": "ချိန်းဆိုမှု လက်ခံသည့် ဆိုင် မရှိသေးပါ။",
+  "km": "មិនទាន់មានហាងទទួលការកក់ទេ។"
+ },
  "sys.seo.svc_title": {
   "zh": "{store}{in} - 在线预约",
   "en": "{store}{in} – Book Online",

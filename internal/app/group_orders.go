@@ -395,6 +395,9 @@ func (a *App) gorderCheck(ctx context.Context, tx pgx.Tx, customerID int64, p *G
 	if err != nil {
 		return err
 	}
+	if b.OnlineOff {
+		return errOnlineOff
+	}
 	if err := a.forCustomers(b, ""); err != nil {
 		return err
 	}

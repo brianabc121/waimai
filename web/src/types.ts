@@ -37,6 +37,7 @@ export interface Branch {
   country_code: string; country: string; province: string; city: string; district: string; postal_code: string
   // a place for neighbours to meet for second-hand sales (docs/SECONDHAND_JOBS_DESIGN.md §6.5)
   meet_spot?: boolean
+  online_off?: boolean // 客户端下单 off: customers look, and order with the staff (docs/MERCHANT_FEATURES_DESIGN.md §22.4)
 }
 export interface Station { id: number; name: string; name_en: string; active: boolean; sort: number; item_count: number; open_tasks: number }
 export type LatLngPair = [number, number]
@@ -868,6 +869,8 @@ export interface RiderBarData {
   timezone?: string
   // the store checks each ticket before an order leaves
   handoff_check?: boolean
+  // the courier platforms the store typed before, the last first (叫跑腿)
+  courier_names?: string[]
 }
 // The store's cash a rider holds at one store, on their own page (我的零钱 · 手里现金, LQ10): taken and not handed in
 // (in pending collections), the change float out, the two (held), and a float's gap still in their name (short).

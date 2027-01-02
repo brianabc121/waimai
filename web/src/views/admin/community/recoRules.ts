@@ -219,7 +219,7 @@ extend({
   'cy.rr.f.max_days.ever': ['一直有用的：超过多少天不再推荐', 'Long-lived: not recommended after'],
   'cy.rr.f.dist.city': ['本城的', 'The city’s own'], 'cy.rr.f.dist.near': ['周边的', 'Nearby cities'], 'cy.rr.f.dist.country': ['本国其他地方的', 'Elsewhere in the country'], 'cy.rr.f.dist.world': ['国外的', 'Abroad'],
   'cy.rr.f.close_km': ['离读者多少公里内算“就在身边”', 'Within this of the reader counts as close by'], 'cy.rr.f.close_by': ['就在身边的再乘', 'Close by counts ×'],
-  'cy.rr.f.soon_by': ['一天内截止的拼单、约局（本城）再乘', 'A group order or meetup of the city ending within a day ×'],
+  'cy.rr.f.soon_by': ['今明两天办的活动（本城）再乘', 'A meetup of the city held today or tomorrow ×'],
 
   'cy.rr.c.local': ['本城占比，和读者自己选的“多看本地 / 多看各地”', 'The city’s share, and the reader’s own “more local / more from everywhere”'],
   'cy.rr.c.local_h': ['本城还有没看过的动态时，连着 6 条里至少这么多条是本城的。读者在“推荐设置”里选了以后，用他那一档的占比和距离系数。',
@@ -284,8 +284,8 @@ extend({
   'cy.rr.sim_run': ['现在重算', 'Count now'], 'cy.rr.sim_ran': ['算好了，{n} 条动态有相似的', 'Done: {n} posts have ones alike'],
 
   'cy.rr.c.fixed': ['不在这里改的', 'Not changed here'],
-  'cy.rr.fixed_travel': ['“能走多远”的默认对照：求推荐的只在本城并且不出城；带券、活动、拼单、接龙、约局卡片的，和商家发的，留在本城（集运商家的到全国）；其余由 AI 审核判断，没开 AI 就留在本城。单条动态可以在“查一查”里改。',
-    'How far a post travels by default: one asking for a recommendation stays in its city for good; one with a coupon, offer, group order or meetup, and a store’s, stays in its city (a parcel agent’s: its country); the rest is the model’s call during review, and without it the post stays in its city. One post can be changed under “Look up”.'],
+  'cy.rr.fixed_travel': ['“能走多远”的默认对照：求推荐的只在本城并且不出城；带券、优惠、活动召集卡片的，和商家发的，留在本城（集运商家的到全国）；其余由 AI 审核判断，没开 AI 就留在本城。单条动态可以在“查一查”里改。',
+    'How far a post travels by default: one asking for a recommendation stays in its city for good; one with a coupon, offer or meetup, and a store’s, stays in its city (a parcel agent’s: its country); the rest is the model’s call during review, and without it the post stays in its city. One post can be changed under “Look up”.'],
   'cy.rr.fixed_border': ['跨国和语言：哪个国家的内容出不出国、收不收国外的，在“热度规则”最下面按国家设；国外的内容只给读得懂那种语言的读者。',
     'Borders and languages: whether a country’s posts leave it or it takes posts from abroad is set per country at the foot of the heat rules; posts from abroad go only to readers who read their language.'],
   'cy.rr.fixed_far': ['每 6 条最多几条外地热门、每 5 条最多 1 条平台账号的、每 6 条最多 3 条商家的：前一个在热度规则里，后两个是固定的。',
