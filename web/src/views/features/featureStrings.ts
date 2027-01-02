@@ -93,6 +93,10 @@ extend({
   'gj.d.queue': ['顾客扫码或拿纸质号排队，门口的屏幕叫号。', 'Customers take a number by QR code or on paper, and a screen at the door calls them.'],
   'gj.u.queue': ['奶茶咖啡店、门口常排队的饭店', 'tea and coffee shops, restaurants with a line at the door'],
   'gj.a.queue': ['点单 › 排队叫号；叫号屏；顾客扫码取号的页面。', 'Ordering › Queue; the calling screen; the page customers take a number on.'],
+  'gj.d.kitchen': ['后厨屏：后厨点做好、打包台点打包几袋，员工工作台有后厨和打包岗位。不打开时，在订单页点“做好了”就能交出去。', 'The kitchen screen: the kitchen marks dishes ready and the packing counter packs, with kitchen and packing posts on the staff workbench. Off, “Mark ready” on the order page is enough to hand an order over.'],
+  'gj.u.kitchen': ['后厨和前台分开、单多的', 'stores with a kitchen apart from the counter and many orders'],
+  'gj.a.kitchen': ['左侧多“后厨”一页；订单页的“做好了”换成在后厨屏上按；堂食的商品要后厨做好才能上桌。', 'A “Kitchen” page in the menu; orders are marked ready on it instead of on the order page; dine-in dishes are served once the kitchen marks them ready.'],
+  'gj.w.kitchen': ['后厨、打包岗位的员工在工作台接票。', 'Staff at the kitchen and packing posts get their tickets on the workbench.'],
   'gj.d.kitchen_plus': ['炸台、饮品台分开出票，各看各的；还能看每单做到哪了。', 'Split the kitchen into stations such as fryer and drinks, each with its own tickets, and see how far each order is.'],
   'gj.u.kitchen_plus': ['后厨有两个以上岗位的', 'kitchens with two or more stations'],
   'gj.a.kitchen_plus': ['设置页多“后厨工作台”一块；商品里能选工作台；订单列表 › 烹饪进度。', 'A “Kitchen stations” part in Settings; a station to pick for each item; Order list › Cooking progress.'],
@@ -234,7 +238,7 @@ extend({
 
 
 // the features whose card says what staff see (gj.w.*)
-export const STAFF_LINE: Record<string, true> = { kitchen_plus: true, handoff_check: true, rider_chat: true, training: true, checklists: true, rota: true,
+export const STAFF_LINE: Record<string, true> = { kitchen: true, kitchen_plus: true, handoff_check: true, rider_chat: true, training: true, checklists: true, rota: true,
   attendance: true, stock: true, requests: true, work_shifts: true, commission: true }
 
 // 先做这几步: the helper's how-tos (internal/help/catalog/merchant.json), which
@@ -254,7 +258,7 @@ type Go = { path: string; hash?: string; query?: Record<string, string> }
 // 去设置: where a feature that is on is set up
 export const FEATURE_GO: Record<string, Go> = {
   platform: { path: '/merchant/settings', hash: '#set-platforms' }, queue: { path: '/merchant/queue' },
-  kitchen_plus: { path: '/merchant/settings', hash: '#set-stations' }, voids_log: { path: '/merchant/voids' }, stats: { path: '/merchant/stats' },
+  kitchen: { path: '/kitchen' }, kitchen_plus: { path: '/merchant/settings', hash: '#set-stations' }, voids_log: { path: '/merchant/voids' }, stats: { path: '/merchant/stats' },
   dispatch: { path: '/merchant/dispatch' }, rider_chat: { path: '/merchant/rider-chats' }, delivery_stats: { path: '/merchant/addresses' },
   riders: { path: '/merchant/riders' }, training: { path: '/merchant/training' }, checklists: { path: '/merchant/checklists' },
   rota: { path: '/merchant/rota' }, hiring: { path: '/merchant/hiring' }, attendance: { path: '/merchant/staff/attendance' },

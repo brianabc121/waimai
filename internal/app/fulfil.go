@@ -976,49 +976,77 @@ func (a *App) ReadyAll(ctx context.Context, orderID int64, bags int, actor Actor
 		return nil, ErrValidation("bags must be between 1 and 50")
 	}
 	return a.command(ctx, orderID, func(tx pgx.Tx, o *lockedOrder) error {
-		if err := notDineIn(o); err != nil {
-			return err
-		}
-		if o.Kind != KindGoods {
-			return ErrInvalidState("only goods orders are made and packed")
-		}
-		if o.Acceptance != "accepted" {
-			return ErrInvalidState("order is not active")
-		}
-		if o.Packing == "packed" {
-			return nil
-		}
-		if o.Packing != "waiting_items" && o.Packing != "ready_to_pack" {
-			return ErrInvalidState("the order has nothing to pack")
-		}
-		var who *int64
-		if actor.ID != 0 {
-			who = &actor.ID
-		}
-		rows, err := tx.Query(ctx, `UPDATE order_items SET prep_status='ready', ready_at=now(), ready_by=$2, ready_via=$3
-			WHERE order_id=$1 AND prep_status IN ('pending','preparing') RETURNING id`, o.ID, who, actor.Via)
-		if err != nil {
-			return err
-		}
-		ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
-		if err != nil {
-			return err
-		}
-		for _, id := range ids {
-			if err := audit(ctx, tx, o.BranchID, o.ID, actor, "item.ready", map[string]any{"item_id": id}); err != nil {
-				return err
-			}
-		}
-		if len(ids) > 0 {
-			if _, err := tx.Exec(ctx, `UPDATE orders SET version=version+1, updated_at=now() WHERE id=$1`, o.ID); err != nil {
-				return err
-			}
-		}
-		if err := recomputePacking(ctx, tx, o.ID); err != nil {
-			return err
-		}
-		return a.packTx(ctx, tx, o, bags, actor)
+		return a.readyAllTx(ctx, tx, o, bags, actor)
 	})
+}
+
+// errKitchenOn: 做好了 on the order page is for a store without the kitchen
+// screen; with it the kitchen marks the dishes and packs (§22)
+var errKitchenOn = Err(http.StatusConflict, "KITCHEN_ON", "the kitchen screen marks this order ready")
+
+// MadeHere is 做好了 on the order page of a store with 厨房 off
+// (docs/MERCHANT_FEATURES_DESIGN.md §22, GJ25): what the kitchen screen's 做好
+// and the packing counter would have done, in one tap, as the open API's
+// "the order is ready". Already packed is not an error.
+func (a *App) MadeHere(ctx context.Context, orderID int64, bags int, actor Actor) (*Order, error) {
+	if bags < 1 || bags > 50 {
+		return nil, ErrValidation("bags must be between 1 and 50")
+	}
+	return a.command(ctx, orderID, func(tx pgx.Tx, o *lockedOrder) error {
+		var on bool
+		if err := tx.QueryRow(ctx, `SELECT feature_on($1, 'kitchen')`, o.BranchID).Scan(&on); err != nil {
+			return err
+		}
+		if on {
+			return errKitchenOn
+		}
+		return a.readyAllTx(ctx, tx, o, bags, actor)
+	})
+}
+
+func (a *App) readyAllTx(ctx context.Context, tx pgx.Tx, o *lockedOrder, bags int, actor Actor) error {
+	if err := notDineIn(o); err != nil {
+		return err
+	}
+	if o.Kind != KindGoods {
+		return ErrInvalidState("only goods orders are made and packed")
+	}
+	if o.Acceptance != "accepted" {
+		return ErrInvalidState("order is not active")
+	}
+	if o.Packing == "packed" {
+		return nil
+	}
+	if o.Packing != "waiting_items" && o.Packing != "ready_to_pack" {
+		return ErrInvalidState("the order has nothing to pack")
+	}
+	var who *int64
+	if actor.ID != 0 {
+		who = &actor.ID
+	}
+	rows, err := tx.Query(ctx, `UPDATE order_items SET prep_status='ready', ready_at=now(), ready_by=$2, ready_via=$3
+		WHERE order_id=$1 AND prep_status IN ('pending','preparing') RETURNING id`, o.ID, who, actor.Via)
+	if err != nil {
+		return err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if err := audit(ctx, tx, o.BranchID, o.ID, actor, "item.ready", map[string]any{"item_id": id}); err != nil {
+			return err
+		}
+	}
+	if len(ids) > 0 {
+		if _, err := tx.Exec(ctx, `UPDATE orders SET version=version+1, updated_at=now() WHERE id=$1`, o.ID); err != nil {
+			return err
+		}
+	}
+	if err := recomputePacking(ctx, tx, o.ID); err != nil {
+		return err
+	}
+	return a.packTx(ctx, tx, o, bags, actor)
 }
 
 // ---- rider ----

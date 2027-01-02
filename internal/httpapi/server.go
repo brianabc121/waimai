@@ -713,6 +713,8 @@ func (s *Server) Router() *gin.Engine {
 	auth.POST("/merchant/orders/:id/back-to-counter", s.backToCounter)
 	auth.POST("/merchant/orders/:id/unpack", s.unpackOrder)
 	auth.POST("/merchant/orders/:id/back-to-kitchen", s.backToKitchen)
+	// 做好了 where the store has no kitchen screen (docs/MERCHANT_FEATURES_DESIGN.md §22)
+	auth.POST("/merchant/orders/:id/made", s.madeHere)
 	auth.POST("/merchant/orders/:id/append/quote", s.staffAddonQuote)
 	auth.POST("/merchant/orders/:id/append", s.staffAddon)
 	auth.POST("/merchant/orders/:id/batches/:seq/accept", s.acceptAddon)

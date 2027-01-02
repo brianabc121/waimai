@@ -25729,5 +25729,12 @@
  "gjc.card":"Activer : {name}",
  "gjc.card_sub":"Ces {n} fonctions s’activent ensemble. Chacune se désactive séparément.",
  "gjc.first":"Premières étapes ({name})",
- "gjc.skip":"{name} n’a pas été activé : {why}"
+ "gjc.skip":"{name} n’a pas été activé : {why}",
+ "gj.f.kitchen":"Cuisine",
+ "gj.k.made":"Prêt",
+ "gj.k.after_made":"Un livreur peut être attribué une fois la commande marquée « Prêt »",
+ "gj.d.kitchen":"L’écran de cuisine : la cuisine marque les plats prêts et le poste d’emballage emballe, avec des postes cuisine et emballage sur l’espace de travail. Désactivé, « Prêt » sur la page des commandes suffit pour remettre une commande.",
+ "gj.u.kitchen":"commerces dont la cuisine est séparée du comptoir, avec beaucoup de commandes",
+ "gj.a.kitchen":"Une page « Cuisine » dans le menu ; les commandes sont marquées prêtes sur l’écran de cuisine au lieu de la page des commandes ; les plats sur place sont servis une fois marqués prêts par la cuisine.",
+ "gj.w.kitchen":"L’équipe des postes cuisine et emballage reçoit ses tickets sur l’espace de travail."
 }

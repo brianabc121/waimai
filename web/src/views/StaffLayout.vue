@@ -471,7 +471,7 @@ const myHQ = computed(() => viewing.value ? null : hqOfStore())
         </template>
         <router-link v-if="show('/merchant/members')" to="/merchant/members" data-testid="nav-members">{{ t('cm.members') }}<i v-if="fresh('/merchant/members')" class="navnew">{{ t('gj.new') }}</i></router-link>
         <router-link v-if="show('/merchant/tables')" to="/merchant/tables">{{ t('tables') }}</router-link>
-        <router-link v-if="show('/kitchen')" to="/kitchen">{{ t('kitchen') }}</router-link>
+        <router-link v-if="show('/kitchen')" to="/kitchen" data-testid="nav-kitchen">{{ t('kitchen') }}<i v-if="fresh('/kitchen')" class="navnew">{{ t('gj.new') }}</i></router-link>
         <template v-if="show('/merchant/messages') || show('/merchant/groups') || show('/merchant/rider-chats') || show('/merchant/support')">
           <button class="navgrp" :class="{ open: isOpen('msg') }" :aria-expanded="isOpen('msg')" data-testid="nav-msg" @click="toggleGrp('msg')"><span class="grow">{{ t('msg.nav') }}</span><span v-if="!isOpen('msg') && chatUnread + supportUnread + groupAts" class="navnum" data-testid="nav-msg-unread">{{ chatUnread + supportUnread + groupAts > 99 ? '99+' : chatUnread + supportUnread + groupAts }}</span><i class="caret"></i></button>
           <template v-if="isOpen('msg')">

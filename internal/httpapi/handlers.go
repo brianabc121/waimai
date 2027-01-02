@@ -1115,6 +1115,27 @@ func (s *Server) backToKitchen(c *gin.Context) {
 	})
 }
 
+// madeHere is 做好了 on the order page of a store with 厨房 off: the dishes
+// made and the order packed, in as many bags as said (1 unless said).
+func (s *Server) madeHere(c *gin.Context) {
+	id, ok := s.orderScope(c, pHandle)
+	var in struct {
+		Bags int `json:"bags"`
+	}
+	if !ok || (c.Request.ContentLength != 0 && !bind(c, &in)) {
+		return
+	}
+	if in.Bags == 0 {
+		in.Bags = 1
+	}
+	o, err := s.App.MadeHere(c, id, in.Bags, staffActor(c))
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, forKitchen(c, o.BranchID, o))
+}
+
 // setBags corrects how many bags an order was packed in, before it leaves
 // (docs/ORDER_ACTIONS_DESIGN.md §8).
 func (s *Server) setBags(c *gin.Context) {

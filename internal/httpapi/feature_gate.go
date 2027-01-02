@@ -121,11 +121,20 @@ var featureKept = []string{
 	"POST " + bo + "tg/clicks/:id/appeal", "POST " + bo + "tg/plans/:brand/estimate",
 }
 
+// kitchenRoutes: the kitchen screen's and the workbench's stations and
+// packing counter (厨房, §22): a dish marked, a ticket packed, a void seen;
+// and the order page's 退回后厨. The order page's 做好了 is the other way
+// round: only with 厨房 off (app.MadeHere)
+const kitchenRoutes = "/api/v1/kitchen/"
+
 // routeFeature is the feature whose pages make the writes of a route, ""
 // for the basics.
 func routeFeature(method, route string) string {
 	if slices.Contains(featureKept, method+" "+route) {
 		return ""
+	}
+	if strings.HasPrefix(route, kitchenRoutes) || route == "/api/v1/merchant/orders/:id/back-to-kitchen" {
+		return "kitchen"
 	}
 	if rest, ok := strings.CutPrefix(route, bo); ok {
 		seg, _, _ := strings.Cut(rest, "/")

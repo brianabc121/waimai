@@ -52,7 +52,11 @@ var featureCatalog = []featureDef{
 	// 点单和订单
 	{Key: "platform", No: 1, Group: "order", For: "goods", blocks: platformOrdersOpen},
 	{Key: "queue", No: 2, Group: "order", For: "goods_services", blocks: queueWaiting},
-	{Key: "kitchen_plus", No: 3, Group: "order", For: "goods", blocks: stationsActive},
+	// 厨房 (F43, brian 2027-01-02): the kitchen screen and the workbench's
+	// stations and packing counter. Off, the order page's 做好了 packs an
+	// order and a table's dishes count as being made once sent (§22)
+	{Key: "kitchen", No: 43, Group: "order", For: "goods"},
+	{Key: "kitchen_plus", No: 3, Group: "order", For: "goods", Requires: []string{"kitchen"}, blocks: stationsActive},
 	{Key: "scheduled", No: 4, Group: "order", For: "goods"},
 	{Key: "baskets", No: 5, Group: "order", For: "goods"},
 	{Key: "voids_log", No: 36, Group: "order", For: "goods"},

@@ -16,7 +16,9 @@ import { useNow } from '../../now'
 import { mergeOrders } from '../../orderMerge'
 import { serverNow } from '../../serverClock'
 import { parts, screenState } from '../../retry'
-import { can, homeFor, session } from '../../session'
+import { can, currentRole, homeFor, session } from '../../session'
+import { featureLink, featureOff } from '../../features'
+import { featureName } from '../../officeNav'
 import { pagePerms } from '../../perms'
 import { keepJSON, keepSet } from '../../keep'
 import { tones } from '../../tones'
@@ -46,6 +48,9 @@ const router = useRouter()
 const bid = session.branchId ?? 0
 // a role that may not open the screen (docs/STAFF_ACCESS_DESIGN.md §6.4)
 const blocked = computed(() => { const p = pagePerms('/kitchen'); return !!p && !can(...p) })
+// 厨房 off: the orders are made on the order page (docs/MERCHANT_FEATURES_DESIGN.md §22)
+const kitchenOff = featureOff('kitchen')
+const owner = currentRole()?.role === 'owner'
 
 // ---- this screen's settings, on the device (§11) ----
 const set = reactive(readSettings(keepJSON<unknown>('ks-set', {}), window.innerWidth))
@@ -455,6 +460,9 @@ function back() { void router.push(session.user ? homeFor(session.user) : '/work
   <div class="ks" :class="['f-' + set.font, 'k-' + set.kind, { dark, narrow }]" data-testid="kitchen-screen" :data-kind="set.kind">
     <div v-if="!bid" class="ks-msg"><div class="banner warn">{{ t('not_found') }}</div></div>
     <div v-else-if="blocked" class="ks-msg"><div class="banner warn" data-testid="no-perm">{{ t('rp.no_page') }}</div></div>
+    <div v-else-if="kitchenOff" class="ks-msg"><div class="banner warn" data-testid="feature-off" data-feature="kitchen">{{ t('gj.page_off', { name: featureName('kitchen') }) }}
+      <router-link v-if="owner" :to="featureLink('kitchen')" data-testid="feature-off-open">{{ t('gj.page_open') }} ›</router-link>
+      <template v-else>{{ t('gj.page_ask') }}</template></div></div>
     <template v-else>
       <header class="ks-top" data-testid="ks-top" :data-kind="set.kind">
         <b class="ks-title" data-testid="ks-title"><template v-if="set.kind === 'expo'">{{ t('ks.x.title') }} <small>{{ t('ks.k.expo') }}</small></template>

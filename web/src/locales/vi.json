@@ -25729,5 +25729,12 @@
  "gjc.card":"Bật: {name}",
  "gjc.card_sub":"{n} mục dưới đây sẽ bật cùng lúc, sau đó vẫn tắt từng mục được.",
  "gjc.first":"Các bước đầu ({name})",
- "gjc.skip":"{name} chưa được bật: {why}"
+ "gjc.skip":"{name} chưa được bật: {why}",
+ "gj.f.kitchen":"Bếp",
+ "gj.k.made":"Đã làm xong",
+ "gj.k.after_made":"Bấm “Đã làm xong” rồi mới giao tài xế được",
+ "gj.d.kitchen":"Màn hình bếp: bếp bấm làm xong, quầy đóng gói bấm đóng mấy túi, bàn làm việc của nhân viên có vị trí bếp và đóng gói. Không bật thì bấm “Đã làm xong” ở trang đơn hàng là giao được.",
+ "gj.u.kitchen":"quán có bếp tách khỏi quầy và nhiều đơn",
+ "gj.a.kitchen":"Menu bên trái có thêm trang “Bếp”; nút “Đã làm xong” ở trang đơn hàng chuyển sang bấm trên màn hình bếp; món ăn tại chỗ phải được bếp làm xong mới mang ra bàn.",
+ "gj.w.kitchen":"Nhân viên ở vị trí bếp và đóng gói nhận phiếu trên bàn làm việc."
 }
