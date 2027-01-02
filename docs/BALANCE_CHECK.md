@@ -20,6 +20,7 @@
 - 推广金（docs/MALL_ADS_DESIGN.md 第 9 节，brian 2026-12-25 定“单独推广金”）：商户在商城竞价推广花的钱，是第三本账（`tg_balance`、`tg_paid`、`tg_from_mb`、`tg_spent`、`tg_out`；商家余额那边加 `mb_tg`），先充后用、永远不欠；进来只有线下转账（平台确认到账才记）和平台管理员手动从商家余额转，出去只有点击费（第二批：商城“附近的店”的广告，每个整点把上一小时的收费点击记一张）和退回；表 `tg_topups`、`tg_refunds`、`merchant_withdrawals` 里 `kind` = `tg` 的行、`tg_clicks`、`tg_day_spend`；文件 `internal/app/tg_wallet.go`、`tg_ads.go`、`tg_check.go`、`merchant_balance.go`、`internal/httpapi/tg.go`（规则 W70、W71、W73–W78）。**推广金、商家余额、平台服务费三本账之间没有任何自动抵扣；推广金和服务费之间连手动转的路都没有。**
 - 个人推广金（docs/LISTING_ADS_DESIGN.md 第 8.2 节，广场竞价推广第二批）：个人在房屋、二手、黄页“推一推”自己的条目花的钱，是第四本账，挂在顾客身上（`tgc_balance`、`tgc_paid`、`tgc_spent`、`tgc_out`），先充后用、永远不欠；进来只有线下转账（平台确认到账才记），出去只有点击费和退回（只退回最近一次确认的充值付款的那个账户）；表 `tgc_topups`、`tgc_refunds`、`tgc_limits`；推一推（第二批上②）的表 `tg_boosts`、`tgc_clicks`、`tgc_day_spend`、`tgc_shows`、`tgc_appeals`、`tgc_blocks`、`tgc_tells`；文件 `internal/app/tgc_wallet.go`、`tg_boost.go`、`tg_boost_ads.go`、`tgc_check.go`、`internal/httpapi/tgc.go`（规则 W80–W84）。**和商家推广金、商家余额、服务费、店铺余额、储值、次卡之间没有任何凭证。**
 - 进阶功能里动钱的开关（docs/MERCHANT_FEATURES_DESIGN.md 第 16、21.5 节）：充值送（F18）、次卡（F19）、退款和找零存店铺余额（F20，原来的 `branches.change_credit`）、竞价推广（F25）关掉以后只停新的，顾客和商户已有的钱照常付、退、看；关掉前查的（`internal/app/features_wallet.go`）和关着时留着的页面（登录的 `kept`）也算（样例 B-S111–B-S114）；申请审批和奖惩（F13）要等申请、待付款、奖惩都处理完、员工往来账都清了才关得掉，关着时不能新申请、不记账，往来账照常读（`internal/app/features_staff.go`，样例 B-S115）；连锁总部在设置下发里把这些功能锁定打开或关闭（docs/MERCHANT_FEATURES_DESIGN.md 21.7 节，`internal/app/features_hq.go`）走的是同一个开关，正在用的门店跳过，也算（样例 B-S116）；平台让某项“不开放”并“一起关掉”（docs/MERCHANT_FEATURES_DESIGN.md 21.8 节，`internal/app/features_platform.go`）也是替各店按这个开关关，正在用的跳过、下次保存再试，重新开放时平台关掉的店再打开，也算（样例 B-S117）；进阶页的“常用组合”一次打开几项（docs/MERCHANT_FEATURES_DESIGN.md 21.9 节，`internal/app/features_tips.go` 的 `TurnOnCombo`），里面有充值送、次卡，每项也走店主自己的开关，打开本身不记账，也算（样例 B-S118）
+- 让 TA 帮忙付款（docs/PAY_FOR_ME_DESIGN.md，`internal/app/pay_asks.go`）：朋友用自己的余额或储值付别人的整张单，单子退回来的钱都进付款的人的余额（规则 W85、W86，样例 B-S119–B-S125）
 - 账户种类、凭证种类、记账规则表 `wallet_journal_rules`
 - 对账、账单里和余额、储值有关的数（钱箱里的储值现金、储值卡片）
 - 文件：`internal/app/wallet*.go`、`day_range.go`（余额账本、对账、服务费“哪几笔算哪一天”）、`stored.go`、`service_packs*.go`（次卡）、`class_forfeits.go` 和 `classes.go`（课程扣课包）、`voids.go`（退款拆分）、`me.go`、`me_admin.go`（平台钱包）、`reconcile.go`、`bills.go` 里的余额部分，`web/src/walletLedger.ts`、`stored.ts`、`credit.ts`
@@ -81,13 +82,14 @@ app 包的测试分成几组同时跑，每组一个自己的临时数据库，�
 | 商家拼单（不成团、取消拼单） | `internal/app/balance_check_test.go`（`TestBalanceSampleGroupRun`）、`group_runs_test.go`（`TestGroupRunCancel`） | 第 4 节 B-S80 逐分相等：余额付的单下单记 `spend`、不成团拒单记 `return`，C 的余额 300.00 → 110.00 → 300.00；没用余额的单不记凭证；拼单不加新凭证种类；每步 `checked`、`walletClean` |
 | 商家拼单必须先付款（余额够自动扣、截单没付取消、取消拼单） | `internal/app/balance_check_test.go`（`TestBalanceSampleGroupRunPayFirst`）、`group_runs_pay_test.go`（`TestGroupRunPayFirst`） | 第 4 节 B-S81 逐分相等：余额够付整张单的下单自动记 `spend`（E 300.00 → 110.00），不够的一分不扣（F 50.00 不动），取消后 `return`（E 回到 300.00）；转账付的不进账本，取消后照 P6 提示退给顾客；不加新凭证种类；每步 `checked`、`walletClean` |
 | 按日期找凭证换了查法（docs/PERFORMANCE_DESIGN.md P10） | `internal/app/day_range_test.go`（`TestBalanceSampleBS90_TheStoresDay`、`TestOnDaysIsTheStoresDay`、`TestPricingSampleS79_FirstAndLastMomentOfADay`） | 第 4 节 B-S90 逐分相等：同一批凭证，店在基里巴斯、马尼拉、帕果帕果时分别只算在当地那一天，前后一天都是 0；不改记账，凭证和账户不变 |
-| 核对换了查法：一次查一批订单（docs/RECOMPUTE_DESIGN.md CF7） | `internal/app/wallet_orders_check_test.go`（`TestBalanceSampleBS91_OrdersCheckedTogether`、`TestBooksLaneHoldsNothingBack`）、`zz_pricecheck_test.go`（`TestBooksTogetherAsAlone`） | 第 4 节 B-S91 逐字相等：一批里坏了两张，只说那两张；把 app 包所有测试留下的订单用 26 种办法弄坏，一张一张查和一起查，每张单报的问题必须一字不差，22 条逐单规则每条都要报到；核对卡住时别的后台任务照跑；不改记账，凭证和账户不变 |
+| 核对换了查法：一次查一批订单（docs/RECOMPUTE_DESIGN.md CF7） | `internal/app/wallet_orders_check_test.go`（`TestBalanceSampleBS91_OrdersCheckedTogether`、`TestBooksLaneHoldsNothingBack`）、`zz_pricecheck_test.go`（`TestBooksTogetherAsAlone`） | 第 4 节 B-S91 逐字相等：一批里坏了两张，只说那两张；把 app 包所有测试留下的订单用 28 种办法弄坏，一张一张查和一起查，每张单报的问题必须一字不差，24 条逐单规则每条都要报到；核对卡住时别的后台任务照跑；不改记账，凭证和账户不变 |
 | 过完月份的服务费月账单存下来，每小时核对从上次查到的地方接着算（docs/RECOMPUTE_DESIGN.md CF5、CF9、CF10） | `internal/app/fee_months_test.go`（`TestBalanceSampleBS96_FeeMonthsKept`、`TestFeeLinePages`、`TestHourlyCheckGoesOnFromBefore`、`TestFeeLineKindsAreTheBooks`）、`zz_pricecheck_test.go`（`TestFeeMonthsOverAll`） | 第 4 节 B-S96 逐分相等：三个月的月账单，存之前现算、存之后读存的，一字不差；改坏存的金额、笔数、多出一行都查得出，页面当场改回现算；所有测试留下的服务费账，存的每个月 = 账本现算，最近一个月的月底 = 现在欠的；店铺流水换了查法，150 家店的行和合计与按账户挑出来的一样；不改记账，凭证和账户不变 |
 | 进阶功能里动钱的开关（docs/MERCHANT_FEATURES_DESIGN.md 第 21.5 节）：充值送、退款和找零存余额、次卡、竞价推广关掉 | `internal/app/balance_check_test.go`（`TestBalanceSampleStoredOff`、`TestBalanceSampleStoreCreditOff`、`TestBalanceSamplePacksOff`、`TestBalanceSampleTgOff`）、`internal/httpapi/features_test.go`（`TestFeatureOffOverHTTP`） | 第 4 节 B-S111–B-S114 逐分相等；有在进行的、在等付款的关不掉（`FEATURE_IN_USE`）；关着卖新的、存新的、开新计划回 `FEATURE_OFF`，什么都不记；顾客已有的储值、余额、卡、商户的推广金照常付、退、退回；钱还在时登录的 `kept` 带着这一项，退完就没有；最后都 `walletClean` |
 | 进阶功能“申请审批和奖惩”关掉（docs/MERCHANT_FEATURES_DESIGN.md 第 21.6 节）：借钱、罚款、报销、还钱都清了才关 | `internal/app/balance_check_test.go`（`TestBalanceSampleRequestsOff`）、`internal/httpapi/features_test.go`（`TestFeatureOffOverHTTP`） | 第 4 节 B-S115 逐分相等；等人处理的申请、待付款、在走的奖惩、往来账不为 0 的人都让它关不掉（`FEATURE_IN_USE`，说出是哪张单、哪个人）；关着新申请、撤销请假、后台付钱收钱回 `FEATURE_OFF`，什么都不记；往来账照常读，和关前一样；每一步 `staffChecked`，最后 `walletClean` |
 | 总部设置下发“进阶功能”（docs/MERCHANT_FEATURES_DESIGN.md 第 21.7 节）：“退款和找零存店铺余额”锁定关闭下发到连锁两家店 | `internal/app/balance_check_test.go`（`TestBalanceSampleHQStoreCreditOff`）、`internal/app/features_hq_test.go`（`TestHQFeatures`） | 第 4 节 B-S116 逐分相等；下发不记账；锁了店主打不开（`FEATURE_LOCKED`）；顾客已有的余额照常付，退进余额回 `FEATURE_OFF`、不记账；正在用的门店跳过（库存有盘点单、会员管理被定向发送用着）；每一步 `checked`，最后 `walletClean` |
 | 平台“不开放”并“一起关掉”进阶功能（docs/MERCHANT_FEATURES_DESIGN.md 第 21.8 节）：充值送 | `internal/app/balance_check_test.go`（`TestBalanceSamplePlatformStoredOff`）、`internal/app/features_platform_test.go`（`TestPlatformFeatures`） | 第 4 节 B-S117 逐分相等；平台保存不记账；还有进行中活动的店跳过（`in_use`，说出是哪项），活动停了再保存就关；关着店主打不开（`FEATURE_CLOSED`）、卖新充值回 `FEATURE_OFF`；顾客已有的储值照常付、退回；重新开放时平台关掉的店再打开；每一步 `checked`，最后 `walletClean` |
 | 进阶页“常用组合”一次打开（docs/MERCHANT_FEATURES_DESIGN.md 第 21.9 节）：“想多做回头客”里的充值送 | `internal/app/balance_check_test.go`（`TestBalanceSampleComboStoredOn`）、`internal/app/features_tips_test.go`（`TestFeatureCombos`） | 第 4 节 B-S118 逐分相等；关着卖充值回 `FEATURE_OFF`、不记账；一次打开后充值送开着、来源“常用组合”，打开不记账；之后的首充、用储值、退储值照常记；每一步 `checked`，最后 `walletClean` |
+| 让 TA 帮忙付款（docs/PAY_FOR_ME_DESIGN.md）：朋友付整单 | `internal/app/pay_asks_test.go`（`TestBalanceSampleBS119`–`BS125`、`TestPayAskOnlyComesToLess`、`TestPayAskWhereverItLeaves`、`TestPayAskChecksCatchTampering`） | 第 4 节 B-S119–B-S125 逐分相等；付款只动付款的人的账户，下单的人用过的那部分同一刻退回；退货、改便宜的区、取消、拒单、送失败关闭、退款退进余额都回付款的人；两位朋友同时付只扣一位；不够、金额变了、自己付自己的什么都不记；改坏申请的金额、付款的人、账户的主人，W85、W86 各自报出来；每一步 `checked`，最后 `walletClean` |
 | 接口 | `internal/httpapi/wallet_test.go`、`me_test.go`、`staff_money_test.go`、`staff_money2_test.go` | 流水、日终试算、权限、幂等键；员工付款收钱、往来账、收据照片；采购、付供应商、月结单、离职 |
 
 CI 每个 PR 都跑 `go test ./...`，上面的 Go 部分都在里面。app 包在 CI 上分三份跑（2026-12-28 起，见 PRICING_CHECK.md 第 1 节末），全账本检查在每一份的最后各跑一遍；`make balance-check` 照旧整包跑。
@@ -287,6 +289,8 @@ DATABASE_URL='postgres://...' make pricing-check-db DAYS=0
 - 推广金：商户现在有多少 `tg_balance`（商户账本）；线下转账充进来的 `tg_paid`；从商家余额转来的 `tg_from_mb`；点击费 `tg_spent`；退回的 `tg_out`。每一笔充值在 `tg_topups`，每一笔退回在 `tg_refunds`，从商家余额转来的在 `merchant_withdrawals`（`kind` = `tg`），每一次点击在 `tg_clicks`（收不收钱、为什么、价格、记在哪张凭证、退回了没有），每个计划每天收了多少在 `tg_day_spend`；还没记账的收费点击是“可用”和 `tg_balance` 之间的差。
 - 进货：从供应商进了多少（含杂费、减退回和折让）`store_purchase`，现在欠每个供应商多少 `supplier_due`（后台“库存 → 进货 → 欠供应商”和每个供应商的账本、对账单），付给供应商的钱从钱箱出了多少 `store_supplier_cash`、从别处出了多少 `store_supplier_bank`。一家店一种币种：`store_purchase` + `store_supplier_cash` + `store_supplier_bank` + 各供应商 `supplier_due` = 0。员工采购“一并入库”的入库单不记欠供应商（钱在员工往来）。
 
+**让 TA 帮忙付款不加新凭证种类**（docs/PAY_FOR_ME_DESIGN.md 第 10 节）。朋友用余额付整单，同一个事务里先后记：下单的人自己用过余额的，退回他的 `return` / `stored_return`（系统记，原账户 +x）；朋友的 `spend` / `stored_spend`（操作人是朋友本人，朋友账户 −应付，先退款余额后储值）。付好以后订单变小、取消、拒单还是 `return` / `stored_return`，按商品退款还是 `refund` / `stored_refund`，都进朋友的账户。朋友转账付的不进账本；转账付的单退款退进余额时记 `refund`，进朋友的账户。加锁的先后：订单 → 申请 → 两位顾客（按编号从小到大）→ 账户。同一下点两次用幂等键，只记一次。
+
 ### 2.4 唯一入口
 
 应用代码只能调用数据库函数 `wallet_post_journal(...)` 记账（Go 里是 `postJournal` / `postNew`），一次写一张凭证和全部明细。它在数据库里：
@@ -392,6 +396,8 @@ W1–W15 原来写在 PRICING_CHECK.md 第 2.3 节，这里是全量；新增的
 | W82 | **推一推一天收的不超过每天最多，一共不超过每天最多 × 天数，每次不超过出价、不低于底价**（同 W75；PRICING_CHECK.md 的 TG89 在账上的那一半）：每个推一推每天（条目所在地时区）`tgc_day_spend` 记的金额和次数 = 那天它的收费点击加起来；每次收费点击：价钱 ≤ 推广码里的出价、≥ 底价，那天它之前收的（`spent_before`）= 那天在它前面的收费点击加起来、加上它不超过当时的每天最多（`budget`），整个推一推它之前收的（`total_before`）= 在它前面的收费点击加起来、加上它不超过当时的一共最多（`total` = 每天最多 × 天数）；点击记的人、条目、币种都是它那个推一推的 | 全账本（`checkTgcClicks`）+ 数据库约束（`tgc_clicks_price`） |
 | W83 | **个人推广金充值到账才记、一笔只记一次，一张截图只用一次，退回只回付款的账户**（同 W76、W78）：每笔确认了的充值（confirmed 或 revoked）恰好一张 `tgc_pay`（键 `tgc_pay:充值id`），金额 = 确认的金额，有一行 `tgc.topup_confirmed`；撤销了的恰好再有一张 `tgc_pay_revoke` 指着它、金额相等，有一行 `tgc.topup_revoked`；提交着、驳回、撤回的没有凭证。截图是这个人自己传的；它不能是服务费付款、商家推广金充值、另一笔个人推广金充值的那一张，**图片内容也不能一样**（sha256）；撤回、驳回了的不算（同 W76）。每笔退回了的（paid 或 revoked）恰好一张 `tgc_refund`，金额 = 退回的金额，有一行 `tgc.refund_paid`；撤销了的恰好再有一张 `tgc_refund_revoke` 指着它，有一行 `tgc.refund_revoked`；每笔退回记的充值和末四位 = 申请那一刻这个人最近一次确认、没撤销的那笔充值的；等着的、转了的退回，指着的充值不能在那之前已经撤销；**已注销的账号，推广金 = 等着退回的**（审查 R13 B50d-3、B50d-5；撤销充值时不管撤的是哪一笔都重算，审查 1184f67 B50a…-2）。没有不属于任何充值或退回的这几种凭证；每个人每种币种 `tgc_paid` = −(没撤销的确认金额之和)，`tgc_out` = 没撤销的退回之和 | 全账本（`checkTgcBooks`）+ 数据库约束（一张截图一笔充值；一个人一种币种只有一笔等着的退回；状态和金额、谁、什么时候一起填） |
 | W84 | **个人推广金和任何别的账之间没有凭证；只追加、按规则表；平台动它的每一笔都有人、有原因**：规则表里 `tgc_` 凭证只能动这四个账户；动到个人推广金的每张凭证只动一个人的这几个账户，不动商家推广金、商家余额、服务费、店铺余额、储值、次卡，凭证不属于门店和商户；平台记的（确认、撤销、退回和它的撤销）操作人是管理员，撤销的备注不空、`reverses` 指着原来那张；`tgc_click_back` 有原因；`tgc_charge` 是系统记的 | 全账本（`checkTgcBooks`）+ 数据库约束（规则表、凭证不属于门店） |
+| W85 | **别人只能付被请付的那张单，付的正好是申请上的金额**（让 TA 帮忙付款，docs/PAY_FOR_ME_DESIGN.md DF6、DF7）：外卖、自取单上，顾客本人发起的 `spend`、`stored_spend`，操作的人不是下单的人（`orders.customer_id`）时，这张单必须有一张他付好的申请（`pay_asks.paid_by` 是他、`paid_how = 'credit'`），他扣的合计 = 申请上付的金额（`paid_amount`），一分不差。W57（只动自己的账户）、W58（一张单一位付款的顾客）照旧成立 | 逐单（`checkOrdersPayer`） |
+| W86 | **朋友付好的单，只动付款的人的钱**（DF9、DF12）：`orders.payer_customer_id` 不空的单，除他以外任何一位顾客的退款余额、储值本金、赠送，在这张单的全部凭证上加起来 = 0：下单的人先用过的已经退回，以后退回来的钱没有一分进别人的账户 | 逐单（`checkOrdersPayer`） |
 
 逐单的规则每个 `checked` 都验；全账本的由 `CheckWallet` 查（测试最后、`make pricing-check-db`、线上每小时/每天）。
 
@@ -2372,6 +2378,68 @@ B-S96 先被另一个线程用了，这里接着用 B-S97。出价 3.00，每日
 
 - 门店那边：−300.00 − 30.00 + 169.00 + 146.36 + 14.64 = **0**（W15）
 - 每一步 `checked`，最后 `walletClean` 全过
+
+### B-S119 朋友用余额付整单，退一件、送到后再退一件（`TestBalanceSampleBS119_FriendPaysFromBalance`，凭证 `spend`、`return`、`refund`，规则 W4–W7、W57、W58、W85、W86；PRICING_CHECK.md DF-S1）
+
+不加新凭证种类（B-S119 到 B-S125 都是）。店不设税、服务费、包装费，配送费 49.00；卤肉饭 150.00 + 牛肉面 180.00 + 珍珠奶茶 90.00 + 49.00 = **469.00**。小周下单时请朋友付，阿杰有退款余额 620.00。
+
+| 步骤 | 阿杰 | 小周 | 说明 |
+|---|---|---|---|
+| 下单，等朋友付 | 620.00 | 0 | 不记凭证 |
+| 阿杰付 | **151.00** | 0 | `spend` 469.00，操作人是阿杰；620.00 − 469.00 |
+| 奶茶卖完 | **241.00** | 0 | `return` 90.00；订单应付 379.00 = 余额付的 379.00 |
+| 送到，卤肉饭凉了退款 | **391.00** | 0 | `refund` 150.00 |
+
+- 阿杰净付 620.00 − 391.00 = **229.00** = 180.00 + 49.00（牛肉面和配送费）；小周的账户一张凭证都没有（W86）
+
+### B-S120 转账付的单退款退进余额，进付款的人的余额（`TestBalanceSampleBS120_TransferRefundedIntoBalance`，凭证 `refund`，规则 W5–W7、W86；PRICING_CHECK.md DF-S3）
+
+同一张单，阿杰转账 469.00、店员已收款，送到后奶茶洒了，店员选退进余额 90.00。以前没用过余额的单退给下单的人；代付的单 `payer_customer_id` 是阿杰：阿杰 0 + 90.00 = **90.00**，小周 **0**。对账线上收款 469.00，店铺留下 379.00。
+
+### B-S121 下单的人先用过自己的余额，朋友付整单时退回（`TestBalanceSampleBS121_OwnBalanceComesBack`，凭证 `spend`、`return`，规则 W4、W58、W85、W86；PRICING_CHECK.md DF-S4）
+
+| 步骤 | 小周 | 阿杰 | 订单余额付的 | 还要付 | 说明 |
+|---|---|---|---|---|---|
+| 小周下单，用掉余额 | **0** | 500.00 | 50.00 | **419.00** | `spend` 50.00（小周），写了门口给 500.00 |
+| 阿杰付整单 | **50.00** | **31.00** | **469.00** | **0** | 同一个事务：`return` 50.00（小周），`spend` 469.00（阿杰）；500.00 − 469.00 |
+| 骑手送到 | 50.00 | 31.00 | 469.00 | 0 | 骑手收 0，不找零 |
+
+- 小周在这张单上 −50.00 + 50.00 = **0**（W86）；阿杰扣的 469.00 = 申请上的 469.00（W85）
+
+### B-S122 转账没到账，换一位用余额付（`TestBalanceSampleBS122_NotSeenThenAnotherPays`，凭证 `spend`，规则 W4、W85；PRICING_CHECK.md DF-S5）
+
+阿杰说转了 469.00，等店员看的时候 Maria 付：`PAY_TAKEN`，500.00 不动。店员点没收到：不记凭证。Maria 付：500.00 − 469.00 = **31.00**。订单预付 0 + 余额付 469.00 = **469.00**。
+
+### B-S123 不够、金额变了、自己付自己：什么都不记；同一下点两次只扣一次（`TestBalanceSampleBS123_RefusedTakesNothing`，凭证 `spend`，规则 W4、W85；PRICING_CHECK.md DF-S7）
+
+| 步骤 | 结果 | 余额 |
+|---|---|---|
+| 阿杰 400.00 付 469.00 | `CREDIT_SHORT` | 阿杰 400.00 |
+| 小周 600.00 付自己的申请 | `PAY_ASK_OWN` | 小周 600.00 |
+| 奶茶退掉，应付 379.00；Maria 页面上还是 469.00 | `PAY_CHANGED` | Maria 500.00 |
+| 阿杰付 379.00，同一个键点两次 | 付好一次 | 阿杰 400.00 − 379.00 = **21.00** |
+| Maria 再付 | `PAY_ASK_OVER` | Maria 500.00 |
+
+### B-S124 朋友用储值付，两位朋友同时付，店铺拒单（`TestBalanceSampleBS124_StoredValuePaysForAFriend`，凭证 `topup`、`stored_spend`、`stored_return`，规则 W10–W13、W85、W86）
+
+阿杰、Maria 各充 500.00 送 50.00，同时点付 469.00：只有一位付成，另一位不动。付成的那位：赠送 ⌊46900 × 5000 ÷ 55000⌋ = ⌊4263.63⌋ = **42.63**，本金 469.00 − 42.63 = **426.37**。
+
+| 步骤 | 付成的那位 本金 / 赠送 | 另一位 本金 / 赠送 |
+|---|---|---|
+| 充值 | 500.00 / 50.00 | 500.00 / 50.00 |
+| 同时付 469.00 | **73.63** / **7.37** | 500.00 / 50.00 |
+| 店铺拒单 | **500.00** / **50.00** | 500.00 / 50.00 |
+
+- 小周从头到尾 0；每一步 `checked`，最后 `walletClean` 全过
+
+### B-S125 自建群拼单的整单请朋友付（`TestBalanceSampleBS125_FriendPaysAGroupOrder`，凭证 `spend`、`return`，规则 W4、W85、W86；PRICING_CHECK.md DF-S8）
+
+Ann 发起、Bob 和 Cat 加商品的一张单，150.00 + 180.00 + 90.00 + 配送费 48.00 = 468.00，Ann 请阿杰付。群友给发起人多少只是页面上写的，不进账本。
+
+| 步骤 | 阿杰 | Ann、Bob、Cat | 说明 |
+|---|---|---|---|
+| 阿杰付 | 620.00 − 468.00 = **152.00** | 0 | `spend` 468.00 |
+| 奶茶卖完 | 152.00 + 90.00 = **242.00** | 0 | `return` 90.00 |
 
 ## 5. 运行时的保护（不靠测试也成立的）
 

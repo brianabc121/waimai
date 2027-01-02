@@ -151,7 +151,7 @@ func readGuideData(ctx context.Context, q Querier, branchID int64) (guideData, e
 		(SELECT count(*) FROM menu_items i WHERE i.branch_id = b.id AND NOT i.archived AND i.published AND i.price > 0),
 		(SELECT count(*) FROM dining_tables d WHERE d.branch_id = b.id AND d.active),
 		EXISTS (SELECT 1 FROM orders o WHERE o.branch_id = b.id AND o.accepted_at IS NOT NULL),
-		EXISTS (SELECT 1 FROM orders o WHERE o.branch_id = b.id AND o.acceptance_status = 'pending'),
+		EXISTS (SELECT 1 FROM orders o WHERE o.branch_id = b.id AND o.acceptance_status = 'pending' AND NOT o.awaiting_payer),
 		EXISTS (SELECT 1 FROM user_branch_roles r WHERE r.branch_id = b.id AND r.role <> 'owner'),
 		EXISTS (SELECT 1 FROM staff_posts p WHERE p.branch_id = b.id AND p.kind = 'rider'),
 		EXISTS (SELECT 1 FROM user_branch_roles r JOIN sessions s ON s.user_id = r.user_id

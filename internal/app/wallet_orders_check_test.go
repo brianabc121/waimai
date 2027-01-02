@@ -196,6 +196,8 @@ func booksTogetherAsAlone(t *testing.T) {
 			{"order_refunds", "id", 5, `to_credit = to_credit - 1`, `to_credit > 0`},
 			{"order_refunds", "id", 7, `cash_part = cash_part - 1`, `cash_part > 0`},
 			{"order_refunds", "id", 6, `principal_part = principal_part + 1`, ``},
+			{"orders", "id", 2, `payer_customer_id = customer_id`, `payer_customer_id IS NOT NULL AND credit_paid > 0`},
+			{"pay_asks", "id", 3, `paid_amount = paid_amount + 1`, `paid_how = 'credit'`},
 			{"pack_uses", "id", 3, `principal = principal + 1`, ``},
 			{"pack_uses", "id", 5, `returned_at = now()`, `returned_at IS NULL`},
 			{"order_fees", "order_id", 7, `charged = charged + 1, fee = fee + 1`, `charged_at IS NOT NULL`},
@@ -239,7 +241,7 @@ func booksTogetherAsAlone(t *testing.T) {
 		if len(ids) < 500 {
 			t.Skipf("only %d orders: every rule shows over those of the whole package", len(ids))
 		}
-		for _, r := range []string{"W3", "W4", "W5", "W6", "W7", "W10", "W11", "W12", "W13", "W22", "W55", "W56", "W57", "W58",
+		for _, r := range []string{"W3", "W4", "W5", "W6", "W7", "W10", "W11", "W12", "W13", "W22", "W55", "W56", "W57", "W58", "W85", "W86",
 			"FW3", "FW5", "FW7", "FW15", "W64", "W70", "W72", "BT1"} {
 			if rules[r] == 0 {
 				t.Errorf("nothing broken shows rule %s: break it above", r)

@@ -596,6 +596,18 @@ func TestPricingCheckSamples(t *testing.T) {
 		// 48.2142… → 48.21. Its commission is TestPricingCheckSamplesStaffAndCards'.
 		{"GJ-S3 总监剪发 450.00，含税 48.21", Input{Lines: []Line{{Key: "cut", Amount: 45000}}, Fees: Fees{TaxRateBP: 1200, TaxInclusive: true}},
 			want{tax: 4821, total: 45000, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{4821}}},
+		// DF-S1 (让 TA 帮忙付款): who pays moves no price: 150.00 + 180.00 + 90.00 + 49.00 = 469.00;
+		// the tea is out: 379.00. DF-S2: 30.00 off 300.00: 420.00 − 30.00 + 49.00 = 439.00, by goods:
+		// 30.00 × 150 ÷ 420 = 10.714, × 180 = 12.857, × 90 = 6.428 → 10.71 + 12.85 + 6.42, the two
+		// cents to the largest rests: 10.71, 12.86, 6.43.
+		{"DF-S1 朋友帮忙付 469.00", Input{Lines: []Line{{Key: "rice", Amount: 15000}, {Key: "noodles", Amount: 18000}, {Key: "tea", Amount: 9000}},
+			Fees: Fees{Delivery: 4900}},
+			want{total: 46900, disc: []int64{0, 0, 0}, svcs: []int64{0, 0, 0}, taxs: []int64{0, 0, 0}}},
+		{"DF-S1 奶茶卖完 379.00", Input{Lines: []Line{{Key: "rice", Amount: 15000}, {Key: "noodles", Amount: 18000}}, Fees: Fees{Delivery: 4900}},
+			want{total: 37900, disc: []int64{0, 0}, svcs: []int64{0, 0}, taxs: []int64{0, 0}}},
+		{"DF-S2 满300减30，朋友帮忙付 439.00", Input{Lines: []Line{{Key: "rice", Amount: 15000}, {Key: "noodles", Amount: 18000}, {Key: "tea", Amount: 9000}},
+			Fees: Fees{Delivery: 4900}, Adjustments: []Adjustment{{Kind: "amount_off", Stage: StageOrder, Amount: 3000}}},
+			want{goods: 3000, total: 43900, disc: []int64{1071, 1286, 643}, svcs: []int64{0, 0, 0}, taxs: []int64{0, 0, 0}}},
 		// LQ-S12 a service of 180.00, 12% tax included (180.00 × 12 ÷ 112 = 19.2857 → 19.29),
 		// 179.60 typed at checkout (0.40 off), paid in cash to ₱1 down: 0.60 off, 179.00 paid;
 		// the tax stays 19.29 (C9, C11).

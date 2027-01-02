@@ -26,8 +26,9 @@ func (a *App) ListOrders(ctx context.Context, branchID int64, scope string, ids 
 	// Dine-in bills live on the tables screen, not in the delivery/pickup
 	// desk; service orders on their own page (docs/ORDER_KIND_DESIGN.md §8).
 	// the orders of a 商家拼单 wait on its page until its deadline, in
-	// neither list (docs/MERCHANT_GROUP_ORDER_DESIGN.md SJ23)
-	const notDineIn = ` AND o.kind = 'goods' AND o.service_type <> 'dine_in' AND NOT ` + runWaitingSQL
+	// neither list (docs/MERCHANT_GROUP_ORDER_DESIGN.md SJ23); so does one a
+	// friend of the customer pays first (docs/PAY_FOR_ME_DESIGN.md DF3)
+	const notDineIn = ` AND o.kind = 'goods' AND o.service_type <> 'dine_in' AND NOT ` + unseenSQL
 	only, args := onlyOrders(ids, branchID)
 	where := `o.branch_id=$1` + only + notDineIn + ` AND (` + active + `) ORDER BY o.created_at`
 	if scope == "history" {
@@ -65,9 +66,10 @@ type AllKinds struct{ Service, Parcel bool }
 // is in progress while its table is open, a service order until it is done,
 // cancelled or a no-show. History has the latest 100 of each kind, so that a
 // busy dining room does not push the deliveries off it. Orders of a 商家拼单
-// still wait on its page (SJ23).
+// still wait on its page (SJ23), and those a friend pays first are not there
+// yet (docs/PAY_FOR_ME_DESIGN.md DF3).
 func (a *App) ListAllOrders(ctx context.Context, branchID int64, scope string, kinds AllKinds, ids ...int64) ([]*Order, error) {
-	groups := []string{`o.kind = 'goods' AND o.service_type <> 'dine_in' AND NOT ` + runWaitingSQL, `o.kind = 'goods' AND o.service_type = 'dine_in'`}
+	groups := []string{`o.kind = 'goods' AND o.service_type <> 'dine_in' AND NOT ` + unseenSQL, `o.kind = 'goods' AND o.service_type = 'dine_in'`}
 	// each kind by its own index, as in ListOrders
 	active := `SELECT l.id FROM orders l WHERE l.branch_id = $1 AND l.kind = 'goods' AND l.service_type <> 'dine_in' AND ` + liveOrder("l") + `
 		UNION ALL SELECT s.order_id FROM dining_sessions s WHERE s.branch_id = $1 AND s.status = 'open'
@@ -224,6 +226,10 @@ func (a *App) Accept(ctx context.Context, orderID int64, expectedVersion int, ac
 				return err
 			}
 		}
+		// one a friend pays first, once they did (docs/PAY_FOR_ME_DESIGN.md DF3)
+		if err := payAskMayAccept(ctx, tx, o.ID); err != nil {
+			return err
+		}
 		return a.acceptTx(ctx, tx, o, actor)
 	})
 }
@@ -334,6 +340,10 @@ func (a *App) handoff(ctx context.Context, tx pgx.Tx, o *lockedOrder, actor Acto
 		if o.Fulfillment != "awaiting_pickup" {
 			return Err(http.StatusConflict, "ITEMS_NOT_READY", "the order is not packed yet")
 		}
+		// a friend's transfer is looked at before anything is taken here
+		if err := payAskLeaves(ctx, tx, o.ID); err != nil {
+			return err
+		}
 		// Pay-at-pickup: handing over at the counter is also when cash is taken.
 		if err := a.endPendingAddons(ctx, tx, o.ID, "expired"); err != nil {
 			return err
@@ -392,6 +402,10 @@ func (a *App) handoff(ctx context.Context, tx pgx.Tx, o *lockedOrder, actor Acto
 	case "awaiting_handoff":
 	default:
 		return Err(http.StatusConflict, "ITEMS_NOT_READY", "the order is not packed yet")
+	}
+	// a friend's transfer is looked at before the rider leaves to take cash
+	if err := payAskLeaves(ctx, tx, o.ID); err != nil {
+		return err
 	}
 	var riderID int64
 	err := tx.QueryRow(ctx, `UPDATE delivery_tasks SET status='picked_up', picked_up_at=now()
