@@ -887,12 +887,27 @@ type LineQuote struct {
 	CC      int64 `json:"cc,omitempty"`
 	// BoxCC is the box's own volume, before a line by volume rounds it up to
 	// its step and its least (CC), so the page can say "0.03 m³, counted as 0.1 m³"
-	BoxCC   int64 `json:"box_cc,omitempty"`
-	Freight int64 `json:"freight"`
-	Fixed   int64 `json:"fixed"`
-	Total   int64 `json:"total"`
-	TooBig  bool  `json:"too_big,omitempty"`
+	BoxCC int64 `json:"box_cc,omitempty"`
+	// VolumeG is the box's volume weight on this line (JY1), before any
+	// rounding; 0 on a line without one (no divisor, or by volume). By says
+	// which of the two weights the line charges, the greater: "volume" or
+	// "weight" (the same counts as the weight); "" on a line by volume.
+	// Least says the line's least weight raised it further (JY2). So the page
+	// shows how ChargeG came about and works none of it out itself.
+	VolumeG int64  `json:"volume_g,omitempty"`
+	By      string `json:"by,omitempty"`
+	Least   bool   `json:"least,omitempty"`
+	Freight int64  `json:"freight"`
+	Fixed   int64  `json:"fixed"`
+	Total   int64  `json:"total"`
+	TooBig  bool   `json:"too_big,omitempty"`
 }
+
+// The weight a line charges a box by (LineQuote.By).
+const (
+	byVolumeWeight = "volume"
+	byActualWeight = "weight"
+)
 
 // lineQuote prices a box on a line as the comparison does, with
 // pricing.Freight as the packing desk; false when the line's plan cannot.
@@ -902,8 +917,13 @@ func lineQuote(l *ParcelLine, box pricing.Box) (LineQuote, bool) {
 		return LineQuote{}, false
 	}
 	q := LineQuote{LineID: l.ID, ChargeG: r.ChargeG, CC: r.CC, Freight: r.Freight + r.Surcharge, Fixed: l.FixedFee, TooBig: r.TooBig}
-	if r.CC > 0 && len(r.Boxes) == 1 {
-		q.BoxCC = r.Boxes[0].CC
+	if c := r.Boxes[0]; l.Plan.Calc == pricing.CalcVolume {
+		q.BoxCC = c.CC
+	} else {
+		q.VolumeG, q.By, q.Least = c.VolumeG, byActualWeight, r.ChargeG > c.ChargeG
+		if c.VolumeG > box.WeightG {
+			q.By = byVolumeWeight
+		}
 	}
 	q.Total = q.Freight + q.Fixed
 	return q, true
@@ -918,8 +938,16 @@ type StoreQuote struct {
 	// line's least and no estimate of this parcel: the page shows that line's
 	// reference price and leaves it out of "cheapest" (review 21f1e0c
 	// F08+F09a+F09b-4: 20 kg with no size read "about ₱90, cheapest" by sea).
-	Sized  bool        `json:"sized"`
-	Quotes []LineQuote `json:"quotes"`
+	Sized bool `json:"sized"`
+	// The box as priced: its weight in grams (0: the customer gave none) and,
+	// when sized, its sides in whole centimetres, each rounded up, and its
+	// volume in cubic centimetres.
+	WeightG int64       `json:"weight_g"`
+	L       int64       `json:"l,omitempty"`
+	W       int64       `json:"w,omitempty"`
+	H       int64       `json:"h,omitempty"`
+	CC      int64       `json:"cc,omitempty"`
+	Quotes  []LineQuote `json:"quotes"`
 }
 
 // QuoteParcelStore prices one box on each of the store's open lines, the
@@ -938,11 +966,22 @@ func (a *App) QuoteParcelStore(ctx context.Context, slug, try string, weightG, l
 	if err != nil {
 		return nil, err
 	}
-	out := &StoreQuote{Assumed: assumed, Sized: l > 0 && w > 0 && h > 0, Quotes: []LineQuote{}}
+	out := &StoreQuote{Assumed: assumed, Sized: l > 0 && w > 0 && h > 0, WeightG: box.WeightG, Quotes: []LineQuote{}}
+	if weightG == 0 && !assumed {
+		out.WeightG = 0 // only the sides given: shipBox's 1 g is nobody's weight
+	}
+	if out.Sized {
+		out.L, out.W, out.H, out.CC = box.L, box.W, box.H, box.L*box.W*box.H
+	}
 	for _, ln := range lines {
-		if q, ok := lineQuote(ln, box); ok {
-			out.Quotes = append(out.Quotes, q)
+		q, ok := lineQuote(ln, box)
+		if !ok {
+			continue
 		}
+		if !out.Sized {
+			q.VolumeG = 0 // 1 cm a side is no size
+		}
+		out.Quotes = append(out.Quotes, q)
 	}
 	return out, nil
 }

@@ -10,8 +10,13 @@
 // The rules sheet has the platform's new ban; 速达's page shows it checked,
 // 空运特惠's reference prices (1 kg 260.00, 2 kg 480.00, 5 kg 1,140.00,
 // 10 kg 2,240.00) and what the store also refuses; the same box typed on
-// the store's page (§23) is 1,140.00 there too. The rows are taken out
-// again at the end.
+// the store's page (§23) is 1,140.00 there too, with its volume, 0.03 m³, and
+// its volume weight, 5 kg, beside its weight. On a computer the three sides
+// are three boxes, priced as they are typed, 60 × 50 × 40 cm = 120,000 cm³,
+// volume weight 120,000 ÷ 6,000 = 20 kg, by 空运特惠:
+//   5 kg (tapped): 20 kg counts: 260.00 + 38 × 110.00 = 4,440.00
+//   25 kg (typed): the weight counts: 260.00 + 48 × 110.00 = 5,540.00
+// The rows are taken out again at the end.
 // Usage: BASE_URL=http://localhost:8080 node e2e/ship.cjs   (needs seed data)
 const { chromium } = require('playwright')
 const { mkdirSync } = require('node:fs')
@@ -145,6 +150,8 @@ try {
   await cust.waitForSelector(tid('ph-own-rows'))
   const typed = minor(await cust.locator(`${tid('ph-own-rows')} ${tid('ph-line')}[data-line="空运特惠"] ${tid('ph-price')} b`).innerText())
   expect(typed === 114000, 'the store\'s page prices 5 kg 40 × 30 × 25 as the comparison: ' + typed)
+  const size = (await cust.locator(`${tid('ph-own-sheet')} ${tid('ph-size')}`).innerText()).replace(/\s+/g, ' ')
+  expect(/体积 0\.03 m³/.test(size) && /30,000 cm³ ÷ 6,000/.test(size) && size.includes('实重和体积重都是 5 kg'), 'the box\'s volume, volume weight and weight: ' + size)
   await shot(cust, 'ship-04b-store-own')
   await cust.locator(tid('ph-own-sheet')).locator('xpath=..').click({ position: { x: 10, y: 10 } })
   expect((await cust.locator(tid('ph-est-title')).innerText()).includes('40×30×25'), 'the lines stay priced for the box typed')
@@ -157,6 +164,26 @@ try {
   expect(await pc.locator(tid('ship-offer')).count() === 2, 'the link keeps the parcel and the choices')
   await shot(pc, 'ship-05-pc')
   step('the same comparison opens from its link on a computer')
+
+  // ---- 速达's page on a computer: three boxes for the sides, priced as they are typed ----
+  await pc.goto(BASE + '/s/parcel2')
+  await pc.waitForSelector(tid('ph-size-hint'))
+  const sized = async (kg, mark, price) => {
+    await pc.waitForSelector(`${tid(mark)}.on`)
+    const row = `${tid('ph-line')}[data-line="空运特惠"] ${tid('ph-price')}`
+    await pc.waitForSelector(`${row}:has-text("计费 ${kg} kg")`)
+    expect(minor(await pc.locator(`${row} b`).innerText()) === price, `空运特惠 charged ${kg} kg: ` + await pc.locator(row).innerText())
+  }
+  for (const [k, v] of [['l', '60'], ['w', '50'], ['h', '40']]) await pc.fill(tid('ph-own-' + k), v)
+  await sized(20, 'ph-size-volw', 444000)
+  expect((await pc.locator(tid('ph-size-cc')).innerText()).includes('0.12 m³'), 'the volume, 0.12 m³')
+  await shot(pc, 'ship-06-pc-size')
+  await pc.fill(tid('ph-own-kg'), '25')
+  await sized(25, 'ph-size-weight', 554000)
+  await pc.click(tid('ph-own-clear'))
+  await pc.waitForSelector(tid('ph-size-hint'))
+  expect(minor(await pc.locator(`${tid('ph-line')}[data-line="空运特惠"] ${tid('ph-price')} b`).innerText()) === 114000, 'cleared: the reference price for the 5 kg tapped')
+  step('on a computer: 60 × 50 × 40 cm at 5 kg is charged as 20 kg of volume weight, 4,440.00; at 25 kg by its weight, 5,540.00')
 
   if (errors.length) throw new Error('page errors:\n' + errors.join('\n'))
   console.log('ship e2e passed')

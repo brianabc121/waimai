@@ -15,7 +15,12 @@ export interface PickLine {
   id: number; days_min: number; days_max: number; plan: { calc: string }; refs?: PickRef[]
   stats?: { count: number; median?: number; on_time?: number }
 }
-export interface PickQuote { line_id: number; charge_g: number; cc?: number; box_cc?: number; total: number; too_big?: boolean }
+export interface PickQuote {
+  line_id: number; charge_g: number; cc?: number; box_cc?: number; total: number; too_big?: boolean
+  // the box's volume weight on the line, which of the two weights counts, and
+  // whether the line's least weight raised it (LineQuote, internal/app/parcel_market.go)
+  volume_g?: number; by?: string; least?: boolean
+}
 export interface PickRow {
   id: number
   // the estimate to show, null when the line has none for this parcel
@@ -23,6 +28,8 @@ export interface PickRow {
   // what the server priced: grams (by weight) or cubic centimetres (by
   // volume), and the box's own volume before the line's least
   chargeG?: number; cc?: number; boxCC?: number
+  // which weight the charged one comes from ("volume" or "weight"), and that it is the line's least
+  by?: string; least?: boolean
   // a line by volume without a size: its smallest reference ("0.1 m³ 约 ₱900 起")
   from?: PickRef
   byVolume: boolean
@@ -47,7 +54,7 @@ export function pickRows(lines: PickLine[], g: number, quotes?: PickQuote[] | nu
       if (!q) return row
       if (q.too_big) { row.tooBig = true; row.chargeG = q.charge_g; row.cc = q.cc; row.boxCC = q.box_cc; return row }
       if (byVolume && !sized) { row.from = l.refs?.find(r => r.cc); return row }
-      row.chargeG = q.charge_g; row.cc = q.cc; row.boxCC = q.box_cc
+      row.chargeG = q.charge_g; row.cc = q.cc; row.boxCC = q.box_cc; row.by = q.by; row.least = q.least
       row.total = q.total
       return row
     }
@@ -83,22 +90,39 @@ export function topLine<T extends PickLine>(lines: T[]): T | null {
   return best
 }
 
+// WeightGroup is the lines that turn a box's volume into the same volume
+// weight (one divisor; 0: the line counts only the actual weight), with that
+// weight and which of the two counts, as the server's quote says.
+export interface WeightGroup { divisor: number; volumeG: number; by: string; ids: number[] }
+
+// weightGroups: the quote's lines by weight, one group a divisor, in the
+// lines' order; and the lines by volume, which weigh nothing.
+export function weightGroups(lines: { id: number; plan: { calc: string; divisor: number } }[], quotes: PickQuote[]): { groups: WeightGroup[]; byVolume: number[] } {
+  const groups: WeightGroup[] = [], byVolume: number[] = []
+  for (const l of lines) {
+    const q = quotes.find(x => x.line_id === l.id)
+    if (!q) continue
+    if (!q.by) { byVolume.push(l.id); continue }
+    const g = groups.find(x => x.divisor === l.plan.divisor)
+    if (g) g.ids.push(l.id)
+    else groups.push({ divisor: l.plan.divisor, volumeG: q.volume_g ?? 0, by: q.by, ids: [l.id] })
+  }
+  return { groups, byVolume }
+}
+
+// The most the server prices (shipBox): a side in cm and a weight in kg.
+export const MAX_SIDE = 300, MAX_KG = 1000
+
 // parseSize reads what the customer typed: a weight in kg, and either all
-// three sides in cm or none. null with the reason when it cannot be sent.
-export function parseSize(kg: string, l: string, w: string, h: string): { kg: string; l: string; w: string; h: string } | 'sides' | 'empty' | 'number' {
+// three sides in cm or none. The reason when it cannot be sent.
+export function parseSize(kg: string, l: string, w: string, h: string): { kg: string; l: string; w: string; h: string } | 'sides' | 'empty' | 'number' | 'long' | 'heavy' {
   const clean = (s: string) => s.trim().replace(',', '.')
   const v = [clean(kg), clean(l), clean(w), clean(h)]
   if (v.some(x => x !== '' && !(Number(x) >= 0 && Number.isFinite(Number(x))))) return 'number'
+  if (Number(v[0]) > MAX_KG) return 'heavy'
+  if (v.slice(1).some(x => Math.ceil(Number(x)) > MAX_SIDE)) return 'long'
   const sides = v.slice(1).filter(x => x !== '' && Number(x) > 0).length
   if (sides !== 0 && sides !== 3) return 'sides'
   if (!(Number(v[0]) > 0) && sides === 0) return 'empty'
   return { kg: v[0], l: v[1], w: v[2], h: v[3] }
-}
-
-// splitSides reads one box of sides, "40×30×25" (x, ×, * or spaces between),
-// as three; nothing typed is three blanks, and any other count is null.
-export function splitSides(s: string): [string, string, string] | null {
-  const p = s.trim().split(/\s*[xX×*✕]\s*|\s+/).filter(Boolean)
-  if (!p.length) return ['', '', '']
-  return p.length === 3 ? [p[0], p[1], p[2]] : null
 }
