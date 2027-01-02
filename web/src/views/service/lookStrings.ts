@@ -4,13 +4,14 @@
 import { extend } from '../../i18n'
 
 extend({
-  'bk.s.tab': ['项目', 'Services'],
+  'bk.s.tab': ['项目', 'Services'], 'bk.s.tab_classes': ['课表', 'Timetable'], 'bk.s.tab_tables': ['场地', 'Tables'],
   // the head
   'bk.s.times': ['约过 {n} 次', '{n} booked'], 'bk.s.reviews': ['{n} 条评价', '{n} reviews'],
   'bk.s.until': ['到 {time}', 'until {time}'], 'bk.s.hours': ['营业时间 {from}–{to}', 'Hours {from}–{to}'],
   'bk.s.licensed': ['执照已核对', 'Licence checked'], 'bk.s.gender': ['男女{word}可选', 'Choose a man or a woman'],
   'bk.s.at_home': ['上门服务', 'Comes to you'], 'bk.s.pay_after': ['做完再付', 'Pay when it is done'],
   'bk.s.away': ['离你 {d}', '{d} away'], 'bk.s.km': ['{n} 公里', '{n} km'], 'bk.s.m': ['{n} 米', '{n} m'], 'bk.s.call': ['电话', 'Call'], 'bk.s.ask': ['问商家', 'Ask the store'],
+  'bk.s.chosen_fee': ['指定{word} +{fee}', 'Choosing your {word} +{fee}'],
   // the first free times
   'bk.s.soonest': ['最早可约', 'Earliest free'], 'bk.s.any_day': ['先挑哪天也行', 'You can pick the day first'],
   'bk.s.from': ['{time} 起', 'from {time}'], 'bk.s.week_full': ['最近 7 天都约满了', 'Fully booked for the next 7 days'],
@@ -38,6 +39,23 @@ extend({
   'bk.s.est': ['预计 {amt}，到店付', 'About {amt}, paid at the store'], 'bk.s.est_home': ['预计 {amt}，做完付', 'About {amt}, paid when it is done'],
   'bk.s.side_empty': ['先在左边选项目，再选时间。', 'Pick a service on the left, then a time.'],
   'bk.s.side_note': ['选好时间后再算优惠，不合适随时能改。', 'Offers are worked out once you pick a time.'],
+  // a store that only comes to homes (FD21)
+  'bk.h.where': ['上门到哪里', 'Where to'], 'bk.h.change': ['换地址', 'Change address'],
+  'bk.h.can': ['能上门', 'We can come'], 'bk.h.cannot': ['这里还上不了门，换个地址试试。', 'We do not come here yet. Try another address.'],
+  'bk.h.fee': ['上门费 {amt}', 'Visit fee {amt}'], 'bk.h.fee_from': ['上门费 {amt} 起', 'Visit fee from {amt}'], 'bk.h.no_fee': ['不收上门费', 'No visit fee'], 'bk.h.look': ['看看能不能到你那里', 'See if we come to you'],
+  'bk.h.area': ['服务 {city} 一带', 'Serves {city} and nearby'],
+  // tables, rooms and courts charged by the time (FD23)
+  'bk.v.tag_time': ['按时间收钱', 'Charged by the time'], 'bk.v.tag_walk': ['直接来就能开台', 'Just walk in'],
+  'bk.v.n_table': ['{n} 张', '{n} tables'], 'bk.v.n_room': ['{n} 间', '{n} rooms'], 'bk.v.n': ['{n} 个', '{n} places'],
+  'bk.v.block': ['每 {len}算一次', 'charged every {len}'], 'bk.v.least': ['最少 {len}', 'at least {len}'],
+  'bk.v.plain': ['平时', 'Standard'], 'bk.v.peak': ['高峰', 'Peak'],
+  'bk.v.every': ['每天', 'Every day'], 'bk.v.workdays': ['工作日', 'Weekdays'], 'bk.v.weekend': ['周末', 'Weekends'],
+  'bk.v.grace': ['最后超出 {n} 分钟以内不收', 'Up to {n} min over is free'],
+  'bk.v.free': ['现在空 {n}', 'Free now: {n}'], 'bk.v.none_free': ['现在没有空的', 'None free now'],
+  'bk.v.ask': ['问店里现在有没有空台', 'Ask the store if one is free'], 'bk.v.ask_hold': ['问店里能不能留位', 'Ask the store to keep one for you'],
+  'bk.v.book': ['约时间', 'Book a time'], 'bk.v.by_time': ['按时间收', 'by the time used'], 'bk.v.est': ['按实际用时收，到店付', 'By the time used, paid at the store'],
+  'bk.v.k_open': ['开台', 'How it works'], 'bk.v.open': ['到店找店员开台，走的时候按实际用时结账。', 'Ask the staff to open one when you arrive. You pay for the time used when you leave.'],
+  'bk.v.k_goods': ['台上可点', 'To order there'],
   // choosing who and when, and confirming (the booking page, and the panel on a computer)
   'bk.p.confirm': ['确认', 'Confirm'], 'bk.p.edit': ['改', 'Change'], 'bk.p.fold': ['收起', 'Close'], 'bk.p.optional': ['可以不填', 'optional'],
   'bk.p.same': ['价钱都一样', 'Same price for everyone'], 'bk.p.none': ['近期约满', 'Fully booked'], 'bk.p.of': ['{name}的空档', 'When {name} is free'],

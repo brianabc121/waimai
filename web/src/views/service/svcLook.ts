@@ -119,8 +119,9 @@ export const itemTexts = (i: Item) => [i.name, i.name_en, i.name_tr, i.descripti
 
 // guest: whose it is, 1 for the one who books
 export interface PickedLine { item_id: number; option_ids: number[]; guest?: number }
-export interface BookPick { lines: PickedLine[]; staff: number; day: string; time: string }
-export const emptyPick = (): BookPick => ({ lines: [], staff: 0, day: '', time: '' })
+// addr: the guest's address, for a store that only comes to homes (0: not chosen)
+export interface BookPick { lines: PickedLine[]; staff: number; day: string; time: string; addr: number }
+export const emptyPick = (): BookPick => ({ lines: [], staff: 0, day: '', time: '', addr: 0 })
 
 // pickOf is what was picked at a store, kept until it is booked or the page
 // is read anew: going back from the booking page to add something finds it.
@@ -158,6 +159,7 @@ export function pickQuery(p: BookPick, more = false): Record<string, string> {
   if (p.staff) q.staff = String(p.staff)
   if (p.day) q.day = p.day
   if (p.day && p.time) q.t = p.time
+  if (p.addr) { q.where = 'home'; q.addr = String(p.addr) }
   if (more && p.lines.length) q.more = '1'
   return q
 }

@@ -24,7 +24,7 @@ import { tryToken } from '../../tryMode'
 import type { Item, Storefront } from '../../types'
 import {
   atZone, canServe, doneAt, hm, lineName, listPrice, optText, presetOptions, serviceMinutes, todayIn,
-  type BookedOrder, type ProfileCard, type PublicStaff, type ServiceLineInput, type StoreBooking, type StoreCards,
+  type BookedOrder, type EstimateLine, type ProfileCard, type PublicStaff, type ServiceLineInput, type StoreBooking, type StoreCards,
 } from '../../service'
 import MePage from '../me/MePage.vue'
 import NotePicker from '../NotePicker.vue'
@@ -36,7 +36,7 @@ import WhoStrip from './WhoStrip.vue'
 import { helper } from '../../help/helper'
 import { bookError, daysAhead, usePrice, useTimes } from './bookForm'
 import { cardName, cardsOf, dropPick, eachText, lengthGroup, linesText, pickOf, readEach, readLines, type PickedLine, type SvcCard } from './svcLook'
-import { cardsIn, changeRule, dayName, extraOf, knowOf, lenText, longDay, minsOf, weekday } from './svcWords'
+import { cardsIn, changeRule, dayName, extraOf, isTable, knowOf, lenText, longDay, minsOf, priceText, sumText, timesText, weekday } from './svcWords'
 
 const props = defineProps<{ slug: string }>()
 const route = useRoute(), router = useRouter()
@@ -116,7 +116,7 @@ const loaded = ref(false)
 // back at the store the first guest's choices are as they are here
 onBeforeUnmount(() => {
   if (!loaded.value || done) return
-  Object.assign(pickOf(props.slug), { lines: linesOf(1).map(l => ({ item_id: l.item_id, option_ids: l.option_ids })), staff: pickedOf(1), day: at.day, time: at.time })
+  Object.assign(pickOf(props.slug), { lines: linesOf(1).map(l => ({ item_id: l.item_id, option_ids: l.option_ids })), staff: pickedOf(1), day: at.day, time: at.time, addr: atHome.value && !canVisit.value ? addressId.value ?? 0 : 0 })
 })
 
 // ---- where (§5.9): at the store, or at one of the guest's addresses ----
@@ -173,7 +173,7 @@ function restore() {
 const placeBody = () => atHome.value ? { where: 'home', address_id: addressId.value ?? undefined } : {}
 
 // ---- the services: each guest's, the cards to add from, one's page ----
-const cats = computed(() => cardsIn(store.value?.categories ?? [], atHome.value))
+const cats = computed(() => cardsIn(store.value?.categories ?? [], atHome.value, true))
 const cardOf = (it: Item): SvcCard => cats.value.flatMap(c => c.cards).find(c => c.items.some(i => i.id === it.id)) ?? cardsOf([it], lineName, i => minsOf(i))[0]
 const nameOf = (l: Line) => cardName(lineName(itemOf(l)), minsOf(itemOf(l)))
 const moreOf = (l: Line) => { const it = itemOf(l), len = lengthGroup(it)?.id; return it.groups.filter(g => g.id !== len).flatMap(g => g.options).filter(o => l.option_ids.includes(o.id)).map(o => lineName(o)).join(' · ') }
@@ -317,9 +317,12 @@ watch(error, x => { if (x) show('error') })
 
 const who = (g: number) => personOf(g)?.name ?? t('bk.anyone')
 const whoAll = computed(() => { const l = Array.from({ length: guests.value }, (_, i) => who(i + 1)); return (new Set(l).size === 1 ? l.slice(0, 1) : l).join(pick('、', ', ')) })
+// (a table is free in itself: its time is the line under it)
+const byTime = (x: EstimateLine) => { const it = items.value.get(x.item_id); return !!it && isTable(it) }
+const byText = (x: EstimateLine) => [byTime(x) ? '' : (x.staff_name || t('bk.store_pick')) + (x.chosen ? ` (${t('bk.chosen')})` : ''), (estimate.value?.lines.length ?? 0) > 1 ? hm(x.starts_at, tz.value) : '', x.room].filter(Boolean).join(' · ')
 const mins = computed(() => Math.max(0, ...Array.from({ length: guests.value }, (_, i) => linesOf(i + 1).reduce((n, l) => n + lengthOf(l), 0))))
 const listSum = computed(() => Array.from({ length: guests.value }, (_, i) => priceWith(i + 1, personOf(i + 1))).reduce((a, b) => a + b, 0))
-const foot = computed(() => at.time ? [`${weekday(at.day)} ${at.time}`, somebody.value ? whoAll.value : ''].filter(Boolean).join(' · ') : lines.value.length ? `${lenText(mins.value)} · ${m(listSum.value)}` : t('bk.c.title'))
+const foot = computed(() => at.time ? [`${weekday(at.day)} ${at.time}`, somebody.value ? whoAll.value : ''].filter(Boolean).join(' · ') : lines.value.length ? `${lenText(mins.value)} · ${sumText(listSum.value, lines.value.map(itemOf), cur.value)}` : t('bk.c.title'))
 const payWord = computed(() => t(atHome.value ? 'bk.s.pay_after' : 'bk.c.pay_at_store'))
 
 async function go() {
@@ -394,7 +397,7 @@ const logo = computed(() => store.value?.branch.logo_url || '')
             <div v-if="guests > 1" class="guest">{{ t('bk.guest_n', { n: g }) }}</div>
             <div v-for="l in linesOf(g)" :key="l.key" class="done" data-testid="book-line">
               <span v-if="folded" class="k">{{ t('bk.services') }}</span>
-              <span class="grow"><b>{{ nameOf(l) }}</b> <span class="muted">{{ lenText(lengthOf(l)) }}<template v-if="moreOf(l)"> · {{ moreOf(l) }}</template><template v-if="!folded"> · {{ m(itemOf(l).price + extraOf(itemOf(l), l.option_ids)) }}</template></span></span>
+              <span class="grow"><b>{{ nameOf(l) }}</b> <span class="muted">{{ lenText(lengthOf(l)) }}<template v-if="moreOf(l)"> · {{ moreOf(l) }}</template><template v-if="!folded"> · {{ priceText(itemOf(l), cur, l.option_ids) }}</template></span></span>
               <button type="button" class="ed" data-testid="book-line-edit" :aria-label="`${t('bk.p.edit')} ${nameOf(l)}`" @click="editing = l">{{ t('bk.p.edit') }}</button></div>
             <div v-if="cardFor && linesOf(g).length" class="row opts" data-testid="book-card-for"><span class="muted small">{{ t('bk.pf.for_' + cardFor) }}</span>
               <button v-for="c in myCards" :key="c.id" class="chip" :class="{ on: petOf(g)?.card_id === c.id }" data-testid="book-card" @click="setCard(g, c.id)">{{ c.name }}<template v-if="c.expired"> ⚠</template></button>
@@ -413,7 +416,7 @@ const logo = computed(() => store.value?.branch.logo_url || '')
           <p v-if="loaded && !lines.length" :class="nudge === 'items' ? 'ask' : 'muted small'">{{ t('bk.c.none_picked') }}</p>
           <div v-if="loaded" class="row">
             <button v-if="guests === 1 && lines.length < MOST" type="button" class="adds" data-testid="book-add" @click="addFor = 1">{{ t('bk.add_service') }}</button>
-            <button v-if="lines.length && guests < 4 && lines.length < MOST" type="button" class="adds" data-testid="book-add-guest" @click="addGuest">{{ t('bk.add_guest') }}</button>
+            <button v-if="lines.length && guests < 4 && lines.length < MOST && !lines.every(l => itemOf(l) && isTable(itemOf(l)))" type="button" class="adds" data-testid="book-add-guest" @click="addGuest">{{ t('bk.add_guest') }}</button>
           </div>
         </section>
 
@@ -463,9 +466,9 @@ const logo = computed(() => store.value?.branch.logo_url || '')
         <template v-if="estimate">
           <div v-if="estimate.home" class="homeat" data-testid="book-home-at"><b>{{ t('hv.at_home') }}</b> {{ estimate.home.line }}<template v-if="estimate.home.unit"> · {{ estimate.home.unit }}</template></div>
           <div v-for="(x, i) in estimate.lines" :key="i" class="eline">
-            <span class="grow">{{ lineName(x) }}<small v-if="optText(x)">{{ optText(x) }}</small>
-              <small v-if="x.kind === 'service'" class="by">{{ x.staff_name || t('bk.store_pick') }}<template v-if="x.chosen"> ({{ t('bk.chosen') }})</template><template v-if="estimate.lines.length > 1"> · {{ hm(x.starts_at, tz) }}</template><template v-if="x.room"> · {{ x.room }}</template></small></span>
-            <span>{{ m(x.line_total) }}</span></div>
+            <span class="grow">{{ lineName(x) }}{{ timesText(x) }}<small v-if="optText(x)">{{ optText(x) }}</small>
+              <small v-if="x.kind === 'service'" class="by">{{ byText(x) }}</small></span>
+            <span v-if="x.line_total || !byTime(x)">{{ m(x.line_total) }}</span></div>
           <div v-if="estimate.home" class="eline" data-testid="book-home-fee"><span class="grow">{{ t('hv.fee') }}</span><span>{{ m(estimate.totals.delivery_fee) }}</span></div>
           <div v-for="d in estimate.dish_discounts" :key="d.promotion_id" class="eline gold"><span class="grow">{{ pick(d.name, d.name_en) }}</span><span>−{{ m(d.amount) }}</span></div>
           <div v-if="estimate.totals.discount" class="eline gold"><span class="grow">{{ estimate.totals.promotion_name ? pick(estimate.totals.promotion_name, estimate.totals.promotion_name_en) : t('bk.c.offer') }}</span><span>−{{ m(estimate.totals.discount) }}</span></div>
@@ -474,7 +477,7 @@ const logo = computed(() => store.value?.branch.logo_url || '')
           <p v-if="estimate.status === 'pending'" class="ox-tip small" data-testid="book-pending">{{ t('bk.c.pending') }}</p>
         </template>
         <template v-else>
-          <div v-for="l in lines" :key="l.key" class="eline"><span class="grow">{{ nameOf(l) }}<small>{{ lenText(lengthOf(l)) }}</small></span><span>{{ m(itemOf(l).price + extraOf(itemOf(l), l.option_ids)) }}</span></div>
+          <div v-for="l in lines" :key="l.key" class="eline"><span class="grow">{{ nameOf(l) }}<small>{{ lenText(lengthOf(l)) }}</small></span><span>{{ priceText(itemOf(l), cur, l.option_ids) }}</span></div>
           <p v-if="folded && !error && !need" class="muted small">{{ t('loading') }}</p>
         </template>
         <template v-if="wide">

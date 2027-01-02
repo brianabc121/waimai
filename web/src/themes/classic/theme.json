@@ -1,8 +1,8 @@
 {
   "$schema": "../theme.schema.json",
   "key": "classic",
-  "version": "1.1.1",
-  "sdk": "^1.8",
+  "version": "1.1.2",
+  "sdk": "^1.9",
   "name": {
     "zh": "经典",
     "en": "Classic"

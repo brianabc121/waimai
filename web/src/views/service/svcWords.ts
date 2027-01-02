@@ -45,13 +45,20 @@ export const listed = (it: Item, ids = presetOptions(it)) => it.price + extraOf(
 // a price that may grow: set at the store, or higher for a senior person
 const grows = (it: Item) => !!it.service?.price_from || !!it.service?.level_prices.some(l => l.price > it.price)
 // (or more: the shortest of several lengths)
-export const priceText = (it: Item, cur: string, ids = presetOptions(it), more = false) => money(listed(it, ids), cur) + (more || grows(it) ? ' ' + t('bk.c.from') : '')
+// (a table's price is its plan's, by the time used)
+export const isTable = (it: Item) => it.service?.book_shape === 'timed'
+export const priceText = (it: Item, cur: string, ids = presetOptions(it), more = false) => isTable(it) ? t('bk.v.by_time') : money(listed(it, ids), cur) + (more || grows(it) ? ' ' + t('bk.c.from') : '')
+// how many blocks of a table a line of an estimate holds: "台费（高峰 30 分钟）×2"
+export const timesText = (l: { kind: string; unit_price: number; line_total: number }) => l.kind === 'fee' && l.unit_price > 0 && l.line_total > l.unit_price ? ` ×${Math.round(l.line_total / l.unit_price)}` : ''
+// what was picked lists at, before the server says: a table in it is charged by the time
+export const sumText = (sum: number, its: Item[], cur: string) => its.some(isTable) ? [sum ? money(sum, cur) : '', t('bk.v.by_time')].filter(Boolean).join(' + ') : money(sum, cur)
 
 export const lineOf = (it: Item, ids = presetOptions(it)): PickedLine => ({ item_id: it.id, option_ids: ids })
 
-// the services guests may book by the time there, a card each, by the store's categories
-export const cardsIn = (cats: Category[], home: boolean): { id: number; name: string; cards: SvcCard[] }[] => cats.map(c => ({ id: c.id, name: c.name_tr || c.name,
-  cards: cardsOf(c.items.filter(i => i.kind === 'service' && i.service?.online_bookable && !i.sold_out && i.service.book_shape !== 'class' && doneAt(i, home ? 'home' : 'visit')), lineName, i => minsOf(i)) })).filter(c => c.cards.length)
+// the services guests may book by the time there, a card each, by the store's categories; tables: those of the tables
+// too (the store page shows them as tables, VenueCards)
+export const cardsIn = (cats: Category[], home: boolean, tables = false): { id: number; name: string; cards: SvcCard[] }[] => cats.map(c => ({ id: c.id, name: c.name_tr || c.name,
+  cards: cardsOf(c.items.filter(i => i.kind === 'service' && i.service?.online_bookable && !i.sold_out && i.service.book_shape !== 'class' && (tables || !isTable(i)) && doneAt(i, home ? 'home' : 'visit')), lineName, i => minsOf(i)) })).filter(c => c.cards.length)
 
 // what to know before coming (or before they come): only what the store set
 export function knowOf(b: StoreBooking | null, home: boolean, cur: string): { k: string; v: string }[] {

@@ -6,8 +6,8 @@
 import { computed, onBeforeUnmount, ref, watch, type Ref } from 'vue'
 import { ApiError, post } from '../../api'
 import { t } from '../../i18n'
-import { todayIn, type BookingEstimate, type ServiceLineInput, type SlotDay } from '../../service'
-import { nextTimes, type PersonSlot } from './svcLook'
+import { todayIn, type BookingEstimate, type BookingSoon, type ServiceLineInput, type SlotDay, type StoreBooking } from '../../service'
+import { nextTimes, type BookPick, type PersonSlot } from './svcLook'
 
 export type Where = 'visit' | 'home'
 export interface Asked { lines: ServiceLineInput[]; where: Where; tz: string; days: number }
@@ -51,6 +51,29 @@ export function useTimes(slug: () => string, asked: () => Asked | null, at: { da
   onBeforeUnmount(() => { turn++; clearTimeout(timer) })
   const first = computed(() => { const d = days.value.find(x => x.times.length); return d ? { day: d.day, time: d.times[0] } : null })
   return { days, people, loading, error, gone, first, settled: computed(() => !!key.value && answered.value === key.value), load }
+}
+
+// useSoonDays is a week of days with the first time each is free from (FD3):
+// the store's shortest service's, read with the page, until something is
+// picked; then asked for what was picked.
+export interface SoonDay { day: string; first: string; full: boolean }
+export function useSoonDays(of: () => { slug: string; soon: BookingSoon | null; info: StoreBooking | null; timezone: string; pick: BookPick }) {
+  const mine = ref<SoonDay[] | null>(null)
+  let turn = 0, timer = 0
+  watch(() => JSON.stringify(of().pick.lines), () => {
+    const n = ++turn
+    clearTimeout(timer)
+    if (!of().pick.lines.length) { mine.value = null; return }
+    timer = window.setTimeout(async () => {
+      const p = of(), lines = p.pick.lines.map(l => ({ guest: 1, item_id: l.item_id, option_ids: l.option_ids, staff_id: 0 }))
+      const home = p.info && !p.info.settings.visit
+      const r = await post<{ days: SlotDay[] }>(`/stores/${p.slug}/booking/slots`, { from: todayIn(p.timezone), days: 7, lines, where: home ? 'home' : 'visit' }).catch(() => null)
+      if (n === turn && r) mine.value = r.days.map(d => ({ day: d.day, first: d.times[0] ?? '', full: d.full }))
+    }, 300)
+  }, { immediate: true })
+  onBeforeUnmount(() => { turn++; clearTimeout(timer) })
+  const days = computed<SoonDay[]>(() => mine.value ?? of().soon?.days ?? [])
+  return { days, first: computed(() => days.value.find(d => d.first)) }
 }
 
 // body is what to ask the price of, null while it cannot be asked yet.

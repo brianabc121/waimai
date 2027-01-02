@@ -4,25 +4,27 @@
 // and what to know before coming, one after another. What is picked is kept
 // with the page (ShellBooking) for the bar and the side panel, and goes with
 // the guest to the booking page. Services never go into the goods cart.
-// Classes are booked as a seat of a session (docs/SERVICE_DESIGN.md §5.11):
-// their timetable comes first.
+// What each trade looks at first comes first (§3.5): the timetable of a
+// store with classes (booked as a seat of a session, docs/SERVICE_DESIGN.md
+// §5.11), the tables of one that charges by the time, a hairdresser's people.
 import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { get } from '../../api'
-import { intlTag, pick, t } from '../../i18n'
+import { intlTag, money, pick, t } from '../../i18n'
 import { dishPromoOf } from '../../dishPromo'
 import { useWide } from '../../grid'
 import { dishTag } from '../../offerText'
-import { todayIn, type PublicStaff } from '../../service'
+import { canServe, listPrice, presetOptions, todayIn, type PublicStaff } from '../../service'
 import type { ShellBooking } from '../../themes/sdk/shell'
-import type { Review, ReviewPage, Storefront } from '../../types'
+import type { Item, Review, ReviewPage, Storefront } from '../../types'
 import ReviewStars from '../review/ReviewStars.vue'
 import PersonCard from './PersonCard.vue'
-import StoreClasses from './StoreClasses.vue'
 import SvcCardBox from './SvcCard.vue'
 import { finds, itemTexts, topCard, type PickedLine, type SvcCard } from './svcLook'
-import { cardsIn, knowOf, soonText } from './svcWords'
+import { cardsIn, extraOf, isTable, knowOf, lineOf, soonText } from './svcWords'
 
-// only those who open one download it
+// only a store with them, or those who open one, downloads it
+const StoreClasses = defineAsyncComponent(() => import('./StoreClasses.vue'))
+const VenueCards = defineAsyncComponent(() => import('./VenueCards.vue'))
 const SvcSheet = defineAsyncComponent(() => import('./SvcSheet.vue'))
 const PersonSheet = defineAsyncComponent(() => import('./PersonSheet.vue'))
 const PhotoBox = defineAsyncComponent(() => import('./PhotoBox.vue'))
@@ -47,12 +49,18 @@ const cards = computed(() => cats.value.flatMap(c => c.cards))
 const cat = ref(0)
 watch(cats, l => { if (!l.some(c => c.id === cat.value)) cat.value = 0 })
 const top = computed(() => topCard(cards.value))
+// tables, rooms and courts by the time used (§5.10): told with their price, booked online where the store lets guests
+const venues = computed(() => book.value?.venues ?? []), tables = computed(() => all.value.filter(isTable))
+function bookTable(it: Item) {
+  pk.lines = has(it.id) && wide.value ? pk.lines.filter(l => l.item_id !== it.id) : [...pk.lines.filter(l => l.item_id !== it.id), lineOf(it)]
+  if (!wide.value) props.booking.go()
+}
 const q = computed(() => (props.query ?? '').trim())
 const shown = computed(() => q.value ? cards.value.filter(c => c.items.some(i => finds(q.value, itemTexts(i)))) : cat.value ? cats.value.find(c => c.id === cat.value)?.cards ?? [] : cards.value)
 const deal = (id: number) => { const p = dishPromoOf(book.value?.promotions ?? [], id); return p ? dishTag(p, cur.value, t) : '' }
 
 // ---- what is picked ----
-const byId = computed(() => new Map(cards.value.flatMap(c => c.items).map(i => [i.id, i])))
+const byId = computed(() => new Map([...cards.value.flatMap(c => c.items), ...tables.value.filter(i => i.service!.online_bookable && !i.sold_out)].map(i => [i.id, i])))
 // one gone from the page (sold out meanwhile) is no longer picked
 watch(byId, m => { if (pk.lines.some(l => !m.has(l.item_id))) pk.lines = pk.lines.filter(l => m.has(l.item_id)) })
 const has = (id: number) => pk.lines.some(l => l.item_id === id)
@@ -96,6 +104,13 @@ const people = computed(() => q.value ? staff.value.filter(p => finds(q.value, [
 const nextOf = (id: number) => soonText(props.booking.soon?.staff.find(s => s.id === id)?.next ?? '', today.value)
 // at a hairdresser's the person comes before the service
 const first = computed(() => ['hair', 'nails'].includes(props.store.branch.business_type ?? ''))
+// and the card says what they ask for the service most book (else the first they do), at their level: "剪发 ₱500" (FD20)
+function asks(p: PublicStaff) {
+  if (!first.value) return ''
+  const does = cards.value.filter(c => (c.items[0].service?.staff_need ?? 1) > 0 && canServe(c.items[0], p.id))
+  const c = does.find(x => x.key === top.value) ?? does[0], it = c?.items[0]
+  return it ? `${c.name} ${money(listPrice(it, p.level_id ?? -1) + extraOf(it, presetOptions(it)), cur.value)}${it.service?.price_from ? ' ' + t('bk.c.from') : ''}` : ''
+}
 
 // ---- two reviews ----
 const reviews = ref<Review[]>([])
@@ -114,12 +129,22 @@ const photos = computed(() => props.store.media ?? [])
 const big = ref(-1)
 
 // ---- what to know before coming: only what the store set ----
-const know = computed(() => knowOf(book.value, home.value, cur.value))
+// (at a place by the time used: how a table is opened, and what can be had there)
+const know = computed(() => {
+  const l = knowOf(book.value, home.value, cur.value)
+  if (!venues.value.length) return l
+  const had = all.value.filter(i => i.kind === 'goods' && !i.sold_out && i.price > 0).slice(0, 4).map(i => `${i.name_tr || pick(i.name, i.name_en)} ${money(i.price, cur.value)}`)
+  return [{ k: 'bk.v.k_open', v: t('bk.v.open') }, ...(had.length ? [{ k: 'bk.v.k_goods', v: had.join(pick('、', ', ')) }] : []),
+    // with nothing to book there is nothing to change or to confirm
+    ...(byId.value.size ? l : l.filter(x => x.k === 'bk.s.k_note'))]
+})
+const open = computed(() => props.store.branch.open_now && !props.store.branch.paused)
 </script>
 
 <template>
   <div class="svs" :class="{ room: booking.pick.lines.length }" data-testid="store-services">
     <StoreClasses v-if="classes && !q" class="sec" :slug="slug" :currency="cur" :can-book="canBook" />
+    <VenueCards v-if="venues.length && !q" class="sec" :venues="venues" :items="tables" :picked="booking.pick.lines" :currency="cur" :open="open" :can-book="canBook" :chat="`/chat/${store.branch.slug}`" @book="bookTable" />
 
     <section v-if="cards.length" class="sec items" :class="{ after: first && !q }">
       <div v-if="cats.length > 1 && !q" class="cats" role="group">
@@ -132,11 +157,11 @@ const know = computed(() => knowOf(book.value, home.value, cur.value))
       </div>
       <p v-else-if="!people.length" class="none" data-testid="svc-none">{{ t('bk.s.not_found', { q }) }}</p>
     </section>
-    <p v-else-if="!classes" class="sec none">{{ t('bk.c.no_services') }}</p>
+    <p v-else-if="!classes && !tables.length" class="sec none">{{ t('bk.c.no_services') }}</p>
 
     <section v-if="people.length" class="sec people" :class="{ lead: first && !q }" data-testid="svc-people">
       <header><h2>{{ word }}</h2><small v-if="people.length > 3">{{ t('bk.s.people_n', { n: people.length }) }}</small></header>
-      <div class="strip"><PersonCard v-for="p in people" :key="p.id" :p="p" :next="nextOf(p.id)" @open="person = p" /></div>
+      <div class="strip"><PersonCard v-for="p in people" :key="p.id" :p="p" :next="nextOf(p.id)" :price="asks(p)" @open="person = p" /></div>
     </section>
 
     <template v-if="!q">

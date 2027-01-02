@@ -46,7 +46,9 @@ const offers = computed(() => [...book.deals, ...(store.value.sells.goods ? deal
     <div class="chips">
       <span v-if="book.licensed" class="ok" data-testid="store-licensed">✓ {{ t('bk.s.licensed') }}</span>
       <span v-if="book.atHome">{{ t('bk.s.at_home') }}</span>
-      <span>{{ t(book.atStore ? 'bk.c.pay_at_store' : 'bk.s.pay_after') }}</span>
+      <template v-if="book.timed"><span>{{ t('bk.v.tag_time') }}</span><span>{{ t('bk.v.tag_walk') }}</span></template>
+      <span v-else>{{ t(book.atStore ? 'bk.c.pay_at_store' : 'bk.s.pay_after') }}</span>
+      <span v-if="book.chosenFee">{{ t('bk.s.chosen_fee', { word: book.word, fee: book.chosenFee }) }}</span>
       <span v-if="book.genderPick">{{ t('bk.s.gender', { word: book.word }) }}</span>
       <span v-for="x in offers" :key="x" class="gd">{{ x }}</span>
       <button v-if="store.sells.goods && deals.all.length" type="button" class="all" data-testid="promos-more" @click="showDeals()">{{ t('sf.promos_n', { n: deals.all.length }) }} ›</button>
@@ -54,6 +56,8 @@ const offers = computed(() => [...book.deals, ...(store.value.sells.goods ? deal
     <div class="where">
       <div v-if="book.atStore && store.address" class="addr"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-6.200-7-11.500a7 7 0 0 1 14 0C19 14.800 12 21 12 21z" /><circle cx="12" cy="9.500" r="2.500" /></svg>
         <span>{{ store.address }}<small v-if="book.distance">{{ t('bk.s.away', { d: book.distance }) }}</small></span></div>
+      <div v-else-if="book.area || book.homeFee" class="addr" data-testid="store-area"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M4 11.500 12 4.500l8 7M6.500 9.500V19h11V9.500" /></svg>
+        <span>{{ book.area }}<small v-if="book.homeFee">{{ book.homeFee }}</small></span></div>
       <nav class="acts">
         <a v-if="book.directions" :href="book.directions" target="_blank" rel="noopener" data-testid="store-directions"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.500 3.500 3.500 10.700l7 2.800 2.800 7z" /></svg>{{ t('bk.c.directions') }}</a>
         <a v-if="store.phone" :href="'tel:' + store.phone" data-testid="store-call"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.500h3l1.500 4.500-2 1.500a12 12 0 0 0 6 6l1.500-2 4.500 1.500v3a2 2 0 0 1-2.200 2A17 17 0 0 1 4 5.700a2 2 0 0 1 2-2.200z" /></svg>{{ t('bk.s.call') }}</a>

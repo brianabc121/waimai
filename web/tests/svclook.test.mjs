@@ -99,6 +99,8 @@ test('what was picked goes to the booking page and back', () => {
   assert.deepEqual(pickQuery({ lines, staff: 4, day: '2027-01-02', time: '17:30' }), { s: '12:33.34,15:', staff: '4', day: '2027-01-02', t: '17:30' })
   assert.equal(pickQuery({ lines, staff: 0, day: '', time: '' }, true).more, '1')
   assert.equal(pickQuery(emptyPick(), true).more, undefined)
+  // a store that only comes to homes: the address goes along
+  assert.deepEqual(pickQuery({ ...emptyPick(), addr: 7 }), { where: 'home', addr: '7' })
   // a time without its day says nothing
   assert.deepEqual(pickQuery({ lines: [], staff: 0, day: '', time: '17:30' }), {})
 })

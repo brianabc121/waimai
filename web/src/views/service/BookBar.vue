@@ -5,11 +5,11 @@
 // beside the services instead (BookSide). The amount is what the store lists;
 // offers are worked out by the server once there is a time.
 import { computed } from 'vue'
-import { money, t } from '../../i18n'
+import { t } from '../../i18n'
 import type { StoreBooking } from '../../service'
 import type { Storefront } from '../../types'
 import type { BookPick } from './svcLook'
-import { lenText, listed, minsOf } from './svcWords'
+import { isTable, lenText, listed, minsOf, sumText } from './svcWords'
 
 const props = defineProps<{ store: Storefront; info: StoreBooking | null; pick: BookPick; canBook: boolean }>()
 const emit = defineEmits<{ go: [] }>()
@@ -17,13 +17,15 @@ const byId = computed(() => new Map(props.store.categories.flatMap(c => c.items)
 const rows = computed(() => props.pick.lines.filter(l => byId.value.has(l.item_id)).map(l => ({ l, it: byId.value.get(l.item_id)! })))
 const mins = computed(() => rows.value.reduce((n, r) => n + minsOf(r.it, r.l.option_ids), 0))
 const sum = computed(() => rows.value.reduce((n, r) => n + listed(r.it, r.l.option_ids), 0))
+const about = computed(() => !sum.value && rows.value.some(r => isTable(r.it)) ? t('bk.v.est')
+  : t(home.value ? 'bk.s.est_home' : 'bk.s.est', { amt: sumText(sum.value, rows.value.map(r => r.it), props.store.branch.currency) }))
 const home = computed(() => !!props.info && !props.info.settings.visit)
 </script>
 
 <template>
   <div v-if="rows.length" class="bar" data-testid="book-bar">
     <div class="grow"><b>{{ t('bk.c.picked', { n: rows.length }) }} · {{ lenText(mins) }}</b>
-      <small>{{ t(home ? 'bk.s.est_home' : 'bk.s.est', { amt: money(sum, store.branch.currency) }) }}</small></div>
+      <small>{{ about }}</small></div>
     <button type="button" class="btn primary" :disabled="!canBook" data-help="svc-time" data-testid="book-go" @click="emit('go')">{{ t('bk.c.pick_time') }}</button>
   </div>
 </template>

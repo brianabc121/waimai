@@ -3,37 +3,20 @@
 // the first time each is free from. A day tapped is kept for the booking
 // page. Until something is picked the times are the store's shortest
 // service's (read with the page); then they are asked for what was picked.
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { post } from '../../api'
+import { computed } from 'vue'
 import { t } from '../../i18n'
-import { todayIn, type BookingSoon, type SlotDay, type StoreBooking } from '../../service'
+import { todayIn, type BookingSoon, type StoreBooking } from '../../service'
+import { useSoonDays, type SoonDay } from './bookForm'
 import type { BookPick } from './svcLook'
 import { dayName } from './svcWords'
 
 const props = defineProps<{ slug: string; soon: BookingSoon | null; info: StoreBooking | null; timezone: string; pick: BookPick; grid?: boolean }>()
 const today = computed(() => todayIn(props.timezone))
-type Day = { day: string; first: string; full: boolean }
-const mine = ref<Day[] | null>(null)
-let turn = 0, timer = 0
-watch(() => JSON.stringify(props.pick.lines), () => {
-  const n = ++turn
-  clearTimeout(timer)
-  if (!props.pick.lines.length) { mine.value = null; return }
-  timer = window.setTimeout(async () => {
-    const lines = props.pick.lines.map(l => ({ guest: 1, item_id: l.item_id, option_ids: l.option_ids, staff_id: 0 }))
-    const home = props.info && !props.info.settings.visit
-    const r = await post<{ days: SlotDay[] }>(`/stores/${props.slug}/booking/slots`, { from: today.value, days: 7, lines, where: home ? 'home' : 'visit' }).catch(() => null)
-    if (n === turn && r) mine.value = r.days.map(d => ({ day: d.day, first: d.times[0] ?? '', full: d.full }))
-  }, 300)
-}, { immediate: true })
-onBeforeUnmount(() => { turn++; clearTimeout(timer) })
-
-const days = computed<Day[]>(() => mine.value ?? props.soon?.days ?? [])
-const first = computed(() => days.value.find(d => d.first))
+const { days, first } = useSoonDays(() => props)
 // the day kept, else the first with something free, where the booking page opens too
 const on = computed(() => days.value.some(d => d.day === props.pick.day && d.first) ? props.pick.day : first.value?.day ?? '')
 // eslint-disable-next-line vue/no-mutating-props -- the pick is shared by the blocks of the page
-function choose(d: Day) { props.pick.day = d.day; props.pick.time = '' }
+function choose(d: SoonDay) { props.pick.day = d.day; props.pick.time = '' }
 </script>
 
 <template>
@@ -42,7 +25,7 @@ function choose(d: Day) { props.pick.day = d.day; props.pick.time = '' }
       <span v-if="first" class="first" data-testid="soon-first">{{ dayName(first.day, today) }} {{ first.first }}</span>
       <span v-else-if="soon" class="none">{{ t('bk.s.week_full') }}</span>
       <small v-if="!grid">{{ t('bk.s.any_day') }}</small></header>
-    <div v-if="!soon && !mine" class="row" aria-hidden="true"><i v-for="n in grid ? 4 : 5" :key="n" class="wait"></i></div>
+    <div v-if="!soon && !days.length" class="row" aria-hidden="true"><i v-for="n in grid ? 4 : 5" :key="n" class="wait"></i></div>
     <div v-else class="row">
       <button v-for="d in days" :key="d.day" type="button" :class="{ on: d.day === on, off: !d.first }" :disabled="!d.first" :aria-pressed="d.day === on" data-testid="soon-day" :data-day="d.day" @click="choose(d)">
         <b data-fit>{{ dayName(d.day, today, !grid) }}</b><span data-fit>{{ d.first ? t('bk.s.from', { time: d.first }) : t(d.full ? 'bk.c.full' : 'bk.day_off') }}</span></button>
