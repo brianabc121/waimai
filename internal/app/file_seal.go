@@ -431,6 +431,7 @@ var chatFilePlaces = []struct {
 	{"support_images", "support", []chatFileCol{{"file", "content", "object"}, {"small", "small", "small_object"}}},
 	{"chat_group_images", "chat", []chatFileCol{{"file", "content", "object"}, {"small", "small", "small_object"}}},
 	{"chat_media", "chat_video", []chatFileCol{{"file", "content", "object"}, {"poster", "poster", "poster_object"}}},
+	{"telegram_files", "chat_video", []chatFileCol{{"file", "content", "object"}, {"small", "small", "small_object"}}},
 	{"rider_media", "rider_media", []chatFileCol{{"file", "content", "object"}, {"poster", "poster", "poster_object"}, {"small", "small", "small_object"}}},
 }
 

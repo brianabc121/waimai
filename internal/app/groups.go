@@ -863,11 +863,20 @@ type MyGroup struct {
 	// NotifyMode, of an own group: what the member hears of it now (all,
 	// mention, off), their choice or what the group's size says
 	NotifyMode string `json:"notify_mode,omitempty"`
+	// Role, of an own group: owner, admin, or nothing for a plain member
+	Role string `json:"role,omitempty"`
+	// Meetup: the group of an event (docs/MEETUP_GROUP_DESIGN.md)
+	Meetup bool `json:"meetup,omitempty"`
 }
 
 // MyGroups lists the groups a customer is in, the newest message first; or
 // only these.
 func (a *App) MyGroups(ctx context.Context, customerID int64, only ...int64) ([]MyGroup, error) {
+	return a.myGroupsOf(ctx, customerID, 100, only...)
+}
+
+// myGroupsOf is MyGroups with at most so many of the stores' groups.
+func (a *App) myGroupsOf(ctx context.Context, customerID int64, most int, only ...int64) ([]MyGroup, error) {
 	rows, err := a.DB.Query(ctx, `SELECT `+groupCols+`, m.read_seq, m.alert_seq, m.notify,
 			coalesce(g.notice_at > coalesce(m.notice_seen_at, m.joined_at), false),
 			(SELECT count(*) FROM chat_group_messages x WHERE x.group_id = g.id AND x.seq > m.read_seq AND x.status = 'published' AND x.kind <> 'sys'
@@ -877,7 +886,7 @@ func (a *App) MyGroups(ctx context.Context, customerID int64, only ...int64) ([]
 				WHERE x.group_id = g.id AND x.seq = m.alert_seq), ''), m.rush_at IS NOT NULL
 		`+groupFrom+` JOIN chat_group_members m ON m.group_id = g.id
 		WHERE m.customer_id=$1 AND m.left_at IS NULL AND b.deleted_at IS NULL`+onlyThese("g.id", 2)+`
-		ORDER BY coalesce(g.last_at, m.joined_at) DESC LIMIT 100`, customerID, only)
+		ORDER BY coalesce(g.last_at, m.joined_at) DESC LIMIT $3`, customerID, only, most)
 	if err != nil {
 		return nil, err
 	}
@@ -904,6 +913,7 @@ func (a *App) MyGroups(ctx context.Context, customerID int64, only ...int64) ([]
 			mg.Alert = "rush" // a rush they asked about started (§8.5)
 		}
 		mg.LastKind, mg.LastText, mg.LastAt = g.LastKind, a.lastWords(ctx, "chat_groups", g.ID, g.LastText, g.lastSealed), g.LastAt
+		mg.Meetup = g.MeetupID != 0
 		gs = append(gs, &g)
 		extra = append(extra, mg)
 	}

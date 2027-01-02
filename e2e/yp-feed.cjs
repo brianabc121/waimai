@@ -4,13 +4,15 @@
 // it is sent from 我的黄页, once. On a computer a category's list has the
 // map beside it, each line's number its pin's; one who comes to you only an
 // area; a pin tapped lights its line; 咨询 on a line opens the first
-// message. A store sends its own entry to the feed from 市场营销 → 黄页 (its
+// message; 返回 over its page leads back to the list with its filter, and a
+// recommendation made there shows on its line. A store sends its own entry to the feed from 市场营销 → 黄页 (its
 // plaza post of the day); a new one ticked to go too waits for tomorrow.
 // Posts are let out in the database, so it needs DATABASE_URL and psql.
 // Usage: BASE_URL=http://localhost:8080 DATABASE_URL=... node e2e/yp-feed.cjs   (seed data, OTP_DEV_ECHO=true, GOOGLE_MAPS_API_KEY=stub)
 const { chromium } = require('playwright')
 const { execFileSync } = require('node:child_process')
 const { mkdirSync } = require('node:fs')
+const { backKept } = require('./lib.cjs')
 
 ;(async () => {
 
@@ -153,6 +155,32 @@ await lin.goto(BASE + `/directory/ph/${makati.slug}/movers`)
 await lin.waitForSelector(`${tid('yp-item')}[data-code="${sent.code}"]`)
 expect(!(await lin.locator(`${tid('yp-item')}[data-code="${sent.code}"] ${tid('yp-item-ask')}`).count()), 'no 咨询 on one\'s own')
 step('咨询 on a line opens its page with the first message; none on one\'s own')
+
+// ---- 返回 on a computer (docs/POST_PAGE_DESIGN.md §10) ----
+await pc.goto(BASE + `/directory/ph/${makati.slug}/movers`)
+await linRow.waitFor()
+await pc.click(tid('yp-f-zh'))
+await pc.waitForSelector(`${tid('yp-f-zh')}[aria-pressed=true]`)
+const zhOn = () => pc.locator(tid('yp-f-zh')).getAttribute('aria-pressed')
+const entry = { card: linRow, link: linRow.locator(tid('yp-item-name')), over: 'yp-entry' }
+expect((await linRow.innerText()).includes('👍 0'), `not recommended yet: ${await linRow.innerText()}`)
+await backKept(pc, { ...entry, shot: () => shot(pc, 'yp-feed-05-pc-back'), do: async () => {
+  await pc.click(tid('yp-recommend'))
+  await pc.waitForSelector(`${tid('yp-recommend')}.on`)
+} })
+expect((await linRow.innerText()).includes('👍 1'), `recommended on its page, its line says so: ${await linRow.innerText()}`)
+expect(await zhOn() === 'true', '会中文 is still on')
+// another category of the group is the same list still, its filters on; and back
+await pc.locator(`${tid('yp-siblings')} a:not([data-cat=movers])`).first().click()
+await pc.waitForURL(u => !u.pathname.endsWith('/movers'))
+await linRow.waitFor({ state: 'detached' })
+expect(await zhOn() === 'true', '会中文 goes along to the next category')
+await pc.goBack()
+await linRow.waitFor()
+expect(await zhOn() === 'true', 'and back')
+await backKept(pc, { ...entry, home: '/directory' })
+await pc.waitForSelector(tid('yp-directory'))
+step('返回 over an entry on a computer leads back to the list with its filter, 👍 1 on its line; opened by a link, to the directory')
 
 // ---- a store: its own entry to the feed, the store's plaza post of the day ----
 const owner = await open({ width: 1440, height: 900 })

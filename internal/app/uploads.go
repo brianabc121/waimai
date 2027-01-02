@@ -729,6 +729,8 @@ var objectRefs = [][2]string{
 	{"support_images", "small_object"},
 	{"chat_media", "object"},
 	{"chat_media", "poster_object"},
+	{"telegram_files", "object"},
+	{"telegram_files", "small_object"},
 	{"rider_media", "object"},
 	{"rider_media", "poster_object"},
 	{"rider_media", "small_object"},

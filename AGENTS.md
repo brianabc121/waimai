@@ -33,6 +33,7 @@
 - 测试需要真库：`TEST_DATABASE_URL=postgres://.../waimai_test`，`go test -count=1 -p 1 ./...`；CI 见 `.github/workflows/ci.yml`。提交前 `gofmt -l .` 为空、`go vet ./...` 通过。
 - **在 brian 的电脑上（项目里有 `.claude-run` 文件夹）跑测试、类型检查、构建、浏览器测试、前端开发服务器和项目里的脚本，都走 local-runner：`python .claude-run/ask.py run '命令'`，不直接运行 `npm test`、`vue-tsc`、`go test`、`npm run dev`、`node e2e/…`、`make …`、`docker compose up --build`。** 直接跑没有内存上限，几个会话一起跑卡死过电脑。有哪些命令、各要多少内存见 [docs/LOCAL_TEST_GUIDE.md](docs/LOCAL_TEST_GUIDE.md)。
 - 设计文档都在 `docs/`，总目录是 [docs/README.md](docs/README.md)（按功能分组，写了每份落实到哪、后来改了什么）。改功能前先在总目录找到对应方案，读它顶部的“状态”格再读正文。
+- **顾客端页面在电脑上的宽度只有一份标准（brian 2027-01-02 定），写在 [docs/PAGE_WIDTH.md](docs/PAGE_WIDTH.md)**：改顾客端页面的样式、加新页面前先读；宽度只用 `web/src/pageWidth.css` 的变量和现成的框架，不写死数字；改完跑 `web-test=pagewidth` 和 `e2e=pagewidth`。
 - 文档要跟着代码走：新方案在总目录加一行；方案落实、推翻旧决定、整份被取代时，同一个 PR 里更新总目录那一行和旧文档顶部的状态格（规矩见总目录文末“维护规矩”）。
 - 代码审查按审查台账 [docs/reviews/](docs/reviews/README.md) 做（方案 [docs/CODE_REVIEW_DESIGN.md](docs/CODE_REVIEW_DESIGN.md)）：发起前 `make review-status` 看还有多少没审、让 brian 选只审新增还是全局重审；审完 `make review-record` 登记覆盖清单、写一页总结；以前定过的事查 [docs/reviews/KNOWN.md](docs/reviews/KNOWN.md)，不再问一遍。
 - CI（`.github/workflows/`、`e2e/ci.txt`、`e2e/ci-*.sh`、`tools/goshard/`）：**新加或改 CI 任务、加要在 CI 里跑的测试，都照 [docs/CI_GUIDE.md](docs/CI_GUIDE.md) 做（brian 2026-12-28 定）**：新测试放进现有任务，不新开任务、不加 `needs:`；app 包测试会被分到三份之一在新库上跑，不能靠别的文件留下的数据；新 e2e 脚本加进 ci.txt 用时最少的组；一次 CI 最多 14 个任务。改了 CI 的 PR `make ci-check` 全过，PR 写“CI 改动”一节。

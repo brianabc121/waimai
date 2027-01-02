@@ -132,7 +132,7 @@ const marketDaySQL = `(SELECT count(*) FROM market_listings WHERE created_at >= 
 		(SELECT count(*) FROM deal_messages m JOIN deal_threads t ON t.id = m.thread_id
 			WHERE t.kind = 'listing' AND m.kind = 'tip' AND m.sent_at >= $1 AND m.sent_at < $2),
 		(SELECT count(*) FROM hire_posts WHERE created_at >= $1 AND created_at < $2),
-		(SELECT count(*) FROM hire_applications WHERE created_at >= $1 AND created_at < $2),
+		(SELECT count(*) FROM hire_applications WHERE status <> 'asking' AND created_at >= $1 AND created_at < $2),
 		(SELECT count(*) FROM hire_applications WHERE status = 'hired' AND updated_at >= $1 AND updated_at < $2)`
 
 // CommunityOverview reads month ("2026-11"; "" is this one).

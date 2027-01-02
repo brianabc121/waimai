@@ -1,4 +1,4 @@
-# 入门模板（starter）0.2.2
+# 入门模板（starter）0.2.3
 
 写新模板从这里开始：`make theme-new KEY=xxx NAME=名字` 把这个文件夹抄一份成 `web/src/themes/xxx/`，改好 `theme.json` 里的 `key`、`name`、版本。它不是给店主选的模板（`builtin: false`，平台的模板清单里没有它），只是一张最小的、能过 `make theme-check` 的店铺页。
 
@@ -38,5 +38,6 @@
 
 ## 版本
 
+- 0.2.3（电脑端统一宽度，[PAGE_WIDTH.md](../../../../docs/PAGE_WIDTH.md)）：要 SDK 1.10。电脑上的内容宽度用 `--hm-page-w`，跟全站一样；窗口宽 1600 起商品一行多放一个。手机和平板不变。
 - 0.2.2（商家端提速第三批，[MERCHANT_PERF_DESIGN.md](../../../../docs/MERCHANT_PERF_DESIGN.md) SD19）：效果图从 `screenshot.png` 换成 `screenshot.webp`，店主打开“模板”页少下载一半多；页面样子没变。
 - 0.2.1（代码审查 21f1e0c 第 5 批）：商品区块声明了 `section` 属性（原来没声明，页面上多出一个 `section="[object Object]"`；`make theme-new` 抄的就是这份）；吸顶的分类栏用 `top: var(--hm-top, 0px)`，加单提示条出现时让开它。

@@ -13,3 +13,9 @@ function media(q: string) {
 
 export const wide = media('(min-width: 1024px)')
 export const tablet = media('(min-width: 768px)')
+// room for more beside the text: a news in two columns as wide as the
+// channels over it from 1280, in three from 1600 (docs/NEWS_WIDE_DESIGN.md §3)
+export const desk = media('(min-width: 1280px)')
+export const broad = media('(min-width: 1600px)')
+// a tall window: a job shows more of the others its store hires for (docs/JOBS_PAGE_DESIGN.md §3)
+export const tall = media('(min-height: 1100px)')

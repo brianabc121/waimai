@@ -27,7 +27,8 @@ import { presetList } from './dine/strings'
 import type { Picked } from '../picked'
 import { googleMapsLink, joined, mapsKey, placeName as streetAt, suggestPlaces, type Place } from '../maps'
 import { addrParts, addrText, keepsName } from '../place'
-import { AUTO_WAIT, googleNext, ownAddresses } from '../addressSuggest'
+import { AUTO_WAIT, hintPlace, ownAddresses } from '../addressSuggest'
+import { googleWhen, notOurs } from '../placeList'
 import { changedFields, noteWith, pointOf, type PasteResult } from '../paste'
 import { deskPaste, deskPasteSaved, unicode, type Changed } from '../pasteAsk'
 import { buildingIn, inStreet, keptUnit, splitUnit, unechoed, withBuilding, withoutBuilding, type UnitSpan } from '../unitSplit'
@@ -710,16 +711,16 @@ const hintsOpen = ref(false), hints = ref<AddressHint[]>([])
 let hintTimer = 0, hintSeq = 0, autoTimer = 0
 // The address box offers, in order: this number's own addresses, the
 // platform's address book (this store's region), the store's past deliveries,
-// and last "More": Google's suggestions. While our own data has something to
-// offer, Google is asked only once staff move onto "More", since every Google
-// lookup is paid for. When it has nothing for what is typed, there is nothing
-// to choose from, so Google is asked without waiting to be told: once typing
-// has paused, and for three letters or more.
+// and below them Google's suggestions, which come by themselves: nothing says
+// "more" or "loading" (brian 2027-01-02, docs/ADDRESS_BOOK_DESIGN.md section 12).
+// Every Google lookup is paid for, so with enough of our own listed Google is
+// asked only when staff reach the end of them (googleWhen).
 const mapKey = ref('')
 onMounted(() => { void mapsKey().then(k => (mapKey.value = k)) })
 // weak: Places could not be asked, so the list is the geocoder's (streets, not named places)
 const gq = reactive({ list: [] as Place[], loading: false, asked: '', weak: false })
-type Row = { k: 'hint'; h: AddressHint; head?: string } | { k: 'more' } | { k: 'google'; p: Place; head?: string }
+// first: where Google's begin, below the line that says whose they are
+type Row = { k: 'hint'; h: AddressHint; head?: string } | { k: 'google'; p: Place; first: boolean }
 const HEADS: Record<string, string> = { mine: 'vo.hints_mine', book: 'vo.hints_book', store: 'vo.hints_store' }
 const rows = computed<Row[]>(() => {
   const out: Row[] = []
@@ -727,10 +728,7 @@ const rows = computed<Row[]>(() => {
     hints.value.filter(h => (h.kind ?? (h.mine ? 'mine' : 'store')) === kind)
       .forEach((h, i) => out.push({ k: 'hint', h, head: i === 0 ? t(HEADS[kind]) : undefined }))
   }
-  if (mapKey.value && f.line.trim()) {
-    out.push({ k: 'more' })
-    gq.list.forEach((p, i) => out.push({ k: 'google', p, head: i === 0 ? t('vo.hints_google') : undefined }))
-  }
+  notOurs(hints.value.map(hintPlace), gq.list).forEach((p, i) => out.push({ k: 'google', p, first: i === 0 }))
   return out
 })
 const hintAt = ref(-1)
@@ -864,7 +862,7 @@ function lineInput() {
   // a typed address is no longer where the pin is, unless typed back to the confirmed one
   matchAddressPin()
   pastedMember.value = 0
-  // the "more" row of the last words is not still loading (review 5b80f72 F02-23)
+  // Google's places of the last words go at once (review 5b80f72 F02-23)
   gq.list = []; gq.asked = ''; gq.weak = false; gq.loading = false; hintAt.value = -1
   clearTimeout(hintTimer); clearTimeout(autoTimer)
   hintTimer = window.setTimeout(loadHints, 250)
@@ -877,12 +875,26 @@ async function loadHints() {
   // only while the address is still being typed in
   hintsOpen.value = document.activeElement?.getAttribute('data-testid') === 'mo-address'
   clearTimeout(autoTimer)
-  if (hintsOpen.value && mapKey.value && f.lat == null && googleNext(addresses, f.line)) {
+  if (!hintsOpen.value) return
+  await nextTick()
+  if (n !== hintSeq) return
+  const when = askWhen()
+  // a list short enough to be seen whole is at its end already
+  if (when === 'soon' || (when === 'end' && atEnd())) {
     autoTimer = window.setTimeout(() => { if (n === hintSeq && hintsOpen.value) void loadGoogle() }, AUTO_WAIT)
   }
 }
-// "More" was reached: ask Google once for what is typed now, all of it as typed, the unit
-// too (brian 2026-12-22: "6789 tower" is a building's name, "tower" alone finds nothing).
+// An address with its pin needs no Google; words our own list has not answered yet wait for it.
+const askWhen = () => mapKey.value && f.lat == null && hintsFor.value === f.line ? googleWhen(hints.value.length, f.line) : 'no'
+const dropBox = ref<HTMLElement>()
+// the last address listed is in view (not the note below it)
+function atEnd() {
+  const d = dropBox.value, last = d ? [...d.querySelectorAll<HTMLElement>('.it')].pop() : undefined
+  return !!d && !!last && last.offsetTop + last.offsetHeight <= d.scrollTop + d.clientHeight + 4
+}
+function dropScroll() { if (askWhen() === 'end' && atEnd()) void loadGoogle() }
+// Ask Google once for what is typed now, all of it as typed, the unit too
+// (brian 2026-12-22: "6789 tower" is a building's name, "tower" alone finds nothing).
 // Our own addresses are still looked up without the unit, as they are kept.
 async function loadGoogle() {
   const q = f.line.trim(), free = lineFree.value.trim()
@@ -959,19 +971,22 @@ async function useGoogle(p: Place) {
 }
 function pickRow(r: Row) {
   if (r.k === 'hint') useHint(r.h)
-  else if (r.k === 'google') void useGoogle(r.p)
-  else void loadGoogle()
+  else void useGoogle(r.p)
 }
-function hover(i: number) {
-  hintAt.value = i
-  if (rows.value[i]?.k === 'more') void loadGoogle()
-}
+// keyed: when the keyboard last moved the highlight. The list may scroll with
+// it under a mouse at rest, which does not choose then.
+let keyed = 0
+function hover(i: number) { if (performance.now() - keyed > 200) hintAt.value = i }
 function addrKey(e: KeyboardEvent) {
   if (!hintsOpen.value || !rows.value.length) return
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
     e.preventDefault()
     const n = rows.value.length
-    hover(e.key === 'ArrowDown' ? (hintAt.value + 1) % n : (hintAt.value - 1 + n) % n)
+    // at the end while Google is being asked: its places come next, not the first again
+    if (e.key === 'ArrowDown' && gq.loading && hintAt.value === n - 1) return
+    keyed = performance.now()
+    hintAt.value = e.key === 'ArrowDown' ? (hintAt.value + 1) % n : (hintAt.value - 1 + n) % n
+    void nextTick(() => dropBox.value?.querySelector('.it.on')?.scrollIntoView({ block: 'nearest' }))
   } else if (e.key === 'Enter' && hintAt.value >= 0 && !imeKey(e)) {
     e.preventDefault()
     const r = rows.value[hintAt.value]
@@ -2151,17 +2166,18 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); clearTimeo
                 <div class="muted small">{{ t('vo.temp_hint') }}</div>
               </div>
               <div v-else-if="f.no" class="memberbox" data-testid="mo-found">
-                <div class="row"><b>#{{ pad(f.no) }} {{ f.name }}</b><span class="tag ok">{{ t('vo.found') }}</span><ShopLevel :lv="memberLv" /></div>
+                <!-- the balance beside the number; no "found" tag, last visit or usual dishes (brian 2026-12-29, 2027-01-02).
+                     The sum alone, so it stays on that line: cash and bonus are in the records it opens -->
+                <div class="row wrap"><b>#{{ pad(f.no) }} {{ f.name }}</b>
+                  <template v-if="balShown && bal">
+                    <button v-if="can('wallet.view')" type="button" class="small balline" data-testid="mo-balance" :title="balanceLine(bal, cur)" @mousedown.prevent @click="openBalance">{{ t('bf.m.balance', { s: m(bal.balance) }) }}<span aria-hidden="true">›</span></button>
+                    <div v-else class="small balline" data-testid="mo-balance">{{ balanceLine(bal, cur) }}</div>
+                  </template>
+                  <ShopLevel :lv="memberLv" /></div>
                 <div v-if="stats" class="stats"><span class="k">{{ t('vo.stats') }}</span><span>{{ t('vo.week') }} <b>{{ stats.week }}</b></span>
                   <span>{{ t('vo.month') }} <b>{{ stats.month }}</b></span><span>{{ t('vo.quarter') }} <b>{{ stats.quarter }}</b></span>
                   <span class="muted small">{{ t('vo.spent', { s: m(stats.spent) }) }}</span>
                   <FailRecordTag :record="stats.failed" :tz="store?.branch.timezone" /></div>
-                <!-- not what they usually order (brian 2026-12-29): that is on the members' page -->
-                <div v-if="stats?.last_at" class="muted small">{{ t('vo.last', { d: whenText(stats.last_at, store?.branch.timezone) }) }}</div>
-                <template v-if="balShown && bal">
-                  <button v-if="can('wallet.view')" type="button" class="small balline" data-testid="mo-balance" :title="t('sc.p.entries')" @mousedown.prevent @click="openBalance">{{ balanceLine(bal, cur) }}<span aria-hidden="true">›</span></button>
-                  <div v-else class="small balline" data-testid="mo-balance">{{ balanceLine(bal, cur) }}</div>
-                </template>
               </div>
               <div v-else-if="memberMsg !== 'multiple'" class="member-hint muted small" :class="{ red: memberMsg === 'not_found' }" role="status" data-testid="mo-member-hint">
                 {{ memberHint }}</div>
@@ -2224,9 +2240,15 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); clearTimeo
                         <span class="search-icon" aria-hidden="true"></span>{{ t('vo.view_short') }}
                       </a>
                       <UnitMark v-if="uspan" :box="addrBox" :text="f.line" :from="uspan.from" :to="uspan.to" :spans="uspan.spans" :title="t('mad.unit_mark')" @cancel="notUnit()" />
-                      <div v-if="hintsOpen && rows.length" class="drop" data-testid="mo-hints">
+                      <!-- mousedown anywhere in it (its scroll bar too) leaves the address box focused, or the list would close -->
+                      <div v-if="hintsOpen && (rows.length || gq.weak)" ref="dropBox" class="drop" data-testid="mo-hints" @scroll.passive="dropScroll" @mousedown.prevent>
                         <template v-for="(r, i) in rows" :key="i">
-                          <div v-if="r.k !== 'more' && r.head" class="grp">{{ r.head }}</div>
+                          <div v-if="r.k === 'hint' && r.head" class="grp">{{ r.head }}</div>
+                          <template v-if="r.k === 'google' && r.first">
+                            <div v-if="gq.weak" class="weak" data-testid="mo-weak">⚠ {{ t('vo.more_weak') }}</div>
+                            <!-- Google's rule for its places shown without a map: these words, not translated, 12px at least, apart from our own -->
+                            <div class="gsep" :class="{ alone: i === 0 }" data-testid="mo-google-by"><span translate="no">Google Maps</span></div>
+                          </template>
                           <div v-if="r.k === 'hint'" class="it" :class="{ on: i === hintAt, off: hintOut(r.h) }" :data-kind="r.h.kind" data-testid="mo-hint"
                             @mousedown.prevent="pickRow(r)" @mouseenter="hover(i)">
                             <span class="grow gplace">
@@ -2244,16 +2266,11 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); clearTimeo
                             <a v-if="r.h.lat != null" class="look" :href="viewLink(r.h.lat, r.h.lng, r.h.place_id)" target="_blank" rel="noopener"
                               @mousedown.stop @click.stop>{{ t('vo.view_short') }}</a>
                           </div>
-                          <div v-else-if="r.k === 'more'" class="it more" :class="{ on: i === hintAt }" data-testid="mo-more"
-                            @mousedown.prevent="pickRow(r)" @mouseenter="hover(i)">
-                            <span class="grow">{{ t('vo.more') }}</span>
-                            <span class="muted small">{{ gq.loading ? t('vo.more_loading') : gq.asked && !gq.list.length ? t('vo.more_none') : t('vo.more_hint') }}</span>
-                          </div>
                           <div v-else class="it" :class="{ on: i === hintAt }" data-testid="mo-google" @mousedown.prevent="pickRow(r)" @mouseenter="hover(i)">
                             <span class="grow gplace"><b>{{ r.p.label }}</b><span v-if="r.p.detail" class="muted small">{{ r.p.detail }}</span></span>
                           </div>
-                          <div v-if="r.k === 'more' && gq.weak" class="weak" data-testid="mo-weak">⚠ {{ t('vo.more_weak') }}</div>
                         </template>
+                        <div v-if="gq.weak && !gq.list.length" class="weak" data-testid="mo-weak">⚠ {{ t('vo.more_weak') }}</div>
                         <div class="hint row between">{{ t('vo.hints_map') }}
                           <button v-if="!listMode" type="button" class="btn link small" data-testid="mo-not-these" @mousedown.prevent="notThese">{{ t('mad.not_these') }}</button></div>
                       </div>
@@ -2757,6 +2774,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); clearTimeo
 /* the order details' green 余额 button */
 button.balline { display: inline-flex; align-items: center; align-self: flex-start; gap: 6px; max-width: 100%; margin-block-start: 3px; padding: 2px 11px; border: 1px solid #c9e6d5; border-radius: 14px;
   background: #eef8f2; color: #166345; font-family: inherit; font-weight: 700; line-height: 1.5; text-align: start; cursor: pointer; font-variant-numeric: tabular-nums; }
+.memberbox button.balline { align-self: center; margin-block-start: 0; }
 button.balline:hover { border-color: #24734a; background: #e1f2e8; }
 button.balline:focus-visible { outline: 2px solid #24734a; outline-offset: 2px; }
 .credit-ok { display: grid; gap: 4px; min-width: 0; }
@@ -2841,7 +2859,10 @@ button.balline:focus-visible { outline: 2px solid #24734a; outline-offset: 2px; 
 .drop .it.off { opacity: .5; }
 .drop .it em { font-style: normal; color: var(--brand-dark); font-weight: 700; }
 .drop .grp { padding: 4px 12px; background: var(--row); font-size: 11.5px; color: var(--muted); font-weight: 700; }
-.drop .it.more { color: var(--brand-dark); font-weight: 700; border-top: 1px dashed var(--edge); }
+.drop .gsep { display: flex; align-items: center; gap: 10px; padding: 5px 12px 0; }
+.drop .gsep::before { content: ''; flex: 1; border-top: 1px solid var(--field-line); }
+.drop .gsep.alone::before { border-top: 0; }
+.drop .gsep span { font: 400 12px/16px Roboto, Arial, sans-serif; letter-spacing: normal; white-space: nowrap; color: #5e5e5e; }
 .drop .it .look { font-size: 12px; white-space: nowrap; }
 /* "View" sits inside the address box, at its end, so it is one tap from the address */
 .addrbox { position: relative; display: flex; }

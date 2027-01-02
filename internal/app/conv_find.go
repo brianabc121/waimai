@@ -124,6 +124,14 @@ var convSources = []convSource{
 		// voice: in the groups customers made (owngroups_voice.go)
 		one: `m.group_id = $2`, kindCol: "m.kind", textCol: "m.body", photo: `coalesce(m.image, '') <> ''`, card: `m.kind = 'cards'`, voice: `m.kind = 'voice'`,
 		at: "m.created_at", order: "m.id"},
+	// the people on Telegram among their chats (telegram_inbox.go)
+	{kind: InboxTelegram,
+		sel: `'telegram', c.id, m.id::text, m.kind, '',
+			CASE WHEN m.kind IN ('image', 'video', 'voice') AND m.file_state = '' AND m.data->>'token' <> '' THEN '` + teleFilePath + `' || (m.data->>'token') ELSE '' END, m.sender = 'me', m.sent_at,
+			'telegram_messages', m.id, m.sealed`,
+		from: `telegram_messages m JOIN telegram_chats c ON c.id = m.chat_id WHERE c.customer_id = $1 AND ` + teleTaken + ` AND m.recalled_at IS NULL`,
+		one:  `c.id = $2`, kindCol: "m.kind", textCol: "''", photo: `m.kind IN ('image', 'video')`, card: `false`, voice: `m.kind = 'voice'`,
+		at: "m.sent_at", order: "m.id"},
 }
 
 // ConvFound is what a search found. Partial: words were looked for in the

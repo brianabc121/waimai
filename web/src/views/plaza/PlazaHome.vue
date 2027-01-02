@@ -21,7 +21,7 @@ import { addPage } from '../../im/pageMerge'
 import { useRoute, useRouter } from 'vue-router'
 import { t } from '../../i18n'
 import { chooseCity, plaza, plazaCities, plazaError, plazaFeed, plazaPath, PLAZA_TOPICS, seenAs, topicAsked, topicName, type HotScope, type PlazaCity, type PlazaCityList } from '../../plaza'
-import { over, overList } from '../../plazaOverlay'
+import { keepOrder } from '../../listOrder'
 import type { FeedPost } from '../../posts'
 import FeedDialogs from '../feed/FeedDialogs.vue'
 import { fx, gonePost, note, signedIn } from '../feed/feed'
@@ -132,8 +132,8 @@ async function loadFar() {
   if (n === seq) far.busy = false
 }
 const next = () => state.more ? load(false) : far.more ? loadFar() : undefined
-// the window over the list goes through it in this order (docs/PLAZA_PC_DESIGN.md §7)
-const listed = () => overList('p', [...state.posts, ...far.posts].map(p => p.id), state.more || far.more ? next : undefined)
+// a post's page goes to the one before and after in this order (docs/POST_PAGE_DESIGN.md §3)
+const listed = () => keepOrder('feed', [...state.posts, ...far.posts].map(p => p.id), state.more || far.more ? next : undefined)
 watch(() => [...state.posts, ...far.posts].map(p => p.id).join(',') + `|${state.more}|${far.more}`, listed)
 // under the city's name on a computer: what the city takes in
 const cityNote = computed(() => {
@@ -239,7 +239,7 @@ watch(() => customer.verified, askFaces)
 function showFresh() { fresh.value = 0; window.scrollTo({ top: 0 }); void load(true) }
 
 // someone blocked from a post's sheet goes from both lists too, and so do a
-// post deleted and a store hidden from the window over the list (F11a-8)
+// post deleted and a store hidden from a post's own page (F11a-8)
 watch(() => [fx.blocked, fx.dropped.length, fx.hiddenBrands.length], () => {
   given = Math.max(0, given - goneOf(nearAll, gonePost)); nearAll = nearAll.filter(p => !gonePost(p))
   farGiven = Math.max(0, farGiven - goneOf(farAll, gonePost)); farAll = farAll.filter(p => !gonePost(p))
@@ -316,10 +316,10 @@ async function write() {
     </div>
     <FollowFresh v-if="plainRec && state.posts.length" :accounts="freshFaces" />
     <!-- "推荐": the city's own and what is from further away in one list, nothing between them -->
-    <PlazaCards :posts="state.posts" :reco="ask.tab === 'rec'" />
+    <PlazaCards :posts="state.posts" :reco="ask.tab === 'rec'" list="feed" />
     <template v-if="far.on && far.posts.length && city">
       <div class="farline" data-testid="plaza-far">{{ t('pz.far_line', { km: city.radius_km }) }}</div>
-      <PlazaCards :posts="far.posts" far data-testid="plaza-far-cards" />
+      <PlazaCards :posts="far.posts" far list="feed" data-testid="plaza-far-cards" />
     </template>
     <div ref="end" class="end">
       <button v-if="state.more || far.more" type="button" class="btn" :disabled="state.busy || far.busy" data-testid="plaza-more" @click="next()">{{ t('fd.more') }}</button>
@@ -333,7 +333,7 @@ async function write() {
     <template #cities><PlazaCities v-if="choosing && cities" :list="cities" :chosen="city?.id ?? 0" @pick="pickCity" @close="choosing = false" /></template>
     <template #after>
       <RecoDialogs />
-      <FeedDialogs v-if="!over.open" />
+      <FeedDialogs />
     </template>
   </PlazaFrame>
 </template>

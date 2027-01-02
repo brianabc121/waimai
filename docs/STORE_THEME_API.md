@@ -123,7 +123,7 @@ import { HmPage, HmStatusBar, HmCartBar, HmLangButton, HmImg, HmMoney, HmAdd } f
 | `t(key, vars?)` | 文案：先找模板自己的 `strings.json`，再找平台的；`{name}` 换成 `vars.name` |
 | `remember(key, value?)` | 在顾客这台设备上记一点东西（例如上次选的分类），每个值 2 KB 以内；不给 `value` 是读。每套模板、每家店各记各的（SDK 1.2 起按店分开，原来用同一套模板的店共用一份） |
 | `oftenRead(kept)` / `oftenBump(counts, id, most)` / `oftenOrder(counts)` / `oftenText(counts)` | “常买”“常点”这类货架用（SDK 1.2）：`oftenRead(remember('usual') ?? '')` 读出每个商品点过几次，`oftenBump` 给一个商品加一次、最多留 `most` 个（满了去掉点得最少、最久没点的，刚点的不会被挤掉），`oftenOrder` 按点得多少排出商品编号，`oftenText` 变回文字交给 `remember` 存。照 mart 的 `state.ts` 用 |
-| `SDK_VERSION` | `'1.9.0'` |
+| `SDK_VERSION` | `'1.10.0'` |
 | `ThemeError` | SDK 抛的错：`code` 和顾客语言的 `text`，只显示 `text` |
 
 ### 4.5 平台组件
@@ -373,6 +373,8 @@ web/src/themes/<key>/
 
 在 `<HmPage>` 里面是 CSS 变量：`--hm-bg`、`--hm-surface`、`--hm-ink`、`--hm-muted`、`--hm-line`、`--hm-brand`、`--hm-on-brand`、`--hm-accent`、`--hm-radius`（带 `px`）、`--hm-font`（字体组换成设备上有的字体，不下载字体；`system` 就是平台的字体，带缅文、高棉文）、`--hm-density`（`compact` 0.85、`normal` 1、`airy` 1.2，乘间距用：`gap: calc(12px * var(--hm-density))`）。模板的样式只用这些变量和自己的布局，不写死颜色（模板自带的插画除外）。
 
+**页面多宽**也是一个变量，`--hm-page-w`（SDK 1.10）：电脑上内容的宽度，和平台别的页面一样（1600 以上是窗口宽减 96、最多 1680，更窄时 1192，[PAGE_WIDTH.md](PAGE_WIDTH.md)）。模板不写自己的页面宽度：一块内容写 `max-width: calc(var(--hm-page-w) + 32px); margin: 0 auto; padding: 0 16px`；底色铺满窗口的一条写 `padding-inline: max(16px, calc((100% - var(--hm-page-w)) / 2))`。1600 以上一行多放一列，不要把卡片拉大。手机和平板上它比屏幕宽，不起作用，照自己的排。
+
 **对比度**（MB11，`make theme-check` 算每个配色方案）：
 
 | 前景 / 背景 | 至少 | 为什么 |
@@ -531,6 +533,7 @@ web/src/themes/<key>/
 - SDK 1.7（服务店的店铺页改版，[SERVICE_STORE_STYLE_DESIGN.md](SERVICE_STORE_STYLE_DESIGN.md)）。**新加的**：`useBooking()`、`<HmBookingBar>`、`<HmBookingSoon>`、`<HmPhotos>`，`<HmBooking>` 多了 `query` 和 `reviews`。**变的**：`<HmBooking>` 里面换成项目卡片（同一个项目的几个时长合成一张）、项目详情和技师详情，选了的东西改由 `<HmBookingBar>` 显示，所以写了 `service` 的模板两个都要放；它的各段之间留了空，模板给页面底色就行。只卖商品的模板不用改。经典 1.1.0。
 - SDK 1.8（服务店电脑上的“预约”卡片，[SERVICE_STORE_STYLE_DESIGN.md](SERVICE_STORE_STYLE_DESIGN.md) FD18）。**变的**：`<HmBookingBar place="side">` 里面能选技师、日期和时间，显示后端算好的总价，按钮从“选时间”改成“去确认”；没选够也能按，会说还差什么。**新加的**：CSS 变量 `--hm-side`，这张卡片现在多高（像素，没有卡片时没有这个变量）。卡片可能比屏幕高，所以旁边这一栏不要写死 `max-height` 再自己滚动，照经典写 `top: min(12px + var(--hm-top, 0px), 100vh - 12px - var(--hm-side, 0px))`：先跟着页面往上走，底部的按钮露出来就停住。没用 `place="side"` 的模板不用改。经典 1.1.1。
 - SDK 1.9（各行业先看什么，[SERVICE_STORE_STYLE_DESIGN.md](SERVICE_STORE_STYLE_DESIGN.md) FD20–FD23）。**新加的**：`useBooking()` 的 `tab`、`timed`、`chosenFee`、`area`、`homeFee`。**变的**：`<HmBooking>` 里课表按天切，按时间收费的场地写出价钱和现在空几张，理发、美甲的人卡上写他做主要项目多少钱；只上门的店，`<HmBookingSoon>` 画“上门到哪里”。店铺头自己写地址的模板，只上门的店地址是空的，用 `area` 和 `homeFee` 补上；标签写死“项目”的改用 `tab`。不改也能用。经典 1.1.2。
+- SDK 1.10（电脑端页面宽度统一，[PAGE_WIDTH.md](PAGE_WIDTH.md)，7 套外卖模板都跟着出了修订版）。**新加的**：CSS 变量 `--hm-page-w`，电脑上内容的宽度，见第 6.3 节。**跟着变的**：加单横条、“去结算”提示条里的字和页面对齐。点单平板的模板是整屏的，不用它。
 - 要删或改意思：先在 SDK 里标“将废弃”（检查时出黄色提示），这份文档写清楚换成什么，**留 6 个月**，再在下一个主版本删。
 - **模板的版本号（MB14，`make theme-check` 查）**：文件夹里改了什么都要升版本号：修问题升修订号（1.0.0 → 1.0.1），加设置、加区块（新区块默认关）升次版本号（1.0 → 1.1）；删设置、删下拉选项、删区块、删配色方案（店主可能存过）是主版本。只改 `README.md` 不用升；它第一行写的版本号要和 `theme.json` 一样（MB1 查，#900）。
 - **平台自带的模板不在原文件夹里出主版本**：部署包里每套模板只有一份代码，已经在用的店会马上换成新代码、存的设置对不上。要出主版本就另起一套新的 key（比如 `night2`），旧的留着，店主在市场里自己换（[STORE_THEME_DESIGN.md](STORE_THEME_DESIGN.md) 第 17.11 节）。`theme.json` 的 `migrate`（旧设置怎么搬）现在平台不会搬，留空 `{}`。

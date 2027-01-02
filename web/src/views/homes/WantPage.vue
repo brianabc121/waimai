@@ -84,7 +84,7 @@ async function share() { menu.value = false; await copyText(location.origin + '/
 </script>
 
 <template>
-  <PlazaPage channel="homes" :title="t('fy.w.page')" back="/homes/wanted" narrow>
+  <PlazaPage channel="homes" :title="t('fy.w.page')" back="/homes/wanted" narrow backed>
     <template #right>
       <button v-if="w" type="button" class="btn link small wp-menu-b" :aria-label="t('fy.menu')" data-testid="want-menu" @click="menu = !menu">⋯</button>
     </template>

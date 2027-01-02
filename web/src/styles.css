@@ -116,7 +116,8 @@ table.data th { font-size: 12px; color: var(--muted); font-weight: 600; backgrou
 .two-cols > * + * { margin-top: 12px; }
 .login { padding-top: 12vh; }
 @media (min-width: 768px) {
-  .phone.wide { max-width: none; --gut: max(20px, calc((100% - 1180px) / 2)); }
+  /* the sides of a store's pages: in line with every page (pageWidth.css) */
+  .phone.wide { max-width: none; --gut: var(--page-gut); }
   .phone.wide > .topbar { padding: 16px var(--gut); }
   .phone.wide > .section { padding: 16px var(--gut); }
   .phone.wide > .cover { height: 200px; }

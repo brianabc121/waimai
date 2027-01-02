@@ -168,6 +168,13 @@ func (a *App) notifyCustomerWith(ctx context.Context, tx pgx.Tx, orderID int64, 
 	if _, ok := sysTexts[key]; !ok {
 		return nil
 	}
+	// what is given back is a friend's who paid it: they hear of it too
+	// (docs/PAY_FOR_ME_DESIGN.md DF12)
+	if payerNews(event) {
+		if err := a.payerTold(ctx, tx, orderID, "pay_ask_back"); err != nil {
+			return err
+		}
+	}
 	var enabled bool
 	var branchID int64
 	var store, phone, publicNo, pickupCode, lang string
@@ -459,6 +466,18 @@ func (a *App) runJob(ctx context.Context, j *claimedJob) error {
 			return err
 		}
 		return a.runChatTr(ctx, p)
+	case "telegram_alert", "telegram_tr", "telegram_delete":
+		var p teleJob
+		if err := json.Unmarshal(j.Payload, &p); err != nil {
+			return err
+		}
+		switch j.Kind {
+		case "telegram_alert":
+			return a.runTelegramAlert(ctx, p)
+		case "telegram_tr":
+			return a.runTelegramTr(ctx, p)
+		}
+		return a.runTelegramDelete(ctx, p)
 	case "rider_chat_tr":
 		var p riderChatTrJob
 		if err := json.Unmarshal(j.Payload, &p); err != nil {

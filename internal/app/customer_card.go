@@ -108,7 +108,8 @@ func (a *App) shopKnows(ctx context.Context, branchID, customerID int64, in Card
 	out := &ShopKnows{}
 	switch in.From {
 	case "chat":
-		err = a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM chat_threads WHERE branch_id=$1 AND customer_id=$2)`, branchID, customerID).Scan(&ok)
+		err = a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM chat_threads WHERE branch_id=$1 AND customer_id=$2)
+				OR EXISTS (SELECT 1 FROM telegram_chats WHERE branch_id=$1 AND linked_id=$2)`, branchID, customerID).Scan(&ok)
 	case "group":
 		var brandID int64
 		// one in a meetup's group is the brand's by the group (HZ89)

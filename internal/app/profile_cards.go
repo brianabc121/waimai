@@ -188,6 +188,10 @@ type PersonCard struct {
 	// DM: whether the reader may write to them in private, as a group mate
 	// (dm.go); nil when the two are not in a group together
 	DM *PersonDM `json:"dm,omitempty"`
+	// Contact: whether they are on the reader's contacts, and the name the
+	// reader gave them (contacts.go); Groups: some groups the two are both in
+	Contact *PersonContact `json:"contact,omitempty"`
+	Groups  []string       `json:"groups,omitempty"`
 	// Follow: their followers and the follow button (docs/FOLLOW_DESIGN.md
 	// GS51); nil on a card that shows nothing
 	Follow *PersonFollow `json:"follow,omitempty"`
@@ -223,6 +227,14 @@ func (a *App) PersonCardOf(ctx context.Context, v PostViewer, handle string, gro
 	if v.CustomerID != 0 && !s.mine && !s.plain {
 		if out.DM, err = a.personDM(ctx, v.CustomerID, s.id); err != nil {
 			return nil, err
+		}
+		if out.Ops == nil {
+			if out.Contact, err = personContact(ctx, a.DB, v.CustomerID, s.id); err != nil {
+				return nil, err
+			}
+			if out.Groups, err = sharedGroups(ctx, a.DB, v.CustomerID, s.id, 3); err != nil {
+				return nil, err
+			}
 		}
 	}
 	if s.hidden {

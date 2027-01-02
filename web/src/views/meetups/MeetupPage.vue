@@ -201,7 +201,7 @@ const againTell = async (on: boolean) => { const x = m.value; if (x) await act((
 </script>
 
 <template>
-  <PlazaPage channel="events" :title="m?.title ?? t('hz.page')" back="/events">
+  <PlazaPage channel="events" :title="m?.title ?? t('hz.page')" back="/events" backed>
     <template v-if="m && !gone" #right>
       <button type="button" class="ic" :aria-label="t('hz.share')" data-testid="meetup-share-open" @click="sharing = true">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="18" cy="5.5" r="2.5" /><circle cx="6" cy="12" r="2.5" /><circle cx="18" cy="18.5" r="2.5" /><path d="m8.2 10.8 7.6-4.1M8.2 13.2l7.6 4.1" /></svg></button>
@@ -210,10 +210,9 @@ const againTell = async (on: boolean) => { const x = m.value; if (x) await act((
     <div v-else-if="error" class="banner bad">{{ error }}</div>
     <div v-else-if="!m" class="muted">{{ t('loading') }}</div>
     <div v-else class="mp" data-testid="meetup-page" :data-code="m.code" :data-phase="m.phase" :data-mine="m.mine || null">
-      <div class="hero" :style="m.cover ? {} : { background: look.bg }">
-        <img v-if="m.cover" :src="m.cover" alt="" /><i v-else aria-hidden="true">{{ look.icon }}</i>
-      </div>
-
+      <!-- mt-side, mt-main: two columns on a computer (docs/PAGE_WIDTH.md); a phone has
+           one, the picture first, as if the two were not there -->
+      <div class="mt-side">
       <section class="card head">
         <div class="tags"><span class="tg">{{ catName(m.category) }}</span>
           <span v-if="phaseText(m)" class="tg st" data-testid="meetup-phase">{{ phaseText(m) }}</span>
@@ -316,6 +315,12 @@ const againTell = async (on: boolean) => { const x = m.value; if (x) await act((
           @change="tick($event, againTell, () => !m?.again_off)" />{{ t('hz.again_tell', { name: m.host.name }) }}</label>
       </section>
 
+      </div>
+
+      <div class="mt-main">
+      <div class="hero" :style="m.cover ? {} : { background: look.bg }">
+        <img v-if="m.cover" :src="m.cover" alt="" /><i v-else aria-hidden="true">{{ look.icon }}</i>
+      </div>
       <section v-if="m.intro || m.photos.length > 1" class="card">
         <h3>{{ t('hz.about') }}</h3>
         <p class="intro" data-testid="meetup-intro">{{ m.intro }}</p>
@@ -344,6 +349,7 @@ const againTell = async (on: boolean) => { const x = m.value; if (x) await act((
         <router-link v-if="!comments.length" :to="`/p/${m.post.id}`" class="muted small">{{ t('hz.talk_none') }} ›</router-link>
       </section>
       <p class="safe small muted">{{ t('hz.no_money') }}</p>
+      </div>
 
       <div class="acts" data-testid="meetup-acts">
         <template v-if="host">
@@ -428,7 +434,10 @@ const againTell = async (on: boolean) => { const x = m.value; if (x) await act((
 </template>
 
 <style scoped>
+/* the sign-up is at the foot of the page, not floating: the room under it is the phone's own bar */
 .mp { display: grid; gap: 10px; padding-bottom: env(safe-area-inset-bottom); }
+.mt-side, .mt-main { display: contents; }
+.hero { order: -1; }
 .gift { color: #8a5a00 !important; }
 .fan { justify-self: start; }
 .grp small { display: block; font-size: 12px; }
@@ -533,4 +542,20 @@ h3 .all { margin-inline-start: auto; font-size: 13px; color: var(--muted); font-
 .gs textarea { font: inherit; font-size: 15px; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; resize: none; }
 .direct { display: grid; gap: 2px; text-align: start; border: 1px solid var(--line); border-radius: 12px; background: #fff; padding: 10px 12px; cursor: pointer; font: inherit; color: var(--ink); }
 .direct small { color: var(--muted); font-size: 12px; }
+/* a computer: the picture, the words and who comes on the left, when, where,
+   how much and signing up on the right (docs/PAGE_WIDTH.md) */
+@media (min-width: 1280px) {
+  .mp { grid-template-columns: minmax(0, 1fr) 380px; gap: 16px 20px; align-items: start; padding-bottom: 0; }
+  .mt-side, .mt-main { display: grid; gap: 12px; align-content: start; min-width: 0; }
+  .mt-main { grid-column: 1; grid-row: 1; }
+  .mt-side { grid-column: 2; grid-row: 1; }
+  .hero { order: 0; width: 100%; aspect-ratio: auto; max-height: none; height: 400px; }
+  .acts { grid-column: 1 / -1; }
+  .pics { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
+  .toast { bottom: 40px; }
+}
+@media (min-width: 1600px) {
+  .mp { grid-template-columns: minmax(0, 1fr) 440px; column-gap: 24px; }
+  .hero { height: 460px; }
+}
 </style>

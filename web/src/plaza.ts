@@ -64,7 +64,8 @@ export interface PersonPage {
 // search: search engines may show what they write (docs/SEO_DESIGN.md §8.5)
 // shops_see: stores they deal with see their posts when they tap their picture (docs/PROFILE_MOMENTS_DESIGN.md §6.3)
 export interface Privacy { visibility: 'all' | 'month' | 'self'; show_city: boolean; show_stores: boolean; search: boolean; shops_see: boolean
-  dm: boolean // group mates may write in private (dm.ts)
+  dm_who: 'mates' | 'contacts' | 'none' // who may begin a private chat (dm.ts)
+  strangers_tell: boolean // whether new 陌生消息 are told of (docs/CONTACTS_DESIGN.md)
   far: boolean // their hot posts are read in cities further away (docs/PLAZA_HEAT_DESIGN.md §8)
   // following (docs/FOLLOW_DESIGN.md GS66): others may follow them; others may open their lists of
   // following and followers; they may be suggested to others; they are told of new followers
@@ -398,9 +399,18 @@ extend({
   'pz.month_only': ['只显示最近 30 天', 'The last 30 days only'],
   'pz.no_posts': ['还没有发言', 'No posts yet'],
   'pz.report_page': ['举报这个主页', 'Report this page'],
-  'pz.block_sub': ['互相看不到，对方不会收到通知', 'You will not see each other; they are not told'],
   'pz.edit_profile': ['编辑资料', 'Edit profile'], 'pz.privacy': ['隐私设置', 'Privacy'],
   'pz.you_blocked': ['你已拉黑 TA', 'You blocked them'],
+  // docs/PERSON_PAGE_DESIGN.md §3, §4
+  'pz.page_more': ['更多', 'More'],
+  'pz.cover_add': ['加封面', 'Add a cover'], 'pz.cover_change': ['换封面', 'Change cover'],
+  'pz.seen.all': ['主页：所有人可见', 'Page: everyone can see it'],
+  'pz.seen.month': ['主页：公开最近 30 天', 'Page: the last 30 days are public'],
+  'pz.seen.self': ['主页：仅自己可见', 'Page: only you can see it'],
+  'pz.none_mine': ['你还没有发过言', 'You have not posted yet'],
+  'pz.none_mine_sub': ['发一条附近的人能看到的动态，晒单、求推荐都可以', 'Share an order you liked or ask for a tip: people nearby will see it'],
+  'pz.none_mine_go': ['去发言', 'Write a post'],
+  'pz.none_follow': ['关注 TA，发了新动态会出现在你的“关注”里', 'Follow them: their new posts will show under “Following”'],
   // privacy (§9.2)
   'pz.who_sees': ['谁能看我的主页', 'Who sees my page'],
   'pz.v.all': ['所有人', 'Everyone'], 'pz.v.all_sub': ['点你头像的人能翻你发过的全部内容', 'Anyone who taps your picture sees everything you posted'],
@@ -423,7 +433,7 @@ extend({
   'pz.my_record': ['社区记录', 'Community record'],
   'pz.rules': ['社区规范', 'Community rules'],
   'pz.close': ['注销账号', 'Close my account'],
-  'pz.privacy_note': ['广场不会显示你的位置、手机号和订单信息。只有同一个群的群友能私聊你，可以在上面关掉', 'The plaza never shows your location, phone number or orders. Only people in a group with you can message you privately, and you can turn that off above.'],
+  'pz.privacy_note': ['广场不会显示你的位置、手机号和订单信息。只有同一个群的群友和互相关注的人能私聊你，可以在上面改', 'The plaza never shows your location, phone number or orders. Only people in a group with you, or whom you follow and who follow you, can message you privately, and you can change that above.'],
   'pz.privacy_unread': ['隐私设置没有读出来，先不显示开关，免得把你原来的设置改掉。', 'Your privacy settings could not be read. The switches are hidden so that nothing you chose is changed.'],
   'pz.saved': ['已保存', 'Saved'],
   // the block list
@@ -476,6 +486,5 @@ extend({
   'pz.open_hint': ['点开看详情', 'Open'],
   'pz.ov_prev': ['上一条', 'Previous'], 'pz.ov_next': ['下一条', 'Next'],
   'pz.zoom': ['看大图', 'View larger'],
-  'pz.back_plaza': ['返回广场', 'Back to the plaza'],
   'pz.fresh': ['有 {n} 条新动态，点这里看', '{n} new posts · show them'],
 })

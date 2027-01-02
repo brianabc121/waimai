@@ -4,11 +4,11 @@
 // point), how to deal, the description, the seller, the reminder to stay
 // safe; at the bottom want, share and "聊一聊". The seller's own listing has
 // their switches instead.
-// split: in two halves (docs/PLAZA_PC_DESIGN.md §7, 效果图 07), the pictures
-// large on the left with the small ones under them, and on the right the
-// seller, the price, the rest, and want, share and "聊一聊" at the bottom.
-// The window over the market's list and the listing's page from an iPad up
-// show it so; a phone shows it in one column (ListingView).
+// split: in two halves, on an iPad or a computer (docs/POST_PAGE_DESIGN.md
+// §8), as a post: the pictures large on the left, where they stay while the
+// page is scrolled, and on the right the seller, the price and the rest;
+// want, share and "聊一聊" stay at the bottom of the screen. A phone shows it
+// in one column (ListingView).
 import '../../sendGroupStrings'
 import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
@@ -21,12 +21,16 @@ import { mall } from '../../mall'
 import { blockPerson, personPath } from '../../plaza'
 import { avatarOf } from '../../posts'
 import { clientId } from '../../riderChat'
-import { signedIn } from '../feed/feed'
+import { fx, signedIn } from '../feed/feed'
 import JobReport from '../jobs/JobReport.vue'
+import { useStay } from '../plaza/paged'
+import PicBox from '../plaza/PicBox.vue'
 import SoldSheet from './SoldSheet.vue'
 import LevelBadge from '../../level/LevelBadge.vue'
 
-const props = defineProps<{ id: string; split?: boolean }>()
+// going: on the way to the one before or after, when what is shown stays until that one is there
+const props = defineProps<{ id: string; split?: boolean; going?: () => boolean }>()
+const emit = defineEmits<{ shown: [l: ListingDetail] }>()
 const router = useRouter()
 const it = ref<ListingDetail | null>(null)
 const error = ref(''), note = ref(''), busy = ref(false)
@@ -42,11 +46,22 @@ async function load() {
   const n = ++seq, l = mall.loc
   try {
     const d = await listingDetail(Number(props.id), l?.lat ?? undefined, l?.lng ?? undefined)
-    if (n === seq) { it.value = d; error.value = '' }
+    if (n !== seq) return
+    if (d.id !== it.value?.id) { slide.value = 0; seenTo.value = 0 }
+    it.value = d; error.value = ''
+    emit('shown', d)
   } catch (e) { if (n === seq) error.value = marketError(e) }
 }
-// the window goes to the one before or after: the same body, another listing
-watch(() => props.id, () => { it.value = null; slide.value = 0; seenTo.value = 0; menu.value = false; asking.value = false; void load() }, { immediate: true })
+// The page goes from one listing to another (the one before or after, or one
+// of "更多推荐"): the same page, seen from its top again. The router leaves the
+// scrolling of the list it was opened from, and puts back the page's own
+// after this on the way back to it (scrollBehavior).
+watch(() => props.id, () => {
+  if (!props.going?.()) it.value = null
+  menu.value = false; asking.value = false
+  window.scrollTo(0, 0)
+  void load()
+}, { immediate: true })
 defineExpose({ toggleMenu: () => { menu.value = !menu.value } })
 
 const live = computed(() => it.value?.phase === 'selling' || it.value?.phase === 'reserved')
@@ -76,7 +91,11 @@ function onScroll(e: Event) {
   slide.value = Math.round(Math.abs(el.scrollLeft) / Math.max(1, el.clientWidth))
   seenTo.value = Math.max(seenTo.value, slide.value)
 }
-const big = computed(() => it.value?.photo_list[Math.min(slide.value, (it.value?.photo_list.length ?? 1) - 1)])
+// the box has the shape of the first one, so that it stays as it is when they are turned
+const shape = computed(() => { const p = it.value?.photo_list[0]; return p?.w && p.h ? Math.min(Math.max(p.w / p.h, 3 / 4), 16 / 9) : 4 / 3 })
+const left = ref<HTMLElement | null>(null)
+const top = useStay(left)
+const zoom = () => { fx.view = { media: it.value!.photo_list.map(p => ({ t: 'image' as const, ...p })), at: slide.value } }
 
 async function want() {
   const l = it.value
@@ -140,11 +159,12 @@ async function act(f: () => Promise<unknown>, done = '') {
   try { await f(); if (done) say(done); await load() } catch (e) { say(marketError(e)) }
   busy.value = false
 }
-const reserve = () => act(() => setPhase(Number(props.id), it.value?.phase === 'reserved' ? 'selling' : 'reserved'))
-function takeOff() { if (confirm(t('xz.off_confirm'))) void act(() => setPhase(Number(props.id), 'off')) }
+const reserve = () => act(() => setPhase(it.value!.id, it.value!.phase === 'reserved' ? 'selling' : 'reserved'))
+function takeOff() { if (confirm(t('xz.off_confirm'))) void act(() => setPhase(it.value!.id, 'off')) }
 async function remove() {
-  if (!confirm(t('xz.delete_confirm'))) return
-  try { await deleteListing(Number(props.id)); void router.replace('/me/listings') } catch (e) { say(marketError(e)) }
+  const l = it.value
+  if (!l || !confirm(t('xz.delete_confirm'))) return
+  try { await deleteListing(l.id); void router.replace('/me/listings') } catch (e) { say(marketError(e)) }
 }
 </script>
 
@@ -153,12 +173,8 @@ async function remove() {
     <div v-if="error" class="banner bad lb-msg" data-testid="listing-error">{{ error }}</div>
     <div v-else-if="!it" class="muted lb-msg">{{ t('loading') }}</div>
     <template v-else>
-      <div v-if="split" class="lb-pics" data-testid="listing-detail" :data-id="it.id" :data-phase="it.phase">
-        <img v-if="big" :key="big.url" :src="big.url" alt="" class="lb-big" />
-        <span v-if="it.photo_list.length > 1" class="count">{{ slide + 1 }} / {{ it.photo_list.length }}</span>
-        <div v-if="it.photo_list.length > 1" class="lb-thumbs">
-          <button v-for="(p, i) in it.photo_list" :key="i" type="button" :class="{ on: i === slide }" :aria-label="`${i + 1} / ${it.photo_list.length}`" data-testid="listing-thumb" @click="slide = i"><img v-small="60" :src="p.url" alt="" loading="lazy" /></button>
-        </div>
+      <div v-if="split" ref="left" class="lb-left" :style="{ top: top + 'px' }" data-testid="listing-detail" :data-id="it.id" :data-phase="it.phase">
+        <PicBox v-if="it.photo_list.length" v-model:at="slide" :media="it.photo_list" :shape="shape" tid="listing-pic" @zoom="zoom" />
       </div>
       <div v-else class="pics" data-testid="listing-detail" :data-id="it.id" :data-phase="it.phase">
         <div class="track" @scroll.passive="onScroll">
@@ -212,8 +228,8 @@ async function remove() {
             <div class="map" aria-hidden="true">
               <svg viewBox="0 0 320 110" preserveAspectRatio="xMidYMid slice"><rect width="320" height="110" fill="#efe6d6" />
                 <g stroke="#fff" stroke-width="6"><path d="M0 30h320M0 78h320M60 0v110M140 0v110M220 0v110M290 0v110" /></g>
-                <path d="M70 -10 250 120" stroke="#f3d67a" stroke-width="12" /><rect x="14" y="8" width="38" height="16" rx="3" fill="#d4e6c3" />
-                <circle cx="180" cy="55" r="42" fill="rgba(155,28,28,.14)" stroke="#9b6b5a" stroke-width="2" /></svg>
+                <path d="M70 -10 250 120" stroke="#f3d67a" stroke-width="12" /><rect x="14" y="8" width="38" height="16" rx="3" fill="#d4e6c3" /></svg>
+              <svg class="ring" viewBox="0 0 100 110"><circle cx="70" cy="55" r="42" fill="rgba(155,28,28,.14)" stroke="#9b6b5a" stroke-width="2" /></svg>
               <small>{{ t('xz.circle') }}</small>
             </div>
             <div><span>{{ t('xz.how') }}</span><p>{{ t('xz.face') }}<template v-if="it.deliver"> · {{ it.deliver_note ? t('xz.deliver_to', { to: it.deliver_note }) : t('xz.deliver_any') }}</template>
@@ -251,7 +267,7 @@ async function remove() {
           <p class="small muted alone">{{ t('xz.alone') }}</p>
         </div>
 
-        <div v-if="it.mine" class="lbar mine" data-testid="listing-own">
+        <div v-if="it.mine" class="lbar mine" :data-dock-avoid="split ? '' : undefined" data-testid="listing-own">
           <router-link :to="`/market/${it.id}/edit`" class="btn small" data-testid="listing-edit">{{ t('xz.edit') }}</router-link>
           <template v-if="live">
             <button type="button" class="btn small" :disabled="busy" data-testid="listing-reserve" @click="reserve">{{ it.phase === 'reserved' ? t('xz.unreserve') : t('xz.reserve') }}</button>
@@ -260,7 +276,7 @@ async function remove() {
           </template>
           <button v-else type="button" class="btn small" data-testid="listing-delete" @click="remove">{{ t('xz.delete') }}</button>
         </div>
-        <div v-else class="lbar">
+        <div v-else class="lbar" :data-dock-avoid="split ? '' : undefined">
           <button type="button" class="ic" :class="{ on: it.wanted }" data-testid="listing-want" @click="want"><span>{{ it.wanted ? '♥' : '♡' }}</span>{{ t('xz.want') }}</button>
           <button type="button" class="ic" data-testid="listing-share" @click="share"><span>↗</span>{{ t('xz.share') }}</button>
           <button v-if="it.thread_id" type="button" class="btn primary grow" data-testid="listing-chat" @click="chat">{{ t('xz.chat_go') }}</button>
@@ -319,6 +335,8 @@ h1 { margin: 0; font-size: 18px; line-height: 1.45; overflow-wrap: anywhere; }
 .rows p { margin: 0; display: grid; gap: 2px; }
 .map { position: relative; border-radius: 10px; overflow: hidden; height: 110px; }
 .map svg { width: 100%; height: 100%; display: block; }
+/* the circle goes by the height alone: whole, however wide the map is */
+.map .ring { position: absolute; inset: 0; }
 .map small { position: absolute; left: 8px; bottom: 8px; background: rgba(255, 255, 255, .9); border-radius: 6px; padding: 2px 8px; font-size: 12px; color: #5b4636; }
 .body { white-space: pre-wrap; margin: 0; line-height: 1.65; overflow-wrap: anywhere; }
 .seller { display: flex; align-items: center; gap: 10px; }
@@ -351,42 +369,46 @@ h1 { margin: 0; font-size: 18px; line-height: 1.45; overflow-wrap: anywhere; }
 textarea { width: 100%; box-sizing: border-box; resize: vertical; font: inherit; font-size: 15px; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
 .lnote { position: fixed; left: 50%; bottom: calc(86px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 95; max-width: calc(100% - 32px); background: rgba(30, 20, 14, .88); color: #fff; padding: 9px 16px; border-radius: 10px; font-size: 14px; }
 
-/* in two halves (效果图 07): the pictures on the left, the rest on the right,
-   scrolling on its own, with want, share and "聊一聊" at its foot */
-.lb.split { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(360px, 1fr); gap: 0; height: 100%; min-height: 0; background: var(--paper); }
-.split .lb-msg { grid-column: 1 / -1; align-self: center; justify-self: center; margin: 40px; }
-.lb-pics { position: relative; min-height: 0; background: #efe6d8; display: grid; place-items: center; overflow: hidden; }
-.lb-big { max-width: 100%; max-height: 100%; object-fit: contain; display: block; }
-.lb-thumbs { position: absolute; bottom: 16px; left: 0; right: 0; display: flex; justify-content: center; gap: 8px; padding: 0 16px; overflow-x: auto; scrollbar-width: none; }
-.lb-thumbs button { flex: none; width: 60px; height: 60px; padding: 0; border: 2px solid transparent; border-radius: 10px; overflow: hidden; background: #fff; cursor: pointer; opacity: .8; }
-.lb-thumbs button.on { border-color: #fff; opacity: 1; box-shadow: 0 2px 8px rgba(0, 0, 0, .25); }
-.lb-thumbs img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.split .count { top: 14px; inset-inline-end: 14px; }
-.split .lb-side { display: grid; grid-template-rows: minmax(0, 1fr) auto; min-height: 0; min-width: 0; position: relative; }
-.split .lb-scroll { display: grid; gap: 14px; align-content: start; overflow-y: auto; min-height: 0; padding: 0 22px 18px; overscroll-behavior: contain; }
-.lb-head { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 10px; margin: 0 -22px; padding: 14px 22px; background: var(--paper); border-bottom: 1px solid #efe3d1; }
-.lb-head b { font-size: 15px; }
-.lb-head .muted { font-size: 12px; }
-.ava.sm { width: 40px; height: 40px; font-size: 16px; }
+/* in two halves (docs/POST_PAGE_DESIGN.md §8): nothing scrolls on its own,
+   only the page; the pictures, and the buttons at the bottom, stay in sight */
+.lb.split { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 0; background: var(--paper); border-radius: inherit; }
+.split .lb-msg { grid-column: 1 / -1; justify-self: center; margin: 40px; }
+.lb-left { position: sticky; align-self: start; min-width: 0; padding: 18px; padding-inline-end: 0; }
+.split .lb-side { display: grid; grid-template-rows: 1fr auto; grid-template-columns: minmax(0, 1fr); min-width: 0; position: relative; }
+.split .lb-scroll { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-content: start; padding: 0 24px 22px; }
+.lb-head { display: flex; align-items: center; gap: 12px; margin: 0 -24px; padding: 18px 24px 16px; border-bottom: 1px solid #efe3d1; }
+.lb-head b { font-size: 16px; }
+.lb-head .muted { font-size: 13px; }
+.ava.sm { width: 46px; height: 46px; }
 .dots { flex: none; width: 34px; height: 34px; border: 0; border-radius: 50%; background: none; color: var(--ink); font-size: 20px; cursor: pointer; }
 .dots:hover { background: #f6efe4; }
-.split .menu { top: 60px; inset-inline-end: 16px; }
+.split .menu { top: 62px; inset-inline-end: 20px; }
 .split .card { box-shadow: none; padding: 0; background: none; }
-.split .safety { padding: 10px 12px; border-radius: 10px; }
-.split .price b { font-size: 30px; }
-.split h1 { font-size: 20px; }
+.split .top { gap: 10px; }
+.split .price b { font-size: 32px; line-height: 1.2; }
+.split h1 { font-size: 22px; }
+.split .tags span, .split .tags small { font-size: 13px; }
+.split .rows { gap: 12px; }
+.split .rows > div:not(.map) { grid-template-columns: 84px minmax(0, 1fr); }
+.split .rows span { font-size: 14px; }
+.split .map { height: 150px; }
+.split .body { font-size: 17px; line-height: 1.75; }
+.split .safety { padding: 12px 14px; border-radius: 10px; }
+.split .safety p { font-size: 14px; }
 .split .trust { display: flex; flex-wrap: wrap; gap: 4px 12px; }
-.split .reviews { border-top: 1px solid #efe3d1; padding-top: 12px; }
+.split .reviews { border-top: 1px solid #efe3d1; padding-top: 14px; }
 .split .alone { margin: 0; }
-.split .lbar { position: static; padding: 12px 22px; border-top: 1px solid #efe3d1; border-radius: 0; border-inline: 0; border-bottom: 0; }
-.split .lbar:not(.mine) .ic { display: inline-flex; align-items: center; gap: 4px; min-height: 40px; padding: 0 14px; border: 1px solid #e3cfb3; border-radius: 999px; font-size: 14px; color: #5d4637; }
-.split .lbar:not(.mine) .ic.on { color: var(--red); border-color: var(--red); }
+.split .lbar { position: sticky; z-index: 3; gap: 10px; padding: 14px 24px; border-end-end-radius: 16px; }
+.split .lbar:not(.mine) .ic { display: inline-flex; align-items: center; gap: 5px; min-height: 42px; padding: 0 16px; border: 1px solid #e3cfb3; border-radius: 999px; font-size: 14px; color: #5d4637; }
+.split .lbar:not(.mine) .ic:hover, .split .lbar:not(.mine) .ic.on { color: var(--red); border-color: var(--red); }
 .split .lbar:not(.mine) .ic span { font-size: 16px; }
-.split .lbar .btn.grow { min-height: 42px; }
-.split .lnote { position: absolute; bottom: 80px; }
-@media (min-width: 768px) {
-  .lb:not(.split) .lbar { position: sticky; border-radius: 12px; border: 1px solid #efe3d1; }
-  .lb:not(.split) .alone { margin-bottom: 0; }
-  .track img { aspect-ratio: 4 / 3; }
+@media (max-width: 1023px) {
+  .lb.split { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .lb-left { padding: 14px; padding-inline-end: 0; }
+  .split .lb-scroll { padding: 0 16px 18px; }
+  .lb-head { margin: 0 -16px; padding: 14px 16px; flex-wrap: wrap; }
+  .split .body { font-size: 16px; }
+  .split .lbar { padding: 12px 16px; gap: 8px; }
+  .split .lbar:not(.mine) .ic { padding: 0 12px; }
 }
 </style>

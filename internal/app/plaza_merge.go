@@ -270,6 +270,7 @@ func mergePlazasTx(ctx context.Context, tx pgx.Tx, into int64, from []int64, aut
 		// homes any more (review bea0966 M3-5)
 		`UPDATE house_alerts SET plaza_id=$1 WHERE plaza_id = ANY($2)`,
 		`UPDATE house_wants SET plaza_id=$1 WHERE plaza_id = ANY($2)`,
+		`UPDATE seeker_cards SET alert_plaza_id=$1 WHERE alert_plaza_id = ANY($2)`,
 		`UPDATE house_listings SET plaza_id=$1 WHERE plaza_id = ANY($2)`,
 		`UPDATE house_buildings SET plaza_id=$1 WHERE plaza_id = ANY($2)`,
 		`UPDATE yp_hotlines SET plaza_id=$1 WHERE plaza_id = ANY($2)`,

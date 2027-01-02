@@ -1147,6 +1147,11 @@ type JobStore struct {
 	// 招过 1 次人"; Name is what they go by, Days since they joined, Hires
 	// the people they hired here, District the area of the place of work
 	Person bool `json:"person,omitempty"`
+	// CameDays: how many days ago they last had their messages open (0:
+	// today), none when never seen or hidden; AnswerH: the hours their middle
+	// answer takes, 0 where there is nothing to say it from (jobPosters)
+	CameDays *int `json:"came_days,omitempty"`
+	AnswerH  int  `json:"answer_h,omitempty"`
 }
 
 // JobCard is a job in a list.
@@ -1180,10 +1185,15 @@ type JobCard struct {
 	LiveIn bool   `json:"live_in,omitempty"`
 	// Ad: the card is an ad (广告 ⓘ, docs/LISTING_ADS_DESIGN.md TG69)
 	Ad *ListingAd `json:"ad,omitempty"`
+	// the reader's own (readerJobs): what of it matches their card, and
+	// whether they keep it
+	Fit *JobFit `json:"fit,omitempty"`
+	Fav bool    `json:"fav,omitempty"`
 
 	branchID, brandID, customerID int64
 	lat, lng                      *float64
 	hour                          float64
+	country                       string
 }
 
 // A job's poster is a store or a person (docs/OPEN_HIRING_DESIGN.md §4):
@@ -1202,14 +1212,14 @@ const jobCardCols = `j.id, coalesce(j.branch_id, 0), coalesce(j.brand_id, (SELEC
 	coalesce(j.published_at, j.created_at), j.phase, j.status, ` + jobLatSQL + `, ` + jobLngSQL + `,
 	CASE WHEN j.poster = 'person' THEN j.poster_name ELSE b.name END, CASE WHEN j.poster = 'person' THEN '' ELSE b.address END,
 	CASE WHEN j.poster = 'person' THEN j.place_area ELSE b.district END, ` + jobCitySQL + `, j.gig_dates, j.gig_hours,
-	j.poster, coalesce(j.customer_id, 0), j.live_in`
+	j.poster, coalesce(j.customer_id, 0), j.live_in, ` + jobCountrySQL
 
 func scanJobCard(r pgx.CollectableRow) (*JobCard, error) {
 	c := &JobCard{}
 	var langs, gig []byte
 	err := r.Scan(&c.ID, &c.branchID, &c.brandID, &c.Category, &c.Title, &c.Kind, &c.Headcount, &c.PayMin, &c.PayMax, &c.PayUnit, &c.Currency,
 		&c.PayNote, &c.Perks, &langs, &c.Experience, &c.Permit, &c.At, &c.Phase, &c.Status, &c.lat, &c.lng, &c.Store.Name, &c.Store.Address,
-		&c.Store.District, &c.Store.City, &gig, &c.GigHours, &c.Poster, &c.customerID, &c.LiveIn)
+		&c.Store.District, &c.Store.City, &gig, &c.GigHours, &c.Poster, &c.customerID, &c.LiveIn, &c.country)
 	c.Store.Person = c.Poster == "person"
 	_ = json.Unmarshal(langs, &c.Langs)
 	if c.Langs == nil {
@@ -1419,6 +1429,11 @@ type JobQuery struct {
 	// before (TG67)
 	Ads  bool
 	Seen []string
+	// CustomerID reads the list, 0 nobody signed in: with a job card, what
+	// fits it (Sort "fit") and how much of each job does
+	CustomerID int64
+	// Box: a part of the map (south, west, north, east) instead of a circle
+	Box *[4]float64
 }
 
 // JobPage is a page of the channel.
@@ -1434,12 +1449,20 @@ type JobPage struct {
 	// (the row of industries, §5.2), counted before the industry and the
 	// kind of job are chosen
 	Inds []IndustryCount `json:"inds"`
+	// Gigs: how many of those are one-off jobs (短工日历)
+	Gigs int `json:"gigs"`
+	// Sort: the order it is in: "fit" only for a reader with a job card
+	Sort string `json:"sort"`
+	// Fits: how many match the reader's card, with the first page; none
+	// for a reader without one
+	Fits *JobFits `json:"fits,omitempty"`
 }
 
-// IndustryCount is an industry and how many jobs it has.
+// IndustryCount is an industry and how many jobs it has, one-off ones among them.
 type IndustryCount struct {
 	Code string `json:"code"`
 	N    int    `json:"n"`
+	Gigs int    `json:"gigs,omitempty"`
 }
 
 // candidateJobs loads the live jobs anywhere that pass where (its arguments
@@ -1499,7 +1522,7 @@ func (a *App) jobCards(ctx context.Context, picks []listPick, from *LatLng) ([]*
 func (a *App) jobIndustries(ctx context.Context, area listArea, tests listTests) ([]IndustryCount, error) {
 	var args []any
 	arg := func(v any) string { args = append(args, v); return fmt.Sprintf("$%d", len(args)) }
-	rows, err := a.DB.Query(ctx, `SELECT c.industry, count(*) FROM `+jobTable.from+` JOIN hire_categories c ON c.code = j.category
+	rows, err := a.DB.Query(ctx, `SELECT c.industry, count(*), count(*) FILTER (WHERE j.kind = 'gig') FROM `+jobTable.from+` JOIN hire_categories c ON c.code = j.category
 		JOIN hire_industries i ON i.code = c.industry AND i.active
 		WHERE c.active AND `+jobTable.phases[0]+jobTable.around(area, arg)+` AND `+jobTable.pass(area, tests, arg)+`
 		GROUP BY c.industry ORDER BY count(*) DESC, c.industry`, replan(args)...)
@@ -1508,7 +1531,7 @@ func (a *App) jobIndustries(ctx context.Context, area listArea, tests listTests)
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (IndustryCount, error) {
 		var x IndustryCount
-		return x, r.Scan(&x.Code, &x.N)
+		return x, r.Scan(&x.Code, &x.N, &x.Gigs)
 	})
 }
 
@@ -1522,11 +1545,20 @@ func latLngOf(lat, lng *float64) *LatLng {
 // jobsDeepest is how far down the list goes.
 const jobsDeepest = 2000
 
-// Jobs lists the channel (§7.3): what is near, newest, or best paid; no
-// guessing what someone likes.
-func (a *App) Jobs(ctx context.Context, q JobQuery) (*JobPage, error) {
-	if q.Offset < 0 || q.Offset > jobsDeepest {
-		return nil, ErrValidation("offset out of range")
+// jobLook is where a query looks for jobs, and the tests of them.
+type jobLook struct {
+	q       *JobQuery
+	city    *plazaInfo
+	country string  // the city's, "" without one
+	from    *LatLng // where the distances are from
+	area    listArea
+	off     []string // the countries where jobs are off
+}
+
+// jobLook finds where a query looks.
+func (a *App) jobLook(ctx context.Context, q *JobQuery) (*jobLook, error) {
+	if q.Box != nil && !houseBoxOK(*q.Box) {
+		return nil, ErrValidation("a part of the map, 250 km a side at most")
 	}
 	km := q.DistKm
 	if km <= 0 || km > hireCityKm {
@@ -1544,44 +1576,64 @@ func (a *App) Jobs(ctx context.Context, q JobQuery) (*JobPage, error) {
 		off = []string{}
 	}
 	if q.Far {
-		q.Sort = "near"
+		q.Sort, q.Box = "near", nil
 	}
-	country := ""
-	from := latLngOf(q.Lat, q.Lng) // where the distances are from
-	area := listArea{near: nearOf(from, km)}
+	l := &jobLook{q: q, city: city, from: latLngOf(q.Lat, q.Lng), off: off}
+	l.area = listArea{near: nearOf(l.from, km)}
 	if city != nil {
 		// in the city's country (§6.6); "附近" from the reader in its circle, else from its middle
-		country, from = city.Country, city.origin(from)
+		l.country, l.from = city.Country, city.origin(l.from)
 		switch {
 		case q.Far:
 			// past the circle, the nearest first: what is in it does not crowd it out (review 2e50bcc M09)
-			area.near = &nearRule{at: *city.Center, km: city.RadiusKm, far: true, from: *from}
+			l.area.near = &nearRule{at: *city.Center, km: city.RadiusKm, far: true, from: *l.from}
 		case q.DistKm > 0:
-			area.near = nearOf(from, km)
+			l.area.near = nearOf(l.from, km)
 		default:
-			area.near = nearOf(city.Center, city.RadiusKm)
+			l.area.near = nearOf(city.Center, city.RadiusKm)
 		}
 	}
-	// what is asked for but the industry and the kind of job: those are counted
-	asked := func(arg func(any) string) string {
-		where := jobListTests(&q, arg) + ` AND j.at_country <> ALL(` + arg(off) + `)`
-		if country != "" {
-			where += ` AND j.at_country = ` + arg(country)
-		}
-		return where
+	if q.Box != nil {
+		l.area = listArea{box: q.Box}
 	}
-	tests := func(arg func(any) string) string {
-		where := asked(arg)
-		if q.Ind != "" {
-			where += ` AND j.category IN (SELECT c.code FROM hire_categories c JOIN hire_industries i ON i.code = c.industry
-				WHERE c.active AND i.active AND c.industry = ` + arg(q.Ind) + `)`
-		}
-		if q.Cat != "" {
-			where += ` AND j.category = ` + arg(q.Cat)
-		}
-		return where
+	return l, nil
+}
+
+// asked is what is asked for but the industry and the kind of job: those are counted.
+func (l *jobLook) asked(arg func(any) string) string {
+	where := jobListTests(l.q, arg) + ` AND j.at_country <> ALL(` + arg(l.off) + `)`
+	if l.country != "" {
+		where += ` AND j.at_country = ` + arg(l.country)
 	}
-	out := &JobPage{Jobs: []*JobCard{}, On: true, Cats: []string{}, Inds: []IndustryCount{}}
+	return where
+}
+
+// tests are all that is asked for.
+func (l *jobLook) tests(arg func(any) string) string {
+	where := l.asked(arg)
+	if l.q.Ind != "" {
+		where += ` AND j.category IN (SELECT c.code FROM hire_categories c JOIN hire_industries i ON i.code = c.industry
+				WHERE c.active AND i.active AND c.industry = ` + arg(l.q.Ind) + `)`
+	}
+	if l.q.Cat != "" {
+		where += ` AND j.category = ` + arg(l.q.Cat)
+	}
+	return where
+}
+
+// Jobs lists the channel (§7.3): what fits the reader's card (by what the
+// two say, hire_fit.go), what is near, newest, or best paid; no guessing
+// what someone likes.
+func (a *App) Jobs(ctx context.Context, q JobQuery) (*JobPage, error) {
+	if q.Offset < 0 || q.Offset > jobsDeepest {
+		return nil, ErrValidation("offset out of range")
+	}
+	look, err := a.jobLook(ctx, &q)
+	if err != nil {
+		return nil, err
+	}
+	city, country, from, area, asked, tests := look.city, look.country, look.from, look.area, look.asked, look.tests
+	out := &JobPage{Jobs: []*JobCard{}, On: true, Cats: []string{}, Inds: []IndustryCount{}, Sort: q.Sort}
 	cats, err := a.HireCategories(ctx, false)
 	if err != nil {
 		return nil, err
@@ -1600,7 +1652,7 @@ func (a *App) Jobs(ctx context.Context, q JobQuery) (*JobPage, error) {
 	case q.Far || q.Offset > 0:
 		// said with the first page
 		out.Inds = nil
-	case plain && city != nil && q.DistKm <= 0:
+	case plain && city != nil && q.DistKm <= 0 && q.Box == nil:
 		out.Inds, _, err = a.channels.jobInds.Get(ctx, strconv.FormatInt(city.ID, 10), read)
 	default:
 		out.Inds, err = read(ctx)
@@ -1608,8 +1660,28 @@ func (a *App) Jobs(ctx context.Context, q JobQuery) (*JobPage, error) {
 	if err != nil {
 		return nil, err
 	}
+	for _, i := range out.Inds {
+		out.Gigs += i.Gigs
+	}
+	// what fits the reader's card, counted with the first page; a page
+	// further down by it has one still, or is 附近 again
+	if q.CustomerID != 0 && !q.Far && (q.Offset == 0 || q.Sort == "fit") {
+		if out.Fits, err = a.countFits(ctx, q.CustomerID, area, tests); err != nil {
+			return nil, err
+		}
+	}
+	if q.Sort == "fit" && out.Fits == nil || q.Sort == "" {
+		q.Sort = "near"
+	}
 	table, order := jobTable, listOrder{key: newestKey}
 	switch {
+	case q.Sort == "fit":
+		table, tests = jobFitTable(q.CustomerID), fitTest(tests)
+		if from != nil {
+			order.key = func(p *listPick) float64 {
+				return float64(jobMetres(*from, LatLng{p.lat, p.lng}, int(p.aux)%2 == 1)) / 1000
+			}
+		}
 	case q.Sort == "pay":
 		table, order.key = jobPayTable, func(p *listPick) float64 { return -p.aux }
 		order.index = `j.pay_hour DESC`
@@ -1620,6 +1692,7 @@ func (a *App) Jobs(ctx context.Context, q JobQuery) (*JobPage, error) {
 			return float64(jobMetres(*from, LatLng{p.lat, p.lng}, p.aux == 1)) / 1000
 		}}
 	}
+	out.Sort = q.Sort
 	if country == "" {
 		order.index = ""
 	}
@@ -1639,7 +1712,7 @@ func (a *App) Jobs(ctx context.Context, q JobQuery) (*JobPage, error) {
 	}
 	// ads by the default order (附近) and a search in it, in the circle
 	// only (TG63, TG64)
-	if q.Ads && (q.Sort == "" || q.Sort == "near") && !q.Far && city != nil {
+	if q.Ads && q.Sort == "near" && !q.Far && city != nil {
 		on, err := tgChannelOn(ctx, a.DB, city.Country, tgChJobs)
 		if err != nil {
 			return nil, err
@@ -1666,7 +1739,19 @@ func (a *App) Jobs(ctx context.Context, q JobQuery) (*JobPage, error) {
 			}
 		}
 	}
-	return out, a.dressJobs(ctx, out.Jobs)
+	return out, a.dressForReader(ctx, q.CustomerID, out.Jobs)
+}
+
+// dressForReader fills in the cards of a page of jobs: the posters, how
+// lately they came and how soon they answer, and what is the reader's own.
+func (a *App) dressForReader(ctx context.Context, customerID int64, list []*JobCard) error {
+	if err := a.dressJobs(ctx, list); err != nil {
+		return err
+	}
+	if err := a.jobPosters(ctx, customerID, list); err != nil {
+		return err
+	}
+	return a.readerJobs(ctx, customerID, list)
 }
 
 // jobListTests are the tests of the channel's list (jobLiveSQL's but the
@@ -1725,10 +1810,14 @@ type JobDetail struct {
 	Expires   time.Time   `json:"expires_at"`
 	// the reader's application, if any
 	Applied *MyApplicationRef `json:"applied,omitempty"`
+	// Asked: they only asked it something (hire_ask.go)
+	Asked *JobAsked `json:"asked,omitempty"`
 	// HasCard: the reader has a job card already
 	HasCard bool `json:"has_card"`
 	// ApplyAge the reader says they have reached to apply (§7.4)
 	ApplyAge int `json:"apply_age"`
+	// Reach: how far it is for a reader with a card
+	Reach *JobReach `json:"reach,omitempty"`
 }
 
 // MyApplicationRef points at the reader's application of a job.
@@ -1767,7 +1856,7 @@ func (a *App) jobOf(ctx context.Context, id, customerID int64, lat, lng *float64
 						OR j.poster = 'person' AND pc.closed_at IS NULL AND (pc.hire_off_until IS NULL OR pc.hire_off_until <= now())))`, id, customerID).
 		Scan(&d.ID, &d.branchID, &d.brandID, &d.Category, &d.Title, &d.Kind, &d.Headcount, &d.PayMin, &d.PayMax, &d.PayUnit, &d.Currency, &d.PayNote,
 			&d.Perks, &langs, &d.Experience, &d.Permit, &d.At, &d.Phase, &d.Status, &d.lat, &d.lng, &d.Store.Name, &d.Store.Address, &d.Store.District,
-			&d.Store.City, &gig, &d.GigHours, &d.Poster, &d.customerID, &d.LiveIn,
+			&d.Store.City, &gig, &d.GigHours, &d.Poster, &d.customerID, &d.LiveIn, &d.country,
 			&shifts, &d.HoursNote, &d.DaysWeek, &d.HoursWeek, &d.Body, &d.Lang, &photos, &d.Expires, &gig, &d.GigHours, &country, &stopped)
 	if isNoRows(err) {
 		return nil, errJobNotFound
@@ -1800,7 +1889,10 @@ func (a *App) jobOf(ctx context.Context, id, customerID int64, lat, lng *float64
 	if lat != nil && lng != nil {
 		d.setDistance(LatLng{*lat, *lng})
 	}
-	if err := a.dressJobs(ctx, []*JobCard{&d.JobCard}); err != nil {
+	if err := a.dressForReader(ctx, customerID, []*JobCard{&d.JobCard}); err != nil {
+		return nil, err
+	}
+	if d.Reach, err = a.jobReach(ctx, customerID, &d.JobCard, latLngOf(lat, lng)); err != nil {
 		return nil, err
 	}
 	c, err := a.channelCountry(ctx, country)
@@ -1813,7 +1905,11 @@ func (a *App) jobOf(ctx context.Context, id, customerID int64, lat, lng *float64
 		var ref MyApplicationRef
 		err := a.DB.QueryRow(ctx, `SELECT x.id, x.status, coalesce(t.id, 0) FROM hire_applications x LEFT JOIN deal_threads t ON t.application_id = x.id
 			WHERE x.post_id=$1 AND x.customer_id=$2`, id, customerID).Scan(&ref.ID, &ref.Status, &ref.Thread)
-		if err == nil {
+		if err == nil && ref.Status == "asking" {
+			if d.Asked, err = jobAskedOf(ctx, a.DB, ref.ID); err != nil {
+				return nil, err
+			}
+		} else if err == nil {
 			d.Applied = &ref
 		} else if !isNoRows(err) {
 			return nil, err
@@ -1932,7 +2028,7 @@ func (a *App) postedJob(ctx context.Context, p Poster, id int64) (*StoreJob, err
 		`+jobFromSQL+`WHERE j.id=$1 AND j.`+p.jobCol()+`=$2 AND j.status <> 'deleted'`, id, p.id()).
 		Scan(&j.ID, &j.branchID, &j.brandID, &j.Category, &j.Title, &j.Kind, &j.Headcount, &j.PayMin, &j.PayMax, &j.PayUnit, &j.Currency, &j.PayNote,
 			&j.Perks, &langs, &j.Experience, &j.Permit, &j.At, &j.Phase, &j.Status, &j.lat, &j.lng, &j.Store.Name, &j.Store.Address, &j.Store.District,
-			&j.Store.City, &gig, &j.GigHours, &j.Poster, &j.customerID, &j.LiveIn,
+			&j.Store.City, &gig, &j.GigHours, &j.Poster, &j.customerID, &j.LiveIn, &j.country,
 			&shifts, &j.HoursNote, &j.DaysWeek, &j.HoursWeek, &j.Body, &j.Lang, &photos, &j.Expires, &gig, &j.GigHours,
 			&j.Held, &j.Flags, &j.Views, &j.Applies, &j.Waiting, &j.Created, &reminded)
 	if isNoRows(err) {
@@ -1998,7 +2094,7 @@ func (a *App) appealDays(ctx context.Context) int {
 func (a *App) HireBadge(ctx context.Context, branchID int64) (int, error) {
 	var n int
 	err := a.DB.QueryRow(ctx, `SELECT count(*) FROM hire_applications x JOIN branches b ON b.id = x.branch_id
-		WHERE x.branch_id=$1 AND x.status='new' AND x.created_at > coalesce(b.hire_seen_at, '-infinity')`, branchID).Scan(&n)
+		WHERE x.branch_id=$1 AND x.status IN ('new', 'asking') AND x.created_at > coalesce(b.hire_seen_at, '-infinity')`, branchID).Scan(&n)
 	return n, err
 }
 

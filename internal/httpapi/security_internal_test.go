@@ -194,6 +194,9 @@ func TestNginxLogMasksTokens(t *testing.T) {
 		"/api/v1/chat-images/SECRET":            "/api/v1/chat-images/-",
 		"/th/merchant/orders?token=x":           "/th/merchant/orders",
 		"/thailand/o/x":                         "/thailand/o/x",
+		"/api/v1/telegram/HOOKKEY":              "/api/v1/telegram/-",
+		"/api/v1/tg-files/SECRET/small":         "/api/v1/tg-files/-/small",
+		"/th/tg/link/CODE":                      "/th/tg/link/-",
 	} {
 		if got := logged(uri); got != want {
 			t.Errorf("%s is logged as %s, want %s", uri, got, want)

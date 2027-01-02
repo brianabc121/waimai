@@ -20,7 +20,10 @@ import (
 //   - only while the two are in a group together, until the other answered:
 //     after that the two talk on wherever they are;
 //   - DMFirst messages at most before the other answers;
-//   - “允许群友私聊我” in the privacy settings, on unless turned off;
+//   - “谁能主动私聊我” in the privacy settings: group mates and contacts,
+//     contacts only, or nobody (docs/CONTACTS_DESIGN.md §6);
+//   - what someone who is no contact wrote waits under 陌生消息 until it is
+//     taken, and until then only words can be sent (strangers.go);
 //   - blocking a person (the same block as everywhere) stops it both ways;
 //   - a new account starts DMNewDay new conversations a day;
 //   - the community's mute holds here too;
@@ -32,7 +35,7 @@ import (
 //
 // Two who follow each other may write the same way, in a group together or
 // not (docs/FOLLOW_DESIGN.md GS13, Q13): every rule above holds for them,
-// "允许群友私聊我" too.
+// “谁能主动私聊我” too.
 
 var (
 	errDMNoGroup = Err(http.StatusForbidden, "DM_NO_GROUP", "you two are not in a group together now")
@@ -54,7 +57,7 @@ type dmState struct {
 	// group: a group the two are in now (one customers made before a store's,
 	// the newest first), 0 for none
 	group int64
-	// ok: the other takes private messages from group mates
+	// ok: the other takes private messages from this one (谁能主动私聊我)
 	ok bool
 	// gone: the other's account is closed
 	gone bool
@@ -83,10 +86,10 @@ func dmStateOf(ctx context.Context, q Querier, me, other int64) (dmState, error)
 				JOIN chat_group_members b ON b.group_id = a.group_id AND b.customer_id = $2 AND b.left_at IS NULL
 				JOIN chat_groups g ON g.id = a.group_id AND g.status = 'active'
 			WHERE a.customer_id = $1 AND a.left_at IS NULL AND (a.meetup_until IS NOT NULL OR b.meetup_until IS NOT NULL)),
-			coalesce((SELECT p.dm_ok FROM community_profiles p WHERE p.customer_id = $2), true),
+			CASE coalesce((SELECT p.dm_who FROM community_profiles p WHERE p.customer_id = $2), 'mates')
+				WHEN 'mates' THEN true WHEN 'contacts' THEN `+contactSQL("$2", "$1")+` ELSE false END,
 			coalesce((SELECT c.closed_at IS NOT NULL FROM customers c WHERE c.id = $2), true),
-			EXISTS (SELECT 1 FROM customer_follows x JOIN customer_follows y ON y.follower_id = x.target_id AND y.target_id = x.follower_id
-				WHERE x.follower_id = $1 AND x.target_id = $2 AND NOT x.by_ops AND NOT y.by_ops)`, me, other).Scan(&s.group, &s.pre, &s.ok, &s.gone, &s.mutual)
+			`+mutualSQL("$1", "$2"), me, other).Scan(&s.group, &s.pre, &s.ok, &s.gone, &s.mutual)
 	s.pre = s.pre && !s.together()
 	return s, err
 }
@@ -168,8 +171,11 @@ func (a *App) StartDM(ctx context.Context, customerID int64, handle string) (*St
 			customerID, other).Scan(&out.ID)
 		if err == nil {
 			// opened again with nothing said yet: not swept while they write
-			// (review d70f746 B48-17)
-			_, err = tx.Exec(ctx, `UPDATE deal_threads SET delete_at = now() + interval '1 day' WHERE id=$1 AND last_sender = ''`, out.ID)
+			// (review d70f746 B48-17). The one it was opened for reaches out
+			// too: what the other writes is no stranger's (strangers.go)
+			_, err = tx.Exec(ctx, `UPDATE deal_threads SET delete_at = now() + interval '1 day',
+				other_accepted_at = CASE WHEN seller_id = $2 THEN coalesce(other_accepted_at, now()) ELSE other_accepted_at END
+				WHERE id=$1 AND last_sender = ''`, out.ID, customerID)
 			return err
 		}
 		if !isNoRows(err) {
@@ -403,6 +409,15 @@ type DMView struct {
 	// Mutual: the two follow each other (what the page says of how they
 	// came to write, where no group is told)
 	Mutual bool `json:"mutual,omitempty"`
+	// Contact: the other among the reader's contacts, and the name the
+	// reader gave them (contacts.go)
+	Contact *PersonContact `json:"contact"`
+	// Stranger: what the reader sees of who wrote before taking the chat;
+	// nil once it is taken, or the other is a contact (strangers.go)
+	Stranger *StrangerAbout `json:"stranger,omitempty"`
+	// TextOnly: the other has not taken the chat yet, so no pictures and
+	// videos go, and whether they read is not told
+	TextOnly bool `json:"text_only,omitempty"`
 }
 
 // DMOf is a private chat as one of the two reads it.
@@ -422,6 +437,9 @@ func (a *App) DMOf(ctx context.Context, customerID, threadID, before int64) (*DM
 		return nil, err
 	}
 	out.Other = faces[other]
+	if err := a.dressPayAsks(ctx, customerID, dv.Messages); err != nil {
+		return nil, err
+	}
 	// where the two met: told while the reader is still in that group
 	if err := a.DB.QueryRow(ctx, `SELECT g.name, g.kind FROM deal_threads t JOIN chat_groups g ON g.id = t.group_id
 		JOIN chat_group_members m ON m.group_id = g.id AND m.customer_id = $2 AND m.left_at IS NULL WHERE t.id=$1`, t.ID, customerID).
@@ -438,6 +456,21 @@ func (a *App) DMOf(ctx context.Context, customerID, threadID, before int64) (*DM
 		return nil, err
 	}
 	out.Mutual = st.mutual
+	if out.Contact, err = personContact(ctx, a.DB, customerID, other); err != nil {
+		return nil, err
+	}
+	waits, err := dmWaits(ctx, a.DB, t)
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case waits && customerID == t.SellerID && out.Other.Handle != "":
+		if out.Stranger, err = a.strangerAbout(ctx, customerID, other, out.Other.Handle); err != nil {
+			return nil, err
+		}
+	case waits && customerID == t.CustomerID:
+		out.TextOnly, out.ReadID, out.Presence = true, 0, nil
+	}
 	mine, theirs, err := dmCounts(ctx, a.DB, t, customerID)
 	if err != nil {
 		return nil, err
@@ -478,18 +511,28 @@ type DMRow struct {
 	LastAt     time.Time `json:"last_at"`
 	Unread     int       `json:"unread"`
 	Blocked    bool      `json:"blocked"`
-	blockedMe  bool
-	otherID    int64
+	// Remark is the name the reader gave the other (contacts.go)
+	Remark    string `json:"remark,omitempty"`
+	blockedMe bool
+	// waits: the other has not taken the chat, and is not shown as here
+	waits   bool
+	otherID int64
 }
 
 // MyDMs are a customer's private chats someone wrote in, newest first; or
-// only these.
+// only these. What strangers wrote is not among them (strangers.go).
 func (a *App) MyDMs(ctx context.Context, customerID int64, only ...int64) ([]*DMRow, error) {
+	return a.dmRows(ctx, customerID, `t.kind = 'member' AND (t.customer_id = $1 OR t.seller_id = $1) AND t.last_sender <> '' AND NOT `+dmStranger, 200, only...)
+}
+
+// dmRows are the private chats (t) of customer $1 a condition names, newest first.
+func (a *App) dmRows(ctx context.Context, customerID int64, where string, most int, only ...int64) ([]*DMRow, error) {
 	rows, err := a.DB.Query(ctx, `SELECT t.id, t.customer_id, t.seller_id, t.last_text, t.last_sender, t.last_at, t.customer_unread, t.other_unread, t.last_sealed,
+			t.customer_id = $1 AND `+dmWaiting+`, `+remarkSQL("$1", "CASE WHEN t.customer_id = $1 THEN t.seller_id ELSE t.customer_id END")+`,
 			EXISTS (SELECT 1 FROM customer_blocks k WHERE k.customer_id = $1 AND k.blocked_id = CASE WHEN t.customer_id = $1 THEN t.seller_id ELSE t.customer_id END),
 			EXISTS (SELECT 1 FROM customer_blocks k WHERE k.blocked_id = $1 AND k.customer_id = CASE WHEN t.customer_id = $1 THEN t.seller_id ELSE t.customer_id END)
-		FROM deal_threads t WHERE t.kind = 'member' AND (t.customer_id = $1 OR t.seller_id = $1) AND t.last_sender <> ''`+onlyThese("t.id", 2)+`
-		ORDER BY t.last_at DESC LIMIT 200`, customerID, only)
+		FROM deal_threads t WHERE `+where+onlyThese("t.id", 2)+`
+		ORDER BY t.last_at DESC LIMIT $3`, customerID, only, most)
 	if err != nil {
 		return nil, err
 	}
@@ -498,7 +541,7 @@ func (a *App) MyDMs(ctx context.Context, customerID int64, only ...int64) ([]*DM
 		var first, second int64
 		var cu, ou int
 		var sealed []byte
-		if err := r.Scan(&d.ID, &first, &second, &d.LastText, &d.LastSender, &d.LastAt, &cu, &ou, &sealed, &d.Blocked, &d.blockedMe); err != nil {
+		if err := r.Scan(&d.ID, &first, &second, &d.LastText, &d.LastSender, &d.LastAt, &cu, &ou, &sealed, &d.waits, &d.Remark, &d.Blocked, &d.blockedMe); err != nil {
 			return nil, err
 		}
 		d.LastText = a.lastWords(ctx, "deal_threads", d.ID, d.LastText, sealed)
@@ -533,7 +576,7 @@ func (a *App) MyDMs(ctx context.Context, customerID int64, only ...int64) ([]*DM
 type PersonDM struct {
 	// Can: the reader may write now (or go on with the chat they have)
 	Can bool `json:"can"`
-	// Why not: off (they take no private messages from group mates),
+	// Why not: off (they take no private messages, or none from the reader),
 	// meetup_pre (in an event's group only, one of the two not signed up)
 	Why string `json:"why,omitempty"`
 }
@@ -583,10 +626,29 @@ func (a *App) runMemberAlert(ctx context.Context, t *dealThread, j dealAlertJob)
 	if to == 0 || blocked || unread == 0 {
 		return nil
 	}
+	if to == t.SellerID {
+		// a stranger's message is told of once a day, with the others
+		// (strangers.go)
+		if waits, err := dmWaits(ctx, a.DB, t); err != nil || waits {
+			return err
+		}
+	}
 	faces, err := customerFaces(ctx, a.DB, []int64{from})
 	if err != nil {
 		return err
 	}
-	return a.pushConv(ctx, to, InboxDM, t.ID, PushMessage{TitleKey: "sys.push.dm.wrote", Body: faces[from].Name, Tag: fmt.Sprintf("deal-%d", t.ID),
+	c, err := personContact(ctx, a.DB, to, from)
+	if err != nil {
+		return err
+	}
+	name := faces[from].Name
+	if c.Remark != "" {
+		name = c.Remark
+	}
+	title, args := "sys.push.dm.wrote", []string(nil)
+	if j.Key != "" {
+		title, args = "sys.push.dm."+j.Key, []string{"name", name}
+	}
+	return a.pushConv(ctx, to, InboxDM, t.ID, PushMessage{TitleKey: title, Args: args, Body: name, Tag: fmt.Sprintf("deal-%d", t.ID),
 		URL: fmt.Sprintf("/me/chats/%d", t.ID)})
 }

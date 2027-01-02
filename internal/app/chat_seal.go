@@ -231,11 +231,14 @@ var chatSealedPlaces = []sealedPlace{
 	{table: "chat_group_messages", col: "sealed", idCol: "id"},
 	{table: "deal_messages", col: "sealed", idCol: "id"},
 	{table: "deal_messages", col: "data_sealed", idCol: "id", beside: true},
+	{table: "telegram_messages", col: "sealed", idCol: "id", tr: true},
+	{table: "telegram_messages", col: "data_sealed", idCol: "id", beside: true},
 	{table: "hire_applications", col: "interview_sealed", idCol: "id", beside: true},
 	{table: "chat_threads", col: "last_sealed", idCol: "id", preview: true},
 	{table: "support_threads", col: "last_sealed", idCol: "id", preview: true},
 	{table: "rider_threads", col: "last_sealed", idCol: "order_id", preview: true},
 	{table: "deal_threads", col: "last_sealed", idCol: "id", preview: true},
+	{table: "telegram_chats", col: "last_sealed", idCol: "id", preview: true},
 	{table: "chat_groups", col: "last_sealed", idCol: "id", preview: true},
 }
 
@@ -313,6 +316,9 @@ func (a *App) clearRecalled(ctx context.Context) error {
 		}
 		if p.table == "deal_messages" {
 			set += `, data='{}', data_sealed=NULL`
+		}
+		if p.table == "telegram_messages" {
+			set += `, data_sealed=NULL`
 		}
 		if _, err := a.DB.Exec(ctx, `UPDATE `+p.table+` SET `+set+`
 			WHERE recalled_at < now() - make_interval(days => $1) AND (sealed IS NOT NULL OR body <> '')`, recallKeepDays); err != nil {

@@ -1,7 +1,8 @@
 // 求职招聘 (docs/SECONDHAND_JOBS_DESIGN.md §7): what the channel's pages
 // read and send, the conversation of an application, and the texts of the
 // customer's pages. The store's side is in hiring.ts.
-import { ref } from 'vue'
+import { reactive, ref, watch } from 'vue'
+import { customer } from './customer'
 import type { Presence } from './presence'
 import { ApiError, get, newKey, post, put } from './api'
 import { brandName, statusName } from './im/rowTalk' // and its words: the lines of the inbox
@@ -12,6 +13,7 @@ import { dayRuns, presetOf, startsNow } from './seekerCard'
 import { langName } from './langNames'
 export { langName }
 import { metresText } from './metres'
+import { chipsOf, dateRuns, gigHours, gigTotal, type Chip, type ChipTone, type JobFit, type JobReach } from './jobFit'
 import './plazaNav' // the channel's name
 
 export interface JobLang { code: string; level: 'speak' | 'fluent' }
@@ -25,6 +27,10 @@ export interface JobStore {
   // a person posting for their home or a one-off job (docs/OPEN_HIRING_DESIGN.md §8):
   // "个人发布 · 手机号已验证 · 在平台 1 年 · 招过 1 次人"; district: the area of the place of work
   person?: boolean
+  // how many days ago they last had their messages open, 0 today, 31 that long
+  // or longer, left out when not known; within how many hours they mostly
+  // answer, left out when slower or too few to say (docs/JOBS_RESEARCH_DESIGN.md §3)
+  came_days?: number; answer_h?: number
 }
 // a one-off job's day (§6.2)
 export interface GigDate { date: string; start: string; end: string }
@@ -38,17 +44,38 @@ export interface JobCard {
   poster?: string; live_in?: boolean
   // an ad (广告 ⓘ, docs/LISTING_ADS_DESIGN.md TG69): a store's plan or the person's 推一推
   ad?: ListingAd
+  // what matches the reader's job card, and whether they keep the job (docs/JOBS_RESEARCH_DESIGN.md §3)
+  fit?: JobFit; fav?: boolean
 }
 export interface JobDetail extends JobCard {
   shifts: JobShift[]; hours_note?: string; days_week?: number; hours_week?: number; body: string; lang: string
   photos: PostMedia[]; expires_at: string; applied?: { id: number; status: string; thread_id: number }
   has_card: boolean; apply_age: number
+  // how far it is for a reader with a job card
+  reach?: JobReach
+  // what they asked without applying (先问一句)
+  asked?: JobAsked
 }
+export const JOB_ASKS = ['open', 'start', 'live'] as const
+export type JobAskQ = typeof JOB_ASKS[number]
+export interface JobAsked { id: number; thread_id: number; qs: string[]; answered: boolean }
 export interface JobPage { jobs: JobCard[]; more: boolean; on: boolean; cats: string[]
   // where the next page starts: an ad from further down makes a page longer (TG66)
   next?: number
   // the industries with jobs where the page looks, the most first (§5.2)
-  inds?: { code: string; n: number }[] }
+  inds?: JobInd[]
+  // how many one-off jobs are in the calendar
+  gigs?: number
+  // the order the list is in ("fit" without a card is "near"), and how many
+  // match all of the reader's card, and all but one thing
+  sort?: string; fits?: { all: number; near: number } }
+export interface JobInd { code: string; n: number }
+// a store on the map with its jobs, or a person's job in a circle (internal/app/hire_map.go)
+export interface JobPin {
+  lat: number; lng: number; n: number; ids: number[]; title: string
+  pay_min: number; pay_max: number; pay_unit: string; currency: string; fit?: boolean; area_m?: number
+}
+export interface JobMapOut { pins: JobPin[]; jobs: number; cut?: boolean }
 // the industries and their kinds of job (docs/OPEN_HIRING_DESIGN.md §5.1):
 // who may post each (a merchant, a person), whether each job of it waits for
 // the platform; names: what the platform calls it ({zh, en})
@@ -63,6 +90,8 @@ export interface SeekerCard {
   name: string; wants: string[]; kinds: string[]; days: number[]; parts: string[]; start_on: string
   area: string; lat?: number; lng?: number; langs: JobLang[]; experience: SeekerExp[]; intro: string
   age_ok: boolean; updated_at?: string
+  // told of new jobs that match all of it
+  alerts?: boolean
 }
 // place: a person's interview is at the place of work, a place to meet or
 // a public place (docs/OPEN_HIRING_DESIGN.md §8); name: the place's name
@@ -90,7 +119,9 @@ export interface MyApplication {
   id: number; status: string; job: JobCard; thread_id: number; unread: number; last_text: string; last_at: string
   interview?: Interview; at: string; phone_sent: boolean; note?: string
 }
-export interface MyApplicationView extends MyApplication { card: SeekerCard | null; deal: DealView | null }
+export interface MyApplicationView extends MyApplication { card: SeekerCard | null; deal: DealView | null; ask?: JobAsked }
+// sent, and not taken back: one who only asked has not applied
+export const hasApplied = (status: string) => status !== 'withdrawn' && status !== 'asking'
 export interface ApplyIn { card: SeekerCard; age_ok: boolean; permit_ok: boolean; share_phone: boolean; note: string }
 
 // the kinds of job the platform seeds (hire_categories); the platform can turn some off
@@ -114,7 +145,9 @@ export interface JobAsk { lat?: number; lng?: number; cat?: string; ind?: string
   // the plaza's city (docs/PLAZA_RADIUS_DESIGN.md §6.5); far: past its circle
   plaza?: number; far?: 1
   // ads by 附近 in the city (docs/LISTING_ADS_DESIGN.md TG63), and the ads of the pages before (TG67)
-  ads?: 1; seen?: string }
+  ads?: 1; seen?: string
+  // a part of the map: south, west, north, east
+  box?: string }
 function query(a: Record<string, unknown>): string {
   const p = new URLSearchParams()
   for (const [k, v] of Object.entries(a)) {
@@ -126,6 +159,12 @@ function query(a: Record<string, unknown>): string {
 }
 export const jobs = (a: JobAsk) => get<JobPage>('/jobs' + query({ ...a }))
 export const jobDetail = (id: number, lat?: number, lng?: number) => get<JobDetail>(`/jobs/${id}` + query({ lat, lng }))
+// what is out on the map, in the city or in the part of it shown (box)
+export const jobMap = (a: JobAsk) => get<JobMapOut>('/jobs/map' + query({ ...a }))
+// the one-off jobs with a day to come; today: the date where they are
+export const jobGigs = (a: JobAsk) => get<{ today: string; jobs: JobCard[] }>('/jobs/gigs' + query({ ...a }))
+// the cards of a pin's jobs
+export const jobCards = (ids: number[], lat?: number, lng?: number) => get<{ jobs: JobCard[] }>('/jobs/cards' + query({ ids, lat, lng })).then(r => r.jobs)
 // merchant: what the page of a merchant who only hires says of it (§4.3); null for a store that sells
 export interface HireMerchant { days: number; hires: number; industry: string; jobs: number }
 export const storeJobs = (slug: string) => get<{ jobs: JobCard[]; merchant: HireMerchant | null }>(`/stores/${encodeURIComponent(slug)}/jobs`)
@@ -153,6 +192,18 @@ export async function mySeekerCard() {
   if (r.tree) hireTree.value = r.tree
   return r
 }
+// told of new jobs that match all of one's card, in a city of the plaza
+export const setJobAlerts = (on: boolean, plaza: number) => put<{ on: boolean }>('/customer/seeker-card/alerts', { on, plaza }).then(r => r.on)
+// ♡: the jobs one keeps. favs holds what was tapped on any page, over what
+// the lists had when they were read
+const favs = reactive(new Map<number, boolean>())
+watch(() => customer.phone, () => favs.clear()) // someone else's now
+export const isKept = (j: JobCard) => favs.get(j.id) ?? !!j.fav
+export async function favJob(j: JobCard, on: boolean) {
+  await put(`/customer/jobs/${j.id}/fav`, { on })
+  favs.set(j.id, on)
+}
+export const jobFavs = () => get<{ jobs: JobCard[] }>('/customer/job-favs').then(r => r.jobs)
 // create: the first card, from the three quick steps; it never writes over
 // one made meanwhile (CARD_EXISTS, review 2e50bcc M11)
 export const saveSeekerCard = (c: SeekerCard, create = false) => put<{ card: SeekerCard }>('/customer/seeker-card' + (create ? '?create=1' : ''), c)
@@ -160,6 +211,7 @@ export const saveSeekerCard = (c: SeekerCard, create = false) => put<{ card: See
 // card page and back (review 2e50bcc L02): gone once sent or closed
 export interface ApplyDraft { age: boolean; permit: boolean; phone: boolean; note: string; key: string }
 export const applyDrafts = new Map<number, ApplyDraft>()
+export const askJob = (id: number, q: JobAskQ, key = newKey()) => post<{ id: number; thread_id: number }>(`/customer/jobs/${id}/ask`, { q }, { 'Idempotency-Key': key })
 export const applyJob = (id: number, a: ApplyIn, key = newKey()) => post<{ id: number; thread_id: number }>(`/customer/jobs/${id}/apply`, a, { 'Idempotency-Key': key })
 export const myApplications = () => get<{ applications: MyApplication[] }>('/customer/job-applications')
 const mine = (id: number) => `/customer/job-applications/${id}`
@@ -265,11 +317,11 @@ export const indIcon = (i: string) => IND_ICONS[indIconOf(i)] ?? PLAIN_ICON
 
 // payText: "₱700–850/天"
 export function payText(j: { pay_min: number; pay_max: number; pay_unit: string; currency: string }): string {
-  const lo = money(j.pay_min, j.currency)
-  if (j.pay_max <= j.pay_min) return lo + t('jb.per.' + j.pay_unit)
-  const hi = money(j.pay_max, j.currency).replace(/^[^\d]+/, '')
-  return `${lo}–${hi}${t('jb.per.' + j.pay_unit)}`
+  return payRange(j.pay_min, j.pay_max, j.currency) + t('jb.per.' + j.pay_unit)
 }
+// payRange: "₱3,600–4,400"
+export const payRange = (min: number, max: number, currency: string) =>
+  money(min, currency) + (max > min ? '–' + money(max, currency).replace(/^[^\d]+/, '') : '')
 
 // gigText: a one-off job's days, "12月6日 9:00–13:00" or "12月10日–14日 · 5 天"
 export function gigText(dates: GigDate[] | undefined): string {
@@ -278,21 +330,81 @@ export function gigText(dates: GigDate[] | undefined): string {
   return t('jb.gig_days', { from: dayShort(dates[0].date), to: dayShort(dates[dates.length - 1].date), n: dates.length })
 }
 
-// tagsOf: the line of tags of a job card; meals and housing stand out
-export function tagsOf(j: JobCard): { text: string; hot?: boolean; gig?: boolean }[] {
+// spanOf: from one day to another, "1月9日–17日": the month once
+function spanOf(a: string, b: string): string {
+  const from = dayShort(a)
+  if (a === b) return from
+  const fmt = new Intl.DateTimeFormat(intlTag(), { month: 'short', day: 'numeric' }) as Intl.DateTimeFormat & { formatRange?(a: Date, b: Date): string } // newer than our TypeScript lib
+  // Intl's own range is "1/9 – 1/17" in Chinese
+  return /^\d+月/.test(from) ? `${from}–${a.slice(0, 7) === b.slice(0, 7) ? dayShort(b).replace(/^\d+月/, '') : dayShort(b)}`
+    : (fmt.formatRange?.(new Date(a + 'T12:00:00'), new Date(b + 'T12:00:00')) ?? `${from}–${dayShort(b)}`)
+}
+// gigShort: the days of a one-off job in a few words, "1月9日–17日 · 4 天"
+function gigShort(dates: GigDate[] | undefined): string {
+  if (!dates || dates.length < 2) return gigText(dates)
+  return `${spanOf(dates[0].date, dates[dates.length - 1].date)} · ${t('jb.days', { n: dates.length })}`
+}
+// gigWhen: in the calendar, "09:00–17:00 · 1月9日–10日、1月16日–17日", "09:00–13:00 · 约 4 小时"
+export function gigWhen(j: JobCard): string {
+  const dates = j.gig_dates ?? []
+  const times = [...new Set(dates.map(d => `${d.start}–${d.end}`))]
+  const days = dates.length === 1 ? t('jb.gig_hours', { n: j.gig_hours || gigHours(dates[0]) })
+    : dateRuns(dates.map(d => d.date)).map(([a, b]) => spanOf(a, b)).join(t('jb.sc.sep'))
+  return [times.slice(0, 2).join(' / '), days].filter(Boolean).join(' · ')
+}
+// gigSum: what a one-off job of several days comes to, "4 天一共 ₱3,600–4,400";
+// not paid by the day, only how long it is: "做 3 天"
+export function gigSum(j: JobCard): string {
+  const n = j.kind === 'gig' ? j.gig_dates?.length ?? 0 : 0, sum = gigTotal(j)
+  return sum ? t('jb.sum', { n, pay: payRange(sum.min, sum.max, j.currency) }) : n > 1 ? t('jb.do_days', { n }) : ''
+}
+
+// jobChips: the marks of a job's card in words (jobFit.ts chipsOf)
+export function jobChips(j: JobCard): { text: string; tone: ChipTone }[] {
+  const say = (c: Chip): string => {
+    switch (c.k) {
+      case 'cat': return catName(c.v!)
+      case 'kind': return c.v === 'gig' ? t('jb.gig_short') : kindName(c.v!)
+      case 'part': return t('jb.part.' + c.v)
+      // how many days stands beside the pay
+      case 'dates': return j.gig_dates!.length > 1 ? spanOf(j.gig_dates![0].date, j.gig_dates![j.gig_dates!.length - 1].date) : gigText(j.gig_dates)
+      case 'langs': return j.langs.slice(0, 2).map(l => langName(l.code)).join('/')
+      case 'time': return t('jb.fit.time')
+      case 'perk': return perkName(c.v!)
+      case 'live_in': return t('jb.p.live_in')
+      case 'exp': return t('jb.exp.' + c.v)
+    }
+  }
+  return chipsOf(j).map(c => ({ text: say(c), tone: c.tone }))
+}
+
+// cameText: how lately who hires had their messages open; '' when not known
+export function cameText(s: JobStore): string {
+  const d = s.came_days
+  return d === undefined ? '' : d === 0 ? t('jb.came.today') : d === 1 ? t('jb.came.yesterday') : d > 30 ? t('jb.came.long') : t('jb.came.days', { n: d })
+}
+// answering within half a working day is "回复快" on a card
+export const answersFast = (s: JobStore) => !!s.answer_h && s.answer_h <= 4
+// answerText: "一般 2 小时内回", "一般 2 天内回"
+export const answerText = (s: JobStore) => !s.answer_h ? '' : s.answer_h <= 24 ? t('jb.ans.h', { n: s.answer_h }) : t('jb.ans.d', { n: Math.ceil(s.answer_h / 24) })
+
+// tagsOf: the line of tags of a job card; meals and housing stand out.
+// short: beside the pay on the card of a list, where a job that asks for no
+// experience does not say so (docs/JOBS_PAGE_DESIGN.md §3)
+export function tagsOf(j: JobCard, short = false): { text: string; hot?: boolean; gig?: boolean }[] {
   if (j.kind === 'gig') {
-    const out: { text: string; hot?: boolean; gig?: boolean }[] = [{ text: kindName(j.kind), gig: true }]
-    const days = gigText(j.gig_dates)
+    const out: { text: string; hot?: boolean; gig?: boolean }[] = [{ text: short ? t('jb.gig_short') : kindName(j.kind), gig: true }]
+    const days = short ? gigShort(j.gig_dates) : gigText(j.gig_dates)
     if (days) out.push({ text: days, gig: true })
-    if (j.gig_hours) out.push({ text: t('jb.gig_hours', { n: j.gig_hours }) })
+    if (j.gig_hours && !short) out.push({ text: t('jb.gig_hours', { n: j.gig_hours }) })
     for (const p of j.perks) if (p === 'meals' || p === 'housing') out.push({ text: perkName(p), hot: true })
     return out
   }
   const out: { text: string; hot?: boolean; gig?: boolean }[] = [{ text: kindName(j.kind) }]
   if (j.live_in) out.push({ text: t('jb.p.live_in'), hot: true })
   for (const p of j.perks) if (p === 'meals' || p === 'housing') out.push({ text: perkName(p), hot: true })
-  if (j.langs.length) out.push({ text: j.langs.slice(0, 2).map(l => langName(l.code)).join(' / ') })
-  out.push({ text: t('jb.exp.' + j.experience) })
+  if (j.langs.length) out.push({ text: j.langs.slice(0, 2).map(l => langName(l.code)).join(short ? '/' : ' / ') })
+  if (!short || j.experience !== 'any') out.push({ text: t('jb.exp.' + j.experience) })
   return out
 }
 
@@ -318,16 +430,27 @@ export const personArea = (s: JobStore) => {
   const area = s.district && s.city && s.district.toLowerCase().includes(s.city.toLowerCase()) ? s.district : [s.district, s.city].filter(Boolean).join(', ')
   return t('jb.p.area', { area })
 }
+// workPlace: where a store's job is, with the city when the address does not name it
+export function workPlace(s: JobStore): string {
+  const a = s.address || s.district || ''
+  if (!a) return s.city ?? ''
+  return s.city && !a.toLowerCase().includes(s.city.toLowerCase()) ? `${a}, ${s.city}` : a
+}
 export const countText = (n: number) => new Intl.NumberFormat(intlTag(), { notation: n >= 10000 ? 'compact' : 'standard', maximumFractionDigits: 1 }).format(n)
 export const distText = (m?: number) => m === undefined ? '' : metresText(m)
 
+const daysAgo = (iso: string, now: Date) => Math.round((new Date(now.toDateString()).getTime() - new Date(new Date(iso).toDateString()).getTime()) / 86400000)
 // dayAgo: "今天", "昨天", "3 天前"
 export function dayAgo(iso: string, now = new Date()): string {
-  const d = new Date(iso)
-  const days = Math.round((new Date(now.toDateString()).getTime() - new Date(d.toDateString()).getTime()) / 86400000)
+  const days = daysAgo(iso, now)
   if (days <= 0) return t('jb.today')
   if (days === 1) return t('jb.yesterday')
   return t('jb.days_ago', { n: days })
+}
+// postedAgo: "今天发布", "3 天前发布"
+export function postedAgo(iso: string, now = new Date()): string {
+  const days = daysAgo(iso, now)
+  return days <= 0 ? t('jb.posted_today') : days === 1 ? t('jb.posted_yesterday') : t('jb.posted_days', { n: days })
 }
 export const timeText = (iso: string) => new Date(iso).toLocaleString(intlTag(), { month: 'short', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit' })
 
@@ -350,6 +473,9 @@ export function jobError(e: unknown): string {
     case 'AGE_NEEDED': return t('jb.e.age', { n: d.age ?? 18 })
     case 'PERMIT_OK_NEEDED': return t('jb.e.permit')
     case 'APPLIED': return t('jb.e.applied')
+    case 'ASKED': return t('jb.e.asked')
+    case 'ASK_WAIT': return t('jb.e.ask_wait')
+    case 'ONLY_ASKED': return t('jb.e.only_asked')
     case 'JOB_CLOSED': case 'JOB_EXPIRED': return t('jb.e.closed')
     case 'JOB_NOT_FOUND': case 'APPLICATION_NOT_FOUND': case 'NOT_FOUND': return t('jb.e.gone')
     case 'JOBS_OFF': return t('jb.e.off')
@@ -362,6 +488,7 @@ export function jobError(e: unknown): string {
     case 'GIG_DATES': return t('jb.e.gig_dates')
     case 'CATEGORY_NOT_MERCHANT': return t('jb.e.cat_person')
     case 'OWN_JOB': return t('jb.e.own_job')
+    case 'JOB_FAVS_FULL': return t('jb.e.favs_full', { n: d.limit ?? 0 })
   }
   return e.message
 }
@@ -381,13 +508,15 @@ extend({
   'jb.f.perks': ['福利', 'Perks'], 'jb.f.lang': ['我会的语言', 'A language I speak'], 'jb.f.km': ['距离', 'Distance'],
   'jb.f.show': ['看职位', 'Show jobs'],
   'jb.f.ind': ['行业', 'Industry'], 'jb.f.cat': ['岗位', 'Role'], 'jb.f.more': ['更多条件', 'More filters'],
-  'jb.card_prompt': ['填好求职名片', 'Fill in your job card'], 'jb.card_prompt_sub': ['投递只要点一下，手机号默认不给店家', 'Apply with one tap; your phone stays private unless you share it'],
+  'jb.inds_more': ['更多', 'More'],
   'jb.card_go': ['去填写', 'Fill in'],
   'jb.none': ['附近暂时没有职位', 'No jobs here yet'], 'jb.none_filtered': ['没有符合条件的职位', 'No jobs match'],
   'jb.end_near': ['附近 {km} km 就这些了', 'That is all within {km} km'],
   'jb.off': ['你所在的国家暂时没有开放求职招聘', 'Jobs are not open in your country yet'],
   'jb.no_loc': ['先选一个位置，才能看到附近的职位', 'Choose a place to see jobs near it'],
   'jb.cert': ['认证门店', 'Verified store'], 'jb.applied': ['已投递', 'Applied'], 'jb.full': ['已招满', 'Filled'], 'jb.closed': ['已关闭', 'Closed'],
+  'jb.gig_short': ['临时', 'One-off'], 'jb.new_short': ['新店', 'New store'],
+  'jb.posted_today': ['今天发布', 'Posted today'], 'jb.posted_yesterday': ['昨天发布', 'Posted yesterday'], 'jb.posted_days': ['{n} 天前发布', 'Posted {n} days ago'],
   'jb.today': ['今天', 'Today'], 'jb.yesterday': ['昨天', 'Yesterday'], 'jb.days_ago': ['{n} 天前', '{n} days ago'],
   'jb.new_store': ['新店 · 开业 {n} 天', 'New store · open {n} days'],
   'jb.cert_long': ['认证门店：在平台真实营业 {time}，完成 {orders} 单', 'Verified store: on the platform {time}, {orders} orders done'],
@@ -407,12 +536,14 @@ extend({
   // a job (§7.3)
   'jb.detail': ['职位详情', 'Job'], 'jb.headcount': ['招 {n} 人', 'Hiring {n}'],
   'jb.place': ['工作地点', 'Where'], 'jb.away': ['离你 {d}', '{d} from you'], 'jb.map': ['在地图上看', 'Open the map'],
-  'jb.hours': ['工作时间', 'Hours'], 'jb.days_week': ['每周 {n} 天', '{n} days a week'], 'jb.hours_week': ['每周约 {n} 小时', 'About {n} hours a week'],
-  'jb.pay': ['工资', 'Pay'], 'jb.perks': ['福利', 'Perks'], 'jb.langs': ['语言', 'Languages'], 'jb.experience': ['经验', 'Experience'],
+  'jb.hours': ['工作时间', 'Hours'], 'jb.hours_week': ['每周约 {n} 小时', 'About {n} hours a week'],
+  'jb.about_hours': ['约 {n} 小时', 'About {n} hours'],
+  'jb.also': ['这家还在招', 'Also hiring here'], 'jb.also_all': ['看全部 {n} 个', 'See all {n}'],
+  'jb.pay': ['工资', 'Pay'], 'jb.langs': ['语言', 'Languages'],
   'jb.permit': ['工作身份', 'Right to work'],
   'jb.permit.have': ['需要已有当地合法工作身份', 'You need the right to work here already'],
   'jb.permit.help': ['可以协助办理工作许可，费用店家承担', 'The store helps get a work permit and pays for it'],
-  'jb.body': ['职位描述', 'About the job'], 'jb.photos': ['照片', 'Pictures'],
+  'jb.body': ['做什么', 'About the job'], 'jb.photos': ['照片', 'Pictures'],
   'jb.promise': ['平台承诺', 'Our promise'],
   'jb.promise_text': ['工作地点就是这家店 · 店家不能向你收任何费用 · 面试在店里 · 不要交出护照和证件原件 · 遇到收费、换地点、要验证码，马上举报',
     'You work at this store · The store may not ask you for any money · Interviews are at the store · Never hand over your passport or original papers · If anyone asks for a fee, another place or a code, report it'],
@@ -642,6 +773,51 @@ extend({
   'jb.p.apply_note': ['这是个人发布的职位。平台验证过对方的手机号，没核对身份。第一次见面可以约在见面点，不要交押金和证件。',
     'This job was posted by a person. We checked their phone, not who they are. You can meet first at a meeting point; never pay a deposit or hand over papers.'],
   'jb.p.live_in': ['住家', 'Live-in'],
+  // 适合我的, 收藏, 地图, 短工日历, 对一对 (docs/JOBS_RESEARCH_DESIGN.md §3)
+  'jb.sort.fit': ['适合我的', 'For me'],
+  'jb.fit.all': ['都对得上', 'All of it matches'], 'jb.fit.near': ['差一项，也看看', 'One thing off'],
+  'jb.fit.none': ['现在没有和你的求职名片对得上的职位', 'No jobs match your job card right now'],
+  'jb.fit.end': ['差得多的没有列出来', 'Jobs further off are not listed here'], 'jb.fit.rest': ['看附近全部', 'See all nearby'],
+  'jb.fit.time': ['时间对不上', 'Hours differ'],
+  'jb.want': ['你在找：{what}', 'Looking for: {what}'], 'jb.want_none': ['还没选岗位', 'no role chosen yet'],
+  'jb.card_fit': ['填好求职名片，就看得到哪些适合你', 'Fill in your job card to see which jobs suit you'],
+  'jb.alert': ['有新的告诉我', 'Tell me of new ones'],
+  'jb.alert_on': ['有都对得上的新职位，就发消息告诉你', 'You will get a message when a new job matches your card'],
+  'jb.alert_off': ['不再提醒新职位', 'You will not be told of new jobs'],
+  'jb.fav': ['收藏', 'Save'], 'jb.faved': ['已收藏', 'Saved'], 'jb.fav_done': ['已收藏，在“我的求职”里看', 'Saved. Find it in "My jobs"'], 'jb.fav_off': ['已取消收藏', 'Removed from saved'],
+  'jb.favs': ['收藏的职位', 'Saved jobs'], 'jb.no_favs': ['点职位右上角的心，就收在这里', 'Tap the heart on a job to keep it here'],
+  'jb.e.favs_full': ['最多收藏 {n} 个，先去掉几个不用的', 'You can save up to {n} jobs: remove some first'],
+  'jb.came.today': ['今天来过', 'Here today'], 'jb.came.yesterday': ['昨天来过', 'Here yesterday'], 'jb.came.days': ['{n} 天前来过', 'Here {n} days ago'], 'jb.came.long': ['一个多月没来', 'Away for over a month'],
+  'jb.ans.fast': ['回复快', 'Replies fast'], 'jb.ans.h': ['一般 {n} 小时内回', 'Usually replies within {n} h'], 'jb.ans.d': ['一般 {n} 天内回', 'Usually replies within {n} days'],
+  'jb.sum': ['{n} 天一共 {pay}', '{pay} for {n} days'], 'jb.do_days': ['做 {n} 天', '{n} days of work'],
+  'jb.tile.hours': ['几点上班', 'Hours'], 'jb.tile.week': ['一周几天', 'Days a week'], 'jb.tile.days': ['做几天', 'How many days'], 'jb.tile.perks': ['包什么', 'What you get'], 'jb.tile.asks': ['要求', 'What they ask'],
+  'jb.unsaid': ['没写，可以问', 'Not said: ask'],
+  'jb.m.title': ['和你的求职名片对一对', 'Against your job card'], 'jb.m.n': ['{total} 项对上 {n} 项', '{n} of {total} match'], 'jb.m.time': ['时间', 'Time'],
+  'jb.m.cat.yes': ['{what}，你想做的', '{what}: you want this'], 'jb.m.cat.no': ['{what}，不在你想做的里', '{what}: not among what you want'], 'jb.m.cat.ask': ['{what}，你的名片还没选岗位', '{what}: your card names no role yet'],
+  'jb.m.kind.yes': ['{what}，你能做', '{what}: fine with you'], 'jb.m.kind.no': ['{what}，你的名片没选', '{what}: not on your card'], 'jb.m.kind.ask': ['{what}，你的名片没写', '{what}: your card does not say'],
+  'jb.m.lang.yes': ['要会{what}，你会', '{what}: you speak it'], 'jb.m.lang.no': ['要会{what}，你的名片上没有', '{what}: not on your card'], 'jb.m.lang.ask': ['要会{what}，你的名片没写语言', '{what}: your card names no languages'],
+  'jb.m.lang.none': ['不要求语言', 'No language asked for'],
+  'jb.m.time.yes': ['你能来的时间对得上', 'Fits when you can work'], 'jb.m.time.part': ['{what}，你能上', '{what}: you can'], 'jb.m.time.no_days': ['有的日子你来不了', 'Some days you cannot work'],
+  'jb.m.time.no_part': ['上班的时段你来不了', 'At hours you cannot work'], 'jb.m.time.ask': ['没写几点上班，可以问', 'No hours given: ask'],
+  'jb.m.far_card': ['离你填的地方 {d}', '{d} from the place on your card'], 'jb.m.permit': ['要有当地合法工作身份，自己确认', 'You need the right to work here: check yours'],
+  'jb.here': ['上班在这里', 'You would work here'], 'jb.way': ['怎么去', 'Directions'],
+  'jb.step.title': ['投递以后', 'After you apply'], 'jb.step.1': ['你投递', 'You apply'], 'jb.step.2': ['对方看名片', 'They read it'], 'jb.step.3': ['聊、约面试', 'Chat, interview'], 'jb.step.4': ['定下来', 'Settled'],
+  'jb.step.note': ['每走一步都发消息告诉你', 'You get a message at every step'],
+  'jb.apply_line': ['投递就是把求职名片发给对方，手机号默认不给', 'Applying sends your job card, not your phone number'], 'jb.more_act': ['更多', 'More'],
+  // 先问一句: the questions say what sys.jobs.ask.* does
+  'jb.ask': ['先问一句', 'Ask first'], 'jb.q.open': ['还招人吗？', 'Are you still hiring?'], 'jb.q.start': ['哪天能开始？', 'When could I start?'], 'jb.q.live': ['包住吗？', 'Is housing included?'],
+  'jb.ask_tip': ['不投递也能问，对方回了就能接着聊', 'Ask without applying. Once they answer, you can chat'],
+  'jb.asked_wait': ['已经问了，对方回了会告诉你', 'Asked. We will tell you when they answer'], 'jb.asked_ok': ['对方已经回你了', 'They have answered you'], 'jb.ask_chat': ['看对话', 'Open chat'],
+  'jb.asking_wait': ['对方回了，你们就能接着聊；想快一点，可以直接投递。', 'You can chat once they answer. To be quicker, apply now.'],
+  'jb.asking_ok': ['聊着合适，就把求职名片投过去。', 'If it suits you, apply with your job card.'],
+  'jb.e.asked': ['这一句已经问过了', 'You have asked this already'], 'jb.e.ask_wait': ['对方还没回，先等一等，或者直接投递', 'They have not answered yet. Wait a little, or apply'],
+  'jb.e.only_asked': ['对方只是先问一句，还没有投递', 'They only asked, and have not applied'],
+  'jb.map.show': ['地图', 'Map'], 'jb.map.list': ['列表', 'List'], 'jb.map.only': ['只看地图这一片', 'This part of the map only'],
+  'jb.map.cut': ['这一片职位太多，只画了 {n} 个，放大地图看全部', 'Too many jobs here: {n} drawn, zoom in to see them all'], 'jb.map.none': ['这一片没有职位', 'No jobs in this part'],
+  'jb.map.other': ['其他职位', 'Other jobs'], 'jb.map.circle': ['个人发的只画大概一圈', 'Posted by a person: only the area'], 'jb.map.see': ['看详情', 'See the job'],
+  'jb.map.from': ['{pay}起', 'from {pay}'], 'jb.map.prev': ['上一个', 'Previous'], 'jb.map.next': ['下一个', 'Next'],
+  'jb.cal': ['短工日历', 'Day jobs'], 'jb.cal.n': ['{n} 个', '{n}'], 'jb.cal.all': ['看所有日子', 'All days'],
+  'jb.cal.also': ['还有 {n} 个前几天开始的，这天也要人', '{n} more that began earlier also need people this day'], 'jb.cal.none': ['现在没有短工', 'No day jobs right now'],
   'jb.f.poster': ['发布人', 'Posted by'], 'jb.f.poster_merchant': ['商家', 'Businesses'], 'jb.f.poster_person': ['个人', 'People'],
   'jb.r.impersonate': ['冒充别的公司或别人', 'Pretends to be another company or person'],
   'jb.e.own_job': ['这是你自己发的职位', 'This is your own job'],

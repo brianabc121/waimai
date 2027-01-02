@@ -11,7 +11,7 @@ import { locale, pick, t } from '../../i18n'
 import { money } from '../../moneyFmt'
 import { blockPerson, canEdit, coverOf, deleteCommentOnMine, deleteMyPost, hideBrand, itemName, personPath, plazaError, topicName } from '../../plaza'
 import { avatarOf, communityError, deleteMyComment, postOthers, translatePost, when, type FeedPost, type PostComment, type PostFace } from '../../posts'
-import { overFrom } from '../../plazaOverlay'
+import { postTo } from '../../listOrder'
 import { postEvent, vPostSeen, type PostSrc } from '../../postStats'
 import { storePath } from '../../site'
 import { clock } from '../../video/plan'
@@ -34,12 +34,15 @@ import { lazyPart } from '../../lazyPart'
 const CardMessage = lazyPart(() => import('../chat/CardMessage.vue'), 'card')
 
 // src: where the post is shown, for what it brings (§5.3)
-// split: the pictures are shown beside it, large (PostPanes on a computer)
+// split: the pictures are shown over or beside it, large
+// paned: beside them on an iPad or a computer (PostPanes): who wrote it in a
+// line with "⋯" at its end, the text under it across the whole width, and no
+// likes of its own, as the bar under it has them (docs/POST_PAGE_DESIGN.md §3)
 // part: only what it says, or only who says it and what others say: under
 // and beside a wide video (docs/PLAZA_VIDEO_DESIGN.md §9, 效果图 05)
 // enter: on the page "关注" a store's post leads into the store, and says
 // when the store does not bring orders to the reader (docs/FOLLOW_DESIGN.md GS27, GS31)
-const props = defineProps<{ post: FeedPost; slug: string; detail?: boolean; split?: boolean; src?: PostSrc; part?: 'says' | 'talk'; enter?: boolean }>()
+const props = defineProps<{ post: FeedPost; slug: string; detail?: boolean; split?: boolean; paned?: boolean; src?: PostSrc; part?: 'says' | 'talk'; enter?: boolean }>()
 const emit = defineEmits<{ card: [v: CardView]; open: []; gone: [] }>()
 const router = useRouter()
 const p = computed(() => props.post)
@@ -82,10 +85,6 @@ watch(() => props.detail && props.part !== 'says' && p.value.status === 'publish
     if (id === p.value.id) others.value = list
   } catch { /* the post reads without them */ }
 }, { immediate: true })
-function otherTo(o: FeedPost) {
-  const over = overFrom(), to = { path: `/p/${o.id}`, query: { from: 'detail' } }
-  return over ? { ...to, state: { over } } : to
-}
 
 // the text: six lines, then "全文"
 const textEl = ref<HTMLElement | null>(null)
@@ -157,6 +156,10 @@ const listed = computed(() => p.value.comments.filter(c => !c.folded))
 const shown = computed(() => props.detail ? p.value.comments : listed.value.filter((c, i) => i < 3 || c.mine))
 const more = computed(() => !props.detail && p.value.comment_count > shown.value.length)
 const tops = computed(() => shown.value.filter(c => !c.parent_id && (!c.folded || openFolded.value)))
+// beside the pictures the first ten and the reader's own, until all are asked for
+const FIRST = 10
+const all = ref(false)
+const topsHere = computed(() => !props.paned || all.value ? tops.value : tops.value.filter((c, i) => i < FIRST || c.mine || answers(c).some(a => a.mine)))
 const answers = (c: PostComment) => shown.value.filter(x => x.parent_id === c.id && (!x.folded || openFolded.value))
 const foldedHere = computed(() => props.detail ? p.value.comments.filter(c => c.folded).length : p.value.folded)
 
@@ -237,7 +240,7 @@ async function remove() {
 </script>
 
 <template>
-  <article v-post-seen="[p.id, src ?? '']" class="fp" :class="{ detail, says: part === 'says' }" :data-testid="part === 'says' ? 'post-says' : 'post'" :data-id="p.id">
+  <article v-post-seen="[p.id, src ?? '']" class="fp" :class="{ detail, paned, says: part === 'says' }" :data-testid="part === 'says' ? 'post-says' : 'post'" :data-id="p.id">
     <div v-if="farNote && part !== 'says'" class="farnote mix" data-testid="post-mix">
       <b>{{ farNote.title }}</b><span>{{ farNote.text }}</span></div>
     <span v-if="part !== 'says'" class="av" :style="[p.author.color && !avatarOf(p.author) ? { background: p.author.color } : {}, lvRing(p.author.lv)]">
@@ -257,7 +260,7 @@ async function remove() {
         <small v-if="enter && p.no_delivery" class="nodeliv" data-testid="post-no-delivery">{{ t('fo.no_delivery') }}</small>
         <button v-if="(detail || enter) && p.author.slug" type="button" class="btn small enter" data-testid="post-enter" @click="toStore">{{ t('fd.enter_store') }}</button>
       </div>
-      <time v-if="detail" class="sub">{{ when(p.at) }}<template v-if="p.city"> · {{ p.city }}</template><template v-if="p.edited"> · {{ t('fd.edited') }}</template></time>
+      <time v-if="detail" class="sub">{{ when(p.at) }}<template v-if="p.city"> · {{ p.city }}</template><template v-if="p.edited"> · {{ t('fd.edited') }}</template><template v-if="paned && p.pinned"> · {{ t('fd.pinned') }}</template></time>
       <p v-if="way" class="held" :class="{ bad: way.state === 'failed' }" data-testid="post-way" :data-state="way.state">{{ wayText(way) }}
         <button v-if="way.state === 'failed' && isCustomer" type="button" class="link" data-testid="post-way-edit" @click="edit">{{ t('vdo.b.again') }}</button></p>
       <p v-else-if="p.mine && p.status === 'pending'" class="held" data-testid="post-checking">{{ t(video ? 'vdo.held' : 'pz.posted_check') }}</p>
@@ -310,6 +313,7 @@ async function remove() {
         <span v-if="p.src.ai" class="ops-ai" data-testid="post-ops-ai">{{ t('ops.src.ai') }}</span>
         <span v-if="p.src.not_ad" class="ops-not-ad" data-testid="post-ops-not-ad">{{ t('ops.src.not_ad') }}</span></div>
       <div v-if="part !== 'says'" class="meta">
+        <template v-if="!paned">
         <i v-if="p.pinned" class="pin">{{ t('fd.pinned') }}</i>
         <time v-if="!detail">{{ when(p.at) }}<template v-if="src === 'follow' && p.area"> · {{ p.area }}</template><template v-if="p.edited"> · {{ t('fd.edited') }}</template></time>
         <span class="grow"></span>
@@ -322,6 +326,7 @@ async function remove() {
         <button v-if="!p.mine" type="button" class="act sv" :class="{ on: p.saved }" data-testid="post-save" :aria-pressed="!!p.saved" :aria-label="t(p.saved ? 'fd.saved' : 'fd.save')" @click="toggleSave(router, p, slug)">
           <svg viewBox="0 0 24 24" width="16" height="16"><path d="M6.5 4.5h11V20l-5.5-3.6L6.5 20z" :fill="p.saved ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" /></svg>
           <span>{{ p.saves || t('fd.save') }}</span></button>
+        </template>
         <span class="menu-wrap">
           <button type="button" class="act dots" :aria-label="t('fd.report')" data-testid="post-more" @click="menu = !menu">⋯</button>
           <span v-if="menu" class="menu">
@@ -357,7 +362,7 @@ async function remove() {
       <h3>{{ t('fd.comments_n', { n: p.comment_count }) }}</h3>
       <p v-if="!p.comments_on" class="sub">{{ t('fd.comments_off') }}</p>
       <p v-else-if="!tops.length" class="sub">{{ t('fd.no_comments') }}</p>
-      <div v-for="c in tops" :key="c.id" class="dc" data-testid="post-cm" :data-id="c.id">
+      <div v-for="c in topsHere" :key="c.id" class="dc" data-testid="post-cm" :data-id="c.id">
         <span class="av sm"><img v-if="avatarOf(c.author)" :src="avatarOf(c.author)" alt="" /><i v-else>{{ initial(c.author) }}</i></span>
         <div class="dc-main">
           <div class="who"><router-link v-if="authorTo(c.author)" :to="authorTo(c.author)">{{ nameOf(c.author) }}</router-link><template v-else>{{ nameOf(c.author) }}</template><MerchantBadge v-if="c.author.kind === 'brand'" class="cm-mb" /><LevelBadge v-else :lv="c.author.lv" class="cm-mb" /><OpsBadge :tag="c.author.ops" link /><em v-if="c.folded" class="fmark">{{ t('fd.folded_mark') }}</em></div>
@@ -392,11 +397,12 @@ async function remove() {
           </div>
         </div>
       </div>
+      <button v-if="topsHere.length < tops.length" type="button" class="link all" data-testid="post-all" @click="all = true">{{ t('fd.all_comments', { n: p.comment_count }) }} ›</button>
       <button v-if="foldedHere && !openFolded" type="button" class="link folded" data-testid="post-folded" @click="openFolded = true">{{ t('fd.folded', { n: foldedHere }) }}</button>
     </section>
     <section v-if="others.length" class="others" data-testid="post-others">
       <h3>{{ t(p.author.kind === 'brand' ? 'fo.others_store' : 'fo.others') }}</h3>
-      <router-link v-for="o in others" :key="o.id" :to="otherTo(o)" class="oth" data-testid="post-other" :data-id="o.id">
+      <router-link v-for="o in others" :key="o.id" :to="postTo(o.id, 'detail')" class="oth" data-testid="post-other" :data-id="o.id">
         <span v-if="coverOf(o)" class="oth-pic"><img v-small="60" :src="coverOf(o)!.url" alt="" loading="lazy" /></span>
         <span class="oth-tx"><b>{{ o.body || t('fo.others_pic') }}</b><small>{{ when(o.at) }}<template v-if="o.likes"> · {{ t('fo.others_likes', { n: o.likes }) }}</template></small></span>
       </router-link>
@@ -511,4 +517,26 @@ async function remove() {
   .fp { padding: 18px 24px; }
   .cms { margin-inline: -24px; padding-inline: 24px; }
 }
+/* beside the pictures (PostPanes): the picture of who wrote it floats, and all after the two lines beside it goes under it */
+.fp.paned { display: block; border-bottom: 0; background: none; padding: 24px 26px 18px; }
+.fp.paned.says { padding: 0; }
+.paned .farnote { margin-bottom: 16px; }
+.paned > .av { float: left; float: inline-start; width: 52px; height: 52px; margin-inline-end: 14px; }
+.paned .fp-main { position: relative; }
+.paned:not(.says) .fp-head { min-height: 30px; padding-inline-end: 32px; }
+.paned .fp-head .nm { font-size: 17px; }
+.paned .sub { font-size: 13px; }
+.paned .fp-main > :not(.fp-head, .sub, .meta) { clear: both; }
+.paned .held { padding-top: 10px; }
+.paned .meta { position: absolute; top: 0; inset-inline-end: -4px; margin: 0; z-index: 4; }
+.paned .dots { font-size: 22px; height: 30px; }
+.paned .meta .menu { top: 36px; }
+.paned .tx { margin-top: 0; padding-top: 18px; font-size: var(--post-text, 16px); line-height: 1.75; max-width: 40em; }
+.paned.says .tx { padding-top: 0; }
+.paned .topic { font-size: 15px; margin-top: 8px; }
+.paned .ops-src { padding-top: 12px; }
+.paned .cms, .paned .others { clear: both; margin: 20px 0 0; padding: 18px 0 0; border-top: 1px solid #efe3d1; }
+.paned .dc:last-of-type { border-bottom: 0; }
+.paned .cms h3, .paned .others h3 { font-size: 16px; }
+@media (max-width: 1023px) { .fp.paned:not(.says) { padding: 20px 20px 14px; } }
 </style>

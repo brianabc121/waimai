@@ -66,7 +66,7 @@ function noted(e: Event) {
 
 <style scoped>
 .mt { min-height: 100vh; background: var(--hm-bg); color: var(--hm-ink); font-family: var(--hm-font); padding-bottom: calc(96px + var(--tabs, 0px)); }
-.mt-head { padding: 14px max(16px, calc((100% - 1208px) / 2)) 16px; background: var(--hm-brand); color: var(--hm-on-brand); }
+.mt-head { padding: 14px max(16px, calc((100% - var(--hm-page-w)) / 2)) 16px; background: var(--hm-brand); color: var(--hm-on-brand); }
 .mt-line { display: flex; align-items: center; gap: 10px; }
 .mt-back { flex: none; display: grid; place-items: center; width: 36px; height: 36px; margin-inline-start: -6px; color: inherit; border-radius: 999px; }
 .mt-line h1 { flex: 1; min-width: 0; margin: 0; font-size: 21px; line-height: 1.3; overflow-wrap: anywhere; }
@@ -76,7 +76,7 @@ function noted(e: Event) {
 .mt-find { display: flex; align-items: center; gap: 8px; margin-top: 12px; min-height: 46px; padding: 0 16px; border-radius: 999px; background: var(--hm-surface); color: var(--hm-muted); }
 .mt-find input { flex: 1; min-width: 0; min-height: 44px; border: 0; background: none; color: var(--hm-ink); font: inherit; font-size: 16px; }
 .mt-find input:focus-visible { outline: 2px solid var(--hm-brand); outline-offset: 2px; border-radius: 4px; }
-.mt-wrap { max-width: 1240px; margin: 0 auto; }
+.mt-wrap { max-width: calc(var(--hm-page-w) + 32px); margin: 0 auto; }
 .mt-main { min-width: 0; }
 .mt-foot { text-align: center; padding: 24px 16px 8px; color: var(--hm-muted); }
 .mt-foot :deep(button) { background: none; border: 0; color: inherit; text-decoration: underline; cursor: pointer; font: inherit; min-height: 32px; }
@@ -87,4 +87,5 @@ function noted(e: Event) {
   .mt-side { display: block; position: sticky; top: calc(12px + var(--hm-top, 0px)); align-self: start; margin-top: 10px; }
   .mt-bar { display: none; }
 }
+@media (min-width: 1600px) { .mt-wrap { grid-template-columns: minmax(0, 1fr) 400px; gap: 24px; } }
 </style>

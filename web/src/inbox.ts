@@ -12,9 +12,11 @@ import './homesNav' // a home's conversation
 import type { DMRow } from './dm'
 import type { YpChatRow } from './yp'
 import type { OpsChatRow } from './opsChat'
+import type { TeleChat } from './telegram'
 import type { MyApplication } from './jobs'
 // what the other channels say of their conversations: not from their own files, whose words are many
 import { brandName, dealLast, dmPath, groupLastLine, opsChatPath, phaseName, statusName, talkLast, ypChatPath } from './im/rowTalk'
+import { teleLast, telePath } from './im/teleTalk'
 import type { HiringConv } from './personHire'
 import { messageText, type Message } from './views/me/me'
 import './views/me/messageStrings' // the texts of the notices messageText reads: here and not in me.ts, see there
@@ -27,7 +29,8 @@ import './cardSends' // the store's offer line
 // dm: a private chat with a group mate (docs/USER_GROUP_DESIGN.md §21)
 // yp: a conversation of a 黄页 entry, 站内咨询 (docs/YELLOW_PAGES_DESIGN.md HY13)
 // ops: a conversation with an account of the platform (docs/OPS_API_DESIGN.md YY51)
-export type InboxKind = 'store' | 'support' | 'rider' | 'group' | 'deal' | 'job' | 'hiring' | 'dm' | 'yp' | 'ops' | 'notices'
+// telegram: someone on Telegram, through the customer's own bot (docs/TELEGRAM_DESIGN.md)
+export type InboxKind = 'store' | 'support' | 'rider' | 'group' | 'deal' | 'job' | 'hiring' | 'dm' | 'yp' | 'ops' | 'telegram' | 'notices'
 export interface InboxFace { slug?: string; name: string; name_en?: string; logo?: string; color?: string }
 export interface InboxRow {
   kind: InboxKind; id: number; at: string
@@ -36,9 +39,12 @@ export interface InboxRow {
   pinned: boolean; muted: boolean; muted_until?: string; archived: boolean; marked: boolean
   active: boolean; closed: boolean
   presence?: Presence // whether the other side is online, or when they were (docs/IM_UX_DESIGN.md §6.18)
-  store?: ChatThread; face?: InboxFace; rider?: RiderChatCard; group?: MyGroup; deal?: DealRow; job?: MyApplication; hiring?: HiringConv; dm?: DMRow; yp?: YpChatRow; ops?: OpsChatRow; notice?: Message
+  store?: ChatThread; face?: InboxFace; rider?: RiderChatCard; group?: MyGroup; deal?: DealRow; job?: MyApplication; hiring?: HiringConv; dm?: DMRow; yp?: YpChatRow; ops?: OpsChatRow; telegram?: TeleChat; notice?: Message
 }
-export interface Inbox { rows: InboxRow[]; unread: number; archived_unread: number; pins: number }
+// 陌生消息 (docs/CONTACTS_DESIGN.md §6): how many wrote, how many of them are not read, two names and the latest
+export interface InboxStrangers { n: number; new: number; names: string[]; at: string }
+// telegram: the customer's bot: one that works (has), none though they may have one, or why it does not work (HT7)
+export interface Inbox { rows: InboxRow[]; unread: number; archived_unread: number; pins: number; strangers?: InboxStrangers; telegram?: 'has' | 'none' | 'bad_token' | 'stopped' }
 export interface InboxPrefIn { pin?: boolean; mute?: '8h' | '1w' | 'always' | 'off'; archive?: boolean; unread?: boolean; delete?: boolean }
 
 export { convId, convKey, fullKey, mergeInbox } from './im/inboxRows'
@@ -55,15 +61,19 @@ export const setInboxPref = (r: InboxRow, body: InboxPrefIn) => put<Inbox>(`/cus
 // 全部标为已读 (docs/READ_RECEIPT_DESIGN.md §9): the list in view, the archive or the rest
 export const readAllInbox = (archived: boolean) => post<Inbox>('/customer/inbox/read-all' + site(), { archived })
 
+// 全部不理会 of the 陌生消息
+export const leaveAllStrangers = () => post<{ n: number }>('/customer/strangers/ignore-all')
+
 export const INBOX_PIN_MAX = 3
-export type InboxFilter = 'all' | 'unread' | 'order' | 'group' | 'deal'
-export const INBOX_FILTERS: InboxFilter[] = ['all', 'unread', 'order', 'group', 'deal']
+export type InboxFilter = 'all' | 'unread' | 'order' | 'group' | 'deal' | 'telegram'
+export const INBOX_FILTERS: InboxFilter[] = ['all', 'unread', 'order', 'group', 'deal', 'telegram']
 export function inFilter(r: InboxRow, f: InboxFilter): boolean {
   switch (f) {
     case 'unread': return r.unread > 0 || r.marked
     case 'order': return r.active
     case 'group': return r.kind === 'group'
     case 'deal': return r.kind === 'deal' || r.kind === 'job' || r.kind === 'hiring'
+    case 'telegram': return r.kind === 'telegram'
     default: return true
   }
 }
@@ -83,9 +93,10 @@ export function rowName(r: InboxRow): string {
     case 'deal': return r.deal?.other.name ?? ''
     case 'job': return r.job ? brandName(r.job.job.store.brand) : ''
     case 'hiring': return r.hiring?.name || t('ix.them')
-    case 'dm': return r.dm?.other.name ?? ''
+    case 'dm': return r.dm?.remark || r.dm?.other.name || ''
     case 'yp': return r.yp?.other.name ?? ''
     case 'ops': return r.ops?.other.name ?? ''
+    case 'telegram': return r.telegram?.name ?? ''
     case 'notices': return t('ix.notices')
   }
 }
@@ -102,6 +113,7 @@ export function rowLast(r: InboxRow): string {
     case 'dm': return r.dm ? talkLast(r.dm) : ''
     case 'yp': return r.yp ? talkLast(r.yp) : ''
     case 'ops': return r.ops ? talkLast(r.ops) : ''
+    case 'telegram': return r.telegram ? teleLast(r.telegram) : ''
     case 'notices': return r.notice ? messageText(r.notice).title : ''
   }
 }
@@ -140,12 +152,14 @@ export function rowTag(r: InboxRow): RowTag | null {
     case 'dm': return { text: t('dm.tag'), tone: 'group' }
     // the entry asked about; the keeper's side says so
     case 'yp': return r.yp ? { text: r.yp.side === 'keeper' ? `${r.yp.name} · ${t('xz.you_seller')}` : r.yp.name, tone: 'info' } : null
+    // where they are, by the name others find them under there (HT8)
+    case 'telegram': return { text: r.telegram?.username ? '@' + r.telegram.username : '', tone: 'info' }
     default: return null
   }
 }
 // the word before the tag
 export function tagLabel(r: InboxRow): string {
-  return r.kind === 'rider' ? t('rc.rider') : r.kind === 'group' ? t(r.group?.kind === 'own' ? 'ug.tag' : 'grp.tag') : r.kind === 'deal' ? t('ix.deal') : r.kind === 'job' ? t('dl.apps') : r.kind === 'hiring' ? t('ix.hiring') : r.kind === 'yp' ? t('yp.chat.tag') : ''
+  return r.kind === 'telegram' ? 'Telegram' : r.kind === 'rider' ? t('rc.rider') : r.kind === 'group' ? t(r.group?.kind === 'own' ? 'ug.tag' : 'grp.tag') : r.kind === 'deal' ? t('ix.deal') : r.kind === 'job' ? t('dl.apps') : r.kind === 'hiring' ? t('ix.hiring') : r.kind === 'yp' ? t('yp.chat.tag') : ''
 }
 
 // rowLink opens the conversation. Chat pages keep their addresses for now.
@@ -161,6 +175,7 @@ export function rowLink(r: InboxRow): string {
     case 'dm': return dmPath(r.id)
     case 'yp': return ypChatPath(r.id)
     case 'ops': return opsChatPath(r.id)
+    case 'telegram': return telePath(r.id)
     case 'notices': return '/messages/notices'
   }
 }
@@ -195,6 +210,7 @@ export async function markRead(r: InboxRow) {
       case 'dm': reads.push(post(`/customer/dms/${r.id}/read`)); break
       case 'yp': reads.push(post(`/customer/yp-asks/${r.id}/read`)); break
       case 'ops': reads.push(post(`/customer/ops-chats/${r.id}/read`)); break
+      case 'telegram': reads.push(post(`/customer/telegram/chats/${r.id}/read`)); break
       case 'notices': reads.push(post('/customer/messages/read', { id: 0 })); break
     }
   }
@@ -203,7 +219,7 @@ export async function markRead(r: InboxRow) {
 }
 
 // what the long press and the swipe offer
-export const canDelete = (r: InboxRow) => r.kind === 'store' || r.kind === 'rider' || r.kind === 'deal' || r.kind === 'job' || r.kind === 'hiring' || r.kind === 'dm' || r.kind === 'yp' || r.kind === 'ops'
+export const canDelete = (r: InboxRow) => r.kind === 'store' || r.kind === 'rider' || r.kind === 'deal' || r.kind === 'job' || r.kind === 'hiring' || r.kind === 'dm' || r.kind === 'yp' || r.kind === 'ops' || r.kind === 'telegram'
 export const canArchive = (r: InboxRow) => r.kind !== 'notices'
 
 extend({
@@ -236,4 +252,11 @@ extend({
   'ix.members': ['{n} 人', '{n} members'],
   'ix.deal': ['闲置', 'Second-hand'],
   'ix.muted': ['已免打扰', 'Muted'], 'ix.pinned': ['已置顶', 'Pinned'],
+  // the tabs over the lists, and 陌生消息 (docs/CONTACTS_DESIGN.md); what those lists say is in people.ts
+  'ix.t_chats': ['聊天', 'Chats'], 'ix.t_contacts': ['联系人', 'Contacts'], 'ix.t_groups': ['群聊', 'Groups'],
+  'ix.find_people': ['搜名字、备注', 'Search names'], 'ix.find_groups': ['搜群名', 'Search groups'],
+  'ix.strangers': ['陌生消息', 'Message requests'],
+  'ix.s_who': ['{names} 等 {n} 人', '{names} and others ({n})'],
+  'ix.s_all': ['全部不理会', 'Ignore all'],
+  'ix.s_all_q': ['{n} 条陌生消息都不理会？对方不会知道，以后也不会再提醒你。', 'Ignore all {n} requests? The senders are not told, and you are not reminded again.'],
 })

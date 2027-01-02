@@ -491,7 +491,7 @@ const barOn = computed(() => !(tab.value === 'menu' && (onSvc.value || parcel.on
   .hero.svc { background: none; border: 0; box-shadow: none; padding: 0; margin-top: 8px; grid-template-columns: auto minmax(0, 1fr); column-gap: 0; }
   .hero.svc::before { content: ''; grid-column: 1 / -1; grid-row: 2; background: var(--paper); border: 1px solid #efe3d1; border-radius: 16px; box-shadow: 0 2px 12px rgba(59, 31, 20, .05); }
   .hero.svc .tools { border: 0; margin-bottom: 0; padding-bottom: 8px; position: relative; z-index: 6; }
-  .hero.svc .hero-media { grid-column: 1; width: clamp(300px, 51vw, 602px); margin: 16px 0 16px 16px; border-radius: 0; overflow: visible; --promo-foot: 10px; }
+  .hero.svc .hero-media { grid-column: 1; width: clamp(300px, 51vw, calc(var(--hm-page-w) / 2)); margin: 16px 0 16px 16px; border-radius: 0; overflow: visible; --promo-foot: 10px; }
   .hero.svc .hero-media:has(.n1) { width: clamp(260px, 36vw, 420px); } .hero.svc .hero-media:has(.n2) { width: clamp(300px, 46vw, 560px); }
   .hero.svc .idwrap { grid-column: 2; padding: 20px 24px; position: relative; } .hero.svc:not(.media) .idwrap { grid-column: 1 / -1; }
   [dir="rtl"] .hero.svc .hero-media { margin: 16px 16px 16px 0; }
@@ -506,6 +506,14 @@ const barOn = computed(() => !(tab.value === 'menu' && (onSvc.value || parcel.on
   .shop.svcs .pre { background: none; }
   /* taller than the window it goes up with the page until its foot is in sight, and stays there */
   .shop.svcs .sidecart { margin-top: -62px; top: min(12px + var(--hm-top, 0px), 100vh - 12px - var(--hm-side, 0px)); }
+}
+/* as wide as every page (docs/PAGE_WIDTH.md): a wider cart, three dishes to a row */
+@media (min-width: 1600px) {
+  .hero-media { width: 400px; }
+  .shop-cols { grid-template-columns: minmax(0, 1fr) 400px; gap: 24px; }
+  .shoptabs { margin-inline-end: calc(var(--gut) + 424px); }
+  .menuwrap :deep(.menu.list .body) { --rail: 140px; }
+  .menuwrap :deep(.menu.list .items) { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
 }
 /* a forwarder (docs/PARCEL_DESIGN.md §23): its chips, customer service resting
    as a small line, its page on the beige; three numbers on a computer */

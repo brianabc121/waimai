@@ -126,6 +126,7 @@
   //     result in the country asked for. A building asked for by name
   //     ("... tower") comes back the way Google answers: the street it stands
   //     on, without its name;
+  //     With window.__fakeCountry too, it makes out only the country;
   //   - the Places library exists only when window.__fakePlaces is set. A
   //     chosen place has a full street address, in the language asked for.
   const asked = window.__fakeAsked = { geocode: [], suggest: [], text: [], details: [] }
@@ -140,6 +141,8 @@
       }] })
       if (!window.__fakeGeocodes) return Promise.reject(new Error('ZERO_RESULTS'))
       const where = req.componentRestrictions?.country ?? 'anywhere'
+      if (window.__fakeCountry) return Promise.resolve({ results: [{ formatted_address: 'Philippines', place_id: 'geo-ph', partial_match: true,
+        types: ['country', 'political'], geometry: { location: new LatLng(12.8797, 121.774) } }] })
       const street = /tower/i.test(req.address) ? 'Makati Ave, Makati City, Metro Manila' : req.address
       return Promise.resolve({ results: [{ formatted_address: `${street}, ${where}`, place_id: 'geo-1', geometry: { location: new LatLng(14.5601, 121.0253) } }] })
     }

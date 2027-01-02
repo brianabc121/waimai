@@ -328,7 +328,7 @@ func (p *listPick) scan(r pgx.Rows, more ...any) error {
 func (t *listTable) pass(area listArea, tests listTests, arg func(any) string) string {
 	where := ``
 	if area.box != nil {
-		where = houseBoxSQL(*area.box, arg)
+		where = boxSQL(t.lat, t.lng, *area.box, arg)
 	} else {
 		where = area.near.whereSQL(t.lat, t.lng, arg)
 	}

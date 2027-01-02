@@ -1,8 +1,8 @@
 {
   "$schema": "../theme.schema.json",
   "key": "mart",
-  "version": "1.0.4",
-  "sdk": "^1.5",
+  "version": "1.0.5",
+  "sdk": "^1.10",
   "name": {
     "zh": "超市货架",
     "en": "Mart"

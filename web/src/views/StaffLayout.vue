@@ -98,7 +98,7 @@ const groupPages: Record<string, string[]> = {
   staff: ['/merchant/hiring', '/merchant/training', '/merchant/checklists', '/merchant/rota', '/merchant/requests'],
   set: ['/merchant/open-api'],
   pos: ['/merchant/order/', '/merchant/queue'], orders: ['/merchant/orders', '/merchant/progress', '/merchant/voids'], svc: ['/merchant/service-desk', '/merchant/venues', '/merchant/home-visits', '/merchant/classes', '/merchant/booking', '/merchant/schedule'],
-  msg: ['/merchant/messages', '/merchant/groups', '/merchant/rider-chats', '/merchant/support', '/merchant/assistant'],
+  msg: ['/merchant/messages', '/merchant/groups', '/merchant/rider-chats', '/merchant/support', '/merchant/assistant', '/merchant/telegram'],
   deco: ['/merchant/media', '/merchant/templates'], fin: ['/merchant/cash', '/merchant/bills', '/merchant/reconcile', '/merchant/shifts', '/merchant/commission', '/merchant/credit', '/merchant/fees'],
   dlv: ['/merchant/dispatch', '/merchant/riders', '/merchant/addresses'], stock: ['/merchant/stock'], parcel: ['/merchant/parcel/'], mk: ['/merchant/marketing', '/merchant/packs', '/merchant/promos', '/merchant/item-promos', '/merchant/card-sends', '/merchant/posts', '/merchant/group-runs', '/merchant/meetups', '/merchant/tg', '/merchant/yp', '/merchant/homes'],
   fy: ['/merchant/homes'],
@@ -200,7 +200,7 @@ function onChats(r: NonNullable<Badges['chat']>) {
     needTone()
   }
   if (nd) { needKnown = nd.latest; if (!nd.pending) need.value = null }
-  const n = r.unread
+  const n = r.unread + (r.telegram_unread ?? 0) // the customers on Telegram stand in the same list
   if (chatKnown >= 0 && n > chatKnown && route.path !== '/merchant/messages' && !need.value) { chatNew.value = true; tone() }
   if (!n) chatNew.value = false
   chatKnown = chatUnread.value = n

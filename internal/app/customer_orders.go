@@ -62,6 +62,9 @@ type OrderCard struct {
 	// of theirs (docs/USER_GROUP_DESIGN.md §11.2), GroupName that group's name
 	GroupOrder int64  `json:"group_order,omitempty"`
 	GroupName  string `json:"group_name,omitempty"`
+	// AwaitingPayer: it waits for a friend to pay, and the store does not
+	// have it yet (docs/PAY_FOR_ME_DESIGN.md DF3)
+	AwaitingPayer bool `json:"awaiting_payer,omitempty"`
 	// Parcel is a parcel order's shipment (docs/PARCEL_DESIGN.md §4.9).
 	Parcel *ParcelCard `json:"parcel,omitempty"`
 	id     int64
@@ -111,6 +114,8 @@ type OrderCardPage struct {
 	Goods    bool `json:"goods"`
 	Services bool `json:"services"`
 	Parcels  bool `json:"parcels"`
+	// PaidFor: the customer paid orders of friends (PaidForOthers); not said on a store's own page
+	PaidFor bool `json:"paid_for"`
 }
 
 const orderPageSize = 20
@@ -169,7 +174,7 @@ func (a *App) CustomerOrdersAt(ctx context.Context, customerID, branchID, brandI
 		COALESCE((SELECT r.rating FROM reviews r WHERE r.order_id = o.id), 0), COALESCE(s.status, ''), CASE WHEN br.is_main THEN b.id ELSE 0 END,
 		o.kind, o.service_status, o.starts_at, o.ends_at, o.guests, EXISTS (SELECT 1 FROM review_removals x WHERE x.order_id = o.id),
 		COALESCE(o.group_cart_id, 0), COALESCE((SELECT g.name FROM group_carts gc JOIN chat_groups g ON g.id = gc.group_id
-			WHERE gc.id = o.group_cart_id), '')
+			WHERE gc.id = o.group_cart_id), ''), o.awaiting_payer
 		FROM orders o JOIN branches b ON b.id = o.branch_id JOIN brands br ON br.id = o.brand_id
 		LEFT JOIN order_aftersales s ON s.order_id = o.id
 		WHERE o.customer_id = $1 AND o.service_type <> 'dine_in' AND (`+cond+`)
@@ -194,7 +199,7 @@ func (a *App) CustomerOrdersAt(ctx context.Context, customerID, branchID, brandI
 		if err := rows.Scan(&c.id, &nonce, &c.OrderNo, &c.PublicNo, &c.ServiceType, &acceptance, &fulfillment, &releaseAt,
 			&completedAt, &c.CreatedAt, &c.Total, &c.Currency, &c.Store.Slug, &c.Store.Name, &c.Store.NameEn,
 			&c.Store.Phone, &c.Store.Address, &c.Timezone, &c.Store.LogoURL, &c.ReviewRating, &c.Aftersale, &c.branchID,
-			&c.Kind, &svcStatus, &svcFrom, &svcTo, &guests, &c.ReviewRemoved, &c.GroupOrder, &c.GroupName); err != nil {
+			&c.Kind, &svcStatus, &svcFrom, &svcTo, &guests, &c.ReviewRemoved, &c.GroupOrder, &c.GroupName, &c.AwaitingPayer); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -233,7 +238,9 @@ func (a *App) CustomerOrdersAt(ctx context.Context, customerID, branchID, brandI
 		EXISTS (SELECT 1 FROM orders o WHERE o.customer_id=$1 AND o.kind='service' AND ($2 = 0 OR o.branch_id = $2)
 			AND ($3 = 0 OR o.brand_id = $3)),
 		EXISTS (SELECT 1 FROM orders o WHERE o.customer_id=$1 AND o.kind='parcel' AND ($2 = 0 OR o.branch_id = $2)
-			AND ($3 = 0 OR o.brand_id = $3))`, customerID, branchID, brandID).Scan(&out.Goods, &out.Services, &out.Parcels); err != nil {
+			AND ($3 = 0 OR o.brand_id = $3)),
+		$2 = 0 AND $3 = 0 AND EXISTS (SELECT 1 FROM pay_asks p WHERE p.paid_by=$1)`, customerID, branchID, brandID).
+		Scan(&out.Goods, &out.Services, &out.Parcels, &out.PaidFor); err != nil {
 		return nil, err
 	}
 	if len(ids) == 0 {

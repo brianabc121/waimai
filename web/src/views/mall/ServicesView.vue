@@ -226,7 +226,7 @@ main { min-width: 0; display: grid; gap: 10px; grid-template-columns: minmax(0, 
 @media (min-width: 768px) {
   .sv-page { padding-bottom: 32px; }
   .mtabs { display: none; }
-  .mbody { max-width: 1320px; margin: 0 auto; padding: 20px 24px 0; display: grid; grid-template-columns: 212px minmax(0, 1fr); gap: 22px; align-items: start; }
+  .mbody { max-width: var(--page-max); margin: 0 auto; padding: 20px var(--page-pad) 0; display: grid; grid-template-columns: 212px minmax(0, 1fr); gap: 22px; align-items: start; }
   .mside { display: grid; gap: 1px; background: var(--paper); border: 1px solid var(--line); border-radius: 14px; padding: 10px; position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; }
   .mside > a, .mside > b, .mside > button { border: 0; background: none; border-radius: 10px; padding: 8px 12px; text-align: start; cursor: pointer; display: flex; gap: 10px; align-items: center; font-weight: 600; color: var(--ink); text-decoration: none; font-size: inherit; }
   .mside > a:hover, .mside > button:hover { background: var(--bg); }

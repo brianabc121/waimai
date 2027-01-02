@@ -13,7 +13,7 @@
 // list shows it greyed as 已租出 for a few days. On a computer the list has the side cards.
 // Usage: BASE_URL=http://localhost:8080 node e2e/homes.cjs   (needs seed data and OTP_DEV_ECHO=true)
 const { chromium } = require('playwright')
-const { patientReads } = require('./lib.cjs')
+const { backKept, patientReads } = require('./lib.cjs')
 const { mkdirSync } = require('node:fs')
 
 ;(async () => {
@@ -211,6 +211,22 @@ await wang.waitForSelector(tid('home-numbers'))
 expect((await wang.innerText(tid('home-numbers'))).replace(/\D/g, '').includes(mobile.slice(-7)), 'its number')
 step('its page: 入住先付 ₱75,000, 签之前要知道的 says 没写; signed in on the way, the number')
 
+// ---- a heart given on the page shows on the list one goes back to ----
+await wang.goto(BASE + '/homes')
+await card(wang, code).waitFor()
+expect(await card(wang, code).locator(tid('home-card-fav')).getAttribute('aria-pressed') === 'false', 'no heart yet')
+await tap(card(wang, code))
+await wang.waitForSelector(tid('home-page'))
+await tap(wang.locator(tid('home-fav')))
+await wang.waitForFunction(() => document.querySelector('[data-testid=home-fav]')?.classList.contains('on'))
+await settled(wang)
+await wang.click(`${tid('me-back')}:visible`)
+await card(wang, code).waitFor()
+expect(await card(wang, code).locator(tid('home-card-fav')).getAttribute('aria-pressed') === 'true', 'the heart is on the card')
+await wang.goto(`${BASE}/homes/${code}`)
+await wang.waitForSelector(tid('home-page'))
+step('a heart given on the page of a home is on its card on the way back')
+
 await tap(wang.locator(tid('home-quick')).first())
 await wang.waitForURL(u => /^\/me\/deals\/\d+$/.test(u.pathname))
 await wang.waitForSelector(`${tid('ldeal-pin')}[data-kind=house]`)
@@ -250,6 +266,20 @@ await pc.click(tid('homes-none-reset'))
 await pc.locator(`${tid('homes-list')} ${tid('home-card')}`).first().waitFor()
 expect(await pc.inputValue(`${tid('homes-search')}:visible`) === '', 'the search box is empty again')
 step('on a computer the homes are tiles with 我的房屋 and the advice against scams beside them, no map; a search with nothing says so and 重设 gives them back')
+
+// ---- 返回 on a home's page on a computer (docs/POST_PAGE_DESIGN.md §9) ----
+await pc.click(tid('homes-f-beds'))
+await pc.click('[data-beds="1"]')
+await pc.keyboard.press('Escape')
+await settled(pc)
+const bedsOn = () => pc.evaluate(() => document.querySelector('[data-testid=homes-f-beds]')?.textContent.trim())
+const chosen = await bedsOn()
+const home = { card: card(pc, code), link: card(pc, code).locator(tid('home-card-title')) }
+await backKept(pc, { ...home, over: 'home-media', shot: () => shot(pc, 'homes-11-pc-back') })
+expect(await bedsOn() === chosen, `the filter is kept: ${chosen}`)
+await backKept(pc, { ...home, over: 'home-media', home: '/homes' })
+await pc.waitForSelector(tid('homes-list'), { state: 'attached' })
+step("on a computer 返回 over a home's page leads back to the list with its filter and its place; opened by a link, to the channel")
 
 expect(!errors.length, 'no errors in the pages:\n' + errors.join('\n'))
 await browser.close()

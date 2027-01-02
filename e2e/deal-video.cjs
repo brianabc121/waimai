@@ -99,7 +99,7 @@ await login(admin, 'admin')
 const rules = await api(admin, 'GET', '/admin/community/video-rules')
 await api(admin, 'PUT', '/admin/community/video-rules', { ...rules.rules, chat: rules.defaults.chat })
 
-// ---- two group mates: Ann sends Ben a video before he ever wrote ----
+// ---- two group mates: Ann sends Ben a video before he ever wrote, once he has taken her chat ----
 const ann = await member('小安'), ben = await member('小贝')
 const gid = (await api(ann, 'POST', '/customer/own-groups', { name: `楼下邻居 ${stamp}`, intro: '', notes_ok: true, anyway: true })).id
 const code = (await api(ann, 'GET', `/customer/own-groups/${gid}/link`)).code
@@ -109,6 +109,9 @@ const chat = (await api(ann, 'POST', '/customer/dms', { handle: benHandle })).id
 await ann.goto(`${BASE}/me/chats/${chat}`)
 await ann.waitForSelector(tid('deal-input'))
 await say(ann, '你好，我是三楼的小安')
+// words alone go until he has taken the chat (docs/CONTACTS_DESIGN.md §6); he takes it and writes nothing
+expect(await ann.locator(tid('deal-video-pick')).count() === 0, 'no video before he has taken the chat')
+await api(ben, 'POST', `/customer/dms/${chat}/accept`)
 const short = clip('short.mp4', 5)
 await ann.locator(tid('deal-video-pick')).waitFor()
 await send(ann, short, 0)
@@ -182,6 +185,8 @@ await api(cat, 'POST', '/customer/own-groups/join', { code })
 const catChat = (await api(ann, 'POST', '/customer/dms', { handle: (await api(cat, 'GET', '/customer/community')).handle })).id
 await ann.goto(`${BASE}/me/chats/${catChat}`)
 await say(ann, '你好')
+await api(cat, 'POST', `/customer/dms/${catChat}/accept`)
+await ann.locator(tid('deal-video-pick')).waitFor()
 await send(ann, short, 0)
 await cat.goto(`${BASE}/me/chats/${catChat}`)
 await cat.locator(`${tid('deal-msg')}[data-mine=false] ${tid('deal-video')}`).waitFor()

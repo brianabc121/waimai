@@ -38,7 +38,7 @@ const nameOf = (f: PostFace) => f.kind === 'brand' ? pick(f.name, f.name_en || f
 </script>
 
 <template>
-  <PlazaPage channel="feed" :title="t('me.saves')" back="/me" :open="false" narrow tab="me">
+  <PlazaPage channel="feed" :title="t('me.saves')" back="/me" :open="false" list tab="me">
     <MeIntro :title="t('sv.title')" :sub="t('sv.sub')" icon="M6.5 4.5h11V20l-5.5-3.6L6.5 20z" />
     <div v-if="error" class="banner bad" data-testid="saves-error">{{ error }}</div>
     <p v-if="list && !list.length && !more" class="muted none" data-testid="saves-none">{{ t('sv.none') }}</p>

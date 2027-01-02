@@ -183,4 +183,9 @@ function go() {
 .bp-go b { color: var(--red, #a02c20); font-size: 17px; }
 .bp-go .btn { border-radius: 999px; padding: 10px 22px; }
 @media (min-width: 900px) { .bp-go { position: sticky; bottom: 0; border: 1px solid var(--line); border-radius: 14px; } }
+/* from 1600 up the page is wider (docs/PAGE_WIDTH.md): the outlets two by two */
+@media (min-width: 1600px) {
+  .bp { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; }
+  .bp > :not(.bp-o) { grid-column: 1 / -1; }
+}
 </style>

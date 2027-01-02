@@ -2,7 +2,8 @@
 // "推荐关注" (docs/FOLLOW_DESIGN.md §11): five accounts with why each is
 // suggested, "换一批" for others, and "不感兴趣" on each, which holds 90 days.
 // One not signed in sees the city's popular accounts, with no "不感兴趣".
-// With nobody to suggest it is not there.
+// With nobody to suggest it is not there. but: the one whose page it is on, not
+// suggested there; got: how many it has to show.
 import { onMounted, reactive, watch } from 'vue'
 import { customer } from '../../customer'
 import { followError, followSuggest, skipSuggest, type Suggestion } from '../../follows'
@@ -12,7 +13,8 @@ import { latest } from '../../retry'
 import { note } from '../feed/feed'
 import FollowAccounts from './FollowAccounts.vue'
 
-const props = defineProps<{ city?: number; explain?: boolean; compact?: boolean }>()
+const props = defineProps<{ city?: number; explain?: boolean; compact?: boolean; but?: string }>()
+const emit = defineEmits<{ got: [n: number] }>()
 const state = reactive({ rows: [] as Suggestion[], more: false, round: 0, busy: false })
 // the city or the sign-in may change while an answer is on its way: the last asked is the one shown
 const reads = latest()
@@ -22,8 +24,8 @@ async function load(round: number) {
   try {
     const got = await followSuggest(props.city || reading.city || 0, round)
     if (!mine()) return
-    state.rows = got.rows; state.more = got.more; state.round = round
-  } catch { if (mine()) state.rows = [] } finally { if (mine()) state.busy = false }
+    state.rows = got.rows.filter(r => !props.but || r.face.handle !== props.but); state.more = got.more; state.round = round
+  } catch { if (mine()) state.rows = [] } finally { if (mine()) { state.busy = false; emit('got', state.rows.length) } }
 }
 onMounted(() => load(0))
 watch(() => [customer.verified, props.city], () => load(0))

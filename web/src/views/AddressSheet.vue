@@ -164,6 +164,7 @@ function closeForm() { if (props.startNew && !list.value?.length) emit('close');
   .ap-foot { display: grid; justify-items: center; }
   .ap-foot .btn { max-width: 320px; }
 }
+@media (min-width: 1600px) { .as-page { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (min-width: 768px) { .asheet { height: min(640px, 86vh); } .asheet.form { height: min(700px, 90vh); } }
 @media (min-width: 900px) { .asheet.form:has(.aform.wide) { max-width: 980px; } }
 </style>

@@ -2,7 +2,8 @@
 // (docs/ADDRESS_BOOK_DESIGN.md section 11): the order desk and the
 // customer's place picker. The rule is the same everywhere: our own
 // addresses first (the server's one module, app.SuggestAddresses), and
-// Google only when nothing of ours matches or the person asks for more.
+// Google's follow below by themselves. When the desk asks Google is
+// googleWhen in placeList.ts.
 import { get, post } from './api'
 import type { LatLng } from './geo'
 import type { Place } from './maps'
@@ -38,9 +39,8 @@ export async function nearbyAddresses(at: LatLng): Promise<Place[]> {
 export const reportPlace = (book: number, r: { reason: string; note?: string; lat?: number; lng?: number }) =>
   post<{ ok: boolean }>(`/address-book/${book}/report`, r)
 
-// Nothing of ours matches: Google is asked by itself after this pause, for at least this many letters.
-export const AUTO_WAIT = 400, AUTO_MIN = 3
-export const googleNext = (ours: AddressHint[], q: string) => !ours.length && [...q.trim()].length >= AUTO_MIN
+// Google is asked by itself after this pause in typing.
+export const AUTO_WAIT = 400
 
 // hintPlace shows one of our addresses the way a Google suggestion is shown:
 // the place's name, then the street.

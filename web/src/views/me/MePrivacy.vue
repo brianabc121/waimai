@@ -16,13 +16,13 @@ import { customerMemory, loadCustomerMemory, setRememberNotes } from '../../cust
 import MeIntro from './MeIntro.vue'
 import MePage from './MePage.vue'
 import '../profile/pfStrings'
-import '../../dm' // 允许群友私聊我
+import '../../dm' // 谁能主动私聊我
 import '../../follows' // 关注
 import '../../ops' // 平台运营号
 import '../../recoMine' // 推荐设置
 import { myLevel, setLevelShown } from '../../level/level'
 
-const p = reactive<Privacy>({ visibility: 'all', show_city: true, show_stores: false, search: true, shops_see: true, dm: true, far: true })
+const p = reactive<Privacy>({ visibility: 'all', show_city: true, show_stores: false, search: true, shops_see: true, dm_who: 'mates', strangers_tell: true, far: true })
 const blocked = ref<number | null>(null)
 const ready = ref(false), error = ref(''), saved = ref(false)
 // got: the settings were read. Until they are, their switches are not
@@ -100,6 +100,7 @@ async function saveNow() {
   }
 }
 const tiers = ['all', 'month', 'self'] as const
+const callers = ['mates', 'contacts', 'none'] as const
 </script>
 
 <template>
@@ -140,8 +141,15 @@ const tiers = ['all', 'month', 'self'] as const
         <label class="sw"><span>{{ t('pz.show_stores') }}<small>{{ t('pz.show_stores_sub') }}</small></span><input v-model="p.show_stores" type="checkbox" role="switch" data-testid="privacy-stores" @change="save" /></label>
         <!-- docs/PROFILE_MOMENTS_DESIGN.md §6.3, §8.4 -->
         <label class="sw"><span>{{ t('pf.shops_see') }}<small>{{ t('pf.shops_see_sub') }}</small></span><input v-model="p.shops_see" type="checkbox" role="switch" data-testid="privacy-shops" @change="save" /></label>
-        <!-- 群友私聊 (docs/USER_GROUP_DESIGN.md §21) -->
-        <label class="sw"><span>{{ t('dm.set') }}<small>{{ t('dm.set_hint') }}</small></span><input data-help="pv-dm" v-model="p.dm" type="checkbox" role="switch" data-testid="privacy-dm" @change="save" /></label>
+      </div>
+      <!-- 私聊 (docs/USER_GROUP_DESIGN.md §21, docs/CONTACTS_DESIGN.md §7, mockup 07) -->
+      <div v-if="got" class="card" data-testid="privacy-dm" data-help="pv-dm">
+        <h2>{{ t('dm.set') }}</h2>
+        <label v-for="v in callers" :key="v" class="tier">
+          <input v-model="p.dm_who" type="radio" :value="v" :data-testid="'privacy-dm-' + v" @change="save" />
+          <span><b>{{ t('dm.set.' + v) }}</b><small>{{ t('dm.set.' + v + '_s') }}</small></span>
+        </label>
+        <label v-if="p.dm_who === 'mates'" class="sw tell"><span>{{ t('dm.set.tell') }}<small>{{ t('dm.set.tell_s') }}</small></span><input v-model="p.strangers_tell" type="checkbox" role="switch" data-testid="privacy-strangers-tell" @change="save" /></label>
       </div>
       <div v-if="got" class="card me-rows">
         <label class="sw"><span>{{ t('pz.far_ok') }}<small>{{ t('pz.far_ok_sub') }}</small></span><input v-model="p.far" type="checkbox" role="switch" data-testid="privacy-far" @change="save" /></label>
@@ -171,6 +179,7 @@ const tiers = ['all', 'month', 'self'] as const
 <style scoped>
 .tier { display: flex; align-items: flex-start; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
 .tier:last-child { border-bottom: 0; }
+.tell { display: flex; align-items: center; gap: 10px; padding: 10px 0 2px; cursor: pointer; }
 .tier input { margin-top: 3px; accent-color: var(--red); }
 .tier span { display: grid; gap: 2px; }
 .tier small, .sw small, .me-rows a small { color: var(--muted); font-size: 12px; display: block; }

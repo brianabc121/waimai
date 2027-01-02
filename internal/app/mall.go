@@ -188,8 +188,6 @@ type MallList struct {
 	Stores []MallStore    `json:"stores"`
 	// Frequent are the slugs, among Stores, the customer keeps or ordered from.
 	Frequent []string `json:"frequent"`
-	// Services is how many stores of 到店服务 a search finds.
-	Services int `json:"services,omitempty"`
 }
 
 // A store that signed up itself is listed only with what a listing needs

@@ -9,6 +9,7 @@ import { jobError, type DealSide, type DealView } from './jobs'
 import type { ListingPhoto } from './market'
 import './market' // its words: a conversation's (dl.*)
 import { communityError, type PostFace } from './posts'
+import type { PersonContact, StrangerAbout } from './people'
 
 // left: what may still be sent before the other answers, -1 once they have;
 // wait: why nothing can be written now, beyond a block
@@ -16,9 +17,12 @@ export type DMWait = '' | 'wait' | 'off' | 'no_group' | 'gone' | 'muted' | 'meet
 export interface DMView extends DealView {
   other: PostFace; group?: string; group_kind?: 'own' | 'fan'; mutual?: boolean
   left: number; first: number; wait?: DMWait
+  // docs/CONTACTS_DESIGN.md: the other on the reader's contacts; what is said of someone the reader has not
+  // taken yet; words alone go until they have taken the reader
+  contact?: PersonContact; stranger?: StrangerAbout; text_only?: boolean
 }
 export interface DMRow {
-  id: number; other: PostFace; last_text: string; last_sender: 'me' | 'them' | ''; last_at: string; unread: number; blocked: boolean
+  id: number; other: PostFace; remark?: string; last_text: string; last_sender: 'me' | 'them' | ''; last_at: string; unread: number; blocked: boolean
 }
 // what a person's card says about writing to them (profile.ts); meetup_pre: the only group the two share is a
 // meetup's one of them is in without signing up (docs/MEETUP_GROUP_DESIGN.md HZ86)
@@ -47,6 +51,7 @@ export function dmError(e: unknown): string {
     case 'DM_NO_GROUP': return t('dm.w.no_group')
     case 'DM_MEETUP_PRE': return t('dm.w.meetup_pre')
     case 'DM_GONE': return t('dm.w.gone')
+    case 'DM_TEXT_ONLY': return t('dm.text_only')
     case 'PERSON_NOT_FOUND': return t('dm.e.nobody')
     case 'DAILY_LIMIT': if (d.what === 'dms') return t('dm.e.daily', { n: d.limit ?? 0 }); break
     case 'MUTED': case 'COMMUNITY_OFF': case 'WORDS_BLOCKED': return communityError(e)
@@ -73,10 +78,17 @@ extend({
   'dm.safety': ['私聊只有你们两个人能看到。别向不认识的人转账或给验证码；被骚扰可以屏蔽或举报，平台只看被举报的那条消息。',
     'Only the two of you see this chat. Never send money or codes to people you do not know. Block or report anyone who bothers you: the platform reads only the reported message.'],
   'dm.photo': ['图片', 'Photo'],
-  'dm.page': ['看 TA 的主页', 'Their page'],
   'dm.e.nobody': ['找不到这个人，或者对方不接收你的消息', 'This person cannot be found, or does not take your messages'],
   'dm.e.daily': ['新账号每天最多和 {n} 个人开始私聊，明天再试', 'A new account can start chats with up to {n} people a day. Try again tomorrow'],
   'dm.e.photo': ['图片没发出去，再试一次', 'The photo was not sent. Try again'],
-  'dm.set': ['允许群友和互相关注的人私聊我', 'Group mates and mutual follows can message me'],
-  'dm.set_hint': ['关掉后，同一个群的群友和互相关注的人都不能再主动给你发私聊；你回复过的人还能接着聊。', 'When off, people in your groups and people you follow each other with cannot start a private chat with you. Those you have answered can still write.'],
+  'dm.text_only': ['对方接受之前只能发文字', 'Only text until they accept'],
+  'dm.set': ['谁能主动私聊我', 'Who can start a private chat with me'],
+  'dm.set.mates': ['群友和联系人', 'Group mates and contacts'],
+  'dm.set.mates_s': ['不在联系人里的群友发来的，先进“陌生消息”', 'Messages from group mates who are not your contacts go to "Message requests" first'],
+  'dm.set.contacts': ['只有联系人', 'Contacts only'],
+  'dm.set.contacts_s': ['别人点“私聊”会看到你关闭了私聊', 'Others see that you take no private messages'],
+  'dm.set.none': ['谁都不行', 'Nobody'],
+  'dm.set.none_s': ['你回复过的人还能接着聊', 'Those you have answered can still write'],
+  'dm.set.tell': ['新的陌生消息提醒我', 'Tell me about new message requests'],
+  'dm.set.tell_s': ['一天最多提醒一次。关掉后只在“消息”里看得到', 'Once a day at most. When off, they show in Messages only'],
 })

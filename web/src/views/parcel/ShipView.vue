@@ -413,16 +413,19 @@ main { min-width: 0; display: grid; gap: 10px; grid-template-columns: minmax(0, 
 @media (min-width: 768px) {
   .sh-page { padding-bottom: 32px; }
   .mtabs { display: none; }
-  .top { padding-inline: max(20px, calc((100% - 960px) / 2)); }
-  .body { max-width: 984px; margin: 0 auto; padding: 0 20px; }
   .f h4 { max-width: none; }
   .gds { flex-wrap: wrap; }
   .kgs { max-width: 520px; }
   .list { grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); }
 }
 
-/* a computer: what is asked on the left, the table on the right */
-.pc .body { max-width: 1320px; padding: 20px 24px 0; display: grid; grid-template-columns: 264px minmax(0, 1fr); gap: 22px; align-items: start; }
+@media (min-width: 768px) and (max-width: 1023px) {
+  .top { padding-inline: max(20px, calc((100% - 960px) / 2)); }
+  .body { max-width: 984px; margin: 0 auto; padding: 0 20px; }
+}
+
+/* a computer: as wide as every page (pageWidth.css), what is asked on the left, the table on the right */
+.pc .body { max-width: var(--page-max); margin: 0 auto; padding: 20px var(--page-pad) 0; display: grid; grid-template-columns: 264px minmax(0, 1fr); gap: 22px; align-items: start; }
 .pc .ask { margin: 0; padding: 16px; gap: 16px; border: 1px solid var(--line); box-shadow: none; position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; }
 .pc .f { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; }
 .pc .f h4 { font-size: 13px; font-weight: 600; display: flex; align-items: baseline; justify-content: space-between; gap: 8px; max-width: none; }

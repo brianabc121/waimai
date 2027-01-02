@@ -51,7 +51,7 @@ const firstDeal = computed(() => deals.orderDeals.find(d => d.liveNow) ?? null)
 
 <style scoped>
 .qk { min-height: 100vh; background: var(--hm-bg); color: var(--hm-ink); font-family: var(--hm-font); padding-bottom: calc(96px + var(--tabs, 0px)); }
-.qk-wrap { max-width: 1240px; margin: 0 auto; }
+.qk-wrap { max-width: calc(var(--hm-page-w) + 48px); margin: 0 auto; }
 .qk-main { min-width: 0; }
 .qk-head { padding: 16px 16px 12px; }
 .qk-line { display: flex; align-items: center; gap: 10px; }
@@ -72,4 +72,5 @@ const firstDeal = computed(() => deals.orderDeals.find(d => d.liveNow) ?? null)
   .qk-side { display: block; position: sticky; top: calc(12px + var(--hm-top, 0px)); align-self: start; margin-top: 16px; }
   .qk-bar { display: none; }
 }
+@media (min-width: 1600px) { .qk-wrap { grid-template-columns: minmax(0, 1fr) 400px; } }
 </style>

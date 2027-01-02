@@ -7,7 +7,7 @@ import { useRouter } from 'vue-router'
 import { t } from '../../i18n'
 import { useLive } from '../../live'
 import MerchantBadge from '../im/MerchantBadge.vue'
-import { brandName, customerDeal, jobError, myApplication, payText, promiseText, replyInterview, sharePhone, statusName, withdraw, type MyApplicationView } from '../../jobs'
+import { JOB_ASKS, askJob, brandName, customerDeal, jobError, myApplication, payText, promiseText, replyInterview, sharePhone, statusName, withdraw, type MyApplicationView } from '../../jobs'
 import MePage from '../me/MePage.vue'
 import DealChat from './DealChat.vue'
 import { aboutPath, showAbout } from '../../im/pane'
@@ -56,6 +56,9 @@ async function pullBack() {
   if (!confirm(t('jb.withdraw_confirm'))) return
   await act(() => withdraw(id))
 }
+// 先问一句: nothing sent yet; what is left to ask, and applying, until they do
+const asking = computed(() => app.value?.status === 'asking')
+const left = computed(() => JOB_ASKS.filter(q => !app.value?.ask?.qs.includes(q)))
 const givePhone = () => act(() => sharePhone(id))
 const answer = (reply: 'ok' | 'change' | 'meet', note: string) => act(() => replyInterview(id, reply, note))
 </script>
@@ -75,14 +78,20 @@ const answer = (reply: 'ok' | 'change' | 'meet', note: string) => act(() => repl
           <li v-for="(s, i) in STEPS" :key="s" :class="{ done: i <= step }">{{ statusName(s) }}</li>
         </ol>
         <p v-else class="st" data-testid="app-status">{{ statusName(app.status) }}</p>
-        <div class="acts">
+        <template v-if="asking">
+          <p class="small muted ak">{{ t(app.ask?.answered ? 'jb.asking_ok' : 'jb.asking_wait') }}</p>
+          <div v-if="app.job.phase === 'open'" class="qs">
+            <template v-if="!app.ask?.answered"><button v-for="q in left" :key="q" type="button" class="btn small" :disabled="busy" data-testid="app-ask" :data-q="q" @click="act(() => askJob(app!.job.id, q))">{{ t('jb.q.' + q) }}</button></template>
+            <router-link :to="`/jobs/${app.job.id}?apply=1`" class="btn primary small go" data-testid="app-apply">{{ t('jb.apply') }}</router-link></div>
+        </template>
+        <div v-else class="acts">
           <button v-if="!app.phone_sent && !ended" type="button" class="btn small" :disabled="busy" data-testid="app-share-phone" @click="givePhone">{{ t(app.job.store.person ? 'jb.share_phone_now_p' : 'jb.share_phone_now') }}</button>
           <span v-else-if="app.phone_sent" class="small muted">{{ t(app.job.store.person ? 'jb.phone_shared_p' : 'jb.phone_shared') }}</span>
           <button v-if="!ended" type="button" class="btn link small" :disabled="busy" data-testid="app-withdraw" @click="pullBack">{{ t('jb.withdraw') }}</button>
         </div>
       </div>
       <div v-if="app.deal" class="card">
-        <DealChat :deal="app.deal" side="customer" :at="at" :draft-key="`job:${app.id}`" :typing-key="`job:${app.id}`" :unread="app.unread" :interview="app.interview" :status="app.status" :phone-sent="app.phone_sent"
+        <DealChat :deal="app.deal" side="customer" :at="at" :locked="asking && !app.ask?.answered" :draft-key="`job:${app.id}`" :typing-key="`job:${app.id}`" :unread="app.unread" :interview="app.interview" :status="app.status" :phone-sent="app.phone_sent"
           :person="!!app.job.store.person" :title="brandName(app.job.store.brand)" @changed="load" @interview="answer" @phone="givePhone" />
       </div>
       <p class="small muted pr">{{ promiseText(app.job.store) }}</p>
@@ -101,6 +110,9 @@ const answer = (reply: 'ok' | 'change' | 'meet', note: string) => act(() => repl
 .steps li.done { color: var(--red, #9b1c1c); border-top-color: var(--red, #9b1c1c); font-weight: 600; }
 .st { margin: 0; font-weight: 600; color: #6b5a48; }
 .acts { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ak { margin: 0; line-height: 1.55; }
+.qs { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.qs .go { margin-inline-start: auto; min-width: 96px; text-align: center; }
 .pr { text-align: center; line-height: 1.6; }
 .pb { font-style: normal; font-size: 11px; padding: 0 6px; border-radius: 4px; background: #e8eefb; color: #3a5a9b; }
 </style>

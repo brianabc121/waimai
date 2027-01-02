@@ -1,30 +1,43 @@
 <script setup lang="ts">
-// One job (docs/SECONDHAND_JOBS_DESIGN.md §7.3, screen 07): the pay, the
-// certified store, where the work is, the hours and the rest, the platform's
-// promise, and at the bottom report, share and apply. Coming back from the
-// card page with ?apply=1 opens the apply sheet again.
+// One job (docs/SECONDHAND_JOBS_DESIGN.md §7.3, screen 07), laid out anew on
+// 2027-01-02 (docs/JOBS_RESEARCH_DESIGN.md §3): the pay and what it is in a
+// few words; what one looks at first in four boxes; the job against one's
+// own job card, line by line; what it is about; where it is on a small map,
+// who hires and how soon they answer, what comes after applying, and the
+// platform's promise; then the other jobs of the same store. On a phone ♡,
+// share and apply stay at the bottom. "⋯" has the rest: to a group, report.
+// Coming back from the card page with ?apply=1 opens the apply sheet again.
 // pane: on the right of the jobs' list on a computer (docs/PLAZA_PC_DESIGN.md
-// §10, 效果图 08), it stays in view as the list goes down, scrolls on its
-// own, and "投递" is at its bottom right; another job picked on the left
-// comes into the same pane.
-import '../../sendGroupStrings'
+// §10), it stays in view as the list goes down and scrolls on its own, its
+// title and "投递" always in sight; from 1600 the map, who hires and the
+// promise have a column of their own. Another job picked on the left, or of
+// the same store (to: where those go), comes into the same pane.
 import { computed, defineAsyncComponent, onActivated, onMounted, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
 import { loadCustomer, loginRoute } from '../../customer'
 import { intlTag, t } from '../../i18n'
-import { JOB_REPORT_REASONS, brandName, distText, gigText, indName, jobDetail, jobError, langName, payText, perkName, personArea, promiseText, reportJob, statusName, storeTrust, tagsOf, type JobDetail } from '../../jobs'
+import { JOB_REPORT_REASONS, askJob, jobDetail, jobError, kindName, payText, postedAgo, promiseText, reportJob, statusName, storeJobs, tagsOf, type JobAskQ, type JobCard, type JobDetail } from '../../jobs'
 import { mall } from '../../mall'
-import { googleMapsLink } from '../../maps'
 import { storePath } from '../../site'
+import { tablet, tall } from '../../wide'
 import ApplySheet from './ApplySheet.vue'
+import JobAsk from './JobAsk.vue'
+import JobFav from './JobFav.vue'
+import JobHirer from './JobHirer.vue'
+import JobMatch from './JobMatch.vue'
+import JobMore from './JobMore.vue'
 import JobReport from './JobReport.vue'
+import JobSteps from './JobSteps.vue'
+import JobTiles from './JobTiles.vue'
+import JobWhere from './JobWhere.vue'
+import { useSay } from './say'
 
-const props = defineProps<{ id: string | number; pane?: boolean }>()
+const props = defineProps<{ id: string | number; pane?: boolean; to?: (id: number) => RouteLocationRaw }>()
 // applied: the job's id (the list marks jobs by it), not the application's (F11b-3)
 const emit = defineEmits<{ applied: [jobID: number] }>()
 const route = useRoute(), router = useRouter()
 const job = ref<JobDetail | null>(null)
-const error = ref(''), note = ref('')
+const error = ref(''), { note, say } = useSay()
 const applying = ref(false), reporting = ref(false)
 // "发到群" (docs/USER_GROUP_DESIGN.md §15): the job's card, to a group the reader is in
 const SendToGroup = defineAsyncComponent(() => import('../groups/SendToGroup.vue'))
@@ -40,11 +53,15 @@ async function load() {
   } catch (e) { if (n === seq) error.value = jobError(e) }
 }
 // another job picked on the left: the pane shows it from its top
-watch(() => props.id, () => { applying.value = false; reporting.value = false; scroller.value?.scrollTo({ top: 0 }); void load() })
+watch(() => props.id, () => {
+  applying.value = false; reporting.value = false; allHere.value = false
+  if (props.pane) scroller.value?.scrollTo({ top: 0 }); else window.scrollTo({ top: 0 })
+  void load()
+})
 // kept while one looks at something else (the list keeps its pane): read again
 // when it shows, so an application made or withdrawn elsewhere shows (F11b-4)
 let shown = false
-onActivated(() => { if (shown) void load(); shown = true })
+onActivated(() => { if (shown) { void load(); void loadHere() } shown = true })
 // back from the card page with "回去投递" (?apply=1): the sheet opens again
 onMounted(async () => {
   await load()
@@ -55,20 +72,27 @@ onMounted(async () => {
 })
 
 const open = computed(() => job.value?.phase === 'open')
-const hours = computed(() => {
+// the line after the pay: what kind of job, how many, since and until when
+const sum = computed(() => {
   const j = job.value
-  if (!j) return []
-  // a one-off job: each of its days (docs/OPEN_HIRING_DESIGN.md §6.2)
-  const out = (j.gig_dates ?? []).map(d => gigText([d]))
-  if (j.gig_hours) out.push(t('jb.gig_hours', { n: j.gig_hours }))
-  out.push(...j.shifts.map(s => `${s.name} ${s.start}–${s.end}`))
-  if (j.hours_note) out.push(j.hours_note)
-  if (j.days_week) out.push(t('jb.days_week', { n: j.days_week }))
-  if (j.hours_week) out.push(t('jb.hours_week', { n: j.hours_week }))
-  return out
+  return j ? [kindName(j.kind), t('jb.headcount', { n: j.headcount }), postedAgo(j.at), t('jb.expires', { day: expires.value })] : []
 })
+const promises = computed(() => job.value ? promiseText(job.value.store).split(' · ') : [])
+
+// "这家还在招": the other jobs of the same store, a few, then all of them in
+// place; nothing for a person's job or when there are none
+const here = ref<JobCard[]>([]), allHere = ref(false)
+const slug = computed(() => job.value && !job.value.store.person ? job.value.store.brand.slug : '')
+let hereSeq = 0
+async function loadHere() {
+  const n = ++hereSeq, s = slug.value
+  const list = s ? (await storeJobs(s).catch(() => null))?.jobs ?? [] : []
+  if (n === hereSeq) here.value = list
+}
+watch(slug, () => { here.value = []; void loadHere() })
+const others = computed(() => here.value.filter(j => j.id !== job.value?.id))
+const shownHere = computed(() => allHere.value ? others.value : others.value.slice(0, props.pane ? tall.value ? 8 : 4 : tablet.value ? 4 : 3))
 const expires = computed(() => job.value ? new Date(job.value.expires_at).toLocaleDateString(intlTag(), { month: 'short', day: 'numeric' }) : '')
-const say = (s: string) => { note.value = s; window.setTimeout(() => { note.value = '' }, 2600) }
 
 async function signedIn(): Promise<boolean> {
   if (await loadCustomer()) return true
@@ -81,7 +105,25 @@ async function apply() {
   if (j.applied) { void router.push(`/me/jobs/${j.applied.id}`); return }
   if (await signedIn()) applying.value = true
 }
+// 先问一句: asked from here, and one stays here; the answer is told
+const asking = ref(false)
+async function ask(q: JobAskQ) {
+  const j = job.value
+  if (!j || asking.value || !await signedIn()) return
+  asking.value = true
+  try {
+    const a = await askJob(j.id, q)
+    j.asked = { id: a.id, thread_id: a.thread_id, answered: j.asked?.answered ?? false, qs: [...j.asked?.qs ?? [], q] }
+    say(t('jb.asked_wait'))
+  } catch (e) { say(jobError(e)); void load() }
+  asking.value = false
+}
+function chat() { if (job.value?.asked) void router.push(`/me/jobs/${job.value.asked.id}`) }
 async function report() { if (await signedIn()) reporting.value = true }
+// no job card yet: to fill it in, and back here
+async function fillCard() {
+  if (await signedIn()) void router.push(`/me/jobs/card?back=${encodeURIComponent(`/jobs/${props.id}`)}`)
+}
 async function share() {
   const url = location.origin + `/jobs/${props.id}`
   try {
@@ -94,7 +136,7 @@ async function share() {
 function applied(appID: number) {
   applying.value = false; say(t('jb.apply_done'))
   const j = job.value
-  if (j) { j.applied = { id: appID, status: 'new', thread_id: j.applied?.thread_id ?? 0 }; emit('applied', j.id) }
+  if (j) { j.asked = undefined; j.applied = { id: appID, status: 'new', thread_id: j.applied?.thread_id ?? 0 }; emit('applied', j.id) }
   void router.push(`/me/jobs/${appID}`)
 }
 </script>
@@ -104,69 +146,56 @@ function applied(appID: number) {
     <div v-if="error" class="banner bad" data-testid="job-error">{{ error }}</div>
     <div v-else-if="!job" class="muted jb-wait">{{ t('loading') }}</div>
     <template v-else>
-      <div ref="scroller" class="jb-scroll">
+      <div class="jb-head">
         <div class="card top" data-testid="job-detail" :data-id="job.id">
-          <div class="jt"><h1>{{ job.title }}</h1><b class="pay" data-testid="job-pay">{{ payText(job) }}</b></div>
-          <div class="jtags"><span v-for="(x, i) in tagsOf(job)" :key="i" :class="{ hot: x.hot, gig: x.gig }">{{ x.text }}</span><span>{{ t('jb.headcount', { n: job.headcount }) }}</span></div>
+          <div class="tt"><h1>{{ job.title }}</h1>
+            <JobMore v-if="!tablet" :group="open" @group="toGroup = true" @report="report" /></div>
+          <div class="jt"><b class="pay" data-testid="job-pay">{{ payText(job) }}</b>
+            <span class="sum"><template v-for="(x, i) in sum" :key="i">{{ i ? ' · ' : '' }}<span class="w">{{ x }}</span></template></span></div>
           <p v-if="job.pay_note" class="small muted">{{ job.pay_note }}</p>
           <p v-if="!open" class="banner warn small">{{ job.phase === 'full' ? t('jb.full') : t('jb.closed') }}</p>
         </div>
-
-        <!-- a person: what they go by, "个人发布", their phone checked, how long here, their hires; no link (§10) -->
-        <div v-if="job.store.person" class="card store" data-testid="job-person-card">
-          <span class="logo person" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="8" r="3.5" /><path d="M5 20a7 7 0 0 1 14 0" /></svg></span>
-          <span class="grow"><b>{{ brandName(job.store.brand) }}<em class="pbg">{{ t('jb.p.badge') }}</em></b>
-            <small class="pc">{{ storeTrust(job.store) }}</small><small class="muted">{{ t('jb.p.note') }}</small></span>
+        <div class="jact">
+          <div class="jbar">
+            <JobFav :job="job" :label="!tablet" class="jfv" @say="say" />
+            <JobMore v-if="tablet" share :group="open" @share="share" @group="toGroup = true" @report="report" />
+            <button v-else type="button" class="ic" data-testid="job-share" @click="share"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4M8 7.5 12 3.5l4 4M5 12.5v7h14v-7" /></svg><span>{{ t('jb.share') }}</span></button>
+            <JobAsk btn :job="job" :busy="asking" @ask="ask" @chat="chat" />
+            <button v-if="job.applied" type="button" class="btn primary grow" data-testid="job-applied" @click="apply">{{ t('jb.applied_go') }} · {{ statusName(job.applied.status) }}</button>
+            <button v-else type="button" class="btn primary grow" :disabled="!open" data-testid="job-apply" @click="apply">{{ t('jb.apply') }}</button>
+          </div>
+          <small v-if="open && !job.applied" class="al">{{ t('jb.apply_line') }}</small>
         </div>
-        <router-link v-else-if="job.store.brand.slug" :to="storePath(job.store.brand.slug)" class="card store" data-testid="job-store">
-          <img v-small="60" v-if="job.store.brand.logo" class="logo" :src="job.store.brand.logo" alt="" />
-          <span v-else-if="job.store.hire_only" class="logo gold">{{ brandName(job.store.brand).slice(0, 1) }}</span>
-          <span v-else class="logo" :style="{ background: job.store.brand.color || '#9b1c1c' }">{{ brandName(job.store.brand).slice(0, 1) }}</span>
-          <span class="grow"><b>{{ brandName(job.store.brand) }}<small v-if="job.store.rating"> ★{{ job.store.rating.toFixed(1) }}</small>
-            <em v-if="job.store.hire_only" class="biz" data-testid="job-biz">{{ t('jb.ho.badge') }}</em></b>
-            <small v-if="job.store.hire_only" class="bizc">{{ job.store.industry ? indName(job.store.industry) + ' · ' : '' }}{{ storeTrust(job.store) }}</small>
-            <small v-else :class="job.store.new ? 'warnc' : 'okc'">{{ storeTrust(job.store) }}</small></span>
-          <span class="go">{{ job.store.hire_only ? t('jb.ho.page') : t('jb.store_page') }} ›</span>
-        </router-link>
-
-        <div class="card">
-          <h2>{{ t('jb.place') }}</h2>
-          <template v-if="job.store.person">
-            <p class="addr" data-testid="job-area">{{ personArea(job.store) }}</p>
-            <p class="small muted"><template v-if="job.distance_m !== undefined">{{ t('jb.away', { d: distText(job.distance_m) }) }} · </template>{{ t('jb.p.area_note') }}</p>
-          </template>
-          <template v-else>
-            <p class="addr">{{ job.store.address || [job.store.district, job.store.city].filter(Boolean).join(', ') }}</p>
-            <p class="small muted"><template v-if="job.distance_m !== undefined">{{ t('jb.away', { d: distText(job.distance_m) }) }} · </template>
-              <a v-if="job.store.lat != null && job.store.lng != null" :href="googleMapsLink(job.store.lat, job.store.lng)" target="_blank" rel="noopener" data-testid="job-map">{{ t('jb.map') }}</a></p>
-          </template>
-        </div>
-
-        <div class="card rows">
-          <div v-if="hours.length"><span>{{ t('jb.hours') }}</span><p>{{ hours.join(' · ') }}</p></div>
-          <div v-if="job.perks.length"><span>{{ t('jb.perks') }}</span><p>{{ job.perks.map(perkName).join(' · ') }}</p></div>
-          <div v-if="job.langs.length"><span>{{ t('jb.langs') }}</span><p>{{ job.langs.map(l => langName(l.code) + (l.level === 'fluent' ? '（' + t('jb.level.fluent') + '）' : '')).join(' · ') }}</p></div>
-          <div><span>{{ t('jb.experience') }}</span><p>{{ t('jb.exp.' + job.experience) }}</p></div>
-          <div><span>{{ t('jb.permit') }}</span><p data-testid="job-permit">{{ t('jb.permit.' + job.permit) }}</p></div>
-        </div>
-
-        <div v-if="job.body" class="card"><h2>{{ t('jb.body') }}</h2><p class="body" :lang="job.lang || undefined">{{ job.body }}</p></div>
-        <div v-if="job.photos.length" class="card"><h2>{{ t('jb.photos') }}</h2>
-          <div class="photos"><a v-for="(p, i) in job.photos" :key="i" :href="p.url" target="_blank" rel="noopener"><img v-small="230" :src="p.url" alt="" loading="lazy" /></a></div></div>
-
-        <div class="card promise" data-testid="job-promise"><b>🛡 {{ t('jb.promise') }}</b>
-          <p>{{ promiseText(job.store) }}</p>
-          <p v-if="job.store.hire_only" class="hon" data-testid="job-ho-note">{{ t('jb.ho.note') }}</p></div>
-        <p v-if="!pane" class="small muted exp">{{ t('jb.expires', { day: expires }) }}</p>
       </div>
 
-      <div class="jbar">
-        <button type="button" class="ic" data-testid="job-report" @click="report">{{ t('jb.report') }}</button>
-        <button type="button" class="ic" data-testid="job-share" @click="share">{{ t('jb.share') }}</button>
-        <button v-if="open" type="button" class="ic" data-testid="job-send-group" @click="toGroup = true">{{ t('ug.send.short') }}</button>
-        <small v-if="pane" class="exp-in muted">{{ t('jb.expires', { day: expires }) }}</small>
-        <button v-if="job.applied" type="button" class="btn primary grow" data-testid="job-applied" @click="apply">{{ t('jb.applied_go') }} · {{ statusName(job.applied.status) }}</button>
-        <button v-else type="button" class="btn primary grow" :disabled="!open" data-testid="job-apply" @click="apply">{{ t('jb.apply') }}</button>
+      <div ref="scroller" class="jb-scroll">
+        <div class="jb-main">
+          <JobTiles :job="job" class="t4" />
+          <JobMatch :job="job" />
+          <button v-if="!job.fit && !pane" type="button" class="fill" data-testid="job-fill-card" @click="fillCard"><span>{{ t('jb.card_fit') }}</span><b>{{ t('jb.card_go') }} ›</b></button>
+          <div v-if="job.body" class="card"><h2>{{ t('jb.body') }}</h2><p class="body" :lang="job.lang || undefined">{{ job.body }}</p></div>
+          <div v-if="job.photos.length" class="card"><h2>{{ t('jb.photos') }}</h2>
+            <div class="photos"><a v-for="(p, i) in job.photos" :key="i" :href="p.url" target="_blank" rel="noopener"><img v-small="230" :src="p.url" alt="" loading="lazy" /></a></div></div>
+        </div>
+
+        <div class="jb-side">
+          <JobWhere :key="job.id" :job="job" />
+          <JobHirer :job="job"><JobAsk :job="job" :busy="asking" @ask="ask" @chat="chat" /></JobHirer>
+          <JobSteps :job="job" />
+          <div class="card promise" data-testid="job-promise"><h2>{{ t('jb.promise') }}</h2>
+            <ul><li v-for="(p, i) in promises" :key="i">{{ p }}</li></ul>
+            <p v-if="job.store.hire_only" class="hon" data-testid="job-ho-note">{{ t('jb.ho.note') }}</p></div>
+        </div>
+
+        <section v-if="others.length" class="card also" data-testid="job-also">
+          <h2>{{ t('jb.also') }}<small>{{ t('jb.store_jobs_n', { n: others.length }) }}</small></h2>
+          <div class="alist">
+            <router-link v-for="j in shownHere" :key="j.id" :to="to ? to(j.id) : `/jobs/${j.id}`" class="aj" data-testid="job-also-item" :data-id="j.id">
+              <b>{{ j.title }}</b><span><i>{{ payText(j) }}</i>{{ tagsOf(j, true).map(x => x.text).join(' · ') }}</span></router-link>
+          </div>
+          <button v-if="shownHere.length < others.length" type="button" class="all" data-testid="job-also-all" @click="allHere = true">{{ t('jb.also_all', { n: others.length }) }}
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></button>
+        </section>
       </div>
     </template>
     <ApplySheet v-if="applying && job" :job="job" @close="applying = false" @done="applied" />
@@ -178,66 +207,93 @@ function applied(appID: number) {
 
 <style scoped>
 /* one column (a phone, an iPad): the cards one under another, as MePage lays them */
-.jb { display: grid; gap: 10px; min-width: 0; }
-.jb-scroll { display: contents; }
-.top { display: grid; gap: 8px; }
-.jt { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
-h1 { margin: 0; font-size: 19px; }
-.pane h2 { margin: 0 0 4px; font-size: 15px; }
-.pay { color: var(--red, #9b1c1c); font-size: 19px; font-weight: 800; white-space: nowrap; }
-.jtags { display: flex; flex-wrap: wrap; gap: 6px; }
-.jtags span { font-size: 12px; padding: 1px 8px; border-radius: 6px; background: #f2ebe0; color: #6b5a48; }
-.jtags span.hot { background: #fbe9c8; color: #9a5b00; }
-.jtags span.gig { background: #e8eefb; color: #3a5a9b; }
-.logo.gold { background: linear-gradient(135deg, #f8d98a, #e9b44c); color: #8a3b12; }
-.biz { font-style: normal; font-size: 11px; font-weight: 500; padding: 0 6px; border-radius: 4px; background: #dff3f0; color: #17766b; margin-inline-start: 6px; vertical-align: 1px; }
-.bizc { color: #17766b; }
-.logo.person { background: #e8eefb; color: #3a5a9b; }
-.pbg { font-style: normal; font-size: 11px; font-weight: 500; padding: 0 6px; border-radius: 4px; background: #e8eefb; color: #3a5a9b; margin-inline-start: 6px; vertical-align: 1px; }
-.pc { color: #2f6a47; }
-.hon { color: #5f6f64; font-size: 12px !important; }
-.store { display: flex; align-items: center; gap: 10px; color: var(--ink); text-decoration: none; }
-.logo { flex: none; width: 42px; height: 42px; border-radius: 10px; object-fit: cover; display: grid; place-items: center; color: #fff; font-weight: 700; font-size: 18px; }
-.grow { flex: 1; min-width: 0; }
-.store b { display: block; font-size: 15px; }
-.store small { display: block; font-size: 12px; margin-top: 2px; }
-.okc { color: #23784b; }
-.warnc { color: #9a5b00; }
-.go { flex: none; color: var(--muted); font-size: 13px; }
-.addr { margin: 4px 0; }
-.rows { display: grid; gap: 10px; }
-.rows > div { display: grid; grid-template-columns: 80px minmax(0, 1fr); gap: 10px; }
-.rows span { color: var(--muted); font-size: 13px; }
-.rows p { margin: 0; }
-.body { white-space: pre-wrap; margin: 6px 0 0; line-height: 1.6; }
-.photos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 8px; }
+.jb { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; min-width: 0; }
+.jb-head, .jb-scroll, .jb-main, .jb-side { display: contents; }
+.top { display: grid; gap: 4px; }
+.top p { margin: 4px 0 0; }
+.tt { display: flex; align-items: flex-start; gap: 8px; }
+h1 { flex: 1; min-width: 0; margin: 0; font-size: 20px; line-height: 1.35; overflow-wrap: anywhere; }
+.jt { display: grid; gap: 4px; }
+.pay { color: var(--red, #9b1c1c); font-size: 23px; line-height: 1.3; font-weight: 800; }
+.sum { font-size: 13px; line-height: 1.5; color: #6b5a48; }
+.sum .w { display: inline-block; }
+.card > h2 { margin: 0 0 6px; font-size: 16px; }
+.card > h2 small { margin-inline-start: 8px; font-size: 13px; font-weight: 400; color: var(--muted); }
+.fill { display: flex; align-items: center; gap: 10px; min-height: 0; padding: 11px 14px; border: 1px solid #efd9a4; border-radius: 12px; background: linear-gradient(90deg, #fdeec4, #fbf3dd); color: #6b4a1f; font: inherit; font-size: 14px; line-height: 1.4; text-align: start; cursor: pointer; }
+.fill span { flex: 1; min-width: 0; }
+.fill b { flex: none; color: var(--red); font-weight: 600; }
+.body { white-space: pre-wrap; margin: 0; line-height: 1.7; overflow-wrap: anywhere; }
+.photos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 .photos img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; display: block; }
+.grow { flex: 1; min-width: 0; }
 .promise { background: #eef6f0 !important; color: #2f6a47; }
-.promise p { margin: 4px 0 0; font-size: 13px; line-height: 1.6; }
-.exp { text-align: center; margin: 0 0 70px; }
-.jbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: flex; gap: 10px; align-items: center; padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); background: var(--paper); border-top: 1px solid #efe3d1; }
-.jbar .ic { border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 13px; padding: 6px; }
-.jbar .btn.grow { min-height: 44px; font-size: 15px; }
+.promise ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 5px; font-size: 13.5px; line-height: 1.5; }
+.promise li { position: relative; padding-inline-start: 20px; }
+.promise li::before { content: "✓"; position: absolute; inset-inline-start: 1px; }
+.hon { margin: 8px 0 0; color: #5f6f64; font-size: 12.5px; line-height: 1.5; }
+.alist { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.aj { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; padding: 10px 14px; border: 1px solid #f0e5d4; border-radius: 12px; background: #fffdf8; color: var(--ink); text-decoration: none; }
+.aj b { font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.aj span { font-size: 13px; color: #6b5a48; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.aj i { font-style: normal; font-weight: 700; color: var(--red, #9b1c1c); margin-inline-end: 8px; }
+.all { justify-self: start; display: inline-flex; align-items: center; gap: 3px; margin-top: 8px; padding: 4px 0; min-height: 0; border: 0; background: none; color: var(--red, #9b1c1c); font: inherit; font-size: 13.5px; cursor: pointer; }
+/* ♡, share and apply: at the foot of a phone, at the foot of the column on an iPad */
+.jact { order: 1; position: fixed; inset-inline: 0; bottom: 0; z-index: 30; padding: 9px 12px calc(9px + env(safe-area-inset-bottom)); background: var(--paper); border-top: 1px solid #efe3d1; }
+.jbar { display: flex; gap: 8px; align-items: center; }
+.jbar .ic { flex: 0 1 auto; display: inline-grid; grid-template-columns: minmax(0, auto); justify-items: center; gap: 1px; min-width: 34px; min-height: 0; padding: 0; border: 0; background: none; color: #6f5a4b; font: inherit; font-size: 11.5px; line-height: 1.3; cursor: pointer; }
+.jbar .ic span { min-width: 0; max-width: min(58px, 100%); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jbar .btn.grow { flex: 1 0 auto; min-height: 46px; padding-inline: 12px; font-size: 16px; font-weight: 700; }
+.al { display: none; }
 .jnote { position: fixed; left: 50%; bottom: calc(86px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 95; max-width: calc(100% - 32px); background: rgba(30, 20, 14, .88); color: #fff; padding: 9px 16px; border-radius: 10px; font-size: 14px; }
+@media (max-width: 767px) {
+  /* what the bar at the bottom covers */
+  .jb { padding-bottom: 64px; }
+}
 @media (min-width: 768px) {
-  .jb:not(.pane) .jbar { position: sticky; border-radius: 12px; border: 1px solid #efe3d1; }
-  .exp { margin-bottom: 0; }
+  .jb:not(.pane) .jact { position: sticky; border-radius: 12px; border: 1px solid #efe3d1; }
+  .jt { display: flex; align-items: baseline; flex-wrap: wrap; column-gap: 12px; }
+  .pay { white-space: nowrap; }
+  .sum { font-size: 14px; }
+  .body { max-width: 44em; }
+  .photos { grid-template-columns: repeat(auto-fill, minmax(130px, 180px)); gap: 8px; }
+  .alist { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .jfv { width: 44px; height: 44px; border: 1.5px solid #e3cfb3; background: var(--paper); }
 }
 
-/* beside the list on a computer (效果图 08): one card, in view as the page
-   goes down, scrolling on its own, "投递" at its bottom right */
-/* as tall as its words, at most what is under the row on top, so that "投递" is in the first screen */
-.jb.pane { position: sticky; top: 16px; max-height: calc(100vh - 150px); min-height: 360px; display: flex; flex-direction: column; gap: 0; border-radius: 14px; background: var(--paper); box-shadow: 0 3px 14px rgba(90, 40, 15, .09); overflow: hidden; }
+/* beside the list on a computer: one card, in view as the page goes down; its
+   title, its pay and "投递" stay at its top, the rest scrolls on its own when
+   it is taller than the window leaves */
+.jb.pane { position: sticky; top: 16px; max-height: var(--pane-h, calc(100vh - 32px)); min-height: 360px; display: flex; flex-direction: column; gap: 0; border-radius: 16px; background: var(--paper); box-shadow: 0 3px 14px rgba(90, 40, 15, .08); overflow: hidden; }
 .pane > .banner, .pane .jb-wait { margin: 20px; }
-.pane .jb-scroll { flex: 1 1 auto; display: grid; gap: 18px; align-content: start; overflow-y: auto; min-height: 0; padding: 22px 24px; overscroll-behavior: contain; }
-.pane .jbar { flex: none; }
 .pane .card { box-shadow: none; padding: 0; background: none; border-radius: 0; }
-.pane h1 { font-size: 22px; }
-.pane .pay { font-size: 22px; }
-.pane .store { padding: 12px 14px; border-radius: 12px; background: #f6efe4; }
-.pane .store:hover .go { color: var(--red); }
-.pane .promise { padding: 12px 14px; border-radius: 12px; }
-.pane .jbar { position: static; padding: 12px 24px; border-top: 1px solid #efe3d1; }
-.pane .exp-in { flex: 1; min-width: 0; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pane .jbar .btn.grow { flex: 0 0 220px; min-height: 44px; }
+.pane .jb-head { position: relative; z-index: 2; flex: none; display: flex; align-items: flex-start; gap: 20px; padding: 18px 24px 15px; border-bottom: 1px solid #f0e5d4; }
+.pane .top { flex: 1; min-width: 0; gap: 3px; }
+.pane h1 { font-size: 23px; line-height: 1.3; }
+.pane .pay { font-size: 25px; line-height: 1.25; }
+.pane .jact { position: static; order: 0; flex: none; max-width: 58%; display: grid; justify-items: end; gap: 7px; padding: 0; border: 0; background: none; }
+.pane .jbar { gap: 10px; }
+.pane .jbar .btn.grow { flex: none; min-width: 150px; min-height: 44px; }
+.pane .jbar :deep(.ab) { min-height: 44px; }
+.pane .jbar :deep(.askb .menu) { bottom: auto; top: calc(100% + 6px); }
+.pane .al { display: block; font-size: 12.5px; line-height: 1.4; color: var(--muted); text-align: end; }
+.pane .jb-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; align-content: start; padding: 18px 24px 24px; }
+.pane .jb-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; min-width: 0; }
+.pane .jb-side { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; min-width: 0; }
+.pane .body { font-size: 15.5px; line-height: 1.75; }
+.pane .jb-side :deep(.card) { padding: 12px 14px 13px; border: 1px solid #eee0cb; border-radius: 14px; background: #fdf6ea; }
+.pane .jb-side :deep(.promise) { border-color: #cfe5d8; }
+.pane .jb-side h2 { font-size: 15px; }
+.pane .aj:hover { border-color: #e3cfb3; background: #fff; }
+.pane .aj:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
+@media (max-width: 1365px) {
+  .pane .jbar { gap: 8px; }
+  .pane .jbar .btn.grow { min-width: 96px; }
+  .pane .jbar :deep(.ab) { padding-inline: 11px; }
+}
+@media (min-width: 1600px) {
+  .pane .jb-scroll { grid-template: 'main side' auto 'also side' 1fr / minmax(0, 1fr) 336px; gap: 16px 24px; align-items: start; }
+  .pane .jb-main { grid-area: main; }
+  .pane .jb-side { grid-area: side; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .pane .also { grid-area: also; }
+}
 </style>

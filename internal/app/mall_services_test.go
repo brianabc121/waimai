@@ -188,8 +188,7 @@ func TestMallServiceSearch(t *testing.T) {
 	} {
 		q := app.MallServiceQuery{City: city, Q: x.q, Lang: x.lang}
 		l := mallServices(t, q)
-		n, err := a.MallServiceCount(ctx, q)
-		noErr(t, err)
+		n := l.Total
 		if n != len(l.Stores) {
 			t.Errorf("%s: counted %d, listed %d", x.q, n, len(l.Stores))
 		}
@@ -205,6 +204,42 @@ func TestMallServiceSearch(t *testing.T) {
 			t.Errorf("the name in Thai: %+v", l.Stores[0].Lines[0])
 		}
 	}
+}
+
+// The marketplace's "全部" shows the nearest few and says how many there are
+// (docs/BOOKING_DESIGN.md §13); so does its search.
+func TestMallServicesFirstFewAndTotal(t *testing.T) {
+	ctx, at := context.Background(), app.LatLng{-31.5, 88.25} // a spot nobody else is near
+	shops := make([]*massageShop, 4)
+	for i := range shops {
+		shops[i] = newMassageShop(t)
+		_, err := testApp.DB.Exec(ctx, `UPDATE branches SET business_type='massage', country_code='PH', lat=$2, lng=$3,
+			mall_listed=true, mall_hidden=false, opened_at=now() WHERE id=$1`, shops[i].branchID, at[0]+float64(100*(i+1))/111320.0, at[1])
+		noErr(t, err)
+	}
+	check := func(what string, q app.MallServiceQuery, stores, total int) {
+		t.Helper()
+		q.At, q.Lang = &at, "zh"
+		l := mallServices(t, q)
+		if len(l.Stores) != stores || l.Total != total {
+			t.Fatalf("%s: %d of %d, want %d of %d", what, len(l.Stores), l.Total, stores, total)
+		}
+		for i, c := range l.Stores {
+			if c.Slug != shops[i].slug || !c.Looked {
+				t.Errorf("%s, card %d: %s (looked up: %v), want %s", what, i, c.Slug, c.Looked, shops[i].slug)
+			}
+		}
+	}
+	check("the whole list", app.MallServiceQuery{}, 4, 4)
+	check("the first three", app.MallServiceQuery{Limit: 3}, 3, 4)
+	check("the first two a search finds", app.MallServiceQuery{Q: "推拿", Limit: 2}, 2, 4)
+	// one that only comes to homes, where its country has that off, is not
+	// counted either
+	_, err := testApp.DB.Exec(ctx, `UPDATE branches SET service_modes='{home}' WHERE id=$1`, shops[3].branchID)
+	noErr(t, err)
+	check("without the one that may not come to homes", app.MallServiceQuery{Limit: 3}, 3, 3)
+	_, err = testApp.MallServices(ctx, app.MallServiceQuery{At: &at, Limit: -1})
+	wantCode(t, err, "VALIDATION")
 }
 
 // A store whose shortest service is a class says the next sessions with

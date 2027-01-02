@@ -7,6 +7,12 @@ import { watchPages } from './seo'
 import { urlLang } from './langs'
 import { movedInApp } from './themes/stats'
 
+// a word of the address's query, when it is there once
+const one = (v: unknown) => typeof v === 'string' ? v : undefined
+
+// how many pages were gone to, an address changed in place not one of them
+let went = 0, spot: unknown
+
 export const router = createRouter({
   // a page opened in a language (/th/…) keeps it as the visitor goes on
   // (docs/SEO_DESIGN.md §5.3): every route also works under it
@@ -14,12 +20,15 @@ export const router = createRouter({
   // back and forward come back where the page was (docs/PLAZA_PC_DESIGN.md
   // §13): the plaza's lists are kept (App.vue) so they are there at once;
   // another page may still be reading, so wait a little for it to be tall
-  // enough. Going on to a new page leaves the scrolling as it was before.
+  // enough; a page left again meanwhile is not waited for, or the next one would
+  // be scrolled. Going on to a new page leaves the scrolling as it was before.
   scrollBehavior(_to, _from, saved) {
+    if (window.history.state?.position !== spot) { went++; spot = window.history.state?.position }
+    const n = went
     if (!saved) return false
     return new Promise(done => {
       const t0 = Date.now()
-      const tick = () => document.documentElement.scrollHeight >= saved.top + window.innerHeight || Date.now() - t0 > 1500
+      const tick = () => n !== went ? done(false) : document.documentElement.scrollHeight >= saved.top + window.innerHeight || Date.now() - t0 > 1500
         ? done(saved) : requestAnimationFrame(tick)
       tick()
     })
@@ -77,6 +86,8 @@ export const router = createRouter({
     { path: '/about/ops-accounts', component: () => import('./views/ops/OpsAbout.vue') },
     { path: '/about/ops-accounts/takedown', component: () => import('./views/ops/OpsTakedown.vue') },
     { path: '/rates/:pair([a-zA-Z]{3}-[a-zA-Z]{3})', component: () => import('./views/rates/RatesView.vue'), props: true },
+    // what a friend asked to pay an order sees (docs/PAY_FOR_ME_DESIGN.md §6)
+    { path: '/pay/:code', component: () => import('./views/payfor/PayPage.vue'), props: true },
     { path: '/o/:token/append', component: () => import('./views/AddonCheckout.vue'), props: true },
     // the owner's preview of a look for the table's QR menu or tablet (docs/STORE_THEME_DESIGN.md §7.2)
     { path: '/t/preview/:slug', component: () => import('./views/TableShell.vue'),
@@ -122,6 +133,8 @@ export const router = createRouter({
       children: [
         { path: '', component: () => import('./views/im/InboxView.vue'), meta: { inbox: true } },
         { path: 'notices', component: () => import('./views/im/NoticesView.vue') },
+        // a contact's card beside the list of contacts (docs/CONTACTS_DESIGN.md §4)
+        { path: 'contacts/:handle', component: () => import('./views/im/ContactPage.vue'), props: true },
         // a conversation's information, and its pictures, links and cards (§6.16)
         { path: 'about/:kind/:id(\\d+)', component: () => import('./views/im/ConvAboutPage.vue'), props: true },
         { path: 'media/:kind/:id(\\d+)', component: () => import('./views/im/ConvMediaPage.vue'), props: true },
@@ -149,6 +162,10 @@ export const router = createRouter({
         { path: '/me/yp-chats/:id(\\d+)', component: () => import('./views/yp/YpChatPage.vue'), props: true },
         // a conversation with an account of the platform (docs/OPS_API_DESIGN.md YY51)
         { path: '/me/ops-chats/:id(\\d+)', component: () => import('./views/ops/OpsChatPage.vue'), props: true },
+        // one's Telegram bot, its links, and a conversation with someone on Telegram (docs/TELEGRAM_DESIGN.md)
+        { path: '/me/telegram', component: () => import('./views/telegram/MeTelegram.vue') },
+        { path: '/me/telegram/links', component: () => import('./views/telegram/MeTelegramLinks.vue') },
+        { path: '/me/telegram/:id(\\d+)', component: () => import('./views/telegram/TgChatPage.vue'), props: true },
         { path: '/me/jobs/:id(\\d+)', component: () => import('./views/jobs/MyApplicationPage.vue'), props: true },
         // one applicant to a person's job (docs/OPEN_HIRING_DESIGN.md §9)
         { path: '/me/hiring/a/:id(\\d+)', component: () => import('./views/jobs/HiringApplicant.vue'), props: true },
@@ -190,8 +207,8 @@ export const router = createRouter({
     { path: '/me/events', component: () => import('./views/meetups/MyMeetups.vue') },
     // 黄页 (docs/YELLOW_PAGES_DESIGN.md §16.4): the plaza's channel, a city's category (HY63), an entry by its code
     { path: '/directory', component: () => import('./views/yp/YpHome.vue') },
-    { path: '/directory/search', component: () => import('./views/yp/YpList.vue') },
-    { path: '/directory/:cc([a-z]{2})/:city/:cat?', component: () => import('./views/yp/YpList.vue'), props: true },
+    { path: '/directory/search', component: () => import('./views/yp/YpList.vue'), props: r => ({ cat: one(r.query.cat), q: one(r.query.q), sort: one(r.query.sort) }) },
+    { path: '/directory/:cc([a-z]{2})/:city/:cat?', component: () => import('./views/yp/YpList.vue'), props: r => ({ ...r.params, q: one(r.query.q), sort: one(r.query.sort) }) },
     { path: '/directory/new', component: () => import('./views/yp/YpEdit.vue') },
     { path: '/directory/:code([A-Za-z0-9]{8})', component: () => import('./views/yp/YpEntry.vue'), props: true },
     { path: '/directory/:code([A-Za-z0-9]{8})/edit', component: () => import('./views/yp/YpEdit.vue'), props: true },
@@ -234,6 +251,9 @@ export const router = createRouter({
     { path: '/go/:code', component: () => import('./views/groups/GroupOrderLink.vue'), props: true },
     // a store's saved place by its lasting code: the runs there (docs/MERCHANT_GROUP_ORDER_DESIGN.md SJ32)
     { path: '/go/p/:code', component: () => import('./views/runs/PlacePage.vue'), props: true },
+    // what a bot of ours keeps of who writes to it, and a store's link for them (docs/TELEGRAM_DESIGN.md HT21, §7)
+    { path: '/tg/privacy', component: () => import('./views/telegram/TgPrivacy.vue') },
+    { path: '/tg/link/:code', component: () => import('./views/telegram/TgLink.vue'), props: true },
     { path: '/me/help', component: () => import('./views/me/MeHelp.vue') },
     {
       path: '/merchant', component: () => import('./views/StaffLayout.vue'), meta: { staff: true },
@@ -274,6 +294,7 @@ export const router = createRouter({
         { path: 'addresses', component: () => import('./views/CustomerAddressesView.vue') },
         { path: 'tables', component: () => import('./views/TablesView.vue') },
         { path: 'messages', component: () => import('./views/MessagesView.vue') },
+        { path: 'telegram', component: () => import('./views/telegram/TgStore.vue') },
         { path: 'groups', component: () => import('./views/groups/GroupDesk.vue') },
         // the perks a group gets, and the calendar of what is sent when with the groups' numbers (§9.5, §9.6, §10)
         { path: 'groups/perks', component: () => import('./views/groups/GroupPerks.vue') },
@@ -440,6 +461,7 @@ export const router = createRouter({
         { path: 'chats', component: () => import('./views/admin/AdminChats.vue'), meta: { title: 'ad.chats' } },
         { path: 'rider-chats', component: () => import('./views/admin/AdminRiderChats.vue'), meta: { title: 'ad.chats' } },
         { path: 'card-sends', component: () => import('./views/admin/AdminCardSends.vue'), meta: { title: 'ad.cs.nav' } },
+        { path: 'telegram', component: () => import('./views/admin/AdminTelegram.vue'), meta: { title: 'ad.tele.nav' } },
         // the community under store posts (docs/FEED_PLAZA_DESIGN.md §11)
         { path: 'community', component: () => import('./views/admin/community/CommunityQueue.vue'), meta: { title: 'cy.queue' } },
         { path: 'community/people', component: () => import('./views/admin/community/CommunityPeople.vue'), meta: { title: 'cy.people' } },

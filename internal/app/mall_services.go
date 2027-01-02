@@ -39,6 +39,9 @@ type MallServiceQuery struct {
 	// Sort is "" (nearest; in a city the most reviewed) or "rating".
 	Sort string
 	Lang string
+	// Limit is how many cards are wanted (0: all the list has): the few
+	// under the marketplace's "全部" and in its search.
+	Limit int
 	// Ads: a browser asks, at a spot: the places for ads are held (TG1,
 	// TG10)
 	Ads bool
@@ -55,6 +58,8 @@ type MallServiceList struct {
 	// Later is how many stores the filter Today left out: they have no time
 	// free today.
 	Later int `json:"later"`
+	// Total is how many stores the list has when nothing limits it.
+	Total int `json:"total"`
 }
 
 // MallIndustry is a kind of service store with how many there are.
@@ -183,6 +188,9 @@ type freeAt struct {
 
 // MallServices lists the stores that take bookings around a spot or in a city.
 func (a *App) MallServices(ctx context.Context, q MallServiceQuery) (*MallServiceList, error) {
+	if q.Limit < 0 {
+		return nil, ErrValidation("invalid limit")
+	}
 	out := &MallServiceList{Stores: []MallService{}, Industries: []MallIndustry{}}
 	list, err := a.mallServiceFind(ctx, q, out)
 	if err != nil || len(list) == 0 {
@@ -209,6 +217,10 @@ func (a *App) MallServices(ctx context.Context, q MallServiceQuery) (*MallServic
 	if list, err = a.mallServiceItems(ctx, list); err != nil {
 		return nil, err
 	}
+	out.Total = len(list)
+	if q.Limit > 0 && !q.Today && len(list) > q.Limit {
+		list = list[:q.Limit] // counted, not shown
+	}
 	n := min(len(list), mallServiceFree)
 	if q.Today {
 		n = len(list)
@@ -220,6 +232,9 @@ func (a *App) MallServices(ctx context.Context, q MallServiceQuery) (*MallServic
 		all := len(list)
 		list = slices.DeleteFunc(list, func(s *MallService) bool { return !s.today() })
 		out.Later = all - len(list)
+		if out.Total = len(list); q.Limit > 0 && len(list) > q.Limit {
+			list = list[:q.Limit]
+		}
 	}
 	if err := a.mallServiceNames(ctx, list, q.Lang); err != nil {
 		return nil, err
@@ -227,17 +242,11 @@ func (a *App) MallServices(ctx context.Context, q MallServiceQuery) (*MallServic
 	for _, s := range list {
 		out.Stores = append(out.Stores, *s)
 	}
-	if q.Ads && q.At != nil && q.Sort == "" && strings.TrimSpace(q.Q) == "" && len(out.Stores) > 0 {
+	// not among the few under "全部" (Limit), nor in a search
+	if q.Ads && q.At != nil && q.Limit == 0 && q.Sort == "" && strings.TrimSpace(q.Q) == "" && len(out.Stores) > 0 {
 		out.Stores, err = a.tgServiceAds(ctx, out.Stores[0].branch.CountryCode, out.Stores)
 	}
 	return out, err
-}
-
-// MallServiceCount is how many stores of 到店服务 a search finds (the line
-// under the marketplace's own search).
-func (a *App) MallServiceCount(ctx context.Context, q MallServiceQuery) (int, error) {
-	list, err := a.mallServiceFind(ctx, q, &MallServiceList{})
-	return len(list), err
 }
 
 // mallServiceFind finds the stores that pass the query, but for their free

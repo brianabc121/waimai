@@ -74,7 +74,7 @@ async function allOff() {
 </script>
 
 <template>
-  <PlazaPage channel="market" :title="t('xz.mine')" back="/me" :open="false" narrow tab="me">
+  <PlazaPage channel="market" :title="t('xz.mine')" back="/me" :open="false" list tab="me">
     <template #right><router-link to="/market/new" class="sell" data-testid="my-listings-new">＋</router-link></template>
     <MeIntro :title="t('mi.listings')" :sub="t('mi.listings_sub')" icon="M4 12.5V5a1 1 0 0 1 1-1h7.5l8 8-8.5 8.5zM8.5 8.5h.01" />
     <div class="mtabs" data-testid="my-listings-tabs">
@@ -95,7 +95,7 @@ async function allOff() {
     <template v-else>
       <div v-if="!list" class="muted">{{ t('loading') }}</div>
       <div v-else-if="!list.length" class="card empty" data-testid="my-listings-none">{{ t('xz.my.none') }}</div>
-      <div v-else class="mlist">
+      <div v-else class="mlist own-list">
         <div v-for="l in list" :key="l.id" class="card ml" data-testid="my-listing" :data-id="l.id" :data-phase="l.phase">
           <router-link :to="`/market/${l.id}`" class="top">
             <img v-if="l.cover" v-small="76" :src="l.cover.url" alt="" class="cv" /><span v-else class="cv"></span>

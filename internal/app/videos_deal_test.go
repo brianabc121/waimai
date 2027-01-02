@@ -72,6 +72,12 @@ func TestChatVideoMemberChat(t *testing.T) {
 	wantCode(t, err, "DEAL_NOT_FOUND")
 	_, err = a.ChatVideoRoomOf(ctx, customerTo("listing", ann, thread))
 	wantCode(t, err, "DEAL_NOT_FOUND")
+	// words only until bob takes the chat (docs/CONTACTS_DESIGN.md LX19)
+	_, err = a.ChatVideoRoomOf(ctx, to)
+	wantCode(t, err, "DM_TEXT_ONLY")
+	_, err = a.BeginChatVideo(ctx, to, chatVidIn(3, 1, "dmv0"))
+	wantCode(t, err, "DM_TEXT_ONLY")
+	noErr(t, a.TakeDM(ctx, bob, thread))
 	room, err := a.ChatVideoRoomOf(ctx, to)
 	noErr(t, err)
 	if room.Off || room.MaxSecs != 1800 || room.HourLeft != 5 {

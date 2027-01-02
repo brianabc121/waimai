@@ -69,6 +69,7 @@ const login = () => void router.push(loginRoute(router.currentRoute.value.fullPa
 <style scoped>
 .pm { display: grid; gap: 10px; margin-top: 14px; min-width: 0; }
 .pm h3 { margin: 0; font-size: 15px; font-weight: 700; color: #3b2a1f; }
+@media (min-width: 768px) { .pm { gap: 14px; } .pm h3 { font-size: 18px; } }
 .pm-next { justify-self: center; border: 1px solid var(--red, #9b1c1c); background: #fff; color: var(--red, #9b1c1c); border-radius: 999px; padding: 8px 22px; font-size: 14px; cursor: pointer; }
 .pm-busy { text-align: center; margin: 0; font-size: 13px; }
 .pm-in { display: grid; justify-items: center; gap: 8px; padding: 14px 12px; border-radius: 12px; background: #fbf4e8; color: #6f5a4b; font-size: 13px; text-align: center; }

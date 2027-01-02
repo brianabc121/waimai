@@ -12,11 +12,12 @@ import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { loadCustomer, loginRoute } from '../../customer'
 import { t } from '../../i18n'
+import { onBack } from '../../kept'
 import { mall, regionName, shortPlace, start } from '../../mall'
 import { mapsKey } from '../../maps'
 import { channelCity, type PlazaCity } from '../../plaza'
 import { wide } from '../../wide'
-import { YP_KINDS, YP_SORTS, catName, ypCategories, ypError, ypList, ypListTo, type YpCard, type YpCategory, type YpMode } from '../../yp'
+import { YP_KINDS, YP_SORTS, catName, ypCategories, ypError, ypFresh, ypList, ypListTo, ypReads, type YpCard, type YpCategory, type YpMode } from '../../yp'
 import MallLocation from '../mall/MallLocation.vue'
 import PlazaCities from '../plaza/PlazaCities.vue'
 import PlazaFrame from '../plaza/PlazaFrame.vue'
@@ -25,10 +26,11 @@ import YpItem from './YpItem.vue'
 import { adMore, adSeenCodes } from '../../tgAd'
 import YpMap from './YpMap.vue'
 
-const props = defineProps<{ cc?: string; city?: string; cat?: string }>()
+// cat, q, sort: the address's (router.ts); as props they are this list's own, and
+// stay when it is kept and another page's address is the one shown
+const props = defineProps<{ cc?: string; city?: string; cat?: string; q?: string; sort?: string }>()
 const route = useRoute(), router = useRouter()
-const qs = (k: string) => typeof route.query[k] === 'string' ? route.query[k] as string : ''
-const ask = reactive({ sort: YP_SORTS.includes(qs('sort') as never) ? qs('sort') : 'near', q: qs('q'), zh: false, open: false, visit: false, online: false, marked: false, kind: '' })
+const ask = reactive({ sort: YP_SORTS.includes(props.sort as never) ? props.sort as string : 'near', q: props.q ?? '', zh: false, open: false, visit: false, online: false, marked: false, kind: '' })
 const typed = ref(ask.q)
 const list = ref<YpCard[] | null>(null), more = ref(false), busy = ref(false), error = ref(''), mode = ref<YpMode>('open')
 const cats = ref<YpCategory[]>([])
@@ -46,7 +48,7 @@ async function pickPin(code: string) {
   document.querySelector(`[data-testid="yp-item"][data-code="${code}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
 }
 
-const catSlug = computed(() => props.cat || qs('cat'))
+const catSlug = computed(() => props.cat ?? '')
 // the category asked for, its group, and the group's categories
 const found = computed(() => {
   for (const top of cats.value) {
@@ -79,7 +81,15 @@ async function load(reset = true) {
   if (n === seq) busy.value = false
 }
 watch(() => [city.value?.id, mall.loc?.lat, mall.loc?.lng, catSlug.value, ask.sort, ask.q, ask.zh, ask.open, ask.visit, ask.online, ask.marked, ask.kind].join('|'), () => void load())
-watch(() => route.query.q, q => { const v = typeof q === 'string' ? q : ''; if (v !== ask.q) { ask.q = v; typed.value = v } })
+watch(() => props.q ?? '', v => { if (v !== ask.q) { ask.q = v; typed.value = v } })
+// kept while an entry is read (App.vue)
+onBack(t => {
+  hot.value = ''
+  if (!list.value) return
+  const own = () => list.value!.filter(e => !e.ad).length, n = own()
+  list.value = ypFresh(list.value, t)
+  next -= n - own()
+}, () => void load(), ypReads.madeSince)
 function search() {
   ask.q = typed.value.trim()
   void router.replace({ query: { ...route.query, q: ask.q || undefined } })

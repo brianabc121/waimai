@@ -904,7 +904,7 @@ func (a *App) myOwnGroups(ctx context.Context, customerID int64, only ...int64) 
 	if err != nil {
 		return nil, err
 	}
-	rows, err := a.DB.Query(ctx, `SELECT `+ownGroupCols+`, m.read_seq, m.alert_seq, m.notify_mode, m.left_at IS NOT NULL, m.joined_at,
+	rows, err := a.DB.Query(ctx, `SELECT `+ownGroupCols+`, m.read_seq, m.alert_seq, m.notify_mode, m.left_at IS NOT NULL, m.role, m.joined_at,
 			coalesce(g.notice_at > coalesce(m.notice_seen_at, m.joined_at), false),
 			`+ownUnread+`,
 			coalesce((SELECT CASE WHEN m.customer_id = ANY(x.mentions) OR x.at_all THEN 'at' ELSE 'reply' END FROM chat_group_messages x
@@ -926,7 +926,7 @@ func (a *App) myOwnGroups(ctx context.Context, customerID int64, only ...int64) 
 		var mode, alert string
 		var left bool
 		var joined time.Time
-		if err := rows.Scan(append(ownGroupDest(&g), &readSeq, &alertSeq, &mode, &left, &joined, &mg.NewNotice, &mg.Unread, &alert, &mg.Requests)...); err != nil {
+		if err := rows.Scan(append(ownGroupDest(&g), &readSeq, &alertSeq, &mode, &left, &mg.Role, &joined, &mg.NewNotice, &mg.Unread, &alert, &mg.Requests)...); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -937,6 +937,10 @@ func (a *App) myOwnGroups(ctx context.Context, customerID int64, only ...int64) 
 		if left {
 			mg.Unread, mg.Alert, mg.NewNotice = 0, "", false
 		}
+		if left || mg.Role == "member" {
+			mg.Role = ""
+		}
+		mg.Meetup = g.MeetupID != 0
 		mg.NotifyMode = ownNotifyMode(rules, &g, mode)
 		mg.Notify = mg.NotifyMode != "off"
 		at := joined

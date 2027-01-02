@@ -217,7 +217,7 @@ async function remove() {
 </script>
 
 <template>
-  <PlazaPage channel="yp" :title="e?.name ?? t('yp.page')" back="/directory">
+  <PlazaPage channel="yp" :title="e?.name ?? t('yp.page')" back="/directory" backed>
     <template #right>
       <button v-if="e && !hidden" type="button" class="yt-menu" :aria-label="t('yp.menu')" data-testid="yp-menu" @click="menu = !menu">⋯</button>
     </template>
@@ -257,14 +257,9 @@ async function remove() {
         <button type="button" class="btn primary small" data-testid="yp-claim" @click="open('claim')">{{ t('yp.claim_go') }}</button>
       </section>
 
-      <div class="ye-hero" :style="e.photos.length ? {} : { background: ypTone(e.category) }">
-        <img v-if="e.photos.length" :src="e.photos[photo]?.url" alt="" />
-        <i v-else aria-hidden="true">{{ ypIcon(e.category) }}</i>
-        <div v-if="e.photos.length > 1" class="thumbs">
-          <button v-for="(p, i) in e.photos" :key="p.url" type="button" :class="{ on: i === photo }" @click="photo = i"><img v-small="48" :src="p.url" alt="" loading="lazy" /></button>
-        </div>
-      </div>
-
+      <!-- ye-side, ye-main: two columns on a computer (docs/PAGE_WIDTH.md); a phone has
+           one, the picture first, as if the two were not there -->
+      <div class="ye-side">
       <section class="card ye-head">
         <h1 data-testid="yp-entry-name">{{ e.name }}</h1>
         <div class="marks">
@@ -316,6 +311,17 @@ async function remove() {
           <p v-for="(v, k) in nums.messengers" :key="k"><small>{{ t('yp.msg.' + k) }}</small> {{ v }}</p></div></div>
       </section>
 
+      </div>
+
+      <div class="ye-main">
+      <div class="ye-hero" :style="e.photos.length ? {} : { background: ypTone(e.category) }">
+        <img v-if="e.photos.length" :src="e.photos[photo]?.url" alt="" />
+        <i v-else aria-hidden="true">{{ ypIcon(e.category) }}</i>
+        <div v-if="e.photos.length > 1" class="thumbs">
+          <button v-for="(p, i) in e.photos" :key="p.url" type="button" :class="{ on: i === photo }" @click="photo = i"><img v-small="48" :src="p.url" alt="" loading="lazy" /></button>
+        </div>
+      </div>
+
       <section v-if="e.intro" class="card ye-intro"><h3>{{ t('yp.intro') }}</h3><p>{{ e.intro }}</p></section>
 
       <p class="ye-confirm">✓ {{ t('yp.confirmed', { d: ypDate(e.confirmed_at) }) }}<template v-if="e.by_others"> · {{ t('yp.by_others') }}</template><template v-if="e.by_platform"> · {{ t('yp.by_platform') }}</template></p>
@@ -338,6 +344,7 @@ async function remove() {
         <small v-if="talk.error" class="bad" data-testid="yp-talk-error">{{ talk.error }}</small>
       </section>
       <p class="muted small ye-listed">{{ t('yp.listed_on', { d: ypDate(e.created_at) }) }} · {{ e.code }}</p>
+      </div>
       <div v-if="recAsk" class="ye-rec" data-testid="yp-rec-bar">
         <span>{{ e.recommended ? t('yp.rec_bar_done') : t('yp.rec_bar') }}</span>
         <button v-if="!e.recommended" type="button" class="btn primary small" data-testid="yp-rec-go" @click="recommend">👍 {{ t('yp.rec_bar_go') }}</button>
@@ -396,7 +403,15 @@ async function remove() {
 
 <style scoped>
 .empty { text-align: center; color: var(--muted); padding: 28px 12px; line-height: 1.8; }
-.ye { display: grid; gap: 12px; position: relative; max-width: 760px; margin: 0 auto; width: 100%; }
+.ye { display: grid; gap: 12px; position: relative; width: 100%; }
+@media (max-width: 1279px) {
+  .ye { max-width: 760px; margin: 0 auto; }
+  .ye-side, .ye-main { display: contents; }
+  .ye-hero { order: 1; }
+  .ye-side > * { order: 2; }
+  .ye-main > :not(.ye-hero) { order: 3; }
+  .ye-rec { order: 4; }
+}
 .yt-menu { border: 0; background: none; color: inherit; font-size: 22px; line-height: 1; padding: 4px 8px; cursor: pointer; min-height: 0; }
 .ye-pop { position: absolute; top: 0; inset-inline-end: 0; z-index: 30; display: grid; min-width: 160px; background: #fff; border-radius: 12px; box-shadow: 0 10px 30px rgba(60, 30, 10, .2); overflow: hidden; }
 .ye-pop > * { border: 0; background: none; text-align: start; padding: 11px 16px; font: inherit; font-size: 14.5px; color: var(--ink); cursor: pointer; text-decoration: none; }
@@ -482,4 +497,18 @@ async function remove() {
 .chips button.on { border-color: var(--red); color: var(--red); background: #fff3ee; }
 .ysheet textarea { width: 100%; box-sizing: border-box; font: inherit; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
 .ysheet h4 { margin: 0 0 8px; }
+/* a computer: the pictures, the words and what people say on the left, who it
+   is and how to reach it on the right (docs/PAGE_WIDTH.md) */
+@media (min-width: 1280px) {
+  .ye { grid-template-columns: minmax(0, 1fr) 400px; column-gap: 20px; grid-auto-flow: row dense; align-items: start; }
+  .ye > :not(.ye-side):not(.ye-main) { grid-column: 1 / -1; }
+  .ye-side, .ye-main { display: grid; gap: 12px; align-content: start; min-width: 0; }
+  .ye-side { grid-column: 2; }
+  .ye-main { grid-column: 1; }
+  .ye-hero { aspect-ratio: auto; height: 400px; }
+}
+@media (min-width: 1600px) {
+  .ye { grid-template-columns: minmax(0, 1fr) 460px; column-gap: 24px; }
+  .ye-hero { height: 460px; }
+}
 </style>

@@ -44,7 +44,12 @@ export interface HireDraft { display_name: string; phone: string; role: string; 
 export interface NewStaff { username: string; password: string; display_name: string; phone: string; role: string; posts: StaffPost[] }
 
 export const CHECKS = ['pay', 'place', 'fee', 'discrim', 'contact', 'abroad', 'banned'] as const
-export const APP_TABS = ['new', 'talking', 'interview', 'hired', 'rejected', 'ended'] as const
+// asking: those who only asked (先问一句), a tab when there are any
+export const APP_TABS = ['new', 'asking', 'talking', 'interview', 'hired', 'rejected', 'ended'] as const
+export const appTabs = (counts: Record<string, number>, on: string) => APP_TABS.filter(s => s !== 'asking' || on === s || !!counts[s])
+// who it is: one who only asked may go by no name here
+export const appName = (a: StoreApplication) => a.card?.name || (a.status === 'asking' ? t('hr.a.asker') : '—')
+export const appAbout = (a: StoreApplication) => t(a.status === 'asking' ? 'hr.a.asked_about' : 'hr.a.applied_to', { title: a.job_title })
 export const REJECT_REASONS = ['experience', 'hours', 'language', 'distance', 'filled', 'other'] as const
 
 const hb = (bid: number) => `/merchant/branches/${bid}/hire`
@@ -209,6 +214,8 @@ extend({
   'hr.a.none': ['这里还没有投递', 'Nothing here yet'], 'hr.a.pick': ['点左边的投递查看', 'Pick an application on the left'],
   'hr.a.applied_to': ['投：{title}', 'For: {title}'], 'hr.a.new_mark': ['新', 'New'],
   'hr.a.note': ['留言', 'Note'],
+  'hr.a.asking': ['先问一句', 'Questions'], 'hr.a.asked_about': ['问：{title}', 'About: {title}'], 'hr.a.asker': ['求职者', 'Job seeker'],
+  'hr.a.only_asked': ['对方只是先问一句，还没投递，所以没有名片和手机号。你回了，对方才能接着写。', 'They only asked and have not applied, so there is no card or phone. Once you answer, they can write on.'],
   'hr.a.phone': ['手机号', 'Phone'], 'hr.a.no_phone': ['对方没给手机号', 'No phone given'], 'hr.a.permit_ok': ['已确认符合工作身份要求', 'Says they have the right to work'],
   'hr.a.do_interview': ['约面试', 'Interview'], 'hr.a.do_reject': ['不合适', 'Not a match'], 'hr.a.do_hire': ['录用', 'Hire'],
   'hr.a.ask_phone': ['请对方给手机号', 'Ask for their phone'], 'hr.a.reason': ['原因：{reason}', 'Reason: {reason}'],

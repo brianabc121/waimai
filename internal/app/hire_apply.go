@@ -52,6 +52,8 @@ type SeekerCard struct {
 	// AgeOK: they said they are old enough to apply and take the rules
 	AgeOK     bool       `json:"age_ok"`
 	UpdatedAt *time.Time `json:"updated_at,omitempty"`
+	// Alerts: 有新的告诉我 is on (hire_alerts.go); read only
+	Alerts bool `json:"alerts,omitempty"`
 }
 
 func (c *SeekerCard) clean(cats []string) error {
@@ -168,9 +170,9 @@ func (a *App) SeekerCardOf(ctx context.Context, customerID int64) (*SeekerCard, 
 	var start *time.Time
 	var ageOK *time.Time
 	var updated time.Time
-	err := a.DB.QueryRow(ctx, `SELECT name, wants, kinds, days, parts, start_on, area, lat, lng, langs, experience, intro, age_ok_at, updated_at
+	err := a.DB.QueryRow(ctx, `SELECT name, wants, kinds, days, parts, start_on, area, lat, lng, langs, experience, intro, age_ok_at, updated_at, alert_plaza_id IS NOT NULL
 		FROM seeker_cards WHERE customer_id=$1`, customerID).
-		Scan(&c.Name, &c.Wants, &c.Kinds, &c.Days, &c.Parts, &start, &c.Area, &c.Lat, &c.Lng, &langs, &exp, &c.Intro, &ageOK, &updated)
+		Scan(&c.Name, &c.Wants, &c.Kinds, &c.Days, &c.Parts, &start, &c.Area, &c.Lat, &c.Lng, &langs, &exp, &c.Intro, &ageOK, &updated, &c.Alerts)
 	if isNoRows(err) {
 		return nil, nil
 	}
@@ -249,7 +251,7 @@ func saveSeekerCard(ctx context.Context, q Querier, customerID int64, in *Seeker
 // cardCopy is what the store gets of a card: everything but the place.
 func cardCopy(c *SeekerCard) []byte {
 	cp := *c
-	cp.Lat, cp.Lng, cp.UpdatedAt, cp.AgeOK = nil, nil, nil, false
+	cp.Lat, cp.Lng, cp.UpdatedAt, cp.AgeOK, cp.Alerts = nil, nil, nil, false, false
 	b, _ := json.Marshal(cp)
 	return b
 }
@@ -278,6 +280,8 @@ var errApplied = Err(http.StatusConflict, "APPLIED", "you applied to this job al
 // (docs/SEEKER_CARD_DESIGN.md Q4); a card saved before that rule is asked
 // for one when it is sent.
 var errNeedWants = Err(http.StatusUnprocessableEntity, "NEED_WANTS", "choose at least one kind of job on your card")
+
+var errNeedCard = Err(http.StatusUnprocessableEntity, "NEED_CARD", "fill in your job card first")
 
 // Apply sends the customer's card to the store of a job.
 func (a *App) Apply(ctx context.Context, customerID, jobID int64, in ApplyIn, idemKey string) (*Applied, error) {
@@ -323,41 +327,11 @@ func (a *App) Apply(ctx context.Context, customerID, jobID int64, in ApplyIn, id
 		if replayed, err := idemBegin(ctx, tx, scope, idemKey, hashJSON(map[string]any{"job": jobID, "in": in}), out); err != nil || replayed {
 			return err
 		}
-		var branchID, posterID int64
-		var status, phase, permit, title, country string
-		var expires time.Time
-		var off *time.Time
-		var gone bool
-		err := tx.QueryRow(ctx, `SELECT coalesce(j.branch_id, 0), coalesce(j.customer_id, 0), j.status, j.phase, j.permit, j.title, j.expires_at,
-				CASE WHEN j.poster = 'person' THEN j.country_code ELSE coalesce(b.country_code, '') END,
-				CASE WHEN j.poster = 'person' THEN pc.hire_off_until ELSE b.hire_off_until END,
-				-- a store gone or a merchant stopped hires no more, as the lists say (review 5b80f72 B25-6)
-				CASE WHEN j.poster = 'person' THEN pc.closed_at IS NOT NULL
-					ELSE b.deleted_at IS NOT NULL OR m.deleted_at IS NOT NULL OR m.status IS DISTINCT FROM 'active' END
-			FROM hire_posts j LEFT JOIN branches b ON b.id = j.branch_id LEFT JOIN merchants m ON m.id = b.merchant_id
-				LEFT JOIN customers pc ON pc.id = j.customer_id
-			WHERE j.id=$1 FOR UPDATE OF j`, jobID).
-			Scan(&branchID, &posterID, &status, &phase, &permit, &title, &expires, &country, &off, &gone)
-		if isNoRows(err) {
-			return errJobNotFound
-		}
+		job, err := a.hiringNow(ctx, tx, customerID, jobID)
 		if err != nil {
 			return err
 		}
-		if status != "published" || phase != "open" || expires.Before(time.Now()) || off != nil && off.After(time.Now()) || gone {
-			return Err(http.StatusConflict, "JOB_CLOSED", "the job is not hiring any more")
-		}
-		if posterID == customerID {
-			return Err(http.StatusConflict, "OWN_JOB", "this is your own job")
-		}
-		c, err := a.channelCountry(ctx, country)
-		if err != nil {
-			return err
-		}
-		if !c.JobsOn {
-			return errJobsOff
-		}
-		if permit == "have" && !in.PermitOK {
+		if job.permit == "have" && !in.PermitOK {
 			return Err(http.StatusUnprocessableEntity, "PERMIT_OK_NEEDED", "the job needs the right to work here already: say you have it")
 		}
 		if in.Card != nil {
@@ -375,35 +349,20 @@ func (a *App) Apply(ctx context.Context, customerID, jobID int64, in ApplyIn, id
 			return err
 		}
 		if card == nil {
-			return Err(http.StatusUnprocessableEntity, "NEED_CARD", "fill in your job card first")
+			return errNeedCard
 		}
 		if len(card.Wants) == 0 {
 			return errNeedWants
 		}
 		if !card.AgeOK {
 			e := Err(http.StatusUnprocessableEntity, "AGE_NEEDED", "say you are old enough to apply and take the rules")
-			e.Details = map[string]any{"age": c.ApplyAge}
+			e.Details = map[string]any{"age": job.country.ApplyAge}
 			return e
 		}
 		// how many a day (§9)
-		var today int
-		var joined time.Time
-		var struck *time.Time
-		var phone string
-		if err := tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM hire_applications WHERE customer_id=$1 AND created_at > now() - interval '1 day'),
-				c.created_at, p.struck_at, c.phone
-			FROM customers c LEFT JOIN community_profiles p ON p.customer_id = c.id WHERE c.id=$1`, customerID).Scan(&today, &joined, &struck, &phone); err != nil {
+		phone, err := applyPace(ctx, tx, rules, customerID, jobID)
+		if err != nil {
 			return err
-		}
-		limit := rules.AppliesNormal
-		switch {
-		case struck != nil && time.Since(*struck) < 30*24*time.Hour:
-			limit = rules.AppliesLimited
-		case time.Since(joined) < 7*24*time.Hour:
-			limit = rules.AppliesNew
-		}
-		if today >= limit {
-			return errDailyLimit("applications", limit)
 		}
 		if !in.SharePhone {
 			phone = ""
@@ -415,8 +374,8 @@ func (a *App) Apply(ctx context.Context, customerID, jobID int64, in ApplyIn, id
 		switch {
 		case isNoRows(err):
 			err = tx.QueryRow(ctx, `INSERT INTO hire_applications (post_id, branch_id, poster_id, customer_id, card, phone, permit_ok, note)
-				VALUES ($1,nullif($2, 0),nullif($3, 0),$4,$5,$6,$7,$8) RETURNING id`, jobID, branchID, posterID, customerID, cardCopy(card), phone,
-				in.PermitOK && permit == "have", in.Note).Scan(&out.ID)
+				VALUES ($1,nullif($2, 0),nullif($3, 0),$4,$5,$6,$7,$8) RETURNING id`, jobID, job.branchID, job.posterID, customerID, cardCopy(card), phone,
+				in.PermitOK && job.permit == "have", in.Note).Scan(&out.ID)
 			if err != nil {
 				return err
 			}
@@ -427,27 +386,28 @@ func (a *App) Apply(ctx context.Context, customerID, jobID int64, in ApplyIn, id
 			return err
 		// one taken back while the job was closed may be sent again now it is
 		// open (it does not come back by itself: review 5b80f72 B25-7)
-		case was != "withdrawn" && !(was == "closed" && tookBack):
+		case was != "withdrawn" && was != "asking" && !(was == "closed" && tookBack):
 			return errApplied
 		default:
-			// applying again after taking it back: a new copy, unless the
-			// poster blocked the conversation (it would open it again and
-			// carry the note in: review 5b80f72 B25-2)
-			var blocked bool
-			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM deal_threads t JOIN hire_applications h ON h.id = t.application_id
-					WHERE h.post_id=$1 AND h.customer_id=$2 AND t.other_blocked_at IS NOT NULL)`, jobID, customerID).Scan(&blocked); err != nil {
+			// applying again after taking it back, or after only asking
+			// (hire_ask.go): a new copy, unless the poster blocked the
+			// conversation (it would open it again and carry the note in:
+			// review 5b80f72 B25-2)
+			if err := applicationBlocked(ctx, tx, customerID, jobID); err != nil {
 				return err
-			}
-			if blocked {
-				return errDealBlocked
 			}
 			if err := tx.QueryRow(ctx, `UPDATE hire_applications SET card=$3, phone=$4, permit_ok=$5, note=$6, status='new', reject_reason='', interview=NULL, interview_sealed=NULL,
-					created_at=now(), seen_at=NULL, updated_at=now(), nagged_at=NULL, withdrawn_at=NULL WHERE post_id=$1 AND customer_id=$2 RETURNING id`,
-				jobID, customerID, cardCopy(card), phone, in.PermitOK && permit == "have", in.Note).Scan(&out.ID); err != nil {
+					created_at=now(), seen_at=NULL, answered_at=NULL, updated_at=now(), nagged_at=NULL, withdrawn_at=NULL WHERE post_id=$1 AND customer_id=$2 RETURNING id`,
+				jobID, customerID, cardCopy(card), phone, in.PermitOK && job.permit == "have", in.Note).Scan(&out.ID); err != nil {
 				return err
 			}
+			if was == "asking" {
+				if _, err := tx.Exec(ctx, `UPDATE hire_posts SET applies = applies + 1 WHERE id=$1`, jobID); err != nil {
+					return err
+				}
+			}
 		}
-		threadID, err := openDealThread(ctx, tx, out.ID, customerID, Poster{BranchID: branchID, CustomerID: posterID}, rules.DealKeepDays)
+		threadID, err := openDealThread(ctx, tx, out.ID, customerID, Poster{BranchID: job.branchID, CustomerID: job.posterID}, rules.DealKeepDays)
 		if err != nil {
 			return err
 		}
@@ -456,10 +416,10 @@ func (a *App) Apply(ctx context.Context, customerID, jobID int64, in ApplyIn, id
 		if err != nil {
 			return err
 		}
-		if _, err := a.postDeal(ctx, tx, t, dealMsg{Sender: "system", Kind: "event", Data: map[string]any{"event": "applied", "title": title}}); err != nil {
+		if _, err := a.postDeal(ctx, tx, t, dealMsg{Sender: "system", Kind: "event", Data: map[string]any{"event": "applied", "title": job.title}}); err != nil {
 			return err
 		}
-		if posterID != 0 {
+		if job.posterID != 0 && was != "asking" {
 			// a person's job: the line on top of the conversation (§7.4)
 			if _, err := a.postDeal(ctx, tx, t, dealMsg{Sender: "system", Kind: "event", ForSide: "customer",
 				Data: map[string]any{"event": "person_job"}}); err != nil {
@@ -534,7 +494,7 @@ func (a *App) runHireNew(ctx context.Context, j hireNewJob) error {
 		return err
 	}
 	m := PushMessage{TitleKey: "sys.push.jobs.new_application", Body: title, Tag: tag,
-		URL: fmt.Sprintf("/merchant/hiring?a=%d", j.ApplicationID)}
+		URL: fmt.Sprintf("/merchant/hiring?tab=apps&app=%d", j.ApplicationID)}
 	for _, u := range users {
 		_ = a.sendPush(ctx, pushJob{UserID: u, Message: m})
 	}
@@ -653,6 +613,8 @@ type MyApplicationView struct {
 	*MyApplication
 	Card *SeekerCard `json:"card"`
 	Deal *DealView   `json:"deal"`
+	// Ask: what they asked, of one who has not applied (hire_ask.go)
+	Ask *JobAsked `json:"ask,omitempty"`
 }
 
 func (a *App) MyApplicationOf(ctx context.Context, customerID, id int64) (*MyApplicationView, error) {
@@ -676,6 +638,11 @@ func (a *App) MyApplicationOf(ctx context.Context, customerID, id int64) (*MyApp
 	if len(card) > 2 {
 		out.Card = &SeekerCard{}
 		_ = json.Unmarshal(card, out.Card)
+	}
+	if out.Status == "asking" {
+		if out.Ask, err = jobAskedOf(ctx, a.DB, id); err != nil {
+			return nil, err
+		}
 	}
 	if out.ThreadID != 0 {
 		d, err := a.DealOf(ctx, DealParty{CustomerID: customerID}, out.ThreadID, 0)
@@ -731,6 +698,9 @@ func (a *App) WithdrawApplication(ctx context.Context, customerID, id int64) err
 		}
 		if status == "withdrawn" {
 			return nil
+		}
+		if status == "asking" {
+			return errOnlyAsked // nothing was sent
 		}
 		if status == "hired" {
 			return Err(http.StatusConflict, "HIRED", "you were hired: talk to the store")
@@ -845,6 +815,9 @@ func (a *App) SharePhone(ctx context.Context, customerID, id int64) error {
 		if status == "withdrawn" || status == "closed" || status == "rejected" {
 			return Err(http.StatusConflict, "APPLICATION_ENDED", "the application has ended")
 		}
+		if status == "asking" {
+			return errOnlyAsked
+		}
 		var phone string
 		if err := tx.QueryRow(ctx, `UPDATE hire_applications x SET phone = c.phone, updated_at=now() FROM customers c
 			WHERE x.id=$1 AND c.id = x.customer_id RETURNING x.phone`, id).Scan(&phone); err != nil {
@@ -934,7 +907,7 @@ func (a *App) StoreApplications(ctx context.Context, branchID int64, status stri
 func (a *App) posterApplications(ctx context.Context, p Poster, status string, jobID int64) (*StoreApplicationList, error) {
 	statuses := map[string][]string{
 		"": nil, "new": {"new"}, "talking": {"seen", "talking"}, "interview": {"interview"}, "hired": {"hired"},
-		"rejected": {"rejected"}, "ended": {"withdrawn", "closed"},
+		"rejected": {"rejected"}, "ended": {"withdrawn", "closed"}, "asking": {"asking"},
 	}
 	want, ok := statuses[status]
 	if !ok {
@@ -1032,7 +1005,8 @@ func (a *App) posterApplicationOf(ctx context.Context, p Poster, id int64) (*Sto
 	return s, nil
 }
 
-// posterApplicationTx locks an application of the poster that is still going.
+// posterApplicationTx locks an application of the poster that is still going;
+// one who only asked has not applied (hire_ask.go).
 func (a *App) posterApplicationTx(ctx context.Context, tx pgx.Tx, p Poster, id int64) (string, *dealThread, error) {
 	status, threadID, err := lockApplication(ctx, tx, id, p.appCol(), p.id())
 	if err != nil {
@@ -1040,6 +1014,9 @@ func (a *App) posterApplicationTx(ctx context.Context, tx pgx.Tx, p Poster, id i
 	}
 	if slices.Contains([]string{"withdrawn", "closed", "rejected"}, status) {
 		return "", nil, Err(http.StatusConflict, "APPLICATION_ENDED", "the application has ended")
+	}
+	if status == "asking" {
+		return "", nil, errOnlyAsked
 	}
 	t, err := a.applicationThread(ctx, tx, id, threadID)
 	if err != nil {
@@ -1381,7 +1358,7 @@ func (a *App) closeApplications(ctx context.Context, tx pgx.Tx, rules ChannelRul
 			return err
 		}
 	}
-	return nil
+	return a.closeAsks(ctx, tx, rules, jobID)
 }
 
 // reopenApplications brings back the applications a closing ended, where they were.
@@ -1395,10 +1372,12 @@ func reopenApplications(ctx context.Context, tx pgx.Tx, jobID int64) error {
 		return err
 	}
 	ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
-	if err != nil || len(ids) == 0 {
+	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, `UPDATE deal_threads SET closes_at=NULL WHERE application_id = ANY($1)`, ids)
+	// and the conversations of those who only asked (closeAsks)
+	_, err = tx.Exec(ctx, `UPDATE deal_threads SET closes_at=NULL WHERE closes_at IS NOT NULL
+		AND (application_id = ANY($1) OR application_id IN (SELECT id FROM hire_applications WHERE post_id=$2 AND status='asking'))`, ids, jobID)
 	return err
 }
 

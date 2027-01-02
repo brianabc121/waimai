@@ -1,0 +1,2 @@
+/* The pages of one's own bot, beside the list of messages on a computer (MessagesLayout.vue). */
+@media (min-width: 768px) { .mlx .mlx-chat > .mepage.tele-me { padding: 18px 24px 24px; } }

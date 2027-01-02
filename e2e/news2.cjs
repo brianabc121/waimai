@@ -10,11 +10,15 @@
 // correction the story then shows. A licence ending in ten days is kept
 // with its paper; a licensed copy goes out naming its source, and is not
 // indexed. The story's Traditional Chinese page says so in hreflang, and a
-// country's list page answers.
+// country's list page answers. On a computer the story is as wide as the
+// channels over it: two columns, from 1600 up three with the briefs and more
+// news on the left, and "更多快讯" opens the channel's briefs; 返回 over it
+// leads back to the topic it was opened from.
 // Usage: BASE_URL=http://localhost:8080 node e2e/news2.cjs
 //   (needs seed data, OTP_DEV_ECHO=true and NEWS_FETCH_LOCAL=true: the feed is on this machine)
 const { chromium } = require('playwright')
 const { mkdirSync } = require('node:fs')
+const { backKept } = require('./lib.cjs')
 const http = require('node:http')
 
 ;(async () => {
@@ -313,6 +317,60 @@ await cust.waitForSelector(tid('news-list'))
 await cust.waitForSelector(`${tid('news-item')}[data-id="${reportId}"]`)
 await shot(cust, 'nw2-10-country')
 step('the story\'s Traditional Chinese page says so in hreflang; the country\'s list page has it')
+
+// ---- a computer: how wide the story is (docs/NEWS_WIDE_DESIGN.md §3) ----
+// the left column has the briefs and the next news of the channel: here the
+// story itself and seven more, whatever else this database has
+const pc = await open({ width: 1440, height: 900 })
+await pc.route('**/api/v1/news/home?*', async route => {
+  const res = await route.fetch(), home = await res.json()
+  if (new URL(route.request().url()).searchParams.get('kind')) return route.fulfill({ response: res, json: home })
+  const card = n => ({ id: 900000 + n, kind: 'report', title: `更多新闻第 ${n} 条`, section: '本地', section_code: 'local', scope: 'country', at: new Date().toISOString(), comments: 0, likes: 0, weight: 'normal' })
+  const items = [{ ...card(0), id: reportId }, ...[1, 2, 3, 4, 5, 6].map(card)]
+  return route.fulfill({ response: res, json: { ...home, top: undefined, flash: [{ ...card(7), kind: 'brief' }], items } })
+})
+await pc.goto(BASE + `/news/${reportId}`)
+await pc.waitForSelector(tid('news-side'))
+for (const [w, columns, page] of [[1440, 2, 1192], [2560, 3, 1680], [1920, 3, 1680], [1700, 3, 1604], [1024, 2, 984]]) {
+  await pc.setViewportSize({ width: w, height: 900 })
+  await pc.waitForSelector(tid('news-side-first'), { state: columns === 3 ? 'visible' : 'detached' })
+  const at = await pc.evaluate(() => {
+    const box = id => { const b = document.querySelector(`[data-testid="${id}"]`)?.getBoundingClientRect(); return b && { l: b.left, r: b.right, w: b.width } }
+    const body = document.querySelector('[data-testid="news-body"]')
+    return { top: box('plaza-top'), story: box('news-article'), side: box('news-side'), first: box('news-side-first'),
+      bar: innerWidth - document.documentElement.getBoundingClientRect().width, line: body.clientWidth / parseFloat(getComputedStyle(body).fontSize), over: document.documentElement.scrollWidth - document.documentElement.clientWidth }
+  })
+  const near = (a, b) => Math.abs(a - b) < 1.5
+  // the scrollbar's room is kept at the side (pageWidth.css): a page as wide as the window is that much less
+  expect(near(at.top.w, page) || near(at.top.w, page - at.bar), `${w}: the page is ${page} wide (${at.top.w})`)
+  expect(near((at.first ?? at.story).l, at.top.l) && near(at.side.r, at.top.r), `${w}: the columns end where the channels do (${JSON.stringify(at)})`)
+  expect(at.line <= 40.1 && at.over <= 0, `${w}: a line of 40 characters at most, nothing sticks out (${at.line}, ${at.over})`)
+  if (w === 1700) await shot(pc, 'nw2-11-wide')
+}
+await pc.setViewportSize({ width: 1700, height: 900 })
+await pc.waitForSelector(tid('news-side-more'))
+const [fig, img] = await Promise.all(['.nwa .cover', '.nwa .cover img'].map(q => pc.locator(q).boundingBox()))
+expect(img.height > 100 && fig.height >= img.height - 1, `the cover is not squeezed under the text (${fig.height} < ${img.height})`)
+expect(await pc.locator(`${tid('news-side-more')} a`).count() === 5, 'five more news on the left')
+expect(await pc.locator(`.nwa-side a[href="/news/${reportId}"]`).count() === 0, 'the story is not listed beside itself')
+// "Aa" and 转发 are in the line of who wrote it
+await pc.click(`${tid('news-article')} ${tid('news-size')}`)
+await pc.locator(`${tid('news-article')} ${tid('news-sizes')} .pill`).last().click()
+await pc.waitForSelector(tid('news-sizes'), { state: 'detached' })
+await pc.click(`${tid('news-article')} ${tid('news-share-top')}`)
+await pc.waitForSelector(tid('news-share-sheet'))
+await pc.click(`${tid('news-share-sheet')} .sheet-foot button`)
+await pc.click(tid('news-flash-more'))
+await pc.waitForURL('**/news?k=brief')
+await pc.waitForSelector('[data-sec=brief].on')
+step('on a computer the story is as wide as the channels: two columns, three from 1600 with more news on the left; "更多快讯" opens the briefs')
+// 返回 over a story (docs/POST_PAGE_DESIGN.md §10): to the topic it was opened from
+await pc.setViewportSize({ width: 1440, height: 900 })
+await pc.goto(BASE + `/news/topic/${slug}`)
+const told = pc.locator(`${tid('news-item')}[data-id="${reportId}"]`)
+await backKept(pc, { card: told, link: told.locator('a').first(), over: 'news-article', home: '/news', shot: () => shot(pc, 'nw2-12-pc-back') })
+await pc.waitForSelector('[data-sec]')
+step('返回 over a story on a computer leads back to its topic as it was; opened by a link, to the news')
 
 } finally {
   await api(admin, 'PUT', '/admin/community/settings', community).catch(e => errors.push('restoring the community rules: ' + e.message))

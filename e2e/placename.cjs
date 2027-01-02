@@ -48,7 +48,8 @@ async function login(page, user) {
   await page.click('button.primary')
   await page.waitForURL(u => !/\/login$/.test(u.pathname))
 }
-async function ask(page, words) {
+// ask types words for a new order; Google is asked by itself. row: its place shows (not so when it is ours already)
+async function ask(page, words, row = true) {
   await page.goto(BASE + '/merchant/order/delivery')
   await page.waitForSelector(tid('manual-order'))
   await page.click(tid('mo-new-member'))
@@ -56,9 +57,8 @@ async function ask(page, words) {
   const addr = page.locator(tid('mo-address'))
   await addr.click()
   await addr.pressSequentially(words, { delay: 20 })
-  await page.waitForSelector(tid('mo-more'))
-  await page.hover(tid('mo-more'))
-  await page.waitForSelector(tid('mo-google'))
+  if (row) await page.waitForSelector(tid('mo-google'))
+  else await page.waitForFunction(w => window.__fakeAsked.suggest.at(-1)?.input === w, words)
   return addr
 }
 
@@ -83,6 +83,77 @@ async function ask(page, words) {
   expect(await page.locator(`${tid('mo-google')} b`).first().innerText(), '6750 Ayala Ave, PH', 'a street address stands as the geocoder wrote it')
   expect(await page.locator(`${tid('mo-google')} .muted`).count(), 0, 'no second line for a street address')
   step('a typed street address is not repeated as its own name')
+  await ctx.close()
+}
+
+// 1b. Places is off and the geocoder makes out only the country ("6789" → "Philippines"):
+// nothing to choose, as its pin would be the middle of the country.
+{
+  const { ctx, page } = await open({ __fakeGeocodes: true, __fakeCountry: true })
+  await login(page, 'owner1')
+  await page.goto(BASE + '/merchant/order/delivery')
+  await page.waitForSelector(tid('manual-order'))
+  await page.click(tid('mo-new-member'))
+  await page.waitForSelector(tid('mo-temp'))
+  await page.locator(tid('mo-address')).click()
+  await page.locator(tid('mo-address')).pressSequentially('6789', { delay: 20 })
+  await page.waitForSelector(tid('mo-weak'))
+  expect(await page.locator(tid('mo-google')).count(), 0, 'the country offered as an address')
+  await page.screenshot({ path: `${SHOTS}/pn1b-country.png` })
+  step('an answer that is only the country is not offered as an address')
+  await ctx.close()
+}
+
+// 1c. Enough of our own match: Google, paid for by the question, is asked only
+// once the end of them is reached, by scrolling or with the keyboard; a list
+// seen whole is at its end already (docs/ADDRESS_BOOK_DESIGN.md section 12).
+{
+  const { ctx, page } = await open({ __fakeGeocodes: true, __fakePlaces: true })
+  await login(page, 'owner1')
+  let hints = []
+  await ctx.route('**/address-hints?*', r => r.fulfill({ json: { addresses: hints } }))
+  const full = i => ({ line: `Salcedo Tower ${i}, ${i} Leviste St, Makati`, place_name: `Salcedo Tower ${i}`, place_id: `own-${i}`, unit: '', note: '', lat: 14.56, lng: 121.02,
+    mine: false, kind: 'book', zone_name: '', fee: null, store_m: 900, uses: i })
+  const asked = () => page.evaluate(() => window.__fakeAsked.suggest.length)
+  const type = async () => {
+    await page.goto(BASE + '/merchant/order/delivery')
+    await page.waitForSelector(tid('manual-order'))
+    await page.click(tid('mo-new-member'))
+    await page.waitForSelector(tid('mo-temp'))
+    await page.locator(tid('mo-address')).click()
+    await page.locator(tid('mo-address')).pressSequentially('salcedo', { delay: 20 })
+    await page.waitForFunction(n => document.querySelectorAll('[data-testid=mo-hint]').length === n, hints.length)
+  }
+  hints = [1, 2, 3, 4, 5, 6, 7].map(full)
+  await type()
+  await page.waitForTimeout(1200)
+  expect(await asked(), 0, 'Google asked while the end of our seven is out of sight')
+  expect(/更多|加载/.test(await page.locator(tid('mo-hints')).innerText()), false, 'a word about more or loading')
+  await page.screenshot({ path: `${SHOTS}/pn1c-ours.png` })
+  await page.locator(tid('mo-hints')).hover()
+  await page.mouse.wheel(0, 2000)
+  await page.waitForSelector(tid('mo-google'))
+  expect(await asked(), 1, 'Google asked once at the end of the list')
+  expect(await page.locator(`${tid('mo-hints')} .it`).evaluateAll(els => els.findIndex(e => e.dataset.testid === 'mo-google')), 7, 'Google\'s place comes after all of ours')
+  // a press on the list's note leaves it open
+  await page.mouse.wheel(0, 2000)
+  await page.locator(`${tid('mo-hints')} .hint`).click({ position: { x: 20, y: 8 } })
+  await page.waitForTimeout(400)
+  expect(await page.locator(tid('mo-google')).isVisible(), true, 'the list after a press on its note')
+  await page.screenshot({ path: `${SHOTS}/pn1c-end.png` })
+  step('with seven of ours, Google is asked once, when the list is scrolled to its end')
+
+  await type()
+  for (let i = 0; i < 7; i++) await page.keyboard.press('ArrowDown')
+  await page.waitForSelector(tid('mo-google'))
+  await page.keyboard.press('ArrowDown')
+  expect(await page.locator(`${tid('mo-hints')} .it.on`).getAttribute('data-testid'), 'mo-google', 'the next key down goes on to Google\'s place')
+  step('the keyboard reaches Google\'s places below ours too')
+
+  hints = [1, 2, 3, 4, 5].map(i => ({ ...full(i), line: `Salcedo ${i}`, place_name: '', place_id: '', lat: null, lng: null, store_m: null, uses: 0 }))
+  await type()
+  await page.waitForSelector(tid('mo-google'))
+  step('five short ones, seen whole: Google\'s follow by themselves')
   await ctx.close()
 }
 
@@ -173,8 +244,9 @@ async function ask(page, words) {
   expect(await page.locator(tid('mo-unit')).inputValue(), '', 'the unit box stays empty')
   expect(await page.locator(`${tid('mo-google')} b`).first().innerText(), '6789 tower', 'the building by its whole name')
   await page.screenshot({ path: `${SHOTS}/pn8-number-name.png` })
-  await ask(page, '4001 trump tower')
-  await page.waitForFunction(() => window.__fakeAsked.suggest.at(-1)?.input === '4001 trump tower', null, { timeout: 5000 }).catch(() => {})
+  await ask(page, '4001 trump tower', false)
+  await page.waitForTimeout(300)
+  expect(await page.locator(tid('mo-google')).count(), 0, 'Google\'s place listed again though it is ours already')
   expect(await suggested(), '4001 trump tower', 'Google is asked for all that was typed')
   expect((await page.locator(tid('unit-mark')).innerText()).trim(), '4001', 'the unit marked')
   expect(await page.locator(tid('mo-unit')).inputValue(), '4001', 'and in the unit box')

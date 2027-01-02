@@ -39,6 +39,9 @@ const (
 	InboxYp      = "yp"      // deal_threads.id (a 黄页 entry's conversation, yp_ask.go)
 	InboxOps     = "ops"     // deal_threads.id (an account of the platform's private chat, ops_chat.go)
 	InboxNotices = "notices" // 0: order updates, answers and wallet changes
+
+	// telegram_chats.id (a Telegram user, through the customer's own bot, telegram_inbox.go)
+	InboxTelegram = "telegram"
 )
 
 // InboxPinMax is how many conversations can be pinned (Q5).
@@ -87,6 +90,8 @@ type InboxRow struct {
 	Yp     *YpAskRow      `json:"yp,omitempty"`
 	Ops    *OpsChatRow    `json:"ops,omitempty"`
 	Notice *Message       `json:"notice,omitempty"`
+	// Telegram: someone on Telegram (docs/TELEGRAM_DESIGN.md HT8)
+	Telegram *TelegramChat `json:"telegram,omitempty"`
 
 	pinnedAt time.Time
 	red      int   // what it adds to the red number
@@ -100,9 +105,15 @@ type Inbox struct {
 	// waits outside the archive and the muted conversations.
 	Unread int `json:"unread"`
 	// ArchivedUnread is the number on the "archived" row.
-	ArchivedUnread int            `json:"archived_unread"`
-	Pins           int            `json:"pins"`
-	parts          map[string]int // the red number by kind
+	ArchivedUnread int `json:"archived_unread"`
+	Pins           int `json:"pins"`
+	// Strangers: who wrote and is no contact, on a line of their own and in
+	// no number above (strangers.go); nil for none, and on a store's page
+	Strangers *InboxStrangers `json:"strangers,omitempty"`
+	// Telegram: what the page has to say of the customer's Telegram bot
+	// (inboxTelegram); empty for nothing, and on a store's page
+	Telegram string         `json:"telegram,omitempty"`
+	parts    map[string]int // the red number by kind
 }
 
 // InboxScope narrows the inbox to a store's own page (§5.9, Q21): that store
@@ -157,7 +168,15 @@ func inboxPrefs(ctx context.Context, q Querier, customerID int64) (map[string]*i
 // CustomerInbox puts together everything the customer talks in. A scope
 // leaves out what does not belong to that store's own page.
 func (a *App) CustomerInbox(ctx context.Context, customerID int64, scope *InboxScope) (*Inbox, error) {
-	return a.inboxOf(ctx, customerID, scope, nil)
+	in, err := a.inboxOf(ctx, customerID, scope, nil)
+	if err != nil || scope != nil {
+		return in, err
+	}
+	if in.Strangers, err = a.inboxStrangers(ctx, customerID); err != nil {
+		return nil, err
+	}
+	in.Telegram, err = a.inboxTelegram(ctx, customerID)
+	return in, err
 }
 
 // InboxRowsOf is CustomerInbox with the rows of these conversations alone:
@@ -180,6 +199,14 @@ func (a *App) InboxRowsOf(ctx context.Context, customerID int64, scope *InboxSco
 		return nil, err
 	}
 	all.Rows = in.Rows
+	if scope == nil {
+		if all.Strangers, err = a.inboxStrangers(ctx, customerID); err != nil {
+			return nil, err
+		}
+		if all.Telegram, err = a.inboxTelegram(ctx, customerID); err != nil {
+			return nil, err
+		}
+	}
 	return all, nil
 }
 
@@ -225,6 +252,7 @@ func (a *App) inboxOf(ctx context.Context, customerID int64, scope *InboxScope, 
 	var dms []*DMRow
 	var yps []*YpAskRow
 	var opsChats []*OpsChatRow
+	var teles []TelegramChat
 	var notice *Message
 	var notices int
 	if scope == nil { // the mall's own: never on a store's page
@@ -245,6 +273,11 @@ func (a *App) inboxOf(ctx context.Context, customerID int64, scope *InboxScope, 
 		}
 		if asked(InboxOps) {
 			if opsChats, err = a.MyOpsChats(ctx, customerID, only[InboxOps]...); err != nil {
+				return nil, err
+			}
+		}
+		if asked(InboxTelegram) {
+			if teles, err = a.TelegramChats(ctx, TelegramOwner{CustomerID: customerID}, "", only[InboxTelegram]); err != nil {
 				return nil, err
 			}
 		}
@@ -376,6 +409,12 @@ func (a *App) inboxOf(ctx context.Context, customerID int64, scope *InboxScope, 
 		r := &InboxRow{Kind: InboxOps, ID: d.ID, At: d.LastAt, Unread: d.Unread, red: d.Unread, Ops: d, Closed: !d.Open}
 		in.add(r, prefs[inboxKey(r.Kind, r.ID)], now, nil, false)
 	}
+	for i := range teles {
+		// who is there is never known of someone on Telegram
+		d := &teles[i]
+		r := &InboxRow{Kind: InboxTelegram, ID: d.ID, At: *d.LastAt, Unread: d.Unread, red: d.Unread, Telegram: d}
+		in.add(r, prefs[inboxKey(r.Kind, r.ID)], now, nil, false)
+	}
 	if notice != nil {
 		r := &InboxRow{Kind: InboxNotices, At: notice.CreatedAt, Unread: notices, red: notices, Notice: notice}
 		in.add(r, prefs[inboxKey(r.Kind, 0)], now, nil, false)
@@ -416,8 +455,9 @@ func (a *App) inboxOnline(ctx context.Context, customerID int64, rows []*InboxRo
 				threads[r.Yp.ID] = append(threads[r.Yp.ID], r)
 			}
 		case InboxDM:
-			// blocked either way, neither sees when the other is here
-			if !r.DM.Blocked && !r.DM.blockedMe {
+			// blocked either way, neither sees when the other is here; nor
+			// does one whose chat the other has not taken (strangers.go)
+			if !r.DM.Blocked && !r.DM.blockedMe && !r.DM.waits {
 				threads[r.DM.ID] = append(threads[r.DM.ID], r)
 			}
 		case InboxJob:
@@ -603,21 +643,24 @@ func inboxCountSQL(scoped bool) string {
 			FROM deal_threads t WHERE t.kind IN ('listing', 'house') AND (t.customer_id=$1 OR t.seller_id=$1) AND ` + dealListed + ` ORDER BY t.last_at DESC LIMIT 200)
 		UNION ALL
 		(SELECT '` + InboxDM + `', t.id, t.last_at, ` + myUnread + `, NULL, false, false, 0, 0
-			FROM deal_threads t WHERE t.kind = 'member' AND (t.customer_id=$1 OR t.seller_id=$1) AND t.last_sender <> '' ORDER BY t.last_at DESC LIMIT 200)
+			FROM deal_threads t WHERE t.kind = 'member' AND (t.customer_id=$1 OR t.seller_id=$1) AND t.last_sender <> '' AND NOT ` + dmStranger + ` ORDER BY t.last_at DESC LIMIT 200)
 		UNION ALL
 		(SELECT '` + InboxOps + `', t.id, t.last_at, t.customer_unread, NULL, false, false, 0, 0
 			FROM deal_threads t WHERE t.kind = 'ops' AND t.customer_id=$1 AND t.last_sender <> '' ORDER BY t.last_at DESC LIMIT 200)
+		UNION ALL
+		(SELECT '` + InboxTelegram + `', c.id, c.last_at, c.unread, NULL, false, false, 0, 0
+			FROM telegram_chats c WHERE c.customer_id=$1 AND c.last_at IS NOT NULL AND ` + teleTaken + ` ORDER BY c.last_at DESC LIMIT ` + teleListMax + `)
 		UNION ALL
 		(SELECT '` + InboxYp + `', t.id, t.last_at, ` + myUnread + `, CASE WHEN NOT ` + ypAskOpen + ` THEN t.last_at END, false, false, 0, 0
 			FROM deal_threads t JOIN yp_entries e ON e.id = t.yp_entry_id JOIN posts p ON p.id = e.post_id
 			WHERE t.kind = 'yp' AND (t.customer_id=$1 OR t.seller_id=$1) AND ` + ypAskListed + ` ORDER BY t.last_at DESC LIMIT 200)
 		UNION ALL
 		(SELECT CASE WHEN t.id IS NULL THEN '' ELSE '` + InboxJob + `' END, x.id, t.last_at, t.customer_unread,
-				CASE WHEN x.status IN ('rejected', 'withdrawn', 'closed') THEN t.last_at END, false, false, 0, 0
+				CASE WHEN x.status IN ('rejected', 'withdrawn', 'closed') OR x.status = 'asking' AND t.closes_at IS NOT NULL THEN t.last_at END, false, false, 0, 0
 			FROM hire_applications x LEFT JOIN deal_threads t ON t.application_id = x.id
 			WHERE x.customer_id=$1 ORDER BY coalesce(t.last_at, x.created_at) DESC LIMIT 200)
 		UNION ALL
-		(SELECT '` + InboxHiring + `', x.id, t.last_at, t.other_unread, CASE WHEN x.status IN ('rejected', 'withdrawn', 'closed') THEN t.last_at END, false, false, 0, 0
+		(SELECT '` + InboxHiring + `', x.id, t.last_at, t.other_unread, CASE WHEN x.status IN ('rejected', 'withdrawn', 'closed') OR x.status = 'asking' AND t.closes_at IS NOT NULL THEN t.last_at END, false, false, 0, 0
 			FROM hire_applications x JOIN deal_threads t ON t.application_id = x.id
 			WHERE x.poster_id=$1 AND ` + dealListed + ` ORDER BY t.last_at DESC LIMIT 200)
 		UNION ALL
@@ -678,7 +721,7 @@ func (a *App) inboxUnread(ctx context.Context, customerID int64, scope *InboxSco
 		return nil, err
 	}
 	u := &Unread{Support: in.parts[InboxSupport], Riders: in.parts[InboxRider], Groups: in.parts[InboxGroup],
-		Deals: in.parts[InboxDeal] + in.parts[InboxJob] + in.parts[InboxHiring] + in.parts[InboxYp], DMs: in.parts[InboxDM] + in.parts[InboxOps], Notices: in.parts[InboxNotices], Total: in.Unread}
+		Deals: in.parts[InboxDeal] + in.parts[InboxJob] + in.parts[InboxHiring] + in.parts[InboxYp], DMs: in.parts[InboxDM] + in.parts[InboxOps] + in.parts[InboxTelegram], Notices: in.parts[InboxNotices], Total: in.Unread}
 	u.Chats = u.Total - u.Notices
 	return u, nil
 }
@@ -837,6 +880,8 @@ func (a *App) inboxOwns(ctx context.Context, customerID int64, kind string, conv
 		sql = `SELECT EXISTS (SELECT 1 FROM deal_threads WHERE kind='yp' AND id=$2 AND (customer_id=$1 OR seller_id=$1))`
 	case InboxOps:
 		sql = `SELECT EXISTS (SELECT 1 FROM deal_threads WHERE kind='ops' AND id=$2 AND customer_id=$1)`
+	case InboxTelegram:
+		sql = `SELECT EXISTS (SELECT 1 FROM telegram_chats WHERE customer_id=$1 AND id=$2)`
 	case InboxJob:
 		sql = `SELECT EXISTS (SELECT 1 FROM hire_applications WHERE customer_id=$1 AND id=$2)`
 	case InboxHiring:
@@ -908,6 +953,8 @@ func (a *App) ReadAllInbox(ctx context.Context, customerID int64, scope *InboxSc
 				_, err = a.ReadDeal(ctx, DealParty{CustomerID: customerID}, r.Job.ThreadID, 0)
 			case InboxHiring:
 				_, err = a.ReadDeal(ctx, DealParty{CustomerID: customerID}, r.Hiring.ThreadID, 0)
+			case InboxTelegram:
+				err = a.ReadTelegram(ctx, TelegramOwner{CustomerID: customerID}, r.ID, 0)
 			case InboxNotices:
 				err = a.ReadMessages(ctx, customerID, 0)
 			}

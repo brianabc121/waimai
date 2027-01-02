@@ -169,10 +169,18 @@ var workerTasks = []struct {
 	// 关注: new followers told in one notice, the new posts of "特别关注"
 	// pushed (docs/FOLLOW_DESIGN.md §12)
 	{"follow_sweep", followSweepInterval},
+	// 陌生消息: who has strangers waiting told once a day, old ones let be
+	// (docs/CONTACTS_DESIGN.md §6)
+	{"stranger_sweep", followSweepInterval},
 	// the platform's accounts' batches, item by item (docs/OPS_API_DESIGN.md YY34, YY40)
 	{"ops_jobs", workerTick},
 	// the platform's accounts reported or blocked too much, paused (docs/OPS_API_DESIGN.md YY24)
 	{"ops_watch", cleanupInterval},
+	// Telegram: a lane of its own (telegram_run.go), which notes what it did
+	// once a minute
+	{"telegram_send", telegramNoteEvery},
+	{"telegram_files", telegramNoteEvery},
+	{"telegram_poll", telegramNoteEvery},
 }
 
 // levelDailyInterval is how often the worker looks whether the day's run
@@ -529,6 +537,8 @@ func (w *Worker) tickSlow(ctx context.Context) {
 	}
 	if time.Since(w.lastFollows) > followSweepInterval {
 		w.runTask(ctx, "follow_sweep", a.FollowSweep)
+		// beside it, as often: who has strangers waiting is told (strangers.go)
+		w.runTask(ctx, "stranger_sweep", a.StrangerSweep)
 		w.lastFollows = time.Now()
 	}
 	if time.Since(w.lastLevels) > levelDailyInterval {
@@ -665,6 +675,7 @@ func (a *App) RunWorker(ctx context.Context, logf func(string, ...any), embedded
 	for _, tick := range []func(context.Context){w.tickJobs, w.tickSlow, w.tickPlaza, w.tickBooks, w.tickStored, w.tickNight, w.tickLong, w.tickMedia, w.tickVideo, w.tickOps} {
 		lanes.Go(func() { loop(ctx, tick) })
 	}
+	lanes.Go(func() { w.runTelegram(ctx) })
 	loop(ctx, w.tickOrders)
 	lanes.Wait()
 }

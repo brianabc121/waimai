@@ -42,7 +42,7 @@ const blocks = { hello: Hello, picks: Picks, banner: Banner, goods: Goods }
 
 <style scoped>
 .st { min-height: 100vh; background: var(--hm-bg); color: var(--hm-ink); font-family: var(--hm-font); padding-bottom: calc(96px + var(--tabs, 0px)); }
-.st-head { display: flex; align-items: center; gap: 12px; padding: 16px max(16px, calc((100% - 1048px) / 2)); background: var(--hm-surface); border-bottom: 1px solid var(--hm-line); }
+.st-head { display: flex; align-items: center; gap: 12px; padding: 16px max(16px, calc((100% - var(--hm-page-w)) / 2)); background: var(--hm-surface); border-bottom: 1px solid var(--hm-line); }
 .st-head h1 { flex: 1; min-width: 0; font-size: 20px; overflow-wrap: anywhere; }
 .st-logo { width: 48px; height: 48px; border-radius: var(--hm-radius); }
 .st-foot { text-align: center; padding: 24px 16px; color: var(--hm-muted); }

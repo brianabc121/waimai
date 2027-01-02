@@ -3,7 +3,7 @@
 // box, one card per order with what can be done about it.
 import { storePath } from '../site'
 import LangButton from './LangButton.vue'
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { get } from '../api'
 import { keepGet, keepSet } from '../keep'
@@ -32,13 +32,15 @@ const saved = keepGet('orders-tab', 'session') as Tab | null
 const tab = ref<Tab>(linkedNo ? 'all' : saved && tabs.includes(saved) ? saved : 'all')
 // 商品 | 服务 | 集运 (docs/ORDER_KIND_DESIGN.md §7.2, docs/PARCEL_DESIGN.md §4.9):
 // shown only when the customer has more than one kind
-type Kind = 'goods' | 'service' | 'parcel'
-const savedKind = keepGet('orders-kind', 'session') as Kind | null
-const kind = ref<Kind>(savedKind === 'service' || savedKind === 'parcel' ? savedKind : 'goods')
-const has = ref({ goods: true, services: false, parcels: false })
-const kinds = computed(() => ([['goods', has.value.goods], ['service', has.value.services], ['parcel', has.value.parcels]] as [Kind, boolean][])
+// paid: what they paid for friends, a list of its own (docs/PAY_FOR_ME_DESIGN.md §11), which ?tab=paid-for opens
+type Kind = 'goods' | 'service' | 'parcel' | 'paid'
+const PaidForList = defineAsyncComponent(() => import('./payfor/PaidForList.vue'))
+const savedKind = route.query.tab === 'paid-for' ? 'paid' : keepGet('orders-kind', 'session') as Kind | null
+const kind = ref<Kind>(savedKind === 'service' || savedKind === 'parcel' || savedKind === 'paid' ? savedKind : 'goods')
+const has = ref({ goods: true, services: false, parcels: false, paid: savedKind === 'paid' })
+const kinds = computed(() => ([['goods', has.value.goods || !has.value.services && !has.value.parcels], ['service', has.value.services], ['parcel', has.value.parcels], ['paid', has.value.paid]] as [Kind, boolean][])
   .filter(([, on]) => on).map(([k]) => k))
-const kindName = { goods: 'bk.c.k_goods', service: 'bk.c.k_service', parcel: 'jy.c.tab' }
+const kindName = { goods: 'bk.c.k_goods', service: 'bk.c.k_service', parcel: 'jy.c.tab', paid: 'ol.k_paid' }
 const q = ref(linkedNo)
 const orders = ref<OrderCard[]>([])
 const next = ref(0)
@@ -54,11 +56,11 @@ async function load(append = false) {
   if (append) more.value = true
   else state.value = 'loading'
   try {
-    const p = new URLSearchParams({ tab: kind.value === 'goods' ? tab.value : kind.value, q: q.value.trim() })
+    const p = new URLSearchParams({ tab: kind.value === 'goods' ? tab.value : kind.value === 'paid' ? 'all' : kind.value, q: q.value.trim() })
     if (append && next.value) p.set('before', String(next.value))
-    const r = await get<{ orders: OrderCard[]; next: number; goods: boolean; services: boolean; parcels: boolean }>(`/customer/orders?${p}`)
+    const r = await get<{ orders: OrderCard[]; next: number; goods: boolean; services: boolean; parcels: boolean; paid_for: boolean }>(`/customer/orders?${p}`)
     if (mine !== seq) return
-    has.value = { goods: r.goods, services: r.services, parcels: r.parcels }
+    has.value = { goods: r.goods, services: r.services, parcels: r.parcels, paid: r.paid_for }
     // someone with service or parcel orders only sees those
     if (!append && kind.value === 'goods' && !r.goods && (r.services || r.parcels)) { kind.value = r.services ? 'service' : 'parcel'; return }
     orders.value = append ? [...orders.value, ...r.orders] : r.orders
@@ -122,7 +124,8 @@ const tone = (o: OrderCard) => closedStatus(o.display_status) || o.display_statu
       <button v-for="k in tabs" :key="k" role="tab" :aria-selected="tab === k" :class="{ on: tab === k }" :data-tab="k" @click="tab = k">{{ t('ol.t_' + k) }}</button>
     </nav>
 
-    <main class="ol-list">
+    <main v-if="kind === 'paid'" class="ol-list one"><PaidForList /></main>
+    <main v-else class="ol-list">
       <div v-if="state === 'loading'" class="ol-note">{{ t('loading') }}</div>
       <div v-else-if="state === 'error'" class="ol-note"><p>{{ t('offline') }}</p><button class="btn small" style="margin-top:10px" @click="load()">{{ t('retry') }}</button></div>
       <div v-else-if="!orders.length" class="ol-note" data-testid="orders-empty">{{ t(linkedNo && q.trim() === linkedNo ? 'cc.no_order' : q.trim() ? 'ol.empty_search' : tab === 'all' ? 'ol.empty' : 'ol.empty_tab') }}</div>
@@ -282,7 +285,14 @@ const tone = (o: OrderCard) => closedStatus(o.display_status) || o.display_statu
 @media (min-width: 1024px) {
   .ol-bar { grid-template-columns: auto minmax(0, 1fr); grid-template-areas: 'title search'; }
   .ol-back { display: none; }
+  .ol-kinds { max-width: none; margin: 0 0 12px; padding: 0; gap: 8px; }
+  .ol-kinds button { flex: none; padding: 7px 24px; }
   .ol-list { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
   .ol-note, .ol-foot { grid-column: 1 / -1; }
+  .ol-list.one { grid-template-columns: minmax(0, 1fr); }
+}
+/* three from 1600 up, where the page is wider (docs/PAGE_WIDTH.md) */
+@media (min-width: 1600px) {
+  .ol-list { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 </style>

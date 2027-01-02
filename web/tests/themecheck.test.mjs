@@ -52,7 +52,7 @@ test('the copy itself passes', () => {
 test('MB1: the package', () => {
   assert.deepEqual(rules(broken(edit => edit('theme.json', s => s.replace('"key": "bad"', '"key": "other"')))), ['MB1'])
   assert.deepEqual(rules(broken(edit => edit('theme.json', s => s.replace(/"version": "[^"]+"/, '"version": "1.0"')))), ['MB1'])
-  assert.deepEqual(rules(broken(edit => edit('theme.json', s => s.replace('"sdk": "^1.0"', '"sdk": "^2.0"')))), ['MB1'])
+  assert.deepEqual(rules(broken(edit => edit('theme.json', s => s.replace(/"sdk": "[^"]+"/, '"sdk": "^2.0"')))), ['MB1'])
   assert.deepEqual(rules(broken(edit => edit('theme.json', s => s.replace('"default": "2"', '"default": "3"')))), ['MB1'])
   // owner_tokens: only its own channels, only the five the owner may change
   const owner = (v) => rules(broken(edit => edit('theme.json', s => s.replace('"fonts": [', `"owner_tokens": ${v},\n  "fonts": [`))))

@@ -13,13 +13,16 @@
 // the reader gets three quarters down the text; WeChat's browser gets a
 // line on sharing from there; Google's "Add to favorites" at the end.
 // From an iPad up it is the plaza's page, not "个人中心"; on a computer the
-// text is 640 wide with the related news, the day's important ones and
-// Google's button in a column beside it that stays in view
-// (docs/PLAZA_PC_DESIGN.md §8, 效果图 05).
+// related news, the day's important ones and Google's button are in a column
+// beside it that stays in view (docs/PLAZA_PC_DESIGN.md §8, 效果图 05). From
+// 1280 up the two are as wide as the channels over them, and "Aa" and 转发
+// stand in the line of who wrote it; from 1600 up the page widens and the
+// briefs and more news take a third column on the left. A line of the text is
+// 40 characters at most whatever the width (docs/NEWS_WIDE_DESIGN.md §3).
 // By a preview link (docs/NEWS_DESK_DESIGN.md §8.3) it is a story not out
 // yet, or the change not out yet: read only, nothing to like, keep, share or
 // comment, and the reading is not counted.
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch, type ObjectDirective } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { cameFrom } from '../../cameFrom'
 import { intlTag, t } from '../../i18n'
@@ -27,16 +30,22 @@ import { cardLink } from '../../cards'
 import { ApiError } from '../../api'
 import { communityError, COMMENT_MAX } from '../../posts'
 import {
-  addNewsComment, complainNews, COMPLAINT_REASONS, inWeChat, keepNewsCode, likeNews, markSeen, newsAgo, newsDetail, newsError, newsFrom, newsPath,
-  newsPreview, newsSize, newsTime, newsToday, NEWS_SIZES, saveNews, setNewsSize, translateNews, viewedNews, type NewsCard, type NewsComment, type NewsTranslation, type NewsView,
+  addNewsComment, complainNews, COMPLAINT_REASONS, inWeChat, keepNewsCode, likeNews, markSeen, newsDetail, newsError, newsFrom, newsHome,
+  newsPreview, newsSize, newsTime, newsToday, saveNews, setNewsSize, translateNews, viewedNews, type NewsCard, type NewsComment, type NewsHome, type NewsTranslation, type NewsView,
 } from '../../news'
-import { wide } from '../../wide'
+import { besideNews } from '../../newsSide'
+import { broad, desk, wide } from '../../wide'
 import PlazaPage from '../plaza/PlazaPage.vue'
 import FeedDialogs from '../feed/FeedDialogs.vue'
 import { gateOr, note, signedIn } from '../feed/feed'
+import NewsBeside from './NewsBeside.vue'
 import NewsComments from './NewsComments.vue'
+import NewsFlash from './NewsFlash.vue'
 import NewsGoogle from './NewsGoogle.vue'
 import NewsShare from './NewsShare.vue'
+import NewsSizes from './NewsSizes.vue'
+// 今日汇率, loaded apart as on the news' home
+const RateStrip = defineAsyncComponent(() => import('../rates/RateStrip.vue'))
 
 const props = defineProps<{ id?: string; token?: string }>()
 const preview = computed(() => !!props.token)
@@ -46,6 +55,8 @@ const news = ref<NewsView | null>(null)
 const error = ref('')
 const sharing = ref(false), sizing = ref(false)
 const size = ref(newsSize())
+// "Aa" and 转发 in the line of who wrote it, not in a row of their own
+const inLine = computed(() => desk.value && !preview.value)
 const comments = ref<InstanceType<typeof NewsComments> | null>(null)
 
 // only the last asked for is shown: a slower answer for the news before
@@ -75,9 +86,32 @@ async function load() {
   } catch (e) { if (my === seq) { error.value = newsError(e); news.value = null } }
 }
 onMounted(() => { void load(); window.addEventListener('scroll', onScroll, { passive: true }) })
-// the day's important news, in the column beside the text on a computer
-const today = ref<NewsCard[]>([])
-onMounted(async () => { if (wide.value) { try { today.value = await newsToday() } catch { /* the column goes without */ } } })
+// beside the text: the day's important news on a computer; from 1600 up the
+// briefs and more news too, which the news' home has. Each asked for once,
+// also when the window grows wide enough later.
+const today = ref<NewsCard[]>([]), home = ref<NewsHome | null>(null)
+const three = computed(() => broad.value && !preview.value)
+const homeDone = ref(false)
+let todayAsked = false, homeAsked = false
+watch([wide, three], ([w, th]) => {
+  if (w && !preview.value && !todayAsked) { todayAsked = true; void newsToday().then(l => { today.value = l }, () => null) }
+  if (th && !homeAsked) { homeAsked = true; void newsHome({ section: '', q: '', offset: 0 }).then(h => { home.value = h }, () => null).finally(() => { homeDone.value = true }) }
+}, { immediate: true })
+const beside = computed(() => besideNews(news.value?.id ?? 0, news.value?.related ?? [], today.value, home.value))
+// the left column has its place while it is read, and goes without when there
+// is nothing for it: the first few news, or the home did not load
+const left = computed(() => three.value && (!homeDone.value || beside.value.flash.length + beside.value.more.length > 0))
+// A column stays in view under the top of the window; one taller than the
+// window by its foot, or its end was out of reach until the news ended.
+const watching = new WeakMap<Element, ResizeObserver>()
+const vStay: ObjectDirective<HTMLElement> = {
+  mounted(el) {
+    if (!('ResizeObserver' in window)) return
+    const o = new ResizeObserver(() => el.style.setProperty('--tall', el.offsetHeight + 'px'))
+    o.observe(el); watching.set(el, o)
+  },
+  unmounted(el) { watching.get(el)?.disconnect() },
+}
 onBeforeUnmount(() => window.removeEventListener('scroll', onScroll))
 watch(() => [props.id, props.token], () => { window.scrollTo({ top: 0 }); void load() })
 
@@ -198,26 +232,22 @@ async function send(anyway = false) {
 </script>
 
 <template>
-  <PlazaPage channel="news" :title="t('nw.title')" back="/news">
-    <template #right>
+  <PlazaPage channel="news" :title="t('nw.title')" back="/news" backed>
+    <template v-if="!inLine" #right>
       <button type="button" class="btn link bar-ic" :aria-label="t('nw.size')" data-testid="news-size" @click="sizing = !sizing">Aa</button>
       <button v-if="news && !preview" type="button" class="btn link bar-ic" :aria-label="t('nw.share')" data-testid="news-share-top" @click="sharing = true">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V4M8 8l4-4 4 4M5 12v7h14v-7" /></svg></button>
     </template>
     <div v-if="wechat && !wechatOff" class="nwa-wx" data-testid="news-wechat-hint">
       <span>{{ t('nw.wx_hint') }}</span><button type="button" :aria-label="t('close')" @click="wechatOff = true">×</button></div>
-    <div v-if="sizing" class="card nwa-size" data-testid="news-sizes">
-      <span>{{ t('nw.size') }}</span>
-      <button v-for="n in NEWS_SIZES" :key="n" type="button" class="pill" :class="{ red: size === n }" :style="{ fontSize: (n - 3) + 'px' }" @click="pickSize(n)">A</button>
-      <button v-if="news && !preview" type="button" class="btn link small cp" data-testid="news-complain-top" @click="complain">{{ t('nw.complain') }}</button>
-    </div>
+    <NewsSizes v-if="sizing && !inLine" class="card" :size="size" :complain="!!news && !preview" @pick="pickSize" @complain="complain" />
     <div v-if="error" class="card empty" data-testid="news-error">{{ error }}
       <div style="margin-top:12px"><router-link to="/news" class="btn">{{ t('nw.title') }}</router-link></div></div>
     <div v-else-if="!news" class="muted">{{ t('loading') }}</div>
-    <div v-else class="nwa-wrap" :class="{ two: wide && !preview }">
+    <div v-else class="nwa-wrap" :class="{ two: wide && !preview, left }">
      <div class="nwa-main">
       <p v-if="preview" class="nwa-pv" data-testid="news-preview">{{ t('nw.preview') }}</p>
-      <article class="card nwa" data-testid="news-article" :data-id="news.id" :data-kind="news.kind" :style="{ '--nw-size': size + 'px' }">
+      <article class="card nwa" data-testid="news-article" :data-id="news.id" :data-kind="news.kind" :style="{ '--nw-pick': size + 'px' }">
         <p v-if="news.repost" class="repost" data-testid="news-repost">{{ t('nw.repost', { source: news.repost.name }) }}
           <template v-if="news.repost.url"> · <a :href="news.repost.url" target="_blank" rel="noopener">{{ t('nw.open_original') }}</a></template></p>
         <p class="sec"><i :class="{ alert: news.section.alert }">{{ news.section.name }}</i><span v-if="placeWord"> · {{ placeWord }}</span>
@@ -228,12 +258,18 @@ async function send(anyway = false) {
         <a v-if="isLink && news.link_url" :href="news.link_url" target="_blank" rel="noopener nofollow" class="btn primary go" data-testid="news-open-link"
           @click="preview || viewedNews(news.id).catch(() => null)">{{ t('nw.open_original') }} ↗</a>
         <p v-if="isLink && news.sources[0]" class="small muted">{{ t('nw.link_note', { source: news.sources[0].name }) }}</p>
-        <p class="by">
+        <div class="by-row"><p class="by">
           <b>{{ news.publisher }}</b>
           <template v-if="news.author.slug"> · <router-link :to="`/news/author/${news.author.slug}`" data-testid="news-author">{{ news.author.name }}</router-link></template>
           <span class="when"><time :datetime="news.published_at">{{ newsTime(news.published_at) }}</time>
             <template v-if="news.modified_at"> · {{ t('nw.updated', { time: newsTime(news.modified_at) }) }}</template></span>
         </p>
+          <span v-if="inLine" class="tools">
+            <button type="button" :aria-expanded="sizing" data-testid="news-size" @click="sizing = !sizing"><b aria-hidden="true">Aa</b>{{ t('nw.size') }}</button>
+            <button type="button" data-testid="news-share-top" @click="sharing = true">
+              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V4M8 8l4-4 4 4M5 12v7h14v-7" /></svg>{{ t('nw.share') }}</button>
+          </span></div>
+        <NewsSizes v-if="sizing && inLine" class="sizes" :size="size" complain @pick="pickSize" @complain="complain" />
         <p v-if="news.can_translate && !preview" class="tr">
           <button type="button" class="btn link small" :disabled="trBusy" data-testid="news-translate" @click="translate">
             {{ trBusy ? t('nw.translating') : showTr ? t('nw.show_original') : t('nw.translate') }}</button>
@@ -291,10 +327,7 @@ async function send(anyway = false) {
       </article>
 
       <template v-if="!preview">
-      <section v-if="news.related.length && !wide" class="card nwa-rel" data-testid="news-related">
-        <h2>{{ t('nw.related') }}</h2>
-        <router-link v-for="r in news.related" :key="r.id" :to="newsPath(r.id)"><b>{{ r.title }}</b><small>{{ [r.section, newsAgo(r.at)].join(' · ') }}</small></router-link>
-      </section>
+      <NewsBeside v-if="news.related.length && !wide" class="nwa-rel" :title="t('nw.related')" :items="news.related" data-testid="news-related" />
 
       <NewsComments v-if="!isLink" :key="news.id" ref="comments" :news="news" @write="write" @count="n => news && (news.comments = n)" />
 
@@ -313,16 +346,15 @@ async function send(anyway = false) {
       </template>
      </div>
 
-      <aside v-if="wide && !preview" class="nwa-side" data-testid="news-side">
-        <section v-if="news.related.length" class="card nwa-rel" data-testid="news-related">
-          <h2>{{ t('nw.related') }}</h2>
-          <router-link v-for="r in news.related" :key="r.id" :to="newsPath(r.id)"><b>{{ r.title }}</b><small>{{ [r.section, newsAgo(r.at)].join(' · ') }}</small></router-link>
-        </section>
-        <section v-if="today.length" class="card nwa-rel" data-testid="news-side-today">
-          <h2>{{ t('nw.today') }}</h2>
-          <router-link v-for="r in today" :key="r.id" :to="newsPath(r.id)"><b>{{ r.title }}</b><small>{{ [r.section, newsAgo(r.at)].filter(Boolean).join(' · ') }}</small></router-link>
-        </section>
-        <NewsGoogle />
+      <aside v-if="wide && !preview" v-stay class="nwa-side" data-testid="news-side">
+        <NewsBeside v-if="news.related.length" side :pics="desk" :title="t('nw.related')" :items="news.related" data-testid="news-related" />
+        <NewsBeside v-if="beside.today.length" side :pics="desk" :title="t('nw.today')" :items="beside.today" data-testid="news-side-today" />
+        <RateStrip v-if="three" card />
+        <NewsGoogle class="nwa-g" />
+      </aside>
+      <aside v-if="left" v-stay class="nwa-side first" data-testid="news-side-first">
+        <NewsFlash v-if="beside.flash.length" class="nwa-f" :items="beside.flash" @more="router.push('/news?k=brief')" />
+        <NewsBeside v-if="beside.more.length" side :title="t('nw.more')" :items="beside.more" data-testid="news-side-more" />
       </aside>
 
       <NewsShare v-if="sharing" :news="news" @close="sharing = false" />
@@ -366,17 +398,15 @@ async function send(anyway = false) {
 <style scoped>
 .bar-ic { color: #fff; font-weight: 700; font-size: 15px; min-width: 32px; }
 @media (min-width: 768px) { .bar-ic { color: var(--ink); } }
-/* a phone, an iPad: one column; a computer: the text 640 wide and a column beside it */
+/* a phone, an iPad: one column; a computer: a column beside the text; from
+   1600 one on each side of it */
 .nwa-wrap, .nwa-main { display: contents; }
-.nwa-wrap.two { display: grid; grid-template-columns: minmax(0, 640px) minmax(240px, 300px); gap: 24px; align-items: start; justify-content: center; }
+.nwa-wrap.two { display: grid; grid-template-columns: minmax(0, 1fr) 240px; gap: 18px; align-items: start; }
 .two .nwa-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-content: start; min-width: 0; }
-.two .nwa, .two .nwa-rel, .two .nwc, .two .nwa-foot, .two .nwa-bar { max-width: none; }
-.nwa-side { position: sticky; top: 16px; display: grid; gap: 12px; align-content: start; min-width: 0; }
-.nwa-side .nwa-rel b { font-size: 14px; line-height: 1.45; }
-.nwa-side .nwa-rel h2 { font-size: 15px; }
-@media (max-width: 1279px) { .nwa-wrap.two { grid-template-columns: minmax(0, 1fr) 240px; gap: 18px; } }
-.nwa-size { display: flex; align-items: center; gap: 8px; }
-.nwa { display: grid; gap: 12px; padding: 16px; }
+.two .nwa, .two .nwc, .two .nwa-foot, .two .nwa-bar { max-width: none; }
+.nwa-side { position: sticky; top: min(16px, calc(100vh - var(--tall, 0px) - 16px)); display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-content: start; min-width: 0; }
+/* --nw-pick: the size the reader chose; --nw-size: what it is on this screen */
+.nwa { --nw-size: var(--nw-pick, 17px); display: grid; gap: 12px; padding: 16px; }
 .nwa .sec { margin: 0; font-size: 13px; color: var(--muted); }
 .nwa .sec i { font-style: normal; color: var(--red); font-weight: 600; }
 .nwa .sec i.alert { color: #7a5200; background: #fbe7a6; border-radius: 4px; padding: 1px 6px; }
@@ -387,6 +417,11 @@ async function send(anyway = false) {
 .nwa .by b { color: var(--ink); }
 .nwa .by a { color: var(--red); }
 .nwa .by .when { flex-basis: 100%; }
+.by-row { min-width: 0; }
+.tools { display: flex; flex-wrap: wrap; gap: 8px; }
+.tools button { display: inline-flex; align-items: center; gap: 5px; min-height: 34px; padding: 4px 14px; border: 0; border-radius: 999px; background: #f4ead9; color: #5a4636; font: inherit; font-size: 14px; cursor: pointer; }
+.tools button:hover, .tools button[aria-expanded="true"] { background: var(--gold-soft); color: var(--red-deep); }
+.sizes { padding: 8px 12px; border-radius: 10px; background: #fbf5ec; }
 /* the shop's cover picture in styles.css is also .cover (132 high) */
 .cover { margin: 0 -16px; width: auto; height: auto; }
 .cover img, .body figure img { display: block; width: 100%; height: auto; background: #efe3d0; }
@@ -425,12 +460,6 @@ figcaption { font-size: 12px; color: var(--muted); padding: 4px 16px 0; }
 .acts { display: flex; justify-content: space-around; border-top: 1px solid var(--line); padding-top: 10px; }
 .acts button { border: 0; background: none; display: inline-flex; align-items: center; gap: 4px; font-size: 14px; color: #6f5a4b; cursor: pointer; padding: 6px 10px; }
 .acts button.on { color: var(--red); font-weight: 600; }
-.nwa-rel { display: grid; gap: 2px; }
-.nwa-rel h2 { margin: 0 0 4px; }
-.nwa-rel a { display: grid; gap: 2px; padding: 8px 0; border-top: 1px solid var(--line); color: var(--ink); text-decoration: none; }
-.nwa-rel a:first-of-type { border-top: 0; }
-.nwa-rel b { font-size: 15px; font-weight: 500; }
-.nwa-rel small { color: var(--muted); font-size: 12px; }
 .nwa-foot { text-align: center; font-size: 12px; color: var(--muted); margin: 4px 0 64px; }
 .nwa-pv { margin: 0 0 10px; padding: 8px 12px; border-radius: 10px; background: #fff3d6; color: #7a4b00; font-size: 13px; font-weight: 600; }
 .nwa-wx { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 10px; background: #e9f7ef; color: #155d35; font-size: 13px; }
@@ -444,7 +473,6 @@ figcaption { font-size: 12px; color: var(--muted); padding: 4px 16px 0; }
 .nwa .go { justify-self: start; }
 .nwa .tr { margin: 0; display: flex; align-items: center; gap: 8px; }
 .nwa .tr .btn { padding: 0; color: var(--red); }
-.nwa-size .cp { margin-inline-start: auto; }
 .cp-form { display: grid; gap: 10px; }
 .cp-form fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .cp-form fieldset legend { width: 100%; margin-bottom: 4px; }
@@ -462,5 +490,32 @@ figcaption { font-size: 12px; color: var(--muted); padding: 4px 16px 0; }
   .nwa-rel, .nwc, .nwa-foot { max-width: 720px; justify-self: center; width: 100%; }
   .nwa-bar { position: sticky; bottom: 0; max-width: 720px; justify-self: center; width: 100%; border-radius: 12px; border: 1px solid var(--line); }
   .nwa-foot { margin-bottom: 8px; }
+}
+/* room for it (docs/NEWS_WIDE_DESIGN.md §3): as wide as the channels above,
+   the text larger, a line of it 40 characters at most and in the middle of
+   its card, the picture as wide as the text */
+@media (min-width: 1280px) {
+  .nwa-wrap.two { grid-template-columns: minmax(0, 1fr) 340px; gap: 24px; }
+  .two .nwa { --nw-size: calc(var(--nw-pick, 17px) + 1px); gap: 14px; padding: 28px max(28px, calc((100% - var(--nw-size) * 40) / 2)); }
+  .two .nwa h1 { font-size: 28px; }
+  .two .nwa .dek { font-size: calc(var(--nw-size) - 1px); }
+  .two .nwa .by { font-size: 14px; }
+  .two .by-row { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 10px 16px; }
+  .two .cover { margin: 2px 0; }
+  .two .cover img { border-radius: 12px; }
+  .two .cover figcaption { padding-inline: 0; }
+  .two .impact ul { font-size: calc(var(--nw-size) - 2px); }
+  .nwa-side { gap: 16px; }
+  .nwa-side .nwa-g { justify-self: stretch; width: auto; border-radius: 14px; }
+}
+@media (min-width: 1600px) {
+  .nwa-wrap.two { grid-template-columns: minmax(0, 1fr) 25%; gap: 28px; }
+  .nwa-wrap.left { grid-template-columns: 19% minmax(0, 1fr) 25%; }
+  .left .nwa-main { grid-area: 1 / 2; }
+  .left .nwa-side { grid-area: 1 / 3; }
+  .left .nwa-side.first { grid-area: 1 / 1; }
+  .nwa-side .nwa-f { padding: 16px 18px; }
+  .two .nwa { --nw-size: calc(var(--nw-pick, 17px) + 2px); padding-block: 32px; }
+  .two .nwa h1 { font-size: 32px; }
 }
 </style>

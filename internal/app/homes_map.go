@@ -56,8 +56,13 @@ func houseBoxOK(b [4]float64) bool {
 
 // houseBoxSQL is the test that a home's shown point is in the box.
 func houseBoxSQL(b [4]float64, arg func(any) string) string {
+	return boxSQL(`h.shown_lat`, `h.shown_lng`, b, arg)
+}
+
+// boxSQL is the test that a point is in the box (south, west, north, east).
+func boxSQL(lat, lng string, b [4]float64, arg func(any) string) string {
 	f := func(x float64) string { return arg(x) + `::float8` }
-	return ` AND h.shown_lat BETWEEN ` + f(b[0]) + ` AND ` + f(b[2]) + ` AND h.shown_lng BETWEEN ` + f(b[1]) + ` AND ` + f(b[3])
+	return ` AND ` + lat + ` BETWEEN ` + f(b[0]) + ` AND ` + f(b[2]) + ` AND ` + lng + ` BETWEEN ` + f(b[1]) + ` AND ` + f(b[3])
 }
 
 // HouseMapPin is a point of the channel's map (FY8): a building's homes as

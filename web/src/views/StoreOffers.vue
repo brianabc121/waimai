@@ -201,4 +201,10 @@ const ready = computed(() => !!camp.value && (chosen.value ? !chosen.value.close
 .act .tt { font-weight: 600; }
 /* no coupons to claim: no empty card */
 .cpcard:not(:has(.scp)) { display: none; }
+/* a computer: the cards in two columns, one under the other in each */
+@media (min-width: 1280px) {
+  .sv { display: block; max-width: none; columns: 2; column-gap: 16px; }
+  .sv > * { break-inside: avoid; margin-bottom: 14px; }
+  .sv > .shop, .sv > .banner { column-span: all; }
+}
 </style>

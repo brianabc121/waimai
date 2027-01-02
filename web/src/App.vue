@@ -8,9 +8,10 @@
 //
 // The plaza's lists are kept while one looks at what is in them, so the way
 // back finds them where they were (docs/PLAZA_PC_DESIGN.md §13). On a
-// computer a post opened from a list opens over it (§7): the list under the
-// window is the page the history entry remembers (plazaOverlay.ts). A job
-// opened from the jobs' list is shown beside it the same way (§10).
+// computer a job opened from the jobs' list is shown beside it (§10): the
+// list is the page the history entry remembers (plazaOverlay.ts). The list of
+// homes has addresses of its own (a tab, a city, a search): it is kept for the
+// way back only, and read anew when one comes to it by a link (visits.ts).
 //
 // On a computer the top bar's message button opens the messages in a window
 // over the page (imPop.ts); the window stays, hidden, once opened.
@@ -18,6 +19,7 @@ import { computed, defineAsyncComponent, h, onMounted, ref, type Component, type
 import { useRoute, useRouter, type RouteLocationNormalizedLoaded } from 'vue-router'
 import { OVER_PATH, overFrom } from './plazaOverlay'
 import { storeKey } from './storeKey'
+import { visitOf } from './visits'
 import { viewAsk } from './viewReason'
 import { imPop, popped } from './imPop'
 import { siteConfig } from './siteConfig'
@@ -29,7 +31,6 @@ const CallLayer = defineAsyncComponent(() => import('./views/chat/CallLayer.vue'
 const ClipToast = defineAsyncComponent(() => import('./views/chat/ClipToast.vue'))
 const HomeGuide = defineAsyncComponent(() => import('./views/im/HomeGuide.vue'))
 const MessagesPopup = defineAsyncComponent(() => import('./views/im/MessagesPopup.vue'))
-const PlazaOverlay = defineAsyncComponent(() => import('./views/plaza/PlazaOverlay.vue'))
 // the platform says why it opens a conversation (docs/SECURITY_DESIGN.md SEC-8)
 const ViewReasonDialog = defineAsyncComponent(() => import('./views/admin/ViewReasonDialog.vue'))
 // the open API's sandbox says so on every page (docs/OPEN_API_DESIGN.md §10)
@@ -58,8 +59,11 @@ onMounted(() => {
 const sandbox = ref(false)
 siteConfig().then(c => { sandbox.value = !!c.sandbox; helperOn.value = c.helper ?? {}; helperLook.value = c.helper_look ?? '' }, () => {})
 
-// the lists kept: the four channels of the plaza and a person's page
+// the lists kept: channels of the plaza, those one follows, a person's page, and the marketplace's 到店服务 and 寄快递
 const KEEP = ['PlazaHome', 'FollowingHome', 'NewsHome', 'MarketHome', 'JobsHome', 'PersonPage', 'ServicesView', 'ShipView']
+// those kept for the way back only, and read anew when come to by a link (visits.ts)
+const BACK = ['HomesHome', 'HomesWanted', 'HomeBuilding', 'MeetupsHome', 'NewsList', 'YpHome', 'YpList']
+const KEPT = [...KEEP, ...BACK]
 const nameOf = (c: unknown) => c && typeof c === 'object' ? String((c as { name?: string; __name?: string }).name || (c as { __name?: string }).__name || '') : ''
 function keyOf(path: string, c: unknown, q: Record<string, unknown> = {}): string | undefined {
   const n = nameOf(c)
@@ -72,8 +76,7 @@ function keyOf(path: string, c: unknown, q: Record<string, unknown> = {}): strin
 
 const route = useRoute(), router = useRouter()
 void router.isReady().then(() => { routed.value = true }, () => { routed.value = true })
-// the list under the window: its page, as it was, if it was opened already
-// (a page loaded afresh at the post's address has no list to show under it)
+// the list a job was opened from: its page, as it was, which shows the job beside it
 const under = computed(() => {
   if (!OVER_PATH.test(route.path)) return null
   const from = overFrom()
@@ -86,10 +89,21 @@ const under = computed(() => {
   const props = p === true ? r.params : typeof p === 'function' ? p(r as unknown as RouteLocationNormalizedLoaded) : p && typeof p === 'object' ? p : {}
   return { path: r.path, c: c as Component, props: props as Record<string, unknown> }
 })
-// a post or a listing opens in a window; a job is shown beside its list by the list itself
-const overKind = computed(() => /^\/(p|market)\//.exec(route.path)?.[1] as 'p' | 'market' | undefined)
 const view = (page: VNode | undefined) => under.value ? h(under.value.c, under.value.props) : page
-const pageKey = (page: VNode | undefined, r: RouteLocationNormalizedLoaded) => under.value ? keyOf(under.value.path, under.value.c) : freshKey(r) ?? keyOf(r.path, page?.type, r.query)
+const pageKey = (page: VNode | undefined, r: RouteLocationNormalizedLoaded) => {
+  const visit = visitKey(r, nameOf(page?.type))
+  return under.value ? keyOf(under.value.path, under.value.c) : visit ?? freshKey(r) ?? keyOf(r.path, page?.type, r.query)
+}
+// which opening of a list of BACK is on the page: worked out once for a page shown
+let now = { r: null as RouteLocationNormalizedLoaded | null, name: '', pos: -1, n: 0 }
+function visitKey(r: RouteLocationNormalizedLoaded, name: string): string | undefined {
+  if (now.r !== r) {
+    const list = BACK.includes(name), same = list && now.name === name, pos = list ? Number(window.history.state?.position ?? 0) : -1
+    // 黄页: from one category to the next the list is the same one, its filters stay
+    now = { r, name: list ? name : '', pos, n: list ? visitOf(pos, r.fullPath, same && now.pos === pos, same && name === 'YpList' ? now.n : 0) : 0 }
+  }
+  return now.n ? now.name + now.n : undefined
+}
 // a page of its own for every address of a page marked fresh, when it is not
 // in a layout (the layouts key their own): the next try of an exam is not
 // the last one's page (review 5b80f72 F09a-5)
@@ -101,11 +115,10 @@ function freshKey(r: RouteLocationNormalizedLoaded): string | undefined {
 
 <template>
   <router-view v-slot="{ Component, route: r }">
-    <KeepAlive :include="KEEP" :max="6">
+    <KeepAlive :include="KEPT" :max="8">
       <component :is="view(Component)" :key="pageKey(Component, r)" />
     </KeepAlive>
   </router-view>
-  <PlazaOverlay v-if="under && overKind" :kind="overKind" :id="String(route.params.id)" />
   <ViewReasonDialog v-if="viewAsk.open" />
   <MessagesPopup v-if="imPop.ever && !popped" />
   <CallLayer /><ClipToast /><HomeGuide />

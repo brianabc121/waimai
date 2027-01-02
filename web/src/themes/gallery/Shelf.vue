@@ -90,16 +90,16 @@ watch(current, id => {
 
 <style scoped>
 .gl-cats { position: sticky; top: var(--hm-top, 0px); z-index: 5; background: var(--hm-bg); padding: 10px 0; }
-.gl-row { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 2px max(16px, calc((100% - 1148px) / 2)); }
+.gl-row { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 2px max(16px, calc((100% - var(--hm-page-w)) / 2)); }
 .gl-row::-webkit-scrollbar { display: none; }
 .gl-chip { flex: none; min-height: 40px; padding: 0 16px; border: 1px solid var(--hm-line); border-radius: 999px; background: var(--hm-surface); color: var(--hm-ink); font: inherit; font-size: 15px; cursor: pointer; white-space: nowrap; }
 .gl-chip.on { background: var(--hm-ink); border-color: var(--hm-ink); color: var(--hm-surface); }
 .gl-chip small { font-size: 12px; opacity: .85; }
 .gl-icon { width: 40px; padding: 0; display: grid; place-items: center; }
-.gl-find { display: flex; gap: 8px; padding: 2px max(16px, calc((100% - 1148px) / 2)); }
+.gl-find { display: flex; gap: 8px; padding: 2px max(16px, calc((100% - var(--hm-page-w)) / 2)); }
 .gl-find input { flex: 1; min-width: 0; min-height: 42px; border: 1px solid var(--hm-line); border-radius: 999px; padding: 0 16px; background: var(--hm-surface); color: var(--hm-ink); font: inherit; font-size: 16px; }
 .gl-x { flex: none; width: 42px; height: 42px; border-radius: 999px; border: 1px solid var(--hm-line); background: var(--hm-surface); color: var(--hm-ink); font-size: 22px; cursor: pointer; }
-.gl-goods { max-width: 1180px; margin: 0 auto; padding: 0 16px; }
+.gl-goods { max-width: calc(var(--hm-page-w) + 32px); margin: 0 auto; padding: 0 16px; }
 .gl-goods section { scroll-margin-top: calc(68px + var(--hm-top, 0px)); }
 .gl-goods h2 { font-size: 18px; margin: 18px 0 10px; }
 .gl-goods h2 small { font-size: 13px; color: var(--hm-muted); font-weight: 400; }
@@ -107,5 +107,6 @@ watch(current, id => {
 .gl-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: calc(12px * var(--hm-density, 1)); }
 @media (min-width: 700px) { .gl-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: calc(16px * var(--hm-density, 1)); } }
 @media (min-width: 1100px) { .gl-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (min-width: 1600px) { .gl-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
 @media (prefers-reduced-motion: reduce) { .gl-goods section { scroll-behavior: auto; } }
 </style>

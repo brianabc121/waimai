@@ -1,0 +1,47 @@
+<!doctype html><html lang="zh"><meta charset="utf-8"><style>
+*{box-sizing:border-box}body{margin:0;background:#efe9df;font:14px/1.45 "Microsoft YaHei",sans-serif;color:#3b1f14;padding:28px 30px 26px;width:1350px}
+h1{font-size:21px;margin:0 0 4px}.sub{color:#7b6657;margin:0 0 20px;font-size:14px}
+.cols{display:grid;grid-template-columns:repeat(3,1fr);gap:22px;align-items:start}
+.cap{font-weight:700;font-size:16px;margin-bottom:2px}.cap i{font-style:normal;display:inline-block;padding:1px 9px;border-radius:10px;font-size:13px;margin-inline-end:7px;color:#fff;background:#8a7d72}.cap i.n{background:#18794e}
+.why{color:#7b6657;font-size:13px;min-height:40px;margin-bottom:10px}
+.ta{background:#fffdf9;border:1px solid #a02c20;box-shadow:0 0 0 3px #f3d6cf;border-radius:8px;height:62px;padding:9px 12px;font-size:15px;position:relative}
+.ta b{position:absolute;right:8px;top:8px;background:#f4eadc;border-radius:5px;color:#7b6657;font-size:12px;padding:3px 8px;font-weight:400}
+.drop{margin-top:6px;background:#fffdf9;border:1px solid #e6d8c8;border-radius:8px;box-shadow:0 10px 28px rgba(0,0,0,.16);overflow:hidden}
+.grp{padding:4px 12px;background:#f3e9d8;font-size:11.5px;color:#7b6657;font-weight:700}
+.it{padding:7px 12px;border-bottom:1px solid #f3e9d8;font-size:13.5px;display:flex;gap:8px;align-items:center}.it .g{flex:1;min-width:0}
+.it b{display:block}.it .s{color:#7b6657;font-size:12.5px}.it .m{color:#7b6657;font-size:12px;margin-top:2px}.it a{color:#86231a;font-size:12px}
+.z{display:inline-block;background:#dff3e7;color:#18794e;border-radius:4px;padding:0 5px}
+.more{background:#f8e3b2;color:#86231a;font-weight:700;border-top:1px dashed #dccbb2}.more span:last-child{color:#7b6657;font-size:12.5px}
+.q{display:flex;align-items:center;gap:10px;padding:5px 12px 0}.q:before{content:"";flex:1;border-top:1px solid #eadfcd}.q.first:before{border:0}
+.q span{font:400 12px/16px Roboto,Arial,sans-serif;color:#5e5e5e}
+.foot{padding:6px 12px;font-size:12px;color:#7b6657;background:#fffaf2;display:flex;justify-content:space-between}.foot u{color:#86231a;text-decoration:none}
+.nb{margin-top:10px;font-size:13px;color:#7b6657}
+</style>
+<h1>外卖下单 · 地址推荐：谷歌的结果自己接上来</h1><p class="sub">去掉“更多… 移到这里加载谷歌推荐”这一行，店员照常打字、照常往下看就行。图里的“送过 3 次”等数字是示例。</p>
+<div class="cols">
+<div><div class="cap"><i>现在</i>自己的地址有匹配</div><div class="why">谷歌的不出来，要把鼠标移到“更多…”那一行</div>
+<div class="ta">6789<b>查看</b></div><div class="drop"><div class="grp">地址库</div>
+<div class="it"><div class="g"><b>Tower 6789</b><span class="s">Ayala Avenue, Makati City, Metro Manila</span><div class="m">距店 3.1 公里 · <span class="z">B 区</span> · 送过 3 次</div></div><a>查看</a></div>
+<div class="it more"><span class="g">更多…</span><span>移到这里加载谷歌推荐</span></div>
+<div class="foot"><span>选中后自动定位，带出区域、配送费和满减标准</span><u>都不对？</u></div></div></div>
+
+<div><div class="cap"><i class="n">改后</i>自己的地址有匹配</div><div class="why">自己的先出来，停一下，谷歌的自动接在下面；上面的不会跳动</div>
+<div class="ta">6789<b>查看</b></div><div class="drop"><div class="grp">地址库</div>
+<div class="it"><div class="g"><b>Tower 6789</b><span class="s">Ayala Avenue, Makati City, Metro Manila</span><div class="m">距店 3.1 公里 · <span class="z">B 区</span> · 送过 3 次</div></div><a>查看</a></div>
+<div class="q"><span>Google Maps</span></div>
+<div class="it"><div class="g"><b>6789 Ayala Avenue</b><span class="s">Makati City, Metro Manila</span></div></div>
+<div class="it"><div class="g"><b>Starbucks 6789 Ayala Ave</b><span class="s">Ayala Avenue, Makati City, Metro Manila</span></div></div>
+<div class="it"><div class="g"><b>Tower 6789 Corporation Puremart</b><span class="s">Tanque, Barangay 664-A, Paco, Manila, Metro Manila</span></div></div>
+<div class="it"><div class="g"><b>6789 Everlasting St</b><span class="s">Santa Maria, Bulacan</span></div></div>
+<div class="foot"><span>选中后自动定位，带出区域、配送费和满减标准</span><u>都不对？</u></div></div>
+<div class="nb">谷歌也有 Tower 6789，和上面重复，所以不再列一遍</div></div>
+
+<div><div class="cap"><i class="n">改后</i>自己的地址没有匹配</div><div class="why">直接就是地址列表，没有“更多…”，也没有“正在加载”</div>
+<div class="ta">6789<b>查看</b></div><div class="drop"><div class="q first"><span>Google Maps</span></div>
+<div class="it"><div class="g"><b>6789 Ayala Avenue</b><span class="s">Makati City, Metro Manila</span></div></div>
+<div class="it"><div class="g"><b>Starbucks 6789 Ayala Ave</b><span class="s">Ayala Avenue, Makati City, Metro Manila</span></div></div>
+<div class="it"><div class="g"><b>Tower 6789 Corporation Puremart</b><span class="s">Tanque, Barangay 664-A, Paco, Manila, Metro Manila</span></div></div>
+<div class="it"><div class="g"><b>Tower 6789</b><span class="s">Ayala Avenue, Makati City, Metro Manila</span></div></div>
+<div class="it"><div class="g"><b>6789 Everlasting St</b><span class="s">Santa Maria, Bulacan</span></div></div>
+<div class="foot"><span>选中后自动定位，带出区域、配送费和满减标准</span><u>都不对？</u></div></div></div>
+</div></html>

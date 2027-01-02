@@ -76,4 +76,11 @@ const open = (p: FeedPost) => router.push(`/p/${p.id}?from=store`)
 .strip .one { scroll-snap-align: start; }
 @media (min-width: 1024px) { .strip { grid-auto-columns: minmax(280px, 48%); } }
 @media (min-width: 1024px) { .sfeed { max-width: 640px; } }
+/* as wide as the store's page (docs/PAGE_WIDTH.md): the posts beside each other, not one narrow column */
+@media (min-width: 1280px) {
+  .sfeed { max-width: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; column-gap: 12px; }
+  .sfeed > .nums, .sfeed > .meets, .sfeed > .none, .sfeed > .section, .sfeed > .banner { grid-column: 1 / -1; }
+  .strip { grid-auto-columns: minmax(280px, 32%); }
+}
+@media (min-width: 1600px) { .sfeed { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 </style>

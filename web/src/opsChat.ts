@@ -47,7 +47,6 @@ extend({
   'oc.title': ['运营号私聊', 'Chat with a platform account'],
   'oc.go': ['私聊', 'Message'],
   // the line at the top whatever its label (YY12a, YY51)
-  'oc.note': ['对方是河马平台的运营账号', 'This is an account run by the Hippo platform'],
   'oc.sub': ['平台运营账号 · 回答不对可以说“转人工”', 'Platform account · Not helpful? Say “talk to a person”'],
   'oc.sub_human': ['平台运营账号 · 平台的工作人员在回复', 'Platform account · Someone from the platform is answering'],
   'oc.hello': ['想问本地的信息、黄页、新闻或者汇率，都可以在这里说。', 'Ask here about local information, the directory, news or exchange rates.'],

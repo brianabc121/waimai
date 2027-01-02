@@ -93,7 +93,7 @@ const go = (id: string) => document.getElementById(id)?.scrollIntoView({ behavio
 
 <style scoped>
 .sy { min-height: 100vh; background: var(--hm-bg); color: var(--hm-ink); font-family: var(--hm-font); padding-bottom: calc(96px + var(--tabs, 0px)); }
-.sy-bar { position: sticky; top: var(--hm-top, 0px); z-index: 20; display: flex; align-items: center; gap: 10px; min-height: 60px; padding: 8px max(16px, calc((100% - 1120px) / 2)); background: var(--hm-brand); color: var(--hm-on-brand); }
+.sy-bar { position: sticky; top: var(--hm-top, 0px); z-index: 20; display: flex; align-items: center; gap: 10px; min-height: 60px; padding: 8px max(16px, calc((100% - var(--hm-page-w)) / 2)); background: var(--hm-brand); color: var(--hm-on-brand); }
 .sy-back { flex: none; display: grid; place-items: center; width: 36px; height: 36px; margin-inline-start: -6px; color: inherit; border-radius: 999px; }
 .sy-logo { flex: none; width: 38px; height: 38px; border-radius: 999px; border: 2px solid var(--hm-on-brand); }
 .sy-bar h1 { flex: 1; min-width: 0; margin: 0; font-size: 17px; font-weight: 600; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -104,7 +104,7 @@ const go = (id: string) => document.getElementById(id)?.scrollIntoView({ behavio
 .sy-hero { position: relative; display: flex; align-items: flex-end; min-height: min(78vh, 720px); overflow: hidden; background: var(--hm-brand); color: #fff; }
 .sy-fill { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .sy-hero::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0, 0, 0, .05) 20%, rgba(0, 0, 0, .68) 100%); }
-.sy-words { position: relative; z-index: 1; width: 100%; padding: 32px max(20px, calc((100% - 1120px) / 2)) 40px; }
+.sy-words { position: relative; z-index: 1; width: 100%; padding: 32px max(20px, calc((100% - var(--hm-page-w)) / 2)) 40px; }
 .sy-kicker { margin: 0 0 10px; font-size: 13px; letter-spacing: .24em; text-transform: uppercase; opacity: .9; }
 .sy-headline { margin: 0; max-width: 14em; font-size: clamp(34px, 9vw, 64px); line-height: 1.15; font-weight: 600; overflow-wrap: anywhere; text-shadow: 0 2px 16px rgba(0, 0, 0, .3); }
 .sy-facts { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 14px 0 0; font-size: 15px; opacity: .95; }

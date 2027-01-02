@@ -370,6 +370,14 @@ func (s *Server) serviceDeskRoutes(api, auth *gin.RouterGroup) {
 		q := app.MallServiceQuery{CountryCode: c.Query("country"), City: c.Query("city"), Industry: c.Query("industry"), Lang: reqLang(c),
 			Q: app.SearchText(c.Query("q"), 60), Sort: c.Query("sort"), Today: c.Query("today") == "1", Home: c.Query("home") == "1",
 			Licensed: c.Query("licensed") == "1"}
+		if l := c.Query("limit"); l != "" {
+			n, err := strconv.Atoi(l)
+			if err != nil || n < 1 {
+				fail(c, app.ErrValidation("invalid limit"))
+				return
+			}
+			q.Limit = n
+		}
 		if c.Query("lat") != "" || c.Query("lng") != "" {
 			lat, err1 := strconv.ParseFloat(c.Query("lat"), 64)
 			lng, err2 := strconv.ParseFloat(c.Query("lng"), 64)
@@ -382,7 +390,8 @@ func (s *Server) serviceDeskRoutes(api, auth *gin.RouterGroup) {
 			q.Ads = true
 		}
 		out, err := s.App.MallServices(c, q)
-		if err != nil || q.Q == "" {
+		// the few the marketplace's own search shows: it has the goods itself
+		if err != nil || q.Q == "" || q.Limit > 0 {
 			reply(c, out, err)
 			return
 		}

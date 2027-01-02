@@ -3,7 +3,7 @@
 // section of a country (/news/ph/visa), a city's (/news/ph/manila), the
 // China and world sections (/news/china) and a topic's (/news/topic/x),
 // newest first. Search engines read the same page from the server.
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onActivated, onMounted, ref, watch } from 'vue'
 import { intlTag, t } from '../../i18n'
 import { newsError, newsList, seenNews, type NewsList } from '../../news'
 import PlazaPage from '../plaza/PlazaPage.vue'
@@ -47,7 +47,7 @@ async function load(reset = true) {
     if (n !== seq) return
     if (reset || !page.value) page.value = p
     else { page.value.items.push(...p.items.filter(x => !page.value?.items.some(y => y.id === x.id))); page.value.more = p.more }
-    document.title = heading.value + ' - ' + t('nw.title')
+    titled()
   } catch (e) {
     if (n !== seq) return
     // a page that did not come keeps what is shown: only say so above the button
@@ -55,6 +55,9 @@ async function load(reset = true) {
   } finally { if (n === seq) busy.value = false }
 }
 onMounted(() => void load())
+const titled = () => { document.title = heading.value + ' - ' + t('nw.title') }
+// kept while a story is read (App.vue): what was read turns grey
+onActivated(() => { if (page.value) { titled(); seen.value = seenNews() } })
 watch(() => [props.place, props.sub, props.topic].join('|'), () => { window.scrollTo({ top: 0 }); void load() })
 </script>
 
@@ -96,7 +99,17 @@ watch(() => [props.place, props.sub, props.topic].join('|'), () => { window.scro
 .head .up { color: var(--red); font-size: 13px; }
 .nw-list { list-style: none; margin: 0; padding: 0 14px; }
 .nw-list li + li { border-top: 1px solid var(--line); }
-@media (min-width: 768px) {
+@media (min-width: 768px) and (max-width: 1279px) {
   .head, .nw-list, .btn.block { max-width: 720px; justify-self: center; width: 100%; }
+}
+/* a computer: as wide as the channels over it (docs/PAGE_WIDTH.md), the stories
+   two by two and a topic's picture beside its words */
+@media (min-width: 1280px) {
+  .head:has(> img) { display: grid; grid-template-columns: 480px minmax(0, 1fr); align-items: center; }
+  .head .in { padding: 16px 20px; }
+  .head p { max-width: 900px; }
+  .nw-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 40px; padding: 0 18px; }
+  .nw-list li:nth-child(2) { border-top: 0; }
+  .btn.block { max-width: 360px; justify-self: center; }
 }
 </style>

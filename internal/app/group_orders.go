@@ -1335,8 +1335,10 @@ type GOrderOrder struct {
 	PublicNo string `json:"public_no"`
 	// Status: how far it is, as the customer's own order list says it
 	// (DisplayStatus)
-	Status   string    `json:"status"`
-	PlacedAt time.Time `json:"placed_at"`
+	Status string `json:"status"`
+	// AwaitingPayer: a friend was asked to pay it first (docs/PAY_FOR_ME_DESIGN.md DF3)
+	AwaitingPayer bool      `json:"awaiting_payer,omitempty"`
+	PlacedAt      time.Time `json:"placed_at"`
 	// Total: the order's amount to pay; Refunded: what was given back since
 	Total    int64 `json:"total"`
 	Refunded int64 `json:"refunded,omitempty"`
@@ -1688,9 +1690,9 @@ func (a *App) gorderPage(ctx context.Context, st *gorderSeat, lang string) (*GOr
 	var nonce []byte
 	var acceptance, fulfillment string
 	if err := a.DB.QueryRow(ctx, `SELECT o.public_no, o.acceptance_status, o.fulfillment_status, o.created_at, o.total,
-			coalesce((SELECT sum(r.amount) FROM order_refunds r WHERE r.order_id = o.id), 0), o.token_nonce, o.subtotal
+			coalesce((SELECT sum(r.amount) FROM order_refunds r WHERE r.order_id = o.id), 0), o.token_nonce, o.subtotal, o.awaiting_payer
 		FROM orders o WHERE o.id = $1`, c.orderID).Scan(&o.PublicNo, &acceptance, &fulfillment, &o.PlacedAt, &o.Total, &o.Refunded,
-		&nonce, &v.Subtotal); err != nil {
+		&nonce, &v.Subtotal, &o.AwaitingPayer); err != nil {
 		return nil, err
 	}
 	o.Status = DisplayStatus(acceptance, fulfillment)

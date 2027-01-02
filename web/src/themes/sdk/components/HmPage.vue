@@ -135,6 +135,11 @@ function exitRun(to: string) { router.push(to) }
    a template of its own colours lost its toast off the screen and had its
    foot under the cart bar (review 21f1e0c F15-2) */
 .hm-page { --tabs: 0px; }
+/* --hm-page-w: how wide a template's page is on a computer, as every page of
+   the customer's (pageWidth.css, docs/PAGE_WIDTH.md); the bars above it start
+   where it does */
+.hm-page { --hm-page-w: var(--page-w); }
+@media (min-width: 1280px) { .runstrip, .addbanner { padding-inline: var(--page-gut); } }
 @media (max-width: 767.98px) {
   .hm-page.tabbed { --tabs: calc(var(--tabbar-h) + env(safe-area-inset-bottom)); }
 }

@@ -32,7 +32,7 @@ const title = computed(() => String(s.value.title || '') || t('story.signature.t
 </template>
 
 <style scoped>
-.sy-sig { max-width: 1160px; margin: 0 auto; padding: calc(36px * var(--hm-density, 1)) 20px 0; }
+.sy-sig { max-width: calc(var(--hm-page-w) + 40px); margin: 0 auto; padding: calc(36px * var(--hm-density, 1)) 20px 0; }
 .sy-sig h2 { margin: 0 0 16px; font-size: clamp(24px, 5.5vw, 32px); font-weight: 600; overflow-wrap: anywhere; }
 .sy-strip { display: flex; gap: 16px; overflow-x: auto; padding-bottom: 8px; scroll-snap-type: x mandatory; }
 .sy-one { flex: none; width: min(78vw, 340px); scroll-snap-align: start; display: flex; flex-direction: column; gap: 6px; cursor: pointer; min-width: 0; }
@@ -44,4 +44,5 @@ const title = computed(() => String(s.value.title || '') || t('story.signature.t
 .sy-price { font-size: 17px; font-weight: 600; color: var(--hm-brand); font-variant-numeric: tabular-nums; }
 .sy-one.off { opacity: .6; }
 @media (min-width: 900px) { .sy-strip { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); overflow: visible; } .sy-one { width: auto; } }
+@media (min-width: 1600px) { .sy-strip { grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 24px; } }
 </style>

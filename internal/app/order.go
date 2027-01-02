@@ -303,6 +303,8 @@ type Order struct {
 	PayerCustomerID int64 `json:"-"`
 	// PayAsk is how a friend pays or paid it, for the store (deskPayAsks).
 	PayAsk *DeskPayAsk `json:"pay_ask,omitempty"`
+	// FriendPay is the same for the order's own page (FriendPayView).
+	FriendPay *FriendPay `json:"friend_pay,omitempty"`
 	// RunMode: how its run is brought (drop, pickup, own): a run to one
 	// place goes out as one on the dispatch desk (SJ27)
 	RunMode string `json:"run_mode,omitempty"`
@@ -1066,6 +1068,14 @@ func (a *App) PlaceOrder(ctx context.Context, slug, phone, idemKey string, in Pl
 	if n := utf8.RuneCountInString; n(in.AddressLine) > 300 || n(in.AddressUnit) > 100 || n(in.AddressNote) > 300 || n(in.Note) > 300 {
 		return nil, ErrValidation("text too long")
 	}
+	if in.PayAsk != nil {
+		if err := in.PayAsk.clean(); err != nil {
+			return nil, err
+		}
+		if err := a.payAskNoteOK(ctx, in.PayAsk.Note); err != nil {
+			return nil, err
+		}
+	}
 
 	var out PlacedOrder
 	var remember []NoteEntry // what the customer wrote, once this call placed it
@@ -1532,9 +1542,17 @@ func (a *App) closeOrder(ctx context.Context, tx pgx.Tx, o *lockedOrder, status,
 		return err
 	}
 	if actor.Type != "customer" {
-		if err := a.notifyCustomer(ctx, tx, o.ID, status); err != nil {
+		event := status
+		if reason == payAskExpiredWhy {
+			event = "pay_ask_expired"
+		}
+		if err := a.notifyCustomer(ctx, tx, o.ID, event); err != nil {
 			return err
 		}
+	}
+	// a friend who paid it has their money back (DF12)
+	if err := a.payerTold(ctx, tx, o.ID, "pay_ask_closed"); err != nil {
+		return err
 	}
 	return notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: o.ID, RiderIDs: riders})
 }

@@ -78,7 +78,7 @@ const alertTo = (a: HouseAlert) => `/homes${a.query.tab === 'sale' || a.query.ta
 </script>
 
 <template>
-  <PlazaPage channel="homes" :title="t('fy.mine')" back="/me" :open="false" narrow tab="me">
+  <PlazaPage channel="homes" :title="t('fy.mine')" back="/me" :open="false" list tab="me">
     <template #right><router-link to="/homes/new" class="add" :aria-label="t('fy.new')" data-testid="homes-mine-new">＋</router-link></template>
     <MeIntro :title="t('fy.mine')" :sub="t('fy.mine_intro')" icon="M4 11 12 4l8 7M6 9.5V20h12V9.5M10 20v-5h4v5" />
     <div class="tabs" role="tablist">
@@ -92,28 +92,32 @@ const alertTo = (a: HouseAlert) => `/homes${a.query.tab === 'sale' || a.query.ta
       <div v-if="!wants && !error" class="muted">{{ t('loading') }}</div>
       <div v-else-if="wants && !wants.length" class="card empty" data-testid="homes-wants-none">{{ t('fy.w.none') }}<br />
         <router-link to="/homes/wanted/new" class="linkish">{{ t('fy.w.new') }} ›</router-link></div>
+      <div class="own-list">
       <router-link v-for="w in wants ?? []" :key="w.code" :to="`/homes/wanted/${w.code}`" class="card wrow" data-testid="homes-mine-want" :data-code="w.code" :data-phase="w.phase">
         <span><b>{{ t('fy.w.' + w.deal) }} · {{ wantBudget(w) }}</b><small>{{ w.places.join('、') }} · {{ daysAgo(w.created_at) }}</small></span>
         <span class="st" :class="w.status">{{ w.status && w.status !== 'published' ? t('fy.w.st.' + w.status) : t('fy.w.ph.' + w.phase) }}<small v-if="w.answers"> · {{ t('fy.w.answers', { n: w.answers }) }}</small></span>
       </router-link>
+      </div>
       <router-link v-if="wants?.length" to="/homes/wanted/new" class="linkish small">＋ {{ t('fy.w.new') }}</router-link>
     </template>
     <template v-else-if="tab === 'alerts'">
       <p class="small muted">{{ t('fy.al.rule') }}</p>
       <div v-if="!alerts && !error" class="muted">{{ t('loading') }}</div>
       <div v-else-if="alerts && !alerts.length" class="card empty" data-testid="homes-alerts-none">{{ t('fy.al.none') }}</div>
+      <div class="own-list">
       <div v-for="a in alerts ?? []" :key="a.id" class="card wrow" data-testid="homes-mine-alert" :data-id="a.id">
         <span><b>{{ a.name }}</b><small>{{ a.city }}</small></span>
         <i v-if="a.new" class="unread" data-testid="homes-alert-new">{{ t('fy.al.new', { n: a.new }) }}</i>
         <router-link :to="alertTo(a)" class="btn small" data-testid="homes-alert-open">{{ t('fy.al.open') }}</router-link>
         <button type="button" class="btn small link bad" data-testid="homes-alert-drop" @click="drop(a)">{{ t('fy.al.drop') }}</button>
       </div>
+      </div>
     </template>
 
     <template v-else-if="tab === 'favs'">
       <div v-if="!favs && !error" class="muted">{{ t('loading') }}</div>
       <div v-else-if="favs && !favs.length" class="card empty" data-testid="homes-favs-none">{{ t('fy.favs_none') }}</div>
-      <div v-else-if="favs" class="list">
+      <div v-else-if="favs" class="list own-list">
         <HomeCard v-for="h in favs" :key="h.code" :h="{ ...h, fav: true }" @fav="unfav(h)" />
       </div>
     </template>
@@ -121,6 +125,7 @@ const alertTo = (a: HouseAlert) => `/homes${a.query.tab === 'sale' || a.query.ta
       <div v-if="!list && !error" class="muted">{{ t('loading') }}</div>
       <div v-else-if="list && !rows.length" class="card empty" data-testid="homes-mine-none">{{ t('fy.mine_none') }}<br />
         <router-link to="/homes/new" class="linkish">{{ t('fy.new') }} ›</router-link></div>
+      <div class="own-list">
       <div v-for="h in rows" :key="h.code" class="mrow" :class="{ hot: h.code === renewing }" data-testid="homes-mine-row" :data-code="h.code" :data-status="h.status" :data-phase="h.phase">
         <HomeCard :h="h" still />
         <div class="ops">
@@ -141,6 +146,7 @@ const alertTo = (a: HouseAlert) => `/homes${a.query.tab === 'sale' || a.query.ta
           <button v-if="(live(h) || h.phase === 'expired' && h.status !== 'removed') && soon(h)" type="button" class="btn small primary" :disabled="busy === h.code" data-testid="homes-mine-renew" @click="renew(h)">{{ h.phase === 'expired' ? t('fy.relist') : t('fy.renew') }}</button>
           <button v-if="live(h)" type="button" class="btn small link bad" :disabled="busy === h.code" data-testid="homes-mine-off" @click="phase(h, 'off')">{{ t('fy.take_off') }}</button>
         </div>
+      </div>
       </div>
     </template>
   </PlazaPage>

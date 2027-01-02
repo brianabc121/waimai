@@ -49,8 +49,9 @@ const DOT = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 async function addAddress(page, { name = '李小红', unit = '12F', at, wechat, photo } = {}) {
   const tid = (id) => `[data-testid=${id}]`
   await page.waitForSelector(tid('address-form'))
-  const place = page.locator(tid('af-place')), street = page.locator(tid('af-street'))
-  await place.or(street).first().waitFor()
+  const street = page.locator(tid('af-street'))
+  // on a wide screen the map stands over the form until the place is chosen
+  await page.waitForSelector(['af-place', 'af-street', 'pin-confirm'].map(id => tid(id) + ':visible').join(', '))
   if (await street.count()) await street.fill('12 Paseo de Roxas')
   else if (at || !(await page.locator(tid('af-place') + ' b').count())) await pinAddress(page, at)
   await page.fill(tid('af-name'), name)
@@ -77,7 +78,7 @@ async function openExtra(page) {
 // it what the map chose by itself is kept.
 async function pinAddress(page, at) {
   const tid = (id) => `[data-testid=${id}]`
-  await page.locator(tid('af-place')).or(page.locator(tid('pin-confirm'))).first().waitFor()
+  await page.waitForSelector(`${tid('af-place')}:visible, ${tid('pin-confirm')}:visible`)
   // beside the form on a wide screen, over it on a phone
   if (!(await page.locator(tid('pin-confirm')).isVisible())) await page.click(tid('af-place'))
   if (at) {
@@ -244,4 +245,46 @@ async function ksTurnTo(page, ticket, timeout = 30000) {
   }
 }
 
-module.exports = { ksTurnTo, deskTab, pickRider, customerLogin, addAddress, pinAddress, openExtra, pickZone, openAddressMap, toPlaza, deskOrderId, checkTicket, customerOrderNo, checkSheet, patientReads }
+// "返回" over the page of one thing on a computer (docs/POST_PAGE_DESIGN.md §9,
+// §10). The page shows a list with card in it; link (card itself when not
+// given) opens its page, which starts at its top with 返回 at the left over
+// what it shows (over); do: what one does there. 返回 leads to the list as it
+// was left: the same one, at the same place. Opened by a link there is no list
+// behind it: to the channel, home.
+async function backKept(page, { card, link = card, over, home, do: act, shot }) {
+  const must = (ok, what) => { if (!ok) throw new Error(what) }
+  const back = page.locator('[data-testid=page-back]')
+  await card.waitFor()
+  const list = new URL(page.url()).pathname
+  await card.evaluate(e => { e.__kept = true; e.closest('.pzf').style.minHeight = '3000px'; window.scrollTo(0, 60) })
+  await link.scrollIntoViewIfNeeded() // a click would, and where the list is then is where it comes back to
+  const y = await page.evaluate(() => scrollY)
+  must(y > 0, 'the list is scrolled')
+  await link.click()
+  await page.waitForURL(u => u.pathname !== list)
+  await back.waitFor()
+  const first = page.locator(`[data-testid=${over}]`).first()
+  await first.waitFor()
+  must(await page.evaluate(() => scrollY) === 0, 'the page starts at its top')
+  const [b, f] = [await back.boundingBox(), await first.boundingBox()]
+  must(Math.abs(b.x - f.x) < 2 && b.y + b.height <= f.y, `返回 is at the left, over the page: ${JSON.stringify([b, f])}`)
+  if (shot) await shot()
+  const at = page.url()
+  if (act) await act()
+  await back.click()
+  await page.waitForURL(u => u.pathname === list)
+  await card.waitFor()
+  must(await card.evaluate(e => e.__kept === true), 'the same list, not one read again')
+  await page.waitForFunction(v => scrollY === v, y, { timeout: 5000 }).catch(async () => {
+    throw new Error(`the list is where it was: ${y}, not ${await page.evaluate(() => JSON.stringify([scrollY, document.documentElement.scrollHeight, history.state]))}`)
+  })
+  if (!home) return
+  await page.goto('about:blank')
+  await page.goto(at)
+  await back.waitFor()
+  await page.evaluate(() => history.replaceState({ ...history.state, back: null }, ''))
+  await back.click()
+  await page.waitForURL(u => u.pathname === home)
+}
+
+module.exports = { backKept, ksTurnTo, deskTab, pickRider, customerLogin, addAddress, pinAddress, openExtra, pickZone, openAddressMap, toPlaza, deskOrderId, checkTicket, customerOrderNo, checkSheet, patientReads }

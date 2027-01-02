@@ -4,6 +4,7 @@
 // is hz.; the messages they bring are msg.meetup.* (views/me/messageStrings.ts).
 // A meetup's times are its place's (meetupWhen.ts).
 import { ApiError, get, newKey, patch, post, put } from './api'
+import { reading, reads } from './visits'
 import { extend, intlTag, t } from './i18n'
 import { money } from './moneyFmt'
 import { clockOf, dayOf, localDay, minutesBetween, progressOf, soonOf } from './meetupWhen'
@@ -143,12 +144,16 @@ const C = '/customer/meetups'
 // its host's: the customer's, or a store's back office (bid, docs/MEETUP_DESIGN.md §9)
 const H = (bid = 0) => bid ? `/merchant/branches/${bid}/meetups` : C
 export const meetupList = (a: MeetupAsk) => get<MeetupList>('/meetups' + query({ ...a }))
-export const meetupPage = (code: string, lat?: number, lng?: number) => get<MeetupPage>(`/meetups/${encodeURIComponent(code)}` + query({ lat, lng }))
+// what a meetup's page read of it, for the channel kept meanwhile (MeetupsHome.vue)
+export const meetupReads = reads<MeetupPage>()
+const made = <T>(r: T) => { meetupReads.made(); return r }
+export const meetupPage = (code: string, lat?: number, lng?: number) =>
+  reading(meetupReads, code, get<MeetupPage>(`/meetups/${encodeURIComponent(code)}` + query({ lat, lng })))
 export const meetupQuota = (country = '') => get<MeetupQuota>(`${C}/quota` + query({ country }))
 export const myMeetups = (tab: string, offset = 0) => get<MeetupList>('/customer/my-meetups' + query({ tab, offset }))
-export const createMeetup = (m: MeetupIn, key = newKey()) => post<SavedMeetup>(C, m, { 'Idempotency-Key': key })
+export const createMeetup = (m: MeetupIn, key = newKey()) => post<SavedMeetup>(C, m, { 'Idempotency-Key': key }).then(made)
 export const ownMeetup = (id: number, bid = 0) => get<MeetupPage>(`${H(bid)}/${id}`)
-export const editMeetup = (id: number, m: MeetupIn) => patch(`${C}/${id}`, m)
+export const editMeetup = (id: number, m: MeetupIn) => patch(`${C}/${id}`, m).then(made)
 export const cancelMeetup = (id: number, note: string, bid = 0) => post(`${H(bid)}/${id}/cancel`, { note }, { 'Idempotency-Key': newKey() })
 export const goAnyway = (id: number, bid = 0) => post(`${H(bid)}/${id}/go`, {}, { 'Idempotency-Key': newKey() })
 export const extendMeetup = (id: number, closesAt: string, bid = 0) => post(`${H(bid)}/${id}/extend`, { closes_at: closesAt }, { 'Idempotency-Key': newKey() })

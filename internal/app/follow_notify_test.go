@@ -388,7 +388,7 @@ func TestFollowMutualDM(t *testing.T) {
 	}
 	// who switched private messages off takes none from who they follow either
 	follow(t, bob, ann)
-	_, err = a.DB.Exec(ctx, `UPDATE community_profiles SET dm_ok = false WHERE customer_id=$1`, ann)
+	_, err = a.DB.Exec(ctx, `UPDATE community_profiles SET dm_who = 'none' WHERE customer_id=$1`, ann)
 	noErr(t, err)
 	if _, err := a.StartDM(ctx, bob, handleOf(t, ann)); err != nil {
 		// the chat the two have is answered, not started anew

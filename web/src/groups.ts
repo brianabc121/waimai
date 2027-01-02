@@ -453,7 +453,6 @@ extend({
   'grp.at_store': ['@店铺', '@Store'],
   'grp.at_store_on': ['店员会在“@我”里看到这条', 'Staff will see this under @me'],
   'grp.answering': ['回复 {name}', 'Replying to {name}'],
-  'grp.info': ['群资料', 'Group info'],
   'grp.intro': ['群介绍', 'About'],
   'grp.my_name': ['我的群昵称', 'My name here'],
   'grp.my_name_hint': ['群里显示你的社区昵称和头像，不显示手机号', 'The group shows your community name and picture, never your phone number'],

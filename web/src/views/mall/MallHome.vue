@@ -1,6 +1,7 @@
 <script setup lang="ts">
-// The marketplace: the stores that deliver to where the customer is, then
-// the stores within 50 km that do not, marked "no delivery". The top left
+// The marketplace: the stores that deliver to where the customer is, the
+// nearest few that take bookings ("到店服务"), then the stores within 50 km
+// that do not deliver, marked "no delivery". The top left
 // says where that is (found by the device, changed with a tap), the top right
 // leads to the messages. A store's delivery area is never shown: a store
 // delivers there, with its fee, minimum and time, or it does not.
@@ -9,16 +10,19 @@ import { pageTitle } from '../../seo'
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { locale, setLocale, t, sn } from '../../i18n'
-import { bannerSub, bannerTitle, catName, mall, mallHome, mallName, mallStores, regionName, start, type MallBanner, type MallHome, type MallList, type MallStore } from '../../mall'
+import { bannerSub, bannerTitle, catName, mall, mallHome, mallName, mallServices, mallStores, regionName, start, type MallBanner, type MallHome, type MallList, type MallStore } from '../../mall'
 import CustomerTabs from '../me/CustomerTabs.vue'
 import { loadProfile } from '../me/me'
 import MallLocation from './MallLocation.vue'
 import MallTop from './MallTop.vue'
 import StoreCard from './StoreCard.vue'
 import CityLinks from './CityLinks.vue'
+import type { MallServiceList } from './serviceList'
 import '../parcel/parcelBrief'
 // 今日要闻 (docs/NEWS_DESIGN.md §5.1), loaded apart so the news texts stay out of the home's bundle
 const NewsToday = defineAsyncComponent(() => import('../news/NewsToday.vue'))
+// 到店服务's few (docs/BOOKING_DESIGN.md §13): its cards and texts are loaded when there are any
+const ServicePeek = defineAsyncComponent(() => import('./ServicePeek.vue'))
 // 今日汇率 (docs/EXCHANGE_RATE_DESIGN.md HL44), loaded apart the same way
 const RateStrip = defineAsyncComponent(() => import('../rates/RateStrip.vue'))
 
@@ -29,6 +33,13 @@ const loading = ref(false), failed = ref(false)
 // 到店服务 (/services) leads here with what was searched or a kind of store
 const asked = (k: string) => typeof route.query[k] === 'string' ? route.query[k] as string : ''
 const ask = reactive({ category: asked('category'), q: asked('q').trim(), sort: '', filters: [] as string[] })
+// "到店服务" has a page of its own (/services); the nearest few are among "全部" too, and a search finds them
+const PEEK = 3
+const svc = ref<MallServiceList | null>(null), svcLoading = ref(false)
+// a kind of store or a filter is about delivery: it says nothing of them
+const svcShown = computed(() => !ask.category && !ask.filters.length)
+const svcStores = computed(() => svcShown.value ? svc.value?.stores ?? [] : [])
+const found = computed(() => stores.value.length + (svcStores.value.length ? svc.value!.total : 0))
 const showLoc = ref<false | 'list' | 'cities'>(false)
 const showFilter = ref(false)
 
@@ -65,6 +76,19 @@ async function load() {
   } catch { if (n === seq) failed.value = true }
   if (n === seq) loading.value = false
 }
+// The stores that take bookings come on their own: the list does not wait for them.
+let svcSeq = 0, svcFor = ''
+async function loadServices() {
+  const l = loc.value, n = ++svcSeq
+  // the few under "全部" are not what a search found, nor one search another's
+  if (ask.q !== svcFor) { svc.value = null; svcFor = ask.q }
+  if (!l || !svcShown.value) { svc.value = null; svcLoading.value = false; return }
+  svcLoading.value = true
+  const r = await mallServices(l, { q: ask.q, limit: PEEK }).catch(() => null)
+  if (n !== svcSeq) return
+  svc.value = r; svcLoading.value = false
+}
+watch(() => [loc.value?.source, loc.value?.lat, loc.value?.lng, loc.value?.region?.country_code, loc.value?.region?.city, ask.q, svcShown.value].join('|'), loadServices)
 // The list follows the place (not its name) and what is asked of it.
 // The country too: a city of the same name in another country is another
 // place (review 5b80f72 F11a-18).
@@ -153,7 +177,7 @@ onMounted(async () => {
   loadHome()
   void loadProfile()
   timer = window.setInterval(tick, 5000)
-  if (loc.value) void load()
+  if (loc.value) { void load(); void loadServices() }
   await start()
   if (mall.denied && !loc.value) showLoc.value = 'list'
 })
@@ -229,7 +253,7 @@ onBeforeUnmount(() => clearInterval(timer))
         <template v-else>
           <p v-if="byRegion" class="regnote" data-testid="mall-region-note">{{ t('ml.region_note') }}</p>
           <div class="listhead">
-            <h2 v-if="ask.q" class="found" data-testid="mall-found">{{ stores.length ? t('ml.found', { n: stores.length, q: ask.q }) : t('ml.found_none', { q: ask.q }) }}</h2>
+            <h2 v-if="ask.q" class="found" data-testid="mall-found">{{ found ? t('ml.found', { n: found, q: ask.q }) : loading || svcLoading ? '' : t('ml.found_none', { q: ask.q }) }}</h2>
             <h2 v-else class="near">{{ byRegion ? t('ml.in_city', { city: loc.name }) : t('ml.nearby') }}
               <small v-if="list && stores.length" data-testid="mall-count">{{ byRegion ? t('ml.in_city_n', { n: stores.length }) : t('ml.nearby_n', { n: delivering.length }) }}</small></h2>
             <div class="sorts" data-testid="mall-sorts">
@@ -244,8 +268,6 @@ onBeforeUnmount(() => clearInterval(timer))
             </div>
           </div>
 
-          <router-link v-if="ask.q && list?.services" class="svcline" :to="{ path: '/services', query: { q: ask.q } }" data-testid="mall-svc-found">
-            <span>💆</span><b>{{ t('ml.svc_found', { n: list.services, q: ask.q }) }}</b><i aria-hidden="true">›</i></router-link>
           <p v-if="failed" class="state small">{{ t('ml.load_failed') }} <button class="btn link" @click="load">{{ t('retry') }}</button></p>
           <div v-else-if="!list" class="grid"><div v-for="i in 3" :key="i" class="skel"></div></div>
           <template v-else>
@@ -254,6 +276,7 @@ onBeforeUnmount(() => clearInterval(timer))
                 <StoreCard v-for="s in delivering" :key="s.slug" :store="s" :categories="categories" />
               </div>
               <p v-else class="faronly" data-testid="mall-far-only">{{ t('ml.far_only') }}</p>
+              <ServicePeek v-if="delivering.length && svcStores.length" :stores="svcStores" :total="svc!.total" :q="ask.q" />
               <section v-if="notDelivering.length" class="far" data-testid="mall-far">
                 <h3 v-if="delivering.length"><span>{{ t('ml.far_title') }}</span><small>{{ t('ml.far_hint') }}</small></h3>
                 <div class="grid" :class="{ dim: loading }">
@@ -261,6 +284,7 @@ onBeforeUnmount(() => clearInterval(timer))
                 </div>
               </section>
             </template>
+            <template v-else-if="ask.q && (svcStores.length || svcLoading)" />
             <div v-else-if="narrowed" class="state" data-testid="mall-no-match">
               <h2>{{ ask.q ? t('ml.found_none', { q: ask.q }) : t('ml.none_filtered') }}</h2>
               <div class="acts"><button class="btn" @click="clearAll">{{ t('ml.clear_filters') }}</button></div>
@@ -271,7 +295,8 @@ onBeforeUnmount(() => clearInterval(timer))
               <p v-if="!byRegion">{{ t('ml.none_hint') }}</p>
               <div class="acts"><button class="btn primary" @click="showLoc = 'list'">{{ t('ml.change') }}</button><button class="btn" @click="showLoc = 'cities'">{{ t('ml.browse') }}</button></div>
             </div>
-
+            <!-- nothing delivers here: they come last, under what the page says about that -->
+            <ServicePeek v-if="!delivering.length && svcStores.length" :stores="svcStores" :total="svc!.total" :q="ask.q" />
           </template>
         </template>
 
@@ -330,8 +355,6 @@ h2 { font-size: 17px; }
 
 .regnote { background: var(--gold-soft); color: var(--ink); border-radius: 10px; padding: 9px 12px; font-size: 13.500px; }
 .listhead { display: grid; gap: 10px; min-width: 0; }
-.svcline { display: flex; align-items: center; gap: 8px; background: var(--gold-soft); color: var(--ink); border-radius: 10px; padding: 9px 12px; font-size: 14px; }
-.svcline b { flex: 1; min-width: 0; font-weight: 600; } .svcline i { font-style: normal; color: var(--red); }
 .near { font-size: 22px; font-weight: 800; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; }
 .near small { font-weight: 500; font-size: 13.500px; color: var(--ink); background: var(--gold-soft); border-radius: 999px; padding: 3px 12px; }
 .found { font-size: 14px; font-weight: 400; color: var(--muted); }
@@ -369,7 +392,7 @@ h2 { font-size: 17px; }
 @media (min-width: 768px) {
   .mall { padding-bottom: 32px; }
   .mtabs { display: none; }
-  .mbody { max-width: 1320px; margin: 0 auto; padding: 20px 24px 0; display: grid; grid-template-columns: 196px minmax(0, 1fr); gap: 22px; align-items: start; }
+  .mbody { max-width: var(--page-max); margin: 0 auto; padding: 20px var(--page-pad) 0; display: grid; grid-template-columns: 196px minmax(0, 1fr); gap: 22px; align-items: start; }
   .mside { display: grid; gap: 2px; background: var(--paper); border: 1px solid var(--line); border-radius: 14px; padding: 10px; position: sticky; top: 16px; }
   .mside button { border: 0; background: none; border-radius: 10px; padding: 9px 12px; text-align: start; cursor: pointer; display: flex; gap: 10px; align-items: center; font-weight: 600; }
   .mside button span { font-size: 22px; line-height: 1; }
@@ -397,5 +420,10 @@ h2 { font-size: 17px; }
 }
 @media (min-width: 1200px) {
   .grid, .grid.rows { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+/* as wide as every page (pageWidth.css): one store more in a row, not wider ones */
+@media (min-width: 1600px) {
+  .mbody { grid-template-columns: 220px minmax(0, 1fr); gap: 28px; }
+  .grid, .grid.rows { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 </style>

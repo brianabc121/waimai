@@ -64,4 +64,11 @@ watch(() => props.slug, () => void load())
 .tx small { color: var(--muted); font-size: 12px; }
 .list img { flex: none; width: 96px; height: 54px; object-fit: cover; border-radius: 6px; background: #efe3d0; }
 .list .btn { margin-top: 8px; }
+/* a computer: the stories two by two (docs/PAGE_WIDTH.md) */
+@media (min-width: 1280px) {
+  .list { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 40px; }
+  .list > :not(a) { grid-column: 1 / -1; }
+  .list .btn { width: 360px; justify-self: center; }
+  .who p { max-width: 900px; }
+}
 </style>

@@ -22,8 +22,8 @@ import (
 // it here and say why in the pull request; when it needs fewer, lower it.
 var queryLimits = map[string]int{
 	"store page":           31,
-	"quote":                39,
-	"the customer's order": 25,
+	"quote":                40, // +1: whether a friend may pay it (payAskReady, docs/PAY_FOR_ME_DESIGN.md §4.1)
+	"the customer's order": 28, // +3: who looks at it, whether a friend pays it or was asked to, and whether one may be (friendPayOf, docs/PAY_FOR_ME_DESIGN.md §4.3)
 	"the customer's list":  8,
 	"who is signed in":     8,
 	"order desk":           22, // +1: the outside courier booked or on the way (loadCouriers, docs/COURIER_PICKUP_DESIGN.md §5); +1: which orders a friend pays, all of the list in one (deskPayAsks, docs/PAY_FOR_ME_DESIGN.md §7)
@@ -34,8 +34,8 @@ var queryLimits = map[string]int{
 	"bills":                4,  // the sums are of the whole period, the orders of one page (docs/MERCHANT_PERF_DESIGN.md SD9)
 	"head office":          23,
 	"members":              4,
-	"the whole inbox":      15,
-	"a row of the inbox":   4,
+	"the whole inbox":      18, // +1: who waits under 陌生消息 (inboxStrangers, docs/CONTACTS_DESIGN.md §6); +2: the people on Telegram, and the customer's bot (docs/TELEGRAM_DESIGN.md HT7, HT8)
+	"a row of the inbox":   6,  // +1: the same line, told again with the row that changed; +1: how the customer's Telegram bot is, a line of the page too
 	"the number on 消息":     2,
 }
 

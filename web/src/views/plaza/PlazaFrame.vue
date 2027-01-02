@@ -144,7 +144,7 @@ watch(() => [props.country, mall.loc?.lat, mall.loc?.lng, mall.loc?.region?.coun
 <style scoped>
 .pzf { min-height: 100vh; padding-bottom: calc(var(--tabbar-h) + 28px + env(safe-area-inset-bottom)); }
 .pz-top { position: sticky; top: 0; z-index: 20; background: var(--red-bg); color: #fff; }
-.pz-in { max-width: 1240px; margin: 0 auto; padding: 4px 12px 0; }
+.pz-in { padding: 4px 12px 0; }
 .pz-row { display: flex; align-items: center; gap: 10px; height: 46px; min-width: 0; }
 .pz-where { flex: 0 1 auto; display: inline-flex; align-items: center; gap: 3px; min-width: 0; max-width: 42%; border: 0; background: none; color: #fff; padding: 0; cursor: pointer; }
 .pz-where b { font-size: 17px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
@@ -164,7 +164,7 @@ watch(() => [props.country, mall.loc?.lat, mall.loc?.lng, mall.loc?.region?.coun
 .pz-chans a.on::after { content: ""; position: absolute; left: 50%; bottom: 1px; width: 22px; height: 3px; margin-left: -11px; border-radius: 2px; background: var(--gold); }
 .pz-chans a .dot { position: absolute; top: 6px; inset-inline-end: -8px; width: 7px; height: 7px; border-radius: 50%; background: var(--gold); }
 .pz-curve { height: 12px; background: var(--bg); border-radius: 14px 14px 0 0; }
-.pz-body { max-width: 1240px; margin: 0 auto; padding: 0 10px; display: grid; gap: 10px; align-content: start; min-width: 0; }
+.pz-body { padding: 0 10px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-content: start; min-width: 0; }
 @media (min-width: 768px) {
   .pzf { padding-bottom: 40px; }
   .pz-top { position: static; background: none; color: var(--ink); }
@@ -185,8 +185,8 @@ watch(() => [props.country, mall.loc?.lat, mall.loc?.lng, mall.loc?.region?.coun
 }
 /* a computer: the two rows, then the content as wide as the red bar above
    (docs/PLAZA_PC_DESIGN.md §21) */
-.pz-pc { max-width: 1240px; margin: 0 auto; padding: 10px 24px 0; }
-.pzpc .pz-body { padding: 4px 0 0; gap: 14px; max-width: none; margin: 0; }
+.pz-pc { max-width: var(--page-max); margin: 0 auto; padding: 10px var(--page-pad) 0; }
+.pzpc .pz-body { padding: 4px 0 0; gap: 14px; }
 .pz-row2 { display: flex; align-items: center; gap: 10px; min-height: 58px; padding: 8px 0; min-width: 0; }
 .pz-vsep { flex: none; width: 1px; height: 22px; background: var(--line); }
 .pz-tools { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
@@ -199,9 +199,15 @@ watch(() => [props.country, mall.loc?.lat, mall.loc?.lng, mall.loc?.region?.coun
 .pzpc .pz-search { flex: 1000 1 0; max-width: 320px; min-width: 160px; height: 38px; background: var(--paper); border: 1px solid var(--line); }
 .pzpc .pz-search input { font-size: 14px; }
 @media (max-width: 1279px) {
-  .pz-pc { padding: 6px 20px 0; }
+  .pz-pc { padding-top: 6px; }
   .pzpc .pz-search { max-width: 220px; min-width: 130px; }
 }
+/* the jobs: the industries have the row's room, the filters are at its end,
+   under it when a language's words leave the industries too little
+   (docs/JOBS_PAGE_DESIGN.md §3) */
+.pzpc[data-channel=jobs] .pz-row2 { flex-wrap: wrap; }
+.pzpc[data-channel=jobs] .pz-tools { flex: 1 1 260px; flex-wrap: nowrap; }
+.pzpc[data-channel=jobs] .pz-info { flex: 0 1 auto; flex-wrap: wrap; gap: 8px; margin-inline-start: auto; }
 </style>
 
 <style>
@@ -245,7 +251,7 @@ watch(() => [props.country, mall.loc?.lat, mall.loc?.lng, mall.loc?.region?.coun
 .pzf .btn.link { border: 0; min-height: 0; padding: 4px; }
 .pzf .banner { font-size: 13px; }
 @media (min-width: 768px) {
-  .pzf .pz-fab { bottom: calc(32px + var(--video-pill, 0px)); inset-inline-end: max(24px, calc((100vw - 1240px) / 2 + 24px)); }
+  .pzf .pz-fab { bottom: calc(32px + var(--video-pill, 0px)); inset-inline-end: 24px; }
 }
 /* a computer: the button to write sits in the first row, beside the search */
 .pzf .pzt-act .pz-fab { position: static; height: 38px; padding: 0 18px 0 14px; font-size: 15px; box-shadow: 0 3px 10px rgba(143, 37, 27, .22), inset 0 0 0 1.5px rgba(244, 207, 115, .55); white-space: nowrap; }

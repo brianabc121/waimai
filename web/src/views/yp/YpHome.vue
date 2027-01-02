@@ -13,10 +13,11 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { loadCustomer, loginRoute } from '../../customer'
 import { t } from '../../i18n'
+import { onBack } from '../../kept'
 import { mall, regionName, shortPlace, start } from '../../mall'
 import { channelCity, type PlazaCity } from '../../plaza'
 import { wide } from '../../wide'
-import { YP_MARKS, YP_POPULAR, catName, ypError, ypHome, ypListTo, type YpCategory, type YpHome } from '../../yp'
+import { YP_MARKS, YP_POPULAR, catName, ypError, ypFresh, ypHome, ypListTo, ypReads, type YpCategory, type YpHome } from '../../yp'
 import MallLocation from '../mall/MallLocation.vue'
 import PlazaCities from '../plaza/PlazaCities.vue'
 import PlazaFrame from '../plaza/PlazaFrame.vue'
@@ -46,6 +47,11 @@ async function load() {
   } catch (e) { if (n === seq) error.value = ypError(e) }
 }
 watch(() => [city.value?.id, mall.loc?.lat, mall.loc?.lng].join('|'), () => void load())
+// kept while an entry is read (App.vue)
+onBack(t => {
+  const h = home.value
+  if (h) { h.new = ypFresh(h.new, t); h.top = ypFresh(h.top, t) }
+}, () => void load(), ypReads.madeSince)
 function search() {
   const q = typed.value.trim()
   if (!q && !cat.value) return
@@ -193,6 +199,7 @@ onMounted(async () => {
 .yh-grid { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); }
 .yh-list { display: grid; gap: 8px; }
 @media (min-width: 768px) { .yh-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 1600px) { .yh-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .yh-side { display: grid; gap: 14px; position: sticky; top: 12px; }
 .side-mine { display: grid; gap: 2px; text-decoration: none; color: var(--ink); }
 .side-mine small { color: var(--muted); }

@@ -245,6 +245,10 @@ func (s *Server) createQuote(c *gin.Context) {
 		// decided by the pin: the customer is not told which area it was
 		q.ZoneID, q.ZoneName, q.ZoneColor, q.ZoneDistanceM = nil, "", "", nil
 	}
+	if err := s.App.QuoteFriendPay(c, q); err != nil {
+		fail(c, err)
+		return
+	}
 	c.JSON(200, q)
 }
 
@@ -300,7 +304,7 @@ func customerView(o *app.Order) *app.Order {
 	o.StaffNote, o.PlacedBy = "", ""
 	o.DeletedAt, o.DeletedBy = nil, ""
 	o.CreditWanted, o.CreditVerifyID = 0, 0
-	o.PayAsk = nil // the store's side of a friend paying it
+	o.PayAsk = nil // the store's side of a friend paying it; theirs is FriendPay
 	o.ShiftDay, o.ShiftID, o.ShiftName, o.ShiftColor = "", 0, "", ""
 	o.AdjReason, o.AdjBy, o.AdjApprovedBy, o.PayCheck, o.PayCheckNote = "", "", "", "", ""
 	// who in the store added a batch, and its kitchen tags, stay in the store
@@ -394,6 +398,9 @@ func (s *Server) customerPage(c *gin.Context, o *app.Order, err error) {
 	}
 	if err == nil {
 		err = s.App.RiderChatBriefs(c, "customer", o)
+	}
+	if err == nil {
+		err = s.App.FriendPayView(c, o, s.customerID(c))
 	}
 	if err != nil {
 		fail(c, err)
@@ -967,7 +974,7 @@ func kitchenView(o *app.Order) *app.Order {
 	o.RunPay, o.Run, o.Gift = nil, nil, nil
 	// who pays it is the till's (docs/PAY_FOR_ME_DESIGN.md DF3): the kitchen
 	// gets an order once it is accepted, and then nobody is waited for
-	o.AwaitingPayer, o.PayAsk = false, nil
+	o.AwaitingPayer, o.PayAsk, o.FriendPay = false, nil, nil
 	// of goods taken off the kitchen sees which, how many and why
 	for i := range o.Voids {
 		o.Voids[i].Amount, o.Voids[i].Before, o.Voids[i].After = 0, 0, 0

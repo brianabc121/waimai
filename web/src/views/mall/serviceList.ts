@@ -21,8 +21,8 @@ export interface MallService {
   // a card at a place for ads (docs/MALL_ADS_DESIGN.md §18.4 point 6)
   ad?: { token: string; kind?: 'services'; term?: string }
 }
-// later: stores left out by “今天有空”; goods: stores of the delivery list a search finds
-export interface MallServiceList { stores: MallService[]; industries: { key: string; n: number }[]; later: number; goods?: number }
+// later: stores left out by “今天有空”; total: with none left out by a limit; goods: stores of the delivery list a search finds
+export interface MallServiceList { stores: MallService[]; industries: { key: string; n: number }[]; later: number; total: number; goods?: number }
 
 // a kind of store: its picture where the store has none, and the colours behind it
 export const KINDS: Record<string, { icon: string; look: string }> = {
@@ -48,7 +48,7 @@ extend({
   'bk.ms.sub': ['附近 {n} 家，约好时间再去', '{n} nearby: book a time, then go'],
   'bk.ms.sub_city': ['共 {n} 家，约好时间再去', '{n} stores: book a time, then go'],
   'bk.ms.search_ph': ['搜店名或服务，例如 足底按摩', 'Search stores or services, e.g. foot massage'],
-  'bk.ms.goods': ['外卖', 'Delivery'],
+  'bk.ms.goods': ['外卖', 'Delivery'], 'bk.ms.all': ['看全部 {n} 家', 'See all {n}'],
   // the order and the switches
   'bk.ms.sort_near': ['离我最近', 'Nearest'], 'bk.ms.sort_reviews': ['评价多', 'Most reviewed'],
   'bk.ms.f_today': ['今天有空', 'Free today'], 'bk.ms.f_home': ['能上门', 'Comes to you'], 'bk.ms.f_licensed': ['有证照', 'Licensed'],

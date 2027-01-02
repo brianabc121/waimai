@@ -83,4 +83,5 @@ watch(current, id => showChip(row.value, row.value?.querySelector<HTMLElement>(`
 .mt-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px 10px; }
 .mt-grid.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 @media (min-width: 640px) { .mt-grid, .mt-grid.two { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); } }
+@media (min-width: 1600px) { .mt-grid, .mt-grid.two { grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); gap: 18px 14px; } }
 </style>

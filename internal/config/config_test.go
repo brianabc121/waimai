@@ -49,8 +49,9 @@ func TestComposePassesConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// the container sets these itself, or they are for one machine
-	inside := map[string]bool{"ADDR": true, "EMBED_WORKER": true, "STATIC_DIR": true}
+	// the container sets these itself, or they are for one machine, or for
+	// the tests alone (TELEGRAM_API: a stand-in for Telegram)
+	inside := map[string]bool{"ADDR": true, "EMBED_WORKER": true, "STATIC_DIR": true, "TELEGRAM_API": true}
 	names := regexp.MustCompile(`env(?:Bool)?\("([A-Z0-9_]+)"`).FindAllStringSubmatch(string(src), -1)
 	if len(names) < 50 {
 		t.Fatalf("read %d names from config.go", len(names))
@@ -118,6 +119,7 @@ func TestProductionProblems(t *testing.T) {
 		"news from inside":     func(c *Config) { c.NewsFetchLocal = true },
 		"AIs from inside":      func(c *Config) { c.GeoTrustLocal = true },
 		"webhooks inside":      func(c *Config) { c.WebhookLocal = true },
+		"telegram elsewhere":   func(c *Config) { c.TelegramAPI = "http://127.0.0.1:8099" },
 		"templates being made": func(c *Config) { c.ThemeDev = true },
 		"stub maps":            func(c *Config) { c.GoogleMapsKey = "stub" },
 		"stub 17track":         func(c *Config) { c.Track17Key = "stub" },

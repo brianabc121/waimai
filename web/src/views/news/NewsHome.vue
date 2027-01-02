@@ -14,17 +14,21 @@ import { addPage } from '../../im/pageMerge'
 import { useRoute, useRouter } from 'vue-router'
 import { intlTag, t } from '../../i18n'
 import { chooseCity, plaza, plazaCities, type PlazaCity, type PlazaCityList } from '../../plaza'
-import { newsAgo, newsError, newsHome, newsPath, newsTime, seenNews, type NewsCard, type NewsHome } from '../../news'
+import { newsAgo, newsError, newsHome, newsPath, seenNews, type NewsCard, type NewsHome } from '../../news'
 import PlazaFrame from '../plaza/PlazaFrame.vue'
 import PlazaCities from '../plaza/PlazaCities.vue'
 import { wide } from '../../wide'
+import NewsFlash from './NewsFlash.vue'
 import NewsGoogle from './NewsGoogle.vue'
 import NewsRow from './NewsRow.vue'
 // 今日汇率 (docs/EXCHANGE_RATE_DESIGN.md HL44), loaded apart so its texts stay out of the news' bundle
 const RateStrip = defineAsyncComponent(() => import('../rates/RateStrip.vue'))
 
 const router = useRouter(), route = useRoute()
-const ask = reactive({ section: String(route.query.s || ''), kind: '', q: '' })
+// ?k=brief: 更多快讯, also come by from beside a news (docs/NEWS_WIDE_DESIGN.md §3)
+let seenAt = '' // the address the page shows, as last opened or chosen here
+const kindAsked = () => route.query.k === 'brief' ? 'brief' : ''
+const ask = reactive({ section: String(route.query.s || ''), kind: kindAsked(), q: '' })
 const typed = ref('')
 const home = ref<NewsHome | null>(null)
 const state = reactive({ items: [] as NewsCard[], more: false, busy: false, error: '', done: false })
@@ -62,7 +66,7 @@ async function load(reset: boolean) {
 }
 watch(() => [ask.section, ask.kind, ask.q].join('|'), () => {
   window.scrollTo({ top: 0 })
-  void router.replace({ query: { ...route.query, s: ask.section || undefined } })
+  void router.replace({ query: { ...route.query, s: ask.section || undefined, k: ask.kind || undefined } }).then(() => { if (route.path === '/news') seenAt = route.fullPath })
   void load(true)
 })
 
@@ -86,12 +90,11 @@ onMounted(() => {
 watch(() => plaza.city, () => void load(true))
 // kept while a story is read (App.vue, docs/PLAZA_PC_DESIGN.md §13): back
 // here, what was just read turns grey; a link to another section opens it
-let seenAt = ''
 onActivated(() => {
   document.title = t('nw.title')
   seen.value = seenNews()
-  const s = String(route.query.s || '')
-  if (seenAt && route.fullPath !== seenAt && s !== ask.section) { ask.section = s; ask.kind = '' }
+  const s = String(route.query.s || ''), k = kindAsked()
+  if (seenAt && route.fullPath !== seenAt && (s !== ask.section || k !== ask.kind)) { ask.section = s; ask.kind = k }
   seenAt = route.fullPath
 })
 
@@ -159,11 +162,7 @@ const country = computed(() => (home.value?.country || '').toLowerCase())
         </span>
       </router-link>
       <!-- 快讯 -->
-      <section v-if="rec && home.flash.length && !wide" class="card nw-flash" data-testid="news-flash">
-        <header><b>{{ t('nw.flash') }}</b><button type="button" class="link" @click="briefs">{{ t('nw.flash_more') }} ›</button></header>
-        <router-link v-for="c in home.flash" :key="c.id" :to="newsPath(c.id)" :class="{ seen: seen.has(c.id) }" data-testid="news-brief">
-          <time>{{ newsTime(c.at).split(' ').pop() }}</time><span><i v-if="c.alert" class="al">{{ t('nw.alert') }}</i>{{ title(c) }}</span></router-link>
-      </section>
+      <NewsFlash v-if="rec && home.flash.length && !wide" :items="home.flash" :seen="seen" @more="briefs" />
 
       <!-- 专题 -->
       <section v-if="rec && home.topics?.length" class="nw-topics" data-testid="news-topics">
@@ -186,11 +185,7 @@ const country = computed(() => (home.value?.country || '').toLowerCase())
      </div>
       <aside v-if="wide" class="nw-side">
         <RateStrip v-if="rec" card />
-        <section v-if="rec && home.flash.length" class="card nw-flash" data-testid="news-flash">
-          <header><b>{{ t('nw.flash') }}</b><button type="button" class="link" @click="briefs">{{ t('nw.flash_more') }} ›</button></header>
-          <router-link v-for="c in home.flash" :key="c.id" :to="newsPath(c.id)" :class="{ seen: seen.has(c.id) }" data-testid="news-brief">
-            <time>{{ newsTime(c.at).split(' ').pop() }}</time><span><i v-if="c.alert" class="al">{{ t('nw.alert') }}</i>{{ title(c) }}</span></router-link>
-        </section>
+        <NewsFlash v-if="rec && home.flash.length" :items="home.flash" :seen="seen" @more="briefs" />
         <NewsGoogle class="nw-g" />
       </aside>
     </div>
@@ -211,18 +206,10 @@ const country = computed(() => (home.value?.country || '').toLowerCase())
 .nw-top-in b { font-size: 18px; line-height: 1.4; }
 .nw-top-in small { color: var(--muted); font-size: 13px; line-height: 1.5; }
 .nw-top .tag { font-style: normal; width: fit-content; font-size: 11px; font-weight: 700; color: #fff; background: var(--red); border-radius: 4px; padding: 1px 6px; }
-.nw-flash { display: grid; gap: 2px; padding: 10px 14px; }
-.nw-flash header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
-.nw-flash header b { color: var(--red); font-size: 15px; }
-.nw-flash header .link { border: 0; background: none; color: var(--muted); font-size: 13px; cursor: pointer; padding: 0; }
-.nw-flash a { display: flex; gap: 10px; color: var(--ink); text-decoration: none; font-size: 14px; line-height: 1.5; padding: 5px 0; border-top: 1px dashed var(--line); }
-.nw-flash a:first-of-type { border-top: 0; }
-.nw-flash time { flex: none; color: var(--red); font-variant-numeric: tabular-nums; font-size: 13px; padding-top: 1px; }
 .nw-list { list-style: none; margin: 0; padding: 0 14px; }
 .nw-list:empty { display: none; }
 .nw-list li + li { border-top: 1px solid var(--line); }
 .seen b, .seen span, a.seen b { color: #9b8b7d; }
-.al { font-style: normal; font-size: 11px; font-weight: 700; border-radius: 4px; padding: 0 5px; margin-inline-end: 5px; vertical-align: 2px; background: #fbe7a6; color: #7a5200; }
 .nw-topics header { display: flex; align-items: center; justify-content: space-between; margin: 2px 2px 8px; }
 .nw-topics header b { font-size: 15px; color: var(--ink); }
 .nw-topics .row-scroll { display: flex; gap: 10px; overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 4px; scrollbar-width: none; }
@@ -249,6 +236,11 @@ const country = computed(() => (home.value?.country || '').toLowerCase())
 .on .nw-topics .row-scroll { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); overflow: visible; }
 .on .nw-topics a { width: auto; }
 .on .nw-list { padding: 0 18px; }
+/* as wide as every page (pageWidth.css): the stories two by two */
+@media (min-width: 1600px) {
+  .on .nw-list:not(:empty) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 40px; }
+  .on .nw-list li:nth-child(2) { border-top: 0; }
+}
 @media (max-width: 1279px) {
   .nw-two.on { grid-template-columns: minmax(0, 1fr) 250px; gap: 16px; }
   .on .nw-top { grid-template-columns: minmax(0, 1fr); }

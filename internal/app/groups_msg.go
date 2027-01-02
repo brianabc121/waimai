@@ -981,6 +981,9 @@ type GroupSendIn struct {
 	// video: a video the server sends for its sender (videos_group.go); a
 	// page never sends one itself
 	video *groupVideoSend
+	// ask: the request to pay an order that goes as a card (pay_asks_chat.go);
+	// SendPayAsk sends it, never a page by the card's number
+	ask *payAskPost
 }
 
 func (in *GroupSendIn) clean() error {

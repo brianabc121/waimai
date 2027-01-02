@@ -119,7 +119,7 @@ func cut(s string, n int) string {
 }
 
 func (r *Remote) Transcode(ctx context.Context, kind string, in []byte) (*Recording, error) {
-	if kind != "voice" && kind != "video" {
+	if kind != "voice" && kind != "voice_long" && kind != "video" {
 		return nil, errKind
 	}
 	res, err := r.post(ctx, "/transcode?kind="+url.QueryEscape(kind), in)
@@ -132,8 +132,11 @@ func (r *Remote) Transcode(ctx context.Context, kind string, in []byte) (*Record
 		return nil, fmt.Errorf("media: %w", err)
 	}
 	limit := VoiceMaxSec
-	if kind == "video" {
+	switch kind {
+	case "video":
 		limit = VideoMaxSec
+	case "voice_long":
+		limit = VoiceLongMaxSec
 	}
 	out.Seconds, _ = strconv.Atoi(res.Header.Get("X-Media-Seconds"))
 	if p := res.Header.Get("X-Media-Poster"); p != "" {
@@ -144,7 +147,7 @@ func (r *Remote) Transcode(ctx context.Context, kind string, in []byte) (*Record
 	// an MP4 or M4A of the right length, a video with its still (a JPEG)
 	still := len(out.Poster) >= 3 && out.Poster[0] == 0xFF && out.Poster[1] == 0xD8
 	if len(out.Content) < 12 || len(out.Content) > maxAnswer || string(out.Content[4:8]) != "ftyp" ||
-		out.Seconds < 1 || out.Seconds > limit || (kind == "video" && !still) || (kind == "voice" && out.Poster != nil) {
+		out.Seconds < 1 || out.Seconds > limit || (kind == "video" && !still) || (kind != "video" && out.Poster != nil) {
 		return nil, fmt.Errorf("media: the recording that came back is not one")
 	}
 	return out, nil

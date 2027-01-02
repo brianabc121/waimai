@@ -15,6 +15,7 @@ extend({
   'ol.review': ['评价', 'Review'], 'ol.reviewed': ['已评价', 'Reviewed'], 'ol.again': ['再来一单', 'Order again'],
   'ol.to_review': ['待评价', 'To review'], 'ol.done': ['已完成', 'Completed'], 'ol.review_removed': ['评价已删除', 'Review deleted'],
   'ol.load_more': ['加载更多', 'Load more'], 'ol.end': ['没有更多了', 'That is all'],
+  'ol.awaiting_payer': ['等朋友付款', 'Waiting for a friend to pay'], 'ol.k_paid': ['帮 TA 付的', 'Paid for friends'],
   'ol.login_first': ['登录后查看订单', 'Log in to see your orders'],
   'ol.gone_all': ['这一单里的商品现在都已下架，去店里看看别的吧。', 'Nothing from this order is sold any more. Have a look at the catalog.'],
   'ol.gone_some': ['这些商品已下架或规格有变化，没有加入购物车：{names}', 'Not added, no longer sold or changed: {names}'],
@@ -94,7 +95,8 @@ export const closedStatus = (status: string) => ['rejected', 'cancelled', 'parce
 // The short status of a card in the list.
 // A finished order says where its one review stands: to be written, written,
 // or deleted by its writer (docs/STORE_REVIEW_DESIGN.md §4.5).
-export function cardStatus(c: { display_status: string; can_review: boolean; aftersale: string; reviewed?: boolean; review_removed?: boolean }): string {
+export function cardStatus(c: { display_status: string; can_review: boolean; aftersale: string; reviewed?: boolean; review_removed?: boolean; awaiting_payer?: boolean }): string {
+  if (c.awaiting_payer && c.display_status === 'pending_acceptance') return t('ol.awaiting_payer')
   if (c.aftersale) return t('as.' + c.aftersale)
   if (finished(c.display_status)) return t(c.can_review ? 'ol.to_review' : c.review_removed ? 'ol.review_removed' : c.reviewed ? 'ol.reviewed' : 'ol.done')
   return t('s.' + c.display_status)

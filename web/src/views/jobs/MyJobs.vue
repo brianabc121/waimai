@@ -2,32 +2,39 @@
 // "我的求职" (docs/SECONDHAND_JOBS_DESIGN.md §5.3, §7.4): the job card on
 // top as the stores get it (docs/SEEKER_CARD_DESIGN.md §7), on the red that
 // runs on from the bar as on "我的评价"; then every application with its job,
-// store, status and last words.
+// store, status and last words; then the jobs kept with ♡
+// (docs/JOBS_RESEARCH_DESIGN.md §3).
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { t } from '../../i18n'
-import { brandName, dayAgo, jobError, myApplications, mySeekerCard, payText, statusName, type MyApplication, type SeekerCard } from '../../jobs'
+import { brandName, dayAgo, hasApplied, jobError, jobFavs, myApplications, mySeekerCard, payText, statusName, type JobCard, type MyApplication, type SeekerCard } from '../../jobs'
 import { cardDone } from '../../seekerCard'
 import PlazaPage from '../plaza/PlazaPage.vue'
 import { dealLast } from '../../market'
+import JobItem from './JobItem.vue'
+import { useSay } from './say'
 import SeekerCardFace from './SeekerCardFace.vue'
 
 const apps = ref<MyApplication[] | null>(null)
 const card = ref<SeekerCard | null | undefined>(undefined)
+const favs = ref<JobCard[] | null>(null)
 const error = ref('')
+const { note, say } = useSay()
 onMounted(async () => {
   try {
-    const [a, c] = await Promise.all([myApplications(), mySeekerCard()])
-    apps.value = a.applications; card.value = c.card
+    const [a, c, f] = await Promise.all([myApplications(), mySeekerCard(), jobFavs()])
+    apps.value = a.applications; card.value = c.card; favs.value = f
   } catch (e) { error.value = jobError(e) }
 })
 const router = useRouter()
+// sent already, and not taken back: a kept job says so instead of "投递"
+const applied = computed(() => new Set((apps.value ?? []).filter(a => hasApplied(a.status)).map(a => a.job.id)))
 const done = computed(() => card.value ? cardDone(card.value) : null)
 const tone = (s: string) => s === 'hired' ? 'ok' : s === 'interview' ? 'warn' : s === 'rejected' || s === 'withdrawn' || s === 'closed' ? 'off' : 'info'
 </script>
 
 <template>
-  <PlazaPage channel="jobs" :title="t('jb.mine')" back="/me" :open="false" narrow tab="me">
+  <PlazaPage channel="jobs" :title="t('jb.mine')" back="/me" :open="false" list tab="me">
     <div class="mj-head">
       <div v-if="card" class="mj-card" data-testid="my-card">
         <SeekerCardFace :card="card" short edit @edit="router.push('/me/jobs/card')" />
@@ -48,12 +55,21 @@ const tone = (s: string) => s === 'hired' ? 'ok' : s === 'interview' ? 'warn' : 
     <div v-if="!apps" class="muted">{{ t('loading') }}</div>
     <div v-else-if="!apps.length" class="card empty" data-testid="my-apps-none">
       <p>{{ t('jb.no_apps') }}</p><router-link to="/jobs" class="btn small">{{ t('jb.go_jobs') }}</router-link></div>
+    <div class="own-list">
     <router-link v-for="a in apps" :key="a.id" :to="`/me/jobs/${a.id}`" class="card app" data-testid="my-app" :data-status="a.status">
       <div class="row between"><b class="ttl">{{ a.job.title }}</b><span class="st" :class="tone(a.status)">{{ statusName(a.status) }}</span></div>
       <div class="row between small"><span class="muted">{{ brandName(a.job.store.brand) }}</span><span class="pay">{{ payText(a.job) }}</span></div>
       <div class="row between small"><span class="last">{{ dealLast(a.last_text || '') }}</span>
         <span class="muted">{{ dayAgo(a.last_at) }}<i v-if="a.unread" class="num" data-testid="my-app-unread">{{ a.unread }}</i></span></div>
     </router-link>
+    </div>
+    <template v-if="favs">
+      <h2 class="me-sec" data-testid="my-favs-title">{{ t('jb.favs') }}<small v-if="favs.length" class="n">{{ favs.length }}</small></h2>
+      <p v-if="!favs.length" class="muted nofav" data-testid="my-favs-none">{{ t('jb.no_favs') }}</p>
+      <div v-else class="own-list" data-testid="my-favs">
+        <JobItem v-for="j in favs" :key="j.id" act :job="j" :applied="applied.has(j.id)" @apply="router.push(`/jobs/${j.id}?apply=1`)" @say="say" /></div>
+    </template>
+    <div v-if="note" class="fnote" role="status">{{ note }}</div>
   </PlazaPage>
 </template>
 
@@ -82,6 +98,9 @@ const tone = (s: string) => s === 'hired' ? 'ok' : s === 'interview' ? 'warn' : 
 .go { color: var(--red, #9b1c1c); font-size: 13px; flex: none; }
 .empty { text-align: center; color: var(--muted); }
 .app { display: grid; gap: 6px; color: var(--ink); text-decoration: none; }
+.n { margin-inline-start: 6px; font-weight: 400; color: var(--muted); }
+.nofav { margin: 0; font-size: 13.5px; }
+.fnote { position: fixed; left: 50%; bottom: calc(var(--tabbar-h, 0px) + 26px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 95; width: max-content; max-width: calc(100% - 32px); background: rgba(30, 20, 14, .88); color: #fff; padding: 9px 16px; border-radius: 10px; font-size: 14px; }
 .row { display: flex; align-items: center; gap: 8px; }
 .between { justify-content: space-between; }
 .ttl { font-size: 15px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

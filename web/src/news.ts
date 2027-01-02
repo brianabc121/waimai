@@ -269,6 +269,7 @@ extend({
   'nw.list_title': ['{name}新闻', '{name} news'],
   'nw.place_sec': ['{place}{section}', '{place} {section}'],
   'nw.all_news': ['全部新闻', 'All news'],
+  'nw.more': ['更多新闻', 'More news'],
   'nw.translate': ['查看翻译', 'See translation'],
   'nw.translating': ['翻译中…', 'Translating…'],
   'nw.show_original': ['看原文', 'Show the original'],

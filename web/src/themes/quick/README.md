@@ -1,4 +1,4 @@
-# 速点（quick）1.0.6
+# 速点（quick）1.0.7
 
 平台自带的模板，给老顾客多、商品多、要快的店：快餐、早餐、小吃档口（`fit`：`quick`）。外卖和扫码点单都能用（[STORE_THEME_DESIGN.md](../../../../docs/STORE_THEME_DESIGN.md) 第 6.3 节第 3 套，效果图 09）。
 
@@ -38,6 +38,7 @@
 
 ## 版本
 
+- 1.0.7（电脑端统一宽度，[PAGE_WIDTH.md](../../../../docs/PAGE_WIDTH.md)）：要 SDK 1.10。电脑上的内容宽度用 `--hm-page-w`，跟全站一样；窗口宽 1600 起商品一行 2 个，购物车宽 400。手机和平板不变。
 - 1.0.6（客户端下单的开关，[MERCHANT_FEATURES_DESIGN.md](../../../../docs/MERCHANT_FEATURES_DESIGN.md) 第 22.4 节，要 SDK 1.6）：商家关了“客户端下单”，“常点”那一排不显示（点它就是加进购物车，这时加不了）。
 - 1.0.5（商家端提速第三批，[MERCHANT_PERF_DESIGN.md](../../../../docs/MERCHANT_PERF_DESIGN.md) SD19）：效果图从 `screenshot.png` 换成 `screenshot.webp`，店主打开“模板”页少下载一半多；页面样子没变。
 - 1.0.4（代码审查 bea0966 第 10 批）：要 SDK 1.5。手机横过来、屏幕矮的时候，滚到哪个分类照样亮哪个（`useSight`；原来识别的那一段会变成空的，标签一直停在上次点的分类）。

@@ -63,7 +63,7 @@ function messages(e: MouseEvent) {
 <style scoped>
 .mtop { position: relative; z-index: 20; background: var(--red-bg); color: #fff; }
 .mtop-in { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'loc links' 'search search'; gap: 6px 10px; align-items: center; padding: 6px 12px 10px; }
-.brand { display: none; font-size: 22px; font-weight: 800; color: #fff3da; white-space: nowrap; letter-spacing: 1px; }
+.brand { display: none; font-size: 20px; font-weight: 700; color: #fff3da; white-space: nowrap; letter-spacing: 1px; }
 .loc { grid-area: loc; display: flex; align-items: center; gap: 4px; min-width: 0; height: 28px; border: 0; background: none; color: #fff; padding: 0; cursor: pointer; text-align: start; justify-self: start; max-width: 100%; }
 .loc svg { flex: none; }
 .loc .pin { width: 16px; height: 16px; }
@@ -77,9 +77,10 @@ function messages(e: MouseEvent) {
 .msg { position: relative; border: 0; background: rgba(255, 255, 255, .16); width: 30px; height: 30px; border-radius: 8px; color: #fff; cursor: pointer; display: grid; place-items: center; padding: 0; }
 .msg.on { background: var(--gold); color: var(--red); }
 .msg i { position: absolute; inset-inline-end: -6px; top: -6px; min-width: 16px; height: 16px; padding: 0 3px; border-radius: 8px; background: var(--gold); color: var(--red); font-style: normal; font-size: 11px; font-weight: 800; display: grid; place-items: center; border: 1.5px solid var(--red); }
-.avatar { width: 38px; height: 38px; border-radius: 50%; background: var(--gold); color: var(--red) !important; font-weight: 800; place-items: center; }
+.avatar { width: 36px; height: 36px; border-radius: 50%; background: var(--gold); color: var(--red) !important; font-weight: 700; place-items: center; }
 .msearch { grid-area: search; display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 4px 0 12px; background: var(--paper); border-radius: 12px; color: var(--muted); }
 .msearch input { flex: 1; min-width: 0; border: 0; padding: 0; background: none; color: var(--ink); outline: none; font-size: 16px; -webkit-appearance: none; appearance: none; }
+.msearch input::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; }
 .msearch input::placeholder { color: var(--muted); }
 .msearch .go { border: 0; background: var(--red); color: #fff; font-weight: 800; border-radius: 9px; height: 32px; padding: 0 18px; cursor: pointer; white-space: nowrap; letter-spacing: 1px; }
 .msearch .clear { border: 0; background: none; color: var(--muted); width: 36px; height: 36px; cursor: pointer; }
@@ -97,7 +98,7 @@ function messages(e: MouseEvent) {
 
 @media (min-width: 768px) {
   .ttl { display: none; }
-  .mtop-in { max-width: 1320px; margin: 0 auto; grid-template-columns: minmax(0, auto) minmax(0, max-content) minmax(180px, 1fr) minmax(0, auto); grid-template-areas: 'brand loc search links'; gap: 18px; padding: 12px 24px; }
+  .mtop-in { max-width: var(--page-max); margin: 0 auto; grid-template-columns: minmax(0, auto) minmax(0, max-content) minmax(180px, 1fr) minmax(0, auto); grid-template-areas: 'brand loc search links'; gap: 18px; padding: 10px var(--page-pad); }
   /* a long name or link in another language gives way with …, the search keeps its room */
   .brand { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .mlinks { min-width: 0; }
@@ -112,7 +113,7 @@ function messages(e: MouseEvent) {
   .mlinks .txt { display: block; }
   .mlinks .txt.wide { display: none; }
   .mlinks .avatar { display: grid; }
-  .titled .mtop-in { grid-template-columns: minmax(0, auto) minmax(0, max-content) minmax(180px, 1fr) minmax(0, auto); grid-template-areas: 'brand loc search links'; gap: 18px; padding: 12px 24px; }
+  .titled .mtop-in { grid-template-columns: minmax(0, auto) minmax(0, max-content) minmax(180px, 1fr) minmax(0, auto); grid-template-areas: 'brand loc search links'; gap: 18px; padding: 10px var(--page-pad); }
   .titled .loc { justify-self: start; border-radius: 10px; height: 38px; }
 }
 /* an iPad: the search gets a row of its own under the top bar, so a long
