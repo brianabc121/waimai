@@ -307,12 +307,6 @@ type CustomerPostIn struct {
 	// NewsID passes a news on to the plaza (docs/NEWS_DESIGN.md §5.5): its
 	// card is the post, the words are the customer's and may be none
 	NewsID int64 `json:"news_id"`
-	// GoCode passes a group order on to the plaza by its link's code
-	// (docs/MERCHANT_GROUP_ORDER_DESIGN.md GC3, GC4): its card is the post,
-	// the words are the customer's and may be none, the topic is 拼单;
-	// goKept: an edit of such a post, which keeps it
-	GoCode string `json:"go_code"`
-	goKept bool
 	// house: an edit of a home sent to the feed (homes_feed.go): its words
 	// may be left out, and it has no topic
 	house bool
@@ -328,8 +322,7 @@ func (in *CustomerPostIn) clean() error {
 	if utf8.RuneCountInString(in.Body) > postBodyMax {
 		return ErrValidation(fmt.Sprintf("a post is at most %d characters", postBodyMax))
 	}
-	in.GoCode = strings.TrimSpace(in.GoCode)
-	passed := in.NewsID != 0 || in.GoCode != "" || in.goKept || in.house
+	passed := in.NewsID != 0 || in.house
 	if in.house {
 		in.Topic = ""
 		// as when it was sent, and as a store's (review 1184f67 B10-3)
@@ -340,24 +333,16 @@ func (in *CustomerPostIn) clean() error {
 	if in.Body == "" && len(in.Photos) == 0 && in.Video == nil && !passed {
 		return ErrValidation("write something or add a picture")
 	}
-	if in.NewsID != 0 && in.GoCode != "" {
-		return ErrValidation("a post passes one thing on")
-	}
 	if in.Video != nil && (in.Video.Video <= 0 || len(in.Photos) > 0) {
 		return ErrValidation("a post holds pictures or one video")
 	}
 	if len(in.Photos) > postImagesMax {
 		return ErrValidation(fmt.Sprintf("a post holds at most %d pictures", postImagesMax))
 	}
-	// a news passed on has no topic of its own: it shows under 全部; a
-	// group order's is 拼单 (GC6)
+	// a news passed on has no topic of its own: it shows under 全部
 	// an account of the platform's is under 全部, or 新店 (OpsPostIn.clean)
 	if !slices.Contains(customerTopics, in.Topic) && (!passed && in.ops == nil && !in.opsEdit || in.Topic != "") {
 		return ErrValidation("pick a topic")
-	}
-	if in.GoCode != "" || in.goKept {
-		// where it is, the store's (GC6), not a store they ordered from
-		in.Topic, in.OrderNo, in.Items = "run", "", nil
 	}
 	if len(in.Items) > plazaTagItems {
 		return ErrValidation(fmt.Sprintf("show at most %d products", plazaTagItems))
@@ -495,18 +480,6 @@ func (a *App) CreateCustomerPost(ctx context.Context, customerID int64, in Custo
 		var plazaID int64
 		var pt *LatLng
 		var area string
-		var goT *goTarget
-		if in.GoCode != "" {
-			if goT, err = a.goTargetOf(ctx, tx, customerID, in.GoCode); err != nil {
-				return err
-			}
-			if plazaID, err = branchPlaza(ctx, tx, goT.branchID); err != nil {
-				return err
-			}
-			if pt, area, err = branchPoint(ctx, tx, goT.branchID); err != nil {
-				return err
-			}
-		}
 		if in.OrderNo != "" {
 			var branchID int64
 			if in.OrderID, brandID, branchID, tag, err = postTag(ctx, tx, customerID, in.OrderNo, in.Items); err != nil {
@@ -636,9 +609,6 @@ func (a *App) CreateCustomerPost(ctx context.Context, customerID int64, in Custo
 		if err := a.attachNews(ctx, tx, out.ID, in.NewsID); err != nil {
 			return err
 		}
-		if err := attachGo(ctx, tx, out.ID, customerID, goT); err != nil {
-			return err
-		}
 		if in.ops != nil {
 			if err := in.ops.saved(ctx, tx, out.ID, status); err != nil {
 				return err
@@ -697,12 +667,11 @@ var errEditLate = Err(http.StatusConflict, "EDIT_LATE", "a post can be changed w
 // time, its video too; the video of one that is out stays (§8.4 of
 // docs/PLAZA_VIDEO_DESIGN.md).
 func (a *App) EditCustomerPost(ctx context.Context, customerID, postID int64, in CustomerPostIn) (*SavedPost, error) {
-	// a news passed on stays what it was, and so does a group order (GC6):
-	// an edit neither links one nor lets a plain post be emptied as if it
-	// passed one on (review 5b80f72 B24-14)
-	in.NewsID, in.GoCode, in.goKept, in.house = 0, "", false, false
-	if err := a.DB.QueryRow(ctx, `SELECT coalesce(news_id, 0), run_id IS NOT NULL OR gorder_id IS NOT NULL, house_id IS NOT NULL FROM posts WHERE id=$1 AND customer_id=$2`,
-		postID, customerID).Scan(&in.NewsID, &in.goKept, &in.house); err != nil && !isNoRows(err) {
+	// a news passed on stays what it was: an edit neither links one nor lets
+	// a plain post be emptied as if it passed one on (review 5b80f72 B24-14)
+	in.NewsID, in.house = 0, false
+	if err := a.DB.QueryRow(ctx, `SELECT coalesce(news_id, 0), house_id IS NOT NULL FROM posts WHERE id=$1 AND customer_id=$2`,
+		postID, customerID).Scan(&in.NewsID, &in.house); err != nil && !isNoRows(err) {
 		return nil, err
 	}
 	if err := notMeetupPost(ctx, a.DB, postID); err != nil {

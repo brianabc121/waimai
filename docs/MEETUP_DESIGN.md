@@ -65,7 +65,7 @@ brian 2026-12-23 的原话：“再给我新增一个活动召集的功能，类
 |---|---|---|
 | 广场（[FEED_PLAZA_DESIGN.md](FEED_PLAZA_DESIGN.md)、[PLAZA_RADIUS_DESIGN.md](PLAZA_RADIUS_DESIGN.md)、[PLAZA_PC_DESIGN.md](PLAZA_PC_DESIGN.md) 第 21 节） | 四个频道：动态、新闻、二手闲置、求职招聘；选城市看中心 100 公里内；电脑版频道放顶上 | 加第五个频道“活动”，用同一个城市圈和顶栏 |
 | 广场动态（`posts`、`post_comments`、`post_likes`） | 帖子能带卡片（`cardKinds`），评论、点赞、举报、审核、防刷屏、社区资料、个人主页隐私都现成 | 每个活动背后有一条帖子（`posts.meetup_id`），活动的评论、点赞就是它的；勾了“发到动态”这条帖子才进动态流 |
-| 拼单发到广场（[MERCHANT_GROUP_ORDER_DESIGN.md](MERCHANT_GROUP_ORDER_DESIGN.md) 第 21 节，正在写） | 拼单发到广场 = 一条帖子带拼单卡（`run`、`gorder`），卡片每次现读，评论就是帖子评论 | **同一套做法**：活动卡 `meetup`，帖子加 `meetup_id` 列（和 `run_id`、`gorder_id` 三个最多一个）。商家的活动帖和商家拼单帖一样，不占店铺每天那一条广场动态，另算 |
+| 拼单发到广场（[MERCHANT_GROUP_ORDER_DESIGN.md](MERCHANT_GROUP_ORDER_DESIGN.md) 第 21 节；2027-01-02 已取消，第 21.2 节） | 拼单发到广场 = 一条帖子带拼单卡（`run`、`gorder`），卡片每次现读，评论就是帖子评论 | **同一套做法**：活动卡 `meetup`，帖子加 `meetup_id` 列（和 `run_id`、`gorder_id` 三个最多一个）。商家的活动帖和商家拼单帖一样，不占店铺每天那一条广场动态，另算 |
 | 广场热度（[PLAZA_HEAT_DESIGN.md](PLAZA_HEAT_DESIGN.md) 第 5、6、12.1 节，方案 PR #656） | 帖子的热度值 `posts.heat`、跨地区展示 `posts.reach_km`，互动种类和权重是一张表 | 活动帖照算热度，多两种互动：“报名”“感兴趣”；“推荐”排序和跨地区展示直接用它，不另起一套 |
 | 卡片消息（[CARD_MESSAGE_DESIGN.md](CARD_MESSAGE_DESIGN.md)） | 聊天里能发商品、券、店铺、闲置、招聘、新闻等卡片 | 加活动卡，顾客、商家、平台都能发 |
 | 自建群（[USER_GROUP_DESIGN.md](USER_GROUP_DESIGN.md)） | 顾客建群、邀请链接、群主管理、防线 ZQ1–ZQ30、群友能私聊 | 顾客活动的“活动群”是一种自建群（第 8.4 节） |
@@ -403,7 +403,7 @@ brian 2026-12-23 的原话：“再给我新增一个活动召集的功能，类
 ### 14.2 代码
 
 - `internal/app/meetups.go`（发起、改、取消、列表、活动页）、`meetup_people.go`（报名、感兴趣、候补、同意、退出、签到、没来）、`meetup_clock.go`（后台任务：截止判断成行、候补补位、提醒、结束、活动群到期解散、每周重复开下一场、回答到期删除；后台任务数 +1，`app/worker_test` 和 `httpapi/admin_test` 两处）、`meetup_admin.go`（平台）。
-- 活动帖：发起时建帖子（`CreateCustomerPost` / `CreatePosts` 多一个内部的 `meetupID`，和拼单帖的 `go_code`、`runID` 同一种做法）；勾不勾“发到动态”只改这条帖子进不进动态流。
+- 活动帖：发起时建帖子（`CreateCustomerPost` / `CreatePosts` 多一个内部的 `meetupID`，和当时拼单帖的 `go_code`、`runID` 同一种做法，拼单帖 2027-01-02 去掉了）；勾不勾“发到动态”只改这条帖子进不进动态流。
 - 广场“活动”频道读 `meetups` 加它的帖子（取 `heat`、`reach_km`），圈的算法用 `plaza_radius.go` 现成的。
 - 收费活动：报名时调现有的“约课程名额”（服务订单），不另写下单。签到送券：调现有发券。
 - 签到码：服务器签名的短时令牌，60 秒一换。

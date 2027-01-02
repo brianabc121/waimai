@@ -88,37 +88,6 @@ func TestReviewR12B6OwnPostsUnderManyFromAfar(t *testing.T) {
 	}
 }
 
-// B24-3: a customer's post of a group order at a store that is not on the
-// map is of the store's city, its middle; never where the customer is.
-func TestReviewR12B6GroupOrderPostIsOfTheStoresCity(t *testing.T) {
-	g := newGShop(t, 4900, nil)
-	ctx, a := context.Background(), testApp
-	communityRules(t, func(c *app.CommunityRules) { c.PostGapMinutes, c.NewHeld, c.New.Posts = 0, 0, 20 })
-	p := newPlace(t)
-	p.in(t, g.store, 0)
-	near := newStore(t, false)
-	p.in(t, near, 0.01)
-	openCity(t, near, p)
-	plaza := plazaOf(t, g.store)
-	elsewhere := newPlace(t)
-	far := newStore(t, false)
-	elsewhere.in(t, far, 0)
-	openCity(t, far, elsewhere)
-	_, err := a.JoinCommunity(ctx, g.ann, app.CommunityJoin{AgeOK: true, RulesOK: true})
-	noErr(t, err)
-	v := g.storeStart(t, func(in *app.GOrderIn) { in.Note = "中午一起点" })
-	tamper(t, `UPDATE branches SET lat=NULL, lng=NULL WHERE id=$1`, g.branchID)
-	post, err := a.CreateCustomerPost(ctx, g.ann, app.CustomerPostIn{GoCode: v.Code, Body: "谁一起？", At: &app.LatLng{elsewhere.lat, elsewhere.lng}}, uniq("k"))
-	noErr(t, err)
-	var at int64
-	var lat, lng float64
-	var area string
-	noErr(t, a.DB.QueryRow(ctx, `SELECT coalesce(plaza_id, 0), coalesce(lat, 0), coalesce(lng, 0), area FROM posts WHERE id=$1`, post.ID).Scan(&at, &lat, &lng, &area))
-	if at != plaza || lat != p.lat+0.01 || lng != p.lng || area != p.city {
-		t.Fatalf("in city %d at %v,%v (%q); want the store's %d at %v,%v (%q)", at, lat, lng, area, plaza, p.lat+0.01, p.lng, p.city)
-	}
-}
-
 // B24-5: a message of an own group the platform looked at and kept is not
 // folded again by one more report: those it answered are not counted.
 func TestReviewR12B6KeptMessageNeedsNewReports(t *testing.T) {
