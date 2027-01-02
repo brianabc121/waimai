@@ -831,11 +831,11 @@
     },
     {
       "code": "F19",
-      "title": "拼单页面：自建群拼单、商家拼单、取餐点、付款码、广场拼单",
+      "title": "拼单页面：自建群拼单、商家拼单、取餐点、付款码",
       "level": "high",
       "money": true,
       "match": [
-        "^web/src/(?:groupOrders|groupOrderStrings|groupRuns|runs|runTag|runPlaces|plazaRuns)\\.ts$",
+        "^web/src/(?:groupOrders|groupOrderStrings|groupRuns|runs|runTag|runPlaces)\\.ts$",
         "^web/src/views/groups/GroupOrder\\w*\\.vue$",
         "^web/src/views/runs/"
       ]

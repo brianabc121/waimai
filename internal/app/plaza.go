@@ -46,9 +46,7 @@ const (
 // posts are the topic "store", and "deal" too when they carry offers.
 var customerTopics = []string{"show", "ask", "new", "deal"}
 
-// "run" (拼单) is the posts of group orders that still take people
-// (docs/MERCHANT_GROUP_ORDER_DESIGN.md GC9).
-var plazaTopics = []string{"", "video", "show", "ask", "new", "deal", "store", "run"}
+var plazaTopics = []string{"", "video", "show", "ask", "new", "deal", "store"}
 
 // plazaStoreSQL is a store (b) shown in a city of the plaza and counted in it.
 const plazaStoreSQL = `b.deleted_at IS NULL AND b.opened_at IS NOT NULL AND b.mall_listed AND NOT b.mall_hidden
@@ -711,7 +709,7 @@ func (a *App) PlazaFeed(ctx context.Context, v PostViewer, plazaID int64, q Plaz
 	}
 	if hot {
 		// the platform's accounts' posts are not in 热门 (docs/OPS_API_DESIGN.md YY39);
-		// nor what is over: a group order closed, a meetup held (RC26)
+		// nor what is over: a meetup held, coupons all claimed (RC26)
 		in += ` AND p.heat >= ` + arg(heatHotMin) + ` AND p.ops_src IS NULL AND NOT ` + postOverSQL
 	}
 	// the customer's own posts waiting for their video, or to be checked, show
@@ -964,17 +962,15 @@ func (cs *plazaParts) world() string {
 	return `(p.reach_km >= ` + cs.arg(heatWorldKm) + ` AND p.ops_src IS NULL AND (` + cs.home() + ` OR ` + cs.abroad() + `))`
 }
 
-// postOverSQL: a post (p) of something that is over (RC26): a group order
-// closed, a meetup held or called off, a coupon none of which is left.
+// postOverSQL: a post (p) of something that is over (RC26): a meetup held
+// or called off, a coupon none of which is left.
 // Its heat goes on; it is no longer among what is hot or recommended.
 const postOverSQL = `(` + postClosedSQL + ` OR ` + postSpentSQL + `)`
 
-// postClosedSQL: a post (p) of a group order closed, or of a meetup held or
-// called off. Written as the lists of what is still open, which the database
-// reads once, not as a look for every post (docs/PERFORMANCE_DESIGN.md P18).
-const postClosedSQL = `((p.run_id IS NOT NULL AND p.run_id NOT IN (SELECT gr.id FROM group_runs gr WHERE gr.status = 'open' AND gr.closes_at > now()))
-	OR (p.gorder_id IS NOT NULL AND p.gorder_id NOT IN (SELECT gc.id FROM group_carts gc WHERE gc.status = 'open' AND gc.closes_at > now()))
-	OR (p.meetup_id IS NOT NULL AND p.meetup_id NOT IN (SELECT mu.id FROM meetups mu WHERE mu.status IN ('open', 'on') AND mu.ends_at > now())))`
+// postClosedSQL: a post (p) of a meetup held or called off. Written as the
+// list of what is still open, which the database reads once, not as a look
+// for every post (docs/PERFORMANCE_DESIGN.md P18).
+const postClosedSQL = `(p.meetup_id IS NOT NULL AND p.meetup_id NOT IN (SELECT mu.id FROM meetups mu WHERE mu.status IN ('open', 'on') AND mu.ends_at > now()))`
 
 // postSpentSQL: a post (p) with coupons and nothing else, none of which is
 // left. It opens the post's cards, so a list of many posts asks it of the
@@ -1049,13 +1045,11 @@ const plazaNamedSQL = `SELECT br.id FROM brands br JOIN branches b ON b.id = br.
 	WHERE strpos(lower(CASE WHEN br.is_main AND br.chain_brand_id IS NULL THEN b.name || ' ' || b.name_en ELSE br.name || ' ' || br.name_en END), lower($6)) > 0`
 
 // plazaTopicSQL picks a topic ($5): a store's post is "store", and "deal"
-// with offers on it, and "new" from a store open less than 30 days; "run"
-// a post, a store's or a customer's, of a group order one may still join.
+// with offers on it, and "new" from a store open less than 30 days.
 const plazaTopicSQL = `$5 = ''
 	OR ($5 = 'store' AND p.author = 'brand')
 	OR ($5 = 'video' AND p.media->0->>'t' = 'video')
-	OR (p.author = 'customer' AND p.topic = $5 AND $5 <> 'run')
-	OR ($5 = 'run' AND ` + plazaRunLiveSQL + `)
+	OR (p.author = 'customer' AND p.topic = $5)
 	OR ($5 = 'deal' AND p.author = 'brand' AND (p.cards @> '[{"k":"coupon"}]' OR p.cards @> '[{"k":"promo"}]' OR p.template = 'special'))
 	OR ($5 = 'new' AND p.author = 'brand' AND EXISTS (SELECT 1 FROM branches b WHERE b.id = p.branch_id AND b.opened_at > now() - interval '30 days'))`
 
@@ -1403,15 +1397,9 @@ func storePlazaRule(ctx context.Context, q Querier, rules CommunityRules, branch
 // post is read where the store is (PLAZA_RADIUS_DESIGN §7, Q7).
 func (a *App) storeToPlaza(ctx context.Context, tx pgx.Tx, rules CommunityRules, postID, branchID int64) error {
 	// a group's own post never goes to the plaza (PROFILE_MOMENTS_DESIGN §11.2)
-	var public, run bool
-	if err := tx.QueryRow(ctx, `SELECT audience = 'public', run_id IS NOT NULL FROM posts WHERE id=$1`, postID).Scan(&public, &run); err != nil || !public {
+	var public bool
+	if err := tx.QueryRow(ctx, `SELECT audience = 'public' FROM posts WHERE id=$1`, postID).Scan(&public); err != nil || !public {
 		return err
-	}
-	// a store's one post of the day; its posts of runs have a room of their
-	// own (docs/MERCHANT_GROUP_ORDER_DESIGN.md GC2)
-	room := 1
-	if run {
-		room = runPlazaDay
 	}
 	plazaID, err := branchPlaza(ctx, tx, branchID)
 	if err != nil {
@@ -1422,9 +1410,9 @@ func (a *App) storeToPlaza(ctx context.Context, tx pgx.Tx, rules CommunityRules,
 	var lat, lng *float64
 	var city string
 	if err := tx.QueryRow(ctx, `SELECT b.lat, b.lng, b.city, `+plazaDaySQL+`,
-			(SELECT count(*) FROM posts x WHERE x.branch_id = b.id AND x.id <> $3 AND x.plaza IN ('in', 'held') AND x.status NOT IN ('deleted', 'removed')
-				AND x.meetup_id IS NULL AND x.plaza_day = `+plazaDaySQL+` AND (x.run_id IS NOT NULL) = $4) >= $5
-		FROM branches b WHERE b.id = $1`, branchID, rules.PlazaDayHour, postID, run, room).Scan(&lat, &lng, &city, &day, &taken); err != nil {
+			EXISTS (SELECT 1 FROM posts x WHERE x.branch_id = b.id AND x.id <> $3 AND x.plaza IN ('in', 'held') AND x.status NOT IN ('deleted', 'removed')
+				AND x.meetup_id IS NULL AND x.plaza_day = `+plazaDaySQL+`)
+		FROM branches b WHERE b.id = $1`, branchID, rules.PlazaDayHour, postID).Scan(&lat, &lng, &city, &day, &taken); err != nil {
 		return err
 	}
 	paused, held, err := storePlazaRule(ctx, tx, rules, branchID)

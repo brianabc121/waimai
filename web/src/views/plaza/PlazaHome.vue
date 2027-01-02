@@ -20,7 +20,7 @@ import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMoun
 import { addPage } from '../../im/pageMerge'
 import { useRoute, useRouter } from 'vue-router'
 import { t } from '../../i18n'
-import { chooseCity, plaza, plazaCities, plazaError, plazaFeed, plazaPath, PLAZA_TOPICS, topicName, type HotScope, type PlazaCity, type PlazaCityList } from '../../plaza'
+import { chooseCity, plaza, plazaCities, plazaError, plazaFeed, plazaPath, PLAZA_TOPICS, topicAsked, topicName, type HotScope, type PlazaCity, type PlazaCityList } from '../../plaza'
 import { over, overList } from '../../plazaOverlay'
 import type { FeedPost } from '../../posts'
 import FeedDialogs from '../feed/FeedDialogs.vue'
@@ -44,7 +44,7 @@ const city = ref<PlazaCity | null>(null)
 const choosing = ref(false)
 // q: a search sent here from another channel's bar (关注)
 // scope: which list of 热门; sort: 附近 the newest ('') or the nearest first
-const ask = reactive({ tab: String(route.query.tab || 'rec'), topic: String(route.query.topic || ''), q: String(route.query.q || '').trim().slice(0, 40),
+const ask = reactive({ tab: String(route.query.tab || 'rec'), topic: topicAsked(route.query.topic), q: String(route.query.q || '').trim().slice(0, 40),
   scope: 'city' as HotScope, sort: '' as '' | 'near' })
 const typed = ref(ask.q)
 const state = reactive({ posts: [] as FeedPost[], more: false, busy: false, error: '', paused: false, done: false })
@@ -210,7 +210,7 @@ onActivated(async () => {
   // come back by a link that asks for a topic or a tab: that one
   const q = route.query
   if (seenAt && route.fullPath !== seenAt) {
-    if (typeof q.topic === 'string' && q.topic !== ask.topic) ask.topic = q.topic
+    if (typeof q.topic === 'string' && topicAsked(q.topic) !== ask.topic) ask.topic = topicAsked(q.topic)
     if (typeof q.tab === 'string' && q.tab !== ask.tab) ask.tab = q.tab
     if (typeof q.q === 'string' && q.q.trim() && q.q.trim() !== ask.q) { typed.value = q.q.trim().slice(0, 40); ask.q = typed.value }
   }

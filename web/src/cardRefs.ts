@@ -7,14 +7,13 @@
 // news: a news of 河马新闻 (docs/NEWS_DESIGN.md §5.5)
 // svc: a booking card, a service with its next free times (docs/BOOKING_DESIGN.md §13)
 // meetup: a meetup, n the code of its link (docs/MEETUP_DESIGN.md HZ33)
-// run, gorder: a 商家拼单 and a 顾客拼单 on a post in the plaza (docs/MERCHANT_GROUP_ORDER_DESIGN.md GC7)
 // house: a home to rent or sell, n the code of its page (docs/HOMES_DESIGN.md FY18)
 // yp: an entry of the directory (docs/YELLOW_PAGES_DESIGN.md HY16)
 // helper: a question of the helper taken to the platform's support (docs/HELPER_DESIGN.md ZS31)
 // fx: a pair of the rates page on a post of the platform's accounts, its
 // two currencies in n ("CNY-PHP"), never a price (docs/OPS_API_DESIGN.md YY35)
-export type CardKind = 'item' | 'promo' | 'coupon' | 'tier' | 'store' | 'order' | 'mycoupon' | 'pcoupon' | 'loc' | 'group' | 'listing' | 'job' | 'news' | 'svc' | 'meetup' | 'run' | 'gorder' | 'yp' | 'helper' | 'house' | 'fx'
-export const cardKinds: CardKind[] = ['item', 'promo', 'coupon', 'tier', 'store', 'order', 'mycoupon', 'pcoupon', 'loc', 'group', 'listing', 'job', 'news', 'svc', 'meetup', 'run', 'gorder', 'yp', 'helper', 'house', 'fx']
+export type CardKind = 'item' | 'promo' | 'coupon' | 'tier' | 'store' | 'order' | 'mycoupon' | 'pcoupon' | 'loc' | 'group' | 'listing' | 'job' | 'news' | 'svc' | 'meetup' | 'yp' | 'helper' | 'house' | 'fx'
+export const cardKinds: CardKind[] = ['item', 'promo', 'coupon', 'tier', 'store', 'order', 'mycoupon', 'pcoupon', 'loc', 'group', 'listing', 'job', 'news', 'svc', 'meetup', 'yp', 'helper', 'house', 'fx']
 // One card of a message. b is the brand a product or a store is shown as
 // (0: the store's main one), or for a booking card the person (0: anyone);
 // p, kept by the server, the price it was sent with; d the day a booking

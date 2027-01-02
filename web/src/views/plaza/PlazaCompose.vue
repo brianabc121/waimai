@@ -10,13 +10,11 @@
 // Pictures or one video of up to half an hour, which is sent while the rest
 // is written (docs/PLAZA_VIDEO_DESIGN.md §6, 效果图 02).
 // From a news (docs/NEWS_DESIGN.md §5.5) the news's card is in it already and
-// the words may be none; so from a group order (?go=<its link's code>,
-// docs/MERCHANT_GROUP_ORDER_DESIGN.md GC3, GC4), whose post goes to its
-// store's city under the topic 拼单, with no store of an order tagged.
+// the words may be none.
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError, newKey } from '../../api'
-import { has, intlTag, pick, t } from '../../i18n'
+import { intlTag, pick, t } from '../../i18n'
 import { canEdit, createPost, editMyPost, here, itemName, PHOTOS_MAX, plazaCities, plazaError, postPhoto, postWhere, TAG_ITEMS_MAX, tagOrders, topicName, WRITE_TOPICS,
   type PlazaCity, type PostPhoto, type PostWhere, type TagOrder } from '../../plaza'
 import { listAddresses, type Address } from '../../addresses'
@@ -31,9 +29,6 @@ import FeedDialogs from '../feed/FeedDialogs.vue'
 import { fx, gateOr, note } from '../feed/feed'
 import PlazaPage from './PlazaPage.vue'
 import { newsDetail, type NewsView } from '../../news'
-import { goLink, groupOrder } from '../../groupOrders'
-import { goPlazaError, goPostedId } from '../../plazaRuns'
-import { runTitle } from '../../runs'
 
 const props = defineProps<{ id?: string }>()
 const route = useRoute(), router = useRouter()
@@ -46,28 +41,13 @@ const cities = ref<PlazaCity[]>([])
 const orders = ref<TagOrder[]>([])
 const picking = ref(false), pickOrder = ref(''), pickItems = ref<number[]>([])
 // a post being changed keeps its store: only the words, pictures and topic change (Q31)
-// …and the story or the group order it passes on: such a post needs no words (review d70f746 F12-11)
+// …and the story it passes on: such a post needs no words (review d70f746 F12-11)
 const carries = ref(false)
 const fixedTag = ref<{ name: string; items: string[] } | null>(null)
 const key = newKey()
 let photoKey = 0
 const newsID = editing.value ? 0 : Number(route.query.news) || 0
 const news = ref<NewsView | null>(null)
-// a group order passed on: what its card will say
-const goCode = editing.value || newsID ? '' : String(route.query.go || '').trim()
-const goView = ref<{ gorder: boolean; title: string; sub: string; pic: string } | null>(null)
-async function loadGo() {
-  try {
-    const v = await goLink(goCode)
-    if (v.run) {
-      goView.value = { gorder: false, title: runTitle(v.run, v.run.timezone), sub: `${v.run.store} · ${t('gc.by_store')}`, pic: v.run.logo }
-      return
-    }
-    const o = v.seat === 'in' && v.id ? await groupOrder(v.id) : v.order
-    if (o) goView.value = { gorder: true, title: `${o.store} · ${o.service_type === 'pickup' ? t('cm.pickup') : t('cm.delivery')}`,
-      sub: o.treat ? t('gc.by_treat') : t('gc.by_customer'), pic: o.logo ?? '' }
-  } catch (e) { state.error = goPlazaError(e) }
-}
 
 const cityID = computed(() => {
   const o = orders.value.find(x => x.order_no === form.order)
@@ -97,7 +77,7 @@ const had = ref<PostMedia | null>(null), waits = ref(false)
 const { room, own, input: videoInput, ask: askVideo, picked, dropped, ok: videoOk, later, posted } = useOwnVideo({
   base: PERSON, draft: 'plaza-draft', editing: editing.value, waits: () => waits.value, had: () => had.value?.video ?? 0,
   plaza: () => cityID.value || where.value?.city?.id || 0,
-  taken: () => form.photos.length > 0, alone: !!newsID || !!goCode,
+  taken: () => form.photos.length > 0, alone: !!newsID,
   words: () => ({ body: form.body, topic: form.topic, order: form.order, items: form.items, near: form.near }),
   put: d => { if (!form.body.trim()) Object.assign(form, d, form.order ? { order: form.order, items: form.items } : {}) },
   say: e => { state.error = e },
@@ -110,7 +90,7 @@ function gate() { fx.gate = { age_min: Number(job.details?.age_min ?? 0), then: 
 watch(() => own.value && job.step === 'failed' && job.error === 'COMMUNITY_GATE', v => { if (v) gate() })
 const another = () => { if (job.error === 'COMMUNITY_GATE') gate(); else askVideo() }
 const canSend = computed(() => !state.busy && !uploading.value && videoOk.value && had.value?.way?.state !== 'failed'
-  && (!!form.body.trim() || form.photos.length > 0 || own.value || !!had.value || !!news.value || !!goView.value || carries.value))
+  && (!!form.body.trim() || form.photos.length > 0 || own.value || !!had.value || !!news.value || carries.value))
 async function openMove() {
   if (!addrs.value.length) addrs.value = (await listAddresses().catch(() => null))?.addresses.filter(a => a.lat != null && a.lng != null) ?? []
   moving.value = true
@@ -121,7 +101,6 @@ const addrName = (a: Address) => a.label ? t('ad.label_' + a.label) : t('pz.w_ad
 onMounted(async () => {
   const [cl, os] = await Promise.all([plazaCities().catch(() => null), editing.value ? Promise.resolve([]) : tagOrders().catch(() => [])])
   if (newsID) { try { news.value = await newsDetail(newsID) } catch (e) { state.error = plazaError(e) } }
-  if (goCode) await loadGo()
   cities.value = cl?.countries.flatMap(c => c.cities) ?? []
   // a store a customer ordered from more than once: the latest order, or the
   // one "晒一晒" on an order came from, with all it had (§15)
@@ -191,11 +170,11 @@ function toggleSame(id: number) {
 
 // ---- sending ----
 async function publish(anyway = false) {
-  if (!canSend.value) { if (!form.body.trim() && !form.photos.length && !own.value && !had.value && !news.value && !goView.value && !carries.value) state.error = t('pz.need_body'); return }
+  if (!canSend.value) { if (!form.body.trim() && !form.photos.length && !own.value && !had.value && !news.value && !carries.value) state.error = t('pz.need_body'); return }
   state.busy = true; state.error = ''; state.kind = false
   const body = {
-    body: form.body.trim(), photos: own.value ? [] : form.photos.map(p => ({ url: p.url, w: p.w, h: p.h })), video: own.value ? mediaOf(job) : had.value ? { ...had.value, way: undefined } : undefined, topic: news.value || goCode ? '' : form.topic, news_id: news.value?.id,
-    go_code: goCode || undefined, order_no: goCode ? '' : form.order, items: form.items, at: spot.value, plaza_id: Number(route.query.city) || 0, anyway, lang: document.documentElement.lang || '',
+    body: form.body.trim(), photos: own.value ? [] : form.photos.map(p => ({ url: p.url, w: p.w, h: p.h })), video: own.value ? mediaOf(job) : had.value ? { ...had.value, way: undefined } : undefined, topic: news.value ? '' : form.topic, news_id: news.value?.id,
+    order_no: form.order, items: form.items, at: spot.value, plaza_id: Number(route.query.city) || 0, anyway, lang: document.documentElement.lang || '',
     near_only: form.near,
   }
   try {
@@ -206,11 +185,7 @@ async function publish(anyway = false) {
   } catch (e) {
     if (gateOr(e, () => void publish(anyway))) return
     if (e instanceof ApiError && e.code === 'KINDNESS') { state.kind = true; return }
-    // posted it already (GC5): that one
-    const was = goPostedId(e)
-    if (was) { note(t('gc.e.GO_POSTED')); await router.replace(`/p/${was}`); return }
-    state.error = e instanceof ApiError && e.code.startsWith('VIDEO_') ? videoError(e.code, e.details)
-      : e instanceof ApiError && has('gc.e.' + e.code) ? goPlazaError(e) : plazaError(e)
+    state.error = e instanceof ApiError && e.code.startsWith('VIDEO_') ? videoError(e.code, e.details) : plazaError(e)
   } finally { state.busy = false }
 }
 const day = (iso: string) => new Date(iso).toLocaleDateString(intlTag(), { month: '2-digit', day: '2-digit' })
@@ -229,13 +204,6 @@ const day = (iso: string) => new Date(iso).toLocaleDateString(intlTag(), { month
         <img v-if="news.cover" :src="news.cover.small || news.cover.url" alt="" />
         <span><i>{{ t('nw.title') }}</i><b>{{ news.title }}</b><small v-if="news.dek">{{ news.dek }}</small></span>
       </div>
-      <template v-if="goView">
-        <div class="card nwc" data-testid="compose-go" :data-gorder="goView.gorder ? 1 : 0">
-          <img v-small="100" v-if="goView.pic" :src="goView.pic" alt="" />
-          <span><i>{{ t('gc.kind') }} · {{ t('gc.w.topic') }}</i><b>{{ goView.title }}</b><small>{{ goView.sub }}</small></span>
-        </div>
-        <p v-if="goView.gorder" class="note" data-testid="compose-go-note">👁 {{ t('gc.w.gorder_note') }}</p>
-      </template>
       <VideoCard v-if="own" @another="another" @dropped="dropped" />
       <div v-else-if="had" class="card had" data-testid="compose-had-video">
         <span class="th"><img v-if="had.poster" :src="had.poster" alt="" @error="($event.target as HTMLElement).hidden = true" /><b v-if="had.secs">{{ clock(had.secs) }}</b></span>
@@ -264,10 +232,10 @@ const day = (iso: string) => new Date(iso).toLocaleDateString(intlTag(), { month
       <input ref="fileInput" type="file" accept="image/*" multiple hidden data-testid="compose-file" @change="addPhotos" />
       <input ref="videoInput" type="file" accept="video/*,.mov,.mkv,.m4v" hidden data-testid="compose-video-file" @change="addVideo" />
       <p v-if="own || canVideo && !had && !form.photos.length" class="note" data-testid="compose-video-note">{{ t(own ? 'vdo.own' : 'vdo.any') }}</p>
-      <div v-if="!news && !goCode" class="topics">
+      <div v-if="!news" class="topics">
         <button v-for="k in WRITE_TOPICS" :key="k" type="button" :class="{ on: form.topic === k }" :data-topic="k" @click="form.topic = k">#{{ topicName(k) }}</button>
       </div>
-      <div v-if="!goCode" class="card me-rows">
+      <div class="card me-rows">
         <button v-if="!editing" type="button" data-testid="compose-tag" @click="openTag">
           <span class="lbl">{{ t('pz.tag') }}</span>
           <span class="v"><template v-if="chosen"><b>{{ storeName(chosen) }}</b><i class="ok">✓ {{ t('pz.ordered_tag') }}</i></template>
@@ -281,7 +249,7 @@ const day = (iso: string) => new Date(iso).toLocaleDateString(intlTag(), { month
         </div>
         <div v-else-if="fixedTag && fixedTag.items.length" class="row"><span class="lbl">{{ t('pz.same_pick') }}</span><span class="v">{{ fixedTag.items.join('、') }}</span></div>
       </div>
-      <div v-if="!editing && !goCode" class="where" data-testid="compose-to">
+      <div v-if="!editing" class="where" data-testid="compose-to">
         <div class="w1"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="7.5" /><circle cx="12" cy="12" r="2.5" fill="currentColor" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3" stroke-linecap="round" /></svg>
           {{ t('pz.w_title') }} <b>{{ where?.city ? t('pz.w_city', { city: where.city.name, km: where.city.radius_km }) : cityName || '—' }}</b></div>
         <div class="w2"><span>{{ where?.by === 'store' ? t('pz.w_store') : where?.area ? t('pz.w_at', { area: where.area }) : '' }}</span>
@@ -289,7 +257,7 @@ const day = (iso: string) => new Date(iso).toLocaleDateString(intlTag(), { month
         <div v-if="where && where.by !== 'store'" class="w3" data-testid="compose-by">{{ t('pz.w_by.' + where.by) }}</div>
       </div>
       <!-- how far it goes is the platform's to work out; its writer may keep it near (RC6, RC72) -->
-      <label v-if="!goCode && !news" class="near" data-testid="compose-near">
+      <label v-if="!news" class="near" data-testid="compose-near">
         <span><b>{{ t('pz.near_t') }}</b><small data-testid="compose-near-note">{{ t(form.near ? 'pz.near_on' : 'pz.near_s') }}</small></span>
         <input v-model="form.near" type="checkbox" role="switch" data-testid="compose-near-only" />
       </label>

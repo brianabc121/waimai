@@ -34,8 +34,8 @@ type RecoTryRow struct {
 	Src  string `json:"src"`
 	Ring string `json:"ring"`
 	Rule string `json:"rule"`
-	// the four factors of its score (§8.3) and what a group order or a
-	// meetup about to end counts besides (1: nothing)
+	// the four factors of its score (§8.3) and what a meetup about to
+	// be held counts besides (1: nothing)
 	Q     float64 `json:"q"`
 	Like  float64 `json:"like"`
 	Fresh float64 `json:"fresh"`

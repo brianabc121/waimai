@@ -289,7 +289,6 @@
  "platforms_test.go": 0.6,
  "plaza_merge_test.go": 2.6,
  "plaza_radius_test.go": 0.8,
- "plaza_runs_test.go": 0.6,
  "plaza_test.go": 3.9,
  "post_digest_test.go": 1.2,
  "post_guard_test.go": 3.6,

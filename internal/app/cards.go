@@ -103,9 +103,6 @@ var cardKinds = map[string]bool{
 	// a home (docs/HOMES_DESIGN.md FY18): copied from its page into a chat,
 	// a store's own sent by it, and on its post in the feed (FY29)
 	"house": true,
-	// a 商家拼单 and a 顾客拼单 on a post in the plaza
-	// (docs/MERCHANT_GROUP_ORDER_DESIGN.md GC7): never sent in a chat
-	"run": true, "gorder": true,
 	// a question of the helper taken to the platform's support
 	// (docs/HELPER_DESIGN.md ZS31): the person's own, there only
 	"helper": true,
@@ -333,8 +330,6 @@ func (a *App) cardSendable(ctx context.Context, q Querier, s cardScope, r CardRe
 		err = q.QueryRow(ctx, meetupSendableSQL, r.ID, r.N).Scan(&ok)
 	case "yp": // yp_ask.go
 		err = q.QueryRow(ctx, ypSendableSQL, s.CustomerID, r.ID).Scan(&ok)
-	case "run": // a store's run still taking orders, on its post (plaza_runs.go)
-		err = q.QueryRow(ctx, runSendableSQL, r.ID, scope).Scan(&ok)
 	case "helper": // helper_support.go
 		ok, err = helperCardSendable(ctx, q, s, r.ID)
 	case "pcoupon":
@@ -466,12 +461,6 @@ type CardView struct {
 	// a home (homes_feed.go): Code its page's, Unit "month" for a rent,
 	// Status its phase (open, talking, done, off, expired)
 	House *HouseCardBit `json:"house,omitempty"`
-	// a group order in the plaza (plaza_runs.go): a 商家拼单 as the fan
-	// groups' card shows it, a 顾客拼单 with nothing of who owes what;
-	// StoreNo builds the store's own address its link is on
-	Run     *PerkRun    `json:"run,omitempty"`
-	GOrder  *GOrderCard `json:"gorder,omitempty"`
-	StoreNo int         `json:"store_no,omitempty"`
 	// a question of the helper (helper_support.go): Name its words, Where its
 	// page, Text the cards it gave, Answer how the model answered (answer,
 	// choose, none or "" when only the browser's search did), Vote 👍👎 and
@@ -528,7 +517,7 @@ func (a *App) cardViewsAll(ctx context.Context, v CardViewer, refs []CardRef, la
 		{"item", a.viewItems}, {"promo", a.viewPromos}, {"coupon", a.viewClaims}, {"tier", a.viewTiers},
 		{"store", a.viewStores}, {"order", a.viewOrders}, {"mycoupon", a.viewMyCoupons}, {"pcoupon", a.viewPlatformCoupons}, {"loc", a.viewLocations},
 		{"group", a.viewGroupCards}, {"listing", a.viewListings}, {"job", a.viewJobs}, {"news", a.viewNews},
-		{"svc", a.viewServiceCards}, {"meetup", a.viewMeetups}, {"yp", a.viewYps}, {"house", a.viewHouses}, {"run", a.viewRunCards}, {"gorder", a.viewGOrderCards},
+		{"svc", a.viewServiceCards}, {"meetup", a.viewMeetups}, {"yp", a.viewYps}, {"house", a.viewHouses},
 		{"helper", a.viewHelperCards},
 		{"fx", viewRatePairs},
 	}
