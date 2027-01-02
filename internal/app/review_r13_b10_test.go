@@ -193,8 +193,8 @@ func TestR13B10BagsOfARun(t *testing.T) {
 	for len(os) < 3 {
 		id, phone := customer(t)
 		o := r.place(t, run, phone, runLine(r.rice, 1))
-		if clashes(o, os...) { // the same last digits, 1 in 300
-			_, err := a.StaffCancel(ctx, o.ID, 0, "test", r.staff)
+		if clashes(o, os...) { // the same last digits, 1 in 300: a new order, so rejected
+			_, err := a.Reject(ctx, o.ID, 0, "test", r.staff)
 			noErr(t, err)
 			continue
 		}
