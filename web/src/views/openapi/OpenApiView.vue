@@ -75,6 +75,10 @@ const HQ_PERMS = ['hq.stores', 'hq.items', 'hq.brands', 'hq.promos', 'hq.finance
 const hqBoss = computed(() => hqOfStore()?.role === 'boss')
 const hqText = (k: Key) => (k.hq_perms ?? []).map(p => t('ls.perm.' + p)).join('、')
 
+// the stores ticked whose 商家 API is off: the key does not reach them
+// (docs/MERCHANT_FEATURES_DESIGN.md GJ32)
+const apiOff = computed(() => ownStores.value.filter(r => r.features?.off.includes('open_api') && (form.f.all || form.f.branches.includes(r.branch_id))))
+
 const working = computed(() => keys.value.filter(k => k.state === 'active' || k.state === 'paused').length)
 
 function errText(e: unknown): string {
@@ -437,6 +441,7 @@ watch(tab, (v, was) => {
               :data-store="s.branch_id" @click="pickStore(s.branch_id)">{{ s.branch_name }}</button>
           </div>
           <span class="muted small">{{ t('oa.f.stores_hint') }}</span>
+          <div v-if="apiOff.length" class="banner warn small" style="margin:0" data-testid="oa-f-api-off">{{ t('oa.f.api_off', { stores: apiOff.map(r => r.branch_name).join('、') }) }}</div>
         </div>
         <div class="stack">
           <div class="row between"><b>{{ t('oa.f.perms') }}</b><span class="muted small">{{ t('oa.f.perms_n', { n: form.f.perms.length }) }}</span></div>

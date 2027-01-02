@@ -58,10 +58,22 @@ func (o *openCall) want(status int, code, method, path string, headers ...string
 	return h, out
 }
 
-// twoStepOwner signs the owner in and turns two-step sign-in on, which
-// making keys needs.
+// openAPIOn turns 商家 API on at every store of the store's merchant, which
+// a store has off until its owner turns it on (GJ32); one switched already
+// stays as it is.
+func openAPIOn(t *testing.T, bid int64) {
+	t.Helper()
+	_, err := httpSrv.App.DB.Exec(context.Background(), `INSERT INTO branch_features (branch_id, feature, enabled, source)
+		SELECT x.id, 'open_api', true, 'system' FROM branches x JOIN branches b ON b.merchant_id = x.merchant_id
+		WHERE b.id = $1 ON CONFLICT DO NOTHING`, bid)
+	noErr(t, err)
+}
+
+// twoStepOwner signs the owner in and turns two-step sign-in and 商家 API
+// on, which making keys needs.
 func twoStepOwner(t *testing.T, f *fixture) *client {
 	t.Helper()
+	openAPIOn(t, f.branchID)
 	owner := login(t, f.owner)
 	setup := owner.want(200, "", "POST", "/auth/two-step/new", nil)
 	secret, err := app.ParseTOTPSecret(setup["secret"].(string))
@@ -75,6 +87,7 @@ func twoStepOwner(t *testing.T, f *fixture) *client {
 
 func newOpenKey(t *testing.T, owner *client, bid int64, in map[string]any) (id int64, token string) {
 	t.Helper()
+	openAPIOn(t, bid)
 	in["password"] = "password1"
 	if in["name"] == nil {
 		in["name"] = uniq("erp")
@@ -94,8 +107,11 @@ func TestOpenKeysAndReads(t *testing.T) {
 	b := fmt.Sprint(f.branchID)
 	keys := "/merchant/branches/" + b + "/open-keys"
 
-	// only the owner, only with two-step sign-in, only with the password again
+	// not before the owner turns 商家 API on (GJ32); then only the owner,
+	// only with two-step sign-in, only with the password again
 	owner := login(t, f.owner)
+	owner.want(403, "FEATURE_OFF", "POST", keys, map[string]any{"name": "ERP", "all_branches": true, "password": "password1"})
+	owner.want(200, "", "POST", "/merchant/branches/"+b+"/features/open_api", map[string]any{"on": true})
 	owner.want(403, "TWO_STEP_REQUIRED", "POST", keys, map[string]any{"name": "ERP", "all_branches": true, "password": "password1"})
 	login(t, f.cashier).want(403, "OWNER_ONLY", "POST", keys, map[string]any{"name": "ERP", "all_branches": true})
 	login(t, other.owner).want(404, "NOT_FOUND", "GET", keys, nil)

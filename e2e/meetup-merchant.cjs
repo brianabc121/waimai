@@ -188,9 +188,24 @@ const dinner = await api(bea, 'POST', '/customer/meetups', {
 })
 // a new account's first ones wait for the platform: let it out
 sql(`UPDATE posts SET status = 'published', held = false WHERE meetup_id = ${dinner.id}`)
+// the menu's first numbers come late, read before the store looked: they do not bring the dot back
+let free, read
+const held = new Promise(r => { free = r }), counted = new Promise(r => { read = r })
+await owner.route(/\/badges\?parts=.*meetups/, async r => {
+  const res = await r.fetch()
+  read((await res.json()).meetups)
+  await held
+  await r.fulfill({ response: res })
+}, { times: 1 })
 await owner.goto(BASE + '/merchant/meetups')
 await owner.waitForSelector(tid('nav-meetups-new'))
+expect(await counted === 1, 'the menu counted it before the store looked')
+const seen = owner.waitForResponse(r => r.url().endsWith('/meetup-seen'))
 await owner.click('[data-tab=here]')
+await seen
+const late = owner.waitForResponse(r => /\/badges\?parts=.*meetups/.test(r.url()))
+free()
+await (await late).finished()
 await owner.waitForSelector(`${tid('store-meetup')}[data-id="${dinner.id}"]`)
 await owner.click(`${tid('store-meetup')}[data-id="${dinner.id}"] ${tid('store-meetup-comment')}`)
 await owner.fill(tid('store-meetup-comment-text'), '已为大家留好 8 人桌')

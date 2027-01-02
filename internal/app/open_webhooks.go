@@ -812,9 +812,9 @@ func (a *App) ResendDelivery(ctx context.Context, w *WebhookEndpoint, deliveryID
 // column) while whoever set it still reaches the store: for every store,
 // the owner who set it owns the store; an address a key made, the key works
 // (not revoked, paused or expired) and reaches the store now (review a8647ba
-// A-7, D-2).
+// A-7, D-2). None gets one of a store whose 商家 API is off (GJ32).
 func webhookReachesSQL(branch string) string {
-	return `(CASE WHEN w.key_id IS NULL THEN (NOT w.all_branches OR open_owner_of(w.scope_by, ` + branch + `))
+	return `(` + openAPIOnSQL(branch) + ` AND CASE WHEN w.key_id IS NULL THEN (NOT w.all_branches OR open_owner_of(w.scope_by, ` + branch + `))
 		ELSE open_key_reaches(w.key_id, ` + branch + `) END)`
 }
 

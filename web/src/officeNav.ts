@@ -151,7 +151,7 @@ extend({
   'gj.f.site_link': ['自己的域名和搜索引擎', 'Own domain and search engines'],
   'gj.f.brands': ['多品牌', 'Several brands'],
   'gj.f.assistant': ['消息助手', 'Message assistant'],
-  'gj.f.open_api': ['开放接口', 'Open API'],
+  'gj.f.open_api': ['商家 API（开放接口）', 'Merchant API (Open API)'],
 })
 
 export const featureName = (key: string) => t('gj.f.' + key)

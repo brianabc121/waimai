@@ -23,12 +23,13 @@ func setHouse(t *testing.T, code, set string, args ...any) {
 }
 
 // moreHomes puts n homes like one in its city, each with its price, and
-// takes them away after the test.
+// takes them away after the test. Their codes count up: 2,100 of them drawn
+// at random had two alike once in some 120 runs.
 func moreHomes(t *testing.T, code string, n int, price, firstAgo string) {
 	t.Helper()
 	ctx := context.Background()
 	_, err := testApp.DB.Exec(ctx, `INSERT INTO house_listings SELECT (jsonb_populate_record(h, jsonb_build_object('id', nextval(pg_get_serial_sequence('house_listings', 'id')),
-			'code', 'Z' || lpad(upper(to_hex(floor(random() * 16^7)::bigint)), 7, '0'), 'price', `+price+`, 'house_key', h.house_key || g, 'title', 'many of ' || h.code,
+			'code', 'Z' || lpad(upper(to_hex(h.id % 4096 * 65536 + g)), 7, '0'), 'price', `+price+`, 'house_key', h.house_key || g, 'title', 'many of ' || h.code,
 			'building_id', null, 'idem_key', '', 'first_published_at', now() - `+firstAgo+`))).* FROM house_listings h, generate_series(1, $2) g WHERE h.code=$1`, code, n)
 	noErr(t, err)
 	t.Cleanup(func() {

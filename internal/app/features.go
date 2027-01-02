@@ -72,6 +72,10 @@ var featureCatalog = []featureDef{
 	// 员工: people besides the owner who sign in, and the 员工 page. Off, the
 	// owner does it all; nobody is added or let in again (§22.5)
 	{Key: "staff", No: 49, Group: "main", For: "any", blocks: staffSigningIn},
+	// 商家 API (F35, brian 2027-01-02, §22.6): the keys, the webhooks and the
+	// 开放接口 page. Off, which it is until the owner turns it on, a key does
+	// not reach the store and nothing is sent about it; the keys are kept
+	{Key: "open_api", No: 35, Group: "main", For: "any", blocks: openAPIUse},
 	// 点单和订单
 	{Key: "platform", No: 1, Group: "order", For: "goods", blocks: platformOrdersOpen},
 	{Key: "queue", No: 2, Group: "order", For: "goods_services", blocks: queueWaiting},
@@ -118,7 +122,6 @@ var featureCatalog = []featureDef{
 	{Key: "site_link", No: 32, Group: "store", For: "any", blocks: domainsInUse},
 	{Key: "brands", No: 33, Group: "store", For: "any", blocks: brandsActive},
 	{Key: "assistant", No: 34, Group: "store", For: "any"},
-	{Key: "open_api", No: 35, Group: "store", For: "any", blocks: keysLive},
 }
 
 func featureOf(key string) (featureDef, bool) {
@@ -823,11 +826,28 @@ func brandsActive(ctx context.Context, q Querier, branchID int64) ([]FeatureBloc
 		ORDER BY sort, id`, branchID)
 }
 
-// the keys that reach the store and work (F35)
-func keysLive(ctx context.Context, q Querier, branchID int64) ([]FeatureBlock, error) {
-	return countItems(ctx, q, "keys_live", `SELECT k.name FROM api_keys k JOIN branches b ON b.merchant_id = k.merchant_id
-		WHERE b.id = $1 AND k.revoked_at IS NULL AND k.paused_at IS NULL AND (k.expires_at IS NULL OR k.expires_at > now())
-		AND (k.all_branches OR $1 = ANY (k.branch_ids)) ORDER BY k.id`, branchID)
+// openAPIUse is what connects to the store by 商家 API (F35): turning it off
+// waits for nobody, it is said what stops (the keys, the webhooks) and what
+// goes on (the delivery platforms' orders, which are 外卖平台录单's)
+func openAPIUse(ctx context.Context, q Querier, branchID int64) ([]FeatureBlock, error) {
+	out := []FeatureBlock{}
+	for _, x := range [][2]string{
+		{"keys_live", `SELECT k.name FROM api_keys k JOIN branches b ON b.merchant_id = k.merchant_id
+			WHERE b.id = $1 AND open_key_reaches(k.id, b.id) ORDER BY k.id`},
+		{"hooks_live", `SELECT w.url FROM webhook_endpoints w JOIN branches b ON b.merchant_id = w.merchant_id
+			WHERE b.id = $1 AND w.deleted_at IS NULL AND w.status = 'active' AND (w.all_branches OR b.id = ANY (w.branch_ids))
+			AND ` + webhookReachesSQL("b.id") + ` ORDER BY w.id`},
+		{"shops_bound", `SELECT p.name FROM branch_platforms bp JOIN delivery_platforms p ON p.id = bp.platform_id
+			WHERE bp.branch_id = $1 AND bp.partner_id IS NOT NULL AND bp.enabled ORDER BY p.id`},
+	} {
+		bs, err := countItems(ctx, q, x[0], x[1], branchID)
+		if err != nil {
+			return nil, err
+		}
+		bs[0].Notice = true
+		out = append(out, bs...)
+	}
+	return out, nil
 }
 
 // a store is a place to meet only where it is on the map (F30)

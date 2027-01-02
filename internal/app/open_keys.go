@@ -802,6 +802,9 @@ func (a *App) OpenKeyMode() string {
 type OpenCaller struct {
 	Key  *OpenKey
 	User *User
+	// Off are the key's stores whose 商家 API is off (F35): it does not
+	// reach them, and is told why where it names one
+	Off []int64
 	// Timezone is the merchant's first store's: its day is the key's day.
 	Timezone     string
 	MerchantName string
@@ -819,7 +822,23 @@ var (
 	ErrKeyExpired = Err(http.StatusUnauthorized, "KEY_EXPIRED", "the key has expired")
 	ErrKeyPaused  = Err(http.StatusForbidden, "KEY_PAUSED", "the platform paused this key; the store owner has been told why")
 	ErrKeyMode    = Err(http.StatusUnauthorized, "KEY_WRONG_SITE", "a test key works only on the sandbox, a live key only on the site")
+	// ErrOpenAPIOff: the store named, or every store of the key, has 商家
+	// API off (docs/MERCHANT_FEATURES_DESIGN.md GJ32)
+	ErrOpenAPIOff = ErrD(http.StatusForbidden, "FEATURE_OFF", "the store has its merchant API off: its owner turns it on in 进阶功能 (Advanced features)",
+		map[string]any{"feature": "open_api"})
 )
+
+// openAPIOnSQL says the store branch (a column) takes calls and sends events:
+// 商家 API is on, or it has no 进阶功能 (it only hires or lists homes, GJ20).
+func openAPIOnSQL(branch string) string {
+	return `(feature_on(` + branch + `, 'open_api') OR EXISTS (SELECT 1 FROM branches ob WHERE ob.id = ` + branch + `
+		AND ob.service_modes && '{hire,homes}'))`
+}
+
+// OpenAPIOn says the same of one store, now.
+func (a *App) OpenAPIOn(ctx context.Context, branchID int64) (bool, error) {
+	return featureLive(ctx, a.DB, branchID, "open_api")
+}
 
 // OpenCallerByKey finds the key and the stores it reaches. It does not look
 // at the caller's address: the HTTP layer does (AllowsIP).
@@ -841,7 +860,7 @@ func (a *App) OpenCallerByKey(ctx context.Context, token string) (*OpenCaller, e
 		return nil, err
 	}
 	c, err := a.openCallerOf(ctx, k)
-	if errors.Is(err, ErrKeyRevoked) || errors.Is(err, ErrKeyExpired) || errors.Is(err, ErrKeyPaused) {
+	if errors.Is(err, ErrKeyRevoked) || errors.Is(err, ErrKeyExpired) || errors.Is(err, ErrKeyPaused) || errors.Is(err, ErrOpenAPIOff) {
 		var ae *Error
 		errors.As(err, &ae)
 		return nil, &KeyRefusal{Err: ae, KeyID: k.ID, MerchantID: k.MerchantID}
@@ -908,10 +927,18 @@ func (a *App) openCallerOf(ctx context.Context, k *OpenKey) (*OpenCaller, error)
 		if c.Timezone == "" {
 			c.Timezone = tz
 		}
+		// 商家 API off: the key does not reach the store (GJ32)
+		if r.Features != nil && slices.Contains(r.Features.Off, "open_api") {
+			c.Off = append(c.Off, r.BranchID)
+			continue
+		}
 		u.Roles = append(u.Roles, r)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
+	}
+	if len(u.Roles) == 0 && len(c.Off) > 0 {
+		return nil, ErrOpenAPIOff
 	}
 	if len(u.Roles) == 0 {
 		// every store it reached is gone: as good as revoked

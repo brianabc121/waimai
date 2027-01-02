@@ -64,7 +64,9 @@ extend({
   'gj.b.homes_listed': ['还有 {n} 套房源在架：{items}', '{n} homes still listed: {items}'],
   'gj.b.domains': ['还有 {n} 个自己的域名在用：{items}。先解绑，不然顾客手上的链接会打不开。', '{n} own domains in use: {items}. Remove them first, or customers’ links stop working.'],
   'gj.b.brands_active': ['主品牌以外还有 {n} 个品牌在用：{items}', '{n} brands besides the main one in use: {items}'],
-  'gj.b.keys_live': ['还有 {n} 个密钥能用：{items}', '{n} API keys still working: {items}'],
+  'gj.b.keys_live': ['关掉后，{n} 个密钥马上连不上这家店：{items}。密钥留着，再打开照常能用。', 'Once it is off, {n} keys no longer reach this store: {items}. They are kept and work again when you turn it on.'],
+  'gj.b.hooks_live': ['关掉后，{n} 个 Webhook 地址不再收到这家店的事件：{items}', 'Once it is off, {n} webhook addresses get no more events of this store: {items}'],
+  'gj.b.shops_bound': ['{items} 推来的单照常进来。要断开，先在“开放接口 › 外卖平台接入”解绑再关。', 'Orders from {items} still come in. To stop them, unbind them under Open API › Delivery platforms before turning this off.'],
   'gj.b.promos_active': ['还有 {n} 个活动在进行：{items}。先结束活动。', '{n} offers still running: {items}. End them first.'],
   'gj.b.coupons_active': ['还有 {n} 种店铺券在发：{items}。先停发；已经发给顾客的券照常能用到期。', '{n} store coupons still given out: {items}. Stop them first; coupons customers already hold work until they expire.'],
   'gj.b.item_promos_active': ['还有 {n} 个商品营销在进行：{items}。先停掉，不然关了以后顾客购物车里的价钱会变。', '{n} item offers still running: {items}. End them first, or the prices in customers’ baskets would change.'],
@@ -255,9 +257,9 @@ extend({
   'gj.d.assistant': ['AI 先接待顾客消息，问清楚需求再交给店员。', 'AI answers customers’ messages first and hands clear requests to staff.'],
   'gj.u.assistant': ['消息多、回不过来的', 'stores with more messages than they can answer'],
   'gj.a.assistant': ['消息 › 消息助手。', 'Messages › Message assistant.'],
-  'gj.d.open_api': ['用密钥和 Webhook 接自己的收银、ERP。', 'Connect your own POS or ERP with API keys and webhooks.'],
+  'gj.d.open_api': ['让自己的收银、ERP 用密钥和 Webhook 连上这家店。默认关着；关着时哪个密钥都连不上。', 'Connects your own POS or ERP to this store with keys and webhooks. Off by default; while it is off no key reaches the store.'],
   'gj.u.open_api': ['要接自己系统的', 'stores connecting their own systems'],
-  'gj.a.open_api': ['设置 › 开放接口。', 'Settings › Open API.'],
+  'gj.a.open_api': ['设置 › 开放接口：建密钥、加 Webhook、接外卖平台、看调用记录。', 'Settings › Open API: make keys, add webhooks, connect delivery apps, see the calls.'],
 })
 
 
@@ -306,7 +308,7 @@ export const BLOCK_GO: Record<string, Go> = {
   roles_changed: { path: '/merchant/staff/roles' }, stock_counts: { path: '/merchant/stock/count' },
   stock_transfers: { path: '/merchant/stock/transfer' }, card_sends: { path: '/merchant/card-sends' },
   groups_active: { path: '/merchant/groups' }, meetups_going: { path: '/merchant/meetups' }, homes_listed: { path: '/merchant/homes' },
-  domains: { path: '/merchant/site-link' }, brands_active: { path: '/merchant/brands' }, keys_live: { path: '/merchant/open-api' },
+  domains: { path: '/merchant/site-link' }, brands_active: { path: '/merchant/brands' },
   promos_active: { path: '/merchant/promos' }, coupons_active: { path: '/merchant/promos', query: { tab: 'coupons' } },
   item_promos_active: { path: '/merchant/item-promos' }, group_runs_open: { path: '/merchant/group-runs' },
   run_plans_on: { path: '/merchant/group-runs/places' }, stored_campaigns_on: { path: '/merchant/marketing' },

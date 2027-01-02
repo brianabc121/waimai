@@ -1249,6 +1249,7 @@ func (w *WebhookSender) turnWebhooks(ctx context.Context, wg *sync.WaitGroup) {
 	}
 	sh := w.s.newEventShaper()
 	targets := map[int64]*webhookTarget{}
+	apiOff := map[int64]bool{}
 	back := []int64{}
 	now := time.Now()
 	// what met an error before anything was sent: handed back, held or a
@@ -1302,6 +1303,22 @@ func (w *WebhookSender) turnWebhooks(ctx context.Context, wg *sync.WaitGroup) {
 		}
 		if why := keyStops(t, d.Event); why != "" {
 			_ = a.DropDelivery(ctx, d.ID, why)
+			continue
+		}
+		// the store turned 商家 API off since the event was handed out (GJ32)
+		off, asked := apiOff[d.Event.BranchID]
+		if !asked {
+			on, err := a.OpenAPIOn(ctx, d.Event.BranchID)
+			if err != nil && !gone(err) {
+				log.Printf("webhooks: store %d: %v", d.Event.BranchID, err)
+				unsent(d, err, "", heldWords("read the store"))
+				continue
+			}
+			off = err == nil && !on
+			apiOff[d.Event.BranchID] = off
+		}
+		if off {
+			_ = a.DropDelivery(ctx, d.ID, "the store has its merchant API off")
 			continue
 		}
 		if t.key != nil && d.Event.ObjectKind == "export" {

@@ -102,6 +102,7 @@ func TestReviewA8647bAllStoresKeyFollowsItsSetter(t *testing.T) {
 	mid, _ := merchantOf(t, s.branchID)
 	b2, err := a.CreateBranch(ctx, adminActor(t), mid, app.BranchInput{Name: "BGC", Slug: uniq("b2")})
 	noErr(t, err)
+	openAPIOn(t, s.branchID)
 	// C owns both stores, and is not the merchant's boss
 	_, c := ownerAt(t, s.branchID, b2)
 	k, _, err := a.CreateOpenKey(ctx, c, s.branchID, app.OpenKeyInput{Name: uniq("全部"), AllBranches: true,
@@ -123,6 +124,7 @@ func TestReviewA8647bAllStoresKeyFollowsItsSetter(t *testing.T) {
 	// a third store opens; the boss owns it, C does not
 	b3, err := a.CreateBranch(ctx, adminActor(t), mid, app.BranchInput{Name: "Ortigas", Slug: uniq("b3")})
 	noErr(t, err)
+	openAPIOn(t, b3)
 	if got := stores(); !slices.Equal(got, []int64{s.branchID, b2}) {
 		t.Fatalf("C's key after a store C does not own opened: %v, want the two C owns", got)
 	}
@@ -154,6 +156,7 @@ func TestReviewA8647bAllStoresKeyFollowsItsSetter(t *testing.T) {
 	noErr(t, err)
 	b4, err := a.CreateBranch(ctx, adminActor(t), mid, app.BranchInput{Name: "Alabang", Slug: uniq("b4")})
 	noErr(t, err)
+	openAPIOn(t, b4)
 	caller, err := a.OpenCallerByKeyID(ctx, bk.ID)
 	noErr(t, err)
 	if n := len(caller.User.Roles); n != 4 || caller.User.Roles[3].BranchID != b4 {

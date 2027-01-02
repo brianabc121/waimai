@@ -75,6 +75,7 @@ extend({
   'oa.f.stores': ['门店', 'Stores'],
   'oa.f.all': ['全部门店（以后新开的也算）', 'All stores (new ones too)'],
   'oa.f.stores_hint': ['只列出你是店主的门店', 'Only stores you own are listed'],
+  'oa.f.api_off': ['没打开“商家 API”的门店，密钥连不上：{stores}。在那家店的“进阶功能”里打开。', 'The key does not reach stores with their merchant API off: {stores}. Turn it on in that store’s Advanced features.'],
   'oa.f.perms': ['权限（和员工角色权限一样，只能勾你自己有的）', 'Permissions (the same as role permissions)'],
   'oa.f.perms_n': ['勾了 {n} 项', '{n} ticked'],
   'oa.f.readonly': ['只读（默认关）', 'Read-only (off by default)'],

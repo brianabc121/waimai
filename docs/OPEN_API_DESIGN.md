@@ -5,6 +5,7 @@
 > 还没做：沙箱站要照 [DEPLOY.md](DEPLOY.md) 第 27 节自己搭；平台推单（第 7 节）补齐“谁配送、平台改地址、平台改单改金额、换骑手”四批都已落实（“谁配送”PR #661；“平台改地址”PR #669；“换骑手补全”PR #674；“改单和补款”PR #677），见 [PLATFORM_ORDER_CHANGES_DESIGN.md](PLATFORM_ORDER_CHANGES_DESIGN.md)（方案 PR #654），第 16 节“平台改单这一版不做”由它接着做
 >
 > 后来改过：
+> - **商家 API 默认关着**（2027-01-02，PR #921，brian 定）：店主在后台“进阶功能 → 主要模块”打开“商家 API（开放接口）”后，这家店才有“开放接口”页、密钥才连得上；关着读写都回 403 `FEATURE_OFF`（`details.feature = "open_api"`），事件不发 Webhook，密钥留着。平台推单（第 7 节）不受影响。见 [MERCHANT_FEATURES_DESIGN.md](MERCHANT_FEATURES_DESIGN.md) 第 22.6 节
 > - 出发前核对订单号（2026-12-18）：门店开着这项时，`POST /orders/{order}/handoff` 交出外卖单要带 `check_digits`（袋子上小票的订单编号后 3 位）；错误码 `CHECK_REQUIRED`、`CHECK_DIGITS`、`CHECK_WRONG`（422）、`CHECK_WAIT`（429），不说是哪一单的袋子。见 [HANDOFF_CHECK_DESIGN.md](HANDOFF_CHECK_DESIGN.md)（PR #514）
 > - 代码审查 21f1e0c 第 3 批（2026-12-22，PR #613）：密钥查不了顾客余额和桌上客人的余额（403 `KEY_NOT_ALLOWED`）；设“全部门店”的人不再是任何一家店的店主以后，这把密钥或 Webhook 地址每位店主都看得到（标着“碰不到任何门店”），只能作废或删除；迁移 00344 把老密钥“按谁的店算”重填成最后一次改范围的人，见第 14.1 节“审查 21f1e0c 第 3 批”
 > - 代码审查 21f1e0c 第 4 批（2026-12-22，PR #615）：往 Webhook 地址和合作方回调发消息时，我们自己这边出的错（库慢、消息拼不出、请求被取消）不算地址的一次失败：被取消的原样放回，其余等一分钟再发，不记尝试、不动地址“出问题”的状态；只有密钥解不开才记一次失败。事件列表的 `since` 按 64 位整数认（原来超过 2^31 回 500）。见第 6.8 节
