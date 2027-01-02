@@ -989,7 +989,7 @@ func (a *App) Dispatch(ctx context.Context, branchID int64) (*DispatchBoard, err
 	}
 	err = a.DB.QueryRow(ctx, `SELECT br.trip_max_orders, feature_on(br.id, 'handoff_check'), br.fail_wait_minutes, br.fail_remind_minutes, br.swap_remind_minutes,
 			(SELECT count(*) FROM orders o WHERE o.branch_id = br.id AND o.acceptance_status = 'pending'
-				AND o.kind = 'goods' AND o.service_type <> 'dine_in' AND NOT `+runWaitingSQL+`)::int,
+				AND o.kind = 'goods' AND o.service_type <> 'dine_in' AND NOT `+unseenSQL+`)::int,
 			(SELECT count(*) FROM orders o WHERE o.branch_id = br.id AND `+deliveredWhere+`
 				AND o.completed_at >= (date_trunc('day', now() AT TIME ZONE br.timezone) AT TIME ZONE br.timezone))::int,
 			br.timezone

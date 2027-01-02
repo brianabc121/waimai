@@ -629,7 +629,7 @@ func (a *App) CloseAccount(ctx context.Context, customerID int64, confirm string
 					AND kind NOT IN ('tgc_paid', 'tgc_spent', 'tgc_out'))
 				OR EXISTS (SELECT 1 FROM tgc_refunds WHERE customer_id=$1 AND status = 'asked')
 				OR EXISTS (SELECT 1 FROM tgc_topups WHERE customer_id=$1 AND status = 'submitted'),
-				EXISTS (SELECT 1 FROM orders WHERE customer_id=$1 AND acceptance_status IN ('pending', 'accepted')
+				EXISTS (SELECT 1 FROM orders WHERE (customer_id=$1 OR payer_customer_id=$1) AND acceptance_status IN ('pending', 'accepted')
 					AND closed_at IS NULL AND completed_at IS NULL AND (created_at > now() - interval '30 days' OR starts_at > now()))`, customerID).Scan(&money, &orders); err != nil {
 			return err
 		}

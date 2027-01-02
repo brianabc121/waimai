@@ -1011,9 +1011,15 @@ func (a *App) Refund(ctx context.Context, orderID int64, in RefundInput, actor A
 			return err
 		}
 		q.CreditPaid = oc.CreditPaid
+		// what a friend paid is theirs to have back, never of the one who
+		// placed the order (docs/PAY_FOR_ME_DESIGN.md DF12)
+		payer, err := orderPayer(ctx, tx, o.ID)
+		if err != nil {
+			return err
+		}
 		// Only an order the customer placed themselves names whose balance
 		// it is; one the staff entered needs the customer's texted code.
-		q.CanCredit = oc.CreditCustomer != 0 || ((oc.Type == TypeMall || oc.Type == TypeWeb) && oc.CustomerID != 0)
+		q.CanCredit = oc.CreditCustomer != 0 || payer != 0 || ((oc.Type == TypeMall || oc.Type == TypeWeb) && oc.CustomerID != 0)
 		amount := q.Suggested
 		if in.Amount != nil && *in.Amount > 0 && *in.Amount <= q.Suggested {
 			amount = *in.Amount
@@ -1048,11 +1054,14 @@ func (a *App) Refund(ctx context.Context, orderID int64, in RefundInput, actor A
 		if in.ToCredit {
 			toCredit = amount
 		}
-		// whose balance: the one the order was paid from, or the customer who
-		// placed it, or the one whose texted code the staff entered
+		// whose balance: the one the order was paid from, or the friend who
+		// paid it, or the customer who placed it, or the one whose texted code
+		// the staff entered
 		creditCustomer := oc.CreditCustomer
 		if toCredit > 0 && creditCustomer == 0 {
 			switch {
+			case payer != 0:
+				creditCustomer = payer
 			case in.Verify != nil:
 				if creditCustomer, err = a.useCreditVerify(ctx, tx, o.ID, "refund", *in.Verify); err != nil {
 					return err

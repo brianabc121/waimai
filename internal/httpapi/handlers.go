@@ -951,6 +951,9 @@ func kitchenView(o *app.Order) *app.Order {
 	// the page of its customer's 商家拼单: what is left to transfer, their
 	// screenshot, the coupon it earned
 	o.RunPay, o.Run, o.Gift = nil, nil, nil
+	// who pays it is the till's (docs/PAY_FOR_ME_DESIGN.md DF3): the kitchen
+	// gets an order once it is accepted, and then nobody is waited for
+	o.AwaitingPayer = false
 	// of goods taken off the kitchen sees which, how many and why
 	for i := range o.Voids {
 		o.Voids[i].Amount, o.Voids[i].Before, o.Voids[i].After = 0, 0, 0

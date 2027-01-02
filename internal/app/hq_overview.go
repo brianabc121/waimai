@@ -293,7 +293,7 @@ func (a *App) hqStoreDays(ctx context.Context, stores []HQStore, period string, 
 			(SELECT count(*) FROM orders o WHERE o.branch_id = w.store AND o.close_reason = 'accept_timeout' AND `+inSpan("o.created_at")+`),
 			(SELECT count(*) FROM reviews r WHERE r.branch_id = w.store AND r.rating <= 2 AND `+inSpan("r.created_at")+`),
 			CASE WHEN $6 THEN (SELECT count(*) FROM orders o WHERE o.branch_id = w.store AND o.acceptance_status IN ('pending', 'accepted')
-				AND o.completed_at IS NULL AND o.closed_at IS NULL) ELSE 0 END
+				AND o.completed_at IS NULL AND o.closed_at IS NULL AND NOT o.awaiting_payer) ELSE 0 END
 		FROM `+storeSpans, append(spanArgs(whole), period == "today"),
 		func(x *counts) []any { return []any{&x.timeouts, &x.bad, &x.open} })
 	if err != nil {

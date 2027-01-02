@@ -296,6 +296,11 @@ type Order struct {
 	// (docs/MERCHANT_GROUP_ORDER_DESIGN.md SJ21); no amount reads them (SJ39)
 	GroupRunID int64 `json:"group_run_id,omitempty"`
 	RunNo      int   `json:"run_no,omitempty"`
+	// AwaitingPayer: a friend of the customer pays it first, and none did yet
+	// (docs/PAY_FOR_ME_DESIGN.md DF3): the store does not work on it.
+	// PayerCustomerID is the friend who paid it, 0 for nobody (DF12).
+	AwaitingPayer   bool  `json:"awaiting_payer,omitempty"`
+	PayerCustomerID int64 `json:"-"`
 	// RunMode: how its run is brought (drop, pickup, own): a run to one
 	// place goes out as one on the dispatch desk (SJ27)
 	RunMode string `json:"run_mode,omitempty"`
@@ -647,7 +652,7 @@ const orderCols = `o.id, o.merchant_id, o.branch_id, o.order_no, o.public_no, o.
 	COALESCE(o.group_cart_id, 0), CASE WHEN o.group_cart_id IS NULL THEN 0 ELSE GREATEST(1, (SELECT count(DISTINCT COALESCE(gi.added_by, gc.customer_id))
 		FROM order_items gi JOIN group_carts gc ON gc.id = o.group_cart_id WHERE gi.order_id = o.id AND gi.prep_status <> 'cancelled')) END,
 	COALESCE(o.group_run_id, 0), COALESCE(o.run_no, 0), COALESCE((SELECT gr.mode FROM group_runs gr WHERE gr.id = o.group_run_id), ''),
-	o.deleted_at, COALESCE((SELECT u.display_name FROM users u WHERE u.id = o.deleted_by), '')`
+	o.deleted_at, COALESCE((SELECT u.display_name FROM users u WHERE u.id = o.deleted_by), ''), o.awaiting_payer, COALESCE(o.payer_customer_id, 0)`
 
 func scanOrder(row interface{ Scan(...any) error }) (*Order, error) {
 	o := &Order{Items: []OrderItem{}, Discounts: []OrderDiscount{}, Voids: []OrderVoid{}, Refunds: []OrderRefund{}}
@@ -676,7 +681,7 @@ func scanOrder(row interface{ Scan(...any) error }) (*Order, error) {
 		&o.PackPaid, &o.PackPrincipalPaid, &o.PackDiscountPaid, &svc.Table, &svc.ClassID, &o.DetailsChangedAt, &o.CashTender, &o.TicketPrintedAt, &o.CustomerPhoneRaw, &o.ContactPin,
 		&o.FailFault, &o.RedeliverAskedAt, &o.FailKept, &o.CreditWanted, &o.CreditVerifyID,
 		&o.GroupCartID, &o.GroupPeople, &o.GroupRunID, &o.RunNo, &o.RunMode,
-		&o.DeletedAt, &o.DeletedBy)
+		&o.DeletedAt, &o.DeletedBy, &o.AwaitingPayer, &o.PayerCustomerID)
 	if err != nil {
 		return nil, err
 	}
@@ -990,6 +995,9 @@ type PlaceOrderInput struct {
 	// notes back, the rest into the balance); "" says nothing
 	// (docs/CHANGE_TO_BALANCE_DESIGN.md §4.3).
 	ChangeTo string `json:"change_to"`
+	// PayAsk: a friend pays the order first (docs/PAY_FOR_ME_DESIGN.md DF3):
+	// the store sees it once one did, and it is cancelled when none does in time
+	PayAsk *PayAskIn `json:"pay_ask,omitempty"`
 	// OwnSite: ordered on the store's own page, set by the server.
 	OwnSite bool `json:"-"`
 	// CameFrom is where the customer came from this visit (search, gbp,
@@ -1006,6 +1014,8 @@ type PlacedOrder struct {
 	OrderNo     string `json:"order_no"`
 	PublicNo    string `json:"public_no"`
 	AccessToken string `json:"access_token"`
+	// PayCode is the link a friend pays it by (PayAsk), /pay/<code>
+	PayCode string `json:"pay_code,omitempty"`
 }
 
 type placedRecord struct {
@@ -1033,7 +1043,8 @@ func (a *App) PlacedOrder(ctx context.Context, slug, phone, idemKey string) (*Pl
 		return nil, err
 	}
 	out.AccessToken = a.orderToken(nonce)
-	return &out, nil
+	out.PayCode, err = placedPayCode(ctx, a.DB, out.OrderID)
+	return &out, err
 }
 
 // PlaceOrder turns a confirmed quote into an order. phone comes from the
@@ -1082,7 +1093,8 @@ func (a *App) PlaceOrder(ctx context.Context, slug, phone, idemKey string, in Pl
 				return err
 			}
 			out.OrderID, out.AccessToken = rec.OrderID, a.orderToken(nonce)
-			return nil
+			out.PayCode, err = placedPayCode(ctx, tx, rec.OrderID)
+			return err
 		}
 
 		var payload []byte
@@ -1174,6 +1186,17 @@ func (a *App) PlaceOrder(ctx context.Context, slug, phone, idemKey string, in Pl
 			return err
 		}
 
+		// a friend pays it first: may they, and until when it waits (DF3)
+		var asker int64
+		var payUntil *time.Time
+		if in.PayAsk != nil {
+			var until time.Time
+			if asker, until, err = placePayAsk(ctx, tx, b, phone, &in, cur); err != nil {
+				return err
+			}
+			payUntil = &until
+		}
+
 		typ := TypeMall
 		if in.OwnSite || run != nil {
 			typ = TypeWeb
@@ -1222,11 +1245,11 @@ func (a *App) PlaceOrder(ctx context.Context, slug, phone, idemKey string, in Pl
 			service_charge, tax_amount, tax_inclusive, tax_rate_bp, discount, total, payment_method, accept_deadline,
 			promotion_id, promotion_name, promotion_name_en, scheduled_for, release_at, dest_lat, dest_lng,
 			zone_distance_m, address_id, contact_phone, contact_title, contact_wechat, contact_telegram,
-			contact_line, contact_whatsapp, customer_lang, brand_id, place_name, place_id)
+			contact_line, contact_whatsapp, customer_lang, brand_id, place_name, place_id, awaiting_payer)
 			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,
 				now() + make_interval(mins => $26), NULLIF($27, 0), $28, $29,
 				$30::timestamptz, $30::timestamptz - make_interval(mins => $31), $32, $33, $34, $35, $36, $37, $38, $39,
-				$40, $41, $42, NULLIF($43, 0), $44, $45)
+				$40, $41, $42, NULLIF($43, 0), $44, $45, $46)
 			RETURNING id, order_no`,
 			b.MerchantID, b.ID, publicNo, hashToken(token), nonce, cur.ServiceType, in.CustomerName,
 			phone, cur.ZoneID, cur.ZoneName, in.AddressLine, in.AddressUnit, in.AddressNote, in.Note, b.Currency,
@@ -1234,7 +1257,8 @@ func (a *App) PlaceOrder(ctx context.Context, slug, phone, idemKey string, in Pl
 			t.Discount, t.Total, payMethod, b.AcceptTimeoutMinutes, t.PromotionID, t.PromotionName,
 			t.PromotionNameEn, cur.ScheduledFor, b.PrepMinutes, destLat, destLng, cur.ZoneDistanceM,
 			addressID, contact.Phone, contact.Title, contact.Wechat, contact.Telegram,
-			contact.Line, contact.Whatsapp, langOrEmpty(cur.Input.Lang), cur.Input.BrandID, placeName, placeID).Scan(&orderID, &orderNo)
+			contact.Line, contact.Whatsapp, langOrEmpty(cur.Input.Lang), cur.Input.BrandID, placeName, placeID,
+			payUntil != nil).Scan(&orderID, &orderNo)
 		if err != nil {
 			return wrap("insert order", err)
 		}
@@ -1366,7 +1390,13 @@ func (a *App) PlaceOrder(ctx context.Context, slug, phone, idemKey string, in Pl
 		if err := idemSave(ctx, tx, scope, idemKey, placedRecord{OrderID: orderID}); err != nil {
 			return err
 		}
-		out = PlacedOrder{OrderID: orderID, OrderNo: orderNo, PublicNo: publicNo, AccessToken: token}
+		payCode := ""
+		if payUntil != nil {
+			if payCode, err = writePayAsk(ctx, tx, orderID, b.ID, asker, *in.PayAsk, payUntil); err != nil {
+				return err
+			}
+		}
+		out = PlacedOrder{OrderID: orderID, OrderNo: orderNo, PublicNo: publicNo, AccessToken: token, PayCode: payCode}
 		remember, rememberAt = append(lineNotes(cur.Input.Items), NoteEntry{Field: MemOrder, Text: in.Note}), b.ID
 		return notify(ctx, tx, Event{BranchID: b.ID, OrderID: orderID})
 	})
@@ -1403,6 +1433,10 @@ func (a *App) OrderByToken(ctx context.Context, token string) (*Order, error) {
 // closeOrder is shared by reject, cancel and timeout: it releases stock, marks
 // items and the delivery task cancelled and records the reason.
 func (a *App) closeOrder(ctx context.Context, tx pgx.Tx, o *lockedOrder, status, reason string, actor Actor) error {
+	// no friend is asked to pay it any more (docs/PAY_FOR_ME_DESIGN.md)
+	if err := payAskClosed(ctx, tx, o.ID, reason); err != nil {
+		return err
+	}
 	// an outside courier on the way with it that handed over the money as
 	// it left has it back (docs/DISPATCH_DESIGN.md §26): closed as an order
 	// not paid
@@ -1476,7 +1510,7 @@ func (a *App) closeOrder(ctx context.Context, tx pgx.Tx, o *lockedOrder, status,
 	if actor.Type == "staff" && actor.ID != 0 {
 		by = &actor.ID
 	}
-	if _, err := tx.Exec(ctx, `UPDATE orders SET acceptance_status=$2, close_reason=$3, closed_at=now(),
+	if _, err := tx.Exec(ctx, `UPDATE orders SET acceptance_status=$2, close_reason=$3, closed_at=now(), awaiting_payer=false,
 		version=version+1, manifest_version=manifest_version+1, updated_at=now() WHERE id=$1`,
 		o.ID, status, reason); err != nil {
 		return err
@@ -1522,6 +1556,10 @@ func (a *App) CustomerCancel(ctx context.Context, token string) (*Order, error) 
 		}
 		if o.Acceptance != "pending" {
 			return ErrInvalidState("the store already accepted this order, please contact the store")
+		}
+		// not while a friend is paying it: they may have sent the money
+		if err := payAskMayCancel(ctx, tx, id); err != nil {
+			return err
 		}
 		return a.closeOrder(ctx, tx, o, "cancelled", "customer_cancelled", Actor{Type: "customer"})
 	})
