@@ -733,9 +733,9 @@ func TestServiceDayAndBoard(t *testing.T) {
 	slots, err := a.BookingSlots(ctx, s.slug, app.SlotsInput{From: day, Days: 1,
 		Lines: []app.ServiceLineInput{{Guest: 1, ItemID: s.cut, StaffID: s.staff["Mia"]}}})
 	noErr(t, err)
-	for _, x := range slots[0].Times {
+	for _, x := range slots.Days[0].Times {
 		if x >= "11:20" && x < "13:00" || x >= "09:00" && x < "10:15" {
-			t.Fatalf("Mia offered at %s: %v", x, slots[0].Times)
+			t.Fatalf("Mia offered at %s: %v", x, slots.Days[0].Times)
 		}
 	}
 	// the customer's list: a service tab

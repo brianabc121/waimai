@@ -1,7 +1,7 @@
 // Run with: node --test tests/svclook.test.mjs
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { bareName, cardName, cardsOf, emptyPick, finds, itemTexts, lengthGroup, lensOf, linesText, metres, pickQuery, readLines, topCard, withLen } from '../src/views/service/svcLook.ts'
+import { bareName, cardName, cardsOf, dropPick, eachText, emptyPick, few, finds, itemTexts, lengthGroup, lensOf, linesText, metres, nextTimes, partsOf, pickOf, pickQuery, readEach, readLines, topCard, withLen } from '../src/views/service/svcLook.ts'
 
 const svc = (id, name, min, more = {}) => ({ id, name, name_en: '', price: id * 100, groups: [], sold: more.sold ?? 0, description: more.description ?? '',
   name_tr: more.tr, service: { dur_do: min, dur_wait: 0, dur_do2: 0, where: more.where, book_shape: more.shape, staff_need: more.need ?? 1 } })
@@ -82,16 +82,48 @@ test('search finds services by any of their names and what they say', () => {
 })
 
 test('what was picked goes to the booking page and back', () => {
-  const lines = [{ item_id: 12, option_ids: [33, 34] }, { item_id: 15, option_ids: [] }]
+  const lines = [{ guest: 1, item_id: 12, option_ids: [33, 34] }, { guest: 1, item_id: 15, option_ids: [] }]
   assert.equal(linesText(lines), '12:33.34,15:')
   assert.deepEqual(readLines('12:33.34,15:'), lines)
   // a plain list of ids says nothing of their choices
-  assert.deepEqual(readLines('7,x,,9'), [{ item_id: 7, option_ids: null }, { item_id: 9, option_ids: null }])
+  assert.deepEqual(readLines('7,x,,9'), [{ guest: 1, item_id: 7, option_ids: null }, { guest: 1, item_id: 9, option_ids: null }])
+  // the guests one after another, numbered without gaps
+  const two = [...lines, { guest: 2, item_id: 15, option_ids: [8] }]
+  assert.equal(linesText(two), '12:33.34,15:~15:8')
+  assert.deepEqual(readLines('12:33.34,15:~15:8'), two)
+  assert.deepEqual(readLines('~x~15:8'), [{ guest: 1, item_id: 15, option_ids: [8] }])
+  assert.equal(eachText([5, 0, 7]), '5~0~7')
+  assert.equal(eachText([0, undefined]), '')
+  assert.deepEqual(readEach('f~0~m'), ['f', '', 'm'])
   assert.deepEqual(pickQuery(emptyPick()), {})
   assert.deepEqual(pickQuery({ lines, staff: 4, day: '2027-01-02', time: '17:30' }), { s: '12:33.34,15:', staff: '4', day: '2027-01-02', t: '17:30' })
+  assert.equal(pickQuery({ lines, staff: 0, day: '', time: '' }, true).more, '1')
+  assert.equal(pickQuery(emptyPick(), true).more, undefined)
   // a time without its day says nothing
   assert.deepEqual(pickQuery({ lines: [], staff: 0, day: '', time: '17:30' }), {})
 })
 test('metres on the ground: Makati to BGC is about 2.6 km', () => {
   assert.equal(Math.round(metres({ lat: 14.5547, lng: 121.0244 }, { lat: 14.5507, lng: 121.0484 }) / 100), 26)
+})
+
+test('a store\'s pick is kept until it is booked', () => {
+  const p = pickOf('spa')
+  p.lines = [{ item_id: 1, option_ids: [] }]
+  assert.equal(pickOf('spa').lines.length, 1)
+  assert.equal(pickOf('salon').lines.length, 0)
+  dropPick('spa')
+  assert.equal(pickOf('spa').lines.length, 0)
+})
+test('a day\'s times by the part of the day', () => {
+  assert.deepEqual(partsOf(['00:30', '05:45', '06:00', '11:45', '12:00', '17:45', '18:00', '23:45']).map(p => [p.part, p.times.length]),
+    [['night', 2], ['am', 2], ['pm', 2], ['eve', 2]])
+  assert.deepEqual(partsOf(['10:00']).map(p => p.part), ['am'])
+  assert.deepEqual(partsOf([]), [])
+  assert.deepEqual([0, 1, 3, 4].map(few), [false, true, true, false])
+})
+test('each person\'s first time, by guest and person', () => {
+  const m = nextTimes([{ guest: 1, id: 0, next: '2027-01-02 17:15' }, { guest: 2, id: 7, next: '' }])
+  assert.equal(m.get('1.0'), '2027-01-02 17:15')
+  assert.equal(m.get('2.7'), '')
+  assert.equal(m.get('2.8'), undefined)
 })

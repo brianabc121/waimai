@@ -26,7 +26,7 @@ func TestBookingSoon(t *testing.T) {
 		days, err := testApp.BookingSlots(ctx, s.slug, app.SlotsInput{From: s.day(0).Format("2006-01-02"), Days: 7,
 			Lines: []app.ServiceLineInput{{Guest: 1, ItemID: item, StaffID: staff}}})
 		noErr(t, err)
-		return days
+		return days.Days
 	}
 	same := func(name string, got *app.BookingSoon, item int64) {
 		t.Helper()
@@ -152,4 +152,73 @@ func TestStoreBookingOffers(t *testing.T) {
 	if got := offers(); len(got) != 0 {
 		t.Fatalf("a paused offer is still named: %v", got)
 	}
+}
+
+// The booking page's people each say when they are free first
+// (docs/SERVICE_STORE_STYLE_DESIGN.md FD12): the same first time the page
+// shows once they are picked, for the services picked and what the other
+// guests asked for.
+func TestBookingPeople(t *testing.T) {
+	ctx := context.Background()
+	s := newHairShop(t)
+	tomorrow := s.day(1).Format("2006-01-02")
+	ask := func(people bool, lines ...app.ServiceLineInput) *app.Slots {
+		t.Helper()
+		out, err := testApp.BookingSlots(ctx, s.slug, app.SlotsInput{From: tomorrow, Days: 3, People: people, Lines: lines})
+		noErr(t, err)
+		return out
+	}
+	first := func(lines ...app.ServiceLineInput) string {
+		for _, d := range ask(false, lines...).Days {
+			if len(d.Times) > 0 {
+				return d.Day + " " + d.Times[0]
+			}
+		}
+		return ""
+	}
+	// Ken in from 10:00 to 12:00 tomorrow, Mia off: back the day after
+	off, morning := []app.Span{}, []app.Span{{600, 720}}
+	noErr(t, testApp.SetStaffDay(ctx, s.branchID, s.staff["Ken"], tomorrow, &morning, "", s.staff0()))
+	noErr(t, testApp.SetStaffDay(ctx, s.branchID, s.staff["Mia"], tomorrow, &off, "", s.staff0()))
+
+	ken, mia := s.staff["Ken"], s.staff["Mia"]
+	cut := app.ServiceLineInput{Guest: 1, ItemID: s.cut}
+	by := func(l app.ServiceLineInput, id int64) app.ServiceLineInput { l.StaffID = id; return l }
+	if out := ask(false, cut); out.People != nil {
+		t.Fatalf("nobody asked who is free: %+v", out.People)
+	}
+	check := func(name string, got []app.PersonSlot, want ...app.PersonSlot) {
+		t.Helper()
+		if len(got) != len(want) {
+			t.Fatalf("%s: %+v, want %+v", name, got, want)
+		}
+		for i := range want {
+			if got[i] != want[i] {
+				t.Fatalf("%s: %+v, want %+v", name, got[i], want[i])
+			}
+		}
+	}
+	later := s.day(2).Format("2006-01-02") + " 00:00"
+	// whoever is picked now, the answer is the same
+	for _, id := range []int64{0, mia} {
+		check("the cut", ask(true, by(cut, id)).People, app.PersonSlot{Guest: 1, ID: 0, Next: tomorrow + " 10:00"},
+			app.PersonSlot{Guest: 1, ID: ken, Next: tomorrow + " 10:00"}, app.PersonSlot{Guest: 1, ID: mia, Next: later})
+	}
+	if f := first(by(cut, mia)); f != later {
+		t.Fatalf("the page says Mia from %q", f)
+	}
+
+	// two guests at once take both of them, from the day Mia is back; one
+	// cannot have who the other asked for, and "anyone" leaves them alone
+	two := app.ServiceLineInput{Guest: 2, ItemID: s.cut, StaffID: ken}
+	check("two guests", ask(true, cut, two).People,
+		app.PersonSlot{Guest: 1, ID: 0, Next: later}, app.PersonSlot{Guest: 1, ID: ken}, app.PersonSlot{Guest: 1, ID: mia, Next: later},
+		app.PersonSlot{Guest: 2, ID: 0, Next: later}, app.PersonSlot{Guest: 2, ID: ken, Next: later}, app.PersonSlot{Guest: 2, ID: mia, Next: later})
+
+	// one who does only one of the two services: theirs is theirs, anyone does the other
+	s.cutIn.Service.StaffIDs = []int64{mia}
+	s.service(t, s.cut, s.cutIn)
+	scalp := app.ServiceLineInput{Guest: 1, ItemID: s.scalp}
+	check("the cut is Mia's", ask(true, cut, scalp).People, app.PersonSlot{Guest: 1, ID: 0, Next: first(cut, scalp)},
+		app.PersonSlot{Guest: 1, ID: ken, Next: first(cut, by(scalp, ken))}, app.PersonSlot{Guest: 1, ID: mia, Next: first(by(cut, mia), by(scalp, mia))})
 }

@@ -38,4 +38,14 @@ extend({
   'bk.s.est': ['预计 {amt}，到店付', 'About {amt}, paid at the store'], 'bk.s.est_home': ['预计 {amt}，做完付', 'About {amt}, paid when it is done'],
   'bk.s.side_empty': ['先在左边选项目，再选时间。', 'Pick a service on the left, then a time.'],
   'bk.s.side_note': ['选好时间后再算优惠，不合适随时能改。', 'Offers are worked out once you pick a time.'],
+  // choosing who and when, and confirming (the booking page, and the panel on a computer)
+  'bk.p.confirm': ['确认', 'Confirm'], 'bk.p.edit': ['改', 'Change'], 'bk.p.fold': ['收起', 'Close'], 'bk.p.optional': ['可以不填', 'optional'],
+  'bk.p.same': ['价钱都一样', 'Same price for everyone'], 'bk.p.none': ['近期约满', 'Fully booked'], 'bk.p.of': ['{name}的空档', 'When {name} is free'],
+  'bk.p.soonest': ['最早{when}', 'Earliest {when}'], 'bk.p.n': ['{n} 个', '{n} free'], 'bk.p.left': ['剩 {n} 个', '{n} left'], 'bk.p.still': ['还有 {n} 个', '{n} free'],
+  'bk.p.more_days': ['更多日期', 'More days'], 'bk.p.all_full': ['最近两周都约满了。', 'Fully booked for the next two weeks.'],
+  'bk.p.night': ['凌晨', 'After midnight'], 'bk.p.am': ['上午', 'Morning'], 'bk.p.pm': ['下午', 'Afternoon'], 'bk.p.eve': ['晚上', 'Evening'],
+  'bk.p.gone': ['{time} 没空了，请换一个时间。', '{time} is no longer free. Pick another time.'],
+  'bk.p.need': ['还差：{what}', 'Still needed: {what}'], 'bk.p.need_item': ['选一个项目', 'a service'], 'bk.p.need_time': ['选一个时间', 'a time'], 'bk.p.need_address': ['上门地址', 'the address'],
+  'bk.p.what': ['约了什么', 'Your booking'], 'bk.p.fill': ['填一下', 'Your details'], 'bk.p.name_need': ['写一个称呼，店里好叫你', 'Write a name the store can call you by'],
+  'bk.p.note_ph': ['比如：力道轻一点', 'e.g. a lighter touch'], 'bk.p.go': ['去确认', 'Review and book'], 'bk.p.home_fee': ['上门费看地址，下一步选。', 'The fee for coming depends on the address, chosen next.'],
 })

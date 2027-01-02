@@ -1,10 +1,10 @@
 // How a service store's pages write lengths, days and prices
 // (docs/SERVICE_STORE_STYLE_DESIGN.md FD3, FD4): the same words on the store
 // page, in the side panel and on the sheets.
-import { intlTag, money, t } from '../../i18n'
-import { addDays, presetOptions, serviceMinutes } from '../../service'
-import type { Item } from '../../types'
-import { withLen, type Len, type PickedLine } from './svcLook'
+import { intlTag, money, pick, t } from '../../i18n'
+import { addDays, doneAt, lineName, presetOptions, serviceMinutes, type StoreBooking } from '../../service'
+import type { Category, Item } from '../../types'
+import { cardsOf, withLen, type Len, type PickedLine, type SvcCard } from './svcLook'
 import './svcStrings'
 import './svcStrings2'
 import './homeStrings'
@@ -29,6 +29,11 @@ export function dayName(day: string, today: string, number = false): string {
 // "2027-01-02 17:15" as "今天 17:15"
 export const soonText = (at: string, today: string) => at ? `${dayName(at.slice(0, 10), today)} ${at.slice(11)}` : ''
 
+// "1月2日 周六"
+export const longDay = (day: string) => `${noon(day).toLocaleDateString(intlTag(), { timeZone: 'UTC', month: 'short', day: 'numeric' })} ${weekday(day)}`
+// a person's first time on their small card: "17:30" today, "明天 10:00"
+export const shortSoon = (at: string, today: string) => at.slice(0, 10) === today ? at.slice(11) : soonText(at, today)
+
 // what a service takes with the choices it starts with, or those picked
 export const minsOf = (it: Item, ids = presetOptions(it)) => serviceMinutes(it, ids)
 // a length of a card: the choices it starts with, and its minutes, without the add-ons picked on top
@@ -43,3 +48,21 @@ const grows = (it: Item) => !!it.service?.price_from || !!it.service?.level_pric
 export const priceText = (it: Item, cur: string, ids = presetOptions(it), more = false) => money(listed(it, ids), cur) + (more || grows(it) ? ' ' + t('bk.c.from') : '')
 
 export const lineOf = (it: Item, ids = presetOptions(it)): PickedLine => ({ item_id: it.id, option_ids: ids })
+
+// the services guests may book by the time there, a card each, by the store's categories
+export const cardsIn = (cats: Category[], home: boolean): { id: number; name: string; cards: SvcCard[] }[] => cats.map(c => ({ id: c.id, name: c.name_tr || c.name,
+  cards: cardsOf(c.items.filter(i => i.kind === 'service' && i.service?.online_bookable && !i.sold_out && i.service.book_shape !== 'class' && doneAt(i, home ? 'home' : 'visit')), lineName, i => minsOf(i)) })).filter(c => c.cards.length)
+
+// what to know before coming (or before they come): only what the store set
+export function knowOf(b: StoreBooking | null, home: boolean, cur: string): { k: string; v: string }[] {
+  if (!b) return []
+  const s = b.settings
+  const rooms = s.room_pick && !home ? b.room_kinds.map(k => pick(k.name, k.name_en) + (k.fee ? ` +${money(k.fee, cur)}` : '')) : []
+  return [
+    { k: 'bk.s.k_note', v: s.notice }, { k: 'bk.s.k_confirm', v: s.confirm ? t('bk.c.pending') : '' },
+    { k: 'bk.s.k_change', v: changeRule(s.change_min) },
+    { k: 'bk.s.k_pay', v: t(home ? 'hv.pay_after' : 'bk.c.pay_there') },
+    { k: 'bk.s.k_room', v: rooms.length ? t('bk.s.rooms', { names: rooms.join(pick('、', ', ')) }) : '' },
+  ].filter(x => x.v)
+}
+export const changeRule = (min: number) => t('bk.c.change_rule', { h: Math.round(min / 60 * 10) / 10 })

@@ -8,18 +8,19 @@
 // their timetable comes first.
 import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { get } from '../../api'
-import { intlTag, money, pick, t } from '../../i18n'
+import { intlTag, pick, t } from '../../i18n'
 import { dishPromoOf } from '../../dishPromo'
+import { useWide } from '../../grid'
 import { dishTag } from '../../offerText'
-import { doneAt, lineName, todayIn, type PublicStaff } from '../../service'
+import { todayIn, type PublicStaff } from '../../service'
 import type { ShellBooking } from '../../themes/sdk/shell'
 import type { Review, ReviewPage, Storefront } from '../../types'
 import ReviewStars from '../review/ReviewStars.vue'
 import PersonCard from './PersonCard.vue'
 import StoreClasses from './StoreClasses.vue'
 import SvcCardBox from './SvcCard.vue'
-import { cardsOf, finds, itemTexts, topCard, type PickedLine, type SvcCard } from './svcLook'
-import { minsOf, soonText } from './svcWords'
+import { finds, itemTexts, topCard, type PickedLine, type SvcCard } from './svcLook'
+import { cardsIn, knowOf, soonText } from './svcWords'
 
 // only those who open one download it
 const SvcSheet = defineAsyncComponent(() => import('./SvcSheet.vue'))
@@ -41,9 +42,7 @@ const home = computed(() => !!book.value && !book.value.settings.visit)
 // ---- the services, a card each ----
 const all = computed(() => props.store.categories.flatMap(c => c.items))
 const classes = computed(() => all.value.some(i => i.kind === 'service' && i.service?.book_shape === 'class'))
-const cats = computed(() => props.store.categories.map(c => ({ id: c.id, name: c.name_tr || c.name,
-  cards: cardsOf(c.items.filter(i => i.kind === 'service' && i.service?.online_bookable && !i.sold_out && i.service.book_shape !== 'class' && doneAt(i, home.value ? 'home' : 'visit')),
-    lineName, i => minsOf(i)) })).filter(c => c.cards.length))
+const cats = computed(() => cardsIn(props.store.categories, home.value))
 const cards = computed(() => cats.value.flatMap(c => c.cards))
 const cat = ref(0)
 watch(cats, l => { if (!l.some(c => c.id === cat.value)) cat.value = 0 })
@@ -70,6 +69,7 @@ function swap(from: number, to: PickedLine) { pk.lines = pk.lines.map(l => l.ite
 const cardOf = (id: number) => cards.value.find(c => c.items.some(i => i.id === id))
 
 // ---- a service's page, a person's page ----
+const wide = useWide()
 const openCard = ref<{ card: SvcCard; start: PickedLine } | null>(null), person = ref<PublicStaff | null>(null)
 const openLine = computed(() => openCard.value ? pk.lines.find(l => openCard.value!.card.items.some(i => i.id === l.item_id)) : undefined)
 function show(l: PickedLine) { const c = cardOf(l.item_id); if (c) openCard.value = { card: c, start: l } }
@@ -86,7 +86,8 @@ function goWith(at: { day: string; time: string }) {
   pk.staff = person.value?.id ?? 0
   if (at.day) { pk.day = at.day; pk.time = at.time }
   person.value = null
-  props.booking.go()
+  // on a computer the panel beside the services goes on from here (FD18)
+  if (!wide.value) props.booking.go()
 }
 
 // ---- the people ----
@@ -113,17 +114,7 @@ const photos = computed(() => props.store.media ?? [])
 const big = ref(-1)
 
 // ---- what to know before coming: only what the store set ----
-const know = computed(() => {
-  const s = book.value?.settings
-  if (!s) return []
-  const rooms = s.room_pick && !home.value ? book.value!.room_kinds.map(k => pick(k.name, k.name_en) + (k.fee ? ` +${money(k.fee, cur.value)}` : '')) : []
-  return [
-    { k: 'bk.s.k_note', v: s.notice }, { k: 'bk.s.k_confirm', v: s.confirm ? t('bk.c.pending') : '' },
-    { k: 'bk.s.k_change', v: t('bk.c.change_rule', { h: Math.round(s.change_min / 60 * 10) / 10 }) },
-    { k: 'bk.s.k_pay', v: t(home.value ? 'hv.pay_after' : 'bk.c.pay_there') },
-    { k: 'bk.s.k_room', v: rooms.length ? t('bk.s.rooms', { names: rooms.join(pick('、', ', ')) }) : '' },
-  ].filter(x => x.v)
-})
+const know = computed(() => knowOf(book.value, home.value, cur.value))
 </script>
 
 <template>

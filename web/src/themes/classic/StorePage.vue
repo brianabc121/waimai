@@ -504,7 +504,8 @@ const barOn = computed(() => !(tab.value === 'menu' && (onSvc.value || parcel.on
   .soonwrap { display: none; }
   .shop.svcs .shop-main { background: none; border: 0; }
   .shop.svcs .pre { background: none; }
-  .shop.svcs .sidecart { margin-top: -62px; max-height: calc(100vh - 24px - var(--hm-top, 0px)); overflow-y: auto; }
+  /* taller than the window it goes up with the page until its foot is in sight, and stays there */
+  .shop.svcs .sidecart { margin-top: -62px; top: min(12px + var(--hm-top, 0px), 100vh - 12px - var(--hm-side, 0px)); }
 }
 /* a forwarder (docs/PARCEL_DESIGN.md §23): its chips, customer service resting
    as a small line, its page on the beige; three numbers on a computer */
