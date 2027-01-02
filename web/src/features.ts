@@ -37,7 +37,7 @@ export const pagesOff = (k: string, path?: string) => anyShown(k, path) ? '' : k
 // featureOn itself); 会员充值 sells 充值送 and 次卡, 店铺余额 keeps the
 // balances of 充值送 and of refunds and change
 const PAGES: [string, string][] = [
-  ['/merchant/order/platform', 'platform'], ['/merchant/queue', 'queue'], ['/merchant/progress', 'kitchen_plus'],
+  ['/merchant/order/platform', 'platform'], ['/merchant/queue', 'queue'], ['/kitchen', 'kitchen'], ['/merchant/progress', 'kitchen_plus'],
   ['/merchant/voids', 'voids_log'], ['/merchant/stats', 'stats'],
   ['/merchant/dispatch', 'dispatch'], ['/merchant/rider-chats', 'rider_chat'], ['/merchant/addresses', 'delivery_stats'],
   ['/merchant/riders', 'riders'],

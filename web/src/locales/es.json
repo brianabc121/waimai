@@ -25729,5 +25729,12 @@
  "gjc.card":"Activar: {name}",
  "gjc.card_sub":"Estos {n} se activan juntos. Cada uno se puede desactivar por separado.",
  "gjc.first":"Primeros pasos ({name})",
- "gjc.skip":"{name} no se activó: {why}"
+ "gjc.skip":"{name} no se activó: {why}",
+ "gj.f.kitchen":"Cocina",
+ "gj.k.made":"Listo",
+ "gj.k.after_made":"Se puede asignar repartidor después de marcarlo «Listo»",
+ "gj.d.kitchen":"La pantalla de cocina: la cocina marca los platos listos y el empaquetado empaqueta, con puestos de cocina y empaquetado en el espacio de trabajo. Desactivada, basta con «Listo» en la página de pedidos para entregar un pedido.",
+ "gj.u.kitchen":"tiendas con la cocina separada del mostrador y muchos pedidos",
+ "gj.a.kitchen":"Una página «Cocina» en el menú; los pedidos se marcan listos en la pantalla de cocina en vez de en la página de pedidos; los platos para comer aquí se sirven cuando la cocina los marca listos.",
+ "gj.w.kitchen":"El personal de los puestos de cocina y empaquetado recibe sus comandas en el espacio de trabajo."
 }

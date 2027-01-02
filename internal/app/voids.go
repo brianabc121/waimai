@@ -435,6 +435,12 @@ func (a *App) voidLine(ctx context.Context, tx pgx.Tx, itemID int64, in VoidInpu
 		approvedBy = &actor.ApprovedBy
 	}
 	needsAck := wasted && needsPrep && (was == "preparing" || was == "ready")
+	// 厨房 off: no screen to see it on (GJ26)
+	if needsAck {
+		if err := tx.QueryRow(ctx, `SELECT feature_on($1, 'kitchen')`, o.BranchID).Scan(&needsAck); err != nil {
+			return nil, err
+		}
+	}
 	var voidID int64
 	if err := tx.QueryRow(ctx, `INSERT INTO order_voids (order_id, branch_id, batch_id, item_id, name, qty, amount, reason,
 		reason_kind, was_status, wasted, station_id, total_before, total_after, voided_by, approved_by, needs_ack)

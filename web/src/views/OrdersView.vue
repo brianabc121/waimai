@@ -652,6 +652,17 @@ const assignable = (o: Order) => can('order.handle') && o.service_type === 'deli
 // not one a courier is coming for (HAS_COURIER): said instead, as on the dispatch desk (review 1184f67 F17-14)
 const canAssign = (o: Order) => assignable(o) && !courierBooked(o.courier)
 const courierFirst = (o: Order) => assignable(o) && courierBooked(o.courier)
+// 做好了: a store with 厨房 off makes and packs on the order page
+// (docs/MERCHANT_FEATURES_DESIGN.md §22, GJ25); the kitchen screen otherwise
+const madeHere = (o: Order) => !featureOn('kitchen') && can('order.handle') && (o.kind ?? 'goods') === 'goods' && !o.deleted_at &&
+  ['delivery', 'pickup'].includes(o.service_type) && o.acceptance_status === 'accepted' && o.fulfillment_status === 'none' && o.packing_status !== 'packed'
+async function made(o: Order) {
+  error.value = ''
+  quickBusy.value = true
+  try { await post(`/merchant/orders/${o.id}/made`, { bags: 1 }) } catch (e) { error.value = (e as Error).message }
+  finally { quickBusy.value = false }
+  await refreshNow()
+}
 const notPackedYet = (o: Order) => can('order.handle') && o.service_type === 'delivery' && o.acceptance_status === 'accepted' && o.fulfillment_status === 'none'
 // the rider given it, before they collect it, can be taken off (§8)
 const canUnassign = (o: Order) => can('order.handle') && o.acceptance_status === 'accepted' && o.delivery?.status === 'assigned'
@@ -1698,12 +1709,12 @@ const guideCard = computed(() => {
               <button v-if="finishStep(selected) && can('order.handle')" type="button" class="btn link small" data-help="ord-finish" :disabled="quickBusy" data-testid="quick-finish" @click="finishOrder(selected)">{{ t('oq.finish') }}</button>
               <router-link data-help="ord-addon" v-if="canAdd(selected) && selected.addon?.open" class="btn link small" data-testid="addon-new" :to="{ path: '/merchant/order/delivery', query: { append: selected.id } }"
                 :title="t(selected.addon.repack ? 'ao.repack' : selected.platform?.pickup === 'rider' ? 'po.o.until_rider' : selected.service_type === 'pickup' ? 'ao.until_pickup' : 'ao.until_delivery')">{{ t('ao.btn') }}</router-link>
-              <span v-if="notPackedYet(selected)" class="detail-later" data-testid="assign-after-pack">{{ t('assign_rider') }}<small>{{ t('dsp.after_pack') }}</small></span>
+              <span v-if="notPackedYet(selected)" class="detail-later" data-testid="assign-after-pack">{{ t('assign_rider') }}<small>{{ t(featureOn('kitchen') ? 'dsp.after_pack' : 'gj.k.after_made') }}</small></span>
               <span v-if="courierFirst(selected)" class="detail-later" data-testid="assign-courier-first">{{ t('assign_rider') }}<small>{{ t('dsp.cr.not_pick') }}</small></span>
               <button v-if="canAssign(selected)" type="button" class="btn link small" data-help="ord-rider" data-testid="assign-rider" @click="assigning = selected.id">{{ t(selected.delivery ? 'oq.rider' : 'assign_rider') }}</button>
               <button v-if="canSwapRider(selected) && can('order.handle')" type="button" class="btn link small" data-help="ord-to-counter" :disabled="quickBusy" data-testid="to-counter" @click="backToCounter(selected)">{{ t('oq.to_counter') }}</button>
               <button v-if="canUnpack(selected) && can('order.handle')" type="button" class="btn link small" data-help="ord-to-pack" :disabled="quickBusy" data-testid="to-pack" @click="backToPacking(selected)">{{ t('oq.to_pack') }}</button>
-              <button v-if="canCook(selected) && can('order.handle')" type="button" class="btn link small" data-help="ord-to-cook" :disabled="quickBusy" data-testid="to-cook" @click="backToKitchen(selected)">{{ t('oq.to_cook') }}</button>
+              <button v-if="canCook(selected) && can('order.handle') && featureOn('kitchen')" type="button" class="btn link small" data-help="ord-to-cook" :disabled="quickBusy" data-testid="to-cook" @click="backToKitchen(selected)">{{ t('oq.to_cook') }}</button>
               <button v-if="canUnassign(selected)" class="btn link small" data-testid="order-unassign" @click="unassign(selected)">{{ t('dsp.unassign') }}</button>
               <button v-if="can('order.view')" type="button" class="btn link small" data-help="ord-log" data-testid="order-log-btn" @click="logFor = selected.id">{{ t('oe.l.order') }}</button>
               <button data-help="ord-pay" v-if="canRecordPay(selected)" type="button" class="btn link small" data-testid="pay-record" @click="recordPay(selected)">{{ t('ck.record_pay') }}</button>
@@ -1725,6 +1736,7 @@ const guideCard = computed(() => {
               <button class="btn primary small" data-help="ord-accept" data-testid="order-accept" @click="act(selected, 'accept')">{{ t('accept') }}</button>
             </template>
             <template v-else-if="selected.acceptance_status === 'accepted'">
+              <button v-if="madeHere(selected)" class="btn primary small" data-help="ord-made" data-testid="order-made" :disabled="quickBusy" @click="made(selected)">{{ t('gj.k.made') }}</button>
               <button v-if="selected.fulfillment_status === 'awaiting_handoff' && selected.delivery" class="btn primary small" data-help="ord-verify" data-testid="handoff-rider" @click="handRider(selected)">{{ t(verifies(selected) ? 'vf.for_rider' : 'handoff_rider') }}</button>
               <span v-if="selected.fulfillment_status === 'awaiting_pickup' && selected.platform?.pickup === 'rider' && riderNow(selected)" class="small hand-to"
                 data-testid="hand-to">{{ t('oa.p.o.hand_to', { name: riderNow(selected) }) }}<template v-if="riderWasName(selected)"> · <b style="color:var(--bad)"

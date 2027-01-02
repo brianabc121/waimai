@@ -309,7 +309,8 @@ export type Identity = 'store' | 'rider'
 export function identities(): Identity[] {
   const posts = currentRole()?.posts ?? []
   const out: Identity[] = []
-  if (posts.some(p => p.kind === 'station' || p.kind === 'packing')) out.push('store')
+  // the kitchen and the packing counter are 厨房's (docs/MERCHANT_FEATURES_DESIGN.md §22)
+  if (!currentRole()?.features?.off.includes('kitchen') && posts.some(p => p.kind === 'station' || p.kind === 'packing')) out.push('store')
   if (posts.some(p => p.kind === 'rider')) out.push('rider')
   return out
 }

@@ -3,6 +3,7 @@
 // rush, void with a tapped reason), and taking payment with tapped amounts
 // (docs/DINE_IN_ORDER_DESIGN.md §8, §9).
 import { seqText } from '../../seq'
+import { featureOn } from '../../features'
 import { useNow } from '../../now'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ApiError, get, post } from '../../api'
@@ -82,7 +83,10 @@ function voided(b: Bill) { voiding.value = null; sel.value = null; own(b); emit(
 const paying = ref(props.payFirst || !props.phone)
 const o = computed(() => props.bill.order)
 const live = computed(() => o.value.items.filter(i => i.prep_status !== 'cancelled'))
-const cooking = computed(() => live.value.filter(i => i.prep_status === 'pending' || i.prep_status === 'preparing').length)
+// 厨房 off: nobody marks the dishes, a dish is served from here and what
+// was sent is made by the time the table pays (§22, GJ26)
+const kitchen = featureOn('kitchen')
+const cooking = computed(() => kitchen ? live.value.filter(i => i.prep_status === 'pending' || i.prep_status === 'preparing').length : 0)
 // how the guests pay: cash, card or an online method the store takes (§6.1)
 const payOpts = ref<PayOptions | null>(null)
 onMounted(async () => {
@@ -282,9 +286,9 @@ const done = ref(false)
               <span class="p">{{ m(it.line_total) }}</span>
             </button>
             <div v-if="sel === it.id" class="acts">
-              <button class="dd-ch" :disabled="it.prep_status !== 'ready' || !!it.served_at" data-testid="dd-serve" @click="act(it, 'serve')">{{ t('dd.serve') }}</button>
+              <button class="dd-ch" :disabled="(kitchen && it.prep_status !== 'ready') || !!it.served_at" data-testid="dd-serve" @click="act(it, 'serve')">{{ t('dd.serve') }}</button>
               <button class="dd-ch" data-testid="dd-again" @click="again(it)">{{ t('dd.again') }}</button>
-              <button data-help="dd-rush" class="dd-ch" :disabled="!(it.prep_status === 'pending' || it.prep_status === 'preparing')" data-testid="dd-rush" @click="act(it, 'rush')">{{ it.rush_at ? t('dd.rushed') : t('dd.rush') }}</button>
+              <button v-if="kitchen" data-help="dd-rush" class="dd-ch" :disabled="!(it.prep_status === 'pending' || it.prep_status === 'preparing')" data-testid="dd-rush" @click="act(it, 'rush')">{{ it.rush_at ? t('dd.rushed') : t('dd.rush') }}</button>
               <button data-help="dd-void" class="dd-ch red" data-testid="dd-void" @click="startVoid(it)">{{ t('dd.void') }}</button>
             </div>
           </template>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { featureOn } from '../features'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ApiError, del, get, patch, post, put } from '../api'
 import { brandsHere, multiBrand } from '../brands'
@@ -239,7 +240,7 @@ const resetPw = () => act(() => post(`/merchant/branches/${bid}/staff/${f.id}/pa
         <div class="ox-rail-list chips">
           <button class="ox-cat" :class="{ on: filter === 'all' }" @click="filter = 'all'"><span class="nm">{{ t('st.all') }}</span><span class="n">{{ counts.all }}</span></button>
           <button v-for="s in stations" :key="s.id" class="ox-cat" :class="{ on: filter === s.id }" @click="filter = s.id"><span class="nm">{{ pick(s.name, s.name_en) }}</span><span class="n">{{ stationCount(s.id) }}</span></button>
-          <button class="ox-cat" :class="{ on: filter === 'packing' }" @click="filter = 'packing'"><span class="nm">{{ t('wk.packing') }}</span><span class="n">{{ counts.packing }}</span></button>
+          <button v-if="featureOn('kitchen') || counts.packing" class="ox-cat" :class="{ on: filter === 'packing' }" @click="filter = 'packing'"><span class="nm">{{ t('wk.packing') }}</span><span class="n">{{ counts.packing }}</span></button>
           <button class="ox-cat" :class="{ on: filter === 'rider' }" data-testid="filter-rider" @click="filter = 'rider'"><span class="nm">{{ t('rider') }}</span><span class="n">{{ counts.rider }}</span></button>
           <button v-for="c in customs" :key="'c' + c.id" class="ox-cat" :class="{ on: filter === 'custom:' + c.id }" :data-custom="c.name" @click="filter = 'custom:' + c.id"><span class="nm">{{ c.name }}</span><span class="n">{{ customCount(c.id) }}</span></button>
           <button class="ox-cat" :class="{ on: filter === 'office' }" @click="filter = 'office'"><span class="nm">{{ t('st.backoffice') }}</span><span class="n">{{ counts.office }}</span></button>
@@ -304,7 +305,8 @@ const resetPw = () => act(() => post(`/merchant/branches/${bid}/staff/${f.id}/pa
           <button type="button" class="btn primary" :disabled="f.newPw.length < 8 || (self && !f.curPw) || f.busy" data-testid="staff-pw-save" @click="resetPw">{{ t('st.confirm') }}</button>
         </div>
 
-        <div class="grp">
+        <!-- the kitchen's posts are 厨房's (§22); one already held stays to be taken off -->
+        <div v-if="featureOn('kitchen') || f.stations.length || f.packing" class="grp" data-testid="kitchen-posts">
           <div class="gh"><b>{{ t('st.store_posts') }}</b> <span class="muted small">{{ t('st.store_posts_hint') }}</span></div>
           <div class="muted small">{{ t('st.stations') }}</div>
           <div class="opts">

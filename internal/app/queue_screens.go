@@ -554,10 +554,19 @@ func (a *App) HandOverPickup(ctx context.Context, branchID, orderID int64, actor
 	if o.BranchID != branchID {
 		return ErrNotFound
 	}
+	var kitchen bool
+	if err := a.DB.QueryRow(ctx, `SELECT feature_on($1, 'kitchen')`, branchID).Scan(&kitchen); err != nil {
+		return err
+	}
 	switch o.ServiceType {
 	case "pickup":
 		if o.PackingStatus == "ready_to_pack" {
 			if _, err := a.Pack(ctx, orderID, 1, o.ManifestVersion, actor); err != nil {
+				return err
+			}
+		} else if o.PackingStatus == "waiting_items" && !kitchen {
+			// 厨房 off: 做好了 with it (GJ25)
+			if _, err := a.MadeHere(ctx, orderID, 1, actor); err != nil {
 				return err
 			}
 		}
@@ -568,6 +577,13 @@ func (a *App) HandOverPickup(ctx context.Context, branchID, orderID int64, actor
 			lo, err := lockOrder(ctx, tx, orderID)
 			if err != nil {
 				return err
+			}
+			// 厨房 off: what was sent is made as it is served (GJ26)
+			if !kitchen {
+				if _, err := tx.Exec(ctx, `UPDATE order_items SET prep_status='ready', ready_at=now()
+					WHERE order_id=$1 AND prep_status IN ('pending','preparing')`, lo.ID); err != nil {
+					return err
+				}
 			}
 			tag, err := tx.Exec(ctx, `UPDATE order_items SET served_at = now()
 				WHERE order_id=$1 AND prep_status='ready' AND served_at IS NULL`, lo.ID)

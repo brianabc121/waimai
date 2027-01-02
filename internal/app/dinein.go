@@ -671,6 +671,13 @@ func (a *App) AddBatch(ctx context.Context, sessionID int64, source, idemKey str
 			WHERE oi.batch_id=$1 AND oi.needs_prep AND m.id = oi.item_id`, batchID); err != nil {
 			return err
 		}
+		// 厨房 off: nobody marks a dish on a screen, so what is sent to the
+		// kitchen is being made (GJ26): served from the table, voided as a
+		// dish already started
+		if _, err := tx.Exec(ctx, `UPDATE order_items SET prep_status='preparing', prep_started_at=now()
+			WHERE batch_id=$1 AND needs_prep AND prep_status='pending' AND NOT feature_on($2, 'kitchen')`, batchID, b.ID); err != nil {
+			return err
+		}
 		if err := moneyEvent(ctx, tx, "table", batchID, actor); err != nil {
 			return err
 		}
@@ -750,8 +757,24 @@ func (a *App) ServeItem(ctx context.Context, itemID int64, actor Actor) (*Bill, 
 		if s.Status != "open" {
 			return ErrSessionClosed
 		}
-		if status != "ready" {
+		// 厨房 off: a dish being made is served from the table, made as it
+		// goes (GJ26)
+		var kitchen bool
+		if err := tx.QueryRow(ctx, `SELECT feature_on($1, 'kitchen')`, o.BranchID).Scan(&kitchen); err != nil {
+			return err
+		}
+		if status != "ready" && (kitchen || (status != "pending" && status != "preparing")) {
 			return ErrInvalidState("only a dish that is ready can be served")
+		}
+		if status != "ready" {
+			var who *int64
+			if actor.ID != 0 {
+				who = &actor.ID
+			}
+			if _, err := tx.Exec(ctx, `UPDATE order_items SET prep_status='ready', ready_at=now(), ready_by=$2 WHERE id=$1`,
+				itemID, who); err != nil {
+				return err
+			}
 		}
 		if _, err := tx.Exec(ctx, `UPDATE order_items SET served_at = now() WHERE id=$1`, itemID); err != nil {
 			return err
@@ -813,6 +836,12 @@ func (a *App) CloseTable(ctx context.Context, sessionID int64, in CloseInput, ac
 			return ErrVersion
 		}
 		if err := moneyEvent(ctx, tx, "close", 0, actor); err != nil {
+			return err
+		}
+		// 厨房 off: nobody marks the dishes; what was sent is made by the
+		// time the table pays (GJ26)
+		if _, err := tx.Exec(ctx, `UPDATE order_items SET prep_status='ready', ready_at=now()
+			WHERE order_id=$1 AND prep_status IN ('pending','preparing') AND NOT feature_on($2, 'kitchen')`, o.ID, s.BranchID); err != nil {
 			return err
 		}
 		var cooking int

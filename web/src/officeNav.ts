@@ -89,6 +89,9 @@ extend({
   'gj.page_ask': ['请店主在 进阶功能 里打开。', 'Ask the owner to turn it on in Advanced features.'],
   'gj.moved': ['在进阶功能里开关', 'Switched in Advanced features'],
   'gj.is_on': ['已打开', 'on'], 'gj.is_off': ['没打开', 'off'],
+  // 厨房 off: the order page makes and packs (§22)
+  'gj.k.made': ['做好了', 'Mark ready'],
+  'gj.k.after_made': ['点“做好了”以后才能派骑手', 'A rider can be assigned once it is marked ready'],
   // the opening guide (GJ14)
   'gj.guide.look': ['看看进阶功能', 'Look at the advanced features'],
   'gj.guide.on': ['打开并去设置', 'Turn on and set up'],
@@ -96,6 +99,7 @@ extend({
   'gj.guide.later': ['生意稳定后，可以在进阶功能里打开配送调度、库存、培训手册……', 'Once business is steady, you can turn on dispatch, stock, training and more in Advanced features.'],
   'gj.f.platform': ['外卖平台录单', 'Delivery app orders'],
   'gj.f.queue': ['排队叫号', 'Queue'],
+  'gj.f.kitchen': ['厨房', 'Kitchen'],
   'gj.f.kitchen_plus': ['后厨分工', 'Kitchen stations'],
   'gj.f.scheduled': ['预约单', 'Orders for later'],
   'gj.f.baskets': ['分购物篮下单', 'Order in baskets'],
