@@ -35,7 +35,8 @@ export interface MallStore {
   ad?: { token: string; kind?: 'nearby' | 'search' | 'services'; term?: string }
 }
 export interface RegionRef { country_code: string; country?: string; province?: string; city: string; district: string }
-export interface MallList { region: RegionRef | null; stores: MallStore[]; frequent: string[] }
+// services: how many stores of 到店服务 a search finds (/services)
+export interface MallList { region: RegionRef | null; stores: MallStore[]; frequent: string[]; services?: number }
 export interface MallCountry { country_code: string; country: string; stores: number
   cities: { province: string; city: string; stores: number; districts: { district: string; stores: number }[] }[] }
 
@@ -181,6 +182,7 @@ export const mallName = (h: MallHome | null) => h?.name || t('ml.brand')
 extend({
   'ml.brand': ['外卖商城', 'Food Market'], 'ml.search_ph': ['搜索店铺或商品', 'Search stores or items'], 'ml.search': ['搜索', 'Search'],
   'ml.messages': ['消息', 'Messages'], 'ml.locating': ['正在定位…', 'Finding you…'], 'ml.choose_loc': ['选择位置', 'Choose a place'],
+  'bk.ms.title': ['到店服务', 'Services nearby'], 'ml.svc_found': ['到店服务里有 {n} 家店搜到“{q}”', '{n} under Services nearby match "{q}"'],
   'ml.here': ['当前位置', 'Current location'], 'ml.all': ['全部', 'All'],
   'ml.frequent': ['常点的店', 'Your stores'], 'ml.nearby': ['附近的店', 'Stores near you'], 'ml.nearby_n': ['{n} 家可配送', '{n} deliver here'],
   'ml.no_delivery': ['暂不配送', 'No delivery'], 'ml.pickup_ok': ['自取', 'Pickup'],

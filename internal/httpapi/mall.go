@@ -84,6 +84,10 @@ func (s *Server) mallStores(c *gin.Context) {
 		q.CustomerID = cu.ID
 	}
 	l, err := s.App.MallStores(c, q)
+	if err == nil && q.Q != "" {
+		// the stores that take bookings are a list of their own (/services)
+		l.Services, err = s.App.MallServiceCount(c, app.MallServiceQuery{At: q.At, CountryCode: q.CountryCode, City: q.City, Q: q.Q, Lang: q.Lang})
+	}
 	reply(c, l, err)
 }
 

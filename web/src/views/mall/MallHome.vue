@@ -6,35 +6,29 @@
 // delivers there, with its fee, minimum and time, or it does not.
 import { storePath } from '../../site'
 import { pageTitle } from '../../seo'
-import LangButton from '../LangButton.vue'
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
-import { customer, loginRoute } from '../../customer'
-import { imPop, openMessages } from '../../imPop'
+import { useRoute, useRouter } from 'vue-router'
 import { locale, setLocale, t, sn } from '../../i18n'
-import { bannerSub, bannerTitle, catName, mall, mallHome, mallName, mallStores, regionName, shortPlace, start, type MallBanner, type MallHome, type MallList, type MallStore } from '../../mall'
+import { bannerSub, bannerTitle, catName, mall, mallHome, mallName, mallStores, regionName, start, type MallBanner, type MallHome, type MallList, type MallStore } from '../../mall'
 import CustomerTabs from '../me/CustomerTabs.vue'
-import { displayName, loadProfile, me } from '../me/me'
+import { loadProfile } from '../me/me'
 import MallLocation from './MallLocation.vue'
+import MallTop from './MallTop.vue'
 import StoreCard from './StoreCard.vue'
 import CityLinks from './CityLinks.vue'
-import MallServices from './MallServices.vue'
-import '../service/svcStrings2'
 import '../parcel/parcelBrief'
 // 今日要闻 (docs/NEWS_DESIGN.md §5.1), loaded apart so the news texts stay out of the home's bundle
 const NewsToday = defineAsyncComponent(() => import('../news/NewsToday.vue'))
 // 今日汇率 (docs/EXCHANGE_RATE_DESIGN.md HL44), loaded apart the same way
 const RateStrip = defineAsyncComponent(() => import('../rates/RateStrip.vue'))
 
-const router = useRouter()
+const route = useRoute(), router = useRouter()
 const home = ref<MallHome | null>(null)
 const list = ref<MallList | null>(null)
 const loading = ref(false), failed = ref(false)
-const ask = reactive({ category: '', q: '', sort: '', filters: [] as string[] })
-const typed = ref('')
-// "到店服务": stores that take bookings, listed on their own (docs/BOOKING_DESIGN.md §13)
-const svcMode = ref(false)
-watch(() => [ask.category, ask.q], () => { if (ask.category || ask.q) svcMode.value = false })
+// 到店服务 (/services) leads here with what was searched or a kind of store
+const asked = (k: string) => typeof route.query[k] === 'string' ? route.query[k] as string : ''
+const ask = reactive({ category: asked('category'), q: asked('q').trim(), sort: '', filters: [] as string[] })
 const showLoc = ref<false | 'list' | 'cities'>(false)
 const showFilter = ref(false)
 
@@ -45,7 +39,6 @@ const place = computed(() => {
   if (!l) return mall.locating ? t('ml.locating') : t('ml.choose_loc')
   return l.name || regionName(list.value?.region) || t('ml.here')
 })
-const placeShort = computed(() => shortPlace(place.value))
 const categories = computed(() => home.value?.categories ?? [])
 const banners = computed(() => home.value?.banners ?? [])
 const stores = computed(() => list.value?.stores ?? [])
@@ -86,16 +79,9 @@ watch(byRegion, on => {
 // Nobody could say where the customer is: ask them.
 watch(() => mall.denied, d => { if (d && !loc.value) showLoc.value = 'list' })
 
-function search() { ask.q = typed.value.trim(); window.scrollTo({ top: 0 }) }
-function clearSearch() { typed.value = ''; ask.q = '' }
-function clearAll() { clearSearch(); ask.category = ''; ask.filters = [] }
+function search(q: string) { ask.q = q; window.scrollTo({ top: 0 }) }
+function clearAll() { ask.q = ''; ask.category = ''; ask.filters = [] }
 function toggle(f: string) { ask.filters = ask.filters.includes(f) ? ask.filters.filter(x => x !== f) : [...ask.filters, f] }
-// on a computer the messages open in a window over the mall (imPop.ts)
-function messages(e: MouseEvent) {
-  if (openMessages(e, customer.verified || !!me.profile)) return
-  void router.push(customer.verified ? '/messages' : loginRoute('/messages'))
-}
-
 // ---- banners ----
 // They play by themselves every five seconds and can be swiped left and right
 // (or dragged with a mouse). While a finger or the pointer is on them they hold
@@ -176,42 +162,13 @@ onBeforeUnmount(() => clearInterval(timer))
 
 <template>
   <div class="mall warm" :class="{ searching: !!ask.q }" data-testid="mall">
-    <header class="mtop">
-      <div class="mtop-in">
-        <a class="brand" href="/" @click.prevent="clearAll">{{ mallName(home) }}</a>
-        <button class="loc" data-testid="mall-loc" @click="showLoc = 'list'">
-          <svg class="pin" viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M12 21.500s7-6.2 7-11.500a7 7 0 1 0-14 0c0 5.3 7 11.5 7 11.500z" /><circle cx="12" cy="10" r="2.6" /></svg>
-          <span class="where" :title="place"><small>{{ t('ml.deliver_to') }}</small><b>{{ placeShort }}</b></span>
-          <svg class="chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6" /></svg>
-        </button>
-        <form class="msearch" role="search" @submit.prevent="search">
-          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5" /><path d="m15.5 15.5 5 5" /></svg>
-          <input v-model="typed" type="search" enterkeyhint="search" :placeholder="t('ml.search_ph')" :aria-label="t('ml.search_ph')" data-testid="mall-search" />
-          <button v-if="ask.q" type="button" class="clear" :aria-label="t('close')" data-testid="mall-search-clear" @click="clearSearch">✕</button>
-          <button v-else type="submit" class="go">{{ t('ml.search') }}</button>
-        </form>
-        <nav class="mlinks">
-          <router-link to="/me/favorites" class="txt wide" :title="t('ml.favorites')">{{ t('ml.favorites') }}</router-link>
-          <router-link to="/plaza" class="txt" :title="t('me.plaza')" data-testid="mall-plaza">{{ t('me.plaza') }}</router-link>
-          <router-link to="/orders" class="txt" :title="t('ml.orders')">{{ t('ml.orders') }}</router-link>
-          <LangButton class="mlang" />
-          <button class="msg" :class="{ on: imPop.open }" :aria-label="t('ml.messages')" :aria-expanded="imPop.ever ? imPop.open : undefined" data-im-pop-btn data-testid="mall-messages" @click="messages">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4.500c4.7 0 8.5 3.1 8.5 7s-3.8 7-8.5 7c-1 0-2-.150-2.9-.400L5 20l.9-3.300C4.4 15.4 3.5 13.6 3.5 11.500c0-3.9 3.8-7 8.5-7z" /><path d="M8.5 11.500h.01M12 11.500h.01M15.5 11.500h.01" /></svg>
-            <i v-if="me.profile && me.profile.unread + me.profile.chat_unread" data-testid="mall-unread">{{ me.profile.unread + me.profile.chat_unread > 99 ? '99+' : me.profile.unread + me.profile.chat_unread }}</i>
-          </button>
-          <router-link to="/me" class="avatar" :aria-label="t('me.me')">
-            <template v-if="me.profile">{{ displayName(me.profile).slice(0, 1) }}</template>
-            <svg v-else viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="8.5" r="3.8" /><path d="M4.5 20c1.2-3.6 4-5.4 7.5-5.400s6.3 1.8 7.5 5.4" /></svg>
-          </router-link>
-        </nav>
-      </div>
-    </header>
+    <MallTop :name="mallName(home)" :place="place" :q="ask.q" @search="search" @loc="showLoc = 'list'" @brand="clearAll" />
 
     <div class="mbody">
       <aside class="mside">
-        <button :class="{ on: !ask.category && !svcMode }" @click="ask.category = ''; svcMode = false"><span>🍽️</span>{{ t('ml.all') }}</button>
+        <button :class="{ on: !ask.category }" @click="ask.category = ''"><span>🍽️</span>{{ t('ml.all') }}</button>
         <button v-for="c in categories" :key="c.id" :class="{ on: ask.category === c.code }" @click="ask.category = c.code"><span>{{ c.icon }}</span>{{ catName(c) }}</button>
-        <button :class="{ on: svcMode }" @click="ask.category = ''; svcMode = true"><span>💆</span>{{ t('bk.ms.title') }}</button>
+        <button data-testid="mall-side-services" @click="router.push('/services')"><span>💆</span>{{ t('bk.ms.title') }}</button>
         <button data-testid="mall-side-ship" @click="router.push('/ship')"><span>📦</span>{{ t('jy.sh.entry') }}</button>
         <hr />
         <label v-for="f in filters" :key="f" class="check"><input type="checkbox" :checked="ask.filters.includes(f)" @change="toggle(f)" />{{ t('ml.f_' + f) }}</label>
@@ -238,10 +195,10 @@ onBeforeUnmount(() => clearInterval(timer))
           <RateStrip v-if="!narrowed" />
 
           <div v-if="categories.length" class="cats" data-testid="mall-categories">
-            <button :class="{ on: !ask.category && !svcMode }" @click="ask.category = ''; svcMode = false"><span>🍽️</span>{{ t('ml.all') }}</button>
-            <button v-for="c in categories" :key="c.id" :class="{ on: ask.category === c.code }" :data-code="c.code" @click="ask.category = c.code"><span>{{ c.icon }}</span>{{ catName(c) }}</button>
-            <button :class="{ on: svcMode }" data-code="_services" data-testid="mall-cat-services" @click="ask.category = ''; svcMode = true"><span>💆</span>{{ t('bk.ms.title') }}</button>
-            <button data-code="_ship" data-testid="mall-cat-ship" @click="router.push('/ship')"><span>📦</span>{{ t('jy.sh.entry') }}</button>
+            <button :class="{ on: !ask.category }" @click="ask.category = ''"><span>🍽️</span><em data-fit>{{ t('ml.all') }}</em></button>
+            <button v-for="c in categories" :key="c.id" :class="{ on: ask.category === c.code }" :data-code="c.code" @click="ask.category = c.code"><span>{{ c.icon }}</span><em data-fit>{{ catName(c) }}</em></button>
+            <button data-code="_services" data-testid="mall-cat-services" @click="router.push('/services')"><span>💆</span><em data-fit>{{ t('bk.ms.title') }}</em></button>
+            <button data-code="_ship" data-testid="mall-cat-ship" @click="router.push('/ship')"><span>📦</span><em data-fit>{{ t('jy.sh.entry') }}</em></button>
           </div>
 
           <section v-if="frequent.length && !narrowed" class="freq" data-testid="mall-frequent">
@@ -269,10 +226,6 @@ onBeforeUnmount(() => clearInterval(timer))
           </template>
         </div>
 
-        <template v-else-if="svcMode">
-          <div class="listhead"><h2 class="near">{{ t('bk.ms.title') }} <small>{{ t('bk.ms.sub') }}</small></h2></div>
-          <MallServices :loc="loc" />
-        </template>
         <template v-else>
           <p v-if="byRegion" class="regnote" data-testid="mall-region-note">{{ t('ml.region_note') }}</p>
           <div class="listhead">
@@ -291,6 +244,8 @@ onBeforeUnmount(() => clearInterval(timer))
             </div>
           </div>
 
+          <router-link v-if="ask.q && list?.services" class="svcline" :to="{ path: '/services', query: { q: ask.q } }" data-testid="mall-svc-found">
+            <span>💆</span><b>{{ t('ml.svc_found', { n: list.services, q: ask.q }) }}</b><i aria-hidden="true">›</i></router-link>
           <p v-if="failed" class="state small">{{ t('ml.load_failed') }} <button class="btn link" @click="load">{{ t('retry') }}</button></p>
           <div v-else-if="!list" class="grid"><div v-for="i in 3" :key="i" class="skel"></div></div>
           <template v-else>
@@ -335,29 +290,6 @@ onBeforeUnmount(() => clearInterval(timer))
 
 <style scoped>
 .mall { min-height: 100vh; padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 16px); }
-.mtop { position: relative; z-index: 20; background: var(--red-bg); color: #fff; }
-.mtop-in { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'loc links' 'search search'; gap: 6px 10px; align-items: center; padding: 6px 12px 10px; }
-.brand { display: none; font-size: 22px; font-weight: 800; color: #fff3da; white-space: nowrap; letter-spacing: 1px; }
-.loc { grid-area: loc; display: flex; align-items: center; gap: 4px; min-width: 0; height: 28px; border: 0; background: none; color: #fff; padding: 0; cursor: pointer; text-align: start; justify-self: start; max-width: 100%; }
-.loc svg { flex: none; }
-.loc .pin { width: 16px; height: 16px; }
-.loc .chev { width: 13px; height: 13px; opacity: .85; }
-/* on a phone: one short line, "配送至 · street" */
-.loc .where { display: flex; align-items: baseline; gap: 5px; min-width: 0; line-height: 1.2; font-size: 11px; }
-.loc small { flex: none; font-size: 11px; color: var(--gold); font-weight: 700; }
-.loc b { font-size: 11px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mlinks { grid-area: links; display: flex; align-items: center; gap: 18px; }
-.mlinks .txt, .mlinks .avatar { display: none; color: #fff; white-space: nowrap; }
-.msg { position: relative; border: 0; background: rgba(255, 255, 255, .16); width: 30px; height: 30px; border-radius: 8px; color: #fff; cursor: pointer; display: grid; place-items: center; padding: 0; }
-.msg.on { background: var(--gold); color: var(--red); }
-.msg i { position: absolute; inset-inline-end: -6px; top: -6px; min-width: 16px; height: 16px; padding: 0 3px; border-radius: 8px; background: var(--gold); color: var(--red); font-style: normal; font-size: 11px; font-weight: 800; display: grid; place-items: center; border: 1.5px solid var(--red); }
-.avatar { width: 38px; height: 38px; border-radius: 50%; background: var(--gold); color: var(--red) !important; font-weight: 800; place-items: center; }
-.msearch { grid-area: search; display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 4px 0 12px; background: var(--paper); border-radius: 12px; color: var(--muted); }
-.msearch input { flex: 1; min-width: 0; border: 0; padding: 0; background: none; color: var(--ink); outline: none; font-size: 16px; -webkit-appearance: none; appearance: none; }
-.msearch input::placeholder { color: var(--muted); }
-.msearch .go { border: 0; background: var(--red); color: #fff; font-weight: 800; border-radius: 9px; height: 32px; padding: 0 18px; cursor: pointer; white-space: nowrap; letter-spacing: 1px; }
-.msearch .clear { border: 0; background: none; color: var(--muted); width: 36px; height: 36px; cursor: pointer; }
-
 .mbody { padding: 0 12px; }
 .mside { display: none; }
 .mmain { min-width: 0; display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); align-content: start; padding-top: 12px; }
@@ -379,9 +311,10 @@ onBeforeUnmount(() => clearInterval(timer))
 .dots i { width: 6px; height: 6px; border-radius: 50%; background: rgba(255, 255, 255, .5); cursor: pointer; }
 .dots i.on { background: #fff; }
 
-.cats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px 6px; padding: 0; }
+.cats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 2px 4px; padding: 0; }
 .cats button { border: 0; background: none; border-radius: 9px; display: grid; justify-items: center; gap: 1px; font-size: 12px; font-weight: 500; color: var(--ink); cursor: pointer; padding: 5px 0; min-width: 0; white-space: nowrap; }
 .cats span { font-size: 22px; line-height: 1.25; }
+.cats em { font-style: normal; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .cats .on { background: var(--gold-soft); color: var(--red); font-weight: 700; }
 
 h2 { font-size: 17px; }
@@ -397,6 +330,8 @@ h2 { font-size: 17px; }
 
 .regnote { background: var(--gold-soft); color: var(--ink); border-radius: 10px; padding: 9px 12px; font-size: 13.500px; }
 .listhead { display: grid; gap: 10px; min-width: 0; }
+.svcline { display: flex; align-items: center; gap: 8px; background: var(--gold-soft); color: var(--ink); border-radius: 10px; padding: 9px 12px; font-size: 14px; }
+.svcline b { flex: 1; min-width: 0; font-weight: 600; } .svcline i { font-style: normal; color: var(--red); }
 .near { font-size: 22px; font-weight: 800; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; }
 .near small { font-weight: 500; font-size: 13.500px; color: var(--ink); background: var(--gold-soft); border-radius: 999px; padding: 3px 12px; }
 .found { font-size: 14px; font-weight: 400; color: var(--muted); }
@@ -426,7 +361,6 @@ h2 { font-size: 17px; }
 .state .acts { display: flex; gap: 10px; margin-top: 8px; flex-wrap: wrap; justify-content: center; }
 .state.small { padding: 16px; display: block; }
 .mfoot { display: flex; flex-wrap: wrap; gap: 6px 18px; justify-content: center; align-items: center; color: var(--muted); font-size: 13.500px; padding: 14px 0 6px; }
-.mlang { height: 30px; border: 1px solid rgba(244, 207, 115, .7); background: rgba(255, 255, 255, .16); border-radius: 15px; padding: 0 10px; color: #fff; cursor: pointer; font-size: 13px; }
 
 @media (max-width: 430px) {
   .sorts button { padding: 0 9px; font-size: 14.5px; }
@@ -435,21 +369,6 @@ h2 { font-size: 17px; }
 @media (min-width: 768px) {
   .mall { padding-bottom: 32px; }
   .mtabs { display: none; }
-  .mtop-in { max-width: 1320px; margin: 0 auto; grid-template-columns: minmax(0, auto) minmax(0, max-content) minmax(180px, 1fr) minmax(0, auto); grid-template-areas: 'brand loc search links'; gap: 18px; padding: 12px 24px; }
-  /* a long name or link in another language gives way with …, the search keeps its room */
-  .brand { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .mlinks { min-width: 0; }
-  .mlinks .txt { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-  .mlinks > .mlang, .mlinks > .msg, .mlinks > .avatar { flex: none; }
-  .brand { display: block; grid-area: brand; }
-  .loc { background: rgba(255, 255, 255, .14); border-radius: 10px; height: 38px; padding: 0 10px; max-width: 300px; gap: 6px; }
-  .loc .pin { width: 20px; height: 20px; }
-  .loc .where { display: grid; gap: 0; }
-  .loc b { font-size: 13.5px; font-weight: 700; } .loc small { font-size: 10.5px; }
-  .msg { width: 36px; height: 36px; }
-  .mlinks .txt { display: block; }
-  .mlinks .txt.wide { display: none; }
-  .mlinks .avatar { display: grid; }
   .mbody { max-width: 1320px; margin: 0 auto; padding: 20px 24px 0; display: grid; grid-template-columns: 196px minmax(0, 1fr); gap: 22px; align-items: start; }
   .mside { display: grid; gap: 2px; background: var(--paper); border: 1px solid var(--line); border-radius: 14px; padding: 10px; position: sticky; top: 16px; }
   .mside button { border: 0; background: none; border-radius: 10px; padding: 9px 12px; text-align: start; cursor: pointer; display: flex; gap: 10px; align-items: center; font-weight: 600; }
@@ -476,14 +395,7 @@ h2 { font-size: 17px; }
   .grid.rows { gap: 0 28px; }
   .skel { height: 260px; }
 }
-/* an iPad: the search gets a row of its own under the top bar, so a long
-   language never squeezes it */
-@media (min-width: 768px) and (max-width: 1023px) {
-  .mtop-in { grid-template-columns: minmax(0, auto) minmax(0, 1fr) minmax(0, auto); grid-template-areas: 'brand loc links' 'search search search'; gap: 10px 16px; }
-  .loc { max-width: none; justify-self: start; }
-}
 @media (min-width: 1200px) {
-  .mlinks .txt.wide { display: block; }
   .grid, .grid.rows { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 </style>

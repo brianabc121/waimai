@@ -13,7 +13,7 @@
 // person's own applications and viewings are led to by a store's jobs and
 // homes, those pages stay (review 1184f67 F33-3).
 const OF_PLATFORM = new RegExp('^/(' + [
-  'mall(/|$)', 's/', 'plaza(/|$)', 'news(/|$)', 'events(/?$|/new$|/[a-z]{2}/)', 'u/', 'rates(/|$)', 'ship(/|$)',
+  'mall(/|$)', 's/', 'plaza(/|$)', 'news(/|$)', 'events(/?$|/new$|/[a-z]{2}/)', 'u/', 'rates(/|$)', 'ship(/|$)', 'services(/|$)',
   'directory(?!/[A-Za-z0-9]{8}/?$)(/|$)', 'homes(?!/[A-Za-z0-9]{8}/?$)(/|$)',
   'me/(favorites|wallet|support|reviews|apply|about|feedback|help|privacy|blocks|news|level|events|directory|homes|hiring|saves|reco|promote)(/|$)',
 ].join('|') + ')')

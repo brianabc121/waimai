@@ -742,6 +742,9 @@ type SlotsInput struct {
 	// Where is visit or home (the people who go to homes, and the way there
 	// and back, §5.9).
 	Where string `json:"where"`
+	// first stops at the first day with times free, at so many of them (0
+	// all): what a card says (soonest).
+	first int
 }
 
 // starts lists the start times of a day in the store's steps.
@@ -797,10 +800,16 @@ func (a *App) slots(ctx context.Context, q Querier, b *Branch, in SlotsInput, cu
 			works = true
 			if _, ok := bk.plan(t, in.Lines); ok {
 				sd.Times = append(sd.Times, t.In(loc).Format("15:04"))
+				if len(sd.Times) == in.first {
+					break
+				}
 			}
 		}
 		sd.Full = works && len(sd.Times) == 0
 		out = append(out, sd)
+		if in.first > 0 && len(sd.Times) > 0 {
+			break
+		}
 	}
 	return out, nil
 }

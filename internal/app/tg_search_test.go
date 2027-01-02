@@ -379,7 +379,7 @@ func TestTgServiceAds(t *testing.T) {
 		l, err := a.MallServices(ctx, app.MallServiceQuery{At: &spot, Industry: "massage", Lang: "zh", Ads: ads})
 		noErr(t, err)
 		ad = map[int]string{}
-		for i, c := range l {
+		for i, c := range l.Stores {
 			slugs = append(slugs, c.Slug)
 			if c.Ad != nil {
 				ad[i+1] = c.Ad.Token
