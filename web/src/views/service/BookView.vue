@@ -7,7 +7,7 @@
 // (docs/ORDER_KIND_DESIGN.md §5.6), and the page goes on to it. A store
 // that comes to homes (§5.9) asks where: at the store or at one of the
 // guest's addresses, inside the area it comes to, with the fee for coming.
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError, get, newKey, post } from '../../api'
 import { listAddresses, usable, type Address } from '../../addresses'
@@ -24,6 +24,8 @@ import {
 import MePage from '../me/MePage.vue'
 import NotePicker from '../NotePicker.vue'
 import AddressSheet from '../AddressSheet.vue'
+import { helper } from '../../help/helper'
+import { linesText, readLines } from './svcLook'
 import './svcStrings'
 import './svcStrings2'
 import './homeStrings'
@@ -46,11 +48,21 @@ const bookable = computed(() => [...items.value.values()].filter(i => i.service?
 const itemOf = (l: Line) => items.value.get(l.item_id) as Item
 const guests = computed(() => Math.max(1, ...lines.value.map(l => l.guest)))
 const linesOf = (g: number) => lines.value.filter(l => l.guest === g)
-function addLine(id: number, guest = 1) {
+// the person the page was opened for ("约 TA"): theirs are theirs, nothing is
+// picked for the guest (docs/SERVICE_STORE_STYLE_DESIGN.md FD8)
+let wanted = 0
+function addLine(id: number, guest = 1, options: number[] | null = null) {
   const it = items.value.get(id)
   if (!it || lines.value.length >= 8) return
   const same = linesOf(guest)[0]
-  lines.value.push({ key: ++seq, guest, item_id: id, option_ids: presetOptions(it), staff_id: same?.staff_id ?? 0, gender: same?.gender ?? '', room_kind_id: same?.room_kind_id })
+  lines.value.push({ key: ++seq, guest, item_id: id, option_ids: chosenOf(it, options), staff_id: same?.staff_id ?? (wanted && canServe(it, wanted) ? wanted : 0), gender: same?.gender ?? '', room_kind_id: same?.room_kind_id })
+}
+// the choices made on the store page that the service still has; the ones it starts with where a group lacks one
+function chosenOf(it: Item, ids: number[] | null) {
+  if (!ids) return presetOptions(it)
+  const there = ids.filter(id => it.groups.some(g => g.options.some(o => o.id === id && !o.sold_out)))
+  const ok = it.groups.every(g => { const n = g.options.filter(o => there.includes(o.id)).length; return n >= g.min_select && (!g.max_select || n <= g.max_select) })
+  return ok ? there : presetOptions(it)
 }
 function dropLine(l: Line) {
   lines.value = lines.value.filter(x => x !== l)
@@ -59,6 +71,8 @@ function dropLine(l: Line) {
   for (const x of lines.value) x.guest = left.indexOf(x.guest) + 1
 }
 
+helper.tuck = true
+onUnmounted(() => { helper.tuck = false })
 onMounted(async () => {
   try {
     const [s, b] = await Promise.all([
@@ -66,12 +80,11 @@ onMounted(async () => {
       get<StoreBooking>(`/stores/${props.slug}/booking`),
     ])
     store.value = s; book.value = b
-    for (const id of String(route.query.s || '').split(',').map(Number).filter(Boolean)) addLine(id)
-    const staff = Number(route.query.staff) || 0
-    if (staff) {
-      if (!lines.value.length) { const first = bookable.value.find(i => canServe(i, staff)); if (first) addLine(first.id) }
-      for (const l of lines.value) if (canServe(itemOf(l), staff)) l.staff_id = staff
-    }
+    wanted = Number(route.query.staff) || 0
+    if (!b.staff.some(p => p.id === wanted)) wanted = 0
+    for (const l of readLines(String(route.query.s || ''))) addLine(l.item_id, 1, l.option_ids)
+    // (same?.staff_id gives the later ones the first's, theirs or not)
+    for (const l of lines.value) l.staff_id = wanted && canServe(itemOf(l), wanted) ? wanted : 0
   } catch (e) { error.value = (e as Error).message }
 })
 
@@ -108,7 +121,7 @@ function bookChanged(list: Address[]) { addresses.value = list; if (address.valu
 // back from signing in, the same page
 function backHere() {
   const staff = new Set(lines.value.map(l => l.staff_id))
-  return router.resolve({ path: route.path, query: { ...route.query, s: lines.value.map(l => l.item_id).join(','),
+  return router.resolve({ path: route.path, query: { ...route.query, s: linesText(lines.value.map(l => ({ item_id: l.item_id, option_ids: l.option_ids }))),
     staff: staff.size === 1 && lines.value[0]?.staff_id ? String(lines.value[0].staff_id) : undefined, day: day.value, t: time.value,
     where: atHome.value ? 'home' : undefined, addr: atHome.value && addressId.value ? String(addressId.value) : undefined } }).fullPath
 }

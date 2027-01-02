@@ -6,7 +6,7 @@
 // (make theme-check, e2e/theme_check.cjs).
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { FIXTURES, T01_ADD, fixtureOf, fixtureStore, fixtureTable } from '../src/themes/fixtures/stores.mjs'
+import { FIXTURES, T01_ADD, fixtureOf, fixtureBooking, fixtureSoon, fixtureStore, fixtureTable } from '../src/themes/fixtures/stores.mjs'
 import { labSlug, look, parseSlug } from '../scripts/theme-lab.mjs'
 
 const goods = s => s.categories.flatMap(c => c.items)
@@ -54,6 +54,9 @@ test('each store is what it is for', () => {
   assert.ok(fixtureStore('T14').chain && !fixtureStore('T14').brand.is_main)
   assert.equal(fixtureOf('T15').channel, 'qr')
   assert.ok(goods(fixtureStore('T16')).every(i => i.kind === 'service'))
+  assert.equal(fixtureBooking(fixtureStore('T16')).staff.length, 3)
+  const soon = fixtureSoon(fixtureStore('T16'))
+  assert.ok(soon.days.length === 7 && soon.days.some(d => d.full) && goods(fixtureStore('T16')).some(i => i.id === soon.item_id))
 })
 
 test('every good has the same fields, and the ids are unique', () => {

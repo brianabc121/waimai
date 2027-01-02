@@ -1,6 +1,8 @@
 // 预约到店，服务第一批 (docs/BOOKING_DESIGN.md, docs/ORDER_KIND_DESIGN.md).
 // The seed's hair salon (salon) sells only services: Amy (总监) cuts for
 // ₱500 instead of ₱300, and asking for her by name adds ₱50 (点钟费).
+// First the foot spa's store page on a phone and a computer: lengths on one
+// card, an add-on, the first free times, a person's page, the search.
 // A customer signs in, picks 男士剪发 on the store's page, asks for Amy, takes
 // the first free time and books (₱550); the service order shows on their
 // order page, they move it to another time, and it is in their orders.
@@ -43,6 +45,60 @@ async function login(page, user, next = '') {
 }
 
 try {
+  // ---- the store page of a foot spa (docs/SERVICE_STORE_STYLE_DESIGN.md), nobody signed in ----
+  const look = await open({ width: 390, height: 844 })
+  await look.goto(BASE + '/mall/s/spa')
+  await look.waitForSelector(tid('service-head'))
+  await look.waitForSelector(tid('soon-first'))
+  // three lengths on one card: 60 minutes ₱600, 90 ₱900
+  const massage = look.locator(tid('svc-card-全身推拿'))
+  await expectText(massage, /60 分钟 90 分钟 2 小时.*₱600/, 'the lengths of a massage on its card')
+  expect(!(await look.locator(tid('book-bar')).count()), 'nothing picked, no bar')
+  await massage.locator(`${tid('svc-len')}[data-min="90"]`).click()
+  await expectText(massage, /₱900/, 'the price of 90 minutes')
+  await look.click(tid('svc-item-全身推拿'))
+  await expectText(look.locator(tid('book-bar')), /已选 1 项 · 90 分钟.*₱900/, 'what was picked')
+  // its page: hot stones (₱200, 15 minutes) with it
+  await look.click(tid('svc-open-全身推拿'))
+  await look.locator(tid('svc-sheet')).getByRole('button', { name: /热石/ }).click()
+  await shot(look, 'booking-0-sheet')
+  await look.click(tid('sheet-pick'))
+  await expectText(look.locator(tid('book-bar')), /1 小时 45 分.*₱1,100/, 'with hot stones')
+  await expectText(massage, /60 分钟 90 分钟 2 小时.*₱1,100/, 'the lengths say the lengths, not the add-on')
+  const soonDay = look.locator(`${tid('soon-day')}:not([disabled])`).nth(1)
+  const on = await soonDay.getAttribute('data-day')
+  await soonDay.click()
+  await shot(look, 'booking-0-store')
+  await look.click(tid('book-go'))
+  await look.waitForURL(u => /\/mall\/s\/spa\/book$/.test(u.pathname))
+  await look.waitForSelector(`${tid('book-day')}.on[data-day="${on}"]`)
+  await look.locator(tid('book-time')).first().click()
+  await look.waitForSelector(tid('book-total'))
+  // the amount the store page said is the server's
+  await expectText(look.locator(tid('book-total')), /1,100/, '90 minutes ₱900 and hot stones ₱200')
+  step('the spa\'s page: a length and an add-on picked go to the booking page with the day, ₱1,100 on both')
+
+  // a computer: the card on the right instead of the bar; a person's page first, nothing picked for the guest
+  const wide = await open({ width: 1440, height: 900 })
+  await wide.goto(BASE + '/mall/s/spa')
+  await wide.waitForSelector(tid('book-side'))
+  expect(await wide.locator(tid('book-go')).isDisabled(), 'no time to choose before something is picked')
+  await wide.locator(tid('svc-person-Lily')).click()
+  await wide.locator(tid('person-time')).first().waitFor()
+  await wide.click(tid('person-go'))
+  await wide.waitForSelector(tid('person-pick-first'))
+  await wide.click(tid('look-close'))
+  await wide.click(tid('svc-item-足底按摩'))
+  await expectText(wide.locator(tid('book-side-line')), /足底按摩.*₱400/, 'the service on the right')
+  expect(!(await wide.locator(tid('book-bar')).count()), 'no bar at the foot on a computer')
+  // the search finds services and people
+  await wide.click(tid('search-toggle'))
+  await wide.fill(tid('search-box'), '推拿')
+  await wide.waitForFunction(() => document.querySelectorAll('[data-testid^="svc-card-"]').length === 1)
+  await wide.locator(tid('svc-person-Mark')).waitFor()
+  await shot(wide, 'booking-0-wide')
+  step('on a computer: what is picked on the right, a person\'s free times, the search')
+
   // ---- the customer books ----
   const cust = await open({ width: 390, height: 844 })
   await cust.goto(BASE + '/account/login?store=salon&next=' + encodeURIComponent('/mall/s/salon'))

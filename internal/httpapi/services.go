@@ -23,6 +23,7 @@ var (
 func (s *Server) serviceRoutes(api, auth *gin.RouterGroup) {
 	// guests
 	api.GET("/stores/:slug/booking", s.storeBooking)
+	api.GET("/stores/:slug/booking/soon", s.bookingSoon)
 	api.POST("/stores/:slug/booking/slots", s.limit(s.publicWrites), s.bookingSlots)
 	api.POST("/stores/:slug/booking/estimate", s.limit(s.publicWrites), s.bookingEstimate)
 	api.POST("/stores/:slug/service-orders", s.limit(s.publicWrites), s.book)
@@ -267,6 +268,15 @@ func (s *Server) storeBooking(c *gin.Context) {
 		return
 	}
 	out, err := s.App.StoreBookingInfo(c, c.Param("slug"), reqLang(c))
+	reply(c, out, err)
+}
+
+// bookingSoon is the store page's "最早可约" (docs/SERVICE_STORE_STYLE_DESIGN.md FD3, FD7).
+func (s *Server) bookingSoon(c *gin.Context) {
+	if _, ok := s.siteFor(c, c.Param("slug")); !ok {
+		return
+	}
+	out, err := s.App.BookingSoon(c, c.Param("slug"))
 	reply(c, out, err)
 }
 

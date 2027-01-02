@@ -20,7 +20,7 @@ import { tmpdir } from 'node:os'
 import { extname, join, normalize, resolve, sep, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { gzipSync } from 'node:zlib'
-import { FIXTURES, fixtureOf, fixtureStore, fixtureTable } from '../src/themes/fixtures/stores.mjs'
+import { FIXTURES, fixtureOf, fixtureBooking, fixtureSoon, fixtureStore, fixtureTable } from '../src/themes/fixtures/stores.mjs'
 import { THEMES_DIR, themeFolders } from './theme-check.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -113,7 +113,7 @@ const notFound = res => json(res, 404, { error: { code: 'NOT_FOUND', message: 'r
 
 // api answers what a store page asks; asked collects the rest
 function api(req, res, path, query, asked) {
-  const m = path.match(/^\/api\/v1\/stores\/([^/]+)(\/[a-z-]+)?$/)
+  const m = path.match(/^\/api\/v1\/stores\/([^/]+)(\/[a-z-]+(?:\/soon)?)?$/)
   if (m) {
     const slug = decodeURIComponent(m[1])
     const s = storeFor(slug, query.get('channel') === 'qr' || query.get('channel') === 'ipad' ? query.get('channel') : 'delivery')
@@ -130,8 +130,8 @@ function api(req, res, path, query, asked) {
       case '/outlets': return json(res, 200, { outlets: [] })
       // its 商家拼单 still taking orders (docs/MERCHANT_GROUP_ORDER_DESIGN.md SJ17): the test stores have none
       case '/runs': return json(res, 200, { runs: [] })
-      case '/booking': return json(res, 200, { staff_word: '', timezone: s.branch.timezone, staff: [{ id: 1, name: 'Amy', photo: '', level_id: 0, level_name: '', bio: '', tags: [], certified: false, stars: 0, reviews: 0 }],
-        levels: [], room_kinds: [], settings: { ...(s.branch.booking_settings ?? {}), visit: true, home: false }, licensed: [], card_for: '' })
+      case '/booking': return json(res, 200, fixtureBooking(s))
+      case '/booking/soon': return json(res, 200, fixtureSoon(s))
     }
   }
   if (path === '/api/v1/customer/session') return json(res, 200, { verified: false })

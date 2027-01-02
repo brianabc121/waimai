@@ -222,15 +222,17 @@ export const FIXTURES = [
   {
     id: 'T16', kind: 'service', what: { zh: '服务店', en: 'A store selling services' },
     build: () => {
-      const svc = (id, name, nameEn, price) => item(id, 1, name, nameEn, price, { kind: 'service', delivery: false, pickup: false, dineIn: false,
-        service: { dur_do: 45, dur_wait: 0, dur_do2: 0, buffer_min: 5, online_bookable: true, price_from: false, staff_need: 1, chosen_fee: null,
+      const svc = (id, name, nameEn, price, min, o = {}) => item(id, 1, name, nameEn, price, { ...o, kind: 'service', delivery: false, pickup: false, dineIn: false,
+        service: { dur_do: min, dur_wait: 0, dur_do2: 0, buffer_min: 5, online_bookable: true, price_from: false, staff_need: 1, chosen_fee: null,
           level_prices: [], staff_ids: [], room_kinds: [], book_shape: 'slot', where: 'visit' } })
       return store('t16', {
         branch: { service_modes: ['visit'], business_type: 'hair', name: '测试发型屋', name_en: 'Test Salon',
           booking_settings: { confirm: false, slot_min: 15, lead_min: 30, ahead_days: 30, change_min: 120, max_future: 3, no_shows: 2, staff_word: '', staff_word_en: '',
             chosen_fee: 5000, gender_pick: false, room_pick: false, notice: '迟到 15 分钟以上算爽约。', remind_off: false, rotation: 'fewest_any', chosen_counts: false,
             minors_parent: false, expired_card: '', comeback_weeks: 0, timed_late: '', home_trip: 30, home_lead_min: 120, class_wait_min: 120, class_late_min: 240, class_deduct: false } },
-        categories: [{ id: 1, name: '剪发', name_en: 'Haircuts', sort: 0, required: false, items: [svc(1, '男士剪发', "Men's haircut", 30000), svc(2, '女士剪发', "Women's haircut", 50000), svc(3, '染发', 'Colour', 150000)] }],
+        categories: [{ id: 1, name: '剪发', name_en: 'Haircuts', sort: 0, required: false, items: [
+          svc(1, '男士剪发 45 分钟', "Men's haircut 45 min", 30000, 45), svc(4, '男士剪发 60 分钟', "Men's haircut 60 min", 38000, 60),
+          svc(2, '女士剪发', "Women's haircut", 50000, 60, { details: '洗、剪、吹，走之前教你在家怎么打理。' }), svc(3, '染发', 'Colour', 150000, 100)] }],
       })
     },
   },
@@ -259,6 +261,21 @@ export function fixtureStore(id) {
   const f = fixtureOf(id)
   if (!f) throw new Error(`no test store ${id}`)
   return f.build()
+}
+// what a store people book says of itself, its people and its first free times
+// (GET /stores/:slug/booking and /booking/soon; docs/SERVICE_STORE_STYLE_DESIGN.md)
+export function fixtureBooking(s) {
+  const person = (id, name, o) => ({ id, name, photo: '', level_id: 0, level_name: '', bio: '', tags: [], certified: false, stars: 0, reviews: 0, ...o })
+  return { staff_word: '', timezone: s.branch.timezone, levels: [], room_kinds: [], card_for: '', licensed: [], promotions: [],
+    staff: [person(1, 'Amy', { level_name: '总监', tags: ['短发', '染发'], stars: 4.9, reviews: 14, bio: '做了十年，擅长短发。' }), person(2, 'Ben', { tags: ['男士'] }), person(3, '一个名字特别特别长的发型师', {})],
+    settings: { ...(s.branch.booking_settings ?? {}), visit: true, home: false } }
+}
+export function fixtureSoon(s, now = new Date()) {
+  const first = s.categories.flatMap(c => c.items).find(i => i.kind === 'service')
+  if (!first) return { item_id: 0, days: [], staff: [] }
+  const day = n => new Date(now.getTime() + n * 86400e3).toLocaleDateString('en-CA', { timeZone: s.branch.timezone })
+  return { item_id: first.id, days: Array.from({ length: 7 }, (_, n) => ({ day: day(n), first: n === 2 ? '' : n ? '10:00' : '17:30', full: n === 2 })),
+    staff: [{ id: 1, next: day(0) + ' 17:30' }, { id: 2, next: day(1) + ' 10:00' }, { id: 3, next: '' }] }
 }
 // the table of T15: two guests, one round sent to the kitchen (a sitting the
 // shell reads from GET /table-sessions/current)

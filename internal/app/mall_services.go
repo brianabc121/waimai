@@ -573,11 +573,20 @@ func presetMinutes(it *Item) int { return svcMinutes(it) + extraMin(it, bookPres
 func shortest(items []*Item) *Item {
 	var best *Item
 	for _, it := range items {
-		if best == nil || presetMinutes(it) < presetMinutes(best) || presetMinutes(it) == presetMinutes(best) && it.Price < best.Price {
+		if best == nil || shorter(it, best) {
 			best = it
 		}
 	}
 	return best
+}
+
+// shorter says x takes less time than y, or the same for less money: the
+// store's page (bookingSoon) goes by it too.
+func shorter(x, y *Item) bool {
+	if a, b := presetMinutes(x), presetMinutes(y); a != b {
+		return a < b
+	}
+	return x.Price < y.Price
 }
 
 // atTime says the service is booked by the time, with people or a table.
