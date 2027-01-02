@@ -117,10 +117,10 @@ extend({
   'bk.it.rooms': ['要用的房间', 'Room it takes'], 'bk.it.rooms_hint': ['勾了的种类任选一间；不勾就不占房间。', 'Any room of a ticked kind; none ticked takes no room.'],
   'bk.it.kept': ['级别价、谁能做、房间在门店后台的“排班”里设，这里保持不变。', 'Level prices, people and rooms are set in the store\'s Schedule and are kept as they are.'],
   // the customer's side
-  'bk.c.side_svc': ['预约服务', 'Book a service'], 'bk.c.side_goods': ['买商品', 'Buy goods'], 'bk.c.tab_services': ['服务', 'Services'],
+  'bk.c.side_svc': ['预约服务', 'Book a service'], 'bk.c.side_goods': ['买商品', 'Buy goods'],
   'bk.c.from': ['起', 'and up'], 'bk.c.hours': ['{h} 小时 {m} 分', '{h} h {m} min'],
-  'bk.c.picked': ['已选 {n} 项', '{n} picked'], 'bk.c.pick': ['选好服务再约时间', 'Pick services, then a time'],
-  'bk.c.about': ['约 {len}', 'about {len}'], 'bk.c.pick_time': ['选时间', 'Pick a time'],
+  'bk.c.picked': ['已选 {n} 项', '{n} picked'],
+  'bk.c.pick_time': ['选时间', 'Pick a time'],
   'bk.c.no_services': ['这家店还没有可以在线约的服务。', 'This store has no services to book online yet.'],
   'bk.c.title': ['预约', 'Book'], 'bk.c.back': ['回店铺', 'Back to the store'], 'bk.c.services': ['服务', 'Services'],
   'bk.c.none_picked': ['先选一个服务。', 'Pick a service first.'],

@@ -75,6 +75,13 @@ func TestMallServiceCard(t *testing.T) {
 	if len(c.Times) != 3 || !eqStrings(c.Times, days[0].Times[:3]) || c.Day != days[0].Day || c.InDays != 0 || c.Where != "visit" {
 		t.Fatalf("times %v on %s (%d), the booking page's %v", c.Times, c.Day, c.InDays, days[0].Times[:3])
 	}
+	// the store's own page starts from the same service and says the same time
+	// (docs/SERVICE_STORE_STYLE_DESIGN.md FD3)
+	soon, err := testApp.BookingSoon(ctx, s.slug)
+	noErr(t, err)
+	if soon.ItemID != s.scalp || soon.Days[0].Day != c.Day || soon.Days[0].First != c.Times[0] {
+		t.Fatalf("the store's page says %+v, the list %s %v", soon.Days[0], c.Day, c.Times)
+	}
 	// another language: no word for the people, no name made up
 	if c := mallCard(mallServices(t, app.MallServiceQuery{City: city, Lang: "th"}), s.slug); c.StaffWord != "" || c.Lines[0].NameTr != "" {
 		t.Fatalf("in Thai: %+v", c)

@@ -2,7 +2,7 @@
 // docs/ORDER_KIND_DESIGN.md): the shapes the server sends, and small helpers
 // the back office, the customer's booking pages and the workbench share.
 // Every amount comes from the server; nothing here works out money.
-import type { AppliedCoupon, CouponChoice, Item, LineOption, Order, OrderItem, Totals } from './types'
+import type { AppliedCoupon, CouponChoice, Item, LineOption, Order, OrderItem, Promotion, Totals } from './types'
 import type { PackChoice } from './packs'
 import { pick, t } from './i18n'
 import './views/service/svcStrings'
@@ -60,7 +60,12 @@ export interface StoreBooking {
     visit: boolean; home: boolean; home_trip: number; home_lead_min: number }
   // the licences the platform checked; what each service is for when the store keeps cards about pets or cars
   licensed: string[]; card_for: '' | 'pet' | 'car'
+  // the store's offers on bookings, running now
+  promotions?: Promotion[]
 }
+// the first free times before anything is picked (docs/SERVICE_STORE_STYLE_DESIGN.md FD3, FD7): each
+// day's first for the store's shortest service (item_id; 0 none), each person's "2027-01-02 17:15"
+export interface BookingSoon { item_id: number; days: { day: string; first: string; full: boolean }[]; staff: { id: number; next: string }[] }
 export interface SlotDay { day: string; times: string[]; full: boolean }
 export interface ServiceLineInput {
   guest: number; guest_name?: string; item_id: number; option_ids: number[]; note_tag_ids?: number[]; note?: string

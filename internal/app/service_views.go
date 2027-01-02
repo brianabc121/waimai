@@ -30,6 +30,9 @@ type StoreBooking struct {
 	// pets or cars ("pet", "car"; "" for the guest themselves): the booking
 	// page asks which pet (§5.8).
 	CardFor string `json:"card_for"`
+	// Promotions are the store's offers on bookings running now, as the
+	// storefront gives those on goods (docs/SERVICE_STORE_STYLE_DESIGN.md FD2).
+	Promotions []Promotion `json:"promotions"`
 }
 
 // PublicStaff is a person as guests see them.
@@ -154,6 +157,13 @@ func (a *App) StoreBookingInfo(ctx context.Context, slug, lang string) (*StoreBo
 		if f := forms[s]; f != nil && f.On && out.CardFor == "" {
 			out.CardFor = s
 		}
+	}
+	brand, err := brandBySlug(ctx, a.DB, b.ID, slug)
+	if err != nil {
+		return nil, err
+	}
+	if out.Promotions, err = livePromotions(ctx, a.DB, b, brand.ID, "service"); err != nil {
+		return nil, err
 	}
 	kinds, err := loadResourceKinds(ctx, a.DB, b.ID)
 	if err != nil {

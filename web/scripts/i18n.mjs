@@ -155,7 +155,9 @@ async function zhHant() {
   const OpenCC = await import('opencc-js')
   const conv = OpenCC.Converter({ from: 'cn', to: 'twp' })
   const out = {}
-  for (const [k, v] of Object.entries(source())) out[k] = conv(v.zh)
+  // 项目 here is something a store does (or a line, an entry), 項目; the
+  // converter takes it for a project, 專案, which only an open-source one is
+  for (const [k, v] of Object.entries(source())) out[k] = conv(v.zh).replace(/(?<!開源)專案/g, '項目')
   writeFileSync(join(root, 'locales', 'zh-Hant.json'), JSON.stringify(out, null, 0).replace(/","/g, '",\n"').replace(/^\{/, '{\n').replace(/\}$/, '\n}\n'))
 }
 

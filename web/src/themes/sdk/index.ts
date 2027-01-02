@@ -9,12 +9,16 @@ import { customer } from '../../customer'
 import { hasChoices } from '../../notes'
 import { dishPromoOf, isDishPromo } from '../../dishPromo'
 import { giftsOf } from '../../gifts'
-import { locale, menuOriginal, mn, mt, pick, promoLabel, setLocale, sn, t as platformT } from '../../i18n'
+import { has, locale, menuOriginal, mn, mt, pick, promoLabel, setLocale, sn, t as platformT } from '../../i18n'
 import type { Locale } from '../../i18n'
 import { money as fmtMoney } from '../../moneyFmt'
 import { dishTag, limitTexts, promoHours } from '../../offerText'
+import { mallSpot } from '../../mall'
+import { mapLink } from '../../service'
 import { ownSite } from '../../site'
 import type { Item, Promotion, Storefront } from '../../types'
+import { metres } from '../../views/service/svcLook'
+import '../../views/service/lookStrings'
 import { bestTier, idList, sectionsOf, withWords } from './blocks'
 import { active, topBar, useShell, type ShellApi } from './shell'
 import { sightMargin } from './sight'
@@ -23,7 +27,7 @@ import './strings'
 import { ThemeError, type ChannelInfo, type Deal, type Entry, type ItemDeal, type Media, type PageSection, type StoreFacts, type StoreInfo, type TableInfo, type ThemeCategory, type ThemeItem, type Tokens } from './types'
 
 export * from './types'
-export const SDK_VERSION = '1.6.0'
+export const SDK_VERSION = '1.7.0'
 
 // ---- reading the store ----
 
@@ -240,6 +244,39 @@ export function useParcel() {
   return sh.parcel
 }
 
+// useBooking is what the page says of a store that takes bookings (服务店推荐,
+// SDK 1.7): what <HmBooking> lists and books is the platform's.
+export function useBooking() {
+  const sh = useShell(), b = sh.booking
+  const info = computed(() => b?.info ?? null)
+  const br = computed(() => sh.store.value.branch)
+  const atStore = computed(() => info.value?.settings.visit ?? (br.value.service_modes ?? []).includes('visit'))
+  return reactive({
+    on: computed(() => !!b?.on),
+    // how many services are booked by the time (not the seats of classes): with none <HmBookingBar> has nothing to show
+    services: computed(() => sh.store.value.categories.flatMap(c => c.items)
+      .filter(i => i.kind === 'service' && i.service?.online_bookable && !i.sold_out && i.service.book_shape !== 'class').length),
+    // what the store calls its people: 技师, 发型师, 教练
+    word: computed(() => info.value?.staff_word || platformT('bk.staff_word')),
+    // its trade: 按摩足疗; '' for one that says nothing
+    trade: computed(() => { const k = br.value.business_type ?? ''; return k && k !== 'service' && k !== 'other' && has('su.t.' + k) ? platformT('su.t.' + k) : '' }),
+    // the platform checked its licence; guests may ask for a man or a woman
+    licensed: computed(() => !!info.value?.licensed.length),
+    genderPick: computed(() => !!info.value?.settings.gender_pick),
+    atStore, atHome: computed(() => info.value?.settings.home ?? (br.value.service_modes ?? []).includes('home')),
+    // its offers on bookings, in short: 满 ₱500 减 ₱50
+    deals: computed(() => (info.value?.promotions ?? []).map(p => promoLabel(p, sh.currency.value))),
+    // how far it is from the place the customer chose in the marketplace ("1.2 公里"; '' not known), and the way there
+    distance: computed(() => {
+      const at = mallSpot(), x = br.value
+      if (!atStore.value || !at || x.lat == null || x.lng == null) return ''
+      const m = metres(at, { lat: x.lat, lng: x.lng })
+      return m > 100_000 ? '' : m < 1000 ? platformT('bk.s.m', { n: Math.max(50, Math.round(m / 50) * 50) }) : platformT('bk.s.km', { n: m < 10_000 ? (m / 1000).toFixed(1) : Math.round(m / 1000) })
+    }),
+    directions: computed(() => atStore.value ? mapLink(br.value.lat, br.value.lng, br.value.address) : ''),
+  })
+}
+
 // ---- the cart (必用) ----
 
 // useCart is the cart as the platform works it out (the same code as the
@@ -405,5 +442,8 @@ export { default as HmReviews } from './components/HmReviews.vue'
 export { default as HmFeed } from './components/HmFeed.vue'
 export { default as HmJobs } from './components/HmJobs.vue'
 export { default as HmBooking } from './components/HmBooking.vue'
+export { default as HmBookingBar } from './components/HmBookingBar.vue'
+export { default as HmBookingSoon } from './components/HmBookingSoon.vue'
+export { default as HmPhotos } from './components/HmPhotos.vue'
 export { default as HmParcelHome } from './components/HmParcelHome.vue'
 export { default as HmBill } from './components/HmBill.vue'

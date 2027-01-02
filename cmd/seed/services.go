@@ -131,6 +131,9 @@ func seedSpa(ctx context.Context, a *app.App) {
 		return
 	}
 	sys := app.Actor{Type: "system"}
+	// the industry's choices first, lengths (60, 90, 120 minutes) and add-ons, which its example services take
+	_, err := a.AddStarterTemplates(ctx, bid, []string{"duration", "massage_extras"}, "")
+	must(err)
 	// the industry's examples: single and double rooms, foot spa chairs, the services
 	for _, what := range []string{"levels", "rooms", "services"} {
 		_, err := a.AddServiceExamples(ctx, bid, what, sys)
@@ -164,8 +167,12 @@ func seedSpa(ctx context.Context, a *app.App) {
 	var first int64
 	must(a.DB.QueryRow(ctx, `SELECT id FROM menu_items WHERE branch_id=$1 AND kind='service' AND NOT archived ORDER BY sort, id LIMIT 1`,
 		bid).Scan(&first))
+	// an hour of it, the length it starts with
+	var hour []int64
+	must(a.DB.QueryRow(ctx, `SELECT coalesce(array_agg(o.id), '{}') FROM option_groups g JOIN options o ON o.group_id=g.id
+		WHERE g.item_id=$1 AND g.min_select=1 AND o.preset`, first).Scan(&hour))
 	_, err = a.Book(ctx, "spa", "+639170000102", fmt.Sprintf("seed-spa-%d", time.Now().UnixNano()), app.BookingInput{
-		Start: tomorrowAt(15, 0), CustomerName: "Grace", Lines: []app.ServiceLineInput{{Guest: 1, ItemID: first}}})
+		Start: tomorrowAt(15, 0), CustomerName: "Grace", Lines: []app.ServiceLineInput{{Guest: 1, ItemID: first, OptionIDs: hour}}})
 	if err != nil {
 		log.Printf("spa: no booking tomorrow: %v", err)
 	}

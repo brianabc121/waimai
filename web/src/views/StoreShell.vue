@@ -5,7 +5,7 @@
 // through the SDK (themes/sdk). The template decides only how the page looks.
 // A template that does not come within 3 seconds, or breaks while drawing,
 // gives way to the classic one, with the same data and the same cart (§9).
-import { ownSite, checkoutPath, storePath } from '../site'
+import { bookPath, ownSite, checkoutPath, storePath } from '../site'
 import { canonical, pageTitle } from '../seo'
 import { computed, defineAsyncComponent, onMounted, onUnmounted, provide, reactive, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -36,8 +36,11 @@ import '../media'
 import { shareUrl } from '../share'
 import './parcel/parcelBrief'
 import type { ParcelStoreInfo } from '../parcel'
+import type { BookingSoon, StoreBooking } from '../service'
+import { emptyPick, pickQuery } from './service/svcLook'
+import { helper } from '../help/helper'
 import { topLine } from './parcel/parcelPick'
-import { SHELL, active, type ShellApi, type ShellParcel, type ShellRun, type ShellUi } from '../themes/sdk/shell'
+import { SHELL, active, type ShellApi, type ShellBooking, type ShellParcel, type ShellRun, type ShellUi } from '../themes/sdk/shell'
 import type { RunPublic, RunStrip } from '../runs'
 import type { StoreFacts } from '../themes/sdk/types'
 import { HmPage } from '../themes/sdk'
@@ -267,6 +270,23 @@ const parcel = reactive({
   // forecasting parcels go on (the parcel pages do not look at the hours)
   restOff: computed(() => parcelOnly.value && !soon.value && (!!store.value?.branch.paused || !store.value?.branch.open_now)),
 }) as unknown as ShellParcel
+
+// A store that takes bookings: its people and rules are read with the page,
+// the first free times after them (a hint: without them the page only says
+// less, docs/SERVICE_STORE_STYLE_DESIGN.md §7).
+const binfo = ref<StoreBooking | null>(null), bfail = ref(false), bsoon = ref<BookingSoon | null>(null)
+watch(svcOn, async on => {
+  if (!on || binfo.value) return
+  void get<BookingSoon>(`/stores/${props.slug}/booking/soon`).catch(() => null).then(r => { bsoon.value = r ?? { item_id: 0, days: [], staff: [] } })
+  try { binfo.value = await get<StoreBooking>(`/stores/${props.slug}/booking`) } catch { bfail.value = true }
+})
+watch(svcOn, v => { helper.tuck = v }, { immediate: true })
+onUnmounted(() => { helper.tuck = false })
+const booking = reactive({
+  on: svcOn, info: binfo, failed: bfail, soon: bsoon, pick: emptyPick(),
+  can: computed(() => !soon.value && !store.value?.branch.paused),
+  go: () => { void router.push({ path: bookPath(props.slug), query: pickQuery(booking.pick) }) },
+}) as unknown as ShellBooking
 
 // the brand's posts: a dot on the tab for one this customer has not seen
 const feedUnseen = ref(false)
@@ -631,7 +651,7 @@ const api: ShellApi = {
   promos, livePromos, sums, minimum, hasUnavailable, missing, blocked, canOrder, soon, lookOnly, ahead,
   ui, checkout, toRequired, onCategory: fn => { showCategory = fn },
   favorite, followers, toggleFavorite, share, account, logout: () => { void logout() }, report: () => { ui.report = true },
-  parcel, stored, feedUnseen, facts, loadFacts: () => { void loadFacts() },
+  parcel, booking, stored, feedUnseen, facts, loadFacts: () => { void loadFacts() },
   entry: { tab: route.query.tab === 'feed' ? 'feed' : '', side: route.query.side === 'goods' ? 'goods' : route.query.side === 'svc' || route.query.tab === 'classes' ? 'svc' : '' },
   theme: computed(() => theme.value?.key ?? CLASSIC.key),
   strings: computed(() => theme.value?.strings ?? {}),

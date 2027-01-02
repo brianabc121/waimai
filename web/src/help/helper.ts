@@ -68,6 +68,9 @@ export const helper = reactive({
   // the catalog did not come: the panel says so and asks again
   // (review bea0966 F31-10)
   noCat: false,
+  // the page wants its foot clear (a service store's page and its booking page,
+  // docs/SERVICE_STORE_STYLE_DESIGN.md FD10): on a phone the button starts half hidden
+  tuck: false,
   // a card for the panel to open with, whose menu item is not to be seen (F31-15)
   card: '',
 })
