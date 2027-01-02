@@ -118,6 +118,23 @@ func TestCustomerVideoOut(t *testing.T) {
 	if st := postStatus(t, "post", first.ID); st != "pending" {
 		t.Fatalf("a first one waits: %s", st)
 	}
+	// made a moment before its post is out it is still on its way for its
+	// writer, whose page reads the post once it is ready; not for long
+	if v := theVideo(t, app.UploadActor{Type: "customer", ID: ann}, id); v.State != "ready" {
+		t.Fatalf("made, and its post with it: %s", v.State)
+	}
+	_, err = a.DB.Exec(ctx, `UPDATE posts SET status='preparing' WHERE id=$1`, first.ID)
+	noErr(t, err)
+	if v := theVideo(t, app.UploadActor{Type: "customer", ID: ann}, id); v.State != "checking" {
+		t.Fatalf("made, its post not out yet: %s", v.State)
+	}
+	_, err = a.DB.Exec(ctx, `UPDATE videos SET ready_at = now() - interval '2 minutes' WHERE id=$1`, id)
+	noErr(t, err)
+	if v := theVideo(t, app.UploadActor{Type: "customer", ID: ann}, id); v.State != "ready" {
+		t.Fatalf("a post that may not go out yet: %s", v.State)
+	}
+	_, err = a.DB.Exec(ctx, `UPDATE posts SET status='pending' WHERE id=$1`, first.ID)
+	noErr(t, err)
 	cid, src := caseFor(t, first.ID)
 	if !slices.Equal(src, []string{"video_unseen", "video_new"}) {
 		t.Fatalf("why it waits: %v", src)

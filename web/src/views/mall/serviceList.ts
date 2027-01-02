@@ -42,21 +42,7 @@ export function lengthText(m: number): string {
 // a day further off than tomorrow: 周三
 export const weekday = (day: string) => new Date(day + 'T12:00:00Z').toLocaleDateString(locale.value, { timeZone: 'UTC', weekday: 'short' })
 
-// a text in pieces, the ones that are what was searched for marked
-export function marked(text: string, q: string): { text: string; on: boolean }[] {
-  const low = text.toLowerCase(), w = q.trim().toLowerCase()
-  // some letters change length in lower case: then the places do not match
-  if (!w || low.length !== text.length) return [{ text, on: false }]
-  const out: { text: string; on: boolean }[] = []
-  let at = 0
-  for (let i = low.indexOf(w); i >= 0; i = low.indexOf(w, at)) {
-    if (i > at) out.push({ text: text.slice(at, i), on: false })
-    out.push({ text: text.slice(i, i + w.length), on: true })
-    at = i + w.length
-  }
-  if (at < text.length) out.push({ text: text.slice(at), on: false })
-  return out
-}
+export { marked } from '../../marked.ts'
 
 extend({
   'bk.ms.sub': ['附近 {n} 家，约好时间再去', '{n} nearby: book a time, then go'],
