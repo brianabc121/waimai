@@ -4718,3 +4718,76 @@ func TestBalanceSamplePlatformStoredOff(t *testing.T) {
 		"store_stored_sales": 28800, "store_cashout": 76000, "store_bonus_void": 15200})
 	walletClean(t)
 }
+
+// B-S118 (docs/MERCHANT_FEATURES_DESIGN.md §8.2, GJ10, §21.9; W9, W15): 常用
+// 组合 “想多做回头客” turns 充值送 back on by the owner's own switch (source
+// 常用组合); nothing is booked by turning it on, and what is sold after it
+// is booked as any top-up. B-S111's store, its first-top-up tier 300 + 30:
+//
+//	the campaign paused, 充值送 off: a top-up refused, nothing booked
+//	想多做回头客: 充值送 on, source combo; the campaign started again
+//	first top-up 300.00 + bonus 30.00: store_topup −300.00, store_bonus −30.00
+//	one chicken 169.00 from stored value (this tier gives no coupon):
+//	  bonus ⌊16900 × 3000 ÷ 33000⌋ = ⌊1536.36⌋ = 15.36, principal 153.64;
+//	  store_stored_sales 169.00; left principal 146.36, bonus 14.64
+//	paid back, the store's reason: 146.36 in cash, nothing kept, 14.64 void
+//	the store: −300.00 − 30.00 + 169.00 + 146.36 + 14.64 = 0
+func TestBalanceSampleComboStoredOn(t *testing.T) {
+	s := newStoredStore(t)
+	plainStore(t, s.store)
+	ctx, a := context.Background(), testApp
+	cust, phone := customer(t)
+	owner := hireOwner(t, s.store)
+
+	noErr(t, a.SetStoredCampaignStatus(ctx, s.branchID, s.campaign, "paused", s.owner))
+	_, err := a.SetFeature(ctx, &app.User{}, s.branchID, "stored", false)
+	noErr(t, err)
+	_, err = a.CreateTopup(ctx, s.slug, cust, app.TopupInput{TierID: s.first})
+	wantCode(t, err, "FEATURE_OFF")
+	wantBooks(t, "B-S118 off", storeBooks(t, s.branchID), map[string]int64{})
+
+	r, err := a.TurnOnCombo(ctx, owner, s.branchID, "regulars")
+	noErr(t, err)
+	if len(r.Skipped) != 0 {
+		t.Fatalf("B-S118 skipped %+v", r.Skipped)
+	}
+	if st := featureState(t, r.Features, "stored"); !st.On || st.Source != "combo" {
+		t.Fatalf("B-S118 充值送 after the set: %+v", st)
+	}
+	wantBooks(t, "B-S118 turned on", storeBooks(t, s.branchID), map[string]int64{})
+	noErr(t, a.SetStoredCampaignStatus(ctx, s.branchID, s.campaign, "active", s.owner))
+
+	tp, err := a.CreateTopup(ctx, s.slug, cust, app.TopupInput{TierID: s.first})
+	noErr(t, err)
+	tp, err = a.ConfirmTopup(ctx, s.branchID, tp.ID, app.TopupConfirm{PayType: "cash"}, s.owner)
+	noErr(t, err)
+	if tp.Status != "paid" || tp.Pay != 30000 || tp.Bonus != 3000 {
+		t.Fatalf("B-S118 top-up %+v, hand-worked 30000 + 3000", tp)
+	}
+	wantBooks(t, "B-S118 top-up", storeBooks(t, s.branchID), map[string]int64{"store_topup": -30000, "store_bonus": -3000})
+
+	o, err := s.placeAs(t, phone, "pickup", []app.QuoteLineInput{{ItemID: s.chicken, Qty: 1, OptionIDs: []int64{s.spiceMild}}}, true, nil)
+	noErr(t, err)
+	if o.Totals.Total != 16900 || o.StoredBonusPaid != 1536 || o.StoredPrincipalPaid != 15364 {
+		t.Fatalf("B-S118 spend: total %d, bonus %d, principal %d; hand-worked 16900, 1536, 15364",
+			o.Totals.Total, o.StoredBonusPaid, o.StoredPrincipalPaid)
+	}
+	checked(t, "B-S118 paid from stored value, 充值送 on by the set", o.ID)
+	o = finishPickup(t, o, s.staff)
+	checked(t, "B-S118 picked up", o.ID)
+	wantBooks(t, "B-S118 spend", storeBooks(t, s.branchID), map[string]int64{"store_topup": -30000, "store_bonus": -3000,
+		"store_stored_sales": 16900})
+	if bal := storedAt(t, cust, s.branchID); bal.Principal != 14636 || bal.Bonus != 1464 {
+		t.Fatalf("B-S118 left %+v, hand-worked 14636 + 1464", bal)
+	}
+
+	q, err := a.StoredCashout(ctx, s.branchID, cust, app.CashoutInput{Reason: "store", PayType: "cash", Consent: "in_person",
+		IdemKey: uniq("bs118")}, s.owner)
+	noErr(t, err)
+	if q.PaidOut != 14636 || q.Clawback != 0 || q.Bonus != 1464 {
+		t.Fatalf("B-S118 payback %+v, hand-worked paid 14636 kept 0 void 1464", q)
+	}
+	wantBooks(t, "B-S118 payback", storeBooks(t, s.branchID), map[string]int64{"store_topup": -30000, "store_bonus": -3000,
+		"store_stored_sales": 16900, "store_cashout": 14636, "store_bonus_void": 1464})
+	walletClean(t)
+}

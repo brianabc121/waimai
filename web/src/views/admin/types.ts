@@ -28,6 +28,8 @@ export interface PlatformFeature {
   // closed: not offered; closed_off: turned off for the stores that have it; gone: the platform's own switch is off
   closed: boolean; closed_off: boolean; gone?: boolean
   stores: number; on: number; opened_30: number; closed_30: number
+  // the system's suggestion of it in the last 30 days: made, 看看, 不用了 (§11)
+  tips_30: number; looks_30: number; nos_30: number
 }
 export interface PlatformSkip { key: string; branch_id: number; branch_name: string; merchant_name: string; why: 'in_use' | 'needed' | 'not_ready'
   check?: { needed_by: string[]; blocks: { kind: string; count: number; items: string[] }[] } }

@@ -83,7 +83,8 @@ func (a *App) RemindChecklists(ctx context.Context) (int, error) {
 }
 
 func (a *App) remindChecklists(ctx context.Context, now time.Time) (int, error) {
-	runs, err := loadAlertRuns(ctx, a.DB, `r.status='open' AND r.starts_at <= $1 AND r.closes_at > $1`, now)
+	// none of a store with 每日清单 off (GJ19): what is open closes by itself on time
+	runs, err := loadAlertRuns(ctx, a.DB, `r.status='open' AND r.starts_at <= $1 AND r.closes_at > $1 AND feature_on(r.branch_id, 'checklists')`, now)
 	if err != nil || len(runs) == 0 {
 		return 0, err
 	}

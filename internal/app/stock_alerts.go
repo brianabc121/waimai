@@ -65,7 +65,7 @@ func (a *App) refillAt(ctx context.Context, now time.Time) (int, error) {
 	var list []due
 	if err := rowsEach(ctx, a.DB, `SELECT l.branch_id, l.stock_item_id FROM stock_levels l
 		JOIN stock_items s ON s.id = l.stock_item_id
-		WHERE l.refill_to IS NOT NULL AND NOT s.archived AND NOT l.unused AND EXISTS (`+refillUserSQL+`)
+		WHERE l.branch_id IN `+stockStores+` AND l.refill_to IS NOT NULL AND NOT s.archived AND NOT l.unused AND EXISTS (`+refillUserSQL+`)
 		ORDER BY l.branch_id, l.stock_item_id`, nil,
 		func(r pgx.Rows) error {
 			var d due

@@ -509,7 +509,8 @@ func (a *App) summarizeChecklists(ctx context.Context, now time.Time) (int, erro
 	var branches []int64
 	if err := a.DB.QueryRow(ctx, `SELECT ARRAY(SELECT DISTINCT cb.branch_id FROM checklist_branches cb
 		JOIN checklists c ON c.id = cb.checklist_id
-		WHERE c.status = 'on' AND NOT EXISTS (SELECT 1 FROM checklist_settings s WHERE s.branch_id = cb.branch_id AND NOT s.summary))`).Scan(&branches); err != nil {
+		WHERE c.status = 'on' AND NOT EXISTS (SELECT 1 FROM checklist_settings s WHERE s.branch_id = cb.branch_id AND NOT s.summary)
+			AND feature_on(cb.branch_id, 'checklists'))`).Scan(&branches); err != nil {
 		return 0, err
 	}
 	n := 0

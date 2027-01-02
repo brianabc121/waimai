@@ -1252,3 +1252,27 @@ func (a *App) FeatureHidden() []string { return a.featureHidden(context.Backgrou
 
 // ForgetPlatformFeatures drops the kept platform_features (features_platform.go).
 func (a *App) ForgetPlatformFeatures() { a.platformFeaturesSaved() }
+
+// TipRuleKeys are the features of the system's suggestions, in their order
+// (features_tips.go).
+func TipRuleKeys() []string {
+	out := []string{}
+	for _, r := range tipRules {
+		out = append(out, r.key)
+	}
+	return out
+}
+
+// TryTipRule asks one rule of the suggestions of a store, whatever it has on.
+func (a *App) TryTipRule(ctx context.Context, branchID int64, key string) (bool, string, []int, error) {
+	for _, r := range tipRules {
+		if r.key == key {
+			var yes bool
+			var why string
+			nums := []int{}
+			err := a.DB.QueryRow(ctx, r.sql, branchID).Scan(&yes, &why, &nums)
+			return yes, why, nums, err
+		}
+	}
+	return false, "", nil, ErrNotFound
+}

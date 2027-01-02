@@ -182,6 +182,10 @@ type RoleFeatures struct {
 	Kept  []string `json:"kept"`
 	On    int      `json:"on"`
 	Total int      `json:"total"`
+	// Tip: today's suggestion to tell its owner on its page once (GJ9);
+	// TipDue: none worked out today yet, the back office asks for it
+	Tip    *FeatureTip `json:"tip,omitempty"`
+	TipDue bool        `json:"tip_due,omitempty"`
 }
 
 // roleFeatures makes a role's RoleFeatures from the switchable features that
@@ -255,6 +259,8 @@ type Features struct {
 	On       int             `json:"on"`
 	Total    int             `json:"total"`
 	Log      []FeatureLogRow `json:"log"`
+	// Combos: the common sets of features turned on at once (§8.2, GJ10)
+	Combos []FeatureCombo `json:"combos"`
 }
 
 var errFeatureLocked = Err(http.StatusConflict, "FEATURE_LOCKED", "the head office set this feature for its stores")
@@ -273,6 +279,18 @@ func (u *User) FeatureOff(branchID int64, key string) bool {
 	for _, r := range u.Roles {
 		if r.BranchID == branchID {
 			return r.Features != nil && slices.Contains(r.Features.Off, key)
+		}
+	}
+	return false
+}
+
+// FeatureAway says nothing of the feature shows in the store: it is off, or
+// this kind of store has none (GJ2), as the sign-in read it. The menu's red
+// numbers and the like do not count what is away (GJ19).
+func (u *User) FeatureAway(branchID int64, key string) bool {
+	for _, r := range u.Roles {
+		if r.BranchID == branchID {
+			return r.Features != nil && (slices.Contains(r.Features.Off, key) || slices.Contains(r.Features.None, key))
 		}
 	}
 	return false
@@ -361,6 +379,7 @@ func (a *App) FeaturesOf(ctx context.Context, branchID int64) (*Features, error)
 	}); err != nil {
 		return nil, err
 	}
+	out.Combos = combosOf(out)
 	return out, nil
 }
 

@@ -12,7 +12,8 @@ import { locale, setLocale, t } from '../i18n'
 import { can, currentRole, hqOfStore, logout, openHQ, reloadUser, sellsGoods, sellsParcel, sellsServices, session, setAdminView } from '../session'
 import { pagePerms } from '../perms'
 import { hireOnly as hireOnlyNow, hireOnlyPage, homesOnly as homesOnlyNow, homesOnlyPage, parcelOnly, storeShows } from '../help/reach'
-import { featureFresh, featureKept, featureLink, featureOn, featureSeen, pageFeature, pagesOff } from '../features'
+import { featureFresh, featureKept, featureLink, featureOn, featureSeen, featureTipHere, pageFeature, pagesOff } from '../features'
+import type { FeatureTip } from '../types'
 import HelperNav from '../help/HelperNav.vue'
 import HelperAsk from '../help/HelperAsk.vue'
 import { isDesk } from '../help/side'
@@ -34,6 +35,7 @@ import { keepGet } from '../keep'
 
 const ApprovePinDialog = defineAsyncComponent(() => import('./ApprovePinDialog.vue'))
 const GuideTips = defineAsyncComponent(() => import('./start/GuideTips.vue'))
+const FeatureTipBar = defineAsyncComponent(() => import('./features/FeatureTip.vue'))
 const PhoneBindDialog = defineAsyncComponent(() => import('./prep/PhoneBindDialog.vue'))
 const ShiftCountSheet = defineAsyncComponent(() => import('./ShiftCountSheet.vue'))
 const TwoStepDialog = defineAsyncComponent(() => import('./TwoStepDialog.vue'))
@@ -212,15 +214,18 @@ const groupAts = ref(0)
 // the platform's fees, for the bar over the pages
 const fees = ref<Badges['fees']>()
 // all the menu's numbers come in one request, the ones this person may see
+// of the features the store has on (docs/MERCHANT_FEATURES_DESIGN.md §13,
+// GJ19: the basics ask 客户消息 and 服务费 only)
 const count = useBadges(() => session.branchId, () => {
   const w: BadgePart[] = []
   if (can('chat.reply')) w.push('chat')
   if (can('chat.reply') && show('/merchant/groups')) w.push('groups')
-  if (can('checklist.view')) w.push('checklists')
-  if (can('request.approve', 'discipline.manage')) w.push('requests')
-  if (role.value && !session.user?.is_platform_admin) w.push('mine')
-  if (can('post.write')) w.push('comments', 'meetups')
-  if (can('hire.manage')) w.push('hires')
+  if (can('checklist.view') && featureOn('checklists')) w.push('checklists')
+  if (can('request.approve', 'discipline.manage') && featureOn('requests')) w.push('requests')
+  if (role.value && !session.user?.is_platform_admin && featureOn('checklists')) w.push('mine')
+  if (can('post.write') && featureOn('posts')) w.push('comments')
+  if (can('post.write') && featureOn('meetups')) w.push('meetups')
+  if (can('hire.manage') && featureOn('hiring')) w.push('hires')
   if (can('post.write') && show('/merchant/yp')) w.push('yp')
   if (show('/merchant/homes')) w.push('homes')
   w.push('fees')
@@ -242,6 +247,8 @@ const count = useBadges(() => session.branchId, () => {
 // 房源's red number: conversations not read and homes about to end (FY53)
 const homesNew = computed(() => homesBadge.value.unread + homesBadge.value.ending)
 const requestsChanged = () => void count('requests')
+// 每日清单 turned off meanwhile: 我的清单 goes with it (it is not asked any more)
+watch(() => featureOn('checklists'), on => { if (!on) ckMine.value = false })
 // a change of the store's role permissions or of this person's role comes as a
 // refresh of the store: re-read what this person may do
 let chatSoon = 0, permSoon = 0
@@ -256,10 +263,12 @@ const countSoon = (e: Event) => {
   if (aboutSome(e)) return
   clearTimeout(permSoon); permSoon = window.setTimeout(reloadUser, 1500)
 }
-// the running work shift under the role (docs/SHIFT_DESIGN.md §7); read again now and then, as shifts change with the clock
+// the running work shift under the role (docs/SHIFT_DESIGN.md §7); read again now and then, as shifts change with the clock;
+// not read while 班次 is off (docs/MERCHANT_FEATURES_DESIGN.md GJ19), read at once when it is turned on
 let shiftTimer = 0
-const readShifts = () => { if (session.branchId && role.value) void loadWorkShifts(session.branchId) }
+const readShifts = () => { if (session.branchId && role.value && featureOn('work_shifts')) void loadWorkShifts(session.branchId) }
 onMounted(() => { readShifts(); shiftTimer = window.setInterval(readShifts, 300000) })
+watch(() => featureOn('work_shifts'), on => { if (on) readShifts() })
 // 在线 (docs/IM_UX_DESIGN.md §6.18): the store's customers see "店员在线"
 // while someone who answers them has the back office in view (the server
 // says which of the store's desks this person counts at)
@@ -286,6 +295,17 @@ const officePage = computed(() => route.path === '/merchant' || route.path.start
 // in the menu while the store gets ready and for a month after opening, then
 // under the settings; kept fresh as the owner goes from page to page
 const owner = computed(() => role.value === 'owner' && !viewing.value)
+// 系统建议 (docs/MERCHANT_FEATURES_DESIGN.md §8.1, GJ9): none worked out for
+// the store today, the owner's back office asks once; the one to tell is
+// shown on its page (全部订单、商品、员工)
+watch(() => owner.value && !!currentRole()?.features?.tip_due, async due => {
+  const f = currentRole()?.features, bid = session.branchId
+  if (!due || !f || !bid) return
+  f.tip_due = false
+  const r = await post<{ tip: FeatureTip | null }>(`/merchant/branches/${bid}/features/tip`).catch(() => null)
+  if (r?.tip && !r.tip.page_seen && session.branchId === bid) f.tip = r.tip
+}, { immediate: true })
+const tipHere = computed(() => owner.value ? featureTipHere(route.path) : null)
 const myGuide = computed(() => owner.value && guide.branch === session.branchId ? guide.info : null)
 const guidePinned = computed(() => !!myGuide.value?.pinned)
 // 员工 and 设置 fold like the groups above. Folded, 员工 carries the numbers of
@@ -600,6 +620,7 @@ const myHQ = computed(() => viewing.value ? null : hqOfStore())
         <div v-if="featKept" class="banner info no-print mb-banner" data-testid="feature-kept" :data-feature="featKept">
           <span class="grow">{{ t('gj.page_kept', { name: featureName(featKept) }) }}</span>
           <router-link v-if="owner" :to="featureLink(featKept)" class="small" data-testid="feature-kept-open">{{ t('gj.page_open') }} ›</router-link></div>
+        <FeatureTipBar v-if="tipHere" :key="tipHere.feature" :tip="tipHere" />
         <router-view :key="viewKey" />
       </template>
     </main>

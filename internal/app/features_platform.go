@@ -212,6 +212,11 @@ type PlatformFeature struct {
 	// turned on and off by owners and head offices in the last 30 days
 	Opened30 int `json:"opened_30"`
 	Closed30 int `json:"closed_30"`
+	// the system's suggestions of it in the last 30 days, and how many
+	// owners looked (看看) or said 不用了 (§8.1, §11)
+	Tips30  int `json:"tips_30"`
+	Looks30 int `json:"looks_30"`
+	Nos30   int `json:"nos_30"`
 }
 
 // PlatformSkip is a store the platform could not turn a closed feature off
@@ -288,12 +293,26 @@ func (a *App) PlatformFeaturesOf(ctx context.Context) (*PlatformFeatures, error)
 	}); err != nil {
 		return nil, err
 	}
+	tips := map[string][3]int{}
+	if err := rowsEach(ctx, a.DB, `SELECT feature, count(*) FILTER (WHERE act = 'tip'), count(*) FILTER (WHERE act = 'look'),
+		count(*) FILTER (WHERE act = 'no') FROM branch_feature_tip_log WHERE at > now() - interval '30 days' GROUP BY 1`, nil, func(r pgx.Rows) error {
+		var k string
+		var n [3]int
+		if err := r.Scan(&k, &n[0], &n[1], &n[2]); err != nil {
+			return err
+		}
+		tips[k] = n
+		return nil
+	}); err != nil {
+		return nil, err
+	}
 	gone := a.featureBars(ctx).gone
 	for _, d := range featureCatalog {
 		p := rows[d.Key]
 		f := PlatformFeature{Key: d.Key, No: d.No, Group: d.Group, Money: d.Money, Kinds: []string{}, NewFor: []string{},
 			Closed: p.closed, ClosedOff: p.closedOff, Gone: slices.Contains(gone, d.Key),
-			Stores: stores[d.Key], On: on[d.Key], Opened30: opened[d.Key], Closed30: closed[d.Key]}
+			Stores: stores[d.Key], On: on[d.Key], Opened30: opened[d.Key], Closed30: closed[d.Key],
+			Tips30: tips[d.Key][0], Looks30: tips[d.Key][1], Nos30: tips[d.Key][2]}
 		for _, k := range featureKinds {
 			if kindStore(k).has(d) {
 				f.Kinds = append(f.Kinds, k)

@@ -56,7 +56,7 @@ func otherCountry(t *testing.T, p plazaPlace) string {
 	t.Helper()
 	next := func(n int) string { return "X" + string('A'+(p.cc[1]-'A'+byte(n))%26) }
 	for n := 1; n < 26; n++ {
-		if cc := next(n); !p.storesNear(t, cc) {
+		if cc := next(n); app.CurrencyOf(cc) == "" && !p.storesNear(t, cc) { // not XK, a real country
 			return cc
 		}
 	}

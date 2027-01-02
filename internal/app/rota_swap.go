@@ -733,7 +733,7 @@ func (a *App) rotaOpenNoticeAt(ctx context.Context, now time.Time) (int, error) 
 	rows, err = a.DB.Query(ctx, `SELECT s.id, s.branch_id, to_char(s.monday, 'YYYY-MM-DD'), to_char(s.day, 'YYYY-MM-DD'), s.start_min,
 			s.end_min, s.starts_at, s.ends_at, s.label, s.post, s.from_user_id, w.published
 		FROM rota_shifts s JOIN rota_weeks w ON w.branch_id = s.branch_id AND w.monday = s.monday
-		WHERE s.open AND s.announced_at IS NULL AND s.starts_at > $1 AND w.published_at IS NOT NULL
+		WHERE s.open AND s.announced_at IS NULL AND s.starts_at > $1 AND w.published_at IS NOT NULL AND feature_on(s.branch_id, 'rota')
 			-- only those in the week as sent: the rest would fill the 200 and never be told
 			AND COALESCE(w.published->'open', '[]'::jsonb) ? (to_char(s.day, 'YYYY-MM-DD') || '|' || s.start_min || '|' || s.end_min || '|' || s.label || '|' || s.post)
 		ORDER BY s.starts_at LIMIT 200`, now)

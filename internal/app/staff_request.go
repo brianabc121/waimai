@@ -2450,7 +2450,7 @@ func (a *App) RemindRequests(ctx context.Context) (int, error) {
 func (a *App) remindRequestsAt(ctx context.Context, now time.Time) (int, error) {
 	rows, err := a.DB.Query(ctx, `SELECT `+requestCols+` FROM staff_requests r
 		WHERE r.reminded_at IS NULL AND ((r.status='pending' AND r.submitted_at < $1)
-			OR (r.status='approved' AND r.revoke_asked_at < $1)) ORDER BY r.id LIMIT 500`, now.Add(-rqRemindAge))
+			OR (r.status='approved' AND r.revoke_asked_at < $1)) AND feature_on(r.branch_id, 'requests') ORDER BY r.id LIMIT 500`, now.Add(-rqRemindAge))
 	if err != nil {
 		return 0, err
 	}

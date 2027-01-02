@@ -4,6 +4,7 @@
 // features.go); everything that hides with a feature asks here (GJ5, GJ15).
 import { ref } from 'vue'
 import { currentRole, session } from './session'
+import type { FeatureTip } from './types'
 
 // the features a store switches, in the order of the page (§4)
 export const FEATURE_GROUPS = ['order', 'delivery', 'staff', 'stock', 'members', 'plaza', 'store'] as const
@@ -64,6 +65,20 @@ export function featureShown(path: string): boolean {
 
 // where a feature's switch is: the page, at that line
 export const featureLink = (key: string) => ({ path: '/merchant/features', query: { f: key } })
+
+// 系统建议 (§8.1, GJ9): today's one for the owner, told once on its page
+// besides 进阶功能 (图 05). The sign-in says it, or that none is worked out
+// today (tip_due: the back office asks, StaffLayout)
+const TIP_PAGES: Record<string, string> = { orders: '/merchant/orders', menu: '/merchant/menu', staff: '/merchant/staff' }
+export function featureTipHere(path: string): FeatureTip | null {
+  const tip = currentRole()?.features?.tip
+  return tip && TIP_PAGES[tip.page] === path && featureOff(tip.feature) ? tip : null
+}
+// told, looked at or said no to: not on its page again
+export function dropFeatureTip() {
+  const f = currentRole()?.features
+  if (f) f.tip = null
+}
 
 // "新" on the menu for 7 days after a feature is turned on, or till its page
 // is opened once (§6): the server says which were turned on lately, this

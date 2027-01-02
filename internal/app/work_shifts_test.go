@@ -218,9 +218,11 @@ func TestWorkShiftSettings(t *testing.T) {
 	third := ws.Current
 	// Off once more. Pretend the off began today and the shifts before it a
 	// month ago: switching on drops that off, so the shifts are back at once.
+	// "Today" is the shift day that is running: the times turned on again
+	// start their day at 09:00, so from 08:00 to 09:00 it is still yesterday.
 	ws = onOff(false)
 	movePlan(t, third.ID, "2026-10-01")
-	_, err = a.DB.Exec(ctx, `UPDATE work_shift_plans p SET effective_day = ((now() AT TIME ZONE b.timezone) - interval '8 hours')::date
+	_, err = a.DB.Exec(ctx, `UPDATE work_shift_plans p SET effective_day = ((now() AT TIME ZONE b.timezone) - interval '9 hours')::date
 		FROM branches b WHERE b.id = p.branch_id AND p.id=$1`, ws.Next.ID)
 	noErr(t, err)
 	ws, err = a.WorkShifts(ctx, s.branchID)

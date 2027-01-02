@@ -260,7 +260,7 @@ func (a *App) loadUser(ctx context.Context, id int64) (*User, error) {
 		EXISTS (SELECT 1 FROM menu_items m WHERE m.branch_id = b.id AND m.book_shape = 'class' AND NOT m.archived), r.stock_acts,
 		r.stock_pay_limit, fee_locked(b.merchant_id) IS NOT NULL, ARRAY(SELECT k FROM unnest($2::text[]) k WHERE NOT feature_on(b.id, k)),
 		ARRAY(SELECT f.feature FROM branch_features f WHERE f.branch_id = b.id AND f.enabled AND f.source NOT IN ('system', 'platform')
-			AND f.changed_at > now() - interval '7 days'), `+featureKeptSQL("b")+`
+			AND f.changed_at > now() - interval '7 days'), `+featureKeptSQL("b")+`, `+roleTipSQL("b", "r.role")+`
 		FROM user_branch_roles r
 		JOIN branches b ON b.id = r.branch_id JOIN merchants m ON m.id = b.merchant_id
 		WHERE r.user_id=$1 AND b.deleted_at IS NULL AND m.deleted_at IS NULL ORDER BY r.branch_id`, id, switchableKeys())
@@ -274,11 +274,13 @@ func (a *App) loadUser(ctx context.Context, id int64) (*User, error) {
 		r := BranchRole{Posts: []Post{}, Brands: []BrandRef{}}
 		var modes, off, fresh, kept []string
 		var locked bool
+		var tip *roleTip
 		if err := rows.Scan(&r.BranchID, &r.BranchName, &r.MerchantID, &r.Via, &r.Slug, &r.Currency, &r.Country, &r.Role, &r.Platforms, &r.BrandIDs, &r.Preparing, &r.HireOnly,
-			&r.HomesOnly, &modes, &r.Tables, &r.Classes, &r.stockTicked, &r.StockPayLimit, &locked, &off, &fresh, &kept); err != nil {
+			&r.HomesOnly, &modes, &r.Tables, &r.Classes, &r.stockTicked, &r.StockPayLimit, &locked, &off, &fresh, &kept, &tip); err != nil {
 			return nil, err
 		}
 		r.Features = roleFeatures(modes, off, fresh, kept, a.featureBars(ctx))
+		tip.put(r.Features)
 		if locked {
 			feeLocked[r.MerchantID] = nil
 		}
