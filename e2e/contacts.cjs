@@ -195,8 +195,9 @@ await ann.p.check(tid('privacy-dm-contacts'))
 await ann.p.waitForSelector(tid('privacy-saved'))
 await shot(ann.p, 'ct-10-privacy')
 expect(await refused(fay.p, 'POST', '/customer/dms', { handle: ann.handle }) === 'DM_OFF', 'a group mate who is no contact cannot begin')
+const kept = ann.p.waitForResponse(r => r.request().method() === 'PUT' && /privacy/.test(r.url()) && r.ok())
 await ann.p.check(tid('privacy-dm-mates'))
-await ann.p.waitForTimeout(400)
+await kept
 step('只有联系人 in 隐私设置 closes the chat for a group mate who is none')
 
 // ---- on a computer ----

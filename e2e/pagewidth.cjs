@@ -25,7 +25,7 @@ const step = (s) => console.log('✓ ' + s)
 // the page, and the box whose inside has to be as wide as the bar's
 const ME = '.cframe', PLAZA = '.pz-pc, .pzp-pc'
 const PAGES = [
-  ['/', '.mbody'], ['/mall/ph/makati', ME], ['/mall/s/makati', '.shop-cols'], ['/ship', ME],
+  ['/', '.mbody'], ['/mall/ph/makati', ME], ['/mall/s/makati', '.shop-cols'], ['/services', '.mbody'], ['/ship', '.ship .body, .pc .body'], ['/mall/s/salon', '.shop-cols'], ['/mall/s/salon/book', ME],
   ['/orders', ME], ['/me', ME], ['/me/profile', ME], ['/me/addresses', ME], ['/me/favorites', ME], ['/me/coupons', ME],
   ['/me/support', ME], ['/me/help', ME], ['/me/level', ME], ['/mall/s/makati/offers', ME],
   ['/messages', '.mlx-body'],

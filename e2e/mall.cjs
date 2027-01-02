@@ -81,8 +81,9 @@ expect(!/su\.t\./.test(await page.textContent(peek)), 'a kind of store without i
 await page.click(tid('mall-peek-all'))
 await page.waitForSelector(`${tid('mall-services')} ${tid('mall-service')}`)
 expect((await cards(page, tid('mall-services'))).length === services.total, 'not all of them')
+expect(new URL(page.url()).pathname === '/services', 'all of them have a page of their own: ' + page.url())
 expect(!/su\.t\./.test(await page.textContent(tid('mall-services'))), 'a kind of store without its name in 到店服务')
-await page.click(`${tid('mall-categories')} button:first-child`)
+await page.goBack()
 await page.waitForSelector(store('tea'))
 step('到店服务 under 全部: the nearest three and the way to all of them')
 

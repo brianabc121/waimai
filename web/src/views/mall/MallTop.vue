@@ -80,6 +80,7 @@ function messages(e: MouseEvent) {
 .avatar { width: 36px; height: 36px; border-radius: 50%; background: var(--gold); color: var(--red) !important; font-weight: 700; place-items: center; }
 .msearch { grid-area: search; display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 4px 0 12px; background: var(--paper); border-radius: 12px; color: var(--muted); }
 .msearch input { flex: 1; min-width: 0; border: 0; padding: 0; background: none; color: var(--ink); outline: none; font-size: 16px; -webkit-appearance: none; appearance: none; }
+.msearch input::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; }
 .msearch input::placeholder { color: var(--muted); }
 .msearch .go { border: 0; background: var(--red); color: #fff; font-weight: 800; border-radius: 9px; height: 32px; padding: 0 18px; cursor: pointer; white-space: nowrap; letter-spacing: 1px; }
 .msearch .clear { border: 0; background: none; color: var(--muted); width: 36px; height: 36px; cursor: pointer; }

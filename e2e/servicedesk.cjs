@@ -211,10 +211,11 @@ try {
   await cust.waitForSelector(tid('mall-cat-services'))
   step('到店服务 by kind: the billiard hall is listed, no booking needed')
 
-  // the mall's own search says 到店服务 has some; there the service found is marked and first
+  // the mall's own search lists it among what it finds (docs/BOOKING_DESIGN.md §13); on 到店服务 itself the service found is marked and first
   await cust.fill(tid('mall-search'), '推拿')
   await cust.press(tid('mall-search'), 'Enter')
-  await cust.click(tid('mall-svc-found'))
+  await cust.waitForSelector(`${tid('mall-peek')} ${tid('mall-service')}[data-slug="spa"] mark:has-text("推拿")`)
+  await cust.goto(BASE + '/services?q=' + encodeURIComponent('推拿'))
   await cust.waitForSelector(`${tid('mall-service')}[data-slug="spa"] mark:has-text("推拿")`)
   expect(/全身推拿/.test(await flat(spaCard.locator(tid('mall-service-line')).first())), 'the service found is the first line')
   await shot(cust, 'svcdesk-5b-search')

@@ -34,8 +34,8 @@ var queryLimits = map[string]int{
 	"bills":                4, // the sums are of the whole period, the orders of one page (docs/MERCHANT_PERF_DESIGN.md SD9)
 	"head office":          23,
 	"members":              4,
-	"the whole inbox":      15,
-	"a row of the inbox":   4,
+	"the whole inbox":      16, // +1: who waits under 陌生消息 (inboxStrangers, docs/CONTACTS_DESIGN.md §6)
+	"a row of the inbox":   5, // +1: the same line, told again with the row that changed
 	"the number on 消息":     2,
 }
 
