@@ -42,7 +42,7 @@ const via = ipad ? '?via=device' : ''
 // a phone signed in gets the notes it wrote before (常用备注, Q5); a tablet is nobody's
 if (!ipad && !previewing) void loadCustomer()
 
-type Phase = 'loading' | 'ready' | 'idle' | 'not_open' | 'closed' | 'bad_code' | 'pair' | 'offline' | 'soon'
+type Phase = 'loading' | 'ready' | 'idle' | 'not_open' | 'closed' | 'bad_code' | 'pair' | 'offline' | 'soon' | 'scan_off'
 const phase = ref<Phase>('loading')
 const access = ref<TableAccess | null>(null)
 const bill = ref<Bill | null>(null)
@@ -65,6 +65,7 @@ function setPhase(e: unknown) {
   else if (code === 'TABLE_SESSION_CLOSED') { phase.value = entered || bill.value ? 'closed' : 'not_open'; bill.value = null }
   else if (code === 'DEVICE_NOT_PAIRED') phase.value = 'pair'
   else if (code === 'NOT_FOUND') phase.value = 'bad_code'
+  else if (code === 'SCAN_OFF') phase.value = 'scan_off' // 扫码下单 off (docs/MERCHANT_FEATURES_DESIGN.md §22.2): the staff take the order
   else if (code === 'STORE_OPENING_SOON') phase.value = 'soon' // docs/MERCHANT_SIGNUP_DESIGN.md §6.1
   else if (phase.value === 'loading') phase.value = 'offline'
 }
@@ -319,6 +320,9 @@ active.value = api
     <div v-else-if="phase === 'offline'" class="section stack"><div class="banner bad">{{ t('offline') }}</div><button class="btn" @click="reenter">{{ t('retry') }}</button></div>
     <div v-else-if="phase === 'bad_code'" class="section"><div class="banner bad">{{ t('bad_table_code') }}</div></div>
     <div v-else-if="phase === 'soon'" class="section"><div class="banner warn" data-testid="table-soon">{{ t('tb.soon') }}</div></div>
+    <div v-else-if="phase === 'scan_off'" class="section stack">
+      <div class="banner warn" data-testid="table-scan-off">{{ t('tb.scan_off') }}</div><button class="btn" @click="reenter">{{ t('retry') }}</button>
+    </div>
     <div v-else-if="phase === 'not_open'" class="section stack">
       <div class="banner warn" data-test="not-open">{{ t('table_not_open') }}</div><button class="btn" @click="reenter">{{ t('retry') }}</button>
     </div>

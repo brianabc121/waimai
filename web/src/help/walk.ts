@@ -7,7 +7,7 @@
 import { reactive } from 'vue'
 import type { Router } from 'vue-router'
 import { anchorsOf, boxOf } from '../guide'
-import type { Entry } from './catalog'
+import { menuPage, type Entry } from './catalog'
 
 export interface Box { left: number; top: number; width: number; height: number }
 // what a walk came from, and how it ended (docs/HELPER_GROW_DESIGN.md ZS52):
@@ -48,7 +48,7 @@ const reveal = (path: string, drawer: boolean) => window.dispatchEvent(new Custo
 // 我的 › 收货地址)
 function menuLink(e: Entry): HTMLElement | null {
   if (!e.page) return null
-  const page = e.page
+  const page = menuPage(e.page)
   // the back office's menu, the platform's (views/admin/AdminLayout.vue), or the customer's tabs
   const office = document.querySelector('nav.staffbar') ? 'nav.staffbar' : document.querySelector('nav.adm-side') ? 'nav.adm-side' : ''
   const sel = office ? office + ' a[href]' : 'nav.ctabs a[href], nav.mlinks a[href]'
@@ -125,7 +125,7 @@ export async function showWhere(e: Entry): Promise<boolean> {
   endWalk()
   const mine = run
   walk.entry = e
-  if (e.page) reveal(e.page, true)
+  if (e.page) reveal(menuPage(e.page), true)
   await new Promise(r => setTimeout(r, 260)) // the group and the drawer open
   if (mine !== run) return true
   const a = menuLink(e)
@@ -150,7 +150,7 @@ export async function takeMe(e: Entry, router: Router, came: Came = 'other', ask
     const here = location.pathname === e.page && Object.entries(e.query ?? {}).every(([k, v]) => new URLSearchParams(location.search).get(k) === v)
     if (!here || e.hash && location.hash !== e.hash) await router.push({ path: e.page, query: e.query, hash: e.hash }).catch(() => null)
     if (mine !== run) return
-    reveal(e.page, false)
+    reveal(menuPage(e.page), false)
     await new Promise(r => setTimeout(r, 300))
     if (mine !== run) return
     const a = menuLink(e)

@@ -7,7 +7,7 @@ import { currentRole, session } from './session'
 import type { FeatureTip } from './types'
 
 // the features a store switches, in the order of the page (§4)
-export const FEATURE_GROUPS = ['order', 'delivery', 'staff', 'stock', 'members', 'plaza', 'store'] as const
+export const FEATURE_GROUPS = ['main', 'order', 'delivery', 'staff', 'members', 'plaza', 'store'] as const
 
 // featureOff: the store has the feature and it is off
 export const featureOff = (key: string) => !!currentRole()?.features?.off.includes(key)
@@ -37,7 +37,10 @@ export const pagesOff = (k: string, path?: string) => anyShown(k, path) ? '' : k
 // featureOn itself); 会员充值 sells 充值送 and 次卡, 店铺余额 keeps the
 // balances of 充值送 and of refunds and change
 const PAGES: [string, string][] = [
-  ['/merchant/order/platform', 'platform'], ['/merchant/queue', 'queue'], ['/kitchen', 'kitchen'], ['/merchant/progress', 'kitchen_plus'],
+  // the tables and their desk stay while anyone orders at them: staff (堂食下单)
+  // or the guests (扫码下单); the menu lists the desk with 堂食下单 only (§22.2)
+  ['/merchant/order/dine', 'dine_orders|scan_orders'], ['/merchant/tables', 'dine_orders|scan_orders'],
+  ['/merchant/order/delivery', 'delivery_orders'], ['/merchant/order/platform', 'platform'], ['/merchant/queue', 'queue'], ['/kitchen', 'kitchen'], ['/merchant/progress', 'kitchen_plus'],
   ['/merchant/voids', 'voids_log'], ['/merchant/stats', 'stats'],
   ['/merchant/dispatch', 'dispatch'], ['/merchant/rider-chats', 'rider_chat'], ['/merchant/addresses', 'delivery_stats'],
   ['/merchant/riders', 'riders'],

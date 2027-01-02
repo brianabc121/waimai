@@ -141,6 +141,7 @@ extend({
   'sf.soon': ['即将开业', 'Opening soon'],
   'sf.soon_hint': ['本店正在筹备，开业后就能下单。', 'This store is getting ready. You can order once it opens.'],
   'sf.try_mode': ['试单模式：这是你的店，只有你能看到，可以正常下单。', 'Trial mode: this is your store and only you can order now.'],
+  'tb.scan_off': ['本店没有开扫码点单，请找店员点单。', 'This store does not take orders by scanning. Please order with the staff.'],
   'tb.soon': ['本店即将开业，开业后才能扫码使用。', 'This store opens soon. Scanning works once it opens.'],
   // every industry, and a business that only hires (docs/OPEN_HIRING_DESIGN.md §4.3)
   'su.industry': ['行业', 'Industry'], 'su.ind_more': ['更多 {n} 个', '{n} more'],

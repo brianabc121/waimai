@@ -31,9 +31,15 @@ func TestPlatformFeaturesOverHTTP(t *testing.T) {
 	if q := line(out, "queue"); len(q["new_for"].([]any)) != 0 || q["closed"] != false {
 		t.Fatalf("out of the box every feature is off for new stores and offered: %v", q)
 	}
-	// but the store's own riders, for new stores that deliver (配送, §22.3)
+	// but the store's own riders, for new stores that deliver (配送, §22.3),
 	if r := line(out, "own_riders"); fmt.Sprint(r["new_for"]) != "[goods parcel]" || r["closed"] != false {
 		t.Fatalf("own riders out of the box: %v", r)
+	}
+	// and orders at the table, by scanning and by the staff, for new stores that sell goods (§22.2)
+	for _, k := range []string{"dine_orders", "scan_orders", "delivery_orders"} {
+		if o := line(out, k); fmt.Sprint(o["new_for"]) != "[goods]" || o["closed"] != false {
+			t.Fatalf("%s out of the box: %v", k, o)
+		}
 	}
 	admin.want(422, "VALIDATION", "PUT", "/admin/features", map[string]any{"features": []any{map[string]any{"key": "nope"}}})
 	admin.want(422, "VALIDATION", "PUT", "/admin/features", map[string]any{"features": []any{
@@ -55,7 +61,7 @@ func TestPlatformFeaturesOverHTTP(t *testing.T) {
 	for _, b := range d["branches"].([]any) {
 		br := b.(map[string]any)
 		on := fmt.Sprint(br["features_on"])
-		if on != "[queue own_riders]" || br["features"].(map[string]any)["on"].(float64) != 2 {
+		if on != "[dine_orders scan_orders delivery_orders own_riders queue]" || br["features"].(map[string]any)["on"].(float64) != 5 {
 			t.Fatalf("store %v: 进阶功能 %s %v", br["name"], on, br["features"])
 		}
 	}

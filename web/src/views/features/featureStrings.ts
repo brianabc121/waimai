@@ -9,10 +9,10 @@ extend({
   'gj.title': ['进阶功能', 'Advanced features'],
   'gj.sub': ['新店默认只有普通版。下面的功能都免费，按需要打开；关掉只是藏起来，数据留着。', 'New stores start with the basics. Everything below is free: turn on what you need. Turning one off only hides it; the data stays.'],
   'gj.read_only': ['只有店主能打开或关掉，你可以先看看有哪些。', 'Only the owner can turn these on or off. You can look through them.'],
+  'gj.g.main': ['主要模块', 'Main modules'],
   'gj.g.order': ['点单和订单', 'Ordering and orders'],
   'gj.g.delivery': ['配送', 'Delivery'],
   'gj.g.staff': ['员工', 'Staff'],
-  'gj.g.stock': ['库存', 'Stock'],
   'gj.g.members': ['会员和营销', 'Members and marketing'],
   'gj.g.plaza': ['广场', 'Plaza'],
   'gj.g.store': ['店铺和接入', 'Store and connections'],
@@ -93,6 +93,15 @@ extend({
   'gj.d.queue': ['顾客扫码或拿纸质号排队，门口的屏幕叫号。', 'Customers take a number by QR code or on paper, and a screen at the door calls them.'],
   'gj.u.queue': ['奶茶咖啡店、门口常排队的饭店', 'tea and coffee shops, restaurants with a line at the door'],
   'gj.a.queue': ['点单 › 排队叫号；叫号屏；顾客扫码取号的页面。', 'Ordering › Queue; the calling screen; the page customers take a number on.'],
+  'gj.d.dine_orders': ['店员在桌台替客人点单、加单。不打开时客人扫桌上的码自己点，开台、看单、上桌、退货、结账在桌台页。', 'Staff take and add to orders at the table. Off, guests order by the code on the table, and tables are opened, served, voided and checked out from Tables.'],
+  'gj.u.dine_orders': ['店员在桌边点单的饭店', 'restaurants where staff take the order at the table'],
+  'gj.a.dine_orders': ['点单 › 堂食下单；桌台账单里能加单、再来一份。', 'Ordering › Dine-in order; items can be added from a table’s bill.'],
+  'gj.d.scan_orders': ['客人用手机扫桌上的码，或在桌上的平板自己点单。不打开时扫码会提示找店员点单，桌台页不显示二维码和平板配对。', 'Guests order with their phone by the code on the table, or on the table’s tablet. Off, the code tells them to order with the staff, and Tables shows no codes or tablets.'],
+  'gj.u.scan_orders': ['想让客人自己点、少用人的堂食店', 'dine-in stores where guests order for themselves'],
+  'gj.a.scan_orders': ['桌台页每张桌有二维码和平板配对；客人扫码就能点单、加单。', 'A code and tablet pairing for every table on Tables; guests scan to order and add.'],
+  'gj.d.delivery_orders': ['店员替顾客下外卖单和自取单（电话、微信来的），也能替顾客加单。顾客自己在网上下的单不受影响。', 'Staff enter delivery and pickup orders for customers (by phone or chat) and add to them. Orders customers place online are not affected.'],
+  'gj.u.delivery_orders': ['常接电话、微信订单的店', 'stores that take orders by phone or chat'],
+  'gj.a.delivery_orders': ['点单 › 外卖下单；订单页的“新建外卖单”；订单里能替顾客加单。', 'Ordering › Delivery order; a new delivery order from the order page; adding to an order for the customer.'],
   'gj.d.kitchen': ['后厨屏：后厨点做好、打包台点打包几袋，员工工作台有后厨和打包岗位。不打开时，在订单页点“做好了”就能交出去。', 'The kitchen screen: the kitchen marks dishes ready and the packing counter packs, with kitchen and packing posts on the staff workbench. Off, “Mark ready” on the order page is enough to hand an order over.'],
   'gj.u.kitchen': ['后厨和前台分开、单多的', 'stores with a kitchen apart from the counter and many orders'],
   'gj.a.kitchen': ['左侧多“后厨”一页；订单页的“做好了”换成在后厨屏上按；堂食的商品要后厨做好才能上桌。', 'A “Kitchen” page in the menu; orders are marked ready on it instead of on the order page; dine-in dishes are served once the kitchen marks them ready.'],
@@ -118,6 +127,7 @@ extend({
   'gj.u.own_riders': ['有自己骑手的店', 'stores with riders of their own'],
   'gj.a.own_riders': ['订单页顶上多骑手栏，订单里能派骑手；员工页多“骑手”岗位。配送调度、核对后 3 位、骑手会话、骑手位置要先打开这一项。', 'The rider bar over the orders and riders to give orders to; a “Rider” post on the Staff page. Dispatch, the 3-digit check, rider chats and rider positions need this on.'],
   'gj.w.own_riders': ['骑手岗位的员工在工作台上接单、送单。', 'Staff at the rider post take and deliver orders on the workbench.'],
+  'gj.b.open_tables': ['还有 {n} 张桌开着：{items}。先结账或退桌。', '{n} tables are still open: {items}. Check them out or let them go first.'],
   'gj.b.rider_orders': ['还有 {n} 张单在骑手手上：{items}。先送完，或者在订单里撤回。', '{n} orders are with riders: {items}. Deliver them or take them back first.'],
   'gj.b.rider_floats': ['{items} 身上还带着店里的零钱（{n} 笔）。先在订单页的骑手栏收回。', '{items} still carry the store’s change ({n}). Take it back on the rider bar first.'],
   'gj.d.dispatch': ['三栏看待配送、等骑手、配送中的单，骑手排队派单。', 'Three columns for orders to send, waiting for a rider and on the way, with the riders in a queue.'],
@@ -257,6 +267,7 @@ const STEPS: Record<string, string> = {
   brands: 'm.h.brand_add', decor: 'm.h.banner m.h.store_look', promos: 'm.h.promo_new m.h.coupon_back', item_promos: 'm.h.second_half',
   group_runs: 'm.p.group_run_new', stored: 'm.h.topup_offer', packs: 'm.h.pack_new', tg: 'm.p.tg_plan',
   work_shifts: 'm.p.set_shifts m.h.shift_count', commission: 'm.p.commission', own_riders: 'm.h.staff_add m.h.assign_rider',
+  dine_orders: 'm.h.open_table', scan_orders: 'm.h.table_add m.h.table_qr', delivery_orders: 'm.h.phone_order',
 }
 export const FEATURE_STEPS: Record<string, string[]> = Object.fromEntries(Object.entries(STEPS).map(([k, v]) => [k, v.split(' ')]))
 
@@ -264,6 +275,7 @@ type Go = { path: string; hash?: string; query?: Record<string, string> }
 // 去设置: where a feature that is on is set up
 export const FEATURE_GO: Record<string, Go> = {
   platform: { path: '/merchant/settings', hash: '#set-platforms' }, queue: { path: '/merchant/queue' },
+  dine_orders: { path: '/merchant/order/dine' }, scan_orders: { path: '/merchant/tables' }, delivery_orders: { path: '/merchant/order/delivery' },
   kitchen: { path: '/kitchen' }, kitchen_plus: { path: '/merchant/settings', hash: '#set-stations' }, voids_log: { path: '/merchant/voids' }, stats: { path: '/merchant/stats' },
   own_riders: { path: '/merchant/staff' }, dispatch: { path: '/merchant/dispatch' }, rider_chat: { path: '/merchant/rider-chats' }, delivery_stats: { path: '/merchant/addresses' },
   riders: { path: '/merchant/riders' }, training: { path: '/merchant/training' }, checklists: { path: '/merchant/checklists' },
@@ -280,6 +292,7 @@ export const FEATURE_GO: Record<string, Go> = {
 }
 // 去处理: where what keeps a feature on is finished
 export const BLOCK_GO: Record<string, Go> = {
+  open_tables: { path: '/merchant/tables' },
   platform_orders: { path: '/merchant/orders' }, rider_orders: { path: '/merchant/orders' }, rider_floats: { path: '/merchant/orders' }, queue_waiting: { path: '/merchant/queue' },
   stations_active: { path: '/merchant/settings', hash: '#set-stations' }, exams_running: { path: '/merchant/training' },
   roles_changed: { path: '/merchant/staff/roles' }, stock_counts: { path: '/merchant/stock/count' },

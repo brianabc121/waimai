@@ -16,7 +16,7 @@ import (
 )
 
 // The groups of the page, in its order (§4).
-var featureGroups = []string{"order", "delivery", "staff", "stock", "members", "plaza", "store"}
+var featureGroups = []string{"main", "order", "delivery", "staff", "members", "plaza", "store"}
 
 // FeatureBlock is something in use that keeps a feature from being turned
 // off (GJ6): what (Kind), how many, and the first few of them by name or
@@ -31,7 +31,7 @@ type FeatureBlock struct {
 
 type featureDef struct {
 	Key   string
-	No    int // F1–F45 of §4 and §22
+	No    int // F1–F47 of §4 and §22
 	Group string
 	// Money: turning it off stops only what is new (GJ7, §16)
 	Money bool
@@ -49,23 +49,32 @@ type featureDef struct {
 
 // featureCatalog is every feature, in the order of the page (§4).
 var featureCatalog = []featureDef{
-	// 点单和订单
-	{Key: "platform", No: 1, Group: "order", For: "goods", blocks: platformOrdersOpen},
-	{Key: "queue", No: 2, Group: "order", For: "goods_services", blocks: queueWaiting},
+	// 八块模块 (§22, brian 2027-01-02): each on its own
+	// 堂食下单: staff take a table's order. Off, its desk opens, serves, voids
+	// and checks out (§22.2), and the guests order by the code
+	{Key: "dine_orders", No: 44, Group: "main", For: "goods", blocks: openTablesWithout("scan_orders")},
+	// 扫码下单: guests order at the table, by its code or its tablet
+	{Key: "scan_orders", No: 46, Group: "main", For: "goods", blocks: openTablesWithout("dine_orders")},
+	// 外卖下单: staff enter a delivery or a pickup for a customer, and add to one
+	{Key: "delivery_orders", No: 47, Group: "main", For: "goods"},
 	// 厨房 (F43, brian 2027-01-02): the kitchen screen and the workbench's
 	// stations and packing counter. Off, the order page's 做好了 packs an
 	// order and a table's dishes count as being made once sent (§22)
-	{Key: "kitchen", No: 43, Group: "order", For: "goods"},
+	{Key: "kitchen", No: 43, Group: "main", For: "goods"},
+	// 配送 (F45, brian 2027-01-02): the store's own riders, the rider bar over
+	// the orders, giving them orders and their workbench. Off, a delivery goes
+	// by an outside courier (叫跑腿 is basic, §22.3)
+	{Key: "own_riders", No: 45, Group: "main", For: "delivery", blocks: ridersOut},
+	{Key: "stock", No: 17, Group: "main", For: "any", blocks: stockOpen, on: stockOn},
+	// 点单和订单
+	{Key: "platform", No: 1, Group: "order", For: "goods", blocks: platformOrdersOpen},
+	{Key: "queue", No: 2, Group: "order", For: "goods_services", blocks: queueWaiting},
 	{Key: "kitchen_plus", No: 3, Group: "order", For: "goods", Requires: []string{"kitchen"}, blocks: stationsActive},
 	{Key: "scheduled", No: 4, Group: "order", For: "goods"},
 	{Key: "baskets", No: 5, Group: "order", For: "goods"},
 	{Key: "voids_log", No: 36, Group: "order", For: "goods"},
 	{Key: "stats", No: 37, Group: "order", For: "any"},
 	// 配送
-	// 配送 (F45, brian 2027-01-02): the store's own riders, the rider bar over
-	// the orders, giving them orders and their workbench. Off, a delivery goes
-	// by an outside courier (叫跑腿 is basic, §22.3)
-	{Key: "own_riders", No: 45, Group: "delivery", For: "delivery", blocks: ridersOut},
 	{Key: "dispatch", No: 6, Group: "delivery", For: "delivery", Requires: []string{"own_riders"}},
 	{Key: "handoff_check", No: 7, Group: "delivery", For: "goods_delivery", Requires: []string{"own_riders"}, on: tellCheckRiders, off: tellCheckRiders},
 	{Key: "rider_chat", No: 8, Group: "delivery", For: "rider", Requires: []string{"own_riders"}},
@@ -81,8 +90,6 @@ var featureCatalog = []featureDef{
 	{Key: "commission", No: 16, Group: "staff", For: "services", Money: true},
 	{Key: "attendance", No: 39, Group: "staff", For: "any"},
 	{Key: "roles", No: 40, Group: "staff", For: "any", blocks: rolesChanged},
-	// 库存
-	{Key: "stock", No: 17, Group: "stock", For: "any", blocks: stockOpen, on: stockOn},
 	// 会员和营销
 	{Key: "members", No: 41, Group: "members", For: "members"},
 	{Key: "promos", No: 42, Group: "members", For: "any", Money: true, blocks: promosRunning},
@@ -638,6 +645,15 @@ func ridersOut(ctx context.Context, q Querier, branchID int64) ([]FeatureBlock, 
 	floats, err := countItems(ctx, q, "rider_floats", `SELECT u.display_name FROM rider_floats f JOIN users u ON u.id = f.rider_id
 		WHERE f.branch_id = $1 AND f.status = 'out' ORDER BY f.id`, branchID)
 	return append(out, floats...), err
+}
+
+// openTablesWithout: a table open now has nobody to order at it once both
+// its ways are off: the last of 堂食下单 and 扫码下单 waits for the open ones
+func openTablesWithout(other string) func(ctx context.Context, q Querier, branchID int64) ([]FeatureBlock, error) {
+	return func(ctx context.Context, q Querier, branchID int64) ([]FeatureBlock, error) {
+		return countItems(ctx, q, "open_tables", `SELECT t.name FROM dining_sessions s JOIN dining_tables t ON t.id = s.table_id
+			WHERE s.branch_id = $1 AND s.status = 'open' AND NOT feature_on($1, '`+other+`') ORDER BY s.id`, branchID)
+	}
 }
 
 // the kitchen stations still in use
