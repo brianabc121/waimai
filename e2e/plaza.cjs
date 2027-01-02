@@ -184,9 +184,21 @@ expect((await cust.locator(tid('plaza-city')).innerText()).includes('Makati'), '
 await cust.click(tid('plaza-city'))
 await cust.waitForSelector(tid('plaza-cities'))
 expect(await cust.locator(`${tid('city')}[data-id="${makati.id}"] .ok`).count() === 1, 'Makati is ticked')
+expect((await cust.locator(tid('cities-now')).innerText()).includes('Makati'), 'and is what is looked at, over the countries, provinces and cities')
 await shot(cust, 'pz-02-cities')
-await cust.click(tid('cities-close'))
-step('the plaza opens in the city of their last order; the city sheet lists it ticked')
+// Pasay is in the same city of the plaza: found by its name and chosen, the
+// plaza is the same and goes by that name, after a reload too (PLAZA_RADIUS_DESIGN §14.4)
+await cust.fill(tid('cities-search'), 'pasa')
+await cust.click(`${tid('cities-hits')} ${tid('city')}[data-city="Pasay"]`)
+await cust.waitForSelector(tid('plaza-cities'), { state: 'detached' })
+await cust.reload()
+await cust.waitForSelector(`${tid('plaza')}[data-city="${makati.id}"]`)
+expect((await cust.locator(tid('plaza-city')).innerText()).includes('Pasay'), 'the city chosen is the one it says')
+await cust.click(tid('plaza-city'))
+await cust.click(`${tid('city')}[data-city="Makati"]:not(:has(.ok))`)
+await cust.waitForSelector(tid('plaza-cities'), { state: 'detached' })
+expect((await cust.locator(tid('plaza-city')).innerText()).includes('Makati'), 'back to Makati')
+step('the plaza opens in the city of their last order; the city sheet lists it ticked, finds Pasay and goes by its name')
 
 // ---- writing: a picture, the store, what they had; the gate the first time ----
 // "晒一晒" on the order: the store and what they had are chosen already

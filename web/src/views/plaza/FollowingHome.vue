@@ -318,8 +318,8 @@ const login = () => signedIn(router)
       </aside>
     </div>
 
+    <template #cities><PlazaCities v-if="choosing && cityList" :list="cityList" :chosen="city?.id ?? 0" @pick="pickCity" @close="choosing = false" /></template>
     <template #after>
-      <PlazaCities v-if="choosing && cityList" :list="cityList" :chosen="city?.id ?? 0" @pick="pickCity" @close="choosing = false" />
       <FeedDialogs v-if="!over.open" />
     </template>
   </PlazaFrame>
