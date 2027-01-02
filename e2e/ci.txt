@@ -213,7 +213,7 @@ homes-import.cjs  房屋 第三批③下: an agent imports homes from an Excel s
 [5]
 optiontemplates.cjs  Option templates: sizes, extras and flavours written once, the item note on every item, a different note a line of its own
 optiontemplates2.cjs  Option templates, second batch: notes for the whole order, an item's own price, picked to start with, minutes, industries
-booking.cjs  Booking a service: the customer books, moves it; the store checks the guest in, serves, takes the money; rooms on the calendar; my day
+booking.cjs  Booking a service: a foot spa's store page (lengths on a card, an add-on, the free days, a person, the search) on a phone and a computer; the customer books, moves it; the store checks the guest in, serves, takes the money; rooms on the calendar; my day
 servicedesk.cjs  Service board and walk-ins: a number for a service, the rotation suggests, skip, call, start; the record; the health card; 到店服务 in the marketplace; a licence checked
 servicepacks.cjs  Session cards, tips and commission: a card sold at the counter, a walk-in paid by card plus a tip, refunded back to the card, the card given back; reconciliation, the guest's cards, my commission
 venues.cjs  Tables charged by the time: a walk-in opened and undone, paused, moved to another table, the bill as the card said; the time price on the kinds

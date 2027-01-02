@@ -68,6 +68,9 @@ function wake() {
   if (narrow.value) halfTimer = window.setTimeout(() => { if (!drag.on) half.value = true }, 4000)
 }
 
+// on a page that wants its foot clear it starts there (FD10)
+watch(() => helper.tuck, v => { if (v && narrow.value && !drag.on) { clearTimeout(halfTimer); half.value = true } })
+
 // dragging: up and down, to the other side, or down to the × (ZS3, ZS5)
 const drag = reactive({ on: false, moved: false, x: 0, y: 0, sx: 0, sy: 0, over: false })
 function down(e: PointerEvent) {
@@ -193,6 +196,7 @@ onMounted(() => {
   wantCat(catalog)
   poll = window.setInterval(looked, 500)
   looked(); wake(); blinkSoon()
+  if (helper.tuck && narrow.value) half.value = true
   window.addEventListener('keydown', key)
   window.addEventListener('resize', looked)
   for (const a of ACTS) window.addEventListener(a, moved, { capture: true, passive: true })
@@ -228,7 +232,7 @@ watch(() => helper.panel, o => {
 
 <template>
   <div v-if="helper.side" ref="root" class="fh-root no-print">
-    <button v-if="showButton" type="button" class="fh-fab" :class="[at, { pet: look() === 'pet', half: half && !drag.on && !talking, drag: drag.on && drag.moved }]"
+    <button v-if="showButton" type="button" class="fh-fab" :class="[at, { pet: look() === 'pet', half: half && !drag.on && !talking, tuck: helper.tuck, drag: drag.on && drag.moved }]"
       :style="fabStyle" :aria-label="t('fh.name')" :title="narrow ? undefined : t('fh.name') + ' (Ctrl K)'" data-testid="helper-fab"
       @pointerdown="down" @pointermove="move" @pointerup="up" @pointercancel="drag.on = false" @click="clicked" @keydown.enter.prevent="openPanel()" @keydown.space.prevent="openPanel()">
       <HippoPet v-if="look() === 'pet'" :eyes="happy ? 'happy' : bubble.doze ? 'sleep' : blink ? 'blink' : 'open'" :mouth="happy || talking ? 'talk' : bubble.doze ? 'o' : 'smile'"
@@ -280,6 +284,8 @@ watch(() => helper.panel, o => {
 .fh-fab.pet :deep(.hippo) { width: 50px; height: 50px; }
 .fh-fab.half.right { transform: translateX(60%); opacity: .7; }
 .fh-fab.half.left { transform: translateX(-60%); opacity: .7; }
+/* clear of the buttons at the end of a service's card (FD10) */
+.fh-fab.half.tuck.right { transform: translateX(94%); } .fh-fab.half.tuck.left { transform: translateX(-94%); }
 .fh-fab.drag { transition: none; opacity: .9; }
 .fh-badge { position: absolute; top: -6px; inset-inline-end: -8px; background: #f0c25e; color: #2f1810; border-radius: 10px; font-size: 11px; padding: 0 6px; line-height: 18px; border: 1.5px solid #fff; font-weight: 600; }
 .fh-x { position: absolute; top: -7px; inset-inline-start: -7px; width: 20px; height: 20px; border-radius: 50%; background: #fff; color: #6b4a3a; font-size: 14px; line-height: 20px;

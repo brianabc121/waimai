@@ -785,24 +785,34 @@ func (a *App) slots(ctx context.Context, q Querier, b *Branch, in SlotsInput, cu
 	if err := bk.checkLines(in.Lines); err != nil {
 		return nil, err
 	}
-	out := []SlotDay{}
-	for d := 0; d < in.Days; d++ {
-		day := bk.dayOf(first.AddDate(0, 0, d).Add(12 * time.Hour))
-		sd := SlotDay{Day: day.Format("2006-01-02"), Times: []string{}}
-		works := false
-		for _, t := range bk.starts(day) {
-			if t.Before(earliest) || (customer && t.After(latest)) {
-				continue
-			}
-			works = true
-			if _, ok := bk.plan(t, in.Lines); ok {
-				sd.Times = append(sd.Times, t.In(loc).Format("15:04"))
-			}
-		}
-		sd.Full = works && len(sd.Times) == 0
-		out = append(out, sd)
+	out := make([]SlotDay, in.Days)
+	for d := range out {
+		out[d] = bk.slotDay(first, d, earliest, latest, in.Lines, false)
 	}
 	return out, nil
+}
+
+// slotDay is the times the services can start at, d days after first, not
+// before earliest (and for customers not after latest); firstOnly stops at
+// the first one.
+func (bk *bookBook) slotDay(first time.Time, d int, earliest, latest time.Time, lines []ServiceLineInput, firstOnly bool) SlotDay {
+	day := bk.dayOf(first.AddDate(0, 0, d).Add(12 * time.Hour))
+	sd := SlotDay{Day: day.Format("2006-01-02"), Times: []string{}}
+	works := false
+	for _, t := range bk.starts(day) {
+		if t.Before(earliest) || (bk.customer && t.After(latest)) {
+			continue
+		}
+		works = true
+		if _, ok := bk.plan(t, lines); ok {
+			sd.Times = append(sd.Times, t.In(bk.loc).Format("15:04"))
+			if firstOnly {
+				break
+			}
+		}
+	}
+	sd.Full = works && len(sd.Times) == 0
+	return sd
 }
 
 // BookingSlots is the free times on a store's page.

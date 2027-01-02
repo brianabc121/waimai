@@ -1,4 +1,4 @@
-# 经典（classic）1.0.7
+# 经典（classic）1.1.0
 
 平台自带的第一套店铺模板，也是兜底模板：店主没选过模板时用它；别的模板 3 秒没加载出来、加载失败或运行出错时，外壳都退回它（[STORE_THEME_DESIGN.md](../../../../docs/STORE_THEME_DESIGN.md) 第 9 节）。所以它要支持所有店：商品店、服务店（预约）、集运店（`kinds` 里的 `parcel` 只有经典支持）。
 
@@ -7,7 +7,7 @@
 - 商城的深红、米色、金色（`.warm` 外观），不吃配色方案里除主色外的变量；主色给扫码点单页、平板和登录页用。
 - 顶上是宣传图（物料轮播，没有就用封面图），店铺卡压在图下沿；下面四个标签：商品、评价、动态（有动态才有）、商家。
 - 手机：左边分类、右边商品，底部购物车条压在顾客导航上；电脑：右边一直是购物车卡片，商品在左。
-- 服务店：“预约服务”标签列服务，约好就是服务订单；又卖商品的店在商品和服务之间切换。
+- 服务店（[SERVICE_STORE_STYLE_DESIGN.md](../../../../docs/SERVICE_STORE_STYLE_DESIGN.md)）：店铺头换成服务店的（店内照片、评分和约过几次、执照、导航电话问商家），下面一排“最早可约”，再是项目、技师、评价、到店须知；手机上选了项目底部出一条，电脑右边一直有“预约”那块。又卖商品的店在商品和服务之间切换。
 - 集运店：估价、线路和自提点（平台的 `HmParcelHome` 块）。
 
 ## 设置
@@ -27,6 +27,7 @@
 - `Home.vue`：看渠道分两页：外卖（商城店铺页、店铺自己的网站）是 `StorePage.vue`，扫码点单和平板（`useTable()` 有桌台）是 `TablePage.vue`。都只 import `@hm/theme` 和本文件夹。
 - `StorePage.vue`：外卖店铺页整页。
 - `TablePage.vue`：扫码点单和平板：顶栏（店名 · 桌名、换语言、“点单 / 已点”切换）、堂食活动、商品列表、本轮购物车条（`HmCartBar`）和已点（`HmBill`）。吃配色方案的主色（`HmPage look="brand"`），平板默认 `grid`。
+- `sections/ServiceHead.vue`：服务店的店铺头。
 - `sections/MenuList.vue`：三种排法的商品列表（分类栏、商品行、加减按钮），两页共用；后台模板页的预览还用 `views/MenuList.vue`，第二批店主端换成真预览。
 - `theme.json`、`presets/*.json`：要和平台的模板清单（`internal/app/store_themes.go` 的 `Themes`）一致，`TestThemesMatchTheirFiles` 检查。
 - `strings.json`：经典没有自己的文案，全部用平台文案（`t()` 先找模板文案再找平台的）。
@@ -38,6 +39,7 @@
 
 ## 版本
 
+- 1.1.0（服务店的店铺页改版，[SERVICE_STORE_STYLE_DESIGN.md](../../../../docs/SERVICE_STORE_STYLE_DESIGN.md) 第一批，要 SDK 1.7）：服务店换了店铺头、“最早可约”、项目和技师的卡片，搜索框能搜项目和技师，标签“服务”改叫“项目”。只卖商品的店和集运店不变；店铺页的设置没变。
 - 1.0.7（客户端下单的开关，[MERCHANT_FEATURES_DESIGN.md](../../../../docs/MERCHANT_FEATURES_DESIGN.md) 第 22.4 节，要 SDK 1.6）：商家关了“客户端下单”，店铺页只看商品，商品行上没有加号和“选规格”，点商品照样看详情；扫码点单和平板不受影响。
 - 1.0.6（商家端提速第三批，[MERCHANT_PERF_DESIGN.md](../../../../docs/MERCHANT_PERF_DESIGN.md) SD19）：效果图从 `screenshot.png` 换成 `screenshot.webp`，店主打开“模板”页少下载一半多；页面样子没变。
 - 1.0.5（代码审查 d70f746 第 8 批）：给订单加单、在拼单里点东西时，顶上有平台的提示条，电脑上左边的分类栏不再比屏幕高出一截（最大高度减去 `--hm-top`）。
