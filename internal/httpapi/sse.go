@@ -146,7 +146,7 @@ func (s *subscription) mayRead(conv string) bool {
 	switch kind {
 	case "":
 		return true
-	case "store":
+	case "store", "telegram":
 		return s.chat
 	case "support":
 		return s.support

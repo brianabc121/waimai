@@ -8,6 +8,7 @@ import { extend, t } from './i18n'
 import type { DMRow } from './dm'
 import type { MyGroup } from './groups'
 import type { PostFace } from './posts'
+import type { TeleChat } from './telegram'
 import { communityError } from './posts'
 
 // in: on the reader's list; mutual: the two follow each other; remark: the name the reader gave them
@@ -24,9 +25,10 @@ export interface StrangerAbout { groups: string[]; joined: string; posts?: numbe
 
 export const REMARK_MAX = 20
 
-export const contacts = () => get<{ contacts: Contact[] }>('/customer/contacts').then(r => r.contacts)
+// telegram: the people on Telegram the customer put on their list (docs/TELEGRAM_DESIGN.md HT11), and those who wrote and wait (HT10)
+export const contacts = () => get<{ contacts: Contact[]; telegram?: TeleChat[] }>('/customer/contacts')
 export const groupList = () => get<{ groups: GroupListed[] }>('/customer/group-list').then(r => r.groups)
-export const strangers = () => get<{ strangers: StrangerRow[] }>('/customer/strangers').then(r => r.strangers)
+export const strangers = () => get<{ strangers: StrangerRow[]; telegram?: TeleChat[] }>('/customer/strangers')
 export const takeDM = (id: number) => post(`/customer/dms/${id}/accept`)
 export const leaveDM = (id: number) => post(`/customer/dms/${id}/ignore`)
 
@@ -34,10 +36,11 @@ const at = (handle: string) => `/customer/contacts/${encodeURIComponent(handle)}
 // setContact puts a person on the list, takes them off it, or names them; the lists on the page read again
 export async function setContact(handle: string, in_: { on?: boolean; remark?: string }): Promise<PersonContact> {
   const r = await (in_.on === false ? del<{ contact: PersonContact }>(at(handle)) : put<{ contact: PersonContact }>(at(handle), in_))
-  window.dispatchEvent(new Event(EV))
+  contactsChanged()
   return r.contact
 }
 const EV = 'contacts-changed'
+export const contactsChanged = () => window.dispatchEvent(new Event(EV))
 export function onContacts(f: () => void): () => void {
   window.addEventListener(EV, f)
   return () => window.removeEventListener(EV, f)

@@ -64,6 +64,8 @@ export const statusName = (s: string) => t('jb.st.' + s)  // an application's
 export const brandName = (f: PostFace) => pick(f.name, f.name_en || f.name)
 
 extend({
+  // and what the page about a conversation says of these (ConvAbout.vue)
+  'oc.note': ['对方是河马平台的运营账号', 'This is an account run by the Hippo platform'], 'dm.page': ['看 TA 的主页', 'Their page'], 'yp.page': ['黄页', 'Directory'], 'grp.info': ['群资料', 'Group info'],
   // 二手闲置 (its keeper's side of a 黄页 entry says the same)
   'dl.photo': ['[照片]', '[Picture]'], 'dl.video': ['[视频]', '[Video]'], 'dl.meet': ['[约见面]', '[Meet]'], 'dl.viewing': ['[约看房]', '[Viewing]'],
   'xz.ph.selling': ['在卖', 'For sale'], 'xz.ph.reserved': ['已预订', 'Reserved'], 'xz.ph.sold': ['已卖出', 'Sold'],

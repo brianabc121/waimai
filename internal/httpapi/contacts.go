@@ -26,7 +26,12 @@ func (s *Server) contacts(c *gin.Context) {
 		return
 	}
 	list, err := s.App.Contacts(c, cu.ID)
-	reply(c, gin.H{"contacts": list}, err)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	tele, err := s.App.TelegramChats(c, app.TelegramOwner{CustomerID: cu.ID}, "contacts", nil)
+	reply(c, gin.H{"contacts": list, "telegram": tele}, err)
 }
 
 func (s *Server) setContact(c *gin.Context) {
@@ -66,7 +71,12 @@ func (s *Server) strangers(c *gin.Context) {
 		return
 	}
 	list, err := s.App.Strangers(c, cu.ID)
-	reply(c, gin.H{"strangers": list}, err)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	tele, err := s.App.TelegramChats(c, app.TelegramOwner{CustomerID: cu.ID}, "strangers", nil)
+	reply(c, gin.H{"strangers": list, "telegram": tele}, err)
 }
 
 func (s *Server) ignoreStrangers(c *gin.Context) {

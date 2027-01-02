@@ -301,7 +301,7 @@ type Unread struct {
 	Groups int `json:"groups"`
 	// Deals: listings and job applications
 	Deals int `json:"deals"`
-	// DMs: group mates in private (dm.go)
+	// DMs: group mates in private (dm.go), the platform's accounts, people on Telegram
 	DMs     int `json:"dms"`
 	Notices int `json:"notices"`
 	Total   int `json:"total"`

@@ -94,19 +94,25 @@ type InboxStrangers struct {
 }
 
 func (a *App) inboxStrangers(ctx context.Context, customerID int64) (*InboxStrangers, error) {
-	rows, err := a.DB.Query(ctx, `SELECT t.customer_id, t.last_at, t.other_unread > 0 FROM deal_threads t
-		WHERE `+strangersListed("$1")+` ORDER BY t.last_at DESC LIMIT $2`, customerID, strangersMax)
+	// and who found the customer's Telegram bot by themselves (docs/TELEGRAM_DESIGN.md HT10)
+	rows, err := a.DB.Query(ctx, `(SELECT t.customer_id, '', t.last_at AS at, t.other_unread > 0 FROM deal_threads t
+			WHERE `+strangersListed("$1")+` ORDER BY t.last_at DESC LIMIT $2)
+		UNION ALL
+		(SELECT 0, `+teleShownSQL+`, c.last_at, c.unread > 0 FROM telegram_chats c
+			WHERE c.customer_id=$1 AND c.last_at IS NOT NULL AND `+teleStranger+` ORDER BY c.last_at DESC LIMIT $2)
+		ORDER BY at DESC LIMIT $2`, customerID, strangersMax)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := &InboxStrangers{Names: []string{}}
-	var first []int64
+	var first []int64 // of Names, 0 where the name is there already
 	for rows.Next() {
 		var id int64
+		var name string
 		var at time.Time
 		var fresh bool
-		if err := rows.Scan(&id, &at, &fresh); err != nil {
+		if err := rows.Scan(&id, &name, &at, &fresh); err != nil {
 			return nil, err
 		}
 		if out.N == 0 {
@@ -117,7 +123,7 @@ func (a *App) inboxStrangers(ctx context.Context, customerID int64) (*InboxStran
 			out.New++
 		}
 		if len(first) < 2 {
-			first = append(first, id)
+			first, out.Names = append(first, id), append(out.Names, name)
 		}
 	}
 	if err := rows.Err(); err != nil || out.N == 0 {
@@ -128,8 +134,10 @@ func (a *App) inboxStrangers(ctx context.Context, customerID int64) (*InboxStran
 	if err != nil {
 		return nil, err
 	}
-	for _, id := range first {
-		out.Names = append(out.Names, faces[id].Name)
+	for i, id := range first {
+		if id != 0 {
+			out.Names[i] = faces[id].Name
+		}
 	}
 	return out, nil
 }
@@ -261,13 +269,19 @@ func (a *App) answerStranger(ctx context.Context, customerID, threadID int64, se
 	})
 }
 
-// LeaveAllStrangers lets everyone on the list be ("全部不理会"). It says how many.
+// LeaveAllStrangers lets everyone on the list be ("全部不理会"), the ones on
+// Telegram too. It says how many.
 func (a *App) LeaveAllStrangers(ctx context.Context, customerID int64) (int, error) {
 	tag, err := a.DB.Exec(ctx, `UPDATE deal_threads t SET other_ignored_at = now() WHERE `+strangersListed("$1"), customerID)
 	if err != nil {
 		return 0, err
 	}
 	n := int(tag.RowsAffected())
+	if tag, err = a.DB.Exec(ctx, `UPDATE telegram_chats c SET ignored_at = now(), unread = 0
+		WHERE c.customer_id=$1 AND c.last_at IS NOT NULL AND `+teleStranger, customerID); err != nil {
+		return n, err
+	}
+	n += int(tag.RowsAffected())
 	if n > 0 {
 		err = notify(ctx, a.DB, Event{CustomerID: customerID})
 	}
@@ -294,13 +308,16 @@ func (a *App) strangerSweepAt(ctx context.Context, now time.Time) (int, error) {
 		id int64
 		n  int
 	}
-	rows, err := a.DB.Query(ctx, `SELECT t.seller_id, count(*) FROM deal_threads t JOIN community_profiles p ON p.customer_id = t.seller_id
-		WHERE `+strangersListed("t.seller_id")+` AND t.other_unread > 0 AND p.strangers_tell
-			AND (p.strangers_told_at IS NULL OR p.strangers_told_at <= $1)
-			AND EXISTS (SELECT 1 FROM customer_devices d WHERE d.customer_id = t.seller_id)
-		GROUP BY t.seller_id, p.strangers_told_at
-		HAVING max(t.last_at) > greatest(coalesce(p.strangers_told_at, '-infinity'), $2::timestamptz)
-		ORDER BY t.seller_id LIMIT 500`, now.Add(-strangersTellEvery), now.Add(-2*strangersTellEvery))
+	rows, err := a.DB.Query(ctx, `SELECT w.who, count(*) FROM (
+			SELECT t.seller_id AS who, t.last_at AS at FROM deal_threads t WHERE `+strangersListed("t.seller_id")+` AND t.other_unread > 0
+			UNION ALL
+			SELECT c.customer_id, c.last_at FROM telegram_chats c WHERE c.customer_id IS NOT NULL AND `+teleStranger+` AND c.unread > 0
+		) w JOIN community_profiles p ON p.customer_id = w.who
+		WHERE p.strangers_tell AND (p.strangers_told_at IS NULL OR p.strangers_told_at <= $1)
+			AND EXISTS (SELECT 1 FROM customer_devices d WHERE d.customer_id = w.who)
+		GROUP BY w.who, p.strangers_told_at
+		HAVING max(w.at) > greatest(coalesce(p.strangers_told_at, '-infinity'), $2::timestamptz)
+		ORDER BY w.who LIMIT 500`, now.Add(-strangersTellEvery), now.Add(-2*strangersTellEvery))
 	if err != nil {
 		return 0, err
 	}

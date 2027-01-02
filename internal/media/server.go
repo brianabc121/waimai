@@ -22,7 +22,7 @@ const (
 )
 
 // Handler answers GET /health, and with the file as the body
-// POST /transcode?kind=voice|video, POST /sticker?kind=static|gif&still=ms
+// POST /transcode?kind=voice|voice_long|video, POST /sticker?kind=static|gif&still=ms
 // and POST /sheet?raw=1.
 func Handler(w Worker) http.Handler {
 	mux := http.NewServeMux()

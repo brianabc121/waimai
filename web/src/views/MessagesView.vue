@@ -38,6 +38,11 @@ import { assistTag, deleteStoreMemory, intentName, isFact, memoryDay, storeAssis
   type AssistCase, type AssistDo, type AssistMemory } from '../assist'
 import type { AssistNeeds } from '../chat'
 import { leaveUnread } from '../im/seen'
+import { teleLast } from '../im/teleTalk'
+import TgBadge from './telegram/TgBadge.vue'
+import TgDesk from './telegram/TgDesk.vue'
+import { deskLines, useTeleDesk } from './telegram/teleDesk'
+import type { TeleChat } from '../telegram'
 import ShopLevel from '../level/ShopLevel.vue'
 
 const route = useRoute(), router = useRouter()
@@ -61,6 +66,7 @@ async function load() {
   if (!mine()) return
   show(r.chats, r)
   void loadCases()
+  void loadTele()
 }
 function show(list: ChatThread[], r: Awaited<ReturnType<typeof storeChatRows>>) {
   chats.value = list; unread.value = r.unread; needs.value = r.needs ?? null; waiting.value = r.waiting ?? 0
@@ -102,7 +108,10 @@ async function ordersMoved(ids: number[]) {
 }
 const live = useLive(() => `/merchant/branches/${bid}/events`, load, {
   quiet: true, told: true, orders: ordersMoved,
-  convs: keys => { const mine = keys.filter(k => k.startsWith('store:')); if (mine.length) rows.want(mine, 200) },
+  convs: keys => {
+    const mine = keys.filter(k => k.startsWith('store:')); if (mine.length) rows.want(mine, 200)
+    const theirs = keys.filter(k => k.startsWith('telegram:')); if (theirs.length) teleTold(theirs)
+  },
 })
 // What no hint tells of: who is online, how long a customer waits, an order
 // just placed. Once a minute, of the rows on the screen.
@@ -120,21 +129,49 @@ onBeforeUnmount(rows.stop)
 let typing = 0
 watch(() => filter.q, () => { clearTimeout(typing); typing = window.setTimeout(() => void live.refreshNow(), 250) })
 watch(() => [filter.unread, filter.active, filter.need, filter.bot, filter.waiting, brandPick.value], () => void live.refreshNow())
-const allOff = () => { filter.unread = filter.active = filter.need = filter.bot = filter.waiting = false }
+const allOff = () => { filter.unread = filter.active = filter.need = filter.bot = filter.waiting = false; teleOnly.value = false }
 // the filters are tabs: one at a time (docs/mockups/customer-messages-screens ②)
-type TabKey = '' | 'unread' | 'active' | 'need' | 'bot' | 'waiting'
-function only(k: TabKey) { allOff(); if (k) filter[k] = true }
+type TabKey = '' | 'unread' | 'active' | 'need' | 'bot' | 'waiting' | 'telegram'
+function only(k: TabKey) { allOff(); if (k === 'telegram') teleOnly.value = true; else if (k) filter[k] = true }
 const anyOn = computed(() => filter.unread || filter.active || filter.need || filter.bot || filter.waiting)
-const tabOn = computed<TabKey>(() => (['unread', 'waiting', 'need', 'bot', 'active'] as const).find(k => filter[k]) ?? '')
+const tabOn = computed<TabKey>(() => teleOnly.value ? 'telegram' : (['unread', 'waiting', 'need', 'bot', 'active'] as const).find(k => filter[k]) ?? '')
 const tabs = computed<DeskTab<TabKey>[]>(() => [
   { key: '', label: t('ch.f_all'), testid: 'chat-f-all' },
-  { key: 'unread', label: t('ch.f_unread'), n: unread.value, testid: 'chat-f-unread' },
+  { key: 'unread', label: t('ch.f_unread'), n: allUnread.value, testid: 'chat-f-unread' },
   { key: 'waiting', label: t('rcp.waiting'), n: waiting.value, amber: true, title: t('rcp.waiting_hint'), testid: 'chat-f-waiting' },
   { key: 'need', label: t('cmx.f_need'), n: needs.value?.pending, amber: true, testid: 'chat-f-need' },
   { key: 'bot', label: t('cmx.f_bot'), testid: 'chat-f-bot' },
   { key: 'active', label: t('cmx.f_active'), testid: 'chat-f-active' },
+  ...(tele.on.value && !readOnly.value ? [{ key: 'telegram' as const, label: 'Telegram', testid: 'chat-f-telegram' }] : []),
 ])
 const bots = ref(0)
+
+// ---- the customers on Telegram (docs/TELEGRAM_DESIGN.md §7, telegram/TgDesk.vue) ----
+// They stand in the same list by time; of one brand alone, or under a filter
+// of orders and requests, there are none. Somebody of the platform looking
+// at the store's page does not see them.
+const tele = useTeleDesk(bid), teleOnly = ref(false)
+const teleId = computed(() => Number(route.query.tg) || 0)
+const teleRow = computed(() => tele.list.value.find(g => g.id === teleId.value))
+const telePane = ref<InstanceType<typeof TgDesk> | null>(null)
+async function loadTele() { if (!readOnly.value) await tele.load().catch(() => null) }
+let teleTimer = 0
+function teleTold(keys: string[]) {
+  if (keys.includes(`telegram:${teleId.value}`) || keys.includes('telegram:0')) void telePane.value?.load()
+  clearTimeout(teleTimer); teleTimer = window.setTimeout(() => void loadTele(), 200)
+}
+onBeforeUnmount(() => clearTimeout(teleTimer))
+const lines = computed(() => deskLines(teleOnly.value ? [] : chats.value ?? [],
+  readOnly.value || brandPick.value || filter.active || filter.need || filter.bot || filter.waiting ? [] : tele.shown(filter.q, filter.unread)))
+const allUnread = computed(() => unread.value + (readOnly.value ? 0 : tele.unread.value))
+async function markTele(g?: TeleChat) {
+  rowMenu.value = null
+  if (!g) return
+  try {
+    if (!tele.isUnread(g) && g.id === teleId.value) await router.push({ query: {} }) // left, else it is read again at once
+    await tele.mark(g)
+  } catch (e) { error.value = (e as Error).message }
+}
 
 // the customer's picture or name opens their card, by the picture; "看全部动态" the drawer (docs/PROFILE_MOMENTS_DESIGN.md §8)
 const cc = ref<{ x: number; y: number } | null>(null), cm = ref<{ ours: boolean; card: CustomerCardData } | null>(null)
@@ -250,11 +287,11 @@ async function loadReads() {
 }
 
 // ---- 标为未读, 全部标为已读 (§6.3): the whole store's, not one person's ----
-const rowMenu = ref<{ c: ChatThread; x: number; y: number } | null>(null)
-function openRowMenu(e: MouseEvent, c: ChatThread) {
+const rowMenu = ref<{ c?: ChatThread; g?: TeleChat; x: number; y: number } | null>(null)
+function openRowMenu(e: MouseEvent, c?: ChatThread, g?: TeleChat) {
   if (readOnly.value) return
   e.preventDefault()
-  rowMenu.value = { c, x: Math.min(e.clientX, window.innerWidth - 200), y: Math.min(e.clientY, window.innerHeight - 60) }
+  rowMenu.value = { c, g, x: Math.min(e.clientX, window.innerWidth - 200), y: Math.min(e.clientY, window.innerHeight - 60) }
 }
 const isUnread = (c: { unread: number; marked?: ReadMark }) => c.unread > 0 || !!c.marked
 // the open conversation as the list has it now: whether it is unread or
@@ -288,7 +325,7 @@ const seenWho = (s: DeskSeen) => s.by ? t('rcp.seen_who', { who: s.by }) : ''
 const markTitle = (m: ReadMark) => m.by ? t('rcp.marked_by', { who: m.by, t: when(m.at) }) : t('rcp.marked')
 async function readAll() {
   if (!confirm(t('rcp.read_all_q_store'))) return
-  try { const r = await storeChatReadAll(bid); note.value = t('rcp.read_all_n', { n: r.read }) } catch (e) { error.value = (e as Error).message }
+  try { const r = await storeChatReadAll(bid), more = await tele.readAll(); note.value = t('rcp.read_all_n', { n: r.read + more }) } catch (e) { error.value = (e as Error).message }
   void live.refreshNow()
 }
 async function activity() {
@@ -386,16 +423,18 @@ const pushTitle = computed(() => t(chatPush.on ? 'ch.push_is_on' : chatPush.deni
 
 <template>
   <div class="ox warm">
-  <div class="page ox-page msg-page" :class="{ picked: !!selectedId }">
+  <div class="page ox-page msg-page" :class="{ picked: !!(selectedId || teleId) }">
     <div class="ox-head ms-pagehead dk-pagehead">
       <div class="dk-title"><h1>{{ t('msg.customer') }}</h1><p>{{ t('cmx.sub') }}</p></div>
       <div class="dk-acts">
-        <button v-if="unread" type="button" class="dk-pill red" data-testid="pill-unread" @click="only('unread')">{{ t('ox.ch.unread', { n: unread }) }}</button>
-        <button v-if="unread && manager && !readOnly" type="button" class="dk-hbtn" data-testid="chat-read-all" @click="readAll">{{ t('rcp.read_all') }}</button>
+        <button v-if="allUnread" type="button" class="dk-pill red" data-testid="pill-unread" @click="only('unread')">{{ t('ox.ch.unread', { n: allUnread }) }}</button>
+        <button v-if="allUnread && manager && !readOnly" type="button" class="dk-hbtn" data-testid="chat-read-all" @click="readAll">{{ t('rcp.read_all') }}</button>
         <button v-if="needs?.pending" type="button" class="dk-pill amber dk-hide-phone" data-testid="pill-need" @click="only('need')">{{ t('cmx.need_n', { n: needs.pending }) }}</button>
         <button v-if="waiting" type="button" class="dk-pill amber dk-hide-phone" data-testid="pill-waiting" :title="t('rcp.waiting_hint')" @click="only('waiting')">{{ t('rcp.waiting_n', { n: waiting }) }}</button>
         <button data-help="chat-setup" v-if="setup && !readOnly" type="button" class="dk-hbtn" data-testid="chat-setup-open" :title="t('cmx.setup')" :aria-label="t('cmx.setup')" @click="managing = true">
           <DeskIcon name="bolt" :size="14" /><span class="dk-word">{{ t('cmx.setup') }}</span></button>
+        <router-link v-if="!readOnly && (tele.on.value || (manager && tele.state.value === 'none'))" class="dk-hbtn" to="/merchant/telegram" data-testid="chat-telegram" data-help="chat-telegram" :title="t('tele.title')" :aria-label="t('tele.title')">
+          <DeskIcon name="plane" :size="15" /><span class="dk-word">Telegram</span></router-link>
         <span v-if="chatPush.supported && !readOnly" class="dk-push" data-testid="desk-push">
           <button type="button" class="dk-hbtn" :class="{ lit: chatPush.on }" :disabled="chatPush.busy || (chatPush.denied && !chatPush.on)" :title="pushTitle" :aria-label="pushTitle"
             :data-testid="chatPush.on ? 'desk-push-off' : 'desk-push-on'" @click="pushToggle">
@@ -404,13 +443,23 @@ const pushTitle = computed(() => t(chatPush.on ? 'ch.push_is_on' : chatPush.deni
         <span class="dk-hide-phone dk-mbr"><MemberTag /></span>
       </div>
     </div>
-  <div class="msgs dk-one" :class="{ picked: !!selectedId, info: !!current }" data-testid="messages-page">
+  <router-link v-if="!readOnly && (tele.state.value === 'bad_token' || tele.state.value === 'stopped')" to="/merchant/telegram" class="banner warn dk-tele-bad" data-testid="chat-telegram-bad">{{ t(tele.state.value === 'stopped' ? 'tele.stopped_bar' : 'tele.bad_bar') }}</router-link>
+  <div class="msgs dk-one" :class="{ picked: !!(selectedId || teleId), info: !!(current || teleId) }" data-testid="messages-page">
     <aside ref="listBox" class="ms-list">
       <div class="ms-search"><label class="ox-search"><input v-model="filter.q" type="search" :placeholder="t('ch.search')" data-testid="chat-search" /></label></div>
       <DeskTabs :tabs="tabs" :on="tabOn" @pick="only" />
       <div v-if="multiBrand()" class="ms-brands"><BrandSeg v-model="brandPick" :brands="brandsHere()" all data-testid="chat-brand" /></div>
-      <div v-if="chats && !chats.length" class="ms-empty" data-testid="chats-empty">{{ t('ch.none_desk') }}</div>
-      <button v-for="c in chats ?? []" :key="c.id" class="ms-row dk-row" :class="{ on: c.customer_id === selectedId, unread: isUnread(c) }" data-testid="chat-row" :data-customer="c.customer_id" :data-marked="c.marked ? 1 : null"
+      <div v-if="chats && !lines.length" class="ms-empty" data-testid="chats-empty">{{ t('ch.none_desk') }}</div>
+      <template v-for="{ key, c, g } in lines" :key="key">
+      <button v-if="g" class="ms-row dk-row" :class="{ on: g.id === teleId, unread: tele.isUnread(g) }" data-testid="desk-tele-row" :data-id="g.id" @click="router.push({ query: { tg: g.id } })" @contextmenu="openRowMenu($event, undefined, g)">
+        <TgBadge :name="g.name" :size="44" />
+        <span class="grow">
+          <span class="dk-r1"><span class="nm">{{ g.name }}<small v-if="g.username">@{{ g.username }}</small></span><time>{{ g.last_at ? day(g.last_at) : '' }}</time></span>
+          <span class="dk-r2"><span class="last">{{ teleLast(g) }}</span><i v-if="g.unread" class="num" data-testid="desk-tele-unread">{{ g.unread > 99 ? '99+' : g.unread }}</i><i v-else-if="g.marked" class="num dot" :title="t('rcp.marked')"></i></span>
+          <span class="dk-r3"><i class="dk-chip tele">Telegram</i><small v-if="g.linked_name" class="dk-seenby">{{ g.linked_name }}</small></span>
+        </span>
+      </button>
+      <button v-else-if="c" class="ms-row dk-row" :class="{ on: c.customer_id === selectedId, unread: isUnread(c) }" data-testid="chat-row" :data-customer="c.customer_id" :data-marked="c.marked ? 1 : null"
         @click="pick(c)" @contextmenu="openRowMenu($event, c)">
         <span class="dk-ava" :class="{ dg: ava(c).digits }" :style="{ background: avaColour(c.customer_id) }">{{ ava(c).text }}<i v-if="c.presence?.online" class="ix-on" data-testid="chat-row-online" aria-hidden="true"></i></span>
         <span class="grow">
@@ -427,28 +476,32 @@ const pushTitle = computed(() => t(chatPush.on ? 'ch.push_is_on' : chatPush.deni
           </span>
         </span>
       </button>
+      </template>
     </aside>
     <template v-if="rowMenu">
       <div class="dk-menu-mask" @click="rowMenu = null" @contextmenu.prevent="rowMenu = null"></div>
       <div class="dk-menu dk-rowmenu" role="menu" :style="{ left: rowMenu.x + 'px', top: rowMenu.y + 'px' }" data-testid="chat-row-menu">
-        <button type="button" role="menuitem" data-testid="chat-row-mark" @click="mark(rowMenu.c)">{{ t(isUnread(rowMenu.c) ? 'rcp.mark_read' : 'rcp.mark_unread') }}</button>
-        <button v-if="rowMenu.c.seen?.waiting" type="button" role="menuitem" data-testid="chat-row-menu-skip" @click="skip(rowMenu.c)">{{ t('rcp.skip') }}</button>
+        <button v-if="rowMenu.c" type="button" role="menuitem" data-testid="chat-row-mark" @click="mark(rowMenu.c)">{{ t(isUnread(rowMenu.c) ? 'rcp.mark_read' : 'rcp.mark_unread') }}</button>
+        <button v-else-if="rowMenu.g" type="button" role="menuitem" data-testid="desk-tele-mark" @click="markTele(rowMenu.g)">{{ t(tele.isUnread(rowMenu.g) ? 'rcp.mark_read' : 'rcp.mark_unread') }}</button>
+        <button v-if="rowMenu.c?.seen?.waiting" type="button" role="menuitem" data-testid="chat-row-menu-skip" @click="skip(rowMenu.c)">{{ t('rcp.skip') }}</button>
       </div>
     </template>
 
-    <section class="ms-chat dk-cream">
+    <TgDesk v-if="teleId && !readOnly" ref="telePane" :bid="bid" :base="tele.base" :id="teleId" :quick="setup?.quick_replies" :fix="manager ? '/merchant/telegram' : undefined" :marked="!!teleRow && tele.isUnread(teleRow)"
+      @back="router.push({ query: {} })" @changed="loadTele" @mark="markTele(teleRow)" @quicks="managing = true" />
+    <section v-else class="ms-chat dk-cream">
       <div v-if="error" class="banner bad" style="margin:12px" data-testid="chat-page-error">{{ error }}</div>
       <div v-if="!selectedId" class="dk-welcome" data-testid="chat-welcome">
         <div class="in">
           <span class="ic"><DeskIcon name="chat" :size="40" /></span>
-          <template v-if="chats && !chats.length && !anyOn && !filter.q">
+          <template v-if="chats && !lines.length && !anyOn && !filter.q">
             <h3>{{ t('ch.none_desk') }}</h3><p>{{ t('cmx.none_hint') }}</p>
           </template>
           <template v-else>
             <h3>{{ t('cmx.pick') }}</h3><p>{{ t('cmx.pick_hint', { store }) }}</p>
             <p v-if="note" class="dk-done" data-testid="chat-read-all-done">{{ note }}</p>
-            <div v-if="unread || needs?.pending || bots || waiting" class="dk-tiles">
-              <button type="button" class="dk-tile red" :class="{ zero: !unread }" data-testid="tile-unread" @click="only('unread')"><b>{{ unread }}</b><span>{{ t('cmx.t_unread') }}</span><i>{{ t('cmx.go') }}</i></button>
+            <div v-if="allUnread || needs?.pending || bots || waiting" class="dk-tiles">
+              <button type="button" class="dk-tile red" :class="{ zero: !allUnread }" data-testid="tile-unread" @click="only('unread')"><b>{{ allUnread }}</b><span>{{ t('cmx.t_unread') }}</span><i>{{ t('cmx.go') }}</i></button>
               <button type="button" class="dk-tile amber" :class="{ zero: !needs?.pending }" data-testid="tile-need" @click="only('need')"><b>{{ needs?.pending ?? 0 }}</b><span>{{ t('cmx.t_need') }}</span><i>{{ t('cmx.go') }}</i></button>
               <button type="button" class="dk-tile gold" :class="{ zero: !bots }" data-testid="tile-bot" @click="only('bot')"><b>{{ bots }}</b><span>{{ t('cmx.t_bot') }}</span><i>{{ t('cmx.go') }}</i></button>
               <button v-if="waiting" type="button" class="dk-tile amber" data-testid="tile-waiting" @click="only('waiting')"><b>{{ waiting }}</b><span>{{ t('rcp.waiting') }}</span><i>{{ t('cmx.go') }}</i></button>

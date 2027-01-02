@@ -17,7 +17,7 @@ import (
 // Worker does the work, here or in the media container.
 type Worker interface {
 	// Transcode turns a recording into what every phone plays (kind voice
-	// or video).
+	// or video; voice_long: a voice message from elsewhere).
 	Transcode(ctx context.Context, kind string, in []byte) (*Recording, error)
 	// Sheet reads the first sheet of a workbook: its rows, each a row of
 	// cells; raw leaves numbers and dates as stored (as typed), else as
@@ -56,6 +56,9 @@ type Recording struct {
 const (
 	VoiceMaxSec = 60
 	VideoMaxSec = 30
+	// VoiceLongMaxSec: a voice message that came from Telegram (kind
+	// voice_long), where they may be longer than ours
+	VoiceLongMaxSec = 600
 	// SheetMaxRows and SheetMaxCells: what one sheet may hold (each
 	// import has its own, smaller, limit on the rows that count)
 	SheetMaxRows  = 20000

@@ -124,6 +124,7 @@ async function out() { if (!(await logout())) return; session.loaded = true; rou
       <router-link to="/admin/orders" data-testid="nav-orders">{{ t('ad.ord.nav') }}</router-link>
       <router-link to="/admin/support" data-testid="nav-support">{{ t('ad.support') }}<span v-if="monitor.supportUnread" class="badge" data-testid="support-badge">{{ monitor.supportUnread > 99 ? '99+' : monitor.supportUnread }}</span></router-link>
       <router-link to="/admin/chats" :class="{ 'router-link-active': $route.path === '/admin/rider-chats' }" data-testid="nav-chats">{{ t('ad.chats') }}</router-link>
+      <router-link to="/admin/telegram" data-testid="nav-telegram">{{ t('ad.tele.nav') }}</router-link>
       <router-link to="/admin/card-sends" data-testid="nav-card-sends">{{ t('ad.cs.nav') }}</router-link>
       <router-link to="/admin/assistant" data-testid="nav-assistant">{{ t('ad.assistant') }}</router-link>
       <div class="grp">{{ t('ad.th.g') }}</div>

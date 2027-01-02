@@ -8,7 +8,7 @@ import type { FeeState } from './feeBar'
 import { hereAs } from './here'
 
 export interface Badges {
-  chat?: { unread: number; support_unread: number; needs?: AssistNeeds | null }
+  chat?: { unread: number; support_unread: number; telegram_unread?: number; needs?: AssistNeeds | null }
   groups?: { unread: number; ats: number }
   checklists?: { overdue: number; unseen: number }
   requests?: number
