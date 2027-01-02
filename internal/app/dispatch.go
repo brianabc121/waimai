@@ -908,6 +908,11 @@ func (a *App) Dispatch(ctx context.Context, branchID int64) (*DispatchBoard, err
 	if err != nil {
 		return nil, err
 	}
+	// a transfer of a customer's friend is looked at before the bag goes
+	// (docs/PAY_FOR_ME_DESIGN.md §7)
+	if err := deskPayAsks(ctx, a.DB, orders...); err != nil {
+		return nil, err
+	}
 	b := &DispatchBoard{Orders: orders, Promise: map[int64]time.Time{}, Now: time.Now()}
 	for _, o := range orders {
 		switch o.FulfillmentStatus {

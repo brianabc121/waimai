@@ -280,10 +280,12 @@ var keyMoneyRoutes = map[string]bool{
 	"PUT /api/v1/merchant/orders/:id/payment":                      true,
 	// a customer's transfer for a 商家拼单 said to have come: the order paid (SJ45)
 	"POST /api/v1/merchant/branches/:bid/group-runs/:id/orders/:oid/pay": true,
-	"POST /api/v1/merchant/orders/:id/aftersale":                         true,
-	"POST /api/v1/merchant/orders/:id/close-failed":                      true,
-	"POST /api/v1/merchant/orders/:id/credit":                            true,
-	"POST /api/v1/merchant/orders/:id/credit-code":                       true,
+	// a friend's transfer for a customer's order said to have come (docs/PAY_FOR_ME_DESIGN.md DF8)
+	"POST /api/v1/merchant/orders/:id/pay-ask":      true,
+	"POST /api/v1/merchant/orders/:id/aftersale":    true,
+	"POST /api/v1/merchant/orders/:id/close-failed": true,
+	"POST /api/v1/merchant/orders/:id/credit":       true,
+	"POST /api/v1/merchant/orders/:id/credit-code":  true,
 	// a customer's store balance at the desk and the table: looked up, a
 	// code texted to spend it (docs/BALANCE_FIRST_DESIGN.md Q2, Q3)
 	"POST /api/v1/merchant/branches/:bid/customer-balance":                 true,

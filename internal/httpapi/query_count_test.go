@@ -26,12 +26,12 @@ var queryLimits = map[string]int{
 	"the customer's order": 25,
 	"the customer's list":  8,
 	"who is signed in":     8,
-	"order desk":           21, // +1: the outside courier booked or on the way (loadCouriers, docs/COURIER_PICKUP_DESIGN.md §5)
+	"order desk":           22, // +1: the outside courier booked or on the way (loadCouriers, docs/COURIER_PICKUP_DESIGN.md §5); +1: which orders a friend pays, all of the list in one (deskPayAsks, docs/PAY_FOR_ME_DESIGN.md §7)
 	"riders":               12,
 	"menu numbers":         18,
 	"kitchen":              22, // +1: which orders were sent back to it (markSentBack, docs/ORDER_ACTIONS_DESIGN.md); +1: the courier coming for the bag (loadCouriers, docs/COURIER_PICKUP_DESIGN.md §6)
-	"dispatch":             37,
-	"bills":                4, // the sums are of the whole period, the orders of one page (docs/MERCHANT_PERF_DESIGN.md SD9)
+	"dispatch":             38, // +1: which orders a friend pays (deskPayAsks, as the order desk)
+	"bills":                4,  // the sums are of the whole period, the orders of one page (docs/MERCHANT_PERF_DESIGN.md SD9)
 	"head office":          23,
 	"members":              4,
 	"the whole inbox":      15,

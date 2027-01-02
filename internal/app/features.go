@@ -31,7 +31,7 @@ type FeatureBlock struct {
 
 type featureDef struct {
 	Key   string
-	No    int // F1–F49 of §4 and §22
+	No    int // F1–F50 of §4 and §22
 	Group string
 	// Money: turning it off stops only what is new (GJ7, §16)
 	Money bool
@@ -110,6 +110,10 @@ var featureCatalog = []featureDef{
 	{Key: "card_sends", No: 22, Group: "members", For: "any", Requires: []string{"members"}, blocks: cardSendsGoing},
 	{Key: "groups", No: 23, Group: "members", For: "any", blocks: groupsActive},
 	{Key: "group_runs", No: 24, Group: "members", For: "goods", Money: true, Requires: []string{"online_orders"}, blocks: groupRunsGoing},
+	// 让 TA 帮忙付款 (F50, docs/PAY_FOR_ME_DESIGN.md Q11): a friend pays the
+	// customer's order. Off, nobody new is asked; what is asked already is
+	// paid, or not, as it was (GJ7)
+	{Key: "pay_ask", No: 50, Group: "members", For: "goods", Money: true},
 	{Key: "tg", No: 25, Group: "members", For: "any", Money: true, blocks: tgPlansLive},
 	// 广场
 	{Key: "posts", No: 26, Group: "plaza", For: "any"},

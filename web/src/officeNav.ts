@@ -135,6 +135,7 @@ extend({
   'gj.f.card_sends': ['定向发送', 'Targeted sends'],
   'gj.f.groups': ['粉丝群', 'Fan groups'],
   'gj.f.group_runs': ['拼单', 'Group orders'],
+  'gj.f.pay_ask': ['让 TA 帮忙付款', 'Ask a friend to pay'],
   'gj.f.stored': ['充值送（储值）', 'Top-up offers (stored value)'],
   'gj.f.packs': ['次卡 / 课包', 'Session cards'],
   'gj.f.store_credit': ['退款和找零存店铺余额', 'Refunds and change as store balance'],

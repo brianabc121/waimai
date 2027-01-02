@@ -2,6 +2,7 @@ package app_test
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -1128,4 +1129,177 @@ func TestPayAskChecksCatchTampering(t *testing.T) {
 	checked(t, "seen", k.id)
 	finds("DF8:", `UPDATE orders SET amount_received=46800 WHERE id=$1`, `UPDATE orders SET amount_received=46900 WHERE id=$1`, k.id)
 	walletClean(t)
+}
+
+// What the store reads of it on 全部订单 and the order's page, in each state
+// (docs/PAY_FOR_ME_DESIGN.md §7): who pays, how, until when, the transfer to
+// look at. The customer's own page has none of it.
+func TestPayAskOnTheDesk(t *testing.T) {
+	s := newPayShop(t)
+	ctx, a := context.Background(), testApp
+	zhou, zhouPhone := customer(t)
+	_, err := a.DB.Exec(ctx, `UPDATE customers SET created_at = now() - interval '8 days' WHERE id=$1`, zhou)
+	noErr(t, err)
+	jie, jiePhone := s.holds(t, 62000)
+	_, err = a.DB.Exec(ctx, `UPDATE customers SET nickname='阿杰' WHERE id=$1`, jie)
+	noErr(t, err)
+	// the order as the list has it, and as its page does: the same
+	desk := func(step string, k asking, status, how string, amount int64) *app.DeskPayAsk {
+		t.Helper()
+		all, err := a.ListAllOrders(ctx, s.branchID, "active", app.AllKinds{})
+		noErr(t, err)
+		o, err := a.DeskOrder(ctx, k.id)
+		noErr(t, err)
+		for _, x := range all {
+			if x.ID != k.id {
+				continue
+			}
+			p := x.PayAsk
+			if p == nil || p.Status != status || p.How != how || p.Amount != amount || o.PayAsk == nil || o.PayAsk.Status != status ||
+				(x.AwaitingPayer != (status == "waiting" || status == "paying" && p.Timing == "first")) {
+				t.Fatalf("%s: the list has %+v (awaiting %v), the page %+v", step, p, x.AwaitingPayer, o.PayAsk)
+			}
+			mine, err := a.OrderByToken(ctx, k.token)
+			noErr(t, err)
+			if mine.PayAsk != nil {
+				t.Fatalf("%s: the customer's page has %+v", step, mine.PayAsk)
+			}
+			return p
+		}
+		t.Fatalf("%s: order %d is not on the list", step, k.id)
+		return nil
+	}
+
+	k := s.mustFirst(t, zhouPhone)
+	if p := desk("waits", k, "waiting", "", 46900); p.Payer != "" || p.ExpiresAt == nil || p.Claim != nil {
+		t.Fatalf("waits: %+v", p)
+	}
+	if s.listed(t, k.id) {
+		t.Fatal("an order that waits for a friend is among those to accept")
+	}
+	s.takes(t, k, jie)
+	if p := desk("begun", k, "paying", "", 46900); p.Payer != "阿杰" || p.HoldUntil == nil || p.ExpiresAt == nil {
+		t.Fatalf("begun: %+v", p)
+	}
+	noErr(t, s.sends(t, k, jie, nil))
+	p := desk("sent", k, "checking", "transfer", 46900)
+	if p.Payer != "阿杰" || strings.Contains(p.PayerPhone, jiePhone[3:]) || p.PayerPhone == "" || p.Claim == nil || p.Claim.Status != "submitted" ||
+		p.Claim.Method != "GCash" || p.Claim.FileID == 0 || p.Claim.Ref == "" || p.ExpiresAt != nil {
+		t.Fatalf("sent: %+v %+v", p, p.Claim)
+	}
+	_, err = s.says(t, k, true)
+	noErr(t, err)
+	if p := desk("came", k, "paid", "transfer", 46900); p.PaidAt == nil || p.Claim == nil || p.Claim.Status != "accepted" && p.Claim.Status != "confirmed" {
+		t.Fatalf("came: %+v %+v", p, p.Claim)
+	}
+	checked(t, "came", k.id)
+
+	// one paid at the door unless somebody does
+	k = s.later(t, zhou, zhouPhone, false)
+	desk("asked later", k, "asking", "", 46900)
+	noErr(t, s.pays(t, k, jie, 46900)) // 620.00 - 469.00
+	s.has(t, "paid", jie, 15100)
+	if p := desk("from a balance", k, "paid", "credit", 46900); p.Payer != "阿杰" || p.Claim != nil {
+		t.Fatalf("from a balance: %+v", p)
+	}
+	checked(t, "from a balance", k.id)
+
+	// nothing on an order nobody was asked to pay
+	own, err := s.placeAs(t, zhouPhone, "pickup", []app.QuoteLineInput{runLine(s.rice, 1)}, false, nil)
+	noErr(t, err)
+	if o, err := a.DeskOrder(ctx, own.ID); err != nil || o.PayAsk != nil {
+		t.Fatalf("an order nobody was asked to pay: %+v %v", o.PayAsk, err)
+	}
+
+	// paid by transfer and called off: the cash page says whose the money is
+	k = s.mustFirst(t, zhouPhone)
+	s.takes(t, k, jie)
+	noErr(t, s.sends(t, k, jie, nil))
+	_, err = s.says(t, k, true)
+	noErr(t, err)
+	_, err = a.StaffCancel(ctx, k.id, 0, "卖完了", s.staff)
+	noErr(t, err)
+	checked(t, "called off", k.id)
+	over, err := a.OverpaidOrders(ctx, s.branchID)
+	noErr(t, err)
+	if len(over) != 1 || over[0].OrderID != k.id || over[0].Owed != 46900 || over[0].Payer != "阿杰" {
+		t.Fatalf("to give back: %+v", over)
+	}
+	walletClean(t)
+}
+
+// Where it is not to be had (Q9, Q11): the store turned it off (F50), the
+// platform in the store's country; and the platform's numbers count.
+func TestPayAskSwitches(t *testing.T) {
+	s := newPayShop(t)
+	ctx, a := context.Background(), testApp
+	adm := app.AdminActor{ID: s.owner.ID}
+	t.Cleanup(func() { _, _ = a.DB.Exec(context.Background(), `DELETE FROM pay_ask_settings`) })
+	_, phone := customer(t)
+	asks := func(phone string) error { _, err := s.first(t, phone, "delivery", nil); return err }
+
+	_, err := a.SetFeature(ctx, s.owner, s.branchID, "pay_ask", false)
+	noErr(t, err)
+	wantCode(t, asks(phone), "PAY_ASK_OFF")
+	_, err = a.SetFeature(ctx, s.owner, s.branchID, "pay_ask", true)
+	noErr(t, err)
+
+	set, err := a.PayAskSettingsOf(ctx)
+	noErr(t, err)
+	if r := set.Rules; r != (app.PayAskRules{Open: 3, Day: 5, NewDay: 2, NewDays: 7, Expired: 3, ToOne: 3}) || len(set.CountriesOff) != 0 {
+		t.Fatalf("out of the box: %+v", set)
+	}
+	var country string
+	noErr(t, a.DB.QueryRow(ctx, `SELECT country_code FROM branches WHERE id=$1`, s.branchID).Scan(&country))
+	set.CountriesOff = []string{country, country}
+	set, err = a.SavePayAskSettings(ctx, adm, *set)
+	noErr(t, err)
+	if len(set.CountriesOff) != 1 {
+		t.Fatalf("countries off: %v", set.CountriesOff)
+	}
+	wantCode(t, asks(phone), "PAY_ASK_OFF")
+	// two a day for somebody new, one at a time now
+	set.CountriesOff, set.Rules.Open = nil, 1
+	_, err = a.SavePayAskSettings(ctx, adm, *set)
+	noErr(t, err)
+	noErr(t, asks(phone))
+	wantCode(t, asks(phone), "PAY_ASK_LIMIT")
+	for _, bad := range []app.PayAskRules{{}, {Open: 3, Day: 5, NewDay: 6, NewDays: 7, Expired: 3, ToOne: 3}, {Open: 3, Day: 51, NewDay: 2, NewDays: 7, Expired: 3, ToOne: 3}} {
+		_, err = a.SavePayAskSettings(ctx, adm, app.PayAskSettings{Rules: bad})
+		wantCode(t, err, "VALIDATION")
+	}
+	_, err = a.SavePayAskSettings(ctx, adm, app.PayAskSettings{Rules: set.Rules, CountriesOff: []string{"Philippines"}})
+	wantCode(t, err, "VALIDATION")
+	// what was asked in the country these 30 days
+	set, err = a.PayAskSettingsOf(ctx)
+	noErr(t, err)
+	if !slices.ContainsFunc(set.Countries, func(c app.PayAskCountry) bool { return c.Country == country && c.Asked > 0 }) {
+		t.Fatalf("asked: %+v", set.Countries)
+	}
+}
+
+// One who was asked says the asking is a cheat: a report on the person who
+// asks, with what they asked for; silenced, they ask nobody.
+func TestPayAskReported(t *testing.T) {
+	s := newPayShop(t)
+	ctx, a := context.Background(), testApp
+	zhou, phone := customer(t)
+	jie, _ := customer(t)
+	k := s.mustFirst(t, phone)
+	wantCode(t, a.ReportPayAsk(ctx, "nosuchcode", jie, app.ReportIn{Reason: "scam"}), "NOT_FOUND")
+	wantCode(t, a.ReportPayAsk(ctx, k.code, zhou, app.ReportIn{Reason: "scam"}), "VALIDATION")
+	wantCode(t, a.ReportPayAsk(ctx, k.code, jie, app.ReportIn{Reason: "nope"}), "VALIDATION")
+	noErr(t, a.ReportPayAsk(ctx, k.code, jie, app.ReportIn{Reason: "scam", Note: "我不认识这个人"}))
+	noErr(t, a.ReportPayAsk(ctx, k.code, jie, app.ReportIn{Reason: "scam", Note: "又来"}))
+	var id int64
+	noErr(t, a.DB.QueryRow(ctx, `SELECT id FROM moderation_cases WHERE target_kind='person' AND target_id=$1 AND status='open'`, zhou).Scan(&id))
+	c, err := a.ModCaseDetail(ctx, id)
+	noErr(t, err)
+	if len(c.ReportList) != 1 || !strings.Contains(c.ReportList[0].Note, "469") || !strings.HasSuffix(c.ReportList[0].Note, "\n我不认识这个人") ||
+		!strings.HasPrefix(c.ReportList[0].Note, "付款申请 · ") || c.CustomerID != zhou {
+		t.Fatalf("the case: %+v", c.ReportList)
+	}
+	noErr(t, a.MuteCustomer(ctx, app.AdminActor{ID: s.owner.ID}, zhou, app.MuteIn{Days: 7, Rule: 1, Note: "骗钱"}))
+	_, err = s.first(t, phone, "delivery", nil)
+	wantCode(t, err, "MUTED")
 }

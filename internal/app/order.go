@@ -301,6 +301,8 @@ type Order struct {
 	// PayerCustomerID is the friend who paid it, 0 for nobody (DF12).
 	AwaitingPayer   bool  `json:"awaiting_payer,omitempty"`
 	PayerCustomerID int64 `json:"-"`
+	// PayAsk is how a friend pays or paid it, for the store (deskPayAsks).
+	PayAsk *DeskPayAsk `json:"pay_ask,omitempty"`
 	// RunMode: how its run is brought (drop, pickup, own): a run to one
 	// place goes out as one on the dispatch desk (SJ27)
 	RunMode string `json:"run_mode,omitempty"`

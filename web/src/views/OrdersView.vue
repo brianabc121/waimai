@@ -63,6 +63,7 @@ import { addons, batchSource, batchTitle, itemsByBatch, pendingAddon, addonErr, 
 import CreditSpend from './CreditSpend.vue'
 import { balancePlain, creditPending, deskBalance, type DeskBalance } from '../deskCredit'
 import { methodText } from '../overpaid'
+import { askLine, askSays, askTag, awaitingFriend, payerOf, toCheck } from '../payAsk'
 import '../credit'
 import '../addresses'
 import OrderFee from './OrderFee.vue'
@@ -105,6 +106,7 @@ const VoidSheet = lazyPart(() => import('./VoidSheet.vue'))
 const RefundSheet = lazyPart(() => import('./RefundSheet.vue'))
 const ChangeWaySheet = lazyPart(() => import('./ChangeWaySheet.vue'))
 const OverpaidSheet = lazyPart(() => import('./OverpaidSheet.vue'))
+const PayAskDesk = lazyPart(() => import('./PayAskDesk.vue'))
 const OrderLogSheet = lazyPart(() => import('./OrderLogSheet.vue'))
 const PostNudge = lazyPart(() => import('./feed/PostNudge.vue'), 'quiet')
 const OrderEditPanel = lazyPart(() => import('./OrderEditPanel.vue'))
@@ -158,7 +160,7 @@ function ownState(o: Order): { text: string; tone: string } | null {
 const markText = (o: Order) => o.changed?.amount ? t('lq.tag') : t('oe.tag.details')
 // what the customer said they pay the rider with, against what is left to take (docs/CASH_CHANGE_DESIGN.md §5.3)
 const tenderOf = (o: Order) => tenderLine(o.cash_tender, o.payment_status === 'unpaid' ? o.cash_due ?? o.due ?? o.totals.total : 0, o.currency)
-const canAdjust = (o: Order) => o.service_type !== 'dine_in' && !!o.adjust_open && can('order.handle')
+const canAdjust = (o: Order) => !awaitingFriend(o) && o.service_type !== 'dine_in' && !!o.adjust_open && can('order.handle')
 function adjustOrder(o: Order) {
   if (can('checkout.discount')) { adjToken.value = ''; adjFor.value = o; return }
   askApproval('checkout.discount', t('ck.approve_what'), h => { adjToken.value = h['X-Approval']; adjFor.value = o })
@@ -214,11 +216,15 @@ const typeTabs = computed(() => ([...ORDER_TYPES, 'service', 'parcel'] as AllTyp
 const DINE_SOURCES = ['staff', 'self'] as const
 const dineFilter = ref('')
 const dineAll = computed(() => byBrand.value.filter(o => allType(o) === 'dine_in'))
-function pickType(x: AllType | '') { typeFilter.value = x; dineFilter.value = '' }
+function pickType(x: AllType | '') { typeFilter.value = x; dineFilter.value = ''; waitsOnly.value = false }
+// those that wait for a friend to pay them (docs/PAY_FOR_ME_DESIGN.md §7): to look at, a tab of their own while there are any
+const waitsOnly = ref(false)
+const waitingPay = computed(() => byBrand.value.filter(awaitingFriend))
 // one kitchen: every brand's orders together unless one brand is picked (docs/MULTI_BRAND_DESIGN.md §12)
 const { pick: brandFilter } = useBrandPick('orders', brandsHere, true)
 const byBrand = computed(() => brandFilter.value && multiBrand() ? orders.value.filter(o => o.brand_id === brandFilter.value) : orders.value)
-const byType = computed(() => typeFilter.value ? byBrand.value.filter(o => allType(o) === typeFilter.value && (!dineFilter.value || o.dine_source === dineFilter.value)) : byBrand.value)
+watch(() => waitingPay.value.length, n => { if (!n) waitsOnly.value = false })
+const byType = computed(() => waitsOnly.value ? waitingPay.value : typeFilter.value ? byBrand.value.filter(o => allType(o) === typeFilter.value && (!dineFilter.value || o.dine_source === dineFilter.value)) : byBrand.value)
 // the shift tabs (docs/SHIFT_DESIGN.md §7): only when the listed orders have shifts; '-' is outside the shifts
 const shiftFilter = ref('')
 const shiftKey = (o: Order) => o.shift_day && featureOn('work_shifts') ? o.shift_name || '-' : ''
@@ -349,8 +355,9 @@ async function show(list: Order[], changed?: number[]) {
   orders.value = list
   if (found.value && (!changed || changed.includes(found.value.id)) && !list.some(o => o.id === found.value!.id)) found.value = await get<Order>(`/merchant/orders/${found.value.id}`).catch(() => found.value)
   if (scope.value === 'active') {
-    // a new order, or a customer's add-on waiting to be confirmed, rings
-    const pending = new Set([...list.filter(o => o.acceptance_status === 'pending').map(o => o.id),
+    // a new order, or a customer's add-on waiting to be confirmed, rings; one that waits for a friend to pay it does
+    // once it is paid (DF3)
+    const pending = new Set([...list.filter(o => o.acceptance_status === 'pending' && !awaitingFriend(o)).map(o => o.id),
       ...list.flatMap(o => (o.batches ?? []).filter(b => b.status === 'pending').map(b => `${o.id}:${b.seq}`)),
       // and an order its platform changed, once a change, until someone here saw it
       ...list.filter(changeOpen).map(o => `${o.id}:v${o.platform?.push?.revision}`)])
@@ -454,7 +461,7 @@ function openCustCard(e: Event) {
   if (selected.value) cardAt.value = { order: selected.value.id, x: r.right, y: r.top }
 }
 watch(selectedId, () => { cardAt.value = null; cardMoments.value = null })
-const pendingCount = computed(() => orders.value.filter(o => o.acceptance_status === 'pending').length)
+const pendingCount = computed(() => orders.value.filter(o => o.acceptance_status === 'pending' && !awaitingFriend(o)).length)
 
 function toggleSound() {
   sound.value = !sound.value
@@ -579,13 +586,14 @@ function editOff(o: Order): string {
   if (o.service_type === 'dine_in') return 'dine_in'
   if (o.kind === 'parcel') return 'parcel'
   if (!can('order.edit')) return 'no_perm'
+  if (awaitingFriend(o)) return 'closed'
   if (o.acceptance_status !== 'pending' && o.acceptance_status !== 'accepted') return 'closed'
   if (o.service_type === 'delivery' && o.fulfillment_status === 'delivered') return 'delivered'
   if (o.service_type === 'pickup' && o.fulfillment_status === 'picked_up') return 'picked_up'
   return ''
 }
 // a card's corner: "edit" while the details can change, else the log for whoever may see it
-const corner = (o: Order): 'edit' | 'log' | '' => !editOff(o) ? 'edit' : can('order.view') ? 'log' : ''
+const corner = (o: Order): 'edit' | 'log' | '' => !editOff(o) ? 'edit' : can('order.view') && !awaitingFriend(o) ? 'log' : ''
 // the note and the time change until the order is packed (docs/ORDER_EDIT_DESIGN.md §4.1, the
 // server's window says the same): till then the note has its 修改, written or not (brian 2026-12-21)
 const notePacked = (o: Order) => o.packing_status === 'packed' || !['none', 'awaiting_handoff', 'awaiting_pickup'].includes(o.fulfillment_status)
@@ -946,7 +954,7 @@ const canSpendCredit = (o: Order) => (o.order_type === 'staff' || o.order_type =
 // it is given to a rider (the sheet says so when it is too late: the server's word)
 const changeWay = ref(false)
 const changeNote = ref('')
-const canChangeWay = (o: Order) => o.service_type === 'delivery' && o.order_type !== 'platform' && o.payment_status !== 'paid' &&
+const canChangeWay = (o: Order) => !awaitingFriend(o) && o.service_type === 'delivery' && o.order_type !== 'platform' && o.payment_status !== 'paid' &&
   o.acceptance_status !== 'rejected' && o.acceptance_status !== 'cancelled' &&
   (o.fulfillment_status === 'none' || o.fulfillment_status === 'awaiting_handoff') && can('order.handle', 'order.manual')
 async function changeWaySaved(o: Order) {
@@ -1001,6 +1009,11 @@ async function courierBack(o: Order, amount: number) {
 }
 watch(() => selected.value?.id, () => { courierBackDone.value = ''; courierBacking.value = false })
 watch(() => selected.value?.id, () => { overpaidDone.value = ''; overpaying.value = false; spentNote.value = ''; refundDone.value = ''; changeNote.value = ''; changeWay.value = false })
+// the store's word on a friend's transfer, said where the order's other news is
+async function friendAnswered(note: string) {
+  quickDone.value = note
+  await refreshNow()
+}
 async function overpaidBack(o: Order, amount: number) {
   overpaying.value = false
   overpaidDone.value = t('op.done', { s: money(amount, o.currency) })
@@ -1049,7 +1062,7 @@ function stepsOf(o: Order): Step[] | null {
   const prog = readyTag(o)
   const out: Step[] = [taken
     ? { key: 'accept', label: t('odx.accept'), sub: hm(o.accepted_at, tz), state: 'done' }
-    : { key: 'accept', label: t('odx.accept'), sub: t('a.pending'), state: 'cur' }]
+    : { key: 'accept', label: t('odx.accept'), sub: t(awaitingFriend(o) ? 'df.tag_wait' : 'a.pending'), state: awaitingFriend(o) ? 'wait' : 'cur' }]
   const packed = o.packing_status === 'packed' || f !== 'none'
   const cooked = taken && (packed || !prog || prog.ready >= prog.total)
   out.push({ key: 'cook', label: t('odx.cook'), sub: prog ? t('kp.order_tag', { a: prog.ready, b: prog.total }) : '',
@@ -1225,8 +1238,9 @@ const guideCard = computed(() => {
       <div class="list">
         <BrandSeg v-if="multiBrand()" v-model="brandFilter" :brands="brandsHere()" all class="ord-brands" />
         <div class="ottabs" data-testid="ot-tabs">
-          <button :class="{ on: !typeFilter }" @click="pickType('')">{{ t('ot.all') }} {{ byBrand.length }}</button>
+          <button :class="{ on: !typeFilter && !waitsOnly }" @click="pickType('')">{{ t('ot.all') }} {{ byBrand.length }}</button>
           <button v-for="x in typeTabs" :key="x.id" :class="{ on: typeFilter === x.id }" :data-testid="'ot-tab-' + x.id" @click="pickType(x.id)">{{ allTypeText(x.id) }} {{ x.n }}</button>
+          <button v-if="waitingPay.length" type="button" :class="{ on: waitsOnly }" data-help="ord-waits" data-testid="ot-tab-waits" @click="pickType(''); waitsOnly = true">{{ t('df.tab') }} {{ waitingPay.length }}</button>
           <button v-if="riderFilter" type="button" class="orb-only" data-testid="orb-filter" :aria-label="t('orb.clear')" @click="riderFilter = 0">
             {{ riderFilter === -1 ? t('orb.only_courier', { n: shown.length }) : t('orb.only', { name: pickedName, n: shown.length }) }}<span class="x" aria-hidden="true">×</span></button>
         </div>
@@ -1254,10 +1268,10 @@ const guideCard = computed(() => {
             </thead>
             <tbody>
               <tr v-for="(o, oi) in shown" :key="o.id" :data-help="oi === 0 ? 'ord-card' : undefined" :data-order="o.id" class="ord"
-                :class="{ sel: o.id === selectedId, pend: o.acceptance_status === 'pending', wait: withRider(o) }" @click="openOrder(o.id, $event)">
+                :class="{ sel: o.id === selectedId, pend: o.acceptance_status === 'pending' && !awaitingFriend(o), wait: withRider(o), waits: awaitingFriend(o) }" @click="openOrder(o.id, $event)">
                 <td class="order-time">
                   <time :datetime="o.created_at" data-testid="ord-time"><span class="order-clock">{{ placedAt(o).clock }}</span><span class="order-date">{{ placedAt(o).date }}</span></time>
-                  <span v-if="scope === 'active' && deskOrder(o)" class="order-subtext">{{ t('waiting') }} {{ waited(o) }} {{ t('min') }}</span>
+                  <span v-if="scope === 'active' && deskOrder(o) && !awaitingFriend(o)" class="order-subtext">{{ t('waiting') }} {{ waited(o) }} {{ t('min') }}</span>
                   <span v-if="o.scheduled_for" class="order-subtext">{{ t('scheduled') }} {{ whenText(o.scheduled_for, o.timezone) }}</span>
                   <span v-if="o.kind === 'service' && o.service" class="order-subtext">{{ t('scheduled') }} {{ whenText(o.service.starts_at, o.timezone) }}</span>
                 </td>
@@ -1299,12 +1313,14 @@ const guideCard = computed(() => {
                 <!-- the total and how it is paid share one column (brian 2026-12-21): amount and paid/unpaid on
                      the first line, the payment method on a line of its own -->
                 <td class="order-total">
-                  <span class="order-total-line"><b class="order-amount">{{ o.parcel?.status === 'requested' ? '—' : money(o.totals.total, o.currency) }}</b><span class="tag" :class="o.payment_status === 'paid' ? 'ok' : ''" data-testid="ord-paid">{{ t(o.payment_status) }}</span></span>
-                  <span v-if="o.payment_method" class="order-subtext" data-testid="ord-pay-method">{{ o.pay_type === 'platform' ? t('ck.pt.platform') : t(o.payment_method) }}</span>
+                  <span class="order-total-line"><b class="order-amount">{{ o.parcel?.status === 'requested' ? '—' : money(o.totals.total, o.currency) }}</b><span v-if="o.pay_ask && askTag(o.pay_ask)" class="tag" :class="awaitingFriend(o) ? '' : 'friend'" data-testid="ord-friend">{{ askTag(o.pay_ask) }}</span><span v-else class="tag" :class="o.payment_status === 'paid' ? 'ok' : ''" data-testid="ord-paid">{{ t(o.payment_status) }}</span></span>
+                  <span v-if="o.pay_ask" class="order-subtext" data-testid="ord-friend-line">{{ askLine(o.pay_ask, now, o.timezone) }}</span>
+                  <span v-if="o.payment_method && (!o.pay_ask || o.pay_ask.status === 'asking')" class="order-subtext" data-testid="ord-pay-method">{{ o.pay_type === 'platform' ? t('ck.pt.platform') : t(o.payment_method) }}</span>
                 </td>
                 <td class="order-state">
                   <div class="order-tags">
                     <span v-if="ownState(o)" class="tag" :class="ownState(o)!.tone" data-testid="ord-own-state">{{ ownState(o)!.text }}</span>
+                    <span v-else-if="awaitingFriend(o)" class="tag" data-testid="ord-not-yet">{{ t('df.not_yet') }}</span>
                     <span v-else class="tag" :class="accTag(o.acceptance_status)">{{ t('a.' + o.acceptance_status) }}</span>
                     <span v-if="unread(o)" class="tag bad" :data-unread="o.public_no">{{ t('rd.unread') }}</span>
                     <span class="tag" v-if="deskOrder(o) && o.acceptance_status === 'accepted'">{{ t('p.' + o.packing_status) }}</span>
@@ -1322,7 +1338,8 @@ const guideCard = computed(() => {
                     {{ t('oe.rq.tag', { n: leftMin(waitingRequest(o)!.expires_at) }) }}
                   </span>
                 </td>
-                <td><span class="order-ops"><button v-if="listHandable(o)" type="button" class="btn small order-cr-go" aria-haspopup="dialog" data-testid="ord-courier-hand"
+                <td><span class="order-ops"><button v-if="toCheck(o) && can('order.handle')" type="button" class="btn primary small" aria-haspopup="dialog" data-testid="ord-friend-check"
+                  @click.stop="openOrder(o.id, $event)">{{ t('df.c.look') }}</button><button v-if="listHandable(o)" type="button" class="btn small order-cr-go" aria-haspopup="dialog" data-testid="ord-courier-hand"
                   :data-help="o.id === firstHand ? 'ord-courier-hand' : undefined"
                   @click.stop="listCourier = { id: o.id, w: 'hand' }">{{ t('dsp.cr.hand') }}</button><button type="button" class="btn small order-details" aria-haspopup="dialog"
                   @click.stop="openOrder(o.id, $event)">{{ t('vo.line_details') }}</button></span></td>
@@ -1393,6 +1410,9 @@ const guideCard = computed(() => {
             <div v-if="error" class="banner bad" role="alert">{{ error }}</div>
             <div v-else-if="approvedBy" class="banner ok" data-testid="approved-by">{{ approvedBy }}</div>
             <div v-if="quickDone" class="banner ok" role="status">{{ quickDone }}</div>
+            <!-- a friend pays it: their transfer to look at, or where it is (docs/PAY_FOR_ME_DESIGN.md §7) -->
+            <PayAskDesk v-if="toCheck(selected)" :order="selected" :bid="bid" :ways="payOpts?.all" @done="friendAnswered" @moved="refreshNow()" />
+            <div v-else-if="selected.pay_ask && selected.pay_ask.status !== 'paid'" class="banner" :class="awaitingFriend(selected) ? 'warn' : 'info'" data-testid="detail-friend">{{ askSays(selected.pay_ask, selected.timezone) }}</div>
             <div v-if="selected.deleted_at" class="banner warn" data-testid="order-deleted">{{ t('oq.deleted_by', { time: whenText(selected.deleted_at, selected.timezone), name: selected.deleted_by || '—' }) }}</div>
             <div v-if="selected.close_reason" class="banner bad">{{ t('reason') }}: {{ reasonText(selected.close_reason) }}</div>
             <div v-if="selected.delivery && unread(selected)" class="banner warn small">{{ t('rd.unread_hint', { name: selected.delivery.rider_name }) }}
@@ -1643,6 +1663,7 @@ const guideCard = computed(() => {
                 <div v-if="selected.payment_status === 'paid' && selected.pay_type && (selected.pay_check || selected.pay_check_note)" class="small" data-testid="pay-check">
                   <span v-if="selected.pay_check" class="tag" :class="selected.pay_check === 'ok' ? 'ok' : 'bad'">{{ t('rc.check_tag', { s: t('rc.st.' + selected.pay_check) }) }}</span>
                   {{ selected.pay_check_note }}</div>
+                <div v-if="selected.pay_ask?.status === 'paid'" class="small" data-testid="detail-friend-paid">{{ askSays(selected.pay_ask, selected.timezone) }}</div>
                 <div v-if="selected.changed?.amount" class="small" data-testid="amount-changed">{{ amountLine(selected.changed.amount, selected.currency) }}
                   · {{ t('lq.l.why', { s: selected.changed.amount.why }) }}</div>
                 <div v-if="cashTakeLine(selected)" class="small detail-cash" data-testid="order-cash-due">{{ cashTakeLine(selected) }}</div>
@@ -1674,9 +1695,10 @@ const guideCard = computed(() => {
                 <div><b>{{ overpaidHead(selected) }}</b></div>
                 <div class="small">{{ t(closedOrder(selected) ? 'op.detail_closed' : 'op.detail', { r: money((selected.overpaid ?? 0) + prepaidCost(selected), selected.currency),
                   t: money(prepaidCost(selected), selected.currency), b: money(selected.overpaid_back ?? 0, selected.currency) }) }}</div>
+                <div v-if="payerOf(selected)" class="small" data-testid="overpaid-friend"><b>{{ t('df.r.hint', { n: payerOf(selected) }) }}</b></div>
                 <div class="small">{{ t(selected.overpaid_open ? 'op.how' : 'op.wait', { m: howPaid(selected) }) }}</div>
                 <div v-if="selected.overpaid_open"><button class="btn primary small" data-testid="overpaid-btn" @click="overpaidDone = ''; overpaying = true">
-                  {{ !can('order.aftersale') ? '🔒 ' : '' }}{{ t('op.btn') }}</button></div>
+                  {{ !can('order.aftersale') ? '🔒 ' : '' }}{{ payerOf(selected) ? t('df.r.gave', { n: payerOf(selected) }) : t('op.btn') }}</button></div>
               </div>
               <div v-for="r in selected.overpaid_refunds" :key="r.id" class="small" data-testid="overpaid-row">
                 {{ t('op.row', { s: money(r.amount, selected.currency), m: methodText(r.pay_type, r.method), at: whenText(r.at, selected.timezone) }) }}<template v-if="r.by"> · {{ r.by }}</template><template v-if="r.note"> · {{ r.note }}</template></div>
@@ -1744,9 +1766,10 @@ const guideCard = computed(() => {
             <!-- dishes, the check-out and moving are at the table -->
             <router-link v-if="dineIn(selected) && selected.acceptance_status === 'accepted' && selected.fulfillment_status !== 'dined' && can('table.use')"
               class="btn primary small" data-testid="to-table" :to="toTable(selected)">{{ t('ot.to_table') }}</router-link>
-            <template v-if="selected.acceptance_status === 'pending' && can('order.handle')">
+            <template v-if="selected.acceptance_status === 'pending' && !awaitingFriend(selected) && can('order.handle')">
               <button data-help="ord-reject" class="btn danger small" @click="withReason(selected, 'reject')">{{ t('reject') }}</button>
-              <button class="btn primary small" data-help="ord-accept" data-testid="order-accept" @click="act(selected, 'accept')">{{ t('accept') }}</button>
+              <!-- a friend's transfer is looked at first, which accepts it at once (PayAskDesk) -->
+              <button v-if="!toCheck(selected) || selected.pay_ask?.timing === 'later'" class="btn primary small" data-help="ord-accept" data-testid="order-accept" @click="act(selected, 'accept')">{{ t('accept') }}</button>
             </template>
             <template v-else-if="selected.acceptance_status === 'accepted'">
               <button v-if="madeHere(selected)" class="btn primary small" data-help="ord-made" data-testid="order-made" :disabled="quickBusy" @click="made(selected)">{{ t('gj.k.made') }}</button>
@@ -1780,7 +1803,7 @@ const guideCard = computed(() => {
       <ChangeWaySheet v-if="changeWay && selected" :order="selected" @done="changeWaySaved" @close="changeWay = false" />
       <RefundSheet v-if="refunding && selected" :order="selected" :branch-id="bid" @done="refunded" @close="refunding = false" />
       <OverpaidSheet v-if="overpaying && selected" :order-id="selected.id" :public-no="selected.public_no" :owed="selected.overpaid_owed ?? 0" :currency="selected.currency"
-        :pay-type="selected.pay_type ?? ''" :method="selected.pay_method || selected.pay_type || ''" :branch-id="bid" @done="overpaidBack" @close="overpaying = false" />
+        :pay-type="selected.pay_type ?? ''" :method="selected.pay_method || selected.pay_type || ''" :branch-id="bid" :payer="payerOf(selected)" @done="overpaidBack" @close="overpaying = false" />
       <CourierHandSheet v-if="courierSheet === 'hand' && selected?.courier" :key="'ch' + selected.courier.id" :order="selected" :job="selected.courier"
         @close="courierSheet = ''" @done="courierSaid" @refresh="refreshNow()" @edit="courierSheet = 'edit'" />
       <DispatchCourier v-if="callingFor" :key="'cc' + callingFor.id" :orders="[callingFor]" :currency="callingFor.currency" :names="bar?.courier_names ?? []"
@@ -1881,6 +1904,9 @@ const guideCard = computed(() => {
 .ord { cursor: pointer; background: var(--register-paper); }
 .ord:nth-child(even) { background: var(--register-stripe); }
 .ord.wait { background: #fffaeb; }
+.ord.waits, .ord.waits:nth-child(even) { background: #f6f4f1; }
+.ord.waits > :is(td, th) { color: #8d837b; }
+.ord.waits .order-id > b { color: #8d837b; }
 .ord:hover { background: #fcf1e4; }
 .ord.sel { background: #f8e7db; }
 .ord.pend > :first-child, .ord.sel > :first-child { box-shadow: inset 3px 0 0 var(--brand); }
@@ -1904,6 +1930,7 @@ const guideCard = computed(() => {
 .order-seqday { display: block; color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
 .order-verify { display: block; color: #8a5a00; font-size: 11.5px; font-weight: 700; }
 .tag.wait { background: #fdeec8; color: #8a5a00; }
+.tag.friend { background: #ece1fb; color: #5b2f8f; }
 .order-subtext { display: block; color: var(--muted); font-size: 11.5px; }
 .order-pending-addon { display: block; color: #8a5a12; margin-block-start: 4px; }
 .order-details { white-space: nowrap; }

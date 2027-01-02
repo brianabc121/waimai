@@ -30,6 +30,7 @@ import { ticketCheckNo } from '../handoffCheck'
 import { storeStartURL } from '../site'
 import '../handoffWords'
 import { runTag } from '../runTag'
+import '../payAsk'
 
 // A browser-printable ticket (80mm-friendly). There is no printer integration
 // in the first version; staff print from the browser when they need paper.
@@ -154,6 +155,8 @@ const sorted = computed(() => [...mine.value].sort((a, b) => a.basket - b.basket
     <TotalsTable v-else :totals="o.totals" :currency="o.currency" :delivery="o.service_type === 'delivery'" :discounts="o.discounts" :credit-paid="o.credit_paid" />
     <p v-if="o.service_type === 'dine_in' && o.amount_received != null" data-testid="ticket-paid">
       {{ o.pay_method || t('dd.paid') }} {{ money(o.amount_received, o.currency) }} · {{ t('dd.change') }} {{ money(o.amount_received - o.totals.total, o.currency) }}</p>
+    <!-- who paid it for the customer is not on paper (docs/PAY_FOR_ME_DESIGN.md §7) -->
+    <p v-else-if="o.pay_ask?.status === 'paid'" data-testid="ticket-friend">{{ t('df.ticket') }}</p>
     <p v-else>{{ t(o.payment_method) }} · {{ t(o.payment_status) }}</p>
     <div v-if="group" class="gqr" data-testid="ticket-group">
       <hr />

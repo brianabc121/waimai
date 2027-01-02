@@ -131,6 +131,9 @@ func (a *App) featureBars(ctx context.Context) featureBars {
 	if !a.assistCfg().On {
 		out.gone = append(out.gone, "assistant")
 	}
+	if !PayAskOn {
+		out.gone = append(out.gone, "pay_ask")
+	}
 	for k, p := range a.platformFeatures(ctx) {
 		if p.closed {
 			out.closed = append(out.closed, k)

@@ -710,6 +710,7 @@ func (s *Server) Router() *gin.Engine {
 	auth.GET("/merchant/orders/:id/address-photo", s.orderAddressPhoto)
 	auth.POST("/merchant/orders/:id/accept", s.acceptOrder)
 	auth.POST("/merchant/orders/:id/reject", s.rejectOrder)
+	auth.POST("/merchant/orders/:id/pay-ask", s.decidePayAsk)
 	auth.POST("/merchant/orders/:id/cancel", s.cancelOrder)
 	auth.POST("/merchant/orders/:id/delete", s.deleteOrder)
 	auth.POST("/merchant/orders/:id/restore", s.restoreOrder)

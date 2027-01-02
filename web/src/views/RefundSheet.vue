@@ -15,10 +15,13 @@ import ApproveDialog from './ApproveDialog.vue'
 import { storedErr } from '../stored'
 import { packErr } from '../packs'
 import { featureOn } from '../features'
+import { payerOf } from '../payAsk'
 
 const props = defineProps<{ order: Order; branchId: number }>()
 const emit = defineEmits<{ (e: 'done', o: Order, amount: number): void; (e: 'close'): void }>()
 const m = (v: number) => money(v, props.order.currency)
+// the friend who paid it for the customer: what goes back is theirs (docs/PAY_FOR_ME_DESIGN.md DF12)
+const friend = computed(() => payerOf(props.order))
 
 // what each line can still be refunded
 const refunded = computed(() => {
@@ -134,6 +137,7 @@ async function go(headers?: Record<string, string>) {
     <div class="vsheet" data-testid="refund-sheet">
       <div class="vh"><h3>{{ t('vd.r.title', { no: order.public_no }) }}</h3><button class="x" @click="emit('close')">✕</button></div>
       <div class="vb">
+        <div v-if="friend" class="banner info small" data-testid="refund-friend">{{ t('df.r.hint', { n: friend }) }}</div>
         <div class="small muted">{{ t('vd.r.hint') }}</div>
         <div class="lbl">{{ t('vd.r.pick') }}</div>
         <div v-for="l in lines" :key="l.it.id" class="rl" data-testid="refund-line">
@@ -152,8 +156,8 @@ async function go(headers?: Record<string, string>) {
         <template v-if="canCreditDest">
           <div class="lbl">{{ t('sc.r.dest') }}</div>
           <div class="chs">
-            <button class="ch" :class="{ on: !s.toCredit }" data-testid="refund-to-money" @click="s.toCredit = false">{{ t('sc.r.to_money') }}</button>
-            <button class="ch" :class="{ on: s.toCredit }" data-testid="refund-to-credit" @click="s.toCredit = true">{{ !can('wallet.refund') ? '🔒 ' : '' }}{{ t('sc.r.to_credit') }}</button>
+            <button class="ch" :class="{ on: !s.toCredit }" data-testid="refund-to-money" @click="s.toCredit = false">{{ friend ? t('df.r.to_money', { n: friend }) : t('sc.r.to_money') }}</button>
+            <button class="ch" :class="{ on: s.toCredit }" data-testid="refund-to-credit" @click="s.toCredit = true">{{ !can('wallet.refund') ? '🔒 ' : '' }}{{ friend ? t('df.r.to_credit', { n: friend }) : t('sc.r.to_credit') }}</button>
           </div>
         </template>
         <template v-if="!s.toCredit">
