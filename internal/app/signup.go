@@ -1194,6 +1194,15 @@ func (a *App) OpenOrdering(ctx context.Context, branchID int64, modes []string, 
 		if err := a.newStoreFeatures(ctx, tx, branchID); err != nil {
 			return err
 		}
+		// the people it has go on signing in: 员工 on, whatever new stores
+		// start with (GJ31)
+		if people, err := staffSigningIn(ctx, tx, branchID); err != nil {
+			return err
+		} else if people[0].Count > 0 {
+			if err := a.staffOn(ctx, tx, branchID, 0, "system"); err != nil {
+				return err
+			}
+		}
 		if err := branchChanged(ctx, tx, branchID); err != nil {
 			return err
 		}

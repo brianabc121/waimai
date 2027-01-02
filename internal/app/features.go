@@ -669,6 +669,14 @@ func staffSigningIn(ctx context.Context, q Querier, branchID int64) ([]FeatureBl
 		WHERE r.branch_id = $1 AND r.role <> 'owner' AND r.via IS NULL AND u.active AND u.deleted_at IS NULL ORDER BY u.id`, branchID)
 }
 
+// staffOn turns 员工 on for a store that has people, where it is not
+func (a *App) staffOn(ctx context.Context, tx pgx.Tx, branchID, by int64, source string) error {
+	if on, err := featureLive(ctx, tx, branchID, "staff"); err != nil || on {
+		return err
+	}
+	return a.switchFeature(ctx, tx, branchID, "staff", true, by, source)
+}
+
 // the kitchen stations still in use
 func stationsActive(ctx context.Context, q Querier, branchID int64) ([]FeatureBlock, error) {
 	return countItems(ctx, q, "stations_active", `SELECT name FROM kitchen_stations WHERE branch_id = $1 AND active ORDER BY sort, id`, branchID)

@@ -300,6 +300,10 @@ var guideStepFeature = map[string]string{"theme": "decor", "platforms": "platfor
 	"staff": "staff", "app": "staff"}
 
 func featureSteps(ctx context.Context, q Querier, branchID int64, more []GuideStep) ([]GuideStep, error) {
+	// one that only hires or lists homes has no 进阶功能 (GJ20): its steps stay
+	if st, err := featStoreAt(ctx, q, branchID); err != nil || st.slim {
+		return more, err
+	}
 	keys := []string{}
 	for _, s := range more {
 		if k, ok := guideStepFeature[s.Key]; ok {

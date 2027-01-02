@@ -134,3 +134,26 @@ func TestStaffOffOfAChain(t *testing.T) {
 		t.Fatal("opened with people: 员工 off")
 	}
 }
+
+// A merchant who only hires has no 进阶功能 and adds people as it always
+// did; once it sells, 员工 is on while it has people, whatever the platform
+// has new stores start with.
+func TestStaffOfAHiringMerchantThatSells(t *testing.T) {
+	a, ctx := need(t), context.Background()
+	resetPlatformFeatures(ctx, a)
+	t.Cleanup(func() { resetPlatformFeatures(ctx, a) })
+	_, err := a.DB.Exec(ctx, `UPDATE platform_features SET new_for = '{}' WHERE feature IN ('staff', 'own_riders')`)
+	noErr(t, err)
+	a.ForgetPlatformFeatures()
+	for _, people := range []bool{false, true} {
+		out := signup(t, hireOnlyInput(signupPhone()))
+		if people {
+			_, err := a.CreateStaffBy(ctx, out.BranchID, app.NewUser{Username: uniq("hi"), Password: "password1", DisplayName: "Joy", Role: "manager"}, out.User)
+			noErr(t, err)
+		}
+		noErr(t, a.OpenOrdering(ctx, out.BranchID, []string{"pickup"}, app.Actor{Type: "user", ID: out.User.ID}))
+		if on, err := a.FeatureOn(ctx, out.BranchID, "staff"); err != nil || on != people {
+			t.Fatalf("with people %v: 员工 on %v, %v", people, on, err)
+		}
+	}
+}
