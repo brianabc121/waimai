@@ -15,6 +15,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { intlTag, t } from '../i18n'
 import { money } from '../moneyFmt'
 import { currentRole, session } from '../session'
+import { clearBadge } from '../badges'
 import { postsNew } from '../officeNav'
 import { brandsHere, multiBrand, useBrandPick } from '../brands'
 import { appealStore, communityError, deletePost, deleteStoreComment, foldComment, pinPost, reachWords, REPORT_REASONS, reportComment, seenComments,
@@ -90,7 +91,7 @@ onMounted(async () => {
   if (g > 0) compose.value = { post: null, group: g }
   await load()
   newComments.value = data.value?.new_comments ?? 0
-  if (newComments.value) { void seenComments(bid).catch(() => null); postsNew.value = 0 }
+  if (newComments.value) clearBadge('comments', postsNew, seenComments(bid))
   const c = Number(route.query.comments)
   const p = c > 0 ? data.value?.posts.find(x => x.id === c) ?? (window.history.state?.post?.id === c ? window.history.state.post as FeedPost : null) : null
   if (p) void openComments(p)
