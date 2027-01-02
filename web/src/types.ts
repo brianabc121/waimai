@@ -445,6 +445,8 @@ export interface Order {
   // tags of the store's notes for the whole order picked (整单备注), never money
   note_tags?: LineNoteTag[]
   acceptance_status: string; packing_status: string; fulfillment_status: string; payment_status: string
+  // a friend pays it (docs/PAY_FOR_ME_DESIGN.md): waiting for one, not to be accepted yet; how far it is (the store's views)
+  awaiting_payer?: boolean; pay_ask?: import('./payAsk').DeskPayAsk
   display_status: string; close_reason: string; bags: number | null; version: number; manifest_version: number
   // a failed delivery (docs/DELIVERY_FAIL_DESIGN.md §4.2–§4.6): whose fault the store takes it to be, when the
   // customer asked for it again, the customer's failed deliveries of the last 30 days (the store's views)
@@ -665,7 +667,7 @@ export interface OverpaidRefund { id: number; amount: number; pay_type: string; 
 export interface OverpaidOrder {
   order_id: number; public_no: string; service_type: string; pay_type: string; method: string
   received: number; total: number; overpaid: number; back: number; owed: number; open: boolean; cancelled: boolean; paid_at: string
-  to?: 'customer' | 'courier'; courier?: string
+  to?: 'customer' | 'courier'; courier?: string; payer?: string
 }
 export interface RefundLine { item_id: number; name: string; qty: number; amount: number }
 export interface OrderRefund { id: number; lines: RefundLine[]; amount: number; method: string; reason: string; reason_kind: string; by?: string; approved_by?: string; at: string

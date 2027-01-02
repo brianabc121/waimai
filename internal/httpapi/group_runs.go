@@ -128,8 +128,9 @@ func (s *Server) groupRunRoutes(auth *gin.RouterGroup) {
 }
 
 // pPayCodesRead: the codes and the screenshots are read by who sets the
-// store up and who runs its group orders.
-var pPayCodesRead = need(app.PermSettings, app.PermGroupManage)
+// store up, who runs its group orders, and who takes its orders: they look
+// at what a customer's friend transferred (docs/PAY_FOR_ME_DESIGN.md §7).
+var pPayCodesRead = need(app.PermSettings, app.PermGroupManage, app.PermOrderHandle)
 
 // runPlaceRoutes are a saved place's code as anyone reads it, /go/p/<code>,
 // and a customer asking to be told of its runs (SJ32).

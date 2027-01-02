@@ -8,6 +8,7 @@ import HelperAsk from '../help/HelperAsk.vue'
 import { allIn, blockOf, PICK_MAX, pickMore } from '../runBlock'
 import { bagText, dropRun } from '../runTag'
 import { creditPending } from '../deskCredit'
+import { askTag, toCheck } from '../payAsk'
 import '../seqWords'
 import '../handoffWords'
 import { computed, defineAsyncComponent, reactive, ref, watch } from 'vue'
@@ -921,6 +922,7 @@ const when = (iso: string) => whenText(iso, tz.value)
                     <span v-if="riderUnseen(o)" class="d-seen no">{{ t('oe.rider_unseen') }}</span>
                     <span v-if="failed(o)" class="d-tg warn">{{ t('dsp.failed') }}</span>
                     <span v-if="remade(o)" class="d-tg bad" data-testid="dp-remake" :title="t('jj.k.remake_hint')">{{ t('jj.k.remake') }}</span>
+                    <span v-if="toCheck(o) && o.pay_ask" class="d-tg warn" data-testid="dp-friend-check">{{ askTag(o.pay_ask) }}</span>
                     <span v-if="creditPending(o)" class="d-tg warn" data-testid="dp-credit-pending-tag">{{ t('bf.pending', { s: money(o.credit_wanted ?? 0, o.currency) }) }}</span>
                     <span v-if="nearOf(o)" class="d-near" data-testid="dp-near"><i>{{ t('dsp.near') }}</i>{{ nearText(o) }}</span>
                   </template>

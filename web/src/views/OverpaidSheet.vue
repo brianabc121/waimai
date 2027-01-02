@@ -13,9 +13,12 @@ import type { Order } from '../types'
 import { methodText, overpaidErr } from '../overpaid'
 import ApproveDialog from './ApproveDialog.vue'
 import '../voids'
+import '../payAsk'
 
 const props = defineProps<{ orderId: number; publicNo: string; owed: number; currency: string; payType: string; method: string; branchId: number
-  to?: 'customer' | 'courier' }>()
+  to?: 'customer' | 'courier'
+  // the friend who paid it for the customer: the money is theirs (docs/PAY_FOR_ME_DESIGN.md DF12)
+  payer?: string }>()
 const emit = defineEmits<{ (e: 'done', o: Order, amount: number): void; (e: 'close'): void }>()
 const m = (v: number) => money(v, props.currency)
 const how = computed(() => methodText(props.payType, props.method))
@@ -51,6 +54,7 @@ async function go(headers?: Record<string, string>) {
     <form class="vsheet" data-testid="overpaid-sheet" @submit.prevent="go()">
       <div class="vh"><h3>{{ t(courier ? 'op.c.title' : 'op.title', { no: publicNo }) }}</h3><button type="button" class="x" @click="emit('close')">✕</button></div>
       <div class="vb">
+        <div v-if="payer && !courier" class="banner info small" data-testid="overpaid-friend-sheet">{{ t('df.r.hint', { n: payer }) }}</div>
         <div class="small muted">{{ courier ? t('op.c.hint') : t('op.hint', { m: how }) }}</div>
         <label class="field" style="margin:0"><span>{{ t('op.amount') }} · {{ t('op.max', { s: m(owed) }) }}</span>
           <input v-model="amountText" inputmode="decimal" :placeholder="(owed / 100).toFixed(2)" data-testid="overpaid-amount" /></label>
@@ -64,7 +68,7 @@ async function go(headers?: Record<string, string>) {
           {{ !can('order.aftersale') ? '🔒 ' : '' }}{{ t('op.ok', { s: m(amount) }) }}</button>
       </div>
     </form>
-    <ApproveDialog v-if="approving" :branch-id="branchId" perm="order.aftersale" :what="t(courier ? 'op.c.btn' : 'op.btn')"
+    <ApproveDialog v-if="approving" :branch-id="branchId" perm="order.aftersale" :what="payer && !courier ? t('df.r.gave', { n: payer }) : t(courier ? 'op.c.btn' : 'op.btn')"
       @approved="tok => { approving = false; go({ 'X-Approval': tok }) }" @close="approving = false" />
   </div>
 </template>

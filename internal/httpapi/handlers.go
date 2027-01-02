@@ -300,6 +300,7 @@ func customerView(o *app.Order) *app.Order {
 	o.StaffNote, o.PlacedBy = "", ""
 	o.DeletedAt, o.DeletedBy = nil, ""
 	o.CreditWanted, o.CreditVerifyID = 0, 0
+	o.PayAsk = nil // the store's side of a friend paying it
 	o.ShiftDay, o.ShiftID, o.ShiftName, o.ShiftColor = "", 0, "", ""
 	o.AdjReason, o.AdjBy, o.AdjApprovedBy, o.PayCheck, o.PayCheckNote = "", "", "", "", ""
 	// who in the store added a batch, and its kitchen tags, stay in the store
@@ -849,15 +850,28 @@ func (s *Server) getOrder(c *gin.Context) {
 	if !ok {
 		return
 	}
-	o, err := s.App.GetOrder(c, id)
+	o, err := s.App.DeskOrder(c, id)
+	reply(c, o, err)
+}
+
+// decidePayAsk is the store saying the transfer of a customer's friend came
+// or did not (docs/PAY_FOR_ME_DESIGN.md DF8).
+func (s *Server) decidePayAsk(c *gin.Context) {
+	id, ok := s.orderScope(c, pHandle)
+	var in app.RunPayDecision
+	if !ok || !bind(c, &in) {
+		return
+	}
+	bid, err := s.App.OrderBranch(c, id)
 	if err == nil {
-		err = s.App.FailRecords(c, o)
+		_, err = s.App.DecidePayAsk(c, bid, id, in, currentUser(c))
 	}
 	if err != nil {
 		fail(c, err)
 		return
 	}
-	c.JSON(200, o)
+	o, err := s.App.DeskOrder(c, id)
+	reply(c, o, err)
 }
 
 // orderFailRecord lists the failed deliveries of the order's customer in
@@ -953,7 +967,7 @@ func kitchenView(o *app.Order) *app.Order {
 	o.RunPay, o.Run, o.Gift = nil, nil, nil
 	// who pays it is the till's (docs/PAY_FOR_ME_DESIGN.md DF3): the kitchen
 	// gets an order once it is accepted, and then nobody is waited for
-	o.AwaitingPayer = false
+	o.AwaitingPayer, o.PayAsk = false, nil
 	// of goods taken off the kitchen sees which, how many and why
 	for i := range o.Voids {
 		o.Voids[i].Amount, o.Voids[i].Before, o.Voids[i].After = 0, 0, 0
