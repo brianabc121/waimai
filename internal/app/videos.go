@@ -374,6 +374,23 @@ func (a *App) videoView(ctx context.Context, q Querier, v *video, actor UploadAc
 			Scan(&out.Ahead); err != nil {
 			return nil, err
 		}
+	case "ready":
+		// the post that waited for it goes out a moment after (videoSettled).
+		// Until it has, the video is not ready for its sender: their page reads
+		// the post once it is, and told too soon it said "准备中" till it was
+		// opened again. Not for long: one that may not go out yet (the plaza is
+		// paused, the store owes its fees) waits without it.
+		if v.chat() {
+			break
+		}
+		var waits bool
+		if err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM posts WHERE `+postVideoID+` = $1 AND status='preparing')
+			AND EXISTS (SELECT 1 FROM videos WHERE id=$1 AND ready_at > now() - interval '1 minute')`, v.id).Scan(&waits); err != nil {
+			return nil, err
+		}
+		if waits {
+			out.State = "checking"
+		}
 	}
 	return out, nil
 }
