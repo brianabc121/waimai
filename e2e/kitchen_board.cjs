@@ -74,19 +74,24 @@ await page.addInitScript(() => {
   }
   Object.assign(window.EventSource, { CONNECTING: 0, OPEN: 1, CLOSED: 2 })
 })
+// A read is the board and the stations: the screen shows, and says, what is new once it has both (seen on a
+// busy machine: the stations came after the board, and nothing was said yet)
+const whole = () => Promise.all(['/board', '/stations'].map(x => page.waitForResponse(r => new URL(r.url()).pathname.endsWith(x))))
 // open: this screen, as set, on a board; told: the board as it then is
 async function open (more, pick, orders) {
   board = orders
   await page.goto(BASE + '/work')
   await page.evaluate(([s, k, p]) => { localStorage.setItem('ks-set', s); localStorage.setItem(k, p) }, [JSON.stringify({ ...set, ...more }), `kds-station-${bid}`, JSON.stringify(pick)])
+  const read = hang ? null : whole()
   await page.goto(BASE + '/kitchen')
   await page.locator('[data-testid=kitchen-screen]').waitFor()
+  await read
   if (!hang) await page.waitForTimeout(400)
   await page.click('.ks-clock') // a touch lets it speak; the clock does nothing else
 }
 async function told (orders) {
   board = orders
-  const read = page.waitForResponse(r => r.url().includes('/board'))
+  const read = whole()
   await page.evaluate(() => { for (const e of window.__es) e.dispatchEvent(new MessageEvent('refresh', { data: '{}' })) })
   await read
   await page.waitForTimeout(300)
@@ -220,8 +225,10 @@ await check('why a tap did not go through is said in the screen\'s language (F32
   await open({}, 'all', [b12])
   for (const [why, want] of [[{ code: 'INVALID_STATE', message: 'the order is already packed' }, '刚变过'], ['line', '网络断了'], [{ code: 'TEAPOT', message: 'short and stout' }, '没成功（TEAPOT）']]) {
     deny = why
+    const read = whole() // after a tap the screen reads again, and takes the next one then
     await ticket(b12).locator('.ks-line').click()
     await until(`${want}`, async () => (await alerts('k-error')).join('').includes(want))
+    await read
     await page.waitForTimeout(300)
   }
   deny = null
