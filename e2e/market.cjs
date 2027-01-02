@@ -246,13 +246,17 @@ await pc.click(tid('market-reset'))
 await pcItem.waitFor()
 step('on a computer the price from its button takes effect at once, also when the panel is closed by Enter or a press outside, and "重置" brings it back')
 
-// the neighbours have fourteen more, each with two pictures, found by the same search
+// the neighbours have fourteen more, each with two pictures, found by the same search,
+// each farther from here than the one before and all past the half kilometre that
+// nothing is said to be nearer than: the pram is shown some way off its place, which
+// way is chance, and it is to be the first of the list whichever it was
 const other = sql(`INSERT INTO customers (phone, nickname) VALUES ('+6391701${stamp}9', '邻居${stamp}') RETURNING id`).split('\n')[0]
 sql(`INSERT INTO market_listings (customer_id, plaza_id, country_code, category, title, body, lang, condition, price, currency,
     photos, lat, lng, area, shown_lat, shown_lng, status, expires_at, published_at, created_at)
   SELECT ${other}, plaza_id, country_code, category, title || ' 邻居的 ' || g, body, lang, condition, price + g * 100, currency,
-    photos || photos, lat + 0.001 * g, lng, area, shown_lat + 0.001 * g, shown_lng, 'published', expires_at, now(), now()
-  FROM market_listings, generate_series(1, 14) g WHERE id = ${listingId}`)
+    photos || photos, lat + away * (g + 5), lng, area, shown_lat + away * (g + 5), shown_lng, 'published', expires_at, now(), now()
+  FROM market_listings, generate_series(1, 14) g,
+    LATERAL (SELECT CASE WHEN shown_lat < ${HERE.geolocation.latitude} THEN -0.001 ELSE 0.001 END AS away) a WHERE id = ${listingId}`)
 const path = (p) => new URL(p.url()).pathname
 const onPage = (p, id) => p.waitForSelector(`${tid('listing-view')}.split ${tid('listing-detail')}[data-id="${id}"]`)
 const cardOf = (p, id) => p.locator(`${tid('market-list')} ${tid('listing-item')}[data-id="${id}"]`)
@@ -267,6 +271,7 @@ async function toList(p) {
   const ids = (await (await answer).json()).listings.map(l => l.id)
   await cardOf(p, ids[ids.length - 1]).waitFor()
   expect(ids.length === 15, `the fifteen are listed (${ids.length})`)
+  expect(Number(ids[0]) === listingId, `the nearest is the pram itself (${ids})`)
   return ids
 }
 async function openCard(p, id, by) {
