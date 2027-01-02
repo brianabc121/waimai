@@ -1049,7 +1049,7 @@ func (a *App) Cleanup(ctx context.Context) error {
 		// the open API's events and their sending (docs/OPEN_API_DESIGN.md §6.8)
 		`DELETE FROM webhook_deliveries WHERE created_at < now() - interval '30 days'`,
 		`DELETE FROM open_events WHERE created_at < now() - interval '30 days'`,
-	}, append(append(append(append(append(chatCleanup, supportCleanup...), imageImportCleanup...), riderChatCleanup...), append(assistCleanup, communityCleanup...)...),
+	}, append(append(append(append(append(append(chatCleanup, telegramCleanup...), supportCleanup...), imageImportCleanup...), riderChatCleanup...), append(assistCleanup, communityCleanup...)...),
 		append(append(append(append(stickerCleanup, groupCleanup...), chatMediaCleanup...), newsCleanup...), append(append(append(newsLeadCleanup, newsStatsCleanup...), geoCleanup...), append(append(append(append(append(append(twoStepCleanup, viewLogCleanup...), pasteCleanup...), noteMemoryCleanup...), readCleanup...), append(runProofCleanup, tgcProofCleanup...)...), helperCleanup...)...)...)...)...) {
 		if _, err := a.DB.Exec(ctx, q); err != nil {
 			errs = append(errs, err)

@@ -78,7 +78,6 @@ extend({
   'dm.safety': ['私聊只有你们两个人能看到。别向不认识的人转账或给验证码；被骚扰可以屏蔽或举报，平台只看被举报的那条消息。',
     'Only the two of you see this chat. Never send money or codes to people you do not know. Block or report anyone who bothers you: the platform reads only the reported message.'],
   'dm.photo': ['图片', 'Photo'],
-  'dm.page': ['看 TA 的主页', 'Their page'],
   'dm.e.nobody': ['找不到这个人，或者对方不接收你的消息', 'This person cannot be found, or does not take your messages'],
   'dm.e.daily': ['新账号每天最多和 {n} 个人开始私聊，明天再试', 'A new account can start chats with up to {n} people a day. Try again tomorrow'],
   'dm.e.photo': ['图片没发出去，再试一次', 'The photo was not sent. Try again'],

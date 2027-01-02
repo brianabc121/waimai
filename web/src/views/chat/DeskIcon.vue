@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // The line icons of the store's message pages (deskpage.css .dk-*),
 // drawn as in docs/mockups/customer-messages-screens.
-withDefaults(defineProps<{ name: 'dots' | 'bolt' | 'bell' | 'gear' | 'chat' | 'back' | 'user' | 'ban' | 'flag' | 'qr' | 'down'; size?: number }>(), { size: 16 })
+withDefaults(defineProps<{ name: 'dots' | 'bolt' | 'bell' | 'gear' | 'chat' | 'back' | 'user' | 'ban' | 'flag' | 'qr' | 'down' | 'plane'; size?: number }>(), { size: 16 })
 const WIDTH: Record<string, number> = { dots: 2.6, chat: 1.7, back: 2.4 }
 </script>
 
@@ -14,6 +14,7 @@ const WIDTH: Record<string, number> = { dots: 2.6, chat: 1.7, back: 2.4 }
     <template v-else-if="name === 'chat'"><path d="M4 5h12v8H8l-4 3z" /><path d="M9 16v1h7l4 3v-9h-3" /></template>
     <path v-else-if="name === 'back'" d="m15 5-7 7 7 7" />
     <path v-else-if="name === 'down'" d="m6 9 6 6 6-6" />
+    <path v-else-if="name === 'plane'" d="M20.5 4 3.5 10.7l5 1.9M20.5 4l-2.8 15-9.2-6.4M20.5 4 8.5 12.6v6l3-3.7" />
     <template v-else-if="name === 'user'"><circle cx="12" cy="8.5" r="3.5" /><path d="M5 20a7 7 0 0 1 14 0" /></template>
     <template v-else-if="name === 'ban'"><circle cx="12" cy="12" r="8.5" /><path d="m6 6 12 12" /></template>
     <path v-else-if="name === 'flag'" d="M5 21V4h11l-2 4 2 4H5" />

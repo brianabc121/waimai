@@ -65,6 +65,9 @@ func (c Config) ProductionProblems() []string {
 	if c.WebhookLocal {
 		out = append(out, "WEBHOOK_LOCAL=true lets webhooks go to this server's own network: tests only")
 	}
+	if c.TelegramAPI != "" {
+		out = append(out, "TELEGRAM_API sends the Telegram bots' requests, with their keys, somewhere else than Telegram: tests only")
+	}
 	if c.ThemeDev {
 		out = append(out, "THEME_DEV=true offers templates still being made to every store: tests only")
 	}

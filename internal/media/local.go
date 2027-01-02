@@ -93,7 +93,7 @@ func duration(ctx context.Context, path string) (float64, error) {
 // §5): AAC in an M4A file for a voice message, H.264 in an MP4 for a video,
 // with a still picture.
 func (l Local) Transcode(ctx context.Context, kind string, in []byte) (*Recording, error) {
-	if kind != "voice" && kind != "video" {
+	if kind != "voice" && kind != "voice_long" && kind != "video" {
 		return nil, errKind
 	}
 	if !l.Recordings(ctx) {
@@ -123,7 +123,10 @@ func (l Local) Transcode(ctx context.Context, kind string, in []byte) (*Recordin
 	base := []string{"-nostdin", "-v", "error", "-y", "-protocol_whitelist", "file", "-f", format, "-i", src, "-map_metadata", "-1"}
 	var dst string
 	limit := VoiceMaxSec
-	if kind == "voice" {
+	if kind == "voice_long" {
+		limit = VoiceLongMaxSec
+	}
+	if kind == "voice" || kind == "voice_long" {
 		dst = filepath.Join(dir, "out.m4a")
 		_, err = run(ctx, tools.ffmpeg, append(base, "-vn", "-ac", "1", "-ar", "24000", "-c:a", "aac", "-b:a", "32k",
 			"-t", strconv.Itoa(limit+2), "-movflags", "+faststart", "-f", "mp4", dst)...)

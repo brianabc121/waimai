@@ -95,6 +95,10 @@ type App struct {
 	// WebhookLocal lets the open API's webhook addresses be http and on
 	// this machine or network (the tests' own receivers); never on a server.
 	WebhookLocal bool
+	// TelegramAPI is where the bots' requests go instead of Telegram (the
+	// tests' own server).
+	TelegramAPI string
+	telegram    *telegramHold
 	// CaptchaVerify checks the sign-up's human check; nil asks Cloudflare
 	// Turnstile (tests put their own).
 	CaptchaVerify CaptchaVerifier
@@ -181,7 +185,7 @@ func (a *App) forCustomer(b *Branch) *Branch {
 // New makes the App; the stored data is sealed with a master key made from
 // the secret until UseDataKey sets DATA_KEY.
 func New(pool *pgxpool.Pool, secret string) *App {
-	a := &App{DB: pool, Secret: []byte(secret), SMS: LogSMS{}, mu: &sync.RWMutex{}, fixed: &sysFixCache{}, sales: newSales(), monthly: newMonthSales(), users: &userCache{}, helper: &helperPlatform{}, views: &viewCounts{}, platformFeats: &platformFeatureCache{},
+	a := &App{DB: pool, Secret: []byte(secret), SMS: LogSMS{}, mu: &sync.RWMutex{}, fixed: &sysFixCache{}, sales: newSales(), monthly: newMonthSales(), users: &userCache{}, helper: &helperPlatform{}, views: &viewCounts{}, platformFeats: &platformFeatureCache{}, telegram: &telegramHold{},
 		relayRT: newRelayRuntime(), media: media.Local{}}
 	a.UseDataKey("", "")
 	a.KeepPlaza(false)

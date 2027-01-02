@@ -32,7 +32,7 @@ func inboxSame(t *testing.T, who int64, scope *app.InboxScope) *app.Inbox {
 	noErr(t, err)
 	p := all.Parts()
 	want := app.Unread{Support: p[app.InboxSupport], Riders: p[app.InboxRider], Groups: p[app.InboxGroup],
-		Deals: p[app.InboxDeal] + p[app.InboxJob] + p[app.InboxHiring] + p[app.InboxYp], DMs: p[app.InboxDM] + p[app.InboxOps],
+		Deals: p[app.InboxDeal] + p[app.InboxJob] + p[app.InboxHiring] + p[app.InboxYp], DMs: p[app.InboxDM] + p[app.InboxOps] + p[app.InboxTelegram],
 		Notices: p[app.InboxNotices], Total: all.Unread, Chats: all.Unread - p[app.InboxNotices]}
 	if *u != want {
 		t.Fatalf("customer %d scope %+v: the number alone says %+v, the list %+v\n%s", who, scope, *u, want, inboxLines(all))
@@ -102,6 +102,8 @@ func inboxShaken(t *testing.T, who int64, kinds ...string) {
 			closes_at = CASE WHEN ` + often + ` THEN now() + (random() - 0.7) * interval '60 days' END WHERE customer_id=$1 OR seller_id=$1`,
 		// some of the private chats others began are strangers', some taken, some let be (strangers.go)
 		`UPDATE deal_threads SET other_accepted_at = CASE WHEN ` + often + ` THEN now() END, other_ignored_at = CASE WHEN random() < 0.2 THEN now() END WHERE kind = 'member' AND seller_id=$1`,
+		`UPDATE telegram_chats SET unread = floor(random()*3), last_at = ` + lately + `, accepted_at = CASE WHEN ` + often + ` THEN now() END,
+			blocked_at = CASE WHEN random() < 0.2 THEN now() END WHERE customer_id=$1`,
 		`UPDATE hire_applications SET status = (ARRAY['new', 'talking', 'hired', 'rejected', 'withdrawn', 'closed'])[1+floor(random()*6)] WHERE customer_id=$1 OR poster_id=$1`,
 		`UPDATE customer_messages SET read_at = CASE WHEN ` + often + ` THEN now() END WHERE customer_id=$1`,
 		`INSERT INTO inbox_prefs (customer_id, kind, conv_id)
@@ -111,6 +113,7 @@ func inboxShaken(t *testing.T, who int64, kinds ...string) {
 			UNION ALL SELECT $1, 'group', group_id FROM chat_group_members WHERE customer_id=$1
 			UNION ALL SELECT $1, CASE kind WHEN 'member' THEN 'dm' WHEN 'yp' THEN 'yp' WHEN 'ops' THEN 'ops' ELSE 'deal' END, id FROM deal_threads
 				WHERE (customer_id=$1 OR seller_id=$1) AND kind <> 'application'
+			UNION ALL SELECT $1, 'telegram', id FROM telegram_chats WHERE customer_id=$1
 			UNION ALL SELECT $1, CASE WHEN poster_id=$1 THEN 'hiring' ELSE 'job' END, id FROM hire_applications WHERE customer_id=$1 OR poster_id=$1
 			ON CONFLICT DO NOTHING`,
 		`UPDATE inbox_prefs SET pinned_at = CASE WHEN random() < 0.3 THEN ` + lately + ` END, archived_at = CASE WHEN kind <> 'notices' AND random() < 0.4 THEN ` + lately + ` END,

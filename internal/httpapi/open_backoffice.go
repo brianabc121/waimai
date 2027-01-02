@@ -76,6 +76,8 @@ var keyNeverParts = []string{
 	// customers' and staff's chats: their words stay out of the API
 	"/chats", "/im/", "/support", "/rider-chats", "/messages", "/typing", "/chat-location", "/chat-order",
 	"/chat-unfurl", "/chat-cards", "/memories", "/assist-cases",
+	// and those with the store's customers on Telegram, its bot with them
+	"/telegram",
 	// the videos sent in a job application's conversation, in a customer
 	// group and in a conversation about a home, as their words
 	// (docs/CHAT_VIDEO_DESIGN.md 第 25、26 节, docs/HOMES_DESIGN.md §23.4)

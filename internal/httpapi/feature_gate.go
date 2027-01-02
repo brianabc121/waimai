@@ -100,7 +100,7 @@ var basicSegs = []string{
 	"service-examples", "service-locks", "service-orders", "service-records", "service-slots", "service-staff",
 	"service-staff-order", "settings", "settlements", "setup", "site", "staff",
 	"staff-levels", "staff-orders", "staff-quotes", "stickers",
-	"stored", "support", "table-devices", "tables", "tips", "topups",
+	"stored", "support", "table-devices", "tables", "telegram", "tips", "topups",
 	"translations", "trips", "uploads", "venues", "videos", "wallet-days", "wallet-ledger",
 	"zone-batch", "zone-mode", "zone-order", "zones",
 }

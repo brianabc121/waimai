@@ -70,6 +70,9 @@ var moveSources = []moveSource{
 	{"chat_voice", "chat_media", "token", "content", "object", "chat_voice", "'" + sealedMime + "'", "0", "t.kind = 'voice'"},
 	{"chat_video", "chat_media", "token", "content", "object", "chat_video", "'" + sealedMime + "'", "0", "t.kind = 'video'"},
 	{"chat_poster", "chat_media", "token", "poster", "poster_object", "chat_video", "'" + sealedMime + "'", "0", ""},
+	// and those of the conversations with Telegram users (telegram_in.go)
+	{"telegram_file", "telegram_files", "token", "content", "object", "chat_video", "'" + sealedMime + "'", "0", ""},
+	{"telegram_small", "telegram_files", "token", "small", "small_object", "chat_video", "'" + sealedMime + "'", "0", ""},
 	{"rider_media", "rider_media", "token", "content", "object", "rider_media", "'" + sealedMime + "'",
 		"(SELECT o.branch_id FROM orders o WHERE o.id = t.order_id)", ""},
 	{"rider_poster", "rider_media", "token", "poster", "poster_object", "rider_media", "'" + sealedMime + "'",

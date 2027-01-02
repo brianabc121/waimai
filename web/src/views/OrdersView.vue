@@ -31,6 +31,7 @@ import { staffWords } from '../itemWords'
 import { has, minutesSince, money, pick, reasonText, t, toMinor, whenText } from '../i18n'
 import { useEvery, useLive } from '../live'
 import { mergeOrders } from '../orderMerge'
+import { msgCount, msgText, useOrderMsgs } from '../orderMsgs'
 import { can, sellsParcel, sellsServices, session } from '../session'
 import { storeShows } from '../help/reach'
 import type { Adjust, AdjustPreview, DispatchBoard, Order, OrderHit, PayChoice, PayOptions, QueuedRider, RiderBarData } from '../types'
@@ -346,6 +347,7 @@ async function loadSome(ids: number[]) {
 }
 async function show(list: Order[], changed?: number[]) {
   orders.value = list
+  if (!changed) msgs.soon()
   if (found.value && (!changed || changed.includes(found.value.id)) && !list.some(o => o.id === found.value!.id)) found.value = await get<Order>(`/merchant/orders/${found.value.id}`).catch(() => found.value)
   if (scope.value === 'active') {
     // a new order, or a customer's add-on waiting to be confirmed, rings
@@ -358,7 +360,8 @@ async function show(list: Order[], changed?: number[]) {
   }
   await loadRiders()
 }
-const { online, refreshNow } = useLive(() => `/merchant/branches/${bid}/events`, load, { orders: loadSome, told: true })
+const { online, refreshNow } = useLive(() => `/merchant/branches/${bid}/events`, load, { orders: loadSome, told: true,
+  convs: keys => { if (keys.some(k => k.startsWith('store:'))) msgs.soon(300) } })
 // the rota, late riders and riders without a position go by the clock and send no hint (docs/ORDERS_RIDER_BAR_DESIGN.md §8)
 useEvery(30000, loadRiders)
 
@@ -388,6 +391,10 @@ const noHits = ref<OrderHit[] | null>(null)
 const noKind = ref<'' | 'whole' | 'wrong' | 'tail'>('')
 // an order found by number that is not in the list
 const found = ref<Order | null>(null)
+// the unread messages of the listed orders' customers, and of the one found by its number, for who may open the chats; not
+// of the orders taken off (docs/ORDER_UNREAD_DESIGN.md)
+const msgs = useOrderMsgs(bid, can('chat.reply') && storeShows('/merchant/messages'), () => scope.value === 'deleted' ? [] : [...new Set([...orders.value.map(o => o.id), ...found.value ? [found.value.id] : []])])
+const msgsOf = (o: Order): number | undefined => msgs.of.value[o.id]
 let noTimer: ReturnType<typeof setTimeout> | undefined
 watch(search, v => {
   clearTimeout(noTimer)
@@ -1267,6 +1274,8 @@ const guideCard = computed(() => {
                   <span v-if="o.contact_phone || o.customer_phone || o.customer_phone_raw" class="order-subtext">{{ shopPhone(o.contact_phone || o.customer_phone || o.customer_phone_raw) }}</span>
                   <span v-if="!o.customer_name && !o.member_no && !o.contact_phone && !o.customer_phone">—</span>
                   <FailRecordTag :record="o.fail_record" :order-id="o.id" :tz="o.timezone" />
+                  <router-link v-if="msgsOf(o) !== undefined" class="order-msg" :to="{ path: '/merchant/messages', query: { order: o.id } }" :title="t('om.open')"
+                    data-testid="ord-msgs" @click.stop><MxIcon name="chat" :size="12" />{{ msgText(msgsOf(o)!) }}</router-link>
                 </td>
                 <!-- an outside courier: the platform, the rider as typed, the tracking link, and while it is coming when it was
                      called and how long ago (docs/COURIER_PICKUP_DESIGN.md §5.1, picture 04) -->
@@ -1489,7 +1498,9 @@ const guideCard = computed(() => {
                   <span v-for="(c, i) in contactApps(selected)" :key="c.field"><template v-if="i"> · </template>{{ c.label }} <b>{{ c.value }}</b></span>
                 </div>
                 <div v-if="selected.service_type !== 'dine_in' && !selected.platform" class="detail-links">
-                  <router-link class="detail-link" data-testid="order-chat" :to="{ path: '/merchant/messages', query: { order: selected.id } }"><MxIcon name="chat" :size="14" />{{ t('ch.contact_customer') }}</router-link>
+                  <router-link class="detail-link" data-testid="order-chat" :to="{ path: '/merchant/messages', query: { order: selected.id } }"><MxIcon name="chat" :size="14" />{{ t('ch.contact_customer') }}<span
+                    v-if="msgsOf(selected) !== undefined" class="detail-unread" :class="{ dot: !msgsOf(selected) }" role="img" :aria-label="msgText(msgsOf(selected)!)" :title="msgText(msgsOf(selected)!)"
+                    data-testid="order-chat-unread">{{ msgsOf(selected) ? msgCount(msgsOf(selected)!) : '' }}</span></router-link>
                   <OrderCustomerTag :bid="bid" :order="selected.id" @got="(yes: boolean) => regOf = { order: selected!.id, yes }" />
                   <template v-if="custBal && custBal.order === selected.id">
                     <button v-if="can('wallet.view')" type="button" class="detail-balance" data-help="ord-balance" data-testid="od-balance" :title="t('sc.p.entries')" @click="openBalance(selected)">
@@ -1890,6 +1901,13 @@ const guideCard = computed(() => {
 .order-subtext { display: block; color: var(--muted); font-size: 11.5px; }
 .order-pending-addon { display: block; color: #8a5a12; margin-block-start: 4px; }
 .order-details { white-space: nowrap; }
+/* their customer wrote and nobody read it (docs/ORDER_UNREAD_DESIGN.md): the red of the unread numbers on 客户消息 */
+.order-msg { display: inline-flex; align-items: center; gap: 4px; margin-block-start: 4px; padding-block: 2px; padding-inline: 7px 8px; border-radius: 999px;
+  background: #e5352b; color: #fff; font-size: 12px; font-weight: 700; line-height: 16px; text-decoration: none; white-space: nowrap; }
+.order-msg:hover { background: #c92a20; }
+.order-msg:focus-visible { outline: 2px solid #e5352b; outline-offset: 2px; }
+.detail-unread { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: #e5352b; color: #fff; font-size: 11px; line-height: 1; }
+.detail-unread.dot { min-width: 9px; width: 9px; height: 9px; padding: 0; }
 .order-ops { display: inline-flex; gap: 6px; align-items: center; }
 /* the outside courier on the row (docs/COURIER_PICKUP_DESIGN.md §5.1, picture 04) */
 .order-courier { min-width: 140px; max-width: 220px; }

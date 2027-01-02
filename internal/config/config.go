@@ -139,6 +139,10 @@ type Config struct {
 	// machine or network: for the browser tests' own receiver only, never on
 	// a server (docs/OPEN_API_DESIGN.md §6.8).
 	WebhookLocal bool
+	// TelegramAPI is where the requests of the chats' Telegram bots go instead
+	// of api.telegram.org (docs/TELEGRAM_DESIGN.md): the tests' stand-in, never
+	// on a live site, where it would be given every bot's key.
+	TelegramAPI string
 	// ThemeDev offers the store page's templates still being made (theme.json
 	// builtin false, app.DevThemes) to every store: for developers' machines
 	// and the browser tests only (docs/STORE_THEME_API.md §9).
@@ -393,6 +397,7 @@ func Load() Config {
 		SEONoIndex:         env("SEO_NOINDEX", ""),
 		NewsFetchLocal:     envBool("NEWS_FETCH_LOCAL", false),
 		WebhookLocal:       envBool("WEBHOOK_LOCAL", false),
+		TelegramAPI:        env("TELEGRAM_API", ""),
 		ThemeDev:           envBool("THEME_DEV", false),
 		CFCountryTrusted:   envBool("CF_IPCOUNTRY_TRUSTED", false),
 		GeoTrustLocal:      envBool("GEO_TRUST_LOCAL", false),

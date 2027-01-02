@@ -362,7 +362,6 @@ export function ypError(e: unknown): string {
 
 extend({
   // the channel (HY1–HY9)
-  'yp.page': ['黄页', 'Directory'],
   'yp.title': ['{city} 附近的商家、服务和机构', 'Businesses, services and organisations near {city}'],
   'yp.title_here': ['附近的商家、服务和机构', 'Businesses, services and organisations nearby'],
   'yp.total': ['圈里 {n} 条', '{n} in this area'],

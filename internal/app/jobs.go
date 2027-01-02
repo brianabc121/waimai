@@ -459,6 +459,18 @@ func (a *App) runJob(ctx context.Context, j *claimedJob) error {
 			return err
 		}
 		return a.runChatTr(ctx, p)
+	case "telegram_alert", "telegram_tr", "telegram_delete":
+		var p teleJob
+		if err := json.Unmarshal(j.Payload, &p); err != nil {
+			return err
+		}
+		switch j.Kind {
+		case "telegram_alert":
+			return a.runTelegramAlert(ctx, p)
+		case "telegram_tr":
+			return a.runTelegramTr(ctx, p)
+		}
+		return a.runTelegramDelete(ctx, p)
 	case "rider_chat_tr":
 		var p riderChatTrJob
 		if err := json.Unmarshal(j.Payload, &p); err != nil {

@@ -393,6 +393,13 @@ func discardJobMarks(ctx context.Context, tx pgx.Tx, kind string, id int64) erro
 		return err
 	case slices.Contains(videoKinds, kind):
 		return giveUpVideoJob(ctx, tx, id, kind)
+	case kind == "telegram_tr":
+		var j teleJob
+		if err := tx.QueryRow(ctx, `SELECT payload FROM jobs WHERE id=$1`, id).Scan(&j); err != nil || !IsLang(j.Lang) {
+			return err
+		}
+		_, err := tx.Exec(ctx, `UPDATE telegram_messages SET tr = tr - $2::text WHERE id=$1 AND tr->>$2 = ''`, j.ID, j.Lang)
+		return err
 	case kind == "chat_tr":
 		var j chatTrJob
 		if err := tx.QueryRow(ctx, `SELECT payload FROM jobs WHERE id=$1`, id).Scan(&j); err != nil {
