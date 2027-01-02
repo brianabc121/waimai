@@ -470,6 +470,10 @@ func TestReviewR11B7CompareFromPrice(t *testing.T) {
 	if o := offerOf(t, l, s.slug, "海运大件"); !o.From || o.Total != 10000 {
 		t.Fatalf("by volume without a size: from %v, %d; hand-worked a from price of 100.00", o.From, o.Total)
 	}
+	// nor is it where "by sea, from" starts (LB8)
+	if m := l.Modes[1]; m.Mode != "sea" || m.Lines != 2 || m.Price == nil || *m.Price != 28500 {
+		t.Fatalf("by sea %+v, hand-worked from 285.00", m)
+	}
 	if o := offerOf(t, l, s.slug, "海运普货"); o.From || o.Total != 28500 {
 		t.Fatalf("by weight: from %v, %d; hand-worked 285.00", o.From, o.Total)
 	}
@@ -478,6 +482,9 @@ func TestReviewR11B7CompareFromPrice(t *testing.T) {
 	noErr(t, err)
 	if o := l.Offers[0]; o.Line.Name != "海运大件" || o.From || o.Total != 10000 {
 		t.Fatalf("with the sides: first %s from %v %d; hand-worked 海运大件 100.00", o.Line.Name, o.From, o.Total)
+	}
+	if m := l.Modes[1]; m.Price == nil || *m.Price != 10000 {
+		t.Fatalf("by sea with the sides %+v, hand-worked from 100.00", m)
 	}
 }
 
