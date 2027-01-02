@@ -115,6 +115,7 @@ const B = `/merchant/branches/${bid}`
 
 const desk = await open({ width: 1440, height: 900 })
 await login(desk, OWNER)
+must(await api(desk, 'POST', `${B}/features/open_api`, { on: true }), '商家 API on')
 await desk.goto(BASE + '/merchant/open-api')
 await desk.click(tid('oa-two-step-open'))
 await desk.click(tid('two-step-start'))

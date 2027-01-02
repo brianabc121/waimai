@@ -63,6 +63,11 @@ let owner
 for (const [name, opts] of sizes) {
   const page = await open(name, opts)
   await login(page, 'owner1')
+  // 设置 has an arrow once 商家 API is on (off by default, docs/MERCHANT_FEATURES_DESIGN.md §22.6)
+  await api(page, 'POST', '/merchant/branches/1/features/open_api', { on: true })
+  // just turned on, 设置 stays open till its page is seen once
+  await page.goto(BASE + '/merchant/open-api')
+  await page.getByTestId('oa-new').waitFor()
   await page.goto(BASE + '/merchant/orders')
   await page.locator(`${tid('nav-open')}:visible, ${tid('nav-pos')}:visible`).first().waitFor()
   if (name === 'pc') owner = page
@@ -217,6 +222,8 @@ try {
 } finally {
   await api(page, 'PUT', '/merchant/branches/1/role-perms', { cashier: before.cashier, manager: before.manager })
 }
+
+await api(page, 'POST', '/merchant/branches/1/features/open_api', { on: false })
 
 if (errors.length) throw new Error(errors.join('\n'))
 await browser.close()

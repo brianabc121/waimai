@@ -16,6 +16,7 @@ func TestOpenEventTriggers(t *testing.T) {
 	a := need(t)
 	ctx := context.Background()
 	s := newStore(t, false)
+	openAPIOn(t, s.branchID)
 	events := func() []string {
 		t.Helper()
 		rows, err := a.DB.Query(ctx, `SELECT type FROM open_events WHERE branch_id=$1 ORDER BY id`, s.branchID)

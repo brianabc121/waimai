@@ -140,15 +140,15 @@ func TestFeaturesOfAStoreMadeBefore(t *testing.T) {
 	f, err := a.FeaturesOf(ctx, s.branchID)
 	noErr(t, err)
 	all := 47 - len(a.FeatureHidden())
-	if f.Total != all || f.On != all-4 {
+	if f.Total != all || f.On != all-5 {
 		t.Fatalf("%d of %d on", f.On, f.Total)
 	}
-	for _, k := range []string{"stock", "scheduled", "meet_spot", "work_shifts"} {
+	for _, k := range []string{"stock", "scheduled", "meet_spot", "work_shifts", "open_api"} {
 		if featureState(t, f, k).On {
 			t.Fatalf("%s is on", k)
 		}
 	}
-	if r := owner.Roles[0].Features; r == nil || r.On != all-4 || !slices.Equal(r.Off, []string{"stock", "scheduled", "work_shifts", "meet_spot"}) {
+	if r := owner.Roles[0].Features; r == nil || r.On != all-5 || !slices.Equal(r.Off, []string{"stock", "open_api", "scheduled", "work_shifts", "meet_spot"}) {
 		t.Fatalf("the sign-in says %+v", r)
 	}
 	// 见面点 only where the store is on the map

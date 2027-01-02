@@ -638,3 +638,14 @@ func setFeature(t *testing.T, branchID int64, key string, on bool) {
 		VALUES ($1, $2, $3, 'system') ON CONFLICT (branch_id, feature) DO UPDATE SET enabled = EXCLUDED.enabled`, branchID, key, on)
 	noErr(t, err)
 }
+
+// openAPIOn turns 商家 API on at every store of the store's merchant, which
+// a store has off until its owner turns it on (GJ32); one switched already
+// stays as it is.
+func openAPIOn(t *testing.T, branchID int64) {
+	t.Helper()
+	_, err := testApp.DB.Exec(context.Background(), `INSERT INTO branch_features (branch_id, feature, enabled, source)
+		SELECT x.id, 'open_api', true, 'system' FROM branches x JOIN branches b ON b.merchant_id = x.merchant_id
+		WHERE b.id = $1 ON CONFLICT DO NOTHING`, branchID)
+	noErr(t, err)
+}

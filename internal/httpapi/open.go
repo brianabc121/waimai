@@ -8,6 +8,7 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -159,7 +160,7 @@ func (s *Server) ForgetOpenStore(branchID int64) {
 	s.open.mu.Lock()
 	defer s.open.mu.Unlock()
 	for h, c := range s.open.callers {
-		if c.caller == nil || c.caller.User == nil || c.caller.User.RoleIn(branchID) != "" {
+		if c.caller == nil || c.caller.User == nil || c.caller.User.RoleIn(branchID) != "" || slices.Contains(c.caller.Off, branchID) {
 			delete(s.open.callers, h)
 		}
 	}
@@ -374,6 +375,13 @@ func (s *Server) openAdmit(c *gin.Context, oc *openContext, token, class string,
 	oc.caller = caller
 	c.Set("user", caller.User)
 	s.touchKey(c, caller.Key.ID, ip, start)
+	// a store the key was made for, whose 商家 API is off: the address names
+	// it, so say why it is not reached (GJ32)
+	if bid := pathStore(c); slices.Contains(caller.Off, bid) {
+		c.Set("open_branch", bid)
+		fail(c, app.ErrOpenAPIOff)
+		return nil, false
+	}
 	// a key that only reads: a write is refused here, whatever its
 	// permissions, at the stable API and at the back office's routes alike
 	// (评估 96a6f25 第 6 批). Asking for an export is no write of the
@@ -408,6 +416,17 @@ func (s *Server) openAdmit(c *gin.Context, oc *openContext, token, class string,
 	ctx, cancel := context.WithTimeout(c.Request.Context(), openTimeout)
 	c.Request = c.Request.WithContext(ctx)
 	return func() { cancel(); running() }, true
+}
+
+// pathStore is the store the address names, the stable API's or the back
+// office's; 0 when it names none.
+func pathStore(c *gin.Context) int64 {
+	for _, p := range []string{"store", "bid"} {
+		if id, err := strconv.ParseInt(c.Param(p), 10, 64); err == nil {
+			return id
+		}
+	}
+	return 0
 }
 
 // openCallerFor looks the key up, or takes what was looked up lately.

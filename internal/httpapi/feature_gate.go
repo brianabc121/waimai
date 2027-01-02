@@ -109,7 +109,8 @@ var basicSegs = []string{
 }
 
 // openStore: the stable API's stores; of its writes only 库存's are a
-// feature's (the key of one with 开放接口 off is gone already, GJ6).
+// feature's. A store with 商家 API off is not reached by a key at all
+// (app.OpenCaller, GJ32).
 const openStore = "/open/v1/stores/:store/"
 
 // featureKept are the writes of a feature's pages that settle what was
