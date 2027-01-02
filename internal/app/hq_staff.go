@@ -216,6 +216,10 @@ func (a *App) HQAddToStore(ctx context.Context, s *HQScope, by *User, userID int
 		if _, err := tx.Exec(ctx, `SELECT 1 FROM branches WHERE id=$1 FOR UPDATE`, in.BranchID); err != nil {
 			return err
 		}
+		// a store that goes without staff turns 员工 on first
+		if err := needFeature(ctx, tx, in.BranchID, "staff"); err != nil {
+			return err
+		}
 		if err := checkNewStoreStaff(ctx, tx, in.BranchID); err != nil {
 			return err
 		}

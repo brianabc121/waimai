@@ -47,7 +47,7 @@ const PAGES: [string, string][] = [
   ['/merchant/training', 'training'], ['/merchant/checklists', 'checklists'], ['/merchant/rota', 'rota'],
   ['/merchant/hiring', 'hiring'], ['/merchant/requests', 'requests'], ['/merchant/shifts', 'work_shifts'], ['/merchant/commission', 'commission'],
   ['/merchant/staff/attendance', 'attendance'], ['/merchant/staff/kitchen', 'attendance'],
-  ['/merchant/staff/riders', 'attendance'], ['/merchant/staff/roles', 'roles'],
+  ['/merchant/staff/riders', 'attendance'], ['/merchant/staff/roles', 'roles'], ['/merchant/staff', 'staff'],
   ['/merchant/stock', 'stock'],
   ['/merchant/members', 'members'], ['/merchant/promos', 'promos'], ['/merchant/item-promos', 'item_promos'],
   ['/merchant/marketing', 'stored'], ['/merchant/order/topup', 'stored|packs'], ['/merchant/packs', 'packs'],

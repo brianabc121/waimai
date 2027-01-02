@@ -111,6 +111,7 @@ extend({
   'gj.f.online_orders': ['客户端下单', 'Online orders'],
   'gj.f.kitchen': ['厨房', 'Kitchen'],
   'gj.f.own_riders': ['配送（自己的骑手）', 'Own riders'],
+  'gj.f.staff': ['员工', 'Staff'],
   'gj.f.kitchen_plus': ['后厨分工', 'Kitchen stations'],
   'gj.f.scheduled': ['预约单', 'Orders for later'],
   'gj.f.baskets': ['分购物篮下单', 'Order in baskets'],

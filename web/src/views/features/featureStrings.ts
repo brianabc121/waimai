@@ -131,6 +131,10 @@ extend({
   'gj.u.own_riders': ['有自己骑手的店', 'stores with riders of their own'],
   'gj.a.own_riders': ['订单页顶上多骑手栏，订单里能派骑手；员工页多“骑手”岗位。配送调度、核对后 3 位、骑手会话、骑手位置要先打开这一项。', 'The rider bar over the orders and riders to give orders to; a “Rider” post on the Staff page. Dispatch, the 3-digit check, rider chats and rider positions need this on.'],
   'gj.w.own_riders': ['骑手岗位的员工在工作台上接单、送单。', 'Staff at the rider post take and deliver orders on the workbench.'],
+  'gj.d.staff': ['给员工开账号：左侧“员工”页加人、定岗位、停用，员工用自己的账号登录后台或员工工作台。不打开时只有店主自己用，左侧没有“员工”页。', 'Accounts for your staff: add people, set their posts and disable them on the Staff page; they sign in to the back office or the workbench with their own account. When off, only the owner uses the system and there is no Staff page.'],
+  'gj.u.staff': ['除了店主还有别人要登录的', 'stores where people besides the owner sign in'],
+  'gj.a.staff': ['左侧多“员工”一页，能给员工开账号、定岗位。配送、培训手册、每日清单、员工排班、申请审批、考勤、角色权限要先打开这一项。', 'A “Staff” page in the menu, to open accounts and set posts. Own riders, training, checklists, rota, requests, attendance and role permissions need it.'],
+  'gj.b.staff_active': ['还有 {n} 位员工能登录：{items}。先在员工页停用他们。', '{n} staff can still sign in: {items}. Disable them on the Staff page first.'],
   'gj.b.open_tables': ['还有 {n} 张桌开着：{items}。先结账或退桌。', '{n} tables are still open: {items}. Check them out or let them go first.'],
   'gj.b.rider_orders': ['还有 {n} 张单在骑手手上：{items}。先送完，或者在订单里撤回。', '{n} orders are with riders: {items}. Deliver them or take them back first.'],
   'gj.b.rider_floats': ['{items} 身上还带着店里的零钱（{n} 笔）。先在订单页的骑手栏收回。', '{items} still carry the store’s change ({n}). Take it back on the rider bar first.'],
@@ -271,7 +275,7 @@ const STEPS: Record<string, string> = {
   brands: 'm.h.brand_add', decor: 'm.h.banner m.h.store_look', promos: 'm.h.promo_new m.h.coupon_back', item_promos: 'm.h.second_half',
   group_runs: 'm.p.group_run_new', stored: 'm.h.topup_offer', packs: 'm.h.pack_new', tg: 'm.p.tg_plan',
   work_shifts: 'm.p.set_shifts m.h.shift_count', commission: 'm.p.commission', own_riders: 'm.h.staff_add m.h.assign_rider',
-  dine_orders: 'm.h.open_table', scan_orders: 'm.h.table_add m.h.table_qr', delivery_orders: 'm.h.phone_order', online_orders: 'm.h.store_link',
+  dine_orders: 'm.h.open_table', staff: 'm.h.staff_add', scan_orders: 'm.h.table_add m.h.table_qr', delivery_orders: 'm.h.phone_order', online_orders: 'm.h.store_link',
 }
 export const FEATURE_STEPS: Record<string, string[]> = Object.fromEntries(Object.entries(STEPS).map(([k, v]) => [k, v.split(' ')]))
 
@@ -281,7 +285,7 @@ export const FEATURE_GO: Record<string, Go> = {
   platform: { path: '/merchant/settings', hash: '#set-platforms' }, queue: { path: '/merchant/queue' },
   dine_orders: { path: '/merchant/order/dine' }, scan_orders: { path: '/merchant/tables' }, delivery_orders: { path: '/merchant/order/delivery' }, online_orders: { path: '/merchant/settings', hash: '#set-link' },
   kitchen: { path: '/kitchen' }, kitchen_plus: { path: '/merchant/settings', hash: '#set-stations' }, voids_log: { path: '/merchant/voids' }, stats: { path: '/merchant/stats' },
-  own_riders: { path: '/merchant/staff' }, dispatch: { path: '/merchant/dispatch' }, rider_chat: { path: '/merchant/rider-chats' }, delivery_stats: { path: '/merchant/addresses' },
+  staff: { path: '/merchant/staff' }, own_riders: { path: '/merchant/staff' }, dispatch: { path: '/merchant/dispatch' }, rider_chat: { path: '/merchant/rider-chats' }, delivery_stats: { path: '/merchant/addresses' },
   riders: { path: '/merchant/riders' }, training: { path: '/merchant/training' }, checklists: { path: '/merchant/checklists' },
   rota: { path: '/merchant/rota' }, hiring: { path: '/merchant/hiring' }, attendance: { path: '/merchant/staff/attendance' },
   roles: { path: '/merchant/staff/roles' }, stock: { path: '/merchant/stock' }, members: { path: '/merchant/members' },
@@ -296,7 +300,7 @@ export const FEATURE_GO: Record<string, Go> = {
 }
 // 去处理: where what keeps a feature on is finished
 export const BLOCK_GO: Record<string, Go> = {
-  open_tables: { path: '/merchant/tables' },
+  open_tables: { path: '/merchant/tables' }, staff_active: { path: '/merchant/staff' },
   platform_orders: { path: '/merchant/orders' }, rider_orders: { path: '/merchant/orders' }, rider_floats: { path: '/merchant/orders' }, queue_waiting: { path: '/merchant/queue' },
   stations_active: { path: '/merchant/settings', hash: '#set-stations' }, exams_running: { path: '/merchant/training' },
   roles_changed: { path: '/merchant/staff/roles' }, stock_counts: { path: '/merchant/stock/count' },

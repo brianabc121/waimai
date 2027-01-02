@@ -427,6 +427,18 @@ func (a *App) HQOpenStore(ctx context.Context, s *HQScope, in HQOpenInput) (*HQO
 			m.Role = "manager"
 			people = append([]HQOpenPerson{m}, people...)
 		}
+		// opened with people, it has 员工 on, whatever new stores start with
+		if len(people) > 0 {
+			on, err := featureLive(ctx, tx, bid, "staff")
+			if err != nil {
+				return err
+			}
+			if !on {
+				if err := a.switchFeature(ctx, tx, bid, "staff", true, s.UserID, "hq"); err != nil {
+					return err
+				}
+			}
+		}
 		for _, x := range people {
 			added, err := addToStore(ctx, tx, s.MerchantID, bid, in.From, x)
 			if err != nil {

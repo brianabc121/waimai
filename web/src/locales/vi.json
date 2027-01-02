@@ -25771,5 +25771,14 @@
  "gj.b.group_carts_open":"Khi tắt, {n} đơn đặt chung khách đang gom sẽ không đặt được nữa.",
  "sf.look_only":"Cửa hàng không nhận đặt qua mạng",
  "sf.look_only_hint":"Bạn xem sản phẩm ở đây; muốn mua hãy đến cửa hàng, gọi điện hoặc nhắn tin cho cửa hàng.",
- "mls.online_off":"Khách không đặt được qua mạng nên chợ không hiện cửa hàng của bạn. Muốn hiện, hãy bật:"
+ "mls.online_off":"Khách không đặt được qua mạng nên chợ không hiện cửa hàng của bạn. Muốn hiện, hãy bật:",
+ "gj.f.staff":"Nhân viên",
+ "gj.d.staff":"Mở tài khoản cho nhân viên: thêm người, đặt vị trí và vô hiệu hóa ở trang “Nhân viên”; nhân viên đăng nhập trang quản lý hoặc bàn làm việc bằng tài khoản riêng. Khi tắt, chỉ chủ quán dùng và không có trang “Nhân viên”.",
+ "gj.u.staff":"quán có người khác ngoài chủ cần đăng nhập",
+ "gj.a.staff":"Menu có thêm trang “Nhân viên” để mở tài khoản và đặt vị trí. Tài xế của quán, đào tạo, danh sách việc hằng ngày, lịch làm, yêu cầu, chấm công và quyền theo vai trò cần bật mục này trước.",
+ "gj.b.staff_active":"Còn {n} nhân viên đăng nhập được: {items}. Hãy vô hiệu hóa họ ở trang Nhân viên trước.",
+ "set.mine":"Tài khoản của tôi",
+ "set.mine_pw":"Đổi mật khẩu",
+ "set.mine_hint":"“Nhân viên” đang tắt, bạn đổi tên, số điện thoại, tên đăng nhập và mật khẩu của mình ở đây.",
+ "ls.e.FEATURE_OFF":"Cửa hàng này đang tắt “Nhân viên”. Hãy bật trong mục tính năng nâng cao của cửa hàng trước."
 }

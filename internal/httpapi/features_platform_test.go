@@ -61,7 +61,7 @@ func TestPlatformFeaturesOverHTTP(t *testing.T) {
 	for _, b := range d["branches"].([]any) {
 		br := b.(map[string]any)
 		on := fmt.Sprint(br["features_on"])
-		if on != "[dine_orders scan_orders delivery_orders online_orders own_riders queue]" || br["features"].(map[string]any)["on"].(float64) != 6 {
+		if on != "[dine_orders scan_orders delivery_orders online_orders own_riders staff queue]" || br["features"].(map[string]any)["on"].(float64) != 7 {
 			t.Fatalf("store %v: 进阶功能 %s %v", br["name"], on, br["features"])
 		}
 	}

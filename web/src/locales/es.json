@@ -25771,5 +25771,14 @@
  "gj.b.group_carts_open":"Al desactivarlo, los {n} pedidos en grupo que los clientes tienen abiertos ya no se podrán hacer.",
  "sf.look_only":"Sin pedidos en línea",
  "sf.look_only_hint":"Mira aquí los productos; para comprar, ven a la tienda, llama o escríbele.",
- "mls.online_off":"Los clientes no pueden pedir en línea, así que el marketplace no muestra tu local. Para aparecer, activa:"
+ "mls.online_off":"Los clientes no pueden pedir en línea, así que el marketplace no muestra tu local. Para aparecer, activa:",
+ "gj.f.staff":"Personal",
+ "gj.d.staff":"Cuentas para tu personal: añade personas, asigna puestos y desactívalas en la página «Personal»; cada una entra con su propia cuenta. Si está desactivado, solo lo usa el propietario y no hay página «Personal».",
+ "gj.u.staff":"locales donde entra alguien más que el propietario",
+ "gj.a.staff":"Una página «Personal» en el menú para abrir cuentas y asignar puestos. Repartidores propios, formación, listas diarias, turnos del personal, solicitudes, asistencia y permisos de roles la necesitan.",
+ "gj.b.staff_active":"{n} personas aún pueden entrar: {items}. Desactívalas primero en la página Personal.",
+ "set.mine":"Mi cuenta",
+ "set.mine_pw":"Cambiar contraseña",
+ "set.mine_hint":"«Personal» está desactivado: cambia aquí tu nombre, número, usuario y contraseña.",
+ "ls.e.FEATURE_OFF":"Este local tiene «Personal» desactivado. Actívalo primero en sus funciones avanzadas."
 }

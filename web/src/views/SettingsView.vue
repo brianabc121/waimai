@@ -2,7 +2,7 @@
 import { storeURL } from '../site'
 import '../addon'
 import '../progress'
-import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import ZoneTag from './ZoneTag.vue'
 import '../officeStrings'
@@ -31,6 +31,7 @@ import { featureLink, featureOff, featureOn } from '../features'
 import { storeShows } from '../help/reach'
 import '../stickers'
 import type { SettingKey, SettingValue, StoreHQSettings } from '../hqSettings'
+const MyAccountCard = defineAsyncComponent(() => import('./MyAccountCard.vue'))
 
 const bid = session.branchId!
 const branch = ref<Branch | null>(null)
@@ -101,6 +102,9 @@ async function saveListing() {
 extend({
   // 店铺链接's QR code and the rest of the page of the link (docs/MERCHANT_FEATURES_DESIGN.md GJ24)
   'set.link_qr': ['二维码', 'QR code'],
+  // 员工 off: one's own account is here (§22.5)
+  'set.mine': ['我的账号', 'My account'], 'set.mine_pw': ['改密码', 'Change password'],
+  'set.mine_hint': ['“员工”没有打开，你自己的姓名、手机号、登录账号和密码在这里改。', 'Staff is off, so change your own name, number, username and password here.'],
   'mls.title': ['商城展示', 'Marketplace'], 'mls.hint': ['顾客在商城首页按自己的位置看到能送到的店。这里决定你的店在不在里面、显示什么。', 'Customers see the stores that deliver to them on the marketplace home page. Decide here whether yours is there and what it says.'],
   'mls.online_off': ['顾客不能在网上下单，所以商城不列本店。要列出来，先打开：', 'Customers cannot order online, so the marketplace does not list your store. To be listed, turn on:'],
   'mls.listed': ['在商城里展示', 'Show in the marketplace'], 'mls.listed_hint': ['关掉以后，顾客仍然可以用店铺链接直接下单', 'When off, customers can still order through the store link'],
@@ -218,7 +222,7 @@ const sections = computed(() => [
   { id: 'set-mall', label: t('mls.title'), on: !!listing.value && can('mall') },
   { id: 'set-zones', label: t('zones'), on: can('delivery.map') },
   { id: 'set-stations', label: t('stations'), on: can('settings') && featureOn('kitchen_plus') },
-  { id: 'set-staff', label: t('staff'), on: can('staff.view') },
+  { id: 'set-staff', label: t(featureOff('staff') ? 'set.mine' : 'staff'), on: can('staff.view') },
   { id: 'set-member', label: t('mbr.nav'), on: storeShows('/merchant/membership') },
 ].filter(x => x.on))
 const at = ref('set-link')
@@ -381,7 +385,9 @@ function jump(id: string) { at.value = id; document.getElementById(id)?.scrollIn
       </form>
     </div>
 
-    <div v-if="can('staff.view')" id="set-staff" class="ox-panel row between">
+    <!-- 员工 off (§22.5): one's own account, which its page would change -->
+    <div v-if="can('staff.manage') && featureOff('staff')" id="set-staff"><MyAccountCard :branch-id="bid" /></div>
+    <div v-else-if="can('staff.view')" id="set-staff" class="ox-panel row between">
       <span><b>{{ t('staff') }}</b> <span class="muted small">{{ t('staff_moved') }}</span></span>
       <router-link class="btn" to="/merchant/staff">{{ t('staff') }}</router-link>
     </div>

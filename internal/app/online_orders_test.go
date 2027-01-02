@@ -127,11 +127,11 @@ func TestFeaturesOfANewWayToSell(t *testing.T) {
 	if got := onKeys(t, a, s.branchID); !slices.Equal(got, []string{"dine_orders", "scan_orders", "delivery_orders", "online_orders"}) {
 		t.Fatalf("selling goods to pick up: %v", got)
 	}
-	// it turns one off, then delivers too: its choice stays, 配送 comes on
+	// it turns one off, then delivers too: its choice stays, 配送 comes on with 员工, which it needs
 	switchModule(t, s.branchID, "online_orders", false)
 	_, err = a.SaveModes(ctx, s.branchID, []string{"visit", "pickup", "delivery"}, s.staff)
 	noErr(t, err)
-	if got := onKeys(t, a, s.branchID); !slices.Equal(got, []string{"dine_orders", "scan_orders", "delivery_orders", "own_riders"}) {
+	if got := onKeys(t, a, s.branchID); !slices.Equal(got, []string{"dine_orders", "scan_orders", "delivery_orders", "own_riders", "staff"}) {
 		t.Fatalf("delivering too: %v", got)
 	}
 }

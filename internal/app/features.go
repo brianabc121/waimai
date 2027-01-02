@@ -31,7 +31,7 @@ type FeatureBlock struct {
 
 type featureDef struct {
 	Key   string
-	No    int // F1–F48 of §4 and §22
+	No    int // F1–F49 of §4 and §22
 	Group string
 	// Money: turning it off stops only what is new (GJ7, §16)
 	Money bool
@@ -57,18 +57,21 @@ var featureCatalog = []featureDef{
 	{Key: "scan_orders", No: 46, Group: "main", For: "goods", blocks: openTablesWithout("dine_orders")},
 	// 外卖下单: staff enter a delivery or a pickup for a customer, and add to one
 	{Key: "delivery_orders", No: 47, Group: "main", For: "goods"},
-	// 厨房 (F43, brian 2027-01-02): the kitchen screen and the workbench's
-	// stations and packing counter. Off, the order page's 做好了 packs an
-	// order and a table's dishes count as being made once sent (§22)
 	// 客户端下单: customers order on the store's page. Off, they look at the
 	// goods there and order with the staff (§22.4)
 	{Key: "online_orders", No: 48, Group: "main", For: "goods", blocks: groupCartsOpen},
+	// 厨房 (F43, brian 2027-01-02): the kitchen screen and the workbench's
+	// stations and packing counter. Off, the order page's 做好了 packs an
+	// order and a table's dishes count as being made once sent (§22)
 	{Key: "kitchen", No: 43, Group: "main", For: "goods"},
 	// 配送 (F45, brian 2027-01-02): the store's own riders, the rider bar over
 	// the orders, giving them orders and their workbench. Off, a delivery goes
 	// by an outside courier (叫跑腿 is basic, §22.3)
-	{Key: "own_riders", No: 45, Group: "main", For: "delivery", blocks: ridersOut},
+	{Key: "own_riders", No: 45, Group: "main", For: "delivery", Requires: []string{"staff"}, blocks: ridersOut},
 	{Key: "stock", No: 17, Group: "main", For: "any", blocks: stockOpen, on: stockOn},
+	// 员工: people besides the owner who sign in, and the 员工 page. Off, the
+	// owner does it all; nobody is added or let in again (§22.5)
+	{Key: "staff", No: 49, Group: "main", For: "any", blocks: staffSigningIn},
 	// 点单和订单
 	{Key: "platform", No: 1, Group: "order", For: "goods", blocks: platformOrdersOpen},
 	{Key: "queue", No: 2, Group: "order", For: "goods_services", blocks: queueWaiting},
@@ -84,15 +87,15 @@ var featureCatalog = []featureDef{
 	{Key: "delivery_stats", No: 9, Group: "delivery", For: "goods_delivery"},
 	{Key: "riders", No: 38, Group: "delivery", For: "delivery", Requires: []string{"own_riders"}},
 	// 员工
-	{Key: "training", No: 10, Group: "staff", For: "any", blocks: examsRunning},
-	{Key: "checklists", No: 11, Group: "staff", For: "any"},
-	{Key: "rota", No: 12, Group: "staff", For: "any"},
-	{Key: "requests", No: 13, Group: "staff", For: "any", Money: true, blocks: staffRequestsOpen},
+	{Key: "training", No: 10, Group: "staff", For: "any", Requires: []string{"staff"}, blocks: examsRunning},
+	{Key: "checklists", No: 11, Group: "staff", For: "any", Requires: []string{"staff"}},
+	{Key: "rota", No: 12, Group: "staff", For: "any", Requires: []string{"staff"}},
+	{Key: "requests", No: 13, Group: "staff", For: "any", Money: true, Requires: []string{"staff"}, blocks: staffRequestsOpen},
 	{Key: "work_shifts", No: 14, Group: "staff", For: "any", Money: true, blocks: shiftCountsLeft, on: workShiftsOn, off: workShiftsOff},
 	{Key: "hiring", No: 15, Group: "staff", For: "any", blocks: jobsHiring, off: closeStoreJobs},
 	{Key: "commission", No: 16, Group: "staff", For: "services", Money: true},
-	{Key: "attendance", No: 39, Group: "staff", For: "any"},
-	{Key: "roles", No: 40, Group: "staff", For: "any", blocks: rolesChanged},
+	{Key: "attendance", No: 39, Group: "staff", For: "any", Requires: []string{"staff"}},
+	{Key: "roles", No: 40, Group: "staff", For: "any", Requires: []string{"staff"}, blocks: rolesChanged},
 	// 会员和营销
 	{Key: "members", No: 41, Group: "members", For: "members"},
 	{Key: "promos", No: 42, Group: "members", For: "any", Money: true, blocks: promosRunning},
@@ -657,6 +660,13 @@ func openTablesWithout(other string) func(ctx context.Context, q Querier, branch
 		return countItems(ctx, q, "open_tables", `SELECT t.name FROM dining_sessions s JOIN dining_tables t ON t.id = s.table_id
 			WHERE s.branch_id = $1 AND s.status = 'open' AND NOT feature_on($1, '`+other+`') ORDER BY s.id`, branchID)
 	}
+}
+
+// staffSigningIn: the people of the store who still sign in, besides its
+// owners and those the head office puts there (员工, §22.5)
+func staffSigningIn(ctx context.Context, q Querier, branchID int64) ([]FeatureBlock, error) {
+	return countItems(ctx, q, "staff_active", `SELECT u.display_name FROM user_branch_roles r JOIN users u ON u.id = r.user_id
+		WHERE r.branch_id = $1 AND r.role <> 'owner' AND r.via IS NULL AND u.active AND u.deleted_at IS NULL ORDER BY u.id`, branchID)
 }
 
 // the kitchen stations still in use
