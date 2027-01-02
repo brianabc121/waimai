@@ -36,7 +36,7 @@ func TestPlatformFeaturesOverHTTP(t *testing.T) {
 		t.Fatalf("own riders out of the box: %v", r)
 	}
 	// and orders at the table, by scanning and by the staff, for new stores that sell goods (§22.2)
-	for _, k := range []string{"dine_orders", "scan_orders", "delivery_orders"} {
+	for _, k := range []string{"dine_orders", "scan_orders", "delivery_orders", "online_orders"} {
 		if o := line(out, k); fmt.Sprint(o["new_for"]) != "[goods]" || o["closed"] != false {
 			t.Fatalf("%s out of the box: %v", k, o)
 		}
@@ -61,7 +61,7 @@ func TestPlatformFeaturesOverHTTP(t *testing.T) {
 	for _, b := range d["branches"].([]any) {
 		br := b.(map[string]any)
 		on := fmt.Sprint(br["features_on"])
-		if on != "[dine_orders scan_orders delivery_orders own_riders queue]" || br["features"].(map[string]any)["on"].(float64) != 5 {
+		if on != "[dine_orders scan_orders delivery_orders online_orders own_riders queue]" || br["features"].(map[string]any)["on"].(float64) != 6 {
 			t.Fatalf("store %v: 进阶功能 %s %v", br["name"], on, br["features"])
 		}
 	}

@@ -31,7 +31,7 @@ type FeatureBlock struct {
 
 type featureDef struct {
 	Key   string
-	No    int // F1–F47 of §4 and §22
+	No    int // F1–F48 of §4 and §22
 	Group string
 	// Money: turning it off stops only what is new (GJ7, §16)
 	Money bool
@@ -60,6 +60,9 @@ var featureCatalog = []featureDef{
 	// 厨房 (F43, brian 2027-01-02): the kitchen screen and the workbench's
 	// stations and packing counter. Off, the order page's 做好了 packs an
 	// order and a table's dishes count as being made once sent (§22)
+	// 客户端下单: customers order on the store's page. Off, they look at the
+	// goods there and order with the staff (§22.4)
+	{Key: "online_orders", No: 48, Group: "main", For: "goods", blocks: groupCartsOpen},
 	{Key: "kitchen", No: 43, Group: "main", For: "goods"},
 	// 配送 (F45, brian 2027-01-02): the store's own riders, the rider bar over
 	// the orders, giving them orders and their workbench. Off, a delivery goes
@@ -99,7 +102,7 @@ var featureCatalog = []featureDef{
 	{Key: "item_promos", No: 21, Group: "members", For: "goods", Money: true, blocks: itemPromosRunning},
 	{Key: "card_sends", No: 22, Group: "members", For: "any", Requires: []string{"members"}, blocks: cardSendsGoing},
 	{Key: "groups", No: 23, Group: "members", For: "any", blocks: groupsActive},
-	{Key: "group_runs", No: 24, Group: "members", For: "goods", Money: true, blocks: groupRunsGoing},
+	{Key: "group_runs", No: 24, Group: "members", For: "goods", Money: true, Requires: []string{"online_orders"}, blocks: groupRunsGoing},
 	{Key: "tg", No: 25, Group: "members", For: "any", Money: true, blocks: tgPlansLive},
 	// 广场
 	{Key: "posts", No: 26, Group: "plaza", For: "any"},

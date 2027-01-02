@@ -32,6 +32,7 @@ const tb = sh.table
   <template v-else-if="state">
     <div class="pre" v-if="store.try_mode"><div class="banner info" data-testid="try-mode">{{ t('sf.try_mode') }}</div></div>
     <div class="pre" v-if="sh.soon.value"><div class="banner warn" data-testid="store-soon"><b>{{ t('sf.soon') }}</b> · {{ t('sf.soon_hint') }}</div></div>
+    <div class="pre" v-else-if="sh.lookOnly.value"><div class="banner info" data-testid="look-only"><b>{{ t('sf.look_only') }}</b> · {{ t('sf.look_only_hint') }}</div></div>
     <div class="pre" v-else-if="!sh.canOrder.value && !parcelOnly"><div class="banner warn" data-testid="store-state">{{ store.branch.paused ? t('paused') : t('closed') }}</div></div>
     <div class="pre" v-else-if="sh.ahead.value && !parcelOnly"><div class="banner info" data-testid="store-state">{{ t('closed_can_schedule') }}</div></div>
   </template>

@@ -47,7 +47,8 @@ type AddonState struct {
 	Why string `json:"why,omitempty"`
 	// Repack is true when the order is packed: adding means packing again.
 	Repack bool `json:"repack"`
-	// CustomerLeft is how many more add-ons the customer may make.
+	// CustomerLeft is how many more add-ons the customer may make; none on
+	// their own page with 客户端下单 off.
 	CustomerLeft int `json:"customer_left"`
 	// Pending is an add-on of the customer's waiting for the store.
 	Pending bool `json:"pending"`
@@ -578,6 +579,9 @@ func (a *App) placeAddon(ctx context.Context, orderID int64, source, idemKey str
 			return errStoreClosed
 		}
 		customer := source == "customer"
+		if customer && b.OnlineOff {
+			return errOnlineOff
+		}
 		q, err := quoteAddon(ctx, tx, b, o, in, customer)
 		if err != nil {
 			return err
@@ -694,6 +698,9 @@ func (a *App) CustomerAddonQuote(ctx context.Context, token string, in AddonInpu
 	b, o, err := a.addonOrder(ctx, a.DB, id)
 	if err != nil {
 		return nil, err
+	}
+	if b.OnlineOff {
+		return nil, errOnlineOff
 	}
 	for i := range in.Items {
 		in.Items[i].repeat = false

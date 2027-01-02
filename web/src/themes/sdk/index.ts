@@ -23,7 +23,7 @@ import './strings'
 import { ThemeError, type ChannelInfo, type Deal, type Entry, type ItemDeal, type Media, type PageSection, type StoreFacts, type StoreInfo, type TableInfo, type ThemeCategory, type ThemeItem, type Tokens } from './types'
 
 export * from './types'
-export const SDK_VERSION = '1.5.1'
+export const SDK_VERSION = '1.6.0'
 
 // ---- reading the store ----
 
@@ -41,7 +41,8 @@ export function storeInfo(sh: ShellApi): StoreInfo {
     slug: sh.slug, name: sn(b), logo: s.logo ?? '', cover: s.cover ?? '',
     notice: b.notice_tr || b.notice, intro: b.intro_tr || b.intro, address: b.address, phone: b.phone,
     currency: b.currency, timezone: b.timezone,
-    status: sh.canOrder.value ? 'open' : sh.soon.value ? 'preparing' : b.paused ? 'paused' : 'closed',
+    status: sh.canOrder.value ? 'open' : sh.soon.value ? 'preparing' : b.paused ? 'paused' : sh.lookOnly.value && b.open_now ? 'open' : 'closed',
+    lookOnly: sh.lookOnly.value,
     openNow: b.open_now,
     hours: { open: b.open_time, close: b.close_time },
     services: { delivery: b.delivery_enabled, pickup: b.pickup_enabled, dineIn: modes.includes('dine_in') },

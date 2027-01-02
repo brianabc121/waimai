@@ -51,6 +51,17 @@ const notNow = computed(() => sh.gorder.id ? '' : notTaking(sh))
     </div>
   </template>
 
+  <!-- the store takes no orders online (客户端下单 off): no cart; beside the goods, how to order -->
+  <div v-else-if="sh.lookOnly.value && place === 'side'" class="card hm-side" data-hm="cart" data-testid="side-look-only">
+    <h2>{{ t('sf.look_only') }}</h2>
+    <div class="look">
+      <p class="small muted">{{ t('sf.look_only_hint') }}</p>
+      <a v-if="store.branch.phone" class="btn block" :href="`tel:${store.branch.phone}`">☎ <bdi>{{ store.branch.phone }}</bdi></a>
+    </div>
+  </div>
+  <!-- (along the foot there is nothing then) -->
+  <template v-else-if="sh.lookOnly.value" />
+
   <!-- the cart beside the menu on a computer -->
   <div v-else-if="place === 'side'" class="card hm-side" data-hm="cart">
     <h2>{{ t('cart') }}<span v-if="count" class="cnt" data-testid="side-count">{{ count }}</span></h2>
@@ -128,6 +139,8 @@ const notNow = computed(() => sh.gorder.id ? '' : notTaking(sh))
 .hm-side h2 { padding: 14px 16px 0; font-size: 17px; display: flex; align-items: center; justify-content: space-between; }
 .hm-side h2 .cnt { font-size: 12px; font-weight: 600; color: #8a5a12; background: var(--gold-soft); border-radius: 6px; padding: 0 8px; line-height: 20px; }
 .hm-side .foot { display: grid; gap: 8px; padding: 14px 16px 16px; border-top: 1px solid #efe3d1; }
+.hm-side .look { display: grid; gap: 12px; padding: 6px 16px 16px; }
+.hm-side .look p { margin: 0; }
 .hm-side .sumline { display: flex; align-items: baseline; gap: 8px; }
 .hm-side .now { font-size: 24px; font-variant-numeric: tabular-nums; }
 .hm-side .was { font-size: 13px; }

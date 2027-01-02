@@ -1144,6 +1144,9 @@ func (a *App) PlaceOrder(ctx context.Context, slug, phone, idemKey string, in Pl
 		if quoted.Input.BrandID != br.ID {
 			return Err(http.StatusConflict, "QUOTE_EXPIRED", "the quote expired, please review the amount again")
 		}
+		if b.OnlineOff { // turned off since the quote
+			return errOnlineOff
+		}
 		// A store getting ready takes only the orders its owner tries.
 		if err := a.forCustomers(b, quoted.Input.Try); err != nil {
 			return err
@@ -1393,6 +1396,16 @@ func (a *App) OrderByToken(ctx context.Context, token string) (*Order, error) {
 	o := orders[0]
 	if o.Gift, err = orderGift(ctx, a.DB, o.ID); err != nil {
 		return nil, err
+	}
+	// with 客户端下单 off the customer adds nothing to it; the staff still do
+	if o.Addon != nil && o.Addon.Open && o.Addon.CustomerLeft > 0 {
+		on, err := featureLive(ctx, a.DB, o.BranchID, "online_orders")
+		if err != nil {
+			return nil, err
+		}
+		if !on {
+			o.Addon.CustomerLeft = 0
+		}
 	}
 	return o, nil
 }

@@ -12,7 +12,7 @@ const qty = computed(() => sh.qtyOf(props.item.id))
 </script>
 
 <template>
-  <span class="hm-add">
+  <span v-if="!sh.lookOnly.value" class="hm-add">
     <span v-if="!item.available" class="hm-off">{{ t('sold_out') }}</span>
     <button v-else-if="item.hasOptions" class="hm-choose" data-hm="add" @click.stop="sh.add(item.id)">
       {{ t('choose') }}<span v-if="qty"> · {{ qty }}</span></button>

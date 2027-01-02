@@ -160,8 +160,8 @@ func TestFeatureCombos(t *testing.T) {
 	noErr(t, err)
 	r, err := a.TurnOnCombo(ctx, owner, bid, "staff")
 	noErr(t, err)
-	// with 堂食、扫码、外卖下单 and 配送, which the store opened with (§22.2, §22.3)
-	if len(r.Skipped) != 0 || r.On != 9 {
+	// with 堂食、扫码、外卖、客户端下单 and 配送, which the store opened with (§22.2–§22.4)
+	if len(r.Skipped) != 0 || r.On != 10 {
 		t.Fatalf("the staff set: %d on, skipped %+v", r.On, r.Skipped)
 	}
 	for _, k := range []string{"training", "checklists", "requests", "attendance", "roles"} {
@@ -182,12 +182,12 @@ func TestFeatureCombos(t *testing.T) {
 	// 想多做回头客: 充值送 needs 会员管理, on with it; again, nothing more
 	r, err = a.TurnOnCombo(ctx, owner, bid, "regulars")
 	noErr(t, err)
-	if r.On != 14 || len(r.Skipped) != 0 {
+	if r.On != 15 || len(r.Skipped) != 0 {
 		t.Fatalf("the regulars set: %d on, skipped %+v", r.On, r.Skipped)
 	}
 	r, err = a.TurnOnCombo(ctx, owner, bid, "regulars")
 	noErr(t, err)
-	if r.On != 14 {
+	if r.On != 15 {
 		t.Fatalf("again: %d on", r.On)
 	}
 	_, err = a.TurnOnCombo(ctx, owner, bid, "everything")

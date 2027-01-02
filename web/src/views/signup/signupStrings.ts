@@ -139,6 +139,8 @@ extend({
   'op.link_note': ['换了以后旧链接就不能下单了。', 'The old link stops working once you make a new one.'],
   // the store's page while it gets ready
   'sf.soon': ['即将开业', 'Opening soon'],
+  'sf.look_only': ['本店不接网上下单', 'No online orders'],
+  'sf.look_only_hint': ['可以先看商品，要买请到店，或者打电话、发消息给店家。', 'Look around here; to order, come by, call or message the store.'],
   'sf.soon_hint': ['本店正在筹备，开业后就能下单。', 'This store is getting ready. You can order once it opens.'],
   'sf.try_mode': ['试单模式：这是你的店，只有你能看到，可以正常下单。', 'Trial mode: this is your store and only you can order now.'],
   'tb.scan_off': ['本店没有开扫码点单，请找店员点单。', 'This store does not take orders by scanning. Please order with the staff.'],

@@ -479,7 +479,9 @@ const soon = computed(() => !!store.value?.branch.preparing && !store.value.try_
 const hireOnly = computed(() => !!store.value?.branch.service_modes?.includes('hire'))
 // so does a real estate agent: its card and homes (docs/HOMES_DESIGN.md FY55)
 const homesOnly = computed(() => !!store.value?.branch.service_modes?.includes('homes'))
-const canOrder = computed(() => !!store.value && !soon.value && !store.value.branch.paused &&
+// 客户端下单 off: the page is to look at; customers order with the store's staff (docs/MERCHANT_FEATURES_DESIGN.md §22.4)
+const lookOnly = computed(() => !!store.value?.branch.online_off)
+const canOrder = computed(() => !!store.value && !soon.value && !lookOnly.value && !store.value.branch.paused &&
   (runCode ? runTakes.value : !!appendTok || !!gorderId || store.value.branch.open_now || store.value.slots.length > 0))
 const ahead = computed(() => canOrder.value && !runCode && !store.value!.branch.open_now)
 
@@ -491,7 +493,7 @@ const goStart = reactive({ open: false, busy: false, error: '', mine: [] as impo
 const canGroup = computed(() => {
   const s = store.value
   return !!s && !gorderId && !appendTok && !runCode && !s.preview && !s.try_mode && !hireOnly.value && !homesOnly.value && !parcelOnly.value && goodsOn.value && !!s.brand?.id &&
-    !soon.value && !s.branch.paused && s.branch.open_now && (s.branch.delivery_enabled || s.branch.pickup_enabled)
+    !soon.value && !lookOnly.value && !s.branch.paused && s.branch.open_now && (s.branch.delivery_enabled || s.branch.pickup_enabled)
 })
 const goFixed = computed(() => store.value?.brand ? { id: store.value.brand.id, name: pick(store.value.branch.name, store.value.branch.name_en),
   pic: store.value.logo || undefined, delivery: store.value.branch.delivery_enabled, pickup: store.value.branch.pickup_enabled } : null)
@@ -584,6 +586,7 @@ const blocked = computed(() => gorderId ? !gorder.open.value || hasUnavailable.v
 function add(id: number) {
   const it = items.value.get(id)
   if (!it || !orderable(it)) return
+  if (lookOnly.value) { toast(t('sf.look_only_hint')); return }
   if (!hasChoices(it)) { addLine(it, [], 1, ''); return }
   ui.choose = it
 }
@@ -625,7 +628,7 @@ const api: ShellApi = {
   gorder,
   run: runShell,
   cart, items, currency: cur, orderable, qtyOf, add, dec, show,
-  promos, livePromos, sums, minimum, hasUnavailable, missing, blocked, canOrder, soon, ahead,
+  promos, livePromos, sums, minimum, hasUnavailable, missing, blocked, canOrder, soon, lookOnly, ahead,
   ui, checkout, toRequired, onCategory: fn => { showCategory = fn },
   favorite, followers, toggleFavorite, share, account, logout: () => { void logout() }, report: () => { ui.report = true },
   parcel, stored, feedUnseen, facts, loadFacts: () => { void loadFacts() },

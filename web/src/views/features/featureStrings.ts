@@ -102,6 +102,10 @@ extend({
   'gj.d.delivery_orders': ['店员替顾客下外卖单和自取单（电话、微信来的），也能替顾客加单。顾客自己在网上下的单不受影响。', 'Staff enter delivery and pickup orders for customers (by phone or chat) and add to them. Orders customers place online are not affected.'],
   'gj.u.delivery_orders': ['常接电话、微信订单的店', 'stores that take orders by phone or chat'],
   'gj.a.delivery_orders': ['点单 › 外卖下单；订单页的“新建外卖单”；订单里能替顾客加单。', 'Ordering › Delivery order; a new delivery order from the order page; adding to an order for the customer.'],
+  'gj.d.online_orders': ['顾客在店铺页、商城自己下外卖单和自取单。不打开时顾客只能看商品，商城不列本店，店员照样能替顾客下单。', 'Customers place delivery and pickup orders on your store page and in the mall. Off, they can only look at the goods and the mall does not list the store; staff still take orders for them.'],
+  'gj.u.online_orders': ['想让顾客自己在网上下单的', 'stores whose customers order online themselves'],
+  'gj.a.online_orders': ['店铺页能下单，商城里能找到本店；新单进“订单”页等你接单。', 'Customers can order on the store page and find the store in the mall; new orders wait on the order page.'],
+  'gj.b.group_carts_open': ['关掉后，顾客正在拼的 {n} 个拼单就下不了单了。', 'The {n} group orders customers have going can no longer be placed once it is off.'],
   'gj.d.kitchen': ['后厨屏：后厨点做好、打包台点打包几袋，员工工作台有后厨和打包岗位。不打开时，在订单页点“做好了”就能交出去。', 'The kitchen screen: the kitchen marks dishes ready and the packing counter packs, with kitchen and packing posts on the staff workbench. Off, “Mark ready” on the order page is enough to hand an order over.'],
   'gj.u.kitchen': ['后厨和前台分开、单多的', 'stores with a kitchen apart from the counter and many orders'],
   'gj.a.kitchen': ['左侧多“后厨”一页；订单页的“做好了”换成在后厨屏上按；堂食的商品要后厨做好才能上桌。', 'A “Kitchen” page in the menu; orders are marked ready on it instead of on the order page; dine-in dishes are served once the kitchen marks them ready.'],
@@ -267,7 +271,7 @@ const STEPS: Record<string, string> = {
   brands: 'm.h.brand_add', decor: 'm.h.banner m.h.store_look', promos: 'm.h.promo_new m.h.coupon_back', item_promos: 'm.h.second_half',
   group_runs: 'm.p.group_run_new', stored: 'm.h.topup_offer', packs: 'm.h.pack_new', tg: 'm.p.tg_plan',
   work_shifts: 'm.p.set_shifts m.h.shift_count', commission: 'm.p.commission', own_riders: 'm.h.staff_add m.h.assign_rider',
-  dine_orders: 'm.h.open_table', scan_orders: 'm.h.table_add m.h.table_qr', delivery_orders: 'm.h.phone_order',
+  dine_orders: 'm.h.open_table', scan_orders: 'm.h.table_add m.h.table_qr', delivery_orders: 'm.h.phone_order', online_orders: 'm.h.store_link',
 }
 export const FEATURE_STEPS: Record<string, string[]> = Object.fromEntries(Object.entries(STEPS).map(([k, v]) => [k, v.split(' ')]))
 
@@ -275,7 +279,7 @@ type Go = { path: string; hash?: string; query?: Record<string, string> }
 // 去设置: where a feature that is on is set up
 export const FEATURE_GO: Record<string, Go> = {
   platform: { path: '/merchant/settings', hash: '#set-platforms' }, queue: { path: '/merchant/queue' },
-  dine_orders: { path: '/merchant/order/dine' }, scan_orders: { path: '/merchant/tables' }, delivery_orders: { path: '/merchant/order/delivery' },
+  dine_orders: { path: '/merchant/order/dine' }, scan_orders: { path: '/merchant/tables' }, delivery_orders: { path: '/merchant/order/delivery' }, online_orders: { path: '/merchant/settings', hash: '#set-link' },
   kitchen: { path: '/kitchen' }, kitchen_plus: { path: '/merchant/settings', hash: '#set-stations' }, voids_log: { path: '/merchant/voids' }, stats: { path: '/merchant/stats' },
   own_riders: { path: '/merchant/staff' }, dispatch: { path: '/merchant/dispatch' }, rider_chat: { path: '/merchant/rider-chats' }, delivery_stats: { path: '/merchant/addresses' },
   riders: { path: '/merchant/riders' }, training: { path: '/merchant/training' }, checklists: { path: '/merchant/checklists' },

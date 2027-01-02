@@ -25762,5 +25762,14 @@
  "gj.u.delivery_orders":"les commerces qui prennent des commandes par téléphone ou messagerie",
  "gj.a.delivery_orders":"Commandes › Commande livraison ; nouvelle livraison depuis la page des commandes ; ajout à une commande pour le client.",
  "gj.b.open_tables":"{n} tables sont encore ouvertes : {items}. Encaissez-les ou libérez-les d’abord.",
- "tb.scan_off":"Ce restaurant ne prend pas les commandes par code. Merci de commander auprès du personnel."
+ "tb.scan_off":"Ce restaurant ne prend pas les commandes par code. Merci de commander auprès du personnel.",
+ "ao.err.ONLINE_OFF":"Pas de commande en ligne ici : contactez le magasin pour ajouter des articles",
+ "gj.f.online_orders":"Commande en ligne",
+ "gj.d.online_orders":"Les clients passent eux-mêmes leurs commandes à livrer ou à retirer, sur la page du magasin et dans la marketplace. Désactivé, ils ne peuvent que regarder les articles et la marketplace n’affiche plus le magasin ; le personnel prend toujours des commandes pour eux.",
+ "gj.u.online_orders":"les magasins dont les clients commandent eux-mêmes en ligne",
+ "gj.a.online_orders":"Les clients commandent sur la page du magasin et le trouvent dans la marketplace ; les nouvelles commandes attendent sur la page des commandes.",
+ "gj.b.group_carts_open":"Une fois désactivé, les {n} commandes groupées en cours chez les clients ne pourront plus être passées.",
+ "sf.look_only":"Pas de commande en ligne",
+ "sf.look_only_hint":"Regardez les articles ici ; pour acheter, passez au magasin, appelez-le ou écrivez-lui.",
+ "mls.online_off":"Les clients ne peuvent pas commander en ligne, la marketplace n'affiche donc pas votre établissement. Pour y figurer, activez :"
 }

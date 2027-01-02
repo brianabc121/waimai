@@ -25762,5 +25762,14 @@
  "gj.u.delivery_orders":"tiendas que toman pedidos por teléfono o chat",
  "gj.a.delivery_orders":"Pedidos › Pedido a domicilio; nuevo pedido a domicilio desde la página de pedidos; añadir a un pedido por el cliente.",
  "gj.b.open_tables":"Todavía hay {n} mesas abiertas: {items}. Cóbralas o libéralas primero.",
- "tb.scan_off":"Este local no toma pedidos con código. Pide al personal, por favor."
+ "tb.scan_off":"Este local no toma pedidos con código. Pide al personal, por favor.",
+ "ao.err.ONLINE_OFF":"Aquí no se pide en línea: contacta con la tienda para añadir productos",
+ "gj.f.online_orders":"Pedidos en línea",
+ "gj.d.online_orders":"Los clientes hacen ellos mismos pedidos a domicilio y para recoger, en la página de la tienda y en el marketplace. Desactivado, solo pueden ver los productos y el marketplace no muestra la tienda; el personal sigue tomando pedidos por ellos.",
+ "gj.u.online_orders":"tiendas que quieren que los clientes pidan en línea",
+ "gj.a.online_orders":"Los clientes piden en la página de la tienda y la encuentran en el marketplace; los pedidos nuevos esperan en la página de pedidos.",
+ "gj.b.group_carts_open":"Al desactivarlo, los {n} pedidos en grupo que los clientes tienen abiertos ya no se podrán hacer.",
+ "sf.look_only":"Sin pedidos en línea",
+ "sf.look_only_hint":"Mira aquí los productos; para comprar, ven a la tienda, llama o escríbele.",
+ "mls.online_off":"Los clientes no pueden pedir en línea, así que el marketplace no muestra tu local. Para aparecer, activa:"
 }

@@ -108,6 +108,7 @@ extend({
   'gj.f.dine_orders': ['堂食下单', 'Dine-in order'],
   'gj.f.scan_orders': ['扫码下单', 'Scan to order'],
   'gj.f.delivery_orders': ['外卖下单', 'Delivery order'],
+  'gj.f.online_orders': ['客户端下单', 'Online orders'],
   'gj.f.kitchen': ['厨房', 'Kitchen'],
   'gj.f.own_riders': ['配送（自己的骑手）', 'Own riders'],
   'gj.f.kitchen_plus': ['后厨分工', 'Kitchen stations'],

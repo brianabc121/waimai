@@ -57,7 +57,7 @@ const memory = computed(() => tb ? !tb.ipad && customer.verified : customer.veri
   <AddressSheet v-if="ui.addresses" manage :slug="mapMode ? slug : undefined" :currency="cur" :shop="shopPin" :country="store.branch.country_code" :fields="store.branch.contact_fields" @close="ui.addresses = false" />
 
   <!-- the dish page -->
-  <DishDetail v-if="ui.dish" :item="ui.dish" :currency="cur" :can-order="sh.orderable(ui.dish)" :qty="sh.qtyOf(ui.dish.id)"
+  <DishDetail v-if="ui.dish" :item="ui.dish" :currency="cur" :can-order="sh.orderable(ui.dish)" :look="sh.lookOnly.value" :qty="sh.qtyOf(ui.dish.id)"
     :slug="appendTok || tb ? undefined : slug" :brand="store.brand && !store.brand.is_main ? store.brand.id : undefined" :store="sn(store.branch)"
     :chat="!appendTok && !tb ? `/chat/${store.branch.slug}` : ''"
     @add="addFromDish" @dec="sh.dec(ui.dish!.id)" @close="ui.dish = null" />

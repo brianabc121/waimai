@@ -25762,5 +25762,14 @@
  "gj.u.delivery_orders":"quán nhận đơn qua điện thoại hoặc tin nhắn",
  "gj.a.delivery_orders":"Đặt món › Đặt giao hàng; tạo đơn giao mới từ trang đơn hàng; thêm món vào đơn thay khách.",
  "gj.b.open_tables":"Còn {n} bàn đang mở: {items}. Hãy thanh toán hoặc trả bàn trước.",
- "tb.scan_off":"Quán này không nhận gọi món bằng quét mã. Vui lòng gọi món với nhân viên."
+ "tb.scan_off":"Quán này không nhận gọi món bằng quét mã. Vui lòng gọi món với nhân viên.",
+ "ao.err.ONLINE_OFF":"Cửa hàng không nhận đặt qua mạng. Muốn thêm món, hãy liên hệ cửa hàng",
+ "gj.f.online_orders":"Khách tự đặt qua mạng",
+ "gj.d.online_orders":"Khách tự đặt đơn giao hàng và đơn đến lấy trên trang cửa hàng và trong chợ. Khi tắt, khách chỉ xem được sản phẩm và chợ không hiện cửa hàng; nhân viên vẫn đặt hộ khách được.",
+ "gj.u.online_orders":"cửa hàng muốn khách tự đặt qua mạng",
+ "gj.a.online_orders":"Khách đặt được trên trang cửa hàng và tìm thấy cửa hàng trong chợ; đơn mới chờ bạn nhận ở trang đơn hàng.",
+ "gj.b.group_carts_open":"Khi tắt, {n} đơn đặt chung khách đang gom sẽ không đặt được nữa.",
+ "sf.look_only":"Cửa hàng không nhận đặt qua mạng",
+ "sf.look_only_hint":"Bạn xem sản phẩm ở đây; muốn mua hãy đến cửa hàng, gọi điện hoặc nhắn tin cho cửa hàng.",
+ "mls.online_off":"Khách không đặt được qua mạng nên chợ không hiện cửa hàng của bạn. Muốn hiện, hãy bật:"
 }

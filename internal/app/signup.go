@@ -1050,6 +1050,10 @@ func (a *App) SaveModes(ctx context.Context, branchID int64, modes []string, act
 		return nil, err
 	}
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
+		was, err := featStoreAt(ctx, tx, branchID)
+		if err != nil {
+			return err
+		}
 		tag, err := tx.Exec(ctx, `UPDATE branches SET service_modes=$2 WHERE id=$1 AND NOT service_modes && ARRAY['hire', 'homes']
 			AND deleted_at IS NULL`, branchID, clean)
 		if err != nil {
@@ -1073,6 +1077,9 @@ func (a *App) SaveModes(ctx context.Context, branchID int64, modes []string, act
 			return err
 		}
 		if err := startModes(ctx, tx, branchID, clean); err != nil {
+			return err
+		}
+		if err := a.newModeFeatures(ctx, tx, branchID, was); err != nil {
 			return err
 		}
 		if err := branchChanged(ctx, tx, branchID); err != nil {

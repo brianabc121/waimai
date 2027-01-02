@@ -10,6 +10,7 @@ import type { ShellApi } from './shell'
 export function notTaking(sh: ShellApi): string {
   if (sh.canOrder.value) return ''
   if (sh.soon.value) return t('sf.soon')
+  if (sh.lookOnly.value) return t('sf.look_only')
   if (sh.store.value.branch.paused) return t('paused')
   if (sh.run?.code) return sh.run.closed.value || t('loading')
   return t('closed')
