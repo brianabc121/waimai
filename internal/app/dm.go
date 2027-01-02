@@ -422,6 +422,9 @@ func (a *App) DMOf(ctx context.Context, customerID, threadID, before int64) (*DM
 		return nil, err
 	}
 	out.Other = faces[other]
+	if err := a.dressPayAsks(ctx, customerID, dv.Messages); err != nil {
+		return nil, err
+	}
 	// where the two met: told while the reader is still in that group
 	if err := a.DB.QueryRow(ctx, `SELECT g.name, g.kind FROM deal_threads t JOIN chat_groups g ON g.id = t.group_id
 		JOIN chat_group_members m ON m.group_id = g.id AND m.customer_id = $2 AND m.left_at IS NULL WHERE t.id=$1`, t.ID, customerID).
@@ -587,6 +590,10 @@ func (a *App) runMemberAlert(ctx context.Context, t *dealThread, j dealAlertJob)
 	if err != nil {
 		return err
 	}
-	return a.pushConv(ctx, to, InboxDM, t.ID, PushMessage{TitleKey: "sys.push.dm.wrote", Body: faces[from].Name, Tag: fmt.Sprintf("deal-%d", t.ID),
+	title, args := "sys.push.dm.wrote", []string(nil)
+	if j.Key != "" {
+		title, args = "sys.push.dm."+j.Key, []string{"name", faces[from].Name}
+	}
+	return a.pushConv(ctx, to, InboxDM, t.ID, PushMessage{TitleKey: title, Args: args, Body: faces[from].Name, Tag: fmt.Sprintf("deal-%d", t.ID),
 		URL: fmt.Sprintf("/me/chats/%d", t.ID)})
 }

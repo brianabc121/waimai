@@ -847,6 +847,7 @@ R 这一组是最重要的：任何一条改金额的路径如果绕开了 `load
 | 208 | 第一位的转账没到账、换一位付，两位同时付（规则 DF5、DF8；B-S122、B-S124）；余额不够、金额变了、自己付自己、同一下点两次（DF6、DF7；B-S123） | `TestBalanceSampleBS122_NotSeenThenAnotherPays`、`TestBalanceSampleBS123_RefusedTakesNothing`、`TestBalanceSampleBS124_StoredValuePaysForAFriend` |
 | 209 | 付好以后只能变小（规则 DF10）：顾客加单、店员加单、改到贵的配送区都拒绝；退一件、改到便宜的区、送失败关闭扣一部分，多的回朋友；付好时等店铺答应的加单作废 | `TestPayAskOnlyComesToLess`、`TestPayAskWhereverItLeaves` |
 | 210 | 转账没看单子出不了店：骑手取餐、交给外部跑腿、顾客到店自取（规则 DF8）；截图一直没看、接单超时以后才点已收款，整笔退给朋友；改坏订单或申请上的任何一个数都能查出来 | `TestPayAskWhereverItLeaves`、`TestPayAskEndsAndTransfers`、`TestPayAskChecksCatchTampering` |
+| 211 | 朋友看到的金额（docs/PAY_FOR_ME_DESIGN.md 第 5、6 节）：聊天卡片、付款页、外面链接的预览写的都是订单现在的应付；付款页的商品加上包装费、配送费、服务费、税、优惠各行，逐分加回应付（469.00）；付好后退一件（90.00），付款页的账单变成 379.00、写退回 90.00；单取消了，转账的先写店铺还欠 469.00，店员退了以后写退回 469.00 | `TestPayAskInAPrivateChat`、`TestPayAskLinkAndClock`、`TestPayAskTransferTold`、`TestPayAskLinkPreview`（`internal/app/pay_asks_chat_test.go`） |
 
 ---
 

@@ -12,7 +12,10 @@
 // helper: a question of the helper taken to the platform's support (docs/HELPER_DESIGN.md ZS31)
 // fx: a pair of the rates page on a post of the platform's accounts, its
 // two currencies in n ("CNY-PHP"), never a price (docs/OPS_API_DESIGN.md YY35)
-export type CardKind = 'item' | 'promo' | 'coupon' | 'tier' | 'store' | 'order' | 'mycoupon' | 'pcoupon' | 'loc' | 'group' | 'listing' | 'job' | 'news' | 'svc' | 'meetup' | 'yp' | 'helper' | 'house' | 'fx'
+// payask: a request to pay an order in a group customers made; sent by its
+// order's page alone, so it is no card one can pick, copy or pass on, and not
+// one of cardKinds (docs/PAY_FOR_ME_DESIGN.md DF2)
+export type CardKind = 'item' | 'promo' | 'coupon' | 'tier' | 'store' | 'order' | 'mycoupon' | 'pcoupon' | 'loc' | 'group' | 'listing' | 'job' | 'news' | 'svc' | 'meetup' | 'yp' | 'helper' | 'house' | 'fx' | 'payask'
 export const cardKinds: CardKind[] = ['item', 'promo', 'coupon', 'tier', 'store', 'order', 'mycoupon', 'pcoupon', 'loc', 'group', 'listing', 'job', 'news', 'svc', 'meetup', 'yp', 'helper', 'house', 'fx']
 // One card of a message. b is the brand a product or a store is shown as
 // (0: the store's main one), or for a booking card the person (0: anyone);

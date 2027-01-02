@@ -40,6 +40,7 @@ var opsFaces = map[string]string{
 	"OwnBan":         "own groups: the accounts never join groups",
 	"OwnMember":      "own groups: the accounts never join groups",
 	"OwnPollVoter":   "own groups: the accounts never join groups",
+	"PayAskSendIn":   "what someone sends: whom to ask to pay, never an account (payAskFriendSQL)",
 	"ReportIn":       "what someone sends",
 }
 

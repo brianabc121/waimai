@@ -5,7 +5,7 @@
 // says why the box is closed when it is. Blocking and reporting are in the
 // chat itself (jobs/DealChat.vue). Hints of new messages come over the
 // customer's stream; the page reads itself again.
-import { computed, onMounted, ref } from 'vue'
+import { computed, defineAsyncComponent, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { t } from '../../i18n'
 import { useLive } from '../../live'
@@ -17,6 +17,10 @@ import DealChat from '../jobs/DealChat.vue'
 import { aboutPath, showAbout } from '../../im/pane'
 import { cached, keep } from '../../im/local'
 import MePage from '../me/MePage.vue'
+import '../../im/payTool'
+
+// 让 TA 付款 (docs/PAY_FOR_ME_DESIGN.md §4.2): down only once it is asked for
+const PayAskOrders = defineAsyncComponent(() => import('../payfor/PayAskOrders.vue'))
 
 const props = defineProps<{ id: string }>()
 const router = useRouter()
@@ -48,6 +52,7 @@ const writable = computed(() => !!v.value && v.value.open && !blocked.value && !
 const wait = computed(() => v.value && !blocked.value ? dmWaitText(v.value) : '')
 const left = computed(() => v.value && writable.value && v.value.left >= 0 ? v.value.left : -1)
 const empty = computed(() => !!v.value && !v.value.messages.length)
+const asking = ref(false)
 const say = (s: string) => { note.value = s; window.setTimeout(() => { note.value = '' }, 3200) }
 
 async function addPhoto(e: Event) {
@@ -87,10 +92,12 @@ async function addPhoto(e: Event) {
         <p v-else-if="left >= 0" class="left small muted" data-testid="dm-left">{{ left === v.first ? t('dm.first_note', { n: v.first }) : t('dm.left', { n: left }) }}</p>
         <div v-if="writable" class="tools">
           <label class="tool" data-testid="dm-photo"><input type="file" accept="image/*" hidden data-testid="dm-photo-input" :disabled="busy" @change="addPhoto" />🖼 <span>{{ t('dm.photo') }}</span></label>
+          <button v-if="v.other.handle" data-help="dm-payask" type="button" class="tool" data-testid="dm-payask" @click="asking = true">💰 <span>{{ t('dfc.plus') }}</span></button>
         </div>
       </div>
       <p class="small muted pr">{{ t('dm.safety') }}</p>
     </template>
+    <PayAskOrders v-if="asking && v" :to="{ handle: v.other.handle }" :name="v.other.name" @close="asking = false" @sent="load" />
     <div v-if="note" class="lnote" role="status" data-testid="dm-note">{{ note }}</div>
   </MePage>
 </template>

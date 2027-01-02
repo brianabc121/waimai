@@ -42,6 +42,10 @@ import MsgReacts from '../im/MsgReacts.vue'
 import { sendKey } from '../../im/prefs'
 import { viewingEvent, type ViewingDo } from '../../homesNav'
 import '../../market' // the words of a meeting and its place
+import { lazyPart } from '../../lazyPart'
+
+// a request to pay an order, in a private chat of two friends (docs/PAY_FOR_ME_DESIGN.md §5)
+const PayAskCard = lazyPart(() => import('../payfor/PayAskCard.vue'), 'card')
 
 const props = defineProps<{
   deal: DealView; side: 'customer' | 'store'; at: DealSide
@@ -351,6 +355,10 @@ function key(e: KeyboardEvent) {
             <small class="muted">{{ t(m.data.state === 'confirmed' ? 'fy.vc.note_ok' : 'fy.vc.note_ask') }}</small>
           </div>
         </div>
+        <!-- a friend asked to pay an order; once paid, a grey line says by whom -->
+        <div v-else-if="m.kind === 'payask' && m.sender === 'system'" class="ev" data-testid="deal-pay-said" :data-seq="m.id"><PayAskCard :c="m.data as any" said /></div>
+        <div v-else-if="m.kind === 'payask'" class="row" :class="{ mine: m.mine }" data-testid="deal-pay" :data-mine="m.mine" :data-mid="m.id" :data-seq="m.id">
+          <PayAskCard :c="m.data as any" @changed="emit('changed')" /></div>
         <!-- the store asks for the phone number -->
         <div v-else-if="m.kind === 'phone_ask'" class="ev ask" data-testid="deal-phone-ask" :data-seq="m.id">
           <template v-if="side === 'customer'">{{ pt('dl.phone_ask') }}

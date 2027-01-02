@@ -3,9 +3,12 @@ package httpapi_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"image"
 	"image/jpeg"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/brianabc121/waimai/internal/app"
@@ -17,9 +20,6 @@ import (
 func TestPayAskDeskOverHTTP(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
-	was := app.PayAskOn
-	app.PayAskOn = true
-	t.Cleanup(func() { app.PayAskOn = was })
 	owner, cashier, kitchen := login(t, f.owner), login(t, f.cashier), login(t, f.kitchen)
 	_, err := a.DB.Exec(ctx, `UPDATE branches SET country_code='PH' WHERE id=$1`, f.branchID)
 	noErr(t, err)
@@ -107,4 +107,128 @@ func TestPayAskDeskOverHTTP(t *testing.T) {
 	}
 	rules["open"] = 0
 	adm.want(422, "VALIDATION", "PUT", "/admin/pay-ask-settings", map[string]any{"rules": rules})
+}
+
+// TestPayAskOverHTTP is the customers' side of it: asking from the order's
+// page, the friend's page with nobody signed in and signed in, paying, the
+// list of what one paid for others. What that page tells is a list of its
+// own (§11): no address, no number, no note, no rider, no link to the order.
+func TestPayAskOverHTTP(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	owner := login(t, f.owner)
+	_, err := a.DB.Exec(ctx, `UPDATE branches SET country_code='PH' WHERE id=$1`, f.branchID)
+	noErr(t, err)
+	var gcash int64
+	noErr(t, a.DB.QueryRow(ctx, `SELECT id FROM pay_channels WHERE country='PH' AND name='GCash'`).Scan(&gcash))
+	var pic bytes.Buffer
+	noErr(t, jpeg.Encode(&pic, image.NewRGBA(image.Rect(0, 0, 24, 24)), nil))
+	codes := fmt.Sprintf("/merchant/branches/%d/pay-codes", f.branchID)
+	_, up := owner.postFile(codes+"/files", pic.Bytes())
+	owner.want(200, "", "PUT", fmt.Sprintf("%s/%d", codes, gcash), map[string]any{"file_id": up["id"], "holder": "河马小馆"})
+
+	zhou, phone := verifiedPhone(t)
+	jie, _ := verifiedPhone(t)
+	lines := []map[string]any{{"item_id": f.itemID, "qty": 2, "note": "不要辣"}}
+	q := zhou.want(200, "", "POST", "/stores/"+f.slug+"/quotes", map[string]any{"service_type": "pickup", "items": lines})
+	if offer, _ := q["friend_pay"].(map[string]any); offer == nil || offer["until"] == nil {
+		t.Fatalf("the checkout offers it: %v", q["friend_pay"])
+	}
+	placed := zhou.want(200, "", "POST", "/stores/"+f.slug+"/orders", map[string]any{"quote_id": q["id"], "customer_name": "周小姐",
+		"note": "放门口的柜子", "pay_ask": map[string]any{"note": "请我喝奶茶"}}, "Idempotency-Key", uniq("k"))
+	code, _ := placed["pay_code"].(string)
+	token := placed["access_token"].(string)
+	if len(code) != 16 {
+		t.Fatalf("the link's code: %q", code)
+	}
+
+	// the page with nobody signed in
+	anyone := newClient(t)
+	status, _, body := anyone.raw("/pay/" + code)
+	if status != 200 {
+		t.Fatalf("the friend's page: %d %s", status, body)
+	}
+	var page map[string]any
+	noErr(t, json.Unmarshal(body, &page))
+	allowed := []string{"code", "timing", "status", "note", "amount", "currency", "expires_at", "asker", "store", "logo", "goods", "pieces", "role", "lines",
+		"signed_in", "ways"}
+	for k := range page {
+		if !slices.Contains(allowed, k) {
+			t.Errorf("the friend's page tells %q", k)
+		}
+	}
+	for k := range page["goods"].([]any)[0].(map[string]any) {
+		if !slices.Contains([]string{"name", "name_en", "pic", "qty", "amount"}, k) {
+			t.Errorf("of the goods the friend's page tells %q", k)
+		}
+	}
+	for _, x := range []string{phone, phone[3:], "周小姐", "放门口的柜子", "不要辣", token, fmt.Sprint(placed["order_no"])} {
+		if x == "" || strings.Contains(string(body), x) {
+			t.Errorf("the friend's page tells %q", x)
+		}
+	}
+	if len(page["ways"].([]any)) != 0 {
+		t.Errorf("the store's codes, to nobody signed in: %v", page["ways"])
+	}
+	for _, x := range []string{"/take", "/leave", "/no", "/claim", "/balance", "/report"} {
+		anyone.want(403, "PHONE_NOT_VERIFIED", "POST", "/pay/"+code+x, map[string]any{})
+	}
+	anyone.want(404, "NOT_FOUND", "GET", "/pay/aaaaaaaaaaaaaaaa", nil)
+
+	// one's own request is not one's own to pay
+	zhou.want(409, "PAY_ASK_OWN", "POST", "/pay/"+code+"/take", map[string]any{})
+	// it leads them, and only them, to the order; whose list says what it waits for
+	if p := zhou.want(200, "", "GET", "/pay/"+code, nil); p["role"] != "asker" || p["order"] != token {
+		t.Fatalf("to who asked: %v %v", p["role"], p["order"])
+	}
+	mine := zhou.want(200, "", "GET", "/customer/orders", nil)
+	if l := list(mine, "orders"); len(l) != 1 || l[0].(map[string]any)["awaiting_payer"] != true || mine["paid_for"] == true {
+		t.Fatalf("their orders: %v", mine)
+	}
+	o := "/customer/orders/" + token
+	jie.want(403, "NOT_YOURS", "POST", o+"/pay-ask/end", map[string]any{"how": "self"})
+	if fp, _ := jie.want(200, "", "GET", o, nil)["friend_pay"].(map[string]any); fp == nil || fp["ask"].(map[string]any)["code"] != "" {
+		t.Fatalf("the order's page to another: %v", fp)
+	}
+
+	// the link goes to jie instead; the old one is no more
+	link := zhou.want(200, "", "POST", o+"/pay-ask/link", map[string]any{})
+	anyone.want(404, "NOT_FOUND", "GET", "/pay/"+code, nil)
+	code = link["code"].(string)
+	if p := jie.want(200, "", "GET", "/pay/"+code, nil); p["role"] != "friend" || len(p["ways"].([]any)) != 1 || p["balance"] == nil || p["order"] != nil {
+		t.Fatalf("signed in: %v", p)
+	}
+	jie.want(200, "", "POST", "/pay/"+code+"/no", map[string]any{})
+	p := jie.want(200, "", "POST", "/pay/"+code+"/take", map[string]any{})
+	if p["status"] != "paying" || p["mine"] != true || p["declined"] != nil {
+		t.Fatalf("taken: %v", p)
+	}
+	jie.want(409, "CREDIT_SHORT", "POST", "/pay/"+code+"/balance", map[string]any{"amount": p["amount"]}, "Idempotency-Key", uniq("k"))
+	if s, _, b := jie.raw(fmt.Sprintf("/pay/%s/codes/%d", code, gcash)); s != 200 || len(b) == 0 {
+		t.Fatalf("the store's code: %d", s)
+	}
+	_, proof := jie.postFile("/pay/"+code+"/proofs", pic.Bytes())
+	p = jie.want(200, "", "POST", "/pay/"+code+"/claim", map[string]any{"channel_id": gcash, "proof_id": proof["id"], "amount": p["amount"]})
+	if p["status"] != "checking" {
+		t.Fatalf("sent: %v", p)
+	}
+	claim := p["claim"].(map[string]any)["id"]
+	var orderID int64
+	noErr(t, a.DB.QueryRow(ctx, `SELECT order_id FROM pay_asks WHERE code=$1`, code).Scan(&orderID))
+	owner.want(200, "", "POST", fmt.Sprintf("/merchant/orders/%d/pay-ask", orderID), map[string]any{"ok": true, "claim": claim})
+	if p = jie.want(200, "", "GET", "/pay/"+code, nil); p["status"] != "paid" || p["mine"] != true || p["progress"] != "making" {
+		t.Fatalf("paid: %v", p)
+	}
+	zhou.want(200, "", "POST", o+"/pay-ask/thank", map[string]any{"words": "谢谢！"})
+	paid := jie.want(200, "", "GET", "/customer/paid-for", nil)["orders"].([]any)
+	if len(paid) != 1 || paid[0].(map[string]any)["store"] == "" || paid[0].(map[string]any)["pickup"] != true || paid[0].(map[string]any)["order"] != nil {
+		t.Fatalf("what jie paid for others: %v", paid)
+	}
+	if p := jie.want(200, "", "GET", "/customer/orders", nil); p["paid_for"] != true {
+		t.Fatalf("their orders have a tab of those: %v", p)
+	}
+	zhou.want(200, "", "GET", "/customer/pay-ask/people", nil)
+	zhou.want(200, "", "GET", "/customer/pay-ask/orders", nil)
+	jie.want(200, "", "POST", "/pay/"+code+"/report", map[string]any{"reason": "scam", "note": "不认识"})
+	anyone.want(403, "PHONE_NOT_VERIFIED", "GET", "/customer/paid-for", nil)
 }

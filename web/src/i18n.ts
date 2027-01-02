@@ -200,7 +200,7 @@ const dict: Record<string, [string, string]> = {
   's.ready_for_pickup': ['可以取餐了', 'Ready for pickup'], 's.picked_up': ['已取餐', 'Picked up'],
   's.delivery_failed': ['配送异常，门店会联系你', 'Delivery problem. The store will contact you.'],
   's.rejected': ['商家未接单', 'The store declined the order'], 's.cancelled': ['已取消', 'Cancelled'],
-  'r.customer_cancelled': ['顾客取消', 'Cancelled by customer'], 'r.accept_timeout': ['商家超时未接单', 'Not accepted in time'],
+  'r.customer_cancelled': ['顾客取消', 'Cancelled by customer'], 'r.accept_timeout': ['商家超时未接单', 'Not accepted in time'], 'r.pay_ask_expired': ['朋友没在时间内付款，没有收钱', 'No friend paid in time; nothing was charged'],
   // staff
   sign_in: ['登录', 'Sign in'], username: ['用户名', 'Username'], password: ['密码', 'Password'], sign_out: ['退出', 'Sign out'],
   shift_on: ['上班中', 'At work'], shift_start: ['上班', 'Clock on'], shift_end: ['点一下下班', 'Click to clock off'],

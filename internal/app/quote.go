@@ -207,6 +207,8 @@ type Quote struct {
 	// Group: of a group order, what each of its people would owe the one who
 	// orders it, were it placed as quoted (group_orders.go)
 	Group *QuoteGroup `json:"group,omitempty"`
+	// FriendPay: a friend may pay this order first (QuoteFriendPay)
+	FriendPay *FriendPayOffer `json:"friend_pay,omitempty"`
 	// Run: of an order of a 商家拼单, the run it is for (group_runs_order.go)
 	Run *GroupRunBrief `json:"run,omitempty"`
 	// address is the saved address named by Input.AddressID, as it is now.

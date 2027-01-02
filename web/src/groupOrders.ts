@@ -42,7 +42,8 @@ export interface GOrderPerson {
 }
 // one who came in and has nothing in it (the starter alone sees them, to put them out)
 export interface GOrderGuest { id: number; name: string }
-export interface GOrderOrder { public_no: string; status: string; placed_at: string; total: number; refunded?: number; whole: number; token?: string }
+// awaiting_payer: a friend was asked to pay it first, and the store does not see it yet
+export interface GOrderOrder { public_no: string; status: string; awaiting_payer?: boolean; placed_at: string; total: number; refunded?: number; whole: number; token?: string }
 export interface GOrderItem { item_id: number; qty: number; option_ids?: number[] | null; note?: string; note_tag_ids?: number[] | null }
 // a group order's page
 export interface GOrderView extends GOrderCard {
@@ -184,7 +185,7 @@ extend({
   'ug.go.close_ask': ['现在截止并去结算？截止后大家不能再加商品。', 'Close it now and check out? Nobody can add goods after that.'],
   'ug.go.void_at': ['{time} 前不下单会自动作废', 'Void unless ordered by {time}'],
   'ug.go.order_no': ['订单 {no}', 'Order {no}'],
-  'ug.go.see_order': ['看订单', 'View order'],
+  'ug.go.see_order': ['看订单', 'View order'], 'ug.go.waits_payer': ['等朋友付款', 'Waiting for a friend to pay'],
   'ug.go.order_total': ['订单应付 {amt}', 'Order total {amt}'],
   'ug.go.refunded': ['已退款 {amt}', 'Refunded {amt}'],
   'ug.go.due': ['应给 {amt}', 'Owes {amt}'],

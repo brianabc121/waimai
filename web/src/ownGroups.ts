@@ -47,7 +47,7 @@ export interface OwnMeetupInfo {
 // run_*: of a 商家拼单 sent to a 粉丝群 (docs/MERCHANT_GROUP_ORDER_DESIGN.md SJ23, SJ29)
 export interface GroupSys {
   type: 'create' | 'join' | 'owner' | 'name' | 'meetup_keep' | 'meetup_soon' | 'meetup_keep_soon' | 'meetup_kept' | 'meetup_off'
-    | 'run_closed' | 'run_failed' | 'run_cancelled' | 'run_arrived'
+    | 'run_closed' | 'run_failed' | 'run_cancelled' | 'run_arrived' | 'payask_paid'
   by?: string; who?: string; text?: string
 }
 // what the "new group" page knows before anything is typed; why: gate, muted, off, closed, limit, blocked (until blocked_until, for good without)
@@ -164,6 +164,8 @@ export function sysLine(s?: GroupSys): string {
     case 'run_failed': return t('ug.sys_run_failed')
     case 'run_cancelled': return t('ug.sys_run_cancelled')
     case 'run_arrived': return t('ug.sys_run_arrived', { place: s.text ?? '' })
+    // somebody paid an order its one sent here (docs/PAY_FOR_ME_DESIGN.md §5); text: the amount
+    case 'payask_paid': return t('ug.sys_payask_paid', { by: s.by ?? '', who: s.who ?? '', s: s.text ?? '' })
   }
   return ''
 }
@@ -304,6 +306,7 @@ extend({
   'ug.sys_run_closed': ['拼单已截单 · {n} 单，到点一起做、一起送', 'The group order closed with {n} orders: all are made and sent together'],
   'ug.sys_run_failed': ['拼单没凑够，这次取消了', 'The group order did not come together: it is off'],
   'ug.sys_run_cancelled': ['这次拼单取消了', 'This group order is off'],
+  'ug.sys_payask_paid': ['{by} 帮{who}付了 {s}', '{by} paid {s} for {who}'],
   'ug.sys_run_arrived': ['拼单送到 {place} 了，凭取餐号来拿', 'The group order is at {place}: come with your number'],
   'ug.sys_name': ['{by} 把群名改为“{name}”', '{by} named the group “{name}”'],
   'ug.sys_mt_keep': ['{by} 想留下这个群，要留下的请点上面的“留下”', '{by} keeps the group: tap “Stay” above to stay'],
