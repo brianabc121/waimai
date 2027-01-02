@@ -9,15 +9,15 @@
 // On a computer (docs/PLAZA_PC_DESIGN.md §9, §21) the switch, then the kinds
 // and the filter as buttons, each with a small panel, are the plaza's second
 // row and take effect at once; what is asked is at its end; the listings go
-// five to a row, and one opens in a window over the list (§7).
-import { computed, onActivated, onMounted, reactive, ref, watch } from 'vue'
+// five to a row. One opens as its own page (docs/POST_PAGE_DESIGN.md §8).
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { loadCustomer, loginRoute } from '../../customer'
 import { currencySymbol, t } from '../../i18n'
+import { keepOrder } from '../../listOrder'
 import { LISTING_KMS, LISTING_TABS, catName, condName, listings, marketError, type ListingCard } from '../../market'
 import { mall, regionName, shortPlace, start } from '../../mall'
 import { channelCity, type PlazaCity } from '../../plaza'
-import { overList } from '../../plazaOverlay'
 import { wide } from '../../wide'
 import CityLinks from '../mall/CityLinks.vue'
 import MallLocation from '../mall/MallLocation.vue'
@@ -97,11 +97,10 @@ watch(() => [spot.value?.lat, spot.value?.lng, ask.cat, ask.q, ask.tab, ask.km, 
 // for "看闲置", but however it closes (a tap beside it, "重置" on the page),
 // the list is read again when what is asked is not what it shows (F11b-7).
 watch(() => [filterKey(), showFilter.value] as const, ([k, open]) => { if ((wide.value || !open) && k !== listedFilter) void load() })
-// the window over the list goes through it in this order (docs/PLAZA_PC_DESIGN.md §7)
-const listed = () => overList('market', [...(list.value ?? []), ...far.value].map(l => l.id), more.value ? () => load(false) : farMore.value ? loadFar : undefined)
+// a listing's page goes to the one before and after in this order (docs/POST_PAGE_DESIGN.md §8)
+const listed = () => keepOrder('market', [...(list.value ?? []), ...far.value].map(l => l.id), more.value ? () => load(false) : farMore.value ? loadFar : undefined)
 // the ids themselves: a filter can bring back as many listings as before, in another order
 watch(() => [...(list.value ?? []), ...far.value].map(l => l.id).join(',') + `|${more.value}|${farMore.value}`, listed)
-onActivated(listed)
 // the price asked, on its button on a computer
 const priceName = computed(() => Number(ask.min) > 0 || Number(ask.max) > 0 ? `${cur.value}${ask.min || 0}–${ask.max ? cur.value + ask.max : ''}` : '')
 // what is asked, in a few words, at the end of the second row on a computer
@@ -185,12 +184,12 @@ onMounted(async () => { void start(); if (!(await initCity())) void load() })
     <div v-else-if="!list" class="muted">{{ t('loading') }}</div>
     <template v-else>
       <p v-if="market === 'view'" class="pz-note">{{ t('xz.view_only') }}</p>
-      <ListingGrid :items="list" :class="{ dim: busy }" over data-testid="market-list" />
+      <ListingGrid :items="list" :class="{ dim: busy }" list="market" data-testid="market-list" />
       <div v-if="!list.length" class="card empty" data-testid="market-none">{{ narrowed ? t('xz.none_filtered') : t('xz.none') }}</div>
       <button v-if="more" type="button" class="btn block" :disabled="busy" data-testid="market-more" @click="load(false)">{{ t('jb.more') }}</button>
       <template v-else-if="far.length && city">
         <div class="farline" data-testid="market-far">{{ t('pz.far_line', { km: city.radius_km }) }}</div>
-        <ListingGrid :items="far" class="farlist" over data-testid="market-far-list" />
+        <ListingGrid :items="far" class="farlist" list="market" data-testid="market-far-list" />
         <button v-if="farMore" type="button" class="btn block" :disabled="busy" data-testid="market-far-more" @click="loadFar">{{ t('jb.more') }}</button>
       </template>
       <p v-else-if="ranged && ask.km && list.length" class="end">{{ t('xz.end_near', { km: ask.km }) }} · <button type="button" class="linkish" data-testid="market-city" @click="ask.km = 0">{{ t('jb.see_city') }} ›</button></p>

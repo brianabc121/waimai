@@ -453,6 +453,7 @@ extend({
   'ad.task.ops_watch': ['运营号自动暂停（7 天里举报和拉黑太多）', 'Platform accounts paused by the watch (too many reports or blocks in 7 days)'], 'ad.count.ops_watch': ['暂停 {n} 个', '{n} paused'],
   'ad.task.house_sweep': ['房屋：到期前问“还在租吗”、到期下架、谈着呢退回、旧记录清掉', 'Homes: "still for rent?" before the end, ends, talks back to open, old marks dropped'], 'ad.count.house_sweep': ['处理 {n} 条', '{n} handled'],
   'ad.task.follow_sweep': ['关注：新粉丝合并通知、特别关注的新动态推送', 'Following: new followers told in one notice, new posts of starred accounts pushed'], 'ad.count.follow_sweep': ['发出 {n} 条', '{n} sent'],
+  'ad.task.stranger_sweep': ['陌生消息：提醒有人等着接受（每人一天最多一次）、30 天没理的收起来', 'Message requests: people told that some wait (once a day at most), those left for 30 days put away'], 'ad.count.stranger_sweep': ['提醒 {n} 人', '{n} people told'],
   'ad.task.group_clock': ['客户群抢券、投票、定时发送', 'Group rushes, polls and scheduled sends'], 'ad.count.group_clock': ['处理 {n} 条', '{n} handled'],
   'ad.task.meetup_clock': ['活动召集截止、提醒、结束', 'Meetups: deadlines, reminders, ends'], 'ad.count.meetup_clock': ['处理 {n} 个', '{n} handled'],
   'ad.task.hq_publish': ['总部定时下发商品', 'HQ goods handed down at a set time'], 'ad.count.hq_publish': ['下发 {n} 次', '{n} hand-downs'],

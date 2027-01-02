@@ -218,6 +218,8 @@ func TestQueryCosts(t *testing.T) {
 		{cust, "/customer/orders"},
 		{cust, "/mall/stores?lat=14.55&lng=121.02"},
 		{cust, "/mall/stores?lat=14.55&lng=121.02&q=rice"},
+		{cust, "/mall/services?lat=14.55&lng=121.02&limit=3"},
+		{cust, "/mall/services?lat=14.55&lng=121.02&q=rice"},
 		{cust, "/plaza/100001/feed"},
 		{cust, "/plaza/100001/feed?q=lunch"},
 		{cust, "/plaza/100001/feed?tab=new"},

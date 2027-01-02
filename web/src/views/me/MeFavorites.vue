@@ -98,4 +98,10 @@ async function toggle(s: MyStore) {
   .list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 32px; padding: 2px 18px; }
   .store:nth-last-child(2):nth-child(odd) { border-bottom: 0; }
 }
+/* and three from 1600 up (docs/PAGE_WIDTH.md) */
+@media (min-width: 1600px) {
+  .list { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .store { border-bottom: 1px solid var(--line); }
+  .store:nth-child(3n+1):nth-last-child(-n+3), .store:nth-child(3n+1):nth-last-child(-n+3) ~ .store { border-bottom: 0; }
+}
 </style>

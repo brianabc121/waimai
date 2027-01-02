@@ -34,7 +34,7 @@ watch(tab, v => { list.value = null; void router.replace({ query: { tab: v } });
 </script>
 
 <template>
-  <PlazaPage channel="events" :title="t('hz.mine_nav')" back="/me" :open="false" narrow tab="me">
+  <PlazaPage channel="events" :title="t('hz.mine_nav')" back="/me" :open="false" list tab="me">
     <template #right><router-link to="/events/new" class="add" :aria-label="t('hz.new')" data-testid="my-meetups-new">＋</router-link></template>
     <MeIntro :title="t('hz.mine_nav')" :sub="t('hz.my.intro')" icon="M4 5.5h16V20H4zM4 10h16M8.5 3.5v4M15.5 3.5v4" />
     <div class="mtabs" data-testid="my-meetups-tabs">
@@ -44,7 +44,7 @@ watch(tab, v => { list.value = null; void router.replace({ query: { tab: v } });
     <div v-else-if="!list" class="muted">{{ t('loading') }}</div>
     <div v-else-if="!list.length" class="card empty" data-testid="my-meetups-none">{{ t('hz.my.none') }}<br />
       <router-link to="/events" class="linkish">{{ t('hz.my.find') }} ›</router-link></div>
-    <div v-else class="list" data-testid="my-meetups-list"><MeetupItem v-for="m in list" :key="m.id" :m="m" /></div>
+    <div v-else class="list own-list" data-testid="my-meetups-list"><MeetupItem v-for="m in list" :key="m.id" :m="m" /></div>
     <button v-if="more" type="button" class="btn block" :disabled="busy" @click="load(false)">{{ t('hz.more') }}</button>
   </PlazaPage>
 </template>

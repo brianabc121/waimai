@@ -1,5 +1,5 @@
 // The platform's address book in a real browser (docs/ADDRESS_BOOK_DESIGN.md):
-// on the order desk, "More" loads Google's suggestions only once reached, a
+// on the order desk, Google's suggestions follow our own by themselves, a
 // chosen one carries its position, "View" opens Google Maps at it, an unknown
 // address gets its position from "Open map"; the placed orders put both
 // addresses in the book, which the next order suggests first; the platform's
@@ -66,9 +66,10 @@ await newOrder('917' + run.replace(/\D/g, '1').padEnd(7, '1').slice(0, 7))
 const addr = page.locator(tid('mo-address'))
 await addr.click()
 await addr.pressSequentially(place1, { delay: 20 })
-await page.waitForSelector(tid('mo-more'))
 expect(await page.locator(tid('mo-google')).count(), 0, 'Google suggestions while still typing')
-await page.waitForSelector(tid('mo-google')) // nobody moved onto "More"
+await page.waitForSelector(tid('mo-google')) // nobody did anything for it
+expect(await page.locator(tid('mo-google')).count(), 3, 'what Google suggests')
+expect(await page.locator(tid('mo-google-by')).innerText(), 'Google Maps', 'whose places they are')
 await shot('ab1-more-google')
 step('an address nothing of ours matches gets Google suggestions without anyone asking')
 await page.click(`${tid('mo-google')} >> nth=0`)
@@ -107,17 +108,16 @@ expect((await page.locator(`${tid('mo-hint')}[data-kind=book]`).first().innerTex
 await addr.fill('')
 await addr.pressSequentially(run, { delay: 20 })
 await page.waitForFunction(() => document.querySelectorAll('[data-testid=mo-hint][data-kind=book]').length >= 2)
-// The address book has answers, so Google is left alone until "More" is reached.
-await page.waitForTimeout(1200)
-expect(await page.locator(tid('mo-google')).count(), 0, 'Google suggestions while the address book has matches')
-await page.hover(tid('mo-more'))
+// Few of ours match: Google's follow below them by themselves, without the one already listed as ours.
 await page.waitForSelector(tid('mo-google'))
+const kinds = await page.locator(`${tid('mo-hints')} .it`).evaluateAll(els => els.map(e => e.dataset.testid).join())
+if (!/^(mo-hint,){2,}mo-google,mo-google$/.test(kinds)) throw new Error('ours first, then the two of Google\'s three not ours yet: ' + kinds)
 await addr.click()
 await page.keyboard.press('ArrowDown')
 await shot('ab2-book-first')
 await page.keyboard.press('Enter')
 await page.waitForSelector(tid('mo-pinned'))
-step('the next order suggests both from the address book, chosen with the keyboard')
+step('the next order suggests both from the address book, Google\'s others below; chosen with the keyboard')
 
 // 4. The platform's address page.
 await ctx.clearCookies()

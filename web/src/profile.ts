@@ -7,6 +7,7 @@ import { intlTag, locale, t } from './i18n'
 import { mallSpot } from './mall'
 import { communityError, type CommunityMe, type FeedPost, type PostFace } from './posts'
 import type { PersonDM } from './dm'
+import type { PersonContact } from './people'
 import type { PersonFollow, StoreFollow } from './follows'
 import './views/profile/pfStrings'
 
@@ -20,6 +21,8 @@ export interface PersonCard {
   posts: number; thumbs: MomentThumb[]; hidden: boolean; visibility?: 'month'
   blocked?: boolean; mine?: boolean; member?: boolean; hidden_here?: boolean
   dm?: PersonDM // writing to them in private, as a group mate (dm.ts)
+  contact?: PersonContact // on the reader's contacts, and the name given to them; none for oneself and the platform's accounts (people.ts)
+  groups?: string[] // some groups the two are both in
   lv?: number // their level as others see it (docs/USER_LEVEL_DESIGN.md §9.4); none shows nothing
   follow?: PersonFollow // their followers, and how the reader stands to them (docs/FOLLOW_DESIGN.md GS51)
   ops?: OpsProfile // an account of the platform: said on its card whatever its label (docs/OPS_API_DESIGN.md YY13)

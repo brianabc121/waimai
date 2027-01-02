@@ -183,9 +183,9 @@ func jobComplete(ctx context.Context, q Querier, ids []int64) (map[int64]*TgComp
 			jsonb_array_length(j.gig_dates) > 0 AND j.gig_hours > 0,
 			btrim(CASE WHEN j.poster = 'person' THEN j.place_area ELSE COALESCE(b.district, '') END) <> '', j.body, cardinality(j.perks) > 0 OR j.live_in,
 			jsonb_array_length(j.photos) > 0 OR j.poster = 'store' AND COALESCE(b.cover_url, '') <> '',
-			(SELECT count(*) FROM hire_applications x WHERE x.post_id = j.id AND x.withdrawn_at IS NULL
+			(SELECT count(*) FROM hire_applications x WHERE x.post_id = j.id AND x.withdrawn_at IS NULL AND x.status <> 'asking'
 				AND x.created_at > now() - interval '30 days' AND x.created_at <= now() - interval '48 hours')::int,
-			(SELECT count(*) FROM hire_applications x WHERE x.post_id = j.id AND x.withdrawn_at IS NULL
+			(SELECT count(*) FROM hire_applications x WHERE x.post_id = j.id AND x.withdrawn_at IS NULL AND x.status <> 'asking'
 				AND x.created_at > now() - interval '30 days' AND x.created_at <= now() - interval '48 hours'
 				AND x.seen_at IS NOT NULL AND x.seen_at <= x.created_at + interval '48 hours')::int
 		FROM hire_posts j LEFT JOIN branches b ON b.id = j.branch_id WHERE j.id = ANY($1)`, []any{ids}, func(r pgx.Rows) error {

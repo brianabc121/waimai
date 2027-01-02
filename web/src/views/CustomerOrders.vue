@@ -282,7 +282,13 @@ const tone = (o: OrderCard) => closedStatus(o.display_status) || o.display_statu
 @media (min-width: 1024px) {
   .ol-bar { grid-template-columns: auto minmax(0, 1fr); grid-template-areas: 'title search'; }
   .ol-back { display: none; }
+  .ol-kinds { max-width: none; margin: 0 0 12px; padding: 0; gap: 8px; }
+  .ol-kinds button { flex: none; padding: 7px 24px; }
   .ol-list { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
   .ol-note, .ol-foot { grid-column: 1 / -1; }
+}
+/* three from 1600 up, where the page is wider (docs/PAGE_WIDTH.md) */
+@media (min-width: 1600px) {
+  .ol-list { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 </style>

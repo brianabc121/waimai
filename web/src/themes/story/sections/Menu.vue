@@ -76,7 +76,7 @@ onBeforeUnmount(() => seen?.disconnect())
 </template>
 
 <style scoped>
-.sy-menu { max-width: 1160px; margin: 0 auto; padding: calc(36px * var(--hm-density, 1)) 0 0; scroll-margin-top: calc(60px + var(--hm-top, 0px)); }
+.sy-menu { max-width: calc(var(--hm-page-w) + 40px); margin: 0 auto; padding: calc(36px * var(--hm-density, 1)) 0 0; scroll-margin-top: calc(60px + var(--hm-top, 0px)); }
 .sy-menu > h2 { margin: 0 20px 10px; font-size: clamp(24px, 5.5vw, 32px); font-weight: 600; }
 .sy-cats { position: sticky; top: calc(60px + var(--hm-top, 0px)); z-index: 6; display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; padding: 0 12px; background: var(--hm-bg); border-bottom: 1px solid var(--hm-line); }
 .sy-cats button { flex: none; min-height: 48px; padding: 0 10px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--hm-muted); font: inherit; font-size: 15px; cursor: pointer; white-space: nowrap; }
@@ -98,4 +98,5 @@ onBeforeUnmount(() => seen?.disconnect())
 .sy-pic { flex: none; width: 96px; height: 96px; border-radius: var(--hm-radius); }
 .sy-item.off { opacity: .6; }
 @media (min-width: 900px) { .sy-list { grid-template-columns: 1fr 1fr; } .sy-pic { width: 112px; height: 112px; } }
+@media (min-width: 1600px) { .sy-list { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 </style>

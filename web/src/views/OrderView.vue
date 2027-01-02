@@ -794,4 +794,5 @@ async function copyNo() {
   .od-col, .od-infocard { grid-column: 1; }
   .od-side { grid-column: 2; grid-row: 1 / span 2; position: sticky; top: 16px; }
 }
+@media (min-width: 1600px) { .od-cols { grid-template-columns: minmax(0, 1fr) 460px; gap: 20px; } }
 </style>

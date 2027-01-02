@@ -21,7 +21,7 @@ const who = computed(() => String(props.section.settings.who || ''))
 </template>
 
 <style scoped>
-.sy-quote { max-width: 1160px; margin: calc(36px * var(--hm-density, 1)) auto 0; padding: 0 20px; }
+.sy-quote { max-width: calc(var(--hm-page-w) + 40px); margin: calc(36px * var(--hm-density, 1)) auto 0; padding: 0 20px; }
 .sy-quote blockquote { margin: 0; padding: 28px 24px; border-radius: var(--hm-radius); background: var(--hm-brand); color: var(--hm-on-brand); }
 .sy-quote p { margin: 0; font-size: clamp(20px, 5vw, 26px); line-height: 1.6; overflow-wrap: anywhere; white-space: pre-line; }
 .sy-quote footer { margin-top: 12px; font-size: 14px; opacity: .9; }

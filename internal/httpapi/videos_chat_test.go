@@ -151,6 +151,9 @@ func TestChatVideoDealsOverHTTP(t *testing.T) {
 		"-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", "-movflags", "+faststart", "clip.mp4")
 
 	cat.want(404, "DEAL_NOT_FOUND", "GET", at+"/videos", nil)
+	// words only until bob takes the chat (docs/CONTACTS_DESIGN.md LX19)
+	ann.want(409, "DM_TEXT_ONLY", "GET", at+"/videos", nil)
+	bob.want(200, "", "POST", at+"/accept", nil)
 	if room := ann.want(200, "", "GET", at+"/videos", nil); room["off"] == true || room["max_secs"].(float64) != 1800 {
 		t.Fatalf("what ann may send: %v", room)
 	}

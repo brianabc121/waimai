@@ -110,4 +110,8 @@ function goBack() { if (window.history.state?.back) router.back(); else void rou
 @media (min-width: 1200px) {
   .mp-body.l-two.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
+/* as wide as every page (pageWidth.css): one card more in a row, not wider ones */
+@media (min-width: 1600px) {
+  .mp-body.l-two { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
 </style>

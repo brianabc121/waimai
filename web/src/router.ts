@@ -7,6 +7,12 @@ import { watchPages } from './seo'
 import { urlLang } from './langs'
 import { movedInApp } from './themes/stats'
 
+// a word of the address's query, when it is there once
+const one = (v: unknown) => typeof v === 'string' ? v : undefined
+
+// how many pages were gone to, an address changed in place not one of them
+let went = 0, spot: unknown
+
 export const router = createRouter({
   // a page opened in a language (/th/…) keeps it as the visitor goes on
   // (docs/SEO_DESIGN.md §5.3): every route also works under it
@@ -14,12 +20,15 @@ export const router = createRouter({
   // back and forward come back where the page was (docs/PLAZA_PC_DESIGN.md
   // §13): the plaza's lists are kept (App.vue) so they are there at once;
   // another page may still be reading, so wait a little for it to be tall
-  // enough. Going on to a new page leaves the scrolling as it was before.
+  // enough; a page left again meanwhile is not waited for, or the next one would
+  // be scrolled. Going on to a new page leaves the scrolling as it was before.
   scrollBehavior(_to, _from, saved) {
+    if (window.history.state?.position !== spot) { went++; spot = window.history.state?.position }
+    const n = went
     if (!saved) return false
     return new Promise(done => {
       const t0 = Date.now()
-      const tick = () => document.documentElement.scrollHeight >= saved.top + window.innerHeight || Date.now() - t0 > 1500
+      const tick = () => n !== went ? done(false) : document.documentElement.scrollHeight >= saved.top + window.innerHeight || Date.now() - t0 > 1500
         ? done(saved) : requestAnimationFrame(tick)
       tick()
     })
@@ -120,6 +129,8 @@ export const router = createRouter({
       children: [
         { path: '', component: () => import('./views/im/InboxView.vue'), meta: { inbox: true } },
         { path: 'notices', component: () => import('./views/im/NoticesView.vue') },
+        // a contact's card beside the list of contacts (docs/CONTACTS_DESIGN.md §4)
+        { path: 'contacts/:handle', component: () => import('./views/im/ContactPage.vue'), props: true },
         // a conversation's information, and its pictures, links and cards (§6.16)
         { path: 'about/:kind/:id(\\d+)', component: () => import('./views/im/ConvAboutPage.vue'), props: true },
         { path: 'media/:kind/:id(\\d+)', component: () => import('./views/im/ConvMediaPage.vue'), props: true },
@@ -188,8 +199,8 @@ export const router = createRouter({
     { path: '/me/events', component: () => import('./views/meetups/MyMeetups.vue') },
     // 黄页 (docs/YELLOW_PAGES_DESIGN.md §16.4): the plaza's channel, a city's category (HY63), an entry by its code
     { path: '/directory', component: () => import('./views/yp/YpHome.vue') },
-    { path: '/directory/search', component: () => import('./views/yp/YpList.vue') },
-    { path: '/directory/:cc([a-z]{2})/:city/:cat?', component: () => import('./views/yp/YpList.vue'), props: true },
+    { path: '/directory/search', component: () => import('./views/yp/YpList.vue'), props: r => ({ cat: one(r.query.cat), q: one(r.query.q), sort: one(r.query.sort) }) },
+    { path: '/directory/:cc([a-z]{2})/:city/:cat?', component: () => import('./views/yp/YpList.vue'), props: r => ({ ...r.params, q: one(r.query.q), sort: one(r.query.sort) }) },
     { path: '/directory/new', component: () => import('./views/yp/YpEdit.vue') },
     { path: '/directory/:code([A-Za-z0-9]{8})', component: () => import('./views/yp/YpEntry.vue'), props: true },
     { path: '/directory/:code([A-Za-z0-9]{8})/edit', component: () => import('./views/yp/YpEdit.vue'), props: true },

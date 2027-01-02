@@ -45,7 +45,11 @@ func cardOf(t *testing.T, me, other int64) *app.PersonCard {
 
 func dmSwitch(t *testing.T, who int64, on bool) {
 	t.Helper()
-	_, err := testApp.SavePrivacy(context.Background(), who, app.Privacy{Visibility: "all", ShowCity: true, ShowStores: true, DM: &on})
+	set := "none"
+	if on {
+		set = "mates"
+	}
+	_, err := testApp.SavePrivacy(context.Background(), who, app.Privacy{Visibility: "all", ShowCity: true, ShowStores: true, DMWho: &set})
 	noErr(t, err)
 }
 
@@ -194,11 +198,11 @@ func TestMemberChatStops(t *testing.T) {
 	gid := ownGroup(t, ann)
 	comeIn(t, gid, ann, bob, cat, dan, eve)
 
-	// “允许群友私聊我” off: the card says so and nobody begins; one begun waits
+	// “谁能主动私聊我” nobody: the card says so and nobody begins; one begun waits
 	p, err := a.PrivacyOf(ctx, bob)
 	noErr(t, err)
-	if p.DM == nil || !*p.DM {
-		t.Fatalf("the switch is on unless turned off: %+v", p)
+	if p.DMWho == nil || *p.DMWho != "mates" || p.StrangersTell == nil || !*p.StrangersTell {
+		t.Fatalf("group mates may, unless they say otherwise: %+v", p)
 	}
 	dmSwitch(t, bob, false)
 	if c := cardOf(t, ann, bob); c.DM == nil || c.DM.Can || c.DM.Why != "off" {
@@ -222,7 +226,7 @@ func TestMemberChatStops(t *testing.T) {
 	// left out of a change, the switch stays
 	_, err = a.SavePrivacy(ctx, cat, app.Privacy{Visibility: "all"})
 	noErr(t, err)
-	if p, err = a.PrivacyOf(ctx, cat); err != nil || *p.DM {
+	if p, err = a.PrivacyOf(ctx, cat); err != nil || *p.DMWho != "none" {
 		t.Fatalf("the switch stays off: %+v %v", p, err)
 	}
 	dmSwitch(t, cat, true)
@@ -255,6 +259,12 @@ func TestMemberChatStops(t *testing.T) {
 	if v, err := a.DMOf(ctx, ann, annEve, 0); err != nil || v.Blocked || !v.BlockedMe {
 		t.Fatalf("the one blocked: %+v %v", v, err)
 	}
+	// a stranger's, blocked, is on no list (contacts_test.go); one they had
+	// taken stays, and says so
+	if row := dmRowOf(t, eve, annEve); row != nil {
+		t.Fatalf("the row of a stranger blocked: %+v", row)
+	}
+	noErr(t, a.TakeDM(ctx, eve, annEve))
 	if row := dmRowOf(t, eve, annEve); row == nil || !row.DM.Blocked {
 		t.Fatalf("the row of one blocked: %+v", row)
 	}

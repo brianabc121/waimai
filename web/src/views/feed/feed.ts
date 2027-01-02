@@ -28,7 +28,7 @@ export const fx = reactive({
   // the last person blocked here: the lists take their posts out
   blocked: '',
   // posts deleted here, and stores hidden here: the lists kept underneath take
-  // them out too, not only the window over them (F11a-8)
+  // them out too, not only the page on the screen (F11a-8)
   dropped: [] as number[],
   hiddenBrands: [] as number[],
 })

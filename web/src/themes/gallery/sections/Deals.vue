@@ -19,7 +19,7 @@ const coupons = computed(() => props.section.settings.coupons !== false)
 </template>
 
 <style scoped>
-.gl-deals { max-width: 1180px; margin: 4px auto 0; padding: 0 16px; display: flex; flex-direction: column; gap: 10px; }
+.gl-deals { max-width: calc(var(--hm-page-w) + 32px); margin: 4px auto 0; padding: 0 16px; display: flex; flex-direction: column; gap: 10px; }
 .gl-pills { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 .gl-pill { min-height: 32px; padding: 0 12px; border-radius: 999px; border: 0; background: var(--hm-surface); color: var(--hm-accent); box-shadow: inset 0 0 0 1px var(--hm-line); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .gl-pill.later { color: var(--hm-muted); font-weight: 400; }

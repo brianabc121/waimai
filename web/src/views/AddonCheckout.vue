@@ -187,9 +187,9 @@ function newOrder() {
   .ac { padding-bottom: 32px; }
   .ac-top { position: sticky; top: 0; z-index: 25; height: 56px; padding: 0 12px; grid-template-columns: 48px 1fr 48px; }
   .ac-back { height: 56px; display: grid; place-items: center; }
-  /* less to show than on the checkout page: a narrower page, so the
-     lines on the left do not stretch far apart */
-  .ac.phone.wide > .ac-body { max-width: 1040px; padding: 20px 20px 24px;
+  /* as wide as the checkout page, which it comes from (docs/PAGE_WIDTH.md) */
+  .ac-body { max-width: none; }
+  .ac.phone.wide > .ac-body { padding: 20px var(--gut) 24px;
     display: grid; grid-template-columns: minmax(0, 1fr) minmax(340px, 400px); gap: 20px; align-items: start; }
   .ac-side { position: sticky; top: 76px; margin-top: 0; }
   .ac-card { gap: 8px; padding: 16px 18px; }
@@ -204,4 +204,7 @@ function newOrder() {
   .ac-bar { position: static; padding: 0; background: none; box-shadow: none; }
   .ac-bar .btn { max-width: none; }
 }
+/* the way back stands over the page's edge, not the window's; 18: the arrow's place in its button */
+@media (min-width: 1280px) { .ac-top { padding: 0 calc(var(--gut) - 18px); } }
+@media (min-width: 1600px) { .ac.phone.wide > .ac-body { grid-template-columns: minmax(0, 1fr) 460px; gap: 24px; } }
 </style>

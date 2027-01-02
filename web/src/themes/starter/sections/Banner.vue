@@ -19,6 +19,6 @@ const picture = computed(() => {
 </template>
 
 <style scoped>
-.st-banner { max-width: 1080px; margin: 12px auto 0; padding: 0 16px; }
+.st-banner { max-width: calc(var(--hm-page-w) + 32px); margin: 12px auto 0; padding: 0 16px; }
 .st-banner :deep(.hm-img) { width: 100%; border-radius: var(--hm-radius); }
 </style>

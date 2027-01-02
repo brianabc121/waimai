@@ -124,14 +124,14 @@ func TestMemberChatOverHTTP(t *testing.T) {
 	bob.want(200, "", "POST", at+"/block", map[string]any{"on": false})
 	ann.want(200, "", "POST", at+"/messages", map[string]any{"body": "好的", "client_id": uniq("c")})
 
-	// 允许群友私聊我 off: nobody new begins
+	// 谁能主动私聊我, nobody: nobody new begins
 	cat.want(200, "", "POST", "/customer/own-groups/join", map[string]any{"code": code})
 	p := cat.want(200, "", "GET", "/customer/community/privacy", nil)
-	if p["dm"] != true {
-		t.Fatalf("on to begin with: %v", p)
+	if p["dm_who"] != "mates" || p["strangers_tell"] != true {
+		t.Fatalf("group mates may, to begin with: %v", p)
 	}
-	p["dm"] = false
-	if saved := cat.want(200, "", "PUT", "/customer/community/privacy", p); saved["dm"] != false {
+	p["dm_who"] = "none"
+	if saved := cat.want(200, "", "PUT", "/customer/community/privacy", p); saved["dm_who"] != "none" {
 		t.Fatalf("saved: %v", saved)
 	}
 	ann.want(403, "DM_OFF", "POST", "/customer/dms", map[string]any{"handle": handle(cat)})

@@ -123,6 +123,7 @@ h1 small { font-size: 14px; color: var(--muted); font-weight: 500; }
 .grid { display: grid; gap: 10px; }
 @media (min-width: 768px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (min-width: 1100px) { .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (min-width: 1600px) { .grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; } }
 .pager { display: flex; align-items: center; justify-content: center; gap: 18px; font-size: 14px; color: var(--muted); }
 .pager a { color: var(--red, #9b1c1c); font-weight: 600; }
 .others h2 { font-size: 15px; margin: 8px 0; color: #3b2416; }

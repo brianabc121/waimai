@@ -61,7 +61,7 @@ async function remove(e: YpMineCard) {
 </script>
 
 <template>
-  <PlazaPage channel="yp" :title="t('yp.mine')" back="/me" :open="false" narrow tab="me">
+  <PlazaPage channel="yp" :title="t('yp.mine')" back="/me" :open="false" list tab="me">
     <template #right><router-link to="/directory/new" class="add" :aria-label="t('yp.new')" data-testid="yp-mine-new">＋</router-link></template>
     <MeIntro :title="t('yp.mine')" :sub="t('yp.mine_intro')" icon="M6 4h11.5v16H6a1.5 1.5 0 0 1-1.5-1.5v-13A1.5 1.5 0 0 1 6 4zM8.5 8h6M8.5 11.5h6" />
     <div v-if="error" class="banner bad">{{ error }}</div>
@@ -72,7 +72,7 @@ async function remove(e: YpMineCard) {
       <div v-if="!list.length" class="card empty" data-testid="yp-mine-none">{{ t('yp.mine_none') }}<br />
         <router-link to="/directory/new" class="linkish">{{ t('yp.new') }} ›</router-link></div>
       <template v-for="[head, rows] in ([['yp.mine_own', own], ['yp.mine_added', added]] as const)" :key="head">
-        <section v-if="rows.length" class="grp">
+        <section v-if="rows.length" class="grp own-list">
           <h3>{{ t(head) }} <small>{{ rows.length }}</small></h3>
           <div v-for="e in rows" :key="e.code" class="row" data-testid="yp-mine-row" :data-code="e.code" :data-state="e.state">
             <YpItem :e="e" small />
@@ -106,6 +106,7 @@ async function remove(e: YpMineCard) {
 .grp { display: grid; gap: 10px; }
 .grp h3 { margin: 6px 2px 0; font-size: 15px; }
 .grp h3 small { color: var(--muted); font-weight: 400; }
+.grp > h3 { grid-column: 1 / -1; }
 .row { display: grid; gap: 0; background: var(--paper); border-radius: 12px; box-shadow: 0 2px 10px rgba(90, 40, 15, .07); overflow: hidden; }
 .row :deep(.ypi) { box-shadow: none; border-radius: 0; }
 .ops { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 14px 10px; border-top: 1px solid #f2e8da; }

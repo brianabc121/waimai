@@ -61,7 +61,7 @@ const initial = computed(() => Array.from(store.value.name.trim())[0] ?? '')
 /* the light words go on the template's own parts only: the platform's sheets
    and cart inside the page are drawn light and keep their own dark words */
 .nt { min-height: 100vh; background: var(--hm-bg); font-family: var(--hm-font); padding-bottom: calc(96px + var(--tabs, 0px)); }
-.nt-wrap { max-width: 1200px; margin: 0 auto; }
+.nt-wrap { max-width: calc(var(--hm-page-w) + 32px); margin: 0 auto; }
 .nt-main { min-width: 0; color: var(--hm-ink); color-scheme: dark; }
 .nt-head { display: flex; align-items: center; gap: 12px; padding: 16px 16px 8px; }
 .nt-back { flex: none; display: grid; place-items: center; width: 36px; height: 36px; margin-inline-start: -8px; color: var(--hm-ink); border-radius: 999px; }
@@ -81,4 +81,5 @@ const initial = computed(() => Array.from(store.value.name.trim())[0] ?? '')
   .nt-side { display: block; position: sticky; top: calc(12px + var(--hm-top, 0px)); align-self: start; margin-top: 16px; }
   .nt-bar { display: none; }
 }
+@media (min-width: 1600px) { .nt-wrap { grid-template-columns: minmax(0, 1fr) 400px; gap: 24px; } }
 </style>

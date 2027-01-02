@@ -5,7 +5,10 @@
 // card page (docs/SEEKER_CARD_DESIGN.md) and applies; the store reads it (the
 // applicant hears so), writes, sets an interview the applicant takes, and
 // hires them, which adds them on the staff page. The platform's two pages
-// for the channels open. On the way (third batch) "帮我写描述" writes the
+// for the channels open. Before applying, the customer asks one of the ready
+// questions (先问一句, docs/JOBS_RESEARCH_DESIGN.md): the store sees no card and
+// answers, and only then can they write; with a card the jobs come in the order
+// of what suits them, one is kept with ♡, new ones are told of. On the way (third batch) "帮我写描述" writes the
 // description from the form with the tests' stand-in model.
 // Usage: BASE_URL=http://localhost:8080 node e2e/jobs.cjs   (needs seed data and OTP_DEV_ECHO=true)
 const { chromium } = require('playwright')
@@ -39,6 +42,13 @@ async function login(p, user) {
   await p.fill('input[type=password]', 'demo1234')
   await p.click('button.primary')
   await p.waitForURL(u => !/\/login$/.test(u.pathname))
+}
+// a list of jobs at this width: no sideways scrolling, no pay or distance cut (docs/JOBS_PAGE_DESIGN.md §3)
+const fits = async (page, width) => {
+  const r = await page.evaluate(() => ({ wide: document.documentElement.scrollWidth - innerWidth,
+    cut: [...document.querySelectorAll('[data-testid=job-item]')].flatMap(e => [...e.querySelectorAll('.pay, .km')]).filter(e => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline').length,
+    out: [...document.querySelectorAll('[data-testid=job-item]')].filter(e => [...e.querySelectorAll('.pay, .km, .when')].some(x => x.getBoundingClientRect().right > e.getBoundingClientRect().right)).length }))
+  expect(r.wide <= 0 && !r.cut && !r.out, `the jobs fit at ${width}: ${JSON.stringify(r)}`)
 }
 const stamp = String(Date.now() % 100000).padStart(5, '0')
 const title = `周末服务员${stamp}`
@@ -111,20 +121,30 @@ if (first === 'pending') {
 }
 await shot(owner, 'jb-03-jobs')
 
-// ---- on a computer (docs/PLAZA_PC_DESIGN.md §10, §21): no left column, the
-// filters are buttons under the channels; the list on the left, the job on
-// the right; picking one changes the address, not the list; a shared link
-// opens the same two halves ----
+// ---- on a computer (docs/PLAZA_PC_DESIGN.md §10, §21; docs/JOBS_PAGE_DESIGN.md):
+// no left column, the industries stand in the row under the channels with the
+// filters after them; the list on the left, the job on the right; picking one
+// changes the address, not the list; a shared link opens the same two halves ----
 const pc = await open({ width: 1440, height: 900 }, HERE)
 await pc.goto(BASE + '/jobs')
 await pc.waitForSelector(`${tid('plaza-top')} ${tid('plaza-ch-jobs')}.on`)
 expect(await pc.locator('.pz-rail').count() === 0, 'no left column')
 expect(await pc.locator(`${tid('plaza-top')} ${tid('jobs-post')}`).count() === 1, '"发招聘" is in the top row')
-await pc.click(tid('jobs-f-ind'))
-await pc.waitForSelector(`${tid('jobs-f-ind-panel')} ${tid('jobs-inds')} [data-ind]`)
-expect(await pc.locator(`${tid('jobs-f-ind-panel')} ${tid('jobs-all-inds')}`).count() === 1, 'the industries open from their button, "全部行业" at the end')
-await pc.keyboard.press('Escape')
-await pc.waitForSelector(tid('jobs-f-ind-panel'), { state: 'detached' })
+const inds = pc.locator(`${tid('plaza-row2')} ${tid('jobs-inds')}`)
+await inds.locator('[data-ind=food]').waitFor()
+expect(await pc.locator(tid('jobs-f-cat')).count() === 0, 'no "岗位" before an industry is picked')
+await inds.locator('[data-ind=food]').click()
+await inds.locator('[data-ind=food].on').waitFor()
+await pc.waitForSelector(tid('jobs-f-cat'))
+// one that is not in the row: from "更多", and it then shows in the row
+await pc.click(tid('jobs-all-inds'))
+await pc.waitForSelector(tid('jobs-inds-sheet'))
+const lastInd = await pc.locator(`${tid('jobs-inds-sheet')} [data-ind]`).last().getAttribute('data-ind')
+await pc.click(`${tid('jobs-inds-sheet')} [data-ind=${lastInd}]`)
+await pc.waitForSelector(tid('jobs-inds-sheet'), { state: 'detached' })
+expect(await inds.locator(`[data-ind=${lastInd}].on`).isVisible(), 'the industry picked under "更多" shows in the row')
+await pc.click(`${tid('jobs-reset')}, ${tid('jobs-none-reset')}`)
+await inds.locator('.on:not([data-ind])').waitFor()
 // nothing found: one wide card that says so, not a narrow list and an empty right (2026-12-29)
 await pc.fill(tid('jobs-search'), `Nothing${Date.now() % 100000}`)
 await pc.press(tid('jobs-search'), 'Enter')
@@ -146,6 +166,15 @@ expect(await pc.locator(tid('jobs-list')).count() === 1, 'the list stays on the 
 expect(await pc.locator(`${tid('job-item')}.on`).getAttribute('data-id') === String(jobId), 'the one shown is marked')
 expect(await pc.locator(`${tid('job-body')} ${tid('job-apply')}`).isVisible(), '"投递" in the first screen')
 await shot(pc, 'jb-pc-01-split')
+// every width: nothing wider than the screen, the pay and the distance whole, "投递" without scrolling
+for (const [width, height] of [[2560, 1305], [1707, 860], [1280, 720], [1024, 768]]) {
+  await pc.setViewportSize({ width, height })
+  await pc.waitForTimeout(300)
+  await fits(pc, width)
+  const go = await pc.locator(`${tid('job-body')} ${tid('job-apply')}`).boundingBox()
+  expect(go && go.y + go.height < 400, `"投递" at the top of the job at ${width}: ${JSON.stringify(go)}`)
+}
+await pc.setViewportSize({ width: 1440, height: 900 })
 await pc.goBack()
 await pc.waitForURL(u => u.pathname === '/jobs')
 await pc.goto(BASE + `/jobs/${jobId}`)
@@ -173,6 +202,11 @@ await cust.fill(tid('jobs-search'), title)
 await cust.press(tid('jobs-search'), 'Enter')
 const item = cust.locator(`${tid('job-item')}[data-id="${jobId}"]`)
 await item.waitFor()
+for (const width of [360, 820, 390]) {
+  await cust.setViewportSize({ width, height: 844 })
+  await cust.waitForTimeout(300)
+  await fits(cust, width)
+}
 await shot(cust, 'jb-04-channel')
 await item.click()
 await cust.waitForSelector(tid('job-detail'))
@@ -180,6 +214,43 @@ expect((await cust.locator(tid('job-pay')).innerText()).includes('600'), 'the pa
 expect(await cust.locator(tid('job-promise')).isVisible(), 'the platform promise')
 await shot(cust, 'jb-05-job')
 step('the plaza\'s jobs card leads to the channel; the job is near, with its pay and the promise')
+
+// 先问一句 (docs/JOBS_RESEARCH_DESIGN.md §3): no card needed, each question once,
+// words of one's own only after an answer
+await cust.click(tid('job-ask-btn'))
+await cust.click(`${tid('job-ask-menu')}[data-q=open]`)
+await cust.waitForSelector(tid('job-ask-chat'))
+expect(await cust.isDisabled(`${tid('job-ask')}[data-q=open]`), 'asked once')
+await cust.click(`${tid('job-ask')}[data-q=live]`)
+await cust.waitForFunction(() => document.querySelector('[data-testid=job-ask][data-q=live]')?.disabled)
+await shot(cust, 'jb-05a-asked')
+await cust.click(tid('job-ask-btn')) // "看对话" now
+await cust.waitForSelector(`${tid('my-application')}[data-status=asking]`)
+const askId = Number(new URL(cust.url()).pathname.split('/').pop())
+expect(await cust.locator(`${tid('deal-msg')}[data-mine=true]`).count() === 2, 'the two questions')
+expect(!(await cust.locator(tid('deal-input')).count()), 'nothing to write before an answer')
+expect(await cust.locator(tid('app-ask')).count() === 1, 'one question left')
+await owner.goto(BASE + '/merchant/hiring?tab=apps')
+await owner.click('.ox-cat[data-status=asking]')
+await owner.click(`${tid('app-row')}[data-id="${askId}"]`)
+await owner.waitForSelector(`${tid('app-open')}[data-status=asking]`)
+await owner.waitForSelector(tid('app-only-asked'))
+expect(!(await owner.locator(`${tid('app-card')}, ${tid('app-interview')}, ${tid('app-hire')}, ${tid('app-ask-phone')}`).count()), 'no card, and nothing to decide')
+await owner.locator(tid('deal-msg'), { hasText: '还招人吗' }).waitFor()
+await shot(owner, 'jb-05b-asked-desk')
+await owner.fill(tid('deal-input'), '还招，不包住，离地铁站很近')
+await owner.click(tid('deal-send'))
+await owner.locator(`${tid('deal-msg')}[data-mine=true]`, { hasText: '还招' }).waitFor()
+await cust.reload()
+await cust.locator(tid('deal-msg'), { hasText: '离地铁站很近' }).waitFor()
+await cust.fill(tid('deal-input'), '好的，我想来试试')
+await cust.click(tid('deal-send'))
+await cust.locator(`${tid('deal-msg')}[data-mine=true]`, { hasText: '想来试试' }).waitFor()
+await shot(cust, 'jb-05c-answered')
+await owner.goto(BASE + '/merchant/hiring') // away from the conversation: open there, what comes in is read at once
+await cust.goto(BASE + `/jobs/${jobId}`)
+await cust.waitForSelector(tid('job-detail'))
+step('先问一句: two ready questions without a card; the store sees only who asks, answers, and then they write')
 
 // no card yet: three quick steps first (docs/SEEKER_CARD_DESIGN.md §6)
 await cust.click(tid('job-apply'))
@@ -247,9 +318,33 @@ await shot(cust, 'jb-06-apply')
 await cust.click(tid('apply-send'))
 await cust.waitForURL(u => /^\/me\/jobs\/\d+$/.test(u.pathname))
 const appId = Number(new URL(cust.url()).pathname.split('/').pop())
+expect(appId === askId, `applying goes on in the conversation of the questions: ${askId} ${appId}`)
 await cust.waitForSelector(`${tid('my-application')}[data-status=new]`)
 await cust.waitForSelector(`${tid('deal-event')}[data-event=applied]`)
 step(`the customer fills in a card and applies (#${appId}); the phone stays theirs`)
+
+// ---- with a card: what suits them first, ♡, 有新的告诉我 (docs/JOBS_RESEARCH_DESIGN.md §3) ----
+await cust.goto(BASE + '/jobs')
+await cust.waitForSelector('[data-sort=fit].on')
+expect((await cust.locator(tid('jobs-want')).innerText()).includes('服务员'), 'what they look for stands above the list')
+await cust.fill(tid('jobs-search'), title)
+await cust.press(tid('jobs-search'), 'Enter')
+await cust.locator(`${tid('jobs-group')}[data-miss="0"]`).waitFor()
+await item.waitFor()
+expect((await item.innerText()).includes('✓'), 'the marks say what of the card it matches')
+expect(!(await item.locator(tid('job-item-apply')).count()), 'sent already: no "投递" on the card')
+await item.locator(tid('job-fav')).click()
+await item.locator(`${tid('job-fav')}[aria-pressed=true]`).waitFor()
+await cust.click(tid('jobs-alerts'))
+await cust.waitForSelector(`${tid('jobs-alerts')}[aria-checked=true]`)
+await shot(cust, 'jb-06c-fit')
+await cust.goto(BASE + '/me/jobs')
+await cust.locator(`${tid('my-favs')} ${tid('job-item')}[data-id="${jobId}"]`).waitFor()
+await cust.goto(BASE + '/jobs')
+await cust.waitForSelector(`${tid('jobs-alerts')}[aria-checked=true]`)
+await cust.goto(BASE + `/me/jobs/${appId}`)
+await cust.waitForSelector(tid('my-application'))
+step('with a card the jobs that suit them come first; one kept with ♡ is in 我的求职; 有新的告诉我 stays on')
 
 // ---- the store reads it, writes, sets an interview ----
 await owner.goto(BASE + '/merchant/hiring?tab=apps')

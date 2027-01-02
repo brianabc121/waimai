@@ -100,9 +100,12 @@ type Inbox struct {
 	// waits outside the archive and the muted conversations.
 	Unread int `json:"unread"`
 	// ArchivedUnread is the number on the "archived" row.
-	ArchivedUnread int            `json:"archived_unread"`
-	Pins           int            `json:"pins"`
-	parts          map[string]int // the red number by kind
+	ArchivedUnread int `json:"archived_unread"`
+	Pins           int `json:"pins"`
+	// Strangers: who wrote and is no contact, on a line of their own and in
+	// no number above (strangers.go); nil for none, and on a store's page
+	Strangers *InboxStrangers `json:"strangers,omitempty"`
+	parts     map[string]int  // the red number by kind
 }
 
 // InboxScope narrows the inbox to a store's own page (§5.9, Q21): that store
@@ -157,7 +160,12 @@ func inboxPrefs(ctx context.Context, q Querier, customerID int64) (map[string]*i
 // CustomerInbox puts together everything the customer talks in. A scope
 // leaves out what does not belong to that store's own page.
 func (a *App) CustomerInbox(ctx context.Context, customerID int64, scope *InboxScope) (*Inbox, error) {
-	return a.inboxOf(ctx, customerID, scope, nil)
+	in, err := a.inboxOf(ctx, customerID, scope, nil)
+	if err != nil || scope != nil {
+		return in, err
+	}
+	in.Strangers, err = a.inboxStrangers(ctx, customerID)
+	return in, err
 }
 
 // InboxRowsOf is CustomerInbox with the rows of these conversations alone:
@@ -180,6 +188,11 @@ func (a *App) InboxRowsOf(ctx context.Context, customerID int64, scope *InboxSco
 		return nil, err
 	}
 	all.Rows = in.Rows
+	if scope == nil {
+		if all.Strangers, err = a.inboxStrangers(ctx, customerID); err != nil {
+			return nil, err
+		}
+	}
 	return all, nil
 }
 
@@ -416,8 +429,9 @@ func (a *App) inboxOnline(ctx context.Context, customerID int64, rows []*InboxRo
 				threads[r.Yp.ID] = append(threads[r.Yp.ID], r)
 			}
 		case InboxDM:
-			// blocked either way, neither sees when the other is here
-			if !r.DM.Blocked && !r.DM.blockedMe {
+			// blocked either way, neither sees when the other is here; nor
+			// does one whose chat the other has not taken (strangers.go)
+			if !r.DM.Blocked && !r.DM.blockedMe && !r.DM.waits {
 				threads[r.DM.ID] = append(threads[r.DM.ID], r)
 			}
 		case InboxJob:
@@ -603,7 +617,7 @@ func inboxCountSQL(scoped bool) string {
 			FROM deal_threads t WHERE t.kind IN ('listing', 'house') AND (t.customer_id=$1 OR t.seller_id=$1) AND ` + dealListed + ` ORDER BY t.last_at DESC LIMIT 200)
 		UNION ALL
 		(SELECT '` + InboxDM + `', t.id, t.last_at, ` + myUnread + `, NULL, false, false, 0, 0
-			FROM deal_threads t WHERE t.kind = 'member' AND (t.customer_id=$1 OR t.seller_id=$1) AND t.last_sender <> '' ORDER BY t.last_at DESC LIMIT 200)
+			FROM deal_threads t WHERE t.kind = 'member' AND (t.customer_id=$1 OR t.seller_id=$1) AND t.last_sender <> '' AND NOT ` + dmStranger + ` ORDER BY t.last_at DESC LIMIT 200)
 		UNION ALL
 		(SELECT '` + InboxOps + `', t.id, t.last_at, t.customer_unread, NULL, false, false, 0, 0
 			FROM deal_threads t WHERE t.kind = 'ops' AND t.customer_id=$1 AND t.last_sender <> '' ORDER BY t.last_at DESC LIMIT 200)
@@ -613,11 +627,11 @@ func inboxCountSQL(scoped bool) string {
 			WHERE t.kind = 'yp' AND (t.customer_id=$1 OR t.seller_id=$1) AND ` + ypAskListed + ` ORDER BY t.last_at DESC LIMIT 200)
 		UNION ALL
 		(SELECT CASE WHEN t.id IS NULL THEN '' ELSE '` + InboxJob + `' END, x.id, t.last_at, t.customer_unread,
-				CASE WHEN x.status IN ('rejected', 'withdrawn', 'closed') THEN t.last_at END, false, false, 0, 0
+				CASE WHEN x.status IN ('rejected', 'withdrawn', 'closed') OR x.status = 'asking' AND t.closes_at IS NOT NULL THEN t.last_at END, false, false, 0, 0
 			FROM hire_applications x LEFT JOIN deal_threads t ON t.application_id = x.id
 			WHERE x.customer_id=$1 ORDER BY coalesce(t.last_at, x.created_at) DESC LIMIT 200)
 		UNION ALL
-		(SELECT '` + InboxHiring + `', x.id, t.last_at, t.other_unread, CASE WHEN x.status IN ('rejected', 'withdrawn', 'closed') THEN t.last_at END, false, false, 0, 0
+		(SELECT '` + InboxHiring + `', x.id, t.last_at, t.other_unread, CASE WHEN x.status IN ('rejected', 'withdrawn', 'closed') OR x.status = 'asking' AND t.closes_at IS NOT NULL THEN t.last_at END, false, false, 0, 0
 			FROM hire_applications x JOIN deal_threads t ON t.application_id = x.id
 			WHERE x.poster_id=$1 AND ` + dealListed + ` ORDER BY t.last_at DESC LIMIT 200)
 		UNION ALL

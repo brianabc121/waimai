@@ -5,6 +5,7 @@ import (
 	"math"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -14,7 +15,8 @@ import (
 // card saying when it has a free time ("今天 15:30 有空") and what its
 // services start from ("₱300 起"). They are not in the delivery list unless
 // they deliver too; the licence rules of their country apply (§9 of
-// SERVICE_DESIGN).
+// SERVICE_DESIGN). The first few are shown under "全部" too, and the
+// marketplace's search finds them by their names and their services'.
 
 // MallServiceQuery is what the customer asks for.
 type MallServiceQuery struct {
@@ -24,9 +26,21 @@ type MallServiceQuery struct {
 	// Industry narrows to a kind (hair, nails, skin, massage, pet).
 	Industry string
 	Lang     string
+	// Q keeps the stores whose name, or a service guests book themselves,
+	// has these words, in any language.
+	Q string
+	// Limit is how many cards are wanted (0: all the list has).
+	Limit int
 	// Ads: a browser asks, at a spot: the places for ads are held (TG1,
 	// TG10)
 	Ads bool
+}
+
+// MallServiceList is the cards asked for, and how many stores the list has
+// when nothing limits it.
+type MallServiceList struct {
+	Stores []MallService `json:"stores"`
+	Total  int           `json:"total"`
 }
 
 // MallService is one store card of the list.
@@ -86,9 +100,12 @@ type freeAt struct {
 }
 
 // MallServices lists the stores that take bookings around a spot or in a city.
-func (a *App) MallServices(ctx context.Context, q MallServiceQuery) ([]MallService, error) {
+func (a *App) MallServices(ctx context.Context, q MallServiceQuery) (*MallServiceList, error) {
 	if q.Industry != "" && industryByKey(q.Industry) == nil {
 		return nil, ErrValidation("not a kind of service store")
+	}
+	if q.Limit < 0 {
+		return nil, ErrValidation("invalid limit")
 	}
 	where := ""
 	args := []any{q.Industry}
@@ -111,6 +128,14 @@ func (a *App) MallServices(ctx context.Context, q MallServiceQuery) ([]MallServi
 		args = append(args, q.CountryCode, q.City)
 		// the most reviewed first, as the list shows them (B28b-3)
 		order = `(SELECT count(*) FROM reviews r WHERE r.branch_id = b.id) DESC, b.id`
+	}
+	if strings.TrimSpace(q.Q) != "" {
+		ids, err := a.mallServiceSearch(ctx, where, order, args, q.Q)
+		if err != nil {
+			return nil, err
+		}
+		args = append(args, ids)
+		where += ` AND b.id = ANY($` + strconv.Itoa(len(args)) + `)`
 	}
 	// the store's score, under the platform's rules (rating.go)
 	rules, err := readRatingRules(ctx, a.DB)
@@ -171,7 +196,7 @@ func (a *App) MallServices(ctx context.Context, q MallServiceQuery) ([]MallServi
 	}
 	list := []*MallService{}
 	if len(ids) == 0 {
-		return []MallService{}, nil
+		return &MallServiceList{Stores: []MallService{}}, nil
 	}
 	brows, err := a.DB.Query(ctx, `SELECT `+branchCols+` FROM branches WHERE id = ANY($1) ORDER BY id`, ids)
 	if err != nil {
@@ -221,7 +246,7 @@ func (a *App) MallServices(ctx context.Context, q MallServiceQuery) ([]MallServi
 	if err != nil {
 		return nil, err
 	}
-	out := make([]MallService, 0, len(list))
+	out, total := make([]MallService, 0, len(list)), 0
 	for _, s := range list {
 		s.Visit = s.branch.SellsVisit()
 		if s.branch.SellsHome() {
@@ -233,6 +258,9 @@ func (a *App) MallServices(ctx context.Context, q MallServiceQuery) ([]MallServi
 		}
 		if !s.Visit && !s.Home {
 			continue // comes only to homes, and may not now
+		}
+		if total++; q.Limit > 0 && total > q.Limit {
+			continue // counted, not shown
 		}
 		i := len(out)
 		x := texts[s.branch.textsKey()]
@@ -254,9 +282,37 @@ func (a *App) MallServices(ctx context.Context, q MallServiceQuery) ([]MallServi
 		out = append(out, *s)
 	}
 	if q.Ads && q.At != nil && len(out) > 0 {
-		return a.tgServiceAds(ctx, out[0].branch.CountryCode, out)
+		if out, err = a.tgServiceAds(ctx, out[0].branch.CountryCode, out); err != nil {
+			return nil, err
+		}
 	}
-	return out, nil
+	return &MallServiceList{Stores: out, Total: total}, nil
+}
+
+// mallServiceSearch is which of the stores a list may have (where and order,
+// with their args) answer a search: by the store's name, or by a service
+// guests book themselves, as written or in any language it is translated
+// into. The stores are found first: each look is at theirs only, not at
+// every menu of the platform (as mallSearch).
+func (a *App) mallServiceSearch(ctx context.Context, where, order string, args []any, q string) ([]int64, error) {
+	var ids []int64
+	if err := a.DB.QueryRow(ctx, `SELECT coalesce(array_agg(s.id), '{}') FROM (SELECT b.id FROM branches b
+		WHERE b.deleted_at IS NULL AND b.mall_listed AND b.service_modes && ARRAY['visit', 'home']
+			AND ($1 = '' OR b.business_type = $1) AND `+where+`
+		ORDER BY `+order+` LIMIT `+strconv.Itoa(mallCandidateCap)+`) s`, args...).Scan(&ids); err != nil || len(ids) == 0 {
+		return []int64{}, err
+	}
+	hits := []int64{}
+	err := a.DB.QueryRow(ctx, `SELECT coalesce(array_agg(DISTINCT h.id), '{}') FROM (
+			SELECT b.id FROM branches b WHERE b.id = ANY($1) AND (b.name ILIKE $2 OR b.name_en ILIKE $2)
+			UNION ALL SELECT x.entity_id FROM content_translations x
+				WHERE x.entity='branch' AND x.field='name' AND x.entity_id = ANY($1) AND x.text ILIKE $2
+			UNION ALL SELECT i.branch_id FROM menu_items i WHERE i.branch_id = ANY($1) AND i.kind = 'service' AND i.published AND NOT i.archived
+				AND i.online_bookable AND (i.name ILIKE $2 OR i.name_en ILIKE $2)
+			UNION ALL SELECT i.branch_id FROM content_translations x JOIN menu_items i ON i.id = x.entity_id
+				WHERE x.entity='item' AND x.field='name' AND x.branch_id = ANY($1) AND x.text ILIKE $2
+					AND i.kind = 'service' AND i.published AND NOT i.archived AND i.online_bookable) h`, ids, like(q)).Scan(&hits)
+	return hits, err
 }
 
 // firstFree is a store's first free time for a service, today or tomorrow.

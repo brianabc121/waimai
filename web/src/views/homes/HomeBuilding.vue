@@ -9,9 +9,10 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { customer, loadCustomer, loginRoute } from '../../customer'
 import { t } from '../../i18n'
+import { onBack } from '../../kept'
 import { mapsKey } from '../../maps'
 import { wide } from '../../wide'
-import { favHouse, homesError, type HouseCard, type HouseDeal } from '../../homes'
+import { favHouse, homesError, homesFresh, houseMadeSince, type HouseCard, type HouseDeal } from '../../homes'
 import { houseBuilding, houseBuildingMore, kmText, mapError, rangeKind, rangeMonthly, rangeText, type HouseBuildingPage } from '../../homesMap'
 import MapCanvas from '../MapCanvas.vue'
 import PlazaPage from '../plaza/PlazaPage.vue'
@@ -34,6 +35,8 @@ async function load() {
 }
 onMounted(() => { void load(); void mapsKey().then(k => { key.value = k }) })
 watch(() => props.code, () => { b.value = null; void load() })
+// kept while one of its homes is looked at (App.vue): its tab stays, the hearts given there show
+onBack(() => { if (b.value) b.value.homes = homesFresh(b.value.homes) }, () => void load(), houseMadeSince)
 
 const tabs = computed(() => b.value ? (['rent', 'sale', 'biz'] as HouseDeal[]).filter(d => b.value![d] > 0 || b.value!.homes.some(h => h.deal === d)) : [])
 const homes = computed(() => b.value?.homes.filter(h => h.deal === tab.value) ?? [])
@@ -60,7 +63,7 @@ async function fav(h: HouseCard, on: boolean) {
 </script>
 
 <template>
-  <PlazaPage channel="homes" :title="b?.name ?? t('fy.b.title')" back="/homes">
+  <PlazaPage channel="homes" :title="b?.name ?? t('fy.b.title')" back="/homes" backed>
     <div v-if="error" class="banner bad" data-testid="building-error">{{ error }}</div>
     <div v-else-if="!b" class="muted">{{ t('loading') }}</div>
     <article v-else class="hb" :class="{ pc: wide }" data-testid="building-page" :data-code="b.code">

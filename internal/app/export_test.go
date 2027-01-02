@@ -1081,6 +1081,12 @@ func (a *App) HouseAlertRoundSettled(ctx context.Context, now time.Time, settle 
 	return a.houseAlertRound(ctx, now, settle)
 }
 
+// JobAlertRoundAt tells the cards with 有新的告诉我 on of new jobs as if it
+// were then (hire_alerts.go).
+func (a *App) JobAlertRoundAt(ctx context.Context, now time.Time) (int, error) {
+	return a.jobAlertRound(ctx, now, 0)
+}
+
 func HouseQuietAt(now time.Time, cc string, lat, lng float64) bool {
 	return houseQuietNow(now, cc, lat, lng)
 }
@@ -1275,4 +1281,14 @@ func (a *App) TryTipRule(ctx context.Context, branchID int64, key string) (bool,
 		}
 	}
 	return false, "", nil, ErrNotFound
+}
+
+// StrangerSweepAt is the worker's task of 陌生消息 as if it were then, and
+// CustomerZone the clock it goes by.
+func (a *App) StrangerSweepAt(ctx context.Context, now time.Time) (int, error) {
+	return a.strangerSweepAt(ctx, now)
+}
+
+func (a *App) CustomerZone(ctx context.Context, customerID int64) (*time.Location, error) {
+	return a.customerZone(ctx, customerID, map[int64]*time.Location{})
 }

@@ -38,7 +38,9 @@ export interface InboxRow {
   presence?: Presence // whether the other side is online, or when they were (docs/IM_UX_DESIGN.md §6.18)
   store?: ChatThread; face?: InboxFace; rider?: RiderChatCard; group?: MyGroup; deal?: DealRow; job?: MyApplication; hiring?: HiringConv; dm?: DMRow; yp?: YpChatRow; ops?: OpsChatRow; notice?: Message
 }
-export interface Inbox { rows: InboxRow[]; unread: number; archived_unread: number; pins: number }
+// 陌生消息 (docs/CONTACTS_DESIGN.md §6): how many wrote, how many of them are not read, two names and the latest
+export interface InboxStrangers { n: number; new: number; names: string[]; at: string }
+export interface Inbox { rows: InboxRow[]; unread: number; archived_unread: number; pins: number; strangers?: InboxStrangers }
 export interface InboxPrefIn { pin?: boolean; mute?: '8h' | '1w' | 'always' | 'off'; archive?: boolean; unread?: boolean; delete?: boolean }
 
 export { convId, convKey, fullKey, mergeInbox } from './im/inboxRows'
@@ -54,6 +56,9 @@ export const loadInboxRows = (keys: string[]) => get<Inbox>('/customer/inbox?' +
 export const setInboxPref = (r: InboxRow, body: InboxPrefIn) => put<Inbox>(`/customer/inbox/${r.kind}/${convId(r)}${site()}`, body)
 // 全部标为已读 (docs/READ_RECEIPT_DESIGN.md §9): the list in view, the archive or the rest
 export const readAllInbox = (archived: boolean) => post<Inbox>('/customer/inbox/read-all' + site(), { archived })
+
+// 全部不理会 of the 陌生消息
+export const leaveAllStrangers = () => post<{ n: number }>('/customer/strangers/ignore-all')
 
 export const INBOX_PIN_MAX = 3
 export type InboxFilter = 'all' | 'unread' | 'order' | 'group' | 'deal'
@@ -83,7 +88,7 @@ export function rowName(r: InboxRow): string {
     case 'deal': return r.deal?.other.name ?? ''
     case 'job': return r.job ? brandName(r.job.job.store.brand) : ''
     case 'hiring': return r.hiring?.name || t('ix.them')
-    case 'dm': return r.dm?.other.name ?? ''
+    case 'dm': return r.dm?.remark || r.dm?.other.name || ''
     case 'yp': return r.yp?.other.name ?? ''
     case 'ops': return r.ops?.other.name ?? ''
     case 'notices': return t('ix.notices')
@@ -236,4 +241,11 @@ extend({
   'ix.members': ['{n} 人', '{n} members'],
   'ix.deal': ['闲置', 'Second-hand'],
   'ix.muted': ['已免打扰', 'Muted'], 'ix.pinned': ['已置顶', 'Pinned'],
+  // the tabs over the lists, and 陌生消息 (docs/CONTACTS_DESIGN.md); what those lists say is in people.ts
+  'ix.t_chats': ['聊天', 'Chats'], 'ix.t_contacts': ['联系人', 'Contacts'], 'ix.t_groups': ['群聊', 'Groups'],
+  'ix.find_people': ['搜名字、备注', 'Search names'], 'ix.find_groups': ['搜群名', 'Search groups'],
+  'ix.strangers': ['陌生消息', 'Message requests'],
+  'ix.s_who': ['{names} 等 {n} 人', '{names} and others ({n})'],
+  'ix.s_all': ['全部不理会', 'Ignore all'],
+  'ix.s_all_q': ['{n} 条陌生消息都不理会？对方不会知道，以后也不会再提醒你。', 'Ignore all {n} requests? The senders are not told, and you are not reminded again.'],
 })

@@ -81,7 +81,7 @@ func (a *App) CustomerProfile(ctx context.Context, customerID int64) (*Profile, 
 			JOIN brands br ON br.id = f.brand_id AND br.status = 'active'
 			WHERE f.customer_id = c.id AND b.deleted_at IS NULL),
 		EXISTS (SELECT 1 FROM hire_posts j WHERE j.customer_id = c.id AND j.status <> 'deleted'),
-		(SELECT count(*) FROM hire_applications x WHERE x.poster_id = c.id AND x.status = 'new' AND x.created_at > coalesce(c.hire_seen_at, '-infinity')),
+		(SELECT count(*) FROM hire_applications x WHERE x.poster_id = c.id AND x.status IN ('new', 'asking') AND x.created_at > coalesce(c.hire_seen_at, '-infinity')),
 		EXISTS (SELECT 1 FROM store_members m JOIN branches b ON b.id = m.branch_id WHERE m.phone = c.phone AND m.status = 'active'
 			AND b.deleted_at IS NULL AND 'parcel' = ANY (b.service_modes) AND (m.source = 'parcel' OR EXISTS (SELECT 1 FROM parcels p WHERE p.member_id = m.id)))
 		FROM customers c WHERE id=$1`, customerID).Scan(&p.Phone, &p.Nickname, &p.AvatarAt, &p.Unread, &p.Favorites, &p.Hiring, &p.HiringNew,

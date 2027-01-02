@@ -5,6 +5,7 @@
 // first page does not carry them. The card of a visit in a conversation is
 // in homesNav.ts (the conversation page loads it).
 import { ApiError, del, get, newKey, post, put } from './api'
+import { freshen, reading, reads } from './visits'
 import { extend, intlTag, locale, t } from './i18n'
 import { HOUSE_RENT_KINDS, HOUSE_SALE_KINDS, homesError, houseMoney, type HouseCard, type HouseDeal } from './homes'
 import type { ViewingDo } from './homesNav'
@@ -62,7 +63,12 @@ const q = (o: Record<string, unknown>) => {
 
 // 求租求购
 export const houseWants = (plaza: number, deal = '', offset = 0, far = false) => get<HouseWantPage>(W + q({ plaza, deal, offset, far }))
-export const houseWant = (code: string) => get<HouseWant>(`${W}/${enc(code)}`)
+export const houseWant = (code: string) => reading(wantReads, code, get<HouseWant>(`${W}/${enc(code)}`))
+// what its page read of it, for the list kept meanwhile (HomesWanted.vue): answered now, or found and off it
+export const wantReads = reads<HouseWant>()
+export const wantsFresh = (list: HouseWant[], t: number) =>
+  freshen(list, wantReads, t, ['answered'], w => w.phase !== 'open' || !!w.status && w.status !== 'published')
+const made = <T>(r: T) => { wantReads.made(); return r }
 const answering = new Map<string, string>()
 export async function answerWant(code: string, home: string, body: string, bid = 0) {
   // one message however many times it is sent: the same words with the same
@@ -76,9 +82,12 @@ export async function answerWant(code: string, home: string, body: string, bid =
 }
 export const reportWant = (code: string, reason: string, note: string) => post(`${W}/${enc(code)}/report`, { reason, note })
 export const myWants = () => get<{ wants: HouseWant[] }>(`${C}/wants`).then(r => r.wants)
-export const createWant = (w: HouseWantIn) => post<HouseWant>(`${C}/wants`, w)
-export const editWant = (code: string, w: HouseWantIn) => put<HouseWant>(`${C}/wants/${enc(code)}`, w)
-export const wantPhase = (code: string, to: 'found' | 'renew' | 'delete') => post(`${C}/wants/${enc(code)}/phase`, { to })
+export const createWant = (w: HouseWantIn) => post<HouseWant>(`${C}/wants`, w).then(made)
+export const editWant = (code: string, w: HouseWantIn) => put<HouseWant>(`${C}/wants/${enc(code)}`, w).then(made)
+export const wantPhase = async (code: string, to: 'found' | 'renew' | 'delete') => {
+  await post(`${C}/wants/${enc(code)}/phase`, { to })
+  if (to === 'delete') wantReads.put(code, null)
+}
 export const wantFit = (code: string) => get<{ homes: HouseCard[] }>(`${C}/wants/${enc(code)}/fit`).then(r => r.homes)
 export const wantsForHome = (code: string, bid = 0) =>
   get<{ wants: HouseWant[] }>(bid ? `${store(bid)}/one/${enc(code)}/wants` : `${C}/${enc(code)}/wants`).then(r => r.wants)

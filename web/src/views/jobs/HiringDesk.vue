@@ -6,7 +6,7 @@
 // person.
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { t } from '../../i18n'
-import { REJECT_REASONS, type StoreApplication } from '../../hiring'
+import { REJECT_REASONS, appAbout, appName, type StoreApplication } from '../../hiring'
 import { statusName } from '../../jobs'
 import type { MeetSpot } from '../../market'
 import { hiringDeal, myHiringApp, myHiringAskPhone, myHiringHire, myHiringInterview, myHiringMeetSpots, myHiringReject, personHireError } from '../../personHire'
@@ -39,6 +39,7 @@ defineExpose({ load, error })
 
 const at = computed(() => hiringDeal(props.id))
 const card = computed(() => app.value?.card ?? null)
+const asking = computed(() => app.value?.status === 'asking') // they only asked: no card, and nothing to decide
 const ended = computed(() => ['hired', 'rejected', 'withdrawn', 'closed'].includes(app.value?.status ?? ''))
 // the applicant asked to meet first at a meeting point
 const wantsMeet = computed(() => app.value?.interview?.reply === 'meet')
@@ -94,25 +95,26 @@ async function hire() {
     <div v-if="!app" class="muted">{{ error ? '' : t('loading') }}</div>
     <template v-else>
       <div class="who" data-testid="hd-open" :data-status="app.status">
-        <div class="grow"><b class="nm">{{ card?.name || '—' }}</b>
-          <div class="small muted">{{ t('hr.a.applied_to', { title: app.job_title }) }} · <span class="st">{{ statusName(app.status) }}</span>
+        <div class="grow"><b class="nm">{{ appName(app) }}</b>
+          <div class="small muted">{{ appAbout(app) }} · <span class="st">{{ statusName(app.status) }}</span>
             <template v-if="app.reject_reason"> · {{ t('hr.a.reason', { reason: t('hr.rj.' + app.reject_reason) }) }}</template></div></div>
       </div>
-      <div v-if="!ended" class="acts">
+      <div v-if="!ended && !asking" class="acts">
         <button type="button" class="btn small" :disabled="busy" data-testid="hd-interview" @click="newInterview">📅 {{ t('hr.a.do_interview') }}</button>
         <button type="button" class="btn small" :disabled="busy" data-testid="hd-reject" @click="rj.open = true; rj.reason = ''">{{ t('hr.a.do_reject') }}</button>
         <button type="button" class="btn primary small" :disabled="busy" data-testid="hd-hire" @click="hiring = true">{{ t('hr.a.do_hire') }}</button>
       </div>
       <p v-if="wantsMeet && !ended" class="banner warn small" data-testid="hd-wants-meet">{{ t('dl.ev.interview_meet') }}</p>
-      <SeekerCardFace v-if="card" :card="card" short data-testid="hd-card" />
-      <dl class="kv">
+      <p v-if="asking" class="banner info small" data-testid="hd-only-asked">{{ t('hr.a.only_asked') }}</p>
+      <SeekerCardFace v-else-if="card" :card="card" short data-testid="hd-card" />
+      <dl v-if="!asking" class="kv">
         <template v-if="app.note"><dt>{{ t('hr.a.note') }}</dt><dd>{{ app.note }}</dd></template>
         <dt>{{ t('hr.a.phone') }}</dt>
         <dd><template v-if="app.phone"><a :href="'tel:' + app.phone" data-testid="hd-phone">{{ app.phone }}</a></template>
           <template v-else>{{ t('hr.a.no_phone') }} <button v-if="!ended" type="button" class="btn link small" :disabled="busy" data-testid="hd-ask-phone" @click="act(() => myHiringAskPhone(id))">{{ t('hr.a.ask_phone') }}</button></template></dd>
         <template v-if="app.permit === 'have' && app.permit_ok"><dt></dt><dd class="small okc">✓ {{ t('hr.a.permit_ok') }}</dd></template>
       </dl>
-      <DealChat v-if="app.deal" :deal="app.deal" side="store" person :at="at" :typing-key="`hiring:${app.id}`" :title="card?.name" @changed="load" />
+      <DealChat v-if="app.deal" :deal="app.deal" side="store" person :at="at" :typing-key="`hiring:${app.id}`" :title="appName(app)" @changed="load" />
     </template>
 
     <div v-if="iv.open" class="sheet-mask hdm" @click.self="iv.open = false">

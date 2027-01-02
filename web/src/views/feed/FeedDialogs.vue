@@ -2,7 +2,7 @@
 // The sheets over the pages of posts (docs/FEED_PLAZA_DESIGN.md §6.2, §8):
 // writing a comment (with the gate the first time and the reminder before
 // something unkind), reporting, a picture or a video full screen, a note.
-import { computed, nextTick, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onActivated, onDeactivated, reactive, ref, watch } from 'vue'
 import { ApiError } from '../../api'
 import { pick, t } from '../../i18n'
 import { blockPerson, plazaError, reportPerson } from '../../plaza'
@@ -13,12 +13,19 @@ import { named, sent, talkOf } from '../../video/talk'
 import VideoPlayer from '../../video/VideoPlayer.vue'
 import { blocked, fresh, fx, gateOr, note } from './feed'
 
+// a list kept out of sight (App.vue) leaves the sheets to the page on the
+// screen, or what is written over a video there would be sent twice
+const here = ref(true)
+onActivated(() => { here.value = true })
+onDeactivated(() => { here.value = false })
+
 // ---- a comment ----
 const body = ref(''), error = ref(''), busy = ref(false)
 const box = ref<HTMLTextAreaElement | null>(null)
 const gate = reactive({ age: false, rules: false, nickname: '', age_min: 16, error: '' })
 const kind = ref(false)
 watch(() => fx.write, async w => {
+  if (!here.value) return
   body.value = w?.text ?? ''; error.value = w?.error ? plazaError(w.error) : ''; only.value = false
   if (w) { await nextTick(); box.value?.focus() }
   // written over the video, where something was asked first: here it can be answered
@@ -146,6 +153,7 @@ function keys(e: KeyboardEvent) {
 </script>
 
 <template>
+  <template v-if="here">
   <!-- writing a comment -->
   <div v-if="fx.write" class="sheet-mask fdlg" @click.self="fx.write = null">
     <form class="sheet" data-testid="comment-sheet" @submit.prevent="sendComment()">
@@ -227,6 +235,7 @@ function keys(e: KeyboardEvent) {
   </div>
 
   <div v-if="fx.note" class="fd-note" role="status" data-testid="feed-note">{{ fx.note }}</div>
+  </template>
 </template>
 
 <style scoped>

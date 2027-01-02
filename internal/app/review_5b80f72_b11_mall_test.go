@@ -42,7 +42,7 @@ func TestReviewB11ServicesByCity(t *testing.T) {
 	for _, q := range []app.MallServiceQuery{{City: city, Lang: "zh"}, {CountryCode: "ph", City: city, Lang: "zh"}} {
 		list, err := testApp.MallServices(ctx, q)
 		noErr(t, err)
-		if len(list) != 1 || list[0].Slug != s.slug {
+		if len(list.Stores) != 1 || list.Stores[0].Slug != s.slug {
 			t.Fatalf("%+v: %+v", q, list)
 		}
 	}

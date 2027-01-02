@@ -91,4 +91,6 @@ h1 small { font-size: 14px; color: var(--muted); font-weight: 500; }
 .pager a { color: var(--red, #9b1c1c); font-weight: 600; }
 .others h2 { font-size: 15px; margin: 8px 0; color: #3b2416; }
 .empty { text-align: center; color: var(--muted); padding: 28px 12px; }
+@media (min-width: 1280px) { .jlist { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; } }
+@media (min-width: 1600px) { .jlist { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 </style>

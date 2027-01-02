@@ -14,7 +14,7 @@
 // Times and votes are moved in the database, so it needs DATABASE_URL and psql.
 // Usage: BASE_URL=http://localhost:8080 DATABASE_URL=... node e2e/homes-more.cjs   (needs seed data and OTP_DEV_ECHO=true)
 const { chromium } = require('playwright')
-const { patientReads } = require('./lib.cjs')
+const { backKept, patientReads } = require('./lib.cjs')
 const { mkdirSync } = require('node:fs')
 const { execFileSync } = require('node:child_process')
 
@@ -326,6 +326,13 @@ await pc.goto(BASE + `/homes/wanted/${want}`)
 await pc.waitForSelector(tid('want-page'))
 await shot(pc, 'homes-more-10-pc-want')
 step('on a computer 求租求购 has 我的求租求购 beside it')
+// 返回 over its page (docs/POST_PAGE_DESIGN.md §10)
+await pc.goto(BASE + '/homes/wanted')
+await pc.click(`${tid('wants-deal')}[data-deal=rent]`)
+await backKept(pc, { card: pc.locator(`${tid('want-card')}[data-code="${want}"]`), over: 'want-page', shot: () => shot(pc, 'homes-more-11-pc-back') })
+expect(await pc.locator(`${tid('wants-deal')}[data-deal=rent].on`).count() === 1, '只看求租 is still on')
+await backKept(pc, { card: pc.locator(`${tid('want-card')}[data-code="${want}"]`), over: 'want-page', home: '/homes/wanted' })
+step('返回 over a 求租 on a computer leads back to the list as it was; opened by a link, to 求租求购')
 
 expect(!errors.length, 'no errors in the pages:\n' + errors.join('\n'))
 await browser.close()

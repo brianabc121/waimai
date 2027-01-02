@@ -1,4 +1,46 @@
 {
+ "sys.jobs.ask.open": {
+  "zh": "还招人吗？",
+  "en": "Are you still hiring?",
+  "zh-Hant": "還招人嗎？",
+  "th": "ยังรับคนอยู่ไหม",
+  "vi": "Bên mình còn tuyển không?",
+  "fr": "Vous recrutez toujours ?",
+  "ar": "هل ما زلتم توظفون؟",
+  "es": "¿Siguen contratando?",
+  "ru": "Вы ещё набираете?",
+  "ja": "まだ募集していますか？",
+  "my": "လူခေါ်နေသေးလား။",
+  "km": "នៅជ្រើសរើសមនុស្សទៀតទេ?"
+ },
+ "sys.jobs.ask.start": {
+  "zh": "哪天能开始？",
+  "en": "When could I start?",
+  "zh-Hant": "哪天可以開始？",
+  "th": "เริ่มงานได้วันไหน",
+  "vi": "Khi nào có thể bắt đầu?",
+  "fr": "Quand puis-je commencer ?",
+  "ar": "متى يمكنني أن أبدأ؟",
+  "es": "¿Cuándo podría empezar?",
+  "ru": "Когда можно начать?",
+  "ja": "いつから働けますか？",
+  "my": "ဘယ်နေ့ စလို့ရမလဲ။",
+  "km": "អាចចាប់ផ្តើមថ្ងៃណា?"
+ },
+ "sys.jobs.ask.live": {
+  "zh": "包住吗？",
+  "en": "Is housing included?",
+  "zh-Hant": "包住嗎？",
+  "th": "มีที่พักให้ไหม",
+  "vi": "Có bao chỗ ở không?",
+  "fr": "Le logement est-il fourni ?",
+  "ar": "هل السكن مشمول؟",
+  "es": "¿Incluye alojamiento?",
+  "ru": "Жильё предоставляется?",
+  "ja": "住まいは付いていますか？",
+  "my": "နေစရာ ပေးသလား။",
+  "km": "មានកន្លែងស្នាក់នៅឲ្យទេ?"
+ },
  "sys.sms.order": {
   "zh": "【{store}】{no} {status}。",
   "en": "[{store}] {no}: {status}.",
@@ -839,6 +881,34 @@
   "my": "အဖွဲ့ဝင်တစ်ဦးက သီးသန့်မက်ဆေ့ချ် ပို့ထားသည်",
   "km": "សមាជិកក្រុមម្នាក់បានផ្ញើសារឯកជនមកអ្នក"
  },
+ "sys.push.dm.stranger1": {
+  "zh": "有人想和你聊",
+  "en": "Someone wants to chat with you",
+  "zh-Hant": "有人想和你聊",
+  "th": "มีคนอยากคุยกับคุณ",
+  "vi": "Có người muốn trò chuyện với bạn",
+  "fr": "Quelqu’un souhaite discuter avec vous",
+  "ar": "هناك من يريد الدردشة معك",
+  "es": "Alguien quiere chatear contigo",
+  "ru": "С вами хотят пообщаться",
+  "ja": "あなたとチャットしたい人がいます",
+  "my": "တစ်ယောက်က သင်နှင့် စကားပြောချင်နေသည်",
+  "km": "មានម្នាក់ចង់ជជែកជាមួយអ្នក"
+ },
+ "sys.push.dm.strangers": {
+  "zh": "有 {n} 个人想和你聊",
+  "en": "{n} people want to chat with you",
+  "zh-Hant": "有 {n} 個人想和你聊",
+  "th": "มี {n} คนอยากคุยกับคุณ",
+  "vi": "Có {n} người muốn trò chuyện với bạn",
+  "fr": "{n} personnes souhaitent discuter avec vous",
+  "ar": "عدد من يريدون الدردشة معك: {n}",
+  "es": "{n} personas quieren chatear contigo",
+  "ru": "Хотят пообщаться с вами: {n}",
+  "ja": "{n}人があなたとチャットしたいと思っています",
+  "my": "လူ {n} ယောက်က သင်နှင့် စကားပြောချင်နေသည်",
+  "km": "មានមនុស្ស {n} នាក់ចង់ជជែកជាមួយអ្នក"
+ },
  "sys.push.ops.wrote": {
   "zh": "河马平台的运营号给你发了消息",
   "en": "An account run by the Hippo platform sent you a message",
@@ -922,6 +992,20 @@
   "ja": "応募者からメッセージがあります",
   "my": "အလုပ်လျှောက်သူက မက်ဆေ့ချ် ပို့ထားသည်",
   "km": "បេក្ខជនបានផ្ញើសារមកអ្នក"
+ },
+ "sys.push.jobs.fit": {
+  "zh": "有新职位适合你",
+  "en": "New jobs that suit you",
+  "zh-Hant": "有新職位適合你",
+  "th": "มีงานใหม่ที่เหมาะกับคุณ",
+  "vi": "Có việc mới hợp với bạn",
+  "fr": "De nouvelles offres pour vous",
+  "ar": "وظائف جديدة تناسبك",
+  "es": "Hay empleos nuevos para ti",
+  "ru": "Есть новые вакансии для вас",
+  "ja": "あなたに合う新しい求人があります",
+  "my": "သင်နှင့် ကိုက်ညီသော အလုပ်သစ်များ ရှိသည်",
+  "km": "មានការងារថ្មីដែលសមនឹងអ្នក"
  },
  "sys.push.jobs.new_application": {
   "zh": "有新的应聘",

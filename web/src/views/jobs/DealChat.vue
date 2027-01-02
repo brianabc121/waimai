@@ -57,6 +57,7 @@ const props = defineProps<{
   // reason its page says; errorOf, its own words for what the server refuses
   locked?: boolean; errorOf?: (e: unknown) => string
   title?: string // who a video goes to, for the pill on other pages
+  asking?: boolean // a stranger's, not taken yet: the page has the buttons to block or take them
 }>()
 const emit = defineEmits<{ changed: []; interview: [reply: 'ok' | 'change' | 'meet', note: string]; phone: []; meet: [id: number, ok: boolean]
   // a home's visit (docs/HOMES_DESIGN.md FY35): the page answers it as its
@@ -195,7 +196,9 @@ const me = computed(() => props.deal.me ?? (props.side === 'store' ? 'other' : '
 const plain = (m: DealMessage) => m.sender !== 'system' && !m.removed && !m.recalled && (m.kind === 'text' || m.kind === 'photo' || m.kind === 'video')
 const actsOn = (m: DealMessage) => writable.value && plain(m)
 const recallable = (m: DealMessage) => plain(m) && m.mine && Date.now() - Date.parse(m.at) < RECALL_MS
-const copyOf = (m: DealMessage) => plain(m) && m.kind === 'text' ? m.body : ''
+// one of the ready questions about a job (先问一句) is said in the reader's language
+const wordsOf = (m: DealMessage) => typeof m.data?.ask === 'string' ? t('jb.q.' + m.data.ask) : m.body
+const copyOf = (m: DealMessage) => plain(m) && m.kind === 'text' ? wordsOf(m) : ''
 const input = ref<HTMLTextAreaElement | null>(null)
 const unsent = useUnsent(), unsentWords = unsent.words
 const acts = useMsgActions<DealMessage>({
@@ -233,7 +236,7 @@ watch(() => msgMenu.value?.m, async m => {
   try { const r = await dealReceipt(props.at, m.id); if (msgMenu.value?.m === m) menuNote.value = receiptLine(r) }
   catch { if (msgMenu.value?.m === m) menuNote.value = '' }
 })
-const quoteOf = (m: DealMessage): DealQuote => ({ id: m.id, sender: m.sender, kind: m.kind, text: m.body })
+const quoteOf = (m: DealMessage): DealQuote => ({ id: m.id, sender: m.sender, kind: m.kind, text: wordsOf(m) })
 const quoteName = (q: DealQuote) => q.sender === me.value ? t('ix.me') : props.side === 'customer' && props.storeName ? props.storeName : t('ix.them')
 const quoteLine = (q: DealQuote) => quoteText(q.kind, q.text ?? '', q.recalled)
 const myEmoji = (m: DealMessage) => m.reacts?.find(r => r.w === me.value)?.e ?? ''
@@ -258,7 +261,7 @@ function key(e: KeyboardEvent) {
       <span class="dtools">
         <button v-if="findIn" type="button" class="btn link small" data-testid="chat-find" :aria-label="t('ix.find_in')" :title="t('ix.find_in')" @click="searching = !searching">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg></button>
-        <button type="button" class="btn link small" data-testid="deal-block" @click="block">{{ deal.blocked ? t('dl.unblock') : t('dl.block') }}</button>
+        <button v-if="!asking" type="button" class="btn link small" data-testid="deal-block" @click="block">{{ deal.blocked ? t('dl.unblock') : t('dl.block') }}</button>
       </span>
     </div>
     <ConvFindBar v-if="searching && findIn" :kind="findIn.kind" :id="findIn.id" @go="locate" @close="searching = false" />
@@ -383,7 +386,7 @@ function key(e: KeyboardEvent) {
                 :blur="m.blur" testid="deal-video" @gone="gone.add(m.id)" />
               <span v-else class="muted" data-testid="deal-video-gone">{{ t('cv.gone') }}</span>
             </template>
-            <template v-else><QuoteBlock v-if="m.reply" :name="quoteName(m.reply)" :text="quoteLine(m.reply)" :mine="m.mine" @go="m.reply && goQuote(m.reply)" />{{ m.body }}</template>
+            <template v-else><QuoteBlock v-if="m.reply" :name="quoteName(m.reply)" :text="quoteLine(m.reply)" :mine="m.mine" @go="m.reply && goQuote(m.reply)" />{{ wordsOf(m) }}</template>
             <small v-if="m.by || (!m.mine && m.sender !== 'system' && !m.removed)" class="meta">
               <template v-if="m.by">{{ m.by }}</template>
               <button v-if="!m.mine && m.sender !== 'system' && !m.removed" type="button" class="rep" data-testid="deal-report" @click="reporting = m.id">{{ t('dl.report') }}</button>

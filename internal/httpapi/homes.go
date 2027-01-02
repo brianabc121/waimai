@@ -84,22 +84,29 @@ func (s *Server) houseQuery(c *gin.Context) app.HouseQuery {
 			q.Beds = append(q.Beds, n)
 		}
 	}
-	if b := strings.Split(c.Query("box"), ","); len(b) == 4 {
-		var box [4]float64
-		ok := true
-		for i, x := range b {
-			v, err := strconv.ParseFloat(strings.TrimSpace(x), 64)
-			ok = ok && err == nil
-			box[i] = v
-		}
-		if ok {
-			q.Box = &box
-		}
-	}
+	q.Box = boxQuery(c)
 	if f := queryInt(c, "from"); f == 1 || f == 2 {
 		q.From = int(f)
 	}
 	return q
+}
+
+// boxQuery is the part of a map asked for (box=south,west,north,east), nil
+// when it is not one.
+func boxQuery(c *gin.Context) *[4]float64 {
+	b := strings.Split(c.Query("box"), ",")
+	if len(b) != 4 {
+		return nil
+	}
+	var box [4]float64
+	for i, x := range b {
+		v, err := strconv.ParseFloat(strings.TrimSpace(x), 64)
+		if err != nil {
+			return nil
+		}
+		box[i] = v
+	}
+	return &box
 }
 
 func (s *Server) homePage(c *gin.Context) {

@@ -224,4 +224,10 @@ const filterCount = computed(() => FILTERS.filter(f => on.value[f]).length)
 .why-list p { margin: 2px 0 0; }
 .rl { padding: 3px 0; }
 .sub { display: block; margin-top: 12px; }
+/* two offers in a row where the page is wide (docs/PAGE_WIDTH.md) */
+@media (min-width: 1280px) {
+  :deep(.mp-body) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  :deep(.mp-body > :not(.offer)) { grid-column: 1 / -1; }
+  .offer { align-content: start; }
+}
 </style>

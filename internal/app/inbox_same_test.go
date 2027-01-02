@@ -100,6 +100,8 @@ func inboxShaken(t *testing.T, who int64, kinds ...string) {
 			FROM chat_groups g WHERE g.id = m.group_id AND m.customer_id=$1`,
 		`UPDATE deal_threads SET customer_unread = floor(random()*3), other_unread = floor(random()*3), last_at = ` + lately + `,
 			closes_at = CASE WHEN ` + often + ` THEN now() + (random() - 0.7) * interval '60 days' END WHERE customer_id=$1 OR seller_id=$1`,
+		// some of the private chats others began are strangers', some taken, some let be (strangers.go)
+		`UPDATE deal_threads SET other_accepted_at = CASE WHEN ` + often + ` THEN now() END, other_ignored_at = CASE WHEN random() < 0.2 THEN now() END WHERE kind = 'member' AND seller_id=$1`,
 		`UPDATE hire_applications SET status = (ARRAY['new', 'talking', 'hired', 'rejected', 'withdrawn', 'closed'])[1+floor(random()*6)] WHERE customer_id=$1 OR poster_id=$1`,
 		`UPDATE customer_messages SET read_at = CASE WHEN ` + often + ` THEN now() END WHERE customer_id=$1`,
 		`INSERT INTO inbox_prefs (customer_id, kind, conv_id)
@@ -269,6 +271,7 @@ func TestCustomerHintsNamed(t *testing.T) {
 	told()
 
 	dm := dmStart(t, ann, bob)
+	dmStart(t, bob, ann) // he looked her up too: no stranger's (strangers.go)
 	told()
 	noErr(t, dmSay(ann, dm, "在吗"))
 	check("a private message", bob, fmt.Sprintf("dm:%d", dm))

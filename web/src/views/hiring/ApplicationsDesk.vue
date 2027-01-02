@@ -7,7 +7,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { t } from '../../i18n'
 import { useLive } from '../../live'
-import { APP_TABS, REJECT_REASONS, askPhone, hireError, markApp, readAllApps, rejectApp, setInterview, storeApp, storeApps, storeDeal, type StoreApplication, type StoreJob } from '../../hiring'
+import { REJECT_REASONS, appAbout, appName, appTabs, askPhone, hireError, markApp, readAllApps, rejectApp, setInterview, storeApp, storeApps, storeDeal, type StoreApplication, type StoreJob } from '../../hiring'
 import { readDeal } from '../../jobs'
 import { when } from '../../im/receipt'
 import { catName, dayAgo, langName, statusName } from '../../jobs'
@@ -94,6 +94,7 @@ let noteTimer = 0
 watch(note, s => { clearTimeout(noteTimer); if (s) noteTimer = window.setTimeout(() => { note.value = '' }, 6000) })
 onBeforeUnmount(() => clearTimeout(noteTimer))
 const card = computed(() => open.value?.card ?? null)
+const asking = computed(() => open.value?.status === 'asking') // they only asked: no card, and nothing to decide
 const ended = computed(() => ['hired', 'rejected', 'withdrawn', 'closed'].includes(open.value?.status ?? ''))
 
 // act answers whether the step itself went through: a reading after it that
@@ -132,7 +133,7 @@ function hired() { hiring.value = false; void load(); emit('changed') }
   <div class="desk" data-testid="apps-desk">
     <aside class="ox-rail">
       <div class="ox-rail-list">
-        <button v-for="s in APP_TABS" :key="s" type="button" class="ox-cat" :class="{ on: tab === s }" :data-status="s" @click="tab = s">
+        <button v-for="s in appTabs(counts, tab)" :key="s" type="button" class="ox-cat" :class="{ on: tab === s }" :data-status="s" @click="tab = s">
           <span class="nm">{{ t('hr.a.' + s) }}</span><span class="n" :data-count="s">{{ counts[s] ?? 0 }}</span></button>
       </div>
       <label class="jobsel"><select v-model.number="job" data-testid="apps-job"><option :value="0">{{ t('hr.a.all_jobs') }}</option>
@@ -146,12 +147,12 @@ function hired() { hiring.value = false; void load(); emit('changed') }
       <div v-if="list && !list.length" class="ox-empty" data-testid="apps-none">{{ t('hr.a.none') }}</div>
       <button v-for="a in list ?? []" :key="a.id" type="button" class="arow" :class="{ on: openId === a.id }" data-testid="app-row" :data-id="a.id" :data-marked="a.marked ? 1 : null"
         @click="openId = a.id" @contextmenu.prevent="openRowMenu($event, a)">
-        <span class="ava">{{ (a.card?.name ?? '?').slice(0, 1) }}<i v-if="a.presence?.online" class="ix-on" data-testid="app-row-online" aria-hidden="true"></i></span>
+        <span class="ava">{{ appName(a).slice(0, 1) }}<i v-if="a.presence?.online" class="ix-on" data-testid="app-row-online" aria-hidden="true"></i></span>
         <span class="grow">
-          <span class="l1"><b>{{ a.card?.name || '—' }}</b><i v-if="a.status === 'new'" class="newm">{{ t('hr.a.new_mark') }}</i>
+          <span class="l1"><b>{{ appName(a) }}</b><i v-if="a.status === 'new'" class="newm">{{ t('hr.a.new_mark') }}</i>
             <i v-if="a.unread" class="num">{{ a.unread }}</i><i v-else-if="a.marked" class="num dot" :title="markTitle(a)" data-testid="app-row-marked"></i><small class="muted">{{ dayAgo(a.last_at ?? a.at) }}</small></span>
-          <small>{{ t('hr.a.applied_to', { title: a.job_title }) }}</small>
-          <small v-if="a.card" class="muted">{{ a.card.wants.map(catName).join('、') }}<template v-if="a.card.kinds.length"> · {{ a.card.kinds.map(k => t('jb.kind.' + k)).join('/') }}</template></small>
+          <small>{{ appAbout(a) }}</small>
+          <small v-if="a.card?.wants.length" class="muted">{{ a.card.wants.map(catName).join('、') }}<template v-if="a.card.kinds.length"> · {{ a.card.kinds.map(k => t('jb.kind.' + k)).join('/') }}</template></small>
           <small v-if="a.card?.langs.length" class="muted">{{ a.card.langs.map(l => langName(l.code)).join(' · ') }}</small>
         </span>
       </button>
@@ -169,11 +170,11 @@ function hired() { hiring.value = false; void load(); emit('changed') }
       <template v-else>
         <div class="who" data-testid="app-open" :data-status="open.status">
           <!-- the picture is on the card below -->
-          <span v-if="!card" class="ava big">?</span>
-          <div class="grow"><b class="nm">{{ card?.name }}</b>
-            <div class="small muted">{{ t('hr.a.applied_to', { title: open.job_title }) }} · <span class="ox-pill plain info">{{ statusName(open.status) }}</span>
+          <span v-if="!card || asking" class="ava big">{{ asking ? appName(open).slice(0, 1) : '?' }}</span>
+          <div class="grow"><b class="nm">{{ appName(open) }}</b>
+            <div class="small muted">{{ appAbout(open) }} · <span class="ox-pill plain info">{{ statusName(open.status) }}</span>
               <span v-if="open.reject_reason" class="small"> {{ t('hr.a.reason', { reason: t('hr.rj.' + open.reject_reason) }) }}</span></div></div>
-          <div v-if="!ended" class="acts">
+          <div v-if="!ended && !asking" class="acts">
             <button type="button" class="btn small" :disabled="busy" data-testid="app-interview" @click="newInterview">📅 {{ t('hr.a.do_interview') }}</button>
             <button type="button" class="btn small" :disabled="busy" data-testid="app-reject" @click="rj.open = true; rj.reason = ''">{{ t('hr.a.do_reject') }}</button>
             <button type="button" class="btn primary small" :disabled="busy" data-testid="app-hire" @click="hiring = true">{{ t('hr.a.do_hire') }}</button>
@@ -181,15 +182,16 @@ function hired() { hiring.value = false; void load(); emit('changed') }
           <span v-else-if="open.hired_user_id" class="ox-tag gold">{{ t('hr.a.hired_staff') }}</span>
         </div>
         <!-- the card as the applicant sent it, as they saw it (docs/SEEKER_CARD_DESIGN.md §7) -->
-        <SeekerCardFace v-if="card" :card="card" class="appface" data-testid="app-card" />
-        <dl class="ox-kv cardkv">
+        <p v-if="asking" class="banner info small" data-testid="app-only-asked">{{ t('hr.a.only_asked') }}</p>
+        <SeekerCardFace v-else-if="card" :card="card" class="appface" data-testid="app-card" />
+        <dl v-if="!asking" class="ox-kv cardkv">
           <template v-if="open.note"><dt>{{ t('hr.a.note') }}</dt><dd>{{ open.note }}</dd></template>
           <dt>{{ t('hr.a.phone') }}</dt>
           <dd><template v-if="open.phone"><a :href="'tel:' + open.phone" data-testid="app-phone">{{ open.phone }}</a></template>
             <template v-else>{{ t('hr.a.no_phone') }} <button v-if="!ended" type="button" class="btn link small" :disabled="busy" data-testid="app-ask-phone" @click="act(() => askPhone(bid, open!.id))">{{ t('hr.a.ask_phone') }}</button></template></dd>
           <template v-if="open.permit === 'have' && open.permit_ok"><dt></dt><dd class="small okc">✓ {{ t('hr.a.permit_ok') }}</dd></template>
         </dl>
-        <DealChat v-if="open.deal" :deal="open.deal" side="store" :at="at" :typing-key="`job:${open.id}`" :title="open.card?.name" @changed="load" />
+        <DealChat v-if="open.deal" :deal="open.deal" side="store" :at="at" :typing-key="`job:${open.id}`" :title="appName(open)" @changed="load" />
       </template>
     </section>
 

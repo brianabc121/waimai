@@ -82,7 +82,7 @@ function search() {
 .gl-cover { position: relative; max-height: 46vh; overflow: hidden; background: var(--hm-line); min-height: 96px; }
 .gl-cover > :deep(.hm-img) { display: block; width: 100%; max-height: 46vh; }
 .gl-cover::after { content: ''; position: absolute; inset: auto 0 0; height: 40%; background: linear-gradient(transparent, var(--hm-bg)); pointer-events: none; }
-.gl-tools { position: absolute; inset: 0 0 auto; z-index: 2; display: flex; align-items: center; gap: 10px; padding: 14px max(14px, calc((100% - 1152px) / 2)); }
+.gl-tools { position: absolute; inset: 0 0 auto; z-index: 2; display: flex; align-items: center; gap: 10px; padding: 14px max(14px, calc((100% - var(--hm-page-w)) / 2)); }
 .gl-grow { flex: 1; }
 .gl-round { flex: none; width: 44px; height: 44px; border-radius: 999px; border: 0; display: grid; place-items: center; background: var(--hm-surface); color: var(--hm-ink); box-shadow: 0 2px 10px rgba(0, 0, 0, .14); cursor: pointer; padding: 0; }
 .gl-round.on { color: var(--hm-brand); }

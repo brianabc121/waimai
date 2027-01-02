@@ -168,6 +168,9 @@ var workerTasks = []struct {
 	// 关注: new followers told in one notice, the new posts of "特别关注"
 	// pushed (docs/FOLLOW_DESIGN.md §12)
 	{"follow_sweep", followSweepInterval},
+	// 陌生消息: who has strangers waiting told once a day, old ones let be
+	// (docs/CONTACTS_DESIGN.md §6)
+	{"stranger_sweep", followSweepInterval},
 	// the platform's accounts' batches, item by item (docs/OPS_API_DESIGN.md YY34, YY40)
 	{"ops_jobs", workerTick},
 	// the platform's accounts reported or blocked too much, paused (docs/OPS_API_DESIGN.md YY24)
@@ -526,6 +529,8 @@ func (w *Worker) tickSlow(ctx context.Context) {
 	}
 	if time.Since(w.lastFollows) > followSweepInterval {
 		w.runTask(ctx, "follow_sweep", a.FollowSweep)
+		// beside it, as often: who has strangers waiting is told (strangers.go)
+		w.runTask(ctx, "stranger_sweep", a.StrangerSweep)
 		w.lastFollows = time.Now()
 	}
 	if time.Since(w.lastLevels) > levelDailyInterval {

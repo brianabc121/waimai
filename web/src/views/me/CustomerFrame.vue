@@ -35,6 +35,9 @@ const LevelCheer = defineAsyncComponent(() => import('../../level/LevelCheer.vue
   .cframe { max-width: 760px; margin: 0 auto; padding: 18px 20px 0; }
 }
 @media (min-width: 1024px) {
-  .cframe { max-width: 1240px; padding: 20px 24px 0; display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 24px; align-items: start; }
+  .cframe { max-width: var(--page-max); padding: 20px var(--page-pad) 0; display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 24px; align-items: start; }
+}
+@media (min-width: 1600px) {
+  .cframe { grid-template-columns: 240px minmax(0, 1fr); gap: 28px; }
 }
 </style>

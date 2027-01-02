@@ -7,7 +7,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { intlTag, t } from '../../i18n'
 import { useLive } from '../../live'
-import { APP_TABS, type StoreApplication } from '../../hiring'
+import { appAbout, appName, appTabs, type StoreApplication } from '../../hiring'
 import { catIcon, catName, dayAgo, langName, payText } from '../../jobs'
 import { mall } from '../../mall'
 import { appealMine, type ModAction } from '../../posts'
@@ -115,7 +115,7 @@ const offDay = computed(() => form.value?.off_until ? new Date(form.value.off_un
 </script>
 
 <template>
-  <PlazaPage channel="jobs" :title="t('hp.nav')" back="/me" :open="false" narrow tab="me">
+  <PlazaPage channel="jobs" :title="t('hp.nav')" back="/me" :open="false" list tab="me">
     <MeIntro :title="t('hp.nav')" :sub="t('hp.intro')" icon="M4 8h16v11H4zM9 8V6a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M4 13h16" />
     <div v-if="error" class="banner bad" data-testid="my-hiring-error">{{ error }}</div>
     <div v-if="form" class="card me" data-testid="my-hiring-me">
@@ -135,7 +135,7 @@ const offDay = computed(() => form.value?.off_until ? new Date(form.value.off_un
     <template v-if="tab === 'jobs'">
       <div v-if="!jobs" class="muted">{{ t('loading') }}</div>
       <div v-else-if="!jobs.length" class="card empty" data-testid="my-hiring-none">{{ t('hp.empty') }}<br /><router-link to="/me/hiring/new" class="linkish">{{ t('hp.post_new') }} ›</router-link></div>
-      <div v-else class="jl">
+      <div v-else class="jl own-list">
         <div v-for="j in jobs" :key="j.id" class="card mj" data-testid="my-hiring-job" :data-id="j.id" :data-state="stateOf(j)">
           <router-link :to="`/jobs/${j.id}`" class="top">
             <span class="ci"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path :d="catIcon(j.category)" /></svg></span>
@@ -164,6 +164,7 @@ const offDay = computed(() => form.value?.off_until ? new Date(form.value.off_un
       </div>
       <template v-if="actions.length">
         <h3 class="sub">{{ t('hp.actions') }}</h3>
+        <div class="own-list">
         <div v-for="a in actions" :key="a.id" class="card act" data-testid="my-hiring-action" :data-action="a.id">
           <div class="row"><b>{{ t('fd.a.' + a.kind) }}<template v-if="a.kind === 'hire_off_customer'"> · {{ a.forever ? t('fd.a_forever') : t('fd.a_until', { day: day(a.until) }) }}</template></b>
             <time class="small muted">{{ day(a.at) }}</time></div>
@@ -176,24 +177,25 @@ const offDay = computed(() => form.value?.off_until ? new Date(form.value.off_un
             <button v-else type="button" class="btn small" @click="appealing = a.id">{{ t('fd.appeal') }}</button>
           </template>
         </div>
+        </div>
       </template>
     </template>
 
     <div v-else class="apps" :class="{ two: wide }">
       <div class="al">
         <div class="stabs">
-          <button v-for="s in APP_TABS" :key="s" type="button" :class="{ on: status === s }" :data-status="s" @click="status = s">{{ t('hr.a.' + s) }} <small>{{ counts[s] ?? 0 }}</small></button>
+          <button v-for="s in appTabs(counts, status)" :key="s" type="button" :class="{ on: status === s }" :data-status="s" @click="status = s">{{ t('hr.a.' + s) }} <small>{{ counts[s] ?? 0 }}</small></button>
         </div>
         <select v-if="jobs && jobs.length > 1" v-model.number="jobFilter" class="jsel" data-testid="my-hiring-job-filter">
           <option :value="0">{{ t('hr.a.all_jobs') }}</option><option v-for="j in jobs" :key="j.id" :value="j.id">{{ j.title }}</option></select>
         <div v-if="!apps" class="muted">{{ t('loading') }}</div>
         <div v-else-if="!apps.length" class="card empty" data-testid="my-hiring-apps-none">{{ t('hp.no_apps') }}</div>
         <button v-for="a in apps ?? []" :key="a.id" type="button" class="card arow" :class="{ on: openId === a.id }" data-testid="my-hiring-app" :data-id="a.id" @click="openApp(a)">
-          <span class="ava2">{{ (a.card?.name ?? '?').slice(0, 1) }}<i v-if="a.presence?.online" class="ix-on" data-testid="my-hiring-online" aria-hidden="true"></i></span>
+          <span class="ava2">{{ appName(a).slice(0, 1) }}<i v-if="a.presence?.online" class="ix-on" data-testid="my-hiring-online" aria-hidden="true"></i></span>
           <span class="grow">
-            <span class="l1"><b>{{ a.card?.name || '—' }}</b><i v-if="a.status === 'new'" class="newm">{{ t('hr.a.new_mark') }}</i>
+            <span class="l1"><b>{{ appName(a) }}</b><i v-if="a.status === 'new'" class="newm">{{ t('hr.a.new_mark') }}</i>
               <i v-if="a.unread" class="num">{{ a.unread }}</i><small class="muted">{{ dayAgo(a.last_at ?? a.at) }}</small></span>
-            <small>{{ t('hr.a.applied_to', { title: a.job_title }) }}</small>
+            <small>{{ appAbout(a) }}</small>
             <small v-if="a.card?.langs.length" class="muted">{{ a.card.langs.map(l => langName(l.code)).join(' · ') }}</small>
           </span>
         </button>

@@ -13,7 +13,7 @@
 // it: the old page follows.
 // Usage: BASE_URL=http://localhost:8080 node e2e/homes-map.cjs   (needs seed data, OTP_DEV_ECHO=true, GOOGLE_MAPS_API_KEY=stub and DATABASE_URL)
 const { chromium } = require('playwright')
-const { patientReads } = require('./lib.cjs')
+const { backKept, patientReads } = require('./lib.cjs')
 const { execFileSync } = require('node:child_process')
 const { mkdirSync } = require('node:fs')
 
@@ -236,6 +236,17 @@ expect((await pc.locator(`${tid('building-homes')} ${tid('home-card')}`).count()
 await pc.waitForSelector(tid('building-map'))
 await shot(pc, 'homes-map-04-building')
 step(`${bcode}'s page: 在租 5 套, one bedroom ×4 ₱30,000–₱38,000 中间价 ₱33,000, two bedrooms ×1 ₱60,000 with no middle`)
+
+// ---- 返回 on a computer: a home back to its building, the building to the map it was opened from ----
+const inB = pc.locator(`${tid('building-homes')} ${tid('home-card')}`).first()
+await backKept(pc, { card: inB, link: inB.locator(tid('home-card-title')), over: 'home-page' })
+const overB = [await pc.locator(tid('page-back')).boundingBox(), await pc.locator(tid('building-page')).boundingBox()]
+expect(Math.abs(overB[0].x - overB[1].x) < 2 && overB[0].y + overB[0].height <= overB[1].y, `返回 over the building's page: ${JSON.stringify(overB)}`)
+await pc.click(tid('page-back'))
+await pc.waitForURL(u => u.pathname === '/homes')
+await pc.waitForSelector(tid('homes-map-box'))
+expect((await cards(pc)).length === 6, 'the list as it was: the words searched, all six, the map open')
+step('返回 on a computer: from a home to its building, from the building to the list with its map and its search')
 
 // ---- the flat's page: how many like it in the building ----
 await pc.goto(BASE + `/homes/${code}`)

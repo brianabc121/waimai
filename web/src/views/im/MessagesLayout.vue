@@ -66,10 +66,16 @@ if (popped) watch([inboxCount, () => me.profile?.unread], ([total, notices]) => 
 <style>
 .mlx { height: 100dvh; display: flex; flex-direction: column; background: var(--bg); overflow: hidden; }
 .mlx > .cnav { flex: none; }
-.mlx-body { flex: 1; min-height: 0; width: 100%; max-width: 1480px; margin: 0 auto; display: grid; grid-template-columns: 340px minmax(0, 1fr);
+.mlx-body { flex: 1; min-height: 0; width: 100%; margin: 0 auto; display: grid; grid-template-columns: 340px minmax(0, 1fr);
   background: var(--paper); border-inline: 1px solid var(--line); }
-@media (min-width: 1024px) { .mlx-body { grid-template-columns: 380px minmax(0, 1fr); } }
-.mlx-body.three { grid-template-columns: 360px minmax(0, 1fr) 320px; max-width: 1640px; }
+/* as wide as what every page has under the bar (pageWidth.css); in the window
+   over a page it fills the window */
+@media (min-width: 1024px) {
+  .mlx-body { grid-template-columns: 380px minmax(0, 1fr); }
+  .mlx > .cnav + .mlx-body { width: calc(100% - 2 * var(--page-pad)); max-width: var(--page-w); }
+}
+.mlx-body.three { grid-template-columns: 320px minmax(0, 1fr) 300px; }
+@media (min-width: 1600px) { .mlx-body.three { grid-template-columns: 380px minmax(0, 1fr) 340px; } }
 .mlx-about { min-height: 0; overflow-y: auto; overscroll-behavior: contain; border-inline-start: 1px solid var(--line); background: var(--bg); }
 .mlx-list { min-height: 0; overflow-y: auto; overscroll-behavior: contain; border-inline-end: 1px solid var(--line); background: var(--paper); }
 .mlx-chat { min-height: 0; overflow-y: auto; overscroll-behavior: contain; position: relative; background: var(--bg); }

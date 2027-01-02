@@ -7,11 +7,13 @@
 // in the channel, signs up from its page (signing in on the way) and is
 // going, 还差 1 人成行; the host's 管理 lists her and 就这些人，去！ makes it
 // on, and she is told 人凑齐了 in her messages; the post in the feed is the
-// meetup's card; 我的活动 has it under 要参加; called off with a reason, the
-// friend's page says why. The channel on a computer.
+// meetup's card; 我的活动 has it under 要参加; on a computer 返回 over its page
+// leads back to the channel as it was, the card as her leaving made it; called
+// off with a reason, the friend's page says why. The channel on a computer.
 // Usage: BASE_URL=http://localhost:8080 node e2e/meetup.cjs   (needs seed data and OTP_DEV_ECHO=true)
 const { chromium } = require('playwright')
 const { mkdirSync } = require('node:fs')
+const { backKept } = require('./lib.cjs')
 
 ;(async () => {
 
@@ -199,6 +201,24 @@ await ann.goto(BASE + '/me/events')
 await ann.locator(`${tid('my-meetups-list')} ${tid('meetup-item')}[data-code="${code}"]`).waitFor()
 await shot(ann, 'hz-11-my-events')
 step('its post in the feed is the meetup\'s card, which opens its page; 我的活动 has it under 要参加')
+
+// ---- 返回 on a computer (docs/POST_PAGE_DESIGN.md §10): the list as it was, with what one did on the page ----
+await ann.setViewportSize({ width: 1440, height: 900 })
+await ann.goto(BASE + '/events')
+await ann.waitForSelector(tid('meetups-home'))
+await ann.click('[data-sort=rec]')
+await ann.waitForSelector('[data-sort=rec].on')
+const tile = ann.locator(`${tid('meetup-item')}[data-code="${code}"]`)
+await tile.locator(tid('meetup-item-mine')).waitFor()
+expect((await tile.innerText()).includes('3/6'), `three of six: ${await tile.innerText()}`)
+await backKept(ann, { card: tile, over: 'meetup-page', shot: () => shot(ann, 'hz-13-pc-back'), do: async () => {
+  await ann.click(tid('meetup-leave'))
+  await ann.waitForFunction(() => document.querySelector('[data-testid=meetup-count]')?.textContent.includes('1/6'))
+} })
+expect((await tile.innerText()).includes('1/6'), `she left on its page, and its card says so: ${await tile.innerText()}`)
+expect(await ann.locator('[data-sort=rec].on').count() === 1, 'the order chosen is kept')
+await backKept(ann, { card: tile, over: 'meetup-page', home: '/events' })
+step('返回 on a computer leads back to the channel as it was, the card as her leaving made it; opened by a link, to the channel')
 
 // ---- called off with a reason ----
 await host.goto(`${BASE}/events/${code}/manage`)

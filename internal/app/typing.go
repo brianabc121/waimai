@@ -279,6 +279,12 @@ func (a *App) DealTyping(ctx context.Context, p DealParty, threadID int64) error
 	if !t.open() {
 		return nil
 	}
+	if t.Kind == "member" && t.sideOf(p) == "other" {
+		// nor whether they are here, before the chat is taken (docs/CONTACTS_DESIGN.md LX19)
+		if waits, err := dmWaits(ctx, a.DB, t); err != nil || waits {
+			return err
+		}
+	}
 	kind, id := InboxDeal, t.ID
 	if t.ApplicationID != 0 {
 		kind, id = InboxJob, t.ApplicationID

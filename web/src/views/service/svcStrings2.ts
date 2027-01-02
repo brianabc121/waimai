@@ -144,6 +144,6 @@ extend({
   'bk.ms.title': ['到店服务', 'Services nearby'], 'bk.ms.sub': ['理发、美甲、按摩，约好时间再去', 'Hair, nails, massage: book a time, then go'],
   'bk.ms.free_today': ['今天 {time} 有空', 'Free today {time}'], 'bk.ms.free_tomorrow': ['明天 {time} 有空', 'Free tomorrow {time}'],
   'bk.ms.from': ['{price} 起', 'From {price}'], 'bk.ms.staff': ['{n} 位服务人员', '{n} staff'],
-  'bk.ms.none': ['附近还没有可以预约的店。', 'No stores nearby take bookings yet.'],
+  'bk.ms.none': ['附近还没有可以预约的店。', 'No stores nearby take bookings yet.'], 'bk.ms.all': ['看全部 {n} 家', 'See all {n}'],
   'bk.svc_words': ['这类店铺的服务名称和介绍不能用这些词：{words}', 'This kind of store may not use these words for a service: {words}'],
 })

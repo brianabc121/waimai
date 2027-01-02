@@ -15,11 +15,13 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { loadCustomer, loginRoute } from '../../customer'
 import { intlTag, t } from '../../i18n'
+import { onBack } from '../../kept'
 import { mall, mallCountry, regionName, shortPlace, start } from '../../mall'
 import { mapsKey } from '../../maps'
-import { MEETUP_CATS, MEETUP_DAYS, MEETUP_SORTS, catName, eventsCityPath, meetupList, type MeetupAsk, type MeetupCard, type MeetupDot } from '../../meetups'
+import { MEETUP_CATS, MEETUP_DAYS, MEETUP_SORTS, catName, eventsCityPath, meetupList, meetupReads, type MeetupAsk, type MeetupCard, type MeetupDot } from '../../meetups'
 import { byDay, dateOf, weekdayOf } from '../../meetupWhen'
 import { plazaError, channelCity, type PlazaCity } from '../../plaza'
+import { freshen } from '../../visits'
 import { wide } from '../../wide'
 import MallLocation from '../mall/MallLocation.vue'
 import PlazaCities from '../plaza/PlazaCities.vue'
@@ -89,6 +91,15 @@ async function cardsOf(codes: string[]): Promise<MeetupCard[]> {
 }
 watch(() => [spot.value?.lat, spot.value?.lng, city.value?.id, ask.sort, ask.day, ask.cat, ask.free, ask.who, ask.open, ask.past, ask.q].join('|'), () => void load())
 watch(mapOn, on => { if (on) void loadPins() })
+// kept while a meetup is read (App.vue): who signs up there shows here, one called off is gone
+onBack(t => {
+  hot.value = 0
+  if (!list.value) return
+  const n = list.value.length
+  list.value = freshen(list.value, meetupReads, t, ['going', 'interested', 'waiting', 'phase', 'on', 'mine', 'faces', 'class', 'closes_at', 'went', 'shot_count'],
+    m => ['cancelled', 'removed', 'folded'].includes(m.phase))
+  if (list.value.length < n) void loadPins()
+}, () => void load(), meetupReads.madeSince)
 
 // a day's heading: "明天 12月24日 周四", "周五 12月25日"
 function dayName(g: { d: number; first: MeetupCard }): [string, string] {

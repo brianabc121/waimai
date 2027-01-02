@@ -4,6 +4,7 @@
 // A phone has the bottom navigation instead, so it does not show this. On a
 // computer the message button opens the messages in a window over the page
 // (imPop.ts); an iPad, or the messages page itself, goes to the page.
+// Its width is that of every page (pageWidth.css, docs/PAGE_WIDTH.md).
 import LangButton from '../LangButton.vue'
 import { computed } from 'vue'
 import { locale, pick, setLocale, t } from '../../i18n'
@@ -54,7 +55,7 @@ const brand = computed(() => ownSite() ? pick(site.store!.name, site.store!.name
 .cnav { display: none; }
 @media (min-width: 768px) {
   .cnav { display: block; background: var(--red-bg); color: #fff; }
-  .cnav-in { max-width: 1240px; margin: 0 auto; display: flex; align-items: center; gap: 28px; height: 60px; padding: 0 24px; }
+  .cnav-in { max-width: var(--page-max); margin: 0 auto; display: flex; align-items: center; gap: 28px; height: 60px; padding: 0 var(--page-pad); }
   .brand { font-size: 20px; font-weight: 700; color: #fff3da; white-space: nowrap; letter-spacing: 1px; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .links { display: flex; gap: 6px; flex: 0 1 auto; min-width: 0; }
   .links a { color: #fff; opacity: .88; padding: 6px 12px; border-radius: 9px; white-space: nowrap; font-size: 14px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -70,6 +71,6 @@ const brand = computed(() => ownSite() ? pick(site.store!.name, site.store!.name
   .avatar img { width: 100%; height: 100%; object-fit: cover; }
 }
 @media (min-width: 768px) and (max-width: 1023px) {
-  .cnav-in { gap: 16px; padding: 0 20px; }
+  .cnav-in { gap: 16px; }
 }
 </style>

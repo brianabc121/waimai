@@ -14,8 +14,12 @@
 // meet, and the card to meet is set there; after the sale both sides review
 // each other, the seller's good reviews show on the listing, the buyer
 // copies the listing as a card, and the platform's overview counts it.
-// Usage: BASE_URL=http://localhost:8080 node e2e/market.cjs   (needs seed data and OTP_DEV_ECHO=true)
+//
+// On a computer and an iPad a listing opens as its own page, as a post does
+// (docs/POST_PAGE_DESIGN.md §8).
+// Usage: BASE_URL=http://localhost:8080 node e2e/market.cjs   (needs seed data, OTP_DEV_ECHO=true, and DATABASE_URL for the neighbours' listings)
 const { chromium } = require('playwright')
+const { execFileSync } = require('node:child_process')
 const { customerLogin, toPlaza } = require('./lib.cjs')
 const { mkdirSync } = require('node:fs')
 
@@ -24,6 +28,8 @@ const { mkdirSync } = require('node:fs')
 const BASE = process.env.BASE_URL || 'http://localhost:8080'
 const SHOTS = process.env.SHOTS_DIR || 'e2e/shots'
 mkdirSync(SHOTS, { recursive: true })
+if (!process.env.DATABASE_URL) throw new Error('market.cjs lays the neighbours\' listings: it needs DATABASE_URL')
+const sql = (q) => execFileSync('psql', [process.env.DATABASE_URL, '-Atc', q]).toString().trim()
 const browser = await chromium.launch()
 const errors = []
 // near the Makati demo store
@@ -195,8 +201,8 @@ await shot(seller, 'xz-06-mine')
 
 // ---- on a computer (docs/PLAZA_PC_DESIGN.md §7, §9, §21): no left column;
 // the filters are buttons in the row under the channels, each opening a small
-// panel, and take effect at once; the listing opens in a window over the list,
-// with its own address; opened afresh, it is its page in two halves ----
+// panel, and take effect at once; the listing opens as its own page in two
+// halves (docs/POST_PAGE_DESIGN.md §8), and the way back finds the list ----
 const pc = await open({ width: 1440, height: 900 }, HERE)
 await pc.goto(BASE + '/market')
 await pc.waitForSelector(`${tid('plaza-top')} ${tid('plaza-ch-market')}.on`)
@@ -239,21 +245,147 @@ expect(await pc.locator(`${tid('market-f-price')}.on`).count() === 1, 'a press o
 await pc.click(tid('market-reset'))
 await pcItem.waitFor()
 step('on a computer the price from its button takes effect at once, also when the panel is closed by Enter or a press outside, and "重置" brings it back')
-await pcItem.click()
-await pc.waitForSelector(`${tid('listing-overlay')}[data-id="${listingId}"] ${tid('listing-detail')}`)
-expect(new URL(pc.url()).pathname === `/market/${listingId}`, 'the address is the listing\'s')
-expect(await pc.locator(tid('market-list')).count() === 1, 'the list is still under it')
-expect(await pc.locator(`${tid('listing-overlay')} ${tid('listing-chat')}`).isVisible(), '"聊一聊" in the first screen')
-await shot(pc, 'xz-pc-01-window')
+
+// the neighbours have fourteen more, each with two pictures, found by the same search
+const other = sql(`INSERT INTO customers (phone, nickname) VALUES ('+6391701${stamp}9', '邻居${stamp}') RETURNING id`).split('\n')[0]
+sql(`INSERT INTO market_listings (customer_id, plaza_id, country_code, category, title, body, lang, condition, price, currency,
+    photos, lat, lng, area, shown_lat, shown_lng, status, expires_at, published_at, created_at)
+  SELECT ${other}, plaza_id, country_code, category, title || ' 邻居的 ' || g, body, lang, condition, price + g * 100, currency,
+    photos || photos, lat + 0.001 * g, lng, area, shown_lat + 0.001 * g, shown_lng, 'published', expires_at, now(), now()
+  FROM market_listings, generate_series(1, 14) g WHERE id = ${listingId}`)
+const path = (p) => new URL(p.url()).pathname
+const onPage = (p, id) => p.waitForSelector(`${tid('listing-view')}.split ${tid('listing-detail')}[data-id="${id}"]`)
+const cardOf = (p, id) => p.locator(`${tid('market-list')} ${tid('listing-item')}[data-id="${id}"]`)
+const seen = async (p, id) => ({ id, y: await p.evaluate(() => scrollY), top: (await cardOf(p, id).boundingBox()).y })
+// by the search, all of them on the page; in the list's own order: the nearest first
+async function toList(p) {
+  await p.goto(BASE + '/market')
+  const box = p.locator(tid('market-search'))
+  await box.fill(title)
+  const answer = p.waitForResponse(r => r.url().includes('/api/v1/market/listings?') && decodeURIComponent(r.url()).includes(title))
+  await box.press('Enter')
+  const ids = (await (await answer).json()).listings.map(l => l.id)
+  await cardOf(p, ids[ids.length - 1]).waitFor()
+  expect(ids.length === 15, `the fifteen are listed (${ids.length})`)
+  return ids
+}
+async function openCard(p, id, by) {
+  await p.evaluate(y => window.scrollTo(0, y), by)
+  await p.waitForTimeout(300)
+  const was = await seen(p, id)
+  await cardOf(p, id).click()
+  await onPage(p, id)
+  expect(path(p) === `/market/${id}` && await p.locator('.ov-mask').count() === 0, 'a page of its own, not a window over the list')
+  expect(await p.evaluate(() => scrollY) === 0, 'seen from its top')
+  return was
+}
+async function backAt(p, was) {
+  await cardOf(p, was.id).waitFor()
+  await p.waitForTimeout(400)
+  const now = await seen(p, was.id)
+  expect(path(p) === '/market' && Math.abs(now.y - was.y) < 4 && Math.abs(now.top - was.top) < 4, `the list is where it was (${JSON.stringify([was, now])})`)
+  expect(await p.inputValue(tid('market-search')) === title, 'and what was searched for is still asked')
+}
+const ids = await toList(pc)
+const was = await openCard(pc, ids[5], 300)
+await shot(pc, 'xz-pc-01-page')
+expect((await pc.locator(tid('listing-pic-count')).innerText()) === '1 / 2', 'two pictures')
+await pc.click(tid('listing-pic-next'))
+expect((await pc.locator(tid('listing-pic-count')).innerText()) === '2 / 2', '› turns to the next one')
+await pc.locator(tid('listing-pic-thumb')).first().click()
+expect((await pc.locator(tid('listing-pic-count')).innerText()) === '1 / 2', 'a small one brings it up')
+await pc.locator(`${tid('listing-pic')} .pic`).click()
+await pc.waitForSelector(tid('media-view'))
+await pc.keyboard.press('ArrowRight')
+expect(path(pc) === `/market/${ids[5]}`, 'full screen the arrows turn the pictures, not the page')
 await pc.keyboard.press('Escape')
-await pc.waitForSelector(tid('listing-overlay'), { state: 'detached' })
-expect(new URL(pc.url()).pathname === '/market', 'Esc goes back to the list')
+await pc.waitForSelector(tid('media-view'), { state: 'detached' })
+await pc.click(tid('listing-next'))
+await onPage(pc, ids[6])
+await pc.keyboard.press('ArrowRight')
+await onPage(pc, ids[7])
+await pc.keyboard.press('ArrowLeft')
+await onPage(pc, ids[6])
+await pc.click(tid('listing-prev'))
+await onPage(pc, ids[5])
+// the last one: nothing after it
+for (const id of ids.slice(6)) { await pc.click(tid('listing-next')); await onPage(pc, id) }
+expect(await pc.locator(`${tid('listing-next')}:disabled`).count() === 1, 'nothing after the last one')
+await pc.click(tid('listing-back'))
+await backAt(pc, was)
+step('on a computer a listing opens as its own page; the pictures turn and open full screen; "下一条", "上一条" and ← → go along the list; one "返回" and the list is where it was, still searched')
+
+const again = await openCard(pc, ids[2], 0)
+// what is like it, under it: another page, with no list to go along, and back to this one
+await pc.locator(`${tid('more-listings')} ${tid('listing-item')}`).first().waitFor()
+expect(await pc.locator(`${tid('more-listings')} ${tid('listing-item')}[data-id="${ids[2]}"]`).count() === 0, 'not itself among the others')
+const like = pc.locator(`${tid('more-listings')} ${tid('listing-item')}`).first()
+const likeId = await like.getAttribute('data-id')
+await like.click()
+await onPage(pc, likeId)
+expect(await pc.evaluate(() => scrollY) === 0 && await pc.locator(tid('listing-next')).count() === 0, 'from its top, nothing before or after it')
+await pc.goBack()
+await onPage(pc, ids[2])
+await pc.goBack()
+await backAt(pc, again)
+step('"更多推荐" under it leads to another one; the browser\'s back to this one, then to the list')
+
+// what the window had is on the page, and so are the sheets over it
+await openCard(pc, ids[2], 0)
+for (const id of ['listing-want', 'listing-share', 'listing-chat', 'listing-away', 'listing-safety', 'listing-price', 'listing-body'])
+  expect(await pc.locator(`${tid('listing-view')} ${tid(id)}`).isVisible(), `${id} is on the page`)
+expect(await pc.locator('.lb-head a[href*="tab=selling"]').count() <= 1, 'the seller over it')
+await pc.click(tid('listing-menu'))
+await pc.waitForSelector(tid('listing-menu-list'))
+expect(await pc.locator(`${tid('listing-menu-list')} ${tid('listing-report')}`).count() === 1, '"…" has the report')
+await pc.keyboard.press('ArrowRight')
+expect(path(pc) === `/market/${ids[2]}`, 'with the menu open the arrows do nothing')
+await pc.click(tid('listing-menu'))
+
+// opened by its address: the same page; as wide as the channels, the buttons on the screen from the start
 await pc.goto(BASE + `/market/${listingId}`)
-await pc.waitForSelector(`${tid('listing-view')}.split ${tid('listing-detail')}`)
-expect(await pc.locator(tid('listing-overlay')).count() === 0 && await pc.locator(tid('plaza-top')).count() === 1, 'opened afresh: the page, under the plaza\'s top row')
+await onPage(pc, listingId)
+expect(await pc.locator(tid('listing-next')).count() === 0 && await pc.locator(tid('plaza-top')).count() === 1, 'no list to go along, under the plaza\'s top row')
+for (const [width, height] of [[2560, 1300], [1707, 900], [1440, 900], [1024, 768]]) {
+  await pc.setViewportSize({ width, height })
+  await pc.waitForTimeout(300)
+  const [row, view, chat] = await Promise.all(['plaza-top', 'listing-view', 'listing-chat'].map(id => pc.locator(tid(id)).boundingBox()))
+  expect(Math.abs(view.x - row.x) < 1.5 && Math.abs(view.x + view.width - row.x - row.width) < 1.5, `as wide as the channels at ${width} (${JSON.stringify([row, view])})`)
+  expect(chat.y + chat.height <= height, `"聊一聊" is on the screen at ${width} (${JSON.stringify(chat)})`)
+  expect(await pc.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `nothing is wider than the window at ${width}`)
+}
+await pc.setViewportSize({ width: 1440, height: 900 })
 await shot(pc, 'xz-pc-02-page')
+await pc.goto(BASE + `/market/${listingId}`)
+await onPage(pc, listingId)
+await pc.evaluate(() => { const s = { ...history.state }; delete s.back; history.replaceState(s, '') })
+await pc.click(tid('listing-back'))
+await pc.waitForSelector(tid('market-list'))
+step('everything the window had is on the page; its own address is the same page, as wide as the channels at 2560, 1707, 1440 and 1024; "返回" leads to the channel')
+
+// an iPad: the same two halves, "下一条" beside the title
+const pad = await open({ width: 820, height: 1180 }, HERE)
+await toList(pad)
+const padWas = await openCard(pad, ids[5], 200)
+await pad.click(tid('listing-next'))
+await onPage(pad, ids[6])
+await shot(pad, 'xz-pc-03-ipad')
+await pad.click(tid('me-back'))
+await backAt(pad, padWas)
+await pad.context().close()
+// one's own: the switches, which turn what is on the page
+await seller.setViewportSize({ width: 1440, height: 900 })
+await seller.goto(BASE + `/market/${listingId}`)
+await onPage(seller, listingId)
+await seller.click(tid('listing-reserve'))
+await seller.waitForSelector(`${tid('listing-detail')}[data-id="${listingId}"][data-phase=reserved]`)
+await shot(seller, 'xz-pc-04-own')
+await seller.click(tid('listing-reserve'))
+await seller.waitForSelector(`${tid('listing-detail')}[data-id="${listingId}"][data-phase=selling]`)
+await seller.setViewportSize({ width: 390, height: 844 })
+step('an iPad has the two halves and "下一条", and back finds the list; the seller\'s switches work on the page')
+sql(`UPDATE market_listings SET status = 'deleted' WHERE customer_id = ${other}`)
 await pc.context().close()
-step('on a computer the listing opens over the list at its own address; Esc closes it; afresh it is a page in two halves')
 
 // ---- somebody near finds it, wants it, writes ----
 const buyer = await open({ width: 390, height: 844 }, HERE)

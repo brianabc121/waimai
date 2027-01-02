@@ -24,12 +24,19 @@ func (s *Server) hireRoutes(api, auth, admin *gin.RouterGroup) {
 	w := s.limit(s.publicWrites)
 	api.GET("/jobs/industries", s.browse, s.jobIndustries)
 	api.GET("/jobs", s.browse, s.cdnImages, s.jobs)
+	api.GET("/jobs/map", s.browse, s.jobsMap)
+	api.GET("/jobs/gigs", s.browse, s.cdnImages, s.jobGigs)
+	api.GET("/jobs/cards", s.browse, s.cdnImages, s.jobCards)
 	api.GET("/jobs/:id", s.browse, s.cdnImages, s.jobDetail)
 	api.GET("/stores/:slug/jobs", s.storeJobs)
 	api.POST("/jobs/:id/report", s.limit(s.reportLimit), s.reportJob)
 	api.GET("/customer/seeker-card", s.mySeekerCard)
 	api.PUT("/customer/seeker-card", w, s.saveSeekerCard)
+	api.PUT("/customer/seeker-card/alerts", w, s.setJobAlerts)
+	api.PUT("/customer/jobs/:id/fav", w, s.favJob)
+	api.GET("/customer/job-favs", s.cdnImages, s.myJobFavs)
 	api.POST("/customer/jobs/:id/apply", w, s.applyJob)
+	api.POST("/customer/jobs/:id/ask", w, s.askJob)
 	api.GET("/customer/job-applications", s.myJobApplications)
 	api.GET("/customer/job-applications/:id", s.myApplication)
 	api.POST("/customer/job-applications/:id/withdraw", w, s.withdrawApplication)
@@ -119,11 +126,52 @@ func (s *Server) customerID(c *gin.Context) int64 {
 // ---- anyone ----
 
 func (s *Server) jobs(c *gin.Context) {
+	if q, ok := s.jobQuery(c); ok {
+		out, err := s.App.Jobs(c, q)
+		reply(c, out, err)
+	}
+}
+
+// jobsMap is the channel's map: a pin a store, a circle a person's job.
+func (s *Server) jobsMap(c *gin.Context) {
+	if q, ok := s.jobQuery(c); ok {
+		out, err := s.App.JobsOnMap(c, q)
+		reply(c, out, err)
+	}
+}
+
+// jobGigs is the calendar of one-off jobs.
+func (s *Server) jobGigs(c *gin.Context) {
+	if q, ok := s.jobQuery(c); ok {
+		out, err := s.App.JobGigs(c, q)
+		reply(c, out, err)
+	}
+}
+
+// jobCards are the cards of ?ids=1,2,3: a pin's of the map.
+func (s *Server) jobCards(c *gin.Context) {
 	lat, lng, ok := place(c)
 	if !ok {
 		return
 	}
-	q := app.JobQuery{Lat: lat, Lng: lng, Cat: c.Query("cat"), Ind: c.Query("ind"), Poster: c.Query("poster"), Q: c.Query("q"), Sort: c.Query("sort"), Kind: c.Query("kind"),
+	var ids []int64
+	for _, x := range strings.Split(c.Query("ids"), ",") {
+		if id, err := strconv.ParseInt(x, 10, 64); err == nil && id > 0 && len(ids) < 20 {
+			ids = append(ids, id)
+		}
+	}
+	list, err := s.App.JobsByID(c, s.customerID(c), ids, lat, lng)
+	reply(c, gin.H{"jobs": list}, err)
+}
+
+// jobQuery reads what the channel's page asks for: its filters, order and
+// place, the part of the map (box=s,w,n,e), and who reads it.
+func (s *Server) jobQuery(c *gin.Context) (app.JobQuery, bool) {
+	lat, lng, ok := place(c)
+	if !ok {
+		return app.JobQuery{}, false
+	}
+	q := app.JobQuery{CustomerID: s.customerID(c), Box: boxQuery(c), Lat: lat, Lng: lng, Cat: c.Query("cat"), Ind: c.Query("ind"), Poster: c.Query("poster"), Q: c.Query("q"), Sort: c.Query("sort"), Kind: c.Query("kind"),
 		Lang: c.Query("lang"), MinUnit: c.Query("min_unit"), Offset: offsetOf(c)}
 	q.Q = app.SearchText(q.Q, 60)
 	if p := c.Query("perks"); p != "" {
@@ -136,8 +184,7 @@ func (s *Server) jobs(c *gin.Context) {
 	q.DistKm = int(queryInt(c, "km"))
 	q.PlazaID, q.Far = queryInt(c, "plaza"), c.Query("far") == "1"
 	q.Ads, q.Seen = c.Query("ads") == "1", seenQuery(c)
-	out, err := s.App.Jobs(c, q)
-	reply(c, out, err)
+	return q, true
 }
 
 func (s *Server) jobDetail(c *gin.Context) {
@@ -217,6 +264,41 @@ func (s *Server) saveSeekerCard(c *gin.Context) {
 	reply(c, gin.H{"card": card}, err)
 }
 
+// setJobAlerts is 有新的告诉我 of the reader's job card, for a city.
+func (s *Server) setJobAlerts(c *gin.Context) {
+	cu, ok := s.me(c)
+	var in struct {
+		On    bool  `json:"on"`
+		Plaza int64 `json:"plaza"`
+	}
+	if !ok || !bind(c, &in) {
+		return
+	}
+	reply(c, gin.H{"on": in.On}, s.App.SetJobAlerts(c, cu.ID, in.Plaza, in.On))
+}
+
+func (s *Server) favJob(c *gin.Context) {
+	cu, ok := s.me(c)
+	if !ok {
+		return
+	}
+	id, ok := idParam(c, "id")
+	var in struct {
+		On bool `json:"on"`
+	}
+	if !ok || !bind(c, &in) {
+		return
+	}
+	reply(c, gin.H{"on": in.On}, s.App.FavJob(c, cu.ID, id, in.On))
+}
+
+func (s *Server) myJobFavs(c *gin.Context) {
+	if cu, ok := s.me(c); ok {
+		list, err := s.App.MyJobFavs(c, cu.ID)
+		reply(c, gin.H{"jobs": list}, err)
+	}
+}
+
 func (s *Server) applyJob(c *gin.Context) {
 	cu, ok := s.me(c)
 	if !ok {
@@ -228,6 +310,23 @@ func (s *Server) applyJob(c *gin.Context) {
 		return
 	}
 	out, err := s.App.Apply(c, cu.ID, id, in, c.GetHeader("Idempotency-Key"))
+	reply(c, out, err)
+}
+
+// askJob: {"q": "open"|"start"|"live"} (hire_ask.go)
+func (s *Server) askJob(c *gin.Context) {
+	cu, ok := s.me(c)
+	if !ok {
+		return
+	}
+	id, ok := idParam(c, "id")
+	var in struct {
+		Q string `json:"q"`
+	}
+	if !ok || !bind(c, &in) {
+		return
+	}
+	out, err := s.App.AskJob(c, cu.ID, id, in.Q, c.GetHeader("Idempotency-Key"))
 	reply(c, out, err)
 }
 

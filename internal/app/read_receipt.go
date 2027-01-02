@@ -385,6 +385,12 @@ func (a *App) DealReceipt(ctx context.Context, p DealParty, threadID, msgID int6
 	side := t.sideOf(p)
 	out.Mine = sender == side
 	reader := otherSide(sender)
+	if out.Mine && side == "customer" {
+		// a stranger is not told whether they were read (docs/CONTACTS_DESIGN.md LX19)
+		if waits, err := dmWaits(ctx, a.DB, t); err != nil || waits {
+			return out, err
+		}
+	}
 	r, err := readOne(ctx, a.DB, "deal", threadID, reader, msgID)
 	if err != nil || r == nil {
 		return out, err

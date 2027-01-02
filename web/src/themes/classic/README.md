@@ -1,4 +1,4 @@
-# 经典（classic）1.0.6
+# 经典（classic）1.0.7
 
 平台自带的第一套店铺模板，也是兜底模板：店主没选过模板时用它；别的模板 3 秒没加载出来、加载失败或运行出错时，外壳都退回它（[STORE_THEME_DESIGN.md](../../../../docs/STORE_THEME_DESIGN.md) 第 9 节）。所以它要支持所有店：商品店、服务店（预约）、集运店（`kinds` 里的 `parcel` 只有经典支持）。
 
@@ -38,6 +38,7 @@
 
 ## 版本
 
+- 1.0.7（电脑端统一宽度，[PAGE_WIDTH.md](../../../../docs/PAGE_WIDTH.md)）：电脑上的内容宽度跟全站一样（窗口宽 1600 起最宽 1680）；这么宽时商品一行 3 个，购物车宽 400。手机和平板不变。
 - 1.0.6（商家端提速第三批，[MERCHANT_PERF_DESIGN.md](../../../../docs/MERCHANT_PERF_DESIGN.md) SD19）：效果图从 `screenshot.png` 换成 `screenshot.webp`，店主打开“模板”页少下载一半多；页面样子没变。
 - 1.0.5（代码审查 d70f746 第 8 批）：给订单加单、在拼单里点东西时，顶上有平台的提示条，电脑上左边的分类栏不再比屏幕高出一截（最大高度减去 `--hm-top`）。
 - 1.0.4（提速，[PERFORMANCE_DESIGN.md](../../../../docs/PERFORMANCE_DESIGN.md) P11）：商品列表用小图。

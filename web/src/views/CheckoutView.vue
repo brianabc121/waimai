@@ -849,4 +849,7 @@ async function submit() {
   .co .co-barwrap > div { padding: 0; }
   .co-bar { box-shadow: 0 3px 12px rgba(90, 40, 15, .1); }
 }
+@media (min-width: 1600px) { .co .co-body { grid-template-columns: minmax(0, 1fr) 460px; gap: 24px; } }
+/* the way back stands over the page's edge, not the window's (docs/PAGE_WIDTH.md); 18: the arrow's place in its button */
+@media (min-width: 1280px) { .co-top { padding-inline: calc(var(--gut) - 18px); } }
 </style>

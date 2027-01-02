@@ -367,7 +367,16 @@ func (s *Server) serviceDeskRoutes(api, auth *gin.RouterGroup) {
 
 	// the marketplace's "到店服务"
 	api.GET("/mall/services", s.limit(s.mallLimit), s.cdnImages, func(c *gin.Context) {
-		q := app.MallServiceQuery{CountryCode: c.Query("country"), City: c.Query("city"), Industry: c.Query("industry"), Lang: reqLang(c)}
+		q := app.MallServiceQuery{CountryCode: c.Query("country"), City: c.Query("city"), Industry: c.Query("industry"), Lang: reqLang(c),
+			Q: app.SearchText(c.Query("q"), 60)}
+		if l := c.Query("limit"); l != "" {
+			n, err := strconv.Atoi(l)
+			if err != nil || n < 1 {
+				fail(c, app.ErrValidation("invalid limit"))
+				return
+			}
+			q.Limit = n
+		}
 		if c.Query("lat") != "" || c.Query("lng") != "" {
 			lat, err1 := strconv.ParseFloat(c.Query("lat"), 64)
 			lng, err2 := strconv.ParseFloat(c.Query("lng"), 64)
@@ -376,11 +385,12 @@ func (s *Server) serviceDeskRoutes(api, auth *gin.RouterGroup) {
 				return
 			}
 			q.At = &app.LatLng{lat, lng}
-			// a browser at a spot: the places for ads are held (TG1, TG10)
-			q.Ads = true
+			// a browser at a spot: the places for ads are held (TG1, TG10) in
+			// the list itself, not in the few under "全部" nor in a search
+			q.Ads = q.Limit == 0 && q.Q == ""
 		}
 		out, err := s.App.MallServices(c, q)
-		reply(c, gin.H{"stores": out}, err)
+		reply(c, out, err)
 	})
 }
 

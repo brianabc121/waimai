@@ -13,6 +13,6 @@ defineProps<{ section: PageSection }>()
 </template>
 
 <style scoped>
-.gl-reviews { max-width: 1180px; margin: 24px auto 0; padding: 0 16px; }
+.gl-reviews { max-width: calc(var(--hm-page-w) + 32px); margin: 24px auto 0; padding: 0 16px; }
 .gl-reviews h2 { font-size: 18px; margin: 0 0 10px; }
 </style>

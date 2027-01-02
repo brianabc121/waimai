@@ -52,6 +52,32 @@ export function chooseFirst<P extends Listed>(list: P[], kept?: Listed | null): 
   return best
 }
 
+// ---------- the order desk's address box (docs/ADDRESS_BOOK_DESIGN.md section 12) ----------
+// Every question to Google is paid for. With this many of our own addresses
+// listed the one wanted is likely among them: Google is asked only once staff
+// have looked through them, at the end of the list.
+export const DESK_ENOUGH = 5
+// at least this many letters ("SM" is a mall)
+export const DESK_MIN = 2
+// googleWhen: when Google is asked for the words typed, with this many of ours listed:
+// 'soon' by itself after a pause, 'end' once the end of the list is reached, 'no' not at all.
+export function googleWhen(ours: number, q: string): 'soon' | 'end' | 'no' {
+  if ([...q.trim()].length < DESK_MIN) return 'no'
+  return ours < DESK_ENOUGH ? 'soon' : 'end'
+}
+// notOurs leaves out of Google's places those already listed as ours: the same
+// Google id or, where one has none (a pin put by hand), the same name on the
+// same street. The name alone is not enough: a chain has many branches.
+export function notOurs<P extends Listed>(ours: Listed[], google: P[]): P[] {
+  const repeat = (o: Listed, g: Listed) => o.id && g.id ? o.id === g.id
+    : samePlace(o, g) && bare(o.detail ?? '').includes(bare((g.detail ?? '').split(',')[0]))
+  return google.filter(g => !ours.some(o => repeat(o, g)))
+}
+// justCountry: the geocoder made out only the country of what was typed
+// ("6789" → "Philippines"). That is no address: its pin is the country's middle.
+export const justCountry = (typed: string, r: { formatted_address?: string; types?: string[] }) =>
+  !!r.types?.includes('country') && !bare(r.formatted_address ?? '').includes(bare(typed))
+
 // searched is the search page's list: ours first, then Google's that are not
 // already among ours (Q5). more: where Google's start.
 export function searched<P extends Listed>(ours: P[], google: P[]): { list: P[]; more: number } {

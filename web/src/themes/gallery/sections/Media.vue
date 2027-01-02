@@ -11,6 +11,6 @@ const media = useMedia()
 </template>
 
 <style scoped>
-.gl-media { max-width: 1180px; margin: 16px auto 0; padding: 0 16px; }
+.gl-media { max-width: calc(var(--hm-page-w) + 32px); margin: 16px auto 0; padding: 0 16px; }
 .gl-media :deep(img), .gl-media :deep(video) { border-radius: var(--hm-radius); }
 </style>

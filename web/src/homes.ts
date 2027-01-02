@@ -163,7 +163,22 @@ export const housePage = (code: string) => get<HouseDetail>(one(code) + query(at
 export const revealHouse = (code: string) => post<HouseNumber>(one(code) + '/reveal', {})
 export const chatHouse = (code: string, body: string, clientId: string) =>
   post<{ id: number }>(one(code) + '/chat', { body, client_id: clientId, lang: locale.value }, { 'Idempotency-Key': newKey() })
-export const favHouse = (code: string, on: boolean) => put(one(code) + '/fav', { on })
+// what was done to a home since the page was opened: its heart, its phase, deleted.
+// A list kept meanwhile shows it on the way back (HomesHome.vue)
+type Done = { fav?: boolean; phase?: HousePhase; gone?: boolean }
+export const houseDone = new Map<string, Done>()
+const done = (code: string, d: Done) => { houseDone.set(code, { ...houseDone.get(code), ...d }) }
+// homesFresh: a kept list's homes with what was done to them, without those taken off
+export const homesOff = (h: HouseCard) => { const d = houseDone.get(h.code); return !!d?.gone || d?.phase === 'off' }
+export function homesFresh(list: HouseCard[]): HouseCard[] {
+  for (const h of list) { const d = houseDone.get(h.code); h.fav = d?.fav ?? h.fav; h.phase = d?.phase ?? h.phase }
+  return list.filter(h => !homesOff(h))
+}
+// when one was last listed or rewritten: a list left before that is read again
+let houseMadeAt = -1
+export const houseMadeSince = (t: number) => houseMadeAt >= t
+const made = <T>(r: T) => { houseMadeAt = performance.now(); return r }
+export const favHouse = async (code: string, on: boolean) => { await put(one(code) + '/fav', { on }); done(code, { fav: on }) }
 export const reportHouse = (code: string, reason: string, note: string) => post(one(code) + '/report', { reason, note })
 // a store's page (FY55): its brand's homes out, and its license number
 // seen: the brand's visits of 90 days and what those who went said (FY40)
@@ -175,11 +190,14 @@ export const brandHomes = (id: number, offset = 0) => get<BrandHomes>(`/homes/br
 export const houseForm = (where?: [number, number] | null) => get<HouseForm>(`${C}/form` + query(where ? { lat: where[0], lng: where[1] } : at()))
 export const myHouses = (tab: string) => get<{ homes: MyHouse[] }>(`${C}?tab=${tab}`).then(r => r.homes)
 export const myHouseFavs = () => get<{ homes: HouseCard[] }>(`${C}/favs`).then(r => r.homes)
-export const createHouse = (h: HouseIn, key: string) => post<SavedHouse>(C, h, { 'Idempotency-Key': key })
+export const createHouse = (h: HouseIn, key: string) => post<SavedHouse>(C, h, { 'Idempotency-Key': key }).then(made)
 export const myHouse = (code: string) => get<HouseIn>(`${C}/${encodeURIComponent(code)}`)
-export const editHouse = (code: string, h: HouseIn) => put<SavedHouse>(`${C}/${encodeURIComponent(code)}`, h)
-export const deleteHouse = (code: string) => del(`${C}/${encodeURIComponent(code)}`)
-export const setHousePhase = (code: string, phase: 'open' | 'talking' | 'done' | 'off') => post(`${C}/${encodeURIComponent(code)}/phase`, { phase })
+export const editHouse = (code: string, h: HouseIn) => put<SavedHouse>(`${C}/${encodeURIComponent(code)}`, h).then(made)
+export const deleteHouse = async (code: string) => { await del(`${C}/${encodeURIComponent(code)}`); done(code, { gone: true }) }
+export const setHousePhase = async (code: string, phase: 'open' | 'talking' | 'done' | 'off') => {
+  await post(`${C}/${encodeURIComponent(code)}/phase`, { phase })
+  done(code, { phase })
+}
 export const renewHouse = (code: string) => post(`${C}/${encodeURIComponent(code)}/renew`, {})
 // 同时发到动态 (FY29): once a home, with a line of one's own or none
 // what the feed answered: posted, waiting for the home itself, or looked at first

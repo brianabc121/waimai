@@ -454,6 +454,14 @@ const barOn = computed(() => !(tab.value === 'menu' && (onSvc.value || parcel.on
   /* the cart (HmCartBar's side card) */
   .sidecart { display: block; position: sticky; top: calc(12px + var(--hm-top, 0px)); align-self: start; margin-top: -64px; }
 }
+/* as wide as every page (docs/PAGE_WIDTH.md): a wider cart, three dishes to a row */
+@media (min-width: 1600px) {
+  .hero-media { width: 400px; }
+  .shop-cols { grid-template-columns: minmax(0, 1fr) 400px; gap: 24px; }
+  .shoptabs { margin-inline-end: calc(var(--gut) + 424px); }
+  .menuwrap :deep(.menu.list .body) { --rail: 140px; }
+  .menuwrap :deep(.menu.list .items) { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+}
 /* a forwarder (docs/PARCEL_DESIGN.md §23): its chips, customer service resting
    as a small line, its page on the beige; three numbers on a computer */
 .pchips .ok { background: #e3f1ea; color: #1e7b3a; border-color: transparent; }

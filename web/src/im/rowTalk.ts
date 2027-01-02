@@ -71,6 +71,7 @@ extend({
   // 求职招聘
   'jb.st.new': ['已投递', 'Sent'], 'jb.st.seen': ['已查看', 'Read'], 'jb.st.talking': ['沟通中', 'Talking'], 'jb.st.interview': ['约面试', 'Interview'],
   'jb.st.hired': ['已录用', 'Hired'], 'jb.st.rejected': ['不合适', 'Not a match'], 'jb.st.withdrawn': ['已撤回', 'Withdrawn'], 'jb.st.closed': ['职位已关闭', 'Job closed'],
+  'jb.st.asking': ['只问了问，没投递', 'Asked, not applied'],
   'dl.apps': ['应聘', 'Applications'],
   // private chats, a 黄页 entry's
   'dm.tag': ['私聊', 'Private chat'], 'yp.chat.tag': ['黄页咨询', 'Directory'],

@@ -93,4 +93,5 @@ watch(current, id => showChip(row.value, row.value?.querySelector<HTMLElement>(`
 .nt-list { display: grid; gap: 10px; }
 .nt-empty { padding: 48px 0; text-align: center; color: var(--hm-muted); }
 @media (min-width: 720px) { .nt-list { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 1600px) { .nt-list { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; } }
 </style>

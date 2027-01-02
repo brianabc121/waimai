@@ -1,0 +1,47 @@
+/* How wide the customer's pages are on a computer: the red top bar and what is
+   under it, the same on every page (docs/PAGE_WIDTH.md, brian 2027-01-02: as
+   the page of a news story). Changed here and nowhere else; a page takes it
+   from these, and web/tests/pagewidth.test.mjs fails on one that has a width
+   of its own.
+
+   --page-w     what is inside: 1192, from 1600 up the window less 96, at most 1680
+   --page-pad   the room at each side of it
+   --page-max   the two together: the max-width of a box with that padding
+   --page-gut   the padding of a box as wide as the window, for the same place
+
+   .page-in is a box in that place, for a page that has no frame of ours
+   (PlazaFrame, PlazaPage, CustomerFrame). A phone and an iPad held upright
+   (under 1024) are laid out by the pages themselves.
+
+   .own-list is a list of one's own (my listings, my homes …) in a PlazaPage
+   with `list`: one under the other, and as many in a row as fit on a computer. */
+:root {
+  --page-w: 1192px;
+  --page-pad: 20px;
+  --page-max: calc(var(--page-w) + 2 * var(--page-pad));
+  --page-gut: max(var(--page-pad), calc((100% - var(--page-w)) / 2));
+}
+@media (min-width: 1280px) {
+  :root { --page-pad: 24px; }
+}
+@media (min-width: 1600px) {
+  :root { --page-w: min(1680px, calc(100vw - 96px)); }
+}
+@media (min-width: 768px) {
+  .page-in { box-sizing: border-box; width: 100%; max-width: var(--page-max); margin-inline: auto; padding-inline: var(--page-pad); }
+}
+.own-list { display: grid; gap: 10px; }
+.own-list:empty { display: none; }
+@media (min-width: 768px) { .own-list { gap: 12px; } }
+@media (min-width: 1280px) {
+  .pzp-body.list .own-list { grid-template-columns: repeat(auto-fill, minmax(440px, 1fr)); gap: 12px; align-items: start; }
+  .pzp-body.list > .btn.block { width: 360px; justify-self: center; }
+}
+/* the bar stays where it is from a long page to a short one, and while a sheet
+   holds the page still (holdPage.ts): the scrollbar's room is always there. So
+   it is on a store's page (.hm-page.tabbed: not a table's), its checkout and
+   adding to an order: else they were wider than the mall by the scrollbar,
+   which a browser leaves out of 100vw only where the room is always kept */
+@media (min-width: 1024px) {
+  html:has(.cnav, .mtop, .hm-page.tabbed, .phone.wide.co, .phone.wide.ac) { overflow-y: scroll; scrollbar-gutter: stable; }
+}

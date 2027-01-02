@@ -4,7 +4,10 @@
 // notices in one list, the pinned ones first and then the latest. A search
 // box and filters on top; a swipe, a long press or "⋯" to pin, mute, archive
 // or mark a conversation; the archived ones behind a row of their own.
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+// Beside the chats, each under its own tab on top, the contacts and every
+// group; and behind a row like the archive's who wrote and is no contact,
+// 陌生消息 (docs/CONTACTS_DESIGN.md §2).
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { openTurns } from '../../retry'
 import { useRoute, useRouter } from 'vue-router'
 import { t } from '../../i18n'
@@ -36,13 +39,16 @@ import { FIND_TYPES, searchInbox, snippet, type ConvHit, type FindType } from '.
 import '../../im/msgs' // its words: 我, [草稿]
 import './im.css'
 import {
-  INBOX_FILTERS, INBOX_ROWS_MOST, canArchive, canDelete, convId, convKey, fullKey, inFilter, loadInbox, loadInboxRows, markRead, merchantRow, mergeInbox, readAllInbox, rowLast, rowLink, rowMine, rowName, rowTag, setInboxPref, tagLabel, when,
+  INBOX_FILTERS, INBOX_ROWS_MOST, canArchive, canDelete, convId, convKey, fullKey, inFilter, leaveAllStrangers, loadInbox, loadInboxRows, markRead, merchantRow, mergeInbox, readAllInbox, rowLast, rowLink, rowMine, rowName, rowTag, setInboxPref, tagLabel, when,
   type Inbox, type InboxFilter, type InboxPrefIn, type InboxRow,
 } from '../../inbox'
 import { lazyPart } from '../../lazyPart'
 
 // what is on a card brings the directory, events, homes and more: down only where there is one
 const CardMessage = lazyPart(() => import('../chat/CardMessage.vue'), 'card')
+const ContactList = lazyPart(() => import('./ContactList.vue'), 'tab')
+const GroupList = lazyPart(() => import('./GroupList.vue'), 'tab')
+const StrangerList = lazyPart(() => import('./StrangerList.vue'), 'tab')
 
 const route = useRoute(), router = useRouter()
 const box = ref<Inbox | null>(null), error = ref(''), ready = ref(false)
@@ -50,6 +56,46 @@ const archived = computed(() => route.query.view === 'archived')
 // the "+" of the bar: a group of one's own, the platform's support
 const plusOpen = ref(false)
 const filter = ref<InboxFilter>('all'), q = ref('')
+
+// ---- the tabs ----
+// The address says which list is on (?tab=contacts, ?view=strangers), so that
+// "back" comes back to it. With a conversation open on the right the address
+// is that conversation's: the lists change beside it and it stays open.
+type Sect = 'chats' | 'contacts' | 'groups' | 'strangers'
+const TABS = ['chats', 'contacts', 'groups'] as const
+const tabs = computed(() => !ownSite() && !!me.profile && !archived.value && sect.value !== 'strangers')
+const atHome = () => route.path === '/messages'
+function sectOf(): Sect {
+  if (ownSite()) return 'chats'
+  if (route.path.startsWith('/messages/contacts/')) return 'contacts'
+  if (!atHome()) return 'chats'
+  const tab = route.query.tab
+  return route.query.view === 'strangers' ? 'strangers' : tab === 'contacts' || tab === 'groups' ? tab : 'chats'
+}
+const sect = ref<Sect>(sectOf())
+watch(() => route.fullPath, () => { if (atHome()) sect.value = sectOf() })
+function go(s: Sect) {
+  if (s === sect.value && !archived.value) return
+  const from = sect.value
+  sect.value = s
+  if (atHome()) {
+    const to = { path: '/messages', query: s === 'strangers' ? { view: s } : s === 'chats' ? {} : { tab: s } }
+    void (s === 'strangers' ? router.push(to) : router.replace(to))
+  }
+  if (from !== s) void nextTick(() => { const box = root.value?.closest('.mlx-list'); if (box) box.scrollTop = 0; else window.scrollTo(0, 0) })
+}
+// what is looked for, in each list by itself
+const qp = ref(''), qg = ref('')
+const find = computed({
+  get: () => (sect.value === 'contacts' ? qp : sect.value === 'groups' ? qg : q).value,
+  set: v => { (sect.value === 'contacts' ? qp : sect.value === 'groups' ? qg : q).value = v },
+})
+// 陌生消息: how many wait, and 全部不理会
+const waiting = ref(0), people = ref<{ load: () => void } | null>(null)
+async function ignoreAll() {
+  if (!waiting.value || !confirm(t('ix.s_all_q', { n: waiting.value }))) return
+  try { await leaveAllStrangers(); people.value?.load(); await live.refreshNow() } catch (e) { say(describe(e)) }
+}
 
 // ---- the list ----
 // What the person did to the list (a row's ⋯, 全部标为已读) answers with the
@@ -162,6 +208,10 @@ const untouch = onTouched(() => {
 onBeforeUnmount(() => { untouch(); window.clearTimeout(groupTimer) })
 
 const all = computed(() => box.value?.rows ?? [])
+// a stranger taken on the right is a chat now: the list beside goes back to the chats
+watch(() => [openPath.value, !!openPath.value && all.value.some(r => rowLink(r) === openPath.value)] as const, ([p, on], [was, before]) => {
+  if (sect.value === 'strangers' && p === was && on && !before) sect.value = 'chats'
+})
 // the conversation open on the right: its information beside it (§6.16)
 watch([openPath, all], ([p, rows]) => {
   const r = p ? rows.find(x => rowLink(x) === p) : undefined
@@ -173,7 +223,7 @@ const needle = computed(() => q.value.trim().toLowerCase())
 const broken = ref(new Set<string>())
 const pic = (u?: string) => !!u && !broken.value.has(u)
 function noPic(u?: string) { if (u) broken.value = new Set(broken.value).add(u) }
-const hay = (r: InboxRow) => [rowName(r), rowLast(r), rowTag(r)?.text ?? ''].join(' ').toLowerCase()
+const hay = (r: InboxRow) => [rowName(r), r.dm?.remark ? r.dm.other.name : '', rowLast(r), rowTag(r)?.text ?? ''].join(' ').toLowerCase()
 // searching looks in the archive too
 const shown = computed(() => (needle.value ? all.value : all.value.filter(r => r.archived === archived.value))
   .filter(r => inFilter(r, filter.value) && (!needle.value || hay(r).includes(needle.value))))
@@ -336,21 +386,25 @@ const newStores = () => clip.now ? targets.value.filter(x => x.kind === 'store' 
 function paste(to: string) { void router.push(to === 'support' ? '/me/support/chat?paste=1' : `/chat/${to}?paste=1`) }
 function closeClip() { dropClip(); targets.value = [] }
 
-function back() { void router.replace('/messages') }
+function back() { if (sect.value === 'strangers') go('chats'); else void router.replace('/messages') }
 </script>
 
 <template>
-  <div ref="root" class="phone ibx warm" :class="{ 'in-pane': pane }" data-testid="inbox" :data-ready="fresh ? 'true' : null" :data-view="archived ? 'archived' : 'all'">
+  <div ref="root" class="phone ibx warm" :class="{ 'in-pane': pane }" data-testid="inbox" :data-ready="fresh ? 'true' : null" :data-view="archived ? 'archived' : sect === 'chats' ? 'all' : sect">
    <CustomerFrame active="messages">
     <header class="ib-head">
       <div class="ib-bar">
-        <button v-if="archived" class="ib-back" :aria-label="t('back')" data-testid="inbox-back" @click="back">
+        <button v-if="archived || sect === 'strangers'" class="ib-back" :aria-label="t('back')" data-testid="inbox-back" @click="back">
           <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7" /></svg></button>
-        <h1>{{ t(archived ? 'ix.archived' : 'ix.title') }}</h1>
+        <div v-if="tabs" class="ib-tabs" role="tablist" :aria-label="t('ix.title')" data-testid="inbox-tabs">
+          <button v-for="s in TABS" :key="s" type="button" role="tab" :class="{ on: sect === s }" :aria-selected="sect === s" :data-tab="s" :data-help="s === 'contacts' ? 'ib-contacts' : s === 'groups' ? 'ib-groups' : undefined" data-testid="inbox-tab" @click="go(s)">{{ t('ix.t_' + s) }}</button>
+        </div>
+        <h1 v-else>{{ t(archived ? 'ix.archived' : sect === 'strangers' ? 'ix.strangers' : 'ix.title') }}</h1>
+        <button v-if="sect === 'strangers' && waiting" type="button" class="ib-all" data-testid="strangers-ignore-all" @click="ignoreAll">{{ t('ix.s_all') }}</button>
         <!-- "+": a group of one's own, or the platform's support (docs/USER_GROUP_DESIGN.md §5, mockup 01) -->
-        <button v-if="me.profile && !archived" type="button" class="ib-ic ib-plus" :aria-label="t('ug.plus')" :title="t('ug.plus')" :aria-expanded="plusOpen" data-testid="inbox-plus" @click="plusOpen = !plusOpen">
+        <button v-if="me.profile && !archived && sect !== 'strangers'" type="button" class="ib-ic ib-plus" :aria-label="t('ug.plus')" :title="t('ug.plus')" :aria-expanded="plusOpen" data-testid="inbox-plus" @click="plusOpen = !plusOpen">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14" /></svg></button>
-        <router-link v-if="me.profile" to="/me/message-settings" class="ib-ic" :aria-label="t('mst.title')" :title="t('mst.title')" data-testid="msg-settings">
+        <router-link v-if="me.profile && sect !== 'strangers'" to="/me/message-settings" class="ib-ic" :aria-label="t('mst.title')" :title="t('mst.title')" data-testid="msg-settings">
           <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" /></svg>
         </router-link>
       </div>
@@ -360,12 +414,12 @@ function back() { void router.replace('/messages') }
           <router-link to="/me/support/chat" role="menuitem" data-testid="inbox-plus-support"><b>{{ t('ix.go_support') }}</b></router-link>
         </div>
       </div>
-      <label class="ib-search">
+      <label v-if="sect !== 'strangers'" class="ib-search">
         <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="6" /><path d="M20 20l-4.5-4.5" /></svg>
-        <input v-model="q" type="search" maxlength="40" :placeholder="t('ix.search')" data-testid="inbox-search" />
+        <input v-model="find" type="search" maxlength="40" :placeholder="t(sect === 'contacts' ? 'ix.find_people' : sect === 'groups' ? 'ix.find_groups' : 'ix.search')" data-testid="inbox-search" />
       </label>
 
-    <div class="ib-tools">
+    <div v-if="sect === 'chats'" class="ib-tools">
       <div v-if="needle || ftype" class="ib-chips" data-testid="find-types">
         <button v-for="f in FIND_TYPES" :key="f" type="button" class="ib-chip" :class="{ on: ftype === f }" :aria-pressed="ftype === f" :data-type="f" data-testid="find-type" @click="ftype = ftype === f ? '' : f">
           {{ t('ix.find_t_' + f) }}</button>
@@ -379,9 +433,20 @@ function back() { void router.replace('/messages') }
 
     <div v-if="!outbox.online" class="ib-offline" role="status" data-testid="inbox-offline">{{ t('ix.offline') }}</div>
     <div v-else-if="error" class="banner bad ib-err">{{ error }}</div>
-    <InstallBar v-if="me.profile && !archived && !needle" />
+    <InstallBar v-if="me.profile && !archived && !needle && sect === 'chats'" />
 
-    <main class="ib-list" data-testid="chats">
+    <main v-if="sect !== 'chats' && ready" class="ib-list">
+      <ContactList v-if="sect === 'contacts'" :q="qp" @say="say" @groups="go('groups')" />
+      <GroupList v-else-if="sect === 'groups'" :q="qg" :beat="box" />
+      <StrangerList v-else ref="people" :beat="box?.strangers" @n="n => { waiting = n }" />
+    </main>
+    <main v-else class="ib-list" data-testid="chats">
+      <!-- who wrote and is no contact: grey, never counted in the red number (docs/CONTACTS_DESIGN.md §6) -->
+      <button v-if="!archived && !needle && !ftype && filter === 'all' && box?.strangers?.n" type="button" class="ib-arch ib-strangers" data-testid="inbox-strangers" data-help="ib-strangers" :data-new="box.strangers.new" @click="go('strangers')">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="8" r="3.500" /><path d="M3.500 19.500c.8-3.400 3.300-5.200 6.500-5.200 1.600 0 3 .4 4.100 1.200" /><path d="M16.300 15.300a1.900 1.900 0 1 1 2.700 1.700c-.6.300-.8.600-.8 1.200M18.200 20.500v.1" /></svg>
+        <span class="w"><b>{{ t('ix.strangers') }}</b><small>{{ box.strangers.n > 2 ? t('ix.s_who', { names: box.strangers.names.join('、'), n: box.strangers.n }) : box.strangers.names.join('、') }}</small></span>
+        <i v-if="box.strangers.new" class="badge grey" data-testid="inbox-strangers-new">{{ num(box.strangers.new) }}</i>
+      </button>
       <router-link v-if="!archived && !needle && archivedCount" to="/messages?view=archived" class="ib-arch" data-testid="inbox-archived">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="5" rx="1" /><path d="M5 9v10h14V9M10 13h4" /></svg>
         <span>{{ t('ix.archived') }}</span>
@@ -530,9 +595,26 @@ function back() { void router.replace('/messages') }
 <style scoped>
 .ib-readall { display: flex; align-items: center; gap: 8px; width: 100%; padding: 11px 16px; border: 0; border-bottom: 1px solid #f0e4d2; background: #fffaf1; color: #8a5a12; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; text-align: start; }
 .ibx { font-size: 14px; min-height: 100vh; background: var(--bg); padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 16px); }
-.ib-head { position: sticky; top: 0; z-index: 12; background: var(--red-bg); color: #fff6e3; }
+.ib-head { display: flow-root; position: sticky; top: 0; z-index: 12; background: var(--red-bg); color: #fff6e3; }
 .ib-bar { display: flex; align-items: center; gap: 8px; min-height: 52px; padding: 4px 12px 2px 16px; }
 .ib-bar h1 { flex: 1; min-width: 0; margin: 0; font-size: 20px; font-weight: 700; letter-spacing: .5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* the lists under the messages: chats, contacts, groups */
+.ib-tabs { flex: 1; min-width: 0; display: flex; gap: 18px; align-items: flex-end; overflow-x: auto; scrollbar-width: none; }
+.ib-tabs::-webkit-scrollbar { display: none; }
+.ib-tabs button { position: relative; flex: none; border: 0; background: none; padding: 6px 0 7px; color: inherit; opacity: .8; font: inherit; font-size: 17px; line-height: 26px; white-space: nowrap; cursor: pointer; }
+.ib-tabs button.on { font-size: 20px; font-weight: 700; opacity: 1; }
+.ib-tabs button.on::after { content: ""; position: absolute; inset-inline: 12%; bottom: 2px; height: 3px; border-radius: 2px; background: var(--gold); }
+/* the longer words of the other languages */
+:lang(zh) .ib-tabs, :lang(ja) .ib-tabs { letter-spacing: .5px; }
+.ib-tabs:not(:lang(zh)):not(:lang(ja)) { gap: 14px; }
+.ib-tabs:not(:lang(zh)):not(:lang(ja)) button { font-size: 15px; }
+.ib-tabs:not(:lang(zh)):not(:lang(ja)) button.on { font-size: 17px; }
+@media (max-width: 374px) {
+  .ib-tabs:not(:lang(zh)):not(:lang(ja)) { gap: 11px; }
+  .ib-tabs:not(:lang(zh)):not(:lang(ja)) button { font-size: 14px; }
+  .ib-tabs:not(:lang(zh)):not(:lang(ja)) button.on { font-size: 16px; }
+}
+.ib-all { flex: none; border: 0; background: none; color: inherit; opacity: .9; font: inherit; font-size: 14px; padding: 8px 0; cursor: pointer; }
 .ib-back { border: 0; background: none; color: inherit; padding: 6px; margin-inline-start: -10px; display: flex; cursor: pointer; border-radius: 50%; }
 .ib-ic { width: 36px; height: 36px; border-radius: 50%; background: rgba(255, 246, 227, .16); color: inherit; display: grid; place-items: center; flex: none; }
 /* the search in the red head, the filters under it on the page's cream */
@@ -556,6 +638,12 @@ function back() { void router.replace('/messages') }
 .ib-arch { display: flex; gap: 14px; align-items: center; padding: 11px 16px 11px 28px; border-bottom: 1px solid #f0e6d7; color: #5b4638; font-size: 14px; font-weight: 500; }
 .ib-arch .n { margin-inline-start: auto; color: var(--muted); font-size: 13px; }
 .ib-arch .n.hot { color: var(--red); font-weight: 700; }
+.ib-strangers { width: 100%; border-width: 0 0 1px; border-style: solid; background: none; font: inherit; font-size: 14px; text-align: start; cursor: pointer; }
+.ib-strangers:hover { background: #fbf1e3; }
+.ib-strangers .w { flex: 1; min-width: 0; display: flex; gap: 8px; align-items: baseline; }
+.ib-strangers b { flex: none; font-weight: 500; }
+.ib-strangers small { min-width: 0; font-size: 12.5px; font-weight: 400; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ib-strangers .badge { flex: none; }
 .ib-note { margin: 0; padding: 10px 16px; font-size: 12px; color: var(--muted); line-height: 1.6; border-bottom: 1px solid var(--line); background: #fdf6ea; }
 .ib-clip { display: grid; gap: 8px; margin: 10px 12px; padding: 10px 12px; border: 1px dashed #d9b25f; border-radius: 12px; background: #fff; }
 .ib-clip b { font-size: 14px; }

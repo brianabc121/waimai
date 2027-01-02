@@ -19,11 +19,10 @@
 // the server found is in data-reason, for the tests. A card
 // they said 不感兴趣 of folds to one line with "撤销".
 import { computed, watch } from 'vue'
-import { useRoute } from 'vue-router'
 import '../../follows'
 import { pick, t } from '../../i18n'
 import { coverOf, kmName } from '../../plaza'
-import { overTo } from '../../plazaOverlay'
+import { postTo } from '../../listOrder'
 import { avatarOf, type FeedPost } from '../../posts'
 import { catLook, meetupPath, progressText, whenText } from '../../meetups'
 import { catName, ypIcon, ypTone } from '../../yp'
@@ -41,8 +40,9 @@ import { plazaError } from '../../plaza'
 import { hushed, postFeedbackOff, rx, saidText } from '../../recoMine'
 import { note } from '../feed/feed'
 
-// src: the plaza, or a person's page (§5.3); reco: a card of "推荐"
-const props = defineProps<{ post: FeedPost; src?: 'plaza' | 'person'; far?: boolean; reco?: boolean }>()
+// src: the plaza, or a person's page (§5.3); reco: a card of "推荐"; list: the
+// list it is in, by name (listOrder.ts)
+const props = defineProps<{ post: FeedPost; src?: 'plaza' | 'person'; far?: boolean; reco?: boolean; list?: string }>()
 const p = computed(() => props.post)
 // where the list has it, for what the reader does with it (postStats.ts)
 watch(() => [p.value.id, p.value.via] as const, ([id, via]) => postVia(id, via), { immediate: true })
@@ -98,11 +98,9 @@ const where = computed(() => {
 })
 const hot = computed(() => p.value.hot ? (p.value.heat ? t('pz.hot_n', { n: p.value.heat }) : t('pz.hot')) : '')
 const checking = computed(() => p.value.status !== 'published' && !!p.value.mine)
-// on a computer it opens over the list (docs/PLAZA_PC_DESIGN.md §7)
-const route = useRoute()
 // a post "推荐" shows because the reader follows its writer is counted apart (GS84)
 const from = computed(() => p.value.mix && (props.src ?? 'plaza') === 'plaza' ? 'mix' as const : props.src ?? 'plaza')
-const to = computed(() => meetup.value ? meetupPath(meetup.value) : yp.value?.code ? `/directory/${yp.value.code}` : overTo(route, `/p/${p.value.id}`, { from: from.value }))
+const to = computed(() => meetup.value ? meetupPath(meetup.value) : yp.value?.code ? `/directory/${yp.value.code}` : postTo(p.value.id, from.value, props.list))
 
 // what the reader said of it here, and whether it is another card of a
 // writer they asked not to be shown

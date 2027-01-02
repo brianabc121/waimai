@@ -6,18 +6,16 @@
 // own 推一推) is the same card with “广告 ⓘ” on its cover; opening it sends
 // the card's token back (seen, clicked).
 import { computed } from 'vue'
-import { useRoute } from 'vue-router'
 import { t } from '../../i18n'
 import { condName, coverRatio, kmText, priceText, type ListingCard } from '../../market'
-import { overTo } from '../../plazaOverlay'
+import { listingTo } from '../../listOrder'
 import { avatarOf } from '../../posts'
 import { adOpened, vAdSeen } from '../../tgAd'
 import AdMark from '../mall/AdMark.vue'
 
-const props = defineProps<{ item: ListingCard; seller?: boolean; over?: boolean }>()
-const route = useRoute()
-// over the list on a computer (docs/PLAZA_PC_DESIGN.md §7), else the page
-const to = computed(() => props.over ? overTo(route, `/market/${props.item.id}`) : `/market/${props.item.id}`)
+const props = defineProps<{ item: ListingCard; seller?: boolean; list?: string }>()
+// its page, which goes to the one before and after in the list the card is in (listOrder.ts)
+const to = computed(() => listingTo(props.item.id, props.list))
 const ratio = computed(() => coverRatio(props.item.cover))
 const pic = computed(() => avatarOf(props.item.seller))
 const line = computed(() => [condName(props.item.condition), kmText(props.item.distance_km)].filter(Boolean).join(' · '))

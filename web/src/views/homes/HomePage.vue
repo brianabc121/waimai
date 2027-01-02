@@ -259,7 +259,7 @@ const canRenew = computed(() => {
 </script>
 
 <template>
-  <PlazaPage channel="homes" :title="h?.title ?? t('fy.page')" back="/homes">
+  <PlazaPage channel="homes" :title="h?.title ?? t('fy.page')" back="/homes" backed>
     <template #right>
       <button v-if="h" type="button" class="btn link small hp-menu-b" :aria-label="t('fy.menu')" data-testid="home-menu" @click="menu = !menu">⋯</button>
     </template>
@@ -552,6 +552,20 @@ button.lnk { border: 0; background: none; padding: 0; font: inherit; cursor: poi
 .hp.pc .hp-cols { grid-template-columns: minmax(0, 1fr) 340px; align-items: start; gap: 18px; }
 .hp-main, .hp-side { display: grid; gap: 12px; min-width: 0; align-content: start; }
 .hp.pc .hp-side { position: sticky; top: 12px; }
+/* a computer: who has it beside the pictures, not under them, and the pictures
+   no taller than leaves the price in sight (docs/PAGE_WIDTH.md) */
+@media (min-width: 1280px) {
+  .hp.pc { grid-template-columns: minmax(0, 1fr) 360px; column-gap: 20px; grid-auto-flow: row dense; align-items: start; }
+  .hp.pc > * { grid-column: 1 / -1; }
+  .hp.pc > .hp-media { grid-column: 1; }
+  .hp.pc .hp-cols { display: contents; }
+  .hp.pc .hp-main { grid-column: 1; }
+  .hp.pc .hp-side { grid-column: 2; grid-row: span 2; }
+  .hp-big { aspect-ratio: auto; height: clamp(360px, 56vh, 620px); }
+}
+@media (min-width: 1600px) {
+  .hp.pc { grid-template-columns: minmax(0, 1fr) 420px; column-gap: 24px; }
+}
 .card h3 { margin: 0 0 8px; font-size: 16px; }
 .hp-head h1 { margin: 0 0 6px; font-size: 19px; line-height: 1.35; }
 .price { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }

@@ -73,7 +73,7 @@ const ICON = 'M5 4h11l3 3v13H5zM8 9h8M8 13h8M8 17h5'
 </script>
 
 <template>
-  <PlazaPage channel="news" :title="t('nw.mine')" back="/me" :open="false" narrow tab="me" data-testid="my-news">
+  <PlazaPage channel="news" :title="t('nw.mine')" back="/me" :open="false" list tab="me" data-testid="my-news">
     <MeIntro :title="t('nw.mine')" :sub="t('nw.my_sub')" :icon="ICON" />
     <div class="mtabs" role="tablist">
       <button v-for="x in TABS" :key="x" type="button" role="tab" :class="{ on: tab === x }" :data-tab="x" @click="tab = x">{{ t('nw.my_' + x) }}</button>
@@ -113,7 +113,7 @@ const ICON = 'M5 4h11l3 3v13H5zM8 9h8M8 13h8M8 17h5'
     <template v-else>
       <div v-if="!comments" class="muted">{{ t('loading') }}</div>
       <div v-else-if="!comments.length" class="card empty" data-testid="my-news-none">{{ t('nw.my_none_comments') }}</div>
-      <div v-else class="cl">
+      <div v-else class="cl own-list">
         <div v-for="c in comments" :key="c.id" class="card mc" data-testid="my-news-comment" :data-id="c.id" :data-status="c.status">
           <router-link :to="newsPath(c.news_id) + '#comments'" class="on"><i v-if="c.news_gone" class="tag">{{ t('nw.gone_tag') }}</i>{{ c.news_title }}</router-link>
           <p>{{ c.body }}</p>

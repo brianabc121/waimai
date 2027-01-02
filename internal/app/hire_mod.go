@@ -122,7 +122,8 @@ func setHireStatus(ctx context.Context, q Querier, t *modTarget, status string) 
 	if status == "removed" {
 		if _, err := q.Exec(ctx, `WITH x AS (UPDATE hire_applications SET status='closed', updated_at=now()
 				WHERE post_id=$1 AND status IN ('new', 'seen', 'talking', 'interview') RETURNING id)
-			UPDATE deal_threads SET closes_at = now() + interval '30 days' WHERE application_id IN (SELECT id FROM x)
+			UPDATE deal_threads SET closes_at = now() + interval '30 days' WHERE (application_id IN (SELECT id FROM x)
+				OR application_id IN (SELECT id FROM hire_applications WHERE post_id=$1 AND status='asking'))
 				AND (closes_at IS NULL OR closes_at > now() + interval '30 days')`, t.ID); err != nil {
 			return err
 		}
@@ -623,8 +624,18 @@ func (a *App) StoreHouseActions(ctx context.Context, branchID int64) ([]ModActio
 // before; applicants hear two hours before an interview; in the store's
 // morning, applications waiting more than a day are counted to it once;
 // half a year after a job closed the copies of the cards go; the
-// conversations past their time are deleted.
+// conversations past their time are deleted; and those who asked for it
+// hear of the new jobs that fit them (hire_alerts.go).
 func (a *App) HireSweep(ctx context.Context) (int, error) {
+	n, err := a.hireSweep(ctx)
+	if err != nil {
+		return n, err
+	}
+	m, err := a.jobAlertRound(ctx, time.Now(), 3*time.Minute)
+	return n + m, err
+}
+
+func (a *App) hireSweep(ctx context.Context) (int, error) {
 	rules, err := a.channelRules(ctx)
 	if err != nil {
 		return 0, err

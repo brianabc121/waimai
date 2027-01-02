@@ -29,8 +29,9 @@ const title = computed(() => String(s.value.title || '') || t('gallery.picks.tit
 </template>
 
 <style scoped>
-.gl-picks { max-width: 1180px; margin: 0 auto; padding: 0 16px; }
+.gl-picks { max-width: calc(var(--hm-page-w) + 32px); margin: 0 auto; padding: 0 16px; }
 .gl-picks h2 { font-size: 18px; margin: 20px 0 10px; overflow-wrap: anywhere; }
 .gl-strip { display: flex; gap: calc(12px * var(--hm-density, 1)); overflow-x: auto; padding-bottom: 6px; scroll-snap-type: x mandatory; }
 .gl-one { flex: none; width: min(46vw, 220px); scroll-snap-align: start; }
+@media (min-width: 1600px) { .gl-one { width: 260px; } }
 </style>

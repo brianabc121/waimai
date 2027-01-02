@@ -33,7 +33,7 @@ const title = computed(() => String(s.value.title || '') || t('starter.picks.tit
 </template>
 
 <style scoped>
-.st-picks { max-width: 1080px; margin: 0 auto; padding: 0 16px; }
+.st-picks { max-width: calc(var(--hm-page-w) + 32px); margin: 0 auto; padding: 0 16px; }
 .st-picks h2 { font-size: 16px; margin: 18px 0 10px; }
 .st-strip { display: flex; gap: calc(12px * var(--hm-density, 1)); overflow-x: auto; padding-bottom: 6px; }
 .st-pick { flex: none; width: 150px; background: var(--hm-surface); border: 1px solid var(--hm-line); border-radius: var(--hm-radius); padding: 8px; cursor: pointer; display: flex; flex-direction: column; gap: 6px; }

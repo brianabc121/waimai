@@ -9,23 +9,27 @@ import type { FeedPost } from '../../posts'
 import PlazaCard from './PlazaCard.vue'
 
 // far: the cards past the city's circle (docs/PLAZA_RADIUS_DESIGN.md §6.4);
-// reco: the cards of "推荐", which take "不感兴趣" (PlazaCard)
-const props = defineProps<{ posts: FeedPost[]; src?: 'plaza' | 'person'; far?: boolean; reco?: boolean }>()
+// reco: the cards of "推荐", which take "不感兴趣" (PlazaCard); list: the name
+// of the list they are, which a post's page goes along (listOrder.ts)
+const props = defineProps<{ posts: FeedPost[]; src?: 'plaza' | 'person'; far?: boolean; reco?: boolean; list?: string }>()
 const el = ref<HTMLElement | null>(null)
 const width = ref(window.innerWidth)
 let ro: ResizeObserver | null = null
 onMounted(() => {
   if (el.value) width.value = el.value.clientWidth
   if ('ResizeObserver' in window && el.value) {
-    ro = new ResizeObserver(es => { width.value = es[0].contentRect.width })
+    // kept out of sight while a post is looked at, it has no width: the
+    // columns stay as they are, or the way back would find the list elsewhere
+    ro = new ResizeObserver(es => { width.value = es[0].contentRect.width || width.value })
     ro.observe(el.value)
   }
 })
 onBeforeUnmount(() => ro?.disconnect())
 
 // by the room the list has, not the window: on a computer the list has the
-// whole width, 5 at 1440 and 4 at 1024 (docs/PLAZA_PC_DESIGN.md §21)
-const n = computed(() => width.value >= 1100 ? 5 : width.value >= 840 ? 4 : width.value >= 600 ? 3 : 2)
+// whole width, 5 at 1440 and 4 at 1024 (docs/PLAZA_PC_DESIGN.md §21); under a
+// post on a wide screen 6 (docs/POST_PAGE_DESIGN.md §3)
+const n = computed(() => width.value >= 1400 ? 6 : width.value >= 1100 ? 5 : width.value >= 840 ? 4 : width.value >= 600 ? 3 : 2)
 // a card's height, in widths of a column: the picture, or the cream of text, and the lines under it
 const tall = (p: FeedPost) => {
   const c = coverOf(p)
@@ -46,7 +50,7 @@ const cols = computed(() => {
 <template>
   <div ref="el" class="pcols" :style="{ gridTemplateColumns: `repeat(${n}, minmax(0, 1fr))` }" data-testid="plaza-cards">
     <div v-for="(c, i) in cols" :key="i" class="pcol">
-      <PlazaCard v-for="p in c" :key="p.id" :post="p" :src="src" :far="far" :reco="reco" />
+      <PlazaCard v-for="p in c" :key="p.id" :post="p" :src="src" :far="far" :reco="reco" :list="list" />
     </div>
   </div>
 </template>

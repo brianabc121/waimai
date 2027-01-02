@@ -8,11 +8,12 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { customer, loadCustomer, loginRoute } from '../../customer'
 import { t } from '../../i18n'
+import { onBack } from '../../kept'
 import { mall, regionName, shortPlace, start } from '../../mall'
 import { channelCity, type PlazaCity } from '../../plaza'
 import { wide } from '../../wide'
 import { HOUSE_TABS } from '../../homes'
-import { daysAgo, houseWants, moreError, wantBudget, wantShape, type HouseWant } from '../../homesMore'
+import { daysAgo, houseWants, moreError, wantBudget, wantReads, wantShape, wantsFresh, type HouseWant } from '../../homesMore'
 import MallLocation from '../mall/MallLocation.vue'
 import PlazaCities from '../plaza/PlazaCities.vue'
 import PlazaFrame from '../plaza/PlazaFrame.vue'
@@ -55,6 +56,11 @@ async function loadFar() {
 }
 watch(() => city.value?.id, () => { void load() })
 watch(deal, () => { void load() })
+// kept while one is read (App.vue): answered now, or found and gone from here
+onBack(t => {
+  if (!list.value) return
+  list.value = wantsFresh(list.value, t); far.value = wantsFresh(far.value, t)
+}, () => void load(), wantReads.madeSince)
 // the search is the homes': it goes to the channel's first tab with the words
 // (/homes with no tab opens the last one read: here it is 租房 that is meant)
 function toRent() { try { localStorage.setItem('homes-tab', 'rent') } catch { /* not allowed */ } }
@@ -158,7 +164,7 @@ onMounted(async () => {
 .hw.dim .hw-main { opacity: .6; }
 .hw-main { display: grid; gap: 12px; min-width: 0; }
 .hw-list { display: grid; gap: 12px; }
-@media (min-width: 640px) and (max-width: 1023px) { .hw-list { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 640px) and (max-width: 1023px), (min-width: 1600px) { .hw-list { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .hw-side { display: grid; gap: 14px; position: sticky; top: 12px; }
 .wc { display: grid; gap: 5px; text-decoration: none; color: var(--ink); }
 .wc .top { display: flex; align-items: center; gap: 8px; }

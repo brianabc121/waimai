@@ -437,9 +437,9 @@ func TestLicencesAndMallServices(t *testing.T) {
 	listed := func() *app.MallService {
 		list, err := testApp.MallServices(ctx, app.MallServiceQuery{At: &at, Industry: "massage", Lang: "zh"})
 		noErr(t, err)
-		for i := range list {
-			if list[i].Slug == s.slug {
-				return &list[i]
+		for i := range list.Stores {
+			if list.Stores[i].Slug == s.slug {
+				return &list.Stores[i]
 			}
 		}
 		return nil

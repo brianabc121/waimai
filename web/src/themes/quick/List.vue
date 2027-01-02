@@ -206,4 +206,9 @@ watch(current, id => showChip(tabs.value, tabs.value?.querySelector<HTMLElement>
 .qk-add :deep(.hm-off) { padding: 4px 8px; border-radius: 6px; background: var(--hm-bg); }
 .qk-item.off .qk-text, .qk-item.off .qk-price { opacity: .6; }
 @media (max-width: 380px) { .qk-add :deep(.hm-step) { width: 34px; height: 34px; } .qk-item { column-gap: 8px; } }
+/* two goods to a row where there is room: a name and its price stay near each other */
+@media (min-width: 1600px) {
+  .qk-goods section { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 16px; }
+  .qk-goods h2 { grid-column: 1 / -1; }
+}
 </style>

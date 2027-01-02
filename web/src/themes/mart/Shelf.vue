@@ -31,4 +31,5 @@ defineEmits<{ more: [] }>()
 .mt-row::-webkit-scrollbar { display: none; }
 .mt-one { flex: none; width: 124px; }
 @media (min-width: 768px) { .mt-one { width: 148px; } }
+@media (min-width: 1600px) { .mt-one { width: 176px; } }
 </style>

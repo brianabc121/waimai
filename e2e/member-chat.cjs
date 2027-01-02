@@ -1,11 +1,12 @@
 // 群友私聊 in a real browser (docs/USER_GROUP_DESIGN.md §21): in a group
 // customers made, one taps another's picture on a message, 私聊 on the card
 // opens the chat with the group the two share on top; three messages go
-// before the other answers and the box closes with the reason; the other
-// finds it in 消息 marked 私聊, answers, and the box opens again; a
+// before the other answers and the box closes with the reason; the other,
+// whose contact she is not, finds it in 陌生消息 (docs/CONTACTS_DESIGN.md §6),
+// takes it, has it in 消息 marked 私聊, answers, and the box opens again; a
 // message is reported from the chat and the platform's queue shows that
 // message only, marked 群友私聊; 屏蔽 stops the other's messages and is
-// taken back; 允许群友和互相关注的人私聊我 turned off in 隐私设置 leaves
+// taken back; 谁都不行 under 谁能主动私聊我 in 隐私设置 leaves
 // “TA 关闭了私聊” on the card. Two fans of a store's group write to each other the same way,
 // the chat saying which fan group they share.
 // Usage: BASE_URL=http://localhost:8080 node e2e/member-chat.cjs   (needs seed data and OTP_DEV_ECHO=true)
@@ -119,11 +120,20 @@ step('three messages go, a contact and a link among them; the box closes saying 
 
 // ---- Ben finds it in 消息 and answers ----
 await ben.goto(BASE + '/messages')
+await ben.click(tid('inbox-strangers'))
+const asks = ben.locator(`${tid('stranger-row')}[data-id="${chat}"]`)
+await asks.waitFor()
+const said = await asks.innerText()
+expect(said.includes(`小安${stamp}`) && said.includes(groupName) && /(^|\n)3$/.test(said.trim()), 'who, the group of both, three unread: ' + said)
+await shot(ben, 'dm-03-stranger')
+await asks.click()
+await ben.waitForURL(u => u.pathname === `/me/chats/${chat}`)
+await ben.click(tid('dm-stranger-take'))
+await ben.waitForSelector(tid('deal-input'))
+await ben.goto(BASE + '/messages')
 const row = ben.locator(`${tid('dm-row')}[data-id="${chat}"]`)
 await row.waitFor()
 expect((await row.innerText()).includes(`小安${stamp}`) && (await row.innerText()).includes('私聊'), 'the row: who, and that it is a private chat')
-expect((await row.locator(tid('dm-row-unread')).innerText()).trim() === '3', 'three unread')
-await shot(ben, 'dm-03-inbox')
 await row.click()
 await ben.waitForURL(u => u.pathname === `/me/chats/${chat}`)
 await ben.waitForSelector(`${tid('deal-msg')}[data-mine=false]:has-text("周末团购水果")`)
@@ -135,7 +145,7 @@ await ann.waitForSelector(tid('deal-input'))
 expect(await ann.locator(tid('dm-wait')).count() === 0 && await ann.locator(tid('dm-left')).count() === 0, 'no limit once answered')
 await say(ann, '好，周六上午到')
 await shot(ann, 'dm-04-talking')
-step('he finds it in 消息 marked 私聊 with 3 unread and answers; her box opens again with no limit')
+step('he finds it in 陌生消息 with 3 unread, takes it, has it in 消息 marked 私聊 and answers; her box opens again with no limit')
 
 // ---- a message reported from the chat: the platform sees that one only ----
 const theirs = ben.locator(`${tid('deal-msg')}[data-mine=false]:has-text("annlou88")`)
@@ -177,12 +187,11 @@ await ben.click(tid('deal-block'))
 await ben.waitForSelector(tid('deal-input'))
 step('屏蔽 stops her messages and tells her so; taken back, the two write again')
 
-// ---- 允许群友和互相关注的人私聊我 off: the card says so ----
+// ---- 谁能主动私聊我: 谁都不行: the card says so ----
 await cat.goto(BASE + '/me/privacy')
-const sw = cat.locator(tid('privacy-dm'))
-await sw.waitFor()
-expect(await sw.isChecked(), 'on to begin with')
-await sw.click()
+await cat.waitForSelector(tid('privacy-dm'))
+expect(await cat.isChecked(tid('privacy-dm-mates')), 'group mates and contacts to begin with')
+await cat.check(tid('privacy-dm-none'))
 await cat.waitForSelector(tid('privacy-saved'))
 await ann.goto(`${BASE}/groups/${gid}`)
 const hers = ann.locator(`${tid('gm')}:has-text("我是小西")`)
@@ -193,7 +202,7 @@ expect(await ann.locator(`${tid('person-card')} ${tid('pf-chat')}`).count() === 
 const catHandle = (await api(cat, 'GET', '/customer/community')).handle
 expect(await refused(ann, 'POST', '/customer/dms', { handle: catHandle }) === 'DM_OFF', 'and none begun by the address')
 await shot(ann, 'dm-06-off')
-step('允许群友和互相关注的人私聊我 turned off in 隐私设置: her card says TA 关闭了私聊 and no chat begins')
+step('谁都不行 under 谁能主动私聊我 in 隐私设置: her card says TA 关闭了私聊 and no chat begins')
 
 // ---- two fans of a store's group ----
 const desk = await open({ width: 1440, height: 900 })
@@ -219,8 +228,10 @@ const shared = await dan.innerText(tid('dm-group'))
 expect(shared.includes('粉丝群') && shared.includes(fanGroup.name), 'the fan group the two share: ' + shared)
 await say(dan, '你也常来这家吗')
 await eve.goto(BASE + '/messages')
-await eve.click(`${tid('dm-row')}[data-id="${fanChat}"]`)
+await eve.click(tid('inbox-strangers'))
+await eve.click(`${tid('stranger-row')}[data-id="${fanChat}"]`)
 await eve.waitForSelector(`${tid('deal-msg')}[data-mine=false]:has-text("你也常来这家吗")`)
+await eve.click(tid('dm-stranger-take'))
 await say(eve, '每周都来')
 await dan.waitForSelector(`${tid('deal-msg')}[data-mine=false]:has-text("每周都来")`)
 // one who is in no group with her cannot begin

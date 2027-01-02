@@ -52,7 +52,7 @@ async function send(a: ModAction) {
 </script>
 
 <template>
-  <PlazaPage channel="feed" :title="t('fd.me_title')" back="/me" :open="false" narrow tab="me">
+  <PlazaPage channel="feed" :title="t('fd.me_title')" back="/me" :open="false" list tab="me">
     <MeIntro :title="t('mi.community')" :sub="t('mi.community_sub')" icon="M8.5 4h7v3h-7zM8.5 5.5H5.5v15h13v-15h-3M8.5 11.5h7M8.5 15h4.5" />
     <div v-if="error" class="banner bad" data-testid="community-error">{{ error }}</div>
     <div v-if="heat" class="card heat" data-testid="my-heat">
@@ -73,6 +73,7 @@ async function send(a: ModAction) {
       </router-link>
     </div>
     <p v-if="!busy && !list.length" class="muted none" data-testid="community-none">{{ t('fd.me_none') }}</p>
+    <div class="own-list">
     <div v-for="a in list" :key="a.id" class="card act" :class="{ lit: lit === a.id }" data-testid="community-action" :data-action="a.id">
       <div class="row between">
         <b>{{ t('fd.a.' + a.kind) }}<template v-if="STOPS.includes(a.kind)"> · {{ a.forever ? t('fd.a_forever') : t('fd.a_until', { day: day(a.until) }) }}</template>
@@ -101,6 +102,7 @@ async function send(a: ModAction) {
           <button class="btn small" data-testid="appeal-open" @click="open = a.id">{{ t('fd.appeal') }}</button>
         </div>
       </template>
+    </div>
     </div>
   </PlazaPage>
 </template>

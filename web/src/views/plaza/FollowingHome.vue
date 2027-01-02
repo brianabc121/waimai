@@ -12,16 +12,16 @@
 // turn those off, and the device remembers. On a computer a card beside it
 // has one's numbers.
 import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRouter } from 'vue-router'
 import { cardLink, type CardView } from '../../cards'
 import { customer } from '../../customer'
 import { count, followDotOff, followError, followMoves, following, followingSeen, followingStrip, noteTo, type FollowNote, type FollowStrip as Strip } from '../../follows'
 import { pick, t } from '../../i18n'
 import { addPage } from '../../im/pageMerge'
 import { channelCity } from '../../plaza'
-import { over, overList, overTo } from '../../plazaOverlay'
+import { keepOrder, postTo } from '../../listOrder'
 import { avatarOf, when, type FeedPost, type PostFace } from '../../posts'
-import { wide } from '../../wide'
+import { broad, wide } from '../../wide'
 import FeedDialogs from '../feed/FeedDialogs.vue'
 import PostItem from '../feed/PostItem.vue'
 import { fx, gonePost, signedIn } from '../feed/feed'
@@ -32,7 +32,7 @@ import PlazaCities from './PlazaCities.vue'
 import PlazaFrame from './PlazaFrame.vue'
 
 defineOptions({ name: 'FollowingHome' })
-const router = useRouter(), route = useRoute()
+const router = useRouter()
 const FILTERS = ['', 'people', 'stores', 'starred'] as const
 const ask = reactive({ filter: '' as string, who: '' })
 const typed = ref('')
@@ -49,6 +49,8 @@ function toggleNotes() {
   void load(true)
 }
 const strip = ref<Strip | null>(null)
+// three columns from 1600 up, once there is something for the right one
+const three = computed(() => broad.value && !state.needLogin && !!strip.value && state.following > 0)
 // the plaza's city on the bar: the other channels read it, this one does not
 const { list: cityList, city, choosing, init: initCity, pick: pickCity } = channelCity()
 
@@ -169,8 +171,8 @@ watch(whose, (now, was) => {
   void load(true)
 })
 
-// the window over the list goes through the posts in this order
-const listed = () => overList('p', state.posts.map(p => p.id), state.next ? next : undefined)
+// a post's page goes to the one before and after in this order
+const listed = () => keepOrder('follow', state.posts.map(p => p.id), state.next ? next : undefined)
 watch(() => state.posts.map(p => p.id).join(',') + '|' + state.next, listed)
 // kept while one looks at a post: back here it is as it was, unless one
 // followed or let go of someone meanwhile. After ten minutes away it is a
@@ -211,7 +213,7 @@ watch(() => [fx.blocked, fx.dropped.length, fx.hiddenBrands.length], () => {
   void loadStrip()
 })
 
-const open = (p: FeedPost) => router.push(overTo(route, `/p/${p.id}`, { from: 'follow' }))
+const open = (p: FeedPost) => router.push(postTo(p.id, 'follow', 'follow'))
 function card(v: CardView) { const to = cardLink(v); if (to) void router.push(to) }
 function gone(p: FeedPost) { state.posts = state.posts.filter(x => x.id !== p.id) }
 // the search is the plaza's: it looks in the city's posts
@@ -233,7 +235,18 @@ const login = () => signedIn(router)
       <router-link to="/plaza/following/list" class="fw-list" data-testid="follow-list-link">{{ t('fo.list') }} ›</router-link>
     </template>
 
-    <div class="fw" :class="{ pc: wide }">
+    <div class="fw" :class="{ pc: wide, three: three }">
+      <!-- from 1600 up one's numbers are on the left and whom to follow on the right (docs/PAGE_WIDTH.md) -->
+      <aside v-if="three" class="fw-side" data-testid="following-left">
+        <div class="card mine">
+          <h3>{{ t('fo.pc_mine') }}<router-link to="/plaza/following/list" data-testid="following-manage">{{ t('fo.manage') }} ›</router-link></h3>
+          <div class="nums">
+            <router-link to="/plaza/following/list"><b>{{ count(strip?.following ?? 0) }}</b><small>{{ t('fo.n_following') }}</small></router-link>
+            <router-link to="/plaza/following/list?tab=fans"><b>{{ count(strip?.fans ?? 0) }}</b><small>{{ t('fo.n_fans') }}</small></router-link>
+          </div>
+        </div>
+        <RecoSide />
+      </aside>
       <div class="fw-main">
         <template v-if="state.needLogin"><div class="pz-empty fw-empty" data-testid="following-login">
           <span class="ico"><svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11.500a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7zM2.500 20c.800-3.400 3.200-5.200 6.500-5.200s5.700 1.800 6.500 5.200M16 4.800a3.500 3.500 0 0 1 0 6.400M18.200 15.200c1.700.800 2.800 2.400 3.300 4.800" /></svg></span>
@@ -306,21 +319,21 @@ const login = () => signedIn(router)
 
       <!-- a computer: one's own numbers beside the list (效果图 06) -->
       <aside v-if="wide && !state.needLogin && strip" class="fw-side" data-testid="following-side">
-        <div class="card mine">
+        <div v-if="!three" class="card mine">
           <h3>{{ t('fo.pc_mine') }}<router-link to="/plaza/following/list" data-testid="following-manage">{{ t('fo.manage') }} ›</router-link></h3>
           <div class="nums">
             <router-link to="/plaza/following/list"><b>{{ count(strip.following) }}</b><small>{{ t('fo.n_following') }}</small></router-link>
             <router-link to="/plaza/following/list?tab=fans"><b>{{ count(strip.fans) }}</b><small>{{ t('fo.n_fans') }}</small></router-link>
           </div>
         </div>
-        <RecoSide />
+        <RecoSide v-if="!three" />
         <FollowSuggest v-if="state.following" :city="city?.id" compact />
       </aside>
     </div>
 
     <template #after>
       <PlazaCities v-if="choosing && cityList" :list="cityList" :chosen="city?.id ?? 0" @pick="pickCity" @close="choosing = false" />
-      <FeedDialogs v-if="!over.open" />
+      <FeedDialogs />
     </template>
   </PlazaFrame>
 </template>
@@ -367,9 +380,13 @@ const login = () => signedIn(router)
   .fw-posts { margin: 0; border-radius: 14px; overflow: hidden; box-shadow: 0 3px 12px rgba(90, 40, 15, .06); }
   .fw-main { max-width: 680px; width: 100%; margin: 0 auto; }
 }
-/* a computer: the list in the middle, one's numbers beside it */
-.fw.pc { grid-template-columns: minmax(0, 680px) 300px; justify-content: center; gap: 24px; align-items: start; }
-.fw.pc .fw-main { margin: 0; }
+/* a computer: as wide as the channels over it (pageWidth.css), the list with
+   one's numbers beside it; in three from 1600 up, so a line stays readable */
+.fw.pc { grid-template-columns: minmax(0, 1fr) 300px; gap: 24px; align-items: start; }
+.fw.pc.three { grid-template-columns: 280px minmax(0, 1fr) 320px; }
+.fw.pc .fw-main { margin: 0; max-width: none; }
+.fw.pc > .fw-main:only-child { grid-column: 1 / -1; }
+.fw.pc > .fw-main:only-child .fw-sg { width: 100%; max-width: 760px; margin: 0 auto; }
 .fw-side { position: sticky; top: 16px; display: grid; gap: 14px; }
 .mine h3 { margin: 0 0 10px; font-size: 15px; display: flex; align-items: center; justify-content: space-between; }
 .mine h3 a { font-size: 13px; font-weight: 400; color: var(--red); text-decoration: none; }

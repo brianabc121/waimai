@@ -67,6 +67,9 @@ func (a *App) dealVideoConv(ctx context.Context, tx pgx.Tx, to ChatVideoTo, c *c
 	if _, err := a.dealWritable(ctx, tx, to.Deal, t); err != nil {
 		return err
 	}
+	if err := dmMedia(ctx, tx, t, t.sideOf(to.Deal)); err != nil {
+		return err // before it is uploaded, not after
+	}
 	c.Thread, c.Customer, c.User, c.Branch = t.ID, to.Deal.CustomerID, to.Deal.UserID, to.Deal.BranchID
 	c.Key = dealVideoKey(t, to.Deal)
 	c.Self, c.Peer = customerIM(to.Deal.CustomerID), dealPeer(t.ID)

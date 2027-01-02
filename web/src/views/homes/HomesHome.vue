@@ -19,17 +19,20 @@
 // HousePlaces.vue), and the cards say how far from it. A city's address
 // (/homes/rent/ph/makati, /homes/sale/ph/makati/2br, §23.9; what search
 // engines are given) opens this with that city, tab and bedrooms chosen.
+// It is kept while one looks at a home: the way back finds it as it was
+// (App.vue, docs/POST_PAGE_DESIGN.md §9).
 import { computed, defineAsyncComponent, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { customer, loadCustomer, loginRoute } from '../../customer'
 import { t } from '../../i18n'
+import { onBack } from '../../kept'
 import { mall, regionName, shortPlace, start } from '../../mall'
 import { mapsKey } from '../../maps'
 import { channelCity, type PlazaCity } from '../../plaza'
 import { wide } from '../../wide'
 import {
   HOUSE_BEDS, HOUSE_BIZ_DEALS, HOUSE_BIZ_KINDS, HOUSE_FURNISH, HOUSE_RENT_KINDS, HOUSE_SALE_KINDS, HOUSE_SORTS, HOUSE_TABS, favHouse, homesCityPath, homesError,
-  houseBedsOfSlug, houseCode, homesTotal, houseList, housesHome,
+  houseBedsOfSlug, houseCode, houseMadeSince, homesFresh, homesOff, homesTotal, houseList, housesHome,
   type HouseAsk, type HouseCard, type HouseDeal, type HousesHome,
 } from '../../homes'
 import { adMore, adSeenCodes } from '../../tgAd'
@@ -248,6 +251,16 @@ onMounted(async () => {
   const aid = Number(route.query.alert)
   if (aid && (customer.verified || await loadCustomer())) void openAlert(aid)
 })
+// back from a home: the hearts given there, one's own as it is now (谈着呢,
+// 已租出), without those taken off; read again when one signed in or out meanwhile
+// or listed one
+onBack(() => {
+  if (!list.value) return
+  // the server's list is as much shorter: so is where its next page starts
+  const gone = list.value.filter(h => homesOff(h) && !h.ad).length
+  next -= gone; total.value.total -= gone
+  list.value = homesFresh(list.value); far.value = homesFresh(far.value)
+}, () => { void loadPlaces(); void load() }, houseMadeSince)
 const wanted = () => router.push('/homes/wanted')
 </script>
 

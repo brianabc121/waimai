@@ -40,7 +40,7 @@ onMounted(() => { shelf.q = ''; shelf.searching = false })
 
 <style scoped>
 .gl { min-height: 100vh; background: var(--hm-bg); color: var(--hm-ink); font-family: var(--hm-font); }
-.gl-top { background: var(--hm-surface); border-bottom: 1px solid var(--hm-line); padding: 12px max(16px, calc((100% - 1148px) / 2)) 10px; }
+.gl-top { background: var(--hm-surface); border-bottom: 1px solid var(--hm-line); padding: 12px max(16px, calc((100% - var(--hm-page-w)) / 2)) 10px; }
 .gl-line { display: flex; align-items: center; gap: 10px; }
 .gl-logo { flex: none; width: 40px; height: 40px; border-radius: 999px; }
 .gl-line h1 { flex: 1; min-width: 0; font-size: 18px; line-height: 1.3; margin: 0; overflow-wrap: anywhere; }
@@ -48,5 +48,5 @@ onMounted(() => { shelf.q = ''; shelf.searching = false })
 .gl-views { display: flex; gap: 8px; margin-top: 10px; }
 .gl-views button { flex: 1; min-height: 40px; border-radius: 999px; border: 1px solid var(--hm-line); background: var(--hm-bg); color: var(--hm-ink); font: inherit; font-weight: 600; cursor: pointer; }
 .gl-views button.on { background: var(--hm-brand); border-color: var(--hm-brand); color: var(--hm-on-brand); }
-.gl-offers { max-width: 1148px; margin: 10px auto 0; padding: 8px 14px; border-radius: var(--hm-radius); background: var(--hm-surface); color: var(--hm-accent); font-size: 13px; overflow-wrap: anywhere; margin-inline: max(16px, calc((100% - 1148px) / 2)); }
+.gl-offers { max-width: var(--hm-page-w); margin: 10px auto 0; padding: 8px 14px; border-radius: var(--hm-radius); background: var(--hm-surface); color: var(--hm-accent); font-size: 13px; overflow-wrap: anywhere; margin-inline: max(16px, calc((100% - var(--hm-page-w)) / 2)); }
 </style>

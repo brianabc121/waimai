@@ -67,7 +67,7 @@ const stateText = (v: HouseViewing) => v.state === 'cancelled' && v.cancel_by
 </script>
 
 <template>
-  <PlazaPage channel="homes" :title="t('fy.mv.title')" back="/me/homes" :open="false" narrow tab="me">
+  <PlazaPage channel="homes" :title="t('fy.mv.title')" back="/me/homes" :open="false" list tab="me">
     <MeIntro :title="t('fy.mv.title')" :sub="t('fy.mv.intro')" icon="M4 11 12 4l8 7M6 9.5V20h12V9.5M9 14h6" />
     <div class="tabs" role="tablist">
       <button v-for="k in (['mine', 'theirs'] as const)" :key="k" type="button" role="tab" :aria-selected="tab === k" :class="{ on: tab === k }" :data-tab="k" data-testid="viewings-tab" @click="tab = k">{{ t('fy.mv.' + k) }}</button>
@@ -75,6 +75,7 @@ const stateText = (v: HouseViewing) => v.state === 'cancelled' && v.cancel_by
     <div v-if="error" class="banner bad">{{ error }}</div>
     <div v-if="!list && !error" class="muted">{{ t('loading') }}</div>
     <div v-else-if="list && !rows.length" class="card empty" data-testid="viewings-none">{{ t('fy.mv.none') }}</div>
+    <div class="own-list">
     <div v-for="v in rows" :key="v.id" class="card vr" :class="{ hot: v.id === saidId || v.id === cameId }" data-testid="viewing-row" :data-id="v.id" :data-state="v.state">
       <router-link :to="`/homes/${v.house.code}`" class="pin">
         <span class="cv"><img v-if="v.house.cover" v-small="60" :src="v.house.cover.url" alt="" /></span>
@@ -114,6 +115,7 @@ const stateText = (v: HouseViewing) => v.state === 'cancelled' && v.cancel_by
         <input v-model="replies[v.id]" maxlength="100" :placeholder="t('fy.r.ph')" :aria-label="t('fy.r.h')" data-testid="viewing-reply-text" />
         <button type="button" class="btn small" :disabled="!(replies[v.id] ?? '').trim() || busy === v.id" data-testid="viewing-reply-send" @click="reply(v)">{{ t('fy.r.send') }}</button>
       </div>
+    </div>
     </div>
     <div v-if="note" class="mv-note" role="status" data-testid="viewings-note">{{ note }}</div>
   </PlazaPage>

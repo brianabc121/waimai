@@ -5,6 +5,7 @@
 //   google - Google Maps JavaScript API, when GOOGLE_MAPS_API_KEY is a real key
 //   stub   - a tile-less grid, when the key is the word "stub" (tests, demos)
 import { fromScreen, parseLatLng, toScreen, world, type LatLng, type Pt, type View } from './geo'
+import { justCountry } from './placeList'
 import { siteConfig } from './siteConfig'
 
 // A place offered to the customer. `at` is missing on a typed suggestion until
@@ -198,9 +199,10 @@ function predictions(lib: any, suggestions: any[], max: number, lang: string | u
     }
   })
 }
-// geocoded is the fallback: the geocoder's answers for typed words.
+// geocoded is the fallback: the geocoder's answers for typed words. One that
+// made out only the country is left out: chosen, it would put the pin there.
 function geocoded(typed: string, results: any[]): Spot[] {
-  return (results ?? []).slice(0, 5).map((r: any): Spot => ({
+  return (results ?? []).filter((r: any) => !justCountry(typed, r)).slice(0, 5).map((r: any): Spot => ({
     ...named(typed, r.formatted_address ?? ''), weak: true, id: r.place_id,
     at: [r.geometry.location.lat(), r.geometry.location.lng()] as LatLng,
   }))

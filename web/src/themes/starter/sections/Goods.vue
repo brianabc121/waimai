@@ -45,11 +45,11 @@ function go(id: number) {
 </template>
 
 <style scoped>
-.st-cats { position: sticky; top: var(--hm-top, 0px); z-index: 5; display: flex; gap: 8px; overflow-x: auto; padding: 10px max(16px, calc((100% - 1048px) / 2)); background: var(--hm-bg); }
+.st-cats { position: sticky; top: var(--hm-top, 0px); z-index: 5; display: flex; gap: 8px; overflow-x: auto; padding: 10px max(16px, calc((100% - var(--hm-page-w)) / 2)); background: var(--hm-bg); }
 .st-cats button { flex: none; min-height: 40px; padding: 0 14px; border: 1px solid var(--hm-line); border-radius: 999px; background: var(--hm-surface); color: var(--hm-ink); font: inherit; cursor: pointer; }
 .st-cats button.on { background: var(--hm-brand); border-color: var(--hm-brand); color: var(--hm-on-brand); }
 .st-cats small { color: inherit; opacity: .8; }
-.st-goods { padding: 0 16px; max-width: 1080px; margin: 0 auto; }
+.st-goods { padding: 0 16px; max-width: calc(var(--hm-page-w) + 32px); margin: 0 auto; }
 .st-goods section { scroll-margin-top: calc(64px + var(--hm-top, 0px)); }
 .st-goods h2 { font-size: 16px; margin: 18px 0 10px; }
 .st-empty { color: var(--hm-muted); text-align: center; padding: 48px 0; }
@@ -60,5 +60,6 @@ function go(id: number) {
 .st-item.off { opacity: .6; }
 .st-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: auto; font-weight: 600; color: var(--hm-brand); }
 @media (min-width: 768px) { .st-grid { grid-template-columns: repeat(calc(var(--cols) * 2), minmax(0, 1fr)); } }
+@media (min-width: 1600px) { .st-grid { grid-template-columns: repeat(calc(var(--cols) * 2 + 1), minmax(0, 1fr)); } }
 @media (prefers-reduced-motion: reduce) { .st-cats button { transition: none; } }
 </style>

@@ -209,6 +209,7 @@ extend({
   'msg.community.removed.deal': ['你的一条消息已被删除', 'A message of yours was taken down'],
   'msg.community.removed.deal.body': ['“{excerpt}” 违反社区规范第 {rule} 条。可以在 {appeal_days} 天内申诉。', '“{excerpt}” breaks rule {rule} of the community. You can appeal within {appeal_days} days.'],
   // job applications (docs/SECONDHAND_JOBS_DESIGN.md §14)
+  'msg.jobs.fit': ['有 {n} 个新职位适合你', '{n} new jobs that suit you'], 'msg.jobs.fit.body': ['都对得上你的求职名片，点这里看', 'They match your job card. Tap to see them'],
   'msg.jobs.seen': ['店家查看了你的投递', 'The store read your application'],
   'msg.jobs.seen.body': ['{store} · {title}', '{store} · {title}'],
   'msg.jobs.interview': ['店家约你面试', 'The store asks you to an interview'],

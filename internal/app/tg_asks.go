@@ -101,7 +101,7 @@ func (a *App) tgAsks(ctx context.Context, q Querier, clicks []tgAskClick) ([]tgA
 			AND opened_at BETWEEN $5 AND $6
 		UNION ALL SELECT customer_id, 'yp', yp_entry_id, opened_at, 'ask', 2 FROM deal_threads WHERE kind = 'yp' AND yp_entry_id = ANY($3) AND opened_at BETWEEN $5 AND $6
 		UNION ALL SELECT customer_id, 'yp', entry_id, at, 'phone', 1 FROM yp_reveals WHERE entry_id = ANY($3) AND at BETWEEN $5 AND $6
-		UNION ALL SELECT customer_id, 'job', post_id, created_at, 'apply', 0 FROM hire_applications WHERE post_id = ANY($4) AND created_at BETWEEN $5 AND $6
+		UNION ALL SELECT customer_id, 'job', post_id, created_at, CASE WHEN status = 'asking' THEN 'chat' ELSE 'apply' END, 0 FROM hire_applications WHERE post_id = ANY($4) AND created_at BETWEEN $5 AND $6
 		ORDER BY 4, 6`,
 		[]any{of("house"), of("market"), of("yp"), of("job"), from, to}, func(r pgx.Rows) error {
 			var x ask

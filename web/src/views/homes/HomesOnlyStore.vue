@@ -98,4 +98,11 @@ h2 { margin: 6px 2px 0; font-size: 16px; }
 .empty { text-align: center; color: var(--muted); padding: 22px 12px; }
 .note { margin: 4px 0 0; padding: 10px 12px; border-radius: 10px; background: #fbf1df; color: #8a5a1c; font-size: 12.5px; line-height: 1.5; }
 .reportbtn { justify-self: center; border: 0; background: none; color: var(--muted); font: inherit; font-size: 13px; text-decoration: underline; cursor: pointer; }
+/* a computer, as wide as every page (docs/PAGE_WIDTH.md): who it is on the left, what it has on the right */
+@media (min-width: 1280px) {
+  .hms { max-width: var(--page-max); padding: 20px var(--page-pad) 32px; grid-template-columns: 360px minmax(0, 1fr); grid-template-rows: repeat(6, auto) 1fr; column-gap: 24px; align-items: start; }
+  .hcard { grid-column: 1; grid-row: 1 / span 7; position: sticky; top: 16px; }
+  .hms > :not(.hcard) { grid-column: 2; }
+  .hl { grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 14px; }
+}
 </style>

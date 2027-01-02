@@ -681,8 +681,8 @@ func (a *App) opsCreateAccount(ctx context.Context, key *OpsKey, in OpsAccountIn
 // follow and taking no messages (第三批 opens the chats).
 func opsProfile(ctx context.Context, tx pgx.Tx, id, plazaID int64) error {
 	for range 5 {
-		_, err := tx.Exec(ctx, `INSERT INTO community_profiles (customer_id, handle, age_ok_at, rules_ok_at, age_ok_min, plaza_id, suggest_ok, dm_ok)
-			VALUES ($1, $2, now(), now(), 18, $3, false, false)`, id, newHandle(), plazaID)
+		_, err := tx.Exec(ctx, `INSERT INTO community_profiles (customer_id, handle, age_ok_at, rules_ok_at, age_ok_min, plaza_id, suggest_ok, dm_who)
+			VALUES ($1, $2, now(), now(), 18, $3, false, 'none')`, id, newHandle(), plazaID)
 		if err == nil || !isUnique(err, "community_profiles_handle_key") {
 			return err
 		}

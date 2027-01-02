@@ -165,6 +165,13 @@ func (a *App) postDeal(ctx context.Context, tx pgx.Tx, t *dealThread, m dealMsg)
 	if err != nil {
 		return 0, err
 	}
+	// the poster's first answer to an application: how soon they answer
+	// (docs/JOBS_RESEARCH_DESIGN.md §3)
+	if t.Kind == "application" && m.Sender == "other" {
+		if _, err := tx.Exec(ctx, `UPDATE hire_applications SET answered_at = now() WHERE id=$1 AND answered_at IS NULL`, t.ApplicationID); err != nil {
+			return 0, err
+		}
+	}
 	// who it counts as unread for: the other side of a person's message,
 	// both of the system's, the one side of a warning
 	custUnread, otherUnread := 0, 0
@@ -460,6 +467,11 @@ func (a *App) dealWritable(ctx context.Context, tx pgx.Tx, p DealParty, t *dealT
 	if p.CustomerID == 0 {
 		return false, nil
 	}
+	if t.Kind == "application" && side == "customer" {
+		if err := askMayWrite(ctx, tx, t.ApplicationID); err != nil {
+			return false, err
+		}
+	}
 	w, err := a.writer(ctx, tx, p.CustomerID)
 	if err != nil {
 		return false, err
@@ -510,6 +522,11 @@ func (a *App) sendDealIn(ctx context.Context, tx pgx.Tx, rules ChannelRules, p D
 	if err := a.mayDeal(ctx, tx, rules, p, t); err != nil {
 		return err
 	}
+	if m.Kind != "text" {
+		if err := dmMedia(ctx, tx, t, side); err != nil {
+			return err
+		}
+	}
 	tags = dealTagsFor(t.Kind, tags)
 	m.Sender, m.By, m.Risk = side, p.UserID, tags
 	id, err := a.postDeal(ctx, tx, t, m)
@@ -533,6 +550,12 @@ func (a *App) sendDealIn(ctx context.Context, tx pgx.Tx, rules ChannelRules, p D
 		// a private chat, one of a 黄页 entry or of an account of the
 		// platform, is kept half a year after its last message
 		if _, err := tx.Exec(ctx, `UPDATE deal_threads SET delete_at = now() + interval '180 days' WHERE id=$1`, t.ID); err != nil {
+			return err
+		}
+	}
+	if t.Kind == "member" && side == "other" {
+		// who answers has taken the chat (strangers.go)
+		if _, err := tx.Exec(ctx, `UPDATE deal_threads SET other_accepted_at = now(), other_ignored_at = NULL WHERE id=$1 AND other_accepted_at IS NULL`, t.ID); err != nil {
 			return err
 		}
 	}
@@ -657,7 +680,7 @@ func (a *App) runDealAlert(ctx context.Context, j dealAlertJob) error {
 		if err != nil {
 			return err
 		}
-		m := PushMessage{TitleKey: "sys.push.jobs.applicant_wrote", Body: store, Tag: tag, URL: fmt.Sprintf("/merchant/hiring?a=%d", t.ApplicationID)}
+		m := PushMessage{TitleKey: "sys.push.jobs.applicant_wrote", Body: store, Tag: tag, URL: fmt.Sprintf("/merchant/hiring?tab=apps&app=%d", t.ApplicationID)}
 		for _, u := range users {
 			if err := a.sendPush(ctx, pushJob{UserID: u, Message: m}); err != nil && err != ErrNotFound {
 				continue
@@ -920,6 +943,11 @@ func (a *App) SweepDeals(ctx context.Context) (int, error) {
 			WHERE m.thread_id = t.id AND (c.status = 'open' OR c.closed_at > now() - interval '90 days'))
 		AND NOT EXISTS (SELECT 1 FROM hire_applications x WHERE x.id = t.application_id AND x.status IN ('new', 'seen', 'talking', 'interview'))`)
 	if err != nil {
+		return 0, err
+	}
+	// who only asked has nothing left without the conversation (hire_ask.go)
+	if _, err := a.DB.Exec(ctx, `DELETE FROM hire_applications x WHERE x.status='asking' AND x.created_at < now() - interval '1 day'
+		AND NOT EXISTS (SELECT 1 FROM deal_threads t WHERE t.application_id = x.id)`); err != nil {
 		return 0, err
 	}
 	return int(tag.RowsAffected()), nil

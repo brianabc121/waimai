@@ -154,9 +154,12 @@ type Privacy struct {
 	// their picture (docs/PROFILE_MOMENTS_DESIGN.md §6.3, §8.4); left out
 	// of a change, it stays.
 	ShopsSee *bool `json:"shops_see"`
-	// DM: people in a group with them may write to them in private (dm.go);
-	// left out of a change, it stays.
-	DM *bool `json:"dm"`
+	// DMWho: who may begin a private chat with them (dm.go): mates (people
+	// in a group with them, and contacts), contacts, or none; StrangersTell:
+	// they are told, once a day, that strangers wrote (strangers.go). Left
+	// out of a change, each stays.
+	DMWho         *string `json:"dm_who"`
+	StrangersTell *bool   `json:"strangers_tell"`
 	// Far: when a post of theirs is hot, cities further away may read it
 	// (docs/PLAZA_HEAT_DESIGN.md §8); left out of a change, it stays.
 	Far *bool `json:"far"`
@@ -184,11 +187,11 @@ func (a *App) PrivacyOf(ctx context.Context, customerID int64) (*Privacy, error)
 	if _, err := communityProfile(ctx, a.DB, customerID); err != nil {
 		return nil, err
 	}
-	p := &Privacy{Search: new(bool), ShopsSee: new(bool), DM: new(bool), Far: new(bool),
+	p := &Privacy{Search: new(bool), ShopsSee: new(bool), DMWho: new(string), StrangersTell: new(bool), Far: new(bool),
 		FollowOK: new(bool), ListsPublic: new(bool), SuggestOK: new(bool), FansNotify: new(bool), OpsOK: new(bool), TellPosted: new(bool)}
-	err := a.DB.QueryRow(ctx, `SELECT visibility, show_city, show_stores, search_ok, shops_see, dm_ok, far_ok,
+	err := a.DB.QueryRow(ctx, `SELECT visibility, show_city, show_stores, search_ok, shops_see, dm_who, strangers_tell, far_ok,
 			follow_ok, lists_public, suggest_ok, fans_notify, ops_ok, tell_posted FROM community_profiles WHERE customer_id=$1`, customerID).
-		Scan(&p.Visibility, &p.ShowCity, &p.ShowStores, p.Search, p.ShopsSee, p.DM, p.Far, p.FollowOK, p.ListsPublic, p.SuggestOK, p.FansNotify,
+		Scan(&p.Visibility, &p.ShowCity, &p.ShowStores, p.Search, p.ShopsSee, p.DMWho, p.StrangersTell, p.Far, p.FollowOK, p.ListsPublic, p.SuggestOK, p.FansNotify,
 			p.OpsOK, p.TellPosted)
 	if err != nil {
 		return nil, err
@@ -201,6 +204,9 @@ func (a *App) SavePrivacy(ctx context.Context, customerID int64, in Privacy) (*P
 	if !slices.Contains([]string{"all", "month", "self"}, in.Visibility) {
 		return nil, ErrValidation("unknown visibility")
 	}
+	if in.DMWho != nil && !slices.Contains([]string{"mates", "contacts", "none"}, *in.DMWho) {
+		return nil, ErrValidation("dm_who is mates, contacts or none")
+	}
 	if _, err := communityProfile(ctx, a.DB, customerID); err != nil {
 		return nil, err
 	}
@@ -211,11 +217,12 @@ func (a *App) SavePrivacy(ctx context.Context, customerID int64, in Privacy) (*P
 			}
 		}
 		if _, err := tx.Exec(ctx, `UPDATE community_profiles SET visibility=$2, show_city=$3, show_stores=$4, search_ok=coalesce($5, search_ok),
-			shops_see=coalesce($6, shops_see), dm_ok=coalesce($7, dm_ok), far_ok=coalesce($8, far_ok),
+			shops_see=coalesce($6, shops_see), dm_who=coalesce($7, dm_who), far_ok=coalesce($8, far_ok),
 			follow_ok=coalesce($9, follow_ok), lists_public=coalesce($10, lists_public), suggest_ok=coalesce($11, suggest_ok),
-			fans_notify=coalesce($12, fans_notify), ops_ok=coalesce($13, ops_ok), tell_posted=coalesce($14, tell_posted) WHERE customer_id=$1`,
-			customerID, in.Visibility, in.ShowCity, in.ShowStores, in.Search, in.ShopsSee, in.DM, in.Far,
-			in.FollowOK, in.ListsPublic, in.SuggestOK, in.FansNotify, in.OpsOK, in.TellPosted); err != nil {
+			fans_notify=coalesce($12, fans_notify), ops_ok=coalesce($13, ops_ok), tell_posted=coalesce($14, tell_posted),
+			strangers_tell=coalesce($15, strangers_tell) WHERE customer_id=$1`,
+			customerID, in.Visibility, in.ShowCity, in.ShowStores, in.Search, in.ShopsSee, in.DMWho, in.Far,
+			in.FollowOK, in.ListsPublic, in.SuggestOK, in.FansNotify, in.OpsOK, in.TellPosted, in.StrangersTell); err != nil {
 			return err
 		}
 		// no means no from now on: the platform's accounts follow them no
@@ -754,6 +761,7 @@ func (a *App) CloseAccount(ctx context.Context, customerID int64, confirm string
 			`DELETE FROM house_listings WHERE customer_id=$1`,
 			`DELETE FROM hire_applications WHERE customer_id=$1 OR poster_id=$1`,
 			`DELETE FROM seeker_cards WHERE customer_id=$1`,
+			`DELETE FROM hire_favs WHERE customer_id=$1`,
 			// the jobs they posted for their home (docs/OPEN_HIRING_DESIGN.md §10)
 			`DELETE FROM hire_posts WHERE customer_id=$1`,
 			// the places of the address book they were counted at, and their reports (docs/ADDRESS_PICK_DESIGN.md 10.3)

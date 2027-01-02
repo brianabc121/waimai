@@ -5,6 +5,7 @@
 // An entry's recommendations (likes), comments and reports are its post's,
 // through posts.ts by its post_id.
 import { ApiError, get, newKey, post, put, del } from './api'
+import { freshen, reading, reads } from './visits'
 import { extend, has, intlTag, locale, t } from './i18n'
 import { communityError, type FeedPost, type PostFace, type PostMedia } from './posts'
 import type { PostPhoto } from './plaza'
@@ -173,19 +174,27 @@ export const ypHome = (plaza?: number) => get<YpHome>('/yp/home' + query({ plaza
 export const ypCategories = () => get<{ categories: YpCategory[] }>('/yp/categories').then(r => r.categories)
 export const ypList = (a: YpAsk) => get<YpList>((a.q ? '/yp/search' : '/yp/list') + query({ ...at(), ...a }))
 // edit: to be changed by who keeps it, the pictures' addresses as they are saved back
-export const ypPage = (code: string, edit = false) => get<YpPage>(`/yp/entries/${encodeURIComponent(code)}` + query({ ...at(), edit: edit ? 1 : undefined }))
+export const ypPage = (code: string, edit = false) => {
+  const ask = get<YpPage>(`/yp/entries/${encodeURIComponent(code)}` + query({ ...at(), edit: edit ? 1 : undefined }))
+  return edit ? ask : reading(ypReads, code, ask)
+}
+// what an entry's page read of it, for the lists kept meanwhile (YpHome.vue, YpList.vue)
+export const ypReads = reads<YpPage>()
+export const ypFresh = (list: YpCard[], t: number) =>
+  freshen(list, ypReads, t, ['recs', 'comments', 'marks', 'stale', 'phones', 'accounts', 'unclaimed', 'numbers_held', 'flag'], p => p.state !== 'live')
+const made = <T>(r: T) => { ypReads.made(); return r }
 export const ypReveal = (code: string) => post<YpNumbers>(`/yp/entries/${encodeURIComponent(code)}/reveal`, {})
 // at: in the country of that point, which the answer names
 export const ypQuota = (country = '', at?: [number, number]) => get<YpQuota>(`${C}/quota` + query({ country, lat: at?.[0], lng: at?.[1] }))
 export const myYp = (country = '') => get<{ entries: YpMineCard[]; quota: YpQuota }>(`${C}/mine` + query({ country }))
-export const createYp = (e: YpIn, key = newKey()) => post<YpSaved>(C, e, { 'Idempotency-Key': key })
-export const editYp = (code: string, e: YpIn) => put<YpSaved>(`${C}/${encodeURIComponent(code)}`, e)
+export const createYp = (e: YpIn, key = newKey()) => post<YpSaved>(C, e, { 'Idempotency-Key': key }).then(made)
+export const editYp = (code: string, e: YpIn) => put<YpSaved>(`${C}/${encodeURIComponent(code)}`, e).then(made)
 export const ypSame = (a: { name: string; phones: string[]; at: [number, number] | null; country: string; except?: string }) =>
   post<{ entries: YpSame[] }>(`${C}/check`, a).then(r => r.entries)
 export const ypPhoneCode = (phone: string, country: string) => post<{ sent: boolean; dev_code?: string }>(`${C}/phone-code`, { phone, country })
 export const ypPhoneCheck = (phone: string, country: string, code: string) => post<{ phone: string }>(`${C}/phone-check`, { phone, country, code }).then(r => r.phone)
 export const pauseYp = (code: string, on: boolean) => put(`${C}/${encodeURIComponent(code)}/pause`, { on })
-export const deleteYp = (code: string) => del(`${C}/${encodeURIComponent(code)}`)
+export const deleteYp = async (code: string) => { await del(`${C}/${encodeURIComponent(code)}`); ypReads.put(code, null) }
 export const foldYpComment = (id: number, on: boolean) => put(`${C}/comments/${id}/fold`, { on })
 // keeping them true (HY33–HY36, HY39–HY43)
 const E = (code: string) => `/yp/entries/${encodeURIComponent(code)}`

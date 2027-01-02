@@ -6,6 +6,7 @@ import { loadCustomer } from './customer'
 import { extend, locale, pick, t } from './i18n'
 import { mapsKey, placeName } from './maps'
 import type { ChainRef } from './mallBrand'
+import type { MallService } from './service'
 import { metresText } from './metres'
 import { onSignedOut } from './signedOut'
 
@@ -161,6 +162,20 @@ export function mallStores(loc: MallLoc, ask: MallAsk = {}): Promise<MallList> {
     if (cc && cc !== mall.country) { mall.country = cc; try { localStorage.setItem(CC, cc) } catch { /* a private window */ } }
     return r
   })
+}
+
+// “到店服务”: the stores that take bookings there, all of them or the nearest
+// few (limit) with how many there are; q: those a search finds
+// (docs/BOOKING_DESIGN.md §13).
+export interface MallServiceList { stores: MallService[]; total: number }
+export function mallServices(loc: MallLoc, ask: { industry?: string; q?: string; limit?: number } = {}): Promise<MallServiceList> {
+  const p = new URLSearchParams()
+  if (loc.source === 'region' && loc.region) { p.set('country', loc.region.country_code); p.set('city', loc.region.city) }
+  else { p.set('lat', String(loc.lat)); p.set('lng', String(loc.lng)) }
+  if (ask.industry) p.set('industry', ask.industry)
+  if (ask.q) p.set('q', ask.q)
+  if (ask.limit) p.set('limit', String(ask.limit))
+  return get<MallServiceList>('/mall/services?' + p.toString())
 }
 
 // How many dishes wait in this device's cart for a store.
