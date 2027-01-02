@@ -64,10 +64,12 @@ type PayAskRules struct {
 	// Expired: so many in a row nobody paid, and the rest of the day the
 	// order does not wait for a friend any more
 	Expired int `json:"expired"`
+	// ToOne: so many a day to the same friend
+	ToOne int `json:"to_one"`
 }
 
 func defaultPayAskRules() PayAskRules {
-	return PayAskRules{Open: 3, Day: 5, NewDay: 2, NewDays: 7, Expired: 3}
+	return PayAskRules{Open: 3, Day: 5, NewDay: 2, NewDays: 7, Expired: 3, ToOne: 3}
 }
 
 var (
@@ -190,9 +192,14 @@ func (o *lockedOrder) atStore() bool {
 }
 
 // payAskReady says whether the store's orders can be paid by a friend: it
-// has a code to transfer to (DF1).
+// has it on (F50), its country too, and a code to transfer to (DF1).
 func payAskReady(ctx context.Context, q Querier, branchID int64) error {
-	if !PayAskOn {
+	var on bool
+	if err := q.QueryRow(ctx, `SELECT feature_on(b.id, 'pay_ask') AND NOT EXISTS (SELECT 1 FROM pay_ask_settings s WHERE b.country_code = ANY(s.countries_off))
+		FROM branches b WHERE b.id=$1`, branchID).Scan(&on); err != nil {
+		return err
+	}
+	if !on || !PayAskOn {
 		return errPayAskOff
 	}
 	ways, err := runPayWays(ctx, q, branchID)
@@ -211,17 +218,27 @@ func payAskMay(ctx context.Context, tx pgx.Tx, b *Branch, customerID int64, firs
 	if err := lockCustomer(ctx, tx, customerID); err != nil {
 		return err
 	}
-	r := defaultPayAskRules()
+	set, err := readPayAskSettings(ctx, tx)
+	if err != nil {
+		return err
+	}
+	r := set.Rules
 	var open, today int
 	var joined time.Time
 	var hasOrder bool
+	var muted *time.Time
 	if err := tx.QueryRow(ctx, `SELECT
 			(SELECT count(*) FROM pay_asks p WHERE p.customer_id = c.id AND p.status = 'open')::int,
 			(SELECT count(*) FROM pay_asks p WHERE p.customer_id = c.id
 				AND (p.created_at AT TIME ZONE $2)::date = (now() AT TIME ZONE $2)::date)::int,
-			c.created_at, EXISTS (SELECT 1 FROM orders o WHERE o.customer_id = c.id AND `+levelDoneSQL+`)
-		FROM customers c WHERE c.id=$1`, customerID, b.location().String()).Scan(&open, &today, &joined, &hasOrder); err != nil {
+			c.created_at, EXISTS (SELECT 1 FROM orders o WHERE o.customer_id = c.id AND `+levelDoneSQL+`),
+			(SELECT m.muted_until FROM community_profiles m WHERE m.customer_id = c.id AND m.muted_until > now())
+		FROM customers c WHERE c.id=$1`, customerID, b.location().String()).Scan(&open, &today, &joined, &hasOrder, &muted); err != nil {
 		return err
+	}
+	// one the platform silenced asks nobody for money either
+	if muted != nil {
+		return errMuted(*muted)
 	}
 	day := r.Day
 	if !hasOrder && time.Since(joined) < time.Duration(r.NewDays)*24*time.Hour {
@@ -1011,7 +1028,22 @@ func payAskMayAccept(ctx context.Context, tx pgx.Tx, orderID int64) error {
 	if waiting {
 		return errPayAskWaits
 	}
-	return errPayAskUnseen
+	return payAskUnseen(ctx, tx, orderID)
+}
+
+// payAskUnseen says whose transfer of how much is looked at first.
+func payAskUnseen(ctx context.Context, q Querier, orderID int64) error {
+	var name, phone, currency string
+	var amount int64
+	err := q.QueryRow(ctx, `SELECT COALESCE(w.nickname, ''), COALESCE(w.phone, ''), c.amount, o.currency FROM order_pay_claims c
+		JOIN orders o ON o.id = c.order_id LEFT JOIN customers w ON w.id = c.customer_id
+		WHERE c.order_id=$1 AND c.status='submitted' ORDER BY c.id DESC LIMIT 1`, orderID).Scan(&name, &phone, &amount, &currency)
+	if isNoRows(err) {
+		return errPayAskUnseen
+	} else if err != nil {
+		return err
+	}
+	return ErrD(http.StatusConflict, errPayAskUnseen.Code, errPayAskUnseen.Message, map[string]any{"payer": payerName(name, phone), "amount": amount, "currency": currency})
 }
 
 // payAskLeaves is the order (locked) leaving the store or the counter: a
@@ -1027,7 +1059,7 @@ func payAskLeaves(ctx context.Context, tx pgx.Tx, orderID int64) error {
 		return err
 	}
 	if claim {
-		return errPayAskUnseen
+		return payAskUnseen(ctx, tx, orderID)
 	}
 	return endPayAsk(ctx, tx, p.id, "ended", "handed")
 }

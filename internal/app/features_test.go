@@ -34,7 +34,7 @@ func TestFeaturesOfASignedUpStore(t *testing.T) {
 	// 消息助手 only while the platform's switch is on (F34)
 	// but its own riders, and orders at the table, by scanning and by its staff, which the platform opens new
 	// stores that deliver and sell goods with (配送 §22.3, the three ways §22.2, 客户端下单 §22.4, 员工 §22.5)
-	all := 47 - len(a.FeatureHidden())
+	all := 48 - len(a.FeatureHidden())
 	f, err := a.FeaturesOf(ctx, bid)
 	noErr(t, err)
 	if r, o := featureState(t, f, "own_riders"), featureState(t, f, "scan_orders"); f.Total != all || f.On != 6 || len(f.Log) != 6 ||
@@ -139,7 +139,7 @@ func TestFeaturesOfAStoreMadeBefore(t *testing.T) {
 	owner := hireOwner(t, s)
 	f, err := a.FeaturesOf(ctx, s.branchID)
 	noErr(t, err)
-	all := 47 - len(a.FeatureHidden())
+	all := 48 - len(a.FeatureHidden())
 	if f.Total != all || f.On != all-5 {
 		t.Fatalf("%d of %d on", f.On, f.Total)
 	}

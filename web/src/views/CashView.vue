@@ -12,6 +12,7 @@ import '../checkout'
 import '../dispatch'
 import '../change'
 import { methodText } from '../overpaid'
+import '../payAsk'
 import OverpaidSheet from './OverpaidSheet.vue'
 import ChangeFixSheet from './ChangeFixSheet.vue'
 
@@ -201,13 +202,14 @@ async function settle() {
               <td><b class="ox-code">{{ x.public_no }}</b>
                 <div class="muted small">{{ new Date(x.paid_at).toLocaleString() }}</div>
                 <span v-if="x.cancelled" class="tag bad">{{ t('op.tag.cancelled') }}</span></td>
-              <td>{{ methodText(x.pay_type, x.method) }}</td>
+              <td>{{ methodText(x.pay_type, x.method) }}
+                <div v-if="x.payer" class="small" data-testid="overpaid-cash-friend">{{ t('df.r.back', { n: x.payer }) }}</div></td>
               <td class="num"><span class="ox-money">{{ money(x.received, cur) }}</span></td>
               <td class="num"><span class="ox-money">{{ money(x.total, cur) }}</span>
                 <div v-if="x.back" class="small muted">{{ t('op.rc.out') }} {{ money(x.back, cur) }}</div></td>
               <td class="num"><b class="ox-money" style="color:var(--bad)">{{ money(x.owed, cur) }}</b></td>
               <td class="right">
-                <button v-if="x.open" class="btn small primary" data-testid="overpaid-cash-btn" @click="gaveNote = ''; giving = x">{{ t('op.btn') }}</button>
+                <button v-if="x.open" class="btn small primary" data-testid="overpaid-cash-btn" @click="gaveNote = ''; giving = x">{{ x.payer ? t('df.r.gave', { n: x.payer }) : t('op.btn') }}</button>
                 <span v-else class="tag">{{ t('op.tag.wait') }}</span></td>
             </tr>
           </tbody>
@@ -335,7 +337,7 @@ async function settle() {
       </section>
     </div>
   </div>
-  <OverpaidSheet v-if="giving" :key="giving.order_id + ':' + (giving.to ?? '')" :order-id="giving.order_id" :public-no="giving.public_no" :owed="giving.owed"
+  <OverpaidSheet v-if="giving" :payer="giving.payer" :key="giving.order_id + ':' + (giving.to ?? '')" :order-id="giving.order_id" :public-no="giving.public_no" :owed="giving.owed"
     :currency="cur" :pay-type="giving.pay_type" :method="giving.method" :to="giving.to" :branch-id="bid" @done="gave" @close="giving = null" />
   <ChangeFixSheet v-if="fixing" :row="fixing" :currency="cur" @done="fixed" @close="fixing = null" />
   <div v-if="settling" class="sheet-mask" @click.self="settling = null">

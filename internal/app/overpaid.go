@@ -373,6 +373,8 @@ type OverpaidOrder struct {
 	PaidAt      time.Time `json:"paid_at"`
 	To          string    `json:"to"`                // customer, or courier (PS12)
 	Courier     string    `json:"courier,omitempty"` // the courier's platform, as typed
+	// Payer is the friend who paid it: the money is theirs to have back (DF12)
+	Payer string `json:"payer,omitempty"`
 }
 
 // OverpaidOrders lists the store's orders that still owe their customer
@@ -415,8 +417,9 @@ func (a *App) OverpaidOrders(ctx context.Context, branchID int64) ([]OverpaidOrd
 func (a *App) overpaidOrders(ctx context.Context, branchID int64) ([]OverpaidOrder, error) {
 	rows, err := a.DB.Query(ctx, `SELECT o.id, o.public_no, o.service_type, o.pay_type,
 			COALESCE(NULLIF(o.pay_method, ''), o.pay_type), o.amount_received + o.credit_paid, `+prepaidCostSQL+`,
-			`+overpaidSQL+`, `+overpaidBackSQL+`, o.acceptance_status, o.fulfillment_status, COALESCE(o.paid_at, o.created_at)
-		FROM orders o WHERE o.branch_id = $1 AND `+owedBackSQL+`
+			`+overpaidSQL+`, `+overpaidBackSQL+`, o.acceptance_status, o.fulfillment_status, COALESCE(o.paid_at, o.created_at),
+			COALESCE(w.nickname, ''), COALESCE(w.phone, '')
+		FROM orders o LEFT JOIN customers w ON w.id = o.payer_customer_id WHERE o.branch_id = $1 AND `+owedBackSQL+`
 		ORDER BY COALESCE(o.paid_at, o.created_at), o.id LIMIT 500`, branchID)
 	if err != nil {
 		return nil, err
@@ -425,15 +428,15 @@ func (a *App) overpaidOrders(ctx context.Context, branchID int64) ([]OverpaidOrd
 	out := []OverpaidOrder{}
 	for rows.Next() {
 		var x OverpaidOrder
-		var acceptance, fulfillment string
+		var acceptance, fulfillment, name, phone string
 		if err := rows.Scan(&x.OrderID, &x.PublicNo, &x.ServiceType, &x.PayType, &x.Method, &x.Received, &x.Total,
-			&x.Overpaid, &x.Back, &acceptance, &fulfillment, &x.PaidAt); err != nil {
+			&x.Overpaid, &x.Back, &acceptance, &fulfillment, &x.PaidAt, &name, &phone); err != nil {
 			return nil, err
 		}
 		x.Owed = x.Overpaid - x.Back
 		x.Cancelled = acceptance == "cancelled" || acceptance == "rejected"
 		x.Open = overpaidFinal(acceptance, fulfillment)
-		x.To = PayeeCustomer
+		x.To, x.Payer = PayeeCustomer, payerName(name, phone)
 		out = append(out, x)
 	}
 	return out, rows.Err()

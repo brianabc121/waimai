@@ -7,6 +7,7 @@ import { extend, pick, t } from '../../i18n'
 import { LANGS } from '../../langs'
 import type { PayChannel } from '../../types'
 import AdminCashRules from './AdminCashRules.vue'
+import AdminPayAsk from './AdminPayAsk.vue'
 
 extend({
   'ad.pay.hint': ['在线支付只是付款类型：店员结账时点一下记录顾客用什么付的，不扫码、不对接支付接口。停用后老订单照常显示，以后结账不再出现；用过的方式不能删除。',
@@ -31,10 +32,13 @@ extend({
   'ad.pay.only': ['有 {n} 家门店只收这一种方式（{names}），停用以后它们一张单都收不了款。先请这些门店在收款设置里打开现金、刷卡或别的方式。', '{n} stores take only this method ({names}): stopped, they could take no payment. Ask them to turn on cash, cards or another method first.'],
   'ad.pay.tab.online': ['在线方式', 'Online methods'],
   'ad.pay.tab.cash': ['现金和零钱', 'Cash and change'],
+  'ad.pay.tab.friend': ['让 TA 帮忙付款', 'Ask a friend to pay'],
 })
 
-// the tabs: online methods, and each country's cash table (docs/CASH_CHANGE_DESIGN.md §5.1)
-const tab = ref<'online' | 'cash'>(new URLSearchParams(location.search).get('tab') === 'cash' ? 'cash' : 'online')
+// the tabs: online methods, each country's cash table (docs/CASH_CHANGE_DESIGN.md §5.1), and asking a friend to pay
+// (docs/PAY_FOR_ME_DESIGN.md DF14, DF15)
+const asked = new URLSearchParams(location.search).get('tab')
+const tab = ref<'online' | 'cash' | 'friend'>(asked === 'cash' || asked === 'friend' ? asked : 'online')
 
 interface Country { country: string; channels: number; stores: number }
 const countries = ref<Country[]>([])
@@ -105,8 +109,10 @@ const cur = computed(() => countries.value.find(x => x.country === cc.value))
     <div class="pm-tabs" role="tablist">
       <button role="tab" :class="{ on: tab === 'online' }" data-testid="pay-tab-online" @click="tab = 'online'">{{ t('ad.pay.tab.online') }}</button>
       <button role="tab" :class="{ on: tab === 'cash' }" data-testid="pay-tab-cash" @click="tab = 'cash'">{{ t('ad.pay.tab.cash') }}</button>
+      <button role="tab" :class="{ on: tab === 'friend' }" data-testid="pay-tab-friend" @click="tab = 'friend'">{{ t('ad.pay.tab.friend') }}</button>
     </div>
     <AdminCashRules v-if="tab === 'cash'" />
+    <AdminPayAsk v-else-if="tab === 'friend'" />
     <template v-else>
     <p class="muted small" style="margin-top:0">{{ t('ad.pay.hint') }}</p>
     <div v-if="error" class="banner bad">{{ error }}</div>

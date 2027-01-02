@@ -765,6 +765,9 @@ type ReportIn struct {
 	// byLink: a group customers made, reported from the page of one of its
 	// links by someone who is not in it (ReportOwnByLink)
 	byLink bool
+	// person: who is reported, known by something else than their page
+	// (ReportPayAsk)
+	person int64
 }
 
 // reportsPerDay a customer may make: more is not a person reading.
@@ -791,7 +794,9 @@ func (a *App) Report(ctx context.Context, who Reporter, in ReportIn) error {
 		if who.CustomerID == 0 {
 			return ErrValidation("unknown kind")
 		}
-		if err := a.DB.QueryRow(ctx, `SELECT customer_id FROM community_profiles WHERE handle=$1`, in.Handle).Scan(&in.ID); isNoRows(err) {
+		if in.person != 0 {
+			in.ID = in.person
+		} else if err := a.DB.QueryRow(ctx, `SELECT customer_id FROM community_profiles WHERE handle=$1`, in.Handle).Scan(&in.ID); isNoRows(err) {
 			return Err(http.StatusNotFound, "NOT_FOUND", "nothing to report")
 		} else if err != nil {
 			return err

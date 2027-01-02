@@ -1,5 +1,5 @@
 // Thin fetch wrapper. Every write carries X-Requested-With (the API's CSRF check).
-import { extend, intlTag, t } from './i18n'
+import { extend, intlTag, money, t } from './i18n'
 import { fixZawgyi, notice } from './zawgyi'
 import { askViewReason, viewParams, withParams } from './viewReason'
 import './gifts'
@@ -15,6 +15,11 @@ extend({
   'e.COURIER_ENDED': ['这次跑腿已经结束了（别的柜台可能记过了，或又叫了新的跑腿），这次没有再记。关掉后看看这一单现在的情况', 'That courier run is over already (another desk may have recorded it, or booked a new courier): nothing was recorded now. Close this and look at the order as it is'],
   // the order's amounts do not price again from its snapshot: no cash is taken for it (LQ5, review 4985cb9 B2-1)
   'e.MONEY_CHECK': ['这单金额验算不对，先不收现金，请联系平台', "This order's amounts do not check: no cash is taken for it. Ask the platform."],
+  // an order a friend pays for the customer (docs/PAY_FOR_ME_DESIGN.md DF3, DF10, §7)
+  'e.PAY_ASK_UNSEEN': ['{n} 转来的 {s} 还没核对：店里先在“全部订单”里核对，这单才能出门', "{n}'s transfer of {s} is not checked yet: the store checks it under “All orders” before this order leaves"],
+  'e.PAY_ASK_WAITS': ['这张单还在等朋友帮忙付款，付好才能接', 'This order still waits for a friend to pay it: it can be accepted once it is paid'],
+  'e.PAID_BY_FRIEND': ['这张单是朋友帮忙付的，付好以后只能变少，不能变多。要加请另外下一单', 'A friend paid this order: it can come to less, never to more. Place another order for the rest'],
+  'e.PAY_ASK_BUSY': ['朋友正在付这张单，等几分钟再改', 'A friend is paying this order right now: change it in a few minutes'],
   'e.NOT_GOODS': ['这里只能加商品；服务请用“加项目”', 'Only goods can be added here; add services with “Add services”'],
   // a picture link that gives no picture (internal/app/image_links.go)
   'e.IMAGE_LINK': ['有图片链接打不开或不是图片，换一个链接或直接上传图片', 'A picture link could not be opened or is not a picture: use another link or upload the picture'],
@@ -109,9 +114,10 @@ export async function api<T = any>(method: string, path: string, body?: unknown,
 
 // limitText is what a purchase limit that refused the order says (ITEM_LIMIT),
 // so that every page shows it without a case of its own.
-const SAID = new Set(['KIND_IN_USE', 'INSURED_WAITING', 'RIDER_HAS_IT', 'NOT_GOODS', 'IMAGE_LINK', 'MONEY_CHECK', 'FEE_LOCKED', 'COURIER_ENDED'])
+const SAID = new Set(['KIND_IN_USE', 'INSURED_WAITING', 'RIDER_HAS_IT', 'NOT_GOODS', 'IMAGE_LINK', 'MONEY_CHECK', 'FEE_LOCKED', 'COURIER_ENDED', 'PAY_ASK_WAITS', 'PAID_BY_FRIEND', 'PAY_ASK_BUSY'])
 function limitText(e: { code?: string; details?: any }): string | undefined {
   if (e.code && SAID.has(e.code)) return t('e.' + e.code)
+  if (e.code === 'PAY_ASK_UNSEEN' && e.details?.payer) return t('e.PAY_ASK_UNSEEN', { n: e.details.payer, s: money(e.details.amount ?? 0, e.details.currency) })
   if (e.code === 'GIFT_HAS_OPTIONS') return t('gf.has_options')
   if (e.code === 'GIFT_NO_REFUND') return t('gf.no_refund')
   if (e.code === 'CARD_SEND_PAUSED') return t('sd.e_paused') // its text comes with cardSends.ts, which every sending page loads

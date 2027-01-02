@@ -19,6 +19,23 @@ func (s *Server) payChannelRoutes(admin *gin.RouterGroup) {
 	admin.GET("/cash-rules", s.adminCashRules)
 	admin.PUT("/cash-rules/:country", s.adminSaveCashRule)
 	admin.GET("/cash-rules/:country/change-riders", s.adminChangeRiders)
+	// asking a friend to pay (docs/PAY_FOR_ME_DESIGN.md DF14, DF15, Q9)
+	admin.GET("/pay-ask-settings", s.adminPayAskSettings)
+	admin.PUT("/pay-ask-settings", s.adminSavePayAskSettings)
+}
+
+func (s *Server) adminPayAskSettings(c *gin.Context) {
+	r, err := s.App.PayAskSettingsOf(c)
+	reply(c, r, err)
+}
+
+func (s *Server) adminSavePayAskSettings(c *gin.Context) {
+	var in app.PayAskSettings
+	if !bind(c, &in) {
+		return
+	}
+	r, err := s.App.SavePayAskSettings(c, adminActor(c), in)
+	reply(c, r, err)
 }
 
 func (s *Server) adminCashRules(c *gin.Context) {

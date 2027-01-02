@@ -43,6 +43,9 @@ func (a *App) ListOrders(ctx context.Context, branchID int64, scope string, ids 
 	}
 	// a customer whose deliveries failed through their fault before
 	// (docs/DELIVERY_FAIL_DESIGN.md §4.6)
+	if err := deskPayAsks(ctx, a.DB, orders...); err != nil {
+		return nil, err
+	}
 	return orders, failRecords(ctx, a.DB, orders)
 }
 
@@ -66,10 +69,11 @@ type AllKinds struct{ Service, Parcel bool }
 // is in progress while its table is open, a service order until it is done,
 // cancelled or a no-show. History has the latest 100 of each kind, so that a
 // busy dining room does not push the deliveries off it. Orders of a 商家拼单
-// still wait on its page (SJ23), and those a friend pays first are not there
-// yet (docs/PAY_FOR_ME_DESIGN.md DF3).
+// still wait on its page (SJ23); those a friend pays first are on it to look
+// at, marked awaiting_payer: they do not ring and are not accepted
+// (docs/PAY_FOR_ME_DESIGN.md §7).
 func (a *App) ListAllOrders(ctx context.Context, branchID int64, scope string, kinds AllKinds, ids ...int64) ([]*Order, error) {
-	groups := []string{`o.kind = 'goods' AND o.service_type <> 'dine_in' AND NOT ` + unseenSQL, `o.kind = 'goods' AND o.service_type = 'dine_in'`}
+	groups := []string{`o.kind = 'goods' AND o.service_type <> 'dine_in' AND NOT ` + runWaitingSQL, `o.kind = 'goods' AND o.service_type = 'dine_in'`}
 	// each kind by its own index, as in ListOrders
 	active := `SELECT l.id FROM orders l WHERE l.branch_id = $1 AND l.kind = 'goods' AND l.service_type <> 'dine_in' AND ` + liveOrder("l") + `
 		UNION ALL SELECT s.order_id FROM dining_sessions s WHERE s.branch_id = $1 AND s.status = 'open'
@@ -102,6 +106,9 @@ func (a *App) ListAllOrders(ctx context.Context, branchID int64, scope string, k
 		return nil, err
 	}
 	if err := openTables(ctx, a.DB, branchID, orders); err != nil {
+		return nil, err
+	}
+	if err := deskPayAsks(ctx, a.DB, orders...); err != nil {
 		return nil, err
 	}
 	return orders, failRecords(ctx, a.DB, orders)
