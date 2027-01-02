@@ -438,8 +438,8 @@ func TestLeaveBlocksBookings(t *testing.T) {
 	slots, err := a.BookingSlots(ctx, s.slug, app.SlotsInput{From: day, Days: 1,
 		Lines: []app.ServiceLineInput{{Guest: 1, ItemID: s.cut, StaffID: s.staff["Mia"]}}})
 	noErr(t, err)
-	if len(slots[0].Times) != 0 {
-		t.Fatalf("Mia offered on leave: %v", slots[0].Times)
+	if len(slots.Days[0].Times) != 0 {
+		t.Fatalf("Mia offered on leave: %v", slots.Days[0].Times)
 	}
 	board, err := a.ServiceBoardOf(ctx, s.branchID, day, "zh")
 	noErr(t, err)

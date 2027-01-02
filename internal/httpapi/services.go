@@ -288,8 +288,8 @@ func (s *Server) bookingSlots(c *gin.Context) {
 	if _, ok := s.siteFor(c, c.Param("slug")); !ok {
 		return
 	}
-	days, err := s.App.BookingSlots(c, c.Param("slug"), in)
-	reply(c, gin.H{"days": days}, err)
+	out, err := s.App.BookingSlots(c, c.Param("slug"), in)
+	reply(c, out, err)
 }
 
 func (s *Server) bookingEstimate(c *gin.Context) {

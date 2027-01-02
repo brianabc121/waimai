@@ -2,7 +2,9 @@
 // The seed's hair salon (salon) sells only services: Amy (总监) cuts for
 // ₱500 instead of ₱300, and asking for her by name adds ₱50 (点钟费).
 // First the foot spa's store page on a phone and a computer: lengths on one
-// card, an add-on, the first free times, a person's page, the search.
+// card, an add-on, the first free times, a person's page, the search. On the
+// computer the card on the right picks who and when, the next page confirms,
+// and what was filled in is still there after signing in.
 // A customer signs in, picks 男士剪发 on the store's page, asks for Amy, takes
 // the first free time and books (₱550); the service order shows on their
 // order page, they move it to another time, and it is in their orders.
@@ -82,7 +84,8 @@ try {
   const wide = await open({ width: 1440, height: 900 })
   await wide.goto(BASE + '/mall/s/spa')
   await wide.waitForSelector(tid('book-side'))
-  expect(await wide.locator(tid('book-go')).isDisabled(), 'no time to choose before something is picked')
+  await wide.click(tid('book-go'))
+  await expectText(wide.locator(tid('book-side-need')), /还差：选一个项目/, 'the button says what is missing')
   await wide.locator(tid('svc-person-Lily')).click()
   await wide.locator(tid('person-time')).first().waitFor()
   await wide.click(tid('person-go'))
@@ -98,6 +101,39 @@ try {
   await wide.locator(tid('svc-person-Mark')).waitFor()
   await shot(wide, 'booking-0-wide')
   step('on a computer: what is picked on the right, a person\'s free times, the search')
+  // who and when on the right too: the times are Mark's, the total the server's
+  const marks = wide.waitForResponse(r => r.url().includes('/booking/slots') && /"staff_id":[1-9]/.test(r.request().postData()))
+  await wide.locator(tid('book-side')).locator(tid('book-person-Mark')).click()
+  await marks
+  await wide.click(tid('book-go'))
+  await expectText(wide.locator(tid('book-side-need')), /还差：选一个时间/, 'a time is missing')
+  await wide.locator(`${tid('book-day')}:not([disabled])`).nth(1).click()
+  const at = (await wide.locator(tid('book-time')).first().innerText()).trim()
+  await wide.locator(tid('book-time')).first().click()
+  await wide.locator(tid('book-side-need')).waitFor({ state: 'detached' })
+  await wide.waitForFunction(x => document.querySelector('[data-testid="book-side"] .tot')?.textContent.includes(x + '–'), at)
+  const sum = (await wide.locator(tid('book-side-total')).innerText()).trim()
+  await shot(wide, 'booking-0-side')
+  await wide.click(tid('book-go'))
+  await wide.waitForURL(u => /\/mall\/s\/spa\/book$/.test(u.pathname))
+  await expectText(wide.locator(tid('book-who-done')), /Mark/, 'who was asked for')
+  await expectText(wide.locator(tid('book-when-done')), new RegExp(at), 'the time picked on the store page')
+  await wide.waitForSelector(tid('book-total'))
+  expect((await wide.locator(tid('book-total')).innerText()).trim() === sum, 'the same total on both pages')
+  expect(!(await wide.locator(tid('me-side')).count()), 'no menu of 我的 beside the booking')
+  await wide.fill(tid('book-name'), 'E2E 陈先生')
+  await wide.click(tid('book-confirm'))
+  await wide.waitForURL(u => u.pathname === '/account/login')
+  await wide.fill(tid('login-phone'), '9' + String(Math.floor(Math.random() * 1e9)).padStart(9, '0'))
+  await wide.check(tid('login-agree'))
+  await wide.click(tid('login-send'))
+  await wide.waitForURL(u => /\/mall\/s\/spa\/book$/.test(u.pathname))
+  await expectText(wide.locator(tid('book-who-done')), /Mark/, 'who was asked for, after signing in')
+  await expectText(wide.locator(tid('book-when-done')), new RegExp(at), 'the time, after signing in')
+  expect(await wide.locator(tid('book-name')).inputValue() === 'E2E 陈先生', 'the name, after signing in')
+  await shot(wide, 'booking-0-confirm')
+  await wide.context().close()
+  step(`on a computer: Mark at ${at} for ${sum} picked on the right, confirmed on the next page, kept through signing in`)
 
   // ---- the customer books ----
   const cust = await open({ width: 390, height: 844 })
@@ -116,7 +152,9 @@ try {
   await cust.click(tid('book-go'))
   await cust.waitForURL(u => /\/mall\/s\/salon\/book$/.test(u.pathname))
   await cust.waitForSelector(tid('book-line'))
+  const amys = cust.waitForResponse(r => r.url().includes('/booking/slots') && /"staff_id":[1-9]/.test(r.request().postData()))
   await cust.click(tid('book-person-Amy'))
+  await amys
   await cust.waitForSelector(`${tid('book-day')}.on`)
   // a day after today: a time today may be too near to move (the store's
   // "change up to … before"), whenever the test runs
@@ -132,7 +170,9 @@ try {
   await cust.waitForSelector(tid('book-total'))
   await expectText(cust.locator(tid('book-total')), /550/, 'Amy (总监 ₱500) and asking for her (₱50)')
   // the store needs a name to call the guest by: it stays on the device for the next time
-  expect(await cust.locator(tid('book-confirm')).isDisabled(), 'no booking without a name')
+  await cust.click(tid('book-confirm'))
+  await cust.waitForSelector(tid('book-name-need'))
+  expect(/\/book$/.test(new URL(cust.url()).pathname), 'no booking without a name')
   await cust.fill(tid('book-name'), 'E2E 王先生')
   await shot(cust, 'booking-1-book')
   await cust.click(tid('book-confirm'))

@@ -117,31 +117,66 @@ export const itemTexts = (i: Item) => [i.name, i.name_en, i.name_tr, i.descripti
 
 // ---- what was picked ----
 
-export interface PickedLine { item_id: number; option_ids: number[] }
+// guest: whose it is, 1 for the one who books
+export interface PickedLine { item_id: number; option_ids: number[]; guest?: number }
 export interface BookPick { lines: PickedLine[]; staff: number; day: string; time: string }
 export const emptyPick = (): BookPick => ({ lines: [], staff: 0, day: '', time: '' })
 
+// pickOf is what was picked at a store, kept until it is booked or the page
+// is read anew: going back from the booking page to add something finds it.
+const kept = new Map<string, BookPick>()
+export function pickOf(slug: string): BookPick {
+  if (!kept.has(slug)) kept.set(slug, emptyPick())
+  return kept.get(slug)!
+}
+export const dropPick = (slug: string) => { kept.delete(slug) }
+
 // linesText writes services and their choices into the booking page's
-// address: "12:33.34,15:" (?s=); readLines reads it back, a plain list of ids
-// too (a booking card in the chat), with null where no choices are said: the
-// service's own first choices then, while "15:" is none of them.
-export const linesText = (l: PickedLine[]) => l.map(x => x.item_id + ':' + x.option_ids.join('.')).join(',')
-export function readLines(s: string): { item_id: number; option_ids: number[] | null }[] {
-  return s.split(',').map(x => {
+// address: "12:33.34,15:" (?s=), each guest's after a "~"; readLines reads it
+// back, a plain list of ids too (a booking card in the chat), with null where
+// no choices are said: the service's own first choices then, while "15:" is
+// none of them.
+export function linesText(l: PickedLine[]): string {
+  const n = Math.max(1, ...l.map(x => x.guest ?? 1))
+  return Array.from({ length: n }, (_, i) => l.filter(x => (x.guest ?? 1) === i + 1).map(x => x.item_id + ':' + x.option_ids.join('.')).join(',')).join('~')
+}
+export function readLines(s: string): { guest: number; item_id: number; option_ids: number[] | null }[] {
+  const all = s.split('~').map(g => g.split(',').map(x => {
     const [id, opts] = x.split(':')
     return { item_id: Number(id), option_ids: opts === undefined ? null : opts.split('.').map(Number).filter(n => n > 0) }
-  }).filter(x => x.item_id > 0)
+  }).filter(x => x.item_id > 0)).filter(g => g.length)
+  return all.flatMap((g, i) => g.map(x => ({ guest: i + 1, ...x })))
 }
+// eachText writes one thing of each guest (who, which room): "5~0~7", '' for none at all
+export const eachText = (l: (string | number | undefined)[]) => l.some(Boolean) ? l.map(x => x || 0).join('~') : ''
+export const readEach = (s: string) => s.split('~').map(x => x === '0' ? '' : x)
 
-// pickQuery is what the booking page is opened with.
-export function pickQuery(p: BookPick): Record<string, string> {
+// pickQuery is what the booking page is opened with; more: one more guest joins.
+export function pickQuery(p: BookPick, more = false): Record<string, string> {
   const q: Record<string, string> = {}
   if (p.lines.length) q.s = linesText(p.lines)
   if (p.staff) q.staff = String(p.staff)
   if (p.day) q.day = p.day
   if (p.day && p.time) q.t = p.time
+  if (more && p.lines.length) q.more = '1'
   return q
 }
+
+// ---- the free times ----
+
+// PersonSlot is the first time a person (0: anyone) could take a guest, "2027-01-02 17:15", '' for none
+export interface PersonSlot { guest: number; id: number; next: string }
+export const nextTimes = (l: PersonSlot[]) => new Map(l.map(p => [p.guest + '.' + p.id, p.next]))
+
+// partsOf puts a day's times under 上午、下午、晚上 (and the hours before six,
+// for a store open all night)
+export type DayPart = 'night' | 'am' | 'pm' | 'eve'
+export function partsOf(times: string[]): { part: DayPart; times: string[] }[] {
+  const of = (x: string): DayPart => x < '06:00' ? 'night' : x < '12:00' ? 'am' : x < '18:00' ? 'pm' : 'eve'
+  return (['night', 'am', 'pm', 'eve'] as const).map(part => ({ part, times: times.filter(x => of(x) === part) })).filter(p => p.times.length)
+}
+// few: so few times left that day that the page says so in red
+export const few = (n: number) => n > 0 && n <= 3
 
 // ---- how far ----
 

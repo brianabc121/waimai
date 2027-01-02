@@ -69,9 +69,10 @@ func TestMallServiceCard(t *testing.T) {
 	if c.Staff != 2 || c.StaffWord != "发型师" || !c.Visit || c.Home || !c.Looked || c.Reviews != 0 || !c.RatingDefault {
 		t.Fatalf("the card: %+v", c)
 	}
-	days, err := testApp.BookingSlots(ctx, s.slug, app.SlotsInput{From: time.Now().In(s.loc).Format("2006-01-02"), Days: 2,
+	free, err := testApp.BookingSlots(ctx, s.slug, app.SlotsInput{From: time.Now().In(s.loc).Format("2006-01-02"), Days: 2,
 		Lines: []app.ServiceLineInput{{Guest: 1, ItemID: s.scalp}}})
 	noErr(t, err)
+	days := free.Days
 	if len(c.Times) != 3 || !eqStrings(c.Times, days[0].Times[:3]) || c.Day != days[0].Day || c.InDays != 0 || c.Where != "visit" {
 		t.Fatalf("times %v on %s (%d), the booking page's %v", c.Times, c.Day, c.InDays, days[0].Times[:3])
 	}

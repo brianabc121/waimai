@@ -96,6 +96,7 @@ function leaveNothing(now = '') {
       try { localStorage.setItem(k, JSON.stringify({ ...JSON.parse(localStorage.getItem(k) || '{}'), ...NOBODY })) } catch { localStorage.removeItem(k) }
     }
     if (now && typed === now) localStorage.setItem('phone', typed)
+    if (!now) sessionStorage.removeItem('hm.book.draft') // BookView.vue
   } catch { /* private window */ }
   signedOut('customer')
 }
