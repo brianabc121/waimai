@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>到店服务和寄快递列表页 · 效果图</title><link rel="stylesheet" href="proto.css"></head>
+<body>
+<script>
+// Mockups of docs/MALL_LISTS_DESIGN.md. The stores and prices are the demo data's own
+// (spa, salon, clean, yoga, pool; parcel, parcel2 at 5 kg); "椰风集运" is made up, to show a line with real times.
+const svg = (d, s = 18, w = 1.8) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`
+const I = {
+  back: 'm15 5-7 7 7 7', down: 'm6 9 6 6 6-6', pin: 'M12 21.500s7-6.2 7-11.500a7 7 0 1 0-14 0c0 5.3 7 11.5 7 11.500zM12 12.600a2.600 2.600 0 1 0 0-5.200 2.600 2.600 0 0 0 0 5.200z',
+  find: 'M10.500 17a6.500 6.500 0 1 0 0-13 6.500 6.500 0 0 0 0 13zM15.500 15.500l5 5', msg: 'M12 4.500c4.7 0 8.5 3.1 8.5 7s-3.8 7-8.5 7c-1 0-2-.150-2.9-.400L5 20l.9-3.300C4.4 15.4 3.5 13.6 3.5 11.500c0-3.9 3.8-7 8.5-7zM8.500 11.500h.01M12 11.500h.01M15.500 11.500h.01',
+  clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3.200 2',
+  air: 'M10.2 20.5 12 19l1.8 1.5v-1.6L12.6 17v-4.3l7.4 2.4v-1.8l-7.4-4.6V4.6c0-.9-.3-1.6-.6-1.6s-.6.7-.6 1.6v4.1L4 13.3v1.8l7.4-2.4V17l-1.2 1.9z',
+  sea: 'M3 17.5c1.6 1.3 3.2 1.3 4.5 0 1.3 1.3 2.9 1.3 4.5 0 1.3 1.3 2.9 1.3 4.5 0 1.3 1.3 2.9 1.3 4.5 0M5 15l-1-4h16l-1 4M7 11V7h10v4M10 7V4.5h4V7',
+  big: 'M3.5 7.5 12 3l8.5 4.5v9L12 21l-8.5-4.5zM3.5 7.5 12 12l8.5-4.5M12 12v9',
+  home: 'M4 11.500 12 4l8 7.500M6 10v10h12V10M10 20v-5.500h4V20', compass: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM15.500 8.500l-2 5-5 2 2-5z', list: 'M6 4h12v16H6zM9 9h6M9 13h6M9 3v2M15 3v2', me: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.500 20c1.200-3.600 4-5.400 7.500-5.400s6.300 1.800 7.500 5.400',
+}
+const tabbar = `<div class="tabbar">${[['home', '首页'], ['compass', '广场'], ['msg', '消息'], ['list', '订单'], ['me', '我的']].map(([k, n], i) => `<span class="${i ? '' : 'on'}">${svg(I[k], 20)}${n}</span>`).join('')}</div>`
+const hippo = `<img class="hippo" src="now/hippo.png">`
+const shot = (id, h, sub, body) => document.write(`<section class="shot" id="${id}"><h1>${h}</h1><p class="sub">${sub}</p>${body}</section>`)
+const ph = (inner, lab, cap, old) => `<div class="ph"><div class="scr">${inner}</div><div class="cap"><b class="lab ${old ? 'old' : ''}">${lab}</b>${cap}</div></div>`
+
+// ---------- 到店服务 ----------
+const S = {
+  clean: { n: '马卡蒂家政', pic: '<div class="pic" style="background-image:url(now/clean.png)"></div>', km: '210 m', isNew: 1, ms: '<span class="star">★ 5.0</span><span>家政保洁</span><span class="home">上门</span><span>2 位阿姨</span>',
+    sv: [['日常保洁', '2 小时', '₱800'], ['深度保洁（两位一起）', '4 小时', '₱2,000']], sl: ['', '今天能上门', ['18:45', '19:00', '19:15']] },
+  spa: { n: '马卡蒂足道', pic: '<div class="pic g1">🦶</div>', km: '1.1 km', ms: '<span class="star">★ 4.8</span><span>32 条</span><span>按摩足疗</span><span class="lic">✓ 有证照</span>',
+    sv: [['肩颈放松', '30 分钟', '₱300'], ['足底按摩', '1 小时', '₱400']], sl: ['', '今天能约', ['17:15', '17:30', '17:45']] },
+  yoga: { n: '马卡蒂瑜伽馆', pic: '<div class="pic g3">🧘</div>', km: '950 m', isNew: 1, ms: '<span class="star">★ 5.0</span><span>健身瑜伽舞蹈</span><span>2 位教练</span>',
+    sv: [['流瑜伽团课', '1 小时', '₱450'], ['普拉提团课', '1 小时', '₱450']], sl: ['tm', '明天的课', ['10:30<small>剩 8 位</small>', '19:00<small>剩 6 位</small>']] },
+  salon: { n: 'BGC 发型屋', pic: '<div class="pic g2">💇</div>', km: '2.8 km', ms: '<span class="star">★ 4.9</span><span>58 条</span><span>美发</span><span>3 位发型师</span>',
+    sv: [['男士剪发', '45 分钟', '₱300'], ['女士洗剪吹', '1 小时', '₱450']], sl: ['', '今天能约', ['17:15', '17:30', '17:45']] },
+  pool: { n: '马卡蒂台球俱乐部', pic: '<div class="pic g4">🎱</div>', km: '1.3 km', isNew: 1, ms: '<span class="star">★ 5.0</span><span>台球 KTV 场地</span>',
+    sv: [['台球桌', '每 30 分钟', '₱90 <small>起</small>'], ['小包厢', '每小时', '₱300 <small>起</small>']], sl: ['', '不用约，直接去', ['现在空 5 张台']] , nomore: 1 },
+}
+const sc = (s, o = {}) => `<div class="sc">${s.pic}<div style="min-width:0"><h3>${o.ad ? '<span class="ad">广告 ⓘ</span>' : ''}<span class="n">${s.n}</span>${s.isNew ? '<i class="new">新店</i>' : ''}<span class="km">${s.km}</span></h3>
+  <div class="ms">${s.ms}</div>${(o.sv || s.sv).map(x => `<div class="sv"><span>${x[0]}</span> <small>${x[1]}</small><b>${x[2]}</b></div>`).join('')}</div>
+  <div class="slots ${(o.sl || s.sl)[0]}"><span>${(o.sl || s.sl)[1]}</span>${(o.sl || s.sl)[2].map(t => `<em>${t}</em>`).join('')}<span class="more">${s.nomore ? '›' : (o.more || '更多 ›')}</span></div></div>`
+const INDS = [['全部', '✨'], ['按摩足疗', '💆'], ['美发', '💇'], ['家政保洁', '🧹'], ['健身瑜伽', '🧘'], ['台球 KTV', '🎱'], ['美甲美睫', '💅']]
+const inds = on => `<div class="inds">${INDS.map(([n, e]) => `<span class="${n === on ? 'on' : ''}"><i>${e}</i>${n}</span>`).join('')}</div>`
+const sline = (sort, sw = []) => `<div class="line1">${['离我最近', '评分高'].map(x => `<span class="${x === sort ? 'on' : ''}">${x}</span>`).join('')}<span class="sws">${['今天有空', '能上门', '有证照'].map(x => `<span class="sw ${sw.includes(x) ? 'on' : ''}">${x}</span>`).join('')}</span></div>`
+const stop = (q) => `<div class="top" style="padding-bottom:12px"><div class="bar"><span class="ic" style="margin-left:-8px">${svg(I.back, 22, 2)}</span><b class="t">到店服务</b><span class="sp"></span><span class="loc">${svg(I.pin, 14)}2015 Donada, Manila ${svg(I.down, 12, 2.4)}</span></div>
+  <div class="search">${svg(I.find, 19, 2)}<span class="in ${q ? 'v' : ''}">${q || '搜店名或服务，例如 足底按摩'}</span>${q ? '<span style="padding:0 12px">✕</span>' : '<span class="go">搜索</span>'}</div></div>`
+const svc1 = stop() + inds('全部') + sline('离我最近') + `<div class="list">${sc(S.clean)}${sc(S.yoga)}${sc(S.spa)}${sc(S.pool)}${sc(S.salon)}</div>` + hippo + tabbar
+const hit = s => s.replace(/按摩/g, '<mark>按摩</mark>')
+const svc2 = stop('按摩') + `<div class="line1" style="padding-top:12px"><span>搜到 2 家能约的店</span><span class="sws"><span class="sw on">今天有空</span><span class="sw">能上门</span></span></div><div class="list">` +
+  sc(S.spa, { sv: [[hit('足底按摩'), '1 小时', '₱400'], ['全身推拿', '1 小时', '₱600']], sl: ['', '今天能约', ['17:15', '17:30', '17:45']] }) +
+  sc({ n: '安心推拿（示例）', pic: '<div class="pic g7">💆</div>', km: '3.4 km', ms: '<span class="star">★ 4.7</span><span>208 条</span><span>按摩足疗</span><span class="lic">✓ 有证照</span>', sv: [[hit('全身按摩'), '1 小时', '₱650'], [hit('头部按摩'), '30 分钟', '₱350']], sl: ['', '今天能约', ['20:00', '20:30', '21:00']] }) + '</div>' +
+  `<div class="foot" style="padding:16px;text-align:center">外卖里也有 1 家店搜到“按摩” ›</div>` + tabbar
+const none = `<div style="text-align:center;padding:26px 20px 18px;color:#7b6657"><div style="font-size:40px">💅</div><b style="color:#3b1f14;font-size:16px">今天附近没有能约的美甲店</b><p style="margin:4px 0 12px;font-size:13px">有 1 家明天有空</p><span class="sw on" style="padding:8px 18px;font-size:14px">不限今天，看全部</span></div>`
+const svc3 = stop() + inds('美甲美睫').replace(/<span class=""><i>✨<\/i>全部<\/span>/, '') + sline('离我最近', ['今天有空']) + none + `<div style="padding:6px 16px 8px;font-weight:600;font-size:15px">别的店今天有空</div><div class="list">${sc(S.spa)}${sc(S.salon)}</div>` + tabbar
+
+// ---------- 寄快递 ----------
+const kgs = on => `<div class="kgs">${['1 kg', '2 kg', '5 kg', '10 kg'].map(k => `<span class="${k === on ? 'on' : ''}">${k}</span>`).join('')}<span class="own ${on === 'own' ? 'on' : ''}">${on === 'own' ? '自己填 ✓' : '自己填'}</span></div>`
+const GDS = ['普货', '带电', '化妆品液体', '食品', '大件']
+const ask = (on, size) => `<div class="top" style="--motif-y:0"><div class="bar"><span class="ic" style="margin-left:-8px">${svg(I.back, 22, 2)}</span><b class="t">寄快递</b><span class="sp"></span><span style="font-size:13px;color:#f4cf73">怎么寄？4 步 ›</span></div>
+  <div class="route"><span>中国</span><span style="color:#f4cf73">→</span><span class="dd">菲律宾 ${svg(I.down, 15, 2.4)}</span><small>2 家集运商家<br>都核对过资料，不卖排名</small></div></div>
+  <div class="ask"><div class="r"><label>寄多重</label>${kgs(on)}</div>${size || ''}<div class="r"><label>寄什么</label><div class="gds">${GDS.map((g, i) => `<span class="${i ? '' : 'on'}">${g}</span>`).join('')}</div></div></div>`
+const modes = (on, a) => `<div class="modes">${[['全部', a[2]], ['空运', a[0], 'air'], ['海运', a[1], 'sea']].map(([n, x, k]) => `<span class="${n === on ? 'on' : ''}"><u>${k ? svg(I[k], 16, 1.9) : ''}${n}</u><small>${x}</small></span>`).join('')}</div>`
+const pline = (sort = '综合', sw = []) => `<div class="line1">${['综合', '价格', '时效', '评分'].map(x => `<span class="${x === sort ? 'on' : ''}">${x}</span>`).join('')}<span class="q">?</span><span class="sws">${['包税', '送上门'].map(x => `<span class="sw ${sw.includes(x) ? 'on' : ''}">${x}</span>`).join('')}</span></div>`
+const tax = y => y ? '<span class="yes">包税</span>' : '<span class="no">不包税</span>'
+const B = { fast: '<i class="bdg fast">最快</i>', best: '<i class="bdg best">包税最便宜</i>', low: '<i class="bdg best">最便宜</i>' }
+const ln = (k, n, b, d, price, sub, about = '约') => `<div class="ln"><span class="mi ${k}">${svg(I[k], 20, 1.7)}</span><div class="nm"><b>${n}${b || ''}</b><p>${d}</p></div><div class="pr"><b><small>${about}</small>${price}</b><p>${sub}</p></div></div>`
+const who = (l, n, tag, p) => `<div class="who"><span class="logo">${l}</span><div class="g"><h3>${n}${tag}</h3><p>${p}</p></div><span class="go">›</span></div>`
+const nx = t => `<div class="nx">${svg(I.clock, 14)}${t}</div>`
+const NEW = '<i class="new">新店</i>'
+const pc = (l) => `<div class="of">${l}</div>`
+const P5 = {
+  p1: pc(who('鹏', '鹏程集运', NEW, '<span class="star">★ 5.0</span> · 自提 5.5 km 王彬街 · 上门 ₱150 起') +
+    ln('sea', '海运普货', B.best, '15–25 天 · 周二发', '₱475', tax(1)) + ln('air', '空运普货', B.fast, '5–8 天 · 周二发', '₱1,260', tax(1)) +
+    `<div class="ln"><span class="mi big">${svg(I.big, 20, 1.7)}</span><div class="nm"><b>海运大件</b><p>20–30 天 · 周二发 · 按体积算</p></div><div class="pr"><b>₱900 <small>起</small></b><p>填尺寸才能估</p></div></div>` + nx('赶周二这班：周一 18:00 前付款')),
+  p2: pc(who('速', '速达集运', NEW, '<span class="star">★ 5.0</span> · 自提 10.3 km 奎松城') +
+    ln('sea', '海运普货', '', '20–35 天 · 周一发', '₱400', tax(0)) + ln('air', '空运特惠', '', '7–12 天 · 周三发', '₱1,140', tax(0)) + nx('海运赶周一这班：周日 17:00 前付款')),
+  p3: pc(who('椰', '椰风集运（示例）', '', '<span class="star">★ 4.8</span> 126 条 · 近 90 天 156 票 · 自提 3.4 km') +
+    ln('air', '空运普货', '', '6–9 天 · <span class="real">实际 7 天，准时 94%</span>', '₱1,320', tax(1)) + nx('赶周四这班：周三 18:00 前付款')),
+}
+const ship1 = ask('5 kg') + modes('全部', ['5–12 天 · ₱1,140 起', '15–35 天 · ₱400 起', '5 条线路']) + pline() + `<div class="list">${P5.p1}${P5.p2}</div>` + hippo + tabbar
+const sizeBox = `<div class="size"><div><span class="ed">改 ›</span>5 kg · 60×50×40 cm · 体积 0.12 m³</div><div><b>体积重 20 kg</b> 比实重 5 kg 重，<b>按 20 kg 算</b></div></div>`
+const vol = '体积重 20 kg'
+const ship2 = ask('own', sizeBox) + modes('海运', ['5–12 天 · ₱4,440 起', '15–35 天 · ₱1,080 起', '5 条线路']) + pline('价格') + `<div class="list">` +
+  pc(who('鹏', '鹏程集运', NEW, '<span class="star">★ 5.0</span> · 自提 5.5 km 王彬街 · 上门 ₱150 起') + ln('big', '海运大件', B.low, '20–30 天 · 周二发', '₱1,080', tax(1) + ' · 按 0.12 m³') + ln('sea', '海运普货', B.fast, '15–25 天 · 周二发', '₱1,700', tax(1) + ' · ' + vol) + nx('赶周二这班：周一 18:00 前付款')) +
+  pc(who('速', '速达集运', NEW, '<span class="star">★ 5.0</span> · 自提 10.3 km 奎松城') + ln('sea', '海运普货', '', '20–35 天 · 周一发', '₱1,600', tax(0) + ' · ' + vol) + nx('赶周一这班：周日 17:00 前付款')) + '</div>' +
+  `<p class="foot" style="padding:12px 16px">估价按每家的价目算，没算增值服务、仓储和上门费；实际按打包后的箱子算。<span style="color:#a02c20">寄到菲律宾的禁寄限寄 ›</span></p>` + tabbar
+const ship3 = ship1.replace(/<img class="hippo".*?>/, '') + `<div class="mask"></div><div class="sheet"><h2>自己填重量和尺寸</h2><div class="f4"><label>重量 kg<span>5</span></label><label>长 cm<span>60</span></label><label>宽 cm<span>50</span></label><label>高 cm<span>40</span></label></div>
+  <div class="t3"><div>体积<b>0.12 m³</b>60×50×40</div><div class="hv">体积重<b>20 kg</b>较重，按它算</div><div>实重<b>5 kg</b>你填的重量</div></div><div class="say">集运按体积重和实重里<b>较重的一个</b>收费。这一箱大而轻，空运和海运普货都按 <b>20 kg</b> 算；海运大件按体积 0.12 m³ 算。</div><div style="display:flex;gap:10px"><span class="cta" style="flex:1;background:#fff;color:#3b1f14;box-shadow:inset 0 0 0 1px #d9c7ae">清空</span><span class="cta" style="flex:2.2">看 5 条线路的价钱</span></div></div>`
+
+// ---------- the pictures ----------
+const now = f => `<img class="full" src="now/${f}.png">`
+const pin = (n, x, y, bug) => `<span class="pin ${bug ? 'bug' : ''}" style="left:${x}px;top:${y}px">${n}</span>`
+const box = (x, y, w, h, bug) => `<span class="box ${bug ? 'bug' : ''}" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px"></span>`
+shot('i0', '现在的问题', '用你发的两张截图标的。蓝色是排版和信息的问题，红色是本来就错的地方，在本机跑起来试过。', `
+ <div class="iss"><div class="scr">${now('svc')}${box(4, 84, 382, 408)}${pin(1, 356, 92)}${box(9, 578, 378, 106)}${pin(2, 356, 590)}${box(55, 713, 78, 23, 1)}${pin(3, 126, 690, 1)}${box(8, 560, 168, 10, 1)}${pin(4, 166, 543, 1)}${box(16, 734, 336, 43)}${pin(5, 262, 723)}${box(14, 648, 106, 30)}${pin(6, 126, 651)}</div><div><h2>到店服务</h2><ol>
+ <li n="1"><b>店要往下滑才看得到</b>外卖的活动图、要闻、汇率、三行分类占了 577 像素，一屏只露出一家店。</li>
+ <li n="2"><b>封面只剩一条</b>120 像素高，图裁得看不出是什么；没传图的店就是一块空白。</li>
+ <li n="3" class="bug"><b>行业显示成代码 su.t.domestic</b>“家政保洁”漏了文字；上面那排行业里也没有“家政”“维修”，这两类店筛不出来。</li>
+ <li n="4" class="bug"><b>灰色滚动条压在行业按钮上</b>电脑上看特别明显。</li>
+ <li n="5"><b>不知道₱750 能做什么</b>只写“₱750 起、4 位服务人员”，没写哪个服务、做多久；简介那条灰底是别处的样式串过来的。</li>
+ <li n="6"><b>有空的时间只给一个，还点不了</b>也没法只看“今天有空”“能上门”，不能按评分排。</li>
+ <li n="7" class="bug"><b>点进一家店再返回，列表没了</b>回到“全部”外卖店，要重新点“到店服务”。</li>
+ <li n="8" class="bug"><b>上面的搜索搜不到服务店</b>列表里明明有“马卡蒂足道”，搜“足道”“按摩”都说没有找到。</li>
+ <li n="9" class="bug"><b>“台球 KTV 场地”点开永远是空的</b>场地店不能在网上约，所以一家都不列。</li></ol></div></div>
+ <div class="iss"><div class="scr">${now('ship')}${box(9, 272, 372, 172)}${box(9, 451, 372, 161)}${box(9, 620, 372, 171)}${pin(1, 360, 440)}${box(306, 360, 62, 20)}${box(306, 707, 62, 20)}${pin(2, 350, 724)}${box(198, 66, 172, 50)}${pin(3, 356, 56)}${box(28, 346, 276, 32)}${pin(4, 196, 330)}${box(21, 390, 222, 20)}${pin(5, 232, 388)}${box(12, 168, 366, 38)}${pin(6, 360, 160)}${pin(7, 318, 214)}</div><div><h2>寄快递</h2><ol>
+ <li n="1"><b>一条线路一张大卡，同一家店反复出现</b>店名、评分、自提点、标签每张都重写一遍；看着一长串，其实只有 2 家店。</li>
+ <li n="2"><b>价钱不是按一样的重量算的，又不说</b>₱260 按 1 kg，₱285 按 3 kg（那条线最少按 3 kg 收），直接比会比错。</li>
+ <li n="3"><b>填重量藏在弹层里，默认 1 kg</b>店铺页默认 5 kg，两边不一样；1 kg 的海运都被最低重量抬高，看不出便宜。</li>
+ <li n="4"><b>“周三出发，周二 17:00（北京时间） 前付款”又长又折行</b>菲律宾和北京是同一个钟点，不用写“北京时间”。</li>
+ <li n="5"><b>重复又没用的话</b>每张卡都写“新线路，满 20 票显示”“寄出 0 票”“已核对”（没核对的根本不会列出来）。</li>
+ <li n="6"><b>空运、海运差多少看不出来</b>“不包税”又离价钱很远，₱260 看着比 ₱300 便宜，其实税还没算。</li>
+ <li n="7"><b>“筛选”是一个灰字</b>点开也只有三个选项，不如直接摆出来。</li>
+ <li n="8" class="bug"><b>填好的重量尺寸，点进店铺就没了</b>店铺页又从 5 kg 开始，价钱和刚才看到的对不上。</li></ol></div></div>`)
+
+shot('i1', '改前改后：同样一屏，看到的东西多了', '灰标签是你发的截图，红标签是改好的样子，屏幕一样高。到店服务一屏从 1 家变成 3 家；寄快递从 3 条线路变成 5 条，一家店一张卡。', `<div class="two">
+ ${[[now('svc'), '现在', '到店服务：一屏 1 家', 1], [svc1, '改后', '到店服务：一屏 3 家，写清服务、价钱、能约的时间'], [now('ship'), '现在', '寄快递：同一家重复 3 次', 1], [ship1, '改后', '寄快递：一家一张卡，线路排在一起比']].map(([a, l, c, o]) => `<div><div class="scr">${a}</div><div class="cap"><span class="lab ${o ? 'old' : ''}">${l}</span>${c}</div></div>`).join('')}</div>`)
+
+shot('i2', '到店服务 · 手机', '单独一页（网址 /services），不再夹在外卖首页中间。上面只留位置、搜索、行业，下面直接是店。店和价钱是演示数据，评分条数是示例。', `<div class="phones">
+ ${ph(svc1, '打开就是这样', '每张卡写两个服务的时长和价钱；绿色的时间点一下，直接到预约页，服务和时间都选好')}
+ ${ph(svc2, '搜索', '能搜店名也能搜服务，搜到的字标黄，服务排到前面；外卖里搜到的另外给一行')}
+ ${ph(svc3, '没有合适的', '说清楚是没有这类店还是今天约满了，给一个按钮放宽，下面接着推别的')}</div>`)
+
+const st = (t, c, e) => `<div><h4>${t}</h4>${c}<p class="e">${e}</p></div>`
+shot('i3', '到店服务 · 一张卡的各种情况', '同一个样式，按店的类型换话。没传图的店用行业的底图，不再是空白。', `<div class="states">
+ ${st('到店的（美发、按摩、美容……）', sc(S.salon), '时间是上面第一个服务能约的时间，最多列 3 个')}
+ ${st('上门的（家政、维修）', sc(S.clean), '写“上门”；时间写“今天能上门”')}
+ ${st('上课的（瑜伽、舞蹈、补习）', sc(S.yoga), '写下一节课和还剩几位，现在这类店什么时间都不写')}
+ ${st('场地（台球、KTV）', sc(S.pool), '不能网上约也列出来，写每段多少钱、现在空几张')}
+ ${st('这两天约满了', sc(S.spa, { sl: ['no', '今天明天约满了', []], more: '看后面几天 ›' }), '现在约满的店什么都不写，像是没开')}
+ ${st('推广位', sc(S.salon, { ad: 1, sl: ['tm', '明天能约', ['10:00', '10:15', '10:30']] }), '“广告 ⓘ”还在店名前面，位置和规则都不变')}</div>`)
+
+const pctop = (ph, active) => `<div class="top pctop"><span class="brand">外卖商城</span><span class="lc">${svg(I.pin, 17)}2015 Donada, Manila ${svg(I.down, 13, 2.4)}</span><div class="search">${svg(I.find, 19, 2)}<span class="in">${ph}</span><span class="go">搜索</span></div><a>关注</a><a>广场</a><a>订单</a>${svg(I.msg, 20)}</div>`
+const side = on => `<div class="side">${[['🍽️', '全部外卖'], ['🍜', '中餐'], ['🍗', '快餐'], ['🧋', '饮品'], ['🍰', '甜点']].map(([e, n]) => `<span><i>${e}</i>${n}</span>`).join('')}<hr><span class="on"><i>💆</i>到店服务</span>${[['全部', 5, 1], ['按摩足疗', 1], ['美发', 1], ['家政保洁', 1], ['健身瑜伽舞蹈', 1], ['台球 KTV 场地', 1]].map(([n, c, o]) => `<span class="ss ${o ? 'cur' : ''}">${n}<u>${c}</u></span>`).join('')}<hr><span><i>📦</i>寄快递</span></div>`
+shot('i4', '到店服务 · 电脑', '左边“到店服务”下面展开行业和每类几家店，原来那三个勾（只看营业中、有优惠、可预约）对服务店不起作用，换掉。活动图、汇率不在这一页出现。', `<div class="pcw">${pctop('搜店名或服务，例如 足底按摩')}<div class="pcb">${side()}<div><div class="pch"><h2>到店服务</h2><span class="mut">附近 5 家，约好时间再去</span>${sline('离我最近')}</div><div class="g2c">${[S.clean, S.yoga, S.spa, S.pool, S.salon].map(s => sc(s)).join('')}</div></div></div></div>`)
+
+shot('i5', '寄快递 · 手机', '先定寄到哪、多重、寄什么，再看空运海运差几天、差多少钱，最后挑店和线路。价钱是演示数据里两家店真算出来的：左边 5 kg 普货，中间 5 kg、60×50×40 cm。', `<div class="phones">
+ ${ph(ship1, '打开就是这样', '默认 5 kg，和店铺页一样；空运、海运直接写几天、多少钱起；一家店一张卡')}
+ ${ph(ship2, '填了尺寸', '体积重比实重重，写清按 20 kg 算；每条线路下面写按什么计费。选了海运、按价格排')}
+ ${ph(ship3, '自己填', '和店铺页同一套：三个输入框，体积、体积重、实重并排，较重的标红')}</div>`)
+
+const tr = (k, n, b, plan, d, real, nxt, by, how, price, sub, about = '约') => `<div class="tr"><span class="mi ${k}">${svg(I[k], 20, 1.7)}</span><div><div class="nmx"><b>${n}</b>${b || ''}</div><p>${plan}</p></div><div><b>${d}</b><p>${real}</p></div><div>${nxt}<p>${by}</p></div><div>${how}</div><div class="pr"><b><small style="font-size:12px">${about}</small>${price}</b><p>${sub}</p></div></div>`
+const whoPc = (l, n, tag, p) => `<div class="who"><span class="logo">${l}</span><div class="g"><h3>${n}${tag}</h3><p>${p}</p></div><span class="go">进店看看 ›</span></div>`
+const pick = '<span class="tg">自提</span>', door = '<span class="tg">送上门</span>', food = '<span class="tg">也收食品</span>', bigT = '<span class="tg">收大件</span>'
+shot('i6', '寄快递 · 电脑', '左边不再是个人中心的 20 个菜单，换成寄件条件；右边一家店一块，线路排成表，价钱、天数上下对齐着比。椰风集运是编的示例，用来看有真实时效的线路怎么写。', `<div class="pcw">${pctop('搜索店铺或商品')}<div class="pcb" style="grid-template-columns:272px minmax(0,1fr)"><div class="panel">
+ <div><h4>寄到</h4><div class="sel">中国 → 菲律宾<span>${svg(I.down, 15, 2)}</span></div></div>
+ <div><h4>寄多重</h4><div class="kgs">${['1 kg', '2 kg', '5 kg', '10 kg'].map(k => `<span class="${k === '5 kg' ? 'on' : ''}">${k}</span>`).join('')}</div></div>
+ <div><h4>多大？（cm，可以不填）</h4><div class="wh"><span>长</span><span>宽</span><span>高</span></div><p style="font-size:12px;color:#7b6657;margin-top:6px">大而轻的箱子按体积重算，填了才准</p></div>
+ <div><h4>寄什么<a>禁寄限寄 ›</a></h4><div class="gds">${GDS.map((g, i) => `<span class="${i ? '' : 'on'}">${g}</span>`).join('')}</div></div>
+ <div><h4>只看</h4>${['包税', '能送上门', '有自提点'].map(x => `<div class="ck"><i></i>${x}</div>`).join('')}</div></div>
+ <div><div class="pch" style="margin-bottom:10px"><h2>寄快递</h2><span class="mut">3 家集运商家，都核对过资料，不卖排名</span><span class="sp"></span><span style="margin-inline-start:auto;color:#a02c20;font-size:13.5px;font-weight:600">第一次寄？4 步看懂 ›</span></div>
+ <div style="display:flex;align-items:center;gap:20px;margin-bottom:12px"><div style="width:500px" class="m0">${modes('全部', ['5–12 天 · ₱1,140 起', '15–35 天 · ₱400 起', '6 条线路'])}</div><div class="line1" style="padding:0;margin-inline-start:auto"><span class="on">综合</span><span>价格</span><span>时效</span><span>评分</span><span class="q">?</span></div></div>
+ <div class="tr hd"><span></span><span>线路</span><span>时效</span><span>下一班</span><span>怎么收货、收什么</span><span style="text-align:end">寄 5 kg 普货</span></div>
+ <div class="tb">${whoPc('鹏', '鹏程集运', NEW, '<span class="star">★ 5.0</span> · 自提 5.5 km 王彬街自提点 · 上门 ₱150 起')}
+  ${tr('sea', '海运普货', B.best, '≤10 kg ₱95/kg · 最少 3 kg', '15–25 天', '新线路', '周二', '周一 18:00 前付款', pick + door + food, '₱475', tax(1))}
+  ${tr('air', '空运普货', B.fast, '首重 1 kg ₱300 · 续重 0.5 kg ₱120', '5–8 天', '新线路', '周二', '周一 18:00 前付款', pick + door, '₱1,260', tax(1))}
+  ${tr('big', '海运大件', '', '₱9,000/m³ · 最少 0.1 m³', '20–30 天', '新线路', '周二', '周一 18:00 前付款', pick + door + bigT, '₱900 <small style="font-size:12px">起</small>', '填尺寸才能估', '')}</div>
+ <div class="tb">${whoPc('速', '速达集运', NEW, '<span class="star">★ 5.0</span> · 自提 10.3 km 奎松城店')}
+  ${tr('sea', '海运普货', '', '≤20 kg ₱80/kg · 最少 5 kg', '20–35 天', '新线路', '周一', '周日 17:00 前付款', pick, '₱400', tax(0))}
+  ${tr('air', '空运特惠', '', '首重 1 kg ₱260 · 续重 0.5 kg ₱110', '7–12 天', '新线路', '周三', '周二 17:00 前付款', pick, '₱1,140', tax(0))}</div>
+ <div class="tb">${whoPc('椰', '椰风集运（示例）', '', '<span class="star">★ 4.8</span> 126 条 · 近 90 天寄出 156 票 · 自提 3.4 km')}
+  ${tr('air', '空运普货', '', '首重 1 kg ₱320 · 续重 0.5 kg ₱125', '6–9 天', '<span class="real">实际 7 天，准时 94%</span>', '周四', '周三 18:00 前付款', pick + door, '₱1,320', tax(1))}</div>
+ <p class="foot">估价按每家的价目算，没算增值服务、仓储和上门费；实际运费按打包后的箱子算。</p></div></div></div>`)
+
+// the other layouts
+const cov = (s, bg) => `<div style="background:#fffaf2;border-radius:14px;overflow:hidden;box-shadow:0 3px 12px rgba(90,40,15,.08)"><div class="${bg}" style="height:150px;display:grid;place-items:center;font-size:76px;position:relative">${s.pic.replace(/<[^>]*>/g, '')}<span style="position:absolute;left:10px;bottom:10px;background:#1f7a3f;color:#fff;font-size:12.5px;font-weight:700;border-radius:999px;padding:3px 10px">${s.sl[1]} ${s.sl[2][0]}</span></div><div style="padding:10px 12px"><div class="sc" style="all:unset"><h3 style="font-size:15px;display:flex;gap:6px">${s.n}<span style="margin-inline-start:auto;font-size:12px;font-weight:400;color:#7b6657">${s.km}</span></h3></div><div class="ms">${s.ms}</div><div class="sv">${s.sv[0][0]} <small>${s.sv[0][1]}</small><b>${s.sv[0][2]}</b></div></div></div>`
+const svcB = stop() + inds('全部') + sline('离我最近') + `<div class="list">${cov(S.spa, 'g1')}${cov(S.salon, 'g2')}${cov(S.yoga, 'g3')}</div>` + tabbar
+const flat = (l, n, k, ln_, b, d, price, sub) => `<div class="of" style="padding:2px 12px"><div class="ln" style="border:0"><span class="mi ${k}">${svg(I[k], 20, 1.7)}</span><div class="nm"><b>${ln_}${b || ''}</b><p>${n} ★ 5.0 · 自提 ${l}</p><p>${d}</p></div><div class="pr"><b><small>约</small>${price}</b><p>${sub}</p></div></div></div>`
+const shipB = ask('5 kg') + modes('全部', ['5–12 天 · ₱1,140 起', '15–35 天 · ₱400 起', '5 条线路']) + pline('价格') + `<div class="list">${flat('10.3 km', '速达集运', 'sea', '海运普货', '', '20–35 天 · 周一发', '₱400', tax(0))}${flat('5.5 km', '鹏程集运', 'sea', '海运普货', B.best, '15–25 天 · 周二发', '₱475', tax(1))}${flat('5.5 km', '鹏程集运', 'big', '海运大件', '', '20–30 天 · 周二发 · 按体积', '₱900', '起，填尺寸才能估')}${flat('10.3 km', '速达集运', 'air', '空运特惠', '', '7–12 天 · 周三发', '₱1,140', tax(0))}${flat('5.5 km', '鹏程集运', 'air', '空运普货', B.fast, '5–8 天 · 周二发', '₱1,260', tax(1))}</div>` + tabbar
+shot('i7', '两个要你选的排法', '每页各有一个别的排法。我推荐两页都选 A。', `<div class="two">${[[svc1, '到店服务 A（推荐）', '小图靠左，一屏 3 家，能列两个服务和三个时间'], [svcB, '到店服务 B', '大图在上，照片好看时更吸引人，一屏 2 家'], [ship1, '寄快递 A（推荐）', '一家一张卡，先挑店再挑线路'], [shipB, '寄快递 B', '一条线路一行，纯按价钱排最直接，店名会重复']].map(([a, l, c]) => `<div><div class="scr">${a}</div><div class="cap"><span class="lab ${l.includes('B') ? 'old' : ''}">${l}</span><br>${c}</div></div>`).join('')}</div>`)
+</script>
+</body></html>
