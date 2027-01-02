@@ -5,9 +5,10 @@
 // one signed in. When, on its place's clock; where and how far (a private
 // place's address only for those let in); the cost, said only, with "平台
 // 不经手钱"; how far it got; who goes; its host and what the system kept of
-// them; its talk, which is its post's comments. At the bottom what the one
-// looking can do: sign up, ask to join or wait, interested; going: leave;
-// its host: manage and edit. A store's (§9): a class's price and places,
+// them; its talk, which is its post's comments. Last on the page, not
+// floating over it (§20.11), what the one looking can do: sign up, ask to
+// join or wait, interested; going: leave; its host: manage and edit. A
+// store's (§9): a class's price and places,
 // signing up being booking a place (HZ51); its goods, the coupon of checking
 // in, its fans' group (HZ43, HZ46, HZ47); a group order hung on it (HZ53).
 // Its group takes those who only want to come first (docs/MEETUP_GROUP_DESIGN.md
@@ -427,7 +428,7 @@ const againTell = async (on: boolean) => { const x = m.value; if (x) await act((
 </template>
 
 <style scoped>
-.mp { display: grid; gap: 10px; padding-bottom: 76px; }
+.mp { display: grid; gap: 10px; padding-bottom: env(safe-area-inset-bottom); }
 .gift { color: #8a5a00 !important; }
 .fan { justify-self: start; }
 .grp small { display: block; font-size: 12px; }
@@ -501,7 +502,8 @@ h3 .all { margin-inline-start: auto; font-size: 13px; color: var(--muted); font-
 .talk .cm small { color: var(--muted); font-size: 12px; }
 .talk .cm p { margin: 2px 0 0; font-size: 14px; overflow-wrap: anywhere; }
 .safe { text-align: center; }
-.acts { position: sticky; bottom: calc(var(--tabbar-h, 0px) + 8px + env(safe-area-inset-bottom)); z-index: 10; display: flex; gap: 10px; padding: 10px; background: var(--paper); border-radius: 14px; box-shadow: 0 -2px 14px rgba(90, 40, 15, .12); }
+/* at the end of the page, not floating over it (brian 2027-01-02, docs/MEETUP_DESIGN.md §20.11) */
+.acts { display: flex; gap: 10px; width: 100%; max-width: 520px; justify-self: center; }
 .acts .btn { min-height: 42px; display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
 .acts .grow { flex: 1; }
 .acts .btn.on { color: var(--red); border-color: var(--red); }
