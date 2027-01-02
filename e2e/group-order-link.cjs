@@ -81,6 +81,7 @@ const inv = ann.locator(tid('go-invite'))
 const code = await inv.getAttribute('data-code')
 expect(code && code.length === 8 && (await inv.getAttribute('data-link')) === `${BASE}/go/${code}`, `the link on this address: ${await inv.getAttribute('data-link')}`)
 expect(await ann.locator(tid('goi-new')).count() === 1 && await ann.locator(tid('goi-copy')).count() === 1 && await ann.locator(tid('goi-save')).count() === 1, 'the invitation: started, copy, save')
+expect(!(await ann.locator('main, #app').first().innerText()).includes('发到广场'), 'the invitation does not offer the plaza (brian 2027-01-02)')
 await shot(ann, 'gol-02-invite')
 let v = await api(ann, 'GET', `/customer/group-orders/${go}`)
 expect(v.origin === 'store' && v.group_id === 0 && v.treat && v.cap === 20000 && v.note === '今天我请' && v.place === 'Ayala Triangle Tower' && v.state === 'open',

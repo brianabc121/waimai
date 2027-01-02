@@ -54,7 +54,6 @@ func TestRecoRules(t *testing.T) {
 	}{
 		{"asking for a recommendation never leaves its city", tagFacts{author: "customer", topic: "ask"}, "local_only", true},
 		{"a coupon on it: its city", tagFacts{author: "customer", topic: "show", cards: []CardRef{{K: "coupon", ID: 1}}}, "local", true},
-		{"a 拼单 on it: its city", tagFacts{author: "customer", cards: []CardRef{{K: "gorder", ID: 1}}}, "local", true},
 		{"a meetup's post: its city", tagFacts{author: "customer", meetup: true}, "local", true},
 		{"a store's: its city", tagFacts{author: "brand"}, "local", true},
 		{"a parcel agent's: its country", tagFacts{author: "brand", parcel: true}, "country", true},

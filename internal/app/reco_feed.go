@@ -78,11 +78,8 @@ type recoAmong struct {
 const recoTravelOutSQL = `(p.reach_mode NOT IN ('local', 'held') AND p.heat_gamed_at IS NULL AND p.ops_src IS NULL
 	AND (p.customer_id IS NULL OR p.customer_id NOT IN (SELECT cp.customer_id FROM community_profiles cp WHERE NOT cp.far_ok)))`
 
-// recoSoonSQL: a post (p) of a group order that closes within a day, or of
-// a meetup held today or tomorrow (§9.1).
-const recoSoonSQL = `((p.run_id IS NOT NULL AND EXISTS (SELECT 1 FROM group_runs gr WHERE gr.id = p.run_id AND gr.status = 'open' AND gr.closes_at > now() AND gr.closes_at <= now() + interval '24 hours'))
-	OR (p.gorder_id IS NOT NULL AND EXISTS (SELECT 1 FROM group_carts gc WHERE gc.id = p.gorder_id AND gc.status = 'open' AND gc.closes_at > now() AND gc.closes_at <= now() + interval '24 hours'))
-	OR (p.meetup_id IS NOT NULL AND p.meetup_id IN (SELECT mu.id FROM meetups mu WHERE mu.status IN ('open', 'on') AND mu.ends_at > now() AND mu.starts_at <= now() + interval '48 hours')))`
+// recoSoonSQL: a post (p) of a meetup held today or tomorrow (§9.1).
+const recoSoonSQL = `(p.meetup_id IS NOT NULL AND p.meetup_id IN (SELECT mu.id FROM meetups mu WHERE mu.status IN ('open', 'on') AND mu.ends_at > now() AND mu.starts_at <= now() + interval '48 hours'))`
 
 // recoFeed is a batch of "推荐" (PlazaFeed with the tab rec): the first of a
 // reading when the page has no cursor, the next of its pool otherwise. A

@@ -209,16 +209,16 @@ func (f *tagFacts) said() string {
 }
 
 // localCards: a post that carries one of these is of its city (RC5): a
-// coupon, an offer, a 拼单, a meetup.
-var localCards = []string{"coupon", "pcoupon", "mycoupon", "promo", "tier", "run", "gorder", "meetup"}
+// coupon, an offer, a meetup.
+var localCards = []string{"coupon", "pcoupon", "mycoupon", "promo", "tier", "meetup"}
 
 func (f *tagFacts) localCard() bool {
 	return f.meetup || slices.ContainsFunc(f.cards, func(c CardRef) bool { return slices.Contains(localCards, c.K) })
 }
 
 // ruleTravel is how far a post may travel where the rules say so (RC5 ①):
-// one asking for a recommendation never leaves its city; one with an offer,
-// a 拼单 or a meetup is of its city; a store's is of its city, a parcel
+// one asking for a recommendation never leaves its city; one with an offer
+// or a meetup is of its city; a store's is of its city, a parcel
 // agent's of its country. Of the rest the rules say nothing (ok false): the
 // model does, and without it the post is of its city (RC5 ③).
 func ruleTravel(f *tagFacts) (travel string, ok bool) {
@@ -290,7 +290,7 @@ func ruleTags(f *tagFacts, tags []*RecoTag) []tagShare {
 }
 
 // ruleLife is how long a post stays useful by the rules: an offer, a
-// request, a 拼单 or a meetup a few days; else what its first tag says.
+// request or a meetup a few days; else what its first tag says.
 func ruleLife(f *tagFacts, first *RecoTag) string {
 	switch {
 	case f.topic == "ask" || f.topic == "deal" || f.localCard():

@@ -98,6 +98,7 @@ for (const id of ['plaza-city', 'plaza-ch-feed', 'plaza-ch-news', 'plaza-search'
 expect(await pc.locator(`${top} ${tid('plaza-ch-feed')}.on`).count() === 1, '动态 is lit')
 const row2 = tid('plaza-row2')
 expect(await pc.locator(`${row2} [data-tab=new]`).count() === 1 && await pc.locator(`${row2} [data-topic]`).count() > 0, 'the sort and the topics in the second row')
+expect(await pc.locator('[data-topic=run]').count() === 0, 'no topic 拼单: group orders are not in the plaza (brian 2027-01-02)')
 expect((await pc.locator(tid('plaza-city-note')).innerText()).includes('100'), 'the second row says: 100 km')
 expect(await pc.locator(`${tid('plaza-cards')} .pcol`).count() === 5, 'five columns at 1440')
 await shot(pc, 'pzpc-01-feed')

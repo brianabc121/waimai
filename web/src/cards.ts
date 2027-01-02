@@ -9,8 +9,6 @@ import type { SlotDay } from './service'
 import type { MeetupCard } from './meetups'
 import type { YpCard } from './yp'
 import type { HouseCardBit } from './homesNav'
-import type { PerkRun } from './groups'
-import type { GOrderCard } from './groupOrders'
 
 import { CARD_MAX, cardKey, cardKinds, readRefs, type CardKind, type CardRef } from './cardRefs'
 import './locations' // [位置] in the lists
@@ -39,9 +37,6 @@ export interface CardView {
   order_kind?: string; staff?: string; minutes?: number; slots?: SlotDay[]
   class?: boolean // a booking card of a class: its slots are sessions with places
   meetup?: MeetupCard // a meetup as it is now (docs/MEETUP_DESIGN.md HZ31)
-  // a group order on a post in the plaza (docs/MERCHANT_GROUP_ORDER_DESIGN.md GC7): a 商家拼单 as
-  // the fan groups' card shows it, a 顾客拼单 (code: its link, while it lets people in)
-  run?: PerkRun; gorder?: GOrderCard; store_no?: number
   yp?: YpCard // an entry of the directory as it is now, code its page (docs/YELLOW_PAGES_DESIGN.md HY16)
   // a question of the helper (name its words, where its page, text the cards it gave): how the
   // model answered, 👍👎 and what was wrong; status what came of it
@@ -117,9 +112,6 @@ export function cardLink(v: CardView): string {
     case 'yp': return v.code ? `/directory/${v.code}` : ''
     case 'house': return v.code ? `/homes/${v.code}` : ''
     case 'fx': return v.n ? `/rates/${v.n.toLowerCase()}` : ''
-    // its page, as the fan groups' card opens it (GC8)
-    case 'run': return v.run?.code ? `/go/${v.run.code}` : ''
-    case 'gorder': return v.code ? `/go/${v.code}` : v.gorder?.starter || v.gorder?.mine ? `/group-orders/${v.id}` : ''
   }
   return ''
 }
@@ -173,7 +165,6 @@ extend({
   'cm.kind_yp': ['[黄页]', '[Directory]'], 'cm.see_yp': ['看看', 'Have a look'],
   'cm.kind_house': ['[房源]', '[Home]'], 'cm.see_house': ['看房源', 'See the home'], 'cm.state_house_ended': ['已租出或卖出', 'Rented or sold'],
   'cm.kind_fx': ['[汇率]', '[Rates]'], 'cm.see_fx': ['看汇率', 'See the rate'], 'cm.fx_sub': ['今天的参考价和走势', 'Today’s reference rate and the chart'],
-  'cm.kind_run': ['[拼单]', '[Group order]'], 'cm.kind_gorder': ['[拼单]', '[Group order]'],
   'cm.kind_helper': ['[功能助手]', '[Feature helper]'], 'cm.helper_from': ['来自功能助手', 'From the feature helper'],
   'cm.helper_where': ['在「{p}」问的', 'Asked on “{p}”'], 'cm.helper_gave': ['助手给了：{e}', 'The helper gave: {e}'],
   'cm.helper_none': ['助手没找到能做这件事的地方', 'The helper found nothing that does this'],

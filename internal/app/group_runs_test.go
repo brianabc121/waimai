@@ -426,3 +426,43 @@ func TestGroupRunCancel(t *testing.T) {
 	noErr(t, err)
 	checked(t, "a pickup of a run", po.ID)
 }
+
+// SJ-S8 (docs/PRICING_CHECK.md §4, worked out by hand there): one who comes
+// into a run by its link, wherever it was passed on, pays the run's money.
+func TestPricingSampleSJS8_RunByItsLink(t *testing.T) {
+	r := newRunShop(t)
+	run := r.drop(t, func(in *app.GroupRunIn) { in.Fee = 2000 })
+	_, phone := customer(t)
+	// 卤肉饭 150.00 × 2 = 300.00, the run's fee each 20.00: 320.00
+	o := r.place(t, run, phone, runLine(r.rice, 2))
+	if o.Totals.Subtotal != 30000 || o.Totals.DeliveryFee != 2000 || o.Totals.Total != 32000 {
+		t.Fatalf("SJ-S8: %+v; by hand 300.00 + 20.00 = 320.00", o.Totals)
+	}
+	checked(t, "SJ-S8 从拼单链接加入", o.ID)
+	// the same cart outside the run: the area's 49.00, 349.00
+	plain, err := r.ownQuote(phone, 0, runLine(r.rice, 2))
+	noErr(t, err)
+	if plain.Totals.Subtotal != 30000 || plain.Totals.DeliveryFee != 4900 || plain.Totals.Total != 34900 {
+		t.Fatalf("SJ-S8 outside the run: %+v; by hand 300.00 + 49.00 = 349.00", plain.Totals)
+	}
+	_, err = testApp.CloseGroupRunNow(context.Background(), r.branchID, run.ID, r.owner)
+	noErr(t, err)
+	checked(t, "SJ-S8 截单", o.ID)
+}
+
+// Group orders are not posted to the plaza any more (brian 2027-01-02,
+// docs/MERCHANT_GROUP_ORDER_DESIGN.md §21.2): it has no topic 拼单, and no
+// post, a store's or a customer's, carries one.
+func TestGroupOrdersAreNotInThePlaza(t *testing.T) {
+	r := newRunShop(t)
+	ctx, a := context.Background(), testApp
+	newPlace(t).in(t, r.store, 0)
+	_, err := a.PlazaFeed(ctx, app.PostViewer{}, plazaOf(t, r.store), app.PlazaQuery{Tab: "new", Topic: "run"})
+	wantCode(t, err, "VALIDATION")
+	run := r.drop(t, nil)
+	_, err = a.CreatePosts(ctx, r.branchID, 0, app.PostIn{Body: "一起拼", Cards: []app.CardRef{{K: "run", ID: run.ID}}}, uniq("k"))
+	wantCode(t, err, "VALIDATION")
+	id, _ := customer(t)
+	_, err = a.CreateCustomerPost(ctx, id, app.CustomerPostIn{Body: "一起拼", Topic: "run"}, uniq("k"))
+	wantCode(t, err, "VALIDATION")
+}

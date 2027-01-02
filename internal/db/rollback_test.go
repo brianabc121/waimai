@@ -86,6 +86,30 @@ func TestRollBackWithData(t *testing.T) {
 		INSERT INTO users (id, username, password_hash, display_name) VALUES (1, 'root', 'x', 'Root');
 		INSERT INTO customers (id, phone) VALUES (1, '+639170000001');
 		INSERT INTO customers (id, phone, ops_at) VALUES (2, 'ops:2', now())`)
+	// 00586: the posts of group orders are put away, the open case of one
+	// closed; the rest stay, and the run with its order is not touched
+	down(585)
+	run(`INSERT INTO group_runs (id, branch_id, brand_id, code, mode, serve_at, closes_at) VALUES (1, 1, 901, 'run1', 'pickup', now() + interval '2 hours', now() + interval '1 hour');
+		INSERT INTO group_carts (id, customer_id, branch_id, brand_id, service_type, closes_at, code, origin) VALUES (1, 1, 1, 901, 'pickup', now() + interval '1 hour', 'cart1', 'store');
+		INSERT INTO posts (id, author, branch_id, brand_id, customer_id, status, run_id, gorder_id, body, pinned_at) VALUES
+			(11, 'brand', 1, 901, NULL, 'published', 1, NULL, 'x', now()), (12, 'customer', NULL, NULL, 1, 'pending', NULL, 1, 'x', NULL),
+			(13, 'customer', NULL, NULL, 1, 'removed', 1, NULL, 'x', NULL), (14, 'customer', NULL, NULL, 1, 'published', NULL, NULL, 'x', NULL);
+		INSERT INTO moderation_cases (target_kind, target_id, sources, priority) VALUES ('post', 12, '{words}', 2), ('post', 14, '{words}', 2), ('review', 12, '{words}', 2)`)
+	if err := Migrate(ctx, u.String()); err != nil {
+		t.Fatal(err)
+	}
+	if got := one(`SELECT string_agg(id || ':' || status || ':' || (gone_at IS NOT NULL) || ':' || (pinned_at IS NOT NULL), ' ' ORDER BY id) FROM posts`); got !=
+		"11:deleted:true:false 12:deleted:true:false 13:removed:false:false 14:published:false:false" {
+		t.Fatalf("the posts of group orders: %s", got)
+	}
+	if got := one(`SELECT string_agg(target_kind || target_id || ':' || status, ' ' ORDER BY id) FROM moderation_cases`); got != "post12:closed post14:open review12:open" {
+		t.Fatalf("the cases: %s", got)
+	}
+	if got := one(`SELECT (SELECT status FROM group_runs) || ' ' || (SELECT status FROM group_carts)`); got != "open open" {
+		t.Fatalf("the group orders: %s", got)
+	}
+	down(585)
+	run(`DELETE FROM moderation_cases; DELETE FROM posts; DELETE FROM group_runs; DELETE FROM group_carts`)
 	// 00533: a click of a job's boost and its appeal
 	run(`INSERT INTO tg_boosts (id, customer_id, channel, target_kind, target_id, kind, country_code, currency, tz, daily, days, bid, suggested, starts_at, ends_at, idem_key)
 			VALUES (1, 1, 'jobs', 'job', 5, 'jobs', 'PH', 'PHP', 'Asia/Manila', 1000, 1, 100, 100, now(), now() + interval '1 day', 'k');

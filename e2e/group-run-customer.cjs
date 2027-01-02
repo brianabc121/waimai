@@ -104,6 +104,7 @@ expect((await ann.innerText(tid('rnp-need'))).includes('还差 2 单'), 'its pag
 const items = await ann.innerText(tid('rnp-items'))
 expect(items.includes('卤肉饭') && items.includes('冰柠檬茶') && items.includes('5'), `its page: the goods, 5 teas: ${items}`)
 expect((await ann.innerText(tid('rnp-go'))).includes('登录后下单'), 'one not signed in signs in to order')
+expect(!(await ann.innerText(tid('run-page'))).includes('发到广场'), 'its page does not offer the plaza (brian 2027-01-02)')
 await shot(ann, 'grc-02-run-page')
 step('the store\'s page lists the run; its page: the place, the deadline, ₱10 each, 2 to go ahead, only 卤肉饭 and 冰柠檬茶 (5 at most)')
 
