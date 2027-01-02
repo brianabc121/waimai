@@ -5,13 +5,14 @@
 // about it, price and stepper. No pictures unless the owner turns them on.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
-  oftenBump, oftenOrder, oftenRead, oftenText, onShowCategory, openItem, remember, t, useCart, useCatalog, useSettings, useSight,
+  oftenBump, oftenOrder, oftenRead, oftenText, onShowCategory, openItem, remember, t, useCart, useCatalog, useSettings, useSight, useStore,
   HmAdd, HmDealTag, HmImg, HmMoney, type ThemeCategory, type ThemeItem,
 } from '@hm/theme'
 
 const catalog = useCatalog()
 const settings = useSettings()
 const cart = useCart()
+const store = useStore()
 const q = ref('')
 const pictures = computed(() => settings.value.pictures === true)
 // the code column, when the owner shows codes and the store has them
@@ -76,7 +77,8 @@ function noted(e: Event) {
   if (row) bump(Number(row.dataset.id))
 }
 const often = computed<ThemeItem[]>(() => {
-  if (settings.value.often === false) return []
+  // (nor where the store takes no orders online: a tap adds)
+  if (settings.value.often === false || store.value.lookOnly) return []
   const here = new Map(catalog.categories.flatMap(c => c.items).map(i => [i.id, i]))
   return oftenOrder(counts.value).map(id => here.get(id)).filter((i): i is ThemeItem => !!i && i.available).slice(0, 6)
 })

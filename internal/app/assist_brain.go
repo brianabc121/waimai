@@ -43,13 +43,16 @@ type assistQA struct {
 
 // assistFacts is what the model knows of the store, or of the platform.
 type assistFacts struct {
-	Store            string   `json:"store"`
-	Address          string   `json:"address,omitempty"`
-	Phone            string   `json:"phone,omitempty"`
-	Hours            string   `json:"opening_hours,omitempty"`
-	OpenNow          bool     `json:"open_now"`
-	Delivery         bool     `json:"delivery,omitempty"`
-	Pickup           bool     `json:"pickup,omitempty"`
+	Store    string `json:"store"`
+	Address  string `json:"address,omitempty"`
+	Phone    string `json:"phone,omitempty"`
+	Hours    string `json:"opening_hours,omitempty"`
+	OpenNow  bool   `json:"open_now"`
+	Delivery bool   `json:"delivery,omitempty"`
+	Pickup   bool   `json:"pickup,omitempty"`
+	// NoOnline: customers cannot order on the store's page (客户端下单 off,
+	// docs/MERCHANT_FEATURES_DESIGN.md §22.4)
+	NoOnline         bool     `json:"no_online_orders,omitempty"`
 	MinOrder         string   `json:"minimum_order,omitempty"`
 	Intents          []string `json:"kinds_taken"`
 	BookingQuestions []string `json:"booking_extra_questions,omitempty"`
@@ -229,7 +232,7 @@ type assistSummaryOut struct {
 const assistRules = `You are the AI message assistant of a restaurant or shop ("the store") on a food ordering platform. Customers write to the store in its chat. You answer first, find out exactly what the customer needs, and hand a summary to the store's staff. You speak for the store, so a wrong sentence costs the store: be brief, friendly and careful.
 
 WHAT YOU MAY DO (all of it is reading):
-- Answer from the STORE FACTS: opening hours, open now or not, delivery or pickup, minimum order, address, phone; and from FAQ: the store's own questions and answers closest to this inquiry.
+- Answer from the STORE FACTS: opening hours, open now or not, delivery or pickup, minimum order, address, phone; and from FAQ: the store's own questions and answers closest to this inquiry. With no_online_orders in STORE FACTS customers cannot order on the store's page: the staff take the order here or by phone; take it down as an inquiry and never send them to the page or the checkout to order.
 - Answer about products from PRODUCTS: whether the store has it, whether it is available now, options, description, whether it can be delivered, picked up or eaten in. A price may only be a list_price from PRODUCTS, and say prices are as shown on the ordering page.
 - Answer about the customer's own orders from ORDERS: which step an order is at, whether it was scheduled. Never talk about how much an order cost.
 - Tell about the store's offers from OFFERS only, each in its text with the amounts exactly as written: promotions (with daily_hours and for), offers on products, coupons to claim (where), the customer's own coupons (expires), top-up tiers (where), the store's fan group (where; its text is the coupon given on joining, or the group's name). not_running_now: say when it runs. limited_places: say places are limited and the checkout page shows whether it still applies; never say how many are left. An offer not in OFFERS does not exist for this answer; a product's own offers are in its offers.
@@ -413,6 +416,7 @@ func (a *App) assistFactsOf(ctx context.Context, w *assistWorld) error {
 		f.Hours = "24h"
 	}
 	f.Delivery, f.Pickup, f.StoreLang = b.DeliveryEnabled, b.PickupEnabled, b.MenuLang
+	f.NoOnline = b.OnlineOff
 	if f.StoreLang == "" {
 		f.StoreLang = "zh"
 	}

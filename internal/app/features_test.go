@@ -28,19 +28,20 @@ func TestFeaturesOfASignedUpStore(t *testing.T) {
 	a, ctx := need(t), context.Background()
 	out := signup(t, signupInput(signupPhone()))
 	bid, owner := out.BranchID, out.User
-	// a tea shop that delivers: 8 of 点单和订单, 6 of 配送, 8 of 员工 (业绩提成
-	// is a service store's), 库存, 9 of 会员和营销 (次卡 is a service store's),
+	// a tea shop that delivers: 6 of 主要模块, 7 of 点单和订单, 5 of 配送, 8 of 员工 (业绩提成
+	// is a service store's), 9 of 会员和营销 (次卡 is a service store's),
 	// 5 of 广场, 5 of 店铺和接入
 	// 消息助手 only while the platform's switch is on (F34)
-	// but its own riders, which the platform opens new stores that deliver
-	// with (配送, §22.3)
-	all := 42 - len(a.FeatureHidden())
+	// but its own riders, and orders at the table, by scanning and by its staff, which the platform opens new
+	// stores that deliver and sell goods with (配送 §22.3, the three ways §22.2, 客户端下单 §22.4, 员工 §22.5)
+	all := 47 - len(a.FeatureHidden())
 	f, err := a.FeaturesOf(ctx, bid)
 	noErr(t, err)
-	if r := featureState(t, f, "own_riders"); f.Total != all || f.On != 1 || len(f.Log) != 1 || !r.On || r.Source != "platform" {
+	if r, o := featureState(t, f, "own_riders"), featureState(t, f, "scan_orders"); f.Total != all || f.On != 6 || len(f.Log) != 6 ||
+		!r.On || r.Source != "platform" || !o.On || o.Source != "platform" {
 		t.Fatalf("a new store has %d of %d on, %d switches", f.On, f.Total, len(f.Log))
 	}
-	if !slices.Equal(f.Groups, []string{"order", "delivery", "staff", "stock", "members", "plaza", "store"}) {
+	if !slices.Equal(f.Groups, []string{"main", "order", "delivery", "staff", "members", "plaza", "store"}) {
 		t.Fatalf("groups %v", f.Groups)
 	}
 	for _, k := range []string{"commission", "packs"} {
@@ -51,7 +52,7 @@ func TestFeaturesOfASignedUpStore(t *testing.T) {
 		wantCode(t, err, "NOT_FOUND")
 	}
 	r := out.User.Roles[0]
-	if r.Features == nil || r.Features.Total != all || r.Features.On != 1 || len(r.Features.Off) != all-1 ||
+	if r.Features == nil || r.Features.Total != all || r.Features.On != 6 || len(r.Features.Off) != all-6 ||
 		!slices.Contains(r.Features.Off, "handoff_check") || !slices.Contains(r.Features.Off, "members") {
 		t.Fatalf("the sign-in says %+v", r.Features)
 	}
@@ -69,11 +70,11 @@ func TestFeaturesOfASignedUpStore(t *testing.T) {
 	// 定向发送 needs 会员管理: it comes on with it (GJ23), and keeps it on
 	f, err = a.SetFeature(ctx, owner, bid, "card_sends", true)
 	noErr(t, err)
-	if f.On != 3 || !featureState(t, f, "members").On || featureState(t, f, "card_sends").Source != "owner" ||
+	if f.On != 8 || !featureState(t, f, "members").On || featureState(t, f, "card_sends").Source != "owner" ||
 		!slices.Equal(featureState(t, f, "card_sends").Requires, []string{"members"}) {
 		t.Fatalf("on: %d, %+v", f.On, featureState(t, f, "card_sends"))
 	}
-	if len(f.Log) != 3 || f.Log[0].Feature != "card_sends" || f.Log[1].Feature != "members" || !f.Log[0].On || f.Log[0].By == "" {
+	if len(f.Log) != 8 || f.Log[0].Feature != "card_sends" || f.Log[1].Feature != "members" || !f.Log[0].On || f.Log[0].By == "" {
 		t.Fatalf("log %+v", f.Log)
 	}
 	c, err := a.FeatureOffCheck(ctx, bid, "members")
@@ -87,13 +88,13 @@ func TestFeaturesOfASignedUpStore(t *testing.T) {
 	noErr(t, err)
 	f, err = a.SetFeature(ctx, owner, bid, "members", false)
 	noErr(t, err)
-	if f.On != 1 || len(f.Log) != 5 || f.Log[0].On {
+	if f.On != 6 || len(f.Log) != 10 || f.Log[0].On {
 		t.Fatalf("off: %d on, log %+v", f.On, f.Log)
 	}
 	// the same again does nothing
 	f, err = a.SetFeature(ctx, owner, bid, "members", false)
 	noErr(t, err)
-	if len(f.Log) != 5 {
+	if len(f.Log) != 10 {
 		t.Fatalf("log %d", len(f.Log))
 	}
 
@@ -116,7 +117,7 @@ func TestFeaturesOfASignedUpStore(t *testing.T) {
 	// the sign-in counts them
 	_, u, err := a.Login(ctx, owner.Username, "password1")
 	noErr(t, err)
-	if r := u.Roles[0].Features; r.On != 3 || slices.Contains(r.Off, "stock") || !slices.Contains(r.Off, "members") ||
+	if r := u.Roles[0].Features; r.On != 8 || slices.Contains(r.Off, "stock") || !slices.Contains(r.Off, "members") ||
 		!slices.Contains(r.Fresh, "stock") || !slices.Contains(r.Fresh, "handoff_check") {
 		t.Fatalf("the sign-in says %+v", r)
 	}
@@ -125,7 +126,7 @@ func TestFeaturesOfASignedUpStore(t *testing.T) {
 	noErr(t, err)
 	_, u, err = a.Login(ctx, owner.Username, "password1")
 	noErr(t, err)
-	if r := u.Roles[0].Features; r.On != 4 || slices.Contains(r.Off, "queue") || slices.Contains(r.Fresh, "queue") || !slices.Contains(r.Fresh, "stock") {
+	if r := u.Roles[0].Features; r.On != 9 || slices.Contains(r.Off, "queue") || slices.Contains(r.Fresh, "queue") || !slices.Contains(r.Fresh, "stock") {
 		t.Fatalf("the system's switch: %+v", r)
 	}
 }
@@ -138,7 +139,7 @@ func TestFeaturesOfAStoreMadeBefore(t *testing.T) {
 	owner := hireOwner(t, s)
 	f, err := a.FeaturesOf(ctx, s.branchID)
 	noErr(t, err)
-	all := 42 - len(a.FeatureHidden())
+	all := 47 - len(a.FeatureHidden())
 	if f.Total != all || f.On != all-4 {
 		t.Fatalf("%d of %d on", f.On, f.Total)
 	}
@@ -147,7 +148,7 @@ func TestFeaturesOfAStoreMadeBefore(t *testing.T) {
 			t.Fatalf("%s is on", k)
 		}
 	}
-	if r := owner.Roles[0].Features; r == nil || r.On != all-4 || !slices.Equal(r.Off, []string{"scheduled", "work_shifts", "stock", "meet_spot"}) {
+	if r := owner.Roles[0].Features; r == nil || r.On != all-4 || !slices.Equal(r.Off, []string{"stock", "scheduled", "work_shifts", "meet_spot"}) {
 		t.Fatalf("the sign-in says %+v", r)
 	}
 	// 见面点 only where the store is on the map

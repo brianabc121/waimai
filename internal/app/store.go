@@ -133,6 +133,9 @@ type Branch struct {
 	// decor: 店铺装修 is on (F31 of docs/MERCHANT_FEATURES_DESIGN.md): off,
 	// guests see the default template and no promotional media
 	decor bool
+	// OnlineOff: customers look at the store's page but order with its staff
+	// (客户端下单 off, docs/MERCHANT_FEATURES_DESIGN.md §22.4)
+	OnlineOff bool `json:"online_off,omitempty"`
 }
 
 // HireOnly says the merchant signed up only to hire (docs/OPEN_HIRING_DESIGN.md
@@ -145,6 +148,9 @@ func (b *Branch) HireOnly() bool { return slices.Contains(b.ServiceModes, "hire"
 func (b *Branch) HomesOnly() bool { return slices.Contains(b.ServiceModes, "homes") }
 
 var errOpeningSoon = Err(http.StatusConflict, "STORE_OPENING_SOON", "this store is opening soon and does not take orders yet")
+
+// errOnlineOff: 客户端下单 off (docs/MERCHANT_FEATURES_DESIGN.md §22.4)
+var errOnlineOff = Err(http.StatusConflict, "ONLINE_OFF", "this store takes no orders online; please order with its staff")
 
 var errStoreClosed = Err(http.StatusConflict, "STORE_CLOSED", "the store is not taking orders right now")
 
@@ -199,7 +205,7 @@ func (b *Branch) scheduleLimit(now time.Time) time.Time {
 // opening hours.
 func (b *Branch) Slots(now time.Time) []time.Time {
 	out := []time.Time{}
-	if !b.SchedulingEnabled || !b.takesOrders() {
+	if !b.SchedulingEnabled || b.OnlineOff || !b.takesOrders() {
 		return out
 	}
 	t := now.Add(time.Duration(b.PrepMinutes) * time.Minute).Truncate(slotStep).Add(slotStep)
@@ -238,7 +244,7 @@ const branchCols = `id, merchant_id, slug, name, name_en, address, phone, phone_
 	store_code, day_reset_time, store_no, opened_at, business_type, service_modes, try_nonce, feature_on(id, 'meet_spot'),
 	booking_settings, service_fee_on_service, home_review, busy_minutes[busy_level + 1], COALESCE(day_reset_next, ''),
 	COALESCE(to_char(day_reset_from, 'YYYY-MM-DD'), ''), logo_url, cover_url, fee_locked(merchant_id) IS NOT NULL,
-	feature_on(id, 'decor')`
+	feature_on(id, 'decor'), NOT feature_on(id, 'online_orders')`
 
 func scanBranch(row interface{ Scan(...any) error }) (*Branch, error) {
 	var b Branch
@@ -249,7 +255,7 @@ func scanBranch(row interface{ Scan(...any) error }) (*Branch, error) {
 		&b.KitchenSlowMinutes, &b.DetourPercent, &b.DetourMeters, &b.Notice, &b.Intro, &b.BasketsEnabled,
 		&b.CountryCode, &b.Country, &b.Province, &b.City, &b.District, &b.PostalCode, &b.ContactFields, &b.MenuLang, &b.MenuLangsOff, &b.AddonConfirmMinutes, &b.CookTargetMinutes, &b.Suspended, &b.StoreCode, &b.DayResetTime, &b.StoreNo,
 		&b.OpenedAt, &b.BusinessType, &b.ServiceModes, &b.tryNonce, &b.MeetSpot, &b.BookingSettings, &b.ServiceFeeOnService, &b.HomeReview, &b.BusyAdd,
-		&b.DayResetNext, &b.DayResetFrom, &b.LogoURL, &b.CoverURL, &b.FeeLocked, &b.decor)
+		&b.DayResetNext, &b.DayResetFrom, &b.LogoURL, &b.CoverURL, &b.FeeLocked, &b.decor, &b.OnlineOff)
 	if err != nil {
 		if isNoRows(err) {
 			return nil, ErrNotFound
@@ -258,6 +264,7 @@ func scanBranch(row interface{ Scan(...any) error }) (*Branch, error) {
 	}
 	b.OpenNow = b.isOpen(time.Now())
 	b.Preparing = b.OpenedAt == nil
+	b.OnlineOff = b.OnlineOff && featStoreOf(b.ServiceModes).goods // one that sells no goods has no such switch
 	b.settleDayReset(time.Now())
 	return &b, nil
 }

@@ -822,6 +822,9 @@ R 这一组是最重要的：任何一条改金额的路径如果绕开了 `load
 | 198 | 进阶页“常用组合”一次打开（规则 GJ10，BALANCE_CHECK.md 样例 B-S118，docs/MERCHANT_FEATURES_DESIGN.md 第 21.9 节）：金额算法不变，打开不记账。充值送关着时卖充值回 `FEATURE_OFF`；“想多做回头客”一次打开后首充 **300.00** 送 **30.00**，一只鸡 **169.00** 全用储值，赠送 **15.36**、本金 **153.64**；退储值 **146.36**、作废赠送 **14.64**。系统建议只提示，不动任何价格 | `TestBalanceSampleComboStoredOn`（每步 `checked`）、`TestFeatureCombos`；httpapi `TestFeatureTipsOverHTTP` |
 | 199 | 没打开“厨房”的店（规则 GJ25、GJ26，docs/MERCHANT_FEATURES_DESIGN.md 第 22.1 节）：金额算法不变。自取单接单后订单页“做好了”做好并打包 1 袋，到店付款照常收；外卖单做好了才派骑手，做好前退掉的茶不算损耗、金额照常按退货算；堂食送出就算在做，上桌、退掉送出的茶（算损耗、要授权、不等后厨确认）、第二轮没上也照常结账，结账金额就是账单应付 | `TestKitchenOff`（每步 `checked`）；httpapi `TestKitchenOffOverHTTP` |
 | 200 | 没打开“配送”的店（规则 GJ28，docs/MERCHANT_FEATURES_DESIGN.md 第 22.3 节）：金额算法不变。还在骑手手上的单挡着关不掉，撤回后能关；外卖单在订单页“叫跑腿”登记（钱不动、订单照旧未付款），打包好交给跑腿时跑腿交门口要收的全额、订单记已付（现金），送达后金额照旧；再打开配送，骑手照常派单 | `TestOwnRidersOff`（每步 `checked`）；httpapi `TestOwnRidersOffOverHTTP` |
+| 201 | 堂食下单、扫码下单、外卖下单各自关着（规则 GJ29，docs/MERCHANT_FEATURES_DESIGN.md 第 22.2 节）：金额算法不变。堂食下单关着，客人扫码点两轮，店员上桌、退一杯茶、结账，结账金额就是账单应付；扫码下单关着，店员点单照常结账，中途再打开，桌上的平板加一轮照常算；外卖下单关着，顾客自己下的自取单照常算 | `TestOrderModules`（每步 `checked`）；httpapi `TestOrderModulesOverHTTP` |
+| 202 | 没打开“客户端下单”的店（规则 GJ30，docs/MERCHANT_FEATURES_DESIGN.md 第 22.4 节）：金额算法不变。关掉前下好的自取单照常接单，顾客自己加不了单（不动钱），店员替顾客加一瓶水，加单按原来的规则算；再打开，顾客下的新单照常算 | `TestOnlineOrdersOff`（每步 `checked`）；httpapi `TestOnlineOrdersOverHTTP` |
+| 203 | 没打开“员工”的店（规则 GJ31，docs/MERCHANT_FEATURES_DESIGN.md 第 22.5 节）：金额算法不变。店主一个人接一张自取单、点“做好了”、交给顾客并收钱，应付和实收照常算 | `TestStaffOff`（每步 `checked`）；httpapi `TestStaffOffOverHTTP` |
 
 ---
 

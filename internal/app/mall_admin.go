@@ -134,7 +134,7 @@ type MallAdminStore struct {
 	// (the merchant opted out), suspended, preparing, incomplete (signed up
 	// itself and misses what a listing needs), unlicensed (a licence the
 	// platform wants is not checked), no_service (neither delivery nor
-	// pickup), no_card (no delivery brand shown in the mall), no_location or
+	// pickup), online_off (客户端下单 off), no_card (no delivery brand shown in the mall), no_location or
 	// no_zones (shown, but only for pickup and when browsing by city).
 	State string `json:"state"`
 }
@@ -164,7 +164,7 @@ func (a *App) AdminMall(ctx context.Context) (*MallAdmin, error) {
 		b.mall_listed, b.mall_hidden, m.status = 'suspended', b.lat IS NOT NULL,
 		EXISTS (SELECT 1 FROM delivery_zones z WHERE z.branch_id = b.id AND z.active AND z.polygon IS NOT NULL),
 		b.opened_at IS NULL, m.source = 'self' AND NOT `+selfStoreReadySQL+`,
-		NOT (`+licensedSQL+`), NOT (b.delivery_enabled OR b.pickup_enabled), NOT `+mallCardSQL+`,
+		NOT (`+licensedSQL+`), NOT (b.delivery_enabled OR b.pickup_enabled), NOT `+onlineOrdersSQL+`, NOT `+mallCardSQL+`,
 		`+mallListedSQL+` AND `+mallCardSQL+`
 		FROM branches b JOIN merchants m ON m.id = b.merchant_id
 		WHERE b.deleted_at IS NULL AND m.deleted_at IS NULL ORDER BY b.id DESC LIMIT 1000`)
@@ -174,9 +174,9 @@ func (a *App) AdminMall(ctx context.Context) (*MallAdmin, error) {
 	defer rows.Close()
 	for rows.Next() {
 		var s MallAdminStore
-		var suspended, located, zoned, preparing, incomplete, unlicensed, noService, noCard, shown bool
+		var suspended, located, zoned, preparing, incomplete, unlicensed, noService, onlineOff, noCard, shown bool
 		if err := rows.Scan(&s.ID, &s.MerchantID, &s.Slug, &s.Name, &s.NameEn, &s.LogoURL, &s.City, &s.Categories,
-			&s.Listed, &s.Hidden, &suspended, &located, &zoned, &preparing, &incomplete, &unlicensed, &noService, &noCard, &shown); err != nil {
+			&s.Listed, &s.Hidden, &suspended, &located, &zoned, &preparing, &incomplete, &unlicensed, &noService, &onlineOff, &noCard, &shown); err != nil {
 			return nil, err
 		}
 		if s.Categories == nil {
@@ -199,6 +199,8 @@ func (a *App) AdminMall(ctx context.Context) (*MallAdmin, error) {
 			s.State = "unlicensed"
 		case noService:
 			s.State = "no_service"
+		case onlineOff:
+			s.State = "online_off"
 		case noCard:
 			s.State = "no_card"
 		case !shown:

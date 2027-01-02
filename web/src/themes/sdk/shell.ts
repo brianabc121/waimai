@@ -118,6 +118,8 @@ export interface ShellApi {
   missing: ComputedRef<Category[]>
   blocked: ComputedRef<boolean>
   canOrder: ComputedRef<boolean>
+  // the store takes no orders online at all (客户端下单 off); never at a table
+  lookOnly: ComputedRef<boolean>
   soon: ComputedRef<boolean>
   ahead: ComputedRef<boolean>
   ui: ShellUi

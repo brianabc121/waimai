@@ -87,6 +87,17 @@ func groupRunsGoing(ctx context.Context, q Querier, branchID int64) ([]FeatureBl
 	return append(out, plans...), nil
 }
 
+// groupCartsOpen: customers' own 拼单 still taking goods or waiting for
+// whoever started it to check out. Turning 客户端下单 off does not wait for
+// them (the store does not see them): it is said they can no longer order
+func groupCartsOpen(ctx context.Context, q Querier, branchID int64) ([]FeatureBlock, error) {
+	bs, err := countItems(ctx, q, "group_carts_open", `SELECT '#' || id FROM group_carts WHERE branch_id = $1 AND status = 'open' ORDER BY id`, branchID)
+	for i := range bs {
+		bs[i].Notice, bs[i].Items = true, nil
+	}
+	return bs, err
+}
+
 // needFeature refuses what starts something of a feature the store has
 // off (GJ8), where the address does not say the feature: a basic page's
 // part of it, or a write two features share.

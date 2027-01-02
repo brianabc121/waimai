@@ -1560,7 +1560,7 @@ func (p *page) storeLD(h *PageHead, b *pageBrand, sf *Storefront, facts *StoreFa
 	if br.PickupEnabled {
 		modes = append(modes, "http://purl.org/goodrelations/v1#DeliveryModePickUp")
 	}
-	if len(modes) > 0 && b.indexable() {
+	if len(modes) > 0 && b.indexable() && !br.OnlineOff {
 		st["potentialAction"] = map[string]any{"@type": "OrderAction", "deliveryMethod": modes,
 			"target": map[string]any{"@type": "EntryPoint", "urlTemplate": url,
 				"actionPlatform": []string{"https://schema.org/DesktopWebPlatform", "https://schema.org/MobileWebPlatform"}}}

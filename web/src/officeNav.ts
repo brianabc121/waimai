@@ -92,6 +92,11 @@ extend({
   // 厨房 off: the order page makes and packs (§22)
   'gj.k.made': ['做好了', 'Mark ready'],
   'gj.k.after_made': ['点“做好了”以后才能派骑手', 'A rider can be assigned once it is marked ready'],
+  // 堂食下单 off: guests order by the table's code, the tables page opens and checks out (§22.2)
+  'gj.o.scan': ['顾客扫桌上的二维码自己点单', 'Guests order by scanning the code on the table'],
+  'gj.o.desk': ['开台和结账', 'Open tables and check out'],
+  'gj.o.open': ['开台', 'Open the table'],
+  'gj.o.go_desk': ['开台和结账', 'Open tables and check out'],
   'gj.r.no_rider': ['还没交给跑腿，不能完成。先点“叫跑腿”，跑腿来了再交给他。', 'Not with a courier yet. Choose “Courier” first, then hand it over when they come.'],
   // the opening guide (GJ14)
   'gj.guide.look': ['看看进阶功能', 'Look at the advanced features'],
@@ -100,8 +105,13 @@ extend({
   'gj.guide.later': ['生意稳定后，可以在进阶功能里打开配送调度、库存、培训手册……', 'Once business is steady, you can turn on dispatch, stock, training and more in Advanced features.'],
   'gj.f.platform': ['外卖平台录单', 'Delivery app orders'],
   'gj.f.queue': ['排队叫号', 'Queue'],
+  'gj.f.dine_orders': ['堂食下单', 'Dine-in order'],
+  'gj.f.scan_orders': ['扫码下单', 'Scan to order'],
+  'gj.f.delivery_orders': ['外卖下单', 'Delivery order'],
+  'gj.f.online_orders': ['客户端下单', 'Online orders'],
   'gj.f.kitchen': ['厨房', 'Kitchen'],
   'gj.f.own_riders': ['配送（自己的骑手）', 'Own riders'],
+  'gj.f.staff': ['员工', 'Staff'],
   'gj.f.kitchen_plus': ['后厨分工', 'Kitchen stations'],
   'gj.f.scheduled': ['预约单', 'Orders for later'],
   'gj.f.baskets': ['分购物篮下单', 'Order in baskets'],

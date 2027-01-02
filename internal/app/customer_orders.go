@@ -304,14 +304,19 @@ func (a *App) LocalizeOrderStore(ctx context.Context, o *Order, lang string) err
 
 func (a *App) CustomerOrderView(ctx context.Context, o *Order) error {
 	st := OrderStore{}
+	var online bool
 	err := a.DB.QueryRow(ctx, `SELECT br.slug, br.name, br.name_en, b.phone, b.address,
-			COALESCE(NULLIF(br.logo_url, ''), b.logo_url), br.is_main
+			COALESCE(NULLIF(br.logo_url, ''), b.logo_url), br.is_main, `+onlineOrdersSQL+`
 		FROM branches b JOIN brands br ON br.id = (SELECT brand_id FROM orders WHERE id = $2)
-		WHERE b.id = $1`, o.BranchID, o.ID).Scan(&st.Slug, &st.Name, &st.NameEn, &st.Phone, &st.Address, &st.LogoURL, &st.main)
+		WHERE b.id = $1`, o.BranchID, o.ID).Scan(&st.Slug, &st.Name, &st.NameEn, &st.Phone, &st.Address, &st.LogoURL, &st.main, &online)
 	if err != nil {
 		return err
 	}
 	o.Store = &st
+	// with 客户端下单 off the customer adds nothing to it; the staff still do
+	if o.Addon != nil && !online {
+		o.Addon.CustomerLeft = 0
+	}
 	if err := changeOpenOf(ctx, a.DB, o); err != nil {
 		return err
 	}

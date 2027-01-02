@@ -7,6 +7,7 @@ import { ApiError, post } from '../../api'
 import { stableKey } from '../../retry'
 import { t } from '../../i18n'
 import { can, currentRole, storeCountry } from '../../session'
+import { featureOn } from '../../features'
 import { isPhoneCheck } from '../../phoneMsg'
 import PhoneInput from '../PhoneInput.vue'
 import '../service/svcStrings2'
@@ -345,7 +346,7 @@ async function savePeople() {
         <div class="sheet-foot row">
           <button class="btn" @click="seatFor = null">{{ seated ? t('qu.done') : t('qu.act.cancel') }}</button>
           <span class="grow"></span>
-          <router-link v-if="seated" class="btn primary" :to="`/merchant/order/dine?table=${seated.tableId}&view=order`" data-testid="qs-order">{{ t('qu.seat.order') }}</router-link>
+          <router-link v-if="seated && featureOn('dine_orders')" class="btn primary" :to="`/merchant/order/dine?table=${seated.tableId}&view=order`" data-testid="qs-order">{{ t('qu.seat.order') }}</router-link>
         </div>
       </div>
     </div>

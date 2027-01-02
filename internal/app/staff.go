@@ -379,6 +379,9 @@ func (a *App) CreateStaffBy(ctx context.Context, branchID int64, in NewUser, by 
 			if _, err := tx.Exec(ctx, `SELECT 1 FROM branches WHERE id=$1 FOR UPDATE`, branchID); err != nil {
 				return err
 			}
+			if err := needFeature(ctx, tx, branchID, "staff"); err != nil {
+				return err
+			}
 			if err := checkNewStoreStaff(ctx, tx, branchID); err != nil {
 				return err
 			}
@@ -580,6 +583,12 @@ func (a *App) UpdateStaff(ctx context.Context, branchID, userID int64, in StaffP
 			}
 		}
 		changed := map[string]any{"user_id": userID}
+		// 员工 off: nobody is let in again, and an owner does not become staff
+		if in.Active != nil && *in.Active && !cur.active || in.Role != nil && *in.Role != cur.role && *in.Role != "owner" {
+			if err := needFeature(ctx, tx, branchID, "staff"); err != nil {
+				return err
+			}
+		}
 		if in.Role != nil && *in.Role != cur.role {
 			if cur.via != "" {
 				if err := hqRowHere(ctx, tx, branchID, userID); err != nil {

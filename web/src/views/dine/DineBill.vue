@@ -31,7 +31,11 @@ import { staffWords } from '../../itemWords'
 import { cashKeys, cashOffLine, cashRule, payCashOff, type CashRule } from '../../cash'
 
 const props = defineProps<{ bill: Bill; presets: DinePresets | null; currency: string; country: string; phone: boolean; payFirst: boolean; items?: Map<number, Item> }>()
-const emit = defineEmits<{ back: []; update: [bill: Bill]; again: [line: DeskLine]; closed: []; add: [] }>()
+const emit = defineEmits<{ back: []; update: [bill: Bill]; again: [line: DeskLine]; closed: []; add: []; move: []; guests: []; release: [] }>()
+// 堂食下单 off (docs/MERCHANT_FEATURES_DESIGN.md §22.2): guests order by the
+// table's code; here is no 加单 nor 再来一份, and the table is moved, its
+// guests changed or it is let go from the bill itself
+const ordering = computed(() => featureOn('dine_orders'))
 const m = (v: number) => money(v, props.currency)
 const now = useNow(30000)
 const error = ref('')
@@ -266,7 +270,12 @@ const done = ref(false)
       <span v-if="bill.order.day_seq" class="dd-pill seq" data-testid="dd-bill-seq">{{ seqText(bill.order) }}</span>
       <span v-if="!phone" class="dd-pill">{{ bill.order.public_no }}</span>
       <span class="sp"></span>
-      <button v-if="bill.status === 'open'" class="dd-topbtn" data-testid="dd-bill-add" @click="emit('add')">{{ t('dd.add') }}</button>
+      <button v-if="bill.status === 'open' && ordering" class="dd-topbtn" data-testid="dd-bill-add" @click="emit('add')">{{ t('dd.add') }}</button>
+      <template v-else-if="bill.status === 'open'">
+        <button class="dd-topbtn" data-testid="dd-bill-move" @click="emit('move')">{{ t('dd.move') }}</button>
+        <button class="dd-topbtn" data-testid="dd-bill-guests" @click="emit('guests')">{{ t('dd.guests_btn') }}</button>
+        <button v-if="!bill.order.items.length" class="dd-topbtn" data-testid="dd-bill-release" @click="emit('release')">{{ t('dd.release') }}</button>
+      </template>
     </div>
     <div v-if="error" class="banner bad dd-banner" @click="error = ''">{{ error }}</div>
     <div class="dd-bbody">
@@ -287,13 +296,13 @@ const done = ref(false)
             </button>
             <div v-if="sel === it.id" class="acts">
               <button class="dd-ch" :disabled="(kitchen && it.prep_status !== 'ready') || !!it.served_at" data-testid="dd-serve" @click="act(it, 'serve')">{{ t('dd.serve') }}</button>
-              <button class="dd-ch" data-testid="dd-again" @click="again(it)">{{ t('dd.again') }}</button>
+              <button v-if="ordering" class="dd-ch" data-testid="dd-again" @click="again(it)">{{ t('dd.again') }}</button>
               <button v-if="kitchen" data-help="dd-rush" class="dd-ch" :disabled="!(it.prep_status === 'pending' || it.prep_status === 'preparing')" data-testid="dd-rush" @click="act(it, 'rush')">{{ it.rush_at ? t('dd.rushed') : t('dd.rush') }}</button>
               <button data-help="dd-void" class="dd-ch red" data-testid="dd-void" @click="startVoid(it)">{{ t('dd.void') }}</button>
             </div>
           </template>
         </template>
-        <div v-if="!rounds.length" class="dd-empty">{{ t('dd.not_ordered') }}</div>
+        <div v-if="!rounds.length" class="dd-empty">{{ t('dd.not_ordered') }}<template v-if="!ordering"><br><small data-testid="dd-scan-hint">{{ t('gj.o.scan') }}</small></template></div>
         <div v-if="phone && bill.status === 'open'" class="dd-pfoot"><span>{{ t('dd.due') }} <b>{{ repricing ? '…' : m(due) }}</b></span>
           <button class="dd-big gold" data-testid="dd-pay" @click="paying = true">{{ t('dd.pay') }}</button></div>
       </section>

@@ -11,6 +11,7 @@ import { ApiError, get, patch, post } from '../../api'
 import { money, t } from '../../i18n'
 import { useLive } from '../../live'
 import { can, currentRole, session } from '../../session'
+import { featureOn } from '../../features'
 import type { Bill, DiningTable, DinePresets, Storefront, UsualNotes } from '../../types'
 import DineOrder, { type DeskLine } from './DineOrder.vue'
 import DineBill from './DineBill.vue'
@@ -29,6 +30,10 @@ const base = `/merchant/branches/${bid}`
 const cur = computed(() => props.store?.branch.currency ?? currentRole()?.currency ?? 'PHP')
 const m = (v: number) => money(v, cur.value)
 const manager = can('table.manage')
+// 堂食下单 (docs/MERCHANT_FEATURES_DESIGN.md §22.2): off, this is the tables'
+// desk without ordering. Guests order by the table's code; staff open the
+// table, look at the bill, serve, void, move it and check it out
+const ordering = computed(() => featureOn('dine_orders'))
 
 const tables = ref<DiningTable[]>([])
 const presets = ref<DinePresets | null>(null)
@@ -122,7 +127,7 @@ async function tap(tb: DiningTable): Promise<boolean> {
   if (!tb.session) { startOpen(tb); return false }
   try {
     if (!(await loadBill(tb.session.id))) return false
-    if (phone.value) { again.value = null; screen.value = 'order' }
+    if (phone.value) { again.value = null; screen.value = ordering.value ? 'order' : 'bill' }
     return true
   } catch (e) { if (sel.value === tb.id) error.value = (e as Error).message; return false }
 }
@@ -156,7 +161,8 @@ async function openTable(order: boolean) {
     sel.value = tb.id
     opening.table = null
     again.value = null
-    if (order) screen.value = 'order'
+    if (order && ordering.value) screen.value = 'order'
+    else if (phone.value) screen.value = 'bill'
     await refreshNow()
   } catch (e) { error.value = errText(e); opening.table = null }
   opening.busy = false
@@ -203,7 +209,7 @@ function errText(e: unknown) {
 }
 
 // ---- moving between screens ----
-function goOrder() { again.value = null; screen.value = 'order' }
+function goOrder() { again.value = null; screen.value = ordering.value ? 'order' : 'bill' }
 function goBill(pay = false) { payFirst.value = pay; screen.value = 'bill' }
 function back() { screen.value = 'tables'; again.value = null; void refreshNow() }
 function onSent(b: Bill, n: number) {
@@ -262,8 +268,8 @@ function stText(it: { prep_status: string; served_at: string | null; batch_at?: 
     <!-- the table map -->
     <template v-if="screen === 'tables'">
       <div class="dd-top">
-        <button class="dd-back" @click="router.push('/merchant/orders')"><span class="rtl-flip">‹</span> {{ t('vo.back') }}</button>
-        <h1 data-testid="dd-title">{{ t('pos.dine') }}</h1>
+        <button class="dd-back" @click="router.push(ordering ? '/merchant/orders' : '/merchant/tables')"><span class="rtl-flip">‹</span> {{ ordering ? t('vo.back') : t('dd.back_tables') }}</button>
+        <h1 data-testid="dd-title">{{ ordering ? t('pos.dine') : t('gj.o.desk') }}</h1>
         <span class="sp"></span>
         <HelperAsk />
         <button data-help="dd-settings" v-if="manager" class="dd-gear" :title="t('dd.settings')" data-testid="dd-settings" @click="settingsOpen = true">⚙</button>
@@ -318,7 +324,8 @@ function stText(it: { prep_status: string; served_at: string | null; batch_at?: 
               <div v-if="!sideItems.length" class="muted small">{{ t('dd.not_ordered') }}</div>
             </div>
             <div class="sf">
-              <button data-help="dd-add" class="dd-big" data-testid="dd-add" @click="goOrder">{{ t('dd.add') }}</button>
+              <button v-if="ordering" data-help="dd-add" class="dd-big" data-testid="dd-add" @click="goOrder">{{ t('dd.add') }}</button>
+              <p v-else class="muted small" data-testid="dd-scan-side">{{ t('gj.o.scan') }}</p>
               <div class="two"><button data-help="dd-bill" class="dd-big ghost" data-testid="dd-bill" @click="goBill(false)">{{ t('dd.bill') }}</button>
                 <button data-help="dd-pay" class="dd-big gold" data-testid="dd-pay" @click="goBill(true)">{{ t('dd.pay') }}</button></div>
               <div class="two"><button data-help="dd-move" class="dd-big ghost sm" data-testid="dd-move" @click="moving = true">{{ t('dd.move') }}</button>
@@ -336,10 +343,10 @@ function stText(it: { prep_status: string; served_at: string | null; batch_at?: 
       </div>
     </template>
 
-    <DineOrder v-else-if="screen === 'order' && bill" :key="bill.session_id" :bill="bill" :store="store" :presets="presets" :top="top" :usual="usual" :phone="phone" :again="again"
+    <DineOrder v-else-if="screen === 'order' && bill && ordering" :key="bill.session_id" :bill="bill" :store="store" :presets="presets" :top="top" :usual="usual" :phone="phone" :again="again"
       :sent="sentTotals" @back="back" @sent="onSent" @bill="goBill(false)" @pay="goBill(true)" @move="moving = true" @guests="startGuests" @release="releaseAsk = true" />
     <DineBill v-else-if="screen === 'bill' && bill" :bill="bill" :presets="presets" :currency="cur" :country="store?.branch.country_code ?? ''" :phone="phone" :pay-first="payFirst" :items="menuItems"
-      @back="back" @update="b => (bill = b)" @again="onAgain" @closed="onClosed" @add="goOrder" />
+      @back="back" @update="b => (bill = b)" @again="onAgain" @closed="onClosed" @add="goOrder" @move="moving = true" @guests="startGuests" @release="releaseAsk = true" />
 
     <!-- open a table: guests and notes -->
     <div v-if="opening.table" class="dd-mask" @click.self="opening.table = null">
@@ -365,8 +372,10 @@ function stText(it: { prep_status: string; served_at: string | null; batch_at?: 
               <button class="dd-ch on" @click="addWritten">{{ t('dd.write_add') }}</button></span>
           </div>
         </div>
-        <div class="mf"><button class="dd-big ghost" :disabled="opening.busy" data-testid="dd-open-only" @click="openTable(false)">{{ t('dd.open_only') }}</button>
+        <div v-if="ordering" class="mf"><button class="dd-big ghost" :disabled="opening.busy" data-testid="dd-open-only" @click="openTable(false)">{{ t('dd.open_only') }}</button>
           <button data-help="dd-open" class="dd-big" style="flex:2" :disabled="opening.busy" data-testid="dd-open-order" @click="openTable(true)">{{ t('dd.open_order') }}</button></div>
+        <div v-else class="mf"><span class="muted small" style="flex:2;align-self:center">{{ t('gj.o.scan') }}</span>
+          <button data-help="dd-open" class="dd-big" style="flex:2" :disabled="opening.busy" data-testid="dd-open-only" @click="openTable(false)">{{ t('gj.o.open') }}</button></div>
       </div>
     </div>
 

@@ -65,6 +65,7 @@ extend({
   'ls.pp.d.create': ['建好放进 {store}', 'Create in {store}'],
   'ls.pp.done': ['{name} 已加到 {store}', '{name} is now at {store}'],
   'ls.pp.moved': ['{name} 已调到 {store}', '{name} moved to {store}'],
+  'ls.e.FEATURE_OFF': ['这家店没打开“员工”，先在它的进阶功能里打开', 'This store has Staff off: turn it on in its Advanced features first'],
   'ls.e.ALREADY_THERE': ['这个人已经在那家店了', 'This person is already at that store'],
   'ls.e.STAFF_UNSETTLED': ['这个人和老店的往来还没结清，先在老店结清再调店', 'The old store and this person still owe each other: settle it there first'],
   'ls.e.OWNER_ONLY': ['经理和店主只有老板、总部管理员能加或移走', 'Only the boss or an HQ admin adds or moves managers and owners'],

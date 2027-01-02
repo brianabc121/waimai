@@ -9,7 +9,7 @@
 // use it. (The back office's preview of the layouts keeps its own copy,
 // views/MenuList.vue, until the owner's pages of the second batch.)
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { money, t, type ThemeCategory, type ThemeItem } from '@hm/theme'
+import { money, t, useStore, type ThemeCategory, type ThemeItem } from '@hm/theme'
 
 const props = defineProps<{ categories: ThemeCategory[]; layout: string; qtyOf: (id: number) => number
   // Show how many of an item were sold and how many are left.
@@ -18,6 +18,9 @@ const props = defineProps<{ categories: ThemeCategory[]; layout: string; qtyOf: 
   dealOf?: (it: ThemeItem) => string }>()
 defineEmits<{ add: [item: ThemeItem]; dec: [item: ThemeItem]; show: [item: ThemeItem] }>()
 
+// the store takes no orders online (SDK 1.6): the goods to look at, nothing to add
+const store = useStore()
+const lookOnly = computed(() => store.value.lookOnly)
 const cats = computed(() => props.categories.filter(c => c.items.length))
 const mode = computed(() => ['list', 'featured', 'grid'].includes(props.layout) ? props.layout : 'list')
 // Signature strip: the first items of the first category that can be ordered.
@@ -55,10 +58,10 @@ defineExpose({ scrollTo })
     <div v-if="mode === 'featured' && featured.length" class="hero">
       <h2>{{ t('signature') }}</h2>
       <div class="strip">
-        <button v-for="it in featured" :key="it.id" class="hcard" data-hm="add" @click="$emit('add', it)">
+        <button v-for="it in featured" :key="it.id" class="hcard" data-hm="add" @click="lookOnly ? $emit('show', it) : $emit('add', it)">
           <img v-if="it.image" v-small="150" :src="it.image" :alt="it.name" decoding="async" /><div v-else class="ph">{{ it.name.slice(0, 1) }}</div>
           <div class="bold clamp2" :title="it.name">{{ it.name }}</div>
-          <div class="row between"><span class="price">{{ money(it.price) }}</span><span class="plus">+<template v-if="qtyOf(it.id)"> {{ qtyOf(it.id) }}</template></span></div>
+          <div class="row between"><span class="price">{{ money(it.price) }}</span><span v-if="!lookOnly" class="plus">+<template v-if="qtyOf(it.id)"> {{ qtyOf(it.id) }}</template></span></div>
         </button>
       </div>
     </div>
@@ -87,6 +90,7 @@ defineExpose({ scrollTo })
                 <div class="row between buy">
                   <span class="price bold">{{ money(it.price) }}</span>
                   <span v-if="!it.available" class="tag">{{ t('sold_out') }}</span>
+                  <template v-else-if="lookOnly" />
                   <button v-else-if="it.hasOptions" class="btn small primary" data-testid="choose" data-hm="add" @click.stop="$emit('add', it)">
                     {{ t('choose') }}<span v-if="qtyOf(it.id)"> · {{ qtyOf(it.id) }}</span></button>
                   <span v-else class="stepper">

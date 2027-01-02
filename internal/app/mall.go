@@ -204,10 +204,16 @@ const mallStoreSQL = `SELECT b.id,
 
 // mallListedSQL is a store (b, of the merchant m) the mall lists. A merchant
 // that can only look for what it owes the platform is not in the mall, like
-// a suspended one (docs/PLATFORM_FEE_DESIGN.md §4.10).
+// a suspended one (docs/PLATFORM_FEE_DESIGN.md §4.10); nor is a store whose
+// customers cannot order online (客户端下单 off, docs/MERCHANT_FEATURES_DESIGN.md §22.4).
 const mallListedSQL = `b.deleted_at IS NULL AND m.deleted_at IS NULL AND m.status = 'active' AND fee_locked(m.id) IS NULL
 		AND b.mall_listed AND NOT b.mall_hidden AND b.opened_at IS NOT NULL AND (b.delivery_enabled OR b.pickup_enabled)
-		AND (m.source <> 'self' OR ` + selfStoreReadySQL + `) AND ` + licensedSQL
+		AND (m.source <> 'self' OR ` + selfStoreReadySQL + `) AND ` + licensedSQL + ` AND ` + onlineOrdersSQL
+
+// onlineOrdersSQL: customers can order from the store (b) online: 客户端下单
+// is on, or it sells no goods and has no such switch (Branch.OnlineOff)
+const onlineOrdersSQL = `(feature_on(b.id, 'online_orders') OR cardinality(b.service_modes) > 0
+		AND NOT b.service_modes && '{delivery,pickup,dine_in}')`
 
 // mallCardSQL: the store (b) has a card in the mall, a delivery brand it
 // shows there (mallCandidates; review 5b80f72 B28b-6).

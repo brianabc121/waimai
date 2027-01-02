@@ -122,7 +122,7 @@ import { HmPage, HmStatusBar, HmCartBar, HmLangButton, HmImg, HmMoney, HmAdd } f
 | `t(key, vars?)` | 文案：先找模板自己的 `strings.json`，再找平台的；`{name}` 换成 `vars.name` |
 | `remember(key, value?)` | 在顾客这台设备上记一点东西（例如上次选的分类），每个值 2 KB 以内；不给 `value` 是读。每套模板、每家店各记各的（SDK 1.2 起按店分开，原来用同一套模板的店共用一份） |
 | `oftenRead(kept)` / `oftenBump(counts, id, most)` / `oftenOrder(counts)` / `oftenText(counts)` | “常买”“常点”这类货架用（SDK 1.2）：`oftenRead(remember('usual') ?? '')` 读出每个商品点过几次，`oftenBump` 给一个商品加一次、最多留 `most` 个（满了去掉点得最少、最久没点的，刚点的不会被挤掉），`oftenOrder` 按点得多少排出商品编号，`oftenText` 变回文字交给 `remember` 存。照 mart 的 `state.ts` 用 |
-| `SDK_VERSION` | `'1.5.1'` |
+| `SDK_VERSION` | `'1.6.0'` |
 | `ThemeError` | SDK 抛的错：`code` 和顾客语言的 `text`，只显示 `text` |
 
 ### 4.5 平台组件
@@ -200,6 +200,7 @@ interface StoreInfo {
   timezone: string             // 'Asia/Manila'
   status: 'open' | 'closed' | 'paused' | 'preparing'   // open：现在能下单或能预订（openNow 区分）
   openNow: boolean
+  lookOnly: boolean            // 商家关了“客户端下单”（SDK 1.6）：顾客只能看商品，没有加号和购物车；status 这时按营业时间写 open / closed
   hours: { open: string; close: string }               // '10:00'、'22:00'，按门店时区；关门早于开门是到第二天
   services: { delivery: boolean; pickup: boolean; dineIn: boolean }
   canSchedule: boolean         // 能预订以后的时间
@@ -522,6 +523,7 @@ web/src/themes/<key>/
 - SDK 1.4（关注功能，[FOLLOW_DESIGN.md](FOLLOW_DESIGN.md) GS3、GS50、GS53）。**新加的**：`useCustomer().followers`（这家店有多少粉丝，连锁品牌是各分店加起来；没登录也有）。**改的叫法**：“收藏”改叫“关注”，`favorite`、`toggleFavorite()` 名字和用法不变，关注以后这家店的新动态出现在顾客广场的“关注”里；经典模板那颗星的说明跟着平台文案改了，大图橱窗出 1.0.3 改自己的那一句。`<HmFeed>` 第一页顶上多一行数字“粉丝 · 动态 · 获赞”（接口 `GET /api/stores/:slug/posts` 第一页多一个 `numbers`）。模板不用改；想写“1,280 粉丝”的用 `followers`，`theme.json` 的 `sdk` 写 `^1.3`。
 - SDK 1.5（代码审查 bea0966 第 10 批，大图橱窗、超市货架、夜宵、速点、品牌故事都跟着出了修订版）。**新加的**：`useSight(top, share)`，算“滚到哪个分类亮哪个”的 `rootMargin`，屏幕矮时至少留 60 像素；这几套模板原来自己拿 `useTopBar()` 拼的那一句换成它。`useTopBar()` 照旧。
 - SDK 1.5.1（修问题，代码审查 1184f67 第 8 批）：`useSight()` 在比顶上的栏加 60 像素还矮的窗口里（手机横过来、键盘弹着），顶上让出位置，那条带子还是 60 像素高；原来高度变成 0，滚动时哪个分类都不亮。模板不用改。
+- SDK 1.6（客户端下单的开关，[MERCHANT_FEATURES_DESIGN.md](MERCHANT_FEATURES_DESIGN.md) 第 22.4 节）。**新加的**：`useStore().lookOnly`，商家关了“客户端下单”，顾客只能看商品。这时 `<HmAdd>` 什么都不画，`<HmCartBar>` 底部不画、旁边（`place="side"`）改成“本店不接网上下单”和店铺电话，`<HmStatusBar>` 写提示，`useCart().add()` 只弹一句提示。用 `<HmAdd>` 的模板不用改；自己画加号或直接调 `useCart().add()` 的看 `lookOnly` 藏起来：经典的商品行（1.0.7）、速点的“常点”（1.0.6）。
 - 要删或改意思：先在 SDK 里标“将废弃”（检查时出黄色提示），这份文档写清楚换成什么，**留 6 个月**，再在下一个主版本删。
 - **模板的版本号（MB14，`make theme-check` 查）**：文件夹里改了什么都要升版本号：修问题升修订号（1.0.0 → 1.0.1），加设置、加区块（新区块默认关）升次版本号（1.0 → 1.1）；删设置、删下拉选项、删区块、删配色方案（店主可能存过）是主版本。只改 `README.md` 不用升；它第一行写的版本号要和 `theme.json` 一样（MB1 查，#900）。
 - **平台自带的模板不在原文件夹里出主版本**：部署包里每套模板只有一份代码，已经在用的店会马上换成新代码、存的设置对不上。要出主版本就另起一套新的 key（比如 `night2`），旧的留着，店主在市场里自己换（[STORE_THEME_DESIGN.md](STORE_THEME_DESIGN.md) 第 17.11 节）。`theme.json` 的 `migrate`（旧设置怎么搬）现在平台不会搬，留空 `{}`。
