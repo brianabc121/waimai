@@ -43,6 +43,7 @@ export interface CardView {
   answer?: '' | 'answer' | 'choose' | 'none'; vote?: '' | 'up' | 'down'; note?: string
   // the platform's own: what was wrong, found after, its support's answer (docs/HELPER_GROW_DESIGN.md ZS53–ZS55)
   helper?: HelperBit
+  ask?: import('./payFor').PayAskCard // a request to pay an order, as it is now (docs/PAY_FOR_ME_DESIGN.md §5)
   house?: HouseCardBit // a home: to rent or sell, its rooms; code its page, unit 'month' a rent (docs/HOMES_DESIGN.md FY18)
 }
 // What a card message has beside its cards: the prices it was sent with, and

@@ -77,6 +77,8 @@ export const router = createRouter({
     { path: '/about/ops-accounts', component: () => import('./views/ops/OpsAbout.vue') },
     { path: '/about/ops-accounts/takedown', component: () => import('./views/ops/OpsTakedown.vue') },
     { path: '/rates/:pair([a-zA-Z]{3}-[a-zA-Z]{3})', component: () => import('./views/rates/RatesView.vue'), props: true },
+    // what a friend asked to pay an order sees (docs/PAY_FOR_ME_DESIGN.md §6)
+    { path: '/pay/:code', component: () => import('./views/payfor/PayPage.vue'), props: true },
     { path: '/o/:token/append', component: () => import('./views/AddonCheckout.vue'), props: true },
     // the owner's preview of a look for the table's QR menu or tablet (docs/STORE_THEME_DESIGN.md §7.2)
     { path: '/t/preview/:slug', component: () => import('./views/TableShell.vue'),

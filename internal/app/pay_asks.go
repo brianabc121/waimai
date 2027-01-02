@@ -30,10 +30,6 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// PayAskOn opens it to customers. It is off until their pages are there
-// (§12: the third part); the tests turn it on.
-var PayAskOn = false
-
 const (
 	payAskNoteMax = 50
 	// payAskHold: whoever began to pay has the order to themselves so long (DF5)
@@ -45,6 +41,8 @@ const (
 	payAskForLater = 24 * time.Hour
 	payAskBefore   = time.Hour
 	payAskLeast    = 10 * time.Minute
+	// payAskSoon before its time is up, the one who asked is told (§8)
+	payAskSoon = 5 * time.Minute
 	// payAskLate: one who began to pay may still say their transfer came
 	// so long after the asking was over (DF-S6)
 	payAskLate = 24 * time.Hour
@@ -164,20 +162,26 @@ type payAskOrder struct {
 	left     int64
 	currency string
 	waiting  bool // awaiting_payer
+	asked    bool // somebody is or was asked to pay it, and it says so still
 	claim    bool // a transfer waits for the store
 	// can says a friend may pay an order like this at all (DF1)
 	can bool
 }
+
+// payAskTellsSQL says asking p is one the order's page tells of: open, over
+// with nobody paying, or paid.
+const payAskTellsSQL = `(p.status IN ('open', 'expired') OR p.paid_by IS NOT NULL)`
 
 func readPayAskOrder(ctx context.Context, q Querier, orderID int64) (*payAskOrder, error) {
 	var o payAskOrder
 	err := q.QueryRow(ctx, `SELECT COALESCE(o.customer_id, 0), COALESCE(o.payer_customer_id, 0), o.brand_id, o.total, o.credit_paid,
 			CASE WHEN o.payment_status = 'paid' THEN 0 ELSE GREATEST(0, o.total - o.credit_paid - o.pack_paid - COALESCE(o.amount_received, 0)) END,
 			o.currency, o.awaiting_payer, `+runPayWaitsSQL+`,
+			EXISTS (SELECT 1 FROM pay_asks p WHERE p.order_id = o.id AND `+payAskTellsSQL+`),
 			o.kind = 'goods' AND o.service_type IN ('delivery', 'pickup') AND o.order_type IN ('mall', 'web') AND o.customer_id IS NOT NULL
 				AND o.group_run_id IS NULL AND o.amount_received IS NULL AND o.pack_paid = 0
 				AND o.payer_customer_id IS NULL AND NOT EXISTS (SELECT 1 FROM order_refunds r WHERE r.order_id = o.id)
-		FROM orders o WHERE o.id=$1`, orderID).Scan(&o.customer, &o.payer, &o.brand, &o.due, &o.credit, &o.left, &o.currency, &o.waiting, &o.claim, &o.can)
+		FROM orders o WHERE o.id=$1`, orderID).Scan(&o.customer, &o.payer, &o.brand, &o.due, &o.credit, &o.left, &o.currency, &o.waiting, &o.claim, &o.asked, &o.can)
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	}
@@ -194,19 +198,16 @@ func (o *lockedOrder) atStore() bool {
 // payAskReady says whether the store's orders can be paid by a friend: it
 // has it on (F50), its country too, and a code to transfer to (DF1).
 func payAskReady(ctx context.Context, q Querier, branchID int64) error {
+	// one statement: every quote and every open order asks. The ways are
+	// runPayWays', those the store takes and put a code up for
 	var on bool
 	if err := q.QueryRow(ctx, `SELECT feature_on(b.id, 'pay_ask') AND NOT EXISTS (SELECT 1 FROM pay_ask_settings s WHERE b.country_code = ANY(s.countries_off))
+			AND EXISTS (SELECT 1 FROM store_pay_codes k JOIN pay_channels c ON c.id = k.channel_id WHERE k.branch_id = b.id
+				AND c.active AND c.country = upper(b.country_code) AND NOT COALESCE(b.pay_settings->'off' @> to_jsonb(c.id), false))
 		FROM branches b WHERE b.id=$1`, branchID).Scan(&on); err != nil {
 		return err
 	}
-	if !on || !PayAskOn {
-		return errPayAskOff
-	}
-	ways, err := runPayWays(ctx, q, branchID)
-	if err != nil {
-		return err
-	}
-	if len(ways) == 0 {
+	if !on {
 		return errPayAskOff
 	}
 	return nil
@@ -388,6 +389,9 @@ func (a *App) AskPay(ctx context.Context, token string, customerID int64, in Pay
 	if err := in.clean(); err != nil {
 		return nil, err
 	}
+	if err := a.payAskNoteOK(ctx, in.Note); err != nil {
+		return nil, err
+	}
 	orderID, err := tokenOrder(ctx, a.DB, token, customerID)
 	if err != nil {
 		return nil, err
@@ -550,9 +554,28 @@ func (p *payAsk) hold(ctx context.Context, tx pgx.Tx, customerID, amount int64) 
 		p.id, customerID, int(payAskHold.Seconds()), amount); err != nil {
 		return err
 	}
-	_, err := tx.Exec(ctx, `INSERT INTO pay_ask_holds (ask_id, customer_id, amount)
-		SELECT $1, $2, $3 WHERE NOT EXISTS (SELECT 1 FROM pay_ask_holds h WHERE h.ask_id=$1 AND h.customer_id=$2 AND h.amount=$3)`, p.id, customerID, amount)
+	if _, err := tx.Exec(ctx, `INSERT INTO pay_ask_holds (ask_id, customer_id, amount)
+		SELECT $1, $2, $3 WHERE NOT EXISTS (SELECT 1 FROM pay_ask_holds h WHERE h.ask_id=$1 AND h.customer_id=$2 AND h.amount=$3)`, p.id, customerID, amount); err != nil {
+		return err
+	}
+	if err := p.wouldAfterAll(ctx, tx, customerID); err != nil {
+		return err
+	}
+	return payAskMoved(ctx, tx, p.id)
+}
+
+// wouldAfterAll takes back the 这次不了 of a friend who pays it after all.
+func (p *payAsk) wouldAfterAll(ctx context.Context, tx pgx.Tx, customerID int64) error {
+	_, err := tx.Exec(ctx, `UPDATE pay_ask_looks SET declined_at=NULL WHERE ask_id=$1 AND customer_id=$2 AND declined_at IS NOT NULL`, p.id, customerID)
 	return err
+}
+
+// release lets others pay the asking again.
+func (p *payAsk) release(ctx context.Context, tx pgx.Tx) error {
+	if _, err := tx.Exec(ctx, `UPDATE pay_asks SET holder_id=NULL, hold_until=NULL, hold_amount=NULL WHERE id=$1`, p.id); err != nil {
+		return err
+	}
+	return payAskMoved(ctx, tx, p.id)
 }
 
 // LeavePayAsk is a friend who began to pay letting others do it.
@@ -564,7 +587,7 @@ func (a *App) LeavePayAsk(ctx context.Context, code string, customerID int64) (*
 		if po.claim {
 			return errRunPayWait
 		}
-		if _, err := tx.Exec(ctx, `UPDATE pay_asks SET holder_id=NULL, hold_until=NULL, hold_amount=NULL WHERE id=$1`, p.id); err != nil {
+		if err := p.release(ctx, tx); err != nil {
 			return err
 		}
 		if err := bump(ctx, tx, p.orderID); err != nil {
@@ -654,6 +677,9 @@ func (a *App) payAskPaid(ctx context.Context, tx pgx.Tx, o *lockedOrder, p *payA
 			holder_id=NULL, hold_until=NULL, hold_amount=NULL WHERE id=$1`, p.id, payer, how, amount, claim); err != nil {
 		return err
 	}
+	if err := p.wouldAfterAll(ctx, tx, payer); err != nil {
+		return err
+	}
 	if _, err := tx.Exec(ctx, `UPDATE orders SET payer_customer_id=$2, cash_tender=NULL, change_to=NULL WHERE id=$1`, o.ID, payer); err != nil {
 		return err
 	}
@@ -675,7 +701,35 @@ func (a *App) payAskPaid(ctx context.Context, tx pgx.Tx, o *lockedOrder, p *payA
 			return err
 		}
 	}
-	return audit(ctx, tx, o.BranchID, o.ID, actor, "pay_ask.paid", map[string]any{"by": payer, "how": how, "amount": amount, "late": p.status != "open"})
+	if err := audit(ctx, tx, o.BranchID, o.ID, actor, "pay_ask.paid", map[string]any{"by": payer, "how": how, "amount": amount, "late": p.status != "open"}); err != nil {
+		return err
+	}
+	return a.payAskPaidTold(ctx, tx, o, p, payer, how, amount)
+}
+
+// payAskPaidTold tells everyone: the one who asked, in their messages and
+// where they asked; the friend, when the store had to say their transfer
+// came. On an order closed meanwhile only the friend, who has it back.
+func (a *App) payAskPaidTold(ctx context.Context, tx pgx.Tx, o *lockedOrder, p *payAsk, payer int64, how string, amount int64) error {
+	if err := payAskMoved(ctx, tx, p.id); err != nil {
+		return err
+	}
+	if o.Acceptance == "rejected" || o.Acceptance == "cancelled" {
+		return a.payAskTell(ctx, tx, p, payer, p.customerID, "pay_ask_came_late", amount)
+	}
+	if err := a.payAskTell(ctx, tx, p, p.customerID, payer, "pay_ask_paid", amount); err != nil {
+		return err
+	}
+	if how == "transfer" {
+		if err := a.payAskTell(ctx, tx, p, payer, p.customerID, "pay_ask_received", amount); err != nil {
+			return err
+		}
+	}
+	var currency string
+	if err := tx.QueryRow(ctx, `SELECT currency FROM orders WHERE id=$1`, o.ID).Scan(&currency); err != nil {
+		return err
+	}
+	return a.payAskSaid(ctx, tx, p, payer, amount, currency)
 }
 
 // payAskSeen shows the store an order that waited for a friend: its time to
@@ -910,6 +964,12 @@ func (a *App) DecidePayAsk(ctx context.Context, branchID, orderID int64, in RunP
 					return err
 				}
 			}
+			if err := a.payAskTell(ctx, tx, p, payer, p.customerID, "pay_ask_not_received", c.Amount); err != nil {
+				return err
+			}
+			if err := a.payAskTell(ctx, tx, p, p.customerID, payer, "pay_ask_refused", c.Amount); err != nil {
+				return err
+			}
 		}
 		return notify(ctx, tx, Event{BranchID: branchID, OrderID: orderID})
 	})
@@ -992,9 +1052,11 @@ func payAskIdle(ctx context.Context, q Querier, p *payAsk) error {
 }
 
 func endPayAsk(ctx context.Context, tx pgx.Tx, id int64, status, why string) error {
-	_, err := tx.Exec(ctx, `UPDATE pay_asks SET status=$2, end_reason=$3, ended_at=now(), holder_id=NULL, hold_until=NULL, hold_amount=NULL
-		WHERE id=$1 AND status='open'`, id, status, why)
-	return err
+	if _, err := tx.Exec(ctx, `UPDATE pay_asks SET status=$2, end_reason=$3, ended_at=now(), holder_id=NULL, hold_until=NULL, hold_amount=NULL
+		WHERE id=$1 AND status='open'`, id, status, why); err != nil {
+		return err
+	}
+	return payAskMoved(ctx, tx, id)
 }
 
 // ---- what the rest of an order's life asks ----
@@ -1086,6 +1148,10 @@ func payAskKeeps(ctx context.Context, tx pgx.Tx, orderID, total int64) error {
 		return err
 	}
 	if total <= was {
+		if asked && total < was {
+			// every card sent says the new amount
+			return payAsksOfMoved(ctx, tx, orderID)
+		}
 		return nil
 	}
 	if payer != 0 {
@@ -1095,6 +1161,15 @@ func payAskKeeps(ctx context.Context, tx pgx.Tx, orderID, total int64) error {
 		return nil
 	}
 	return payAskMayCancel(ctx, tx, orderID)
+}
+
+// payAsksOfMoved is payAskMoved of an order's open asking.
+func payAsksOfMoved(ctx context.Context, tx pgx.Tx, orderID int64) error {
+	p, err := openPayAsk(ctx, tx, orderID)
+	if err != nil || p == nil {
+		return err
+	}
+	return payAskMoved(ctx, tx, p.id)
 }
 
 // payAddonWhy is why an order of a friend's takes no more goods: paid by one,
@@ -1118,6 +1193,9 @@ func orderPayer(ctx context.Context, q Querier, orderID int64) (int64, error) {
 // paying them and no transfer waits for the store. What they held goes back
 // as with any order that closes. It returns how many it cancelled.
 func (a *App) RunPayAskClock(ctx context.Context) (int, error) {
+	if err := a.warnPayAsks(ctx); err != nil {
+		return 0, err
+	}
 	n := 0
 	failed := []int64{}
 	var errs []error
@@ -1168,4 +1246,35 @@ func (a *App) RunPayAskClock(ctx context.Context) (int, error) {
 			return n, errors.Join(errs...)
 		}
 	}
+}
+
+// warnPayAsks tells those whose order nobody paid yet, once, that it is
+// cancelled in five minutes (§8): not one somebody is paying.
+func (a *App) warnPayAsks(ctx context.Context) error {
+	for range 200 {
+		done := false
+		err := a.inTx(ctx, func(tx pgx.Tx) error {
+			p, err := readPayAsk(ctx, tx, `p.status = 'open' AND p.timing = 'first' AND p.warned_at IS NULL
+				AND p.expires_at > clock_timestamp() AND p.expires_at <= clock_timestamp() + make_interval(secs => $1)
+				AND (p.hold_until IS NULL OR p.hold_until <= clock_timestamp())
+				AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.id = p.order_id AND `+runPayWaitsSQL+`)
+				ORDER BY p.expires_at LIMIT 1 FOR UPDATE SKIP LOCKED`, payAskSoon.Seconds())
+			if err != nil || p == nil {
+				done = err == nil
+				return err
+			}
+			if _, err := tx.Exec(ctx, `UPDATE pay_asks SET warned_at=now() WHERE id=$1`, p.id); err != nil {
+				return err
+			}
+			var due int64
+			if err := tx.QueryRow(ctx, `SELECT total FROM orders WHERE id=$1`, p.orderID).Scan(&due); err != nil {
+				return err
+			}
+			return a.payAskTell(ctx, tx, p, p.customerID, p.customerID, "pay_ask_soon", due)
+		})
+		if err != nil || done {
+			return err
+		}
+	}
+	return nil
 }

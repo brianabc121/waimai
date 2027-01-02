@@ -35,6 +35,8 @@ import type { RunPublic } from '../runs'
 const AddressSheet = defineAsyncComponent(() => import('./AddressSheet.vue'))
 const CustomerMemoryManage = defineAsyncComponent(() => import('./CustomerMemoryManage.vue'))
 const CouponSheet = defineAsyncComponent(() => import('./CouponSheet.vue'))
+// Only where a friend may pay (docs/PAY_FOR_ME_DESIGN.md §4.1).
+const CheckoutFriend = defineAsyncComponent(() => import('./payfor/CheckoutFriend.vue'))
 
 const props = defineProps<{ slug: string }>()
 const router = useRouter(), route = useRoute()
@@ -173,7 +175,7 @@ function bookChanged(list: Address[]) {
 const keys = stableKey(keeper('session'), 'order-key:' + props.slug + mode)
 const orderPrint = () => ({ service: cart.service, zone: cart.zoneId, address: toAddress.value ? cart.addressId : null, items: gorderId ? [] : quoteItems(), gorder: gorderId,
   when: scheduled.value || null, coupons: couponIds.value, name: toAddress.value ? '' : cart.name, note: cart.note, tags: orderTagIds.value, credit: useCredit.value,
-  run: run.value?.id ?? 0, find: runDrop.value ? find.value.trim() : '' })
+  run: run.value?.id ?? 0, find: runDrop.value ? find.value.trim() : '', friend: friend.value })
 // An order request that was never answered may have gone through. Its key
 // is kept until that is known.
 const pendingName = 'order-pending:' + props.slug + mode
@@ -183,7 +185,8 @@ function placed(token: string) {
   keys.done()
   // the order is placed: storage that is off must not stop the page going to it (F01-6)
   keepDrop(pendingName, 'session')
-  router.replace(`/o/${token}`)
+  // a friend pays it: whom to ask is the next thing there
+  router.replace(`/o/${token}` + (friend.value ? '?ask=1' : ''))
 }
 // Before the customer orders anything else: did the unanswered request make
 // an order? True when it did (the page goes to that order).
@@ -222,7 +225,8 @@ function describe(e: unknown): string {
     case 'GORDER_TAKING': case 'GORDER_OVER': case 'GORDER_STARTER': case 'GORDER_CLOSED': return t('ug.go.e.' + e.code)
     case 'REQUIRED_MISSING': return t('required_missing_named', { names: ((e.details?.categories ?? []) as { name: string; name_en: string }[]).map(c => mn(c)).join('、') })
     case 'BELOW_MINIMUM': short.value = (e.details?.minimum ?? 0) - (e.details?.subtotal ?? 0); return t('below_min', { amt: money((e.details?.minimum ?? 0) - (e.details?.subtotal ?? 0), quote.value?.currency) })
-    default: return e.message
+    // a friend paying it: too many asked today, no time left for one (payFor.ts)
+    default: return payMod.value ? payMod.value.payForError(e, cur.value) : e.message
   }
 }
 
@@ -348,7 +352,7 @@ function press() {
   if (mustSchedule.value && !scheduled.value && slots.value.length) { showSlots.value = true; return }
   void submit()
 }
-const buttonText = computed(() => busy.value ? t('placing') : short.value > 0 ? t('co.short', { amt: money(short.value, cur.value) }) : t('place_order'))
+const buttonText = computed(() => busy.value ? t('placing') : friend.value && !short.value ? t('dfc.co.go') : short.value > 0 ? t('co.short', { amt: money(short.value, cur.value) }) : t('place_order'))
 
 // What the bottom bar says: how many dishes, and the offer the order earns.
 const count = computed(() => lines.value.reduce((n, l) => n + l.qty, 0))
@@ -367,7 +371,13 @@ const upsell = computed(() => {
   return tiers.sort((a, b) => a.pay - b.pay)[0] ?? null
 })
 const useCredit = ref(true)
-const credit = computed(() => useCredit.value ? quote.value?.credit ?? 0 : 0)
+// a friend pays all of it, before the store has it: none of it comes from the
+// customer's balance and no change is talked of (docs/PAY_FOR_ME_DESIGN.md §4.1)
+const askFriend = ref(false)
+const payMod = shallowRef<typeof import('../payFor') | null>(null)
+const friend = computed(() => askFriend.value && !!quote.value?.friend_pay?.until)
+async function pickFriend() { payMod.value ??= await import('../payFor'); askFriend.value = true }
+const credit = computed(() => useCredit.value && !friend.value ? quote.value?.credit ?? 0 : 0)
 const due = computed(() => quote.value ? quote.value.totals.total - credit.value : subtotal.value)
 
 // what the customer will pay the rider with (docs/CASH_CHANGE_DESIGN.md §5.3, Q12): only
@@ -378,7 +388,7 @@ const tender = ref<number | null>(null)
 const tenderOther = ref(false)
 const tenderText = ref('')
 const tenderKeys = computed(() => cashKeys(due.value, cashTable.value))
-const tenderAsked = computed(() => delivery.value && !payFirst.value && due.value > 0)
+const tenderAsked = computed(() => delivery.value && !payFirst.value && !friend.value && due.value > 0)
 const tenderValue = computed(() => !tenderAsked.value ? null : tenderOther.value ? amountMinor(tenderText.value) : tender.value)
 // something is written there and it is no amount ("1,000"): it became NaN and
 // went out as nothing, with how they want the change (review d70f746 F17+F01-4)
@@ -391,7 +401,7 @@ function pickTender(v: number) { tenderOther.value = false; tender.value = tende
 // the change of that note may go into their balance at the store instead of coming back in cash: all of it, or the
 // notes back and the rest stored (docs/CHANGE_TO_BALANCE_DESIGN.md §4.3, LQ14). Offered only where the quote says
 // it may; back in cash unless they choose, starting from how they had it the last time (Q2).
-const changeRule = computed(() => delivery.value && !payFirst.value ? quote.value?.change ?? null : null)
+const changeRule = computed(() => delivery.value && !payFirst.value && !friend.value ? quote.value?.change ?? null : null)
 const change = computed(() => tenderValue.value == null || !changeRule.value ? 0 : Math.max(0, tenderValue.value - doorDue(due.value, changeRule.value)))
 const changeWays = computed(() => changeChoices(change.value, changeRule.value))
 const changePick = ref<ChangeTo | null>(null)
@@ -420,6 +430,7 @@ async function submit() {
       address_note: runDrop.value ? find.value.trim() : undefined,
       use_credit: credit.value > 0, credit_expected: credit.value > 0 ? credit.value : undefined,
       cash_tender: tenderValue.value ?? undefined, change_to: changeWay.value?.to,
+      pay_ask: friend.value ? { note: '' } : undefined,
       came_from: cameFrom() || undefined, came_ai: cameAI() || undefined,
     }, { 'Idempotency-Key': idemKey })
     placed(r.access_token)
@@ -439,6 +450,11 @@ async function submit() {
     } else if (e instanceof ApiError && e.code === 'TENDER_SHORT') {
       tender.value = null
       error.value = t('cc.err.TENDER_SHORT', { s: money((e.details as { due?: number } | undefined)?.due ?? due.value, cur.value) })
+    } else if (e instanceof ApiError && e.code.startsWith('PAY_ASK_')) {
+      // no friend may be asked any more: the ways to pay are read again
+      const why = describe(e)
+      await requote()
+      error.value = why
     } else if (e instanceof ApiError && (e.code === 'RUN_CLOSED' || e.code === 'RUN_ORDERED')) {
       error.value = describe(e)
       await loadRun()
@@ -546,9 +562,9 @@ async function submit() {
       <div class="card co-card co-pay">
         <h2>{{ t('pay_method') }}</h2>
         <!-- the store balance first, then what is left in cash (docs/BALANCE_FIRST_DESIGN.md §4.2) -->
-        <BalanceRow v-if="quote?.store_credit" v-model="useCredit" class="co-credit" :balance="quote.store_credit" :bonus="quote.store_credit_bonus ?? 0"
+        <BalanceRow v-if="quote?.store_credit && !friend" v-model="useCredit" class="co-credit" :balance="quote.store_credit" :bonus="quote.store_credit_bonus ?? 0"
           :chain="quote.credit_chain" :off="quote.credit ?? 0" :currency="cur ?? 'PHP'" />
-        <router-link v-if="upsell" class="co-upsell" :to="offersPath(slug)" data-testid="co-upsell">
+        <router-link v-if="upsell && !friend" class="co-upsell" :to="offersPath(slug)" data-testid="co-upsell">
           <span class="grow">{{ t('sv.co.upsell', { pay: money(upsell.pay, cur), bonus: money(upsell.bonus, cur) }) }}</span><b>{{ t('sv.c.go') }} ›</b></router-link>
         <!-- paid first (SJ44, SJ45): by transfer on the order's page, unless the balance covers it -->
         <div v-if="payFirst" class="co-paywith" data-testid="co-paywith" data-pay="first">
@@ -559,14 +575,15 @@ async function submit() {
           <svg class="ok" viewBox="0 0 24 24" width="22" height="22"><circle cx="12" cy="12" r="11" fill="currentColor" /><path d="m7 12.5 3.2 3L17 9" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" /></svg>
         </div>
         <p v-if="payFirst" class="co-runpay" data-testid="co-run-pay">{{ t('rn.co.pay_first') }}</p>
-        <div v-else class="co-paywith" data-testid="co-paywith">
+        <div v-else class="co-paywith" :class="{ other: friend }" data-testid="co-paywith" @click="askFriend = false">
           <svg class="ic" viewBox="0 0 32 24" width="36" height="27" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="2" y="4" width="28" height="16" rx="2" /><circle cx="16" cy="12" r="3.5" /><path d="M6 8v8M26 8v8" /></svg>
           <span class="grow"><b>{{ t(delivery ? 'co.cod' : 'pay_at_pickup') }}</b>
             <small>{{ quote && !quoting && credit && due <= 0 ? t(delivery ? 'bf.paid_all_cod' : 'bf.paid_all_pickup') : t('co.pay_cash') }}</small></span>
           <b v-if="quote && !quoting && credit" class="co-rest" data-testid="co-rest">{{ money(Math.max(0, due), cur) }}</b>
-          <svg class="ok" viewBox="0 0 24 24" width="22" height="22"><circle cx="12" cy="12" r="11" fill="currentColor" /><path d="m7 12.5 3.2 3L17 9" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" /></svg>
+          <button v-if="friend" type="button" role="radio" aria-checked="false" class="co-radio" :aria-label="t(delivery ? 'co.cod' : 'pay_at_pickup')" data-testid="co-self" @click.stop="askFriend = false"></button>
+          <svg v-else class="ok" viewBox="0 0 24 24" width="22" height="22"><circle cx="12" cy="12" r="11" fill="currentColor" /><path d="m7 12.5 3.2 3L17 9" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" /></svg>
         </div>
-        <div v-if="delivery && !payFirst && quote && !quoting && due > 0" class="co-tender" data-testid="co-tender">
+        <div v-if="tenderAsked && quote && !quoting" class="co-tender" data-testid="co-tender">
           <div><b>{{ t('cc.tender') }}</b> <small>{{ t('cc.tender_hint') }}</small></div>
           <div class="co-tchips">
             <button type="button" :class="{ on: !tenderOther && tender === due }" data-testid="co-tender-exact" @click="pickTender(due)">{{ t('cc.exact', { s: money(due, cur) }) }}</button>
@@ -588,6 +605,7 @@ async function submit() {
             <template v-if="changeFirst">{{ t('zl.first') }}</template></small>
           <small v-if="changeWay.store" class="co-csum" data-testid="co-change-sum">{{ t('zl.sum', { g: money(tenderValue ?? 0, cur), s: money(changeWay.store, cur) }) }}</small>
         </div>
+        <CheckoutFriend v-if="quote?.friend_pay && !payFirst" :offer="quote.friend_pay" :on="friend" :tz="tz" :credit="!!quote.store_credit" @pick="pickFriend" />
         <div class="co-row co-acct" v-if="customer.verified" data-testid="account-phone"><span>{{ t('co.account') }}</span><span>{{ prettyPhone(customer.phone) }}</span></div>
       </div>
       </div>
@@ -814,6 +832,8 @@ async function submit() {
 .co-paywith .grow { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .co-paywith b { font-size: 15px; font-weight: 600; } .co-paywith small { color: var(--muted); font-size: 12px; }
 .co-paywith .ok { flex: none; color: var(--red); }
+.co-paywith.other { cursor: pointer; }
+.co-radio { flex: none; width: 20px; height: 20px; border: 1.5px solid #cdbda8; border-radius: 50%; background: #fff; margin: 1px; padding: 0; cursor: pointer; }
 .co-acct { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
 
 /* the bar: a white card like the menu's cart bar */

@@ -302,6 +302,9 @@ func (a *App) RefundOverpaid(ctx context.Context, orderID int64, in OverpaidInpu
 			"owed": owed, "method": method, "note": in.Note}); err != nil {
 			return err
 		}
+		if err := a.payerTold(ctx, tx, o.ID, "pay_ask_given"); err != nil {
+			return err
+		}
 		return notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: o.ID})
 	})
 	if err != nil {
