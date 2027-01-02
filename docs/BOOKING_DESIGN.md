@@ -1,6 +1,6 @@
 # 理发店这类预约服务商家 · 设计方案 v0.1
 
-> **状态（2026-12-17 整理）：已落实** · PR #266、#272–#277、#280 · 全部文档见[总目录](README.md)。正文是当时写的，和这一格不一样的地方以这一格为准。 后来改过：进阶功能第二批③（PR #907，[MERCHANT_FEATURES_DESIGN.md](MERCHANT_FEATURES_DESIGN.md) F16、第 21.6 节）：财务 → 业绩提成和工作台“我的业绩”跟“业绩提成”开关走，关着不能改提成比例、工作台不列这家店，报表数字不变（PRICING_CHECK.md 样例 GJ-S3）。
+> **状态（2026-12-17 整理）：已落实** · PR #266、#272–#277、#280 · 全部文档见[总目录](README.md)。正文是当时写的，和这一格不一样的地方以这一格为准。 后来改过：进阶功能第二批③（PR #907，[MERCHANT_FEATURES_DESIGN.md](MERCHANT_FEATURES_DESIGN.md) F16、第 21.6 节）：财务 → 业绩提成和工作台“我的业绩”跟“业绩提成”开关走，关着不能改提成比例、工作台不列这家店，报表数字不变（PRICING_CHECK.md 样例 GJ-S3）。 第 13 节“商城”那一条也改过（PR #919，[MALL_LISTS_DESIGN.md](MALL_LISTS_DESIGN.md)）：“到店服务”是单独一页 `/services`，卡片写两个服务的时长和价钱、最多三个能约的时间，时间按最短的能网上约的服务算，台球 KTV 也列。
 >
 > 还没做：Google 官方预约（Actions Center）上线后再申请
 

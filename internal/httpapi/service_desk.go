@@ -367,7 +367,9 @@ func (s *Server) serviceDeskRoutes(api, auth *gin.RouterGroup) {
 
 	// the marketplace's "到店服务"
 	api.GET("/mall/services", s.limit(s.mallLimit), s.cdnImages, func(c *gin.Context) {
-		q := app.MallServiceQuery{CountryCode: c.Query("country"), City: c.Query("city"), Industry: c.Query("industry"), Lang: reqLang(c)}
+		q := app.MallServiceQuery{CountryCode: c.Query("country"), City: c.Query("city"), Industry: c.Query("industry"), Lang: reqLang(c),
+			Q: app.SearchText(c.Query("q"), 60), Sort: c.Query("sort"), Today: c.Query("today") == "1", Home: c.Query("home") == "1",
+			Licensed: c.Query("licensed") == "1"}
 		if c.Query("lat") != "" || c.Query("lng") != "" {
 			lat, err1 := strconv.ParseFloat(c.Query("lat"), 64)
 			lng, err2 := strconv.ParseFloat(c.Query("lng"), 64)
@@ -380,7 +382,20 @@ func (s *Server) serviceDeskRoutes(api, auth *gin.RouterGroup) {
 			q.Ads = true
 		}
 		out, err := s.App.MallServices(c, q)
-		reply(c, gin.H{"stores": out}, err)
+		if err != nil || q.Q == "" {
+			reply(c, out, err)
+			return
+		}
+		// what the marketplace's delivery list finds for the same words
+		goods, err := s.App.MallStores(c, app.MallQuery{At: q.At, CountryCode: q.CountryCode, City: q.City, Q: q.Q, Lang: q.Lang, All: true})
+		if err != nil {
+			fail(c, err)
+			return
+		}
+		reply(c, struct {
+			*app.MallServiceList
+			Goods int `json:"goods"`
+		}{out, len(goods.Stores)}, nil)
 	})
 }
 

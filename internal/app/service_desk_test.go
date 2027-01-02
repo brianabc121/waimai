@@ -437,9 +437,9 @@ func TestLicencesAndMallServices(t *testing.T) {
 	listed := func() *app.MallService {
 		list, err := testApp.MallServices(ctx, app.MallServiceQuery{At: &at, Industry: "massage", Lang: "zh"})
 		noErr(t, err)
-		for i := range list {
-			if list[i].Slug == s.slug {
-				return &list[i]
+		for i := range list.Stores {
+			if list.Stores[i].Slug == s.slug {
+				return &list.Stores[i]
 			}
 		}
 		return nil
@@ -459,7 +459,8 @@ func TestLicencesAndMallServices(t *testing.T) {
 	noErr(t, err)
 	t.Cleanup(func() { _ = testApp.DeleteLicenceRule(context.Background(), rule.ID, admin) })
 	card := listed()
-	if card == nil || card.FromPrice != 40000 || card.Staff != 3 || card.NextFree == "" || card.DistanceM == nil {
+	if card == nil || len(card.Lines) != 2 || card.Lines[0].Price != 40000 || card.Staff != 3 || card.StaffWord != "技师" ||
+		len(card.Times) == 0 || card.DistanceM == nil || len(card.Licensed) != 0 {
 		t.Fatalf("the spa in 到店服务: %+v", card)
 	}
 	_, err = testApp.SaveLicenceRule(ctx, 0, in, admin)
