@@ -1,6 +1,6 @@
 # 商家后台员工登录和权限 设计方案 v0.3
 
-> **状态（2026-12-17 整理）：已落实** · PR #96–#99 · 全部文档见[总目录](README.md)。正文是当时写的，和这一格不一样的地方以这一格为准。 2027-01-01 角色权限成了进阶功能（[MERCHANT_FEATURES_DESIGN.md](MERCHANT_FEATURES_DESIGN.md) 21.2 节）：没打开时三个角色用默认权限、员工页没有“角色权限”；打开后只列开着的功能的权限。 2027-01-02 “员工”整块也有开关（[MERCHANT_FEATURES_DESIGN.md](MERCHANT_FEATURES_DESIGN.md) 22.5 节，PR #FPR）：关着时没有员工页、不能加人，还有店主以外的人能登录就关不掉。
+> **状态（2026-12-17 整理）：已落实** · PR #96–#99 · 全部文档见[总目录](README.md)。正文是当时写的，和这一格不一样的地方以这一格为准。 2027-01-01 角色权限成了进阶功能（[MERCHANT_FEATURES_DESIGN.md](MERCHANT_FEATURES_DESIGN.md) 21.2 节）：没打开时三个角色用默认权限、员工页没有“角色权限”；打开后只列开着的功能的权限。 2027-01-02 “员工”整块也有开关（[MERCHANT_FEATURES_DESIGN.md](MERCHANT_FEATURES_DESIGN.md) 22.5 节，PR #914）：关着时没有员工页、不能加人，还有店主以外的人能登录就关不掉。
 >
 > 后来改过：
 > - 连锁总部角色和员工跨店见 [CHAIN_DESIGN.md](CHAIN_DESIGN.md) 第一批

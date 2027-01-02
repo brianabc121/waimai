@@ -19,7 +19,7 @@
 > - 免找零第二批（2026-12-23，PR #625）：外卖下单货到付款、点了“用多少钱付”的面额以后，下面多三个按钮“找现金 / 全部存余额 / 找纸币零头存余额”，不要验证码；复制订单图片和下单后的订单图片带“找零存进本店余额”。见 [CHANGE_TO_BALANCE_DESIGN.md](CHANGE_TO_BALANCE_DESIGN.md) 第 4.4、14.2 节
 >
 > 还没做：锁单、午市/晚市、拼音搜索、已收款、Excel 编号列
-> - 外卖下单能在进阶功能页关掉（[MERCHANT_FEATURES_DESIGN.md](MERCHANT_FEATURES_DESIGN.md) 第 22.2 节，PR #SPR）（2027-01-02）
+> - 外卖下单能在进阶功能页关掉（[MERCHANT_FEATURES_DESIGN.md](MERCHANT_FEATURES_DESIGN.md) 第 22.2 节，PR #914）（2027-01-02）
 
 > **2026-11-25 更新：拆成两页。** 商家后台左侧菜单新增一级分类“点单”，下面两个页面：**堂食下单** `/merchant/order/dine`（原堂食模式，要“桌台收银”权限）和 **外卖下单** `/merchant/order/delivery`（外卖和自取，要“代客下单”权限），顶栏不再有“外卖/自取 | 堂食”切换。旧链接 `/merchant/orders/new` 自动转到对应页面：`?mode=dine` 或 `?table=` 去堂食，`?append=` 去外卖，其余去这台设备上次用的那页；只有一种权限的员工直接去那一页。下文的 `/merchant/orders/new` 都按这个理解。测试 e2e/pospages.cjs。
 
